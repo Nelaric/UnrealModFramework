@@ -151,6 +151,12 @@ def check_editor_replacement(mdt, mbt, root, editor):
 import sys
 from pathlib import Path
 
+project = Path(next(arg.removeprefix("-Project=") for arg in sys.argv if arg.startswith("-Project=")))
+target_rules = (project.parent / "Source" / f"{{sys.argv[1]}}.Target.cs").read_text(encoding="utf-8")
+if ("DefaultBuildSettings = BuildSettingsVersion.Latest;" not in target_rules
+        or "IncludeOrderVersion = EngineIncludeOrderVersion.Latest;" not in target_rules):
+    raise SystemExit("The SDK Editor target must use the current engine's build settings and include order.")
+
 plugin = Path(next(arg.removeprefix("-Plugin=") for arg in sys.argv if arg.startswith("-Plugin="))).parent
 binaries = plugin / "Binaries" / sys.argv[2]
 binaries.mkdir(parents=True)
