@@ -47,7 +47,7 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	    {"Modules", Json::array({{{"Name", "AuthoringSdk"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}}})},
 	    {"Plugins", Json::array({{{"Name", Path::PathToUtf8(Plugin.stem())}, {"Enabled", true}}})}};
 	File::WriteFileAtomically(Project, ProjectDescriptor.dump(2) + "\n");
-	// The engine's UnrealEditor target enumerates every engine module. Use a project Editor target for this SDK.
+	// Use a project Editor target to limit module enumeration and match the shared UnrealEditor build environment.
 	File::WriteFileAtomically(Host / "Source" / "AuthoringSdkEditor.Target.cs",
 	                          "// Copyright (c) 2026 Nelaric Contributors\nusing UnrealBuildTool;\n"
 	                          "public class AuthoringSdkEditorTarget : TargetRules\n"
@@ -55,8 +55,8 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	                          "    public AuthoringSdkEditorTarget(TargetInfo Target) : base(Target)\n"
 	                          "    {\n"
 	                          "        Type = TargetType.Editor;\n"
-	                          "        DefaultBuildSettings = BuildSettingsVersion.V5;\n"
-	                          "        IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_6;\n"
+	                          "        DefaultBuildSettings = BuildSettingsVersion.Latest;\n"
+	                          "        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n"
 	                          "        ExtraModuleNames.Add(\"AuthoringSdk\");\n"
 	                          "    }\n"
 	                          "}\n");
