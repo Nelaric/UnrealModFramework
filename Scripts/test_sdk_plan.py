@@ -116,16 +116,24 @@ def check_bundle(mdt, root):
 
 def editor_image(host, arm64):
     # A header fixture for MBT's image inspection. The generated file is never loaded.
+    if host == "Linux":
+        header_size = 64
+        segment_size = 56
+        image_size = header_size + segment_size
+        image = bytearray(image_size)
+        image[:7] = b"\x7fELF\x02\x01\x01"
+        struct.pack_into("<HHI", image, 16, 3, 183 if arm64 else 62, 1)
+        struct.pack_into("<Q", image, 32, header_size)
+        struct.pack_into("<HHH", image, 52, header_size, segment_size, 1)
+        # A single read-only PT_LOAD segment covers the ELF and program headers.
+        struct.pack_into("<IIQQQQQQ", image, header_size, 1, 4, 0, 0, 0, image_size, image_size, 4096)
+        return image
+
     image = bytearray(96)
     if host == "Win64":
         image[:2] = b"MZ"
         struct.pack_into("<I", image, 60, 64)
         struct.pack_into("<4sH14xHHH", image, 64, b"PE\0\0", 0xAA64 if arm64 else 0x8664, 2, 0x2002, 0x20B)
-    elif host == "Linux":
-        image[:7] = b"\x7fELF\x02\x01\x01"
-        struct.pack_into("<HHI", image, 16, 3, 183 if arm64 else 62, 1)
-        struct.pack_into("<Q", image, 32, 64)
-        struct.pack_into("<H", image, 54, 56)
     else:
         struct.pack_into("<IIII", image, 0, 0xFEEDFACF, 0x0100000C if arm64 else 0x01000007, 0, 6)
     return image
