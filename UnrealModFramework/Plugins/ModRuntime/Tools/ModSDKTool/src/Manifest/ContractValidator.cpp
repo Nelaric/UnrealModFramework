@@ -25,12 +25,11 @@ using Json = nlohmann::json;
 void ContractValidator::ValidateContract(SdkRequest& Request)
 {
 	const Json& Contract = Request.Contract;
-	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {1, 2});
+	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {3});
 	if (Contract.value("status", "") != "Complete" || Contract.value("unresolvedTypeCount", -1) != 0 ||
-	    Contract.value(ContractFields::AdapterABIKey(Contract), "") != "ContextHandlesV1" ||
-	    JsonDocument::Text(Contract, "gameId") != JsonDocument::Text(Request.Document, "gameId"))
+	    Contract.value(ContractFields::AdapterABIKey(Contract), "") != "ContextHandlesV1")
 	{
-		throw std::runtime_error("SDK requires a Complete ContextHandlesV1 contract for the requested game.");
+		throw std::runtime_error("SDK requires a complete ContextHandlesV1 contract.");
 	}
 	for (const char* Key : {"contractHash", "projectionHash", "nativeABIHash"})
 	{
@@ -369,11 +368,10 @@ void ContractValidator::ValidateConnectionDescriptor(const SdkRequest& Request)
 		throw std::runtime_error("Native connection descriptor changed during planning.");
 	}
 	const Json Connection = JsonDocument::ReadJson(Path);
-	ContractSchema::RequireClientABIFormat(Connection);
+	JsonDocument::RequireFormat(Connection, "UMF.ClientABI", {3});
 	if (Connection.value("status", "") != "Complete" || Connection.value("abiVersion", 0) != 1 ||
 	    Connection.value(ContractFields::AdapterABIKey(Connection), "") != "ContextHandlesV1" ||
-	    Connection.value("errorCodeEncodingVersion", 1) != Request.Contract.value("errorCodeEncodingVersion", 1) ||
-	    Connection.at("gameId") != Request.Contract.at("gameId"))
+	    Connection.value("errorCodeEncodingVersion", 1) != Request.Contract.value("errorCodeEncodingVersion", 1))
 	{
 		throw std::runtime_error("Native connection descriptor does not match the SDK contract.");
 	}

@@ -4,7 +4,7 @@
 
 # 模组开发 SDK 编辑器
 
-启用 `ModDevelopmentSDKEditor` 后，关卡编辑器主工具栏会在“平台”区域旁显示 **Mod** 下拉菜单。选择 **打包 Mod…**，在详情面板中选定内容插件或当前工程，填写版本号、目标游戏和发布参数，然后点击 **开始打包** 即可开始构建。
+启用 `ModDevelopmentSDKEditor` 后，关卡编辑器主工具栏会在“平台”区域旁显示 **Mod** 下拉菜单。选择 **打包 Mod…**，在详情面板中选定内容插件或当前工程，填写版本号和发布参数，然后点击 **开始打包** 即可开始构建。
 
 运行 `ModSDKTool build-editor` 通过独立的 UE 5.6 项目 Editor 目标构建制作插件。将产物安装到作者工程的 `Plugins` 目录，并在该工程中启用。制作模块独立于游戏侧的 `ModRuntime` 模块。
 
@@ -12,7 +12,7 @@
 
 - 已在工程中启用的内容插件，须满足 `CanContainContent` 为 `true`、不含 C++ 模块、至少包含一个 `.uasset` 或 `.umap`，并使用独立的 `/<插件名>/` 包根；如果是 C++ 工程，请选择 **打包当前工程内容**。
 - 三段式数字形式的 Mod 版本号，例如 `1.0.0`。
-- 来自目标游戏 SDK 的游戏标识和基础发布版本。基础发布目录中应包含 `<基础发布版本>/<Cook 平台>/AssetRegistry.bin`；若目录留空，则默认使用作者工程的 `Releases` 目录。`Win64` 对应的 Cook 平台名为 `Windows`。
+- 目标游戏提供的基础发布版本。基础发布目录中应包含 `<基础发布版本>/<Cook 平台>/AssetRegistry.bin`；若目录留空，则默认使用作者工程的 `Releases` 目录。`Win64` 对应的 Cook 平台名为 `Windows`。
 - 与目标游戏发布保持一致的目标平台、烘焙配置（Development 或 Shipping）和 Pak/IoStore 选项。供 ModLoader 加载的包应关闭“允许新增引擎内容”并使用独立包根；作者工程还必须具备对应平台的 UE Cooker、目标 SDK 以及 Mod 实际引用的公开类型和资产。
 - 输出目录，留空时默认使用 `Saved/PackagedMods`。输出文件命名为 `<插件名>-<Mod版本>-<目标平台>.mod`。指定架构时，在 `.mod` 前加入 `-<目标架构>`。输出文件一经生成即不可覆盖。
 
@@ -41,7 +41,7 @@
 UnrealEditor-Cmd <作者工程.uproject> -run=ModPackage -Request=<Request.json> -unattended -NullRHI
 ```
 
-请求格式为 `UMF.ModPackageBuildRequest` v1，包含 `pluginName`、`modVersion`、`gameId`、`baseReleaseVersion`、`baseReleaseDirectory`、`targetPlatform`、`outputFile`、`useIoStore`、`includeEngineContent` 和 `timeoutMinutes`。原生打包还需提供 `targetArchitecture`、`nativeExtensionFile`、`extensionsFile` 和 `sdkContractFile`。编辑器会将生成的请求保存在任务目录。其中的路径均相对于作者工程解析；请求所在目录将作为本次任务的工作目录，且不能预先存在 `Stage` 子目录。
+请求格式为 `UMF.ModPackageBuildRequest` v4。打包内容插件时填写 `pluginName`，打包当前工程内容时省略该字段。请求包含 `modVersion`、`baseReleaseVersion`、`baseReleaseDirectory`、`targetPlatform`、`cookConfiguration`、`outputFile`、`useIoStore`、`includeEngineContent` 和 `timeoutMinutes`。原生打包还需提供 `targetArchitecture`、`nativeExtensionFile`、`extensionsFile` 和 `sdkContractFile`。编辑器会将生成的请求保存在任务目录。其中的路径均相对于作者工程解析；请求所在目录将作为本次任务的工作目录，且不能预先存在 `Stage` 子目录。
 
 打包工程内容时使用请求 `schemaVersion: 3`，省略 `pluginName`，并填写 `cookConfiguration`。版本 1 内容插件请求也可填写 `cookConfiguration`，默认值为 Shipping。每次运行使用全新的任务目录。
 
@@ -52,7 +52,7 @@ UnrealEditor-Cmd <作者工程.uproject> -run=ModPackage -Request=<Request.json>
 | Header 偏移 | 长度 | 字段 |
 | --- | --- | --- |
 | 0 | 8 | `UMFMOD` 后跟两个零字节 |
-| 8 | 2 | 主版本（内容包为 `1`，带扩展清单的包为 `3`） |
+| 8 | 2 | 主版本（`4`） |
 | 10 | 2 | 次版本（`0`） |
 | 12 | 4 | Header 字节数（`64`） |
 | 16 | 8 | Manifest 偏移（`64`） |
@@ -62,7 +62,7 @@ UnrealEditor-Cmd <作者工程.uproject> -run=ModPackage -Request=<Request.json>
 | 48 | 8 | 文件总字节数 |
 | 56 | 8 | Flags（必须为 `0`） |
 
-在打包设置中选择 **Mod 扩展清单**，或在打包请求中填写 `extensionsFile`。带扩展清单的包使用归档 v3。扩展清单支持 `schemaVersion` 为 `1` 或 `2`；使用版本 2 时，须在打包设置中指定目标游戏发布的 `SdkContract.json`，或在请求中填写 `sdkContractFile`。打包器会自动补全缺省的 `signature`，并拒绝与 SDK 不一致的值。清单支持按需配置以下可选数组：
+在打包设置中选择 **Mod 扩展清单**，或在打包请求中填写 `extensionsFile`。加载器也接受已有的 v1 和 v3 归档。扩展清单支持 `schemaVersion` 为 `1` 或 `2`；使用版本 2 时，须在打包设置中指定目标游戏发布的 `SdkContract.json`，或在请求中填写 `sdkContractFile`。打包器会自动补全缺省的 `signature`，并拒绝与 SDK 不一致的值。清单支持按需配置以下可选数组：
 
 - `contracts`：每项包含生成的 Hook/Event `id`，以及填入 `signature` 字段的 SDK `signatureHash`。
 - `dependencies`：每项包含 `modId`，以及可选的 `minimum`（包含下界）、`before`（排除上界）和 `required`（默认为 `true`）。
@@ -78,7 +78,7 @@ UnrealEditor-Cmd <作者工程.uproject> -run=ModPackage -Request=<Request.json>
 
 ### 独立原生回调
 
-包含 SDK 提供的 `ModExtensionABI.h` 和 `<GameId>.modextensionsabi.h`，并使用 `UMF_EXTENSION_EXPORT` 与 `UMF_EXTENSION_CALL` 导出 `UMF_RegisterExtensionsV1`。注册前先校验宿主表版本和结构体大小，再使用生成头文件中的精确 ID 和签名注册回调。将同一契约加入包的 schema 2 扩展清单，通过生成的宿主函数表调用游戏 API。UObject 和 UE C++ 类由宿主管理。
+包含 SDK 提供的 `ModExtensionABI.h` 和 `<工程名>.modextensionsabi.h`，并使用 `UMF_EXTENSION_EXPORT` 与 `UMF_EXTENSION_CALL` 导出 `UMF_RegisterExtensionsV1`。注册前先校验宿主表版本和结构体大小，再使用生成头文件中的精确 ID 和签名注册回调。将同一契约加入包的 schema 2 扩展清单，通过生成的宿主函数表调用游戏 API。UObject 和 UE C++ 类由宿主管理。
 
 在作者 Editor 选择目标平台和架构，或在构建请求中填写 `targetPlatform` 和 `targetArchitecture`。用 `nativeExtensionFile` 指定已编译的共享库，并选择 Pak。目标宿主在 `[ModLoader]` 中启用 `bAllowNativeExtensions=True`。每个包只包含一份对应目标的共享库。
 

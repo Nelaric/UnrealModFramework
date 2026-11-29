@@ -746,7 +746,6 @@ private:
 			return;
 		}
 		FLoadPolicy Policy;
-		GConfig->GetString(ConfigSection, TEXT("GameId"), Policy.GameId, GGameIni);
 		GConfig->GetString(ConfigSection, TEXT("BaseReleaseVersion"), Policy.BaseReleaseVersion, GGameIni);
 		GConfig->GetString(ConfigSection, TEXT("BaseRegistrySha256"), Policy.BaseRegistrySha256, GGameIni);
 		GConfig->GetArray(ConfigSection, TEXT("TrustedPackageSha256"), Policy.TrustedPackageSha256, GGameIni);

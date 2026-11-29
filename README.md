@@ -86,7 +86,7 @@ MHT validates active declarations against the selected target. `HostCommitPayloa
 
 ## Build and load a mod
 
-1. List the v4 target manifests in the MDT v3 request and run `ModSDKTool build --request SdkBuildRequest.json`. Install the Host plugin in the game providing the shared Runtime and the authoring plugins in each Mod project. [SDK request and bundle](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.md)
+1. Set the SDK plugin name and version in the game's `Config/ModSDK.json`. After building the Editor and the Game targets for the SDK, run `ModSDKTool build` from the directory containing the game's `.uproject`. Install the Host plugin in the game providing the shared Runtime and the authoring plugins in each Mod project. [SDK build and bundle](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.md)
 2. In the author project's Level Editor toolbar, choose **Mod → 打包 Mod…**, supply the target game's base release and matching Cook settings, and package either an enabled content plugin or the current project’s content. On Windows, Linux, and macOS x64 and ARM64 Pak releases, native C++ callbacks use the same independent C ABI path in Modular and Monolithic games. [Packaging and PIE setup](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
 3. Configure the release identity, container backend, and any native code permissions under `[ModLoader]` in the host's `Config/DefaultGame.ini`. Place the `.mod` archive in `Mods/` beside the running game executable—or, for Windows PIE, place an Editor-compatible archive in the host project's `Binaries/Win64/Mods/`. [Loader configuration](Docs/CodingStandards/Modules.md#mod-loader)
 

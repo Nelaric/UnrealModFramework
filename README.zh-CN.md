@@ -86,7 +86,7 @@ MHT 会按所选构建目标校验活动声明。`HostCommitPayload` 为当前�
 
 ## 构建并加载模组
 
-1. 在 MDT v3 请求中列出各目标的 v4 生成清单，运行 `ModSDKTool build --request SdkBuildRequest.json`。将发布包的 Host 插件装入提供共享 Runtime 的游戏，将制作端插件装入各 Mod 工程。[SDK 请求与产物](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.zh-CN.md)
+1. 在游戏工程的 `Config/ModSDK.json` 中设置 SDK 插件名和版本。构建 Editor 和要交付的 Game 目标后，在 `.uproject` 所在目录运行 `ModSDKTool build`。将发布包的 Host 插件装入提供共享 Runtime 的游戏，将制作端插件装入各 Mod 工程。[SDK 构建与产物](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.zh-CN.md)
 2. 在作者工程的关卡编辑器工具栏中选择 **Mod → 打包 Mod…**，填写目标游戏的基础发布信息及匹配的 Cook 设置，再选择打包已启用的内容插件或当前工程内容。Windows、Linux 和 macOS 的 x64 与 ARM64 Pak 发行版均为 Modular 和 Monolithic 游戏使用同一条独立 C ABI 加载路径。[打包与 PIE 设置](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
 3. 在宿主的 `Config/DefaultGame.ini` 中配置 `[ModLoader]` 的发布身份、容器后端及所需的原生代码权限，然后将 `.mod` 包放入游戏可执行文件同级的 `Mods/` 目录；若在 Windows PIE 中测试，请将与 Editor 匹配的包放入宿主工程的 `Binaries/Win64/Mods/`。[加载器配置](Docs/CodingStandards/Modules.zh-CN.md#模组加载器)
 

@@ -8,7 +8,7 @@
 
 开发宿主、SDK 构建宿主、样例和测试工程均关闭默认引擎插件，只启用 UMF 自有插件。引擎能力通过 UE 核心模块使用，检查依赖时同时核对 C++ 模块和资产引用。
 
-UE 工程位于 `UnrealModFramework/`。本文中的所有模块与配置路径均相对于该工程目录。`ModRuntime` 插件包含 `HAL`、`ExportMetadata`、`ModAPI`、`ModLoader`、`BlueprintIntegration` 和 `ExportCodeGenerator` 模块；`ModDevelopmentSDKEditor` 插件包含 `DevelopmentEditor` 模块。
+UE 工程位于 `UnrealModFramework/`。本文中的所有模块与配置路径均相对于该工程目录。`ModRuntime` 插件包含 `HAL`、`ExportMetadata`、`ModAPI`、`ModLoader`、`BlueprintIntegration`、`ExportCodeGenerator` 和 `ModRuntimeEditor` 模块。`ModDevelopmentSDKEditor` 插件包含 `DevelopmentEditor` 模块。
 
 | 职责 | 位置 | UE 模块类型 |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ UE 工程位于 `UnrealModFramework/`。本文中的所有模块与配置路径�
 | 模组加载器 | `Plugins/ModRuntime/Source/Runtime/ModLoader/` | `Runtime` |
 | Blueprint 接入 | `Plugins/ModRuntime/Source/Editor/BlueprintIntegration/` | `Editor` |
 | 导出代码生成 | `Plugins/ModRuntime/Source/Editor/ExportCodeGenerator/` | `Editor` |
+| 游戏编辑器工具 | `Plugins/ModRuntime/Source/Editor/ModRuntimeEditor/` | `Editor` |
 | 独立制作工具 | `Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/Source/DevelopmentEditor/` | `Editor` |
 | 开发宿主 | `Source/ExportTest/` | `Runtime` |
 
@@ -57,13 +58,15 @@ MDT 将内嵌的 `DevelopmentEditor` 源码写入临时工作区，并通过项�
 
 `ExportCodeGenerator` 是 Editor 模块，公开依赖 `ExportMetadata`，私有依赖 `Core`、`CoreUObject`、`Engine`、`Json`、`Projects`、`AssetRegistry`、`BlueprintIntegration`、`ModAPI` 和 `UnrealEd`。`ModExportOptions` 负责导出解析后的 GameMod 选项与 UE 重定向，`ModExportBlueprints` 负责导出配置中指定的蓝图声明。MHT 从目标的 libclang AST 解析活动 C++ 声明并读取蓝图快照，据此生成宿主桥接、公开契约、ABI 声明与校验代码。当前支持的配置档案包括同步 UObject API，以及携带受支持标量、反射值或投影对象载荷的 World Hook/Event 扩展。
 
+`ModRuntimeEditor` 在游戏编辑器的「工具」菜单中提供运行 `ModSDKTool build-editor` 的入口。该模块私有依赖 `Core`、`CoreUObject`、`Projects`、`Slate`、`SlateCore` 和 `ToolMenus`，负责交互式 Editor 工具，与蓝图编辑和导出代码生成分别维护。
+
 原生模组 ABI 类型应与面向 UE 的公开 API 分离。面向 UE 的 C++ 契约使用 UE 类型；外部 C ABI 则采用固定宽度字段、显式长度、不透明句柄及书面说明的所有权规则，因为 UE 对象布局与 C++ ABI 布局在独立构建的二进制之间不具备可移植性。
 
 新增模块时必须说明其职责、直接依赖、支持的 Target，以及现有模块为何不适合承载该能力。可选集成应作为独立模块或插件添加。不要仅为了让缺失的包含文件通过编译而随意引入依赖。
 
 ## 模组加载器
 
-`ModLoader` 负责发现、校验、提取和挂载 `.mod` 归档，并将结果转发给游戏会话。它支持 v1（Cooked 内容包）和 v3（扩展清单及可选独立 C ABI 共享库）两种归档格式。公开依赖为 `Core`、`CoreUObject` 和 `Engine`，私有依赖为 `Json`、`PakFile`、`AssetRegistry`、`HAL`、`RenderCore` 和引擎自带的 OpenSSL 库；Editor Target 额外私有依赖 `UnrealEd`，用于跟踪 PIE 生命周期并释放已加载的包。该运行时模块随 UBT 目标编译，确保生成的 Hook 可在桌面和移动宿主上注册。挂载要求 Pak 或 IoStore 后端以及游戏、基础发布、引擎和平台身份均相匹配。Windows、Linux 和 macOS 的 x64 与 ARM64 Pak 宿主均通过 `bAllowNativeExtensions=True` 为 Modular 和 Monolithic 启用同一条 C ABI 加载路径。每个原生包在 Cook Profile 中声明一个目标架构。`ModLoader` 负责进程准入与包租约，`ModAPI` 负责安装生成的扩展契约校验器并管理 World 回调与绑定。会话中的所有 World 排空后，宿主可调用 `UModAPIHostSubsystem::EndExtensionSession` 释放选定的 Mod 集合。
+`ModLoader` 负责发现、校验、提取和挂载 `.mod` 归档，并将结果转发给游戏会话。归档 v4 携带 Cook 内容，可附带扩展清单和独立 C ABI 共享库。加载器也接受现有的 v1 和 v3 归档。公开依赖为 `Core`、`CoreUObject` 和 `Engine`，私有依赖为 `Json`、`PakFile`、`AssetRegistry`、`HAL`、`RenderCore` 和引擎自带的 OpenSSL 库；Editor Target 额外私有依赖 `UnrealEd`，用于跟踪 PIE 生命周期并释放已加载的包。该运行时模块随 UBT 目标编译，确保生成的 Hook 可在桌面和移动宿主上注册。挂载要求 Pak 或 IoStore 后端、基础发布版本、基础资源注册表摘要、引擎和平台均匹配。Windows、Linux 和 macOS 的 x64 与 ARM64 Pak 宿主均通过 `bAllowNativeExtensions=True` 为 Modular 和 Monolithic 启用同一条 C ABI 加载路径。每个原生包在 Cook Profile 中声明一个目标架构。`ModLoader` 负责进程准入与包租约，`ModAPI` 负责安装生成的扩展契约校验器并管理 World 回调与绑定。会话中的所有 World 排空后，宿主可调用 `UModAPIHostSubsystem::EndExtensionSession` 释放选定的 Mod 集合。
 
 引擎初始化完成后，Game Thread 代码可调用 `Mod::Loader::IModLoaderModule::Get().LoadPackage(Path, Policy)` 或 `LoadDirectory(Directory, Policy)`。C++ 调用方须在自身模块的 `.Build.cs` 中声明 `ModLoader` 依赖。这些调用会同步校验文件并准备资源，应在进入玩法前完成。成功结果会列出已挂载资源的长包名，供宿主按需加载资产。
 
@@ -75,7 +78,6 @@ MDT 将内嵌的 `DevelopmentEditor` 源码写入临时工作区，并通过项�
 
 ```ini
 [ModLoader]
-GameId=YourGame
 BaseReleaseVersion=1.0.0
 BaseRegistrySha256=<基础发布 AssetRegistry.bin 的 SHA-256>
 Backend=IoStore
@@ -90,7 +92,7 @@ PreparationTimeoutSeconds=120
 
 调用 `Prepare` 之前，应通过 `UModExtensionSubsystem` 声明内容槽和 Patch 锚点。设置 `FPatchAnchorRules::Attachment` 或 `DataAssetType` 可启用组件挂接或数据注册。宿主可按锚点与数据 ID 调用 `ResolvePatchData`，或按 Actor 或组件调用 `GetPatchOrigin`。`SetFailureHandler` 用于接收 World 关闭原因；`GetGameplayDigest` 返回首次就绪方案的玩法指纹，`ExpectedGameplayDigest` 可在开放玩法前与权威值进行比对；`GetPackageRevisions` 返回会话已准入归档的精确摘要。
 
-多人模式会在 `PreLogin` 阶段核对游戏、基础发布、生成契约与已准入的模组发行集合。服务器在 UE Welcome 之前发送目标地图与方案指纹；客户端在切图前检查地图，并在 Join 前确认本地方案并回传指纹，服务器仅接受已完成确认的连接。若不同目标的基础资源注册表存在差异，请将各端的 `NetworkBaseCompatibilitySha256` 设为同一份经批准的基础兼容摘要。如需以统一的玩法发行身份发布等效的客户端与服务器模组产物，可为每个精确产物分别添加一条 `+GameplayReleases=<整包 SHA-256>=<ReleaseId>=<玩法兼容 SHA-256>`；各端仍会校验自身归档。示例 `ModExtensions` 模式采用重新连接的切图路径。
+多人模式会在 `PreLogin` 阶段核对基础发布、生成契约与已准入的模组发行集合。服务器在 UE Welcome 之前发送目标地图与方案指纹；客户端在切图前检查地图，并在 Join 前确认本地方案并回传指纹，服务器仅接受已完成确认的连接。若不同目标的基础资源注册表存在差异，请将各端的 `NetworkBaseCompatibilitySha256` 设为同一份经批准的基础兼容摘要。如需以统一的玩法发行身份发布等效的客户端与服务器模组产物，可为每个精确产物分别添加一条 `+GameplayReleases=<整包 SHA-256>=<ReleaseId>=<玩法兼容 SHA-256>`；各端仍会校验自身归档。示例 `ModExtensions` 模式采用重新连接的切图路径。
 
 `FModExtensionSave` 在 World 扩展准备阶段校验存档要求，宿主负责提供版本迁移表、逻辑内容及持久对象解析，缺失的可选模组数据块会随存档保留传递。在单机 `ModExtensions` 模式中，`ModWriteSave <槽位>` 和 `ModLoadSave <槽位>` 使用 `Saved/ModSaves` 目录；写入会发布到新槽位，迁移失败时保留原始文件。
 

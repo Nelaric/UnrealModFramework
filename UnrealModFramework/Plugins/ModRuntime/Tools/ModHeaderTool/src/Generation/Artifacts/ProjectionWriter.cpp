@@ -162,15 +162,14 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 		}
 		Projection.Sources.push_back(std::move(Source));
 	}
-	Projection.Contract = Json{{"schemaVersion", 1},
+	Projection.Contract = Json{{"schemaVersion", 2},
 	                           {"projectionVersion", 1},
-	                           {"gameId", Model.Input.GameId},
 	                           {"objectReturnPolicy", "ErrorIfNull"},
 	                           {"types", Types},
 	                           {"exports", Exports}};
 	if (Model.ErrorCodeEncodingVersion == Tools::ErrorCodes::StructuredErrorCodeVersion)
 	{
-		Projection.ErrorHeader = "SDK/Public/" + Model.Input.GameId + ".moderrors.h";
+		Projection.ErrorHeader = "SDK/Public/" + Model.Input.ProjectName + ".moderrors.h";
 		Projection.Contract["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
 		Projection.Contract["errorHeader"] = Projection.ErrorHeader;
 	}

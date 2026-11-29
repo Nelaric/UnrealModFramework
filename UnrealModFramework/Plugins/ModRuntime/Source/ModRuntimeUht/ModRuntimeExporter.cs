@@ -203,7 +203,11 @@ internal static class ModRuntimeExporter
 			output
 		);
 		MhtProcess.Run(factory.Session.Logger, executable, new[] { "generate", request }, projectRoot, timeout);
-		RegisterGeneratedDependencies(factory, output, context);
+		string generatedManifest = Path.Combine(
+			output,
+			Path.GetFileNameWithoutExtension(project) + ".generated-artifacts.json"
+		);
+		RegisterGeneratedDependencies(factory, generatedManifest, context);
 		string watch = Path.Combine(variantDirectory, "watch.json");
 		WriteFileIfChanged(
 			watch,
@@ -215,10 +219,7 @@ internal static class ModRuntimeExporter
 					project,
 					engineDirectory = factory.Session.EngineDirectory,
 					contexts = new Dictionary<string, string>(),
-					generatedManifest = Path.Combine(
-						output,
-						RequiredText(context, "gameId") + ".generated-artifacts.json"
-					),
+					generatedManifest,
 				}
 			)
 		);
@@ -231,13 +232,17 @@ internal static class ModRuntimeExporter
 		factory.AddExternalDependency(stamp);
 	}
 
-	private static void RegisterGeneratedDependencies(IUhtExportFactory factory, string output, JsonElement context)
+	private static void RegisterGeneratedDependencies(
+		IUhtExportFactory factory,
+		string manifestPath,
+		JsonElement context
+	)
 	{
-		string manifestPath = Resolve(output, RequiredText(context, "gameId") + ".generated-artifacts.json");
+		string output = Path.GetDirectoryName(manifestPath)!;
 		using JsonDocument manifest = ReadJson(manifestPath);
 		JsonElement batch = manifest.RootElement;
 		if (
-			batch.GetProperty("schemaVersion").GetInt32() != 4
+			batch.GetProperty("schemaVersion").GetInt32() != 5
 			|| RequiredText(batch, "format") != "UMF.GeneratedArtifacts"
 			|| RequiredText(batch, "outputLayout") != "Flat"
 			|| RequiredText(batch, "status") != "Complete"
@@ -246,7 +251,7 @@ internal static class ModRuntimeExporter
 		{
 			throw new UhtException("ModRuntime MHT: generation did not publish a complete flat manifest.");
 		}
-		foreach (string key in new[] { "gameId", "target", "platform", "configuration", "architecture" })
+		foreach (string key in new[] { "target", "platform", "configuration", "architecture" })
 		{
 			if (RequiredText(batch, key) != RequiredText(context, key))
 			{

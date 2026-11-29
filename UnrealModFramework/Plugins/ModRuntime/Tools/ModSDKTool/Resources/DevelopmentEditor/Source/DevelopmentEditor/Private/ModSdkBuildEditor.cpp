@@ -7,7 +7,7 @@
 #include "HAL/FileManager.h"
 #include "IDesktopPlatform.h"
 #include "Interfaces/IPluginManager.h"
-#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
@@ -20,18 +20,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogModSdkBuild, Log, All);
 
 namespace Mod::Editor
 {
-namespace
-{
-FString QuotedPath(const FString& Path)
-{
-	if (Path.Contains(TEXT("\"")) || Path.Contains(TEXT("\r")) || Path.Contains(TEXT("\n")))
-	{
-		return FString();
-	}
-	return FString::Printf(TEXT("\"%s\""), *Path);
-}
-} // namespace
-
 FModSdkBuildEditor::~FModSdkBuildEditor()
 {
 	UToolMenus::UnRegisterStartupCallback(this);
@@ -62,7 +50,7 @@ void FModSdkBuildEditor::RegisterMenus()
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
 	FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("ModSDK"), LOCTEXT("Section", "Mod SDK"));
 	Section.AddMenuEntry(TEXT("PlanModSDK"), LOCTEXT("Plan", "Plan Mod SDK..."),
-	                     LOCTEXT("PlanTip", "Validate an SDK request and inspect its build plan."),
+	                     LOCTEXT("PlanTip", "Read a game project's SDK inputs and inspect its build plan."),
 	                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Search")),
 	                     FUIAction(FExecuteAction::CreateLambda([this] { Start(TEXT("plan")); }),
 	                               FCanExecuteAction::CreateLambda([this] { return !Process.IsValid(); })));
@@ -97,12 +85,6 @@ bool FModSdkBuildEditor::ChooseFile(const FString& Title, const FString& Filter,
 
 FString FModSdkBuildEditor::FindExecutable() const
 {
-	FString Configured;
-	GConfig->GetString(TEXT("ModSDKTool"), TEXT("Executable"), Configured, GEditorPerProjectIni);
-	if (FPaths::FileExists(Configured))
-	{
-		return FPaths::ConvertRelativePathToFull(Configured);
-	}
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModDevelopmentSDKEditor"));
 	if (!Plugin)
 	{
@@ -136,49 +118,34 @@ void FModSdkBuildEditor::Start(const FString& Command)
 	{
 		return;
 	}
-	FString Request;
-	if (!ChooseFile(LOCTEXT("ChooseRequest", "Choose an SDK build request").ToString(),
-	                TEXT("SDK request (*.json)|*.json"), Request))
+	FString Project;
+	if (!ChooseFile(LOCTEXT("ChooseGameProject", "Choose a game project").ToString(),
+	                TEXT("Unreal Engine project (*.uproject)|*.uproject"), Project))
 	{
 		return;
 	}
-	FString Executable = FindExecutable();
+	const FString Executable = FindExecutable();
 	if (Executable.IsEmpty())
 	{
-		if (!ChooseFile(LOCTEXT("ChooseTool", "Locate ModSDKTool").ToString(),
-#if PLATFORM_WINDOWS
-		                TEXT("ModSDKTool (*.exe)|*.exe"),
-#else
-		                TEXT("ModSDKTool|*"),
-#endif
-		                Executable))
-		{
-			return;
-		}
-		GConfig->SetString(TEXT("ModSDKTool"), TEXT("Executable"), *Executable, GEditorPerProjectIni);
-		GConfig->Flush(false, GEditorPerProjectIni);
+		Notify(LOCTEXT("ToolMissing", "ModSDKTool is missing from the installed development plugin."), false);
+		return;
 	}
 	const FString Results = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("ModTools/ModSDKTool/Results"));
-	IFileManager::Get().MakeDirectory(*Results, true);
 	ResultFile = FPaths::ConvertRelativePathToFull(
 	    FPaths::Combine(Results, FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".json")));
-	const FString RequestArgument = QuotedPath(Request);
-	const FString ResultArgument = QuotedPath(ResultFile);
-	if (RequestArgument.IsEmpty() || ResultArgument.IsEmpty() || !FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
+	if (!IFileManager::Get().MakeDirectory(*Results, true) || !FPlatformProcess::CreatePipe(ReadPipe, WritePipe) ||
+	    !FPlatformProcess::CreatePipe(ResultReadPipe, ResultWritePipe))
 	{
+		CloseProcess();
 		Notify(LOCTEXT("PipeFailed", "Could not prepare the SDK tool task."), false);
 		return;
 	}
-	const FString Arguments =
-	    FString::Printf(TEXT("%s --request %s --output %s"), *Command, *RequestArgument, *ResultArgument);
-	const FString WorkingDirectory = FPaths::GetPath(Request);
-	Process = FPlatformProcess::CreateProc(*Executable, *Arguments, true, true, true, nullptr, 0, *WorkingDirectory,
-	                                       WritePipe, nullptr, WritePipe);
+	const FString WorkingDirectory = FPaths::GetPath(Project);
+	Process = FPlatformProcess::CreateProc(*Executable, *Command, true, true, true, nullptr, 0, *WorkingDirectory,
+	                                       ResultWritePipe, nullptr, WritePipe);
 	if (!Process.IsValid())
 	{
-		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
-		ReadPipe = nullptr;
-		WritePipe = nullptr;
+		CloseProcess();
 		Notify(LOCTEXT("LaunchFailed", "Could not start ModSDKTool. See the Output Log."), false);
 		return;
 	}
@@ -193,6 +160,7 @@ bool FModSdkBuildEditor::Tick(float DeltaTime)
 {
 	(void)DeltaTime;
 	PendingLog += FPlatformProcess::ReadPipe(ReadPipe);
+	PendingResult += FPlatformProcess::ReadPipe(ResultReadPipe);
 	FString Line;
 	while (PendingLog.Split(TEXT("\n"), &Line, &PendingLog))
 	{
@@ -209,13 +177,26 @@ bool FModSdkBuildEditor::Tick(float DeltaTime)
 		return true;
 	}
 	PendingLog += FPlatformProcess::ReadPipe(ReadPipe);
+	PendingResult += FPlatformProcess::ReadPipe(ResultReadPipe);
 	if (!PendingLog.IsEmpty())
 	{
 		UE_LOG(LogModSdkBuild, Display, TEXT("%s"), *PendingLog);
 	}
 	int32 ExitCode = 1;
 	FPlatformProcess::GetProcReturnCode(Process, &ExitCode);
-	UE_LOG(LogModSdkBuild, Display, TEXT("SDK %s finished (%d). Result: %s"), *ActiveCommand, ExitCode, *ResultFile);
+	UE_LOG(LogModSdkBuild, Display, TEXT("SDK %s finished (%d)."), *ActiveCommand, ExitCode);
+	if (!PendingResult.IsEmpty())
+	{
+		if (FFileHelper::SaveStringToFile(PendingResult, *ResultFile,
+		                                  FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOG(LogModSdkBuild, Display, TEXT("SDK result: %s"), *ResultFile);
+		}
+		else
+		{
+			UE_LOG(LogModSdkBuild, Warning, TEXT("Could not save SDK result to %s.\n%s"), *ResultFile, *PendingResult);
+		}
+	}
 	CloseProcess();
 	TickHandle.Reset();
 	Notify(ExitCode == 0 ? LOCTEXT("Completed", "SDK task completed. Read its result for supported capabilities.")
@@ -249,9 +230,13 @@ void FModSdkBuildEditor::CloseProcess()
 		Process.Reset();
 	}
 	FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+	FPlatformProcess::ClosePipe(ResultReadPipe, ResultWritePipe);
 	ReadPipe = nullptr;
 	WritePipe = nullptr;
+	ResultReadPipe = nullptr;
+	ResultWritePipe = nullptr;
 	PendingLog.Reset();
+	PendingResult.Reset();
 }
 
 void FModSdkBuildEditor::Notify(const FText& Message, bool bSuccess) const

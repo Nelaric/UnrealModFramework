@@ -206,7 +206,8 @@ Json UeBuildAdapter::FinalizeUeTarget(const fs::path& ContextSetPath, const fs::
 	}
 	const BuildLock Generation(Manifest.parent_path() / ".mht.lock", "");
 	const auto Batch = ContextDocument::ReadJson(Manifest);
-	if (Batch.at("format") == "UMF.GeneratedArtifacts" && Batch.at("schemaVersion") == 4)
+	if (Batch.at("format") == "UMF.GeneratedArtifacts" &&
+	    (Batch.at("schemaVersion") == 4 || Batch.at("schemaVersion") == 5))
 	{
 		const auto Engine =
 		    Pipeline.contains("engineDirectory")
@@ -225,7 +226,7 @@ Json UeBuildAdapter::FinalizeUeTarget(const fs::path& ContextSetPath, const fs::
 	if (Contexts.empty())
 	{
 		const auto& Units = Batch.at("compilationUnits");
-		const auto Client = ContextDocument::Text(Batch, "gameId") + "ModClient";
+		const auto Client = Path::PathToUtf8(Project.stem()) + "ModClient";
 		if (Batch.at("format") != "UMF.UbtHostArtifacts" || Batch.at("status") != "Complete" ||
 		    Batch.at("target") != Target.at("TargetName") || Batch.at("platform") != Target.at("Platform") ||
 		    Batch.at("configuration") != Target.at("Configuration") ||

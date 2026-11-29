@@ -16,18 +16,16 @@ using Json = nlohmann::json;
 class SdkBuild
 {
 public:
-	/// Loads the build request and its public contract.
-	explicit SdkBuild(const fs::path& File);
+	/// Resolves SDK settings and build products in the given game directory.
+	explicit SdkBuild(const fs::path& Directory);
 
 	/// Resolves native plans and public headers without compiling libraries.
 	Json Plan();
 	/// Builds native libraries and plugins and publishes the SDK bundle.
 	Json Build();
-	/// Rejects a result path that aliases an input, library, or bundle file.
-	void ValidateResultOutput(const fs::path& Output) const;
 
 private:
-	static SdkRequest ReadRequest(const fs::path& File);
+	static SdkRequest ReadRequest(const fs::path& Directory);
 	void ValidatePublishInputs() const;
 
 	SdkRequest Request;

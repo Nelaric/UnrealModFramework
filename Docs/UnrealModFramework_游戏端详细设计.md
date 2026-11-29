@@ -181,11 +181,11 @@ PIE 可隔离会话可变状态，但仍共享进程包命名空间与已注册�
 
 ## 6 宿主配置
 
-开发宿主在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节中记录 `GameId`、`BaseReleaseVersion`、`BaseRegistrySha256` 与 `Backend`，并在同一节配置选择集合、整包摘要及扩展权限。生成流程以 UBT 目标、UHT 反射与项目内的导出声明为输入。宿主通过 `FWorldPolicy` 配置 World 授权、内容胜者、预期玩法指纹及存档暂存逻辑，详见[加载器配置](CodingStandards/Modules.zh-CN.md#模组加载器)。
+开发宿主在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节中记录 `BaseReleaseVersion`、`BaseRegistrySha256` 与 `Backend`，并在同一节配置选择集合、整包摘要及扩展权限。生成流程以 UBT 目标、UHT 反射与项目内的导出声明为输入。宿主通过 `FWorldPolicy` 配置 World 授权、内容胜者、预期玩法指纹及存档暂存逻辑，详见[加载器配置](CodingStandards/Modules.zh-CN.md#模组加载器)。
 
 | 配置组 | 必填信息 | 验证规则 |
 | --- | --- | --- |
-| 身份与构建 | GameId、GameVersion、EngineBuildId、Runtime/ProtocolVersion、Target、架构 | 必须匹配发布产物 |
+| 身份与构建 | 基础发布版本与资源注册表摘要、EngineBuildId、Runtime/ProtocolVersion、Target、架构 | 必须匹配发布产物 |
 | Cook Profile | 后端、基础发布身份、RHI/Shader 平台、关键 Cook 设置、允许类型与插件 | 指纹匹配；差异按白名单评估 |
 | 模组策略 | 启用集合、固定版本、可信来源、Native 策略、缓存根 | 会话 Ready 前冻结 |
 | 契约注册 | 公共契约包、生成注册入口、SDK 指纹 | 不依赖运行时编辑器扫描 |
@@ -204,7 +204,7 @@ Cook Profile、Host Capability Report、SDK 与游戏可执行文件必须携带
 
 ### 标识与签名
 
-GameId、ModId、ExportId、TypeId、MemberId、ProviderId 与 ExtensionPointId 均为发布后保持稳定的标识，其生成值取自持久化的声明数据。显示名称、文件路径和蓝图节点标题均可独立修改；已发布标识在删除后保留 tombstone，以防复用。
+ModId、ExportId、TypeId、MemberId、ProviderId 与 ExtensionPointId 均为发布后保持稳定的标识，其生成值取自持久化的声明数据。显示名称、文件路径和蓝图节点标题均可独立修改；已发布标识在删除后保留 tombstone，以防复用。
 
 SourceSignatureHash 记录原始游戏成员的所属类型、完整签名与限定符，用于检测生成产物是否过期。SignatureHash 针对生成后的 Mod 侧规范化签名计算，覆盖参数顺序、公开 TypeId、值/引用/const/out、返回类型、同步或异步、公开继承约束、关联类型布局版本及必要分派语义。
 
@@ -366,7 +366,7 @@ SDK Bundle 是同批次的完整交付单元。仅交付单个“导出 DLL”�
 
 | Bundle 内容 | 用途与约束 |
 | --- | --- |
-| SDK 清单 | 游戏身份、Schema/生成器版本、生成批次、Target/Profile、输入/契约/投影/ABI 摘要 |
+| SDK 清单 | Schema/生成器版本、生成批次、Target/Profile、输入/契约/投影/ABI 摘要 |
 | 生成的 Public 头 | 类型、受限视图、具体函数与回调声明；可独立消费 |
 | 适配源码或等价可编译输入 | GameModSDKEditor 的节点、注册与桥接，不能包含游戏私有实现 |
 | SDK 二进制与链接输入 | 作者 Editor 可加载的 DLL、Windows 隐式链接所需 .lib 及所声明依赖 |
@@ -447,7 +447,7 @@ flowchart TD
     L --> M[Cook 游戏并验证实际 Mod 调用]
 ```
 
-各目标统一发布 `UMF.GeneratedArtifacts` v4。`ClientSource` 是共享 Runtime 的编译输入，其余宿主与校验单元由 UHT 注册到所属 UBT 模块。
+各目标统一发布 `UMF.GeneratedArtifacts` v5。`ClientSource` 是共享 Runtime 的编译输入，其余宿主与校验单元由 UHT 注册到所属 UBT 模块。
 
 ### MHT 的声明关联与统一 IR
 
@@ -560,7 +560,7 @@ UE 标准流程由 UBT 调用 UHT，再调度 UE 模块编译。MHT 将宿主实
 
 ### MBT Prepare、Finalize 与跨目标发布
 
-Prepare 从实际 Target 锁定 GameId、UE 版本与 EngineBuildId、平台/架构、Target 名称与类型、配置、WITH_EDITOR、工具链、Runtime/Protocol/Schema 版本及 SDK 交付模式。它校验输入目录、选项目录、生成器版本、已登记依赖与缓存记录，并输出构建输入清单；导出宏、ID 与类型是否合法仍由 MHT 报告。缓存命中必须匹配完整依赖指纹，不得仅比较时间戳。
+Prepare 从实际 Target 锁定 UE 版本与 EngineBuildId、平台/架构、Target 名称与类型、配置、WITH_EDITOR、工具链、Runtime/Protocol/Schema 版本及 SDK 交付模式。它校验输入目录、选项目录、生成器版本、已登记依赖与缓存记录，并输出构建输入清单；导出宏、ID 与类型是否合法仍由 MHT 报告。缓存命中必须匹配完整依赖指纹，不得仅比较时间戳。
 
 Finalize 仅接受成功构建的当前 Target，读取 MHT 生成清单、实际输入快照、UBT receipt/构建产物列表与 UE 模块元数据，核对文件哈希、生成批次、目标上下文、契约/投影/ABI 摘要、DLL/导入库及依赖，生成单目标产物记录。生成代码应携带可核对的批次常量或等价身份记录，并通过构建输入凭证关联到实际二进制；不得仅凭旧 receipt 或输出目录中恰好存在 DLL，便认定本轮生成代码已被编译。
 
@@ -580,21 +580,20 @@ ModHeaderTool generate <GenerationRequest.json>
 ModBuildTool build-host --context <Context.json> --generated-manifest <Game.generated-artifacts.json>
 ModBuildTool refresh-ue-watches --contexts <TargetContexts.json>
 ModBuildTool finalize-ue-target --contexts <TargetContexts.json> --ue-target-receipt <Target.target>
-ModSDKTool build --request <SdkBuildRequest.json> --output <Result.json>
+ModSDKTool build
 ```
 
 Win64 的链接核对在归档旁写出 `<owner>.lib.link.json` 与 `<owner>.lib.linked.json`。MDT 执行各目标的库任务并调用 UAT 构建插件，发布路径与配置由 SDK 请求指定。更通用的动作图与跨平台链接适配仍按前述目标设计验收，详见[MBT 最终链接核对](../UnrealModFramework/Plugins/ModRuntime/Tools/ModBuildTool/README.zh-CN.md#最终链接核对)。
 
 ### Generated Artifact Manifest
 
-MHT 在每个目标的生成目录中提交 `<game>.generated-artifacts.json`。以下节选展示 v4 清单的生成文件与编译单元。
+MHT 在每个目标的生成目录中提交 `<game>.generated-artifacts.json`。以下节选展示 v5 清单的生成文件与编译单元。
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "format": "UMF.GeneratedArtifacts",
   "generatorVersion": "<mht-generator-version>",
-  "gameId": "MyGame",
   "generationId": "<generation-input-fingerprint>",
   "status": "Complete",
   "inputHash": "<normalized-input-hash>",
@@ -899,7 +898,7 @@ Native 模组必须登记其创建的回调、定时器与任务。BeginShutdown
 
 当前采用 `UMF.ModPackage` 归档主版本 1/2/3。v3 的 `extensions` 对象包含 `dependencies`、`incompatible`、`requiredGrants`、`contracts`、`services`、`provides`、`content` 与 `patches` 等字段。进程准入按包选择、固定 SHA-256、所需授权与稳定依赖顺序进行检查，World 准备阶段再核对服务与扩展签名。多人发行身份可通过宿主 `GameplayReleases` 将不同目标包关联至同一玩法发行；下文所述签名与发布报告为设计目标，现行布局见[当前归档与清单](../UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
 
-清单至少包含 SchemaVersion、ModId、ModVersion、ModReleaseId、GameplayCompatibilityDigest、TargetArtifactDigest、GameId、运行时/协议范围、实际要求的契约成员、CookProfileId、目标平台与构建、依赖与冲突、能力请求、内容根、入口资产、原生文件、资源索引及签名信息。共同发行身份描述一组获准互操作的 Client/Server 目标产物，每个目标产物另具独立的字节摘要。未知必需字段或必需能力直接拒绝，未知可选扩展则可忽略并记录。
+清单至少包含 SchemaVersion、ModId、ModVersion、ModReleaseId、GameplayCompatibilityDigest、TargetArtifactDigest、运行时/协议范围、实际要求的契约成员、CookProfileId、目标平台与构建、依赖与冲突、能力请求、内容根、入口资产、原生文件、资源索引及签名信息。共同发行身份描述一组获准互操作的 Client/Server 目标产物，每个目标产物另具独立的字节摘要。未知必需字段或必需能力直接拒绝，未知可选扩展则可忽略并记录。
 
 发布摘要的输入由排除摘要字段本身及签名封装后的规范化清单正文，与按稳定路径排序的载荷摘要表组成，签名覆盖该发布摘要以避免自引用。协议固定摘要算法标识、UTF-8 编码、规范化版本、键排序、数字表示与文件边界；每个载荷记录路径、长度及精确字节摘要。缓存键采用目标产物摘要，准备时重新确认文件未变更；路径规范化后验证其仍位于允许缓存根内，拒绝路径穿越、大小写重复身份、同名文件歧义与超限解包。文件完整性校验与来源信任分别记录，哈希正确并不代表作者可信。
 
@@ -1372,7 +1371,7 @@ Hook、Event、CheckedBinding 与 ABI 转换分别记录单次固定成本、每
 
 主要技术风险集中在公共蓝图符号与 Cook 身份、目标 Shipping 的模块导出、容器/索引互操作、Shader 注册阶段、可销毁目标的绑定安全、Patch 外部副作用以及实际性能表现。每项风险均对应 P0 样例或验收项，未经验证的结果不转化为能力承诺。
 
-游戏接入前须落定的工程参数包括：GameId/版本、公共契约模块与包根、首个 Cook Profile、Provider 清单、GameplayGate 位置、首批扩展点、Native 信任策略、多人/存档规则以及性能预算。这些参数属于游戏内容与业务配置，不改变本方案的基本依赖与生命周期合同。
+游戏接入前须落定的工程参数包括：基础发布版本、公共契约模块与包根、首个 Cook Profile、Provider 清单、GameplayGate 位置、首批扩展点、Native 信任策略、多人/存档规则以及性能预算。这些参数属于游戏内容与业务配置，不改变本方案的基本依赖与生命周期合同。
 
 ## 参考资料
 

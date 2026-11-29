@@ -87,7 +87,7 @@ C++ Hook/Event 通过导出宏关联具备 World 类型身份的成员签名。M
 
 MHT 和 MST 通过 Clang 定位标记的成员函数并生成源码副本。MBT 会替换对应 UBT 编译动作及嵌套响应文件中的源码输入，同时沿用原定的对象文件和链接输出。生成的注册代码引用源码副本中定义的版本符号，因此 COFF 和 ELF 链接器会拒绝未经替换的原目标文件。Apple 构建还会使用 Xcode 的 `nm` 检查实际的 Mach-O 产物，即便在动态查找模式下也能发现遗留的 Hook 导入。C++ 与蓝图调用最终进入同一个公开函数。仅 `prepare-metadata` 可以通过 `-MhtBootstrap` 调用 UBT，生成的 Development Editor 直接执行原函数。`Nelaric.UnrealModFramework.Host.ChangeHealthDispatch` 测试覆盖了这两种调用入口。
 
-各目标生成 `UMF.GeneratedArtifacts` v4 清单。宿主编译单元列出所属模块和用途，Client 源交给 MDT。
+各目标生成 `UMF.GeneratedArtifacts` v5 清单。宿主编译单元列出所属模块和用途，Client 源交给 MDT。
 
 ## 宿主编译与链接
 

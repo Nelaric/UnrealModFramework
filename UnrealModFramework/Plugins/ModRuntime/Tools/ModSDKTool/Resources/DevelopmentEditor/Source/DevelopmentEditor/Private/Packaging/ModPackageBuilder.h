@@ -14,7 +14,6 @@ struct FModPackageRequest
 {
 	FString PluginName;
 	FString ModVersion;
-	FString GameId;
 	FString BaseReleaseVersion;
 	FString BaseReleaseDirectory;
 	FString TargetPlatform;

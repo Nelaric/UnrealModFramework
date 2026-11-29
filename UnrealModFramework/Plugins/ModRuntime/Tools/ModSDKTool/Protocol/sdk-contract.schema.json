@@ -2,17 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "UMF resolved SDK contract v2",
   "type": "object",
-  "required": ["format", "schemaVersion", "status", "unresolvedTypeCount", "gameId", "adapterABI", "contractHash", "projectionHash", "nativeABIHash", "types", "apis"],
+  "required": ["format", "schemaVersion", "status", "unresolvedTypeCount", "adapterABI", "contractHash", "projectionHash", "nativeABIHash", "types", "apis"],
   "anyOf": [
     { "properties": { "types": { "minItems": 1 }, "apis": { "minItems": 1 } } },
     { "required": ["extensions", "modLifecycle"], "properties": { "apis": { "maxItems": 0 }, "extensions": { "minItems": 1 }, "modLifecycle": { "properties": { "schemaVersion": { "const": 2 } } } } }
   ],
   "properties": {
     "format": { "const": "UMF.SdkContract" },
-    "schemaVersion": { "const": 2 },
+    "schemaVersion": { "const": 3 },
     "status": { "const": "Complete" },
     "unresolvedTypeCount": { "const": 0 },
-    "gameId": { "type": "string", "minLength": 1 },
     "adapterABI": { "const": "ContextHandlesV1" },
     "contractHash": { "$ref": "#/$defs/hash" },
     "projectionHash": { "$ref": "#/$defs/hash" },

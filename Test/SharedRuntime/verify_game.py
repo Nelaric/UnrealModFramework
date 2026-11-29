@@ -28,11 +28,18 @@ def read_mod(archive):
     with archive.open("rb") as stream:
         magic, version, length, offset, size, index, index_size, total, reserved = struct.unpack(
             "<8sII6Q", stream.read(64))
-        if magic != b"UMFMOD\0\0" or version != 3 or length != offset or offset != 64 or reserved or total != archive.stat().st_size or index + index_size != total:
+        if (magic != b"UMFMOD\0\0" or version != 4 or length != offset or offset != 64 or reserved
+                or total != archive.stat().st_size or index + index_size != total):
             raise ValueError(f"Invalid native Mod header in {archive}")
         manifest = json.loads(stream.read(size))
         stream.seek(index)
         entries = json.loads(stream.read(index_size))["entries"]
+        receipt_entry = next(item for item in entries if item["path"] == manifest["cookReceipt"])
+        stream.seek(receipt_entry["offset"])
+        receipt = json.loads(stream.read(receipt_entry["size"]))
+    if (manifest["schemaVersion"] != version or receipt["schemaVersion"] != 2
+            or any("gameId" in item for item in (manifest, receipt, manifest["cookProfile"], receipt["cookProfile"]))):
+        raise ValueError(f"Unexpected manifest or cook receipt format in {archive}")
     payloads = [entry["path"] for entry in entries if entry["path"].startswith("Native/")]
     library = manifest["extensions"]["nativeExtension"]
     if "nativeCode" in manifest or payloads != [f"Native/{library}"] or not library.endswith(".dll"):

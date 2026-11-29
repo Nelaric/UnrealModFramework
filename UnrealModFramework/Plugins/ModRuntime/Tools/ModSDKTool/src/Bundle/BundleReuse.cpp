@@ -17,9 +17,8 @@ using Json = nlohmann::json;
 Json BundleReuse::ReuseBundle(const SdkRequest& Request)
 {
 	const Json Existing = JsonDocument::ReadJson(Request.Output / "Manifest.json");
-	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {1, 2, 3});
-	if (Existing.at("gameId") != Request.Document.at("gameId") ||
-	    Existing.at("sdkVersion") != Request.Document.at("sdkVersion") ||
+	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {1, 2, 3, 4});
+	if (Existing.at("sdkVersion") != Request.Document.at("sdkVersion") ||
 	    Existing.at("pluginName") != Request.Document.at("pluginName"))
 	{
 		throw std::runtime_error("Refusing to replace an unrelated output directory.");

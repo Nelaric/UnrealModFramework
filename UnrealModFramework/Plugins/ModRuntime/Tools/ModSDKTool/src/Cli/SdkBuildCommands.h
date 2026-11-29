@@ -16,6 +16,6 @@ public:
 	static int BuildSdkCommand(const Options& Options);
 
 private:
-	static int RunSdkBuild(const Options& Options, bool bPlan);
+	static int RunSdkBuild(bool bPlan);
 };
 } // namespace Mod::SdkTool

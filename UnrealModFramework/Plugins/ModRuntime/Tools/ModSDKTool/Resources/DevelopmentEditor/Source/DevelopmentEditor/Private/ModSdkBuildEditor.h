@@ -30,8 +30,11 @@ private:
 	FProcHandle Process;
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
+	void* ResultReadPipe = nullptr;
+	void* ResultWritePipe = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
 	FString PendingLog;
+	FString PendingResult;
 	FString ResultFile;
 	FString ActiveCommand;
 };

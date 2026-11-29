@@ -80,7 +80,7 @@ MDT 通过默认引擎插件已禁用的专用项目 Editor 目标编译内嵌�
 
 框架本身只提供通用机制，游戏至少需要接入以下契约，对应的模组能力才能正常工作：
 
-1. **宿主身份与兼容性**：声明游戏 ID、游戏版本、Runtime SDK 版本、UE 构建标识、目标平台、Shader 平台及 Cook Profile ID。
+1. **宿主身份与兼容性**：声明基础发布版本、基础资源注册表摘要、Runtime SDK 版本、UE 构建标识、目标平台、Shader 平台及 Cook Profile ID。
 2. **内容目录**：定义可扩展的逻辑 ID、内容类型、原版默认值、合法覆盖规则和数据 Schema。
 3. **实例创建入口**：在 Actor、组件、物品或其他对象创建时解析逻辑 ID，并将结果缓存至游戏对象中；框架不会在每帧重复查找。
 4. **事件入口**：显式发布可供模组订阅的 Gameplay 事件，并标明线程、时序、可修改性和网络权限。
@@ -188,11 +188,11 @@ Hook 契约还须指定失败策略、重入规则、调用线程与网络权威
 
 ## 5. `.mod` 包协议
 
-`.mod` 采用单文件封装格式。当前归档以固定 64 字节的小端序 Header 开始，后接 UTF-8 Manifest、连续载荷和 UTF-8 Index。归档 v1 携带内容资产，v3 携带扩展清单和可选的独立原生共享库。扩展清单拥有独立的 Schema v1/v2。持有 v2 UE 模块包的作者需要将动态代码迁移至 C ABI 并重新打包。
+`.mod` 采用单文件封装格式。当前归档以固定 64 字节的小端序 Header 开始，后接 UTF-8 Manifest、连续载荷和 UTF-8 Index。归档 v4 携带内容资产，并可包含扩展清单及独立原生共享库。加载器也接受现有的 v1 内容包和 v3 扩展包。扩展清单拥有独立的 Schema v1/v2。持有 v2 UE 模块包的作者需要将动态代码迁移至 C ABI 并重新打包。
 
 ### 5.1 Manifest 的必需信息
 
-`UMF.ModPackage` 记录 `modId`、三段版本、插件身份及 `/<PluginName>/` 包根、`cookProfileId` 与配置详情，以及包内 Cook 回执的条目路径。宿主依次核对 GameId、基础发布及其 Asset Registry SHA-256、引擎构建、目标平台、Cook 平台与后端。Manifest 还可附带 `lifecycleClasses` 和 `extensions`，分别描述实例类和世界扩展。原生回调使用独立 C ABI 共享库。Cook Profile 和 Cook 回执记录 `targetArchitecture`，宿主核对目标架构、库格式和载荷摘要后，按同一协议为 Modular 与 Monolithic 游戏注册回调。归档 v3 的扩展清单则进一步记录 Hook/Event 签名、依赖、互斥、所需授权、内容、Patch 和版本化服务。详见[归档字节布局和字段](../UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
+`UMF.ModPackage` 记录 `modId`、三段版本、插件身份及 `/<PluginName>/` 包根、`cookProfileId` 与配置详情，以及包内 Cook 回执的条目路径。宿主依次核对基础发布及其 Asset Registry SHA-256、引擎构建、目标平台、Cook 平台与后端。Manifest 还可附带 `lifecycleClasses` 和 `extensions`，分别描述实例类和世界扩展。原生回调使用独立 C ABI 共享库。Cook Profile 和 Cook 回执记录 `targetArchitecture`，宿主核对目标架构、库格式和载荷摘要后，按同一协议为 Modular 与 Monolithic 游戏注册回调。归档中的扩展清单则进一步记录 Hook/Event 签名、依赖、互斥、所需授权、内容、Patch 和版本化服务。详见[归档字节布局和字段](../UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
 
 ### 5.2 解析、校验与缓存
 

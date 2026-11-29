@@ -212,7 +212,7 @@ def verify_empty_host_finalization(root, mbt):
     project = write_json(root / "Game.uproject", {})
     manifest = root / "Game.generated-artifacts.json"
     batch = {
-        "format": "UMF.UbtHostArtifacts", "status": "Complete", "gameId": "Game", "target": "Game",
+        "format": "UMF.UbtHostArtifacts", "status": "Complete", "target": "Game",
         "platform": "Win64", "configuration": "Development", "architecture": "x64", "hostBuildContexts": {},
         "compilationUnits": [{"ownerModule": "GameModClient", "source": "Client/GameModClient.modclient.cpp"}],
     }
@@ -762,7 +762,6 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
             "schemaVersion": 1,
             "objectReturnPolicy": "ErrorIfNull",
             "project": project,
-            "gameId": "Game",
             "target": "Game",
             "platform": platform,
             "configuration": "Development",
