@@ -34,7 +34,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
                                         const std::string& ContractHash, const std::string& ProjectionHash,
                                         const Json& Lifecycle, const std::string& ErrorHeader)
 {
-	const std::string Game = Model.Input.GameId;
+	const std::string Game = Model.Input.ProjectName;
 	const std::string Prefix = "UMF_" + Game;
 	const std::string Macro = "UE_UMF_" + NativeCode::Upper(Game);
 	const std::string ClientOwner = Game + "ModClient";
@@ -131,11 +131,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		                       {"releaseObjectSymbol", Prefix + "_" + Module.Name + "_ReleaseObject"}});
 	}
 	Json Descriptor{{"format", "UMF.ClientABI"},
-	                {"schemaVersion", 2},
+	                {"schemaVersion", 3},
 	                {"status", "Complete"},
 	                {"adapterABI", "ContextHandlesV1"},
 	                {"abiVersion", 1},
-	                {"gameId", Game},
 	                {"callingConvention", "cdecl"},
 	                {"tablePacking", 8},
 	                {"pointerBits", 64},
@@ -679,14 +678,13 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null() &&
 	                             Lifecycle.value("schemaVersion", 0) == 2;
 	Json Sdk{{"format", "UMF.SdkContract"},
-	         {"schemaVersion", 2},
+	         {"schemaVersion", 3},
 	         {"adapterABI", "ContextHandlesV1"},
 	         {"status",
 	          bExtensionsOnly || (Unsupported.empty() && !ViewTypes.empty() && ((bGetter && bMethod) || bTypedMethod))
 	              ? "Complete"
 	              : "Unsupported"},
 	         {"unresolvedTypeCount", 0},
-	         {"gameId", Game},
 	         {"contractHash", ContractHash},
 	         {"projectionHash", ProjectionHash},
 	         {"nativeABIHash", ABIHash},

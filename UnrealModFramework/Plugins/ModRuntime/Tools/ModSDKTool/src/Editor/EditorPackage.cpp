@@ -193,8 +193,7 @@ PluginPackages EditorPackage::BuildSdkPackages(const SdkRequest& Request, const 
 	                         Request.Mbt,
 	                         JsonDocument::Text(EditorDocument, "platform"),
 	                         JsonDocument::Text(EditorDocument, "architecture"),
-	                         JsonDocument::Text(EditorDocument, "buildId"),
-	                         Request.Document.value("timeoutSeconds", 1800u)};
+	                         JsonDocument::Text(EditorDocument, "buildId")};
 	BuildProgress::ReportStage("BuildSdkPlugin", "Building an author-Editor SDK with normal UHT and UBT.");
 	BuildPlugin(Editor, Source / (Plugin + ".uplugin"), SdkPackage);
 	VerifyEditorModule(Editor, SdkPackage, Plugin + "Runtime");

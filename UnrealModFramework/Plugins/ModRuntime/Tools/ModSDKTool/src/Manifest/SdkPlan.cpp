@@ -21,9 +21,8 @@ std::string SdkPlan::FingerprintPlan(const SdkRequest& Request)
 Json SdkPlan::MakeSdkPlan(const SdkRequest& Request)
 {
 	return {{"format", "UMF.SdkPlan"},
-	        {"schemaVersion", 2},
+	        {"schemaVersion", 3},
 	        {"status", "Planned"},
-	        {"gameId", Request.Document.at("gameId")},
 	        {"sdkVersion", Request.Document.at("sdkVersion")},
 	        {"pluginName", Request.Document.at("pluginName")},
 	        {"inputFingerprint", Request.Fingerprint},

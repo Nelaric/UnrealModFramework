@@ -71,9 +71,8 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	}
 	const Json Manifest = {
 	    {"format", "UMF.ModSdkBundle"},
-	    {"schemaVersion", 3},
+	    {"schemaVersion", 4},
 	    {"toolVersion", "0.1.0"},
-	    {"gameId", Request.Document.at("gameId")},
 	    {"sdkVersion", Request.Document.at("sdkVersion")},
 	    {"pluginName", Plugin},
 	    {"inputFingerprint", Request.Fingerprint},

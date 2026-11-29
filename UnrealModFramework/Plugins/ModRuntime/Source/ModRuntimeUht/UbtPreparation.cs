@@ -121,7 +121,6 @@ internal static class UbtPreparation
 		}
 		var rootsByName = owners.ToDictionary(pair => pair.Value, pair => pair.Key);
 		JsonObject input = new();
-		input["gameId"] = Path.GetFileNameWithoutExtension(project);
 		input["targetType"] = descriptor.RootElement.GetProperty("target").GetProperty("type").GetString();
 		input["reflection"] = JsonSerializer.SerializeToNode(reflection);
 		input["autoDiscoverModules"] = true;

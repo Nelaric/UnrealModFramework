@@ -15,8 +15,8 @@ Paths below are relative to the fixed MHT output root:
 | `SDK/Public/<game>.modabi.h` | C declarations, fixed-width types, status codes, ABI version/hash constants, and typed host function tables |
 | `Host/<owner>/<owner>.modabi.cpp` | Host C endpoints, exact member calls, runtime checks, and exported table query entry |
 | `Client/<game>ModClient/<game>ModClient.modclient.cpp` | Independent client endpoints, compatibility-checked Connect, Disconnect, and ReleaseObject |
-| `Contract/<game>.clientabi.json` | `UMF.ClientABI` v2 connection descriptor with owner modules, table/query/connection symbols, slots, signatures, hashes, and lifecycle rules |
-| `Contract/<game>.sdkcontract.json` | Resolved `UMF.SdkContract` v2 descriptor for the adapter graph supported by ModSDKTool (MDT) |
+| `Contract/<game>.clientabi.json` | `UMF.ClientABI` v3 connection descriptor with owner modules, table/query/connection symbols, slots, signatures, hashes, and lifecycle rules |
+| `Contract/<game>.sdkcontract.json` | Resolved `UMF.SdkContract` v3 descriptor for the adapter graph supported by ModSDKTool (MDT) |
 | `<game>.generated-artifacts.json` | v3 inventory with explicit host/client compilation units and required symbol bindings |
 
 MHT identifies the C implementation as `ClientSource` and declares its connection symbols under `<game>ModClient`. MDT places that implementation in the shared UE Runtime module. [Client ABI schema](Protocol/client-abi.schema.json)
@@ -133,9 +133,9 @@ ExportId uniqueness is checked per library owner. Host table queries, client
 connection functions, and release functions are also required symbols. The host
 registration anchor retains the ABI object through final linking.
 
-UHT supplies `buildInput`, `outputDirectory`, `hostCompiler` set to `UBT`, and `sourceTool`. MHT publishes `UMF.GeneratedArtifacts` v4 with the owner, role and hash of the host, verification and Client sources.
+UHT supplies `buildInput`, `outputDirectory`, `hostCompiler` set to `UBT`, and `sourceTool`. MHT publishes `UMF.GeneratedArtifacts` v5 with the owner, role and hash of the host, verification and Client sources.
 
-MDT consumes `.sdkcontract.json` and each target's v4 `UMF.GeneratedArtifacts` manifest. It retains the existing object getter and float
+MDT consumes `.sdkcontract.json` and each target's v5 `UMF.GeneratedArtifacts` manifest. It retains the existing object getter and float
 method adapters while also emitting typed methods with scalar and public UE object
 inputs. When the SDK contract cannot represent the full API set, it records `Unsupported`.
 

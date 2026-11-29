@@ -25,8 +25,8 @@ int CommandLine::PrintHelp()
 	std::cout << R"(ModSDKTool 0.1.0 - build a game-specific authoring SDK
 
 Usage:
-  ModSDKTool plan --request <SdkBuildRequest.json> [--output <plan.json>]
-  ModSDKTool build --request <SdkBuildRequest.json> [--output <result.json>]
+  ModSDKTool plan
+  ModSDKTool build
   ModSDKTool build-editor --package <directory>
                           --dotnet <host> --automation-tool <AutomationTool.dll>
                           --editor-modules <UnrealEditor.modules>
@@ -34,9 +34,9 @@ Usage:
   ModSDKTool inspect --bundle <directory> [--output <inspection.json>]
   ModSDKTool --help | --version
 
-Accepts UMF.SdkBuildRequest v3 and UMF.SdkContract v1 or v2.
-Contracts must already contain complete, resolved projections. MHT scan reports
-are rejected. Blueprint export belongs to ExportCodeGenerator.
+Run plan and build from the directory containing the game's .uproject.
+The tool reads Config/ModSDK.json and UBT's generated SDK artifacts.
+Contracts must contain complete, resolved projections.
 
 The SDK adapter supports player object getters and typed instance methods,
 including world-scoped host Blueprint APIs with scalar parameters and results.
@@ -65,8 +65,8 @@ struct CommandLine::Command
 const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 {
 	static const Command Commands[] = {
-	    {"plan", {"--request"}, SdkBuildCommands::PlanSdkCommand},
-	    {"build", {"--request"}, SdkBuildCommands::BuildSdkCommand},
+	    {"plan", {}, SdkBuildCommands::PlanSdkCommand, false},
+	    {"build", {}, SdkBuildCommands::BuildSdkCommand, false},
 	    {"inspect", {"--bundle"}, SdkInspectCommand::InspectSdkCommand},
 	    {"build-editor",
 	     {"--architecture", "--automation-tool", "--dotnet", "--editor-modules", "--mbt", "--package"},

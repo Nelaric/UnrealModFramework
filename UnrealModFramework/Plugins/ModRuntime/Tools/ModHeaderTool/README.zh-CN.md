@@ -15,8 +15,8 @@ MHT 生成 UE 视图与 `ContextHandlesV1` C ABI。UBT 在各宿主模块内编�
 | `SDK/Public/<game>.modabi.h` | 纯 C 声明、定宽类型、状态码、ABI 版本/哈希常量及类型化宿主函数表 |
 | `Host/<owner>/<owner>.modabi.cpp` | 宿主 C 入口、精确成员调用、运行时校验及导出的函数表查询入口 |
 | `Client/<game>ModClient/<game>ModClient.modclient.cpp` | 独立客户端入口、带兼容性校验的 Connect、Disconnect 及 ReleaseObject |
-| `Contract/<game>.clientabi.json` | `UMF.ClientABI` v2 连接描述，包含所属模块、函数表、查询/连接符号、表槽、签名、哈希与生命周期规则 |
-| `Contract/<game>.sdkcontract.json` | 供 ModSDKTool（MDT）在受支持的适配图中使用的已解析 `UMF.SdkContract` v2 |
+| `Contract/<game>.clientabi.json` | `UMF.ClientABI` v3 连接描述，包含所属模块、函数表、查询/连接符号、表槽、签名、哈希与生命周期规则 |
+| `Contract/<game>.sdkcontract.json` | 供 ModSDKTool（MDT）在受支持的适配图中使用的已解析 `UMF.SdkContract` v3 |
 | `<game>.generated-artifacts.json` | v3 完整清单，显式列出 Host/Client 编译单元及必需符号绑定 |
 
 MHT 将 C 实现声明为 `ClientSource`，连接描述中的符号归属为 `<game>ModClient`。MDT 将实现放入共享 SDK Runtime 模块。[客户端 ABI Schema](Protocol/client-abi.schema.json)
@@ -74,8 +74,8 @@ UE SDK 调用者直接传入类型化的 UObject 指针。`ContextHandlesV1` 则
 
 每个宿主模块生成四个编译单元——桥接、ABI 入口、校验与 UE 视图实现，独立客户端另有一个单元；清单的 `compilationUnits` 逐项列出所有源文件。`requiredSymbols` 同时记录宿主和客户端入口，关联相同的 ExportId、签名哈希与投影哈希，并按库所属模块检查 ExportId 唯一性。查询、连接、断开与释放函数同样是必需符号，宿主注册锚点可确保 ABI 对象参与最终链接。
 
-UHT 将 `buildInput`、`outputDirectory`、`hostCompiler`（`UBT`）和 `sourceTool` 写入生成请求。MHT 发布 `UMF.GeneratedArtifacts` v4，列出 `HostBinding`、`CompileVerification` 和 `ClientSource` 的文件、归属和哈希。
+UHT 将 `buildInput`、`outputDirectory`、`hostCompiler`（`UBT`）和 `sourceTool` 写入生成请求。MHT 发布 `UMF.GeneratedArtifacts` v5，列出 `HostBinding`、`CompileVerification` 和 `ClientSource` 的文件、归属和哈希。
 
-MDT 消费 `.sdkcontract.json` 和各目标的 v4 `UMF.GeneratedArtifacts` 生成清单。它保留原有的对象 Getter 和 float 方法适配器，并按签名生成支持标量和公开 UE 对象入参的类型化方法。当 SDK 契约无法表示完整 API 集时，标记为 `Unsupported`。
+MDT 消费 `.sdkcontract.json` 和各目标的 v5 `UMF.GeneratedArtifacts` 生成清单。它保留原有的对象 Getter 和 float 方法适配器，并按签名生成支持标量和公开 UE 对象入参的类型化方法。当 SDK 契约无法表示完整 API 集时，标记为 `Unsupported`。
 
 在 Win64 x64 MSVC 平台上，UBT 适配层自动准备输入，MBT 则在目标链接后核对实际产物。生成的 SDK 支持通过活跃的 `UModInstance` 获取已授权的宿主蓝图 World 提供者，LocalPlayer 等其他作用域由游戏接入层交付。独立原生回调通过运行时在 World 准备期间接入。详见 [UHT 接入](../../Source/ModRuntimeUht/README.zh-CN.md) 与[独立扩展打包](../ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#独立原生回调)。

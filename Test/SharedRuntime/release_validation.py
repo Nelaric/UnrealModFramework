@@ -70,12 +70,12 @@ class Validation:
     def tool(self, name):
         return self.tools / "build" / name / (name + ".exe")
 
-    def run(self, stage, *command, timeout=3600):
+    def run(self, stage, *command, timeout=3600, cwd=ROOT):
         started = time.monotonic()
         log = self.work / (stage + ".log")
         print(f"Release validation {stage}", flush=True)
         with log.open("w", encoding="utf-8") as output:
-            result = subprocess.run([str(x) for x in command], stdout=output, stderr=subprocess.STDOUT, cwd=ROOT,
+            result = subprocess.run([str(x) for x in command], stdout=output, stderr=subprocess.STDOUT, cwd=cwd,
                                     env=self.env, timeout=timeout, check=False)
         if result.returncode:
             print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
@@ -106,26 +106,11 @@ class Validation:
         return root / (GAME + ".generated-artifacts.json")
 
     def build_sdk(self, producer):
-        modules = self.engine / "Binaries/Win64/UnrealEditor.modules"
-        version = document(self.tools.parent / "ModRuntime.uplugin")["VersionName"]
-        editor_manifest = self.generated(producer, EDITOR)
-        output = self.work / "Sdk"
-        request = self.work / "SdkRequest.json"
-        save(request, {
-            "format": "UMF.SdkBuildRequest", "schemaVersion": 3, "project": str(producer), "gameId": GAME,
-            "sdkVersion": version, "pluginName": "UMFDevSDK",
-            "contract": str(editor_manifest.parent / "Contract" / (GAME + ".sdkcontract.json")),
-            "outputDirectory": str(output), "workDirectory": str(self.work / "Mdt"),
-            "tools": {"mbt": str(self.tool("ModBuildTool")), "dotnet": str(self.dotnet),
-                      "automationTool": str(self.engine / self.uat)},
-            "editor": {"platform": PLATFORM, "architecture": ARCH, "configuration": CONFIG,
-                       "modules": str(modules), "buildId": document(modules)["BuildId"]},
-            "targets": [{"target": target, "platform": PLATFORM, "configuration": CONFIG, "architecture": ARCH,
-                         "generatedManifest": str(self.generated(producer, target))} for target in (EDITOR, self.game_target)],
-        })
+        settings = document(producer.parent / "Config/ModSDK.json")
+        output = producer.parent / "Intermediate/ModTools/ModSDKTool" / settings["pluginName"] / settings["sdkVersion"]
         mdt = self.tool("ModSDKTool")
-        self.run("sdk-plan", mdt, "plan", "--request", request, "--output", self.work / "SdkPlan.json")
-        self.run("sdk-build", mdt, "build", "--request", request, "--output", self.work / "SdkResult.json")
+        self.run("sdk-plan", mdt, "plan", cwd=producer.parent)
+        self.run("sdk-build", mdt, "build", cwd=producer.parent)
         self.run("sdk-inspect", mdt, "inspect", "--bundle", output)
         return output
 
@@ -171,8 +156,8 @@ class Validation:
             extension["content"] = [{"slot": "character.mesh", "id": "character.mannequin", "action": "replace",
                                      "asset": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"}]
         save(description, extension)
-        save(request, {"format": "UMF.ModPackageBuildRequest", "schemaVersion": 3, "modVersion": "1.0.0",
-                       "gameId": GAME, "baseReleaseVersion": version, "baseReleaseDirectory": str(release),
+        save(request, {"format": "UMF.ModPackageBuildRequest", "schemaVersion": 4, "modVersion": "1.0.0",
+                       "baseReleaseVersion": version, "baseReleaseDirectory": str(release),
                        "targetPlatform": PLATFORM, "targetArchitecture": ARCH,
                        "cookConfiguration": CONFIG, "useIoStore": False,
                        "includeEngineContent": False, "extensionsFile": str(description),

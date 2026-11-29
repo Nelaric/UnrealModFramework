@@ -263,7 +263,6 @@ bool FSession::PrepareMod()
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("BenchmarkRegistry="), Digest);
 	Mod::Loader::FLoadPolicy Policy;
-	Policy.GameId = TEXT("PerformanceBenchmark");
 	Policy.BaseReleaseVersion = TEXT("1.0.0");
 	Policy.BaseRegistrySha256 = Digest;
 	Policy.Backend = Mod::Loader::EBackend::Pak;

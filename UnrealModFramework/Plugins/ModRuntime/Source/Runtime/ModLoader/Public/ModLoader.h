@@ -101,8 +101,6 @@ struct FGameplayRelease
 /// Release identity and trust settings supplied by the game.
 struct FLoadPolicy
 {
-	/// Stable game identifier from the SDK release.
-	FString GameId;
 	/// Exact base release name passed to the DLC cooker.
 	FString BaseReleaseVersion;
 	/// SHA-256 of the base release's AssetRegistry.bin.

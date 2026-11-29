@@ -177,7 +177,7 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	{
 		Source << "#include \"Containers/StringConv.h\"\n";
 	}
-	const std::string Game = JsonDocument::Text(Request.Contract, "gameId");
+	const std::string Game = Mod::BuildTool::Path::PathToUtf8(Request.Project.stem());
 	const bool bConnectHost = !Request.Contract.at("apis").empty() || !BlueprintProviders.empty() ||
 	                          !ServiceTypes.empty() || !PayloadViews.empty();
 	std::set<std::string> Includes;

@@ -145,12 +145,11 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	const auto Outputs = DescribeOutputs(Batch.Files, Batch.ErrorHeader);
 	const auto GenerationId = Hash::HashBytes(InputHash + Batch.ContractHash + GeneratorVersion + Outputs.Hashes);
 	const auto ConfigWatches = DescribeWatches(Model);
-	return {{"schemaVersion", 4},
+	return {{"schemaVersion", 5},
 	        {"generatorVersion", GeneratorVersion},
 	        {"format", "UMF.GeneratedArtifacts"},
 	        {"outputLayout", "Flat"},
 	        {"backend", "UObjectAPI." + Model.Input.Platform + ".v1"},
-	        {"gameId", Model.Input.GameId},
 	        {"target", Model.Input.Target},
 	        {"platform", Model.Input.Platform},
 	        {"configuration", Model.Input.Configuration},

@@ -14,21 +14,21 @@ using Json = nlohmann::json;
 /// Validated SDK inputs; source semantics belong to their export producers.
 struct SdkRequest
 {
-	/// Canonical request file used to resolve relative paths.
+	/// Project SDK settings file.
 	fs::path File;
-	/// Original, validated build request.
+	/// SDK settings and resolved inputs used to describe the plan.
 	Json Document;
 	/// Frozen public contract and projection supplied by the generator.
 	Json Contract;
 	/// Canonical public contract file.
 	fs::path ContractFile;
-	/// Game project used for identity and editor diagnostics.
+	/// Game project that owns the SDK settings and generated inputs.
 	fs::path Project;
 	/// Versioned bundle directory owned by MDT.
 	fs::path Output;
 	/// Native MBT executable, never a shell command.
 	fs::path Mbt;
-	/// Actual engine-provided .NET host.
+	/// .NET host selected by the UE toolchain.
 	fs::path Dotnet;
 	/// Actual UE AutomationTool assembly.
 	fs::path AutomationTool;

@@ -159,7 +159,7 @@ bool ReadLayout(TConstArrayView<uint8> Header, uint64 FileSize, FArchiveLayout& 
 {
 	const uint8 Version = Header[8];
 	const uint64 VersionAndHeaderSize = (HeaderSize << 32) | Version;
-	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 || (Version < 1 || Version > 3) ||
+	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 || (Version < 1 || Version > 4) ||
 	    ReadUInt64(Header.GetData() + 8) != VersionAndHeaderSize || ReadUInt64(Header.GetData() + 16) != HeaderSize ||
 	    ReadUInt64(Header.GetData() + 48) != FileSize || ReadUInt64(Header.GetData() + 56) != 0)
 	{
@@ -266,7 +266,8 @@ bool ReadManifest(const FJsonObject& Manifest, const FArchiveLayout& Layout, con
                   FLoadResult& Result, FArchiveContents& Contents, FPreparedPackage& OutPackage)
 {
 	FMountedPackage& Package = Result.Package;
-	Package.Extensions.bDeclared = Layout.Version == 3;
+	Package.Extensions.bDeclared =
+	    Layout.Version == 3 || (Layout.Version == 4 && Manifest.HasField(TEXT("extensions")));
 	const TSharedPtr<FJsonObject>* Profile = nullptr;
 	if (!IsSchema(Manifest, TEXT("UMF.ModPackage"), Layout.Version) ||
 	    !HasText(Manifest, TEXT("cookReceipt"), ReceiptPath) ||
@@ -291,15 +292,14 @@ bool ReadManifest(const FJsonObject& Manifest, const FArchiveLayout& Layout, con
 #endif
 	const FString HostTarget = HostCookPlatform == TEXT("Windows") ? TEXT("Win64") : HostCookPlatform;
 	const TCHAR* Backend = Policy.Backend == EBackend::Pak ? TEXT("Pak") : TEXT("IoStore");
-	if (!HasText(Cook, TEXT("gameId"), Policy.GameId) ||
-	    !HasText(Cook, TEXT("baseReleaseVersion"), Policy.BaseReleaseVersion) ||
+	if (!HasText(Cook, TEXT("baseReleaseVersion"), Policy.BaseReleaseVersion) ||
 	    !HasText(Cook, TEXT("baseRegistrySha256"), Policy.BaseRegistrySha256.ToLower()) ||
 	    !HasText(Cook, TEXT("engineVersion"), FEngineVersion::Current().ToString()) ||
 	    !HasText(Cook, TEXT("targetPlatform"), HostTarget) || !HasText(Cook, TEXT("cookPlatform"), HostCookPlatform) ||
 	    !HasText(Cook, TEXT("backend"), Backend))
 	{
 		return Fail(Result, ELoadError::Incompatible,
-		            TEXT("The game, base release, UE build, target platform, or container backend does not match."));
+		            TEXT("The base release, UE build, target platform, or container backend does not match."));
 	}
 	bool bIncludesEngineContent = false;
 	if (!Cook.TryGetBoolField(TEXT("includeEngineContent"), bIncludesEngineContent) || bIncludesEngineContent)
@@ -318,7 +318,7 @@ bool ReadManifest(const FJsonObject& Manifest, const FArchiveLayout& Layout, con
 		return Fail(Result, ELoadError::Incompatible,
 		            TEXT("UE module mods are unsupported. Repackage the mod with an independent C ABI extension."));
 	}
-	if (!ReadLifecycleClasses(Manifest, Result) || (Layout.Version == 3 && !ReadExtensions(Manifest, Result)))
+	if (!ReadLifecycleClasses(Manifest, Result) || (Package.Extensions.bDeclared && !ReadExtensions(Manifest, Result)))
 	{
 		return false;
 	}
@@ -503,7 +503,8 @@ bool VerifyReceipt(IFileHandle& Input, const FArchiveContents& Contents, const F
 	const TSharedPtr<FJsonObject>* Profile = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* Staged = nullptr;
 	const int32 NativeCount = Result.Package.Extensions.NativeExtensionFile.IsEmpty() ? 0 : 1;
-	if (!ReadObject(Bytes, Receipt) || !IsSchema(*Receipt, TEXT("UMF.ModCookReceipt")) ||
+	if (!ReadObject(Bytes, Receipt) ||
+	    (!IsSchema(*Receipt, TEXT("UMF.ModCookReceipt"), 1) && !IsSchema(*Receipt, TEXT("UMF.ModCookReceipt"), 2)) ||
 	    !HasText(*Receipt, TEXT("pluginName"), Package.PluginName) ||
 	    !HasText(*Receipt, TEXT("packageRoot"), Result.Package.PackageRoot) ||
 	    !HasText(*Receipt, TEXT("cookProfileId"), Result.Package.CookProfileId) ||
@@ -648,14 +649,12 @@ bool Fail(FLoadResult& Result, ELoadError Error, FString Detail)
 
 bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 {
-	if (!IsIdentifier(Policy.GameId) || !IsIdentifier(Policy.BaseReleaseVersion) ||
-	    !IsDigest(Policy.BaseRegistrySha256) ||
+	if (!IsIdentifier(Policy.BaseReleaseVersion) || !IsDigest(Policy.BaseRegistrySha256) ||
 	    (Policy.Backend != EBackend::Pak && Policy.Backend != EBackend::IoStore) ||
 	    !FMath::IsFinite(Policy.PreparationTimeoutSeconds) || Policy.PreparationTimeoutSeconds < 1.0 ||
 	    Policy.PreparationTimeoutSeconds > 3600.0)
 	{
-		return Fail(Result, ELoadError::InvalidPolicy,
-		            TEXT("Supply a valid game ID, release, registry hash, and policy."));
+		return Fail(Result, ELoadError::InvalidPolicy, TEXT("Supply a valid base release, registry hash, and policy."));
 	}
 	if (Policy.Selection.Archives.Num() > 128 || (Policy.Selection.Enabled && Policy.Selection.Enabled->Num() > 128) ||
 	    Policy.Selection.Required.Num() > 128)

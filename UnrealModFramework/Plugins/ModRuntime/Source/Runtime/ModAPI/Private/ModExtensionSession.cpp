@@ -19,7 +19,7 @@ namespace
 {
 constexpr uint8 PlanMessage = 0xB6;
 constexpr uint8 AcknowledgmentMessage = 0xB7;
-constexpr int32 Protocol = 1;
+constexpr int32 Protocol = 2;
 constexpr int32 DigestLength = 64;
 constexpr TCHAR LoginKey[] = TEXT("UMF");
 
@@ -67,10 +67,9 @@ FString FModNetworkHandshake::GetContractDigest()
 
 static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPackage*> Packages)
 {
-	FString GameId, BaseRelease, BaseRegistry, NetworkBase;
+	FString BaseRelease, BaseRegistry, NetworkBase;
 	if (GConfig)
 	{
-		GConfig->GetString(TEXT("ModLoader"), TEXT("GameId"), GameId, GGameIni);
 		GConfig->GetString(TEXT("ModLoader"), TEXT("BaseReleaseVersion"), BaseRelease, GGameIni);
 		GConfig->GetString(TEXT("ModLoader"), TEXT("BaseRegistrySha256"), BaseRegistry, GGameIni);
 		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), NetworkBase, GGameIni);
@@ -82,8 +81,8 @@ static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPacka
 		return {};
 	}
 	const FString Contract = FModNetworkHandshake::GetContractDigest();
-	FString Identity = GameId + TEXT("|") + BaseRelease + TEXT("|") +
-	                   (bUseTargetRegistry ? BaseRegistry.ToLower() : NetworkBase) + TEXT("|") + Contract + TEXT("\n");
+	FString Identity = BaseRelease + TEXT("|") + (bUseTargetRegistry ? BaseRegistry.ToLower() : NetworkBase) +
+	                   TEXT("|") + Contract + TEXT("\n");
 	for (const auto* Item : Packages)
 	{
 		const auto& Package = *Item;

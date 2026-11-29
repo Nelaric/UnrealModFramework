@@ -26,7 +26,7 @@ struct GenerationInput
 	Mod::HeaderTool::Project Project;
 	fs::path File;
 	fs::path Database;
-	std::string GameId;
+	std::string ProjectName;
 	std::string Target;
 	std::string Platform;
 	std::string Configuration;

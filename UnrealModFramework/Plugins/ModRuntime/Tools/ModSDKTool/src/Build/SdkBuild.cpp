@@ -5,10 +5,10 @@
 #include "Common/Files/Executable.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
-#include "Common/Hash/Hash.h"
 #include "ModSDKTool/src/Build/BuildProgress.h"
 #include "ModSDKTool/src/Build/PathRelations.h"
 #include "ModSDKTool/src/Build/SdkInputCheck.h"
+#include "ModSDKTool/src/Build/SdkProject.h"
 #include "ModSDKTool/src/Build/Workspace.h"
 #include "ModSDKTool/src/Bundle/BundleAssembly.h"
 #include "ModSDKTool/src/Bundle/BundlePublisher.h"
@@ -27,8 +27,6 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-#include <utility>
 
 namespace Mod::SdkTool
 {
@@ -41,7 +39,7 @@ void SdkBuild::ValidatePublishInputs() const
 	using namespace Mod::BuildTool;
 	SdkInputCheck::CheckInputs(Request);
 	const std::string ExpectedFingerprint = Request.Fingerprint;
-	SdkBuild Current(Request.File);
+	SdkBuild Current(Request.Project.parent_path());
 	Current.Plan();
 	if (Current.Request.Fingerprint != ExpectedFingerprint)
 	{
@@ -60,10 +58,7 @@ Json SdkBuild::Build()
 	{
 		return BundleReuse::ReuseBundle(Request);
 	}
-	const Workspace Work(Request.Document.contains("workDirectory")
-	                         ? Mod::BuildTool::Path::ResolvePath(Request.File.parent_path(),
-	                                                             JsonDocument::Text(Request.Document, "workDirectory"))
-	                         : fs::temp_directory_path());
+	const Workspace Work(fs::temp_directory_path());
 	SdkInputCheck::CheckInputs(Request);
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const auto Packages = EditorPackage::BuildSdkPackages(Request, Work.Root, Plugin);
@@ -84,24 +79,16 @@ Json SdkBuild::Build()
 	        {"capabilities", Capabilities}};
 }
 
-SdkBuild::SdkBuild(const fs::path& File) : Request(ReadRequest(File))
+SdkBuild::SdkBuild(const fs::path& Directory) : Request(ReadRequest(Directory))
 {
 }
 
-SdkRequest SdkBuild::ReadRequest(const fs::path& File)
+SdkRequest SdkBuild::ReadRequest(const fs::path& Directory)
 {
 	using namespace Mod::BuildTool;
 	SdkRequest Request;
-	Request.File = fs::canonical(File);
-	Request.Document = JsonDocument::ReadJson(Request.File);
-	JsonDocument::RequireFormat(Request.Document, "UMF.SdkBuildRequest", {3});
-	const fs::path Root = Request.File.parent_path();
+	SdkProject::Resolve(Directory, Request);
 	const Json& Document = Request.Document;
-	if (Document.contains("developmentPlugin"))
-	{
-		throw std::runtime_error("Remove developmentPlugin from the request. MDT generates the authoring plugin.");
-	}
-	JsonDocument::Text(Document, "gameId");
 	const std::string Plugin = JsonDocument::Text(Document, "pluginName");
 	PortableNames::Identifier(Plugin);
 	if (PortableNames::Fold(Plugin) == PortableNames::Fold(PluginSources::DevelopmentPluginName))
@@ -115,118 +102,33 @@ SdkRequest SdkBuild::ReadRequest(const fs::path& File)
 	{
 		throw std::runtime_error("sdkVersion must contain three numeric components.");
 	}
-	Request.Project = fs::canonical(Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document, "project")));
-	if (Request.Project.extension() != ".uproject")
-	{
-		throw std::runtime_error("project must identify a real .uproject file.");
-	}
-	JsonDocument::ReadJson(Request.Project);
 	Request.Output =
-	    Document.contains("outputDirectory")
-	        ? Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document, "outputDirectory"))
-	        : Mod::BuildTool::Path::ResolvePath(Request.Project.parent_path(),
-	                                            "Intermediate/ModTools/ModSDKTool/" + Plugin + "/" + Version);
-	while (Request.Output.has_relative_path() && !Request.Output.has_filename())
-	{
-		Request.Output = Request.Output.parent_path();
-	}
-	Request.ContractFile =
-	    fs::canonical(Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document, "contract")));
+	    Path::ResolvePath(Request.Project.parent_path(), "Intermediate/ModTools/ModSDKTool/" + Plugin + "/" + Version);
+
+	JsonDocument::ReadJson(Request.Project);
 	Request.Contract = JsonDocument::ReadJson(Request.ContractFile);
 	ContractValidator::ValidateContract(Request);
-	Request.Mbt =
-	    fs::canonical(Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document.at("tools"), "mbt")));
-	Request.Dotnet =
-	    fs::canonical(Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document.at("tools"), "dotnet")));
-	Request.AutomationTool = fs::canonical(
-	    Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document.at("tools"), "automationTool")));
-	const Json& Editor = Document.at("editor");
-	const std::string Platform = JsonDocument::Text(Editor, "platform");
-	const std::string Architecture = JsonDocument::Text(Editor, "architecture");
-	if (
-#ifdef _WIN32
-	    Platform != "Win64"
-#elif defined(__APPLE__)
-	    Platform != "Mac"
-#else
-	    Platform != "Linux"
-#endif
-	    || (Architecture != "x64" && Architecture != "arm64") || Editor.value("configuration", "") != "Development")
-	{
-		throw std::runtime_error("Author Editor builds require the current host platform and Development.");
-	}
-	const fs::path Modules =
-	    fs::canonical(Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Editor, "modules")));
-	if (JsonDocument::Text(JsonDocument::ReadJson(Modules), "BuildId") != JsonDocument::Text(Editor, "buildId"))
-	{
-		throw std::runtime_error("Author Editor BuildId does not match its real engine module manifest.");
-	}
-	if (Document.contains("timeoutSeconds") &&
-	    (!Document.at("timeoutSeconds").is_number_integer() || Document.at("timeoutSeconds") < 1 ||
-	     Document.at("timeoutSeconds") > 86400))
-	{
-		throw std::runtime_error("timeoutSeconds must be between 1 and 86400.");
-	}
-	for (const fs::path& Input : {Request.File, Request.Project, Request.ContractFile, Request.Mbt, Request.Dotnet,
-	                              Request.AutomationTool, EditorPackage::FindUnrealBuildTool(Request.AutomationTool),
-	                              Modules, Mod::BuildTool::Executable::ExecutablePath()})
+	for (const fs::path& Input :
+	     {Request.File, Request.Project, Request.ContractFile, Request.Mbt, Request.Dotnet, Request.AutomationTool,
+	      EditorPackage::FindUnrealBuildTool(Request.AutomationTool), Executable::ExecutablePath()})
 	{
 		SdkInputs::AddInput(Request, Input);
 	}
 	for (const char* Name : {"UnrealModFramework.LICENSE", "nlohmann.LICENSE.MIT", "NOTICE.md"})
 	{
-		SdkInputs::AddInput(Request, Mod::BuildTool::Executable::ExecutablePath().parent_path() / "Licenses" / Name);
+		SdkInputs::AddInput(Request, Executable::ExecutablePath().parent_path() / "Licenses" / Name);
 	}
 	TargetArtifacts::ReadTargets(Request);
 	for (const Json& Input : Request.Inputs)
 	{
-		if (PathRelations::IsInside(Mod::BuildTool::Path::PathFromUtf8(Input.at("path").get<std::string>()),
-		                            Request.Output))
+		if (PathRelations::IsInside(Path::PathFromUtf8(Input.at("path").get<std::string>()), Request.Output))
 		{
 			throw std::runtime_error("SDK output would contain or replace an input.");
 		}
 	}
-	if (Document.contains("workDirectory"))
-	{
-		const fs::path WorkRoot =
-		    Mod::BuildTool::Path::ResolvePath(Root, JsonDocument::Text(Document, "workDirectory"));
-		if (PathRelations::IsInside(WorkRoot, Request.Output))
-		{
-			throw std::runtime_error("workDirectory cannot be inside the SDK output.");
-		}
-		for (const Json& Target : Request.Targets)
-		{
-			const auto RootPath = Path::PathFromUtf8(JsonDocument::Text(Target, "generatedManifest")).parent_path();
-			if (PathRelations::IsInside(WorkRoot, RootPath))
-			{
-				throw std::runtime_error("workDirectory cannot be inside generated input roots.");
-			}
-		}
-	}
-	std::sort(Request.Inputs.begin(), Request.Inputs.end(), [](const Json& Left, const Json& Right)
-	          { return Left.at("path").get<std::string>() < Right.at("path").get<std::string>(); });
+	std::sort(Request.Inputs.begin(), Request.Inputs.end(),
+	          [](const Json& Left, const Json& Right) { return Left.at("path") < Right.at("path"); });
 	return Request;
-}
-
-void SdkBuild::ValidateResultOutput(const fs::path& Output) const
-{
-	if (Output.empty())
-	{
-		return;
-	}
-	const fs::path Destination = fs::weakly_canonical(fs::absolute(Output));
-	if (PathRelations::IsInside(Destination, Request.Output))
-	{
-		throw std::runtime_error("Result output must be outside the SDK bundle.");
-	}
-	for (const Json& Input : Request.Inputs)
-	{
-		if (PathRelations::SamePath(Destination,
-		                            Mod::BuildTool::Path::PathFromUtf8(Input.at("path").get<std::string>())))
-		{
-			throw std::runtime_error("Result output would replace an SDK input.");
-		}
-	}
 }
 
 Json SdkBuild::Plan()

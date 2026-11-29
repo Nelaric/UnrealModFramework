@@ -9,7 +9,7 @@ resolved exports. It binds player contexts and object views to generated
 methods that accept typed scalar and public UE object inputs. API IDs, public
 types, names, and native symbols are all defined by the producer contract.
 
-MHT owns C++ projection and ExportCodeGenerator owns Blueprint exports. MDT validates the v4 target manifests, generates the game and author variants of the shared Runtime, builds the authoring plugins through UBT, and publishes a hashed bundle.
+MHT owns C++ projection and ExportCodeGenerator owns Blueprint exports. MDT validates the v5 target manifests, generates the game and author variants of the shared Runtime, builds the authoring plugins through UBT, and publishes a hashed bundle.
 
 ## Build and run
 
@@ -18,27 +18,35 @@ MHT owns C++ projection and ExportCodeGenerator owns Blueprint exports. MDT vali
 ```
 
 ```text
-ModSDKTool plan --request SdkBuildRequest.json --output Plan.json
-ModSDKTool build --request SdkBuildRequest.json --output Result.json
+ModSDKTool plan
+ModSDKTool build
 ModSDKTool inspect --bundle <published-directory>
 ```
 
-Request paths are relative to the request file. `plan` checks the manifests, host and Client connection metadata, and input hashes. `build` uses a temporary project Editor target with default engine plugins disabled. Diagnostics go to stderr. Write result files outside the bundle.
+Run `plan` and `build` from the directory containing the game's `.uproject`. First build its native Development Editor target and any Game targets the SDK should cover using the same ModRuntime tools. MDT reads the UE installation and generated targets from the UBT records and checks that the targets can share one SDK. Set `pluginName` and `sdkVersion` in `Config/ModSDK.json` using the [settings schema](Protocol/sdk-settings.schema.json). The bundle goes to `Intermediate/ModTools/ModSDKTool/<pluginName>/<sdkVersion>`. Builds use the system temporary directory and allow 30 minutes for each build or verification subprocess. Diagnostics go to stderr and result JSON goes to stdout.
 
 Published bundles are immutable. Identical inputs reuse a fully verified bundle
-and return `UpToDate`; changed inputs require a new versioned output directory.
+and return `UpToDate`. Change `sdkVersion` to publish changed inputs to a new directory.
 Publication prepares and verifies an owned sibling staging directory, then
 renames it into the absent destination so failures never overwrite existing SDKs.
 
-Use `ModSDKTool build-editor` to build the independent authoring plugin for an
-installed Editor.
+In a game project with `ModRuntime` enabled, choose **Tools → Mod Runtime → 生成 Mod 开发插件**.
+The editor builds against the current UE installation in the background using the tools bundled with
+`ModRuntime`. The Output Log reports the result. Install the generated plugin from
+`Saved/ModTools/EditorPlugins/ModDevelopmentSDKEditor` into the mod project's `Plugins` directory.
+
+You can also run `ModSDKTool build-editor` to build the independent authoring plugin for an installed Editor.
 
 ```text
-ModSDKTool build-editor --package <new-directory>
+ModSDKTool build-editor --package <package-directory>
                        --dotnet <host> --automation-tool <AutomationTool.dll>
                        --editor-modules <UnrealEditor.modules>
                        --architecture <x64|arm64> --mbt <ModBuildTool>
 ```
+
+`build-editor` atomically replaces an existing installed authoring plugin after the new package passes verification.
+Replacement requires a filesystem that supports atomic directory updates, such as local NTFS on Windows.
+If the build or replacement fails, the previous package remains available at the same path.
 
 CMake embeds the files listed in `Resources/DevelopmentEditor/Files.cmake` into
 MDT. Both `build-editor` and `build` write these files, the plugin descriptor,
@@ -53,8 +61,8 @@ includes both plugins.
 
 ## Input contracts
 
-`UMF.SdkContract` v2 is defined in [sdk-contract.schema.json](Protocol/sdk-contract.schema.json);
-MDT also supports reading v1 contracts that use the original ABI field names.
+Builds use `UMF.SdkContract` v3 and `UMF.ClientABI` v3. The [contract schema](Protocol/sdk-contract.schema.json) defines the SDK contract.
+`inspect` also reads v1 and v2 contracts in existing bundles.
 The contract must have status `Complete` with zero unresolved types, and its
 contract, projection, and native ABI SHA-256 identities must agree across all
 target manifests. A contract with Hook/Event declarations and lifecycle
@@ -108,7 +116,7 @@ invokes UBT to build the authoring SDK and the development editor plugin. The
 generated reflection module preserves the game's `/Script/ModLoader` type paths,
 while the game session owns the instances and delivers lifecycle events.
 
-The v3 `UMF.SdkBuildRequest` includes `project`, `gameId`, `sdkVersion`, `pluginName`, `contract`, `tools`, `editor` and `targets`. Each target supplies `target`, `platform`, `configuration`, `architecture` and `generatedManifest`. MDT checks file hashes, compilation ownership, API signatures, connection symbols and ABI identity. All profiles must agree on the public headers and Client implementation. [Request schema](Protocol/sdk-build-request.schema.json)
+MDT reads the contract, public headers, and Client source from the generated target records. It verifies file hashes, API signatures, connection symbols, and ABI identity. All targets share the same public interface and Client implementation. [Project settings schema](Protocol/sdk-settings.schema.json)
 
 ### World extension contracts
 
@@ -124,7 +132,7 @@ details.
 ## Editor entry and output
 
 Enable `ModDevelopmentSDKEditor`, open **Tools → Mod SDK**, choose **Plan Mod
-SDK...** or **Build Mod SDK...**, and select a request JSON file. The editor can
+SDK...** or **Build Mod SDK...**, and select the game's `.uproject` file. The editor can
 run either the packaged MDT or a local executable under the ModRuntime plugin's
 `Tools/build/ModSDKTool`, or you can browse for an executable and save its path
 in editor settings. Output streams asynchronously to Output Log without blocking

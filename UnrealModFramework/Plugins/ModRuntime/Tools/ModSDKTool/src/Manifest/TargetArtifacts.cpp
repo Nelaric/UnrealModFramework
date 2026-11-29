@@ -80,7 +80,7 @@ PublicInputs ReadBatch(SdkRequest& Request, const fs::path& Manifest, const Json
 	std::set<std::string> Seen;
 	std::map<std::string, Json> Units;
 	bool ContractDeclared = false;
-	const std::string ClientOwner = JsonDocument::Text(Request.Document, "gameId") + "ModClient";
+	const std::string ClientOwner = Path::PathToUtf8(Request.Project.stem()) + "ModClient";
 	const std::string ClientPath = "Client/" + ClientOwner + "/" + ClientOwner + ".modclient.cpp";
 	for (const Json& Item : Batch.at("generatedFiles"))
 	{
@@ -192,11 +192,11 @@ void TargetArtifacts::ReadTargets(SdkRequest& Request)
 			throw std::runtime_error("SDK output overlaps the generated input root.");
 		}
 		const Json Batch = JsonDocument::ReadJson(Manifest);
-		JsonDocument::RequireFormat(Batch, "UMF.GeneratedArtifacts", {4});
-		if (Batch.at("gameId") != Request.Document.at("gameId") || Batch.at("status") != "Complete" ||
-		    Batch.at("unresolvedTypeCount") != 0 || Batch.at("outputLayout") != "Flat")
+		JsonDocument::RequireFormat(Batch, "UMF.GeneratedArtifacts", {5});
+		if (Batch.at("status") != "Complete" || Batch.at("unresolvedTypeCount") != 0 ||
+		    Batch.at("outputLayout") != "Flat")
 		{
-			throw std::runtime_error("Expected a complete UBT generation for the requested game.");
+			throw std::runtime_error("Expected a complete flat UBT generation.");
 		}
 		Json Profile;
 		for (const char* Field : {"target", "platform", "architecture", "configuration"})

@@ -24,7 +24,7 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	using namespace Mod::BuildTool;
 	const fs::path Root = fs::canonical(Directory);
 	const Json Manifest = JsonDocument::ReadJson(Root / "Manifest.json");
-	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3});
+	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4});
 	const Json& Files = Manifest.at("files");
 	if (!Files.is_array() || Files.empty() || Files.size() > 100000)
 	{
@@ -47,7 +47,7 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	{
 		throw std::runtime_error("Bundle inventory does not exactly match the published files.");
 	}
-	if (Manifest.at("schemaVersion") == 3)
+	if (Manifest.at("schemaVersion") >= 3)
 	{
 		const auto Plugin = JsonDocument::Text(Manifest, "pluginName");
 		const auto Runtime = Plugin + "Runtime";
@@ -76,7 +76,7 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		}
 	}
 	const Json Contract = JsonDocument::ReadJson(Root / "Contract" / "SdkContract.json");
-	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {1, 2});
+	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {1, 2, 3});
 	if (Contract.contains("errorHeader"))
 	{
 		const auto Path = JsonDocument::Text(Contract, "errorHeader");
@@ -124,7 +124,6 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		const Json Connection = JsonDocument::ReadJson(Descriptor);
 		ContractSchema::RequireClientABIFormat(Connection);
 		if (Mod::BuildTool::Hash::HashFile(Descriptor) != Mod::BuildTool::Hash::HashFile(PluginCopy) ||
-		    Connection.at("gameId") != Manifest.at("gameId") ||
 		    Connection.value("errorCodeEncodingVersion", 1) != Contract.value("errorCodeEncodingVersion", 1))
 		{
 			throw std::runtime_error("The bundle and SDK plugin need the same native connection descriptor.");
@@ -140,10 +139,9 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		}
 	}
 	return {{"format", "UMF.SdkInspection"},
-	        {"schemaVersion", 1},
+	        {"schemaVersion", 2},
 	        {"valid", true},
 	        {"bundle", Mod::BuildTool::Path::PathToUtf8(Root)},
-	        {"gameId", Manifest.at("gameId")},
 	        {"sdkVersion", Manifest.at("sdkVersion")},
 	        {"inputFingerprint", Manifest.at("inputFingerprint")},
 	        {"capabilities", Manifest.at("capabilities")}};

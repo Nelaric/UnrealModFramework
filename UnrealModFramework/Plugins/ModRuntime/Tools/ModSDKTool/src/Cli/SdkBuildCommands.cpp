@@ -2,9 +2,9 @@
 #include "SdkBuildCommands.h"
 
 #include "ModSDKTool/src/Build/SdkBuild.h"
-#include "ModSDKTool/src/Cli/CommandOptions.h"
 #include "ModSDKTool/src/Cli/ResultOutput.h"
 
+#include <filesystem>
 #include <map>
 #include <string>
 
@@ -12,21 +12,23 @@ namespace Mod::SdkTool
 {
 using Options = std::map<std::string, std::string>;
 
-int SdkBuildCommands::RunSdkBuild(const Options& Options, bool bPlan)
+int SdkBuildCommands::RunSdkBuild(bool bPlan)
 {
-	const auto Output = CommandOptions::ResultPath(Options);
-	SdkBuild Sdk(CommandOptions::OptionPath(Options, "--request"));
-	Sdk.ValidateResultOutput(Output);
-	return ResultOutput::ExecuteWithResult(Output, [&] { return bPlan ? Sdk.Plan() : Sdk.Build(); });
+	return ResultOutput::ExecuteWithResult({},
+	                                       [&]
+	                                       {
+		                                       SdkBuild Sdk(std::filesystem::current_path());
+		                                       return bPlan ? Sdk.Plan() : Sdk.Build();
+	                                       });
 }
 
-int SdkBuildCommands::PlanSdkCommand(const Options& Options)
+int SdkBuildCommands::PlanSdkCommand(const Options&)
 {
-	return RunSdkBuild(Options, true);
+	return RunSdkBuild(true);
 }
 
-int SdkBuildCommands::BuildSdkCommand(const Options& Options)
+int SdkBuildCommands::BuildSdkCommand(const Options&)
 {
-	return RunSdkBuild(Options, false);
+	return RunSdkBuild(false);
 }
 } // namespace Mod::SdkTool

@@ -22,6 +22,8 @@ add_executable(ModSDKTool
     src/Build/SdkInputCheck.h
     src/Build/SdkRequest.cpp
     src/Build/SdkRequest.h
+    src/Build/SdkProject.cpp
+    src/Build/SdkProject.h
     src/Build/StageFiles.cpp
     src/Build/StageFiles.h
     src/Build/Workspace.cpp
@@ -129,6 +131,7 @@ target_link_libraries(ModSDKTool PRIVATE ModToolSupport)
 
 if(WIN32)
     target_compile_definitions(ModSDKTool PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(ModSDKTool PRIVATE KtmW32)
 endif()
 
 target_compile_features(ModSDKTool PRIVATE cxx_std_20)

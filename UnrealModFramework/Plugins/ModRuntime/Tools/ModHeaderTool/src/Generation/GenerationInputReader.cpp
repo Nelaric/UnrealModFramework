@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "GenerationInputReader.h"
 
+#include "Common/Files/Path.h"
 #include "ModHeaderTool/src/Files/DiagnosticLocation.h"
 #include "ModHeaderTool/src/Files/TextFile.h"
 #include "ModHeaderTool/src/Generation/GenerationFields.h"
@@ -41,8 +42,8 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 	{
 		throw std::runtime_error("compilationDatabase must name compile_commands.json.");
 	}
-	Result.GameId = GenerationFields::Required(Document, "gameId");
-	GenerationFields::RequireName(Result.GameId);
+	Result.ProjectName = Mod::BuildTool::Path::PathToUtf8(Result.Project.File.stem());
+	GenerationFields::RequireName(Result.ProjectName);
 	Result.Target = GenerationFields::Required(Document, "target");
 	Result.Platform = GenerationFields::Required(Document, "platform");
 	Result.Configuration = GenerationFields::Required(Document, "configuration");

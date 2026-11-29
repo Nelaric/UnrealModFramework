@@ -26,7 +26,7 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	Batch.NativeABI =
 	    NativeABIGenerator::WriteNativeABI(Model, Batch.Files, Projection.ContractHash, Projection.ProjectionHash,
 	                                       Projection.Lifecycle, Projection.ErrorHeader);
-	const auto ContractPath = "Contract/" + Model.Input.GameId + ".sdkcontract.json";
+	const auto ContractPath = "Contract/" + Model.Input.ProjectName + ".sdkcontract.json";
 	if (Projection.Contract.contains("extensions") || !Projection.Lifecycle.is_null())
 	{
 		auto Sdk = Json::parse(Batch.Files.at(ContractPath));
@@ -62,8 +62,8 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 		    TextFile::ReadTextFile(Model.LifecycleSource / "ModExtensionABI.h");
 		Batch.Files[LifecycleExport::LifecyclePath] = std::move(Projection.LifecycleExport);
 	}
-	Batch.Files["Contract/" + Model.Input.GameId + ".modcontract.json"] = Projection.Contract.dump(2) + '\n';
-	Batch.Files["Diagnostics/" + Model.Input.GameId + ".sources.json"] = Projection.Sources.dump(2) + '\n';
+	Batch.Files["Contract/" + Model.Input.ProjectName + ".modcontract.json"] = Projection.Contract.dump(2) + '\n';
+	Batch.Files["Diagnostics/" + Model.Input.ProjectName + ".sources.json"] = Projection.Sources.dump(2) + '\n';
 	Batch.ErrorHeader = std::move(Projection.ErrorHeader);
 	Batch.ContractHash = std::move(Projection.ContractHash);
 	Batch.ProjectionHash = std::move(Projection.ProjectionHash);

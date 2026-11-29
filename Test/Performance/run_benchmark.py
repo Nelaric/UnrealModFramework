@@ -294,15 +294,15 @@ class Unreal:
         hook = re.search(r'^#define BENCHMARK_HOOK_ID "([^"]+)"$', declaration, re.MULTILINE)[1]
         signature = re.search(r'^#define BENCHMARK_HOOK_SIGNATURE "([0-9a-f]{64})"$', declaration, re.MULTILINE)[1]
         contract = self.work / "SdkContract.json"
-        write_json(contract, {"format": "UMF.SdkContract", "gameId": GAME, "status": "Complete",
+        write_json(contract, {"format": "UMF.SdkContract", "status": "Complete",
                               "extensions": [{"id": hook, "signatureHash": signature}]})
         extensions = self.work / "Extensions.json"
         write_json(extensions, {"schemaVersion": 2, "contracts": [{"id": hook}]})
         library = self.build_extension()
         mod_file = self.work / f"{MOD}.mod"
         settings = {
-            "format": "UMF.ModPackageBuildRequest", "schemaVersion": 3, "modVersion": "1.0.0",
-            "gameId": GAME, "baseReleaseVersion": "1.0.0", "baseReleaseDirectory": str(release),
+            "format": "UMF.ModPackageBuildRequest", "schemaVersion": 4, "modVersion": "1.0.0",
+            "baseReleaseVersion": "1.0.0", "baseReleaseDirectory": str(release),
             "targetPlatform": self.game_platform, "targetArchitecture": self.architecture,
             "cookConfiguration": "Development", "useIoStore": False,
             "includeEngineContent": False, "extensionsFile": str(extensions), "sdkContractFile": str(contract),

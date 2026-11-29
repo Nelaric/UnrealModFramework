@@ -29,11 +29,6 @@ public:
 	          meta = (DisplayName = "Mod 版本", ToolTip = "三段数字版本，例如 1.0.0。已存在的包不会被覆盖。"))
 	FString ModVersion = TEXT("1.0.0");
 
-	/// Target game identity.
-	UPROPERTY(Config, EditAnywhere, Category = "Release",
-	          meta = (DisplayName = "游戏标识", ToolTip = "填写目标游戏 SDK 提供的稳定游戏标识。"))
-	FString GameId;
-
 	/// Base release version.
 	UPROPERTY(Config, EditAnywhere, Category = "Release",
 	          meta = (DisplayName = "基础发布版本", ToolTip = "目标游戏创建基础发布时使用的版本名。"))

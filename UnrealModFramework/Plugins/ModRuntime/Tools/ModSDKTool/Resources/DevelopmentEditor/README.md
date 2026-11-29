@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 # Mod Development SDK Editor
 
-Enabling `ModDevelopmentSDKEditor` adds a **Mod** dropdown to the Level Editor toolbar, next to the Platforms area. Choose **打包 Mod…** (Package Mod), select a content plugin or the current project, enter the version, target game, and release options, and then click **开始打包** (Start Packaging).
+Enabling `ModDevelopmentSDKEditor` adds a **Mod** dropdown to the Level Editor toolbar, next to the Platforms area. Choose **打包 Mod…** (Package Mod), select a content plugin or the current project, enter the Mod version and base release settings, and then click **开始打包** (Start Packaging).
 
 Run `ModSDKTool build-editor` to build the authoring plugin through a dedicated UE 5.6 project Editor target. Install it in the authoring project's `Plugins` directory and enable it for that project. The development module is independent of the game's `ModRuntime` modules.
 
@@ -12,7 +12,7 @@ Run `ModSDKTool build-editor` to build the authoring plugin through a dedicated 
 
 - An enabled project content plugin with `CanContainContent: true`, no C++ modules, at least one `.uasset` or `.umap`, and its own `/<PluginName>/` package root. To cook assets under `/Game`, use **打包当前工程内容** (Package Current Project Content).
 - A three-part numeric Mod version, such as `1.0.0`.
-- A game ID and base release version supplied by the target game's SDK. The base release directory must contain `<ReleaseVersion>/<CookPlatform>/AssetRegistry.bin`; if left empty, it defaults to the project's `Releases` directory. The Cook platform name for `Win64` is `Windows`.
+- The base release version supplied by the target game. The base release directory must contain `<ReleaseVersion>/<CookPlatform>/AssetRegistry.bin`; if left empty, it defaults to the project's `Releases` directory. The Cook platform name for `Win64` is `Windows`.
 - A target platform, Cook configuration (Development or Shipping), and Pak or IoStore backend matching the target release. For archives intended for ModLoader, keep engine content disabled and use an independent package root. The authoring project also requires the corresponding UE Cooker, target SDK, and any public types or assets actually referenced by the Mod.
 - An output directory, defaulting to `Saved/PackagedMods`. The output file is named `<PluginName>-<ModVersion>-<TargetPlatform>.mod`. Packages with a selected architecture add `-<TargetArchitecture>` before `.mod`. Each output filename is immutable.
 
@@ -41,7 +41,7 @@ Headless packaging accepts the same versioned request:
 UnrealEditor-Cmd <AuthorProject.uproject> -run=ModPackage -Request=<Request.json> -unattended -NullRHI
 ```
 
-`UMF.ModPackageBuildRequest` v1 contains `pluginName`, `modVersion`, `gameId`, `baseReleaseVersion`, `baseReleaseDirectory`, `targetPlatform`, `outputFile`, `useIoStore`, `includeEngineContent`, and `timeoutMinutes`. For native packages, supply `targetArchitecture`, `nativeExtensionFile`, `extensionsFile`, and `sdkContractFile`. The editor generates the request automatically in each task directory. Paths are resolved relative to the authoring project. The request's directory serves as the task directory and must not already contain a `Stage` subdirectory.
+`UMF.ModPackageBuildRequest` v4 uses `pluginName` for a content plugin and omits it for project content. It includes `modVersion`, `baseReleaseVersion`, `baseReleaseDirectory`, `targetPlatform`, `cookConfiguration`, `outputFile`, `useIoStore`, `includeEngineContent`, and `timeoutMinutes`. For native packages, supply `targetArchitecture`, `nativeExtensionFile`, `extensionsFile`, and `sdkContractFile`. The editor generates the request automatically in each task directory. Paths are resolved relative to the authoring project. The request's directory serves as the task directory and must not already contain a `Stage` subdirectory.
 
 For project content, use request `schemaVersion: 3`, omit `pluginName`, and supply `cookConfiguration`. Version 1 content-plugin requests can supply `cookConfiguration` and default to Shipping. Use a fresh task directory for each run.
 
@@ -52,7 +52,7 @@ All integers are explicitly unsigned little-endian; C++ struct memory is never s
 | Header offset | Bytes | Field |
 | --- | --- | --- |
 | 0 | 8 | `UMFMOD` followed by two zero bytes |
-| 8 | 2 | Major version (`1` for content or `3` for packages with an extension manifest) |
+| 8 | 2 | Major version (`4`) |
 | 10 | 2 | Minor version (`0`) |
 | 12 | 4 | Header size (`64`) |
 | 16 | 8 | Manifest offset (`64`) |
@@ -62,7 +62,7 @@ All integers are explicitly unsigned little-endian; C++ struct memory is never s
 | 48 | 8 | Total file length |
 | 56 | 8 | Flags (always `0`) |
 
-Select **Mod 扩展清单** in the packaging settings or set `extensionsFile` in the build request. Packages with an extension manifest use archive version 3. The extension manifest accepts schema version 1 or 2; for version 2, select the game's published `SdkContract.json` in packaging settings or set `sdkContractFile` in the request. The packager fills omitted `signature` fields and rejects any signature that differs from the SDK. The manifest supports the following optional arrays:
+Select **Mod 扩展清单** in the packaging settings or set `extensionsFile` in the build request. The loader also accepts existing version 1 and 3 archives. The extension manifest accepts schema version 1 or 2; for version 2, select the game's published `SdkContract.json` in packaging settings or set `sdkContractFile` in the request. The packager fills omitted `signature` fields and rejects any signature that differs from the SDK. The manifest supports the following optional arrays:
 
 - `contracts`: each entry carries a generated Hook/Event `id` and the SDK's `signatureHash` in the `signature` field.
 - `dependencies`: each entry carries `modId`, optional inclusive `minimum` and exclusive `before` versions, and an optional `required` flag (`true` by default).
@@ -78,7 +78,7 @@ Reflected value payloads copy public scalar fields and supported nested structs.
 
 ### Independent native callbacks
 
-Include the SDK's `ModExtensionABI.h` and `<GameId>.modextensionsabi.h`, and export `UMF_RegisterExtensionsV1` using `UMF_EXTENSION_EXPORT` and `UMF_EXTENSION_CALL`. Verify the host API version and struct size before registering the exact ID and signature from the generated header. Declare the same contracts in the package's schema 2 extension manifest. Call game APIs through the generated host function tables. The host owns UObjects and UE C++ classes.
+Include the SDK's `ModExtensionABI.h` and `<ProjectName>.modextensionsabi.h`, and export `UMF_RegisterExtensionsV1` using `UMF_EXTENSION_EXPORT` and `UMF_EXTENSION_CALL`. Verify the host API version and struct size before registering the exact ID and signature from the generated header. Declare the same contracts in the package's schema 2 extension manifest. Call game APIs through the generated host function tables. The host owns UObjects and UE C++ classes.
 
 Set the target and architecture in the authoring Editor or in `targetPlatform` and `targetArchitecture` in the build request. Supply the compiled shared library through `nativeExtensionFile` and use Pak. The target host enables `bAllowNativeExtensions=True` under `[ModLoader]`. Each package contains one library for the selected target.
 

@@ -17,7 +17,7 @@ void ContractSchema::RequireClientABIFormat(const Json& Document)
 	                            bLegacy ? "UMF.ClientA"
 	                                      "bi"
 	                                    : "UMF.ClientABI",
-	                            {1, 2});
+	                            {1, 2, 3});
 }
 
 const char* ContractSchema::ContractIdentityKey(const Json& Document, const char* Key)

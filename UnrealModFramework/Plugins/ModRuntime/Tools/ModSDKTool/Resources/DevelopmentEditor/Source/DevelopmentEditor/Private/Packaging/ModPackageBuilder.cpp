@@ -260,14 +260,14 @@ bool ValidateExtensionContracts(const FModPackageRequest& Request, FJsonObject& 
 	}
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Request.SdkContractFile));
 	TSharedPtr<FJsonObject> Contract;
-	FString Format, Game, Status;
+	FString Format, Status;
 	constexpr int64 MaxContractSize = 16 * 1024 * 1024;
 	if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxContractSize ||
 	    !ReadJson(*File, File->TotalSize(), Contract) || !Contract->TryGetStringField(TEXT("format"), Format) ||
-	    Format != TEXT("UMF.SdkContract") || !Contract->TryGetStringField(TEXT("gameId"), Game) ||
-	    Game != Request.GameId || !Contract->TryGetStringField(TEXT("status"), Status) || Status != TEXT("Complete"))
+	    Format != TEXT("UMF.SdkContract") || !Contract->TryGetStringField(TEXT("status"), Status) ||
+	    Status != TEXT("Complete"))
 	{
-		UE_LOG(LogModPackaging, Error, TEXT("The supplied SDK contract is not usable for this game."));
+		UE_LOG(LogModPackaging, Error, TEXT("The supplied SDK contract is incomplete or invalid."));
 		return false;
 	}
 	for (const TCHAR* Group : {TEXT("contracts"), TEXT("services"), TEXT("provides")})
@@ -607,7 +607,7 @@ TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 {
 	TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
 	Json->SetStringField(TEXT("format"), TEXT("UMF.ModPackageBuildRequest"));
-	Json->SetNumberField(TEXT("schemaVersion"), bPackageProject ? 3 : 1);
+	Json->SetNumberField(TEXT("schemaVersion"), 4);
 	if (!bPackageProject)
 	{
 		Json->SetStringField(TEXT("pluginName"), PluginName);
@@ -625,7 +625,6 @@ TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 		Json->SetStringField(TEXT("extensionsFile"), ExtensionsFile);
 	}
 	Json->SetStringField(TEXT("modVersion"), ModVersion);
-	Json->SetStringField(TEXT("gameId"), GameId);
 	Json->SetStringField(TEXT("baseReleaseVersion"), BaseReleaseVersion);
 	Json->SetStringField(TEXT("baseReleaseDirectory"), BaseReleaseDirectory);
 	Json->SetStringField(TEXT("targetPlatform"), TargetPlatform);
@@ -655,7 +654,6 @@ bool FModPackageRequest::FromSettings(const UModPackagingSettings& Settings, FMo
 	OutRequest.NativeExtensionFile =
 	    Settings.NativeExtensionFile.FilePath.IsEmpty() ? FString() : FullPath(Settings.NativeExtensionFile.FilePath);
 	OutRequest.ModVersion = Settings.ModVersion;
-	OutRequest.GameId = Settings.GameId;
 	OutRequest.BaseReleaseVersion = Settings.BaseReleaseVersion;
 	OutRequest.BaseReleaseDirectory =
 	    FullPath(Settings.BaseReleaseDirectory.Path.IsEmpty() ? TEXT("Releases") : Settings.BaseReleaseDirectory.Path);
@@ -693,14 +691,13 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	}
 	if (Version == 2 || Json->HasField(TEXT("hostTargetReceipt")) || Json->HasField(TEXT("hostEngineDirectory")))
 	{
-		OutError = LOCTEXT("LegacyNativeModules", "请使用独立 C ABI 扩展 DLL，并使用版本 3 打包工程内容。");
+		OutError = LOCTEXT("LegacyNativeModules", "请使用独立 C ABI 扩展 DLL，并使用版本 4 打包请求。");
 		return false;
 	}
-	if ((Version != 1 && Version != 3) ||
-	    ((Version == 3 || Json->HasField(TEXT("cookConfiguration"))) &&
+	if ((Version != 1 && Version != 3 && Version != 4) ||
+	    ((Version >= 3 || Json->HasField(TEXT("cookConfiguration"))) &&
 	     !Json->TryGetStringField(TEXT("cookConfiguration"), OutRequest.CookConfiguration)) ||
 	    !Json->TryGetStringField(TEXT("modVersion"), OutRequest.ModVersion) ||
-	    !Json->TryGetStringField(TEXT("gameId"), OutRequest.GameId) ||
 	    !Json->TryGetStringField(TEXT("baseReleaseVersion"), OutRequest.BaseReleaseVersion) ||
 	    !Json->TryGetStringField(TEXT("baseReleaseDirectory"), OutRequest.BaseReleaseDirectory) ||
 	    !Json->TryGetStringField(TEXT("targetPlatform"), OutRequest.TargetPlatform) ||
@@ -749,7 +746,7 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 		}
 		OutRequest.NativeExtensionFile = FullPath(OutRequest.NativeExtensionFile);
 	}
-	OutRequest.bPackageProject = Version == 3;
+	OutRequest.bPackageProject = Version == 3 || (Version == 4 && !Json->HasField(TEXT("pluginName")));
 	if (OutRequest.bPackageProject)
 	{
 		OutRequest.PluginName = FPaths::GetBaseFilename(FPaths::GetProjectFilePath());
@@ -845,11 +842,10 @@ bool FModPackageRequest::Validate(FText& OutError) const
 		OutError = LOCTEXT("BadVersion", "Mod 版本应为三段数字，例如 1.0.0。");
 		return false;
 	}
-	if (!Matches(GameId, TEXT("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) ||
-	    !Matches(BaseReleaseVersion, TEXT("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) ||
+	if (!Matches(BaseReleaseVersion, TEXT("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) ||
 	    BaseReleaseVersion.Contains(TEXT("..")))
 	{
-		OutError = LOCTEXT("BadRelease", "请填写游戏标识和基础发布版本，仅使用字母、数字、点、下划线或短横线。");
+		OutError = LOCTEXT("BadRelease", "请填写基础发布版本，仅使用字母、数字、点、下划线或短横线。");
 		return false;
 	}
 	const FString Registry =
@@ -986,7 +982,6 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		}
 	}
 	TSharedRef<FJsonObject> Profile = MakeShared<FJsonObject>();
-	Profile->SetStringField(TEXT("gameId"), Request.GameId);
 	Profile->SetStringField(TEXT("baseReleaseVersion"), Request.BaseReleaseVersion);
 	Profile->SetStringField(TEXT("baseRegistrySha256"), BaseRegistryHash);
 	Profile->SetStringField(TEXT("configurationSha256"), ConfigurationHash);
@@ -1031,7 +1026,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	TSharedRef<FJsonObject> Receipt = MakeShared<FJsonObject>();
 	Receipt->SetStringField(TEXT("format"), TEXT("UMF.ModCookReceipt"));
-	Receipt->SetNumberField(TEXT("schemaVersion"), 1);
+	Receipt->SetNumberField(TEXT("schemaVersion"), 2);
 	Receipt->SetStringField(TEXT("pluginName"), Request.PluginName);
 	Receipt->SetObjectField(TEXT("cookProfile"), Profile);
 	Receipt->SetStringField(TEXT("cookProfileId"), ProfileId);
@@ -1062,7 +1057,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	Paths.Sort([](const FString& Left, const FString& Right)
 	           { return Left.Compare(Right, ESearchCase::CaseSensitive) < 0; });
 	TSharedRef<FJsonObject> Manifest = MakeShared<FJsonObject>();
-	const uint16 ArchiveVersion = Extensions ? 3 : 1;
+	constexpr uint16 ArchiveVersion = 4;
 	if (Extensions)
 	{
 		Manifest->SetObjectField(TEXT("extensions"), Extensions);

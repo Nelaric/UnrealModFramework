@@ -8,7 +8,7 @@ The repository contains the development host and the game-side `ModRuntime` plug
 
 The development host, SDK build hosts, samples, and test projects disable default engine plugins and enable only UMF-owned plugins. Use built-in UE modules for engine services, and check referenced assets as well as C++ module dependencies.
 
-The UE project lives in `UnrealModFramework/`. All module and configuration paths in this document are relative to that project directory. The `ModRuntime` plugin contains `HAL`, `ExportMetadata`, `ModAPI`, `ModLoader`, `BlueprintIntegration`, and `ExportCodeGenerator`. The `ModDevelopmentSDKEditor` plugin contains `DevelopmentEditor`.
+The UE project lives in `UnrealModFramework/`. All module and configuration paths in this document are relative to that project directory. The `ModRuntime` plugin contains `HAL`, `ExportMetadata`, `ModAPI`, `ModLoader`, `BlueprintIntegration`, `ExportCodeGenerator`, and `ModRuntimeEditor`. The `ModDevelopmentSDKEditor` plugin contains `DevelopmentEditor`.
 
 | Responsibility | Location | UE module type |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ The UE project lives in `UnrealModFramework/`. All module and configuration path
 | Mod package loader | `Plugins/ModRuntime/Source/Runtime/ModLoader/` | `Runtime` |
 | Blueprint integration | `Plugins/ModRuntime/Source/Editor/BlueprintIntegration/` | `Editor` |
 | Export code generation | `Plugins/ModRuntime/Source/Editor/ExportCodeGenerator/` | `Editor` |
+| Game editor tools | `Plugins/ModRuntime/Source/Editor/ModRuntimeEditor/` | `Editor` |
 | Independent authoring tools | `Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/Source/DevelopmentEditor/` | `Editor` |
 | Development host | `Source/ExportTest/` | `Runtime` |
 
@@ -59,11 +60,13 @@ MDT writes the embedded `DevelopmentEditor` source into a temporary workspace an
 
 Keep native mod ABI types separate from UE-facing public APIs. UE-facing C++ contracts use UE types, whereas the external C ABI uses fixed-width fields, explicit lengths, opaque handles, and documented ownership because UE object and C++ ABI layouts are not portable across independently built binaries.
 
+`ModRuntimeEditor` adds the game editor's Tools menu action that runs `ModSDKTool build-editor`. It privately depends on `Core`, `CoreUObject`, `Projects`, `Slate`, `SlateCore`, and `ToolMenus`. The action is independent of Blueprint editing and export generation and is available in interactive Editor sessions.
+
 New modules must document their responsibility, direct dependencies, supported targets, and why an existing module cannot own the capability. Add optional integrations as separate modules or plugins. Do not add a dependency merely to make a missing include compile.
 
 ## Mod loader
 
-`ModLoader` discovers, validates, extracts, and mounts `.mod` archives and forwards the results to game sessions. It supports archive v1 for cooked content and v3 for an extension manifest with an optional independent C ABI shared library. Its public dependencies are `Core`, `CoreUObject`, and `Engine`, and its private dependencies are `Json`, `PakFile`, `AssetRegistry`, `HAL`, `RenderCore`, and the engine's OpenSSL library; Editor targets also depend privately on `UnrealEd` for PIE lifetime tracking and package release. The runtime module follows the UBT target so generated Hooks can register on both desktop and mobile hosts. Mounting requires a matching Pak or IoStore backend along with matching game, base release, engine, and platform identities. Windows, Linux, and macOS Pak hosts on x64 and ARM64 opt into the same C ABI loading path with `bAllowNativeExtensions=True` for both Modular and Monolithic builds. Each native package identifies one target architecture in its cook profile. `ModLoader` owns process admission and package leases; `ModAPI` installs the generated extension contract validator and owns World callbacks and bindings. Use `UModAPIHostSubsystem::EndExtensionSession` to release the selected Mod set once all of the session’s Worlds have drained.
+`ModLoader` discovers, validates, extracts, and mounts `.mod` archives and forwards the results to game sessions. Archive v4 carries cooked content and can include an extension manifest and an independent C ABI shared library. The loader also accepts existing v1 and v3 archives. Its public dependencies are `Core`, `CoreUObject`, and `Engine`, and its private dependencies are `Json`, `PakFile`, `AssetRegistry`, `HAL`, `RenderCore`, and the engine's OpenSSL library; Editor targets also depend privately on `UnrealEd` for PIE lifetime tracking and package release. The runtime module follows the UBT target so generated Hooks can register on both desktop and mobile hosts. Mounting requires a matching Pak or IoStore backend along with matching base release, base registry digest, engine, and platform. Windows, Linux, and macOS Pak hosts on x64 and ARM64 opt into the same C ABI loading path with `bAllowNativeExtensions=True` for both Modular and Monolithic builds. Each native package identifies one target architecture in its cook profile. `ModLoader` owns process admission and package leases; `ModAPI` installs the generated extension contract validator and owns World callbacks and bindings. Use `UModAPIHostSubsystem::EndExtensionSession` to release the selected Mod set once all of the session’s Worlds have drained.
 
 After engine initialization, game-thread code can call `Mod::Loader::IModLoaderModule::Get().LoadPackage(Path, Policy)` or `LoadDirectory(Directory, Policy)`. C++ consumers declare a `ModLoader` dependency in their module rules. These calls prepare resources synchronously and should run before gameplay begins. Successful results list the mounted long package names for asset loading.
 
@@ -75,7 +78,6 @@ The runtime `HAL` module provides native directory notifications on Win64, Linux
 
 ```ini
 [ModLoader]
-GameId=YourGame
 BaseReleaseVersion=1.0.0
 BaseRegistrySha256=<SHA-256 of the base release AssetRegistry.bin>
 Backend=IoStore
@@ -90,7 +92,7 @@ Process admission also accepts `+EnabledMods=<ModId>`, `+RequiredMods=<ModId>`, 
 
 Use `UModExtensionSubsystem` to declare content slots and Patch anchors before calling `Prepare`. Set `FPatchAnchorRules::Attachment` or `DataAssetType` to enable component attachments or data registrations. The host can query `ResolvePatchData` with an anchor and data ID, and `GetPatchOrigin` with an Actor or component. `SetFailureHandler` receives the reason a World closed. `GetGameplayDigest` reports the initial ready plan's fingerprint, while `ExpectedGameplayDigest` checks against an authoritative value before opening gameplay. `GetPackageRevisions` returns the exact admitted archive digests.
 
-Multiplayer verifies the game, base release, generated contracts, and admitted Mod releases during `PreLogin`. The server sends its map and plan digest before UE Welcome; the client checks the map before traveling and confirms the local plan before Join, and the server requires that confirmation on the joining connection. If target base registries differ, set `NetworkBaseCompatibilitySha256` to the same approved base compatibility digest on every target. To publish equivalent Client and Server Mod artifacts under a shared release identity, add one `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<gameplay compatibility SHA-256>` entry for each exact artifact; each target still verifies its own archive. The sample `ModExtensions` mode uses reconnecting travel.
+Multiplayer verifies the base release, generated contracts, and admitted Mod releases during `PreLogin`. The server sends its map and plan digest before UE Welcome; the client checks the map before traveling and confirms the local plan before Join, and the server requires that confirmation on the joining connection. If target base registries differ, set `NetworkBaseCompatibilitySha256` to the same approved base compatibility digest on every target. To publish equivalent Client and Server Mod artifacts under a shared release identity, add one `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<gameplay compatibility SHA-256>` entry for each exact artifact; each target still verifies its own archive. The sample `ModExtensions` mode uses reconnecting travel.
 
 `FModExtensionSave` validates save requirements during World preparation. The host supplies schema migrations, logical content, and persistent object resolution, while missing optional Mod blocks are carried forward. In standalone `ModExtensions`, `ModWriteSave <slot>` and `ModLoadSave <slot>` operate under `Saved/ModSaves`; writing publishes to a new slot, and migration preserves the original file.
 

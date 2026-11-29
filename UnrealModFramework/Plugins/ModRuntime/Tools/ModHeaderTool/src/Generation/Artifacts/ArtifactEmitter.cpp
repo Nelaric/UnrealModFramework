@@ -21,7 +21,7 @@ void ArtifactEmitter::Emit(GenerationModel Model, const fs::path& OutputDirector
 {
 	auto Batch = ArtifactRenderer::RenderArtifacts(Model);
 	const auto Manifest = GenerationManifest::MakeManifest(Model, Batch);
-	const std::string ManifestName = Model.Input.GameId + ".generated-artifacts.json";
+	const std::string ManifestName = Model.Input.ProjectName + ".generated-artifacts.json";
 	const std::string ManifestBytes = Manifest.dump(2) + '\n';
 	const auto Root = GenerationDestination::ResolveOutputRoot(Model, OutputDirectory);
 	Batch.Files[ManifestName] = ManifestBytes;
