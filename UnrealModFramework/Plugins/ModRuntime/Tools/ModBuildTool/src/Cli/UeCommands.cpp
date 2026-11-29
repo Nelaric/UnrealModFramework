@@ -8,7 +8,9 @@
 #include "ModBuildTool/src/Build/Unreal/MetadataBundle.h"
 #include "ModBuildTool/src/Build/Unreal/UeBuildAdapter.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
+#include "ModBuildTool/src/Build/Unreal/UeHostRules.h"
 #include "ModBuildTool/src/Build/Unreal/UeInvocation.h"
+#include "ModBuildTool/src/Build/Unreal/UeProjectBuild.h"
 
 #include <iostream>
 #include <set>
@@ -77,6 +79,35 @@ void VerifyAutomation(const fs::path& Report)
 	std::cout << "UE automation validated " << Completed.size() << " completed Nelaric tests.\n";
 }
 } // namespace
+
+int UeCommands::GuardHost(const CommandArguments& Command)
+{
+	UeHostRules::Guard(fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Command.Options.at("--project")))));
+	return 0;
+}
+
+int UeCommands::BuildProject(const CommandArguments& Command)
+{
+	auto Target = ReadTarget(Command);
+	Target.Configuration = Command.Options.at("--configuration");
+	UeProjectBuild::Build(std::move(Target));
+	return 0;
+}
+
+int UeCommands::BuildDevelopmentHost(const CommandArguments& Command)
+{
+	UeHookTarget Target;
+	Target.Engine = Path::PathFromUtf8(Command.Options.at("--engine"));
+	Target.Project = Path::PathFromUtf8(Command.Options.at("--project"));
+	const auto Sdk = Command.Options.find("--sdk-plugin");
+	const auto Plugin = Sdk == Command.Options.end()
+	                        ? fs::path{}
+	                        : fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Sdk->second)));
+	const auto Result =
+	    UeProjectBuild::BuildDevelopment(Target, Path::PathFromUtf8(Command.Options.at("--workspace")), Plugin);
+	std::cout << Result.dump(2) << '\n';
+	return std::cout ? 0 : 1;
+}
 
 int UeCommands::PrepareMetadata(const CommandArguments& Command)
 {

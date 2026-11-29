@@ -26,6 +26,8 @@ struct SdkRequest
 	fs::path Project;
 	/// Versioned bundle directory owned by MDT.
 	fs::path Output;
+	/// Development builds publish a distinct bundle for each input fingerprint.
+	bool bDevelopment = false;
 	/// Native MBT executable, never a shell command.
 	fs::path Mbt;
 	/// .NET host selected by the UE toolchain.

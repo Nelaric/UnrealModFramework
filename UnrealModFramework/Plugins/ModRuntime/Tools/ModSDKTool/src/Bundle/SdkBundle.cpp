@@ -22,7 +22,7 @@ using Json = nlohmann::json;
 Json SdkBundle::InspectSdk(const fs::path& Directory)
 {
 	using namespace Mod::BuildTool;
-	const fs::path Root = fs::canonical(Directory);
+	const fs::path Root = fs::canonical(Path::FileSystemPath(Directory));
 	const Json Manifest = JsonDocument::ReadJson(Root / "Manifest.json");
 	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4});
 	const Json& Files = Manifest.at("files");
@@ -108,8 +108,8 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		}
 		for (const char* Header : Headers)
 		{
-			if (!fs::is_regular_file(
-			        Mod::BuildTool::Path::ResolveGeneratedPath(Root, PluginRoot + "Source/ModLoader/Public/" + Header)))
+			if (!fs::is_regular_file(Path::FileSystemPath(
+			        Path::ResolveGeneratedPath(Root, PluginRoot + "Source/ModLoader/Public/" + Header))))
 			{
 				throw std::runtime_error(std::string("Missing generated SDK lifecycle header: ") + Header);
 			}

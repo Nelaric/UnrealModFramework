@@ -27,6 +27,9 @@ int CommandLine::PrintHelp()
 Usage:
   ModSDKTool plan
   ModSDKTool build
+  ModSDKTool build-development --engine <path> --project <project.uproject>
+  ModSDKTool publish-game-release --bundle <directory> --link <host-link.json>
+                                  --registry <AssetRegistry.bin> --stage-project <directory> --kit <directory>
   ModSDKTool build-editor --package <directory>
                           --dotnet <host> --automation-tool <AutomationTool.dll>
                           --editor-modules <UnrealEditor.modules>
@@ -35,7 +38,7 @@ Usage:
   ModSDKTool --help | --version
 
 Run plan and build from the directory containing the game's .uproject.
-The tool reads Config/ModSDK.json and UBT's generated SDK artifacts.
+The tool reads optional Config/ModSDK.json and UBT's generated SDK artifacts.
 Contracts must contain complete, resolved projections.
 
 The SDK adapter supports player object getters and typed instance methods,
@@ -67,6 +70,11 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	static const Command Commands[] = {
 	    {"plan", {}, SdkBuildCommands::PlanSdkCommand, false},
 	    {"build", {}, SdkBuildCommands::BuildSdkCommand, false},
+	    {"build-development", {"--engine", "--project"}, SdkBuildCommands::BuildDevelopmentCommand, false},
+	    {"publish-game-release",
+	     {"--bundle", "--link", "--registry", "--stage-project", "--kit"},
+	     SdkBuildCommands::PublishReleaseCommand,
+	     false},
 	    {"inspect", {"--bundle"}, SdkInspectCommand::InspectSdkCommand},
 	    {"build-editor",
 	     {"--architecture", "--automation-tool", "--dotnet", "--editor-modules", "--mbt", "--package"},

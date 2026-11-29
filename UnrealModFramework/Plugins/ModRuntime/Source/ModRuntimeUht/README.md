@@ -14,6 +14,10 @@ enables it in both Game and Editor manifests.
 
 The adapter prepares the current UBT target's analysis inputs and runs MHT. MHT owns C++ projection and generation. ExportCodeGenerator handles Blueprint exports. UBT compiles and links the generated host units.
 
+## Automatic integration
+
+Use **Build Mod Development Plugin** in the Editor or MBT's `build-project-host`. UE 5.6.1 evaluates rules before plugin pre-build steps. UHT supplies reflection and generated compilation units. MBT prepares the exporting module rules before UBT starts, replaces Hook sources in the actual action graph, and verifies the link. Direct UBT, IDE builds and Live Coding report the MBT entry point for an exporting host. Explicit `ConfigureTarget` and Metadata Bundle workflows remain available for CI.
+
 ## Host generation
 
 Use MBT to prepare metadata with the project's Development Editor target and to build each normal target with that bundle. UBT supplies the target and compilation actions. UHT supplies reflected names, owning modules and generated output locations. MHT discovers exports and their signature dependencies in the active Clang AST. Game targets consume the prepared Blueprint snapshot and perform their native analysis without launching Editor.
@@ -44,7 +48,7 @@ A string in `Plugins` can name a plugin under the project's `Plugins` tree or gi
 
 Top-level `ExcludeModules` applies to the project and every selected plugin. An `ExcludeModules` list inside a plugin entry applies only to that plugin. Both lists match UE module names case-insensitively. When multiple entries resolve to the same plugin, their local exclusions are combined. UE determines which plugins participate in the target build.
 
-The standalone scan and automatic generation share this selection. For a module with export markers or configured Blueprint exports, UHT takes its C++ translation units from the active target's compilation database. Adding a module or a `.cpp` to the target makes it discoverable on the next build. `ModHeaderTool discover <project.uproject>` prints the selected modules and whether they contain markers. Caller-managed `buildInput` files continue to specify their exact inputs.
+The standalone scan and automatic generation share this selection. UHT takes C++ translation units with export declarations from the active target's compilation database. The Blueprint commandlet scans `/Game` and explicitly selected plugin mounts. New host rules compile Blueprint bindings in the reflected ModAPI module, so adding native exports to the same game module preserves existing Blueprint entry points. Targets using the legacy `ConfigureTarget` retain their existing Blueprint binding modules. `ModHeaderTool discover <project.uproject>` prints the selected modules and whether they contain markers. Caller-managed `buildInput` files continue to specify their exact inputs.
 
 ### Host Blueprint API exports
 
@@ -57,8 +61,7 @@ returning either a single scalar output or `void`. Configured packages are added
 the host cook in a full-engine release build.
 
 Once its object is ready, the game calls `UModAPIHostSubsystem::RegisterWorldProvider`
-and retains the registration handle. It then uses `SetWorldCallerPolicy` to specify
-authorized mods, types, and permissions. The generated `<SDK>API.h` provides
+and retains the registration handle. The default caller policy uses admitted Mod instances and their World grants. Games can use `SetWorldCallerPolicy` to select callers and permissions explicitly. The generated `<SDK>API.h` provides
 `Acquire_<object reference type>`. A native mod calls it with its active `UModInstance`
 to connect the generated function tables and acquire a reference for typed SDK method
 calls. The host invokes the underlying Blueprint instance via `ProcessEvent`. Mod
@@ -66,7 +69,7 @@ unload, world closure, or policy replacement revokes the corresponding callers.
 
 ### Host Blueprint Hook and Event exports
 
-Add the saved asset to `blueprintExports`. Declare the Hook or Event in **蓝图Mod导出**,
+Save the asset. Declare the Hook or Event in **蓝图Mod导出**,
 then connect the execution input on the corresponding **Hook Point** or
 **Publish Event** node; unconnected declarations are skipped. A Hook's
 original-behavior graph takes and returns the same payload type, and the node exposes

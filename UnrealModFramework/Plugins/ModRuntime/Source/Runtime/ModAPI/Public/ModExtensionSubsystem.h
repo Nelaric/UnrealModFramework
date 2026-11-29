@@ -266,6 +266,7 @@ protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 
 private:
+	friend class UModAPIHostSubsystem;
 	friend class Mod::Extension::FModNetworkHandshake;
 	friend class Mod::Extension::FModExtensionSave;
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -274,6 +275,7 @@ private:
 	void OnWorldTearDown(UWorld* World);
 	void OnWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void OnLevelRemoved(ULevel* Level, UWorld* World);
+	bool GetCallerGrants(const UModInstance& Owner, TSet<FName>& Grants) const;
 	TSharedPtr<FModExtensionWorld> State;
 	FDelegateHandle TearDownHandle;
 	FDelegateHandle TickHandle;

@@ -6,6 +6,12 @@ English | [简体中文](README.zh-CN.md)
 
 MHT generates UE views and the C-compatible `ContextHandlesV1` boundary. UBT compiles each host implementation in its owner and the Client implementation in the shared SDK Runtime.
 
+## Export declarations
+
+`MOD_EXPORT_API()`, `MOD_EXPORT_HOOK()`, and `MOD_EXPORT_EVENT()` accept an empty argument list when the annotated declaration has a supported signature. API scope defaults to `Player` on a `ULocalPlayerSubsystem` and `World` on other supported owners. API calls use `GameThread` and `ReturnError`. Hooks and Events use World scope and server authority by default. An Event defaults to immediate publication and gets an ID based on its declaring type and member name. Export versions default to `1.0.0`. A business error sentinel or error code still needs an explicit `FailureReturn` or `MOD_SOURCE_FAILURE` declaration. [Template host declarations](../../../../../Test/ZeroConfigHost/Source/ZeroConfigHost/ZeroConfigExports.h)
+
+The table uses `<game>` for the native namespace in public ABI files and for the project stem in local contract and inventory filenames. The SDK manifest records the native namespace so a release can retain it after a project move or rename.
+
 ## Generated connection artifacts
 
 Paths below are relative to the fixed MHT output root:

@@ -79,7 +79,7 @@ void WriteNativeExtensions(const GenerationModel& Model, std::map<std::string, s
 	{
 		return;
 	}
-	const auto HeaderName = Model.Input.ProjectName + ".modextensionsabi.h";
+	const auto HeaderName = Model.Input.NativeNamespace + ".modextensionsabi.h";
 	std::ostringstream Header;
 	Header << GeneratedSource::Prologue(HeaderName) << "#include \"ModExtensionABI.h\"\n\n#pragma pack(push, 1)\n";
 	std::set<std::string> Symbols;

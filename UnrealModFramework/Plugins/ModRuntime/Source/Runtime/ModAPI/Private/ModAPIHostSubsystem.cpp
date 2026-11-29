@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "ModAPIHost.h"
 #include "ModAPINative.h"
+#include "ModExtensionSubsystem.h"
 #include "ModInstance.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -190,10 +191,21 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::AuthorizeWorldCaller(UModInstance
 		return FResult::Failure(EError::WrongThread);
 	}
 	const auto Policy = WorldCallerPolicy;
-	if (!IsValid(&Mod) || Mod.GetOuter() != GetGameInstance() || Mod.GetModId().IsEmpty() || !Policy ||
-	    !Policy->IsBound() || TypeId.IsNone() || !Signature || !*Signature)
+	if (!IsValid(&Mod) || Mod.GetOuter() != GetGameInstance() || Mod.GetModId().IsEmpty() || TypeId.IsNone() ||
+	    !Signature || !*Signature)
 	{
 		return FResult::Failure(EError::PermissionDenied);
+	}
+	FWorldAPIGrant DefaultGrant;
+	if (!Policy)
+	{
+		DefaultGrant.World = Mod.GetWorld();
+		const UWorld* World = DefaultGrant.World;
+		const auto* Extensions = World ? World->GetSubsystem<UModExtensionSubsystem>() : nullptr;
+		if (!Extensions || !Extensions->GetCallerGrants(Mod, DefaultGrant.Permissions))
+		{
+			return FResult::Failure(EError::PermissionDenied);
+		}
 	}
 	const TWeakObjectPtr<UModInstance> Key(&Mod);
 	if (auto* Existing = ModCallers.Find(Key))
@@ -213,7 +225,7 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::AuthorizeWorldCaller(UModInstance
 			Existing->Remove(TypeId);
 		}
 	}
-	auto Grant = Policy->Execute(Mod, TypeId);
+	auto Grant = Policy ? Policy->Execute(Mod, TypeId) : TModResult<FWorldAPIGrant>::Success(MoveTemp(DefaultGrant));
 	if (!Grant.IsSuccess())
 	{
 		return FResult::Failure(Grant.GetError());

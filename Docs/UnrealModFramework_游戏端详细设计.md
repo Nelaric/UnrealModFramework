@@ -181,7 +181,7 @@ PIE 可隔离会话可变状态，但仍共享进程包命名空间与已注册�
 
 ## 6 宿主配置
 
-开发宿主在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节中记录 `BaseReleaseVersion`、`BaseRegistrySha256` 与 `Backend`，并在同一节配置选择集合、整包摘要及扩展权限。生成流程以 UBT 目标、UHT 反射与项目内的导出声明为输入。宿主通过 `FWorldPolicy` 配置 World 授权、内容胜者、预期玩法指纹及存档暂存逻辑，详见[加载器配置](CodingStandards/Modules.zh-CN.md#模组加载器)。
+正式发行时，MDT 从已验证的 Game 链接回执、实际 Stage 容器和 Cook 生成的 Asset Registry 写入 `ModRuntimeRelease.json`。游戏与制作套件采用同一份发行身份。旧工程仍可通过 `Config/DefaultGame.ini` 的 `[ModLoader]` 节设置基础发布和容器后端。准入集合、整包摘要和扩展权限继续由游戏配置。宿主可以通过 `FWorldPolicy` 配置 World 授权、内容胜者、预期玩法指纹和存档暂存逻辑。 [加载器配置](CodingStandards/Modules.zh-CN.md#模组加载器)
 
 | 配置组 | 必填信息 | 验证规则 |
 | --- | --- | --- |
@@ -1320,6 +1320,9 @@ Hook、Event、CheckedBinding 与 ABI 转换分别记录单次固定成本、每
 工作分工沿契约/编辑器、运行时/生命周期、资源/构建、游戏业务接入四条主线组织，共同前置依赖为稳定 IR、作用域身份与状态合同，须先行冻结后再并行推进。计划按退出条件排期，在缺乏人员与现有代码数据时不给出虚构工期。
 
 ## 30 游戏接入示例
+
+安装并启用 ModRuntime，声明 C++ 或蓝图导出，在 Editor 点击 **构建 Mod 开发插件**。独立的 `ZeroConfigHost` 使用普通 UE 模板规则，演示三个缺省配置和自动构建入口。下文保留了包含显式 Provider、权限和玩法准备的高级示例。 [模板宿主与验收命令](../Test/ZeroConfigHost/README.md)
+
 
 开发宿主已提供以下可追踪的接入点：
 

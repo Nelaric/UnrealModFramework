@@ -123,3 +123,7 @@ The following broader action-graph integration remains a future contract:
 8. After final linkage succeeds, export the trusted current-target link record and invoke `finalize-host`. MDT aggregates all required module and target associations before publishing a complete SDK.
 
 In this UE 5.6 codebase, `GenerateHeaderFuncs` runs after UHT during Makefile creation but not on Makefile reuse, so it cannot serve as the sole trigger. UHT exporter `.ubtplugin.csproj` support is not a general action-graph hook. The generation adapter can bootstrap the configured `metadataEditorTarget` when it needs project binaries for an export snapshot. When preparing the Editor manually, use a Development Editor bootstrap followed by the normal build. Live Coding, Hot Reload, precompiled distribution, and remote Mac require separate integration.
+
+## Automatic host builds
+
+`build-project-host` queries the project's Editor target through UE, validates local Metadata, and runs compile-action substitution and link verification. It takes the project, engine, target, platform, architecture and configuration. MDT uses `build-development-host` to build the Editor and Game in a separate workspace. [Template host](../../../../../Test/ZeroConfigHost/README.md)

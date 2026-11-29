@@ -56,11 +56,19 @@ void BundleAssembly::CopySdkNativeArtifacts(const SdkRequest& Request, const fs:
 	}
 }
 
-Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::path& Bundle, const std::string& Plugin)
+Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::path& Bundle, const std::string& Plugin,
+                                         const Json& GameVerification)
 {
+	const bool bGameBuilt = !GameVerification.is_null();
+	const bool bHostLinked = bGameBuilt && !GameVerification.at("link").at("binaries").empty();
+	if (bGameBuilt)
+	{
+		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "DevelopmentGame.json",
+		                                          GameVerification.dump(2) + '\n');
+	}
 	const Json Capabilities = {{"sharedRuntimeSourceIncluded", true}, {"authorEditorBuilt", true},
-	                           {"typedBlueprintCallsBuilt", true},    {"hostFinalLinkVerified", false},
-	                           {"gameSdkRuntimeBuilt", false},        {"runtimeBindingVerified", false}};
+	                           {"typedBlueprintCallsBuilt", true},    {"hostFinalLinkVerified", bHostLinked},
+	                           {"gameSdkRuntimeBuilt", bGameBuilt},   {"runtimeBindingVerified", false}};
 	const std::string Runtime = Plugin + "Runtime";
 	const std::string Client = "Source/" + Runtime + "/Private/" +
 	                           fs::path(Request.ClientSource.at("relativePath").get<std::string>()).filename().string();
@@ -75,6 +83,9 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	    {"toolVersion", "0.1.0"},
 	    {"sdkVersion", Request.Document.at("sdkVersion")},
 	    {"pluginName", Plugin},
+	    {"nativeNamespace", Request.Document.at("nativeNamespace")},
+	    {"game", Request.Document.at("game")},
+	    {"development", Request.bDevelopment},
 	    {"inputFingerprint", Request.Fingerprint},
 	    {"contractHash", Request.Contract.at("contractHash")},
 	    {"projectionHash", Request.Contract.at("projectionHash")},

@@ -6,6 +6,12 @@
 
 MHT 生成 UE 视图与 `ContextHandlesV1` C ABI。UBT 在各宿主模块内编译 Host 实现，在共享 SDK Runtime 中编译 Client 实现。
 
+## 导出声明
+
+声明签名在支持范围内时，`MOD_EXPORT_API()`、`MOD_EXPORT_HOOK()` 和 `MOD_EXPORT_EVENT()` 可以省略参数。`ULocalPlayerSubsystem` 的 API 默认使用 `Player` 作用域，其余受支持的类型默认使用 `World`，调用规格为 `GameThread` 和 `ReturnError`。Hook 和 Event 默认用 World 作用域和服务端权威。Event 默认立即发布，ID 由所属类型和成员名确定。导出版本默认为 `1.0.0`。业务失败哨兵值和错误码仍由开发者使用 `FailureReturn` 或 `MOD_SOURCE_FAILURE` 显式声明。[模板工程声明](../../../../../Test/ZeroConfigHost/Source/ZeroConfigHost/ZeroConfigExports.h)
+
+下面表格中的 `<game>` 在公开 ABI 文件名中表示原生命名空间，在本地契约和生成清单的文件名中表示工程名。SDK 清单记录原生命名空间，工程移动或重命名时可据此保留已发布身份。
+
 ## 连接产物
 
 以下路径均相对于固定的 MHT 输出根目录，每次生成都会覆盖前一次产物：

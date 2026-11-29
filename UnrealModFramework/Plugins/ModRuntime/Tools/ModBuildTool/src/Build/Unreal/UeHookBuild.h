@@ -3,6 +3,7 @@
 #pragma once
 
 #include <filesystem>
+#include <nlohmann/json.hpp>
 #include <string>
 
 namespace Mod::BuildTool
@@ -21,6 +22,7 @@ struct UeHookTarget
 	fs::path Metadata;
 	std::string SourceCommit;
 	std::string EngineCommit;
+	bool bLocalMetadata = false;
 };
 
 class UeHookBuild
@@ -31,5 +33,7 @@ public:
 	static fs::path MetadataInputs(const UeHookTarget& Target);
 	static void ExportGameActions(const UeHookTarget& Target, const fs::path& Actions, bool bPrepare);
 	static void ExecuteGameActions(const UeHookTarget& Target, const fs::path& Actions);
+	/// Verifies the compiled image owning a Runtime module against the target receipt.
+	static nlohmann::json VerifyGameRuntime(const UeHookTarget& Target, const std::string& Module);
 };
 } // namespace Mod::BuildTool

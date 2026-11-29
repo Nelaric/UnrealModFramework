@@ -13,15 +13,16 @@
 namespace Mod::SdkTool
 {
 namespace fs = std::filesystem;
+using Mod::BuildTool::Path;
 
 void BundlePublisher::Publish(const SdkRequest& Request, const fs::path& Stage)
 {
-	fs::create_directories(Request.Output.parent_path());
+	fs::create_directories(Path::FileSystemPath(Request.Output.parent_path()));
 	// Keep the sibling stage short: UE precompiled outputs have deep paths.
 	const fs::path Incoming =
 	    Request.Output.parent_path() /
 	    Mod::BuildTool::Path::PathFromUtf8(".mst-" + Mod::BuildTool::TemporaryName::UniqueSuffix());
-	if (!fs::create_directory(Incoming))
+	if (!fs::create_directory(Path::FileSystemPath(Incoming)))
 	{
 		throw std::runtime_error("Cannot create the bundle's sibling publication directory.");
 	}
@@ -29,16 +30,16 @@ void BundlePublisher::Publish(const SdkRequest& Request, const fs::path& Stage)
 	{
 		StageFiles::CopyTree(Stage, Incoming);
 		SdkBundle::InspectSdk(Incoming);
-		if (fs::exists(Request.Output))
+		if (fs::exists(Path::FileSystemPath(Request.Output)))
 		{
 			throw std::runtime_error("A published SDK is immutable; choose a new versioned output directory.");
 		}
-		fs::rename(Incoming, Request.Output);
+		fs::rename(Path::FileSystemPath(Incoming), Path::FileSystemPath(Request.Output));
 	}
 	catch (...)
 	{
 		std::error_code Ignored;
-		fs::remove_all(Incoming, Ignored);
+		fs::remove_all(Path::FileSystemPath(Incoming), Ignored);
 		throw;
 	}
 }

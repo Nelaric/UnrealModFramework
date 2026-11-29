@@ -2,6 +2,7 @@
 #include "MetadataBundle.h"
 
 #include "Common/Files/BuildLock.h"
+#include "Common/Files/ExportModules.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/TemporaryName.h"
@@ -19,6 +20,7 @@
 #include <cctype>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <sstream>
@@ -38,6 +40,20 @@ struct Roots
 {
 	fs::path Project;
 	fs::path Engine;
+	std::map<std::string, fs::path, std::less<>> PluginRoots;
+
+	Roots(fs::path Project, fs::path Engine) : Project(std::move(Project)), Engine(std::move(Engine))
+	{
+		for (const auto& Descriptor : Tools::ExportModules::Discover(this->Project).PluginDescriptors)
+		{
+			const auto Name = Path::PathToUtf8(Descriptor.stem());
+			const auto Root = Descriptor.parent_path();
+			if (!PluginRoots.emplace(Name, Root).second)
+			{
+				throw std::runtime_error("Ambiguous plugin identity for Metadata inputs: " + Name);
+			}
+		}
+	}
 
 	std::string Encode(const fs::path& Path) const
 	{
@@ -48,6 +64,14 @@ struct Roots
 			if (!Relative.empty() && Relative != "." && *Relative.begin() != "..")
 			{
 				return Name + BuildTool::Path::PathToUtf8(Relative);
+			}
+		}
+		for (const auto& [Name, Root] : PluginRoots)
+		{
+			const auto Relative = File.lexically_relative(Root);
+			if (!Relative.empty() && Relative != "." && *Relative.begin() != "..")
+			{
+				return "Plugin/" + Name + "/" + Path::PathToUtf8(Relative);
 			}
 		}
 		throw std::runtime_error("Metadata input is outside the Project and Engine roots: " +
@@ -68,6 +92,15 @@ struct Roots
 		{
 			return Path::ResolveGeneratedPath(Engine, Logical.substr(7));
 		}
+		if (Logical.starts_with("Plugin/"))
+		{
+			const auto End = Logical.find('/', 7);
+			if (const auto Plugin = PluginRoots.find(Logical.substr(7, End - 7));
+			    End != Logical.npos && Plugin != PluginRoots.end())
+			{
+				return Path::ResolveGeneratedPath(Plugin->second, Logical.substr(End + 1));
+			}
+		}
 		throw std::runtime_error("Unknown metadata input root: " + std::string(Logical));
 	}
 };
@@ -82,6 +115,10 @@ Json Identity(const UeHookTarget& Target)
 
 void RequireCommits(const UeHookTarget& Target)
 {
+	if (Target.bLocalMetadata)
+	{
+		return;
+	}
 	for (const auto* Commit : {&Target.SourceCommit, &Target.EngineCommit})
 	{
 		if (Commit->size() != 40 || Commit->find_first_not_of("0123456789abcdef") != std::string::npos)
@@ -94,10 +131,19 @@ void RequireCommits(const UeHookTarget& Target)
 Json EngineIdentity(const UeHookTarget& Target, const Roots& Files)
 {
 	const auto Version = ContextDocument::ReadJson(Files.Engine / "Build/Build.version");
-	return {{"major", Version.at("MajorVersion")},
-	        {"minor", Version.at("MinorVersion")},
-	        {"patch", Version.at("PatchVersion")},
-	        {"upstreamCommit", Target.EngineCommit}};
+	Json Identity = {{"major", Version.at("MajorVersion")},
+	                 {"minor", Version.at("MinorVersion")},
+	                 {"patch", Version.at("PatchVersion")}};
+	if (Target.bLocalMetadata)
+	{
+		Identity["buildVersionSha256"] = Hash::HashFile(Files.Engine / "Build/Build.version");
+		Identity["ubtSha256"] = Hash::HashFile(Files.Engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll");
+	}
+	else
+	{
+		Identity["upstreamCommit"] = Target.EngineCommit;
+	}
+	return Identity;
 }
 
 std::string Lower(std::string Value)
@@ -172,23 +218,27 @@ Json SourceInputs(const Roots& Files)
 	{
 		Record(Scope);
 	}
+	const auto RecordSource = [&](const fs::path& Input)
+	{
+		if (IsUserConfig(Input))
+		{
+			return;
+		}
+		const auto Extension = Lower(Path::PathToUtf8(Input.extension()));
+		if (Extension == ".ini" || Extension == ".json" || Extension == ".uplugin" || Extension == ".cs" ||
+		    Extension == ".csproj" || Extension == ".h" || Extension == ".hpp" || Extension == ".inl" ||
+		    Extension == ".c" || Extension == ".cpp" || Extension == ".cc" || Extension == ".mm")
+		{
+			Record(Input);
+		}
+	};
 	for (const auto* Directory : {"Source", "Config", "Plugins", "Platforms"})
 	{
-		Walk(Files.Project.parent_path() / Directory,
-		     [&](const fs::path& Input)
-		     {
-			     if (IsUserConfig(Input))
-			     {
-				     return;
-			     }
-			     const auto Extension = Lower(Path::PathToUtf8(Input.extension()));
-			     if (Extension == ".ini" || Extension == ".json" || Extension == ".uplugin" || Extension == ".cs" ||
-			         Extension == ".csproj" || Extension == ".h" || Extension == ".hpp" || Extension == ".inl" ||
-			         Extension == ".c" || Extension == ".cpp" || Extension == ".cc" || Extension == ".mm")
-			     {
-				     Record(Input);
-			     }
-		     });
+		Walk(Files.Project.parent_path() / Directory, RecordSource);
+	}
+	for (const auto& [Name, Root] : Files.PluginRoots)
+	{
+		Walk(Root, RecordSource);
 	}
 	return Result;
 }
@@ -196,19 +246,21 @@ Json SourceInputs(const Roots& Files)
 Json AssetInventory(const Roots& Files)
 {
 	Json Result = Json::object();
+	const auto RecordAsset = [&](const fs::path& Asset)
+	{
+		const auto Extension = Lower(Path::PathToUtf8(Asset.extension()));
+		if (Extension == ".uasset" || Extension == ".umap")
+		{
+			Result[Files.Encode(Asset)] = Hash::HashFile(Asset);
+		}
+	};
 	for (const auto* Directory : {"Content", "Plugins"})
 	{
-		Walk(
-		    Files.Project.parent_path() / Directory,
-		    [&](const fs::path& Asset)
-		    {
-			    const auto Extension = Lower(Path::PathToUtf8(Asset.extension()));
-			    if (Extension == ".uasset" || Extension == ".umap")
-			    {
-				    Result[Files.Encode(Asset)] = Hash::HashFile(Asset);
-			    }
-		    },
-		    true);
+		Walk(Files.Project.parent_path() / Directory, RecordAsset, true);
+	}
+	for (const auto& [Name, Root] : Files.PluginRoots)
+	{
+		Walk(Root / "Content", RecordAsset, true);
 	}
 	return Result;
 }
@@ -314,15 +366,23 @@ Json ConfigInputs(const Roots& Files, const Json& ConfigRoots, std::string_view 
 	return Result;
 }
 
-Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output)
+Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bIncludeNonDefault)
 {
 	const auto Environment = ProcessEnvironment::CaptureEnvironment();
 	const auto Ubt = Files.Engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
-	UeInvocation::Run(UeInvocation::Dotnet(Files.Engine, Environment),
-	                  {Path::PathToUtf8(Ubt), "-Mode=QueryTargets", "-Project=" + Path::PathToUtf8(Files.Project),
-	                   "-IncludeAllTargets", "-DontIncludeParentAssembly", "-NoEngineChanges",
-	                   "-Output=" + Path::PathToUtf8(Output)},
-	                  Files.Project.parent_path(), Environment, "query project targets");
+	std::vector<std::string> Arguments{Path::PathToUtf8(Ubt),
+	                                   "-Mode=QueryTargets",
+	                                   "-Project=" + Path::PathToUtf8(Files.Project),
+	                                   "-DontIncludeParentAssembly",
+	                                   "-NoEngineChanges",
+	                                   "-WaitMutex",
+	                                   "-Output=" + Path::PathToUtf8(Output)};
+	if (bIncludeNonDefault)
+	{
+		Arguments.emplace_back("-IncludeAllTargets");
+	}
+	UeInvocation::Run(UeInvocation::Dotnet(Files.Engine, Environment), Arguments, Files.Project.parent_path(),
+	                  Environment, "query project targets");
 	const auto Document = ContextDocument::ReadJson(Output);
 	Json Types = Json::object();
 	for (const auto& Target : Document.at("Targets"))
@@ -349,6 +409,15 @@ Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 		throw std::runtime_error("Metadata requires a project Development Editor as the producer.");
 	}
 	Json Targets = Json::array({Identity(Producer)});
+	if (Producer.bLocalMetadata)
+	{
+		for (const auto* Configuration : {"Debug", "DebugGame"})
+		{
+			auto Editor = Producer;
+			Editor.Configuration = Configuration;
+			Targets.push_back(Identity(Editor));
+		}
+	}
 	for (const auto& [Name, Type] : Types.items())
 	{
 		if (Type != "Game" && Type != "Client" && Type != "Server")
@@ -362,6 +431,14 @@ Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 			Consumer.Platform = Platform;
 			Consumer.Architecture = Architecture;
 			Targets.push_back(Identity(Consumer));
+			if (Producer.bLocalMetadata)
+			{
+				for (const auto* Configuration : {"Debug", "DebugGame", "Test", "Shipping"})
+				{
+					Consumer.Configuration = Configuration;
+					Targets.push_back(Identity(Consumer));
+				}
+			}
 		};
 		Add(Producer.Platform, Producer.Architecture);
 		if (Producer.Platform == "Win64")
@@ -584,12 +661,25 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 	const auto Temporary = Output.parent_path() / (".mbt-stage-" + TemporaryName::UniqueSuffix());
 	fs::create_directory(Path::FileSystemPath(Temporary));
 	const OwnedStage Stage{Temporary, Output.parent_path()};
-	const auto Types = DiscoverTargetTypes(Files, Stage.Path / "targets.json");
+	const auto Types = DiscoverTargetTypes(Files, Stage.Path / "targets.json", true);
 	const auto Targets = AllowedTargets(Types, Producer);
 	const auto RawOptions = Stage.Path / "options.json";
 	const auto RawBlueprints = Stage.Path / "blueprints.json";
+	const auto ScopeFile = Stage.Path / "scope.json";
+	const auto Selected = Tools::ExportModules::Discover(Files.Project);
+	Json Scope = {{"modules", Json::array()}, {"plugins", Json::array()}};
+	for (const auto& [Name, Directory] : Selected.Modules)
+	{
+		Scope["modules"].push_back(Name);
+	}
+	for (const auto& Descriptor : Selected.PluginDescriptors)
+	{
+		Scope["plugins"].push_back(Path::PathToUtf8(Descriptor.stem()));
+	}
+	File::WriteFileAtomically(ScopeFile, Scope.dump());
 	std::vector<std::string> Arguments{Path::PathToUtf8(Files.Project),
 	                                   "-run=ModExportBlueprints",
+	                                   "-ExportScope=" + Path::PathToUtf8(ScopeFile),
 	                                   "-Output=" + Path::PathToUtf8(RawBlueprints),
 	                                   "-OptionsOutput=" + Path::PathToUtf8(RawOptions),
 	                                   "-abslog=" + Path::PathToUtf8(Output.parent_path() / "metadata-export.log"),
@@ -674,6 +764,13 @@ void MetadataBundle::Validate(const UeHookTarget& Target)
 	const Roots Files{fs::canonical(Path::FileSystemPath(Target.Project)),
 	                  UeInvocation::EngineDirectory(Target.Engine)};
 	(void)ReadBundle(Target, Files);
+}
+
+Json MetadataBundle::QueryTargets(const UeHookTarget& Target, const fs::path& Output, bool bIncludeNonDefault)
+{
+	return DiscoverTargetTypes(
+	    {fs::canonical(Path::FileSystemPath(Target.Project)), UeInvocation::EngineDirectory(Target.Engine)}, Output,
+	    bIncludeNonDefault);
 }
 
 void MetadataBundle::Consume(const UeHookTarget& Target, const fs::path& Destination)

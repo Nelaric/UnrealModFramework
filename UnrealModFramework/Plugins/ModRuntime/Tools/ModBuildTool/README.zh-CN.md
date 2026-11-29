@@ -174,3 +174,7 @@ UBT 为导出器提供目标图和编译动作。在运行 MBT 前准备原生�
 在这份 UE 5.6 源码中，`GenerateHeaderFuncs` 仅在 Makefile 重建路径位于 UHT 之后执行，在缓存复用路径不会重新运行，因此不能作为唯一触发点。现有的 `.ubtplugin.csproj` UHT Exporter 入口也不等同于完整的 UBT 动作图扩展。
 
 导出快照需要工程二进制时，生成适配层可引导配置中的 `metadataEditorTarget`。手动准备 Editor 时，先执行 Development Editor 引导构建，再执行正式构建。Live Coding、Hot Reload、预编译分发和远程 Mac 均需要单独适配。
+
+## 宿主自动构建
+
+`build-project-host` 使用 UE 查询实际默认 Editor 目标，准备局部 Metadata Bundle，再沿用编译动作替换和链接验证。命令的工程、引擎、目标、平台、架构和配置均须提供。`build-development-host` 供 MDT 在隔离工作区中构建实际 Editor 和 Game。 [模板宿主](../../../../../Test/ZeroConfigHost/README.md)

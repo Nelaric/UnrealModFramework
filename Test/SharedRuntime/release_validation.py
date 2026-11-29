@@ -183,6 +183,8 @@ class Validation:
         receipt = host.parent / f"Binaries/Win64/{self.game_target}.target"
         link = (host.parent / "Intermediate/ModTools/ModHeaderTool/HostTargets" / self.game_target /
                 PLATFORM / CONFIG / ARCH / "host-link.json")
+        self.run("game-release", self.tool("ModSDKTool"), "publish-game-release", "--bundle", sdk, "--link", link,
+                 "--registry", registry, "--stage-project", stage / GAME, "--kit", self.work / "ReleaseKit")
         extensions = self.build_extensions(sdk)
         test_mod = self.package(projects / "A/TestMod.uproject", "TestMod", sdk, extensions, release, version)
         other_mod = self.package(projects / "B/SharedCaller.uproject", "SharedCaller", sdk, extensions, release, version)

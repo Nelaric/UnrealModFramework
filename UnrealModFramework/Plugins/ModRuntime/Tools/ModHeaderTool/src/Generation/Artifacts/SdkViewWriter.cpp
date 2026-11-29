@@ -22,7 +22,7 @@ using Files = std::map<std::string, std::string>;
 
 void SdkViewWriter::WriteSdk(const GenerationModel& Model, Files& Files)
 {
-	const auto& Game = Model.Input.ProjectName;
+	const auto& Game = Model.Input.NativeNamespace;
 	std::map<std::string, std::ostringstream> Implementations;
 	for (const auto& Module : Model.Input.Modules)
 	{

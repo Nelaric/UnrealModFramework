@@ -24,15 +24,21 @@ void AddRuntimeModules(const TArray<FModuleDescriptor>& Modules, TSet<FName>& Na
 		}
 	}
 }
+
+bool IsExportPlugin(const IPlugin& Plugin, const TSet<FName>* SelectedPlugins)
+{
+	return SelectedPlugins ? SelectedPlugins->Contains(FName(*Plugin.GetName()))
+	                       : Plugin.GetType() == EPluginType::Project || Plugin.GetType() == EPluginType::External;
+}
 } // namespace
 
-TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry)
+TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry, const TSet<FName>* SelectedPlugins)
 {
 	FARFilter Filter;
 	Filter.PackagePaths.Add(TEXT("/Game"));
 	for (const auto& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
-		if (Plugin->GetType() == EPluginType::Project && Plugin->CanContainContent())
+		if (IsExportPlugin(*Plugin, SelectedPlugins) && Plugin->CanContainContent())
 		{
 			Filter.PackagePaths.Add(FName(*Plugin->GetMountedAssetPath().LeftChop(1)));
 		}
@@ -64,7 +70,7 @@ TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry)
 	return Assets;
 }
 
-FName ResolveExportOwner(const UBlueprint& Blueprint, FName ExplicitOwner)
+FName ResolveExportOwner(const UBlueprint& Blueprint, FName ExplicitOwner, const TSet<FName>* SelectedPlugins)
 {
 	TSet<FName> ProjectOwners;
 	if (const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject())
@@ -76,7 +82,7 @@ FName ResolveExportOwner(const UBlueprint& Blueprint, FName ExplicitOwner)
 	const FString PackageName = Blueprint.GetOutermost()->GetName();
 	for (const auto& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
-		if (Plugin->GetType() != EPluginType::Project)
+		if (!IsExportPlugin(*Plugin, SelectedPlugins))
 		{
 			continue;
 		}

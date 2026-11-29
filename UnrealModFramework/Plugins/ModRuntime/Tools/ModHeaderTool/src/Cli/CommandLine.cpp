@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "CommandLine.h"
 
+#include "Common/Files/ExportModules.h"
 #include "ModHeaderTool/src/Cli/OptionsCheck.h"
 #include "ModHeaderTool/src/Cli/ScanCommand.h"
 #include "ModHeaderTool/src/Files/Path.h"
@@ -31,7 +32,7 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	const bool bScan = Command == "scan";
 	const bool bCheckOptions = Command == "check-options";
 	const bool bGenerate = Command == "generate";
-	const bool bDiscover = Command == "discover";
+	const bool bDiscover = Command == "discover" || Command == "discover-build-rules";
 	if (!bScan && !bCheckOptions && !bGenerate && !bDiscover)
 	{
 		throw std::runtime_error("Unknown command '" + Command + "'. Use --help for usage.");
@@ -56,8 +57,10 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	if (bDiscover)
 	{
 		const auto Scope = ProjectReader::LoadProject(Project);
+		const auto Selection =
+		    Command == "discover-build-rules" ? Tools::ExportModules::DiscoverBuildRules(Scope.File) : Scope.Selection;
 		auto Modules = nlohmann::json::array();
-		for (const auto& [Name, Root] : Scope.Selection.Modules)
+		for (const auto& [Name, Root] : Selection.Modules)
 		{
 			const auto Files = Tools::WatchedFiles::CollectSourceFiles({Root});
 			const bool Exports =
@@ -78,6 +81,7 @@ void CommandLine::PrintHelp(std::ostream& Output)
 Usage:
   ModHeaderTool scan <file.uproject|directory> <metadata-options.json>
   ModHeaderTool discover <file.uproject|directory>
+  ModHeaderTool discover-build-rules <file.uproject|directory>
   ModHeaderTool generate <GenerationRequest.json>
   ModHeaderTool check-options <file.uproject|directory> <metadata-options.json>
   ModHeaderTool --help

@@ -13,6 +13,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 
 namespace Mod::SdkTool
 {
@@ -80,7 +81,10 @@ PublicInputs ReadBatch(SdkRequest& Request, const fs::path& Manifest, const Json
 	std::set<std::string> Seen;
 	std::map<std::string, Json> Units;
 	bool ContractDeclared = false;
-	const std::string ClientOwner = Path::PathToUtf8(Request.Project.stem()) + "ModClient";
+	const std::string ClientOwner = Batch.contains("clientABI")
+	                                    ? JsonDocument::Text(Batch.at("clientABI"), "clientOwnerModule")
+	                                    : Path::PathToUtf8(Request.Project.stem()) + "ModClient";
+	PortableNames::Identifier(ClientOwner);
 	const std::string ClientPath = "Client/" + ClientOwner + "/" + ClientOwner + ".modclient.cpp";
 	for (const Json& Item : Batch.at("generatedFiles"))
 	{
@@ -230,6 +234,19 @@ void TargetArtifacts::ReadTargets(SdkRequest& Request)
 			Request.ConnectionArtifact = Public.Connection;
 			Request.LifecycleArtifact = Public.Lifecycle;
 			ContractValidator::ValidateConnectionDescriptor(Request);
+			const auto Client = Path::PathFromUtf8(JsonDocument::Text(Public.Client, "relativePath"));
+			const auto Owner = Path::PathToUtf8(Client.parent_path().filename());
+			constexpr std::string_view Suffix = "ModClient";
+			if (!Owner.ends_with(Suffix) || Owner.size() == Suffix.size())
+			{
+				throw std::runtime_error("Invalid generated Client module identity.");
+			}
+			const auto NativeNamespace = Owner.substr(0, Owner.size() - Suffix.size());
+			if (Request.Document.value("nativeNamespace", NativeNamespace) != NativeNamespace)
+			{
+				throw std::runtime_error("Config/ModSDK.json changed the native namespace. Rebuild the host targets.");
+			}
+			Request.Document["nativeNamespace"] = NativeNamespace;
 		}
 		else if (Identity != Public.Identity)
 		{

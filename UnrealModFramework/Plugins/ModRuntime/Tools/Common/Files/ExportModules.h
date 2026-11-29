@@ -21,5 +21,7 @@ struct ExportModules
 
 	/// Reads <project>.modexport and discovers UE module rules under the selected Source trees.
 	static ExportModules Discover(const std::filesystem::path& Project);
+	/// Lists build rules even when the module's exports are explicitly disabled.
+	static ExportModules DiscoverBuildRules(const std::filesystem::path& Project);
 };
 } // namespace Mod::Tools

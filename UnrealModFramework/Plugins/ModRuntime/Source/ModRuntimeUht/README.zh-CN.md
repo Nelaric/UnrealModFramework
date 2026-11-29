@@ -8,6 +8,10 @@
 
 适配层从当前 UBT Target 准备分析输入并执行 MHT。MHT 负责 C++ 投影和生成，ExportCodeGenerator 负责蓝图导出，UBT 编译并链接宿主。
 
+## 自动接入
+
+用 Editor 的 **构建 Mod 开发插件** 或 MBT 的 `build-project-host` 接入。UE 5.6.1 的 UBT 在插件预构建步骤前求值规则。UHT 生成反射和编译单元，MBT 补齐导出模块依赖、取得实际 Action Graph、替换 Hook 源并校验最终链接。直接 UBT、IDE 和 Live Coding 遇到导出会报告 MBT 构建入口。原有 `ConfigureTarget` 和显式 Metadata Bundle 继续适用于 CI。
+
 ## 宿主生成
 
 通过 MBT 使用项目的 Development Editor 目标准备元数据，再为正常目标构建消费同一 Metadata Bundle。UBT 提供目标、模块及编译动作，UHT 提供反射类型身份、所属模块和生成文件位置。MHT 从活动 Clang AST 发现声明和签名依赖。Game 读取已有蓝图快照，并按自己的工具链分析和生成原生代码。
@@ -38,7 +42,7 @@ Scope 可从声明或无歧义的继承关系得到。LocalPlayer 子系统采�
 
 顶层 `ExcludeModules` 适用于工程和所有已选插件。插件条目中的 `ExcludeModules` 只对该插件生效，两级规则都按 UE 模块名匹配并忽略大小写。同一插件通过名称和路径重复选中时，其局部排除项合并。插件是否参与当前 Target 的构建仍由 UE 决定。
 
-独立扫描和自动生成使用同一份选择规则。对于含导出标记或配置了蓝图导出的模块，UHT 从当前 Target 的编译数据库提取实际参与编译的 C++ 翻译单元。新增模块或 `.cpp` 会在下次构建时自动发现。`ModHeaderTool discover <项目.uproject>` 可查看所选模块及其是否包含导出标记。调用方自行提供的 `buildInput` 仍可固定精确输入。
+独立扫描和自动生成使用同一份选择规则。UHT 从当前 Target 的编译数据库提取含 C++ 导出声明的翻译单元。蓝图命令行任务扫描 `/Game` 和显式选中的插件挂载点。新宿主将蓝图绑定编译到已反射的 ModAPI 模块，同一游戏模块后来添加 C++ 导出时，蓝图入口身份仍然稳定。已有 `ConfigureTarget` 接入的宿主沿用原蓝图绑定模块。`ModHeaderTool discover <项目.uproject>` 可查看所选模块及其是否包含导出标记。调用方自行提供的 `buildInput` 仍可固定精确输入。
 
 ### 从宿主蓝图导出 API
 
@@ -46,7 +50,7 @@ Editor 根据 Asset Registry 中的 UMF 标记和声明依赖发现导出资产�
 
 准备元数据时，`ModExportBlueprints` commandlet 会编译已保存的资产，从 Kismet 生成的 `UFunction` 提取签名，并将快照交给 MHT。当前支持 `World`、`GameThread`、`ReturnError` 规格的实例 API，参数为按值传递的布尔或数值标量，结果为一个标量输出或 `void`。配置中的资产包会自动加入宿主 Cook。
 
-游戏在实例就绪后调用 `UModAPIHostSubsystem::RegisterWorldProvider` 并持有返回的注册凭据，再通过 `SetWorldCallerPolicy` 指定允许访问的模组、类型和权限。生成的 SDK 在 `<SDK>API.h` 中提供 `Acquire_<对象引用类型>`；原生 Mod 在活跃的 `UModInstance` 中调用它即可建立函数表连接并取得对象引用，随后调用同一头文件中生成的类型化方法。宿主会在实际的蓝图实例上执行 `ProcessEvent`。模组卸载、世界关闭或宿主更换授权策略时，相应的调用者会被撤销。
+游戏在实例就绪后调用 `UModAPIHostSubsystem::RegisterWorldProvider` 并持有返回的注册凭据。框架的默认调用者策略仅使用已准入的 Mod 实例和该 World 中已有的授权。游戏也可通过 `SetWorldCallerPolicy` 指定调用者及权限。原生 Mod 可以通过活动的 `UModInstance` 调用生成的 `Acquire_<对象引用类型>`，连接函数表并取得对象引用，再调用同一头文件中的类型化方法。宿主在实际蓝图实例上执行 `ProcessEvent`。模组卸载、World 关闭或宿主更换授权策略时，相应的调用者会被撤销。
 
 例如，样例工程的 `game.blueprint_test` 会在 `UMFDevSDK` 中生成以下调用（需在 `UModInstance` 子类的方法中使用，且前提是宿主已注册该 Actor 并授权当前模组；取得引用后，可在当前世界存续期间重复调用）：
 
@@ -62,7 +66,7 @@ if (UUMFDevSDKLibrary::Acquire_FModObject_T_f4f57c0936062c84(*this, Provider))
 
 ### 从宿主蓝图导出 Hook 和 Event
 
-先在 `blueprintExports` 中配置资产。在 **蓝图Mod导出** 面板中声明 Hook 或 Event 后，在业务图中连接对应 **Hook Point** 或 **Publish Event** 节点的执行输入；未连线的声明将跳过导出。Hook 的原版逻辑图接收一个载荷并返回同类型结果，节点同时输出结果、状态码、取消标志和已提交标志。Event 支持 `Immediate` 和 `NextTick`，并支持可选的立即退订。载荷类型支持受支持的标量、反射值结构体或具有已生成 World 视图的 UObject。
+在 **蓝图Mod导出** 面板中声明 Hook 或 Event 并保存蓝图后，在业务图中连接对应 **Hook Point** 或 **Publish Event** 节点的执行输入；未连线的声明将跳过导出。Hook 的原版逻辑图接收一个载荷并返回同类型结果，节点同时输出结果、状态码、取消标志和已提交标志。Event 支持 `Immediate` 和 `NextTick`，并支持可选的立即退订。载荷类型支持受支持的标量、反射值结构体或具有已生成 World 视图的 UObject。
 
 C++ Hook/Event 通过导出宏关联具备 World 类型身份的成员签名。MBT 构建目标时，无参 `MOD_EXPORT_HOOK()` 会包装已有的 `.cpp` 定义。C++ Event 既可以直接调用生成的发布函数，也可以使用 `HostEndpoint` 自动生成发布函数体。详见[生成契约与载荷限制](../../Tools/ModHeaderTool/README.zh-CN.md#world-扩展产物)。
 

@@ -182,7 +182,7 @@ void Validator::ResolveHookPolicy(const std::set<std::string>& Names)
 	Add({"ExportVersion", Schema::EFieldType::Version, nullptr, false},
 	    {MetadataValue::EKind::String, Schema::DefaultExportVersion, {}, Macro.Offset});
 	Add({"Authority", Schema::EFieldType::Choice, "ExtensionAuthorities", false},
-	    {MetadataValue::EKind::Identifier, "Server", {}, Macro.Offset});
+	    {MetadataValue::EKind::Identifier, Schema::DefaultAuthority, {}, Macro.Offset});
 }
 
 void Validator::CheckChoice(const Schema::FFieldSpec& Spec, const MetadataValue& Value)

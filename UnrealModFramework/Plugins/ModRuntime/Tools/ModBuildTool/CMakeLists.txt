@@ -60,6 +60,10 @@ add_executable(ModBuildTool
     src/Build/Unreal/UeHookActions.h
     src/Build/Unreal/UeHookBuild.cpp
     src/Build/Unreal/UeHookBuild.h
+    src/Build/Unreal/UeHostRules.cpp
+    src/Build/Unreal/UeHostRules.h
+    src/Build/Unreal/UeProjectBuild.cpp
+    src/Build/Unreal/UeProjectBuild.h
     src/Build/Unreal/UeTargetReceipt.cpp
     src/Build/Unreal/UeTargetReceipt.h
     src/Cli/CommandArguments.cpp

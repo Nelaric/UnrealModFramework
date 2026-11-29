@@ -3,6 +3,7 @@
 
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeExit.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModExtensionWorld.h"
@@ -110,6 +111,16 @@ void UModExtensionSubsystem::OnWorldTearDown(UWorld* World)
 
 void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
 {
+	if (World == GetWorld() && State && State->Phase == EState::New && World->HasBegunPlay() &&
+	    World->GetGameInstance() && World->GetNetMode() == NM_Standalone && !World->bIsTearingDown && GConfig &&
+	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, GGameIni))
+	{
+		FString Error;
+		if (!Prepare({}, Error))
+		{
+			UE_LOG(LogModExtensionHost, Error, TEXT("Could not automatically prepare World extensions: %s"), *Error);
+		}
+	}
 	if (World == GetWorld() && IsReady() && State->Depth == 0)
 	{
 		const auto WorldState = State;
@@ -127,6 +138,16 @@ void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
 			WorldState->DispatchQueuedEvents();
 		}
 	}
+}
+
+bool UModExtensionSubsystem::GetCallerGrants(const UModInstance& Owner, TSet<FName>& Grants) const
+{
+	if (!State || (State->Phase != EState::Preparing && State->Phase != EState::Ready) || !State->Owns(Owner))
+	{
+		return false;
+	}
+	Grants = State->Policy.Grants.FindRef(Owner.GetModId());
+	return true;
 }
 
 void UModExtensionSubsystem::OnLevelRemoved(ULevel* Level, UWorld* World)

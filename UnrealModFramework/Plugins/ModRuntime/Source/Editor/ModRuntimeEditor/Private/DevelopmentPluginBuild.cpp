@@ -1,111 +1,25 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "DevelopmentPluginBuild.h"
 
-#include "Containers/Array.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/Paths.h"
-#include "Modules/ModuleManifest.h"
 
 #define LOCTEXT_NAMESPACE "ModRuntimeEditorBuild"
 
 namespace Mod::RuntimeEditor
 {
-namespace
-{
-#if PLATFORM_WINDOWS
-constexpr TCHAR ExecutableSuffix[] = TEXT(".exe");
-constexpr TCHAR DotnetPlatform[] = TEXT("win");
-#elif PLATFORM_MAC
-constexpr TCHAR ExecutableSuffix[] = TEXT("");
-constexpr TCHAR DotnetPlatform[] = TEXT("mac");
-#else
-constexpr TCHAR ExecutableSuffix[] = TEXT("");
-constexpr TCHAR DotnetPlatform[] = TEXT("linux");
-#endif
-
-#if PLATFORM_CPU_ARM_FAMILY
-constexpr TCHAR Architecture[] = TEXT("arm64");
-#else
-constexpr TCHAR Architecture[] = TEXT("x64");
-#endif
-
-FString FindBundledDotnet(const FString& EngineDirectory, const FString& Executable)
-{
-	const FString Root = EngineDirectory / TEXT("Binaries/ThirdParty/DotNet");
-	TArray<FString> Versions;
-	IFileManager::Get().FindFiles(Versions, *(Root / TEXT("*")), false, true);
-	Versions.Sort([](const FString& Left, const FString& Right) { return Left > Right; });
-
-	TArray<FString> Runtimes{FString(DotnetPlatform) + TEXT("-") + Architecture};
-#if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
-	Runtimes.Add(TEXT("win-x64"));
-#endif
-	for (const FString& Runtime : Runtimes)
-	{
-		for (const FString& Version : Versions)
-		{
-			const FString Candidate = Root / Version / Runtime / Executable;
-			if (FPaths::FileExists(Candidate))
-			{
-				return Candidate;
-			}
-		}
-	}
-	return {};
-}
-} // namespace
-
 bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const FString& EngineDirectory,
-                                         const FString& SavedDirectory, const TOptional<FString>& SystemDotnetRoot,
-                                         FDevelopmentPluginBuild& OutBuild, FText& OutError)
+                                         const FString& ProjectFile, FDevelopmentPluginBuild& OutBuild, FText& OutError)
 {
-	const FString ToolDirectory = FPaths::ConvertRelativePathToFull(PluginDirectory) / TEXT("Tools/build");
-	const FString ModSdkTool = ToolDirectory / (FString(TEXT("ModSDKTool/ModSDKTool")) + ExecutableSuffix);
-	const FString ModBuildTool = ToolDirectory / (FString(TEXT("ModBuildTool/ModBuildTool")) + ExecutableSuffix);
+	if (ProjectFile.IsEmpty() || !FPaths::FileExists(ProjectFile))
+	{
+		OutError = LOCTEXT("MissingProject", "请先打开需要构建 Mod 开发套件的 UE 工程。");
+		return false;
+	}
+	const FString Project = FPaths::ConvertRelativePathToFull(ProjectFile);
 	const FString Engine = FPaths::ConvertRelativePathToFull(EngineDirectory);
-	const FString AutomationTool = Engine / TEXT("Binaries/DotNET/AutomationTool/AutomationTool.dll");
-	const FString EditorModules =
-	    FModuleManifest::GetFileName(Engine / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory(), false);
-	for (const FString* Required : {&ModSdkTool, &ModBuildTool, &AutomationTool, &EditorModules})
-	{
-		if (!FPaths::FileExists(*Required))
-		{
-			OutError = FText::Format(LOCTEXT("MissingFile", "找不到构建所需文件 {0}。"), FText::FromString(*Required));
-			return false;
-		}
-	}
-
-	const FString DotnetExecutable = FString(TEXT("dotnet")) + ExecutableSuffix;
-	FString Dotnet;
-	if (SystemDotnetRoot.IsSet())
-	{
-		const FString& Root = SystemDotnetRoot.GetValue();
-		if (!Root.IsEmpty())
-		{
-			Dotnet = FPaths::ConvertRelativePathToFull(Root) / DotnetExecutable;
-		}
-		if (!FPaths::FileExists(Dotnet))
-		{
-			OutError = LOCTEXT("MissingSystemDotnet", "请将 DOTNET_ROOT 指向包含 dotnet 的 .NET SDK 目录。");
-			return false;
-		}
-	}
-	else
-	{
-		Dotnet = FindBundledDotnet(Engine, DotnetExecutable);
-		if (Dotnet.IsEmpty())
-		{
-			OutError = FText::Format(LOCTEXT("MissingBundledDotnet", "在 {0} 中找不到当前架构的 .NET SDK。"),
-			                         FText::FromString(Engine / TEXT("Binaries/ThirdParty/DotNet")));
-			return false;
-		}
-	}
-
-	const FString Package =
-	    FPaths::ConvertRelativePathToFull(SavedDirectory) / TEXT("ModTools/EditorPlugins/ModDevelopmentSDKEditor");
-	const FString* Paths[] = {&Package, &Dotnet, &AutomationTool, &EditorModules, &ModBuildTool, &ModSdkTool};
-	for (const FString* Path : Paths)
+	const FString Tools = FPaths::ConvertRelativePathToFull(PluginDirectory) / TEXT("Tools");
+	for (const FString* Path : {&Project, &Engine, &Tools})
 	{
 		if (Path->Contains(TEXT("\"")) || Path->Contains(TEXT("\r")) || Path->Contains(TEXT("\n")))
 		{
@@ -114,12 +28,58 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 			return false;
 		}
 	}
-
-	OutBuild = {ModSdkTool,
-	            FString::Printf(TEXT("build-editor --package \"%s\" --dotnet \"%s\" --automation-tool \"%s\" ")
-	                                TEXT("--editor-modules \"%s\" --architecture %s --mbt \"%s\""),
-	                            *Package, *Dotnet, *AutomationTool, *EditorModules, Architecture, *ModBuildTool),
-	            Package};
+	const FString Output = FPaths::GetPath(Project) / TEXT("Saved/ModTools/DevelopmentKit");
+#if PLATFORM_WINDOWS
+	const FString Suffix = TEXT(".exe");
+#else
+	const FString Suffix;
+#endif
+	const FString Mdt = Tools / (TEXT("build/ModSDKTool/ModSDKTool") + Suffix);
+	const FString Mbt = Tools / (TEXT("build/ModBuildTool/ModBuildTool") + Suffix);
+	const FString Mht = Tools / (TEXT("build/ModHeaderTool/ModHeaderTool") + Suffix);
+	const FString Mst = Tools / (TEXT("build/ModSourceTool/ModSourceTool") + Suffix);
+	if (FPaths::FileExists(Mdt) && FPaths::FileExists(Mbt) && FPaths::FileExists(Mht) && FPaths::FileExists(Mst))
+	{
+		OutBuild = {Mdt, FString::Printf(TEXT("build-development --project \"%s\" --engine \"%s\""), *Project, *Engine),
+		            Output};
+		return true;
+	}
+#if PLATFORM_WINDOWS
+	const FString Script = Tools / TEXT("RunHostTool.bat");
+#else
+	const FString Script = Tools / TEXT("RunHostTool.sh");
+#endif
+	if (!FPaths::FileExists(Script))
+	{
+		OutError = FText::Format(LOCTEXT("MissingTools", "找不到 ModRuntime 工具和工具准备脚本。{0}"),
+		                         FText::FromString(Tools));
+		return false;
+	}
+#if PLATFORM_WINDOWS
+	FString Shell = FPlatformMisc::GetEnvironmentVariable(TEXT("ComSpec"));
+	if (Shell.IsEmpty())
+	{
+		Shell = TEXT("cmd.exe");
+	}
+	FString ScriptProject = Project;
+	FString ScriptEngine = Engine;
+	FString NativeScript = Script;
+	FPaths::MakePlatformFilename(ScriptProject);
+	FPaths::MakePlatformFilename(ScriptEngine);
+	FPaths::MakePlatformFilename(NativeScript);
+	if (ScriptProject.Contains(TEXT("%")) || ScriptEngine.Contains(TEXT("%")) || NativeScript.Contains(TEXT("%")))
+	{
+		OutError = LOCTEXT("CmdPath", "自动准备 Windows 工具时，构建路径不能包含百分号。");
+		return false;
+	}
+	OutBuild = {Shell,
+	            FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" development \"%s\" \"%s\"\""), *NativeScript,
+	                            *ScriptProject, *ScriptEngine),
+	            Output};
+#else
+	OutBuild = {TEXT("/bin/sh"), FString::Printf(TEXT("\"%s\" development \"%s\" \"%s\""), *Script, *Project, *Engine),
+	            Output};
+#endif
 	return true;
 }
 } // namespace Mod::RuntimeEditor

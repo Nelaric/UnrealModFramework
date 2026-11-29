@@ -663,8 +663,55 @@ bool FModPackageRequest::FromSettings(const UModPackagingSettings& Settings, FMo
 	OutRequest.bUseIoStore = Settings.bUseIoStore;
 	OutRequest.bIncludeEngineContent = Settings.bIncludeEngineContent;
 	OutRequest.TimeoutMinutes = Settings.TimeoutMinutes;
+	if (OutRequest.BaseReleaseVersion.IsEmpty() && Settings.BaseReleaseDirectory.Path.IsEmpty())
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("ModDevelopmentSDKEditor"));
+		const FString Resources = Plugin ? Plugin->GetBaseDir() / TEXT("Resources") : FString();
+		const FString ReleasePath = Resources / TEXT("GameRelease.json");
+		if (Plugin && FPaths::FileExists(ReleasePath))
+		{
+			FString Text, Format, Backend, CookPlatform, RegistryHash, ContractHash;
+			TSharedPtr<FJsonObject> Release;
+			int32 Schema = 0;
+			const FString Contract = Resources / TEXT("SdkContract.json");
+			if (IFileManager::Get().FileSize(*ReleasePath) > static_cast<int64>(MaxManifestSize) ||
+			    !FFileHelper::LoadFileToString(Text, *ReleasePath) ||
+			    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Release) || !Release ||
+			    !Release->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.GameRelease") ||
+			    !Release->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 1 ||
+			    !Release->TryGetStringField(TEXT("baseReleaseVersion"), OutRequest.BaseReleaseVersion) ||
+			    !Release->TryGetStringField(TEXT("targetPlatform"), OutRequest.TargetPlatform) ||
+			    !Release->TryGetStringField(TEXT("targetArchitecture"), OutRequest.TargetArchitecture) ||
+			    !Release->TryGetStringField(TEXT("cookConfiguration"), OutRequest.CookConfiguration) ||
+			    !Release->TryGetStringField(TEXT("cookPlatform"), CookPlatform) ||
+			    !Release->TryGetStringField(TEXT("backend"), Backend) ||
+			    !Release->TryGetStringField(TEXT("baseRegistrySha256"), RegistryHash) || RegistryHash.Len() != 64 ||
+			    !Release->TryGetStringField(TEXT("sdkContractSha256"), ContractHash) || ContractHash.Len() != 64 ||
+			    (Backend != TEXT("Pak") && Backend != TEXT("IoStore")) ||
+			    CookPlatform != OutRequest.GetCookPlatform() || OutRequest.BaseReleaseVersion.IsEmpty() ||
+			    OutRequest.BaseReleaseVersion == TEXT("..") ||
+			    FPaths::GetCleanFilename(OutRequest.BaseReleaseVersion) != OutRequest.BaseReleaseVersion)
+			{
+				OutError = LOCTEXT("InvalidRelease", "开发套件中的游戏发行信息无效。");
+				return false;
+			}
+			OutRequest.BaseReleaseDirectory = FullPath(Resources / TEXT("Releases"));
+			if (OutRequest.SdkContractFile.IsEmpty())
+			{
+				OutRequest.SdkContractFile = FullPath(Contract);
+			}
+			OutRequest.bUseIoStore = Backend == TEXT("IoStore");
+			const FString Registry = OutRequest.BaseReleaseDirectory / OutRequest.BaseReleaseVersion / CookPlatform /
+			                         TEXT("AssetRegistry.bin");
+			if (HashFile(Registry) != RegistryHash || HashFile(OutRequest.SdkContractFile) != ContractHash)
+			{
+				OutError = LOCTEXT("ChangedRelease", "基础 Asset Registry 或 SDK 契约与游戏发行信息不匹配。");
+				return false;
+			}
+		}
+	}
 	const FString OutputDirectory = Settings.ResolveOutputDirectory();
-	FString FileName = OutRequest.PluginName + TEXT("-") + Settings.ModVersion + TEXT("-") + Settings.TargetPlatform;
+	FString FileName = OutRequest.PluginName + TEXT("-") + Settings.ModVersion + TEXT("-") + OutRequest.TargetPlatform;
 	const FString Architecture = OutRequest.GetCookArchitecture();
 	if (!Architecture.IsEmpty())
 	{

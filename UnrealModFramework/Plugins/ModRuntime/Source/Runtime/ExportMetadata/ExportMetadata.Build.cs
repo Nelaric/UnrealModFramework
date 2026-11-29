@@ -29,6 +29,7 @@ public class ExportMetadata : ModuleRules
 			Directory.CreateDirectory(sdk);
 			PublicIncludePaths.Add(sdk);
 			PublicIncludePaths.Add(generated);
+			AddHostDefinitions(this, Target);
 		}
 	}
 
@@ -148,9 +149,41 @@ public class ExportMetadata : ModuleRules
 		libraryModule.Type = ModuleType.External;
 	}
 
+	/// <summary>Supplies the dependencies and compile actions used by an exporting module.</summary>
+	public static void ConfigureExportModule(ModuleRules owner, ReadOnlyTargetRules target)
+	{
+		ConfigureHost(owner, target);
+		if (!owner.PublicDependencyModuleNames.Contains("ExportMetadata"))
+		{
+			owner.PrivateDependencyModuleNames.Remove("ExportMetadata");
+			owner.PublicDependencyModuleNames.Add("ExportMetadata");
+		}
+		// Generated translation units are outside the module. Template games can keep headers beside their rules.
+		if (!owner.PrivateIncludePaths.Contains(owner.ModuleDirectory))
+		{
+			owner.PrivateIncludePaths.Add(owner.ModuleDirectory);
+		}
+		owner.bUseUnity = false;
+	}
+
 	private static bool IsHostTarget(ReadOnlyTargetRules target) =>
 		target.ProjectFile != null
-		&& target.ProjectDefinitions.Contains("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
+		&& target.Type is TargetType.Editor or TargetType.Game or TargetType.Client or TargetType.Server;
+
+	private static void AddHostDefinitions(ModuleRules runtime, ReadOnlyTargetRules target)
+	{
+		runtime.PublicDefinitions.Add(
+			$"UMF_MHT_BUILD_VARIANT={target.Platform}_{target.Configuration}_{target.Architectures}"
+		);
+		if (
+			!target.ProjectDefinitions.Any(definition =>
+				definition.StartsWith("MOD_API_BOOTSTRAP=", StringComparison.Ordinal)
+			)
+		)
+		{
+			runtime.PublicDefinitions.Add("MOD_API_BOOTSTRAP=" + (HasArgument("-MhtBootstrap") ? "1" : "0"));
+		}
+	}
 
 	/// <summary>Passes the resolved target and toolchain from a reflected framework module to UHT.</summary>
 	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target)
@@ -159,9 +192,7 @@ public class ExportMetadata : ModuleRules
 		{
 			return;
 		}
-		runtime.PublicDefinitions.Add(
-			$"UMF_MHT_BUILD_VARIANT={target.Platform}_{target.Configuration}_{target.Architectures}"
-		);
+		AddHostDefinitions(runtime, target);
 		if (
 			HasArgument("-MhtBootstrap")
 			|| HasArgument("-Mode=GenerateClangDatabase")
@@ -187,9 +218,14 @@ public class ExportMetadata : ModuleRules
 			throw new BuildException("ModRuntime host generation requires a single architecture.");
 		}
 		string path = Path.Combine(variant, "Target.json");
+		var game = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, target.Platform);
+		const string generalSettings = "/Script/EngineSettings.GeneralProjectSettings";
+		game.GetString(generalSettings, "ProjectID", out string projectId);
+		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
 		string document = JsonSerializer.Serialize(
 			new
 			{
+				game = new { projectId = projectId ?? "", version = gameVersion ?? "" },
 				target = new
 				{
 					name = target.Name,
@@ -198,6 +234,9 @@ public class ExportMetadata : ModuleRules
 					platform = target.Platform.ToString(),
 					configuration = target.Configuration.ToString(),
 					architecture = target.Architecture.ToString(),
+					legacyExportRules = target.ProjectDefinitions.Any(definition =>
+						definition.StartsWith("UMF_MHT_TARGET_CONFIGURATION=", StringComparison.Ordinal)
+					),
 				},
 				toolchain = target.Platform == UnrealTargetPlatform.Win64
 					? new

@@ -29,7 +29,16 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 	if (Contract.value("status", "") != "Complete" || Contract.value("unresolvedTypeCount", -1) != 0 ||
 	    Contract.value(ContractFields::AdapterABIKey(Contract), "") != "ContextHandlesV1")
 	{
-		throw std::runtime_error("SDK requires a complete ContextHandlesV1 contract.");
+		std::string Error = "SDK requires a complete ContextHandlesV1 contract.";
+		if (const auto APIs = Contract.find("unsupportedAPIs"); APIs != Contract.end() && !APIs->empty())
+		{
+			Error += " These APIs have no compatible SDK projection: " + APIs->dump();
+		}
+		else if (Contract.contains("apis") && Contract.at("apis").empty() && !Contract.contains("extensions"))
+		{
+			Error += " Declare at least one supported API, Hook or Event to build the SDK.";
+		}
+		throw std::runtime_error(Error);
 	}
 	for (const char* Key : {"contractHash", "projectionHash", "nativeABIHash"})
 	{
@@ -125,12 +134,13 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 	const bool bExtensionsOnly =
 	    APIs.is_array() && APIs.empty() && Contract.contains("extensions") && !Contract.at("extensions").empty();
 	if (!Types.is_array() || Types.size() > 128 || !APIs.is_array() || APIs.size() > 1024 ||
-	    (!bExtensionsOnly && (Types.empty() || APIs.empty())))
+	    (!bExtensionsOnly && APIs.empty()))
 	{
 		throw std::runtime_error("SDK requires bounded API and type arrays, or a nonempty Hook/Event contract.");
 	}
 	std::set<std::string> TypeIds;
 	std::set<std::string> Names, ServiceFunctions;
+	std::map<std::string, std::string> WorldProviders;
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	for (const std::string& Name :
 	     {"F" + Plugin + "PlayerContext", "E" + Plugin + "CallOutcome", "U" + Plugin + "Library"})
@@ -140,6 +150,16 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 	for (const Json& Type : Types)
 	{
 		const std::string Name = JsonDocument::Text(Type, "cppName");
+		if (Type.contains("worldSubsystemSignature"))
+		{
+			if (!Contract.contains("modLifecycle") || !Contract.contains("connectionDescriptor"))
+			{
+				throw std::runtime_error("A World subsystem view requires lifecycle and native connection artifacts.");
+			}
+			const auto Signature = JsonDocument::Text(Type, "worldSubsystemSignature");
+			Mod::BuildTool::Hash::RequireDigest(Signature, "World subsystem signature");
+			WorldProviders.emplace(JsonDocument::Text(Type, "id"), Signature);
+		}
 		if (Type.contains("serviceSignature"))
 		{
 			if (!Contract.contains("modLifecycle") || Contract.at("modLifecycle").value("schemaVersion", 0) != 2)
@@ -179,7 +199,6 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 	}
 	std::set<std::string> APIIds;
 	std::set<std::string> Functions;
-	std::map<std::string, std::string> BlueprintProviders;
 	bool bHasGetter = false;
 	bool bHasMethod = false;
 	bool bHasTypedMethod = false;
@@ -225,8 +244,7 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 			const auto TypeId = JsonDocument::Text(API, "targetTypeId");
 			const auto Signature = JsonDocument::Text(API.at("hostBlueprint"), "callingTableHash");
 			Mod::BuildTool::Hash::RequireDigest(Signature, "hostBlueprint.callingTableHash");
-			if (const auto [It, Added] = BlueprintProviders.emplace(TypeId, Signature);
-			    !Added && It->second != Signature)
+			if (const auto [It, Added] = WorldProviders.emplace(TypeId, Signature); !Added && It->second != Signature)
 			{
 				throw std::runtime_error("Conflicting calling table signatures for Blueprint provider " + TypeId);
 			}
@@ -306,7 +324,7 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 			throw std::runtime_error("Unsupported projected API shape: " + Shape);
 		}
 	}
-	if (!BlueprintProviders.empty() || !ServiceFunctions.empty())
+	if (!WorldProviders.empty() || !ServiceFunctions.empty())
 	{
 		bool bReservedName = Functions.contains("connecthost");
 		for (const auto& Function : ServiceFunctions)
@@ -317,7 +335,7 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 		{
 			for (const Json& Type : Types)
 			{
-				if (BlueprintProviders.contains(JsonDocument::Text(Type, "id")))
+				if (WorldProviders.contains(JsonDocument::Text(Type, "id")))
 				{
 					bReservedName |=
 					    Functions.contains("acquire_" + PortableNames::Fold(JsonDocument::Text(Type, "cppName")));

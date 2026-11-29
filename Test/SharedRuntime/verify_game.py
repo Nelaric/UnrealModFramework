@@ -118,13 +118,21 @@ def verify(args):
     process = None
     registry = digest(args.registry)
     base = args.registry.parent.parent.name
+    release = executable.parent / "ModRuntimeRelease.json"
+    policy = "[ModLoader]:bAllowNativeExtensions=True"
+    if release.is_file():
+        published = read_json(release)
+        if published["baseReleaseVersion"] != base or published["baseRegistrySha256"] != registry:
+            raise ValueError("The staged game release does not describe the exact cooked Asset Registry")
+    else:
+        policy += f",[ModLoader]:BaseReleaseVersion={base},[ModLoader]:BaseRegistrySha256={registry}"
     try:
         for source, destination in zip(archive_paths, installed):
             shutil.copy2(source, destination)
         command = [executable, *project_arguments, "/Game/Levels/Basic/L_Basic?game=/Script/SharedRuntimeChecks.SharedRuntimeTestMode",
                    "-nullrhi", "-nosound", "-unattended", "-NoCrashReports", "-NoSplash", "-NoTraceServer",
                    "-stdout", "-FullStdOutLogOutput", f"-UserDir={args.report / 'GameUser'}", f"-abslog={log}",
-                   f"-ini:Game:[ModLoader]:BaseReleaseVersion={base},[ModLoader]:BaseRegistrySha256={registry},[ModLoader]:bAllowNativeExtensions=True",
+                   f"-ini:Game:{policy}",
                    f"-SharedRemovePath={installed[0]}",
                    f"-ExecCmds=Automation RunTests {TEST};SoftQuit"]
         with (args.report / "console.log").open("wb") as console:

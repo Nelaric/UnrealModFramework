@@ -20,15 +20,16 @@ Json BundleInventory::Inventory(const fs::path& Root)
 {
 	Json Result = Json::array();
 	std::set<std::string> Seen;
-	for (const fs::directory_entry& Entry : fs::recursive_directory_iterator(Root))
+	const auto NativeRoot = Mod::BuildTool::Path::FileSystemPath(Root);
+	for (const fs::directory_entry& Entry : fs::recursive_directory_iterator(NativeRoot))
 	{
 		if (Entry.is_symlink())
 		{
 			throw std::runtime_error("SDK bundles cannot contain symbolic links.");
 		}
-		if (Entry.is_regular_file() && Entry.path() != Root / "Manifest.json")
+		if (Entry.is_regular_file() && Entry.path() != NativeRoot / "Manifest.json")
 		{
-			const std::string Relative = Mod::BuildTool::Path::PathToUtf8(Entry.path().lexically_relative(Root));
+			const std::string Relative = Mod::BuildTool::Path::PathToUtf8(Entry.path().lexically_relative(NativeRoot));
 			if (!Seen.insert(Relative).second)
 			{
 				throw std::runtime_error("Duplicate bundle inventory path.");

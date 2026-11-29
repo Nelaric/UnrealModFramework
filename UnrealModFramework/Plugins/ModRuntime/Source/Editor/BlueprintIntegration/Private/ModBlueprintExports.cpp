@@ -514,11 +514,12 @@ UModBlueprintExports* UModBlueprintExports::FindOrAdd(UBlueprint* Blueprint)
 
 void UModBlueprintExports::RefreshSearchIndex(UBlueprint* Blueprint)
 {
-	if (Blueprint && !IsRunningCommandlet())
+	if (!Blueprint || IsRunningCommandlet())
 	{
-		FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
+		return;
 	}
-	if (Blueprint && Blueprint->IsAsset() && !Blueprint->bBeingCompiled && !Blueprint->bIsRegeneratingOnLoad)
+	FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
+	if (Blueprint->IsAsset() && !Blueprint->bBeingCompiled && !Blueprint->bIsRegeneratingOnLoad)
 	{
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(
 		    Blueprint, EAddOrUpdateBlueprintSearchMetadataFlags::ForceRecache |
@@ -555,8 +556,11 @@ UModBlueprintAPIExport* UModBlueprintExports::AddAPI(UBlueprint* Blueprint, cons
 	UModBlueprintAPIExport* Entry = NewObject<UModBlueprintAPIExport>(this, NAME_None, RF_Transactional);
 	Entry->EntryGuid = FGuid::NewGuid();
 	Entry->DisplayName = NormalizeDisplayName(Entry->GetClass(), DisplayName);
-	Entry->ExportVersion = TEXT("1.0.0");
+	Entry->ExportVersion = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultExportVersion);
 	Entry->PublicName = Entry->DisplayName;
+	Entry->Scope = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::WorldScope);
+	Entry->Thread = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultAPIThread);
+	Entry->FailureRule = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultAPIFailureRule);
 	Entry->ImplementationGraph = CreateImplementationGraph(Blueprint, Entry);
 	if (!Entry->ImplementationGraph)
 	{
@@ -581,7 +585,9 @@ UModBlueprintEventExport* UModBlueprintExports::AddEvent(UBlueprint* Blueprint, 
 	UModBlueprintEventExport* Entry = NewObject<UModBlueprintEventExport>(this, NAME_None, RF_Transactional);
 	Entry->EntryGuid = FGuid::NewGuid();
 	Entry->DisplayName = NormalizeDisplayName(Entry->GetClass(), DisplayName);
-	Entry->ExportVersion = TEXT("1.0.0");
+	Entry->ExportVersion = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultExportVersion);
+	Entry->SourceScope = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::WorldScope);
+	Entry->PublishRule = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultEventPublishRule);
 	Events.Add(Entry);
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 	RefreshSearchIndex(Blueprint);
@@ -600,7 +606,7 @@ UModBlueprintHookExport* UModBlueprintExports::AddHook(UBlueprint* Blueprint, co
 	UModBlueprintHookExport* Entry = NewObject<UModBlueprintHookExport>(this, NAME_None, RF_Transactional);
 	Entry->EntryGuid = FGuid::NewGuid();
 	Entry->DisplayName = NormalizeDisplayName(Entry->GetClass(), DisplayName);
-	Entry->ExportVersion = TEXT("1.0.0");
+	Entry->ExportVersion = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultExportVersion);
 	Entry->AllowedStages.Add(EModBlueprintHookStage::Post);
 	Entry->OriginalGraph = CreateImplementationGraph(Blueprint, Entry);
 	if (!Entry->OriginalGraph)

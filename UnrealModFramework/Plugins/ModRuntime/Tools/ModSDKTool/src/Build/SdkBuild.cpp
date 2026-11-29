@@ -39,7 +39,7 @@ void SdkBuild::ValidatePublishInputs() const
 	using namespace Mod::BuildTool;
 	SdkInputCheck::CheckInputs(Request);
 	const std::string ExpectedFingerprint = Request.Fingerprint;
-	SdkBuild Current(Request.Project.parent_path());
+	SdkBuild Current(Request.Project.parent_path(), PublicationRoot, Profiles);
 	Current.Plan();
 	if (Current.Request.Fingerprint != ExpectedFingerprint)
 	{
@@ -47,29 +47,36 @@ void SdkBuild::ValidatePublishInputs() const
 	}
 }
 
-Json SdkBuild::Build()
+Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& VerifyGame)
 {
 	using namespace Mod::BuildTool;
 	Json PlanResult = Plan();
+	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
+	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
 	BuildLock Lock(
 	    Request.Output.parent_path() /
 	    Mod::BuildTool::Path::PathFromUtf8("." + Mod::BuildTool::Path::PathToUtf8(Request.Output.filename()) + ".mst"));
 	if (fs::exists(Request.Output))
 	{
-		return BundleReuse::ReuseBundle(Request);
+		auto Result = BundleReuse::ReuseBundle(Request);
+		if (VerifyGame)
+		{
+			VerifyGame(Request.Output / GamePlugin / (Plugin + ".uplugin"), Request.Contract);
+		}
+		return Result;
 	}
 	const Workspace Work(fs::temp_directory_path());
 	SdkInputCheck::CheckInputs(Request);
-	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const auto Packages = EditorPackage::BuildSdkPackages(Request, Work.Root, Plugin);
 	const fs::path Bundle = Work.Root / "Bundle";
 	BundleAssembly::CopySdkPackages(Request, Packages, Plugin, Bundle);
-	PluginSources::PrepareSdkSource(Request, Bundle / "Host" / "Plugins" / Plugin, true);
+	PluginSources::PrepareSdkSource(Request, Bundle / GamePlugin, true);
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
 	BundleAssembly::CopySdkNativeArtifacts(Request, Bundle);
-	const auto Capabilities = BundleAssembly::WriteBundleManifest(Request, Bundle, Plugin);
 	ValidatePublishInputs();
-	BuildProgress::ReportStage("Publish", "Publishing verified authoring artifacts; game binding is not asserted.");
+	const auto Game = VerifyGame ? VerifyGame(Bundle / GamePlugin / (Plugin + ".uplugin"), Request.Contract) : Json();
+	const auto Capabilities = BundleAssembly::WriteBundleManifest(Request, Bundle, Plugin, Game);
+	BuildProgress::ReportStage("Publish", "Publishing the verified SDK bundle.");
 	BundlePublisher::Publish(Request, Bundle);
 	return {{"format", "UMF.SdkResult"},
 	        {"schemaVersion", 1},
@@ -79,16 +86,26 @@ Json SdkBuild::Build()
 	        {"capabilities", Capabilities}};
 }
 
-SdkBuild::SdkBuild(const fs::path& Directory) : Request(ReadRequest(Directory))
+SdkBuild::SdkBuild(const fs::path& Directory) : SdkBuild(Directory, {}, {})
 {
 }
 
-SdkRequest SdkBuild::ReadRequest(const fs::path& Directory)
+SdkBuild::SdkBuild(const fs::path& Directory, fs::path PublicationRoot, Json Profiles)
+    : PublicationRoot(std::move(PublicationRoot)), Profiles(std::move(Profiles)), Request(ReadRequest(Directory))
+{
+}
+
+SdkRequest SdkBuild::ReadRequest(const fs::path& Directory) const
 {
 	using namespace Mod::BuildTool;
 	SdkRequest Request;
-	SdkProject::Resolve(Directory, Request);
+	SdkProject::Resolve(Directory, Profiles, Request);
+	Request.bDevelopment |= !PublicationRoot.empty();
 	const Json& Document = Request.Document;
+	if (Document.contains("nativeNamespace"))
+	{
+		PortableNames::Identifier(JsonDocument::Text(Document, "nativeNamespace"));
+	}
 	const std::string Plugin = JsonDocument::Text(Document, "pluginName");
 	PortableNames::Identifier(Plugin);
 	if (PortableNames::Fold(Plugin) == PortableNames::Fold(PluginSources::DevelopmentPluginName))
@@ -103,16 +120,26 @@ SdkRequest SdkBuild::ReadRequest(const fs::path& Directory)
 		throw std::runtime_error("sdkVersion must contain three numeric components.");
 	}
 	Request.Output =
-	    Path::ResolvePath(Request.Project.parent_path(), "Intermediate/ModTools/ModSDKTool/" + Plugin + "/" + Version);
+	    Path::ResolvePath(Request.Project.parent_path(),
+	                      Request.bDevelopment ? "Saved/ModTools/DevelopmentKit/" + Plugin
+	                                           : "Intermediate/ModTools/ModSDKTool/" + Plugin + "/" + Version);
+	if (!PublicationRoot.empty())
+	{
+		Request.Output = PublicationRoot / Plugin;
+	}
 
 	JsonDocument::ReadJson(Request.Project);
 	Request.Contract = JsonDocument::ReadJson(Request.ContractFile);
 	ContractValidator::ValidateContract(Request);
 	for (const fs::path& Input :
-	     {Request.File, Request.Project, Request.ContractFile, Request.Mbt, Request.Dotnet, Request.AutomationTool,
+	     {Request.Project, Request.ContractFile, Request.Mbt, Request.Dotnet, Request.AutomationTool,
 	      EditorPackage::FindUnrealBuildTool(Request.AutomationTool), Executable::ExecutablePath()})
 	{
 		SdkInputs::AddInput(Request, Input);
+	}
+	if (fs::exists(Path::FileSystemPath(Request.File)))
+	{
+		SdkInputs::AddInput(Request, Request.File);
 	}
 	for (const char* Name : {"UnrealModFramework.LICENSE", "nlohmann.LICENSE.MIT", "NOTICE.md"})
 	{
@@ -135,6 +162,10 @@ Json SdkBuild::Plan()
 {
 	BuildProgress::ReportStage("Plan", "Validating UBT generation and shared SDK inputs.");
 	Request.Fingerprint = SdkPlan::FingerprintPlan(Request);
+	if (Request.bDevelopment && Request.Output.filename() != Request.Fingerprint)
+	{
+		Request.Output /= Request.Fingerprint;
+	}
 	return SdkPlan::MakeSdkPlan(Request);
 }
 } // namespace Mod::SdkTool

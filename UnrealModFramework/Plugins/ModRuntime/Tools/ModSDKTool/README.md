@@ -11,6 +11,12 @@ types, names, and native symbols are all defined by the producer contract.
 
 MHT owns C++ projection and ExportCodeGenerator owns Blueprint exports. MDT validates the v5 target manifests, generates the game and author variants of the shared Runtime, builds the authoring plugins through UBT, and publishes a hashed bundle.
 
+## Game development workflow
+
+Choose **Build Mod Development Plugin** in the host Editor or run `ModSDKTool build-development --engine <UE> --project <game.uproject>`. MDT invokes MBT for isolated Development Editor and Game builds, produces the authoring plugins, then installs and verifies the shared SDK Runtime in a Game build. The original project's output is `Saved/ModTools/DevelopmentKit/<pluginName>/<fingerprint>`. The adjacent `Result.json` gives the Game project with its Runtime installed and the current Game link receipt.
+
+`Config/ModSDK.json` is optional. It can set `pluginName`, `sdkVersion`, and `nativeNamespace` to retain a released public identity. The plugin name defaults to the UE ProjectID or the primary Runtime module. The default development SDK version is `0.0.0`. The plan records UE ProjectVersion, the contract and ABI hashes, and the build fingerprint separately. The standalone `build` command keeps its immutable publication by SDK version. The development command addresses outputs by fingerprint.
+
 ## Build and run
 
 ```powershell
@@ -23,17 +29,14 @@ ModSDKTool build
 ModSDKTool inspect --bundle <published-directory>
 ```
 
-Run `plan` and `build` from the directory containing the game's `.uproject`. First build its native Development Editor target and any Game targets the SDK should cover using the same ModRuntime tools. MDT reads the UE installation and generated targets from the UBT records and checks that the targets can share one SDK. Set `pluginName` and `sdkVersion` in `Config/ModSDK.json` using the [settings schema](Protocol/sdk-settings.schema.json). The bundle goes to `Intermediate/ModTools/ModSDKTool/<pluginName>/<sdkVersion>`. Builds use the system temporary directory and allow 30 minutes for each build or verification subprocess. Diagnostics go to stderr and result JSON goes to stdout.
+Run `plan` and `build` from the directory containing the game's `.uproject`. First build its native Development Editor target and any Game targets the SDK should cover using the same ModRuntime tools. MDT reads the UE installation and generated targets from the UBT records and checks that the targets can share one SDK. Override the defaults in `Config/ModSDK.json` using the [settings schema](Protocol/sdk-settings.schema.json). Explicitly versioned builds publish to `Intermediate/ModTools/ModSDKTool/<pluginName>/<sdkVersion>`. Builds use the system temporary directory and allow 30 minutes for each build or verification subprocess. Diagnostics go to stderr and result JSON goes to stdout.
 
 Published bundles are immutable. Identical inputs reuse a fully verified bundle
 and return `UpToDate`. Change `sdkVersion` to publish changed inputs to a new directory.
 Publication prepares and verifies an owned sibling staging directory, then
 renames it into the absent destination so failures never overwrite existing SDKs.
 
-In a game project with `ModRuntime` enabled, choose **Tools → Mod Runtime → 生成 Mod 开发插件**.
-The editor builds against the current UE installation in the background using the tools bundled with
-`ModRuntime`. The Output Log reports the result. Install the generated plugin from
-`Saved/ModTools/EditorPlugins/ModDevelopmentSDKEditor` into the mod project's `Plugins` directory.
+Install both plugins from the development kit's `Plugins` directory into the mod project's `Plugins` directory.
 
 You can also run `ModSDKTool build-editor` to build the independent authoring plugin for an installed Editor.
 
@@ -95,6 +98,7 @@ use Player scope, whereas methods support Player or World scope. APIs declare
 lists. World-scoped host Blueprint APIs include `hostBlueprint.callingTableHash`;
 the generated C++ SDK uses this hash to acquire the registered provider through
 the active `UModInstance` and connects the native tables before the first call.
+Native `UWorldSubsystem` views carry `worldSubsystemSignature`. The SDK can acquire the exact subsystem of the admitted Mod's World from C++ or a Blueprint node. A registered provider still takes priority.
 
 Each API also supplies `id`, a stable public `name`, `displayName`,
 `signatureHash`, `projectionHash`, and `native: {header, symbol}`. Client
@@ -159,3 +163,13 @@ The publisher installs `Host/Plugins/<game-sdk>` in the game providing the share
 Mod packaging collects its private modules and retains the shared plugin dependency. The game issues separate caller tokens for the Mods and revokes each caller independently.
 
 `inspect` verifies the inventory, shared Client implementation and Runtime module declarations in both plugins. Each game build provides a separate `host-link.json`. The publisher tests the live ABI and the two independent Mods in the staged game and keeps that evidence alongside the SDK. [Game verification](../../../../../Test/SharedRuntime/README.md)
+
+## Game release
+
+Build the release Game through MBT and run UE Cook and Stage. Once the base release's real `AssetRegistry.bin` exists, run this command.
+
+```text
+ModSDKTool publish-game-release --bundle <SDK bundle> --link <host-link.json> --registry <AssetRegistry.bin> --stage-project <staged project directory> --kit <new release kit directory>
+```
+
+MDT checks the staged host images and the SDK contract. It uses the actual cooked containers and base Asset Registry to publish the release identity, Cook profile, registry and contract with the authoring plugins. The same `ModRuntimeRelease.json` goes beside the staged game executable for inclusion in the final installer. Development Game linkage and formal Cook have separate evidence.

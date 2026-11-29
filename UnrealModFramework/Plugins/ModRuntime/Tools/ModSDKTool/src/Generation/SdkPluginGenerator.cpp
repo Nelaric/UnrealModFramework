@@ -76,7 +76,8 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	    Request.Contract.contains("errorHeader")
 	        ? WrapperErrors{"MOD_ERROR_INVALIDARGUMENT", "MOD_ERROR_WRONGTHREAD", "MOD_ERROR_OBJECTUNAVAILABLE"}
 	        : WrapperErrors{"-1", "-3", "-2"};
-	std::map<std::string, std::string> Types, ServiceTypes;
+	std::map<std::string, std::string> Types, ServiceTypes, WorldProviders;
+	std::set<std::string> WorldSubsystems;
 	for (const Json& Type : Request.Contract.at("types"))
 	{
 		const std::string Id = JsonDocument::Text(Type, "id");
@@ -84,6 +85,11 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 		if (!Request.LifecycleArtifact.is_null() && Type.contains("serviceSignature"))
 		{
 			ServiceTypes[Id] = JsonDocument::Text(Type, "serviceSignature");
+		}
+		if (Type.contains("worldSubsystemSignature"))
+		{
+			WorldProviders.emplace(Id, JsonDocument::Text(Type, "worldSubsystemSignature"));
+			WorldSubsystems.insert(Id);
 		}
 	}
 	std::map<std::string, std::string> PayloadViews;
@@ -101,20 +107,19 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 			}
 		}
 	}
-	std::map<std::string, std::string> BlueprintProviders;
 	for (const auto& API : Request.Contract.at("apis"))
 	{
 		if (API.contains("hostBlueprint"))
 		{
 			const auto Id = JsonDocument::Text(API, "targetTypeId");
 			const auto Signature = JsonDocument::Text(API.at("hostBlueprint"), "callingTableHash");
-			BlueprintProviders.emplace(Id, Signature);
+			WorldProviders.emplace(Id, Signature);
 		}
 	}
 	std::ostringstream Header;
 	Header << "// Copyright (c) 2026 Nelaric Contributors\n/" << "** @file " << Plugin << "API.h */\n#pragma once\n\n"
 	       << "#include \"CoreMinimal.h\"\n#include \"Kismet/BlueprintFunctionLibrary.h\"\n";
-	if ((!BlueprintProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty()) &&
+	if ((!WorldProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty()) &&
 	    !Request.LifecycleArtifact.is_null())
 	{
 		Header << "#include \"ModInstance.h\"\n";
@@ -177,8 +182,8 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	{
 		Source << "#include \"Containers/StringConv.h\"\n";
 	}
-	const std::string Game = Mod::BuildTool::Path::PathToUtf8(Request.Project.stem());
-	const bool bConnectHost = !Request.Contract.at("apis").empty() || !BlueprintProviders.empty() ||
+	const auto Game = JsonDocument::Text(Request.Document, "nativeNamespace");
+	const bool bConnectHost = !Request.Contract.at("apis").empty() || !WorldProviders.empty() ||
 	                          !ServiceTypes.empty() || !PayloadViews.empty();
 	std::set<std::string> Includes;
 	if (bConnectHost)
@@ -208,19 +213,26 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 		       << "\treturn UMF_" << Game << "_ConnectHost(Resolve);\n}\n\n";
 		if (!Request.LifecycleArtifact.is_null())
 		{
-			for (const auto& [Id, Signature] : BlueprintProviders)
+			for (const auto& [Id, Signature] : WorldProviders)
 			{
 				const auto& Type = Types.at(Id);
-				Header << "\t" << CppLiteral::LineDoc << " Acquires a provider for the active Mod instance.\n"
-				       << "\tstatic " << APIMacro << " bool Acquire_" << Type << "(UModInstance& Mod, " << Type
+				const bool bSubsystem = WorldSubsystems.contains(Id);
+				const auto ModParameter = bSubsystem ? "UModInstance* Mod" : "UModInstance& Mod";
+				Header << "\t" << CppLiteral::LineDoc << " Acquires a provider for the active Mod instance.\n";
+				if (bSubsystem)
+				{
+					Header << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin << "\")\n";
+				}
+				Header << "\tstatic " << APIMacro << " bool Acquire_" << Type << "(" << ModParameter << ", " << Type
 				       << "& OutObject);\n\n";
-				Source
-				    << "bool " << LibraryClass << "::Acquire_" << Type << "(UModInstance& Mod, " << Type
-				    << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
-				    << "\tif (!IsInGameThread() || ConnectHost(&UModInstance::ResolveHostAPI) != 0) { return false; }\n"
-				    << "\tif (!Mod.AcquireWorldAPI(FName(TEXT(" << CppLiteral::Literal(Id) << ")), TEXT("
-				    << CppLiteral::Literal(Signature) << "), Context, Object)) { return false; }\n"
-				    << "\tOutObject = " << Type << "::FromNative(Context, Object);\n\treturn true;\n}\n\n";
+				Source << "bool " << LibraryClass << "::Acquire_" << Type << "(" << ModParameter << ", " << Type
+				       << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
+				       << "\tif (!IsInGameThread() || " << (bSubsystem ? "!IsValid(Mod) || " : "")
+				       << "ConnectHost(&UModInstance::ResolveHostAPI) != 0) { return false; }\n"
+				       << "\tif (!" << (bSubsystem ? "Mod->" : "Mod.") << "AcquireWorldAPI(FName(TEXT("
+				       << CppLiteral::Literal(Id) << ")), TEXT(" << CppLiteral::Literal(Signature)
+				       << "), Context, Object)) { return false; }\n"
+				       << "\tOutObject = " << Type << "::FromNative(Context, Object);\n\treturn true;\n}\n\n";
 			}
 		}
 	}
@@ -330,7 +342,7 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	{
 		Build << ", " << CppLiteral::Literal(Dependency);
 	}
-	if ((!BlueprintProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty()) &&
+	if ((!WorldProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty()) &&
 	    !Request.LifecycleArtifact.is_null())
 	{
 		Build << ", \"ModLoader\"";

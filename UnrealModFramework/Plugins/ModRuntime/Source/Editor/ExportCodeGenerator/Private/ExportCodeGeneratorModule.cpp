@@ -27,7 +27,7 @@ private:
 	void AddBlueprintPackagesToCook(TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>&)
 	{
 		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-		for (const FAssetData& Asset : FindExportCandidates(Registry))
+		for (const FAssetData& Asset : FindExportCandidates(Registry, nullptr))
 		{
 			BlueprintIntegration::FExportIdentity Identity;
 			if (const auto* Blueprint = Cast<UBlueprint>(Asset.GetAsset());

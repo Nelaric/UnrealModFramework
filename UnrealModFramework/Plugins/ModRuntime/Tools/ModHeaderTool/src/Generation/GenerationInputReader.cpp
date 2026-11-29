@@ -23,6 +23,36 @@ namespace Mod::HeaderTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
+namespace
+{
+std::string ResolveNativeNamespace(const GenerationInput& Input)
+{
+	const auto SettingsPath = Input.Project.Root / "Config/ModSDK.json";
+	if (fs::is_regular_file(SettingsPath))
+	{
+		const auto Settings = Json::parse(TextFile::ReadTextFile(SettingsPath));
+		if (Settings.contains("nativeNamespace"))
+		{
+			return GenerationFields::Required(Settings, "nativeNamespace");
+		}
+		if (Settings.contains("pluginName") && Settings.contains("sdkVersion"))
+		{
+			// Existing published SDKs used the project filename for public symbols.
+			return Input.ProjectName;
+		}
+	}
+	const auto Descriptor = Json::parse(TextFile::ReadTextFile(Input.Project.File));
+	for (const auto& Module : Descriptor.value("Modules", Json::array()))
+	{
+		if (Module.value("Type", "") == "Runtime")
+		{
+			return GenerationFields::Required(Module, "Name");
+		}
+	}
+	return Input.ProjectName;
+}
+} // namespace
+
 GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 {
 	GenerationInput Result;
@@ -44,6 +74,8 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 	}
 	Result.ProjectName = Mod::BuildTool::Path::PathToUtf8(Result.Project.File.stem());
 	GenerationFields::RequireName(Result.ProjectName);
+	Result.NativeNamespace = ResolveNativeNamespace(Result);
+	GenerationFields::RequireName(Result.NativeNamespace);
 	Result.Target = GenerationFields::Required(Document, "target");
 	Result.Platform = GenerationFields::Required(Document, "platform");
 	Result.Configuration = GenerationFields::Required(Document, "configuration");
@@ -89,6 +121,15 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 			Module.TranslationUnits.push_back(Path);
 		}
 		Result.Modules.push_back(std::move(Module));
+	}
+	if (Document.contains("blueprintBindingModule"))
+	{
+		const auto& Binding = Document.at("blueprintBindingModule");
+		const auto Name = GenerationFields::Required(Binding, "name");
+		GenerationFields::RequireName(Name);
+		const auto Root =
+		    GenerationFields::Resolve(Result.Project.Root, GenerationFields::Required(Binding, "sourceDirectory"));
+		Result.BlueprintBindingModule = ModuleInput{Name, Root, {}};
 	}
 	for (const auto& Entry : Document.value("reflection", Json::array()))
 	{

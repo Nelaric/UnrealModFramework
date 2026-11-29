@@ -17,6 +17,10 @@ add_executable(ModSDKTool
     src/Build/PathRelations.cpp
     src/Build/PathRelations.h
     src/Build/SdkBuild.cpp
+    src/Build/DevelopmentKit.cpp
+    src/Build/DevelopmentKit.h
+    src/Build/ReleaseKit.cpp
+    src/Build/ReleaseKit.h
     src/Build/SdkBuild.h
     src/Build/SdkInputCheck.cpp
     src/Build/SdkInputCheck.h

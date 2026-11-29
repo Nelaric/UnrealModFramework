@@ -25,6 +25,7 @@ struct ResolvedType
 	std::string Symbol;
 	std::string Signature;
 	bool bLocalPlayerSubsystem = false;
+	bool bWorldSubsystem = false;
 	bool bFullView = false;
 	bool bAllowWorldless = false;
 };
