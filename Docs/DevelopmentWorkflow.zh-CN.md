@@ -35,6 +35,8 @@ python Scripts/CI/approve_development.py <PR 编号> <已审查的测试合并 S
 
 命令核对该 SHA 是否对应当前 PR Head 和 `main`，再为该提交创建 GitHub Deployment 请求。GitHub 将原生检查关联到该测试合并提交。同一 PR 更新会取消旧运行。测试合并 SHA 变化后，请为新候选提交发起验证。重试同一候选提交时，在该次运行中选择 **Re-run all jobs**。**Run workflow** 为所选引用运行公开检查。
 
+部署事件的任务为 `umf-development-ci` 且环境为 `development-ci-approval` 时，Development CI 才会调度 Job。GitHub 仍可能在 Actions 列表中为 API Pages 等其他部署显示一条跳过的 Development CI 运行记录。
+
 ### 接入构建阶段
 
 [Development 命令配置](../.github/development-commands.json) 将 `schemaVersion` 设为 `1`，并为各阶段配置调用 `Scripts/development_commands.py` 的参数数组。CI 从候选源码目录直接执行参数数组。可引用 `{source}`、`{control}`、`{work}`、`{sdk}`、`{evidence}`、`{target}`、`{configuration}`、`{architecture}`、`{ubt_platform}`、`{ubt_architecture}`、`{commit}`、`{lock_sha256}`、`{engine_version}`、`{upstream_commit}`、`{toolchain}`、`{metadata_target}`、`{metadata_payload}` 和 `{checkpoint_payload}`。引擎阶段也能读取对应的大写 `UMF_` 环境变量。原生 Checkpoint 格式负责保留可执行权限和路径重定位资料。

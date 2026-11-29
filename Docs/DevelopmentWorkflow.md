@@ -35,6 +35,8 @@ python Scripts/CI/approve_development.py <PR-number> <reviewed-test-merge-SHA>
 
 The command checks the reviewed SHA against the current PR head and `main`, then records a GitHub deployment request for that commit. GitHub attaches the native checks to the test merge commit. New updates cancel older runs for the same PR. If the test merge SHA changes, request validation for the new candidate. Use **Re-run all jobs** on the existing run to repeat the same candidate. **Run workflow** runs the public checks for the selected ref.
 
+A deployment event schedules Development CI jobs only for the `umf-development-ci` task in the `development-ci-approval` environment. The Actions list can still show a skipped Development CI run for other deployments, including API Pages.
+
 ### Connect The Build Phases
 
 The [Development command configuration](../.github/development-commands.json) sets `schemaVersion` to `1` and maps each phase to an argument array for `Scripts/development_commands.py`. CI executes each array directly from the candidate checkout. Arguments can use `{source}`, `{control}`, `{work}`, `{sdk}`, `{evidence}`, `{target}`, `{configuration}`, `{architecture}`, `{ubt_platform}`, `{ubt_architecture}`, `{commit}`, `{lock_sha256}`, `{engine_version}`, `{upstream_commit}`, `{toolchain}`, `{metadata_target}`, `{metadata_payload}`, and `{checkpoint_payload}`. The engine phases also receive the corresponding upper-case `UMF_` variables. Keep executable permissions and relocation data in the project's checkpoint format.
