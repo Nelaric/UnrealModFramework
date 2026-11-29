@@ -15,6 +15,7 @@ concurrency:
         && github.event.deployment.environment == 'development-ci-approval'
         && github.event.deployment.payload.pull_request
         && format('development-ci-{0}', github.event.deployment.payload.pull_request)
+        || github.event_name == 'deployment' && format('development-ci-deployment-{0}', github.run_id)
         || format('development-ci-{0}', github.ref || github.run_id) }}
   cancel-in-progress: true
 
@@ -33,7 +34,10 @@ env:
 jobs:
   code-quality:
     name: Code Quality
-    if: github.event_name != 'deployment' || github.event.deployment.environment != 'github-pages' || github.event.sender.type != 'Bot'
+    if: >-
+      github.event_name != 'deployment' ||
+      (github.event.deployment.task == 'umf-development-ci' &&
+      github.event.deployment.environment == 'development-ci-approval')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -736,7 +740,10 @@ jobs:
       - game-linux-arm64
       - game-macos-x64
       - game-macos-arm64
-    if: always() && (github.event_name != 'deployment' || github.event.deployment.environment != 'github-pages' || github.event.sender.type != 'Bot')
+    if: >-
+      always() && (github.event_name != 'deployment' ||
+      (github.event.deployment.task == 'umf-development-ci' &&
+      github.event.deployment.environment == 'development-ci-approval'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
