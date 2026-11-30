@@ -35,6 +35,7 @@ internal static class UbtPreparation
 		(string Target, string Platform, string Configuration, string Architecture) variant,
 		string executable,
 		JsonElement blueprintExports,
+		(string Name, string Directory)? blueprintBinding,
 		object reflection,
 		string? clang,
 		int timeout
@@ -72,7 +73,8 @@ internal static class UbtPreparation
 		var owners = scope
 			.RootElement.EnumerateArray()
 			.Where(module =>
-				module.GetProperty("hasMarkers").GetBoolean() || blueprintOwners.Contains(Identifier(module, "name"))
+				module.GetProperty("hasMarkers").GetBoolean()
+				|| (blueprintBinding == null && blueprintOwners.Contains(Identifier(module, "name")))
 			)
 			.ToDictionary(
 				module => Path.GetFullPath(module.GetProperty("sourceDirectory").GetString()!),
@@ -124,6 +126,12 @@ internal static class UbtPreparation
 		input["targetType"] = descriptor.RootElement.GetProperty("target").GetProperty("type").GetString();
 		input["reflection"] = JsonSerializer.SerializeToNode(reflection);
 		input["autoDiscoverModules"] = true;
+		if (blueprintBinding is { } binding)
+		{
+			input["blueprintBindingModule"] = JsonSerializer.SerializeToNode(
+				new { name = binding.Name, sourceDirectory = binding.Directory }
+			);
+		}
 		input["modules"] = JsonSerializer.SerializeToNode(
 			units.Select(pair => new
 			{

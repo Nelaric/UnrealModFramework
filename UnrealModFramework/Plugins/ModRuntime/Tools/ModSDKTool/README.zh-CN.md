@@ -8,6 +8,12 @@ ModSDKTool（MDT）将已解析的导出结果构建为可独立安装的制作 
 
 MHT 负责 C++ 投影，ExportCodeGenerator 负责蓝图导出。MDT 校验各 UBT 目标的 v5 生成清单，生成共享 Runtime 的宿主与制作端插件，通过 UBT 构建制作端插件并发布带哈希的文件清单。
 
+## 游戏开发工作流
+
+在宿主 Editor 点击 **构建 Mod 开发插件**，或使用 `ModSDKTool build-development --engine <UE> --project <游戏.uproject>`。该命令调用 MBT 构建隔离的 Development Editor 和 Game，生成作者插件后在验证用 Game 中安装共享 Runtime 并校验链接。原工程的输出位于 `Saved/ModTools/DevelopmentKit/<pluginName>/<fingerprint>`。同级的 `Result.json` 记录已安装 Runtime 的 Game 工程和当前 Game 链接回执。
+
+`Config/ModSDK.json` 可省略。可覆盖 `pluginName`、`sdkVersion` 和用于保留公开原生身份的 `nativeNamespace`。缺省插件名基于 UE ProjectID 或主 Runtime 模块。SDK 版本缺省为开发版本 `0.0.0`。计划中的游戏版本来自 UE ProjectVersion，契约哈希、ABI 哈希和构建指纹各自记录。指定 SDK 版本时，独立 `build` 继续发布至不可变的版本目录。开发命令采用指纹目录。
+
 ## 构建与命令
 
 ```powershell
@@ -20,11 +26,11 @@ ModSDKTool build
 ModSDKTool inspect --bundle <发布目录>
 ```
 
-在游戏 `.uproject` 所在目录执行 `plan` 或 `build`。先用相同版本的 ModRuntime 工具构建本机 Development Editor 目标和 SDK 要覆盖的 Game 目标。MDT 从 UBT 的记录定位当前 UE 和已经生成的目标，检验它们能否共用一份 SDK。`Config/ModSDK.json` 只填写 `pluginName` 和 `sdkVersion`，格式见[配置 Schema](Protocol/sdk-settings.schema.json)。SDK 发布到 `Intermediate/ModTools/ModSDKTool/<pluginName>/<sdkVersion>`。构建使用系统临时目录，各编译和校验子进程的时限为 30 分钟。诊断写入 stderr，结果 JSON 写入 stdout。
+在游戏 `.uproject` 所在目录执行 `plan` 或 `build`。先用相同版本的 ModRuntime 工具构建本机 Development Editor 目标和 SDK 要覆盖的 Game 目标。MDT 从 UBT 的记录定位当前 UE 和已经生成的目标，检验它们能否共用一份 SDK。可选的 `Config/ModSDK.json` 支持 SDK 身份覆盖，格式见[配置 Schema](Protocol/sdk-settings.schema.json)。指定版本的独立构建发布到 `Intermediate/ModTools/ModSDKTool/<pluginName>/<sdkVersion>`。构建使用系统临时目录，各编译和校验子进程的时限为 30 分钟。诊断写入 stderr，结果 JSON 写入 stdout。
 
 已发布的 SDK 目录不可变。当输入完全相同时，核对全部文件无误后直接复用已有发布包并返回 `UpToDate`；若输入发生变化，则更新 `sdkVersion` 以发布到新目录。发布过程会先在同级独占暂存目录中准备并校验产物，再将其重命名到原先不存在的目标目录，因此失败不会覆盖已有的 SDK。
 
-在启用 `ModRuntime` 的游戏工程中，打开 **工具 → Mod Runtime → 生成 Mod 开发插件**。编辑器使用 ModRuntime 自带的 MDT、MBT 和当前 UE 安装在后台构建，输出日志会显示结果。产物位于游戏工程的 `Saved/ModTools/EditorPlugins/ModDevelopmentSDKEditor`，可安装到 Mod 工程的 `Plugins` 目录。
+从开发套件的 `Plugins` 目录取出两个插件，安装到 Mod 工程的 `Plugins` 目录。
 
 也可以使用 `ModSDKTool build-editor` 为已安装的 Editor 构建独立制作插件。
 
@@ -58,7 +64,7 @@ uint32_t FloatMethod(uint64_t ModContext, uint64_t Object, float Amount, float* 
 
 生成的 Runtime SDK 包含不透明 `USTRUCT` 引用与 `MinimalAPI` 蓝图函数库。标准类型化 UE 节点通过 `ExpandEnumAsExecs` 暴露成功/失败执行分支，无需额外创建空 Editor 模块。函数指针 `static_assert` 会在 UE 编译阶段核对 ABI 兼容性。令牌不开放蓝图编辑，宿主通过 `FromNative` 提供上下文。适配层错误以负数表示，原生状态码则保留为非负的蓝图 `int64` 错误码。
 
-World 作用域的宿主蓝图 API 在契约中记录 `hostBlueprint.callingTableHash`。生成的 C++ SDK 会在首次调用前通过活动的 `UModInstance` 连接原生函数表，并按该哈希获取宿主注册的提供者实例。宿主负责提供授权策略和世界内的实时提供者。
+World 作用域的宿主蓝图 API 在契约中记录 `hostBlueprint.callingTableHash`。生成的 C++ SDK 会在首次调用前通过活动的 `UModInstance` 连接原生函数表，并按该哈希获取宿主注册的提供者实例。原生 `UWorldSubsystem` 的视图携带 `worldSubsystemSignature`，模组可在 C++ 或蓝图中获取其所属 World 的确切实例。宿主的显式注册优先。
 
 MHT 会将全局生命周期声明导出为 `Contract/ModLifecycle.json`，并在 SDK 契约的 `modLifecycle` 字段中记录其摘要。MDT 校验该产物后会生成 `ModInstance.h` 和 `ModInstanceSubSystem.h`，随后调用 UBT 编译作者 SDK 与制作编辑器插件。生成的反射模块保留宿主的 `/Script/ModLoader` 类型路径，由游戏会话负责管理实例并分发生命周期事件。
 
@@ -89,3 +95,13 @@ Plugins/ModDevelopmentSDKEditor/
 Mod 打包时仅收集该 Mod 的私有模块。共享 SDK 在生成的插件中保留为依赖。游戏为每个 Mod 提供独立调用者上下文，在回收一个调用者时保留其他调用者的连接。
 
 `inspect` 校验发布包的清单、宿主版和作者版的共享 Client 源与插件标记。实际游戏链接另有 `host-link.json` 记录。发布方用暂存后的游戏验证 ABI 和两个独立 Mod 的调用，并将结果保存在 SDK 目录外。[运行验证](../../../../../Test/SharedRuntime/README.md)
+
+## 游戏发行
+
+使用 MBT 构建发行 Game，再执行 UE Cook 和 Stage。实际 Cook 生成基础发布的 `AssetRegistry.bin` 后执行下列命令。
+
+```text
+ModSDKTool publish-game-release --bundle <SDK bundle> --link <host-link.json> --registry <AssetRegistry.bin> --stage-project <staged project directory> --kit <new release kit directory>
+```
+
+MDT 校验 Stage 内的宿主镜像及 SDK 契约，从实际容器和基础资源注册表生成发行信息。发行套件包含制作插件、Cook Profile、基础资源注册表和 SDK 契约。发行流程将同一份 `ModRuntimeRelease.json` 放在暂存游戏可执行文件旁，最终安装包应包含这份文件。开发 Game 链接和正式 Cook 的证据分别记录。

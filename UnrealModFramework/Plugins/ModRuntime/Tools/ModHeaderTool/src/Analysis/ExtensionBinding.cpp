@@ -24,7 +24,7 @@ std::string Field(const ExportMacro& Macro, const char* Key)
 	return It == Macro.Fields.end() ? std::string{} : It->Value.Text;
 }
 
-std::string HookSlug(std::string_view Name)
+std::string MemberSlug(std::string_view Name)
 {
 	std::string Result;
 	for (std::size_t Index = 0; Index < Name.size(); ++Index)
@@ -354,7 +354,7 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
 			return;
 		}
 		const auto Prefix = "hook/" + Identity.Id + "/";
-		Entry.Id = Prefix + HookSlug(Entry.Name);
+		Entry.Id = Prefix + MemberSlug(Entry.Name);
 		Entry.Permission = Entry.Id;
 		const auto Names = std::ranges::find(Entry.Macro.Fields, "CompatibleNames", &MetadataField::Name);
 		if (Names != Entry.Macro.Fields.end())
@@ -363,7 +363,7 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
 			{
 				Extension Alias = Entry;
 				Alias.Name = OldName.Text;
-				Alias.Id = Prefix + HookSlug(Alias.Name);
+				Alias.Id = Prefix + MemberSlug(Alias.Name);
 				Alias.Permission = Alias.Id;
 				Alias.DispatchId = Entry.Id;
 				Alias.DefinitionUsr.clear();
@@ -374,6 +374,10 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
 	else
 	{
 		Entry.Id = Field(Entry.Macro, "ExportId");
+		if (Entry.Id.empty())
+		{
+			Entry.Id = "event/" + Identity.Id + "/" + MemberSlug(Entry.Name);
+		}
 		Entry.Permission = Field(Entry.Macro, "Permission");
 		BindEvent(Model, Clang, Source, Member, Entry);
 		BindEventHostMember(Clang, Member, Entry);

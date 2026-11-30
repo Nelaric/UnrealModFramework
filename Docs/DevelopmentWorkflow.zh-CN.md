@@ -70,6 +70,8 @@ Quality 提供目前用于合并的 PR 和提交命名、格式与文本、API �
 
 ## 本地构建
 
+游戏工程可执行 `ModSDKTool build-development --engine <UE> --project <游戏.uproject>`，复用 Editor 中的隔离开发构建。以下携带确切提交身份的命令供仓库 CI 和跨目标构建使用。 [零配置工程与本地 MBT 命令](../Test/ZeroConfigHost/README.md)
+
 运行一次 [Setup](../README.zh-CN.md#构建开发宿主)准备四个工具和 libclang。使用完整的 Windows UE 5.6.1 安装，或对应的 UMFCI Editor 和 Game SDK。将 `$revision` 设为构建这两个目标所用的完整 UE 上游提交。使用 UMFCI SDK 时，从包清单中读取 `epic_upstream_commit`。
 
 ```powershell

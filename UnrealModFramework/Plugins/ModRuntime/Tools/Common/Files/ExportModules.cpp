@@ -168,7 +168,9 @@ std::set<std::string> ExportModules::RulesFiles() const
 	return Rules;
 }
 
-ExportModules ExportModules::Discover(const fs::path& Project)
+namespace
+{
+ExportModules DiscoverModules(const fs::path& Project, bool bIncludeExcluded)
 {
 	const auto ConfigFile = fs::path(Project).replace_extension(".modexport");
 	const auto Root = Project.parent_path();
@@ -196,7 +198,7 @@ ExportModules ExportModules::Discover(const fs::path& Project)
 			{
 				const auto Name = Rules.stem().stem();
 				const auto Folded = PathName::LowercaseName(Name);
-				if (GlobalExclusions.contains(Folded) || LocalExclusions.contains(Folded))
+				if (!bIncludeExcluded && (GlobalExclusions.contains(Folded) || LocalExclusions.contains(Folded)))
 				{
 					continue;
 				}
@@ -219,5 +221,16 @@ ExportModules ExportModules::Discover(const fs::path& Project)
 	{
 		throw std::runtime_error(Path::PathToUtf8(ConfigFile) + ": " + Error.what());
 	}
+}
+} // namespace
+
+ExportModules ExportModules::Discover(const fs::path& Project)
+{
+	return DiscoverModules(Project, false);
+}
+
+ExportModules ExportModules::DiscoverBuildRules(const fs::path& Project)
+{
+	return DiscoverModules(Project, true);
 }
 } // namespace Mod::Tools

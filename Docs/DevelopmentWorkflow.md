@@ -70,6 +70,8 @@ Quality provides the current required checks for PR and commit naming, format an
 
 ## Build locally
 
+For a game project, run `ModSDKTool build-development --engine <UE> --project <game.uproject>` to use the same isolated build as the Editor. The commands below take pinned commit identities for repository CI and cross-target builds. [Template project and local MBT commands](../Test/ZeroConfigHost/README.md)
+
 Run [Setup](../README.md#build-the-development-host) once to build the native tools and prepare libclang. Use a full Windows UE 5.6.1 installation or the corresponding UMFCI Editor and Game SDKs. Set `$revision` to the full upstream UE commit used to build both targets. For a UMFCI SDK, read `epic_upstream_commit` from the package manifest.
 
 ```powershell

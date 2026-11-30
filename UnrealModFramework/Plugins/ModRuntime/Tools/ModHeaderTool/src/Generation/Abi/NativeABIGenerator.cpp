@@ -34,7 +34,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
                                         const std::string& ContractHash, const std::string& ProjectionHash,
                                         const Json& Lifecycle, const std::string& ErrorHeader)
 {
-	const std::string Game = Model.Input.ProjectName;
+	const std::string& Game = Model.Input.NativeNamespace;
 	const std::string Prefix = "UMF_" + Game;
 	const std::string Macro = "UE_UMF_" + NativeCode::Upper(Game);
 	const std::string ClientOwner = Game + "ModClient";
@@ -516,7 +516,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	}
 	for (const auto& [Name, Type] : Model.Types)
 	{
-		if (Type.bFullView || !Type.BlueprintClass.empty())
+		if (Type.bFullView || !Type.BlueprintClass.empty() || (Type.bWorldSubsystem && !Type.APIs.empty()))
 		{
 			ViewTypes.insert(Name);
 		}
@@ -540,6 +540,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		if (Type.bFullView)
 		{
 			Entry["view"] = "Full";
+		}
+		if (Type.bWorldSubsystem && !Type.APIs.empty() && !Lifecycle.is_null())
+		{
+			Entry["worldSubsystemSignature"] = Type.Signature;
 		}
 		SdkTypes.push_back(std::move(Entry));
 	}
@@ -680,10 +684,9 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Json Sdk{{"format", "UMF.SdkContract"},
 	         {"schemaVersion", 3},
 	         {"adapterABI", "ContextHandlesV1"},
-	         {"status",
-	          bExtensionsOnly || (Unsupported.empty() && !ViewTypes.empty() && ((bGetter && bMethod) || bTypedMethod))
-	              ? "Complete"
-	              : "Unsupported"},
+	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
+	                        ? "Complete"
+	                        : "Unsupported"},
 	         {"unresolvedTypeCount", 0},
 	         {"contractHash", ContractHash},
 	         {"projectionHash", ProjectionHash},
@@ -701,7 +704,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	{
 		Sdk["modLifecycle"] = Lifecycle;
 	}
-	Files["Contract/" + Game + ".sdkcontract.json"] = Sdk.dump(2) + "\n";
+	Files["Contract/" + Model.Input.ProjectName + ".sdkcontract.json"] = Sdk.dump(2) + "\n";
 	return {{"nativeABIHash", ABIHash},
 	        {"requiredSymbols", Required},
 	        {"clientOwnerModule", ClientOwner},

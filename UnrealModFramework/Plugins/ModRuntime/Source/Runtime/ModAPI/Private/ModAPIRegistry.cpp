@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/ObjectKey.h"
 
@@ -690,6 +691,23 @@ TModResult<FObjectBinding> FRegistry::BindProvider(FName Service, FName TypeId, 
 			auto Calls = BindBlueprintCalls(**Type, *Binding.State->Object->GetClass());
 			return Calls.IsSuccess() ? TModResult<FObjectBinding>::Success(MoveTemp(Binding))
 			                         : TModResult<FObjectBinding>::Failure(Calls.GetError());
+		}
+	}
+	if (Service.IsNone() && TargetScope->Kind == EScope::World && (*Type)->Descriptor.Scope == EScope::World)
+	{
+		UWorld* World = TargetScope->World.Get();
+		UClass* Class = (*Type)->Descriptor.Class;
+		if (World && Class && Class->IsChildOf(UWorldSubsystem::StaticClass()))
+		{
+			// The collection resolves the exact class in this World.
+			if (auto* Subsystem = World->GetSubsystemBase(Class))
+			{
+				FObjectBinding Binding;
+				Binding.State = MakeBinding(State, Caller.State, TargetScope, *Type, Subsystem);
+				const EError Error = CheckBinding(Binding.State);
+				return Error == EError::None ? TModResult<FObjectBinding>::Success(MoveTemp(Binding))
+				                             : TModResult<FObjectBinding>::Failure(Error);
+			}
 		}
 	}
 	return TModResult<FObjectBinding>::Failure(EError::NotRegistered);

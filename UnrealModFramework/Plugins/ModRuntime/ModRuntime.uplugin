@@ -9,6 +9,20 @@
 	"IsBetaVersion": true,
 	"Installed": false,
 	"EnabledByDefault": false,
+	"PreBuildSteps": {
+		"Win64": [
+			"if not \"$(ProjectFile)\"==\"\" call \"$(PluginDir)\\Tools\\RunHostTool.bat\" guard \"$(ProjectFile)\""
+		],
+		"Linux": [
+			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\"; fi"
+		],
+		"LinuxArm64": [
+			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\"; fi"
+		],
+		"Mac": [
+			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\"; fi"
+		]
+	},
 	"Modules": [
 		{
 			"Name": "HAL",
@@ -32,7 +46,7 @@
 		},
 		{
 			"Name": "BlueprintIntegration",
-			"Type": "Editor",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit"
 		},
 		{

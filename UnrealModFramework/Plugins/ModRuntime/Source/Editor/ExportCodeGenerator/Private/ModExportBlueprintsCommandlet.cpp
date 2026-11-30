@@ -205,7 +205,8 @@ bool WriteExtension(const FExportedExtension& Entry, UBlueprint& Blueprint, TSet
 }
 
 bool WriteType(const FAssetData& Data, IAssetRegistry& Registry, TSet<FGuid>& Ids, TSet<FName>& Seen,
-               TSet<FString>& Files, TArray<TSharedPtr<FJsonValue>>& Output)
+               TSet<FString>& Files, TArray<TSharedPtr<FJsonValue>>& Output, const TSet<FName>* ExportModules,
+               const TSet<FName>* SelectedPlugins)
 {
 	const FString Asset = Data.GetObjectPathString();
 	auto* Blueprint = Cast<UBlueprint>(Data.GetAsset());
@@ -219,11 +220,15 @@ bool WriteType(const FAssetData& Data, IAssetRegistry& Registry, TSet<FGuid>& Id
 	{
 		return true;
 	}
-	const FName Owner = Mod::ExportCodeGenerator::ResolveExportOwner(*Blueprint, Identity.Module);
+	const FName Owner = Mod::ExportCodeGenerator::ResolveExportOwner(*Blueprint, Identity.Module, SelectedPlugins);
 	if (Owner.IsNone())
 	{
 		UE_LOG(LogTemp, Error, TEXT("%s: Select a runtime module in the Blueprint export declarations."), *Asset);
 		return false;
+	}
+	if (ExportModules && !ExportModules->Contains(Owner))
+	{
+		return true;
 	}
 	if (Identity.TypeId.IsEmpty())
 	{
@@ -321,9 +326,42 @@ int32 UModExportBlueprintsCommandlet::Main(const FString& Params)
 	TSet<FName> Seen;
 	TSet<FString> Files;
 	TArray<TSharedPtr<FJsonValue>> ExportedTypes;
-	for (const FAssetData& Asset : Mod::ExportCodeGenerator::FindExportCandidates(Registry))
+	TSet<FName> ExportModules, SelectedPlugins;
+	FString ScopePath;
+	const bool bHasScope = FParse::Value(*Params, TEXT("ExportScope="), ScopePath);
+	if (bHasScope)
 	{
-		if (!WriteType(Asset, Registry, Ids, Seen, Files, ExportedTypes))
+		TSharedPtr<FJsonObject> Scope;
+		const auto ReadNames = [&](const TCHAR* Field, TSet<FName>& Names)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+			if (!Scope->TryGetArrayField(Field, Values))
+			{
+				return false;
+			}
+			for (const auto& Value : *Values)
+			{
+				FString Name;
+				if (!Value || !Value->TryGetString(Name) || FName(*Name).IsNone())
+				{
+					return false;
+				}
+				Names.Add(FName(*Name));
+			}
+			return true;
+		};
+		if (!FFileHelper::LoadFileToString(Text, *ScopePath) ||
+		    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Scope) || !Scope ||
+		    !ReadNames(TEXT("modules"), ExportModules) || !ReadNames(TEXT("plugins"), SelectedPlugins))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Could not read the selected Mod export scope from '%s'."), *ScopePath);
+			return 1;
+		}
+	}
+	const auto* Plugins = bHasScope ? &SelectedPlugins : nullptr;
+	for (const FAssetData& Asset : Mod::ExportCodeGenerator::FindExportCandidates(Registry, Plugins))
+	{
+		if (!WriteType(Asset, Registry, Ids, Seen, Files, ExportedTypes, bHasScope ? &ExportModules : nullptr, Plugins))
 		{
 			return 1;
 		}

@@ -11,6 +11,7 @@
 #include "ModSDKTool/src/Manifest/SdkInputs.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -86,7 +87,7 @@ std::vector<fs::path> FindTargetRecords(const fs::path& Directory)
 	return Records;
 }
 
-fs::path FindModBuildTool(const fs::path& ProjectRoot)
+fs::path LocateBuildTool(const fs::path& ProjectRoot)
 {
 	const fs::path Tools = Mod::BuildTool::Executable::ExecutablePath().parent_path();
 	for (const fs::path& Candidate : {Tools / BuildToolName, Tools.parent_path() / "ModBuildTool" / BuildToolName,
@@ -100,7 +101,7 @@ fs::path FindModBuildTool(const fs::path& ProjectRoot)
 	throw std::runtime_error("Cannot find ModBuildTool beside ModSDKTool or in the game's ModRuntime plugin.");
 }
 
-void ReadTargetRecords(SdkRequest& Request)
+void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 {
 	const fs::path Intermediate = Request.Project.parent_path() / "Intermediate/ModTools/ModHeaderTool";
 	const fs::path HostTargets = Path::FileSystemPath(Intermediate / "HostTargets");
@@ -110,9 +111,21 @@ void ReadTargetRecords(SdkRequest& Request)
 	fs::path Engine;
 	for (const fs::path& Record : FindTargetRecords(HostTargets))
 	{
+		const auto Directory = Record.parent_path();
+		const auto Variant = Directory.lexically_relative(HostTargets);
+		if (!Profiles.is_null())
+		{
+			const fs::path Profile = fs::path(JsonDocument::Text(Profiles, "platform")) /
+			                         JsonDocument::Text(Profiles, "configuration") /
+			                         JsonDocument::Text(Profiles, "architecture");
+			if (Variant != fs::path(JsonDocument::Text(Profiles, "editor")) / Profile &&
+			    Variant != fs::path(JsonDocument::Text(Profiles, "game")) / Profile)
+			{
+				continue;
+			}
+		}
 		const Json Watch = JsonDocument::ReadJson(Record);
 		JsonDocument::RequireFormat(Watch, "UMF.ModHostContextSet", {1});
-		const auto Directory = Record.parent_path();
 		if (!PathRelations::SamePath(Path::ResolvePath(Directory, JsonDocument::Text(Watch, "project")),
 		                             Request.Project))
 		{
@@ -133,7 +146,6 @@ void ReadTargetRecords(SdkRequest& Request)
 		const std::string Platform = JsonDocument::Text(Batch, "platform");
 		const std::string Configuration = JsonDocument::Text(Batch, "configuration");
 		const std::string Architecture = JsonDocument::Text(Batch, "architecture");
-		const auto Variant = Directory.lexically_relative(HostTargets);
 		const auto Expected = Generated / Variant / Path::PathFromUtf8(ProjectName + ".generated-artifacts.json");
 		if (!PathRelations::SamePath(fs::canonical(Path::FileSystemPath(Expected)), Manifest) ||
 		    Path::PathToUtf8(Variant) != Name + "/" + Platform + "/" + Configuration + "/" + Architecture)
@@ -153,7 +165,8 @@ void ReadTargetRecords(SdkRequest& Request)
 			continue;
 		}
 		const auto Descriptor = Directory / "Target.json";
-		if (JsonDocument::ReadJson(Descriptor).at("target").at("type") != "Editor")
+		const auto Rules = JsonDocument::ReadJson(Descriptor);
+		if (Rules.at("target").at("type") != "Editor")
 		{
 			continue;
 		}
@@ -162,6 +175,7 @@ void ReadTargetRecords(SdkRequest& Request)
 		if (Engine.empty())
 		{
 			Engine = Candidate;
+			Request.Document["game"] = Rules.value("game", Json::object());
 			Request.ContractFile =
 			    Path::ResolveGeneratedPath(Manifest.parent_path(), "Contract/" + ProjectName + ".sdkcontract.json");
 		}
@@ -173,6 +187,10 @@ void ReadTargetRecords(SdkRequest& Request)
 	if (Engine.empty())
 	{
 		throw std::runtime_error("Build the game's native Development Editor target to generate the SDK inputs.");
+	}
+	if (!Profiles.is_null() && Targets.size() != 2)
+	{
+		throw std::runtime_error("The development build requires matching Editor and Game generations.");
 	}
 
 	Request.AutomationTool = Engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll";
@@ -188,19 +206,62 @@ void ReadTargetRecords(SdkRequest& Request)
 	                              {"buildId", BuildId}};
 	Request.Document["targets"] = std::move(Targets);
 }
+
+std::string DefaultPluginName(SdkRequest& Request)
+{
+	auto& Game = Request.Document.at("game");
+	std::string ProjectId = Game.value("projectId", "");
+	std::erase_if(ProjectId, [](char Character) { return Character == '-' || Character == '{' || Character == '}'; });
+	if (ProjectId.size() == 32 && ProjectId.find_first_not_of("0123456789abcdefABCDEF") == ProjectId.npos &&
+	    ProjectId != std::string(32, '0'))
+	{
+		std::ranges::transform(ProjectId, ProjectId.begin(),
+		                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+		Game["projectId"] = ProjectId;
+		return "GameModSDK_" + ProjectId;
+	}
+	const Json Project = JsonDocument::ReadJson(Request.Project);
+	for (const auto& Module : Project.value("Modules", Json::array()))
+	{
+		if (Module.value("Type", "") == "Runtime")
+		{
+			const auto Name = JsonDocument::Text(Module, "Name");
+			Game["primaryModule"] = Name;
+			return Name + "ModSDK";
+		}
+	}
+	return Path::PathToUtf8(Request.Project.stem()) + "ModSDK";
+}
 } // namespace
 
-void SdkProject::Resolve(const fs::path& Directory, SdkRequest& Request)
+void SdkProject::Resolve(const fs::path& Directory, const Json& Profiles, SdkRequest& Request)
 {
 	Request.Project = FindProject(Directory);
 	Request.File = Request.Project.parent_path() / "Config" / "ModSDK.json";
-	Request.Document = JsonDocument::ReadJson(Request.File);
-	if (!Request.Document.is_object() || Request.Document.size() != 2 || !Request.Document.contains("pluginName") ||
-	    !Request.Document.contains("sdkVersion"))
+	Request.Document =
+	    fs::exists(Path::FileSystemPath(Request.File)) ? JsonDocument::ReadJson(Request.File) : Json::object();
+	if (!Request.Document.is_object() ||
+	    std::ranges::any_of(
+	        Request.Document.items(), [](const auto& Entry)
+	        { return Entry.key() != "pluginName" && Entry.key() != "sdkVersion" && Entry.key() != "nativeNamespace"; }))
 	{
-		throw std::runtime_error("Config/ModSDK.json requires pluginName and sdkVersion.");
+		throw std::runtime_error("Config/ModSDK.json accepts pluginName, sdkVersion and nativeNamespace.");
 	}
-	ReadTargetRecords(Request);
-	Request.Mbt = FindModBuildTool(Request.Project.parent_path());
+	ReadTargetRecords(Request, Profiles);
+	if (!Request.Document.contains("pluginName"))
+	{
+		Request.Document["pluginName"] = DefaultPluginName(Request);
+	}
+	if (!Request.Document.contains("sdkVersion"))
+	{
+		Request.bDevelopment = true;
+		Request.Document["sdkVersion"] = "0.0.0";
+	}
+	Request.Mbt = FindBuildTool(Request.Project.parent_path());
+}
+
+fs::path SdkProject::FindBuildTool(const fs::path& ProjectRoot)
+{
+	return LocateBuildTool(ProjectRoot);
 }
 } // namespace Mod::SdkTool

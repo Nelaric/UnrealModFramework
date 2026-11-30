@@ -96,6 +96,8 @@ def verify_module_selection(root, mht, mbt):
     check(["Game", "GameEditor"])
     write_json(descriptor, {"Plugins": ["Combat"], "ExcludeModules": ["GameEditor", "combateditor"]})
     check(["Game", "CombatAPI"])
+    build_rules = json.loads(run([mht, "discover-build-rules", project], capture_output=True).stdout)
+    assert {item["name"] for item in build_rules if item["hasMarkers"]} == {"CombatAPI", "GameEditor"}, build_rules
     write_json(descriptor, {"Plugins": ["Plugins/Features/Combat/Combat.uplugin"], "ExcludeModules": ["Game"]})
     check(["GameEditor", "CombatAPI", "CombatEditor"])
     selection = {
@@ -809,6 +811,14 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         verify_hook_marker(header, source, flags, args, project, options, request)
         verify_hook_stages(header, source, flags, args, project, options, request, generated)
         header.write_text(declaration.replace("MOD_EXPORT_HOOK()", "MOD_EXPORT_HOOK(NoOn)"), encoding="utf-8")
+        settings = Path(project).parent / "Config/ModSDK.json"
+        settings.parent.mkdir(exist_ok=True)
+        write_json(settings, {"nativeNamespace": "PublishedNative"})
+        run([args.mht, "generate", request])
+        sdk = json.loads(contract_file.read_bytes())
+        assert sdk["connectionDescriptor"] == "Contract/PublishedNative.clientabi.json", sdk
+        assert (generated / "Client/PublishedNativeModClient/PublishedNativeModClient.modclient.cpp").is_file()
+        settings.unlink()
         run([args.mht, "generate", request])
         (original_contract,) = json.loads(contract_file.read_bytes())["extensions"]
     header.write_text(

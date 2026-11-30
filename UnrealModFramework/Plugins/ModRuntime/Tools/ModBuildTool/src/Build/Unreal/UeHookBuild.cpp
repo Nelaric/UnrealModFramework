@@ -10,15 +10,19 @@
 #include "Common/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Common/Process/ProcessEnvironment.h"
+#include "ModBuildTool/src/Binary/BinaryInspector.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/OwnedStage.h"
 #include "ModBuildTool/src/Build/Unreal/MetadataBundle.h"
 #include "ModBuildTool/src/Build/Unreal/UeBuildAdapter.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookActions.h"
 #include "ModBuildTool/src/Build/Unreal/UeInvocation.h"
+#include "ModBuildTool/src/Build/Unreal/UeTargetReceipt.h"
 
 #include <filesystem>
 #include <initializer_list>
+#include <iostream>
+#include <cctype>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -32,6 +36,57 @@ namespace Mod::BuildTool
 namespace
 {
 constexpr std::string_view UbtEntry = "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
+
+void ConfigureHostTools(std::map<std::string, std::string>& Environment)
+{
+	const auto Bin = Executable::ExecutablePath().parent_path();
+#ifdef _WIN32
+	constexpr auto Suffix = ".exe";
+	constexpr auto ReceiptPlatform = "Windows";
+#elif defined(__APPLE__)
+	constexpr auto Suffix = "";
+	constexpr auto ReceiptPlatform = "Darwin";
+#else
+	constexpr auto Suffix = "";
+	constexpr auto ReceiptPlatform = "Linux";
+#endif
+#if defined(_M_ARM64) || defined(__aarch64__)
+	constexpr auto HostArch = "arm64";
+#else
+	constexpr auto HostArch = "x64";
+#endif
+	for (const auto& [Variable, Tool] : {std::pair{"UMF_MHT_EXECUTABLE", "ModHeaderTool"},
+	                                     std::pair{"UMF_MOD_SOURCE_TOOL_EXECUTABLE", "ModSourceTool"}})
+	{
+		if (Environment.contains(Variable))
+		{
+			continue;
+		}
+		const auto Name = std::string(Tool) + Suffix;
+		for (const auto& Executable : {Bin / Name, Bin.parent_path() / Tool / Name})
+		{
+			if (fs::is_regular_file(Path::FileSystemPath(Executable)))
+			{
+				Environment.emplace(Variable, Path::PathToUtf8(Executable));
+				break;
+			}
+		}
+	}
+	const auto Receipt = Bin.parent_path() / (std::string("libclang-") + ReceiptPlatform + "-" + HostArch + ".path");
+	if (!Environment.contains("UMF_MHT_LIBCLANG") && fs::is_regular_file(Path::FileSystemPath(Receipt)))
+	{
+		auto Relative = File::ReadFile(Receipt);
+		while (!Relative.empty() && std::isspace(static_cast<unsigned char>(Relative.back())))
+		{
+			Relative.pop_back();
+		}
+		const auto Library = Path::ResolvePath(Receipt.parent_path(), Relative);
+		if (fs::is_regular_file(Path::FileSystemPath(Library)))
+		{
+			Environment.emplace("UMF_MHT_LIBCLANG", Path::PathToUtf8(Library));
+		}
+	}
+}
 
 struct HookSnapshot
 {
@@ -161,6 +216,8 @@ struct UbtTarget
 		}
 		fs::create_directories(Path::FileSystemPath(Work));
 		Environment["UMF_MBT_EXECUTABLE"] = Path::PathToUtf8(Executable::ExecutablePath());
+		Environment["UMF_MBT_ACTION_EXPORT"] = Path::PathToUtf8(Project);
+		ConfigureHostTools(Environment);
 		Environment["UMF_NATIVE_TOOLS_READY"] = "1";
 		Environment.erase("UMF_METADATA_INPUTS");
 #ifdef _WIN32
@@ -270,6 +327,7 @@ void UeHookBuild::Run(const UeHookTarget& Target)
 	const auto Inputs = Ubt.HostTarget / "Metadata";
 	MetadataBundle::Consume(Target, Inputs);
 	Ubt.Environment["UMF_METADATA_INPUTS"] = Path::PathToUtf8(Inputs);
+	UeBuildAdapter::RefreshUeWatches(Ubt.HostTarget / "watch.json");
 
 	const auto Game = Path::PathToUtf8(Ubt.Project.stem());
 	const auto StagePath = Ubt.Work / (".mbt-stage-" + TemporaryName::UniqueSuffix());
@@ -288,6 +346,42 @@ void UeHookBuild::Run(const UeHookTarget& Target)
 	Ubt.Run(Export, "action export");
 	const auto Generated = fs::canonical(Path::FileSystemPath(Ubt.ModTools / "ModHeaderTool/Generated" / Ubt.Variant));
 	const auto Sources = ReadHookSources(Generated, Game, Target);
+	if (fs::is_regular_file(Path::FileSystemPath(Receipt)))
+	{
+		bool bInvalidated = false;
+		const auto Previous = ContextDocument::ReadJson(Receipt);
+		for (const auto& [Name, Entry] : Previous.items())
+		{
+			const auto Source = Path::ResolvePath(Ubt.Project.parent_path(), Name);
+			const auto Current = Sources.Sources.find(Source);
+			if (Current != Sources.Sources.end() &&
+			    Current->second.GeneratedHash == ContextDocument::Text(Entry, "generatedHash"))
+			{
+				continue;
+			}
+			const auto Object = Path::ResolvePath(Ubt.Project.parent_path(), ContextDocument::Text(Entry, "object"));
+			if (!fs::is_regular_file(Path::FileSystemPath(Object)) ||
+			    Hash::HashFile(Object) != ContextDocument::Text(Entry, "objectHash"))
+			{
+				continue;
+			}
+			const auto Relative = Object.lexically_relative(Ubt.Project.parent_path());
+			if (Relative.empty() || *Relative.begin() == ".." ||
+			    std::find(Relative.begin(), Relative.end(), "Intermediate") == Relative.end() ||
+			    (Object.extension() != ".obj" && Object.extension() != ".o"))
+			{
+				throw std::runtime_error("A former Hook object is outside the project build products. "
+				                         "Rebuild that target to clear its former Hook source.");
+			}
+			bInvalidated |= fs::remove(Path::FileSystemPath(Object));
+		}
+		if (bInvalidated)
+		{
+			std::cerr << "ModBuildTool: refreshing compile actions for changed or removed Hook sources.\n";
+			fs::remove(Path::FileSystemPath(ActionsFile));
+			Ubt.Run(Export, "refresh stale Hook actions");
+		}
+	}
 	auto Graph = ContextDocument::ReadJson(ActionsFile);
 	auto Objects = UeHookActions::Prepare(Graph, Sources.Sources, Stage.Path);
 	ReuseObjects(Objects, Sources.Sources, Receipt);
@@ -306,7 +400,7 @@ void UeHookBuild::Run(const UeHookTarget& Target)
 	{
 		const auto Contexts = Ubt.HostTarget / "watch.json";
 		const auto Link = UeBuildAdapter::FinalizeUeTarget(Contexts, UeInvocation::Receipt(Ubt.Project, Target));
-		if (!Link.is_object() || Link.at("binaries").empty())
+		if (!Link.is_object() || (!Sources.Sources.empty() && Link.at("binaries").empty()))
 		{
 			throw std::runtime_error("The UBT build did not verify a linked UMF host binding.");
 		}
@@ -345,6 +439,7 @@ void UeHookBuild::ExportGameActions(const UeHookTarget& Target, const fs::path& 
 	}
 	else
 	{
+		UeBuildAdapter::RefreshUeWatches(Ubt.HostTarget / "watch.json");
 		const auto Inputs = Ubt.HostTarget / "Metadata";
 		if (!fs::is_regular_file(Path::FileSystemPath(Inputs / "bundle.sha256")))
 		{
@@ -408,5 +503,56 @@ void UeHookBuild::ExecuteGameActions(const UeHookTarget& Target, const fs::path&
 	{
 		Ubt.Execute(Graph);
 	}
+}
+
+Json UeHookBuild::VerifyGameRuntime(const UeHookTarget& Target, const std::string& Module)
+{
+	UbtTarget Ubt(Target);
+	const BuildLock Lock(Ubt.Work / ".build", ".lock");
+	Json Modules;
+	auto Export = Ubt.ExportArguments(Modules);
+	const auto Output = Ubt.Work / "RuntimeGraph.json";
+	Export.emplace_back("-Mode=JsonExport");
+	Export.push_back("-OutputFile=" + Path::PathToUtf8(Output));
+	Ubt.Run(Export, "query SDK Runtime binary ownership");
+	const auto Graph = ContextDocument::ReadJson(Output);
+	const auto ReceiptPath = UeInvocation::Receipt(Ubt.Project, Target);
+	const auto Receipt = ContextDocument::ReadJson(ReceiptPath);
+	if (Receipt.at("TargetType") != "Game")
+	{
+		throw std::runtime_error("SDK Runtime verification requires the UE Game receipt.");
+	}
+	for (const auto& Binary : Graph.at("Binaries"))
+	{
+		const auto& Owners = Binary.at("Modules");
+		if (std::find(Owners.begin(), Owners.end(), Module) == Owners.end())
+		{
+			continue;
+		}
+		const auto Image = Path::ResolvePath({}, ContextDocument::Text(Binary, "File"));
+		for (const auto& Product : Receipt.at("BuildProducts"))
+		{
+			if (UeTargetReceipt::UeProductPath(Ubt.Project.parent_path(), ContextDocument::Text(Product, "Path")) !=
+			    Image)
+			{
+				continue;
+			}
+			const auto Kind = ContextDocument::Text(Product, "Type");
+			BinaryInspector::ValidateHostBinary(Image, Target.Platform, Target.Architecture, Kind);
+			const auto Link = ContextDocument::ReadJson(Ubt.HostTarget / "host-link.json");
+			if (Link.at("ueTargetReceipt").at("contentHash") != Hash::HashFile(ReceiptPath))
+			{
+				throw std::runtime_error("The Runtime image belongs to another UE target build.");
+			}
+			return {{"module", Module},
+			        {"project", Path::PathToUtf8(Ubt.Project)},
+			        {"linkReceipt", Path::PathToUtf8(Ubt.HostTarget / "host-link.json")},
+			        {"image", Path::PathToUtf8(Image.filename())},
+			        {"kind", Kind},
+			        {"imageSha256", Hash::HashFile(Image)},
+			        {"link", Link}};
+		}
+	}
+	throw std::runtime_error("The UBT Game target receipt does not own SDK Runtime module " + Module + ".");
 }
 } // namespace Mod::BuildTool

@@ -101,17 +101,29 @@ def check_bundle(mdt, root):
     bundle = root / "bundle"
     contract = bundle / "Contract/SdkContract.json"
     write_json(contract, {"format": "UMF.SdkContract", "schemaVersion": 2})
+    relative = Path("Plugins", *["precompiled-module-" + str(index) * 30 for index in range(5)], "Artifact.obj")
+    deep = bundle / relative
+    if os.name == "nt":
+        deep = Path("\\\\?\\" + str(deep.absolute()))
+    deep.parent.mkdir(parents=True)
+    deep.write_bytes(b"UE intermediate file")
     manifest = {
         "format": "UMF.ModSdkBundle", "schemaVersion": 2, "sdkVersion": "1.0.0",
         "inputFingerprint": "f" * 64, "capabilities": {},
-        "files": [{"path": contract.relative_to(bundle).as_posix(), "contentHash": file_sha(contract)}],
+        "files": [{"path": contract.relative_to(bundle).as_posix(), "contentHash": file_sha(contract)},
+                  {"path": relative.as_posix(), "contentHash": file_sha(deep)}],
     }
-    write_json(bundle / "Manifest.json", manifest)
-    inspection = command(mdt, "inspect", "--bundle", bundle)
-    require(inspection["valid"] and inspection["inputFingerprint"] == manifest["inputFingerprint"],
-            "SDK inspection did not confirm the bundle inventory")
-    write_json(contract, read_json(contract) | {"tampered": True})
-    command(mdt, "inspect", "--bundle", bundle, error="Bundle hash mismatch")
+    try:
+        write_json(bundle / "Manifest.json", manifest)
+        inspection = command(mdt, "inspect", "--bundle", bundle)
+        require(inspection["valid"] and inspection["inputFingerprint"] == manifest["inputFingerprint"],
+                "SDK inspection did not confirm the bundle inventory")
+        write_json(contract, read_json(contract) | {"tampered": True})
+        command(mdt, "inspect", "--bundle", bundle, error="Bundle hash mismatch")
+    finally:
+        deep.unlink()
+        for directory in deep.parents[:len(relative.parts) - 1]:
+            directory.rmdir()
 
 
 def editor_image(host, arm64):
@@ -219,7 +231,24 @@ def main():
                 "The SDK output must follow the project convention")
         original = read_json(settings)
         write_json(settings, original | {"timeoutSeconds": 1})
-        command(mdt, "plan", cwd=root, error="Config/ModSDK.json requires pluginName and sdkVersion")
+        command(mdt, "plan", cwd=root, error="Config/ModSDK.json accepts pluginName")
+        write_json(settings, original | {"nativeNamespace": "Changed"})
+        command(mdt, "plan", cwd=root, error="changed the native namespace")
+        settings.unlink()
+        editor_record = (root / "Intermediate/ModTools/ModHeaderTool/HostTargets/ExampleEditor" /
+                         first["editor"]["platform"] / "Development" / first["editor"]["architecture"] / "Target.json")
+        write_json(editor_record, read_json(editor_record) |
+                   {"game": {"projectId": "{9DF3B053-91E5-4F56-89DF-2C7A161ED326}", "version": "3.4.5"}})
+        defaults = command(mdt, "plan", cwd=root)
+        require(defaults == command(mdt, "plan", cwd=root) and defaults["sdkVersion"] == "0.0.0"
+                and defaults["game"]["version"] == "3.4.5" and defaults["development"]
+                and defaults["pluginName"] == "GameModSDK_9df3b05391e54f5689df2c7a161ed326"
+                and Path(defaults["outputDirectory"]).name == defaults["inputFingerprint"],
+                "A missing SDK config must yield a stable plugin name and fingerprint-addressed output")
+        write_json(settings, {"pluginName": "CustomSdk"})
+        override = command(mdt, "plan", cwd=root)
+        require(override["pluginName"] == "CustomSdk" and override["development"],
+                "The explicit name should override the default without requiring a release version")
         write_json(settings, original)
         contract_file = source / "Contract/Example.sdkcontract.json"
         contract_text = contract_file.read_bytes()

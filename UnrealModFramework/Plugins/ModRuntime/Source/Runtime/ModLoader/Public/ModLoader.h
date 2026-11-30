@@ -271,6 +271,8 @@ public:
 	}
 
 public:
+	/// Resolves the staged base release and existing game configuration.
+	static bool ReadBaseReleasePolicy(FLoadPolicy& Policy, FString& OutError);
 	virtual TSharedPtr<const FMountedPackage> PinMountedPackage(const FString& ModId) = 0;
 	virtual TArray<FLoadResult> GetStartupResults() const = 0;
 	virtual TSharedRef<const FPackageSessionLease> PinPackageSession() = 0;

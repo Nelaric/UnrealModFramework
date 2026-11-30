@@ -4,7 +4,7 @@
   "type": "object",
   "required": ["format", "schemaVersion", "status", "unresolvedTypeCount", "adapterABI", "contractHash", "projectionHash", "nativeABIHash", "types", "apis"],
   "anyOf": [
-    { "properties": { "types": { "minItems": 1 }, "apis": { "minItems": 1 } } },
+    { "properties": { "apis": { "minItems": 1 } } },
     { "required": ["extensions", "modLifecycle"], "properties": { "apis": { "maxItems": 0 }, "extensions": { "minItems": 1 }, "modLifecycle": { "properties": { "schemaVersion": { "const": 2 } } } } }
   ],
   "properties": {
@@ -69,6 +69,7 @@
           "kind": { "const": "ObjectReference" },
           "cppName": { "type": "string", "pattern": "^F[A-Za-z0-9_]+$" },
           "view": { "const": "Full" },
+          "worldSubsystemSignature": { "$ref": "#/$defs/hash", "description": "Calling table of a subsystem resolved in the admitted Mod's World." },
           "serviceSignature": { "$ref": "#/$defs/hash" }
         }
       }

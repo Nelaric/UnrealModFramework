@@ -67,11 +67,14 @@ FString FModNetworkHandshake::GetContractDigest()
 
 static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPackage*> Packages)
 {
-	FString BaseRelease, BaseRegistry, NetworkBase;
+	Mod::Loader::FLoadPolicy Release;
+	FString ReleaseError, NetworkBase;
+	if (!Mod::Loader::IModLoaderModule::ReadBaseReleasePolicy(Release, ReleaseError))
+	{
+		return {};
+	}
 	if (GConfig)
 	{
-		GConfig->GetString(TEXT("ModLoader"), TEXT("BaseReleaseVersion"), BaseRelease, GGameIni);
-		GConfig->GetString(TEXT("ModLoader"), TEXT("BaseRegistrySha256"), BaseRegistry, GGameIni);
 		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), NetworkBase, GGameIni);
 	}
 	const bool bUseTargetRegistry = NetworkBase.IsEmpty();
@@ -81,8 +84,9 @@ static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPacka
 		return {};
 	}
 	const FString Contract = FModNetworkHandshake::GetContractDigest();
-	FString Identity = BaseRelease + TEXT("|") + (bUseTargetRegistry ? BaseRegistry.ToLower() : NetworkBase) +
-	                   TEXT("|") + Contract + TEXT("\n");
+	FString Identity = Release.BaseReleaseVersion + TEXT("|") +
+	                   (bUseTargetRegistry ? Release.BaseRegistrySha256.ToLower() : NetworkBase) + TEXT("|") +
+	                   Contract + TEXT("\n");
 	for (const auto* Item : Packages)
 	{
 		const auto& Package = *Item;

@@ -2,13 +2,19 @@
 #include "DevelopmentPluginBuild.h"
 
 #include "Containers/Ticker.h"
+#include "Dom/JsonObject.h"
+#include "FileHelpers.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "HAL/PlatformMisc.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/LogMacros.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/Archive.h"
+#include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -21,10 +27,23 @@ namespace Mod::RuntimeEditor
 {
 namespace
 {
-void Notify(const FText& Message, SNotificationItem::ECompletionState State)
+void Notify(const FText& Message, SNotificationItem::ECompletionState State, const FString& BuildLog = {},
+            const FString& Output = {})
 {
 	FNotificationInfo Info(Message);
-	Info.ExpireDuration = 6.0f;
+	Info.ExpireDuration = 15.0f;
+	if (!BuildLog.IsEmpty())
+	{
+		Info.HyperlinkText = LOCTEXT("OpenLog", "打开构建日志");
+		Info.Hyperlink = FSimpleDelegate::CreateLambda(
+		    [BuildLog] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*BuildLog); });
+	}
+	if (!Output.IsEmpty())
+	{
+		Info.ButtonDetails.Emplace(
+		    LOCTEXT("OpenKit", "打开输出目录"), FText::GetEmpty(),
+		    FSimpleDelegate::CreateLambda([Output] { FPlatformProcess::ExploreFolder(*Output); }), State);
+	}
 	if (const TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
 	{
 		Item->SetCompletionState(State);
@@ -59,6 +78,10 @@ public:
 		{
 			FPlatformProcess::TerminateProc(Process, true);
 		}
+		if (Notification.IsValid())
+		{
+			Notification.Pin()->ExpireAndFadeout();
+		}
 		CloseProcess();
 	}
 
@@ -69,8 +92,8 @@ private:
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
 		FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("ModRuntime"), LOCTEXT("Section", "Mod Runtime"));
 		Section.AddMenuEntry(
-		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "生成 Mod 开发插件"),
-		    LOCTEXT("GenerateTip", "为当前 UE 编辑器构建可安装到 Mod 工程的开发插件。"),
+		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "构建 Mod 开发插件"),
+		    LOCTEXT("GenerateTip", "为当前游戏构建并验证 Mod 开发套件。"),
 		    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Build")),
 		    FToolUIAction(
 		        FToolMenuExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
@@ -90,17 +113,25 @@ private:
 			ReportError(LOCTEXT("MissingPlugin", "找不到 ModRuntime 插件目录。"));
 			return;
 		}
-		TOptional<FString> SystemDotnetRoot;
-		if (FPlatformMisc::GetEnvironmentVariable(TEXT("UE_USE_SYSTEM_DOTNET")) == TEXT("1"))
-		{
-			SystemDotnetRoot = FPlatformMisc::GetEnvironmentVariable(TEXT("DOTNET_ROOT"));
-		}
 		FDevelopmentPluginBuild Build;
 		FText Error;
-		if (!FDevelopmentPluginBuild::TryPrepare(Plugin->GetBaseDir(), FPaths::EngineDir(), FPaths::ProjectSavedDir(),
-		                                         SystemDotnetRoot, Build, Error))
+		if (!FDevelopmentPluginBuild::TryPrepare(Plugin->GetBaseDir(), FPaths::EngineDir(),
+		                                         FPaths::GetProjectFilePath(), Build, Error))
 		{
 			ReportError(Error);
+			return;
+		}
+		if (!UEditorLoadingAndSavingUtils::SaveDirtyPackagesWithDialog(true, true))
+		{
+			return;
+		}
+		LogPath =
+		    Build.OutputDirectory / TEXT("Logs") / (FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".log"));
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(LogPath), true);
+		Log.Reset(IFileManager::Get().CreateFileWriter(*LogPath));
+		if (!Log)
+		{
+			ReportError(FText::Format(LOCTEXT("LogFailed", "无法写入构建日志 {0}。"), FText::FromString(LogPath)));
 			return;
 		}
 
@@ -109,6 +140,7 @@ private:
 		{
 			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 			ReadPipe = nullptr;
+			Log.Reset();
 			ReportError(LOCTEXT("PipeFailed", "无法读取 ModSDKTool 的输出。"));
 			return;
 		}
@@ -124,11 +156,59 @@ private:
 			return;
 		}
 
-		PackageDirectory = MoveTemp(Build.PackageDirectory);
+		OutputDirectory = MoveTemp(Build.OutputDirectory);
+		bCancelled = false;
+		FailureDetail.Reset();
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(
 		    FTickerDelegate::CreateRaw(this, &FModRuntimeEditorModule::TickBuild), 0.1f);
-		UE_LOG(LogModRuntimeEditor, Display, TEXT("ModSDKTool build-editor started. Output: %s"), *PackageDirectory);
-		Notify(LOCTEXT("Started", "正在生成 Mod 开发插件。进度见输出日志。"), SNotificationItem::CS_None);
+		UE_LOG(LogModRuntimeEditor, Display, TEXT("Mod development build started. Log: %s"), *LogPath);
+		FNotificationInfo Info(LOCTEXT("Started", "正在构建 Mod 开发套件"));
+		Info.bFireAndForget = false;
+		Info.bUseThrobber = true;
+		Info.HyperlinkText = LOCTEXT("LiveLog", "打开构建日志");
+		Info.Hyperlink = FSimpleDelegate::CreateLambda(
+		    [Path = LogPath] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*Path); });
+		Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "取消"), FText::GetEmpty(),
+		                           FSimpleDelegate::CreateRaw(this, &FModRuntimeEditorModule::CancelBuild));
+		if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Item->SetCompletionState(SNotificationItem::CS_Pending);
+			Notification = Item;
+		}
+	}
+
+	void CancelBuild()
+	{
+		if (Process.IsValid() && FPlatformProcess::IsProcRunning(Process))
+		{
+			bCancelled = true;
+			FPlatformProcess::TerminateProc(Process, true);
+		}
+	}
+
+	void RecordOutput(const FString& Line)
+	{
+		const FTCHARToUTF8 Bytes(*(Line + LINE_TERMINATOR));
+		Log->Serialize(const_cast<ANSICHAR*>(Bytes.Get()), Bytes.Length());
+		Log->Flush();
+		UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *Line);
+		if (FailureDetail.IsEmpty() &&
+		    (Line.Contains(TEXT("error:"), ESearchCase::IgnoreCase) || Line.Contains(TEXT("error C"))))
+		{
+			FailureDetail = Line.Left(280);
+		}
+		if (Line.StartsWith(TEXT("{")))
+		{
+			TSharedPtr<FJsonObject> Progress;
+			FString Message;
+			if (const auto Item = Notification.Pin();
+			    Item && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Line), Progress) && Progress &&
+			    Progress->GetStringField(TEXT("format")) == TEXT("UMF.SdkProgress") &&
+			    Progress->TryGetStringField(TEXT("message"), Message))
+			{
+				Item->SetSubText(FText::FromString(Message));
+			}
+		}
 	}
 
 	bool TickBuild(float)
@@ -143,11 +223,11 @@ private:
 		while (PendingOutput.Split(TEXT("\n"), &Line, &PendingOutput))
 		{
 			Line.TrimEndInline();
-			UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *Line);
+			RecordOutput(Line);
 		}
 		if (!PendingOutput.IsEmpty() && (!bRunning || PendingOutput.Len() > 32768))
 		{
-			UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *PendingOutput);
+			RecordOutput(PendingOutput);
 			PendingOutput.Reset();
 		}
 		if (bRunning)
@@ -156,22 +236,40 @@ private:
 		}
 
 		int32 ExitCode = INDEX_NONE;
+		FString ResultText, Bundle;
+		TSharedPtr<FJsonObject> Result;
 		const bool bSucceeded = FPlatformProcess::GetProcReturnCode(Process, &ExitCode) && ExitCode == 0 &&
-		                        FPaths::FileExists(PackageDirectory / TEXT("ModDevelopmentSDKEditor.uplugin"));
+		                        FFileHelper::LoadFileToString(ResultText, *(OutputDirectory / TEXT("Result.json"))) &&
+		                        FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ResultText), Result) &&
+		                        Result.IsValid() && Result->TryGetStringField(TEXT("bundle"), Bundle) &&
+		                        FPaths::FileExists(Bundle / TEXT("Manifest.json"));
 		CloseProcess();
 		TickHandle.Reset();
-		if (bSucceeded)
+		if (const auto Item = Notification.Pin())
 		{
-			UE_LOG(LogModRuntimeEditor, Display, TEXT("Mod development plugin published at %s"), *PackageDirectory);
-			Notify(LOCTEXT("Succeeded", "Mod 开发插件已生成。输出目录见输出日志。"), SNotificationItem::CS_Success);
+			Item->ExpireAndFadeout();
+		}
+		Notification.Reset();
+		if (bCancelled)
+		{
+			Notify(LOCTEXT("Cancelled", "已取消 Mod 开发套件构建。"), SNotificationItem::CS_None, LogPath);
+		}
+		else if (bSucceeded)
+		{
+			UE_LOG(LogModRuntimeEditor, Display, TEXT("Mod development kit published at %s"), *Bundle);
+			Notify(LOCTEXT("Succeeded", "Mod 开发套件已构建并验证。"), SNotificationItem::CS_Success, LogPath, Bundle);
 		}
 		else
 		{
-			UE_LOG(LogModRuntimeEditor, Error, TEXT("ModSDKTool build-editor did not publish %s (exit code %d)."),
-			       *PackageDirectory, ExitCode);
-			Notify(LOCTEXT("Failed", "Mod 开发插件生成失败。详情见输出日志。"), SNotificationItem::CS_Fail);
+			UE_LOG(LogModRuntimeEditor, Error, TEXT("Mod development kit build failed (exit code %d). Log: %s"),
+			       ExitCode, *LogPath);
+			const FText Message = FailureDetail.IsEmpty()
+			                          ? LOCTEXT("Failed", "Mod 开发套件构建失败。")
+			                          : FText::Format(LOCTEXT("FailedWithDetail", "Mod 开发套件构建失败。\n{0}"),
+			                                          FText::FromString(FailureDetail));
+			Notify(Message, SNotificationItem::CS_Fail, LogPath);
 		}
-		PackageDirectory.Reset();
+		OutputDirectory.Reset();
 		return false;
 	}
 
@@ -188,13 +286,19 @@ private:
 			ReadPipe = nullptr;
 		}
 		PendingOutput.Reset();
+		Log.Reset();
 	}
 
 	FProcHandle Process;
 	void* ReadPipe = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
-	FString PackageDirectory;
+	TUniquePtr<FArchive> Log;
+	TWeakPtr<SNotificationItem> Notification;
+	FString OutputDirectory;
+	FString LogPath;
 	FString PendingOutput;
+	FString FailureDetail;
+	bool bCancelled = false;
 };
 } // namespace Mod::RuntimeEditor
 

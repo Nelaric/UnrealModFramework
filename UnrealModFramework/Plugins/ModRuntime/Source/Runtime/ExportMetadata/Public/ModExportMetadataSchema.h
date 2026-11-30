@@ -17,6 +17,20 @@ inline constexpr int SnapshotVersion = 5;
 inline constexpr const char* SnapshotPath = "Intermediate/ModTools/ModHeaderTool/MetadataOptions.json";
 /// Default declaration export version.
 inline constexpr const char* DefaultExportVersion = "1.0.0";
+/// Default scope for Blueprint APIs and the supported Event source scope.
+inline constexpr const char* WorldScope = "World";
+/// Scope of the API of a LocalPlayer subsystem.
+inline constexpr const char* PlayerScope = "Player";
+/// Supported API thread policy.
+inline constexpr const char* DefaultAPIThread = "GameThread";
+/// Reports framework errors through the generated result.
+inline constexpr const char* DefaultAPIFailureRule = "ReturnError";
+/// Delivers events during the current game-thread dispatch.
+inline constexpr const char* DefaultEventPublishRule = "Immediate";
+/// Delivers events on the next tick of their world.
+inline constexpr const char* NextTickEventPublishRule = "NextTick";
+/// Default authority for extension dispatch.
+inline constexpr const char* DefaultAuthority = "Server";
 /// Supported Hook stages in the metadata contract.
 inline constexpr std::array<std::string_view, 3> HookStages = {"Pre", "On", "Post"};
 /// Authority policies for synchronous World extensions.
@@ -119,8 +133,8 @@ inline constexpr FFieldSpec CompatibleNames{"CompatibleNames", EFieldType::Funct
 /// Fields belonging to API declarations.
 inline constexpr std::array<FFieldSpec, 7> APIFields = {{
     {"Scope", EFieldType::Choice, "APIScopes", false},
-    {"Thread", EFieldType::Choice, "APIThreads", true},
-    {"FailureRule", EFieldType::Choice, "APIFailureRules", true},
+    {"Thread", EFieldType::Choice, "APIThreads", false, DefaultAPIThread},
+    {"FailureRule", EFieldType::Choice, "APIFailureRules", false, DefaultAPIFailureRule},
     {"FailureReturn", EFieldType::NonEmptyText, nullptr, false},
     {"Permissions", EFieldType::ChoiceList, "APIPermissions", false},
     {"FullView", EFieldType::ClassNameList, nullptr, false},
@@ -135,14 +149,14 @@ inline constexpr std::array<FFieldSpec, 4> HookFields = {{
 }};
 /// Fields belonging to Event declarations.
 inline constexpr std::array<FFieldSpec, 10> EventFields = {{
-    {"SourceScope", EFieldType::Choice, "EventSourceScopes", true},
-    {"PublishRule", EFieldType::Choice, "EventPublishRules", true},
+    {"SourceScope", EFieldType::Choice, "EventSourceScopes", false, WorldScope},
+    {"PublishRule", EFieldType::Choice, "EventPublishRules", false, DefaultEventPublishRule},
     {"UnsubscribeRule", EFieldType::Choice, "EventUnsubscribeRules", false},
     {"PayloadType", EFieldType::StructType, nullptr, false},
     {"ExportId", EFieldType::NonEmptyText, nullptr, false},
     {"Permission", EFieldType::NonEmptyText, nullptr, false},
     {"PublishPermission", EFieldType::NonEmptyText, nullptr, false},
-    {"Authority", EFieldType::Choice, "ExtensionAuthorities", false, "Server"},
+    {"Authority", EFieldType::Choice, "ExtensionAuthorities", false, DefaultAuthority},
     {"HostEndpoint", EFieldType::MemberName, nullptr, false},
     {"HostCommitPayload", EFieldType::MemberName, nullptr, false},
 }};

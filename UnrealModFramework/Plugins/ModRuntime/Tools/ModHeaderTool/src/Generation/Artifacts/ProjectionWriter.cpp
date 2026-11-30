@@ -169,7 +169,7 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	                           {"exports", Exports}};
 	if (Model.ErrorCodeEncodingVersion == Tools::ErrorCodes::StructuredErrorCodeVersion)
 	{
-		Projection.ErrorHeader = "SDK/Public/" + Model.Input.ProjectName + ".moderrors.h";
+		Projection.ErrorHeader = "SDK/Public/" + Model.Input.NativeNamespace + ".moderrors.h";
 		Projection.Contract["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
 		Projection.Contract["errorHeader"] = Projection.ErrorHeader;
 	}

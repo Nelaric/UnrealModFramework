@@ -24,6 +24,11 @@ void CommandLine::PrintHelp()
 	std::cout << "ModBuildTool " << Version::ToolVersion << R"( - build Unreal targets and generated host archives
 
 Usage:
+  ModBuildTool build-project-host --engine <path> --project <project.uproject> --target <target>
+                                  --platform <platform> --configuration <configuration> --architecture <architecture>
+  ModBuildTool build-development-host --engine <path> --project <project.uproject> --workspace <directory>
+  ModBuildTool verify-development-runtime --engine <path> --project <project.uproject> --workspace <directory>
+                                          --sdk-plugin <generated-sdk.uplugin>
   ModBuildTool prepare-metadata --engine <path> --project <project.uproject> --target <editor>
                                  --platform <platform> --architecture <architecture>
                                  --commit <sha> --engine-commit <sha> --output <bundle>
@@ -101,6 +106,13 @@ struct CommandLine::Command
 const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 {
 	static const Command Commands[] = {
+	    {"build-project-host",
+	     {"--engine", "--project", "--target", "--platform", "--configuration", "--architecture"},
+	     UeCommands::BuildProject},
+	    {"build-development-host", {"--engine", "--project", "--workspace"}, UeCommands::BuildDevelopmentHost},
+	    {"verify-development-runtime",
+	     {"--engine", "--project", "--workspace", "--sdk-plugin"},
+	     UeCommands::BuildDevelopmentHost},
 	    {"prepare-metadata",
 	     {"--engine", "--project", "--target", "--platform", "--architecture", "--commit", "--engine-commit",
 	      "--output"},
@@ -144,6 +156,7 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"finalize-host", {"--context", "--generated-manifest", "--link-receipt"}, HostCommands::RunHostCommand},
 	    {"finalize-ue-target", {"--contexts", "--ue-target-receipt"}, UeCommands::FinalizeTarget},
 	    {"refresh-ue-watches", {"--contexts"}, UeCommands::RefreshWatches},
+	    {"guard-ue-host", {"--project"}, UeCommands::GuardHost},
 	    {"hash-file", {"--file"}, HashCommand::HashInput},
 	    {"hash-context", {"--file"}, HashCommand::HashInput},
 	    {"inspect-archive", {"--file", "--platform", "--architecture", "--anchor"}, InspectionCommands::InspectArchive},

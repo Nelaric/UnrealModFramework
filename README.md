@@ -13,6 +13,14 @@ UnrealModFramework lets Unreal Engine games expose C++ and Blueprint APIs, Hooks
 
 ## Quick start
 
+1. Install the ModRuntime distribution for the build computer in `Plugins/ModRuntime` and enable it in your UE C++ project.
+2. Declare C++ exports with the macros in `ModExportMacros.h`, or save declarations in the Blueprint editor's **蓝图Mod导出** panel.
+3. Choose **Tools → 构建 Mod 开发插件** in the game Editor. The build publishes a verified development kit in `Saved/ModTools/DevelopmentKit`.
+
+Open the Editor once after enabling the plugin. If C++ exports are already present before the first Editor build, use MBT's `build-project-host` to prepare the module rules and build the Editor. The development kit uses isolated Development Editor and Game targets and prepares the Game SDK Runtime without replacing loaded Editor binaries. [Template project and CI commands](Test/ZeroConfigHost/README.md)
+
+### Build the repository's tools
+
 Clone the repository and run Setup from its root with the C++20 toolchain for your build host.
 
 ```sh
@@ -49,14 +57,11 @@ Run Setup on the target branch, then run the export script from the repository r
 | Windows | `.\Scripts\GetDevelopmentPlugin.bat` |
 | Linux and macOS | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-The script exports the plugin source, the four tool executables, `libclang`, and its resource headers to `Dist/ModRuntime`, atomically replacing any previous export on success. Run Setup and the export script on the OS and architecture where the bundled tools will execute. Copy `Dist/ModRuntime` to `Plugins/ModRuntime` in your UE C++ host project, enable the plugin, and build the project. Keep CMake 3.20 or later on `PATH` so `ExportMetadata.ConfigureTarget` can rebuild the native tools inside the copied plugin.
+The script exports the plugin source, four tools, libclang and its resource headers to `Dist/ModRuntime`. Run it on the operating system and architecture where the tools will execute. Source installations prepare missing tools during the build when CMake and the native toolchain are available. [Game integration](Test/ZeroConfigHost/README.md)
 
 ## Export APIs, Hooks, and Events
 
-1. Call `ExportMetadata.ConfigureTarget(this)` once in each participating Game or Editor target. Exporting modules depend on `ModAPI` through their normal UE build rules. This dependency also exposes the export macros. [Host module and link setup](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.md#host-compilation-and-linking)
-2. Declare exports in C++ or the Blueprint Mod Export panel. UMF derives the project identity, discovers reflected and signature types, and validates the selected target using its real compile commands. [UHT and discovery](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.md)
-3. MHT discovers project modules under `Source`. Use `Plugins` in the optional `<project>.modexport` beside the `.uproject` to select plugins. Set `ExcludeModules` at the top level for all selected modules or inside a plugin entry for that plugin alone. [Module selection](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.md#module-selection)
-4. Declare exports in C++ or in the Blueprint editor's **蓝图Mod导出** panel, and build the target through MBT when using automatic C++ Hooks. [Host declarations and supported signatures](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.md)
+MHT discovers project modules under `Source`. The optional `<project>.modexport` selects additional plugins by name or descriptor path and supports global and per-plugin module exclusions. `Config/DefaultGameMod.ini` can replace individual candidate lists through UE's normal config hierarchy. [Module selection](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.md#module-selection)
 
 ### Export a C++ Hook
 
@@ -79,18 +84,16 @@ Field names and allowed values are case-sensitive. [ModExportMetadataSchema.h](U
 | Macro | Required fields | Optional fields |
 | --- | --- | --- |
 | Shared (API and Event) | — | `ExportVersion` (defaults to `"1.0.0"`), `DisplayName`, `Description` |
-| `MOD_EXPORT_API` | `Scope`, `Thread`, `FailureRule` | `Permissions` (defaults to an empty list), `FullView`, `CompatibleNames` |
-| `MOD_EXPORT_EVENT` | `SourceScope`, `PublishRule` | `PayloadType`, `ExportId`, `Permission`, `PublishPermission`, `UnsubscribeRule`, `Authority` (defaults to `Server`), `HostEndpoint`, `HostCommitPayload` |
+| `MOD_EXPORT_API` | `Scope` when the owner has no unambiguous lifetime | `Thread` (`GameThread`), `FailureRule` (`ReturnError`), `FailureReturn`, `Permissions`, `FullView`, `CompatibleNames` |
+| `MOD_EXPORT_EVENT` | — | `SourceScope` (`World`), `PublishRule` (`Immediate`), `PayloadType`, `ExportId`, `Permission`, `PublishPermission`, `UnsubscribeRule`, `Authority` (`Server`), `HostEndpoint`, `HostCommitPayload` |
 
 MHT validates active declarations against the selected target. `HostCommitPayload` is reserved in the current generator and requires `HostEndpoint`. World-scoped Hooks and Events execute on the game thread. [Generated Event publishers](UnrealModFramework/Plugins/ModRuntime/Tools/ModHeaderTool/README.md#generated-c-event-publishers)
 
 ## Build and load a mod
 
-1. Set the SDK plugin name and version in the game's `Config/ModSDK.json`. After building the Editor and the Game targets for the SDK, run `ModSDKTool build` from the directory containing the game's `.uproject`. Install the Host plugin in the game providing the shared Runtime and the authoring plugins in each Mod project. [SDK build and bundle](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.md)
-2. In the author project's Level Editor toolbar, choose **Mod → 打包 Mod…**, supply the target game's base release and matching Cook settings, and package either an enabled content plugin or the current project’s content. On Windows, Linux, and macOS x64 and ARM64 Pak releases, native C++ callbacks use the same independent C ABI path in Modular and Monolithic games. [Packaging and PIE setup](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
-3. Configure the release identity, container backend, and any native code permissions under `[ModLoader]` in the host's `Config/DefaultGame.ini`. Place the `.mod` archive in `Mods/` beside the running game executable—or, for Windows PIE, place an Editor-compatible archive in the host project's `Binaries/Win64/Mods/`. [Loader configuration](Docs/CodingStandards/Modules.md#mod-loader)
+Install the kit's authoring plugins in the Mod project. The **Mod → 打包 Mod…** dialog uses the base release and SDK contract shipped with a published release kit. To publish one, build the production Game through MBT, perform the UE release Cook and Stage, then pass the verified Game link receipt and real Asset Registry to MDT. [SDK and release commands](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.md)
 
-The host prepares World extensions before gameplay begins. The `ModExtensions` game mode demonstrates World preparation with a content slot and a World Patch anchor, multiplayer plan verification, and single-player save migration. Shipping builds and additional toolchain combinations require target-specific validation. [Runtime implementation and milestones](Docs/UnrealModFramework_游戏端详细设计.md#当前实现与限制)
+Place packaged mods in `Mods/` beside the game executable. World subsystems resolve in their own World. Standalone worlds prepare extensions on their first gameplay tick if the game has yet to prepare them. Actor and component selection, multiplayer admission, save migration, and native-mod trust remain game policies. [Loader configuration](Docs/CodingStandards/Modules.md#mod-loader)
 
 ## Repository layout
 

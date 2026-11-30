@@ -30,29 +30,17 @@ bool FModDevelopmentPluginBuildTest::RunTest(const FString&)
 
 #if PLATFORM_WINDOWS
 	const FString Suffix(TEXT(".exe"));
-	const FString Platform(TEXT("win"));
-#elif PLATFORM_MAC
-	const FString Suffix;
-	const FString Platform(TEXT("mac"));
 #else
 	const FString Suffix;
-	const FString Platform(TEXT("linux"));
 #endif
-	const FString Architecture(PLATFORM_CPU_ARM_FAMILY ? TEXT("arm64") : TEXT("x64"));
 	const FString Engine = Root / TEXT("Game Engine");
 	const FString Plugin = Root / TEXT("ModRuntime");
-	const FString Saved = Root / TEXT("Saved");
+	const FString Project = Root / TEXT("Game Project/Example.uproject");
 	const FString SdkTool = Plugin / TEXT("Tools/build/ModSDKTool") / (TEXT("ModSDKTool") + Suffix);
 	const FString BuildTool = Plugin / TEXT("Tools/build/ModBuildTool") / (TEXT("ModBuildTool") + Suffix);
-	const FString AutomationTool = Engine / TEXT("Binaries/DotNET/AutomationTool/AutomationTool.dll");
-	const FString Modules =
-	    FModuleManifest::GetFileName(Engine / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory(), false);
-	const FString DotnetExecutable = TEXT("dotnet") + Suffix;
-	const FString BundledDotnet =
-	    Engine / TEXT("Binaries/ThirdParty/DotNet/8.0.300") / (Platform + TEXT("-") + Architecture) / DotnetExecutable;
-	const FString SystemDotnetRoot = Root / TEXT("System Dotnet");
-	const FString SystemDotnet = SystemDotnetRoot / DotnetExecutable;
-	for (const FString* Path : {&SdkTool, &BuildTool, &AutomationTool, &Modules, &BundledDotnet, &SystemDotnet})
+	const FString HeaderTool = Plugin / TEXT("Tools/build/ModHeaderTool") / (TEXT("ModHeaderTool") + Suffix);
+	const FString SourceTool = Plugin / TEXT("Tools/build/ModSourceTool") / (TEXT("ModSourceTool") + Suffix);
+	for (const FString* Path : {&SdkTool, &BuildTool, &HeaderTool, &SourceTool, &Project})
 	{
 		if (!Files.MakeDirectory(*FPaths::GetPath(*Path), true) ||
 		    !FFileHelper::SaveStringToFile(TEXT("Fixture"), **Path))
@@ -64,16 +52,15 @@ bool FModDevelopmentPluginBuildTest::RunTest(const FString&)
 
 	FDevelopmentPluginBuild Build;
 	FText Error;
-	if (!TestTrue(TEXT("The editor can prepare a standalone build with bundled .NET"),
-	              FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Saved, {}, Build, Error)))
+	if (!TestTrue(TEXT("The Editor prepares one project development build"),
+	              FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Project, Build, Error)))
 	{
 		AddError(Error.ToString());
 		return false;
 	}
 	TestEqual(TEXT("Uses MDT from ModRuntime"), Build.Executable, SdkTool);
-	const FString Package = Saved / TEXT("ModTools/EditorPlugins/ModDevelopmentSDKEditor");
-	TestEqual(TEXT("Uses the fixed package directory"), Build.PackageDirectory, Package);
-
+	TestEqual(TEXT("Uses the project kit directory"), Build.OutputDirectory,
+	          FPaths::GetPath(Project) / TEXT("Saved/ModTools/DevelopmentKit"));
 	const TCHAR* Cursor = *Build.Arguments;
 	TArray<FString> Arguments;
 	FString Argument;
@@ -81,40 +68,14 @@ bool FModDevelopmentPluginBuildTest::RunTest(const FString&)
 	{
 		Arguments.Add(Argument);
 	}
-	const TArray<FString> Expected{TEXT("build-editor"),
-	                               TEXT("--package"),
-	                               Build.PackageDirectory,
-	                               TEXT("--dotnet"),
-	                               BundledDotnet,
-	                               TEXT("--automation-tool"),
-	                               AutomationTool,
-	                               TEXT("--editor-modules"),
-	                               Modules,
-	                               TEXT("--architecture"),
-	                               Architecture,
-	                               TEXT("--mbt"),
-	                               BuildTool};
-	TestTrue(TEXT("Passes the required arguments as individual tokens, including paths with spaces"),
-	         Arguments == Expected);
-
-	FDevelopmentPluginBuild SecondBuild;
-	if (!TestTrue(TEXT("Creates a previous build's directory"), Files.MakeDirectory(*Package, true)))
-	{
-		return false;
-	}
-	if (TestTrue(TEXT("The editor can use a configured system .NET SDK"),
-	             FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Saved, SystemDotnetRoot, SecondBuild, Error)))
-	{
-		TestTrue(TEXT("The system .NET host overrides the bundled host"),
-		         SecondBuild.Arguments.Contains(TEXT("--dotnet \"") + SystemDotnet + TEXT("\"")));
-		TestEqual(TEXT("Rebuilds target the same directory even when it exists"), SecondBuild.PackageDirectory,
-		          Package);
-	}
+	const TArray<FString> Expected{TEXT("build-development"), TEXT("--project"), Project, TEXT("--engine"), Engine};
+	TestTrue(TEXT("Passes the project and engine paths as individual tokens"), Arguments == Expected);
+	TestFalse(TEXT("Requires an actual project"),
+	          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, {}, Build, Error));
 	if (TestTrue(TEXT("Removes the fixture MBT"), Files.Delete(*BuildTool)))
 	{
-		TestFalse(TEXT("A missing MBT prevents starting the build"),
-		          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Saved, {}, SecondBuild, Error));
-		TestTrue(TEXT("The diagnostic identifies the missing executable"), Error.ToString().Contains(BuildTool));
+		TestFalse(TEXT("A missing MBT without the preparation script prevents starting the build"),
+		          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Project, Build, Error));
 	}
 	return true;
 }

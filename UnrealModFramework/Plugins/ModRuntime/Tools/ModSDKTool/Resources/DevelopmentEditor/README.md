@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 # Mod Development SDK Editor
 
-Enabling `ModDevelopmentSDKEditor` adds a **Mod** dropdown to the Level Editor toolbar, next to the Platforms area. Choose **打包 Mod…** (Package Mod), select a content plugin or the current project, enter the Mod version and base release settings, and then click **开始打包** (Start Packaging).
+Enabling `ModDevelopmentSDKEditor` adds a **Mod** dropdown to the Level Editor toolbar, next to the Platforms area. Choose **打包 Mod…** (Package Mod), select a content plugin or the current project, enter the Mod version, and click **开始打包** (Start Packaging). Install both plugins from the target game's release kit. With the base release fields empty, the packager reads the kit's verified SDK Contract, Asset Registry, platform, architecture, Cook configuration and backend.
 
 Run `ModSDKTool build-editor` to build the authoring plugin through a dedicated UE 5.6 project Editor target. Install it in the authoring project's `Plugins` directory and enable it for that project. The development module is independent of the game's `ModRuntime` modules.
 
@@ -12,7 +12,7 @@ Run `ModSDKTool build-editor` to build the authoring plugin through a dedicated 
 
 - An enabled project content plugin with `CanContainContent: true`, no C++ modules, at least one `.uasset` or `.umap`, and its own `/<PluginName>/` package root. To cook assets under `/Game`, use **打包当前工程内容** (Package Current Project Content).
 - A three-part numeric Mod version, such as `1.0.0`.
-- The base release version supplied by the target game. The base release directory must contain `<ReleaseVersion>/<CookPlatform>/AssetRegistry.bin`; if left empty, it defaults to the project's `Releases` directory. The Cook platform name for `Win64` is `Windows`.
+- The base release version supplied by the target game. For manual settings, use a base release directory containing `<ReleaseVersion>/<CookPlatform>/AssetRegistry.bin`. A supplied version with an empty directory uses the project's `Releases` directory. The Cook platform name for `Win64` is `Windows`.
 - A target platform, Cook configuration (Development or Shipping), and Pak or IoStore backend matching the target release. For archives intended for ModLoader, keep engine content disabled and use an independent package root. The authoring project also requires the corresponding UE Cooker, target SDK, and any public types or assets actually referenced by the Mod.
 - An output directory, defaulting to `Saved/PackagedMods`. The output file is named `<PluginName>-<ModVersion>-<TargetPlatform>.mod`. Packages with a selected architecture add `-<TargetArchitecture>` before `.mod`. Each output filename is immutable.
 
@@ -20,7 +20,7 @@ The same options are also available in **Project Settings → Plugins → Mod �
 
 ## Package the current project's content
 
-1. Get the target game's base release and SDK. Select **打包当前工程内容** and choose the matching platform, Cook configuration, and container backend.
+1. Install the target game's release kit. Select **打包当前工程内容** to use its verified Cook profile.
 2. Build native callbacks as an independent C or C++ shared library against the SDK's C headers. For a Pak release, select the library, its target architecture, the schema 2 extension declaration, and the game's SDK contract.
 3. The packager migrates assets from `/Game` to `/<ProjectName>/` for DLC Cook. Use asset references so the migrator can remap them. Blueprint native parents, functions, and reflected types must be available in the game and its authoring SDK.
 4. Install the `.mod` in `Mods` next to the game's actual executable. Modular and Monolithic use the same package and registration protocol when their release and SDK identities match.

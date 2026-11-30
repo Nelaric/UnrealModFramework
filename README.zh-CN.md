@@ -13,6 +13,14 @@ UnrealModFramework 让 Unreal Engine 游戏向模组开放 C++ 与蓝图 API、H
 
 ## 快速开始
 
+1. 将适合构建主机的 ModRuntime 发布包安装到 UE C++ 工程的 `Plugins/ModRuntime`，并启用插件。
+2. 使用 `ModExportMacros.h` 中的宏声明 C++ 导出，或在蓝图编辑器的 **蓝图Mod导出** 面板中保存声明。
+3. 在游戏 Editor 中选择 **工具 → 构建 Mod 开发插件**。验证通过的开发套件发布到 `Saved/ModTools/DevelopmentKit`。
+
+启用插件后可以先打开一次 Editor。如果首次构建 Editor 前已经添加了 C++ 导出，请使用 MBT 的 `build-project-host` 准备模块规则并构建。开发套件使用隔离的 Development Editor 和 Game 目标，并准备游戏侧 SDK Runtime，当前 Editor 已加载的文件仍可正常使用。[模板工程与 CI 命令](Test/ZeroConfigHost/README.md)
+
+### 构建仓库工具
+
 克隆仓库并进入根目录，安装构建主机对应的 C++20 工具链后运行 Setup。
 
 ```sh
@@ -49,14 +57,11 @@ UBT 在所属模块内编译生成的宿主代码，游戏 SDK 的共享 Runtime
 | Windows | `.\Scripts\GetDevelopmentPlugin.bat` |
 | Linux 和 macOS | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-脚本会将插件源码、四个工具的可执行文件、`libclang` 及其资源头文件导出至 `Dist/ModRuntime`，成功后原子替换上一次导出结果。请在实际运行这些工具的操作系统与架构上执行 Setup 和导出脚本。将 `Dist/ModRuntime` 复制到 UE C++ 宿主工程的 `Plugins/ModRuntime`，启用插件后构建工程。请确保 `PATH` 中包含 CMake 3.20 或更高版本，以便 `ExportMetadata.ConfigureTarget` 在复制后的插件内重新构建原生工具。
+脚本将插件源码、四个工具、libclang 及其资源头文件导出到 `Dist/ModRuntime`。请在这些工具实际运行的操作系统和架构上执行。源码安装缺少工具时，构建步骤会利用可用的 CMake 和原生工具链准备工具。[游戏接入示例](Test/ZeroConfigHost/README.md)
 
 ## 接入游戏侧导出
 
-1. 在每个参与导出的 Game 或 Editor Target 中调用一次 `ExportMetadata.ConfigureTarget(this)`。导出模块按 UE 常规方式依赖 `ModAPI`，即可使用导出宏和宿主接口。[宿主模块与链接配置](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.zh-CN.md#宿主编译与链接)
-2. 在 C++ 或蓝图 Mod 导出面板中声明导出。UMF 自动获取工程标识、反射及签名类型，并使用目标的实际编译参数进行分析。[UHT 与自动发现](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.zh-CN.md)
-3. MHT 自动发现工程 `Source` 下的模块。在 `.uproject` 同目录的可选 `<项目名>.modexport` 中，用 `Plugins` 纳入插件。`ExcludeModules` 可以写在顶层，也可以写在某个插件条目中，单独排除该插件的模块。[模块选择示例](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.zh-CN.md#模块选择)
-4. 在 C++ 中或通过蓝图编辑器的 **蓝图Mod导出** 面板声明导出；使用自动 C++ Hook 时，请通过 MBT 构建目标。[宿主声明与签名范围](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.zh-CN.md)
+MHT 自动发现工程 `Source` 下的模块。可选的 `<项目名>.modexport` 支持按插件名或描述符路径选择插件，并支持全局及插件级模块排除。可选的 `Config/DefaultGameMod.ini` 通过 UE 配置层级覆盖各候选值列表。[模块选择](UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.zh-CN.md#模块选择)
 
 ### 导出 C++ Hook
 
@@ -79,18 +84,16 @@ EXPORTTEST_API float ChangeHealth(float Delta);
 | 宏 | 必填字段 | 可选字段 |
 | --- | --- | --- |
 | API 与 Event 共用 | — | `ExportVersion`（默认 `"1.0.0"`）、`DisplayName`、`Description` |
-| `MOD_EXPORT_API` | `Scope`、`Thread`、`FailureRule` | `Permissions`（默认空列表）、`FullView`、`CompatibleNames` |
-| `MOD_EXPORT_EVENT` | `SourceScope`、`PublishRule` | `PayloadType`、`ExportId`、`Permission`、`PublishPermission`、`UnsubscribeRule`、`Authority`（默认 `Server`）、`HostEndpoint`、`HostCommitPayload` |
+| `MOD_EXPORT_API` | 所属类型的生命周期不明确时填写 `Scope` | `Thread`（`GameThread`）、`FailureRule`（`ReturnError`）、`FailureReturn`、`Permissions`、`FullView`、`CompatibleNames` |
+| `MOD_EXPORT_EVENT` | — | `SourceScope`（`World`）、`PublishRule`（`Immediate`）、`PayloadType`、`ExportId`、`Permission`、`PublishPermission`、`UnsubscribeRule`、`Authority`（`Server`）、`HostEndpoint`、`HostCommitPayload` |
 
 MHT 会按所选构建目标校验活动声明。`HostCommitPayload` 为当前生成器的保留字段，使用时须同时提供 `HostEndpoint`。World 作用域的 Hook 和 Event 均在游戏线程执行。[生成 Event 发布函数](UnrealModFramework/Plugins/ModRuntime/Tools/ModHeaderTool/README.zh-CN.md#生成-c-event-发布函数)
 
 ## 构建并加载模组
 
-1. 在游戏工程的 `Config/ModSDK.json` 中设置 SDK 插件名和版本。构建 Editor 和要交付的 Game 目标后，在 `.uproject` 所在目录运行 `ModSDKTool build`。将发布包的 Host 插件装入提供共享 Runtime 的游戏，将制作端插件装入各 Mod 工程。[SDK 构建与产物](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.zh-CN.md)
-2. 在作者工程的关卡编辑器工具栏中选择 **Mod → 打包 Mod…**，填写目标游戏的基础发布信息及匹配的 Cook 设置，再选择打包已启用的内容插件或当前工程内容。Windows、Linux 和 macOS 的 x64 与 ARM64 Pak 发行版均为 Modular 和 Monolithic 游戏使用同一条独立 C ABI 加载路径。[打包与 PIE 设置](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
-3. 在宿主的 `Config/DefaultGame.ini` 中配置 `[ModLoader]` 的发布身份、容器后端及所需的原生代码权限，然后将 `.mod` 包放入游戏可执行文件同级的 `Mods/` 目录；若在 Windows PIE 中测试，请将与 Editor 匹配的包放入宿主工程的 `Binaries/Win64/Mods/`。[加载器配置](Docs/CodingStandards/Modules.zh-CN.md#模组加载器)
+将套件的制作插件安装到 Mod 工程。**Mod → 打包 Mod…** 会采用发行套件中的基础发行信息和 SDK 契约。正式发行时，通过 MBT 构建实际 Game 目标，执行 UE 发行 Cook 和 Stage，再将链接回执与实际 Asset Registry 交给 MDT。[SDK 与发行命令](UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.zh-CN.md)
 
-宿主会在开局前完成 World 扩展准备。`ModExtensions` 游戏模式演示了包含内容槽与 World Patch 锚点的准备流程、多人玩法计划核对以及单机存档迁移。Shipping 构建和更多工具链组合仍需按目标分别验收。[游戏端实现与里程碑](Docs/UnrealModFramework_游戏端详细设计.md#当前实现与限制)
+将 `.mod` 放到游戏可执行文件同级的 `Mods/` 目录。World Subsystem 在所属 World 内按具体类型解析。单机 World 在开始玩法后的第一次 Tick 自动准备扩展，游戏仍可通过现有接口提前完成准备。Actor 与 Component 的选择、多人准入、存档迁移和原生模组信任继续由游戏决定。[加载器配置](Docs/CodingStandards/Modules.zh-CN.md#模组加载器)
 
 ## 仓库结构
 

@@ -106,7 +106,7 @@ void HostBridgeWriter::WriteHost(const GenerationModel& Model, const std::string
 		const std::string Namespace = "Mod::Generated::" + Module.Name;
 		Files[Prefix + Module.Name + ".modexports.h"] =
 		    GeneratedSource::Prologue(Module.Name + ".modexports.h") + "#include \"ModAPIRegistry.h\"\n#include \"" +
-		    Model.Input.ProjectName + ".modviews.h\"\n\nextern \"C\" UMF_" + ExportMacro + " void UMF_ModHost_" +
+		    Model.Input.NativeNamespace + ".modviews.h\"\n\nextern \"C\" UMF_" + ExportMacro + " void UMF_ModHost_" +
 		    Module.Name + "(Mod::API::FRegistry& Registry, TModResult<TArray<Mod::API::FRegistration>>& Result);\n" +
 		    "extern \"C\" " + ExportMacro + " uint32 UMF_ModHost_" + Module.Name + "_RetainABI(void);\n";
 

@@ -93,11 +93,13 @@ internal static class ModRuntimeExporter
 		}
 		const int timeout = 600;
 		string executable = FindExecutable(pluginRoot, projectRoot);
-		string metadata =
-			Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS")
-			?? throw new UhtException(
-				"ModRuntime MHT: run ModBuildTool build-ue-target with a validated metadata bundle."
-			);
+		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
+		if (metadata == null)
+		{
+			// The plugin's UBT pre-build step rejects unmanaged builds with exports.
+			// An ordinary template can compile and start the Editor before declaring any.
+			return;
+		}
 		string options = Path.Combine(metadata, "MetadataOptions.json");
 		string blueprintSnapshot = Path.Combine(metadata, "BlueprintExports.json");
 		factory.AddExternalDependency(Path.Combine(metadata, "bundle.sha256"));
@@ -133,6 +135,16 @@ internal static class ModRuntimeExporter
 			?? UbtPreparation.FindHostLibClang(pluginRoot, factory);
 		string? clang = configuredClang == null ? null : Resolve(projectRoot, configuredClang);
 		using JsonDocument blueprints = ReadJson(blueprintSnapshot);
+		using JsonDocument rules = ReadJson(Path.Combine(variantDirectory, "Target.json"));
+		bool legacyOwners =
+			!rules.RootElement.GetProperty("target").TryGetProperty("legacyExportRules", out JsonElement legacy)
+			|| legacy.GetBoolean();
+		(string Name, string Directory)? blueprintBinding = null;
+		if (!legacyOwners)
+		{
+			var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
+			blueprintBinding = (runtime.Name, runtime.BaseDirectory);
+		}
 		string buildInput = UbtPreparation.PrepareInput(
 			factory.Session.Logger,
 			factory.Session.EngineDirectory!,
@@ -141,6 +153,7 @@ internal static class ModRuntimeExporter
 			(targetName, platform, configuration, architecture),
 			executable,
 			blueprints.RootElement.GetProperty("types"),
+			blueprintBinding,
 			ReflectionInventory.Read(factory),
 			clang,
 			timeout

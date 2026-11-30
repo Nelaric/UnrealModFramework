@@ -305,6 +305,11 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					try
 					{
 						API = DeclarationBinding::Bind(Model, Clang, Macro, Source, Candidate);
+						if (std::ranges::find(Options.Choices.at("APIScopes"), API.Scope) ==
+						    Options.Choices.at("APIScopes").end())
+						{
+							CursorSource::Fail(Macro, "Scope '" + API.Scope + "' is not enabled in APIScopes.");
+						}
 						API.TranslationUnit = Unit;
 						const auto Definition = Clang.clang_getCursorDefinition(Candidate);
 						if (Definition.kind == CXCursor_CXXMethod)

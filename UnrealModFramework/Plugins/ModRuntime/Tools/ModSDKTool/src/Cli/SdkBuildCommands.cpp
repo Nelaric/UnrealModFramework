@@ -1,6 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "SdkBuildCommands.h"
 
+#include "Common/Files/Path.h"
+#include "ModSDKTool/src/Build/DevelopmentKit.h"
+#include "ModSDKTool/src/Build/ReleaseKit.h"
 #include "ModSDKTool/src/Build/SdkBuild.h"
 #include "ModSDKTool/src/Cli/ResultOutput.h"
 
@@ -30,5 +33,30 @@ int SdkBuildCommands::PlanSdkCommand(const Options&)
 int SdkBuildCommands::BuildSdkCommand(const Options&)
 {
 	return RunSdkBuild(false);
+}
+
+int SdkBuildCommands::BuildDevelopmentCommand(const Options& Options)
+{
+	return ResultOutput::ExecuteWithResult({},
+	                                       [&]
+	                                       {
+		                                       using Mod::BuildTool::Path;
+		                                       return DevelopmentKit::Build(Path::PathFromUtf8(Options.at("--project")),
+		                                                                    Path::PathFromUtf8(Options.at("--engine")));
+	                                       });
+}
+
+int SdkBuildCommands::PublishReleaseCommand(const Options& Options)
+{
+	return ResultOutput::ExecuteWithResult(
+	    {},
+	    [&]
+	    {
+		    using Mod::BuildTool::Path;
+		    return ReleaseKit::Publish(
+		        Path::PathFromUtf8(Options.at("--bundle")), Path::PathFromUtf8(Options.at("--link")),
+		        Path::PathFromUtf8(Options.at("--registry")), Path::PathFromUtf8(Options.at("--stage-project")),
+		        Path::PathFromUtf8(Options.at("--kit")));
+	    });
 }
 } // namespace Mod::SdkTool

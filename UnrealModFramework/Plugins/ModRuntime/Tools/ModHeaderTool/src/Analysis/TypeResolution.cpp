@@ -282,6 +282,8 @@ ResolvedType& TypeResolution::ResolveRecord(GenerationModel& Model, ClangLibrary
 	{
 		CursorSource::Fail(Macro, "a LocalPlayer subsystem requires Player scope: " + Name);
 	}
+	Visited.clear();
+	Type.bWorldSubsystem = Scope == "World" && IsUObject(Clang, Record, Visited, "UWorldSubsystem");
 	if (Reflected != Model.Input.Reflection.end())
 	{
 		Type.ReflectedPath = Reflected->second.Path;

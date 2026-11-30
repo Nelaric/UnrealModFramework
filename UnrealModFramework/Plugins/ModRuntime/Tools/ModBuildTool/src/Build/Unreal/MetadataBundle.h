@@ -3,6 +3,7 @@
 #pragma once
 
 #include <filesystem>
+#include <nlohmann/json.hpp>
 
 namespace Mod::BuildTool
 {
@@ -24,5 +25,8 @@ public:
 	static void Validate(const UeHookTarget& Target);
 	/// Validates a portable bundle and writes target-local inputs for UHT.
 	static void Consume(const UeHookTarget& Target, const std::filesystem::path& Destination);
+	/// Queries the available target types through UBT.
+	static nlohmann::json QueryTargets(const UeHookTarget& Target, const std::filesystem::path& Output,
+	                                   bool bIncludeNonDefault);
 };
 } // namespace Mod::BuildTool

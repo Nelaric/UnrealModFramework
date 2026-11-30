@@ -20,6 +20,7 @@ public:
 	static void CopySdkPackages(const SdkRequest& Request, const PluginPackages& Packages, const std::string& Plugin,
 	                            const fs::path& Bundle);
 	static void CopySdkNativeArtifacts(const SdkRequest& Request, const fs::path& Bundle);
-	static Json WriteBundleManifest(const SdkRequest& Request, const fs::path& Bundle, const std::string& Plugin);
+	static Json WriteBundleManifest(const SdkRequest& Request, const fs::path& Bundle, const std::string& Plugin,
+	                                const Json& GameVerification);
 };
 } // namespace Mod::SdkTool

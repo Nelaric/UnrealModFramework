@@ -58,7 +58,7 @@ MDT 将内嵌的 `DevelopmentEditor` 源码写入临时工作区，并通过项�
 
 `ExportCodeGenerator` 是 Editor 模块，公开依赖 `ExportMetadata`，私有依赖 `Core`、`CoreUObject`、`Engine`、`Json`、`Projects`、`AssetRegistry`、`BlueprintIntegration`、`ModAPI` 和 `UnrealEd`。`ModExportOptions` 负责导出解析后的 GameMod 选项与 UE 重定向，`ModExportBlueprints` 负责导出配置中指定的蓝图声明。MHT 从目标的 libclang AST 解析活动 C++ 声明并读取蓝图快照，据此生成宿主桥接、公开契约、ABI 声明与校验代码。当前支持的配置档案包括同步 UObject API，以及携带受支持标量、反射值或投影对象载荷的 World Hook/Event 扩展。
 
-`ModRuntimeEditor` 在游戏编辑器的「工具」菜单中提供运行 `ModSDKTool build-editor` 的入口。该模块私有依赖 `Core`、`CoreUObject`、`Projects`、`Slate`、`SlateCore` 和 `ToolMenus`，负责交互式 Editor 工具，与蓝图编辑和导出代码生成分别维护。
+`ModRuntimeEditor` 在游戏编辑器的「工具」菜单中启动 `ModSDKTool build-development`，负责保存提示、进度、取消、日志和输出目录。模块私有依赖 `Core`、`CoreUObject`、`Json`、`Projects`、`Slate`、`SlateCore`、`ToolMenus` 和 `UnrealEd`。
 
 原生模组 ABI 类型应与面向 UE 的公开 API 分离。面向 UE 的 C++ 契约使用 UE 类型；外部 C ABI 则采用固定宽度字段、显式长度、不透明句柄及书面说明的所有权规则，因为 UE 对象布局与 C++ ABI 布局在独立构建的二进制之间不具备可移植性。
 

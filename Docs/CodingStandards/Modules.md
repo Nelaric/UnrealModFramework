@@ -60,7 +60,7 @@ MDT writes the embedded `DevelopmentEditor` source into a temporary workspace an
 
 Keep native mod ABI types separate from UE-facing public APIs. UE-facing C++ contracts use UE types, whereas the external C ABI uses fixed-width fields, explicit lengths, opaque handles, and documented ownership because UE object and C++ ABI layouts are not portable across independently built binaries.
 
-`ModRuntimeEditor` adds the game editor's Tools menu action that runs `ModSDKTool build-editor`. It privately depends on `Core`, `CoreUObject`, `Projects`, `Slate`, `SlateCore`, and `ToolMenus`. The action is independent of Blueprint editing and export generation and is available in interactive Editor sessions.
+`ModRuntimeEditor` adds the Tools menu action that launches `ModSDKTool build-development`. It handles saving assets, progress, cancellation, logs and the output directory. Its private dependencies are `Core`, `CoreUObject`, `Json`, `Projects`, `Slate`, `SlateCore`, `ToolMenus`, and `UnrealEd`.
 
 New modules must document their responsibility, direct dependencies, supported targets, and why an existing module cannot own the capability. Add optional integrations as separate modules or plugins. Do not add a dependency merely to make a missing include compile.
 

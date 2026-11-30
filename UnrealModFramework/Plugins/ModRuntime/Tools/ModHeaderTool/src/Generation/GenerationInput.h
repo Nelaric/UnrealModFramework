@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,12 +28,14 @@ struct GenerationInput
 	fs::path File;
 	fs::path Database;
 	std::string ProjectName;
+	std::string NativeNamespace;
 	std::string Target;
 	std::string Platform;
 	std::string Configuration;
 	std::string Architecture;
 	bool bAutoDiscoverModules = false;
 	std::vector<ModuleInput> Modules;
+	std::optional<ModuleInput> BlueprintBindingModule;
 	std::map<std::pair<std::string, fs::path>, ReflectedType> Reflection;
 	std::vector<std::string> AnalysisArguments;
 	std::map<std::string, fs::path> PathRoots;

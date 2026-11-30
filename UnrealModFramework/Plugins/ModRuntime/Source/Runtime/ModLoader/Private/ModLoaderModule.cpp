@@ -3,17 +3,20 @@
 
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
+#include "Dom/JsonObject.h"
 #include "Engine/World.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformProperties.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ModDirectoryWatch.h"
 #include "ModPackageArchive.h"
 #include "ModPackageMount.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 
 #if WITH_EDITOR
@@ -57,6 +60,70 @@ struct FMountedRecord
 IModLoaderModule& IModLoaderModule::Get()
 {
 	return FModuleManager::LoadModuleChecked<IModLoaderModule>(TEXT("ModLoader"));
+}
+
+bool IModLoaderModule::ReadBaseReleasePolicy(FLoadPolicy& Policy, FString& OutError)
+{
+	FString Backend;
+	bool bConfiguredBackend = false;
+	bool bConfiguredVersion = false;
+	bool bConfiguredRegistry = false;
+	if (GConfig)
+	{
+		bConfiguredVersion =
+		    GConfig->GetString(ConfigSection, TEXT("BaseReleaseVersion"), Policy.BaseReleaseVersion, GGameIni);
+		bConfiguredRegistry =
+		    GConfig->GetString(ConfigSection, TEXT("BaseRegistrySha256"), Policy.BaseRegistrySha256, GGameIni);
+		bConfiguredBackend = GConfig->GetString(ConfigSection, TEXT("Backend"), Backend, GGameIni);
+	}
+	if (FPlatformProperties::RequiresCookedData())
+	{
+		const FString Sidecar = FPaths::GetPath(FPlatformProcess::ExecutablePath()) / TEXT("ModRuntimeRelease.json");
+		if (IPlatformFile::GetPlatformPhysical().FileExists(*Sidecar))
+		{
+			TSharedPtr<FJsonObject> Release;
+			FString Text, Format, Version, Registry, ReleaseBackend, Platform, Architecture;
+			int32 SchemaVersion = 0;
+			if (IPlatformFile::GetPlatformPhysical().FileSize(*Sidecar) > 64 * 1024 ||
+			    !FFileHelper::LoadFileToString(Text, *Sidecar) ||
+			    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Release) || !Release ||
+			    !Release->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.GameRelease") ||
+			    !Release->TryGetNumberField(TEXT("schemaVersion"), SchemaVersion) || SchemaVersion != 1 ||
+			    !Release->TryGetStringField(TEXT("baseReleaseVersion"), Version) || Version.IsEmpty() ||
+			    !Release->TryGetStringField(TEXT("baseRegistrySha256"), Registry) || Registry.Len() != 64 ||
+			    !Release->TryGetStringField(TEXT("backend"), ReleaseBackend) ||
+			    (ReleaseBackend != TEXT("IoStore") && ReleaseBackend != TEXT("Pak")) ||
+			    !Release->TryGetStringField(TEXT("targetPlatform"), Platform) ||
+			    Platform != FPlatformProcess::GetBinariesSubdirectory() ||
+			    !Release->TryGetStringField(TEXT("targetArchitecture"), Architecture) ||
+			    Architecture != (PLATFORM_CPU_ARM_FAMILY ? TEXT("arm64") : TEXT("x64")))
+			{
+				OutError = TEXT("ModRuntimeRelease.json is invalid for this game.");
+				return false;
+			}
+			if ((bConfiguredVersion && Policy.BaseReleaseVersion != Version) ||
+			    (bConfiguredRegistry && !Policy.BaseRegistrySha256.Equals(Registry, ESearchCase::IgnoreCase)) ||
+			    (bConfiguredBackend && Backend != ReleaseBackend))
+			{
+				OutError = TEXT("ModLoader release settings conflict with the staged Game release.");
+				return false;
+			}
+			Policy.BaseReleaseVersion = MoveTemp(Version);
+			Policy.BaseRegistrySha256 = MoveTemp(Registry);
+			Backend = MoveTemp(ReleaseBackend);
+			bConfiguredBackend = true;
+		}
+	}
+	if (bConfiguredBackend && Backend != TEXT("IoStore") && Backend != TEXT("Pak"))
+	{
+		OutError = TEXT("ModLoader.Backend must be Pak or IoStore.");
+		return false;
+	}
+	if (Backend == TEXT("Pak"))
+	{
+		Policy.Backend = EBackend::Pak;
+	}
+	return true;
 }
 
 class FModLoaderModule final : public IModLoaderModule
@@ -746,8 +813,8 @@ private:
 			return;
 		}
 		FLoadPolicy Policy;
-		GConfig->GetString(ConfigSection, TEXT("BaseReleaseVersion"), Policy.BaseReleaseVersion, GGameIni);
-		GConfig->GetString(ConfigSection, TEXT("BaseRegistrySha256"), Policy.BaseRegistrySha256, GGameIni);
+		FString ReleaseError;
+		const bool bValidRelease = ReadBaseReleasePolicy(Policy, ReleaseError);
 		GConfig->GetArray(ConfigSection, TEXT("TrustedPackageSha256"), Policy.TrustedPackageSha256, GGameIni);
 		TArray<FString> Settings;
 		if (GConfig->GetArray(ConfigSection, TEXT("EnabledMods"), Settings, GGameIni) > 0 ||
@@ -822,19 +889,11 @@ private:
 				Fail(Result, ELoadError::PlanRejected, MoveTemp(Error));
 			}
 		}
-		FString Backend;
-		if (GConfig->GetString(ConfigSection, TEXT("Backend"), Backend, GGameIni))
+		if (!bValidRelease)
 		{
-			if (Backend == TEXT("Pak"))
-			{
-				Policy.Backend = EBackend::Pak;
-			}
-			else if (Backend != TEXT("IoStore"))
-			{
-				FLoadResult& Result = Results.AddDefaulted_GetRef();
-				Result.Path = Directory;
-				Fail(Result, ELoadError::InvalidPolicy, TEXT("ModLoader.Backend must be Pak or IoStore."));
-			}
+			FLoadResult& Result = Results.AddDefaulted_GetRef();
+			Result.Path = Directory;
+			Fail(Result, ELoadError::InvalidPolicy, MoveTemp(ReleaseError));
 		}
 		if (Results.IsEmpty() && GConfig->GetBoolOrDefault(ConfigSection, TEXT("bWatchForChanges"), true, GGameIni))
 		{

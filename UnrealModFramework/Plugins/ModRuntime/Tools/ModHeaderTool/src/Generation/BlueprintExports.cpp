@@ -143,11 +143,26 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 		Type.Identity.Scope = "World";
 		Type.Module = GenerationFields::Required(Record, "module");
 		Type.BlueprintClass = GenerationFields::Required(Record, "class");
+		if (Model.Input.bAutoDiscoverModules && !Model.Input.Project.Selection.Modules.contains(Type.Module))
+		{
+			continue;
+		}
+		const auto HasModule = [&](const std::string& Name)
+		{ return std::ranges::any_of(Model.Input.Modules, [&](const auto& Module) { return Module.Name == Name; }); };
+		if (Model.Input.BlueprintBindingModule)
+		{
+			const auto& Binding = *Model.Input.BlueprintBindingModule;
+			if (!HasModule(Binding.Name))
+			{
+				Model.Input.Modules.push_back(Binding);
+				Model.Input.PathRoots.emplace("Module_" + Binding.Name, Binding.Root);
+				Model.ContextMacros.try_emplace(Binding.Name);
+			}
+			Type.Module = Binding.Name;
+		}
 		if (!TypeIds.insert(Type.Identity.Id).second || !ClassPaths.insert(Type.BlueprintClass).second ||
 		    Type.Identity.Id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.-") != std::string::npos ||
-		    !Type.BlueprintClass.starts_with("/") || !Type.BlueprintClass.ends_with("_C") ||
-		    std::none_of(Model.Input.Modules.begin(), Model.Input.Modules.end(),
-		                 [&](const auto& Module) { return Module.Name == Type.Module; }))
+		    !Type.BlueprintClass.starts_with("/") || !Type.BlueprintClass.ends_with("_C") || !HasModule(Type.Module))
 		{
 			throw std::runtime_error(Source + ": invalid or duplicate Blueprint type, class or host module.");
 		}
