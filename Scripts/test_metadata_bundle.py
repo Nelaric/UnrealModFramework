@@ -24,7 +24,7 @@ def variant(name, architecture, platform="Win64"):
     return {"name": name, "platform": platform, "configuration": "Development", "architecture": architecture}
 
 
-def make_bundle(project, bundle, platform):
+def make_bundle(project, bundle, platform, config):
     project.mkdir()
     (project / "Config").mkdir()
     (project / "Content").mkdir()
@@ -43,7 +43,7 @@ def make_bundle(project, bundle, platform):
                         "assets": {asset_path: digest(asset.read_bytes())},
                         "assetInventory": {asset_path: digest(asset.read_bytes())},
                         "targetTypes": {"Test": "Game", "TestEditor": "Editor"},
-                        "configRoots": [], "config": {}},
+                        "configRoots": sorted({path.rsplit("/", 1)[0] for path in config}), "config": config},
     }
     targets = [variant("TestEditor", "x64", platform), variant("Test", "x64", platform)]
     if platform == "Linux":
@@ -73,9 +73,17 @@ def exercise(mbt, root, platform):
     ubt.write_bytes(b"not executable")
     (engine / "Build").mkdir()
     (engine / "Build/Build.version").write_bytes(encoded({"MajorVersion": 5, "MinorVersion": 6, "PatchVersion": 1}))
+    ini_path = "Plugins/Editor/ConsoleVariablesEditor/Config/DefaultConsoleVariables.ini"
+    plugin_ini = engine / ini_path
+    plugin_ini.parent.mkdir(parents=True)
+    redirect = ('(OldName="/Script/ConsoleVariablesEditor.ConsoleVariablesAsset",'
+                'NewName="/Script/ConsoleVariablesEditorRuntime.ConsoleVariablesAsset")')
+    class_redirect = f"[CoreRedirects]\n+ClassRedirects={redirect}\n"
+    plugin_ini.write_text(class_redirect, encoding="utf-8")
     producer = root / "EditorProject"
     bundle = root / "Metadata"
-    make_bundle(producer, bundle, platform)
+    make_bundle(producer, bundle, platform,
+                {f"Engine/{ini_path}": digest(f"coreredirects:+classredirects={redirect}\n".encode())})
     consumer = root / "GameProject"
     shutil.copytree(producer, consumer)
     args = [mbt, "validate-metadata", "--engine", engine, "--project", consumer / "Test.uproject", "--target", "Test",
@@ -93,7 +101,19 @@ def exercise(mbt, root, platform):
         elif result.returncode == 0 or expected not in result.stderr:
             raise AssertionError(f"Expected metadata rejection {expected!r}, got {result.returncode}: {result.stderr}")
 
+    editor = {"target": "TestEditor", "platform": platform, "architecture": "x64"}
+    verify(**editor)
     verify()
+    plugin_ini.write_text(class_redirect.replace("EditorRuntime", "OtherRuntime"), encoding="utf-8")
+    verify("Target configuration differs", **editor)
+    verify("Target configuration differs")
+    for operator in ("", "+", ".", "-", "!"):
+        value = "ClearArray" if operator == "!" else '(OldName="x",NewName="y")'
+        plugin_ini.write_text(class_redirect + f"{operator}FuNcTiOnReDiReCtS={value}\n", encoding="utf-8")
+        verify("Target-specific configuration", **editor)
+    plugin_ini.write_text(class_redirect + "[ModExportMetadata]\n+APIPermissions=Local\n", encoding="utf-8")
+    verify("Target-specific configuration", **editor)
+    plugin_ini.write_text(class_redirect, encoding="utf-8")
     user = consumer / "Config/UserGame.ini"
     user.write_text("[View]\nLayout=Local\n", encoding="utf-8")
     verify()
