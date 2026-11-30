@@ -265,10 +265,17 @@ Json AssetInventory(const Roots& Files)
 	return Result;
 }
 
-std::string ConfigProjection(const fs::path& Input)
+struct ProjectedConfig
+{
+	std::string Text;
+	bool bAffectsExportOptions = false;
+};
+
+ProjectedConfig ConfigProjection(const fs::path& Input)
 {
 	std::istringstream Ini(NormalizedText(Input));
-	std::string Section, Line, Projection;
+	std::string Section, Line;
+	ProjectedConfig Projection;
 	while (std::getline(Ini, Line))
 	{
 		Line = Trim(std::move(Line));
@@ -284,7 +291,10 @@ std::string ConfigProjection(const fs::path& Input)
 		const auto Key = Lower(Trim(Line.substr(0, Equals)));
 		if (Section == "modexportmetadata" || Section == "coreredirects")
 		{
-			Projection += Section + ":" + Key + "=" + Trim(Line.substr(Equals + 1)) + "\n";
+			const auto NameStart = std::min(Key.find_first_not_of("~+.-!@*^"), Key.size());
+			const auto Name = std::string_view(Key).substr(NameStart);
+			Projection.bAffectsExportOptions |= Section == "modexportmetadata" || Name == "functionredirects";
+			Projection.Text += Section + ":" + Key + "=" + Trim(Line.substr(Equals + 1)) + "\n";
 		}
 	}
 	return Projection;
@@ -348,19 +358,23 @@ Json ConfigInputs(const Roots& Files, const Json& ConfigRoots, std::string_view 
 				     return;
 			     }
 			     const auto Projection = ConfigProjection(Input);
-			     if (Projection.empty())
+			     if (Projection.Text.empty())
 			     {
 				     return;
 			     }
 			     const auto Key = Lower(Logical);
-			     if (IsUserConfig(Input) || Key.find("/custom/") != Key.npos || Key.find("editor.ini") != Key.npos ||
-			         Key.find("editor/") != Key.npos ||
+			     const bool bEditorConfig = Key.find("editor.ini") != Key.npos || Key.find("editor/") != Key.npos;
+			     // Keep engine editor plugin asset redirects in the fingerprint for Blueprint loading.
+			     const bool bEngineEditorAssetRedirects =
+			         Key.starts_with("engine/plugins/editor/") && !Projection.bAffectsExportOptions;
+			     if (IsUserConfig(Input) || Key.find("/custom/") != Key.npos ||
+			         (bEditorConfig && !bEngineEditorAssetRedirects) ||
 			         (bCrossArchitecture && (Key.find("arm64") != Key.npos || Key.find("x64") != Key.npos)))
 			     {
 				     throw std::runtime_error("Target-specific configuration cannot share these metadata semantics: " +
 				                              Logical);
 			     }
-			     Result[Logical] = Hash::HashBytes(Projection);
+			     Result[Logical] = Hash::HashBytes(Projection.Text);
 		     });
 	}
 	return Result;
