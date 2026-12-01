@@ -3,7 +3,7 @@
 setlocal DisableDelayedExpansion
 
 for %%D in ("%~dp0..") do set "root=%%~fD"
-set "source=%root%\UnrealModFramework\Plugins\ModRuntime"
+set "source=%root%\ModRuntime"
 set "tools=%source%\Tools\build"
 set "arch=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "arch=%PROCESSOR_ARCHITEW6432%"
@@ -29,7 +29,7 @@ for %%D in ("%clang_bin%..") do (
     set "clang_name=%%~nxD"
 )
 
-set "dist=%root%\Dist"
+set "dist=%source%\Intermediate\Dist"
 set "output=%dist%\ModRuntime"
 set "name=.ModRuntime-%RANDOM%-%RANDOM%"
 set "plugin=%dist%\%name%"
@@ -38,7 +38,7 @@ set "previous_moved="
 set "output_tools=%plugin%\Tools\build"
 mkdir "%plugin%" || exit /b 1
 
-robocopy "%source%" "%plugin%" /E /XD "%tools%" Binaries Intermediate Saved DerivedDataCache obj .vs .git /XF *.ubtplugin.csproj.props *.modsource-lock /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+robocopy "%source%" "%plugin%" /E /XD "%tools%" Binaries Intermediate Saved DerivedDataCache obj .vs .git .idea .vscode __pycache__ cmake-build-* /XF *.ubtplugin.csproj.props *.modsource-lock /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 exit /b 1
 copy /y "%root%\LICENSE" "%plugin%\LICENSE" >nul || exit /b 1
 copy /y "%root%\NOTICE.md" "%plugin%\NOTICE.md" >nul || exit /b 1

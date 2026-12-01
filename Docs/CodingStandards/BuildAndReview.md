@@ -24,15 +24,15 @@ Apply this rule to every new project-authored file and to existing project-autho
 
 - Apply CSharpier to `.Build.cs` and `.Target.cs` files. It is as mandatory as clang-format is for C++.
 - Keep module dependencies minimal and classify them as public or private according to the headers that require them. Do not add vendor SDK dependencies to Runtime.
-- Target UE 5.6 and later. Development CI uses locked UE 5.6.1 SDKs to build Game and Editor and run headless automation. Release Validation covers the full engine, packaged Game, standalone SDK, packaging, and performance tests. Report the actual build environment and test results when requesting review. [CI build coverage](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/DevelopmentWorkflow.md)
+- Target UE 5.6 and later. Development CI uses locked UE 5.6.1 SDKs to build the TestSuite Game and Editor targets. Report the actual build environment and results when requesting review. [CI build coverage](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/DevelopmentWorkflow.md)
 
-## Automation tests
+## Test project
 
-Each independent framework capability must have automated tests that exercise its observable behavior. Add or update those tests alongside the capability or any behavior change, including meaningful failure and boundary cases where they affect the contract. Name framework-authored Unreal automation tests under the `Nelaric.*` hierarchy so CI can select them. Group related scenarios into a small number of focused tests per capability. Do not create a separate test for every method, branch, or minor variation, or accumulate large numbers of overlapping tests in a single module. Test count and line coverage are not targets; reviewers judge whether the observable behavior and important risks are adequately covered.
+TestSuite provides nine empty modules for future test implementations. For capability changes, record the affected observable behaviors, meaningful failure cases, and verification already performed. [Module responsibilities](Modules.md#testsuite)
 
 ## Local checks
 
-Run these commands from the repository root (alongside the `UnrealModFramework/` project directory), using the tool versions pinned in `.github/workflows/development.yml` and `.config/dotnet-tools.json`:
+Run these commands from the repository root, using the tool versions pinned in `.github/workflows/development.yml` and `.config/dotnet-tools.json`:
 
 1. `python Scripts/check_text.py` checks text encoding and line endings.
 2. `python Scripts/check_format.py` checks C++ and UE build-script formatting. Install the pinned clang-format and restore the local .NET tool manifest first.
@@ -74,6 +74,6 @@ Human-written Markdown, `LICENSE`, C++ source and headers, and UE C# build scrip
 
 ## Review
 
-Review correctness, copyright notices, module boundaries, the accuracy of public API documentation, cancellation and failure behavior, ownership, performance, security, and the automated tests for each independent framework capability. CI verifies mechanical Doxygen style; reviewers judge whether comments describe the actual contract and whether tests cover meaningful behavior without unnecessary duplication. A PR seeking an exception to a project guideline must state the rule, reason, affected code, and alternatives, and receive maintainer approval; an exception cannot override an Epic requirement or resolve a conflict between the standards. Report such conflicts in an issue. Current CI checks serve as the automated gate, but passing CI does not replace reviewing the required tests.
+Review correctness, copyright notices, module boundaries, the accuracy of public API documentation, cancellation and failure behavior, ownership, performance, security, and the verification performed for each affected capability. CI verifies mechanical Doxygen style; reviewers judge whether comments describe the actual contract and whether verification covers meaningful behavior. A PR seeking an exception to a project guideline must state the rule, reason, affected code, and alternatives, and receive maintainer approval; an exception cannot override an Epic requirement or resolve a conflict between the standards. Report such conflicts in an issue.
 
 Reviewers must verify that every project-authored `UCLASS` explicitly uses `MinimalAPI`, omits any class-level `*_API` macro, and exports only the individual methods needed across modules, as required by [UCLASS exports](Cpp.md#uclass-exports).

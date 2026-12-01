@@ -10,13 +10,13 @@ UnrealModFramework provides a game-side mod runtime and an independently built a
 
 | Use case | Source contract |
 | --- | --- |
-| Validate, mount, and observe `.mod` loading | [ModLoader.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModLoader/Public/ModLoader.h), [ModInstance.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModLoader/Public/ModInstance.h) |
-| Register host API providers and issue scoped bindings | [ModAPIHostSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModAPIHostSubsystem.h) |
-| Prepare a World, manage Hook/Event subscriptions, and resolve content, Patch data, and services | [ModExtensionSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSubsystem.h) |
-| Integrate multiplayer admission and save migration | [ModExtensionSession.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSession.h), [ModExtensionSave.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSave.h) |
-| Register independent native extension callbacks | [ModExtensionABI.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModLoader/Public/ModExtensionABI.h) and the game's generated SDK headers |
+| Validate, mount, and observe `.mod` loading | [ModLoader.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModLoader/Public/ModLoader.h), [ModInstance.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModLoader/Public/ModInstance.h) |
+| Register host API providers and issue scoped bindings | [ModAPIHostSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModAPIHostSubsystem.h) |
+| Prepare a World, manage Hook/Event subscriptions, and resolve content, Patch data, and services | [ModExtensionSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSubsystem.h) |
+| Integrate multiplayer admission and save migration | [ModExtensionSession.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSession.h), [ModExtensionSave.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSave.h) |
+| Register independent native extension callbacks | [ModExtensionABI.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModLoader/Public/ModExtensionABI.h) and the game's generated SDK headers |
 
-Native compatibility is bound to the generated SDK contract and target profile. Verify that the game release, engine build, platform, and signatures match before distributing a package; see the [SDK guide](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.md).
+Native compatibility is bound to the generated SDK contract and target profile. Verify that the game release, engine build, platform, and signatures match before distributing a package; see the [SDK guide](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Tools/ModSDKTool/README.md).
 
 ## Contracts and standards
 

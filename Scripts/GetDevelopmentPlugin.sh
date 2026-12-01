@@ -4,7 +4,7 @@
 set -eu
 
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
-source="$root/UnrealModFramework/Plugins/ModRuntime"
+source="$root/ModRuntime"
 tools="$source/Tools/build"
 system=$(uname -s)
 case "$(uname -m)" in
@@ -34,7 +34,7 @@ for tool in ModHeaderTool ModBuildTool ModSourceTool ModSDKTool; do
     require_setup_file "$tools/$tool/$tool"
 done
 
-dist="$root/Dist"
+dist="$source/Intermediate/Dist"
 mkdir -p "$dist"
 dist=$(CDPATH= cd -P "$dist" && pwd)
 stage=$(mktemp -d "$dist/.ModRuntime-XXXXXXXX")
@@ -46,7 +46,8 @@ mkdir "$plugin"
 (
     cd "$source"
     find . \( -path './Tools/build' -o -name Binaries -o -name Intermediate -o -name Saved \
-        -o -name DerivedDataCache -o -name obj -o -name .vs -o -name .git \) -prune -o \
+        -o -name DerivedDataCache -o -name obj -o -name .vs -o -name .git -o -name .idea \
+        -o -name .vscode -o -name __pycache__ -o -name 'cmake-build-*' \) -prune -o \
         -type f ! -name '*.ubtplugin.csproj.props' ! -name '*.modsource-lock' -exec sh -ec '
             plugin=$1
             shift

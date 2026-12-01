@@ -6,7 +6,7 @@ English | [简体中文](CONTRIBUTING.zh-CN.md)
 
 Thank you for helping build UnrealModFramework. Issue reports, design feedback, documentation improvements, and code contributions are welcome in English or Chinese.
 
-The `UnrealModFramework/` directory contains the framework's Unreal project. When proposing a capability, describe the host-game integration or mod-authoring problem and the intended workflow.
+`ModRuntime/` contains the standalone UE plugin. `TestSuite/` contains the development project. When proposing a capability, describe the host-game integration or mod-authoring problem and the intended workflow.
 
 ## Before opening an issue
 
@@ -20,7 +20,7 @@ Blank issues remain available for topics that do not fit these forms. Keep each 
 
 ## Project scope
 
-The development baseline is Unreal Engine 5.6. This repository contains the development host project and the game-side `ModRuntime` plugin, while MDT generates and builds the independent `ModDevelopmentSDKEditor` plugin. See the [project overview](README.md) and [module boundaries](Docs/CodingStandards/Modules.md) for current implementations and planned capabilities.
+The development baseline is Unreal Engine 5.6. The repository contains the standalone `ModRuntime` plugin and the `TestSuite` project, while MDT generates and builds the independent `ModDevelopmentSDKEditor` plugin. See the [project overview](README.md) and [module boundaries](Docs/CodingStandards/Modules.md) for current implementations and planned capabilities.
 
 When proposing a change, identify whether it belongs in the runtime, authoring editor, shared package protocol, export/build tooling, or a host-game SDK. Keep host-game-specific behavior outside reusable framework modules. For a runtime extension change, specify the affected manifest or SDK contract version, target configuration, and host integration point. Describe any impact on public APIs, the native mod ABI, package compatibility, or independent builds when relevant.
 
@@ -36,7 +36,7 @@ All code contributions must follow [Epic Games' Unreal Engine C++ Coding Standar
 
 Run the checks relevant to your change as described in [Build Scripts, Tooling, and Review](Docs/CodingStandards/BuildAndReview.md). In your pull request, list the checks you ran and note any you could not run.
 
-GitHub Actions checks naming, formatting, text conventions, API documentation, native tools, and automatic Hook targets. PR runs start with public checks. An authorized reviewer can start a full engine run in `development-engine` by approving the exact test merge SHA. Independent capabilities require automation tests for observable behavior and meaningful failure cases. [Development and CI workflow](Docs/DevelopmentWorkflow.md)
+GitHub Actions checks naming, format, encoding, copyright, configuration, and API documentation, and exercises the native tools against multiple target formats. Authorized engine jobs build the TestSuite Editor and Game targets. [Development and CI workflow](Docs/DevelopmentWorkflow.md)
 
 Pull requests target `main`. Follow the required checks configured for the branch and obtain approval from a maintainer other than the last pusher before merging. Maintainers review correctness, module boundaries, API contracts, performance, security, and compatibility with Unreal Engine 5.6 and later.
 
