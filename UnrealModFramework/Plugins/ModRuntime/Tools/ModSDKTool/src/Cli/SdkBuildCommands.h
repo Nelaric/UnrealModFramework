@@ -14,6 +14,7 @@ class SdkBuildCommands
 public:
 	static int PlanSdkCommand(const Options& Options);
 	static int BuildSdkCommand(const Options& Options);
+	static int BuildEditorDevelopmentCommand(const Options& Options);
 	static int BuildDevelopmentCommand(const Options& Options);
 	static int PublishReleaseCommand(const Options& Options);
 

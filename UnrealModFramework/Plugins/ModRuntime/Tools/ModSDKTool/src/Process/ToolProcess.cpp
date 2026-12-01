@@ -29,10 +29,28 @@
 namespace Mod::SdkTool
 {
 namespace fs = std::filesystem;
+namespace
+{
+fs::path CancellationFile;
+
+bool TaskCancelled()
+{
+	return !CancellationFile.empty() && fs::is_regular_file(CancellationFile);
+}
+} // namespace
+
+void ToolProcess::SetCancellationFile(const fs::path& File)
+{
+	CancellationFile = File;
+}
 
 int ToolProcess::RunTool(const fs::path& Executable, const std::vector<std::string>& Arguments,
                          const fs::path& WorkingDirectory, unsigned TimeoutSeconds, const fs::path& StandardOutput)
 {
+	if (TaskCancelled())
+	{
+		throw std::runtime_error("SDK build cancelled.");
+	}
 	if (!fs::is_regular_file(Executable) || !fs::is_directory(WorkingDirectory) || TimeoutSeconds == 0 ||
 	    TimeoutSeconds > 86400)
 	{
@@ -99,15 +117,25 @@ int ToolProcess::RunTool(const fs::path& Executable, const std::vector<std::stri
 		ProcessCancellation::Stop();
 		throw std::runtime_error("Cannot resume SDK child.");
 	}
-	const DWORD Wait = WaitForSingleObject(Process.Value, TimeoutSeconds * 1000);
+	const auto Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(TimeoutSeconds);
+	DWORD Wait = WAIT_TIMEOUT;
+	while (Wait == WAIT_TIMEOUT && std::chrono::steady_clock::now() < Deadline && !TaskCancelled())
+	{
+		Wait = WaitForSingleObject(Process.Value, CancellationFile.empty() ? TimeoutSeconds * 1000 : 200);
+	}
+	const bool bCancelled = TaskCancelled();
 	DWORD Code = 1;
 	if (Wait != WAIT_OBJECT_0)
 	{
-		TerminateJobObject(Job.Value, 124);
+		TerminateJobObject(Job.Value, bCancelled ? 130 : 124);
 		WaitForSingleObject(Process.Value, 5000);
 	}
 	GetExitCodeProcess(Process.Value, &Code);
 	ProcessCancellation::Stop();
+	if (bCancelled)
+	{
+		throw std::runtime_error("SDK build cancelled.");
+	}
 	if (Wait == WAIT_TIMEOUT)
 	{
 		throw std::runtime_error("SDK tool timed out: " + Mod::BuildTool::Path::PathToUtf8(Executable));
@@ -175,9 +203,9 @@ int ToolProcess::RunTool(const fs::path& Executable, const std::vector<std::stri
 				Status = -1;
 				break;
 			}
-			if (ProcessCancellation::WasCancelled() || std::chrono::steady_clock::now() >= Deadline)
+			if (ProcessCancellation::WasCancelled() || TaskCancelled() || std::chrono::steady_clock::now() >= Deadline)
 			{
-				bTimedOut = !ProcessCancellation::WasCancelled();
+				bTimedOut = !ProcessCancellation::WasCancelled() && !TaskCancelled();
 				kill(-Child, SIGKILL);
 				while (waitpid(Child, &Status, 0) < 0 && errno == EINTR)
 				{
@@ -194,7 +222,7 @@ int ToolProcess::RunTool(const fs::path& Executable, const std::vector<std::stri
 		                         Mod::BuildTool::Path::PathToUtf8(Executable));
 	}
 	const int ExitCode = WIFEXITED(Status) ? WEXITSTATUS(Status) : 128 + WTERMSIG(Status);
-	if (ProcessCancellation::WasCancelled() || ExitCode == 130)
+	if (ProcessCancellation::WasCancelled() || TaskCancelled() || ExitCode == 130)
 	{
 		throw std::runtime_error("SDK build cancelled.");
 	}

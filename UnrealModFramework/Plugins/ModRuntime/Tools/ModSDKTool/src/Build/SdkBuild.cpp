@@ -39,7 +39,7 @@ void SdkBuild::ValidatePublishInputs() const
 	using namespace Mod::BuildTool;
 	SdkInputCheck::CheckInputs(Request);
 	const std::string ExpectedFingerprint = Request.Fingerprint;
-	SdkBuild Current(Request.Project.parent_path(), PublicationRoot, Profiles);
+	SdkBuild Current(Request.Project, PublicationRoot, Profiles);
 	Current.Plan();
 	if (Current.Request.Fingerprint != ExpectedFingerprint)
 	{
@@ -47,7 +47,8 @@ void SdkBuild::ValidatePublishInputs() const
 	}
 }
 
-Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& VerifyGame)
+Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& VerifyGame,
+                     const std::function<void()>& ValidateBeforePublish)
 {
 	using namespace Mod::BuildTool;
 	Json PlanResult = Plan();
@@ -63,6 +64,10 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		{
 			VerifyGame(Request.Output / GamePlugin / (Plugin + ".uplugin"), Request.Contract);
 		}
+		if (ValidateBeforePublish)
+		{
+			ValidateBeforePublish();
+		}
 		return Result;
 	}
 	const Workspace Work(fs::temp_directory_path());
@@ -76,6 +81,10 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	ValidatePublishInputs();
 	const auto Game = VerifyGame ? VerifyGame(Bundle / GamePlugin / (Plugin + ".uplugin"), Request.Contract) : Json();
 	const auto Capabilities = BundleAssembly::WriteBundleManifest(Request, Bundle, Plugin, Game);
+	if (ValidateBeforePublish)
+	{
+		ValidateBeforePublish();
+	}
 	BuildProgress::ReportStage("Publish", "Publishing the verified SDK bundle.");
 	BundlePublisher::Publish(Request, Bundle);
 	return {{"format", "UMF.SdkResult"},

@@ -206,6 +206,10 @@ Json UeBuildAdapter::FinalizeUeTarget(const fs::path& ContextSetPath, const fs::
 	}
 	const BuildLock Generation(Manifest.parent_path() / ".mht.lock", "");
 	const auto Batch = ContextDocument::ReadJson(Manifest);
+	if (Batch.value("purpose", "Host") != "Host")
+	{
+		throw std::runtime_error("SDK-only generation cannot verify a linked host target.");
+	}
 	if (Batch.at("format") == "UMF.GeneratedArtifacts" &&
 	    (Batch.at("schemaVersion") == 4 || Batch.at("schemaVersion") == 5))
 	{

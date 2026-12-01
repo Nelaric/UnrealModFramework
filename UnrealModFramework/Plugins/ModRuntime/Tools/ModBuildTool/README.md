@@ -10,6 +10,12 @@ The [UHT adapter](../../Source/ModRuntimeUht/README.md) invokes MHT generation a
 
 All current host targets compile MHT's v4 host units with UBT. MBT prepares Hook compile actions and verifies the generation-specific binding symbol in each final desktop image using the UBT target receipt. The per-variant `host-link.json` records image and receipt hashes. MDT packages the generated Client implementation in a shared UE Runtime module. The independent archive commands below accept historical producer inputs. [Current generation format](Protocol/generated-artifacts.schema.json) · [Historical v3 format](Protocol/generated-artifacts-v3.schema.json)
 
+## Interactive Editor tasks
+
+The Editor menu gives MBT a task for the real project. MBT compares sources, configuration, compiler dependencies, UHT files, receipts and module images with evidence recorded during a successful build. The Editor checks that the active process loaded the expected images. A validated session exports metadata in place. A session using older images restarts, and stale or unverifiable disk outputs can request one incremental reflection build after normal Editor shutdown.
+
+Tasks store their state and diagnostics under `Saved/ModTools/DevelopmentKit/Tasks/<taskId>`. The coordinator owns the project task lock and resumes only the matching replacement process. `build-project-host`, `build-ue-target`, and the standalone development integration command continue to verify linked host products. The headless workflow retains Editor Bootstrap and the metadata Commandlet.
+
 ## Build and commands
 
 From the repository root:

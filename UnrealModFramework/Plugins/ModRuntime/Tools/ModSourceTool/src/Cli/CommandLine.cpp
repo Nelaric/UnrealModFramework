@@ -20,6 +20,7 @@ int CommandLine::PrintHelp()
   ModSourceTool analyze-errors <SourceAnalysisRequest.json>
   ModSourceTool generate-host-link <owner-module> <output-header>
   ModSourceTool rewrite-hooks <HookSourceRequest.json>
+  ModSourceTool validate-hooks <HookSourceRequest.json>
   ModSourceTool --help | --version
 
 Traces declared failure returns and escaping C++ throws through visible definitions.
@@ -58,9 +59,9 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	{
 		return RunHostLinkCommand(Arguments);
 	}
-	if (Arguments[1] == "rewrite-hooks" && Arguments.size() == 3)
+	if ((Arguments[1] == "rewrite-hooks" || Arguments[1] == "validate-hooks") && Arguments.size() == 3)
 	{
-		HookSourceWriter::Rewrite(Mod::BuildTool::Path::PathFromUtf8(Arguments[2]));
+		HookSourceWriter::Rewrite(Mod::BuildTool::Path::PathFromUtf8(Arguments[2]), Arguments[1] == "validate-hooks");
 		return std::cout ? 0 : 1;
 	}
 	if (Arguments[1] != "analyze-errors")

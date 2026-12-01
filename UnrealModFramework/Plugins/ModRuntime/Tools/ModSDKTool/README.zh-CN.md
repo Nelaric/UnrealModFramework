@@ -10,7 +10,13 @@ MHT 负责 C++ 投影，ExportCodeGenerator 负责蓝图导出。MDT 校验各 U
 
 ## 游戏开发工作流
 
-在宿主 Editor 点击 **构建 Mod 开发插件**，或使用 `ModSDKTool build-development --engine <UE> --project <游戏.uproject>`。该命令调用 MBT 构建隔离的 Development Editor 和 Game，生成作者插件后在验证用 Game 中安装共享 Runtime 并校验链接。原工程的输出位于 `Saved/ModTools/DevelopmentKit/<pluginName>/<fingerprint>`。同级的 `Result.json` 记录已安装 Runtime 的 Game 工程和当前 Game 链接回执。
+在宿主 Editor 点击 **构建 Mod 开发插件**。菜单通过当前 Editor 的 Asset Registry 与已加载的反射提取已保存的蓝图声明。UBT 提供当前 Editor 目标与默认 Development Game 目标的编译上下文，UHT 和 MHT 校验声明并生成一致的 SDK 契约及 Client 源码。SDK 与制作插件在各自的构建工作区内编译。
+
+当前 Editor 无法通过校验时，任务会说明原因并请求确认。磁盘模块已通过校验时，只需重启 Editor。需要更新磁盘模块时，任务等待 Editor 正常退出，再按真实工程的引擎、目标、平台、架构和配置执行一次原地增量反射构建。重启后的模块和 Asset Registry 就绪后，任务自动恢复。请在提示时保存资产。蓝图依赖未保存、外部修改、编译失效，或构建期间输入变化，都会停止发布。
+
+套件输出在 `Saved/ModTools/DevelopmentKit/<pluginName>/<fingerprint>`。菜单结果记录制作插件验证，任务阶段、更新次数、重启次数与日志保存在 `Saved/ModTools/DevelopmentKit/Tasks/<taskId>`。
+
+独立执行 `ModSDKTool build-development --engine <UE> --project <游戏.uproject>` 可验证宿主集成。该命令准备无界面 Metadata Bundle，使用隔离的 Editor 和 Game 目标，并验证 Game 中链接的 SDK Runtime。该结果还记录 Game 工程和链接回执。
 
 `Config/ModSDK.json` 可省略。可覆盖 `pluginName`、`sdkVersion` 和用于保留公开原生身份的 `nativeNamespace`。缺省插件名基于 UE ProjectID 或主 Runtime 模块。SDK 版本缺省为开发版本 `0.0.0`。计划中的游戏版本来自 UE ProjectVersion，契约哈希、ABI 哈希和构建指纹各自记录。指定 SDK 版本时，独立 `build` 继续发布至不可变的版本目录。开发命令采用指纹目录。
 

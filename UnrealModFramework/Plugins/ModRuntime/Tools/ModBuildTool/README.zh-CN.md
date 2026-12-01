@@ -10,6 +10,12 @@ MBT 驱动 UBT 使用生成的自动 Hook 源码副本，并依据目标回执�
 
 当前宿主 Target 均由 UBT 编译 MHT v4 生成的宿主单元。MBT 准备 Hook 编译动作，并通过 UBT 回执检查桌面目标最终二进制中的生成标记。各变体的 `host-link.json` 记录最终文件与回执的哈希。MDT 将生成的 Client 编入共享 UE Runtime。下文的独立归档命令适用于历史生产者输入。[当前生成格式](Protocol/generated-artifacts.schema.json) · [历史 v3 格式](Protocol/generated-artifacts-v3.schema.json)
 
+## 交互式 Editor 任务
+
+Editor 菜单交给 MBT 协调真实项目的任务。MBT 比对构建期间记录的源码、配置、编译器依赖、UHT 文件、目标回执及模块产物。Editor 核对进程实际加载的模块与相应磁盘镜像。当前会话通过校验后，直接提取元数据。需要更新时先确认并正常退出，MBT 对原目标执行一次增量反射构建。只有磁盘模块有效但会话过期时，MBT 直接重启 Editor。
+
+任务保存在 `Saved/ModTools/DevelopmentKit/Tasks/<taskId>`。同一工程同时只能有一个交互任务，恢复时校验任务状态及重启后的进程身份。宿主链接仍由 `build-project-host`、`build-ue-target` 和独立集成流程验证。无界面流程继续通过 Editor Bootstrap 和 Commandlet 准备 Metadata Bundle。
+
 ## 构建和命令
 
 从仓库根目录构建工具：

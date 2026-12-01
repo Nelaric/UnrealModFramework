@@ -70,7 +70,16 @@ Quality 提供目前用于合并的 PR 和提交命名、格式与文本、API �
 
 ## 本地构建
 
-游戏工程可执行 `ModSDKTool build-development --engine <UE> --project <游戏.uproject>`，复用 Editor 中的隔离开发构建。以下携带确切提交身份的命令供仓库 CI 和跨目标构建使用。 [零配置工程与本地 MBT 命令](../Test/ZeroConfigHost/README.md)
+Editor 菜单从当前 Editor 提取蓝图元数据，并用两个目标的契约生成结果构建制作套件。独立执行 `ModSDKTool build-development --engine <UE> --project <游戏.uproject>` 可在隔离的 Development Editor 和 Game 中验证宿主与 SDK Runtime 的集成。以下携带确切提交身份的命令供仓库 CI 和跨目标构建使用。 [零配置工程与本地 MBT 命令](../Test/ZeroConfigHost/README.md)
+
+### Editor 菜单与宿主构建的边界
+
+`FModRuntimeEditorModule::StartBuild` 创建持久任务，`FDevelopmentPluginBuild` 启动 MBT 协调进程。MBT 使用 UBT 构建前后的证据检查源码、编译依赖、反射产物、回执及磁盘模块。当前 Editor 再比较已加载的 PE、ELF 或 Mach-O 镜像身份。校验阶段不会调用 UBT 的过期动作导出。UE 5.6.1 会先删除过期产物再导出动作，这一入口应在独立宿主构建中使用。
+
+`FBlueprintMetadataExporter` 加载已保存的候选资产，从编译后的反射类型提取 API、Hook 与 Event。`ModExportBlueprints` Commandlet 调用同一服务。资产保存完成后才采集本次任务的磁盘输入，未保存或已被外部更改的依赖会使提取失败。MHT 消费校验后的 Metadata Bundle、真实编译上下文与 UHT 反射，MST 校验 Hook 定义。MDT 检查两个目标的契约后生成、编译并打包制作插件。
+
+无界面部署仍可用 Editor Bootstrap 生成供 Commandlet 加载的反射产物。独立的 `UeHookBuild` 宿主流程读取 UBT 动作图，应用 MST 的 Hook 源码替换，编译宿主单元并验证实际链接。独立开发集成命令使用受控的隔离工程缓存来执行这些操作，并在 Game 中验证共享 Runtime。交互任务若需要更新，只在真实工程中准备反射，宿主集成仍可通过独立入口执行。
+
 
 运行一次 [Setup](../README.zh-CN.md#构建开发宿主)准备四个工具和 libclang。使用完整的 Windows UE 5.6.1 安装，或对应的 UMFCI Editor 和 Game SDK。将 `$revision` 设为构建这两个目标所用的完整 UE 上游提交。使用 UMFCI SDK 时，从包清单中读取 `epic_upstream_commit`。
 

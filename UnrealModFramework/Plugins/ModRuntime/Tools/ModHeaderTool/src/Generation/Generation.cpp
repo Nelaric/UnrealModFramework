@@ -37,9 +37,14 @@ void Generation::Generate(const fs::path& RequestFile)
 	{
 		throw std::runtime_error("Host archives are obsolete. Regenerate the UBT target inputs.");
 	}
+	const auto Purpose = Request.value("purpose", "Host");
+	if (Purpose != "Host" && Purpose != "SdkContract")
+	{
+		throw std::runtime_error("Unknown MHT generation purpose.");
+	}
 	APIGenerator(ReadPath("buildInput", true))
 	    .Generate(ReadPath("outputDirectory", true), ReadPath("metadataOptions", false), ReadPath("libclang", false),
 	              ReadPath("lifecycleSource", false), ReadPath("blueprintSnapshot", false),
-	              ReadPath("sourceTool", false));
+	              ReadPath("sourceTool", false), Purpose == "SdkContract");
 }
 } // namespace Mod::HeaderTool

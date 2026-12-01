@@ -16,7 +16,13 @@ The adapter prepares the current UBT target's analysis inputs and runs MHT. MHT 
 
 ## Automatic integration
 
-Use **Build Mod Development Plugin** in the Editor or MBT's `build-project-host`. UE 5.6.1 evaluates rules before plugin pre-build steps. UHT supplies reflection and generated compilation units. MBT prepares the exporting module rules before UBT starts, replaces Hook sources in the actual action graph, and verifies the link. Direct UBT, IDE builds and Live Coding report the MBT entry point for an exporting host. Explicit `ConfigureTarget` and Metadata Bundle workflows remain available for CI.
+Use MBT's `build-project-host` to integrate exports into a running host build. UE 5.6.1 evaluates rules before plugin pre-build steps. UHT supplies reflection and generated compilation units. MBT prepares the exporting module rules before UBT starts, replaces Hook sources in the actual action graph, and verifies the link. Direct UBT, IDE builds and Live Coding report the MBT entry point for an exporting host. Explicit `ConfigureTarget` and Metadata Bundle workflows remain available for CI.
+
+## SDK contract generation
+
+The **Build Mod Development Plugin** menu uses the active Editor to export Blueprints and options. MBT seals these snapshots with the same Metadata Bundle validation used in CI. UBT evaluates the real Editor and Game rules, runs UHT, and supplies per-file compile commands. MHT runs Clang declaration and error analysis, merges Blueprint declarations, and emits SDK contracts, public ABI headers, and Client source under `Intermediate/ModTools/SdkContracts`. MST validates native Hook definitions at this stage. The SDK consumer compares contract, projection and native ABI hashes across both targets.
+
+The SDK generation manifests declare `purpose: SdkContract`. A host generation runs MST's Hook rewrite, provides the host bridge and rewritten translation units to UBT, and requires verification of the actual linked binary. An SDK generation cannot supply a host link receipt.
 
 ## Host generation
 
@@ -54,8 +60,7 @@ The standalone scan and automatic generation share this selection. UHT takes C++
 
 The Editor discovers saved declarations using Asset Registry tags and declaration dependencies. A Blueprint's default identity is derived from its persistent package GUID. The runtime owner comes from its project or plugin modules. Set an override in the Blueprint Mod Export panel to preserve a published type ID or select an ambiguous owner. Preserve declaration GUIDs during renames and moves.
 
-During metadata preparation, the `ModExportBlueprints` commandlet compiles the saved asset and
-passes the compiled `UFunction` signature to MHT. The supported instance API profile
+The Editor and the `ModExportBlueprints` commandlet share the saved-asset exporter. The exporter compiles the Blueprint and passes the compiled `UFunction` signature to MHT. The supported instance API profile
 is `World`, `GameThread`, and `ReturnError`, accepting value scalar inputs and
 returning either a single scalar output or `void`. Configured packages are added to
 the host cook in a full-engine release build.

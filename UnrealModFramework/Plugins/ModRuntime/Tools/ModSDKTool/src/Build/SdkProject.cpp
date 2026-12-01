@@ -32,6 +32,9 @@ constexpr char BuildToolName[] = "ModBuildTool.exe";
 #elif defined(__APPLE__)
 constexpr char HostPlatform[] = "Mac";
 constexpr char BuildToolName[] = "ModBuildTool";
+#elif defined(__aarch64__)
+constexpr char HostPlatform[] = "LinuxArm64";
+constexpr char BuildToolName[] = "ModBuildTool";
 #else
 constexpr char HostPlatform[] = "Linux";
 constexpr char BuildToolName[] = "ModBuildTool";
@@ -103,7 +106,15 @@ fs::path LocateBuildTool(const fs::path& ProjectRoot)
 
 void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 {
-	const fs::path Intermediate = Request.Project.parent_path() / "Intermediate/ModTools/ModHeaderTool";
+	const bool bContractOnly = Profiles.contains("contractRoot");
+	Request.bContractOnly = bContractOnly;
+	const auto HostRoot = Request.Project.parent_path() / "Intermediate/ModTools";
+	const fs::path Intermediate = bContractOnly ? HostRoot / "SdkContracts" : HostRoot / "ModHeaderTool";
+	if (bContractOnly &&
+	    !PathRelations::SamePath(Intermediate, Path::PathFromUtf8(JsonDocument::Text(Profiles, "contractRoot"))))
+	{
+		throw std::runtime_error("Invalid SDK contract-generation root.");
+	}
 	const fs::path HostTargets = Path::FileSystemPath(Intermediate / "HostTargets");
 	const fs::path Generated = Intermediate / "Generated";
 	const std::string ProjectName = Path::PathToUtf8(Request.Project.stem());
@@ -115,11 +126,13 @@ void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 		const auto Variant = Directory.lexically_relative(HostTargets);
 		if (!Profiles.is_null())
 		{
-			const fs::path Profile = fs::path(JsonDocument::Text(Profiles, "platform")) /
-			                         JsonDocument::Text(Profiles, "configuration") /
-			                         JsonDocument::Text(Profiles, "architecture");
-			if (Variant != fs::path(JsonDocument::Text(Profiles, "editor")) / Profile &&
-			    Variant != fs::path(JsonDocument::Text(Profiles, "game")) / Profile)
+			const auto Profile = [&](const char* Key, const char* Configuration)
+			{
+				return fs::path(JsonDocument::Text(Profiles, Key)) / JsonDocument::Text(Profiles, "platform") /
+				       JsonDocument::Text(Profiles, Configuration) / JsonDocument::Text(Profiles, "architecture");
+			};
+			if (Variant != Profile("editor", bContractOnly ? "editorConfiguration" : "configuration") &&
+			    Variant != Profile("game", "configuration"))
 			{
 				continue;
 			}
@@ -160,7 +173,8 @@ void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 		                   {"generatedManifest", Path::PathToUtf8(Manifest)}});
 		SdkInputs::AddInput(Request, Record);
 
-		if (Platform != HostPlatform || Architecture != HostArchitecture || Configuration != "Development")
+		if (Platform != HostPlatform || Architecture != HostArchitecture ||
+		    Configuration != (bContractOnly ? JsonDocument::Text(Profiles, "editorConfiguration") : "Development"))
 		{
 			continue;
 		}
@@ -186,7 +200,9 @@ void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 	}
 	if (Engine.empty())
 	{
-		throw std::runtime_error("Build the game's native Development Editor target to generate the SDK inputs.");
+		throw std::runtime_error(bContractOnly
+		                             ? "No native Editor contract generation matches this SDK task."
+		                             : "Build the game's native Development Editor target to generate the SDK inputs.");
 	}
 	if (!Profiles.is_null() && Targets.size() != 2)
 	{
@@ -236,7 +252,7 @@ std::string DefaultPluginName(SdkRequest& Request)
 
 void SdkProject::Resolve(const fs::path& Directory, const Json& Profiles, SdkRequest& Request)
 {
-	Request.Project = FindProject(Directory);
+	Request.Project = Directory.extension() == ".uproject" ? fs::canonical(Directory) : FindProject(Directory);
 	Request.File = Request.Project.parent_path() / "Config" / "ModSDK.json";
 	Request.Document =
 	    fs::exists(Path::FileSystemPath(Request.File)) ? JsonDocument::ReadJson(Request.File) : Json::object();

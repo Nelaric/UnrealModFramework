@@ -29,8 +29,8 @@ namespace
 {
 constexpr std::string_view RuleMarker = "// UMF automatic export integration";
 constexpr std::string_view Diagnostic =
-    "This project uses ModRuntime host exports. Build it with ModBuildTool build-project-host or "
-    "use Build Mod Development Plugin in an open Editor. Direct UBT, Live Coding and UAT compilation "
+    "This project uses ModRuntime host exports. Build the host with ModBuildTool build-project-host. "
+    "Direct UBT, Live Coding and UAT compilation "
     "cannot verify host bindings and replace Hook compile actions.";
 
 struct RuleEdit

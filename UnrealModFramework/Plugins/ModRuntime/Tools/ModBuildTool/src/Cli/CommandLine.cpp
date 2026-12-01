@@ -24,6 +24,7 @@ void CommandLine::PrintHelp()
 	std::cout << "ModBuildTool " << Version::ToolVersion << R"( - build Unreal targets and generated host archives
 
 Usage:
+  ModBuildTool editor-sdk-task --task <Editor-created Task.json>
   ModBuildTool build-project-host --engine <path> --project <project.uproject> --target <target>
                                   --platform <platform> --configuration <configuration> --architecture <architecture>
   ModBuildTool build-development-host --engine <path> --project <project.uproject> --workspace <directory>
@@ -156,6 +157,14 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"finalize-host", {"--context", "--generated-manifest", "--link-receipt"}, HostCommands::RunHostCommand},
 	    {"finalize-ue-target", {"--contexts", "--ue-target-receipt"}, UeCommands::FinalizeTarget},
 	    {"refresh-ue-watches", {"--contexts"}, UeCommands::RefreshWatches},
+	    {"editor-sdk-task", {"--task"}, UeCommands::RunEditorSdkTask},
+	    {"validate-editor-sdk-inputs", {"--task"}, UeCommands::RunEditorSdkTask},
+	    {"capture-editor-inputs",
+	     {"--engine", "--project", "--target", "--platform", "--configuration"},
+	     UeCommands::EditorBuildWitness},
+	    {"record-editor-build",
+	     {"--engine", "--project", "--target", "--platform", "--configuration"},
+	     UeCommands::EditorBuildWitness},
 	    {"guard-ue-host", {"--project"}, UeCommands::GuardHost},
 	    {"hash-file", {"--file"}, HashCommand::HashInput},
 	    {"hash-context", {"--file"}, HashCommand::HashInput},

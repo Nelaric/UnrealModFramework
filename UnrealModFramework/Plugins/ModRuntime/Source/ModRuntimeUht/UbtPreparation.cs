@@ -96,6 +96,10 @@ internal static class UbtPreparation
 				variant.Configuration
 			);
 			var arguments = TargetArguments("-Mode=GenerateClangDatabase", variant, toolchain);
+			if (Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT") != null)
+			{
+				arguments.Add("-NoExecCodeGenActions");
+			}
 			// Installed UBT uses the regular target intermediate directory for GenerateClangDatabase.
 			// A cached outer makefile will execute its original response files as soon as UHT returns.
 			using var liveInputs = Unreal.IsEngineInstalled()
@@ -323,6 +327,7 @@ internal static class UbtPreparation
 			environment["TMPDIR"] = work.FullName;
 			environment["UnrealBuildTool_TMP"] = work.FullName;
 			environment["UseSharedCompilation"] = "false";
+			environment["UMF_UBT_ANALYSIS"] = "1";
 			MhtProcess.Run(
 				logger,
 				launcher,

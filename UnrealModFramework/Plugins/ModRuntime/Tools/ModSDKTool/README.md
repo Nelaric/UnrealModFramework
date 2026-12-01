@@ -13,7 +13,13 @@ MHT owns C++ projection and ExportCodeGenerator owns Blueprint exports. MDT vali
 
 ## Game development workflow
 
-Choose **Build Mod Development Plugin** in the host Editor or run `ModSDKTool build-development --engine <UE> --project <game.uproject>`. MDT invokes MBT for isolated Development Editor and Game builds, produces the authoring plugins, then installs and verifies the shared SDK Runtime in a Game build. The original project's output is `Saved/ModTools/DevelopmentKit/<pluginName>/<fingerprint>`. The adjacent `Result.json` gives the Game project with its Runtime installed and the current Game link receipt.
+Choose **Build Mod Development Plugin** in the host Editor. The menu uses the current Editor's Asset Registry and loaded reflection to export saved Blueprint declarations. UBT supplies the active Editor and default Development Game compilation contexts. UHT and MHT validate the declarations and emit matching SDK contracts and Client source. The SDK and authoring plugins build in their own workspace.
+
+If the running Editor cannot be verified, the task explains the reason and asks before closing it. An Editor whose disk modules are already current only restarts. Updating the disk uses the current project's exact Editor target, platform, architecture, configuration and engine for one in-place incremental reflection build. The task resumes after the new Editor has loaded its modules and the Asset Registry is ready. Save the project packages when prompted. A dirty or externally changed Blueprint dependency, invalid Blueprint compilation, or input change during generation stops publication.
+
+The kit is published to `Saved/ModTools/DevelopmentKit/<pluginName>/<fingerprint>`. The menu result records authoring verification. Task status, update and restart counts, and diagnostics are in `Saved/ModTools/DevelopmentKit/Tasks/<taskId>`.
+
+Run `ModSDKTool build-development --engine <UE> --project <game.uproject>` for standalone integration verification. It prepares a headless Metadata Bundle, builds the isolated Editor and Game targets, and verifies the Game target with the generated shared Runtime. This result also records the Game project and link receipt.
 
 `Config/ModSDK.json` is optional. It can set `pluginName`, `sdkVersion`, and `nativeNamespace` to retain a released public identity. The plugin name defaults to the UE ProjectID or the primary Runtime module. The default development SDK version is `0.0.0`. The plan records UE ProjectVersion, the contract and ABI hashes, and the build fingerprint separately. The standalone `build` command keeps its immutable publication by SDK version. The development command addresses outputs by fingerprint.
 

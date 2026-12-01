@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 
@@ -33,11 +34,11 @@ def json_file(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def automate(editor, project, work, name, test_name):
+def automate(editor, project, work, name, test_name, *flags):
     report = work / name
     run([editor, project, f"-ExecCmds=Automation RunTests {test_name};SoftQuit",
          "-TestExit=Automation Test Queue Empty", "-unattended", "-nullrhi", "-noP4", "-nosound",
-         "-ddc=InstalledNoZenLocalFallback", "-stdout", f"-ReportExportPath={report}"], work, name)
+         "-ddc=InstalledNoZenLocalFallback", "-stdout", f"-ReportExportPath={report}", *flags], work, name)
     assert any(test["fullTestPath"] == test_name and test["state"] == "Success"
                for test in json_file(report / "index.json")["tests"]), report
 
@@ -60,6 +61,39 @@ def check_cancellation(command, work):
         assert process.returncode != 0, log
 
 
+def check_editor_update(editor, uproject, engine, ue_platform, arch, mbt, mdt, work, expected):
+    output = uproject.parent / "Saved/ModTools/DevelopmentKit"
+    task_id = uuid.uuid4().hex
+    directory = output / "Tasks" / task_id
+    directory.mkdir(parents=True)
+    (directory / "FixtureCloseAfterResume").touch()
+    task_file = directory / "Task.json"
+    flags = ["-Unattended", "-NullRHI", "-NoP4", "-NoSound"]
+    launch = [editor, uproject, f"-UmfFixtureTask={task_id}",
+              "-ExecCmds=Automation RunTests Nelaric.ZeroConfigHost.ConsentAndClose;SoftQuit",
+              "-TestExit=Automation Test Queue Empty", "-SkipCompile", "-stdout", *flags]
+    witness = uproject.parent / f"Intermediate/ModTools/EditorState/{PROJECT}Editor/{ue_platform}/Development/{arch}.json"
+    with (work / "editor-before-update.log").open("w", encoding="utf-8") as log:
+        with subprocess.Popen(launch, stdout=log, stderr=subprocess.STDOUT) as process:
+            task_file.write_text(json.dumps({"format": "UMF.EditorSdkTask", "schemaVersion": 1, "taskId": task_id,
+                                            "engine": str(engine), "project": str(uproject),
+                                            "target": PROJECT + "Editor", "configuration": "Development",
+                                            "platform": ue_platform, "architecture": arch,
+                                            "outputDirectory": str(output), "sdkTool": str(mdt),
+                                            "editorPid": process.pid, "editorExecutable": str(editor),
+                                            "editorFlags": flags, "log": str(directory / "Build.log"),
+                                            "modules": json_file(witness)["modules"], "stage": "Pending",
+                                            "hostUpdates": 0, "editorRestarts": 0}), encoding="utf-8")
+            run([mbt, "editor-sdk-task", "--task", task_file], work, "editor-sdk-update")
+            assert process.wait(timeout=30) == 0
+    task = json_file(task_file)
+    assert task["stage"] == "Completed" and task["hostState"] == "UpToDate", task
+    assert task["hostUpdates"] == 1 and task["editorRestarts"] == 1 and task["editorPid"] != process.pid, task
+    contract = json_file(Path(task["result"]["bundle"]) / "Contract/SdkContract.json")
+    for field in ("contractHash", "projectionHash", "nativeABIHash"):
+        assert contract[field] == expected[field], field
+
+
 def test(engine, tools, libclang, work):
     system = platform.system()
     ue_platform, dotnet_os = {"Windows": ("Win64", "win"), "Darwin": ("Mac", "mac"),
@@ -77,6 +111,7 @@ def test(engine, tools, libclang, work):
                                                                 "*.csproj.props"))
     for file in HERE.glob("ZeroConfigBlueprintFixture.*"):
         shutil.copy2(file, plugin / "Source/Editor/BlueprintIntegration/Private")
+    shutil.copy2(HERE / "ZeroConfigEditorSdkFixture.cpp", plugin / "Source/Editor/ModRuntimeEditor/Private")
     installed = plugin / "Tools/build"
     for tool in TOOLS:
         executable = tool + suffix
@@ -110,18 +145,57 @@ def test(engine, tools, libclang, work):
     options = json_file(cleared)["Options"]
     assert options["APIThreads"] == [] and options["EventPublishRules"] == [], options
     temporary_config.unlink()
+    empty_blueprints = work / "blueprints-empty.json"
+    run([editor, uproject, "-run=ModExportBlueprints", f"-Output={empty_blueprints}",
+         "-unattended", "-nullrhi", "-nop4", "-nosound", "-ddc=InstalledNoZenLocalFallback", "-stdout"],
+        work, "metadata-no-blueprints")
+    assert json_file(empty_blueprints)["types"] == [], empty_blueprints
     run([editor, uproject, "-run=ZeroConfigBlueprintFixture", "-nullrhi", "-unattended", "-nop4", "-nosound",
          "-ddc=InstalledNoZenLocalFallback", "-stdout"], work, "prepare-blueprint")
     assert (host / "Content/Blueprints/BP_ZeroConfigExports.uasset").is_file()
+    result = host / "Saved/ModTools/DevelopmentKit/Result.json"
+    automate(editor, uproject, work, "editor-sdk", "Nelaric.ZeroConfigHost.EditorSdk")
+    interactive = json_file(result)
+    kit = Path(interactive["bundle"])
+    assert "gameLinkReceipt" not in interactive, interactive
+    task_dir = result.parent / "Tasks" / interactive["taskId"]
+    task = json_file(task_dir / "Task.json")
+    assert task["stage"] == "Completed" and task["hostState"] == "UpToDate", task
+    assert task["hostUpdates"] == 0 and task["editorRestarts"] == 0, task
+    manifest = json_file(kit / "Manifest.json")
+    assert manifest["capabilities"]["authorEditorBuilt"] and not manifest["capabilities"]["gameSdkRuntimeBuilt"]
+    contract = json_file(kit / "Contract/SdkContract.json")
+    assert len(contract["apis"]) == 1 and "hostBlueprint" in contract["apis"][0], contract
+    assert sorted(entry["kind"] for entry in contract["extensions"]) == ["Event", "Hook"], contract
+    commandlet = work / "blueprints-commandlet.json"
+    run([editor, uproject, "-run=ModExportBlueprints", f"-Output={commandlet}",
+         "-unattended", "-nullrhi", "-nop4", "-nosound", "-ddc=InstalledNoZenLocalFallback", "-stdout"],
+        work, "metadata-commandlet")
+    assert json_file(task_dir / "BlueprintExports.json") == json_file(commandlet)
+    generations = host / "Intermediate/ModTools/SdkContracts/Generated"
+    batches = [json_file(path) for path in generations.rglob("*.generated-artifacts.json")]
+    assert len(batches) == 2
+    for batch in batches:
+        assert batch["purpose"] == "SdkContract"
+        assert {unit["role"] for unit in batch["compilationUnits"]} == {"ClientSource"}
+    mbt = installed / f"ModBuildTool/ModBuildTool{suffix}"
+    run([mbt, "editor-sdk-task", "--task", task_dir / "Task.json"], work, "editor-sdk-duplicate",
+        expected_error="already been claimed")
+    automate(editor, uproject, work, "editor-sdk-repeat", "Nelaric.ZeroConfigHost.EditorSdk")
+    assert Path(json_file(result)["bundle"]) == kit
+    automate(editor, uproject, work, "metadata-dirty-blueprint", "Nelaric.ZeroConfigHost.DirtyBlueprint")
     run(target, work, "raw-blueprint-guard", expected_error="This project uses ModRuntime host exports")
     for source in (HERE / f"Source/{PROJECT}").glob("ZeroConfigExports*"):
         shutil.copy2(source, host / f"Source/{PROJECT}" / source.name)
     run(target, work, "raw-editor-guard", expected_error="This project uses ModRuntime host exports")
 
+    automate(editor, uproject, work, "editor-sdk-cancel-update", "Nelaric.ZeroConfigHost.EditorSdk",
+             "-UmfExpectCancelledEditorSdk")
+    assert Path(json_file(result)["bundle"]) == kit
+
     mdt = installed / f"ModSDKTool/ModSDKTool{suffix}"
     command = [mdt, "build-development", "--engine", engine, "--project", uproject]
     run(command, work, "development")
-    result = host / "Saved/ModTools/DevelopmentKit/Result.json"
     first = json_file(result)
     kit = Path(first["bundle"])
     manifest = json_file(kit / "Manifest.json")
@@ -131,6 +205,7 @@ def test(engine, tools, libclang, work):
     assert Path(first["gameProject"]).is_file() and Path(first["gameLinkReceipt"]).is_file(), first
     assert evidence["link"]["target"] == PROJECT and evidence["link"]["binaries"], evidence
     contract = json_file(kit / "Contract/SdkContract.json")
+    mixed_contract = contract
     assert len(contract["apis"]) == 2 and sum("hostBlueprint" in api for api in contract["apis"]) == 1, contract
     assert any("worldSubsystemSignature" in item for item in contract["types"]), contract
     assert sorted(entry["kind"] for entry in contract["extensions"]) == ["Event", "Event", "Hook", "Hook"], contract
@@ -170,6 +245,11 @@ def test(engine, tools, libclang, work):
     run(command, work, "development-exclude", expected_error="Declare at least one supported API, Hook or Event")
     assert Path(json_file(result)["bundle"]) == current
     assert not list((generated / "Host").rglob("*.modabi.cpp"))
+    (host / f"{PROJECT}.modexport").unlink()
+    for file in (HERE / f"Source/{PROJECT}").glob("ZeroConfigExports*"):
+        shutil.copy2(file, source.parent / file.name)
+    launch_editor = editor.with_name("UnrealEditor.exe") if system == "Windows" else editor
+    check_editor_update(launch_editor, uproject, engine, ue_platform, arch, mbt, mdt, work, mixed_contract)
     print("Zero-configuration Editor and Game development kit checks passed.")
 
 

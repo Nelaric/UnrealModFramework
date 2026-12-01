@@ -28,6 +28,7 @@ Usage:
   ModSDKTool plan
   ModSDKTool build
   ModSDKTool build-development --engine <path> --project <project.uproject>
+  ModSDKTool build-development-from-contract --task <active Editor Task.json>
   ModSDKTool publish-game-release --bundle <directory> --link <host-link.json>
                                   --registry <AssetRegistry.bin> --stage-project <directory> --kit <directory>
   ModSDKTool build-editor --package <directory>
@@ -70,6 +71,7 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	static const Command Commands[] = {
 	    {"plan", {}, SdkBuildCommands::PlanSdkCommand, false},
 	    {"build", {}, SdkBuildCommands::BuildSdkCommand, false},
+	    {"build-development-from-contract", {"--task"}, SdkBuildCommands::BuildEditorDevelopmentCommand, false},
 	    {"build-development", {"--engine", "--project"}, SdkBuildCommands::BuildDevelopmentCommand, false},
 	    {"publish-game-release",
 	     {"--bundle", "--link", "--registry", "--stage-project", "--kit"},

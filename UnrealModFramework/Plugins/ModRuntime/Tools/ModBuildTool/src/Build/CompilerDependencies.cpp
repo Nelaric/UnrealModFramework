@@ -23,8 +23,15 @@ using Json = nlohmann::json;
 
 std::vector<fs::path> CompilerDependencies::ReadCompilerDependencies(const Request& Request, const fs::path& Path)
 {
+	return ReadDependencyFile(Path, ContextDocument::Text(Request.Context.at("compiler"), "dependencyFormat"),
+	                          Request.WorkingDirectory);
+}
+
+std::vector<fs::path> CompilerDependencies::ReadDependencyFile(const fs::path& Path, std::string_view Format,
+                                                               const fs::path& WorkingDirectory)
+{
 	std::vector<fs::path> Result;
-	if (ContextDocument::Text(Request.Context.at("compiler"), "dependencyFormat") == "msvc-json")
+	if (Format == "msvc-json")
 	{
 		const Json Data = ContextDocument::ReadJson(Path).at("Data");
 		if ((!Data.value("ImportedModules", Json::array()).empty()) ||
@@ -34,7 +41,7 @@ std::vector<fs::path> CompilerDependencies::ReadCompilerDependencies(const Reque
 		}
 		for (const Json& Include : Data.at("Includes"))
 		{
-			Result.push_back(Path::ResolvePath(Request.WorkingDirectory, Include.get<std::string>()));
+			Result.push_back(Path::ResolvePath(WorkingDirectory, Include.get<std::string>()));
 		}
 	}
 	else
@@ -96,7 +103,7 @@ std::vector<fs::path> CompilerDependencies::ReadCompilerDependencies(const Reque
 			{
 				if (!Token.empty())
 				{
-					Result.push_back(Path::ResolvePath(Request.WorkingDirectory, Token));
+					Result.push_back(Path::ResolvePath(WorkingDirectory, Token));
 					Token.clear();
 				}
 			}

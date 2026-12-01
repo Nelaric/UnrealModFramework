@@ -20,8 +20,11 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 {
 	auto Projection = ProjectionWriter::BuildProjection(Model);
 	GeneratedBatch Batch;
-	SdkViewWriter::WriteSdk(Model, Batch.Files);
-	HostBridgeWriter::WriteHost(Model, Projection.ContractHash, Batch.Files);
+	if (!Model.bSdkContract)
+	{
+		SdkViewWriter::WriteSdk(Model, Batch.Files);
+		HostBridgeWriter::WriteHost(Model, Projection.ContractHash, Batch.Files);
+	}
 	WriteExtensions(Model, Batch.Files);
 	Batch.NativeABI =
 	    NativeABIGenerator::WriteNativeABI(Model, Batch.Files, Projection.ContractHash, Projection.ProjectionHash,

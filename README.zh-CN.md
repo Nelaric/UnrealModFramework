@@ -17,7 +17,7 @@ UnrealModFramework 让 Unreal Engine 游戏向模组开放 C++ 与蓝图 API、H
 2. 使用 `ModExportMacros.h` 中的宏声明 C++ 导出，或在蓝图编辑器的 **蓝图Mod导出** 面板中保存声明。
 3. 在游戏 Editor 中选择 **工具 → 构建 Mod 开发插件**。验证通过的开发套件发布到 `Saved/ModTools/DevelopmentKit`。
 
-启用插件后可以先打开一次 Editor。如果首次构建 Editor 前已经添加了 C++ 导出，请使用 MBT 的 `build-project-host` 准备模块规则并构建。开发套件使用隔离的 Development Editor 和 Game 目标，并准备游戏侧 SDK Runtime，当前 Editor 已加载的文件仍可正常使用。[模板工程与 CI 命令](Test/ZeroConfigHost/README.md)
+启用插件后可以先打开一次 Editor。如果首次构建 Editor 前已经添加了 C++ 导出，请使用 MBT 的 `build-project-host` 准备模块规则并构建。菜单从当前 Editor 提取已保存的蓝图声明，校验 Editor 与 Game 契约后生成开发套件。宿主状态过期时，任务会先请求确认，再关闭并重启 Editor，必要时对真实目标执行一次原地增量构建。独立命令还可以验证链接后的 Game Runtime。[模板工程与 CI 命令](Test/ZeroConfigHost/README.md)
 
 ### 构建仓库工具
 

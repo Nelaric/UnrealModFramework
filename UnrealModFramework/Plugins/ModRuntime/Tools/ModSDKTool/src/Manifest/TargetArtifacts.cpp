@@ -197,6 +197,10 @@ void TargetArtifacts::ReadTargets(SdkRequest& Request)
 		}
 		const Json Batch = JsonDocument::ReadJson(Manifest);
 		JsonDocument::RequireFormat(Batch, "UMF.GeneratedArtifacts", {5});
+		if (Batch.value("purpose", "Host") != (Request.bContractOnly ? "SdkContract" : "Host"))
+		{
+			throw std::runtime_error("The generation purpose differs from the requested SDK workflow.");
+		}
 		if (Batch.at("status") != "Complete" || Batch.at("unresolvedTypeCount") != 0 ||
 		    Batch.at("outputLayout") != "Flat")
 		{

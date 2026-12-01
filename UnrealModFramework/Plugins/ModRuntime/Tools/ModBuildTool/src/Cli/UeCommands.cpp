@@ -5,6 +5,8 @@
 #include "Common/Files/Path.h"
 #include "Common/Process/ProcessEnvironment.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
+#include "ModBuildTool/src/Build/Unreal/EditorBuildState.h"
+#include "ModBuildTool/src/Build/Unreal/EditorSdkTask.h"
 #include "ModBuildTool/src/Build/Unreal/MetadataBundle.h"
 #include "ModBuildTool/src/Build/Unreal/UeBuildAdapter.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
@@ -79,6 +81,54 @@ void VerifyAutomation(const fs::path& Report)
 	std::cout << "UE automation validated " << Completed.size() << " completed Nelaric tests.\n";
 }
 } // namespace
+
+int UeCommands::EditorBuildWitness(const CommandArguments& Command)
+{
+	const auto& Options = Command.Options;
+	const UeHookTarget Target{.Engine = UeInvocation::EngineDirectory(Path::PathFromUtf8(Options.at("--engine"))),
+	                          .Project =
+	                              fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Options.at("--project")))),
+	                          .Target = Options.at("--target"),
+	                          .Platform = Options.at("--platform"),
+	                          .Configuration = Options.at("--configuration"),
+	                          .Architecture = {},
+	                          .Mode = {},
+	                          .Metadata = {},
+	                          .SourceCommit = {},
+	                          .EngineCommit = {}};
+	try
+	{
+		if (Command.Name == "capture-editor-inputs")
+		{
+			EditorBuildState::Capture(Target);
+		}
+		else
+		{
+			EditorBuildState::Record(Target);
+		}
+	}
+	catch (const std::exception& Error)
+	{
+		// An unsupported host cannot establish interactive metadata provenance.
+		// Its ordinary UBT build and headless integration verification remain usable.
+		std::cerr << "ModRuntime Editor build evidence: " << Error.what() << '\n';
+	}
+	return 0;
+}
+
+int UeCommands::RunEditorSdkTask(const CommandArguments& Command)
+{
+	const auto Task = Path::PathFromUtf8(Command.Options.at("--task"));
+	if (Command.Name == "validate-editor-sdk-inputs")
+	{
+		EditorSdkTask::ValidatePublishInputs(Task);
+	}
+	else
+	{
+		EditorSdkTask::Run(Task);
+	}
+	return 0;
+}
 
 int UeCommands::GuardHost(const CommandArguments& Command)
 {
