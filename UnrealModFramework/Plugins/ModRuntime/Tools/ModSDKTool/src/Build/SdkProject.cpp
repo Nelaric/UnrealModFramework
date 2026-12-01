@@ -3,6 +3,7 @@
 
 #include "Common/Files/Executable.h"
 #include "Common/Files/Path.h"
+#include "Common/Files/ProjectDescriptor.h"
 #include "Common/Process/ProcessEnvironment.h"
 #include "Common/Process/UnrealDotnet.h"
 #include "ModSDKTool/src/Build/PathRelations.h"
@@ -236,7 +237,7 @@ std::string DefaultPluginName(SdkRequest& Request)
 		Game["projectId"] = ProjectId;
 		return "GameModSDK_" + ProjectId;
 	}
-	const Json Project = JsonDocument::ReadJson(Request.Project);
+	const Json Project = Mod::Tools::ProjectDescriptor::Read(Request.Project);
 	for (const auto& Module : Project.value("Modules", Json::array()))
 	{
 		if (Module.value("Type", "") == "Runtime")

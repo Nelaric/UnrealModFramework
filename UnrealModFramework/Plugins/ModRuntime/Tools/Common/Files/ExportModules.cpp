@@ -4,6 +4,7 @@
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/PathName.h"
+#include "Common/Files/ProjectDescriptor.h"
 #include "Common/Files/WatchedFiles.h"
 
 #include <algorithm>
@@ -76,7 +77,7 @@ std::vector<fs::path> FindRoots(const fs::path& Root, std::u8string_view Suffix)
 				Children.push_back(Entry.path());
 			}
 		}
-		if (!Found)
+		if (!Found && !fs::is_regular_file(Directory / ".ubtignore"))
 		{
 			Pending.insert(Pending.end(), Children.begin(), Children.end());
 		}
@@ -85,13 +86,28 @@ std::vector<fs::path> FindRoots(const fs::path& Root, std::u8string_view Suffix)
 	return Matches;
 }
 
-fs::path ResolvePlugin(const fs::path& Root, const std::string& Reference,
+std::vector<fs::path> ReadProjectPlugins(const fs::path& Project)
+{
+	const auto Root = Project.parent_path();
+	auto Plugins = FindRoots(Root / "Plugins", u8".uplugin");
+	const auto Descriptor = ProjectDescriptor::Read(Project);
+	for (const auto& Search : ProjectDescriptor::AdditionalPluginRoots(Project, Descriptor))
+	{
+		auto Found = FindRoots(Search, u8".uplugin");
+		Plugins.insert(Plugins.end(), Found.begin(), Found.end());
+	}
+	std::ranges::sort(Plugins);
+	Plugins.erase(std::unique(Plugins.begin(), Plugins.end()), Plugins.end());
+	return Plugins;
+}
+
+fs::path ResolvePlugin(const fs::path& Project, const std::string& Reference,
                        std::optional<std::vector<fs::path>>& Available)
 {
 	const auto Plugin = Path::PathFromUtf8(Reference);
 	if (PathName::LowercaseName(Plugin.extension()) == u8".uplugin")
 	{
-		const auto Descriptor = Root / Plugin;
+		const auto Descriptor = Project.parent_path() / Plugin;
 		if (!fs::is_regular_file(Descriptor))
 		{
 			throw std::runtime_error("Plugin descriptor does not exist: " + Reference);
@@ -100,7 +116,7 @@ fs::path ResolvePlugin(const fs::path& Root, const std::string& Reference,
 	}
 	if (!Available)
 	{
-		Available = FindRoots(Root / "Plugins", u8".uplugin");
+		Available = ReadProjectPlugins(Project);
 	}
 	const auto Name = PathName::LowercaseName(Plugin);
 	std::vector<fs::path> Matches;
@@ -118,7 +134,7 @@ fs::path ResolvePlugin(const fs::path& Root, const std::string& Reference,
 	return Matches.front();
 }
 
-std::map<fs::path, ModuleNames> ReadPlugins(const fs::path& Root, const Json& Plugins)
+std::map<fs::path, ModuleNames> ReadPlugins(const fs::path& Project, const Json& Plugins)
 {
 	if (!Plugins.is_array())
 	{
@@ -132,7 +148,7 @@ std::map<fs::path, ModuleNames> ReadPlugins(const fs::path& Root, const Json& Pl
 		const auto Field = "Plugins[" + std::to_string(Index) + "]";
 		if (Entry.is_string())
 		{
-			Selected.try_emplace(ResolvePlugin(Root, ReadText(Entry, Field), Available));
+			Selected.try_emplace(ResolvePlugin(Project, ReadText(Entry, Field), Available));
 			continue;
 		}
 		if (!Entry.is_object() || Entry.contains("Name") == Entry.contains("Path"))
@@ -152,7 +168,7 @@ std::map<fs::path, ModuleNames> ReadPlugins(const fs::path& Root, const Json& Pl
 		{
 			throw std::runtime_error(Field + ".Path must identify a .uplugin descriptor.");
 		}
-		Selected[ResolvePlugin(Root, Reference, Available)].merge(ReadExclusions(Entry, Field + ".ExcludeModules"));
+		Selected[ResolvePlugin(Project, Reference, Available)].merge(ReadExclusions(Entry, Field + ".ExcludeModules"));
 	}
 	return Selected;
 }
@@ -210,7 +226,7 @@ ExportModules DiscoverModules(const fs::path& Project, bool bIncludeExcluded)
 			}
 		};
 		AddModules(Root / "Source", {});
-		for (const auto& [Descriptor, Exclusions] : ReadPlugins(Root, Config.value("Plugins", Json::array())))
+		for (const auto& [Descriptor, Exclusions] : ReadPlugins(Project, Config.value("Plugins", Json::array())))
 		{
 			Result.PluginDescriptors.push_back(Descriptor);
 			AddModules(Descriptor.parent_path() / "Source", Exclusions);

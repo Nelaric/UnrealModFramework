@@ -5,6 +5,7 @@
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/PathName.h"
+#include "Common/Files/ProjectDescriptor.h"
 #include "Common/Files/WatchedFiles.h"
 #include "Common/Hash/Hash.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
@@ -80,11 +81,13 @@ void AddTree(ProjectInputs& Inputs, const fs::path& Source, const fs::path& Dest
 		}
 		if (Entry->is_directory())
 		{
-			if (Tools::WatchedFiles::IsExcludedDirectory(Entry->path()) && Entry->path().filename() != "Binaries")
+			const auto Name = Tools::PathName::LowercaseName(Entry->path().filename());
+			if (Name != u8"binaries" && Name != u8"build" && Tools::WatchedFiles::IsExcludedDirectory(Entry->path()))
 			{
 				Entry.disable_recursion_pending();
 			}
-			else if (PathInProject.filename() == "build" && PathInProject.parent_path().filename() == "Tools")
+			else if (Name == u8"build" &&
+			         Tools::PathName::LowercaseName(PathInProject.parent_path().filename()) == u8"tools")
 			{
 				Entry.disable_recursion_pending();
 			}
@@ -96,16 +99,29 @@ void AddTree(ProjectInputs& Inputs, const fs::path& Source, const fs::path& Dest
 	}
 }
 
-fs::path AddPluginRoot(ProjectInputs& Inputs, const fs::path& Source)
+bool IsPluginRoot(const fs::path& Directory)
+{
+	const auto Root = Path::FileSystemPath(Directory);
+	return fs::is_directory(Root) &&
+	       std::ranges::any_of(fs::directory_iterator(Root),
+	                           [](const auto& Entry) {
+		                           return Entry.is_regular_file() &&
+		                                  Tools::PathName::LowercaseName(Entry.path().extension()) == u8".uplugin";
+	                           });
+}
+
+fs::path AddExternalRoot(ProjectInputs& Inputs, const fs::path& Source)
 {
 	if (const auto Found = Inputs.AdditionalPlugins.find(Source); Found != Inputs.AdditionalPlugins.end())
 	{
 		return Found->second;
 	}
-	const fs::path Destination = "ExternalPlugins/" + Hash::HashBytes(Path::PathToUtf8(Source)).substr(0, 12);
+	const fs::path Search = "ExternalPlugins/" + Hash::HashBytes(Path::PathToUtf8(Source)).substr(0, 12);
+	// Standard UBT looks one level below a search root for a directly mounted plugin.
+	const auto Destination = IsPluginRoot(Source) ? Search / Source.filename() : Search;
 	AddTree(Inputs, Source, Destination);
 	Inputs.AdditionalPlugins.emplace(Source, Destination);
-	Inputs.Descriptor["AdditionalPluginDirectories"].push_back(Path::PathToUtf8(Destination));
+	Inputs.Descriptor["AdditionalPluginDirectories"].push_back(Path::PathToUtf8(Search));
 	return Destination;
 }
 
@@ -113,24 +129,20 @@ ProjectInputs ReadInputs(const fs::path& Project, const fs::path& Workspace, con
 {
 	ProjectInputs Inputs;
 	const auto Root = Project.parent_path();
-	Inputs.Descriptor = ContextDocument::ReadJson(Project);
+	Inputs.Descriptor = Tools::ProjectDescriptor::Read(Project);
 	for (const auto Directory : {"Source", "Config", "Content", "Plugins", "Platforms", "Build"})
 	{
 		AddTree(Inputs, Root / Directory, Directory);
 	}
-	const auto Additional = Inputs.Descriptor.value("AdditionalPluginDirectories", Json::array());
-	if (!Additional.empty())
+	const auto Additional = Tools::ProjectDescriptor::AdditionalPluginRoots(Project, Inputs.Descriptor);
+	Inputs.Descriptor.erase("AdditionalPluginDirectories");
+	for (const auto& Source : Additional)
 	{
-		Inputs.Descriptor["AdditionalPluginDirectories"] = Json::array();
-	}
-	for (const auto& Entry : Additional)
-	{
-		const auto Source = Path::ResolvePath(Root, Entry.get<std::string>());
 		if (IsInside(Workspace, Source) || IsInside(Source, Workspace))
 		{
-			throw std::runtime_error("AdditionalPluginDirectories overlaps the isolated host workspace.");
+			throw std::runtime_error("An external plugin search root overlaps the isolated host workspace.");
 		}
-		AddPluginRoot(Inputs, Source);
+		AddExternalRoot(Inputs, Source);
 	}
 	if (!SdkPlugin.empty())
 	{
@@ -183,7 +195,7 @@ ProjectInputs ReadInputs(const fs::path& Project, const fs::path& Workspace, con
 		{
 			throw std::runtime_error("The explicit export plugin overlaps the isolated host workspace.");
 		}
-		Value = Path::PathToUtf8(AddPluginRoot(Inputs, Descriptor.parent_path()) / Descriptor.filename());
+		Value = Path::PathToUtf8(AddExternalRoot(Inputs, Descriptor.parent_path()) / Descriptor.filename());
 	};
 	if (auto Plugins = Inputs.Scope.find("Plugins"); Plugins != Inputs.Scope.end())
 	{

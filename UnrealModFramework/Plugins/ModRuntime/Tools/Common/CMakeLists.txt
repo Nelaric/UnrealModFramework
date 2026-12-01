@@ -17,6 +17,8 @@ add_library(ModToolSupport STATIC
     Files/Path.h
     Files/PathName.cpp
     Files/PathName.h
+    Files/ProjectDescriptor.cpp
+    Files/ProjectDescriptor.h
     Files/TemporaryName.cpp
     Files/TemporaryName.h
     Files/WatchedFiles.cpp

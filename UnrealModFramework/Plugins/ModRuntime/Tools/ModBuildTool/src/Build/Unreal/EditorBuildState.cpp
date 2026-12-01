@@ -4,6 +4,8 @@
 #include "Common/Files/ExportModules.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
+#include "Common/Files/PathName.h"
+#include "Common/Files/ProjectDescriptor.h"
 #include "Common/Files/WatchedFiles.h"
 #include "Common/Hash/Hash.h"
 #include "ModBuildTool/src/Binary/BinaryInspector.h"
@@ -114,9 +116,9 @@ void AddInputs(Json& Inputs, const fs::path& Root)
 	{
 		if (Entry->is_directory())
 		{
-			const auto Name = Entry->path().filename();
-			if (Tools::WatchedFiles::IsExcludedDirectory(Entry->path()) || Name == "Content" || Name == "Tools" ||
-			    Name == "obj" || Name == "bin")
+			const auto Name = Tools::PathName::LowercaseName(Entry->path().filename());
+			if ((Name != u8"build" && Tools::WatchedFiles::IsExcludedDirectory(Entry->path())) || Name == u8"content" ||
+			    Name == u8"tools" || Name == u8"obj" || Name == u8"bin")
 			{
 				Entry.disable_recursion_pending();
 			}
@@ -146,10 +148,10 @@ Json SourceInputs(const UeHookTarget& Target)
 	{
 		AddInputs(Files, Project / Name);
 	}
-	const auto Descriptor = ContextDocument::ReadJson(Target.Project);
-	for (const auto& Directory : Descriptor.value("AdditionalPluginDirectories", Json::array()))
+	const auto Descriptor = Tools::ProjectDescriptor::Read(Target.Project);
+	for (const auto& Directory : Tools::ProjectDescriptor::AdditionalPluginRoots(Target.Project, Descriptor))
 	{
-		AddInputs(Files, Path::ResolvePath(Project, Directory.get<std::string>()));
+		AddInputs(Files, Directory);
 	}
 	for (const auto& Plugin : Tools::ExportModules::Discover(Target.Project).PluginDescriptors)
 	{
