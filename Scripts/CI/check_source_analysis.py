@@ -12,7 +12,7 @@ mst = Path(sys.argv[1]).resolve(strict=True)
 resource_dir = subprocess.check_output(["clang++-19", "-print-resource-dir"], text=True).strip()
 with tempfile.TemporaryDirectory(prefix="mst-compilers-") as directory:
     root = Path(directory)
-    tools = Path("UnrealModFramework/Plugins/ModRuntime/Tools")
+    tools = Path("ModRuntime/Tools")
     common = root / "Common"
     shutil.copytree(tools / "Common", common)
     response = common / "Process/ResponseFile.cpp"

@@ -115,10 +115,10 @@
 | ModAPI | Source/Runtime/ModAPI | Runtime；提供生成 API 与 World 扩展 |
 | ExportCodeGenerator | Source/Editor/ExportCodeGenerator | Editor；提供选项目录及蓝图快照 Commandlet |
 | BlueprintIntegration | Source/Editor/BlueprintIntegration | Editor；提供面板、图、K2 节点与编译扩展 |
-| ModHeaderTool（MHT） | Plugins/ModRuntime/Tools/ModHeaderTool | 独立 C++ 工具；通过 C# UHT Exporter 适配器接入，负责类型、投影与生成语义 |
-| ModBuildTool（MBT） | Plugins/ModRuntime/Tools/ModBuildTool | 独立 CMake/C++ 工具；从原生 UBT 步骤获取上下文，管理构建输入、产物与发布 |
-| ModSourceTool（MST） | Plugins/ModRuntime/Tools/ModSourceTool | 独立工具；负责源码错误分析与宿主链接头生成 |
-| ModSDKTool（MDT） | Plugins/ModRuntime/Tools/ModSDKTool | 独立工具；负责 SDK 规划、构建、检查及制作插件构建 |
+| ModHeaderTool（MHT） | ModRuntime/Tools/ModHeaderTool | 独立 C++ 工具；通过 C# UHT Exporter 适配器接入，负责类型、投影与生成语义 |
+| ModBuildTool（MBT） | ModRuntime/Tools/ModBuildTool | 独立 CMake/C++ 工具；从原生 UBT 步骤获取上下文，管理构建输入、产物与发布 |
+| ModSourceTool（MST） | ModRuntime/Tools/ModSourceTool | 独立工具；负责源码错误分析与宿主链接头生成 |
+| ModSDKTool（MDT） | ModRuntime/Tools/ModSDKTool | 独立工具；负责 SDK 规划、构建、检查及制作插件构建 |
 | GameModSDK | 游戏公共插件或模块 | Runtime；提供受限视图、公共投影、蓝图具体反射类型与调用桥声明 |
 | GameModSDKEditor | 游戏 SDK 插件的 Editor 模块 | Editor；提供具体节点、显示与注册适配，消费 GameModSDK 与通用制作工具 |
 | 真实类型所属模块 | 游戏现有 Source 或项目插件模块 | Runtime；编译该模块自有类型的生成访问桥、参数转换与实际业务调用 |
@@ -256,19 +256,19 @@ ExportHash 表示公共定义集合，CookProfileHash 表示资源构建兼容�
 
 C++ 导出采用声明前标记，指向真实游戏成员并指定导出范围、投影、作用域、权限与失败策略。游戏函数保持原始签名；MHT 从紧随标记的具体 AST 声明推导 Mod 侧签名，开发者无需重复编写重载成员指针类型、第二套签名或常规对象包装。
 
-开发宿主在 `ChangeHealth` 的声明上使用无参 Hook 标记，详见[角色声明](../UnrealModFramework/Source/ExportTest/GameCharacter.h)。
+以下声明示例使用无参 Hook 标记。
 
 ```cpp
 MOD_EXPORT_API(Scope = World, Thread = GameThread, FailureRule = ReturnError, Permissions = (WorldRead))
-EXPORTTEST_API float GetCurrentHealth() const;
+MYGAME_API float GetCurrentHealth() const;
 
 MOD_EXPORT_HOOK()
 UFUNCTION(BlueprintCallable, Category = "Character|Health")
-EXPORTTEST_API float ChangeHealth(float Delta);
+MYGAME_API float ChangeHealth(float Delta);
 
 MOD_EXPORT_EVENT(ExportId = "event/game.character/health-changed", SourceScope = World, PublishRule = Immediate,
                  Permission = "Health.Observe")
-EXPORTTEST_API void PublishHealthChanged(float CurrentHealth);
+MYGAME_API void PublishHealthChanged(float CurrentHealth);
 ```
 
 | 标记 | 当前绑定形状 | 游戏接入 |
@@ -306,7 +306,7 @@ MHT 按类型与公开名生成 C++ API 的契约标识，类型映射、生成�
 
 **蓝图Mod导出** 面板提供 API、Event 和 Hook 管理：API 与 Hook 的实现图由各自的独立声明持有，Event 保存发布设置。游戏将声明对应的 **Hook Point** 或 **Publish Event** 节点放入业务图，并连接其执行输入。C++ 宿主通过 `UModExtensionSubsystem` 另行提供内容槽与锚点，并通过 `UModAPIHostSubsystem` 提供 API 实例。
 
-`ModExportBlueprints` 使用 Asset Registry 发现拥有导出声明的蓝图，解析其持久身份与所属模块，再将编译后的受支持签名写入快照。当前蓝图 API 使用 `World`、`GameThread` 与 `ReturnError`，接受标量输入和最多一个标量结果；已连线的 Hook/Event 可使用标量、受支持的结构体或具备 World 视图的 UObject，未连线的扩展声明则跳过导出。已导出的宿主蓝图由游戏注册 World 实例，生成的 SDK 通过活动 `UModInstance` 获取已授权的引用，详见[UHT 蓝图导出](../UnrealModFramework/Plugins/ModRuntime/Source/ModRuntimeUht/README.zh-CN.md#从宿主蓝图导出-api)。
+`ModExportBlueprints` 使用 Asset Registry 发现拥有导出声明的蓝图，解析其持久身份与所属模块，再将编译后的受支持签名写入快照。当前蓝图 API 使用 `World`、`GameThread` 与 `ReturnError`，接受标量输入和最多一个标量结果；已连线的 Hook/Event 可使用标量、受支持的结构体或具备 World 视图的 UObject，未连线的扩展声明则跳过导出。已导出的宿主蓝图由游戏注册 World 实例，生成的 SDK 通过活动 `UModInstance` 获取已授权的引用，详见[UHT 蓝图导出](../ModRuntime/Source/ModRuntimeUht/README.zh-CN.md#从宿主蓝图导出-api)。
 
 在目标设计中，C++ 与蓝图声明汇入统一的生成模型，按受支持的类型闭包、签名投影与检查规则完成解析，进而生成 C++ 受限视图、蓝图具体包装类型、API 函数桥、Event 回调签名、Hook 阶段上下文及节点展开规则。蓝图不直接使用任意 C++ 模板实例，所需的具体反射包装按第 10 节的构建顺序生成并编译。
 
@@ -358,7 +358,7 @@ SDK 发布以原子方式冻结定义、公共类型、Cook Profile 与能力报
 
 ### SDK Bundle 与二进制交付
 
-当前 MDT 发布带哈希库存的 `Manifest.json`、`Contract/SdkContract.json`、`Native/Include`、分目标的 `Native/Lib`、游戏 SDK 及 `ModDevelopmentSDKEditor`；提供非 Editor Client 配置时还会生成 `Host/Plugins/<游戏SDK>`，由游戏安装后构建及 Cook。下文描述完整发行目标，现行产物详见[现行 MDT 产物](../UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.zh-CN.md#编辑器入口与交付)。
+当前 MDT 发布带哈希库存的 `Manifest.json`、`Contract/SdkContract.json`、`Native/Include`、分目标的 `Native/Lib`、游戏 SDK 及 `ModDevelopmentSDKEditor`；提供非 Editor Client 配置时还会生成 `Host/Plugins/<游戏SDK>`，由游戏安装后构建及 Cook。下文描述完整发行目标，现行产物详见[现行 MDT 产物](../ModRuntime/Tools/ModSDKTool/README.zh-CN.md#编辑器入口与交付)。
 
 SDK Bundle 是同批次的完整交付单元。仅交付单个“导出 DLL”无法满足 C++ 编译、UE 模块装载或蓝图 Cook 需求；制作编辑器插件消费头文件与适配源码并链接 SDK，DLL 不作为二次编译的源码。
 
@@ -583,7 +583,7 @@ ModBuildTool finalize-ue-target --contexts <TargetContexts.json> --ue-target-rec
 ModSDKTool build
 ```
 
-Win64 的链接核对在归档旁写出 `<owner>.lib.link.json` 与 `<owner>.lib.linked.json`。MDT 执行各目标的库任务并调用 UAT 构建插件，发布路径与配置由 SDK 请求指定。更通用的动作图与跨平台链接适配仍按前述目标设计验收，详见[MBT 最终链接核对](../UnrealModFramework/Plugins/ModRuntime/Tools/ModBuildTool/README.zh-CN.md#最终链接核对)。
+Win64 的链接核对在归档旁写出 `<owner>.lib.link.json` 与 `<owner>.lib.linked.json`。MDT 执行各目标的库任务并调用 UAT 构建插件，发布路径与配置由 SDK 请求指定。更通用的动作图与跨平台链接适配仍按前述目标设计验收，详见[MBT 最终链接核对](../ModRuntime/Tools/ModBuildTool/README.zh-CN.md#最终链接核对)。
 
 ### Generated Artifact Manifest
 
@@ -635,7 +635,7 @@ MHT 在每个目标的生成目录中提交 `<game>.generated-artifacts.json`。
 
 ### 客户端 ABI 与后续连接
 
-当前 MHT 同时生成纯 C 的 `ContextHandlesV1` 边界与独立客户端实现，协议及文件列表见 [MHT 客户端 ABI](../UnrealModFramework/Plugins/ModRuntime/Tools/ModHeaderTool/README.zh-CN.md)。`.clientabi.json` 明确记录所属模块、宿主查询入口、函数表类型、Connect/Disconnect、对象释放入口、每个 ExportId 对应的宿主/客户端符号及签名哈希。公共 `.modabi.h` 提供版本、哈希常量与精确声明，后续工具无需猜测符号名或原生类型。
+当前 MHT 同时生成纯 C 的 `ContextHandlesV1` 边界与独立客户端实现，协议及文件列表见 [MHT 客户端 ABI](../ModRuntime/Tools/ModHeaderTool/README.zh-CN.md)。`.clientabi.json` 明确记录所属模块、宿主查询入口、函数表类型、Connect/Disconnect、对象释放入口、每个 ExportId 对应的宿主/客户端符号及签名哈希。公共 `.modabi.h` 提供版本、哈希常量与精确声明，后续工具无需猜测符号名或原生类型。
 
 消费者先从实际所属二进制获取查询入口，以版本、表大小与 ABI 哈希查询函数表，再调用客户端 Connect。宿主批准 Caller、作用域与权限后，通过 `FNativeAccess::Open` 签发并交付 context/scope token；Getter 返回 object token，成员调用接收 context/object 与定宽参数。API 入口会重新验证线程、类型、权限与生命周期，撤销 Caller 或关闭作用域将使旧 token 失效。模块卸载前须先 Disconnect 并等待在途调用结束；连接表按模块共享，调用身份按 context 隔离。
 
@@ -858,7 +858,7 @@ WorldReady 同时要求必需模组处于 Bound、必需 Provider 就绪、签�
 
 ## 14 独立原生扩展与稳定 C ABI
 
-Windows、Linux 与 macOS 的 x64 和 ARM64 Pak 宿主都可通过 `bAllowNativeExtensions` 为 Modular 与 Monolithic 启用独立 C ABI。加载器按 World 调用 `UMF_RegisterExtensionsV1`，待回调排空后执行可选的 `Close` 并释放共享库引用。原生 API 使用生成的 `ContextHandlesV1` 服务表。[独立回调与包输入](../UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#独立原生回调)
+Windows、Linux 与 macOS 的 x64 和 ARM64 Pak 宿主都可通过 `bAllowNativeExtensions` 为 Modular 与 Monolithic 启用独立 C ABI。加载器按 World 调用 `UMF_RegisterExtensionsV1`，待回调排空后执行可选的 `Close` 并释放共享库引用。原生 API 使用生成的 `ContextHandlesV1` 服务表。[独立回调与包输入](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#独立原生回调)
 
 ### 装载和协议协商
 
@@ -896,7 +896,7 @@ Native 模组必须登记其创建的回调、定时器与任务。BeginShutdown
 
 ## 15 模组清单与依赖决议
 
-当前采用 `UMF.ModPackage` 归档主版本 1/2/3。v3 的 `extensions` 对象包含 `dependencies`、`incompatible`、`requiredGrants`、`contracts`、`services`、`provides`、`content` 与 `patches` 等字段。进程准入按包选择、固定 SHA-256、所需授权与稳定依赖顺序进行检查，World 准备阶段再核对服务与扩展签名。多人发行身份可通过宿主 `GameplayReleases` 将不同目标包关联至同一玩法发行；下文所述签名与发布报告为设计目标，现行布局见[当前归档与清单](../UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
+当前采用 `UMF.ModPackage` 归档主版本 1/2/3。v3 的 `extensions` 对象包含 `dependencies`、`incompatible`、`requiredGrants`、`contracts`、`services`、`provides`、`content` 与 `patches` 等字段。进程准入按包选择、固定 SHA-256、所需授权与稳定依赖顺序进行检查，World 准备阶段再核对服务与扩展签名。多人发行身份可通过宿主 `GameplayReleases` 将不同目标包关联至同一玩法发行；下文所述签名与发布报告为设计目标，现行布局见[当前归档与清单](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
 
 清单至少包含 SchemaVersion、ModId、ModVersion、ModReleaseId、GameplayCompatibilityDigest、TargetArtifactDigest、运行时/协议范围、实际要求的契约成员、CookProfileId、目标平台与构建、依赖与冲突、能力请求、内容根、入口资产、原生文件、资源索引及签名信息。共同发行身份描述一组获准互操作的 Client/Server 目标产物，每个目标产物另具独立的字节摘要。未知必需字段或必需能力直接拒绝，未知可选扩展则可忽略并记录。
 
@@ -1089,7 +1089,7 @@ SDK 的静态成员集合由导出规则固定，不会随单个 Mod 的实际�
 
 ## 24 多人会话与存档
 
-`ExportTest` 的 `ModExtensions` 模式通过 `FModNetworkHandshake` 比对登录身份与玩法指纹，并采用非无缝切图；`FModExtensionSave` 用于单机捕获快照、验证必需模组、迁移分版本数据并保留缺失可选模组的数据。以下列出游戏接入与验收约束。
+游戏可以使用 `FModNetworkHandshake` 比对登录身份与玩法指纹。单机游戏可以使用 `FModExtensionSave` 捕获快照、验证必需模组、迁移分版本数据并保留缺失可选模组的数据。
 
 ### 多人握手
 
@@ -1136,8 +1136,6 @@ API 导出不会自动成为 RPC，Event 不会自动跨网络同步，ExportId 
 编辑器诊断展示每个声明的源签名、Mod 投影、生成入口、是否已实现、是否存在 Provider、是否已接入业务，以及已通过验证的 Target/Cook Profile。生成错误列出问题字段、转换方向、所选规则与完整依赖路径；运行时的对象失效、授权失败或当次数据越限仅走预生成的错误分支，不触发类型分析或转换回退。诊断工具支持按 ID 查询，但普通 Gameplay 调用不会因此增加日志、字符串格式化或目录查询；性能采样须显式开启，并同步报告采样自身开销。
 
 ## 26 性能设计与验证方法
-
-仓库的独立 [UE 调用基准](../Test/Performance/ue-call-benchmark.md) 已记录 200 个用例、各可用路径 1,000 次采样的结果，在 Win64 x64 上对比了宿主与已挂载模组各自的 C++/蓝图路径，用于衡量测试场景中的调用成本。完整扩展链、发布场景与预算仍按以下矩阵测量，复现方法见[基准复现步骤](DevelopmentWorkflow.zh-CN.md#运行调用性能基准)。
 
 ### 计量原则
 
@@ -1321,16 +1319,7 @@ Hook、Event、CheckedBinding 与 ABI 转换分别记录单次固定成本、每
 
 ## 30 游戏接入示例
 
-安装并启用 ModRuntime，声明 C++ 或蓝图导出，在 Editor 点击 **构建 Mod 开发插件**。独立的 `ZeroConfigHost` 使用普通 UE 模板规则，演示三个缺省配置和自动构建入口。下文保留了包含显式 Provider、权限和玩法准备的高级示例。 [模板宿主与验收命令](../Test/ZeroConfigHost/README.md)
-
-
-开发宿主已提供以下可追踪的接入点：
-
-1. `ChangeHealth` 使用 `MOD_EXPORT_HOOK()` 和 `BlueprintCallable`，原函数体调用 `ApplyHealth`。通过 MBT 构建后，C++ 调用与蓝图调用共用自动分发入口。[角色声明](../UnrealModFramework/Source/ExportTest/GameCharacter.h) · [业务实现](../UnrealModFramework/Source/ExportTest/GameCharacter.cpp)
-2. 通过 `?game=ModExtensions` 进入开发宿主的对应地图模式：`PrepareGameExtensions` 定义 `character.mesh` 内容槽与 `training.target` 锚点，选择 World 授权并调用 `Prepare`。单机环境下可通过 `ModWriteSave <槽位>` 将快照保存至 `Saved/ModSaves`，通过 `ModLoadSave <槽位>` 重新进入地图并迁移数据，详见[模式接入](../UnrealModFramework/Source/ExportTest/GameExtensionMode.cpp)。
-3. 服务器登录与客户端地图切换前验证同一玩法计划，详见[服务端接入](../UnrealModFramework/Source/ExportTest/GameExtensionMode.cpp)与[客户端接入](../UnrealModFramework/Source/ExportTest/GameExtensionInstance.cpp)。
-
-以下伤害算例说明如何将相同接入方式推广至另一项游戏业务。
+在游戏工程安装并启用 ModRuntime。声明 C++ 或蓝图导出后，在 Editor 中使用 **构建 Mod 开发插件** 生成制作套件。以下以伤害服务说明如何组合 Provider、权限和玩法准备。 [游戏接入入口](../README.zh-CN.md#快速开始)
 
 游戏公开 World 作用域的 DamageService，以及 DamageRequest 与 DamageResult 的公共投影。游戏侧伤害目标 Actor 保持真实类型的显式参数，不注册为进程级服务；生成的 Mod 签名使用对应的 `FModRuntimeObject<T>`，请求与结果中的对象字段亦递归投影。游戏提供者返回当前 World 的 DamageService 实例，生成入口关联当前调用者与租约，SDK 仅公开受限视图、契约及所需投影类型。
 

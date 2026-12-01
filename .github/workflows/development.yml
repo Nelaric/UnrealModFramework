@@ -97,9 +97,10 @@ jobs:
         working-directory: source
         run: python Scripts/check_text.py
       - name: Validate Copyright Notices
+        working-directory: source
         env:
           CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
-        run: python Scripts/CI/check_repository.py copyright
+        run: python ../Scripts/CI/check_repository.py copyright
       - name: Validate Public API Documentation
         working-directory: source
         run: python Scripts/check_public_docs.py
@@ -111,18 +112,20 @@ jobs:
       - name: Build Doxygen Documentation
         working-directory: source
         run: python Scripts/run_doxygen.py
-      - name: Validate Python Scripts
+      - name: Validate Python And TestSuite Infrastructure
         working-directory: source
         run: |
-          python -m compileall -q Scripts
+          python ../Scripts/CI/check_repository.py python
+          python ../Scripts/CI/check_repository.py testsuite
           python -m unittest discover -s Scripts -p 'test_*.py'
       - name: Validate Workflow Syntax
         working-directory: source
         run: actionlint -shellcheck= -pyflakes=
       - name: Validate Repository Configuration
+        working-directory: source
         run: |
-          python Scripts/CI/check_repository.py configuration
-          python Scripts/CI/development.py validate-config
+          python ../Scripts/CI/check_repository.py configuration
+          python ../Scripts/CI/development.py validate-config
 
   native-tools:
     name: Native Tools
@@ -158,30 +161,19 @@ jobs:
       - name: Build Native Tools
         working-directory: source
         run: |
-          tools=UnrealModFramework/Plugins/ModRuntime/Tools
-          build="$RUNNER_TEMP/umf-native"
-          cmake -S "$tools" -B "$build" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-          targets=$(cmake --build "$build" --target help)
-          dev_tool=ModSDKTool
-          if grep -Fxq '... ModDevTool' <<< "$targets"; then
-            dev_tool=ModDevTool
-          fi
-          cmake --build "$build" --target ModRuntimeUhtTools "$dev_tool" --parallel 2
-          echo "CI_DEV_TOOL=$dev_tool" >> "$GITHUB_ENV"
+          cmake -S ModRuntime/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/umf-native" --target ModRuntimeUhtTools ModSDKTool ModToolSupport --parallel 2
       - name: Verify Native Tool Executables
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
           "$bin/ModHeaderTool" --help
           "$bin/ModBuildTool" --version
           "$bin/ModSourceTool" --version
-          test -x "$bin/$CI_DEV_TOOL"
-          if [[ "$CI_DEV_TOOL" == ModSDKTool ]]; then
-            "$bin/$CI_DEV_TOOL" --version
-          fi
+          "$bin/ModSDKTool" --version
       - name: Prepare LibClang
         working-directory: source
         run: |
-          tools=UnrealModFramework/Plugins/ModRuntime/Tools
+          tools=ModRuntime/Tools
           cmake -P "$tools/SetupLibClang.cmake"
           read -r library_path < "$tools/build/libclang-Linux-x64.path"
           libclang=$(realpath "$tools/build/$library_path")
@@ -196,14 +188,13 @@ jobs:
             --mbt "$bin/ModBuildTool" --mht "$bin/ModHeaderTool" --mst "$bin/ModSourceTool"
       - name: Validate GCC And Clang Source Analysis
         working-directory: source
-        run: python ../Scripts/CI/check_source_analysis.py "$RUNNER_TEMP/umf-native/bin/Release/ModSourceTool"
+        run: python Scripts/CI/check_source_analysis.py "$RUNNER_TEMP/umf-native/bin/Release/ModSourceTool"
       - name: Validate Native Development Protocols
-        if: ${{ needs.code-quality.outputs.engine == 'true' }}
-        env:
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        working-directory: source
         run: |
-          python Scripts/CI/development.py verify
-          python Scripts/CI/build_target.py test-native-development
+          bin="$RUNNER_TEMP/umf-native/bin/Release"
+          python Scripts/test_metadata_bundle.py "$bin/ModBuildTool"
+          python Scripts/test_sdk_plan.py "$bin/ModSDKTool" "$bin/ModBuildTool"
 
   editor-windows-x64:
     name: Editor / Windows x86_64
@@ -214,9 +205,6 @@ jobs:
       deployment: false
     runs-on: windows-2022
     timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -224,14 +212,12 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
-        id: target
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: windows-x64-editor
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: editor
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
@@ -245,9 +231,6 @@ jobs:
       deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -255,14 +238,12 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
-        id: target
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: linux-x64-editor
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: editor
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
@@ -276,9 +257,6 @@ jobs:
       deployment: false
     runs-on: macos-15-intel
     timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -286,14 +264,12 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
-        id: target
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: macos-x64-editor
           CI_RUNNER: macos-15-intel
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: editor
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
@@ -307,9 +283,6 @@ jobs:
       deployment: false
     runs-on: macos-15
     timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -317,406 +290,170 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
-        id: target
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: macos-arm64-editor
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: editor
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  prepare-game-windows-x64:
-    name: Game Prepare / Windows x86_64
-    needs: code-quality
-    if: *authorized
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: windows-2022
-    timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
-      identity: ${{ needs.code-quality.outputs.identity }}
-      source: ${{ needs.code-quality.outputs.source }}
-      commit: ${{ needs.code-quality.outputs.commit }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Prepare Game Build
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: windows-x64-game
-          CI_RUNNER: windows-2022
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: prepare
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  prepare-game-windows-arm64:
-    name: Game Prepare / Windows ARM64
-    needs: code-quality
-    if: *authorized
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: windows-11-arm
-    timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
-      identity: ${{ needs.code-quality.outputs.identity }}
-      source: ${{ needs.code-quality.outputs.source }}
-      commit: ${{ needs.code-quality.outputs.commit }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Prepare Game Build
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: windows-arm64-game
-          CI_RUNNER: windows-11-arm
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: prepare
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  prepare-game-linux-x64:
-    name: Game Prepare / Linux x86_64
-    needs: code-quality
-    if: *authorized
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
-      identity: ${{ needs.code-quality.outputs.identity }}
-      source: ${{ needs.code-quality.outputs.source }}
-      commit: ${{ needs.code-quality.outputs.commit }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Prepare Game Build
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: linux-x64-game
-          CI_RUNNER: ubuntu-24.04
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: prepare
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  prepare-game-linux-arm64:
-    name: Game Prepare / Linux ARM64
-    needs: code-quality
-    if: *authorized
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
-      identity: ${{ needs.code-quality.outputs.identity }}
-      source: ${{ needs.code-quality.outputs.source }}
-      commit: ${{ needs.code-quality.outputs.commit }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Prepare Game Build
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: linux-arm64-game
-          CI_RUNNER: ubuntu-24.04-arm
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: prepare
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  prepare-game-macos-x64:
-    name: Game Prepare / MacOS x86_64
-    needs: code-quality
-    if: *authorized
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: macos-15-intel
-    timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
-      identity: ${{ needs.code-quality.outputs.identity }}
-      source: ${{ needs.code-quality.outputs.source }}
-      commit: ${{ needs.code-quality.outputs.commit }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Prepare Game Build
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: macos-x64-game
-          CI_RUNNER: macos-15-intel
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: prepare
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  prepare-game-macos-arm64:
-    name: Game Prepare / MacOS ARM64
-    needs: code-quality
-    if: *authorized
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: macos-15
-    timeout-minutes: 35
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
-      artifact-id: ${{ steps.target.outputs.artifact-id }}
-      identity: ${{ needs.code-quality.outputs.identity }}
-      source: ${{ needs.code-quality.outputs.source }}
-      commit: ${{ needs.code-quality.outputs.commit }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Prepare Game Build
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: macos-arm64-game
-          CI_RUNNER: macos-15
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: prepare
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-windows-x64:
     name: Game / Windows x86_64
-    needs: [prepare-game-windows-x64, editor-windows-x64]
+    needs: code-quality
+    if: *authorized
     environment:
       name: development-engine
       deployment: false
     runs-on: windows-2022
-    timeout-minutes: 25
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
+    timeout-minutes: 45
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Resume Game Build
-        id: target
+      - name: Build And Test Game
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: windows-x64-game
           CI_RUNNER: windows-2022
-          CI_IDENTITY: ${{ needs.prepare-game-windows-x64.outputs.identity }}
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: resume
-          repository: ${{ needs.prepare-game-windows-x64.outputs.source }}
-          commit: ${{ needs.prepare-game-windows-x64.outputs.commit }}
-          checkpoint-id: ${{ needs.prepare-game-windows-x64.outputs.artifact-id }}
-          metadata-id: ${{ needs.editor-windows-x64.outputs.artifact-id }}
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-windows-arm64:
     name: Game / Windows ARM64
-    needs: [prepare-game-windows-arm64, editor-windows-x64]
+    needs: code-quality
+    if: *authorized
     environment:
       name: development-engine
       deployment: false
     runs-on: windows-11-arm
-    timeout-minutes: 25
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
+    timeout-minutes: 45
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Resume Game Build
-        id: target
+      - name: Build And Test Game
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: windows-arm64-game
           CI_RUNNER: windows-11-arm
-          CI_IDENTITY: ${{ needs.prepare-game-windows-arm64.outputs.identity }}
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: resume
-          repository: ${{ needs.prepare-game-windows-arm64.outputs.source }}
-          commit: ${{ needs.prepare-game-windows-arm64.outputs.commit }}
-          checkpoint-id: ${{ needs.prepare-game-windows-arm64.outputs.artifact-id }}
-          metadata-id: ${{ needs.editor-windows-x64.outputs.artifact-id }}
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-linux-x64:
     name: Game / Linux x86_64
-    needs: [prepare-game-linux-x64, editor-linux-x64]
+    needs: code-quality
+    if: *authorized
     environment:
       name: development-engine
       deployment: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
+    timeout-minutes: 45
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Resume Game Build
-        id: target
+      - name: Build And Test Game
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: linux-x64-game
           CI_RUNNER: ubuntu-24.04
-          CI_IDENTITY: ${{ needs.prepare-game-linux-x64.outputs.identity }}
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: resume
-          repository: ${{ needs.prepare-game-linux-x64.outputs.source }}
-          commit: ${{ needs.prepare-game-linux-x64.outputs.commit }}
-          checkpoint-id: ${{ needs.prepare-game-linux-x64.outputs.artifact-id }}
-          metadata-id: ${{ needs.editor-linux-x64.outputs.artifact-id }}
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-linux-arm64:
     name: Game / Linux ARM64
-    needs: [prepare-game-linux-arm64, editor-linux-x64]
+    needs: code-quality
+    if: *authorized
     environment:
       name: development-engine
       deployment: false
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
+    timeout-minutes: 45
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Resume Game Build
-        id: target
+      - name: Build And Test Game
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: linux-arm64-game
           CI_RUNNER: ubuntu-24.04-arm
-          CI_IDENTITY: ${{ needs.prepare-game-linux-arm64.outputs.identity }}
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: resume
-          repository: ${{ needs.prepare-game-linux-arm64.outputs.source }}
-          commit: ${{ needs.prepare-game-linux-arm64.outputs.commit }}
-          checkpoint-id: ${{ needs.prepare-game-linux-arm64.outputs.artifact-id }}
-          metadata-id: ${{ needs.editor-linux-x64.outputs.artifact-id }}
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-macos-x64:
     name: Game / MacOS x86_64
-    needs: [prepare-game-macos-x64, editor-macos-x64]
+    needs: code-quality
+    if: *authorized
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15-intel
-    timeout-minutes: 25
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
+    timeout-minutes: 45
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Resume Game Build
-        id: target
+      - name: Build And Test Game
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: macos-x64-game
           CI_RUNNER: macos-15-intel
-          CI_IDENTITY: ${{ needs.prepare-game-macos-x64.outputs.identity }}
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: resume
-          repository: ${{ needs.prepare-game-macos-x64.outputs.source }}
-          commit: ${{ needs.prepare-game-macos-x64.outputs.commit }}
-          checkpoint-id: ${{ needs.prepare-game-macos-x64.outputs.artifact-id }}
-          metadata-id: ${{ needs.editor-macos-x64.outputs.artifact-id }}
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-macos-arm64:
     name: Game / MacOS ARM64
-    needs: [prepare-game-macos-arm64, editor-macos-arm64]
+    needs: code-quality
+    if: *authorized
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15
-    timeout-minutes: 25
-    outputs:
-      metrics: ${{ steps.target.outputs.metrics }}
+    timeout-minutes: 45
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Resume Game Build
-        id: target
+      - name: Build And Test Game
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: macos-arm64-game
           CI_RUNNER: macos-15
-          CI_IDENTITY: ${{ needs.prepare-game-macos-arm64.outputs.identity }}
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
-          phase: resume
-          repository: ${{ needs.prepare-game-macos-arm64.outputs.source }}
-          commit: ${{ needs.prepare-game-macos-arm64.outputs.commit }}
-          checkpoint-id: ${{ needs.prepare-game-macos-arm64.outputs.artifact-id }}
-          metadata-id: ${{ needs.editor-macos-arm64.outputs.artifact-id }}
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   development-result:
@@ -728,12 +465,6 @@ jobs:
       - editor-linux-x64
       - editor-macos-x64
       - editor-macos-arm64
-      - prepare-game-windows-x64
-      - prepare-game-windows-arm64
-      - prepare-game-linux-x64
-      - prepare-game-linux-arm64
-      - prepare-game-macos-x64
-      - prepare-game-macos-arm64
       - game-windows-x64
       - game-windows-arm64
       - game-linux-x64
@@ -745,10 +476,10 @@ jobs:
       (github.event.deployment.task == 'umf-development-ci' &&
       github.event.deployment.environment == 'development-ci-approval'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
-      actions: write
+      actions: read
       pull-requests: read
     steps:
       - name: Checkout Workflow
@@ -757,34 +488,9 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Aggregate Development Results
-        if: always() && !cancelled()
-        id: aggregate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
-        run: python3 Scripts/CI/development.py aggregate
-      - name: Verify Current Candidate
-        id: candidate
-        if: steps.aggregate.outputs.passed == 'true'
-        env:
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
           PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
-        run: python3 Scripts/CI/development.py verify-current-candidate
-      - name: Remove Consumed Artifacts
-        if: success() && steps.candidate.outcome == 'success'
-        env:
-          ARTIFACT_IDS: ${{ steps.aggregate.outputs.artifact-ids }}
-          ACTIONS_TOKEN: ${{ github.token }}
-        run: python3 Scripts/CI/development.py cleanup
-      - name: Enforce Development Result
-        if: always()
-        env:
-          PASSED: ${{ job.status == 'success' && steps.aggregate.outputs.passed == 'true' && steps.candidate.outcome == 'success' }}
-        run: |
-          if [ "$PASSED" = true ]; then
-            printf '**Final Result** Success\n' >> "$GITHUB_STEP_SUMMARY"
-          else
-            printf '**Final Result** Failure\n' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+        run: python3 Scripts/CI/development.py aggregate

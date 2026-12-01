@@ -24,21 +24,22 @@
 
 - 对 `.Build.cs` 和 `.Target.cs` 文件运行 CSharpier。其强制要求程度与 C++ 的 clang-format 相同。
 - 保持模块依赖最小化，并依据头文件实际需求区分公开与私有依赖。不得在 Runtime 中引入厂商 SDK 依赖。
-- 面向 UE 5.6 及以上版本。Development CI 使用已锁定的 UE 5.6.1 SDK 构建 Game 与 Editor，并执行无界面自动化。完整引擎、已打包 Game、独立 SDK、打包与性能测试由 Release Validation 负责。提交审查时说明实际运行的环境和测试。 [CI 构建范围](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/DevelopmentWorkflow.zh-CN.md)
+- 面向 UE 5.6 及以上版本。Development CI 使用已锁定的 UE 5.6.1 SDK 构建 TestSuite 的 Game 与 Editor Target。提交审查时说明实际构建环境和结果。 [CI 构建范围](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/DevelopmentWorkflow.zh-CN.md)
 
-## 自动化测试
+## 测试工程
 
-框架的每项独立功能都必须具备自动化测试，以验证其对外可观察的行为。新增功能或变更行为时，应同步新增或更新测试，并在影响契约时覆盖有意义的失败路径与边界情况。框架自有的 Unreal 自动化测试应统一使用 `Nelaric.*` 层级命名，以便 CI 筛选执行。按功能将相关场景组织为少量聚焦的测试，不要为每个方法、分支或细微变体单独创建测试，也不要在同一模块中堆积大量重叠用例。测试数量和行覆盖率并非目标；审查者应判断关键行为与主要风险是否已得到充分验证。
+TestSuite 提供九个 Runtime 模块。按支持的目标选择测试分类。评估功能变更时，记录受影响的可观察行为、相关失败路径和已完成的验证。 [模块职责](Modules.zh-CN.md#testsuite) · [测试入口](../DevelopmentWorkflow.zh-CN.md#运行-testsuite)
 
 ## 本地检查
 
-请在仓库根目录（与 `UnrealModFramework/` 工程目录同级）运行以下命令，并使用 `.github/workflows/development.yml` 和 `.config/dotnet-tools.json` 中锁定的工具版本：
+请在仓库根目录运行以下命令，并使用 `.github/workflows/development.yml` 和 `.config/dotnet-tools.json` 中锁定的工具版本：
 
 1. `python Scripts/check_text.py` 检查文本编码和换行符。
 2. `python Scripts/check_format.py` 检查 C++ 和 UE 构建脚本的格式。运行前需先安装锁定版本的 clang-format，并恢复本地 .NET 工具清单。
 3. `python Scripts/check_public_docs.py` 检查每个公开头文件是否包含 `@file` 注释，以及每个类第一个 `public:` 区域中的方法是否有 Doxygen 注释。若第一段与第二段 `public:` 之间出现其他访问说明符，检查将报错；第二段不检查方法注释。
 4. `python Scripts/check_doxygen_style.py` 检查 25 与 75 字符的行长上限、单行及多行格式、多行注释每段开头的标签，以及枚举注释风格与对齐的一致性。
 5. `python Scripts/run_doxygen.py` 构建 API 文档站点，并在出现任何 Doxygen 警告时失败。运行前需先安装锁定版本的 Doxygen。
+6. `python Scripts/CI/check_repository.py python` 和 `python Scripts/CI/check_repository.py testsuite` 检查 Python 语法、TestSuite 目录结构及两个入口的空集合行为。
 
 请求审查前，请运行与改动相关的本地检查；若涉及 Game 或 Editor Target，还须在 PR 中报告构建结果。PR 必须通过现有的命名、文本、格式和 API 文档检查。涉及 CI、构建脚本、插件描述文件或原生 ABI 契约的改动需要维护者审查。现阶段不要求 clang-tidy 或数值化的代码覆盖率门槛。
 
@@ -74,6 +75,6 @@ GitHub 同步分支生成的提交适用一项受限例外：恰好包含两个�
 
 ## 审查
 
-审查应重点关注正确性、版权声明、模块边界、公开 API 文档的准确性、取消与失败行为、所有权、性能、安全性，以及每项独立框架功能的自动化测试。CI 负责校验 Doxygen 注释的机械格式；审查者负责判断注释是否准确描述实际契约，以及测试是否覆盖关键行为且避免不必要的重复。申请项目指导性规则例外的 PR 必须写明规则、原因、受影响代码及替代方案，并经维护者批准；例外不能覆盖 Epic 的要求，也不能单独解决两套规范之间的冲突，此类冲突应提交 Issue 报告。当前 CI 通过即可作为自动准入门槛，但不能替代对必需测试的人工审查。
+审查应重点关注正确性、版权声明、模块边界、公开 API 文档的准确性、取消与失败行为、所有权、性能、安全性及实际验证结果。CI 负责校验 Doxygen 注释的机械格式；审查者负责判断注释是否准确描述实际契约，以及验证是否覆盖关键行为。申请项目指导性规则例外的 PR 必须写明规则、原因、受影响代码及替代方案，并经维护者批准；例外不能覆盖 Epic 的要求，也不能单独解决两套规范之间的冲突，此类冲突应提交 Issue 报告。
 
 审查者必须依据 [UCLASS 导出规则](Cpp.zh-CN.md#uclass-导出)，确认每个项目自有的 `UCLASS` 均显式包含 `MinimalAPI`，类声明上不含 `*_API` 宏，且仅对需要跨模块调用的方法单独导出。

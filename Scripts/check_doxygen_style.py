@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 import sys
 
-from check_text import PROJECT_ROOT, ROOT, repository_files
+from check_text import ROOT, repository_files
 
 MAX_CONTENT_LENGTH = 75
 MAX_TRAILING_LENGTH = 25
@@ -153,10 +153,7 @@ def project_cpp_files():
     for path in repository_files():
         if not path.is_file() or path.suffix.lower() not in CXX_SUFFIXES:
             continue
-        if not path.is_relative_to(PROJECT_ROOT):
-            continue
-        parts = path.relative_to(PROJECT_ROOT).parts
-        if "Source" in parts and parts[0] in {"Plugins", "Source"}:
+        if path.is_relative_to(ROOT / "ModRuntime/Source") or path.is_relative_to(ROOT / "TestSuite/Source"):
             yield path
 
 

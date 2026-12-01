@@ -24,21 +24,22 @@ Apply this rule to every new project-authored file and to existing project-autho
 
 - Apply CSharpier to `.Build.cs` and `.Target.cs` files. It is as mandatory as clang-format is for C++.
 - Keep module dependencies minimal and classify them as public or private according to the headers that require them. Do not add vendor SDK dependencies to Runtime.
-- Target UE 5.6 and later. Development CI uses locked UE 5.6.1 SDKs to build Game and Editor and run headless automation. Release Validation covers the full engine, packaged Game, standalone SDK, packaging, and performance tests. Report the actual build environment and test results when requesting review. [CI build coverage](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/DevelopmentWorkflow.md)
+- Target UE 5.6 and later. Development CI uses locked UE 5.6.1 SDKs to build the TestSuite Game and Editor targets. Report the actual build environment and results when requesting review. [CI build coverage](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/DevelopmentWorkflow.md)
 
-## Automation tests
+## Test project
 
-Each independent framework capability must have automated tests that exercise its observable behavior. Add or update those tests alongside the capability or any behavior change, including meaningful failure and boundary cases where they affect the contract. Name framework-authored Unreal automation tests under the `Nelaric.*` hierarchy so CI can select them. Group related scenarios into a small number of focused tests per capability. Do not create a separate test for every method, branch, or minor variation, or accumulate large numbers of overlapping tests in a single module. Test count and line coverage are not targets; reviewers judge whether the observable behavior and important risks are adequately covered.
+TestSuite provides nine Runtime modules. Place tests in the classification that matches their supported targets and report the observable behavior, relevant failure cases, and verification for capability changes. [Module responsibilities](Modules.md#testsuite) · [Test entry points](../DevelopmentWorkflow.md#run-testsuite)
 
 ## Local checks
 
-Run these commands from the repository root (alongside the `UnrealModFramework/` project directory), using the tool versions pinned in `.github/workflows/development.yml` and `.config/dotnet-tools.json`:
+Run these commands from the repository root, using the tool versions pinned in `.github/workflows/development.yml` and `.config/dotnet-tools.json`:
 
 1. `python Scripts/check_text.py` checks text encoding and line endings.
 2. `python Scripts/check_format.py` checks C++ and UE build-script formatting. Install the pinned clang-format and restore the local .NET tool manifest first.
 3. `python Scripts/check_public_docs.py` checks that every public header has an `@file` comment and that methods in each class's first `public:` section have Doxygen comments. It rejects any intervening access specifier between the first and second `public:` sections; the second section is not checked for method comments.
 4. `python Scripts/check_doxygen_style.py` checks the 25- and 75-character line limits, single- and multi-line forms, a tag at the start of every multi-line paragraph, and consistent enum comment style and alignment.
 5. `python Scripts/run_doxygen.py` builds the API documentation site and fails on Doxygen warnings. Install the pinned Doxygen release first.
+6. `python Scripts/CI/check_repository.py python` and `python Scripts/CI/check_repository.py testsuite` check Python syntax, the TestSuite layout, and both entry points' empty-collection behavior.
 
 Before requesting review, run the local checks relevant to the change and report the Game and Editor build results when those targets are affected. Pull requests must pass the available naming, text, format, and API documentation checks. Changes to CI, build scripts, plugin descriptors, or native ABI contracts require maintainer review. No clang-tidy or numeric code-coverage threshold is required at present.
 
@@ -74,6 +75,6 @@ Human-written Markdown, `LICENSE`, C++ source and headers, and UE C# build scrip
 
 ## Review
 
-Review correctness, copyright notices, module boundaries, the accuracy of public API documentation, cancellation and failure behavior, ownership, performance, security, and the automated tests for each independent framework capability. CI verifies mechanical Doxygen style; reviewers judge whether comments describe the actual contract and whether tests cover meaningful behavior without unnecessary duplication. A PR seeking an exception to a project guideline must state the rule, reason, affected code, and alternatives, and receive maintainer approval; an exception cannot override an Epic requirement or resolve a conflict between the standards. Report such conflicts in an issue. Current CI checks serve as the automated gate, but passing CI does not replace reviewing the required tests.
+Review correctness, copyright notices, module boundaries, the accuracy of public API documentation, cancellation and failure behavior, ownership, performance, security, and the verification performed for each affected capability. CI verifies mechanical Doxygen style; reviewers judge whether comments describe the actual contract and whether verification covers meaningful behavior. A PR seeking an exception to a project guideline must state the rule, reason, affected code, and alternatives, and receive maintainer approval; an exception cannot override an Epic requirement or resolve a conflict between the standards. Report such conflicts in an issue.
 
 Reviewers must verify that every project-authored `UCLASS` explicitly uses `MinimalAPI`, omits any class-level `*_API` macro, and exports only the individual methods needed across modules, as required by [UCLASS exports](Cpp.md#uclass-exports).

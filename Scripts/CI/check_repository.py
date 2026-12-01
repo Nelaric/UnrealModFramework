@@ -6,13 +6,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from development import CONTROL, api, require, validate_live_pr
+from development import CONTROL, api, json_object, require, validate_live_pr
 
-SOURCE = Path("source").resolve()
+SOURCE = Path.cwd()
 STYLE = {
     "//": {".h", ".hpp", ".cpp", ".cc", ".cxx", ".inl", ".cs", ".js"},
     "<!--": {".md", ".html", ".xml", ".csproj"},
@@ -21,7 +23,9 @@ STYLE = {
     ";": {".ini"},
 }
 NAMES = {"CMakeLists.txt", "Doxyfile", ".editorconfig", ".gitattributes", ".gitignore", ".clang-format", ".csharpierrc"}
-VENDORED = ("UnrealModFramework/Plugins/ModRuntime/Tools/ThirdParty/",)
+VENDORED = ("ModRuntime/Tools/ThirdParty/",)
+PYTHON_ROOTS = {"Scripts", "Setup", "TestSuite"}
+GENERATED_DIRECTORIES = {"Binaries", "DerivedDataCache", "Intermediate", "Plugins", "Saved", "__pycache__"}
 
 
 def git_paths(*args):
@@ -57,7 +61,7 @@ def validate_configuration():
     checked = 0
     for relative in files:
         path = SOURCE / relative
-        if path.suffix.lower() not in {".json", ".uproject", ".uplugin", ".modexport"}:
+        if not path.is_file() or path.suffix.lower() not in {".json", ".uproject", ".uplugin", ".modexport"}:
             continue
         try:
             json.loads(path.read_text(encoding="utf-8-sig"))
@@ -65,6 +69,60 @@ def validate_configuration():
             raise ValueError(f"{relative}: {error}") from error
         checked += 1
     print(f"Validated {checked} repository JSON and Unreal configuration files.")
+
+
+def validate_python():
+    checked = 0
+    for name in git_paths("ls-files", "--cached", "--others", "--exclude-standard", "-z"):
+        relative = Path(name)
+        if (relative.suffix.lower() != ".py" or relative.parts[0] not in PYTHON_ROOTS
+                or GENERATED_DIRECTORIES.intersection(relative.parts[1:-1])):
+            continue
+        path = SOURCE / relative
+        if path.is_file():
+            compile(path.read_bytes(), relative.as_posix(), "exec")
+            checked += 1
+    print(f"Validated Python syntax in {checked} source files.")
+
+
+def validate_testsuite():
+    suite = SOURCE / "TestSuite"
+    sys.path.insert(0, str(suite))
+    from Source.Infrastructure.Python.TestRunner import SEPARATOR, TEST_MODULES, discover_tests
+
+    modules = (*TEST_MODULES, "Common", "Infrastructure")
+    descriptor = json_object(suite / "TestSuite.uproject")
+    declared = descriptor["Modules"]
+    require(len(declared) == len(modules) and {item["Name"]: item["Type"] for item in declared}
+            == dict.fromkeys(modules, "Runtime"), "TestSuite must declare the nine Runtime modules.")
+    targets = ("Editor", "Game")
+    for module in modules:
+        for name in (f"{module}.Build.cs", f"{module}.cpp"):
+            require((suite / "Source" / module / name).is_file(), f"Missing TestSuite module source: {name}")
+    for name in ("TestSuite.Target.cs", "TestSuiteEditor.Target.cs"):
+        require((suite / "Source" / name).is_file(), f"Missing TestSuite target: {name}")
+    for name in ("Source", "Packages"):
+        require((suite / "TestMods" / name).is_dir(), f"Missing TestSuite/TestMods/{name}")
+    for target in targets:
+        discover_tests(suite, target)
+
+    # Exercise the real entry points in an empty project layout after tests are added.
+    with tempfile.TemporaryDirectory(prefix="umf-empty-testsuite-") as directory:
+        empty = Path(directory)
+        runner = Path("Source/Infrastructure/Python/TestRunner.py")
+        (empty / runner.parent).mkdir(parents=True)
+        shutil.copyfile(suite / runner, empty / runner)
+        for module in TEST_MODULES:
+            for classification in ("Common", *targets):
+                (empty / "Source" / module / classification / "TestScripts").mkdir(parents=True)
+        for target in targets:
+            entry = empty / f"Run{target}Test.py"
+            shutil.copyfile(suite / entry.name, entry)
+            result = subprocess.run([sys.executable, entry], cwd=SOURCE, capture_output=True, text=True, timeout=10)
+            expected = f"{SEPARATOR}\n{target} TestSuite: Total: 0\n{SEPARATOR}\n"
+            require(result.returncode == 0 and result.stdout == expected and not result.stderr,
+                    f"{entry.name} failed the empty-suite check:\n{result.stdout}{result.stderr}")
+    print("Validated the TestSuite layout and both empty test entry points.")
 
 
 def validate_naming():
@@ -92,8 +150,11 @@ def validate_naming():
 
 
 if __name__ == "__main__":
-    checks = {"copyright": validate_copyright, "configuration": validate_configuration, "naming": validate_naming}
+    checks = {
+        "copyright": validate_copyright, "configuration": validate_configuration, "naming": validate_naming,
+        "python": validate_python, "testsuite": validate_testsuite,
+    }
     try:
         checks[sys.argv[1]]()
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, SyntaxError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
