@@ -8,5 +8,11 @@ public class UnitTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("Core");
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new[] { "CoreUObject", "Engine", "Common", "HAL", "Infrastructure", "ModAPI", "ModLoader" }
+			);
+		}
 	}
 }

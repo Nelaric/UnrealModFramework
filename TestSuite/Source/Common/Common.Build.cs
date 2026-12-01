@@ -6,7 +6,9 @@ public class Common : ModuleRules
 	public Common(ReadOnlyTargetRules Target)
 		: base(Target)
 	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.Add("Core");
+		PCHUsage = PCHUsageMode.NoPCHs;
+		bUseUnity = false;
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ExportMetadata", "ModAPI" });
+		PrivateDependencyModuleNames.Add("ModLoader");
 	}
 }

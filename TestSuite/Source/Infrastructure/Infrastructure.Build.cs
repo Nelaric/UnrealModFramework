@@ -8,5 +8,10 @@ public class Infrastructure : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("Core");
+		if (Target.Type == TargetType.Editor)
+		{
+			PublicDependencyModuleNames.AddRange(new[] { "CoreUObject", "Engine", "ModAPI" });
+			PrivateDependencyModuleNames.Add("Common");
+		}
 	}
 }

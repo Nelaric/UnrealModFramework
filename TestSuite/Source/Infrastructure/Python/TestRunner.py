@@ -187,7 +187,7 @@ def diagnostic(stream):
         head = stream.read(half)
         stream.seek(-half, os.SEEK_END)
         data = head + b"\n... output omitted ...\n" + stream.read()
-    return data.decode("utf-8", errors="replace").rstrip()
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").rstrip()
 
 
 def run_test(script, environment):
@@ -205,7 +205,7 @@ def run_test(script, environment):
                         reason = f"Timed out after {TIMEOUT_SECONDS}s."
         except OSError as error:
             reason = f"{reason} Could not complete the test process: {error}".strip()
-        return (reason, diagnostic(stdout), diagnostic(stderr)) if reason else ("", "", "")
+        return reason, diagnostic(stdout), diagnostic(stderr) if reason else ""
 
 
 def main(root, target):
@@ -225,10 +225,18 @@ def main(root, target):
         **os.environ,
         "UMF_TEST_TARGET": target,
         "UMF_TESTSUITE_ROOT": str(root),
+        "PYTHONPATH": os.pathsep.join(filter(None, (str(root), os.environ.get("PYTHONPATH")))),
         "PYTHONIOENCODING": "utf-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     print(f"{target} TestSuite: Total: {len(tests)}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="umf-test-run-") as work:
+        failed = run_tests(tests, {**environment, "_UMF_TEST_RUN": work})
+    print(SEPARATOR)
+    return int(failed)
+
+
+def run_tests(tests, environment):
     failed = False
     for index, (test_id, script) in enumerate(tests):
         start = time.monotonic()
@@ -238,11 +246,12 @@ def main(root, target):
             reason, stdout, stderr = f"Could not execute {script}: {error}", "", ""
         failed |= bool(reason)
         result = "Failed" if reason else "Passed"
-        print(f"[{index}/{len(tests)}] {test_id}: {result} ({time.monotonic() - start:.3f}s)")
+        print(f"[{index}/{len(tests)}] {test_id}: {result} ({time.monotonic() - start:.3f}s)", flush=True)
         if reason:
             print(f"  {reason}")
             for label, contents in (("stdout", stdout), ("stderr", stderr)):
                 if contents:
                     print(f"  {label}:\n{contents}")
-    print(SEPARATOR)
-    return int(failed)
+        elif stdout:
+            print(stdout)
+    return failed

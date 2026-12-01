@@ -1,0 +1,74 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "ModExportMacros.h"
+#include "ModExtension.h"
+#include "ModTestTypes.h"
+
+#include "ModTestActor.generated.h"
+
+UCLASS(MinimalAPI)
+class AModTestActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	MOD_EXPORT_API()
+	COMMON_API int32 GetValue() const;
+
+	MOD_EXPORT_API(Scope = World, Thread = GameThread, FailureRule = ReturnError, Permissions = (TestWrite),
+	               CompatibleNames = ("AddValue"))
+	int32 Increase(int32 Delta);
+
+	MOD_EXPORT_API(Permissions = (TestWrite))
+	void ResetValue(int32 Value);
+
+	MOD_EXPORT_API(Permissions = (TestWrite))
+	int32 ApplyPositive(int32 Delta);
+
+	MOD_EXPORT_API()
+	virtual int32 Compute(int32 Input) const;
+
+	MOD_EXPORT_API()
+	int32 ReadOther(const AModTestActor* Other) const;
+
+	MOD_EXPORT_API()
+	AModTestActor* GetSelf();
+
+	MOD_EXPORT_HOOK(CompatibleNames = ("ApplyDelta"))
+	COMMON_API int32 ChangeValue(int32 Delta);
+
+	MOD_EXPORT_HOOK(NoOn, NoPost, NoPre)
+	int32 UnobservedChange(int32 Delta);
+
+	MOD_EXPORT_EVENT(HostEndpoint = ChangedEndpoint)
+	COMMON_API void ValueChanged(int32 Value);
+
+	MOD_EXPORT_EVENT(HostEndpoint = QueuedEndpoint, PublishRule = NextTick)
+	void ValueQueued(int32 Value);
+
+	MOD_EXPORT_EVENT(HostEndpoint = PayloadEndpoint, PayloadType = FModTestPayload)
+	void PayloadChanged(const FModTestPayload& Payload);
+
+	int32 GetChangeCalls() const
+	{
+		return ChangeCalls;
+	}
+
+private:
+	Mod::Extension::FEndpoint ChangedEndpoint;
+	Mod::Extension::FEndpoint QueuedEndpoint;
+	Mod::Extension::FEndpoint PayloadEndpoint;
+	int32 Value = 100;
+	int32 ChangeCalls = 0;
+};
+
+UCLASS(MinimalAPI)
+class AModTestDerivedActor : public AModTestActor
+{
+	GENERATED_BODY()
+
+public:
+	virtual int32 Compute(int32 Input) const override;
+};
