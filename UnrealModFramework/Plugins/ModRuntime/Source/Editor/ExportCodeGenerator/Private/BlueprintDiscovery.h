@@ -11,6 +11,7 @@ class UBlueprint;
 
 namespace Mod::ExportCodeGenerator
 {
-TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry, const TSet<FName>* SelectedPlugins);
+TArray<FString> GetExportContentRoots(const TSet<FName>* SelectedPlugins);
+TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry, const TArray<FString>& Roots, bool bRescan);
 FName ResolveExportOwner(const UBlueprint& Blueprint, FName ExplicitOwner, const TSet<FName>* SelectedPlugins);
 } // namespace Mod::ExportCodeGenerator

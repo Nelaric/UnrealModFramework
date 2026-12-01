@@ -30,6 +30,7 @@ Json DevelopmentKit::Build(const fs::path& Project, const fs::path& Engine)
 		throw std::runtime_error("Choose the project's .uproject file for the development kit.");
 	}
 	const auto Publish = Host.parent_path() / "Saved/ModTools/DevelopmentKit";
+	const BuildLock ProjectTask(Publish / ".interactive");
 	const BuildLock Lock(Publish / ".build");
 	const auto Mbt = SdkProject::FindBuildTool(Host.parent_path());
 	const auto Local =
@@ -77,6 +78,42 @@ Json DevelopmentKit::Build(const fs::path& Project, const fs::path& Engine)
 	Result["workspace"] = Path::PathToUtf8(Local);
 	Result["gameProject"] = Game.at("project");
 	Result["gameLinkReceipt"] = Game.at("linkReceipt");
+	File::WriteFileAtomically(Publish / "Result.json", Result.dump(2) + '\n');
+	return Result;
+}
+
+Json DevelopmentKit::BuildFromEditor(const fs::path& TaskFile)
+{
+	const BuildLock Claim(TaskFile.parent_path() / "SdkBuild");
+	const auto State = JsonDocument::ReadJson(TaskFile);
+	JsonDocument::RequireFormat(State, "UMF.EditorSdkTask", {1});
+	if (State.at("stage") != "BuildingSDK")
+	{
+		throw std::runtime_error("The Editor task is not awaiting an SDK build.");
+	}
+	const auto Started = TaskFile.parent_path() / "SdkStarted";
+	if (fs::exists(Started))
+	{
+		throw std::runtime_error("The SDK part of this Editor task has already started.");
+	}
+	File::WriteFileAtomically(Started, "");
+	ToolProcess::SetCancellationFile(TaskFile.parent_path() / "Cancel");
+	const auto Project = fs::canonical(Path::PathFromUtf8(JsonDocument::Text(State, "project")));
+	const auto Publish = Project.parent_path() / "Saved/ModTools/DevelopmentKit";
+	const auto Mbt = SdkProject::FindBuildTool(Project.parent_path());
+	const auto Verify = [&]
+	{
+		if (ToolProcess::RunTool(Mbt, {"validate-editor-sdk-inputs", "--task", Path::PathToUtf8(TaskFile)},
+		                         Project.parent_path(), 600, {}) != 0)
+		{
+			throw std::runtime_error("The saved Editor SDK inputs changed or the task was cancelled.");
+		}
+	};
+	const BuildLock Lock(Publish / ".build");
+	Verify();
+	SdkBuild Sdk(Project, Publish, State.at("sdkProfile"));
+	auto Result = Sdk.Build({}, Verify);
+	Result["taskId"] = State.at("taskId");
 	File::WriteFileAtomically(Publish / "Result.json", Result.dump(2) + '\n');
 	return Result;
 }

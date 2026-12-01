@@ -17,7 +17,7 @@ UnrealModFramework lets Unreal Engine games expose C++ and Blueprint APIs, Hooks
 2. Declare C++ exports with the macros in `ModExportMacros.h`, or save declarations in the Blueprint editor's **蓝图Mod导出** panel.
 3. Choose **Tools → 构建 Mod 开发插件** in the game Editor. The build publishes a verified development kit in `Saved/ModTools/DevelopmentKit`.
 
-Open the Editor once after enabling the plugin. If C++ exports are already present before the first Editor build, use MBT's `build-project-host` to prepare the module rules and build the Editor. The development kit uses isolated Development Editor and Game targets and prepares the Game SDK Runtime without replacing loaded Editor binaries. [Template project and CI commands](Test/ZeroConfigHost/README.md)
+Open the Editor once after enabling the plugin. If C++ exports are already present before the first Editor build, use MBT's `build-project-host` to prepare the module rules and build the Editor. The Editor menu extracts saved Blueprint declarations in the open project and generates the SDK from validated Editor and Game contract inputs. If the loaded Editor is stale, the task asks before closing it and can update the real Editor target once before resuming. The standalone development command also verifies a linked Game Runtime. [Template project and CI commands](Test/ZeroConfigHost/README.md)
 
 ### Build the repository's tools
 

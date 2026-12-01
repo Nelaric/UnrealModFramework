@@ -145,29 +145,34 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	const auto Outputs = DescribeOutputs(Batch.Files, Batch.ErrorHeader);
 	const auto GenerationId = Hash::HashBytes(InputHash + Batch.ContractHash + GeneratorVersion + Outputs.Hashes);
 	const auto ConfigWatches = DescribeWatches(Model);
-	return {{"schemaVersion", 5},
-	        {"generatorVersion", GeneratorVersion},
-	        {"format", "UMF.GeneratedArtifacts"},
-	        {"outputLayout", "Flat"},
-	        {"backend", "UObjectAPI." + Model.Input.Platform + ".v1"},
-	        {"target", Model.Input.Target},
-	        {"platform", Model.Input.Platform},
-	        {"configuration", Model.Input.Configuration},
-	        {"architecture", Model.Input.Architecture},
-	        {"generationId", GenerationId},
-	        {"status", "Complete"},
-	        {"inputHash", InputHash},
-	        {"buildContextHash", ContextHash},
-	        {"contractHash", Batch.ContractHash},
-	        {"projectionHash", Batch.ProjectionHash},
-	        {"nativeABIHash", Batch.NativeABI.at("nativeABIHash")},
-	        {"clientABI", Batch.NativeABI},
-	        {"requiredSymbols", Batch.NativeABI.at("requiredSymbols")},
-	        {"unresolvedTypeCount", 0},
-	        {"generatedFiles", Outputs.Generated},
-	        {"compilationUnits", Outputs.CompilationUnits},
-	        {"dependencies", Inputs.Dependencies},
-	        {"inputFiles", Inputs.Files},
-	        {"watchedDirectories", ConfigWatches}};
+	Json Manifest = {{"schemaVersion", 5},
+	                 {"generatorVersion", GeneratorVersion},
+	                 {"format", "UMF.GeneratedArtifacts"},
+	                 {"outputLayout", "Flat"},
+	                 {"backend", "UObjectAPI." + Model.Input.Platform + ".v1"},
+	                 {"target", Model.Input.Target},
+	                 {"platform", Model.Input.Platform},
+	                 {"configuration", Model.Input.Configuration},
+	                 {"architecture", Model.Input.Architecture},
+	                 {"generationId", GenerationId},
+	                 {"status", "Complete"},
+	                 {"inputHash", InputHash},
+	                 {"buildContextHash", ContextHash},
+	                 {"contractHash", Batch.ContractHash},
+	                 {"projectionHash", Batch.ProjectionHash},
+	                 {"nativeABIHash", Batch.NativeABI.at("nativeABIHash")},
+	                 {"clientABI", Batch.NativeABI},
+	                 {"requiredSymbols", Batch.NativeABI.at("requiredSymbols")},
+	                 {"unresolvedTypeCount", 0},
+	                 {"generatedFiles", Outputs.Generated},
+	                 {"compilationUnits", Outputs.CompilationUnits},
+	                 {"dependencies", Inputs.Dependencies},
+	                 {"inputFiles", Inputs.Files},
+	                 {"watchedDirectories", ConfigWatches}};
+	if (Model.bSdkContract)
+	{
+		Manifest["purpose"] = "SdkContract";
+	}
+	return Manifest;
 }
 } // namespace Mod::HeaderTool

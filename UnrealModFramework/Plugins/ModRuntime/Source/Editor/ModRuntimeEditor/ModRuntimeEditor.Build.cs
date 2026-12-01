@@ -8,7 +8,21 @@ public class ModRuntimeEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(
-			new[] { "Core", "CoreUObject", "Json", "Projects", "Slate", "SlateCore", "ToolMenus", "UnrealEd" }
+			new[]
+			{
+				"AssetRegistry",
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"ExportCodeGenerator",
+				"Json",
+				"MainFrame",
+				"Projects",
+				"Slate",
+				"SlateCore",
+				"ToolMenus",
+				"UnrealEd",
+			}
 		);
 	}
 }

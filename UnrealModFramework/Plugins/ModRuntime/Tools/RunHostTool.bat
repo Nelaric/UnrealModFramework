@@ -7,6 +7,9 @@ if /i "%~1"=="guard" (
     if defined UMF_MBT_EXECUTABLE set "UMF_HOST_TOOL=%UMF_MBT_EXECUTABLE%"
 )
 if /i "%~1"=="development" set "UMF_HOST_TOOL=%~dp0build\ModSDKTool\ModSDKTool.exe"
+if /i "%~1"=="editor-sdk-task" set "UMF_HOST_TOOL=%~dp0build\ModBuildTool\ModBuildTool.exe"
+if /i "%~1"=="capture-editor-inputs" goto witness
+if /i "%~1"=="record-editor-build" goto witness
 if not defined UMF_HOST_TOOL exit /b 1
 if /i "%~1"=="guard" if defined UMF_MBT_ACTION_EXPORT if exist "%UMF_HOST_TOOL%" goto run
 for %%T in (ModBuildTool ModHeaderTool ModSourceTool ModSDKTool) do (
@@ -21,7 +24,19 @@ if errorlevel 1 exit /b 1
 :run
 if /i "%~1"=="guard" (
     "%UMF_HOST_TOOL%" guard-ue-host --project "%~2"
+) else if /i "%~1"=="editor-sdk-task" (
+    "%UMF_HOST_TOOL%" editor-sdk-task --task "%~2"
 ) else (
     "%UMF_HOST_TOOL%" build-development --project "%~2" --engine "%~3"
 )
+exit /b %errorlevel%
+
+
+:witness
+if defined UMF_SDK_CONTRACT_ROOT exit /b 0
+if defined UMF_UBT_ANALYSIS exit /b 0
+set "UMF_HOST_TOOL=%~dp0build\ModBuildTool\ModBuildTool.exe"
+if defined UMF_MBT_EXECUTABLE set "UMF_HOST_TOOL=%UMF_MBT_EXECUTABLE%"
+if not exist "%UMF_HOST_TOOL%" exit /b 0
+"%UMF_HOST_TOOL%" %~1 --project "%~2" --engine "%~3" --target "%~4" --platform "%~5" --configuration "%~6"
 exit /b %errorlevel%

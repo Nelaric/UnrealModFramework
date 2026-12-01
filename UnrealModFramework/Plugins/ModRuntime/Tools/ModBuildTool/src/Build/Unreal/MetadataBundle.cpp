@@ -415,21 +415,29 @@ Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bInclu
 
 Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 {
-	if (!Types.is_object() || Types.value(Producer.Target, "") != "Editor" || Producer.Configuration != "Development" ||
-	    ((Producer.Platform == "Win64" || Producer.Platform == "Linux") && Producer.Architecture != "x64") ||
-	    (Producer.Platform != "Win64" && Producer.Platform != "Linux" && Producer.Platform != "Mac") ||
-	    (Producer.Architecture != "x64" && Producer.Architecture != "arm64"))
+	const bool bNative =
+	    (Producer.Platform == "Win64" &&
+	     (Producer.Architecture == "x64" || (Producer.bLocalMetadata && Producer.Architecture == "arm64"))) ||
+	    (Producer.Platform == "Linux" && Producer.Architecture == "x64") ||
+	    (Producer.bLocalMetadata && Producer.Platform == "LinuxArm64" && Producer.Architecture == "arm64") ||
+	    (Producer.Platform == "Mac" && (Producer.Architecture == "x64" || Producer.Architecture == "arm64"));
+	if (!Types.is_object() || Types.value(Producer.Target, "") != "Editor" || !bNative ||
+	    (Producer.Configuration != "Development" &&
+	     (!Producer.bLocalMetadata || (Producer.Configuration != "Debug" && Producer.Configuration != "DebugGame"))))
 	{
-		throw std::runtime_error("Metadata requires a project Development Editor as the producer.");
+		throw std::runtime_error("Metadata requires a supported native project Editor target.");
 	}
 	Json Targets = Json::array({Identity(Producer)});
 	if (Producer.bLocalMetadata)
 	{
-		for (const auto* Configuration : {"Debug", "DebugGame"})
+		for (const auto* Configuration : {"Development", "Debug", "DebugGame"})
 		{
-			auto Editor = Producer;
-			Editor.Configuration = Configuration;
-			Targets.push_back(Identity(Editor));
+			if (Producer.Configuration != Configuration)
+			{
+				auto Editor = Producer;
+				Editor.Configuration = Configuration;
+				Targets.push_back(Identity(Editor));
+			}
 		}
 	}
 	for (const auto& [Name, Type] : Types.items())
@@ -444,6 +452,7 @@ Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 			Consumer.Target = Name;
 			Consumer.Platform = Platform;
 			Consumer.Architecture = Architecture;
+			Consumer.Configuration = "Development";
 			Targets.push_back(Identity(Consumer));
 			if (Producer.bLocalMetadata)
 			{
@@ -457,12 +466,19 @@ Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 		Add(Producer.Platform, Producer.Architecture);
 		if (Producer.Platform == "Win64")
 		{
-			Add("Win64", "arm64");
+			Add("Win64", Producer.Architecture == "arm64" ? "x64" : "arm64");
 			Add("Win64", "arm64ec");
 		}
-		else if (Producer.Platform == "Linux")
+		else if (Producer.Platform == "Linux" || Producer.Platform == "LinuxArm64")
 		{
-			Add("LinuxArm64", "arm64");
+			if (Producer.Platform == "LinuxArm64")
+			{
+				Add("Linux", "x64");
+			}
+			else
+			{
+				Add("LinuxArm64", "arm64");
+			}
 			Add("Android", "x64");
 			Add("Android", "arm64");
 		}
@@ -604,6 +620,82 @@ void WriteChanged(const fs::path& Output, const std::string& Content)
 	}
 }
 
+Json ExportScope(const Roots& Files)
+{
+	const auto Selected = Tools::ExportModules::Discover(Files.Project);
+	Json Scope = {{"modules", Json::array()}, {"plugins", Json::array()}};
+	for (const auto& [Name, Directory] : Selected.Modules)
+	{
+		Scope["modules"].push_back(Name);
+	}
+	for (const auto& Descriptor : Selected.PluginDescriptors)
+	{
+		Scope["plugins"].push_back(Path::PathToUtf8(Descriptor.stem()));
+	}
+	return Scope;
+}
+
+void WriteBundle(const UeHookTarget& Producer, const Roots& Files, const fs::path& Output, const Json& Types,
+                 const Json& SourceBefore, const Json& AssetsBefore, Json Options, Json Blueprints)
+{
+
+	const auto Targets = AllowedTargets(Types, Producer);
+	ValidateBlueprints(Blueprints);
+	Json ConfigRoots = Json::array();
+	for (const auto& Item : Options.at("ConfigRoots"))
+	{
+		ConfigRoots.push_back(Files.Encode(Path::PathFromUtf8(Item.get<std::string>())));
+	}
+	auto SourceAfter = SourceInputs(Files);
+	if (SourceBefore != SourceAfter || AssetsBefore != AssetInventory(Files))
+	{
+		throw std::runtime_error("Project inputs changed during metadata preparation.");
+	}
+	Json Inputs = {
+	    {"sources", std::move(SourceAfter)}, {"assets", Json::object()},
+	    {"assetInventory", AssetsBefore},    {"targetTypes", Types},
+	    {"configRoots", ConfigRoots},        {"config", ConfigInputs(Files, ConfigRoots, Producer.Platform, false)}};
+	for (auto& Item : Blueprints.at("inputs"))
+	{
+		const auto Path = Path::PathFromUtf8(Item.get<std::string>());
+		const auto Logical = Files.Encode(Path);
+		Inputs["assets"][Logical] = Hash::HashFile(Path);
+		Item = Logical;
+	}
+	for (auto& Type : Blueprints.at("types"))
+	{
+		Type["file"] = Files.Encode(Path::PathFromUtf8(ContextDocument::Text(Type, "file")));
+	}
+	Options["Project"] = Files.Encode(Files.Project);
+	Options.erase("ConfigRoots");
+	Options.erase("InputFiles");
+	for (auto& Redirect : Options.at("FunctionRedirects"))
+	{
+		Redirect["Location"] = RewriteLocation(ContextDocument::Text(Redirect, "Location"), [&](const std::string& Path)
+		                                       { return Files.Encode(BuildTool::Path::PathFromUtf8(Path)); });
+	}
+
+	Json Manifest = {{"format", Format},
+	                 {"schemaVersion", 1},
+	                 {"generatorVersion", Generator},
+	                 {"project", Options.at("Project")},
+	                 {"engine", EngineIdentity(Producer, Files)},
+	                 {"sourceCommit", Producer.SourceCommit},
+	                 {"producer", Identity(Producer)},
+	                 {"consumers", Targets},
+	                 {"payloads", Json::object()}};
+	fs::create_directories(Path::FileSystemPath(Output));
+	const Json Payload[]{std::move(Options), std::move(Blueprints), std::move(Inputs)};
+	for (std::size_t Index = 0; Index < std::size(Payloads); ++Index)
+	{
+		const auto Bytes = Payload[Index].dump(2) + '\n';
+		Manifest["payloads"][Payloads[Index]] = Hash::HashBytes(Bytes);
+		WriteChanged(Output / Payloads[Index], Bytes);
+	}
+	WriteChanged(Output / "manifest.json", Manifest.dump(2) + '\n');
+	(void)ReadBundle(Producer, Files);
+}
+
 } // namespace
 
 void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
@@ -676,21 +768,10 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 	fs::create_directory(Path::FileSystemPath(Temporary));
 	const OwnedStage Stage{Temporary, Output.parent_path()};
 	const auto Types = DiscoverTargetTypes(Files, Stage.Path / "targets.json", true);
-	const auto Targets = AllowedTargets(Types, Producer);
 	const auto RawOptions = Stage.Path / "options.json";
 	const auto RawBlueprints = Stage.Path / "blueprints.json";
 	const auto ScopeFile = Stage.Path / "scope.json";
-	const auto Selected = Tools::ExportModules::Discover(Files.Project);
-	Json Scope = {{"modules", Json::array()}, {"plugins", Json::array()}};
-	for (const auto& [Name, Directory] : Selected.Modules)
-	{
-		Scope["modules"].push_back(Name);
-	}
-	for (const auto& Descriptor : Selected.PluginDescriptors)
-	{
-		Scope["plugins"].push_back(Path::PathToUtf8(Descriptor.stem()));
-	}
-	File::WriteFileAtomically(ScopeFile, Scope.dump());
+	File::WriteFileAtomically(ScopeFile, ExportScope(Files).dump());
 	std::vector<std::string> Arguments{Path::PathToUtf8(Files.Project),
 	                                   "-run=ModExportBlueprints",
 	                                   "-ExportScope=" + Path::PathToUtf8(ScopeFile),
@@ -715,62 +796,31 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 	UeInvocation::Run(Editor, Arguments, Files.Project.parent_path(), ProcessEnvironment::CaptureEnvironment(),
 	                  "metadata commandlet");
 
-	Json Options = ContextDocument::ReadJson(RawOptions);
-	Json Blueprints = ContextDocument::ReadJson(RawBlueprints);
-	ValidateBlueprints(Blueprints);
-	Json ConfigRoots = Json::array();
-	for (const auto& Item : Options.at("ConfigRoots"))
-	{
-		ConfigRoots.push_back(Files.Encode(Path::PathFromUtf8(Item.get<std::string>())));
-	}
-	auto SourceAfter = SourceInputs(Files);
-	if (SourceBefore != SourceAfter || AssetsBefore != AssetInventory(Files))
-	{
-		throw std::runtime_error("Project inputs changed during metadata preparation.");
-	}
-	Json Inputs = {
-	    {"sources", std::move(SourceAfter)}, {"assets", Json::object()},
-	    {"assetInventory", AssetsBefore},    {"targetTypes", Types},
-	    {"configRoots", ConfigRoots},        {"config", ConfigInputs(Files, ConfigRoots, Producer.Platform, false)}};
-	for (auto& Item : Blueprints.at("inputs"))
-	{
-		const auto Path = Path::PathFromUtf8(Item.get<std::string>());
-		const auto Logical = Files.Encode(Path);
-		Inputs["assets"][Logical] = Hash::HashFile(Path);
-		Item = Logical;
-	}
-	for (auto& Type : Blueprints.at("types"))
-	{
-		Type["file"] = Files.Encode(Path::PathFromUtf8(ContextDocument::Text(Type, "file")));
-	}
-	Options["Project"] = Files.Encode(Files.Project);
-	Options.erase("ConfigRoots");
-	Options.erase("InputFiles");
-	for (auto& Redirect : Options.at("FunctionRedirects"))
-	{
-		Redirect["Location"] = RewriteLocation(ContextDocument::Text(Redirect, "Location"), [&](const std::string& Path)
-		                                       { return Files.Encode(BuildTool::Path::PathFromUtf8(Path)); });
-	}
+	WriteBundle(Producer, Files, Output, Types, SourceBefore, AssetsBefore, ContextDocument::ReadJson(RawOptions),
+	            ContextDocument::ReadJson(RawBlueprints));
+}
 
-	Json Manifest = {{"format", Format},
-	                 {"schemaVersion", 1},
-	                 {"generatorVersion", Generator},
-	                 {"project", Options.at("Project")},
-	                 {"engine", EngineIdentity(Producer, Files)},
-	                 {"sourceCommit", Producer.SourceCommit},
-	                 {"producer", Identity(Producer)},
-	                 {"consumers", Targets},
-	                 {"payloads", Json::object()}};
-	fs::create_directories(Path::FileSystemPath(Output));
-	const Json Payload[]{std::move(Options), std::move(Blueprints), std::move(Inputs)};
-	for (std::size_t Index = 0; Index < std::size(Payloads); ++Index)
+Json MetadataBundle::EditorInputs(const UeHookTarget& Producer, const fs::path& ScopeFile)
+{
+	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
+	                  UeInvocation::EngineDirectory(Producer.Engine)};
+	File::WriteFileAtomically(ScopeFile, ExportScope(Files).dump());
+	return {{"sources", SourceInputs(Files)}, {"assets", AssetInventory(Files)}};
+}
+
+void MetadataBundle::ImportEditorExports(const UeHookTarget& Producer, const fs::path& Directory, const Json& Types,
+                                         const Json& Before)
+{
+	if (!Producer.bLocalMetadata)
 	{
-		const auto Bytes = Payload[Index].dump(2) + '\n';
-		Manifest["payloads"][Payloads[Index]] = Hash::HashBytes(Bytes);
-		WriteChanged(Output / Payloads[Index], Bytes);
+		throw std::runtime_error("A running Editor can only produce local Metadata Bundles.");
 	}
-	WriteChanged(Output / "manifest.json", Manifest.dump(2) + '\n');
-	(void)ReadBundle(Producer, Files);
+	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
+	                  UeInvocation::EngineDirectory(Producer.Engine)};
+	const BuildLock Lock(Producer.Metadata);
+	WriteBundle(Producer, Files, Producer.Metadata, Types, Before.at("sources"), Before.at("assets"),
+	            ContextDocument::ReadJson(Directory / "MetadataOptions.json"),
+	            ContextDocument::ReadJson(Directory / "BlueprintExports.json"));
 }
 
 void MetadataBundle::Validate(const UeHookTarget& Target)

@@ -275,7 +275,19 @@ fs::path MirrorProject(const UeHookTarget& Host, const fs::path& Workspace, cons
 	return StagedProject;
 }
 
-std::string ChooseTarget(const Json& Types, std::string_view Type, const std::string& Preferred)
+void Prepare(UeHookTarget& Editor)
+{
+	Editor.Mode = "bootstrap";
+	Editor.Metadata = Editor.Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target /
+	                  Editor.Platform / Editor.Architecture;
+	Editor.bLocalMetadata = true;
+	UeHostRules::Prepare(Editor.Project);
+	MetadataBundle::Prepare(Editor, MetadataBundle::EPhase::Both);
+	Editor.Mode = "normal";
+}
+} // namespace
+
+std::string UeProjectBuild::ChooseTarget(const Json& Types, std::string_view Type, const std::string& Preferred)
 {
 	if (Types.value(Preferred, "") == Type)
 	{
@@ -296,18 +308,6 @@ std::string ChooseTarget(const Json& Types, std::string_view Type, const std::st
 	throw std::runtime_error("Use the UE BuildSettings default target for " + std::string(Type) +
 	                         " so the project has one discoverable target. Found: " + Json(Candidates).dump());
 }
-
-void Prepare(UeHookTarget& Editor)
-{
-	Editor.Mode = "bootstrap";
-	Editor.Metadata = Editor.Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target /
-	                  Editor.Platform / Editor.Architecture;
-	Editor.bLocalMetadata = true;
-	UeHostRules::Prepare(Editor.Project);
-	MetadataBundle::Prepare(Editor, MetadataBundle::EPhase::Both);
-	Editor.Mode = "normal";
-}
-} // namespace
 
 void UeProjectBuild::Build(UeHookTarget Target)
 {

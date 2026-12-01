@@ -445,7 +445,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			       << "    return Function ? Function(" << NativeSignature::Arguments(API, false) << ") : " << Prefix
 			       << "_NotConnected;\n}\n";
 		}
-		Files["Host/" + Owner + "/" + Owner + ".modabi.cpp"] = Host.str();
+		if (!Model.bSdkContract)
+		{
+			Files["Host/" + Owner + "/" + Owner + ".modabi.cpp"] = Host.str();
+		}
 		for (const auto& Key : {"querySymbol", "connectSymbol", "disconnectSymbol", "releaseObjectSymbol"})
 		{
 			Required.push_back({{"ownerModule", std::string(Key) == "querySymbol" ? Owner : ClientOwner},

@@ -9,7 +9,8 @@
 namespace Mod::RuntimeEditor
 {
 bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const FString& EngineDirectory,
-                                         const FString& ProjectFile, FDevelopmentPluginBuild& OutBuild, FText& OutError)
+                                         const FString& ProjectFile, const FString& TaskFile,
+                                         FDevelopmentPluginBuild& OutBuild, FText& OutError)
 {
 	if (ProjectFile.IsEmpty() || !FPaths::FileExists(ProjectFile))
 	{
@@ -19,7 +20,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 	const FString Project = FPaths::ConvertRelativePathToFull(ProjectFile);
 	const FString Engine = FPaths::ConvertRelativePathToFull(EngineDirectory);
 	const FString Tools = FPaths::ConvertRelativePathToFull(PluginDirectory) / TEXT("Tools");
-	for (const FString* Path : {&Project, &Engine, &Tools})
+	for (const FString* Path : {&Project, &Engine, &Tools, &TaskFile})
 	{
 		if (Path->Contains(TEXT("\"")) || Path->Contains(TEXT("\r")) || Path->Contains(TEXT("\n")))
 		{
@@ -40,8 +41,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 	const FString Mst = Tools / (TEXT("build/ModSourceTool/ModSourceTool") + Suffix);
 	if (FPaths::FileExists(Mdt) && FPaths::FileExists(Mbt) && FPaths::FileExists(Mht) && FPaths::FileExists(Mst))
 	{
-		OutBuild = {Mdt, FString::Printf(TEXT("build-development --project \"%s\" --engine \"%s\""), *Project, *Engine),
-		            Output};
+		OutBuild = {Mbt, FString::Printf(TEXT("editor-sdk-task --task \"%s\""), *TaskFile), Output, Mdt};
 		return true;
 	}
 #if PLATFORM_WINDOWS
@@ -61,24 +61,21 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 	{
 		Shell = TEXT("cmd.exe");
 	}
-	FString ScriptProject = Project;
-	FString ScriptEngine = Engine;
+	FString NativeTask = TaskFile;
 	FString NativeScript = Script;
-	FPaths::MakePlatformFilename(ScriptProject);
-	FPaths::MakePlatformFilename(ScriptEngine);
+	FPaths::MakePlatformFilename(NativeTask);
 	FPaths::MakePlatformFilename(NativeScript);
-	if (ScriptProject.Contains(TEXT("%")) || ScriptEngine.Contains(TEXT("%")) || NativeScript.Contains(TEXT("%")))
+	if (NativeTask.Contains(TEXT("%")) || NativeScript.Contains(TEXT("%")))
 	{
 		OutError = LOCTEXT("CmdPath", "自动准备 Windows 工具时，构建路径不能包含百分号。");
 		return false;
 	}
 	OutBuild = {Shell,
-	            FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" development \"%s\" \"%s\"\""), *NativeScript,
-	                            *ScriptProject, *ScriptEngine),
-	            Output};
+	            FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" editor-sdk-task \"%s\"\""), *NativeScript, *NativeTask),
+	            Output, Mdt};
 #else
-	OutBuild = {TEXT("/bin/sh"), FString::Printf(TEXT("\"%s\" development \"%s\" \"%s\""), *Script, *Project, *Engine),
-	            Output};
+	OutBuild = {TEXT("/bin/sh"), FString::Printf(TEXT("\"%s\" editor-sdk-task \"%s\""), *Script, *TaskFile), Output,
+	            Mdt};
 #endif
 	return true;
 }

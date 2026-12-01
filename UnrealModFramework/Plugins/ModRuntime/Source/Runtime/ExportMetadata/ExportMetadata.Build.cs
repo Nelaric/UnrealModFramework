@@ -47,7 +47,7 @@ public class ExportMetadata : ModuleRules
 			throw new BuildException("-MhtBootstrap requires a Development Editor target.");
 		}
 		target.ProjectDefinitions.Add("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
-		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (bootstrap ? "1" : "0"));
+		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (bootstrap || IsEditorRefresh() ? "1" : "0"));
 		const string moduleArgument = "-ModExportModules=";
 		string selected = Environment
 			.GetCommandLineArgs()
@@ -58,7 +58,13 @@ public class ExportMetadata : ModuleRules
 				.Union(selected[moduleArgument.Length..].Split('+', StringSplitOptions.RemoveEmptyEntries))
 				.ToArray();
 		}
-		if (bootstrap || HasArgument("-Mode=GenerateClangDatabase") || HasArgument("-Mode=JsonExport"))
+		if (
+			bootstrap
+			|| IsEditorRefresh()
+			|| ContractRoot() != null
+			|| HasArgument("-Mode=GenerateClangDatabase")
+			|| HasArgument("-Mode=JsonExport")
+		)
 		{
 			return;
 		}
@@ -181,7 +187,10 @@ public class ExportMetadata : ModuleRules
 			)
 		)
 		{
-			runtime.PublicDefinitions.Add("MOD_API_BOOTSTRAP=" + (HasArgument("-MhtBootstrap") ? "1" : "0"));
+			runtime.PublicDefinitions.Add(
+				"MOD_API_BOOTSTRAP="
+					+ (HasArgument("-MhtBootstrap") || HasArgument("-UmfDeferLinkedBindings") ? "1" : "0")
+			);
 		}
 	}
 
@@ -195,17 +204,16 @@ public class ExportMetadata : ModuleRules
 		AddHostDefinitions(runtime, target);
 		if (
 			HasArgument("-MhtBootstrap")
+			|| IsEditorRefresh()
 			|| HasArgument("-Mode=GenerateClangDatabase")
-			|| HasArgument("-Mode=JsonExport")
+			|| (HasArgument("-Mode=JsonExport") && ContractRoot() == null)
 		)
 		{
 			return;
 		}
 		string root = target.ProjectFile!.Directory.FullName;
-		string variant = VariantDirectory(
-			Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool", "HostTargets"),
-			target
-		);
+		string contextRoot = ContractRoot() ?? Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool");
+		string variant = VariantDirectory(Path.Combine(contextRoot, "HostTargets"), target);
 		Directory.CreateDirectory(variant);
 		string scope = Path.ChangeExtension(target.ProjectFile.FullName, ".modexport");
 		if (File.Exists(scope))
@@ -267,6 +275,10 @@ public class ExportMetadata : ModuleRules
 		UnrealTargetConfiguration configuration,
 		UnrealArchitectures architectures
 	) => Path.Combine(directory, target, platform.ToString(), configuration.ToString(), architectures.ToString());
+
+	private static string ContractRoot() => Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
+
+	private static bool IsEditorRefresh() => HasArgument("-UmfRefreshEditor");
 
 	private static bool HasArgument(string argument) =>
 		Environment.GetCommandLineArgs().Contains(argument, StringComparer.OrdinalIgnoreCase);

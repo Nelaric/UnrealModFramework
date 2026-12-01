@@ -50,6 +50,12 @@ add_executable(ModBuildTool
     src/Build/RecipeValidation.h
     src/Build/Request.cpp
     src/Build/Request.h
+    src/Build/Unreal/EditorBuildState.cpp
+    src/Build/Unreal/EditorBuildState.h
+    src/Build/Unreal/EditorProcess.cpp
+    src/Build/Unreal/EditorProcess.h
+    src/Build/Unreal/EditorSdkTask.cpp
+    src/Build/Unreal/EditorSdkTask.h
     src/Build/Unreal/MetadataBundle.cpp
     src/Build/Unreal/MetadataBundle.h
     src/Build/Unreal/UeInvocation.cpp

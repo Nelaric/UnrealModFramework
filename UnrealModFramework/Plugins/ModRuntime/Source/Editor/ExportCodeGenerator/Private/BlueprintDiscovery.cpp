@@ -32,23 +32,27 @@ bool IsExportPlugin(const IPlugin& Plugin, const TSet<FName>* SelectedPlugins)
 }
 } // namespace
 
-TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry, const TSet<FName>* SelectedPlugins)
+TArray<FString> GetExportContentRoots(const TSet<FName>* SelectedPlugins)
 {
-	FARFilter Filter;
-	Filter.PackagePaths.Add(TEXT("/Game"));
+	TArray<FString> Roots{TEXT("/Game")};
 	for (const auto& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
 		if (IsExportPlugin(*Plugin, SelectedPlugins) && Plugin->CanContainContent())
 		{
-			Filter.PackagePaths.Add(FName(*Plugin->GetMountedAssetPath().LeftChop(1)));
+			Roots.Add(Plugin->GetMountedAssetPath().LeftChop(1));
 		}
 	}
-	TArray<FString> Roots;
-	for (const FName& Path : Filter.PackagePaths)
+	return Roots;
+}
+
+TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry, const TArray<FString>& Roots, bool bRescan)
+{
+	Registry.ScanPathsSynchronous(Roots, bRescan);
+	FARFilter Filter;
+	for (const FString& Root : Roots)
 	{
-		Roots.Add(Path.ToString());
+		Filter.PackagePaths.Add(FName(*Root));
 	}
-	Registry.ScanPathsSynchronous(Roots);
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
 	Filter.bRecursivePaths = true;

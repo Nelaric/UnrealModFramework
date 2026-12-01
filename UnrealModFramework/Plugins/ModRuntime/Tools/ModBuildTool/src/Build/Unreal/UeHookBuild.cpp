@@ -101,9 +101,9 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 	    ContextDocument::ReadJson(Path::ResolveGeneratedPath(Generated, Game + ".generated-artifacts.json"));
 	const std::string Format = ContextDocument::Text(Manifest, "format");
 	if ((Format != "UMF.GeneratedArtifacts" && Format != "UMF.UbtHostArtifacts") ||
-	    Manifest.at("status") != "Complete" || Manifest.at("target") != Target.Target ||
-	    Manifest.at("platform") != Target.Platform || Manifest.at("configuration") != Target.Configuration ||
-	    Manifest.at("architecture") != Target.Architecture)
+	    Manifest.value("purpose", "Host") != "Host" || Manifest.at("status") != "Complete" ||
+	    Manifest.at("target") != Target.Target || Manifest.at("platform") != Target.Platform ||
+	    Manifest.at("configuration") != Target.Configuration || Manifest.at("architecture") != Target.Architecture)
 	{
 		throw std::runtime_error("The MHT generation does not match this UBT target.");
 	}
@@ -305,6 +305,44 @@ void AssertMonolithicGame(const UbtTarget& Ubt, const UeHookTarget& Target)
 	}
 }
 } // namespace
+
+void UeHookBuild::RefreshEditor(const UeHookTarget& Target)
+{
+	UbtTarget Ubt(Target);
+	const BuildLock Lock(Ubt.Work / ".build", ".lock");
+	Json Modules = Json::object();
+	auto Command = Ubt.ExportArguments(Modules);
+	Command.insert(Command.end(), {"-UmfRefreshEditor", "-NoHotReload", "-IgnoreJunk"});
+	if (fs::is_regular_file(Path::FileSystemPath(Ubt.HostTarget / "watch.json")))
+	{
+		Command.emplace_back("-UmfDeferLinkedBindings");
+	}
+	Ubt.Run(Command, "in-place Editor reflection update");
+}
+
+void UeHookBuild::GenerateContract(const UeHookTarget& Target, const fs::path& Root)
+{
+	UbtTarget Ubt(Target);
+	const BuildLock Lock(Ubt.Work / ".build", ".lock");
+	const auto Inputs = Root / "HostTargets" / Ubt.Variant / "Metadata";
+	MetadataBundle::Consume(Target, Inputs);
+	Ubt.Environment["UMF_METADATA_INPUTS"] = Path::PathToUtf8(Inputs);
+	Ubt.Environment["UMF_SDK_CONTRACT_ROOT"] = Path::PathToUtf8(Root);
+	Json Modules = Json::object();
+	auto Command = Ubt.ExportArguments(Modules);
+	// JsonExport prepares the target and executes source generation only. It
+	// neither launches target pre-build scripts nor replaces outdated binaries.
+	Command.insert(Command.end(),
+	               {"-Mode=JsonExport", "-ExecCodeGenActions", "-ForceHeaderGeneration", "-NoHotReload",
+	                "-OutputFile=" + Path::PathToUtf8(Root / "HostTargets" / Ubt.Variant / "TargetGraph.json")});
+	const auto Record = Root / "HostTargets" / Ubt.Variant / "watch.json";
+	fs::remove(Path::FileSystemPath(Record));
+	Ubt.Run(Command, "UHT and native contract generation");
+	if (!fs::is_regular_file(Path::FileSystemPath(Record)))
+	{
+		throw std::runtime_error("UHT did not generate the SDK contract for " + Target.Target + ".");
+	}
+}
 
 void UeHookBuild::Run(const UeHookTarget& Target)
 {

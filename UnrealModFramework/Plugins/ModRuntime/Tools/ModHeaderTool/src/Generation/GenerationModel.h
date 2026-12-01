@@ -22,6 +22,7 @@ namespace fs = std::filesystem;
 struct GenerationModel
 {
 	GenerationInput Input;
+	bool bSdkContract = false;
 	fs::path LifecycleSource;
 	std::vector<API> APIs;
 	std::map<std::string, Extension> Extensions;

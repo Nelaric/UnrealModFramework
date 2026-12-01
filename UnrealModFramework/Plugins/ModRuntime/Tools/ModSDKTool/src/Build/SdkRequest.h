@@ -27,6 +27,7 @@ struct SdkRequest
 	/// Versioned bundle directory owned by MDT.
 	fs::path Output;
 	/// Development builds publish a distinct bundle for each input fingerprint.
+	bool bContractOnly = false;
 	bool bDevelopment = false;
 	/// Native MBT executable, never a shell command.
 	fs::path Mbt;

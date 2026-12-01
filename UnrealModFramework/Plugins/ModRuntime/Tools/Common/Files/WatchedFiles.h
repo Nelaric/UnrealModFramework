@@ -33,9 +33,8 @@ class WatchedFiles
 		}
 	};
 
-	static bool IsSourceFile(const fs::path& Path);
-
 public:
+	static bool IsSourceFile(const fs::path& Path);
 	static bool IsExcludedDirectory(const fs::path& Path);
 
 	static std::vector<fs::path> CollectSourceFiles(std::vector<fs::path> Pending);

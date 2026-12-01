@@ -10,7 +10,13 @@
 
 ## 自动接入
 
-用 Editor 的 **构建 Mod 开发插件** 或 MBT 的 `build-project-host` 接入。UE 5.6.1 的 UBT 在插件预构建步骤前求值规则。UHT 生成反射和编译单元，MBT 补齐导出模块依赖、取得实际 Action Graph、替换 Hook 源并校验最终链接。直接 UBT、IDE 和 Live Coding 遇到导出会报告 MBT 构建入口。原有 `ConfigureTarget` 和显式 Metadata Bundle 继续适用于 CI。
+使用 MBT 的 `build-project-host` 将导出接入宿主构建。UE 5.6.1 的 UBT 在插件预构建步骤前求值规则。UHT 生成反射和编译单元，MBT 补齐导出模块依赖、取得实际 Action Graph、替换 Hook 源并校验最终链接。直接 UBT、IDE 和 Live Coding 遇到导出会报告 MBT 构建入口。原有 `ConfigureTarget` 和显式 Metadata Bundle 继续适用于 CI。
+
+## SDK 契约生成
+
+Editor 菜单直接提取蓝图和选项，MBT 使用与 CI 相同的 Metadata Bundle 规则校验快照。UBT 求值真实 Editor 和 Game 规则并执行 UHT，提供实际的编译上下文。MHT 分析原生声明、错误返回及 ABI，并合并蓝图声明。SDK 契约、公共 ABI 头和 Client 源码生成于 `Intermediate/ModTools/SdkContracts`。MST 在此阶段校验原生 Hook 定义。MDT 比较两个目标的契约、类型投影和原生 ABI 哈希。
+
+SDK 生成清单标记为 `purpose: SdkContract`。宿主生成则由 MST 转换 Hook，随后编译宿主桥接代码及被替换的翻译单元，通过校验后产出实际链接回执。宿主链接验证入口会拒绝 SDK 专用清单。
 
 ## 宿主生成
 
@@ -48,7 +54,7 @@ Scope 可从声明或无歧义的继承关系得到。LocalPlayer 子系统采�
 
 Editor 根据 Asset Registry 中的 UMF 标记和声明依赖发现导出资产，仅加载和编译候选蓝图。默认类型身份来自 Blueprint 包的持久 GUID，宿主模块由项目或项目插件的运行时模块推导。在 **蓝图Mod导出 → 发行身份** 中可以保留已发布的类型 ID，或在存在多个可能归属时指定模块。移动或重命名资产时保留原声明 GUID。发布新 API 前设置 `PublicName`，已有声明的空版本按 `1.0.0` 读取。
 
-准备元数据时，`ModExportBlueprints` commandlet 会编译已保存的资产，从 Kismet 生成的 `UFunction` 提取签名，并将快照交给 MHT。当前支持 `World`、`GameThread`、`ReturnError` 规格的实例 API，参数为按值传递的布尔或数值标量，结果为一个标量输出或 `void`。配置中的资产包会自动加入宿主 Cook。
+当前 Editor 与 `ModExportBlueprints` Commandlet 共享蓝图导出服务。服务编译已保存的资产，从 Kismet 生成的 `UFunction` 提取签名，再将快照交给 MHT。当前支持 `World`、`GameThread`、`ReturnError` 规格的实例 API，参数为按值传递的布尔或数值标量，结果为一个标量输出或 `void`。配置中的资产包会自动加入宿主 Cook。
 
 游戏在实例就绪后调用 `UModAPIHostSubsystem::RegisterWorldProvider` 并持有返回的注册凭据。框架的默认调用者策略仅使用已准入的 Mod 实例和该 World 中已有的授权。游戏也可通过 `SetWorldCallerPolicy` 指定调用者及权限。原生 Mod 可以通过活动的 `UModInstance` 调用生成的 `Acquire_<对象引用类型>`，连接函数表并取得对象引用，再调用同一头文件中的类型化方法。宿主在实际蓝图实例上执行 `ProcessEvent`。模组卸载、World 关闭或宿主更换授权策略时，相应的调用者会被撤销。
 

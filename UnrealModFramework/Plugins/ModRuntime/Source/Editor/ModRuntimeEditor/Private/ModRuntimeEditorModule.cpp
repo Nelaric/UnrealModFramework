@@ -1,22 +1,34 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "DevelopmentPluginBuild.h"
+#include "LoadedEditorModules.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "BlueprintMetadataExporter.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
 #include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Interfaces/IPluginManager.h"
-#include "Logging/LogMacros.h"
+#include "MetadataOptionsExporter.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/MessageDialog.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
-#include "Serialization/Archive.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
+#include "UObject/UObjectGlobals.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "ModRuntimeEditor"
@@ -27,33 +39,98 @@ namespace Mod::RuntimeEditor
 {
 namespace
 {
-void Notify(const FText& Message, SNotificationItem::ECompletionState State, const FString& BuildLog = {},
-            const FString& Output = {})
+FString Absolute(const FString& Path)
+{
+	FString Result = FPaths::ConvertRelativePathToFull(Path);
+	FPaths::NormalizeFilename(Result);
+	FPaths::CollapseRelativeDirectories(Result);
+	return Result;
+}
+
+FString OutputDirectory()
+{
+	return Absolute(FPaths::ProjectDir()) / TEXT("Saved/ModTools/DevelopmentKit");
+}
+
+TSharedPtr<FJsonObject> ReadTask(const FString& Path)
+{
+	using ERead = IPlatformFile::EOpenReadFlags;
+	auto Open = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path, ERead::AllowDelete);
+	if (Open.HasError())
+	{
+		return nullptr;
+	}
+	const auto File = Open.StealValue();
+	const int64 Size = File->Size();
+	if (Size <= 0 || Size > 1024 * 1024)
+	{
+		return nullptr;
+	}
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(static_cast<int32>(Size));
+	if (!File->Read(Bytes.GetData(), Bytes.Num()))
+	{
+		return nullptr;
+	}
+	FString Text;
+	FFileHelper::BufferToString(Text, Bytes.GetData(), Bytes.Num());
+	TSharedPtr<FJsonObject> Task;
+	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Task) && Task &&
+	    Task->GetStringField(TEXT("format")) == TEXT("UMF.EditorSdkTask"))
+	{
+		return Task;
+	}
+	return nullptr;
+}
+
+bool PublishResponse(const FString& File, const TSharedRef<FJsonObject>& Response, bool bReplace = false)
+{
+	FString Bytes;
+	const FString Temporary = File + TEXT(".tmp");
+	return FJsonSerializer::Serialize(Response, TJsonWriterFactory<>::Create(&Bytes)) &&
+	       FFileHelper::SaveStringToFile(Bytes, *Temporary, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) &&
+	       IFileManager::Get().Move(*File, *Temporary, bReplace, false, false, true);
+}
+
+bool SavePackages()
+{
+	if (!UEditorLoadingAndSavingUtils::SaveDirtyPackagesWithDialog(true, true))
+	{
+		return false;
+	}
+	TArray<UPackage*> Dirty;
+	FEditorFileUtils::GetDirtyWorldPackages(Dirty);
+	FEditorFileUtils::GetDirtyContentPackages(Dirty);
+	return Dirty.IsEmpty();
+}
+
+void Notify(const FText& Message, SNotificationItem::ECompletionState State, const FString& Log = {},
+            const FString& Bundle = {})
 {
 	FNotificationInfo Info(Message);
 	Info.ExpireDuration = 15.0f;
-	if (!BuildLog.IsEmpty())
+	if (!Log.IsEmpty())
 	{
 		Info.HyperlinkText = LOCTEXT("OpenLog", "打开构建日志");
-		Info.Hyperlink = FSimpleDelegate::CreateLambda(
-		    [BuildLog] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*BuildLog); });
+		Info.Hyperlink =
+		    FSimpleDelegate::CreateLambda([Log] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*Log); });
 	}
-	if (!Output.IsEmpty())
+	if (!Bundle.IsEmpty())
 	{
 		Info.ButtonDetails.Emplace(
 		    LOCTEXT("OpenKit", "打开输出目录"), FText::GetEmpty(),
-		    FSimpleDelegate::CreateLambda([Output] { FPlatformProcess::ExploreFolder(*Output); }), State);
+		    FSimpleDelegate::CreateLambda([Bundle] { FPlatformProcess::ExploreFolder(*Bundle); }), State);
 	}
-	if (const TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
+	if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
 	{
 		Item->SetCompletionState(State);
 	}
 }
 
-void ReportError(const FText& Message)
+void ReportError(const FText& Message, const FString& Log = {})
 {
 	UE_LOG(LogModRuntimeEditor, Error, TEXT("%s"), *Message.ToString());
-	Notify(Message, SNotificationItem::CS_Fail);
+	Notify(Message, SNotificationItem::CS_Fail, Log);
 }
 } // namespace
 
@@ -62,10 +139,32 @@ class FModRuntimeEditorModule final : public IModuleInterface
 public:
 	void StartupModule() override
 	{
-		if (!IsRunningCommandlet())
+		if (IsRunningCommandlet())
 		{
-			UToolMenus::RegisterStartupCallback(
-			    FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FModRuntimeEditorModule::RegisterMenus));
+			return;
+		}
+		ExportCodeGenerator::FMetadataOptionsExporter::ReadRedirectConfigHash(StartupRedirects);
+		ReloadHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddLambda([this](EReloadCompleteReason)
+		                                                                       { bReloaded = true; });
+		UToolMenus::RegisterStartupCallback(
+		    FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FModRuntimeEditorModule::RegisterMenus));
+
+		FString Resume;
+		FGuid Id;
+		if (FParse::Value(FCommandLine::Get(), TEXT("UmfResumeDevelopment="), Resume) &&
+		    FGuid::ParseExact(Resume, EGuidFormats::Digits, Id))
+		{
+			const FString File =
+			    OutputDirectory() / TEXT("Tasks") / Id.ToString(EGuidFormats::Digits).ToLower() / TEXT("Task.json");
+			if (const auto Task = ReadTask(File))
+			{
+				const FString Stage = Task->GetStringField(TEXT("stage"));
+				if ((Stage == TEXT("RestartingEditor") || Stage == TEXT("WaitingForEditorReady")) &&
+				    FPaths::IsSamePath(Task->GetStringField(TEXT("project")), Absolute(FPaths::GetProjectFilePath())))
+				{
+					BeginMonitoring(File);
+				}
+			}
 		}
 	}
 
@@ -73,16 +172,13 @@ public:
 	{
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
+		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(ReloadHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
-		if (Process.IsValid() && FPlatformProcess::IsProcRunning(Process))
+		if (!TaskFile.IsEmpty() && !bRequestedClose)
 		{
-			FPlatformProcess::TerminateProc(Process, true);
+			CancelBuild();
 		}
-		if (Notification.IsValid())
-		{
-			Notification.Pin()->ExpireAndFadeout();
-		}
-		CloseProcess();
+		ReleaseProcess();
 	}
 
 private:
@@ -93,81 +189,122 @@ private:
 		FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("ModRuntime"), LOCTEXT("Section", "Mod Runtime"));
 		Section.AddMenuEntry(
 		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "构建 Mod 开发插件"),
-		    LOCTEXT("GenerateTip", "为当前游戏构建并验证 Mod 开发套件。"),
+		    LOCTEXT("GenerateTip", "从当前宿主 Editor 提取契约并构建 Mod 开发套件。"),
 		    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Build")),
-		    FToolUIAction(
-		        FToolMenuExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
-		        FToolMenuCanExecuteAction::CreateLambda([this](const FToolMenuContext&) { return !Process.IsValid(); }),
-		        FToolMenuGetActionCheckState()));
+		    FToolUIAction(FToolMenuExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
+		                  FToolMenuCanExecuteAction::CreateLambda(
+		                      [this](const FToolMenuContext&)
+		                      { return TaskFile.IsEmpty() && GEditor && !GEditor->PlayWorld; }),
+		                  FToolMenuGetActionCheckState()));
 	}
 
 	void StartBuild(const FToolMenuContext&)
 	{
-		if (Process.IsValid())
+		if (!TaskFile.IsEmpty() || !GEditor || GEditor->PlayWorld)
 		{
 			return;
 		}
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModRuntime"));
-		if (!Plugin.IsValid())
+		if (!Plugin)
 		{
 			ReportError(LOCTEXT("MissingPlugin", "找不到 ModRuntime 插件目录。"));
 			return;
 		}
+		const FString Project = Absolute(FPaths::GetProjectFilePath());
+		const FString Engine = Absolute(FPaths::EngineDir());
+		const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
+		const FString Directory = OutputDirectory() / TEXT("Tasks") / Id;
+		const FString File = Directory / TEXT("Task.json");
 		FDevelopmentPluginBuild Build;
 		FText Error;
-		if (!FDevelopmentPluginBuild::TryPrepare(Plugin->GetBaseDir(), FPaths::EngineDir(),
-		                                         FPaths::GetProjectFilePath(), Build, Error))
+		if (!FDevelopmentPluginBuild::TryPrepare(Plugin->GetBaseDir(), Engine, Project, File, Build, Error))
 		{
 			ReportError(Error);
 			return;
 		}
-		if (!UEditorLoadingAndSavingUtils::SaveDirtyPackagesWithDialog(true, true))
-		{
-			return;
-		}
-		LogPath =
-		    Build.OutputDirectory / TEXT("Logs") / (FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".log"));
-		IFileManager::Get().MakeDirectory(*FPaths::GetPath(LogPath), true);
-		Log.Reset(IFileManager::Get().CreateFileWriter(*LogPath));
-		if (!Log)
-		{
-			ReportError(FText::Format(LOCTEXT("LogFailed", "无法写入构建日志 {0}。"), FText::FromString(LogPath)));
-			return;
-		}
 
-		void* WritePipe = nullptr;
-		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
+		const auto Task = MakeShared<FJsonObject>();
+		Task->SetStringField(TEXT("format"), TEXT("UMF.EditorSdkTask"));
+		Task->SetNumberField(TEXT("schemaVersion"), 1);
+		Task->SetStringField(TEXT("taskId"), Id);
+		Task->SetStringField(TEXT("project"), Project);
+		Task->SetStringField(TEXT("engine"), Engine);
+		Task->SetStringField(TEXT("target"), FPlatformMisc::GetUBTTargetName());
+		Task->SetStringField(TEXT("platform"), FPlatformMisc::GetUBTPlatform());
+		Task->SetStringField(TEXT("configuration"), FModuleManager::GetUBTConfiguration());
+#if PLATFORM_CPU_ARM_FAMILY
+		Task->SetStringField(TEXT("architecture"), TEXT("arm64"));
+#else
+		Task->SetStringField(TEXT("architecture"), TEXT("x64"));
+#endif
+		Task->SetStringField(TEXT("outputDirectory"), Build.OutputDirectory);
+		Task->SetStringField(TEXT("sdkTool"), Build.SdkTool);
+		Task->SetNumberField(TEXT("editorPid"), FPlatformProcess::GetCurrentProcessId());
+		Task->SetStringField(TEXT("editorExecutable"), Absolute(FPlatformProcess::ExecutablePath()));
+		TArray<TSharedPtr<FJsonValue>> Flags;
+		for (const TCHAR* Flag : {TEXT("NullRHI"), TEXT("Unattended"), TEXT("NoP4"), TEXT("NoSound")})
 		{
-			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
-			ReadPipe = nullptr;
-			Log.Reset();
-			ReportError(LOCTEXT("PipeFailed", "无法读取 ModSDKTool 的输出。"));
+			if (FParse::Param(FCommandLine::Get(), Flag))
+			{
+				Flags.Add(MakeShared<FJsonValueString>(FString(TEXT("-")) + Flag));
+			}
+		}
+		Task->SetArrayField(TEXT("editorFlags"), MoveTemp(Flags));
+		Task->SetStringField(TEXT("stage"), TEXT("Pending"));
+		Task->SetNumberField(TEXT("hostUpdates"), 0);
+		Task->SetNumberField(TEXT("editorRestarts"), 0);
+		Task->SetStringField(TEXT("log"), Directory / TEXT("Build.log"));
+		const auto Modules = MakeShared<FJsonObject>();
+		TArray<FModuleStatus> Loaded;
+		FModuleManager::Get().QueryModules(Loaded);
+		for (const auto& Module : Loaded)
+		{
+			if (Module.bIsLoaded && !FPaths::IsUnderDirectory(Module.FilePath, Engine))
+			{
+				Modules->SetStringField(Module.Name, Absolute(Module.FilePath));
+			}
+		}
+		Task->SetObjectField(TEXT("modules"), Modules);
+		if (!IFileManager::Get().MakeDirectory(*Directory, true) || !PublishResponse(File, Task))
+		{
+			ReportError(LOCTEXT("TaskFailed", "无法写入 Mod 开发套件构建任务。"));
 			return;
 		}
-		const FString WorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-		Process = FPlatformProcess::CreateProc(*Build.Executable, *Build.Arguments, false, true, true, nullptr, 0,
-		                                       *WorkingDirectory, WritePipe, nullptr, WritePipe);
-		FPlatformProcess::ClosePipe(nullptr, WritePipe);
+		Process = FPlatformProcess::CreateProc(*Build.Executable, *Build.Arguments, true, true, true, nullptr, 0,
+		                                       *FPaths::GetPath(Project), nullptr);
 		if (!Process.IsValid())
 		{
-			CloseProcess();
-			ReportError(FText::Format(LOCTEXT("LaunchFailed", "无法启动 ModSDKTool。{0}"),
-			                          FText::FromString(Build.Executable)));
+			const FText Message = LOCTEXT("LaunchFailed", "无法启动 ModBuildTool 的 Editor 构建协调进程。");
+			Task->SetStringField(TEXT("stage"), TEXT("Failed"));
+			Task->SetStringField(TEXT("error"), Message.ToString());
+			PublishResponse(File, Task, true);
+			ReportError(Message);
 			return;
 		}
+		BeginMonitoring(File);
+	}
 
-		OutputDirectory = MoveTemp(Build.OutputDirectory);
-		bCancelled = false;
-		FailureDetail.Reset();
+	void BeginMonitoring(const FString& File)
+	{
+		TaskFile = File;
+		LastStage.Reset();
+		bRequestedClose = false;
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(
-		    FTickerDelegate::CreateRaw(this, &FModRuntimeEditorModule::TickBuild), 0.1f);
-		UE_LOG(LogModRuntimeEditor, Display, TEXT("Mod development build started. Log: %s"), *LogPath);
+		    FTickerDelegate::CreateRaw(this, &FModRuntimeEditorModule::TickBuild), 0.25f);
+	}
+
+	void EnsureNotification(const FString& Log)
+	{
+		if (Notification.IsValid() || !FSlateApplication::IsInitialized())
+		{
+			return;
+		}
 		FNotificationInfo Info(LOCTEXT("Started", "正在构建 Mod 开发套件"));
 		Info.bFireAndForget = false;
 		Info.bUseThrobber = true;
 		Info.HyperlinkText = LOCTEXT("LiveLog", "打开构建日志");
-		Info.Hyperlink = FSimpleDelegate::CreateLambda(
-		    [Path = LogPath] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*Path); });
+		Info.Hyperlink =
+		    FSimpleDelegate::CreateLambda([Log] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*Log); });
 		Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "取消"), FText::GetEmpty(),
 		                           FSimpleDelegate::CreateRaw(this, &FModRuntimeEditorModule::CancelBuild));
 		if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
@@ -177,128 +314,226 @@ private:
 		}
 	}
 
-	void CancelBuild()
+	bool Respond(const TCHAR* Name, const TSharedRef<FJsonObject>& Response)
 	{
-		if (Process.IsValid() && FPlatformProcess::IsProcRunning(Process))
+		const FString Path = FPaths::GetPath(TaskFile) / Name;
+		if (PublishResponse(Path, Response))
 		{
-			bCancelled = true;
-			FPlatformProcess::TerminateProc(Process, true);
+			return true;
 		}
+		ReportError(FText::Format(LOCTEXT("ResponseFailed", "无法更新构建任务 {0}。"), FText::FromString(Path)));
+		return false;
 	}
 
-	void RecordOutput(const FString& Line)
+	void Fail(const FString& Error)
 	{
-		const FTCHARToUTF8 Bytes(*(Line + LINE_TERMINATOR));
-		Log->Serialize(const_cast<ANSICHAR*>(Bytes.Get()), Bytes.Length());
-		Log->Flush();
-		UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *Line);
-		if (FailureDetail.IsEmpty() &&
-		    (Line.Contains(TEXT("error:"), ESearchCase::IgnoreCase) || Line.Contains(TEXT("error C"))))
+		const auto Response = MakeShared<FJsonObject>();
+		Response->SetStringField(TEXT("error"), Error);
+		Respond(TEXT("Error.json"), Response);
+	}
+
+	void CancelBuild()
+	{
+		const FString Path = FPaths::GetPath(TaskFile) / TEXT("Cancel");
+		FFileHelper::SaveStringToFile(TEXT("Cancelled"), *Path);
+	}
+
+	bool ValidateModules(const FJsonObject& Task, FString& Error) const
+	{
+		FString Engine = Absolute(FPaths::EngineDir());
+		FString ExpectedEngine = Absolute(Task.GetStringField(TEXT("engine")));
+		FPaths::NormalizeDirectoryName(Engine);
+		FPaths::NormalizeDirectoryName(ExpectedEngine);
+		const FString Target = Task.GetStringField(TEXT("target"));
+		const FString Platform = Task.GetStringField(TEXT("platform"));
+		const FString Configuration = Task.GetStringField(TEXT("configuration"));
+		if (Target != FPlatformMisc::GetUBTTargetName() || Platform != FPlatformMisc::GetUBTPlatform() ||
+		    Configuration != FModuleManager::GetUBTConfiguration() || !FPaths::IsSamePath(Engine, ExpectedEngine))
 		{
-			FailureDetail = Line.Left(280);
+			Error =
+			    FString::Printf(TEXT("Editor identity differs. Expected %s %s %s at %s, running %s %s %s at %s."),
+			                    *Target, *Platform, *Configuration, *ExpectedEngine, FPlatformMisc::GetUBTTargetName(),
+			                    FPlatformMisc::GetUBTPlatform(), FModuleManager::GetUBTConfiguration(), *Engine);
+			return false;
 		}
-		if (Line.StartsWith(TEXT("{")))
+
+		FString Redirects;
+		if (StartupRedirects.IsEmpty() ||
+		    !ExportCodeGenerator::FMetadataOptionsExporter::ReadRedirectConfigHash(Redirects) ||
+		    Redirects != StartupRedirects)
 		{
-			TSharedPtr<FJsonObject> Progress;
-			FString Message;
-			if (const auto Item = Notification.Pin();
-			    Item && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Line), Progress) && Progress &&
-			    Progress->GetStringField(TEXT("format")) == TEXT("UMF.SdkProgress") &&
-			    Progress->TryGetStringField(TEXT("message"), Message))
-			{
-				Item->SetSubText(FText::FromString(Message));
-			}
+			Error = TEXT("The CoreRedirect inputs could not be matched to the running Editor session.");
+			return false;
 		}
+		const TSharedPtr<FJsonObject>* Modules = nullptr;
+		if (!Task.TryGetObjectField(TEXT("modules"), Modules) || !Modules || !Modules->IsValid())
+		{
+			Error = TEXT("The verified UBT module manifest is missing.");
+			return false;
+		}
+		return CheckLoadedEditorModules(**Modules, Absolute(FPaths::EngineDir()), bReloaded, Error);
 	}
 
 	bool TickBuild(float)
 	{
-		PendingOutput += FPlatformProcess::ReadPipe(ReadPipe);
-		const bool bRunning = FPlatformProcess::IsProcRunning(Process);
-		if (!bRunning)
-		{
-			PendingOutput += FPlatformProcess::ReadPipe(ReadPipe);
-		}
-		FString Line;
-		while (PendingOutput.Split(TEXT("\n"), &Line, &PendingOutput))
-		{
-			Line.TrimEndInline();
-			RecordOutput(Line);
-		}
-		if (!PendingOutput.IsEmpty() && (!bRunning || PendingOutput.Len() > 32768))
-		{
-			RecordOutput(PendingOutput);
-			PendingOutput.Reset();
-		}
-		if (bRunning)
+		const auto Task = ReadTask(TaskFile);
+		if (!Task)
 		{
 			return true;
 		}
+		const FString Stage = Task->GetStringField(TEXT("stage"));
+		const FString Log = Task->GetStringField(TEXT("log"));
+		if (Stage == TEXT("Completed") || Stage == TEXT("Failed") || Stage == TEXT("Cancelled"))
+		{
+			return Finish(*Task, Stage, Log);
+		}
+		int32 Coordinator = 0;
+		if ((Process.IsValid() && !FPlatformProcess::IsProcRunning(Process)) ||
+		    (!Process.IsValid() && Task->TryGetNumberField(TEXT("coordinatorPid"), Coordinator) && Coordinator > 0 &&
+		     !FPlatformProcess::IsApplicationRunning(Coordinator)))
+		{
+			Task->SetStringField(TEXT("stage"), TEXT("Failed"));
+			Task->SetStringField(TEXT("error"), TEXT("The build coordinator exited before publishing a result."));
+			PublishResponse(TaskFile, Task.ToSharedRef(), true);
+			return Finish(*Task, TEXT("Failed"), Log);
+		}
+		EnsureNotification(Log);
+		if (LastStage == Stage || Task->GetIntegerField(TEXT("editorPid")) != FPlatformProcess::GetCurrentProcessId())
+		{
+			return true;
+		}
+		if (Stage == TEXT("CheckingLoadedModules") || Stage == TEXT("WaitingForEditorReady"))
+		{
+			if (!GEditor ||
+			    FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().IsLoadingAssets())
+			{
+				return true;
+			}
+			FString Reason;
+			const auto Response = MakeShared<FJsonObject>();
+			Response->SetBoolField(TEXT("matches"), ValidateModules(*Task, Reason));
+			Response->SetStringField(TEXT("reason"), Reason);
+			const FString Name = FString::Printf(TEXT("Loaded-%u.json"), FPlatformProcess::GetCurrentProcessId());
+			Respond(*Name, Response);
+		}
+		else if (Stage == TEXT("AwaitingConfirmation"))
+		{
+			LastStage = Stage;
+			const FText Action = Task->GetStringField(TEXT("hostState")) == TEXT("NeedsRestart")
+			                         ? LOCTEXT("Restart", "需要重新启动当前宿主 Editor。")
+			                         : LOCTEXT("Update", "需要关闭当前宿主 Editor 并原地增量更新一次。");
+			const FText Question = FText::Format(LOCTEXT("Confirm", "{0}\n{1}\n\n保存资产并继续构建 Mod 开发套件？"),
+			                                     Action, FText::FromString(Task->GetStringField(TEXT("reason"))));
+			const bool bConsent = FMessageDialog::Open(EAppMsgType::YesNo, Question) == EAppReturnType::Yes;
+			if (bConsent && !SavePackages())
+			{
+				Fail(TEXT("Saving the project assets did not complete. The Editor was left open."));
+				LastStage = Stage;
+				return true;
+			}
+			const auto Response = MakeShared<FJsonObject>();
+			Response->SetBoolField(TEXT("accepted"), bConsent);
+			Respond(TEXT("Consent.json"), Response);
+		}
+		else if (Stage == TEXT("WaitingForEditorExit"))
+		{
+			LastStage = Stage;
+			IMainFrameModule::Get().RequestCloseEditor();
+			bRequestedClose = GEngine->DeferredCommands.Contains(TEXT("QUIT_EDITOR"));
+			if (!bRequestedClose)
+			{
+				CancelBuild();
+			}
+		}
+		else if (Stage == TEXT("PreparingMetadata"))
+		{
+			LastStage = Stage;
+			if (SavePackages())
+			{
+				Respond(TEXT("AssetsSaved.json"), MakeShared<FJsonObject>());
+			}
+			else
+			{
+				Fail(TEXT("Saving the project assets did not complete. Metadata export was stopped."));
+			}
+		}
+		else if (Stage == TEXT("ExtractingMetadata"))
+		{
+			LastStage = Stage;
+			Extract(*Task);
+		}
+		if (const auto Item = Notification.Pin())
+		{
+			Item->SetSubText(FText::FromString(Stage));
+		}
+		LastStage = Stage;
+		return true;
+	}
 
-		int32 ExitCode = INDEX_NONE;
-		FString ResultText, Bundle;
-		TSharedPtr<FJsonObject> Result;
-		const bool bSucceeded = FPlatformProcess::GetProcReturnCode(Process, &ExitCode) && ExitCode == 0 &&
-		                        FFileHelper::LoadFileToString(ResultText, *(OutputDirectory / TEXT("Result.json"))) &&
-		                        FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ResultText), Result) &&
-		                        Result.IsValid() && Result->TryGetStringField(TEXT("bundle"), Bundle) &&
-		                        FPaths::FileExists(Bundle / TEXT("Manifest.json"));
-		CloseProcess();
-		TickHandle.Reset();
+	void Extract(const FJsonObject& Task)
+	{
+		const FString Directory = FPaths::GetPath(TaskFile);
+		FString Error;
+		if (!ValidateModules(Task, Error) ||
+		    !ExportCodeGenerator::FMetadataOptionsExporter::Export(Directory / TEXT("MetadataOptions.json"), Error) ||
+		    !ExportCodeGenerator::FBlueprintMetadataExporter::Export(Directory / TEXT("BlueprintExports.json"),
+		                                                             Directory / TEXT("ExportScope.json"), Error) ||
+		    !ValidateModules(Task, Error))
+		{
+			Fail(Error);
+			return;
+		}
+		Respond(TEXT("ExportsReady.json"), MakeShared<FJsonObject>());
+	}
+
+	bool Finish(const FJsonObject& Task, const FString& Stage, const FString& Log)
+	{
 		if (const auto Item = Notification.Pin())
 		{
 			Item->ExpireAndFadeout();
 		}
 		Notification.Reset();
-		if (bCancelled)
+		ReleaseProcess();
+		TaskFile.Reset();
+		TickHandle.Reset();
+		const TSharedPtr<FJsonObject>* Result = nullptr;
+		FString Bundle;
+		if (Stage == TEXT("Completed") && Task.TryGetObjectField(TEXT("result"), Result) && Result &&
+		    (*Result)->TryGetStringField(TEXT("bundle"), Bundle) && FPaths::FileExists(Bundle / TEXT("Manifest.json")))
 		{
-			Notify(LOCTEXT("Cancelled", "已取消 Mod 开发套件构建。"), SNotificationItem::CS_None, LogPath);
+			Notify(LOCTEXT("Succeeded", "Mod 开发套件已构建并验证。"), SNotificationItem::CS_Success, Log, Bundle);
 		}
-		else if (bSucceeded)
+		else if (Stage == TEXT("Cancelled"))
 		{
-			UE_LOG(LogModRuntimeEditor, Display, TEXT("Mod development kit published at %s"), *Bundle);
-			Notify(LOCTEXT("Succeeded", "Mod 开发套件已构建并验证。"), SNotificationItem::CS_Success, LogPath, Bundle);
+			Notify(LOCTEXT("Cancelled", "已取消 Mod 开发套件构建。"), SNotificationItem::CS_None, Log);
 		}
 		else
 		{
-			UE_LOG(LogModRuntimeEditor, Error, TEXT("Mod development kit build failed (exit code %d). Log: %s"),
-			       ExitCode, *LogPath);
-			const FText Message = FailureDetail.IsEmpty()
-			                          ? LOCTEXT("Failed", "Mod 开发套件构建失败。")
-			                          : FText::Format(LOCTEXT("FailedWithDetail", "Mod 开发套件构建失败。\n{0}"),
-			                                          FText::FromString(FailureDetail));
-			Notify(Message, SNotificationItem::CS_Fail, LogPath);
+			FString Error;
+			Task.TryGetStringField(TEXT("error"), Error);
+			ReportError(FText::Format(LOCTEXT("Failed", "Mod 开发套件构建失败。\n{0}"), FText::FromString(Error)), Log);
 		}
-		OutputDirectory.Reset();
 		return false;
 	}
 
-	void CloseProcess()
+	void ReleaseProcess()
 	{
 		if (Process.IsValid())
 		{
 			FPlatformProcess::CloseProc(Process);
 			Process.Reset();
 		}
-		if (ReadPipe)
-		{
-			FPlatformProcess::ClosePipe(ReadPipe, nullptr);
-			ReadPipe = nullptr;
-		}
-		PendingOutput.Reset();
-		Log.Reset();
 	}
 
 	FProcHandle Process;
-	void* ReadPipe = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
-	TUniquePtr<FArchive> Log;
+	FDelegateHandle ReloadHandle;
 	TWeakPtr<SNotificationItem> Notification;
-	FString OutputDirectory;
-	FString LogPath;
-	FString PendingOutput;
-	FString FailureDetail;
-	bool bCancelled = false;
+	FString TaskFile;
+	FString LastStage;
+	FString StartupRedirects;
+	bool bReloaded = false;
+	bool bRequestedClose = false;
 };
 } // namespace Mod::RuntimeEditor
 

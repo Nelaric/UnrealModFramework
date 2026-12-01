@@ -36,6 +36,7 @@ internal static class ModRuntimeExporter
 			.GetCommandLineArgs()
 			.Any(arg =>
 				arg.Equals("-MhtBootstrap", StringComparison.OrdinalIgnoreCase)
+				|| arg.Equals("-UmfRefreshEditor", StringComparison.OrdinalIgnoreCase)
 				|| arg.Equals("-UmfPrepareGame", StringComparison.OrdinalIgnoreCase)
 				|| arg.Equals("-Mode=GenerateClangDatabase", StringComparison.OrdinalIgnoreCase)
 			);
@@ -66,7 +67,8 @@ internal static class ModRuntimeExporter
 		string projectRoot = Path.GetDirectoryName(project)!;
 		string pluginRoot = FindPluginRoot(factory.PluginModule!.BaseDirectory);
 		string tools = Path.Combine(projectRoot, "Intermediate", "ModTools");
-		string mht = Path.Combine(tools, "ModHeaderTool");
+		string? contractRoot = Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
+		string mht = contractRoot ?? Path.Combine(tools, "ModHeaderTool");
 		AddDependency(factory, Path.ChangeExtension(project, ".modexport"));
 		UHTManifest manifest = factory.Session.Manifest!;
 		string targetName = manifest.TargetName;
@@ -192,6 +194,10 @@ internal static class ModRuntimeExporter
 			["blueprintSnapshot"] = blueprintSnapshot,
 		};
 		fields["hostCompiler"] = "UBT";
+		if (contractRoot != null)
+		{
+			fields["purpose"] = "SdkContract";
+		}
 		string sourceTool =
 			Environment.GetEnvironmentVariable("UMF_MOD_SOURCE_TOOL_EXECUTABLE")
 			?? LocalExecutable(pluginRoot, "ModSourceTool");
@@ -220,7 +226,15 @@ internal static class ModRuntimeExporter
 			output,
 			Path.GetFileNameWithoutExtension(project) + ".generated-artifacts.json"
 		);
-		RegisterGeneratedDependencies(factory, generatedManifest, context);
+		if (contractRoot == null)
+		{
+			RegisterGeneratedDependencies(factory, generatedManifest, context);
+		}
+		else if (Path.GetDirectoryName(manifest.ExternalDependenciesFile) is string deps)
+		{
+			// A later host build still has to register and compile its own generated sources.
+			factory.AddExternalDependency(Path.Combine(deps, ".mht-deferred"));
+		}
 		string watch = Path.Combine(variantDirectory, "watch.json");
 		WriteFileIfChanged(
 			watch,

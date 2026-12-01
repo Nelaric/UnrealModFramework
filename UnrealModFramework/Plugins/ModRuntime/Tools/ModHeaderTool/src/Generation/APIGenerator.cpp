@@ -28,10 +28,11 @@ APIGenerator::APIGenerator(const fs::path& BuildInput) : Input(GenerationInputRe
 
 void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Options, const fs::path& ClangLibrary,
                             const fs::path& LifecycleSource, const fs::path& BlueprintSnapshot,
-                            const fs::path& SourceTool) &&
+                            const fs::path& SourceTool, bool bSdkContract) &&
 {
 	const fs::path AnalysisDatabase = Input.Database;
 	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase);
+	Model.bSdkContract = bSdkContract;
 	SourceErrorAnalyzer::AnalyzeSourceErrors(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	SourceToolInvocation::RewriteHooks(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	BlueprintExports::Merge(Model, BlueprintSnapshot);

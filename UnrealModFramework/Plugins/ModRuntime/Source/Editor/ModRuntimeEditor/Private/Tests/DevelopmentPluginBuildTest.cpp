@@ -50,15 +50,17 @@ bool FModDevelopmentPluginBuildTest::RunTest(const FString&)
 		}
 	}
 
+	const FString Task = Root / TEXT("Saved/ModTools/DevelopmentKit/Tasks/Example Task/Task.json");
 	FDevelopmentPluginBuild Build;
 	FText Error;
 	if (!TestTrue(TEXT("The Editor prepares one project development build"),
-	              FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Project, Build, Error)))
+	              FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Project, Task, Build, Error)))
 	{
 		AddError(Error.ToString());
 		return false;
 	}
-	TestEqual(TEXT("Uses MDT from ModRuntime"), Build.Executable, SdkTool);
+	TestEqual(TEXT("Uses MBT to coordinate the Editor task"), Build.Executable, BuildTool);
+	TestEqual(TEXT("Uses MDT from ModRuntime for SDK packaging"), Build.SdkTool, SdkTool);
 	TestEqual(TEXT("Uses the project kit directory"), Build.OutputDirectory,
 	          FPaths::GetPath(Project) / TEXT("Saved/ModTools/DevelopmentKit"));
 	const TCHAR* Cursor = *Build.Arguments;
@@ -68,14 +70,14 @@ bool FModDevelopmentPluginBuildTest::RunTest(const FString&)
 	{
 		Arguments.Add(Argument);
 	}
-	const TArray<FString> Expected{TEXT("build-development"), TEXT("--project"), Project, TEXT("--engine"), Engine};
+	const TArray<FString> Expected{TEXT("editor-sdk-task"), TEXT("--task"), Task};
 	TestTrue(TEXT("Passes the project and engine paths as individual tokens"), Arguments == Expected);
 	TestFalse(TEXT("Requires an actual project"),
-	          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, {}, Build, Error));
+	          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, {}, Task, Build, Error));
 	if (TestTrue(TEXT("Removes the fixture MBT"), Files.Delete(*BuildTool)))
 	{
 		TestFalse(TEXT("A missing MBT without the preparation script prevents starting the build"),
-		          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Project, Build, Error));
+		          FDevelopmentPluginBuild::TryPrepare(Plugin, Engine, Project, Task, Build, Error));
 	}
 	return true;
 }

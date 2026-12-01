@@ -8,6 +8,6 @@ namespace Mod::SourceTool
 {
 namespace HookSourceWriter
 {
-void Rewrite(const std::filesystem::path& RequestFile);
+void Rewrite(const std::filesystem::path& RequestFile, bool bValidateOnly);
 } // namespace HookSourceWriter
 } // namespace Mod::SourceTool

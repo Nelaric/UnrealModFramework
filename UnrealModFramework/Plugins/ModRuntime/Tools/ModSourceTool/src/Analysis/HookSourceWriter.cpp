@@ -67,6 +67,7 @@ struct SourceEdits
 	const std::map<std::string, std::string>& Dispatchers;
 	std::set<std::string>& Found;
 	std::vector<Edit> Edits;
+	bool bValidateOnly;
 
 	bool IsMainFile(CXFile File) const
 	{
@@ -85,7 +86,7 @@ struct SourceEdits
 			{
 				Visit(Cursor);
 			}
-			else if (Cursor.kind == CXCursor_InclusionDirective)
+			else if (!bValidateOnly && Cursor.kind == CXCursor_InclusionDirective)
 			{
 				RebaseLocalInclude(Cursor);
 			}
@@ -166,6 +167,10 @@ struct SourceEdits
 		{
 			Fail();
 		}
+		if (bValidateOnly)
+		{
+			return;
+		}
 		const auto TypeSpelling = [&](CXType Type)
 		{ return Compiler.String(Compiler.clang_getTypeSpelling(Compiler.clang_getCanonicalType(Type))); };
 		const auto PathText = Json(Path::PathToUtf8(Source)).dump();
@@ -182,7 +187,7 @@ struct SourceEdits
 };
 } // namespace
 
-void HookSourceWriter::Rewrite(const fs::path& RequestFile)
+void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 {
 	const auto Request = Json::parse(File::ReadFile(RequestFile));
 	if (Request.value("format", "") != "UMF.HookSourceRequest" || Request.value("schemaVersion", 0) != 1)
@@ -215,11 +220,21 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile)
 			                 Bytes,
 			                 Dispatchers,
 			                 Found,
-			                 {}};
+			                 {},
+			                 bValidateOnly};
 			const auto FoundBefore = Found.size();
 			Work.Visit(Compiler.clang_getTranslationUnitCursor(Unit.get()));
 			if (Found.size() == FoundBefore)
 			{
+				continue;
+			}
+			if (bValidateOnly)
+			{
+				if (Bytes != File::ReadFile(Options.Source))
+				{
+					throw std::runtime_error("Hook source changed during analysis: " + SourceName);
+				}
+				Output.push_back({{"owner", Owner}, {"source", SourceName}, {"original", Bytes}});
 				continue;
 			}
 			const auto Original = Bytes;

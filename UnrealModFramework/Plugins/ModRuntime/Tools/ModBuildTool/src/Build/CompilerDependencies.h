@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Mod::BuildTool
@@ -18,6 +19,9 @@ class CompilerDependencies
 {
 public:
 	static std::vector<fs::path> ReadCompilerDependencies(const Request& Request, const fs::path& Path);
+	/// Reads an existing compiler dependency sidecar in its working directory.
+	static std::vector<fs::path> ReadDependencyFile(const fs::path& Path, std::string_view Format,
+	                                                const fs::path& WorkingDirectory);
 	static std::map<fs::path, std::string> HashCompilerDependencies(const std::set<fs::path>& CompilerDependencies,
 	                                                                fs::file_time_type Started);
 };

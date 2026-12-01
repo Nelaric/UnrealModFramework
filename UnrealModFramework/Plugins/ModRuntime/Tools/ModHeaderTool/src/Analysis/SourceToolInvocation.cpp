@@ -151,15 +151,15 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 	Mod::BuildTool::File::WriteFileAtomically(Report.Request, Request.dump(2) + "\n");
 	const auto Started = std::chrono::steady_clock::now();
 	const int Exit = Mod::BuildTool::Process::RunProcess(
-	    Tool, {"rewrite-hooks", Path::PathToUtf8(Report.Request)}, Model.Input.Project.Root,
-	    Mod::BuildTool::ProcessEnvironment::CaptureEnvironment(), Report.File);
+	    Tool, {Model.bSdkContract ? "validate-hooks" : "rewrite-hooks", Path::PathToUtf8(Report.Request)},
+	    Model.Input.Project.Root, Mod::BuildTool::ProcessEnvironment::CaptureEnvironment(), Report.File);
 	if (Exit != 0)
 	{
-		throw std::runtime_error("ModSourceTool failed to rewrite automatic Hooks (exit code " + std::to_string(Exit) +
-		                         ").");
+		throw std::runtime_error("ModSourceTool could not validate or rewrite automatic Hooks (exit code " +
+		                         std::to_string(Exit) + ").");
 	}
 	const auto Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count();
-	std::cerr << "UMF timing MST Hook rewrite " << Seconds << " s\n";
+	std::cerr << "UMF timing MST Hook " << (Model.bSdkContract ? "validation " : "rewrite ") << Seconds << " s\n";
 	Json Plan = Json::array();
 	const auto Sources = Json::parse(Mod::BuildTool::File::ReadFile(Report.File));
 	for (const auto& Record : Sources)
@@ -179,6 +179,10 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		{
 			throw std::runtime_error("Automatic Hook source is outside its owning module: " + Path::PathToUtf8(Source));
 		}
+		if (Model.bSdkContract)
+		{
+			continue;
+		}
 		const auto File = "Diagnostics/HookSources/" + Owner + "/" + Path::PathToUtf8(Relative);
 		auto Code = Record.at("code").get<std::string>();
 		const auto Witness = "UMF_ModHook_" + Hash::HashBytes(File + '\n' + Code);
@@ -193,6 +197,10 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		{
 			throw std::runtime_error("Duplicate automatic Hook translation unit: " + File);
 		}
+	}
+	if (Model.bSdkContract)
+	{
+		return;
 	}
 	Model.HookSources.emplace("Diagnostics/HookSources.json",
 	                          Json{{"format", "UMF.HookSourceMap"}, {"schemaVersion", 1}, {"units", Plan}}.dump(2) +
