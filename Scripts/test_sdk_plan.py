@@ -11,7 +11,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from game_checkpoint import file_sha, read_json, require, write_json
+from CI.development import json_object as read_json
+from CI.development import require, write_json
+from CI.development import sha256 as file_sha
 
 
 def fixture(mbt, root):

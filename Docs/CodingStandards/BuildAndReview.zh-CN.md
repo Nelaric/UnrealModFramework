@@ -28,7 +28,7 @@
 
 ## 测试工程
 
-TestSuite 提供九个空模块。测试实现将在后续变更中开发。评估功能变更时，记录受影响的可观察行为、失败路径及已完成的验证。 [模块职责](Modules.zh-CN.md#testsuite)
+TestSuite 提供九个 Runtime 模块。按支持的目标选择测试分类。评估功能变更时，记录受影响的可观察行为、相关失败路径和已完成的验证。 [模块职责](Modules.zh-CN.md#testsuite) · [测试入口](../DevelopmentWorkflow.zh-CN.md#运行-testsuite)
 
 ## 本地检查
 
@@ -39,6 +39,7 @@ TestSuite 提供九个空模块。测试实现将在后续变更中开发。评�
 3. `python Scripts/check_public_docs.py` 检查每个公开头文件是否包含 `@file` 注释，以及每个类第一个 `public:` 区域中的方法是否有 Doxygen 注释。若第一段与第二段 `public:` 之间出现其他访问说明符，检查将报错；第二段不检查方法注释。
 4. `python Scripts/check_doxygen_style.py` 检查 25 与 75 字符的行长上限、单行及多行格式、多行注释每段开头的标签，以及枚举注释风格与对齐的一致性。
 5. `python Scripts/run_doxygen.py` 构建 API 文档站点，并在出现任何 Doxygen 警告时失败。运行前需先安装锁定版本的 Doxygen。
+6. `python Scripts/CI/check_repository.py python` 和 `python Scripts/CI/check_repository.py testsuite` 检查 Python 语法、TestSuite 目录结构及两个入口的空集合行为。
 
 请求审查前，请运行与改动相关的本地检查；若涉及 Game 或 Editor Target，还须在 PR 中报告构建结果。PR 必须通过现有的命名、文本、格式和 API 文档检查。涉及 CI、构建脚本、插件描述文件或原生 ABI 契约的改动需要维护者审查。现阶段不要求 clang-tidy 或数值化的代码覆盖率门槛。
 

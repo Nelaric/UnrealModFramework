@@ -28,7 +28,7 @@ Apply this rule to every new project-authored file and to existing project-autho
 
 ## Test project
 
-TestSuite provides nine empty modules for future test implementations. For capability changes, record the affected observable behaviors, meaningful failure cases, and verification already performed. [Module responsibilities](Modules.md#testsuite)
+TestSuite provides nine Runtime modules. Place tests in the classification that matches their supported targets and report the observable behavior, relevant failure cases, and verification for capability changes. [Module responsibilities](Modules.md#testsuite) · [Test entry points](../DevelopmentWorkflow.md#run-testsuite)
 
 ## Local checks
 
@@ -39,6 +39,7 @@ Run these commands from the repository root, using the tool versions pinned in `
 3. `python Scripts/check_public_docs.py` checks that every public header has an `@file` comment and that methods in each class's first `public:` section have Doxygen comments. It rejects any intervening access specifier between the first and second `public:` sections; the second section is not checked for method comments.
 4. `python Scripts/check_doxygen_style.py` checks the 25- and 75-character line limits, single- and multi-line forms, a tag at the start of every multi-line paragraph, and consistent enum comment style and alignment.
 5. `python Scripts/run_doxygen.py` builds the API documentation site and fails on Doxygen warnings. Install the pinned Doxygen release first.
+6. `python Scripts/CI/check_repository.py python` and `python Scripts/CI/check_repository.py testsuite` check Python syntax, the TestSuite layout, and both entry points' empty-collection behavior.
 
 Before requesting review, run the local checks relevant to the change and report the Game and Editor build results when those targets are affected. Pull requests must pass the available naming, text, format, and API documentation checks. Changes to CI, build scripts, plugin descriptors, or native ABI contracts require maintainer review. No clang-tidy or numeric code-coverage threshold is required at present.
 

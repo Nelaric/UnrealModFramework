@@ -1,16 +1,12 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Regression tests for Development CI's evidence and run boundaries."""
+"""Regression tests for Development CI's candidate, SDK and result boundaries."""
 
 import json
 import os
 import sys
-import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
-from check_automation_report import DEVELOPMENT_TESTS, check_development_report
 
 sys.path.insert(0, str(Path(__file__).parent / "CI"))
 import build_target as target
@@ -125,23 +121,6 @@ class AuthorizationTests(unittest.TestCase):
             outputs.assert_not_called()
 
 
-class ArtifactTests(unittest.TestCase):
-    def test_checkpoint_requires_the_same_sdk_release_and_a_fresh_build_record(self):
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-            identity = {"source_commit": "a" * 40, "architecture": "arm64", "engine_release": "v1.0.1"}
-            contents = {
-                "sealed_at": time.time(), "identity": identity, "evidence": {"completed_actions": 8},
-            }
-            target.write_json(directory / "envelope.json", contents)
-            self.assertEqual(target.handoff_evidence(directory, "checkpoint", identity), contents["evidence"])
-            with self.assertRaisesRegex(ValueError, "identity mismatch"):
-                target.handoff_evidence(directory, "checkpoint", {**identity, "engine_release": "v1.0.2"})
-            with patch.object(target.time, "time", return_value=contents["sealed_at"] + 3600):
-                with self.assertRaisesRegex(ValueError, "one-hour consumption window expired"):
-                    target.handoff_evidence(directory, "checkpoint", identity)
-
-
 class SdkReleaseTests(unittest.TestCase):
     def test_package_selection_is_specific_to_target_and_release(self):
         arm64 = {"target": "windows-arm64-game", "archive": "UE-5.6.1-Windows-arm64-Game.tar.zst"}
@@ -170,60 +149,42 @@ class SdkReleaseTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
-    def test_resume_does_not_reexecute_portable_actions(self):
-        checkpoint = {"completed_actions": 8, "nonportable_actions": {"absolute compiler path": 1}}
-        game = {"reused_actions": 7, "reexecuted_actions": 1, "reexecuted_portable_actions": 0, "pending_actions": 0}
-        target.verify_reuse(checkpoint, game)
-        for key, value in {"reused_actions": 6, "reexecuted_actions": 2,
-                           "reexecuted_portable_actions": 1, "pending_actions": 1}.items():
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "resume must reuse"):
-                target.verify_reuse(checkpoint, {**game, key: value})
-
-    def test_aggregate_requires_every_job_and_all_editor_proof(self):
+    def test_aggregate_requires_authorization_and_each_job_result(self):
         candidate = {"engine": True, "commit": "a" * 40}
-        needs = {}
-        for job in ci.JOBS:
-            values = {}
-            if job not in ("code-quality", "native-tools"):
-                metrics = {
-                    "timings": {phase: 1.5 for phase in ci.required_timings(job)},
-                    "automation_tests": 3, "metadata": "valid", "checkpoint": "valid",
-                    "nonportable_actions": {}, "reused_actions": 5, "reexecuted_actions": 0,
-                }
-                values = {"metrics": json.dumps(metrics), "artifact-id": "12"}
-            needs[job] = {"result": "success", "outputs": values}
+        needs = {job: {"result": "success"} for job in ci.JOBS}
         durations = dict.fromkeys(ci.JOBS.values(), 1.5)
         with (
             patch.dict(os.environ, CI_IDENTITY=json.dumps(candidate), ACTIONS_READ_TOKEN=""),
-            patch.object(ci, "job_durations", return_value=durations),
-            patch.object(ci, "artifact_sizes", return_value={"12": 10}) as sizes,
-            patch.object(ci, "validate_live_pr") as check_candidate,
+            patch.object(ci, "job_durations", return_value=(durations, None)),
+            patch.object(ci, "verify_current_candidate") as verify,
             patch.object(ci, "summary") as report,
-            patch.object(ci, "output") as outcome,
         ):
             with patch.dict(os.environ, CI_IDENTITY=json.dumps({**candidate, "engine": False}),
                             NEEDS_JSON=json.dumps(needs)):
-                ci.aggregate()
-            outcome.assert_called_with("passed", "false")
+                self.assertEqual(ci.aggregate(), 1)
             self.assertIn("Authorized engine validation is required", "\n".join(report.call_args.args[0]))
-            for state in ("success", "skipped", "failure", "cancelled"):
+            for state in ("skipped", "failure", "cancelled"):
                 needs["game-linux-arm64"]["result"] = state
                 with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
-                    ci.aggregate()
-                outcome.assert_called_with("passed", "true" if state == "success" else "false")
-            needs["game-linux-arm64"]["result"] = "success"
-            needs["editor-linux-x64"]["outputs"]["metrics"] = "{}"
+                    self.assertEqual(ci.aggregate(), 1)
+                self.assertIn(f"| Game / Linux ARM64 | {state} |", "\n".join(report.call_args.args[0]))
+            del needs["native-tools"]
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
-                ci.aggregate()
-            outcome.assert_called_with("passed", "false")
-            self.assertIn("Missing or Invalid", "\n".join(report.call_args.args[0]))
-            needs["editor-linux-x64"]["outputs"]["metrics"] = needs["editor-macos-x64"]["outputs"]["metrics"]
-            sizes.return_value = {}
+                self.assertEqual(ci.aggregate(), 1)
+            verify.assert_not_called()
+
+            needs["native-tools"] = needs["game-linux-arm64"] = {"result": "success"}
+            with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)), patch.object(ci.time, "monotonic", side_effect=[3, 5]):
+                self.assertEqual(ci.aggregate(), 0)
+            verify.assert_called_once_with(candidate)
+            report_text = "\n".join(report.call_args.args[0])
+            self.assertIn("**Overall Result** Success", report_text)
+            self.assertIn("**Critical Path Excluding Queue Time** 5.00 seconds", report_text)
+
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
-                ci.aggregate()
-            outcome.assert_called_with("passed", "false")
-            self.assertIn("Missing or expired Metadata artifact", "\n".join(report.call_args.args[0]))
-            check_candidate.assert_not_called()
+                verify.side_effect = ValueError("Main has moved")
+                self.assertEqual(ci.aggregate(), 1)
+            self.assertIn("Main has moved", "\n".join(report.call_args.args[0]))
 
     def test_result_checks_the_live_candidate_once_and_rejects_a_moved_base(self):
         candidate = {
@@ -242,41 +203,18 @@ class ResultTests(unittest.TestCase):
                        GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/129/merge",
                        GITHUB_ACTOR="contributor", GITHUB_SHA=candidate["commit"]),
             patch.object(ci, "event", return_value=event),
-            patch.object(ci, "summary") as report,
         ):
             base = {"object": {"sha": candidate["base"]}}
             with patch.object(ci, "api", side_effect=[pr, base]) as api:
-                ci.verify_current_candidate()
+                ci.verify_current_candidate(candidate)
                 self.assertEqual([request.args for request in api.call_args_list], reads)
             with patch.object(ci, "api", side_effect=[pr, {"object": {"sha": "d" * 40}}]) as api:
                 with self.assertRaisesRegex(ValueError, "Main has moved"):
-                    ci.verify_current_candidate()
+                    ci.verify_current_candidate(candidate)
                 self.assertEqual([request.args for request in api.call_args_list], reads)
-                self.assertIn("Candidate is stale or unverifiable", report.call_args.args[0][0])
             with patch.dict(os.environ, GITHUB_SHA="e" * 40):
                 with self.assertRaisesRegex(ValueError, "does not match the current PR candidate"):
-                    ci.verify_current_candidate()
-
-
-class EditorReportTests(unittest.TestCase):
-    def test_reports_require_real_success_counts_and_critical_coverage(self):
-        tests = [{"fullTestPath": name, "state": "Success", "errors": 0, "warnings": 0} for name in DEVELOPMENT_TESTS]
-        report = {"succeeded": len(tests), "succeededWithWarnings": 0, "failed": 0, "notRun": 0, "tests": tests}
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "index.json"
-            with self.assertRaisesRegex(ValueError, "missing"):
-                check_development_report(path)
-            target.write_json(path, report)
-            self.assertEqual(check_development_report(path), len(tests))
-            for invalid in (
-                {**report, "tests": [], "succeeded": 0},
-                {**report, "tests": tests[1:], "succeeded": len(tests) - 1},
-                {**report, "tests": [*tests[1:], {**tests[0], "state": "Skipped"}]},
-                {**report, "failed": 1},
-            ):
-                with self.subTest(report=invalid), self.assertRaises(ValueError):
-                    target.write_json(path, invalid)
-                    check_development_report(path)
+                    ci.verify_current_candidate(candidate)
 
 
 if __name__ == "__main__":

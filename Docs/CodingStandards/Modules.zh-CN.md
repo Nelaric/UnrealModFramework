@@ -122,3 +122,15 @@ Windows 环境下，PIE 使用宿主项目的 `Binaries/Win64/Mods` 目录及同
 | `RegressionTests` | 回归测试 |
 | `Infrastructure` | 测试基础设施 |
 | `Common` | 公共测试类型与工具 |
+
+七个测试模块统一采用下列分类。每个测试的 Python 入口放在对应分类的 `TestScripts/` 目录。运行器根据模块、分类和脚本相对路径推导 Test ID。例如，`UnitTests/Common/TestScripts/API/Permission.py` 对应 `UnitTests.Common.API.Permission`。用 `.gitkeep` 保留空目录。
+
+| 分类 | 目标 | 测试内容 |
+| --- | --- | --- |
+| `Common` | Editor 和 Game | 两种目标均可运行的测试 |
+| `Editor` | Editor | UE Automation Test 和其他 Editor 专属测试 |
+| `Game` | Game | Game 专属的编译、代码生成、ABI、链接和独立测试 |
+
+公共 C++ 类型和工具放在根级 `Common` 模块，公共 Python 运行器放在 `Infrastructure/Python/`。这两个模块采用各自的目录结构。UBT 根据构建规则编译模块源码。使用目标条件和合法的模块依赖隔离 Editor 专属 C++，确保反射声明在两种目标中均兼容 UHT。
+
+后续测试 Mod 的作者工程和源码放在 `TestSuite/TestMods/Source/`，预制 `.mod` 包放在 `TestSuite/TestMods/Packages/`。测试 Mod 源码与宿主的 `TestSuite/Source/` 源码分开，统一使用正式 Mod 协议。 [测试入口](../DevelopmentWorkflow.zh-CN.md#运行-testsuite)

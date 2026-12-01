@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Run authorized engine phases and transfer their native artifacts within one run."""
+"""Install the locked engine SDK and run one independent TestSuite build."""
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import os
@@ -12,64 +11,18 @@ import shutil
 import stat
 import subprocess
 import sys
-import time
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from development import (
-    COMMAND_FILE, CONTROL, EDITORS, ENGINE_CONFIGURATION, ENGINE_VERSION, PLATFORMS, UMFCI_REPOSITORY,
-    api, build_commands, engine_release_tag, engine_run, is_digest, json_object, numeric, open_api,
-    output, require, sha256, verify_checkout,
+    EDITOR_PLATFORMS, ENGINE_CONFIGURATION, ENGINE_VERSION, PLATFORMS, UMFCI_REPOSITORY,
+    api, engine_release_tag, engine_run, json_object, open_api, output, require, verify_checkout, write_json,
 )
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
 SDK_ARCHITECTURES = {"x64": "x86_64", "arm64": "ARM64"}
 MAX_SDK_BYTES = 5_000_000_000
-
-LABELS = {
-    "install": "Engine Installation",
-    "toolchain": "Toolchain Preparation",
-    "build-native-tools": "Native Tool Compilation",
-    "prepare-libclang": "LibClang Preparation",
-    "prepare-editor-bootstrap": "Editor Bootstrap",
-    "export-metadata": "Metadata Export",
-    "build-editor": "Editor Compilation",
-    "test-editor": "Automation Tests",
-    "prepare-game": "Metadata Independent Build",
-    "save-checkpoint": "Checkpoint Serialization",
-    "seal-checkpoint": "Checkpoint Serialization",
-    "restore-checkpoint": "Checkpoint Restoration",
-    "import-metadata": "Metadata Import",
-}
-
-
-def write_json(path, value):
-    path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
-
-
-def count(value):
-    return type(value) is int and value >= 0
-
-
-def verify_reuse(checkpoint, game):
-    reused = game["reused_actions"]
-    replayed = game["reexecuted_actions"]
-    nonportable = sum(checkpoint["nonportable_actions"].values())
-    require(
-        count(reused) and count(replayed)
-        and reused == checkpoint["completed_actions"] - nonportable and replayed <= nonportable
-        and type(game["reexecuted_portable_actions"]) is int and game["reexecuted_portable_actions"] == 0
-        and type(game["pending_actions"]) is int and game["pending_actions"] == 0,
-        "Game resume must reuse every valid portable action and finish all pending actions",
-    )
-
-
-def handoff_evidence(directory, kind, expected):
-    record = json_object(directory / "envelope.json")
-    require(record["identity"] == expected, f"{kind}: handoff identity mismatch")
-    require(0 <= time.time() - record["sealed_at"] < 3600,
-            f"{kind}: its one-hour consumption window expired. Re-run all jobs.")
-    return record["evidence"]
+EXE = ".exe" if os.name == "nt" else ""
 
 
 def resolve_sdk_release(tag, token):
@@ -92,28 +45,161 @@ def sdk_package(index, tag, slug):
     return packages[0]
 
 
+class TestSuiteBuild:
+    def __init__(self, source, sdk, work, ubt_platform, architecture, target_type, environment):
+        self.source = source
+        self.engine = sdk / "Engine"
+        self.work = work
+        self.ubt_platform = ubt_platform
+        self.architecture = architecture
+        self.target_type = target_type
+        self.target = "TestSuiteEditor" if target_type == "Editor" else "TestSuite"
+        self.configuration = ENGINE_CONFIGURATION
+        self.suite = source / "TestSuite"
+        self.project = self.suite / "TestSuite.uproject"
+        self.plugin = self.suite / "Plugins/ModRuntime"
+        self.mbt = self.plugin / "Tools/build/ModBuildTool" / f"ModBuildTool{EXE}"
+        self.environment = {
+            **environment,
+            "UMF_SDK": str(sdk),
+            "UMF_UBT_PLATFORM": ubt_platform,
+            "UMF_UBT_ARCHITECTURE": architecture,
+            "UMF_CONFIGURATION": self.configuration,
+            "UMF_NATIVE_TOOLS_READY": "1",
+        }
+
+    def run_ubt(self, *options):
+        require(self.project.is_file() and self.mbt.is_file(), "Install the TestSuite ModRuntime distribution first")
+        ubt = self.engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
+        dotnet = Path(self.environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
+        require(ubt.is_file() and dotnet.is_file(), "The SDK is missing UnrealBuildTool or the selected .NET runtime")
+        arguments = [
+            self.target, self.ubt_platform, self.configuration, f"-Project={self.project}",
+            f"-Architecture={self.architecture}", "-WaitMutex", "-NoEngineChanges",
+        ]
+        if self.ubt_platform in {"Linux", "LinuxArm64"}:
+            arguments.append("-NoDumpSyms")
+        if self.ubt_platform == "Win64":
+            for name, flag in (("UMF_MSVC_VERSION", "CompilerVersion"), ("UMF_WINDOWS_SDK_VERSION", "WindowsSDKVersion")):
+                if value := self.environment.get(name):
+                    arguments.append(f"-{flag}={value}")
+        subprocess.run([dotnet, ubt, *arguments, *options], cwd=self.engine / "Source",
+                       env=self.environment, check=True)
+
+    def build(self):
+        self.run_ubt("-NoHotReloadFromIDE", "-NoUBA", "-NoUBALocal", "-MaxParallelActions=4",
+                     f"-Log={self.work / 'build.log'}")
+
+    def test(self):
+        script = self.suite / f"Run{self.target_type}Test.py"
+        subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
+
+    def receipt(self):
+        directory = self.suite / "Binaries" / self.ubt_platform
+        stem = f"{self.target}-{self.ubt_platform}-{self.configuration}"
+        identity = {"TargetName": self.target, "Platform": self.ubt_platform, "Architecture": self.architecture,
+                    "Configuration": self.configuration, "TargetType": self.target_type}
+        for name in (self.target, f"{stem}{self.architecture}", stem):
+            path = directory / f"{name}.target"
+            if not path.is_file():
+                continue
+            document = json_object(path)
+            if all(document.get(key) == value for key, value in identity.items()):
+                require((path.parent / document["Project"]).resolve() == self.project,
+                        "UBT target receipt belongs to a different project")
+                require("ModRuntime" in document["BuildPlugins"], "UBT receipt is missing the ModRuntime plugin")
+                return path, document
+        raise ValueError(f"Missing the UBT receipt for {self.target}/{self.ubt_platform}/{self.architecture}/{self.configuration}")
+
+    def product(self, value):
+        for variable, root in (("$(ProjectDir)/", self.suite), ("$(EngineDir)/", self.engine)):
+            if value.startswith(variable):
+                path = (root / value.removeprefix(variable)).resolve(strict=True)
+                require(path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0,
+                        f"Invalid UBT build product: {value}")
+                return path
+        raise ValueError(f"Unexpected UBT build product path: {value}")
+
+    def verify_exporter(self):
+        directory = self.suite / "Intermediate/Build" / self.ubt_platform
+        manifests = sorted(directory.rglob(f"{self.target}.uhtmanifest"))
+        require(len(manifests) == 1, f"Expected one UHT manifest for {self.target} under {directory}")
+        manifest = json_object(manifests[0])
+        require(manifest["TargetName"] == self.target, "UHT manifest belongs to a different target")
+        exporters = [Path(entry).resolve() for entry in manifest["UhtPlugins"] if Path(entry).name == "ModRuntime.Uht.dll"]
+        require(len(exporters) == 1 and exporters[0].is_relative_to(self.plugin) and exporters[0].is_file(),
+                "UHT did not register the exporter from the installed ModRuntime plugin")
+
+    def inspect_binary(self, path, kind):
+        subprocess.run(
+            [self.mbt, "inspect-binary", "--file", path, "--platform", self.ubt_platform,
+             "--architecture", SDK_ARCHITECTURES[self.architecture], "--kind", kind],
+            cwd=self.source, env=self.environment, check=True,
+        )
+
+    def verify_game(self, receipt_path, receipt):
+        launch = receipt["Launch"]
+        require(launch.startswith("$(ProjectDir)/") and any(
+            item["Path"] == launch and item["Type"] == "Executable" for item in receipt["BuildProducts"]
+        ), "UBT did not record the Game executable as a project build product")
+        self.inspect_binary(self.product(launch), "Executable")
+
+        graph_path = self.work / "game-modules.json"
+        self.run_ubt("-Mode=JsonExport", f"-OutputFile={graph_path}", f"-Log={self.work / 'game-target.log'}")
+        modules = json_object(graph_path)["Modules"]
+        descriptor = json_object(self.plugin / "ModRuntime.uplugin")
+        editor_modules = {"UnrealEd"} | {
+            module["Name"] for module in descriptor["Modules"] if module["Type"] in {"Editor", "EditorNoCommandlet", "UncookedOnly"}
+        }
+        require({"Infrastructure", "ModLoader"} <= modules.keys(), "UBT graph is missing TestSuite Game modules")
+        unexpected = sorted(editor_modules.intersection(modules))
+        require(not unexpected, f"Editor-only modules in Game: {', '.join(unexpected)}")
+
+        variant = self.suite / "Intermediate/ModTools/ModHeaderTool/HostTargets"
+        variant = variant / self.target / self.ubt_platform / self.configuration / self.architecture
+        rules = json_object(variant / "Target.json")["target"]
+        require(rules["linkType"] == "Monolithic", "Expected a monolithic Development Game target")
+        watch = variant / "watch.json"
+        if watch.is_file():
+            subprocess.run([self.mbt, "finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt_path],
+                           cwd=self.source, env=self.environment, check=True)
+        else:
+            require(not (variant / "host-link.json").exists(), "Unassociated host link receipt in the Game build")
+
+    def verify(self):
+        receipt_path, receipt = self.receipt()
+        self.verify_exporter()
+        if self.target_type == "Game":
+            self.verify_game(receipt_path, receipt)
+        else:
+            self.product(receipt["Launch"])
+            modules = [item["Path"] for item in receipt["BuildProducts"] if
+                       item["Type"] == "DynamicLibrary" and item["Path"].startswith("$(ProjectDir)/")
+                       and Path(item["Path"]).stem.endswith("-Infrastructure")]
+            require(len(modules) == 1, "UBT did not record the TestSuite Editor module binary")
+            self.inspect_binary(self.product(modules[0]), "DynamicLibrary")
+        print(f"Verified {self.target} {self.ubt_platform} {self.architecture} {self.configuration}.")
+
+
 class Target:
     def __init__(self):
-        require(engine_run(), "Engine and artifact operations require an authorized Development run")
+        require(engine_run(), "Engine SDK operations require an authorized Development run")
         self.candidate = json.loads(os.environ["CI_IDENTITY"])
         require(self.candidate["engine"] and self.candidate["commit"] == os.environ["GITHUB_SHA"],
                 "Candidate does not match the approved engine build")
         self.slug = os.environ["CI_TARGET"]
-        self.key, self.profile = self.slug.rsplit("-", 1)
-        self.editor = EDITORS[self.key] + "-editor"
+        self.key, profile = self.slug.rsplit("-", 1)
+        require(profile == "game" or (profile == "editor" and self.key in EDITOR_PLATFORMS),
+                f"Unsupported Development target: {self.slug}")
+        self.target_type = profile.title()
         self.release_tag = engine_release_tag()
         _, _, _, self.architecture, self.ubt_platform = PLATFORMS[self.key]
-        self.command_hash = sha256(COMMAND_FILE)
-        self.commands = build_commands()
         self.source = Path("source").resolve()
         self.installer = Path("umfci").resolve()
         self.work = Path(os.environ["RUNNER_TEMP"]).resolve() / "umf-development"
         self.sdk = self.work / "sdk"
         self.release_record = self.work / "sdk-release.json"
         self.sdk_manifest = self.work / "sdk-manifest.json"
-        self.evidence = self.work / "evidence"
-        self.report = self.work / "automation"
-        self.metrics = self.work / "metrics.json"
 
     def configure(self):
         verify_checkout(self.source, self.candidate)
@@ -126,40 +212,10 @@ class Target:
         )
         release = resolve_sdk_release(self.release_tag, os.environ.get("GH_TOKEN", ""))
         self.work.mkdir()
-        for name in ("evidence", "automation", "metadata", "checkpoint"):
-            (self.work / name).mkdir()
         write_json(self.release_record, release)
-        write_json(self.metrics, {"timings": {}})
+        print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
         output("installer-ref", f"refs/tags/{self.release_tag}")
-        for kind in ("metadata", "checkpoint"):
-            output(f"{kind}-path", (self.work / kind).as_posix())
-
-    def identity(self, target):
-        key, _ = target.rsplit("-", 1)
-        release_id = json_object(self.release_record)["id"]
-        sdk_identity = f"{UMFCI_REPOSITORY}@{self.release_tag}#{release_id}"
-        return {
-            "target": target,
-            "source_commit": self.candidate["commit"],
-            "engine_lock_sha256": hashlib.sha256(sdk_identity.encode("utf-8")).hexdigest(),
-            "engine_version": ENGINE_VERSION,
-            "configuration": ENGINE_CONFIGURATION,
-            "architecture": SDK_ARCHITECTURES[PLATFORMS[key][3]],
-        }
-
-    def transport_identity(self, target):
-        return {
-            **self.identity(target),
-            "engine_release": self.release_tag,
-            "command_sha256": self.command_hash,
-        }
-
-    def record(self, path, target):
-        value = json_object(path)
-        require(all(value[key] == expected for key, expected in self.identity(target).items()),
-                f"{path.name}: build identity mismatch")
-        require(is_digest(value["input_sha256"]), f"{path.name}: missing build input digest")
-        return value
+        output("target-type", self.target_type)
 
     def installer_target(self):
         sys.path.insert(0, str(self.installer / "Scripts"))
@@ -234,198 +290,37 @@ class Target:
         else:
             require(toolchain == sdk_toolchain, "Native toolchain differs from the UMFCI SDK manifest")
         environment.update(DOTNET_ROOT=str(dotnet.parent), UE_USE_SYSTEM_DOTNET="1")
-        write_json(self.work / "toolchain.json", toolchain)
         write_json(self.work / "toolchain-env.json", environment)
 
-    def command(self, name):
-        identity = self.identity(self.slug)
-        variables = {
-            "source": str(self.source), "control": str(CONTROL), "sdk": str(self.sdk), "work": str(self.work),
-            "evidence": str(self.evidence), "target": self.slug, "architecture": identity["architecture"],
-            "ubt_platform": self.ubt_platform, "ubt_architecture": self.architecture,
-            "configuration": ENGINE_CONFIGURATION, "commit": self.candidate["commit"],
-            "lock_sha256": identity["engine_lock_sha256"], "engine_version": ENGINE_VERSION,
-            "upstream_commit": json_object(self.sdk_manifest)["epic_upstream_commit"],
-            "metadata_target": self.editor, "automation": str(self.report),
-            "metadata_payload": str(self.work / "metadata" / "payload"),
-            "checkpoint_payload": str(self.work / "checkpoint" / "payload"),
-            "toolchain": str(self.work / "toolchain.json"),
-        }
-        env = {**os.environ, **{f"UMF_{key.upper()}": value for key, value in variables.items()}}
-        environment = self.work / "toolchain-env.json"
-        if environment.is_file():
-            env.update(json_object(environment))
+    def environment(self):
+        environment = {**os.environ, **json_object(self.work / "toolchain-env.json")}
         for token in ("GH_TOKEN", "GITHUB_TOKEN", "PUBLIC_READ_TOKEN", "SDK_TOKEN"):
-            env.pop(token, None)
-        argv = [argument.format_map(variables) for argument in self.commands[name]]
-        subprocess.run(argv, cwd=self.source, env=env, check=True)
+            environment.pop(token, None)
+        return environment
 
-    def verified_metadata(self):
-        producer = None
-        if self.profile == "game":
-            producer = handoff_evidence(self.work / "metadata", "metadata", self.transport_identity(self.editor))
-        path = self.evidence / "metadata.json"
-        path.unlink(missing_ok=True)
-        self.command("validate-metadata")
-        report = self.record(path, self.editor)
-        require(report["bundle_valid"] is True, "Project metadata validation failed")
-        if producer is not None:
-            require(report == producer, "Metadata validated by the consumer differs from its producer")
-        self.metrics_update(metadata="valid")
+    def setup(self):
+        arguments = [self.source / ("Setup.bat" if os.name == "nt" else "Setup.sh"), "--jobs", "4"]
+        if os.name != "nt":
+            arguments.insert(0, "sh")
+        subprocess.run(arguments, cwd=self.source, env=self.environment(), check=True)
 
-    def verified_checkpoint(self):
-        path = self.evidence / "checkpoint.json"
-        path.unlink(missing_ok=True)
-        self.command("validate-checkpoint")
-        report = self.record(path, self.slug)
-        require(
-            report["toolchain_sha256"] == sha256(self.work / "toolchain.json") and is_digest(report["build_manifest_sha256"])
-            and all(report[key] is True for key in ("paths_valid", "native_tools_runnable", "inputs_valid", "actions_valid"))
-            and all(count(report[key]) for key in ("completed_actions", "pending_actions"))
-            and report["completed_actions"] > 0 and report["pending_actions"] > 0
-            and type(report["metadata_independent_pending_actions"]) is int
-            and report["metadata_independent_pending_actions"] == 0,
-            "Checkpoint has invalid state or metadata-independent work remaining",
-        )
-        nonportable = report["nonportable_actions"]
-        require(
-            isinstance(nonportable, dict) and all(reason.strip() and count(num) and num > 0 for reason, num in nonportable.items())
-            and sum(nonportable.values()) <= report["completed_actions"],
-            "Checkpoint has unaccounted nonportable actions",
-        )
-        envelope = self.work / "checkpoint" / "envelope.json"
-        if envelope.is_file():
-            require(report == json_object(envelope)["evidence"], "Restored checkpoint differs from its producer")
-        self.metrics_update(checkpoint="valid", nonportable_actions=nonportable)
-
-    def verified_editor(self):
-        sys.path.insert(0, str(CONTROL / "Scripts"))
-        from check_automation_report import check_development_report
-
-        self.metrics_update(automation_tests=check_development_report(self.report / "index.json"))
-
-    def run_automation(self):
-        platform_name = self.key.split("-", 1)[0]
-        editor = {
-            "windows": "Win64/UnrealEditor-Cmd.exe",
-            "linux": "Linux/UnrealEditor",
-            "macos": "Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor",
-        }[platform_name]
-        project = self.source / "UnrealModFramework/UnrealModFrameworkDev.uproject"
-        executable = self.sdk / "Engine" / "Binaries" / editor
-        arguments = [
-            str(executable), str(project), "-unattended", "-nullrhi", "-nosound", "-nosplash",
-            "-ExecCmds=Automation RunTests StartsWith:Nelaric.;SoftQuit", f"-ReportExportPath={self.report}",
-            f"-abslog={self.report / 'automation.log'}", "-stdout", "-FullStdOutLogOutput",
-        ]
-        if platform_name == "macos":
-            arguments.extend(("-skipminspeccheck", "-buildmachine", "-notracethreading"))
-        subprocess.run(arguments, cwd=project.parent, check=True)
-
-    def verified_game(self):
-        self.command("verify-game")
-        game = self.record(self.evidence / "game.json", self.slug)
-        checkpoint = json_object(self.evidence / "checkpoint.json")
-        metadata = json_object(self.evidence / "metadata.json")
-        require(
-            game["input_sha256"] == checkpoint["input_sha256"]
-            and game["metadata_input_sha256"] == metadata["input_sha256"] and game["link_type"] == "Monolithic",
-            "Game build inputs, imported metadata or link type differ from the resumed Development target",
-        )
-        require(game["link_receipt_valid"] is True, "Host link receipt verification failed")
-        verify_reuse(checkpoint, game)
-
-        def checked_file(path, root):
-            path = (root / path).resolve(strict=True)
-            require(path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0,
-                    "Expected a verified file under the CI source or work directory")
-            return path
-
-        json_object(checked_file(game["link_receipt"], self.source))
-        mbt = checked_file(game["mbt"], self.work)
-        binary = checked_file(game["binary"], self.source)
-        subprocess.run(
-            [str(mbt), "inspect-binary", "--file", str(binary), "--platform", self.ubt_platform,
-             "--architecture", self.identity(self.slug)["architecture"], "--kind", "Executable"],
-            cwd=self.source, check=True,
-        )
-        for field, label in (("metadata_dependent_seconds", "Metadata Dependent Build"), ("link_seconds", "Final Linking")):
-            require(numeric(game[field]), f"Missing measured duration: {label}")
-            self.add_time(label, game[field])
-        self.metrics_update(reused_actions=game["reused_actions"], reexecuted_actions=game["reexecuted_actions"])
-
-    def seal(self, kind):
-        directory = self.work / kind
-        record = json_object(self.evidence / f"{kind}.json")
-        write_json(directory / "envelope.json", {
-            "sealed_at": time.time(), "identity": self.transport_identity(self.slug), "evidence": record,
-        })
-
-    def restore_checkpoint(self):
-        evidence = handoff_evidence(self.work / "checkpoint", "checkpoint", self.transport_identity(self.slug))
-        require(evidence["toolchain_sha256"] == sha256(self.work / "toolchain.json"),
-                "Checkpoint toolchain differs from the toolchain on the resume runner")
-        self.command("restore-checkpoint")
-
-    def mark(self, label, end=False):
-        path = self.work / f"{label}.time"
-        if end:
-            self.add_time(label, time.monotonic() - float(path.read_text()))
-        else:
-            path.write_text(str(time.monotonic()))
-
-    def metrics_update(self, **metrics):
-        current = json_object(self.metrics)
-        current.update(metrics)
-        write_json(self.metrics, current)
-
-    def add_time(self, label, seconds):
-        current = json_object(self.metrics)
-        timings = current["timings"]
-        timings[label] = timings.get(label, 0) + seconds
-        write_json(self.metrics, current)
+    def install_plugin(self):
+        subprocess.run([sys.executable, self.source / "Setup/ConfigureTestSuite.py"], cwd=self.source,
+                       env=self.environment(), check=True)
 
     def step(self, name):
-        actions = {
-            "configure": self.configure, "install": self.install, "toolchain": self.toolchain,
-            "validate-metadata": self.verified_metadata, "validate-checkpoint": self.verified_checkpoint,
-            "test-editor": self.run_automation, "verify-editor": self.verified_editor, "verify-game": self.verified_game,
-            "seal-metadata": lambda: self.seal("metadata"), "seal-checkpoint": lambda: self.seal("checkpoint"),
-            "restore-checkpoint": self.restore_checkpoint,
-            "metrics": lambda: output("value", json.dumps(json_object(self.metrics), separators=(",", ":"), ensure_ascii=True)),
-        }
-        started = time.monotonic()
-        if name in actions:
-            actions[name]()
-        else:
-            self.command(name)
-        if name in LABELS:
-            self.add_time(LABELS[name], time.monotonic() - started)
-
-
-def test_native_development():
-    require(engine_run(), "Native Development protocol tests require an eligible Development run")
-    command = build_commands()["test-native-development"]
-    source = Path("source").resolve()
-    native = Path(os.environ["RUNNER_TEMP"]).resolve() / "umf-native" / "bin" / "Release"
-    argv = [arg.format_map({"source": str(source), "control": str(CONTROL), "native": str(native)}) for arg in command]
-    subprocess.run(argv, cwd=source, check=True)
-
-
-def main():
-    name = sys.argv[1]
-    if name == "test-native-development":
-        test_native_development()
-        return
-    target = Target()
-    if name in {"start-timing", "finish-timing"}:
-        target.mark(sys.argv[2], end=name == "finish-timing")
-    else:
-        target.step(name)
+        steps = {"configure": self.configure, "install": self.install, "toolchain": self.toolchain,
+                 "setup": self.setup, "install-plugin": self.install_plugin}
+        if name in steps:
+            steps[name]()
+            return
+        build = TestSuiteBuild(self.source, self.sdk, self.work, self.ubt_platform, self.architecture,
+                               self.target_type, self.environment())
+        {"build": build.build, "verify": build.verify, "test": build.test}[name]()
 
 
 if __name__ == "__main__":
     try:
-        main()
+        Target().step(sys.argv[1])
     except (BadZipFile, KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

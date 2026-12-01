@@ -122,3 +122,15 @@ The nine Runtime modules live under `TestSuite/Source/`. Each currently contains
 | `RegressionTests` | Regression tests |
 | `Infrastructure` | Test infrastructure |
 | `Common` | Shared test types and utilities |
+
+Each of the seven test modules uses these classifications. Put each test's Python entry point in its classification's `TestScripts/` directory. The runner derives its ID from the module, classification, and relative script path. For example, `UnitTests/Common/TestScripts/API/Permission.py` becomes `UnitTests.Common.API.Permission`. Commit `.gitkeep` to preserve empty directories.
+
+| Classification | Targets | Tests |
+| --- | --- | --- |
+| `Common` | Editor and Game | Tests that can run in both targets |
+| `Editor` | Editor | UE Automation Tests and other Editor-specific tests |
+| `Game` | Game | Game-specific compilation, code generation, ABI, linking, and standalone tests |
+
+Place shared C++ types and utilities in the root `Common` module and the shared Python runner under `Infrastructure/Python/`. These modules use their own layouts. UBT compiles module sources according to build rules. Use valid Target conditions and module dependencies to isolate Editor-only C++ and keep reflected declarations compatible with UHT in both targets.
+
+Store future test Mod projects and sources in `TestSuite/TestMods/Source/` and prebuilt `.mod` packages in `TestSuite/TestMods/Packages/`. Keep test Mod source separate from the host's `TestSuite/Source/` tree and use the production Mod protocol. [Test entry points](../DevelopmentWorkflow.md#run-testsuite)
