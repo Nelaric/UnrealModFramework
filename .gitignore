@@ -5,8 +5,6 @@ Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
-/Dist/
-/UnrealModFramework/Dist/
 
 # Generated API documentation and local tooling outputs
 /.tools/
@@ -80,5 +78,6 @@ Desktop.ini
 *~
 
 # Local Unreal Engine user configuration
-/UnrealModFramework/Config/UserEngine.ini
-/UnrealModFramework/Config/DefaultEditorPerProjectUserSettings.ini
+/TestSuite/Config/User*.ini
+/TestSuite/Config/DefaultEditorPerProjectUserSettings.ini
+/TestSuite/Plugins/ModRuntime/
