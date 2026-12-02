@@ -143,6 +143,7 @@ def verify_package(archive, name, backend, work, service=None):
         expect_equal({release["sdkContractSha256"] for release in releases.values()}, {service["sdkContractSha256"]},
                      "Every target uses the author SDK contract")
     verify_signature(archive, next(iter(keys)), work / "Signature")
+    parsed.verify_payloads()
     return manifest
 
 

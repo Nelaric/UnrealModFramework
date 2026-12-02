@@ -150,6 +150,7 @@ class PublisherProbe:
         expect_equal((response["sha256"], response["size"]), (digest(data), len(data)), "Published artifact identity")
         archive = Archive.read(self.output)
         expect_equal(archive.verify_targets(), self.releases, "All target releases match the frozen catalog")
+        archive.verify_payloads()
         manifest = json.loads(archive.manifest)
         expect_equal(manifest["lifecycleClasses"], self.mod["lifecycleClasses"], "Published lifecycle declaration")
         expect_equal(manifest["native"], (self.work / "Native").is_dir(), "Cooked and native source modes")

@@ -176,6 +176,11 @@ class Archive:
             expect_equal(json.loads(value)["manifestSha256"], digest(self.manifest), f"Mod identity for {target.name}")
         return dict(zip(TARGET_NAMES, releases, strict=True))
 
+    def verify_payloads(self):
+        for target, group, ranges in zip(TARGETS, self.groups, self.payloads, strict=True):
+            for entry, payload in zip(group["entries"], ranges, strict=True):
+                expect_equal(payload.sha256(), entry["sha256"], f"{target.name} indexed payload {entry['path']}")
+
     def write(self, dest, signer, *, major=5, magic=MAGIC, index_bytes=None, bad_signature=False):
         index = encode({"targets": self.groups}) if index_bytes is None else index_bytes
         payload_size = sum(part.size if isinstance(part, ByteRange) else len(part)
