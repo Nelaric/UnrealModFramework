@@ -5,10 +5,10 @@
 # UnrealModFramework
 
 [![版本](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNelaric%2FUnrealModFramework%2Fproperties%2Fvalues&query=%24%5B0%5D.value&label=version&color=blue)](https://github.com/Nelaric/UnrealModFramework/custom-properties)
-[![发行版本](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases=true&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 [![UE 5.6+](https://img.shields.io/badge/UE-5.6%2B-313131?logo=unrealengine&logoColor=white)](UnrealModFramework/UnrealModFrameworkDev.uproject)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.zh-CN.md)
+[![发行版本](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases=true&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 
 UnrealModFramework 让 Unreal Engine 游戏向模组开放 C++ 与蓝图 API、Hook 和 Event。游戏接入 `ModRuntime` 后即可校验并挂载 `.mod` 包，在 World 内运行模组扩展；模组作者则在独立的 UE 工程中使用目标游戏生成的 SDK 与独立构建的制作插件 `ModDevelopmentSDKEditor`。项目开发工程引擎为 UE 5.6。
 
