@@ -27,6 +27,7 @@ From the repository root:
 You can also build the `ModBuildTool` target directly inside an existing CMake build directory. Invoke the resulting executable with one of the following commands:
 
 ```text
+ModBuildTool inspect-extension --file <image> --platform <UBT platform> --architecture <x64|arm64>
 ModBuildTool build-ue-target --engine <path> --project <project.uproject> --target <target>
                              --platform <platform> --configuration <configuration>
                                --architecture <x64|arm64> --mode <normal|rebuild>

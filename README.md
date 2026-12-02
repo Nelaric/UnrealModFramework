@@ -90,9 +90,9 @@ MHT validates active declarations against the selected target. `HostCommitPayloa
 
 ## Build and load a mod
 
-Install the kit's authoring plugins in the Mod project. The **Mod → 打包 Mod…** dialog uses the base release and SDK contract shipped with a published release kit. To publish one, build the production Game through MBT, perform the UE release Cook and Stage, then pass the verified Game link receipt and real Asset Registry to MDT. [SDK and release commands](ModRuntime/Tools/ModSDKTool/README.md)
+Install both plugins from the game’s release kit and choose **Mod → 打包 Mod…** to submit assets and source once. The publisher’s build service validates all six targets and returns one signed .mod. [Publisher deployment](Docs/ModPackaging.zh-CN.md) · [Author guide](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
 
-Place packaged mods in `Mods/` beside the game executable. World subsystems resolve in their own World. Standalone worlds prepare extensions on their first gameplay tick if the game has yet to prepare them. Actor and component selection, multiplayer admission, save migration, and native-mod trust remain game policies. [Loader configuration](Docs/CodingStandards/Modules.md#mod-loader)
+On Windows and Linux place packaged mods in `Mods/` beside the game executable. On Mac use `~/Library/Application Support/Epic/<project>/Mods`. World subsystems resolve in their own World. Standalone worlds prepare extensions on their first gameplay tick if the game has yet to prepare them. Actor and component selection, multiplayer admission, save migration, and native-mod trust remain game policies. [Loader configuration](Docs/CodingStandards/Modules.md#mod-loader)
 
 ## Repository layout
 

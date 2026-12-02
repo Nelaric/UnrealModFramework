@@ -18,18 +18,9 @@ struct FModPackageRequest
 {
 	FString PluginName;
 	FString ModVersion;
-	FString BaseReleaseVersion;
-	FString BaseReleaseDirectory;
-	FString TargetPlatform;
-	FString TargetArchitecture;
 	FString OutputFile;
-	FString CookConfiguration = TEXT("Shipping");
 	FString ExtensionsFile;
-	FString SdkContractFile;
-	FString NativeExtensionFile;
 	bool bPackageProject = false;
-	bool bUseIoStore = true;
-	bool bIncludeEngineContent = false;
 	int32 TimeoutMinutes = 120;
 
 	/** @brief Reads and validates editor options.
@@ -53,17 +44,13 @@ struct FModPackageRequest
 	 * @return Whether cooking can begin.
 	 */
 	bool Validate(FText& OutError) const;
-	/// Returns the Cook platform.
-	FString GetCookPlatform() const;
-	/// Returns the requested architecture or the legacy Win64 default.
-	FString GetCookArchitecture() const;
 };
 
 /// Cooks Mod content.
 class FModPackageBuilder
 {
 public:
-	/** @brief Runs UAT and commits an immutable package.
+	/** @brief Submits one source snapshot and commits the verified package.
 	 * @param Request The validated inputs.
 	 * @param WorkDirectory This task's private output directory.
 	 * @param OutResult The machine-readable build result.

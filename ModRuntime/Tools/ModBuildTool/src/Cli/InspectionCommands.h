@@ -10,6 +10,7 @@ class InspectionCommands
 {
 public:
 	static int InspectArchive(const CommandArguments& Command);
+	static int InspectExtension(const CommandArguments& Command);
 	static int InspectBinary(const CommandArguments& Command);
 };
 } // namespace Mod::BuildTool

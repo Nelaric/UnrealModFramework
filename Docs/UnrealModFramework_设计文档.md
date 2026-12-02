@@ -51,9 +51,9 @@ UBT/UHT 提供 Target 上下文，MHT 生成契约与连接代码，UBT 在所�
 | `ModSourceTool`（MST） | 改写 Hook 源码副本、分析失败返回与异常路径、生成宿主链接头 | 独立 C++ 工具，参与宿主生成和编译 |
 | `ModLoader`、`ModAPI` | 负责进程级包准入与挂载、会话实例管理、API 绑定及 World 扩展 | 随游戏编译的 Runtime 模块 |
 | `ModSDKTool`（MDT） | 生成并构建制作插件与游戏专属 SDK，负责产物校验与发布 | 独立 CMake/C++20 可执行工具，接入统一工具构建入口 |
-| `DevelopmentEditor` | 负责作者工程内的 SDK 任务、DLC Cook/Stage 及 `.mod` 打包 | 由 MDT 生成并独立构建的编辑器插件 |
+| `DevelopmentEditor` | 负责作者工程内的 SDK 任务和打包请求 | 由 MDT 生成并独立构建的编辑器插件 |
 | 版本化协议 | 定义生成清单、SDK 契约、包归档及扩展 ABI | 工具协议 Schema、生成的公开头文件，以及打包器与加载器的读写契约 |
-| 游戏 Mod SDK Bundle | 包含公共 GameModSDK、受限视图、反射类型、契约、链接/模块元数据、Cook Profile 与能力报告 | 同批生成、按 Game/Editor 等目标构建并原子发布 |
+| 游戏 Mod SDK Bundle | 包含公共 GameModSDK、受限视图、反射类型、契约、链接/模块元数据 与能力报告 | 同批生成、按 Game/Editor 等目标构建并原子发布 |
 | 游戏 SDK 的 UE 模块 | 提供公开反射类型、调用与注册适配（例如 `UMFDevSDK`） | 由 MDT 生成；作者 Editor 版与游戏端配套版本分别构建 |
 | `.mod` | 封装 Manifest、原生 DLL、Cooked 容器、Shader 产物、注册表及索引 | 单文件分发；运行时可提取至受控缓存 |
 
@@ -149,7 +149,7 @@ C++ 的动态多播 Delegate 仍可作为反射事件源，但其广播顺序未
 
 游戏 SDK 持有公共视图与共享反射类型：现有适配由 MDT 生成至游戏 SDK UE 模块，独立的游戏专属 Editor 模块可按实际需要接入；通用编辑器则保持自包含的共享协议边界，不反向依赖项目级 SDK、Runtime 或游戏私有模块。既有的公共模块名及 `/Script` 身份可继续保留，不因角色命名统一而重命名或复制反射定义。蓝图的具体包装由 Runtime 模块持有，其编译结果仅引用宿主中存在的 Runtime 类型和函数，不伪造真实游戏 UCLASS。
 
-SDK 以同批 Bundle 为交付单位，包含公开头文件、适配源码或等价编译输入、SDK 清单、匹配 Editor 的 DLL 与链接输入、`.uplugin`/`.Build.cs`/`.modules` 及所需预编译元数据，以及契约、Cook Profile 和能力报告。在 Windows 平台上，隐式链接使用导入库，显式加载仍需正确的 ABI 与调用声明（参见[Microsoft DLL 链接说明](https://learn.microsoft.com/en-us/cpp/build/linking-an-executable-to-a-dll?view=msvc-170)）；DLL 并非可再次编译成编辑器插件的源码。
+SDK 以同批 Bundle 为交付单位，包含公开头文件、适配源码或等价编译输入、SDK 清单、匹配 Editor 的 DLL 与链接输入、`.uplugin`/`.Build.cs`/`.modules` 及所需预编译元数据，以及契约和能力报告。在 Windows 平台上，隐式链接使用导入库，显式加载仍需正确的 ABI 与调用声明（参见[Microsoft DLL 链接说明](https://learn.microsoft.com/en-us/cpp/build/linking-an-executable-to-a-dll?view=msvc-170)）；DLL 并非可再次编译成编辑器插件的源码。
 
 游戏与作者插件使用同名的 Runtime，各自通过 UBT 编译。游戏发行验证将生成身份与最终目标回执、模块二进制及实际 ABI 调用关联。作者 Editor 插件匹配其目标 Editor 的 BuildId。[构建与生成清单](UnrealModFramework_游戏端详细设计.md#10-契约生成与构建流水线) · [UE 二进制版本](https://dev.epicgames.com/documentation/en-us/unreal-engine/how-to-version-binaries-in-unreal-engine?application_version=5.6)
 
@@ -187,15 +187,9 @@ Hook 契约还须指定失败策略、重入规则、调用线程与网络权威
 
 ## 5. `.mod` 包协议
 
-`.mod` 采用单文件封装格式。当前归档以固定 64 字节的小端序 Header 开始，后接 UTF-8 Manifest、连续载荷和 UTF-8 Index。归档 v4 携带内容资产，并可包含扩展清单及独立原生共享库。加载器也接受现有的 v1 内容包和 v3 扩展包。扩展清单拥有独立的 Schema v1/v2。持有 v2 UE 模块包的作者需要将动态代码迁移至 C ABI 并重新打包。
+当前的[六目标打包与加载方案](ModPackaging.zh-CN.md)使用签名的 v5 单文件归档。逻辑清单描述身份、版本、命名空间、生命周期、依赖、授权及扩展。各目标共享这一份声明。Cook Profile、载荷顺序和容器布局只存在于物理实现中。
 
-### 5.1 Manifest 的必需信息
-
-`UMF.ModPackage` 记录 `modId`、三段版本、插件身份及 `/<PluginName>/` 包根、`cookProfileId` 与配置详情，以及包内 Cook 回执的条目路径。宿主依次核对基础发布及其 Asset Registry SHA-256、引擎构建、目标平台、Cook 平台与后端。Manifest 还可附带 `lifecycleClasses` 和 `extensions`，分别描述实例类和世界扩展。原生回调使用独立 C ABI 共享库。Cook Profile 和 Cook 回执记录 `targetArchitecture`，宿主核对目标架构、库格式和载荷摘要后，按同一协议为 Modular 与 Monolithic 游戏注册回调。归档中的扩展清单则进一步记录 Hook/Event 签名、依赖、互斥、所需授权、内容、Patch 和版本化服务。详见[归档字节布局和字段](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
-
-### 5.2 解析、校验与缓存
-
-外层归档当前采用不压缩、无签名的格式。索引对规范化路径进行排序，记录偏移、长度及条目 SHA-256，直接拒绝目录穿越、重复路径与范围错误。`ModLoader` 支持按整包 SHA-256 启用许可名单与固定修订。提取后的载荷存放在 `Saved/ModCache/<整包 SHA-256>` 目录下，复用前须重新核对。归档签名与公钥管理仍属于设计项；需注意，获准执行的原生代码拥有宿主进程权限。
+游戏方管理构建节点、SDK 发行和签名。ModLoader 校验全部目标的结构、摘要和签名，仅准备与当前游戏发行匹配的一组载荷。旧单目标包无法加载。整包许可名单、精确修订和原生代码授权仍分别生效。
 
 ### 5.3 Cooked 内容挂载
 
@@ -222,7 +216,7 @@ Hook 契约还须指定失败策略、重入规则、调用线程与网络权威
 
 生成 API 的客户端采用 `ContextHandlesV1`，通过定宽标量、显式长度和不透明句柄交换数据，并依据对应的 ABI 哈希校验函数表。调用边界遵循既定的借用期与缓冲区规则，异常须在各自模块内部处理，UE 对象或 C++ 容器布局均留在 UE 模块内。宿主已编译的 C++ Fast Path 仍通过具体类型化入口调用游戏服务。详见[独立原生回调](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#独立原生回调)与[生成 API 连接](../ModRuntime/Tools/ModHeaderTool/README.zh-CN.md)。
 
-Mod 作者针对目标平台及架构独立编译回调库。宿主和作者 SDK 提供 Cooked 蓝图使用的 UE 反射类型。动态新增反射或 Global Shader 类型涉及 UHT 与引擎装载阶段，兼容性与交付方式需依据实际 UE 构建、平台及 Shipping 目标的结果确定。材质使用的 Cooked Shader Code 与“新增 Global Shader 类型”须分别验收，不能用前者的成功推断后者可用。UE 文档明确指出，新增 Global Shader 类型的模块必须在引擎初始化前加载，游戏启动后的动态模块不能再添加 Shader 类型（参见[UE 5.6 Global Shader 文档](https://dev.epicgames.com/documentation/en-us/unreal-engine/adding-global-shaders-to-unreal-engine?application_version=5.6)）。
+游戏方的构建服务使用同一份源码为六个目标编译回调库。宿主和作者 SDK 提供 Cooked 蓝图使用的 UE 反射类型。动态新增反射或 Global Shader 类型涉及 UHT 与引擎装载阶段，兼容性与交付方式需依据实际 UE 构建、平台及 Shipping 目标的结果确定。材质使用的 Cooked Shader Code 与“新增 Global Shader 类型”须分别验收，不能用前者的成功推断后者可用。UE 文档明确指出，新增 Global Shader 类型的模块必须在引擎初始化前加载，游戏启动后的动态模块不能再添加 Shader 类型（参见[UE 5.6 Global Shader 文档](https://dev.epicgames.com/documentation/en-us/unreal-engine/adding-global-shaders-to-unreal-engine?application_version=5.6)）。
 
 ## 8. 模组开发编辑器与预览
 
@@ -272,7 +266,7 @@ G1 作为每种资源后端进入 Shipping 支持矩阵的门槛，可与契约�
 2. **原生构建与类型集**：新增构建模式和平台时，须分别验证生成头时序、增量失效、C ABI 与蓝图的类型组合，以及分目标 SDK 消费。
 3. **原生能力范围**：须在支持的桌面目标上验收独立 C ABI 扩展的注册、调用、关闭与启动策略。
 4. **Cook Profile 的发布责任**：接入游戏须明确作者工程所需的游戏 SDK、Cook 参数、可引用类及兼容版本的发布流程。
-5. **模组信任策略**：现有宿主支持固定整包摘要、设置许可名单并显式启用独立原生扩展。签名格式及公钥发布需要独立设计。
+5. **模组信任策略**：现有宿主支持固定整包摘要、设置许可名单并显式启用独立原生扩展。发行文件固定构建公钥，载荷索引受 Ed25519 签名保护。
 6. **多人游戏验收**：游戏接入登录身份与玩法指纹握手后，应在自身的 Client/Server 构建、模组发行集合和切图路径上验证拒绝、断线与重连。
 
 ## 12. 参考资料

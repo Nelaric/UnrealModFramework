@@ -57,6 +57,7 @@ struct FMountPlan
 	TSet<FIoChunkId> IoChunks;
 	FString RegistryPath;
 	bool bHasShaderLibrary = false;
+	bool bInspectOnly = false;
 };
 
 FPakPlatformFile* GetPakPlatform()
@@ -129,7 +130,7 @@ bool RecordNativeFile(const FPreparedPackage& Package, const FString& Path, FMou
 	return true;
 }
 
-bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Container, FPakPlatformFile& Platform,
+bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Container, IPlatformFile* Platform,
                 FMountPlan& Plan, FContainerMount& OutMount, FLoadResult& Result)
 {
 	const bool bSigned = FCoreDelegates::GetPakSigningKeysDelegate().IsBound();
@@ -138,7 +139,7 @@ bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Contain
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("The host requires a native Pak signature."));
 	}
-	TRefCountPtr<FPakFile> Pak = MakeRefCount<FPakFile>(Platform.GetLowerLevel(), *Container.PakPath, bSigned, true);
+	TRefCountPtr<FPakFile> Pak = MakeRefCount<FPakFile>(Platform, *Container.PakPath, bSigned, true);
 	FString RelativeMount;
 	if (!Pak->IsValid() || (bSigned && !Pak->PassedSignatureChecks()) || Pak->GetInfo().bEncryptedIndex ||
 	    Pak->GetInfo().EncryptionKeyGuid.IsValid() || Pak->GetNumFiles() > MaxNativeFiles ||
@@ -147,13 +148,19 @@ bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Contain
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("A Pak is invalid, encrypted, or uses a patch mount."));
 	}
+#if WITH_EDITOR
+	if (Plan.bInspectOnly && !Pak->Check())
+	{
+		return Fail(Result, ELoadError::IntegrityFailure, TEXT("The cooked Pak failed its internal integrity check."));
+	}
+#endif
 	for (FPakFile::FPakEntryIterator It(*Pak, true); It; ++It)
 	{
 		const FString* Name = It.TryGetFilename();
 		FName PackageName;
 		if (!Name || !IsSafeRelativePath(*Name) || It.Info().IsDeleteRecord() || It.Info().IsEncrypted() ||
 		    !RecordNativeFile(Package, FPaths::Combine(RelativeMount, *Name), Plan, PackageName) ||
-		    (Result.Package.Backend == EBackend::IoStore && !PackageName.IsNone()))
+		    (Package.Backend == EBackend::IoStore && !PackageName.IsNone()))
 		{
 			return Fail(Result, ELoadError::InvalidContainer,
 			            TEXT("A Pak entry is ambiguous, encrypted, deleted, or outside the mod's cooked layout."));
@@ -163,6 +170,25 @@ bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Contain
 	OutMount.VirtualMountPoint = FPaths::CreateStandardFilename(FPaths::Combine(Package.StageRoot, RelativeMount));
 	return true;
 }
+
+#if WITH_EDITOR
+bool VerifyIoChunk(FIoStoreReader& Reader, const FIoStoreTocChunkInfo& Chunk)
+{
+	FIoHashBuilder Hash;
+	for (uint64 Offset = 0; Offset < Chunk.Size;)
+	{
+		const uint64 Size = FMath::Min<uint64>(8 * 1024 * 1024, Chunk.Size - Offset);
+		auto Data = Reader.Read(Chunk.Id, FIoReadOptions(Offset, Size));
+		if (!Data.IsOk() || Data.ValueOrDie().DataSize() != Size)
+		{
+			return false;
+		}
+		Hash.Update(Data.ValueOrDie().Data(), Size);
+		Offset += Size;
+	}
+	return Hash.Finalize() == Chunk.ChunkHash;
+}
+#endif
 
 bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Container, FMountPlan& Plan,
                     FContainerMount& OutMount, FLoadResult& Result)
@@ -208,15 +234,21 @@ bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Con
 	}
 	TSet<FPackageId> Exports;
 	Reader.EnumerateChunks(
-	    [&Package, &Plan, &Result, &Exports, &ListedIds](FIoStoreTocChunkInfo&& Chunk)
+	    [&](FIoStoreTocChunkInfo&& Chunk)
 	    {
+#if WITH_EDITOR
+		    if (Plan.bInspectOnly && !VerifyIoChunk(Reader, Chunk))
+		    {
+			    return Fail(Result, ELoadError::IntegrityFailure, TEXT("A cooked IoStore chunk failed verification."));
+		    }
+#endif
 		    if (Chunk.ChunkType == EIoChunkType::ShaderCode)
 		    {
 			    // Shader code chunks can be shared by content hash.
 			    return true;
 		    }
 		    if (Plan.IoChunks.Num() >= MaxNativeFiles || Plan.IoChunks.Contains(Chunk.Id) ||
-		        FIoDispatcher::Get().DoesChunkExist(Chunk.Id))
+		        (!Plan.bInspectOnly && FIoDispatcher::Get().DoesChunkExist(Chunk.Id)))
 		    {
 			    return Fail(Result, ELoadError::Conflict, TEXT("An IoStore chunk is already present."));
 		    }
@@ -259,6 +291,10 @@ bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Con
 	{
 		return Fail(Result, ELoadError::InvalidContainer,
 		            TEXT("The IoStore package table disagrees with its directory."));
+	}
+	if (Plan.bInspectOnly)
+	{
+		return true;
 	}
 	FPackageStore& Store = FPackageStore::Get();
 	FPackageStoreReadScope ReadScope(Store);
@@ -306,9 +342,9 @@ bool LoadRegistry(const FMountPlan& Plan, FLoadResult& Result)
 	return true;
 }
 
-bool VerifyMountedPackages(const FMountPlan& Plan, FLoadResult& Result)
+bool VerifyMountedPackages(EBackend Backend, const FMountPlan& Plan, FLoadResult& Result)
 {
-	if (Result.Package.Backend == EBackend::IoStore)
+	if (Backend == EBackend::IoStore)
 	{
 		FPackageStore& Store = FPackageStore::Get();
 		FPackageStoreReadScope ReadScope(Store);
@@ -390,6 +426,70 @@ bool CheckBackend(EBackend Backend, bool bPIE, FLoadResult& Result)
 	return true;
 }
 
+static bool InspectContainers(const FPreparedPackage& Package, IPlatformFile* Platform, FMountPlan& Plan,
+                              FLoadResult& Result)
+{
+	for (const FNativeContainer& Container : Package.Containers)
+	{
+		FContainerMount& Mount = Plan.Containers.AddDefaulted_GetRef();
+		if (!InspectPak(Package, Container, Platform, Plan, Mount, Result) ||
+		    (!Container.TocPath.IsEmpty() && !InspectIoStore(Package, Container, Plan, Mount, Result)))
+		{
+			return false;
+		}
+	}
+	if (Plan.Packages.IsEmpty())
+	{
+		return Fail(Result, ELoadError::InvalidContainer, TEXT("The mod contains no cooked packages."));
+	}
+	for (FName Name : Plan.Packages)
+	{
+		if (!Plan.bInspectOnly && FindPackage(nullptr, *Name.ToString()))
+		{
+			return Fail(Result, ELoadError::Conflict,
+			            FString::Printf(TEXT("A package with the mod's name is already loaded: %s"), *Name.ToString()));
+		}
+	}
+	auto CheckAsset = [&](const FSoftObjectPath& Asset)
+	{
+		return Asset.IsNull() || Plan.Packages.Contains(FName(*Asset.GetLongPackageName())) ||
+		       Fail(Result, ELoadError::InvalidContainer,
+		            FString::Printf(TEXT("A declared extension asset was not cooked: %s"), *Asset.ToString()));
+	};
+	for (const auto& Content : Result.Package.Extensions.Content)
+	{
+		if (!CheckAsset(Content.Asset))
+		{
+			return false;
+		}
+	}
+	for (const auto& Patch : Result.Package.Extensions.Patches)
+	{
+		if (!CheckAsset(Patch.ActorClass) || !CheckAsset(Patch.ComponentClass) || !CheckAsset(Patch.DataAsset))
+		{
+			return false;
+		}
+	}
+	for (const FString& ClassPath : Result.Package.LifecycleClasses)
+	{
+		if (!Plan.Packages.Contains(FName(*FPackageName::ObjectPathToPackageName(ClassPath))))
+		{
+			return Fail(Result, ELoadError::InvalidContainer,
+			            FString::Printf(TEXT("A lifecycle Blueprint package was not cooked: %s"), *ClassPath));
+		}
+	}
+	return true;
+}
+
+#if WITH_EDITOR
+bool InspectCookedContent(const FPreparedPackage& Package, FLoadResult& Result)
+{
+	FMountPlan Plan;
+	Plan.bInspectOnly = true;
+	return InspectContainers(Package, &IPlatformFile::GetPlatformPhysical(), Plan, Result);
+}
+#endif
+
 bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources)
 {
 	if (FPackageName::MountPointExists(Result.Package.PackageRoot))
@@ -402,34 +502,9 @@ bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMounte
 		return Fail(Result, ELoadError::BackendUnavailable, TEXT("The runtime Pak platform file is unavailable."));
 	}
 	FMountPlan Plan;
-	for (const FNativeContainer& Container : Package.Containers)
+	if (!InspectContainers(Package, Platform->GetLowerLevel(), Plan, Result))
 	{
-		FContainerMount& Mount = Plan.Containers.AddDefaulted_GetRef();
-		if (!InspectPak(Package, Container, *Platform, Plan, Mount, Result) ||
-		    (!Container.TocPath.IsEmpty() && !InspectIoStore(Package, Container, Plan, Mount, Result)))
-		{
-			return false;
-		}
-	}
-	if (Plan.Packages.IsEmpty())
-	{
-		return Fail(Result, ELoadError::InvalidContainer, TEXT("The mod contains no cooked packages."));
-	}
-	for (FName Name : Plan.Packages)
-	{
-		if (FindPackage(nullptr, *Name.ToString()))
-		{
-			return Fail(Result, ELoadError::Conflict,
-			            FString::Printf(TEXT("A package with the mod's name is already loaded: %s"), *Name.ToString()));
-		}
-	}
-	for (const FString& ClassPath : Result.Package.LifecycleClasses)
-	{
-		if (!Plan.Packages.Contains(FName(*FPackageName::ObjectPathToPackageName(ClassPath))))
-		{
-			return Fail(Result, ELoadError::InvalidContainer,
-			            FString::Printf(TEXT("A lifecycle Blueprint package was not cooked: %s"), *ClassPath));
-		}
+		return false;
 	}
 	const FString ContentDirectory = FPaths::Combine(Package.StageRoot, Package.ContentRelativePath);
 	int32 MountedCount = 0;
@@ -489,7 +564,7 @@ bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMounte
 			return Fail(Result, ELoadError::MountFailed, TEXT("The mod's cooked shader library could not be opened."));
 		}
 	}
-	if (!VerifyMountedPackages(Plan, Result) || !LoadRegistry(Plan, Result))
+	if (!VerifyMountedPackages(Package.Backend, Plan, Result) || !LoadRegistry(Plan, Result))
 	{
 		return false;
 	}

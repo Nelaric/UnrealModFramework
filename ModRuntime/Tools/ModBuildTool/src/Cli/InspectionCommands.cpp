@@ -36,6 +36,16 @@ int InspectionCommands::InspectArchive(const CommandArguments& Command)
 	return std::cout ? 0 : 1;
 }
 
+int InspectionCommands::InspectExtension(const CommandArguments& Command)
+{
+	const auto& Options = Command.Options;
+	const auto Image = Path::PathFromUtf8(Options.at("--file"));
+	BinaryInspector::ValidateHostBinary(Image, Options.at("--platform"), Options.at("--architecture"), "DynamicLibrary",
+	                                    "UMF_RegisterExtensionsV1");
+	std::cout << Json({{"valid", true}, {"sha256", Hash::HashFile(Image)}}).dump() << '\n';
+	return std::cout ? 0 : 1;
+}
+
 int InspectionCommands::InspectBinary(const CommandArguments& Command)
 {
 	const auto& Options = Command.Options;

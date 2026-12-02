@@ -153,8 +153,10 @@ void HostBridgeWriter::WriteHost(const GenerationModel& Model, const std::string
 		          "UMF_MHT_STRINGIZE_INNER(Value)\n";
 		for (const auto& [Name, Value] : Model.ContextMacros.at(Module.Name))
 		{
+			// Discovery defers generated bindings. Verification units are only compiled with bindings enabled.
+			const std::string Expected = Name == "MOD_API_BOOTSTRAP" ? "0" : Value;
 			Verify << "#ifdef " << Name << "\nstatic_assert(std::string_view(UMF_MHT_STRINGIZE(" << Name
-			       << ")) == " << GeneratedSource::Quote(Value) << ", "
+			       << ")) == " << GeneratedSource::Quote(Expected) << ", "
 			       << GeneratedSource::Quote("MHT Target macro changed: " + Name)
 			       << ");\n#else\n#error MHT Target macro is missing: " << Name << "\n#endif\n";
 		}

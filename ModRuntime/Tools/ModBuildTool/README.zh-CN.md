@@ -27,6 +27,7 @@ Editor 菜单交给 MBT 协调真实项目的任务。MBT 比对构建期间记�
 也可在已配置的 CMake 构建目录中直接构建 `ModBuildTool` target。使用具体构建目录中的程序按以下方式调用：
 
 ```text
+ModBuildTool inspect-extension --file <image> --platform <UBT platform> --architecture <x64|arm64>
 ModBuildTool build-ue-target --engine <引擎目录> --project <工程.uproject> --target <目标>
                              --platform <平台> --configuration <配置>
                                --architecture <x64|arm64> --mode <normal|rebuild>
