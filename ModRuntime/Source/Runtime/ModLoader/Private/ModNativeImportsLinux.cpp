@@ -1,13 +1,81 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModNativeImports.h"
 
+#if PLATFORM_LINUX || (WITH_EDITOR && PLATFORM_WINDOWS)
 #if PLATFORM_LINUX
 #include <elf.h>
+#endif
 
-namespace Mod::Extension
+namespace Mod::Loader::Private
 {
 namespace
 {
+#if PLATFORM_WINDOWS
+// The cross-cooking Editor has no <elf.h>. Use the ELF64 little-endian layouts
+// here so a Windows node runs the same import checks as the Linux process.
+using Elf64_Half = uint16;
+struct Elf64_Ehdr
+{
+	uint8 e_ident[16];
+	uint16 e_type, e_machine;
+	uint32 e_version;
+	uint64 e_entry, e_phoff, e_shoff;
+	uint32 e_flags;
+	uint16 e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx;
+};
+struct Elf64_Phdr
+{
+	uint32 p_type, p_flags;
+	uint64 p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align;
+};
+struct Elf64_Shdr
+{
+	uint32 sh_name, sh_type;
+	uint64 sh_flags, sh_addr, sh_offset, sh_size;
+	uint32 sh_link, sh_info;
+	uint64 sh_addralign, sh_entsize;
+};
+struct Elf64_Dyn
+{
+	int64 d_tag;
+	struct
+	{
+		uint64 d_val;
+	} d_un;
+};
+struct Elf64_Sym
+{
+	uint32 st_name;
+	uint8 st_info, st_other;
+	uint16 st_shndx;
+	uint64 st_value, st_size;
+};
+struct Elf64_Verneed
+{
+	uint16 vn_version, vn_cnt;
+	uint32 vn_file, vn_aux, vn_next;
+};
+struct Elf64_Vernaux
+{
+	uint32 vna_hash;
+	uint16 vna_flags, vna_other;
+	uint32 vna_name, vna_next;
+};
+static_assert(sizeof(Elf64_Ehdr) == 64 && sizeof(Elf64_Phdr) == 56 && sizeof(Elf64_Shdr) == 64 &&
+              sizeof(Elf64_Dyn) == 16 && sizeof(Elf64_Sym) == 24 && sizeof(Elf64_Verneed) == 16 &&
+              sizeof(Elf64_Vernaux) == 16);
+constexpr int ET_DYN = 3, PT_LOAD = 1, PT_DYNAMIC = 2, PT_INTERP = 3, SHN_UNDEF = 0, SHT_DYNSYM = 11;
+constexpr int STB_WEAK = 2, VER_NEED_CURRENT = 1, DF_1_PIE = 0x08000000, DF_1_GLOBAL = 2;
+constexpr int DT_NULL = 0, DT_NEEDED = 1, DT_STRTAB = 5, DT_SYMTAB = 6, DT_STRSZ = 10, DT_SYMENT = 11;
+constexpr int DT_RPATH = 15, DT_RUNPATH = 29, DT_DEPAUDIT = 0x6ffffefb, DT_AUDIT = 0x6ffffefc;
+constexpr int DT_VERSYM = 0x6ffffff0, DT_FLAGS_1 = 0x6ffffffb, DT_VERNEED = 0x6ffffffe, DT_VERNEEDNUM = 0x6fffffff;
+constexpr int DT_AUXILIARY = 0x7ffffffd, DT_FILTER = 0x7fffffff;
+constexpr int ELF64_ST_BIND(uint8 Info)
+{
+	return Info >> 4;
+}
+#endif
+
 constexpr uint16 MaxProgramHeaders = 128;
 constexpr uint32 MaxDynamicEntries = 4096;
 constexpr uint32 MaxHeaders = 4096;
@@ -114,7 +182,7 @@ bool ReadDynamicTables(const Native::FImageFile& Image, const Elf64_Phdr& Segmen
 	return false;
 }
 
-bool IsSystemLibrary(const FString& Name)
+bool IsSystemLibrary(const FString& Name, bool bArm64)
 {
 	const TCHAR* const SystemLibraries[] = {TEXT("libc.so.6"),
 	                                        TEXT("libm.so.6"),
@@ -124,12 +192,7 @@ bool IsSystemLibrary(const FString& Name)
 	                                        TEXT("libstdc++.so.6"),
 	                                        TEXT("libgcc_s.so.1"),
 	                                        TEXT("libatomic.so.1"),
-#if PLATFORM_CPU_ARM_FAMILY
-	                                        TEXT("ld-linux-aarch64.so.1")
-#else
-	                                        TEXT("ld-linux-x86-64.so.2")
-#endif
-	};
+	                                        bArm64 ? TEXT("ld-linux-aarch64.so.1") : TEXT("ld-linux-x86-64.so.2")};
 	for (const TCHAR* Library : SystemLibraries)
 	{
 		if (Name.Equals(Library, ESearchCase::CaseSensitive))
@@ -149,7 +212,7 @@ bool ReadDynamicString(const Native::FImageFile& Image, uint64 StringOffset, con
 
 bool ReadRequiredVersions(const Native::FImageFile& Image, const TArray<Elf64_Phdr>& Headers,
                           const FDynamicTables& Tables, uint64 StringOffset, const TSet<FString>& Dependencies,
-                          TSet<uint16>& OutVersions)
+                          TSet<uint16>& OutVersions, bool bArm64)
 {
 	if (Tables.VersionNeedCount == 0)
 	{
@@ -168,8 +231,8 @@ bool ReadRequiredVersions(const Native::FImageFile& Image, const TArray<Elf64_Ph
 		FString Library;
 		if (!Offset.IsSet() || !Image.Read(Offset.GetValue(), Need) || Need.vn_version != VER_NEED_CURRENT ||
 		    Need.vn_cnt == 0 || Need.vn_cnt > MaxDynamicEntries || Need.vn_aux < sizeof(Need) ||
-		    !ReadDynamicString(Image, StringOffset, Tables, Need.vn_file, Library) || !IsSystemLibrary(Library) ||
-		    !Dependencies.Contains(Library) || Address > MAX_uint64 - Need.vn_aux)
+		    !ReadDynamicString(Image, StringOffset, Tables, Need.vn_file, Library) ||
+		    !IsSystemLibrary(Library, bArm64) || !Dependencies.Contains(Library) || Address > MAX_uint64 - Need.vn_aux)
 		{
 			return false;
 		}
@@ -271,7 +334,7 @@ bool CheckSymbols(const Native::FImageFile& Image, const Elf64_Ehdr& Header, con
 }
 } // namespace
 
-bool ValidateNativeImports(const FString& Path, FString& Error)
+bool ValidateElfImports(const FString& Path, bool bArm64, FString& Error)
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 	TUniquePtr<IFileHandle> File(Files.OpenRead(*Path));
@@ -330,7 +393,7 @@ bool ValidateNativeImports(const FString& Path, FString& Error)
 	{
 		FString Library;
 		if (!ReadDynamicString(Image, StringOffset.GetValue(), Tables, NameOffset, Library) ||
-		    !IsSystemLibrary(Library))
+		    !IsSystemLibrary(Library, bArm64))
 		{
 			Error = TEXT("The ELF extension imports an unsupported library: ") + Library;
 			return false;
@@ -338,7 +401,8 @@ bool ValidateNativeImports(const FString& Path, FString& Error)
 		Dependencies.Add(MoveTemp(Library));
 	}
 	TSet<uint16> ImportVersions;
-	if (!ReadRequiredVersions(Image, ProgramHeaders, Tables, StringOffset.GetValue(), Dependencies, ImportVersions) ||
+	if (!ReadRequiredVersions(Image, ProgramHeaders, Tables, StringOffset.GetValue(), Dependencies, ImportVersions,
+	                          bArm64) ||
 	    !CheckSymbols(Image, Header, ProgramHeaders, Tables, StringOffset.GetValue(), ImportVersions))
 	{
 		Error = TEXT("The ELF extension has invalid symbol metadata or an import outside its system library contract.");
@@ -347,5 +411,5 @@ bool ValidateNativeImports(const FString& Path, FString& Error)
 	Error.Reset();
 	return true;
 }
-} // namespace Mod::Extension
+} // namespace Mod::Loader::Private
 #endif

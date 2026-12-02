@@ -2,6 +2,8 @@
 
 # UnrealModFramework 游戏端详细设计
 
+现行发行、Cook、物理加载与信任规则见[六目标打包与加载](ModPackaging.zh-CN.md)。本文关于未来能力和发行材料的设想不构成 Mod 公共协议。
+
 > 设计基线 v0.5 · 实现快照 `b0db0aa`（2026 年 11 月 24 日核对）\
 > 开发基线 Unreal Engine 5.6
 
@@ -13,7 +15,7 @@
 | --- | --- | --- |
 | 导出和宿主构建 | MHT 解析活动 C++ 声明与 `ModExportBlueprints` 快照。UBT 直接编译宿主单元，MBT 驱动 Hook 源替换并校验桌面最终链接。Development CI 调度 Editor 自动化与独立的 Game 编译链接。 | 更丰富的类型与异步调用形状、远程编译、更多目标与工具链组合 |
 | SDK 和作者工程 | MDT 生成作者端 SDK、独立制作插件及可选的宿主 SDK 源插件；`TestMod` 演示独立制作、Cook 与完整生命周期 | 扩展至更多目标构建与实际 Shipping 发行 |
-| 包加载 | `ModLoader` 发现并验证 v1/v3 归档，执行依赖与授权准入，挂载内容并分发结果。桌面 Pak Game 通过 C ABI 装载经授权的目标共享库 | 各平台的 Shipping Pak/IoStore、完整资源清理与独立扩展生命周期验收 |
+| 包加载 | `ModLoader` 验证签名的 v5 全目标归档，执行依赖与授权准入，挂载内容并分发结果。桌面 Pak Game 通过 C ABI 装载经授权的目标共享库 | 各平台的 Shipping Pak/IoStore、完整资源清理与独立扩展生命周期验收 |
 | World 扩展 | `UModExtensionSubsystem` 管理同步 Hook、`Immediate`/`NextTick` Event、内容槽、Actor/组件/数据 Patch 及版本化跨模组服务 | 任意结构或容器投影、工作线程扩展、游戏业务的完整回归矩阵 |
 | 宿主集成 | `ModExtensions` 模式接入玩法指纹、多人握手与单机存档迁移；独立项目已具备 UE 调用基准 | Dedicated Server 与无缝旅行矩阵、长会话及 Shader/RHI 等发布验收 |
 
@@ -896,7 +898,7 @@ Native 模组必须登记其创建的回调、定时器与任务。BeginShutdown
 
 ## 15 模组清单与依赖决议
 
-当前采用 `UMF.ModPackage` 归档主版本 1/2/3。v3 的 `extensions` 对象包含 `dependencies`、`incompatible`、`requiredGrants`、`contracts`、`services`、`provides`、`content` 与 `patches` 等字段。进程准入按包选择、固定 SHA-256、所需授权与稳定依赖顺序进行检查，World 准备阶段再核对服务与扩展签名。多人发行身份可通过宿主 `GameplayReleases` 将不同目标包关联至同一玩法发行；下文所述签名与发布报告为设计目标，现行布局见[当前归档与清单](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#mod-布局)。
+当前所有发行目标共享同一份 Mod 身份与 extensions 声明。进程准入按包选择、固定 SHA-256、所需授权与稳定依赖顺序检查，World 准备时核对服务与扩展签名。各端默认使用相同的整包摘要作为玩法发行身份。v5 的物理格式与发行方签名详见[当前发行与加载机制](ModPackaging.zh-CN.md)。
 
 清单至少包含 SchemaVersion、ModId、ModVersion、ModReleaseId、GameplayCompatibilityDigest、TargetArtifactDigest、运行时/协议范围、实际要求的契约成员、CookProfileId、目标平台与构建、依赖与冲突、能力请求、内容根、入口资产、原生文件、资源索引及签名信息。共同发行身份描述一组获准互操作的 Client/Server 目标产物，每个目标产物另具独立的字节摘要。未知必需字段或必需能力直接拒绝，未知可选扩展则可忽略并记录。
 
@@ -945,7 +947,7 @@ Cooked Runtime 的资产注册信息在 Cook 阶段生成并裁剪。IAssetRegis
 
 ### 缓存与卸载
 
-验证后的载荷提取至 `Saved/ModCache/<整包 SHA-256>`，复用时重新校验，并由会话持有包租约。当源包移除或 PIE 结束时，加载器在世界与实例释放后尝试卸载容器、Shader 库与包根；若仍存在外部引用，则保留挂载并报告。已加载的 UE 原生模块驻留进程至退出，替换需启动新进程。
+仅与宿主匹配的载荷提取至 `Saved/ModCache/<整包 SHA-256>-<架构>-<Cook 平台>`，复用时重新校验，并由会话持有包租约。当源包移除或 PIE 结束时，加载器在世界与实例释放后尝试卸载容器、Shader 库与包根；若仍存在外部引用，则保留挂载并报告。已加载的 UE 原生模块驻留进程至退出，替换需启动新进程。
 
 各 Cook Profile 的卸载验收须覆盖 UObject、原生反射、异步 I/O、渲染任务及其他会话引用，并核对 Asset Registry 与 Package Store 的实际移除行为。
 

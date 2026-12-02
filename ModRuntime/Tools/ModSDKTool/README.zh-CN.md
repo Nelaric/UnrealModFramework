@@ -78,7 +78,7 @@ MDT 从各目标的生成目录读取契约、公开头文件和 Client 源，�
 
 ### World 扩展契约
 
-SDK 的 `extensions` 契约用于定义并校验扩展 ID 与签名，同时驱动生成蓝图订阅、值结构体、对象投影及跨 Mod 服务获取所需的适配代码。生成的生命周期投影暴露 **On Mod Register** 和 **On Mod Bind** 两个事件，且 SDK 随包附带供独立原生回调使用的扩展 ABI 头文件。使用扩展清单 v2 打包时，请将同一份 `Contract/SdkContract.json` 交给打包器。详见[制作插件打包与注册流程](Resources/DevelopmentEditor/README.zh-CN.md)。
+SDK 的 `extensions` 契约用于定义并校验扩展 ID 与签名，同时驱动生成蓝图订阅、值结构体、对象投影及跨 Mod 服务获取所需的适配代码。生成的生命周期投影暴露 **On Mod Register** 和 **On Mod Bind** 两个事件，且 SDK 随包附带供独立原生回调使用的扩展 ABI 头文件。发行服务将契约绑定到作者 SDK，打包时自动读取。详见[制作插件打包与注册流程](Resources/DevelopmentEditor/README.zh-CN.md)。
 
 ## 编辑器入口与交付
 
@@ -98,16 +98,12 @@ Plugins/ModDevelopmentSDKEditor/
 
 游戏发行方将 `Host/Plugins/<game-sdk>` 安装到提供共享 Runtime 的游戏，再构建 Game 和 Cook。宿主版依赖实际的 `ModRuntime`。独立作者工程使用 `Plugins/` 下的两个插件，制作端 SDK 提供 `/Script/ModLoader` 的反射镜像。两份 SDK 的 Runtime 模块名、反射类型、Client 源与 ABI 相同。
 
-Mod 打包时仅收集该 Mod 的私有模块。共享 SDK 在生成的插件中保留为依赖。游戏为每个 Mod 提供独立调用者上下文，在回收一个调用者时保留其他调用者的连接。
-
-`inspect` 校验发布包的清单、宿主版和作者版的共享 Client 源与插件标记。实际游戏链接另有 `host-link.json` 记录。
-
 ## 游戏发行
 
-使用 MBT 构建发行 Game，再执行 UE Cook 和 Stage。实际 Cook 生成基础发布的 `AssetRegistry.bin` 后执行下列命令。
+游戏方使用 [发行与部署流程](../../../Docs/ModPackaging.zh-CN.md) 建立托管构建服务。节点自动编译并 Cook 游戏，内部调用下列命令。全部参数必填。
 
 ```text
-ModSDKTool publish-game-release --bundle <SDK bundle> --link <host-link.json> --registry <AssetRegistry.bin> --stage-project <staged project directory> --kit <new release kit directory>
+ModSDKTool publish-game-release --bundle <SDK bundle> --link <host-link.json> --registry <AssetRegistry.bin> --stage-project <staged project directory> --support <Support.json> --kit <private worker directory>
 ```
 
-MDT 校验 Stage 内的宿主镜像及 SDK 契约，从实际容器和基础资源注册表生成发行信息。发行套件包含制作插件、Cook Profile、基础资源注册表和 SDK 契约。发行流程将同一份 `ModRuntimeRelease.json` 放在暂存游戏可执行文件旁，最终安装包应包含这份文件。开发 Game 链接和正式 Cook 的证据分别记录。
+MDT 校验宿主链接、SDK 和发行数据，把发行身份及打包公钥写入 ModRuntimeRelease.json。该文件位于实际游戏可执行文件旁，Mac 应用使用 Contents/Resources。节点套件保留完整基础发行目录、原生头文件和契约。只有构建服务收齐全部节点的兼容证明后，才发布作者套件。开发 SDK 不能单独生成正式 Mod。

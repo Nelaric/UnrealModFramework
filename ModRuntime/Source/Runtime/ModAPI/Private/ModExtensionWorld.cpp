@@ -335,7 +335,7 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			Instances.Add(FObjectKey(Instance), Index);
 			Mod.Instances.Emplace(Instance);
 		}
-		if (!Mod.Package->NativeExtensionPath.IsEmpty())
+		if (Mod.Package->HasNativeExtension())
 		{
 			auto* Instance = NewObject<UModNativeExtensionInstance>(Game);
 			UModInstance::SetExtensionWorld(*Instance, *Current, Mod.Package->ModId);

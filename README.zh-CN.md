@@ -90,9 +90,9 @@ MHT 会按所选构建目标校验活动声明。`HostCommitPayload` 为当前�
 
 ## 构建并加载模组
 
-将套件的制作插件安装到 Mod 工程。**Mod → 打包 Mod…** 会采用发行套件中的基础发行信息和 SDK 契约。正式发行时，通过 MBT 构建实际 Game 目标，执行 UE 发行 Cook 和 Stage，再将链接回执与实际 Asset Registry 交给 MDT。[SDK 与发行命令](ModRuntime/Tools/ModSDKTool/README.zh-CN.md)
+作者安装游戏方发行的两个插件后，使用 **Mod → 打包 Mod…** 提交一次资产与源码。游戏方托管的构建服务完成六目标构建和验证，返回一份签名的 .mod。[发行与部署](Docs/ModPackaging.zh-CN.md) · [作者指南](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
 
-将 `.mod` 放到游戏可执行文件同级的 `Mods/` 目录。World Subsystem 在所属 World 内按具体类型解析。单机 World 在开始玩法后的第一次 Tick 自动准备扩展，游戏仍可通过现有接口提前完成准备。Actor 与 Component 的选择、多人准入、存档迁移和原生模组信任继续由游戏决定。[加载器配置](Docs/CodingStandards/Modules.zh-CN.md#模组加载器)
+Windows 和 Linux 使用游戏可执行文件同级的 `Mods/` 目录。Mac 使用 `~/Library/Application Support/Epic/<工程名>/Mods`。World Subsystem 在所属 World 内按具体类型解析。单机 World 在开始玩法后的第一次 Tick 自动准备扩展，游戏仍可通过现有接口提前完成准备。Actor 与 Component 的选择、多人准入、存档迁移和原生模组信任继续由游戏决定。[加载器配置](Docs/CodingStandards/Modules.zh-CN.md#模组加载器)
 
 ## 仓库结构
 

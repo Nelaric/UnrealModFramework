@@ -63,25 +63,24 @@ MDT 将内嵌的 `DevelopmentEditor` 源码写入临时工作区，并通过项�
 
 ## 模组加载器
 
-`ModLoader` 负责发现、校验、提取和挂载 `.mod` 归档，并将结果转发给游戏会话。归档 v4 携带 Cook 内容，可附带扩展清单和独立 C ABI 共享库。加载器也接受现有的 v1 和 v3 归档。公开依赖为 `Core`、`CoreUObject` 和 `Engine`，私有依赖为 `Json`、`PakFile`、`AssetRegistry`、`HAL`、`RenderCore` 和引擎自带的 OpenSSL 库；Editor Target 额外私有依赖 `UnrealEd`，用于跟踪 PIE 生命周期并释放已加载的包。该运行时模块随 UBT 目标编译，确保生成的 Hook 可在桌面和移动宿主上注册。挂载要求 Pak 或 IoStore 后端、基础发布版本、基础资源注册表摘要、引擎和平台均匹配。Windows、Linux 和 macOS 的 x64 与 ARM64 Pak 宿主均通过 `bAllowNativeExtensions=True` 为 Modular 和 Monolithic 启用同一条 C ABI 加载路径。每个原生包在 Cook Profile 中声明一个目标架构。`ModLoader` 负责进程准入与包租约，`ModAPI` 负责安装生成的扩展契约校验器并管理 World 回调与绑定。会话中的所有 World 排空后，宿主可调用 `UModAPIHostSubsystem::EndExtensionSession` 释放选定的 Mod 集合。
+`ModLoader` 负责发现、校验、提取和挂载 `.mod` 归档，并将结果转发给游戏会话。仅加载完整、已签名的 v5 归档。公开依赖为 `Core`、`CoreUObject` 和 `Engine`，私有依赖为 `Json`、`PakFile`、`AssetRegistry`、`HAL`、`RenderCore` 和引擎自带的 OpenSSL 库；Editor Target 额外私有依赖 `UnrealEd`，用于跟踪 PIE 生命周期并释放已加载的包。该运行时模块随 UBT 目标编译，确保生成的 Hook 可在桌面和移动宿主上注册。挂载要求 Pak 或 IoStore 后端、基础发布版本、基础资源注册表摘要、引擎和平台均匹配。Windows、Linux 和 macOS 的 x64 与 ARM64 Pak 宿主均通过 `bAllowNativeExtensions=True` 为 Modular 和 Monolithic 启用同一条 C ABI 加载路径。各发行目标共用一个 Mod 身份。`ModLoader` 负责进程准入与包租约，`ModAPI` 负责安装生成的扩展契约校验器并管理 World 回调与绑定。会话中的所有 World 排空后，宿主可调用 `UModAPIHostSubsystem::EndExtensionSession` 释放选定的 Mod 集合。
 
 引擎初始化完成后，Game Thread 代码可调用 `Mod::Loader::IModLoaderModule::Get().LoadPackage(Path, Policy)` 或 `LoadDirectory(Directory, Policy)`。C++ 调用方须在自身模块的 `.Build.cs` 中声明 `ModLoader` 依赖。这些调用会同步校验文件并准备资源，应在进入玩法前完成。成功结果会列出已挂载资源的长包名，供宿主按需加载资产。
 
 宿主 C++ 可通过 `OnLoadCompleted()` 订阅启动和手动加载事件。每次操作广播一次，携带加载来源、输入路径以及所有 `FLoadResult` 条目。目录扫描为空时结果列表为空；扫描级失败则返回一条包含 `Error` 和 `Detail` 的失败条目。回调在 Game Thread 上执行，重入或非游戏线程触发的完成事件会延后分发。
 
-打包后的游戏在启动时默认扫描可执行文件同级 `Mods` 目录下的顶层 `.mod` 文件（标准 Win64 打包路径为 `<项目>/Binaries/Win64/Mods`）。在宿主的 `Config/DefaultGame.ini` 中配置基础发布信息；如需禁用启动扫描，可在 `[ModLoader]` 节设置 `bLoadAtStartup=False`。
+打包后的游戏在启动时默认扫描可执行文件同级 `Mods` 目录下的顶层 `.mod` 文件（标准 Win64 打包路径为 `<项目>/Binaries/Win64/Mods`）。安装由发行流程生成的同级 ModRuntimeRelease.json，PIE 也需将匹配的文件放在项目 Binaries/Win64；如需禁用启动扫描，可在 `[ModLoader]` 节设置 `bLoadAtStartup=False`。
+
+macOS 的 Mods 和 ModCache 位于工程的 UE 用户设置目录。应用签名前，发行方将 ModRuntimeRelease.json 安装在 Contents/Resources。
 
 运行时 `HAL` 模块在 Win64、Linux 和 Mac 平台上提供原生目录通知。启用启动加载时，加载器默认监听同一目录；若仅需启动加载和手动加载，可设置 `bWatchForChanges=False`。监听到变更后，加载器会等待文件元数据稳定，在工作线程准备新归档，再切回 Game Thread 完成挂载提交。声明已挂载 ModId 的归档会被跳过，且不触发加载完成通知。
 
 ```ini
 [ModLoader]
-BaseReleaseVersion=1.0.0
-BaseRegistrySha256=<基础发布 AssetRegistry.bin 的 SHA-256>
-Backend=IoStore
 PreparationTimeoutSeconds=120
 ```
 
-将游戏和基础发布信息填写为传递给制作工具的值，并选择与游戏发布一致的容器 `Backend`。加载器会校验归档格式、目标平台、UE 构建、Cook 回执以及各载荷摘要。
+启动扫描、目录监听和手动加载都从必需的 ModRuntimeRelease.json 读取游戏发行版本、Cook 注册表摘要和容器类型。加载器核对全部目标的发行签名、Cook Profile 和载荷摘要，只准备当前宿主的内容。
 
 在未配置摘要且未显式指定开关时，白名单处于关闭状态。要启用白名单，可从构建结果的 `sha256` 字段获取整包摘要，为每个经批准的 `.mod` 添加一条 `+TrustedPackageSha256=<摘要>`。显式设置 `bEnforcePackageAllowlist=False` 将跳过已配置的名单；设为 `True` 时，即便名单为空也会执行校验并拒绝所有包。手动加载使用 `FLoadPolicy` 中的对应字段。
 
@@ -89,13 +88,13 @@ PreparationTimeoutSeconds=120
 
 调用 `Prepare` 之前，应通过 `UModExtensionSubsystem` 声明内容槽和 Patch 锚点。设置 `FPatchAnchorRules::Attachment` 或 `DataAssetType` 可启用组件挂接或数据注册。宿主可按锚点与数据 ID 调用 `ResolvePatchData`，或按 Actor 或组件调用 `GetPatchOrigin`。`SetFailureHandler` 用于接收 World 关闭原因；`GetGameplayDigest` 返回首次就绪方案的玩法指纹，`ExpectedGameplayDigest` 可在开放玩法前与权威值进行比对；`GetPackageRevisions` 返回会话已准入归档的精确摘要。
 
-多人模式会在 `PreLogin` 阶段核对基础发布、生成契约与已准入的模组发行集合。服务器在 UE Welcome 之前发送目标地图与方案指纹；客户端在切图前检查地图，并在 Join 前确认本地方案并回传指纹，服务器仅接受已完成确认的连接。若不同目标的基础资源注册表存在差异，请将各端的 `NetworkBaseCompatibilitySha256` 设为同一份经批准的基础兼容摘要。如需以统一的玩法发行身份发布等效的客户端与服务器模组产物，可为每个精确产物分别添加一条 `+GameplayReleases=<整包 SHA-256>=<ReleaseId>=<玩法兼容 SHA-256>`；各端仍会校验自身归档。示例 `ModExtensions` 模式采用重新连接的切图路径。
+多人模式会在 `PreLogin` 阶段核对基础发布、生成契约与已准入的模组发行集合。服务器在 UE Welcome 之前发送目标地图与方案指纹；客户端在切图前检查地图，并在 Join 前确认本地方案并回传指纹，服务器仅接受已完成确认的连接。若不同目标的基础资源注册表存在差异，请将各端的 `NetworkBaseCompatibilitySha256` 设为同一份经批准的基础兼容摘要。同一份 Mod 的整包摘要在各端一致。宿主可通过 `+GameplayReleases=<整包 SHA-256>=<ReleaseId>=<玩法兼容 SHA-256>` 指定经过审核的逻辑发行身份。示例 `ModExtensions` 模式采用重新连接的切图路径。
 
 `FModExtensionSave` 在 World 扩展准备阶段校验存档要求，宿主负责提供版本迁移表、逻辑内容及持久对象解析，缺失的可选模组数据块会随存档保留传递。在单机 `ModExtensions` 模式中，`ModWriteSave <槽位>` 和 `ModLoadSave <槽位>` 使用 `Saved/ModSaves` 目录；写入会发布到新槽位，迁移失败时保留原始文件。
 
-载荷提取至 `Saved/ModCache/<整包 SHA-256>`，并在复用前重新核对。每次挂载都会保留其 Cook 时的包根，且同一个 ModId 同时仅允许挂载一个版本。从监听目录移走或删除源归档会触发卸载流程，期间缓存内容仍保持可用。待包可安全释放后，加载器会卸载容器、释放 Shader 库并注销包根；若仍存在外部引用，则保留挂载并记录日志。当前版本接受位于独立包根下的未加密内容，并在存在时将包内 Cooked Asset Registry 追加到游戏索引中。
+仅宿主载荷提取至 `Saved/ModCache/<整包 SHA-256>-<架构>-<Cook 平台>`，并在复用前重新核对。每次挂载都会保留其 Cook 时的包根，且同一个 ModId 同时仅允许挂载一个版本。从监听目录移走或删除源归档会触发卸载流程，期间缓存内容仍保持可用。待包可安全释放后，加载器会卸载容器、释放 Shader 库并注销包根；若仍存在外部引用，则保留挂载并记录日志。当前版本接受位于独立包根下的未加密内容，并在存在时将包内 Cooked Asset Registry 追加到游戏索引中。
 
-Windows 环境下，PIE 使用宿主项目的 `Binaries/Win64/Mods` 目录及同一份 `[ModLoader]` 配置。请在 **项目设置 → 引擎 → Cooker** 中启用 **Allow Cooked Content in the Editor** 选项。使用 `Backend=Pak` 时，`ModLoader` 会在编辑器启动时初始化 Pak 平台文件；使用 `Backend=IoStore` 时，请以 `-UsePaks -UseIoStore` 参数启动编辑器。如需加载无版本号的 Cook 资产，请在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 节中设置 `s.AllowUnversionedContentInEditor=1`。
+Windows 环境下，PIE 使用宿主项目的 `Binaries/Win64/Mods` 目录及同一份 `[ModLoader]` 配置。请在 **项目设置 → 引擎 → Cooker** 中启用 **Allow Cooked Content in the Editor** 选项。使用 Pak 基础发行时，`ModLoader` 会在编辑器启动时初始化 Pak 平台文件；使用 IoStore 基础发行时，请以 `-UsePaks -UseIoStore` 参数启动编辑器。如需加载无版本号的 Cook 资产，请在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 节中设置 `s.AllowUnversionedContentInEditor=1`。
 
 同一进程内的多个 PIE 世界共享已挂载的包，但各自持有独立的 Mod 实例。每个 PIE 地图就绪后，其实例都会收到启动加载结果。结束 PIE 时，加载器会先停止向会话分发结果，待世界销毁后再释放已加载的包，随后卸载容器并注销包根。若编辑器对象仍引用包内资产，加载器会报告相关引用并保留挂载，直至可以安全清理。
 
