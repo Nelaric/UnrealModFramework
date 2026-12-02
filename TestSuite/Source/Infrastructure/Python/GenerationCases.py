@@ -33,7 +33,7 @@ class GenerationInputs:
     def __init__(self):
         self.host = HostArtifacts()
         src = self.host.project
-        self.root = Path.cwd() / "Project"
+        self.root = Path.cwd().resolve() / "Project"
         self.root.mkdir()
         for name in ("Source", "Config"):
             shutil.copytree(src / name, self.root / name)

@@ -15,7 +15,7 @@ def expect_packaged(script, mod):
     context = TestContext()
     executable = game_executable(context, "Pak")
     archive = packaged_fixture(context, mod)
-    work = Path.cwd()
+    work = Path.cwd().resolve()
     event_trace = work / "events.txt"
     registration_trace = work / "registrations.txt"
     execute_game(
@@ -62,7 +62,7 @@ def execute_game(context, script, executable, env, watch=False, *, automation=No
     )
     require(classification == "Game" and scripts == "TestScripts", f"Invalid packaged test script {script}")
     path = automation or ".".join(("Nelaric", "TestSuite", "Packaged", module, classification, *case))
-    work = Path.cwd()
+    work = Path.cwd().resolve()
     report = work / report_name / "index.json"
     home = work / "Home"
     home.mkdir(exist_ok=True)

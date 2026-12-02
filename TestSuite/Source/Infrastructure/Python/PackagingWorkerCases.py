@@ -17,7 +17,7 @@ def put(path, data=b"fixture"):
 
 def provision_toolchain(damaged):
     worker = production("Worker")
-    root = Path.cwd()
+    root = Path.cwd().resolve()
     target = TARGETS[0]
     project = put(root / "Game/Game.uproject", b"{}")
     bundle = root / "Bundle"

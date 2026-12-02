@@ -30,7 +30,7 @@ def candidates(work, packages):
 def expect_scenario(script, mods):
     ctx = TestContext()
     exe = game_executable(ctx, "Pak")
-    work = Path.cwd()
+    work = Path.cwd().resolve()
     case = Path(script).stem
     _, env = candidates(work, {mod: packaged_fixture(ctx, mod) for mod in mods})
     watch = case in {"ModBeforeUnload", "ModUnload", "PackageUnloadWithReference"}

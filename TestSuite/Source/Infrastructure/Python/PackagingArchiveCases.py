@@ -217,13 +217,13 @@ def expect_archive_case(script, *, case=None, missing=()):
     name = case or Path(script).stem
     if name == "ResourceLimit":
         executable = game_executable(context, "Pak")
-        folder, env = candidates(Path.cwd(), {"ModA": packaged_fixture(context, "ModA")})
+        folder, env = candidates(Path.cwd().resolve(), {"ModA": packaged_fixture(context, "ModA")})
         for i in range(128):
             (folder / f"candidate{i:03}.mod").touch()
         execute_game(context, script, executable, env)
         return
     context.require_stage("ArchiveGame")
-    work = Path.cwd()
+    work = Path.cwd().resolve()
     stage = context.run_dir / "ArchiveGame"
     exe = stage / (stage / "Executable.txt").read_text(encoding="utf-8")
     control = stage / "Control.mod"
@@ -265,7 +265,7 @@ def expect_selected_payload(script, mod, backend="Pak", *, pending=False):
     selected = target_index(context)
     actual_release = read_json(staged_release(stage_dir(context, backend)))
     expect_equal(archive.verify_targets()[TARGET_NAMES[selected]], actual_release, "Exact installed target release")
-    work = Path.cwd()
+    work = Path.cwd().resolve()
     _, env = candidates(work, {mod: package})
     record = work / "cache-root.txt"
     env.update(UMF_TEST_CACHE_ROOT_FILE=str(record), UMF_TEST_SEED_PENDING="1" if pending else "0",
