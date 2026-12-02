@@ -8,7 +8,7 @@ English | [简体中文](README.zh-CN.md)
 [![UE 5.6+](https://img.shields.io/badge/UE-5.6%2B-313131?logo=unrealengine&logoColor=white)](TestSuite/TestSuite.uproject)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![Release](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases=true&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
+[![Release](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 
 UnrealModFramework lets Unreal Engine games expose C++ and Blueprint APIs, Hooks, and Events to mods. Integrating `ModRuntime` lets a host game validate and mount `.mod` packages and run World-scoped extensions. Mod authors work in a standalone UE project using the target game's generated SDK and the independently built `ModDevelopmentSDKEditor` plugin. The development baseline is UE 5.6.
 
