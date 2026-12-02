@@ -233,8 +233,8 @@ def negative_source(case):
     elif case == "AmbiguousDeclaration":
         replace_once(
             f.header,
-            "int32 ApplyPositive(int32 Delta);",
-            "int32 ApplyPositive(int32 Delta);\n MOD_EXPORT_API() int32 ApplyPositive(double Other);",
+            "int32 ApplyPositive(int32 Delta);\n\n",
+            "int32 ApplyPositive(int32 Delta);\n\tMOD_EXPORT_API() int32 ApplyPositive(double Other);\n",
         )
         diagnostic = r"(ambiguous|overload|duplicate|conflict).*applypositive|applypositive.*(ambiguous|overload|duplicate|conflict)"
     elif case == "UnsupportedType":
