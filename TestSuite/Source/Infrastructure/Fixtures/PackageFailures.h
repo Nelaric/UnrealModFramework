@@ -53,7 +53,8 @@ inline bool PackageProbe(FAutomationTestBase& T, FCandidates& C)
 		return false;
 	}
 	return T.TestTrue(TEXT("Record the actual private cache root"),
-	                  FFileHelper::SaveStringToFile(Cache, *Env(TEXT("UMF_TEST_CACHE_ROOT_FILE"))));
+	                  FFileHelper::SaveStringToFile(Cache, *Env(TEXT("UMF_TEST_CACHE_ROOT_FILE")),
+	                                                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 }
 
 inline bool Failure(FAutomationTestBase& T, const FString& Case)
