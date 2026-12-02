@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "patches": [
+    {
+      "id": "dependent",
+      "anchor": "testsuite.anchor",
+      "actorClass": "/DependentPatch/BP_Actor.BP_Actor_C",
+      "required": true,
+      "after": [
+        "unavailable"
+      ]
+    }
+  ]
+}

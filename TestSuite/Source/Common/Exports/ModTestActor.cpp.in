@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 Nelaric Contributors
+// Copyright (c) 2026 Nelaric Contributors
 #include "ModTestActor.h"
 
 int32 AModTestActor::GetValue() const
@@ -52,7 +52,20 @@ int32 AModTestActor::UnobservedChange(int32 Delta)
 	return Increase(Delta);
 }
 
+int32 AModTestActor::NativeChange(int32 Delta)
+{
+	return Increase(Delta);
+}
+
 int32 AModTestDerivedActor::Compute(int32 Input) const
 {
+	if (Input == MIN_int32)
+	{
+#if !PLATFORM_EXCEPTIONS_DISABLED
+		throw Input;
+#else
+		return -1;
+#endif
+	}
 	return GetValue() + Input * 2;
 }

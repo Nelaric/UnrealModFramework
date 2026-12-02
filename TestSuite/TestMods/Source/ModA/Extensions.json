@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "contracts": [
+    {
+      "id": "hook/ue.common.modtestactor/change-value"
+    }
+  ]
+}

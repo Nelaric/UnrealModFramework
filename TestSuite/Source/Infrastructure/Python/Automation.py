@@ -18,7 +18,7 @@ def editor_command(context):
     return executable
 
 
-def run_automation(context, project, category):
+def run_automation(context, project, category, env=None):
     directory = context.run_dir / f"Automation-{category}"
     report = directory / "Report/index.json"
     log = directory / "Editor.log"
@@ -30,7 +30,7 @@ def run_automation(context, project, category):
                f"-abslog={log}", f"-UserDir={directory / 'User'}"]
     directory.mkdir()
     with (directory / "Process.log").open("wb") as stream:
-        result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False, env=env)
     print(f"{category} Editor exited with {result.returncode}", flush=True)
     if not report.is_file():
         transcript = log if log.exists() else directory / "Process.log"
@@ -41,13 +41,13 @@ def run_automation(context, project, category):
             f"Editor exited with {result.returncode} without reporting a failed test")
 
 
-def expect_automation(script, generated=False):
+def expect_automation(script, generated=False, category=None):
     context = TestContext()
     require(context.target_type == "Editor", "UE Automation requires the Editor target")
     relative = Path(script).resolve().relative_to(context.root / "Source").with_suffix("")
     module, classification, scripts, *case = relative.parts
     require(classification == "Editor" and scripts == "TestScripts", f"Invalid Automation script: {script}")
-    category = "Host" if generated else "Runtime"
+    category = category or ("Host" if generated else "Runtime")
     path = ".".join(("Nelaric", "TestSuite", category, module, classification, *case))
     report_path = context.run_dir / f"Automation-{category}/Report/index.json"
     if not report_path.is_file():

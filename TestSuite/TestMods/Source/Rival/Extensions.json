@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "dependencies": [
+    {
+      "modId": "catalog",
+      "minimum": "1.0.0",
+      "before": "2.0.0"
+    }
+  ],
+  "content": [
+    {
+      "slot": "testsuite.classes",
+      "id": "base",
+      "action": "replace",
+      "priority": 10,
+      "asset": "/Rival/BP_Rival.BP_Rival_C"
+    }
+  ]
+}

@@ -11,7 +11,7 @@ public class StressTests : ModuleRules
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new[] { "CoreUObject", "Engine", "Common", "Infrastructure", "ModAPI", "ModLoader" }
+				new[] { "CoreUObject", "Engine", "Common", "Infrastructure", "ModAPI", "ModLoader", "ExportMetadata" }
 			);
 		}
 	}

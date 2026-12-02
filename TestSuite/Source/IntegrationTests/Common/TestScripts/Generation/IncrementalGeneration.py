@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Nelaric Contributors
 from pathlib import Path
 from Source.Infrastructure.Python.BuildEvidence import HostArtifacts
+from Source.Infrastructure.Python.GenerationCases import changed_generation
 from Source.Infrastructure.Python.TestContext import expect_equal, output_of, read_json, require
 
 
@@ -15,6 +16,7 @@ def main():
     expect_equal(read_json(manifest_path), manifest, "Up-to-date generation preserves the manifest")
     after = {name: (destination / name).stat().st_mtime_ns for name in before}
     expect_equal(after, before, "Unchanged generation does not rewrite produced files")
+    changed_generation()
 
 
 if __name__ == "__main__":

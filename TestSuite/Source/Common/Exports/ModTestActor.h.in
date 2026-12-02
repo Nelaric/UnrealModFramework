@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 Nelaric Contributors
+// Copyright (c) 2026 Nelaric Contributors
 #pragma once
 
 #include "GameFramework/Actor.h"
@@ -41,6 +41,9 @@ public:
 
 	MOD_EXPORT_HOOK(NoOn, NoPost, NoPre)
 	COMMON_API int32 UnobservedChange(int32 Delta);
+
+	// Direct game-side baseline used by comparisons with the generated Hook dispatcher.
+	COMMON_API int32 NativeChange(int32 Delta);
 
 	MOD_EXPORT_EVENT(HostEndpoint = ChangedEndpoint)
 	COMMON_API void ValueChanged(int32 Value);

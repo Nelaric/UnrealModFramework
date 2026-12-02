@@ -17,8 +17,21 @@ if __name__ == "__main__":
         context.require_base_build(context.root)
         run_automation(context, context.project, "Runtime")
     elif stage == "HostAutomation":
-        run_automation(context, context.built_host() / context.project.name, "Host")
+        run_automation(context, context.built_host() / context.project.name, "Host",
+                       {**os.environ, "UMF_TEST_ACTIVE_MODULES": str(context.run_dir / "Automation-Host/ActiveModules.txt")})
     elif stage == "PackagedGame":
         stage_game(context)
+    elif stage == "BlueprintHost":
+        from Source.Infrastructure.Python.BlueprintCases import prepare_blueprint
+        prepare_blueprint(context)
+    elif stage == "BlueprintAutomation":
+        from Source.Infrastructure.Python.BlueprintCases import run_blueprint
+        run_blueprint(context)
+    elif stage == "IncrementalHost":
+        from Source.Infrastructure.Python.ToolCases import measure_build
+        measure_build(context)
+    elif stage == "SDKEditor":
+        from Source.Infrastructure.Python.ToolCases import prepare_sdk_editor
+        prepare_sdk_editor(context)
     else:
         raise ValueError(f"Unknown preparation stage {stage}")

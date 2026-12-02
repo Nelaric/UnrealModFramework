@@ -11,7 +11,10 @@ public class Infrastructure : ModuleRules
 		PublicDependencyModuleNames.AddRange(new[] { "CoreUObject", "Engine", "ModAPI" });
 		if (Target.Type == TargetType.Editor)
 		{
-			PrivateDependencyModuleNames.Add("Common");
+			PrivateDependencyModuleNames.AddRange(new[] { "Common", "ModLoader", "ExportMetadata" });
+			PrivateIncludePaths.Add(
+				System.IO.Path.Combine(ModuleDirectory, "../../Plugins/ModRuntime/Source/Runtime/ModAPI/Private")
+			);
 		}
 	}
 }

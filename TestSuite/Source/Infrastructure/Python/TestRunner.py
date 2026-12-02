@@ -24,7 +24,8 @@ TEST_MODULES = (
 )
 GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved", "__pycache__"}
 TIMEOUT_SECONDS = 300
-STAGE_TIMEOUTS = {"HostBuild": 1200, "RuntimeAutomation": 600, "HostAutomation": 600, "PackagedGame": 600}
+STAGE_TIMEOUTS = {"HostBuild": 1200, "RuntimeAutomation": 600, "HostAutomation": 600, "PackagedGame": 600,
+                  "BlueprintHost": 1800, "BlueprintAutomation": 600, "IncrementalHost": 1800, "SDKEditor": 1200}
 DIAGNOSTIC_BYTES = 8192
 SEPARATOR = "-" * 64
 
