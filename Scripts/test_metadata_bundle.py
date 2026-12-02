@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from CI.native_cases import run_cases
+
 SOURCE_COMMIT = "1" * 40
 ENGINE_COMMIT = "2" * 40
 
@@ -151,6 +153,6 @@ if __name__ == "__main__":
         raise SystemExit("Usage: test_metadata_bundle.py MOD_BUILD_TOOL")
     with tempfile.TemporaryDirectory(prefix="umf-metadata-") as directory:
         executable = Path(sys.argv[1]).resolve(strict=True)
-        exercise(executable, Path(directory) / "Windows", "Win64")
-        exercise(executable, Path(directory) / "Linux", "Linux")
+        run_cases([("Win64", exercise, executable, Path(directory) / "Windows", "Win64"),
+                   ("Linux", exercise, executable, Path(directory) / "Linux", "Linux")])
     print("Portable metadata and rejection checks passed")

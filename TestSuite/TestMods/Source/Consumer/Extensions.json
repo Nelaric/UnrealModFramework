@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "dependencies": [
+    {
+      "modId": "provider",
+      "minimum": "1.0.0",
+      "before": "2.0.0"
+    }
+  ],
+  "services": [
+    {
+      "id": "testsuite.score",
+      "typeId": "ue.common.modtestactor",
+      "provider": "provider",
+      "minimum": "1.0.0",
+      "before": "2.0.0"
+    }
+  ]
+}

@@ -48,6 +48,8 @@ jobs:
       identity: ${{ steps.candidate.outputs.identity }}
       source: ${{ steps.candidate.outputs.source }}
       commit: ${{ steps.candidate.outputs.commit }}
+      verified: ${{ steps.verify.outputs.verified }}
+      test-plan: ${{ steps.plan.outputs.tests }}
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -72,64 +74,93 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Verify Candidate Commit
+        id: verify
         env:
           CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
-        run: python Scripts/CI/development.py verify
+        run: |
+          python Scripts/CI/development.py verify
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+      - name: Discover TestSuite Counts
+        id: plan
+        working-directory: source
+        run: python ../Scripts/CI/check_repository.py plan-tests
       - name: Validate PR Title, Branch, And Commits
-        if: steps.candidate.outputs.pr != '0'
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' && steps.candidate.outputs.pr != '0' }}
         env:
           CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
           PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
         run: python Scripts/CI/check_repository.py naming
       - name: Set Up .NET
+        if: &reviewed ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        id: dotnet
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
       - name: Install Pinned Formatters
+        if: ${{ !cancelled() && steps.dotnet.outcome == 'success' }}
+        id: formatters
         working-directory: source
         run: |
           python -m pip install clang-format==18.1.8
           dotnet tool restore
       - name: Validate Source Format
+        if: ${{ !cancelled() && steps.formatters.outcome == 'success' }}
         working-directory: source
         run: python Scripts/check_format.py
       - name: Validate Text Encoding
+        if: *reviewed
         working-directory: source
         run: python Scripts/check_text.py
       - name: Validate Copyright Notices
+        if: *reviewed
         working-directory: source
         env:
           CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
         run: python ../Scripts/CI/check_repository.py copyright
       - name: Validate Public API Documentation
+        if: *reviewed
         working-directory: source
         run: python Scripts/check_public_docs.py
       - name: Validate Doxygen Comments
+        if: *reviewed
         working-directory: source
         run: python Scripts/check_doxygen_style.py
       - name: Install Doxygen And Actionlint
+        if: *reviewed
+        id: quality_tools
         run: bash Scripts/CI/setup_quality.sh
       - name: Build Doxygen Documentation
+        if: &qualitytools ${{ !cancelled() && steps.quality_tools.outcome == 'success' }}
         working-directory: source
         run: python Scripts/run_doxygen.py
-      - name: Validate Python And TestSuite Infrastructure
+      - name: Validate Python
+        if: *reviewed
         working-directory: source
-        run: |
-          python ../Scripts/CI/check_repository.py python
-          python ../Scripts/CI/check_repository.py testsuite
-          python -m unittest discover -s Scripts -p 'test_*.py'
+        run: python ../Scripts/CI/check_repository.py python
+      - name: Validate TestSuite Infrastructure
+        if: *reviewed
+        working-directory: source
+        run: python ../Scripts/CI/check_repository.py testsuite
+      - name: Run Python Unit Tests
+        if: *reviewed
+        working-directory: source
+        run: python -m unittest discover -s Scripts -p 'test_*.py'
       - name: Validate Workflow Syntax
+        if: *qualitytools
         working-directory: source
         run: actionlint -shellcheck= -pyflakes=
       - name: Validate Repository Configuration
+        if: *reviewed
         working-directory: source
-        run: |
-          python ../Scripts/CI/check_repository.py configuration
-          python ../Scripts/CI/development.py validate-config
+        run: python ../Scripts/CI/check_repository.py configuration
+      - name: Validate Engine Release Configuration
+        if: *reviewed
+        run: python Scripts/CI/development.py validate-config
 
   native-tools:
     name: Native Tools
     needs: code-quality
+    if: ${{ !cancelled() && needs.code-quality.outputs.verified == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -159,6 +190,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libclang-19-dev
       - name: Build Native Tools
+        id: native
         working-directory: source
         run: |
           cmake -S ModRuntime/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
@@ -166,11 +198,15 @@ jobs:
       - name: Verify Native Tool Executables
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
-          "$bin/ModHeaderTool" --help
-          "$bin/ModBuildTool" --version
-          "$bin/ModSourceTool" --version
-          "$bin/ModSDKTool" --version
+          result=0
+          "$bin/ModHeaderTool" --help || result=1
+          "$bin/ModBuildTool" --version || result=1
+          "$bin/ModSourceTool" --version || result=1
+          "$bin/ModSDKTool" --version || result=1
+          exit "$result"
       - name: Prepare LibClang
+        id: libclang
+        if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
         working-directory: source
         run: |
           tools=ModRuntime/Tools
@@ -180,6 +216,7 @@ jobs:
           test -f "$libclang"
           echo "FIXTURE_LIBCLANG=$libclang" >> "$GITHUB_ENV"
       - name: Verify COFF, ELF, And Mach-O Hooks
+        if: ${{ !cancelled() && steps.libclang.outcome == 'success' }}
         working-directory: source
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
@@ -187,24 +224,33 @@ jobs:
             --resource-dir "$(dirname "$FIXTURE_LIBCLANG")/clang/21" --libclang "$FIXTURE_LIBCLANG" \
             --mbt "$bin/ModBuildTool" --mht "$bin/ModHeaderTool" --mst "$bin/ModSourceTool"
       - name: Validate GCC And Clang Source Analysis
+        if: ${{ !cancelled() && steps.libclang.outcome == 'success' }}
         working-directory: source
         run: python Scripts/CI/check_source_analysis.py "$RUNNER_TEMP/umf-native/bin/Release/ModSourceTool"
-      - name: Validate Native Development Protocols
+      - name: Validate Native Metadata Bundle
+        if: *builttools
         working-directory: source
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
           python Scripts/test_metadata_bundle.py "$bin/ModBuildTool"
+      - name: Validate SDK Plan
+        if: *builttools
+        working-directory: source
+        run: |
+          bin="$RUNNER_TEMP/umf-native/bin/Release"
           python Scripts/test_sdk_plan.py "$bin/ModSDKTool" "$bin/ModBuildTool"
 
   editor-windows-x64:
     name: Editor / Windows x86_64
     needs: code-quality
-    if: &authorized ${{ needs.code-quality.outputs.engine == 'true' }}
+    if: &authorized ${{ !cancelled() && needs.code-quality.outputs.verified == 'true' && needs.code-quality.outputs.engine == 'true' }}
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -212,8 +258,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: windows-x64-editor
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -226,11 +274,13 @@ jobs:
     name: Editor / Linux x86_64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -238,8 +288,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: linux-x64-editor
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -252,11 +304,13 @@ jobs:
     name: Editor / MacOS x86_64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15-intel
-    timeout-minutes: 35
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -264,8 +318,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: macos-x64-editor
           CI_RUNNER: macos-15-intel
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -278,11 +334,13 @@ jobs:
     name: Editor / MacOS ARM64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -290,8 +348,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Editor
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: macos-arm64-editor
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -304,11 +364,13 @@ jobs:
     name: Game / Windows x86_64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -316,8 +378,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Game
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: windows-x64-game
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -330,11 +394,13 @@ jobs:
     name: Game / Windows ARM64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: windows-11-arm
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -342,8 +408,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Game
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: windows-arm64-game
           CI_RUNNER: windows-11-arm
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -356,11 +424,13 @@ jobs:
     name: Game / Linux x86_64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -368,8 +438,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Game
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: linux-x64-game
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -382,11 +454,13 @@ jobs:
     name: Game / Linux ARM64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -394,8 +468,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Game
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: linux-arm64-game
           CI_RUNNER: ubuntu-24.04-arm
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -408,11 +484,13 @@ jobs:
     name: Game / MacOS x86_64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -420,8 +498,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Game
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: macos-x64-game
           CI_RUNNER: macos-15-intel
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
@@ -434,11 +514,13 @@ jobs:
     name: Game / MacOS ARM64
     needs: code-quality
     if: *authorized
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -446,8 +528,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Build And Test Game
+        id: target
         uses: ./.github/actions/development-target
         env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
           CI_TARGET: macos-arm64-game
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}

@@ -1,0 +1,235 @@
+# Copyright (c) 2026 Nelaric Contributors
+"""Replay the actual UHT input on an isolated source tree; engine and generated includes stay read-only."""
+
+import json
+from pathlib import Path
+import re
+import shutil
+
+from .BuildEvidence import HostArtifacts, sha256
+from .TestContext import expect_equal, output_of, read_json, require, run
+
+
+def write(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def replace_once(path, old, new):
+    text = path.read_text(encoding="utf-8-sig")
+    require(text.count(old) == 1, f"Expected one fixture declaration {old!r} in {path}")
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+class GenerationInputs:
+    def __init__(self):
+        self.host = HostArtifacts()
+        src = self.host.project
+        self.root = Path.cwd() / "Project"
+        self.root.mkdir()
+        for name in ("Source", "Config"):
+            shutil.copytree(src / name, self.root / name)
+        project = self.root / self.host.context.project.name
+        shutil.copy2(src / project.name, project)
+        self.output = self.root / "Generated"
+        self.request = read_json(self.host.host_target / "GenerationRequest.json")
+        build = read_json(Path(self.request["buildInput"]))
+        db = read_json(Path(build["compilationDatabase"]))
+
+        def relocate(value):
+            if isinstance(value, dict):
+                return {k: relocate(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [relocate(v) for v in value]
+            if not isinstance(value, str):
+                return value
+            for suffix in ("Source", project.name):
+                original, local = src / suffix, self.root / suffix
+                value = value.replace(str(original), str(local)).replace(original.as_posix(), local.as_posix())
+            return value
+
+        build = relocate(build)
+        dbpath = self.root / "compile_commands.json"
+        write(dbpath, relocate(db))
+        build["compilationDatabase"] = str(dbpath)
+        if "Project" in build.get("pathRoots", {}):
+            build["pathRoots"]["Project"] = str(self.root)
+        buildpath = self.root / "BuildInput.json"
+        write(buildpath, build)
+        self.request.update(buildInput=str(buildpath), outputDirectory=str(self.output))
+        self.input = self.root / "GenerationRequest.json"
+        write(self.input, self.request)
+        self.header = self.root / "Source/Common/Public/ModTestActor.h"
+        self.source = self.root / "Source/Common/Private/ModTestActor.cpp"
+
+    def generate(self):
+        return run([self.host.context.tool("ModHeaderTool"), "generate", self.input], cwd=self.root)
+
+    def contract(self):
+        return read_json(self.output / "Contract/TestSuite.modcontract.json")
+
+    def exports(self):
+        return {e["exportId"]: e for e in self.contract()["exports"]}
+
+
+def changed_generation(removed=False):
+    fixture = GenerationInputs()
+    old = 'CompatibleNames = ("AddValue")'
+    new = 'CompatibleNames = ("AddValue", "IncrementProbe")'
+    key = "api/ue.common.modtestactor/incrementprobe"
+    if removed:
+        replace_once(fixture.header, old, new)
+    output_of(fixture.generate(), "Generate the original declarations")
+    manifest = fixture.output / "TestSuite.generated-artifacts.json"
+    initial = read_json(manifest)
+    before = fixture.exports()
+    expect_equal(key in before, removed, "Original public alias")
+    replace_once(fixture.header, new if removed else old, old if removed else new)
+    output_of(fixture.generate(), "Regenerate into the same directory after editing the declaration")
+    after = fixture.exports()
+    expect_equal(key in after, not removed, "New declarations take effect")
+    final = read_json(manifest)
+    require(initial["contractHash"] != final["contractHash"], "Changed declarations kept the old fingerprint")
+    stable = "api/ue.common.modtestactor/getvalue"
+    expect_equal(before[stable]["signatureHash"], after[stable]["signatureHash"], "Unrelated API signature")
+    symbols = [s for s in final["requiredSymbols"] if s.get("exportId") == key]
+    expect_equal(len(symbols), 0 if removed else 2, "Changed host and client symbol set")
+    if removed:
+        names = {item["symbol"] for item in initial["requiredSymbols"] if item.get("exportId") == key}
+        require(names, "Positive control did not emit alias symbols")
+        for file in fixture.output.rglob("*"):
+            if file.suffix in {".h", ".cpp", ".json"}:
+                content = file.read_text(encoding="utf-8-sig")
+                require(all(name not in content for name in names), f"Removed symbol survives in {file}")
+
+
+def source_analysis():
+    host = HostArtifacts()
+    entry = host.exports()["api/ue.common.modtestactor/applypositive"]
+    expect_equal(entry["sourceErrorCodes"], {"MOD_ERROR_TEST_NONPOSITIVE": 0x30010001}, "MST business error")
+    require(
+        not host.exports()["api/ue.common.modtestactor/getvalue"].get("sourceErrorCodes"),
+        "Pure getter acquired an error",
+    )
+    rows = read_json(host.output / "Diagnostics/TestSuite.sources.json")
+    site = next(row for row in rows if row["exportId"] == entry["exportId"])
+    require(
+        site["module"] == "Common" and "ApplyPositive" in site["sourceSignature"] and site["line"] > 0,
+        f"Missing analyzed declaration location: {site}",
+    )
+
+
+def required_symbols():
+    host = HostArtifacts()
+    link = host.link_receipt()
+    image = next(item for item in link["binaries"] if item["ownerModule"] == "Common")
+    expected = {
+        s["symbol"]
+        for s in host.manifest["requiredSymbols"]
+        if s["ownerModule"] == "Common"
+        and "client" not in s.get("role", "").lower()
+        and "client" not in s["symbol"].lower()
+    }
+    require(expected and image["kind"] == "Executable", "Missing monolithic symbol requirements")
+    expected.add(image["linkWitness"])
+    expected.add(next(c["querySymbol"] for c in host.abi()["connections"] if c["ownerModule"] == "Common"))
+    args = [
+        host.context.tool("ModBuildTool"),
+        "inspect-binary",
+        "--file",
+        image["path"],
+        "--platform",
+        host.context.platform,
+        "--architecture",
+        host.context.architecture,
+        "--kind",
+        "Executable",
+    ]
+    from .TestContext import output_of
+
+    inspection = json.loads(output_of(run(args), "Inspect linked candidate image"))
+    expect_equal(inspection["contentHash"], sha256(Path(image["path"])), "Inspected candidate")
+    # Each symbol must appear in the real finalizer's evidence, not just the generation manifest.
+    candidates = (
+        (("llvm-readobj", "--coff-exports"), ("dumpbin", "/exports"))
+        if host.context.platform == "Win64"
+        else (("llvm-nm", "-g"), ("nm", "-g"))
+    )
+    tool, option = next(((shutil.which(t), o) for t, o in candidates if shutil.which(t)), (None, None))
+    if not tool and host.context.platform == "Win64":
+        req = read_json(host.host_target / "GenerationRequest.json")
+        database = read_json(Path(read_json(Path(req["buildInput"]))["compilationDatabase"]))
+        compiler = Path(next(e["arguments"][0] for e in database if Path(e["file"]).name == "ModTestActor.cpp"))
+        reader = compiler.with_name("dumpbin.exe")
+        if reader.is_file():
+            tool, option = reader, "/exports"
+    if not tool:
+        from .TestContext import not_run
+
+        not_run(f"No symbol reader available for {host.context.platform}")
+    evidence = output_of(run([tool, option, image["path"]]), "Read linked host symbol table")
+    names = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", evidence))
+    if host.context.platform == "Mac":
+        names |= {word[1:] for word in names if word.startswith("_")}
+    for symbol in expected:
+        require(symbol in names, f"Missing link evidence for {symbol}")
+
+
+def rejected(process, pattern):
+    require(
+        process.returncode != 0 and re.search(pattern, process.stdout, re.I | re.S),
+        f"Expected rejection matching {pattern!r}, exit {process.returncode}\n{process.stdout[-5000:]}",
+    )
+
+
+def negative_source(case):
+    f = GenerationInputs()
+    output_of(f.generate(), "Positive control before invalid source")
+    if case == "DuplicateExportID":
+        replace_once(f.header, '("AddValue")', '("AddValue", "GetValue")')
+        diagnostic = r"duplicate|collid|conflict"
+    elif case == "AmbiguousDeclaration":
+        replace_once(
+            f.header,
+            "int32 ApplyPositive(int32 Delta);",
+            "int32 ApplyPositive(int32 Delta);\n MOD_EXPORT_API() int32 ApplyPositive(double Other);",
+        )
+        diagnostic = r"(ambiguous|overload|duplicate|conflict).*applypositive|applypositive.*(ambiguous|overload|duplicate|conflict)"
+    elif case == "UnsupportedType":
+        replace_once(f.header, "int32 ApplyPositive(int32 Delta);", "int32 ApplyPositive(TArray<int32> Delta);")
+        replace_once(
+            f.source, "AModTestActor::ApplyPositive(int32 Delta)", "AModTestActor::ApplyPositive(TArray<int32> Values)"
+        )
+        replace_once(f.source, "if (Delta <= 0)", "int32 Delta = Values.Num();\n if (Delta <= 0)")
+        diagnostic = r"unsupported|not supported|cannot project"
+    elif case == "InvalidProjection":
+        replace_once(f.header, "PayloadType = FModTestPayload", "PayloadType = FVector")
+        diagnostic = r"payload|projection|struct.*match"
+    elif case == "DuplicateErrorCode":
+        replace_once(
+            f.source,
+            "if (Delta <= 0)",
+            "if (Delta == -9) return MOD_SOURCE_FAILURE(MOD_ERROR_TEST_OTHER, 0x30010001u, -2);\n if (Delta <= 0)",
+        )
+        diagnostic = r"(duplicate|conflict|already|colli).*(error|code|0x30010001)|(error code|0x30010001).*(duplicate|conflict|already|colli)"
+    else:
+        raise ValueError(case)
+    rejected(f.generate(), diagnostic)
+
+
+def event_identity():
+    f = GenerationInputs()
+    replace_once(
+        f.header,
+        "HostEndpoint = ChangedEndpoint",
+        'HostEndpoint = ChangedEndpoint, ExportId = "event/testsuite/published"',
+    )
+    output_of(f.generate(), "Generate stable Event ID")
+    key = "event/testsuite/published"
+
+    def extension():
+        return next(e for e in f.contract()["extensions"] if e["id"] == key)
+
+    before = extension()
+    replace_once(f.header, "void ValueChanged(int32 Value);", "void RenamedFact(int32 Value);")
+    output_of(f.generate(), "Regenerate renamed Event with its published ID")
+    expect_equal(extension()["signatureHash"], before["signatureHash"], "Explicit Event identity survives rename")

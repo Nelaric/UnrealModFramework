@@ -8,5 +8,13 @@ public class Infrastructure : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("Core");
+		PublicDependencyModuleNames.AddRange(new[] { "CoreUObject", "Engine", "ModAPI" });
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(new[] { "Common", "ModLoader", "ExportMetadata" });
+			PrivateIncludePaths.Add(
+				System.IO.Path.Combine(ModuleDirectory, "../../Plugins/ModRuntime/Source/Runtime/ModAPI/Private")
+			);
+		}
 	}
 }

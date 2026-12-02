@@ -1,0 +1,71 @@
+// Copyright (c) 2026 Nelaric Contributors
+#include "ModTestActor.h"
+
+int32 AModTestActor::GetValue() const
+{
+	return Value;
+}
+
+int32 AModTestActor::Increase(int32 Delta)
+{
+	Value += Delta;
+	return Value;
+}
+
+void AModTestActor::ResetValue(int32 NewValue)
+{
+	Value = NewValue;
+}
+
+int32 AModTestActor::ApplyPositive(int32 Delta)
+{
+	if (Delta <= 0)
+	{
+		return MOD_SOURCE_FAILURE(MOD_ERROR_TEST_NONPOSITIVE, 0x30010001u, -1);
+	}
+	return Increase(Delta);
+}
+
+int32 AModTestActor::Compute(int32 Input) const
+{
+	return Value + Input;
+}
+
+int32 AModTestActor::ReadOther(const AModTestActor* Other) const
+{
+	return Other ? Other->GetValue() : -1;
+}
+
+AModTestActor* AModTestActor::GetSelf()
+{
+	return this;
+}
+
+int32 AModTestActor::ChangeValue(int32 Delta)
+{
+	++ChangeCalls;
+	return Increase(Delta);
+}
+
+int32 AModTestActor::UnobservedChange(int32 Delta)
+{
+	return Increase(Delta);
+}
+
+int32 AModTestActor::NativeChange(int32 Delta)
+{
+	return Increase(Delta);
+}
+
+int32 AModTestDerivedActor::Compute(int32 Input) const
+{
+	if (Input == MIN_int32)
+	{
+#if !PLATFORM_EXCEPTIONS_DISABLED
+		throw Input;
+#else
+		return -1;
+#endif
+	}
+	return GetValue() + Input * 2;
+}

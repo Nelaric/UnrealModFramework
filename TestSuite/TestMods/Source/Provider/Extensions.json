@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "provides": [
+    {
+      "id": "testsuite.score",
+      "typeId": "ue.common.modtestactor",
+      "version": "1.0.0",
+      "permission": "TestWrite"
+    }
+  ]
+}

@@ -8,5 +8,11 @@ public class PerformanceTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("Core");
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common", "ExportMetadata" }
+			);
+		}
 	}
 }

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "patches": [
+    {
+      "id": "first",
+      "anchor": "testsuite.anchor",
+      "actorClass": "/BrokenPatch/BP_Actor.BP_Actor_C",
+      "required": true
+    },
+    {
+      "id": "reject",
+      "anchor": "testsuite.anchor",
+      "actorClass": "/BrokenPatch/BP_Actor.BP_Actor_C",
+      "required": true,
+      "after": [
+        "first"
+      ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "testsuite.incompatible",
+      "typeId": "ue.common.modtestactor",
+      "version": "1.0.0",
+      "permission": "TestWrite",
+      "patch": "reject"
+    }
+  ]
+}

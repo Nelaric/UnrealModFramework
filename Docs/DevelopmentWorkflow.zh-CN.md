@@ -39,17 +39,17 @@ python TestSuite/RunGameTest.py
 
 运行器从七个测试模块发现测试。每个 Python 文件对应一个用例，目标执行 `Common` 和自身分类下的 `TestScripts`，并按 Test ID 排序。每个测试使用当前 Python 解释器和独立的临时工作目录。通过 `UMF_TEST_TARGET` 获取目标类型，通过 `UMF_TESTSUITE_ROOT` 定位工程目录。CI 还会提供本机构建使用的 `UMF_SDK`、`UMF_UBT_PLATFORM`、`UMF_UBT_ARCHITECTURE` 和 `UMF_CONFIGURATION`。 [测试模块目录](CodingStandards/Modules.zh-CN.md#testsuite)
 
-用例成功时返回 0。对于预期失败用例，先核对具体失败原因，再返回 0。每个用例最多运行五分钟，运行器记录用例耗时，失败时附上标准输出和标准错误的诊断摘录。单个用例失败后继续运行其他用例，发现或执行失败时入口最终返回非零。当前两种测试集合均为空，入口输出 `Total: 0` 并返回 0。
+用例成功时返回 0。验证拒绝行为的用例须核对具体原因。共享准备由首个依赖它的用例触发，每项仅执行一次。宿主构建最多运行 20 分钟，每组 UE Automation 最多运行 10 分钟。独立用例各有五分钟。某项准备或断言失败后，运行器继续执行其他可运行的用例，并记录耗时和诊断。每个目标报告总计、成功和错误，错误由断言或执行失败以及未运行两部分组成。缺少依赖的用例计入未运行。发现、准备或用例出错均使入口返回非零。TDD 中尚未实现的行为保留失败断言。
 
 ## Development CI
 
 面向 `main` 的 PR 自动触发 [Development CI](../.github/workflows/development.yml)。**Code Quality** 对选定的合并提交检查命名、格式、编码、版权、API 文档、仓库配置、工作流语法及 Python 语法。它还验证 TestSuite 的固定目录结构和两个入口的空集合行为。
 
-**Native Tools**、四个 Editor Job 和六个 Game Job 均在 **Code Quality** 通过后并行执行。**Native Tools** 是公开检查，在 Linux x86_64 上构建四个工具及公共库，并验证源码分析、Hook、Metadata Bundle 和 SDK 规划。
+**Code Quality** 核实候选提交后，普通质量检查失败不会阻止 **Native Tools** 或已获授权的引擎测试。四个 Editor Job 和六个 Game Job 独立执行。**Native Tools** 是公开检查，在 Linux x86_64 上构建四个工具及公共库，并验证源码分析、Hook、Metadata Bundle 和 SDK 规划。
 
 获授权的引擎 Job 分别安装锁定的 UE 5.6.1 SDK，运行 Setup 和 `ConfigureTestSuite.py`，再在同一 Runner 上通过 UBT 构建一个 Development Target。Editor 覆盖 Windows x86_64、Linux x86_64 以及 macOS x86_64 和 ARM64。Game 覆盖 Windows、Linux 和 macOS 的两种架构。每个 Job 检查 UBT 回执、链接产物及 UHT 导出器注册。Game 还检查 Editor 依赖隔离，在生成宿主绑定时验证 Host Link Receipt。最后运行该目标的 Python 入口，并采用其退出码判定测试结果。
 
-**Development Result** 要求全部 12 个上游 Job 成功，并复核候选合并提交、PR Head 与 `main` 的 Base Commit。汇总记录各 Job 耗时和关键路径。引擎 Job 被跳过时，整体结果为失败。仓库中的 [`main` 分支规则](../.github/rulesets/protect-main.json) 要求 **Code Quality** 和 **Development Result** 通过。获授权的 Development CI 完整通过后，再同步线上规则并移除独立的 Quality 工作流。
+**Development Result** 按目标和全局汇总 TestSuite 用例，列出总计、成功、错误、失败和未运行。同一用例在两个目标执行时分别计数。目标缺失有效报告时按预先发现的数量计入未运行，无法发现用例时显示问号。通过要求 TestSuite 全部通过、全部 12 个上游 Job 成功，并复核候选合并提交、PR Head 与 `main` 的 Base Commit。汇总同时记录各 Job 耗时和关键路径。仓库中的 [`main` 分支规则](../.github/rulesets/protect-main.json) 要求 **Code Quality** 和 **Development Result** 通过。获授权的 Development CI 完整通过后，再同步线上规则并移除独立的 Quality 工作流。
 
 ### 配置引擎任务
 

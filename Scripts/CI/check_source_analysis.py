@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from native_cases import run_cases
+
 mst = Path(sys.argv[1]).resolve(strict=True)
 resource_dir = subprocess.check_output(["clang++-19", "-print-resource-dir"], text=True).strip()
 with tempfile.TemporaryDirectory(prefix="mst-compilers-") as directory:
@@ -26,8 +28,7 @@ with tempfile.TemporaryDirectory(prefix="mst-compilers-") as directory:
     member = "api/ci/build-tool/write-response"
     function = "Mod::BuildTool::ResponseFile::WriteResponseFile"
 
-    previous = None
-    for compiler in ("g++", "clang++-19"):
+    def analyze(compiler):
         driver = shutil.which(compiler)
         if not driver:
             raise SystemExit(f"Missing native compiler {compiler}")
@@ -78,6 +79,8 @@ with tempfile.TemporaryDirectory(prefix="mst-compilers-") as directory:
             raise SystemExit(f"{compiler} did not resolve the direct and cross-file rethrow paths")
         codes = {item["key"]: (item["macro"], item["code"]) for item in failures}
         print(compiler, json.dumps(codes, sort_keys=True), flush=True)
-        if previous is not None and codes != previous:
-            raise SystemExit("GCC and Clang disagree on the generated source error codes")
-        previous = codes
+        return codes
+
+    results = run_cases([(compiler, analyze, compiler) for compiler in ("g++", "clang++-19")])
+    if results["g++"] != results["clang++-19"]:
+        raise SystemExit("GCC and Clang disagree on the generated source error codes")

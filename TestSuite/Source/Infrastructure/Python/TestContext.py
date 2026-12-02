@@ -1,0 +1,194 @@
+# Copyright (c) 2026 Nelaric Contributors
+"""Resolve TestSuite inputs and run the real tools for the selected target."""
+
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+
+
+def not_run(reason):
+    print(reason, file=sys.stderr)
+    # Only the suite runner interprets this marker. Other nonzero exits remain test failures.
+    Path(".umf-not-run").write_text(reason, encoding="utf-8")
+    raise SystemExit(77)
+
+
+def expect_equal(actual, expected, subject):
+    if actual != expected:
+        raise AssertionError(f"{subject}\nExpected: {expected!r}\nActual: {actual!r}")
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def read_json(path):
+    require(path.is_file(), f"Missing actual build output: {path}")
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def run(command, cwd=None):
+    return subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, encoding="utf-8", errors="replace", check=False)
+
+
+def output_of(process, subject):
+    require(process.returncode == 0, f"{subject} exited with {process.returncode}\n{process.stdout[-6000:]}")
+    return process.stdout
+
+
+class TestContext:
+    def __init__(self):
+        self.root = Path(os.environ["UMF_TESTSUITE_ROOT"]).resolve(strict=True)
+        self.run_dir = Path(os.environ["_UMF_TEST_RUN"]).resolve(strict=True)
+        self.target_type = os.environ["UMF_TEST_TARGET"]
+        self.target = {"Game": "TestSuite", "Editor": "TestSuiteEditor"}[self.target_type]
+        self.project = self.root / "TestSuite.uproject"
+        native = {"Windows": "Win64", "Linux": "Linux", "Darwin": "Mac"}[platform.system()]
+        architecture = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
+        if native == "Linux" and architecture == "arm64":
+            native = "LinuxArm64"
+        self.platform = os.environ.get("UMF_UBT_PLATFORM", native)
+        self.architecture = os.environ.get("UMF_UBT_ARCHITECTURE", architecture)
+        self.configuration = os.environ.get("UMF_CONFIGURATION", "Development")
+        self.variant = Path(self.target, self.platform, self.configuration, self.architecture)
+
+    @property
+    def plugin(self):
+        if os.environ.get("UMF_TEST_PLUGIN", "success") != "success":
+            not_run("The TestSuite plugin installation did not complete.")
+        return self.root / "Plugins/ModRuntime"
+
+    def tool(self, name):
+        filename = name + (".exe" if os.name == "nt" else "")
+        for root in (self.root / "Plugins/ModRuntime", self.root.parent / "ModRuntime"):
+            path = root / "Tools/build" / name / filename
+            if path.is_file():
+                return path
+        if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
+            not_run(f"The native tools build did not provide {name}.")
+        raise FileNotFoundError(f"{name} is missing. Run the repository Setup and ConfigureTestSuite scripts.")
+
+    def engine(self):
+        if os.environ.get("UMF_TEST_ENGINE", "success") != "success":
+            not_run("The Unreal Engine SDK installation did not complete.")
+        if sdk := os.environ.get("UMF_SDK"):
+            return (Path(sdk) / "Engine").resolve(strict=True)
+        if os.name == "nt":
+            import winreg
+
+            association = read_json(self.project)["EngineAssociation"]
+            with suppress(OSError):
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"SOFTWARE\\EpicGames\\Unreal Engine\\{association}") as key:
+                    install, _ = winreg.QueryValueEx(key, "InstalledDirectory")
+                return (Path(install) / "Engine").resolve(strict=True)
+        raise FileNotFoundError("UMF_SDK does not identify an installed Unreal Engine SDK.")
+
+    def stage_host(self, destination, exports=True):
+        destination.mkdir(parents=True, exist_ok=False)
+        shutil.copy2(self.project, destination / self.project.name)
+        shutil.copytree(self.root / "Config", destination / "Config")
+        shutil.copytree(self.root / "Source", destination / "Source",
+                        ignore=shutil.ignore_patterns("TestScripts", "__pycache__", "Exports"))
+        if exports:
+            self.stage_exports(destination)
+        shutil.copytree(self.plugin, destination / "Plugins/ModRuntime",
+                        ignore=shutil.ignore_patterns("Binaries", "Intermediate", "Saved", "*.ubtplugin.csproj.props"))
+        return destination / self.project.name
+
+    def ubt(self, project, *options):
+        if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
+            not_run("The native UnrealBuildTool toolchain did not complete.")
+        engine = self.engine()
+        executable = "dotnet.exe" if os.name == "nt" else "dotnet"
+        if root := os.environ.get("DOTNET_ROOT"):
+            dotnet = Path(root) / executable
+        else:
+            tools = engine / "Binaries/ThirdParty/DotNet"
+            prefix = {"Windows": "win", "Linux": "linux", "Darwin": "mac"}[platform.system()]
+            dotnet = next(iter(sorted(tools.glob(f"*/{prefix}-{self.architecture}/{executable}"))), None)
+        require(dotnet is not None and dotnet.is_file(), "Missing .NET runtime for the actual UnrealBuildTool")
+        ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
+        require(ubt.is_file(), f"Missing UnrealBuildTool: {ubt}")
+        arguments = [self.target, self.platform, self.configuration, f"-Project={project}",
+                     f"-Architecture={self.architecture}", "-NoEngineChanges", *options]
+        return run([dotnet, ubt, *arguments], cwd=engine / "Source")
+
+    def stage_exports(self, destination):
+        source = self.root / "Source/Common"
+        common = destination / "Source/Common"
+        common.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / "Common.Build.cs", common)
+        for template in sorted((source / "Exports").glob("*.in")):
+            # A normal UBT build compiles the runtime component tests. MBT owns
+            # builds that include the export declarations and generated bodies.
+            visibility = "Public" if template.stem.endswith(".h") else "Private"
+            directory = common / visibility
+            directory.mkdir(exist_ok=True)
+            shutil.copy2(template, directory / template.stem)
+
+    def host_command(self, project):
+        return [self.tool("ModBuildTool"), "build-project-host", "--engine", self.engine(), "--project", project,
+                "--target", self.target, "--platform", self.platform, "--configuration", self.configuration,
+                "--architecture", self.architecture]
+
+    def build_host(self):
+        if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
+            not_run("The native toolchain required for the generated host did not complete.")
+        project = self.run_dir / "Host" / self.project.name
+        log = self.run_dir / "host-build.log"
+        command = self.host_command(project)
+        self.stage_host(project.parent)
+        with log.open("wb") as stream:
+            result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        if result.returncode:
+            raise RuntimeError(f"MBT exited with {result.returncode}. {self.host_failure()}")
+
+    def host_failure(self):
+        log = self.run_dir / "host-build.log"
+        return (f"MBT did not build {self.target} with the real Common exports.\n"
+                f"{log.read_text(encoding='utf-8', errors='replace')[-5000:] if log.exists() else log}")
+
+    def built_host(self):
+        self.require_stage("HostBuild")
+        return self.run_dir / "Host"
+
+    def require_stage(self, stage):
+        if (self.run_dir / f"{stage}.ready").is_file():
+            return
+        if (self.run_dir / f"{stage}.failed").is_file():
+            not_run(f"{stage} did not complete. See the shared preparation result.")
+        Path(".umf-prepare").write_text(stage, encoding="utf-8")
+        raise SystemExit(76)
+
+    def require_base_build(self, project_root):
+        if project_root == self.root and os.environ.get("UMF_TEST_BASE_BUILD", "success") != "success":
+            not_run(f"The base {self.target} build did not complete.")
+
+    def target_receipt(self, project_root):
+        self.require_base_build(project_root)
+        identity = (self.target, self.platform, self.configuration, self.architecture, self.target_type)
+        fields = ("TargetName", "Platform", "Configuration", "Architecture", "TargetType")
+        for path in sorted((project_root / "Binaries" / self.platform).glob(f"{self.target}*.target")):
+            receipt = read_json(path)
+            if tuple(receipt.get(key) for key in fields) == identity:
+                expect_equal((path.parent / receipt["Project"]).resolve(), project_root / self.project.name,
+                             "UBT receipt project")
+                return path, receipt
+        raise FileNotFoundError(f"No matching UBT target receipt under {project_root}: {identity}")
+
+    def product(self, project_root, value):
+        for prefix in ("$(ProjectDir)/", "$(EngineDir)/"):
+            if value.startswith(prefix):
+                root = project_root if prefix == "$(ProjectDir)/" else self.engine()
+                path = (root / value.removeprefix(prefix)).resolve(strict=True)
+                require(path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0,
+                        f"Invalid UBT build product: {path}")
+                return path
+        raise ValueError(f"Unrecognized UBT build product: {value}")

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "patches": [
+    {
+      "id": "spawn",
+      "anchor": "testsuite.anchor",
+      "actorClass": "/Patch/BP_Actor.BP_Actor_C",
+      "required": true
+    },
+    {
+      "id": "attach",
+      "anchor": "testsuite.anchor",
+      "componentClass": "/Patch/BP_Component.BP_Component_C",
+      "after": [
+        "spawn"
+      ]
+    },
+    {
+      "id": "data",
+      "anchor": "testsuite.anchor",
+      "dataId": "score",
+      "dataAsset": "/Patch/DA_Score.DA_Score",
+      "after": [
+        "attach"
+      ]
+    }
+  ]
+}

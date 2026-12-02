@@ -1,0 +1,14 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+#if !MOD_API_BOOTSTRAP
+
+#include "UnitTests.modextensionsabi.h"
+
+#include <cstddef>
+
+using FTestWirePayload = UMF_Ext_event_ue_common_modtestactor_payload_changed_Value;
+static_assert(sizeof(FTestWirePayload) == 12);
+static_assert(alignof(FTestWirePayload) == 1);
+static_assert(offsetof(FTestWirePayload, Count) == 0);
+static_assert(offsetof(FTestWirePayload, Amount) == 4);
+
+#endif

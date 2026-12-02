@@ -1,0 +1,193 @@
+// Copyright (c) 2026 Nelaric Contributors
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "ModBlueprintExports.h"
+#include "GameFramework/Actor.h"
+#include "Misc/Paths.h"
+#include "ModBlueprintExportReader.h"
+#include "K2Node_ModExtensionPoint.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet2/CompilerResultsLog.h"
+#include "Misc/AutomationTest.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "UObject/SavePackage.h"
+namespace
+{
+struct FProbeGraph
+{
+	UEdGraph* G;
+	UK2Node_FunctionEntry* Entry;
+	UK2Node_FunctionResult* Return;
+	UEdGraphPin* Input;
+	UEdGraphPin* Output;
+	bool Setup(UEdGraph* Graph, bool NewPins = true)
+	{
+		G = Graph;
+		TArray<UK2Node_FunctionEntry*> E;
+		G->GetNodesOfClass(E);
+		if (E.Num() != 1)
+			return false;
+		Entry = E[0];
+		Return = FBlueprintEditorUtils::FindOrCreateFunctionResultNode(Entry);
+		if (!Return)
+			return false;
+		FEdGraphPinType Int;
+		Int.PinCategory = UEdGraphSchema_K2::PC_Int;
+		Input = NewPins ? Entry->CreateUserDefinedPin(TEXT("Input"), Int, EGPD_Output) : Entry->FindPin(TEXT("Input"));
+		Output = NewPins ? Return->CreateUserDefinedPin(UEdGraphSchema_K2::PN_ReturnValue, Int, EGPD_Input)
+		                 : Return->FindPin(UEdGraphSchema_K2::PN_ReturnValue);
+		if (!Input || !Output)
+			return false;
+		auto* Then = Entry->FindPinChecked(UEdGraphSchema_K2::PN_Then);
+		Then->BreakAllPinLinks();
+		Then->MakeLinkTo(Return->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+		return true;
+	}
+	void Call(UFunction* Function)
+	{
+		FGraphNodeCreator<UK2Node_CallFunction> Create(*G);
+		auto* N = Create.CreateNode();
+		N->SetFromFunction(Function);
+		Create.Finalize();
+		Input->MakeLinkTo(N->FindPinChecked(TEXT("Input")));
+		N->FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue)->MakeLinkTo(Output);
+	}
+	void Points(UModBlueprintExportEntry& Hook, UModBlueprintExportEntry& Event)
+	{
+		auto* Exec = Entry->FindPinChecked(UEdGraphSchema_K2::PN_Then);
+		Exec->BreakAllPinLinks();
+		UEdGraphPin* Value = Input;
+		for (auto* Def : {&Hook, &Event})
+		{
+			FGraphNodeCreator<UK2Node_ModExtensionPoint> Create(*G);
+			auto* N = Create.CreateNode();
+			N->Declaration = Def->EntryGuid;
+			N->bHook = Def == &Hook;
+			Create.Finalize();
+			Exec->MakeLinkTo(N->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+			Exec = N->FindPinChecked(UEdGraphSchema_K2::PN_Then);
+			Value->MakeLinkTo(N->FindPinChecked(TEXT("Value")));
+			if (N->bHook)
+				Value = N->FindPinChecked(TEXT("Result"));
+		}
+		Exec->MakeLinkTo(Return->FindPinChecked(UEdGraphSchema_K2::PN_Execute));
+		Value->MakeLinkTo(Output);
+	}
+};
+} // namespace
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FModTestAuthoredBlueprint, "Nelaric.TestSuite.Authoring.BlueprintAsset",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FModTestAuthoredBlueprint::RunTest(const FString&)
+{
+	FString Root = FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_BP_DEST"));
+	if (!TestFalse(TEXT("Fixture destination"), Root.IsEmpty()))
+		return false;
+	UClass* Base = LoadClass<AActor>(nullptr, TEXT("/Script/Common.ModTestBlueprintBase"));
+	if (!TestNotNull(TEXT("Test Actor base"), Base))
+		return false;
+	auto Create = [&](UClass* Parent, const TCHAR* Name)
+	{
+		UPackage* P = CreatePackage(*(FString(TEXT("/Game/UMFTests/")) + Name));
+		return FKismetEditorUtilities::CreateBlueprint(Parent, P, Name, BPTYPE_Normal);
+	};
+	auto Save = [&](UBlueprint* B)
+	{
+		FCompilerResultsLog Log;
+		FKismetEditorUtilities::CompileBlueprint(B, EBlueprintCompileOptions::SkipSave, &Log);
+		if (!TestEqual(TEXT("Valid compiled Blueprint"), Log.NumErrors, 0))
+			return false;
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		Args.SaveFlags = SAVE_NoError;
+		B->SetFlags(RF_Public | RF_Standalone);
+		const FString File = Root / TEXT("UMFTests") / (B->GetName() + TEXT(".uasset"));
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+		return TestTrue(TEXT("Persist real Blueprint package"),
+		                UPackage::SavePackage(B->GetOutermost(), B, *File, Args));
+	};
+	auto* B = Create(Base, TEXT("BP_DraftProbe"));
+	if (!B)
+		return false;
+	auto* X = UModBlueprintExports::FindOrAdd(B);
+	X->StableTypeId = TEXT("testsuite.blueprint.probe");
+	X->OwnerModule = TEXT("Common");
+	FText Error;
+	auto* H = X->AddHook(B, TEXT("Adjust"), Error);
+	auto* E = X->AddEvent(B, TEXT("Changed"), Error);
+	if (!H || !E)
+	{
+		AddError(Error.ToString());
+		return false;
+	}
+	H->EntryGuid = FGuid(0, 0, 0, 21);
+	E->EntryGuid = FGuid(0, 0, 0, 22);
+	E->bScalarPayload = true;
+	E->Scalar = H->Scalar = EModBlueprintExtensionScalar::Int32;
+	H->AllowedStages = {EModBlueprintHookStage::Pre, EModBlueprintHookStage::Post};
+	H->AllowedOperations = {EModBlueprintHookOperation::ModifyInputs};
+	H->bAuthorityOnly = false;
+	FProbeGraph Original;
+	if (!Original.Setup(H->OriginalGraph))
+		return false;
+	Original.Input->MakeLinkTo(Original.Output);
+	const TCHAR* Names[] = {TEXT("Echo"), TEXT("Native"), TEXT("ObjectValue"), TEXT("Drive")};
+	const TCHAR* Methods[] = {TEXT("Evaluate"), TEXT("ReadNative"), TEXT("ReadObjectView")};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		auto* A = X->AddAPI(B, Names[I], Error);
+		if (!A)
+		{
+			AddError(Error.ToString());
+			return false;
+		}
+		A->EntryGuid = FGuid(0, 0, 0, I + 1);
+		A->Permissions = {TEXT("TestWrite")};
+		FProbeGraph G;
+		if (!G.Setup(A->ImplementationGraph))
+			return false;
+		if (I == 3)
+			G.Points(*H, *E);
+		else
+			G.Call(Base->FindFunctionByName(Methods[I]));
+	}
+	const auto Before = Mod::BlueprintIntegration::ReadAPIs(*B);
+	Mod::BlueprintIntegration::FExportIdentity BeforeMove, AfterMove;
+	const FString OriginalPath = B->GetPathName();
+	if (!Mod::BlueprintIntegration::ReadExportIdentity(*B, BeforeMove) ||
+	    !B->Rename(TEXT("BP_ContractProbe"), CreatePackage(TEXT("/Game/UMFTests/BP_ContractProbe")),
+	               REN_DontCreateRedirectors) ||
+	    !Mod::BlueprintIntegration::ReadExportIdentity(*B, AfterMove) ||
+	    !TestTrue(TEXT("Moving the authored asset preserves its published type identity"),
+	              B->GetPathName() != OriginalPath && AfterMove.TypeId == BeforeMove.TypeId &&
+	                  AfterMove.TypeId == TEXT("testsuite.blueprint.probe")))
+		return false;
+	if (Before.Num() != 4 || !X->APIs[0]->SetDisplayName(TEXT("RenamedEcho"), Error))
+		return false;
+	X->APIs[0]->PublicName = TEXT("Echo");
+	const auto After = Mod::BlueprintIntegration::ReadAPIs(*B);
+	if (!TestTrue(TEXT("Renaming the implementing function preserves its authored GUID"),
+	              After.Num() == 4 && Before[0].Guid == After[0].Guid && Before[0].Function != After[0].Function))
+		return false;
+	UModBlueprintExports::RefreshSearchIndex(B);
+	if (!Save(B))
+		return false;
+	auto* Child = Create(B->GeneratedClass, TEXT("BP_ContractChild"));
+	if (!Child)
+		return false;
+	auto* Graph = FBlueprintEditorUtils::CreateNewGraph(Child, TEXT("Evaluate"), UEdGraph::StaticClass(),
+	                                                    UEdGraphSchema_K2::StaticClass());
+	FBlueprintEditorUtils::AddFunctionGraph<UClass>(Child, Graph, false, Base);
+	FProbeGraph Override;
+	if (!Override.Setup(Graph, false))
+		return false;
+	Override.Output->DefaultValue = TEXT("91");
+	return Save(Child);
+}
+#endif

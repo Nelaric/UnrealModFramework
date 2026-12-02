@@ -4,6 +4,7 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -149,9 +150,20 @@ class SdkReleaseTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
+    @staticmethod
+    def successful_jobs():
+        needs = {job: {"result": "success"} for job in ci.JOBS}
+        plan = {"Editor": 2, "Game": 3}
+        needs["code-quality"]["outputs"] = {"test-plan": json.dumps(plan)}
+        for job, state in needs.items():
+            if (kind := job.split("-", 1)[0].title()) in plan:
+                total = plan[kind]
+                state["outputs"] = {"tests": json.dumps({"total": total, "passed": total, "failed": 0, "not_run": 0})}
+        return needs
+
     def test_aggregate_requires_authorization_and_each_job_result(self):
         candidate = {"engine": True, "commit": "a" * 40}
-        needs = {job: {"result": "success"} for job in ci.JOBS}
+        needs = self.successful_jobs()
         durations = dict.fromkeys(ci.JOBS.values(), 1.5)
         with (
             patch.dict(os.environ, CI_IDENTITY=json.dumps(candidate), ACTIONS_READ_TOKEN=""),
@@ -173,18 +185,62 @@ class ResultTests(unittest.TestCase):
                 self.assertEqual(ci.aggregate(), 1)
             verify.assert_not_called()
 
-            needs["native-tools"] = needs["game-linux-arm64"] = {"result": "success"}
+            needs["native-tools"] = {"result": "success"}
+            needs["game-linux-arm64"]["result"] = "success"
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)), patch.object(ci.time, "monotonic", side_effect=[3, 5]):
                 self.assertEqual(ci.aggregate(), 0)
             verify.assert_called_once_with(candidate)
             report_text = "\n".join(report.call_args.args[0])
             self.assertIn("**Overall Result** Success", report_text)
+            self.assertIn("| **All targets** | 26 | 26 | 0 | 0 | 0 |", report_text)
             self.assertIn("**Critical Path Excluding Queue Time** 5.00 seconds", report_text)
 
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
                 verify.side_effect = ValueError("Main has moved")
                 self.assertEqual(ci.aggregate(), 1)
             self.assertIn("Main has moved", "\n".join(report.call_args.args[0]))
+
+    def test_test_results_gate_success_even_if_every_job_reports_success(self):
+        for report, expected in (
+            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1}, "26 | 24 | 2 | 1 | 1"),
+            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0}, "26 | 23 | 3 | 0 | 3"),
+            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0}, "26 | 23 | 3 | 0 | 3"),
+            (None, "26 | 23 | 3 | 0 | 3"),
+        ):
+            needs = self.successful_jobs()
+            needs["game-linux-arm64"]["outputs"] = {} if report is None else {"tests": json.dumps(report)}
+            with (
+                self.subTest(report=report),
+                patch.dict(os.environ, NEEDS_JSON=json.dumps(needs), CI_IDENTITY='{"engine":true}', ACTIONS_READ_TOKEN=""),
+                patch.object(ci, "job_durations", return_value=({}, None)),
+                patch.object(ci, "verify_current_candidate") as verify,
+                patch.object(ci, "summary") as summary,
+            ):
+                self.assertEqual(ci.aggregate(), 1)
+                self.assertIn(f"| **All targets** | {expected} |", "\n".join(summary.call_args.args[0]))
+                verify.assert_not_called()
+
+    def test_unknown_plan_cannot_be_reported_as_an_empty_success(self):
+        needs = self.successful_jobs()
+        del needs["code-quality"]["outputs"]
+        issues = []
+        table = "\n".join(ci.test_summary(needs, issues))
+        self.assertTrue(issues)
+        self.assertIn("| Game / Linux ARM64 | ? | ? | ? | ? | ? |", table)
+        self.assertIn("| **All targets** | ? | ? | ? | ? | ? |", table)
+
+    def test_target_preserves_finished_cases_and_counts_an_absent_report_as_not_run(self):
+        with (
+            tempfile.TemporaryDirectory() as work,
+            patch.dict(os.environ, CI_TARGET="linux-arm64-game", CI_TEST_PLAN='{"Game":4}', RUNNER_TEMP=work),
+            patch.object(ci, "output") as output, patch.object(ci, "summary"),
+        ):
+            self.assertEqual(ci.report_tests(), 1)
+            self.assertEqual(json.loads(output.call_args.args[1]), {"total": 4, "passed": 0, "failed": 0, "not_run": 4})
+            partial = {"total": 4, "passed": 2, "failed": 1, "not_run": 1}
+            (Path(work) / "umf-test-counts.json").write_text(json.dumps(partial), encoding="utf-8")
+            self.assertEqual(ci.report_tests(), 1)
+            self.assertEqual(json.loads(output.call_args.args[1]), partial)
 
     def test_result_checks_the_live_candidate_once_and_rejects_a_moved_base(self):
         candidate = {

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "dependencies": [
+    {
+      "modId": "catalog",
+      "minimum": "1.0.0",
+      "before": "2.0.0"
+    }
+  ],
+  "content": [
+    {
+      "slot": "testsuite.classes",
+      "id": "base",
+      "action": "replace",
+      "priority": 10,
+      "asset": "/Overlay/BP_Replacement.BP_Replacement_C"
+    },
+    {
+      "slot": "testsuite.classes",
+      "id": "off",
+      "action": "disable",
+      "priority": 10
+    }
+  ]
+}

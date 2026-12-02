@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "content": [
+    {
+      "slot": "testsuite.classes",
+      "id": "new",
+      "action": "provide",
+      "priority": 10,
+      "asset": "/Catalog/BP_Provided.BP_Provided_C"
+    },
+    {
+      "slot": "testsuite.classes",
+      "id": "invalid",
+      "action": "provide",
+      "priority": 10,
+      "asset": "/Catalog/BP_Reject.BP_Reject_C"
+    }
+  ]
+}

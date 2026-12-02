@@ -8,5 +8,12 @@ public class IntegrationTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("Core");
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new[] { "CoreUObject", "Engine", "BlueprintGraph", "Infrastructure", "KismetCompiler", "UnrealEd" }
+			);
+			PrivateDependencyModuleNames.AddRange(new[] { "Common", "ModAPI", "ModLoader", "ExportMetadata" });
+		}
 	}
 }
