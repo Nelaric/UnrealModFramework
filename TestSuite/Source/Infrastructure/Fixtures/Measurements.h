@@ -4,7 +4,7 @@
 #include "Misc/AutomationTest.h"
 namespace Mod::Tests
 {
-/// Compare the same operation and input sequence. Alternate run order and check both accumulated results.
+/// Times UMF and baseline calls in alternating order and checks both sums.
 template <typename U, typename B>
 bool MeasurePair(FAutomationTestBase& T, const FString& Name, int32 N, U Umf, B Baseline, int64 Expected)
 {

@@ -91,7 +91,7 @@ struct FCandidates
 		return P;
 	}
 };
-/// Advance through the package watcher's regular game-thread ticks without re-entering CoreTicker.
+/// Waits for the package watcher on game-thread ticks without re-entry.
 class FWatchRemoval final : public IAutomationLatentCommand
 {
 public:
