@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IProjectManager.h"
 #include "Misc/MonitoredProcess.h"
@@ -147,22 +148,41 @@ FString FindPackagingDotnet(const FString& EngineDirectory)
 	const TCHAR* ExecutableName = TEXT("dotnet");
 	const TCHAR* Platform = TEXT("linux");
 #endif
-	const FString HostDirectory = FString::Printf(TEXT("/%s-%s/"), Platform, Native::GetHostArchitecture());
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("UE_USE_SYSTEM_DOTNET")) == TEXT("1"))
+	{
+		const FString Root = FPlatformMisc::GetEnvironmentVariable(TEXT("DOTNET_ROOT"));
+		const FString Candidate = FPaths::Combine(Root, ExecutableName);
+		if (Root.IsEmpty() || !FPaths::FileExists(Candidate))
+		{
+			UE_LOG(LogModProjectPackaging, Error, TEXT("UE_USE_SYSTEM_DOTNET=1 requires dotnet under DOTNET_ROOT."));
+			return {};
+		}
+		return FPaths::ConvertRelativePathToFull(Candidate);
+	}
+	const FString HostSuffix =
+	    FString::Printf(TEXT("/%s-%s/%s"), Platform, Native::GetHostArchitecture(), ExecutableName);
 	TArray<FString> DotnetPaths;
 	IFileManager::Get().FindFilesRecursive(DotnetPaths,
 	                                       *FPaths::Combine(EngineDirectory, TEXT("Binaries/ThirdParty/DotNet")),
 	                                       ExecutableName, true, false);
 	DotnetPaths.Sort();
 	FString Dotnet;
+	FString Fallback;
 	for (FString& Candidate : DotnetPaths)
 	{
 		FPaths::NormalizeFilename(Candidate);
-		if (Candidate.Contains(HostDirectory))
+		if (Candidate.EndsWith(HostSuffix))
 		{
 			Dotnet = FPaths::ConvertRelativePathToFull(Candidate);
 		}
+#if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
+		else if (Candidate.EndsWith(TEXT("/win-x64/dotnet.exe")))
+		{
+			Fallback = FPaths::ConvertRelativePathToFull(Candidate);
+		}
+#endif
 	}
-	return Dotnet;
+	return Dotnet.IsEmpty() ? Fallback : Dotnet;
 }
 
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline)

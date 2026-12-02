@@ -565,7 +565,8 @@ bool RunCook(const FModPackageRequest& Request, const FString& WorkDirectory, co
 	const FString Dotnet = FindPackagingDotnet(EngineDirectory);
 	if (Dotnet.IsEmpty() || !FPaths::FileExists(AutomationTool))
 	{
-		UE_LOG(LogModPackaging, Error, TEXT("The engine's bundled dotnet or AutomationTool.dll is missing."));
+		UE_LOG(LogModPackaging, Error, TEXT("Cannot start UAT. dotnet='%s', AutomationTool='%s'."), *Dotnet,
+		       *AutomationTool);
 		return false;
 	}
 	FString Arguments = FString::Printf(
@@ -576,6 +577,9 @@ bool RunCook(const FModPackageRequest& Request, const FString& WorkDirectory, co
 	    *AutomationTool, *ProjectFile, *Request.CookConfiguration, *Request.TargetPlatform, *PluginFile,
 	    *Request.BaseReleaseVersion, *Request.BaseReleaseDirectory, *FPaths::Combine(WorkDirectory, TEXT("Stage")),
 	    *FPaths::Combine(WorkDirectory, TEXT("Cooked"), Request.GetCookPlatform()));
+#if PLATFORM_MAC
+	Arguments += FString::Printf(TEXT(" -AdditionalCookerOptions=\"%s\""), MacHeadlessEditorArguments);
+#endif
 	const FString Architecture = Request.GetCookArchitecture();
 	if (!Architecture.IsEmpty())
 	{

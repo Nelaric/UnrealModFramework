@@ -202,10 +202,13 @@ bool FModPackageEditor::StartPackaging()
 		return false;
 	}
 	const FString LogFile = FPaths::Combine(WorkDirectory, TEXT("Editor.log"));
-	const FString Arguments =
+	FString Arguments =
 	    FString::Printf(TEXT("\"%s\" -run=ModPackage -Request=\"%s\" -abslog=\"%s\" ")
 	                        TEXT("-unattended -nosplash -NullRHI -UTF8Output -stdout -FullStdOutLogOutput"),
 	                    *FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), *RequestFile, *LogFile);
+#if PLATFORM_MAC
+	Arguments += FString::Printf(TEXT(" %s"), MacHeadlessEditorArguments);
+#endif
 	Process = FPlatformProcess::CreateProc(*FUnrealEdMisc::Get().GetExecutableForCommandlets(), *Arguments, false, true,
 	                                       true, nullptr, 0, *FPaths::ProjectDir(), WritePipe, nullptr, WritePipe);
 	if (!Process.IsValid())

@@ -47,7 +47,8 @@ public class ExportMetadata : ModuleRules
 			throw new BuildException("-MhtBootstrap requires a Development Editor target.");
 		}
 		target.ProjectDefinitions.Add("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
-		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (bootstrap || IsEditorRefresh() ? "1" : "0"));
+		bool deferBindings = bootstrap || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
+		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (deferBindings ? "1" : "0"));
 		const string moduleArgument = "-ModExportModules=";
 		string selected = Environment
 			.GetCommandLineArgs()

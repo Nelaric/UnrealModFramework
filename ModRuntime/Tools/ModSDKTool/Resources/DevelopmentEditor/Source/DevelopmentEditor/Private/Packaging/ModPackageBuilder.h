@@ -9,6 +9,10 @@ class UModPackagingSettings;
 
 namespace Mod::Editor
 {
+#if PLATFORM_MAC
+inline constexpr TCHAR MacHeadlessEditorArguments[] = TEXT("-skipminspeccheck -buildmachine -notracethreading");
+#endif
+
 /// Inputs for one build.
 struct FModPackageRequest
 {

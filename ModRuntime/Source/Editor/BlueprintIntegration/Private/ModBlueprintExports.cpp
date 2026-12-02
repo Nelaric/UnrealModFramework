@@ -518,7 +518,11 @@ void UModBlueprintExports::RefreshSearchIndex(UBlueprint* Blueprint)
 	{
 		return;
 	}
-	FBlueprintActionDatabase::Get().RefreshAssetActions(Blueprint);
+	// A newly opened action database indexes all loaded Blueprints during initialization.
+	if (FBlueprintActionDatabase* Actions = FBlueprintActionDatabase::TryGet())
+	{
+		Actions->RefreshAssetActions(Blueprint);
+	}
 	if (Blueprint->IsAsset() && !Blueprint->bBeingCompiled && !Blueprint->bIsRegeneratingOnLoad)
 	{
 		FFindInBlueprintSearchManager::Get().AddOrUpdateBlueprintSearchMetadata(

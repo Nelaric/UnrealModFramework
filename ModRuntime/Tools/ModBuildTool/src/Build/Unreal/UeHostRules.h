@@ -9,8 +9,8 @@ namespace Mod::BuildTool
 class UeHostRules
 {
 public:
-	/// Prepares the module dependencies before UBT evaluates rules.
-	static void Prepare(const std::filesystem::path& Project);
+	/// Prepares module dependencies and reports whether any module declares native exports.
+	static bool Prepare(const std::filesystem::path& Project);
 	/// Reports whether the project requires managed export generation and Hook compilation.
 	static bool RequiresManagedBuild(const std::filesystem::path& Project);
 	/// Rejects a direct UBT build that would omit host generation or Hook substitution.

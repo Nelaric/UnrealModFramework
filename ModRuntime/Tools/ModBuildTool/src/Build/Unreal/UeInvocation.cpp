@@ -4,6 +4,7 @@
 #include "Common/Files/Path.h"
 #include "Common/Process/Process.h"
 #include "Common/Process/UnrealDotnet.h"
+#include "Common/Process/UnrealHost.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
 
@@ -35,33 +36,22 @@ fs::path UeInvocation::Dotnet(const fs::path& Engine, const std::map<std::string
 	return UnrealDotnet::Find(Engine, Environment);
 }
 
-fs::path UeInvocation::Editor(const fs::path& Engine, const UeHookTarget& Target)
+fs::path UeInvocation::Editor(const fs::path& Engine)
 {
 #if defined(_WIN32)
-	constexpr std::string_view Host = "Win64";
 	constexpr std::string_view Name = "UnrealEditor-Cmd.exe";
 #elif defined(__APPLE__)
-	constexpr std::string_view Host = "Mac";
 	constexpr std::string_view Name = "UnrealEditor.app/Contents/MacOS/UnrealEditor";
 #else
-	constexpr std::string_view Host = "Linux";
 	constexpr std::string_view Name = "UnrealEditor";
 #endif
-#if defined(_M_ARM64) || defined(__aarch64__)
-	constexpr std::string_view Architecture = "arm64";
-#else
-	constexpr std::string_view Architecture = "x64";
-#endif
-	if (Target.Platform != Host || Target.Architecture != Architecture || Target.Configuration != "Development")
+	const auto EditorPath = Engine / "Binaries" / Tools::UnrealHost::Platform / Name;
+	if (!fs::is_regular_file(Path::FileSystemPath(EditorPath)))
 	{
-		throw std::runtime_error("Metadata export requires a native Development Editor.");
+		throw std::runtime_error("Metadata export requires " + Path::PathToUtf8(EditorPath) +
+		                         ". For a Game-only SDK, use build-ue-target with a bundle from prepare-metadata.");
 	}
-	const auto Path = Engine / "Binaries" / Host / Name;
-	if (!fs::is_regular_file(Path))
-	{
-		throw std::runtime_error("The selected Editor SDK does not provide " + std::string(Name) + ".");
-	}
-	return Path;
+	return EditorPath;
 }
 
 fs::path UeInvocation::Receipt(const fs::path& Project, const UeHookTarget& Target)

@@ -202,9 +202,9 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 		Build.State["hostUpdates"] = 1;
 		Build.Stage("UpdatingHost");
 		const BuildLock Host(Build.Target.Project.parent_path() / "Intermediate/ModTools/HostProject");
-		UeHostRules::Prepare(Build.Target.Project);
+		const bool bHasNativeExports = UeHostRules::Prepare(Build.Target.Project);
 		EditorBuildState::Capture(Build.Target);
-		UeHookBuild::RefreshEditor(Build.Target);
+		UeHookBuild::RefreshEditor(Build.Target, bHasNativeExports);
 		EditorBuildState::Record(Build.Target);
 	}
 	const auto Updated = EditorBuildState::Validate(Build.Target);
