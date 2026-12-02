@@ -2,36 +2,48 @@
 
 # TestSuite 测试 Mod
 
-`Source/ModA`、`Source/ModB` 和 `Source/ModC` 是独立的原生扩展工程。它们包含真实生成的 `UnitTests.modextensionsabi.h`，使用同一个 `UMF_RegisterExtensionsV1` 接口。CMake 从作者提供的 SDK 目录查找头文件，构建输出供正式 Mod 打包工具使用。
+Game 用例通过统一夹具提供器按 Mod 名称取得包。生命周期、依赖、权限、API、Hook、Event、Service、内容与 World Patch 用例使用公开加载接口并检查行为。它们无需了解目标矩阵、归档布局、签名或缓存命名。
 
-| 工程 | 当前代码 | 包加载验收 |
-| --- | --- | --- |
-| ModA | Pre 处理器把收到的增量增加 10 | 将输入 10 改为 20，宿主 Actor 从 100 变为 120，原函数执行一次。 |
-| ModB | 订阅值变化 Event，记录各原生会话的回调、计数、载荷和关闭顺序 | 两个 World 依次发布 11、22、33。第一个 World 关闭后，只有第二个收到 44，两个订阅分别关闭一次。 |
-| ModC | Post 回调返回明确的回调失败 | 未获授权时拒绝注册。授权后错误传播到调用方，并保留原函数已提交的结果。 |
-
-`Packages` 保存通过正式工具制作的目标平台 `.mod`。制作前确定本次宿主使用的 UE 版本、平台、架构、Pak 基础发布和契约。通过作者工具 Cook 并打包，保存实际的 Cook Receipt、基础 Asset Registry 和扩展清单。生成库只在与宿主使用同一份契约时可用于该组测试。
-
-完整验收在具备实际挂载条件时，通过 ModLoader 发现和加载包，检查重复加载、依赖和注册。多 Mod 用例再检查 API、Hook、Event 和服务的实际业务结果及卸载后的旧引用。内容组需要合法的 Cooked 资产，覆盖提供、替换、禁用、优先级和回退。Patch 组还需要宿主登记 Actor、组件和数据锚点，观察应用、撤销和再次激活。归档负向用例使用匹配包的临时副本，并核对指定阶段的错误。
-
-Game 入口按脚本发现各项用例。每个包场景使用独立的 Game 进程、测试目录和用户目录。输入目录为 `Packages/<UBT 平台>/<架构>/`，例如 `Packages/Win64/x64/`。
-
-- `Stage/` 保存同一 UE 版本和目标的完整 Development Pak 发布，保留可执行文件旁的 `ModRuntimeRelease.json`。运行器复制暂存目录，并用本次生成宿主的 UBT 回执指向的单体可执行文件启动测试。发布中的原件不会被修改。
-- `AssetRegistry.bin` 来自该基础发布，其 SHA-256 必须与发布记录一致。`Mods/ModA.mod`、`Mods/ModB.mod`、`Mods/ModC.mod` 分别使用 ID `moda`、`modb`、`modc`，声明对应 Hook 或 Event 的生成签名。
-- ModA 需要 ChangeValue 的基础和 ModifyInputs 授权。ModC 的测试包声明 ChangeValue 契约，并把基础授权留给 World 注册阶段检查。用例分别传入空授权和所需授权，核对原生入口观察到的拒绝与成功。
-
-### 生命周期、内容和 Patch 的输入
-
-下表中的工程位于 `TestMods/Source`。每个工程提供内容插件描述文件和正式打包器的 `Extensions.json` 输入。版本均为 `1.0.0`，Mod ID 是插件名的小写形式。
-
-| 包 | 测试使用的行为 |
+| 夹具 | 运行时行为 |
 | --- | --- |
-| Provider、Consumer | 两个独立包的生命周期蓝图继承 `UModTestPackageInstance`。Provider 注册分数服务，Consumer 在 Bind 时获取令牌。游戏就绪后调用该服务，服务 Actor 从 100 变为 113。另一次宿主 API 调用将独立的宿主 Actor 改为 107。 |
-| Catalog、Overlay、Rival | 提供、替换或禁用逻辑内容。同优先级冲突需要宿主选择胜者。宿主拒绝可选的 BP_Reject 资产后返回默认 Actor 类。 |
-| Patch | 在同一个宿主锚点生成 Actor、挂接组件并提供值为 37 的数据资产。卸下和重新登记锚点后核对归属和激活代次。 |
-| DependentPatch | 所需的后继关系指向未声明的 Patch，World 准备应给出具体的依赖错误。 |
-| BrokenPatch | 第二个 Actor 的类型无法履行声明的服务。用例比对真实 Actor 的创建和销毁记录，并检查失败后已清理两次生成的效果。 |
+| ModA | Pre Hook 修改输入，宿主 Actor 从 100 变为 120，原函数执行一次。 |
+| ModB | 两个 World 独立接收 Event，停止第一个 World 后，只有第二个 World 接收后续事件。验证两个会话各关闭一次。 |
+| ModC | 验证 Hook 权限拒绝、授予后成功注册、Post 错误传播以及原函数提交保留。 |
+| Provider、Consumer | 加载生命周期蓝图，按照依赖次序注册及绑定服务。验证服务 Actor 从 100 变为 113，独立宿主 API 接收者变为 107。 |
+| Catalog、Overlay、Rival | 提供、替换和禁用逻辑内容。测试优先级、冲突处理和回退。 |
+| Patch、DependentPatch、BrokenPatch | 验证 Actor、组件和数据 Patch 的应用、撤销、重激活、依赖拒绝与失败回滚。 |
+| ContentOnly | 纯内容数据资产。检查 Pak 和 IoStore 的发布，IoStore Game 实际加载资产。 |
 
-在安装了本次 TestSuite 宿主模块和对应开发 SDK 的独立作者工程中，将表中八个内容插件和 ModA、ModB、ModC 放入 `Plugins`。启用 UE 的 Python 编辑器支持，在空的夹具内容目录运行 `TestMods/Source/AuthorAssets.py`，生成并保存蓝图、组件和数据资产。用官方 `ModPackage` 命令或开发编辑器对每个插件分别 Cook 和打包，选择该插件的 `Extensions.json` 和本次 SDK 的 `SdkContract.json`。ModA、ModB、ModC 另传入从相应 CMake 工程构建的原生扩展库。打包器据此填写实际签名。将生成的 `Provider.mod` 等包放在相应平台的 `Mods/` 下。
+## 真实发布输入
 
-归档负向用例从匹配发布的 `ModA.mod` 复制输入，只更改当前场景所需的字段或载荷。缓存故障在独立用户目录构造。卸载用例监视私有 Game 发布中的 `Mods/`，不会删除原始夹具。缺少 Cooked 发布或某个包时，仅依赖该输入的用例计为未运行，并计入错误。仓库本身不包含这些 Cooked 产物。
+使用生产 [发行、打包与加载流程](../../Docs/ModPackaging.zh-CN.md) 部署 TestSuite 测试发行。对每个后端，从本次候选源码生成匹配的宿主 SDK，并使用 Worker 的 prepare 在授权节点构建 Development Game 和基础 Cook。发布服务使用单独的测试签名身份。原生夹具使用 Pak，纯内容夹具也在 IoStore 上发布和验证。
+
+使用下列目录作为测试输入。默认根为 TestSuite/TestMods/Packages，也可通过 UMF_TEST_PACKAGING_ROOT 指向同一批发行的目录。CI 和本地均使用 RunEditorTest.py 与 RunGameTest.py。
+
+~~~text
+<release root>/
+  Pak/                              # IoStore 使用相同的目录
+    Author/
+      TestSuite.uproject
+      Binaries/...
+      Plugins/...
+    Hosts/<UBT 平台>/<架构>/
+      Stage/...
+      AssetRegistry.bin
+    Mods/<夹具名>-1.0.0.mod
+~~~
+
+- Author 为当前发布的标准作者项目，包含已构建的 Editor 宿主测试类型和发布的两个 SDK 插件。使用独立的干净作者机器提供该项目和匹配的 UE Editor、系统 OpenSSH 与服务访问身份。不要在模板中安装测试 Mod 插件或预生成的资产。夹具提供器复制工程，安装源码夹具并运行 AuthorAssets.py，随后把一次打包任务交给正式 ModPackage Commandlet。ModA、ModB、ModC 仅带 Native 目录中的源码，由发行节点编译。
+- Hosts 中的 Stage 保留 Worker 生成的可运行 Game、Cook 产物和 ModRuntimeRelease.json。AssetRegistry.bin 来自同一基础发行。测试检查 Game 的真实二进制架构、发行字段和 Registry 摘要，启动这个发行自带的可执行文件。Mac 保持应用包和可执行文件关联，缓存及安装目录放在测试进程的私有用户目录。
+- Mods 是可选的实物缓存。每个 Mod 使用同一个完整签名包，文件名不带平台或架构。同名 JSON 记录源夹具和整包的摘要，复用前核对二者。缺少包时，提供器按需调用作者入口。每个测试运行共享成功完成的发布物，失败准备被记录并只影响依赖它的用例。可选的 UMF_TEST_PACKAGING_RESULTS 将已核对的真实产物置于同样的后端和 Mods 路径，供相应目标机复用。已有同名文件时要求全包摘要一致。
+- 为 Win64 x64、Win64 arm64、Linux x64、LinuxArm64 arm64、Mac x64 和 Mac arm64 分发同一 Pak 包及同一 IoStore 包。分别执行各自架构的 Game 测试。比较真实加载用例记录的包 SHA-256。仅当同一发布的六个原生宿主均完成实际加载及行为检查时，记录为全平台端到端通过。
+
+## 用例分层
+
+- Common 中的 Packaging 用例使用受控工作节点和独立临时签名身份，执行生产提交、服务聚合、工具链发现及工作节点输入校验。覆盖完整矩阵、各目标缺失、混合发行、错误归档条目、目标构建失败、传输中断和重试。受控节点返回小型字节夹具，不运行 UE Cook 或编译。
+- Editor 中的 Packaging 用例在无目标工具链的作者环境执行真实的一次打包，从服务接收新的完整包，检查全部目标、发行身份、包签名及各原生输出的格式、架构和导出入口。普通缓存不参与这些用例。
+- Game 中的 Packaging 用例将真实包交给当前 Game，验证实际 Hook 或资产加载、仅提取宿主产物和有效缓存复用。Reliability 的 Packages 用例从真实正向包生成范围明确的异常变体。变体只在私有 Game 副本中受信，使用临时测试密钥重签。它们断言具体 ELoadError 和诊断、检查失败状态，再加载正向包验证恢复。
+- 失效的单目标 Cook Receipt 和手工 CMake 构建流程已移除。归档版本拒绝用例使用不受支持的版本字段。Mod 的扩展清单版本独立于归档版本。
+- 环境缺少真实作者发行、匹配 Game Stage 或必要工具时，由现有调度器报告未运行并计入错误。逻辑用例通过、签名通过或单目标构建成功分别记录，均不作为其他目标实际运行的证明。
+
+替换打包机制时，更新 PackagingInputs 提供器、PackagingV5、PackagingServiceCases、PackagingWorkerCases、PackagingAuthorCases、PackagingArchiveCases 及相关实现用例。通用用例继续通过同一夹具和 UE Automation 执行接口观察公开行为。

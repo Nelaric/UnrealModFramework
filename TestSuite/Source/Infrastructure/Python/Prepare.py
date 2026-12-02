@@ -4,7 +4,7 @@
 import os
 
 from Source.Infrastructure.Python.Automation import run_automation
-from Source.Infrastructure.Python.Packaged import stage_game
+from Source.Infrastructure.Python.PackagingInputs import prepare_author, prepare_mod, stage_game
 from Source.Infrastructure.Python.TestContext import TestContext
 
 
@@ -20,7 +20,17 @@ if __name__ == "__main__":
         run_automation(context, context.built_host() / context.project.name, "Host",
                        {**os.environ, "UMF_TEST_ACTIVE_MODULES": str(context.run_dir / "Automation-Host/ActiveModules.txt")})
     elif stage == "PackagedGame":
-        stage_game(context)
+        stage_game(context, "Pak")
+    elif stage == "IoStoreGame":
+        stage_game(context, "IoStore")
+    elif stage == "ArchiveGame":
+        from Source.Infrastructure.Python.PackagingArchiveCases import prepare_archive_game
+        prepare_archive_game(context)
+    elif stage.startswith("Author-"):
+        prepare_author(context, stage.removeprefix("Author-"))
+    elif stage.startswith(("ModFixture-", "FreshFixture-")):
+        kind, backend, name = stage.split("-", 2)
+        prepare_mod(context, backend, name, fresh=kind == "FreshFixture")
     elif stage == "BlueprintHost":
         from Source.Infrastructure.Python.BlueprintCases import prepare_blueprint
         prepare_blueprint(context)

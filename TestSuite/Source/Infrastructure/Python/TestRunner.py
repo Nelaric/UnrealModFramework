@@ -25,6 +25,7 @@ TEST_MODULES = (
 GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved", "__pycache__"}
 TIMEOUT_SECONDS = 300
 STAGE_TIMEOUTS = {"HostBuild": 1200, "RuntimeAutomation": 600, "HostAutomation": 600, "PackagedGame": 600,
+                  "IoStoreGame": 600, "ArchiveGame": 900, "Author-Pak": 900, "Author-IoStore": 900,
                   "BlueprintHost": 1800, "BlueprintAutomation": 600, "IncrementalHost": 1800, "SDKEditor": 1200}
 DIAGNOSTIC_BYTES = 8192
 SEPARATOR = "-" * 64
@@ -250,7 +251,10 @@ def run_with_preparation(script, environment, timeout=TIMEOUT_SECONDS, ancestors
 def prepare(stage, environment, ancestors):
     run_dir = Path(environment["_UMF_TEST_RUN"])
     script = Path(environment["UMF_TESTSUITE_ROOT"]) / "Source/Infrastructure/Python/Prepare.py"
-    timeout = STAGE_TIMEOUTS[stage]
+    if stage.startswith(("ModFixture-", "FreshFixture-")):
+        timeout = 18_300  # One multi-target request, plus local result and signature verification.
+    else:
+        timeout = STAGE_TIMEOUTS[stage]
     print(f"Preparing {stage} (limit {timeout}s)", flush=True)
     elapsed = 0.0
     try:
@@ -268,7 +272,7 @@ def prepare(stage, environment, ancestors):
         if stage in logs and (log := run_dir / logs[stage]).is_file():
             with log.open("rb") as stream:
                 print(diagnostic(stream))
-    (run_dir / f"{stage}.{'failed' if reason else 'ready'}").touch()
+    (run_dir / f"{stage}.{'failed' if reason else 'ready'}").write_text(reason, encoding="utf-8")
 
 
 def record_counts(counts, environment):

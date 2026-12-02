@@ -1,6 +1,4 @@
 # Copyright (c) 2026 Nelaric Contributors
-from Source.Infrastructure.Python.PackageCases import expect_scenario
+from Source.Infrastructure.Python.PackagingArchiveCases import expect_archive_case
 
-
-if __name__ == "__main__":
-    expect_scenario(__file__, ["ModA"])
+expect_archive_case(__file__)
