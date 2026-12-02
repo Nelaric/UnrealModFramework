@@ -72,7 +72,8 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
     args.append(str(source))
     if msvc:
         response = source.with_suffix(".rsp")
-        response.write_text("\n".join(subprocess.list2cmdline([a]) for a in args), encoding="utf-8")
+        # MSVC requires a split flag such as /I and its value to share a response-file line.
+        response.write_text(subprocess.list2cmdline(args) + "\n", encoding="utf-8")
         args = ["@" + str(response)]
     return run([argv[0], *args], cwd=entry["directory"])
 
