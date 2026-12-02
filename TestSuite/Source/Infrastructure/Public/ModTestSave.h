@@ -1,4 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModTestSave.h */
 #pragma once
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
@@ -13,20 +14,29 @@
 
 namespace Mod::Tests
 {
+/// Owns a temporary save path and removes its file on destruction.
 struct FTestSaveFile
 {
+	/// Unique save path under the project's Saved directory.
 	FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("TestSuiteSave-"), TEXT(".sav"));
 
+	/// Removes the save file if the test created it.
 	~FTestSaveFile()
 	{
 		IFileManager::Get().Delete(*Path);
 	}
 
+	/// Chooses a temporary path for a save test.
 	FTestSaveFile() = default;
+
+	/// Prevents two fixtures from owning the same temporary save path.
 	FTestSaveFile(const FTestSaveFile&) = delete;
+
+	/// Disallows assigning ownership of another fixture's save path.
 	FTestSaveFile& operator=(const FTestSaveFile&) = delete;
 };
 
+/// Creates a snapshot with fixed game data and compatibility identifiers.
 inline Extension::FModSaveSnapshot SaveSnapshot()
 {
 	Extension::FModSaveSnapshot Snapshot;
@@ -36,6 +46,7 @@ inline Extension::FModSaveSnapshot SaveSnapshot()
 	return Snapshot;
 }
 
+/// Creates a read policy matching the snapshot's compatibility identifiers.
 inline Extension::FModSavePolicy SavePolicy(const Extension::FModSaveSnapshot& Snapshot)
 {
 	Extension::FModSavePolicy Policy;
@@ -45,6 +56,7 @@ inline Extension::FModSavePolicy SavePolicy(const Extension::FModSaveSnapshot& S
 	return Policy;
 }
 
+/// Creates a mod record with fixed digests and a versioned data block.
 inline Extension::FModSaveRecord SaveRecord()
 {
 	Extension::FModSaveRecord Record;
@@ -56,6 +68,12 @@ inline Extension::FModSaveRecord SaveRecord()
 	return Record;
 }
 
+/** @brief Prepares the World's extension subsystem with no enabled mods.
+ * @param Test Receives an error if the subsystem cannot be prepared.
+ * @param World Fixture that owns the target World.
+ * @param Policy Preparation policy whose enabled package set is emptied.
+ * @return The ready subsystem or nullptr if setup fails.
+ */
 inline UModExtensionSubsystem* ReadyExtensions(FAutomationTestBase& Test, FTestWorld& World,
                                                Extension::FWorldPolicy Policy = {})
 {
