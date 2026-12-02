@@ -40,7 +40,7 @@ public:
 	COMMON_API int32 ChangeValue(int32 Delta);
 
 	MOD_EXPORT_HOOK(NoOn, NoPost, NoPre)
-	int32 UnobservedChange(int32 Delta);
+	COMMON_API int32 UnobservedChange(int32 Delta);
 
 	MOD_EXPORT_EVENT(HostEndpoint = ChangedEndpoint)
 	COMMON_API void ValueChanged(int32 Value);

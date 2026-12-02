@@ -1,5 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-#if !MOD_API_BOOTSTRAP && __has_include("UnitTests.modextensionsabi.h")
+#if !MOD_API_BOOTSTRAP
 
 #include "UnitTests.modextensionsabi.h"
 

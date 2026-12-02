@@ -194,7 +194,18 @@ bool FFunctionalAPIBusinessErrorTest::RunTest(const FString&)
 	TestEqual(TEXT("Positive input succeeds"),
 	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, 12, &Output), MOD_ERROR_NONE);
 	TestEqual(TEXT("Native output value"), Output, 112);
-	return TestEqual(TEXT("Actual committed Actor state"), Fixture.Actor->GetValue(), 112);
+	TestEqual(TEXT("Actual committed Actor state"), Fixture.Actor->GetValue(), 112);
+	auto Bound = Fixture.View();
+	if (!ExpectError(*this, TEXT("Bind actor for the success control"), Bound, API::EError::None) ||
+	    !ExpectError(*this, TEXT("Start below zero"), Bound.GetValue().ResetValue(-2), API::EError::None))
+	{
+		return false;
+	}
+	Output = 111;
+	TestEqual(TEXT("A successful calculation may also return minus one"),
+	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, 1, &Output), MOD_ERROR_NONE);
+	TestEqual(TEXT("Successful signed output is preserved"), Output, -1);
+	return TestEqual(TEXT("Successful change was committed"), Fixture.Actor->GetValue(), -1);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctionalAPIObjectParameterTest,
@@ -220,12 +231,21 @@ bool FFunctionalAPIObjectParameterTest::RunTest(const FString&)
 		return false;
 	}
 	Other->DispatchBeginPlay();
+	if (!ExpectError(*this, TEXT("Give the receiver a different value"), View.ResetValue(37), API::EError::None))
+	{
+		return false;
+	}
 	int32 Value = 0;
 	if (!Take(*this, TEXT("Use a real UObject argument"), View.ReadOther(Other), Value))
 	{
 		return false;
 	}
 	TestEqual(TEXT("The business method read the second object"), Value, 100);
+	if (!Take(*this, TEXT("Change the argument to the receiver"), View.ReadOther(Fixture.Actor), Value))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The business method follows the supplied object"), Value, 37);
 	FTestWorld Unrelated;
 	const auto* Foreign = Unrelated.Get().SpawnActor<AModTestActor>();
 	if (!TestNotNull(TEXT("Actor in another World"), Foreign))
@@ -265,6 +285,9 @@ bool FFunctionalAPIObjectReturnTest::RunTest(const FString&)
 	}
 	TestEqual(TEXT("Returned view reads actual business result"), Value, 104);
 	Fixture.Provider.Reset();
+	ExpectError(*this, TEXT("Direct view expires when the provider is revoked"), View.GetValue(),
+	            API::EError::BindingExpired);
+	TestEqual(TEXT("Provider revocation leaves the Actor alive"), Fixture.Actor->GetValue(), 104);
 	return ExpectError(*this, TEXT("Returned view expires with its provider"), Returned.GetValue().GetValue(),
 	                   API::EError::BindingExpired);
 }

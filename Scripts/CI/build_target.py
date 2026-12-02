@@ -92,6 +92,7 @@ class TestSuiteBuild:
 
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
+        self.environment["_UMF_TEST_REPORT"] = str(self.work.parent / "umf-test-counts.json")
         subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
 
     def receipt(self):
@@ -210,12 +211,13 @@ class Target:
             and arch == native.get(platform.machine().lower()) and arch == os.environ["RUNNER_ARCH"].lower(),
             "Runner OS, label or process architecture differs from the native target",
         )
+        output("verified", "true")
+        output("target-type", self.target_type)
         release = resolve_sdk_release(self.release_tag, os.environ.get("GH_TOKEN", ""))
         self.work.mkdir()
         write_json(self.release_record, release)
         print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
         output("installer-ref", f"refs/tags/{self.release_tag}")
-        output("target-type", self.target_type)
 
     def installer_target(self):
         sys.path.insert(0, str(self.installer / "Scripts"))
@@ -292,8 +294,10 @@ class Target:
         environment.update(DOTNET_ROOT=str(dotnet.parent), UE_USE_SYSTEM_DOTNET="1")
         write_json(self.work / "toolchain-env.json", environment)
 
-    def environment(self):
-        environment = {**os.environ, **json_object(self.work / "toolchain-env.json")}
+    def environment(self, for_tests=False):
+        path = self.work / "toolchain-env.json"
+        toolchain = {} if for_tests and os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success" else json_object(path)
+        environment = {**os.environ, **toolchain}
         for token in ("GH_TOKEN", "GITHUB_TOKEN", "PUBLIC_READ_TOKEN", "SDK_TOKEN"):
             environment.pop(token, None)
         return environment
@@ -315,7 +319,7 @@ class Target:
             steps[name]()
             return
         build = TestSuiteBuild(self.source, self.sdk, self.work, self.ubt_platform, self.architecture,
-                               self.target_type, self.environment())
+                               self.target_type, self.environment(for_tests=name == "test"))
         {"build": build.build, "verify": build.verify, "test": build.test}[name]()
 
 

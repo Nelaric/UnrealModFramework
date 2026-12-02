@@ -7,12 +7,12 @@ public class FunctionalTests : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.Add("Core");
+		PrivateDependencyModuleNames.AddRange(
+			new[] { "Core", "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common" }
+		);
 		if (Target.Type == TargetType.Editor)
 		{
-			PrivateDependencyModuleNames.AddRange(
-				new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common", "ExportMetadata" }
-			);
+			PrivateDependencyModuleNames.Add("ExportMetadata");
 		}
 	}
 }

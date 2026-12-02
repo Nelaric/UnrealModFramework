@@ -14,6 +14,7 @@ def sha256(path):
 
 
 def verify_exporter(context, project):
+    context.require_base_build(project)
     directory = project / "Intermediate/Build" / context.platform
     manifests = list(directory.rglob(f"{context.target}.uhtmanifest"))
     require(len(manifests) == 1, f"Expected one UHT manifest for {context.target} under {directory}: {manifests}")
@@ -42,6 +43,7 @@ def require_binary(context, binary, kind):
 
 
 def module_outputs(context, project, module):
+    context.require_base_build(project)
     directory = project / "Intermediate/Build" / context.platform
     editor = context.target_type == "Editor"
     return [path for path in directory.rglob(module) if path.is_dir() and
@@ -67,12 +69,14 @@ def editor_modules(context):
 class HostArtifacts:
     def __init__(self):
         self.context = TestContext()
-        self.project = self.context.prepare_host()
+        self.project = self.context.run_dir / "Host"
         parent = self.project / "Intermediate/ModTools/ModHeaderTool"
         self.output = parent / "Generated" / self.context.variant
         self.host_target = parent / "HostTargets" / self.context.variant
         manifest = self.output / f"{self.context.project.stem}.generated-artifacts.json"
-        require(manifest.is_file(), self.context.host_failure())
+        if not manifest.is_file():
+            self.context.require_stage("HostBuild")
+            raise AssertionError(f"The completed host build did not publish {manifest}")
         self.manifest = read_json(manifest)
         expect_equal(self.manifest["format"], "UMF.GeneratedArtifacts", "Actual MHT generation manifest")
         expect_equal(self.manifest["status"], "Complete", "Completed MHT generation")

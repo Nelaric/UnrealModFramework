@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from ModRuntime.Tools.verify_macho_hooks import verify_target
+from CI.native_cases import run_cases
 from test_metadata_bundle import ENGINE_COMMIT, SOURCE_COMMIT, digest, encoded, variant
 
 EXPORT_HEADERS = ROOT / "ModRuntime/Source/Runtime/ExportMetadata/Public"
@@ -1043,14 +1044,22 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="umf hook targets ") as directory:
-        verify_module_selection(Path(directory) / "discovery", args.mht, args.mbt)
-        verify_empty_host_finalization(Path(directory) / "empty", args.mbt)
-        verify_direct_host_finalization(Path(directory) / "host", args)
-        args.engine = prepare_fake_ubt(Path(directory))
-        verify_long_project_path(Path(directory), args)
-        verify_msvc_source_analysis(Path(directory) / "msvc-source-analysis", args)
-        verify_cross_file_exceptions(Path(directory) / "clang-source-analysis", args)
-        verify_arm64_source_analysis(Path(directory) / "arm64-source-analysis", args)
+        root = Path(directory)
+
+        def with_ubt(function, *arguments):
+            if not hasattr(args, "engine"):
+                args.engine = prepare_fake_ubt(root)
+            return function(*arguments)
+
+        cases = [
+            ("Module selection", verify_module_selection, root / "discovery", args.mht, args.mbt),
+            ("Empty host finalization", verify_empty_host_finalization, root / "empty", args.mbt),
+            ("Direct host finalization", verify_direct_host_finalization, root / "host", args),
+            ("Long project path", with_ubt, verify_long_project_path, root, args),
+            ("MSVC source analysis", verify_msvc_source_analysis, root / "msvc-source-analysis", args),
+            ("Cross-file exceptions", verify_cross_file_exceptions, root / "clang-source-analysis", args),
+            ("ARM64 source analysis", verify_arm64_source_analysis, root / "arm64-source-analysis", args),
+        ]
         for target in (
             ("Win64", "x64", "x86_64-pc-windows-msvc"),
             ("Win64", "arm64", "aarch64-pc-windows-msvc"),
@@ -1067,6 +1076,8 @@ if __name__ == "__main__":
             ("Android", "arm64", "aarch64-linux-android26"),
             ("Android", "x64", "x86_64-linux-android26"),
         ):
-            verify(Path(directory) / target[0] / target[1], args, *target)
+            cases.append((f"{target[0]} {target[1]}", with_ubt, verify, root / target[0] / target[1], args, *target))
         if args.arm64ec_runtime:
-            verify(Path(directory) / "Win64/arm64ec", args, "Win64", "arm64ec", "arm64ec-pc-windows-msvc")
+            cases.append(("Win64 arm64ec", with_ubt, verify, root / "Win64/arm64ec", args,
+                          "Win64", "arm64ec", "arm64ec-pc-windows-msvc"))
+        run_cases(cases)

@@ -12,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from development import CONTROL, api, json_object, require, validate_live_pr
+from development import CONTROL, api, json_object, output, require, validate_live_pr
 
 SOURCE = Path.cwd()
 STYLE = {
@@ -85,6 +85,22 @@ def validate_python():
     print(f"Validated Python syntax in {checked} source files.")
 
 
+def plan_tests():
+    suite = SOURCE / "TestSuite"
+    sys.path.insert(0, str(suite))
+    from Source.Infrastructure.Python.TestRunner import discover_tests
+
+    plan = {}
+    problems = []
+    for kind in ("Game", "Editor"):
+        try:
+            plan[kind] = len(discover_tests(suite, kind))
+        except (OSError, ValueError, RuntimeError) as error:
+            problems.append(f"{kind}: {error}")
+    output("tests", json.dumps(plan))
+    require(not problems, "\n".join(problems))
+
+
 def validate_testsuite():
     suite = SOURCE / "TestSuite"
     sys.path.insert(0, str(suite))
@@ -119,7 +135,8 @@ def validate_testsuite():
             entry = empty / f"Run{target}Test.py"
             shutil.copyfile(suite / entry.name, entry)
             result = subprocess.run([sys.executable, entry], cwd=SOURCE, capture_output=True, text=True, timeout=10)
-            expected = f"{SEPARATOR}\n{target} TestSuite: Total: 0\n{SEPARATOR}\n"
+            expected = (f"{SEPARATOR}\n{target} TestSuite: Total: 0\n"
+                        f"{target} TestSuite: Total: 0, Passed: 0, Errors: 0 (Failed: 0, Not run: 0)\n{SEPARATOR}\n")
             require(result.returncode == 0 and result.stdout == expected and not result.stderr,
                     f"{entry.name} failed the empty-suite check:\n{result.stdout}{result.stderr}")
     print("Validated the TestSuite layout and both empty test entry points.")
@@ -152,7 +169,7 @@ def validate_naming():
 if __name__ == "__main__":
     checks = {
         "copyright": validate_copyright, "configuration": validate_configuration, "naming": validate_naming,
-        "python": validate_python, "testsuite": validate_testsuite,
+        "python": validate_python, "testsuite": validate_testsuite, "plan-tests": plan_tests,
     }
     try:
         checks[sys.argv[1]]()

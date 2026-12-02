@@ -11,6 +11,10 @@ inputs:
   sdk-token:
     description: Read-only access to the private UMFCI installer and release
     required: true
+outputs:
+  tests:
+    description: TestSuite case counts for this target
+    value: ${{ steps.report.outputs.tests }}
 runs:
   using: composite
   steps:
@@ -55,25 +59,42 @@ runs:
       shell: bash
       run: python -m pip install --disable-pip-version-check -r umfci/requirements.txt
     - name: Install ${{ steps.sdk.outputs.target-type }} SDK
+      id: engine
       env:
         GH_TOKEN: ${{ inputs.sdk-token }}
       shell: bash
       run: python Scripts/CI/build_target.py install
     - name: Prepare Toolchain
+      id: toolchain
       shell: bash
       run: python Scripts/CI/build_target.py toolchain
     - name: Build Native Tools And Prepare LibClang
+      id: tools
       shell: bash
       run: python Scripts/CI/build_target.py setup
     - name: Install ModRuntime
+      id: plugin
       shell: bash
       run: python Scripts/CI/build_target.py install-plugin
     - name: Build TestSuite ${{ steps.sdk.outputs.target-type }}
+      id: build
       shell: bash
       run: python Scripts/CI/build_target.py build
     - name: Verify Build Outputs
       shell: bash
       run: python Scripts/CI/build_target.py verify
     - name: Run ${{ steps.sdk.outputs.target-type }} Test
+      if: ${{ !cancelled() && steps.sdk.outputs.verified == 'true' }}
+      env:
+        UMF_TEST_BASE_BUILD: ${{ steps.build.outcome }}
+        UMF_TEST_ENGINE: ${{ steps.engine.outcome }}
+        UMF_TEST_TOOLCHAIN: ${{ steps.toolchain.outcome }}
+        UMF_TEST_TOOLS: ${{ steps.tools.outcome }}
+        UMF_TEST_PLUGIN: ${{ steps.plugin.outcome }}
       shell: bash
       run: python Scripts/CI/build_target.py test
+    - name: Report TestSuite Counts
+      id: report
+      if: ${{ always() }}
+      shell: bash
+      run: python Scripts/CI/development.py report-tests

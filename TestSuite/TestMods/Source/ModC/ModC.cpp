@@ -1,6 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "UnitTests.modextensionsabi.h"
 
+#include <cstdlib>
+#include <fstream>
+
 namespace
 {
 uint32_t UMF_EXTENSION_CALL RejectPost(uint64_t, const UMF_ExtensionCallV1*, UMF_ExtensionReplyV1*)
@@ -29,5 +32,19 @@ extern "C" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensio
 	                                               0,
 	                                               &RejectPost};
 	uint64_t Token = 0;
-	return Host->Register(Session, &Registration, &Token);
+	const uint32_t Result = Host->Register(Session, &Registration, &Token);
+	if (const char* Path = std::getenv("UMF_TEST_REGISTRATION_TRACE"))
+	{
+		std::ofstream Trace(Path, std::ios::app);
+		Trace << (Result == UMF_ExtensionDenied ? "denied"
+		          : Result == UMF_ExtensionOk   ? "accepted"
+		                                        : "unexpected")
+		      << '\n';
+		Trace.close();
+		if (Trace.fail())
+		{
+			return UMF_ExtensionCallbackFailed;
+		}
+	}
+	return Result;
 }

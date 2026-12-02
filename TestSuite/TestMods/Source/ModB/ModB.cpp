@@ -1,15 +1,31 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "UnitTests.modextensionsabi.h"
 
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <new>
 
 namespace
 {
 struct FWorldEvents
 {
+	uint64_t Session;
 	uint64_t Count = 0;
 	UMF_Ext_event_ue_common_modtestactor_value_changed_Value LastValue = 0;
+
+	bool Record(const char* Operation) const
+	{
+		const char* Path = std::getenv("UMF_TEST_EVENT_TRACE");
+		if (!Path)
+		{
+			return true;
+		}
+		std::ofstream Trace(Path, std::ios::app);
+		Trace << Operation << ' ' << Session << ' ' << Count << ' ' << LastValue << '\n';
+		Trace.close();
+		return !Trace.fail();
+	}
 };
 
 uint32_t UMF_EXTENSION_CALL Observe(uint64_t User, const UMF_ExtensionCallV1* Call, UMF_ExtensionReplyV1* Reply)
@@ -23,12 +39,14 @@ uint32_t UMF_EXTENSION_CALL Observe(uint64_t User, const UMF_ExtensionCallV1* Ca
 	++State->Count;
 	std::memcpy(&State->LastValue, Call->Value, sizeof(State->LastValue));
 	Reply->Action = UMF_ExtensionContinue;
-	return UMF_ExtensionOk;
+	return State->Record("event") ? UMF_ExtensionOk : UMF_ExtensionCallbackFailed;
 }
 
 void UMF_EXTENSION_CALL Close(uint64_t User)
 {
-	delete reinterpret_cast<FWorldEvents*>(static_cast<uintptr_t>(User));
+	auto* State = reinterpret_cast<FWorldEvents*>(static_cast<uintptr_t>(User));
+	State->Record("close");
+	delete State;
 }
 } // namespace
 
@@ -41,7 +59,7 @@ extern "C" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensio
 	{
 		return UMF_ExtensionSignature;
 	}
-	auto* State = new (std::nothrow) FWorldEvents();
+	auto* State = new (std::nothrow) FWorldEvents{Session};
 	if (!State)
 	{
 		return UMF_ExtensionUnavailable;
@@ -64,5 +82,9 @@ extern "C" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensio
 		return Result;
 	}
 	*Out = {sizeof(*Out), 0, User, &Close};
+	if (!State->Record("open"))
+	{
+		return UMF_ExtensionCallbackFailed;
+	}
 	return UMF_ExtensionOk;
 }

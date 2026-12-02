@@ -8,6 +8,14 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
+
+
+def not_run(reason):
+    print(reason, file=sys.stderr)
+    # Only the suite runner interprets this marker. Other nonzero exits remain test failures.
+    Path(".umf-not-run").write_text(reason, encoding="utf-8")
+    raise SystemExit(77)
 
 
 def expect_equal(actual, expected, subject):
@@ -42,7 +50,6 @@ class TestContext:
         self.target_type = os.environ["UMF_TEST_TARGET"]
         self.target = {"Game": "TestSuite", "Editor": "TestSuiteEditor"}[self.target_type]
         self.project = self.root / "TestSuite.uproject"
-        self.plugin = self.root / "Plugins/ModRuntime"
         native = {"Windows": "Win64", "Linux": "Linux", "Darwin": "Mac"}[platform.system()]
         architecture = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
         if native == "Linux" and architecture == "arm64":
@@ -52,15 +59,25 @@ class TestContext:
         self.configuration = os.environ.get("UMF_CONFIGURATION", "Development")
         self.variant = Path(self.target, self.platform, self.configuration, self.architecture)
 
+    @property
+    def plugin(self):
+        if os.environ.get("UMF_TEST_PLUGIN", "success") != "success":
+            not_run("The TestSuite plugin installation did not complete.")
+        return self.root / "Plugins/ModRuntime"
+
     def tool(self, name):
         filename = name + (".exe" if os.name == "nt" else "")
-        for root in (self.plugin, self.root.parent / "ModRuntime"):
+        for root in (self.root / "Plugins/ModRuntime", self.root.parent / "ModRuntime"):
             path = root / "Tools/build" / name / filename
             if path.is_file():
                 return path
+        if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
+            not_run(f"The native tools build did not provide {name}.")
         raise FileNotFoundError(f"{name} is missing. Run the repository Setup and ConfigureTestSuite scripts.")
 
     def engine(self):
+        if os.environ.get("UMF_TEST_ENGINE", "success") != "success":
+            not_run("The Unreal Engine SDK installation did not complete.")
         if sdk := os.environ.get("UMF_SDK"):
             return (Path(sdk) / "Engine").resolve(strict=True)
         if os.name == "nt":
@@ -86,6 +103,8 @@ class TestContext:
         return destination / self.project.name
 
     def ubt(self, project, *options):
+        if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
+            not_run("The native UnrealBuildTool toolchain did not complete.")
         engine = self.engine()
         executable = "dotnet.exe" if os.name == "nt" else "dotnet"
         if root := os.environ.get("DOTNET_ROOT"):
@@ -119,19 +138,17 @@ class TestContext:
                 "--target", self.target, "--platform", self.platform, "--configuration", self.configuration,
                 "--architecture", self.architecture]
 
-    def prepare_host(self):
+    def build_host(self):
+        if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
+            not_run("The native toolchain required for the generated host did not complete.")
         project = self.run_dir / "Host" / self.project.name
         log = self.run_dir / "host-build.log"
-        success = self.run_dir / "host-built"
-        if not project.parent.exists():
-            command = self.host_command(project)
-            self.stage_host(project.parent)
-            with log.open("wb") as stream:
-                process = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT,
-                                         check=False)
-            if process.returncode == 0:
-                success.touch()
-        return project.parent
+        command = self.host_command(project)
+        self.stage_host(project.parent)
+        with log.open("wb") as stream:
+            result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        if result.returncode:
+            raise RuntimeError(f"MBT exited with {result.returncode}. {self.host_failure()}")
 
     def host_failure(self):
         log = self.run_dir / "host-build.log"
@@ -139,13 +156,23 @@ class TestContext:
                 f"{log.read_text(encoding='utf-8', errors='replace')[-5000:] if log.exists() else log}")
 
     def built_host(self):
-        directory = self.prepare_host()
-        success = self.run_dir / "host-built"
-        if not success.is_file():
-            raise AssertionError(self.host_failure())
-        return directory
+        self.require_stage("HostBuild")
+        return self.run_dir / "Host"
+
+    def require_stage(self, stage):
+        if (self.run_dir / f"{stage}.ready").is_file():
+            return
+        if (self.run_dir / f"{stage}.failed").is_file():
+            not_run(f"{stage} did not complete. See the shared preparation result.")
+        Path(".umf-prepare").write_text(stage, encoding="utf-8")
+        raise SystemExit(76)
+
+    def require_base_build(self, project_root):
+        if project_root == self.root and os.environ.get("UMF_TEST_BASE_BUILD", "success") != "success":
+            not_run(f"The base {self.target} build did not complete.")
 
     def target_receipt(self, project_root):
+        self.require_base_build(project_root)
         identity = (self.target, self.platform, self.configuration, self.architecture, self.target_type)
         fields = ("TargetName", "Platform", "Configuration", "Architecture", "TargetType")
         for path in sorted((project_root / "Binaries" / self.platform).glob(f"{self.target}*.target")):
