@@ -46,9 +46,10 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
             flag = next((f for f in flags if arg.startswith(f)), None)
             if flag:
                 candidate = arg[len(flag) :] or next(it, "")
-                path = Path(candidate).resolve()
+                path = (Path(entry["directory"]) / candidate).resolve()
                 if any(path.is_relative_to(r) for r in system_roots):
-                    args.extend([flag, str(path)] if flag in {"-isystem", "-imsvc"} else [flag + str(path)])
+                    option = "/I" if flag == "/external:I" else flag
+                    args.extend([option, str(path)] if option in {"-isystem", "-imsvc"} else [option + str(path)])
     else:
         skip = False
         for x in argv[1:]:

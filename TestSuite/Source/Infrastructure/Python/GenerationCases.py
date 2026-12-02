@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 
+from .Automation import editor_command
 from .BuildEvidence import HostArtifacts, sha256
 from .TestContext import expect_equal, output_of, read_json, require, run
 
@@ -20,6 +21,14 @@ def replace_once(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
+def metadata_fingerprint(path):
+    # Metadata inputs use the FNV-1a wire fingerprint, over the exact saved bytes.
+    value = 14695981039346656037
+    for byte in path.read_bytes():
+        value = ((value ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016x}"
+
+
 class GenerationInputs:
     def __init__(self):
         self.host = HostArtifacts()
@@ -30,6 +39,7 @@ class GenerationInputs:
             shutil.copytree(src / name, self.root / name)
         project = self.root / self.host.context.project.name
         shutil.copy2(src / project.name, project)
+        self.project = project
         self.output = self.root / "Generated"
         self.request = read_json(self.host.host_target / "GenerationRequest.json")
         build = read_json(Path(self.request["buildInput"]))
@@ -37,12 +47,12 @@ class GenerationInputs:
 
         def relocate(value):
             if isinstance(value, dict):
-                return {k: relocate(v) for k, v in value.items()}
+                return {relocate(k): relocate(v) for k, v in value.items()}
             if isinstance(value, list):
                 return [relocate(v) for v in value]
             if not isinstance(value, str):
                 return value
-            for suffix in ("Source", project.name):
+            for suffix in ("Source", "Config", project.name):
                 original, local = src / suffix, self.root / suffix
                 value = value.replace(str(original), str(local)).replace(original.as_posix(), local.as_posix())
             return value
@@ -55,13 +65,46 @@ class GenerationInputs:
             build["pathRoots"]["Project"] = str(self.root)
         buildpath = self.root / "BuildInput.json"
         write(buildpath, build)
-        self.request.update(buildInput=str(buildpath), outputDirectory=str(self.output))
+        options = self.root / "MetadataOptions.json"
+        # Use the same catalog and fingerprints for the copied project and its copied configuration.
+        write(options, relocate(read_json(Path(self.request["metadataOptions"]))))
+        self.request.update(buildInput=str(buildpath), metadataOptions=str(options), outputDirectory=str(self.output))
         self.input = self.root / "GenerationRequest.json"
         write(self.input, self.request)
         self.header = self.root / "Source/Common/Public/ModTestActor.h"
         self.source = self.root / "Source/Common/Private/ModTestActor.cpp"
+        self.metadata_inputs = (sha256(self.header), sha256(self.source))
+
+    def refresh_options(self):
+        # Run the real metadata exporter against the edited fixture using the already linked Editor modules.
+        parent = self.host.project
+        if not (self.root / "Binaries").exists():
+            excluded = shutil.ignore_patterns("*.exe", "*.pdb", "*.lib", "*.exp", "Intermediate", "Tools")
+            shutil.copytree(parent / "Binaries", self.root / "Binaries", ignore=excluded, symlinks=True)
+            shutil.copytree(parent / "Plugins", self.root / "Plugins", ignore=excluded, symlinks=True)
+        args = [editor_command(self.host.context), self.project, "-run=ModExportOptions", "-Unattended", "-NullRHI",
+                "-NoSplash", "-NoLiveCoding", "-stdout", "-FullStdOutLogOutput", "-ddc=InstalledNoZenLocalFallback",
+                f"-Output={self.request['metadataOptions']}", f"-abslog={self.root / 'MetadataExport.log'}",
+                f"-UserDir={self.root / 'User'}"]
+        options = Path(self.request["metadataOptions"])
+        previous = read_json(options)
+        options.unlink()
+        output_of(run(args, cwd=self.root), "Refresh metadata for the edited source fixture")
+        catalog = read_json(options)
+        expect_equal(Path(catalog["Project"]).resolve(), self.project.resolve(), "Refreshed catalog project")
+        # The commandlet exports the choices. Keep the imported replay inventory and rebind the edited test files.
+        edited = {self.header.resolve(), self.source.resolve()}
+        catalog["ConfigRoots"] = previous["ConfigRoots"]
+        catalog["InputFiles"] = previous["InputFiles"]
+        catalog["Inputs"] = {path: metadata_fingerprint(Path(path)) if Path(path).resolve() in edited else fingerprint
+                             for path, fingerprint in previous["Inputs"].items()}
+        write(options, catalog)
 
     def generate(self):
+        inputs = (sha256(self.header), sha256(self.source))
+        if inputs != self.metadata_inputs:
+            self.refresh_options()
+            self.metadata_inputs = inputs
         return run([self.host.context.tool("ModHeaderTool"), "generate", self.input], cwd=self.root)
 
     def contract(self):
@@ -200,7 +243,7 @@ def negative_source(case):
             f.source, "AModTestActor::ApplyPositive(int32 Delta)", "AModTestActor::ApplyPositive(TArray<int32> Values)"
         )
         replace_once(f.source, "if (Delta <= 0)", "int32 Delta = Values.Num();\n if (Delta <= 0)")
-        diagnostic = r"unsupported|not supported|cannot project"
+        diagnostic = r"(no calling projection for type|unsupported (?:input )?type|not supported|cannot project).*TArray"
     elif case == "InvalidProjection":
         replace_once(f.header, "PayloadType = FModTestPayload", "PayloadType = FVector")
         diagnostic = r"payload|projection|struct.*match"

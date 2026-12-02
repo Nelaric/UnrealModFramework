@@ -4,6 +4,7 @@
 import ctypes
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -198,6 +199,12 @@ class PreparationRequested(Exception):
     pass
 
 
+def preparation_timeout(stage):
+    if re.fullmatch(r"(?:ModFixture|FreshFixture)-(?:Pak|IoStore)-[A-Za-z][A-Za-z0-9_]{0,63}", stage):
+        return 18_300  # One multi-target request, plus local result and signature verification.
+    return STAGE_TIMEOUTS.get(stage)
+
+
 def run_test(script, environment, timeout=TIMEOUT_SECONDS):
     check_path(script)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
@@ -215,7 +222,7 @@ def run_test(script, environment, timeout=TIMEOUT_SECONDS):
                             request = Path(work) / ".umf-prepare"
                             if status == 76 and request.is_file():
                                 stage = request.read_text(encoding="utf-8")
-                                if stage in STAGE_TIMEOUTS:
+                                if preparation_timeout(stage) is not None:
                                     raise PreparationRequested(stage)
                             marker = Path(work) / ".umf-not-run"
                             if status == 77 and marker.is_file():
@@ -251,10 +258,9 @@ def run_with_preparation(script, environment, timeout=TIMEOUT_SECONDS, ancestors
 def prepare(stage, environment, ancestors):
     run_dir = Path(environment["_UMF_TEST_RUN"])
     script = Path(environment["UMF_TESTSUITE_ROOT"]) / "Source/Infrastructure/Python/Prepare.py"
-    if stage.startswith(("ModFixture-", "FreshFixture-")):
-        timeout = 18_300  # One multi-target request, plus local result and signature verification.
-    else:
-        timeout = STAGE_TIMEOUTS[stage]
+    timeout = preparation_timeout(stage)
+    if timeout is None:
+        raise ValueError(f"Unknown preparation stage {stage}")
     print(f"Preparing {stage} (limit {timeout}s)", flush=True)
     elapsed = 0.0
     try:

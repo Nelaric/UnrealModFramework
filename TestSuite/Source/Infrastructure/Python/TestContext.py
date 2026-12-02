@@ -117,7 +117,7 @@ class TestContext:
         ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
         require(ubt.is_file(), f"Missing UnrealBuildTool: {ubt}")
         arguments = [self.target, self.platform, self.configuration, f"-Project={project}",
-                     f"-Architecture={self.architecture}", "-NoEngineChanges", *options]
+                     f"-Architecture={self.architecture}", "-NoEngineChanges", "-WaitMutex", *options]
         return run([dotnet, ubt, *arguments], cwd=engine / "Source")
 
     def stage_exports(self, destination):

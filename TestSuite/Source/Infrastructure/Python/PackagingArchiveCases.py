@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
+import re
 import shutil
 
 from .BuildEvidence import sha256
@@ -178,7 +179,9 @@ def create_mutation(case, source, dest, signer, host, missing):
     elif case == "PathTraversal":
         entry["path"] = "../Fixture.pak"
     elif case == "ForeignPackageRoot":
-        entry["path"] = entry["path"].replace("/ModA/Content/", "/Other/Content/")
+        path, count = re.subn(r"/moda/content/", "/Other/Content/", entry["path"], count=1, flags=re.IGNORECASE)
+        expect_equal(count, 1, "A positive Pak entry names the ModA content root")
+        entry["path"] = path
     elif case == "MissingTargetPayload":
         group["entries"].clear()
         archive.payloads[host].clear()
