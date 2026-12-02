@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -29,18 +30,10 @@ PLATFORMS = {
     "macos-x64": ("MacOS x86_64", "macos-15-intel", "Darwin", "x64", "Mac"),
     "macos-arm64": ("MacOS ARM64", "macos-15", "Darwin", "arm64", "Mac"),
 }
-EDITORS = {key: key.replace("windows-arm64", "windows-x64").replace("linux-arm64", "linux-x64") for key in PLATFORMS}
+EDITOR_PLATFORMS = ("windows-x64", "linux-x64", "macos-x64", "macos-arm64")
 JOBS = {"code-quality": "Code Quality", "native-tools": "Native Tools"}
-JOBS.update({f"editor-{key}": f"Editor / {PLATFORMS[key][0]}" for key in dict.fromkeys(EDITORS.values())})
-JOBS.update({f"prepare-game-{key}": f"Game Prepare / {value[0]}" for key, value in PLATFORMS.items()})
+JOBS.update({f"editor-{key}": f"Editor / {PLATFORMS[key][0]}" for key in EDITOR_PLATFORMS})
 JOBS.update({f"game-{key}": f"Game / {value[0]}" for key, value in PLATFORMS.items()})
-
-COMMAND_FILE = CONTROL / ".github/development-commands.json"
-COMMANDS = {
-    "build-native-tools", "prepare-libclang", "prepare-editor-bootstrap", "export-metadata", "validate-metadata",
-    "build-editor", "prepare-game", "save-checkpoint", "validate-checkpoint", "restore-checkpoint",
-    "import-metadata", "resume-game", "verify-game", "test-native-development",
-}
 
 
 def require(condition, message):
@@ -53,6 +46,11 @@ def json_object(path):
         value = json.load(stream)
     require(isinstance(value, dict), f"{path}: expected a JSON object")
     return value
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def sha256(path):
@@ -74,25 +72,21 @@ def summary(lines):
         stream.write("\n".join(lines) + "\n")
 
 
-def open_api(path, token="", body=None, method=None, *, accept="application/vnd.github+json", timeout=30):
+def open_api(path, token="", *, accept="application/vnd.github+json", timeout=30):
     headers = {
         "Accept": accept,
         "User-Agent": "umf-development-ci",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    encoded = None
-    if body is not None:
-        headers["Content-Type"] = "application/json"
-        encoded = json.dumps(body).encode()
-    request = Request(os.environ["GITHUB_API_URL"] + path, headers=headers, data=encoded, method=method)
+    request = Request(os.environ["GITHUB_API_URL"] + path, headers=headers)
     if token:
         request.add_unredirected_header("Authorization", f"Bearer {token}")
     return urlopen(request, timeout=timeout)
 
 
-def api(path, token="", body=None, method=None):
-    with open_api(path, token, body, method) as response:
-        return json.load(response) if response.status != 204 else None
+def api(path, token=""):
+    with open_api(path, token) as response:
+        return json.load(response)
 
 
 def event():
@@ -205,31 +199,8 @@ def engine_release_tag():
     return tag
 
 
-def build_commands():
-    require(COMMAND_FILE.is_file(), "The Development build command file is missing")
-    document = json_object(COMMAND_FILE)
-    require(document["schemaVersion"] == 1 and set(document["commands"]) == COMMANDS,
-            "The command configuration must provide every Development CI phase")
-    for name, argv in document["commands"].items():
-        require(
-            isinstance(argv, list) and argv and all(isinstance(arg, str) and arg and "\x00" not in arg for arg in argv),
-            f"{name}: expected a nonempty argument vector for an implemented command",
-        )
-    return document["commands"]
-
-
-def validate_configuration():
-    engine_release_tag()
-    if engine_run():
-        build_commands()
-
-
 def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def numeric(value):
-    return type(value) in (float, int) and 0 <= value < float("inf")
 
 
 def job_durations(token):
@@ -243,190 +214,88 @@ def job_durations(token):
                 latest[job["name"]] = job
         if len(jobs) < 100:
             break
-    return {
+    durations = {
         name: (timestamp(job["completed_at"]) - timestamp(job["started_at"])).total_seconds()
         for name, job in latest.items() if job["started_at"] and job["completed_at"]
     }
-
-
-def artifact_sizes(token):
-    repo = os.environ["GITHUB_REPOSITORY"]
-    run_id = os.environ["GITHUB_RUN_ID"]
-    sizes = {}
-    for page in range(1, 12):
-        artifacts = api(f"/repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100&page={page}", token)["artifacts"]
-        sizes.update({
-            str(artifact["id"]): artifact["size_in_bytes"] for artifact in artifacts
-            if not artifact["expired"] and artifact["size_in_bytes"] > 0
-        })
-        if len(artifacts) < 100:
-            break
-    return sizes
-
-
-def required_timings(job):
-    if job.startswith("editor-"):
-        return {"Engine Installation", "Toolchain Preparation", "Native Tool Compilation", "Metadata Export",
-                "Editor Compilation", "Automation Tests", "Metadata Upload"}
-    if job.startswith("prepare-game-"):
-        return {"Engine Installation", "Toolchain Preparation", "Native Tool Compilation", "Metadata Independent Build",
-                "Checkpoint Serialization", "Checkpoint Upload"}
-    return {"Engine Installation", "Toolchain Preparation", "Checkpoint Download", "Checkpoint Restoration",
-            "Metadata Download", "Metadata Import", "Metadata Dependent Build", "Final Linking"}
-
-
-def critical_path(durations):
-    platform_times = [
-        max(durations[f"Editor / {PLATFORMS[EDITORS[key]][0]}"], durations[f"Game Prepare / {label}"])
-        + durations[f"Game / {label}"]
-        for key, (label, _, _, _, _) in PLATFORMS.items()
-    ]
-    return durations["Code Quality"] + max(durations["Native Tools"], *platform_times)
+    result_start = latest.get("Development Result", {}).get("started_at")
+    return durations, timestamp(result_start) if result_start else None
 
 
 def aggregate():
-    started = datetime.now(timezone.utc)
+    started = time.monotonic()
     needs = json.loads(os.environ["NEEDS_JSON"])
     candidate = json.loads(os.environ.get("CI_IDENTITY") or "{}")
-    token = os.environ["ACTIONS_READ_TOKEN"]
     lines = [
         "## Development Result", "",
-        f"- Source Commit `{candidate.get('commit', 'Unavailable')}`",
-        f"- PR Head `{candidate.get('head', 'Unavailable')}`",
-        f"- Base Commit `{candidate.get('base', 'Unavailable')}`",
+        f"- Candidate Commit `{candidate.get('commit') or 'Unavailable'}`",
+        f"- PR Head `{candidate.get('head') or 'Unavailable'}`",
+        f"- Base Commit `{candidate.get('base') or 'Unavailable'}`",
         f"- Engine Version `{ENGINE_VERSION}`",
         f"- UMFCI Release `{os.environ.get('UMFCI_RELEASE_TAG', 'Unavailable')}`", "",
-        "| Job | Result | Job Time (s) | Automation Tests | Metadata | Checkpoint | Artifact Bytes | Reused | Reexecuted |",
-        "| --- | --- | ---: | ---: | --- | --- | ---: | ---: | ---: |",
+        "| Job | Result | Job Duration (s) |",
+        "| --- | --- | ---: |",
     ]
     issues = []
-    timings = []
-    mobility = []
-    consumed_artifacts = []
     try:
-        durations = job_durations(token)
+        durations, result_start = job_durations(os.environ["ACTIONS_READ_TOKEN"])
     except (OSError, KeyError, ValueError) as error:
-        durations = {}
-        issues.append(f"Cannot read job timings ({error})")
-    try:
-        sizes = artifact_sizes(token)
-    except (OSError, KeyError, ValueError) as error:
-        sizes = {}
-        issues.append(f"Cannot read artifact sizes ({error})")
+        durations, result_start = {}, None
+        print(f"Could not read job durations: {error}", file=sys.stderr)
     for job, name in JOBS.items():
-        item = needs.get(job, {})
-        state = item.get("result", "missing")
-        values = item.get("outputs", {})
-        metrics = {}
-        metadata = checkpoint = size = tests = reused = replayed = "—"
+        state = needs.get(job, {}).get("result", "missing")
         if state != "success":
             issues.append(f"{name}: {state}")
-        elif name not in durations:
-            issues.append(f"{name}: missing build timing")
-        if job.startswith(("editor-", "prepare-game-", "game-")):
-            try:
-                metrics = json.loads(values.get("metrics") or "{}")
-                times = metrics["timings"]
-                require(all(numeric(value) for value in times.values()), "Invalid phase timings")
-                timings.extend((name, phase, seconds) for phase, seconds in times.items())
-                require(required_timings(job) <= times.keys(), "Missing measured build phases")
-                if job.startswith("editor-"):
-                    tests = metrics["automation_tests"]
-                    require(type(tests) is int and tests > 0 and metrics["metadata"] == "valid", "Missing test or metadata evidence")
-                    metadata = "Valid"
-                    kind = "Metadata"
-                elif job.startswith("prepare-game-"):
-                    require(metrics["checkpoint"] == "valid", "Invalid checkpoint")
-                    checkpoint = "Valid"
-                    mobility.extend((name, reason, number) for reason, number in metrics["nonportable_actions"].items())
-                    kind = "Checkpoint"
-                else:
-                    reused, replayed = metrics["reused_actions"], metrics["reexecuted_actions"]
-                    require(
-                        metrics["metadata"] == metrics["checkpoint"] == "valid"
-                        and type(reused) is int and reused >= 0 and type(replayed) is int and replayed >= 0,
-                        "Missing successful resume evidence",
-                    )
-                    metadata = checkpoint = "Valid"
-                    kind = None
-                if kind and state == "success":
-                    artifact_id = values.get("artifact-id", "")
-                    require(artifact_id in sizes, f"Missing or expired {kind} artifact")
-                    size = sizes[artifact_id]
-                    consumed_artifacts.append(artifact_id)
-            except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as error:
-                if state == "success":
-                    issues.append(f"{name}: {error}")
-                if job.startswith("editor-") and metadata == "—":
-                    metadata = "Missing or Invalid"
-                if job.startswith(("prepare-game-", "game-")) and checkpoint == "—":
-                    checkpoint = "Missing or Invalid"
-        duration = f"{durations[name]:.2f}" if name in durations else "—"
-        lines.append(f"| {name} | {state} | {duration} | {tests} | {metadata} | {checkpoint} | {size} | {reused} | {replayed} |")
+        duration = f"{durations[name]:.2f}" if name in durations else "Unavailable"
+        lines.append(f"| {name} | {state} | {duration} |")
     if not candidate.get("engine"):
         issues.append("Authorized engine validation is required for this candidate")
-    lines.extend(["", "### Build Timing", "", "| Job | Phase | Seconds |", "| --- | --- | ---: |"])
-    for name, phase, seconds in timings:
-        lines.append(f"| {name} | {phase} | {seconds:.2f} |")
-    elapsed = (datetime.now(timezone.utc) - started).total_seconds()
-    lines.extend([f"| Development Result | Result Aggregation | {elapsed:.2f} |", ""])
-    if all(name in durations for name in JOBS.values()):
-        lines.extend([f"**Build Critical Path Excluding Queue Time** {critical_path(durations) + elapsed:.2f} seconds", ""])
-    if mobility:
-        lines.extend(["### Nonportable Completed Actions", "", "| Job | Reason | Actions |", "| --- | --- | ---: |"])
-        for name, reason, number in mobility:
-            safe_reason = reason.replace("|", "&#124;").replace("\n", " ")
-            lines.append(f"| {name} | {safe_reason} | {number} |")
-        lines.append("")
-    if issues:
-        lines.extend(f"- {issue.replace(chr(10), ' ')}" for issue in issues)
-    summary(lines)
     if not issues:
-        output("artifact-ids", " ".join(consumed_artifacts))
-    output("passed", "false" if issues else "true")
+        try:
+            verify_current_candidate(candidate)
+        except (KeyError, OSError, ValueError) as error:
+            issues.append(f"Candidate is stale or unverifiable ({error})")
+
+    elapsed = time.monotonic() - started
+    if result_start is not None:
+        elapsed = max(elapsed, (datetime.now(timezone.utc) - result_start).total_seconds())
+    result = "Failure" if issues else "Success"
+    lines.extend([f"| Development Result | {result.lower()} | {elapsed:.2f} |", ""])
+    if all(name in durations for name in JOBS.values()):
+        parallel_duration = max(durations[name] for job, name in JOBS.items() if job != "code-quality")
+        total = durations["Code Quality"] + parallel_duration + elapsed
+        lines.extend([f"**Critical Path Excluding Queue Time** {total:.2f} seconds", ""])
+    lines.extend(f"- {issue.replace(chr(10), ' ')}" for issue in issues)
+    lines.extend(["", f"**Overall Result** {result}"])
+    summary(lines)
+    for issue in issues:
+        print(issue, file=sys.stderr)
+    return int(bool(issues))
 
 
-def verify_current_candidate():
+def verify_current_candidate(candidate):
     payload = event()
     require(engine_run(payload), "A Development result requires an engine build")
-    candidate = json.loads(os.environ["CI_IDENTITY"])
     require(
         candidate["engine"] and candidate["repository"] == REPOSITORY
         and candidate["commit"] == os.environ["GITHUB_SHA"] and candidate["pr"] == event_pr_number(payload),
         "The Development result does not match the current PR candidate",
     )
-    try:
-        validate_live_pr(candidate)
-    except (OSError, ValueError, KeyError) as error:
-        summary([f"- Candidate is stale or unverifiable ({str(error).replace(chr(10), ' ')})"])
-        raise
-
-
-def cleanup():
-    require(engine_run(), "Artifact cleanup requires an authorized Development build")
-    repo = os.environ["GITHUB_REPOSITORY"]
-    token = os.environ["ACTIONS_TOKEN"]
-    for artifact_id in os.environ["ARTIFACT_IDS"].split():
-        try:
-            api(f"/repos/{repo}/actions/artifacts/{artifact_id}", token, method="DELETE")
-        except OSError as error:
-            print(f"::warning::Could not remove artifact {artifact_id} ({error})")
+    validate_live_pr(candidate)
 
 
 def main():
     actions = {
         "resolve": resolve_candidate,
         "verify": lambda: verify_checkout(Path("source"), json.loads(os.environ["CI_IDENTITY"])),
-        "validate-config": validate_configuration,
+        "validate-config": lambda: print(f"UMFCI Release {engine_release_tag()}"),
         "aggregate": aggregate,
-        "verify-current-candidate": verify_current_candidate,
-        "cleanup": cleanup,
     }
-    actions[sys.argv[1]]()
+    return actions[sys.argv[1]]()
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

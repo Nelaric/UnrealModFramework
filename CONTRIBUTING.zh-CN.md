@@ -6,7 +6,7 @@
 
 感谢你参与 UnrealModFramework 的建设。我们欢迎使用英语或中文提交问题报告、设计反馈、文档改进和代码贡献。
 
-`UnrealModFramework/` 目录包含框架的 Unreal 项目。提出新能力时，请说明宿主游戏集成或模组制作中遇到的问题以及预期流程。
+`ModRuntime/` 存放独立 UE 插件，`TestSuite/` 存放开发工程。提出新能力时，请说明宿主游戏集成或模组制作中遇到的问题以及预期流程。
 
 ## 创建 Issue 前
 
@@ -20,7 +20,7 @@
 
 ## 项目范围
 
-项目开发基线为 Unreal Engine 5.6。本仓库包含开发宿主工程和游戏侧 `ModRuntime` 插件，独立的 `ModDevelopmentSDKEditor` 插件由 MDT 生成并构建。当前实现与规划能力详见[项目概览](README.zh-CN.md)和[模块边界](Docs/CodingStandards/Modules.zh-CN.md)。
+项目开发基线为 Unreal Engine 5.6。本仓库包含独立的 `ModRuntime` 插件和 `TestSuite` 工程，独立的 `ModDevelopmentSDKEditor` 插件由 MDT 生成并构建。当前实现与规划能力详见[项目概览](README.zh-CN.md)和[模块边界](Docs/CodingStandards/Modules.zh-CN.md)。
 
 提出改动时，请明确其归属：运行时、制作编辑器、共享模组包协议、导出/构建工具，还是宿主游戏 SDK。宿主游戏的特定行为应保持在可复用框架模块之外。若涉及运行时扩展改动，请注明受影响的清单或 SDK 契约版本、目标配置与宿主接入点；若涉及公开 API、原生模组 ABI、模组包兼容性或独立构建，请一并说明影响。
 
@@ -36,7 +36,7 @@
 
 请按[构建脚本、工具与审查规范](Docs/CodingStandards/BuildAndReview.zh-CN.md)运行与改动相关的检查，并在 PR 中注明已执行的检查以及因工具或环境限制未能运行的检查。
 
-GitHub Actions 会检查命名、格式、文本规范、API 文档、原生工具及自动 Hook 目标。PR 自动运行公开检查。授权审批人批准确切的测试合并 SHA 后，可在 `development-engine` 启动完整引擎运行。新增的独立能力须配备自动化测试，覆盖用户可观察的行为和重要的失败场景。[开发与 CI 流程](Docs/DevelopmentWorkflow.zh-CN.md)
+GitHub Actions 检查命名、格式、文本编码、版权、配置和 API 文档，并验证原生工具在多种目标格式下的行为。获授权的引擎任务构建 TestSuite 的 Editor 和 Game Target。 [开发与 CI 流程](Docs/DevelopmentWorkflow.zh-CN.md)
 
 PR 以 `main` 为目标。合并前须满足该分支配置的必需检查，并获得最后一次推送者以外的维护者批准。维护者审查正确性、模块边界、API 契约、性能、安全性及 Unreal Engine 5.6 和更高版本的兼容性。
 

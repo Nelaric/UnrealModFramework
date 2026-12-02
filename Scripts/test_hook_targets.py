@@ -13,14 +13,12 @@ import tempfile
 from itertools import combinations
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from UnrealModFramework.Plugins.ModRuntime.Tools.verify_macho_hooks import verify_target
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from ModRuntime.Tools.verify_macho_hooks import verify_target
 from test_metadata_bundle import ENGINE_COMMIT, SOURCE_COMMIT, digest, encoded, variant
 
-EXPORT_HEADERS = (
-    Path(__file__).resolve().parents[1]
-    / "UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ExportMetadata/Public"
-)
+EXPORT_HEADERS = ROOT / "ModRuntime/Source/Runtime/ExportMetadata/Public"
 
 
 def write_json(path, document):
@@ -154,6 +152,7 @@ def prepare_fake_ubt(root):
     runtime.mkdir(parents=True)
     if os.name == "nt":
         shutil.copy2(sys.executable, runtime / "dotnet.exe")
+        (runtime / "pyvenv.cfg").write_text(f"home = {sys.base_prefix}\n", encoding="utf-8")
         for library in Path(sys.base_prefix).glob("*.dll"):
             shutil.copy2(library, runtime / library.name)
     else:

@@ -4,25 +4,22 @@
 
 # 模块与依赖边界
 
-仓库包含开发宿主工程和游戏侧的 `ModRuntime` 插件；MDT 从内嵌源码资源生成并构建独立制作插件。每个模块只承担单一职责，仅声明实际使用的依赖，并将实现细节放入 `Private`。公开头文件即契约：它们必须能够独立包含并通过编译，且只有当公开头文件确实需要某依赖时，才将该依赖声明为 `.Build.cs` 的公开依赖。禁止循环模块依赖。
+仓库根目录包含独立的 `ModRuntime` 插件和 `TestSuite` 工程。MDT 从内嵌源码资源生成并构建独立制作插件。每个模块只承担单一职责，仅声明实际使用的依赖，并将实现细节放入 `Private`。公开头文件即契约：它们必须能够独立包含并通过编译，且只有当公开头文件确实需要某依赖时，才将该依赖声明为 `.Build.cs` 的公开依赖。禁止循环模块依赖。
 
-开发宿主、SDK 构建宿主、样例和测试工程均关闭默认引擎插件，只启用 UMF 自有插件。引擎能力通过 UE 核心模块使用，检查依赖时同时核对 C++ 模块和资产引用。
+TestSuite 和 MDT 生成的 SDK 构建宿主关闭默认引擎插件，并按工程需要启用 UMF 插件。引擎能力通过 UE 核心模块使用，检查依赖时同时核对 C++ 模块和资产引用。
 
-UE 工程位于 `UnrealModFramework/`。本文中的所有模块与配置路径均相对于该工程目录。`ModRuntime` 插件包含 `HAL`、`ExportMetadata`、`ModAPI`、`ModLoader`、`BlueprintIntegration`、`ExportCodeGenerator` 和 `ModRuntimeEditor` 模块。`ModDevelopmentSDKEditor` 插件包含 `DevelopmentEditor` 模块。
+表中的模块路径相对于仓库根目录。`ModRuntime` 插件包含 `HAL`、`ExportMetadata`、`ModAPI`、`ModLoader`、`BlueprintIntegration`、`ExportCodeGenerator` 和 `ModRuntimeEditor` 模块。`ModDevelopmentSDKEditor` 插件包含 `DevelopmentEditor` 模块。
 
 | 职责 | 位置 | UE 模块类型 |
 | --- | --- | --- |
-| 原生目录通知 | `Plugins/ModRuntime/Source/Runtime/Core/HAL/` | `Runtime` |
-| 导出元数据与配置选项 | `Plugins/ModRuntime/Source/Runtime/ExportMetadata/` | `Runtime` |
-| 生成 API 绑定、World 扩展分发、内容、Patch、服务及兼容检查 | `Plugins/ModRuntime/Source/Runtime/ModAPI/` | `Runtime` |
-| 模组加载器 | `Plugins/ModRuntime/Source/Runtime/ModLoader/` | `Runtime` |
-| Blueprint 接入 | `Plugins/ModRuntime/Source/Editor/BlueprintIntegration/` | `Editor` |
-| 导出代码生成 | `Plugins/ModRuntime/Source/Editor/ExportCodeGenerator/` | `Editor` |
-| 游戏编辑器工具 | `Plugins/ModRuntime/Source/Editor/ModRuntimeEditor/` | `Editor` |
-| 独立制作工具 | `Plugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/Source/DevelopmentEditor/` | `Editor` |
-| 开发宿主 | `Source/ExportTest/` | `Runtime` |
-
-宿主工程通过 `Config/DefaultEngine.ini` 中的 `[CoreRedirects]` 将 `/Script/ModBlueprintIntegration` 映射到 `/Script/BlueprintIntegration`，以保留已有蓝图资产中的引用。
+| 原生目录通知 | `ModRuntime/Source/Runtime/Core/HAL/` | `Runtime` |
+| 导出元数据与配置选项 | `ModRuntime/Source/Runtime/ExportMetadata/` | `Runtime` |
+| 生成 API 绑定、World 扩展分发、内容、Patch、服务及兼容检查 | `ModRuntime/Source/Runtime/ModAPI/` | `Runtime` |
+| 模组加载器 | `ModRuntime/Source/Runtime/ModLoader/` | `Runtime` |
+| Blueprint 接入 | `ModRuntime/Source/Editor/BlueprintIntegration/` | `UncookedOnly` |
+| 导出代码生成 | `ModRuntime/Source/Editor/ExportCodeGenerator/` | `Editor` |
+| 游戏编辑器工具 | `ModRuntime/Source/Editor/ModRuntimeEditor/` | `Editor` |
+| 独立制作工具 | `ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/Source/DevelopmentEditor/` | `Editor` |
 
 `ExportMetadata` 必须在 Game 和 Editor Target 中编译，且不得依赖编辑器模块、特定宿主游戏的代码、内容分发服务或制作编辑器。运行时模块按具体职责划分：`ExportMetadata` 承载现有契约类型与配置选项，后续服务放入按具体功能命名的模块。宿主游戏可以依赖 `ModRuntime` 插件，以显式提供扩展点。
 
@@ -52,7 +49,7 @@ UE 工程位于 `UnrealModFramework/`。本文中的所有模块与配置路径�
 
 `Mod::ExportMetadata::FOptions` 负责读取配置中的候选选项。宿主在蓝图执行图中显式放置声明对应的 **Publish Event** 或 **Hook Point** 节点；编译器按 GUID 解析声明并将节点展开为运行时调用。`ModExportBlueprints` 会编译配置中指定的已保存资产，并将已连接扩展节点的 Hook/Event 声明写入快照，随后由 MHT 消费快照并生成描述符与 SDK 投影。
 
-`ModAPI` 是适用于 Game 与 Editor Target 的 Runtime 模块，公开依赖 `Core`、`CoreUObject`、`Engine` 和 `ModLoader`，私有依赖 `Json`。`UModAPIHostSubsystem` 按 GameInstance 管理提供者、权限和生成的 API 绑定；`UModExtensionSubsystem` 按 World 准备和停止扩展，统筹 Hook/Event 快照、内容槽、Patch 锚点、服务租约和玩法指纹。`ExportTest` 承载宿主侧的具体接入，包括玩法准入和存档处理。
+`ModAPI` 是适用于 Game 与 Editor Target 的 Runtime 模块，公开依赖 `Core`、`CoreUObject`、`Engine` 和 `ModLoader`，私有依赖 `Json`。`UModAPIHostSubsystem` 按 GameInstance 管理提供者、权限和生成的 API 绑定；`UModExtensionSubsystem` 按 World 准备和停止扩展，统筹 Hook/Event 快照、内容槽、Patch 锚点、服务租约和玩法指纹。游戏工程负责具体接入，包括玩法准入和存档处理。
 
 MDT 将内嵌的 `DevelopmentEditor` 源码写入临时工作区，并通过项目 Editor 目标构建制作插件。临时工程关闭默认引擎插件，只启用正在构建的插件。制作插件独立于游戏侧模块构建，通过版本化 JSON 契约和生成的公开头文件传递 SDK 与包接口。跨进程预览目前仍为设计项。
 
@@ -109,3 +106,31 @@ Windows 环境下，PIE 使用宿主项目的 `Binaries/Win64/Mods` 目录及同
 ## 仅供框架集成的接口
 
 面向使用者的方法应放在第一个 `public:` 区域；仅供框架集成或 Unreal 生命周期调用的方法可放在第二个 `public:` 区域，详见[公开 API](API.zh-CN.md)。即使未来引入内部访问 Key，它也只是集成约定，而非授权边界。公开头文件不得暴露私有实现头文件，也不得将非反射 Key 用作 `UFUNCTION` 参数。跨模块访问必须具备明确且有文档记载的契约。
+
+## TestSuite
+
+以下九个 Runtime 模块位于 `TestSuite/Source/`，目前仅包含构建规则和模块注册。`Infrastructure` 注册主游戏模块。每个模块的唯一依赖为 `Core`。ModRuntime 独立构建和分发。
+
+| 模块 | 职责 |
+| --- | --- |
+| `UnitTests` | 单元测试 |
+| `IntegrationTests` | 集成测试 |
+| `FunctionalTests` | 功能测试 |
+| `PerformanceTests` | 性能测试 |
+| `StressTests` | 压力测试 |
+| `ReliabilityTests` | 可靠性测试 |
+| `RegressionTests` | 回归测试 |
+| `Infrastructure` | 测试基础设施 |
+| `Common` | 公共测试类型与工具 |
+
+七个测试模块统一采用下列分类。每个测试的 Python 入口放在对应分类的 `TestScripts/` 目录。运行器根据模块、分类和脚本相对路径推导 Test ID。例如，`UnitTests/Common/TestScripts/API/Permission.py` 对应 `UnitTests.Common.API.Permission`。用 `.gitkeep` 保留空目录。
+
+| 分类 | 目标 | 测试内容 |
+| --- | --- | --- |
+| `Common` | Editor 和 Game | 两种目标均可运行的测试 |
+| `Editor` | Editor | UE Automation Test 和其他 Editor 专属测试 |
+| `Game` | Game | Game 专属的编译、代码生成、ABI、链接和独立测试 |
+
+公共 C++ 类型和工具放在根级 `Common` 模块，公共 Python 运行器放在 `Infrastructure/Python/`。这两个模块采用各自的目录结构。UBT 根据构建规则编译模块源码。使用目标条件和合法的模块依赖隔离 Editor 专属 C++，确保反射声明在两种目标中均兼容 UHT。
+
+后续测试 Mod 的作者工程和源码放在 `TestSuite/TestMods/Source/`，预制 `.mod` 包放在 `TestSuite/TestMods/Packages/`。测试 Mod 源码与宿主的 `TestSuite/Source/` 源码分开，统一使用正式 Mod 协议。 [测试入口](../DevelopmentWorkflow.zh-CN.md#运行-testsuite)

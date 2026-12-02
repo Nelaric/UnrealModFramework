@@ -10,13 +10,13 @@ UnrealModFramework 为 Unreal Engine 5.6 提供游戏侧模组运行时与独立
 
 | 用途 | 源码契约 |
 | --- | --- |
-| 校验、挂载与监听 `.mod` 加载结果 | [ModLoader.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModLoader/Public/ModLoader.h)、[ModInstance.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModLoader/Public/ModInstance.h) |
-| 注册宿主 API 提供者并签发作用域绑定 | [ModAPIHostSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModAPIHostSubsystem.h) |
-| 准备 World、管理 Hook/Event 订阅，以及解析内容、Patch 数据与服务 | [ModExtensionSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSubsystem.h) |
-| 接入多人准入与存档迁移 | [ModExtensionSession.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSession.h)、[ModExtensionSave.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSave.h) |
-| 注册独立原生扩展回调 | [ModExtensionABI.h](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Source/Runtime/ModLoader/Public/ModExtensionABI.h) 与目标游戏生成的 SDK 头文件 |
+| 校验、挂载与监听 `.mod` 加载结果 | [ModLoader.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModLoader/Public/ModLoader.h)、[ModInstance.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModLoader/Public/ModInstance.h) |
+| 注册宿主 API 提供者并签发作用域绑定 | [ModAPIHostSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModAPIHostSubsystem.h) |
+| 准备 World、管理 Hook/Event 订阅，以及解析内容、Patch 数据与服务 | [ModExtensionSubsystem.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSubsystem.h) |
+| 接入多人准入与存档迁移 | [ModExtensionSession.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSession.h)、[ModExtensionSave.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModAPI/Public/ModExtensionSave.h) |
+| 注册独立原生扩展回调 | [ModExtensionABI.h](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Source/Runtime/ModLoader/Public/ModExtensionABI.h) 与目标游戏生成的 SDK 头文件 |
 
-原生兼容性由生成的 SDK 契约与目标配置共同限定。分发模组包前，请核对游戏发布、引擎构建、平台与签名是否匹配；详见 [SDK 指南](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealModFramework/Plugins/ModRuntime/Tools/ModSDKTool/README.zh-CN.md)。
+原生兼容性由生成的 SDK 契约与目标配置共同限定。分发模组包前，请核对游戏发布、引擎构建、平台与签名是否匹配；详见 [SDK 指南](https://github.com/Nelaric/UnrealModFramework/blob/main/ModRuntime/Tools/ModSDKTool/README.zh-CN.md)。
 
 ## 契约与规范
 
