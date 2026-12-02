@@ -42,6 +42,7 @@ add_library(ModToolSupport STATIC
     Process/ProcessEnvironment.cpp
     Process/UnrealDotnet.cpp
     Process/UnrealDotnet.h
+    Process/UnrealHost.h
     Process/ProcessEnvironment.h
     Process/ProcessOutput.cpp
     Process/ProcessOutput.h

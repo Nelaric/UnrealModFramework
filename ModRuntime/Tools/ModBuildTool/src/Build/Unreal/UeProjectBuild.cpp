@@ -8,6 +8,7 @@
 #include "Common/Files/ProjectDescriptor.h"
 #include "Common/Files/WatchedFiles.h"
 #include "Common/Hash/Hash.h"
+#include "Common/Process/UnrealHost.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/Unreal/MetadataBundle.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
@@ -26,21 +27,6 @@ namespace Mod::BuildTool
 {
 namespace
 {
-constexpr std::string_view Platform =
-#ifdef _WIN32
-    "Win64";
-#elif defined(__APPLE__)
-    "Mac";
-#else
-    "Linux";
-#endif
-constexpr std::string_view Architecture =
-#if defined(_M_ARM64) || defined(__aarch64__)
-    "arm64";
-#else
-    "x64";
-#endif
-
 bool IsInside(const fs::path& Child, const fs::path& Parent)
 {
 	const auto Relative = Child.lexically_relative(Parent);
@@ -333,8 +319,8 @@ void UeProjectBuild::Build(UeHookTarget Target)
 		return;
 	}
 	auto Editor = Target;
-	Editor.Platform = Platform;
-	Editor.Architecture = Architecture;
+	Editor.Platform = Tools::UnrealHost::Platform;
+	Editor.Architecture = Tools::UnrealHost::Architecture;
 	Editor.Configuration = "Development";
 	const auto Targets = MetadataBundle::QueryTargets(Editor, State / "LocalTargets.json", false);
 	const auto Candidates = Targets.contains(Target.Target)
@@ -364,8 +350,8 @@ Json UeProjectBuild::BuildDevelopment(UeHookTarget Host, const fs::path& Locatio
 	fs::create_directories(Path::FileSystemPath(Workspace));
 	std::cerr << "ModRuntime: Preparing isolated host workspace " << Path::PathToUtf8(Workspace) << '\n';
 	Host.Project = MirrorProject(Host, Workspace, SdkPlugin);
-	Host.Platform = Platform;
-	Host.Architecture = Architecture;
+	Host.Platform = Tools::UnrealHost::Platform;
+	Host.Architecture = Tools::UnrealHost::Architecture;
 	Host.Configuration = "Development";
 	const auto ProjectName = Path::PathToUtf8(Host.Project.stem());
 	const auto Types = MetadataBundle::QueryTargets(Host, Workspace / "targets.json", false);

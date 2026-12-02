@@ -158,16 +158,18 @@ Json Discover(const fs::path& Project, const char* Command)
 }
 } // namespace
 
-void UeHostRules::Prepare(const fs::path& Project)
+bool UeHostRules::Prepare(const fs::path& Project)
 {
 	const BuildLock Lock(Project.parent_path() / "Intermediate/ModTools/HostRules");
 	std::vector<RuleEdit> Edits;
+	bool bHasNativeExports = false;
 	for (const auto& Entry : Discover(Project, "discover-build-rules"))
 	{
 		if (!Entry.at("hasMarkers").get<bool>())
 		{
 			continue;
 		}
+		bHasNativeExports = true;
 		const auto Name = Entry.at("name").get<std::string>();
 		const auto Rules = Path::PathFromUtf8(Entry.at("sourceDirectory").get<std::string>()) / (Name + ".Build.cs");
 		auto Edit = PrepareRule(Rules, Name);
@@ -203,6 +205,7 @@ void UeHostRules::Prepare(const fs::path& Project)
 		}
 		throw;
 	}
+	return bHasNativeExports;
 }
 
 bool UeHostRules::RequiresManagedBuild(const fs::path& Project)

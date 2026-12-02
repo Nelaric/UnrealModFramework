@@ -8,6 +8,7 @@
 #include "Common/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Common/Process/ProcessEnvironment.h"
+#include "Common/Process/UnrealHost.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/OwnedStage.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
@@ -701,23 +702,36 @@ void WriteBundle(const UeHookTarget& Producer, const Roots& Files, const fs::pat
 void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 {
 	RequireCommits(Producer);
+	if (Producer.Platform != Tools::UnrealHost::Platform || Producer.Architecture != Tools::UnrealHost::Architecture ||
+	    Producer.Configuration != "Development")
+	{
+		throw std::runtime_error("Metadata export requires a native Development Editor.");
+	}
 	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
 	                  UeInvocation::EngineDirectory(Producer.Engine)};
-	const auto Editor = UeInvocation::Editor(Files.Engine, Producer);
 	const auto Output = fs::weakly_canonical(Path::FileSystemPath(Producer.Metadata));
 	fs::create_directories(Path::FileSystemPath(Output.parent_path()));
 	const BuildLock Lock(Output);
+	std::string CachedTargetType;
 	try
 	{
-		(void)ReadBundle(Producer, Files);
-		std::cerr << "UMF metadata bundle is current.\n";
-		return;
+		CachedTargetType = ReadBundle(Producer, Files).Inputs.at("targetTypes").at(Producer.Target).get<std::string>();
 	}
 	catch (const std::exception& Error)
 	{
 		std::cerr << "UMF metadata preparation: " << Error.what() << '\n';
 	}
+	if (!CachedTargetType.empty())
+	{
+		if (CachedTargetType != "Editor")
+		{
+			throw std::runtime_error("Metadata preparation requires an Editor target. Use build-ue-target for a Game.");
+		}
+		std::cerr << "UMF metadata bundle is current.\n";
+		return;
+	}
 
+	const auto Editor = Phase == EPhase::Bootstrap ? fs::path{} : UeInvocation::Editor(Files.Engine);
 	const auto SourceBefore = SourceInputs(Files);
 	const auto BootstrapPath = Files.Project.parent_path() / "Intermediate/ModTools/HookBuild" / Producer.Target /
 	                           Producer.Platform / Producer.Configuration / Producer.Architecture /

@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace Mod::SdkTool
 {
@@ -36,6 +37,7 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	using Mod::BuildTool::File;
 	using Mod::BuildTool::Path;
 	const fs::path Ubt = FindUnrealBuildTool(Editor.AutomationTool);
+	const fs::path Engine = Ubt.parent_path().parent_path().parent_path().parent_path();
 	fs::path Host = Package;
 	Host += "h";
 	const fs::path Project = Host / "AuthoringSdk.uproject";
@@ -74,13 +76,29 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	    "// Copyright (c) 2026 Nelaric Contributors\n#include \"Modules/ModuleManager.h\"\n"
 	    "IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, AuthoringSdk, \"AuthoringSdk\");\n");
 
-	const int Code = ToolProcess::RunTool(
-	    Editor.Dotnet,
-	    {Path::PathToUtf8(Ubt), "AuthoringSdkEditor", Editor.Platform, "Development",
-	     "-Project=" + Path::PathToUtf8(Project), "-Plugin=" + Path::PathToUtf8(BuiltPlugin / Plugin.filename()),
-	     "-Architecture=" + Editor.Architecture, "-NoEngineChanges", "-NoHotReload", "-WaitMutex", "-NoUBTMakefiles",
-	     "-NoUBA", "-NoPCH", "-NoSharedPCH", "-DisableUnity", "-Log=" + Path::PathToUtf8(Host / "Build.log")},
-	    Host, Editor.TimeoutSeconds);
+	std::vector<std::string> Arguments{Path::PathToUtf8(Ubt),
+	                                   "AuthoringSdkEditor",
+	                                   Editor.Platform,
+	                                   "Development",
+	                                   "-Project=" + Path::PathToUtf8(Project),
+	                                   "-Plugin=" + Path::PathToUtf8(BuiltPlugin / Plugin.filename()),
+	                                   "-Architecture=" + Editor.Architecture,
+	                                   "-NoEngineChanges",
+	                                   "-NoHotReload",
+	                                   "-WaitMutex",
+	                                   "-NoUBTMakefiles",
+	                                   "-NoUBA",
+	                                   "-NoPCH",
+	                                   "-NoSharedPCH",
+	                                   "-DisableUnity",
+	                                   "-Log=" + Path::PathToUtf8(Host / "Build.log")};
+	if ((Editor.Platform == "Linux" || Editor.Platform == "LinuxArm64") &&
+	    (!fs::is_regular_file(Engine / "Binaries/Linux/dump_syms") ||
+	     !fs::is_regular_file(Engine / "Binaries/Linux/BreakpadSymbolEncoder")))
+	{
+		Arguments.emplace_back("-NoDumpSyms");
+	}
+	const int Code = ToolProcess::RunTool(Editor.Dotnet, Arguments, Host, Editor.TimeoutSeconds);
 	if (Code != 0)
 	{
 		throw std::runtime_error("SDK Editor build failed with exit code " + std::to_string(Code) + ": " +
@@ -103,7 +121,6 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 			StageFiles::CopyFile(Entry.path(), Package / Relative);
 		}
 	}
-	const fs::path Engine = Ubt.parent_path().parent_path().parent_path().parent_path();
 	const Json Version = JsonDocument::ReadJson(Engine / "Build" / "Build.version");
 	const fs::path DescriptorPath = Package / Plugin.filename();
 	Json Descriptor = JsonDocument::ReadJson(DescriptorPath);

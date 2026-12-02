@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "IDesktopPlatform.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -91,13 +92,12 @@ FString FModSdkBuildEditor::FindExecutable() const
 		return FString();
 	}
 #if PLATFORM_WINDOWS
-	const FString Relative = TEXT("Binaries/ThirdParty/ModSDKTool/Win64/ModSDKTool.exe");
-#elif PLATFORM_MAC
-	const FString Relative = TEXT("Binaries/ThirdParty/ModSDKTool/Mac/ModSDKTool");
+	const TCHAR* ExecutableName = TEXT("ModSDKTool.exe");
 #else
-	const FString Relative = TEXT("Binaries/ThirdParty/ModSDKTool/Linux/ModSDKTool");
+	const TCHAR* ExecutableName = TEXT("ModSDKTool");
 #endif
-	const FString Packaged = FPaths::Combine(Plugin->GetBaseDir(), Relative);
+	const FString Packaged = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Binaries/ThirdParty/ModSDKTool"),
+	                                         FPlatformMisc::GetUBTPlatform(), ExecutableName);
 	if (FPaths::FileExists(Packaged))
 	{
 		return FPaths::ConvertRelativePathToFull(Packaged);
@@ -107,8 +107,7 @@ FString FModSdkBuildEditor::FindExecutable() const
 	{
 		return FString();
 	}
-	const FString Local = FPaths::Combine(RuntimePlugin->GetBaseDir(), TEXT("Tools/build/ModSDKTool"),
-	                                      FPaths::GetCleanFilename(Relative));
+	const FString Local = FPaths::Combine(RuntimePlugin->GetBaseDir(), TEXT("Tools/build/ModSDKTool"), ExecutableName);
 	return FPaths::FileExists(Local) ? FPaths::ConvertRelativePathToFull(Local) : FString();
 }
 

@@ -96,6 +96,8 @@ internal static class UbtPreparation
 				variant.Configuration
 			);
 			var arguments = TargetArguments("-Mode=GenerateClangDatabase", variant, toolchain);
+			// This scan produces the bindings that the outer target will compile against.
+			arguments.Add("-UmfDeferLinkedBindings");
 			if (Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT") != null)
 			{
 				arguments.Add("-NoExecCodeGenActions");

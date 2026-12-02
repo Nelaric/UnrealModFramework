@@ -318,14 +318,14 @@ void UeHookBuild::BuildWithoutExports(const UeHookTarget& Target)
 	(void)UeInvocation::Receipt(Ubt.Project, Target);
 }
 
-void UeHookBuild::RefreshEditor(const UeHookTarget& Target)
+void UeHookBuild::RefreshEditor(const UeHookTarget& Target, bool bHasNativeExports)
 {
 	UbtTarget Ubt(Target);
 	const BuildLock Lock(Ubt.Work / ".build", ".lock");
 	Json Modules = Json::object();
 	auto Command = Ubt.ExportArguments(Modules);
 	Command.insert(Command.end(), {"-UmfRefreshEditor", "-NoHotReload", "-IgnoreJunk"});
-	if (fs::is_regular_file(Path::FileSystemPath(Ubt.HostTarget / "watch.json")))
+	if (bHasNativeExports || fs::is_regular_file(Path::FileSystemPath(Ubt.HostTarget / "watch.json")))
 	{
 		Command.emplace_back("-UmfDeferLinkedBindings");
 	}

@@ -7,6 +7,7 @@
 #include "Common/Files/ProjectDescriptor.h"
 #include "Common/Process/ProcessEnvironment.h"
 #include "Common/Process/UnrealDotnet.h"
+#include "Common/Process/UnrealHost.h"
 #include "ModSDKTool/src/Build/PathRelations.h"
 #include "ModSDKTool/src/Build/SdkRequest.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
@@ -29,23 +30,9 @@ using Mod::BuildTool::Path;
 namespace
 {
 #if defined(_WIN32)
-constexpr char HostPlatform[] = "Win64";
 constexpr char BuildToolName[] = "ModBuildTool.exe";
-#elif defined(__APPLE__)
-constexpr char HostPlatform[] = "Mac";
-constexpr char BuildToolName[] = "ModBuildTool";
-#elif defined(__aarch64__)
-constexpr char HostPlatform[] = "LinuxArm64";
-constexpr char BuildToolName[] = "ModBuildTool";
 #else
-constexpr char HostPlatform[] = "Linux";
 constexpr char BuildToolName[] = "ModBuildTool";
-#endif
-
-#if defined(_M_ARM64) || defined(__aarch64__)
-constexpr char HostArchitecture[] = "arm64";
-#else
-constexpr char HostArchitecture[] = "x64";
 #endif
 
 fs::path FindProject(const fs::path& Directory)
@@ -180,7 +167,7 @@ void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 		                   {"generatedManifest", Path::PathToUtf8(Manifest)}});
 		SdkInputs::AddInput(Request, Record);
 
-		if (Platform != HostPlatform || Architecture != HostArchitecture ||
+		if (Platform != Tools::UnrealHost::Platform || Architecture != Tools::UnrealHost::Architecture ||
 		    Configuration != (bContractOnly ? JsonDocument::Text(Profiles, "editorConfiguration") : "Development"))
 		{
 			continue;
@@ -219,11 +206,11 @@ void ReadTargetRecords(SdkRequest& Request, const Json& Profiles)
 	Request.AutomationTool = Engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll";
 	Request.Dotnet =
 	    Mod::BuildTool::UnrealDotnet::Find(Engine, Mod::BuildTool::ProcessEnvironment::CaptureEnvironment());
-	const auto Modules = Engine / "Binaries" / HostPlatform / "UnrealEditor.modules";
+	const auto Modules = Engine / "Binaries" / Tools::UnrealHost::Platform / "UnrealEditor.modules";
 	const auto BuildId = JsonDocument::Text(JsonDocument::ReadJson(Modules), "BuildId");
 	SdkInputs::AddInput(Request, Modules);
-	Request.Document["editor"] = {{"platform", HostPlatform},
-	                              {"architecture", HostArchitecture},
+	Request.Document["editor"] = {{"platform", Tools::UnrealHost::Platform},
+	                              {"architecture", Tools::UnrealHost::Architecture},
 	                              {"configuration", "Development"},
 	                              {"modules", Path::PathToUtf8(Modules)},
 	                              {"buildId", BuildId}};

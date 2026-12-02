@@ -33,7 +33,7 @@ public:
 	/// Builds a host whose modules and content declare no exports.
 	static void BuildWithoutExports(const UeHookTarget& Target);
 	/// Updates one Editor's native reflection in place after the Editor exits.
-	static void RefreshEditor(const UeHookTarget& Target);
+	static void RefreshEditor(const UeHookTarget& Target, bool bHasNativeExports);
 	/// Runs UHT and MHT without compiling or linking the host target.
 	static void GenerateContract(const UeHookTarget& Target, const fs::path& Root);
 	static fs::path MetadataInputs(const UeHookTarget& Target);

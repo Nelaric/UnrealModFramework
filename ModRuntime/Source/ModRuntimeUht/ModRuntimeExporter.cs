@@ -89,12 +89,6 @@ internal static class ModRuntimeExporter
 		{
 			throw new UhtException("ModRuntime MHT: UBT must report one host build variant.");
 		}
-		if (factory.Session.FailIfGeneratedCodeChanges)
-		{
-			throw new UhtException("ModRuntime MHT: a normal host build requires writable project-generated outputs.");
-		}
-		const int timeout = 600;
-		string executable = FindExecutable(pluginRoot, projectRoot);
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
 		if (metadata == null)
 		{
@@ -102,6 +96,12 @@ internal static class ModRuntimeExporter
 			// An ordinary template can compile and start the Editor before declaring any.
 			return;
 		}
+		if (factory.Session.FailIfGeneratedCodeChanges)
+		{
+			throw new UhtException("ModRuntime MHT: a normal host build requires writable project-generated outputs.");
+		}
+		const int timeout = 600;
+		string executable = FindExecutable(pluginRoot, projectRoot);
 		string options = Path.Combine(metadata, "MetadataOptions.json");
 		string blueprintSnapshot = Path.Combine(metadata, "BlueprintExports.json");
 		factory.AddExternalDependency(Path.Combine(metadata, "bundle.sha256"));
@@ -422,19 +422,22 @@ internal static class ModRuntimeExporter
 				? path
 				: throw new UhtException($"ModRuntime MHT: executable not found: \"{path}\"");
 		}
-		string platform =
-			OperatingSystem.IsWindows() ? "Win64"
-			: OperatingSystem.IsMacOS() ? "Mac"
-			: "Linux";
 		string suffix = OperatingSystem.IsWindows() ? ".exe" : "";
-		foreach (
-			string candidate in new[]
+		string packaged = Path.Combine(pluginRoot, "Binaries", "ThirdParty", "ModHeaderTool");
+		IEnumerable<string> PackagedTools(string platform) =>
+			new[]
 			{
-				Path.Combine(pluginRoot, "Binaries", "ThirdParty", "ModHeaderTool", platform, "MHT" + suffix),
-				Path.Combine(pluginRoot, "Binaries", "ThirdParty", "ModHeaderTool", platform, "ModHeaderTool" + suffix),
-				LocalExecutable(pluginRoot, "ModHeaderTool"),
-			}
-		)
+				Path.Combine(packaged, platform, "MHT" + suffix),
+				Path.Combine(packaged, platform, "ModHeaderTool" + suffix),
+			};
+		string host = UbtPreparation.HostPlatform;
+		var candidates = PackagedTools(host).Append(LocalExecutable(pluginRoot, "ModHeaderTool"));
+		if (host == "LinuxArm64")
+		{
+			// Older single-architecture packages used the same directory for both Linux hosts.
+			candidates = candidates.Concat(PackagedTools("Linux"));
+		}
+		foreach (string candidate in candidates)
 		{
 			if (File.Exists(candidate))
 			{
