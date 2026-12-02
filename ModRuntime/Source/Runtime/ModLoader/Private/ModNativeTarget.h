@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GenericPlatform/GenericPlatformFile.h"
+#include "ModNativeImage.h"
 
 namespace Mod::Native
 {
@@ -40,35 +40,11 @@ struct FTarget
 	}
 };
 
-/// Resolves the platform and architecture recorded in a cook profile.
-inline TOptional<FTarget> ResolveTarget(FStringView Platform, FStringView Architecture)
-{
-	const bool bX64 = Architecture.Equals(TEXT("x64"), ESearchCase::CaseSensitive);
-	const bool bArm64 = Architecture.Equals(TEXT("arm64"), ESearchCase::CaseSensitive);
-	if (!bX64 && !bArm64)
-	{
-		return {};
-	}
-	const EArchitecture Machine = bX64 ? EArchitecture::X64 : EArchitecture::Arm64;
-	if (Platform.Equals(TEXT("Win64"), ESearchCase::CaseSensitive))
-	{
-		return FTarget{Machine, EImageFormat::Pe};
-	}
-	if (Platform.Equals(TEXT("Mac"), ESearchCase::CaseSensitive))
-	{
-		return FTarget{Machine, EImageFormat::MachO};
-	}
-	if ((bX64 && Platform.Equals(TEXT("Linux"), ESearchCase::CaseSensitive)) ||
-	    (bArm64 && Platform.Equals(TEXT("LinuxArm64"), ESearchCase::CaseSensitive)))
-	{
-		return FTarget{Machine, EImageFormat::Elf};
-	}
-	return {};
-}
-
 inline const TCHAR* GetHostArchitecture()
 {
-#if PLATFORM_64BITS && PLATFORM_CPU_ARM_FAMILY
+#if defined(_M_ARM64EC)
+	return TEXT("");
+#elif PLATFORM_64BITS && PLATFORM_CPU_ARM_FAMILY
 	return TEXT("arm64");
 #elif PLATFORM_64BITS && PLATFORM_CPU_X86_FAMILY
 	return TEXT("x64");
@@ -76,76 +52,6 @@ inline const TCHAR* GetHostArchitecture()
 	return TEXT("");
 #endif
 }
-
-inline bool IsLibraryName(const FString& Name, const FTarget& Target)
-{
-	const TCHAR* Suffix = Target.GetSuffix();
-	const ESearchCase::Type SearchCase =
-	    Target.Format == EImageFormat::Pe ? ESearchCase::IgnoreCase : ESearchCase::CaseSensitive;
-	if (Name.Len() <= FCString::Strlen(Suffix) || Name.Len() > 128 || Name.Contains(TEXT("..")) ||
-	    !Name.EndsWith(Suffix, SearchCase))
-	{
-		return false;
-	}
-	for (const TCHAR Char : Name)
-	{
-		if (!((Char >= 'A' && Char <= 'Z') || (Char >= 'a' && Char <= 'z') || (Char >= '0' && Char <= '9') ||
-		      Char == '.' || Char == '_' || Char == '-'))
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
-/// Bounded reads of packed headers on the supported little-endian hosts.
-class FImageFile
-{
-public:
-	/** @brief Opens a bounded view of an existing file handle.
-	 * @param InFile Keep this handle alive for the lifetime of the view.
-	 */
-	explicit FImageFile(IFileHandle& InFile) : File(InFile), Size(FMath::Max<int64>(File.Size(), 0))
-	{
-	}
-
-	/** @brief Tests whether a byte range fits within the file.
-	 * @param Offset Start of the range.
-	 * @param Bytes Number of bytes in the range.
-	 * @return Whether the range is readable.
-	 */
-	bool Contains(uint64 Offset, uint64 Bytes) const
-	{
-		return Offset <= Size && Bytes <= Size - Offset;
-	}
-
-	/** @brief Reads a bounded range from the file.
-	 * @param Offset File offset to read.
-	 * @param Out Caller-owned buffer with space for Bytes.
-	 * @param Bytes Number of bytes to read.
-	 * @return Whether the complete range was read.
-	 */
-	bool ReadBytes(uint64 Offset, void* Out, uint64 Bytes) const
-	{
-		return Contains(Offset, Bytes) && File.Seek(static_cast<int64>(Offset)) &&
-		       File.Read(static_cast<uint8*>(Out), static_cast<int64>(Bytes));
-	}
-
-	/** @brief Reads a fixed-size header value from the file.
-	 * @tparam T Plain data type matching the header bytes.
-	 * @param Offset File offset of the header value.
-	 * @param Out Receives the value.
-	 * @return Whether the complete value was read.
-	 */
-	template <typename T> bool Read(uint64 Offset, T& Out) const
-	{
-		return ReadBytes(Offset, &Out, sizeof(T));
-	}
-
-private:
-	IFileHandle& File;
-	uint64 Size;
-};
 
 inline bool MatchesMacOSImage(const FImageFile& Image, bool bX64)
 {
@@ -206,9 +112,8 @@ inline bool MatchesMacOSImage(const FImageFile& Image, bool bX64)
 }
 
 /// Checks the shared library format and CPU of the staged image.
-inline bool MatchesImage(IFileHandle& File, const FTarget& Target)
+inline bool MatchesImage(const FImageFile& Image, const FTarget& Target)
 {
-	const FImageFile Image(File);
 	const bool bX64 = Target.Architecture == EArchitecture::X64;
 	switch (Target.Format)
 	{

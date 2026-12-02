@@ -15,14 +15,7 @@
 
 namespace Mod::Loader
 {
-/// Cooked container types admitted by the host release.
-enum class EBackend : uint8
-{
-	/// File-based cooked packages inside Pak.
-	Pak,
-	/// Pak with its native IoStore containers.
-	IoStore,
-};
+struct FNativeCode;
 
 /// Identifies the entry point that finished a load.
 enum class ELoadOrigin : uint8
@@ -52,7 +45,7 @@ enum class ELoadError : uint8
 	InvalidArchive,
 	/// The package does not match the host release or supported features.
 	Incompatible,
-	/// The allowlist rejected this archive's SHA-256.
+	/// The publisher signature or host allowlist rejected the archive.
 	Untrusted,
 	/// The package set exceeds a loader limit.
 	LimitExceeded,
@@ -98,15 +91,9 @@ struct FGameplayRelease
 	FString CompatibilityDigest;
 };
 
-/// Release identity and trust settings supplied by the game.
+/// Admission and trust settings supplied by the game.
 struct FLoadPolicy
 {
-	/// Exact base release name passed to the DLC cooker.
-	FString BaseReleaseVersion;
-	/// SHA-256 of the base release's AssetRegistry.bin.
-	FString BaseRegistrySha256;
-	/// Container backend used by the base release.
-	EBackend Backend = EBackend::IoStore;
 	/// Exact SHA-256 values of complete packages approved by the host.
 	TArray<FString> TrustedPackageSha256;
 	/// Time budget in seconds for archive and cache preparation.
@@ -134,10 +121,6 @@ struct FMountedPackage
 	FString PackageRoot;
 	/// SHA-256 of the complete archive.
 	FString ArchiveSha256;
-	/// Provenance identifier written by the cooker.
-	FString CookProfileId;
-	/// Native container backend.
-	EBackend Backend = EBackend::Pak;
 	/// Sorted cooked package names in this namespace.
 	TArray<FName> PackageNames;
 	/// Cooked Blueprint class paths for the mod's session entry points.
@@ -150,10 +133,14 @@ struct FMountedPackage
 	FGameplayRelease GameplayRelease;
 	/// Whether the admission policy requires this package to be present.
 	bool bRequiredByHost = false;
-	/// Verified absolute path of an optional independent shared library.
-	FString NativeExtensionPath;
-	/// SHA-256 from the verified native payload index.
-	FString NativeExtensionDigest;
+	/// Whether this mod supplies an independent extension entry point.
+	bool HasNativeExtension() const
+	{
+		return NativeCode.IsValid();
+	}
+
+	/// Opaque content prepared by the loader for FNativeLibrary.
+	TSharedPtr<const FNativeCode, ESPMode::ThreadSafe> NativeCode;
 };
 
 /** @brief Resolves a package set in dependency order.
@@ -168,8 +155,6 @@ MODLOADER_API bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> C
 
 /// Hashes canonical UTF-8 plan data with SHA-256.
 MODLOADER_API FString HashPackagePlan(const FString& CanonicalPlan);
-/// Verifies a cached native extension before opening its module.
-MODLOADER_API bool VerifyNativeExtension(const FMountedPackage& Package);
 
 /// Keeps extension admission fixed while a GameInstance has a live session.
 struct FPackageSessionLease
@@ -271,8 +256,8 @@ public:
 	}
 
 public:
-	/// Resolves the staged base release and existing game configuration.
-	static bool ReadBaseReleasePolicy(FLoadPolicy& Policy, FString& OutError);
+	/// Resolves the host gameplay identity used for network admission.
+	static bool ReadGameplayRelease(FGameplayRelease& OutRelease);
 	virtual TSharedPtr<const FMountedPackage> PinMountedPackage(const FString& ModId) = 0;
 	virtual TArray<FLoadResult> GetStartupResults() const = 0;
 	virtual TSharedRef<const FPackageSessionLease> PinPackageSession() = 0;

@@ -62,69 +62,6 @@ IModLoaderModule& IModLoaderModule::Get()
 	return FModuleManager::LoadModuleChecked<IModLoaderModule>(TEXT("ModLoader"));
 }
 
-bool IModLoaderModule::ReadBaseReleasePolicy(FLoadPolicy& Policy, FString& OutError)
-{
-	FString Backend;
-	bool bConfiguredBackend = false;
-	bool bConfiguredVersion = false;
-	bool bConfiguredRegistry = false;
-	if (GConfig)
-	{
-		bConfiguredVersion =
-		    GConfig->GetString(ConfigSection, TEXT("BaseReleaseVersion"), Policy.BaseReleaseVersion, GGameIni);
-		bConfiguredRegistry =
-		    GConfig->GetString(ConfigSection, TEXT("BaseRegistrySha256"), Policy.BaseRegistrySha256, GGameIni);
-		bConfiguredBackend = GConfig->GetString(ConfigSection, TEXT("Backend"), Backend, GGameIni);
-	}
-	if (FPlatformProperties::RequiresCookedData())
-	{
-		const FString Sidecar = FPaths::GetPath(FPlatformProcess::ExecutablePath()) / TEXT("ModRuntimeRelease.json");
-		if (IPlatformFile::GetPlatformPhysical().FileExists(*Sidecar))
-		{
-			TSharedPtr<FJsonObject> Release;
-			FString Text, Format, Version, Registry, ReleaseBackend, Platform, Architecture;
-			int32 SchemaVersion = 0;
-			if (IPlatformFile::GetPlatformPhysical().FileSize(*Sidecar) > 64 * 1024 ||
-			    !FFileHelper::LoadFileToString(Text, *Sidecar) ||
-			    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Release) || !Release ||
-			    !Release->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.GameRelease") ||
-			    !Release->TryGetNumberField(TEXT("schemaVersion"), SchemaVersion) || SchemaVersion != 1 ||
-			    !Release->TryGetStringField(TEXT("baseReleaseVersion"), Version) || Version.IsEmpty() ||
-			    !Release->TryGetStringField(TEXT("baseRegistrySha256"), Registry) || Registry.Len() != 64 ||
-			    !Release->TryGetStringField(TEXT("backend"), ReleaseBackend) ||
-			    (ReleaseBackend != TEXT("IoStore") && ReleaseBackend != TEXT("Pak")) ||
-			    !Release->TryGetStringField(TEXT("targetPlatform"), Platform) ||
-			    Platform != FPlatformProcess::GetBinariesSubdirectory() ||
-			    !Release->TryGetStringField(TEXT("targetArchitecture"), Architecture) ||
-			    Architecture != (PLATFORM_CPU_ARM_FAMILY ? TEXT("arm64") : TEXT("x64")))
-			{
-				OutError = TEXT("ModRuntimeRelease.json is invalid for this game.");
-				return false;
-			}
-			if ((bConfiguredVersion && Policy.BaseReleaseVersion != Version) ||
-			    (bConfiguredRegistry && !Policy.BaseRegistrySha256.Equals(Registry, ESearchCase::IgnoreCase)) ||
-			    (bConfiguredBackend && Backend != ReleaseBackend))
-			{
-				OutError = TEXT("ModLoader release settings conflict with the staged Game release.");
-				return false;
-			}
-			Policy.BaseReleaseVersion = MoveTemp(Version);
-			Policy.BaseRegistrySha256 = MoveTemp(Registry);
-			Backend = MoveTemp(ReleaseBackend);
-			bConfiguredBackend = true;
-		}
-	}
-	if (bConfiguredBackend && Backend != TEXT("IoStore") && Backend != TEXT("Pak"))
-	{
-		OutError = TEXT("ModLoader.Backend must be Pak or IoStore.");
-		return false;
-	}
-	if (Backend == TEXT("Pak"))
-	{
-		Policy.Backend = EBackend::Pak;
-	}
-	return true;
-}
 
 class FModLoaderModule final : public IModLoaderModule
 {
@@ -143,9 +80,9 @@ public:
 		else if (GIsEditor && !IsRunningCommandlet())
 		{
 #if PLATFORM_WINDOWS
-			FString Backend;
-			if (GConfig && GConfig->GetString(ConfigSection, TEXT("Backend"), Backend, GGameIni) &&
-			    Backend == TEXT("Pak"))
+			Private::EBackend Backend;
+			FString Error;
+			if (Private::ReadHostBackend(Backend, Error) && Backend == Private::EBackend::Pak)
 			{
 				Private::InitializePIEPakPlatform();
 			}
@@ -759,7 +696,13 @@ private:
 #if WITH_EDITOR
 		bPIE = IsPIEActive();
 #endif
-		return Private::ValidatePolicy(Policy, Result) && Private::CheckBackend(Policy.Backend, bPIE, Result);
+		Private::EBackend Backend;
+		FString Error;
+		if (!Private::ReadHostBackend(Backend, Error))
+		{
+			return Fail(Result, ELoadError::Incompatible, MoveTemp(Error));
+		}
+		return Private::ValidatePolicy(Policy, Result) && Private::CheckBackend(Backend, bPIE, Result);
 	}
 
 	void Commit(const FPreparedPackage& Prepared, FLoadResult& Result)
@@ -814,7 +757,8 @@ private:
 		}
 		FLoadPolicy Policy;
 		FString ReleaseError;
-		const bool bValidRelease = ReadBaseReleasePolicy(Policy, ReleaseError);
+		Private::EBackend Backend;
+		const bool bValidRelease = Private::ReadHostBackend(Backend, ReleaseError);
 		GConfig->GetArray(ConfigSection, TEXT("TrustedPackageSha256"), Policy.TrustedPackageSha256, GGameIni);
 		TArray<FString> Settings;
 		if (GConfig->GetArray(ConfigSection, TEXT("EnabledMods"), Settings, GGameIni) > 0 ||
@@ -870,11 +814,7 @@ private:
 			Policy.bEnforcePackageAllowlist = bEnforcePackageAllowlist;
 		}
 		GConfig->GetFloat(ConfigSection, TEXT("PreparationTimeoutSeconds"), Policy.PreparationTimeoutSeconds, GGameIni);
-		const FString BinariesDirectory =
-		    FPlatformProperties::RequiresCookedData()
-		        ? FPaths::GetPath(FPlatformProcess::ExecutablePath())
-		        : FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
-		const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(BinariesDirectory, TEXT("Mods")));
+		const FString Directory = Private::InstalledModDirectory();
 		TArray<FLoadResult> Results;
 		if ((!Policy.Selection.Required.IsEmpty() || !Policy.Selection.Archives.IsEmpty()) &&
 		    !IPlatformFile::GetPlatformPhysical().DirectoryExists(*Directory))

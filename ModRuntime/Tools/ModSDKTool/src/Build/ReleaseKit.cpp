@@ -9,7 +9,6 @@
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Build/Workspace.h"
 #include "ModSDKTool/src/Bundle/SdkBundle.h"
-#include "ModSDKTool/src/Editor/PluginSources.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <algorithm>
@@ -65,7 +64,7 @@ std::string ReadBackend(const fs::path& StagedProject)
 } // namespace
 
 Json ReleaseKit::Publish(const fs::path& Bundle, const fs::path& LinkFile, const fs::path& RegistryFile,
-                         const fs::path& StagedProject, const fs::path& Output)
+                         const fs::path& StagedProject, const fs::path& Support, const fs::path& Output)
 {
 	SdkBundle::InspectSdk(Bundle);
 	const auto Manifest = JsonDocument::ReadJson(Bundle / "Manifest.json");
@@ -108,11 +107,26 @@ Json ReleaseKit::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	{
 		throw std::runtime_error("The stage must point to the staged game project directory.");
 	}
+	fs::path Executable;
 	for (const auto& Owner : Owners)
 	{
 		const auto Image = Path::PathFromUtf8(JsonDocument::Text(Owner, "path"));
 		const auto Relative = Image.lexically_relative(Project.parent_path());
-		const auto StagedImage = Path::ResolveGeneratedPath(Stage, Path::PathToUtf8(Relative));
+		auto StagedImage = Path::ResolveGeneratedPath(Stage, Path::PathToUtf8(Relative));
+		if (Owner.at("kind") == "Executable")
+		{
+			// Modern Mac stages put game content under Contents/UE and the process under Contents/MacOS.
+			if (TargetPlatform == "Mac" && Stage.parent_path().filename() == "UE" &&
+			    Stage.parent_path().parent_path().filename() == "Contents")
+			{
+				StagedImage = Stage.parent_path().parent_path() / "MacOS" / Image.filename();
+			}
+			if (!Executable.empty() && Executable != StagedImage)
+			{
+				throw std::runtime_error("More than one Game executable in the link receipt.");
+			}
+			Executable = StagedImage;
+		}
 		if (Hash::HashFile(StagedImage) != JsonDocument::Text(Owner, "contentHash"))
 		{
 			throw std::runtime_error("The staged image differs from the verified Game link: " +
@@ -142,8 +156,28 @@ Json ReleaseKit::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 		throw std::runtime_error("The selected release registry does not match the cooked registry for " +
 		                         Path::PathToUtf8(Project) + ". Expected " + Path::PathToUtf8(CookedRegistry) + ".");
 	}
+	if (Executable.empty())
+	{
+		throw std::runtime_error("The Game release requires a verified monolithic executable.");
+	}
+	const auto Inputs = JsonDocument::ReadJson(Support);
+	for (const auto* Field : {"buildPublicKey", "cookInputsHash"})
+	{
+		Hash::RequireDigest(JsonDocument::Text(Inputs, Field), Field);
+	}
+	const auto& Version = Target.at("Version");
+	const auto Branch = Version.at("BranchName").get<std::string>();
+	const auto EngineVersion = Version.at("MajorVersion").dump() + "." + Version.at("MinorVersion").dump() + "." +
+	                           Version.at("PatchVersion").dump() + "-" + Version.at("Changelist").dump() +
+	                           (Branch.empty() ? "" : "+" + Branch);
 	const Json ReleaseInfo = {{"format", "UMF.GameRelease"},
-	                          {"schemaVersion", 1},
+	                          {"schemaVersion", 2},
+	                          {"engineVersion", EngineVersion},
+	                          {"buildPublicKey", Inputs.at("buildPublicKey")},
+	                          {"macTeamId", Inputs.value("macTeamId", std::string())},
+	                          {"cookInputsHash", Inputs.at("cookInputsHash")},
+	                          {"projectionHash", Link.at("projectionHash")},
+	                          {"nativeABIHash", Link.at("nativeABIHash")},
 	                          {"baseReleaseVersion", Release},
 	                          {"baseRegistrySha256", RegistryHash},
 	                          {"backend", ReadBackend(Stage)},
@@ -156,7 +190,10 @@ Json ReleaseKit::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	                          {"sdkVersion", Manifest.at("sdkVersion")},
 	                          {"sdkFingerprint", Manifest.at("inputFingerprint")}};
 	const auto Bytes = ReleaseInfo.dump(2) + '\n';
-	const auto Sidecar = Stage / "Binaries" / TargetPlatform / "ModRuntimeRelease.json";
+	const auto ReleaseRoot = TargetPlatform == "Mac" && Executable.parent_path().filename() == "MacOS"
+	                             ? Executable.parent_path().parent_path() / "Resources"
+	                             : Executable.parent_path();
+	const auto Sidecar = ReleaseRoot / "ModRuntimeRelease.json";
 	const auto Destination = fs::weakly_canonical(Path::FileSystemPath(Output));
 	if (PathRelations::IsInside(Destination, Bundle) || PathRelations::IsInside(Destination, Stage) ||
 	    PathRelations::IsInside(Bundle, Destination) || PathRelations::IsInside(Stage, Destination))
@@ -175,16 +212,15 @@ Json ReleaseKit::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	}
 	const Workspace Incoming(Destination.parent_path());
 	const auto Kit = Incoming.Root / "Kit";
-	StageFiles::CopyTree(Bundle / "Plugins", Kit / "Plugins");
-	const auto Resources = Kit / "Plugins" / PluginSources::DevelopmentPluginName / "Resources";
-	const auto PublishedRegistry = Resources / "Releases" / Release / CookPlatform / "AssetRegistry.bin";
-	StageFiles::CopyFile(Registry, PublishedRegistry);
-	StageFiles::CopyFile(Contract, Resources / "SdkContract.json");
+	const auto PublishedRegistry = Kit / "Releases" / Release / CookPlatform / "AssetRegistry.bin";
+	StageFiles::CopyTree(Registry.parent_path(), PublishedRegistry.parent_path());
+	StageFiles::CopyTree(Bundle / "Native", Kit / "Native");
+	StageFiles::CopyFile(Contract, Kit / "SdkContract.json");
 	if (Hash::HashFile(PublishedRegistry) != RegistryHash)
 	{
 		throw std::runtime_error("The base Asset Registry changed during publication.");
 	}
-	File::WriteFileAtomically(Resources / "GameRelease.json", Bytes);
+	File::WriteFileAtomically(Kit / "GameRelease.json", Bytes);
 	File::WriteFileAtomically(Sidecar, Bytes);
 	fs::rename(Path::FileSystemPath(Kit), Path::FileSystemPath(Destination));
 	return {

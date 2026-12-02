@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #pragma once
 
-#include "ModExtensionABI.h"
+#include "ModNativeLibrary.h"
 #include "ModExtension.h"
 #include "ModInstance.h"
 
@@ -45,6 +45,6 @@ private:
 	TMap<uint64, FSubscription> Tokens;
 	UMF_ExtensionSessionV1 Shutdown{};
 	uint64 SessionId = 0;
-	void* Library = nullptr;
+	Mod::Loader::FNativeLibrary Library;
 };
 } // namespace Mod::Extension

@@ -204,7 +204,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		if (Field.Key != TEXT("schemaVersion") && Field.Key != TEXT("dependencies") && Field.Key != TEXT("services") &&
 		    Field.Key != TEXT("content") && Field.Key != TEXT("patches") && Field.Key != TEXT("contracts") &&
 		    !(bOffers && (Field.Key == TEXT("provides") || Field.Key == TEXT("incompatible") ||
-		                  (Field.Key == TEXT("requiredGrants") || Field.Key == TEXT("nativeExtension")))))
+		                  Field.Key == TEXT("requiredGrants"))))
 		{
 			return Fail(Result, ELoadError::InvalidArchive,
 			            TEXT("Unknown package extension field: ") + FString(FStringView(Field.Key)));
@@ -215,12 +215,6 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 	Out.SchemaVersion = static_cast<int32>(Version);
 	if (bOffers)
 	{
-		if ((*Extensions)->HasField(TEXT("nativeExtension")) &&
-		    (!(*Extensions)->TryGetStringField(TEXT("nativeExtension"), Out.NativeExtensionFile) ||
-		     !IsId(Out.NativeExtensionFile) || Out.NativeExtensionFile.Contains(TEXT(".."))))
-		{
-			return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid independent extension DLL name."));
-		}
 		if (!ReadArray(
 		        **Extensions, TEXT("provides"),
 		        [&Out](const FJsonObject& Json)

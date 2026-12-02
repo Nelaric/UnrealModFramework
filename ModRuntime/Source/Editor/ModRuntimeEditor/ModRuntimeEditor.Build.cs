@@ -17,6 +17,7 @@ public class ModRuntimeEditor : ModuleRules
 				"ExportCodeGenerator",
 				"Json",
 				"MainFrame",
+				"ModLoader",
 				"Projects",
 				"Slate",
 				"SlateCore",

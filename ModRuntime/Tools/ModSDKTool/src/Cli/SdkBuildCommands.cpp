@@ -62,7 +62,7 @@ int SdkBuildCommands::PublishReleaseCommand(const Options& Options)
 		    return ReleaseKit::Publish(
 		        Path::PathFromUtf8(Options.at("--bundle")), Path::PathFromUtf8(Options.at("--link")),
 		        Path::PathFromUtf8(Options.at("--registry")), Path::PathFromUtf8(Options.at("--stage-project")),
-		        Path::PathFromUtf8(Options.at("--kit")));
+		        Path::PathFromUtf8(Options.at("--support")), Path::PathFromUtf8(Options.at("--kit")));
 	    });
 }
 } // namespace Mod::SdkTool

@@ -82,7 +82,7 @@ TSharedRef<SWidget> FModPackageEditor::MakeMenu()
 {
 	FMenuBuilder Menu(true, nullptr);
 	Menu.AddMenuEntry(LOCTEXT("PackageMod", "打包 Mod…"),
-	                  LOCTEXT("PackageModTip", "选择内容插件与基础发布，烘焙并生成 .mod 文件。"),
+	                  LOCTEXT("PackageModTip", "提交 Mod 源码和资产，生成完整的 .mod 文件。"),
 	                  FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")),
 	                  FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::OpenPackagingDialog),
 	                            FCanExecuteAction::CreateLambda([this] { return !Process.IsValid(); })));
@@ -123,8 +123,9 @@ void FModPackageEditor::OpenPackagingDialog()
 	    SNew(SVerticalBox) +
 	    SVerticalBox::Slot().AutoHeight().Padding(
 	        16, 14)[SNew(STextBlock)
-	                    .Text(LOCTEXT("Introduction", "选择已启用的项目内容插件。列表为空时，请先启用一个内容型 Mod "
-	                                                  "插件。目标平台、基础发布和容器格式应与游戏 SDK 一致。"))
+	                    .Text(LOCTEXT("Introduction",
+	                                  "选择已启用的项目内容插件。列表为空时，请先启用一个内容型 Mod "
+	                                  "插件。打包会将所选资产和同级 Native 目录的源码发送到游戏 SDK 指定的构建服务。"))
 	                    .AutoWrapText(true)] +
 	    SVerticalBox::Slot().FillHeight(1).Padding(8, 0)[Details] +
 	    SVerticalBox::Slot().AutoHeight().Padding(

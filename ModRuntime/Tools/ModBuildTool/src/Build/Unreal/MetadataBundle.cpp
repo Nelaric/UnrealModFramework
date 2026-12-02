@@ -469,6 +469,11 @@ Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 		{
 			Add("Win64", Producer.Architecture == "arm64" ? "x64" : "arm64");
 			Add("Win64", "arm64ec");
+			if (Producer.bLocalMetadata)
+			{
+				Add("Linux", "x64");
+				Add("LinuxArm64", "arm64");
+			}
 		}
 		else if (Producer.Platform == "Linux" || Producer.Platform == "LinuxArm64")
 		{
@@ -485,6 +490,10 @@ Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
 		}
 		else
 		{
+			if (Producer.bLocalMetadata)
+			{
+				Add("Mac", Producer.Architecture == "arm64" ? "x64" : "arm64");
+			}
 			for (const auto* AppleTarget : {"IOS", "TVOS", "VisionOS"})
 			{
 				Add(AppleTarget, "arm64");

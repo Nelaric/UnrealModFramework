@@ -5,7 +5,7 @@
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 
-namespace Mod::Extension
+namespace Mod::Loader::Private
 {
 namespace
 {
@@ -46,7 +46,7 @@ bool CheckSymbols(const Native::FImageFile& Image, const symtab_command& Symbols
 }
 } // namespace
 
-bool ValidateNativeImports(const FString& Path, FString& Error)
+bool ValidateNativeImports(const FString& Path, bool, FString& Error)
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 	TUniquePtr<IFileHandle> File(Files.OpenRead(*Path));
@@ -126,5 +126,5 @@ bool ValidateNativeImports(const FString& Path, FString& Error)
 	Error.Reset();
 	return true;
 }
-} // namespace Mod::Extension
+} // namespace Mod::Loader::Private
 #endif

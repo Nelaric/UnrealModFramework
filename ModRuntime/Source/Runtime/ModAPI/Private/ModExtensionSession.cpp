@@ -10,7 +10,6 @@
 #include "Net/DataBunch.h"
 #include "Net/DataChannel.h"
 #include "Misc/NetworkVersion.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 
 namespace Mod::Extension
@@ -67,26 +66,13 @@ FString FModNetworkHandshake::GetContractDigest()
 
 static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPackage*> Packages)
 {
-	Mod::Loader::FLoadPolicy Release;
-	FString ReleaseError, NetworkBase;
-	if (!Mod::Loader::IModLoaderModule::ReadBaseReleasePolicy(Release, ReleaseError))
-	{
-		return {};
-	}
-	if (GConfig)
-	{
-		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), NetworkBase, GGameIni);
-	}
-	const bool bUseTargetRegistry = NetworkBase.IsEmpty();
-	NetworkBase.ToLowerInline();
-	if (!bUseTargetRegistry && !IsDigest(NetworkBase))
+	Mod::Loader::FGameplayRelease Release;
+	if (!Mod::Loader::IModLoaderModule::ReadGameplayRelease(Release))
 	{
 		return {};
 	}
 	const FString Contract = FModNetworkHandshake::GetContractDigest();
-	FString Identity = Release.BaseReleaseVersion + TEXT("|") +
-	                   (bUseTargetRegistry ? Release.BaseRegistrySha256.ToLower() : NetworkBase) + TEXT("|") +
-	                   Contract + TEXT("\n");
+	FString Identity = Release.ReleaseId + TEXT("|") + Release.CompatibilityDigest + TEXT("|") + Contract + TEXT("\n");
 	for (const auto* Item : Packages)
 	{
 		const auto& Package = *Item;

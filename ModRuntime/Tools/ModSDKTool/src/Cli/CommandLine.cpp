@@ -30,7 +30,7 @@ Usage:
   ModSDKTool build-development --engine <path> --project <project.uproject>
   ModSDKTool build-development-from-contract --task <active Editor Task.json>
   ModSDKTool publish-game-release --bundle <directory> --link <host-link.json>
-                                  --registry <AssetRegistry.bin> --stage-project <directory> --kit <directory>
+                                  --registry <AssetRegistry.bin> --stage-project <directory> --support <Support.json> --kit <directory>
   ModSDKTool build-editor --package <directory>
                           --dotnet <host> --automation-tool <AutomationTool.dll>
                           --editor-modules <UnrealEditor.modules>
@@ -74,7 +74,7 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"build-development-from-contract", {"--task"}, SdkBuildCommands::BuildEditorDevelopmentCommand, false},
 	    {"build-development", {"--engine", "--project"}, SdkBuildCommands::BuildDevelopmentCommand, false},
 	    {"publish-game-release",
-	     {"--bundle", "--link", "--registry", "--stage-project", "--kit"},
+	     {"--bundle", "--link", "--registry", "--stage-project", "--support", "--kit"},
 	     SdkBuildCommands::PublishReleaseCommand,
 	     false},
 	    {"inspect", {"--bundle"}, SdkInspectCommand::InspectSdkCommand},

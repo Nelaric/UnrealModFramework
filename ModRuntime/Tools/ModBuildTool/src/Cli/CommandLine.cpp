@@ -70,6 +70,7 @@ Usage:
   ModBuildTool hash-context --file <context.json>
   ModBuildTool inspect-archive --file <archive> --platform <Win64|Linux|Mac>
                               --architecture <x64|arm64> --anchor <symbol>
+  ModBuildTool inspect-extension --file <image> --platform <UBT platform> --architecture <x64|arm64>
   ModBuildTool inspect-binary --file <image> --platform <Win64|Linux|Mac>
                              --architecture <x64|arm64> --kind <Executable|DynamicLibrary>
   ModBuildTool --help | --version
@@ -164,6 +165,7 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"hash-file", {"--file"}, HashCommand::HashInput},
 	    {"hash-context", {"--file"}, HashCommand::HashInput},
 	    {"inspect-archive", {"--file", "--platform", "--architecture", "--anchor"}, InspectionCommands::InspectArchive},
+	    {"inspect-extension", {"--file", "--platform", "--architecture"}, InspectionCommands::InspectExtension},
 	    {"inspect-binary", {"--file", "--platform", "--architecture", "--kind"}, InspectionCommands::InspectBinary},
 	};
 

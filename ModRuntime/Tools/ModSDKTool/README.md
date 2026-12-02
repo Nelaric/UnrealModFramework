@@ -131,8 +131,7 @@ The SDK's `extensions` contract defines and validates extension IDs and
 signatures, driving code generation for Blueprint subscriptions, value structs,
 object projections, and cross-mod service acquisition. The lifecycle projection
 exposes **On Mod Register** and **On Mod Bind**, and the SDK bundles the ABI
-headers required for independent native callbacks. When packaging with extension
-manifest v2, pass the same `Contract/SdkContract.json` to the packager. See
+headers required for independent native callbacks. The release service binds the contract to the author SDK for packaging. See
 [Author packaging and registration](Resources/DevelopmentEditor/README.md) for
 details.
 
@@ -163,16 +162,12 @@ Plugins/ModDevelopmentSDKEditor/
 
 The publisher installs `Host/Plugins/<game-sdk>` in the game providing the shared Runtime before building and cooking it. This variant uses the real `ModRuntime` dependency. Independent author projects install both plugins under `Plugins/`. The author SDK supplies the `/Script/ModLoader` reflection mirror. Both SDK variants have the same Runtime module name, reflected types, Client source and ABI.
 
-Mod packaging collects its private modules and retains the shared plugin dependency. The game issues separate caller tokens for the Mods and revokes each caller independently.
-
-`inspect` verifies the inventory, shared Client implementation and Runtime module declarations in both plugins. Each game build provides a separate `host-link.json`.
-
 ## Game release
 
-Build the release Game through MBT and run UE Cook and Stage. Once the base release's real `AssetRegistry.bin` exists, run this command.
+Follow the [publisher deployment guide](../../../Docs/ModPackaging.zh-CN.md) to provision the build service. Node preparation builds and cooks the Game and calls the following command internally. All arguments are required.
 
 ```text
-ModSDKTool publish-game-release --bundle <SDK bundle> --link <host-link.json> --registry <AssetRegistry.bin> --stage-project <staged project directory> --kit <new release kit directory>
+ModSDKTool publish-game-release --bundle <SDK bundle> --link <host-link.json> --registry <AssetRegistry.bin> --stage-project <staged project directory> --support <Support.json> --kit <private worker directory>
 ```
 
-MDT checks the staged host images and the SDK contract. It uses the actual cooked containers and base Asset Registry to publish the release identity, Cook profile, registry and contract with the authoring plugins. The same `ModRuntimeRelease.json` goes beside the staged game executable for inclusion in the final installer. Development Game linkage and formal Cook have separate evidence.
+MDT verifies host linkage, SDK and release data and writes the release identity and build public key in ModRuntimeRelease.json beside the executable or in Contents/Resources for an Apple app bundle. The worker kit includes the base release directory, native headers and contract. The service publishes the author kit after checking every node. A development SDK alone cannot publish Mods.

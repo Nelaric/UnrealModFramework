@@ -58,7 +58,7 @@ fs::path UeInvocation::Receipt(const fs::path& Project, const UeHookTarget& Targ
 {
 	const auto Directory = Project.parent_path() / "Binaries" / Target.Platform;
 	const std::string Stem = Target.Target + "-" + Target.Platform + "-" + Target.Configuration;
-	for (const auto& Name : {Target.Target, Stem + Target.Architecture, Stem})
+	for (const auto& Name : {Target.Target, Stem + "-" + Target.Architecture, Stem + Target.Architecture, Stem})
 	{
 		const auto Receipt = Directory / (Name + ".target");
 		if (!fs::is_regular_file(Path::FileSystemPath(Receipt)))

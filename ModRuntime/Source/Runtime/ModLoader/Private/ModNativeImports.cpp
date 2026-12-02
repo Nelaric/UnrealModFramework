@@ -7,7 +7,7 @@
 #include "Serialization/Archive.h"
 #include "Windows/WindowsHWrapper.h"
 
-namespace Mod::Extension
+namespace Mod::Loader::Private
 {
 namespace
 {
@@ -18,12 +18,12 @@ public:
 	{
 	}
 
-	bool ReadHeaders()
+	bool ReadHeaders(bool bArm64)
 	{
 		IMAGE_DOS_HEADER Dos{};
 		if (!Read(0, Dos) || Dos.e_magic != IMAGE_DOS_SIGNATURE || Dos.e_lfanew < static_cast<int32>(sizeof(Dos)) ||
 		    !Read(Dos.e_lfanew, Nt) || Nt.Signature != IMAGE_NT_SIGNATURE ||
-		    Nt.FileHeader.Machine != (PLATFORM_CPU_ARM_FAMILY ? IMAGE_FILE_MACHINE_ARM64 : IMAGE_FILE_MACHINE_AMD64) ||
+		    Nt.FileHeader.Machine != (bArm64 ? IMAGE_FILE_MACHINE_ARM64 : IMAGE_FILE_MACHINE_AMD64) ||
 		    !(Nt.FileHeader.Characteristics & IMAGE_FILE_DLL) ||
 		    Nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
 		    Nt.OptionalHeader.NumberOfRvaAndSizes > IMAGE_NUMBEROF_DIRECTORY_ENTRIES ||
@@ -148,7 +148,7 @@ private:
 };
 } // namespace
 
-bool ValidateNativeImports(const FString& Path, FString& Error)
+bool ValidateNativeImports(const FString& Path, bool bArm64, FString& Error)
 {
 	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path));
 	if (!File || File->TotalSize() <= 0)
@@ -158,14 +158,14 @@ bool ValidateNativeImports(const FString& Path, FString& Error)
 	}
 	TArray<FString> Imports;
 	FImportImage Image(*File);
-	if (!Image.ReadHeaders() ||
+	if (!Image.ReadHeaders(bArm64) ||
 	    !Image.ReadImports<IMAGE_IMPORT_DESCRIPTOR>(
 	        IMAGE_DIRECTORY_ENTRY_IMPORT, [](const IMAGE_IMPORT_DESCRIPTOR& Entry) { return Entry.Name; }, Imports) ||
 	    !Image.ReadImports<IMAGE_DELAYLOAD_DESCRIPTOR>(
 	        IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT, [](const IMAGE_DELAYLOAD_DESCRIPTOR& Entry)
 	        { return Entry.Attributes.AllAttributes == 1 ? Entry.DllNameRVA : 0; }, Imports))
 	{
-		Error = TEXT("invalid Win64 x64 DLL or PE import directory.");
+		Error = TEXT("invalid PE64 DLL or PE import directory.");
 		return false;
 	}
 	TCHAR SystemDirectory[MAX_PATH];
@@ -187,5 +187,5 @@ bool ValidateNativeImports(const FString& Path, FString& Error)
 	}
 	return true;
 }
-} // namespace Mod::Extension
+} // namespace Mod::Loader::Private
 #endif

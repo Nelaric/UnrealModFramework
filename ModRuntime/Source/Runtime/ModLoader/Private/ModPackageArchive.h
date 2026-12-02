@@ -4,8 +4,26 @@
 #include "ModLoader.h"
 #include "Templates/Atomic.h"
 
+namespace Mod::Loader
+{
+struct FNativeCode
+{
+	FString Path;
+	FString Digest;
+};
+} // namespace Mod::Loader
+
 namespace Mod::Loader::Private
 {
+enum class EBackend : uint8
+{
+	Pak,
+	IoStore,
+};
+
+FString InstalledModDirectory();
+bool ReadHostBackend(EBackend& OutBackend, FString& Error);
+
 struct FNativeContainer
 {
 	FString PakPath;
@@ -15,6 +33,7 @@ struct FNativeContainer
 struct FPreparedPackage
 {
 	FString PluginName;
+	EBackend Backend = EBackend::Pak;
 	FString StageRoot;
 	FString ContentRelativePath;
 	TArray<FNativeContainer> Containers;
@@ -30,6 +49,7 @@ struct FPreparationBudget
 };
 
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail);
+bool VerifyNativeExtension(const FMountedPackage& Package);
 bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result);
 bool IsSafeRelativePath(FStringView Path);
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
