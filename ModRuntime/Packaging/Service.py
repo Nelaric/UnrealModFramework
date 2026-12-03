@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Publisher-only release assembly, scheduling and UMFMOD v5 writer."""
 
+import contextlib
 import os
 import re
 import shutil
@@ -10,8 +11,8 @@ import tempfile
 from pathlib import Path
 
 from Submit import (
-    HEADER, MAX_BYTES, MAX_FILES, MAX_FRAME, SIGNATURE_SIZE, connect, declaration, digest, encode, filesystem_path,
-    frame, hash_file, read_json, receive, remote, require, safe_path, source_inventory, transfer,
+    HEADER, MAX_BYTES, MAX_FILES, MAX_FRAME, PACKAGE_KINDS, SIGNATURE_SIZE, connect, declaration, digest, encode,
+    filesystem_path, frame, hash_file, read_json, receive, remote, require, safe_path, source_inventory, transfer,
 )
 
 MATRIX = Path(__file__).resolve().parents[1] / "Source/Runtime/ModLoader/Private/ModPackageTargets.inl"
@@ -30,6 +31,15 @@ def targets():
             result[platform + "-" + arch] = platform, arch, cook, SUFFIX[fmt]
     require(len(result) == 6, "Incomplete v5 build matrix.")
     return result
+
+
+def package_targets(kind):
+    require(kind in PACKAGE_KINDS, "Unknown Mod package kind.")
+    matrix = targets()
+    if kind == "macos":
+        matrix = {name: target for name, target in matrix.items() if target[0] == "Mac"}
+        require(len(matrix) == 2, "Incomplete macOS build matrix.")
+    return matrix
 
 
 def public_key(key):
@@ -58,7 +68,8 @@ def check_release(name, game, common):
 
 def publish(config, destination):
     """Discover the verified releases from their nodes and publish one immutable service and author kit."""
-    matrix = targets()
+    package_kind = config.get("packageKind", "all")
+    matrix = package_targets(package_kind)
     require(set(config["nodes"]) == matrix.keys(), "Supply a node for every required target.")
     bundle = Path(config["bundle"]).resolve(strict=True)
     destination = destination.resolve()
@@ -96,9 +107,13 @@ def publish(config, destination):
         shutil.copyfile(bundle / "Contract/SdkContract.json", resources / "SdkContract.json")
         service_id = digest(encode(releases))
         service = {"id": service_id, "endpoint": config["endpoint"], "sdkContractSha256": common["sdkContractSha256"]}
+        if package_kind != "all":
+            service["packageKind"] = package_kind
         (resources / "BuildService.json").write_bytes(encode(service))
         require((resources / "Submit.py").is_file(), "Rebuild the SDK with the current development plugin.")
         catalog = {"id": service_id, "nodes": config["nodes"], "key": str(key), "releases": releases}
+        if package_kind != "all":
+            catalog["packageKind"] = package_kind
         if "macSigning" in config:
             signing = config["macSigning"]
             require(sys.platform == "darwin" and re.fullmatch("[A-Z0-9]{10}", signing["team"]) and
@@ -198,20 +213,42 @@ def sign_library(policy, logical, name, item, response, work, output):
 
 
 def assemble(catalog, logical, items, work, output):
-    """No loadable single-target files. Only the gateway can sign the complete index."""
+    """Dispatch the immutable source snapshot to each required worker."""
+    node_request = work / "node"
+
+    @contextlib.contextmanager
+    def open_payload(name):
+        with node_request.open("wb") as out, (work / "source").open("rb") as source:
+            frame(out, {"target": name, "release": catalog["releases"][name], "manifest": logical, "files": items})
+            shutil.copyfileobj(source, out, 1 << 20)
+        with remote(catalog["nodes"][name], node_request, work) as response:
+            yield response
+
+    return write_package(catalog, logical, open_payload, work, output)
+
+
+def write_package(catalog, logical, open_payload, work, output):
+    """Verify worker streams and sign the complete index for the publisher's package kind."""
+    package_kind = catalog.get("packageKind", "all")
+    matrix = package_targets(package_kind)
+    releases = catalog["releases"]
+    require(set(releases) == matrix.keys(), "Supply a release for every required target.")
+    release_key = public_key(catalog["key"])
+    common = {"buildPublicKey": release_key}
     groups = []
     count = 0
     shared = encode(logical)
     output.write(bytes(HEADER.size))
     output.write(shared)
-    node_request = work / "node"
-    for name in targets():
+    for name in matrix:
         try:
-            game = catalog["releases"][name]
-            with node_request.open("wb") as out, (work / "source").open("rb") as source:
-                frame(out, {"target": name, "release": game, "manifest": logical, "files": items})
-                shutil.copyfileobj(source, out, 1 << 20)
-            with remote(catalog["nodes"][name], node_request, work) as response:
+            game = releases[name]
+            check_release(name, game, common)
+            common = game
+            if logical["native"] and game["macTeamId"]:
+                require(catalog.get("macSigning", {}).get("team") == game["macTeamId"],
+                        "Missing or incompatible signing team.")
+            with open_payload(name) as response:
                 group = receive(response)
                 validate_group(group, name, game, logical)
                 count += len(group["entries"])
@@ -223,6 +260,7 @@ def assemble(catalog, logical, items, work, output):
                         continue
                     require(transfer(response, output, item["size"]) == item["sha256"],
                             f"Corrupt transfer of {item['path']}")
+                require(not response.read(1), "Unexpected extra worker data.")
                 groups.append(group)
         except Exception as exc:
             raise ValueError(f"{name}: {exc}") from exc
@@ -230,7 +268,8 @@ def assemble(catalog, logical, items, work, output):
     offset = output.tell()
     size = offset + len(index) + SIGNATURE_SIZE
     require(size <= MAX_BYTES and len(index) <= MAX_FRAME, "The package exceeds the Runtime limits.")
-    header = HEADER.pack(b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, len(shared), offset, len(index), size, 0)
+    header = HEADER.pack(b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, len(shared), offset, len(index), size,
+                         PACKAGE_KINDS[package_kind])
     output.write(index)
     output.seek(0)
     output.write(header)
@@ -249,7 +288,7 @@ def assemble(catalog, logical, items, work, output):
     signed = work / "signature"
     signed.write_bytes(signature)
     key = work / "release.der"
-    key.write_bytes(bytes.fromhex("302a300506032b6570032100" + game["buildPublicKey"]))
+    key.write_bytes(bytes.fromhex("302a300506032b6570032100" + release_key))
     subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
                     "-inkey", key, "-in", message, "-sigfile", signed], stdout=subprocess.DEVNULL, check=True)
     output.write(signature)
@@ -268,7 +307,8 @@ def serve(root):
             "Unsupported packaging inputs.")
     releases = catalog["releases"]
     require(request["serviceId"] == catalog["id"] == digest(encode(releases)) and
-            set(releases) == targets().keys(), "The service does not match this SDK release.")
+            set(releases) == package_targets(catalog.get("packageKind", "all")).keys(),
+            "The service does not match this SDK release.")
     contract = root / "Author/Plugins/ModDevelopmentSDKEditor/Resources/SdkContract.json"
     common = {"buildPublicKey": public_key(catalog["key"]), "sdkContractSha256": hash_file(contract),
               "engineVersion": request["mod"]["engineVersion"]}

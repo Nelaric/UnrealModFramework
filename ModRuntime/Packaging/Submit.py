@@ -20,6 +20,7 @@ MAX_FILES = 65536
 CHUNK = 1 << 20
 HEADER = struct.Struct("<8sHHI6Q")
 SIGNATURE_SIZE = 64
+PACKAGE_KINDS = {"all": 0, "macos": 1}
 
 
 def require(condition, message):
@@ -184,13 +185,15 @@ def declaration(mod, items, native):
     return result
 
 
-def verify_download(stream, request, native):
+def verify_download(stream, request, native, package_kind="all"):
     """Bind the downloaded metadata to the submission and the SDK's complete pinned release set."""
     length = stream.seek(0, os.SEEK_END)
     stream.seek(0)
     magic, major, minor, size, start, logical_size, offset, index_size, total, flags = HEADER.unpack(
         stream.read(HEADER.size))
-    require((magic, major, minor, size, start, total, flags) == (b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, length, 0)
+    require(package_kind in PACKAGE_KINDS and
+            (magic, major, minor, size, start, total, flags) ==
+            (b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, length, PACKAGE_KINDS[package_kind])
             and 0 < logical_size <= CHUNK and 0 < index_size <= MAX_FRAME
             and start + logical_size < offset and offset + index_size + SIGNATURE_SIZE == length,
             "Invalid signed package layout.")
@@ -244,7 +247,7 @@ def submit(job, resources, work, out):
         out.flush()
         os.fsync(out.fileno())
     print("Verifying Mod package", flush=True)
-    verify_download(out, request, native)
+    verify_download(out, request, native, service.get("packageKind", "all"))
     out.seek(0)
     require(transfer(out, None, result["size"]) == result["sha256"], "Written package failed integrity.")
     return result
