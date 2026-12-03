@@ -51,7 +51,7 @@ def uat(engine):
     candidates = sorted(net.glob(f"*/{family}-{CPU}/{executable}"))
     tool = engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll"
     require(candidates and tool.is_file(), f"Missing UAT or bundled .NET for {family}-{CPU} in {engine}")
-    return [candidates[-1], tool]
+    return [candidates[-1], tool, "-WaitForUATMutex"]
 
 
 def editor(engine):

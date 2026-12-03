@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from Service import check_release, manifest, profile, targets, validate_group
-from Submit import digest, encode, files, frame, hash_file, read_json, receive, require, transfer
+from Submit import digest, encode, files, filesystem_path, frame, hash_file, read_json, receive, require, transfer
 from Toolchain import CPU, HEADLESS, HOST, compile_extension, cook, editor, mac_minimum, recipe, run, uat
 
 PROJECT_TREES = ("Binaries", "Build", "Config", "Content", "Platforms", "Plugins", "Source")
@@ -27,7 +27,7 @@ def mirror(source, root, binaries):
             continue
         path = source.parent / folder
         if path.is_dir():
-            shutil.copytree(path, root / folder, ignore=SKIP)
+            shutil.copytree(filesystem_path(path), filesystem_path(root / folder), ignore=SKIP)
     return project
 
 
@@ -63,7 +63,7 @@ def prepare_node(config, root, name):
     sdk_source = bundle / "Host/Plugins" / sdk_plugin
     installed = build.parent / "Plugins" / sdk_plugin
     require(not installed.exists(), "Use a clean publisher checkout without the generated SDK.")
-    shutil.copytree(sdk_source, installed)
+    shutil.copytree(filesystem_path(sdk_source), filesystem_path(installed))
     desc = read_json(build)
     plugins = desc.setdefault("Plugins", [])
     plugins[:] = [item for item in plugins if item["Name"] != sdk_plugin]
@@ -169,7 +169,7 @@ def build(root, name, config, work, request, stream):
     engine = Path(config["engine"])
     template = root / "Template"
     project = work / "Game" / config["project"]
-    shutil.copytree(template, project.parent)
+    shutil.copytree(filesystem_path(template), filesystem_path(project.parent))
     require(all(p.stem.casefold() != logical["modId"] for p in (engine / "Plugins").rglob("*.uplugin")),
             "Mod name conflicts with an engine plugin.")
     plugin = create_plugin(project, logical, items, stream, work)
