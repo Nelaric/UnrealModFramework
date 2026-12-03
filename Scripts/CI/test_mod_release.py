@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -122,5 +123,13 @@ def install_release(pin, slug, destination):
                 download(url, name, entry, file)
             published[filename] = entry["sha256"]
         (mods / "Assets.json").write_text(json.dumps(published, sort_keys=True) + "\n", encoding="utf-8")
-        incoming.rename(destination)
+        for attempt in range(4):
+            try:
+                incoming.rename(destination)
+                break
+            except PermissionError as error:
+                if os.name != "nt" or error.winerror not in (5, 32, 33) or attempt == 3:
+                    raise
+                # Newly extracted binaries can be held open briefly on Windows.
+                time.sleep(0.2 * (attempt + 1))
     print(f"Installed verified {slug} Game Stage and three native Mod fixtures from {tag}.", flush=True)
