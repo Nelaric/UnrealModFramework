@@ -8,6 +8,7 @@
 #include "ModCookInspection.h"
 
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -71,11 +72,18 @@ constexpr FTargetSpec Targets[] = {
 constexpr TCHAR NativePrefix[] = TEXT("Native/");
 constexpr uint8 Magic[] = {'U', 'M', 'F', 'M', 'O', 'D', 0, 0};
 
+enum class EPackageKind : uint64
+{
+	All = 0,
+	MacOS = 1,
+};
+
 struct FArchiveLayout
 {
 	uint64 ManifestSize = 0;
 	uint64 IndexOffset = 0;
 	uint64 IndexSize = 0;
+	EPackageKind Kind = EPackageKind::All;
 };
 
 struct FEntry
@@ -191,15 +199,17 @@ bool ReadLayout(TConstArrayView<uint8> Header, uint64 FileSize, FArchiveLayout& 
 {
 	const uint8 Version = Header[8];
 	const uint64 VersionAndHeaderSize = (HeaderSize << 32) | Version;
+	const auto Kind = static_cast<EPackageKind>(ReadUInt64(Header.GetData() + 56));
 	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 || Version != WireVersion ||
 	    ReadUInt64(Header.GetData() + 8) != VersionAndHeaderSize || ReadUInt64(Header.GetData() + 16) != HeaderSize ||
-	    ReadUInt64(Header.GetData() + 48) != FileSize || ReadUInt64(Header.GetData() + 56) != 0)
+	    ReadUInt64(Header.GetData() + 48) != FileSize || (Kind != EPackageKind::All && Kind != EPackageKind::MacOS))
 	{
 		return false;
 	}
 	OutLayout.ManifestSize = ReadUInt64(Header.GetData() + 24);
 	OutLayout.IndexOffset = ReadUInt64(Header.GetData() + 32);
 	OutLayout.IndexSize = ReadUInt64(Header.GetData() + 40);
+	OutLayout.Kind = Kind;
 	return OutLayout.ManifestSize > 0 && OutLayout.ManifestSize <= MaxManifestSize && OutLayout.IndexSize > 0 &&
 	       OutLayout.IndexSize <= MaxIndexSize && OutLayout.IndexOffset >= HeaderSize + OutLayout.ManifestSize &&
 	       OutLayout.IndexOffset <= FileSize && OutLayout.IndexSize + SignatureSize == FileSize - OutLayout.IndexOffset;
@@ -853,10 +863,19 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	{
 		return Fail(Result, ELoadError::Untrusted, TEXT("The publisher signature on this package is invalid."));
 	}
+	const auto IsPackageTarget = [Kind = Layout.Kind](const FTargetSpec& Target)
+	{
+		return Kind == EPackageKind::All || FCString::Strcmp(Target.Platform, TEXT("Mac")) == 0;
+	};
+	if (!IsPackageTarget(Targets[HostIndex]))
+	{
+		return Fail(Result, ELoadError::Incompatible, TEXT("This Mod package kind does not support the host platform."));
+	}
 	TSharedPtr<FJsonObject> Manifest, Index;
 	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
 	if (!ReadObject(ManifestBytes, Manifest) || !ReadObject(IndexBytes, Index) || Index->Values.Num() != 1 ||
-	    !Index->TryGetArrayField(TEXT("targets"), Groups) || Groups->Num() != UE_ARRAY_COUNT(Targets))
+	    !Index->TryGetArrayField(TEXT("targets"), Groups) ||
+	    Groups->Num() != static_cast<int32>(Algo::CountIf(Targets, IsPackageTarget)))
 	{
 		return Fail(Result, ELoadError::InvalidArchive,
 		            TEXT("Expected exactly one payload for every required target."));
@@ -875,14 +894,19 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	const FString ManifestHash = HashBytes(ManifestBytes);
 	FArchiveContents Selected;
 	int32 Count = 0;
-	for (int32 I = 0; I < Groups->Num(); ++I)
+	int32 NextGroup = 0;
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Targets); ++I)
 	{
 		const FTargetSpec& Spec = Targets[I];
+		if (!IsPackageTarget(Spec))
+		{
+			continue;
+		}
 		const TSharedPtr<FJsonObject>* Group = nullptr;
 		FPreparedPackage Package;
 		Package.PluginName = Plugin;
 		FArchiveContents Contents;
-		if (!(*Groups)[I]->TryGetObject(Group) || !*Group)
+		if (!(*Groups)[NextGroup++]->TryGetObject(Group) || !*Group)
 		{
 			return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing target descriptor."));
 		}
