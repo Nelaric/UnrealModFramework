@@ -864,12 +864,11 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 		return Fail(Result, ELoadError::Untrusted, TEXT("The publisher signature on this package is invalid."));
 	}
 	const auto IsPackageTarget = [Kind = Layout.Kind](const FTargetSpec& Target)
-	{
-		return Kind == EPackageKind::All || FCString::Strcmp(Target.Platform, TEXT("Mac")) == 0;
-	};
+	{ return Kind == EPackageKind::All || FCString::Strcmp(Target.Platform, TEXT("Mac")) == 0; };
 	if (!IsPackageTarget(Targets[HostIndex]))
 	{
-		return Fail(Result, ELoadError::Incompatible, TEXT("This Mod package kind does not support the host platform."));
+		return Fail(Result, ELoadError::Incompatible,
+		            TEXT("This Mod package kind does not support the host platform."));
 	}
 	TSharedPtr<FJsonObject> Manifest, Index;
 	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
