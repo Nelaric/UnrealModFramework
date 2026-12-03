@@ -889,7 +889,8 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	TSharedPtr<FJsonObject> Manifest, Index;
 	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
 	if (!ReadObject(ManifestBytes, Manifest) || !ReadObject(IndexBytes, Index) || Index->Values.Num() != 1 ||
-	    !Index->TryGetArrayField(TEXT("targets"), Groups) || Groups->Num() > static_cast<int32>(UE_ARRAY_COUNT(Targets)))
+	    !Index->TryGetArrayField(TEXT("targets"), Groups) ||
+	    Groups->Num() > static_cast<int32>(UE_ARRAY_COUNT(Targets)))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid target payload index."));
 	}
@@ -1065,8 +1066,8 @@ bool Mod::Loader::InspectModCook(const FString& Directory, FString& Error)
 		bool bNative = false;
 		int32 TargetIndex = INDEX_NONE;
 		if (!ReadManifest(*Manifest, Result, Package.PluginName, bNative) ||
-		    !ReadProfile(*Group, HashBytes(Logical), Release, ExpectedTargetIndex, bNative, TargetIndex, Contents, Package,
-		                 Result))
+		    !ReadProfile(*Group, HashBytes(Logical), Release, ExpectedTargetIndex, bNative, TargetIndex, Contents,
+		                 Package, Result))
 		{
 			Error = Result.Detail;
 			return false;
