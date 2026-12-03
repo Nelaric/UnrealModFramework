@@ -76,6 +76,7 @@ enum class EPackageKind : uint64
 {
 	All = 0,
 	MacOS = 1,
+	WindowsLinux = 2,
 };
 
 struct FArchiveLayout
@@ -202,7 +203,8 @@ bool ReadLayout(TConstArrayView<uint8> Header, uint64 FileSize, FArchiveLayout& 
 	const auto Kind = static_cast<EPackageKind>(ReadUInt64(Header.GetData() + 56));
 	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 || Version != WireVersion ||
 	    ReadUInt64(Header.GetData() + 8) != VersionAndHeaderSize || ReadUInt64(Header.GetData() + 16) != HeaderSize ||
-	    ReadUInt64(Header.GetData() + 48) != FileSize || (Kind != EPackageKind::All && Kind != EPackageKind::MacOS))
+	    ReadUInt64(Header.GetData() + 48) != FileSize ||
+	    (Kind != EPackageKind::All && Kind != EPackageKind::MacOS && Kind != EPackageKind::WindowsLinux))
 	{
 		return false;
 	}
@@ -865,6 +867,12 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	}
 	const auto IsPackageTarget = [Kind = Layout.Kind](const FTargetSpec& Target)
 	{
+		if (Kind == EPackageKind::WindowsLinux)
+		{
+			return FCString::Strcmp(Target.Platform, TEXT("Win64")) == 0 ||
+			       FCString::Strcmp(Target.Platform, TEXT("Linux")) == 0 ||
+			       FCString::Strcmp(Target.Platform, TEXT("LinuxArm64")) == 0;
+		}
 		return Kind == EPackageKind::All || FCString::Strcmp(Target.Platform, TEXT("Mac")) == 0;
 	};
 	if (!IsPackageTarget(Targets[HostIndex]))

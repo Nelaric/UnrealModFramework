@@ -20,7 +20,7 @@ MAX_FILES = 65536
 CHUNK = 1 << 20
 HEADER = struct.Struct("<8sHHI6Q")
 SIGNATURE_SIZE = 64
-PACKAGE_KINDS = {"all": 0, "macos": 1}
+PACKAGE_KINDS = {"all": 0, "macos": 1, "windows-linux": 2}
 
 
 def require(condition, message):

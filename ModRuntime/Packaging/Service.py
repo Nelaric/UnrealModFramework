@@ -39,6 +39,9 @@ def package_targets(kind):
     if kind == "macos":
         matrix = {name: target for name, target in matrix.items() if target[0] == "Mac"}
         require(len(matrix) == 2, "Incomplete macOS build matrix.")
+    elif kind == "windows-linux":
+        matrix = {name: target for name, target in matrix.items() if target[0] in {"Win64", "Linux", "LinuxArm64"}}
+        require(len(matrix) == 4, "Incomplete Windows/Linux build matrix.")
     return matrix
 
 
