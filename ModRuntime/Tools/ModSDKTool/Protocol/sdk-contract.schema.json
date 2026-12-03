@@ -121,6 +121,14 @@
                     "include": { "type": "string", "minLength": 1 },
                     "module": { "$ref": "#/$defs/identifier" }
                   }
+                },
+                {
+                  "type": "object", "required": ["kind", "typeId", "const"], "additionalProperties": false,
+                  "properties": {
+                    "kind": { "const": "ObjectReference" },
+                    "typeId": { "type": "string", "minLength": 1 },
+                    "const": { "type": "boolean" }
+                  }
                 }
               ]
             }

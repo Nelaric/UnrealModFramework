@@ -304,6 +304,17 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 						throw std::runtime_error("Invalid object parameter qualification: " + Id);
 					}
 				}
+				else if (Kind == "ObjectReference")
+				{
+					if (!TypeIds.contains(JsonDocument::Text(Parameter, "typeId")) ||
+					    !Parameter.at("const").is_boolean() || !Contract.contains("connectionDescriptor") ||
+					    !Contract.contains("modLifecycle") ||
+					    Contract.at("modLifecycle").value("schemaVersion", 0) != 2)
+					{
+						throw std::runtime_error("Object reference parameters require a public view and lifecycle: " +
+						                         Id);
+					}
+				}
 				else if (Kind != "Scalar" || !Scalars.contains(JsonDocument::Text(Parameter, "cppType")))
 				{
 					throw std::runtime_error("Unsupported TypedMethod parameter: " + Id);

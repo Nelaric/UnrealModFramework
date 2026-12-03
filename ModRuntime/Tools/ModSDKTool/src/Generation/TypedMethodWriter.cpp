@@ -41,16 +41,32 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 	for (const auto& Parameter : API.at("parameters"))
 	{
 		const std::string Arg = "Arg" + std::to_string(Index++);
-		if (Parameter.at("kind") == "ObjectInput")
+		const auto Kind = JsonDocument::Text(Parameter, "kind");
+		const bool bEngineObject = Kind == "ObjectInput";
+		if (bEngineObject || Kind == "ObjectReference")
 		{
-			Signature += ", " + std::string(Parameter.at("const").get<bool>() ? "const " : "") +
-			             JsonDocument::Text(Parameter, "class") + "* " + Arg;
+			if (bEngineObject)
+			{
+				Signature += ", " + std::string(Parameter.at("const").get<bool>() ? "const " : "") +
+				             JsonDocument::Text(Parameter, "class") + "* " + Arg;
+				Prepare << "\tif (" << Arg << " && !IsValid(" << Arg << ")) { return; }\n"
+				        << "\tconst FString " << Arg << "Path = " << Arg << " ? " << Arg
+				        << "->GetPathName() : FString();\n";
+			}
+			else
+			{
+				Signature += ", " + Types.at(JsonDocument::Text(Parameter, "typeId")) + " " + Arg;
+				Prepare << "\tFString " << Arg << "Path;\n"
+				        << "\tif ((" << Arg << ".GetNativeContext() != 0 || " << Arg << ".GetNativeObject() != 0) &&\n"
+				        << "\t    (" << Arg << ".GetNativeContext() != Target.GetNativeContext() ||\n"
+				        << "\t     !::ReadSdkObjectPath(Target.GetNativeContext(), " << Arg << ".GetNativeObject(), "
+				        << (Parameter.at("const").get<bool>() ? "false" : "true") << ", " << Arg << "Path)))\n"
+				        << "\t{ ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n";
+			}
 			NativeSignature += ", const char*, std::uint32_t";
-			Prepare << "\tif (" << Arg << " && !IsValid(" << Arg << ")) { return; }\n"
-			        << "\tconst FString " << Arg << "Path = " << Arg << " ? " << Arg << "->GetPathName() : FString();\n"
-			        << "\tconst FTCHARToUTF8 " << Arg << "Utf8(*" << Arg << "Path, " << Arg << "Path.Len());\n";
-			Arguments +=
-			    ", " + Arg + " ? " + Arg + "Utf8.Get() : nullptr, static_cast<std::uint32_t>(" + Arg + "Utf8.Length())";
+			Prepare << "\tconst FTCHARToUTF8 " << Arg << "Utf8(*" << Arg << "Path, " << Arg << "Path.Len());\n";
+			Arguments += ", " + (bEngineObject ? Arg : "!" + Arg + "Path.IsEmpty()") + " ? " + Arg +
+			             "Utf8.Get() : nullptr, static_cast<std::uint32_t>(" + Arg + "Utf8.Length())";
 		}
 		else
 		{

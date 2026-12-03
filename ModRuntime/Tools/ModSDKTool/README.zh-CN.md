@@ -66,6 +66,8 @@ uint32_t FloatMethod(uint64_t ModContext, uint64_t Object, float Amount, float* 
 
 状态码零表示成功，非零表示宿主错误。上下文、作用域和对象均为不透明、进程内有效的非零令牌。公开类型 `ObjectReference` 包含稳定的 `id` 和 `cppName`。`ObjectGetter` 指定 `provider: LocalPlayerSubsystem`、`resultTypeId` 和 `nullResult: Error`；`FloatMethod` 指定 `targetTypeId`、`parameterName` 和稳定的 `parameterId`；`TypedMethod` 描述参数和返回值，目标可为玩家提供者或对象视图。`ObjectInput` 参数指定公开的 UE 类、头文件与模块，对象结果则指定投影视图的 TypeId。`blueprint` 字段决定除原生 UE 声明外是否同时生成蓝图节点。
 
+`ObjectReference` 参数指定已生成的对象视图及其 const 限定。作者可通过该视图传递游戏持有的 UObject。适配器解析属于当前调用上下文的有效引用，并对可写参数检查写入权限，再通过现有原生 ABI 传递 UTF-8 对象路径。
+
 获取接口使用 Player 作用域，方法支持 Player 或 World 作用域；所有 API 均要求 `thread: GameThread` 和 `failureRule: ReturnError`，权限以逐 API 列表形式声明。每项 API 还需提供 `id`、稳定的公开 `name`、`displayName`、`signatureHash`、`projectionHash` 和 `native: {header, symbol}`。客户端配置中的必需符号记录须与实际入口匹配。头文件路径相对于生成批次根目录保留；遇到不支持的接口形态时会直接报错，而不是生成占位实现。
 
 生成的 Runtime SDK 包含不透明 `USTRUCT` 引用与 `MinimalAPI` 蓝图函数库。标准类型化 UE 节点通过 `ExpandEnumAsExecs` 暴露成功/失败执行分支，无需额外创建空 Editor 模块。函数指针 `static_assert` 会在 UE 编译阶段核对 ABI 兼容性。令牌不开放蓝图编辑，宿主通过 `FromNative` 提供上下文。适配层错误以负数表示，原生状态码则保留为非负的蓝图 `int64` 错误码。

@@ -519,7 +519,9 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	}
 	for (const auto& [Name, Type] : Model.Types)
 	{
-		if (Type.bFullView || !Type.BlueprintClass.empty() || (Type.bWorldSubsystem && !Type.APIs.empty()))
+		const bool bWorldView = Type.Identity.Scope == "World" && !Lifecycle.is_null();
+		if (Type.bFullView || !Type.BlueprintClass.empty() ||
+		    ((Type.bWorldSubsystem || bWorldView) && !Type.APIs.empty()))
 		{
 			ViewTypes.insert(Name);
 		}
@@ -550,6 +552,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		}
 		SdkTypes.push_back(std::move(Entry));
 	}
+	const auto IsReferenceInput = [&](const APIType& Type)
+	{ return !Lifecycle.is_null() && Type.EngineInclude.empty() && ViewTypes.contains(Type.Object); };
 	bool bGetter = false, bMethod = false, bTypedMethod = false;
 	for (std::size_t I = 0; I < Model.APIs.size(); ++I)
 	{
@@ -562,12 +566,13 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		const bool bPlayerProvider = API.Scope == "Player" && Model.Types.at(API.Owner).bLocalPlayerSubsystem;
 		const bool bCanRepresentInputs =
 		    std::all_of(API.Parameters.begin(), API.Parameters.end(),
-		                [](const auto& Parameter)
+		                [&](const auto& Parameter)
 		                {
 			                const auto& Type = Parameter.Type;
 			                return Type.Kind == APIType::EKind::Scalar ||
-			                       (Type.Kind == APIType::EKind::ObjectInput && !Type.EngineInclude.empty() &&
-			                        Type.Object.find("::") == Type.Object.npos);
+			                       (Type.Kind == APIType::EKind::ObjectInput &&
+			                        (IsReferenceInput(Type) ||
+			                         (!Type.EngineInclude.empty() && Type.Object.find("::") == Type.Object.npos)));
 		                });
 		const bool bTyped =
 		    !Getter && !Method && bCanRepresentInputs && (ViewTypes.contains(API.Owner) || bPlayerProvider);
@@ -652,11 +657,20 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 				const auto& Type = Parameter.Type;
 				if (Type.Kind == APIType::EKind::ObjectInput)
 				{
-					Parameters.push_back({{"kind", "ObjectInput"},
-					                      {"class", Type.Object},
-					                      {"const", Type.bConst},
-					                      {"include", Type.EngineInclude},
-					                      {"module", Type.EngineModule}});
+					if (IsReferenceInput(Type))
+					{
+						Parameters.push_back({{"kind", "ObjectReference"},
+						                      {"typeId", Model.Types.at(Type.Object).Identity.Id},
+						                      {"const", Type.bConst}});
+					}
+					else
+					{
+						Parameters.push_back({{"kind", "ObjectInput"},
+						                      {"class", Type.Object},
+						                      {"const", Type.bConst},
+						                      {"include", Type.EngineInclude},
+						                      {"module", Type.EngineModule}});
+					}
 				}
 				else
 				{
