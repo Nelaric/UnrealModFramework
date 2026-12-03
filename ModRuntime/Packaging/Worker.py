@@ -11,7 +11,8 @@ from pathlib import Path
 from Service import check_release, manifest, profile, targets, validate_group
 from Submit import digest, encode, files, filesystem_path, frame, hash_file, read_json, receive, require, transfer
 from Toolchain import (
-    CPU, HEADLESS, HOST, compile_extension, cook, editor, mac_minimum, project_build_environment, recipe, run, uat,
+    CPU, HEADLESS, HOST, compile_extension, cook, editor, editor_environment, mac_minimum, project_build_environment,
+    recipe, run, uat,
 )
 
 PROJECT_TREES = ("Binaries", "Build", "Config", "Content", "Platforms", "Plugins", "Source")
@@ -220,7 +221,7 @@ def build(root, name, config, work, request, stream):
     for filename, data in (("Manifest", logical), ("Group", group), ("Release", game)):
         (work / (filename + ".json")).write_bytes(encode(data))
     run([editor(engine), project, "-run=ModRuntimeEditor.ModInspectCook", f"-Directory={work.as_posix()}", "-unattended", "-NullRHI",
-         "-nosplash", "-stdout", "-FullStdOutLogOutput", *HEADLESS], project.parent)
+         "-nosplash", "-stdout", "-FullStdOutLogOutput", *HEADLESS], project.parent, editor_environment(engine, project))
     check_inputs(root, config, game, name)
     return group
 

@@ -2,7 +2,7 @@
 
 # Mod 的发行、打包与加载
 
-作者使用[发行 SDK 的制作插件](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)。本指南面向游戏发行方和框架维护者。游戏版本、引擎构建及 SDK 公共契约共同决定一批可用的发行目标。默认包覆盖六个目标。独立 macOS 包覆盖 Mac x64 和 Mac arm64。发行服务发布前必须准备其包类型要求的全部目标。
+作者使用[发行 SDK 的制作插件](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)。本指南面向游戏发行方和框架维护者。游戏版本、引擎构建及 SDK 公共契约共同决定一批可用的发行目标。默认包覆盖六个目标。独立 macOS 包覆盖 Mac x64 和 Mac arm64。Windows/Linux 包覆盖 Win64 x64、Win64 arm64、Linux x64 和 LinuxArm64 arm64。发行服务发布前必须准备其包类型要求的全部目标。
 
 ## 作者工作流
 
@@ -105,7 +105,7 @@ python Packaging/Worker.py prepare node.json D:/R/1.0
 }
 ```
 
-`nodes` 是对象，值为各目标对应的连接记录。默认 `packageKind` 为 `all`，要求 Win64-x64、Win64-arm64、Linux-x64、LinuxArm64-arm64、Mac-x64 和 Mac-arm64。发行方可设置 `"packageKind": "macos"` 为独立 macOS 发行套件，此时 `nodes` 必须恰好包含 Mac-x64 和 Mac-arm64。一个账号可以负责多个目标。发布命令主动联系节点，核对该包类型的全部发行记录、公共契约、UE 版本、SDK 和发布公钥，再冻结配置。
+`nodes` 是对象，值为各目标对应的连接记录。默认 `packageKind` 为 `all`，要求 Win64-x64、Win64-arm64、Linux-x64、LinuxArm64-arm64、Mac-x64 和 Mac-arm64。发行方可设置 `"packageKind": "macos"` 为独立 macOS 发行套件，此时 `nodes` 必须恰好包含 Mac-x64 和 Mac-arm64。设置 `"packageKind": "windows-linux"` 时，`nodes` 必须恰好包含 Win64-x64、Win64-arm64、Linux-x64 和 LinuxArm64-arm64。一个账号可以负责多个目标。发布命令主动联系节点，核对该包类型的全部发行记录、公共契约、UE 版本、SDK 和发布公钥，再冻结配置。
 
 ```sh
 python3 Packaging/Service.py publish service.json /srv/service/1.0
@@ -137,11 +137,11 @@ macOS 节点生成并验证 ad hoc 签名。若游戏要求同 Team ID 库验证
 
 ## 当前物理格式
 
-UMFMOD v5 使用 64 字节小端头。头依次包含 8 字节魔数、16 位主版本和次版本、32 位头长度以及 6 个 64 位整数。整数依次记录清单偏移和长度、索引偏移和长度、文件总长度及包类型。类型 0 覆盖六个目标，类型 1 为独立 macOS 包。头之后是 UTF-8 逻辑清单、连续载荷、UTF-8 索引和 64 字节 Ed25519 签名。签名消息是 ASCII 的 `UMFMOD5:` 加上头、清单和索引顺序拼接的 SHA-256 小写十六进制文本。
+UMFMOD v5 使用 64 字节小端头。头依次包含 8 字节魔数、16 位主版本和次版本、32 位头长度以及 6 个 64 位整数。整数依次记录清单偏移和长度、索引偏移和长度、文件总长度及包类型。类型 0 覆盖六个目标，类型 1 为独立 macOS 包，类型 2 为四目标 Windows/Linux 包。头之后是 UTF-8 逻辑清单、连续载荷、UTF-8 索引和 64 字节 Ed25519 签名。签名消息是 ASCII 的 `UMFMOD5:` 加上头、清单和索引顺序拼接的 SHA-256 小写十六进制文本。
 
 清单只出现一次。该包类型所需的数据组按私有矩阵顺序排列，每组绑定清单摘要与实际 Game 发行文件。cookProfileId 是 profile 原始 UTF-8 文本摘要。条目按路径排序，记录大小和 SHA-256，偏移由长度累加。全包上限 64 GiB、清单 1 MiB、索引 64 MiB，共 65,536 个条目。每目标最多 128 个容器，一份原生库最多 64 MiB。
 
-Runtime 先用宿主公钥验证元数据，检查完整目标集合和当前发行数据，在一次流式遍历中计算各载荷摘要和整包摘要，并核对全部原生镜像的处理器与格式。它只展开所选目标，缓存按整包摘要、架构、Cook 平台隔离。复用前重新核对目录与全部文件。挂载期间检查包根、包身份、宿主冲突、注册表及 shader 资源。公钥签名证明构建来源，无法代替整包许可名单、原生代码授权、实际 SDK 绑定和玩法权限。
+Runtime 先用宿主公钥验证元数据，按当前宿主的平台与架构精确选择目标。目标索引可包含受支持目标的子集，缺少当前宿主目标时返回不兼容。Runtime 校验已提供目标的唯一性和索引顺序，核对当前发行数据，在一次流式遍历中计算已提供载荷的摘要和整包摘要，并核对原生镜像的处理器与格式。它只展开所选目标，缓存按整包摘要、架构、Cook 平台隔离。复用前重新核对目录与全部文件。挂载期间检查包根、包身份、宿主冲突、注册表及 shader 资源。公钥签名证明构建来源，无法代替整包许可名单、原生代码授权、实际 SDK 绑定和玩法权限。
 
 ## 本次验证范围
 

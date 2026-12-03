@@ -76,6 +76,7 @@ enum class EPackageKind : uint64
 {
 	All = 0,
 	MacOS = 1,
+	WindowsLinux = 2,
 };
 
 struct FArchiveLayout
@@ -83,7 +84,6 @@ struct FArchiveLayout
 	uint64 ManifestSize = 0;
 	uint64 IndexOffset = 0;
 	uint64 IndexSize = 0;
-	EPackageKind Kind = EPackageKind::All;
 };
 
 struct FEntry
@@ -202,14 +202,14 @@ bool ReadLayout(TConstArrayView<uint8> Header, uint64 FileSize, FArchiveLayout& 
 	const auto Kind = static_cast<EPackageKind>(ReadUInt64(Header.GetData() + 56));
 	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 || Version != WireVersion ||
 	    ReadUInt64(Header.GetData() + 8) != VersionAndHeaderSize || ReadUInt64(Header.GetData() + 16) != HeaderSize ||
-	    ReadUInt64(Header.GetData() + 48) != FileSize || (Kind != EPackageKind::All && Kind != EPackageKind::MacOS))
+	    ReadUInt64(Header.GetData() + 48) != FileSize ||
+	    (Kind != EPackageKind::All && Kind != EPackageKind::MacOS && Kind != EPackageKind::WindowsLinux))
 	{
 		return false;
 	}
 	OutLayout.ManifestSize = ReadUInt64(Header.GetData() + 24);
 	OutLayout.IndexOffset = ReadUInt64(Header.GetData() + 32);
 	OutLayout.IndexSize = ReadUInt64(Header.GetData() + 40);
-	OutLayout.Kind = Kind;
 	return OutLayout.ManifestSize > 0 && OutLayout.ManifestSize <= MaxManifestSize && OutLayout.IndexSize > 0 &&
 	       OutLayout.IndexSize <= MaxIndexSize && OutLayout.IndexOffset >= HeaderSize + OutLayout.ManifestSize &&
 	       OutLayout.IndexOffset <= FileSize && OutLayout.IndexSize + SignatureSize == FileSize - OutLayout.IndexOffset;
@@ -446,8 +446,21 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 	       Fail(Result, ELoadError::InvalidArchive, TEXT("A native extension needs a schema 2 declaration."));
 }
 
-bool ReadProfile(const FJsonObject& Group, const FTargetSpec& Spec, const FString& ManifestHash,
-                 const TSharedPtr<FJsonObject>& Release, bool bExact, bool bNative, FArchiveContents& Contents,
+int32 FindTarget(const FJsonObject& Release)
+{
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Targets); ++Index)
+	{
+		if (HasText(Release, TEXT("targetPlatform"), Targets[Index].Platform) &&
+		    HasText(Release, TEXT("targetArchitecture"), Targets[Index].Architecture))
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool ReadProfile(const FJsonObject& Group, const FString& ManifestHash, const TSharedPtr<FJsonObject>& Release,
+                 int32 HostIndex, bool bNative, int32& TargetIndex, FArchiveContents& Contents,
                  FPreparedPackage& Package, FLoadResult& Result)
 {
 	FString Text;
@@ -458,7 +471,17 @@ bool ReadProfile(const FJsonObject& Group, const FTargetSpec& Spec, const FStrin
 	    !Contents.ProfileId.Equals(HashPackagePlan(Text), ESearchCase::CaseSensitive) ||
 	    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Profile) || !Profile ||
 	    Profile->Values.Num() != 2 || !HasText(*Profile, TEXT("manifestSha256"), ManifestHash) ||
-	    !Profile->TryGetObjectField(TEXT("release"), Game) || !*Game || !CheckRelease(**Game, Spec))
+	    !Profile->TryGetObjectField(TEXT("release"), Game) || !*Game)
+	{
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing or invalid cook profile."));
+	}
+	TargetIndex = FindTarget(**Game);
+	if (TargetIndex == INDEX_NONE)
+	{
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("The cook profile declares an unsupported target."));
+	}
+	const FTargetSpec& Spec = Targets[TargetIndex];
+	if (!CheckRelease(**Game, Spec))
 	{
 		return Fail(
 		    Result, ELoadError::InvalidArchive,
@@ -473,7 +496,7 @@ bool ReadProfile(const FJsonObject& Group, const FTargetSpec& Spec, const FStrin
 			return Fail(Result, ELoadError::Incompatible, FString::Printf(TEXT("The release differs in %s."), Key));
 		}
 	}
-	if (bExact && !FJsonValue::CompareEqual(FJsonValueObject(Release), FJsonValueObject(*Game)))
+	if (TargetIndex == HostIndex && !FJsonValue::CompareEqual(FJsonValueObject(Release), FJsonValueObject(*Game)))
 	{
 		return Fail(Result, ELoadError::Incompatible, TEXT("The cook inputs do not match the installed Game release."));
 	}
@@ -863,21 +886,13 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	{
 		return Fail(Result, ELoadError::Untrusted, TEXT("The publisher signature on this package is invalid."));
 	}
-	const auto IsPackageTarget = [Kind = Layout.Kind](const FTargetSpec& Target)
-	{ return Kind == EPackageKind::All || FCString::Strcmp(Target.Platform, TEXT("Mac")) == 0; };
-	if (!IsPackageTarget(Targets[HostIndex]))
-	{
-		return Fail(Result, ELoadError::Incompatible,
-		            TEXT("This Mod package kind does not support the host platform."));
-	}
 	TSharedPtr<FJsonObject> Manifest, Index;
 	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
 	if (!ReadObject(ManifestBytes, Manifest) || !ReadObject(IndexBytes, Index) || Index->Values.Num() != 1 ||
 	    !Index->TryGetArrayField(TEXT("targets"), Groups) ||
-	    Groups->Num() != static_cast<int32>(Algo::CountIf(Targets, IsPackageTarget)))
+	    Groups->Num() > static_cast<int32>(UE_ARRAY_COUNT(Targets)))
 	{
-		return Fail(Result, ELoadError::InvalidArchive,
-		            TEXT("Expected exactly one payload for every required target."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid target payload index."));
 	}
 	bool bNative = false;
 	FString Plugin;
@@ -893,24 +908,29 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	const FString ManifestHash = HashBytes(ManifestBytes);
 	FArchiveContents Selected;
 	int32 Count = 0;
-	int32 NextGroup = 0;
-	for (int32 I = 0; I < UE_ARRAY_COUNT(Targets); ++I)
+	int32 PreviousTarget = INDEX_NONE;
+	bool bHasHostTarget = false;
+	for (const TSharedPtr<FJsonValue>& Value : *Groups)
 	{
-		const FTargetSpec& Spec = Targets[I];
-		if (!IsPackageTarget(Spec))
-		{
-			continue;
-		}
 		const TSharedPtr<FJsonObject>* Group = nullptr;
 		FPreparedPackage Package;
 		Package.PluginName = Plugin;
 		FArchiveContents Contents;
-		if (!(*Groups)[NextGroup++]->TryGetObject(Group) || !*Group)
+		int32 TargetIndex = INDEX_NONE;
+		if (!Value->TryGetObject(Group) || !*Group)
 		{
 			return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing target descriptor."));
 		}
-		if (!ReadProfile(**Group, Spec, ManifestHash, Release, I == HostIndex, bNative, Contents, Package, Result) ||
-		    !ReadIndex(**Group, Layout.IndexOffset, Offset, Result, Contents, Package))
+		if (!ReadProfile(**Group, ManifestHash, Release, HostIndex, bNative, TargetIndex, Contents, Package, Result))
+		{
+			return false;
+		}
+		if (TargetIndex <= PreviousTarget)
+		{
+			return Fail(Result, ELoadError::InvalidArchive, TEXT("Target payloads are duplicated or out of order."));
+		}
+		PreviousTarget = TargetIndex;
+		if (!ReadIndex(**Group, Layout.IndexOffset, Offset, Result, Contents, Package))
 		{
 			return false;
 		}
@@ -919,6 +939,7 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 		{
 			return Fail(Result, ELoadError::LimitExceeded, TEXT("Too many package entries."));
 		}
+		const FTargetSpec& Spec = Targets[TargetIndex];
 		for (const FEntry& Entry : Contents.Entries)
 		{
 			FSha256 Hash;
@@ -935,8 +956,9 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 				return Fail(Result, ELoadError::Incompatible, TEXT("Native image differs from its declared target."));
 			}
 		}
-		if (I == HostIndex)
+		if (TargetIndex == HostIndex)
 		{
+			bHasHostTarget = true;
 			Selected = MoveTemp(Contents);
 			OutPackage = MoveTemp(Package);
 		}
@@ -944,6 +966,12 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	if (Offset != Layout.IndexOffset)
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("The target index does not cover all payload bytes."));
+	}
+	if (!bHasHostTarget)
+	{
+		return Fail(Result, ELoadError::Incompatible,
+		            FString::Printf(TEXT("No target payload for the current host %s/%s."), Targets[HostIndex].Platform,
+		                            Targets[HostIndex].Architecture));
 	}
 	Whole.Update(IndexBytes.GetData(), IndexBytes.Num());
 	Whole.Update(Signature.GetData(), Signature.Num());
@@ -1028,20 +1056,29 @@ bool Mod::Loader::InspectModCook(const FString& Directory, FString& Error)
 		Error = TEXT("Missing or invalid cook inspection inputs.");
 		return false;
 	}
-	for (const auto& Spec : Targets)
+	const int32 ExpectedTargetIndex = FindTarget(*Release);
+	if (ExpectedTargetIndex != INDEX_NONE && CheckRelease(*Release, Targets[ExpectedTargetIndex]))
 	{
-		if (!CheckRelease(*Release, Spec))
-		{
-			continue;
-		}
+		const FTargetSpec& Spec = Targets[ExpectedTargetIndex];
 		FLoadResult Result;
 		FPreparedPackage Package;
 		FArchiveContents Contents;
 		bool bNative = false;
-		uint64 Offset = 0;
+		int32 TargetIndex = INDEX_NONE;
 		if (!ReadManifest(*Manifest, Result, Package.PluginName, bNative) ||
-		    !ReadProfile(*Group, Spec, HashBytes(Logical), Release, true, bNative, Contents, Package, Result) ||
-		    !ReadIndex(*Group, MaxArchiveSize, Offset, Result, Contents, Package))
+		    !ReadProfile(*Group, HashBytes(Logical), Release, ExpectedTargetIndex, bNative, TargetIndex, Contents,
+		                 Package, Result))
+		{
+			Error = Result.Detail;
+			return false;
+		}
+		if (TargetIndex != ExpectedTargetIndex)
+		{
+			Error = TEXT("The cook profile target differs from the published release.");
+			return false;
+		}
+		uint64 Offset = 0;
+		if (!ReadIndex(*Group, MaxArchiveSize, Offset, Result, Contents, Package))
 		{
 			Error = Result.Detail;
 			return false;
