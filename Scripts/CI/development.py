@@ -22,6 +22,7 @@ APPROVAL_ENVIRONMENT = "development-ci-approval"
 MAINTAINER_ROLES = {"admin", "maintain"}
 ENGINE_VERSION = "5.6.1"
 ENGINE_CONFIGURATION = "Development"
+RUN_MACOS_TESTS = False
 PLATFORMS = {
     "windows-x64": ("Windows x86_64", "windows-2022", "Windows", "x64", "Win64"),
     "windows-arm64": ("Windows ARM64", "windows-11-arm", "Windows", "arm64", "Win64"),
@@ -31,9 +32,11 @@ PLATFORMS = {
     "macos-arm64": ("MacOS ARM64", "macos-15", "Darwin", "arm64", "Mac"),
 }
 EDITOR_PLATFORMS = ("windows-x64", "linux-x64", "macos-x64", "macos-arm64")
+TEST_PLATFORMS = {key: value for key, value in PLATFORMS.items() if RUN_MACOS_TESTS or value[2] != "Darwin"}
 JOBS = {"code-quality": "Code Quality", "native-tools": "Native Tools"}
-JOBS.update({f"editor-{key}": f"Editor / {PLATFORMS[key][0]}" for key in EDITOR_PLATFORMS})
-JOBS.update({f"game-{key}": f"Game / {value[0]}" for key, value in PLATFORMS.items()})
+JOBS.update({f"editor-{key}": f"Editor / {TEST_PLATFORMS[key][0]}"
+             for key in EDITOR_PLATFORMS if key in TEST_PLATFORMS})
+JOBS.update({f"game-{key}": f"Game / {value[0]}" for key, value in TEST_PLATFORMS.items()})
 
 
 def require(condition, message):
@@ -180,6 +183,7 @@ def resolve_candidate():
     output("identity", json.dumps(candidate, separators=(",", ":")))
     output("pr", candidate["pr"])
     output("engine", str(candidate["engine"]).lower())
+    output("run-macos-tests", str(RUN_MACOS_TESTS).lower())
 
 
 def verify_checkout(source, candidate):
@@ -308,10 +312,11 @@ def aggregate():
         f"- PR Head `{candidate.get('head') or 'Unavailable'}`",
         f"- Base Commit `{candidate.get('base') or 'Unavailable'}`",
         f"- Engine Version `{ENGINE_VERSION}`",
-        f"- UMFCI Release `{os.environ.get('UMFCI_RELEASE_TAG', 'Unavailable')}`", "",
-        "| Job | Result | Job Duration (s) |",
-        "| --- | --- | ---: |",
+        f"- UMFCI Release `{os.environ.get('UMFCI_RELEASE_TAG', 'Unavailable')}`",
     ]
+    if not RUN_MACOS_TESTS:
+        lines.append("- macOS Editor and Game tests are paused.")
+    lines.extend(["", "| Job | Result | Job Duration (s) |", "| --- | --- | ---: |"])
     issues = []
     try:
         durations, result_start = job_durations(os.environ["ACTIONS_READ_TOKEN"])

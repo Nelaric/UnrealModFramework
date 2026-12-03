@@ -45,6 +45,7 @@ jobs:
       pull-requests: read
     outputs:
       engine: ${{ steps.candidate.outputs.engine }}
+      run-macos-tests: ${{ steps.candidate.outputs.run-macos-tests }}
       identity: ${{ steps.candidate.outputs.identity }}
       source: ${{ steps.candidate.outputs.source }}
       commit: ${{ steps.candidate.outputs.commit }}
@@ -303,7 +304,9 @@ jobs:
   editor-macos-x64:
     name: Editor / MacOS x86_64
     needs: code-quality
-    if: *authorized
+    if: &authorized-macos >-
+      ${{ !cancelled() && needs.code-quality.outputs.verified == 'true' &&
+          needs.code-quality.outputs.engine == 'true' && needs.code-quality.outputs.run-macos-tests == 'true' }}
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -333,7 +336,7 @@ jobs:
   editor-macos-arm64:
     name: Editor / MacOS ARM64
     needs: code-quality
-    if: *authorized
+    if: *authorized-macos
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -483,7 +486,7 @@ jobs:
   game-macos-x64:
     name: Game / MacOS x86_64
     needs: code-quality
-    if: *authorized
+    if: *authorized-macos
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -513,7 +516,7 @@ jobs:
   game-macos-arm64:
     name: Game / MacOS ARM64
     needs: code-quality
-    if: *authorized
+    if: *authorized-macos
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:

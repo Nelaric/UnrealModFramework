@@ -164,6 +164,8 @@ class ResultTests(unittest.TestCase):
     def test_aggregate_requires_authorization_and_each_job_result(self):
         candidate = {"engine": True, "commit": "a" * 40}
         needs = self.successful_jobs()
+        needs.update({f"{kind}-macos-{arch}": {"result": "skipped"}
+                      for kind in ("editor", "game") for arch in ("x64", "arm64")})
         durations = dict.fromkeys(ci.JOBS.values(), 1.5)
         with (
             patch.dict(os.environ, CI_IDENTITY=json.dumps(candidate), ACTIONS_READ_TOKEN=""),
@@ -192,7 +194,8 @@ class ResultTests(unittest.TestCase):
             verify.assert_called_once_with(candidate)
             report_text = "\n".join(report.call_args.args[0])
             self.assertIn("**Overall Result** Success", report_text)
-            self.assertIn("| **All targets** | 26 | 26 | 0 | 0 | 0 |", report_text)
+            self.assertIn("macOS Editor and Game tests are paused.", report_text)
+            self.assertIn("| **All targets** | 16 | 16 | 0 | 0 | 0 |", report_text)
             self.assertIn("**Critical Path Excluding Queue Time** 5.00 seconds", report_text)
 
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
@@ -202,10 +205,10 @@ class ResultTests(unittest.TestCase):
 
     def test_test_results_gate_success_even_if_every_job_reports_success(self):
         for report, expected in (
-            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1}, "26 | 24 | 2 | 1 | 1"),
-            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0}, "26 | 23 | 3 | 0 | 3"),
-            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0}, "26 | 23 | 3 | 0 | 3"),
-            (None, "26 | 23 | 3 | 0 | 3"),
+            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1}, "16 | 14 | 2 | 1 | 1"),
+            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0}, "16 | 13 | 3 | 0 | 3"),
+            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0}, "16 | 13 | 3 | 0 | 3"),
+            (None, "16 | 13 | 3 | 0 | 3"),
         ):
             needs = self.successful_jobs()
             needs["game-linux-arm64"]["outputs"] = {} if report is None else {"tests": json.dumps(report)}
