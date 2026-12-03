@@ -36,7 +36,7 @@ Game 用例通过统一夹具提供器按 Mod 名称取得包。生命周期、�
 ~~~
 
 - Author 为当前发布的标准作者项目，包含已构建的 Editor 宿主测试类型和发布的两个 SDK 插件。使用独立的干净作者机器提供该项目和匹配的 UE Editor、系统 OpenSSH 与服务访问身份。不要在模板中安装测试 Mod 插件或预生成的资产。夹具提供器复制工程，安装源码夹具并运行 AuthorAssets.py，随后把一次打包任务交给正式 ModPackage Commandlet。ModA、ModB、ModC 仅带 Native 目录中的源码，由发行节点编译。
-- Hosts 中的 Stage 保留 Worker 生成的可运行 Game、Cook 产物和 ModRuntimeRelease.json。AssetRegistry.bin 来自同一基础发行。测试检查 Game 的真实二进制架构、发行字段和 Registry 摘要。Development CI 使用本次候选的 Game 链接回执替换暂存的可执行文件。本地发行验证可运行 Stage 原有的可执行文件。缓存及安装目录放在测试进程的私有用户目录。
+- Hosts 中的 Stage 保留 Worker 生成的可运行 Game、Cook 产物和 ModRuntimeRelease.json。AssetRegistry.bin 来自同一基础发行。测试核对二进制架构、发行字段和 Registry 摘要，并运行该发行随附的 Game。Game 可执行文件与 Cook 中启用的 SDK 模块来自同一次发行构建。缓存及安装目录放在测试进程的私有用户目录。
 - Mods 是可选的实物缓存。每个 Mod 使用同一个完整签名包，文件名不带平台或架构。同名 JSON 记录源夹具和整包的摘要。提供器核对这两项证据，并按索引逐项校验实际载荷。缺少包时，提供器按需调用作者入口。每个测试运行共享成功完成的发布物，失败准备被记录并只影响依赖它的用例。可选的 UMF_TEST_PACKAGING_RESULTS 将已核对的真实产物置于同样的后端和 Mods 路径，供相应目标机复用。已有同名文件时要求全包摘要一致。
 - Development CI 的正式 Game 阶段从 UMFCITestMod 的固定公开 Release 下载 Windows 和 Linux 四个目标的 Pak Stage、基础 Registry 及共享的 ModA、ModB、ModC，并校验清单和每项附件的 SHA-256。PrebuiltMods 供加载用例复用，作者打包用例通过作者项目生成新包。CI 的下载和加载阶段不运行 Cook。macOS 暂停期间，按 Windows 和 Linux 四个原生目标分别记录加载结果。
 

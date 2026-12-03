@@ -215,7 +215,22 @@ def required_symbols():
         from .TestContext import not_run
 
         not_run(f"No symbol reader available for {host.context.platform}")
-    evidence = output_of(run([tool, option, image["path"]]), "Read linked host symbol table")
+    binary = Path(image["path"])
+    symbol_image = binary
+    linux = host.context.platform in {"Linux", "LinuxArm64"}
+    if linux and (debug := binary.with_suffix(".debug")).is_file():
+        reader = shutil.which("llvm-readelf") or shutil.which("readelf")
+        require(reader, "A symbol reader is required to match the Linux Game's debug companion to its executable")
+        build_ids = []
+        for file in (binary, debug):
+            notes = output_of(run([reader, "--notes", file]), "Read the linked image build ID")
+            match = re.search(r"Build ID:\s*([a-fA-F0-9]+)", notes)
+            require(match, f"Missing ELF build ID in {file}")
+            build_ids.append(match[1].lower())
+        expect_equal(build_ids[1], build_ids[0], "The separate symbols belong to the linked Linux Game")
+        symbol_image = debug
+    options = [option, "--defined-only"] if linux else [option]
+    evidence = output_of(run([tool, *options, symbol_image]), "Read linked host symbol table")
     names = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", evidence))
     if host.context.platform == "Mac":
         names |= {word[1:] for word in names if word.startswith("_")}

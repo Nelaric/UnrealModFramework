@@ -65,22 +65,9 @@ def stage_game(context, backend):
     require(executable.is_file() and executable.resolve().is_relative_to(src_stage), f"Missing staged Game: {executable}")
     require_binary(context, executable, "Executable")
     dest = stage_dir(context, backend)
-    relative = executable.relative_to(src_stage)
-    candidate = None
-    if os.environ.get("UMF_TEST_GAME_WORKSPACE"):
-        host = context.built_host()
-        _, receipt = context.target_receipt(host)
-        launch = receipt["Launch"]
-        require(launch.startswith("$(ProjectDir)/") and any(
-            entry["Type"] == "Executable" and entry["Path"] == launch for entry in receipt["BuildProducts"]),
-            "The packaged Game test requires the executable recorded in the candidate's link receipt")
-        candidate = context.product(host, launch)
-        expect_equal(candidate.name, executable.name, "The candidate and Stage use the same Game executable name")
-        require_binary(context, candidate, "Executable")
+    # The monolithic Game and the staged, cooked plugin descriptors come from the same link.
     shutil.copytree(src_stage, dest, symlinks=True, ignore=shutil.ignore_patterns("Mods", "ModCache", "Saved"))
-    if candidate is not None:
-        shutil.copy2(candidate, dest / relative)
-    (dest / "Executable.txt").write_text(relative.as_posix(), encoding="utf-8")
+    (dest / "Executable.txt").write_text(executable.relative_to(src_stage).as_posix(), encoding="utf-8")
 
 
 def author_source(context, backend):
