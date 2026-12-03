@@ -35,6 +35,8 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
     args = []
     if public_only:
         # A standalone C client still needs its compiler's CRT and platform SDK when UBT ran outside a developer shell.
+        if msvc:
+            args.append("/external:W0")
         system_roots = [
             Path(v).resolve()
             for k, v in build["pathRoots"].items()
@@ -51,14 +53,15 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
                     option = "/I" if flag == "/external:I" else flag
                     args.extend([option, str(path)] if option in {"-isystem", "-imsvc"} else [option + str(path)])
     else:
+        output_flags = ("-o", "-MF", "-MT", "-MQ", "/Fo", "/Fd", "/sourceDependencies", "/experimental:log")
         skip = False
         for x in argv[1:]:
             if skip:
                 skip = False
                 continue
-            if x in ("-o", "-MF", "-MT", "-MQ", "/Fo", "/Fd"):
+            if x in output_flags:
                 skip = True
-            elif x in ("-c", "/c", "-MD", "-MMD") or x.startswith(("/Fo", "/Fd", "/Yu", "/Fp")):
+            elif x in ("-c", "/c", "-MD", "-MMD") or x.startswith(("-MF", "-MT", "-MQ", "/Fo", "/Fd", "/Yu", "/Fp")):
                 continue
             elif (
                 Path(x).as_posix().replace("\\", "/").lower()
@@ -260,7 +263,7 @@ def sdk_editor_input(ctx):
 
 
 def prepare_sdk_editor(ctx):
-    # This is built locally by this target invocation. No Editor-job artifacts are imported into Game.
+    # MDT planning requires a generated Editor host for the fixture's target.
     ctx.target_type, ctx.target = "Editor", "TestSuiteEditor"
     ctx.variant = Path(ctx.target, ctx.platform, ctx.configuration, ctx.architecture)
     project = ctx.stage_host(ctx.run_dir / "SDKEditor")

@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from Source.Infrastructure.Python.BuildEvidence import HostArtifacts, sha256
-from Source.Infrastructure.Python.TestContext import expect_equal, read_json, require
+from Source.Infrastructure.Python.TestContext import expect_equal, require
 
 
 def linker_input(path, name):
@@ -16,10 +16,9 @@ def main():
     replacement, _ = host.hook_sources()
     image = next(entry for entry in host.link_receipt()["binaries"] if entry["ownerModule"] == "Common")
     require(image["kind"] == "Executable", "Expected the monolithic Game executable")
-    path = host.project / "Intermediate/ModTools/HookBuild" / host.context.variant / "objects.json"
-    objects = read_json(path)
-    require(len(objects) == 1, "MBT did not record the linked Hook object")
-    entry = next(iter(objects.values()))
+    objects = host.hook_objects()
+    require(len(objects) == 1, "The build did not record exactly one linked Hook object")
+    entry = objects[0]
     expect_equal(entry["generatedHash"], sha256(replacement), "Compiled replacement input")
     obj = Path(entry["object"])
     expect_equal(entry["objectHash"], sha256(obj), "Linked Hook object")

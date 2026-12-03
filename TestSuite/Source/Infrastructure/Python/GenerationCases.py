@@ -76,6 +76,16 @@ class GenerationInputs:
         self.metadata_inputs = (sha256(self.header), sha256(self.source))
 
     def refresh_options(self):
+        options = Path(self.request["metadataOptions"])
+        previous = read_json(options)
+        edited = {self.header.resolve(), self.source.resolve()}
+        inputs = {path: metadata_fingerprint(Path(path)) if Path(path).resolve() in edited else fingerprint
+                  for path, fingerprint in previous["Inputs"].items()}
+        if self.host.context.target_type == "Game":
+            # The Game runner replays the Editor catalog against its private copy of the edited C++ sources.
+            previous["Inputs"] = inputs
+            write(options, previous)
+            return
         # Run the real metadata exporter against the edited fixture using the already linked Editor modules.
         parent = self.host.project
         if not (self.root / "Binaries").exists():
@@ -86,18 +96,14 @@ class GenerationInputs:
                 "-NoSplash", "-NoLiveCoding", "-stdout", "-FullStdOutLogOutput", "-ddc=InstalledNoZenLocalFallback",
                 f"-Output={self.request['metadataOptions']}", f"-abslog={self.root / 'MetadataExport.log'}",
                 f"-UserDir={self.root / 'User'}"]
-        options = Path(self.request["metadataOptions"])
-        previous = read_json(options)
         options.unlink()
         output_of(run(args, cwd=self.root), "Refresh metadata for the edited source fixture")
         catalog = read_json(options)
         expect_equal(Path(catalog["Project"]).resolve(), self.project.resolve(), "Refreshed catalog project")
         # The commandlet exports the choices. Keep the imported replay inventory and rebind the edited test files.
-        edited = {self.header.resolve(), self.source.resolve()}
         catalog["ConfigRoots"] = previous["ConfigRoots"]
         catalog["InputFiles"] = previous["InputFiles"]
-        catalog["Inputs"] = {path: metadata_fingerprint(Path(path)) if Path(path).resolve() in edited else fingerprint
-                             for path, fingerprint in previous["Inputs"].items()}
+        catalog["Inputs"] = inputs
         write(options, catalog)
 
     def generate(self):
@@ -243,7 +249,7 @@ def negative_source(case):
             f.source, "AModTestActor::ApplyPositive(int32 Delta)", "AModTestActor::ApplyPositive(TArray<int32> Values)"
         )
         replace_once(f.source, "if (Delta <= 0)", "int32 Delta = Values.Num();\n if (Delta <= 0)")
-        diagnostic = r"(no calling projection for type|unsupported (?:input )?type|not supported|cannot project).*TArray"
+        diagnostic = r"no calling projection for type[^\r\n]*\bTArray\s*<"
     elif case == "InvalidProjection":
         replace_once(f.header, "PayloadType = FModTestPayload", "PayloadType = FVector")
         diagnostic = r"payload|projection|struct.*match"

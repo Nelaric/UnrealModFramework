@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).parent / "CI"))
 import build_target as target
 import development as ci
+import testsuite_handoff as handoff
 
 
 def pull_request_event(*, number=129, head_repository=ci.REPOSITORY, author="contributor", head="", base=""):
@@ -149,6 +150,46 @@ class SdkReleaseTests(unittest.TestCase):
                 target.resolve_sdk_release("v1.0.1", "test")
 
 
+class MetadataHandoffTests(unittest.TestCase):
+    candidate = "a" * 40
+    environment = {
+        "GITHUB_REPOSITORY": ci.REPOSITORY, "GITHUB_RUN_ID": "23", "GITHUB_RUN_ATTEMPT": "2",
+        "ACTIONS_READ_TOKEN": "read",
+    }
+
+    def artifact(self, producer, attempt, artifact_id, candidate=None, expired=False):
+        return {"name": f"metadata-{producer}-{candidate or self.candidate}-{attempt}",
+                "id": artifact_id, "expired": expired}
+
+    def test_arm64_game_accepts_current_x64_editor_metadata_before_editor_finishes(self):
+        artifacts = [self.artifact("linux-x64-editor", 1, 10), self.artifact("linux-x64-editor", 2, 11),
+                     self.artifact("windows-x64-editor", 2, 12), self.artifact("linux-x64-editor", 3, 13)]
+        with (
+            patch.dict(os.environ, self.environment),
+            patch.object(handoff, "api", return_value={"artifacts": artifacts}) as api,
+            patch.object(handoff, "output") as output,
+        ):
+            handoff.wait_for_metadata(self.candidate, "linux-arm64")
+        output.assert_called_once_with("artifact-id", 11)
+        api.assert_called_once_with(f"/repos/{ci.REPOSITORY}/actions/runs/23/artifacts?per_page=100", "read")
+
+    def test_missing_matching_metadata_reports_the_editor_failure(self):
+        artifacts = [self.artifact("windows-x64-editor", 2, 10, candidate="b" * 40),
+                     self.artifact("windows-x64-editor", 1, 11, expired=True),
+                     self.artifact("windows-arm64-editor", 2, 12)]
+        jobs = [{"name": "Editor / Windows x86_64", "status": "completed", "conclusion": "failure"}]
+        response = {"artifacts": artifacts}
+        with (
+            patch.dict(os.environ, self.environment),
+            patch.object(handoff, "api", side_effect=[response, {"jobs": jobs}, response]),
+            patch.object(handoff.time, "sleep"),
+            patch.object(handoff, "output") as output,
+        ):
+            with self.assertRaisesRegex(ValueError, r"Windows x86_64 ended without publishing validated metadata \(failure\)"):
+                handoff.wait_for_metadata(self.candidate, "windows-arm64")
+        output.assert_not_called()
+
+
 class ResultTests(unittest.TestCase):
     @staticmethod
     def successful_jobs():
@@ -164,6 +205,8 @@ class ResultTests(unittest.TestCase):
     def test_aggregate_requires_authorization_and_each_job_result(self):
         candidate = {"engine": True, "commit": "a" * 40}
         needs = self.successful_jobs()
+        needs.update({f"{kind}-macos-{arch}": {"result": "skipped"}
+                      for kind in ("editor", "game") for arch in ("x64", "arm64")})
         durations = dict.fromkeys(ci.JOBS.values(), 1.5)
         with (
             patch.dict(os.environ, CI_IDENTITY=json.dumps(candidate), ACTIONS_READ_TOKEN=""),
@@ -192,7 +235,8 @@ class ResultTests(unittest.TestCase):
             verify.assert_called_once_with(candidate)
             report_text = "\n".join(report.call_args.args[0])
             self.assertIn("**Overall Result** Success", report_text)
-            self.assertIn("| **All targets** | 26 | 26 | 0 | 0 | 0 |", report_text)
+            self.assertIn("macOS Editor and Game tests are paused.", report_text)
+            self.assertIn("| **All targets** | 16 | 16 | 0 | 0 | 0 |", report_text)
             self.assertIn("**Critical Path Excluding Queue Time** 5.00 seconds", report_text)
 
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
@@ -200,12 +244,25 @@ class ResultTests(unittest.TestCase):
                 self.assertEqual(ci.aggregate(), 1)
             self.assertIn("Main has moved", "\n".join(report.call_args.args[0]))
 
+    def test_game_preparation_failure_gates_success(self):
+        needs = self.successful_jobs()
+        needs["prepare-game-linux-arm64"]["result"] = "failure"
+        with (
+            patch.dict(os.environ, NEEDS_JSON=json.dumps(needs), CI_IDENTITY='{"engine":true}', ACTIONS_READ_TOKEN=""),
+            patch.object(ci, "job_durations", return_value=({}, None)),
+            patch.object(ci, "verify_current_candidate") as verify,
+            patch.object(ci, "summary") as summary,
+        ):
+            self.assertEqual(ci.aggregate(), 1)
+            self.assertIn("| Game Prepare / Linux ARM64 | failure |", "\n".join(summary.call_args.args[0]))
+            verify.assert_not_called()
+
     def test_test_results_gate_success_even_if_every_job_reports_success(self):
         for report, expected in (
-            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1}, "26 | 24 | 2 | 1 | 1"),
-            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0}, "26 | 23 | 3 | 0 | 3"),
-            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0}, "26 | 23 | 3 | 0 | 3"),
-            (None, "26 | 23 | 3 | 0 | 3"),
+            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1}, "16 | 14 | 2 | 1 | 1"),
+            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0}, "16 | 13 | 3 | 0 | 3"),
+            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0}, "16 | 13 | 3 | 0 | 3"),
+            (None, "16 | 13 | 3 | 0 | 3"),
         ):
             needs = self.successful_jobs()
             needs["game-linux-arm64"]["outputs"] = {} if report is None else {"tests": json.dumps(report)}

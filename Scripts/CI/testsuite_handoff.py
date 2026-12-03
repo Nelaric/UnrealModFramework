@@ -1,0 +1,219 @@
+# Copyright (c) 2026 Nelaric Contributors
+"""Transfer Editor metadata and prepared Game objects within a Development CI run."""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from development import PLATFORMS, api, is_digest, json_object, output, require, write_json
+from game_checkpoint import (
+    ActionGraph, LINK_TYPES, NATIVE_OBJECTS, file_sha, inventory, project_inputs, restore_objects, save_actions,
+    validate_actions, verify_inventory, verify_pch_objects,
+)
+
+
+def metadata_producer(platform):
+    return platform if platform.startswith("macos-") else platform.split("-", 1)[0] + "-x64"
+
+
+def wait_for_metadata(candidate, target):
+    repository = os.environ["GITHUB_REPOSITORY"]
+    run_id = os.environ["GITHUB_RUN_ID"]
+    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+    token = os.environ["ACTIONS_READ_TOKEN"]
+    producer = metadata_producer(target)
+    job = f"Editor / {PLATFORMS[producer][0]}"
+    workflow = f"/repos/{repository}/actions/runs/{run_id}"
+    prefix = f"metadata-{producer}-editor-{candidate}-"
+    deadline = time.monotonic() + 60 * 60
+    producer_conclusion = None
+    print(f"Waiting for validated metadata from {job}.", flush=True)
+    while time.monotonic() < deadline:
+        artifacts = api(f"{workflow}/artifacts?per_page=100", token)["artifacts"]
+        matches = {}
+        for artifact in artifacts:
+            name = artifact["name"]
+            if artifact["expired"] or not name.startswith(prefix):
+                continue
+            suffix = name.removeprefix(prefix)
+            if suffix.isdecimal() and 1 <= int(suffix) <= attempt:
+                require(int(suffix) not in matches, f"Ambiguous Editor metadata for run attempt {suffix}.")
+                matches[int(suffix)] = artifact["id"]
+        if matches:
+            artifact_id = matches[max(matches)]
+            print(f"Found validated metadata artifact {artifact_id} from {job}.", flush=True)
+            output("artifact-id", artifact_id)
+            return
+        require(producer_conclusion is None,
+                f"{job} ended without publishing validated metadata ({producer_conclusion}).")
+        jobs = api(f"{workflow}/jobs?per_page=100", token)["jobs"]
+        producer_job = next((item for item in jobs if item["name"] == job), None)
+        if producer_job and producer_job["status"] == "completed":
+            producer_conclusion = producer_job["conclusion"]
+        time.sleep(20)
+    raise TimeoutError(f"Timed out waiting for validated metadata from {job}.")
+
+
+class TestSuiteHandoff:
+    def __init__(self, build, platform, candidate, release, engine_commit):
+        require(is_digest(candidate, 40) and is_digest(engine_commit, 40), "Invalid source or engine commit for CI handoff.")
+        self.build = build
+        self.platform = platform
+        self.producer = metadata_producer(platform)
+        self.candidate = candidate
+        self.engine_commit = engine_commit
+        self.release = release
+        self.workspace = build.work / "test-run"
+        self.host = self.workspace / "Host" / build.project.name
+        self.metadata = build.work / "metadata"
+        self.bundle = self.metadata / "bundle"
+        self.checkpoint = build.work / "checkpoint"
+
+    def call(self, command, *options):
+        build = self.build
+        subprocess.run([
+            build.mbt, command, "--engine", build.engine, "--project", self.host, "--target", build.target,
+            "--platform", build.ubt_platform, "--configuration", build.configuration,
+            "--architecture", build.architecture, *options,
+        ], cwd=self.host.parent, env=build.environment, check=True)
+
+    def stage_host(self):
+        self.workspace.mkdir()
+        suite = self.build.suite
+        environment = {
+            **self.build.environment, "PYTHONPATH": str(suite), "UMF_TESTSUITE_ROOT": str(suite),
+            "UMF_TEST_TARGET": self.build.target_type, "_UMF_TEST_RUN": str(self.workspace),
+            "_UMF_PREPARATION": "HostSources",
+        }
+        subprocess.run([sys.executable, suite / "Source/Infrastructure/Python/Prepare.py"],
+                       cwd=suite, env=environment, check=True)
+
+    def identity(self, target):
+        return {
+            "run": os.environ["GITHUB_RUN_ID"], "candidate": self.candidate, "target": target,
+            "configuration": self.build.configuration, "sdk_release": self.release, "engine_commit": self.engine_commit,
+        }
+
+    def metadata_args(self, key):
+        return [key, self.bundle, "--commit", self.candidate, "--engine-commit", self.engine_commit]
+
+    def export_metadata(self):
+        require(self.build.target_type == "Editor" and self.platform == self.producer,
+                "Only the assigned Editor can publish metadata.")
+        self.stage_host()
+        self.metadata.mkdir()
+        self.call("prepare-editor-bootstrap", *self.metadata_args("--output"))
+        self.call("export-metadata", *self.metadata_args("--output"))
+        self.call("validate-metadata", *self.metadata_args("--metadata"))
+        write_json(self.metadata / "envelope.json", {
+            "identity": self.identity(self.producer + "-editor"), "files": inventory(self.bundle),
+        })
+
+    def graph(self, phase):
+        path = self.build.work / (phase + "-graph.json")
+        self.call("export-ue-actions", "--phase", phase, "--actions", path)
+        return ActionGraph(json_object(path), self.host.parent)
+
+    def execute_actions(self, graph, selected, name):
+        graph.execute(selected, self.build.work / name,
+                      lambda path: self.call("execute-ue-actions", "--actions", path))
+        graph.check_outputs(selected)
+
+    def checkpoint_identity(self):
+        return {
+            **self.identity(self.platform + "-game"), "source": project_inputs(self.build.suite),
+            "toolchain": file_sha(self.build.work / "toolchain.json"),
+        }
+
+    def prepare_game(self):
+        require(self.build.target_type == "Game", "Game preparation requires a Game target.")
+        self.stage_host()
+        graph = self.graph("prepare")
+        early, deferred = graph.without_metadata()
+        require(early and deferred, "Expected both independent and Metadata-dependent Game work.")
+        print(f"Game Prepare will execute {len(early)} of {len(graph.actions)} actions.", flush=True)
+        self.execute_actions(graph, early, "preparation-actions.json")
+        self.checkpoint.mkdir()
+        actions = save_actions(graph, self.checkpoint)
+        files = inventory(self.checkpoint)
+        counts = validate_actions(actions, files)
+        write_json(self.checkpoint / "manifest.json", {
+            "schemaVersion": 1, "identity": self.checkpoint_identity(), "actions": actions, "files": files,
+        })
+        print(f"Prepared {counts['completed_actions']} Game actions. {counts['pending_actions']} await metadata or linking.",
+              flush=True)
+
+    def resume_game(self):
+        self.stage_host()
+        checkpoint = json_object(self.checkpoint / "manifest.json")
+        require(checkpoint["schemaVersion"] == 1 and checkpoint["identity"] == self.checkpoint_identity(),
+                "The Game checkpoint belongs to a different candidate, SDK, target or toolchain.")
+        files = verify_inventory(self.checkpoint, checkpoint["files"])
+        require(all(name.startswith("objects/") for name in files), "Game checkpoint contains unexpected payload files.")
+        validate_actions(checkpoint["actions"], files)
+
+        metadata = json_object(self.metadata / "envelope.json")
+        require(metadata["identity"] == self.identity(self.producer + "-editor") and
+                metadata["files"] == inventory(self.bundle) and metadata["files"],
+                "Editor metadata belongs to a different candidate or has failed integrity verification.")
+        self.call("validate-metadata", *self.metadata_args("--metadata"))
+        self.call("import-ue-metadata", *self.metadata_args("--metadata"))
+        graph = self.graph("resume")
+        actions = checkpoint["actions"]
+        remaining, reused, replayed = restore_objects(graph, self.checkpoint, actions)
+        compile_actions, link_actions = graph.partition(
+            lambda _, action: "link" if action["Type"] in LINK_TYPES else None)
+        require(any(graph.actions[key]["Type"] == "Link" for key in remaining.intersection(link_actions)),
+                "The resumed Game graph has no pending native link action.")
+        pending_compile = remaining & compile_actions
+        self.execute_actions(graph, pending_compile, "resume-compile.json")
+        self.record_hook_objects(graph, pending_compile)
+        verify_pch_objects(graph, actions)
+        self.execute_actions(graph, remaining.intersection(link_actions), "resume-link.json")
+        self.verify_game(graph)
+        write_json(self.build.work / "game-host.json", {
+            "workspace": str(self.workspace), "metadata": str(self.bundle),
+            "commit": self.candidate, "engineCommit": self.engine_commit,
+        })
+        print(f"Linked Game with {reused} restored actions and {replayed} replayed local actions.", flush=True)
+
+    def record_hook_objects(self, graph, compiled):
+        objects = []
+        for key in sorted(compiled):
+            action = graph.actions[key]
+            _, marker, generated_hash = action["CommandVersion"].rpartition(" HookSource=")
+            if marker:
+                outputs = [path for path in graph.outputs[key].values() if path.suffix.lower() in NATIVE_OBJECTS]
+                require(len(outputs) == 1 and is_digest(generated_hash),
+                        f"Invalid Hook object evidence from {action['StatusDescription']}.")
+                obj = outputs[0].resolve(strict=True)
+                objects.append({"generatedHash": generated_hash, "object": str(obj), "objectHash": file_sha(obj)})
+        require(objects, "The resumed Game did not compile the generated Hook source.")
+        write_json(self.workspace / "HookObjects.json", {"objects": objects})
+
+    def verify_game(self, graph):
+        build = self.build
+        evidence = graph.document["umf"]
+        receipt = Path(evidence["targetReceipt"]).resolve(strict=True)
+        contexts = Path(evidence["contexts"]).resolve(strict=True)
+        require(all(path.is_relative_to(self.host.parent) for path in (receipt, contexts)),
+                "The resumed Game receipts must belong to the prepared TestSuite host.")
+        subprocess.run([build.mbt, "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt],
+                       cwd=self.host.parent, env=build.environment, check=True)
+        target = json_object(receipt)
+        expected = {
+            "TargetName": build.target, "TargetType": "Game", "Platform": build.ubt_platform,
+            "Architecture": build.architecture, "Configuration": build.configuration,
+        }
+        require(all(target.get(key) == value for key, value in expected.items()), "The linked Game receipt has a different target.")
+        require((receipt.parent / target["Project"]).resolve() == self.host.resolve(),
+                "The linked Game receipt belongs to a different project.")
+        launch = target["Launch"]
+        require(launch.startswith("$(ProjectDir)/") and any(
+            row["Path"] == launch and row["Type"] == "Executable" for row in target["BuildProducts"]
+        ), "The Game receipt has no recorded project launch binary.")
+        binary = (self.host.parent / launch.removeprefix("$(ProjectDir)/")).resolve(strict=True)
+        require(binary.is_relative_to(self.host.parent) and binary.is_file(), "The Game launch binary is outside the host.")
+        build.inspect_binary(binary, "Executable")

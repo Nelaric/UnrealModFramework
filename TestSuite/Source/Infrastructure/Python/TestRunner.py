@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from ctypes import wintypes
 from pathlib import Path
 
@@ -313,8 +313,10 @@ def main(root, target):
     print(f"{target} TestSuite: Total: {len(tests)}", flush=True)
     counts = {"total": len(tests), "passed": 0, "failed": 0, "not_run": len(tests)}
     record_counts(counts, environment)
-    with tempfile.TemporaryDirectory(prefix="umf-test-run-") as work:
-        environment["_UMF_TEST_RUN"] = work
+    prepared_game = os.environ.get("UMF_TEST_GAME_WORKSPACE") if target == "Game" else None
+    test_workspace = nullcontext(prepared_game) if prepared_game else tempfile.TemporaryDirectory(prefix="umf-test-run-")
+    with test_workspace as work:
+        environment["_UMF_TEST_RUN"] = str(Path(work).resolve(strict=True))
         run_tests(tests, environment, counts)
         preparation_failed = any(Path(work).glob("*.failed"))
     errors = counts["failed"] + counts["not_run"]

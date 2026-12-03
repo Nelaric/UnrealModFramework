@@ -2,16 +2,16 @@
 from pathlib import Path
 
 from Source.Infrastructure.Python.BuildEvidence import HostArtifacts, sha256
-from Source.Infrastructure.Python.TestContext import expect_equal, read_json, require
+from Source.Infrastructure.Python.TestContext import expect_equal, require
 
 
 def main():
     host = HostArtifacts()
     generated, witness = host.hook_sources()
     host.context.built_host()
-    objects = read_json(host.project / "Intermediate/ModTools/HookBuild" / host.context.variant / "objects.json")
+    objects = host.hook_objects()
     require(len(objects) == 1, f"Expected one actual Hook compile object, got {objects}")
-    entry = next(iter(objects.values()))
+    entry = objects[0]
     expect_equal(entry["generatedHash"], sha256(generated), "Compile action replacement source")
     obj = Path(entry["object"]).resolve(strict=True)
     expect_equal(entry["objectHash"], sha256(obj), "Actual object used for link")

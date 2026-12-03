@@ -45,6 +45,7 @@ jobs:
       pull-requests: read
     outputs:
       engine: ${{ steps.candidate.outputs.engine }}
+      run-macos-tests: ${{ steps.candidate.outputs.run-macos-tests }}
       identity: ${{ steps.candidate.outputs.identity }}
       source: ${{ steps.candidate.outputs.source }}
       commit: ${{ steps.candidate.outputs.commit }}
@@ -239,6 +240,12 @@ jobs:
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
           python Scripts/test_sdk_plan.py "$bin/ModSDKTool" "$bin/ModBuildTool"
+      - name: Validate Development Handoff
+        if: *builttools
+        working-directory: source
+        run: |
+          python Scripts/test_game_checkpoint.py
+          python Scripts/test_development_ci.py
 
   editor-windows-x64:
     name: Editor / Windows x86_64
@@ -266,6 +273,7 @@ jobs:
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
+          phase: editor
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
@@ -296,6 +304,7 @@ jobs:
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
+          phase: editor
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
@@ -303,7 +312,9 @@ jobs:
   editor-macos-x64:
     name: Editor / MacOS x86_64
     needs: code-quality
-    if: *authorized
+    if: &authorized-macos >-
+      ${{ !cancelled() && needs.code-quality.outputs.verified == 'true' &&
+          needs.code-quality.outputs.engine == 'true' && needs.code-quality.outputs.run-macos-tests == 'true' }}
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -326,6 +337,7 @@ jobs:
           CI_RUNNER: macos-15-intel
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
+          phase: editor
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
@@ -333,7 +345,7 @@ jobs:
   editor-macos-arm64:
     name: Editor / MacOS ARM64
     needs: code-quality
-    if: *authorized
+    if: *authorized-macos
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -356,14 +368,227 @@ jobs:
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
         with:
+          phase: editor
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
+          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  prepare-game-windows-x64:
+    name: Game Prepare / Windows x86_64
+    needs: code-quality
+    if: *authorized
+    outputs:
+      checkpoint-id: ${{ steps.target.outputs.checkpoint-id }}
+      source: ${{ needs.code-quality.outputs.source }}
+      commit: ${{ needs.code-quality.outputs.commit }}
+      identity: ${{ needs.code-quality.outputs.identity }}
+      test-plan: ${{ needs.code-quality.outputs.test-plan }}
+    environment:
+      name: development-engine
+      deployment: false
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Workflow
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare Game Checkpoint
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TARGET: windows-x64-game
+          CI_RUNNER: windows-2022
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        with:
+          phase: prepare
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
+          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  prepare-game-windows-arm64:
+    name: Game Prepare / Windows ARM64
+    needs: code-quality
+    if: *authorized
+    outputs:
+      checkpoint-id: ${{ steps.target.outputs.checkpoint-id }}
+      source: ${{ needs.code-quality.outputs.source }}
+      commit: ${{ needs.code-quality.outputs.commit }}
+      identity: ${{ needs.code-quality.outputs.identity }}
+      test-plan: ${{ needs.code-quality.outputs.test-plan }}
+    environment:
+      name: development-engine
+      deployment: false
+    runs-on: windows-11-arm
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Workflow
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare Game Checkpoint
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TARGET: windows-arm64-game
+          CI_RUNNER: windows-11-arm
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        with:
+          phase: prepare
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
+          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  prepare-game-linux-x64:
+    name: Game Prepare / Linux x86_64
+    needs: code-quality
+    if: *authorized
+    outputs:
+      checkpoint-id: ${{ steps.target.outputs.checkpoint-id }}
+      source: ${{ needs.code-quality.outputs.source }}
+      commit: ${{ needs.code-quality.outputs.commit }}
+      identity: ${{ needs.code-quality.outputs.identity }}
+      test-plan: ${{ needs.code-quality.outputs.test-plan }}
+    environment:
+      name: development-engine
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Workflow
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare Game Checkpoint
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TARGET: linux-x64-game
+          CI_RUNNER: ubuntu-24.04
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        with:
+          phase: prepare
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
+          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  prepare-game-linux-arm64:
+    name: Game Prepare / Linux ARM64
+    needs: code-quality
+    if: *authorized
+    outputs:
+      checkpoint-id: ${{ steps.target.outputs.checkpoint-id }}
+      source: ${{ needs.code-quality.outputs.source }}
+      commit: ${{ needs.code-quality.outputs.commit }}
+      identity: ${{ needs.code-quality.outputs.identity }}
+      test-plan: ${{ needs.code-quality.outputs.test-plan }}
+    environment:
+      name: development-engine
+      deployment: false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Workflow
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare Game Checkpoint
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TARGET: linux-arm64-game
+          CI_RUNNER: ubuntu-24.04-arm
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        with:
+          phase: prepare
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
+          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  prepare-game-macos-x64:
+    name: Game Prepare / MacOS x86_64
+    needs: code-quality
+    if: *authorized-macos
+    outputs:
+      checkpoint-id: ${{ steps.target.outputs.checkpoint-id }}
+      source: ${{ needs.code-quality.outputs.source }}
+      commit: ${{ needs.code-quality.outputs.commit }}
+      identity: ${{ needs.code-quality.outputs.identity }}
+      test-plan: ${{ needs.code-quality.outputs.test-plan }}
+    environment:
+      name: development-engine
+      deployment: false
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Workflow
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare Game Checkpoint
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TARGET: macos-x64-game
+          CI_RUNNER: macos-15-intel
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        with:
+          phase: prepare
+          repository: ${{ needs.code-quality.outputs.source }}
+          commit: ${{ needs.code-quality.outputs.commit }}
+          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  prepare-game-macos-arm64:
+    name: Game Prepare / MacOS ARM64
+    needs: code-quality
+    if: *authorized-macos
+    outputs:
+      checkpoint-id: ${{ steps.target.outputs.checkpoint-id }}
+      source: ${{ needs.code-quality.outputs.source }}
+      commit: ${{ needs.code-quality.outputs.commit }}
+      identity: ${{ needs.code-quality.outputs.identity }}
+      test-plan: ${{ needs.code-quality.outputs.test-plan }}
+    environment:
+      name: development-engine
+      deployment: false
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - name: Checkout Workflow
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Prepare Game Checkpoint
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TARGET: macos-arm64-game
+          CI_RUNNER: macos-15
+          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+        with:
+          phase: prepare
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-windows-x64:
     name: Game / Windows x86_64
-    needs: code-quality
-    if: *authorized
+    needs: prepare-game-windows-x64
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -381,19 +606,23 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TEST_PLAN: ${{ needs.prepare-game-windows-x64.outputs.test-plan }}
           CI_TARGET: windows-x64-game
           CI_RUNNER: windows-2022
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+          CI_IDENTITY: ${{ needs.prepare-game-windows-x64.outputs.identity }}
         with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
+          phase: resume
+          checkpoint-id: ${{ needs.prepare-game-windows-x64.outputs.checkpoint-id }}
+          repository: ${{ needs.prepare-game-windows-x64.outputs.source }}
+          commit: ${{ needs.prepare-game-windows-x64.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-windows-arm64:
     name: Game / Windows ARM64
-    needs: code-quality
-    if: *authorized
+    needs: prepare-game-windows-arm64
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -411,19 +640,23 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TEST_PLAN: ${{ needs.prepare-game-windows-arm64.outputs.test-plan }}
           CI_TARGET: windows-arm64-game
           CI_RUNNER: windows-11-arm
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+          CI_IDENTITY: ${{ needs.prepare-game-windows-arm64.outputs.identity }}
         with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
+          phase: resume
+          checkpoint-id: ${{ needs.prepare-game-windows-arm64.outputs.checkpoint-id }}
+          repository: ${{ needs.prepare-game-windows-arm64.outputs.source }}
+          commit: ${{ needs.prepare-game-windows-arm64.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-linux-x64:
     name: Game / Linux x86_64
-    needs: code-quality
-    if: *authorized
+    needs: prepare-game-linux-x64
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -441,19 +674,23 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TEST_PLAN: ${{ needs.prepare-game-linux-x64.outputs.test-plan }}
           CI_TARGET: linux-x64-game
           CI_RUNNER: ubuntu-24.04
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+          CI_IDENTITY: ${{ needs.prepare-game-linux-x64.outputs.identity }}
         with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
+          phase: resume
+          checkpoint-id: ${{ needs.prepare-game-linux-x64.outputs.checkpoint-id }}
+          repository: ${{ needs.prepare-game-linux-x64.outputs.source }}
+          commit: ${{ needs.prepare-game-linux-x64.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-linux-arm64:
     name: Game / Linux ARM64
-    needs: code-quality
-    if: *authorized
+    needs: prepare-game-linux-arm64
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -471,19 +708,23 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TEST_PLAN: ${{ needs.prepare-game-linux-arm64.outputs.test-plan }}
           CI_TARGET: linux-arm64-game
           CI_RUNNER: ubuntu-24.04-arm
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+          CI_IDENTITY: ${{ needs.prepare-game-linux-arm64.outputs.identity }}
         with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
+          phase: resume
+          checkpoint-id: ${{ needs.prepare-game-linux-arm64.outputs.checkpoint-id }}
+          repository: ${{ needs.prepare-game-linux-arm64.outputs.source }}
+          commit: ${{ needs.prepare-game-linux-arm64.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-macos-x64:
     name: Game / MacOS x86_64
-    needs: code-quality
-    if: *authorized
+    needs: prepare-game-macos-x64
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -501,19 +742,23 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TEST_PLAN: ${{ needs.prepare-game-macos-x64.outputs.test-plan }}
           CI_TARGET: macos-x64-game
           CI_RUNNER: macos-15-intel
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+          CI_IDENTITY: ${{ needs.prepare-game-macos-x64.outputs.identity }}
         with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
+          phase: resume
+          checkpoint-id: ${{ needs.prepare-game-macos-x64.outputs.checkpoint-id }}
+          repository: ${{ needs.prepare-game-macos-x64.outputs.source }}
+          commit: ${{ needs.prepare-game-macos-x64.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-macos-arm64:
     name: Game / MacOS ARM64
-    needs: code-quality
-    if: *authorized
+    needs: prepare-game-macos-arm64
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -531,13 +776,15 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
+          CI_TEST_PLAN: ${{ needs.prepare-game-macos-arm64.outputs.test-plan }}
           CI_TARGET: macos-arm64-game
           CI_RUNNER: macos-15
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
+          CI_IDENTITY: ${{ needs.prepare-game-macos-arm64.outputs.identity }}
         with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
+          phase: resume
+          checkpoint-id: ${{ needs.prepare-game-macos-arm64.outputs.checkpoint-id }}
+          repository: ${{ needs.prepare-game-macos-arm64.outputs.source }}
+          commit: ${{ needs.prepare-game-macos-arm64.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   development-result:
@@ -549,6 +796,12 @@ jobs:
       - editor-linux-x64
       - editor-macos-x64
       - editor-macos-arm64
+      - prepare-game-windows-x64
+      - prepare-game-windows-arm64
+      - prepare-game-linux-x64
+      - prepare-game-linux-arm64
+      - prepare-game-macos-x64
+      - prepare-game-macos-arm64
       - game-windows-x64
       - game-windows-arm64
       - game-linux-x64

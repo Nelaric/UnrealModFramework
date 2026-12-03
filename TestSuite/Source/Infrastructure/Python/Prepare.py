@@ -11,7 +11,9 @@ from Source.Infrastructure.Python.TestContext import TestContext
 if __name__ == "__main__":
     context = TestContext()
     stage = os.environ["_UMF_PREPARATION"]
-    if stage == "HostBuild":
+    if stage == "HostSources":
+        context.stage_host(context.run_dir / "Host")
+    elif stage == "HostBuild":
         context.build_host()
     elif stage == "RuntimeAutomation":
         context.require_base_build(context.root)
