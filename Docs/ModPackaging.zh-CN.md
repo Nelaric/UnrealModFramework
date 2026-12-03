@@ -25,7 +25,7 @@
 
 每次 Game 构建和 DLC Cook 都显式指定平台和架构。共享 Cook 平台名的目标也有独立的工作目录和发行数据。Windows ARM64EC 不在集合内。Mac 分别生成两个薄 Mach-O。Linux 读取引擎指定的 SDK 版本和目标 sysroot，支持 Windows 交叉编译或具备相应多架构工具链的 Linux x64 节点。UE 5.6 使用 v25。选用带有目标库的发行镜像。若项目的跨平台导出配置不一致，MBT 会拒绝复用 Editor 元数据，应使用匹配该系列目标的原生节点。
 
-节点准备运行 Turnkey 的 VerifySdk 与 UpdateIfNeeded，并实际构建游戏。Turnkey 只可使用部署方已获授权并配置的安装源。Windows 通过 vswhere 和 vcvarsall 选择工具，可在节点镜像中固定 UMF_MSVC_VERSION、UMF_WINDOWS_SDK_VERSION。Linux 读取 LINUX_MULTIARCH_ROOT 或 UE 内置 SDK 目录。Mac 使用 xcrun 选择 Xcode 的 clang++、Metal 与系统 SDK。vtool 从已链接的 Game 读取最低部署版本，扩展使用相同版本。节点运行时复核编译器、Editor、UAT、项目模板、原生头文件和基础发行文件的指纹。引擎安装与依赖库仍需由部署方设为只读、版本固定。
+节点准备运行 Turnkey 的 VerifySdk 与 UpdateIfNeeded，并实际构建游戏。Turnkey 只可使用部署方已获授权并配置的安装源。Windows 通过 vswhere 和 vcvarsall 选择工具，可在节点镜像中固定 UMF_MSVC_VERSION、UMF_WINDOWS_SDK_VERSION。节点向 UBT 传入选中的完整版本。Linux 读取 LINUX_MULTIARCH_ROOT 或 UE 内置 SDK 目录。Mac 使用 xcrun 选择 Xcode 的 clang++、Metal 与系统 SDK。vtool 从已链接的 Game 读取最低部署版本，扩展使用相同版本。节点运行时复核编译器、Editor、UAT、项目模板、原生头文件和基础发行文件的指纹。引擎安装与依赖库仍需由部署方设为只读、版本固定。
 
 - [Epic 的 Linux 要求和工具链](https://dev.epicgames.com/documentation/unreal-engine/linux-development-requirements-for-unreal-engine)说明了官方交叉编译支持范围。是否具备 ARM64 能力以目标 Game 链接和 Cook 结果为准。
 - [Microsoft 的命令行工具说明](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line)列出了主机与目标工具组合。
@@ -72,7 +72,7 @@ python3 Packaging/Service.py public-key build.pem
 python Packaging/Worker.py prepare node.json D:/R/1.0
 ```
 
-每个目标单独复制游戏、安装宿主版 SDK、编译本机 Development Editor 与指定的 Game，运行基础发行 Cook 和 Stage。MDT 校验链接回执、实际暂存镜像、SDK 的 contractHash、projectionHash 和 nativeABIHash、容器及与 Cook 输出相同的 AssetRegistry.bin。节点保存完整的发布目录和只读 Cook 模板。失败后使用新的目标工作目录。
+每个目标单独复制游戏、安装宿主版 SDK、编译本机 Development Editor 与指定的 Game，运行基础发行 Cook 和 Stage。MDT 校验链接回执、实际暂存镜像、SDK 的 contractHash、projectionHash 和 nativeABIHash、容器及与 Cook 输出相同的 AssetRegistry.bin。节点在临时目录完成所有分配目标的准备和校验后，再发布 Stage、发行数据和 Cook 模板。修正准备失败的工具链或构建输入后，可以向同一发行目录重试。
 
 随游戏发布 Stage 中的 `ModRuntimeRelease.json`，Windows 和 Linux 上保持它与实际游戏可执行文件同级。Mac 应用会将它放入 Contents/Resources，随后再完成应用的最终签名和公证。Mac 的可写 Mods 和 ModCache 位于 UE 的用户设置目录下，默认是 `~/Library/Application Support/Epic/<游戏工程名>/`，安装 Mod 不修改已签名的 .app。PIE 在项目 `Binaries/Win64` 读取匹配的发行文件。手动加载也必须匹配该文件。宿主应保护该信任根，禁止 Mod 修改它。
 

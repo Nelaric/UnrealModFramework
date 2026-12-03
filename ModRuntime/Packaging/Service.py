@@ -10,8 +10,8 @@ import tempfile
 from pathlib import Path
 
 from Submit import (
-    HEADER, MAX_BYTES, MAX_FILES, MAX_FRAME, SIGNATURE_SIZE, connect, declaration, digest, encode, frame, hash_file, read_json,
-    receive, remote, require, safe_path, source_inventory, transfer,
+    HEADER, MAX_BYTES, MAX_FILES, MAX_FRAME, SIGNATURE_SIZE, connect, declaration, digest, encode, filesystem_path,
+    frame, hash_file, read_json, receive, remote, require, safe_path, source_inventory, transfer,
 )
 
 MATRIX = Path(__file__).resolve().parents[1] / "Source/Runtime/ModLoader/Private/ModPackageTargets.inl"
@@ -91,8 +91,8 @@ def publish(config, destination):
         incoming = work / "incoming"
         kit = incoming / "Author"
         resources = kit / "Plugins/ModDevelopmentSDKEditor/Resources"
-        shutil.copytree(bundle / "Plugins", kit / "Plugins")
-        shutil.copytree(bundle / "Native", kit / "Native")
+        shutil.copytree(filesystem_path(bundle / "Plugins"), filesystem_path(kit / "Plugins"))
+        shutil.copytree(filesystem_path(bundle / "Native"), filesystem_path(kit / "Native"))
         shutil.copyfile(bundle / "Contract/SdkContract.json", resources / "SdkContract.json")
         service_id = digest(encode(releases))
         service = {"id": service_id, "endpoint": config["endpoint"], "sdkContractSha256": common["sdkContractSha256"]}

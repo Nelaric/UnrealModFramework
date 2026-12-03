@@ -2,6 +2,7 @@
 #include "ModAPIHostSubsystem.h"
 #include "Engine/World.h"
 #include "ModAPIHost.h"
+#include "ModAPINative.h"
 #include "ModExtensionLibrary.h"
 #include "ModExtensionSubsystem.h"
 #include "ModInstance.h"
@@ -30,6 +31,7 @@ class FModAPIModule final : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		FNativeAccess::RegisterHostQuery("ModAPI", "UMF_ReadSdkObjectPathV1", &FNativeAccess::ReadSdkObjectPath);
 		Mod::Loader::IModLoaderModule::Get().ValidateExtensions().BindLambda(
 		    [](const Mod::Loader::FMountedPackage& Package, FString& OutError)
 		    {
@@ -149,6 +151,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FNativeAccess::ForgetHostQueries(TEXT("ModAPI"));
 		if (auto* Loader = FModuleManager::GetModulePtr<Mod::Loader::IModLoaderModule>(TEXT("ModLoader")))
 		{
 			Loader->ValidateExtensions().Unbind();

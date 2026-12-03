@@ -103,6 +103,8 @@ the generated C++ SDK uses this hash to acquire the registered provider through
 the active `UModInstance` and connects the native tables before the first call.
 Native `UWorldSubsystem` views carry `worldSubsystemSignature`. The SDK can acquire the exact subsystem of the admitted Mod's World from C++ or a Blueprint node. A registered provider still takes priority.
 
+An `ObjectReference` parameter names a generated view and its const qualification. It lets an author pass a game-owned UObject through the generated view. The adapter resolves a live reference owned by the calling context and checks write access when the parameter is mutable. It then uses the existing UTF-8 object-path argument in the native ABI.
+
 Each API also supplies `id`, a stable public `name`, `displayName`,
 `signatureHash`, `projectionHash`, and `native: {header, symbol}`. Client
 profiles must provide the required symbol records matching those endpoints.

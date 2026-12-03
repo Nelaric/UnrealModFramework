@@ -35,6 +35,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def filesystem_path(path):
+    """Use the extended Windows namespace for local I/O on nested release trees."""
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
 def hash_file(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

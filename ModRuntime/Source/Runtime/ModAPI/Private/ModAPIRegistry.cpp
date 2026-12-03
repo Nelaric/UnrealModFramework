@@ -932,10 +932,7 @@ TModResult<FObjectBinding> FHostAccess::ProjectObject(const FObjectBinding& Sour
 	}
 	FObjectBinding Result;
 	Result.State = MakeBinding(Registry, Source.State->Caller, WorldScope, *Type, Object);
-	if (Source.State->Provider && !Source.State->Provider->Service.IsNone())
-	{
-		Result.State->Provider = Source.State->Provider;
-	}
+	Result.State->Provider = Source.State->Provider;
 	Result.State->bBorrowed = Source.State->bBorrowed;
 	Result.State->BorrowLifetime = Source.State->BorrowLifetime;
 	Result.State->bReadOnly =
@@ -980,6 +977,18 @@ TModResult<FObjectBinding> FNativeAccess::ResolveAnyObject(uint64 Context, uint6
 		return FResult::Failure(Error);
 	}
 	return FResult::Success(*Binding);
+}
+
+bool FNativeAccess::ReadSdkObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath)
+{
+	OutPath.Reset();
+	const auto Result = ResolveAnyObject(Context, Object);
+	if (!Result.IsSuccess() || (bWritable && Result.GetValue().State->bReadOnly))
+	{
+		return false;
+	}
+	OutPath = Result.GetValue().State->Object->GetPathName();
+	return true;
 }
 
 TModResult<const UObject*> FNativeAccess::ReadPayloadObject(const FObjectBinding& Binding)

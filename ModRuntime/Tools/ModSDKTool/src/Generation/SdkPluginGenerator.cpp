@@ -119,17 +119,9 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	std::ostringstream Header;
 	Header << "// Copyright (c) 2026 Nelaric Contributors\n/" << "** @file " << Plugin << "API.h */\n#pragma once\n\n"
 	       << "#include \"CoreMinimal.h\"\n#include \"Kismet/BlueprintFunctionLibrary.h\"\n";
-	if ((!WorldProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty()) &&
-	    !Request.LifecycleArtifact.is_null())
-	{
-		Header << "#include \"ModInstance.h\"\n";
-	}
-	if (!PayloadViews.empty())
-	{
-		Header << "#include \"ModExtensionLibrary.h\"\n";
-	}
 	std::set<std::string> EngineIncludes;
 	std::set<std::string> ExtraModules;
+	bool bUsesObjectReference = false;
 	for (const auto& API : Request.Contract.at("apis"))
 	{
 		if (API.at("shape") == "TypedMethod")
@@ -145,8 +137,23 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 						ExtraModules.insert(Dependency);
 					}
 				}
+				else if (Parameter.at("kind") == "ObjectReference")
+				{
+					bUsesObjectReference = true;
+				}
 			}
 		}
+	}
+	const bool bUsesModLoader =
+	    !Request.LifecycleArtifact.is_null() &&
+	    (bUsesObjectReference || !WorldProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty());
+	if (bUsesModLoader)
+	{
+		Header << "#include \"ModInstance.h\"\n";
+	}
+	if (!PayloadViews.empty())
+	{
+		Header << "#include \"ModExtensionLibrary.h\"\n";
 	}
 	for (const auto& Include : EngineIncludes)
 	{
@@ -178,7 +185,7 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	std::ostringstream Source;
 	Source << "// Copyright (c) 2026 Nelaric Contributors\n#include \"" << Plugin << "API.h\"\n\n"
 	       << "#include <cstdint>\n#include <type_traits>\n";
-	if (!EngineIncludes.empty())
+	if (bUsesObjectReference || !EngineIncludes.empty())
 	{
 		Source << "#include \"Containers/StringConv.h\"\n";
 	}
@@ -201,6 +208,15 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	for (const std::string& Include : Includes)
 	{
 		Source << "#include \"" << Include << "\"\n";
+	}
+	if (bUsesObjectReference)
+	{
+		Source
+		    << "\nnamespace\n{\nbool ReadSdkObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& Path)\n"
+		       "{\n\tusing FReadPath = bool (*)(uint64, uint64, bool, FString&);\n"
+		       "\tconst auto ReadPath = reinterpret_cast<FReadPath>(\n"
+		       "\t    UModInstance::ResolveHostAPI(\"ModAPI\", \"UMF_ReadSdkObjectPathV1\"));\n"
+		       "\treturn ReadPath && ReadPath(Context, Object, bWritable, Path);\n}\n}\n";
 	}
 	if (bConnectHost)
 	{
@@ -342,8 +358,7 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	{
 		Build << ", " << CppLiteral::Literal(Dependency);
 	}
-	if ((!WorldProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty()) &&
-	    !Request.LifecycleArtifact.is_null())
+	if (bUsesModLoader)
 	{
 		Build << ", \"ModLoader\"";
 	}
