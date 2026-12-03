@@ -58,14 +58,29 @@ def stage_game(context, backend):
     binaries = sidecar.parent
     if context.platform == "Mac" and binaries.name == "Resources":
         binaries = binaries.parent / "MacOS"
-    executable_name = "TestSuite.exe" if os.name == "nt" else "TestSuite"
+    executable_name = "TestSuite"
+    if os.name == "nt":
+        executable_name += "arm64.exe" if context.architecture == "arm64" else ".exe"
     executable = binaries / executable_name
     require(executable.is_file() and executable.resolve().is_relative_to(src_stage), f"Missing staged Game: {executable}")
     require_binary(context, executable, "Executable")
     dest = stage_dir(context, backend)
-    # Keep the linked binary and its matching release together, including a Mac app bundle.
+    relative = executable.relative_to(src_stage)
+    candidate = None
+    if os.environ.get("UMF_TEST_GAME_WORKSPACE"):
+        host = context.built_host()
+        _, receipt = context.target_receipt(host)
+        launch = receipt["Launch"]
+        require(launch.startswith("$(ProjectDir)/") and any(
+            entry["Type"] == "Executable" and entry["Path"] == launch for entry in receipt["BuildProducts"]),
+            "The packaged Game test requires the executable recorded in the candidate's link receipt")
+        candidate = context.product(host, launch)
+        expect_equal(candidate.name, executable.name, "The candidate and Stage use the same Game executable name")
+        require_binary(context, candidate, "Executable")
     shutil.copytree(src_stage, dest, symlinks=True, ignore=shutil.ignore_patterns("Mods", "ModCache", "Saved"))
-    (dest / "Executable.txt").write_text(executable.relative_to(src_stage).as_posix(), encoding="utf-8")
+    if candidate is not None:
+        shutil.copy2(candidate, dest / relative)
+    (dest / "Executable.txt").write_text(relative.as_posix(), encoding="utf-8")
 
 
 def author_source(context, backend):
@@ -220,7 +235,16 @@ def retain_package(context, archive, backend, name):
 
 def prepare_mod(context, backend, name, fresh):
     output = package_path(context, backend, name, fresh)
-    cached = inputs(context, backend) / "Mods" / output.name
+    root = inputs(context, backend)
+    prebuilt = root / "PrebuiltMods" / output.name
+    if not fresh and prebuilt.is_file():
+        evidence = read_json(prebuilt.parent / "Assets.json")
+        output.parent.mkdir()
+        shutil.copy2(prebuilt, output)
+        expect_equal(sha256(output), evidence.get(output.name), "Published fixture whole-archive digest")
+        verify_package(output, name, backend, output.parent)
+        return
+    cached = root / "Mods" / output.name
     if not fresh and cached.is_file():
         evidence = read_json(cached.with_suffix(".json"))
         expect_equal(evidence.get("fixtureSourceSha256"), fixture_fingerprint(context, name), "Cached fixture source identity")

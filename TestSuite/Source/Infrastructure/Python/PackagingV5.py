@@ -35,6 +35,7 @@ TARGETS = (
     Target("Mac", "arm64", "Mac", ".dylib"),
 )
 TARGET_NAMES = tuple(target.name for target in TARGETS)
+PUBLISHED_TARGETS = {0: TARGETS, 1: TARGETS[4:], 2: TARGETS[:4]}
 MAGIC = b"UMFMOD\0\0"
 HEADER = struct.Struct("<8sHHI6Q")
 SIGNATURE_SIZE = 64
@@ -135,22 +136,24 @@ class Archive:
     manifest: bytes
     groups: list
     payloads: list
+    kind: int = 0
 
     @classmethod
     def read(cls, source):
         with source.open("rb") as stream:
             header = stream.read(HEADER.size)
             (magic, major, minor, size, start, logical, index, index_size, total, flags) = HEADER.unpack(header)
-            expect_equal((magic, major, minor, size, start, total, flags),
-                         (MAGIC, 5, 0, HEADER.size, HEADER.size, source.stat().st_size, 0), "UMFMOD v5 header")
+            expect_equal((magic, major, minor, size, start, total),
+                         (MAGIC, 5, 0, HEADER.size, HEADER.size, source.stat().st_size), "UMFMOD v5 header")
+            require(flags in PUBLISHED_TARGETS, f"Unsupported package kind {flags}")
             require(0 < logical <= CHUNK and 0 < index_size <= 64 * CHUNK and start + logical < index
                     and index + index_size + SIGNATURE_SIZE == total, "Invalid fixture archive layout")
             manifest = stream.read(logical)
             stream.seek(index)
-            return cls.from_index(source, manifest, json.loads(stream.read(index_size))["targets"], index)
+            return cls.from_index(source, manifest, json.loads(stream.read(index_size))["targets"], index, flags)
 
     @classmethod
-    def from_index(cls, source, manifest, groups, index):
+    def from_index(cls, source, manifest, groups, index, kind=0):
         offset = HEADER.size + len(manifest)
         payloads = []
         for group in groups:
@@ -162,22 +165,23 @@ class Archive:
                 offset += size
             payloads.append(ranges)
         expect_equal(offset, index, "Fixture index accounts for all payload bytes")
-        return cls(manifest, groups, payloads)
+        return cls(manifest, groups, payloads, kind)
 
     def verify_targets(self):
+        targets = PUBLISHED_TARGETS[self.kind]
         releases = [json.loads(group["profile"])["release"] for group in self.groups]
         actual = [(row["targetPlatform"], row["targetArchitecture"], row["cookPlatform"]) for row in releases]
-        expect_equal(actual, [(target.platform, target.architecture, target.cook) for target in TARGETS],
-                     "The archive has exactly the six required targets in v5 order")
-        for group, target in zip(self.groups, TARGETS, strict=True):
+        expect_equal(actual, [(target.platform, target.architecture, target.cook) for target in targets],
+                     "The published archive includes every target required by its package kind in v5 order")
+        for group, target in zip(self.groups, targets, strict=True):
             require(group["entries"], f"No payload for {target.name}")
             value = group["profile"].encode("utf-8")
             expect_equal(group["cookProfileId"], digest(value), f"Cook profile digest for {target.name}")
             expect_equal(json.loads(value)["manifestSha256"], digest(self.manifest), f"Mod identity for {target.name}")
-        return dict(zip(TARGET_NAMES, releases, strict=True))
+        return dict(zip((target.name for target in targets), releases, strict=True))
 
     def verify_payloads(self):
-        for target, group, ranges in zip(TARGETS, self.groups, self.payloads, strict=True):
+        for target, group, ranges in zip(PUBLISHED_TARGETS[self.kind], self.groups, self.payloads, strict=True):
             for entry, payload in zip(group["entries"], ranges, strict=True):
                 expect_equal(payload.sha256(), entry["sha256"], f"{target.name} indexed payload {entry['path']}")
 
@@ -187,7 +191,8 @@ class Archive:
                            for group in self.payloads for part in group)
         offset = HEADER.size + len(self.manifest) + payload_size
         total = offset + len(index) + SIGNATURE_SIZE
-        header = HEADER.pack(magic, major, 0, HEADER.size, HEADER.size, len(self.manifest), offset, len(index), total, 0)
+        header = HEADER.pack(magic, major, 0, HEADER.size, HEADER.size, len(self.manifest), offset, len(index), total,
+                             self.kind)
         signature = signer.sign(b"UMFMOD5:" + digest(header + self.manifest + index).encode("ascii"))
         if bad_signature:
             signature = bytes([signature[0] ^ 1]) + signature[1:]
