@@ -249,7 +249,7 @@ def negative_source(case):
             f.source, "AModTestActor::ApplyPositive(int32 Delta)", "AModTestActor::ApplyPositive(TArray<int32> Values)"
         )
         replace_once(f.source, "if (Delta <= 0)", "int32 Delta = Values.Num();\n if (Delta <= 0)")
-        diagnostic = r"(no calling projection for type|unsupported (?:input )?type|not supported|cannot project).*TArray"
+        diagnostic = r"no calling projection for type[^\r\n]*\bTArray\s*<"
     elif case == "InvalidProjection":
         replace_once(f.header, "PayloadType = FModTestPayload", "PayloadType = FVector")
         diagnostic = r"payload|projection|struct.*match"
