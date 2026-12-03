@@ -117,7 +117,7 @@ class TestContext:
         ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
         require(ubt.is_file(), f"Missing UnrealBuildTool: {ubt}")
         arguments = [self.target, self.platform, self.configuration, f"-Project={project}",
-                     f"-Architecture={self.architecture}", "-NoEngineChanges", *options]
+                     f"-Architecture={self.architecture}", "-NoEngineChanges", "-WaitMutex", *options]
         return run([dotnet, ubt, *arguments], cwd=engine / "Source")
 
     def stage_exports(self, destination):
@@ -162,8 +162,9 @@ class TestContext:
     def require_stage(self, stage):
         if (self.run_dir / f"{stage}.ready").is_file():
             return
-        if (self.run_dir / f"{stage}.failed").is_file():
-            not_run(f"{stage} did not complete. See the shared preparation result.")
+        failure = self.run_dir / f"{stage}.failed"
+        if failure.is_file():
+            not_run(f"{stage} did not complete: {failure.read_text(encoding='utf-8')}")
         Path(".umf-prepare").write_text(stage, encoding="utf-8")
         raise SystemExit(76)
 

@@ -12,6 +12,7 @@ def editor_command(context):
     executable = binaries / {
         "Win64": "UnrealEditor-Cmd.exe",
         "Linux": "UnrealEditor",
+        "LinuxArm64": "UnrealEditor",
         "Mac": "UnrealEditor.app/Contents/MacOS/UnrealEditor",
     }[context.platform]
     require(executable.is_file(), f"Editor executable is unavailable: {executable}")

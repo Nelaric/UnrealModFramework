@@ -46,9 +46,10 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
             flag = next((f for f in flags if arg.startswith(f)), None)
             if flag:
                 candidate = arg[len(flag) :] or next(it, "")
-                path = Path(candidate).resolve()
+                path = (Path(entry["directory"]) / candidate).resolve()
                 if any(path.is_relative_to(r) for r in system_roots):
-                    args.extend([flag, str(path)] if flag in {"-isystem", "-imsvc"} else [flag + str(path)])
+                    option = "/I" if flag == "/external:I" else flag
+                    args.extend([option, str(path)] if option in {"-isystem", "-imsvc"} else [option + str(path)])
     else:
         skip = False
         for x in argv[1:]:
@@ -72,7 +73,8 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
     args.append(str(source))
     if msvc:
         response = source.with_suffix(".rsp")
-        response.write_text("\n".join(subprocess.list2cmdline([a]) for a in args), encoding="utf-8")
+        # MSVC requires a split flag such as /I and its value to share a response-file line.
+        response.write_text(subprocess.list2cmdline(args) + "\n", encoding="utf-8")
         args = ["@" + str(response)]
     return run([argv[0], *args], cwd=entry["directory"])
 

@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Run inside the test authoring Editor with the content plugin descriptors already installed."""
 
+import os
+from pathlib import Path
+
 import unreal
 
 
@@ -44,3 +47,6 @@ for plugin in ("Patch", "BrokenPatch", "DependentPatch"):
     create(plugin, "BP_Actor", "/Script/Common.ModTestPatchActor")
 create("Patch", "BP_Component", "/Script/Engine.SceneComponent")
 create("Patch", "DA_Score", "/Script/Common.ModTestPatchData", data=True)
+create("ContentOnly", "DA_Content", "/Script/Common.ModTestPatchData", data=True)
+if marker := os.environ.get("UMF_TEST_AUTHORED"):
+    Path(marker).write_text("Authored TestSuite assets\n", encoding="utf-8")

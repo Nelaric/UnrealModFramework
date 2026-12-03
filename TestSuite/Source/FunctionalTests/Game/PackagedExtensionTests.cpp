@@ -17,13 +17,6 @@ const FName ChangeId(TEXT("hook/ue.common.modtestactor/change-value"));
 bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FName>& Grants)
 {
 	Loader::FLoadPolicy Policy;
-	FString Error;
-	const bool bRelease = Loader::IModLoaderModule::ReadBaseReleasePolicy(Policy, Error);
-	if (!Test.TestTrue(*FString::Printf(TEXT("Read the cooked host release (%s)"), *Error), bRelease) ||
-	    !Test.TestTrue(TEXT("The cooked host uses Pak"), Policy.Backend == Loader::EBackend::Pak))
-	{
-		return false;
-	}
 	Policy.bAllowNativeExtensions = true;
 	Policy.bEnforcePackageAllowlist = true;
 	Policy.TrustedPackageSha256.Add(FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_SHA256")));
@@ -32,8 +25,7 @@ bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FN
 	    FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_ARCHIVE")), Policy);
 	return Test.TestTrue(*FString::Printf(TEXT("Mount %s (%s)"), *ModId, *Loaded.Detail), Loaded.IsSuccess()) &&
 	       Test.TestEqual(TEXT("Mounted fixture identity"), Loaded.Package.ModId, ModId) &&
-	       Test.TestFalse(TEXT("Mounted package contains a native extension"),
-	                      Loaded.Package.NativeExtensionPath.IsEmpty());
+	       Test.TestTrue(TEXT("Mounted package contains a native extension"), Loaded.Package.HasNativeExtension());
 }
 
 Extension::FWorldPolicy SelectFixture(const FString& ModId, const TSet<FName>& Grants)

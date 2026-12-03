@@ -6,6 +6,7 @@
 #include "Engine/DataAsset.h"
 #include "EngineUtils.h"
 #include "Components/SceneComponent.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
@@ -30,6 +31,14 @@ inline FString Env(const TCHAR* Key)
 {
 	return FPlatformMisc::GetEnvironmentVariable(Key);
 }
+inline FString WatchedDirectory()
+{
+#if PLATFORM_MAC
+	return FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName(), TEXT("Mods"));
+#else
+	return Env(TEXT("UMF_TEST_WATCH"));
+#endif
+}
 inline const FName HookId(TEXT("hook/ue.common.modtestactor/change-value"));
 inline TSet<FName> Grants()
 {
@@ -44,10 +53,6 @@ struct FCandidates
 	TArray<FString> Names;
 	bool Read(FAutomationTestBase& T)
 	{
-		FString Err;
-		const bool Valid = IModLoaderModule::ReadBaseReleasePolicy(Policy, Err);
-		if (!T.TestTrue(*FString::Printf(TEXT("Read actual release policy (%s)"), *Err), Valid))
-			return false;
 		IFileManager::Get().FindFiles(Names, *(Directory / TEXT("*.mod")), true, false);
 		Names.Sort();
 		Policy.bAllowNativeExtensions = true;
@@ -97,7 +102,7 @@ class FWatchRemoval final : public IAutomationLatentCommand
 public:
 	FWatchRemoval(FAutomationTestBase& In, FCandidates& C, const FString& Case)
 	    : T(In), Loader(C.Loader), Policy(C.Policy), Src(C.Directory / C.Names[0]),
-	      Id(FPaths::GetBaseFilename(C.Names[0]).ToLower()), Live(Env(TEXT("UMF_TEST_WATCH")) / C.Names[0]),
+	      Id(FPaths::GetBaseFilename(C.Names[0]).ToLower()), Live(WatchedDirectory() / C.Names[0]),
 	      bHold(Case == TEXT("PackageUnloadWithReference"))
 	{
 	}
@@ -112,7 +117,9 @@ public:
 		if (Phase == 0)
 		{
 			if (!T.TestTrue(TEXT("Watch only the private stage"),
-			                FPaths::IsUnderDirectory(Live, Env(TEXT("UMF_TEST_CASE_ROOT")))))
+			                FPaths::IsUnderDirectory(Live, Env(TEXT("UMF_TEST_CASE_ROOT")))) ||
+			    !T.TestTrue(TEXT("Prepare the private watched directory"),
+			                IFileManager::Get().MakeDirectory(*FPaths::GetPath(Live), true)))
 				return true;
 			Delegate = Loader.OnBeforeUnload().AddLambda(
 			    [this](const FMountedPackage& P)

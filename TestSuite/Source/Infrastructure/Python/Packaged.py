@@ -1,58 +1,21 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Run native fixture packages against the current monolithic Game and its cooked Pak release."""
+"""Run packaged Game behavior through the shared fixture provider and UE Automation."""
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
 from .Automation import check_case
 from .BuildEvidence import sha256
-from .TestContext import TestContext, expect_equal, not_run, read_json, require
-
-
-def fixtures(context):
-    return context.root / "TestMods/Packages" / context.platform / context.architecture
-
-
-def stage_game(context):
-    release = fixtures(context)
-    if not (release / "Stage").is_dir() or not (release / "AssetRegistry.bin").is_file():
-        not_run(f"Missing cooked Pak stage or base release AssetRegistry.bin under {release}")
-    host = context.built_host()
-    _, receipt = context.target_receipt(host)
-    launch = receipt["Launch"]
-    require(
-        launch.startswith("$(ProjectDir)/")
-        and any(entry["Type"] == "Executable" and entry["Path"] == launch for entry in receipt["BuildProducts"]),
-        "The staged test requires the Game executable from the candidate's project receipt",
-    )
-    executable = context.product(host, launch)
-    stage = context.run_dir / "PackagedGame"
-    shutil.copytree(release / "Stage", stage, symlinks=True)
-    sidecars = list(stage.rglob("ModRuntimeRelease.json"))
-    require(len(sidecars) == 1, f"Expected one staged Game release sidecar, found {sidecars}")
-    sidecar = sidecars[0]
-    identity = read_json(sidecar)
-    expect_equal(identity["backend"], "Pak", "Cooked release backend")
-    expect_equal(
-        identity["baseRegistrySha256"].lower(), sha256(release / "AssetRegistry.bin"), "Cooked release Asset Registry"
-    )
-    staged = (sidecar.parent / executable.name).resolve(strict=True)
-    require(staged.is_relative_to(stage) and staged.is_file(), f"Invalid staged Game executable: {staged}")
-    # The receipt describes a monolithic target. Keep the staged data and run the newly built candidate code.
-    shutil.copy2(executable, staged)
-    (context.run_dir / "packaged-executable.txt").write_text(str(staged), encoding="utf-8")
+from .PackagingInputs import game_executable, packaged_fixture
+from .TestContext import TestContext, expect_equal, read_json, require
 
 
 def expect_packaged(script, mod):
     context = TestContext()
-    context.require_stage("PackagedGame")
-    archive = fixtures(context) / "Mods" / f"{mod}.mod"
-    if not archive.is_file():
-        not_run(f"Missing native test package {archive}")
-    executable = Path((context.run_dir / "packaged-executable.txt").read_text(encoding="utf-8"))
-    work = Path.cwd()
+    executable = game_executable(context, "Pak")
+    archive = packaged_fixture(context, mod)
+    work = Path.cwd().resolve()
     event_trace = work / "events.txt"
     registration_trace = work / "registrations.txt"
     execute_game(
@@ -93,14 +56,16 @@ def expect_packaged(script, mod):
         )
 
 
-def execute_game(context, script, executable, env, watch=False):
+def execute_game(context, script, executable, env, watch=False, *, automation=None, report_name="Report"):
     module, classification, scripts, *case = (
         Path(script).resolve().relative_to(context.root / "Source").with_suffix("").parts
     )
     require(classification == "Game" and scripts == "TestScripts", f"Invalid packaged test script {script}")
-    path = ".".join(("Nelaric", "TestSuite", "Packaged", module, classification, *case))
-    work = Path.cwd()
-    report = work / "Report/index.json"
+    path = automation or ".".join(("Nelaric", "TestSuite", "Packaged", module, classification, *case))
+    work = Path.cwd().resolve()
+    report = work / report_name / "index.json"
+    home = work / "Home"
+    home.mkdir(exist_ok=True)
 
     options = [
         executable,
@@ -121,7 +86,8 @@ def execute_game(context, script, executable, env, watch=False):
     ]
     with (work / "Process.log").open("wb") as stream:
         result = subprocess.run(
-            options, cwd=executable.parent, env={**os.environ, **env}, stdout=stream, stderr=subprocess.STDOUT
+            options, cwd=executable.parent, env={**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), **env},
+            stdout=stream, stderr=subprocess.STDOUT
         )
     if not report.is_file():
         log = work / "Game.log" if (work / "Game.log").is_file() else work / "Process.log"
