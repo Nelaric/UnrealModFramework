@@ -35,6 +35,8 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
     args = []
     if public_only:
         # A standalone C client still needs its compiler's CRT and platform SDK when UBT ran outside a developer shell.
+        if msvc:
+            args.append("/external:W0")
         system_roots = [
             Path(v).resolve()
             for k, v in build["pathRoots"].items()
