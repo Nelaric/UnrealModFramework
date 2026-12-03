@@ -60,6 +60,21 @@ def editor(engine):
     return (engine / "Binaries" / path).resolve(strict=True)
 
 
+def editor_environment(engine, project):
+    if HOST != "Linux":
+        return None
+    binaries = Path("Binaries/Linux")
+    project_root = project.parent
+    roots = [engine, project_root]
+    roots.extend(descriptor.parent for descriptor in sorted((project_root / "Plugins").rglob("*.uplugin")))
+    libraries = [str(root / binaries) for root in roots if (root / binaries).is_dir()]
+    environment = os.environ.copy()
+    if previous := environment.get("LD_LIBRARY_PATH"):
+        libraries.append(previous)
+    environment["LD_LIBRARY_PATH"] = os.pathsep.join(libraries)
+    return environment
+
+
 def cook(engine, project, stage, game, extra):
     args = [*uat(engine), "BuildCookRun", "-nop4", "-unattended", "-utf8output", "-nocompile", "-nocompileeditor",
             "-cook", "-stage", "-pak", f"-project={project}", f"-stagingdirectory={stage}",
@@ -68,7 +83,7 @@ def cook(engine, project, stage, game, extra):
             "-iostore" if game["backend"] == "IoStore" else "-skipiostore"]
     if HEADLESS:
         args.append("-AdditionalCookerOptions=" + " ".join(HEADLESS))
-    run([*args, *extra], project.parent)
+    run([*args, *extra], project.parent, editor_environment(engine, project))
 
 
 def msvc_version(compiler):
