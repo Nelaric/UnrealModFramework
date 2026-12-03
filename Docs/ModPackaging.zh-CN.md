@@ -72,7 +72,7 @@ python3 Packaging/Service.py public-key build.pem
 python Packaging/Worker.py prepare node.json D:/R/1.0
 ```
 
-每个目标单独复制游戏、安装宿主版 SDK、编译本机 Development Editor 与指定的 Game，运行基础发行 Cook 和 Stage。MDT 校验链接回执、实际暂存镜像、SDK 的 contractHash、projectionHash 和 nativeABIHash、容器及与 Cook 输出相同的 AssetRegistry.bin。节点保存完整的发布目录和只读 Cook 模板。失败后使用新的目标工作目录。
+每个目标单独复制游戏、安装宿主版 SDK、编译本机 Development Editor 与指定的 Game，运行基础发行 Cook 和 Stage。MDT 校验链接回执、实际暂存镜像、SDK 的 contractHash、projectionHash 和 nativeABIHash、容器及与 Cook 输出相同的 AssetRegistry.bin。节点在临时目录完成所有分配目标的准备和校验后，再发布 Stage、发行数据和 Cook 模板。修正准备失败的工具链或构建输入后，可以向同一发行目录重试。
 
 随游戏发布 Stage 中的 `ModRuntimeRelease.json`，Windows 和 Linux 上保持它与实际游戏可执行文件同级。Mac 应用会将它放入 Contents/Resources，随后再完成应用的最终签名和公证。Mac 的可写 Mods 和 ModCache 位于 UE 的用户设置目录下，默认是 `~/Library/Application Support/Epic/<游戏工程名>/`，安装 Mod 不修改已签名的 .app。PIE 在项目 `Binaries/Win64` 读取匹配的发行文件。手动加载也必须匹配该文件。宿主应保护该信任根，禁止 Mod 修改它。
 

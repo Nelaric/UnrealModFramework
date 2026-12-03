@@ -5,6 +5,7 @@ import re
 import shutil
 import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 from Service import check_release, manifest, profile, targets, validate_group
@@ -105,7 +106,6 @@ def prepare_node(config, root, name):
     if platform == "Mac":
         runtime["macMinimum"] = mac_minimum(link)
     (root / "Node.json").write_bytes(encode(runtime))
-    print(f"{name}: staged Game at {stage}, verified worker inputs at {kit}", flush=True)
 
 
 def prepare(config, root):
@@ -115,13 +115,26 @@ def prepare(config, root):
     names = config["targets"]
     require(names and len(set(names)) == len(names) and set(names) <= targets().keys(), "Unknown worker assignment.")
     root.mkdir(parents=True, exist_ok=True)
-    for name in names:
-        leaf = root / name
-        leaf.mkdir()
-        try:
-            prepare_node(config, leaf, name)
-        except Exception as exc:
-            raise RuntimeError(f"{name}: {exc}") from exc
+    destinations = {name: root / name for name in names}
+    for name, destination in destinations.items():
+        require(not destination.exists() and not destination.is_symlink(),
+                f"{name}: release directory already exists at {destination}.")
+
+    with ExitStack() as cleanup:
+        prepared = {}
+        for name in names:
+            try:
+                work = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix=".p-", dir=root)))
+                prepare_node(config, work, name)
+                prepared[name] = work
+            except Exception as exc:
+                raise RuntimeError(f"{name}: {exc}") from exc
+
+        for name, work in prepared.items():
+            destination = destinations[name]
+            work.rename(destination)
+            print(f"{name}: staged Game at {destination / 'Stage'}, verified worker inputs at {destination / 'Kit'}",
+                  flush=True)
 
 
 def check_inputs(root, config, game, name):
