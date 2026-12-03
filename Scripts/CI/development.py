@@ -36,6 +36,7 @@ TEST_PLATFORMS = {key: value for key, value in PLATFORMS.items() if RUN_MACOS_TE
 JOBS = {"code-quality": "Code Quality", "native-tools": "Native Tools"}
 JOBS.update({f"editor-{key}": f"Editor / {TEST_PLATFORMS[key][0]}"
              for key in EDITOR_PLATFORMS if key in TEST_PLATFORMS})
+JOBS.update({f"prepare-game-{key}": f"Game Prepare / {value[0]}" for key, value in TEST_PLATFORMS.items()})
 JOBS.update({f"game-{key}": f"Game / {value[0]}" for key, value in TEST_PLATFORMS.items()})
 
 

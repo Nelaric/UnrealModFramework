@@ -18,6 +18,7 @@ from development import (
     EDITOR_PLATFORMS, ENGINE_CONFIGURATION, ENGINE_VERSION, PLATFORMS, UMFCI_REPOSITORY,
     api, engine_release_tag, engine_run, json_object, open_api, output, require, verify_checkout, write_json,
 )
+from testsuite_handoff import TestSuiteHandoff, wait_for_metadata
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
 SDK_ARCHITECTURES = {"x64": "x86_64", "arm64": "ARM64"}
@@ -93,6 +94,12 @@ class TestSuiteBuild:
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
         self.environment["_UMF_TEST_REPORT"] = str(self.work.parent / "umf-test-counts.json")
+        if self.target_type == "Game" and (record := self.work / "game-host.json").is_file():
+            host = json_object(record)
+            self.environment.update(
+                UMF_TEST_GAME_WORKSPACE=host["workspace"], UMF_TEST_EDITOR_METADATA=host["metadata"],
+                UMF_TEST_SOURCE_COMMIT=host["commit"], UMF_TEST_ENGINE_COMMIT=host["engineCommit"],
+            )
         subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
 
     def receipt(self):
@@ -218,6 +225,8 @@ class Target:
         write_json(self.release_record, release)
         print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
         output("installer-ref", f"refs/tags/{self.release_tag}")
+        output("metadata-path", (self.work / "metadata").as_posix())
+        output("checkpoint-path", (self.work / "checkpoint").as_posix())
 
     def installer_target(self):
         sys.path.insert(0, str(self.installer / "Scripts"))
@@ -292,13 +301,14 @@ class Target:
         else:
             require(toolchain == sdk_toolchain, "Native toolchain differs from the UMFCI SDK manifest")
         environment.update(DOTNET_ROOT=str(dotnet.parent), UE_USE_SYSTEM_DOTNET="1")
+        write_json(self.work / "toolchain.json", toolchain)
         write_json(self.work / "toolchain-env.json", environment)
 
     def environment(self, for_tests=False):
         path = self.work / "toolchain-env.json"
         toolchain = {} if for_tests and os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success" else json_object(path)
         environment = {**os.environ, **toolchain}
-        for token in ("GH_TOKEN", "GITHUB_TOKEN", "PUBLIC_READ_TOKEN", "SDK_TOKEN"):
+        for token in ("GH_TOKEN", "GITHUB_TOKEN", "PUBLIC_READ_TOKEN", "SDK_TOKEN", "ACTIONS_READ_TOKEN"):
             environment.pop(token, None)
         return environment
 
@@ -318,9 +328,18 @@ class Target:
         if name in steps:
             steps[name]()
             return
+        if name == "wait-metadata":
+            wait_for_metadata(self.candidate["commit"], self.key)
+            return
         build = TestSuiteBuild(self.source, self.sdk, self.work, self.ubt_platform, self.architecture,
                                self.target_type, self.environment(for_tests=name == "test"))
-        {"build": build.build, "verify": build.verify, "test": build.test}[name]()
+        if name in ("export-metadata", "prepare-game", "resume-game"):
+            handoff = TestSuiteHandoff(build, self.key, self.candidate["commit"], json_object(self.release_record)["id"],
+                                       json_object(self.sdk_manifest)["epic_upstream_commit"])
+            {"export-metadata": handoff.export_metadata, "prepare-game": handoff.prepare_game,
+             "resume-game": handoff.resume_game}[name]()
+        else:
+            {"build": build.build, "verify": build.verify, "test": build.test}[name]()
 
 
 if __name__ == "__main__":

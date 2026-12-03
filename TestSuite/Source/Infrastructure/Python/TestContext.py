@@ -134,6 +134,11 @@ class TestContext:
             shutil.copy2(template, directory / template.stem)
 
     def host_command(self, project):
+        if self.target_type == "Game" and (metadata := os.environ.get("UMF_TEST_EDITOR_METADATA")):
+            return [self.tool("ModBuildTool"), "build-ue-target", "--engine", self.engine(), "--project", project,
+                    "--target", self.target, "--platform", self.platform, "--configuration", self.configuration,
+                    "--architecture", self.architecture, "--mode", "normal", "--metadata", metadata,
+                    "--commit", os.environ["UMF_TEST_SOURCE_COMMIT"], "--engine-commit", os.environ["UMF_TEST_ENGINE_COMMIT"]]
         return [self.tool("ModBuildTool"), "build-project-host", "--engine", self.engine(), "--project", project,
                 "--target", self.target, "--platform", self.platform, "--configuration", self.configuration,
                 "--architecture", self.architecture]
@@ -141,6 +146,14 @@ class TestContext:
     def build_host(self):
         if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
             not_run("The native toolchain required for the generated host did not complete.")
+        if self.target_type == "Game" and os.environ.get("UMF_TEST_GAME_HANDOFF", "success") != "success":
+            not_run("The CI Game host did not complete its Editor metadata handoff and link.")
+        if self.target_type == "Game" and (workspace := os.environ.get("UMF_TEST_GAME_WORKSPACE")):
+            require(self.run_dir == Path(workspace).resolve(strict=True), "The prepared Game workspace differs from the test workspace.")
+            project = self.run_dir / "Host"
+            _, receipt = self.target_receipt(project)
+            self.product(project, receipt["Launch"])
+            return
         project = self.run_dir / "Host" / self.project.name
         log = self.run_dir / "host-build.log"
         command = self.host_command(project)

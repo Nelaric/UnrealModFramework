@@ -45,7 +45,9 @@ python TestSuite/RunGameTest.py
 
 面向 `main` 的 PR 自动触发 [Development CI](../.github/workflows/development.yml)。**Code Quality** 对选定的合并提交检查命名、格式、编码、版权、API 文档、仓库配置、工作流语法及 Python 语法。它还验证 TestSuite 的固定目录结构和两个入口的空集合行为。
 
-**Code Quality** 核实候选提交后，普通质量检查失败不会阻止 **Native Tools** 或已获授权的引擎测试。四个 Editor Job 和六个 Game Job 独立执行。**Native Tools** 是公开检查，在 Linux x86_64 上构建四个工具及公共库，并验证源码分析、Hook、Metadata Bundle 和 SDK 规划。
+**Code Quality** 核实候选提交后，**Editor** 与 **Game Prepare** 并行启动。Editor 构建引导目标，导出并校验 Metadata Bundle，发布后继续运行 Editor 测试。Game Prepare 编译可独立执行的构建动作，为各目标发布 checkpoint。正式 **Game** 阶段校验 checkpoint，等同一次运行中的对应 Editor Bundle 就绪后，继续编译、链接并执行测试。Windows 和 Linux 的两个架构均使用各自操作系统的 x86_64 Editor 产物。macOS 任务暂时暂停。
+
+**Native Tools** 在 Linux x86_64 上构建四个工具及公共库，并通过公开检查验证源码分析、Hook、Metadata Bundle、SDK 规划和 CI 产物交接。
 
 获授权的引擎 Job 分别安装锁定的 UE 5.6.1 SDK，运行 Setup 和 `ConfigureTestSuite.py`，再在同一 Runner 上通过 UBT 构建一个 Development Target。Editor 覆盖 Windows x86_64、Linux x86_64 以及 macOS x86_64 和 ARM64。Game 覆盖 Windows、Linux 和 macOS 的两种架构。每个 Job 检查 UBT 回执、链接产物及 UHT 导出器注册。Game 还检查 Editor 依赖隔离，在生成宿主绑定时验证 Host Link Receipt。最后运行该目标的 Python 入口，并采用其退出码判定测试结果。
 
