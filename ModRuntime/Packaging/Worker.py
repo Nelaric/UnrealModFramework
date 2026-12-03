@@ -10,7 +10,9 @@ from pathlib import Path
 
 from Service import check_release, manifest, profile, targets, validate_group
 from Submit import digest, encode, files, filesystem_path, frame, hash_file, read_json, receive, require, transfer
-from Toolchain import CPU, HEADLESS, HOST, compile_extension, cook, editor, mac_minimum, recipe, run, uat
+from Toolchain import (
+    CPU, HEADLESS, HOST, compile_extension, cook, editor, mac_minimum, project_build_environment, recipe, run, uat,
+)
 
 PROJECT_TREES = ("Binaries", "Build", "Config", "Content", "Platforms", "Plugins", "Source")
 SKIP = shutil.ignore_patterns(".git", "Saved", "Intermediate", "DerivedDataCache", "__pycache__")
@@ -76,7 +78,8 @@ def prepare_node(config, root, name):
         (config["gameTarget"], platform, arch, mode),
     ):
         run([mbt, "build-project-host", "--engine", engine, "--project", build, "--target", target,
-             "--platform", system, "--architecture", machine, "--configuration", configuration], build.parent)
+             "--platform", system, "--architecture", machine, "--configuration", configuration], build.parent,
+            project_build_environment(system, machine))
     link = (build.parent / "Intermediate/ModTools/ModHeaderTool/HostTargets" / config["gameTarget"] /
             platform / mode / arch / "host-link.json")
     game = {"targetPlatform": platform, "targetArchitecture": arch, "backend": config["backend"],

@@ -99,6 +99,19 @@ def msvc(arch):
     raise ValueError(f"Missing MSVC {version or 'tools'} or Windows SDK {sdk or 'libraries'} for Win64/{arch}.")
 
 
+def project_build_environment(platform_name, arch):
+    if platform_name != "Win64" or not (os.getenv("UMF_MSVC_VERSION") or os.getenv("UMF_WINDOWS_SDK_VERSION")):
+        return None
+    _, selected = msvc(arch)
+    environment = os.environ.copy()
+    # vcvarsall accepts a version prefix. UBT requires the selected family or complete version.
+    if environment.get("UMF_MSVC_VERSION"):
+        environment["UMF_MSVC_VERSION"] = Path(selected["VCTOOLSINSTALLDIR"]).name
+    if environment.get("UMF_WINDOWS_SDK_VERSION"):
+        environment["UMF_WINDOWS_SDK_VERSION"] = selected["WINDOWSSDKVERSION"].rstrip("\\")
+    return environment
+
+
 def linux_root(engine, arch):
     triple = "x86_64-unknown-linux-gnu" if arch == "x64" else "aarch64-unknown-linux-gnueabi"
     version = read_json(engine / "Config/Linux/Linux_SDK.json")["MainVersion"]

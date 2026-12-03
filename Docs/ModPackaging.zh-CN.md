@@ -25,7 +25,7 @@
 
 每次 Game 构建和 DLC Cook 都显式指定平台和架构。共享 Cook 平台名的目标也有独立的工作目录和发行数据。Windows ARM64EC 不在集合内。Mac 分别生成两个薄 Mach-O。Linux 读取引擎指定的 SDK 版本和目标 sysroot，支持 Windows 交叉编译或具备相应多架构工具链的 Linux x64 节点。UE 5.6 使用 v25。选用带有目标库的发行镜像。若项目的跨平台导出配置不一致，MBT 会拒绝复用 Editor 元数据，应使用匹配该系列目标的原生节点。
 
-节点准备运行 Turnkey 的 VerifySdk 与 UpdateIfNeeded，并实际构建游戏。Turnkey 只可使用部署方已获授权并配置的安装源。Windows 通过 vswhere 和 vcvarsall 选择工具，可在节点镜像中固定 UMF_MSVC_VERSION、UMF_WINDOWS_SDK_VERSION。Linux 读取 LINUX_MULTIARCH_ROOT 或 UE 内置 SDK 目录。Mac 使用 xcrun 选择 Xcode 的 clang++、Metal 与系统 SDK。vtool 从已链接的 Game 读取最低部署版本，扩展使用相同版本。节点运行时复核编译器、Editor、UAT、项目模板、原生头文件和基础发行文件的指纹。引擎安装与依赖库仍需由部署方设为只读、版本固定。
+节点准备运行 Turnkey 的 VerifySdk 与 UpdateIfNeeded，并实际构建游戏。Turnkey 只可使用部署方已获授权并配置的安装源。Windows 通过 vswhere 和 vcvarsall 选择工具，可在节点镜像中固定 UMF_MSVC_VERSION、UMF_WINDOWS_SDK_VERSION。节点向 UBT 传入选中的完整版本。Linux 读取 LINUX_MULTIARCH_ROOT 或 UE 内置 SDK 目录。Mac 使用 xcrun 选择 Xcode 的 clang++、Metal 与系统 SDK。vtool 从已链接的 Game 读取最低部署版本，扩展使用相同版本。节点运行时复核编译器、Editor、UAT、项目模板、原生头文件和基础发行文件的指纹。引擎安装与依赖库仍需由部署方设为只读、版本固定。
 
 - [Epic 的 Linux 要求和工具链](https://dev.epicgames.com/documentation/unreal-engine/linux-development-requirements-for-unreal-engine)说明了官方交叉编译支持范围。是否具备 ARM64 能力以目标 Game 链接和 Cook 结果为准。
 - [Microsoft 的命令行工具说明](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line)列出了主机与目标工具组合。
