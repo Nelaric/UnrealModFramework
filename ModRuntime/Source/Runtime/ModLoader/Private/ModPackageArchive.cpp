@@ -1055,20 +1055,29 @@ bool Mod::Loader::InspectModCook(const FString& Directory, FString& Error)
 		Error = TEXT("Missing or invalid cook inspection inputs.");
 		return false;
 	}
-	for (const auto& Spec : Targets)
+	const int32 ExpectedTargetIndex = FindTarget(*Release);
+	if (ExpectedTargetIndex != INDEX_NONE && CheckRelease(*Release, Targets[ExpectedTargetIndex]))
 	{
-		if (!CheckRelease(*Release, Spec))
-		{
-			continue;
-		}
+		const FTargetSpec& Spec = Targets[ExpectedTargetIndex];
 		FLoadResult Result;
 		FPreparedPackage Package;
 		FArchiveContents Contents;
 		bool bNative = false;
-		uint64 Offset = 0;
+		int32 TargetIndex = INDEX_NONE;
 		if (!ReadManifest(*Manifest, Result, Package.PluginName, bNative) ||
-		    !ReadProfile(*Group, Spec, HashBytes(Logical), Release, true, bNative, Contents, Package, Result) ||
-		    !ReadIndex(*Group, MaxArchiveSize, Offset, Result, Contents, Package))
+		    !ReadProfile(*Group, HashBytes(Logical), Release, ExpectedTargetIndex, bNative, TargetIndex, Contents, Package,
+		                 Result))
+		{
+			Error = Result.Detail;
+			return false;
+		}
+		if (TargetIndex != ExpectedTargetIndex)
+		{
+			Error = TEXT("The cook profile target differs from the published release.");
+			return false;
+		}
+		uint64 Offset = 0;
+		if (!ReadIndex(*Group, MaxArchiveSize, Offset, Result, Contents, Package))
 		{
 			Error = Result.Detail;
 			return false;
