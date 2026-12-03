@@ -71,6 +71,25 @@ def cook(engine, project, stage, game, extra):
     run([*args, *extra], project.parent)
 
 
+def msvc_version(compiler):
+    output = subprocess.run([compiler, "/Bv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, check=False).stdout
+    # cl reports 19.x for the 14.x toolset version used by UBT.
+    number = re.search(rb"\b19\.(\d+\.\d+)\b", output)
+    require(number, f"Could not identify the MSVC version of {compiler}.")
+    return "14." + number[1].decode("ascii")
+
+
+def pinned_msvc_family(vc, arch, version):
+    prefix = ".".join(version.split(".")[:2])
+    for directory in sorted((vc / "Tools/MSVC").glob(prefix + ".*"), reverse=True):
+        compiler = directory / "bin/Hostx64" / arch / "cl.exe"
+        if compiler.is_file() and (directory.name == version or directory.name.startswith(version + ".")
+                                   or msvc_version(compiler) == version):
+            return directory.name
+    return None
+
+
 def msvc(arch):
     vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
     args = [vswhere, "-products", "*", "-property", "installationPath", "-utf8",
@@ -81,14 +100,15 @@ def msvc(arch):
     version = os.getenv("UMF_MSVC_VERSION", "")
     sdk = os.getenv("UMF_WINDOWS_SDK_VERSION", "")
     for field in (version, sdk):
-        require(not field or re.fullmatch(r"[0-9.]+", field), "Invalid pinned MSVC or Windows SDK version.")
+        require(not field or re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", field), "Invalid pinned MSVC or Windows SDK version.")
     for root in roots:
         vc = Path(root) / "VC"
-        if version and not list((vc / "Tools/MSVC").glob(version + "*")):
+        family = pinned_msvc_family(vc, arch, version) if version else None
+        if version and not family:
             continue
         setup = vc / "Auxiliary/Build/vcvarsall.bat"
         target = "x64" if arch == "x64" else "x64_arm64"
-        pin = f"-vcvars_ver={version}" if version else ""
+        pin = f"-vcvars_ver={family}" if family else ""
         command = f'cmd.exe /d /u /s /c ""{setup}" {target} {sdk} {pin} >nul && set"'
         lines = subprocess.check_output(command, stdin=subprocess.DEVNULL).decode("utf-16-le").splitlines()
         env = {k.upper(): v for line in lines if "=" in line and not line.startswith("=")
@@ -102,11 +122,11 @@ def msvc(arch):
 def project_build_environment(platform_name, arch):
     if platform_name != "Win64" or not (os.getenv("UMF_MSVC_VERSION") or os.getenv("UMF_WINDOWS_SDK_VERSION")):
         return None
-    _, selected = msvc(arch)
+    compiler, selected = msvc(arch)
     environment = os.environ.copy()
     # vcvarsall accepts a version prefix. UBT requires the selected family or complete version.
     if environment.get("UMF_MSVC_VERSION"):
-        environment["UMF_MSVC_VERSION"] = Path(selected["VCTOOLSINSTALLDIR"]).name
+        environment["UMF_MSVC_VERSION"] = msvc_version(compiler)
     if environment.get("UMF_WINDOWS_SDK_VERSION"):
         environment["UMF_WINDOWS_SDK_VERSION"] = selected["WINDOWSSDKVERSION"].rstrip("\\")
     return environment
