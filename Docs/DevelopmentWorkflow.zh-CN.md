@@ -49,7 +49,7 @@ python TestSuite/RunGameTest.py
 
 **Native Tools** 在 Linux x86_64 上构建四个工具及公共库，并通过公开检查验证源码分析、Hook、Metadata Bundle、SDK 规划和 CI 产物交接。
 
-获授权的引擎 Job 分别安装锁定的 UE 5.6.1 SDK，运行 Setup 和 `ConfigureTestSuite.py`，再在同一 Runner 上通过 UBT 构建一个 Development Target。Editor 覆盖 Windows x86_64、Linux x86_64 以及 macOS x86_64 和 ARM64。Game 覆盖 Windows、Linux 和 macOS 的两种架构。每个 Job 检查 UBT 回执、链接产物及 UHT 导出器注册。Game 还检查 Editor 依赖隔离，在生成宿主绑定时验证 Host Link Receipt。最后运行该目标的 Python 入口，并采用其退出码判定测试结果。
+获授权的引擎 Job 分别安装锁定的 UE 5.6.1 SDK，运行 Setup 和 `ConfigureTestSuite.py`。Editor 和正式 Game 检查 UBT 回执、链接产物及 UHT 导出器注册。Game 还检查 Editor 依赖隔离并验证 Host Link Receipt。两者随后运行各自目标的 Python 入口，并采用其退出码判定测试结果。
 
 **Development Result** 按目标和全局汇总 TestSuite 用例，列出总计、成功、错误、失败和未运行。同一用例在两个目标执行时分别计数。目标缺失有效报告时按预先发现的数量计入未运行，无法发现用例时显示问号。通过要求 TestSuite 全部通过、全部 12 个上游 Job 成功，并复核候选合并提交、PR Head 与 `main` 的 Base Commit。汇总同时记录各 Job 耗时和关键路径。仓库中的 [`main` 分支规则](../.github/rulesets/protect-main.json) 要求 **Code Quality** 和 **Development Result** 通过。获授权的 Development CI 完整通过后，再同步线上规则并移除独立的 Quality 工作流。
 

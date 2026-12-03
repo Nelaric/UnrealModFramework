@@ -9,7 +9,7 @@ from pathlib import Path
 
 from development import PLATFORMS, api, is_digest, json_object, output, require, write_json
 from game_checkpoint import (
-    ActionGraph, LINK_TYPES, file_sha, inventory, project_inputs, restore_objects, save_actions,
+    ActionGraph, LINK_TYPES, NATIVE_OBJECTS, file_sha, inventory, project_inputs, restore_objects, save_actions,
     validate_actions, verify_inventory, verify_pch_objects,
 )
 
@@ -167,7 +167,9 @@ class TestSuiteHandoff:
             lambda _, action: "link" if action["Type"] in LINK_TYPES else None)
         require(any(graph.actions[key]["Type"] == "Link" for key in remaining.intersection(link_actions)),
                 "The resumed Game graph has no pending native link action.")
-        self.execute_actions(graph, remaining & compile_actions, "resume-compile.json")
+        pending_compile = remaining & compile_actions
+        self.execute_actions(graph, pending_compile, "resume-compile.json")
+        self.record_hook_objects(graph, pending_compile)
         verify_pch_objects(graph, actions)
         self.execute_actions(graph, remaining.intersection(link_actions), "resume-link.json")
         self.verify_game(graph)
@@ -176,6 +178,20 @@ class TestSuiteHandoff:
             "commit": self.candidate, "engineCommit": self.engine_commit,
         })
         print(f"Linked Game with {reused} restored actions and {replayed} replayed local actions.", flush=True)
+
+    def record_hook_objects(self, graph, compiled):
+        objects = []
+        for key in sorted(compiled):
+            action = graph.actions[key]
+            _, marker, generated_hash = action["CommandVersion"].rpartition(" HookSource=")
+            if marker:
+                outputs = [path for path in graph.outputs[key].values() if path.suffix.lower() in NATIVE_OBJECTS]
+                require(len(outputs) == 1 and is_digest(generated_hash),
+                        f"Invalid Hook object evidence from {action['StatusDescription']}.")
+                obj = outputs[0].resolve(strict=True)
+                objects.append({"generatedHash": generated_hash, "object": str(obj), "objectHash": file_sha(obj)})
+        require(objects, "The resumed Game did not compile the generated Hook source.")
+        write_json(self.workspace / "HookObjects.json", {"objects": objects})
 
     def verify_game(self, graph):
         build = self.build
