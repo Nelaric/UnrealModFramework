@@ -69,7 +69,7 @@ def editor_modules(context):
 class HostArtifacts:
     def __init__(self):
         self.context = TestContext()
-        self.project = self.context.run_dir / "Host"
+        self.project = (self.context.run_dir / "Host").resolve()
         parent = self.project / "Intermediate/ModTools/ModHeaderTool"
         self.output = parent / "Generated" / self.context.variant
         self.host_target = parent / "HostTargets" / self.context.variant

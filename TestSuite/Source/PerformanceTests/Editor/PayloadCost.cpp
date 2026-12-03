@@ -5,25 +5,16 @@
 
 namespace Mod::Tests
 {
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FPerformanceTestsEventHostCases,
-                                  "Nelaric.TestSuite.Host.PerformanceTests.Editor.Event",
-                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-void FPerformanceTestsEventHostCases::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPerformanceTestsPayloadCopyHostCase,
+                                 "Nelaric.TestSuite.Host.PerformanceTests.Editor.Event.PayloadCopyOverhead",
+                                 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPerformanceTestsPayloadCopyHostCase::RunTest(const FString&)
 {
-	for (const TCHAR* Name : {TEXT("PayloadCopyOverhead")})
-	{
-		Names.Add(Name);
-		Commands.Add(Name);
-	}
-}
-bool FPerformanceTestsEventHostCases::RunTest(const FString& Case)
-{
-
 	FModTestPayload S;
 	S.Amount = 4;
 	constexpr int32 N = 2048;
 	return MeasurePair(
-	    *this, Case, N,
+	    *this, TEXT("PayloadCopyOverhead"), N,
 	    [&](int32 I)
 	    {
 		    S.Count = I;

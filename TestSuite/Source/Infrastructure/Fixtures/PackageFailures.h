@@ -1,78 +1,159 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #pragma once
+
 #include "Packages.h"
+#include "GenericPlatform/GenericPlatformFile.h"
+
 namespace Mod::Tests::Packages
 {
+inline FString CaseCache()
+{
+#if PLATFORM_MAC
+	return FPaths::ConvertRelativePathToFull(
+	    FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName(), TEXT("ModCache")));
+#else
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ModCache"));
+#endif
+}
+
+inline bool CheckCaseCache(FAutomationTestBase& T, const FString& Cache)
+{
+	return T.TestTrue(TEXT("The test exclusively owns its cache"),
+	                  FPaths::IsUnderDirectory(Cache, Env(TEXT("UMF_TEST_CASE_ROOT"))));
+}
+
+inline bool PackageProbe(FAutomationTestBase& T, FCandidates& C)
+{
+	const FString Cache = CaseCache();
+	if (!CheckCaseCache(T, Cache))
+	{
+		return false;
+	}
+	if (Env(TEXT("UMF_TEST_SEED_PENDING")) == TEXT("1"))
+	{
+		const FString Pending = Cache / TEXT(".pending-fixture");
+		if (!T.TestTrue(TEXT("Create an inert interrupted extraction"),
+		                IFileManager::Get().MakeDirectory(*Pending, true)) ||
+		    !T.TestTrue(TEXT("Create partial cache bytes"),
+		                FFileHelper::SaveStringToFile(TEXT("interrupted fixture"), *(Pending / TEXT("unfinished")))))
+		{
+			return false;
+		}
+	}
+	const bool bLoaded =
+	    Env(TEXT("UMF_TEST_EXERCISE_HOOK")) == TEXT("1") ? Functional(T, TEXT("ModHookRegistration")) : C.Mount(T);
+	if (!bLoaded)
+	{
+		return false;
+	}
+	const FString Asset = Env(TEXT("UMF_TEST_LOADED_ASSET"));
+	if (!Asset.IsEmpty() &&
+	    !T.TestNotNull(TEXT("Load the selected target's cooked content"), LoadObject<UObject>(nullptr, *Asset)))
+	{
+		return false;
+	}
+	return T.TestTrue(TEXT("Record the actual private cache root"),
+	                  FFileHelper::SaveStringToFile(Cache, *Env(TEXT("UMF_TEST_CACHE_ROOT_FILE")),
+	                                                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+}
+
 inline bool Failure(FAutomationTestBase& T, const FString& Case)
 {
 	if (Case == TEXT("PackageUnloadWithReference"))
+	{
 		return Functional(T, Case);
+	}
 	FCandidates C;
 	if (!C.Read(T))
+	{
 		return false;
-	const FString Src = C.Directory / TEXT("ModA.mod");
-	using Err = ELoadError;
+	}
 	if (Case == TEXT("ResourceLimit"))
 	{
-		auto R = C.Loader.LoadDirectory(C.Directory, C.Policy);
-		return T.TestTrue(TEXT("Stop at bounded candidate limit without admitting any package"),
-		                  R.Num() == 1 && R[0].Error == Err::LimitExceeded &&
-		                      R[0].Detail.Contains(TEXT("scan limit")) &&
-		                      !C.Loader.PinMountedPackage(TEXT("moda")).IsValid());
+		const auto Results = C.Loader.LoadDirectory(C.Directory, C.Policy);
+		return T.TestTrue(TEXT("Stop at the scan limit without admitting any package"),
+		                  Results.Num() == 1 && Results[0].Error == ELoadError::LimitExceeded &&
+		                      Results[0].Detail.Contains(TEXT("scan limit")) &&
+		                      C.Loader.GetMountedPackages().IsEmpty());
 	}
-	static const TMap<FString, TPair<Err, FString>> Expected = {
-	    {TEXT("InvalidArchiveHeader"), {Err::InvalidArchive, TEXT("header")}},
-	    {TEXT("TruncatedArchive"), {Err::InvalidArchive, TEXT("header")}},
-	    {TEXT("UnsupportedArchiveVersion"), {Err::InvalidArchive, TEXT("header")}},
-	    {TEXT("InvalidManifest"), {Err::InvalidArchive, TEXT("identity")}},
-	    {TEXT("InvalidPackageRoot"), {Err::InvalidArchive, TEXT("identity")}},
-	    {TEXT("InvalidIndex"), {Err::InvalidArchive, TEXT("range")}},
-	    {TEXT("InvalidPayloadDigest"), {Err::IntegrityFailure, TEXT("digest")}},
-	    {TEXT("IncompatibleEngine"), {Err::Incompatible, TEXT("UE build")}},
-	    {TEXT("IncompatiblePlatform"), {Err::Incompatible, TEXT("platform")}},
-	    {TEXT("IncompatibleArchitecture"), {Err::Incompatible, TEXT("architecture")}},
-	    {TEXT("IncompatibleContract"), {Err::Incompatible, TEXT("incompatible extension")}},
-	    {TEXT("InvalidCookReceipt"), {Err::InvalidArchive, TEXT("cook receipt disagrees")}},
-	    {TEXT("UntrustedArchive"), {Err::Untrusted, TEXT("SHA-256")}},
-	    {TEXT("CorruptedCache"), {Err::CacheFailure, TEXT("existing mod cache")}},
-	    {TEXT("CacheExtractionFailure"), {Err::CacheFailure, TEXT("cache root")}}};
-	auto* Wanted = Expected.Find(Case);
-	if (!Wanted)
-		return false;
-	if (Case == TEXT("UntrustedArchive"))
-		C.Policy.TrustedPackageSha256.Reset();
-	const FString Cache = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ModCache"));
-	const FString Leaf = Cache / Env(TEXT("UMF_TEST_HASH_MODA"));
-	auto& FS = IFileManager::Get();
-	const bool Corrupt = Case == TEXT("CorruptedCache"), Block = Case == TEXT("CacheExtractionFailure");
-	if (Corrupt || Block)
+	if (Case == TEXT("PackageProbe"))
 	{
-		if (!T.TestTrue(TEXT("Case exclusively owns target cache"),
-		                FPaths::IsUnderDirectory(Cache, Env(TEXT("UMF_TEST_CASE_ROOT"))) &&
-		                    !FS.DirectoryExists(*Cache) && !FS.FileExists(*Cache)))
-			return false;
-		FS.MakeDirectory(*FPaths::GetPath(Cache), true);
-		if (Corrupt)
-		{
-			if (!FS.MakeDirectory(*Leaf, true))
-				return false;
-		}
-		else if (!FFileHelper::SaveStringToFile(TEXT("fixture blocks extraction"), *Cache))
-			return false;
+		return PackageProbe(T, C);
 	}
-	auto R = C.Loader.LoadPackage(Src, C.Policy);
-	T.TestTrue(*FString::Printf(TEXT("Specific rejection for %s: %s"), *Case, *R.Detail),
-	           R.Error == Wanted->Key && R.Detail.Contains(Wanted->Value));
-	T.TestFalse(TEXT("Unusable revision never entered mounted catalog"),
-	            C.Loader.PinMountedPackage(TEXT("moda")).IsValid());
-	if (Corrupt)
-		FS.DeleteDirectory(*Leaf, false, false);
-	if (Block)
-		FS.Delete(*Cache);
+
+	const FString Cache = CaseCache();
+	if (!CheckCaseCache(T, Cache))
+	{
+		return false;
+	}
+	const FString CacheLeaf = Env(TEXT("UMF_TEST_CACHE_LEAF"));
+	const FString ExpectedCode = Env(TEXT("UMF_TEST_LOAD_ERROR"));
+	const FString ExpectedDetail = Env(TEXT("UMF_TEST_LOAD_DETAIL"));
+	const FString Fault = Env(TEXT("UMF_TEST_CACHE_FAULT"));
+	using Err = ELoadError;
+	static const TMap<FString, Err> Codes = {
+	    {TEXT("InvalidArchive"), Err::InvalidArchive}, {TEXT("Incompatible"), Err::Incompatible},
+	    {TEXT("Untrusted"), Err::Untrusted},           {TEXT("IntegrityFailure"), Err::IntegrityFailure},
+	    {TEXT("CacheFailure"), Err::CacheFailure},     {TEXT("InvalidContainer"), Err::InvalidContainer},
+	    {TEXT("LimitExceeded"), Err::LimitExceeded}};
+	const Err* Expected = Codes.Find(ExpectedCode);
+	if (!T.TestTrue(TEXT("The test specifies a failure category and diagnostic"),
+	                Expected && !ExpectedDetail.IsEmpty()))
+	{
+		return false;
+	}
+	if (ExpectedCode == TEXT("Untrusted") && Env(TEXT("UMF_TEST_DENY_DIGEST")) == TEXT("1"))
+	{
+		C.Policy.TrustedPackageSha256.Reset();
+	}
+	const FString Leaf = Cache / CacheLeaf;
+	auto& Files = IFileManager::Get();
+	if (Fault == TEXT("WrongTarget"))
+	{
+		const FString Poison = Env(TEXT("UMF_TEST_CACHE_POISON"));
+		if (!T.TestTrue(TEXT("Use the private poisoned cache fixture"),
+		                FPaths::IsUnderDirectory(Leaf, Cache) && !Files.DirectoryExists(*Leaf) &&
+		                    FPaths::IsUnderDirectory(Poison, Env(TEXT("UMF_TEST_CASE_ROOT")))) ||
+		    !T.TestTrue(TEXT("Seed a complete cache with the wrong architecture's native image"),
+		                IPlatformFile::GetPlatformPhysical().CopyDirectoryTree(*Leaf, *Poison, false)))
+		{
+			return false;
+		}
+	}
+	else if (Fault == TEXT("Blocked"))
+	{
+		if (!T.TestTrue(TEXT("Use an unoccupied private cache root"),
+		                !Files.DirectoryExists(*Cache) && !Files.FileExists(*Cache)) ||
+		    !T.TestTrue(TEXT("Prepare the parent of the blocked cache"),
+		                Files.MakeDirectory(*FPaths::GetPath(Cache), true)) ||
+		    !T.TestTrue(TEXT("Block the cache root"), FFileHelper::SaveStringToFile(TEXT("fixture"), *Cache)))
+		{
+			return false;
+		}
+	}
+
+	const auto Rejected = C.Loader.LoadPackage(C.Directory / TEXT("ModA.mod"), C.Policy);
+	T.TestEqual(TEXT("Machine-readable rejection"), static_cast<uint8>(Rejected.Error), static_cast<uint8>(*Expected));
+	T.TestTrue(*FString::Printf(TEXT("Expected diagnostic %s, got %s"), *ExpectedDetail, *Rejected.Detail),
+	           Rejected.Detail.Contains(ExpectedDetail));
+	T.TestTrue(TEXT("The rejected input did not leave mounts or a registered root"),
+	           C.Loader.GetMountedPackages().IsEmpty() && !FPackageName::MountPointExists(TEXT("/ModA/")));
+	TArray<FString> Pending;
+	Files.FindFiles(Pending, *(Cache / TEXT(".pending-*")), false, true);
+	T.TestTrue(TEXT("Failed preparation left no pending extraction directory"), Pending.IsEmpty());
+	if (Fault == TEXT("WrongTarget"))
+	{
+		T.TestTrue(TEXT("Remove the poison from the private test cache"),
+		           FPaths::IsUnderDirectory(Leaf, Cache) && Files.DeleteDirectory(*Leaf, true, true));
+	}
+	else if (Fault == TEXT("Blocked"))
+	{
+		T.TestTrue(TEXT("Remove the private cache obstruction"), Files.Delete(*Cache));
+	}
 	C.Policy.TrustedPackageSha256.AddUnique(Env(TEXT("UMF_TEST_CONTROL_SHA")));
-	auto Control = C.Loader.LoadPackage(Env(TEXT("UMF_TEST_CONTROL")), C.Policy);
-	return T.TestTrue(
-	    *FString::Printf(TEXT("Original approved package still mounts after recovery: %s"), *Control.Detail),
-	    Control.IsSuccess() && Control.Package.ModId == TEXT("moda"));
+	const auto Control = C.Loader.LoadPackage(Env(TEXT("UMF_TEST_CONTROL")), C.Policy);
+	return T.TestTrue(*FString::Printf(TEXT("The positive control still mounts after rejection: %s"), *Control.Detail),
+	                  Control.IsSuccess() && Control.Package.ModId == TEXT("moda") &&
+	                      Control.Package.ArchiveSha256 == Env(TEXT("UMF_TEST_CONTROL_SHA")));
 }
 } // namespace Mod::Tests::Packages

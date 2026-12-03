@@ -9,11 +9,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FReliabilityTestsPackagesCooked,
 void FReliabilityTestsPackagesCooked::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
 	for (const TCHAR* S :
-	     {TEXT("InvalidArchiveHeader"), TEXT("TruncatedArchive"), TEXT("InvalidManifest"), TEXT("InvalidIndex"),
-	      TEXT("InvalidPayloadDigest"), TEXT("UnsupportedArchiveVersion"), TEXT("IncompatibleEngine"),
-	      TEXT("IncompatiblePlatform"), TEXT("IncompatibleArchitecture"), TEXT("IncompatibleContract"),
-	      TEXT("InvalidCookReceipt"), TEXT("UntrustedArchive"), TEXT("InvalidPackageRoot"), TEXT("CorruptedCache"),
-	      TEXT("CacheExtractionFailure"), TEXT("ResourceLimit"), TEXT("PackageUnloadWithReference")})
+	     {TEXT("ArchiveProbe"), TEXT("PackageProbe"), TEXT("ResourceLimit"), TEXT("PackageUnloadWithReference")})
 	{
 		Names.Add(S);
 		Commands.Add(S);
