@@ -44,19 +44,32 @@
           "signatureHash": { "$ref": "#/$defs/hash" },
           "immediateUnsubscribe": { "type": "boolean" },
           "payload": {
-            "type": "object",
-            "required": ["kind", "type", "layout", "viewId"],
-            "properties": {
-              "kind": { "enum": ["Struct", "Object"] },
-              "type": { "type": "string", "minLength": 1 },
-              "layout": { "type": "string" },
-              "viewId": { "type": "string" },
-              "blueprintType": { "type": "string", "pattern": "^ModExtensionPayload_[0-9a-f]{16}$" },
-              "viewSignature": { "$ref": "#/$defs/hash" }
-            }
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["kind", "type", "layout", "viewId"],
+                "properties": {
+                  "kind": { "enum": ["Struct", "Object"] },
+                  "type": { "type": "string", "minLength": 1 },
+                  "layout": { "type": "string" },
+                  "viewId": { "type": "string" },
+                  "blueprintType": { "type": "string", "pattern": "^ModExtensionPayload_[0-9a-f]{16}$" },
+                  "viewSignature": { "$ref": "#/$defs/hash" }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["kind", "arguments", "result"],
+                "properties": {
+                  "kind": { "const": "NativeCall" },
+                  "arguments": { "type": "array", "items": { "$ref": "#/$defs/nativeHookScalar" } },
+                  "result": { "anyOf": [{ "const": "void" }, { "$ref": "#/$defs/nativeHookScalar" }] }
+                }
+              }
+            ]
           },
-          "inputType": { "enum": ["float", "double", "int32", "int64", "bool", "uint8", "Struct", "Object"] },
-          "resultType": { "enum": ["float", "double", "int32", "int64", "bool", "uint8", "Struct", "Object", "void"] }
+          "inputType": { "enum": ["float", "double", "int32", "int64", "bool", "uint8", "Struct", "Object", "NativeCall"] },
+          "resultType": { "enum": ["float", "double", "int32", "int64", "bool", "uint8", "Struct", "Object", "NativeCall", "void"] }
         }
       }
     },
@@ -181,6 +194,9 @@
     "errorHeader": ["errorCodeEncodingVersion"]
   },
   "$defs": {
+    "nativeHookScalar": {
+      "enum": ["bool", "float", "double", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"]
+    },
     "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "identifier": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$" },
     "scalar": {

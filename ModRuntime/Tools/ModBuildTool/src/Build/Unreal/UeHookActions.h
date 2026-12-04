@@ -26,5 +26,8 @@ class UeHookActions
 public:
 	/// Restores exported dependencies and substitutes generated compile inputs.
 	static UeHookObjects Prepare(nlohmann::json& Graph, const UeHookSources& Sources, const fs::path& Stage);
+	/// Substitutes inputs in compile actions whose dependencies UBT already owns.
+	static UeHookObjects ReplaceCompileSources(nlohmann::json& Actions, const UeHookSources& Sources,
+	                                           const fs::path& ResponseDirectory);
 };
 } // namespace Mod::BuildTool
