@@ -4,141 +4,28 @@
 
 # UnrealModFramework
 
-[![版本](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNelaric%2FUnrealModFramework%2Fproperties%2Fvalues&query=%24%5B0%5D.value&label=version&color=blue)](https://github.com/Nelaric/UnrealModFramework/custom-properties)
-[![UE 5.6+](https://img.shields.io/badge/UE-5.6%2B-313131?logo=unrealengine&logoColor=white)](TestSuite/TestSuite.uproject)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.zh-CN.md)
-[![发行版本](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
+UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开发者决定开放哪些 C++ 和蓝图能力。Mod 作者在独立 UE 工程中使用游戏专属 SDK，游戏加载与发行版本匹配的签名 `.mod` 包。
 
-UnrealModFramework 让 Unreal Engine 游戏向模组开放 C++ 与蓝图 API、Hook 和 Event。游戏接入 `ModRuntime` 后即可校验并挂载 `.mod` 包，在 World 内运行模组扩展；模组作者则在独立的 UE 工程中使用目标游戏生成的 SDK 与独立构建的制作插件 `ModDevelopmentSDKEditor`。仓库开发基线为 UE 5.6.1。
+- 从游戏代码和蓝图导出类型化 API、同步 Hook 和 Event。
+- 加载 Cooked 内容，应用 World 作用域的扩展，包括逻辑内容、World Patch 和跨 Mod 服务。
+- 构建制作 SDK，通过游戏方的打包服务提交内容或经授权的原生扩展。
 
-## 快速开始
+## 环境与项目状态
 
-1. 将适合构建主机的 ModRuntime 发布包安装到 UE C++ 工程的 `Plugins/ModRuntime`，并启用插件。
-2. 使用 `ModExportMacros.h` 中的宏声明 C++ 导出，或在蓝图编辑器的 **蓝图Mod导出** 面板中保存声明。
-3. 在游戏 Editor 中选择 **工具 → 构建 Mod 开发插件**。验证通过的开发套件发布到 `Saved/ModTools/DevelopmentKit`。
+项目面向 UE 5.6，开发和 CI 使用 UE 5.6.1。请使用与游戏发行版本及实际 Editor 构建匹配的制作套件。桌面发行目标覆盖 Windows、Linux 和 macOS 的 x64 与 ARM64。具体游戏已验证的平台、构建配置和内容后端以发行方为准。 [发行目标与要求](Docs/ModPackaging.zh-CN.md)
 
-启用插件后可以先打开一次 Editor。如果首次构建 Editor 前已经添加了 C++ 导出，请使用 MBT 的 `build-project-host` 准备模块规则并构建。菜单从当前 Editor 提取已保存的蓝图声明，校验 Editor 与 Game 契约后生成开发套件。宿主状态过期时，任务会先请求确认，再关闭并重启 Editor，必要时对真实目标执行一次原地增量构建。独立命令还可以验证链接后的 Game Runtime。 [宿主构建指南](ModRuntime/Tools/ModBuildTool/README.zh-CN.md)
+ModRuntime 处于预发行开发阶段。当前版本见插件描述文件。 [插件描述文件](ModRuntime/ModRuntime.uplugin)
 
-### 构建仓库工具
+## 使用入口
 
-克隆仓库并进入根目录，安装构建主机对应的 C++20 工具链后运行 Setup。
-
-```sh
-git clone https://github.com/Nelaric/UnrealModFramework.git
-cd UnrealModFramework
-```
-
-| 构建主机 | C++ 工具链 | Setup |
-| --- | --- | --- |
-| Windows | MSVC 与 Windows SDK | `.\Setup.bat` |
-| Linux | GNU `g++` | `sh Setup.sh` |
-| macOS | Xcode 或 Xcode 命令行工具提供的 AppleClang | `sh Setup.sh` |
-
-在 macOS 上，Setup 和宿主构建默认使用当前选定的开发者目录。如果已设置 `CXX`，请将其指向 AppleClang。
-
-Setup 会复用缓存或 `PATH` 中的 CMake 3.20 及以上版本；若未找到，则下载锁定版本并校验 SHA-256。构建生成器优先选用 Ninja，未安装时在 Windows 上回退至 NMake，在 Linux 和 macOS 上回退至 Make。[CMake 包清单](Setup/CMakePackages.txt)
-
-对于 x64 与 ARM64 的 Windows、Linux（glibc）和 macOS 主机，Setup 还会下载并校验 LLVM 21.1.8 的 `libclang` 及配套 Clang 资源头文件，缓存至 `.tools/libclang/` 供离线复用，并写入供 UHT 自动读取的相对路径文件。首次下载需要联网。[libclang 包清单](ModRuntime/Tools/LibClangPackages.txt)
-
-Setup 会将四个独立工具的 Release 可执行文件构建至 `ModRuntime/Tools/build/<工具名>/`。
-
-### 构建 TestSuite
-
-运行 Setup 后，执行 `python Setup/ConfigureTestSuite.py` 将分发包安装到 `TestSuite/Plugins/ModRuntime`，再用标准 UE 5.6.1 工具构建 `TestSuiteEditor` 和 `TestSuite`。UBT 会发现工程插件并注册其中的 UHT 导出器。 [本地构建](Docs/DevelopmentWorkflow.zh-CN.md#本地构建)
-
-## 从开发分支获取 ModRuntime
-
-切换到目标分支并运行 Setup，再从仓库根目录执行导出脚本。
-
-| 构建主机 | 导出命令 |
+| 目标 | 指南 |
 | --- | --- |
-| Windows | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux 和 macOS | `sh Scripts/GetDevelopmentPlugin.sh` |
+| 启用 ModRuntime、开放扩展并构建游戏 SDK | [游戏接入](Docs/GameIntegration.zh-CN.md) |
+| 安装游戏 SDK、制作 Mod 并在游戏中验证 | [Mod 作者指南](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) |
+| 发行游戏并运营 Mod 构建服务 | [Mod 打包](Docs/ModPackaging.zh-CN.md) |
+| 了解组件职责和运行时保证 | [架构](Docs/Architecture.zh-CN.md) · [公共契约](Docs/Contracts.zh-CN.md) · [API 参考](Docs/API/README.zh-CN.md) |
+| 使用框架工具或开发本仓库 | [工具](Docs/Tools.zh-CN.md) · [开发流程](Docs/DevelopmentWorkflow.zh-CN.md) |
 
-脚本将插件源码、四个工具、许可证、libclang 和配套头文件导出到 `ModRuntime/Intermediate/Dist/ModRuntime/`。请在工具实际运行的操作系统和架构上导出，然后将产物安装到目标游戏工程的 `Plugins/ModRuntime/`。
+提交变更前请阅读[贡献指南](CONTRIBUTING.zh-CN.md)和[编码规范](Docs/CodingStandards.zh-CN.md)。
 
-## 接入游戏侧导出
-
-MHT 自动发现工程 `Source` 下的模块。可选的 `<项目名>.modexport` 支持按插件名或描述符路径选择插件，并支持全局及插件级模块排除。可选的 `Config/DefaultGameMod.ini` 通过 UE 配置层级覆盖各候选值列表。[模块选择](ModRuntime/Source/ModRuntimeUht/README.zh-CN.md#模块选择)
-
-### 导出 C++ Hook
-
-在具备 World 类型身份的成员函数声明前标注 `MOD_EXPORT_HOOK()`，并在对应的 `.cpp` 文件中提供类外定义。示例同时通过 `BlueprintCallable` 向蓝图暴露该成员。
-
-```cpp
-MOD_EXPORT_HOOK()
-UFUNCTION(BlueprintCallable, Category = "Character|Health")
-MYGAME_API float ChangeHealth(float Delta);
-```
-
-若宿主将所属类型的 World ID 设为 `game.character`，该声明会生成 `hook/game.character/change-health`，C++ 与蓝图调用共用同一分发入口。具备相应授权的模组可在 `Pre` 阶段修改入参或取消调用，在 `On` 阶段替换原函数实现，并在 `Post` 阶段观察返回结果。
-
-在宏中传入 `NoPre`、`NoOn` 或 `NoPost` 可关闭对应阶段。例如，`MOD_EXPORT_HOOK(NoOn)` 会在 `Pre` 放行后直接执行原函数；若同时传入全部三个标记，构建会直接编译原函数并从 SDK 中移除该 Hook。重命名成员时，可通过 `CompatibleNames = ("ChangeHealth")` 列出曾用名——只要函数签名与阶段策略保持兼容，旧 ID 便会保留原有契约和授权。[Hook 契约与载荷](ModRuntime/Tools/ModHeaderTool/README.zh-CN.md#world-扩展产物)
-
-### API 与 Event 的导出字段
-
-字段名与候选值均区分大小写。[ModExportMetadataSchema.h](ModRuntime/Source/Runtime/ExportMetadata/Public/ModExportMetadataSchema.h)
-
-| 宏 | 必填字段 | 可选字段 |
-| --- | --- | --- |
-| API 与 Event 共用 | — | `ExportVersion`（默认 `"1.0.0"`）、`DisplayName`、`Description` |
-| `MOD_EXPORT_API` | 所属类型的生命周期不明确时填写 `Scope` | `Thread`（`GameThread`）、`FailureRule`（`ReturnError`）、`FailureReturn`、`Permissions`、`FullView`、`CompatibleNames` |
-| `MOD_EXPORT_EVENT` | — | `SourceScope`（`World`）、`PublishRule`（`Immediate`）、`PayloadType`、`ExportId`、`Permission`、`PublishPermission`、`UnsubscribeRule`、`Authority`（`Server`）、`HostEndpoint`、`HostCommitPayload` |
-
-MHT 会按所选构建目标校验活动声明。`HostCommitPayload` 为当前生成器的保留字段，使用时须同时提供 `HostEndpoint`。World 作用域的 Hook 和 Event 均在游戏线程执行。[生成 Event 发布函数](ModRuntime/Tools/ModHeaderTool/README.zh-CN.md#生成-c-event-发布函数)
-
-## 构建并加载模组
-
-作者安装游戏方发行的两个插件后，使用 **Mod → 打包 Mod…** 提交一次资产与源码。游戏方托管的构建服务完成六目标构建和验证，返回一份签名的 .mod。[发行与部署](Docs/ModPackaging.zh-CN.md) · [作者指南](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
-
-Windows 和 Linux 使用游戏可执行文件同级的 `Mods/` 目录。Mac 使用 `~/Library/Application Support/Epic/<工程名>/Mods`。World Subsystem 在所属 World 内按具体类型解析。单机 World 在开始玩法后的第一次 Tick 自动准备扩展，游戏仍可通过现有接口提前完成准备。Actor 与 Component 的选择、多人准入、存档迁移和原生模组信任继续由游戏决定。[加载器配置](Docs/CodingStandards/Modules.zh-CN.md#模组加载器)
-
-## 仓库结构
-
-| 路径 | 内容 |
-| --- | --- |
-| [ModRuntime](ModRuntime/) | 独立 UE 插件，包含运行时、Editor 导出模块、配置和工具链 |
-| [TestSuite](TestSuite/TestSuite.uproject) | Game 与 Editor 构建目标 |
-| [Docs](Docs/DevelopmentWorkflow.zh-CN.md) | 开发流程、API 文档、编码规范和技术设计 |
-| [Scripts](Scripts/) 与 [Setup](Setup/) | 构建、分发和仓库质量检查 |
-| [.github](.github/) | CI、文档发布与仓库配置 |
-
-`Binaries`、`Intermediate` 和 `Saved` 存放生成产物。 [TestSuite 模块职责](Docs/CodingStandards/Modules.zh-CN.md#testsuite)
-
-## 独立工具文档
-
-| 工具 | 职责 |
-| --- | --- |
-| [ModHeaderTool（MHT）](ModRuntime/Tools/ModHeaderTool/README.zh-CN.md) | 扫描声明，生成宿主连接代码、公开契约与原生 ABI 产物 |
-| [ModBuildTool（MBT）](ModRuntime/Tools/ModBuildTool/README.zh-CN.md) | 驱动 UE 构建使用生成的 Hook 源码，校验静态库与最终链接产物 |
-| [ModSourceTool（MST）](ModRuntime/Tools/ModSourceTool/src/Cli/CommandLine.cpp) | 改写 Hook 源码副本、分析失败返回与异常，并生成宿主链接头 |
-| [ModSDKTool（MDT）](ModRuntime/Tools/ModSDKTool/README.zh-CN.md) | 规划、构建与检查 SDK，并单独构建制作插件 |
-
-## 参与贡献
-
-请参照[贡献指南](CONTRIBUTING.zh-CN.md)、[Issue 表单](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)与 [PR 模板](.github/pull_request_template.md)准备主题集中的改动。[开发流程](Docs/DevelopmentWorkflow.zh-CN.md)说明了本地检查、可信 PR 编译以及文档发布方式。
-
-## API 文档
-
-站点由 Doxygen 生成，包含 API 入口页、公开头文件和编码规范。[UnrealModFramework API](https://docs.nelaric.com/UnrealModFramework/API/) · [仓库 API 入口](Docs/API/README.zh-CN.md)
-
-设置 `API_PAGES_ENABLED=true` 后，推送到 `main` 会触发 API Pages 工作流发布。[发布配置](Docs/Hosting/README.zh-CN.md)
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=Nelaric%2FUnrealModFramework&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Nelaric/UnrealModFramework&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Nelaric/UnrealModFramework&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Nelaric/UnrealModFramework&type=date&legend=top-left" />
-  </picture>
-</a>
-
-## 许可证
-
-除非另有说明，项目原创内容均采用 [MIT 许可证](LICENSE)。Unreal Engine 及第三方内容各自保留其许可条款，归属说明见 [NOTICE.md](NOTICE.md)。
-
-## 致谢
-
-感谢所有为 UnrealModFramework 做出贡献的开发者，感谢 Epic Games 提供 Unreal Engine。
+除另有说明外，项目自有材料采用 MIT 许可证。Unreal Engine 和第三方材料沿用各自的条款。 [许可证](LICENSE) · [版权与第三方声明](NOTICE.md)

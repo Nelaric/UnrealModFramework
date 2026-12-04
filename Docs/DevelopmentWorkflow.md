@@ -2,73 +2,88 @@
 
 English | [简体中文](DevelopmentWorkflow.zh-CN.md)
 
-# Development and CI Workflow
+# Development workflow
 
-## Build locally
+## Tool setup
 
-Use Unreal Engine 5.6.1 and a native C++20 toolchain. Run Setup from the repository root to build the four tools and prepare libclang. [Setup requirements](../README.md#build-the-repositorys-tools)
+Use Python 3.12, the UE 5.6.1 development baseline and a C++20 toolchain for the build computer.
 
-```powershell
-.\Setup.bat
+| Build host | Native toolchain | From the repository root |
+| --- | --- | --- |
+| Windows | MSVC and Windows SDK | `.\Setup.bat` |
+| Linux | GNU C++ | `sh Setup.sh` |
+| macOS | AppleClang from Xcode or Command Line Tools | `sh Setup.sh` |
+
+Setup uses CMake 3.20 or later and downloads verified dependencies when needed. The first download requires network access. It prepares the matching libclang and resource headers and builds the four Release executables under `ModRuntime/Tools/build/<tool>/`. [CMake package pin](../Setup/CMakePackages.txt) · [libclang package pins](../ModRuntime/Tools/LibClangPackages.txt)
+
+## Build TestSuite
+
+Run `python Setup/ConfigureTestSuite.py` after Setup. This installs the current distribution as `TestSuite/Plugins/ModRuntime`. Rerun after changing the plugin or native executables. The script protects an existing manually installed copy. Use the UE build script from the matching distribution. The following example uses a local Windows x64 engine.
+
+~~~powershell
 $engine = "C:/Program Files/Epic Games/UE_5.6"
-python Setup/ConfigureTestSuite.py
 $project = (Resolve-Path "TestSuite/TestSuite.uproject").Path
 $build = Join-Path $engine "Engine/Build/BatchFiles/Build.bat"
-& $build TestSuiteEditor Win64 Development "-Project=$project"
-& $build TestSuite Win64 Development "-Project=$project"
-```
+& $build TestSuiteEditor Win64 Development "-Project=$project" -Architecture=x64
+& $build TestSuite Win64 Development "-Project=$project" -Architecture=x64
+~~~
 
-On Linux and macOS, run `sh Setup.sh` and `python3 Setup/ConfigureTestSuite.py`. Then use the engine's `Engine/Build/BatchFiles/Linux/Build.sh` or `Engine/Build/BatchFiles/Mac/Build.sh` with platform `Linux` or `Mac`. Linux ARM64 uses `LinuxArm64`. Pass `-Architecture=arm64` for an ARM64 build.
-
-The configuration script packages the checkout and installs the plugin under `TestSuite/Plugins/ModRuntime`. Rebuild the tools and rerun the script after updating the plugin or its tools. The installation and UHT registration use the standard project plugin layout.
-
-Open the project directly in the Editor after building `TestSuiteEditor`. [TestSuite.uproject](../TestSuite/TestSuite.uproject) · [ModRuntime.uplugin](../ModRuntime/ModRuntime.uplugin)
-
-The TestSuite Game and Editor targets compile the same nine Runtime modules. `Infrastructure` registers the primary game module. [Module responsibilities](CodingStandards/Modules.md#testsuite)
-
-For a product game, install the distributed plugin in `<game>/Plugins/ModRuntime/`. Run MBT's `build-project-host` once the game declares exports. The exporter and the authoring SDK use the production workflows in their tool guides. [MBT guide](../ModRuntime/Tools/ModBuildTool/README.md) · [MDT guide](../ModRuntime/Tools/ModSDKTool/README.md)
+On Linux or Mac use the engine's `Engine/Build/BatchFiles/Linux/Build.sh` or `Engine/Build/BatchFiles/Mac/Build.sh`. Use the corresponding UE platform and select the architecture. Linux on ARM64 uses `LinuxArm64`. For an exporting product game, use the [host build workflow](GameIntegration.md#build-the-host).
 
 ## Run TestSuite
 
-Run the entry point for the target you built. Each script takes zero arguments and locates TestSuite from its own path.
+Run the entry point for the target under test from the repository root. Set `UMF_SDK` to the UE installation root containing `Engine/`. Windows can also discover the installation using the project's Engine association. `UMF_UBT_PLATFORM`, `UMF_UBT_ARCHITECTURE` and `UMF_CONFIGURATION` select a non-default native build tuple when needed.
 
-```sh
+~~~sh
 python TestSuite/RunEditorTest.py
 python TestSuite/RunGameTest.py
-```
+~~~
 
-The runner discovers one test per Python file in the seven test modules. It runs `Common` and the selected target's `TestScripts` trees in Test ID order. Each test runs with the current Python interpreter and its own temporary working directory. Use `UMF_TEST_TARGET` for the target type and `UMF_TESTSUITE_ROOT` for the project directory. CI also supplies `UMF_SDK`, `UMF_UBT_PLATFORM`, `UMF_UBT_ARCHITECTURE`, and `UMF_CONFIGURATION` from the local build. [Test module layout](CodingStandards/Modules.md#testsuite)
+The runners accept zero arguments and prepare the inputs required by the selected cases. A nonzero exit includes a failure, discovery error or a case that could not run. Read the reported case ID and diagnostics to distinguish them. Put each new case's Python entry point under the matching test module and `Common/TestScripts/`, `Editor/TestScripts/` or `Game/TestScripts/`. `Common` runs in both targets. The ID follows the module, classification and relative path. Keep shared helpers in TestSuite's `Common` or `Infrastructure`, and use `TestSuite/TestMods/Source/` for author fixture sources. Assert the observable result or exact rejection cause.
 
-Exit with zero for a pass. A rejection test must check the specific cause. A shared preparation runs once when its first dependent case requests it. The host build has a 20-minute limit and each UE Automation group has a 10-minute limit. Individual cases have five minutes each. After a preparation or assertion failure, the runner attempts the remaining cases and records timings and diagnostics. Each target reports total cases, passes and errors. Errors include both failed cases and cases that could not run. Discovery errors, failed preparations and case errors produce a nonzero exit status. Unimplemented behavior keeps its failing TDD assertions.
+### Game fixtures
 
-## Development CI
+Game package cases require the matching cooked Game Stage and real signed ModA, ModB and ModC packages. Use the [pinned release](../.github/test-mod-release.json) from [UMFCITestMod](https://github.com/Nelaric/UMFCITestMod/releases). The checked-in [release installer](../Scripts/CI/test_mod_release.py) verifies the manifest, target and digests. For example, install the Win64 x64 fixture to a fresh directory from the repository root.
 
-Development CI starts automatically for PRs to `main`. **Code Quality** checks the selected merge commit for naming, formatting, encoding, copyright, API documentation, repository configuration, workflow syntax, and Python syntax. It runs the pinned Ruff formatter and linter and the existing Python unit tests. It also validates the fixed TestSuite layout and both entry points with an empty test collection. [Development CI](../.github/workflows/development.yml)
+~~~text
+python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Path('Scripts/CI').resolve())); from test_mod_release import install_release; install_release(json.loads(Path('.github/test-mod-release.json').read_text(encoding='utf-8')), 'windows-x64', Path('TestSuite/TestMods/Packages/Pak'))"
+~~~
 
-Once **Code Quality** has verified the candidate, **Editor** and **Game Prepare** start in parallel. Editor builds the bootstrap target, exports and validates the Metadata Bundle, and publishes it before continuing with Editor tests. Game Prepare compiles actions that can run without the bundle and publishes a checkpoint for its target. The formal **Game** job verifies that checkpoint and waits for the matching Editor bundle in the same run before resuming compilation, linking, and testing. Windows and Linux Game targets on both architectures use their OS's x86_64 Editor producer. macOS jobs are paused.
+The default fixture root is `TestSuite/TestMods/Packages`. Set `UMF_TEST_PACKAGING_ROOT` to a different parent of `Pak/` if needed. Under `Pak/`, keep `Hosts/<UBT-platform>/<architecture>/Stage/` and its sibling `AssetRegistry.bin`, plus `PrebuiltMods/` with the three signed packages and their `Assets.json`. The pin provides Windows and Linux Development Pak fixtures. Produce replacements with the [publisher pipeline](ModPackaging.md). An Editor test, a prebuilt Game fixture and a fresh production packaging run establish different coverage.
 
-**Native Tools** builds the four tools and their common library on Linux x86_64. Its public checks cover source analysis, Hooks, Metadata Bundles, SDK planning, and the CI handoff.
+## Local checks
 
-Each authorized engine job installs its own pinned UE 5.6.1 SDK and runs Setup and `ConfigureTestSuite.py`. The Editor and formal Game jobs verify the UBT receipt, linked build products, and UHT exporter registration. Game also checks Editor dependency isolation and the host link receipt. Both jobs then run their target's Python entry point and use its exit code.
+Use tool versions pinned by [Development CI](../.github/workflows/development.yml), the [.NET tool manifest](../.config/dotnet-tools.json) and [Ruff](../ruff.toml). From the repository root, select checks relevant to the change.
 
-**Development Result** reports total cases, passes, errors, failures and cases not run for each TestSuite target and across all targets. A case executed on two targets counts twice. A missing or invalid target report counts its planned cases as not run. If discovery failed, the table shows unknown counts. Success requires every case and all 12 upstream jobs to pass and the exact merge commit, PR head and `main` base to remain current. The summary also records job durations and the critical path. The repository [main ruleset](../.github/rulesets/protect-main.json) requires **Code Quality** and **Development Result**. Apply it on GitHub and retire the separate Quality workflow after a full authorized Development CI run succeeds.
+~~~sh
+python Scripts/check_text.py
+dotnet tool restore
+python Scripts/check_format.py
+ruff check --config ruff.toml .
+python -m unittest discover -s Scripts -p 'test_*.py'
+~~~
 
-### Configure engine jobs
+For public header and API changes, run the checks below and regenerate the reference. [Coding standards](CodingStandards.md#public-api-and-doxygen)
 
-Configure the `development-engine` environment to accept PR merge refs and deployments for an exact SHA. Store `UMFCI_READ_TOKEN` there as a secret with read access to `Nelaric/UMFCI` only. The workflow pins the immutable `v1.0.1` release and uses its installer, package index, and .NET SDK configuration for the ten SDK targets.
+~~~sh
+python Scripts/check_public_docs.py
+python Scripts/check_doxygen_style.py
+~~~
 
-### Request full validation for a fork
+## Development CI and releases
 
-Review the exact GitHub merge commit and its workflow and build scripts. From a trusted checkout, sign in to GitHub CLI with repository Maintain or Admin access and run:
+[Development CI](../.github/workflows/development.yml) checks PR candidates with Code Quality, including copyright validation, and builds the native tools. Authorized engine jobs build and test Editor on Windows and Linux x64, and Game on Windows and Linux x64 and ARM64. The matching Editor publishes verified prerequisites before the Game job can finish. macOS jobs are paused. Development Result evaluates the exact candidate's jobs and case results. The checked-in [main ruleset](../.github/rulesets/protect-main.json) requires Code Quality and Development Result.
 
-```text
+Maintainers configure the `development-engine` environment for authorized PR merge refs and deployments and use `UMFCI_READ_TOKEN` with read access limited to the private engine SDK distribution. For a fork, review the exact merge candidate, workflow and build scripts. From a trusted checkout with an authenticated GitHub CLI and Maintain or Admin permission, request validation for that SHA. Review again when the candidate changes.
+
+~~~text
 python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
-```
+~~~
 
-The command checks that the reviewed SHA matches the current PR head and `main` before requesting the run. Use **Re-run all jobs** to repeat validation of the same candidate. Review the new candidate before requesting a run after the merge SHA changes.
+Record the tested platform, engine, configuration and results for a release. Use the [publisher workflow](ModPackaging.md) and the [game release gates](Architecture.md#future-design-and-release-gates) for staged game and author kit validation.
 
-## Repository checks and documentation
+## API documentation
 
-Run the [local checks](CodingStandards/BuildAndReview.md#local-checks) before requesting review. Open the failed GitHub Actions job for logs when a check fails.
+Put the pinned Doxygen release on `PATH` and run `python Scripts/run_doxygen.py` from the repository root. Open `.tools/api-docs/html/index.html`. The default build treats documentation warnings as errors. The [API Pages workflow](../.github/workflows/pages.yml) uses the publishing mode and deploys from `main` pushes or manual runs when `API_PAGES_ENABLED=true`.
 
-When [API Pages](Hosting/README.md) is enabled, pushes to `main` publish the generated documentation. [Contribution guide](../CONTRIBUTING.md)
+The organization site `Nelaric/nelaric.github.io` owns `docs.nelaric.com`. The project uses GitHub Actions as its Pages source and inherits the domain with its repository path. Leave the project's custom domain unset. For initial organization setup, use the [organization Pages template](../Setup/OrganizationPages/) with `docs` pointing to `nelaric.github.io` and enable HTTPS after domain validation. [Published API address](API/README.md)

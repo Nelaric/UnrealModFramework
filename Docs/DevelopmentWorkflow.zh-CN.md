@@ -2,73 +2,88 @@
 
 [English](DevelopmentWorkflow.md) | 简体中文
 
-# 开发与 CI 流程
+# 开发流程
 
-## 本地构建
+## 工具准备
 
-使用 Unreal Engine 5.6.1 和本机 C++20 工具链。在仓库根目录运行 Setup，构建四个原生工具并准备 libclang。 [Setup 环境要求](../README.zh-CN.md#构建仓库工具)
+使用 Python 3.12、UE 5.6.1 开发基线及适合构建机器的 C++20 工具链。
 
-```powershell
-.\Setup.bat
+| 构建平台 | 原生工具链 | 从仓库根目录运行 |
+| --- | --- | --- |
+| Windows | MSVC 和 Windows SDK | `.\Setup.bat` |
+| Linux | GNU C++ | `sh Setup.sh` |
+| macOS | Xcode 或命令行工具中的 AppleClang | `sh Setup.sh` |
+
+Setup 使用 CMake 3.20 或更高版本，按需下载和校验依赖。首次下载需要网络。它准备匹配的 libclang 和资源头，并在 `ModRuntime/Tools/build/<工具>/` 下构建四个 Release 可执行文件。 [CMake 包版本](../Setup/CMakePackages.txt) · [libclang 包版本](../ModRuntime/Tools/LibClangPackages.txt)
+
+## 构建 TestSuite
+
+完成 Setup 后运行 `python Setup/ConfigureTestSuite.py`，将当前发行物安装到 `TestSuite/Plugins/ModRuntime`。修改插件或原生可执行文件后重新运行。脚本会保护已存在的手工安装。使用匹配发行版的 UE 构建脚本。以下示例使用本地 Windows x64 引擎。
+
+~~~powershell
 $engine = "C:/Program Files/Epic Games/UE_5.6"
-python Setup/ConfigureTestSuite.py
 $project = (Resolve-Path "TestSuite/TestSuite.uproject").Path
 $build = Join-Path $engine "Engine/Build/BatchFiles/Build.bat"
-& $build TestSuiteEditor Win64 Development "-Project=$project"
-& $build TestSuite Win64 Development "-Project=$project"
-```
+& $build TestSuiteEditor Win64 Development "-Project=$project" -Architecture=x64
+& $build TestSuite Win64 Development "-Project=$project" -Architecture=x64
+~~~
 
-Linux 和 macOS 上先运行 `sh Setup.sh` 和 `python3 Setup/ConfigureTestSuite.py`，然后运行引擎的 `Engine/Build/BatchFiles/Linux/Build.sh` 或 `Engine/Build/BatchFiles/Mac/Build.sh`，平台分别为 `Linux` 和 `Mac`。Linux ARM64 使用 `LinuxArm64`，构建 ARM64 目标时传入 `-Architecture=arm64`。
-
-配置脚本将当前检出的插件打包并安装到 `TestSuite/Plugins/ModRuntime`。更新插件或其工具后，重新构建工具并运行脚本。插件安装和 UHT 导出器注册均使用 UE 的标准工程插件布局。
-
-构建 `TestSuiteEditor` 后可在 Editor 中直接打开工程。 [TestSuite.uproject](../TestSuite/TestSuite.uproject) · [ModRuntime.uplugin](../ModRuntime/ModRuntime.uplugin)
-
-TestSuite 的 Game 和 Editor Target 均编译同样的九个 Runtime 模块，主游戏模块由 `Infrastructure` 注册。 [模块职责](CodingStandards/Modules.zh-CN.md#testsuite)
-
-正式游戏将分发包安装至 `<游戏工程>/Plugins/ModRuntime/`。游戏声明导出后使用 MBT 的 `build-project-host` 构建。导出器和制作 SDK 的生产流程见工具指南。 [MBT 指南](../ModRuntime/Tools/ModBuildTool/README.zh-CN.md) · [MDT 指南](../ModRuntime/Tools/ModSDKTool/README.zh-CN.md)
+Linux 或 Mac 使用引擎的 `Engine/Build/BatchFiles/Linux/Build.sh` 或 `Engine/Build/BatchFiles/Mac/Build.sh`。指定对应的 UE 平台和架构。Linux ARM64 使用 `LinuxArm64`。构建含导出的产品游戏时，按[宿主构建流程](GameIntegration.zh-CN.md#构建宿主)操作。
 
 ## 运行 TestSuite
 
-构建目标后运行对应的入口。两个入口均以自身文件路径定位 TestSuite，调用时无需传入参数。
+从仓库根目录运行待测目标的入口。将 `UMF_SDK` 设置为包含 `Engine/` 的 UE 安装根目录。Windows 也可按工程的引擎关联发现安装。需要非默认原生构建组合时，使用 `UMF_UBT_PLATFORM`、`UMF_UBT_ARCHITECTURE` 和 `UMF_CONFIGURATION`。
 
-```sh
+~~~sh
 python TestSuite/RunEditorTest.py
 python TestSuite/RunGameTest.py
-```
+~~~
 
-运行器从七个测试模块发现测试。每个 Python 文件对应一个用例，目标执行 `Common` 和自身分类下的 `TestScripts`，并按 Test ID 排序。每个测试使用当前 Python 解释器和独立的临时工作目录。通过 `UMF_TEST_TARGET` 获取目标类型，通过 `UMF_TESTSUITE_ROOT` 定位工程目录。CI 还会提供本机构建使用的 `UMF_SDK`、`UMF_UBT_PLATFORM`、`UMF_UBT_ARCHITECTURE` 和 `UMF_CONFIGURATION`。 [测试模块目录](CodingStandards/Modules.zh-CN.md#testsuite)
+入口无需参数，会准备所选用例需要的输入。用例失败、发现错误或用例未能运行均产生非零退出状态。根据报告的用例 ID 和诊断区分。将新增用例的 Python 入口放入对应测试模块下的 `Common/TestScripts/`、`Editor/TestScripts/` 或 `Game/TestScripts/`。`Common` 在两个目标中运行。用例 ID 由模块、分类和相对路径组成。共享辅助代码放入 TestSuite 的 `Common` 或 `Infrastructure`，作者夹具源码放在 `TestSuite/TestMods/Source/`。断言可观察的结果或确切的拒绝原因。
 
-用例成功时返回 0。验证拒绝行为的用例须核对具体原因。共享准备由首个依赖它的用例触发，每项仅执行一次。宿主构建最多运行 20 分钟，每组 UE Automation 最多运行 10 分钟。独立用例各有五分钟。某项准备或断言失败后，运行器继续执行其他可运行的用例，并记录耗时和诊断。每个目标报告总计、成功和错误，错误由断言或执行失败以及未运行两部分组成。缺少依赖的用例计入未运行。发现、准备或用例出错均使入口返回非零。TDD 中尚未实现的行为保留失败断言。
+### Game 夹具
 
-## Development CI
+Game 包用例需要匹配的 Cooked Game Stage 及 ModA、ModB、ModC 的真实签名包。使用 [UMFCITestMod](https://github.com/Nelaric/UMFCITestMod/releases) 的[锁定发行版本](../.github/test-mod-release.json)。仓库提供的[发行安装器](../Scripts/CI/test_mod_release.py)校验清单、目标和摘要。下例从仓库根目录将 Win64 x64 夹具安装到尚不存在的目录。
 
-面向 `main` 的 PR 自动触发 Development CI。**Code Quality** 对选定的合并提交检查命名、格式、编码、版权、API 文档、仓库配置、工作流语法及 Python 语法。它运行锁定版本的 Ruff 格式与静态检查以及现有 Python 单元测试，并验证 TestSuite 的固定目录结构和两个入口的空集合行为。[Development CI](../.github/workflows/development.yml)
+~~~text
+python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Path('Scripts/CI').resolve())); from test_mod_release import install_release; install_release(json.loads(Path('.github/test-mod-release.json').read_text(encoding='utf-8')), 'windows-x64', Path('TestSuite/TestMods/Packages/Pak'))"
+~~~
 
-**Code Quality** 核实候选提交后，**Editor** 与 **Game Prepare** 并行启动。Editor 构建引导目标，导出并校验 Metadata Bundle，发布后继续运行 Editor 测试。Game Prepare 编译可独立执行的构建动作，为各目标发布 checkpoint。正式 **Game** 阶段校验 checkpoint，等同一次运行中的对应 Editor Bundle 就绪后，继续编译、链接并执行测试。Windows 和 Linux 的两个架构均使用各自操作系统的 x86_64 Editor 产物。macOS 任务暂时暂停。
+默认夹具根目录为 `TestSuite/TestMods/Packages`。需要其他位置时，将 `UMF_TEST_PACKAGING_ROOT` 设置为 `Pak/` 的上级目录。在 `Pak/` 下保留 `Hosts/<UBT 平台>/<架构>/Stage/` 及其同级的 `AssetRegistry.bin`，并在 `PrebuiltMods/` 下放置三个签名包和对应的 `Assets.json`。锁定发行提供 Windows 和 Linux Development Pak 夹具。按[发行方流程](ModPackaging.zh-CN.md)生成替代夹具。Editor 测试、预构建 Game 夹具和新的生产打包运行分别提供不同的覆盖。
 
-**Native Tools** 在 Linux x86_64 上构建四个工具及公共库，并通过公开检查验证源码分析、Hook、Metadata Bundle、SDK 规划和 CI 产物交接。
+## 本地检查
 
-获授权的引擎 Job 分别安装锁定的 UE 5.6.1 SDK，运行 Setup 和 `ConfigureTestSuite.py`。Editor 和正式 Game 检查 UBT 回执、链接产物及 UHT 导出器注册。Game 还检查 Editor 依赖隔离并验证 Host Link Receipt。两者随后运行各自目标的 Python 入口，并采用其退出码判定测试结果。
+使用 [Development CI](../.github/workflows/development.yml)、[.NET 工具清单](../.config/dotnet-tools.json)和 [Ruff](../ruff.toml) 锁定的工具版本。从仓库根目录执行与变更相关的检查。
 
-**Development Result** 按目标和全局汇总 TestSuite 用例，列出总计、成功、错误、失败和未运行。同一用例在两个目标执行时分别计数。目标缺失有效报告时按预先发现的数量计入未运行，无法发现用例时显示问号。通过要求 TestSuite 全部通过、全部 12 个上游 Job 成功，并复核候选合并提交、PR Head 与 `main` 的 Base Commit。汇总同时记录各 Job 耗时和关键路径。仓库中的 [`main` 分支规则](../.github/rulesets/protect-main.json) 要求 **Code Quality** 和 **Development Result** 通过。获授权的 Development CI 完整通过后，再同步线上规则并移除独立的 Quality 工作流。
+~~~sh
+python Scripts/check_text.py
+dotnet tool restore
+python Scripts/check_format.py
+ruff check --config ruff.toml .
+python -m unittest discover -s Scripts -p 'test_*.py'
+~~~
 
-### 配置引擎任务
+修改公共头文件或 API 时，运行以下检查并重新生成参考文档。 [编码规范](CodingStandards.zh-CN.md#公共-api-与-doxygen)
 
-将 `development-engine` 环境配置为接受 PR 合并 ref 及指向确切 SHA 的部署请求。在该环境中配置仅对 `Nelaric/UMFCI` 有读取权限的 `UMFCI_READ_TOKEN`。工作流锁定不可变的 `v1.0.1` 发布版，并为十个 SDK Target 使用该版本的安装器、包索引和 .NET SDK 配置。
+~~~sh
+python Scripts/check_public_docs.py
+python Scripts/check_doxygen_style.py
+~~~
 
-### 为 Fork 请求完整验证
+## Development CI 与发行
 
-审查 GitHub 生成的确切合并提交及该提交中的工作流和构建脚本。使用具有 Maintain 或 Admin 权限的账号登录 GitHub CLI，从受信任的检出目录执行以下命令。
+[Development CI](../.github/workflows/development.yml) 对 PR 候选提交执行包含版权检查的 Code Quality，并构建原生工具。获授权的引擎作业在 Windows 和 Linux x64 上构建并测试 Editor，在 Windows 和 Linux x64、ARM64 上构建并测试 Game。匹配的 Editor 先发布校验过的前置产物，Game 作业再完成。macOS 作业暂停。Development Result 汇总确切候选提交的作业和用例结果。仓库内的 [main 规则集](../.github/rulesets/protect-main.json)要求 Code Quality 和 Development Result。
 
-```text
-python Scripts/CI/approve_development.py <PR 编号> <已审查的合并 SHA>
-```
+维护者将 `development-engine` 环境配置为允许已授权的 PR 合并引用和部署，`UMFCI_READ_TOKEN` 的读权限仅限私有引擎 SDK 发行仓库。对于 fork，先审查确切的合并候选、工作流和构建脚本，再从可信签出中使用已登录且具有 Maintain 或 Admin 权限的 GitHub CLI 请求该 SHA 的验证。候选变更后重新审查。
 
-命令核对已审查的 SHA 与当前 PR head 和 `main`，随后发出运行请求。使用 **Re-run all jobs** 可以重新验证同一候选提交。合并 SHA 变更后，先审查新候选提交再发出请求。
+~~~text
+python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
+~~~
 
-## 仓库检查与文档
+发行时记录已测试的平台、引擎、配置和结果。按照[发行方流程](ModPackaging.zh-CN.md)及[游戏发行验收要求](Architecture.zh-CN.md#未来设计与发行验收)验证暂存游戏和作者套件。
 
-请求审查前执行 [本地检查](CodingStandards/BuildAndReview.zh-CN.md#本地检查)。检查失败时，在对应的 GitHub Actions 任务中查看日志。
+## API 文档
 
-启用 [API Pages](Hosting/README.zh-CN.md) 后，推送至 `main` 会发布生成的 API 文档。 [贡献指南](../CONTRIBUTING.zh-CN.md)
+将锁定版本的 Doxygen 加入 `PATH`，在仓库根目录运行 `python Scripts/run_doxygen.py`，打开 `.tools/api-docs/html/index.html`。默认生成会将文档警告视为错误。[API Pages 工作流](../.github/workflows/pages.yml)使用发布模式，在 `API_PAGES_ENABLED=true` 时由推送至 `main` 或手动运行触发部署。
+
+组织站点 `Nelaric/nelaric.github.io` 管理 `docs.nelaric.com`。本项目使用 GitHub Actions 作为 Pages 来源，沿用组织域名和仓库路径。项目端自定义域名留空。首次搭建组织站点时使用[组织 Pages 模板](../Setup/OrganizationPages/)，将 `docs` 指向 `nelaric.github.io`，域名验证后启用 HTTPS。 [已发布 API 地址](API/README.zh-CN.md)

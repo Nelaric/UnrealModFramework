@@ -2,44 +2,11 @@
 
 English | [简体中文](CONTRIBUTING.zh-CN.md)
 
-# Contributing to UnrealModFramework
+# Contributing
 
-Thank you for helping build UnrealModFramework. Issue reports, design feedback, documentation improvements, and code contributions are welcome in English or Chinese.
+1. Search existing reports and use the issue form for bugs and proposals. Include the expected and actual behavior, reproduction and the relevant UE version, platform and target. For a new capability, describe the game or author workflow and the component that should own it. Documentation corrections and small fixes may go directly to review. [Issues](https://github.com/Nelaric/UnrealModFramework/issues) · [Issue forms](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)
+2. Work in a focused branch. External contributors fork the repository and open a PR from their fork to `main`. Use `<prefix>/<lowercase-kebab-case>` for branches and `<prefix>: <English summary>` or `<prefix>(<scope>): <English summary>` for commits and PR titles. Start the summary with a lowercase English verb. Use a lowercase scope. For example, use branch `docs/clarify-sdk-installation` and title `docs: clarify SDK installation`. The naming check defines the allowed prefixes and the GitHub synchronization-merge exception. [Naming rules](Scripts/check_git_naming.py)
+3. Follow the project and applicable Epic standards. Use the PR template to explain the change, related issue, public contract or release impact, risks and exceptions. Report the checks you ran and the checks you could not run. Keep review focused on the affected capabilities. [Coding standards](Docs/CodingStandards.md) · [Development workflow](Docs/DevelopmentWorkflow.md) · [PR template](.github/pull_request_template.md)
+4. Satisfy the required branch checks and review rules. Resolve review threads, obtain maintainer approval from someone other than the last pusher, and use squash merge. [Main ruleset](.github/rulesets/protect-main.json)
 
-`ModRuntime/` contains the standalone UE plugin. `TestSuite/` contains the development project. When proposing a capability, describe the host-game integration or mod-authoring problem and the intended workflow.
-
-## Before opening an issue
-
-Search [existing issues](https://github.com/Nelaric/UnrealModFramework/issues) and read the [project overview](README.md) and [coding standards](Docs/CodingStandards/). Use the [issue chooser](https://github.com/Nelaric/UnrealModFramework/issues/new/choose) to select the form that fits:
-
-- **Bug report:** Include reproduction steps, expected and actual behavior, and relevant environment details. If Unreal Engine is involved, include its version, operating system, and the affected component and build target, such as Game, Editor, or the independently built authoring plugin.
-- **Capability proposal:** Explain the developer problem and use case, desired behavior, and where the responsibility should live. A public API sketch is helpful but optional.
-- **Documentation issue:** Link the page or section and explain what is unclear, incorrect, or missing.
-
-Blank issues remain available for topics that do not fit these forms. Keep each issue focused on a single problem or proposal, and omit private information from public reports.
-
-## Project scope
-
-The development baseline is Unreal Engine 5.6. The repository contains the standalone `ModRuntime` plugin and the `TestSuite` project, while MDT generates and builds the independent `ModDevelopmentSDKEditor` plugin. See the [project overview](README.md) and [module boundaries](Docs/CodingStandards/Modules.md) for current implementations and planned capabilities.
-
-When proposing a change, identify whether it belongs in the runtime, authoring editor, shared package protocol, export/build tooling, or a host-game SDK. Keep host-game-specific behavior outside reusable framework modules. For a runtime extension change, specify the affected manifest or SDK contract version, target configuration, and host integration point. Describe any impact on public APIs, the native mod ABI, package compatibility, or independent builds when relevant.
-
-## Before opening a pull request
-
-Before contributing code, we recommend opening an issue to discuss whether the change is needed, how it fits the project, and what its scope should be. Reaching agreement early makes the resulting pull request easier to review and more likely to be accepted. Small fixes and documentation corrections can still go directly to a pull request.
-
-If you are not a member of this repository, fork it first, create a branch in your fork, and open a pull request from that branch to `Nelaric/UnrealModFramework:main`.
-
-Keep each pull request focused. Use the [pull request template](.github/pull_request_template.md) to describe the problem, chosen approach, public API or integration impact, and verification steps. Link any related issue or capability proposal, and use a closing keyword only when the pull request fully resolves it. Write `None` for design and compatibility impact on documentation-only changes, for risks or exceptions when none apply, and for reviewer notes when no specific guidance is needed. Otherwise, point reviewers to the files, decisions, questions, or tradeoffs that need attention. When requesting an exception to a project rule, state the rule, affected scope, rationale, and alternatives considered.
-
-All code contributions must follow [Epic Games' Unreal Engine C++ Coding Standard](https://dev.epicgames.com/documentation/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine) and the [project coding standards](Docs/CodingStandards/README.md). The project standards also define text encoding, local checks, and allowed PR title, branch, and commit prefixes (for example, branch `docs/clarify-contribution-guide` and PR title or commit subject `docs: clarify contribution guide`).
-
-Run the checks relevant to your change as described in [Build Scripts, Tooling, and Review](Docs/CodingStandards/BuildAndReview.md). In your pull request, list the checks you ran and note any you could not run.
-
-GitHub Actions checks naming, format, encoding, copyright, configuration, and API documentation, and exercises the native tools against multiple target formats. Authorized engine jobs build the TestSuite Editor and Game targets. [Development and CI workflow](Docs/DevelopmentWorkflow.md)
-
-Pull requests target `main`. Follow the required checks configured for the branch and obtain approval from a maintainer other than the last pusher before merging. Maintainers review correctness, module boundaries, API contracts, performance, security, and compatibility with Unreal Engine 5.6 and later.
-
-## Large files and Git LFS
-
-Before adding large binary dependencies, introducing Git LFS tracking, or changing LFS rules, open an issue to agree on storage, licensing, and upload arrangements with a maintainer. This repository does not configure a Git LFS endpoint, and permission to push to a GitHub fork does not grant access to a separate storage service. Keep generated builds, caches, local agent instructions, credentials, and personal configuration out of commits, and preserve third-party notices in [NOTICE.md](NOTICE.md).
+Keep local configuration, generated files, caches and credentials out of commits. Coordinate storage, access and licensing with a maintainer before adding large binary files or introducing Git LFS tracking. Preserve license text and attribution. [Notices](NOTICE.md)
