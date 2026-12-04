@@ -12,7 +12,7 @@ UnrealModFramework adds explicit mod support to Unreal Engine games. Game develo
 
 ## Requirements and status
 
-The project targets UE 5.6 and uses UE 5.6.1 for development and CI. Use the authoring kit for your game's release and exact Editor build. The desktop release matrix covers Windows, Linux and macOS on x64 and ARM64. Consult the publisher for the verified platform, build configuration and content backend for a specific game. [Release targets and requirements](Docs/ModPackaging.md)
+The project targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring kit for your game's release and exact Editor build. The desktop release matrix covers Windows, Linux and macOS on x64 and ARM64. Consult the publisher for the verified platform, build configuration and content backend for a specific game. [Release targets and requirements](Docs/ModPackaging.md)
 
 ModRuntime is in pre-release development. The plugin descriptor records the current version. [Plugin descriptor](ModRuntime/ModRuntime.uplugin)
 
