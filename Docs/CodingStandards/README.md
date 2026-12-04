@@ -2,4 +2,4 @@
 
 # Coding standards | 编码规范
 
-The current project rules are maintained in the repository. 项目规范见仓库文档。 [English](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/CodingStandards.md) · [简体中文](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/CodingStandards.zh-CN.md)
+The coding rules are part of the framework development guide. 编码规范收录于框架开发指南。 [English](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.md#coding-standards) · [简体中文](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.zh-CN.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)

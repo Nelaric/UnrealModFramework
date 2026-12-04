@@ -11,7 +11,7 @@ body:
     attributes:
       label: Documentation location | 文档位置
       description: Link to a page or name the file and section. If the topic is missing, say where you expected to find it. | 提供页面链接或文件名与章节；如果内容缺失，请说明预期在哪里找到。
-      placeholder: README.md or Docs/CodingStandards/... | README.md 或 Docs/CodingStandards/……
+      placeholder: README.md or Docs/Development.md | README.md 或 Docs/Development.zh-CN.md
     validations:
       required: true
   - type: textarea
