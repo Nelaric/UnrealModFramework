@@ -9,6 +9,7 @@
 #include "Common/Process/ResponseFile.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
@@ -286,11 +287,20 @@ UeHookObjects UeHookActions::ReplaceCompileSources(Json& Actions, const UeHookSo
 		{
 			continue;
 		}
+		const auto WorkingDirectory = Path::PathFromUtf8(ContextDocument::Text(Action, "WorkingDirectory"));
+		const auto SourceFiles = Action.find("PrerequisiteSourceFiles");
+		if (SourceFiles != Action.end() &&
+		    std::none_of(
+		        SourceFiles->begin(), SourceFiles->end(), [&](const Json& File)
+		        { return Sources.contains(Path::ResolvePath(WorkingDirectory, File.get_ref<const std::string&>())); }))
+		{
+			continue;
+		}
 		const auto Compiler = Mod::Tools::PathName::LowercaseName(
 		    Path::PathFromUtf8(ContextDocument::Text(Action, "CommandPath")).stem());
 		CompileInputs Inputs{Sources,
 		                     ResponseDirectory,
-		                     Path::PathFromUtf8(ContextDocument::Text(Action, "WorkingDirectory")),
+		                     WorkingDirectory,
 		                     Compiler == u8"cl" || Compiler == u8"cl-filter" || Compiler == u8"clang-cl",
 		                     {}};
 		auto Arguments = SplitMsvc(ContextDocument::Text(Action, "CommandArguments"));
