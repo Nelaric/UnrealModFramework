@@ -430,7 +430,7 @@ diff --git a/Engine/Source/Programs/UnrealBuildTool/System/PluginBuildAnalysis.c
 new file mode 100644
 --- /dev/null
 +++ b/Engine/Source/Programs/UnrealBuildTool/System/PluginBuildAnalysis.cs
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,111 @@
 +// Copyright (c) 2026 Nelaric Contributors
 +using System;
 +using System.Threading;
@@ -462,13 +462,31 @@ new file mode 100644
 +			MetadataEditorScope.Value = true;
 +			try
 +			{
-+				var Arguments = new CommandLineArguments(new[]
++				var Invocation = new CommandLineArguments(Environment.GetCommandLineArgs()[1..]);
++				var EditorArguments = new List<string>
 +				{
 +					Target, BuildHostPlatform.Current.Platform.ToString(), "Development",
 +					$"-Project={Project}", "-NoEngineChanges", "-NoHotReload", "-MhtBootstrap",
-+				});
++				};
++				if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
++				{
++					foreach (string Option in new[] { "-Compiler=", "-CompilerVersion=", "-VCToolchain=", "-VCToolchainVersion=", "-WindowsSDKVersion=" })
++					{
++						if (Invocation.TryGetValue(Option, out string? Value))
++						{
++							EditorArguments.Add(Option + Value);
++						}
++					}
++					if (Invocation.HasOption("-2022"))
++					{
++						EditorArguments.Add("-2022");
++					}
++				}
++
++				var Arguments = new CommandLineArguments(EditorArguments.ToArray());
 +				var Configuration = new BuildConfiguration();
 +				XmlConfig.ApplyTo(Configuration);
++				Invocation.ApplyTo(Configuration);
 +				Arguments.ApplyTo(Configuration);
 +				List<TargetDescriptor> Targets = TargetDescriptor.ParseCommandLine(Arguments, Configuration, Logger);
 +				using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
