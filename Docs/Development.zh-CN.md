@@ -1,0 +1,136 @@
+﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
+
+[English](Development.md) | 简体中文
+
+# 框架开发指南
+
+构建框架工具和 TestSuite，执行受影响目标的检查，并遵循下列项目规则。框架面向 UE 5.6.1 及更高版本。本地开发与 Development CI 以 UE 5.6.1 为基线。
+
+## 准备环境并构建
+
+使用 Python 3.12 和原生 C++20 工具链。在仓库根目录运行适用于构建机器的 Setup。
+
+| 构建平台 | 工具链 | 命令 |
+| --- | --- | --- |
+| Windows | MSVC 和 Windows SDK | `.\Setup.bat` |
+| Linux | GNU C++ | `sh Setup.sh` |
+| macOS | Xcode 或命令行工具中的 AppleClang | `sh Setup.sh` |
+
+Setup 使用 CMake 3.20 或更高版本。首次下载依赖需要网络。它校验依赖包，准备 libclang 和配套资源头，并在 `ModRuntime/Tools/build/<tool>/` 下构建 Release 版的 ModHeaderTool、ModSourceTool、ModBuildTool 和 ModSDKTool。
+
+在仓库根目录运行 `python Setup/ConfigureTestSuite.py`，将当前发行物安装为 `TestSuite/Plugins/ModRuntime`。修改插件或工具后重新运行。若它报告已有手工安装，先移走该副本再安装仓库发行物。
+
+使用匹配的 UE 安装构建 TestSuite。以下示例使用 Windows x64。
+
+~~~powershell
+$engine = "C:/Program Files/Epic Games/UE_5.6"
+$project = (Resolve-Path "TestSuite/TestSuite.uproject").Path
+$build = Join-Path $engine "Engine/Build/BatchFiles/Build.bat"
+& $build TestSuiteEditor Win64 Development "-Project=$project" -Architecture=x64
+& $build TestSuite Win64 Development "-Project=$project" -Architecture=x64
+~~~
+
+Linux 或 Mac 上运行引擎对应的 `Engine/Build/BatchFiles/Linux/Build.sh` 或 `Engine/Build/BatchFiles/Mac/Build.sh`。传入 `TestSuiteEditor` 或 `TestSuite`、平台、`Development`、`-Project=<TestSuite.uproject 的绝对路径>`，以及 `-Architecture=x64` 或 `-Architecture=arm64`。Linux x64 使用平台 `Linux`，Linux ARM64 使用 `LinuxArm64`，Mac 的两种架构均使用 `Mac`。
+
+## 运行 TestSuite
+
+将 `UMF_SDK` 设置为包含 `Engine/` 的 UE 安装根目录。Windows 也可从工程的引擎关联发现安装。需要非默认原生 Development 组合时，设置 `UMF_UBT_PLATFORM`、`UMF_UBT_ARCHITECTURE` 和 `UMF_CONFIGURATION`。在仓库根目录运行待测目标的入口。
+
+~~~sh
+python TestSuite/RunEditorTest.py
+python TestSuite/RunGameTest.py
+~~~
+
+两个脚本均接受零参数，并准备所选用例的输入。根据报告的用例 ID 和诊断区分断言失败、发现错误或前置条件错误。任一情况都会产生非零退出状态。
+
+### 准备打包后的 Game 夹具
+
+Game 包用例使用匹配的 Cooked Game Stage，以及真实签名的 ModA、ModB 和 ModC 包。`.github/test-mod-release.json` 锁定公开的 `Nelaric/UMFCITestMod` 夹具发行。该发行提供 Windows 和 Linux 的 Development Pak 夹具。以下示例校验锁定清单、目标和摘要，并将 Windows x64 夹具安装到新目录。其他可用目标为 `windows-arm64`、`linux-x64` 和 `linux-arm64`。
+
+~~~text
+python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Path('Scripts/CI').resolve())); from test_mod_release import install_release; install_release(json.loads(Path('.github/test-mod-release.json').read_text(encoding='utf-8')), 'windows-x64', Path('TestSuite/TestMods/Packages/Pak'))"
+~~~
+
+默认夹具根目录为 `TestSuite/TestMods/Packages`。已有不同夹具时，指定新的上级目录安装，并将 `UMF_TEST_PACKAGING_ROOT` 设为该上级目录。在 `Pak/` 下，运行器需要 `Hosts/<UBT 平台>/<架构>/Stage/` 及其同级的 `AssetRegistry.bin`，以及 `PrebuiltMods/` 内的签名包和 `Assets.json`。夹具源码位于 `TestSuite/TestMods/Source/`。生成替代夹具发行时，使用匹配的暂存游戏及发行方的打包格式和签名流程。
+
+### 新增或修改用例
+
+将 Python 入口放在测试模块的 `Common/TestScripts/`、`Editor/TestScripts/` 或 `Game/TestScripts/` 中。`Common` 在两个目标上运行。用例 ID 由模块、分类和相对路径组成。共享 C++ 和 Python 辅助代码放到 TestSuite 的 `Common` 或 `Infrastructure`。断言可观察行为，并按需断言准确的拒绝原因。TestSuite 以外的 Python 单元测试使用 `unittest` 和 `test_*.py`。引入新测试框架需要维护者批准。
+
+## 运行本地检查
+
+从仓库根目录运行与变更相关的命令。格式检查使用 Python 3.12、clang-format 18.1.8、Ruff 0.11.13 和 .NET SDK 10。`dotnet tool restore` 按仓库清单安装 CSharpier 1.3.0。以下两项公共 API 检查无需编译 UE 即可执行。
+
+~~~sh
+python -m pip install clang-format==18.1.8 ruff==0.11.13
+dotnet tool restore
+python Scripts/check_text.py
+python Scripts/check_format.py
+ruff check --config ruff.toml .
+python Scripts/check_public_docs.py
+python Scripts/check_doxygen_style.py
+python -m unittest discover -s Scripts -p 'test_*.py'
+~~~
+
+`check_text.py` 检查编码和换行。`check_format.py` 检查 C++、UE C# 和 Python 的格式。Ruff 检查 Python 导入与代码规则。公共 API 检查校验头文件覆盖范围、消费者区段和 Doxygen 格式。输入变化时按[生成命令](#api-文档)重新生成参考文档。PR 中记录实际执行的检查及结果。
+
+## 编码规范
+
+同时遵守项目规则和 Epic C++ 规范。发现冲突时报告具体条款。项目例外须经维护者批准，并说明原因、范围和替代方案。Epic 要求仍然适用。 [Epic C++ 编码规范](https://dev.epicgames.com/documentation/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine)
+
+### C++ 与模块边界
+
+- 项目自有的非反射接口和类型使用 `Mod::`。反射类型在全局作用域声明，保留 UE 类型前缀。全局名称可使用 `Nelaric` 前缀，`Mod::` 内省略。检查名称冲突。
+- 所有项目自有 `UCLASS` 都显式使用 `MinimalAPI`，包括私有、Editor 和测试类。反射类声明禁止使用类级 `*_API` 宏。仅导出跨模块所需的单个非内联成员。向蓝图开放受支持的操作。
+- 公共头文件可独立包含。实现头文件、具体集成及供应商 SDK 放在私有或可选模块。仅当公共头文件需要时，才在 `.Build.cs` 中公开依赖。Runtime 独立于 Editor 和游戏专属模块，禁止循环依赖。新增模块记录职责、依赖及支持目标。
+- 面向 UE 的接口使用 UE 类型，独立原生扩展使用已发布的 C ABI 类型。优先用类型化常量及窄接口。新增宏须说明理由并符合 Epic 命名规则。C++ 使用 clang-format，UE C# 使用 CSharpier。
+
+### 公共 API、失败与 Doxygen
+
+明确所有权、调用与回调线程、作用域及关闭行为。公共异步操作默认在 Game Thread 回调。提供取消句柄和有界工作，存在相应回调时只执行一次终态回调。说明工作提交后的取消语义。在异步执行和清理期间保障对象生命周期。无效输入、不兼容及 I/O 失败返回稳定的结构化错误。断言保护内部不变量。报告公共 API、包和 ABI 版本变化及可观察的副作用。
+
+消费者入口放在类开头及反射宏之后的首个 `public:` 区段。需要暴露框架集成或 Unreal 生命周期方法时，放入紧随其后的 `public:` 区段，两个区段之间不加其他访问说明符。实现细节设为私有或受保护。框架内部接入约定不授予权限。
+
+公共头文件在版权声明后紧接 Doxygen `@file`。对消费者入口、蓝图入口、类型、值以及消费者或派生类型依赖的声明，在声明处用英文记录。按需说明所有权、线程、生命周期、参数、结果、失败和取消。尾注 `///<` 的内容最长 25 字符，在同一枚举中对齐。前置 `///` 一行最多 75 字符，或用有标签的 `/** ... */` 注释块，每行内容不超过 75 字符。块注释各段以 `@` 标签开头。任一枚举值需要较长注释时，整个枚举统一使用前置注释。
+
+### 运行性能与安全
+
+Tick、网络回调及其他高频路径不能执行阻塞 I/O。为分配、工作量、队列、超时及重试设置上限。仅重试可安全重复的操作，并在支持时向下游传播取消。保留 UE 复制路径，在所有者关闭前停止回调。高频路径例外须记录成本和上限。
+
+Mod 文件、配置和远端数据均视为不受信任。在对应边界校验限额、路径、身份及授权。凭据和个人数据不得进入产物或日志。敏感操作须先授权并留下不含秘密材料的审计记录。项目控制台命令使用 `ng.` 前缀。
+
+### Python
+
+采用四空格缩进及锁定版本的 Ruff 格式化和导入排序。CI 使用 Python 3.12。打包脚本和 `TestSuite/TestMods/Source/AuthorAssets.py` 也以 Python 3.11 为目标。保持已有入口和测试 ID 稳定。
+
+为新增或变更的公共接口标注准确的输入及结果类型。`Any` 仅用于确实任意的值。使用 PEP 257 文档字符串，以清晰英文记录契约。使用显式导入，通配导入或 Ruff 抑制须说明理由，优先使用标准库。命令入口采用模块入口保护下的 `main()`，明确文本编码，使用上下文管理器关闭资源。命令失败时返回非零状态并在标准错误输出诊断。子进程使用参数序列，在确实需要 Shell 语义时才使用 Shell。 [PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/)
+
+### 版权及文件格式
+
+在首个允许注释的位置使用 `Copyright (c) <首次发布日期的年份> Nelaric Contributors`。必要的 shebang 或指令保留在第一行。禁止注释的格式以仓库版权声明记录归属。保留许可证文本及第三方声明。
+
+项目 Markdown、C++ 源码与头文件、UE C# 和根许可证使用 UTF-8 BOM 与 CRLF。C++ 和 UE C# 使用宽度为四的 Tab。Python、JSON、YAML、INI 及工具配置使用无 BOM 的 UTF-8 与 LF。保留文件末尾换行，去掉行尾空白。
+
+## 执行 CI 并验收发行
+
+Development CI 对目标为 `main` 的 PR 候选运行。Code Quality 检查命名、文本、版权、格式、Python、工作流配置及 API 文档。Native Tools 构建并检查 C++ 工具。获授权的引擎作业构建并测试 Windows 和 Linux x64 Editor，以及 Windows 和 Linux x64、ARM64 Game。Game 作业完成前，匹配的 Editor 作业先发布已校验的前置产物。macOS 作业暂停。main 规则集对确切候选要求 **Code Quality** 和 **Development Result**。
+
+配置 `development-engine` 环境以允许已授权的 PR 合并引用与部署。`UMFCI_READ_TOKEN` 仅有私有引擎 SDK 发行的读权限。验证 fork 时先审查确切的合并候选及其工作流和构建脚本。在可信签出中使用已登录且有 Maintain 或 Admin 权限的 GitHub CLI。
+
+~~~text
+python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
+~~~
+
+候选 SHA 变化时重新审查。发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者套件验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
+
+## API 文档
+
+将 Doxygen 1.18.0 加入 `PATH`，从仓库根目录用 Python 3.12 执行下列命令，打开 `.tools/api-docs/html/index.html`。默认生成将 Doxygen 警告视为错误。查阅其他框架版本时，从确切的提交或标签重新生成。
+
+~~~sh
+python Scripts/run_doxygen.py
+~~~
+
+API Pages 使用发布模式（`python Scripts/run_doxygen.py --publish`）。在 `API_PAGES_ENABLED=true` 时，GitHub Actions 可由 `main` 推送或手动运行触发生成和部署。项目使用 GitHub Actions 作为 Pages 来源。组织站点 `Nelaric/nelaric.github.io` 管理 `docs.nelaric.com`，项目通过仓库路径继承域名。项目端自定义域名留空。
+
+首次配置组织站点时，在组织站点仓库的默认分支根目录发布 `Setup/OrganizationPages/` 中的文件。已有站点须保留无关路由。将 `docs` CNAME 记录指向 `nelaric.github.io`，域名验证后启用 HTTPS。框架项目根路径重定向至 `API/`。 [已发布 API](https://docs.nelaric.com/UnrealModFramework/API/)
