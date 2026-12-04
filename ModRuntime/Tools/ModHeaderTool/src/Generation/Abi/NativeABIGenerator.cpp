@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "NativeABIGenerator.h"
 
+#include "Common/Errors/ErrorCodes.h"
 #include "Common/Errors/PublicStatuses.h"
 #include "ModHeaderTool/src/Generation/API.h"
 #include "ModHeaderTool/src/Generation/APIParameter.h"
@@ -237,8 +238,9 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 
 		std::ostringstream Host;
 		Host << NativeCode::Source(Owner + ".modabi.cpp") << "#define " << Macro << "_HOST_BUILD 1\n#include \"" << Game
-		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include \"" << Game
-		     << ".modcalls.h\"\n#include <cstring>\n#include <limits>\n#include <type_traits>\n";
+		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include "
+		        "\"ModSourceFailure.h\"\n#include \""
+		     << Game << ".modcalls.h\"\n#include <cstring>\n#include <limits>\n#include <type_traits>\n";
 		std::set<std::string> Headers;
 		for (const auto& [Name, Type] : Model.Types)
 		{
@@ -355,11 +357,35 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 					     << "Object.GetError()); }\n";
 				}
 			}
+			std::set<std::uint32_t> BusinessCodes;
+			if (API.SourceErrorCodes)
+			{
+				for (const auto& Entry : *API.SourceErrorCodes)
+				{
+					if ((Entry.second >> 28) == static_cast<std::uint32_t>(Tools::ErrorCodes::EErrorDomain::Business))
+					{
+						BusinessCodes.insert(Entry.second);
+					}
+				}
+			}
+			if (!BusinessCodes.empty())
+			{
+				Host << "    static constexpr uint32_t BusinessCodes[] = {";
+				for (const auto Code : BusinessCodes)
+				{
+					Host << Code << "u,";
+				}
+				Host << "};\n    Mod::ExportMetadata::FSourceFailureScope Failure(BusinessCodes);\n";
+			}
 			Host << "    using FMember = " << NativeSignature::Member(API) << ";\n"
 			     << "    constexpr FMember Function = static_cast<FMember>(&" << API.DeclaringType << "::" << API.Name
 			     << ");\n"
 			     << "    " << (API.Return.Kind == APIType::EKind::Void ? "" : "auto Value = ") << "(CastChecked<"
 			     << API.Owner << ">(Object.GetValue())->*Function)(" << NativeSignature::Arguments(API, true) << ");\n";
+			if (!BusinessCodes.empty())
+			{
+				Host << "    if (const auto Error = Failure.GetError()) { return Error; }\n";
+			}
 			if (API.Return.Kind == APIType::EKind::Object)
 			{
 				Host << "    auto Projected = Mod::API::FHostAccess::ProjectObject(Binding.GetValue(), const_cast<"
