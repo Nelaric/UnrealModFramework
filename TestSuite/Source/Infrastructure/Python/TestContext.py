@@ -146,11 +146,12 @@ class TestContext:
             f"-Architecture={self.architecture}",
             "-NoEngineChanges",
             "-WaitMutex",
+            "-NoHotReloadFromIDE",
+            "-NoUBA",
+            "-NoUBALocal",
+            "-MaxParallelActions=4",
         ]
-        if (
-            self.platform in {"Linux", "LinuxArm64"}
-            and not (engine / "Binaries" / self.platform / "dump_syms").is_file()
-        ):
+        if self.platform in {"Linux", "LinuxArm64"}:
             arguments.append("-NoDumpSyms")
         if self.platform == "Win64":
             for name, flag in (
@@ -193,7 +194,6 @@ class TestContext:
         project = self.run_dir / "Host" / self.project.name
         log = self.run_dir / "host-build.log"
         self.stage_host(project.parent)
-        options = ("-NoHotReloadFromIDE", "-NoUBA", "-NoUBALocal", "-MaxParallelActions=4")
         steps = []
         if self.target_type == "Game":
             plan = self.run_dir / "host-actions.json"
@@ -202,7 +202,7 @@ class TestContext:
         with log.open("wb") as stream:
             for step in steps:
                 result = subprocess.run(
-                    self.ubt_command(project, *options, *step),
+                    self.ubt_command(project, *step),
                     cwd=self.engine() / "Source",
                     stdout=stream,
                     stderr=subprocess.STDOUT,
