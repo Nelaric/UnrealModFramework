@@ -38,7 +38,7 @@ public class ExportMetadata : ModuleRules
 	/// <param name="buildNativeTools">Whether to build the native tools in a pre-build step.</param>
 	public static void ConfigureTarget(TargetRules target, bool buildNativeTools = true)
 	{
-		bool bootstrap = HasArgument("-MhtBootstrap");
+		bool bootstrap = IsBootstrap();
 		if (
 			bootstrap
 			&& (target.Type != TargetType.Editor || target.Configuration != UnrealTargetConfiguration.Development)
@@ -47,7 +47,7 @@ public class ExportMetadata : ModuleRules
 			throw new BuildException("-MhtBootstrap requires a Development Editor target.");
 		}
 		target.ProjectDefinitions.Add("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
-		bool deferBindings = bootstrap || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
+		bool deferBindings = bootstrap || IsNativeAnalysis() || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
 		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (deferBindings ? "1" : "0"));
 		const string moduleArgument = "-ModExportModules=";
 		string selected = Environment
@@ -61,6 +61,8 @@ public class ExportMetadata : ModuleRules
 		}
 		if (
 			bootstrap
+			|| IsNativeAnalysis()
+			|| UsesNativeBuildPipeline()
 			|| IsEditorRefresh()
 			|| ContractRoot() != null
 			|| HasArgument("-Mode=GenerateClangDatabase")
@@ -193,7 +195,7 @@ public class ExportMetadata : ModuleRules
 		{
 			runtime.PublicDefinitions.Add(
 				"MOD_API_BOOTSTRAP="
-					+ (HasArgument("-MhtBootstrap") || HasArgument("-UmfDeferLinkedBindings") ? "1" : "0")
+					+ (IsBootstrap() || IsNativeAnalysis() || HasArgument("-UmfDeferLinkedBindings") ? "1" : "0")
 			);
 		}
 	}
@@ -207,7 +209,8 @@ public class ExportMetadata : ModuleRules
 		}
 		AddHostDefinitions(runtime, target);
 		if (
-			HasArgument("-MhtBootstrap")
+			IsBootstrap()
+			|| IsNativeAnalysis()
 			|| IsEditorRefresh()
 			|| HasArgument("-Mode=GenerateClangDatabase")
 			|| (HasArgument("-Mode=JsonExport") && ContractRoot() == null)
@@ -283,6 +286,17 @@ public class ExportMetadata : ModuleRules
 	private static string ContractRoot() => Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
 
 	private static bool IsEditorRefresh() => HasArgument("-UmfRefreshEditor");
+
+	private static bool IsBootstrap() => HasArgument("-MhtBootstrap") || NativeBuildFlag("IsBuildingMetadataEditor");
+
+	private static bool IsNativeAnalysis() => NativeBuildFlag("IsRunning");
+
+	private static bool UsesNativeBuildPipeline() => typeof(TargetRules).Assembly
+		.GetType("UnrealBuildTool.PluginBuildAnalysis") != null
+		&& string.IsNullOrEmpty(Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT"));
+
+	private static bool NativeBuildFlag(string name) => typeof(TargetRules).Assembly
+		.GetType("UnrealBuildTool.PluginBuildAnalysis")?.GetProperty(name)?.GetValue(null) is true;
 
 	private static bool HasArgument(string argument) =>
 		Environment.GetCommandLineArgs().Contains(argument, StringComparer.OrdinalIgnoreCase);

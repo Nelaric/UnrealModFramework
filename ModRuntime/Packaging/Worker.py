@@ -100,25 +100,27 @@ def prepare_node(config, root, name):
         (config["editorTarget"], HOST, CPU, "Development"),
         (config["gameTarget"], platform, arch, mode),
     ):
+        environment = project_build_environment(system, machine)
+        ubt_args = [f"-Architecture={machine}", "-NoEngineChanges", "-NoHotReloadFromIDE"]
+        if system in ("Linux", "LinuxArm64"):
+            ubt_args.append("-NoDumpSyms")
+        if environment is not None:
+            for key, option in (("UMF_MSVC_VERSION", "CompilerVersion"), ("UMF_WINDOWS_SDK_VERSION", "WindowsSDKVersion")):
+                if value := environment.get(key):
+                    ubt_args.append(f"-{option}={value}")
         run(
             [
-                mbt,
-                "build-project-host",
-                "--engine",
-                engine,
-                "--project",
-                build,
-                "--target",
-                target,
-                "--platform",
-                system,
-                "--architecture",
-                machine,
-                "--configuration",
-                configuration,
+                *uat(engine),
+                "BuildTarget",
+                f"-project={build}",
+                f"-target={target}",
+                f"-platform={system}",
+                f"-configuration={configuration}",
+                "-ubtargs=" + " ".join(ubt_args),
+                "-unattended",
             ],
             build.parent,
-            project_build_environment(system, machine),
+            environment,
         )
     link = (
         build.parent

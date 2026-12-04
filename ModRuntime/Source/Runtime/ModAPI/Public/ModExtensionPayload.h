@@ -2,6 +2,8 @@
 /** @file ModExtensionPayload.h */
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "ModAPIObject.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -26,6 +28,13 @@ public:
 	}
 	/// Captures an object weakly for the duration of the World operation.
 	static FPayload FromObject(const UObject* Value);
+	/// Owns the packed inputs and result of a C++ Hook.
+	static FPayload FromNativeCall(TArray<uint8> Value);
+	/// Reads the bytes of a C++ Hook value.
+	TConstArrayView<uint8> GetNativeCall() const
+	{
+		return NativeCall;
+	}
 	/// Reads a copied struct while this payload remains alive.
 	const FInstancedStruct& GetStruct() const
 	{
@@ -56,6 +65,7 @@ private:
 	FInstancedStruct Struct;
 	TWeakObjectPtr<const UObject> Object;
 	TOptional<API::FObjectBinding> View;
+	TArray<uint8> NativeCall;
 };
 
 /// The reflected identity and generated validation for a payload projection.
@@ -73,6 +83,8 @@ struct FPayloadType
 	FName TypeId;
 	/// Calling-table signature of that view.
 	FString Signature;
+	/// Packed arguments and result size for a C++ Hook.
+	int32 NativeCallSize = 0;
 
 	bool IsStruct() const
 	{

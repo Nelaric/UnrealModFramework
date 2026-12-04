@@ -152,6 +152,15 @@ struct FNativeExtension::FCallback
 		{
 			WriteScalar(Out, Value);
 		}
+		else if (Type.NativeCallSize > 0)
+		{
+			const auto Bytes = Value.GetNativeCall();
+			if (Bytes.Num() != Type.NativeCallSize)
+			{
+				return false;
+			}
+			FMemory::Memcpy(Out, Bytes.GetData(), Size);
+		}
 		else if (Type.IsObject())
 		{
 			uint64 Token = 0;
@@ -215,6 +224,11 @@ struct FNativeExtension::FCallback
 		if constexpr (!std::is_same_v<T, FPayload>)
 		{
 			return ReadScalar(In, Out);
+		}
+		else if (Type.NativeCallSize > 0)
+		{
+			Out = FPayload::FromNativeCall(TArray<uint8>(In, Type.NativeCallSize));
+			return true;
 		}
 		else if (Type.IsObject())
 		{
@@ -290,9 +304,12 @@ struct FNativeExtension::FCallback
 	template <class T>
 	EError Invoke(const T& Value, UMF_ExtensionReplyV1& Reply, T& Output, const TNext<T>* NextCall = nullptr) const
 	{
-		alignas(8) uint8 Input[1024];
-		alignas(8) uint8 OutputBytes[1024];
-		FMemory::Memzero(OutputBytes, Size);
+		TArray<uint64, TInlineAllocator<128>> InputStorage, OutputStorage;
+		const int32 Words = static_cast<int32>((uint64(Size) + sizeof(uint64) - 1) / sizeof(uint64));
+		InputStorage.SetNumUninitialized(Words);
+		OutputStorage.SetNumZeroed(Words);
+		auto* Input = reinterpret_cast<uint8*>(InputStorage.GetData());
+		auto* OutputBytes = reinterpret_cast<uint8*>(OutputStorage.GetData());
 		TSharedRef<const uint8> Lifetime = MakeShared<uint8>(0);
 		uint64 ObjectContext = 0;
 		if constexpr (std::is_same_v<T, FPayload>)
@@ -531,6 +548,10 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 		else if (Definition.Payload.IsObject())
 		{
 			Callback->Size = sizeof(uint64);
+		}
+		else if (Definition.Payload.NativeCallSize > 0)
+		{
+			Callback->Size = Definition.Payload.NativeCallSize;
 		}
 		THandlerCalls<T> Calls;
 		if (Handler.Stage == EStage::Event)

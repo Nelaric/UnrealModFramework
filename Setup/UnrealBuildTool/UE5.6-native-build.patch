@@ -1,0 +1,526 @@
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Modes/BuildMode.cs b/Engine/Source/Programs/UnrealBuildTool/Modes/BuildMode.cs
+--- a/Engine/Source/Programs/UnrealBuildTool/Modes/BuildMode.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Modes/BuildMode.cs
+@@ -462,5 +462,6 @@
+ 					TargetMakefile Makefile = Makefiles[Idx];
+ 
+-					QueuedActions[Idx] = Makefile.Actions.ConvertAll(x => new LinkedAction(x, TargetDescriptors[Idx]));
++					QueuedActions[Idx] = Makefile.Actions.ConvertAll(x => new LinkedAction(x, TargetDescriptors[Idx]));
++					CompileActionModifiers.Apply(TargetDescriptor, Makefile, QueuedActions[Idx], Logger);
+ 
+ 					if (TargetDescriptor.SpecificFilesToCompile.Count != 0)
+@@ -853,6 +854,10 @@
+ 					}
+ 
++					for (int Index = 0; Index < Makefiles.Length; Index++)
++					{
++						CompileActionModifiers.FinalizeTarget(TargetDescriptors[Index], Makefiles[Index], Logger);
++					}
+ 					// Run the deployment steps
+ 					using ITimelineEvent DeployTimer = Timeline.ScopeEvent("Deploying targets");
+ 					foreach (TargetMakefile Makefile in Makefiles)
+ 					{
+@@ -1088,19 +1093,22 @@
+ 
+ 			// If we have a makefile, execute the pre-build steps and check it's still valid
+-			bool bHasRunPreBuildScripts = false;
+-			if (Makefile != null)
+-			{
+-				// Execute the scripts.
+-				Utils.ExecuteCustomBuildSteps(Makefile.PreBuildScripts, Logger);
+-
+-				// Don't run the pre-build steps again, even if we invalidate the makefile.
+-				bHasRunPreBuildScripts = true;
+-
+-				// Check that the makefile is still valid
+-				string? Reason;
+-				if (!TargetMakefile.IsValidForSourceFiles(Makefile, TargetDescriptor.ProjectFile, TargetDescriptor.Platform, WorkingSet, Logger, out Reason))
+-				{
+-					Logger.LogInformation("Invalidating makefile for {TargetDescriptorName} ({Reason})", TargetDescriptor.Name, Reason);
+-					Makefile = null;
++			bool bHasRunPreBuildScripts = false;
++			bool bPreparedNativeTarget = false;
++			if (Makefile != null)
++			{
++				// Execute the scripts.
++				CompileActionModifiers.RunPreBuildScripts(TargetDescriptor, Makefile.EnabledUhtPlugins, Makefile.PreBuildScripts, Logger);
++				bool NativeInputsChanged = CompileActionModifiers.Prepare(TargetDescriptor, Makefile.EnabledUhtPlugins, Logger);
++				bPreparedNativeTarget = true;
++
++				// Don't run the pre-build steps again, even if we invalidate the makefile.
++				bHasRunPreBuildScripts = true;
++
++				// Check that the makefile is still valid
++				string? Reason = "native metadata inputs were rebuilt";
++				if (NativeInputsChanged || !TargetMakefile.IsValidForSourceFiles(Makefile, TargetDescriptor.ProjectFile, TargetDescriptor.Platform, WorkingSet, Logger, out Reason))
++				{
++					Logger.LogInformation("Invalidating makefile for {TargetDescriptorName} ({Reason})", TargetDescriptor.Name, Reason);
++					Makefile = null;
+ 				}
+ 			}
+@@ -1119,11 +1127,16 @@
+ 				FileReference[] PreBuildScripts = Target.CreatePreBuildScripts();
+ 
+-				// Execute the pre-build scripts
+-				if (!bHasRunPreBuildScripts)
+-				{
+-					Utils.ExecuteCustomBuildSteps(PreBuildScripts, Logger);
+-					bHasRunPreBuildScripts = true;
+-				}
+-
++				// Execute the pre-build scripts
++				if (!bHasRunPreBuildScripts)
++				{
++					CompileActionModifiers.RunPreBuildScripts(TargetDescriptor, Target.EnabledUhtPlugins, PreBuildScripts, Logger);
++					bHasRunPreBuildScripts = true;
++				}
++
++				if (!bPreparedNativeTarget)
++				{
++					CompileActionModifiers.Prepare(TargetDescriptor, Target.EnabledUhtPlugins, Logger);
++				}
++
+ 				// Build the target
+ 				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Build()").StartActive())
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs b/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs
+--- a/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs
+@@ -3903,6 +3903,23 @@
+ 
+ 			// Setup the target's plugins
+ 			SetupPlugins(Logger);
+ 
++			PluginModuleChanges = CompileActionModifiers.DiscoverModules(ProjectFile, EnabledUhtPlugins, Logger);
++			foreach (UEBuildModule Module in Modules.Values)
++			{
++				if (!PluginModuleChanges.TryGetValue(Module.Name, out var Changes))
++				{
++					continue;
++				}
++				foreach (var Change in Changes)
++				{
++					Change.Apply(Module.Rules);
++					if (Change.AddModuleIncludePath)
++					{
++						Module.PrivateIncludePaths.Add(Module.ModuleDirectory);
++					}
++				}
++			}
++
+ 			// Add the plugin binaries to the build
+ 			foreach (UEBuildPlugin Plugin in BuildPlugins!)
+@@ -6020,10 +6037,20 @@
++		private Dictionary<string, List<CompileActionModifiers.ModuleRulesChange>> PluginModuleChanges = new(StringComparer.OrdinalIgnoreCase);
++
+ 		/// <summary>
+ 		/// Create a rules object for the given module, and set any default values for this target
+ 		/// </summary>
+ 		private ModuleRules CreateModuleRulesAndSetDefaults(string ModuleName, string ReferenceChain, ILogger Logger)
+ 		{
+ 			// Create the rules from the assembly
+ 			ModuleRules RulesObject = RulesAssembly.CreateModuleRules(ModuleName, Rules, ReferenceChain, Logger);
++			if (PluginModuleChanges.TryGetValue(ModuleName, out var Changes))
++			{
++				foreach (var Change in Changes)
++				{
++					Change.Apply(RulesObject);
++				}
++			}
++
+ 
+ 			// Set whether the module requires an IMPLEMENT_MODULE macro
+ 			if (!RulesObject.bRequiresImplementModule.HasValue)
+diff --git a/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs b/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs
+new file mode 100644
+--- /dev/null
++++ b/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs
+@@ -0,0 +1,291 @@
++// Copyright (c) 2026 Nelaric Contributors
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using System.Text.Json;
++using EpicGames.Core;
++using Microsoft.Extensions.Logging;
++using UnrealBuildBase;
++
++namespace UnrealBuildTool
++{
++	/// <summary>Lets enabled build plugins supply generated compiler inputs.</summary>
++	internal static class CompileActionModifiers
++	{
++		private const string PrepareMetadata = "UnrealBuildTool.TargetPreparer";
++
++
++		internal sealed record ModuleRulesChange(string[] PublicDependencies, string[] PrivateDependencies,
++			bool AddModuleIncludePath, bool DisableUnity)
++		{
++			internal void Apply(ModuleRules Rules)
++			{
++				foreach (string Dependency in PublicDependencies)
++				{
++					Rules.PrivateDependencyModuleNames.Remove(Dependency);
++					if (!Rules.PublicDependencyModuleNames.Contains(Dependency))
++					{
++						Rules.PublicDependencyModuleNames.Add(Dependency);
++					}
++				}
++				foreach (string Dependency in PrivateDependencies)
++				{
++					if (!Rules.PublicDependencyModuleNames.Contains(Dependency)
++						&& !Rules.PrivateDependencyModuleNames.Contains(Dependency))
++					{
++						Rules.PrivateDependencyModuleNames.Add(Dependency);
++					}
++				}
++				if (AddModuleIncludePath && !Rules.PrivateIncludePaths.Contains(Rules.ModuleDirectory))
++				{
++					Rules.PrivateIncludePaths.Add(Rules.ModuleDirectory);
++				}
++				Rules.bUseUnity &= !DisableUnity;
++			}
++		}
++
++		internal static Dictionary<string, List<ModuleRulesChange>> DiscoverModules(FileReference? Project,
++			IEnumerable<FileReference>? Plugins, ILogger Logger)
++		{
++			var Modules = new Dictionary<string, List<ModuleRulesChange>>(StringComparer.OrdinalIgnoreCase);
++			if (Project == null)
++			{
++				return Modules;
++			}
++			var Discoverers = FindCallbacks<Func<string, ILogger, string>>(Plugins, "UnrealBuildTool.ModuleRulesModifier", "Discover");
++			foreach (var Discover in Discoverers)
++			{
++				using JsonDocument Response = JsonDocument.Parse(Discover(Project.FullName, Logger));
++				foreach (JsonElement Entry in Response.RootElement.EnumerateArray())
++				{
++					string Name = Entry.GetProperty("name").GetString()!;
++					if (!Modules.TryGetValue(Name, out List<ModuleRulesChange>? Changes))
++					{
++						Modules.Add(Name, Changes = new());
++					}
++					Changes.Add(new ModuleRulesChange(
++						Entry.GetProperty("publicDependencies").Deserialize<string[]>()!,
++						Entry.GetProperty("privateDependencies").Deserialize<string[]>()!,
++						Entry.GetProperty("addModuleIncludePath").GetBoolean(),
++						Entry.GetProperty("disableUnity").GetBoolean()));
++				}
++			}
++			return Modules;
++		}
++
++		private static List<T> FindCallbacks<T>(IEnumerable<FileReference>? Plugins, string Key, string Method) where T : Delegate
++		{
++			var Callbacks = new List<T>();
++			foreach (FileReference Plugin in Plugins ?? Array.Empty<FileReference>())
++			{
++				Assembly Assembly = System.Reflection.Assembly.LoadFile(Plugin.FullName);
++				foreach (AssemblyMetadataAttribute Metadata in Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
++				{
++					if (Metadata.Key != Key || Metadata.Value == null)
++					{
++						continue;
++					}
++					Type Modifier = Assembly.GetType(Metadata.Value, throwOnError: true)!;
++					MethodInfo Callback = Modifier.GetMethod(Method, BindingFlags.Public | BindingFlags.Static)
++						?? throw new BuildException("Missing UBT callback {0}.{1} in {2}.", Metadata.Value, Method, Plugin);
++					Callbacks.Add(Callback.CreateDelegate<T>());
++				}
++			}
++			return Callbacks;
++		}
++
++		internal static void RunPreBuildScripts(TargetDescriptor Target, IEnumerable<FileReference>? Plugins,
++			FileReference[] Scripts, ILogger Logger)
++		{
++			string? PreviousProject = Environment.GetEnvironmentVariable("UMF_UE_NATIVE_BUILD");
++			try
++			{
++				if (Target.ProjectFile != null && FindCallbacks<Func<string, ILogger, bool>>(Plugins, PrepareMetadata, "Prepare").Count > 0)
++				{
++					Environment.SetEnvironmentVariable("UMF_UE_NATIVE_BUILD", Target.ProjectFile.FullName);
++				}
++				Utils.ExecuteCustomBuildSteps(Scripts, Logger);
++			}
++			finally
++			{
++				Environment.SetEnvironmentVariable("UMF_UE_NATIVE_BUILD", PreviousProject);
++			}
++		}
++
++		internal static bool Prepare(TargetDescriptor Target, IEnumerable<FileReference>? Plugins, ILogger Logger)
++		{
++			if (Target.ProjectFile == null || PluginBuildAnalysis.IsRunning)
++			{
++				return false;
++			}
++			var Preparers = FindCallbacks<Func<string, ILogger, bool>>(Plugins, PrepareMetadata, "Prepare");
++			if (Preparers.Count == 0)
++			{
++				return false;
++			}
++
++			string Request = Path.GetTempFileName();
++			try
++			{
++				File.WriteAllBytes(Request, JsonSerializer.SerializeToUtf8Bytes(new
++				{
++					project = Target.ProjectFile.FullName,
++					engine = Unreal.EngineDirectory.FullName,
++					target = new
++					{
++						name = Target.Name,
++						platform = Target.Platform.ToString(),
++						configuration = Target.Configuration.ToString(),
++						architecture = Target.Architectures.ToString(),
++					},
++				}));
++				bool InputsChanged = false;
++				foreach (var Prepare in Preparers)
++				{
++					InputsChanged |= Prepare(Request, Logger);
++				}
++				return InputsChanged;
++			}
++			finally
++			{
++				File.Delete(Request);
++			}
++		}
++
++		internal static void FinalizeTarget(TargetDescriptor Target, TargetMakefile Makefile, ILogger Logger)
++		{
++			if (Target.ProjectFile == null || PluginBuildAnalysis.IsRunning || Target.SpecificFilesToCompile.Count != 0
++				|| Target.OnlyModuleNames.Count != 0 || Target.HotReloadMode == HotReloadMode.LiveCoding
++				|| !FileReference.Exists(Makefile.ReceiptFile))
++			{
++				return;
++			}
++			var Finalizers = FindCallbacks<System.Action<string, ILogger>>(Makefile.EnabledUhtPlugins,
++				"UnrealBuildTool.TargetFinalizer", "FinalizeTarget");
++			if (Finalizers.Count == 0)
++			{
++				return;
++			}
++
++			string Request = Path.GetTempFileName();
++			try
++			{
++				File.WriteAllBytes(Request, JsonSerializer.SerializeToUtf8Bytes(new
++				{
++					project = Target.ProjectFile.FullName,
++					receipt = Makefile.ReceiptFile.FullName,
++					target = new
++					{
++						name = Target.Name,
++						platform = Target.Platform.ToString(),
++						configuration = Target.Configuration.ToString(),
++						architecture = Target.Architectures.ToString(),
++					},
++				}));
++				foreach (var Complete in Finalizers)
++				{
++					Complete(Request, Logger);
++				}
++			}
++			finally
++			{
++				File.Delete(Request);
++			}
++		}
++
++		internal static void Apply(TargetDescriptor Target, TargetMakefile Makefile, List<LinkedAction> Actions, ILogger Logger)
++		{
++			if (Target.ProjectFile == null || Makefile.EnabledUhtPlugins == null)
++			{
++				return;
++			}
++
++			var Modifiers = FindCallbacks<System.Action<string, ILogger>>(Makefile.EnabledUhtPlugins,
++				"UnrealBuildTool.CompileActionModifier", "Rewrite");
++			if (Modifiers.Count == 0 || PluginBuildAnalysis.IsRunning)
++			{
++				return;
++			}
++
++			var CompileActions = Actions.Select((Action, Id) => (Action, Id))
++				.Where(Entry => Entry.Action.ActionType == ActionType.Compile)
++				.ToDictionary(Entry => Entry.Id, Entry => Entry.Action);
++			if (CompileActions.Count == 0)
++			{
++				return;
++			}
++
++			string Request = Path.Combine(Makefile.ProjectIntermediateDirectory.FullName, $"CompileActions-{Guid.NewGuid():N}.json");
++			try
++			{
++				Directory.CreateDirectory(Makefile.ProjectIntermediateDirectory.FullName);
++				File.WriteAllBytes(Request, JsonSerializer.SerializeToUtf8Bytes(new
++				{
++					format = "UnrealBuildTool.CompileActions",
++					schemaVersion = 1,
++					Target = new
++					{
++						Project = Target.ProjectFile.FullName,
++						Target.Name,
++						Platform = Target.Platform.ToString(),
++						Configuration = Target.Configuration.ToString(),
++						Architecture = Target.Architectures.ToString(),
++					},
++					Actions = CompileActions.Select(Entry => new
++					{
++						Id = Entry.Key,
++						Type = Entry.Value.ActionType.ToString(),
++						CommandPath = Entry.Value.CommandPath.FullName,
++						Entry.Value.CommandArguments,
++						Entry.Value.CommandVersion,
++						WorkingDirectory = Entry.Value.WorkingDirectory.FullName,
++						ProducedItems = Entry.Value.ProducedItems.Select(Item => Item.FullName),
++					}),
++				}));
++				foreach (var Modify in Modifiers)
++				{
++					Modify(Request, Logger);
++				}
++
++				using JsonDocument Result = JsonDocument.Parse(File.ReadAllBytes(Request));
++				var Seen = new HashSet<int>();
++				foreach (JsonElement Entry in Result.RootElement.GetProperty("Actions").EnumerateArray())
++				{
++					int Id = Entry.GetProperty("Id").GetInt32();
++					if (!Seen.Add(Id) || !CompileActions.TryGetValue(Id, out LinkedAction? Original))
++					{
++						throw new BuildException("Unexpected compile action {0} returned by a UBT plugin.", Id);
++					}
++					string CommandArguments = Entry.GetProperty("CommandArguments").GetString()!;
++					string CommandVersion = Entry.GetProperty("CommandVersion").GetString()!;
++					if (CommandArguments == Original.CommandArguments && CommandVersion == Original.CommandVersion)
++					{
++						continue;
++					}
++
++					Original.Inner = new Action(Original.Inner)
++					{
++						CommandArguments = CommandArguments,
++						CommandVersion = CommandVersion,
++						ArtifactMode = ArtifactMode.None,
++						bCanExecuteRemotely = false,
++						bCanExecuteRemotelyWithSNDBS = false,
++						bCanExecuteRemotelyWithXGE = false,
++						bCanExecuteInUBA = false,
++						bCanExecuteInUBACrossArchitecture = false,
++					};
++				}
++				if (Seen.Count != CompileActions.Count)
++				{
++					throw new BuildException("A UBT plugin omitted compile actions from its result.");
++				}
++			}
++			finally
++			{
++				File.Delete(Request);
++			}
++		}
++	}
++}
+diff --git a/Engine/Source/Programs/UnrealBuildTool/System/PluginBuildAnalysis.cs b/Engine/Source/Programs/UnrealBuildTool/System/PluginBuildAnalysis.cs
+new file mode 100644
+--- /dev/null
++++ b/Engine/Source/Programs/UnrealBuildTool/System/PluginBuildAnalysis.cs
+@@ -0,0 +1,93 @@
++// Copyright (c) 2026 Nelaric Contributors
++using System;
++using System.Threading;
++using System.Collections.Generic;
++using EpicGames.Core;
++using Microsoft.Extensions.Logging;
++
++namespace UnrealBuildTool
++{
++	/// <summary>Collects UE build information for code generators inside the current UBT process.</summary>
++	public static class PluginBuildAnalysis
++	{
++		private static readonly AsyncLocal<bool> AnalysisScope = new();
++		private static readonly AsyncLocal<bool> MetadataEditorScope = new();
++
++		/// <summary>Indicates that a code generation request is collecting analysis inputs.</summary>
++		public static bool IsRunning => AnalysisScope.Value || MetadataEditorScope.Value;
++
++		/// <summary>Indicates that the current target supplies native reflection for metadata extraction.</summary>
++		public static bool IsBuildingMetadataEditor => MetadataEditorScope.Value;
++
++		/// <summary>Builds the native Development Editor needed for metadata extraction.</summary>
++		public static void BuildMetadataEditor(string Project, string Target, ILogger Logger)
++		{
++			if (IsRunning)
++			{
++				throw new BuildException("A build plugin requested nested metadata preparation.");
++			}
++			MetadataEditorScope.Value = true;
++			try
++			{
++				var Arguments = new CommandLineArguments(new[]
++				{
++					Target, BuildHostPlatform.Current.Platform.ToString(), "Development",
++					$"-Project={Project}", "-NoEngineChanges", "-NoHotReload", "-MhtBootstrap",
++				});
++				var Configuration = new BuildConfiguration();
++				XmlConfig.ApplyTo(Configuration);
++				Arguments.ApplyTo(Configuration);
++				List<TargetDescriptor> Targets = TargetDescriptor.ParseCommandLine(Arguments, Configuration, Logger);
++				using ISourceFileWorkingSet WorkingSet = new EmptySourceFileWorkingSet();
++				BuildMode.BuildAsync(Targets, Configuration, WorkingSet, BuildOptions.NoEngineChanges, null, Logger)
++					.GetAwaiter().GetResult();
++			}
++			finally
++			{
++				MetadataEditorScope.Value = false;
++			}
++		}
++
++		/// <summary>Evaluates a built-in UBT analysis mode for the current build.</summary>
++		public static void Run(string[] Arguments, ILogger Logger)
++		{
++			if (IsRunning)
++			{
++				throw new BuildException("A build plugin requested nested UBT analysis.");
++			}
++			ToolMode Mode;
++			if (Array.Exists(Arguments, Argument => Argument.Equals("-Mode=GenerateClangDatabase", StringComparison.OrdinalIgnoreCase)))
++			{
++				Mode = new GenerateClangDatabase();
++			}
++			else if (Array.Exists(Arguments, Argument => Argument.Equals("-Mode=JsonExport", StringComparison.OrdinalIgnoreCase)))
++			{
++				Mode = new JsonExportMode();
++			}
++			else if (Array.Exists(Arguments, Argument => Argument.Equals("-Mode=QueryTargets", StringComparison.OrdinalIgnoreCase)))
++			{
++				Mode = new QueryTargetsMode();
++			}
++			else
++			{
++				throw new BuildException("The requested UBT mode does not provide build analysis.");
++			}
++
++			bool OldIncludePathSetting = UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath;
++			AnalysisScope.Value = true;
++			try
++			{
++				int Result = Mode.ExecuteAsync(new CommandLineArguments(Arguments), Logger).GetAwaiter().GetResult();
++				if (Result != 0)
++				{
++					throw new BuildException("UBT build analysis failed with exit code {0}.", Result);
++				}
++			}
++			finally
++			{
++				UEBuildModuleCPP.bForceAddGeneratedCodeIncludePath = OldIncludePathSetting;
++				AnalysisScope.Value = false;
++			}
++		}
++	}
++}

@@ -32,7 +32,7 @@ internal static class ModRuntimeExporter
 		{
 			return;
 		}
-		bool preparing = Environment
+		bool preparing = NativeBuildAnalysis.IsRunning || Environment
 			.GetCommandLineArgs()
 			.Any(arg =>
 				arg.Equals("-MhtBootstrap", StringComparison.OrdinalIgnoreCase)
@@ -89,11 +89,16 @@ internal static class ModRuntimeExporter
 		{
 			throw new UhtException("ModRuntime MHT: UBT must report one host build variant.");
 		}
+		string targetVariant = Path.Combine(targetName, platform, configuration, architecture);
+		string variantDirectory = Path.Combine(mht, "HostTargets", targetVariant);
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
+		string nativeMetadata = Path.Combine(variantDirectory, "Metadata");
+		if (metadata == null && NativeBuildAnalysis.IsAvailable && File.Exists(Path.Combine(nativeMetadata, "bundle.sha256")))
+		{
+			metadata = nativeMetadata;
+		}
 		if (metadata == null)
 		{
-			// The plugin's UBT pre-build step rejects unmanaged builds with exports.
-			// An ordinary template can compile and start the Editor before declaring any.
 			return;
 		}
 		if (factory.Session.FailIfGeneratedCodeChanges)
@@ -120,9 +125,7 @@ internal static class ModRuntimeExporter
 				AddDependency(factory, header);
 			}
 		}
-		string targetVariant = Path.Combine(targetName, platform, configuration, architecture);
 		string output = Path.Combine(mht, "Generated", targetVariant);
-		string variantDirectory = Path.Combine(mht, "HostTargets", targetVariant);
 		Directory.CreateDirectory(variantDirectory);
 		using FileStream pipeline = new(
 			Path.Combine(variantDirectory, ".pipeline.lock"),
@@ -400,7 +403,7 @@ internal static class ModRuntimeExporter
 		}
 	}
 
-	private static string FindPluginRoot(string moduleDirectory)
+	internal static string FindPluginRoot(string moduleDirectory)
 	{
 		for (DirectoryInfo? directory = new(moduleDirectory); directory != null; directory = directory.Parent)
 		{

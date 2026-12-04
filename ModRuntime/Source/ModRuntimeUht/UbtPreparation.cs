@@ -287,19 +287,7 @@ internal static class UbtPreparation
 		DirectoryInfo work = Directory.CreateTempSubdirectory("umf-mht-");
 		try
 		{
-			string ubt = Path.Combine(engine, "Binaries", "DotNET", "UnrealBuildTool", "UnrealBuildTool.dll");
-			string launcher = Path.ChangeExtension(ubt, OperatingSystem.IsWindows() ? ".exe" : null);
-			List<string> arguments = new();
-			if (
-				Environment.ProcessPath is string process
-				&& Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-			)
-			{
-				launcher = process;
-				arguments.Add(ubt);
-			}
-			arguments.AddRange(targetArguments);
-			// The outer UBT owns the engine mutex while waiting for this child.
+			List<string> arguments = new(targetArguments);
 			arguments.AddRange(
 				new[]
 				{
@@ -318,6 +306,25 @@ internal static class UbtPreparation
 						? $"-OutputFile={Path.Combine(work.FullName, "target.json")}"
 						: $"-OutputDir={work.FullName}"
 				);
+			}
+			string output = Path.Combine(
+				work.FullName,
+				targetArguments.Contains("-Mode=JsonExport") ? "target.json" : "compile_commands.json"
+			);
+			if (NativeBuildAnalysis.TryRun(arguments.ToArray(), logger))
+			{
+				readDatabase?.Invoke(output);
+				return;
+			}
+			string ubt = Path.Combine(engine, "Binaries", "DotNET", "UnrealBuildTool", "UnrealBuildTool.dll");
+			string launcher = Path.ChangeExtension(ubt, OperatingSystem.IsWindows() ? ".exe" : null);
+			if (
+				Environment.ProcessPath is string process
+				&& Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+			)
+			{
+				launcher = process;
+				arguments.Insert(0, ubt);
 			}
 			Dictionary<string, string> environment = new(StringComparer.OrdinalIgnoreCase);
 			foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
@@ -339,12 +346,7 @@ internal static class UbtPreparation
 				description,
 				environment: environment
 			);
-			readDatabase?.Invoke(
-				Path.Combine(
-					work.FullName,
-					targetArguments.Contains("-Mode=JsonExport") ? "target.json" : "compile_commands.json"
-				)
-			);
+			readDatabase?.Invoke(output);
 		}
 		finally
 		{

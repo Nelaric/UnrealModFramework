@@ -4,6 +4,7 @@
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/PathName.h"
+#include "Common/Hash/Hash.h"
 #include "Common/Process/ProcessArguments.h"
 #include "Common/Process/ResponseFile.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
@@ -170,7 +171,6 @@ struct CompileInputs
 {
 	const UeHookSources& Sources;
 	const fs::path& Stage;
-	std::size_t& NextResponse;
 	fs::path WorkingDirectory;
 	bool bMsvc;
 	std::vector<fs::path> Matches;
@@ -192,8 +192,13 @@ struct CompileInputs
 				Replace(Tokens, Depth + 1);
 				if (Matches.size() != Before)
 				{
-					const auto Copy = Stage / (std::to_string(NextResponse++) + ".rsp");
-					ResponseFile::WriteResponseFile(Copy, Tokens, bMsvc ? "msvc" : "gnu");
+					const auto Format = bMsvc ? "msvc" : "gnu";
+					const auto Key = Hash::HashBytes(Json{Format, Tokens}.dump());
+					const auto Copy = Stage / (Key + ".rsp");
+					if (!fs::is_regular_file(Path::FileSystemPath(Copy)))
+					{
+						ResponseFile::WriteResponseFile(Copy, Tokens, Format);
+					}
 					Argument = "@" + Path::PathToUtf8(Copy);
 				}
 				continue;
@@ -264,12 +269,17 @@ UeHookObjects UeHookActions::Prepare(Json& Graph, const UeHookSources& Sources, 
 {
 	auto& Actions = Graph.at("Actions");
 	RestoreDependencies(Actions);
+	return ReplaceCompileSources(Actions, Sources, Stage);
+}
+
+UeHookObjects UeHookActions::ReplaceCompileSources(Json& Actions, const UeHookSources& Sources,
+                                                  const fs::path& ResponseDirectory)
+{
 	UeHookObjects Objects;
 	if (Sources.empty())
 	{
 		return Objects;
 	}
-	std::size_t NextResponse = 0;
 	for (auto& Action : Actions)
 	{
 		if (ContextDocument::Text(Action, "Type") != "Compile")
@@ -279,8 +289,7 @@ UeHookObjects UeHookActions::Prepare(Json& Graph, const UeHookSources& Sources, 
 		const auto Compiler = Mod::Tools::PathName::LowercaseName(
 		    Path::PathFromUtf8(ContextDocument::Text(Action, "CommandPath")).stem());
 		CompileInputs Inputs{Sources,
-		                     Stage,
-		                     NextResponse,
+		                     ResponseDirectory,
 		                     Path::PathFromUtf8(ContextDocument::Text(Action, "WorkingDirectory")),
 		                     Compiler == u8"cl" || Compiler == u8"cl-filter" || Compiler == u8"clang-cl",
 		                     {}};

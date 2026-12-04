@@ -37,6 +37,8 @@ public:
 	/// Runs UHT and MHT without compiling or linking the host target.
 	static void GenerateContract(const UeHookTarget& Target, const fs::path& Root);
 	static fs::path MetadataInputs(const UeHookTarget& Target);
+	/// Supplies replacement compile inputs to an already running UBT build.
+	static void RewriteNativeCompileActions(const fs::path& Actions);
 	static void ExportGameActions(const UeHookTarget& Target, const fs::path& Actions, bool bPrepare);
 	static void ExecuteGameActions(const UeHookTarget& Target, const fs::path& Actions);
 	/// Verifies the compiled image owning a Runtime module against the target receipt.

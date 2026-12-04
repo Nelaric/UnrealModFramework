@@ -18,7 +18,7 @@
 
 Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源头。首次下载依赖需要网络。Release 工具位于 `ModRuntime/Tools/build/<tool>/`。导出命令将可分发插件写入 `ModRuntime/Intermediate/Dist/ModRuntime/`。
 
-将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前先构建。若工程已声明导出，使用[宿主构建命令](#构建宿主)。 安装后的原生工具位于插件的 `Tools/build/<tool>/`。执行下文示例时使用工具的完整路径，或将对应目录加入 `PATH`。
+将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
 
 ## 开放能力并接入玩法
 
@@ -59,14 +59,9 @@ API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
 ## 构建宿主
 
-含导出的 Editor 或 Game 目标使用 ModBuildTool（MBT）构建。每次调用只构建一个平台、配置和架构。构建机器须具有匹配的完整 UE 构建环境和目标 SDK。`--engine` 指向 UE 安装，`--project` 指向 `.uproject`，`--target` 使用游戏的 UE 目标名。
+使用集成了 UBT 扩展的 UE，从 IDE 构建 Editor 或 Game 目标。UBT 在同一次构建中准备元数据、编译生成的 Hook 源文件，并在支持的目标上校验宿主链接。引擎维护者可在 UE 5.6 源码树中集成该扩展。 [UBT 扩展补丁](../Setup/UnrealBuildTool/UE5.6-native-build.patch)
 
-~~~text
-ModBuildTool build-project-host --engine "C:/UE_5.6/Engine" --project "D:/Game/MyGame.uproject" --target MyGameEditor --platform Win64 --configuration Development --architecture x64
-ModBuildTool build-project-host --engine "C:/UE_5.6/Engine" --project "D:/Game/MyGame.uproject" --target MyGame --platform Win64 --configuration Development --architecture x64
-~~~
-
-直接用 UBT、IDE 或 Live Coding 构建含导出的工程可能提示需要 MBT。使用新导出前更新 Editor。MBT 在支持的目标上校验生成宿主的链接。独立宿主归档接受匹配的 x64 或 ARM64 COFF、ELF 和薄 Mach-O 编译输入。该路径不支持 LTO、预编译头、Unity Build、C++ Modules 和 Header Units。
+C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 
 UHT 调用 ModHeaderTool（MHT）校验活动 C++ 和已保存蓝图的导出，调用 ModSourceTool（MST）检查源级失败并准备 C++ Hook 源码。在诊断指出的声明或返回位置修正错误。发行物自动定位两项工具和 libclang。替换本地工具可设置 `UMF_MHT_EXECUTABLE` 或 `UMF_MOD_SOURCE_TOOL_EXECUTABLE`。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
 

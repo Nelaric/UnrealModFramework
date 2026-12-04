@@ -29,9 +29,8 @@ namespace
 {
 constexpr std::string_view RuleMarker = "// UMF automatic export integration";
 constexpr std::string_view Diagnostic =
-    "This project uses ModRuntime host exports. Build the host with ModBuildTool build-project-host. "
-    "Direct UBT, Live Coding and UAT compilation "
-    "cannot verify host bindings and replace Hook compile actions.";
+	"This project uses ModRuntime host exports. The active UE build needs the ModRuntime UBT integration "
+	"to generate host bindings and replace Hook compile inputs.";
 
 struct RuleEdit
 {
@@ -233,10 +232,17 @@ bool UeHostRules::RequiresManagedBuild(const fs::path& Project)
 void UeHostRules::Guard(const fs::path& Project)
 {
 	const auto Environment = ProcessEnvironment::CaptureEnvironment();
-	if (const auto Driver = Environment.find("UMF_MBT_ACTION_EXPORT");
-	    Driver != Environment.end() && Driver->second == Path::PathToUtf8(Project))
+	for (const auto* DriverName : {"UMF_MBT_ACTION_EXPORT", "UMF_UE_NATIVE_BUILD"})
 	{
-		return;
+		if (const auto Driver = Environment.find(DriverName); Driver != Environment.end())
+		{
+			std::error_code Error;
+			if (fs::equivalent(Path::FileSystemPath(Project),
+			                   Path::FileSystemPath(Path::PathFromUtf8(Driver->second)), Error))
+			{
+				return;
+			}
+		}
 	}
 	if (RequiresManagedBuild(Project))
 	{

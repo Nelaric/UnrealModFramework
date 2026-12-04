@@ -18,7 +18,7 @@ Obtain the distribution for the build computer's operating system and architectu
 
 Setup uses CMake 3.20 or later and prepares libclang and its matching resource headers. The initial dependency download requires network access. Release tool executables appear under `ModRuntime/Tools/build/<tool>/`. The export command writes the distributable plugin to `ModRuntime/Intermediate/Dist/ModRuntime/`.
 
-Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Build the Editor before opening it. For a project that already declares exports, use the [host build command](#build-the-host). In the installed plugin, the native tools are under `Tools/build/<tool>/`. Use their full paths or put those directories on `PATH` for the command examples below.
+Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
 ## Expose capabilities and connect gameplay
 
@@ -59,14 +59,9 @@ The API reference lists available integration entry points and signatures. [API 
 
 ## Build the host
 
-Use ModBuildTool (MBT) for an exporting Editor or Game target. Each call builds one platform, configuration and architecture with the matching full UE build environment and target SDK. Set `--engine` to the UE installation, `--project` to the `.uproject`, and `--target` to the game's UE target name.
+Build the Editor or Game target from the IDE using a UE installation that includes the UBT extension. UBT prepares the metadata, compiles generated Hook sources, and verifies host linkage on supported targets within the same build. Engine maintainers can integrate the extension into the UE 5.6 source tree. [UBT extension patch](../Setup/UnrealBuildTool/UE5.6-native-build.patch)
 
-~~~text
-ModBuildTool build-project-host --engine "C:/UE_5.6/Engine" --project "D:/Game/MyGame.uproject" --target MyGameEditor --platform Win64 --configuration Development --architecture x64
-ModBuildTool build-project-host --engine "C:/UE_5.6/Engine" --project "D:/Game/MyGame.uproject" --target MyGame --platform Win64 --configuration Development --architecture x64
-~~~
-
-Direct UBT, IDE or Live Coding builds may report that an exporting project needs MBT. Update the Editor before using new exports. MBT verifies generated host linkage on supported targets. The independent archive path accepts matching COFF, ELF or thin Mach-O compiler inputs for x64 and ARM64. It excludes LTO, precompiled headers, unity builds, C++ modules and header units.
+C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 
 UHT runs ModHeaderTool (MHT) to validate active C++ and saved Blueprint exports, and ModSourceTool (MST) to check source-level failures and prepare C++ Hook sources. Fix diagnostics at the specified declaration or return. The distribution locates both tools and libclang automatically. For a local replacement, set `UMF_MHT_EXECUTABLE` or `UMF_MOD_SOURCE_TOOL_EXECUTABLE`. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
 

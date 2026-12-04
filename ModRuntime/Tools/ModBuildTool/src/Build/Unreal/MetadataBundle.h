@@ -30,6 +30,8 @@ public:
 	static void Validate(const UeHookTarget& Target);
 	/// Validates a portable bundle and writes target-local inputs for UHT.
 	static void Consume(const UeHookTarget& Target, const std::filesystem::path& Destination);
+	/// Imports metadata produced by the Editor on behalf of the current native build.
+	static nlohmann::json ProcessNativeBuild(const nlohmann::json& Request);
 	/// Queries the available target types through UBT.
 	static nlohmann::json QueryTargets(const UeHookTarget& Target, const std::filesystem::path& Output,
 	                                   bool bIncludeNonDefault);

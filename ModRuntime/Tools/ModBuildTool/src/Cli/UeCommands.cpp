@@ -141,6 +141,15 @@ int UeCommands::PrepareMetadata(const CommandArguments& Command)
 	return 0;
 }
 
+int UeCommands::ProcessNativeBuildMetadata(const CommandArguments& Command)
+{
+	std::cout << MetadataBundle::ProcessNativeBuild(
+	                 ContextDocument::ReadJson(Path::PathFromUtf8(Command.Options.at("--request"))))
+	                 .dump(2)
+	          << '\n';
+	return std::cout ? 0 : 1;
+}
+
 int UeCommands::ValidateMetadata(const CommandArguments& Command)
 {
 	auto Target = ReadTarget(Command);
@@ -177,6 +186,12 @@ int UeCommands::ExecuteUeActions(const CommandArguments& Command)
 	auto Target = ReadTarget(Command);
 	Target.Configuration = Command.Options.at("--configuration");
 	UeHookBuild::ExecuteGameActions(Target, Path::PathFromUtf8(Command.Options.at("--actions")));
+	return 0;
+}
+
+int UeCommands::RewriteNativeCompileActions(const CommandArguments& Command)
+{
+	UeHookBuild::RewriteNativeCompileActions(Path::PathFromUtf8(Command.Options.at("--actions")));
 	return 0;
 }
 

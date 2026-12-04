@@ -3,13 +3,16 @@
 
 #include "Common/Files/Path.h"
 #include "Common/Hash/Hash.h"
+#include "Common/NativeHookLayout.h"
 #include "ModSDKTool/src/Manifest/ContractFields.h"
 #include "ModSDKTool/src/Manifest/ContractSchema.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 #include "ModSDKTool/src/Manifest/PortableNames.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -92,6 +95,31 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 			const bool bHook = Kind == "Hook";
 			const auto Scalar = Entry.value("inputType", "");
 			const bool bProjected = Scalar == "Struct" || Scalar == "Object";
+			const bool bNativeCall = Scalar == "NativeCall";
+			if (bNativeCall)
+			{
+				const auto& Payload = Entry.at("payload");
+				const auto& Arguments = Payload.at("arguments");
+				const auto Result = JsonDocument::Text(Payload, "result");
+				const auto* ResultType = Mod::Tools::FindNativeHookScalar(Result);
+				if (!bHook || Payload.value("kind", "") != "NativeCall" || !Arguments.is_array() ||
+				    (Result != "void" && !ResultType))
+				{
+					throw std::runtime_error("Invalid SDK native Hook signature: " + Id);
+				}
+				std::size_t Size = ResultType ? ResultType->Size : 1;
+				for (const auto& Argument : Arguments)
+				{
+					const auto* Type = Argument.is_string()
+					                       ? Mod::Tools::FindNativeHookScalar(Argument.get_ref<const std::string&>())
+					                       : nullptr;
+					if (!Type || Size > std::numeric_limits<std::int32_t>::max() - Type->Size)
+					{
+						throw std::runtime_error("Invalid SDK native Hook argument layout: " + Id);
+					}
+					Size += Type->Size;
+				}
+			}
 			if (bProjected)
 			{
 				const auto& Payload = Entry.at("payload");
@@ -120,7 +148,7 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 			}
 			if ((Kind != "Event" && !bHook) || !Id.starts_with(bHook ? "hook/" : "event/") || !Ids.insert(Id).second ||
 			    Entry.value("scope", "") != "World" || Entry.value("thread", "") != "GameThread" ||
-			    (!bProjected && !Scalars.contains(Scalar)) ||
+			    (!bProjected && !bNativeCall && !Scalars.contains(Scalar)) ||
 			    Entry.value("resultType", "") != (bHook ? Scalar : "void") ||
 			    (Entry.contains("immediateUnsubscribe") && (bHook || !Entry.at("immediateUnsubscribe").is_boolean())))
 			{

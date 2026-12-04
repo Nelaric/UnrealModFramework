@@ -55,6 +55,7 @@ public:
 	MHT_CLANG_API(clang_getRangeEnd)
 	MHT_CLANG_API(clang_getCursorType)
 	MHT_CLANG_API(clang_getCanonicalType)
+	MHT_CLANG_API(clang_Type_getSizeOf)
 	MHT_CLANG_API(clang_getTypeSpelling)
 	MHT_CLANG_API(clang_getTypeDeclaration)
 	MHT_CLANG_API(clang_getPointeeType)
