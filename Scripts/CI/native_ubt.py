@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
-from development import ENGINE_VERSION, is_digest, require
+from development import ENGINE_VERSION, is_digest, json_object, require
 
 UBT_PATCH = "Setup/UnrealBuildTool/UE5.6-native-build.patch"
 UBT_SOURCE_ASSET = f"ue-{ENGINE_VERSION}-umfci-source.tar.zst"
@@ -30,7 +30,7 @@ def ubt_source_path(member):
     )
     if (
         path.is_relative_to(PROGRAMS / "UnrealBuildTool")
-        or path.is_relative_to(PROGRAMS / "Shared")
+        or path == PROGRAMS / "Shared/MetaData.cs"
         or is_platform_source
     ):
         require(".." not in path.parts, "Invalid UBT source path in the UMFCI archive")
@@ -60,20 +60,33 @@ def install_ubt_sources(sdk, source, asset):
     require((sdk / UBT_PROJECT).is_file(), "The UMFCI source archive is missing the UBT project")
 
 
-def stage_oodle_runtime(sdk, binaries):
-    oodle = sdk / PROGRAMS / "Shared/EpicGames.Oodle"
-    project = ElementTree.parse(oodle / "EpicGames.Oodle.csproj")
-    # The SDK ships the runtime beside UBT. MSBuild also expects it at the source project's input path.
-    for item in project.findall(".//None[@Include][@Link]"):
-        path = PurePosixPath(item.attrib["Include"].replace("\\", "/"))
-        if not path.is_relative_to("Sdk") or path.name != item.attrib["Link"]:
-            continue
-        require(".." not in path.parts, "Invalid Oodle library path in the pinned UE project")
-        installed = binaries / path.name
-        if installed.is_file():
-            destination = oodle / path
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(installed, destination)
+def reference_sdk_libraries(project, binaries):
+    manifest = json_object(binaries / "UnrealBuildTool.deps.json")
+    target = manifest["targets"][manifest["runtimeTarget"]["name"]]
+    dependencies = {
+        binaries / PurePosixPath(path).name
+        for entry in target.values()
+        for path in entry.get("runtime", {})
+        if path.endswith(".dll") and PurePosixPath(path).name != "UnrealBuildTool.dll"
+    }
+    document = ElementTree.parse(project)
+    root = document.getroot()
+    # The installed SDK already contains the matching managed assemblies and their native runtime files.
+    for group in root.iter("ItemGroup"):
+        for reference in list(group):
+            if reference.tag in {"PackageReference", "ProjectReference"}:
+                group.remove(reference)
+    group = ElementTree.SubElement(root, "ItemGroup")
+    for dependency in sorted(dependencies):
+        if dependency.is_file():
+            reference = ElementTree.SubElement(group, "Reference", Include=dependency.stem)
+            ElementTree.SubElement(reference, "HintPath").text = str(dependency)
+            ElementTree.SubElement(reference, "Private").text = "false"
+    # UE uses MSBuild Locator at runtime and excludes Microsoft.Build from its runtime manifest.
+    msbuild = ElementTree.SubElement(group, "Reference", Include="Microsoft.Build")
+    ElementTree.SubElement(msbuild, "HintPath").text = "$(MSBuildBinPath)/Microsoft.Build.dll"
+    ElementTree.SubElement(msbuild, "Private").text = "false"
+    document.write(project, encoding="utf-8")
 
 
 def build_ubt(source, sdk, installer, dotnet, environment):
@@ -85,12 +98,12 @@ def build_ubt(source, sdk, installer, dotnet, environment):
     ionic = binaries.parent / "Ionic.Zip.Reduced.dll"
     if not ionic.is_file():
         shutil.copy2(binaries / ionic.name, ionic)
-    stage_oodle_runtime(sdk, binaries)
     subprocess.run(["git", "apply", "--ignore-space-change", patch], cwd=sdk, env=environment, check=True)
     require(
         (project.parent / "System/PluginBuildAnalysis.cs").is_file(),
         "The native build extension did not apply to the pinned UnrealBuildTool sources",
     )
+    reference_sdk_libraries(project, binaries)
     with tempfile.TemporaryDirectory(prefix="ubt-build-", dir=sdk.parent) as output:
         subprocess.run(
             [
@@ -101,7 +114,6 @@ def build_ubt(source, sdk, installer, dotnet, environment):
                 "Development",
                 "--output",
                 output,
-                "-p:UMFCINativeOodle=true",
                 "--nologo",
             ],
             cwd=installer,
