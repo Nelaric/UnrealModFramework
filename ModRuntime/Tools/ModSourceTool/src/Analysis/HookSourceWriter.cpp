@@ -141,8 +141,8 @@ struct SourceEdits
 		{
 			const auto Location = SourceLocation(Compiler, Compiler.clang_getCursorLocation(Where));
 			throw std::runtime_error(Path::PathToUtf8(Source) + "(" + std::to_string(Location.Line) + "," +
-			                         std::to_string(Location.Column) + "): error: MOD_EXPORT_HOOK: " + Name +
-			                         ": " + std::string(Reason));
+			                         std::to_string(Location.Column) + "): error: MOD_EXPORT_HOOK: " + Name + ": " +
+			                         std::string(Reason));
 		};
 		const auto Nodes = Children(Compiler, Cursor);
 		const auto Body = std::ranges::find(Nodes, CXCursor_CompoundStmt, &CXCursor::kind);
@@ -166,7 +166,8 @@ struct SourceEdits
 		std::set<std::string> Names;
 		for (int Index = 0; Index < Count; ++Index)
 		{
-			Names.insert(Compiler.String(Compiler.clang_getCursorSpelling(Compiler.clang_Cursor_getArgument(Cursor, Index))));
+			Names.insert(
+			    Compiler.String(Compiler.clang_getCursorSpelling(Compiler.clang_Cursor_getArgument(Cursor, Index))));
 		}
 		for (int Index = 0; Index < Count; ++Index)
 		{
@@ -189,9 +190,11 @@ struct SourceEdits
 				{
 					Fail(Parameter, "the unnamed parameter must be declared directly in this definition.");
 				}
-				const auto ParameterText = Bytes.substr(ParameterStart.Offset, ParameterEnd.Offset - ParameterStart.Offset);
+				const auto ParameterText =
+				    Bytes.substr(ParameterStart.Offset, ParameterEnd.Offset - ParameterStart.Offset);
 				const auto Default = ParameterText.find('=');
-				const auto InsertAt = Default == ParameterText.npos ? ParameterEnd.Offset : ParameterStart.Offset + Default;
+				const auto InsertAt =
+				    Default == ParameterText.npos ? ParameterEnd.Offset : ParameterStart.Offset + Default;
 				Edits.push_back({InsertAt, InsertAt, " " + InputName + " "});
 			}
 			Inputs += ", " + InputName;
@@ -212,8 +215,8 @@ struct SourceEdits
 		const auto PathText = Json(Path::PathToUtf8(Source)).dump();
 		Edits.push_back({Begin.Offset, End.Offset,
 		                 "{\n#if defined(PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS)\n"
-		                 "PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS\n#endif\n    return " + Dispatcher + "(" + Inputs +
-		                     ", [&](" + Parameters + ") -> " +
+		                 "PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS\n#endif\n    return " +
+		                     Dispatcher + "(" + Inputs + ", [&](" + Parameters + ") -> " +
 		                     TypeSpelling(Compiler.clang_getCursorResultType(Cursor)) + "\n#line " +
 		                     std::to_string(Begin.Line) + " " + PathText + "\n" +
 		                     std::string(Bytes.substr(Begin.Offset, End.Offset - Begin.Offset)) +

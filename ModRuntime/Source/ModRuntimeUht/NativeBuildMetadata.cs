@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,7 +22,7 @@ public static class NativeBuildMetadata
 	{
 		using JsonDocument context = JsonDocument.Parse(File.ReadAllBytes(request));
 		string project = context.RootElement.GetProperty("project").GetString()!;
-		if (NativeBuildAnalysis.IsMbtBuild(project) || NativeBuildAnalysis.IsRunning)
+		if (NativeBuildAnalysis.IsMbtBuild(project) || NativeBuildAnalysis.DefersExports)
 		{
 			return;
 		}
@@ -49,7 +49,11 @@ public static class NativeBuildMetadata
 		using JsonDocument context = JsonDocument.Parse(File.ReadAllBytes(request));
 		string project = context.RootElement.GetProperty("project").GetString()!;
 		string engine = context.RootElement.GetProperty("engine").GetString()!;
-		if (NativeBuildAnalysis.IsMbtBuild(project) || NativeBuildAnalysis.IsRunning)
+		if (
+			NativeBuildAnalysis.IsMbtBuild(project)
+			|| NativeBuildAnalysis.DefersExports
+			|| !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS"))
+		)
 		{
 			return false;
 		}

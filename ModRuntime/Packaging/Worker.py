@@ -105,7 +105,10 @@ def prepare_node(config, root, name):
         if system in ("Linux", "LinuxArm64"):
             ubt_args.append("-NoDumpSyms")
         if environment is not None:
-            for key, option in (("UMF_MSVC_VERSION", "CompilerVersion"), ("UMF_WINDOWS_SDK_VERSION", "WindowsSDKVersion")):
+            for key, option in (
+                ("UMF_MSVC_VERSION", "CompilerVersion"),
+                ("UMF_WINDOWS_SDK_VERSION", "WindowsSDKVersion"),
+            ):
                 if value := environment.get(key):
                     ubt_args.append(f"-{option}={value}")
         run(

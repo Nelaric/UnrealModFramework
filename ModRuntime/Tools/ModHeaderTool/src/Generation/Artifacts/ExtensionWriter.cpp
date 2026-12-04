@@ -72,8 +72,8 @@ void WriteNativeCallDispatch(const Extension& Entry, std::ostringstream& Header)
 	{
 		Header << ", " << Types;
 	}
-	Header << ">;\n    static " << Entry.HookReturn << " Dispatch(UObject& Source, " << Parameters
-	       << "TFunctionRef<" << Entry.HookReturn << "(" << Types << ")> Original)\n"
+	Header << ">;\n    static " << Entry.HookReturn << " Dispatch(UObject& Source, " << Parameters << "TFunctionRef<"
+	       << Entry.HookReturn << "(" << Types << ")> Original)\n"
 	       << "    {\n        return FNativeHook::Dispatch(Source, Id(), Original" << Values << ");\n    }\n";
 }
 
@@ -197,7 +197,8 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 			            << "    Entry.Signature = " << GeneratedSource::Wide(Entry.Signature()) << ";\n"
 			            << "    Entry.Kind = Mod::Extension::EKind::" << (Entry.bHook ? "Hook" : "Event") << ";\n"
 			            << "    Entry.Scalar = Mod::Extension::ScalarType<"
-			            << (Entry.PayloadKind.empty() && !Entry.UsesNativeCall() ? Entry.Scalar : "Mod::Extension::FPayload")
+			            << (Entry.PayloadKind.empty() && !Entry.UsesNativeCall() ? Entry.Scalar
+			                                                                     : "Mod::Extension::FPayload")
 			            << ">();\n"
 			            << "    Entry.bQueued = " << (Entry.bQueued ? "true" : "false") << ";\n"
 			            << "    Entry.bImmediateUnsubscribe = " << (Entry.bImmediateUnsubscribe ? "true" : "false")
@@ -283,8 +284,8 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 				       << "    static const TCHAR* Signature() { return " << GeneratedSource::Wide(Entry.Signature())
 				       << "; }\n"
 				       << "    using FValue = "
-				       << (Entry.UsesNativeCall()         ? "Mod::Extension::FPayload"
-				           : Entry.PayloadKind == "Struct"   ? Entry.PayloadCpp
+				       << (Entry.UsesNativeCall()          ? "Mod::Extension::FPayload"
+				           : Entry.PayloadKind == "Struct" ? Entry.PayloadCpp
 				           : Entry.PayloadKind == "Object" ? "const " + Entry.PayloadCpp + "*"
 				                                           : Entry.Scalar)
 				       << ";\n"

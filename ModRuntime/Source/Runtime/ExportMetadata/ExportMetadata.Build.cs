@@ -47,7 +47,8 @@ public class ExportMetadata : ModuleRules
 			throw new BuildException("-MhtBootstrap requires a Development Editor target.");
 		}
 		target.ProjectDefinitions.Add("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
-		bool deferBindings = bootstrap || IsNativeAnalysis() || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
+		bool deferBindings =
+			bootstrap || IsNativeAnalysis() || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
 		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (deferBindings ? "1" : "0"));
 		const string moduleArgument = "-ModExportModules=";
 		string selected = Environment
@@ -291,12 +292,13 @@ public class ExportMetadata : ModuleRules
 
 	private static bool IsNativeAnalysis() => NativeBuildFlag("IsRunning");
 
-	private static bool UsesNativeBuildPipeline() => typeof(TargetRules).Assembly
-		.GetType("UnrealBuildTool.PluginBuildAnalysis") != null
+	private static bool UsesNativeBuildPipeline() =>
+		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis") != null
 		&& string.IsNullOrEmpty(Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT"));
 
-	private static bool NativeBuildFlag(string name) => typeof(TargetRules).Assembly
-		.GetType("UnrealBuildTool.PluginBuildAnalysis")?.GetProperty(name)?.GetValue(null) is true;
+	private static bool NativeBuildFlag(string name) =>
+		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis")?.GetProperty(name)?.GetValue(null)
+			is true;
 
 	private static bool HasArgument(string argument) =>
 		Environment.GetCommandLineArgs().Contains(argument, StringComparer.OrdinalIgnoreCase);

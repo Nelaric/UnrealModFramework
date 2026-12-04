@@ -32,14 +32,8 @@ internal static class ModRuntimeExporter
 		{
 			return;
 		}
-		bool preparing = NativeBuildAnalysis.IsRunning || Environment
-			.GetCommandLineArgs()
-			.Any(arg =>
-				arg.Equals("-MhtBootstrap", StringComparison.OrdinalIgnoreCase)
-				|| arg.Equals("-UmfRefreshEditor", StringComparison.OrdinalIgnoreCase)
-				|| arg.Equals("-UmfPrepareGame", StringComparison.OrdinalIgnoreCase)
-				|| arg.Equals("-Mode=GenerateClangDatabase", StringComparison.OrdinalIgnoreCase)
-			);
+		bool preparing = NativeBuildAnalysis.DefersExports
+			|| Environment.GetCommandLineArgs().Contains("-Mode=GenerateClangDatabase", StringComparer.OrdinalIgnoreCase);
 		if (factory.Session.NoOutput || factory.Session.ReferenceMode != UhtReferenceMode.None || preparing)
 		{
 			if (preparing && Path.GetDirectoryName(factory.Session.Manifest?.ExternalDependenciesFile) is string deps)

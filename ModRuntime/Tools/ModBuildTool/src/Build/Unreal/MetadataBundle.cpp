@@ -749,9 +749,11 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 	const auto DescribeBootstrap = [&]
 	{
 		const auto Receipt = UeInvocation::Receipt(Files.Project, Producer);
-		if (ContextDocument::ReadJson(Receipt).at("TargetType") != "Editor")
+		const auto Record = ContextDocument::ReadJson(Receipt);
+		if (Record.at("TargetType") != "Editor" ||
+		    Path::ResolvePath(Receipt.parent_path(), ContextDocument::Text(Record, "Project")) != Files.Project)
 		{
-			throw std::runtime_error("Metadata bootstrap did not build an Editor target.");
+			throw std::runtime_error("Metadata bootstrap requires the UBT Editor receipt for the selected project.");
 		}
 		return Json{{"target", Identity(Producer)},
 		            {"project", Path::PathToUtf8(Files.Project)},
@@ -773,12 +775,18 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 			return false;
 		}
 	};
-	if (!BootstrapReady())
+	if (Phase == EPhase::Export)
 	{
-		if (Phase == EPhase::Export)
+		// The caller already built the Editor with UBT.
+		const auto NativeReceipt = DescribeBootstrap();
+		if (fs::is_regular_file(Path::FileSystemPath(BootstrapPath)) &&
+		    ContextDocument::ReadJson(BootstrapPath) != NativeReceipt)
 		{
-			throw std::runtime_error("Editor bootstrap is missing or stale. Run prepare-editor-bootstrap first.");
+			throw std::runtime_error("The recorded Editor bootstrap is stale. Rebuild the Editor before exporting.");
 		}
+	}
+	else if (!BootstrapReady())
+	{
 		UeHookBuild::Run(Producer);
 		WriteChanged(BootstrapPath, DescribeBootstrap().dump(2) + '\n');
 	}
@@ -850,7 +858,8 @@ void MetadataBundle::ImportEditorExports(const UeHookTarget& Producer, const fs:
 Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 {
 	ContextDocument::RequireFormat(Request, "UMF.NativeBuildMetadata");
-	const auto Project = fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(ContextDocument::Text(Request, "project"))));
+	const auto Project =
+	    fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(ContextDocument::Text(Request, "project"))));
 	const auto Engine = UeInvocation::EngineDirectory(Path::PathFromUtf8(ContextDocument::Text(Request, "engine")));
 	const auto ReadTarget = [&](const char* Key)
 	{
@@ -873,8 +882,8 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 	}
 	auto Target = ReadTarget("target");
 	auto Editor = ReadTarget("editor");
-	Editor.Metadata = Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target /
-	                  Editor.Platform / Editor.Architecture;
+	Editor.Metadata = Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target / Editor.Platform /
+	                  Editor.Architecture;
 	Target.Metadata = Editor.Metadata;
 	const auto Destination = UeHookBuild::MetadataInputs(Target);
 	if (Phase == "reuse")

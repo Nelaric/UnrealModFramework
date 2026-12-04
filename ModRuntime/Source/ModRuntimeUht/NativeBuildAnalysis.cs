@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
 using System.IO;
 using System.Linq;
@@ -16,6 +16,16 @@ internal static class NativeBuildAnalysis
 
 	internal static bool IsRunning => Bridge?.GetProperty("IsRunning")?.GetValue(null) is true;
 	internal static bool IsAvailable => Bridge != null;
+
+	internal static bool DefersExports =>
+		IsRunning
+		|| Environment
+			.GetCommandLineArgs()
+			.Any(arg =>
+				arg.Equals("-MhtBootstrap", StringComparison.OrdinalIgnoreCase)
+				|| arg.Equals("-UmfRefreshEditor", StringComparison.OrdinalIgnoreCase)
+				|| arg.Equals("-UmfPrepareGame", StringComparison.OrdinalIgnoreCase)
+			);
 
 	internal static bool IsMbtBuild(string project) =>
 		Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT") is { Length: > 0 } driver

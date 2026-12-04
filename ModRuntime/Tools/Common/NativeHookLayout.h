@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file NativeHookLayout.h */
 #pragma once
 
@@ -15,17 +15,9 @@ struct NativeHookScalar
 };
 
 inline constexpr NativeHookScalar NativeHookScalars[] = {
-    {"bool", "uint8_t", 1},
-    {"int8", "int8_t", 1},
-    {"uint8", "uint8_t", 1},
-    {"int16", "int16_t", 2},
-    {"uint16", "uint16_t", 2},
-    {"int32", "int32_t", 4},
-    {"uint32", "uint32_t", 4},
-    {"int64", "int64_t", 8},
-    {"uint64", "uint64_t", 8},
-    {"float", "float", 4},
-    {"double", "double", 8},
+    {"bool", "uint8_t", 1},    {"int8", "int8_t", 1},   {"uint8", "uint8_t", 1},   {"int16", "int16_t", 2},
+    {"uint16", "uint16_t", 2}, {"int32", "int32_t", 4}, {"uint32", "uint32_t", 4}, {"int64", "int64_t", 8},
+    {"uint64", "uint64_t", 8}, {"float", "float", 4},   {"double", "double", 8},
 };
 
 constexpr const NativeHookScalar* FindNativeHookScalar(std::string_view Name)

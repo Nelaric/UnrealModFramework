@@ -201,22 +201,36 @@ std::string_view HookScalar(ClangLibrary& Clang, CXType Type)
 	Type = Clang.clang_getCanonicalType(Type);
 	switch (Type.kind)
 	{
-	case CXType_Bool: return "bool";
+	case CXType_Bool:
+		return "bool";
 	case CXType_Char_S:
-	case CXType_SChar: return "int8";
+	case CXType_SChar:
+		return "int8";
 	case CXType_Char_U:
-	case CXType_UChar: return "uint8";
-	case CXType_Short: return "int16";
-	case CXType_UShort: return "uint16";
-	case CXType_Int: return "int32";
-	case CXType_UInt: return "uint32";
-	case CXType_Long: return Clang.clang_Type_getSizeOf(Type) == 8 ? "int64" : "int32";
-	case CXType_ULong: return Clang.clang_Type_getSizeOf(Type) == 8 ? "uint64" : "uint32";
-	case CXType_LongLong: return "int64";
-	case CXType_ULongLong: return "uint64";
-	case CXType_Float: return "float";
-	case CXType_Double: return "double";
-	default: return {};
+	case CXType_UChar:
+		return "uint8";
+	case CXType_Short:
+		return "int16";
+	case CXType_UShort:
+		return "uint16";
+	case CXType_Int:
+		return "int32";
+	case CXType_UInt:
+		return "uint32";
+	case CXType_Long:
+		return Clang.clang_Type_getSizeOf(Type) == 8 ? "int64" : "int32";
+	case CXType_ULong:
+		return Clang.clang_Type_getSizeOf(Type) == 8 ? "uint64" : "uint32";
+	case CXType_LongLong:
+		return "int64";
+	case CXType_ULongLong:
+		return "uint64";
+	case CXType_Float:
+		return "float";
+	case CXType_Double:
+		return "double";
+	default:
+		return {};
 	}
 }
 
@@ -257,7 +271,8 @@ void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extens
 	}
 	if (Clang.clang_Cursor_isVariadic(Member))
 	{
-		FailHookAt(Macro, Clang, Member, "the variadic arguments of '" + Qualified + "' cannot be encoded by the Hook SDK.");
+		FailHookAt(Macro, Clang, Member,
+		           "the variadic arguments of '" + Qualified + "' cannot be encoded by the Hook SDK.");
 	}
 	if (Clang.clang_isCursorDefinition(Member))
 	{
@@ -267,8 +282,9 @@ void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extens
 	Entry.HookReturn = Clang.clang_getCanonicalType(Return).kind == CXType_Void ? "void" : HookScalar(Clang, Return);
 	if (Entry.HookReturn.empty())
 	{
-		FailHookAt(Macro, Clang, Member, "return type '" + Clang.String(Clang.clang_getTypeSpelling(Return)) +
-		           "' of '" + Qualified + "' cannot be encoded by the Hook SDK.");
+		FailHookAt(Macro, Clang, Member,
+		           "return type '" + Clang.String(Clang.clang_getTypeSpelling(Return)) + "' of '" + Qualified +
+		               "' cannot be encoded by the Hook SDK.");
 	}
 	for (int Index = 0; Index < Clang.clang_Cursor_getNumArguments(Member); ++Index)
 	{
@@ -279,14 +295,17 @@ void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extens
 		{
 			const auto Name = Clang.String(Clang.clang_getCursorSpelling(Parameter));
 			const auto Label = std::to_string(Index + 1) + (Name.empty() ? "" : " ('" + Name + "')");
-			FailHookAt(Macro, Clang, Parameter, "parameter " + Label + " of '" + Qualified + "' has type '" +
-			           Clang.String(Clang.clang_getTypeSpelling(Type)) + "', which cannot be encoded by the Hook SDK.");
+			FailHookAt(Macro, Clang, Parameter,
+			           "parameter " + Label + " of '" + Qualified + "' has type '" +
+			               Clang.String(Clang.clang_getTypeSpelling(Type)) +
+			               "', which cannot be encoded by the Hook SDK.");
 		}
 		Entry.HookArguments.emplace_back(Scalar);
 	}
 	Entry.Scalar = Entry.HookReturn;
-	Entry.SourceSignature = Qualified + " : " +
-	                        Clang.String(Clang.clang_getTypeSpelling(Clang.clang_getCanonicalType(Clang.clang_getCursorType(Member))));
+	Entry.SourceSignature =
+	    Qualified + " : " +
+	    Clang.String(Clang.clang_getTypeSpelling(Clang.clang_getCanonicalType(Clang.clang_getCursorType(Member))));
 	Entry.DefinitionUsr = Clang.String(Clang.clang_getCursorUSR(Member));
 	if (Entry.DefinitionUsr.empty())
 	{

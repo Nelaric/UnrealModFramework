@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
 using System.IO;
 using System.Reflection;
@@ -19,7 +19,7 @@ public static class NativeCompileActions
 		JsonElement target = graph.RootElement.GetProperty("Target");
 		string project = target.GetProperty("Project").GetString()!;
 		string root = Path.GetDirectoryName(project)!;
-		if (NativeBuildAnalysis.IsMbtBuild(project))
+		if (NativeBuildAnalysis.IsMbtBuild(project) || NativeBuildAnalysis.DefersExports)
 		{
 			return;
 		}

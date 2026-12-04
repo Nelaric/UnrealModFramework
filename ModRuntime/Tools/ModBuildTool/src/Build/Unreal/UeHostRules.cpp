@@ -29,8 +29,8 @@ namespace
 {
 constexpr std::string_view RuleMarker = "// UMF automatic export integration";
 constexpr std::string_view Diagnostic =
-	"This project uses ModRuntime host exports. The active UE build needs the ModRuntime UBT integration "
-	"to generate host bindings and replace Hook compile inputs.";
+    "This project uses ModRuntime host exports. The active UE build needs the ModRuntime UBT integration "
+    "to generate host bindings and replace Hook compile inputs.";
 
 struct RuleEdit
 {
@@ -237,8 +237,8 @@ void UeHostRules::Guard(const fs::path& Project)
 		if (const auto Driver = Environment.find(DriverName); Driver != Environment.end())
 		{
 			std::error_code Error;
-			if (fs::equivalent(Path::FileSystemPath(Project),
-			                   Path::FileSystemPath(Path::PathFromUtf8(Driver->second)), Error))
+			if (fs::equivalent(Path::FileSystemPath(Project), Path::FileSystemPath(Path::PathFromUtf8(Driver->second)),
+			                   Error))
 			{
 				return;
 			}

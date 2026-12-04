@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeHook.h */
 #pragma once
 
@@ -70,7 +70,7 @@ template <class TResult, class... TArguments> struct TNativeHook
 		};
 		FEndpoint Endpoint;
 		const auto Result = UModExtensionSubsystem::InvokeScalar<FPayload>(Source, Id, Endpoint, MoveTemp(Packet), Core,
-		                                                                  ValidateInput, ValidateResult);
+		                                                                   ValidateInput, ValidateResult);
 		if (Result.Error != Mod::API::EError::None)
 		{
 			UE_LOG(LogTemp, Warning, TEXT("%s failed (%d), committed=%d."), *Id.ToString(),
