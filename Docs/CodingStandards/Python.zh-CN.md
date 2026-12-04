@@ -4,7 +4,7 @@
 
 # Python 编码规范
 
-本规范适用于项目自有 Python 代码，包括构建与 CI 脚本、测试和独立工具。正确性、脚本运行环境的兼容性和可维护性优先于代码风格。**Must（必须）**、**Should（应该）** 和 **May（可以）** 的含义见[编码规范目录](README.zh-CN.md)。[PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/) · [Ruff](https://docs.astral.sh/ruff/)
+本规范适用于项目自有 Python 代码，包括构建与 CI 脚本、测试和独立工具。正确性、脚本运行环境的兼容性和可维护性优先于代码风格。Must（必须）、Should（应该）和 May（可以）的定义见[编码规范目录](../CodingStandards/README.zh-CN.md)。[PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/) · [Ruff](https://docs.astral.sh/ruff/)
 
 ## 格式化与排版
 

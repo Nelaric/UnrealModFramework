@@ -32,7 +32,7 @@ TestSuite 提供九个 Runtime 模块。按支持的目标选择测试分类。�
 
 ## 本地检查
 
-请在仓库根目录运行以下命令。使用 `.github/workflows/development.yml`、`.config/dotnet-tools.json` 和 `ruff.toml` 中锁定的工具版本。
+请在仓库根目录运行以下命令。使用 `.github/workflows/development.yml` 和 `.config/dotnet-tools.json` 中锁定的工具版本，Ruff 版本也在 `ruff.toml` 中校验。
 
 1. `python Scripts/check_text.py` 检查文本编码和换行符。
 2. `python Scripts/check_format.py` 检查 C++、UE C# 构建脚本和 Python 的格式。运行前需安装锁定版本的 clang-format 和 Ruff，并恢复本地 .NET 工具清单。
@@ -73,7 +73,7 @@ GitHub 同步分支生成的提交适用一项受限例外：恰好包含两个�
 
 ## 文本文件例外
 
-人工编写的 Markdown、`LICENSE`、C++ 源码与头文件，以及 UE C# 构建脚本使用带 BOM 的 UTF-8 和 CRLF。为保证工具兼容性，`.gitattributes`、`.editorconfig`、`.clang-format`、`.csharpierrc`、`.gitignore`、`.json`、`.ini`、`.uproject`、`.uplugin`、`.yml`、`.yaml`、`Doxyfile`、`ruff.toml` 和所有 `.py` 文件使用不带 BOM 的 UTF-8 和 LF。检查脚本会强制执行这些分类规则。
+人工编写的 Markdown、 `LICENSE`、C++ 源码与头文件，以及 UE C# 构建脚本使用带 BOM 的 UTF-8 和 CRLF。为保证工具兼容性， `.gitattributes`、 `.editorconfig`、 `.clang-format`、 `.csharpierrc`、 `.gitignore`、 `.json`、 `.ini`、 `.uproject`、 `.uplugin`、 `.yml`、 `.yaml`、 `Doxyfile`、 `ruff.toml` 和所有 `.py` 文件使用不带 BOM 的 UTF-8 和 LF。检查脚本会强制执行这些分类规则。
 
 ## 审查
 

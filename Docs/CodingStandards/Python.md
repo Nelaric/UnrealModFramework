@@ -4,7 +4,7 @@ English | [简体中文](Python.zh-CN.md)
 
 # Python Coding Standards
 
-These rules apply to project-authored Python, including build and CI scripts, tests, and standalone tools. Correctness, compatibility with the script's supported runtimes, and maintainability take precedence over style. **Must**, **Should**, and **May** have the meanings defined in the [coding standards index](README.md). [PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/) · [Ruff](https://docs.astral.sh/ruff/)
+These rules apply to project-authored Python, including build and CI scripts, tests, and standalone tools. Correctness, compatibility with the script's supported runtimes, and maintainability take precedence over style. **Must**, **Should**, and **May** have the meanings defined in the [coding standards index](../CodingStandards/README.md). [PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/) · [Ruff](https://docs.astral.sh/ruff/)
 
 ## Formatting and layout
 
