@@ -2,13 +2,18 @@
 /** @file ModExportMacros.h
  * @brief Source markers for Mod API, event, and hook declarations.
  *
- * @details The
- * export tools read API and Event metadata and generate
- * Hook dispatch from the marked method. The markers add no
- * runtime code.
+ * @details The export tools read API and Event metadata and generate
+ * Hook dispatch from the marked method. A source failure also reports
+ * its error to the active generated native call.
  * Use explicit Unreal reflection macros when reflection is required.
  */
 #pragma once
+
+#if defined(EXPORTMETADATA_API)
+#include "ModSourceFailure.h"
+
+#include <type_traits>
+#endif
 
 /** @brief Marks a function as a Mod API declaration.
  *
@@ -24,9 +29,15 @@
 
 namespace Mod::ExportMetadata
 {
-/// Returns the value and marks a business error for source analysis.
-template <typename T> constexpr T SourceFailure(const char*, unsigned int, T Value) noexcept
+/// Returns the native value and records the explicit business error.
+template <typename T> constexpr T SourceFailure(const char*, [[maybe_unused]] unsigned int Code, T Value) noexcept
 {
+#if defined(EXPORTMETADATA_API)
+	if (!std::is_constant_evaluated())
+	{
+		FSourceFailureScope::Record(Code);
+	}
+#endif
 	return Value;
 }
 } // namespace Mod::ExportMetadata
