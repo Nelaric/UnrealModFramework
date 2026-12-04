@@ -26,8 +26,10 @@ def main():
     image_name = Path(image["path"]).name
     responses = [path for suffix in (".rsp", ".response") for path in directory.rglob(f"{image_name}{suffix}")]
     require(responses, f"Cannot find the actual Game linker response for {image_name} under {directory}")
-    require(any(linker_input(response, obj.name) for response in responses),
-            f"The Game link action did not include the verified replacement object {obj}")
+    require(
+        any(linker_input(response, obj.name) for response in responses),
+        f"The Game link action did not include the verified replacement object {obj}",
+    )
 
 
 if __name__ == "__main__":

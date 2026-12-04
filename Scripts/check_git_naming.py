@@ -24,9 +24,7 @@ PREFIXES = (
     "revert",
 )
 PREFIX_PATTERN = "(?:" + "|".join(PREFIXES) + ")"
-SUBJECT_PATTERN = re.compile(
-    rf"{PREFIX_PATTERN}(?:\([a-z][a-z0-9-]*\))?: [a-z][\x20-\x7e]*"
-)
+SUBJECT_PATTERN = re.compile(rf"{PREFIX_PATTERN}(?:\([a-z][a-z0-9-]*\))?: [a-z][\x20-\x7e]*")
 BRANCH_PATTERN = re.compile(rf"{PREFIX_PATTERN}/[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
@@ -74,9 +72,7 @@ def github_json(url: str, token: str) -> object:
         return json.load(response)
 
 
-def pull_request_commits(
-    pull_url: str, token: str, *, parent_counts: list[int] | None = None
-) -> list[str]:
+def pull_request_commits(pull_url: str, token: str, *, parent_counts: list[int] | None = None) -> list[str]:
     """Read PR commits through GitHub's paginated REST endpoint."""
     subjects = []
     page = 1
@@ -111,9 +107,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    errors = validate(
-        pull_request["title"], pull_request["head"]["ref"], commits, parent_counts=parent_counts
-    )
+    errors = validate(pull_request["title"], pull_request["head"]["ref"], commits, parent_counts=parent_counts)
     if errors:
         print("Naming check failed:", file=sys.stderr)
         for error in errors:
@@ -124,8 +118,7 @@ def main() -> int:
             file=sys.stderr,
         )
         print(
-            "Expected branch: <prefix>/<lowercase-kebab-case-description>. "
-            f"Allowed prefixes: {', '.join(PREFIXES)}.",
+            f"Expected branch: <prefix>/<lowercase-kebab-case-description>. Allowed prefixes: {', '.join(PREFIXES)}.",
             file=sys.stderr,
         )
         print(

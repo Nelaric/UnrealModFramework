@@ -14,10 +14,11 @@ from itertools import combinations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# The checkout root is needed when this script is run directly from Scripts/.
 sys.path.insert(0, str(ROOT))
-from ModRuntime.Tools.verify_macho_hooks import verify_target
-from CI.native_cases import run_cases
-from test_metadata_bundle import ENGINE_COMMIT, SOURCE_COMMIT, digest, encoded, variant
+from CI.native_cases import run_cases  # noqa: E402
+from ModRuntime.Tools.verify_macho_hooks import verify_target  # noqa: E402
+from test_metadata_bundle import ENGINE_COMMIT, SOURCE_COMMIT, digest, encoded, variant  # noqa: E402
 
 EXPORT_HEADERS = ROOT / "ModRuntime/Source/Runtime/ExportMetadata/Public"
 
@@ -105,9 +106,14 @@ def verify_module_selection(root, mht, mbt):
     }
     write_json(descriptor, selection)
     report = check(["Game", "CombatAPI", "AudioAPI"])
-    watches = write_json(root / "watches.json", {
-        "status": "Complete", "watchedDirectories": report["WatchedDirectories"], "inputFiles": [],
-    })
+    watches = write_json(
+        root / "watches.json",
+        {
+            "status": "Complete",
+            "watchedDirectories": report["WatchedDirectories"],
+            "inputFiles": [],
+        },
+    )
     refresh = [mbt, "refresh-ue-watches", "--contexts", watches]
     stamp = root / ".mht-watch.stamp"
     run(refresh, capture_output=True)
@@ -117,16 +123,26 @@ def verify_module_selection(root, mht, mbt):
     run(refresh, capture_output=True)
     assert stamp.is_file()
     check(["Game", "CombatAPI", "CombatEditor", "AudioAPI"])
-    write_json(descriptor, {"Plugins": [
-        {"Name": "Combat", "ExcludeModules": ["CombatEditor", "AudioEditor"]},
-        {"Path": "Plugins/Audio/Audio.uplugin", "ExcludeModules": ["audioapi", "GameEditor", "CombatAPI"]},
-    ]})
+    write_json(
+        descriptor,
+        {
+            "Plugins": [
+                {"Name": "Combat", "ExcludeModules": ["CombatEditor", "AudioEditor"]},
+                {"Path": "Plugins/Audio/Audio.uplugin", "ExcludeModules": ["audioapi", "GameEditor", "CombatAPI"]},
+            ]
+        },
+    )
     check(["Game", "GameEditor", "CombatAPI", "AudioEditor"])
-    write_json(descriptor, {"Plugins": [
-        {"Path": "Plugins/Features/Combat/Combat.uplugin", "ExcludeModules": ["CombatAPI"]},
-        "Combat",
-        {"Name": "Combat", "ExcludeModules": ["CombatEditor"]},
-    ]})
+    write_json(
+        descriptor,
+        {
+            "Plugins": [
+                {"Path": "Plugins/Features/Combat/Combat.uplugin", "ExcludeModules": ["CombatAPI"]},
+                "Combat",
+                {"Name": "Combat", "ExcludeModules": ["CombatEditor"]},
+            ]
+        },
+    )
     check(["Game", "GameEditor"])
     write_json(descriptor, {"ExcludeModules": ["Game", "GameEditor"]})
     check([])
@@ -163,7 +179,7 @@ def prepare_fake_ubt(root):
     ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
     ubt.parent.mkdir(parents=True)
     ubt.write_text(
-        r'''import json
+        r"""import json
 import os
 import shlex
 import shutil
@@ -203,7 +219,7 @@ if options.get("Mode") == "Execute":
 else:
     project = file_path(options["Project"]).parent
     shutil.copyfile(project / "CompileActions.json", file_path(options["WriteOutdatedActions"]))
-''',
+""",
         encoding="utf-8",
     )
     return engine
@@ -214,19 +230,36 @@ def verify_empty_host_finalization(root, mbt):
     project = write_json(root / "Game.uproject", {})
     manifest = root / "Game.generated-artifacts.json"
     batch = {
-        "format": "UMF.UbtHostArtifacts", "status": "Complete", "target": "Game",
-        "platform": "Win64", "configuration": "Development", "architecture": "x64", "hostBuildContexts": {},
+        "format": "UMF.UbtHostArtifacts",
+        "status": "Complete",
+        "target": "Game",
+        "platform": "Win64",
+        "configuration": "Development",
+        "architecture": "x64",
+        "hostBuildContexts": {},
         "compilationUnits": [{"ownerModule": "GameModClient", "source": "Client/GameModClient.modclient.cpp"}],
     }
     write_json(manifest, batch)
-    contexts = write_json(root / "contexts.json", {
-        "format": "UMF.ModHostContextSet", "schemaVersion": 1, "project": project,
-        "generatedManifest": str(manifest), "contexts": {},
-    })
-    receipt = write_json(root / "Game.target", {
-        "Project": project, "TargetName": "Game", "Platform": "Win64", "Configuration": "Development",
-        "Architecture": "x64",
-    })
+    contexts = write_json(
+        root / "contexts.json",
+        {
+            "format": "UMF.ModHostContextSet",
+            "schemaVersion": 1,
+            "project": project,
+            "generatedManifest": str(manifest),
+            "contexts": {},
+        },
+    )
+    receipt = write_json(
+        root / "Game.target",
+        {
+            "Project": project,
+            "TargetName": "Game",
+            "Platform": "Win64",
+            "Configuration": "Development",
+            "Architecture": "x64",
+        },
+    )
     args = [mbt, "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt]
     assert json.loads(run(args, capture_output=True).stdout) == []
     batch["compilationUnits"].append({"ownerModule": "Game", "source": "Host/Game/Game.modhost.cpp"})
@@ -255,30 +288,68 @@ def verify_direct_host_finalization(root, args):
             "#ifdef _WIN32\n#define API __declspec(dllexport)\n#else\n"
             '#define API __attribute__((visibility("default")))\n#endif\n'
             f"API int {prefix}{generation}(void) {{ return 1; }}\n"
-            f'API const char *unrelated(void) {{ return "{prefix}{stale}"; }}\n')
+            f'API const char *unrelated(void) {{ return "{prefix}{stale}"; }}\n'
+        )
         image = directory / ("Owner" + suffix)
-        flags = {"Win64": ["-Wl,/noentry"], "Linux": ["-fPIC"], "LinuxArm64": ["-fPIC"], "Mac": ["-Wl,-platform_version,macos,12.0,12.0"]}[platform]
+        flags = {
+            "Win64": ["-Wl,/noentry"],
+            "Linux": ["-fPIC"],
+            "LinuxArm64": ["-fPIC"],
+            "Mac": ["-Wl,-platform_version,macos,12.0,12.0"],
+        }[platform]
         run([args.clang, "-target", triple, "-fuse-ld=lld", "-shared", "-nostdlib", *flags, source, "-o", image])
         write_json(directory / "Game.modules", {"BuildId": "1", "Modules": {"Game": image.name}})
-        batch = {"format": "UMF.GeneratedArtifacts", "schemaVersion": 4, "status": "Complete", "unresolvedTypeCount": 0,
-                 "target": "Game", "platform": platform, "configuration": "Development", "architecture": arch,
-                 "contractHash": generation, "projectionHash": generation, "nativeABIHash": generation, "generationId": generation,
-                 "compilationUnits": [{"ownerModule": "Game", "role": "HostBinding", "source": "Host/Game/Game.modhost.cpp"}]}
+        batch = {
+            "format": "UMF.GeneratedArtifacts",
+            "schemaVersion": 4,
+            "status": "Complete",
+            "unresolvedTypeCount": 0,
+            "target": "Game",
+            "platform": platform,
+            "configuration": "Development",
+            "architecture": arch,
+            "contractHash": generation,
+            "projectionHash": generation,
+            "nativeABIHash": generation,
+            "generationId": generation,
+            "compilationUnits": [
+                {"ownerModule": "Game", "role": "HostBinding", "source": "Host/Game/Game.modhost.cpp"}
+            ],
+        }
         manifest = directory / "Generated.json"
         write_json(manifest, batch)
-        contexts = write_json(directory / "watch.json", {"format": "UMF.ModHostContextSet", "schemaVersion": 1,
-                              "project": project, "generatedManifest": str(manifest), "contexts": {}})
-        receipt = write_json(directory / "Game.target", {"Project": project, "TargetName": "Game", "Platform": platform,
-                             "Configuration": "Development", "Architecture": arch, "Version": {"BuildId": "1"},
-                             "BuildProducts": [{"Path": "$(ProjectDir)/Game.modules", "Type": "RequiredResource"},
-                                               {"Path": "$(ProjectDir)/" + image.name, "Type": "DynamicLibrary"}]})
+        contexts = write_json(
+            directory / "watch.json",
+            {
+                "format": "UMF.ModHostContextSet",
+                "schemaVersion": 1,
+                "project": project,
+                "generatedManifest": str(manifest),
+                "contexts": {},
+            },
+        )
+        receipt = write_json(
+            directory / "Game.target",
+            {
+                "Project": project,
+                "TargetName": "Game",
+                "Platform": platform,
+                "Configuration": "Development",
+                "Architecture": arch,
+                "Version": {"BuildId": "1"},
+                "BuildProducts": [
+                    {"Path": "$(ProjectDir)/Game.modules", "Type": "RequiredResource"},
+                    {"Path": "$(ProjectDir)/" + image.name, "Type": "DynamicLibrary"},
+                ],
+            },
+        )
         command = [args.mbt, "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt]
         result = json.loads(run(command, capture_output=True).stdout)
         assert result["binaries"][0]["linkWitness"] == prefix + generation
         batch["generationId"] = stale
         write_json(manifest, batch)
         assert subprocess.run(command, capture_output=True).returncode != 0
-        print(f'{platform}/{arch}: current host binding verified, stale symbol rejected')
+        print(f"{platform}/{arch}: current host binding verified, stale symbol rejected")
 
 
 def write_build_bundle(project, platform, arch):
@@ -297,15 +368,20 @@ def write_build_bundle(project, platform, arch):
     elif producer_platform == "Linux":
         pairs = [("LinuxArm64", "arm64"), ("Android", "x64"), ("Android", "arm64")]
     else:
-        pairs = [(target, cpu) for target, simulator in
-                 (("IOS", "iossimulator"), ("TVOS", "tvossimulator"), ("VisionOS", "iossimulator"))
-                 for cpu in ("arm64", simulator)]
+        pairs = [
+            (target, cpu)
+            for target, simulator in (("IOS", "iossimulator"), ("TVOS", "tvossimulator"), ("VisionOS", "iossimulator"))
+            for cpu in ("arm64", simulator)
+        ]
     consumers.extend({**variant("Game", cpu), "platform": target} for target, cpu in pairs)
     sources = {"Project/Game.uproject": digest(Path(project).read_bytes())}
     for folder in ("Config", "Source", "Plugins", "Platforms"):
         for path in (root / folder).rglob("*"):
-            if path.suffix.lower() in {".ini", ".json", ".uplugin", ".cs", ".csproj", ".h", ".hpp", ".inl",
-                                      ".c", ".cpp", ".cc", ".mm"} and path.is_file():
+            if (
+                path.suffix.lower()
+                in {".ini", ".json", ".uplugin", ".cs", ".csproj", ".h", ".hpp", ".inl", ".c", ".cpp", ".cc", ".mm"}
+                and path.is_file()
+            ):
                 content = path.read_bytes().removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
                 sources["Project/" + path.relative_to(root).as_posix()] = digest(content)
     scope = root / "Game.modexport"
@@ -314,22 +390,41 @@ def write_build_bundle(project, platform, arch):
     bundle = root / "Metadata"
     bundle.mkdir()
     payloads = {
-        "options.json": {"Project": "Project/Game.uproject", "SchemaVersion": 5, "Options": {}, "FunctionRedirects": []},
+        "options.json": {
+            "Project": "Project/Game.uproject",
+            "SchemaVersion": 5,
+            "Options": {},
+            "FunctionRedirects": [],
+        },
         "blueprints.json": {"format": "UMF.BlueprintExports", "schemaVersion": 1, "inputs": [], "types": []},
-        "inputs.json": {"sources": sources, "assets": {}, "assetInventory": {},
-                        "targetTypes": {"Game": "Game", "GameEditor": "Editor"}, "configRoots": [], "config": {}},
+        "inputs.json": {
+            "sources": sources,
+            "assets": {},
+            "assetInventory": {},
+            "targetTypes": {"Game": "Game", "GameEditor": "Editor"},
+            "configRoots": [],
+            "config": {},
+        },
     }
     hashes = {}
     for name, payload in payloads.items():
         bytes_ = encoded(payload)
         (bundle / name).write_bytes(bytes_)
         hashes[name] = digest(bytes_)
-    write_json(bundle / "manifest.json", {
-        "format": "UMF.MetadataBundle", "schemaVersion": 1, "generatorVersion": "ModBuildTool.Metadata/2",
-        "project": "Project/Game.uproject", "sourceCommit": SOURCE_COMMIT,
-        "engine": {"major": 5, "minor": 6, "patch": 1, "upstreamCommit": ENGINE_COMMIT},
-        "producer": producer, "consumers": consumers, "payloads": hashes,
-    })
+    write_json(
+        bundle / "manifest.json",
+        {
+            "format": "UMF.MetadataBundle",
+            "schemaVersion": 1,
+            "generatorVersion": "ModBuildTool.Metadata/2",
+            "project": "Project/Game.uproject",
+            "sourceCommit": SOURCE_COMMIT,
+            "engine": {"major": 5, "minor": 6, "patch": 1, "upstreamCommit": ENGINE_COMMIT},
+            "producer": producer,
+            "consumers": consumers,
+            "payloads": hashes,
+        },
+    )
     return ["--commit", SOURCE_COMMIT, "--engine-commit", ENGINE_COMMIT, "--metadata", bundle]
 
 
@@ -342,7 +437,7 @@ def write_build_receipt(project, generated, platform, arch, clang, triple, short
     source = short_root / f"binding-{platform}-{arch}.c"
     image = source.with_suffix({"Win64": ".dll", "Mac": ".dylib"}.get(platform, ".so"))
     source.write_text(
-        "#ifdef _WIN32\n#define API __declspec(dllexport)\n#else\n#define API __attribute__((visibility(\"default\")))\n#endif\n"
+        '#ifdef _WIN32\n#define API __declspec(dllexport)\n#else\n#define API __attribute__((visibility("default")))\n#endif\n'
         f"API int UMF_HostBinding_Game_{generation}(void) {{ return 1; }}\n"
     )
     flags = {"Win64": ["-Wl,/noentry"], "Mac": ["-Wl,-platform_version,macos,13.0,13.0"]}.get(platform, ["-fPIC"])
@@ -351,18 +446,33 @@ def write_build_receipt(project, generated, platform, arch, clang, triple, short
     binaries.mkdir(parents=True)
     shutil.copy2(image, binaries / image.name)
     write_json(binaries / "Game.modules", {"BuildId": "1", "Modules": {"Game": image.name}})
-    write_json(binaries / "Game.target", {
-        "Project": project, "TargetName": "Game", "Platform": platform, "Configuration": "Development",
-        "Architecture": arch, "Version": {"BuildId": "1"},
-        "BuildProducts": [{"Path": f"$(ProjectDir)/Binaries/{platform}/Game.modules", "Type": "RequiredResource"},
-                          {"Path": f"$(ProjectDir)/Binaries/{platform}/{image.name}", "Type": "DynamicLibrary"}],
-    })
+    write_json(
+        binaries / "Game.target",
+        {
+            "Project": project,
+            "TargetName": "Game",
+            "Platform": platform,
+            "Configuration": "Development",
+            "Architecture": arch,
+            "Version": {"BuildId": "1"},
+            "BuildProducts": [
+                {"Path": f"$(ProjectDir)/Binaries/{platform}/Game.modules", "Type": "RequiredResource"},
+                {"Path": f"$(ProjectDir)/Binaries/{platform}/{image.name}", "Type": "DynamicLibrary"},
+            ],
+        },
+    )
     variants = root / "Intermediate/ModTools/ModHeaderTool/HostTargets/Game" / platform / "Development" / arch
     variants.mkdir(parents=True)
-    write_json(variants / "watch.json", {
-        "format": "UMF.ModHostContextSet", "schemaVersion": 1, "project": str(project), "contexts": {},
-        "generatedManifest": str(batch_file),
-    })
+    write_json(
+        variants / "watch.json",
+        {
+            "format": "UMF.ModHostContextSet",
+            "schemaVersion": 1,
+            "project": str(project),
+            "contexts": {},
+            "generatedManifest": str(batch_file),
+        },
+    )
 
 
 def verify_long_project_path(root, args):
@@ -391,18 +501,37 @@ def verify_long_project_path(root, args):
                 "platform": "Win64",
                 "configuration": "Development",
                 "architecture": "x64",
-                "generatedFiles": [], "schemaVersion": 4, "unresolvedTypeCount": 0,
-                "generationId": "a" * 64, "contractHash": "a" * 64, "projectionHash": "a" * 64,
-                "nativeABIHash": "a" * 64, "compilationUnits": [{"ownerModule": "Game", "role": "HostBinding"}],
+                "generatedFiles": [],
+                "schemaVersion": 4,
+                "unresolvedTypeCount": 0,
+                "generationId": "a" * 64,
+                "contractHash": "a" * 64,
+                "projectionHash": "a" * 64,
+                "nativeABIHash": "a" * 64,
+                "compilationUnits": [{"ownerModule": "Game", "role": "HostBinding"}],
             },
         )
         write_build_receipt(str(project), generated, "Win64", "x64", args.clang, "x86_64-pc-windows-msvc", root)
         bundle = write_build_bundle(project, "Win64", "x64")
         run(
             [
-                args.mbt, "build-ue-target", "--engine", args.engine, "--project", project_arg,
-                "--target", "Game", "--platform", "Win64", "--configuration", "Development",
-                "--architecture", "x64", "--mode", "normal", *bundle,
+                args.mbt,
+                "build-ue-target",
+                "--engine",
+                args.engine,
+                "--project",
+                project_arg,
+                "--target",
+                "Game",
+                "--platform",
+                "Win64",
+                "--configuration",
+                "Development",
+                "--architecture",
+                "x64",
+                "--mode",
+                "normal",
+                *bundle,
             ],
             env={**os.environ, "PYTHONHOME": sys.base_prefix},
         )
@@ -416,22 +545,31 @@ def verify_msvc_source_analysis(root, args):
     source = root / "probe.cpp"
     source.write_text(
         '#include "ModExportMacros.h"\n'
-        'bool FailingCall() { return false; }\n'
-        'bool StableBusiness() { return MOD_SOURCE_FAILURE(MOD_ERROR_BUSINESS_TEST, 0x30010011, false); }\n'
-        'bool ConflictingBusiness() { return MOD_SOURCE_FAILURE(MOD_ERROR_BUSINESS_OTHER, 0x30010011, false); }\n',
+        "bool FailingCall() { return false; }\n"
+        "bool StableBusiness() { return MOD_SOURCE_FAILURE(MOD_ERROR_BUSINESS_TEST, 0x30010011, false); }\n"
+        "bool ConflictingBusiness() { return MOD_SOURCE_FAILURE(MOD_ERROR_BUSINESS_OTHER, 0x30010011, false); }\n",
         encoding="utf-8",
     )
     database = write_json(
         root / "compile_commands.json",
-        [{
-            "directory": str(root),
-            "file": str(source),
-            "arguments": [
-                "cl.exe", "/TP", "/std:c++20", "/dximplicitlyinstantiatevirtualfunction-",
-                "/I" + str(EXPORT_HEADERS),
-                "/DUE_TARGET_NAME=Game", '/DUE_MODULE_NAME="Probe"', "/DWITH_EDITOR=0", "/c", str(source),
-            ],
-        }],
+        [
+            {
+                "directory": str(root),
+                "file": str(source),
+                "arguments": [
+                    "cl.exe",
+                    "/TP",
+                    "/std:c++20",
+                    "/dximplicitlyinstantiatevirtualfunction-",
+                    "/I" + str(EXPORT_HEADERS),
+                    "/DUE_TARGET_NAME=Game",
+                    '/DUE_MODULE_NAME="Probe"',
+                    "/DWITH_EDITOR=0",
+                    "/c",
+                    str(source),
+                ],
+            }
+        ],
     )
     member = "api/ci/probe/failing-call"
     request = write_json(
@@ -442,9 +580,17 @@ def verify_msvc_source_analysis(root, args):
             "compilationDatabase": database,
             "target": "Game",
             "projectRoot": str(root),
-            "members": [{"id": member, "function": "FailingCall", "module": "Probe",
-                         "source": str(source), "translationUnit": str(source), "signature": "bool ()",
-                         "failureReturn": False}],
+            "members": [
+                {
+                    "id": member,
+                    "function": "FailingCall",
+                    "module": "Probe",
+                    "source": str(source),
+                    "translationUnit": str(source),
+                    "signature": "bool ()",
+                    "failureReturn": False,
+                }
+            ],
             "libclang": str(args.libclang),
             "resourceDirectory": str(args.resource_dir),
             "analysisArguments": ["--target=x86_64-pc-windows-msvc"],
@@ -466,7 +612,6 @@ def verify_msvc_source_analysis(root, args):
     assert collision.returncode != 0 and "Conflicting source error" in collision.stderr, collision.stderr
 
 
-
 def verify_arm64_source_analysis(root, args):
     engine = root / "Engine/Source/Runtime"
     mesh = engine / "Engine/Classes/Engine/SkeletalMesh.h"
@@ -479,24 +624,52 @@ def verify_arm64_source_analysis(root, args):
     source.write_text(
         '#include "Engine/Source/Runtime/Engine/Classes/Engine/SkeletalMesh.h"\n'
         '#include "Engine/Source/Runtime/CoreUObject/Public/UObject/Object.h"\n'
-        'bool CheckMesh(USkeletalMesh* Mesh) { if (!IsValid(Mesh)) return false; return true; }\n',
+        "bool CheckMesh(USkeletalMesh* Mesh) { if (!IsValid(Mesh)) return false; return true; }\n",
         encoding="utf-8",
     )
-    database = write_json(root / "compile_commands.json", [{
-        "directory": str(root),
-        "file": str(source),
-        # ARM64 source analysis needs no native compiler invocation to report its source evidence.
-        "arguments": [str(root / "missing" / "clang++"), "--target=aarch64-unknown-linux-gnu",
-                      "-std=c++20", "-DUE_TARGET_NAME=Game", '-DUE_MODULE_NAME="Probe"',
-                      "-DWITH_EDITOR=0", "-c", str(source)],
-    }])
-    request = write_json(root / "SourceAnalysisRequest.json", {
-        "format": "UMF.SourceAnalysisRequest", "schemaVersion": 2, "compilationDatabase": database,
-        "target": "Game", "projectRoot": str(root), "libclang": str(args.libclang),
-        "resourceDirectory": str(args.resource_dir), "analysisArguments": [],
-        "members": [{"id": "api/ci/probe/arm64", "module": "Probe", "function": "CheckMesh",
-                     "translationUnit": str(source), "source": str(source), "failureReturn": False}],
-    })
+    database = write_json(
+        root / "compile_commands.json",
+        [
+            {
+                "directory": str(root),
+                "file": str(source),
+                # ARM64 source analysis needs no native compiler invocation to report its source evidence.
+                "arguments": [
+                    str(root / "missing" / "clang++"),
+                    "--target=aarch64-unknown-linux-gnu",
+                    "-std=c++20",
+                    "-DUE_TARGET_NAME=Game",
+                    '-DUE_MODULE_NAME="Probe"',
+                    "-DWITH_EDITOR=0",
+                    "-c",
+                    str(source),
+                ],
+            }
+        ],
+    )
+    request = write_json(
+        root / "SourceAnalysisRequest.json",
+        {
+            "format": "UMF.SourceAnalysisRequest",
+            "schemaVersion": 2,
+            "compilationDatabase": database,
+            "target": "Game",
+            "projectRoot": str(root),
+            "libclang": str(args.libclang),
+            "resourceDirectory": str(args.resource_dir),
+            "analysisArguments": [],
+            "members": [
+                {
+                    "id": "api/ci/probe/arm64",
+                    "module": "Probe",
+                    "function": "CheckMesh",
+                    "translationUnit": str(source),
+                    "source": str(source),
+                    "failureReturn": False,
+                }
+            ],
+        },
+    )
     (member,) = json.loads(run([args.mst, "analyze-errors", request], capture_output=True).stdout)["members"]
     failures = member["failures"]
     assert {entry["key"] for entry in failures} == {"InvalidMeshNull", "InvalidMeshGarbage"}, member
@@ -513,28 +686,62 @@ def verify_cross_file_exceptions(root, args):
         encoding="utf-8",
     )
     helper.write_text("void AcrossFile() { throw 7; }\n", encoding="utf-8")
-    database = write_json(root / "compile_commands.json", [{
-        "directory": str(root),
-        "file": str(unit),
-        "arguments": [str(args.clang), "--target=x86_64-pc-windows-msvc", "-std=c++20", "-fexceptions",
-                      "-fcxx-exceptions", "-DUE_TARGET_NAME=Game", '-DUE_MODULE_NAME="Probe"', "-DWITH_EDITOR=0",
-                      "-c", str(unit), "-o", str(unit.with_suffix(".obj"))],
-    } for unit in (source, helper)])
-    request = write_json(root / "SourceAnalysisRequest.json", {
-        "format": "UMF.SourceAnalysisRequest", "schemaVersion": 2, "compilationDatabase": database,
-        "target": "Game", "projectRoot": str(root), "libclang": str(args.libclang),
-        "resourceDirectory": str(args.resource_dir), "analysisArguments": [],
-        "members": [{"id": "api/ci/probe/exceptions", "module": "Probe", "function": "Run",
-                     "translationUnit": str(source), "source": str(source)}],
-    })
+    database = write_json(
+        root / "compile_commands.json",
+        [
+            {
+                "directory": str(root),
+                "file": str(unit),
+                "arguments": [
+                    str(args.clang),
+                    "--target=x86_64-pc-windows-msvc",
+                    "-std=c++20",
+                    "-fexceptions",
+                    "-fcxx-exceptions",
+                    "-DUE_TARGET_NAME=Game",
+                    '-DUE_MODULE_NAME="Probe"',
+                    "-DWITH_EDITOR=0",
+                    "-c",
+                    str(unit),
+                    "-o",
+                    str(unit.with_suffix(".obj")),
+                ],
+            }
+            for unit in (source, helper)
+        ],
+    )
+    request = write_json(
+        root / "SourceAnalysisRequest.json",
+        {
+            "format": "UMF.SourceAnalysisRequest",
+            "schemaVersion": 2,
+            "compilationDatabase": database,
+            "target": "Game",
+            "projectRoot": str(root),
+            "libclang": str(args.libclang),
+            "resourceDirectory": str(args.resource_dir),
+            "analysisArguments": [],
+            "members": [
+                {
+                    "id": "api/ci/probe/exceptions",
+                    "module": "Probe",
+                    "function": "Run",
+                    "translationUnit": str(source),
+                    "source": str(source),
+                }
+            ],
+        },
+    )
     first = run([args.mst, "analyze-errors", request], capture_output=True).stdout
     assert first == run([args.mst, "analyze-errors", request], capture_output=True).stdout
     (member,) = json.loads(first)["members"]
     failures = member["failures"]
     assert all(item["code"] == 0x28020001 for item in failures), member
     assert any(item["originFunction"] == "Run" and not item["callChain"] for item in failures), member
-    assert any(item["originFunction"] == "AcrossFile" and item["callChain"] and item.get("rethrowLocations")
-               for item in failures), member
+    assert any(
+        item["originFunction"] == "AcrossFile" and item["callChain"] and item.get("rethrowLocations")
+        for item in failures
+    ), member
     assert {Path(file).name for file in member["analyzedFiles"]} >= {"caller.cpp", "helper.cpp"}, member
 
 
@@ -542,9 +749,7 @@ def verify_hook_marker(header, source, flags, args, project, options, request):
     declaration = header.read_text(encoding="utf-8")
     scan = [args.mht, "scan", project, options]
     try:
-        header.write_text(
-            declaration.replace("MOD_EXPORT_HOOK()", "MOD_EXPORT_HOOK( /* marker */ )"), encoding="utf-8"
-        )
+        header.write_text(declaration.replace("MOD_EXPORT_HOOK()", "MOD_EXPORT_HOOK( /* marker */ )"), encoding="utf-8")
         report = json.loads(run(scan, capture_output=True).stdout)
         metadata = report["Exports"][0]["Metadata"]
         assert metadata["AllowedStages"] == ["Pre", "On", "Post"]
@@ -679,27 +884,39 @@ def verify_discovery_conflicts(header, source, build_input, options, request, ar
     files = [header, source, Path(build_input), Path(options)]
     saved = {file: file.read_bytes() for file in files}
     try:
-        header.write_bytes(saved[header] + b"\nclass OtherOwner { public: MOD_EXPORT_HOOK() float Change(float Value); };\n")
+        header.write_bytes(
+            saved[header] + b"\nclass OtherOwner { public: MOD_EXPORT_HOOK() float Change(float Value); };\n"
+        )
         source.write_bytes(saved[source] + b"\nfloat OtherOwner::Change(float Value) { return Value; }\n")
         build = json.loads(saved[Path(build_input)])
-        build["reflection"].append({"cpp": "OtherOwner", "module": "Game", "path": "/Script/Game.OtherOwner",
-                                    "file": str(header), "legacyId": "game.character"})
+        build["reflection"].append(
+            {
+                "cpp": "OtherOwner",
+                "module": "Game",
+                "path": "/Script/Game.OtherOwner",
+                "file": str(header),
+                "legacyId": "game.character",
+            }
+        )
         write_json(Path(build_input), build)
         collision = subprocess.run([str(args.mht), "generate", request], capture_output=True, text=True)
         assert collision.returncode != 0 and "type identity 'game.character' is already used" in collision.stderr
 
         header.write_text(
             '#pragma once\n#include "ModExportMacros.h"\nclass UObject {};\n'
-            'class UScoped : public UObject { public: static void StaticClass();\n'
-            'MOD_EXPORT_API(Scope=World, Thread=GameThread, FailureRule=ReturnError) bool A();\n'
-            'MOD_EXPORT_API(Scope=Player, Thread=GameThread, FailureRule=ReturnError) bool B(); };\n',
+            "class UScoped : public UObject { public: static void StaticClass();\n"
+            "MOD_EXPORT_API(Scope=World, Thread=GameThread, FailureRule=ReturnError) bool A();\n"
+            "MOD_EXPORT_API(Scope=Player, Thread=GameThread, FailureRule=ReturnError) bool B(); };\n",
             encoding="utf-8",
         )
-        source.write_text('#include "GameCharacter.h"\nbool UScoped::A() { return true; }\n'
-                          'bool UScoped::B() { return true; }\n', encoding="utf-8")
+        source.write_text(
+            '#include "GameCharacter.h"\nbool UScoped::A() { return true; }\nbool UScoped::B() { return true; }\n',
+            encoding="utf-8",
+        )
         metadata = json.loads(saved[Path(options)])
-        metadata["Options"].update(APIScopes=["World", "Player"], APIThreads=["GameThread"],
-                                   APIFailureRules=["ReturnError"])
+        metadata["Options"].update(
+            APIScopes=["World", "Player"], APIThreads=["GameThread"], APIFailureRules=["ReturnError"]
+        )
         write_json(Path(options), metadata)
         Path(build_input).write_bytes(saved[Path(build_input)])
         scope = subprocess.run([str(args.mht), "generate", request], capture_output=True, text=True)
@@ -722,8 +939,7 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         encoding="utf-8",
     )
     source.write_text(
-        '#include "GameCharacter.h"\nfloat AGameCharacter::ChangeHealth(float Delta) '
-        "{ return Health += Delta; }\n",
+        '#include "GameCharacter.h"\nfloat AGameCharacter::ChangeHealth(float Delta) { return Health += Delta; }\n',
         encoding="utf-8",
     )
     options = write_hook_options(root, project)
@@ -743,7 +959,10 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
     analysis_flags = []
     if platform == "Linux":
         analysis_flags = [
-            "-MD", f"-MF{obj.with_suffix('.d')}", "-gz=zlib", "-Werror=unused-command-line-argument",
+            "-MD",
+            f"-MF{obj.with_suffix('.d')}",
+            "-gz=zlib",
+            "-Werror=unused-command-line-argument",
         ]
     database = write_json(
         root / "compile_commands.json",
@@ -770,8 +989,15 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
             "architecture": arch,
             "compilationDatabase": database,
             "analysisArguments": analysis_arguments,
-            "reflection": [{"cpp": "AGameCharacter", "module": "Game", "path": "/Script/Game.GameCharacter",
-                            "file": str(header), "legacyId": "game.character"}],
+            "reflection": [
+                {
+                    "cpp": "AGameCharacter",
+                    "module": "Game",
+                    "path": "/Script/Game.GameCharacter",
+                    "file": str(header),
+                    "legacyId": "game.character",
+                }
+            ],
             "modules": [{"name": "Game", "sourceDirectory": str(module), "translationUnits": [str(source)]}],
         },
     )
@@ -908,9 +1134,7 @@ struct UModExtensionSubsystem {
         obj.as_posix(),
     ]
     rsp = root / "compile options.rsp"
-    rsp.write_text(
-        "\n".join('"' + token.replace('"', '\\"') + '"' for token in args_to_compile), encoding="utf-8"
-    )
+    rsp.write_text("\n".join('"' + token.replace('"', '\\"') + '"' for token in args_to_compile), encoding="utf-8")
     nested = root / "nested.rsp"
     nested.write_text('@"' + rsp.as_posix() + '"', encoding="utf-8")
     action = {
@@ -928,24 +1152,42 @@ struct UModExtensionSubsystem {
         action["CommandArguments"] = f'-dependencies=fixture.txt -- "{args.clang}" ' + action["CommandArguments"]
     graph = root / "CompileActions.json"
     # An up-to-date target receipt can leave no WriteMetadata action between the links and the post-build script.
-    write_json(graph, {"Actions": [
-        action,
-        {"Id": 1, "Type": "PostBuildStep", "PrerequisiteActions": [], "ProducedItems": [str(root / "post.ran")]},
-        {"Id": 2, "Type": "Link", "PrerequisiteActions": [0], "ProducedItems": [str(root / "game.linked")]},
-        {"Id": 3, "Type": "Link", "PrerequisiteActions": [0], "ProducedItems": [str(root / "module.linked")]},
-    ]})
+    write_json(
+        graph,
+        {
+            "Actions": [
+                action,
+                {
+                    "Id": 1,
+                    "Type": "PostBuildStep",
+                    "PrerequisiteActions": [],
+                    "ProducedItems": [str(root / "post.ran")],
+                },
+                {"Id": 2, "Type": "Link", "PrerequisiteActions": [0], "ProducedItems": [str(root / "game.linked")]},
+                {"Id": 3, "Type": "Link", "PrerequisiteActions": [0], "ProducedItems": [str(root / "module.linked")]},
+            ]
+        },
+    )
     write_build_receipt(project, generated, platform, arch, args.clang, triple, root)
     bundle = write_build_bundle(project, platform, arch)
     build = [
         args.mbt,
         "build-ue-target",
-        "--engine", args.engine,
-        "--project", project,
-        "--target", "Game",
-        "--platform", platform,
-        "--configuration", "Development",
-        "--architecture", arch,
-        "--mode", "normal", *bundle,
+        "--engine",
+        args.engine,
+        "--project",
+        project,
+        "--target",
+        "Game",
+        "--platform",
+        platform,
+        "--configuration",
+        "Development",
+        "--architecture",
+        arch,
+        "--mode",
+        "normal",
+        *bundle,
     ]
     env = {**os.environ, "PYTHONHOME": sys.base_prefix}
     run(build, env=env)
@@ -1014,9 +1256,7 @@ struct UModExtensionSubsystem {
         # UE allows dynamic lookup in cross-referenced Mac modules. Run the same post-link check as UBT.
         relaxed = [*link, "-undefined", "dynamic_lookup"]
         receipt = root / "Game.target"
-        write_json(
-            receipt, {"BuildProducts": [{"Type": "DynamicLibrary", "Path": "$(ProjectDir)/game.dylib"}]}
-        )
+        write_json(receipt, {"BuildProducts": [{"Type": "DynamicLibrary", "Path": "$(ProjectDir)/game.dylib"}]})
         nm = [str(tool("llvm-nm"))]
         original = subprocess.run([*relaxed, original_obj, probe_obj], capture_output=True, text=True)
         if original.returncode:
@@ -1078,6 +1318,16 @@ if __name__ == "__main__":
         ):
             cases.append((f"{target[0]} {target[1]}", with_ubt, verify, root / target[0] / target[1], args, *target))
         if args.arm64ec_runtime:
-            cases.append(("Win64 arm64ec", with_ubt, verify, root / "Win64/arm64ec", args,
-                          "Win64", "arm64ec", "arm64ec-pc-windows-msvc"))
+            cases.append(
+                (
+                    "Win64 arm64ec",
+                    with_ubt,
+                    verify,
+                    root / "Win64/arm64ec",
+                    args,
+                    "Win64",
+                    "arm64ec",
+                    "arm64ec-pc-windows-msvc",
+                )
+            )
         run_cases(cases)

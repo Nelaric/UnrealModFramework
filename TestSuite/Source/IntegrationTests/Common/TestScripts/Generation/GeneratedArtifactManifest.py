@@ -10,8 +10,13 @@ def main():
     expect_equal(len({entry["path"] for entry in entries}), len(entries), "Unique output paths")
     for entry in entries:
         host.file(entry)
-    require(any(entry["kind"] == "Semantic" and entry["path"].endswith("ModTestActor.h")
-                for entry in host.manifest["inputFiles"]), "Manifest does not track the actual export declaration input")
+    require(
+        any(
+            entry["kind"] == "Semantic" and entry["path"].endswith("ModTestActor.h")
+            for entry in host.manifest["inputFiles"]
+        ),
+        "Manifest does not track the actual export declaration input",
+    )
 
 
 if __name__ == "__main__":

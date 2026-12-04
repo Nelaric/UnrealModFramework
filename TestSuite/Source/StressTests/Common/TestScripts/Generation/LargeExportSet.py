@@ -11,8 +11,11 @@ def main():
     expect_equal([entry["Line"] for entry in exports], list(range(1, count + 1)), "Every source location occurs once")
     for index, entry in enumerate(exports):
         expect_equal(entry["Macro"], "MOD_EXPORT_API", f"Export {index}")
-        expect_equal(source[entry["Offset"]:entry["Offset"] + entry["Length"]].strip(),
-                     "MOD_EXPORT_API()", f"Exact source span of export {index}")
+        expect_equal(
+            source[entry["Offset"] : entry["Offset"] + entry["Length"]].strip(),
+            "MOD_EXPORT_API()",
+            f"Exact source span of export {index}",
+        )
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ python TestSuite/RunGameTest.py
 
 ## Development CI
 
-面向 `main` 的 PR 自动触发 [Development CI](../.github/workflows/development.yml)。**Code Quality** 对选定的合并提交检查命名、格式、编码、版权、API 文档、仓库配置、工作流语法及 Python 语法。它还验证 TestSuite 的固定目录结构和两个入口的空集合行为。
+面向 `main` 的 PR 自动触发 Development CI。**Code Quality** 对选定的合并提交检查命名、格式、编码、版权、API 文档、仓库配置、工作流语法及 Python 语法。它运行锁定版本的 Ruff 格式与静态检查以及现有 Python 单元测试，并验证 TestSuite 的固定目录结构和两个入口的空集合行为。[Development CI](../.github/workflows/development.yml)
 
 **Code Quality** 核实候选提交后，**Editor** 与 **Game Prepare** 并行启动。Editor 构建引导目标，导出并校验 Metadata Bundle，发布后继续运行 Editor 测试。Game Prepare 编译可独立执行的构建动作，为各目标发布 checkpoint。正式 **Game** 阶段校验 checkpoint，等同一次运行中的对应 Editor Bundle 就绪后，继续编译、链接并执行测试。Windows 和 Linux 的两个架构均使用各自操作系统的 x86_64 Editor 产物。macOS 任务暂时暂停。
 

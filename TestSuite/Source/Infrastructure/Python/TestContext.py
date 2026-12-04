@@ -1,14 +1,14 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Resolve TestSuite inputs and run the real tools for the selected target."""
 
-from contextlib import suppress
 import json
 import os
-from pathlib import Path
 import platform
 import shutil
 import subprocess
 import sys
+from contextlib import suppress
+from pathlib import Path
 
 
 def not_run(reason):
@@ -39,8 +39,16 @@ def read_json(path):
 
 
 def run(command, cwd=None):
-    return subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, encoding="utf-8", errors="replace", check=False)
+    return subprocess.run(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
 
 
 def output_of(process, subject):
@@ -90,7 +98,9 @@ class TestContext:
 
             association = read_json(self.project)["EngineAssociation"]
             with suppress(OSError):
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"SOFTWARE\\EpicGames\\Unreal Engine\\{association}") as key:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE, f"SOFTWARE\\EpicGames\\Unreal Engine\\{association}"
+                ) as key:
                     install, _ = winreg.QueryValueEx(key, "InstalledDirectory")
                 return (Path(install) / "Engine").resolve(strict=True)
         raise FileNotFoundError("UMF_SDK does not identify an installed Unreal Engine SDK.")
@@ -99,12 +109,18 @@ class TestContext:
         destination.mkdir(parents=True, exist_ok=False)
         shutil.copy2(self.project, destination / self.project.name)
         shutil.copytree(self.root / "Config", destination / "Config")
-        shutil.copytree(self.root / "Source", destination / "Source",
-                        ignore=shutil.ignore_patterns("TestScripts", "__pycache__", "Exports"))
+        shutil.copytree(
+            self.root / "Source",
+            destination / "Source",
+            ignore=shutil.ignore_patterns("TestScripts", "__pycache__", "Exports"),
+        )
         if exports:
             self.stage_exports(destination)
-        shutil.copytree(self.plugin, destination / "Plugins/ModRuntime",
-                        ignore=shutil.ignore_patterns("Binaries", "Intermediate", "Saved", "*.ubtplugin.csproj.props"))
+        shutil.copytree(
+            self.plugin,
+            destination / "Plugins/ModRuntime",
+            ignore=shutil.ignore_patterns("Binaries", "Intermediate", "Saved", "*.ubtplugin.csproj.props"),
+        )
         return destination / self.project.name
 
     def ubt(self, project, *options):
@@ -121,9 +137,19 @@ class TestContext:
         require(dotnet is not None and dotnet.is_file(), "Missing .NET runtime for the actual UnrealBuildTool")
         ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
         require(ubt.is_file(), f"Missing UnrealBuildTool: {ubt}")
-        arguments = [self.target, self.platform, self.configuration, f"-Project={project}",
-                     f"-Architecture={self.architecture}", "-NoEngineChanges", "-WaitMutex"]
-        if self.platform in {"Linux", "LinuxArm64"} and not (engine / "Binaries" / self.platform / "dump_syms").is_file():
+        arguments = [
+            self.target,
+            self.platform,
+            self.configuration,
+            f"-Project={project}",
+            f"-Architecture={self.architecture}",
+            "-NoEngineChanges",
+            "-WaitMutex",
+        ]
+        if (
+            self.platform in {"Linux", "LinuxArm64"}
+            and not (engine / "Binaries" / self.platform / "dump_syms").is_file()
+        ):
             arguments.append("-NoDumpSyms")
         return run([dotnet, ubt, *arguments, *options], cwd=engine / "Source")
 
@@ -142,13 +168,46 @@ class TestContext:
 
     def host_command(self, project):
         if self.target_type == "Game" and (metadata := os.environ.get("UMF_TEST_EDITOR_METADATA")):
-            return [self.tool("ModBuildTool"), "build-ue-target", "--engine", self.engine(), "--project", project,
-                    "--target", self.target, "--platform", self.platform, "--configuration", self.configuration,
-                    "--architecture", self.architecture, "--mode", "normal", "--metadata", metadata,
-                    "--commit", os.environ["UMF_TEST_SOURCE_COMMIT"], "--engine-commit", os.environ["UMF_TEST_ENGINE_COMMIT"]]
-        return [self.tool("ModBuildTool"), "build-project-host", "--engine", self.engine(), "--project", project,
-                "--target", self.target, "--platform", self.platform, "--configuration", self.configuration,
-                "--architecture", self.architecture]
+            return [
+                self.tool("ModBuildTool"),
+                "build-ue-target",
+                "--engine",
+                self.engine(),
+                "--project",
+                project,
+                "--target",
+                self.target,
+                "--platform",
+                self.platform,
+                "--configuration",
+                self.configuration,
+                "--architecture",
+                self.architecture,
+                "--mode",
+                "normal",
+                "--metadata",
+                metadata,
+                "--commit",
+                os.environ["UMF_TEST_SOURCE_COMMIT"],
+                "--engine-commit",
+                os.environ["UMF_TEST_ENGINE_COMMIT"],
+            ]
+        return [
+            self.tool("ModBuildTool"),
+            "build-project-host",
+            "--engine",
+            self.engine(),
+            "--project",
+            project,
+            "--target",
+            self.target,
+            "--platform",
+            self.platform,
+            "--configuration",
+            self.configuration,
+            "--architecture",
+            self.architecture,
+        ]
 
     def build_host(self):
         if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
@@ -156,7 +215,10 @@ class TestContext:
         if self.target_type == "Game" and os.environ.get("UMF_TEST_GAME_HANDOFF", "success") != "success":
             not_run("The CI Game host did not complete its Editor metadata handoff and link.")
         if self.target_type == "Game" and (workspace := os.environ.get("UMF_TEST_GAME_WORKSPACE")):
-            require(self.run_dir == Path(workspace).resolve(strict=True), "The prepared Game workspace differs from the test workspace.")
+            require(
+                self.run_dir == Path(workspace).resolve(strict=True),
+                "The prepared Game workspace differs from the test workspace.",
+            )
             project = self.run_dir / "Host"
             _, receipt = self.target_receipt(project)
             self.product(project, receipt["Launch"])
@@ -172,8 +234,10 @@ class TestContext:
 
     def host_failure(self):
         log = self.run_dir / "host-build.log"
-        return (f"MBT did not build {self.target} with the real Common exports.\n"
-                f"{log.read_text(encoding='utf-8', errors='replace')[-5000:] if log.exists() else log}")
+        return (
+            f"MBT did not build {self.target} with the real Common exports.\n"
+            f"{log.read_text(encoding='utf-8', errors='replace')[-5000:] if log.exists() else log}"
+        )
 
     def built_host(self):
         self.require_stage("HostBuild")
@@ -202,8 +266,11 @@ class TestContext:
         for path in sorted((project_root / "Binaries" / self.platform).glob(f"{self.target}*.target")):
             receipt = read_json(path)
             if tuple(receipt.get(key) for key in fields) == identity:
-                expect_equal((path.parent / receipt["Project"]).resolve(), project_root / self.project.name,
-                             "UBT receipt project")
+                expect_equal(
+                    (path.parent / receipt["Project"]).resolve(),
+                    project_root / self.project.name,
+                    "UBT receipt project",
+                )
                 return path, receipt
         raise FileNotFoundError(f"No matching UBT target receipt under {project_root}: {identity}")
 
@@ -212,7 +279,9 @@ class TestContext:
             if value.startswith(prefix):
                 root = project_root if prefix == "$(ProjectDir)/" else self.engine()
                 path = (root / value.removeprefix(prefix)).resolve(strict=True)
-                require(path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0,
-                        f"Invalid UBT build product: {path}")
+                require(
+                    path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0,
+                    f"Invalid UBT build product: {path}",
+                )
                 return path
         raise ValueError(f"Unrecognized UBT build product: {value}")

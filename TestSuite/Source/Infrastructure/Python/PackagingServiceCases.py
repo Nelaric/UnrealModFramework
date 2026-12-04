@@ -1,19 +1,29 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Exercise the production submission and publication logic with controlled worker responses."""
 
-from contextlib import contextmanager
-from copy import deepcopy
 import importlib
 import io
 import json
 import os
-from pathlib import Path
 import struct
-from types import SimpleNamespace
 import sys
+from contextlib import contextmanager
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from .PackagingV5 import Archive, SigningIdentity, TARGETS, TARGET_NAMES, digest, encode, profile, set_profile, verify_signature
+from .PackagingV5 import (
+    TARGET_NAMES,
+    TARGETS,
+    Archive,
+    SigningIdentity,
+    digest,
+    encode,
+    profile,
+    set_profile,
+    verify_signature,
+)
 from .TestContext import TestContext, expect_equal, read_json, require
 
 
@@ -35,15 +45,33 @@ def rejects(diagnostic):
 
 
 def release_set(public_key, contract, backend="Pak"):
-    common = {"format": "UMF.GameRelease", "schemaVersion": 2, "engineVersion": "5.6.1-123456+TestSuite",
-              "sdkVersion": "1.0.0", "baseReleaseVersion": "fixture-1", "backend": backend,
-              "cookConfiguration": "Development", "macTeamId": "", "buildPublicKey": public_key,
-              "sdkContractSha256": digest(contract), "contractHash": digest(b"contract"),
-              "projectionHash": digest(b"projection"), "nativeABIHash": digest(b"native ABI")}
-    return {target.name: dict(common, targetPlatform=target.platform, targetArchitecture=target.architecture,
-                             cookPlatform=target.cook, cookInputsHash=digest(f"cook {target.name}".encode()),
-                             baseRegistrySha256=digest(f"registry {target.name}".encode()),
-                             sdkFingerprint=digest(f"SDK {target.name}".encode())) for target in TARGETS}
+    common = {
+        "format": "UMF.GameRelease",
+        "schemaVersion": 2,
+        "engineVersion": "5.6.1-123456+TestSuite",
+        "sdkVersion": "1.0.0",
+        "baseReleaseVersion": "fixture-1",
+        "backend": backend,
+        "cookConfiguration": "Development",
+        "macTeamId": "",
+        "buildPublicKey": public_key,
+        "sdkContractSha256": digest(contract),
+        "contractHash": digest(b"contract"),
+        "projectionHash": digest(b"projection"),
+        "nativeABIHash": digest(b"native ABI"),
+    }
+    return {
+        target.name: dict(
+            common,
+            targetPlatform=target.platform,
+            targetArchitecture=target.architecture,
+            cookPlatform=target.cook,
+            cookInputsHash=digest(f"cook {target.name}".encode()),
+            baseRegistrySha256=digest(f"registry {target.name}".encode()),
+            sdkFingerprint=digest(f"SDK {target.name}".encode()),
+        )
+        for target in TARGETS
+    }
 
 
 class PublisherProbe:
@@ -59,8 +87,11 @@ class PublisherProbe:
         contract = encode(self.contracts)
         (resources / "SdkContract.json").write_bytes(contract)
         self.releases = release_set(self.identity.public_key, contract, "IoStore" if mode == "IoStore" else "Pak")
-        self.catalog = {"key": str(self.identity.key), "nodes": {name: name for name in TARGET_NAMES},
-                        "releases": self.releases}
+        self.catalog = {
+            "key": str(self.identity.key),
+            "nodes": {name: name for name in TARGET_NAMES},
+            "releases": self.releases,
+        }
         self.dispatched = []
         self.alter = None
         self.interrupt = False
@@ -69,13 +100,19 @@ class PublisherProbe:
         content.mkdir()
         (content / "Probe.uasset").write_bytes(b"opaque asset marker")
         native = work / "Native"
-        self.mod = {"pluginName": "Probe", "version": "1.0.0", "engineVersion": self.releases[TARGET_NAMES[0]]["engineVersion"],
-                    "lifecycleClasses": ["/Probe/BP_Probe.BP_Probe_C"] if mode == "Blueprint" else []}
+        self.mod = {
+            "pluginName": "Probe",
+            "version": "1.0.0",
+            "engineVersion": self.releases[TARGET_NAMES[0]]["engineVersion"],
+            "lifecycleClasses": ["/Probe/BP_Probe.BP_Probe_C"] if mode == "Blueprint" else [],
+        }
         if mode == "Native":
             native.mkdir()
             (native / "Probe.cpp").write_text("int marker = 0;\n", encoding="ascii")
-            self.mod["extensions"] = {"schemaVersion": 2, "contracts": [
-                {"id": "hook/probe", "signature": self.contracts["extensions"][0]["signatureHash"]}]}
+            self.mod["extensions"] = {
+                "schemaVersion": 2,
+                "contracts": [{"id": "hook/probe", "signature": self.contracts["extensions"][0]["signatureHash"]}],
+            }
         self.job = {"mod": self.mod, "content": str(content), "native": str(native), "output": str(self.output)}
         self.request = work / "Request.json"
 
@@ -103,8 +140,9 @@ class PublisherProbe:
         if logical["native"]:
             names.append("Native/Extension" + spec.library)
         payloads = {path: f"{name}: {path}".encode() for path in names}
-        group = {"entries": [{"path": path, "size": len(data), "sha256": digest(data)}
-                             for path, data in payloads.items()]}
+        group = {
+            "entries": [{"path": path, "size": len(data), "sha256": digest(data)} for path, data in payloads.items()]
+        }
         set_profile(group, {"release": job["release"], "manifestSha256": digest(encode(logical))})
         if self.alter:
             self.alter(name, group, payloads)
@@ -118,8 +156,11 @@ class PublisherProbe:
     @contextmanager
     def gateway(self, _endpoint, request, _work):
         response = io.BytesIO()
-        with request.open("rb") as incoming, patch.object(sys, "stdin", SimpleNamespace(buffer=incoming)), \
-                patch.object(sys, "stdout", SimpleNamespace(buffer=response)):
+        with (
+            request.open("rb") as incoming,
+            patch.object(sys, "stdin", SimpleNamespace(buffer=incoming)),
+            patch.object(sys, "stdout", SimpleNamespace(buffer=response)),
+        ):
             self.service.serve(self.work)
         wire = response.getvalue()
         if self.interrupt:
@@ -131,12 +172,23 @@ class PublisherProbe:
         service_id = digest(encode(self.releases))
         self.catalog["id"] = service_id
         (self.work / "Catalog.json").write_bytes(encode(self.catalog))
-        (self.resources / "BuildService.json").write_bytes(encode({
-            "id": service_id, "sdkContractSha256": digest(encode(self.contracts)), "endpoint": {"host": "localhost"}}))
+        (self.resources / "BuildService.json").write_bytes(
+            encode(
+                {
+                    "id": service_id,
+                    "sdkContractSha256": digest(encode(self.contracts)),
+                    "endpoint": {"host": "localhost"},
+                }
+            )
+        )
         self.request.write_bytes(encode(self.job))
         path = str(Path(self.identity.tool).parent) + os.pathsep + os.environ.get("PATH", "")
-        with patch.dict(os.environ, PATH=path), patch.object(self.client, "__file__", self.resources / "Submit.py"), \
-                patch.object(self.client, "remote", self.gateway), patch.object(self.service, "remote", self.worker):
+        with (
+            patch.dict(os.environ, PATH=path),
+            patch.object(self.client, "__file__", self.resources / "Submit.py"),
+            patch.object(self.client, "remote", self.gateway),
+            patch.object(self.service, "remote", self.worker),
+        ):
             result = self.client.main(self.request)
         require(not list(self.work.glob("*.partial")), "The client left a work-in-progress output behind")
         return result, read_json(self.work / "Response.json")
@@ -171,8 +223,11 @@ def check_matrix():
     service = production("Service")
     expect_equal(tuple(service.targets()), TARGET_NAMES, "Required target identities")
     for spec in TARGETS:
-        expect_equal(service.targets()[spec.name], (spec.platform, spec.architecture, spec.cook, spec.library),
-                     f"Production target definition for {spec.name}")
+        expect_equal(
+            service.targets()[spec.name],
+            (spec.platform, spec.architecture, spec.cook, spec.library),
+            f"Production target definition for {spec.name}",
+        )
 
 
 def publication_missing(*missing):
@@ -232,15 +287,23 @@ def bad_group(case, name=TARGET_NAMES[-1]):
         else:
             raise ValueError(case)
 
-    diagnostic = {"WrongTarget": "Worker returned a different Mod or release.",
-                  "WrongIdentity": "Worker returned a different Mod or release.", "UnsafeEntry": "Unsafe path",
-                  "DuplicateEntry": "Invalid staged entry", "EmptyGroup": "Invalid staged entry count.",
-                  "UnpairedContainer": "Incomplete staged container set.", "PayloadDigest": "Corrupt transfer",
-                  "WorkerFailure": "Fixture worker could not finish DLC Cook."}[case]
+    diagnostic = {
+        "WrongTarget": "Worker returned a different Mod or release.",
+        "WrongIdentity": "Worker returned a different Mod or release.",
+        "UnsafeEntry": "Unsafe path",
+        "DuplicateEntry": "Invalid staged entry",
+        "EmptyGroup": "Invalid staged entry count.",
+        "UnpairedContainer": "Incomplete staged container set.",
+        "PayloadDigest": "Corrupt transfer",
+        "WorkerFailure": "Fixture worker could not finish DLC Cook.",
+    }[case]
     probe.alter = alter
     probe.fails(f"{name}: {diagnostic}")
-    expect_equal(probe.dispatched, list(TARGET_NAMES[:TARGET_NAMES.index(name) + 1]),
-                 "Publication stops at the rejected required target")
+    expect_equal(
+        probe.dispatched,
+        list(TARGET_NAMES[: TARGET_NAMES.index(name) + 1]),
+        "Publication stops at the rejected required target",
+    )
 
 
 def interrupted_publication():

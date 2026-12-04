@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Nelaric Contributors
-"""Check C++ and Unreal build-script format with pinned external tools."""
+"""Check C++, Unreal build-script, and Python formatting with pinned tools."""
 
 from __future__ import annotations
 
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 from check_text import ROOT, repository_files
 
@@ -30,7 +29,7 @@ def main() -> int:
             return 1
         # Batch paths to stay within the Windows CreateProcess command-line limit.
         for offset in range(0, len(cpp), 100):
-            batch = cpp[offset:offset + 100]
+            batch = cpp[offset : offset + 100]
             result = subprocess.run(["clang-format", "--dry-run", "--Werror", *map(str, batch)], cwd=ROOT)
             failed |= result.returncode != 0
     else:
@@ -44,6 +43,13 @@ def main() -> int:
         failed |= result.returncode != 0
     else:
         print("No .Build.cs or .Target.cs files yet; CSharpier check has no targets.")
+
+    ruff = shutil.which("ruff")
+    if not ruff:
+        print("Ruff is required for Python files. See ruff.toml for the pinned version.", file=sys.stderr)
+        return 1
+    result = subprocess.run([ruff, "format", "--check", "--config", "ruff.toml", "."], cwd=ROOT)
+    failed |= result.returncode != 0
 
     print(f"Checked {len(cpp)} C++ and {len(build)} Unreal build-script files.")
     return 1 if failed else 0

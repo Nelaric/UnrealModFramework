@@ -7,8 +7,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from CI.game_checkpoint import (
-    ActionGraph, file_sha, inventory, logical_path, project_inputs, read_json, restore_objects, save_actions, validate_actions,
-    verify_inventory, verify_pch_objects, write_json,
+    ActionGraph,
+    file_sha,
+    inventory,
+    logical_path,
+    project_inputs,
+    read_json,
+    restore_objects,
+    save_actions,
+    validate_actions,
+    verify_inventory,
+    verify_pch_objects,
+    write_json,
 )
 
 
@@ -25,8 +35,18 @@ class CheckpointTests(unittest.TestCase):
             commands = (
                 ["init", "--quiet"],
                 ["add", "."],
-                ["-c", "user.name=Development Test", "-c", "user.email=development@example.invalid",
-                 "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixtures"],
+                [
+                    "-c",
+                    "user.name=Development Test",
+                    "-c",
+                    "user.email=development@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--quiet",
+                    "-m",
+                    "fixtures",
+                ],
             )
             for command in commands:
                 subprocess.run(["git", "-C", str(root), *command], check=True, stdout=subprocess.DEVNULL)
@@ -60,20 +80,45 @@ class CheckpointTests(unittest.TestCase):
         definitions = intermediate / "Definitions.o"
         exported = intermediate / "ExportOwner/Owner.o"
         binary = project / "Binaries/Game"
-        tool = {"CommandPath": str(compiler), "WorkingDirectory": str(engine),
-                "CommandVersion": "test", "StatusDescription": "test"}
+        tool = {
+            "CommandPath": str(compiler),
+            "WorkingDirectory": str(engine),
+            "CommandVersion": "test",
+            "StatusDescription": "test",
+        }
         actions = [
-            {**tool, "Id": 6, "Type": "Compile", "ArtifactMode": "Enabled" + (", AbsolutePath" if absolute else ""),
-             "CommandArguments": f'@"{response}"', "DependencyListFile": str(dependencies),
-             "ProducedItems": [str(definitions), str(dependencies)], "PrerequisiteActions": []},
-            {**tool, "Id": 9, "Type": "Compile", "CommandArguments": "-c exports",
-             "ProducedItems": [str(exported)], "PrerequisiteActions": []},
-            {**tool, "Id": 20, "Type": "Link", "CommandArguments": "link",
-             "ProducedItems": [str(binary)], "PrerequisiteItems": [str(definitions), str(exported)],
-             "PrerequisiteActions": [6, 9]},
+            {
+                **tool,
+                "Id": 6,
+                "Type": "Compile",
+                "ArtifactMode": "Enabled" + (", AbsolutePath" if absolute else ""),
+                "CommandArguments": f'@"{response}"',
+                "DependencyListFile": str(dependencies),
+                "ProducedItems": [str(definitions), str(dependencies)],
+                "PrerequisiteActions": [],
+            },
+            {
+                **tool,
+                "Id": 9,
+                "Type": "Compile",
+                "CommandArguments": "-c exports",
+                "ProducedItems": [str(exported)],
+                "PrerequisiteActions": [],
+            },
+            {
+                **tool,
+                "Id": 20,
+                "Type": "Link",
+                "CommandArguments": "link",
+                "ProducedItems": [str(binary)],
+                "PrerequisiteItems": [str(definitions), str(exported)],
+                "PrerequisiteActions": [6, 9],
+            },
         ]
-        return ActionGraph({"Actions": actions, "umf": {"engine": str(engine),
-                           "modules": {"ExportOwner": str(export)}}}, project.resolve()), definitions
+        return ActionGraph(
+            {"Actions": actions, "umf": {"engine": str(engine), "modules": {"ExportOwner": str(export)}}},
+            project.resolve(),
+        ), definitions
 
     def test_portable_object_and_pending_actions(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -95,8 +140,13 @@ class CheckpointTests(unittest.TestCase):
             self.assertEqual((remaining, reused, replayed), ({9, 20}, 1, 0))
             self.assertEqual(restored.read_bytes(), b"native object")
             action_file = root / "resume.json"
-            consumer.execute(remaining, action_file, lambda path: self.assertEqual(
-                [action["PrerequisiteActions"] for action in read_json(path)["Actions"]], [[], [0]]))
+            consumer.execute(
+                remaining,
+                action_file,
+                lambda path: self.assertEqual(
+                    [action["PrerequisiteActions"] for action in read_json(path)["Actions"]], [[], [0]]
+                ),
+            )
 
             (consumer.project / "Source/Runtime/Independent.h").write_text("changed", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Compiler prerequisite changed"):
@@ -132,8 +182,10 @@ class CheckpointTests(unittest.TestCase):
             root = Path(temporary)
             producer, built, producer_compiler, producer_resources, _, _ = prepare(root / "producer")
             consumer, restored, consumer_compiler, consumer_resources, header, generated = prepare(root / "consumer")
-            resources = {str(producer_compiler.resolve()): producer_resources,
-                         str(consumer_compiler.resolve()): consumer_resources}
+            resources = {
+                str(producer_compiler.resolve()): producer_resources,
+                str(consumer_compiler.resolve()): consumer_resources,
+            }
             built.write_bytes(b"native object")
             payload = root / "checkpoint"
             payload.mkdir()
@@ -162,10 +214,15 @@ class CheckpointTests(unittest.TestCase):
             pch_deps = graph.project / "Intermediate/Shared.json"
             header = graph.project / "Source/Runtime/Independent.h"
             write_json(pch_deps, {"Data": {"Source": str(header), "Includes": []}})
-            graph.document["Actions"].append({
-                **graph.actions[6], "Id": 7, "CommandArguments": "-c Shared.h",
-                "ProducedItems": [str(pch), str(pch_deps)], "DependencyListFile": str(pch_deps),
-            })
+            graph.document["Actions"].append(
+                {
+                    **graph.actions[6],
+                    "Id": 7,
+                    "CommandArguments": "-c Shared.h",
+                    "ProducedItems": [str(pch), str(pch_deps)],
+                    "DependencyListFile": str(pch_deps),
+                }
+            )
             graph.actions[6]["PrerequisiteActions"] = [7]
             dependencies = Path(graph.actions[6]["DependencyListFile"])
             record = read_json(dependencies)
@@ -196,11 +253,15 @@ class CheckpointTests(unittest.TestCase):
             graph, _ = self.graph(Path(temporary))
             metadata = graph.project / "Intermediate/Game.target"
             marker = graph.project / "Intermediate/PostBuild-1.sh.ran"
-            graph.document["Actions"].append({
-                "Id": 21, "Type": "PostBuildStep", "StatusDescription": "test post-build",
-                "ProducedItems": [str(marker), str(metadata)],
-                "PrerequisiteActions": [20],
-            })
+            graph.document["Actions"].append(
+                {
+                    "Id": 21,
+                    "Type": "PostBuildStep",
+                    "StatusDescription": "test post-build",
+                    "ProducedItems": [str(marker), str(metadata)],
+                    "PrerequisiteActions": [20],
+                }
+            )
             graph = ActionGraph(graph.document, graph.project)
             write_json(metadata, {"TargetType": "Game"})
             binary = graph.project / "Binaries/Game"
@@ -242,6 +303,7 @@ class CheckpointTests(unittest.TestCase):
             producer.document["Actions"][0]["DeleteItems"] = [str(producer.engine / "mock-clang")]
             with self.assertRaisesRegex(ValueError, "outside the project"):
                 ActionGraph(producer.document, producer.project)
+
 
 if __name__ == "__main__":
     unittest.main()

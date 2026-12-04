@@ -17,7 +17,8 @@ def main() -> int:
     publishing = len(sys.argv) == 2
     (ROOT / ".tools").mkdir(exist_ok=True)
     headers = [
-        path for path in repository_files()
+        path
+        for path in repository_files()
         if path.is_file() and path.suffix.lower() in {".h", ".hpp"} and "Public" in path.relative_to(ROOT).parts
     ]
     public_dirs = sorted({path.parent for path in headers})

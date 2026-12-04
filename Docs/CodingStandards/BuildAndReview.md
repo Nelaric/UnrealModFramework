@@ -32,14 +32,16 @@ TestSuite provides nine Runtime modules. Place tests in the classification that 
 
 ## Local checks
 
-Run these commands from the repository root, using the tool versions pinned in `.github/workflows/development.yml` and `.config/dotnet-tools.json`:
+Run the following commands from the repository root. Use the tool versions pinned in `.github/workflows/development.yml`, `.config/dotnet-tools.json`, and `ruff.toml`.
 
 1. `python Scripts/check_text.py` checks text encoding and line endings.
-2. `python Scripts/check_format.py` checks C++ and UE build-script formatting. Install the pinned clang-format and restore the local .NET tool manifest first.
+2. `python Scripts/check_format.py` checks C++, UE C# build-script, and Python formatting. Install the pinned clang-format and Ruff and restore the local .NET tool manifest first.
 3. `python Scripts/check_public_docs.py` checks that every public header has an `@file` comment and that methods in each class's first `public:` section have Doxygen comments. It rejects any intervening access specifier between the first and second `public:` sections; the second section is not checked for method comments.
 4. `python Scripts/check_doxygen_style.py` checks the 25- and 75-character line limits, single- and multi-line forms, a tag at the start of every multi-line paragraph, and consistent enum comment style and alignment.
 5. `python Scripts/run_doxygen.py` builds the API documentation site and fails on Doxygen warnings. Install the pinned Doxygen release first.
 6. `python Scripts/CI/check_repository.py python` and `python Scripts/CI/check_repository.py testsuite` check Python syntax, the TestSuite layout, and both entry points' empty-collection behavior.
+7. `ruff check --config ruff.toml .` checks project-authored Python for import ordering and common errors.
+8. `python -m unittest discover -s Scripts -p 'test_*.py'` runs the existing Python unit tests.
 
 Before requesting review, run the local checks relevant to the change and report the Game and Editor build results when those targets are affected. Pull requests must pass the available naming, text, format, and API documentation checks. Changes to CI, build scripts, plugin descriptors, or native ABI contracts require maintainer review. No clang-tidy or numeric code-coverage threshold is required at present.
 
@@ -71,10 +73,12 @@ Working branches must use `<prefix>/<lowercase-kebab-case-description>`, for exa
 
 ## Text-file exceptions
 
-Human-written Markdown, `LICENSE`, C++ source and headers, and UE C# build scripts use UTF-8 with BOM and CRLF. `.gitattributes`, `.editorconfig`, `.clang-format`, `.csharpierrc`, `.gitignore`, `.json`, `.ini`, `.uproject`, `.uplugin`, `.yml`, `.yaml`, `Doxyfile`, and executable `.py` scripts use UTF-8 without BOM and LF for tool compatibility. The text checker enforces these categories.
+Human-written Markdown, `LICENSE`, C++ source and headers, and UE C# build scripts use UTF-8 with BOM and CRLF. `.gitattributes`, `.editorconfig`, `.clang-format`, `.csharpierrc`, `.gitignore`, `.json`, `.ini`, `.uproject`, `.uplugin`, `.yml`, `.yaml`, `Doxyfile`, `ruff.toml`, and all `.py` files use UTF-8 without BOM and LF for tool compatibility. The text checker enforces these categories.
 
 ## Review
 
 Review correctness, copyright notices, module boundaries, the accuracy of public API documentation, cancellation and failure behavior, ownership, performance, security, and the verification performed for each affected capability. CI verifies mechanical Doxygen style; reviewers judge whether comments describe the actual contract and whether verification covers meaningful behavior. A PR seeking an exception to a project guideline must state the rule, reason, affected code, and alternatives, and receive maintainer approval; an exception cannot override an Epic requirement or resolve a conflict between the standards. Report such conflicts in an issue.
+
+For Python changes, reviewers must verify compatibility with the actual script interpreters and confirm that formatting-only changes preserve public interfaces, command-line behavior, and exit codes. Review any Ruff suppression alongside its technical justification. [Python coding standards](Python.md)
 
 Reviewers must verify that every project-authored `UCLASS` explicitly uses `MinimalAPI`, omits any class-level `*_API` macro, and exports only the individual methods needed across modules, as required by [UCLASS exports](Cpp.md#uclass-exports).

@@ -31,32 +31,81 @@ def fixture(mbt, root):
     client = "Client/ExampleModClient/ExampleModClient.modclient.cpp"
     header = "SDK/Public/Example.h"
     write_json(source / lifecycle, {"schemaVersion": 2})
-    contract = scope | native | {
-        "format": "UMF.SdkContract", "schemaVersion": 3, "unresolvedTypeCount": 0,
-        "adapterABI": "ContextHandlesV1", "connectionDescriptor": connection, "types": [], "apis": [],
-        "modLifecycle": {"resource": lifecycle, "module": "ModLoader", "schemaVersion": 2,
-                         "resourceHash": file_sha(source / lifecycle)},
-        "extensions": [{"id": "event/example/changed", "kind": "Event", "scope": "World", "thread": "GameThread",
-                        "inputType": "int32", "resultType": "void", "signatureHash": "d" * 64}],
-    }
+    contract = (
+        scope
+        | native
+        | {
+            "format": "UMF.SdkContract",
+            "schemaVersion": 3,
+            "unresolvedTypeCount": 0,
+            "adapterABI": "ContextHandlesV1",
+            "connectionDescriptor": connection,
+            "types": [],
+            "apis": [],
+            "modLifecycle": {
+                "resource": lifecycle,
+                "module": "ModLoader",
+                "schemaVersion": 2,
+                "resourceHash": file_sha(source / lifecycle),
+            },
+            "extensions": [
+                {
+                    "id": "event/example/changed",
+                    "kind": "Event",
+                    "scope": "World",
+                    "thread": "GameThread",
+                    "inputType": "int32",
+                    "resultType": "void",
+                    "signatureHash": "d" * 64,
+                }
+            ],
+        }
+    )
     write_json(source / contract_path, contract)
-    write_json(source / connection, scope | native | {
-        "format": "UMF.ClientABI", "schemaVersion": 3, "adapterABI": "ContextHandlesV1", "abiVersion": 1,
-        "clientOwnerModule": "ExampleModClient", "connections": [], "apis": [],
-    })
+    write_json(
+        source / connection,
+        scope
+        | native
+        | {
+            "format": "UMF.ClientABI",
+            "schemaVersion": 3,
+            "adapterABI": "ContextHandlesV1",
+            "abiVersion": 1,
+            "clientOwnerModule": "ExampleModClient",
+            "connections": [],
+            "apis": [],
+        },
+    )
     for name, content in ((client, "// Client fixture\n"), (header, "#pragma once\n")):
         path = source / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    public = [{"path": path, "role": role, "contentHash": file_sha(source / path)}
-              for path, role in ((contract_path, "Contract"), (connection, "Contract"), (lifecycle, "SdkResource"),
-                                 (header, "SdkHeader"), (client, "ClientSource"))]
+    public = [
+        {"path": path, "role": role, "contentHash": file_sha(source / path)}
+        for path, role in (
+            (contract_path, "Contract"),
+            (connection, "Contract"),
+            (lifecycle, "SdkResource"),
+            (header, "SdkHeader"),
+            (client, "ClientSource"),
+        )
+    ]
     public[-1]["ownerModule"] = "ExampleModClient"
-    generation = scope | native | target | {
-        "format": "UMF.GeneratedArtifacts", "schemaVersion": 5, "unresolvedTypeCount": 0, "outputLayout": "Flat",
-        "generationId": "e" * 64, "generatedFiles": public, "requiredSymbols": [],
-        "compilationUnits": [{"source": client, "role": "ClientSource", "ownerModule": "ExampleModClient"}],
-    }
+    generation = (
+        scope
+        | native
+        | target
+        | {
+            "format": "UMF.GeneratedArtifacts",
+            "schemaVersion": 5,
+            "unresolvedTypeCount": 0,
+            "outputLayout": "Flat",
+            "generationId": "e" * 64,
+            "generatedFiles": public,
+            "requiredSymbols": [],
+            "compilationUnits": [{"source": client, "role": "ClientSource", "ownerModule": "ExampleModClient"}],
+        }
+    )
     project = root / "Example.uproject"
     write_json(project, {"FileVersion": 3})
     write_json(root / "UnrealEditor.modules", {"BuildId": "Example"})
@@ -64,9 +113,11 @@ def fixture(mbt, root):
     write_json(engine / "Binaries" / host / "UnrealEditor.modules", {"BuildId": "Example"})
     runtime = {"Win64": "win", "Mac": "mac", "Linux": "linux"}[host] + "-" + arch
     dotnet = "dotnet.exe" if host == "Win64" else "dotnet"
-    for item in (engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll",
-                 engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll",
-                 engine / "Binaries/ThirdParty/DotNet/8.0.300" / runtime / dotnet):
+    for item in (
+        engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll",
+        engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll",
+        engine / "Binaries/ThirdParty/DotNet/8.0.300" / runtime / dotnet,
+    ):
         item.parent.mkdir(parents=True)
         item.write_bytes(b"SDK plan checks this fixture's file identity.")
     tools = root / "Plugins/ModRuntime/Tools/build/ModBuildTool"
@@ -79,9 +130,17 @@ def fixture(mbt, root):
         write_json(manifest, generation | {"target": name})
         record = intermediate / "HostTargets" / name / variant
         write_json(record / "Target.json", {"target": {"type": target_type}})
-        write_json(record / "watch.json", {"format": "UMF.ModHostContextSet", "schemaVersion": 1,
-                                            "project": str(project), "engineDirectory": str(engine),
-                                            "generatedManifest": str(manifest), "contexts": {}})
+        write_json(
+            record / "watch.json",
+            {
+                "format": "UMF.ModHostContextSet",
+                "schemaVersion": 1,
+                "project": str(project),
+                "engineDirectory": str(engine),
+                "generatedManifest": str(manifest),
+                "contexts": {},
+            },
+        )
     settings = root / "Config/ModSDK.json"
     write_json(settings, {"pluginName": "ExampleSdk", "sdkVersion": "1.0.0"})
     return settings, source, header
@@ -90,8 +149,7 @@ def fixture(mbt, root):
 def command(mdt, *arguments, cwd=None, error=""):
     environment = dict(os.environ)
     environment.pop("UE_USE_SYSTEM_DOTNET", None)
-    result = subprocess.run([str(mdt), *map(str, arguments)], cwd=cwd, env=environment,
-                            capture_output=True, text=True)
+    result = subprocess.run([str(mdt), *map(str, arguments)], cwd=cwd, env=environment, capture_output=True, text=True)
     if error:
         require(result.returncode != 0 and error in result.stderr, f"Expected {error}: {result.stderr}")
         return None
@@ -110,21 +168,28 @@ def check_bundle(mdt, root):
     deep.parent.mkdir(parents=True)
     deep.write_bytes(b"UE intermediate file")
     manifest = {
-        "format": "UMF.ModSdkBundle", "schemaVersion": 2, "sdkVersion": "1.0.0",
-        "inputFingerprint": "f" * 64, "capabilities": {},
-        "files": [{"path": contract.relative_to(bundle).as_posix(), "contentHash": file_sha(contract)},
-                  {"path": relative.as_posix(), "contentHash": file_sha(deep)}],
+        "format": "UMF.ModSdkBundle",
+        "schemaVersion": 2,
+        "sdkVersion": "1.0.0",
+        "inputFingerprint": "f" * 64,
+        "capabilities": {},
+        "files": [
+            {"path": contract.relative_to(bundle).as_posix(), "contentHash": file_sha(contract)},
+            {"path": relative.as_posix(), "contentHash": file_sha(deep)},
+        ],
     }
     try:
         write_json(bundle / "Manifest.json", manifest)
         inspection = command(mdt, "inspect", "--bundle", bundle)
-        require(inspection["valid"] and inspection["inputFingerprint"] == manifest["inputFingerprint"],
-                "SDK inspection did not confirm the bundle inventory")
+        require(
+            inspection["valid"] and inspection["inputFingerprint"] == manifest["inputFingerprint"],
+            "SDK inspection did not confirm the bundle inventory",
+        )
         write_json(contract, read_json(contract) | {"tampered": True})
         command(mdt, "inspect", "--bundle", bundle, error="Bundle hash mismatch")
     finally:
         deep.unlink()
-        for directory in deep.parents[:len(relative.parts) - 1]:
+        for directory in deep.parents[: len(relative.parts) - 1]:
             directory.rmdir()
 
 
@@ -161,7 +226,8 @@ def check_editor_replacement(mdt, mbt, root, editor):
     write_json(uat, {})
     ubt.parent.mkdir(parents=True)
     image = editor_image(editor["platform"], editor["architecture"] == "arm64")
-    ubt.write_text(f"""import json
+    ubt.write_text(
+        f"""import json
 import sys
 from pathlib import Path
 
@@ -179,14 +245,31 @@ module = "UnrealEditor-DevelopmentEditor.bin"
 (binaries / module).write_bytes(bytes.fromhex("{image.hex()}"))
 (binaries / "UnrealEditor.modules").write_text(
     json.dumps({{"BuildId": "Example", "Modules": {{"DevelopmentEditor": module}}}}), encoding="utf-8")
-""", encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
 
     def build(output):
-        return subprocess.run([
-            str(mdt), "build-editor", "--package", str(output), "--dotnet", sys.executable,
-            "--automation-tool", str(uat), "--editor-modules", str(root / "UnrealEditor.modules"),
-            "--architecture", editor["architecture"], "--mbt", str(mbt),
-        ], capture_output=True, text=True)
+        return subprocess.run(
+            [
+                str(mdt),
+                "build-editor",
+                "--package",
+                str(output),
+                "--dotnet",
+                sys.executable,
+                "--automation-tool",
+                str(uat),
+                "--editor-modules",
+                str(root / "UnrealEditor.modules"),
+                "--architecture",
+                editor["architecture"],
+                "--mbt",
+                str(mbt),
+            ],
+            capture_output=True,
+            text=True,
+        )
 
     package = root / "ModDevelopmentSDKEditor"
     descriptor = package / "ModDevelopmentSDKEditor.uplugin"
@@ -196,25 +279,35 @@ module = "UnrealEditor-DevelopmentEditor.bin"
     previous.write_text("previous artifact", encoding="utf-8")
 
     second = build(package)
-    require(second.returncode == 0 and descriptor.is_file() and not previous.exists(),
-            f"Expected the rebuilt package to replace the whole previous directory: {second.stderr}")
+    require(
+        second.returncode == 0 and descriptor.is_file() and not previous.exists(),
+        f"Expected the rebuilt package to replace the whole previous directory: {second.stderr}",
+    )
 
     previous.write_text("retained artifact", encoding="utf-8")
     ubt.write_text("raise SystemExit(23)\n", encoding="utf-8")
     failure = build(package)
-    require(failure.returncode != 0 and "SDK Editor build failed" in failure.stderr and descriptor.is_file()
-            and previous.read_text(encoding="utf-8") == "retained artifact",
-            f"Expected the previous package to survive a failed rebuild: {failure.stderr}")
+    require(
+        failure.returncode != 0
+        and "SDK Editor build failed" in failure.stderr
+        and descriptor.is_file()
+        and previous.read_text(encoding="utf-8") == "retained artifact",
+        f"Expected the previous package to survive a failed rebuild: {failure.stderr}",
+    )
 
     unrelated = root / "unrelated"
     unrelated.mkdir()
     guard = build(unrelated)
-    require(guard.returncode != 0 and "Refusing to replace" in guard.stderr and unrelated.is_dir(),
-            f"Expected an unrelated destination to be rejected: {guard.stderr}")
+    require(
+        guard.returncode != 0 and "Refusing to replace" in guard.stderr and unrelated.is_dir(),
+        f"Expected an unrelated destination to be rejected: {guard.stderr}",
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Test native SDK planning, validation, and authoring plugin publication")
+    parser = argparse.ArgumentParser(
+        description="Test native SDK planning, validation, and authoring plugin publication"
+    )
     parser.add_argument("mdt", type=Path)
     parser.add_argument("mbt", type=Path)
     arguments = parser.parse_args()
@@ -224,33 +317,53 @@ def main():
         root = Path(temporary)
         settings, source, header = fixture(mbt, root)
         first = command(mdt, "plan", cwd=root)
-        require(first == command(mdt, "plan", cwd=root) and first["status"] == "Planned"
-                and len(first["publicHeaders"]) == 1
-                and {target["target"] for target in first["targets"]} == {"Example", "ExampleEditor"},
-                "SDK plan is inconsistent with the project's generated inputs")
+        require(
+            first == command(mdt, "plan", cwd=root)
+            and first["status"] == "Planned"
+            and len(first["publicHeaders"]) == 1
+            and {target["target"] for target in first["targets"]} == {"Example", "ExampleEditor"},
+            "SDK plan is inconsistent with the project's generated inputs",
+        )
         output = root / "Intermediate/ModTools/ModSDKTool/ExampleSdk/1.0.0"
-        require(Path(first["outputDirectory"]).resolve() == output.resolve(),
-                "The SDK output must follow the project convention")
+        require(
+            Path(first["outputDirectory"]).resolve() == output.resolve(),
+            "The SDK output must follow the project convention",
+        )
         original = read_json(settings)
         write_json(settings, original | {"timeoutSeconds": 1})
         command(mdt, "plan", cwd=root, error="Config/ModSDK.json accepts pluginName")
         write_json(settings, original | {"nativeNamespace": "Changed"})
         command(mdt, "plan", cwd=root, error="changed the native namespace")
         settings.unlink()
-        editor_record = (root / "Intermediate/ModTools/ModHeaderTool/HostTargets/ExampleEditor" /
-                         first["editor"]["platform"] / "Development" / first["editor"]["architecture"] / "Target.json")
-        write_json(editor_record, read_json(editor_record) |
-                   {"game": {"projectId": "{9DF3B053-91E5-4F56-89DF-2C7A161ED326}", "version": "3.4.5"}})
+        editor_record = (
+            root
+            / "Intermediate/ModTools/ModHeaderTool/HostTargets/ExampleEditor"
+            / first["editor"]["platform"]
+            / "Development"
+            / first["editor"]["architecture"]
+            / "Target.json"
+        )
+        write_json(
+            editor_record,
+            read_json(editor_record)
+            | {"game": {"projectId": "{9DF3B053-91E5-4F56-89DF-2C7A161ED326}", "version": "3.4.5"}},
+        )
         defaults = command(mdt, "plan", cwd=root)
-        require(defaults == command(mdt, "plan", cwd=root) and defaults["sdkVersion"] == "0.0.0"
-                and defaults["game"]["version"] == "3.4.5" and defaults["development"]
-                and defaults["pluginName"] == "GameModSDK_9df3b05391e54f5689df2c7a161ed326"
-                and Path(defaults["outputDirectory"]).name == defaults["inputFingerprint"],
-                "A missing SDK config must yield a stable plugin name and fingerprint-addressed output")
+        require(
+            defaults == command(mdt, "plan", cwd=root)
+            and defaults["sdkVersion"] == "0.0.0"
+            and defaults["game"]["version"] == "3.4.5"
+            and defaults["development"]
+            and defaults["pluginName"] == "GameModSDK_9df3b05391e54f5689df2c7a161ed326"
+            and Path(defaults["outputDirectory"]).name == defaults["inputFingerprint"],
+            "A missing SDK config must yield a stable plugin name and fingerprint-addressed output",
+        )
         write_json(settings, {"pluginName": "CustomSdk"})
         override = command(mdt, "plan", cwd=root)
-        require(override["pluginName"] == "CustomSdk" and override["development"],
-                "The explicit name should override the default without requiring a release version")
+        require(
+            override["pluginName"] == "CustomSdk" and override["development"],
+            "The explicit name should override the default without requiring a release version",
+        )
         write_json(settings, original)
         contract_file = source / "Contract/Example.sdkcontract.json"
         contract_text = contract_file.read_bytes()

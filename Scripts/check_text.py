@@ -12,7 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 BOM = b"\xef\xbb\xbf"
 CRLF_SUFFIXES = {".md", ".h", ".hpp", ".cpp", ".cc", ".cxx", ".cs"}
 LF_SUFFIXES = {".json", ".yml", ".yaml", ".py", ".ini", ".uproject", ".uplugin", ".modexport", ".html"}
-LF_NAMES = {".gitattributes", ".gitignore", ".editorconfig", ".clang-format", ".csharpierrc", "Doxyfile", "CNAME"}
+LF_NAMES = {
+    ".gitattributes",
+    ".gitignore",
+    ".editorconfig",
+    ".clang-format",
+    ".csharpierrc",
+    "ruff.toml",
+    "Doxyfile",
+    "CNAME",
+}
 VENDORED_ROOTS: set[Path] = {
     Path("ModRuntime/Tools/ThirdParty/nlohmann"),
     Path("ModRuntime/Tools/ThirdParty/clang"),

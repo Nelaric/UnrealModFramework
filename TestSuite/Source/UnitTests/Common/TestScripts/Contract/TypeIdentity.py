@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 from Source.Infrastructure.Python.BuildEvidence import HostArtifacts
-from Source.Infrastructure.Python.TestContext import expect_equal, require
+from Source.Infrastructure.Python.TestContext import expect_equal
 
 
 def main():

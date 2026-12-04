@@ -3,9 +3,9 @@
 
 import json
 import os
-from pathlib import Path
 import platform
 import shutil
+from pathlib import Path
 
 from .BuildEvidence import require_binary, sha256
 from .PackagingV5 import Archive, digest, encode, verify_signature
@@ -39,20 +39,30 @@ def staged_release(stage):
 def stage_game(context, backend):
     source = inputs(context, backend) / "Hosts" / context.platform / context.architecture
     stage, registry = source / "Stage", source / "AssetRegistry.bin"
-    require(stage.is_dir() and registry.is_file(),
-            f"Missing the {backend} Game stage and its base Asset Registry for "
-            f"{context.platform}/{context.architecture}: {source}")
+    require(
+        stage.is_dir() and registry.is_file(),
+        f"Missing the {backend} Game stage and its base Asset Registry for "
+        f"{context.platform}/{context.architecture}: {source}",
+    )
     native_platform = {"Windows": "Win64", "Linux": "Linux", "Darwin": "Mac"}[platform.system()]
-    native_arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower())
+    native_arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(
+        platform.machine().lower()
+    )
     if native_platform == "Linux" and native_arch == "arm64":
         native_platform = "LinuxArm64"
     expect_equal((context.platform, context.architecture), (native_platform, native_arch), "Run on the native target")
     src_stage = (source / "Stage").resolve()
     sidecar = staged_release(src_stage)
     release = read_json(sidecar)
-    for key, value in {"format": "UMF.GameRelease", "schemaVersion": 2, "targetPlatform": context.platform,
-                       "targetArchitecture": context.architecture, "cookConfiguration": context.configuration,
-                       "backend": backend, "baseRegistrySha256": sha256(source / "AssetRegistry.bin")}.items():
+    for key, value in {
+        "format": "UMF.GameRelease",
+        "schemaVersion": 2,
+        "targetPlatform": context.platform,
+        "targetArchitecture": context.architecture,
+        "cookConfiguration": context.configuration,
+        "backend": backend,
+        "baseRegistrySha256": sha256(source / "AssetRegistry.bin"),
+    }.items():
         expect_equal(release.get(key), value, f"Cooked Game release {key}")
     binaries = sidecar.parent
     if context.platform == "Mac" and binaries.name == "Resources":
@@ -61,7 +71,9 @@ def stage_game(context, backend):
     if os.name == "nt":
         executable_name += "arm64.exe" if context.architecture == "arm64" else ".exe"
     executable = binaries / executable_name
-    require(executable.is_file() and executable.resolve().is_relative_to(src_stage), f"Missing staged Game: {executable}")
+    require(
+        executable.is_file() and executable.resolve().is_relative_to(src_stage), f"Missing staged Game: {executable}"
+    )
     require_binary(context, executable, "Executable")
     dest = stage_dir(context, backend)
     # The monolithic Game and the staged, cooked plugin descriptors come from the same link.
@@ -84,8 +96,11 @@ def verify_package(archive, name, backend, work):
     parsed = Archive.read(archive)
     releases = parsed.verify_targets()
     manifest = json.loads(parsed.manifest)
-    expect_equal((manifest["modId"], manifest["version"], manifest["pluginName"]), (name.lower(), "1.0.0", name),
-                 "Published test Mod identity")
+    expect_equal(
+        (manifest["modId"], manifest["version"], manifest["pluginName"]),
+        (name.lower(), "1.0.0", name),
+        "Published test Mod identity",
+    )
     expect_equal({release["backend"] for release in releases.values()}, {backend}, "Published container backend")
     keys = {release["buildPublicKey"] for release in releases.values()}
     require(len(keys) == 1, "The package mixes publishers")
@@ -110,7 +125,9 @@ def prepare_mod(context, backend, name):
         published = root / "Mods" / output.name
         require(published.is_file(), f"Missing verified {backend} fixture package {name}: {published}")
         evidence = read_json(published.with_suffix(".json"))
-        expect_equal(evidence.get("fixtureSourceSha256"), fixture_fingerprint(context, name), "Cached fixture source identity")
+        expect_equal(
+            evidence.get("fixtureSourceSha256"), fixture_fingerprint(context, name), "Cached fixture source identity"
+        )
         expected = evidence.get("archiveSha256")
     output.parent.mkdir()
     shutil.copy2(published, output)

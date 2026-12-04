@@ -2,9 +2,9 @@
 """Replay the actual UHT input on an isolated source tree; engine and generated includes stay read-only."""
 
 import json
-from pathlib import Path
 import re
 import shutil
+from pathlib import Path
 
 from .Automation import editor_command
 from .BuildEvidence import HostArtifacts, sha256
@@ -79,8 +79,10 @@ class GenerationInputs:
         options = Path(self.request["metadataOptions"])
         previous = read_json(options)
         edited = {self.header.resolve(), self.source.resolve()}
-        inputs = {path: metadata_fingerprint(Path(path)) if Path(path).resolve() in edited else fingerprint
-                  for path, fingerprint in previous["Inputs"].items()}
+        inputs = {
+            path: metadata_fingerprint(Path(path)) if Path(path).resolve() in edited else fingerprint
+            for path, fingerprint in previous["Inputs"].items()
+        }
         if self.host.context.target_type == "Game":
             # The Game runner replays the Editor catalog against its private copy of the edited C++ sources.
             previous["Inputs"] = inputs
@@ -99,12 +101,28 @@ class GenerationInputs:
                 return shutil.copy2(source, destination)
 
             for directory in ("Binaries", "Plugins"):
-                shutil.copytree(parent / directory, self.root / directory, ignore=excluded, symlinks=True,
-                                copy_function=copy_editor_input)
-        args = [editor_command(self.host.context), self.project, "-run=ModExportOptions", "-Unattended", "-NullRHI",
-                "-NoSplash", "-NoLiveCoding", "-stdout", "-FullStdOutLogOutput", "-ddc=InstalledNoZenLocalFallback",
-                f"-Output={self.request['metadataOptions']}", f"-abslog={self.root / 'MetadataExport.log'}",
-                f"-UserDir={self.root / 'User'}"]
+                shutil.copytree(
+                    parent / directory,
+                    self.root / directory,
+                    ignore=excluded,
+                    symlinks=True,
+                    copy_function=copy_editor_input,
+                )
+        args = [
+            editor_command(self.host.context),
+            self.project,
+            "-run=ModExportOptions",
+            "-Unattended",
+            "-NullRHI",
+            "-NoSplash",
+            "-NoLiveCoding",
+            "-stdout",
+            "-FullStdOutLogOutput",
+            "-ddc=InstalledNoZenLocalFallback",
+            f"-Output={self.request['metadataOptions']}",
+            f"-abslog={self.root / 'MetadataExport.log'}",
+            f"-UserDir={self.root / 'User'}",
+        ]
         options.unlink()
         output_of(run(args, cwd=self.root), "Refresh metadata for the edited source fixture")
         catalog = read_json(options)

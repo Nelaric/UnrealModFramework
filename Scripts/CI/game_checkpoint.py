@@ -46,9 +46,15 @@ def write_json(path, value):
 
 def relative_path(name):
     path = PurePosixPath(name)
-    require(path.parts and not path.is_absolute() and ".." not in path.parts
-            and ":" not in name and "\\" not in name and path.as_posix() == name,
-            f"Invalid checkpoint path {name!r}")
+    require(
+        path.parts
+        and not path.is_absolute()
+        and ".." not in path.parts
+        and ":" not in name
+        and "\\" not in name
+        and path.as_posix() == name,
+        f"Invalid checkpoint path {name!r}",
+    )
     return path
 
 
@@ -71,8 +77,10 @@ def inventory(root):
 def verify_inventory(root, expected):
     files = inventory(root)
     files.pop("manifest.json")
-    require(expected == files and all(name.startswith(("native/", "objects/")) for name in files),
-            "Checkpoint file inventory differs")
+    require(
+        expected == files and all(name.startswith(("native/", "objects/")) for name in files),
+        "Checkpoint file inventory differs",
+    )
     return files
 
 
@@ -101,8 +109,10 @@ def output_path(project, filename):
     path = Path(filename).resolve()
     require(path.is_relative_to(project), f"UBT action would write outside the project: {filename}")
     relative = path.relative_to(project)
-    require(any(part in {"Binaries", "Intermediate"} for part in relative.parts[:-1]),
-            f"UBT action would write outside a project build directory: {filename}")
+    require(
+        any(part in {"Binaries", "Intermediate"} for part in relative.parts[:-1]),
+        f"UBT action would write outside a project build directory: {filename}",
+    )
     return relative.as_posix()
 
 
@@ -130,7 +140,9 @@ class ActionGraph:
             for path in action.get("PrerequisiteItems", []):
                 if (relative := self.project_relative(Path(path))) in self.paths:
                     self.edges[key].add(self.paths[relative])
-        require(all(edges <= self.actions.keys() for edges in self.edges.values()), "UBT action has a missing prerequisite")
+        require(
+            all(edges <= self.actions.keys() for edges in self.edges.values()), "UBT action has a missing prerequisite"
+        )
         self.order = topological(self.edges)
         self.keys = {key: digest([action["Type"], sorted(self.outputs[key])]) for key, action in self.actions.items()}
 
@@ -152,6 +164,7 @@ class ActionGraph:
 
     def without_metadata(self):
         modules = {name.casefold() for name in source_modules(self.document)}
+
         def reason(key, action):
             if action["Type"] not in EARLY_TYPES:
                 return "final-build"
@@ -170,8 +183,13 @@ class ActionGraph:
         ids = {old: new for new, old in enumerate(key for key in self.order if key in selected)}
         actions = []
         for key, new in ids.items():
-            actions.append({**self.actions[key], "Id": new,
-                            "PrerequisiteActions": sorted(ids[parent] for parent in self.edges[key] if parent in ids)})
+            actions.append(
+                {
+                    **self.actions[key],
+                    "Id": new,
+                    "PrerequisiteActions": sorted(ids[parent] for parent in self.edges[key] if parent in ids),
+                }
+            )
         write_json(destination, {**self.document, "Actions": actions})
         execute(destination)
 
@@ -242,8 +260,9 @@ class ActionInputs:
             expression = re.escape(root.as_posix())
             if os.name == "nt":
                 expression = expression.replace("/", r"[/\\]")
-            value = re.sub(expression + r"(?=[/\\\"'\s;,=]|$)", "$" + name,
-                           value, flags=re.IGNORECASE if os.name == "nt" else 0)
+            value = re.sub(
+                expression + r"(?=[/\\\"'\s;,=]|$)", "$" + name, value, flags=re.IGNORECASE if os.name == "nt" else 0
+            )
         return value
 
     def unlocate(self, filename):
@@ -272,8 +291,15 @@ class ActionInputs:
             return self.normalize(RESPONSE.sub(response, arguments))
 
         command = self.path(self.action["CommandPath"])
-        return digest([self.file_hashes(command), self.action.get("CommandVersion"), self.normalize(str(self.work)),
-                       expanded(self.action["CommandArguments"], set()), self.action.get("ArtifactMode")])
+        return digest(
+            [
+                self.file_hashes(command),
+                self.action.get("CommandVersion"),
+                self.normalize(str(self.work)),
+                expanded(self.action["CommandArguments"], set()),
+                self.action.get("ArtifactMode"),
+            ]
+        )
 
     def absolute_roots(self):
         if "AbsolutePath" not in self.action.get("ArtifactMode", ""):
@@ -292,11 +318,15 @@ class ActionInputs:
             line = re.sub(r"\\\r?\n", " ", decoded(file)).splitlines()[0]
             rule = re.split(r":(?:\s|$)", line, maxsplit=1)
             require(len(rule) == 2, f"Missing dependency rule in {file}")
-            paths = [re.sub(r"\\([ #:\\])", r"\1", token).replace("$$", "$")
-                     for token in re.findall(r"(?:\\.|\S)+", rule[1])]
+            paths = [
+                re.sub(r"\\([ #:\\])", r"\1", token).replace("$$", "$") for token in re.findall(r"(?:\\.|\S)+", rule[1])
+            ]
         elif file.suffix == ".txt":
-            paths = [line.replace("\\\\", "\\") for line in decoded(file).splitlines()
-                     if line and not line.lower().endswith((".tlh", ".tli"))]
+            paths = [
+                line.replace("\\\\", "\\")
+                for line in decoded(file).splitlines()
+                if line and not line.lower().endswith((".tlh", ".tli"))
+            ]
         else:
             raise ValueError(f"Unknown compiler dependency format: {file}")
         require(paths, f"Compiler did not record dependencies in {file}")
@@ -306,12 +336,16 @@ class ActionInputs:
             logical = self.locate(resolved)
             require(logical, f"No logical root for compiler input {path}")
             relative = logical.split("/", 1)[-1]
-            require(not any(marker in relative.lower() for marker in ("/modtools/", ".umfhost.", ".modgenerated.")),
-                    f"Metadata-sensitive input was compiled during Game preparation: {path}")
+            require(
+                not any(marker in relative.lower() for marker in ("/modtools/", ".umfhost.", ".modgenerated.")),
+                f"Metadata-sensitive input was compiled during Game preparation: {path}",
+            )
             if resolved.suffix.lower() in PCH_OUTPUTS:
                 producer = self.graph.paths.get(self.graph.project_relative(resolved))
-                if (producer in self.graph.edges[self.key]
-                        and portable_object(self.graph, producer)[1] == "precompiled-header"):
+                if (
+                    producer in self.graph.edges[self.key]
+                    and portable_object(self.graph, producer)[1] == "precompiled-header"
+                ):
                     # This compiler output is regenerated. Its producer recipe and inputs are checked on resume.
                     continue
             result[logical] = self.hash_input(resolved)
@@ -327,8 +361,9 @@ def portable_object(graph, key):
         return None, "precompiled-header"
     if len(objects) != 1 or not action.get("DependencyListFile"):
         return None, "untracked-compiler-inputs"
-    if any(path.suffix not in NATIVE_OBJECTS | {".sarif", ".json", ".d", ".txt"}
-           for path in graph.outputs[key].values()):
+    if any(
+        path.suffix not in NATIVE_OBJECTS | {".sarif", ".json", ".d", ".txt"} for path in graph.outputs[key].values()
+    ):
         return None, "compiler-side-effects"
     if "Enabled" not in action.get("ArtifactMode", ""):
         return None, "uncacheable-compiler-action"
@@ -343,8 +378,11 @@ def save_actions(graph, payload):
     file_hashes = cache(file_sha)
     for key in graph.order:
         action_key = graph.keys[key]
-        row = {"type": graph.actions[key]["Type"], "outputs": sorted(graph.outputs[key]),
-               "dependencies": sorted(graph.keys[p] for p in graph.edges[key])}
+        row = {
+            "type": graph.actions[key]["Type"],
+            "outputs": sorted(graph.outputs[key]),
+            "dependencies": sorted(graph.keys[p] for p in graph.edges[key]),
+        }
         result[action_key] = row
         if key in deferred:
             row["pending"] = deferred[key]
@@ -356,8 +394,9 @@ def save_actions(graph, payload):
             if reason != "precompiled-header":
                 continue
             if Path(graph.actions[key]["CommandPath"]).name.lower() == "cl.exe":
-                row["pch_objects"] = {name: file_hashes(path) for name, path in graph.outputs[key].items()
-                                      if path.suffix == ".obj"}
+                row["pch_objects"] = {
+                    name: file_hashes(path) for name, path in graph.outputs[key].items() if path.suffix == ".obj"
+                }
                 require(row["pch_objects"], "MSVC precompiled header has no companion object")
         inputs = ActionInputs(graph, key, file_hashes)
         try:
@@ -383,46 +422,71 @@ def validate_actions(actions, files):
     for key in order:
         row = actions[key]
         outputs = row["outputs"]
-        require(outputs and outputs == sorted(set(outputs)) and key == digest([row["type"], outputs]),
-                "Checkpoint action identity differs from its project outputs")
-        require(all({"Binaries", "Intermediate"} & set(relative_path(path).parts[:-1]) for path in outputs),
-                "Checkpoint action output is outside the build directories")
+        require(
+            outputs and outputs == sorted(set(outputs)) and key == digest([row["type"], outputs]),
+            "Checkpoint action identity differs from its project outputs",
+        )
+        require(
+            all({"Binaries", "Intermediate"} & set(relative_path(path).parts[:-1]) for path in outputs),
+            "Checkpoint action output is outside the build directories",
+        )
         state = {"pending", "replay", "object"} & row.keys()
         require(len(state) == 1, f"Invalid checkpoint action state: {key}")
         if "pending" in row:
-            require(row["pending"] in {"export-module", "generated-source", "final-build", "prerequisite"},
-                    "Unknown checkpoint deferral")
+            require(
+                row["pending"] in {"export-module", "generated-source", "final-build", "prerequisite"},
+                "Unknown checkpoint deferral",
+            )
             if row["pending"] == "prerequisite":
-                require(any("pending" in actions[parent] for parent in row["dependencies"]),
-                        "Metadata-independent action still pending")
+                require(
+                    any("pending" in actions[parent] for parent in row["dependencies"]),
+                    "Metadata-independent action still pending",
+                )
             if row["pending"] == "final-build":
                 require(row["type"] not in EARLY_TYPES, "Early action deferred without a prerequisite")
         else:
-            require(not any("pending" in actions[parent] for parent in row["dependencies"]),
-                    "Completed action depends on unfinished work")
+            require(
+                not any("pending" in actions[parent] for parent in row["dependencies"]),
+                "Completed action depends on unfinished work",
+            )
         if "object" in row:
-            require(row["type"] == "Compile" and row["object"].startswith(f"objects/{key}.")
-                    and PurePosixPath(row["object"]).suffix in NATIVE_OBJECTS,
-                    "Checkpoint attempts to transfer a non-object file")
-            require(row["output"] in outputs and PurePosixPath(row["output"]).suffix == relative_path(row["object"]).suffix,
-                    "Invalid checkpoint object destination")
+            require(
+                row["type"] == "Compile"
+                and row["object"].startswith(f"objects/{key}.")
+                and PurePosixPath(row["object"]).suffix in NATIVE_OBJECTS,
+                "Checkpoint attempts to transfer a non-object file",
+            )
+            require(
+                row["output"] in outputs and PurePosixPath(row["output"]).suffix == relative_path(row["object"]).suffix,
+                "Invalid checkpoint object destination",
+            )
             require(row["inputs"] and DIGEST.fullmatch(row["recipe"]), "Checkpoint has no compiler input proof")
             objects.add(row["object"])
         for name, sha in row.get("inputs", {}).items():
             root, relative = name.split("/", 1)
-            require((root in {"project", "engine"} or root.startswith("toolchain-")) and DIGEST.fullmatch(sha),
-                    f"Invalid checkpoint compiler input: {name}")
+            require(
+                (root in {"project", "engine"} or root.startswith("toolchain-")) and DIGEST.fullmatch(sha),
+                f"Invalid checkpoint compiler input: {name}",
+            )
             relative_path(relative)
         for path, sha in row.get("pch_objects", {}).items():
-            require(row.get("replay") == "precompiled-header" and path in outputs
-                    and relative_path(path).suffix == ".obj" and DIGEST.fullmatch(sha),
-                    "Invalid companion object for a precompiled header")
+            require(
+                row.get("replay") == "precompiled-header"
+                and path in outputs
+                and relative_path(path).suffix == ".obj"
+                and DIGEST.fullmatch(sha),
+                "Invalid companion object for a precompiled header",
+            )
     require(objects == {name for name in files if name.startswith("objects/")}, "Checkpoint object inventory differs")
     pending = sum("pending" in row for row in actions.values())
     reasons = Counter(row["replay"] for row in actions.values() if "replay" in row)
     require(0 < pending < len(actions), "Checkpoint needs completed and pending actions")
-    return {"completed_actions": len(actions) - pending, "pending_actions": pending,
-            "metadata_independent_pending_actions": 0, "nonportable_actions": dict(reasons)}
+    return {
+        "completed_actions": len(actions) - pending,
+        "pending_actions": pending,
+        "metadata_independent_pending_actions": 0,
+        "nonportable_actions": dict(reasons),
+    }
 
 
 def restore_objects(graph, payload, actions):
@@ -442,11 +506,15 @@ def restore_objects(graph, payload, actions):
         require(action_key in fresh, f"Resumed graph is missing prepared object {row['output']}")
         key = fresh[action_key]
         inputs = ActionInputs(graph, key, file_hashes)
-        require(row["absolute_roots"] == inputs.absolute_roots(),
-                f"UBT requires matching absolute compiler roots for {row['output']}")
+        require(
+            row["absolute_roots"] == inputs.absolute_roots(),
+            f"UBT requires matching absolute compiler roots for {row['output']}",
+        )
         require(row["recipe"] == inputs.recipe(), f"Compiler invocation changed for {row['output']}")
-        require(set(row["dependencies"]) == {graph.keys[parent] for parent in graph.edges[key]},
-                f"Compiler prerequisites changed for {row['output']}")
+        require(
+            set(row["dependencies"]) == {graph.keys[parent] for parent in graph.edges[key]},
+            f"Compiler prerequisites changed for {row['output']}",
+        )
         for dependency_key, prerequisite in ((parent, actions[parent]) for parent in row["dependencies"]):
             if prerequisite.get("replay") == "precompiled-header" and dependency_key not in checked_pch:
                 pch = ActionInputs(graph, fresh[dependency_key], file_hashes)

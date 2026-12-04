@@ -12,12 +12,20 @@ def main():
     };
     """)
     api, hook, event = exports
-    expect_equal([entry["Macro"] for entry in exports], ["MOD_EXPORT_API", "MOD_EXPORT_HOOK", "MOD_EXPORT_EVENT"],
-                 "Recognized parameterless declarations")
-    expect_equal(api["Metadata"], {"ExportVersion": "1.0.0", "FailureRule": "ReturnError",
-                                   "Permissions": [], "Thread": "GameThread"}, "API defaults")
+    expect_equal(
+        [entry["Macro"] for entry in exports],
+        ["MOD_EXPORT_API", "MOD_EXPORT_HOOK", "MOD_EXPORT_EVENT"],
+        "Recognized parameterless declarations",
+    )
+    expect_equal(
+        api["Metadata"],
+        {"ExportVersion": "1.0.0", "FailureRule": "ReturnError", "Permissions": [], "Thread": "GameThread"},
+        "API defaults",
+    )
     expect_equal(hook["Metadata"]["AllowedStages"], ["Pre", "On", "Post"], "Default Hook stages")
-    expect_equal(hook["Metadata"]["AllowedOperations"], ["ModifyInputs", "Cancel", "Replace"], "Default Hook operations")
+    expect_equal(
+        hook["Metadata"]["AllowedOperations"], ["ModifyInputs", "Cancel", "Replace"], "Default Hook operations"
+    )
     expect_equal(event["Metadata"]["SourceScope"], "World", "Default Event scope")
     expect_equal(event["Metadata"]["PublishRule"], "Immediate", "Default Event delivery")
 

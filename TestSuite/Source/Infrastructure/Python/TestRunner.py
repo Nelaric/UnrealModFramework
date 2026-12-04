@@ -25,9 +25,17 @@ TEST_MODULES = (
 )
 GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved", "__pycache__"}
 TIMEOUT_SECONDS = 300
-STAGE_TIMEOUTS = {"HostBuild": 1200, "RuntimeAutomation": 600, "HostAutomation": 600, "PackagedGame": 600,
-                  "IoStoreGame": 600, "ArchiveGame": 900, "BlueprintHost": 1800, "BlueprintAutomation": 600,
-                  "IncrementalHost": 1800}
+STAGE_TIMEOUTS = {
+    "HostBuild": 1200,
+    "RuntimeAutomation": 600,
+    "HostAutomation": 600,
+    "PackagedGame": 600,
+    "IoStoreGame": 600,
+    "ArchiveGame": 900,
+    "BlueprintHost": 1800,
+    "BlueprintAutomation": 600,
+    "IncrementalHost": 1800,
+}
 DIAGNOSTIC_BYTES = 8192
 SEPARATOR = "-" * 64
 
@@ -116,8 +124,11 @@ def terminate_windows_job(kernel, job):
     accounting = Accounting()
     job_object_basic_accounting_information = 1
     while True:
-        checked_win32(kernel.QueryInformationJobObject(job, job_object_basic_accounting_information,
-                                                       ctypes.byref(accounting), ctypes.sizeof(accounting), None))
+        checked_win32(
+            kernel.QueryInformationJobObject(
+                job, job_object_basic_accounting_information, ctypes.byref(accounting), ctypes.sizeof(accounting), None
+            )
+        )
         if accounting.active_processes == 0:
             return
         if time.monotonic() >= deadline:
@@ -134,15 +145,21 @@ def windows_process(script, **options):
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
     kernel.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-    kernel.QueryInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
-                                                 wintypes.DWORD, wintypes.LPDWORD)
+    kernel.QueryInformationJobObject.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.LPDWORD,
+    )
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
 
     job = checked_win32(kernel.CreateJobObjectW(None, None))
     try:
         # The interpreter waits until it belongs to the job before running the script.
-        with subprocess.Popen([sys.executable, "-c", WINDOWS_START, str(script)],
-                              stdin=subprocess.PIPE, **options) as process:
+        with subprocess.Popen(
+            [sys.executable, "-c", WINDOWS_START, str(script)], stdin=subprocess.PIPE, **options
+        ) as process:
             assigned = False
             try:
                 process_set_quota_and_terminate = 0x0100 | 0x0001
@@ -173,8 +190,9 @@ def isolated_process(script, **options):
             yield process
         return
 
-    with subprocess.Popen([sys.executable, str(script)], stdin=subprocess.DEVNULL,
-                          start_new_session=True, **options) as process:
+    with subprocess.Popen(
+        [sys.executable, str(script)], stdin=subprocess.DEVNULL, start_new_session=True, **options
+    ) as process:
         try:
             yield process
         finally:
@@ -218,8 +236,7 @@ def test_directory():
                 directory.cleanup()
                 break
             except OSError as error:
-                if (os.name != "nt" or getattr(error, "winerror", None) not in (32, 33)
-                        or time.monotonic() >= deadline):
+                if os.name != "nt" or getattr(error, "winerror", None) not in (32, 33) or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.2)
 
@@ -244,8 +261,10 @@ def run_test(script, environment, timeout=TIMEOUT_SECONDS):
                                 stage = request.read_text(encoding="utf-8")
                                 if preparation_timeout(stage) is not None:
                                     raise PreparationRequested(stage)
-                            for code, marker, outcome in ((77, ".umf-not-run", "not_run"),
-                                                           (78, ".umf-cancelled", "cancelled")):
+                            for code, marker, outcome in (
+                                (77, ".umf-not-run", "not_run"),
+                                (78, ".umf-cancelled", "cancelled"),
+                            ):
                                 if status == code and (record := Path(work) / marker).is_file():
                                     detail = record.read_text(encoding="utf-8").strip()
                                     if detail:
@@ -289,7 +308,8 @@ def prepare(stage, environment, ancestors):
     elapsed = 0.0
     try:
         reason, result, stdout, stderr, elapsed = run_with_preparation(
-            script, {**environment, "_UMF_PREPARATION": stage}, timeout, ancestors)
+            script, {**environment, "_UMF_PREPARATION": stage}, timeout, ancestors
+        )
     except (OSError, ValueError, RuntimeError) as error:
         reason, result, stdout, stderr = str(error), "failed", "", ""
     print(f"{stage}: {reason or 'Ready'} ({elapsed:.3f}s)", flush=True)
@@ -297,8 +317,11 @@ def prepare(stage, environment, ancestors):
         if contents:
             print(contents)
     if reason.startswith("Timed out"):
-        logs = {"HostBuild": "host-build.log", "RuntimeAutomation": "Automation-Runtime/Editor.log",
-                "HostAutomation": "Automation-Host/Editor.log"}
+        logs = {
+            "HostBuild": "host-build.log",
+            "RuntimeAutomation": "Automation-Runtime/Editor.log",
+            "HostAutomation": "Automation-Host/Editor.log",
+        }
         if stage in logs and (log := run_dir / logs[stage]).is_file():
             with log.open("rb") as stream:
                 print(diagnostic(stream))
@@ -345,9 +368,12 @@ def main(root, target):
         run_tests(tests, environment, counts)
         preparation_failed = any(Path(work).glob("*.failed"))
     errors = counts["failed"] + counts["not_run"]
-    print(f"{target} TestSuite: Total: {counts['total']}, Passed: {counts['passed']}, "
-          f"Errors: {errors} (Failed: {counts['failed']}, Not run: {counts['not_run']}), "
-          f"Cancelled: {counts['cancelled']}", flush=True)
+    print(
+        f"{target} TestSuite: Total: {counts['total']}, Passed: {counts['passed']}, "
+        f"Errors: {errors} (Failed: {counts['failed']}, Not run: {counts['not_run']}), "
+        f"Cancelled: {counts['cancelled']}",
+        flush=True,
+    )
     print(SEPARATOR)
     return int(preparation_failed or errors != 0)
 

@@ -28,8 +28,15 @@ UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV1(
 def run(args, cwd, environment=None):
     """Keep the wire stream binary. Preserve the failing command and tool diagnostics."""
     with tempfile.TemporaryFile() as log:
-        result = subprocess.run(args, cwd=cwd, env=environment, stdin=subprocess.DEVNULL, stdout=log,
-                                stderr=subprocess.STDOUT, timeout=6 * 3600)
+        result = subprocess.run(
+            args,
+            cwd=cwd,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            timeout=6 * 3600,
+        )
         if result.returncode:
             end = log.tell()
             log.seek(0)
@@ -55,8 +62,11 @@ def uat(engine):
 
 
 def editor(engine):
-    path = {"Win64": "Win64/UnrealEditor-Cmd.exe", "Mac": "Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor",
-            "Linux": "Linux/UnrealEditor"}[HOST]
+    path = {
+        "Win64": "Win64/UnrealEditor-Cmd.exe",
+        "Mac": "Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor",
+        "Linux": "Linux/UnrealEditor",
+    }[HOST]
     return (engine / "Binaries" / path).resolve(strict=True)
 
 
@@ -76,19 +86,33 @@ def editor_environment(engine, project):
 
 
 def cook(engine, project, stage, game, extra):
-    args = [*uat(engine), "BuildCookRun", "-nop4", "-unattended", "-utf8output", "-nocompile", "-nocompileeditor",
-            "-cook", "-stage", "-pak", f"-project={project}", f"-stagingdirectory={stage}",
-            "-clientconfig=" + game["cookConfiguration"], "-targetplatform=" + game["targetPlatform"],
-            "-clientarchitecture=" + game["targetArchitecture"],
-            "-iostore" if game["backend"] == "IoStore" else "-skipiostore"]
+    args = [
+        *uat(engine),
+        "BuildCookRun",
+        "-nop4",
+        "-unattended",
+        "-utf8output",
+        "-nocompile",
+        "-nocompileeditor",
+        "-cook",
+        "-stage",
+        "-pak",
+        f"-project={project}",
+        f"-stagingdirectory={stage}",
+        "-clientconfig=" + game["cookConfiguration"],
+        "-targetplatform=" + game["targetPlatform"],
+        "-clientarchitecture=" + game["targetArchitecture"],
+        "-iostore" if game["backend"] == "IoStore" else "-skipiostore",
+    ]
     if HEADLESS:
         args.append("-AdditionalCookerOptions=" + " ".join(HEADLESS))
     run([*args, *extra], project.parent, editor_environment(engine, project))
 
 
 def msvc_version(compiler):
-    output = subprocess.run([compiler, "/Bv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, check=False).stdout
+    output = subprocess.run(
+        [compiler, "/Bv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
+    ).stdout
     # cl reports 19.x for the 14.x toolset version used by UBT.
     number = re.search(rb"\b19\.(\d+\.\d+)\b", output)
     require(number, f"Could not identify the MSVC version of {compiler}.")
@@ -99,16 +123,25 @@ def pinned_msvc_family(vc, arch, version):
     prefix = ".".join(version.split(".")[:2])
     for directory in sorted((vc / "Tools/MSVC").glob(prefix + ".*"), reverse=True):
         compiler = directory / "bin/Hostx64" / arch / "cl.exe"
-        if compiler.is_file() and (directory.name == version or directory.name.startswith(version + ".")
-                                   or msvc_version(compiler) == version):
+        if compiler.is_file() and (
+            directory.name == version or directory.name.startswith(version + ".") or msvc_version(compiler) == version
+        ):
             return directory.name
     return None
 
 
 def msvc(arch):
     vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
-    args = [vswhere, "-products", "*", "-property", "installationPath", "-utf8",
-            "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"]
+    args = [
+        vswhere,
+        "-products",
+        "*",
+        "-property",
+        "installationPath",
+        "-utf8",
+        "-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+    ]
     if arch == "arm64":
         args.append("Microsoft.VisualStudio.Component.VC.Tools.ARM64")
     roots = subprocess.check_output(args, stdin=subprocess.DEVNULL).decode("utf-8-sig").splitlines()
@@ -126,8 +159,9 @@ def msvc(arch):
         pin = f"-vcvars_ver={family}" if family else ""
         command = f'cmd.exe /d /u /s /c ""{setup}" {target} {sdk} {pin} >nul && set"'
         lines = subprocess.check_output(command, stdin=subprocess.DEVNULL).decode("utf-16-le").splitlines()
-        env = {k.upper(): v for line in lines if "=" in line and not line.startswith("=")
-               for k, v in [line.split("=", 1)]}
+        env = {
+            k.upper(): v for line in lines if "=" in line and not line.startswith("=") for k, v in [line.split("=", 1)]
+        }
         compiler = Path(env["VCTOOLSINSTALLDIR"]) / "bin/Hostx64" / arch / "cl.exe"
         require(compiler.is_file(), f"Missing {compiler}")
         return compiler, env
@@ -152,7 +186,9 @@ def linux_root(engine, arch):
     version = read_json(engine / "Config/Linux/Linux_SDK.json")["MainVersion"]
     root = os.getenv("LINUX_MULTIARCH_ROOT")
     if not root:
-        root = engine / "Extras/ThirdPartyNotUE/SDKs" / ("HostWin64" if WINDOWS else "HostLinux") / "Linux_x64" / version
+        root = (
+            engine / "Extras/ThirdPartyNotUE/SDKs" / ("HostWin64" if WINDOWS else "HostLinux") / "Linux_x64" / version
+        )
     sysroot = Path(root).resolve() / triple
     require(sysroot.is_dir(), f"Missing UE {version} target sysroot {sysroot}")
     return sysroot
@@ -162,8 +198,9 @@ def mac_minimum(link):
     """Use the linked Game's LC_BUILD_VERSION for extension availability checks."""
     executables = {row["path"] for row in read_json(link)["binaries"] if row["kind"] == "Executable"}
     require(len(executables) == 1, "Expected one linked Mac Game executable.")
-    load_commands = subprocess.check_output(["xcrun", "vtool", "-show-build", executables.pop()],
-                                           text=True, stdin=subprocess.DEVNULL)
+    load_commands = subprocess.check_output(
+        ["xcrun", "vtool", "-show-build", executables.pop()], text=True, stdin=subprocess.DEVNULL
+    )
     versions = re.findall(r"^\s*minos\s+([0-9]+(?:\.[0-9]+){1,2})\s*$", load_commands, re.MULTILINE)
     require(len(versions) == 1, "Expected one macOS deployment version in the linked Game.")
     return versions[0]
@@ -179,8 +216,11 @@ def recipe(engine, target):
         link = ["/LD", "/MT"]
     elif platform_name == "Mac":
         require(MAC, "A licensed Apple build host with Xcode and Metal is required.")
+
         def xcrun(*args):
-            return subprocess.check_output(["xcrun", "--sdk", "macosx", *args], text=True, stdin=subprocess.DEVNULL).strip()
+            return subprocess.check_output(
+                ["xcrun", "--sdk", "macosx", *args], text=True, stdin=subprocess.DEVNULL
+            ).strip()
 
         xcrun("--find", "metal")
         compiler = Path(xcrun("--find", "clang++"))
@@ -199,8 +239,18 @@ def recipe(engine, target):
         libraries = [lib / "libc++.a", lib / "libc++abi.a"]
         require(headers.is_dir() and all(p.is_file() for p in libraries), f"Missing target libc++ in {root}")
         flags = [f"--target={root.name}", f"--sysroot={root}"]
-        link = [*flags, "-shared", "-fuse-ld=lld", "-Wl,-z,defs", "-Wl,--exclude-libs,ALL", "-nostdlib++",
-                *map(str, libraries), "-lm", "-ldl", "-lpthread"]
+        link = [
+            *flags,
+            "-shared",
+            "-fuse-ld=lld",
+            "-Wl,-z,defs",
+            "-Wl,--exclude-libs,ALL",
+            "-nostdlib++",
+            *map(str, libraries),
+            "-lm",
+            "-ldl",
+            "-lpthread",
+        ]
         flags += ["-nostdinc++", "-isystem", str(headers.parent.parent), "-isystem", str(headers)]
     require(compiler.is_file(), f"Missing native compiler {compiler}")
     return compiler, env, flags, link
@@ -226,8 +276,22 @@ def compile_extension(config, spec, source, includes, output, work):
             lang = ["/TP", "/std:c++20", "/EHsc"] if cpp else ["/TC", "/std:c17"]
             args = [*lang, "/I" + str(includes), "/FI" + str(declaration), "/c", path, "/Fo" + str(obj)]
         else:
-            args = ["-x", "c++" if cpp else "c", "-std=c++20" if cpp else "-std=c17", "-fPIC", "-O2",
-                    "-fvisibility=hidden", "-I", includes, "-include", declaration, "-c", path, "-o", obj]
+            args = [
+                "-x",
+                "c++" if cpp else "c",
+                "-std=c++20" if cpp else "-std=c17",
+                "-fPIC",
+                "-O2",
+                "-fvisibility=hidden",
+                "-I",
+                includes,
+                "-include",
+                declaration,
+                "-c",
+                path,
+                "-o",
+                obj,
+            ]
         run([compiler, *flags, *args], work, env)
         objects.append(obj)
     require(objects, "No native translation units.")

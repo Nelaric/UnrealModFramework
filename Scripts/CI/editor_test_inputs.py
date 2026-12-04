@@ -17,7 +17,9 @@ FIXTURE_DIRECTORY = "test-fixtures"
 def archive_inputs(source, destination):
     with ZipFile(destination, "x", ZIP_DEFLATED, compresslevel=4) as archive:
         for path in sorted(source.rglob("*")):
-            require(not path.is_symlink() and (path.is_file() or path.is_dir()), f"Unsupported Editor input file: {path}")
+            require(
+                not path.is_symlink() and (path.is_file() or path.is_dir()), f"Unsupported Editor input file: {path}"
+            )
             if path.is_file():
                 archive.write(path, path.relative_to(source).as_posix())
 
@@ -32,8 +34,10 @@ class EditorTestInputs:
 
     def export(self, pin):
         build = self.build
-        require(build.target_type == "Editor" and self.handoff.platform == self.producer,
-                "Only the assigned Editor can publish test inputs.")
+        require(
+            build.target_type == "Editor" and self.handoff.platform == self.producer,
+            "Only the assigned Editor can publish test inputs.",
+        )
         self.directory.mkdir()
         targets = {}
         for target in self.targets:
@@ -43,20 +47,26 @@ class EditorTestInputs:
                 archive = self.directory / f"{target}.zip"
                 archive_inputs(root, archive)
                 targets[target] = sha256(archive)
-        write_json(self.directory / "manifest.json", {"schemaVersion": 2,
-                   "identity": self.handoff.identity(self.producer + "-editor"), "targets": targets})
+        write_json(
+            self.directory / "manifest.json",
+            {"schemaVersion": 2, "identity": self.handoff.identity(self.producer + "-editor"), "targets": targets},
+        )
 
     def restore(self):
         build = self.build
         target = self.handoff.platform
         require(build.target_type == "Game", "Editor test inputs can only be restored into a Game target.")
         manifest = json_object(self.directory / "manifest.json")
-        require(manifest["schemaVersion"] == 2 and manifest["identity"] == self.handoff.identity(self.producer + "-editor"),
-                "Editor test inputs belong to a different CI candidate, SDK, or producer.")
+        require(
+            manifest["schemaVersion"] == 2 and manifest["identity"] == self.handoff.identity(self.producer + "-editor"),
+            "Editor test inputs belong to a different CI candidate, SDK, or producer.",
+        )
         require(set(manifest["targets"]) == set(self.targets), "Editor did not describe every assigned Game target.")
         archive = self.directory / f"{target}.zip"
-        require(archive.is_file() and not archive.is_symlink() and sha256(archive) == manifest["targets"][target],
-                f"Editor test input archive integrity check failed for {target}.")
+        require(
+            archive.is_file() and not archive.is_symlink() and sha256(archive) == manifest["targets"][target],
+            f"Editor test input archive integrity check failed for {target}.",
+        )
         destination = build.work / FIXTURE_DIRECTORY
         require(not destination.exists(), f"Test fixture destination already exists: {destination}")
         with tempfile.TemporaryDirectory(prefix="restore-test-inputs-", dir=build.work) as work:
@@ -66,5 +76,7 @@ class EditorTestInputs:
             packages = incoming / "Packages" / "Pak"
             _, _, _, architecture, platform = PLATFORMS[target]
             verify_stage(packages / "Hosts" / platform / architecture, target)
-            require((packages / "PrebuiltMods" / "Assets.json").is_file(), "Editor test inputs are missing the Mod release.")
+            require(
+                (packages / "PrebuiltMods" / "Assets.json").is_file(), "Editor test inputs are missing the Mod release."
+            )
             incoming.rename(destination)

@@ -34,8 +34,9 @@ PLATFORMS = {
 EDITOR_PLATFORMS = ("windows-x64", "linux-x64", "macos-x64", "macos-arm64")
 TEST_PLATFORMS = {key: value for key, value in PLATFORMS.items() if RUN_MACOS_TESTS or value[2] != "Darwin"}
 JOBS = {"code-quality": "Code Quality", "native-tools": "Native Tools"}
-JOBS.update({f"editor-{key}": f"Editor / {TEST_PLATFORMS[key][0]}"
-             for key in EDITOR_PLATFORMS if key in TEST_PLATFORMS})
+JOBS.update(
+    {f"editor-{key}": f"Editor / {TEST_PLATFORMS[key][0]}" for key in EDITOR_PLATFORMS if key in TEST_PLATFORMS}
+)
 JOBS.update({f"prepare-game-{key}": f"Game Prepare / {value[0]}" for key, value in TEST_PLATFORMS.items()})
 JOBS.update({f"game-{key}": f"Game / {value[0]}" for key, value in TEST_PLATFORMS.items()})
 
@@ -99,18 +100,27 @@ def event():
 
 def deployment_approval(payload):
     record = payload["deployment"]
-    require(payload["repository"]["full_name"] == REPOSITORY and record["task"] == APPROVAL_TASK
-            and record["environment"] == APPROVAL_ENVIRONMENT, "Expected a Development CI validation request")
+    require(
+        payload["repository"]["full_name"] == REPOSITORY
+        and record["task"] == APPROVAL_TASK
+        and record["environment"] == APPROVAL_ENVIRONMENT,
+        "Expected a Development CI validation request",
+    )
     commit = os.environ["GITHUB_SHA"]
-    require(is_digest(commit, 40) and record["ref"] == record["sha"] == commit,
-            "The approval must target the exact reviewed test merge SHA")
+    require(
+        is_digest(commit, 40) and record["ref"] == record["sha"] == commit,
+        "The approval must target the exact reviewed test merge SHA",
+    )
     creator = record["creator"]
-    require(creator["type"] == "User" and creator["id"] == payload["sender"]["id"],
-            "A maintainer must submit the approval")
+    require(
+        creator["type"] == "User" and creator["id"] == payload["sender"]["id"], "A maintainer must submit the approval"
+    )
     approval = record["payload"]
     number = approval.get("pull_request") if isinstance(approval, dict) else None
-    require(type(number) is int and number > 0
-            and all(is_digest(approval.get(key), 40) for key in ("head", "base")), "Invalid fork PR approval")
+    require(
+        type(number) is int and number > 0 and all(is_digest(approval.get(key), 40) for key in ("head", "base")),
+        "Invalid fork PR approval",
+    )
     return approval
 
 
@@ -121,8 +131,10 @@ def event_pr_number(payload):
     if name != "pull_request":
         return 0
     number = payload["number"]
-    require(type(number) is int and number > 0 and os.environ["GITHUB_REF"] == f"refs/pull/{number}/merge",
-            "Expected a PR test merge ref")
+    require(
+        type(number) is int and number > 0 and os.environ["GITHUB_REF"] == f"refs/pull/{number}/merge",
+        "Expected a PR test merge ref",
+    )
     return number
 
 
@@ -134,8 +146,12 @@ def engine_run(payload=None):
         return True
     pr = payload["pull_request"]
     head_repository = pr["head"]["repo"] or {}
-    return (pr["base"]["ref"] == "main" and head_repository.get("full_name") == REPOSITORY
-            and pr["user"]["login"] != "dependabot[bot]" and os.environ.get("GITHUB_ACTOR") != "dependabot[bot]")
+    return (
+        pr["base"]["ref"] == "main"
+        and head_repository.get("full_name") == REPOSITORY
+        and pr["user"]["login"] != "dependabot[bot]"
+        and os.environ.get("GITHUB_ACTOR") != "dependabot[bot]"
+    )
 
 
 def validate_live_pr(candidate):
@@ -143,8 +159,11 @@ def validate_live_pr(candidate):
     token = os.environ.get("PUBLIC_READ_TOKEN", "")
     pr = api(f"/repos/{repo}/pulls/{candidate['pr']}", token)
     require(
-        pr["state"] == "open" and pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo
-        and pr["head"]["sha"] == candidate["head"] and pr["base"]["sha"] == candidate["base"],
+        pr["state"] == "open"
+        and pr["base"]["ref"] == "main"
+        and pr["base"]["repo"]["full_name"] == repo
+        and pr["head"]["sha"] == candidate["head"]
+        and pr["base"]["sha"] == candidate["base"],
         "The PR head or main base has changed",
     )
     require(pr["merge_commit_sha"] == candidate["commit"], "The PR test merge commit has changed")
@@ -154,8 +173,10 @@ def validate_live_pr(candidate):
 
 def validate_approval_author(payload):
     creator = payload["deployment"]["creator"]["login"]
-    require(isinstance(creator, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", creator),
-            "Invalid GitHub approval author")
+    require(
+        isinstance(creator, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", creator),
+        "Invalid GitHub approval author",
+    )
     token = os.environ.get("PUBLIC_READ_TOKEN", "")
     permission = api(f"/repos/{REPOSITORY}/collaborators/{creator}/permission", token)
     require(permission["role_name"] in MAINTAINER_ROLES, "The fork PR approval requires repository maintain access")
@@ -167,8 +188,14 @@ def resolve_candidate():
     commit = os.environ["GITHUB_SHA"]
     require(is_digest(commit, 40), "Expected an exact candidate commit SHA")
     number = event_pr_number(payload)
-    candidate = {"repository": repo, "commit": commit, "pr": number, "base": "", "head": "",
-                 "engine": engine_run(payload)}
+    candidate = {
+        "repository": repo,
+        "commit": commit,
+        "pr": number,
+        "base": "",
+        "head": "",
+        "engine": engine_run(payload),
+    }
     if os.environ["GITHUB_EVENT_NAME"] == "deployment":
         approval = deployment_approval(payload)
         validate_approval_author(payload)
@@ -194,13 +221,17 @@ def verify_checkout(source, candidate):
     require(git("rev-parse", "HEAD") == candidate["commit"], "The checkout differs from the selected candidate")
     if candidate["pr"]:
         parents = git("show", "-s", "--format=%P", "HEAD").split()
-        require(parents == [candidate["base"], candidate["head"]], "PR merge parents differ from the selected base and head")
+        require(
+            parents == [candidate["base"], candidate["head"]], "PR merge parents differ from the selected base and head"
+        )
 
 
 def engine_release_tag():
     tag = os.environ.get("UMFCI_RELEASE_TAG", "")
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag) and tag.lower() != "latest",
-            "Set UMFCI_RELEASE_TAG to an explicit UMFCI release tag")
+    require(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag) and tag.lower() != "latest",
+        "Set UMFCI_RELEASE_TAG to an explicit UMFCI release tag",
+    )
     return tag
 
 
@@ -221,7 +252,8 @@ def job_durations(token):
             break
     durations = {
         name: (timestamp(job["completed_at"]) - timestamp(job["started_at"])).total_seconds()
-        for name, job in latest.items() if job["started_at"] and job["completed_at"]
+        for name, job in latest.items()
+        if job["started_at"] and job["completed_at"]
     }
     result_start = latest.get("Development Result", {}).get("started_at")
     return durations, timestamp(result_start) if result_start else None
@@ -229,11 +261,15 @@ def job_durations(token):
 
 def checked_counts(counts, total):
     require(type(total) is int and total >= 0, "Missing or invalid planned test count")
-    require(isinstance(counts, dict) and type(counts.get("total")) is int and counts["total"] == total,
-            "Reported test total differs from discovery")
+    require(
+        isinstance(counts, dict) and type(counts.get("total")) is int and counts["total"] == total,
+        "Reported test total differs from discovery",
+    )
     values = tuple(counts.get(key) for key in ("passed", "failed", "not_run", "cancelled"))
-    require(all(type(n) is int and n >= 0 for n in values) and sum(values) == total,
-            "Incomplete or inconsistent test counts")
+    require(
+        all(type(n) is int and n >= 0 for n in values) and sum(values) == total,
+        "Incomplete or inconsistent test counts",
+    )
     return values
 
 
@@ -258,16 +294,23 @@ def report_tests():
         print(f"No valid test report for {kind}: {error}", file=sys.stderr)
     output("tests", json.dumps(counts))
     errors = counts["failed"] + counts["not_run"]
-    message = (f"{kind} TestSuite: Total: {total}, Passed: {counts['passed']}, Errors: {errors} "
-               f"(Failed: {counts['failed']}, Not run: {counts['not_run']}), Cancelled: {counts['cancelled']}")
+    message = (
+        f"{kind} TestSuite: Total: {total}, Passed: {counts['passed']}, Errors: {errors} "
+        f"(Failed: {counts['failed']}, Not run: {counts['not_run']}), Cancelled: {counts['cancelled']}"
+    )
     print(message)
     summary([message])
     return int(not complete or errors != 0)
 
 
 def test_summary(needs, issues):
-    lines = ["", "### TestSuite", "", "| Target | Total | Passed | Errors | Failed | Not run | Cancelled |",
-             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    lines = [
+        "",
+        "### TestSuite",
+        "",
+        "| Target | Total | Passed | Errors | Failed | Not run | Cancelled |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
     try:
         plan = json.loads(needs["code-quality"]["outputs"]["test-plan"])
     except (KeyError, ValueError, TypeError):
@@ -308,7 +351,8 @@ def aggregate():
     needs = json.loads(os.environ["NEEDS_JSON"])
     candidate = json.loads(os.environ.get("CI_IDENTITY") or "{}")
     lines = [
-        "## Development Result", "",
+        "## Development Result",
+        "",
         f"- Candidate Commit `{candidate.get('commit') or 'Unavailable'}`",
         f"- PR Head `{candidate.get('head') or 'Unavailable'}`",
         f"- Base Commit `{candidate.get('base') or 'Unavailable'}`",
@@ -365,8 +409,10 @@ def verify_current_candidate(candidate):
     payload = event()
     require(engine_run(payload), "A Development result requires an engine build")
     require(
-        candidate["engine"] and candidate["repository"] == REPOSITORY
-        and candidate["commit"] == os.environ["GITHUB_SHA"] and candidate["pr"] == event_pr_number(payload),
+        candidate["engine"]
+        and candidate["repository"] == REPOSITORY
+        and candidate["commit"] == os.environ["GITHUB_SHA"]
+        and candidate["pr"] == event_pr_number(payload),
         "The Development result does not match the current PR candidate",
     )
     validate_live_pr(candidate)
@@ -377,7 +423,8 @@ def main():
         "resolve": resolve_candidate,
         "verify": lambda: verify_checkout(Path("source"), json.loads(os.environ["CI_IDENTITY"])),
         "validate-config": lambda: print(f"UMFCI Release {engine_release_tag()}"),
-        "aggregate": aggregate, "report-tests": report_tests,
+        "aggregate": aggregate,
+        "report-tests": report_tests,
     }
     return actions[sys.argv[1]]()
 

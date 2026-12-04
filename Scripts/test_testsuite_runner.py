@@ -1,20 +1,21 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Regression cases for TestSuite continuation, prerequisite errors and final counts."""
 
-from contextlib import redirect_stdout
 import io
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 SUITE = Path(__file__).resolve().parents[1] / "TestSuite"
+# Source is a top-level package only when TestSuite is on the import path.
 sys.path.insert(0, str(SUITE))
-from Source.Infrastructure.Python import TestRunner as runner
+from Source.Infrastructure.Python import TestRunner as runner  # noqa: E402
 
 
 class RunnerTests(unittest.TestCase):
@@ -57,11 +58,13 @@ class RunnerTests(unittest.TestCase):
                 patch.dict(os.environ, _UMF_TEST_REPORT=str(counts)),
                 patch.object(sys, "argv", ["RunGameTest.py"]),
                 patch.object(runner, "discover_tests", return_value=tests),
-                patch.object(runner, "prepare", side_effect=AssertionError("Unexpected preparation")), redirect_stdout(output),
+                patch.object(runner, "prepare", side_effect=AssertionError("Unexpected preparation")),
+                redirect_stdout(output),
             ):
                 self.assertEqual(runner.main(SUITE, "Game"), 1)
-            self.assertEqual(json.loads(counts.read_text()),
-                             {"total": 5, "passed": 1, "failed": 3, "not_run": 1, "cancelled": 0})
+            self.assertEqual(
+                json.loads(counts.read_text()), {"total": 5, "passed": 1, "failed": 3, "not_run": 1, "cancelled": 0}
+            )
             self.assertIn("[5/5] Final: Passed", output.getvalue())
             self.assertIn("Total: 5, Passed: 1, Errors: 4 (Failed: 3, Not run: 1), Cancelled: 0", output.getvalue())
 
@@ -72,8 +75,11 @@ class RunnerTests(unittest.TestCase):
             worker.parent.mkdir(parents=True)
             worker.write_text("raise SystemExit('host preparation failed')", encoding="utf-8")
             dependent = root / "dependent.py"
-            dependent.write_text("from Source.Infrastructure.Python.TestContext import TestContext\n"
-                                 "TestContext().require_stage('HostBuild')", encoding="utf-8")
+            dependent.write_text(
+                "from Source.Infrastructure.Python.TestContext import TestContext\n"
+                "TestContext().require_stage('HostBuild')",
+                encoding="utf-8",
+            )
             independent = root / "independent.py"
             independent.write_text("print('independent case finished')", encoding="utf-8")
             counts = root / "counts.json"
@@ -81,15 +87,19 @@ class RunnerTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, _UMF_TEST_REPORT=str(counts), PYTHONPATH=str(SUITE)),
                 patch.object(sys, "argv", ["RunGameTest.py"]),
-                patch.object(runner, "discover_tests", return_value=[
-                    ("First", dependent), ("Second", dependent), ("Independent", independent)]),
+                patch.object(
+                    runner,
+                    "discover_tests",
+                    return_value=[("First", dependent), ("Second", dependent), ("Independent", independent)],
+                ),
                 redirect_stdout(output),
             ):
                 self.assertEqual(runner.main(root, "Game"), 1)
             self.assertEqual(output.getvalue().count("Preparing HostBuild"), 1)
             self.assertIn("[3/3] Independent: Passed", output.getvalue())
-            self.assertEqual(json.loads(counts.read_text()),
-                             {"total": 3, "passed": 1, "failed": 0, "not_run": 2, "cancelled": 0})
+            self.assertEqual(
+                json.loads(counts.read_text()), {"total": 3, "passed": 1, "failed": 0, "not_run": 2, "cancelled": 0}
+            )
 
     def test_explicit_cancellation_and_missing_required_inputs_are_distinct(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -97,8 +107,11 @@ class RunnerTests(unittest.TestCase):
             worker = root / "Source/Infrastructure/Python/Prepare.py"
             worker.parent.mkdir(parents=True)
             dependent = root / "dependent.py"
-            dependent.write_text("from Source.Infrastructure.Python.TestContext import TestContext\n"
-                                 "TestContext().require_stage('PackagedGame')", encoding="utf-8")
+            dependent.write_text(
+                "from Source.Infrastructure.Python.TestContext import TestContext\n"
+                "TestContext().require_stage('PackagedGame')",
+                encoding="utf-8",
+            )
             independent = root / "independent.py"
             independent.write_text("print('independent case finished')", encoding="utf-8")
             report = root / "counts.json"
@@ -107,14 +120,19 @@ class RunnerTests(unittest.TestCase):
                 ("require(False, 'missing required Game Stage')", "missing required Game Stage", "Not run", 1),
             ):
                 with self.subTest(status=status):
-                    worker.write_text("from Source.Infrastructure.Python.TestContext import cancel_test, require\n" + body,
-                                      encoding="utf-8")
+                    worker.write_text(
+                        "from Source.Infrastructure.Python.TestContext import cancel_test, require\n" + body,
+                        encoding="utf-8",
+                    )
                     output = io.StringIO()
                     with (
                         patch.dict(os.environ, _UMF_TEST_REPORT=str(report), PYTHONPATH=str(SUITE)),
                         patch.object(sys, "argv", ["RunGameTest.py"]),
-                        patch.object(runner, "discover_tests", return_value=[
-                            ("First", dependent), ("Second", dependent), ("Independent", independent)]),
+                        patch.object(
+                            runner,
+                            "discover_tests",
+                            return_value=[("First", dependent), ("Second", dependent), ("Independent", independent)],
+                        ),
                         redirect_stdout(output),
                     ):
                         self.assertEqual(runner.main(root, "Game"), errors)
@@ -122,6 +140,7 @@ class RunnerTests(unittest.TestCase):
                     self.assertIn(f"[2/3] Second: {status}", output.getvalue())
                     self.assertIn("[3/3] Independent: Passed", output.getvalue())
                     self.assertIn(message, output.getvalue())
-                    self.assertEqual(json.loads(report.read_text()),
-                                     {"total": 3, "passed": 1, "failed": 0, "not_run": 2 * errors,
-                                      "cancelled": 2 * (1 - errors)})
+                    self.assertEqual(
+                        json.loads(report.read_text()),
+                        {"total": 3, "passed": 1, "failed": 0, "not_run": 2 * errors, "cancelled": 2 * (1 - errors)},
+                    )

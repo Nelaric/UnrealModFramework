@@ -20,9 +20,13 @@ def main():
     local.write_text(json.dumps(watch), encoding="utf-8")
     stale = Path.cwd() / "Stale.target"
     stale.write_text(json.dumps(receipt), encoding="utf-8")
-    process = run([context.tool("ModBuildTool"), "finalize-ue-target", "--contexts", local, "--ue-target-receipt", stale])
-    require(process.returncode != 0 and "The UBT receipt does not match the completed generation" in process.stdout,
-            f"Expected: reject the mismatched target configuration\nActual: {process.stdout}")
+    process = run(
+        [context.tool("ModBuildTool"), "finalize-ue-target", "--contexts", local, "--ue-target-receipt", stale]
+    )
+    require(
+        process.returncode != 0 and "The UBT receipt does not match the completed generation" in process.stdout,
+        f"Expected: reject the mismatched target configuration\nActual: {process.stdout}",
+    )
     require(not (local.parent / "host-link.json").exists(), "A mismatched receipt was finalized")
 
 

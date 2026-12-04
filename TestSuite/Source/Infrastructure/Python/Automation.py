@@ -1,20 +1,23 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Match one discovered Python identity to its actual Unreal Automation result."""
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from .TestContext import TestContext, not_run, read_json, require
 
 
 def editor_command(context, engine=None):
     binaries = (engine if engine is not None else context.engine()) / "Binaries" / context.platform
-    executable = binaries / {
-        "Win64": "UnrealEditor-Cmd.exe",
-        "Linux": "UnrealEditor",
-        "LinuxArm64": "UnrealEditor",
-        "Mac": "UnrealEditor.app/Contents/MacOS/UnrealEditor",
-    }[context.platform]
+    executable = (
+        binaries
+        / {
+            "Win64": "UnrealEditor-Cmd.exe",
+            "Linux": "UnrealEditor",
+            "LinuxArm64": "UnrealEditor",
+            "Mac": "UnrealEditor.app/Contents/MacOS/UnrealEditor",
+        }[context.platform]
+    )
     require(executable.is_file(), f"Editor executable is unavailable: {executable}")
     return executable
 
@@ -23,22 +26,37 @@ def run_automation(context, project, category, env=None):
     directory = context.run_dir / f"Automation-{category}"
     report = directory / "Report/index.json"
     log = directory / "Editor.log"
-    command = [editor_command(context), project, "-Unattended", "-NullRHI", "-NoSound", "-NoSplash",
-               "-NoLiveCoding", "-NoPause", "-stdout", "-FullStdOutLogOutput",
-               "-ddc=InstalledNoZenLocalFallback",
-               f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category},Automation SoftQuit",
-               f"-ReportExportPath={report.parent}",
-               f"-abslog={log}", f"-UserDir={directory / 'User'}"]
+    command = [
+        editor_command(context),
+        project,
+        "-Unattended",
+        "-NullRHI",
+        "-NoSound",
+        "-NoSplash",
+        "-NoLiveCoding",
+        "-NoPause",
+        "-stdout",
+        "-FullStdOutLogOutput",
+        "-ddc=InstalledNoZenLocalFallback",
+        f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category},Automation SoftQuit",
+        f"-ReportExportPath={report.parent}",
+        f"-abslog={log}",
+        f"-UserDir={directory / 'User'}",
+    ]
     directory.mkdir()
     with (directory / "Process.log").open("wb") as stream:
-        result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False, env=env)
+        result = subprocess.run(
+            command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False, env=env
+        )
     print(f"{category} Editor exited with {result.returncode}", flush=True)
     if not report.is_file() or result.returncode:
         transcript = log if log.exists() else directory / "Process.log"
         diagnostic = transcript.read_text(encoding="utf-8", errors="replace")[-6000:]
         require(report.is_file(), f"UE Automation did not write {report}\n{diagnostic}")
-        require(any(test["state"] == "Fail" for test in read_json(report)["tests"]),
-                f"Editor exited with {result.returncode} without reporting a failed test\n{diagnostic}")
+        require(
+            any(test["state"] == "Fail" for test in read_json(report)["tests"]),
+            f"Editor exited with {result.returncode} without reporting a failed test\n{diagnostic}",
+        )
 
 
 def expect_automation(script, generated=False, category=None):
@@ -64,9 +82,11 @@ def check_case(path, results):
     if result["state"] in {"NotRun", "Skipped", "InProcess"}:
         not_run(f"UE Automation did not finish {path} (state {result['state']})")
     entries = [entry["event"] for entry in result["entries"]]
-    require(result["state"] == "Success" and result["errors"] == 0 and result["deviceInstance"],
-            f"UE Automation {path} finished in state {result['state']}\n" +
-            "\n".join(entry["message"] for entry in entries))
+    require(
+        result["state"] == "Success" and result["errors"] == 0 and result["deviceInstance"],
+        f"UE Automation {path} finished in state {result['state']}\n"
+        + "\n".join(entry["message"] for entry in entries),
+    )
     for entry in entries:
         if entry["message"].startswith("Measurement "):
             print(entry["message"])

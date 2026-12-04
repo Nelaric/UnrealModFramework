@@ -10,8 +10,9 @@ def main():
     wrong_architecture = "arm64" if context.architecture == "x64" else "x64"
     process = inspect_binary(context, binary, "Executable", wrong_architecture)
     expect_equal(process.returncode, 1, "MBT rejects the binary under an incompatible architecture")
-    require("architecture mismatch" in process.stdout,
-            f"Expected: a target architecture mismatch\nActual: {process.stdout}")
+    require(
+        "architecture mismatch" in process.stdout, f"Expected: a target architecture mismatch\nActual: {process.stdout}"
+    )
 
 
 if __name__ == "__main__":

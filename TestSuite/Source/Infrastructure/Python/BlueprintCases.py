@@ -2,8 +2,9 @@
 """Use a saved Kismet asset and the real editor metadata -> MHT -> native bridge pipeline."""
 
 import os
-from pathlib import Path
 import shutil
+from pathlib import Path
+
 from .Automation import check_case, run_automation
 from .TestContext import TestContext, expect_equal, output_of, read_json, require, run
 

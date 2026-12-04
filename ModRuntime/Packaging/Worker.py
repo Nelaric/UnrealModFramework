@@ -11,8 +11,18 @@ from pathlib import Path
 from Service import check_release, manifest, profile, targets, validate_group
 from Submit import digest, encode, files, filesystem_path, frame, hash_file, read_json, receive, require, transfer
 from Toolchain import (
-    CPU, HEADLESS, HOST, compile_extension, cook, editor, editor_environment, mac_minimum, project_build_environment,
-    recipe, run, uat,
+    CPU,
+    HEADLESS,
+    HOST,
+    compile_extension,
+    cook,
+    editor,
+    editor_environment,
+    mac_minimum,
+    project_build_environment,
+    recipe,
+    run,
+    uat,
 )
 
 PROJECT_TREES = ("Binaries", "Build", "Config", "Content", "Platforms", "Plugins", "Source")
@@ -41,11 +51,19 @@ def tree_hash(path):
 
 
 def cook_inputs(engine, project, registry_dir, native, compiler):
-    return digest(encode({
-        "engine": hash_file(engine / "Build/Build.version"), "editor": hash_file(editor(engine)),
-        "uat": hash_file(uat(engine)[1]), "project": tree_hash(project.parent),
-        "registry": tree_hash(registry_dir), "headers": tree_hash(native), "compiler": hash_file(compiler),
-    }))
+    return digest(
+        encode(
+            {
+                "engine": hash_file(engine / "Build/Build.version"),
+                "editor": hash_file(editor(engine)),
+                "uat": hash_file(uat(engine)[1]),
+                "project": tree_hash(project.parent),
+                "registry": tree_hash(registry_dir),
+                "headers": tree_hash(native),
+                "compiler": hash_file(compiler),
+            }
+        )
+    )
 
 
 def prepare_node(config, root, name):
@@ -55,12 +73,16 @@ def prepare_node(config, root, name):
     project = Path(config["project"]).resolve(strict=True)
     engine = Path(config["engine"]).resolve(strict=True)
     bundle = Path(config["bundle"]).resolve(strict=True)
-    require(not root.is_relative_to(project.parent) and not root.is_relative_to(bundle),
-            "Prepare outside the Game project and SDK.")
+    require(
+        not root.is_relative_to(project.parent) and not root.is_relative_to(bundle),
+        "Prepare outside the Game project and SDK.",
+    )
     mbt = Path(config["mbt"]).resolve(strict=True)
     mdt = Path(config["mdt"]).resolve(strict=True)
     run([mdt, "inspect", "--bundle", bundle], root)
-    run([*uat(engine), "Turnkey", "-command=VerifySdk", "-UpdateIfNeeded", "-unattended", f"-platform={platform}"], root)
+    run(
+        [*uat(engine), "Turnkey", "-command=VerifySdk", "-UpdateIfNeeded", "-unattended", f"-platform={platform}"], root
+    )
     compiler = recipe(engine, spec)[0]
     build = mirror(project, root / "Game", False)
     sdk_plugin = read_json(bundle / "Manifest.json")["pluginName"]
@@ -78,51 +100,113 @@ def prepare_node(config, root, name):
         (config["editorTarget"], HOST, CPU, "Development"),
         (config["gameTarget"], platform, arch, mode),
     ):
-        run([mbt, "build-project-host", "--engine", engine, "--project", build, "--target", target,
-             "--platform", system, "--architecture", machine, "--configuration", configuration], build.parent,
-            project_build_environment(system, machine))
-    link = (build.parent / "Intermediate/ModTools/ModHeaderTool/HostTargets" / config["gameTarget"] /
-            platform / mode / arch / "host-link.json")
-    game = {"targetPlatform": platform, "targetArchitecture": arch, "backend": config["backend"],
-            "cookConfiguration": mode}
+        run(
+            [
+                mbt,
+                "build-project-host",
+                "--engine",
+                engine,
+                "--project",
+                build,
+                "--target",
+                target,
+                "--platform",
+                system,
+                "--architecture",
+                machine,
+                "--configuration",
+                configuration,
+            ],
+            build.parent,
+            project_build_environment(system, machine),
+        )
+    link = (
+        build.parent
+        / "Intermediate/ModTools/ModHeaderTool/HostTargets"
+        / config["gameTarget"]
+        / platform
+        / mode
+        / arch
+        / "host-link.json"
+    )
+    game = {
+        "targetPlatform": platform,
+        "targetArchitecture": arch,
+        "backend": config["backend"],
+        "cookConfiguration": mode,
+    }
     stage = root / "Stage"
     cook(engine, build, stage, game, [f"-createreleaseversion={release}", "-target=" + config["gameTarget"]])
-    candidates = [p.parent.parent for p in stage.rglob("Paks") if p.is_dir() and
-                  p.parent.name == "Content" and p.parent.parent.name == project.stem]
+    candidates = [
+        p.parent.parent
+        for p in stage.rglob("Paks")
+        if p.is_dir() and p.parent.name == "Content" and p.parent.parent.name == project.stem
+    ]
     require(len(candidates) == 1, f"Expected one staged {project.stem}/Content/Paks in {stage}")
     registry = build.parent / "Releases" / release / cook_name
     template = mirror(build, root / "Template", True)
-    support = {"buildPublicKey": config["buildPublicKey"],
-               "cookInputsHash": cook_inputs(engine, template, registry, bundle / "Native", compiler)}
+    support = {
+        "buildPublicKey": config["buildPublicKey"],
+        "cookInputsHash": cook_inputs(engine, template, registry, bundle / "Native", compiler),
+    }
     if platform == "Mac" and "macTeamId" in config:
         require(re.fullmatch("[A-Z0-9]{10}", config["macTeamId"]), "Invalid Apple developer Team ID.")
         support["macTeamId"] = config["macTeamId"]
     support_file = root / "Support.json"
     support_file.write_bytes(encode(support))
     kit = root / "Kit"
-    run([mdt, "publish-game-release", "--bundle", bundle, "--link", link, "--registry", registry / "AssetRegistry.bin",
-         "--stage-project", candidates[0], "--support", support_file, "--kit", kit], root)
+    run(
+        [
+            mdt,
+            "publish-game-release",
+            "--bundle",
+            bundle,
+            "--link",
+            link,
+            "--registry",
+            registry / "AssetRegistry.bin",
+            "--stage-project",
+            candidates[0],
+            "--support",
+            support_file,
+            "--kit",
+            kit,
+        ],
+        root,
+    )
     published = read_json(kit / "GameRelease.json")
     check_release(name, published, {})
     require(all(game[k] == published[k] for k in game), "The Game stage differs from the requested configuration.")
-    runtime = {"project": template.name, "engine": str(engine), "mbt": str(mbt), "gameTarget": config["gameTarget"],
-               "compilerHash": hash_file(compiler)}
+    runtime = {
+        "project": template.name,
+        "engine": str(engine),
+        "mbt": str(mbt),
+        "gameTarget": config["gameTarget"],
+        "compilerHash": hash_file(compiler),
+    }
     if platform == "Mac":
         runtime["macMinimum"] = mac_minimum(link)
     (root / "Node.json").write_bytes(encode(runtime))
 
 
 def prepare(config, root):
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", config["release"]) and ".." not in config["release"]
-            and config["backend"] in ("Pak", "IoStore") and config["configuration"] in ("Shipping", "Development")
-            and re.fullmatch("[a-f0-9]{64}", config["buildPublicKey"]), "Invalid Game release settings.")
+    require(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", config["release"])
+        and ".." not in config["release"]
+        and config["backend"] in ("Pak", "IoStore")
+        and config["configuration"] in ("Shipping", "Development")
+        and re.fullmatch("[a-f0-9]{64}", config["buildPublicKey"]),
+        "Invalid Game release settings.",
+    )
     names = config["targets"]
     require(names and len(set(names)) == len(names) and set(names) <= targets().keys(), "Unknown worker assignment.")
     root.mkdir(parents=True, exist_ok=True)
     destinations = {name: root / name for name in names}
     for name, destination in destinations.items():
-        require(not destination.exists() and not destination.is_symlink(),
-                f"{name}: release directory already exists at {destination}.")
+        require(
+            not destination.exists() and not destination.is_symlink(),
+            f"{name}: release directory already exists at {destination}.",
+        )
 
     with ExitStack() as cleanup:
         prepared = {}
@@ -137,8 +221,10 @@ def prepare(config, root):
         for name, work in prepared.items():
             destination = destinations[name]
             work.rename(destination)
-            print(f"{name}: staged Game at {destination / 'Stage'}, verified worker inputs at {destination / 'Kit'}",
-                  flush=True)
+            print(
+                f"{name}: staged Game at {destination / 'Stage'}, verified worker inputs at {destination / 'Kit'}",
+                flush=True,
+            )
 
 
 def check_inputs(root, config, game, name):
@@ -147,10 +233,12 @@ def check_inputs(root, config, game, name):
     kit = root / "Kit"
     registry = kit / "Releases" / game["baseReleaseVersion"] / game["cookPlatform"]
     compiler = recipe(engine, targets()[name])[0]
-    require(hash_file(kit / "SdkContract.json") == game["sdkContractSha256"] and
-            hash_file(registry / "AssetRegistry.bin") == game["baseRegistrySha256"] and
-            cook_inputs(engine, template, registry, kit / "Native", compiler) == game["cookInputsHash"],
-            f"{name}: stale engine, native toolchain, Game cook template or release inputs.")
+    require(
+        hash_file(kit / "SdkContract.json") == game["sdkContractSha256"]
+        and hash_file(registry / "AssetRegistry.bin") == game["baseRegistrySha256"]
+        and cook_inputs(engine, template, registry, kit / "Native", compiler) == game["cookInputsHash"],
+        f"{name}: stale engine, native toolchain, Game cook template or release inputs.",
+    )
 
 
 def create_plugin(project, logical, items, stream, work):
@@ -158,15 +246,26 @@ def create_plugin(project, logical, items, stream, work):
     plugin = project.parent / "Plugins" / name
     descriptor = read_json(project)
     plugins = descriptor.setdefault("Plugins", [])
-    require(all(p["Name"].lower() != name.lower() for p in plugins) and
-            all(p.stem.lower() != name.lower() for p in (project.parent / "Plugins").rglob("*.uplugin")),
-            "Mod name conflicts with a Game plugin.")
+    require(
+        all(p["Name"].lower() != name.lower() for p in plugins)
+        and all(p.stem.lower() != name.lower() for p in (project.parent / "Plugins").rglob("*.uplugin")),
+        "Mod name conflicts with a Game plugin.",
+    )
     plugin.mkdir()
     plugins.append({"Name": name, "Enabled": True})
     project.write_bytes(encode(descriptor))
     file = plugin / (name + ".uplugin")
-    file.write_bytes(encode({"FileVersion": 3, "Version": 1, "VersionName": logical["version"],
-                             "FriendlyName": name, "CanContainContent": True}))
+    file.write_bytes(
+        encode(
+            {
+                "FileVersion": 3,
+                "Version": 1,
+                "VersionName": logical["version"],
+                "FriendlyName": name,
+                "CanContainContent": True,
+            }
+        )
+    )
     for item in items:
         # Keep native sources out of UE's plugin discovery and rules compilation paths.
         target = (work if item["path"].startswith("Native/") else plugin) / item["path"]
@@ -181,27 +280,45 @@ def build(root, name, config, work, request, stream):
     spec = targets()[name]
     game, logical, items = request["release"], request["manifest"], request["files"]
     kit = root / "Kit"
-    require(manifest(logical, items, read_json(kit / "SdkContract.json")) == logical,
-            "Inconsistent Mod declaration or SDK contract.")
+    require(
+        manifest(logical, items, read_json(kit / "SdkContract.json")) == logical,
+        "Inconsistent Mod declaration or SDK contract.",
+    )
     engine = Path(config["engine"])
     template = root / "Template"
     project = work / "Game" / config["project"]
     shutil.copytree(filesystem_path(template), filesystem_path(project.parent))
-    require(all(p.stem.casefold() != logical["modId"] for p in (engine / "Plugins").rglob("*.uplugin")),
-            "Mod name conflicts with an engine plugin.")
+    require(
+        all(p.stem.casefold() != logical["modId"] for p in (engine / "Plugins").rglob("*.uplugin")),
+        "Mod name conflicts with an engine plugin.",
+    )
     plugin = create_plugin(project, logical, items, stream, work)
     payload = work / "Payload"
     payload.mkdir()
     if logical["native"]:
         require(game["backend"] == "Pak", "Native extensions require a Pak base release.")
-        compile_extension(config, spec, work / "Native", kit / "Native/Include/SDK/Public",
-                          payload / ("Native/Extension" + spec[3]), work)
+        compile_extension(
+            config,
+            spec,
+            work / "Native",
+            kit / "Native/Include/SDK/Public",
+            payload / ("Native/Extension" + spec[3]),
+            work,
+        )
     stage = work / "Stage"
-    cook(engine, project, stage, game, [
-        "-target=" + config["gameTarget"], f"-dlcname={plugin}",
-        "-basedonreleaseversion=" + game["baseReleaseVersion"], f"-basedonreleaseversionroot={kit / 'Releases'}",
-        f"-cookoutputdir={work / 'Cooked' / spec[2]}",
-    ])
+    cook(
+        engine,
+        project,
+        stage,
+        game,
+        [
+            "-target=" + config["gameTarget"],
+            f"-dlcname={plugin}",
+            "-basedonreleaseversion=" + game["baseReleaseVersion"],
+            f"-basedonreleaseversionroot={kit / 'Releases'}",
+            f"-cookoutputdir={work / 'Cooked' / spec[2]}",
+        ],
+    )
     for file in files(stage):
         relative = file.relative_to(stage).as_posix()
         if "/" + logical["modId"] + "/content/" not in relative.lower():
@@ -214,14 +331,30 @@ def build(root, name, config, work, request, stream):
         dest.parent.mkdir(parents=True, exist_ok=True)
         require(not dest.exists(), f"Duplicate staged path {relative}")
         file.rename(dest)
-    entries = [{"path": p.relative_to(payload).as_posix(), "size": p.stat().st_size, "sha256": hash_file(p)}
-               for p in files(payload)]
+    entries = [
+        {"path": p.relative_to(payload).as_posix(), "size": p.stat().st_size, "sha256": hash_file(p)}
+        for p in files(payload)
+    ]
     group = dict(profile(game, logical), entries=sorted(entries, key=lambda entry: entry["path"]))
     validate_group(group, name, game, logical)
     for filename, data in (("Manifest", logical), ("Group", group), ("Release", game)):
         (work / (filename + ".json")).write_bytes(encode(data))
-    run([editor(engine), project, "-run=ModRuntimeEditor.ModInspectCook", f"-Directory={work.as_posix()}", "-unattended", "-NullRHI",
-         "-nosplash", "-stdout", "-FullStdOutLogOutput", *HEADLESS], project.parent, editor_environment(engine, project))
+    run(
+        [
+            editor(engine),
+            project,
+            "-run=ModRuntimeEditor.ModInspectCook",
+            f"-Directory={work.as_posix()}",
+            "-unattended",
+            "-NullRHI",
+            "-nosplash",
+            "-stdout",
+            "-FullStdOutLogOutput",
+            *HEADLESS,
+        ],
+        project.parent,
+        editor_environment(engine, project),
+    )
     check_inputs(root, config, game, name)
     return group
 
