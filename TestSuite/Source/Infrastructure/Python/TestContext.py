@@ -18,6 +18,11 @@ def not_run(reason):
     raise SystemExit(77)
 
 
+def cancel_test(reason):
+    Path(".umf-cancelled").write_text(reason, encoding="utf-8")
+    raise SystemExit(78)
+
+
 def expect_equal(actual, expected, subject):
     if actual != expected:
         raise AssertionError(f"{subject}\nExpected: {expected!r}\nActual: {actual!r}")
@@ -90,6 +95,21 @@ class TestContext:
                 return (Path(install) / "Engine").resolve(strict=True)
         raise FileNotFoundError("UMF_SDK does not identify an installed Unreal Engine SDK.")
 
+    def editor_engine(self):
+        if directory := os.environ.get("UMF_TEST_INPUT_EDITOR_ENGINE"):
+            return Path(directory).resolve(strict=True)
+        return self.engine()
+
+    def require_input(self, name, available, missing):
+        if filename := os.environ.get("UMF_TEST_INPUTS"):
+            reason = read_json(Path(filename))["prerequisites"][name]
+            require(isinstance(reason, str), f"Invalid Editor prerequisite decision for {name}")
+            if reason:
+                cancel_test(reason)
+            require(available, f"Editor declared {name} available: {missing}")
+        elif not available:
+            cancel_test(missing)
+
     def stage_host(self, destination, exports=True):
         destination.mkdir(parents=True, exist_ok=False)
         shutil.copy2(self.project, destination / self.project.name)
@@ -117,8 +137,10 @@ class TestContext:
         ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
         require(ubt.is_file(), f"Missing UnrealBuildTool: {ubt}")
         arguments = [self.target, self.platform, self.configuration, f"-Project={project}",
-                     f"-Architecture={self.architecture}", "-NoEngineChanges", "-WaitMutex", *options]
-        return run([dotnet, ubt, *arguments], cwd=engine / "Source")
+                     f"-Architecture={self.architecture}", "-NoEngineChanges", "-WaitMutex"]
+        if self.platform in {"Linux", "LinuxArm64"} and not (engine / "Binaries" / self.platform / "dump_syms").is_file():
+            arguments.append("-NoDumpSyms")
+        return run([dotnet, ubt, *arguments, *options], cwd=engine / "Source")
 
     def stage_exports(self, destination):
         source = self.root / "Source/Common"
@@ -175,6 +197,9 @@ class TestContext:
     def require_stage(self, stage):
         if (self.run_dir / f"{stage}.ready").is_file():
             return
+        cancelled = self.run_dir / f"{stage}.cancelled"
+        if cancelled.is_file():
+            cancel_test(cancelled.read_text(encoding="utf-8"))
         failure = self.run_dir / f"{stage}.failed"
         if failure.is_file():
             not_run(f"{stage} did not complete: {failure.read_text(encoding='utf-8')}")

@@ -3,15 +3,18 @@
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent / "CI"))
 import build_target as target
 import development as ci
+import editor_test_inputs as fixtures
 import testsuite_handoff as handoff
 
 
@@ -157,8 +160,8 @@ class MetadataHandoffTests(unittest.TestCase):
         "ACTIONS_READ_TOKEN": "read",
     }
 
-    def artifact(self, producer, attempt, artifact_id, candidate=None, expired=False):
-        return {"name": f"metadata-{producer}-{candidate or self.candidate}-{attempt}",
+    def artifact(self, producer, attempt, artifact_id, candidate=None, expired=False, kind="metadata"):
+        return {"name": f"{kind}-{producer}-{candidate or self.candidate}-{attempt}",
                 "id": artifact_id, "expired": expired}
 
     def test_arm64_game_accepts_current_x64_editor_metadata_before_editor_finishes(self):
@@ -169,7 +172,7 @@ class MetadataHandoffTests(unittest.TestCase):
             patch.object(handoff, "api", return_value={"artifacts": artifacts}) as api,
             patch.object(handoff, "output") as output,
         ):
-            handoff.wait_for_metadata(self.candidate, "linux-arm64")
+            handoff.wait_for_editor_artifact(self.candidate, "linux-arm64", "metadata")
         output.assert_called_once_with("artifact-id", 11)
         api.assert_called_once_with(f"/repos/{ci.REPOSITORY}/actions/runs/23/artifacts?per_page=100", "read")
 
@@ -186,8 +189,122 @@ class MetadataHandoffTests(unittest.TestCase):
             patch.object(handoff, "output") as output,
         ):
             with self.assertRaisesRegex(ValueError, r"Windows x86_64 ended without publishing validated metadata \(failure\)"):
-                handoff.wait_for_metadata(self.candidate, "windows-arm64")
+                handoff.wait_for_editor_artifact(self.candidate, "windows-arm64", "metadata")
         output.assert_not_called()
+
+    def test_game_uses_the_matching_test_input_artifact_separately_from_metadata(self):
+        artifacts = [self.artifact("linux-x64-editor", 2, 10),
+                     self.artifact("windows-x64-editor", 2, 12, kind="test-inputs"),
+                     self.artifact("linux-x64-editor", 2, 13, kind="test-inputs")]
+        with (
+            patch.dict(os.environ, self.environment),
+            patch.object(handoff, "api", return_value={"artifacts": artifacts}),
+            patch.object(handoff, "output") as output,
+        ):
+            handoff.wait_for_editor_artifact(self.candidate, "linux-arm64", "test-inputs")
+        output.assert_called_once_with("artifact-id", 13)
+
+
+class EditorTestInputTests(unittest.TestCase):
+    temporary_root = Path(__file__).resolve().parents[1]
+
+    @staticmethod
+    def make_setup(root, slug, role, prefix=""):
+        source = root / "checkout"
+        suite = source / "TestSuite"
+        work = root / f"{prefix}{slug}-{role}"
+        work.mkdir(parents=True)
+        _, _, _, arch, platform = ci.PLATFORMS[slug]
+        build = SimpleNamespace(source=source, suite=suite, project=suite / "TestSuite.uproject",
+                                work=work, engine=work / "sdk/Engine", target_type=role, environment={},
+                                target="TestSuiteEditor" if role == "Editor" else "TestSuite",
+                                ubt_platform=platform, architecture=arch, configuration="Development")
+        return fixtures.EditorTestInputs(handoff.TestSuiteHandoff(build, slug, "a" * 40, 12, "b" * 40))
+
+    @staticmethod
+    def make_stage(root, slug, backend):
+        _, _, _, arch, platform = ci.PLATFORMS[slug]
+        host = fixtures.game_host(root, backend, slug)
+        stage = host / "Stage"
+        stage.mkdir(parents=True)
+        (stage / "TestSuite").write_bytes(slug.encode())
+        registry = host / "AssetRegistry.bin"
+        registry.write_bytes(b"fixture registry")
+        ci.write_json(stage / "ModRuntimeRelease.json", {
+            "format": "UMF.GameRelease", "schemaVersion": 2, "targetPlatform": platform,
+            "targetArchitecture": arch, "backend": backend, "cookConfiguration": "Development",
+            "baseRegistrySha256": ci.sha256(registry),
+        })
+
+    @staticmethod
+    def fetch_pak(pin, slug, destination):
+        EditorTestInputTests.make_stage(destination.parent, slug, "Pak")
+        mod = destination / "PrebuiltMods/ModA-1.0.0.mod"
+        mod.parent.mkdir()
+        mod.write_bytes(b"fixture archive")
+
+    def test_editor_transfers_target_specific_stages_and_explicit_unavailable_inputs(self):
+        with tempfile.TemporaryDirectory(dir=self.temporary_root) as directory, patch.dict(os.environ, GITHUB_RUN_ID="23"):
+            root = Path(directory).resolve()
+            editor = self.make_setup(root, "linux-x64", "Editor")
+            game = self.make_setup(root, "linux-arm64", "Game")
+            source = editor.build.suite / "TestMods/Packages"
+            self.make_stage(source, "linux-arm64", "IoStore")
+            with patch.object(fixtures, "install_release", side_effect=self.fetch_pak):
+                editor.export({"tag": "fixture"})
+            shutil.copytree(editor.directory, game.directory)
+            install_sdk = Mock()
+            game.restore(install_sdk)
+            install_sdk.assert_not_called()
+            record = ci.json_object(game.record)
+            packages = Path(record["packages"])
+            self.assertEqual(record["prerequisites"]["IoStoreGame"], "")
+            self.assertEqual(record["prerequisites"]["PackagedGame"], "")
+            self.assertIn("no published Pak author project", record["prerequisites"]["Author-Pak"])
+            self.assertIn("No native Editor SDK generation", record["prerequisites"]["SDKEditor"])
+            self.assertIn("AutomationTool.dll", ci.json_object(editor.record)["prerequisites"]["SDKEditor"])
+            self.assertEqual((fixtures.game_host(packages, "Pak", "linux-arm64") / "Stage/TestSuite").read_bytes(),
+                             b"linux-arm64")
+            self.assertEqual((packages / "Pak/PrebuiltMods/ModA-1.0.0.mod").read_bytes(), b"fixture archive")
+            invalid = self.make_setup(root, "linux-arm64", "Game", "invalid-")
+            shutil.copytree(editor.directory, invalid.directory)
+            with (invalid.directory / "linux-arm64.zip").open("ab") as stream:
+                stream.write(b"modified")
+            with self.assertRaisesRegex(ValueError, "archive integrity check failed"):
+                invalid.restore(install_sdk)
+            self.assertFalse(invalid.record.exists())
+
+    def test_game_restores_available_native_editor_generation_and_verifies_its_sdk(self):
+        with tempfile.TemporaryDirectory(dir=self.temporary_root) as directory, patch.dict(os.environ, GITHUB_RUN_ID="23"):
+            root = Path(directory).resolve()
+            editor = self.make_setup(root, "linux-x64", "Editor")
+            game = self.make_setup(root, "linux-x64", "Game")
+            for file in fixtures.sdk_inputs("Linux"):
+                path = editor.build.engine / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(file.name.encode())
+            variant = Path("TestSuiteEditor/Linux/Development/x64")
+            intermediate = editor.handoff.host.parent / fixtures.GENERATED_INPUTS
+            manifest = intermediate / "Generated" / variant / "TestSuite.generated-artifacts.json"
+            ci.write_json(manifest, {"format": "UMF.GeneratedArtifacts", "status": "Complete",
+                                     "target": "TestSuiteEditor", "platform": "Linux",
+                                     "configuration": "Development", "architecture": "x64"})
+            for name in ("Target.json", "watch.json"):
+                ci.write_json(intermediate / "HostTargets" / variant / name, {})
+            with (
+                patch.object(fixtures, "install_release", side_effect=self.fetch_pak),
+                patch.object(editor.handoff, "call") as build,
+            ):
+                editor.export({"tag": "fixture"})
+            build.assert_called_once_with("build-project-host")
+            shutil.copytree(editor.directory, game.directory)
+            install_sdk = Mock(return_value=editor.build.engine)
+            game.restore(install_sdk)
+            install_sdk.assert_called_once_with("linux-x64-editor", game.build.work / "test-editor-sdk")
+            record = ci.json_object(game.record)
+            self.assertEqual(record["prerequisites"]["SDKEditor"], "")
+            transferred = Path(record["sdkEditor"]) / fixtures.GENERATED_INPUTS / "Generated" / variant / manifest.name
+            self.assertEqual(transferred.read_bytes(), manifest.read_bytes())
 
 
 class ResultTests(unittest.TestCase):
@@ -199,7 +316,8 @@ class ResultTests(unittest.TestCase):
         for job, state in needs.items():
             if (kind := job.split("-", 1)[0].title()) in plan:
                 total = plan[kind]
-                state["outputs"] = {"tests": json.dumps({"total": total, "passed": total, "failed": 0, "not_run": 0})}
+                state["outputs"] = {"tests": json.dumps({"total": total, "passed": total, "failed": 0,
+                                                         "not_run": 0, "cancelled": 0})}
         return needs
 
     def test_aggregate_requires_authorization_and_each_job_result(self):
@@ -236,7 +354,7 @@ class ResultTests(unittest.TestCase):
             report_text = "\n".join(report.call_args.args[0])
             self.assertIn("**Overall Result** Success", report_text)
             self.assertIn("macOS Editor and Game tests are paused.", report_text)
-            self.assertIn("| **All targets** | 16 | 16 | 0 | 0 | 0 |", report_text)
+            self.assertIn("| **All targets** | 16 | 16 | 0 | 0 | 0 | 0 |", report_text)
             self.assertIn("**Critical Path Excluding Queue Time** 5.00 seconds", report_text)
 
             with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)):
@@ -259,10 +377,10 @@ class ResultTests(unittest.TestCase):
 
     def test_test_results_gate_success_even_if_every_job_reports_success(self):
         for report, expected in (
-            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1}, "16 | 14 | 2 | 1 | 1"),
-            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0}, "16 | 13 | 3 | 0 | 3"),
-            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0}, "16 | 13 | 3 | 0 | 3"),
-            (None, "16 | 13 | 3 | 0 | 3"),
+            ({"total": 3, "passed": 1, "failed": 1, "not_run": 1, "cancelled": 0}, "16 | 14 | 2 | 1 | 1 | 0"),
+            ({"total": 3, "passed": 3, "failed": 1, "not_run": 0, "cancelled": 0}, "16 | 13 | 3 | 0 | 3 | 0"),
+            ({"total": 0, "passed": 0, "failed": 0, "not_run": 0, "cancelled": 0}, "16 | 13 | 3 | 0 | 3 | 0"),
+            (None, "16 | 13 | 3 | 0 | 3 | 0"),
         ):
             needs = self.successful_jobs()
             needs["game-linux-arm64"]["outputs"] = {} if report is None else {"tests": json.dumps(report)}
@@ -283,8 +401,18 @@ class ResultTests(unittest.TestCase):
         issues = []
         table = "\n".join(ci.test_summary(needs, issues))
         self.assertTrue(issues)
-        self.assertIn("| Game / Linux ARM64 | ? | ? | ? | ? | ? |", table)
-        self.assertIn("| **All targets** | ? | ? | ? | ? | ? |", table)
+        self.assertIn("| Game / Linux ARM64 | ? | ? | ? | ? | ? | ? |", table)
+        self.assertIn("| **All targets** | ? | ? | ? | ? | ? | ? |", table)
+
+    def test_cancelled_cases_still_count_towards_discovery_and_do_not_count_as_errors(self):
+        needs = self.successful_jobs()
+        needs["game-linux-arm64"]["outputs"]["tests"] = json.dumps(
+            {"total": 3, "passed": 1, "failed": 0, "not_run": 0, "cancelled": 2})
+        issues = []
+        table = "\n".join(ci.test_summary(needs, issues))
+        self.assertEqual(issues, [])
+        self.assertIn("| Game / Linux ARM64 | 3 | 1 | 0 | 0 | 0 | 2 |", table)
+        self.assertIn("| **All targets** | 16 | 14 | 0 | 0 | 0 | 2 |", table)
 
     def test_target_preserves_finished_cases_and_counts_an_absent_report_as_not_run(self):
         with (
@@ -293,8 +421,9 @@ class ResultTests(unittest.TestCase):
             patch.object(ci, "output") as output, patch.object(ci, "summary"),
         ):
             self.assertEqual(ci.report_tests(), 1)
-            self.assertEqual(json.loads(output.call_args.args[1]), {"total": 4, "passed": 0, "failed": 0, "not_run": 4})
-            partial = {"total": 4, "passed": 2, "failed": 1, "not_run": 1}
+            self.assertEqual(json.loads(output.call_args.args[1]),
+                             {"total": 4, "passed": 0, "failed": 0, "not_run": 4, "cancelled": 0})
+            partial = {"total": 4, "passed": 1, "failed": 1, "not_run": 1, "cancelled": 1}
             (Path(work) / "umf-test-counts.json").write_text(json.dumps(partial), encoding="utf-8")
             self.assertEqual(ci.report_tests(), 1)
             self.assertEqual(json.loads(output.call_args.args[1]), partial)

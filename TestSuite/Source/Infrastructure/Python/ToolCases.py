@@ -2,6 +2,7 @@
 """Independent consumers of the current target's real generation and native build evidence."""
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -216,8 +217,16 @@ def sdk_plan(ctx, project):
     return run([ctx.tool("ModSDKTool"), "plan"], cwd=project)
 
 
+def sdk_planning_input(ctx):
+    engine = ctx.editor_engine()
+    tool = engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll"
+    ctx.require_input("SDKEditor", tool.is_file(), f"The Editor SDK is missing AutomationTool.dll: {tool}")
+    return engine
+
+
 def planning():
     host = HostArtifacts()
+    sdk_planning_input(host.context)
     cmd = [host.context.tool("ModSDKTool"), "plan"]
     data = json_result(cmd, "Plan an SDK from the actual Editor generation", host.project)
     expect_equal((data["format"], data["status"]), ("UMF.SdkPlan", "Planned"), "MDT accepted host evidence")
@@ -258,6 +267,8 @@ def active_editor(script):
 def sdk_editor_input(ctx):
     if ctx.target_type == "Editor":
         return ctx.built_host()
+    if os.environ.get("UMF_TEST_INPUTS"):
+        return Path(os.environ["UMF_TEST_INPUT_SDK_EDITOR"]).resolve(strict=True)
     ctx.require_stage("SDKEditor")
     return ctx.run_dir / "SDKEditor"
 
@@ -272,6 +283,7 @@ def prepare_sdk_editor(ctx):
 
 def sdk_copy(host):
     ctx = host.context
+    engine = sdk_planning_input(ctx)
     editor = sdk_editor_input(ctx)
     root = Path.cwd() / "SDKConsumer"
     root.mkdir()
@@ -297,6 +309,8 @@ def sdk_copy(host):
         shutil.copy2(original / "Target.json", records)
         watch = read_json(original / "watch.json")
         watch.update(project=str(project), generatedManifest=str(dest / "TestSuite.generated-artifacts.json"))
+        if variant.parts[0] == "TestSuiteEditor":
+            watch["engineDirectory"] = str(engine)
         write(records / "watch.json", watch)
     return root, root / intermediate / "Generated" / ctx.variant
 

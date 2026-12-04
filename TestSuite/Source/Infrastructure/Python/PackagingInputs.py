@@ -12,7 +12,7 @@ import tempfile
 from .Automation import editor_command
 from .BuildEvidence import require_binary, sha256
 from .PackagingV5 import Archive, digest, encode, verify_signature
-from .TestContext import expect_equal, not_run, read_json, require, run
+from .TestContext import cancel_test, expect_equal, read_json, require, run
 
 BACKENDS = ("Pak", "IoStore")
 
@@ -41,8 +41,12 @@ def staged_release(stage):
 
 def stage_game(context, backend):
     source = inputs(context, backend) / "Hosts" / context.platform / context.architecture
-    if not (source / "Stage").is_dir() or not (source / "AssetRegistry.bin").is_file():
-        not_run(f"Missing the {backend} Game stage and its base Asset Registry for {context.platform}/{context.architecture}: {source}")
+    stage, registry = source / "Stage", source / "AssetRegistry.bin"
+    if stage.exists() or registry.exists():
+        require(stage.is_dir() and registry.is_file(), f"Incomplete {backend} Game input at {source}")
+    context.require_input(stage_dir(context, backend).name, stage.is_dir() and registry.is_file(),
+                          f"Missing the {backend} Game stage and its base Asset Registry for "
+                          f"{context.platform}/{context.architecture}: {source}")
     native_platform = {"Windows": "Win64", "Linux": "Linux", "Darwin": "Mac"}[platform.system()]
     native_arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower())
     if native_platform == "Linux" and native_arch == "arm64":
@@ -72,8 +76,11 @@ def stage_game(context, backend):
 
 def author_source(context, backend):
     author = inputs(context, backend) / "Author"
-    if not (author / "TestSuite.uproject").is_file():
-        not_run(f"Missing the {backend} author project with the published SDK: {author / 'TestSuite.uproject'}")
+    project = author / "TestSuite.uproject"
+    if author.exists():
+        require(project.is_file(), f"Incomplete {backend} author input at {author}")
+    context.require_input(f"Author-{backend}", project.is_file(),
+                          f"Missing the {backend} author project with the published SDK: {project}")
     return author
 
 
@@ -109,7 +116,8 @@ def prepare_author(context, backend):
         plugins.append({"Name": name, "Enabled": True})
     project.write_bytes(encode(descriptor))
     marker = output / "Authored.txt"
-    command = [editor_command(context), project, "-run=pythonscript", f"-script={fixtures / 'AuthorAssets.py'}",
+    command = [editor_command(context, context.editor_engine()), project, "-run=pythonscript",
+               f"-script={fixtures / 'AuthorAssets.py'}",
                "-Unattended", "-NullRHI", "-NoSound", "-NoSplash", "-stdout", "-FullStdOutLogOutput",
                f"-abslog={output / 'Author.log'}", f"-UserDir={output / 'User'}"]
     result = subprocess.run(command, cwd=output, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -160,7 +168,8 @@ def author_request(context, backend, name, work, *, extra=None):
     request.update(extra or {})
     work.mkdir()
     (work / "Request.json").write_bytes(encode(request))
-    args = [editor_command(context), project, "-run=ModPackage", f"-Request={work / 'Request.json'}", "-Unattended",
+    args = [editor_command(context, context.editor_engine()), project, "-run=ModPackage",
+            f"-Request={work / 'Request.json'}", "-Unattended",
             "-NullRHI", "-NoSound", "-NoSplash", "-stdout", "-FullStdOutLogOutput", f"-UserDir={work / 'User'}",
             f"-abslog={work / 'Editor.log'}"]
     log = work / "Process.log"
@@ -193,7 +202,7 @@ def clean_author_environment(context):
     ):
         tools.append("UE platform SDK")
     if tools:
-        not_run(f"The clean-author acceptance case requires a provisioned author image without target toolchains: {tools}")
+        cancel_test(f"The clean-author acceptance case requires a provisioned author image without target toolchains: {tools}")
 
 
 def fixture_fingerprint(context, name):

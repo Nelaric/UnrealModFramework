@@ -209,7 +209,7 @@ def run_test(script, environment, timeout=TIMEOUT_SECONDS):
     check_path(script)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         reason = ""
-        not_run = False
+        result = "passed"
         started = False
         try:
             with tempfile.TemporaryDirectory(prefix="umf-test-") as work:
@@ -219,21 +219,26 @@ def run_test(script, environment, timeout=TIMEOUT_SECONDS):
                         status = process.wait(timeout=timeout)
                         if status:
                             reason = f"Python exited with code {status}."
+                            result = "failed"
                             request = Path(work) / ".umf-prepare"
                             if status == 76 and request.is_file():
                                 stage = request.read_text(encoding="utf-8")
                                 if preparation_timeout(stage) is not None:
                                     raise PreparationRequested(stage)
-                            marker = Path(work) / ".umf-not-run"
-                            if status == 77 and marker.is_file():
-                                reason = marker.read_text(encoding="utf-8")
-                                not_run = True
+                            for code, marker, outcome in ((77, ".umf-not-run", "not_run"),
+                                                           (78, ".umf-cancelled", "cancelled")):
+                                if status == code and (record := Path(work) / marker).is_file():
+                                    detail = record.read_text(encoding="utf-8").strip()
+                                    if detail:
+                                        reason, result = detail, outcome
+                                    break
                     except subprocess.TimeoutExpired:
                         reason = f"Timed out after {timeout}s."
+                        result = "failed"
         except OSError as error:
             reason = f"{reason} Could not complete the test process: {error}".strip()
-            not_run = not started
-        return reason, not_run, diagnostic(stdout), diagnostic(stderr) if reason else ""
+            result = "failed" if started else "not_run"
+        return reason, result, diagnostic(stdout), diagnostic(stderr) if reason else ""
 
 
 def run_with_preparation(script, environment, timeout=TIMEOUT_SECONDS, ancestors=()):
@@ -241,7 +246,7 @@ def run_with_preparation(script, environment, timeout=TIMEOUT_SECONDS, ancestors
     elapsed = 0.0
     while True:
         if elapsed >= timeout:
-            return f"Timed out after {timeout}s.", False, "", "", elapsed
+            return f"Timed out after {timeout}s.", "failed", "", "", elapsed
         start = time.monotonic()
         try:
             result = run_test(script, environment, timeout - elapsed)
@@ -264,10 +269,10 @@ def prepare(stage, environment, ancestors):
     print(f"Preparing {stage} (limit {timeout}s)", flush=True)
     elapsed = 0.0
     try:
-        reason, _, stdout, stderr, elapsed = run_with_preparation(
+        reason, result, stdout, stderr, elapsed = run_with_preparation(
             script, {**environment, "_UMF_PREPARATION": stage}, timeout, ancestors)
     except (OSError, ValueError, RuntimeError) as error:
-        reason, stdout, stderr = str(error), "", ""
+        reason, result, stdout, stderr = str(error), "failed", "", ""
     print(f"{stage}: {reason or 'Ready'} ({elapsed:.3f}s)", flush=True)
     for contents in (stdout, stderr):
         if contents:
@@ -278,7 +283,8 @@ def prepare(stage, environment, ancestors):
         if stage in logs and (log := run_dir / logs[stage]).is_file():
             with log.open("rb") as stream:
                 print(diagnostic(stream))
-    (run_dir / f"{stage}.{'failed' if reason else 'ready'}").write_text(reason, encoding="utf-8")
+    state = {"passed": "ready", "cancelled": "cancelled"}.get(result, "failed")
+    (run_dir / f"{stage}.{state}").write_text(reason, encoding="utf-8")
 
 
 def record_counts(counts, environment):
@@ -311,17 +317,18 @@ def main(root, target):
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     print(f"{target} TestSuite: Total: {len(tests)}", flush=True)
-    counts = {"total": len(tests), "passed": 0, "failed": 0, "not_run": len(tests)}
+    counts = {"total": len(tests), "passed": 0, "failed": 0, "not_run": len(tests), "cancelled": 0}
     record_counts(counts, environment)
-    prepared_game = os.environ.get("UMF_TEST_GAME_WORKSPACE") if target == "Game" else None
-    test_workspace = nullcontext(prepared_game) if prepared_game else tempfile.TemporaryDirectory(prefix="umf-test-run-")
+    prepared = os.environ.get(f"UMF_TEST_{target.upper()}_WORKSPACE")
+    test_workspace = nullcontext(prepared) if prepared else tempfile.TemporaryDirectory(prefix="umf-test-run-")
     with test_workspace as work:
         environment["_UMF_TEST_RUN"] = str(Path(work).resolve(strict=True))
         run_tests(tests, environment, counts)
         preparation_failed = any(Path(work).glob("*.failed"))
     errors = counts["failed"] + counts["not_run"]
     print(f"{target} TestSuite: Total: {counts['total']}, Passed: {counts['passed']}, "
-          f"Errors: {errors} (Failed: {counts['failed']}, Not run: {counts['not_run']})", flush=True)
+          f"Errors: {errors} (Failed: {counts['failed']}, Not run: {counts['not_run']}), "
+          f"Cancelled: {counts['cancelled']}", flush=True)
     print(SEPARATOR)
     return int(preparation_failed or errors != 0)
 
@@ -329,15 +336,15 @@ def main(root, target):
 def run_tests(tests, environment, counts):
     for index, (test_id, script) in enumerate(tests, 1):
         try:
-            reason, not_run, stdout, stderr, elapsed = run_with_preparation(script, environment)
+            reason, result, stdout, stderr, elapsed = run_with_preparation(script, environment)
         except (OSError, ValueError, RuntimeError) as error:
-            reason, not_run, stdout, stderr, elapsed = f"Could not execute {script}: {error}", True, "", "", 0.0
-        if not not_run:
+            reason, result, stdout, stderr, elapsed = f"Could not execute {script}: {error}", "not_run", "", "", 0.0
+        if result != "not_run":
             counts["not_run"] -= 1
-            counts["failed" if reason else "passed"] += 1
+            counts[result] += 1
         record_counts(counts, environment)
-        result = "Not run" if not_run else "Failed" if reason else "Passed"
-        print(f"[{index}/{len(tests)}] {test_id}: {result} ({elapsed:.3f}s)", flush=True)
+        label = result.replace("_", " ").capitalize()
+        print(f"[{index}/{len(tests)}] {test_id}: {label} ({elapsed:.3f}s)", flush=True)
         if reason:
             print(f"  {reason}")
             for label, contents in (("stdout", stdout), ("stderr", stderr)):

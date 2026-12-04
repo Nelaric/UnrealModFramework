@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Transfer Editor metadata and prepared Game objects within a Development CI run."""
+"""Transfer Editor artifacts and prepared Game objects within a Development CI run."""
 
 import os
 import subprocess
@@ -18,7 +18,7 @@ def metadata_producer(platform):
     return platform if platform.startswith("macos-") else platform.split("-", 1)[0] + "-x64"
 
 
-def wait_for_metadata(candidate, target):
+def wait_for_editor_artifact(candidate, target, kind):
     repository = os.environ["GITHUB_REPOSITORY"]
     run_id = os.environ["GITHUB_RUN_ID"]
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
@@ -26,10 +26,11 @@ def wait_for_metadata(candidate, target):
     producer = metadata_producer(target)
     job = f"Editor / {PLATFORMS[producer][0]}"
     workflow = f"/repos/{repository}/actions/runs/{run_id}"
-    prefix = f"metadata-{producer}-editor-{candidate}-"
+    label = {"metadata": "metadata", "test-inputs": "test inputs"}[kind]
+    prefix = f"{kind}-{producer}-editor-{candidate}-"
     deadline = time.monotonic() + 60 * 60
     producer_conclusion = None
-    print(f"Waiting for validated metadata from {job}.", flush=True)
+    print(f"Waiting for validated {label} from {job}.", flush=True)
     while time.monotonic() < deadline:
         artifacts = api(f"{workflow}/artifacts?per_page=100", token)["artifacts"]
         matches = {}
@@ -39,21 +40,21 @@ def wait_for_metadata(candidate, target):
                 continue
             suffix = name.removeprefix(prefix)
             if suffix.isdecimal() and 1 <= int(suffix) <= attempt:
-                require(int(suffix) not in matches, f"Ambiguous Editor metadata for run attempt {suffix}.")
+                require(int(suffix) not in matches, f"Ambiguous Editor {label} for run attempt {suffix}.")
                 matches[int(suffix)] = artifact["id"]
         if matches:
             artifact_id = matches[max(matches)]
-            print(f"Found validated metadata artifact {artifact_id} from {job}.", flush=True)
+            print(f"Found validated {label} artifact {artifact_id} from {job}.", flush=True)
             output("artifact-id", artifact_id)
             return
         require(producer_conclusion is None,
-                f"{job} ended without publishing validated metadata ({producer_conclusion}).")
+                f"{job} ended without publishing validated {label} ({producer_conclusion}).")
         jobs = api(f"{workflow}/jobs?per_page=100", token)["jobs"]
         producer_job = next((item for item in jobs if item["name"] == job), None)
         if producer_job and producer_job["status"] == "completed":
             producer_conclusion = producer_job["conclusion"]
         time.sleep(20)
-    raise TimeoutError(f"Timed out waiting for validated metadata from {job}.")
+    raise TimeoutError(f"Timed out waiting for validated {label} from {job}.")
 
 
 class TestSuiteHandoff:
