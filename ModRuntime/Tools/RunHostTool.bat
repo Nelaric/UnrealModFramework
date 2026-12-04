@@ -15,6 +15,11 @@ if /i "%~1"=="guard" if defined UMF_MBT_ACTION_EXPORT if exist "%UMF_HOST_TOOL%"
 for %%T in (ModBuildTool ModHeaderTool ModSourceTool ModSDKTool) do (
     if not exist "%~dp0build\%%T\%%T.exe" goto setup
 )
+if /i not "%~1"=="guard" goto run
+rem A tool-driven UBT build can already have ModBuildTool.exe open.
+if "%UMF_NATIVE_TOOLS_READY%"=="1" goto run
+call "%~dp0Build.bat" --jobs 4
+if errorlevel 1 exit /b 1
 goto run
 
 :setup
