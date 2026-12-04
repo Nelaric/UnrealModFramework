@@ -14,6 +14,7 @@ namespace Mod::Tests
 inline bool PlayerCase(FAutomationTestBase& T, const FString& Case)
 {
 	FTestWorld W(true);
+	W.Get().InitializeActorsForPlay(FURL());
 	auto* GI = W.GetGameInstance();
 	auto& WC = GEngine->GetWorldContextFromWorldChecked(&W.Get());
 	TStrongObjectPtr<UGameViewportClient> Viewport(NewObject<UGameViewportClient>(GEngine));
@@ -41,6 +42,9 @@ inline bool PlayerCase(FAutomationTestBase& T, const FString& Case)
 		if (!T.TestNotNull(TEXT("Local player's controller in the test World"), Controller))
 			return false;
 		P[I]->SwitchController(Controller);
+		if (!T.TestEqual(TEXT("World resolves the local player's controller"), P[I]->GetPlayerController(&W.Get()),
+		                 Controller))
+			return false;
 		if (!Take(T, TEXT("Generated player scope and subsystem binding"),
 		          Host->OpenLocalPlayer(P[I], Id, FTestRegistry::Signature, {}), C[I]) ||
 		    !Take(T, TEXT("Resolve service on its own player"),
