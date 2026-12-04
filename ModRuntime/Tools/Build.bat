@@ -1,25 +1,16 @@
 @rem Copyright (c) 2026 Nelaric Contributors
 @echo off
 setlocal DisableDelayedExpansion
-set "UMF_SCRIPT_PATH=%~dp0Build.cmake"
+set "UMF_TOOLS_DIRECTORY=%~dp0"
+set "UMF_CMAKE_FINDER=%UMF_TOOLS_DIRECTORY%..\..\Setup\FindCMake.bat"
+if defined UMF_BUILD_FROM_RESOLVED_DIRECTORY goto invoke_cmake
+set "UMF_SCRIPT_NAME=Build.cmake"
+set "UMF_SHOW_HELP="
 if /i "%~1"=="--setup" (
-    set "UMF_SCRIPT_PATH=%~dp0Setup.cmake"
+    set "UMF_SCRIPT_NAME=Setup.cmake"
     shift
 )
 
-if not defined UMF_CMAKE_EXECUTABLE (
-    if exist "%~dp0..\..\Setup\FindCMake.bat" (
-        call "%~dp0..\..\Setup\FindCMake.bat"
-        if errorlevel 1 exit /b 1
-    ) else (
-        where cmake.exe >nul 2>&1
-        if errorlevel 1 (
-            echo CMake 3.20 or newer is required on PATH. 1>&2
-            exit /b 1
-        )
-        set "UMF_CMAKE_EXECUTABLE=cmake.exe"
-    )
-)
 set "UMF_ARGUMENT_DIR="
 set "UMF_TARGET=all"
 set "UMF_JOBS="
@@ -137,6 +128,36 @@ set "UMF_OUTPUT_OPTION="
 set "UMF_GENERATOR_OPTION="
 if defined UMF_OUTPUT_DIR set UMF_OUTPUT_OPTION="-DBUILD_DIR=%UMF_OUTPUT_DIR%"
 if defined UMF_GENERATOR set UMF_GENERATOR_OPTION="-DGENERATOR=%UMF_GENERATOR%"
+goto resolve_tools_directory
+
+:help
+set "UMF_SHOW_HELP=1"
+
+:resolve_tools_directory
+if exist "%UMF_CMAKE_FINDER%" goto invoke_cmake
+set "UMF_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%UMF_POWERSHELL%" goto invoke_cmake
+if not exist "%UMF_TOOLS_DIRECTORY%BuildFromDirectory.ps1" goto invoke_cmake
+"%UMF_POWERSHELL%" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%UMF_TOOLS_DIRECTORY%BuildFromDirectory.ps1" "%UMF_TOOLS_DIRECTORY%."
+exit /b %errorlevel%
+
+:invoke_cmake
+set "UMF_BUILD_FROM_RESOLVED_DIRECTORY="
+set "UMF_SCRIPT_PATH=%UMF_TOOLS_DIRECTORY%%UMF_SCRIPT_NAME%"
+if not defined UMF_CMAKE_EXECUTABLE (
+    if exist "%UMF_CMAKE_FINDER%" (
+        call "%UMF_CMAKE_FINDER%"
+        if errorlevel 1 exit /b 1
+    ) else (
+        where cmake.exe >nul 2>&1
+        if errorlevel 1 (
+            echo CMake 3.20 or newer is required on PATH. 1>&2
+            exit /b 1
+        )
+        set "UMF_CMAKE_EXECUTABLE=cmake.exe"
+    )
+)
+if defined UMF_SHOW_HELP goto cmake_help
 if defined UMF_JOBS (
     "%UMF_CMAKE_EXECUTABLE%" "-DTOOLCHAIN_DIR=%UMF_ARGUMENT_DIR%" "-DTARGET=%UMF_TARGET%" "-DJOBS=%UMF_JOBS%" %UMF_OUTPUT_OPTION% %UMF_GENERATOR_OPTION% -P "%UMF_SCRIPT_PATH%"
 ) else (
@@ -149,6 +170,6 @@ exit /b 0
 echo Usage: Build.bat [toolchain-directory] [--target name] [--jobs count] [--build-dir directory] [--generator name] 1>&2
 exit /b 1
 
-:help
+:cmake_help
 "%UMF_CMAKE_EXECUTABLE%" -DHELP=ON -P "%UMF_SCRIPT_PATH%"
 exit /b %errorlevel%
