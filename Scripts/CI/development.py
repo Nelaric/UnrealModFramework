@@ -154,18 +154,21 @@ def engine_run(payload=None):
     )
 
 
-def validate_live_pr(candidate):
+def validate_live_pr(candidate, *, allow_closed=False):
     repo = candidate["repository"]
     token = os.environ.get("PUBLIC_READ_TOKEN", "")
     pr = api(f"/repos/{repo}/pulls/{candidate['pr']}", token)
     require(
-        pr["state"] == "open"
-        and pr["base"]["ref"] == "main"
+        pr["base"]["ref"] == "main"
         and pr["base"]["repo"]["full_name"] == repo
-        and pr["head"]["sha"] == candidate["head"]
-        and pr["base"]["sha"] == candidate["base"],
-        "The PR head or main base has changed",
+        and pr["head"]["sha"] == candidate["head"],
+        "The PR head or target branch has changed",
     )
+    if allow_closed and pr["state"] == "closed":
+        # The upstream check verified the test merge commit and both parents.
+        return
+    require(pr["state"] == "open", "The PR is no longer open")
+    require(pr["base"]["sha"] == candidate["base"], "The PR main base has changed")
     require(pr["merge_commit_sha"] == candidate["commit"], "The PR test merge commit has changed")
     base = api(f"/repos/{repo}/git/ref/heads/main", token)
     require(base["object"]["sha"] == candidate["base"], "Main has moved since the candidate was selected")
@@ -415,7 +418,7 @@ def verify_current_candidate(candidate):
         and candidate["pr"] == event_pr_number(payload),
         "The Development result does not match the current PR candidate",
     )
-    validate_live_pr(candidate)
+    validate_live_pr(candidate, allow_closed=True)
 
 
 def main():
