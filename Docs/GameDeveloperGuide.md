@@ -36,7 +36,7 @@ Set project-specific choices in the `[ModExportMetadata]` section of `Config/Def
 | Export | C++ declaration | Connection |
 | --- | --- | --- |
 | API | Include `ModExportMacros.h` and mark a public member with `MOD_EXPORT_API`. | Register the live provider. The generated profile uses synchronous Game Thread calls and `ReturnError`. |
-| Hook | Mark the member with `MOD_EXPORT_HOOK()` and define it out of line in its `.cpp`. | Call it in the real gameplay path. `NoPre`, `NoOn` and `NoPost` disable individual stages. Disabling all three keeps the original operation and omits the Hook from the SDK. |
+| Hook | Mark an instance member with `MOD_EXPORT_HOOK()`. Define it inside the class, inline in a header, or in a `.cpp` file. | Call it in the real gameplay path. `NoPre`, `NoOn` and `NoPost` disable individual stages. Disabling all three keeps the original operation and omits the Hook from the SDK. |
 | Event | Mark the publisher with `MOD_EXPORT_EVENT` on a supported World type. Use `HostEndpoint` to name its endpoint when needed. | Call the publisher when the fact occurs. Select immediate delivery or delivery on a World tick. |
 
 For example, declare this member in the public section of a reflected Actor with a World identity. Define `ChangeScore` in its `.cpp` to update and return the score, then call it from gameplay.
@@ -59,7 +59,13 @@ The API reference lists available integration entry points and signatures. [API 
 
 ## Build the host
 
-Build the Editor or Game target from the IDE using a UE installation that includes the UBT extension. UBT prepares the metadata, compiles generated Hook sources, and verifies host linkage on supported targets within the same build. Engine maintainers can integrate the extension into the UE 5.6 source tree. [UBT extension patch](../Setup/UnrealBuildTool/UE5.6-native-build.patch)
+Add this line at the end of the `.Build.cs` constructor for each module that declares C++ exports.
+
+~~~csharp
+ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
+~~~
+
+Build the Editor or Game target from the IDE or with the stock UE build scripts. During the UBT build, the plugin scans the exports, generates the bindings, and stages compiler inputs under the project's `Intermediate/ModTools/Sources` directory. This includes `.cpp` files beside the module's `.Build.cs`. If the registration is missing, the build diagnostic identifies the module, its rules file and the line to add.
 
 C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 

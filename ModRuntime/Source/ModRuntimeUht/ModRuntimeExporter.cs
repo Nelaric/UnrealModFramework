@@ -32,8 +32,11 @@ internal static class ModRuntimeExporter
 		{
 			return;
 		}
-		bool preparing = NativeBuildAnalysis.DefersExports
-			|| Environment.GetCommandLineArgs().Contains("-Mode=GenerateClangDatabase", StringComparer.OrdinalIgnoreCase);
+		bool preparing =
+			NativeBuildAnalysis.DefersExports
+			|| Environment
+				.GetCommandLineArgs()
+				.Contains("-Mode=GenerateClangDatabase", StringComparer.OrdinalIgnoreCase);
 		if (factory.Session.NoOutput || factory.Session.ReferenceMode != UhtReferenceMode.None || preparing)
 		{
 			if (preparing && Path.GetDirectoryName(factory.Session.Manifest?.ExternalDependenciesFile) is string deps)
@@ -85,9 +88,33 @@ internal static class ModRuntimeExporter
 		}
 		string targetVariant = Path.Combine(targetName, platform, configuration, architecture);
 		string variantDirectory = Path.Combine(mht, "HostTargets", targetVariant);
+		using JsonDocument rules = ReadJson(Path.Combine(variantDirectory, "Target.json"));
+		JsonElement targetRules = rules.RootElement.GetProperty("target");
+		bool stock =
+			targetRules.TryGetProperty("stockSourceCopies", out var mode) && mode.GetBoolean() && contractRoot == null;
+		var sources = stock ? new StockSourceLayout(projectRoot, targetVariant) : null;
+		sources?.TrackInputs(factory);
+		if (stock)
+		{
+			factory.AddExternalDependency(Path.Combine(variantDirectory, "source-modules.json"));
+		}
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
 		string nativeMetadata = Path.Combine(variantDirectory, "Metadata");
-		if (metadata == null && NativeBuildAnalysis.IsAvailable && File.Exists(Path.Combine(nativeMetadata, "bundle.sha256")))
+		if (metadata == null && stock)
+		{
+			NativeBuildMetadata.Prepare(
+				project,
+				factory.Session.EngineDirectory!,
+				new(targetName, platform, configuration, architecture),
+				factory.Session.Logger,
+				stock: true
+			);
+		}
+		if (
+			metadata == null
+			&& (NativeBuildAnalysis.IsAvailable || stock)
+			&& File.Exists(Path.Combine(nativeMetadata, "bundle.sha256"))
+		)
 		{
 			metadata = nativeMetadata;
 		}
@@ -134,10 +161,8 @@ internal static class ModRuntimeExporter
 			?? UbtPreparation.FindHostLibClang(pluginRoot, factory);
 		string? clang = configuredClang == null ? null : Resolve(projectRoot, configuredClang);
 		using JsonDocument blueprints = ReadJson(blueprintSnapshot);
-		using JsonDocument rules = ReadJson(Path.Combine(variantDirectory, "Target.json"));
 		bool legacyOwners =
-			!rules.RootElement.GetProperty("target").TryGetProperty("legacyExportRules", out JsonElement legacy)
-			|| legacy.GetBoolean();
+			!targetRules.TryGetProperty("legacyExportRules", out JsonElement legacy) || legacy.GetBoolean();
 		(string Name, string Directory)? blueprintBinding = null;
 		if (!legacyOwners)
 		{
@@ -153,7 +178,8 @@ internal static class ModRuntimeExporter
 			executable,
 			blueprints.RootElement.GetProperty("types"),
 			blueprintBinding,
-			ReflectionInventory.Read(factory),
+			ReflectionInventory.Read(factory, sources),
+			sources,
 			clang,
 			timeout
 		);
@@ -226,6 +252,29 @@ internal static class ModRuntimeExporter
 		if (contractRoot == null)
 		{
 			RegisterGeneratedDependencies(factory, generatedManifest, context);
+			if (stock)
+			{
+				MhtProcess.Run(
+					factory.Session.Logger,
+					NativeCompileActions.FindTool(projectRoot),
+					new[]
+					{
+						"stage-ue-host-sources",
+						"--project",
+						project,
+						"--target",
+						targetName,
+						"--platform",
+						platform,
+						"--configuration",
+						configuration,
+					},
+					projectRoot,
+					timeout,
+					"ModRuntime source copies"
+				);
+				sources!.RefreshCopies();
+			}
 		}
 		else if (Path.GetDirectoryName(manifest.ExternalDependenciesFile) is string deps)
 		{

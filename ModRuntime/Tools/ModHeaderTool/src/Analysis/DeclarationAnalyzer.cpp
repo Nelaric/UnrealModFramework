@@ -249,6 +249,21 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					Model.NativeMethodUnits[Clang.String(Clang.clang_getCursorUSR(Method))].insert(Unit);
 				}
 			}
+			if (Model.Input.bStockSourceCopies)
+			{
+				for (const auto& [File, Methods] : Traversal.Methods)
+				{
+					if (File == CursorSource::Key(Unit) ||
+					    TypeResolution::OwnerModule(Model.Input, SourcePaths.at(File)) != &Module)
+					{
+						continue;
+					}
+					for (const auto Method : Methods)
+					{
+						Model.HeaderMethodUnits[Clang.String(Clang.clang_getCursorUSR(Method))].insert(Unit);
+					}
+				}
+			}
 			for (const auto& [SourceKey, Expansions] : Traversal.ExportExpansions)
 			{
 				if (TypeResolution::OwnerModule(Model.Input, SourcePaths.at(SourceKey)) != &Module)

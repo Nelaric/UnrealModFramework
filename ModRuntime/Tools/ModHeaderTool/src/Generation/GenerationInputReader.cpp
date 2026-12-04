@@ -85,6 +85,7 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 		GenerationFields::RequireName(Name);
 	}
 	Result.bAutoDiscoverModules = Document.value("autoDiscoverModules", false);
+	Result.bStockSourceCopies = Document.value("stockSourceCopies", false);
 	if (!Document.contains("modules") || !Document["modules"].is_array() ||
 	    (Document["modules"].empty() && !Result.bAutoDiscoverModules))
 	{

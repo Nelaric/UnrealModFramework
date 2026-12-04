@@ -250,7 +250,7 @@ std::string_view HookScalar(ClangLibrary& Clang, CXType Type)
 	CursorSource::Fail(Macro, Reason);
 }
 
-void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extension& Entry)
+void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extension& Entry, bool bSourceCopies)
 {
 	const auto& Macro = Entry.Macro;
 	if (Member.kind != CXCursor_CXXMethod)
@@ -274,7 +274,7 @@ void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extens
 		FailHookAt(Macro, Clang, Member,
 		           "the variadic arguments of '" + Qualified + "' cannot be encoded by the Hook SDK.");
 	}
-	if (Clang.clang_isCursorDefinition(Member))
+	if (!bSourceCopies && Clang.clang_isCursorDefinition(Member))
 	{
 		FailHookAt(Macro, Clang, Member, "automatic Hook '" + Qualified + "' requires a source-file definition.");
 	}
@@ -433,7 +433,7 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
 	Entry.Macro = std::move(Macro);
 	if (Entry.bHook)
 	{
-		BindHook(Clang, Source, Member, Entry);
+		BindHook(Clang, Source, Member, Entry, Model.Input.bStockSourceCopies);
 		if (!Entry.bPre && !Entry.bOn && !Entry.bPost)
 		{
 			return;

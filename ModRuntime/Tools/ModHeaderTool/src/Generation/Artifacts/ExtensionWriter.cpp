@@ -3,6 +3,7 @@
 
 #include "Common/NativeHookLayout.h"
 #include "Common/ValueLayout.h"
+#include "Common/Files/Path.h"
 
 #include "ModHeaderTool/src/Generation/Artifacts/GeneratedSource.h"
 #include "ModHeaderTool/src/Generation/GenerationModel.h"
@@ -75,6 +76,29 @@ void WriteNativeCallDispatch(const Extension& Entry, std::ostringstream& Header)
 	Header << ">;\n    static " << Entry.HookReturn << " Dispatch(UObject& Source, " << Parameters << "TFunctionRef<"
 	       << Entry.HookReturn << "(" << Types << ")> Original)\n"
 	       << "    {\n        return FNativeHook::Dispatch(Source, Id(), Original" << Values << ");\n    }\n";
+}
+
+void WriteSourceDispatch(const Extension& Entry, std::ostringstream& Declarations, std::ostringstream& Definitions)
+{
+	std::string Types, Parameters, Values;
+	for (std::size_t Index = 0; Index < Entry.HookArguments.size(); ++Index)
+	{
+		const auto& Type = Entry.HookArguments[Index];
+		const auto Argument = "Arg" + std::to_string(Index);
+		if (!Types.empty())
+		{
+			Types += ", ";
+		}
+		Types += Type;
+		Parameters += ", " + Type + " " + Argument;
+		Values += Argument + ", ";
+	}
+	const auto Signature = Entry.HookReturn + " " + Entry.SourceDispatcherName() + "(UObject& Source, TFunctionRef<" +
+	                       Entry.HookReturn + "(" + Types + ")> Original" + Parameters + ")";
+	Declarations << GeneratedSource::APIMacro(Entry.Module) << " " << Signature << ";\n";
+	Definitions << Signature << "\n{\n    return " << Entry.CppHelperName() << "::Dispatch("
+	            << (Entry.UsesNativeCall() ? "Source" : "static_cast<" + Entry.Owner + "&>(Source)") << ", " << Values
+	            << "Original);\n}\n";
 }
 
 std::size_t NativeCallSize(const Extension& Entry)
@@ -179,10 +203,12 @@ void WriteEventMember(const Extension& Entry, const std::string& Symbol, std::os
 void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::string>& Files)
 {
 	WriteNativeExtensions(Model, Files);
+	std::ostringstream SourceDispatchers;
 	for (const auto& Module : Model.Input.Modules)
 	{
 		std::set<std::string> Includes, Symbols;
 		std::ostringstream Header, Definitions, Members;
+		std::ostringstream SourceDeclarations, SourceDefinitions;
 		bool bFound = false;
 		for (const auto& [Id, Entry] : Model.Extensions)
 		{
@@ -327,6 +353,10 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 				}
 				if (!Entry.DefinitionUsr.empty())
 				{
+					if (Model.Input.bStockSourceCopies)
+					{
+						WriteSourceDispatch(Entry, SourceDeclarations, SourceDefinitions);
+					}
 					if (Entry.UsesNativeCall())
 					{
 						Includes.insert("ModNativeHook.h");
@@ -370,6 +400,7 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 		// Keep the descriptor in the existing retained host translation unit.
 		auto& HostSource = Files.at(Prefix + ".modhost.cpp");
 		std::string WitnessDeclarations, WitnessCalls;
+		std::string HeaderChecks;
 		if (const auto Map = Model.HookSources.find("Diagnostics/HookSources.json"); Map != Model.HookSources.end())
 		{
 			const auto Plan = nlohmann::json::parse(Map->second);
@@ -378,6 +409,16 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 				if (Unit.at("owner") == Module.Name)
 				{
 					const auto Witness = Unit.at("witness").get<std::string>();
+					if (Unit.value("header", false))
+					{
+						const auto Source = Mod::BuildTool::Path::PathFromUtf8(Unit.at("source").get<std::string>());
+						const auto Relative = Mod::BuildTool::Path::PathToUtf8(Source.lexically_relative(Module.Root));
+						HeaderChecks += "#ifndef " + Witness + "\n#include " + GeneratedSource::Quote(Relative) +
+						                "\n#endif\n#ifndef " + Witness +
+						                "\n#error ModRuntime did not compile the generated Hook header: " + Relative +
+						                "\n#endif\n";
+						continue;
+					}
 					WitnessDeclarations += "extern \"C\" UMF_HOOK_LOCAL void " + Witness + "();\n";
 					WitnessCalls += "    " + Witness + "();\n";
 				}
@@ -391,15 +432,29 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 			              WitnessDeclarations + "#undef UMF_HOOK_LOCAL\n";
 		}
 		HostSource +=
-		    "\n#include \"" + HeaderName +
-		    "\"\n\nnamespace\n{\nvoid DescribeExtensions(TArray<Mod::Extension::FDefinition>& Out)\n{\n" +
-		    WitnessCalls + Definitions.str() +
+		    "\n#include \"" + HeaderName + "\"\n" + HeaderChecks +
+		    "\nnamespace\n{\nvoid DescribeExtensions(TArray<Mod::Extension::FDefinition>& Out)\n{\n" + WitnessCalls +
+		    Definitions.str() +
 		    "}\nconst Mod::Extension::FGeneratedRegistration ExtensionRegistration(&DescribeExtensions);\n}\n";
 		const auto MemberCode = Members.str();
 		if (!MemberCode.empty())
 		{
 			HostSource += MemberCode;
 		}
+		if (SourceDeclarations.tellp() > 0)
+		{
+			const auto Namespace = "\nnamespace Mod::Generated::" + Module.Name + "\n{\n";
+			SourceDispatchers << "#if defined(" << GeneratedSource::APIMacro(Module.Name) << ")\n"
+			                  << Namespace << SourceDeclarations.str() << "}\n#endif\n";
+			HostSource += Namespace + SourceDefinitions.str() + "}\n";
+		}
+	}
+	if (SourceDispatchers.tellp() > 0)
+	{
+		const std::string Header = "Host/ModRuntimeHookDispatch.h";
+		Files[Header] = GeneratedSource::Prologue(Header) +
+		                "#include \"CoreTypes.h\"\n#include \"Templates/Function.h\"\n\nclass UObject;\n" +
+		                SourceDispatchers.str();
 	}
 }
 } // namespace Mod::HeaderTool

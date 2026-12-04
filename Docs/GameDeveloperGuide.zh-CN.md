@@ -36,7 +36,7 @@ Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源�
 | 导出 | C++ 声明 | 接入方式 |
 | --- | --- | --- |
 | API | 包含 `ModExportMacros.h` 并用 `MOD_EXPORT_API` 标记公开成员。 | 注册有效提供者。生成后端使用同步 Game Thread 调用及 `ReturnError`。 |
-| Hook | 用 `MOD_EXPORT_HOOK()` 标记成员，在 `.cpp` 中类外定义。 | 从真实玩法路径调用。`NoPre`、`NoOn` 和 `NoPost` 分别关闭阶段。关闭全部三个阶段时保留原版操作，并从 SDK 省略该 Hook。 |
+| Hook | 用 `MOD_EXPORT_HOOK()` 标记实例成员。函数可以在类内、头文件中内联或在 `.cpp` 中定义。 | 从真实玩法路径调用。`NoPre`、`NoOn` 和 `NoPost` 分别关闭阶段。关闭全部三个阶段时保留原版操作，并从 SDK 省略该 Hook。 |
 | Event | 使用 `MOD_EXPORT_EVENT` 标记受支持 World 类型上的发布入口。需要时用 `HostEndpoint` 命名端点。 | 在事实发生时调用发布入口。选择即时分发或在 World Tick 投递。 |
 
 例如，在有 World 身份的反射 Actor 的公开区段声明下列成员，在 `.cpp` 中定义 `ChangeScore`，使其更新并返回分数，然后从玩法中调用。
@@ -59,7 +59,13 @@ API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
 ## 构建宿主
 
-使用集成了 UBT 扩展的 UE，从 IDE 构建 Editor 或 Game 目标。UBT 在同一次构建中准备元数据、编译生成的 Hook 源文件，并在支持的目标上校验宿主链接。引擎维护者可在 UE 5.6 源码树中集成该扩展。 [UBT 扩展补丁](../Setup/UnrealBuildTool/UE5.6-native-build.patch)
+在每个使用 C++ 导出标记的模块中，把下面一行加到对应 `.Build.cs` 构造函数的末尾。
+
+~~~csharp
+ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
+~~~
+
+从 IDE 或 UE 自带的构建脚本构建 Editor 或 Game 目标即可。官方 UE 安装可以直接使用这项接入。插件在 UBT 构建期间扫描导出、生成绑定，并在工程的 `Intermediate/ModTools/Sources` 下准备编译副本。`.Build.cs` 同层的 `.cpp` 也会编译。缺少接入行时，构建会指出模块、`.Build.cs` 路径和需要添加的代码。
 
 C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 

@@ -25,7 +25,7 @@ if [ "$1" != guard ] || [ -z "${UMF_MBT_ACTION_EXPORT-}" ] || [ ! -x "$tool" ]; 
     done
 fi
 case "$1" in
-    guard) exec "$tool" guard-ue-host --project "$2" ;;
+    guard) exec "$tool" stage-ue-host-sources --project "$2" --target "$3" --platform "$4" --configuration "$5" ;;
     editor-sdk-task) exec "$tool" editor-sdk-task --task "$2" ;;
     development) exec "$tool" build-development --project "$2" --engine "$3" ;;
 esac

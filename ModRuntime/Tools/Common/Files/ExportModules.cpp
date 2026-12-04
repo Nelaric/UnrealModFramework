@@ -102,7 +102,7 @@ std::vector<fs::path> ReadProjectPlugins(const fs::path& Project)
 }
 
 fs::path ResolvePlugin(const fs::path& Project, const std::string& Reference,
-                       std::optional<std::vector<fs::path>>& Available)
+                       std::optional<std::vector<fs::path>>& Available, bool bRequired = true)
 {
 	const auto Plugin = Path::PathFromUtf8(Reference);
 	if (PathName::LowercaseName(Plugin.extension()) == u8".uplugin")
@@ -126,6 +126,10 @@ fs::path ResolvePlugin(const fs::path& Project, const std::string& Reference,
 		{
 			Matches.push_back(Candidate);
 		}
+	}
+	if (Matches.empty() && !bRequired)
+	{
+		return {};
 	}
 	if (Matches.size() != 1)
 	{
@@ -174,10 +178,10 @@ std::map<fs::path, ModuleNames> ReadPlugins(const fs::path& Project, const Json&
 }
 } // namespace
 
-fs::path ExportModules::FindProjectPlugin(const fs::path& Project, const std::string& Name)
+fs::path ExportModules::FindProjectPlugin(const fs::path& Project, const std::string& Name, bool bRequired)
 {
 	std::optional<std::vector<fs::path>> Available;
-	return ResolvePlugin(Project, Name, Available);
+	return ResolvePlugin(Project, Name, Available, bRequired);
 }
 
 std::set<std::string> ExportModules::RulesFiles() const
