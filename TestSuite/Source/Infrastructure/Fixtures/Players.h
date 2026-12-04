@@ -5,6 +5,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModTestPlayerService.h"
 #include "ModTestRegistry.h"
@@ -36,6 +37,10 @@ inline bool PlayerCase(FAutomationTestBase& T, const FString& Case)
 	{
 		P[I] = NewObject<ULocalPlayer>(GEngine);
 		GI->AddLocalPlayer(P[I], FPlatformUserId::CreateFromInternalId(I));
+		auto* Controller = W.Get().SpawnActor<APlayerController>();
+		if (!T.TestNotNull(TEXT("Local player's controller in the test World"), Controller))
+			return false;
+		P[I]->SwitchController(Controller);
 		if (!Take(T, TEXT("Generated player scope and subsystem binding"),
 		          Host->OpenLocalPlayer(P[I], Id, FTestRegistry::Signature, {}), C[I]) ||
 		    !Take(T, TEXT("Resolve service on its own player"),

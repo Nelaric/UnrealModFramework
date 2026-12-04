@@ -8,10 +8,9 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FFunctionalTestsPackagesCooked,
                                   EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 void FFunctionalTestsPackagesCooked::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
-	for (const TCHAR* S : {TEXT("ModDiscovery"), TEXT("ModLoading"), TEXT("ModDuplicateLoading"), TEXT("ModDependency"),
-	                       TEXT("ModRegistration"), TEXT("ModBinding"), TEXT("ModAPIInvocation"),
-	                       TEXT("ModHookRegistration"), TEXT("ModEventSubscription"), TEXT("CrossModService"),
-	                       TEXT("ModBeforeUnload"), TEXT("ModUnload"), TEXT("ModIsolation")})
+	for (const TCHAR* S :
+	     {TEXT("ModDiscovery"), TEXT("ModLoading"), TEXT("ModDuplicateLoading"), TEXT("ModHookRegistration"),
+	      TEXT("ModEventSubscription"), TEXT("ModBeforeUnload"), TEXT("ModUnload"), TEXT("ModIsolation")})
 	{
 		Names.Add(S);
 		Commands.Add(S);

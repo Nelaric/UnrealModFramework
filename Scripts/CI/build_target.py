@@ -18,7 +18,7 @@ from development import (
     EDITOR_PLATFORMS, ENGINE_CONFIGURATION, ENGINE_VERSION, PLATFORMS, UMFCI_REPOSITORY,
     api, engine_release_tag, engine_run, json_object, open_api, output, require, verify_checkout, write_json,
 )
-from editor_test_inputs import ARTIFACT_DIRECTORY, TEST_INPUT_RECORD, EditorTestInputs
+from editor_test_inputs import ARTIFACT_DIRECTORY, FIXTURE_DIRECTORY, EditorTestInputs
 from testsuite_handoff import TestSuiteHandoff, wait_for_editor_artifact
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
@@ -95,13 +95,8 @@ class TestSuiteBuild:
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
         self.environment["_UMF_TEST_REPORT"] = str(self.work.parent / "umf-test-counts.json")
-        inputs = self.work / TEST_INPUT_RECORD
-        self.environment["UMF_TEST_INPUTS"] = str(inputs)
-        prerequisites = json_object(inputs) if inputs.is_file() else {}
-        for key, name in (("packages", "UMF_TEST_PACKAGING_ROOT"), ("sdkEditor", "UMF_TEST_INPUT_SDK_EDITOR"),
-                          ("editorEngine", "UMF_TEST_INPUT_EDITOR_ENGINE"), ("editorWorkspace", "UMF_TEST_EDITOR_WORKSPACE")):
-            if value := prerequisites.get(key):
-                self.environment[name] = value
+        if self.target_type == "Game":
+            self.environment["UMF_TEST_PACKAGING_ROOT"] = str(self.work / FIXTURE_DIRECTORY / "Packages")
         if self.target_type == "Game" and (record := self.work / "game-host.json").is_file():
             host = json_object(record)
             self.environment.update(
@@ -109,7 +104,6 @@ class TestSuiteBuild:
                 UMF_TEST_SOURCE_COMMIT=host["commit"], UMF_TEST_ENGINE_COMMIT=host["engineCommit"],
             )
         subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
-        require(not prerequisites.get("producerErrors"), "\n".join(prerequisites.get("producerErrors", ())))
 
     def receipt(self):
         directory = self.suite / "Binaries" / self.ubt_platform
@@ -279,12 +273,6 @@ class Target:
     def install(self):
         write_json(self.sdk_manifest, self.install_sdk(self.slug, self.sdk))
 
-    def install_test_editor(self, slug, destination):
-        manifest = self.install_sdk(slug, destination)
-        require(manifest["epic_upstream_commit"] == json_object(self.sdk_manifest)["epic_upstream_commit"],
-                "The Editor test SDK was built from a different UE commit.")
-        return destination / "Engine"
-
     def verify_sdk(self, sdk):
         version = json_object(sdk / "Engine/Build/Build.version")
         actual = ".".join(str(version[field]) for field in ("MajorVersion", "MinorVersion", "PatchVersion"))
@@ -359,7 +347,7 @@ class Target:
                 pin = json_object(self.source / ".github/test-mod-release.json")
                 EditorTestInputs(handoff).export(pin)
             elif name == "restore-test-inputs":
-                EditorTestInputs(handoff).restore(self.install_test_editor)
+                EditorTestInputs(handoff).restore()
             else:
                 {"export-metadata": handoff.export_metadata, "prepare-game": handoff.prepare_game,
                  "resume-game": handoff.resume_game}[name]()

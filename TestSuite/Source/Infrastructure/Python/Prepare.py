@@ -4,7 +4,7 @@
 import os
 
 from Source.Infrastructure.Python.Automation import run_automation
-from Source.Infrastructure.Python.PackagingInputs import prepare_author, prepare_mod, stage_game
+from Source.Infrastructure.Python.PackagingInputs import prepare_mod, stage_game
 from Source.Infrastructure.Python.TestContext import TestContext
 
 
@@ -28,11 +28,9 @@ if __name__ == "__main__":
     elif stage == "ArchiveGame":
         from Source.Infrastructure.Python.PackagingArchiveCases import prepare_archive_game
         prepare_archive_game(context)
-    elif stage.startswith("Author-"):
-        prepare_author(context, stage.removeprefix("Author-"))
-    elif stage.startswith(("ModFixture-", "FreshFixture-")):
-        kind, backend, name = stage.split("-", 2)
-        prepare_mod(context, backend, name, fresh=kind == "FreshFixture")
+    elif stage.startswith("ModFixture-"):
+        _, backend, name = stage.split("-", 2)
+        prepare_mod(context, backend, name)
     elif stage == "BlueprintHost":
         from Source.Infrastructure.Python.BlueprintCases import prepare_blueprint
         prepare_blueprint(context)
@@ -42,8 +40,5 @@ if __name__ == "__main__":
     elif stage == "IncrementalHost":
         from Source.Infrastructure.Python.ToolCases import measure_build
         measure_build(context)
-    elif stage == "SDKEditor":
-        from Source.Infrastructure.Python.ToolCases import prepare_sdk_editor
-        prepare_sdk_editor(context)
     else:
         raise ValueError(f"Unknown preparation stage {stage}")

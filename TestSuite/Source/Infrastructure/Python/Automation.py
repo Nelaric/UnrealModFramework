@@ -26,20 +26,19 @@ def run_automation(context, project, category, env=None):
     command = [editor_command(context), project, "-Unattended", "-NullRHI", "-NoSound", "-NoSplash",
                "-NoLiveCoding", "-NoPause", "-stdout", "-FullStdOutLogOutput",
                "-ddc=InstalledNoZenLocalFallback",
-               f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category}",
-               "-TestExit=Automation Test Queue Empty", f"-ReportExportPath={report.parent}",
+               f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category},Automation SoftQuit",
+               f"-ReportExportPath={report.parent}",
                f"-abslog={log}", f"-UserDir={directory / 'User'}"]
     directory.mkdir()
     with (directory / "Process.log").open("wb") as stream:
         result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False, env=env)
     print(f"{category} Editor exited with {result.returncode}", flush=True)
-    if not report.is_file():
+    if not report.is_file() or result.returncode:
         transcript = log if log.exists() else directory / "Process.log"
-        raise AssertionError(f"UE Automation did not write {report}\n"
-                             f"{transcript.read_text(encoding='utf-8', errors='replace')[-6000:]}")
-    tests = read_json(report)["tests"]
-    require(result.returncode == 0 or any(test["state"] == "Fail" for test in tests),
-            f"Editor exited with {result.returncode} without reporting a failed test")
+        diagnostic = transcript.read_text(encoding="utf-8", errors="replace")[-6000:]
+        require(report.is_file(), f"UE Automation did not write {report}\n{diagnostic}")
+        require(any(test["state"] == "Fail" for test in read_json(report)["tests"]),
+                f"Editor exited with {result.returncode} without reporting a failed test\n{diagnostic}")
 
 
 def expect_automation(script, generated=False, category=None):

@@ -26,8 +26,8 @@ TEST_MODULES = (
 GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved", "__pycache__"}
 TIMEOUT_SECONDS = 300
 STAGE_TIMEOUTS = {"HostBuild": 1200, "RuntimeAutomation": 600, "HostAutomation": 600, "PackagedGame": 600,
-                  "IoStoreGame": 600, "ArchiveGame": 900, "Author-Pak": 900, "Author-IoStore": 900,
-                  "BlueprintHost": 1800, "BlueprintAutomation": 600, "IncrementalHost": 1800, "SDKEditor": 1200}
+                  "IoStoreGame": 600, "ArchiveGame": 900, "BlueprintHost": 1800, "BlueprintAutomation": 600,
+                  "IncrementalHost": 1800}
 DIAGNOSTIC_BYTES = 8192
 SEPARATOR = "-" * 64
 
@@ -200,8 +200,8 @@ class PreparationRequested(Exception):
 
 
 def preparation_timeout(stage):
-    if re.fullmatch(r"(?:ModFixture|FreshFixture)-(?:Pak|IoStore)-[A-Za-z][A-Za-z0-9_]{0,63}", stage):
-        return 18_300  # One multi-target request, plus local result and signature verification.
+    if re.fullmatch(r"ModFixture-(?:Pak|IoStore)-[A-Za-z][A-Za-z0-9_]{0,63}", stage):
+        return 900
     return STAGE_TIMEOUTS.get(stage)
 
 

@@ -90,8 +90,17 @@ class GenerationInputs:
         parent = self.host.project
         if not (self.root / "Binaries").exists():
             excluded = shutil.ignore_patterns("*.exe", "*.pdb", "*.lib", "*.exp", "Intermediate", "Tools")
-            shutil.copytree(parent / "Binaries", self.root / "Binaries", ignore=excluded, symlinks=True)
-            shutil.copytree(parent / "Plugins", self.root / "Plugins", ignore=excluded, symlinks=True)
+
+            def copy_editor_input(source, destination):
+                if self.host.context.platform in {"Linux", "LinuxArm64"} and Path(source).suffix == ".so":
+                    # The linked host's ELF dependencies can resolve to the original module paths.
+                    Path(destination).symlink_to(Path(source).resolve(strict=True))
+                    return destination
+                return shutil.copy2(source, destination)
+
+            for directory in ("Binaries", "Plugins"):
+                shutil.copytree(parent / directory, self.root / directory, ignore=excluded, symlinks=True,
+                                copy_function=copy_editor_input)
         args = [editor_command(self.host.context), self.project, "-run=ModExportOptions", "-Unattended", "-NullRHI",
                 "-NoSplash", "-NoLiveCoding", "-stdout", "-FullStdOutLogOutput", "-ddc=InstalledNoZenLocalFallback",
                 f"-Output={self.request['metadataOptions']}", f"-abslog={self.root / 'MetadataExport.log'}",

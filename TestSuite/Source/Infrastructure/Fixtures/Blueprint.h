@@ -19,6 +19,7 @@ struct FBlueprintFixture
 	FString Signature;
 	bool Open(FAutomationTestBase& T, bool Child = false)
 	{
+		F.World.Get().InitializeActorsForPlay(FURL());
 		if (!F.Open(T))
 			return false;
 		auto* Class = LoadClass<AModTestBlueprintBase>(
