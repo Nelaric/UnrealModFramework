@@ -709,7 +709,7 @@ bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, FPreparatio
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::Combine(StorageDirectory(true), TEXT("ModCache")));
-	if (!Files.CreateDirectoryTree(*Root) || IsLink(Files, Root))
+	if (!Files.CreateDirectoryTree(*Root) || !Files.DirectoryExists(*Root) || IsLink(Files, Root))
 	{
 		return Fail(Result, ELoadError::CacheFailure, TEXT("The mod cache root could not be prepared."));
 	}
