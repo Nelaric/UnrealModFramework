@@ -10,8 +10,10 @@ class UeCommands
 {
 public:
 	static int PrepareMetadata(const CommandArguments& Command);
+	static int ProcessNativeBuildMetadata(const CommandArguments& Command);
 	static int ValidateMetadata(const CommandArguments& Command);
 	static int BuildTarget(const CommandArguments& Command);
+	static int RewriteNativeCompileActions(const CommandArguments& Command);
 	static int ExportUeActions(const CommandArguments& Command);
 	static int ExecuteUeActions(const CommandArguments& Command);
 	static int RefreshWatches(const CommandArguments& Command);

@@ -472,6 +472,50 @@ fs::path UeHookBuild::MetadataInputs(const UeHookTarget& Target)
 	       "Intermediate/ModTools/ModHeaderTool/HostTargets" / TargetVariant(Target) / "Metadata";
 }
 
+void UeHookBuild::RewriteNativeCompileActions(const fs::path& Actions)
+{
+	auto Graph = ContextDocument::ReadJson(Actions);
+	ContextDocument::RequireFormat(Graph, "UnrealBuildTool.CompileActions");
+	const auto& Context = Graph.at("Target");
+	UeHookTarget Target;
+	Target.Project = Path::PathFromUtf8(ContextDocument::Text(Context, "Project"));
+	Target.Target = ContextDocument::Text(Context, "Name");
+	Target.Platform = ContextDocument::Text(Context, "Platform");
+	Target.Configuration = ContextDocument::Text(Context, "Configuration");
+	Target.Architecture = ContextDocument::Text(Context, "Architecture");
+	const auto Project = fs::canonical(Path::FileSystemPath(Target.Project));
+	const auto ModTools = Project.parent_path() / "Intermediate/ModTools";
+	const auto Variant = TargetVariant(Target);
+	const auto Generated = ModTools / "ModHeaderTool/Generated" / Variant;
+	const auto Name = Path::PathToUtf8(Project.stem());
+	if (!fs::is_regular_file(Path::FileSystemPath(Generated / "Diagnostics/HookSources.json")))
+	{
+		return;
+	}
+	const auto Sources = ReadHookSources(Generated, Name, Target);
+	if (Sources.Sources.empty())
+	{
+		return;
+	}
+	const auto Responses = ModTools / "HookBuild" / Variant / "NativeResponses";
+	const BuildLock Lock(Responses);
+	fs::create_directories(Path::FileSystemPath(Responses));
+	const auto Objects = UeHookActions::ReplaceCompileSources(Graph.at("Actions"), Sources.Sources, Responses);
+	for (const auto& Source : Sources.Sources)
+	{
+		if (!Objects.contains(Source.first))
+		{
+			throw std::runtime_error(Path::PathToUtf8(Source.first) +
+			                         ": automatic Hook requires a native compile action for this source.");
+		}
+	}
+	if (ReadHookSources(Generated, Name, Target) != Sources)
+	{
+		throw std::runtime_error("Automatic Hook inputs changed while UBT prepared its compile actions.");
+	}
+	File::WriteFileAtomically(Actions, Graph.dump(2) + '\n');
+}
+
 void UeHookBuild::ExportGameActions(const UeHookTarget& Target, const fs::path& Actions, bool bPrepare)
 {
 	UbtTarget Ubt(Target);

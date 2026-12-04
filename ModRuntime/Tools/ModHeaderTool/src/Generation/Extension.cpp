@@ -22,6 +22,12 @@ std::string Extension::CppHelperName() const
 	return Symbol;
 }
 
+bool Extension::UsesNativeCall() const
+{
+	return !HookReturn.empty() &&
+	       (HookArguments.size() != 1 || HookArguments.front() != HookReturn || !IsExtensionScalar(HookReturn));
+}
+
 nlohmann::json Extension::Describe() const
 {
 	nlohmann::json Record{{"id", Id},
@@ -38,7 +44,13 @@ nlohmann::json Extension::Describe() const
 	                      {"operations", Operations},
 	                      {"inputType", Scalar},
 	                      {"resultType", bHook ? Scalar : "void"}};
-	if (!PayloadKind.empty())
+	if (UsesNativeCall())
+	{
+		Record["inputType"] = "NativeCall";
+		Record["resultType"] = "NativeCall";
+		Record["payload"] = {{"kind", "NativeCall"}, {"arguments", HookArguments}, {"result", HookReturn}};
+	}
+	else if (!PayloadKind.empty())
 	{
 		Record["payload"] = {{"kind", PayloadKind},
 		                     {"type", PayloadPath.empty() ? PayloadCpp : PayloadPath},

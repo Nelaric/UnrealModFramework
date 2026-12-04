@@ -196,7 +196,61 @@ bool BindProjected(GenerationModel& Model, ClangLibrary& Clang, CXCursor Member,
 	return true;
 }
 
-void BindHook(GenerationModel& Model, ClangLibrary& Clang, const Source& Source, CXCursor Member, Extension& Entry)
+std::string_view HookScalar(ClangLibrary& Clang, CXType Type)
+{
+	Type = Clang.clang_getCanonicalType(Type);
+	switch (Type.kind)
+	{
+	case CXType_Bool:
+		return "bool";
+	case CXType_Char_S:
+	case CXType_SChar:
+		return "int8";
+	case CXType_Char_U:
+	case CXType_UChar:
+		return "uint8";
+	case CXType_Short:
+		return "int16";
+	case CXType_UShort:
+		return "uint16";
+	case CXType_Int:
+		return "int32";
+	case CXType_UInt:
+		return "uint32";
+	case CXType_Long:
+		return Clang.clang_Type_getSizeOf(Type) == 8 ? "int64" : "int32";
+	case CXType_ULong:
+		return Clang.clang_Type_getSizeOf(Type) == 8 ? "uint64" : "uint32";
+	case CXType_LongLong:
+		return "int64";
+	case CXType_ULongLong:
+		return "uint64";
+	case CXType_Float:
+		return "float";
+	case CXType_Double:
+		return "double";
+	default:
+		return {};
+	}
+}
+
+[[noreturn]] void FailHookAt(const ExportMacro& Macro, ClangLibrary& Clang, CXCursor Cursor, const std::string& Reason)
+{
+	CXFile File = nullptr;
+	unsigned Line = 0, Column = 0;
+	Clang.clang_getExpansionLocation(Clang.clang_getCursorLocation(Cursor), &File, &Line, &Column, nullptr);
+	if (File && Line && Column)
+	{
+		auto Location = Macro;
+		Location.File = Path::PathFromUtf8(Clang.String(Clang.clang_getFileName(File)));
+		Location.Line = Line;
+		Location.Column = Column;
+		CursorSource::Fail(Location, Reason);
+	}
+	CursorSource::Fail(Macro, Reason);
+}
+
+void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extension& Entry)
 {
 	const auto& Macro = Entry.Macro;
 	if (Member.kind != CXCursor_CXXMethod)
@@ -206,22 +260,53 @@ void BindHook(GenerationModel& Model, ClangLibrary& Clang, const Source& Source,
 	const auto Start =
 	    CursorSource::ReadLocation(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Member)));
 	DeclarationBinding::CheckGap(Macro, Source, Start.Offset);
-	API Signature;
-	Signature.Macro = Macro;
-	Signature.Module = Entry.Module;
+	const auto Qualified = Entry.Owner + "::" + Entry.Name;
+	if (Clang.clang_CXXMethod_isConst(Member))
+	{
+		FailHookAt(Macro, Clang, Member, "automatic Hook '" + Qualified + "' requires a non-const method.");
+	}
+	if (Clang.clang_CXXMethod_isStatic(Member))
+	{
+		FailHookAt(Macro, Clang, Member, "static method '" + Qualified + "' has no World source object for the Hook.");
+	}
+	if (Clang.clang_Cursor_isVariadic(Member))
+	{
+		FailHookAt(Macro, Clang, Member,
+		           "the variadic arguments of '" + Qualified + "' cannot be encoded by the Hook SDK.");
+	}
 	if (Clang.clang_isCursorDefinition(Member))
 	{
-		CursorSource::Fail(Macro, "automatic Hooks require an out-of-line scalar member declaration.");
+		FailHookAt(Macro, Clang, Member, "automatic Hook '" + Qualified + "' requires a source-file definition.");
 	}
-	DeclarationBinding::BindSignature(Model, Clang, Member, Signature);
-	if (Signature.Parameters.size() != 1 || !IsExtensionScalar(Signature.Return.Public) ||
-	    Signature.Parameters[0].Type.Public != Signature.Return.Public || Signature.bConst)
+	const auto Return = Clang.clang_getCursorResultType(Member);
+	Entry.HookReturn = Clang.clang_getCanonicalType(Return).kind == CXType_Void ? "void" : HookScalar(Clang, Return);
+	if (Entry.HookReturn.empty())
 	{
-		CursorSource::Fail(Macro, "this Hook backend requires one scalar input and a result of the same type.");
+		FailHookAt(Macro, Clang, Member,
+		           "return type '" + Clang.String(Clang.clang_getTypeSpelling(Return)) + "' of '" + Qualified +
+		               "' cannot be encoded by the Hook SDK.");
 	}
-	Entry.Scalar = Signature.Return.Public;
-	Entry.SourceSignature = std::move(Signature.SourceSignature);
-	Entry.DefinitionUsr = std::move(Signature.DeclarationUsr);
+	for (int Index = 0; Index < Clang.clang_Cursor_getNumArguments(Member); ++Index)
+	{
+		const auto Parameter = Clang.clang_Cursor_getArgument(Member, Index);
+		const auto Type = Clang.clang_getCursorType(Parameter);
+		const auto Scalar = HookScalar(Clang, Type);
+		if (Scalar.empty())
+		{
+			const auto Name = Clang.String(Clang.clang_getCursorSpelling(Parameter));
+			const auto Label = std::to_string(Index + 1) + (Name.empty() ? "" : " ('" + Name + "')");
+			FailHookAt(Macro, Clang, Parameter,
+			           "parameter " + Label + " of '" + Qualified + "' has type '" +
+			               Clang.String(Clang.clang_getTypeSpelling(Type)) +
+			               "', which cannot be encoded by the Hook SDK.");
+		}
+		Entry.HookArguments.emplace_back(Scalar);
+	}
+	Entry.Scalar = Entry.HookReturn;
+	Entry.SourceSignature =
+	    Qualified + " : " +
+	    Clang.String(Clang.clang_getTypeSpelling(Clang.clang_getCanonicalType(Clang.clang_getCursorType(Member))));
+	Entry.DefinitionUsr = Clang.String(Clang.clang_getCursorUSR(Member));
 	if (Entry.DefinitionUsr.empty())
 	{
 		CursorSource::Fail(Macro, "cannot identify the automatic Hook's C++ declaration.");
@@ -348,7 +433,7 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
 	Entry.Macro = std::move(Macro);
 	if (Entry.bHook)
 	{
-		BindHook(Model, Clang, Source, Member, Entry);
+		BindHook(Clang, Source, Member, Entry);
 		if (!Entry.bPre && !Entry.bOn && !Entry.bPost)
 		{
 			return;

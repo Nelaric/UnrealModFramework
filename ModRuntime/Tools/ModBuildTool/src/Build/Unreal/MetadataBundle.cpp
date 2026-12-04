@@ -12,6 +12,7 @@
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/OwnedStage.h"
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
+#include "ModBuildTool/src/Build/Unreal/UeHostRules.h"
 #include "ModBuildTool/src/Build/Unreal/UeInvocation.h"
 
 #include "ModExportMetadataSchema.h"
@@ -748,9 +749,11 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 	const auto DescribeBootstrap = [&]
 	{
 		const auto Receipt = UeInvocation::Receipt(Files.Project, Producer);
-		if (ContextDocument::ReadJson(Receipt).at("TargetType") != "Editor")
+		const auto Record = ContextDocument::ReadJson(Receipt);
+		if (Record.at("TargetType") != "Editor" ||
+		    Path::ResolvePath(Receipt.parent_path(), ContextDocument::Text(Record, "Project")) != Files.Project)
 		{
-			throw std::runtime_error("Metadata bootstrap did not build an Editor target.");
+			throw std::runtime_error("Metadata bootstrap requires the UBT Editor receipt for the selected project.");
 		}
 		return Json{{"target", Identity(Producer)},
 		            {"project", Path::PathToUtf8(Files.Project)},
@@ -772,12 +775,18 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 			return false;
 		}
 	};
-	if (!BootstrapReady())
+	if (Phase == EPhase::Export)
 	{
-		if (Phase == EPhase::Export)
+		// The caller already built the Editor with UBT.
+		const auto NativeReceipt = DescribeBootstrap();
+		if (fs::is_regular_file(Path::FileSystemPath(BootstrapPath)) &&
+		    ContextDocument::ReadJson(BootstrapPath) != NativeReceipt)
 		{
-			throw std::runtime_error("Editor bootstrap is missing or stale. Run prepare-editor-bootstrap first.");
+			throw std::runtime_error("The recorded Editor bootstrap is stale. Rebuild the Editor before exporting.");
 		}
+	}
+	else if (!BootstrapReady())
+	{
 		UeHookBuild::Run(Producer);
 		WriteChanged(BootstrapPath, DescribeBootstrap().dump(2) + '\n');
 	}
@@ -844,6 +853,64 @@ void MetadataBundle::ImportEditorExports(const UeHookTarget& Producer, const fs:
 	WriteBundle(Producer, Files, Producer.Metadata, Types, Before.at("sources"), Before.at("assets"),
 	            ContextDocument::ReadJson(Directory / "MetadataOptions.json"),
 	            ContextDocument::ReadJson(Directory / "BlueprintExports.json"));
+}
+
+Json MetadataBundle::ProcessNativeBuild(const Json& Request)
+{
+	ContextDocument::RequireFormat(Request, "UMF.NativeBuildMetadata");
+	const auto Project =
+	    fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(ContextDocument::Text(Request, "project"))));
+	const auto Engine = UeInvocation::EngineDirectory(Path::PathFromUtf8(ContextDocument::Text(Request, "engine")));
+	const auto ReadTarget = [&](const char* Key)
+	{
+		const auto& Value = Request.at(Key);
+		UeHookTarget Target;
+		Target.Engine = Engine;
+		Target.Project = Project;
+		Target.Target = ContextDocument::Text(Value, "name");
+		Target.Platform = ContextDocument::Text(Value, "platform");
+		Target.Architecture = ContextDocument::Text(Value, "architecture");
+		Target.Configuration = ContextDocument::Text(Value, "configuration");
+		Target.bLocalMetadata = true;
+		(void)UeHookBuild::MetadataInputs(Target);
+		return Target;
+	};
+	const auto Phase = ContextDocument::Text(Request, "phase");
+	if (Phase == "discover")
+	{
+		return {{"hasExports", UeHostRules::RequiresManagedBuild(Project)}};
+	}
+	auto Target = ReadTarget("target");
+	auto Editor = ReadTarget("editor");
+	Editor.Metadata = Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target / Editor.Platform /
+	                  Editor.Architecture;
+	Target.Metadata = Editor.Metadata;
+	const auto Destination = UeHookBuild::MetadataInputs(Target);
+	if (Phase == "reuse")
+	{
+		try
+		{
+			Consume(Target, Destination);
+			return {{"ready", true}};
+		}
+		catch (const std::exception& Error)
+		{
+			std::cerr << "UMF: native build is refreshing metadata: " << Error.what() << '\n';
+			return {{"ready", false}};
+		}
+	}
+	const auto Snapshot = Path::PathFromUtf8(ContextDocument::Text(Request, "snapshot"));
+	if (Phase == "capture")
+	{
+		return EditorInputs(Editor, Snapshot / "ExportScope.json");
+	}
+	if (Phase == "import")
+	{
+		ImportEditorExports(Editor, Snapshot, Request.at("types"), Request.at("before"));
+		Consume(Target, Destination);
+		return {{"ready", true}};
+	}
+	throw std::runtime_error("Unknown native build metadata phase: " + Phase);
 }
 
 void MetadataBundle::Validate(const UeHookTarget& Target)

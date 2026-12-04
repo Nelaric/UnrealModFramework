@@ -34,13 +34,14 @@ struct SourcePosition
 {
 	CXFile File = nullptr;
 	unsigned Line = 0;
+	unsigned Column = 0;
 	unsigned Offset = 0;
 };
 
 SourcePosition SourceLocation(const Clang& Clang, CXSourceLocation Location)
 {
 	SourcePosition Position;
-	Clang.clang_getSpellingLocation(Location, &Position.File, &Position.Line, nullptr, &Position.Offset);
+	Clang.clang_getSpellingLocation(Location, &Position.File, &Position.Line, &Position.Column, &Position.Offset);
 	return Position;
 }
 
@@ -136,28 +137,18 @@ struct SourceEdits
 	void WrapDefinition(CXCursor Cursor, const std::string& Dispatcher)
 	{
 		const auto Name = Compiler.String(Compiler.clang_getCursorSpelling(Cursor));
-		const auto Fail = [&]
+		const auto Fail = [&](CXCursor Where, std::string_view Reason)
 		{
-			throw std::runtime_error(Path::PathToUtf8(Source) + ": automatic Hook '" + Name +
-			                         "' requires a named scalar parameter and a directly written function body.");
+			const auto Location = SourceLocation(Compiler, Compiler.clang_getCursorLocation(Where));
+			throw std::runtime_error(Path::PathToUtf8(Source) + "(" + std::to_string(Location.Line) + "," +
+			                         std::to_string(Location.Column) + "): error: MOD_EXPORT_HOOK: " + Name + ": " +
+			                         std::string(Reason));
 		};
-		if (Compiler.clang_Cursor_getNumArguments(Cursor) != 1)
-		{
-			Fail();
-		}
-		const auto Parameter = Compiler.clang_Cursor_getArgument(Cursor, 0);
-		const auto ParameterName = Compiler.String(Compiler.clang_getCursorSpelling(Parameter));
-		const auto ParameterAt = SourceLocation(Compiler, Compiler.clang_getCursorLocation(Parameter));
-		if (ParameterName.empty() || !IsMainFile(ParameterAt.File) ||
-		    Bytes.substr(ParameterAt.Offset, ParameterName.size()) != ParameterName)
-		{
-			Fail();
-		}
 		const auto Nodes = Children(Compiler, Cursor);
 		const auto Body = std::ranges::find(Nodes, CXCursor_CompoundStmt, &CXCursor::kind);
 		if (Body == Nodes.end())
 		{
-			Fail();
+			Fail(Cursor, "expected a directly written function body.");
 		}
 		const auto Range = Compiler.clang_getCursorExtent(*Body);
 		const auto Begin = SourceLocation(Compiler, Compiler.clang_getRangeStart(Range));
@@ -165,24 +156,73 @@ struct SourceEdits
 		if (!IsMainFile(Begin.File) || !IsMainFile(End.File) || End.Offset > Bytes.size() ||
 		    Begin.Offset >= End.Offset || Bytes[Begin.Offset] != '{' || Bytes[End.Offset - 1] != '}')
 		{
-			Fail();
+			Fail(Cursor, "the function body must be written directly in its source file.");
+		}
+		const auto TypeSpelling = [&](CXType Type)
+		{ return Compiler.String(Compiler.clang_getTypeSpelling(Compiler.clang_getCanonicalType(Type))); };
+		std::string Inputs = "*this";
+		std::string Parameters;
+		const int Count = Compiler.clang_Cursor_getNumArguments(Cursor);
+		std::set<std::string> Names;
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			Names.insert(
+			    Compiler.String(Compiler.clang_getCursorSpelling(Compiler.clang_Cursor_getArgument(Cursor, Index))));
+		}
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			const auto Parameter = Compiler.clang_Cursor_getArgument(Cursor, Index);
+			const auto ParameterName = Compiler.String(Compiler.clang_getCursorSpelling(Parameter));
+			const auto Type = TypeSpelling(Compiler.clang_getCursorType(Parameter));
+			auto InputName = ParameterName;
+			if (ParameterName.empty())
+			{
+				InputName = "UmfHookArgument" + std::to_string(Index);
+				while (!Names.insert(InputName).second)
+				{
+					InputName += '_';
+				}
+				const auto ParameterRange = Compiler.clang_getCursorExtent(Parameter);
+				const auto ParameterStart = SourceLocation(Compiler, Compiler.clang_getRangeStart(ParameterRange));
+				const auto ParameterEnd = SourceLocation(Compiler, Compiler.clang_getRangeEnd(ParameterRange));
+				if (!IsMainFile(ParameterStart.File) || !IsMainFile(ParameterEnd.File) ||
+				    ParameterStart.Offset >= ParameterEnd.Offset || ParameterEnd.Offset > Begin.Offset)
+				{
+					Fail(Parameter, "the unnamed parameter must be declared directly in this definition.");
+				}
+				const auto ParameterText =
+				    Bytes.substr(ParameterStart.Offset, ParameterEnd.Offset - ParameterStart.Offset);
+				const auto Default = ParameterText.find('=');
+				const auto InsertAt =
+				    Default == ParameterText.npos ? ParameterEnd.Offset : ParameterStart.Offset + Default;
+				Edits.push_back({InsertAt, InsertAt, " " + InputName + " "});
+			}
+			Inputs += ", " + InputName;
+			if (!Parameters.empty())
+			{
+				Parameters += ", ";
+			}
+			Parameters += Type;
+			if (!ParameterName.empty())
+			{
+				Parameters += " " + ParameterName;
+			}
 		}
 		if (bValidateOnly)
 		{
 			return;
 		}
-		const auto TypeSpelling = [&](CXType Type)
-		{ return Compiler.String(Compiler.clang_getTypeSpelling(Compiler.clang_getCanonicalType(Type))); };
 		const auto PathText = Json(Path::PathToUtf8(Source)).dump();
-		const auto InputName = ParameterName + "_UMFHookInput";
-		Edits.push_back({ParameterAt.Offset, ParameterAt.Offset + ParameterName.size(), InputName});
 		Edits.push_back({Begin.Offset, End.Offset,
-		                 "{\n    return " + Dispatcher + "(*this, " + InputName + ", [this](" +
-		                     TypeSpelling(Compiler.clang_getCursorType(Parameter)) + " " + ParameterName + ") -> " +
+		                 "{\n#if defined(PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS)\n"
+		                 "PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS\n#endif\n    return " +
+		                     Dispatcher + "(" + Inputs + ", [&](" + Parameters + ") -> " +
 		                     TypeSpelling(Compiler.clang_getCursorResultType(Cursor)) + "\n#line " +
 		                     std::to_string(Begin.Line) + " " + PathText + "\n" +
 		                     std::string(Bytes.substr(Begin.Offset, End.Offset - Begin.Offset)) +
-		                     "\n    );\n}\n#line " + std::to_string(End.Line) + " " + PathText + "\n"});
+		                     "\n    );\n#if defined(PRAGMA_ENABLE_SHADOW_VARIABLE_WARNINGS)\n"
+		                     "PRAGMA_ENABLE_SHADOW_VARIABLE_WARNINGS\n#endif\n}\n#line " +
+		                     std::to_string(End.Line) + " " + PathText + "\n"});
 	}
 };
 } // namespace

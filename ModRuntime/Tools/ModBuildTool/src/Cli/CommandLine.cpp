@@ -140,6 +140,8 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"execute-ue-actions",
 	     {"--engine", "--project", "--target", "--platform", "--configuration", "--architecture", "--actions"},
 	     UeCommands::ExecuteUeActions},
+	    {"rewrite-ue-compile-actions", {"--actions"}, UeCommands::RewriteNativeCompileActions},
+	    {"process-native-ue-metadata", {"--request"}, UeCommands::ProcessNativeBuildMetadata},
 	    {"build-ue-target",
 	     {"--engine", "--project", "--target", "--platform", "--configuration", "--architecture", "--mode", "--commit",
 	      "--engine-commit", "--metadata"},

@@ -1,0 +1,51 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+using System;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+
+[assembly: AssemblyMetadata("UnrealBuildTool.CompileActionModifier", "Mod.Uht.NativeCompileActions")]
+
+namespace Mod.Uht;
+
+/// <summary>Supplies generated C++ Hook sources to the current UBT action graph.</summary>
+public static class NativeCompileActions
+{
+	/// <summary>Rewrites the compile actions described by UBT.</summary>
+	public static void Rewrite(string request, ILogger logger)
+	{
+		using JsonDocument graph = JsonDocument.Parse(File.ReadAllBytes(request));
+		JsonElement target = graph.RootElement.GetProperty("Target");
+		string project = target.GetProperty("Project").GetString()!;
+		string root = Path.GetDirectoryName(project)!;
+		if (NativeBuildAnalysis.IsMbtBuild(project) || NativeBuildAnalysis.DefersExports)
+		{
+			return;
+		}
+		string hooks = Path.Combine(
+			root,
+			"Intermediate", "ModTools", "ModHeaderTool", "Generated",
+			target.GetProperty("Name").GetString()!,
+			target.GetProperty("Platform").GetString()!,
+			target.GetProperty("Configuration").GetString()!,
+			target.GetProperty("Architecture").GetString()!,
+			"Diagnostics", "HookSources.json"
+		);
+		if (!File.Exists(hooks))
+		{
+			return;
+		}
+		MhtProcess.Run(logger, FindTool(root), new[] { "rewrite-ue-compile-actions", "--actions", request },
+			root, 600, "ModRuntime Hook compile inputs");
+	}
+
+	internal static string FindTool(string projectRoot)
+	{
+		string assembly = Path.GetDirectoryName(typeof(NativeCompileActions).Assembly.Location)!;
+		string plugin = ModRuntimeExporter.FindPluginRoot(assembly);
+		string tool = Environment.GetEnvironmentVariable("UMF_MBT_EXECUTABLE")
+			?? ModRuntimeExporter.LocalExecutable(plugin, "ModBuildTool");
+		return Path.GetFullPath(tool, projectRoot);
+	}
+}

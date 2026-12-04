@@ -78,8 +78,19 @@ FPayload FPayload::FromObject(const UObject* Value)
 	return Payload;
 }
 
+FPayload FPayload::FromNativeCall(TArray<uint8> Value)
+{
+	FPayload Payload;
+	Payload.NativeCall = MoveTemp(Value);
+	return Payload;
+}
+
 bool FPayloadType::Prepare()
 {
+	if (NativeCallSize != 0)
+	{
+		return NativeCallSize > 0 && !IsStruct() && !IsObject();
+	}
 	if (IsStruct())
 	{
 		auto* Type = Cast<UScriptStruct>(Struct.TryLoad());
@@ -109,6 +120,10 @@ bool FPayloadType::Prepare()
 
 bool FPayloadType::Matches(const FPayload& Value, const UWorld* World) const
 {
+	if (NativeCallSize > 0)
+	{
+		return Value.GetNativeCall().Num() == NativeCallSize;
+	}
 	if (IsStruct())
 	{
 		return Value.GetStruct().IsValid() &&

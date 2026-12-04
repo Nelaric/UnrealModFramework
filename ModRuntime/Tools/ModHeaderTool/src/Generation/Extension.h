@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Mod::HeaderTool
 {
@@ -56,12 +57,15 @@ struct Extension
 	std::string OutputRole;
 	std::string SourceSignature;
 	std::string DefinitionUsr;
+	std::string HookReturn;
+	std::vector<std::string> HookArguments;
 	std::string Header;
 	std::string Location;
 	ExportMacro Macro;
 	ExtensionHostMember HostMember;
 
 	std::string BlueprintPayloadType() const;
+	bool UsesNativeCall() const;
 	std::string CppHelperName() const;
 	nlohmann::json Describe() const;
 	std::string Signature() const;

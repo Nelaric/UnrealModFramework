@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ExtensionWriter.h"
 
+#include "Common/NativeHookLayout.h"
 #include "Common/ValueLayout.h"
 
 #include "ModHeaderTool/src/Generation/Artifacts/GeneratedSource.h"
@@ -51,6 +52,41 @@ void WriteAutomaticDispatch(const Extension& Entry, std::ostringstream& Header)
 	       << "        }\n        return Result.Value;\n    }\n";
 }
 
+void WriteNativeCallDispatch(const Extension& Entry, std::ostringstream& Header)
+{
+	std::string Types, Parameters, Values;
+	for (std::size_t Index = 0; Index < Entry.HookArguments.size(); ++Index)
+	{
+		const auto& Type = Entry.HookArguments[Index];
+		const auto Value = "Arg" + std::to_string(Index);
+		if (!Types.empty())
+		{
+			Types += ", ";
+		}
+		Types += Type;
+		Parameters += Type + " " + Value + ", ";
+		Values += ", " + Value;
+	}
+	Header << "    using FNativeHook = Mod::Extension::TNativeHook<" << Entry.HookReturn;
+	if (!Types.empty())
+	{
+		Header << ", " << Types;
+	}
+	Header << ">;\n    static " << Entry.HookReturn << " Dispatch(UObject& Source, " << Parameters << "TFunctionRef<"
+	       << Entry.HookReturn << "(" << Types << ")> Original)\n"
+	       << "    {\n        return FNativeHook::Dispatch(Source, Id(), Original" << Values << ");\n    }\n";
+}
+
+std::size_t NativeCallSize(const Extension& Entry)
+{
+	std::size_t Size = Entry.HookReturn == "void" ? 1 : Mod::Tools::FindNativeHookScalar(Entry.HookReturn)->Size;
+	for (const auto& Argument : Entry.HookArguments)
+	{
+		Size += Mod::Tools::FindNativeHookScalar(Argument)->Size;
+	}
+	return Size;
+}
+
 void WriteWireFields(const std::vector<Mod::Tools::ValueField>& Fields, std::ostringstream& Out, unsigned Depth)
 {
 	const std::string Indent((Depth + 1) * 4, ' ');
@@ -92,7 +128,25 @@ void WriteNativeExtensions(const GenerationModel& Model, std::map<std::string, s
 		}
 		Header << "#define " << Symbol << "_ID \"" << Id << "\"\n"
 		       << "#define " << Symbol << "_SIGNATURE \"" << Entry.Signature() << "\"\n";
-		if (Entry.PayloadKind == "Struct")
+		if (Entry.UsesNativeCall())
+		{
+			Header << "typedef struct " << Symbol << "_Value\n{\n";
+			for (std::size_t Index = 0; Index < Entry.HookArguments.size(); ++Index)
+			{
+				Header << "    " << Mod::Tools::FindNativeHookScalar(Entry.HookArguments[Index])->CType << " Arg"
+				       << Index << ";\n";
+			}
+			if (Entry.HookReturn == "void")
+			{
+				Header << "    uint8_t Reserved;\n";
+			}
+			else
+			{
+				Header << "    " << Mod::Tools::FindNativeHookScalar(Entry.HookReturn)->CType << " Result;\n";
+			}
+			Header << "} " << Symbol << "_Value;\n\n";
+		}
+		else if (Entry.PayloadKind == "Struct")
 		{
 			Header << "typedef struct " << Symbol << "_Value\n{\n";
 			WriteWireFields(Mod::Tools::ValueLayout::Parse(Entry.PayloadLayout), Header, 0);
@@ -143,7 +197,9 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 			            << "    Entry.Signature = " << GeneratedSource::Wide(Entry.Signature()) << ";\n"
 			            << "    Entry.Kind = Mod::Extension::EKind::" << (Entry.bHook ? "Hook" : "Event") << ";\n"
 			            << "    Entry.Scalar = Mod::Extension::ScalarType<"
-			            << (Entry.PayloadKind.empty() ? Entry.Scalar : "Mod::Extension::FPayload") << ">();\n"
+			            << (Entry.PayloadKind.empty() && !Entry.UsesNativeCall() ? Entry.Scalar
+			                                                                     : "Mod::Extension::FPayload")
+			            << ">();\n"
 			            << "    Entry.bQueued = " << (Entry.bQueued ? "true" : "false") << ";\n"
 			            << "    Entry.bImmediateUnsubscribe = " << (Entry.bImmediateUnsubscribe ? "true" : "false")
 			            << ";\n"
@@ -154,6 +210,10 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 			            << "    Entry.Operations = static_cast<Mod::Extension::EOperation>("
 			            << unsigned(Entry.Operations) << ");\n    Entry.Permission = " << Name(Entry.Permission)
 			            << ";\n    Entry.PublishPermission = " << Name(Entry.PublishPermission) << ";\n";
+			if (Entry.UsesNativeCall())
+			{
+				Definitions << "    Entry.Payload.NativeCallSize = " << NativeCallSize(Entry) << ";\n";
+			}
 			if (!Entry.DispatchId.empty())
 			{
 				Definitions << "    Entry.DispatchId = " << Name(Entry.DispatchId) << ";\n    }\n";
@@ -224,7 +284,8 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 				       << "    static const TCHAR* Signature() { return " << GeneratedSource::Wide(Entry.Signature())
 				       << "; }\n"
 				       << "    using FValue = "
-				       << (Entry.PayloadKind == "Struct"   ? Entry.PayloadCpp
+				       << (Entry.UsesNativeCall()          ? "Mod::Extension::FPayload"
+				           : Entry.PayloadKind == "Struct" ? Entry.PayloadCpp
 				           : Entry.PayloadKind == "Object" ? "const " + Entry.PayloadCpp + "*"
 				                                           : Entry.Scalar)
 				       << ";\n"
@@ -266,10 +327,18 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 				}
 				if (!Entry.DefinitionUsr.empty())
 				{
-					Includes.insert("CoreGlobals.h");
-					Includes.insert("Logging/LogMacros.h");
-					Includes.insert("Math/UnrealMathUtility.h");
-					WriteAutomaticDispatch(Entry, Header);
+					if (Entry.UsesNativeCall())
+					{
+						Includes.insert("ModNativeHook.h");
+						WriteNativeCallDispatch(Entry, Header);
+					}
+					else
+					{
+						Includes.insert("CoreGlobals.h");
+						Includes.insert("Logging/LogMacros.h");
+						Includes.insert("Math/UnrealMathUtility.h");
+						WriteAutomaticDispatch(Entry, Header);
+					}
 				}
 				Header << "};\n\n";
 				if (!Entry.HostMember.Endpoint.empty())
