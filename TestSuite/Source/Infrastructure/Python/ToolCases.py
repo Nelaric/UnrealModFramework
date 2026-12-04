@@ -166,8 +166,9 @@ def source_timing():
 
 def measure_build(ctx):
     project = ctx.stage_host(ctx.run_dir / "IncrementalHost")
+    metadata = ctx.import_game_metadata(project)
     log = f"-Log={ctx.run_dir / 'incremental-build.ubt.log'}"
-    output_of(ctx.ubt(project, log), "Build isolated incremental benchmark host")
+    output_of(ctx.ubt(project, log, metadata=metadata), "Build isolated incremental benchmark host")
     out = project.parent / "Intermediate/ModTools/ModHeaderTool/Generated" / ctx.variant
     manifest = read_json(out / "TestSuite.generated-artifacts.json")
     _, receipt = ctx.target_receipt(project.parent)
@@ -188,7 +189,7 @@ def measure_build(ctx):
     try:
         for i in range(4):
             start = time.perf_counter()
-            output_of(ctx.ubt(project, log), "Repeat identical native UBT build")
+            output_of(ctx.ubt(project, log, metadata=metadata), "Repeat identical native UBT build")
             elapsed = time.perf_counter() - start
             current = evidence()
             changed = [p for p in before if before[p] != current[p]]

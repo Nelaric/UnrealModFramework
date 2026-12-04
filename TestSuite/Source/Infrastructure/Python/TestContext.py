@@ -39,10 +39,11 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def run(command, cwd=None):
+def run(command, cwd=None, *, env=None):
     return subprocess.run(
         command,
         cwd=cwd,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -162,8 +163,49 @@ class TestContext:
                     arguments.append(f"-{flag}={value}")
         return [dotnet, ubt, *arguments, *options]
 
-    def ubt(self, project, *options):
-        return run(self.ubt_command(project, *options), cwd=self.engine() / "Source")
+    def ubt(self, project, *options, metadata=None):
+        env = None if metadata is None else {**os.environ, "UMF_METADATA_INPUTS": str(metadata)}
+        return run(self.ubt_command(project, *options), cwd=self.engine() / "Source", env=env)
+
+    def import_game_metadata(self, project):
+        workspace = os.environ.get("UMF_TEST_GAME_WORKSPACE")
+        if self.target_type != "Game" or not workspace:
+            return None
+        workspace = Path(workspace).resolve(strict=True)
+        handoff = read_json(workspace.parent / "game-host.json")
+        require(
+            Path(handoff["workspace"]).resolve(strict=True) == workspace == self.run_dir,
+            "The Editor metadata handoff belongs to a different Game workspace.",
+        )
+        output_of(
+            run(
+                [
+                    self.tool("ModBuildTool"),
+                    "import-ue-metadata",
+                    "--project",
+                    project,
+                    "--engine",
+                    self.engine(),
+                    "--target",
+                    self.target,
+                    "--platform",
+                    self.platform,
+                    "--configuration",
+                    self.configuration,
+                    "--architecture",
+                    self.architecture,
+                    "--metadata",
+                    handoff["metadata"],
+                    "--commit",
+                    handoff["commit"],
+                    "--engine-commit",
+                    handoff["engineCommit"],
+                ],
+                cwd=project.parent,
+            ),
+            "Import verified Editor metadata into the incremental Game fixture",
+        )
+        return project.parent / "Intermediate/ModTools/ModHeaderTool/HostTargets" / self.variant / "Metadata"
 
     def stage_exports(self, destination):
         source = self.root / "Source/Common"
