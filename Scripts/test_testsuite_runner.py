@@ -71,37 +71,37 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(json.loads(counts.read_text()),
                              {"total": 3, "passed": 1, "failed": 0, "not_run": 2, "cancelled": 0})
 
-    def test_only_declared_unavailable_inputs_cancel_their_dependent_cases(self):
+    def test_explicit_cancellation_and_missing_required_inputs_are_distinct(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             worker = root / "Source/Infrastructure/Python/Prepare.py"
             worker.parent.mkdir(parents=True)
-            worker.write_text("from Source.Infrastructure.Python.TestContext import TestContext\n"
-                              "TestContext().require_input('Author-Pak', False, 'missing author input')", encoding="utf-8")
             dependent = root / "dependent.py"
             dependent.write_text("from Source.Infrastructure.Python.TestContext import TestContext\n"
-                                 "TestContext().require_stage('Author-Pak')", encoding="utf-8")
+                                 "TestContext().require_stage('PackagedGame')", encoding="utf-8")
             independent = root / "independent.py"
             independent.write_text("print('independent case finished')", encoding="utf-8")
-            report, input_record = root / "counts.json", root / "input-record.json"
-            for reason, status, errors in (("Editor has no published Pak author project.", "Cancelled", 0),
-                                           ("", "Not run", 1)):
+            report = root / "counts.json"
+            for body, message, status, errors in (
+                ("cancel_test('explicit cancellation')", "explicit cancellation", "Cancelled", 0),
+                ("require(False, 'missing required Game Stage')", "missing required Game Stage", "Not run", 1),
+            ):
                 with self.subTest(status=status):
-                    input_record.write_text(json.dumps({"prerequisites": {"Author-Pak": reason}}), encoding="utf-8")
+                    worker.write_text("from Source.Infrastructure.Python.TestContext import cancel_test, require\n" + body,
+                                      encoding="utf-8")
                     output = io.StringIO()
                     with (
-                        patch.dict(os.environ, _UMF_TEST_REPORT=str(report), UMF_TEST_INPUTS=str(input_record),
-                                   PYTHONPATH=str(SUITE)),
+                        patch.dict(os.environ, _UMF_TEST_REPORT=str(report), PYTHONPATH=str(SUITE)),
                         patch.object(sys, "argv", ["RunGameTest.py"]),
                         patch.object(runner, "discover_tests", return_value=[
                             ("First", dependent), ("Second", dependent), ("Independent", independent)]),
                         redirect_stdout(output),
                     ):
                         self.assertEqual(runner.main(root, "Game"), errors)
-                    self.assertEqual(output.getvalue().count("Preparing Author-Pak"), 1)
+                    self.assertEqual(output.getvalue().count("Preparing PackagedGame"), 1)
                     self.assertIn(f"[2/3] Second: {status}", output.getvalue())
                     self.assertIn("[3/3] Independent: Passed", output.getvalue())
-                    self.assertIn(reason or "Editor declared Author-Pak available: missing author input", output.getvalue())
+                    self.assertIn(message, output.getvalue())
                     self.assertEqual(json.loads(report.read_text()),
                                      {"total": 3, "passed": 1, "failed": 0, "not_run": 2 * errors,
                                       "cancelled": 2 * (1 - errors)})
