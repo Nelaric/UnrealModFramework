@@ -6,18 +6,18 @@
 
 namespace Mod::ExportMetadata
 {
-/// Records an explicit source error for the active native invocation.
-EXPORTMETADATA_API void RecordSourceFailure(unsigned int Code) noexcept;
-
 /// Captures the source errors declared by one generated native call.
-class EXPORTMETADATA_API FSourceFailureScope
+class FSourceFailureScope
 {
 public:
-	explicit FSourceFailureScope(std::span<const unsigned int> DeclaredCodes) noexcept;
-	~FSourceFailureScope();
+	EXPORTMETADATA_API explicit FSourceFailureScope(std::span<const unsigned int> DeclaredCodes) noexcept;
+	EXPORTMETADATA_API ~FSourceFailureScope();
 
 	FSourceFailureScope(const FSourceFailureScope&) = delete;
 	FSourceFailureScope& operator=(const FSourceFailureScope&) = delete;
+
+	/// Records an explicit source error for the active native invocation.
+	EXPORTMETADATA_API static void Record(unsigned int Code) noexcept;
 
 	unsigned int GetError() const noexcept
 	{
@@ -25,8 +25,6 @@ public:
 	}
 
 private:
-	friend void RecordSourceFailure(unsigned int Code) noexcept;
-
 	FSourceFailureScope* Previous;
 	std::span<const unsigned int> Codes;
 	unsigned int Error = 0;

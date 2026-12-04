@@ -21,7 +21,7 @@ FSourceFailureScope::~FSourceFailureScope()
 	ActiveFailureScope = Previous;
 }
 
-void RecordSourceFailure(unsigned int Code) noexcept
+void FSourceFailureScope::Record(unsigned int Code) noexcept
 {
 	if (ActiveFailureScope && std::ranges::find(ActiveFailureScope->Codes, Code) != ActiveFailureScope->Codes.end())
 	{

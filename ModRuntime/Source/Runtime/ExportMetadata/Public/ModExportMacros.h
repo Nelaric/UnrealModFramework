@@ -35,7 +35,7 @@ template <typename T> constexpr T SourceFailure(const char*, [[maybe_unused]] un
 #if defined(EXPORTMETADATA_API)
 	if (!std::is_constant_evaluated())
 	{
-		RecordSourceFailure(Code);
+		FSourceFailureScope::Record(Code);
 	}
 #endif
 	return Value;
