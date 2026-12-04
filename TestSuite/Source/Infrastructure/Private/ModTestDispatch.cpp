@@ -47,10 +47,14 @@ void DescribeTestPolicies(TArray<Extension::FDefinition>& Out)
 }
 Extension::FGeneratedRegistration Registration(&DescribeTestPolicies);
 } // namespace
-bool FDispatch::Open(FAutomationTestBase& Test)
+bool FDispatch::Open(FAutomationTestBase& Test, FName AdditionalHook)
 {
 	Extension::FWorldPolicy Policy;
 	TSet<FName> Grants{TEXT("TestWrite"), TEXT("SubscribeTest"), TEXT("PublishTest"), ActorHook, TestHook};
+	if (!AdditionalHook.IsNone())
+	{
+		Grants.Add(AdditionalHook);
+	}
 	Grants.Add(TEXT("hook/00000000000000000000000000000015"));
 	Grants.Add(TEXT("hook/00000000000000000000000000000015.ModifyInputs"));
 	for (FName Id : {TestHook, ActorHook, FName(TEXT("hook/ue.common.modtestactor/apply-delta"))})

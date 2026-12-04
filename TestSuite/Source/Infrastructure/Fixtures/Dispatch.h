@@ -43,7 +43,7 @@ struct INFRASTRUCTURE_API FDispatch
 	bool bTraceCore = true;
 	TArray<FString> Trace;
 	TMap<FName, FString> Signatures;
-	bool Open(FAutomationTestBase& Test);
+	bool Open(FAutomationTestBase& Test, FName AdditionalHook = NAME_None);
 	Extension::THookResult<int32> Call(int32 Value = 10, FName Id = TestHook);
 	template <class T>
 	TModResult<FSub> Add(UModTestParticipant& Owner, FName Id, FName Key, EStage Stage, EOp Op,

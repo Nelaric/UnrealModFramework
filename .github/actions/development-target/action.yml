@@ -77,6 +77,10 @@ runs:
       id: toolchain
       shell: bash
       run: python Scripts/CI/build_target.py toolchain
+    - name: Build UE Build Tool With Native Hook Extension
+      id: ubt
+      shell: bash
+      run: python Scripts/CI/build_target.py prepare-ubt
     - name: Build Native Tools And Prepare LibClang
       id: tools
       shell: bash
@@ -186,7 +190,7 @@ runs:
         UMF_TEST_BASE_BUILD: ${{ steps.build.outcome }}
         UMF_TEST_GAME_HANDOFF: ${{ steps.resume.outcome }}
         UMF_TEST_ENGINE: ${{ steps.engine.outcome }}
-        UMF_TEST_TOOLCHAIN: ${{ steps.toolchain.outcome }}
+        UMF_TEST_TOOLCHAIN: ${{ steps.toolchain.outcome == 'success' && steps.ubt.outcome || steps.toolchain.outcome }}
         UMF_TEST_TOOLS: ${{ steps.tools.outcome }}
         UMF_TEST_PLUGIN: ${{ steps.plugin.outcome }}
       shell: bash

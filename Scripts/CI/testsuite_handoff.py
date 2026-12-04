@@ -27,6 +27,21 @@ def metadata_producer(platform):
     return platform if platform.startswith("macos-") else platform.split("-", 1)[0] + "-x64"
 
 
+def attach_prerequisite_files(actions):
+    by_id = {action["Id"]: action for action in actions}
+    links = [action["Id"] for action in actions if action["Type"] == "Link"]
+    for action in actions:
+        predecessors = list(action["PrerequisiteActions"])
+        if action["Type"] == "PostBuildStep":
+            predecessors.extend(links)
+        paths = dict.fromkeys(action.get("PrerequisiteItems", []))
+        for predecessor in predecessors:
+            produced = by_id[predecessor]["ProducedItems"]
+            require(produced, f"UBT prerequisite action {predecessor} has no output files.")
+            paths.update(dict.fromkeys(produced))
+        action["PrerequisiteItems"] = list(paths)
+
+
 def wait_for_editor_artifact(candidate, target, kind):
     repository = os.environ["GITHUB_REPOSITORY"]
     run_id = os.environ["GITHUB_RUN_ID"]
@@ -83,6 +98,10 @@ class TestSuiteHandoff:
         self.metadata = build.work / "metadata"
         self.bundle = self.metadata / "bundle"
         self.checkpoint = build.work / "checkpoint"
+
+    @property
+    def host_target(self):
+        return self.host.parent / "Intermediate/ModTools/ModHeaderTool/HostTargets" / self.build.variant
 
     def call(self, command, *options):
         build = self.build
@@ -144,7 +163,7 @@ class TestSuiteHandoff:
         )
         self.stage_host()
         self.metadata.mkdir()
-        self.call("prepare-editor-bootstrap", *self.metadata_args("--output"))
+        self.build.run_ubt("-MhtBootstrap", f"-Log={self.metadata / 'editor-bootstrap.log'}", project=self.host)
         self.call("export-metadata", *self.metadata_args("--output"))
         self.call("validate-metadata", *self.metadata_args("--metadata"))
         write_json(
@@ -157,11 +176,54 @@ class TestSuiteHandoff:
 
     def graph(self, phase):
         path = self.build.work / (phase + "-graph.json")
-        self.call("export-ue-actions", "--phase", phase, "--actions", path)
-        return ActionGraph(json_object(path), self.host.parent)
+        options = [f"-WriteOutdatedActions={path}", f"-Log={self.build.work / (phase + '-ubt.log')}"]
+        if self.build.ubt_platform == "Win64":
+            options.append("-Deterministic")
+        environment = {}
+        if phase == "prepare":
+            options.append("-UmfPrepareGame")
+        else:
+            inputs = self.host_target / "Metadata"
+            require((inputs / "bundle.sha256").is_file(), "Import verified Editor metadata before resuming Game.")
+            environment["UMF_METADATA_INPUTS"] = str(inputs)
+        self.build.run_ubt(*options, project=self.host, environment=environment)
+        rules = json_object(self.host_target / "Target.json")["target"]
+        fields = ("type", "linkType", "name", "platform", "configuration", "architecture")
+        require(
+            tuple(rules[field] for field in fields) == ("Game", "Monolithic", *self.build.variant.parts),
+            "Game checkpointing requires the selected monolithic target.",
+        )
+        document = json_object(path)
+        actions = document["Actions"]
+        # ExecuteMode restores dependencies by matching prerequisite and produced file paths.
+        attach_prerequisite_files(actions)
+        receipts = [
+            item
+            for action in actions
+            if action["Type"] == "WriteMetadata"
+            for item in action["ProducedItems"]
+            if item.endswith(".target")
+        ]
+        require(len(receipts) == 1, "The Game action graph must produce exactly one UBT target receipt.")
+        document["umf"] = {
+            "engine": str(self.build.engine),
+            "modules": {"Common": str(self.host.parent / "Source/Common")},
+            "targetReceipt": receipts[0],
+            "contexts": str(self.host_target / "watch.json"),
+        }
+        return ActionGraph(document, self.host.parent)
 
     def execute_actions(self, graph, selected, name):
-        graph.execute(selected, self.build.work / name, lambda path: self.call("execute-ue-actions", "--actions", path))
+        def execute(path):
+            self.build.run_ubt(
+                "-Mode=Execute",
+                f"-Actions={path}",
+                f"-Log={path.with_suffix('.log')}",
+                project=self.host,
+                environment={"ISBUILDMACHINE" if os.name == "nt" else "IsBuildMachine": "1"},
+            )
+
+        graph.execute(selected, self.build.work / name, execute)
         graph.check_outputs(selected)
 
     def checkpoint_identity(self):

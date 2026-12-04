@@ -42,6 +42,29 @@ public:
 	MOD_EXPORT_HOOK(NoOn, NoPost, NoPre)
 	COMMON_API int32 UnobservedChange(int32 Delta);
 
+#if WITH_EDITOR
+	MOD_EXPORT_HOOK()
+	COMMON_API void Hook0Void();
+	MOD_EXPORT_HOOK()
+	COMMON_API int32 Hook0Value();
+	MOD_EXPORT_HOOK()
+	COMMON_API void Hook1Void(int32 A);
+	MOD_EXPORT_HOOK()
+	COMMON_API double Hook1Value(uint8 A);
+	MOD_EXPORT_HOOK()
+	COMMON_API void Hook2Void(int32 A, bool B);
+	MOD_EXPORT_HOOK()
+	COMMON_API float Hook2Value(int32 A, double B);
+	MOD_EXPORT_HOOK()
+	COMMON_API void Hook3Void(int32 A, bool B, float C);
+	MOD_EXPORT_HOOK()
+	COMMON_API int64 Hook3Value(int32 A, uint8 B, double C);
+	MOD_EXPORT_HOOK()
+	COMMON_API void Hook4Void(int32 A, bool B, float C, uint8 D);
+	MOD_EXPORT_HOOK()
+	COMMON_API double Hook4Value(int32 A, bool B, float C, uint8 D);
+#endif
+
 	// Direct game-side baseline used by comparisons with the generated Hook dispatcher.
 	COMMON_API int32 NativeChange(int32 Delta);
 
@@ -60,6 +83,9 @@ public:
 	}
 
 private:
+#if WITH_EDITOR
+	int32 AddSignatureDelta(int32 Delta);
+#endif
 	Mod::Extension::FEndpoint ChangedEndpoint;
 	Mod::Extension::FEndpoint QueuedEndpoint;
 	Mod::Extension::FEndpoint PayloadEndpoint;
