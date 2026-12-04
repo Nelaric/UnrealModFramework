@@ -331,6 +331,14 @@ class Target:
         if name == "wait-metadata":
             wait_for_metadata(self.candidate["commit"], self.key)
             return
+        if name == "download-test-mods":
+            from test_mod_release import install_release
+
+            require(self.target_type == "Game", "Test Mod fixtures require a Game target.")
+            pin = json_object(Path(__file__).resolve().parents[2] / ".github/test-mod-release.json")
+            destination = self.source / "TestSuite/TestMods/Packages/Pak"
+            install_release(pin, self.key, destination)
+            return
         build = TestSuiteBuild(self.source, self.sdk, self.work, self.ubt_platform, self.architecture,
                                self.target_type, self.environment(for_tests=name == "test"))
         if name in ("export-metadata", "prepare-game", "resume-game"):

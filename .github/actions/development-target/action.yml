@@ -147,6 +147,10 @@ runs:
       if: inputs.phase != 'prepare'
       shell: bash
       run: python Scripts/CI/build_target.py verify
+    - name: Download Published Test Mods And Game Stage
+      if: inputs.phase == 'resume' && (startsWith(env.CI_TARGET, 'windows-') || startsWith(env.CI_TARGET, 'linux-'))
+      shell: bash
+      run: python Scripts/CI/build_target.py download-test-mods
     - name: Run ${{ steps.sdk.outputs.target-type }} Test
       if: ${{ !cancelled() && inputs.phase != 'prepare' && steps.sdk.outputs.verified == 'true' }}
       env:

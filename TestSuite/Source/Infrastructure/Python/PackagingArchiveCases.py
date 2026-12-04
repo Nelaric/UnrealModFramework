@@ -12,13 +12,15 @@ from .BuildEvidence import sha256
 from .PackageCases import candidates
 from .Packaged import execute_game
 from .PackagingInputs import game_executable, packaged_fixture, stage_dir, staged_release
-from .PackagingV5 import Archive, CHUNK, HEADER, SigningIdentity, TARGETS, TARGET_NAMES, digest, encode, profile, set_profile
-from .TestContext import TestContext, expect_equal, output_of, read_json, require, run
+from .PackagingV5 import Archive, CHUNK, HEADER, PUBLISHED_TARGETS, SigningIdentity, digest, encode, profile
+from .TestContext import TestContext, expect_equal, not_run, output_of, read_json, require, run
 
 PROBE = "Nelaric.TestSuite.Packaged.ReliabilityTests.Game.Packages."
 HEADER_ERROR = ("InvalidArchive", "Expected a complete signed UMFMOD v5 archive")
-MATRIX_ERROR = ("InvalidArchive", "Expected exactly one payload for every required target")
+INDEX_ERROR = ("InvalidArchive", "Invalid target payload index")
 PROFILE_ERROR = ("InvalidArchive", "Missing or invalid cook profile")
+ORDER_ERROR = ("InvalidArchive", "Target payloads are duplicated or out of order")
+TARGET_ERROR = ("InvalidArchive", "The cook profile declares an unsupported target")
 RANGE_ERROR = ("InvalidArchive", "invalid path or payload range")
 NATIVE_ERROR = ("Incompatible", "Native image differs from its declared target")
 
@@ -29,19 +31,17 @@ ERRORS = {
     "OversizedIndex": HEADER_ERROR,
     "OversizedManifest": HEADER_ERROR,
     "OutOfBoundsOffset": HEADER_ERROR,
-    "MalformedIndex": MATRIX_ERROR,
-    "MalformedManifest": MATRIX_ERROR,
+    "MalformedIndex": INDEX_ERROR,
+    "MalformedManifest": INDEX_ERROR,
     "InvalidManifest": ("InvalidArchive", "Invalid shared Mod identity"),
     "InvalidPackageRoot": ("InvalidArchive", "Invalid shared Mod identity"),
-    "MissingTargets": MATRIX_ERROR,
-    "MissingHostTarget": MATRIX_ERROR,
-    "DuplicateTarget": PROFILE_ERROR,
-    "ConflictingTargets": PROFILE_ERROR,
+    "DuplicateTarget": ORDER_ERROR,
+    "ConflictingTargets": ORDER_ERROR,
     "InvalidCookProfile": PROFILE_ERROR,
     "IncompatibleEngine": PROFILE_ERROR,
-    "IncompatiblePlatform": PROFILE_ERROR,
-    "IncompatibleArchitecture": PROFILE_ERROR,
-    "InvalidTargetCombination": PROFILE_ERROR,
+    "IncompatiblePlatform": TARGET_ERROR,
+    "IncompatibleArchitecture": TARGET_ERROR,
+    "InvalidTargetCombination": TARGET_ERROR,
     "TargetModVersion": PROFILE_ERROR,
     "TargetModIdentity": PROFILE_ERROR,
     "IncompatibleBaseRelease": ("Incompatible", "The release differs in baseReleaseVersion"),
@@ -69,8 +69,9 @@ ERRORS = {
 }
 
 
-def target_index(context):
-    return TARGET_NAMES.index(f"{context.platform}-{context.architecture}")
+def target_index(context, archive):
+    return next(index for index, target in enumerate(PUBLISHED_TARGETS[archive.kind])
+                if (target.platform, target.architecture) == (context.platform, context.architecture))
 
 
 def prepare_archive_game(context):
@@ -83,7 +84,7 @@ def prepare_archive_game(context):
     sidecar = staged_release(destination)
     release = read_json(sidecar)
     archive = Archive.read(source)
-    expect_equal(archive.verify_targets()[TARGET_NAMES[target_index(context)]], release,
+    expect_equal(archive.verify_targets()[f"{context.platform}-{context.architecture}"], release,
                  "The positive control matches the unmodified published Game")
     release["buildPublicKey"] = signer.public_key
     sidecar.write_bytes(encode(release))
@@ -97,10 +98,13 @@ def prepare_archive_game(context):
 
 
 def replace_native(archive, host, case):
-    row = TARGETS[host]
-    donor = next(index for index, other in enumerate(TARGETS)
-                 if (row.library != other.library if case == "ForeignNativeFormat"
-                     else row.library == other.library and row.architecture != other.architecture))
+    targets = PUBLISHED_TARGETS[archive.kind]
+    row = targets[host]
+    donor = next((index for index, other in enumerate(targets)
+                  if (row.library != other.library if case == "ForeignNativeFormat"
+                      else row.library == other.library and row.architecture != other.architecture)), None)
+    if donor is None:
+        not_run(f"The published fixture provides no native comparison payload for {case} on {row.name}.")
     index = next(i for i, entry in enumerate(archive.groups[host]["entries"]) if entry["path"].startswith("Native/"))
     other = next(i for i, entry in enumerate(archive.groups[donor]["entries"]) if entry["path"].startswith("Native/"))
     payload = archive.payloads[donor][other]
@@ -114,6 +118,7 @@ def create_mutation(case, source, dest, signer, host, missing):
             dest.write_bytes(stream.read(HEADER.size - 1))
         return
     archive = Archive.read(source)
+    targets = PUBLISHED_TARGETS[archive.kind]
     group = archive.groups[host]
     entry = group["entries"][0]
     options = {}
@@ -147,17 +152,17 @@ def create_mutation(case, source, dest, signer, host, missing):
         for row in archive.groups:
             profile(row, manifest=archive.manifest)
     elif case in {"MissingTargets", "MissingHostTarget"}:
-        removed = {TARGET_NAMES[host]} if case == "MissingHostTarget" else set(missing)
-        archive.groups = [row for name, row in zip(TARGET_NAMES, archive.groups, strict=True) if name not in removed]
-        archive.payloads = [row for name, row in zip(TARGET_NAMES, archive.payloads, strict=True) if name not in removed]
-    elif case == "DuplicateTarget":
-        other = (host + 1) % len(TARGETS)
-        archive.groups[host] = deepcopy(archive.groups[other])
-        archive.payloads[host] = list(archive.payloads[other])
-    elif case == "ConflictingTargets":
-        other = json.loads(archive.groups[(host + 1) % len(TARGETS)]["profile"])["release"]
-        release = {key: other[key] for key in ("targetPlatform", "targetArchitecture", "cookPlatform")}
-        profile(group, release=release)
+        removed = {targets[host].name} if case == "MissingHostTarget" else set(missing)
+        archive.groups = [row for target, row in zip(targets, archive.groups, strict=True) if target.name not in removed]
+        archive.payloads = [row for target, row in zip(targets, archive.payloads, strict=True)
+                            if target.name not in removed]
+        archive.kind = 0
+    elif case in {"DuplicateTarget", "ConflictingTargets"}:
+        donor, position = (1, 0) if host == 0 else (0, 1)
+        archive.groups[position] = deepcopy(archive.groups[donor])
+        archive.payloads[position] = list(archive.payloads[donor])
+        if case == "ConflictingTargets":
+            profile(archive.groups[position], release={"cookInputsHash": digest(b"conflicting target inputs")})
     elif case == "InvalidCookProfile":
         group["cookProfileId"] = digest(b"unrelated profile")
     elif case in {"TargetModIdentity", "TargetModVersion"}:
@@ -190,7 +195,7 @@ def create_mutation(case, source, dest, signer, host, missing):
     elif case == "UnindexedPayload":
         archive.payloads[-1].append(b"unindexed fixture byte")
     elif case in {"InvalidPayloadDigest", "InvalidNonHostPayload"}:
-        index = host if case == "InvalidPayloadDigest" else (host + 1) % len(TARGETS)
+        index = host if case == "InvalidPayloadDigest" else (host + 1) % len(targets)
         archive.payloads[index][0] = replace(archive.payloads[index][0], flip_first_byte=True)
     elif case == "InvalidHostContainer":
         index = next(i for i, row in enumerate(group["entries"]) if row["path"].endswith(".pak"))
@@ -228,23 +233,34 @@ def expect_archive_case(script, *, case=None, missing=()):
     exe = stage / (stage / "Executable.txt").read_text(encoding="utf-8")
     control = stage / "Control.mod"
     signer = SigningIdentity(context.run_dir / "ArchiveSigning", existing=True)
-    selected = target_index(context)
+    archive = Archive.read(control)
+    selected = target_index(context, archive)
+    targets = PUBLISHED_TARGETS[archive.kind]
+    target = targets[selected]
     variant = work / "Variant.mod"
     if name in {"UntrustedArchive", "CorruptedCache", "CacheExtractionFailure"}:
         variant = control
     else:
         create_mutation(name, control, variant, signer, selected, missing)
     _, env = candidates(work, {"ModA": variant})
-    error, detail = ERRORS[name]
+    if name == "MissingTargets" and target.name not in missing:
+        record = work / "cache-root.txt"
+        env.update(UMF_TEST_CACHE_ROOT_FILE=str(record), UMF_TEST_EXERCISE_HOOK="1")
+        execute_game(context, script, exe, env, automation=PROBE + "PackageProbe")
+        verify_host_cache(work, record, variant, target, archive.groups[selected], False)
+        return
+    if name in {"MissingTargets", "MissingHostTarget"}:
+        error, detail = "Incompatible", f"No target payload for the current host {target.platform}/{target.architecture}."
+    else:
+        error, detail = ERRORS[name]
     if name in {"InvalidPayloadDigest", "InvalidNonHostPayload"}:
-        bad = TARGETS[selected if name == "InvalidPayloadDigest" else (selected + 1) % len(TARGETS)]
+        bad = targets[selected if name == "InvalidPayloadDigest" else (selected + 1) % len(targets)]
         detail = f"Invalid payload for {bad.platform}/{bad.architecture}"
     env.update(UMF_TEST_CONTROL=str(control), UMF_TEST_CONTROL_SHA=sha256(control), UMF_TEST_LOAD_ERROR=error,
                UMF_TEST_LOAD_DETAIL=detail, UMF_TEST_DENY_DIGEST="1" if name == "UntrustedArchive" else "0",
                UMF_TEST_CACHE_FAULT={"CorruptedCache": "WrongTarget", "CacheExtractionFailure": "Blocked"}.get(name, ""),
-               UMF_TEST_CACHE_LEAF=f"{env['UMF_TEST_HASH_MODA']}-{context.architecture}-{TARGETS[selected].cook}")
+               UMF_TEST_CACHE_LEAF=f"{env['UMF_TEST_HASH_MODA']}-{target.architecture}-{target.cook}")
     if name == "CorruptedCache":
-        archive = Archive.read(control)
         replace_native(archive, selected, "WrongNativeArchitecture")
         poison = work / "Poison"
         for entry, payload in zip(archive.groups[selected]["entries"], archive.payloads[selected], strict=True):
@@ -257,14 +273,27 @@ def expect_archive_case(script, *, case=None, missing=()):
     execute_game(context, script, exe, env, automation=PROBE + "ArchiveProbe")
 
 
+def verify_host_cache(work, record, package, target, group, pending):
+    cache = Path(record.read_text(encoding="utf-8-sig")).resolve(strict=True)
+    require(cache.is_relative_to(work), "Cache inspection must stay inside the isolated case")
+    leaf = cache / f"{sha256(package)}-{target.architecture}-{target.cook}"
+    expected = {entry["path"]: entry["sha256"] for entry in group["entries"]}
+    actual = {file.relative_to(leaf).as_posix(): sha256(file) for file in leaf.rglob("*") if file.is_file()}
+    expect_equal(actual, expected, "Cache contains exactly the host payload, including the host native image")
+    expected_leaves = {leaf.name, ".pending-fixture"} if pending else {leaf.name}
+    expect_equal({path.name for path in cache.iterdir()}, expected_leaves, "No foreign target cache was prepared")
+    return leaf, expected
+
+
 def expect_selected_payload(script, mod, backend="Pak", *, pending=False):
     context = TestContext()
     executable = game_executable(context, backend)
     package = packaged_fixture(context, mod, backend)
     archive = Archive.read(package)
-    selected = target_index(context)
+    selected = target_index(context, archive)
+    target = PUBLISHED_TARGETS[archive.kind][selected]
     actual_release = read_json(staged_release(stage_dir(context, backend)))
-    expect_equal(archive.verify_targets()[TARGET_NAMES[selected]], actual_release, "Exact installed target release")
+    expect_equal(archive.verify_targets()[target.name], actual_release, "Exact installed target release")
     work = Path.cwd().resolve()
     _, env = candidates(work, {mod: package})
     record = work / "cache-root.txt"
@@ -272,18 +301,11 @@ def expect_selected_payload(script, mod, backend="Pak", *, pending=False):
                UMF_TEST_EXERCISE_HOOK="1" if mod == "ModA" else "0",
                UMF_TEST_LOADED_ASSET="/ContentOnly/DA_Content.DA_Content" if mod == "ContentOnly" else "")
     execute_game(context, script, executable, env, automation=PROBE + "PackageProbe")
-    cache = Path(record.read_text(encoding="utf-8-sig")).resolve(strict=True)
-    require(cache.is_relative_to(work), "Cache inspection must stay inside the isolated case")
-    leaf = cache / f"{sha256(package)}-{context.architecture}-{TARGETS[selected].cook}"
-    expected = {entry["path"]: entry["sha256"] for entry in archive.groups[selected]["entries"]}
-    actual = {file.relative_to(leaf).as_posix(): sha256(file) for file in leaf.rglob("*") if file.is_file()}
-    expect_equal(actual, expected, "Cache contains exactly the host payload, including the host native image")
-    expected_leaves = {leaf.name, ".pending-fixture"} if pending else {leaf.name}
-    expect_equal({path.name for path in cache.iterdir()}, expected_leaves, "No foreign target cache was prepared")
+    leaf, expected = verify_host_cache(work, record, package, target, archive.groups[selected], pending)
     if pending:
-        require((cache / ".pending-fixture/unfinished").is_file(), "The interrupted data was never promoted")
+        require((leaf.parent / ".pending-fixture/unfinished").is_file(), "The interrupted data was never promoted")
         return
     times = {path: (leaf / path).stat().st_mtime_ns for path in expected}
     execute_game(context, script, executable, env, automation=PROBE + "PackageProbe", report_name="Reuse")
     expect_equal({path: (leaf / path).stat().st_mtime_ns for path in expected}, times, "Verified cache reused in a new Game")
-    print(f"Mounted {mod} on {TARGET_NAMES[selected]} ({backend}), complete archive SHA-256 {sha256(package)}")
+    print(f"Mounted {mod} on {target.name} ({backend}), complete archive SHA-256 {sha256(package)}")
