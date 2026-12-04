@@ -205,6 +205,25 @@ def preparation_timeout(stage):
     return STAGE_TIMEOUTS.get(stage)
 
 
+@contextmanager
+def test_directory():
+    directory = tempfile.TemporaryDirectory(prefix="umf-test-")
+    try:
+        yield directory.name
+    finally:
+        # Windows can briefly hold an executable after the test process tree has exited.
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                directory.cleanup()
+                break
+            except OSError as error:
+                if (os.name != "nt" or getattr(error, "winerror", None) not in (32, 33)
+                        or time.monotonic() >= deadline):
+                    raise
+                time.sleep(0.2)
+
+
 def run_test(script, environment, timeout=TIMEOUT_SECONDS):
     check_path(script)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
@@ -212,7 +231,7 @@ def run_test(script, environment, timeout=TIMEOUT_SECONDS):
         result = "passed"
         started = False
         try:
-            with tempfile.TemporaryDirectory(prefix="umf-test-") as work:
+            with test_directory() as work:
                 with isolated_process(script, cwd=work, env=environment, stdout=stdout, stderr=stderr) as process:
                     started = True
                     try:

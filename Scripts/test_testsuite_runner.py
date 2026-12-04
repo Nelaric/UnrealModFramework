@@ -8,8 +8,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SUITE = Path(__file__).resolve().parents[1] / "TestSuite"
 sys.path.insert(0, str(SUITE))
@@ -17,6 +18,25 @@ from Source.Infrastructure.Python import TestRunner as runner
 
 
 class RunnerTests(unittest.TestCase):
+    def test_windows_workspace_cleanup_retries_sharing_violations(self):
+        locked = PermissionError("executable is held open")
+        locked.winerror = 32
+        denied = PermissionError("cleanup access denied")
+        denied.winerror = 5
+        directory = SimpleNamespace(name="case", cleanup=Mock(side_effect=[locked, None]))
+        with (
+            patch.object(runner, "os", SimpleNamespace(name="nt")),
+            patch.object(runner.tempfile, "TemporaryDirectory", return_value=directory),
+            patch.object(runner.time, "sleep") as sleep,
+        ):
+            with runner.test_directory() as work:
+                self.assertEqual(work, "case")
+            self.assertEqual(directory.cleanup.call_count, 2)
+            directory.cleanup.side_effect = denied
+            with self.assertRaisesRegex(PermissionError, "cleanup access denied"), runner.test_directory():
+                pass
+            sleep.assert_called_once_with(0.2)
+
     def test_failures_and_missing_prerequisites_do_not_skip_the_last_case(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
