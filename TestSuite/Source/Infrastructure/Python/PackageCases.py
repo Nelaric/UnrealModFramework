@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Run packaged behavior scenarios without looking inside the supplied archives."""
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 from .BuildEvidence import sha256
 from .Packaged import execute_game

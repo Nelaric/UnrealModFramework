@@ -13,8 +13,9 @@ def main():
     for index, (marker, expected) in enumerate(cases):
         result = scan(marker + "\nint Probe(int Input);\n", f"Invalid{index}")
         expect_equal(result.returncode, 1, marker)
-        require("Probe.h" in result.stdout and expected in result.stdout,
-                f"Expected: {expected}\nActual: {result.stdout}")
+        require(
+            "Probe.h" in result.stdout and expected in result.stdout, f"Expected: {expected}\nActual: {result.stdout}"
+        )
 
 
 if __name__ == "__main__":

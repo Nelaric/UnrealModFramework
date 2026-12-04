@@ -38,13 +38,13 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Install pinned formatters
         run: |
-          python -m pip install clang-format==18.1.8
+          python -m pip install clang-format==18.1.8 ruff==0.11.13
           dotnet tool restore
       - name: Check text conventions
         run: python Scripts/check_text.py
       - name: Test build and automation scripts
         run: python -m unittest discover -s Scripts -p 'test_*.py'
-      - name: Check C++ and build-script format
+      - name: Check source format
         run: python Scripts/check_format.py
 
   api-docs:

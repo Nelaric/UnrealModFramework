@@ -22,26 +22,31 @@ def scan(source, directory="Scan"):
     # Controlled input for the lexical option validator. Host generation uses
     # the metadata bundle emitted by the real Editor and MBT.
     options = root / "ScanOptions.json"
-    options.write_text(json.dumps({
-        "SchemaVersion": 5,
-        "Project": str(project),
-        "ConfigRoots": [],
-        "InputFiles": [],
-        "Inputs": {},
-        "FunctionRedirects": [],
-        "Options": {
-            "APIScopes": ["World", "Player"],
-            "APIThreads": ["GameThread"],
-            "APIPermissions": [],
-            "APIFailureRules": ["ReturnError"],
-            "EventSourceScopes": ["World"],
-            "EventPublishRules": ["Immediate", "NextTick"],
-            "EventUnsubscribeRules": ["Immediate"],
-            "HookStages": ["Pre", "On", "Post"],
-            "HookOperations": ["ModifyInputs", "Cancel", "Replace"],
-            "ExtensionAuthorities": ["Server"],
-        },
-    }), encoding="utf-8")
+    options.write_text(
+        json.dumps(
+            {
+                "SchemaVersion": 5,
+                "Project": str(project),
+                "ConfigRoots": [],
+                "InputFiles": [],
+                "Inputs": {},
+                "FunctionRedirects": [],
+                "Options": {
+                    "APIScopes": ["World", "Player"],
+                    "APIThreads": ["GameThread"],
+                    "APIPermissions": [],
+                    "APIFailureRules": ["ReturnError"],
+                    "EventSourceScopes": ["World"],
+                    "EventPublishRules": ["Immediate", "NextTick"],
+                    "EventUnsubscribeRules": ["Immediate"],
+                    "HookStages": ["Pre", "On", "Post"],
+                    "HookOperations": ["ModifyInputs", "Cancel", "Replace"],
+                    "ExtensionAuthorities": ["Server"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     return run([context.tool("ModHeaderTool"), "scan", project, options])
 
 

@@ -75,8 +75,11 @@ def validate_python():
     checked = 0
     for name in git_paths("ls-files", "--cached", "--others", "--exclude-standard", "-z"):
         relative = Path(name)
-        if (relative.suffix.lower() != ".py" or relative.parts[0] not in PYTHON_ROOTS
-                or GENERATED_DIRECTORIES.intersection(relative.parts[1:-1])):
+        if (
+            relative.suffix.lower() != ".py"
+            or relative.parts[0] not in PYTHON_ROOTS
+            or GENERATED_DIRECTORIES.intersection(relative.parts[1:-1])
+        ):
             continue
         path = SOURCE / relative
         if path.is_file():
@@ -109,8 +112,11 @@ def validate_testsuite():
     modules = (*TEST_MODULES, "Common", "Infrastructure")
     descriptor = json_object(suite / "TestSuite.uproject")
     declared = descriptor["Modules"]
-    require(len(declared) == len(modules) and {item["Name"]: item["Type"] for item in declared}
-            == dict.fromkeys(modules, "Runtime"), "TestSuite must declare the nine Runtime modules.")
+    require(
+        len(declared) == len(modules)
+        and {item["Name"]: item["Type"] for item in declared} == dict.fromkeys(modules, "Runtime"),
+        "TestSuite must declare the nine Runtime modules.",
+    )
     targets = ("Editor", "Game")
     for module in modules:
         for name in (f"{module}.Build.cs", f"{module}.cpp"):
@@ -135,11 +141,15 @@ def validate_testsuite():
             entry = empty / f"Run{target}Test.py"
             shutil.copyfile(suite / entry.name, entry)
             result = subprocess.run([sys.executable, entry], cwd=SOURCE, capture_output=True, text=True, timeout=10)
-            expected = (f"{SEPARATOR}\n{target} TestSuite: Total: 0\n"
-                        f"{target} TestSuite: Total: 0, Passed: 0, Errors: 0 (Failed: 0, Not run: 0), Cancelled: 0\n"
-                        f"{SEPARATOR}\n")
-            require(result.returncode == 0 and result.stdout == expected and not result.stderr,
-                    f"{entry.name} failed the empty-suite check:\n{result.stdout}{result.stderr}")
+            expected = (
+                f"{SEPARATOR}\n{target} TestSuite: Total: 0\n"
+                f"{target} TestSuite: Total: 0, Passed: 0, Errors: 0 (Failed: 0, Not run: 0), Cancelled: 0\n"
+                f"{SEPARATOR}\n"
+            )
+            require(
+                result.returncode == 0 and result.stdout == expected and not result.stderr,
+                f"{entry.name} failed the empty-suite check:\n{result.stdout}{result.stderr}",
+            )
     print("Validated the TestSuite layout and both empty test entry points.")
 
 
@@ -169,8 +179,12 @@ def validate_naming():
 
 if __name__ == "__main__":
     checks = {
-        "copyright": validate_copyright, "configuration": validate_configuration, "naming": validate_naming,
-        "python": validate_python, "testsuite": validate_testsuite, "plan-tests": plan_tests,
+        "copyright": validate_copyright,
+        "configuration": validate_configuration,
+        "naming": validate_naming,
+        "python": validate_python,
+        "testsuite": validate_testsuite,
+        "plan-tests": plan_tests,
     }
     try:
         checks[sys.argv[1]]()

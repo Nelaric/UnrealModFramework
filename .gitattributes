@@ -15,6 +15,7 @@ LICENSE text eol=crlf
 .editorconfig text eol=lf
 .clang-format text eol=lf
 .csharpierrc text eol=lf
+ruff.toml text eol=lf
 Doxyfile text eol=lf
 *.json text eol=lf
 *.yml text eol=lf

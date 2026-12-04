@@ -6,8 +6,11 @@ from Source.Infrastructure.Python.TestContext import expect_equal, require
 def main():
     host = HostArtifacts()
     contract = host.contract("modcontract")
-    expected = {"api/ue.common.modtestactor/increase", "hook/ue.common.modtestactor/change-value",
-                "event/ue.common.modtestactor/value-changed"}
+    expected = {
+        "api/ue.common.modtestactor/increase",
+        "hook/ue.common.modtestactor/change-value",
+        "event/ue.common.modtestactor/value-changed",
+    }
     ids = [item["exportId"] for item in contract["exports"]] + [item["id"] for item in contract["extensions"]]
     require(expected <= set(ids), f"Expected public IDs: {expected}\nActual: {ids}")
     expect_equal(len(ids), len(set(ids)), "Unique generated API, Hook and Event IDs")

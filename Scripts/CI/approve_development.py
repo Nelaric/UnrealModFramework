@@ -28,26 +28,38 @@ def approve(number, commit):
 
     pr = github(f"{repository}/pulls/{number}")
     head, base = pr["head"], pr["base"]
-    require(pr["state"] == "open" and base["ref"] == "main" and base["repo"]["full_name"] == REPOSITORY
-            and pr["mergeable"] is True and pr["merge_commit_sha"] == commit,
-            "The supplied SHA must be the current test merge for an open PR to main")
-    require((head["repo"] or {}).get("full_name") != REPOSITORY or pr["user"]["login"] == "dependabot[bot]",
-            "PRs from branches in the repository run the engine jobs automatically")
+    require(
+        pr["state"] == "open"
+        and base["ref"] == "main"
+        and base["repo"]["full_name"] == REPOSITORY
+        and pr["mergeable"] is True
+        and pr["merge_commit_sha"] == commit,
+        "The supplied SHA must be the current test merge for an open PR to main",
+    )
+    require(
+        (head["repo"] or {}).get("full_name") != REPOSITORY or pr["user"]["login"] == "dependabot[bot]",
+        "PRs from branches in the repository run the engine jobs automatically",
+    )
     main = github(f"{repository}/git/ref/heads/main")
     parents = github(f"{repository}/commits/{commit}")["parents"]
-    require(base["sha"] == main["object"]["sha"] and [parent["sha"] for parent in parents] == [base["sha"], head["sha"]],
-            "The PR head or main has moved since the merge commit was selected")
+    require(
+        base["sha"] == main["object"]["sha"] and [parent["sha"] for parent in parents] == [base["sha"], head["sha"]],
+        "The PR head or main has moved since the merge commit was selected",
+    )
 
-    deployment = github(f"{repository}/deployments", {
-        "ref": commit,
-        "task": APPROVAL_TASK,
-        "environment": APPROVAL_ENVIRONMENT,
-        "payload": {"pull_request": number, "head": head["sha"], "base": base["sha"]},
-        "auto_merge": False,
-        "required_contexts": [],
-        "production_environment": False,
-        "transient_environment": True,
-    })
+    deployment = github(
+        f"{repository}/deployments",
+        {
+            "ref": commit,
+            "task": APPROVAL_TASK,
+            "environment": APPROVAL_ENVIRONMENT,
+            "payload": {"pull_request": number, "head": head["sha"], "base": base["sha"]},
+            "auto_merge": False,
+            "required_contexts": [],
+            "production_environment": False,
+            "transient_environment": True,
+        },
+    )
     require(deployment["sha"] == deployment["ref"] == commit, "GitHub returned a different deployment commit")
     print(f"Requested Development CI for PR #{number} at {commit}. Approval record: {deployment['id']}")
 

@@ -11,13 +11,39 @@ import tempfile
 from pathlib import Path
 
 from Submit import (
-    HEADER, MAX_BYTES, MAX_FILES, MAX_FRAME, PACKAGE_KINDS, SIGNATURE_SIZE, connect, declaration, digest, encode,
-    filesystem_path, frame, hash_file, read_json, receive, remote, require, safe_path, source_inventory, transfer,
+    HEADER,
+    MAX_BYTES,
+    MAX_FILES,
+    MAX_FRAME,
+    PACKAGE_KINDS,
+    SIGNATURE_SIZE,
+    connect,
+    declaration,
+    digest,
+    encode,
+    filesystem_path,
+    frame,
+    hash_file,
+    read_json,
+    receive,
+    remote,
+    require,
+    safe_path,
+    source_inventory,
+    transfer,
 )
 
 MATRIX = Path(__file__).resolve().parents[1] / "Source/Runtime/ModLoader/Private/ModPackageTargets.inl"
-SHARED = ("baseReleaseVersion", "contractHash", "projectionHash", "nativeABIHash", "sdkContractSha256",
-          "engineVersion", "buildPublicKey", "sdkVersion")
+SHARED = (
+    "baseReleaseVersion",
+    "contractHash",
+    "projectionHash",
+    "nativeABIHash",
+    "sdkContractSha256",
+    "engineVersion",
+    "buildPublicKey",
+    "sdkVersion",
+)
 SUFFIX = {"Pe": ".dll", "Elf": ".so", "MachO": ".dylib"}
 
 
@@ -46,26 +72,41 @@ def package_targets(kind):
 
 
 def public_key(key):
-    der = subprocess.check_output(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"],
-                                  stdin=subprocess.DEVNULL)
+    der = subprocess.check_output(
+        ["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"], stdin=subprocess.DEVNULL
+    )
     require(len(der) == 44 and der[:12].hex() == "302a300506032b6570032100", "Expected an Ed25519 key.")
     return der[12:].hex()
 
 
 def check_release(name, game, common):
     platform, arch, cook, _ = targets()[name]
-    require(game["format"] == "UMF.GameRelease" and game["schemaVersion"] == 2 and
-            (game["targetPlatform"], game["targetArchitecture"], game["cookPlatform"]) == (platform, arch, cook)
-            and game["backend"] in ("Pak", "IoStore") and game["cookConfiguration"] in ("Shipping", "Development"),
-            f"{name}: incompatible release data.")
+    require(
+        game["format"] == "UMF.GameRelease"
+        and game["schemaVersion"] == 2
+        and (game["targetPlatform"], game["targetArchitecture"], game["cookPlatform"]) == (platform, arch, cook)
+        and game["backend"] in ("Pak", "IoStore")
+        and game["cookConfiguration"] in ("Shipping", "Development"),
+        f"{name}: incompatible release data.",
+    )
     team = game["macTeamId"]
-    require(team == "" or (platform == "Mac" and re.fullmatch(r"[A-Z0-9]{10}", team)),
-            f"{name}: invalid Apple signing team.")
+    require(
+        team == "" or (platform == "Mac" and re.fullmatch(r"[A-Z0-9]{10}", team)),
+        f"{name}: invalid Apple signing team.",
+    )
     for field in SHARED:
         if field in common:
             require(game[field] == common[field], f"{name}: mixed release or SDK ({field}).")
-    for field in ("cookInputsHash", "baseRegistrySha256", "sdkFingerprint", "contractHash", "projectionHash",
-                  "nativeABIHash", "sdkContractSha256", "buildPublicKey"):
+    for field in (
+        "cookInputsHash",
+        "baseRegistrySha256",
+        "sdkFingerprint",
+        "contractHash",
+        "projectionHash",
+        "nativeABIHash",
+        "sdkContractSha256",
+        "buildPublicKey",
+    ):
         require(re.fullmatch("[a-f0-9]{64}", game[field]), f"{name}: invalid {field}.")
 
 
@@ -98,8 +139,10 @@ def publish(config, destination):
                 raise ValueError(f"Cannot publish {name}: {exc}") from exc
             check_release(name, game, common)
             if game.get("macTeamId"):
-                require(config.get("macSigning", {}).get("team") == game["macTeamId"],
-                        f"{name} requires the game's Team ID for library validation.")
+                require(
+                    config.get("macSigning", {}).get("team") == game["macTeamId"],
+                    f"{name} requires the game's Team ID for library validation.",
+                )
             common = game
             releases[name] = game
         incoming = work / "incoming"
@@ -119,10 +162,17 @@ def publish(config, destination):
             catalog["packageKind"] = package_kind
         if "macSigning" in config:
             signing = config["macSigning"]
-            require(sys.platform == "darwin" and re.fullmatch("[A-Z0-9]{10}", signing["team"]) and
-                    re.fullmatch("[a-fA-F0-9]{40}", signing["identity"]), "Invalid Mac signing host or identity.")
-            catalog["macSigning"] = dict(signing, approvals=str(Path(signing["approvals"]).resolve(strict=True)),
-                                          mbt=str(Path(config["mbt"]).resolve(strict=True)))
+            require(
+                sys.platform == "darwin"
+                and re.fullmatch("[A-Z0-9]{10}", signing["team"])
+                and re.fullmatch("[a-fA-F0-9]{40}", signing["identity"]),
+                "Invalid Mac signing host or identity.",
+            )
+            catalog["macSigning"] = dict(
+                signing,
+                approvals=str(Path(signing["approvals"]).resolve(strict=True)),
+                mbt=str(Path(config["mbt"]).resolve(strict=True)),
+            )
         (incoming / "Catalog.json").write_bytes(encode(catalog))
         incoming.rename(destination)
     print(f"Author kit: {destination / 'Author'}")
@@ -131,10 +181,13 @@ def publish(config, destination):
 def manifest(mod, items, contract):
     name = mod["pluginName"]
     version = mod["version"]
-    require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name) and safe_path(name) not in {"game", "engine", "script"},
-            "Invalid Mod namespace.")
-    require(len(version) <= 64 and re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version),
-            "Invalid Mod version.")
+    require(
+        re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name) and safe_path(name) not in {"game", "engine", "script"},
+        "Invalid Mod namespace.",
+    )
+    require(
+        len(version) <= 64 and re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version), "Invalid Mod version."
+    )
     native = source_inventory(items)
     result = declaration(mod, items, native)
     if "extensions" in mod:
@@ -148,8 +201,10 @@ def manifest(mod, items, contract):
             for entry in extensions.get(section, []):
                 expected = signatures.get(entry[field])
                 require(expected and expected == entry["signature"], f"SDK signature mismatch: {entry[field]}")
-    require(not native or result.get("extensions", {}).get("schemaVersion") == 2,
-            "Native source needs a schema 2 extension declaration.")
+    require(
+        not native or result.get("extensions", {}).get("schemaVersion") == 2,
+        "Native source needs a schema 2 extension declaration.",
+    )
     require(len(encode(result)) <= 1 << 20, "The Mod declaration is too large.")
     return result
 
@@ -160,8 +215,11 @@ def profile(game, logical):
 
 
 def validate_group(group, name, game, logical):
-    require(set(group) == {"profile", "cookProfileId", "entries"} and
-            all(group[k] == v for k, v in profile(game, logical).items()), "Worker returned a different Mod or release.")
+    require(
+        set(group) == {"profile", "cookProfileId", "entries"}
+        and all(group[k] == v for k, v in profile(game, logical).items()),
+        "Worker returned a different Mod or release.",
+    )
     entries = group["entries"]
     require(isinstance(entries, list) and 0 < len(entries) <= MAX_FILES, "Invalid staged entry count.")
     _, _, cook, suffix = targets()[name]
@@ -172,43 +230,77 @@ def validate_group(group, name, game, logical):
     for item in entries:
         path = item["path"]
         folded = safe_path(path)
-        require(set(item) == {"path", "size", "sha256"} and folded not in paths and previous < path and
-                type(item["size"]) is int and 0 < item["size"] <= MAX_BYTES and
-                re.fullmatch("[a-f0-9]{64}", item["sha256"]), f"Invalid staged entry {path}")
+        require(
+            set(item) == {"path", "size", "sha256"}
+            and folded not in paths
+            and previous < path
+            and type(item["size"]) is int
+            and 0 < item["size"] <= MAX_BYTES
+            and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
+            f"Invalid staged entry {path}",
+        )
         paths.add(folded)
         previous = path
         if path == native:
-            require(logical["native"] and game["backend"] == "Pak" and item["size"] <= 64 << 20,
-                    "Invalid native payload.")
+            require(
+                logical["native"] and game["backend"] == "Pak" and item["size"] <= 64 << 20, "Invalid native payload."
+            )
         else:
             marker = "/" + logical["pluginName"].lower() + "/content/"
-            require(path.startswith("Content/" + cook + "/") and marker in folded and
-                    path.endswith((".pak", ".sig", ".utoc", ".ucas")), f"Unexpected staged file {path}")
+            require(
+                path.startswith("Content/" + cook + "/")
+                and marker in folded
+                and path.endswith((".pak", ".sig", ".utoc", ".ucas")),
+                f"Unexpected staged file {path}",
+            )
             roots.add(folded.partition(marker)[0])
     paks = {p[:-4] for p in paths if p.endswith(".pak")}
     tocs = {p[:-5] for p in paths if p.endswith(".utoc")}
     data = {p[:-5] for p in paths if p.endswith(".ucas")}
-    require(len(roots) == 1 and 0 < len(paks) <= 128 and tocs <= paks and data == tocs and
-            bool(tocs) == (game["backend"] == "IoStore") and (native.lower() in paths) == logical["native"] and
-            all(p[:-4] in paks for p in paths if p.endswith(".sig")), "Incomplete staged container set.")
+    require(
+        len(roots) == 1
+        and 0 < len(paks) <= 128
+        and tocs <= paks
+        and data == tocs
+        and bool(tocs) == (game["backend"] == "IoStore")
+        and (native.lower() in paths) == logical["native"]
+        and all(p[:-4] in paks for p in paths if p.endswith(".sig")),
+        "Incomplete staged container set.",
+    )
 
 
 def sign_library(policy, logical, name, item, response, work, output):
     """Signing identities stay outside workers. Sign only explicitly approved image bytes."""
     approval = read_json(Path(policy["approvals"]))
     sha = item["sha256"]
-    require(approval.get(logical["sourceSha256"], {}).get(name) == sha,
-            f"Game publisher approval required for source {logical['sourceSha256']}, {name} image {sha}.")
+    require(
+        approval.get(logical["sourceSha256"], {}).get(name) == sha,
+        f"Game publisher approval required for source {logical['sourceSha256']}, {name} image {sha}.",
+    )
     library = work / (name + ".dylib")
     with library.open("xb") as file:
         require(transfer(response, file, item["size"]) == sha, "Invalid Mac signing input.")
-    subprocess.run(["codesign", "--force", "--timestamp", "--sign", policy["identity"], library],
-                   stdout=sys.stderr, check=True)
+    subprocess.run(
+        ["codesign", "--force", "--timestamp", "--sign", policy["identity"], library], stdout=sys.stderr, check=True
+    )
     requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{policy["team"]}"'
-    subprocess.run(["codesign", "--verify", "--strict", "-R", "=" + requirement, library],
-                   stdout=sys.stderr, check=True)
-    subprocess.run([policy["mbt"], "inspect-extension", "--file", library, "--platform", "Mac",
-                    "--architecture", targets()[name][1]], stdout=sys.stderr, check=True)
+    subprocess.run(
+        ["codesign", "--verify", "--strict", "-R", "=" + requirement, library], stdout=sys.stderr, check=True
+    )
+    subprocess.run(
+        [
+            policy["mbt"],
+            "inspect-extension",
+            "--file",
+            library,
+            "--platform",
+            "Mac",
+            "--architecture",
+            targets()[name][1],
+        ],
+        stdout=sys.stderr,
+        check=True,
+    )
     item["size"] = library.stat().st_size
     require(item["size"] <= 64 << 20 and output.tell() + item["size"] <= MAX_BYTES, "Oversized signed dylib.")
     with library.open("rb") as file:
@@ -249,8 +341,10 @@ def write_package(catalog, logical, open_payload, work, output):
             check_release(name, game, common)
             common = game
             if logical["native"] and game["macTeamId"]:
-                require(catalog.get("macSigning", {}).get("team") == game["macTeamId"],
-                        "Missing or incompatible signing team.")
+                require(
+                    catalog.get("macSigning", {}).get("team") == game["macTeamId"],
+                    "Missing or incompatible signing team.",
+                )
             with open_payload(name) as response:
                 group = receive(response)
                 validate_group(group, name, game, logical)
@@ -261,8 +355,10 @@ def write_package(catalog, logical, open_payload, work, output):
                     if item["path"] == "Native/Extension.dylib" and "macSigning" in catalog:
                         sign_library(catalog["macSigning"], logical, name, item, response, work, output)
                         continue
-                    require(transfer(response, output, item["size"]) == item["sha256"],
-                            f"Corrupt transfer of {item['path']}")
+                    require(
+                        transfer(response, output, item["size"]) == item["sha256"],
+                        f"Corrupt transfer of {item['path']}",
+                    )
                 require(not response.read(1), "Unexpected extra worker data.")
                 groups.append(group)
         except Exception as exc:
@@ -271,8 +367,18 @@ def write_package(catalog, logical, open_payload, work, output):
     offset = output.tell()
     size = offset + len(index) + SIGNATURE_SIZE
     require(size <= MAX_BYTES and len(index) <= MAX_FRAME, "The package exceeds the Runtime limits.")
-    header = HEADER.pack(b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, len(shared), offset, len(index), size,
-                         PACKAGE_KINDS[package_kind])
+    header = HEADER.pack(
+        b"UMFMOD\0\0",
+        5,
+        0,
+        HEADER.size,
+        HEADER.size,
+        len(shared),
+        offset,
+        len(index),
+        size,
+        PACKAGE_KINDS[package_kind],
+    )
     output.write(index)
     output.seek(0)
     output.write(header)
@@ -284,16 +390,34 @@ def write_package(catalog, logical, open_payload, work, output):
     require(output.read(len(index)) == index, "Index read-back failed.")
     message = work / "sign"
     message.write_bytes(b"UMFMOD5:" + digest(header + shared + index).encode("ascii"))
-    signature = subprocess.check_output(["openssl", "pkeyutl", "-rawin", "-sign", "-inkey", catalog["key"],
-                                         "-in", message])
+    signature = subprocess.check_output(
+        ["openssl", "pkeyutl", "-rawin", "-sign", "-inkey", catalog["key"], "-in", message]
+    )
     require(len(signature) == SIGNATURE_SIZE, "Invalid signature length.")
     # Verify against the frozen release key, even if the provider rotated its private key mid-job.
     signed = work / "signature"
     signed.write_bytes(signature)
     key = work / "release.der"
     key.write_bytes(bytes.fromhex("302a300506032b6570032100" + release_key))
-    subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
-                    "-inkey", key, "-in", message, "-sigfile", signed], stdout=subprocess.DEVNULL, check=True)
+    subprocess.run(
+        [
+            "openssl",
+            "pkeyutl",
+            "-verify",
+            "-rawin",
+            "-pubin",
+            "-keyform",
+            "DER",
+            "-inkey",
+            key,
+            "-in",
+            message,
+            "-sigfile",
+            signed,
+        ],
+        stdout=subprocess.DEVNULL,
+        check=True,
+    )
     output.write(signature)
     output.flush()
     os.fsync(output.fileno())
@@ -305,24 +429,33 @@ def serve(root):
     catalog = read_json(root / "Catalog.json")
     incoming = sys.stdin.buffer
     request = receive(incoming)
-    require(set(request) == {"serviceId", "mod", "files"} and
-            set(request["mod"]) <= {"engineVersion", "lifecycleClasses", "pluginName", "version", "extensions"},
-            "Unsupported packaging inputs.")
+    require(
+        set(request) == {"serviceId", "mod", "files"}
+        and set(request["mod"]) <= {"engineVersion", "lifecycleClasses", "pluginName", "version", "extensions"},
+        "Unsupported packaging inputs.",
+    )
     releases = catalog["releases"]
-    require(request["serviceId"] == catalog["id"] == digest(encode(releases)) and
-            set(releases) == package_targets(catalog.get("packageKind", "all")).keys(),
-            "The service does not match this SDK release.")
+    require(
+        request["serviceId"] == catalog["id"] == digest(encode(releases))
+        and set(releases) == package_targets(catalog.get("packageKind", "all")).keys(),
+        "The service does not match this SDK release.",
+    )
     contract = root / "Author/Plugins/ModDevelopmentSDKEditor/Resources/SdkContract.json"
-    common = {"buildPublicKey": public_key(catalog["key"]), "sdkContractSha256": hash_file(contract),
-              "engineVersion": request["mod"]["engineVersion"]}
+    common = {
+        "buildPublicKey": public_key(catalog["key"]),
+        "sdkContractSha256": hash_file(contract),
+        "engineVersion": request["mod"]["engineVersion"],
+    }
     items = request["files"]
     logical = manifest(request["mod"], items, read_json(contract))
     for name, release in releases.items():
         check_release(name, release, common)
         require(not logical["native"] or release["backend"] == "Pak", f"{name}: native extensions require Pak.")
         if logical["native"] and release["macTeamId"]:
-            require(catalog.get("macSigning", {}).get("team") == release["macTeamId"],
-                    f"{name}: missing or incompatible signing team.")
+            require(
+                catalog.get("macSigning", {}).get("team") == release["macTeamId"],
+                f"{name}: missing or incompatible signing team.",
+            )
         common = release
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)

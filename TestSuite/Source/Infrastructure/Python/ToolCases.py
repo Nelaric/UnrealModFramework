@@ -2,14 +2,14 @@
 """Independent consumers of the current target's real generation and native build evidence."""
 
 import json
-from pathlib import Path
 import shutil
 import statistics
 import subprocess
 import time
+from pathlib import Path
 
 from .Automation import expect_automation
-from .BuildEvidence import HostArtifacts, sha256
+from .BuildEvidence import HostArtifacts
 from .GenerationCases import GenerationInputs, rejected, write
 from .TestContext import TestContext, expect_equal, output_of, read_json, require, run
 

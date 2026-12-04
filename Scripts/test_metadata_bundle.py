@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Exercise MBT's portable metadata parser without starting UnrealBuildTool."""
+
 import hashlib
 import json
 import shutil
@@ -38,19 +39,40 @@ def make_bundle(project, bundle, platform, config):
     asset_path = "Project/Content/BP.uasset"
     payloads = {
         "options.json": {"Project": source, "SchemaVersion": 5, "Options": {}, "FunctionRedirects": []},
-        "blueprints.json": {"format": "UMF.BlueprintExports", "schemaVersion": 1, "inputs": [asset_path],
-                            "types": [{"asset": "/Game/BP.BP", "typeId": "probe", "module": "Fixture", "extensions": [], "apis": [],
-                                       "class": "/Game/BP.BP_C", "file": asset_path}]},
-        "inputs.json": {"sources": {source: digest(project_path.read_bytes())},
-                        "assets": {asset_path: digest(asset.read_bytes())},
-                        "assetInventory": {asset_path: digest(asset.read_bytes())},
-                        "targetTypes": {"Test": "Game", "TestEditor": "Editor"},
-                        "configRoots": sorted({path.rsplit("/", 1)[0] for path in config}), "config": config},
+        "blueprints.json": {
+            "format": "UMF.BlueprintExports",
+            "schemaVersion": 1,
+            "inputs": [asset_path],
+            "types": [
+                {
+                    "asset": "/Game/BP.BP",
+                    "typeId": "probe",
+                    "module": "Fixture",
+                    "extensions": [],
+                    "apis": [],
+                    "class": "/Game/BP.BP_C",
+                    "file": asset_path,
+                }
+            ],
+        },
+        "inputs.json": {
+            "sources": {source: digest(project_path.read_bytes())},
+            "assets": {asset_path: digest(asset.read_bytes())},
+            "assetInventory": {asset_path: digest(asset.read_bytes())},
+            "targetTypes": {"Test": "Game", "TestEditor": "Editor"},
+            "configRoots": sorted({path.rsplit("/", 1)[0] for path in config}),
+            "config": config,
+        },
     }
     targets = [variant("TestEditor", "x64", platform), variant("Test", "x64", platform)]
     if platform == "Linux":
-        targets.extend([variant("Test", "arm64", "LinuxArm64"), variant("Test", "x64", "Android"),
-                        variant("Test", "arm64", "Android")])
+        targets.extend(
+            [
+                variant("Test", "arm64", "LinuxArm64"),
+                variant("Test", "x64", "Android"),
+                variant("Test", "arm64", "Android"),
+            ]
+        )
     else:
         targets.extend([variant("Test", "arm64"), variant("Test", "arm64ec")])
     hashes = {}
@@ -59,13 +81,21 @@ def make_bundle(project, bundle, platform, config):
         data = encoded(payload)
         (bundle / name).write_bytes(data)
         hashes[name] = digest(data)
-    (bundle / "manifest.json").write_bytes(encoded({
-        "format": "UMF.MetadataBundle", "schemaVersion": 1, "generatorVersion": "ModBuildTool.Metadata/2",
-        "project": source, "sourceCommit": SOURCE_COMMIT, "engine": {"major": 5, "minor": 6, "patch": 1,
-        "upstreamCommit": ENGINE_COMMIT}, "producer": variant("TestEditor", "x64", platform),
-        "consumers": targets,
-        "payloads": hashes,
-    }))
+    (bundle / "manifest.json").write_bytes(
+        encoded(
+            {
+                "format": "UMF.MetadataBundle",
+                "schemaVersion": 1,
+                "generatorVersion": "ModBuildTool.Metadata/2",
+                "project": source,
+                "sourceCommit": SOURCE_COMMIT,
+                "engine": {"major": 5, "minor": 6, "patch": 1, "upstreamCommit": ENGINE_COMMIT},
+                "producer": variant("TestEditor", "x64", platform),
+                "consumers": targets,
+                "payloads": hashes,
+            }
+        )
+    )
 
 
 def exercise(mbt, root, platform):
@@ -78,19 +108,44 @@ def exercise(mbt, root, platform):
     ini_path = "Plugins/Editor/ConsoleVariablesEditor/Config/DefaultConsoleVariables.ini"
     plugin_ini = engine / ini_path
     plugin_ini.parent.mkdir(parents=True)
-    redirect = ('(OldName="/Script/ConsoleVariablesEditor.ConsoleVariablesAsset",'
-                'NewName="/Script/ConsoleVariablesEditorRuntime.ConsoleVariablesAsset")')
+    redirect = (
+        '(OldName="/Script/ConsoleVariablesEditor.ConsoleVariablesAsset",'
+        'NewName="/Script/ConsoleVariablesEditorRuntime.ConsoleVariablesAsset")'
+    )
     class_redirect = f"[CoreRedirects]\n+ClassRedirects={redirect}\n"
     plugin_ini.write_text(class_redirect, encoding="utf-8")
     producer = root / "EditorProject"
     bundle = root / "Metadata"
-    make_bundle(producer, bundle, platform,
-                {f"Engine/{ini_path}": digest(f"coreredirects:+classredirects={redirect}\n".encode())})
+    make_bundle(
+        producer,
+        bundle,
+        platform,
+        {f"Engine/{ini_path}": digest(f"coreredirects:+classredirects={redirect}\n".encode())},
+    )
     consumer = root / "GameProject"
     shutil.copytree(producer, consumer)
-    args = [mbt, "validate-metadata", "--engine", engine, "--project", consumer / "Test.uproject", "--target", "Test",
-            "--platform", "LinuxArm64" if platform == "Linux" else platform, "--configuration", "Development", "--architecture", "arm64",
-            "--commit", SOURCE_COMMIT, "--engine-commit", ENGINE_COMMIT, "--metadata", bundle]
+    args = [
+        mbt,
+        "validate-metadata",
+        "--engine",
+        engine,
+        "--project",
+        consumer / "Test.uproject",
+        "--target",
+        "Test",
+        "--platform",
+        "LinuxArm64" if platform == "Linux" else platform,
+        "--configuration",
+        "Development",
+        "--architecture",
+        "arm64",
+        "--commit",
+        SOURCE_COMMIT,
+        "--engine-commit",
+        ENGINE_COMMIT,
+        "--metadata",
+        bundle,
+    ]
 
     def verify(expected=None, **overrides):
         command = [str(arg) for arg in args]
@@ -140,11 +195,13 @@ def exercise(mbt, root, platform):
     added.unlink()
     verify()
     (engine / "Config").mkdir()
-    (engine / "Config/BaseEngine.ini").write_text("[CoreRedirects]\n+FunctionRedirects=(OldName=\"x\",NewName=\"y\")\n",
-                                                encoding="utf-8")
+    (engine / "Config/BaseEngine.ini").write_text(
+        '[CoreRedirects]\n+FunctionRedirects=(OldName="x",NewName="y")\n', encoding="utf-8"
+    )
     verify("Target configuration differs")
-    (consumer / "Config/DefaultGameMod.ini").write_text("[ModExportMetadata]\n+APIPermissions=Changed\n",
-                                                       encoding="utf-8")
+    (consumer / "Config/DefaultGameMod.ini").write_text(
+        "[ModExportMetadata]\n+APIPermissions=Changed\n", encoding="utf-8"
+    )
     verify("Metadata is stale")
 
 
@@ -153,6 +210,10 @@ if __name__ == "__main__":
         raise SystemExit("Usage: test_metadata_bundle.py MOD_BUILD_TOOL")
     with tempfile.TemporaryDirectory(prefix="umf-metadata-") as directory:
         executable = Path(sys.argv[1]).resolve(strict=True)
-        run_cases([("Win64", exercise, executable, Path(directory) / "Windows", "Win64"),
-                   ("Linux", exercise, executable, Path(directory) / "Linux", "Linux")])
+        run_cases(
+            [
+                ("Win64", exercise, executable, Path(directory) / "Windows", "Win64"),
+                ("Linux", exercise, executable, Path(directory) / "Linux", "Linux"),
+            ]
+        )
     print("Portable metadata and rejection checks passed")

@@ -7,7 +7,6 @@ from Source.Infrastructure.Python.Automation import run_automation
 from Source.Infrastructure.Python.PackagingInputs import prepare_mod, stage_game
 from Source.Infrastructure.Python.TestContext import TestContext
 
-
 if __name__ == "__main__":
     context = TestContext()
     stage = os.environ["_UMF_PREPARATION"]
@@ -19,26 +18,34 @@ if __name__ == "__main__":
         context.require_base_build(context.root)
         run_automation(context, context.project, "Runtime")
     elif stage == "HostAutomation":
-        run_automation(context, context.built_host() / context.project.name, "Host",
-                       {**os.environ, "UMF_TEST_ACTIVE_MODULES": str(context.run_dir / "Automation-Host/ActiveModules.txt")})
+        run_automation(
+            context,
+            context.built_host() / context.project.name,
+            "Host",
+            {**os.environ, "UMF_TEST_ACTIVE_MODULES": str(context.run_dir / "Automation-Host/ActiveModules.txt")},
+        )
     elif stage == "PackagedGame":
         stage_game(context, "Pak")
     elif stage == "IoStoreGame":
         stage_game(context, "IoStore")
     elif stage == "ArchiveGame":
         from Source.Infrastructure.Python.PackagingArchiveCases import prepare_archive_game
+
         prepare_archive_game(context)
     elif stage.startswith("ModFixture-"):
         _, backend, name = stage.split("-", 2)
         prepare_mod(context, backend, name)
     elif stage == "BlueprintHost":
         from Source.Infrastructure.Python.BlueprintCases import prepare_blueprint
+
         prepare_blueprint(context)
     elif stage == "BlueprintAutomation":
         from Source.Infrastructure.Python.BlueprintCases import run_blueprint
+
         run_blueprint(context)
     elif stage == "IncrementalHost":
         from Source.Infrastructure.Python.ToolCases import measure_build
+
         measure_build(context)
     else:
         raise ValueError(f"Unknown preparation stage {stage}")

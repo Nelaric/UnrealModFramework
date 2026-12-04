@@ -32,14 +32,16 @@ TestSuite 提供九个 Runtime 模块。按支持的目标选择测试分类。�
 
 ## 本地检查
 
-请在仓库根目录运行以下命令，并使用 `.github/workflows/development.yml` 和 `.config/dotnet-tools.json` 中锁定的工具版本：
+请在仓库根目录运行以下命令。使用 `.github/workflows/development.yml` 和 `.config/dotnet-tools.json` 中锁定的工具版本，Ruff 版本也在 `ruff.toml` 中校验。
 
 1. `python Scripts/check_text.py` 检查文本编码和换行符。
-2. `python Scripts/check_format.py` 检查 C++ 和 UE 构建脚本的格式。运行前需先安装锁定版本的 clang-format，并恢复本地 .NET 工具清单。
+2. `python Scripts/check_format.py` 检查 C++、UE C# 构建脚本和 Python 的格式。运行前需安装锁定版本的 clang-format 和 Ruff，并恢复本地 .NET 工具清单。
 3. `python Scripts/check_public_docs.py` 检查每个公开头文件是否包含 `@file` 注释，以及每个类第一个 `public:` 区域中的方法是否有 Doxygen 注释。若第一段与第二段 `public:` 之间出现其他访问说明符，检查将报错；第二段不检查方法注释。
 4. `python Scripts/check_doxygen_style.py` 检查 25 与 75 字符的行长上限、单行及多行格式、多行注释每段开头的标签，以及枚举注释风格与对齐的一致性。
 5. `python Scripts/run_doxygen.py` 构建 API 文档站点，并在出现任何 Doxygen 警告时失败。运行前需先安装锁定版本的 Doxygen。
 6. `python Scripts/CI/check_repository.py python` 和 `python Scripts/CI/check_repository.py testsuite` 检查 Python 语法、TestSuite 目录结构及两个入口的空集合行为。
+7. `ruff check --config ruff.toml .` 检查项目自有 Python 文件的导入顺序和常见错误。
+8. `python -m unittest discover -s Scripts -p 'test_*.py'` 运行现有 Python 单元测试。
 
 请求审查前，请运行与改动相关的本地检查；若涉及 Game 或 Editor Target，还须在 PR 中报告构建结果。PR 必须通过现有的命名、文本、格式和 API 文档检查。涉及 CI、构建脚本、插件描述文件或原生 ABI 契约的改动需要维护者审查。现阶段不要求 clang-tidy 或数值化的代码覆盖率门槛。
 
@@ -71,10 +73,12 @@ GitHub 同步分支生成的提交适用一项受限例外：恰好包含两个�
 
 ## 文本文件例外
 
-人工编写的 Markdown、 `LICENSE`、C++ 源码与头文件，以及 UE C# 构建脚本使用带 BOM 的 UTF-8 和 CRLF。为保证工具兼容性， `.gitattributes`、 `.editorconfig`、 `.clang-format`、 `.csharpierrc`、 `.gitignore`、 `.json`、 `.ini`、 `.uproject`、 `.uplugin`、 `.yml`、 `.yaml`、 `Doxyfile` 以及可执行 `.py` 脚本使用不带 BOM 的 UTF-8 和 LF。检查脚本会强制执行这些分类规则。
+人工编写的 Markdown、 `LICENSE`、C++ 源码与头文件，以及 UE C# 构建脚本使用带 BOM 的 UTF-8 和 CRLF。为保证工具兼容性， `.gitattributes`、 `.editorconfig`、 `.clang-format`、 `.csharpierrc`、 `.gitignore`、 `.json`、 `.ini`、 `.uproject`、 `.uplugin`、 `.yml`、 `.yaml`、 `Doxyfile`、 `ruff.toml` 和所有 `.py` 文件使用不带 BOM 的 UTF-8 和 LF。检查脚本会强制执行这些分类规则。
 
 ## 审查
 
 审查应重点关注正确性、版权声明、模块边界、公开 API 文档的准确性、取消与失败行为、所有权、性能、安全性及实际验证结果。CI 负责校验 Doxygen 注释的机械格式；审查者负责判断注释是否准确描述实际契约，以及验证是否覆盖关键行为。申请项目指导性规则例外的 PR 必须写明规则、原因、受影响代码及替代方案，并经维护者批准；例外不能覆盖 Epic 的要求，也不能单独解决两套规范之间的冲突，此类冲突应提交 Issue 报告。
+
+审查 Python 改动时，须验证脚本与实际运行的解释器兼容，并确认纯格式变更保留公开接口、命令行行为和退出码。审查 Ruff 规则例外时核对其技术理由。[Python 编码规范](Python.zh-CN.md)
 
 审查者必须依据 [UCLASS 导出规则](Cpp.zh-CN.md#uclass-导出)，确认每个项目自有的 `UCLASS` 均显式包含 `MinimalAPI`，类声明上不含 `*_API` 宏，且仅对需要跨模块调用的方法单独导出。

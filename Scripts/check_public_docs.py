@@ -67,7 +67,8 @@ def undocumented_first_public_methods(source: str) -> list[tuple[int, str]]:
         opening = class_match.end() - 1
         end = closing_brace(code, opening)
         sections = [
-            match for match in ACCESS.finditer(code, opening + 1, end)
+            match
+            for match in ACCESS.finditer(code, opening + 1, end)
             if code.count("{", opening, match.start()) - code.count("}", opening, match.start()) == 1
         ]
         first_public = next((index for index, match in enumerate(sections) if match.group().strip() == "public:"), None)
@@ -95,13 +96,14 @@ def access_between_public_sections(source: str) -> list[tuple[int, str]]:
         opening = class_match.end() - 1
         end = closing_brace(code, opening)
         sections = [
-            match for match in ACCESS.finditer(code, opening + 1, end)
+            match
+            for match in ACCESS.finditer(code, opening + 1, end)
             if code.count("{", opening, match.start()) - code.count("}", opening, match.start()) == 1
         ]
         public_sections = [index for index, match in enumerate(sections) if match.group().strip() == "public:"]
         if len(public_sections) < 2:
             continue
-        for section in sections[public_sections[0] + 1:public_sections[1]]:
+        for section in sections[public_sections[0] + 1 : public_sections[1]]:
             invalid.append((source.count("\n", 0, section.start()) + 1, section.group().strip()))
     return invalid
 

@@ -2,8 +2,8 @@
 """Run packaged Game behavior through the shared fixture provider and UE Automation."""
 
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from .Automation import check_case
 from .BuildEvidence import sha256
@@ -85,8 +85,11 @@ def execute_game(context, script, executable, env, watch=False, *, automation=No
     ]
     with (work / "Process.log").open("wb") as stream:
         result = subprocess.run(
-            options, cwd=executable.parent, env={**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), **env},
-            stdout=stream, stderr=subprocess.STDOUT
+            options,
+            cwd=executable.parent,
+            env={**os.environ, "HOME": str(home), "CFFIXED_USER_HOME": str(home), **env},
+            stdout=stream,
+            stderr=subprocess.STDOUT,
         )
     if not report.is_file():
         log = work / "Game.log" if (work / "Game.log").is_file() else work / "Process.log"

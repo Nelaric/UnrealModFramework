@@ -1,15 +1,15 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Independent UMFMOD v5 test fixtures and assertions, used by packaging tests only."""
 
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 
 from .TestContext import expect_equal, not_run, output_of, require, run
 
@@ -143,11 +143,19 @@ class Archive:
         with source.open("rb") as stream:
             header = stream.read(HEADER.size)
             (magic, major, minor, size, start, logical, index, index_size, total, flags) = HEADER.unpack(header)
-            expect_equal((magic, major, minor, size, start, total),
-                         (MAGIC, 5, 0, HEADER.size, HEADER.size, source.stat().st_size), "UMFMOD v5 header")
+            expect_equal(
+                (magic, major, minor, size, start, total),
+                (MAGIC, 5, 0, HEADER.size, HEADER.size, source.stat().st_size),
+                "UMFMOD v5 header",
+            )
             require(flags in PUBLISHED_TARGETS, f"Unsupported package kind {flags}")
-            require(0 < logical <= CHUNK and 0 < index_size <= 64 * CHUNK and start + logical < index
-                    and index + index_size + SIGNATURE_SIZE == total, "Invalid fixture archive layout")
+            require(
+                0 < logical <= CHUNK
+                and 0 < index_size <= 64 * CHUNK
+                and start + logical < index
+                and index + index_size + SIGNATURE_SIZE == total,
+                "Invalid fixture archive layout",
+            )
             manifest = stream.read(logical)
             stream.seek(index)
             return cls.from_index(source, manifest, json.loads(stream.read(index_size))["targets"], index, flags)
@@ -171,8 +179,11 @@ class Archive:
         targets = PUBLISHED_TARGETS[self.kind]
         releases = [json.loads(group["profile"])["release"] for group in self.groups]
         actual = [(row["targetPlatform"], row["targetArchitecture"], row["cookPlatform"]) for row in releases]
-        expect_equal(actual, [(target.platform, target.architecture, target.cook) for target in targets],
-                     "The published archive includes every target required by its package kind in v5 order")
+        expect_equal(
+            actual,
+            [(target.platform, target.architecture, target.cook) for target in targets],
+            "The published archive includes every target required by its package kind in v5 order",
+        )
         for group, target in zip(self.groups, targets, strict=True):
             require(group["entries"], f"No payload for {target.name}")
             value = group["profile"].encode("utf-8")
@@ -187,12 +198,14 @@ class Archive:
 
     def write(self, dest, signer, *, major=5, magic=MAGIC, index_bytes=None, bad_signature=False):
         index = encode({"targets": self.groups}) if index_bytes is None else index_bytes
-        payload_size = sum(part.size if isinstance(part, ByteRange) else len(part)
-                           for group in self.payloads for part in group)
+        payload_size = sum(
+            part.size if isinstance(part, ByteRange) else len(part) for group in self.payloads for part in group
+        )
         offset = HEADER.size + len(self.manifest) + payload_size
         total = offset + len(index) + SIGNATURE_SIZE
-        header = HEADER.pack(magic, major, 0, HEADER.size, HEADER.size, len(self.manifest), offset, len(index), total,
-                             self.kind)
+        header = HEADER.pack(
+            magic, major, 0, HEADER.size, HEADER.size, len(self.manifest), offset, len(index), total, self.kind
+        )
         signature = signer.sign(b"UMFMOD5:" + digest(header + self.manifest + index).encode("ascii"))
         if bad_signature:
             signature = bytes([signature[0] ^ 1]) + signature[1:]
@@ -222,5 +235,23 @@ def verify_signature(source, key, work):
     key_file.write_bytes(PUBLIC_KEY_PREFIX + bytes.fromhex(key))
     message.write_bytes(b"UMFMOD5:" + digest(header + manifest + index).encode("ascii"))
     signature_file.write_bytes(signature)
-    output_of(run([openssl(), "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER", "-inkey", key_file,
-                   "-in", message, "-sigfile", signature_file]), "Verify the publisher signature independently")
+    output_of(
+        run(
+            [
+                openssl(),
+                "pkeyutl",
+                "-verify",
+                "-rawin",
+                "-pubin",
+                "-keyform",
+                "DER",
+                "-inkey",
+                key_file,
+                "-in",
+                message,
+                "-sigfile",
+                signature_file,
+            ]
+        ),
+        "Verify the publisher signature independently",
+    )

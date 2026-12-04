@@ -15,7 +15,9 @@ def main():
     expect_equal(entry["generatedHash"], sha256(generated), "Compile action replacement source")
     obj = Path(entry["object"]).resolve(strict=True)
     expect_equal(entry["objectHash"], sha256(obj), "Actual object used for link")
-    require(witness.encode("ascii") in obj.read_bytes(), "The compiled object is missing the replacement source witness")
+    require(
+        witness.encode("ascii") in obj.read_bytes(), "The compiled object is missing the replacement source witness"
+    )
 
 
 if __name__ == "__main__":

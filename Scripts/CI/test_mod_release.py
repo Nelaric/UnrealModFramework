@@ -28,18 +28,24 @@ def read_manifest(url, expected_hash):
     require(is_digest(expected_hash), "Set the verified fixture manifest SHA-256 in .github/test-mod-release.json.")
     with urlopen(f"{url}/fixtures.json", timeout=45) as stream:
         payload = stream.read(MANIFEST_LIMIT + 1)
-    require(len(payload) <= MANIFEST_LIMIT and hashlib.sha256(payload).hexdigest() == expected_hash,
-            "The fixture release manifest failed its SHA-256 verification.")
+    require(
+        len(payload) <= MANIFEST_LIMIT and hashlib.sha256(payload).hexdigest() == expected_hash,
+        "The fixture release manifest failed its SHA-256 verification.",
+    )
     document = json.loads(payload)
-    require(document["schemaVersion"] == 1 and set(document["targets"]) == TARGETS and set(document["mods"]) == MODS,
-            "The fixture release must contain the complete Windows/Linux matrix and ModA, ModB, ModC.")
+    require(
+        document["schemaVersion"] == 1 and set(document["targets"]) == TARGETS and set(document["mods"]) == MODS,
+        "The fixture release must contain the complete Windows/Linux matrix and ModA, ModB, ModC.",
+    )
     return document
 
 
 def download(url, name, entry, output):
     size, expected_hash = entry["size"], entry["sha256"]
-    require(type(size) is int and 0 < size <= ASSET_LIMIT and is_digest(expected_hash),
-            f"Invalid release asset size or SHA-256 for {name}.")
+    require(
+        type(size) is int and 0 < size <= ASSET_LIMIT and is_digest(expected_hash),
+        f"Invalid release asset size or SHA-256 for {name}.",
+    )
     digest = hashlib.sha256()
     remaining = size
     with urlopen(f"{url}/{name}", timeout=45) as stream:
@@ -49,27 +55,42 @@ def download(url, name, entry, output):
             output.write(data)
             digest.update(data)
             remaining -= len(data)
-        require(not stream.read(1) and digest.hexdigest() == expected_hash,
-                f"The fixture release asset {name} failed its SHA-256 verification.")
+        require(
+            not stream.read(1) and digest.hexdigest() == expected_hash,
+            f"The fixture release asset {name} failed its SHA-256 verification.",
+        )
 
 
 def unpack_fixture(path, destination, roots, description, files=()):
     with ZipFile(path) as archive:
         entries = archive.infolist()
-        require(len(entries) <= 65_536 and sum(entry.file_size for entry in entries) <= STAGE_LIMIT,
-                f"The {description} exceeds the unpacked fixture limits.")
+        require(
+            len(entries) <= 65_536 and sum(entry.file_size for entry in entries) <= STAGE_LIMIT,
+            f"The {description} exceeds the unpacked fixture limits.",
+        )
         for entry in entries:
             name = entry.filename.removesuffix("/")
             relative = PurePosixPath(name)
-            require(entry.filename == entry.orig_filename and relative.parts and relative.as_posix() == name
-                    and not relative.is_absolute() and ".." not in relative.parts and ":" not in name and "\\" not in name
-                    and (relative.parts[0] in roots or name in files),
-                    f"Invalid {description} entry {entry.filename!r}.")
+            require(
+                entry.filename == entry.orig_filename
+                and relative.parts
+                and relative.as_posix() == name
+                and not relative.is_absolute()
+                and ".." not in relative.parts
+                and ":" not in name
+                and "\\" not in name
+                and (relative.parts[0] in roots or name in files),
+                f"Invalid {description} entry {entry.filename!r}.",
+            )
             output = destination.joinpath(*relative.parts)
-            require(output.resolve().is_relative_to(destination), f"{description} entry escapes the fixture root: {name}.")
+            require(
+                output.resolve().is_relative_to(destination), f"{description} entry escapes the fixture root: {name}."
+            )
             mode = entry.external_attr >> 16
-            require(stat.S_IFMT(mode) in (0, stat.S_IFREG, stat.S_IFDIR) and not stat.S_ISLNK(mode),
-                    f"Unsupported Stage entry type for {name}.")
+            require(
+                stat.S_IFMT(mode) in (0, stat.S_IFREG, stat.S_IFDIR) and not stat.S_ISLNK(mode),
+                f"Unsupported Stage entry type for {name}.",
+            )
             if entry.is_dir():
                 output.mkdir(parents=True, exist_ok=True)
             else:
@@ -85,18 +106,25 @@ def verify_stage(path, slug, backend="Pak"):
     sidecars = list((path / "Stage").rglob("ModRuntimeRelease.json"))
     require(registry.is_file() and len(sidecars) == 1, "Expected one staged Game release and its base Asset Registry.")
     release = json_object(sidecars[0])
-    require(release["format"] == "UMF.GameRelease" and release["schemaVersion"] == 2,
-            "The Game Stage uses an unsupported release record.")
-    require((release["targetPlatform"], release["targetArchitecture"], release["backend"], release["cookConfiguration"])
-            == (platform, architecture, backend, "Development"), "The staged Game release differs from the CI target.")
+    require(
+        release["format"] == "UMF.GameRelease" and release["schemaVersion"] == 2,
+        "The Game Stage uses an unsupported release record.",
+    )
+    require(
+        (release["targetPlatform"], release["targetArchitecture"], release["backend"], release["cookConfiguration"])
+        == (platform, architecture, backend, "Development"),
+        "The staged Game release differs from the CI target.",
+    )
     require(sha256(registry) == release["baseRegistrySha256"], "The base Asset Registry differs from the Game release.")
 
 
 def install_release(pin, slug, destination):
     require(slug in TARGETS, f"No Game fixture release for {slug}.")
     tag = pin["tag"]
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", tag) and ".." not in tag,
-            "Invalid TestSuite fixture release tag.")
+    require(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", tag) and ".." not in tag,
+        "Invalid TestSuite fixture release tag.",
+    )
     url = f"https://github.com/{REPOSITORY}/releases/download/{tag}"
     document = read_manifest(url, pin["manifestSha256"])
     parts = document["targets"][slug]

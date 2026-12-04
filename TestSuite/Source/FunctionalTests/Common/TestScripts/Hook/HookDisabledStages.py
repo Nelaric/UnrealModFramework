@@ -12,9 +12,16 @@ def main():
         MOD_EXPORT_HOOK(NoPost, NoPre, NoOn) int D(int X);
     };
     """)
-    expect_equal([(item["Metadata"]["AllowedStages"], item["Metadata"]["AllowedOperations"]) for item in exports],
-                 [(["On", "Post"], ["Replace"]), (["Pre", "Post"], ["ModifyInputs", "Cancel"]),
-                  (["Pre", "On"], ["ModifyInputs", "Cancel", "Replace"]), ([], [])], "Stage and operation policy")
+    expect_equal(
+        [(item["Metadata"]["AllowedStages"], item["Metadata"]["AllowedOperations"]) for item in exports],
+        [
+            (["On", "Post"], ["Replace"]),
+            (["Pre", "Post"], ["ModifyInputs", "Cancel"]),
+            (["Pre", "On"], ["ModifyInputs", "Cancel", "Replace"]),
+            ([], []),
+        ],
+        "Stage and operation policy",
+    )
 
 
 if __name__ == "__main__":

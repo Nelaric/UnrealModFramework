@@ -8,8 +8,10 @@ from Source.Infrastructure.Python.TestRunner import PreparationRequested, run_te
 
 def request(stage):
     script = Path.cwd().resolve(strict=True) / "PreparationRequest.py"
-    script.write_text(f"from pathlib import Path\nPath('.umf-prepare').write_text({stage!r})\nraise SystemExit(76)\n",
-                      encoding="utf-8")
+    script.write_text(
+        f"from pathlib import Path\nPath('.umf-prepare').write_text({stage!r})\nraise SystemExit(76)\n",
+        encoding="utf-8",
+    )
     return run_test(script, dict(os.environ))
 
 
@@ -23,5 +25,8 @@ for expected in ("ModFixture-Pak-ModA", "ModFixture-IoStore-ContentOnly"):
 
 for rejected in ("FreshFixture-Pak-ModA", "ModFixture-Pak-../Outside"):
     reason, result, _, _ = request(rejected)
-    expect_equal((reason, result), ("Python exited with code 76.", "failed"),
-                 f"Invalid fixture stage {rejected} is a test failure")
+    expect_equal(
+        (reason, result),
+        ("Python exited with code 76.", "failed"),
+        f"Invalid fixture stage {rejected} is a test failure",
+    )

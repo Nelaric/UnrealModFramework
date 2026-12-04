@@ -43,7 +43,7 @@ Exit with zero for a pass. A rejection test must check the specific cause. A sha
 
 ## Development CI
 
-[Development CI](../.github/workflows/development.yml) starts automatically for PRs to `main`. **Code Quality** checks the selected merge commit for naming, formatting, encoding, copyright, API documentation, repository configuration, workflow syntax, and Python syntax. It validates the fixed TestSuite layout and checks both entry points with an empty test collection.
+Development CI starts automatically for PRs to `main`. **Code Quality** checks the selected merge commit for naming, formatting, encoding, copyright, API documentation, repository configuration, workflow syntax, and Python syntax. It runs the pinned Ruff formatter and linter and the existing Python unit tests. It also validates the fixed TestSuite layout and both entry points with an empty test collection. [Development CI](../.github/workflows/development.yml)
 
 Once **Code Quality** has verified the candidate, **Editor** and **Game Prepare** start in parallel. Editor builds the bootstrap target, exports and validates the Metadata Bundle, and publishes it before continuing with Editor tests. Game Prepare compiles actions that can run without the bundle and publishes a checkpoint for its target. The formal **Game** job verifies that checkpoint and waits for the matching Editor bundle in the same run before resuming compilation, linking, and testing. Windows and Linux Game targets on both architectures use their OS's x86_64 Editor producer. macOS jobs are paused.
 

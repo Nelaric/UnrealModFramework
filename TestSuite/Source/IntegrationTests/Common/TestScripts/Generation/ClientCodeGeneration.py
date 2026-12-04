@@ -10,8 +10,10 @@ def main():
     client = host.file(sources[0]).read_text(encoding="utf-8-sig")
     abi = host.abi()
     for entry in abi["connections"]:
-        require(all(entry[key] in client for key in ("connectSymbol", "disconnectSymbol", "releaseObjectSymbol")),
-                f"Client source does not implement the declared connection: {entry}")
+        require(
+            all(entry[key] in client for key in ("connectSymbol", "disconnectSymbol", "releaseObjectSymbol")),
+            f"Client source does not implement the declared connection: {entry}",
+        )
     for api in abi["apis"]:
         require(api["symbol"] in client and api["slot"] in client, f"Generated client source is missing {api['id']}")
 

@@ -33,8 +33,9 @@ def pull_request_event(*, number=129, head_repository=ci.REPOSITORY, author="con
 class AuthorizationTests(unittest.TestCase):
     def test_same_repository_prs_start_engine_jobs_automatically(self):
         payload = pull_request_event()
-        with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/129/merge",
-                        GITHUB_ACTOR="contributor"):
+        with patch.dict(
+            os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/129/merge", GITHUB_ACTOR="contributor"
+        ):
             self.assertTrue(ci.engine_run(payload))
             self.assertEqual(ci.event_pr_number(payload), 129)
             for repository in ("Fork/UnrealModFramework", None):
@@ -56,30 +57,43 @@ class AuthorizationTests(unittest.TestCase):
         approval = {
             "repository": {"full_name": ci.REPOSITORY},
             "deployment": {
-                "ref": commit, "sha": commit, "environment": ci.APPROVAL_ENVIRONMENT,
-                "task": ci.APPROVAL_TASK, "creator": creator,
+                "ref": commit,
+                "sha": commit,
+                "environment": ci.APPROVAL_ENVIRONMENT,
+                "task": ci.APPROVAL_TASK,
+                "creator": creator,
                 "payload": {"pull_request": 129, "base": base, "head": head},
             },
             "sender": creator,
         }
         pr = {
-            "state": "open", "merge_commit_sha": commit, "head": {"sha": head},
+            "state": "open",
+            "merge_commit_sha": commit,
+            "head": {"sha": head},
             "base": {"ref": "main", "sha": base, "repo": {"full_name": ci.REPOSITORY}},
         }
         main = {"object": {"sha": base}}
         with (
-            patch.dict(os.environ, GITHUB_REPOSITORY=ci.REPOSITORY, GITHUB_EVENT_NAME="deployment",
-                       GITHUB_SHA=commit, PUBLIC_READ_TOKEN="read"),
+            patch.dict(
+                os.environ,
+                GITHUB_REPOSITORY=ci.REPOSITORY,
+                GITHUB_EVENT_NAME="deployment",
+                GITHUB_SHA=commit,
+                PUBLIC_READ_TOKEN="read",
+            ),
             patch.object(ci, "event", return_value=approval),
             patch.object(ci, "output") as outputs,
         ):
             with patch.object(ci, "api", side_effect=[{"role_name": "maintain"}, pr, main]) as api:
                 ci.resolve_candidate()
-                self.assertEqual([call.args[0] for call in api.call_args_list], [
-                    f"/repos/{ci.REPOSITORY}/collaborators/maintainer/permission",
-                    f"/repos/{ci.REPOSITORY}/pulls/129",
-                    f"/repos/{ci.REPOSITORY}/git/ref/heads/main",
-                ])
+                self.assertEqual(
+                    [call.args[0] for call in api.call_args_list],
+                    [
+                        f"/repos/{ci.REPOSITORY}/collaborators/maintainer/permission",
+                        f"/repos/{ci.REPOSITORY}/pulls/129",
+                        f"/repos/{ci.REPOSITORY}/git/ref/heads/main",
+                    ],
+                )
                 self.assertEqual(dict(call.args for call in outputs.call_args_list)["engine"], "true")
             outputs.reset_mock()
             with patch.object(ci, "api", return_value={"role_name": "write"}):
@@ -96,20 +110,29 @@ class AuthorizationTests(unittest.TestCase):
     def test_candidate_resolver_pins_the_live_test_merge(self):
         commit, head, base = "a" * 40, "b" * 40, "c" * 40
         pr = {
-            "state": "open", "merge_commit_sha": commit, "head": {"sha": head},
+            "state": "open",
+            "merge_commit_sha": commit,
+            "head": {"sha": head},
             "base": {"ref": "main", "sha": base, "repo": {"full_name": ci.REPOSITORY}},
         }
         main = {"object": {"sha": base}}
         with (
-            patch.dict(os.environ, GITHUB_REPOSITORY=ci.REPOSITORY, GITHUB_EVENT_NAME="pull_request",
-                       GITHUB_REF="refs/pull/129/merge", GITHUB_ACTOR="contributor",
-                       GITHUB_SHA=commit, PUBLIC_READ_TOKEN="read"),
+            patch.dict(
+                os.environ,
+                GITHUB_REPOSITORY=ci.REPOSITORY,
+                GITHUB_EVENT_NAME="pull_request",
+                GITHUB_REF="refs/pull/129/merge",
+                GITHUB_ACTOR="contributor",
+                GITHUB_SHA=commit,
+                PUBLIC_READ_TOKEN="read",
+            ),
             patch.object(ci, "event", return_value=pull_request_event(head=head, base=base)) as event,
             patch.object(ci, "output") as outputs,
         ):
             for fork in (False, True):
                 event.return_value = pull_request_event(
-                    head=head, base=base, head_repository="Fork/UnrealModFramework" if fork else ci.REPOSITORY)
+                    head=head, base=base, head_repository="Fork/UnrealModFramework" if fork else ci.REPOSITORY
+                )
                 with patch.object(ci, "api", side_effect=[pr, main]) as api:
                     ci.resolve_candidate()
                     self.assertEqual(
@@ -130,7 +153,9 @@ class SdkReleaseTests(unittest.TestCase):
     def test_package_selection_is_specific_to_target_and_release(self):
         arm64 = {"target": "windows-arm64-game", "archive": "UE-5.6.1-Windows-arm64-Game.tar.zst"}
         index = {
-            "schema_version": 1, "release": "v1.0.1", "ue_version": "5.6.1",
+            "schema_version": 1,
+            "release": "v1.0.1",
+            "ue_version": "5.6.1",
             "packages": [{"target": "source"}, {"target": "windows-x64-editor"}, arm64],
         }
         self.assertEqual(target.sdk_package(index, "v1.0.1", "windows-arm64-game"), arm64)
@@ -141,13 +166,22 @@ class SdkReleaseTests(unittest.TestCase):
 
     def test_sdk_release_requires_immutable_published_assets(self):
         release = {
-            "id": 12, "tag_name": "v1.0.1", "immutable": True, "published_at": "2026-11-28T00:00:00Z",
-            "draft": False, "prerelease": False, "assets": [{"name": "v1.0.1-metadata.zip", "id": 7}],
+            "id": 12,
+            "tag_name": "v1.0.1",
+            "immutable": True,
+            "published_at": "2026-11-28T00:00:00Z",
+            "draft": False,
+            "prerelease": False,
+            "assets": [{"name": "v1.0.1-metadata.zip", "id": 7}],
         }
         with patch.object(target, "api", side_effect=[{"private": True}, release]):
-            self.assertEqual(target.resolve_sdk_release("v1.0.1", "test"), {
-                "id": 12, "assets": {"v1.0.1-metadata.zip": 7},
-            })
+            self.assertEqual(
+                target.resolve_sdk_release("v1.0.1", "test"),
+                {
+                    "id": 12,
+                    "assets": {"v1.0.1-metadata.zip": 7},
+                },
+            )
         with patch.object(target, "api", side_effect=[{"private": True}, {**release, "immutable": False}]):
             with self.assertRaisesRegex(ValueError, "published, immutable"):
                 target.resolve_sdk_release("v1.0.1", "test")
@@ -156,17 +190,26 @@ class SdkReleaseTests(unittest.TestCase):
 class MetadataHandoffTests(unittest.TestCase):
     candidate = "a" * 40
     environment = {
-        "GITHUB_REPOSITORY": ci.REPOSITORY, "GITHUB_RUN_ID": "23", "GITHUB_RUN_ATTEMPT": "2",
+        "GITHUB_REPOSITORY": ci.REPOSITORY,
+        "GITHUB_RUN_ID": "23",
+        "GITHUB_RUN_ATTEMPT": "2",
         "ACTIONS_READ_TOKEN": "read",
     }
 
     def artifact(self, producer, attempt, artifact_id, candidate=None, expired=False, kind="metadata"):
-        return {"name": f"{kind}-{producer}-{candidate or self.candidate}-{attempt}",
-                "id": artifact_id, "expired": expired}
+        return {
+            "name": f"{kind}-{producer}-{candidate or self.candidate}-{attempt}",
+            "id": artifact_id,
+            "expired": expired,
+        }
 
     def test_arm64_game_accepts_current_x64_editor_metadata_before_editor_finishes(self):
-        artifacts = [self.artifact("linux-x64-editor", 1, 10), self.artifact("linux-x64-editor", 2, 11),
-                     self.artifact("windows-x64-editor", 2, 12), self.artifact("linux-x64-editor", 3, 13)]
+        artifacts = [
+            self.artifact("linux-x64-editor", 1, 10),
+            self.artifact("linux-x64-editor", 2, 11),
+            self.artifact("windows-x64-editor", 2, 12),
+            self.artifact("linux-x64-editor", 3, 13),
+        ]
         with (
             patch.dict(os.environ, self.environment),
             patch.object(handoff, "api", return_value={"artifacts": artifacts}) as api,
@@ -177,9 +220,11 @@ class MetadataHandoffTests(unittest.TestCase):
         api.assert_called_once_with(f"/repos/{ci.REPOSITORY}/actions/runs/23/artifacts?per_page=100", "read")
 
     def test_missing_matching_metadata_reports_the_editor_failure(self):
-        artifacts = [self.artifact("windows-x64-editor", 2, 10, candidate="b" * 40),
-                     self.artifact("windows-x64-editor", 1, 11, expired=True),
-                     self.artifact("windows-arm64-editor", 2, 12)]
+        artifacts = [
+            self.artifact("windows-x64-editor", 2, 10, candidate="b" * 40),
+            self.artifact("windows-x64-editor", 1, 11, expired=True),
+            self.artifact("windows-arm64-editor", 2, 12),
+        ]
         jobs = [{"name": "Editor / Windows x86_64", "status": "completed", "conclusion": "failure"}]
         response = {"artifacts": artifacts}
         with (
@@ -188,14 +233,18 @@ class MetadataHandoffTests(unittest.TestCase):
             patch.object(handoff.time, "sleep"),
             patch.object(handoff, "output") as output,
         ):
-            with self.assertRaisesRegex(ValueError, r"Windows x86_64 ended without publishing validated metadata \(failure\)"):
+            with self.assertRaisesRegex(
+                ValueError, r"Windows x86_64 ended without publishing validated metadata \(failure\)"
+            ):
                 handoff.wait_for_editor_artifact(self.candidate, "windows-arm64", "metadata")
         output.assert_not_called()
 
     def test_game_uses_the_matching_test_input_artifact_separately_from_metadata(self):
-        artifacts = [self.artifact("linux-x64-editor", 2, 10),
-                     self.artifact("windows-x64-editor", 2, 12, kind="test-inputs"),
-                     self.artifact("linux-x64-editor", 2, 13, kind="test-inputs")]
+        artifacts = [
+            self.artifact("linux-x64-editor", 2, 10),
+            self.artifact("windows-x64-editor", 2, 12, kind="test-inputs"),
+            self.artifact("linux-x64-editor", 2, 13, kind="test-inputs"),
+        ]
         with (
             patch.dict(os.environ, self.environment),
             patch.object(handoff, "api", return_value={"artifacts": artifacts}),
@@ -215,10 +264,19 @@ class EditorTestInputTests(unittest.TestCase):
         work = root / f"{prefix}{slug}-{role}"
         work.mkdir(parents=True)
         _, _, _, arch, platform = ci.PLATFORMS[slug]
-        build = SimpleNamespace(source=source, suite=suite, project=suite / "TestSuite.uproject",
-                                work=work, engine=work / "sdk/Engine", target_type=role, environment={},
-                                target="TestSuiteEditor" if role == "Editor" else "TestSuite",
-                                ubt_platform=platform, architecture=arch, configuration="Development")
+        build = SimpleNamespace(
+            source=source,
+            suite=suite,
+            project=suite / "TestSuite.uproject",
+            work=work,
+            engine=work / "sdk/Engine",
+            target_type=role,
+            environment={},
+            target="TestSuiteEditor" if role == "Editor" else "TestSuite",
+            ubt_platform=platform,
+            architecture=arch,
+            configuration="Development",
+        )
         return fixtures.EditorTestInputs(handoff.TestSuiteHandoff(build, slug, "a" * 40, 12, "b" * 40))
 
     @staticmethod
@@ -230,11 +288,18 @@ class EditorTestInputTests(unittest.TestCase):
         (stage / "TestSuite").write_bytes(slug.encode())
         registry = host / "AssetRegistry.bin"
         registry.write_bytes(b"fixture registry")
-        ci.write_json(stage / "ModRuntimeRelease.json", {
-            "format": "UMF.GameRelease", "schemaVersion": 2, "targetPlatform": platform,
-            "targetArchitecture": arch, "backend": "Pak", "cookConfiguration": "Development",
-            "baseRegistrySha256": ci.sha256(registry),
-        })
+        ci.write_json(
+            stage / "ModRuntimeRelease.json",
+            {
+                "format": "UMF.GameRelease",
+                "schemaVersion": 2,
+                "targetPlatform": platform,
+                "targetArchitecture": arch,
+                "backend": "Pak",
+                "cookConfiguration": "Development",
+                "baseRegistrySha256": ci.sha256(registry),
+            },
+        )
         return registry
 
     @staticmethod
@@ -251,7 +316,10 @@ class EditorTestInputTests(unittest.TestCase):
         return registry
 
     def test_editor_transfers_the_matching_stage_and_rejects_a_modified_archive(self):
-        with tempfile.TemporaryDirectory(dir=self.temporary_root) as directory, patch.dict(os.environ, GITHUB_RUN_ID="23"):
+        with (
+            tempfile.TemporaryDirectory(dir=self.temporary_root) as directory,
+            patch.dict(os.environ, GITHUB_RUN_ID="23"),
+        ):
             root = Path(directory).resolve()
             editor = self.make_setup(root, "linux-x64", "Editor")
             game = self.make_setup(root, "linux-arm64", "Game")
@@ -280,7 +348,10 @@ class EditorTestInputTests(unittest.TestCase):
         def corrupt_registry(pin, slug, destination):
             self.fetch_pak(pin, slug, destination).write_bytes(b"wrong release registry")
 
-        with tempfile.TemporaryDirectory(dir=self.temporary_root) as directory, patch.dict(os.environ, GITHUB_RUN_ID="23"):
+        with (
+            tempfile.TemporaryDirectory(dir=self.temporary_root) as directory,
+            patch.dict(os.environ, GITHUB_RUN_ID="23"),
+        ):
             root = Path(directory).resolve()
             editor = self.make_setup(root, "linux-x64", "Editor")
             game = self.make_setup(root, "linux-x64", "Game")
@@ -301,15 +372,17 @@ class ResultTests(unittest.TestCase):
         for job, state in needs.items():
             if (kind := job.split("-", 1)[0].title()) in plan:
                 total = plan[kind]
-                state["outputs"] = {"tests": json.dumps({"total": total, "passed": total, "failed": 0,
-                                                         "not_run": 0, "cancelled": 0})}
+                state["outputs"] = {
+                    "tests": json.dumps({"total": total, "passed": total, "failed": 0, "not_run": 0, "cancelled": 0})
+                }
         return needs
 
     def test_aggregate_requires_authorization_and_each_job_result(self):
         candidate = {"engine": True, "commit": "a" * 40}
         needs = self.successful_jobs()
-        needs.update({f"{kind}-macos-{arch}": {"result": "skipped"}
-                      for kind in ("editor", "game") for arch in ("x64", "arm64")})
+        needs.update(
+            {f"{kind}-macos-{arch}": {"result": "skipped"} for kind in ("editor", "game") for arch in ("x64", "arm64")}
+        )
         durations = dict.fromkeys(ci.JOBS.values(), 1.5)
         with (
             patch.dict(os.environ, CI_IDENTITY=json.dumps(candidate), ACTIONS_READ_TOKEN=""),
@@ -317,8 +390,9 @@ class ResultTests(unittest.TestCase):
             patch.object(ci, "verify_current_candidate") as verify,
             patch.object(ci, "summary") as report,
         ):
-            with patch.dict(os.environ, CI_IDENTITY=json.dumps({**candidate, "engine": False}),
-                            NEEDS_JSON=json.dumps(needs)):
+            with patch.dict(
+                os.environ, CI_IDENTITY=json.dumps({**candidate, "engine": False}), NEEDS_JSON=json.dumps(needs)
+            ):
                 self.assertEqual(ci.aggregate(), 1)
             self.assertIn("Authorized engine validation is required", "\n".join(report.call_args.args[0]))
             for state in ("skipped", "failure", "cancelled"):
@@ -333,7 +407,10 @@ class ResultTests(unittest.TestCase):
 
             needs["native-tools"] = {"result": "success"}
             needs["game-linux-arm64"]["result"] = "success"
-            with patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)), patch.object(ci.time, "monotonic", side_effect=[3, 5]):
+            with (
+                patch.dict(os.environ, NEEDS_JSON=json.dumps(needs)),
+                patch.object(ci.time, "monotonic", side_effect=[3, 5]),
+            ):
                 self.assertEqual(ci.aggregate(), 0)
             verify.assert_called_once_with(candidate)
             report_text = "\n".join(report.call_args.args[0])
@@ -371,7 +448,9 @@ class ResultTests(unittest.TestCase):
             needs["game-linux-arm64"]["outputs"] = {} if report is None else {"tests": json.dumps(report)}
             with (
                 self.subTest(report=report),
-                patch.dict(os.environ, NEEDS_JSON=json.dumps(needs), CI_IDENTITY='{"engine":true}', ACTIONS_READ_TOKEN=""),
+                patch.dict(
+                    os.environ, NEEDS_JSON=json.dumps(needs), CI_IDENTITY='{"engine":true}', ACTIONS_READ_TOKEN=""
+                ),
                 patch.object(ci, "job_durations", return_value=({}, None)),
                 patch.object(ci, "verify_current_candidate") as verify,
                 patch.object(ci, "summary") as summary,
@@ -392,7 +471,8 @@ class ResultTests(unittest.TestCase):
     def test_cancelled_cases_still_count_towards_discovery_and_do_not_count_as_errors(self):
         needs = self.successful_jobs()
         needs["game-linux-arm64"]["outputs"]["tests"] = json.dumps(
-            {"total": 3, "passed": 1, "failed": 0, "not_run": 0, "cancelled": 2})
+            {"total": 3, "passed": 1, "failed": 0, "not_run": 0, "cancelled": 2}
+        )
         issues = []
         table = "\n".join(ci.test_summary(needs, issues))
         self.assertEqual(issues, [])
@@ -403,11 +483,14 @@ class ResultTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as work,
             patch.dict(os.environ, CI_TARGET="linux-arm64-game", CI_TEST_PLAN='{"Game":4}', RUNNER_TEMP=work),
-            patch.object(ci, "output") as output, patch.object(ci, "summary"),
+            patch.object(ci, "output") as output,
+            patch.object(ci, "summary"),
         ):
             self.assertEqual(ci.report_tests(), 1)
-            self.assertEqual(json.loads(output.call_args.args[1]),
-                             {"total": 4, "passed": 0, "failed": 0, "not_run": 4, "cancelled": 0})
+            self.assertEqual(
+                json.loads(output.call_args.args[1]),
+                {"total": 4, "passed": 0, "failed": 0, "not_run": 4, "cancelled": 0},
+            )
             partial = {"total": 4, "passed": 1, "failed": 1, "not_run": 1, "cancelled": 1}
             (Path(work) / "umf-test-counts.json").write_text(json.dumps(partial), encoding="utf-8")
             self.assertEqual(ci.report_tests(), 1)
@@ -415,20 +498,32 @@ class ResultTests(unittest.TestCase):
 
     def test_result_checks_the_live_candidate_once_and_rejects_a_moved_base(self):
         candidate = {
-            "repository": ci.REPOSITORY, "pr": 129, "engine": True,
-            "commit": "a" * 40, "head": "b" * 40, "base": "c" * 40,
+            "repository": ci.REPOSITORY,
+            "pr": 129,
+            "engine": True,
+            "commit": "a" * 40,
+            "head": "b" * 40,
+            "base": "c" * 40,
         }
         pr = {
-            "state": "open", "merge_commit_sha": candidate["commit"], "head": {"sha": candidate["head"]},
+            "state": "open",
+            "merge_commit_sha": candidate["commit"],
+            "head": {"sha": candidate["head"]},
             "base": {"ref": "main", "sha": candidate["base"], "repo": {"full_name": ci.REPOSITORY}},
         }
         prefix = f"/repos/{ci.REPOSITORY}"
         reads = [(f"{prefix}/pulls/129", "read"), (f"{prefix}/git/ref/heads/main", "read")]
         event = pull_request_event(head=candidate["head"], base=candidate["base"])
         with (
-            patch.dict(os.environ, CI_IDENTITY=json.dumps(candidate), PUBLIC_READ_TOKEN="read",
-                       GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/129/merge",
-                       GITHUB_ACTOR="contributor", GITHUB_SHA=candidate["commit"]),
+            patch.dict(
+                os.environ,
+                CI_IDENTITY=json.dumps(candidate),
+                PUBLIC_READ_TOKEN="read",
+                GITHUB_EVENT_NAME="pull_request",
+                GITHUB_REF="refs/pull/129/merge",
+                GITHUB_ACTOR="contributor",
+                GITHUB_SHA=candidate["commit"],
+            ),
             patch.object(ci, "event", return_value=event),
         ):
             base = {"object": {"sha": candidate["base"]}}

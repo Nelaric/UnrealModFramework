@@ -93,17 +93,23 @@ def safe_path(path):
     require(isinstance(path, str) and 0 < len(path.encode("utf-8")) <= 512, "Invalid path length.")
     require(".." not in path and not re.search(r'[\x00-\x1f\x7f\\:<>"*?|]', path), f"Unsafe path {path!r}")
     parts = path.split("/")
-    require(len(parts) <= 32 and all(
-        part and part == part.strip() and not part.endswith(".") and not PureWindowsPath(part).is_reserved()
-        for part in parts
-    ), f"Invalid path {path!r}")
+    require(
+        len(parts) <= 32
+        and all(
+            part and part == part.strip() and not part.endswith(".") and not PureWindowsPath(part).is_reserved()
+            for part in parts
+        ),
+        f"Invalid path {path!r}",
+    )
     return unicodedata.normalize("NFC", path).casefold()
 
 
 def files(root):
     info = root.lstat()
-    require(not stat.S_ISLNK(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 1024,
-            f"Linked source path {root}")
+    require(
+        not stat.S_ISLNK(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 1024,
+        f"Linked source path {root}",
+    )
     if stat.S_ISDIR(info.st_mode):
         for child in sorted(root.iterdir()):
             yield from files(child)
@@ -125,17 +131,23 @@ def source_inventory(entries):
         require(name not in seen, f"Duplicate source {path}")
         seen.add(name)
         size = item["size"]
-        require(set(item) == {"path", "size", "sha256"} and type(size) is int and size >= 0
-                and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
-                f"Invalid source record {path}")
+        require(
+            set(item) == {"path", "size", "sha256"}
+            and type(size) is int
+            and size >= 0
+            and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
+            f"Invalid source record {path}",
+        )
         total += size
         ext = Path(path).suffix.lower()
         if path.startswith("Content/"):
             require(ext in {".umap", ".uasset", ".ubulk", ".uexp", ".uptnl"}, f"Unsupported asset {path}")
             has_assets |= ext in {".uasset", ".umap"}
         else:
-            require(path.startswith("Native/") and ext in {".cpp", ".c", ".h", ".hpp", ".inl"},
-                    f"Expected native C/C++ source, got {path}")
+            require(
+                path.startswith("Native/") and ext in {".cpp", ".c", ".h", ".hpp", ".inl"},
+                f"Expected native C/C++ source, got {path}",
+            )
             has_units |= ext in {".c", ".cpp"}
             native = True
     require(total <= MAX_BYTES and has_assets and native == has_units, "Oversized or incomplete source tree.")
@@ -145,17 +157,46 @@ def source_inventory(entries):
 def connect(endpoint, keys):
     host, user, port = endpoint["host"], endpoint["user"], endpoint["port"]
     key = endpoint["hostKey"]
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", host) and
-            re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", user) and
-            type(port) is int and 0 < port <= 65535 and
-            re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/=]+", key), "Invalid build endpoint.")
+    require(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", host)
+        and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", user)
+        and type(port) is int
+        and 0 < port <= 65535
+        and re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/=]+", key),
+        "Invalid build endpoint.",
+    )
     keys.write_text("umf-build " + key + "\n", encoding="ascii")
     ssh = Path(os.environ["SystemRoot"], "System32/OpenSSH/ssh.exe") if os.name == "nt" else Path("/usr/bin/ssh")
-    return [str(ssh), "-T", "-F", "none", "-p", str(port), "-l", user, "-o", "BatchMode=yes",
-            "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlias=umf-build", "-o", "GlobalKnownHostsFile=none",
-            "-o", f'UserKnownHostsFile="{keys.as_posix()}"', "-o", "HostKeyAlgorithms=ssh-ed25519",
-            "-o", "ForwardAgent=no", "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=30",
-            host, "umf-build"]
+    return [
+        str(ssh),
+        "-T",
+        "-F",
+        "none",
+        "-p",
+        str(port),
+        "-l",
+        user,
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "HostKeyAlias=umf-build",
+        "-o",
+        "GlobalKnownHostsFile=none",
+        "-o",
+        f'UserKnownHostsFile="{keys.as_posix()}"',
+        "-o",
+        "HostKeyAlgorithms=ssh-ed25519",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ConnectTimeout=30",
+        "-o",
+        "ServerAliveInterval=30",
+        host,
+        "umf-build",
+    ]
 
 
 @contextlib.contextmanager
@@ -177,9 +218,17 @@ def remote(endpoint, request, work):
 
 def declaration(mod, items, native):
     name = mod["pluginName"]
-    result = {"format": "UMF.ModPackage", "schemaVersion": 5, "version": mod["version"], "modId": name.lower(),
-              "pluginName": name, "packageRoot": "/" + name + "/", "native": native,
-              "lifecycleClasses": mod["lifecycleClasses"], "sourceSha256": digest(encode(items))}
+    result = {
+        "format": "UMF.ModPackage",
+        "schemaVersion": 5,
+        "version": mod["version"],
+        "modId": name.lower(),
+        "pluginName": name,
+        "packageRoot": "/" + name + "/",
+        "native": native,
+        "lifecycleClasses": mod["lifecycleClasses"],
+        "sourceSha256": digest(encode(items)),
+    }
     if "extensions" in mod:
         result["extensions"] = mod["extensions"]
     return result
@@ -190,13 +239,18 @@ def verify_download(stream, request, native, package_kind="all"):
     length = stream.seek(0, os.SEEK_END)
     stream.seek(0)
     magic, major, minor, size, start, logical_size, offset, index_size, total, flags = HEADER.unpack(
-        stream.read(HEADER.size))
-    require(package_kind in PACKAGE_KINDS and
-            (magic, major, minor, size, start, total, flags) ==
-            (b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, length, PACKAGE_KINDS[package_kind])
-            and 0 < logical_size <= CHUNK and 0 < index_size <= MAX_FRAME
-            and start + logical_size < offset and offset + index_size + SIGNATURE_SIZE == length,
-            "Invalid signed package layout.")
+        stream.read(HEADER.size)
+    )
+    require(
+        package_kind in PACKAGE_KINDS
+        and (magic, major, minor, size, start, total, flags)
+        == (b"UMFMOD\0\0", 5, 0, HEADER.size, HEADER.size, length, PACKAGE_KINDS[package_kind])
+        and 0 < logical_size <= CHUNK
+        and 0 < index_size <= MAX_FRAME
+        and start + logical_size < offset
+        and offset + index_size + SIGNATURE_SIZE == length,
+        "Invalid signed package layout.",
+    )
     logical = stream.read(logical_size)
     expected = declaration(request["mod"], request["files"], native)
     require(logical == encode(expected), "The package does not describe the submitted Mod.")
@@ -207,19 +261,27 @@ def verify_download(stream, request, native, package_kind="all"):
         profile = json.loads(group["profile"])
         game = profile["release"]
         name = game["targetPlatform"] + "-" + game["targetArchitecture"]
-        require(name not in releases and group["entries"] and profile["manifestSha256"] == digest(logical)
-                and group["cookProfileId"] == digest(group["profile"].encode("ascii")),
-                f"Invalid cook profile for {name}.")
+        require(
+            name not in releases
+            and group["entries"]
+            and profile["manifestSha256"] == digest(logical)
+            and group["cookProfileId"] == digest(group["profile"].encode("ascii")),
+            f"Invalid cook profile for {name}.",
+        )
         releases[name] = game
         end += sum(item["size"] for item in group["entries"])
-    require(end == offset and digest(encode(releases)) == request["serviceId"],
-            "The package is incomplete or belongs to another Game release.")
+    require(
+        end == offset and digest(encode(releases)) == request["serviceId"],
+        "The package is incomplete or belongs to another Game release.",
+    )
 
 
 def submit(job, resources, work, out):
     service = read_json(resources / "BuildService.json")
-    require(service["sdkContractSha256"] == hash_file(resources / "SdkContract.json"),
-            "The authoring SDK differs from the published contract.")
+    require(
+        service["sdkContractSha256"] == hash_file(resources / "SdkContract.json"),
+        "The authoring SDK differs from the published contract.",
+    )
     sources = {}
     for folder in ("Content", "Native"):
         root = Path(job[folder.lower()])
@@ -228,8 +290,9 @@ def submit(job, resources, work, out):
         for source in files(root):
             path = folder + "/" + source.relative_to(root).as_posix()
             sources[path] = source
-    items = [{"path": name, "size": path.stat().st_size, "sha256": hash_file(path)}
-             for name, path in sorted(sources.items())]
+    items = [
+        {"path": name, "size": path.stat().st_size, "sha256": hash_file(path)} for name, path in sorted(sources.items())
+    ]
     native = source_inventory(items)
     request = {"serviceId": service["id"], "mod": job["mod"], "files": items}
     request_file = work / "source"
@@ -237,8 +300,10 @@ def submit(job, resources, work, out):
         frame(snapshot, request)
         for item in items:
             with sources[item["path"]].open("rb") as source:
-                require(transfer(source, snapshot, item["size"]) == item["sha256"] and not source.read(1),
-                        f"Source changed during submission: {item['path']}")
+                require(
+                    transfer(source, snapshot, item["size"]) == item["sha256"] and not source.read(1),
+                    f"Source changed during submission: {item['path']}",
+                )
     print(f"Submitting {job['mod']['pluginName']} to {service['endpoint']['host']}", flush=True)
     with remote(service["endpoint"], request_file, work) as response:
         result = receive(response)
