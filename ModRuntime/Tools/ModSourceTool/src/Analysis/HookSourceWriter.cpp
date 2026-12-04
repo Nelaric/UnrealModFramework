@@ -69,6 +69,7 @@ struct SourceEdits
 	std::set<std::string>& Found;
 	std::vector<Edit> Edits;
 	bool bValidateOnly;
+	bool bSourceCopy = false;
 
 	bool IsMainFile(CXFile File) const
 	{
@@ -160,7 +161,7 @@ struct SourceEdits
 		}
 		const auto TypeSpelling = [&](CXType Type)
 		{ return Compiler.String(Compiler.clang_getTypeSpelling(Compiler.clang_getCanonicalType(Type))); };
-		std::string Inputs = "*this";
+		std::string Inputs;
 		std::string Parameters;
 		const int Count = Compiler.clang_Cursor_getNumArguments(Cursor);
 		std::set<std::string> Names;
@@ -212,11 +213,22 @@ struct SourceEdits
 		{
 			return;
 		}
+		if (bSourceCopy)
+		{
+			// UHT has already read this header. Keep its physical lines, including later GENERATED_BODY calls.
+			const auto Result = TypeSpelling(Compiler.clang_getCursorResultType(Cursor));
+			Edits.push_back({Begin.Offset, End.Offset,
+			                 "{ PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS return UMF_SOURCE_HOOK_CALL(" + Dispatcher +
+			                     ")(*this, [&](" + Parameters + ") -> " + Result + " " +
+			                     std::string(Bytes.substr(Begin.Offset, End.Offset - Begin.Offset)) + Inputs +
+			                     "); PRAGMA_ENABLE_SHADOW_VARIABLE_WARNINGS }"});
+			return;
+		}
 		const auto PathText = Json(Path::PathToUtf8(Source)).dump();
 		Edits.push_back({Begin.Offset, End.Offset,
 		                 "{\n#if defined(PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS)\n"
 		                 "PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS\n#endif\n    return " +
-		                     Dispatcher + "(" + Inputs + ", [&](" + Parameters + ") -> " +
+		                     Dispatcher + "(*this" + Inputs + ", [&](" + Parameters + ") -> " +
 		                     TypeSpelling(Compiler.clang_getCursorResultType(Cursor)) + "\n#line " +
 		                     std::to_string(Begin.Line) + " " + PathText + "\n" +
 		                     std::string(Bytes.substr(Begin.Offset, End.Offset - Begin.Offset)) +
@@ -225,6 +237,90 @@ struct SourceEdits
 		                     std::to_string(End.Line) + " " + PathText + "\n"});
 	}
 };
+
+struct SourceCopy
+{
+	std::string Original;
+	std::vector<Edit> Edits;
+};
+
+void FindSourceCopyEdits(const Clang& Compiler, CXTranslationUnit Unit, const fs::path& Root,
+                         const std::map<std::string, std::string>& Dispatchers,
+                         std::map<std::string, std::pair<fs::path, unsigned>>& Definitions,
+                         std::map<fs::path, SourceCopy>& Copies, bool bValidateOnly)
+{
+	std::map<fs::path, std::vector<CXCursor>> Files;
+	std::function<void(CXCursor)> Visit = [&](CXCursor Parent)
+	{
+		for (const auto Cursor : Children(Compiler, Parent))
+		{
+			if (Cursor.kind != CXCursor_CXXMethod && Cursor.kind != CXCursor_Namespace &&
+			    Cursor.kind != CXCursor_ClassDecl && Cursor.kind != CXCursor_StructDecl &&
+			    Cursor.kind != CXCursor_ClassTemplate && Cursor.kind != CXCursor_LinkageSpec &&
+			    Cursor.kind != CXCursor_UnexposedDecl)
+			{
+				continue;
+			}
+			const auto Location = SourceLocation(Compiler, Compiler.clang_getCursorLocation(Cursor));
+			if (!Location.File)
+			{
+				continue;
+			}
+			const auto File =
+			    Path::PathFromUtf8(Compiler.String(Compiler.clang_getFileName(Location.File))).lexically_normal();
+			const auto Relative = File.lexically_relative(Root);
+			if (Relative.empty() || *Relative.begin() == "..")
+			{
+				continue;
+			}
+			if (Cursor.kind != CXCursor_CXXMethod)
+			{
+				Visit(Cursor);
+				continue;
+			}
+			if (!Compiler.clang_isCursorDefinition(Cursor))
+			{
+				continue;
+			}
+			const auto Usr = Compiler.String(Compiler.clang_getCursorUSR(Cursor));
+			if (Dispatchers.contains(Usr))
+			{
+				const auto Source = fs::canonical(File);
+				auto [Known, Inserted] = Definitions.try_emplace(Usr, Source, Location.Offset);
+				if (Inserted)
+				{
+					Files[Source].push_back(Cursor);
+				}
+				else if (Known->second != std::pair{Source, Location.Offset})
+				{
+					throw std::runtime_error("Automatic Hook " + Dispatchers.at(Usr) +
+					                         " has multiple C++ definitions: " + Path::PathToUtf8(Source));
+				}
+			}
+		}
+	};
+	Visit(Compiler.clang_getTranslationUnitCursor(Unit));
+
+	for (const auto& [Source, Cursors] : Files)
+	{
+		auto [Copy, Inserted] = Copies.try_emplace(Source);
+		if (Inserted)
+		{
+			Copy->second.Original = File::ReadFile(Source);
+		}
+		std::set<std::string> Found;
+		SourceEdits Work{Compiler,    SourceLocation(Compiler, Compiler.clang_getCursorLocation(Cursors.front())).File,
+		                 Source,      Copy->second.Original,
+		                 Dispatchers, Found,
+		                 {},          bValidateOnly,
+		                 true};
+		for (const auto Cursor : Cursors)
+		{
+			Work.WrapDefinition(Cursor, Dispatchers.at(Compiler.String(Compiler.clang_getCursorUSR(Cursor))));
+		}
+		Copy->second.Edits.insert(Copy->second.Edits.end(), Work.Edits.begin(), Work.Edits.end());
+	}
+}
 } // namespace
 
 void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
@@ -242,11 +338,16 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 	const std::unique_ptr<void, decltype(Compiler.clang_disposeIndex)> Index(Compiler.clang_createIndex(0, 0),
 	                                                                         Compiler.clang_disposeIndex);
 	Json Output = Json::array();
+	const bool bSourceCopies = Request.value("stockSourceCopies", false);
 	for (const auto& Module : Request.at("modules"))
 	{
 		const auto Owner = Module.at("owner").get<std::string>();
 		const auto Dispatchers = Module.at("dispatchers").get<std::map<std::string, std::string>>();
 		std::set<std::string> Found;
+		std::map<std::string, std::pair<fs::path, unsigned>> Definitions;
+		std::map<fs::path, SourceCopy> Copies;
+		std::set<fs::path> TranslationUnits;
+		const auto Root = bSourceCopies ? Path::PathFromUtf8(Module.at("root").get<std::string>()) : fs::path{};
 		for (const auto& Source : Module.at("sources"))
 		{
 			const auto SourceName = Source.get<std::string>();
@@ -254,6 +355,12 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 			auto Bytes = File::ReadFile(Options.Source);
 			const auto Command = CompilationDatabase::LoadCompileCommand(Compiler, Options);
 			const auto Unit = TranslationUnitParser::ParseUnit(Compiler, Index.get(), Command, Options.Source);
+			if (bSourceCopies)
+			{
+				TranslationUnits.insert(Options.Source);
+				FindSourceCopyEdits(Compiler, Unit.get(), Root, Dispatchers, Definitions, Copies, bValidateOnly);
+				continue;
+			}
 			SourceEdits Work{Compiler,
 			                 Compiler.clang_getFile(Unit.get(), SourceName.c_str()),
 			                 Options.Source,
@@ -294,11 +401,30 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 		}
 		for (const auto& [Usr, Dispatcher] : Dispatchers)
 		{
-			if (!Found.contains(Usr))
+			if (!Found.contains(Usr) && !Definitions.contains(Usr))
 			{
-				throw std::runtime_error("Missing out-of-line definition for " + Dispatcher + " in " + Owner +
-				                         " analysis translation units.");
+				throw std::runtime_error(
+				    std::string(bSourceCopies ? "Missing definition for " : "Missing out-of-line definition for ") +
+				    Dispatcher + " in " + Owner + " analysis translation units.");
 			}
+		}
+		for (auto& [Source, Copy] : Copies)
+		{
+			if (Copy.Original != File::ReadFile(Source))
+			{
+				throw std::runtime_error("Hook source changed during analysis: " + Path::PathToUtf8(Source));
+			}
+			auto Code = Copy.Original;
+			std::ranges::sort(Copy.Edits, std::greater{}, &Edit::Begin);
+			for (const auto& Edit : Copy.Edits)
+			{
+				Code.replace(Edit.Begin, Edit.End - Edit.Begin, Edit.Replacement);
+			}
+			Output.push_back({{"owner", Owner},
+			                  {"source", Path::PathToUtf8(Source)},
+			                  {"header", !TranslationUnits.contains(Source)},
+			                  {"original", Copy.Original},
+			                  {"code", Code}});
 		}
 	}
 	std::cout << Output.dump() << '\n';

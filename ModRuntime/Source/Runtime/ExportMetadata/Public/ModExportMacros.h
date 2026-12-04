@@ -15,6 +15,24 @@
 #include <type_traits>
 #endif
 
+// Only generated source copies use this entry point. A metadata bootstrap executes their original bodies.
+#if defined(MOD_API_BOOTSTRAP) && MOD_API_BOOTSTRAP
+namespace Mod::ExportMetadata::Private
+{
+template <typename Object, typename Original, typename... Arguments>
+decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
+{
+	return Callable(static_cast<Arguments&&>(Args)...);
+}
+} // namespace Mod::ExportMetadata::Private
+#define UMF_SOURCE_HOOK_CALL(Dispatcher) ::Mod::ExportMetadata::Private::CallOriginal
+#else
+#if __has_include("Host/ModRuntimeHookDispatch.h")
+#include "Host/ModRuntimeHookDispatch.h"
+#endif
+#define UMF_SOURCE_HOOK_CALL(Dispatcher) Dispatcher
+#endif
+
 /** @brief Marks a function as a Mod API declaration.
  *
  * @param ... Metadata tokens reserved for the export generator.

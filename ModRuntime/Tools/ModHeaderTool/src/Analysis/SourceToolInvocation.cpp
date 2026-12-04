@@ -108,7 +108,9 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 			if (Entry.Module == Module.Name && !Entry.DefinitionUsr.empty())
 			{
 				Dispatchers[Entry.DefinitionUsr] =
-				    "::Mod::Generated::" + Entry.Module + "::" + Entry.CppHelperName() + "::Dispatch";
+				    "::Mod::Generated::" + Entry.Module + "::" +
+				    (Model.Input.bStockSourceCopies ? Entry.SourceDispatcherName()
+				                                    : Entry.CppHelperName() + "::Dispatch");
 			}
 		}
 		if (Dispatchers.empty())
@@ -118,14 +120,20 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		std::set<fs::path> Candidates;
 		for (const auto& [Usr, Dispatcher] : Dispatchers.items())
 		{
-			const auto Methods = Model.NativeMethodUnits.find(Usr);
-			if (Methods == Model.NativeMethodUnits.end())
+			if (const auto Methods = Model.NativeMethodUnits.find(Usr); Methods != Model.NativeMethodUnits.end())
+			{
+				Candidates.insert(Methods->second.begin(), Methods->second.end());
+			}
+			else if (const auto Headers = Model.HeaderMethodUnits.find(Usr); Headers != Model.HeaderMethodUnits.end())
+			{
+				Candidates.insert(Headers->second.begin(), Headers->second.end());
+			}
+			else
 			{
 				// Let MST diagnose a definition that the declaration pass could not locate.
 				Candidates.insert(Module.TranslationUnits.begin(), Module.TranslationUnits.end());
 				break;
 			}
-			Candidates.insert(Methods->second.begin(), Methods->second.end());
 		}
 		Json Sources = Json::array();
 		for (const auto& Unit : Module.TranslationUnits)
@@ -135,7 +143,10 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 				Sources.push_back(Path::PathToUtf8(Unit));
 			}
 		}
-		Modules.push_back({{"owner", Module.Name}, {"sources", Sources}, {"dispatchers", Dispatchers}});
+		Modules.push_back({{"owner", Module.Name},
+		                   {"root", Path::PathToUtf8(Module.Root)},
+		                   {"sources", Sources},
+		                   {"dispatchers", Dispatchers}});
 	}
 	if (Modules.empty())
 	{
@@ -146,6 +157,7 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 	auto Request = SourceRequest(Model, Database, ClangLibrary);
 	Request["format"] = "UMF.HookSourceRequest";
 	Request["schemaVersion"] = 1;
+	Request["stockSourceCopies"] = Model.Input.bStockSourceCopies;
 	Request["modules"] = std::move(Modules);
 	const SourceReport Report(Model.Input.File.parent_path());
 	Mod::BuildTool::File::WriteFileAtomically(Report.Request, Request.dump(2) + "\n");
@@ -168,8 +180,10 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		const auto Module = std::ranges::find(Model.Input.Modules, Owner, &ModuleInput::Name);
 		const auto Source = fs::canonical(Path::PathFromUtf8(Record.at("source").get<std::string>()));
 		const auto Original = Hash::HashBytes(Record.at("original").get_ref<const std::string&>());
+		const bool bHeader = Record.value("header", false);
 		if (Module == Model.Input.Modules.end() ||
-		    std::ranges::find(Module->TranslationUnits, Source) == Module->TranslationUnits.end() ||
+		    (!(Model.Input.bStockSourceCopies && bHeader) &&
+		     std::ranges::find(Module->TranslationUnits, Source) == Module->TranslationUnits.end()) ||
 		    Hash::HashFile(Source) != Original)
 		{
 			throw std::runtime_error("The reported automatic Hook source is stale or outside its module inputs.");
@@ -186,13 +200,17 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		const auto File = "Diagnostics/HookSources/" + Owner + "/" + Path::PathToUtf8(Relative);
 		auto Code = Record.at("code").get<std::string>();
 		const auto Witness = "UMF_ModHook_" + Hash::HashBytes(File + '\n' + Code);
-		Code += "\nextern \"C\" void " + Witness + "() {}\n";
+		Code += bHeader ? "\n#define " + Witness + " 1\n" : "\nextern \"C\" void " + Witness + "() {}\n";
 		Plan.push_back({{"owner", Owner},
 		                {"source", Path::PathToUtf8(Source)},
 		                {"sourceHash", Original},
 		                {"generated", File},
 		                {"generatedHash", Hash::HashBytes(Code)},
 		                {"witness", Witness}});
+		if (bHeader)
+		{
+			Plan.back()["header"] = true;
+		}
 		if (!Model.HookSources.emplace(File, std::move(Code)).second)
 		{
 			throw std::runtime_error("Duplicate automatic Hook translation unit: " + File);

@@ -11,19 +11,19 @@
 	"EnabledByDefault": false,
 	"PreBuildSteps": {
 		"Win64": [
-			"if not \"$(ProjectFile)\"==\"\" call \"$(PluginDir)\\Tools\\RunHostTool.bat\" guard \"$(ProjectFile)\" || exit /b 1",
+			"if not \"$(ProjectFile)\"==\"\" call \"$(PluginDir)\\Tools\\RunHostTool.bat\" guard \"$(ProjectFile)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\" || exit /b 1",
 			"if not \"$(ProjectFile)\"==\"\" if \"$(TargetType)\"==\"Editor\" call \"$(PluginDir)\\Tools\\RunHostTool.bat\" capture-editor-inputs \"$(ProjectFile)\" \"$(EngineDir)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\""
 		],
 		"Linux": [
-			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\" || exit $?; fi",
+			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\" || exit $?; fi",
 			"if [ -n \"$(ProjectFile)\" ] && [ \"$(TargetType)\" = Editor ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" capture-editor-inputs \"$(ProjectFile)\" \"$(EngineDir)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\"; fi"
 		],
 		"LinuxArm64": [
-			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\" || exit $?; fi",
+			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\" || exit $?; fi",
 			"if [ -n \"$(ProjectFile)\" ] && [ \"$(TargetType)\" = Editor ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" capture-editor-inputs \"$(ProjectFile)\" \"$(EngineDir)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\"; fi"
 		],
 		"Mac": [
-			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\" || exit $?; fi",
+			"if [ -n \"$(ProjectFile)\" ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" guard \"$(ProjectFile)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\" || exit $?; fi",
 			"if [ -n \"$(ProjectFile)\" ] && [ \"$(TargetType)\" = Editor ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" capture-editor-inputs \"$(ProjectFile)\" \"$(EngineDir)\" \"$(TargetName)\" \"$(TargetPlatform)\" \"$(TargetConfiguration)\"; fi"
 		]
 	},

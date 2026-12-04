@@ -55,6 +55,16 @@ struct Roots
 				throw std::runtime_error("Ambiguous plugin identity for Metadata inputs: " + Name);
 			}
 		}
+		// The Editor reads ModRuntime's configuration even when it is not selected as a game export module.
+		// A project plugin junction can place those inputs outside the physical project tree.
+		if (!PluginRoots.contains("ModRuntime"))
+		{
+			const auto Framework = Tools::ExportModules::FindProjectPlugin(this->Project, "ModRuntime", false);
+			if (!Framework.empty())
+			{
+				PluginRoots.emplace("ModRuntime", Framework.parent_path());
+			}
+		}
 	}
 
 	std::string Encode(const fs::path& Path) const

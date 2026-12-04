@@ -100,6 +100,14 @@ int UeCommands::GuardHost(const CommandArguments& Command)
 	return 0;
 }
 
+int UeCommands::StageHostSources(const CommandArguments& Command)
+{
+	UeHostRules::StageSources(fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Command.Options.at("--project")))),
+	                          Command.Options.at("--target"), Command.Options.at("--platform"),
+	                          Command.Options.at("--configuration"));
+	return 0;
+}
+
 int UeCommands::BuildProject(const CommandArguments& Command)
 {
 	auto Target = ReadTarget(Command);

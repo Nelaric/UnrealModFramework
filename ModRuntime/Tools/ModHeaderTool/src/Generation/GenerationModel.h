@@ -28,6 +28,7 @@ struct GenerationModel
 	std::map<std::string, Extension> Extensions;
 	std::map<std::string, std::string> HookSources;
 	std::map<std::string, std::set<fs::path>> NativeMethodUnits;
+	std::map<std::string, std::set<fs::path>> HeaderMethodUnits;
 	std::map<std::string, ResolvedType> Types;
 	std::map<std::string, std::pair<std::string, TypeIdentity>> IdentityOwners;
 	std::set<fs::path> Dependencies;

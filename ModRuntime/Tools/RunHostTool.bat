@@ -28,7 +28,7 @@ if errorlevel 1 exit /b 1
 
 :run
 if /i "%~1"=="guard" (
-    "%UMF_HOST_TOOL%" guard-ue-host --project "%~2"
+    "%UMF_HOST_TOOL%" stage-ue-host-sources --project "%~2" --target "%~3" --platform "%~4" --configuration "%~5"
 ) else if /i "%~1"=="editor-sdk-task" (
     "%UMF_HOST_TOOL%" editor-sdk-task --task "%~2"
 ) else (
