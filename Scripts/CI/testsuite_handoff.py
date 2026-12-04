@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Transfer Editor artifacts and prepared Game objects within a Development CI run."""
 
+import json
 import os
 import subprocess
 import sys
@@ -205,9 +206,14 @@ class TestSuiteHandoff:
             if item.endswith(".target")
         ]
         require(len(receipts) == 1, "The Game action graph must produce exactly one UBT target receipt.")
+        modules = json.loads(
+            subprocess.check_output(
+                [self.build.mht, "discover", self.host], cwd=self.host.parent, env=self.build.environment
+            )
+        )
         document["umf"] = {
             "engine": str(self.build.engine),
-            "modules": {"Common": str(self.host.parent / "Source/Common")},
+            "modules": {module["name"]: module["sourceDirectory"] for module in modules},
             "targetReceipt": receipts[0],
             "contexts": str(self.host_target / "watch.json"),
         }
@@ -215,10 +221,12 @@ class TestSuiteHandoff:
 
     def execute_actions(self, graph, selected, name):
         def execute(path):
+            # UBT writes a structured JSON log beside its text log.
+            log = path.with_name(path.stem + "-ubt.log")
             self.build.run_ubt(
                 "-Mode=Execute",
                 f"-Actions={path}",
-                f"-Log={path.with_suffix('.log')}",
+                f"-Log={log}",
                 project=self.host,
                 environment={"ISBUILDMACHINE" if os.name == "nt" else "IsBuildMachine": "1"},
             )

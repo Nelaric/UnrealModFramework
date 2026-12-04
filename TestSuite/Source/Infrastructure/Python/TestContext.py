@@ -197,7 +197,7 @@ class TestContext:
         steps = []
         if self.target_type == "Game":
             plan = self.run_dir / "host-actions.json"
-            steps.append((f"-WriteOutdatedActions={plan}", f"-Log={self.run_dir / 'host-actions.log'}"))
+            steps.append((f"-WriteOutdatedActions={plan}", f"-Log={self.run_dir / 'host-actions.ubt.log'}"))
         steps.append((f"-Log={self.run_dir / 'host-build.ubt.log'}",))
         with log.open("wb") as stream:
             for step in steps:

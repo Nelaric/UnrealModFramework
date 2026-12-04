@@ -83,6 +83,7 @@ class TestSuiteBuild:
         self.project = self.suite / "TestSuite.uproject"
         self.plugin = self.suite / "Plugins/ModRuntime"
         self.mbt = self.plugin / "Tools/build/ModBuildTool" / f"ModBuildTool{EXE}"
+        self.mht = self.plugin / "Tools/build/ModHeaderTool" / f"ModHeaderTool{EXE}"
         self.environment = {
             **environment,
             "UMF_SDK": str(sdk),
