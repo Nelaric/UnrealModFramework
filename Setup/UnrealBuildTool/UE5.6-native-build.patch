@@ -134,7 +134,7 @@ diff --git a/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifier
 new file mode 100644
 --- /dev/null
 +++ b/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,292 @@
 +// Copyright (c) 2026 Nelaric Contributors
 +using System;
 +using System.Collections.Generic;
@@ -347,7 +347,8 @@ new file mode 100644
 +			}
 +
 +			var CompileActions = Actions.Select((Action, Id) => (Action, Id))
-+				.Where(Entry => Entry.Action.ActionType == ActionType.Compile)
++				.Where(Entry => Entry.Action.ActionType == ActionType.Compile
++					&& Entry.Action.CommandPath != null && Entry.Action.WorkingDirectory != null)
 +				.ToDictionary(Entry => Entry.Id, Entry => Entry.Action);
 +			if (CompileActions.Count == 0)
 +			{
@@ -378,7 +379,7 @@ new file mode 100644
 +						Entry.Value.CommandArguments,
 +						Entry.Value.CommandVersion,
 +						WorkingDirectory = Entry.Value.WorkingDirectory.FullName,
-+						ProducedItems = Entry.Value.ProducedItems.Select(Item => Item.FullName),
++						ProducedItems = Entry.Value.ProducedItems.Where(Item => Item != null).Select(Item => Item.FullName),
 +					}),
 +				}));
 +				foreach (var Modify in Modifiers)

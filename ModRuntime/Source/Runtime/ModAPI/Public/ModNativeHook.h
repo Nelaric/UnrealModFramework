@@ -112,7 +112,10 @@ private:
 			{
 				return FMath::IsFinite(Value);
 			}
-			return true;
+			else
+			{
+				return true;
+			}
 		}
 	}
 
