@@ -166,8 +166,8 @@ def source_timing():
 
 def measure_build(ctx):
     project = ctx.stage_host(ctx.run_dir / "IncrementalHost")
-    build = ctx.host_command(project)
-    output_of(run(build, cwd=project.parent), "Build isolated incremental benchmark host")
+    log = f"-Log={ctx.run_dir / 'incremental-build.ubt.log'}"
+    output_of(ctx.ubt(project, log), "Build isolated incremental benchmark host")
     out = project.parent / "Intermediate/ModTools/ModHeaderTool/Generated" / ctx.variant
     manifest = read_json(out / "TestSuite.generated-artifacts.json")
     _, receipt = ctx.target_receipt(project.parent)
@@ -188,7 +188,7 @@ def measure_build(ctx):
     try:
         for i in range(4):
             start = time.perf_counter()
-            output_of(run(build, cwd=project.parent), "Repeat identical MBT/UBT build")
+            output_of(ctx.ubt(project, log), "Repeat identical native UBT build")
             elapsed = time.perf_counter() - start
             current = evidence()
             changed = [p for p in before if before[p] != current[p]]
@@ -208,7 +208,7 @@ def incremental_timing():
     require("error" not in result, result.get("error", "Unexpected benchmark failure"))
     samples = result["samples"]
     require(len(samples) == 3 and min(samples) > 0, "Missing UBT samples")
-    print(f"Measurement unchanged MBT/UBT host build median {statistics.median(samples):.6f}s samples {samples}")
+    print(f"Measurement unchanged native UBT host build median {statistics.median(samples):.6f}s samples {samples}")
 
 
 def active_editor(script):

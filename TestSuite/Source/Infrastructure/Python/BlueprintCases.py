@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from .Automation import check_case, run_automation
-from .TestContext import TestContext, expect_equal, output_of, read_json, require, run
+from .TestContext import TestContext, expect_equal, output_of, read_json, require
 
 TYPE = "testsuite.blueprint.probe"
 ASSET = "/Game/UMFTests/BP_ContractProbe"
@@ -29,7 +29,7 @@ def prepare_blueprint(ctx):
     require((root / "Content/UMFTests/BP_ContractProbe.uasset").is_file(), "Missing authored Kismet package")
     ctx.stage_exports(root)
     (root / "Source/Common/Public/ModTestBlueprintProbeReady.h").write_text("#pragma once\n", encoding="utf-8")
-    process = run(ctx.host_command(project), cwd=root)
+    process = ctx.ubt(project, f"-Log={ctx.run_dir / 'blueprint-host.ubt.log'}")
     (ctx.run_dir / "blueprint-host.log").write_text(process.stdout, encoding="utf-8")
     output_of(process, "Build the host from the saved Blueprint")
 
