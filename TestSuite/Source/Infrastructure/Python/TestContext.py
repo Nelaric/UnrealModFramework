@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Resolve TestSuite inputs and run the real tools for the selected target."""
 
+import hashlib
 import json
 import os
 import platform
@@ -123,7 +124,7 @@ class TestContext:
         )
         return destination / self.project.name
 
-    def ubt(self, project, *options):
+    def ubt_command(self, project, *options):
         if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
             not_run("The native UnrealBuildTool toolchain did not complete.")
         engine = self.engine()
@@ -151,7 +152,17 @@ class TestContext:
             and not (engine / "Binaries" / self.platform / "dump_syms").is_file()
         ):
             arguments.append("-NoDumpSyms")
-        return run([dotnet, ubt, *arguments, *options], cwd=engine / "Source")
+        if self.platform == "Win64":
+            for name, flag in (
+                ("UMF_MSVC_VERSION", "CompilerVersion"),
+                ("UMF_WINDOWS_SDK_VERSION", "WindowsSDKVersion"),
+            ):
+                if value := os.environ.get(name):
+                    arguments.append(f"-{flag}={value}")
+        return [dotnet, ubt, *arguments, *options]
+
+    def ubt(self, project, *options):
+        return run(self.ubt_command(project, *options), cwd=self.engine() / "Source")
 
     def stage_exports(self, destination):
         source = self.root / "Source/Common"
@@ -159,55 +170,11 @@ class TestContext:
         common.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / "Common.Build.cs", common)
         for template in sorted((source / "Exports").glob("*.in")):
-            # A normal UBT build compiles the runtime component tests. MBT owns
-            # builds that include the export declarations and generated bodies.
+            # Stage the exports only for the host build, keeping the base target independent of the fixtures.
             visibility = "Public" if template.stem.endswith(".h") else "Private"
             directory = common / visibility
             directory.mkdir(exist_ok=True)
             shutil.copy2(template, directory / template.stem)
-
-    def host_command(self, project):
-        if self.target_type == "Game" and (metadata := os.environ.get("UMF_TEST_EDITOR_METADATA")):
-            return [
-                self.tool("ModBuildTool"),
-                "build-ue-target",
-                "--engine",
-                self.engine(),
-                "--project",
-                project,
-                "--target",
-                self.target,
-                "--platform",
-                self.platform,
-                "--configuration",
-                self.configuration,
-                "--architecture",
-                self.architecture,
-                "--mode",
-                "normal",
-                "--metadata",
-                metadata,
-                "--commit",
-                os.environ["UMF_TEST_SOURCE_COMMIT"],
-                "--engine-commit",
-                os.environ["UMF_TEST_ENGINE_COMMIT"],
-            ]
-        return [
-            self.tool("ModBuildTool"),
-            "build-project-host",
-            "--engine",
-            self.engine(),
-            "--project",
-            project,
-            "--target",
-            self.target,
-            "--platform",
-            self.platform,
-            "--configuration",
-            self.configuration,
-            "--architecture",
-            self.architecture,
-        ]
 
     def build_host(self):
         if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
@@ -225,17 +192,49 @@ class TestContext:
             return
         project = self.run_dir / "Host" / self.project.name
         log = self.run_dir / "host-build.log"
-        command = self.host_command(project)
         self.stage_host(project.parent)
+        options = ("-NoHotReloadFromIDE", "-NoUBA", "-NoUBALocal", "-MaxParallelActions=4")
+        steps = []
+        if self.target_type == "Game":
+            plan = self.run_dir / "host-actions.json"
+            steps.append((f"-WriteOutdatedActions={plan}", f"-Log={self.run_dir / 'host-actions.ubt.log'}"))
+        steps.append((f"-Log={self.run_dir / 'host-build.ubt.log'}",))
         with log.open("wb") as stream:
-            result = subprocess.run(command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False)
-        if result.returncode:
-            raise RuntimeError(f"MBT exited with {result.returncode}. {self.host_failure()}")
+            for step in steps:
+                result = subprocess.run(
+                    self.ubt_command(project, *options, *step),
+                    cwd=self.engine() / "Source",
+                    stdout=stream,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+                if result.returncode:
+                    stream.flush()
+                    raise RuntimeError(f"UBT exited with {result.returncode}. {self.host_failure()}")
+        if self.target_type == "Game":
+            self.record_hook_objects(plan, project.parent)
+
+    def record_hook_objects(self, plan, project_root):
+        objects = []
+        for action in read_json(plan)["Actions"]:
+            _, marker, source_hash = action["CommandVersion"].rpartition(" HookSource=")
+            if marker:
+                outputs = [
+                    Path(item) for item in action["ProducedItems"] if Path(item).suffix.lower() in {".o", ".obj"}
+                ]
+                require(len(outputs) == 1, f"Expected one UBT Hook object for {action['StatusDescription']}")
+                obj = outputs[0].resolve(strict=True)
+                require(obj.is_relative_to(project_root), f"Hook object is outside the built host: {obj}")
+                with obj.open("rb") as stream:
+                    object_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+                objects.append({"generatedHash": source_hash, "object": str(obj), "objectHash": object_hash})
+        require(objects, "UBT did not compile the generated Hook source.")
+        (self.run_dir / "HookObjects.json").write_text(json.dumps({"objects": objects}), encoding="utf-8")
 
     def host_failure(self):
         log = self.run_dir / "host-build.log"
         return (
-            f"MBT did not build {self.target} with the real Common exports.\n"
+            f"UBT did not build {self.target} with the real Common exports.\n"
             f"{log.read_text(encoding='utf-8', errors='replace')[-5000:] if log.exists() else log}"
         )
 

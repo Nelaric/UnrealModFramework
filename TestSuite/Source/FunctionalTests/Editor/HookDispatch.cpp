@@ -2,8 +2,130 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && !MOD_API_BOOTSTRAP && __has_include("ModTestActor.h")
 #include "../../Infrastructure/Fixtures/Dispatch.h"
 
+#include <type_traits>
+
 namespace Mod::Tests
 {
+namespace
+{
+template <class T> void AppendArgument(TArray<uint8>& Bytes, const T& Value)
+{
+	if constexpr (std::is_same_v<T, bool>)
+	{
+		Bytes.Add(Value ? 1 : 0);
+	}
+	else
+	{
+		Bytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value));
+	}
+}
+
+template <class TResult> using TSignatureResult = std::conditional_t<std::is_void_v<TResult>, uint8, TResult>;
+
+template <class TResult, class... TArguments>
+bool CheckSignature(FAutomationTestBase& Test, const TCHAR* Member, TResult (AModTestActor::*Call)(TArguments...),
+                    int32 ExpectedValue, TSignatureResult<TResult> ExpectedResult, TArguments... Arguments)
+{
+	using Extension::FPayload;
+	using FCalls = Extension::THandlerCalls<FPayload>;
+	TArray<uint8> Before;
+	(AppendArgument(Before, Arguments), ...);
+	TArray<uint8> After = Before;
+	Before.AddZeroed(sizeof(ExpectedResult));
+	AppendArgument(After, ExpectedResult);
+	FDispatch F;
+	const FName Id(FString(TEXT("hook/ue.common.modtestactor/")) + Member);
+	if (!F.Open(Test, Id))
+	{
+		return false;
+	}
+
+	auto Observe = [&](const TCHAR* Name, const TArray<uint8>& Expected, int32 Calls, int32 Value)
+	{
+		FCalls Observer;
+		Observer.Hook = [&, Name, Calls, Value](FPayload Packet) -> Extension::THookDecision<FPayload>
+		{
+			F.Trace.Add(Name);
+			const auto Bytes = Packet.GetNativeCall();
+			Test.TestTrue(
+			    FString::Printf(TEXT("%s receives inputs in declaration order and the expected result slot"), Name),
+			    Bytes.Num() == Expected.Num() &&
+			        FMemory::Memcmp(Bytes.GetData(), Expected.GetData(), Bytes.Num()) == 0);
+			Test.TestEqual(FString::Printf(TEXT("%s observes the original call count"), Name),
+			               F.Actor->GetChangeCalls(), Calls);
+			Test.TestEqual(FString::Printf(TEXT("%s observes actor state"), Name), F.Actor->GetValue(), Value);
+			return {};
+		};
+		return Observer;
+	};
+	if (!ExpectError(Test, TEXT("Register Pre callback"),
+	                 F.Add(*F.A, Id, TEXT("pre"), EStage::Pre, EOp::None, Observe(TEXT("Pre"), Before, 0, 100)),
+	                 EErr::None) ||
+	    !ExpectError(
+	        Test, TEXT("Register Post callback"),
+	        F.Add(*F.A, Id, TEXT("post"), EStage::Post, EOp::None, Observe(TEXT("Post"), After, 1, ExpectedValue)),
+	        EErr::None))
+	{
+		return false;
+	}
+	if constexpr (std::is_void_v<TResult>)
+	{
+		(F.Actor->*Call)(Arguments...);
+	}
+	else
+	{
+		Test.TestEqual(TEXT("Caller receives the original result"), (F.Actor->*Call)(Arguments...), ExpectedResult);
+	}
+	Test.TestEqual(TEXT("Original body executes once"), F.Actor->GetChangeCalls(), 1);
+	Test.TestEqual(TEXT("Original body commits the expected state"), F.Actor->GetValue(), ExpectedValue);
+	return Test.TestEqual(TEXT("Pre and Post each execute once in order"), FString::Join(F.Trace, TEXT(",")),
+	                      FString(TEXT("Pre,Post")));
+}
+struct FSignatureCase
+{
+	const TCHAR* Name;
+	bool (*Check)(FAutomationTestBase&);
+};
+
+const FSignatureCase SignatureCases[]{
+    {TEXT("Hook0Void"), [](FAutomationTestBase& Test)
+     { return CheckSignature(Test, TEXT("hook0-void"), &AModTestActor::Hook0Void, 102, uint8{0}); }},
+    {TEXT("Hook0Value"), [](FAutomationTestBase& Test)
+     { return CheckSignature(Test, TEXT("hook0-value"), &AModTestActor::Hook0Value, 103, 103); }},
+    {TEXT("Hook1Void"), [](FAutomationTestBase& Test)
+     { return CheckSignature(Test, TEXT("hook1-void"), &AModTestActor::Hook1Void, 93, uint8{0}, int32{-7}); }},
+    {TEXT("Hook1Value"), [](FAutomationTestBase& Test)
+     { return CheckSignature(Test, TEXT("hook1-value"), &AModTestActor::Hook1Value, 109, 109.5, uint8{9}); }},
+    {TEXT("Hook2Void"), [](FAutomationTestBase& Test)
+     { return CheckSignature(Test, TEXT("hook2-void"), &AModTestActor::Hook2Void, 110, uint8{0}, int32{7}, true); }},
+    {TEXT("Hook2Value"), [](FAutomationTestBase& Test)
+     { return CheckSignature(Test, TEXT("hook2-value"), &AModTestActor::Hook2Value, 106, 106.25f, int32{-2}, 8.5); }},
+    {TEXT("Hook3Void"),
+     [](FAutomationTestBase& Test) {
+	     return CheckSignature(Test, TEXT("hook3-void"), &AModTestActor::Hook3Void, 101, uint8{0}, int32{-4}, false,
+	                           7.5f);
+     }},
+    {TEXT("Hook3Value"),
+     [](FAutomationTestBase& Test)
+     {
+	     return CheckSignature(Test, TEXT("hook3-value"), &AModTestActor::Hook3Value, 103, int64{0x100000000LL} + 103,
+	                           int32{-3}, uint8{4}, 2.5);
+     }},
+    {TEXT("Hook4Void"),
+     [](FAutomationTestBase& Test)
+     {
+	     return CheckSignature(Test, TEXT("hook4-void"), &AModTestActor::Hook4Void, 116, uint8{0}, int32{5}, true,
+	                           -2.5f, uint8{8});
+     }},
+    {TEXT("Hook4Value"),
+     [](FAutomationTestBase& Test)
+     {
+	     return CheckSignature(Test, TEXT("hook4-value"), &AModTestActor::Hook4Value, 102, 102.125, int32{-9}, false,
+	                           6.25f, uint8{7});
+     }},
+};
+} // namespace
+
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FFunctionalTestsHookHostCases, "Nelaric.TestSuite.Host.FunctionalTests.Editor.Hook",
                                   EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FFunctionalTestsHookHostCases::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
@@ -17,9 +139,21 @@ void FFunctionalTestsHookHostCases::GetTests(TArray<FString>& Names, TArray<FStr
 		Names.Add(Name);
 		Commands.Add(Name);
 	}
+	for (const FSignatureCase& Signature : SignatureCases)
+	{
+		Names.Add(Signature.Name);
+		Commands.Add(Signature.Name);
+	}
 }
 bool FFunctionalTestsHookHostCases::RunTest(const FString& Case)
 {
+	for (const FSignatureCase& Signature : SignatureCases)
+	{
+		if (Case == Signature.Name)
+		{
+			return Signature.Check(*this);
+		}
+	}
 
 	FDispatch F;
 	if (!F.Open(*this))

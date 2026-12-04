@@ -31,6 +31,7 @@ from development import (
     write_json,
 )
 from editor_test_inputs import ARTIFACT_DIRECTORY, FIXTURE_DIRECTORY, EditorTestInputs
+from native_ubt import UBT_PATCH, UBT_SOURCE_ASSET, build_ubt, install_ubt_sources
 from testsuite_handoff import TestSuiteHandoff, wait_for_editor_artifact
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
@@ -51,7 +52,11 @@ def resolve_sdk_release(tag, token):
         and not release["prerelease"],
         f"UMFCI {tag} must be a published, immutable SDK release",
     )
-    return {"id": release["id"], "assets": {asset["name"]: asset["id"] for asset in release["assets"]}}
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    record = {"id": release["id"], "assets": {name: asset["id"] for name, asset in assets.items()}}
+    if source := assets.get(UBT_SOURCE_ASSET):
+        record["ubt-source"] = {key: source[key] for key in ("digest", "size")}
+    return record
 
 
 def sdk_package(index, tag, slug):
@@ -78,6 +83,7 @@ class TestSuiteBuild:
         self.project = self.suite / "TestSuite.uproject"
         self.plugin = self.suite / "Plugins/ModRuntime"
         self.mbt = self.plugin / "Tools/build/ModBuildTool" / f"ModBuildTool{EXE}"
+        self.mht = self.plugin / "Tools/build/ModHeaderTool" / f"ModHeaderTool{EXE}"
         self.environment = {
             **environment,
             "UMF_SDK": str(sdk),
@@ -87,19 +93,29 @@ class TestSuiteBuild:
             "UMF_NATIVE_TOOLS_READY": "1",
         }
 
-    def run_ubt(self, *options):
-        require(self.project.is_file() and self.mbt.is_file(), "Install the TestSuite ModRuntime distribution first")
+    @property
+    def variant(self):
+        return Path(self.target, self.ubt_platform, self.configuration, self.architecture)
+
+    def run_ubt(self, *options, project=None, environment=None):
+        project = self.project if project is None else project
+        require(project.is_file() and self.mbt.is_file(), "Install the TestSuite ModRuntime distribution first")
+        environment = {**self.environment, **(environment or {})}
         ubt = self.engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
-        dotnet = Path(self.environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
+        dotnet = Path(environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
         require(ubt.is_file() and dotnet.is_file(), "The SDK is missing UnrealBuildTool or the selected .NET runtime")
         arguments = [
             self.target,
             self.ubt_platform,
             self.configuration,
-            f"-Project={self.project}",
+            f"-Project={project}",
             f"-Architecture={self.architecture}",
             "-WaitMutex",
             "-NoEngineChanges",
+            "-NoHotReloadFromIDE",
+            "-NoUBA",
+            "-NoUBALocal",
+            "-MaxParallelActions=4",
         ]
         if self.ubt_platform in {"Linux", "LinuxArm64"}:
             arguments.append("-NoDumpSyms")
@@ -108,16 +124,12 @@ class TestSuiteBuild:
                 ("UMF_MSVC_VERSION", "CompilerVersion"),
                 ("UMF_WINDOWS_SDK_VERSION", "WindowsSDKVersion"),
             ):
-                if value := self.environment.get(name):
+                if value := environment.get(name):
                     arguments.append(f"-{flag}={value}")
-        subprocess.run(
-            [dotnet, ubt, *arguments, *options], cwd=self.engine / "Source", env=self.environment, check=True
-        )
+        subprocess.run([dotnet, ubt, *arguments, *options], cwd=self.engine / "Source", env=environment, check=True)
 
     def build(self):
-        self.run_ubt(
-            "-NoHotReloadFromIDE", "-NoUBA", "-NoUBALocal", "-MaxParallelActions=4", f"-Log={self.work / 'build.log'}"
-        )
+        self.run_ubt(f"-Log={self.work / 'build.log'}")
 
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
@@ -125,13 +137,7 @@ class TestSuiteBuild:
         if self.target_type == "Game":
             self.environment["UMF_TEST_PACKAGING_ROOT"] = str(self.work / FIXTURE_DIRECTORY / "Packages")
         if self.target_type == "Game" and (record := self.work / "game-host.json").is_file():
-            host = json_object(record)
-            self.environment.update(
-                UMF_TEST_GAME_WORKSPACE=host["workspace"],
-                UMF_TEST_EDITOR_METADATA=host["metadata"],
-                UMF_TEST_SOURCE_COMMIT=host["commit"],
-                UMF_TEST_ENGINE_COMMIT=host["engineCommit"],
-            )
+            self.environment["UMF_TEST_GAME_WORKSPACE"] = json_object(record)["workspace"]
         subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
 
     def receipt(self):
@@ -227,7 +233,7 @@ class TestSuiteBuild:
         require(not unexpected, f"Editor-only modules in Game: {', '.join(unexpected)}")
 
         variant = self.suite / "Intermediate/ModTools/ModHeaderTool/HostTargets"
-        variant = variant / self.target / self.ubt_platform / self.configuration / self.architecture
+        variant /= self.variant
         rules = json_object(variant / "Target.json")["target"]
         require(rules["linkType"] == "Monolithic", "Expected a monolithic Development Game target")
         watch = variant / "watch.json"
@@ -318,7 +324,8 @@ class Target:
     def install_sdk(self, slug, destination):
         token = os.environ.pop("GH_TOKEN")
         os.environ.pop("GITHUB_TOKEN", None)
-        assets = json_object(self.release_record)["assets"]
+        release = json_object(self.release_record)
+        assets = release["assets"]
         target = self.installer_target(slug)
         from install import install, metadata
 
@@ -345,6 +352,11 @@ class Target:
 
             manifest, _ = install(open_install_asset, target, recipe, destination)
         self.verify_sdk(destination)
+        if (self.source / UBT_PATCH).is_file():
+            asset = release.get("ubt-source")
+            require(asset, "The UMFCI release does not provide the matching UBT sources")
+            with open_release_asset(UBT_SOURCE_ASSET) as source:
+                install_ubt_sources(destination, source, asset)
         return manifest
 
     def install(self):
@@ -405,6 +417,11 @@ class Target:
             arguments.insert(0, "sh")
         subprocess.run(arguments, cwd=self.source, env=self.environment(), check=True)
 
+    def prepare_ubt(self):
+        environment = self.environment()
+        dotnet = Path(environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
+        build_ubt(self.source, self.sdk, self.installer, dotnet, environment)
+
     def install_plugin(self):
         subprocess.run(
             [sys.executable, self.source / "Setup/ConfigureTestSuite.py"],
@@ -418,6 +435,7 @@ class Target:
             "configure": self.configure,
             "install": self.install,
             "toolchain": self.toolchain,
+            "prepare-ubt": self.prepare_ubt,
             "setup": self.setup,
             "install-plugin": self.install_plugin,
         }

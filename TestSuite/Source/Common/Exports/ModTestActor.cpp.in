@@ -52,6 +52,64 @@ int32 AModTestActor::UnobservedChange(int32 Delta)
 	return Increase(Delta);
 }
 
+#if WITH_EDITOR
+int32 AModTestActor::AddSignatureDelta(int32 Delta)
+{
+	++ChangeCalls;
+	return Increase(Delta);
+}
+
+void AModTestActor::Hook0Void()
+{
+	AddSignatureDelta(2);
+}
+
+int32 AModTestActor::Hook0Value()
+{
+	return AddSignatureDelta(3);
+}
+
+void AModTestActor::Hook1Void(int32 A)
+{
+	AddSignatureDelta(A);
+}
+
+double AModTestActor::Hook1Value(uint8 A)
+{
+	return AddSignatureDelta(A) + 0.5;
+}
+
+void AModTestActor::Hook2Void(int32 A, bool B)
+{
+	AddSignatureDelta(A + (B ? 3 : -3));
+}
+
+float AModTestActor::Hook2Value(int32 A, double B)
+{
+	return static_cast<float>(AddSignatureDelta(A + static_cast<int32>(B))) + 0.25f;
+}
+
+void AModTestActor::Hook3Void(int32 A, bool B, float C)
+{
+	AddSignatureDelta(A + (B ? 5 : -2) + static_cast<int32>(C));
+}
+
+int64 AModTestActor::Hook3Value(int32 A, uint8 B, double C)
+{
+	return int64{0x100000000LL} + AddSignatureDelta(A + B + static_cast<int32>(C));
+}
+
+void AModTestActor::Hook4Void(int32 A, bool B, float C, uint8 D)
+{
+	AddSignatureDelta(A + (B ? 5 : -2) + static_cast<int32>(C) + D);
+}
+
+double AModTestActor::Hook4Value(int32 A, bool B, float C, uint8 D)
+{
+	return AddSignatureDelta(A + (B ? 5 : -2) + static_cast<int32>(C) + D) + 0.125;
+}
+#endif
+
 int32 AModTestActor::NativeChange(int32 Delta)
 {
 	return Increase(Delta);

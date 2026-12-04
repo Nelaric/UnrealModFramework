@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Read the outputs of the real TestSuite UBT and ModBuildTool builds."""
+"""Read the outputs of TestSuite UBT builds."""
 
 import hashlib
 import json
-import os
 from pathlib import Path
 
 from .TestContext import TestContext, expect_equal, output_of, read_json, require, run
@@ -140,7 +139,7 @@ class HostArtifacts:
         self.context.built_host()
         path, _ = self.context.target_receipt(self.project)
         link = read_json(self.host_target / "host-link.json")
-        expect_equal(link["format"], "UMF.UbtHostLinkReceipt", "Formal MBT link receipt")
+        expect_equal(link["format"], "UMF.UbtHostLinkReceipt", "Native host link receipt")
         for field in (
             "target",
             "platform",
@@ -151,17 +150,14 @@ class HostArtifacts:
             "generationId",
             "nativeABIHash",
         ):
-            expect_equal(link[field], self.manifest[field], f"MBT linked generation {field}")
+            expect_equal(link[field], self.manifest[field], f"Linked generation {field}")
         expect_equal(Path(link["ueTargetReceipt"]["path"]).resolve(), path.resolve(), "Link receipt source")
         expect_equal(link["ueTargetReceipt"]["contentHash"], sha256(path), "Linked UBT target receipt SHA-256")
         require(any(entry["ownerModule"] == "Common" for entry in link["binaries"]), "No linked Common owner")
         return link
 
     def hook_objects(self):
-        if self.context.target_type == "Game" and os.environ.get("UMF_TEST_GAME_WORKSPACE"):
-            return read_json(self.context.run_dir / "HookObjects.json")["objects"]
-        receipt = self.project / "Intermediate/ModTools/HookBuild" / self.context.variant / "objects.json"
-        return list(read_json(receipt).values())
+        return read_json(self.context.run_dir / "HookObjects.json")["objects"]
 
     def hook_sources(self):
         document = read_json(self.output / "Diagnostics/HookSources.json")
