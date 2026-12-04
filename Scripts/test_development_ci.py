@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent / "CI"))
 import build_target as target
@@ -222,9 +222,9 @@ class EditorTestInputTests(unittest.TestCase):
         return fixtures.EditorTestInputs(handoff.TestSuiteHandoff(build, slug, "a" * 40, 12, "b" * 40))
 
     @staticmethod
-    def make_stage(root, slug, backend):
+    def make_stage(destination, slug):
         _, _, _, arch, platform = ci.PLATFORMS[slug]
-        host = fixtures.game_host(root, backend, slug)
+        host = destination / "Hosts" / platform / arch
         stage = host / "Stage"
         stage.mkdir(parents=True)
         (stage / "TestSuite").write_bytes(slug.encode())
@@ -232,79 +232,64 @@ class EditorTestInputTests(unittest.TestCase):
         registry.write_bytes(b"fixture registry")
         ci.write_json(stage / "ModRuntimeRelease.json", {
             "format": "UMF.GameRelease", "schemaVersion": 2, "targetPlatform": platform,
-            "targetArchitecture": arch, "backend": backend, "cookConfiguration": "Development",
+            "targetArchitecture": arch, "backend": "Pak", "cookConfiguration": "Development",
             "baseRegistrySha256": ci.sha256(registry),
         })
+        return registry
 
     @staticmethod
     def fetch_pak(pin, slug, destination):
-        EditorTestInputTests.make_stage(destination.parent, slug, "Pak")
-        mod = destination / "PrebuiltMods/ModA-1.0.0.mod"
-        mod.parent.mkdir()
-        mod.write_bytes(b"fixture archive")
+        registry = EditorTestInputTests.make_stage(destination, slug)
+        mods = destination / "PrebuiltMods"
+        mods.mkdir()
+        digests = {}
+        for name in ("ModA", "ModB", "ModC"):
+            mod = mods / f"{name}-1.0.0.mod"
+            mod.write_bytes(name.encode())
+            digests[mod.name] = ci.sha256(mod)
+        ci.write_json(mods / "Assets.json", digests)
+        return registry
 
-    def test_editor_transfers_target_specific_stages_and_explicit_unavailable_inputs(self):
+    def test_editor_transfers_the_matching_stage_and_rejects_a_modified_archive(self):
         with tempfile.TemporaryDirectory(dir=self.temporary_root) as directory, patch.dict(os.environ, GITHUB_RUN_ID="23"):
             root = Path(directory).resolve()
             editor = self.make_setup(root, "linux-x64", "Editor")
             game = self.make_setup(root, "linux-arm64", "Game")
-            source = editor.build.suite / "TestMods/Packages"
-            self.make_stage(source, "linux-arm64", "IoStore")
-            with patch.object(fixtures, "install_release", side_effect=self.fetch_pak):
+            with patch.object(fixtures, "install_release", side_effect=self.fetch_pak) as install:
                 editor.export({"tag": "fixture"})
+            self.assertEqual({call.args[1] for call in install.call_args_list}, {"linux-x64", "linux-arm64"})
             shutil.copytree(editor.directory, game.directory)
-            install_sdk = Mock()
-            game.restore(install_sdk)
-            install_sdk.assert_not_called()
-            record = ci.json_object(game.record)
-            packages = Path(record["packages"])
-            self.assertEqual(record["prerequisites"]["IoStoreGame"], "")
-            self.assertEqual(record["prerequisites"]["PackagedGame"], "")
-            self.assertIn("no published Pak author project", record["prerequisites"]["Author-Pak"])
-            self.assertIn("No native Editor SDK generation", record["prerequisites"]["SDKEditor"])
-            self.assertIn("AutomationTool.dll", ci.json_object(editor.record)["prerequisites"]["SDKEditor"])
-            self.assertEqual((fixtures.game_host(packages, "Pak", "linux-arm64") / "Stage/TestSuite").read_bytes(),
-                             b"linux-arm64")
-            self.assertEqual((packages / "Pak/PrebuiltMods/ModA-1.0.0.mod").read_bytes(), b"fixture archive")
+            game.restore()
+            packages = game.build.work / fixtures.FIXTURE_DIRECTORY / "Packages/Pak"
+            host = packages / "Hosts/LinuxArm64/arm64"
+            self.assertEqual((host / "Stage/TestSuite").read_bytes(), b"linux-arm64")
+            self.assertEqual((host / "AssetRegistry.bin").read_bytes(), b"fixture registry")
+            self.assertFalse((packages / "Hosts/Linux").exists())
+            mods = packages / "PrebuiltMods"
+            for name in ("ModA", "ModB", "ModC"):
+                self.assertEqual((mods / f"{name}-1.0.0.mod").read_bytes(), name.encode())
             invalid = self.make_setup(root, "linux-arm64", "Game", "invalid-")
             shutil.copytree(editor.directory, invalid.directory)
             with (invalid.directory / "linux-arm64.zip").open("ab") as stream:
                 stream.write(b"modified")
             with self.assertRaisesRegex(ValueError, "archive integrity check failed"):
-                invalid.restore(install_sdk)
-            self.assertFalse(invalid.record.exists())
+                invalid.restore()
+            self.assertFalse((invalid.build.work / fixtures.FIXTURE_DIRECTORY).exists())
 
-    def test_game_restores_available_native_editor_generation_and_verifies_its_sdk(self):
+    def test_game_does_not_publish_a_stage_with_the_wrong_base_registry(self):
+        def corrupt_registry(pin, slug, destination):
+            self.fetch_pak(pin, slug, destination).write_bytes(b"wrong release registry")
+
         with tempfile.TemporaryDirectory(dir=self.temporary_root) as directory, patch.dict(os.environ, GITHUB_RUN_ID="23"):
             root = Path(directory).resolve()
             editor = self.make_setup(root, "linux-x64", "Editor")
             game = self.make_setup(root, "linux-x64", "Game")
-            for file in fixtures.sdk_inputs("Linux"):
-                path = editor.build.engine / file
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(file.name.encode())
-            variant = Path("TestSuiteEditor/Linux/Development/x64")
-            intermediate = editor.handoff.host.parent / fixtures.GENERATED_INPUTS
-            manifest = intermediate / "Generated" / variant / "TestSuite.generated-artifacts.json"
-            ci.write_json(manifest, {"format": "UMF.GeneratedArtifacts", "status": "Complete",
-                                     "target": "TestSuiteEditor", "platform": "Linux",
-                                     "configuration": "Development", "architecture": "x64"})
-            for name in ("Target.json", "watch.json"):
-                ci.write_json(intermediate / "HostTargets" / variant / name, {})
-            with (
-                patch.object(fixtures, "install_release", side_effect=self.fetch_pak),
-                patch.object(editor.handoff, "call") as build,
-            ):
+            with patch.object(fixtures, "install_release", side_effect=corrupt_registry):
                 editor.export({"tag": "fixture"})
-            build.assert_called_once_with("build-project-host")
             shutil.copytree(editor.directory, game.directory)
-            install_sdk = Mock(return_value=editor.build.engine)
-            game.restore(install_sdk)
-            install_sdk.assert_called_once_with("linux-x64-editor", game.build.work / "test-editor-sdk")
-            record = ci.json_object(game.record)
-            self.assertEqual(record["prerequisites"]["SDKEditor"], "")
-            transferred = Path(record["sdkEditor"]) / fixtures.GENERATED_INPUTS / "Generated" / variant / manifest.name
-            self.assertEqual(transferred.read_bytes(), manifest.read_bytes())
+            with self.assertRaisesRegex(ValueError, "base Asset Registry differs from the Game release"):
+                game.restore()
+            self.assertFalse((game.build.work / fixtures.FIXTURE_DIRECTORY).exists())
 
 
 class ResultTests(unittest.TestCase):

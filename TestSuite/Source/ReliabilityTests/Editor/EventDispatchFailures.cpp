@@ -67,10 +67,12 @@ bool FReliabilityTestsEventHostCases::RunTest(const FString& Case)
 		auto* Target = F.World.Get().SpawnActor<AActor>();
 		if (!TestNotNull(TEXT("Transient subscriber"), Target))
 			return false;
+		Target->DispatchBeginPlay();
 		if (!F.Listen(*F.A, ActorEvent, TEXT("target"), Record, {}, Target).IsSuccess())
 			return false;
 		F.Emit(ActorEvent, 1);
-		Target->Destroy();
+		if (!TestTrue(TEXT("Destroy transient subscriber"), Target->Destroy()))
+			return false;
 		F.Emit(ActorEvent, 2);
 		return TestTrue(TEXT("Destroyed listener excluded"), Seen == TArray<int32>{1});
 	}

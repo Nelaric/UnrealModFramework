@@ -13,7 +13,7 @@ def request(stage):
     return run_test(script, dict(os.environ))
 
 
-for expected in ("FreshFixture-Pak-ModA", "ModFixture-IoStore-ContentOnly"):
+for expected in ("ModFixture-Pak-ModA", "ModFixture-IoStore-ContentOnly"):
     try:
         request(expected)
     except PreparationRequested as signal:
@@ -21,5 +21,7 @@ for expected in ("FreshFixture-Pak-ModA", "ModFixture-IoStore-ContentOnly"):
     else:
         raise AssertionError(f"The runner did not dispatch {expected}")
 
-reason, result, _, _ = request("ModFixture-Pak-../Outside")
-expect_equal((reason, result), ("Python exited with code 76.", "failed"), "An unsafe stage request is a test failure")
+for rejected in ("FreshFixture-Pak-ModA", "ModFixture-Pak-../Outside"):
+    reason, result, _, _ = request(rejected)
+    expect_equal((reason, result), ("Python exited with code 76.", "failed"),
+                 f"Invalid fixture stage {rejected} is a test failure")

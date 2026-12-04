@@ -95,21 +95,6 @@ class TestContext:
                 return (Path(install) / "Engine").resolve(strict=True)
         raise FileNotFoundError("UMF_SDK does not identify an installed Unreal Engine SDK.")
 
-    def editor_engine(self):
-        if directory := os.environ.get("UMF_TEST_INPUT_EDITOR_ENGINE"):
-            return Path(directory).resolve(strict=True)
-        return self.engine()
-
-    def require_input(self, name, available, missing):
-        if filename := os.environ.get("UMF_TEST_INPUTS"):
-            reason = read_json(Path(filename))["prerequisites"][name]
-            require(isinstance(reason, str), f"Invalid Editor prerequisite decision for {name}")
-            if reason:
-                cancel_test(reason)
-            require(available, f"Editor declared {name} available: {missing}")
-        elif not available:
-            cancel_test(missing)
-
     def stage_host(self, destination, exports=True):
         destination.mkdir(parents=True, exist_ok=False)
         shutil.copy2(self.project, destination / self.project.name)

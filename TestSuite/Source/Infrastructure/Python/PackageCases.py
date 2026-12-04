@@ -16,9 +16,7 @@ def candidates(work, packages):
     env = {
         "UMF_TEST_CANDIDATES": str(archives),
         "UMF_TEST_CASE_ROOT": str(work),
-        "UMF_TEST_LIFECYCLE": str(work / "lifecycle.txt"),
         "UMF_TEST_EVENT_TRACE": str(work / "events.txt"),
-        "UMF_TEST_PATCH_TRACE": str(work / "patches.txt"),
     }
     for name, path in packages.items():
         dest = archives / (name + ".mod")

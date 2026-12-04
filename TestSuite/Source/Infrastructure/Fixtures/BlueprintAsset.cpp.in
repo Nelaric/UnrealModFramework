@@ -187,7 +187,8 @@ bool FModTestAuthoredBlueprint::RunTest(const FString&)
 	FProbeGraph Override;
 	if (!Override.Setup(Graph, false))
 		return false;
-	Override.Output->DefaultValue = TEXT("91");
+	Override.Output->BreakAllPinLinks();
+	Graph->GetSchema()->TrySetDefaultValue(*Override.Output, TEXT("91"));
 	return Save(Child);
 }
 #endif

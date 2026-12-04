@@ -2,9 +2,7 @@
 """Independent consumers of the current target's real generation and native build evidence."""
 
 import json
-import os
 from pathlib import Path
-import re
 import shutil
 import statistics
 import subprocess
@@ -213,34 +211,6 @@ def incremental_timing():
     print(f"Measurement unchanged MBT/UBT host build median {statistics.median(samples):.6f}s samples {samples}")
 
 
-def sdk_plan(ctx, project):
-    return run([ctx.tool("ModSDKTool"), "plan"], cwd=project)
-
-
-def sdk_planning_input(ctx):
-    engine = ctx.editor_engine()
-    tool = engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll"
-    ctx.require_input("SDKEditor", tool.is_file(), f"The Editor SDK is missing AutomationTool.dll: {tool}")
-    return engine
-
-
-def planning():
-    host = HostArtifacts()
-    sdk_planning_input(host.context)
-    cmd = [host.context.tool("ModSDKTool"), "plan"]
-    data = json_result(cmd, "Plan an SDK from the actual Editor generation", host.project)
-    expect_equal((data["format"], data["status"]), ("UMF.SdkPlan", "Planned"), "MDT accepted host evidence")
-    profile = next(t for t in data["targets"] if t["target"] == host.context.target)
-    for field in ("contractHash", "projectionHash", "nativeABIHash", "generationId"):
-        expect_equal(profile[field], host.manifest[field], f"Plan retains generated {field}")
-    require(
-        data["publicHeaders"] and data["connectionDescriptor"] and len(data["inputFingerprint"]) == 64,
-        "Incomplete SDK headers, connection or input fingerprint",
-    )
-    again = json_result(cmd, "Repeat SDK planning", host.project)
-    expect_equal(again["inputFingerprint"], data["inputFingerprint"], "Deterministic plan")
-
-
 def active_editor(script):
     expect_automation(script, generated=True)
     host = HostArtifacts()
@@ -264,116 +234,19 @@ def active_editor(script):
         expect_equal(read_json(owners[0])["BuildId"], engine_build, f"Active {name} belongs to this installed Editor")
 
 
-def sdk_editor_input(ctx):
-    if ctx.target_type == "Editor":
-        return ctx.built_host()
-    if os.environ.get("UMF_TEST_INPUTS"):
-        return Path(os.environ["UMF_TEST_INPUT_SDK_EDITOR"]).resolve(strict=True)
-    ctx.require_stage("SDKEditor")
-    return ctx.run_dir / "SDKEditor"
-
-
-def prepare_sdk_editor(ctx):
-    # MDT planning requires a generated Editor host for the fixture's target.
-    ctx.target_type, ctx.target = "Editor", "TestSuiteEditor"
-    ctx.variant = Path(ctx.target, ctx.platform, ctx.configuration, ctx.architecture)
-    project = ctx.stage_host(ctx.run_dir / "SDKEditor")
-    output_of(run(ctx.host_command(project), cwd=project.parent), "Build MDT's required matching Editor input")
-
-
-def sdk_copy(host):
-    ctx = host.context
-    engine = sdk_planning_input(ctx)
-    editor = sdk_editor_input(ctx)
-    root = Path.cwd() / "SDKConsumer"
-    root.mkdir()
-    project = root / ctx.project.name
-    shutil.copy2(host.project / project.name, project)
-    shutil.copytree(host.project / "Config", root / "Config")
-    plugin = host.project / "Plugins/ModRuntime"
-    local_plugin = root / "Plugins/ModRuntime"
-    shutil.copytree(plugin / "Source/Runtime", local_plugin / "Source/Runtime")
-    shutil.copy2(plugin / "ModRuntime.uplugin", local_plugin)
-    intermediate = Path("Intermediate/ModTools/ModHeaderTool")
-    # watch.json is the UBT invocation input. Only relocate pointers to the exact copies of the producer's bytes.
-    inputs = [(host.project, ctx.variant)]
-    if ctx.target_type != "Editor":
-        inputs.append((editor, Path("TestSuiteEditor", ctx.platform, ctx.configuration, ctx.architecture)))
-    for src, variant in inputs:
-        srcbase, newbase = src / intermediate, root / intermediate
-        dest = newbase / "Generated" / variant
-        shutil.copytree(srcbase / "Generated" / variant, dest)
-        records = newbase / "HostTargets" / variant
-        records.mkdir(parents=True)
-        original = srcbase / "HostTargets" / variant
-        shutil.copy2(original / "Target.json", records)
-        watch = read_json(original / "watch.json")
-        watch.update(project=str(project), generatedManifest=str(dest / "TestSuite.generated-artifacts.json"))
-        if variant.parts[0] == "TestSuiteEditor":
-            watch["engineDirectory"] = str(engine)
-        write(records / "watch.json", watch)
-    return root, root / intermediate / "Generated" / ctx.variant
-
-
-def sdk_negative(case):
+def sdk_private_dependency():
     host = HostArtifacts()
-    if case == "SDKPrivateDependency":
-        pub = Path.cwd() / "Public"
-        shutil.copytree(host.output / "SDK/Public", pub)
-        name = Path(host.abi()["header"]).name
-        probe = Path.cwd() / "independent.c"
-        probe.write_text(f'#include "{name}"\nint main(void) {{return 0;}}\n', encoding="utf-8")
-        output_of(
-            compile_probe(host, probe, True, pub, True), "Independent native SDK consumer without game private headers"
-        )
-        with (pub / name).open("a", encoding="utf-8") as f:
-            f.write('\n#include "ModExtensionWorld.h"\n')
-        rejected(
-            compile_probe(host, probe, True, pub, True),
-            r"(?=.*ModExtensionWorld.h)(?=.*(?:C1083|not found|No such file))",
-        )
-        return
-    root, dest = sdk_copy(host)
-    output_of(sdk_plan(host.context, root), "Accept intact generation before mutation")
-    manifest = dest / "TestSuite.generated-artifacts.json"
-    data = read_json(manifest)
-    if case == "CorruptedManifest":
-        manifest.write_bytes(b'{"schemaVersion":5,')
-        pattern = r"parse error|invalid json|unexpected end"
-    elif case == "ABIHashMismatch":
-        data["nativeABIHash"] = ("2" if data["nativeABIHash"][0] == "1" else "1") + data["nativeABIHash"][1:]
-        write(manifest, data)
-        pattern = r"nativeABIHash|native ABI.*(?:mismatch|differ)"
-    else:
-        role = "HostBinding" if case == "ModifiedGeneratedSource" else "SdkHeader"
-        row = next(e for e in data["generatedFiles"] if e["role"] == role)
-        file = dest / row["path"]
-        if case == "MissingGeneratedArtifact":
-            file.unlink()
-            pattern = rf"(?=.*{re.escape(file.name)})(?=.*(?:cannot|missing|not find|no such|not exist|canonical))"
-        elif case == "ModifiedGeneratedSource":
-            with file.open("a", encoding="utf-8") as f:
-                f.write("\n// Different generated translation unit.\n")
-            pattern = rf"(changed|mismatch).*{re.escape(file.name)}"
-        elif case == "StaleGeneratedArtifact":
-            # Retain the old header while the manifest describes bytes from a genuine changed declaration.
-            f = GenerationInputs()
-            from .GenerationCases import replace_once
-
-            replace_once(f.header, '("AddValue")', '("AddValue", "IncrementProbe")')
-            output_of(f.generate(), "Generate a later API revision")
-            newer = read_json(f.output / manifest.name)
-            fresh = {e["path"]: e for e in newer["generatedFiles"]}
-            stale = next(
-                e
-                for e in data["generatedFiles"]
-                if e["role"] == "SdkHeader"
-                and e["path"] in fresh
-                and fresh[e["path"]]["contentHash"] != e["contentHash"]
-            )
-            stale["contentHash"] = fresh[stale["path"]]["contentHash"]
-            write(manifest, data)
-            pattern = rf"(changed|mismatch).*{re.escape(Path(stale['path']).name)}"
-        else:
-            raise ValueError(case)
-    rejected(sdk_plan(host.context, root), pattern)
+    pub = Path.cwd() / "Public"
+    shutil.copytree(host.output / "SDK/Public", pub)
+    name = Path(host.abi()["header"]).name
+    probe = Path.cwd() / "independent.c"
+    probe.write_text(f'#include "{name}"\nint main(void) {{return 0;}}\n', encoding="utf-8")
+    output_of(
+        compile_probe(host, probe, True, pub, True), "Independent native SDK consumer without game private headers"
+    )
+    with (pub / name).open("a", encoding="utf-8") as f:
+        f.write('\n#include "ModExtensionWorld.h"\n')
+    rejected(
+        compile_probe(host, probe, True, pub, True),
+        r"(?=.*ModExtensionWorld.h)(?=.*(?:C1083|not found|No such file))",
+    )

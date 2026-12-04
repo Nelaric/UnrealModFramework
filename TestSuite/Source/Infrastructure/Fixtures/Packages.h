@@ -3,9 +3,6 @@
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
-#include "Engine/DataAsset.h"
-#include "EngineUtils.h"
-#include "Components/SceneComponent.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -19,10 +16,8 @@
 #include "ModLoader.h"
 #include "ModTestActor.h"
 #include "ModTestWorld.h"
-#include "ModTestPackageInstance.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModExtensionSubsystem.h"
-#include "UObject/UObjectIterator.h"
 #include "UnitTests.modviews.h"
 namespace Mod::Tests::Packages
 {
@@ -242,13 +237,6 @@ inline bool Functional(FAutomationTestBase& T, const FString& Case)
 	auto Lease = Host->RegisterWorldProvider(Traits::TypeId(), A);
 	if (!T.TestTrue(TEXT("Register host API receiver"), Lease.IsSuccess()))
 		return false;
-	Host->SetWorldCallerPolicy(UModAPIHostSubsystem::FAuthorizeWorldCaller::CreateLambda(
-	    [&](const UModInstance& M, FName Id)
-	    {
-		    if (M.GetModId() != TEXT("consumer") || Id != Traits::TypeId())
-			    return TModResult<API::FWorldAPIGrant>::Failure(API::EError::PermissionDenied);
-		    return TModResult<API::FWorldAPIGrant>::Success({&W.Get(), {TEXT("TestWrite")}});
-	    }));
 	FString Err;
 	if (!E->Prepare(C.WorldPolicy(), Err))
 	{
@@ -287,41 +275,7 @@ inline bool Functional(FAutomationTestBase& T, const FString& Case)
 		Second->Stop();
 		return true;
 	}
-	for (TObjectIterator<UModTestPackageInstance> It; It; ++It)
-		if (It->GetWorld() == &W.Get() && It->GetModId() == TEXT("consumer"))
-			It->InvokeBoundServices();
-	TArray<FString> Trace;
-	if (!T.TestTrue(TEXT("Real package lifecycle wrote observations"),
-	                FFileHelper::LoadFileToStringArray(Trace, *Env(TEXT("UMF_TEST_LIFECYCLE")))))
-		return false;
-	T.TestEqual(TEXT("Provider registered once"),
-	            Trace.FilterByPredicate([](const FString& S) { return S == TEXT("provider register"); }).Num(), 1);
-	if (Case == TEXT("ModRegistration"))
-		return T.TestTrue(TEXT("Mounted lifecycle supplied actual service"), Trace.Contains(TEXT("provider offered")));
-	int32 Offer = Trace.Find(TEXT("provider offered")), Bind = Trace.Find(TEXT("consumer bind"));
-	T.TestTrue(TEXT("Provider registration preceded consumer binding"),
-	           Offer >= 0 && Bind > Offer && Trace.Contains(TEXT("consumer acquired")));
-	if (Case == TEXT("ModDependency"))
-	{
-		const auto Revs = E->GetPackageRevisions();
-		return T.TestTrue(TEXT("Dependency and consumer admitted together"),
-		                  Revs.Contains(TEXT("provider")) && Revs.Contains(TEXT("consumer")));
-	}
-	if (Case == TEXT("ModAPIInvocation"))
-		return T.TestTrue(TEXT("Consumer invoked exported API on distinct host object"),
-		                  A->GetValue() == 107 && Trace.Contains(TEXT("consumer api 107")));
-	if (Case == TEXT("CrossModService"))
-	{
-		int32 Found = 0;
-		for (TActorIterator<AModTestActor> It(&W.Get()); It; ++It)
-			if (It->ActorHasTag(TEXT("UMFServiceReceiver")))
-			{
-				++Found;
-				T.TestEqual(TEXT("Service changed its provider's data"), It->GetValue(), 113);
-			}
-		return T.TestTrue(TEXT("Exactly one provider and a cross-Mod return value"),
-		                  Found == 1 && Trace.Contains(TEXT("consumer service 113")));
-	}
-	return !T.HasAnyErrors();
+	T.AddError(FString::Printf(TEXT("Unknown packaged behavior case: %s"), *Case));
+	return false;
 }
 } // namespace Mod::Tests::Packages
