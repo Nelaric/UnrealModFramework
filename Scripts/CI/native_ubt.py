@@ -7,6 +7,7 @@ import subprocess
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
+from xml.etree import ElementTree
 
 from development import ENGINE_VERSION, is_digest, require
 
@@ -59,6 +60,22 @@ def install_ubt_sources(sdk, source, asset):
     require((sdk / UBT_PROJECT).is_file(), "The UMFCI source archive is missing the UBT project")
 
 
+def stage_oodle_runtime(sdk, binaries):
+    oodle = sdk / PROGRAMS / "Shared/EpicGames.Oodle"
+    project = ElementTree.parse(oodle / "EpicGames.Oodle.csproj")
+    # The SDK ships the runtime beside UBT. MSBuild also expects it at the source project's input path.
+    for item in project.findall(".//None[@Include][@Link]"):
+        path = PurePosixPath(item.attrib["Include"].replace("\\", "/"))
+        if not path.is_relative_to("Sdk") or path.name != item.attrib["Link"]:
+            continue
+        require(".." not in path.parts, "Invalid Oodle library path in the pinned UE project")
+        installed = binaries / path.name
+        if installed.is_file():
+            destination = oodle / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(installed, destination)
+
+
 def build_ubt(source, sdk, installer, dotnet, environment):
     patch = source / UBT_PATCH
     require(patch.is_file(), "The candidate requires the native UE 5.6 UBT extension before running the Hook tests")
@@ -68,6 +85,7 @@ def build_ubt(source, sdk, installer, dotnet, environment):
     ionic = binaries.parent / "Ionic.Zip.Reduced.dll"
     if not ionic.is_file():
         shutil.copy2(binaries / ionic.name, ionic)
+    stage_oodle_runtime(sdk, binaries)
     subprocess.run(["git", "apply", "--ignore-space-change", patch], cwd=sdk, env=environment, check=True)
     require(
         (project.parent / "System/PluginBuildAnalysis.cs").is_file(),
@@ -75,7 +93,17 @@ def build_ubt(source, sdk, installer, dotnet, environment):
     )
     with tempfile.TemporaryDirectory(prefix="ubt-build-", dir=sdk.parent) as output:
         subprocess.run(
-            [dotnet, "build", project, "--configuration", "Development", "--output", output, "--nologo"],
+            [
+                dotnet,
+                "build",
+                project,
+                "--configuration",
+                "Development",
+                "--output",
+                output,
+                "-p:UMFCINativeOodle=true",
+                "--nologo",
+            ],
             cwd=installer,
             env=environment,
             check=True,
