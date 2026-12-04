@@ -231,7 +231,7 @@ def checked_counts(counts, total):
     require(type(total) is int and total >= 0, "Missing or invalid planned test count")
     require(isinstance(counts, dict) and type(counts.get("total")) is int and counts["total"] == total,
             "Reported test total differs from discovery")
-    values = tuple(counts.get(key) for key in ("passed", "failed", "not_run"))
+    values = tuple(counts.get(key) for key in ("passed", "failed", "not_run", "cancelled"))
     require(all(type(n) is int and n >= 0 for n in values) and sum(values) == total,
             "Incomplete or inconsistent test counts")
     return values
@@ -248,31 +248,31 @@ def report_tests():
         summary([message])
         return 1
     path = Path(os.environ["RUNNER_TEMP"]) / "umf-test-counts.json"
-    counts = {"total": total, "passed": 0, "failed": 0, "not_run": total}
+    counts = {"total": total, "passed": 0, "failed": 0, "not_run": total, "cancelled": 0}
     complete = False
     try:
         reported = json_object(path)
-        counts["passed"], counts["failed"], counts["not_run"] = checked_counts(reported, total)
+        counts["passed"], counts["failed"], counts["not_run"], counts["cancelled"] = checked_counts(reported, total)
         complete = True
     except (KeyError, ValueError, OSError) as error:
         print(f"No valid test report for {kind}: {error}", file=sys.stderr)
     output("tests", json.dumps(counts))
     errors = counts["failed"] + counts["not_run"]
     message = (f"{kind} TestSuite: Total: {total}, Passed: {counts['passed']}, Errors: {errors} "
-               f"(Failed: {counts['failed']}, Not run: {counts['not_run']})")
+               f"(Failed: {counts['failed']}, Not run: {counts['not_run']}), Cancelled: {counts['cancelled']}")
     print(message)
     summary([message])
     return int(not complete or errors != 0)
 
 
 def test_summary(needs, issues):
-    lines = ["", "### TestSuite", "", "| Target | Total | Passed | Errors | Failed | Not run |",
-             "| --- | ---: | ---: | ---: | ---: | ---: |"]
+    lines = ["", "### TestSuite", "", "| Target | Total | Passed | Errors | Failed | Not run | Cancelled |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     try:
         plan = json.loads(needs["code-quality"]["outputs"]["test-plan"])
     except (KeyError, ValueError, TypeError):
         plan = {}
-    totals = [0] * 5
+    totals = [0] * 6
     known = True
     for job, name in JOBS.items():
         kind = job.split("-", 1)[0].title()
@@ -282,24 +282,24 @@ def test_summary(needs, issues):
         if type(total) is not int or total < 0:
             known = False
             issues.append(f"{name}: planned test count unavailable")
-            lines.append(f"| {name} | ? | ? | ? | ? | ? |")
+            lines.append(f"| {name} | ? | ? | ? | ? | ? | ? |")
             continue
         try:
             counts = json.loads(needs[job]["outputs"]["tests"])
-            passed, failed, not_run = checked_counts(counts, total)
+            passed, failed, not_run, cancelled = checked_counts(counts, total)
         except (KeyError, ValueError, TypeError):
-            passed, failed, not_run = 0, 0, total
+            passed, failed, not_run, cancelled = 0, 0, total, 0
             issues.append(f"{name}: valid test results unavailable")
         errors = failed + not_run
         if errors:
             issues.append(f"{name}: {failed} failed, {not_run} not run")
-        row = [total, passed, errors, failed, not_run]
+        row = [total, passed, errors, failed, not_run, cancelled]
         totals = [left + right for left, right in zip(totals, row)]
         lines.append(f"| {name} | " + " | ".join(map(str, row)) + " |")
     label = "All targets" if known else "Targets with known totals"
     lines.append(f"| **{label}** | " + " | ".join(map(str, totals)) + " |")
     if not known:
-        lines.append("| **All targets** | ? | ? | ? | ? | ? |")
+        lines.append("| **All targets** | ? | ? | ? | ? | ? | ? |")
     return lines
 
 

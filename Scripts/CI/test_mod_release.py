@@ -53,20 +53,20 @@ def download(url, name, entry, output):
                 f"The fixture release asset {name} failed its SHA-256 verification.")
 
 
-def unpack_stage(path, destination):
+def unpack_fixture(path, destination, roots, description, files=()):
     with ZipFile(path) as archive:
         entries = archive.infolist()
         require(len(entries) <= 65_536 and sum(entry.file_size for entry in entries) <= STAGE_LIMIT,
-                "The Game Stage exceeds the unpacked fixture limits.")
+                f"The {description} exceeds the unpacked fixture limits.")
         for entry in entries:
             name = entry.filename.removesuffix("/")
             relative = PurePosixPath(name)
             require(entry.filename == entry.orig_filename and relative.parts and relative.as_posix() == name
                     and not relative.is_absolute() and ".." not in relative.parts and ":" not in name and "\\" not in name
-                    and (relative.parts[0] == "Stage" or name == "AssetRegistry.bin"),
-                    f"Invalid Game Stage entry {entry.filename!r}.")
+                    and (relative.parts[0] in roots or name in files),
+                    f"Invalid {description} entry {entry.filename!r}.")
             output = destination.joinpath(*relative.parts)
-            require(output.resolve().is_relative_to(destination), f"Game Stage entry escapes the fixture root: {name}.")
+            require(output.resolve().is_relative_to(destination), f"{description} entry escapes the fixture root: {name}.")
             mode = entry.external_attr >> 16
             require(stat.S_IFMT(mode) in (0, stat.S_IFREG, stat.S_IFDIR) and not stat.S_ISLNK(mode),
                     f"Unsupported Stage entry type for {name}.")
@@ -79,14 +79,16 @@ def unpack_stage(path, destination):
                 output.chmod(0o755 if mode & 0o111 else 0o644)
 
 
-def verify_stage(path, slug):
+def verify_stage(path, slug, backend="Pak"):
     _, _, _, architecture, platform = PLATFORMS[slug]
     registry = path / "AssetRegistry.bin"
     sidecars = list((path / "Stage").rglob("ModRuntimeRelease.json"))
     require(registry.is_file() and len(sidecars) == 1, "Expected one staged Game release and its base Asset Registry.")
     release = json_object(sidecars[0])
+    require(release["format"] == "UMF.GameRelease" and release["schemaVersion"] == 2,
+            "The Game Stage uses an unsupported release record.")
     require((release["targetPlatform"], release["targetArchitecture"], release["backend"], release["cookConfiguration"])
-            == (platform, architecture, "Pak", "Development"), "The staged Game release differs from the CI target.")
+            == (platform, architecture, backend, "Development"), "The staged Game release differs from the CI target.")
     require(sha256(registry) == release["baseRegistrySha256"], "The base Asset Registry differs from the Game release.")
 
 
@@ -111,7 +113,7 @@ def install_release(pin, slug, destination):
         _, _, _, architecture, platform = PLATFORMS[slug]
         host = incoming / "Hosts" / platform / architecture
         host.mkdir(parents=True)
-        unpack_stage(archive, host)
+        unpack_fixture(archive, host, {"Stage"}, "Game Stage", {"AssetRegistry.bin"})
         verify_stage(host, slug)
         mods = incoming / "PrebuiltMods"
         mods.mkdir()

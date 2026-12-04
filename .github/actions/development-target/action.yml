@@ -99,6 +99,19 @@ runs:
           ${{ steps.sdk.outputs.metadata-path }}/envelope.json
         if-no-files-found: error
         retention-days: 1
+    - name: Prepare Editor Test Inputs
+      if: inputs.phase == 'editor'
+      shell: bash
+      run: python Scripts/CI/build_target.py export-test-inputs
+    - name: Publish Editor Test Inputs
+      if: inputs.phase == 'editor'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: test-inputs-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
+        path: ${{ steps.sdk.outputs.test-inputs-path }}
+        compression-level: 0
+        if-no-files-found: error
+        retention-days: 1
     - name: Build Game Actions That Can Run Independently Of Metadata
       if: inputs.phase == 'prepare'
       shell: bash
@@ -147,10 +160,26 @@ runs:
       if: inputs.phase != 'prepare'
       shell: bash
       run: python Scripts/CI/build_target.py verify
-    - name: Download Published Test Mods And Game Stage
-      if: inputs.phase == 'resume' && (startsWith(env.CI_TARGET, 'windows-') || startsWith(env.CI_TARGET, 'linux-'))
+    - name: Wait For Editor Test Inputs
+      if: inputs.phase == 'resume'
+      id: test-inputs
+      env:
+        ACTIONS_READ_TOKEN: ${{ github.token }}
       shell: bash
-      run: python Scripts/CI/build_target.py download-test-mods
+      run: python Scripts/CI/build_target.py wait-test-inputs
+    - name: Download Editor Test Inputs
+      if: inputs.phase == 'resume'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        artifact-ids: ${{ steps.test-inputs.outputs.artifact-id || '0' }}
+        path: ${{ steps.sdk.outputs.test-inputs-path }}
+        digest-mismatch: error
+    - name: Restore Verified Editor Test Inputs
+      if: inputs.phase == 'resume'
+      env:
+        GH_TOKEN: ${{ inputs.sdk-token }}
+      shell: bash
+      run: python Scripts/CI/build_target.py restore-test-inputs
     - name: Run ${{ steps.sdk.outputs.target-type }} Test
       if: ${{ !cancelled() && inputs.phase != 'prepare' && steps.sdk.outputs.verified == 'true' }}
       env:

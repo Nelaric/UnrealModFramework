@@ -7,8 +7,8 @@ import subprocess
 from .TestContext import TestContext, not_run, read_json, require
 
 
-def editor_command(context):
-    binaries = context.engine() / "Binaries" / context.platform
+def editor_command(context, engine=None):
+    binaries = (engine if engine is not None else context.engine()) / "Binaries" / context.platform
     executable = binaries / {
         "Win64": "UnrealEditor-Cmd.exe",
         "Linux": "UnrealEditor",

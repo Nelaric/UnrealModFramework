@@ -38,7 +38,7 @@ Game 用例通过统一夹具提供器按 Mod 名称取得包。生命周期、�
 - Author 为当前发布的标准作者项目，包含已构建的 Editor 宿主测试类型和发布的两个 SDK 插件。使用独立的干净作者机器提供该项目和匹配的 UE Editor、系统 OpenSSH 与服务访问身份。不要在模板中安装测试 Mod 插件或预生成的资产。夹具提供器复制工程，安装源码夹具并运行 AuthorAssets.py，随后把一次打包任务交给正式 ModPackage Commandlet。ModA、ModB、ModC 仅带 Native 目录中的源码，由发行节点编译。
 - Hosts 中的 Stage 保留 Worker 生成的可运行 Game、Cook 产物和 ModRuntimeRelease.json。AssetRegistry.bin 来自同一基础发行。测试核对二进制架构、发行字段和 Registry 摘要，并运行该发行随附的 Game。Game 可执行文件与 Cook 中启用的 SDK 模块来自同一次发行构建。缓存及安装目录放在测试进程的私有用户目录。
 - Mods 是可选的实物缓存。每个 Mod 使用同一个完整签名包，文件名不带平台或架构。同名 JSON 记录源夹具和整包的摘要。提供器核对这两项证据，并按索引逐项校验实际载荷。缺少包时，提供器按需调用作者入口。每个测试运行共享成功完成的发布物，失败准备被记录并只影响依赖它的用例。可选的 UMF_TEST_PACKAGING_RESULTS 将已核对的真实产物置于同样的后端和 Mods 路径，供相应目标机复用。已有同名文件时要求全包摘要一致。
-- Development CI 的正式 Game 阶段从 UMFCITestMod 的固定公开 Release 下载 Windows 和 Linux 四个目标的 Pak Stage、基础 Registry 及共享的 ModA、ModB、ModC，并校验清单和每项附件的 SHA-256。PrebuiltMods 供加载用例复用，作者打包用例通过作者项目生成新包。CI 的下载和加载阶段不运行 Cook。macOS 暂停期间，按 Windows 和 Linux 四个原生目标分别记录加载结果。
+- Development CI 的 Editor 从 UMFCITestMod 的固定公开 Release 下载并校验对应目标的 Pak Stage、基础 Registry 及 ModA、ModB、ModC，同时收集可用的作者工程、IoStore Stage 和原生 Editor SDK 生成记录。Editor 在早期元数据之外发布独立的测试输入产物，正式 Game 在运行用例前核对候选提交、SDK 发行、目标和 SHA-256。引擎工具通过已固定的 UMFCI SDK 提供。PrebuiltMods 供加载用例复用，作者打包用例使用真实作者项目。macOS 暂停期间，按 Windows 和 Linux 四个原生目标分别记录加载结果。
 
 ## 用例分层
 
@@ -46,6 +46,6 @@ Game 用例通过统一夹具提供器按 Mod 名称取得包。生命周期、�
 - Editor 中的 Packaging 用例在无目标工具链的作者环境执行真实的一次打包，从服务接收新的完整包，检查全部目标、发行身份、包签名及各原生输出的格式、架构和导出入口。普通缓存不参与这些用例。
 - Game 中的 Packaging 用例将真实包交给当前 Game，验证实际 Hook 或资产加载、仅提取宿主产物和有效缓存复用。Reliability 的 Packages 用例使用临时测试密钥，在私有 Game 副本中检验归档变体。缺少当前平台或架构的变体必须返回明确的宿主诊断。保留精确宿主目标的变体验证实际 Hook 和缓存提取。发行服务用例继续要求所选发布类型具备完整目标集合。
 - 失效的单目标 Cook Receipt 和手工 CMake 构建流程已移除。归档版本拒绝用例使用不受支持的版本字段。Mod 的扩展清单版本独立于归档版本。
-- 环境缺少真实作者发行、匹配 Game Stage 或必要工具时，由现有调度器报告未运行并计入错误。逻辑用例通过、签名通过或单目标构建成功分别记录，均不作为其他目标实际运行的证明。
+- Editor 在交接中记录缺失的输入及原因。TestSuite 将依赖这些输入的用例记为 Cancelled，并在总数和 CI 汇总中单独列出。产物校验错误、准备失败和实际用例失败继续计入错误。逻辑用例、签名检查和每个原生宿主的运行分别记录。
 
 替换打包机制时，更新 PackagingInputs 提供器、PackagingV5、PackagingServiceCases、PackagingWorkerCases、PackagingAuthorCases、PackagingArchiveCases 及相关实现用例。通用用例继续通过同一夹具和 UE Automation 执行接口观察公开行为。

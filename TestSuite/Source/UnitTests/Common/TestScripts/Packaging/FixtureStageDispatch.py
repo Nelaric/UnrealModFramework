@@ -21,5 +21,5 @@ for expected in ("FreshFixture-Pak-ModA", "ModFixture-IoStore-ContentOnly"):
     else:
         raise AssertionError(f"The runner did not dispatch {expected}")
 
-reason, skipped, _, _ = request("ModFixture-Pak-../Outside")
-expect_equal((reason, skipped), ("Python exited with code 76.", False), "An unsafe stage request is a test failure")
+reason, result, _, _ = request("ModFixture-Pak-../Outside")
+expect_equal((reason, result), ("Python exited with code 76.", "failed"), "An unsafe stage request is a test failure")

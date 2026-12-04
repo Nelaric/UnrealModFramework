@@ -18,7 +18,8 @@ from development import (
     EDITOR_PLATFORMS, ENGINE_CONFIGURATION, ENGINE_VERSION, PLATFORMS, UMFCI_REPOSITORY,
     api, engine_release_tag, engine_run, json_object, open_api, output, require, verify_checkout, write_json,
 )
-from testsuite_handoff import TestSuiteHandoff, wait_for_metadata
+from editor_test_inputs import ARTIFACT_DIRECTORY, TEST_INPUT_RECORD, EditorTestInputs
+from testsuite_handoff import TestSuiteHandoff, wait_for_editor_artifact
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
 SDK_ARCHITECTURES = {"x64": "x86_64", "arm64": "ARM64"}
@@ -94,6 +95,13 @@ class TestSuiteBuild:
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
         self.environment["_UMF_TEST_REPORT"] = str(self.work.parent / "umf-test-counts.json")
+        inputs = self.work / TEST_INPUT_RECORD
+        self.environment["UMF_TEST_INPUTS"] = str(inputs)
+        prerequisites = json_object(inputs) if inputs.is_file() else {}
+        for key, name in (("packages", "UMF_TEST_PACKAGING_ROOT"), ("sdkEditor", "UMF_TEST_INPUT_SDK_EDITOR"),
+                          ("editorEngine", "UMF_TEST_INPUT_EDITOR_ENGINE"), ("editorWorkspace", "UMF_TEST_EDITOR_WORKSPACE")):
+            if value := prerequisites.get(key):
+                self.environment[name] = value
         if self.target_type == "Game" and (record := self.work / "game-host.json").is_file():
             host = json_object(record)
             self.environment.update(
@@ -101,6 +109,7 @@ class TestSuiteBuild:
                 UMF_TEST_SOURCE_COMMIT=host["commit"], UMF_TEST_ENGINE_COMMIT=host["engineCommit"],
             )
         subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
+        require(not prerequisites.get("producerErrors"), "\n".join(prerequisites.get("producerErrors", ())))
 
     def receipt(self):
         directory = self.suite / "Binaries" / self.ubt_platform
@@ -226,22 +235,23 @@ class Target:
         print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
         output("installer-ref", f"refs/tags/{self.release_tag}")
         output("metadata-path", (self.work / "metadata").as_posix())
+        output("test-inputs-path", (self.work / ARTIFACT_DIRECTORY).as_posix())
         output("checkpoint-path", (self.work / "checkpoint").as_posix())
 
-    def installer_target(self):
+    def installer_target(self, slug):
         sys.path.insert(0, str(self.installer / "Scripts"))
         from targets import select
 
-        target = select(self.slug)
+        target = select(slug)
         target.require_native_host()
         require(target.runner == os.environ["CI_RUNNER"], "Runner label differs from the UMFCI release")
         return target
 
-    def install(self):
+    def install_sdk(self, slug, destination):
         token = os.environ.pop("GH_TOKEN")
         os.environ.pop("GITHUB_TOKEN", None)
         assets = json_object(self.release_record)["assets"]
-        target = self.installer_target()
+        target = self.installer_target(slug)
         from install import install, metadata
 
         def open_release_asset(name):
@@ -252,30 +262,39 @@ class Target:
         bundle = metadata(open_release_asset, f"{self.release_tag}-metadata.zip")
         with ZipFile(io.BytesIO(bundle)) as archive:
             index = json.loads(metadata(archive.open, "release-index.json"))
-            package = sdk_package(index, self.release_tag, self.slug)
+            package = sdk_package(index, self.release_tag, slug)
             recipe = package["recipe"]
             require(package["tag"] == target.tag(recipe) and package["original_archive"] == "engine.tar.zst",
-                    f"UMFCI {self.release_tag} has incompatible package metadata for {self.slug}")
+                    f"UMFCI {self.release_tag} has incompatible package metadata for {slug}")
 
             def open_install_asset(name):
                 if name == package["original_archive"]:
                     return open_release_asset(package["archive"])
                 return archive.open(f"{package['tag']}/{name}")
 
-            manifest, _ = install(open_install_asset, target, recipe, self.sdk)
-        write_json(self.sdk_manifest, manifest)
-        self.verify_sdk()
+            manifest, _ = install(open_install_asset, target, recipe, destination)
+        self.verify_sdk(destination)
+        return manifest
 
-    def verify_sdk(self):
-        version = json_object(self.sdk / "Engine/Build/Build.version")
+    def install(self):
+        write_json(self.sdk_manifest, self.install_sdk(self.slug, self.sdk))
+
+    def install_test_editor(self, slug, destination):
+        manifest = self.install_sdk(slug, destination)
+        require(manifest["epic_upstream_commit"] == json_object(self.sdk_manifest)["epic_upstream_commit"],
+                "The Editor test SDK was built from a different UE commit.")
+        return destination / "Engine"
+
+    def verify_sdk(self, sdk):
+        version = json_object(sdk / "Engine/Build/Build.version")
         actual = ".".join(str(version[field]) for field in ("MajorVersion", "MinorVersion", "PatchVersion"))
         require(actual == ENGINE_VERSION, "Installed SDK reports a different Unreal version")
-        file_stats = (path.lstat() for path in self.sdk.rglob("*"))
+        file_stats = (path.lstat() for path in sdk.rglob("*"))
         size = sum(info.st_size for info in file_stats if stat.S_ISREG(info.st_mode))
         require(0 < size <= MAX_SDK_BYTES, f"Installed SDK is outside the byte limit: {size}")
 
     def toolchain(self):
-        target = self.installer_target()
+        target = self.installer_target(self.slug)
         from platforms import configure
 
         toolchain, _ = configure(target, self.work)
@@ -328,24 +347,22 @@ class Target:
         if name in steps:
             steps[name]()
             return
-        if name == "wait-metadata":
-            wait_for_metadata(self.candidate["commit"], self.key)
-            return
-        if name == "download-test-mods":
-            from test_mod_release import install_release
-
-            require(self.target_type == "Game", "Test Mod fixtures require a Game target.")
-            pin = json_object(Path(__file__).resolve().parents[2] / ".github/test-mod-release.json")
-            destination = self.source / "TestSuite/TestMods/Packages/Pak"
-            install_release(pin, self.key, destination)
+        if name in ("wait-metadata", "wait-test-inputs"):
+            wait_for_editor_artifact(self.candidate["commit"], self.key, name.removeprefix("wait-"))
             return
         build = TestSuiteBuild(self.source, self.sdk, self.work, self.ubt_platform, self.architecture,
                                self.target_type, self.environment(for_tests=name == "test"))
-        if name in ("export-metadata", "prepare-game", "resume-game"):
+        if name in ("export-metadata", "prepare-game", "resume-game", "export-test-inputs", "restore-test-inputs"):
             handoff = TestSuiteHandoff(build, self.key, self.candidate["commit"], json_object(self.release_record)["id"],
                                        json_object(self.sdk_manifest)["epic_upstream_commit"])
-            {"export-metadata": handoff.export_metadata, "prepare-game": handoff.prepare_game,
-             "resume-game": handoff.resume_game}[name]()
+            if name == "export-test-inputs":
+                pin = json_object(self.source / ".github/test-mod-release.json")
+                EditorTestInputs(handoff).export(pin)
+            elif name == "restore-test-inputs":
+                EditorTestInputs(handoff).restore(self.install_test_editor)
+            else:
+                {"export-metadata": handoff.export_metadata, "prepare-game": handoff.prepare_game,
+                 "resume-game": handoff.resume_game}[name]()
         else:
             {"build": build.build, "verify": build.verify, "test": build.test}[name]()
 
