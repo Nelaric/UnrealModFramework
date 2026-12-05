@@ -543,7 +543,7 @@ public class ExportMetadata : ModuleRules
 					{
 						compiler = target.WindowsPlatform.Compiler.ToString(),
 						compilerVersion = target.WindowsPlatform.CompilerVersion,
-						windowsSdkVersion = target.WindowsPlatform.WindowsSDKVersion,
+						windowsSdkVersion = target.WindowsPlatform.WindowsSdkVersion,
 						msvcDirectory = target.WindowsPlatform.ToolChainDir,
 						windowsSdkDirectory = target.WindowsPlatform.WindowsSdkDir,
 					}
