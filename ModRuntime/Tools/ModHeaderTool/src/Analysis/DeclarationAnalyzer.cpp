@@ -51,10 +51,12 @@ namespace Mod::HeaderTool
 namespace fs = std::filesystem;
 
 GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::path& OptionsFile,
-                                             const fs::path& ClangPath, const fs::path& AnalysisDatabase)
+                                             const fs::path& ClangPath, const fs::path& AnalysisDatabase,
+                                             bool bSdkContract)
 {
 	GenerationModel Model;
 	Model.Input = std::move(Input);
+	Model.bSdkContract = bSdkContract;
 	Model.Dependencies = {Model.Input.File, Model.Input.Database, Model.Input.Project.File};
 	Model.Dependencies.insert(AnalysisDatabase);
 	const auto TargetDirectory = Model.Input.Project.Root / "Source";
@@ -249,7 +251,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					Model.NativeMethodUnits[Clang.String(Clang.clang_getCursorUSR(Method))].insert(Unit);
 				}
 			}
-			if (Model.Input.bStockSourceCopies)
+			if (Model.AllowsHeaderHookDefinitions())
 			{
 				for (const auto& [File, Methods] : Traversal.Methods)
 				{

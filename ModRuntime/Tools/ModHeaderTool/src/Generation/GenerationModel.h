@@ -38,5 +38,10 @@ struct GenerationModel
 	std::map<std::string, std::map<std::string, std::string>> ContextMacros;
 	int ErrorCodeEncodingVersion = 2;
 	std::map<std::string, std::uint32_t> SourceErrorMacros;
+
+	bool AllowsHeaderHookDefinitions() const
+	{
+		return Input.bStockSourceCopies || bSdkContract;
+	}
 };
 } // namespace Mod::HeaderTool

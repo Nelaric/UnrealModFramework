@@ -14,6 +14,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Mod::SourceTool
@@ -244,10 +245,10 @@ struct SourceCopy
 	std::vector<Edit> Edits;
 };
 
-void FindSourceCopyEdits(const Clang& Compiler, CXTranslationUnit Unit, const fs::path& Root,
-                         const std::map<std::string, std::string>& Dispatchers,
-                         std::map<std::string, std::pair<fs::path, unsigned>>& Definitions,
-                         std::map<fs::path, SourceCopy>& Copies, bool bValidateOnly)
+void CollectHookDefinitions(const Clang& Compiler, CXTranslationUnit Unit, const fs::path& Root,
+                            const std::map<std::string, std::string>& Dispatchers,
+                            std::map<std::string, std::pair<fs::path, unsigned>>& Definitions,
+                            std::map<fs::path, SourceCopy>& Copies, bool bValidateOnly)
 {
 	std::map<fs::path, std::vector<CXCursor>> Files;
 	std::function<void(CXCursor)> Visit = [&](CXCursor Parent)
@@ -347,7 +348,9 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 		std::map<std::string, std::pair<fs::path, unsigned>> Definitions;
 		std::map<fs::path, SourceCopy> Copies;
 		std::set<fs::path> TranslationUnits;
-		const auto Root = bSourceCopies ? Path::PathFromUtf8(Module.at("root").get<std::string>()) : fs::path{};
+		const bool bScanHeaderDefinitions = bSourceCopies || (bValidateOnly && Module.contains("root"));
+		const auto Root =
+		    bScanHeaderDefinitions ? Path::PathFromUtf8(Module.at("root").get<std::string>()) : fs::path{};
 		for (const auto& Source : Module.at("sources"))
 		{
 			const auto SourceName = Source.get<std::string>();
@@ -355,10 +358,10 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 			auto Bytes = File::ReadFile(Options.Source);
 			const auto Command = CompilationDatabase::LoadCompileCommand(Compiler, Options);
 			const auto Unit = TranslationUnitParser::ParseUnit(Compiler, Index.get(), Command, Options.Source);
-			if (bSourceCopies)
+			if (bScanHeaderDefinitions)
 			{
 				TranslationUnits.insert(Options.Source);
-				FindSourceCopyEdits(Compiler, Unit.get(), Root, Dispatchers, Definitions, Copies, bValidateOnly);
+				CollectHookDefinitions(Compiler, Unit.get(), Root, Dispatchers, Definitions, Copies, bValidateOnly);
 				continue;
 			}
 			SourceEdits Work{Compiler,
@@ -403,9 +406,9 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 		{
 			if (!Found.contains(Usr) && !Definitions.contains(Usr))
 			{
-				throw std::runtime_error(
-				    std::string(bSourceCopies ? "Missing definition for " : "Missing out-of-line definition for ") +
-				    Dispatcher + " in " + Owner + " analysis translation units.");
+				throw std::runtime_error(std::string(bScanHeaderDefinitions ? "Missing definition for "
+				                                                            : "Missing out-of-line definition for ") +
+				                         Dispatcher + " in " + Owner + " analysis translation units.");
 			}
 		}
 		for (auto& [Source, Copy] : Copies)
@@ -414,17 +417,21 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 			{
 				throw std::runtime_error("Hook source changed during analysis: " + Path::PathToUtf8(Source));
 			}
-			auto Code = Copy.Original;
-			std::ranges::sort(Copy.Edits, std::greater{}, &Edit::Begin);
-			for (const auto& Edit : Copy.Edits)
+			Json Record{{"owner", Owner},
+			            {"source", Path::PathToUtf8(Source)},
+			            {"header", !TranslationUnits.contains(Source)},
+			            {"original", Copy.Original}};
+			if (!bValidateOnly)
 			{
-				Code.replace(Edit.Begin, Edit.End - Edit.Begin, Edit.Replacement);
+				auto Code = Copy.Original;
+				std::ranges::sort(Copy.Edits, std::greater{}, &Edit::Begin);
+				for (const auto& Edit : Copy.Edits)
+				{
+					Code.replace(Edit.Begin, Edit.End - Edit.Begin, Edit.Replacement);
+				}
+				Record["code"] = std::move(Code);
 			}
-			Output.push_back({{"owner", Owner},
-			                  {"source", Path::PathToUtf8(Source)},
-			                  {"header", !TranslationUnits.contains(Source)},
-			                  {"original", Copy.Original},
-			                  {"code", Code}});
+			Output.push_back(std::move(Record));
 		}
 	}
 	std::cout << Output.dump() << '\n';

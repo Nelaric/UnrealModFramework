@@ -31,8 +31,7 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
                             const fs::path& SourceTool, bool bSdkContract) &&
 {
 	const fs::path AnalysisDatabase = Input.Database;
-	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase);
-	Model.bSdkContract = bSdkContract;
+	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSdkContract);
 	SourceErrorAnalyzer::AnalyzeSourceErrors(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	SourceToolInvocation::RewriteHooks(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	BlueprintExports::Merge(Model, BlueprintSnapshot);
