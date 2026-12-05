@@ -19,19 +19,19 @@ public:
 	/// Reports a started step without mixing progress into machine-readable stdout.
 	void Advance(std::string_view Action)
 	{
-		++Current;
-		Report(Action);
-	}
-
-	/// Reports work in the current step without advancing the counter.
-	void Report(std::string_view Action) const
-	{
-		std::string Line = "[" + std::to_string(Current) + "/" + std::to_string(Total) + "] ";
+		std::string Line = "[" + std::to_string(++Current) + "/" + std::to_string(Total) + "] ";
 		Line += Tool;
 		Line += ' ';
 		Line += Action;
 		Line += '\n';
 		std::cerr << Line;
+	}
+
+	/// Counts a step discovered while processing the inputs.
+	void AdvanceAdditional(std::string_view Action)
+	{
+		++Total;
+		Advance(Action);
 	}
 
 private:

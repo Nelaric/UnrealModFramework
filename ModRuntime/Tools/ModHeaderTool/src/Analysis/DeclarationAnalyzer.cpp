@@ -51,16 +51,20 @@ namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
 
-GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::path& OptionsFile,
-                                             const fs::path& ClangPath, const fs::path& AnalysisDatabase,
-                                             bool bSdkContract)
+std::size_t DeclarationAnalyzer::PlannedSteps(const GenerationInput& Input)
 {
-	std::size_t Steps = 3; // Source discovery, compile command indexing, and export validation.
+	std::size_t Steps = 6; // Five preparation steps and final export validation.
 	for (const auto& Module : Input.Modules)
 	{
-		Steps += Module.TranslationUnits.size();
+		Steps += 6 * Module.TranslationUnits.size();
 	}
-	Tools::BuildProgress Progress("ModHeaderTool", Steps);
+	return Steps;
+}
+
+GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::path& OptionsFile,
+                                             const fs::path& ClangPath, const fs::path& AnalysisDatabase,
+                                             bool bSdkContract, Tools::BuildProgress& Progress)
+{
 	Progress.Advance("Read project metadata for " + Input.Target);
 	GenerationModel Model;
 	Model.Input = std::move(Input);
@@ -110,7 +114,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			Modules.Directories.push_back(Module.Root);
 		}
 	}
-	Progress.Report("Discover C++ source files for " + Model.Input.Target);
+	Progress.Advance("Discover C++ source files for " + Model.Input.Target);
 	for (const auto& File : ProjectSources::CollectSourceFiles(Modules))
 	{
 		Model.Dependencies.insert(File);
@@ -120,7 +124,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		}
 		SourcePaths.emplace(CursorSource::Key(File), File);
 	}
-	Progress.Report("Indexed " + std::to_string(SourcePaths.size()) + " C++ files in export modules");
+	Progress.Advance("Indexed " + std::to_string(SourcePaths.size()) + " C++ files in export modules");
 	Progress.Advance("Read the UBT compilation database for " + Model.Input.Target);
 	ClangLibrary Clang(ClangPath);
 	Model.ClangVersion = Clang.String(Clang.clang_getClangVersion());
@@ -131,7 +135,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 	{
 		throw std::runtime_error("Expected an actual UBT compilation database array.");
 	}
-	Progress.Report("Index " + std::to_string(Database.size()) + " UBT compile commands for " + Model.Input.Target);
+	Progress.Advance("Index " + std::to_string(Database.size()) + " UBT compile commands for " + Model.Input.Target);
 	std::multimap<std::string, const nlohmann::json*> Entries;
 	for (const auto& Entry : Database)
 	{
@@ -165,7 +169,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				Argv.push_back(Arg.c_str());
 			}
 			CXTranslationUnit Tu = nullptr;
-			Progress.Report("Parse " + Name + " with libclang");
+			Progress.Advance("Parse " + Name + " with libclang");
 			const auto Error = Clang.clang_parseTranslationUnit2FullArgv(
 			    Index, nullptr, Argv.data(), static_cast<int>(Argv.size()), nullptr, 0,
 			    CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_SkipFunctionBodies |
@@ -179,7 +183,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			const auto TuCleanup = std::shared_ptr<CXTranslationUnitImpl>(
 			    Tu, [&](auto* Value) { Clang.clang_disposeTranslationUnit(Value); });
 			const auto DiagnosticCount = Clang.clang_getNumDiagnostics(Tu);
-			Progress.Report("Parsed " + Name + " with " + std::to_string(DiagnosticCount) + " compiler diagnostics");
+			Progress.Advance("Parsed " + Name + " with " + std::to_string(DiagnosticCount) + " compiler diagnostics");
 			std::string Errors;
 			for (unsigned I = 0; I < DiagnosticCount; ++I)
 			{
@@ -194,13 +198,13 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			{
 				throw std::runtime_error(Errors);
 			}
-			Progress.Report("Collect include dependencies for " + Name);
+			Progress.Advance("Collect include dependencies for " + Name);
 			struct InclusionContext
 			{
 				ClangLibrary* Clang;
 				GenerationModel* Model;
 				fs::path Directory;
-				const Tools::BuildProgress& Progress;
+				Tools::BuildProgress& Progress;
 				const std::string& UnitName;
 				std::size_t Count = 0;
 			} Inclusion{&Clang, &Model, Directory, Progress, Name};
@@ -217,20 +221,20 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					        fs::weakly_canonical(Path.is_absolute() ? Path : Context.Directory / Path));
 					    if (++Context.Count % 512 == 0)
 					    {
-						    Context.Progress.Report("Collected " + std::to_string(Context.Count) +
-						                            " include dependency records for " + Context.UnitName);
+						    Context.Progress.AdvanceAdditional("Collected " + std::to_string(Context.Count) +
+						                                       " include dependency records for " + Context.UnitName);
 					    }
 				    }
 			    },
 			    &Inclusion);
-			Progress.Report("Scan declarations and export markers in " + Name);
+			Progress.Advance("Scan declarations and export markers in " + Name);
 			Traversal Traversal{Clang, Tu, SourcePaths, Progress, Name, {}, {}, {}, {}};
 			Clang.clang_visitChildren(Clang.clang_getTranslationUnitCursor(Tu), Traversal::Visit, &Traversal);
 			if (Traversal.Error)
 			{
 				std::rethrow_exception(Traversal.Error);
 			}
-			Progress.Report("Validate the compiler target and module macros for " + Name);
+			Progress.Advance("Validate the compiler target and module macros for " + Name);
 			std::string Configuration =
 			    Model.Input.Configuration == "DebugGame" ? "Development" : Model.Input.Configuration;
 			std::transform(Configuration.begin(), Configuration.end(), Configuration.begin(),
@@ -301,8 +305,9 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				{
 					continue;
 				}
-				Progress.Report("Bind " + std::to_string(Expansions.size()) + " export markers in " + Module.Name +
-				                "/" + Path::PathToUtf8(ExportFile.lexically_relative(Module.Root)) + " from " + Name);
+				Progress.AdvanceAdditional(
+				    "Bind " + std::to_string(Expansions.size()) + " export markers in " + Module.Name + "/" +
+				    Path::PathToUtf8(ExportFile.lexically_relative(Module.Root)) + " from " + Name);
 				CXFile File = nullptr;
 				Clang.clang_getExpansionLocation(Clang.clang_getCursorLocation(Expansions.front()), &File, nullptr,
 				                                 nullptr, nullptr);

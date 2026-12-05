@@ -20,7 +20,7 @@ struct Traversal
 	ClangLibrary& Clang;
 	CXTranslationUnit Tu;
 	const std::map<std::string, std::filesystem::path>& SourcePaths;
-	const Tools::BuildProgress& Progress;
+	Tools::BuildProgress& Progress;
 	const std::string& UnitName;
 	std::map<std::string, std::vector<CXCursor>> Methods;
 	std::map<std::string, std::vector<CXCursor>> ExportExpansions;
