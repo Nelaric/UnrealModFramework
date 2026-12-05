@@ -52,7 +52,6 @@ int32 AModTestActor::UnobservedChange(int32 Delta)
 	return Increase(Delta);
 }
 
-#if WITH_EDITOR
 int32 AModTestActor::AddSignatureDelta(int32 Delta)
 {
 	++ChangeCalls;
@@ -108,7 +107,6 @@ double AModTestActor::Hook4Value(int32 A, bool B, float C, uint8 D)
 {
 	return AddSignatureDelta(A + (B ? 5 : -2) + static_cast<int32>(C) + D) + 0.125;
 }
-#endif
 
 int32 AModTestActor::NativeChange(int32 Delta)
 {
