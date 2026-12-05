@@ -48,7 +48,7 @@ endif()
 if(NOT "${TARGET}" MATCHES "^(all|ModRuntimeUhtTools|ModBuildTool|ModHeaderTool|ModSDKTool|ModSourceTool)$")
     message(FATAL_ERROR "Invalid TARGET '${TARGET}'. See -DHELP=ON for supported targets.")
 endif()
-if(TARGET STREQUAL "ModRuntimeUhtTools" AND "$ENV{UMF_MHT_LIBCLANG}" STREQUAL "")
+if("${TARGET}" STREQUAL "ModRuntimeUhtTools" AND "$ENV{UMF_MHT_LIBCLANG}" STREQUAL "")
     execute_process(COMMAND "${CMAKE_COMMAND}" -DPREPARE_LEGACY_LIBCLANG=ON
         -P "${CMAKE_CURRENT_LIST_DIR}/SetupLibClang.cmake" COMMAND_ERROR_IS_FATAL ANY)
 endif()
