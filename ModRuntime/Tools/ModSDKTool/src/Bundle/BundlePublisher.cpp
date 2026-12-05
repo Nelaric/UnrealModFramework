@@ -194,7 +194,7 @@ void BundlePublisher::Publish(const SDKRequest& Request, const fs::path& Stage)
 		fs::create_directories(NativeOutput);
 		const auto Output = fs::canonical(NativeOutput);
 		const auto StageDirectory = Path::PathFromUtf8("." + Path::PathToUtf8(Output.filename()) + "Stage");
-		const Workspace Publication(Output.parent_path() / StageDirectory, Workspace::Layout::Fixed);
+		const Workspace Publication(Output.parent_path() / StageDirectory, Workspace::Layout::FixedTemporary);
 		const auto Incoming = Publication.Root / "Platform";
 		const auto Plugin = Incoming / Request.Output.filename();
 		StageFiles::CopyTree(Stage, Plugin);
