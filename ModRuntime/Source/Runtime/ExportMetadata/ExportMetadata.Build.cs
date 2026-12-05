@@ -217,8 +217,9 @@ public class ExportMetadata : ModuleRules
 				$"ModRuntime: {owner.Name} cannot register source copies with this UBT's module rules."
 			);
 		}
+		DirectoryReference projectDirectory = target.ProjectFile!.Directory;
 		string variant = VariantDirectory(
-			Path.Combine(target.ProjectFile!.Directory.FullName, "Intermediate", "ModTools", "Sources"),
+			Path.Combine(projectDirectory.FullName, "Intermediate", "ModTools", "Sources"),
 			target
 		);
 		string module = Path.Combine(variant, owner.Name);
@@ -298,7 +299,29 @@ public class ExportMetadata : ModuleRules
 			}
 			return path;
 		}
-		foreach (var paths in new[] { owner.PrivateIncludePaths, owner.PublicIncludePaths, owner.InternalIncludePaths })
+
+		// UBT resolves relative include paths after the rules constructor returns.
+		var rulesFile = new FileReference(rules);
+		var projectSource = DirectoryReference.Combine(projectDirectory, "Source");
+		bool inProjectSource = rulesFile.IsUnderDirectory(projectSource);
+		DirectoryReference includeBase = inProjectSource ? projectSource : Unreal.EngineSourceDirectory;
+		DirectoryReference privateIncludeBase = includeBase;
+		if (!inProjectSource && owner.Type == ModuleType.CPlusPlus && owner.bAddDefaultIncludePaths)
+		{
+			if (owner.IsPlugin)
+			{
+				privateIncludeBase = DirectoryReference.Combine(
+					new DirectoryReference(owner.PluginDirectory),
+					"Source"
+				);
+			}
+			else if (rulesFile.IsUnderDirectory(projectDirectory))
+			{
+				privateIncludeBase = projectSource;
+			}
+		}
+
+		void MapIncludePaths(List<string> paths, DirectoryReference relativeBase)
 		{
 			for (int index = 0; index < paths.Count; index++)
 			{
@@ -307,9 +330,24 @@ public class ExportMetadata : ModuleRules
 				if (Path.IsPathFullyQualified(expanded))
 				{
 					paths[index] = Map(expanded);
+					continue;
+				}
+				if (Path.IsPathRooted(expanded) || expanded.StartsWith("$(", StringComparison.Ordinal))
+				{
+					continue;
+				}
+				string original = Path.GetFullPath(expanded, relativeBase.FullName);
+				string mapped = Map(original);
+				if (mapped != original)
+				{
+					paths[index] = mapped;
 				}
 			}
 		}
+		MapIncludePaths(owner.PublicIncludePaths, includeBase);
+		MapIncludePaths(owner.InternalIncludePaths, includeBase);
+		MapIncludePaths(owner.PrivateIncludePaths, privateIncludeBase);
+
 		if (owner.PrivatePCHHeaderFile is string privatePch)
 		{
 			owner.PrivatePCHHeaderFile = Path.GetRelativePath(
