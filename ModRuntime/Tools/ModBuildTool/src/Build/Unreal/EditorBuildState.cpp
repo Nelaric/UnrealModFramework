@@ -14,6 +14,8 @@
 #include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
 #include "ModBuildTool/src/Build/Unreal/UeInvocation.h"
 
+#include <algorithm>
+#include <array>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -160,12 +162,38 @@ Json SourceInputs(const UeHookTarget& Target)
 	return Files;
 }
 
-void AddUhtProducts(const UeHookTarget& Target, Json& Product, const std::string& Architecture)
+fs::path FindUhtManifest(const UeHookTarget& Target, const std::string& Architecture, const Json& BuildVersion)
 {
 	const auto Build = Target.Project.parent_path() / "Intermediate/Build" / Target.Platform;
-	const auto Relative = fs::path(Target.Target) / Target.Configuration / (Target.Target + ".uhtmanifest");
-	const auto Manifest = fs::is_regular_file(Path::FileSystemPath(Build / Relative)) ? Build / Relative
-	                                                                                  : Build / Architecture / Relative;
+	const auto Name = Target.Target + ".uhtmanifest";
+	const auto TargetManifest = Build / Target.Target / Name;
+	const auto Relative = fs::path(Target.Target) / Target.Configuration / Name;
+	const auto ConfigurationManifest = Build / Relative;
+	const auto ArchitectureManifest = Build / Architecture / Relative;
+	const auto Major = BuildVersion.value("MajorVersion", 0);
+	const auto Minor = BuildVersion.value("MinorVersion", 0);
+	// UE 5.8 moved the manifest one level up. Prefer the layout of the build receipt when both exist.
+	const bool bTargetManifest = Major > 5 || (Major == 5 && Minor >= 8);
+	const auto Candidates = bTargetManifest ? std::array{TargetManifest, ConfigurationManifest, ArchitectureManifest}
+	                                        : std::array{ConfigurationManifest, ArchitectureManifest, TargetManifest};
+	const auto Manifest = std::ranges::find_if(Candidates, [](const fs::path& Candidate)
+	                                           { return fs::is_regular_file(Path::FileSystemPath(Candidate)); });
+	if (Manifest == Candidates.end())
+	{
+		std::string Message = "No UHT manifest for Editor target " + Target.Target + ". Checked";
+		for (const auto& Candidate : Candidates)
+		{
+			Message += "\n  " + Path::PathToUtf8(Candidate);
+		}
+		throw std::runtime_error(Message);
+	}
+	return *Manifest;
+}
+
+void AddUhtProducts(const UeHookTarget& Target, Json& Product, const std::string& Architecture,
+                    const Json& BuildVersion)
+{
+	const auto Manifest = FindUhtManifest(Target, Architecture, BuildVersion);
 	const auto Document = ContextDocument::ReadJson(Manifest);
 	if (Document.at("TargetName") != Target.Target || !Document.at("Modules").is_array())
 	{
@@ -261,7 +289,8 @@ Json Describe(const UeHookTarget& Target, const fs::path& File)
 {
 	const auto Receipt = ContextDocument::ReadJson(File);
 	const auto Architecture = ContextDocument::Text(Receipt, "Architecture");
-	const auto BuildId = ContextDocument::Text(Receipt.at("Version"), "BuildId");
+	const auto& BuildVersion = Receipt.at("Version");
+	const auto BuildId = ContextDocument::Text(BuildVersion, "BuildId");
 	if (Receipt.at("TargetType") != "Editor" || BuildId.empty())
 	{
 		throw std::runtime_error("UBT did not publish an Editor receipt with a Build ID.");
@@ -337,7 +366,7 @@ Json Describe(const UeHookTarget& Target, const fs::path& File)
 		throw std::runtime_error("The Editor receipt is missing the UMF Editor modules.");
 	}
 	Json Uht = Json::object();
-	AddUhtProducts(Target, Uht, Architecture);
+	AddUhtProducts(Target, Uht, Architecture, BuildVersion);
 	return {{"format", Format},
 	        {"schemaVersion", 1},
 	        {"engine", EditorBuildState::EngineIdentity(Target.Engine)},
