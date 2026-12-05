@@ -2,6 +2,7 @@
 #include "DeclarationAnalyzer.h"
 #include "ModHeaderTool/src/Analysis/ExtensionBinding.h"
 
+#include "Common/Process/TimedBuildProgress.h"
 #include "ModHeaderTool/src/Analysis/AnalysisArguments.h"
 #include "ModHeaderTool/src/Analysis/ClangLibrary.h"
 #include "ModHeaderTool/src/Analysis/CursorSource.h"
@@ -54,6 +55,13 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
                                              const fs::path& ClangPath, const fs::path& AnalysisDatabase,
                                              bool bSdkContract)
 {
+	std::size_t Steps = 3; // Source discovery, compile command indexing, and export validation.
+	for (const auto& Module : Input.Modules)
+	{
+		Steps += Module.TranslationUnits.size();
+	}
+	Tools::TimedBuildProgress Progress("ModHeaderTool", Steps);
+	Progress.Advance("Read project metadata for " + Input.Target);
 	GenerationModel Model;
 	Model.Input = std::move(Input);
 	Model.bSdkContract = bSdkContract;
@@ -102,6 +110,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			Modules.Directories.push_back(Module.Root);
 		}
 	}
+	Progress.Update("Discover C++ source files for " + Model.Input.Target);
 	for (const auto& File : ProjectSources::CollectSourceFiles(Modules))
 	{
 		Model.Dependencies.insert(File);
@@ -111,6 +120,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		}
 		SourcePaths.emplace(CursorSource::Key(File), File);
 	}
+	Progress.Advance("Index UBT compile commands for " + Model.Input.Target);
 	ClangLibrary Clang(ClangPath);
 	Model.ClangVersion = Clang.String(Clang.clang_getClangVersion());
 	const auto Index = Clang.clang_createIndex(0, 0);
@@ -132,6 +142,8 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 	{
 		for (const auto& Unit : Module.TranslationUnits)
 		{
+			const auto Name = Module.Name + "/" + Path::PathToUtf8(Unit.lexically_relative(Module.Root));
+			Progress.Advance("Prepare the UBT compile command for " + Name);
 			Model.Dependencies.insert(Unit);
 			const auto [First, Last] = Entries.equal_range(CursorSource::Key(Unit));
 			if (First == Last || std::next(First) != Last)
@@ -151,6 +163,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				Argv.push_back(Arg.c_str());
 			}
 			CXTranslationUnit Tu = nullptr;
+			Progress.Update("Parse " + Name + " with libclang");
 			const auto Error = Clang.clang_parseTranslationUnit2FullArgv(
 			    Index, nullptr, Argv.data(), static_cast<int>(Argv.size()), nullptr, 0,
 			    CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_SkipFunctionBodies |
@@ -163,6 +176,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			}
 			const auto TuCleanup = std::shared_ptr<CXTranslationUnitImpl>(
 			    Tu, [&](auto* Value) { Clang.clang_disposeTranslationUnit(Value); });
+			Progress.Update("Collect compiler diagnostics and include dependencies for " + Name);
 			std::string Errors;
 			for (unsigned I = 0; I < Clang.clang_getNumDiagnostics(Tu); ++I)
 			{
@@ -197,6 +211,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				    }
 			    },
 			    &Inclusion);
+			Progress.Update("Scan declarations and export markers in " + Name);
 			Traversal Traversal{Clang, Tu, SourcePaths, {}, {}, {}, {}};
 			Clang.clang_visitChildren(Clang.clang_getTranslationUnitCursor(Tu), Traversal::Visit, &Traversal);
 			if (Traversal.Error)
@@ -266,6 +281,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					}
 				}
 			}
+			Progress.Update("Bind exported declarations in " + Name);
 			for (const auto& [SourceKey, Expansions] : Traversal.ExportExpansions)
 			{
 				if (TypeResolution::OwnerModule(Model.Input, SourcePaths.at(SourceKey)) != &Module)
@@ -373,6 +389,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			}
 		}
 	}
+	Progress.Advance("Resolve and validate exported IDs for " + Model.Input.Target);
 	std::set<std::pair<std::string, std::string>> DeclaredMembers;
 	for (const auto& API : Model.APIs)
 	{

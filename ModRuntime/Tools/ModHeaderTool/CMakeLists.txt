@@ -4,6 +4,8 @@ cmake_minimum_required(VERSION 3.20)
 
 project(ModHeaderTool LANGUAGES CXX)
 
+find_package(Threads REQUIRED)
+
 if(NOT TARGET ModToolSupport)
     add_subdirectory(../Common ModToolSupport)
 endif()
@@ -208,7 +210,7 @@ target_include_directories(ModHeaderToolCore SYSTEM PRIVATE
     ../ThirdParty/nlohmann/include
     ../ThirdParty/clang/include
 )
-target_link_libraries(ModHeaderToolCore PUBLIC ModToolSupport PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(ModHeaderToolCore PUBLIC ModToolSupport PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
 if(WIN32)
     target_compile_definitions(ModHeaderToolCore PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
