@@ -13,7 +13,9 @@ struct Workspace
 	enum class Layout
 	{
 		Temporary,
-		Fixed
+		Fixed,
+		/// Removes the fixed directory and its ownership marker when the operation ends.
+		FixedTemporary
 	};
 
 	fs::path Root;

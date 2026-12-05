@@ -7,6 +7,7 @@
 #include "ModSDKTool/src/Build/PathRelations.h"
 
 #include <filesystem>
+#include <iostream>
 #include <stdexcept>
 #include <system_error>
 
@@ -53,7 +54,7 @@ Workspace::Workspace(const fs::path& Base) : Workspace(Base, Layout::Temporary)
 
 Workspace::Workspace(const fs::path& Base, Layout InLayout) : Kind(InLayout)
 {
-	if (Kind == Layout::Fixed)
+	if (Kind != Layout::Temporary)
 	{
 		Root = fs::absolute(Base).lexically_normal();
 		const auto Directory = Path::FileSystemPath(Root);
@@ -92,14 +93,29 @@ Workspace::Workspace(const fs::path& Base, Layout InLayout) : Kind(InLayout)
 
 Workspace::~Workspace()
 {
-	std::error_code Ignored;
-	if (Kind == Layout::Fixed)
+	const auto Directory = Path::FileSystemPath(Root);
+	std::error_code Error;
+	if (Kind == Layout::Temporary)
 	{
-		ClearFixed(Path::FileSystemPath(Root), Ignored);
+		fs::remove_all(Directory, Error);
+		return;
 	}
-	else
+	ClearFixed(Directory, Error);
+	if (Kind == Layout::FixedTemporary)
 	{
-		fs::remove_all(Path::FileSystemPath(Root), Ignored);
+		if (!Error)
+		{
+			fs::remove(Directory / MarkerName, Error);
+		}
+		if (!Error)
+		{
+			fs::remove(Directory, Error);
+		}
+		if (Error)
+		{
+			std::cerr << "Cannot remove the SDK publication workspace " << Path::PathToUtf8(Root) << ": "
+			          << Error.message() << '\n';
+		}
 	}
 }
 } // namespace Mod::SDKTool

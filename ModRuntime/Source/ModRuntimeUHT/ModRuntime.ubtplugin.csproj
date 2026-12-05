@@ -10,7 +10,8 @@
 		<Configurations>Debug;Release;Development</Configurations>
 		<Configuration Condition="'$(Configuration)' == ''">Development</Configuration>
 		<OutputType>Library</OutputType>
-		<AssemblyName>ModRuntime.UHT</AssemblyName>
+		<!-- Preserve the exporter name recorded in UBT manifests. -->
+		<AssemblyName>ModRuntime.Uht</AssemblyName>
 		<RootNamespace>Mod.UHT</RootNamespace>
 		<OutputPath>../../Binaries/DotNET/UnrealBuildTool/Plugins/ModRuntime/</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
