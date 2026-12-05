@@ -23,7 +23,7 @@ UnrealModFramework adds explicit mod support to Unreal Engine games. Game develo
 UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring SDK for your game's release and exact Editor build. The desktop release matrix covers Windows, Linux and macOS on x64 and ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModRuntime is in pre-release development.
 
 > [!WARNING]
-> **Treat loading dynamic libraries as unsafe before the release of `v1.0.0` or `v1.0.0-rc.0`.** However, a mechanism to isolate loaded native code is already being designed.
+> **The code on `main` can be used for game integration and testing, but we recommend against using the current non-isolated dynamic library loading in publicly released or live projects until isolated loading is ready.**
 
 ## Guides
 
