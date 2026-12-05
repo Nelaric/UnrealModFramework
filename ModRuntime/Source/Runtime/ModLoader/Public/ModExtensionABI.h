@@ -212,7 +212,9 @@ extern "C"
 	/// Lifecycle phases after successful registration and World preparation.
 	typedef enum UMF_NativeLifecycle
 	{
+		/// The native instance was registered successfully.
 		UMF_NativeLoadCompleted = 0,
+		/// The World extension plan is ready.
 		UMF_NativeWorldReady = 1
 	} UMF_NativeLifecycle;
 
@@ -229,28 +231,41 @@ extern "C"
 	/// Operations on game-defined object aliases.
 	typedef enum UMF_NativeObjectOperation
 	{
+		/// Resolves the live object offered by an authorized alias.
 		UMF_NativeFindObject = 0,
+		/// Loads the approved class of an alias.
 		UMF_NativeLoadClass = 1,
+		/// Constructs an object through an alias that grants creation.
 		UMF_NativeCreateObject = 2
 	} UMF_NativeObjectOperation;
 
 	/// Validation and strong leases for game object handles.
 	typedef enum UMF_NativeReferenceOperation
 	{
+		/// Checks a view's caller, World scope and object lifetime.
 		UMF_NativeValidateReference = 0,
+		/// Acquires a host-approved strong lease.
 		UMF_NativeRetainReference = 1,
+		/// Releases one previously acquired strong lease.
 		UMF_NativeReleaseReference = 2
 	} UMF_NativeReferenceOperation;
 
 	/// Operations on the native Mod's own objects and descriptors.
 	typedef enum UMF_NativeReflectionOperation
 	{
+		/// Lists the session's live Mod object identities and types.
 		UMF_NativeListObjects = 0,
+		/// Describes the Mod type named or selected by the request.
 		UMF_NativeDescribeType = 1,
+		/// Reads one declared property as a tagged value.
 		UMF_NativeReadProperty = 2,
+		/// Writes one declared property using a tagged value.
 		UMF_NativeWriteProperty = 3,
+		/// Invokes an explicitly reflected Mod function.
 		UMF_NativeInvokeFunction = 4,
+		/// Encodes a versioned archive of Mod-owned property values.
 		UMF_NativeSaveObject = 5,
+		/// Validates and restores values from a Mod archive.
 		UMF_NativeRestoreObject = 6
 	} UMF_NativeReflectionOperation;
 
