@@ -20,6 +20,10 @@
 #include <stdexcept>
 #include <string_view>
 
+#ifdef _WIN32
+#include "Common/Process/Handle.h"
+#endif
+
 namespace Mod::BuildTool
 {
 namespace
@@ -47,6 +51,10 @@ fs::path Receipt(const UeHookTarget& Target)
 		return UeInvocation::Receipt(Target.Project, Target);
 	}
 	const auto Binaries = Target.Project.parent_path() / "Binaries" / Target.Platform;
+	if (!fs::is_directory(Path::FileSystemPath(Binaries)))
+	{
+		return {};
+	}
 	std::set<fs::path> Matching;
 	for (const auto& Entry : fs::directory_iterator(Path::FileSystemPath(Binaries)))
 	{
@@ -67,11 +75,7 @@ fs::path Receipt(const UeHookTarget& Target)
 			}
 		}
 	}
-	if (Matching.size() != 1)
-	{
-		throw std::runtime_error("UBT did not produce a uniquely identifiable Editor receipt.");
-	}
-	return *Matching.begin();
+	return Matching.size() == 1 ? *Matching.begin() : fs::path{};
 }
 
 bool IsUnder(const fs::path& File, const fs::path& Root)
@@ -96,6 +100,69 @@ fs::path ProductPath(const UeHookTarget& Target, std::string_view Value)
 		throw std::runtime_error("Unexpected path in the Editor receipt: " + std::string(Value));
 	}
 	return BuildTool::Path::ResolvePath({}, Value);
+}
+
+#ifdef _WIN32
+bool IsLiveCodingActive(const fs::path& Executable)
+{
+	auto Name = Executable.native();
+	std::ranges::replace_if(Name, [](wchar_t Char) { return Char == L'/' || Char == L'\\' || Char == L':'; }, L'+');
+	const auto MutexName = L"Global\\LiveCoding_" + Name;
+	const Handle Mutex{OpenMutexW(SYNCHRONIZE, FALSE, MutexName.c_str())};
+	return Mutex.Value || GetLastError() != ERROR_FILE_NOT_FOUND;
+}
+#endif
+
+void RetryEditorBuildRecord(const UeHookTarget& Target, const fs::path& State)
+{
+	// The SDK coordinator records explicitly after its own update. Only UBT's pre-build command needs a retry.
+	if (!Target.Architecture.empty())
+	{
+		return;
+	}
+	const auto File = Receipt(Target);
+	if (File.empty())
+	{
+		return;
+	}
+	const auto Existing = ContextDocument::ReadJson(File);
+	const auto Architecture = ContextDocument::Text(Existing, "Architecture");
+	if (fs::is_regular_file(Path::FileSystemPath(State / (Architecture + ".json"))))
+	{
+		return;
+	}
+#ifdef _WIN32
+	// UBT rejects even a post-build-only action while the target has an active Live Coding session.
+	if (IsLiveCodingActive(ProductPath(Target, ContextDocument::Text(Existing, "Launch"))))
+	{
+		return;
+	}
+#endif
+	const auto Build = Target.Project.parent_path() / "Intermediate/Build" / Target.Platform;
+	const auto Relative = fs::path(Target.Target) / Target.Configuration;
+	for (const auto& Directory : {Build / Relative, Build / Architecture / Relative})
+	{
+		if (!fs::is_directory(Path::FileSystemPath(Directory)))
+		{
+			continue;
+		}
+		for (const auto& Entry : fs::directory_iterator(Path::FileSystemPath(Directory)))
+		{
+			const auto& Stamp = Entry.path();
+			if (Stamp.extension() != ".ran" || !Path::PathToUtf8(Stamp.filename()).starts_with("PostBuild-") ||
+			    !Entry.is_regular_file())
+			{
+				continue;
+			}
+			const auto Script = fs::path(Stamp).replace_extension();
+			if ((Script.extension() == ".bat" || Script.extension() == ".sh") && fs::is_regular_file(Script) &&
+			    File::ReadFile(Script).find(" record-editor-build ") != std::string::npos)
+			{
+				// The native action depends on the target receipt. Let UBT run it after checking the build graph.
+				fs::remove(Stamp);
+			}
+		}
+	}
 }
 
 void AddFile(Json& Files, const fs::path& File)
@@ -287,6 +354,10 @@ void AddCompilerInputs(const UeHookTarget& Target, const Json& Modules, const st
 
 Json Describe(const UeHookTarget& Target, const fs::path& File)
 {
+	if (File.empty())
+	{
+		throw std::runtime_error("UBT did not produce a uniquely identifiable Editor receipt.");
+	}
 	const auto Receipt = ContextDocument::ReadJson(File);
 	const auto Architecture = ContextDocument::Text(Receipt, "Architecture");
 	const auto& BuildVersion = Receipt.at("Version");
@@ -393,6 +464,7 @@ void EditorBuildState::Capture(const UeHookTarget& Target)
 	File::WriteFileAtomically(
 	    Directory / "inputs.json",
 	    Json{{"engine", EngineIdentity(Target.Engine)}, {"sources", SourceInputs(Target)}}.dump());
+	RetryEditorBuildRecord(Target, Directory);
 }
 
 void EditorBuildState::Record(const UeHookTarget& Target)
