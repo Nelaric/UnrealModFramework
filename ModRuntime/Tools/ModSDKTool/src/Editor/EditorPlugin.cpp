@@ -15,19 +15,6 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-
-#ifdef _WIN32
-#include "ModSDKTool/src/Process/Handle.h"
-
-#include <ktmw32.h>
-#else
-#include <cerrno>
-#include <stdio.h>
-#ifdef __linux__
-#include <fcntl.h>
-#endif
-#endif
 
 namespace Mod::SdkTool
 {
@@ -65,36 +52,6 @@ bool ValidatePackageDestination(const fs::path& Output)
 	                         Path::PathToUtf8(Output));
 }
 
-void ReplaceDevelopmentPlugin(const fs::path& Incoming, const fs::path& Output)
-{
-#ifdef _WIN32
-	const fs::path Previous = Path::FileSystemPath(Incoming.parent_path() / "Previous");
-	const fs::path NativeIncoming = Path::FileSystemPath(Incoming);
-	const fs::path NativeOutput = Path::FileSystemPath(Output);
-	// Both moves become visible at commit. Closing an uncommitted transaction rolls them back.
-	const Handle Transaction{CreateTransaction(nullptr, nullptr, 0, 0, 0, 0, nullptr)};
-	if (Transaction.Value == INVALID_HANDLE_VALUE ||
-	    !MoveFileTransactedW(NativeOutput.c_str(), Previous.c_str(), nullptr, nullptr, 0, Transaction.Value) ||
-	    !MoveFileTransactedW(NativeIncoming.c_str(), NativeOutput.c_str(), nullptr, nullptr, 0, Transaction.Value) ||
-	    !CommitTransaction(Transaction.Value))
-	{
-		const std::error_code Error(static_cast<int>(GetLastError()), std::system_category());
-		throw fs::filesystem_error("Cannot atomically replace the authoring plugin (requires local NTFS)", Output,
-		                           Error);
-	}
-#else
-#ifdef __APPLE__
-	const int Result = renamex_np(Incoming.c_str(), Output.c_str(), RENAME_SWAP);
-#else
-	const int Result = renameat2(AT_FDCWD, Incoming.c_str(), AT_FDCWD, Output.c_str(), RENAME_EXCHANGE);
-#endif
-	if (Result != 0)
-	{
-		const std::error_code Error(errno, std::generic_category());
-		throw fs::filesystem_error("Cannot atomically replace the authoring plugin", Output, Error);
-	}
-#endif
-}
 } // namespace
 
 void EditorPlugin::BuildEditorPlugin(const EditorBuild& Editor, const fs::path& Package)
@@ -124,7 +81,7 @@ void EditorPlugin::BuildEditorPlugin(const EditorBuild& Editor, const fs::path& 
 	StageFiles::CopyTree(StagedPackage, IncomingPackage);
 	if (ValidatePackageDestination(Output))
 	{
-		ReplaceDevelopmentPlugin(IncomingPackage, Output);
+		StageFiles::ReplaceDirectory(IncomingPackage, Output);
 	}
 	else
 	{

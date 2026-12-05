@@ -13,5 +13,7 @@ class StageFiles
 public:
 	static void CopyFile(const fs::path& Source, const fs::path& Destination);
 	static void CopyTree(const fs::path& Source, const fs::path& Destination);
+	/// Exchanges an owned destination with its verified replacement on the same filesystem.
+	static void ReplaceDirectory(const fs::path& Incoming, const fs::path& Destination);
 };
 } // namespace Mod::SdkTool

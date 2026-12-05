@@ -79,7 +79,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## 生成并验证游戏 SDK
 
-1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发插件**，按提示保存。过期 Editor 可能需要更新和重启。修正无效或变更的输入后重试。已校验 Bundle 位于 `Saved/ModTools/DevelopmentKit/<插件名>/<指纹>`。
+1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发插件**，按提示保存。过期 Editor 可能需要更新和重启。构建在项目的 `Intermediate/ModTools/SDK` 下进行。每次成功构建都会替换 `Saved/ModTools/DevelopmentKit/Current-SDK` 下的已校验 Bundle。默认插件名为主 Runtime 模块名加 `ModSDK`。
 2. 如需无界面构建并校验使用生成宿主 SDK 的 Game 链接，提供游戏工程及包括 AutomationTool 的完整 UE 构建工具。
 
    ~~~text

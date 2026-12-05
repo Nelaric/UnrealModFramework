@@ -5,6 +5,20 @@
 
 #include <filesystem>
 #include <stdexcept>
+#include <system_error>
+
+#ifdef _WIN32
+#include "ModSDKTool/src/Process/Handle.h"
+
+#include <ktmw32.h>
+#undef CopyFile
+#else
+#include <cerrno>
+#include <stdio.h>
+#ifdef __linux__
+#include <fcntl.h>
+#endif
+#endif
 
 namespace Mod::SdkTool
 {
@@ -35,5 +49,36 @@ void StageFiles::CopyTree(const fs::path& Source, const fs::path& Destination)
 			CopyFile(Entry.path(), Destination / Entry.path().lexically_relative(NativeSource));
 		}
 	}
+}
+void StageFiles::ReplaceDirectory(const fs::path& Incoming, const fs::path& Destination)
+{
+#ifdef _WIN32
+	const fs::path Previous = Path::FileSystemPath(Incoming.parent_path() / "Previous");
+	const fs::path NativeIncoming = Path::FileSystemPath(Incoming);
+	const fs::path NativeDestination = Path::FileSystemPath(Destination);
+	// Closing an uncommitted transaction rolls back both moves.
+	const Handle Transaction{CreateTransaction(nullptr, nullptr, 0, 0, 0, 0, nullptr)};
+	if (Transaction.Value == INVALID_HANDLE_VALUE ||
+	    !MoveFileTransactedW(NativeDestination.c_str(), Previous.c_str(), nullptr, nullptr, 0, Transaction.Value) ||
+	    !MoveFileTransactedW(NativeIncoming.c_str(), NativeDestination.c_str(), nullptr, nullptr, 0,
+	                         Transaction.Value) ||
+	    !CommitTransaction(Transaction.Value))
+	{
+		const std::error_code Error(static_cast<int>(GetLastError()), std::system_category());
+		throw fs::filesystem_error("Cannot atomically replace the SDK directory (requires local NTFS)", Destination,
+		                           Error);
+	}
+#else
+#ifdef __APPLE__
+	const int Result = renamex_np(Incoming.c_str(), Destination.c_str(), RENAME_SWAP);
+#else
+	const int Result = renameat2(AT_FDCWD, Incoming.c_str(), AT_FDCWD, Destination.c_str(), RENAME_EXCHANGE);
+#endif
+	if (Result != 0)
+	{
+		const std::error_code Error(errno, std::generic_category());
+		throw fs::filesystem_error("Cannot atomically replace the SDK directory", Destination, Error);
+	}
+#endif
 }
 } // namespace Mod::SdkTool

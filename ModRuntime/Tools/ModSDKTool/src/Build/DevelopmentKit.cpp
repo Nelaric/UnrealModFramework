@@ -53,7 +53,7 @@ Json DevelopmentKit::Build(const fs::path& Project, const fs::path& Engine)
 	                                 Path::PathToUtf8(Host), "--workspace", Path::PathToUtf8(Local / "p")},
 	        Results.Root / "host.json");
 	const auto Producer = Path::PathFromUtf8(JsonDocument::Text(Profiles, "project"));
-	SdkBuild Sdk(Producer.parent_path(), Publish, Profiles);
+	SdkBuild Sdk(Producer.parent_path(), Publish, Profiles, SdkPublication::Versioned);
 	Json Game;
 	auto Result = Sdk.Build(
 	    [&](const fs::path& Plugin, const Json& Contract)
@@ -111,7 +111,7 @@ Json DevelopmentKit::BuildFromEditor(const fs::path& TaskFile)
 	};
 	const BuildLock Lock(Publish / ".build");
 	Verify();
-	SdkBuild Sdk(Project, Publish, State.at("sdkProfile"));
+	SdkBuild Sdk(Project, {}, State.at("sdkProfile"), SdkPublication::Current);
 	auto Result = Sdk.Build({}, Verify);
 	Result["taskId"] = State.at("taskId");
 	File::WriteFileAtomically(Publish / "Result.json", Result.dump(2) + '\n');

@@ -79,7 +79,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## Generate and verify the game SDK
 
-1. In the matching game Editor, choose **Tools → 构建 Mod 开发插件** and save when prompted. A stale Editor may need an update and restart. Correct invalid or changed input and retry. The verified bundle appears under `Saved/ModTools/DevelopmentKit/<plugin-name>/<fingerprint>`.
+1. In the matching game Editor, choose **Tools → 构建 Mod 开发插件** and save when prompted. A stale Editor may need an update and restart. The build uses the project's `Intermediate/ModTools/SDK` directory. Each successful build replaces the verified bundle in `Saved/ModTools/DevelopmentKit/Current-SDK`. The default plugin name comes from the primary Runtime module with `ModSDK` appended.
 2. For a headless build that also verifies the Game linkage with the generated host SDK, supply the project and full UE Build Tools, including AutomationTool.
 
    ~~~text
