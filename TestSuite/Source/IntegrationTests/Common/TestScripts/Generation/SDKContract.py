@@ -19,6 +19,9 @@ def main():
     expect_equal(contract["nativeABIHash"], host.abi()["nativeABIHash"], "SDK refers to the real ABI")
     expect_equal(contract["unresolvedTypeCount"], 0, "All SDK input types resolved")
     expect_equal(contract["unsupportedAPIs"], [], "No declared Actor API was discarded")
+    signature_hooks = {f"hook/{ACTOR}/hook{arity}-{result}" for arity in range(5) for result in ("void", "value")}
+    missing_hooks = signature_hooks - {entry["id"] for entry in contract["extensions"]}
+    require(not missing_hooks, f"Missing shared Hook signature fixtures: {sorted(missing_hooks)}")
     types = {item["id"]: item for item in contract["types"]}
     actor = types[ACTOR]
     expect_equal(actor["kind"], "ObjectReference", "Public Actor reference")
