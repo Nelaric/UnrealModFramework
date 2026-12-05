@@ -26,35 +26,6 @@ def rejects(diagnostic):
         raise AssertionError(f"Accepted an invalid input. Expected {diagnostic!r}.")
 
 
-def release_set(contract, backend="Pak"):
-    common = {
-        "format": "UMF.GameRelease",
-        "schemaVersion": 2,
-        "engineVersion": "5.6.1-123456+TestSuite",
-        "sdkVersion": "1.0.0",
-        "baseReleaseVersion": "fixture-1",
-        "backend": backend,
-        "cookConfiguration": "Development",
-        "macTeamId": "",
-        "sdkContractSha256": digest(contract),
-        "contractHash": digest(b"contract"),
-        "projectionHash": digest(b"projection"),
-        "nativeABIHash": digest(b"native ABI"),
-    }
-    return {
-        target.name: dict(
-            common,
-            targetPlatform=target.platform,
-            targetArchitecture=target.architecture,
-            cookPlatform=target.cook,
-            cookInputsHash=digest(f"cook {target.name}".encode()),
-            baseRegistrySha256=digest(f"registry {target.name}".encode()),
-            sdkFingerprint=digest(f"SDK {target.name}".encode()),
-        )
-        for target in TARGETS
-    }
-
-
 def check_matrix():
     service = production("Service")
     expect_equal(tuple(service.targets()), TARGET_NAMES, "Required target identities")
