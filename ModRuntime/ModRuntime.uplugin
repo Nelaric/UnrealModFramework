@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 7,
-	"VersionName": "1.0.0-beta.0.dev.2",
+	"Version": 8,
+	"VersionName": "1.0.0-beta.0.dev.3",
 	"FriendlyName": "Mod Runtime",
 	"Description": "Runtime integration for UnrealModFramework host games.",
 	"Category": "Mod Framework",
