@@ -4,7 +4,7 @@
 
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 class BuildProgress
 {
@@ -12,4 +12,4 @@ public:
 	/// Reports a named build status to stderr.
 	static void ReportStage(std::string_view Stage, std::string_view Message);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

@@ -2,14 +2,14 @@
 /** @file BundleAssembly.h */
 #pragma once
 
-#include "ModSDKTool/src/Build/SdkRequest.h"
+#include "ModSDKTool/src/Build/SDKRequest.h"
 #include "ModSDKTool/src/Editor/PluginPackages.h"
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -17,10 +17,10 @@ using Json = nlohmann::json;
 class BundleAssembly
 {
 public:
-	static void CopySdkPackages(const SdkRequest& Request, const PluginPackages& Packages, const std::string& Plugin,
+	static void CopySDKPackages(const SDKRequest& Request, const PluginPackages& Packages, const std::string& Plugin,
 	                            const fs::path& Bundle);
-	static void CopySdkNativeArtifacts(const SdkRequest& Request, const fs::path& Bundle);
-	static Json WriteBundleManifest(const SdkRequest& Request, const fs::path& Bundle, const std::string& Plugin,
+	static void CopySDKNativeArtifacts(const SDKRequest& Request, const fs::path& Bundle);
+	static Json WriteBundleManifest(const SDKRequest& Request, const fs::path& Bundle, const std::string& Plugin,
 	                                const Json& GameVerification);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

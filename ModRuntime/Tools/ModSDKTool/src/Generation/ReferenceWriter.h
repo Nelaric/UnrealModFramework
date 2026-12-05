@@ -5,7 +5,7 @@
 #include <sstream>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 class ReferenceWriter
 {
@@ -13,4 +13,4 @@ public:
 	static void WriteReference(std::ostringstream& Header, const std::string& Name, const std::string& SecondName,
 	                           const std::string& APIMacro);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

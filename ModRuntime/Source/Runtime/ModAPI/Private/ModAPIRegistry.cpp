@@ -979,7 +979,7 @@ TModResult<FObjectBinding> FNativeAccess::ResolveAnyObject(uint64 Context, uint6
 	return FResult::Success(*Binding);
 }
 
-bool FNativeAccess::ReadSdkObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath)
+bool FNativeAccess::ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath)
 {
 	OutPath.Reset();
 	const auto Result = ResolveAnyObject(Context, Object);

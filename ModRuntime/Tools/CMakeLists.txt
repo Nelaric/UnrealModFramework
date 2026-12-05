@@ -24,5 +24,6 @@ foreach(tool IN ITEMS ModBuildTool ModSourceTool ModHeaderTool ModSDKTool)
     endif()
 endforeach()
 
-add_custom_target(ModRuntimeUhtTools)
-add_dependencies(ModRuntimeUhtTools ModBuildTool ModHeaderTool ModSourceTool)
+add_custom_target(ModRuntimeUHTTools)
+add_dependencies(ModRuntimeUHTTools ModBuildTool ModHeaderTool ModSourceTool)
+add_custom_target(ModRuntimeUhtTools DEPENDS ModRuntimeUHTTools)

@@ -11,9 +11,9 @@
 #include "Common/Process/UnrealHost.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/OwnedStage.h"
-#include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
-#include "ModBuildTool/src/Build/Unreal/UeHostRules.h"
-#include "ModBuildTool/src/Build/Unreal/UeInvocation.h"
+#include "ModBuildTool/src/Build/Unreal/UEHookBuild.h"
+#include "ModBuildTool/src/Build/Unreal/UEHostRules.h"
+#include "ModBuildTool/src/Build/Unreal/UEInvocation.h"
 
 #include "ModExportMetadataSchema.h"
 
@@ -117,7 +117,7 @@ struct Roots
 	}
 };
 
-Json Identity(const UeHookTarget& Target)
+Json Identity(const UEHookTarget& Target)
 {
 	return {{"name", Target.Target},
 	        {"platform", Target.Platform},
@@ -125,7 +125,7 @@ Json Identity(const UeHookTarget& Target)
 	        {"configuration", Target.Configuration}};
 }
 
-void RequireCommits(const UeHookTarget& Target)
+void RequireCommits(const UEHookTarget& Target)
 {
 	if (Target.bLocalMetadata)
 	{
@@ -140,7 +140,7 @@ void RequireCommits(const UeHookTarget& Target)
 	}
 }
 
-Json EngineIdentity(const UeHookTarget& Target, const Roots& Files)
+Json EngineIdentity(const UEHookTarget& Target, const Roots& Files)
 {
 	const auto Version = ContextDocument::ReadJson(Files.Engine / "Build/Build.version");
 	Json Identity = {{"major", Version.at("MajorVersion")},
@@ -395,8 +395,8 @@ Json ConfigInputs(const Roots& Files, const Json& ConfigRoots, std::string_view 
 Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bIncludeNonDefault)
 {
 	const auto Environment = ProcessEnvironment::CaptureEnvironment();
-	const auto Ubt = Files.Engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
-	std::vector<std::string> Arguments{Path::PathToUtf8(Ubt),
+	const auto UBT = Files.Engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
+	std::vector<std::string> Arguments{Path::PathToUtf8(UBT),
 	                                   "-Mode=QueryTargets",
 	                                   "-Project=" + Path::PathToUtf8(Files.Project),
 	                                   "-DontIncludeParentAssembly",
@@ -407,7 +407,7 @@ Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bInclu
 	{
 		Arguments.emplace_back("-IncludeAllTargets");
 	}
-	UeInvocation::Run(UeInvocation::Dotnet(Files.Engine, Environment), Arguments, Files.Project.parent_path(),
+	UEInvocation::Run(UEInvocation::Dotnet(Files.Engine, Environment), Arguments, Files.Project.parent_path(),
 	                  Environment, "query project targets");
 	const auto Document = ContextDocument::ReadJson(Output);
 	Json Types = Json::object();
@@ -425,7 +425,7 @@ Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bInclu
 	return Types;
 }
 
-Json AllowedTargets(const Json& Types, const UeHookTarget& Producer)
+Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 {
 	const bool bNative =
 	    (Producer.Platform == "Win64" &&
@@ -551,7 +551,7 @@ struct Bundle
 	Json Inputs;
 };
 
-Bundle ReadBundle(const UeHookTarget& Target, const Roots& Files)
+Bundle ReadBundle(const UEHookTarget& Target, const Roots& Files)
 {
 	RequireCommits(Target);
 	const auto Directory = fs::canonical(Path::FileSystemPath(Target.Metadata));
@@ -564,7 +564,7 @@ Bundle ReadBundle(const UeHookTarget& Target, const Roots& Files)
 		throw std::runtime_error("Metadata schema, project, source commit or engine revision does not match.");
 	}
 	const auto IdentityDocument = Manifest.at("producer");
-	UeHookTarget Producer = Target;
+	UEHookTarget Producer = Target;
 	Producer.Target = IdentityDocument.at("name").get<std::string>();
 	Producer.Platform = IdentityDocument.at("platform").get<std::string>();
 	Producer.Architecture = IdentityDocument.at("architecture").get<std::string>();
@@ -656,7 +656,7 @@ Json ExportScope(const Roots& Files)
 	return Scope;
 }
 
-void WriteBundle(const UeHookTarget& Producer, const Roots& Files, const fs::path& Output, const Json& Types,
+void WriteBundle(const UEHookTarget& Producer, const Roots& Files, const fs::path& Output, const Json& Types,
                  const Json& SourceBefore, const Json& AssetsBefore, Json Options, Json Blueprints)
 {
 
@@ -719,7 +719,7 @@ void WriteBundle(const UeHookTarget& Producer, const Roots& Files, const fs::pat
 
 } // namespace
 
-void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
+void MetadataBundle::Prepare(const UEHookTarget& Producer, EPhase Phase)
 {
 	RequireCommits(Producer);
 	if (Producer.Platform != Tools::UnrealHost::Platform || Producer.Architecture != Tools::UnrealHost::Architecture ||
@@ -728,7 +728,7 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 		throw std::runtime_error("Metadata export requires a native Development Editor.");
 	}
 	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
-	                  UeInvocation::EngineDirectory(Producer.Engine)};
+	                  UEInvocation::EngineDirectory(Producer.Engine)};
 	const auto Output = fs::weakly_canonical(Path::FileSystemPath(Producer.Metadata));
 	fs::create_directories(Path::FileSystemPath(Output.parent_path()));
 	const BuildLock Lock(Output);
@@ -751,14 +751,14 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 		return;
 	}
 
-	const auto Editor = Phase == EPhase::Bootstrap ? fs::path{} : UeInvocation::Editor(Files.Engine);
+	const auto Editor = Phase == EPhase::Bootstrap ? fs::path{} : UEInvocation::Editor(Files.Engine);
 	const auto SourceBefore = SourceInputs(Files);
 	const auto BootstrapPath = Files.Project.parent_path() / "Intermediate/ModTools/HookBuild" / Producer.Target /
 	                           Producer.Platform / Producer.Configuration / Producer.Architecture /
 	                           "editor-bootstrap.json";
 	const auto DescribeBootstrap = [&]
 	{
-		const auto Receipt = UeInvocation::Receipt(Files.Project, Producer);
+		const auto Receipt = UEInvocation::Receipt(Files.Project, Producer);
 		const auto Record = ContextDocument::ReadJson(Receipt);
 		if (Record.at("TargetType") != "Editor" ||
 		    Path::ResolvePath(Receipt.parent_path(), ContextDocument::Text(Record, "Project")) != Files.Project)
@@ -797,7 +797,7 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 	}
 	else if (!BootstrapReady())
 	{
-		UeHookBuild::Run(Producer);
+		UEHookBuild::Run(Producer);
 		WriteChanged(BootstrapPath, DescribeBootstrap().dump(2) + '\n');
 	}
 	if (Phase == EPhase::Bootstrap)
@@ -835,22 +835,22 @@ void MetadataBundle::Prepare(const UeHookTarget& Producer, EPhase Phase)
 		// Keep early TraceLog callbacks on the main thread while thread-local memory tracking initializes.
 		Arguments.insert(Arguments.end(), {"-skipminspeccheck", "-buildmachine", "-notracethreading"});
 	}
-	UeInvocation::Run(Editor, Arguments, Files.Project.parent_path(), ProcessEnvironment::CaptureEnvironment(),
+	UEInvocation::Run(Editor, Arguments, Files.Project.parent_path(), ProcessEnvironment::CaptureEnvironment(),
 	                  "metadata commandlet");
 
 	WriteBundle(Producer, Files, Output, Types, SourceBefore, AssetsBefore, ContextDocument::ReadJson(RawOptions),
 	            ContextDocument::ReadJson(RawBlueprints));
 }
 
-Json MetadataBundle::EditorInputs(const UeHookTarget& Producer, const fs::path& ScopeFile)
+Json MetadataBundle::EditorInputs(const UEHookTarget& Producer, const fs::path& ScopeFile)
 {
 	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
-	                  UeInvocation::EngineDirectory(Producer.Engine)};
+	                  UEInvocation::EngineDirectory(Producer.Engine)};
 	File::WriteFileAtomically(ScopeFile, ExportScope(Files).dump());
 	return {{"sources", SourceInputs(Files)}, {"assets", AssetInventory(Files)}};
 }
 
-void MetadataBundle::ImportEditorExports(const UeHookTarget& Producer, const fs::path& Directory, const Json& Types,
+void MetadataBundle::ImportEditorExports(const UEHookTarget& Producer, const fs::path& Directory, const Json& Types,
                                          const Json& Before)
 {
 	if (!Producer.bLocalMetadata)
@@ -858,7 +858,7 @@ void MetadataBundle::ImportEditorExports(const UeHookTarget& Producer, const fs:
 		throw std::runtime_error("A running Editor can only produce local Metadata Bundles.");
 	}
 	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
-	                  UeInvocation::EngineDirectory(Producer.Engine)};
+	                  UEInvocation::EngineDirectory(Producer.Engine)};
 	const BuildLock Lock(Producer.Metadata);
 	WriteBundle(Producer, Files, Producer.Metadata, Types, Before.at("sources"), Before.at("assets"),
 	            ContextDocument::ReadJson(Directory / "MetadataOptions.json"),
@@ -870,11 +870,11 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 	ContextDocument::RequireFormat(Request, "UMF.NativeBuildMetadata");
 	const auto Project =
 	    fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(ContextDocument::Text(Request, "project"))));
-	const auto Engine = UeInvocation::EngineDirectory(Path::PathFromUtf8(ContextDocument::Text(Request, "engine")));
+	const auto Engine = UEInvocation::EngineDirectory(Path::PathFromUtf8(ContextDocument::Text(Request, "engine")));
 	const auto ReadTarget = [&](const char* Key)
 	{
 		const auto& Value = Request.at(Key);
-		UeHookTarget Target;
+		UEHookTarget Target;
 		Target.Engine = Engine;
 		Target.Project = Project;
 		Target.Target = ContextDocument::Text(Value, "name");
@@ -882,20 +882,20 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 		Target.Architecture = ContextDocument::Text(Value, "architecture");
 		Target.Configuration = ContextDocument::Text(Value, "configuration");
 		Target.bLocalMetadata = true;
-		(void)UeHookBuild::MetadataInputs(Target);
+		(void)UEHookBuild::MetadataInputs(Target);
 		return Target;
 	};
 	const auto Phase = ContextDocument::Text(Request, "phase");
 	if (Phase == "discover")
 	{
-		return {{"hasExports", UeHostRules::RequiresManagedBuild(Project)}};
+		return {{"hasExports", UEHostRules::RequiresManagedBuild(Project)}};
 	}
 	auto Target = ReadTarget("target");
 	auto Editor = ReadTarget("editor");
 	Editor.Metadata = Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target / Editor.Platform /
 	                  Editor.Architecture;
 	Target.Metadata = Editor.Metadata;
-	const auto Destination = UeHookBuild::MetadataInputs(Target);
+	const auto Destination = UEHookBuild::MetadataInputs(Target);
 	if (Phase == "reuse")
 	{
 		try
@@ -923,25 +923,25 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 	throw std::runtime_error("Unknown native build metadata phase: " + Phase);
 }
 
-void MetadataBundle::Validate(const UeHookTarget& Target)
+void MetadataBundle::Validate(const UEHookTarget& Target)
 {
 	const Roots Files{fs::canonical(Path::FileSystemPath(Target.Project)),
-	                  UeInvocation::EngineDirectory(Target.Engine)};
+	                  UEInvocation::EngineDirectory(Target.Engine)};
 	(void)ReadBundle(Target, Files);
 }
 
-Json MetadataBundle::QueryTargets(const UeHookTarget& Target, const fs::path& Output, bool bIncludeNonDefault)
+Json MetadataBundle::QueryTargets(const UEHookTarget& Target, const fs::path& Output, bool bIncludeNonDefault)
 {
 	return DiscoverTargetTypes(
-	    {fs::canonical(Path::FileSystemPath(Target.Project)), UeInvocation::EngineDirectory(Target.Engine)}, Output,
+	    {fs::canonical(Path::FileSystemPath(Target.Project)), UEInvocation::EngineDirectory(Target.Engine)}, Output,
 	    bIncludeNonDefault);
 }
 
-void MetadataBundle::Consume(const UeHookTarget& Target, const fs::path& Destination)
+void MetadataBundle::Consume(const UEHookTarget& Target, const fs::path& Destination)
 {
 	const auto Started = std::chrono::steady_clock::now();
 	const Roots Files{fs::canonical(Path::FileSystemPath(Target.Project)),
-	                  UeInvocation::EngineDirectory(Target.Engine)};
+	                  UEInvocation::EngineDirectory(Target.Engine)};
 	auto [ManifestHash, Options, Blueprints, Inputs] = ReadBundle(Target, Files);
 	const auto Local = [&](const std::string& Path) { return BuildTool::Path::PathToUtf8(Files.Resolve(Path)); };
 	Options["Project"] = Path::PathToUtf8(Files.Project);

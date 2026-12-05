@@ -2,8 +2,8 @@
 #include "CommandLine.h"
 
 #include "ModSDKTool/src/Cli/EditorBuildCommand.h"
-#include "ModSDKTool/src/Cli/SdkBuildCommands.h"
-#include "ModSDKTool/src/Cli/SdkInspectCommand.h"
+#include "ModSDKTool/src/Cli/SDKBuildCommands.h"
+#include "ModSDKTool/src/Cli/SDKInspectCommand.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Options = std::map<std::string, std::string>;
 
@@ -30,7 +30,7 @@ Usage:
   ModSDKTool build-development --engine <path> --project <project.uproject>
   ModSDKTool build-development-from-contract --task <active Editor Task.json>
   ModSDKTool publish-game-release --bundle <directory> --link <host-link.json>
-                                  --registry <AssetRegistry.bin> --stage-project <directory> --support <Support.json> --kit <directory>
+                                  --registry <AssetRegistry.bin> --stage-project <directory> --support <Support.json> --sdk <directory>
   ModSDKTool build-editor --package <directory>
                           --dotnet <host> --automation-tool <AutomationTool.dll>
                           --editor-modules <UnrealEditor.modules>
@@ -69,15 +69,15 @@ struct CommandLine::Command
 const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 {
 	static const Command Commands[] = {
-	    {"plan", {}, SdkBuildCommands::PlanSdkCommand, false},
-	    {"build", {}, SdkBuildCommands::BuildSdkCommand, false},
-	    {"build-development-from-contract", {"--task"}, SdkBuildCommands::BuildEditorDevelopmentCommand, false},
-	    {"build-development", {"--engine", "--project"}, SdkBuildCommands::BuildDevelopmentCommand, false},
+	    {"plan", {}, SDKBuildCommands::PlanSDKCommand, false},
+	    {"build", {}, SDKBuildCommands::BuildSDKCommand, false},
+	    {"build-development-from-contract", {"--task"}, SDKBuildCommands::BuildEditorDevelopmentCommand, false},
+	    {"build-development", {"--engine", "--project"}, SDKBuildCommands::BuildDevelopmentCommand, false},
 	    {"publish-game-release",
-	     {"--bundle", "--link", "--registry", "--stage-project", "--support", "--kit"},
-	     SdkBuildCommands::PublishReleaseCommand,
+	     {"--bundle", "--link", "--registry", "--stage-project", "--support", "--sdk"},
+	     SDKBuildCommands::PublishReleaseCommand,
 	     false},
-	    {"inspect", {"--bundle"}, SdkInspectCommand::InspectSdkCommand},
+	    {"inspect", {"--bundle"}, SDKInspectCommand::InspectSDKCommand},
 	    {"build-editor",
 	     {"--architecture", "--automation-tool", "--dotnet", "--editor-modules", "--mbt", "--package"},
 	     EditorBuildCommand::BuildEditorCommand,
@@ -97,7 +97,11 @@ Options CommandLine::ParseOptions(const std::vector<std::string>& Arguments, con
 	Options Options;
 	for (std::size_t Index = 2; Index < Arguments.size(); ++Index)
 	{
-		const std::string& Key = Arguments[Index];
+		std::string Key = Arguments[Index];
+		if (Command.Name == "publish-game-release" && Key == "--kit")
+		{
+			Key = "--sdk";
+		}
 		const bool bRequired = std::ranges::find(Command.Required, std::string_view(Key)) != Command.Required.end();
 		if ((!bRequired && (Key != "--output" || !Command.bAcceptsOutput)) || Options.contains(Key) ||
 		    Index + 1 == Arguments.size() || Arguments[Index + 1].empty() || Arguments[Index + 1].starts_with("--"))
@@ -130,4 +134,4 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	const auto& Command = FindCommand(Arguments.at(1));
 	return Command.Execute(ParseOptions(Arguments, Command));
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

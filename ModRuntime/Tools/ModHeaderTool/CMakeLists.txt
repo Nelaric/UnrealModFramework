@@ -111,8 +111,8 @@ add_library(ModHeaderToolCore STATIC
     src/Generation/Artifacts/Projection.h
     src/Generation/Artifacts/ProjectionWriter.cpp
     src/Generation/Artifacts/ProjectionWriter.h
-    src/Generation/Artifacts/SdkViewWriter.cpp
-    src/Generation/Artifacts/SdkViewWriter.h
+    src/Generation/Artifacts/SDKViewWriter.cpp
+    src/Generation/Artifacts/SDKViewWriter.h
     src/Generation/Extension.cpp
     src/Generation/Extension.h
     src/Generation/ExportNameRules.cpp

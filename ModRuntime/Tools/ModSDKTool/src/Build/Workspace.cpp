@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <system_error>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Mod::BuildTool::Path;
@@ -102,4 +102,4 @@ Workspace::~Workspace()
 		fs::remove_all(Path::FileSystemPath(Root), Ignored);
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

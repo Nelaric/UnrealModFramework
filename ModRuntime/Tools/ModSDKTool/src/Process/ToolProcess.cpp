@@ -26,7 +26,7 @@
 #include <unistd.h>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 namespace
@@ -229,4 +229,4 @@ int ToolProcess::RunTool(const fs::path& Executable, const std::vector<std::stri
 	return ExitCode;
 #endif
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

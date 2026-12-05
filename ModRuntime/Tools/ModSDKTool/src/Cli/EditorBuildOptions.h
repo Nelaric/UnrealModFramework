@@ -7,7 +7,7 @@
 #include <map>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Options = std::map<std::string, std::string>;
 
@@ -16,4 +16,4 @@ class EditorBuildOptions
 public:
 	static EditorBuild ReadEditorBuild(const Options& Options);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

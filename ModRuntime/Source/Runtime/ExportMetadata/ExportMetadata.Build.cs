@@ -51,7 +51,7 @@ public class ExportMetadata : ModuleRules
 			&& (target.Type != TargetType.Editor || target.Configuration != UnrealTargetConfiguration.Development)
 		)
 		{
-			throw new BuildException("-MhtBootstrap requires a Development Editor target.");
+			throw new BuildException("-MHTBootstrap requires a Development Editor target.");
 		}
 		target.ProjectDefinitions.Add("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
 		bool deferBindings =
@@ -94,7 +94,7 @@ public class ExportMetadata : ModuleRules
 		{
 			// CALL expands percent escapes a second time.
 			string command = OperatingSystem.IsWindows()
-				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModRuntimeUhtTools || exit /b 1"
+				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModRuntimeUHTTools || exit /b 1"
 				: GetUnixToolsBuildCommand(tools, buildScript, target.Type == TargetType.Editor);
 			target.PreBuildSteps.Add(command);
 		}
@@ -194,7 +194,7 @@ public class ExportMetadata : ModuleRules
 	)
 	{
 		ConfigureExportModule(owner, target);
-		if (!IsHostTarget(target) || UsesNativeBuildPipeline() || IsMbtBuild())
+		if (!IsHostTarget(target) || UsesNativeBuildPipeline() || IsMBTBuild())
 		{
 			return;
 		}
@@ -506,7 +506,7 @@ public class ExportMetadata : ModuleRules
 			runtime.ExternalDependencies.Add(scope);
 		}
 		string watch = Path.Combine(variant, ".mht-watch.stamp");
-		bool stockSourceCopies = !UsesNativeBuildPipeline() && !IsMbtBuild();
+		bool stockSourceCopies = !UsesNativeBuildPipeline() && !IsMBTBuild();
 		if (stockSourceCopies && ContractRoot() == null && !File.Exists(watch))
 		{
 			WriteSourceCopy(watch, Encoding.UTF8.GetBytes("UMF watched inputs\n"));
@@ -543,7 +543,7 @@ public class ExportMetadata : ModuleRules
 					{
 						compiler = target.WindowsPlatform.Compiler.ToString(),
 						compilerVersion = target.WindowsPlatform.CompilerVersion,
-						windowsSdkVersion = target.WindowsPlatform.WindowsSdkVersion,
+						windowsSdkVersion = target.WindowsPlatform.WindowsSDKVersion,
 						msvcDirectory = target.WindowsPlatform.ToolChainDir,
 						windowsSdkDirectory = target.WindowsPlatform.WindowsSdkDir,
 					}
@@ -573,18 +573,18 @@ public class ExportMetadata : ModuleRules
 	private static bool IsEditorRefresh() => HasArgument("-UmfRefreshEditor");
 
 	private static bool IsBootstrap() =>
-		HasArgument("-MhtBootstrap") || NativeBuildFlag("IsBuildingMetadataEditor") || StockMode() == "Bootstrap";
+		HasArgument("-MHTBootstrap") || NativeBuildFlag("IsBuildingMetadataEditor") || StockMode() == "Bootstrap";
 
 	private static bool IsNativeAnalysis() => NativeBuildFlag("IsRunning") || StockMode() == "Analysis";
 
 	private static string StockMode() =>
 		(AppDomain.CurrentDomain.GetData("ModRuntime.StockUbtMode") as AsyncLocal<string>)?.Value;
 
-	private static bool IsMbtBuild() =>
+	private static bool IsMBTBuild() =>
 		!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT"));
 
 	private static bool UsesNativeBuildPipeline() =>
-		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis") != null && !IsMbtBuild();
+		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis") != null && !IsMBTBuild();
 
 	private static bool NativeBuildFlag(string name) =>
 		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis")?.GetProperty(name)?.GetValue(null)
@@ -595,12 +595,12 @@ public class ExportMetadata : ModuleRules
 
 	private static string QuoteCommandPath(string path) => "\"" + path.Replace("%", "%%") + "\"";
 
-	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript, bool buildSdkTool)
+	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript, bool buildSDKTool)
 	{
 		string finder = Path.Combine(toolsDirectory, "FindCMake.sh");
-		string sdk = buildSdkTool ? $"sh {QuotePosixPath(buildScript)} --target ModSDKTool || exit $?; " : "";
+		string sdk = buildSDKTool ? $"sh {QuotePosixPath(buildScript)} --target ModSDKTool || exit $?; " : "";
 		return $"if [ -n \"$UMF_CMAKE_EXECUTABLE\" ] || [ -f {QuotePosixPath(finder)} ] || command -v cmake >/dev/null 2>&1; then "
-			+ $"sh {QuotePosixPath(buildScript)} --target ModRuntimeUhtTools || exit $?; "
+			+ $"sh {QuotePosixPath(buildScript)} --target ModRuntimeUHTTools || exit $?; "
 			+ sdk
 			+ "else echo 'ModRuntime: skipping native tool build because CMake is unavailable.'; fi";
 	}

@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 #ifdef _WIN32
 std::wstring ProcessArguments::Quote(std::string_view Value)
@@ -34,4 +34,4 @@ std::wstring ProcessArguments::Quote(std::string_view Value)
 	return Result + L'"';
 }
 #endif
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

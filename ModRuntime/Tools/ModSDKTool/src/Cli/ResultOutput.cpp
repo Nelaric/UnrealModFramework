@@ -7,7 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -34,4 +34,4 @@ int ResultOutput::ReportFailure(const std::exception& Error, const fs::path& Out
 	}
 	return bCancelled ? 130 : 1;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

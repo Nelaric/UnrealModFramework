@@ -16,7 +16,7 @@
 #include <Windows.h>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -63,4 +63,4 @@ void JsonDocument::RequireFormat(const Json& Document, std::string_view Format, 
 		throw std::runtime_error("Unsupported format or schemaVersion for " + std::string(Format) + ".");
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

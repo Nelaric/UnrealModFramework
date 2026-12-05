@@ -6,7 +6,7 @@
 
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -16,4 +16,4 @@ public:
 	/// Builds and publishes the independent authoring plugin.
 	static void BuildEditorPlugin(const EditorBuild& Editor, const fs::path& Package);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

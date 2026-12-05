@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -24,4 +24,4 @@ void GeneratedFile::WriteSource(const fs::path& File, std::string_view TextValue
 	}
 	Mod::BuildTool::File::WriteFileAtomically(File, Encoded);
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

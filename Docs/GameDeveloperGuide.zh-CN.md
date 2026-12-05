@@ -4,7 +4,7 @@
 
 # 游戏开发者指南
 
-启用 ModRuntime、开放玩法能力、生成游戏 SDK，并发布版本匹配的游戏和 Mod 作者套件。UnrealModFramework 面向 UE 5.6.1 及更高版本。使用游戏构建所需的 UE 安装、平台 SDK 和工具链。按作者采用的 Editor 平台、架构和 BuildId 构建作者套件。
+启用 ModRuntime、开放玩法能力、生成游戏 SDK，并发布版本匹配的游戏和 Mod 作者 SDK。UnrealModFramework 面向 UE 5.6.1 及更高版本。使用游戏构建所需的 UE 安装、平台 SDK 和工具链。按作者采用的 Editor 平台、架构和 BuildId 构建作者 SDK。
 
 ## 安装 ModRuntime
 
@@ -79,7 +79,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## 生成并验证游戏 SDK
 
-1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发插件**，按提示保存。过期 Editor 可能需要更新和重启。每次成功构建都会替换对应平台的 SDK 插件，路径为 `Saved/ModTools/DevelopmentKit/<平台>/<插件名>`，如 `Windows_x86_64/ExampleModSDK`。将这个插件复制到制作工程的 `Plugins` 目录，C++ 模块在 `.Build.cs` 中依赖 `GameExport`。构建记录和任务日志位于 `Intermediate/ModTools/DevelopmentKit`。
+1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发 SDK**，按提示保存。过期 Editor 可能需要更新和重启。每次成功构建都会替换对应平台的 SDK 插件，路径为 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，如 `Windows_x86_64/ExampleModSDK`。将这个插件复制到制作工程的 `Plugins` 目录，C++ 模块在 `.Build.cs` 中依赖 `GameExport`。构建记录和任务日志位于 `Intermediate/ModTools/DevelopmentSDK`。
 2. 如需无界面构建并校验使用生成宿主 SDK 的 Game 链接，提供游戏工程及包括 AutomationTool 的完整 UE 构建工具。
 
    ~~~text
@@ -95,7 +95,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
    ~~~
 
    制作插件的 **工具 → Mod SDK** 也能为所选游戏工程规划或构建 SDK。可对任一布局的 Bundle 使用 `inspect` 校验，并取得其身份和能力报告。
-4. 游戏使用 Bundle 的 `Host/Plugins/<游戏 SDK>/` 变体。准备工作节点时会将其安装到发行构建。在使用匹配 Editor 的干净制作工程中复制 Bundle 的 `Plugins/` 内两个插件并启用，确认导出类型及扩展 ID 可用。开发套件支持编辑。发行方在准备发行套件时绑定构建服务。
+4. 游戏使用 Bundle 的 `Host/Plugins/<游戏 SDK>/` 变体。准备工作节点时会将其安装到发行构建。在使用匹配 Editor 的干净制作工程中复制 Bundle 的 `Plugins/` 内两个插件并启用，确认导出类型及扩展 ID 可用。开发 SDK 支持编辑。发行方在准备发行 SDK 时绑定构建服务。
 
 为指定 Editor 构建可独立安装的 `ModDevelopmentSDKEditor` 时，在对应平台执行下列命令，传入匹配的 .NET 宿主、AutomationTool 程序集、Editor 模块记录、架构和 MBT。输出为包目录中的制作插件。替换插件要求文件系统支持目录原子发布。游戏 SDK 作为独立插件一同交付。
 
@@ -169,7 +169,7 @@ python ModRuntime/Packaging/Worker.py prepare node.json D:/Releases/1.0
 
 关闭交互式终端、端口转发、agent 转发及用户环境变量。标准输出留给协议，诊断使用标准错误。固定各端点的 Ed25519 SSH 主机公钥。编译器和 Cook 工具会处理提交的材料。使用无私钥和敏感数据的独立低权限工作节点，限制网络、存储、并发及进程寿命。处理不受信输入后还原或替换工作环境。工作节点不得访问签名凭据或签名服务的可写安装目录。
 
-### 4. 发布服务并交付作者套件
+### 4. 发布服务并交付作者 SDK
 
 在 `service.json` 设置以下字段。
 
@@ -236,4 +236,4 @@ Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor �
 3. 选择 **Mod → 打包 Mod…**，选择内容插件，输入三段版本号（例如 `1.0.0`），按需选择清单后开始打包。套件的全部目标必须通过。完整包默认位于 `Saved/PackagedMods/<名称>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。服务需要网络，当前未提供公开注册或任务调度。客户端取消时，节点可能短暂继续工作。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用原生回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 
-作者套件随附独立指南，供编写完整扩展清单及使用原生回调。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
+作者 SDK 随附独立指南，供编写完整扩展清单及使用原生回调。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)

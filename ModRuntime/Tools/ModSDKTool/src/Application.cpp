@@ -8,7 +8,7 @@
 #include <exception>
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 Application::Application(int Count, char* Argv[]) : Arguments(Argv, Argv + Count)
 {
@@ -35,4 +35,4 @@ int Application::Run() const
 		return CommandDiagnostics::ReportCommandError(Error);
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

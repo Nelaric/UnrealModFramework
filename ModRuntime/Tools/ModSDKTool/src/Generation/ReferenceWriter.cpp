@@ -6,7 +6,7 @@
 #include <sstream>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 void ReferenceWriter::WriteReference(std::ostringstream& Header, const std::string& Name, const std::string& SecondName,
                                      const std::string& APIMacro)
@@ -24,4 +24,4 @@ void ReferenceWriter::WriteReference(std::ostringstream& Header, const std::stri
 	       << "private:\n\tUPROPERTY(Transient)\n\tuint64 Context = 0;\n\n"
 	       << "\tUPROPERTY(Transient)\n\tuint64 " << SecondName << " = 0;\n};\n\n";
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

@@ -4,13 +4,13 @@
 
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
 struct PluginPackages
 {
-	fs::path Sdk;
+	fs::path SDK;
 	fs::path Development;
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

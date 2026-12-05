@@ -8,7 +8,7 @@
 #include <map>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Options = std::map<std::string, std::string>;
 
@@ -18,4 +18,4 @@ int EditorBuildCommand::BuildEditorCommand(const Options& Options)
 	EditorPlugin::BuildEditorPlugin(Editor, CommandOptions::OptionPath(Options, "--package"));
 	return 0;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

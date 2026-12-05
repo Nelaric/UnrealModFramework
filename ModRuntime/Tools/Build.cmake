@@ -14,8 +14,8 @@ Wrappers also accept --build-dir directory and --generator name.
 Options (place all -D options before -P):
   TOOLCHAIN_DIR  Optional compiler root or bin directory; takes precedence
                 over environment variables. An invalid directory is an error.
-  TARGET      all (default), ModRuntimeUhtTools, ModBuildTool, ModHeaderTool,
-              ModSDKTool, or ModSourceTool. ModRuntimeUhtTools builds
+  TARGET      all (default), ModRuntimeUHTTools, ModBuildTool, ModHeaderTool,
+              ModSDKTool, or ModSourceTool. ModRuntimeUHTTools builds
               ModBuildTool, ModHeaderTool, and ModSourceTool together.
   JOBS        Positive parallel job count; defaults to the logical CPU count
               or CMAKE_BUILD_PARALLEL_LEVEL when set. NMake builds serially.
@@ -45,10 +45,13 @@ set(CONFIG Release)
 if(NOT DEFINED TARGET)
     set(TARGET all)
 endif()
-if(NOT "${TARGET}" MATCHES "^(all|ModRuntimeUhtTools|ModBuildTool|ModHeaderTool|ModSDKTool|ModSourceTool)$")
+if("${TARGET}" STREQUAL "ModRuntimeUhtTools")
+    set(TARGET "ModRuntimeUHTTools")
+endif()
+if(NOT "${TARGET}" MATCHES "^(all|ModRuntimeUHTTools|ModBuildTool|ModHeaderTool|ModSDKTool|ModSourceTool)$")
     message(FATAL_ERROR "Invalid TARGET '${TARGET}'. See -DHELP=ON for supported targets.")
 endif()
-if("${TARGET}" STREQUAL "ModRuntimeUhtTools" AND "$ENV{UMF_MHT_LIBCLANG}" STREQUAL "")
+if("${TARGET}" STREQUAL "ModRuntimeUHTTools" AND "$ENV{UMF_MHT_LIBCLANG}" STREQUAL "")
     execute_process(COMMAND "${CMAKE_COMMAND}" -DPREPARE_LEGACY_LIBCLANG=ON
         -P "${CMAKE_CURRENT_LIST_DIR}/SetupLibClang.cmake" COMMAND_ERROR_IS_FATAL ANY)
 endif()
@@ -279,7 +282,7 @@ endif()
 
 set(_build_command "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${CONFIG}")
 set(_build_targets "${TARGET}")
-if(CMAKE_HOST_WIN32 AND "${TARGET}" STREQUAL "ModRuntimeUhtTools" AND _release_tool_output_root
+if(CMAKE_HOST_WIN32 AND "${TARGET}" STREQUAL "ModRuntimeUHTTools" AND _release_tool_output_root
         AND NOT "$ENV{UMF_RUNNING_MBT_EXECUTABLE}" STREQUAL "")
     file(REAL_PATH "$ENV{UMF_RUNNING_MBT_EXECUTABLE}" _running_mbt)
     file(REAL_PATH "${_release_tool_output_root}/ModBuildTool/ModBuildTool.exe" _mbt_output)
@@ -309,7 +312,7 @@ if(NOT _build_result STREQUAL "0")
 endif()
 if(NOT _release_tool_output_root)
     set(_executables "${BUILD_DIR}/bin/${CONFIG}")
-elseif("${TARGET}" STREQUAL "all" OR "${TARGET}" STREQUAL "ModRuntimeUhtTools")
+elseif("${TARGET}" STREQUAL "all" OR "${TARGET}" STREQUAL "ModRuntimeUHTTools")
     set(_executables "${_release_tool_output_root}/<tool>")
 else()
     set(_executables "${_release_tool_output_root}/${TARGET}")

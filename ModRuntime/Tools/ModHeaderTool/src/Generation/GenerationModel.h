@@ -22,7 +22,7 @@ namespace fs = std::filesystem;
 struct GenerationModel
 {
 	GenerationInput Input;
-	bool bSdkContract = false;
+	bool bSDKContract = false;
 	fs::path LifecycleSource;
 	std::vector<API> APIs;
 	std::map<std::string, Extension> Extensions;
@@ -41,7 +41,7 @@ struct GenerationModel
 
 	bool AllowsHeaderHookDefinitions() const
 	{
-		return Input.bStockSourceCopies || bSdkContract;
+		return Input.bStockSourceCopies || bSDKContract;
 	}
 };
 } // namespace Mod::HeaderTool

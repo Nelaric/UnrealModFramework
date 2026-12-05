@@ -2,7 +2,7 @@
 /** @file WrapperErrors.h */
 #pragma once
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 struct WrapperErrors
 {
@@ -10,4 +10,4 @@ struct WrapperErrors
 	const char* WrongThread;
 	const char* ObjectUnavailable;
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

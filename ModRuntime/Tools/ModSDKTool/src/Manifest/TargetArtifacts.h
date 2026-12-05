@@ -2,14 +2,14 @@
 /** @file TargetArtifacts.h */
 #pragma once
 
-#include "ModSDKTool/src/Build/SdkRequest.h"
+#include "ModSDKTool/src/Build/SDKRequest.h"
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 class TargetArtifacts
 {
 public:
 	/// Validates per-target host bindings and collects the shared Runtime's inputs.
-	static void ReadTargets(SdkRequest& Request);
+	static void ReadTargets(SDKRequest& Request);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

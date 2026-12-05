@@ -121,7 +121,7 @@ Configure the `development-engine` environment for authorized PR merge refs and 
 python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
 ~~~
 
-Review the new candidate if its SHA changes. Record the tested engine, platform, configuration and results for a release. Use actual staged game and author kit runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
+Review the new candidate if its SHA changes. Record the tested engine, platform, configuration and results for a release. Use actual staged game and authoring SDK runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
 
 ## API documentation
 

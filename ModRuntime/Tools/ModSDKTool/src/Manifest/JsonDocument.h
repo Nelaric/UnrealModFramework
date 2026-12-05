@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -23,4 +23,4 @@ public:
 	/// Requires a protocol format and supported schema version.
 	static void RequireFormat(const Json& Document, std::string_view Format, std::initializer_list<int> Versions = {1});
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

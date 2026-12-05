@@ -2,17 +2,17 @@
 /** @file BundleReuse.h */
 #pragma once
 
-#include "ModSDKTool/src/Build/SdkRequest.h"
+#include "ModSDKTool/src/Build/SDKRequest.h"
 
 #include <nlohmann/json.hpp>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
 class BundleReuse
 {
 public:
-	static Json ReuseBundle(const SdkRequest& Request);
+	static Json ReuseBundle(const SDKRequest& Request);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

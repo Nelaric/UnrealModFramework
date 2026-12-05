@@ -2,11 +2,11 @@
 /** @file PluginSources.h */
 #pragma once
 
-#include "ModSDKTool/src/Build/SdkRequest.h"
+#include "ModSDKTool/src/Build/SDKRequest.h"
 
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -16,8 +16,8 @@ public:
 	static constexpr char DevelopmentPluginName[] = "ModDevelopmentSDKEditor";
 	static constexpr char DevelopmentModuleName[] = "DevelopmentEditor";
 
-	static void PrepareSdkSource(const SdkRequest& Request, const fs::path& Source, bool bGameHost = false);
+	static void PrepareSDKSource(const SDKRequest& Request, const fs::path& Source, bool bGameHost = false);
 	/// Writes the embedded editor plugin into the build workspace and returns its descriptor.
 	static fs::path PrepareDevelopmentSource(const fs::path& Work);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

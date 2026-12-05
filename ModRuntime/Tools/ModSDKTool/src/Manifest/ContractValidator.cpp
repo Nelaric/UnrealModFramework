@@ -20,12 +20,12 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
-void ContractValidator::ValidateContract(SdkRequest& Request)
+void ContractValidator::ValidateContract(SDKRequest& Request)
 {
 	const Json& Contract = Request.Contract;
 	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {3});
@@ -50,8 +50,9 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 	}
 	if (Contract.contains("connectionDescriptor"))
 	{
-		PortableNames::PortablePath(JsonDocument::Text(Contract, "connectionDescriptor"));
-		if (JsonDocument::Text(Contract, "connectionDescriptor") == "Contract/SdkContract.json")
+		const auto Descriptor = JsonDocument::Text(Contract, "connectionDescriptor");
+		PortableNames::PortablePath(Descriptor);
+		if (PortableNames::Fold(Descriptor) == "contract/sdkcontract.json")
 		{
 			throw std::runtime_error("Connection descriptor conflicts with the published SDK contract path.");
 		}
@@ -408,7 +409,7 @@ void ContractValidator::ValidateContract(SdkRequest& Request)
 	}
 }
 
-void ContractValidator::ValidateConnectionDescriptor(const SdkRequest& Request)
+void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 {
 	if (!Request.Contract.contains("connectionDescriptor"))
 	{
@@ -456,4 +457,4 @@ void ContractValidator::ValidateConnectionDescriptor(const SdkRequest& Request)
 		}
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

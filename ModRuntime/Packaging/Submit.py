@@ -57,6 +57,12 @@ def read_json(path):
     return json.loads(path.read_bytes())
 
 
+def sdk_contract_path(directory):
+    current = directory / "SDKContract.json"
+    legacy = directory / "SdkContract.json"
+    return legacy if not filesystem_path(current).exists() and filesystem_path(legacy).is_file() else current
+
+
 def frame(stream, obj):
     data = encode(obj)
     require(len(data) <= MAX_FRAME, "Protocol metadata is too large.")
@@ -278,9 +284,9 @@ def verify_download(stream, request, native, package_kind="all"):
 
 def submit(job, resources, work, out):
     service = read_json(resources / "BuildService.json")
-    contract = resources / "SdkContract.json"
+    contract = sdk_contract_path(resources)
     if not contract.is_file():
-        contract = resources.parent / "Contract" / "SdkContract.json"
+        contract = sdk_contract_path(resources.parent / "Contract")
     require(
         service["sdkContractSha256"] == hash_file(contract),
         "The authoring SDK differs from the published contract.",

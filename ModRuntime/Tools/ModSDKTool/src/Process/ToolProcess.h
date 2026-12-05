@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -19,4 +19,4 @@ public:
 	static int RunTool(const fs::path& Executable, const std::vector<std::string>& Arguments,
 	                   const fs::path& WorkingDirectory, unsigned TimeoutSeconds, const fs::path& StandardOutput = {});
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

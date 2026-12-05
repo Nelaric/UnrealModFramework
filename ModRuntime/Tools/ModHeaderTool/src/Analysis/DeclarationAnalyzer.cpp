@@ -63,12 +63,12 @@ std::size_t DeclarationAnalyzer::PlannedSteps(const GenerationInput& Input)
 
 GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::path& OptionsFile,
                                              const fs::path& ClangPath, const fs::path& AnalysisDatabase,
-                                             bool bSdkContract, Tools::BuildProgress& Progress)
+                                             bool bSDKContract, Tools::BuildProgress& Progress)
 {
 	Progress.Advance("Read project metadata for " + Input.Target);
 	GenerationModel Model;
 	Model.Input = std::move(Input);
-	Model.bSdkContract = bSdkContract;
+	Model.bSDKContract = bSDKContract;
 	Model.Dependencies = {Model.Input.File, Model.Input.Database, Model.Input.Project.File};
 	Model.Dependencies.insert(AnalysisDatabase);
 	const auto TargetDirectory = Model.Input.Project.Root / "Source";

@@ -29,16 +29,16 @@ APIGenerator::APIGenerator(const fs::path& BuildInput) : Input(GenerationInputRe
 
 void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Options, const fs::path& ClangLibrary,
                             const fs::path& LifecycleSource, const fs::path& BlueprintSnapshot,
-                            const fs::path& SourceTool, bool bSdkContract) &&
+                            const fs::path& SourceTool, bool bSDKContract) &&
 {
 	Tools::BuildProgress Progress("ModHeaderTool", 5 + DeclarationAnalyzer::PlannedSteps(Input));
 	Progress.Advance("Analyze declarations for " + Input.Target);
 	const fs::path AnalysisDatabase = Input.Database;
 	auto Model =
-	    DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSdkContract, Progress);
+	    DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSDKContract, Progress);
 	Progress.Advance("Analyze source error declarations");
 	SourceErrorAnalyzer::AnalyzeSourceErrors(Model, AnalysisDatabase, ClangLibrary, SourceTool);
-	Progress.Advance(bSdkContract ? "Validate automatic Hook definitions" : "Prepare automatic Hook sources");
+	Progress.Advance(bSDKContract ? "Validate automatic Hook definitions" : "Prepare automatic Hook sources");
 	SourceToolInvocation::RewriteHooks(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	Progress.Advance("Collect Blueprint and lifecycle exports");
 	BlueprintExports::Merge(Model, BlueprintSnapshot);
@@ -51,7 +51,7 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
 			Model.Dependencies.insert(fs::canonical(Model.LifecycleSource / (Name + ".h")));
 		}
 	}
-	Progress.Advance(bSdkContract ? "Write the SDK contract" : "Write generated host and SDK artifacts");
+	Progress.Advance(bSDKContract ? "Write the SDK contract" : "Write generated host and SDK artifacts");
 	ArtifactEmitter::Emit(std::move(Model), OutputDirectory);
 }
 } // namespace Mod::HeaderTool

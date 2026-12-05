@@ -6,7 +6,7 @@
 #include "ModSDKTool/src/Build/BuildProgress.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Editor/DevelopmentEditorResources.h"
-#include "ModSDKTool/src/Generation/SdkPluginGenerator.h"
+#include "ModSDKTool/src/Generation/SDKPluginGenerator.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <filesystem>
@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -39,13 +39,13 @@ Json DevelopmentEditorModule()
 }
 } // namespace
 
-void PluginSources::PrepareSdkSource(const SdkRequest& Request, const fs::path& Source, bool bGameHost)
+void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& Source, bool bGameHost)
 {
 	BuildProgress::ReportStage("GenerateSdk", "Generating SDK source from the verified export contract.");
-	SdkPluginGenerator::GenerateSdkPlugin(Request, Source, bGameHost);
+	SDKPluginGenerator::GenerateSDKPlugin(Request, Source, bGameHost);
 	const auto Client = Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ClientSource, "sourcePath"));
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
-	if (!bGameHost && Request.Publication == SdkPublication::Current)
+	if (!bGameHost && Request.Publication == SDKPublication::Current)
 	{
 		WriteDevelopmentEditorResources(Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
@@ -80,4 +80,4 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Work)
 	File::WriteFileAtomically(Plugin, Descriptor.dump(2) + "\n");
 	return Plugin;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

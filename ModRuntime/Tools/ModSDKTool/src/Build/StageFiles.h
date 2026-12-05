@@ -4,7 +4,7 @@
 
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -16,4 +16,4 @@ public:
 	/// Exchanges an owned destination with its verified replacement on the same filesystem.
 	static void ReplaceDirectory(const fs::path& Incoming, const fs::path& Destination);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

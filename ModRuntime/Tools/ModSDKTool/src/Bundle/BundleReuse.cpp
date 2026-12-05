@@ -3,18 +3,18 @@
 
 #include "Common/Files/Path.h"
 #include "ModSDKTool/src/Build/BuildProgress.h"
-#include "ModSDKTool/src/Build/SdkInputCheck.h"
-#include "ModSDKTool/src/Bundle/SdkBundle.h"
+#include "ModSDKTool/src/Build/SDKInputCheck.h"
+#include "ModSDKTool/src/Bundle/SDKBundle.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
-Json BundleReuse::ReuseBundle(const SdkRequest& Request)
+Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 {
 	const Json Existing = JsonDocument::ReadJson(Request.Output / "Manifest.json");
 	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
@@ -25,8 +25,8 @@ Json BundleReuse::ReuseBundle(const SdkRequest& Request)
 	}
 	if (Existing.at("inputFingerprint") == Request.Fingerprint)
 	{
-		SdkBundle::InspectSdk(Request.Output);
-		SdkInputCheck::CheckInputs(Request);
+		SDKBundle::InspectSDK(Request.Output);
+		SDKInputCheck::CheckInputs(Request);
 		BuildProgress::ReportStage("UpToDate", "The complete SDK bundle is current.");
 		return {{"format", "UMF.SdkResult"},
 		        {"schemaVersion", 1},
@@ -37,4 +37,4 @@ Json BundleReuse::ReuseBundle(const SdkRequest& Request)
 	}
 	throw std::runtime_error("Published SDK inputs changed; select a new versioned output directory.");
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

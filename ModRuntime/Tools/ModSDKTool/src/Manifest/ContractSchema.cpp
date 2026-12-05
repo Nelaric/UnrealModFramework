@@ -6,7 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -33,4 +33,4 @@ const char* ContractSchema::ContractIdentityKey(const Json& Document, const char
 	}
 	return Key;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

@@ -9,7 +9,7 @@
 #include "ModHeaderTool/src/Generation/Artifacts/LifecycleExport.h"
 #include "ModHeaderTool/src/Generation/Artifacts/Projection.h"
 #include "ModHeaderTool/src/Generation/Artifacts/ProjectionWriter.h"
-#include "ModHeaderTool/src/Generation/Artifacts/SdkViewWriter.h"
+#include "ModHeaderTool/src/Generation/Artifacts/SDKViewWriter.h"
 #include "ModHeaderTool/src/Generation/GenerationInput.h"
 
 #include <utility>
@@ -20,9 +20,9 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 {
 	auto Projection = ProjectionWriter::BuildProjection(Model);
 	GeneratedBatch Batch;
-	if (!Model.bSdkContract)
+	if (!Model.bSDKContract)
 	{
-		SdkViewWriter::WriteSdk(Model, Batch.Files);
+		SDKViewWriter::WriteSDK(Model, Batch.Files);
 		HostBridgeWriter::WriteHost(Model, Projection.ContractHash, Batch.Files);
 	}
 	WriteExtensions(Model, Batch.Files);
@@ -32,12 +32,12 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	const auto ContractPath = "Contract/" + Model.Input.ProjectName + ".sdkcontract.json";
 	if (Projection.Contract.contains("extensions") || !Projection.Lifecycle.is_null())
 	{
-		auto Sdk = Json::parse(Batch.Files.at(ContractPath));
+		auto SDK = Json::parse(Batch.Files.at(ContractPath));
 		if (Projection.Contract.contains("extensions"))
 		{
-			Sdk["extensions"] = Projection.Contract.at("extensions");
+			SDK["extensions"] = Projection.Contract.at("extensions");
 		}
-		for (auto& Type : Sdk.at("types"))
+		for (auto& Type : SDK.at("types"))
 		{
 			for (const auto& Description : Projection.Contract.at("types"))
 			{
@@ -49,7 +49,7 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 				}
 			}
 		}
-		Batch.Files[ContractPath] = Sdk.dump(2) + '\n';
+		Batch.Files[ContractPath] = SDK.dump(2) + '\n';
 	}
 	for (auto& [Path, Text] : Batch.Files)
 	{

@@ -12,8 +12,8 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/ModPackageEditor.h
     Source/DevelopmentEditor/Private/ModPackagingSettings.cpp
     Source/DevelopmentEditor/Private/ModPackagingSettings.h
-    Source/DevelopmentEditor/Private/ModSdkBuildEditor.cpp
-    Source/DevelopmentEditor/Private/ModSdkBuildEditor.h
+    Source/DevelopmentEditor/Private/ModSDKBuildEditor.cpp
+    Source/DevelopmentEditor/Private/ModSDKBuildEditor.h
     Resources/Submit.py
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.cpp
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.h

@@ -9,7 +9,19 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from Service import check_release, manifest, profile, targets, validate_group
-from Submit import digest, encode, files, filesystem_path, frame, hash_file, read_json, receive, require, transfer
+from Submit import (
+    digest,
+    encode,
+    files,
+    filesystem_path,
+    frame,
+    hash_file,
+    read_json,
+    receive,
+    require,
+    sdk_contract_path,
+    transfer,
+)
 from Toolchain import (
     CPU,
     HEADLESS,
@@ -159,7 +171,7 @@ def prepare_node(config, root, name):
         support["macTeamId"] = config["macTeamId"]
     support_file = root / "Support.json"
     support_file.write_bytes(encode(support))
-    kit = root / "Kit"
+    sdk = root / "SDK"
     run(
         [
             mdt,
@@ -174,12 +186,12 @@ def prepare_node(config, root, name):
             candidates[0],
             "--support",
             support_file,
-            "--kit",
-            kit,
+            "--sdk",
+            sdk,
         ],
         root,
     )
-    published = read_json(kit / "GameRelease.json")
+    published = read_json(sdk / "GameRelease.json")
     check_release(name, published, {})
     require(all(game[k] == published[k] for k in game), "The Game stage differs from the requested configuration.")
     runtime = {
@@ -227,21 +239,27 @@ def prepare(config, root):
             destination = destinations[name]
             work.rename(destination)
             print(
-                f"{name}: staged Game at {destination / 'Stage'}, verified worker inputs at {destination / 'Kit'}",
+                f"{name}: staged Game at {destination / 'Stage'}, verified worker inputs at {destination / 'SDK'}",
                 flush=True,
             )
+
+
+def release_sdk_directory(root):
+    sdk = root / "SDK"
+    legacy = root / "Kit"
+    return legacy if not filesystem_path(sdk).exists() and filesystem_path(legacy).is_dir() else sdk
 
 
 def check_inputs(root, config, game, name):
     engine = Path(config["engine"])
     template = root / "Template" / config["project"]
-    kit = root / "Kit"
-    registry = kit / "Releases" / game["baseReleaseVersion"] / game["cookPlatform"]
+    sdk = release_sdk_directory(root)
+    registry = sdk / "Releases" / game["baseReleaseVersion"] / game["cookPlatform"]
     compiler = recipe(engine, targets()[name])[0]
     require(
-        hash_file(kit / "SdkContract.json") == game["sdkContractSha256"]
+        hash_file(sdk_contract_path(sdk)) == game["sdkContractSha256"]
         and hash_file(registry / "AssetRegistry.bin") == game["baseRegistrySha256"]
-        and cook_inputs(engine, template, registry, kit / "Native", compiler) == game["cookInputsHash"],
+        and cook_inputs(engine, template, registry, sdk / "Native", compiler) == game["cookInputsHash"],
         f"{name}: stale engine, native toolchain, Game cook template or release inputs.",
     )
 
@@ -284,9 +302,9 @@ def create_plugin(project, logical, items, stream, work):
 def build(root, name, config, work, request, stream):
     spec = targets()[name]
     game, logical, items = request["release"], request["manifest"], request["files"]
-    kit = root / "Kit"
+    sdk = release_sdk_directory(root)
     require(
-        manifest(logical, items, read_json(kit / "SdkContract.json")) == logical,
+        manifest(logical, items, read_json(sdk_contract_path(sdk))) == logical,
         "Inconsistent Mod declaration or SDK contract.",
     )
     engine = Path(config["engine"])
@@ -306,7 +324,7 @@ def build(root, name, config, work, request, stream):
             config,
             spec,
             work / "Native",
-            kit / "Native/Include/SDK/Public",
+            sdk / "Native/Include/SDK/Public",
             payload / ("Native/Extension" + spec[3]),
             work,
         )
@@ -320,7 +338,7 @@ def build(root, name, config, work, request, stream):
             "-target=" + config["gameTarget"],
             f"-dlcname={plugin}",
             "-basedonreleaseversion=" + game["baseReleaseVersion"],
-            f"-basedonreleaseversionroot={kit / 'Releases'}",
+            f"-basedonreleaseversionroot={sdk / 'Releases'}",
             f"-cookoutputdir={work / 'Cooked' / spec[2]}",
         ],
     )
@@ -372,7 +390,7 @@ def serve(root):
     require(name in targets(), "Invalid worker assignment.")
     node = root / name
     config = read_json(node / "Node.json")
-    game = read_json(node / "Kit/GameRelease.json")
+    game = read_json(release_sdk_directory(node) / "GameRelease.json")
     check_release(name, game, {})
     check_inputs(node, config, game, name)
     if request == {"describe": name}:

@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Options = std::map<std::string, std::string>;
@@ -24,7 +24,7 @@ EditorBuild EditorBuildOptions::ReadEditorBuild(const Options& Options)
 	return {
 	    .Dotnet = fs::canonical(CommandOptions::OptionPath(Options, "--dotnet")),
 	    .AutomationTool = fs::canonical(CommandOptions::OptionPath(Options, "--automation-tool")),
-	    .Mbt = fs::canonical(CommandOptions::OptionPath(Options, "--mbt")),
+	    .MBT = fs::canonical(CommandOptions::OptionPath(Options, "--mbt")),
 #ifdef _WIN32
 	    .Platform = "Win64",
 #elif defined(__APPLE__)
@@ -37,4 +37,4 @@ EditorBuild EditorBuildOptions::ReadEditorBuild(const Options& Options)
 	                                  "BuildId"),
 	};
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

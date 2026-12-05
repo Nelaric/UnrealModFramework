@@ -4,11 +4,11 @@
 
 #include <exception>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 class CommandDiagnostics
 {
 public:
 	static int ReportCommandError(const std::exception& Error);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

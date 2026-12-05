@@ -5,7 +5,7 @@
 #include <Windows.h>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 #ifdef _WIN32
 Handle::~Handle()
@@ -16,4 +16,4 @@ Handle::~Handle()
 	}
 }
 #endif
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

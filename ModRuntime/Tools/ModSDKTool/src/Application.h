@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 /// Runs one invocation of MDT.
 class Application
@@ -25,4 +25,4 @@ public:
 private:
 	std::vector<std::string> Arguments;
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

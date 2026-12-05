@@ -6,7 +6,7 @@
 #include <span>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 struct EmbeddedResource
 {
@@ -17,4 +17,4 @@ struct EmbeddedResource
 
 /// Returns the files embedded in this build of MDT.
 std::span<const EmbeddedResource> GetDevelopmentEditorResources();
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

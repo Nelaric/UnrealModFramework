@@ -54,24 +54,24 @@ add_executable(ModBuildTool
     src/Build/Unreal/EditorBuildState.h
     src/Build/Unreal/EditorProcess.cpp
     src/Build/Unreal/EditorProcess.h
-    src/Build/Unreal/EditorSdkTask.cpp
-    src/Build/Unreal/EditorSdkTask.h
+    src/Build/Unreal/EditorSDKTask.cpp
+    src/Build/Unreal/EditorSDKTask.h
     src/Build/Unreal/MetadataBundle.cpp
     src/Build/Unreal/MetadataBundle.h
-    src/Build/Unreal/UeInvocation.cpp
-    src/Build/Unreal/UeInvocation.h
-    src/Build/Unreal/UeBuildAdapter.cpp
-    src/Build/Unreal/UeBuildAdapter.h
-    src/Build/Unreal/UeHookActions.cpp
-    src/Build/Unreal/UeHookActions.h
-    src/Build/Unreal/UeHookBuild.cpp
-    src/Build/Unreal/UeHookBuild.h
-    src/Build/Unreal/UeHostRules.cpp
-    src/Build/Unreal/UeHostRules.h
-    src/Build/Unreal/UeProjectBuild.cpp
-    src/Build/Unreal/UeProjectBuild.h
-    src/Build/Unreal/UeTargetReceipt.cpp
-    src/Build/Unreal/UeTargetReceipt.h
+    src/Build/Unreal/UEInvocation.cpp
+    src/Build/Unreal/UEInvocation.h
+    src/Build/Unreal/UEBuildAdapter.cpp
+    src/Build/Unreal/UEBuildAdapter.h
+    src/Build/Unreal/UEHookActions.cpp
+    src/Build/Unreal/UEHookActions.h
+    src/Build/Unreal/UEHookBuild.cpp
+    src/Build/Unreal/UEHookBuild.h
+    src/Build/Unreal/UEHostRules.cpp
+    src/Build/Unreal/UEHostRules.h
+    src/Build/Unreal/UEProjectBuild.cpp
+    src/Build/Unreal/UEProjectBuild.h
+    src/Build/Unreal/UETargetReceipt.cpp
+    src/Build/Unreal/UETargetReceipt.h
     src/Cli/CommandArguments.cpp
     src/Cli/CommandArguments.h
     src/Cli/CommandLine.cpp
@@ -82,8 +82,8 @@ add_executable(ModBuildTool
     src/Cli/HostCommands.h
     src/Cli/InspectionCommands.cpp
     src/Cli/InspectionCommands.h
-    src/Cli/UeCommands.cpp
-    src/Cli/UeCommands.h
+    src/Cli/UECommands.cpp
+    src/Cli/UECommands.h
     src/Cli/Version.cpp
     src/Cli/Version.h
 )

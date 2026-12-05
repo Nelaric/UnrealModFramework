@@ -1,13 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "BundlePublisher.h"
 
+#include "Common/Files/EditorSDKPaths.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/TemporaryName.h"
 #include "ModSDKTool/src/Build/PathRelations.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Build/Workspace.h"
-#include "ModSDKTool/src/Bundle/SdkBundle.h"
+#include "ModSDKTool/src/Bundle/SDKBundle.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <filesystem>
@@ -17,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Mod::BuildTool::Path;
@@ -45,7 +46,7 @@ bool IsFinishedTask(const fs::path& Directory)
 	       (Stage == "Completed" || Stage == "Failed" || Stage == "Cancelled");
 }
 
-bool IsLegacyOutput(const fs::path& Entry)
+bool IsLegacyOutput(const fs::path& Entry, const fs::path& ReplacedPlatform)
 {
 	const auto Name = Path::PathToUtf8(Entry.filename());
 	if (Name == "Result.json")
@@ -67,7 +68,11 @@ bool IsLegacyOutput(const fs::path& Entry)
 		const auto Manifest = ReadOwnedJson(Entry / "Manifest.json");
 		return Manifest.value("format", "") == "UMF.ModSdkBundle" && Manifest.value("publication", "") == "Current";
 	}
-	bool bFoundSdk = false;
+	if (Entry.filename() == ReplacedPlatform)
+	{
+		return !fs::is_empty(Entry) && BundlePublisher::ValidateCurrentDestination(Entry);
+	}
+	bool bFoundSDK = false;
 	for (const auto& Child : fs::directory_iterator(Entry))
 	{
 		if (!IsDirectDirectory(Child.path()))
@@ -93,22 +98,26 @@ bool IsLegacyOutput(const fs::path& Entry)
 		{
 			return false;
 		}
-		bFoundSdk = true;
+		bFoundSDK = true;
 	}
 	constexpr std::string_view PreviousPluginPrefix = "GameModSDK_";
-	return Name == "Tasks" || bFoundSdk ||
+	return Name == "Tasks" || bFoundSDK ||
 	       (Name.starts_with(PreviousPluginPrefix) && Name.size() == PreviousPluginPrefix.size() + 32 &&
 	        Name.find_first_not_of("0123456789abcdef", PreviousPluginPrefix.size()) == Name.npos);
 }
 
-void ArchiveLegacyOutputs(const fs::path& Output)
+void ArchiveLegacyOutputs(const fs::path& Output, const fs::path& ReplacedPlatform = {})
 {
+	if (!IsDirectDirectory(Output))
+	{
+		return;
+	}
 	std::vector<fs::path> Legacy;
 	for (const auto& Entry : fs::directory_iterator(Output))
 	{
 		try
 		{
-			if (IsLegacyOutput(Entry.path()))
+			if (IsLegacyOutput(Entry.path(), ReplacedPlatform))
 			{
 				Legacy.push_back(Entry.path());
 			}
@@ -122,7 +131,7 @@ void ArchiveLegacyOutputs(const fs::path& Output)
 	{
 		return;
 	}
-	const auto Archive = Output.parent_path() / "DevelopmentKitLegacy";
+	const auto Archive = Output.parent_path() / "DevelopmentSDKLegacy";
 	fs::create_directories(Archive);
 	if (!IsDirectDirectory(Archive))
 	{
@@ -176,10 +185,10 @@ bool BundlePublisher::ValidateCurrentDestination(const fs::path& Platform)
 	                         Path::PathToUtf8(Platform));
 }
 
-void BundlePublisher::Publish(const SdkRequest& Request, const fs::path& Stage)
+void BundlePublisher::Publish(const SDKRequest& Request, const fs::path& Stage)
 {
 	const auto Parent = Request.Output.parent_path();
-	if (Request.Publication == SdkPublication::Current)
+	if (Request.Publication == SDKPublication::Current)
 	{
 		const auto NativeOutput = Path::FileSystemPath(Parent.parent_path());
 		fs::create_directories(NativeOutput);
@@ -189,7 +198,7 @@ void BundlePublisher::Publish(const SdkRequest& Request, const fs::path& Stage)
 		const auto Incoming = Publication.Root / "Platform";
 		const auto Plugin = Incoming / Request.Output.filename();
 		StageFiles::CopyTree(Stage, Plugin);
-		SdkBundle::InspectSdk(Plugin);
+		SDKBundle::InspectSDK(Plugin);
 		if (ValidateCurrentDestination(Parent))
 		{
 			StageFiles::ReplaceDirectory(Incoming, Parent);
@@ -201,6 +210,8 @@ void BundlePublisher::Publish(const SdkRequest& Request, const fs::path& Stage)
 		try
 		{
 			ArchiveLegacyOutputs(Output);
+			ArchiveLegacyOutputs(Path::FileSystemPath(Tools::EditorSDKPaths::LegacyOutputDirectory(Request.Project)),
+			                     Parent.filename());
 		}
 		catch (const std::exception& Error)
 		{
@@ -211,11 +222,11 @@ void BundlePublisher::Publish(const SdkRequest& Request, const fs::path& Stage)
 	const Workspace Publication(Parent);
 	const auto Incoming = Publication.Root / "SDK";
 	StageFiles::CopyTree(Stage, Incoming);
-	SdkBundle::InspectSdk(Incoming);
+	SDKBundle::InspectSDK(Incoming);
 	if (fs::exists(Path::FileSystemPath(Request.Output)))
 	{
 		throw std::runtime_error("A published SDK is immutable; choose a new versioned output directory.");
 	}
 	fs::rename(Path::FileSystemPath(Incoming), Path::FileSystemPath(Request.Output));
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

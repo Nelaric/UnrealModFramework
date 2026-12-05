@@ -471,7 +471,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			       << "    return Function ? Function(" << NativeSignature::Arguments(API, false) << ") : " << Prefix
 			       << "_NotConnected;\n}\n";
 		}
-		if (!Model.bSdkContract)
+		if (!Model.bSDKContract)
 		{
 			Files["Host/" + Owner + "/" + Owner + ".modabi.cpp"] = Host.str();
 		}
@@ -518,7 +518,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Files["Client/" + ClientOwner + "/" + ClientOwner + ".modclient.cpp"] = Client.str();
 	Files["Contract/" + Game + ".clientabi.json"] = Descriptor.dump(2) + "\n";
 
-	Json SdkAPIs = Json::array(), SdkTypes = Json::array(), Unsupported = Json::array();
+	Json SDKAPIs = Json::array(), SDKTypes = Json::array(), Unsupported = Json::array();
 	std::set<std::string> DirectResults;
 	std::map<std::string, const API*> Names;
 	for (const auto& API : Model.APIs)
@@ -576,7 +576,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		{
 			Entry["worldSubsystemSignature"] = Type.Signature;
 		}
-		SdkTypes.push_back(std::move(Entry));
+		SDKTypes.push_back(std::move(Entry));
 	}
 	const auto IsReferenceInput = [&](const APIType& Type)
 	{ return !Lifecycle.is_null() && Type.EngineInclude.empty() && ViewTypes.contains(Type.Object); };
@@ -720,11 +720,11 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 				Entry["result"] = {{"kind", "Void"}};
 			}
 		}
-		SdkAPIs.push_back(std::move(Entry));
+		SDKAPIs.push_back(std::move(Entry));
 	}
 	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null() &&
 	                             Lifecycle.value("schemaVersion", 0) == 2;
-	Json Sdk{{"format", "UMF.SdkContract"},
+	Json SDK{{"format", "UMF.SdkContract"},
 	         {"schemaVersion", 3},
 	         {"adapterABI", "ContextHandlesV1"},
 	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
@@ -734,20 +734,20 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	         {"contractHash", ContractHash},
 	         {"projectionHash", ProjectionHash},
 	         {"nativeABIHash", ABIHash},
-	         {"types", SdkTypes},
-	         {"apis", SdkAPIs},
+	         {"types", SDKTypes},
+	         {"apis", SDKAPIs},
 	         {"unsupportedAPIs", Unsupported},
 	         {"connectionDescriptor", "Contract/" + Game + ".clientabi.json"}};
 	if (bStructuredErrors)
 	{
-		Sdk["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
-		Sdk["errorHeader"] = ErrorHeader;
+		SDK["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
+		SDK["errorHeader"] = ErrorHeader;
 	}
 	if (!Lifecycle.is_null())
 	{
-		Sdk["modLifecycle"] = Lifecycle;
+		SDK["modLifecycle"] = Lifecycle;
 	}
-	Files["Contract/" + Model.Input.ProjectName + ".sdkcontract.json"] = Sdk.dump(2) + "\n";
+	Files["Contract/" + Model.Input.ProjectName + ".sdkcontract.json"] = SDK.dump(2) + "\n";
 	return {{"nativeABIHash", ABIHash},
 	        {"requiredSymbols", Required},
 	        {"clientOwnerModule", ClientOwner},

@@ -7,7 +7,7 @@
 #include <map>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Options = std::map<std::string, std::string>;
@@ -22,4 +22,4 @@ fs::path CommandOptions::ResultPath(const Options& Options)
 	return Options.contains("--output") ? fs::weakly_canonical(fs::absolute(OptionPath(Options, "--output")))
 	                                    : fs::path{};
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

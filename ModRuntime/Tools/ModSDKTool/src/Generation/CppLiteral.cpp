@@ -4,7 +4,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -12,4 +12,4 @@ std::string CppLiteral::Literal(const std::string& Value)
 {
 	return Json(Value).dump();
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

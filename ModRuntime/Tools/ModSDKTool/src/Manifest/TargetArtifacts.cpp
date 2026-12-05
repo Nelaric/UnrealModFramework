@@ -8,14 +8,14 @@
 #include "ModSDKTool/src/Manifest/ContractValidator.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 #include "ModSDKTool/src/Manifest/PortableNames.h"
-#include "ModSDKTool/src/Manifest/SdkInputs.h"
+#include "ModSDKTool/src/Manifest/SDKInputs.h"
 
 #include <map>
 #include <set>
 #include <stdexcept>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace
 {
@@ -75,7 +75,7 @@ struct PublicInputs
 	Json Identity = Json::object();
 };
 
-PublicInputs ReadBatch(SdkRequest& Request, const fs::path& Manifest, const Json& Batch)
+PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json& Batch)
 {
 	PublicInputs Public;
 	std::set<std::string> Seen;
@@ -138,7 +138,7 @@ PublicInputs ReadBatch(SdkRequest& Request, const fs::path& Manifest, const Json
 		{
 			continue;
 		}
-		SdkInputs::AddInput(Request, File);
+		SDKInputs::AddInput(Request, File);
 		Public.Identity[Relative] = Digest;
 	}
 	for (const auto& Unit : Batch.at("compilationUnits"))
@@ -178,7 +178,7 @@ PublicInputs ReadBatch(SdkRequest& Request, const fs::path& Manifest, const Json
 }
 } // namespace
 
-void TargetArtifacts::ReadTargets(SdkRequest& Request)
+void TargetArtifacts::ReadTargets(SDKRequest& Request)
 {
 	const Json& Targets = Request.Document.at("targets");
 	if (!Targets.is_array() || Targets.empty() || Targets.size() > 256)
@@ -260,7 +260,7 @@ void TargetArtifacts::ReadTargets(SdkRequest& Request)
 		Hash::RequireDigest(Profile.at("generationId").get<std::string>(), "generationId");
 		Profile["generatedManifest"] = Path::PathToUtf8(Manifest);
 		Request.Targets.push_back(Profile);
-		SdkInputs::AddInput(Request, Manifest);
+		SDKInputs::AddInput(Request, Manifest);
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

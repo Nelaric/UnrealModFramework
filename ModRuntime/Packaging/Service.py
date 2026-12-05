@@ -29,6 +29,7 @@ from Submit import (
     remote,
     require,
     safe_path,
+    sdk_contract_path,
     source_inventory,
     transfer,
 )
@@ -111,7 +112,7 @@ def check_release(name, game, common):
 
 
 def publish(config, destination):
-    """Discover the verified releases from their nodes and publish one immutable service and author kit."""
+    """Discover the verified releases from their nodes and publish one immutable service and authoring SDK."""
     package_kind = config.get("packageKind", "all")
     matrix = package_targets(package_kind)
     require(set(config["nodes"]) == matrix.keys(), "Supply a node for every required target.")
@@ -122,7 +123,8 @@ def publish(config, destination):
     subprocess.run([config["mdt"], "inspect", "--bundle", bundle], check=True, stdout=subprocess.DEVNULL)
     sdk = read_json(bundle / "Manifest.json")
     common = {field: sdk[field] for field in ("contractHash", "projectionHash", "nativeABIHash", "sdkVersion")}
-    common.update(buildPublicKey=public_key(key), sdkContractSha256=hash_file(bundle / "Contract/SdkContract.json"))
+    contract = sdk_contract_path(bundle / "Contract").resolve(strict=True)
+    common.update(buildPublicKey=public_key(key), sdkContractSha256=hash_file(contract))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         work = Path(tmp)
@@ -146,11 +148,11 @@ def publish(config, destination):
             common = game
             releases[name] = game
         incoming = work / "incoming"
-        kit = incoming / "Author"
-        resources = kit / "Plugins/ModDevelopmentSDKEditor/Resources"
-        shutil.copytree(filesystem_path(bundle / "Plugins"), filesystem_path(kit / "Plugins"))
-        shutil.copytree(filesystem_path(bundle / "Native"), filesystem_path(kit / "Native"))
-        shutil.copyfile(bundle / "Contract/SdkContract.json", resources / "SdkContract.json")
+        author_sdk = incoming / "Author"
+        resources = author_sdk / "Plugins/ModDevelopmentSDKEditor/Resources"
+        shutil.copytree(filesystem_path(bundle / "Plugins"), filesystem_path(author_sdk / "Plugins"))
+        shutil.copytree(filesystem_path(bundle / "Native"), filesystem_path(author_sdk / "Native"))
+        shutil.copyfile(contract, resources / contract.name)
         service_id = digest(encode(releases))
         service = {"id": service_id, "endpoint": config["endpoint"], "sdkContractSha256": common["sdkContractSha256"]}
         if package_kind != "all":
@@ -175,7 +177,7 @@ def publish(config, destination):
             )
         (incoming / "Catalog.json").write_bytes(encode(catalog))
         incoming.rename(destination)
-    print(f"Author kit: {destination / 'Author'}")
+    print(f"Authoring SDK: {destination / 'Author'}")
 
 
 def manifest(mod, items, contract):
@@ -440,7 +442,7 @@ def serve(root):
         and set(releases) == package_targets(catalog.get("packageKind", "all")).keys(),
         "The service does not match this SDK release.",
     )
-    contract = root / "Author/Plugins/ModDevelopmentSDKEditor/Resources/SdkContract.json"
+    contract = sdk_contract_path(root / "Author/Plugins/ModDevelopmentSDKEditor/Resources")
     common = {
         "buildPublicKey": public_key(catalog["key"]),
         "sdkContractSha256": hash_file(contract),
