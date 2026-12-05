@@ -50,7 +50,6 @@ struct FCandidates
 	{
 		IFileManager::Get().FindFiles(Names, *(Directory / TEXT("*.mod")), true, false);
 		Names.Sort();
-		Policy.bAllowNativeExtensions = true;
 		Policy.bEnforcePackageAllowlist = true;
 		for (const auto& File : Names)
 		{

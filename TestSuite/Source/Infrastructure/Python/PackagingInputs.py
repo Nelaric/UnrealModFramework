@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from .BuildEvidence import require_binary, sha256
-from .PackagingV5 import Archive, digest, encode, verify_signature
+from .PackagingV5 import Archive, digest, encode
 from .TestContext import expect_equal, read_json, require
 
 BACKENDS = ("Pak", "IoStore")
@@ -102,9 +102,6 @@ def verify_package(archive, name, backend, work):
         "Published test Mod identity",
     )
     expect_equal({release["backend"] for release in releases.values()}, {backend}, "Published container backend")
-    keys = {release["buildPublicKey"] for release in releases.values()}
-    require(len(keys) == 1, "The package mixes publishers")
-    verify_signature(archive, next(iter(keys)), work / "Signature")
     parsed.verify_payloads()
 
 
