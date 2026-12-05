@@ -182,7 +182,7 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		const auto Original = Hash::HashBytes(Record.at("original").get_ref<const std::string&>());
 		const bool bHeader = Record.value("header", false);
 		if (Module == Model.Input.Modules.end() ||
-		    (!(Model.Input.bStockSourceCopies && bHeader) &&
+		    (!(Model.AllowsHeaderHookDefinitions() && bHeader) &&
 		     std::ranges::find(Module->TranslationUnits, Source) == Module->TranslationUnits.end()) ||
 		    Hash::HashFile(Source) != Original)
 		{

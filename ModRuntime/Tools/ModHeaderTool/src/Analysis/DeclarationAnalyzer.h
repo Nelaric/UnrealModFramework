@@ -15,6 +15,6 @@ class DeclarationAnalyzer
 {
 public:
 	static GenerationModel Analyze(GenerationInput Input, const fs::path& Options, const fs::path& ClangLibrary,
-	                               const fs::path& AnalysisDatabase);
+	                               const fs::path& AnalysisDatabase, bool bSdkContract);
 };
 } // namespace Mod::HeaderTool
