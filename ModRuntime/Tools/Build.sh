@@ -6,7 +6,7 @@ set -eu
 script_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 cmake_command=${UMF_CMAKE_EXECUTABLE-}
 if [ -z "$cmake_command" ]; then
-    cmake_finder="$script_dir/../../Setup/FindCMake.sh"
+    cmake_finder="$script_dir/FindCMake.sh"
     if [ -f "$cmake_finder" ]; then
         cmake_command=$(sh "$cmake_finder")
     else

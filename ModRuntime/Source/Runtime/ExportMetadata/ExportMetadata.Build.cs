@@ -597,7 +597,7 @@ public class ExportMetadata : ModuleRules
 
 	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript)
 	{
-		string finder = Path.GetFullPath(Path.Combine(toolsDirectory, "..", "..", "Setup", "FindCMake.sh"));
+		string finder = Path.Combine(toolsDirectory, "FindCMake.sh");
 		return $"if [ -n \"$UMF_CMAKE_EXECUTABLE\" ] || [ -f {QuotePosixPath(finder)} ] || command -v cmake >/dev/null 2>&1; then "
 			+ $"sh {QuotePosixPath(buildScript)} --target ModRuntimeUhtTools || exit $?; "
 			+ "else echo 'ModRuntime: skipping native tool build because CMake is unavailable.'; fi";

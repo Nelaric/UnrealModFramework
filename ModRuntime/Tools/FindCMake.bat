@@ -15,13 +15,17 @@ for /f "usebackq eol=# tokens=1,2" %%K in ("%~dp0CMakePackages.txt") do (
     if "%%K"=="%UMF_CMAKE_PLATFORM%" set "UMF_CMAKE_SHA256=%%L"
 )
 
-for %%D in ("%~dp0..\.tools\cmake") do set "UMF_CMAKE_CACHE=%%~fD"
+set "UMF_CMAKE_CACHE=%~dp0.tool\cmake"
 set "UMF_CMAKE_PACKAGE=cmake-%UMF_CMAKE_VERSION%-%UMF_CMAKE_PLATFORM%"
 set "UMF_CMAKE_BINARY=%UMF_CMAKE_CACHE%\%UMF_CMAKE_PACKAGE%\bin\cmake.exe"
 if exist "%UMF_CMAKE_BINARY%" (
     call :usable "%UMF_CMAKE_BINARY%"
     if not errorlevel 1 goto found
 )
+for %%D in ("%~dp0..\..\.tools\cmake\%UMF_CMAKE_PACKAGE%") do set "UMF_CMAKE_LEGACY=%%~fD"
+call :usable "%UMF_CMAKE_LEGACY%\bin\cmake.exe"
+if not errorlevel 1 goto prepare_package
+set "UMF_CMAKE_LEGACY="
 for /f "delims=" %%C in ('where.exe cmake.exe 2^>nul') do (
     call :usable "%%C"
     if not errorlevel 1 (
@@ -32,6 +36,7 @@ for /f "delims=" %%C in ('where.exe cmake.exe 2^>nul') do (
 if not defined UMF_CMAKE_SHA256 goto no_package
 if not defined UMF_CMAKE_VERSION goto no_package
 
+:prepare_package
 if not exist "%UMF_CMAKE_CACHE%\" mkdir "%UMF_CMAKE_CACHE%"
 if not exist "%UMF_CMAKE_CACHE%\" exit /b 1
 :create_download_directory
@@ -39,6 +44,12 @@ set "UMF_CMAKE_DOWNLOAD_NAME=.download-%RANDOM%-%RANDOM%-%RANDOM%"
 set "UMF_CMAKE_WORK=%UMF_CMAKE_CACHE%\%UMF_CMAKE_DOWNLOAD_NAME%"
 if exist "%UMF_CMAKE_WORK%" goto create_download_directory
 mkdir "%UMF_CMAKE_WORK%" || exit /b 1
+
+if defined UMF_CMAKE_LEGACY (
+    robocopy "%UMF_CMAKE_LEGACY%" "%UMF_CMAKE_WORK%\%UMF_CMAKE_PACKAGE%" /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+    if errorlevel 8 goto download_failed
+    goto verify_package
+)
 
 set "UMF_CMAKE_ARCHIVE=%UMF_CMAKE_WORK%\%UMF_CMAKE_PACKAGE%.zip"
 for /f "tokens=1,2 delims=." %%M in ("%UMF_CMAKE_VERSION%") do set "UMF_CMAKE_RELEASE=%%M.%%N"
@@ -52,6 +63,7 @@ if errorlevel 1 (
 )
 tar.exe -xf "%UMF_CMAKE_ARCHIVE%" -C "%UMF_CMAKE_WORK%"
 if errorlevel 1 goto download_failed
+:verify_package
 call :usable "%UMF_CMAKE_WORK%\%UMF_CMAKE_PACKAGE%\bin\cmake.exe"
 if errorlevel 1 goto download_failed
 

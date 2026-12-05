@@ -45,7 +45,7 @@ mkdir "$plugin"
 # Copy the plugin tree without existing build caches.
 (
     cd "$source"
-    find . \( -path './Tools/build' -o -name Binaries -o -name Intermediate -o -name Saved \
+    find . \( -path './Tools/build' -o -path './Tools/.tool' -o -name Binaries -o -name Intermediate -o -name Saved \
         -o -name DerivedDataCache -o -name obj -o -name .vs -o -name .git -o -name .idea \
         -o -name .vscode -o -name __pycache__ -o -name 'cmake-build-*' \) -prune -o \
         -type f ! -name '*.ubtplugin.csproj.props' ! -name '*.modsource-lock' -exec sh -ec '
@@ -64,9 +64,9 @@ for tool in ModHeaderTool ModBuildTool ModSourceTool ModSDKTool; do
     cp -p "$tools/$tool/$tool" "$output_tools/$tool/"
 done
 cp -pR "$tools/ModSDKTool/Licenses" "$output_tools/ModSDKTool/"
-mkdir "$output_tools/LibClang"
-cp -pR "$clang_root" "$output_tools/LibClang/"
-printf 'LibClang/%s/lib/%s\n' "${clang_root##*/}" "${library##*/}" > "$output_tools/$receipt"
+mkdir -p "$plugin/Tools/.tool/libclang"
+cp -pR "$clang_root" "$plugin/Tools/.tool/libclang/"
+printf '../.tool/libclang/%s/lib/%s\n' "${clang_root##*/}" "${library##*/}" > "$output_tools/$receipt"
 
 output="$dist/ModRuntime"
 if [ -e "$output" ] || [ -L "$output" ]; then
