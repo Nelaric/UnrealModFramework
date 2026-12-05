@@ -9,6 +9,7 @@
 #include "Common/Files/Path.h"
 #include "Common/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
+#include "Common/Process/BuildProgress.h"
 #include "Common/Process/ProcessEnvironment.h"
 #include "ModBuildTool/src/Binary/BinaryInspector.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
@@ -314,6 +315,8 @@ void UeHookBuild::BuildWithoutExports(const UeHookTarget& Target)
 	Arguments.insert(Arguments.end(), Ubt.Arguments.begin(), Ubt.Arguments.end());
 	Arguments.insert(Arguments.end(), {"-NoHotReloadFromIDE", "-NoUBA", "-NoUBALocal"});
 	Arguments.push_back("-Log=" + Path::PathToUtf8(Ubt.Work / "UbtBuild.log"));
+	Tools::BuildProgress Progress("ModBuildTool", 1);
+	Progress.Advance("Build " + Target.Target + " with UBT");
 	Ubt.Run(Arguments, "Unreal target build");
 	(void)UeInvocation::Receipt(Ubt.Project, Target);
 }
@@ -362,11 +365,15 @@ void UeHookBuild::Run(const UeHookTarget& Target)
 	{
 		throw std::runtime_error("build-ue-target mode must be normal, rebuild, or bootstrap.");
 	}
+	const bool bBootstrap = Target.Mode == "bootstrap";
+	Tools::BuildProgress Progress("ModBuildTool", bBootstrap ? 1 : 3);
+	Progress.Advance(bBootstrap ? "Build bootstrap Editor " + Target.Target
+	                            : "Prepare " + Target.Target + " and discover UBT build actions");
 	UbtTarget Ubt(Target);
 	const BuildLock Lock(Ubt.Work / ".build", ".lock");
 	Json Modules = Json::object();
 	auto Export = Ubt.ExportArguments(Modules);
-	if (Target.Mode == "bootstrap")
+	if (bBootstrap)
 	{
 		Export.emplace_back("-MhtBootstrap");
 		Export.emplace_back("-NoUBA");
@@ -432,6 +439,7 @@ void UeHookBuild::Run(const UeHookTarget& Target)
 			Ubt.Run(Export, "refresh stale Hook actions");
 		}
 	}
+	Progress.Advance("Prepare automatic Hook inputs and run pending UBT actions");
 	auto Graph = ContextDocument::ReadJson(ActionsFile);
 	auto Objects = UeHookActions::Prepare(Graph, Sources.Sources, Stage.Path);
 	ReuseObjects(Objects, Sources.Sources, Receipt);
@@ -440,6 +448,7 @@ void UeHookBuild::Run(const UeHookTarget& Target)
 		File::WriteFileAtomically(ActionsFile, Graph.dump(2));
 		Ubt.Execute(ActionsFile);
 	}
+	Progress.Advance("Verify the target receipt and record the build outputs");
 	if (ReadHookSources(Generated, Game, Target) != Sources)
 	{
 		throw std::runtime_error("The MHT Hook source map changed while the build was running.");

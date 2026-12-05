@@ -9,7 +9,7 @@ namespace Mod::SdkTool
 class BuildProgress
 {
 public:
-	/// Emits one machine-readable progress event to stderr.
+	/// Reports a named build status to stderr.
 	static void ReportStage(std::string_view Stage, std::string_view Message);
 };
 } // namespace Mod::SdkTool

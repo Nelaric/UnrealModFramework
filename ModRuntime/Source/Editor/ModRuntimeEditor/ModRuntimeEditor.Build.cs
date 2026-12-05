@@ -18,6 +18,7 @@ public class ModRuntimeEditor : ModuleRules
 				"Json",
 				"MainFrame",
 				"ModLoader",
+				"OutputLog",
 				"Projects",
 				"Slate",
 				"SlateCore",

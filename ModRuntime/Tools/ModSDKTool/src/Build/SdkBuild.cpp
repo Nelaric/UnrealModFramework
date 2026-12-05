@@ -5,6 +5,7 @@
 #include "Common/Files/Executable.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
+#include "Common/Process/BuildProgress.h"
 #include "ModSDKTool/src/Build/BuildProgress.h"
 #include "ModSDKTool/src/Build/PathRelations.h"
 #include "ModSDKTool/src/Build/SdkInputCheck.h"
@@ -59,33 +60,46 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	    Mod::BuildTool::Path::PathFromUtf8("." + Mod::BuildTool::Path::PathToUtf8(Request.Output.filename()) + ".mst"));
 	if (fs::exists(Request.Output))
 	{
+		Tools::BuildProgress Progress("ModSDKTool", 1 + (VerifyGame ? 1 : 0) + (ValidateBeforePublish ? 1 : 0));
+		Progress.Advance("Validate the existing SDK bundle");
 		auto Result = BundleReuse::ReuseBundle(Request);
 		if (VerifyGame)
 		{
+			Progress.Advance("Verify the SDK Runtime in the Game target");
 			VerifyGame(Request.Output / GamePlugin / (Plugin + ".uplugin"), Request.Contract);
 		}
 		if (ValidateBeforePublish)
 		{
+			Progress.Advance("Recheck the Editor SDK inputs");
 			ValidateBeforePublish();
 		}
 		return Result;
 	}
+	Tools::BuildProgress Progress("ModSDKTool", VerifyGame ? 5 : 4);
+	Progress.Advance("Build the SDK authoring plugins with UHT and UBT");
 	const Workspace Work(fs::temp_directory_path());
 	SdkInputCheck::CheckInputs(Request);
 	const auto Packages = EditorPackage::BuildSdkPackages(Request, Work.Root, Plugin);
+	Progress.Advance("Stage the SDK packages and Runtime plugin");
 	const fs::path Bundle = Work.Root / "Bundle";
 	BundleAssembly::CopySdkPackages(Request, Packages, Plugin, Bundle);
 	PluginSources::PrepareSdkSource(Request, Bundle / GamePlugin, true);
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
 	BundleAssembly::CopySdkNativeArtifacts(Request, Bundle);
+	Progress.Advance("Verify the staged SDK inputs");
 	ValidatePublishInputs();
-	const auto Game = VerifyGame ? VerifyGame(Bundle / GamePlugin / (Plugin + ".uplugin"), Request.Contract) : Json();
+	Json Game;
+	if (VerifyGame)
+	{
+		Progress.Advance("Verify the SDK Runtime in the Game target");
+		Game = VerifyGame(Bundle / GamePlugin / (Plugin + ".uplugin"), Request.Contract);
+	}
+	Progress.Advance("Publish the verified SDK bundle");
 	const auto Capabilities = BundleAssembly::WriteBundleManifest(Request, Bundle, Plugin, Game);
 	if (ValidateBeforePublish)
 	{
 		ValidateBeforePublish();
 	}
-	BuildProgress::ReportStage("Publish", "Publishing the verified SDK bundle.");
 	BundlePublisher::Publish(Request, Bundle);
 	return {{"format", "UMF.SdkResult"},
 	        {"schemaVersion", 1},
