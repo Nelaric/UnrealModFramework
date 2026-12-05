@@ -2,9 +2,11 @@
 /** @file Traversal.h */
 #pragma once
 
+#include "Common/Process/BuildProgress.h"
 #include "ModHeaderTool/src/Analysis/ClangLibrary.h"
 
 #include <clang-c/Index.h>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <map>
@@ -18,10 +20,13 @@ struct Traversal
 	ClangLibrary& Clang;
 	CXTranslationUnit Tu;
 	const std::map<std::string, std::filesystem::path>& SourcePaths;
+	const Tools::BuildProgress& Progress;
+	const std::string& UnitName;
 	std::map<std::string, std::vector<CXCursor>> Methods;
 	std::map<std::string, std::vector<CXCursor>> ExportExpansions;
 	std::map<std::string, std::string> Macros;
 	std::exception_ptr Error;
+	std::size_t Visited = 0;
 
 	static CXChildVisitResult Visit(CXCursor Cursor, CXCursor, CXClientData Data);
 };
