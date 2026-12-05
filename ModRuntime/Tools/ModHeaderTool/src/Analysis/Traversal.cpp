@@ -18,6 +18,11 @@ CXChildVisitResult Traversal::Visit(CXCursor Cursor, CXCursor, CXClientData Data
 	auto& Context = *static_cast<Traversal*>(Data);
 	try
 	{
+		if (++Context.Visited % 65536 == 0)
+		{
+			Context.Progress.Report("Visited " + std::to_string(Context.Visited) + " AST cursors in " +
+			                        Context.UnitName);
+		}
 		if (Cursor.kind == CXCursor_MacroDefinition)
 		{
 			const auto Name = Context.Clang.String(Context.Clang.clang_getCursorSpelling(Cursor));
