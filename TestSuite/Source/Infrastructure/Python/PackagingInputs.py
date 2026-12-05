@@ -74,11 +74,28 @@ def stage_game(context, backend):
     require(
         executable.is_file() and executable.resolve().is_relative_to(src_stage), f"Missing staged Game: {executable}"
     )
-    require_binary(context, executable, "Executable")
+    host = context.built_host()
+    _, receipt = context.target_receipt(host)
+    launch = context.product(host, receipt["Launch"])
+    version = receipt["Version"]
+    engine_version = (
+        f"{version['MajorVersion']}.{version['MinorVersion']}.{version['PatchVersion']}-{version['Changelist']}"
+    )
+    if branch := version.get("BranchName"):
+        engine_version += "+" + branch
+    expect_equal(engine_version, release["engineVersion"], "Linked Game engine build for the pinned cooked content")
+    require_binary(context, launch, "Executable")
     dest = stage_dir(context, backend)
-    # The monolithic Game and the staged, cooked plugin descriptors come from the same link.
+    # Reuse the matching cooked content and run the Game linked for this test candidate.
     shutil.copytree(src_stage, dest, symlinks=True, ignore=shutil.ignore_patterns("Mods", "ModCache", "Saved"))
-    (dest / "Executable.txt").write_text(executable.relative_to(src_stage).as_posix(), encoding="utf-8")
+    relative = executable.relative_to(src_stage)
+    staged_executable = dest / relative
+    require(
+        staged_executable.parent.resolve().is_relative_to(dest.resolve()), "The staged Game path leaves the fixture."
+    )
+    staged_executable.unlink()
+    shutil.copy2(launch, staged_executable)
+    (dest / "Executable.txt").write_text(relative.as_posix(), encoding="utf-8")
 
 
 def package_path(context, backend, name):
@@ -92,7 +109,7 @@ def packaged_fixture(context, name, backend="Pak"):
     return archive
 
 
-def verify_package(archive, name, backend, work):
+def verify_package(archive, name, backend):
     parsed = Archive.read(archive)
     releases = parsed.verify_targets()
     manifest = json.loads(parsed.manifest)
@@ -126,7 +143,9 @@ def prepare_mod(context, backend, name):
             evidence.get("fixtureSourceSha256"), fixture_fingerprint(context, name), "Cached fixture source identity"
         )
         expected = evidence.get("archiveSha256")
+    expect_equal(sha256(published), expected, "Published fixture whole-archive digest")
+    # The pinned fixture release uses the old v5 trailer. Repack its original payloads for the current loader.
+    archive = Archive.read(published, allow_legacy_fixture=True)
     output.parent.mkdir()
-    shutil.copy2(published, output)
-    expect_equal(sha256(output), expected, "Fixture whole-archive digest")
-    verify_package(output, name, backend, output.parent)
+    archive.write(output)
+    verify_package(output, name, backend)

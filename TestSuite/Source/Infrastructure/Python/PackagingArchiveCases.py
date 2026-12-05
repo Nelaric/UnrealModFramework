@@ -42,12 +42,11 @@ ERRORS = {
     "IncompatiblePlatform": TARGET_ERROR,
     "IncompatibleArchitecture": TARGET_ERROR,
     "InvalidTargetCombination": TARGET_ERROR,
-    "TargetModVersion": PROFILE_ERROR,
-    "TargetModIdentity": PROFILE_ERROR,
-    "IncompatibleBaseRelease": ("Incompatible", "The release differs in baseReleaseVersion"),
-    "IncompatibleSdkContract": ("Incompatible", "The release differs in sdkContractSha256"),
-    "IncompatibleNativeABI": ("Incompatible", "The release differs in nativeABIHash"),
-    "MismatchedCookInputs": ("Incompatible", "The cook inputs do not match the installed Game release"),
+    "TargetModVersion": ("InvalidArchive", "Invalid shared Mod identity"),
+    "TargetModIdentity": ("InvalidArchive", "Invalid shared Mod identity"),
+    "IncompatibleBaseRelease": ("Incompatible", "The package baseReleaseVersion"),
+    "IncompatibleSdkContract": ("Incompatible", "The package sdkVersion"),
+    "MismatchedCookInputs": ("Incompatible", "The cooked backend differs from the installed Game"),
     "IncompatibleContract": ("Incompatible", "incompatible extension"),
     "ForeignNativeFormat": NATIVE_ERROR,
     "WrongNativeArchitecture": NATIVE_ERROR,
@@ -60,7 +59,7 @@ ERRORS = {
     "ExcessiveTargetEntries": ("InvalidArchive", "invalid entry count"),
     "UnindexedPayload": ("InvalidArchive", "target index does not cover all payload bytes"),
     "InvalidPayloadDigest": ("IntegrityFailure", "Invalid payload for"),
-    "InvalidNonHostPayload": ("IntegrityFailure", "Invalid payload for"),
+    "InvalidNonHostPayload": ("Untrusted", "package digest was not approved"),
     "InvalidHostContainer": ("InvalidContainer", "A Pak is invalid, encrypted, or uses a patch mount"),
     "UntrustedArchive": ("Untrusted", "package digest was not approved"),
     "CorruptedCache": ("CacheFailure", "existing mod cache differs"),
@@ -134,9 +133,8 @@ def create_mutation(case, source, dest, host, missing):
         "IncompatibleArchitecture": {"targetArchitecture": "Unsupported"},
         "InvalidTargetCombination": {"targetPlatform": "Linux", "targetArchitecture": "arm64"},
         "IncompatibleBaseRelease": {"baseReleaseVersion": "different-release"},
-        "IncompatibleSdkContract": {"sdkContractSha256": digest(b"different SDK")},
-        "IncompatibleNativeABI": {"nativeABIHash": digest(b"different ABI")},
-        "MismatchedCookInputs": {"cookInputsHash": digest(b"different cook inputs")},
+        "IncompatibleSdkContract": {"sdkVersion": "99.0.0"},
+        "MismatchedCookInputs": {"backend": "IoStore"},
     }
     if case in release_fields:
         profile(group, release=release_fields[case])
@@ -175,14 +173,14 @@ def create_mutation(case, source, dest, host, missing):
         if case == "ConflictingTargets":
             profile(archive.groups[position], release={"cookInputsHash": digest(b"conflicting target inputs")})
     elif case == "InvalidCookProfile":
-        group["cookProfileId"] = digest(b"unrelated profile")
+        group["profile"] = "{"
     elif case in {"TargetModIdentity", "TargetModVersion"}:
         other = json.loads(archive.manifest)
         if case == "TargetModIdentity":
             other["modId"] = "other"
         else:
-            other["version"] = "2.0.0"
-        profile(group, manifest=encode(other))
+            other["version"] = "2.0"
+        archive.manifest = encode(other)
     elif case in {"ForeignNativeFormat", "WrongNativeArchitecture"}:
         replace_native(archive, host, case)
     elif case == "InvalidIndex":
@@ -269,9 +267,10 @@ def expect_archive_case(script, *, case=None, missing=()):
         )
     else:
         error, detail = ERRORS[name]
-    if name in {"InvalidPayloadDigest", "InvalidNonHostPayload"}:
-        bad = targets[selected if name == "InvalidPayloadDigest" else (selected + 1) % len(targets)]
-        detail = f"Invalid payload for {bad.platform}/{bad.architecture}"
+    if name == "InvalidPayloadDigest":
+        detail = f"Invalid payload for {target.platform}/{target.architecture}"
+    if name == "InvalidNonHostPayload":
+        env["UMF_TEST_HASH_MODA"] = sha256(control)
     env.update(
         UMF_TEST_CONTROL=str(control),
         UMF_TEST_CONTROL_SHA=sha256(control),

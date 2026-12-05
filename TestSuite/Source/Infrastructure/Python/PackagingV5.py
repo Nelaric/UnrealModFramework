@@ -35,6 +35,7 @@ PUBLISHED_TARGETS = {0: TARGETS, 1: TARGETS[4:], 2: TARGETS[:4]}
 MAGIC = b"UMFMOD\0\0"
 HEADER = struct.Struct("<8sHHI6Q")
 CHUNK = 1024 * 1024
+LEGACY_SIGNATURE_SIZE = 64
 
 
 def encode(value):
@@ -97,7 +98,7 @@ class Archive:
     kind: int = 0
 
     @classmethod
-    def read(cls, source):
+    def read(cls, source, *, allow_legacy_fixture=False):
         with source.open("rb") as stream:
             header = stream.read(HEADER.size)
             (magic, major, minor, size, start, logical, index, index_size, total, flags) = HEADER.unpack(header)
@@ -107,11 +108,12 @@ class Archive:
                 "UMFMOD v5 header",
             )
             require(flags in PUBLISHED_TARGETS, f"Unsupported package kind {flags}")
+            trailer_size = total - index - index_size
             require(
                 0 < logical <= CHUNK
                 and 0 < index_size <= 64 * CHUNK
                 and start + logical < index
-                and index + index_size == total,
+                and (trailer_size == 0 or (allow_legacy_fixture and trailer_size == LEGACY_SIGNATURE_SIZE)),
                 "Invalid fixture archive layout",
             )
             manifest = stream.read(logical)
