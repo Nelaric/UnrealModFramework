@@ -790,6 +790,15 @@ TModResult<FObjectBinding> FObjectBinding::Borrow(TWeakPtr<const uint8> Lifetime
 	return FResult::Success(MoveTemp(Copy));
 }
 
+const FString* FRegistry::FindLocalPlayerSignature(FName TypeId) const
+{
+	const auto* Type = IsInGameThread() && State && State->bActive ? State->Types.Find(TypeId) : nullptr;
+	return Type && (*Type)->bActive && (*Type)->Descriptor.bLocalPlayerSubsystem &&
+	               (*Type)->Descriptor.Scope == EScope::Player
+	           ? &(*Type)->Descriptor.Signature
+	           : nullptr;
+}
+
 TModResult<const void*> FObjectBinding::ResolveCalls(FName TypeId, const TCHAR* Signature) const
 {
 	if (const EError Error = CheckBinding(State); Error != EError::None)

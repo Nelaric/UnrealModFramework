@@ -100,6 +100,7 @@
           "id": { "type": "string", "minLength": 1 },
           "name": { "$ref": "#/$defs/identifier" },
           "displayName": { "type": "string", "minLength": 1 },
+          "nativeProviderTypeId": { "type": "string", "minLength": 1 },
           "shape": { "enum": ["ObjectGetter", "FloatMethod", "TypedMethod"] },
           "scope": { "enum": ["Player", "World"] },
           "thread": { "const": "GameThread" },

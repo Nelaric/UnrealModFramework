@@ -118,6 +118,8 @@ public:
 
 `FindGameObject<T>()` 和 `TGameClass<T>` 使用游戏提供的别名。`TGameClass<T>` 可加载获准的蓝图类，并在游戏授予创建权限时构造实例。游戏视图提供对应的 SDK 描述。使用 `IsValid()` 校验借用的游戏视图，使用 `TStrongGameObject<T>` 请求获准的强引用租约。在原生回调期间的游戏线程执行绑定到 World 的操作。
 
+如果 SDK 发布了本地玩家提供者 API，用游戏为该提供者开放的别名构造 `FGamePlayer`，再调用生成的方法。调用会在当前 World 解析别名，并使用该玩家获准的作用域。
+
 ## 直接使用 V1 C ABI
 
 使用允许作者构建原生扩展的 Pak 发行版本。在与 `Content/` 同级的 `Native/` 放置 C17 或 C++20 源码和头文件，并在版本 2 的声明中登记相同契约。SDK 按已发布的 C ABI 在本机编译各目标的原生库。

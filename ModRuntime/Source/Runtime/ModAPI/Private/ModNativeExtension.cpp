@@ -4,6 +4,7 @@
 #include "Containers/StringConv.h"
 #include "Components/ActorComponent.h"
 #include "Engine/World.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
 #include "ModAPIHostSubsystem.h"
@@ -646,6 +647,16 @@ void FNativeExtension::Close()
 	}
 	ObjectLeases.Reset();
 	RetainableObjects.Reset();
+	const auto State = World.Pin();
+	for (const auto& [Alias, Provider] : PlayerProviders)
+	{
+		FNativeAccess::Close(Provider.Context.Context);
+		if (State && State->APIHostOwner.IsValid() && State->APIHostOwner->GetRegistry() == State->APIRegistry)
+		{
+			State->APIRegistry->RevokeCaller(Provider.Caller);
+		}
+	}
+	PlayerProviders.Reset();
 	Library.Close();
 }
 
@@ -987,7 +998,18 @@ bool FNativeExtension::OwnsContext(uint64 Context) const
 	const auto State = World.Pin();
 	const auto* Instance = Owner.Get();
 	const auto* Caller = State && Instance ? State->Callers.Find(FObjectKey(Instance)) : nullptr;
-	return Caller && FNativeAccess::OwnsContext(Context, *Caller);
+	if (Caller && FNativeAccess::OwnsContext(Context, *Caller))
+	{
+		return true;
+	}
+	for (const auto& [Alias, Provider] : PlayerProviders)
+	{
+		if (Provider.Context.Context == Context)
+		{
+			return FNativeAccess::OwnsContext(Context, Provider.Caller);
+		}
+	}
+	return false;
 }
 
 uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName Type, UMF_NativeObjectHandle& Out)
@@ -1000,6 +1022,50 @@ uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName
 	    State->APIHostOwner->GetRegistry() != State->APIRegistry)
 	{
 		return UMF_ExtensionNotReady;
+	}
+	++State->Depth;
+	ON_SCOPE_EXIT
+	{
+		State->FinishDispatch();
+	};
+	if (Operation == UMF_NativeFindPlayerProvider)
+	{
+		const auto* Rule = State->Policy.NativePlayers.Find(Alias);
+		if (!Rule || Rule->TypeId != Type || Rule->Permission.IsNone() ||
+		    !State->HasGrant(Instance->GetModId(), Rule->Permission))
+		{
+			return UMF_ExtensionDenied;
+		}
+		auto* Player = Rule->Player.Get();
+		const auto* FoundSignature = State->APIRegistry->FindLocalPlayerSignature(Type);
+		if (!Player || Player->GetWorld() != Current || !FoundSignature)
+		{
+			return UMF_ExtensionUnavailable;
+		}
+		if (auto* Existing = PlayerProviders.Find(Alias))
+		{
+			if (FNativeAccess::OwnsContext(Existing->Context.Context, Existing->Caller))
+			{
+				Out = {Existing->Context.Context, Existing->Context.Scope};
+				return UMF_ExtensionOk;
+			}
+			PlayerProviders.Remove(Alias);
+		}
+		if (PlayerProviders.Num() >= 64)
+		{
+			return UMF_ExtensionConflict;
+		}
+		const FString Signature = *FoundSignature;
+		auto Provider = State->APIHostOwner->OpenLocalPlayer(Player, Type, *Signature,
+		                                                     State->Policy.Grants.FindRef(Instance->GetModId()));
+		if (!Provider.IsSuccess())
+		{
+			return Status(Provider.GetError());
+		}
+		auto& Bound = Provider.GetValue();
+		Out = {Bound.Native.Context, Bound.Native.Scope};
+		PlayerProviders.Add(Alias, {MoveTemp(Bound.Caller), Bound.Native});
+		return UMF_ExtensionOk;
 	}
 	const auto* Entry = State->Policy.NativeObjects.Find(Alias);
 	if (!Entry || Entry->TypeId != Type || Entry->Permission.IsNone() ||
@@ -1014,11 +1080,6 @@ uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName
 	{
 		return UMF_ExtensionUnknown;
 	}
-	++State->Depth;
-	ON_SCOPE_EXIT
-	{
-		State->FinishDispatch();
-	};
 	UObject* Object = Rule.Object.Get();
 	if (Operation != UMF_NativeFindObject)
 	{
@@ -1161,7 +1222,7 @@ uint32_t UMF_EXTENSION_CALL FNativeExtension::ResolveObject(uint64_t Session, ui
 		return UMF_ExtensionWrongThread;
 	}
 	FString AliasText, TypeText;
-	if (!Out || Operation > UMF_NativeCreateObject || !ReadIdentifier(Alias, AliasText) ||
+	if (!Out || Operation > UMF_NativeFindPlayerProvider || !ReadIdentifier(Alias, AliasText) ||
 	    !ReadIdentifier(Type, TypeText))
 	{
 		return UMF_ExtensionInvalid;

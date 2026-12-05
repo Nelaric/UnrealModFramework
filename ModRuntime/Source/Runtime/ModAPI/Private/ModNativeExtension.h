@@ -61,6 +61,11 @@ private:
 		TStrongObjectPtr<UObject> Object;
 		uint32 Count = 0;
 	};
+	struct FPlayerProvider
+	{
+		Mod::API::FCaller Caller;
+		Mod::API::FNativeContext Context;
+	};
 	TWeakPtr<FModExtensionWorld> World;
 	TWeakObjectPtr<UModNativeExtensionInstance> Owner;
 	TMap<uint64, FSubscription> Tokens;
@@ -70,6 +75,7 @@ private:
 	Mod::API::FNativeContext PersistentContext;
 	TSet<uint64> RetainableObjects;
 	TMap<uint64, FObjectLease> ObjectLeases;
+	TMap<FName, FPlayerProvider> PlayerProviders;
 	uint64 SessionId = 0;
 	uint32 ABIVersion = 0;
 	Mod::Loader::FNativeLibrary Library;

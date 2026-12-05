@@ -664,6 +664,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		if (!Lifecycle.is_null())
 		{
 			Entry["nativeConst"] = API.bConst;
+			if (bPlayerProvider)
+			{
+				Entry["nativeProviderTypeId"] = Model.Types.at(API.Owner).Identity.Id;
+			}
 		}
 		if (API.Blueprint)
 		{

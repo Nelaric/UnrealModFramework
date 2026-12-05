@@ -108,7 +108,13 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 	std::string ResultType = "void";
 	std::string NativeType;
 	bool bObject = false;
-	if (Shape == "FloatMethod")
+	if (Shape == "ObjectGetter")
+	{
+		ResultType = "Mod::Native::TGameObject<" + Classes.at(JsonDocument::Text(API, "resultTypeId")) + ">";
+		NativeType = "uint64";
+		bObject = true;
+	}
+	else if (Shape == "FloatMethod")
 	{
 		Parameters = "float Value";
 		Arguments += ", Value";
@@ -165,7 +171,11 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 	Class << "\t/// Calls the explicitly exported game operation.\n"
 	      << "\t" << ResultType << " " << Name << "(" << Parameters << ")" << Qualifier << ";\n";
 	Bodies << "inline " << ResultType << " " << Owner << "::" << Name << "(" << Parameters << ")" << Qualifier
-	       << "\n{\n\tconst auto Target = GetGameTarget();\n"
+	       << "\n{\n\tconst auto Target = GetGameTarget("
+	       << (API.contains("nativeProviderTypeId")
+	               ? CppLiteral::Literal(JsonDocument::Text(API, "nativeProviderTypeId"))
+	               : "")
+	       << ");\n"
 	       << Prepare;
 	if (!NativeType.empty())
 	{
@@ -221,11 +231,16 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			Behaviors[Name].Channels.push_back(&Channel);
 		}
 	}
+	std::vector<const Json*> PlayerProviders;
 	for (const auto& API : Contract.at("apis"))
 	{
 		if (API.contains("targetTypeId"))
 		{
 			Behaviors.at(Classes.at(JsonDocument::Text(API, "targetTypeId"))).APIs.push_back(&API);
+		}
+		else if (API.contains("nativeProviderTypeId"))
+		{
+			PlayerProviders.push_back(&API);
 		}
 	}
 
@@ -241,6 +256,24 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		Header << "class " << Name << ";\n";
 	}
 	Header << "\n";
+	if (!PlayerProviders.empty())
+	{
+		Header << "/// Calls explicit APIs on a game-authorized local-player provider.\n"
+		       << "class FGamePlayer\n{\npublic:\n"
+		       << "\texplicit FGamePlayer(FString InAlias) : Alias(std::move(InAlias)) {}\n";
+		for (const auto* API : PlayerProviders)
+		{
+			WriteMethod(Header, Bodies, "FGamePlayer", *API, Classes);
+		}
+		Header << "\nprivate:\n"
+		       << "\tMod::Native::FGameHandle GetGameTarget(FStringView Type) const\n\t{\n"
+		       << "\t\tconst auto World = Mod::Native::CurrentWorld();\n"
+		       << "\t\tUMF_NativeObjectHandle Out{};\n"
+		       << "\t\tMod::Native::Check(World.Host->ResolveObject(World.Session, UMF_NativeFindPlayerProvider,\n"
+		       << "\t\t                                              Mod::Native::Text(Alias), "
+		          "Mod::Native::Text(Type), &Out));\n"
+		       << "\t\treturn {Out.Context, Out.Object};\n\t}\n\tFString Alias;\n};\n\n";
+	}
 	Adapters << "namespace Mod::Native\n{\n";
 	for (const auto& [Name, Behavior] : Behaviors)
 	{

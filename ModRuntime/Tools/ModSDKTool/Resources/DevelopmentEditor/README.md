@@ -118,6 +118,8 @@ public:
 
 `FindGameObject<T>()` and `TGameClass<T>` take aliases offered by the game. `TGameClass<T>` can load an approved Blueprint class and construct an instance when the game grants creation. Game views expose their SDK descriptors. Use `IsValid()` to validate a borrowed game view and `TStrongGameObject<T>` to request an approved strong lease. Call World-bound operations on the Game Thread during a native callback.
 
+When the SDK publishes local-player provider APIs, construct `FGamePlayer` with the alias offered for that provider and call the generated method. Calls resolve the alias in the current World and use that player's authorized scope.
+
 ## Use the V1 C ABI directly
 
 Use a Pak release that permits author-built native extensions. Put C17 or C++20 sources and headers in `Native/` beside `Content/`, and include the same contracts in a version 2 declaration. The SDK builds each native library locally using the published C ABI.

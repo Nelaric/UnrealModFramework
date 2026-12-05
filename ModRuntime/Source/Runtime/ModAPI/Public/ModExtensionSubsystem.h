@@ -12,6 +12,7 @@
 
 class UDataAsset;
 class ULevel;
+class ULocalPlayer;
 class UModInstance;
 class USceneComponent;
 struct FModExtensionWorld;
@@ -84,12 +85,25 @@ struct FNativeObjectRule
 	bool bReadOnly = true;
 };
 
+/// An explicitly offered native local-player provider.
+struct FNativePlayerRule
+{
+	/// The exact exported local-player provider type.
+	FName TypeId;
+	/// Grant required to use this alias.
+	FName Permission;
+	/// The local player scoped to this World.
+	TWeakObjectPtr<ULocalPlayer> Player;
+};
+
 /// Rules supplied by the game before preparing a World.
 struct FWorldPolicy
 {
 	TMap<FString, TSet<FName>> Grants;
 	/// Explicit names and grants for native object lookup and construction.
 	TMap<FName, FNativeObjectRule> NativeObjects;
+	/// Explicit aliases for generated local-player provider calls.
+	TMap<FName, FNativePlayerRule> NativePlayers;
 	/// Restricts participation when the set is populated.
 	TSet<FString> EnabledMods;
 	TMap<FContentKey, FString> ContentWinners;

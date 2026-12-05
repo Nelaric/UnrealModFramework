@@ -59,6 +59,8 @@ For native C++20 authors, export the gameplay methods, Hook stages and Events on
 
 To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepare`. Give each alias its exact exported World `TypeId` and a permission included in the intended Mod's grants. A weak `Object` enables lookup. A specific `FSoftClassPath` enables class loading, including an approved Blueprint class. Set `bCreate` to authorize plain UObject construction and `bRetain` to authorize strong leases. `bReadOnly` controls whether an alias permits mutation through exported APIs. The registered projection, current World and activation grant are checked on use.
 
+For an exported local-player provider, add a `NativePlayers` alias with its exact type, the selected local player and a grant. The SDK's `FGamePlayer` uses the existing player scope and provider registry. A player or controller change revokes the old context.
+
 Native SDK lifecycle instances receive `OnModWorldReady` after the World plan and service bindings pass validation. `ReflectNativeMod` is a game-thread entry for inspecting the selected Mod's own objects through the V2 reflection buffer protocol. [Native API reference](API/README.md#native-sdk)
 
 The API reference lists available integration entry points and signatures. [API reference](API/README.md)

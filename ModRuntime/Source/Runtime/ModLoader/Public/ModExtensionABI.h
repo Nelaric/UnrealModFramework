@@ -236,7 +236,9 @@ extern "C"
 		/// Loads the approved class of an alias.
 		UMF_NativeLoadClass = 1,
 		/// Constructs an object through an alias that grants creation.
-		UMF_NativeCreateObject = 2
+		UMF_NativeCreateObject = 2,
+		/// Obtains the scope of an authorized local-player provider.
+		UMF_NativeFindPlayerProvider = 3
 	} UMF_NativeObjectOperation;
 
 	/// Validation and strong leases for game object handles.
