@@ -124,15 +124,12 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 			std::map<std::tuple<std::string, bool, std::string>, unsigned> Members;
 			for (const auto& [Id, Extension] : Model.Extensions)
 			{
-				if (Extension.DispatchId.empty())
-				{
-					++Members[{Extension.Owner, Extension.bHook, Folded(NativeIdentifier(Extension.Name))}];
-				}
+				++Members[{Extension.Owner, Extension.bHook, Folded(NativeIdentifier(Extension.Name))}];
 			}
 			for (auto& Public : SDK["extensions"])
 			{
 				const auto& Extension = Model.Extensions.at(Public.at("id").get<std::string>());
-				if (!Extension.Owner.empty() && Extension.DispatchId.empty())
+				if (!Extension.Owner.empty())
 				{
 					auto Member = NativeIdentifier(Extension.Name);
 					if (Members.at({Extension.Owner, Extension.bHook, Folded(Member)}) > 1)
