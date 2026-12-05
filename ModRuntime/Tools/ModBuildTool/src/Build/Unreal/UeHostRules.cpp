@@ -8,14 +8,18 @@
 #include "Common/Files/Path.h"
 #include "Common/Files/TemporaryName.h"
 #include "Common/Files/WatchedFiles.h"
+#include "Common/Hash/Hash.h"
 #include "Common/Process/Process.h"
 #include "Common/Process/ProcessEnvironment.h"
 #include "ModBuildTool/src/Build/OwnedStage.h"
+#include "ModBuildTool/src/Build/ContextDocument.h"
 
 #include <algorithm>
 #include <iostream>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -31,6 +35,77 @@ constexpr std::string_view RuleMarker = "// UMF automatic export integration";
 constexpr std::string_view Diagnostic =
     "This project uses ModRuntime host exports. The active UE build needs the ModRuntime UBT integration "
     "to generate host bindings and replace Hook compile inputs.";
+
+bool IsManagedDriver(const fs::path& Project)
+{
+	const auto Environment = ProcessEnvironment::CaptureEnvironment();
+	for (const auto* Name : {"UMF_MBT_ACTION_EXPORT", "UMF_UE_NATIVE_BUILD"})
+	{
+		if (const auto Driver = Environment.find(Name); Driver != Environment.end())
+		{
+			std::error_code Error;
+			if (fs::equivalent(Path::FileSystemPath(Project), Path::FileSystemPath(Path::PathFromUtf8(Driver->second)),
+			                   Error))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void MissingSourceRegistration(const fs::path& Rules, const std::string& Name)
+{
+	throw std::runtime_error(Path::PathToUtf8(Rules) + ": error: ModRuntime export module " + Name +
+	                         " must register its source copies. Add "
+	                         "ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory); "
+	                         "at the end of the module rules constructor.");
+}
+
+void CopySources(const fs::path& Source, const fs::path& Copy, const fs::path& Generated,
+                 const std::map<fs::path, Json>& Rewrites)
+{
+	std::set<fs::path> Expected;
+	for (const auto& Entry : fs::recursive_directory_iterator(Path::FileSystemPath(Source)))
+	{
+		if (!Entry.is_regular_file())
+		{
+			continue;
+		}
+		const auto Relative = Entry.path().lexically_relative(Path::FileSystemPath(Source));
+		if (Path::PathToUtf8(Relative.filename()).ends_with(".Build.cs"))
+		{
+			continue;
+		}
+		const auto Destination = Path::ResolveGeneratedPath(Copy, Path::PathToUtf8(Relative));
+		const auto Original = fs::canonical(Entry.path());
+		auto Contents = File::ReadFile(Original);
+		if (const auto Hook = Rewrites.find(Original);
+		    Hook != Rewrites.end() && Hash::HashBytes(Contents) == ContextDocument::Text(Hook->second, "sourceHash"))
+		{
+			Contents =
+			    File::ReadFile(Path::ResolveGeneratedPath(Generated, ContextDocument::Text(Hook->second, "generated")));
+			if (Hash::HashBytes(Contents) != ContextDocument::Text(Hook->second, "generatedHash"))
+			{
+				throw std::runtime_error("ModRuntime Hook source copy changed after generation: " +
+				                         Path::PathToUtf8(Original));
+			}
+		}
+		Expected.insert(Relative);
+		if (!fs::is_regular_file(Path::FileSystemPath(Destination)) || File::ReadFile(Destination) != Contents)
+		{
+			File::WriteFileAtomically(Destination, Contents);
+		}
+	}
+	for (const auto& Entry : fs::recursive_directory_iterator(Path::FileSystemPath(Copy)))
+	{
+		const auto Relative = Entry.path().lexically_relative(Path::FileSystemPath(Copy));
+		if (Entry.is_regular_file() && !Expected.contains(Relative))
+		{
+			fs::remove(Entry.path());
+		}
+	}
+}
 
 struct RuleEdit
 {
@@ -231,22 +306,105 @@ bool UeHostRules::RequiresManagedBuild(const fs::path& Project)
 
 void UeHostRules::Guard(const fs::path& Project)
 {
-	const auto Environment = ProcessEnvironment::CaptureEnvironment();
-	for (const auto* DriverName : {"UMF_MBT_ACTION_EXPORT", "UMF_UE_NATIVE_BUILD"})
-	{
-		if (const auto Driver = Environment.find(DriverName); Driver != Environment.end())
-		{
-			std::error_code Error;
-			if (fs::equivalent(Path::FileSystemPath(Project), Path::FileSystemPath(Path::PathFromUtf8(Driver->second)),
-			                   Error))
-			{
-				return;
-			}
-		}
-	}
-	if (RequiresManagedBuild(Project))
+	if (!IsManagedDriver(Project) && RequiresManagedBuild(Project))
 	{
 		throw std::runtime_error(std::string(Diagnostic));
+	}
+}
+
+void UeHostRules::StageSources(const fs::path& Project, std::string_view Target, std::string_view Platform,
+                               std::string_view Configuration)
+{
+	if (IsManagedDriver(Project))
+	{
+		return;
+	}
+	for (const auto Part : {Target, Platform, Configuration})
+	{
+		ContextDocument::RequireSymbol(Part);
+	}
+	const auto ModTools = Project.parent_path() / "Intermediate/ModTools";
+	const auto Variant = Path::PathFromUtf8(Target) / Path::PathFromUtf8(Platform) / Path::PathFromUtf8(Configuration);
+	const auto HostTargets = ModTools / "ModHeaderTool/HostTargets" / Variant;
+	if (!fs::is_directory(Path::FileSystemPath(HostTargets)))
+	{
+		return;
+	}
+	const BuildLock Lock(HostTargets / "Sources");
+	const auto Modules = Discover(Project, "discover");
+	for (const auto& Architecture : fs::directory_iterator(Path::FileSystemPath(HostTargets)))
+	{
+		const auto TargetFile = Architecture.path() / "Target.json";
+		if (!fs::is_regular_file(TargetFile) ||
+		    !ContextDocument::ReadJson(TargetFile).at("target").value("stockSourceCopies", false))
+		{
+			continue;
+		}
+		const auto Stamp = Architecture.path() / "source-modules.json";
+		const auto Scope = Modules.dump();
+		if (!fs::is_regular_file(Stamp) || File::ReadFile(Stamp) != Scope)
+		{
+			File::WriteFileAtomically(Stamp, Scope);
+		}
+		const auto Sources = ModTools / "Sources" / Variant / Architecture.path().filename();
+		const auto Generated = ModTools / "ModHeaderTool/Generated" / Variant / Architecture.path().filename();
+		std::map<fs::path, Json> Rewrites;
+		const auto HookMap = Generated / "Diagnostics/HookSources.json";
+		if (fs::is_regular_file(Path::FileSystemPath(HookMap)))
+		{
+			const auto Plan = ContextDocument::ReadJson(HookMap);
+			ContextDocument::RequireFormat(Plan, "UMF.HookSourceMap");
+			for (const auto& Unit : Plan.at("units"))
+			{
+				Rewrites.emplace(Path::PathFromUtf8(ContextDocument::Text(Unit, "source")), Unit);
+			}
+		}
+		std::map<std::string, fs::path> Registered;
+		if (fs::is_directory(Path::FileSystemPath(Sources)))
+		{
+			for (const auto& Module : fs::directory_iterator(Path::FileSystemPath(Sources)))
+			{
+				const auto Registration = Module.path() / "Sources.json";
+				if (!fs::is_regular_file(Registration))
+				{
+					continue;
+				}
+				const auto Layout = ContextDocument::ReadJson(Registration);
+				const auto Rules = Path::PathFromUtf8(ContextDocument::Text(Layout, "rules"));
+				if (!fs::is_regular_file(Path::FileSystemPath(Rules)) ||
+				    Hash::HashFile(Rules) != ContextDocument::Text(Layout, "rulesHash"))
+				{
+					continue;
+				}
+				Registered.emplace(Path::PathToUtf8(Module.path().filename()), Rules);
+				for (const auto& Root : Layout.at("roots"))
+				{
+					const auto SourcePath = Path::PathFromUtf8(ContextDocument::Text(Root, "source"));
+					const auto Source = fs::canonical(Path::FileSystemPath(SourcePath));
+					const auto Copy = Path::PathFromUtf8(ContextDocument::Text(Root, "copy"));
+					const auto Relative = Path::FileSystemPath(Copy).lexically_relative(Module.path());
+					const auto Destination = Path::ResolveGeneratedPath(Module.path(), Path::PathToUtf8(Relative));
+					CopySources(Source, Destination, Generated, Rewrites);
+				}
+			}
+		}
+		for (const auto& Entry : Modules)
+		{
+			if (!Entry.at("hasMarkers").get<bool>())
+			{
+				continue;
+			}
+			const auto Name = ContextDocument::Text(Entry, "name");
+			const auto Rules =
+			    Path::PathFromUtf8(ContextDocument::Text(Entry, "sourceDirectory")) / (Name + ".Build.cs");
+			std::error_code Error;
+			const auto Registration = Registered.find(Name);
+			if (Registration == Registered.end() ||
+			    !fs::equivalent(Path::FileSystemPath(Rules), Path::FileSystemPath(Registration->second), Error))
+			{
+				MissingSourceRegistration(Rules, Name);
+			}
+		}
 	}
 }
 } // namespace Mod::BuildTool

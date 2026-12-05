@@ -20,7 +20,8 @@ struct ExportModules
 	std::set<std::string> RulesFiles() const;
 
 	/// Resolves a project plugin by name or descriptor path from the project search paths.
-	static std::filesystem::path FindProjectPlugin(const std::filesystem::path& Project, const std::string& Name);
+	static std::filesystem::path FindProjectPlugin(const std::filesystem::path& Project, const std::string& Name,
+	                                               bool bRequired = true);
 
 	/// Reads <project>.modexport and discovers UE module rules under the selected Source trees.
 	static ExportModules Discover(const std::filesystem::path& Project);

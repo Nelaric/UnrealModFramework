@@ -1,8 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 using EpicGames.Core;
 using UnrealBuildTool;
 
@@ -179,6 +183,146 @@ public class ExportMetadata : ModuleRules
 		owner.bUseUnity = false;
 	}
 
+	/// <summary>Registers the source copies compiled by an unmodified UBT.</summary>
+	public static void ConfigureExportModule(
+		ModuleRules owner,
+		ReadOnlyTargetRules target,
+		Func<DirectoryReference, bool> addModuleDirectory
+	)
+	{
+		ConfigureExportModule(owner, target);
+		if (!IsHostTarget(target) || UsesNativeBuildPipeline() || IsMbtBuild())
+		{
+			return;
+		}
+
+		// UBT adds explicit directories to its default scan roots. Redirect the defaults on this rules instance
+		// so even a translation unit beside the .Build.cs is compiled from the same tree as its headers.
+		const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+		var type = typeof(ModuleRules);
+		var additionalDirectories =
+			type.GetProperty("AdditionalModuleDirectories", fields)?.GetValue(owner)
+			?? type.GetField("AdditionalModuleDirectories", fields)?.GetValue(owner);
+		if (
+			type.GetField("DirectoriesForModuleSubClasses", fields)?.GetValue(owner)
+				is not Dictionary<Type, DirectoryReference> defaults
+			|| additionalDirectories is not List<DirectoryReference> additional
+			|| defaults.Count == 0
+		)
+		{
+			throw new BuildException(
+				$"ModRuntime: {owner.Name} cannot register source copies with this UBT's module rules."
+			);
+		}
+		string variant = VariantDirectory(
+			Path.Combine(target.ProjectFile!.Directory.FullName, "Intermediate", "ModTools", "Sources"),
+			target
+		);
+		string module = Path.Combine(variant, owner.Name);
+		Type rulesType = defaults.Keys.FirstOrDefault(type => type.Name == owner.Name) ?? owner.GetType();
+		string rules =
+			RulesCompiler.GetFileNameFromType(rulesType)
+			?? throw new BuildException($"ModRuntime: could not locate the build rules for {owner.Name}.");
+		var copies = defaults
+			.Values.Concat(additional)
+			.Distinct()
+			.Select(
+				(source, index) =>
+					(
+						Source: source,
+						Copy: new DirectoryReference(
+							Path.Combine(module, index.ToString(System.Globalization.CultureInfo.InvariantCulture))
+						)
+					)
+			)
+			.ToArray();
+		foreach (var copy in copies)
+		{
+			Directory.CreateDirectory(copy.Copy.FullName);
+			// UBT establishes these include paths during module construction, before it runs the pre-build step.
+			foreach (string directory in new[] { "Public", "Classes", "Internal" })
+			{
+				if (Directory.Exists(Path.Combine(copy.Source.FullName, directory)))
+				{
+					Directory.CreateDirectory(Path.Combine(copy.Copy.FullName, directory));
+				}
+			}
+		}
+		string empty = Path.Combine(module, "Default");
+		Directory.CreateDirectory(empty);
+		foreach (Type key in defaults.Keys.ToArray())
+		{
+			defaults[key] = new DirectoryReference(empty);
+		}
+		additional.Clear();
+		foreach (var copy in copies)
+		{
+			if (!addModuleDirectory(copy.Copy))
+			{
+				throw new BuildException(
+					$"ModRuntime: could not register source directory {copy.Copy.FullName} for {owner.Name}."
+				);
+			}
+		}
+		string Map(string path)
+		{
+			string full = Path.GetFullPath(path);
+			foreach (var copy in copies.OrderByDescending(entry => entry.Source.FullName.Length))
+			{
+				string relative = Path.GetRelativePath(copy.Source.FullName, full);
+				if (
+					!Path.IsPathRooted(relative)
+					&& relative != ".."
+					&& !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+				)
+				{
+					return Path.GetFullPath(relative, copy.Copy.FullName);
+				}
+			}
+			return path;
+		}
+		foreach (var paths in new[] { owner.PrivateIncludePaths, owner.PublicIncludePaths, owner.InternalIncludePaths })
+		{
+			for (int index = 0; index < paths.Count; index++)
+			{
+				string expanded = paths[index]
+					.Replace("$(ModuleDir)", owner.ModuleDirectory, StringComparison.OrdinalIgnoreCase);
+				if (Path.IsPathFullyQualified(expanded))
+				{
+					paths[index] = Map(expanded);
+				}
+			}
+		}
+		if (owner.PrivatePCHHeaderFile is string privatePch)
+		{
+			owner.PrivatePCHHeaderFile = Path.GetRelativePath(
+				owner.ModuleDirectory,
+				Map(Path.GetFullPath(privatePch, owner.ModuleDirectory))
+			);
+		}
+		if (owner.SharedPCHHeaderFile is string sharedPch)
+		{
+			owner.SharedPCHHeaderFile = Path.GetRelativePath(
+				owner.ModuleDirectory,
+				Map(Path.GetFullPath(sharedPch, owner.ModuleDirectory))
+			);
+		}
+		string document = JsonSerializer.Serialize(
+			new
+			{
+				rules,
+				rulesHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(rules))).ToLowerInvariant(),
+				roots = copies.Select(copy => new { source = copy.Source.FullName, copy = copy.Copy.FullName }),
+			}
+		);
+		string path = Path.Combine(module, "Sources.json");
+		if (!File.Exists(path) || File.ReadAllText(path) != document)
+		{
+			File.WriteAllText(path, document);
+		}
+		owner.ExternalDependencies.Add(path);
+	}
+
 	private static bool IsHostTarget(ReadOnlyTargetRules target) =>
 		target.ProjectFile != null
 		&& target.Type is TargetType.Editor or TargetType.Game or TargetType.Client or TargetType.Server;
@@ -210,7 +354,7 @@ public class ExportMetadata : ModuleRules
 		}
 		AddHostDefinitions(runtime, target);
 		if (
-			IsBootstrap()
+			(IsBootstrap() && StockMode() != "Bootstrap")
 			|| IsNativeAnalysis()
 			|| IsEditorRefresh()
 			|| HasArgument("-Mode=GenerateClangDatabase")
@@ -250,6 +394,7 @@ public class ExportMetadata : ModuleRules
 					platform = target.Platform.ToString(),
 					configuration = target.Configuration.ToString(),
 					architecture = target.Architecture.ToString(),
+					stockSourceCopies = !UsesNativeBuildPipeline() && !IsMbtBuild(),
 					legacyExportRules = target.ProjectDefinitions.Any(definition =>
 						definition.StartsWith("UMF_MHT_TARGET_CONFIGURATION=", StringComparison.Ordinal)
 					),
@@ -288,13 +433,19 @@ public class ExportMetadata : ModuleRules
 
 	private static bool IsEditorRefresh() => HasArgument("-UmfRefreshEditor");
 
-	private static bool IsBootstrap() => HasArgument("-MhtBootstrap") || NativeBuildFlag("IsBuildingMetadataEditor");
+	private static bool IsBootstrap() =>
+		HasArgument("-MhtBootstrap") || NativeBuildFlag("IsBuildingMetadataEditor") || StockMode() == "Bootstrap";
 
-	private static bool IsNativeAnalysis() => NativeBuildFlag("IsRunning");
+	private static bool IsNativeAnalysis() => NativeBuildFlag("IsRunning") || StockMode() == "Analysis";
+
+	private static string StockMode() =>
+		(AppDomain.CurrentDomain.GetData("ModRuntime.StockUbtMode") as AsyncLocal<string>)?.Value;
+
+	private static bool IsMbtBuild() =>
+		!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT"));
 
 	private static bool UsesNativeBuildPipeline() =>
-		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis") != null
-		&& string.IsNullOrEmpty(Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT"));
+		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis") != null && !IsMbtBuild();
 
 	private static bool NativeBuildFlag(string name) =>
 		typeof(TargetRules).Assembly.GetType("UnrealBuildTool.PluginBuildAnalysis")?.GetProperty(name)?.GetValue(null)

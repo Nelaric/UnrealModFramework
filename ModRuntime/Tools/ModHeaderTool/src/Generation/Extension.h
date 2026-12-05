@@ -67,6 +67,10 @@ struct Extension
 	std::string BlueprintPayloadType() const;
 	bool UsesNativeCall() const;
 	std::string CppHelperName() const;
+	std::string SourceDispatcherName() const
+	{
+		return CppHelperName() + "_Source";
+	}
 	nlohmann::json Describe() const;
 	std::string Signature() const;
 };

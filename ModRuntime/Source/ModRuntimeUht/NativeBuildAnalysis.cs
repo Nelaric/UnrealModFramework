@@ -1,8 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace Mod.Uht;
@@ -10,15 +14,20 @@ namespace Mod.Uht;
 /// <summary>Uses the current UBT instance to collect compiler inputs for UHT.</summary>
 internal static class NativeBuildAnalysis
 {
-	private static readonly Type? Bridge = AppDomain.CurrentDomain.GetAssemblies()
-		.Select(assembly => assembly.GetType("UnrealBuildTool.PluginBuildAnalysis"))
-		.FirstOrDefault(type => type != null);
+	private static readonly Assembly? Ubt = AppDomain
+		.CurrentDomain.GetAssemblies()
+		.FirstOrDefault(assembly => assembly.GetType("UnrealBuildTool.ModuleRules") != null);
+	private static readonly Type? Bridge = Ubt?.GetType("UnrealBuildTool.PluginBuildAnalysis");
+	private static readonly AsyncLocal<string?> StockMode = new();
+
+	static NativeBuildAnalysis() => AppDomain.CurrentDomain.SetData("ModRuntime.StockUbtMode", StockMode);
 
 	internal static bool IsRunning => Bridge?.GetProperty("IsRunning")?.GetValue(null) is true;
 	internal static bool IsAvailable => Bridge != null;
 
 	internal static bool DefersExports =>
 		IsRunning
+		|| StockMode.Value != null
 		|| Environment
 			.GetCommandLineArgs()
 			.Any(arg =>
@@ -29,18 +38,78 @@ internal static class NativeBuildAnalysis
 
 	internal static bool IsMbtBuild(string project) =>
 		Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT") is { Length: > 0 } driver
-		&& string.Equals(Path.GetFullPath(driver), project,
-			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+		&& string.Equals(
+			Path.GetFullPath(driver),
+			project,
+			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+		);
 
-	internal static void BuildMetadataEditor(string project, string target, ILogger logger)
+	internal static void BuildMetadataEditor(string project, string target, ILogger logger, bool stock)
 	{
-		MethodInfo build = Bridge?.GetMethod("BuildMetadataEditor", new[] { typeof(string), typeof(string), typeof(ILogger) })
+		if (stock)
+		{
+			var arguments = new List<string>
+			{
+				target,
+				UbtPreparation.HostPlatform,
+				"Development",
+				$"-Project={project}",
+				"-NoUBTMakefiles",
+				"-NoEngineChanges",
+				"-NoHotReload",
+				"-MhtBootstrap",
+			};
+			var invocation = new CommandLineArguments(Environment.GetCommandLineArgs()[1..]);
+			foreach (
+				string option in new[]
+				{
+					"-Compiler=",
+					"-CompilerVersion=",
+					"-VCToolchain=",
+					"-VCToolchainVersion=",
+					"-WindowsSDKVersion=",
+					"-MaxParallelActions=",
+				}
+			)
+			{
+				if (invocation.TryGetValue(option, out string? value))
+				{
+					arguments.Add(option + value);
+				}
+			}
+			arguments.AddRange(new[] { "-2022", "-NoUBA", "-NoUBALocal", "-NoDumpSyms" }.Where(invocation.HasOption));
+			using var inputs = new InstalledBuildInputs(
+				project,
+				UbtPreparation.HostPlatform,
+				target,
+				"Editor",
+				"Development"
+			);
+			RunStock("BuildMode", "Bootstrap", arguments.ToArray(), logger);
+			return;
+		}
+		MethodInfo build =
+			Bridge?.GetMethod("BuildMetadataEditor", new[] { typeof(string), typeof(string), typeof(ILogger) })
 			?? throw new InvalidOperationException("The current UBT does not expose its Editor metadata build.");
 		build.CreateDelegate<Action<string, string, ILogger>>()(project, target, logger);
 	}
 
-	internal static bool TryRun(string[] arguments, ILogger logger)
+	internal static bool TryRun(string[] arguments, ILogger logger, bool stock = false)
 	{
+		if (stock)
+		{
+			string mode = arguments.FirstOrDefault(argument =>
+				argument.StartsWith("-Mode=", StringComparison.Ordinal)
+			) switch
+			{
+				"-Mode=GenerateClangDatabase" => "GenerateClangDatabase",
+				"-Mode=JsonExport" => "JsonExportMode",
+				"-Mode=QueryTargets" => "QueryTargetsMode",
+				_ => throw new InvalidOperationException("ModRuntime requested an unknown native UBT analysis mode."),
+			};
+			RunStock(mode, "Analysis", arguments, logger);
+			return true;
+		}
 		MethodInfo? run = Bridge?.GetMethod("Run", new[] { typeof(string[]), typeof(ILogger) });
 		if (run == null)
 		{
@@ -48,5 +117,51 @@ internal static class NativeBuildAnalysis
 		}
 		run.CreateDelegate<Action<string[], ILogger>>()(arguments, logger);
 		return true;
+	}
+
+	private static void RunStock(string typeName, string scope, string[] arguments, ILogger logger)
+	{
+		if (StockMode.Value != null)
+		{
+			throw new InvalidOperationException("ModRuntime requested nested UBT analysis.");
+		}
+		Type type =
+			Ubt?.GetType("UnrealBuildTool." + typeName)
+			?? throw new InvalidOperationException($"ModRuntime cannot find the {typeName} mode in this UBT.");
+		MethodInfo execute =
+			type.GetMethod("ExecuteAsync", new[] { typeof(CommandLineArguments), typeof(ILogger) })
+			?? throw new InvalidOperationException($"ModRuntime cannot run the {typeName} mode in this UBT.");
+		FieldInfo? forceGeneratedPath = Ubt
+			?.GetType("UnrealBuildTool.UEBuildModuleCPP")
+			?.GetField(
+				"bForceAddGeneratedCodeIncludePath",
+				BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+			);
+		object? original = forceGeneratedPath?.GetValue(null);
+		string? toolsReady = Environment.GetEnvironmentVariable("UMF_NATIVE_TOOLS_READY");
+		string? analysis = Environment.GetEnvironmentVariable("UMF_UBT_ANALYSIS");
+		StockMode.Value = scope;
+		try
+		{
+			Environment.SetEnvironmentVariable("UMF_NATIVE_TOOLS_READY", "1");
+			if (scope == "Analysis")
+			{
+				Environment.SetEnvironmentVariable("UMF_UBT_ANALYSIS", "1");
+			}
+			object mode = Activator.CreateInstance(type, nonPublic: true)!;
+			var run = execute.CreateDelegate<Func<CommandLineArguments, ILogger, Task<int>>>(mode);
+			int result = run(new CommandLineArguments(arguments), logger).GetAwaiter().GetResult();
+			if (result != 0)
+			{
+				throw new InvalidOperationException($"ModRuntime {typeName} failed with exit code {result}.");
+			}
+		}
+		finally
+		{
+			forceGeneratedPath?.SetValue(null, original);
+			Environment.SetEnvironmentVariable("UMF_NATIVE_TOOLS_READY", toolsReady);
+			Environment.SetEnvironmentVariable("UMF_UBT_ANALYSIS", analysis);
+			StockMode.Value = null;
+		}
 	}
 }

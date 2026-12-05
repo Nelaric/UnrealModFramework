@@ -37,6 +37,7 @@ internal static class UbtPreparation
 		JsonElement blueprintExports,
 		(string Name, string Directory)? blueprintBinding,
 		object reflection,
+		StockSourceLayout? sources,
 		string? clang,
 		int timeout
 	)
@@ -120,7 +121,8 @@ internal static class UbtPreparation
 				arguments,
 				timeout,
 				"ModRuntime MHT compile database",
-				path => CaptureDatabase(path, database, owners, units, liveInputs != null)
+				path => CaptureDatabase(path, database, owners, units, liveInputs != null, sources),
+				stock: sources != null
 			);
 		}
 		else
@@ -132,6 +134,7 @@ internal static class UbtPreparation
 		input["targetType"] = descriptor.RootElement.GetProperty("target").GetProperty("type").GetString();
 		input["reflection"] = JsonSerializer.SerializeToNode(reflection);
 		input["autoDiscoverModules"] = true;
+		input["stockSourceCopies"] = sources != null;
 		if (blueprintBinding is { } binding)
 		{
 			input["blueprintBindingModule"] = JsonSerializer.SerializeToNode(
@@ -281,7 +284,8 @@ internal static class UbtPreparation
 		IReadOnlyList<string> targetArguments,
 		int timeout,
 		string description,
-		Action<string>? readDatabase = null
+		Action<string>? readDatabase = null,
+		bool stock = false
 	)
 	{
 		DirectoryInfo work = Directory.CreateTempSubdirectory("umf-mht-");
@@ -311,7 +315,7 @@ internal static class UbtPreparation
 				work.FullName,
 				targetArguments.Contains("-Mode=JsonExport") ? "target.json" : "compile_commands.json"
 			);
-			if (NativeBuildAnalysis.TryRun(arguments.ToArray(), logger))
+			if (NativeBuildAnalysis.TryRun(arguments.ToArray(), logger, stock))
 			{
 				readDatabase?.Invoke(output);
 				return;
@@ -359,7 +363,8 @@ internal static class UbtPreparation
 		string output,
 		Dictionary<string, string> owners,
 		SortedDictionary<string, List<string>> units,
-		bool pinDefinitions
+		bool pinDefinitions,
+		StockSourceLayout? sources
 	)
 	{
 		using JsonDocument database = JsonDocument.Parse(File.ReadAllText(raw));
@@ -369,6 +374,7 @@ internal static class UbtPreparation
 		{
 			string directory = entry.GetProperty("directory").GetString()!;
 			string file = Path.GetFullPath(entry.GetProperty("file").GetString()!, directory);
+			file = sources?.AuthoredPath(file, directory) ?? file;
 			string ext = Path.GetExtension(file).ToLowerInvariant();
 			if (ext is not (".cpp" or ".cc" or ".cxx"))
 			{
@@ -399,6 +405,11 @@ internal static class UbtPreparation
 			List<string> arguments = new() { command[0] };
 			string driver = Path.GetFileNameWithoutExtension(command[0]);
 			Expand(command.Skip(1), directory, arguments, 0, driver != "cl" && driver != "clang-cl");
+			if (sources != null)
+			{
+				arguments = arguments.Select(sources.MapArgument).ToList();
+				directory = sources.MapArgument(directory);
+			}
 			if (pinDefinitions)
 			{
 				InstalledBuildInputs.PinDefinitions(

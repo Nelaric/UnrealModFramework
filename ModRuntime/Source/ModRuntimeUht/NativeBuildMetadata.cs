@@ -15,7 +15,7 @@ namespace Mod.Uht;
 /// <summary>Supplies the metadata consumed by UHT during the current UE build.</summary>
 public static class NativeBuildMetadata
 {
-	private sealed record Target(string name, string platform, string configuration, string architecture);
+	internal sealed record Target(string name, string platform, string configuration, string architecture);
 
 	/// <summary>Records the linked host produced by UBT.</summary>
 	public static void FinalizeTarget(string request, ILogger logger)
@@ -49,6 +49,12 @@ public static class NativeBuildMetadata
 		using JsonDocument context = JsonDocument.Parse(File.ReadAllBytes(request));
 		string project = context.RootElement.GetProperty("project").GetString()!;
 		string engine = context.RootElement.GetProperty("engine").GetString()!;
+		Target target = context.RootElement.GetProperty("target").Deserialize<Target>()!;
+		return Prepare(project, engine, target, logger, stock: false);
+	}
+
+	internal static bool Prepare(string project, string engine, Target target, ILogger logger, bool stock)
+	{
 		if (
 			NativeBuildAnalysis.IsMbtBuild(project)
 			|| NativeBuildAnalysis.DefersExports
@@ -58,7 +64,6 @@ public static class NativeBuildMetadata
 			return false;
 		}
 
-		Target target = context.RootElement.GetProperty("target").Deserialize<Target>()!;
 		string root = Path.GetDirectoryName(project)!;
 		string tool = NativeCompileActions.FindTool(root);
 		DirectoryInfo snapshot = Directory.CreateTempSubdirectory("umf-native-ue-");
@@ -91,7 +96,7 @@ public static class NativeBuildMetadata
 
 			string targetsFile = Path.Combine(snapshot.FullName, "TargetInfo.json");
 			if (!NativeBuildAnalysis.TryRun(new[] { "-Mode=QueryTargets", $"-Project={project}",
-				$"-Output={targetsFile}", "-IncludeAllTargets", "-DontIncludeParentAssembly" }, logger))
+				$"-Output={targetsFile}", "-IncludeAllTargets", "-DontIncludeParentAssembly" }, logger, stock))
 			{
 				throw new InvalidOperationException("The current UBT cannot query the metadata producer target.");
 			}
@@ -108,7 +113,7 @@ public static class NativeBuildMetadata
 				return false;
 			}
 
-			NativeBuildAnalysis.BuildMetadataEditor(project, editorName, logger);
+			NativeBuildAnalysis.BuildMetadataEditor(project, editorName, logger, stock);
 			fields["before"] = Process("capture");
 			ExportEditorMetadata(project, engine, editor.platform, snapshot.FullName, logger);
 			Process("import");

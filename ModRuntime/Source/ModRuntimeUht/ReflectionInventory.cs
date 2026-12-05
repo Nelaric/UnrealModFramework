@@ -12,10 +12,16 @@ internal static class ReflectionInventory
 {
 	private sealed record Entry(string cpp, string module, string path, string file, string legacyId);
 
-	internal static object Read(IUhtExportFactory factory) =>
+	internal static object Read(IUhtExportFactory factory, StockSourceLayout? sources) =>
 		factory
 			.Session.Modules.SelectMany(module =>
-				module.Headers.SelectMany(header => Collect(header.Children, module.Module.Name, header.FilePath))
+				module.Headers.SelectMany(header =>
+					Collect(
+						header.Children,
+						module.Module.Name,
+						sources?.MapArgument(header.FilePath) ?? header.FilePath
+					)
+				)
 			)
 			.OrderBy(type => type.path, StringComparer.Ordinal)
 			.ToArray();
