@@ -76,6 +76,8 @@ def execute_game(context, script, executable, env, watch=False, *, automation=No
         "-NoPause",
         "-stdout",
         "-FullStdOutLogOutput",
+        # The pinned Cook stage lists an SDK helper that is absent from the TestSuite Game link.
+        "-DisablePlugins=UnitTestsModSDK",
         f"-ini:Game:[ModLoader]:bPrepareWorldAtStartup=False,[ModLoader]:bLoadAtStartup={watch},[ModLoader]:bWatchForChanges={watch}",
         "-SaveToUserDir",
         f"-ExecCmds=Automation RunTests {path},Automation SoftQuit",
