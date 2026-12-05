@@ -77,6 +77,16 @@ Independent native callbacks use the generated headers and versioned C ABI. Matc
 
 Native registration runs on the Game Thread per World. Shutdown drains callbacks before calling the registered close function. An extension must stop its own work before close returns. The host manages library lifetime.
 
+### Native SDK authoring
+
+MHT produces the public export contract and host bindings. MST prepares the host Hook sources. MDT reads the generated contract and publishes standalone C++20 behavior classes, registration adapters and the matching client for the existing host API tables. A local packaging step reads the author's marked declarations in `Native/`, creates `.generated.h` headers and compiles the registration translation unit with the SDK-managed compiler.
+
+The native SDK allocates one behavior or lifecycle instance per concrete class, Mod and World. An instance has its own identity and state. Every callback frame has a receiver, a context, a borrowed game source view and a continuation if applicable. Nested frames restore the outer frame when they return. The World dispatcher applies the published signature, operation grants, ordering and continuation rules to every registered override.
+
+Mod-local class descriptors bind member pointers to the original C++ fields and methods. Reflected fields have one store. The archive codec traverses declared Mod fields, skips transient values, and writes scalar and UTF-8 string values under stable field names. Strong and weak Mod references have local lifetimes, and cycle collection visits reflected strong links. Game object queries resolve SDK descriptors and policy-approved handles. A separate host lease can keep an approved game object alive until release or World shutdown.
+
+Native SDK libraries export `UMF_RegisterExtensionsV2`. A V2 session delivers load completion after registration and World Ready after the plan is validated and made ready. The host owns the dispatch drain, invokes close and releases session handles and references before closing the image. Libraries using `UMF_RegisterExtensionsV1` use their V1 table and callback layouts. Native SDK objects and descriptors live in the Mod library. The C ABI exchanges only versioned records, opaque identities and bounded buffers.
+
 ## Admit multiplayer peers and restore saves
 
 The game integrates the Game Thread handshake into its connection flow. At login the server checks admitted Mod releases, generated contracts and base release. Before entering gameplay, the client verifies the map and server gameplay plan on the pending connection, then acknowledges its local ready plan. The server gates join on that acknowledgment. Compare exact archive identities by default. Compatible targets with different registries use a publisher-approved common base compatibility digest. An explicit gameplay release mapping can identify equivalent artifacts. The game owns identity, replication, travel, reconnection and additional admission policy.

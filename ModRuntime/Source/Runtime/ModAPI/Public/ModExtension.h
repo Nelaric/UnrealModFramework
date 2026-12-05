@@ -115,6 +115,8 @@ struct FDefinition
 	FName Id;
 	FString Version;
 	FString Signature;
+	FName SourceTypeId;
+	FString SourceTypeSignature;
 	EKind Kind = EKind::Event;
 	EScalar Scalar = EScalar::Float;
 	FPayloadType Payload;
@@ -183,12 +185,12 @@ using FHookDecision = THookDecision<float>;
 template <class T> using TNext = TFunction<TCoreResult<T>(T)>;
 
 /// Typed callbacks stored by a resolved scalar handler.
-template <class T> struct THandlerCalls
+template <class T, class... TContext> struct THandlerCalls
 {
-	TFunction<THookDecision<T>(T)> Hook;
-	TFunction<API::EError(T)> Event;
-	TFunction<TCoreResult<T>(T, const TNext<T>&)> Wrap;
-	TFunction<TCoreResult<T>(T)> Replace;
+	TFunction<THookDecision<T>(TContext..., T)> Hook;
+	TFunction<API::EError(TContext..., T)> Event;
+	TFunction<TCoreResult<T>(TContext..., T, const TNext<T>&)> Wrap;
+	TFunction<TCoreResult<T>(TContext..., T)> Replace;
 };
 
 /// One resolved handler bound to its original owner and exact signature.
@@ -213,6 +215,31 @@ public:
 	/// Installs callbacks matching the contract's generated scalar type.
 	template <class T> void SetCalls(THandlerCalls<T> Calls)
 	{
+		THandlerCalls<T, UObject&> Bound;
+		if (Calls.Hook)
+		{
+			Bound.Hook = [Call = MoveTemp(Calls.Hook)](UObject&, T Value) { return Call(MoveTemp(Value)); };
+		}
+		if (Calls.Event)
+		{
+			Bound.Event = [Call = MoveTemp(Calls.Event)](UObject&, T Value) { return Call(MoveTemp(Value)); };
+		}
+		if (Calls.Wrap)
+		{
+			Bound.Wrap = [Call = MoveTemp(Calls.Wrap)](UObject&, T Value, const TNext<T>& Next)
+			{ return Call(MoveTemp(Value), Next); };
+		}
+		if (Calls.Replace)
+		{
+			Bound.Replace = [Call = MoveTemp(Calls.Replace)](UObject&, T Value) { return Call(MoveTemp(Value)); };
+		}
+		SetSourceCalls(MoveTemp(Bound));
+	}
+
+public:
+	/// Installs callbacks that receive the source of each dispatch.
+	template <class T> void SetSourceCalls(THandlerCalls<T, UObject&> Calls)
+	{
 		Hook = {};
 		Event = {};
 		Scalar = ScalarType<T>();
@@ -220,7 +247,7 @@ public:
 		bHasEvent = static_cast<bool>(Calls.Event);
 		bHasWrap = static_cast<bool>(Calls.Wrap);
 		bHasReplace = static_cast<bool>(Calls.Replace);
-		TypedCalls = MakeShared<THandlerCalls<T>>(MoveTemp(Calls));
+		TypedCalls = MakeShared<THandlerCalls<T, UObject&>>(MoveTemp(Calls));
 	}
 
 public:
@@ -238,9 +265,9 @@ public:
 		return Scalar == Expected;
 	}
 
-	template <class T> const THandlerCalls<T>* GetTypedCalls() const
+	template <class T> const THandlerCalls<T, UObject&>* GetTypedCalls() const
 	{
-		return static_cast<const THandlerCalls<T>*>(TypedCalls.Get());
+		return static_cast<const THandlerCalls<T, UObject&>*>(TypedCalls.Get());
 	}
 
 private:

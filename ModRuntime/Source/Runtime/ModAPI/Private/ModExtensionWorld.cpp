@@ -684,6 +684,13 @@ void FModExtensionWorld::Drain()
 			if (Mod.NativeOwner)
 			{
 				Mod.NativeOwner->ReleaseExtensions(false);
+				if (APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry)
+				{
+					if (auto* Caller = Callers.Find(FObjectKey(Mod.NativeOwner.Get())))
+					{
+						APIRegistry->RevokeCaller(*Caller);
+					}
+				}
 				Instances.Remove(FObjectKey(Mod.NativeOwner.Get()));
 			}
 		}

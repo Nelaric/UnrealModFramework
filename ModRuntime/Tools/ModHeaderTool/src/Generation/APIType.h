@@ -12,6 +12,7 @@ struct APIType
 	{
 		Void,
 		Scalar,
+		StringInput,
 		Object,
 		ObjectInput
 	};

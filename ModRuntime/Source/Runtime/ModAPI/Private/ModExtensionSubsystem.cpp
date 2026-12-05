@@ -8,6 +8,7 @@
 #include "ModAPIHostSubsystem.h"
 #include "ModExtensionWorld.h"
 #include "ModInstance.h"
+#include "ModNativeExtension.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModExtensionHost, Log, All);
@@ -201,6 +202,19 @@ bool UModExtensionSubsystem::Prepare(FWorldPolicy Policy, FString& OutError)
 		return false;
 	}
 	WorldState->Phase = EState::Ready;
+	for (const auto& Mod : WorldState->Mods)
+	{
+		if (Mod.Native && !Mod.Native->Notify(UMF_NativeWorldReady, OutError))
+		{
+			WorldState->Fail(EError::CallbackFailed, OutError, WorldState->bPatchCommitted);
+			return false;
+		}
+		if (WorldState->Phase != EState::Ready)
+		{
+			OutError = TEXT("World closed during native ready notification.");
+			return false;
+		}
+	}
 	UE_LOG(LogModExtensionHost, Display,
 	       TEXT("World extension plan is ready: %d mods, %d channels, %d content IDs, %d patches, %d services."),
 	       WorldState->Mods.Num(), WorldState->Channels.Num(), WorldState->Contents.Num(), WorldState->Applied.Num(),
@@ -216,6 +230,33 @@ bool UModExtensionSubsystem::IsReady() const
 bool UModExtensionSubsystem::MatchesGameplayDigest(const FString& Digest) const
 {
 	return IsReady() && !Digest.IsEmpty() && State->GameplayDigest == Digest;
+}
+
+uint32 UModExtensionSubsystem::ReflectNativeMod(const FString& ModId, const UMF_NativeReflectionRequestV2& Request,
+                                                UMF_NativeReflectionReplyV2& Reply)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	const auto WorldState = State;
+	if (!IsReady() || !WorldState)
+	{
+		return UMF_ExtensionNotReady;
+	}
+	for (const auto& Mod : WorldState->Mods)
+	{
+		if (Mod.Package->ModId == ModId && Mod.Native)
+		{
+			++WorldState->Depth;
+			ON_SCOPE_EXIT
+			{
+				WorldState->FinishDispatch();
+			};
+			return Mod.Native->Reflect(Request, Reply);
+		}
+	}
+	return UMF_ExtensionUnknown;
 }
 
 FString UModExtensionSubsystem::GetGameplayDigest() const

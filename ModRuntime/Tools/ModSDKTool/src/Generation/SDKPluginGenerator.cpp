@@ -140,6 +140,10 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 				{
 					bUsesObjectReference = true;
 				}
+				else if (Parameter.at("kind") == "StringInput")
+				{
+					EngineIncludes.insert("Containers/StringConv.h");
+				}
 			}
 		}
 	}

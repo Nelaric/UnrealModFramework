@@ -199,6 +199,7 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 			}
 			Entry.Id = std::string(Entry.bHook ? "hook/" : "event/") + Guid;
 			Entry.Module = Type.Module;
+			Entry.Owner = Type.Identity.CppName;
 			Entry.BlueprintClass = Type.BlueprintClass;
 			Entry.Name = GenerationFields::Required(Item, "name");
 			Entry.Version = GenerationFields::Required(Item, "version");

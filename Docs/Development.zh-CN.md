@@ -57,6 +57,10 @@ python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Pa
 
 将 Python 入口放在测试模块的 `Common/TestScripts/`、`Editor/TestScripts/` 或 `Game/TestScripts/` 中。`Common` 在两个目标上运行。用例 ID 由模块、分类和相对路径组成。共享 C++ 和 Python 辅助代码放到 TestSuite 的 `Common` 或 `Infrastructure`。断言可观察行为，并按需断言准确的拒绝原因。TestSuite 以外的 Python 单元测试使用 `unittest` 和 `test_*.py`。引入新测试框架需要维护者批准。
 
+### 验证 Native SDK 变更
+
+先构建 TestSuite 宿主，再发布匹配的 SDK。使用该宿主的构建回执执行生成与原生宿主用例。检查 SDK 的 `Native/Include/SDK/Public/`，用 SDK 管理的编译器编译 Mod 源码。执行封包集成验证时，使用匹配发行版重建已过期的 Mod 夹具，在 Game 目标上运行已加载的 Mod。记录独立编译、Editor 和 Game 的结果以及实际验证的 Cook、加载和关闭组合。
+
 ## 运行本地检查
 
 从仓库根目录运行与变更相关的命令。格式检查使用 Python 3.12、clang-format 18.1.8、Ruff 0.11.13 和 .NET SDK 10。`dotnet tool restore` 按仓库清单安装 CSharpier 1.3.0。以下两项公共 API 检查无需编译 UE 即可执行。

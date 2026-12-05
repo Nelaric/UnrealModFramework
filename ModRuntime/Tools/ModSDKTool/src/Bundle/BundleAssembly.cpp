@@ -6,6 +6,7 @@
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Bundle/BundleInventory.h"
 #include "ModSDKTool/src/Editor/PluginSources.h"
+#include "ModSDKTool/src/Generation/NativeSDKWriter.h"
 #include "ModSDKTool/src/Manifest/ContractSchema.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
@@ -54,6 +55,7 @@ void BundleAssembly::CopySDKNativeArtifacts(const SDKRequest& Request, const fs:
 		                     Mod::BuildTool::Path::ResolveGeneratedPath(Bundle / "Native" / "Include",
 		                                                                JsonDocument::Text(Header, "relativePath")));
 	}
+	WriteNativeSDK(Request, Bundle / "Native");
 }
 
 Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::path& Bundle, const std::string& Plugin,

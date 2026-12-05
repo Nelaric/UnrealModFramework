@@ -68,6 +68,13 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 			Arguments += ", " + (bEngineObject ? Arg : "!" + Arg + "Path.IsEmpty()") + " ? " + Arg +
 			             "Utf8.Get() : nullptr, static_cast<std::uint32_t>(" + Arg + "Utf8.Length())";
 		}
+		else if (Kind == "StringInput")
+		{
+			Signature += ", const FString& " + Arg;
+			NativeSignature += ", const char*, std::uint32_t";
+			Prepare << "\tconst FTCHARToUTF8 " << Arg << "Utf8(*" << Arg << ", " << Arg << ".Len());\n";
+			Arguments += ", " + Arg + "Utf8.Get(), static_cast<std::uint32_t>(" + Arg + "Utf8.Length())";
+		}
 		else
 		{
 			const auto Type = JsonDocument::Text(Parameter, "cppType");

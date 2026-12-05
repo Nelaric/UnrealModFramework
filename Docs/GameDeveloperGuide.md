@@ -55,6 +55,12 @@ For Blueprint exports, open **蓝图Mod导出**, create the independent declarat
 3. For multiplayer, wire the handshake into connection admission. Check release and contract identities on login and require the client's ready-plan acknowledgment before Join. For saves, check the release and required Mods before applying World effects, and supply migrations for Mod data and persistent references.
 4. During shutdown, call `Stop` to stop admission and drain callbacks, and clear game-owned references. Reacquire bindings in a new World. To change the package selection, call `EndExtensionSession` after all Worlds have drained. Start a new process to replace a loaded native revision.
 
+For native C++20 authors, export the gameplay methods, Hook stages and Events on the source type. MDT groups those declarations into the corresponding SDK behavior class. For an actor named `AExampleCharacter`, the author includes `ExampleCharacter.h` and derives from `UExampleCharacter`. Game-side export names and signatures determine the behavior methods the author sees. `FString` value and const-reference inputs are passed as bounded UTF-8. Ordinary API grants apply to calls made from Hook and Event overrides.
+
+To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepare`. Give each alias its exact exported World `TypeId` and a permission included in the intended Mod's grants. A weak `Object` enables lookup. A specific `FSoftClassPath` enables class loading, including an approved Blueprint class. Set `bCreate` to authorize plain UObject construction and `bRetain` to authorize strong leases. `bReadOnly` controls whether an alias permits mutation through exported APIs. The registered projection, current World and activation grant are checked on use.
+
+Native SDK lifecycle instances receive `OnModWorldReady` after the World plan and service bindings pass validation. `ReflectNativeMod` is a game-thread entry for inspecting the selected Mod's own objects through the V2 reflection buffer protocol. [Native API reference](API/README.md#native-sdk)
+
 The API reference lists available integration entry points and signatures. [API reference](API/README.md)
 
 ## Build the host

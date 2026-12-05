@@ -176,6 +176,11 @@ public:
 	bool HasServiceType(FName TypeId, const TCHAR* Signature) const;
 	TModResult<FObjectBinding> BindPayload(const FCaller& Caller, UObject& Object, FName TypeId,
 	                                       const TCHAR* Signature);
+	/// Projects a host-approved object into the caller's World view.
+	TModResult<FObjectBinding> BindWorldObject(const FCaller& Caller, UObject& Object, FName TypeId,
+	                                           const TCHAR* Signature, bool bReadOnly, bool bWorldOwned = false);
+	/// Returns the registered World projection class to host code.
+	UClass* FindWorldType(FName TypeId, FString& OutSignature) const;
 	TModResult<FObjectBinding> BindService(FName Service, FName TypeId, const TCHAR* Signature, const FCaller& Caller);
 
 private:

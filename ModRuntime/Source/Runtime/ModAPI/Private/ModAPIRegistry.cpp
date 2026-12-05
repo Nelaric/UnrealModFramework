@@ -79,6 +79,7 @@ struct FBindingState
 	TWeakObjectPtr<UObject> Object;
 	bool bReadOnly = false;
 	bool bBorrowed = false;
+	bool bWorldOwned = false;
 	TWeakPtr<const uint8> BorrowLifetime;
 };
 
@@ -203,7 +204,9 @@ EError CheckBinding(const TSharedPtr<FBindingState>& Binding)
 	{
 		return EError::ObjectUnavailable;
 	}
-	return CheckObject(Binding->Object.Get(), Binding->Scope, Binding->Type->Descriptor.bAllowWorldless,
+	const bool bWorldOuter = Binding->bWorldOwned && Binding->Scope->Kind == EScope::World &&
+	                         Binding->Object->GetOuter() == Binding->Scope->World.Get();
+	return CheckObject(Binding->Object.Get(), Binding->Scope, Binding->Type->Descriptor.bAllowWorldless || bWorldOuter,
 	                   Binding->Provider && Binding->Provider->bAllowBeforeBeginPlay &&
 	                       Binding->Provider->Object == Binding->Object && !Binding->Scope->World->HasBegunPlay());
 }
@@ -716,6 +719,12 @@ TModResult<FObjectBinding> FRegistry::BindProvider(FName Service, FName TypeId, 
 TModResult<FObjectBinding> FRegistry::BindPayload(const FCaller& Caller, UObject& Object, FName TypeId,
                                                   const TCHAR* Signature)
 {
+	return BindWorldObject(Caller, Object, TypeId, Signature, true);
+}
+
+TModResult<FObjectBinding> FRegistry::BindWorldObject(const FCaller& Caller, UObject& Object, FName TypeId,
+                                                      const TCHAR* Signature, bool bReadOnly, bool bWorldOwned)
+{
 	using FResult = TModResult<FObjectBinding>;
 	if (!IsInGameThread())
 	{
@@ -730,14 +739,41 @@ TModResult<FObjectBinding> FRegistry::BindPayload(const FCaller& Caller, UObject
 	{
 		return FResult::Failure(EError::SignatureMismatch);
 	}
+	const auto& Blueprint = (*Type)->Descriptor.BlueprintClass;
+	if (!Blueprint.IsNull())
+	{
+		const auto* Class = Blueprint.ResolveClass();
+		if (!Class || !Object.IsA(Class))
+		{
+			return FResult::Failure(EError::ObjectUnavailable);
+		}
+	}
 	FObjectBinding Binding;
 	Binding.State = MakeBinding(State, Caller.State, Caller.State->Scope, *Type, &Object);
-	Binding.State->bReadOnly = true;
+	Binding.State->bReadOnly = bReadOnly;
+	Binding.State->bWorldOwned = bWorldOwned;
 	if (const EError Error = CheckBinding(Binding.State); Error != EError::None)
 	{
 		return FResult::Failure(Error);
 	}
 	return FResult::Success(MoveTemp(Binding));
+}
+
+UClass* FRegistry::FindWorldType(FName TypeId, FString& OutSignature) const
+{
+	OutSignature.Reset();
+	if (!IsInGameThread() || !State || !State->bActive)
+	{
+		return nullptr;
+	}
+	const auto* Type = State->Types.Find(TypeId);
+	if (!Type || !(*Type)->bActive || (*Type)->Descriptor.Scope != EScope::World)
+	{
+		return nullptr;
+	}
+	OutSignature = (*Type)->Descriptor.Signature;
+	const auto& Descriptor = (*Type)->Descriptor;
+	return Descriptor.Class ? Descriptor.Class : Descriptor.BlueprintClass.ResolveClass();
 }
 
 TModResult<FObjectBinding> FObjectBinding::Borrow(TWeakPtr<const uint8> Lifetime) const
@@ -979,6 +1015,12 @@ TModResult<FObjectBinding> FNativeAccess::ResolveAnyObject(uint64 Context, uint6
 	return FResult::Success(*Binding);
 }
 
+bool FNativeAccess::OwnsContext(uint64 Context, const FCaller& Caller)
+{
+	const auto* Entry = IsInGameThread() ? FindNativeContext(Context) : nullptr;
+	return Entry && Entry->Caller == Caller.State;
+}
+
 bool FNativeAccess::ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath)
 {
 	OutPath.Reset();
@@ -1137,6 +1179,7 @@ TModResult<uint64> FNativeAccess::Publish(uint64 Context, FObjectBinding Binding
 		}
 		else if (Existing->Object == Binding.State->Object && Existing->Type == Binding.State->Type &&
 		         Existing->bBorrowed == Binding.State->bBorrowed &&
+		         Existing->bWorldOwned == Binding.State->bWorldOwned &&
 		         (!Existing->bBorrowed || Existing->BorrowLifetime.Pin() == Binding.State->BorrowLifetime.Pin()) &&
 		         Existing->Scope == Binding.State->Scope && Existing->Provider == Binding.State->Provider &&
 		         Existing->bReadOnly == Binding.State->bReadOnly)

@@ -2,6 +2,9 @@
 #include "ModNativeExtension.h"
 
 #include "Containers/StringConv.h"
+#include "Components/ActorComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModExtensionSubsystem.h"
@@ -57,6 +60,23 @@ bool ReadString(const char* Value, int32 Limit, FString& Out)
 		Out.AppendChar(static_cast<TCHAR>(Ch));
 	}
 	return false;
+}
+
+bool ReadIdentifier(UMF_NativeString Value, FString& Out)
+{
+	if (!Value.Data || !Value.Size || Value.Size > 128)
+	{
+		return false;
+	}
+	for (const char Ch : TArrayView<const char>(Value.Data, static_cast<int32>(Value.Size)))
+	{
+		if (Ch < 33 || Ch > 126)
+		{
+			return false;
+		}
+		Out.AppendChar(static_cast<TCHAR>(Ch));
+	}
+	return true;
 }
 
 struct FWireField
@@ -137,8 +157,12 @@ template <class T> bool ReadScalar(const uint8* In, T& Value)
 struct FNativeExtension::FCallback
 {
 	UMF_ExtensionCallbackV1 Function = nullptr;
+	UMF_ExtensionCallbackV2 SDKFunction = nullptr;
 	uint64 User = 0;
+	uint64 Session = 0;
 	FPayloadType Type;
+	FName SourceTypeId;
+	FString SourceTypeSignature;
 	TWeakPtr<FModExtensionWorld> World;
 	FObjectKey OwnerKey;
 	TWeakObjectPtr<UScriptStruct> Struct;
@@ -302,7 +326,8 @@ struct FNativeExtension::FCallback
 	}
 
 	template <class T>
-	EError Invoke(const T& Value, UMF_ExtensionReplyV1& Reply, T& Output, const TNext<T>* NextCall = nullptr) const
+	EError Invoke(UObject& Source, const T& Value, UMF_ExtensionReplyV1& Reply, T& Output,
+	              const TNext<T>* NextCall = nullptr) const
 	{
 		TArray<uint64, TInlineAllocator<128>> InputStorage, OutputStorage;
 		const int32 Words = static_cast<int32>((uint64(Size) + sizeof(uint64) - 1) / sizeof(uint64));
@@ -312,25 +337,7 @@ struct FNativeExtension::FCallback
 		auto* OutputBytes = reinterpret_cast<uint8*>(OutputStorage.GetData());
 		TSharedRef<const uint8> Lifetime = MakeShared<uint8>(0);
 		uint64 ObjectContext = 0;
-		if constexpr (std::is_same_v<T, FPayload>)
-		{
-			if (Type.IsObject())
-			{
-				const auto State = World.Pin();
-				const auto* Caller = State ? State->Callers.Find(OwnerKey) : nullptr;
-				if (!Caller || !State->APIHostOwner.IsValid() ||
-				    State->APIHostOwner->GetRegistry() != State->APIRegistry || !State->APIRegistry)
-				{
-					return EError::BindingExpired;
-				}
-				const auto Open = FNativeAccess::Open(*State->APIRegistry, *Caller, false);
-				if (!Open.IsSuccess())
-				{
-					return Open.GetError();
-				}
-				ObjectContext = Open.GetValue().Context;
-			}
-		}
+		uint64 SourceObject = 0;
 		const uint64 NextToken = NextCall ? NewToken() : 0;
 		ON_SCOPE_EXIT
 		{
@@ -343,6 +350,42 @@ struct FNativeExtension::FCallback
 				FNativeAccess::Close(ObjectContext);
 			}
 		};
+		if (Type.IsObject() || !SourceTypeId.IsNone())
+		{
+			const auto State = World.Pin();
+			const auto* Caller = State ? State->Callers.Find(OwnerKey) : nullptr;
+			if (!Caller || !State->APIHostOwner.IsValid() || !State->APIRegistry ||
+			    State->APIHostOwner->GetRegistry() != State->APIRegistry)
+			{
+				return EError::BindingExpired;
+			}
+			const auto Open = FNativeAccess::Open(*State->APIRegistry, *Caller, false);
+			if (!Open.IsSuccess())
+			{
+				return Open.GetError();
+			}
+			ObjectContext = Open.GetValue().Context;
+			if (!SourceTypeId.IsNone())
+			{
+				auto View =
+				    State->APIRegistry->BindWorldObject(*Caller, Source, SourceTypeId, *SourceTypeSignature, false);
+				if (!View.IsSuccess())
+				{
+					return View.GetError();
+				}
+				auto Borrow = View.GetValue().Borrow(Lifetime);
+				if (!Borrow.IsSuccess())
+				{
+					return Borrow.GetError();
+				}
+				auto Published = FNativeAccess::Publish(ObjectContext, MoveTemp(Borrow.GetValue()));
+				if (!Published.IsSuccess())
+				{
+					return Published.GetError();
+				}
+				SourceObject = Published.GetValue();
+			}
+		}
 		if (!Pack(Value, ObjectContext, Lifetime, Input) || (NextCall && !NextToken))
 		{
 			return EError::InvalidArgument;
@@ -368,14 +411,23 @@ struct FNativeExtension::FCallback
 				                                            : Status(EError::ObjectUnavailable);
 			                                 }));
 		}
-		const UMF_ExtensionCallV1 Call{sizeof(UMF_ExtensionCallV1), Size, ObjectContext, NextToken, Input};
 		Reply = {sizeof(UMF_ExtensionReplyV1), UMF_ExtensionContinue, 0, 0, Size, OutputBytes};
 		uint32 Code = UMF_ExtensionCallbackFailed;
 #if !PLATFORM_EXCEPTIONS_DISABLED
 		try
 		{
 #endif
-			Code = Function(User, &Call, &Reply);
+			if (SDKFunction)
+			{
+				const UMF_ExtensionCallV2 Call{
+				    sizeof(UMF_ExtensionCallV2), Size, Session, ObjectContext, SourceObject, NextToken, Input};
+				Code = SDKFunction(User, &Call, &Reply);
+			}
+			else
+			{
+				const UMF_ExtensionCallV1 Call{sizeof(UMF_ExtensionCallV1), Size, ObjectContext, NextToken, Input};
+				Code = Function(User, &Call, &Reply);
+			}
 #if !PLATFORM_EXCEPTIONS_DISABLED
 		}
 		catch (...)
@@ -410,34 +462,60 @@ bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, UModNat
 {
 	static const UMF_ExtensionHostV1 Host{
 	    sizeof(UMF_ExtensionHostV1), UMF_EXTENSION_ABI_VERSION, &Register, &Unregister, &Next, &FindHostQuery};
-	const UMF_ExtensionEntryV1 Entry = Library.Open(Package, Error);
-	if (!Entry)
+	static const UMF_ExtensionHostV2 SDKHost{sizeof(UMF_ExtensionHostV2),
+	                                         UMF_NATIVE_SDK_ABI_VERSION,
+	                                         &RegisterSDK,
+	                                         &Unregister,
+	                                         &Next,
+	                                         &FindHostQuery,
+	                                         &Log,
+	                                         &ResolveObject,
+	                                         &Reference,
+	                                         &ObjectPath};
+	const auto Entries = Library.Open(Package, Error);
+	if (!Entries.V1 && !Entries.V2)
 	{
 		return false;
 	}
 	SessionId = NewToken();
 	if (!SessionId)
 	{
-		Error = Package.ModId + TEXT(": could not open UMF_RegisterExtensionsV1.");
+		Error = Package.ModId + TEXT(": could not allocate a native extension session.");
 		return false;
 	}
 	World = State;
 	Owner = &Instance;
+	ABIVersion = Entries.V2 ? UMF_NATIVE_SDK_ABI_VERSION : UMF_EXTENSION_ABI_VERSION;
 	Sessions.Add(SessionId, AsShared());
 	UMF_ExtensionSessionV1 Prepared{sizeof(UMF_ExtensionSessionV1), 0, 0, nullptr};
+	UMF_ExtensionSessionV2 SDK{
+	    sizeof(UMF_ExtensionSessionV2), UMF_NATIVE_SDK_ABI_VERSION, 0, nullptr, nullptr, nullptr};
 	uint32 Result = UMF_ExtensionCallbackFailed;
 #if !PLATFORM_EXCEPTIONS_DISABLED
 	try
 	{
 #endif
-		Result = Entry(&Host, SessionId, &Prepared);
+		Result = Entries.V2 ? Entries.V2(&SDKHost, SessionId, &SDK) : Entries.V1(&Host, SessionId, &Prepared);
 #if !PLATFORM_EXCEPTIONS_DISABLED
 	}
 	catch (...)
 	{
 	}
 #endif
-	if (Prepared.StructSize == sizeof(Prepared) && Prepared.Reserved == 0)
+	if (Entries.V2)
+	{
+		if (SDK.StructSize == sizeof(SDK) && SDK.Version == UMF_NATIVE_SDK_ABI_VERSION)
+		{
+			Shutdown = {sizeof(Shutdown), 0, SDK.User, SDK.Close};
+			Lifecycle = SDK.Notify;
+			Reflection = SDK.Reflect;
+		}
+		else
+		{
+			Result = UMF_ExtensionSignature;
+		}
+	}
+	else if (Prepared.StructSize == sizeof(Prepared) && Prepared.Reserved == 0)
 	{
 		Shutdown = Prepared;
 	}
@@ -455,7 +533,81 @@ bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, UModNat
 		Error = FString::Printf(TEXT("%s: native extension registration failed (%u)."), *Package.ModId, Result);
 		return false;
 	}
+	return Notify(UMF_NativeLoadCompleted, Error);
+}
+
+bool FNativeExtension::Notify(UMF_NativeLifecycle Phase, FString& Error)
+{
+	if (!Lifecycle)
+	{
+		return true;
+	}
+	uint32 Result = UMF_ExtensionCallbackFailed;
+#if !PLATFORM_EXCEPTIONS_DISABLED
+	try
+	{
+#endif
+		Result = Lifecycle(Shutdown.User, Phase);
+#if !PLATFORM_EXCEPTIONS_DISABLED
+	}
+	catch (...)
+	{
+	}
+#endif
+	if (Result != UMF_ExtensionOk)
+	{
+		const auto* Instance = Owner.Get();
+		Error =
+		    FString::Printf(TEXT("%s: native lifecycle phase %u failed (%u)."),
+		                    Instance ? *Instance->GetModId() : TEXT("Unknown Mod"), static_cast<uint32>(Phase), Result);
+		return false;
+	}
 	return true;
+}
+
+uint32 FNativeExtension::Reflect(const UMF_NativeReflectionRequestV2& Request, UMF_NativeReflectionReplyV2& Reply) const
+{
+	constexpr uint32 Limit = 1024 * 1024;
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	if (!Reflection || ABIVersion != UMF_NATIVE_SDK_ABI_VERSION || !SessionId || !Owner.IsValid())
+	{
+		return UMF_ExtensionUnavailable;
+	}
+	if (Request.StructSize != sizeof(Request) || Reply.StructSize != sizeof(Reply) || Reply.Reserved ||
+	    Request.Operation > UMF_NativeRestoreObject || Request.Name.Size > 128 ||
+	    (Request.Name.Size && !Request.Name.Data) || Request.DataSize > Limit || (Request.DataSize && !Request.Data) ||
+	    Reply.Capacity > Limit || (Reply.Capacity && !Reply.Data))
+	{
+		return UMF_ExtensionInvalid;
+	}
+	auto Response = Reply;
+	Response.Size = 0;
+	Reply.Size = 0;
+	uint32 Result = UMF_ExtensionCallbackFailed;
+#if !PLATFORM_EXCEPTIONS_DISABLED
+	try
+	{
+#endif
+		Result = Reflection(Shutdown.User, &Request, &Response);
+#if !PLATFORM_EXCEPTIONS_DISABLED
+	}
+	catch (...)
+	{
+	}
+#endif
+	if (Response.StructSize != sizeof(Response) || Response.Data != Reply.Data || Response.Capacity != Reply.Capacity ||
+	    Response.Size > Reply.Capacity || Response.Reserved)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	if (Result == UMF_ExtensionOk)
+	{
+		Reply.Size = Response.Size;
+	}
+	return Result <= UMF_ExtensionCallbackFailed ? Result : UMF_ExtensionCallbackFailed;
 }
 
 void FNativeExtension::Close()
@@ -464,16 +616,18 @@ void FNativeExtension::Close()
 	{
 		return;
 	}
-	Sessions.Remove(SessionId);
-	SessionId = 0;
 	Tokens.Reset();
-	if (Shutdown.Close)
+	const UMF_ExtensionSessionV1 Closing = Shutdown;
+	Shutdown = {};
+	Lifecycle = nullptr;
+	Reflection = nullptr;
+	if (Closing.Close)
 	{
 #if !PLATFORM_EXCEPTIONS_DISABLED
 		try
 		{
 #endif
-			Shutdown.Close(Shutdown.User);
+			Closing.Close(Closing.User);
 #if !PLATFORM_EXCEPTIONS_DISABLED
 		}
 		catch (...)
@@ -481,12 +635,22 @@ void FNativeExtension::Close()
 			UE_LOG(LogTemp, Error, TEXT("Native extension shutdown raised an exception."));
 		}
 #endif
-		Shutdown = {};
 	}
+	Sessions.Remove(SessionId);
+	SessionId = 0;
+	ABIVersion = 0;
+	if (PersistentContext.Context)
+	{
+		FNativeAccess::Close(PersistentContext.Context);
+		PersistentContext = {};
+	}
+	ObjectLeases.Reset();
+	RetainableObjects.Reset();
 	Library.Close();
 }
 
-uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token)
+uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token,
+                             const UMF_ExtensionRegistrationV2* SDK)
 {
 	const auto State = World.Pin();
 	auto* Instance = Owner.Get();
@@ -498,8 +662,9 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 	}
 	FString Id, Signature, Key;
 	if (Registration.StructSize != sizeof(Registration) || Registration.Stage > UMF_ExtensionOn ||
-	    Registration.Operations > 31 || !Registration.Callback || !ReadString(Registration.Id, 128, Id) ||
-	    !ReadString(Registration.Signature, 64, Signature) || !ReadString(Registration.Key, 96, Key))
+	    Registration.Operations > 31 || !(SDK ? SDK->Callback != nullptr : Registration.Callback != nullptr) ||
+	    !ReadString(Registration.Id, 128, Id) || !ReadString(Registration.Signature, 64, Signature) ||
+	    !ReadString(Registration.Key, 96, Key))
 	{
 		return UMF_ExtensionInvalid;
 	}
@@ -524,12 +689,59 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 	Handler.Stage = static_cast<EStage>(Registration.Stage);
 	Handler.Operations = static_cast<EOperation>(Registration.Operations);
 	Handler.Order.Priority = Registration.Priority;
+	if (SDK)
+	{
+		const auto CopyOrder = [](const char* const* Names, uint32 Count, TArray<FString>& Out)
+		{
+			if (Count > 32 || (Count && !Names))
+			{
+				return false;
+			}
+			for (uint32 Index = 0; Index < Count; ++Index)
+			{
+				FString Name;
+				if (!ReadString(Names[Index], 96, Name))
+				{
+					return false;
+				}
+				Out.Add(MoveTemp(Name));
+			}
+			return true;
+		};
+		if (!CopyOrder(SDK->Before, SDK->BeforeCount, Handler.Order.Before) ||
+		    !CopyOrder(SDK->After, SDK->AfterCount, Handler.Order.After))
+		{
+			return UMF_ExtensionInvalid;
+		}
+	}
 	const auto Callback = MakeShared<FCallback>();
 	Callback->Function = Registration.Callback;
 	Callback->User = Registration.User;
+	Callback->Session = SessionId;
 	Callback->World = State;
 	Callback->OwnerKey = FObjectKey(Instance);
 	Callback->Type = Definition.Payload;
+	if (SDK)
+	{
+		Callback->SDKFunction = SDK->Callback;
+		Callback->SourceTypeId = Definition.SourceTypeId;
+		Callback->SourceTypeSignature = Definition.SourceTypeSignature;
+		if (!Callback->SourceTypeId.IsNone() && !State->Callers.Contains(Callback->OwnerKey))
+		{
+			if (!State->APIRegistry || !State->APIHostOwner.IsValid() ||
+			    State->APIHostOwner->GetRegistry() != State->APIRegistry)
+			{
+				return UMF_ExtensionUnavailable;
+			}
+			auto Caller =
+			    State->APIRegistry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Instance->GetModId()));
+			if (!Caller.IsSuccess())
+			{
+				return Status(Caller.GetError());
+			}
+			State->Callers.Add(Callback->OwnerKey, MoveTemp(Caller.GetValue()));
+		}
+	}
 	if (Definition.Payload.IsStruct())
 	{
 		auto* Type = Cast<UScriptStruct>(Definition.Payload.Struct.ResolveObject());
@@ -553,14 +765,14 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 		{
 			Callback->Size = Definition.Payload.NativeCallSize;
 		}
-		THandlerCalls<T> Calls;
+		THandlerCalls<T, UObject&> Calls;
 		if (Handler.Stage == EStage::Event)
 		{
-			Calls.Event = [Callback](T Value)
+			Calls.Event = [Callback](UObject& Source, T Value)
 			{
 				UMF_ExtensionReplyV1 Reply{};
 				T Unused{};
-				const auto Error = Callback->Invoke(Value, Reply, Unused);
+				const auto Error = Callback->Invoke(Source, Value, Reply, Unused);
 				return Error == EError::None && (Reply.Action != UMF_ExtensionContinue || Reply.Committed)
 				           ? EError::InvalidArgument
 				           : Error;
@@ -568,11 +780,11 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 		}
 		else if (Handler.Operations == EOperation::Wrap || Handler.Operations == EOperation::Replace)
 		{
-			const auto Invoke = [Callback](T Value, const TNext<T>* NextCall)
+			const auto Invoke = [Callback](UObject& Source, T Value, const TNext<T>* NextCall)
 			{
 				UMF_ExtensionReplyV1 Reply{};
 				T Output{};
-				auto Error = Callback->Invoke(Value, Reply, Output, NextCall);
+				auto Error = Callback->Invoke(Source, Value, Reply, Output, NextCall);
 				if (Error == EError::None && Reply.Action != UMF_ExtensionWrite)
 				{
 					Error = EError::InvalidArgument;
@@ -581,21 +793,22 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 			};
 			if (Handler.Operations == EOperation::Wrap)
 			{
-				Calls.Wrap = [Invoke](T Value, const TNext<T>& NextCall) { return Invoke(MoveTemp(Value), &NextCall); };
+				Calls.Wrap = [Invoke](UObject& Source, T Value, const TNext<T>& NextCall)
+				{ return Invoke(Source, MoveTemp(Value), &NextCall); };
 			}
 			else
 			{
-				Calls.Replace = [Invoke](T Value) { return Invoke(MoveTemp(Value), nullptr); };
+				Calls.Replace = [Invoke](UObject& Source, T Value) { return Invoke(Source, MoveTemp(Value), nullptr); };
 			}
 		}
 		else
 		{
-			Calls.Hook = [Callback](T Value)
+			Calls.Hook = [Callback](UObject& Source, T Value)
 			{
 				UMF_ExtensionReplyV1 Reply{};
 				T Output{};
 				THookDecision<T> Decision;
-				Decision.Error = Callback->Invoke(Value, Reply, Output);
+				Decision.Error = Callback->Invoke(Source, Value, Reply, Output);
 				if (Decision.Error == EError::None && Reply.Committed)
 				{
 					Decision.Error = EError::InvalidArgument;
@@ -608,7 +821,7 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 				return Decision;
 			};
 		}
-		Handler.SetCalls<T>(MoveTemp(Calls));
+		Handler.SetSourceCalls<T>(MoveTemp(Calls));
 	};
 	switch (Definition.Scalar)
 	{
@@ -693,6 +906,33 @@ uint32_t UMF_EXTENSION_CALL FNativeExtension::Unregister(uint64_t Session, uint6
 	return State ? State->Remove(Token) : UMF_ExtensionExpired;
 }
 
+uint32_t UMF_EXTENSION_CALL FNativeExtension::RegisterSDK(uint64_t Session,
+                                                          const UMF_ExtensionRegistrationV2* Registration,
+                                                          uint64_t* Token)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	if (!Registration || Registration->StructSize != sizeof(*Registration) || !Token)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	*Token = 0;
+	const auto State = Sessions.FindRef(Session).Pin();
+	if (!State || State->ABIVersion != UMF_NATIVE_SDK_ABI_VERSION)
+	{
+		return UMF_ExtensionExpired;
+	}
+	const UMF_ExtensionRegistrationV1 Common{sizeof(Common),         Registration->Stage, Registration->Operations,
+	                                         Registration->Priority, Registration->Id,    Registration->Signature,
+	                                         Registration->Key,      Registration->User,  nullptr};
+	uint64 Subscription = 0;
+	const uint32 Result = State->Add(Common, Subscription, Registration);
+	*Token = Subscription;
+	return Result;
+}
+
 uint32_t UMF_EXTENSION_CALL FNativeExtension::Next(uint64_t Token, const void* Input, uint32_t Size, void* Output,
                                                    uint32_t* Committed)
 {
@@ -719,5 +959,268 @@ void* UMF_EXTENSION_CALL FNativeExtension::FindHostQuery(const char* Module, con
 	return IsInGameThread() && ReadString(Module, 128, ModuleName) && ReadString(Symbol, 256, SymbolName)
 	           ? FNativeAccess::FindHostQuery(*ModuleName, *SymbolName)
 	           : nullptr;
+}
+
+uint32_t UMF_EXTENSION_CALL FNativeExtension::Log(uint64_t Session, UMF_NativeString Message)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	const auto State = Sessions.FindRef(Session).Pin();
+	const auto* Instance = State ? State->Owner.Get() : nullptr;
+	if (!Instance)
+	{
+		return UMF_ExtensionExpired;
+	}
+	if (!Message.Data || Message.Size > 4096)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	const FUTF8ToTCHAR Text(Message.Data, static_cast<int32>(Message.Size));
+	UE_LOG(LogTemp, Log, TEXT("[%s] %.*s"), *Instance->GetModId(), Text.Length(), Text.Get());
+	return UMF_ExtensionOk;
+}
+
+bool FNativeExtension::OwnsContext(uint64 Context) const
+{
+	const auto State = World.Pin();
+	const auto* Instance = Owner.Get();
+	const auto* Caller = State && Instance ? State->Callers.Find(FObjectKey(Instance)) : nullptr;
+	return Caller && FNativeAccess::OwnsContext(Context, *Caller);
+}
+
+uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName Type, UMF_NativeObjectHandle& Out)
+{
+	const auto State = World.Pin();
+	const auto* Instance = Owner.Get();
+	auto* Current = State ? State->World.Get() : nullptr;
+	if (!Instance || !Current || State->Phase != FModExtensionWorld::EState::Ready || Current->bIsTearingDown ||
+	    !State->APIRegistry || !State->APIHostOwner.IsValid() ||
+	    State->APIHostOwner->GetRegistry() != State->APIRegistry)
+	{
+		return UMF_ExtensionNotReady;
+	}
+	const auto* Entry = State->Policy.NativeObjects.Find(Alias);
+	if (!Entry || Entry->TypeId != Type || Entry->Permission.IsNone() ||
+	    !State->HasGrant(Instance->GetModId(), Entry->Permission))
+	{
+		return UMF_ExtensionDenied;
+	}
+	const FNativeObjectRule Rule = *Entry;
+	FString Signature;
+	State->APIRegistry->FindWorldType(Type, Signature);
+	if (Signature.IsEmpty())
+	{
+		return UMF_ExtensionUnknown;
+	}
+	++State->Depth;
+	ON_SCOPE_EXIT
+	{
+		State->FinishDispatch();
+	};
+	UObject* Object = Rule.Object.Get();
+	if (Operation != UMF_NativeFindObject)
+	{
+		if (Rule.Class.IsNull() || (Operation == UMF_NativeCreateObject && !Rule.bCreate))
+		{
+			return UMF_ExtensionDenied;
+		}
+		UClass* Class = Rule.Class.TryLoadClass<UObject>();
+		if (State->Phase != FModExtensionWorld::EState::Ready || !State->APIHostOwner.IsValid() ||
+		    State->APIHostOwner->GetRegistry() != State->APIRegistry)
+		{
+			return UMF_ExtensionExpired;
+		}
+		const UClass* ViewClass = State->APIRegistry->FindWorldType(Type, Signature);
+		if (!IsValid(Class) || !ViewClass || !Class->IsChildOf(ViewClass) ||
+		    !Class->GetPathName().Equals(Rule.Class.ToString(), ESearchCase::CaseSensitive))
+		{
+			return UMF_ExtensionUnavailable;
+		}
+		if (Operation == UMF_NativeLoadClass)
+		{
+			return UMF_ExtensionOk;
+		}
+		if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+		    Class->IsChildOf(AActor::StaticClass()) || Class->IsChildOf(UActorComponent::StaticClass()))
+		{
+			return UMF_ExtensionDenied;
+		}
+		Object = NewObject<UObject>(Current, Class, NAME_None, RF_Transient);
+	}
+	if (!IsValid(Object) || State->Phase != FModExtensionWorld::EState::Ready || !State->APIHostOwner.IsValid() ||
+	    State->APIHostOwner->GetRegistry() != State->APIRegistry)
+	{
+		return UMF_ExtensionUnavailable;
+	}
+	const FObjectKey Key(Instance);
+	if (!State->Callers.Contains(Key))
+	{
+		auto Added =
+		    State->APIRegistry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Instance->GetModId()));
+		if (!Added.IsSuccess())
+		{
+			return Status(Added.GetError());
+		}
+		State->Callers.Add(Key, MoveTemp(Added.GetValue()));
+	}
+	const auto& Caller = State->Callers.FindChecked(Key);
+	if (!PersistentContext.Context)
+	{
+		const auto Open = FNativeAccess::Open(*State->APIRegistry, Caller, false);
+		if (!Open.IsSuccess())
+		{
+			return Status(Open.GetError());
+		}
+		PersistentContext = Open.GetValue();
+	}
+	auto View = State->APIRegistry->BindWorldObject(Caller, *Object, Type, *Signature, Rule.bReadOnly,
+	                                                Operation == UMF_NativeCreateObject);
+	if (!View.IsSuccess())
+	{
+		return Status(View.GetError());
+	}
+	auto Published = FNativeAccess::Publish(PersistentContext.Context, MoveTemp(View.GetValue()));
+	if (!Published.IsSuccess())
+	{
+		return Status(Published.GetError());
+	}
+	const auto Token = Published.GetValue();
+	if (Rule.bRetain)
+	{
+		RetainableObjects.Add(Token);
+	}
+	Out = {PersistentContext.Context, Token};
+	return UMF_ExtensionOk;
+}
+
+uint32 FNativeExtension::ManageReference(uint32 Operation, UMF_NativeObjectHandle Handle)
+{
+	if (Operation == UMF_NativeReleaseReference)
+	{
+		auto* Lease = Handle.Context == PersistentContext.Context ? ObjectLeases.Find(Handle.Object) : nullptr;
+		if (!Lease)
+		{
+			return UMF_ExtensionExpired;
+		}
+		if (--Lease->Count == 0)
+		{
+			ObjectLeases.Remove(Handle.Object);
+		}
+		return UMF_ExtensionOk;
+	}
+	const auto State = World.Pin();
+	if (!State || State->Phase != FModExtensionWorld::EState::Ready || !OwnsContext(Handle.Context))
+	{
+		return UMF_ExtensionExpired;
+	}
+	const auto Binding = FNativeAccess::ResolveAnyObject(Handle.Context, Handle.Object);
+	if (!Binding.IsSuccess())
+	{
+		return Status(Binding.GetError());
+	}
+	if (Operation == UMF_NativeValidateReference)
+	{
+		return UMF_ExtensionOk;
+	}
+	if (Handle.Context != PersistentContext.Context || !RetainableObjects.Contains(Handle.Object))
+	{
+		return UMF_ExtensionDenied;
+	}
+	const auto Object = FNativeAccess::ReadPayloadObject(Binding.GetValue());
+	if (!Object.IsSuccess())
+	{
+		return Status(Object.GetError());
+	}
+	if (auto* Lease = ObjectLeases.Find(Handle.Object))
+	{
+		if (Lease->Count == MAX_uint32)
+		{
+			return UMF_ExtensionConflict;
+		}
+		++Lease->Count;
+	}
+	else
+	{
+		if (ObjectLeases.Num() >= 256)
+		{
+			return UMF_ExtensionConflict;
+		}
+		ObjectLeases.Add(Handle.Object, {TStrongObjectPtr<UObject>(const_cast<UObject*>(Object.GetValue())), 1});
+	}
+	return UMF_ExtensionOk;
+}
+
+uint32_t UMF_EXTENSION_CALL FNativeExtension::ResolveObject(uint64_t Session, uint32_t Operation,
+                                                            UMF_NativeString Alias, UMF_NativeString Type,
+                                                            UMF_NativeObjectHandle* Out)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	FString AliasText, TypeText;
+	if (!Out || Operation > UMF_NativeCreateObject || !ReadIdentifier(Alias, AliasText) ||
+	    !ReadIdentifier(Type, TypeText))
+	{
+		return UMF_ExtensionInvalid;
+	}
+	*Out = {};
+	const auto Extension = Sessions.FindRef(Session).Pin();
+	return Extension && Extension->ABIVersion == UMF_NATIVE_SDK_ABI_VERSION
+	           ? Extension->ResolveObjectAlias(Operation, FName(AliasText), FName(TypeText), *Out)
+	           : UMF_ExtensionExpired;
+}
+
+uint32_t UMF_EXTENSION_CALL FNativeExtension::Reference(uint64_t Session, uint32_t Operation,
+                                                        UMF_NativeObjectHandle Object)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	if (Operation > UMF_NativeReleaseReference || !Object.Context || !Object.Object)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	const auto Extension = Sessions.FindRef(Session).Pin();
+	return Extension && Extension->ABIVersion == UMF_NATIVE_SDK_ABI_VERSION
+	           ? Extension->ManageReference(Operation, Object)
+	           : UMF_ExtensionExpired;
+}
+
+uint32_t UMF_EXTENSION_CALL FNativeExtension::ObjectPath(uint64_t Session, UMF_NativeObjectHandle Object,
+                                                         uint32_t Writable, char* Buffer, uint32_t Capacity,
+                                                         uint32_t* OutSize)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	if (Writable > 1 || !Buffer || !OutSize || Capacity > 4096)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	*OutSize = 0;
+	const auto Extension = Sessions.FindRef(Session).Pin();
+	if (!Extension || Extension->ABIVersion != UMF_NATIVE_SDK_ABI_VERSION || !Extension->OwnsContext(Object.Context))
+	{
+		return UMF_ExtensionExpired;
+	}
+	FString Path;
+	if (!FNativeAccess::ReadSDKObjectPath(Object.Context, Object.Object, Writable != 0, Path))
+	{
+		return UMF_ExtensionUnavailable;
+	}
+	const FTCHARToUTF8 Bytes(*Path, Path.Len());
+	const auto Size = static_cast<uint32>(Bytes.Length());
+	if (Size > Capacity)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	FMemory::Memcpy(Buffer, Bytes.Get(), Size);
+	*OutSize = Size;
+	return UMF_ExtensionOk;
 }
 } // namespace Mod::Extension

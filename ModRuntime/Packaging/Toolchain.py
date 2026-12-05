@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+from NativeReflection import generate
 from Submit import hash_file, read_json, require
 
 WINDOWS = os.name == "nt"
@@ -438,12 +439,25 @@ def compile_extension(
         minimum = "-mmacosx-version-min=" + config["macMinimum"]
         flags.extend([minimum, "-Werror=unguarded-availability"])
         link.append(minimum)
-    declaration = work / "entry.h"
-    declaration.write_text(ENTRY, encoding="ascii")
+    generated = work / "NativeGenerated"
+    entry, included_sources = generate(source, generated, includes / "GameNativeSDK.h")
+    compile_flags = ["-I", includes]
+    sources = [
+        path
+        for path in sorted(source.rglob("*"))
+        if path.suffix.lower() in {".cpp", ".c"} and path.is_file() and path not in included_sources
+    ]
+    if entry:
+        client = includes.parents[2] / "Source/ModClient.cpp"
+        require(client.is_file(), "The Game SDK is missing its native client source.")
+        compile_flags.extend(["-I", generated, "-I", source])
+        sources.extend([entry, client])
+    else:
+        declaration = work / "entry.h"
+        declaration.write_text(ENTRY, encoding="ascii")
+        compile_flags.extend(["-include", declaration])
     objects = []
-    for path in sorted(source.rglob("*")):
-        if path.suffix.lower() not in {".cpp", ".c"} or not path.is_file():
-            continue
+    for path in sources:
         cpp = path.suffix.lower() == ".cpp"
         obj = work / f"{len(objects)}.obj"
         args = [
@@ -451,10 +465,7 @@ def compile_extension(
             "c++" if cpp else "c",
             "-std=c++20" if cpp else "-std=c17",
             "-O2",
-            "-I",
-            includes,
-            "-include",
-            declaration,
+            *compile_flags,
             "-c",
             path,
             "-o",

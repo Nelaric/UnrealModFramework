@@ -40,6 +40,10 @@ Json ProjectionWriter::TypeJson(const GenerationModel& Model, const APIType& Typ
 	{
 		return {{"kind", "ObjectInput"}, {"cppType", Type.Public}, {"ownership", "Borrowed"}};
 	}
+	if (Type.Kind == APIType::EKind::StringInput)
+	{
+		return {{"kind", "StringInput"}, {"cppType", "FString"}, {"encoding", "UTF-8"}};
+	}
 	return {{"kind", Type.Kind == APIType::EKind::Void ? "Void" : "Scalar"}, {"cppType", Type.Public}};
 }
 

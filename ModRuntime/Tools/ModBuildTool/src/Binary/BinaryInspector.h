@@ -14,6 +14,7 @@ class BinaryInspector
 public:
 	/// Checks a linked PE, ELF, or thin Mach-O image's kind and architecture.
 	static void ValidateHostBinary(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
-	                               std::string_view Kind, std::string_view LinkWitness = {});
+	                               std::string_view Kind, std::string_view LinkWitness = {},
+	                               std::string_view AlternateWitness = {});
 };
 } // namespace Mod::BuildTool

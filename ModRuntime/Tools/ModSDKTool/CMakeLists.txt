@@ -71,6 +71,8 @@ add_executable(ModSDKTool
     src/Generation/CppLiteral.h
     src/Generation/GeneratedFile.cpp
     src/Generation/GeneratedFile.h
+    src/Generation/NativeSDKWriter.cpp
+    src/Generation/NativeSDKWriter.h
     src/Generation/ReferenceWriter.cpp
     src/Generation/ReferenceWriter.h
     src/Generation/SDKPluginGenerator.cpp

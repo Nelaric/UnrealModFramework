@@ -4,6 +4,7 @@
 
 #include "ModAPIObject.h"
 #include "ModExtension.h"
+#include "ModExtensionABI.h"
 #include "ModLoader.h"
 #include "Subsystems/WorldSubsystem.h"
 
@@ -65,9 +66,30 @@ struct FContentSlot
 };
 
 /// Game-owned authorization and conflict choices for one World.
+struct FNativeObjectRule
+{
+	/// The exact exported World view shared with the native Mod.
+	FName TypeId;
+	/// Grant required to use this alias.
+	FName Permission;
+	/// Live object offered by this alias, when configured.
+	TWeakObjectPtr<UObject> Object;
+	/// Exact class path offered for loading or creation, when configured.
+	FSoftClassPath Class;
+	/// Whether this alias may construct a plain UObject.
+	bool bCreate = false;
+	/// Whether a Mod may keep the object alive through a strong reference.
+	bool bRetain = false;
+	/// Whether this alias permits only const exported calls.
+	bool bReadOnly = true;
+};
+
+/// Rules supplied by the game before preparing a World.
 struct FWorldPolicy
 {
 	TMap<FString, TSet<FName>> Grants;
+	/// Explicit names and grants for native object lookup and construction.
+	TMap<FName, FNativeObjectRule> NativeObjects;
 	/// Restricts participation when the set is populated.
 	TSet<FString> EnabledMods;
 	TMap<FContentKey, FString> ContentWinners;
@@ -222,6 +244,14 @@ public:
 	/// Obtains a generated, revocable service binding on the game thread.
 	MODAPI_API TModResult<Mod::API::FObjectBinding> Bind(UModInstance& Consumer, FName Id, FName TypeId,
 	                                                     const TCHAR* Signature);
+	/** @brief Inspects one active native Mod's own objects on the Game Thread.
+	 * @param ModId The admitted Mod owning the object and reflection code.
+	 * @param Request A V2 request with bounded caller-owned input.
+	 * @param Reply The destination buffer and number of bytes returned.
+	 * @return A native extension status.
+	 */
+	MODAPI_API uint32 ReflectNativeMod(const FString& ModId, const UMF_NativeReflectionRequestV2& Request,
+	                                   UMF_NativeReflectionReplyV2& Reply);
 	/// Stops entry and releases resources once in-flight callbacks return.
 	MODAPI_API void Stop();
 

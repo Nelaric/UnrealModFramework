@@ -27,6 +27,10 @@ void WriteDevelopmentEditorResources(const fs::path& Source)
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
 	{
+		if (Resource.RelativePath.starts_with("NativeSDK/"))
+		{
+			continue;
+		}
 		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
 		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
 		File::WriteFileAtomically(Destination, Contents);

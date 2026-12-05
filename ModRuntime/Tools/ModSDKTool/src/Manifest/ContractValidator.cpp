@@ -344,7 +344,8 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 						                         Id);
 					}
 				}
-				else if (Kind != "Scalar" || !Scalars.contains(JsonDocument::Text(Parameter, "cppType")))
+				else if (Kind != "StringInput" &&
+				         (Kind != "Scalar" || !Scalars.contains(JsonDocument::Text(Parameter, "cppType"))))
 				{
 					throw std::runtime_error("Unsupported TypedMethod parameter: " + Id);
 				}
