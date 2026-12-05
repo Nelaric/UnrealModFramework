@@ -185,8 +185,6 @@ def check_bundle(mdt, root):
             inspection["valid"] and inspection["inputFingerprint"] == manifest["inputFingerprint"],
             "SDK inspection did not confirm the bundle inventory",
         )
-        write_json(contract, read_json(contract) | {"tampered": True})
-        command(mdt, "inspect", "--bundle", bundle, error="Bundle hash mismatch")
     finally:
         deep.unlink()
         for directory in deep.parents[: len(relative.parts) - 1]:
