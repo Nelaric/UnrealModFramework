@@ -335,8 +335,9 @@ bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FL
 		{
 			const TSharedPtr<FJsonObject>* Bounds = nullptr;
 			FVersionRange Range;
-			bMatches = (*Compatibility)->TryGetObjectField(Field, Bounds) && *Bounds && ReadVersionRange(**Bounds, Range) &&
-			           (!Range.Minimum.IsEmpty() || !Range.Before.IsEmpty()) && Range.Contains(Version);
+			bMatches = (*Compatibility)->TryGetObjectField(Field, Bounds) && *Bounds &&
+			           ReadVersionRange(**Bounds, Range) && (!Range.Minimum.IsEmpty() || !Range.Before.IsEmpty()) &&
+			           Range.Contains(Version);
 		}
 		if (!bMatches)
 		{
@@ -443,8 +444,8 @@ int32 FindTarget(const FJsonObject& Release)
 	return INDEX_NONE;
 }
 
-bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 HostIndex, bool bNative, int32& TargetIndex,
-                 FArchiveContents& Contents, FPreparedPackage& Package, FLoadResult& Result)
+bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 HostIndex, bool bNative,
+                 int32& TargetIndex, FArchiveContents& Contents, FPreparedPackage& Package, FLoadResult& Result)
 {
 	FString Text;
 	TSharedPtr<FJsonObject> Profile;
@@ -927,16 +928,16 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	}
 	if (!Input->Seek(PayloadStart) || !Transfer(*Input, Layout.IndexOffset - PayloadStart, Whole, Budget))
 	{
-		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("The package payload could not be read."));
+		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
+		                    TEXT("The package payload could not be read."));
 	}
 	const FTargetSpec& HostTarget = Targets[HostIndex];
 	if (bNative)
 	{
-		const FEntry* NativeEntry = Selected.Entries.FindByPredicate(
-		    [&Selected](const FEntry& Entry) { return Entry.Path == Selected.NativeFile; });
-		if (!NativeEntry ||
-		    !Native::MatchesImage(Native::FImageFile(*Input, NativeEntry->Offset, NativeEntry->Size),
-		                          HostTarget.NativeTarget()))
+		const FEntry* NativeEntry = Selected.Entries.FindByPredicate([&Selected](const FEntry& Entry)
+		                                                             { return Entry.Path == Selected.NativeFile; });
+		if (!NativeEntry || !Native::MatchesImage(Native::FImageFile(*Input, NativeEntry->Offset, NativeEntry->Size),
+		                                          HostTarget.NativeTarget()))
 		{
 			return Fail(Result, ELoadError::Incompatible, TEXT("Native image differs from its declared target."));
 		}

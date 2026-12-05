@@ -123,9 +123,8 @@ void FModPackageEditor::OpenPackagingDialog()
 	    SNew(SVerticalBox) +
 	    SVerticalBox::Slot().AutoHeight().Padding(
 	        16, 14)[SNew(STextBlock)
-	                    .Text(LOCTEXT("Introduction",
-	                                  "选择已启用的内容插件或当前工程内容。游戏 SDK 会自动准备工具链，"
-	                                  "在本机烘焙所选资产并编译同级 Native 目录中的源码。"))
+	                    .Text(LOCTEXT("Introduction", "选择已启用的内容插件或当前工程内容。游戏 SDK 会自动准备工具链，"
+	                                                  "在本机烘焙所选资产并编译同级 Native 目录中的源码。"))
 	                    .AutoWrapText(true)] +
 	    SVerticalBox::Slot().FillHeight(1).Padding(8, 0)[Details] +
 	    SVerticalBox::Slot().AutoHeight().Padding(

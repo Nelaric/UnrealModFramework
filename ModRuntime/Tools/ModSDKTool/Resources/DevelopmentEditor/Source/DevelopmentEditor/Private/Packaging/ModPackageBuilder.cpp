@@ -525,7 +525,8 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	const FString Package = SDKPluginDirectory() / TEXT("Resources/Package.py");
 	const bool bSuccess =
 	    FPaths::FileExists(Python) &&
-	    RunPackagingProcess(Python, FString::Printf(TEXT("-E -S -B -X utf8 \"%s\" \"%s\""), *Package, *JobPath), Deadline);
+	    RunPackagingProcess(Python, FString::Printf(TEXT("-E -S -B -X utf8 \"%s\" \"%s\""), *Package, *JobPath),
+	                        Deadline);
 	TSharedPtr<FJsonObject> Response;
 	FString Text, Message, Digest;
 	if (!FFileHelper::LoadFileToString(Text, *(WorkDirectory / TEXT("Response.json"))) ||
