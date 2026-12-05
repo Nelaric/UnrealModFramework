@@ -31,10 +31,11 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
                             const fs::path& LifecycleSource, const fs::path& BlueprintSnapshot,
                             const fs::path& SourceTool, bool bSdkContract) &&
 {
-	Tools::BuildProgress Progress("ModHeaderTool", 5);
+	Tools::BuildProgress Progress("ModHeaderTool", 5 + DeclarationAnalyzer::PlannedSteps(Input));
 	Progress.Advance("Analyze declarations for " + Input.Target);
 	const fs::path AnalysisDatabase = Input.Database;
-	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSdkContract);
+	auto Model =
+	    DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSdkContract, Progress);
 	Progress.Advance("Analyze source error declarations");
 	SourceErrorAnalyzer::AnalyzeSourceErrors(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	Progress.Advance(bSdkContract ? "Validate automatic Hook definitions" : "Prepare automatic Hook sources");

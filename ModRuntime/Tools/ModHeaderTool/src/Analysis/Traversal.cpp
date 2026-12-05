@@ -20,8 +20,8 @@ CXChildVisitResult Traversal::Visit(CXCursor Cursor, CXCursor, CXClientData Data
 	{
 		if (++Context.Visited % 65536 == 0)
 		{
-			Context.Progress.Report("Visited " + std::to_string(Context.Visited) + " AST cursors in " +
-			                        Context.UnitName);
+			Context.Progress.AdvanceAdditional("Visited " + std::to_string(Context.Visited) + " AST cursors in " +
+			                                   Context.UnitName);
 		}
 		if (Cursor.kind == CXCursor_MacroDefinition)
 		{
