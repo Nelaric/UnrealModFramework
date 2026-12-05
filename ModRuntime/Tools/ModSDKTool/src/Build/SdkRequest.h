@@ -11,6 +11,12 @@ namespace Mod::SdkTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
+enum class SdkPublication
+{
+	Versioned,
+	Current
+};
+
 /// Validated SDK inputs; source semantics belong to their export producers.
 struct SdkRequest
 {
@@ -24,9 +30,9 @@ struct SdkRequest
 	fs::path ContractFile;
 	/// Game project that owns the SDK settings and generated inputs.
 	fs::path Project;
-	/// Versioned bundle directory owned by MDT.
+	/// Bundle directory owned by MDT.
 	fs::path Output;
-	/// Development builds publish a distinct bundle for each input fingerprint.
+	SdkPublication Publication = SdkPublication::Versioned;
 	bool bContractOnly = false;
 	bool bDevelopment = false;
 	/// Native MBT executable, never a shell command.

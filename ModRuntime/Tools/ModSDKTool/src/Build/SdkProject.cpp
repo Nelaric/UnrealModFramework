@@ -228,7 +228,10 @@ std::string DefaultPluginName(SdkRequest& Request)
 		std::ranges::transform(ProjectId, ProjectId.begin(),
 		                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
 		Game["projectId"] = ProjectId;
-		return "GameModSDK_" + ProjectId;
+		if (Request.Publication == SdkPublication::Versioned)
+		{
+			return "GameModSDK_" + ProjectId;
+		}
 	}
 	const Json Project = Mod::Tools::ProjectDescriptor::Read(Request.Project);
 	for (const auto& Module : Project.value("Modules", Json::array()))

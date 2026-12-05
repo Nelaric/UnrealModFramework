@@ -40,7 +40,7 @@ void SdkBuild::ValidatePublishInputs() const
 	using namespace Mod::BuildTool;
 	SdkInputCheck::CheckInputs(Request);
 	const std::string ExpectedFingerprint = Request.Fingerprint;
-	SdkBuild Current(Request.Project, PublicationRoot, Profiles);
+	SdkBuild Current(Request.Project, PublicationRoot, Profiles, Request.Publication);
 	Current.Plan();
 	if (Current.Request.Fingerprint != ExpectedFingerprint)
 	{
@@ -55,10 +55,15 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	Json PlanResult = Plan();
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
+	const bool bCurrent = Request.Publication == SdkPublication::Current;
 	BuildLock Lock(
 	    Request.Output.parent_path() /
 	    Mod::BuildTool::Path::PathFromUtf8("." + Mod::BuildTool::Path::PathToUtf8(Request.Output.filename()) + ".mst"));
-	if (fs::exists(Request.Output))
+	if (bCurrent)
+	{
+		BundlePublisher::ValidateCurrentDestination(Request.Output);
+	}
+	else if (fs::exists(Path::FileSystemPath(Request.Output)))
 	{
 		Tools::BuildProgress Progress("ModSDKTool", 1 + (VerifyGame ? 1 : 0) + (ValidateBeforePublish ? 1 : 0));
 		Progress.Advance("Validate the existing SDK bundle");
@@ -76,8 +81,10 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		return Result;
 	}
 	Tools::BuildProgress Progress("ModSDKTool", VerifyGame ? 5 : 4);
-	Progress.Advance("Build the SDK authoring plugins with UHT and UBT");
-	const Workspace Work(fs::temp_directory_path());
+	const Workspace Work(bCurrent ? Request.Project.parent_path() / "Intermediate/ModTools/SDK"
+	                              : fs::temp_directory_path(),
+	                     bCurrent ? Workspace::Layout::Fixed : Workspace::Layout::Temporary);
+	Progress.Advance("Build the SDK authoring plugins with UHT and UBT in " + Path::PathToUtf8(Work.Root));
 	SdkInputCheck::CheckInputs(Request);
 	const auto Packages = EditorPackage::BuildSdkPackages(Request, Work.Root, Plugin);
 	Progress.Advance("Stage the SDK packages and Runtime plugin");
@@ -109,21 +116,24 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	        {"capabilities", Capabilities}};
 }
 
-SdkBuild::SdkBuild(const fs::path& Directory) : SdkBuild(Directory, {}, {})
+SdkBuild::SdkBuild(const fs::path& Directory) : SdkBuild(Directory, {}, {}, SdkPublication::Versioned)
 {
 }
 
-SdkBuild::SdkBuild(const fs::path& Directory, fs::path PublicationRoot, Json Profiles)
-    : PublicationRoot(std::move(PublicationRoot)), Profiles(std::move(Profiles)), Request(ReadRequest(Directory))
+SdkBuild::SdkBuild(const fs::path& Directory, fs::path PublicationRoot, Json Profiles, SdkPublication Publication)
+    : PublicationRoot(std::move(PublicationRoot)), Profiles(std::move(Profiles)),
+      Request(ReadRequest(Directory, Publication))
 {
 }
 
-SdkRequest SdkBuild::ReadRequest(const fs::path& Directory) const
+SdkRequest SdkBuild::ReadRequest(const fs::path& Directory, SdkPublication Publication) const
 {
 	using namespace Mod::BuildTool;
 	SdkRequest Request;
+	Request.Publication = Publication;
 	SdkProject::Resolve(Directory, Profiles, Request);
-	Request.bDevelopment |= !PublicationRoot.empty();
+	const bool bCurrent = Publication == SdkPublication::Current;
+	Request.bDevelopment |= bCurrent || !PublicationRoot.empty();
 	const Json& Document = Request.Document;
 	if (Document.contains("nativeNamespace"))
 	{
@@ -142,13 +152,20 @@ SdkRequest SdkBuild::ReadRequest(const fs::path& Directory) const
 	{
 		throw std::runtime_error("sdkVersion must contain three numeric components.");
 	}
-	Request.Output =
-	    Path::ResolvePath(Request.Project.parent_path(),
-	                      Request.bDevelopment ? "Saved/ModTools/DevelopmentKit/" + Plugin
-	                                           : "Intermediate/ModTools/ModSDKTool/" + Plugin + "/" + Version);
-	if (!PublicationRoot.empty())
+	if (bCurrent)
+	{
+		Request.Output = Request.Project.parent_path() / "Saved/ModTools/DevelopmentKit/Current-SDK";
+	}
+	else if (!PublicationRoot.empty())
 	{
 		Request.Output = PublicationRoot / Plugin;
+	}
+	else
+	{
+		Request.Output =
+		    Path::ResolvePath(Request.Project.parent_path(),
+		                      Request.bDevelopment ? "Saved/ModTools/DevelopmentKit/" + Plugin
+		                                           : "Intermediate/ModTools/ModSDKTool/" + Plugin + "/" + Version);
 	}
 
 	JsonDocument::ReadJson(Request.Project);
@@ -185,7 +202,8 @@ Json SdkBuild::Plan()
 {
 	BuildProgress::ReportStage("Plan", "Validating UBT generation and shared SDK inputs.");
 	Request.Fingerprint = SdkPlan::FingerprintPlan(Request);
-	if (Request.bDevelopment && Request.Output.filename() != Request.Fingerprint)
+	if (Request.bDevelopment && Request.Publication == SdkPublication::Versioned &&
+	    Request.Output.filename() != Request.Fingerprint)
 	{
 		Request.Output /= Request.Fingerprint;
 	}

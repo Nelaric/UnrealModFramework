@@ -77,7 +77,7 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	{
 		Target.erase("generatedManifest");
 	}
-	const Json Manifest = {
+	Json Manifest = {
 	    {"format", "UMF.ModSdkBundle"},
 	    {"schemaVersion", 4},
 	    {"toolVersion", "0.1.0"},
@@ -96,6 +96,10 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	    {"targets", Targets},
 	    {"capabilities", Capabilities},
 	    {"files", BundleInventory::Inventory(Bundle)}};
+	if (Request.Publication == SdkPublication::Current)
+	{
+		Manifest["publication"] = "Current";
+	}
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Manifest.json", Manifest.dump(2) + "\n");
 	return Capabilities;
 }

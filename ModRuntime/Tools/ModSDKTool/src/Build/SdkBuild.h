@@ -20,7 +20,7 @@ public:
 	/// Resolves SDK settings and build products in the given game directory.
 	explicit SdkBuild(const fs::path& Directory);
 	/// Resolves the requested Editor and Game contract generations.
-	SdkBuild(const fs::path& Directory, fs::path PublicationRoot, Json Profiles);
+	SdkBuild(const fs::path& Directory, fs::path PublicationRoot, Json Profiles, SdkPublication Publication);
 
 	/// Resolves native plans and public headers without compiling libraries.
 	Json Plan();
@@ -29,7 +29,7 @@ public:
 	           const std::function<void()>& ValidateBeforePublish = {});
 
 private:
-	SdkRequest ReadRequest(const fs::path& Directory) const;
+	SdkRequest ReadRequest(const fs::path& Directory, SdkPublication Publication) const;
 	void ValidatePublishInputs() const;
 
 	fs::path PublicationRoot;
