@@ -6,7 +6,7 @@
 #include <Windows.h>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 #ifdef _WIN32
 struct Handle
@@ -15,4 +15,4 @@ struct Handle
 	~Handle();
 };
 #endif
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

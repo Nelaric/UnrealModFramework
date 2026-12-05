@@ -121,7 +121,7 @@ Development CI 对目标为 `main` 的 PR 候选运行。Code Quality 检查命�
 python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
 ~~~
 
-候选 SHA 变化时重新审查。发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者套件验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
+候选 SHA 变化时重新审查。发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者 SDK 验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
 
 ## API 文档
 

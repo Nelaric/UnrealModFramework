@@ -154,18 +154,16 @@ bool EditorProcess::IsRunning() const
 }
 
 std::uint32_t EditorProcess::Launch(const fs::path& Executable, const fs::path& Project,
-                                    const std::string& Configuration, const std::string& Task,
+                                    const std::string& Configuration, const fs::path& TaskDirectory,
                                     const std::vector<std::string>& Flags)
 {
 	std::vector<std::string> Args{Path::PathToUtf8(Executable),
 	                              Path::PathToUtf8(Project),
-	                              "-UmfResumeDevelopment=" + Task,
+	                              "-UmfResumeDevelopment=" + Path::PathToUtf8(TaskDirectory.filename()),
 	                              "-SkipCompile",
 	                              "-stdout",
 	                              "-NoLiveCoding",
-	                              "-abslog=" +
-	                                  Path::PathToUtf8(Project.parent_path() / "Saved/ModTools/DevelopmentKit/Tasks" /
-	                                                   Task / "RestartedEditor.log")};
+	                              "-abslog=" + Path::PathToUtf8(TaskDirectory / "RestartedEditor.log")};
 	for (const auto& Flag : Flags)
 	{
 		if (Flag != "-NullRHI" && Flag != "-Unattended" && Flag != "-NoP4" && Flag != "-NoSound")

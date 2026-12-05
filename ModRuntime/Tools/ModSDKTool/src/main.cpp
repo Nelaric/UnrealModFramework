@@ -5,11 +5,11 @@
 #ifdef _WIN32
 int wmain(int Count, wchar_t* Arguments[])
 {
-	return Mod::SdkTool::Application(Count, Arguments).Run();
+	return Mod::SDKTool::Application(Count, Arguments).Run();
 }
 #else
 int main(int Count, char* Arguments[])
 {
-	return Mod::SdkTool::Application(Count, Arguments).Run();
+	return Mod::SDKTool::Application(Count, Arguments).Run();
 }
 #endif

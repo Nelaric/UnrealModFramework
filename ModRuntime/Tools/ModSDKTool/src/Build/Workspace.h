@@ -4,7 +4,7 @@
 
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -24,4 +24,4 @@ struct Workspace
 private:
 	Layout Kind;
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

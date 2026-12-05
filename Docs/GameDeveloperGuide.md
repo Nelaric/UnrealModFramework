@@ -4,7 +4,7 @@ English | [简体中文](GameDeveloperGuide.zh-CN.md)
 
 # Game developer guide
 
-Enable ModRuntime, expose gameplay capabilities, build a game SDK and publish a matching game release and Mod author kit. UnrealModFramework targets UE 5.6.1 and later. Use the UE installation, platform SDK and toolchain for the game build. Build the author kit for the Editor platform, architecture and BuildId its recipients use.
+Enable ModRuntime, expose gameplay capabilities, build a game SDK and publish a matching game release and Mod authoring SDK. UnrealModFramework targets UE 5.6.1 and later. Use the UE installation, platform SDK and toolchain for the game build. Build the authoring SDK for the Editor platform, architecture and BuildId its recipients use.
 
 ## Install ModRuntime
 
@@ -79,7 +79,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## Generate and verify the game SDK
 
-1. In the matching game Editor, choose **Tools → 构建 Mod 开发插件** and save when prompted. A stale Editor may need an update and restart. The build uses the project's `Intermediate/ModTools/SDK` directory. Each successful build replaces the verified bundle in `Saved/ModTools/DevelopmentKit/Current-SDK`. The default plugin name comes from the primary Runtime module with `ModSDK` appended.
+1. In the matching game Editor, choose **Tools → 构建 Mod 开发 SDK** and save when prompted. A stale Editor may need an update and restart. Each successful build replaces the platform's SDK plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin-name>`, for example `Windows_x86_64/ExampleModSDK`. Copy that plugin to the author project's `Plugins` directory. Author C++ modules use `GameExport` in their `.Build.cs` dependencies. Build records and task logs are in `Intermediate/ModTools/DevelopmentSDK`.
 2. For a headless build that also verifies the Game linkage with the generated host SDK, supply the project and full UE Build Tools, including AutomationTool.
 
    ~~~text
@@ -95,7 +95,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
    ~~~
 
    The authoring plugin's **Tools → Mod SDK** menu can also plan or build for a selected game project. Use `inspect` with either bundle layout to validate it and report its identities and capabilities.
-4. Use the bundle's `Host/Plugins/<game-sdk>/` variant for the game. Worker preparation installs it into its release build. In a clean author project with the matching Editor, copy both plugins from the bundle's `Plugins/` and enable them. Verify the exported types and extension IDs. The development kit supports editing. The publisher binds a build service when preparing the release kit.
+4. Use the bundle's `Host/Plugins/<game-sdk>/` variant for the game. Worker preparation installs it into its release build. In a clean author project with the matching Editor, copy both plugins from the bundle's `Plugins/` and enable them. Verify the exported types and extension IDs. The development SDK supports editing. The publisher binds a build service when preparing the release SDK.
 
 To build the independently installable `ModDevelopmentSDKEditor` plugin for a particular Editor, run the following on its platform. Supply the matching .NET host, AutomationTool assembly, Editor module record, architecture and MBT. The output is the authoring plugin at the package path. Replacing it requires a filesystem that supports atomic directory publication. Deliver the separate game SDK alongside it.
 
@@ -169,7 +169,7 @@ Use dedicated public-key accounts with a fixed interpreter and absolute script p
 
 Disable interactive shells, port and agent forwarding, and user-controlled environment variables. Keep protocol stdout clear of diagnostics and pin each endpoint's Ed25519 SSH host key. Compilers and cook tools process submitted material. Run workers in isolated low-privilege environments without private keys or sensitive data. Limit network access, storage, concurrency and process lifetime. Restore or replace the worker environment after untrusted submissions. Keep signing credentials and writable signing installations inaccessible to workers.
 
-### 4. Publish the service and deliver the author kit
+### 4. Publish the service and deliver the authoring SDK
 
 Set the following fields in `service.json`.
 
@@ -233,7 +233,7 @@ Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gam
 
 1. Install and enable both `Author/Plugins/` plugins in a clean author project using the matching Editor. Set up the publisher-authorized SSH identity and system OpenSSH. The editor uses UE's bundled Python 3.11. Create and save a content-only project plugin with its own package root and a test asset or map.
 2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the content plugin. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Add a version 2 extension manifest containing `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` with the actual ID. The SDK fills in the signature. Grant the capability in the game and observe whether the test receives the Event.
-3. Choose **Mod → 打包 Mod…**, select the plugin, enter a three-part version such as `1.0.0`, choose the manifest if used and start packaging. All targets in the kit must pass. The completed file defaults to `Saved/PackagedMods/<name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures. The service requires network access and has no public enrollment or job scheduler. A client's cancellation can leave the worker running temporarily.
+3. Choose **Mod → 打包 Mod…**, select the plugin, enter a three-part version such as `1.0.0`, choose the manifest if used and start packaging. All targets in the SDK must pass. The completed file defaults to `Saved/PackagedMods/<name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures. The service requires network access and has no public enrollment or job scheduler. A client's cancellation can leave the worker running temporarily.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify native calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 
-The kit ships a separate guide for authors who need the full manifest and native callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
+The SDK ships a separate guide for authors who need the full manifest and native callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)

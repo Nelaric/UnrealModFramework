@@ -8,7 +8,7 @@
 #include <Windows.h>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -42,4 +42,4 @@ bool PathRelations::IsInside(const fs::path& Path, const fs::path& Root)
 	}
 	return true;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

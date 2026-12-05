@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Options = std::map<std::string, std::string>;
 
@@ -22,4 +22,4 @@ private:
 	static const Command& FindCommand(const std::string& Name);
 	static Options ParseOptions(const std::vector<std::string>& Arguments, const Command& Route);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

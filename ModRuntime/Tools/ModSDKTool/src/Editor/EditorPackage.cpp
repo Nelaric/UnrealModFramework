@@ -17,67 +17,67 @@
 #include <string>
 #include <vector>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
 fs::path EditorPackage::FindUnrealBuildTool(const fs::path& AutomationTool)
 {
-	const fs::path Ubt = AutomationTool.parent_path().parent_path() / "UnrealBuildTool" / "UnrealBuildTool.dll";
-	if (!fs::is_regular_file(Ubt))
+	const fs::path UBT = AutomationTool.parent_path().parent_path() / "UnrealBuildTool" / "UnrealBuildTool.dll";
+	if (!fs::is_regular_file(UBT))
 	{
 		throw std::runtime_error("Missing UnrealBuildTool next to the supplied AutomationTool assembly.");
 	}
-	return Ubt;
+	return UBT;
 }
 
 void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Package)
 {
 	using Mod::BuildTool::File;
 	using Mod::BuildTool::Path;
-	const fs::path Ubt = FindUnrealBuildTool(Editor.AutomationTool);
-	const fs::path Engine = Ubt.parent_path().parent_path().parent_path().parent_path();
+	const fs::path UBT = FindUnrealBuildTool(Editor.AutomationTool);
+	const fs::path Engine = UBT.parent_path().parent_path().parent_path().parent_path();
 	fs::path Host = Package;
 	Host += "h";
-	const fs::path Project = Host / "AuthoringSdk.uproject";
+	const fs::path Project = Host / "AuthoringSDK.uproject";
 	const fs::path BuiltPlugin = Host / "Plugins" / Plugin.stem();
 	StageFiles::CopyTree(Plugin.parent_path(), BuiltPlugin);
 	const Json ProjectDescriptor = {
 	    {"FileVersion", 3},
 	    {"DisableEnginePluginsByDefault", true},
-	    {"Modules", Json::array({{{"Name", "AuthoringSdk"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}}})},
+	    {"Modules", Json::array({{{"Name", "AuthoringSDK"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}}})},
 	    {"Plugins", Json::array({{{"Name", Path::PathToUtf8(Plugin.stem())}, {"Enabled", true}}})}};
 	File::WriteFileAtomically(Project, ProjectDescriptor.dump(2) + "\n");
 	// Use a project Editor target to limit module enumeration and match the shared UnrealEditor build environment.
-	File::WriteFileAtomically(Host / "Source" / "AuthoringSdkEditor.Target.cs",
+	File::WriteFileAtomically(Host / "Source" / "AuthoringSDKEditor.Target.cs",
 	                          "// Copyright (c) 2026 Nelaric Contributors\nusing UnrealBuildTool;\n"
-	                          "public class AuthoringSdkEditorTarget : TargetRules\n"
+	                          "public class AuthoringSDKEditorTarget : TargetRules\n"
 	                          "{\n"
-	                          "    public AuthoringSdkEditorTarget(TargetInfo Target) : base(Target)\n"
+	                          "    public AuthoringSDKEditorTarget(TargetInfo Target) : base(Target)\n"
 	                          "    {\n"
 	                          "        Type = TargetType.Editor;\n"
 	                          "        DefaultBuildSettings = BuildSettingsVersion.Latest;\n"
 	                          "        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n"
-	                          "        ExtraModuleNames.Add(\"AuthoringSdk\");\n"
+	                          "        ExtraModuleNames.Add(\"AuthoringSDK\");\n"
 	                          "    }\n"
 	                          "}\n");
-	File::WriteFileAtomically(Host / "Source" / "AuthoringSdk" / "AuthoringSdk.Build.cs",
+	File::WriteFileAtomically(Host / "Source" / "AuthoringSDK" / "AuthoringSDK.Build.cs",
 	                          "// Copyright (c) 2026 Nelaric Contributors\nusing UnrealBuildTool;\n"
-	                          "public class AuthoringSdk : ModuleRules\n"
+	                          "public class AuthoringSDK : ModuleRules\n"
 	                          "{\n"
-	                          "    public AuthoringSdk(ReadOnlyTargetRules Target) : base(Target)\n"
+	                          "    public AuthoringSDK(ReadOnlyTargetRules Target) : base(Target)\n"
 	                          "    {\n"
 	                          "        PrivateDependencyModuleNames.Add(\"Core\");\n"
 	                          "    }\n"
 	                          "}\n");
 	File::WriteFileAtomically(
-	    Host / "Source" / "AuthoringSdk" / "AuthoringSdk.cpp",
+	    Host / "Source" / "AuthoringSDK" / "AuthoringSDK.cpp",
 	    "// Copyright (c) 2026 Nelaric Contributors\n#include \"Modules/ModuleManager.h\"\n"
-	    "IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, AuthoringSdk, \"AuthoringSdk\");\n");
+	    "IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, AuthoringSDK, \"AuthoringSDK\");\n");
 
-	std::vector<std::string> Arguments{Path::PathToUtf8(Ubt),
-	                                   "AuthoringSdkEditor",
+	std::vector<std::string> Arguments{Path::PathToUtf8(UBT),
+	                                   "AuthoringSDKEditor",
 	                                   Editor.Platform,
 	                                   "Development",
 	                                   "-Project=" + Path::PathToUtf8(Project),
@@ -165,7 +165,7 @@ void EditorPackage::VerifyEditorModule(const EditorBuild& Editor, const fs::path
 		}
 		const fs::path Binary = Entry.path().parent_path() / Mod::BuildTool::Path::PathFromUtf8(BinaryName);
 		const int Code =
-		    ToolProcess::RunTool(Editor.Mbt,
+		    ToolProcess::RunTool(Editor.MBT,
 		                         {"inspect-binary", "--file", Mod::BuildTool::Path::PathToUtf8(Binary), "--platform",
 		                          Editor.Platform, "--architecture", Editor.Architecture, "--kind", "DynamicLibrary"},
 		                         Package, Editor.TimeoutSeconds);
@@ -181,44 +181,58 @@ void EditorPackage::VerifyEditorModule(const EditorBuild& Editor, const fs::path
 	}
 }
 
-void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
+namespace
 {
-	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Generating and building the SDK development editor plugin.");
-	BuildPlugin(Editor, PluginSources::PrepareDevelopmentSource(Work), Package);
-	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
+{
 	const fs::path Tool = Mod::BuildTool::Executable::ExecutablePath();
 	const fs::path ToolDirectory = Package / "Binaries" / "ThirdParty" / "ModSDKTool" / Editor.Platform;
 	StageFiles::CopyFile(Tool, ToolDirectory / Tool.filename());
-	StageFiles::CopyFile(Editor.Mbt, ToolDirectory / Editor.Mbt.filename());
+	StageFiles::CopyFile(Editor.MBT, ToolDirectory / Editor.MBT.filename());
 	for (const char* Name : {"UnrealModFramework.LICENSE", "nlohmann.LICENSE.MIT", "NOTICE.md"})
 	{
 		StageFiles::CopyFile(Tool.parent_path() / "Licenses" / Name, ToolDirectory / "Licenses" / Name);
 	}
 }
+} // namespace
 
-PluginPackages EditorPackage::BuildSdkPackages(const SdkRequest& Request, const fs::path& Work,
+void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
+{
+	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Generating and building the SDK development editor plugin.");
+	BuildPlugin(Editor, PluginSources::PrepareDevelopmentSource(Work), Package);
+	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+	CopyDevelopmentTools(Editor, Package);
+}
+
+PluginPackages EditorPackage::BuildSDKPackages(const SDKRequest& Request, const fs::path& Work,
                                                const std::string& Plugin)
 {
-	const fs::path Source = Work / "SdkSource";
-	const fs::path SdkPackage = Work / "s";
+	const fs::path Source = Work / "SDKSource";
+	const fs::path SDKPackage = Work / "s";
 	const fs::path DevelopmentPackage = Work / "d";
 
-	PluginSources::PrepareSdkSource(Request, Source);
+	PluginSources::PrepareSDKSource(Request, Source);
 	const Json& EditorDocument = Request.Document.at("editor");
 	const EditorBuild Editor{Request.Dotnet,
 	                         Request.AutomationTool,
-	                         Request.Mbt,
+	                         Request.MBT,
 	                         JsonDocument::Text(EditorDocument, "platform"),
 	                         JsonDocument::Text(EditorDocument, "architecture"),
 	                         JsonDocument::Text(EditorDocument, "buildId")};
 	BuildProgress::ReportStage("BuildSdkPlugin", "Building an author-Editor SDK with normal UHT and UBT.");
-	BuildPlugin(Editor, Source / (Plugin + ".uplugin"), SdkPackage);
-	VerifyEditorModule(Editor, SdkPackage, Plugin + "Runtime");
+	BuildPlugin(Editor, Source / (Plugin + ".uplugin"), SDKPackage);
+	VerifyEditorModule(Editor, SDKPackage, RuntimeModuleName);
 	if (!Request.LifecycleArtifact.is_null())
 	{
-		VerifyEditorModule(Editor, SdkPackage, "ModLoader");
+		VerifyEditorModule(Editor, SDKPackage, "ModLoader");
+	}
+	if (Request.Publication == SDKPublication::Current)
+	{
+		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
+		CopyDevelopmentTools(Editor, SDKPackage);
+		return {SDKPackage, {}};
 	}
 	BuildDevelopmentPlugin(Editor, Work, DevelopmentPackage);
-	return {SdkPackage, DevelopmentPackage};
+	return {SDKPackage, DevelopmentPackage};
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

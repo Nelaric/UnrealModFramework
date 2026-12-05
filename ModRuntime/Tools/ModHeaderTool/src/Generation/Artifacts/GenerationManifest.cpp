@@ -169,7 +169,7 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	                 {"dependencies", Inputs.Dependencies},
 	                 {"inputFiles", Inputs.Files},
 	                 {"watchedDirectories", ConfigWatches}};
-	if (Model.bSdkContract)
+	if (Model.bSDKContract)
 	{
 		Manifest["purpose"] = "SdkContract";
 	}

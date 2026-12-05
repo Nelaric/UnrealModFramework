@@ -11,8 +11,8 @@
 #include "ModBuildTool/src/Binary/BinaryInspector.h"
 #include "ModBuildTool/src/Build/CompilerDependencies.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
-#include "ModBuildTool/src/Build/Unreal/UeHookBuild.h"
-#include "ModBuildTool/src/Build/Unreal/UeInvocation.h"
+#include "ModBuildTool/src/Build/Unreal/UEHookBuild.h"
+#include "ModBuildTool/src/Build/Unreal/UEInvocation.h"
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@ namespace
 {
 constexpr const char* Format = "UMF.EditorBuildState";
 
-fs::path StateDirectory(const UeHookTarget& Target)
+fs::path StateDirectory(const UEHookTarget& Target)
 {
 	for (const auto* Name : {&Target.Target, &Target.Platform, &Target.Configuration})
 	{
@@ -44,11 +44,11 @@ fs::path StateDirectory(const UeHookTarget& Target)
 	       Target.Configuration;
 }
 
-fs::path Receipt(const UeHookTarget& Target)
+fs::path Receipt(const UEHookTarget& Target)
 {
 	if (!Target.Architecture.empty())
 	{
-		return UeInvocation::Receipt(Target.Project, Target);
+		return UEInvocation::Receipt(Target.Project, Target);
 	}
 	const auto Binaries = Target.Project.parent_path() / "Binaries" / Target.Platform;
 	if (!fs::is_directory(Path::FileSystemPath(Binaries)))
@@ -71,7 +71,7 @@ fs::path Receipt(const UeHookTarget& Target)
 			{
 				auto Selected = Target;
 				Selected.Architecture = Architecture;
-				Matching.insert(UeInvocation::Receipt(Target.Project, Selected));
+				Matching.insert(UEInvocation::Receipt(Target.Project, Selected));
 			}
 		}
 	}
@@ -84,7 +84,7 @@ bool IsUnder(const fs::path& File, const fs::path& Root)
 	return !Relative.empty() && *Relative.begin() != "..";
 }
 
-fs::path ProductPath(const UeHookTarget& Target, std::string_view Value)
+fs::path ProductPath(const UEHookTarget& Target, std::string_view Value)
 {
 	if (Value.starts_with("$(ProjectDir)/"))
 	{
@@ -113,7 +113,7 @@ bool IsLiveCodingActive(const fs::path& Executable)
 }
 #endif
 
-void RetryEditorBuildRecord(const UeHookTarget& Target, const fs::path& State)
+void RetryEditorBuildRecord(const UEHookTarget& Target, const fs::path& State)
 {
 	// The SDK coordinator records explicitly after its own update. Only UBT's pre-build command needs a retry.
 	if (!Target.Architecture.empty())
@@ -208,7 +208,7 @@ void AddInputs(Json& Inputs, const fs::path& Root)
 	}
 }
 
-Json SourceInputs(const UeHookTarget& Target)
+Json SourceInputs(const UEHookTarget& Target)
 {
 	Json Files = Json::object();
 	AddFile(Files, Target.Project);
@@ -229,7 +229,7 @@ Json SourceInputs(const UeHookTarget& Target)
 	return Files;
 }
 
-fs::path FindUhtManifest(const UeHookTarget& Target, const std::string& Architecture, const Json& BuildVersion)
+fs::path FindUHTManifest(const UEHookTarget& Target, const std::string& Architecture, const Json& BuildVersion)
 {
 	const auto Build = Target.Project.parent_path() / "Intermediate/Build" / Target.Platform;
 	const auto Name = Target.Target + ".uhtmanifest";
@@ -257,10 +257,10 @@ fs::path FindUhtManifest(const UeHookTarget& Target, const std::string& Architec
 	return *Manifest;
 }
 
-void AddUhtProducts(const UeHookTarget& Target, Json& Product, const std::string& Architecture,
+void AddUHTProducts(const UEHookTarget& Target, Json& Product, const std::string& Architecture,
                     const Json& BuildVersion)
 {
-	const auto Manifest = FindUhtManifest(Target, Architecture, BuildVersion);
+	const auto Manifest = FindUHTManifest(Target, Architecture, BuildVersion);
 	const auto Document = ContextDocument::ReadJson(Manifest);
 	if (Document.at("TargetName") != Target.Target || !Document.at("Modules").is_array())
 	{
@@ -296,7 +296,7 @@ void AddUhtProducts(const UeHookTarget& Target, Json& Product, const std::string
 	}
 }
 
-void AddCompilerInputs(const UeHookTarget& Target, const Json& Modules, const std::string& Architecture,
+void AddCompilerInputs(const UEHookTarget& Target, const Json& Modules, const std::string& Architecture,
                        Json& Dependencies)
 {
 	std::set<fs::path> Roots{Target.Project.parent_path()};
@@ -352,7 +352,7 @@ void AddCompilerInputs(const UeHookTarget& Target, const Json& Modules, const st
 	}
 }
 
-Json Describe(const UeHookTarget& Target, const fs::path& File)
+Json Describe(const UEHookTarget& Target, const fs::path& File)
 {
 	if (File.empty())
 	{
@@ -436,8 +436,8 @@ Json Describe(const UeHookTarget& Target, const fs::path& File)
 	{
 		throw std::runtime_error("The Editor receipt is missing the UMF Editor modules.");
 	}
-	Json Uht = Json::object();
-	AddUhtProducts(Target, Uht, Architecture, BuildVersion);
+	Json UHT = Json::object();
+	AddUHTProducts(Target, UHT, Architecture, BuildVersion);
 	return {{"format", Format},
 	        {"schemaVersion", 1},
 	        {"engine", EditorBuildState::EngineIdentity(Target.Engine)},
@@ -446,7 +446,7 @@ Json Describe(const UeHookTarget& Target, const fs::path& File)
 	        {"launch", Path::PathToUtf8(Launch)},
 	        {"modules", std::move(Modules)},
 	        {"products", std::move(Products)},
-	        {"uht", std::move(Uht)}};
+	        {"uht", std::move(UHT)}};
 }
 } // namespace
 
@@ -458,7 +458,7 @@ Json EditorBuildState::EngineIdentity(const fs::path& Engine)
 	        {"uht", Hash::HashFile(Engine / "Binaries/DotNET/UnrealBuildTool/EpicGames.UHT.dll")}};
 }
 
-void EditorBuildState::Capture(const UeHookTarget& Target)
+void EditorBuildState::Capture(const UEHookTarget& Target)
 {
 	const auto Directory = StateDirectory(Target);
 	File::WriteFileAtomically(
@@ -467,7 +467,7 @@ void EditorBuildState::Capture(const UeHookTarget& Target)
 	RetryEditorBuildRecord(Target, Directory);
 }
 
-void EditorBuildState::Record(const UeHookTarget& Target)
+void EditorBuildState::Record(const UEHookTarget& Target)
 {
 	const auto Directory = StateDirectory(Target);
 	const auto Inputs = ContextDocument::ReadJson(Directory / "inputs.json");
@@ -512,12 +512,12 @@ void EditorBuildState::Record(const UeHookTarget& Target)
 	File::WriteFileAtomically(Witness, Build.dump(2) + '\n');
 }
 
-bool EditorBuildState::HasEvidence(const UeHookTarget& Target)
+bool EditorBuildState::HasEvidence(const UEHookTarget& Target)
 {
 	return fs::is_regular_file(Path::FileSystemPath(StateDirectory(Target) / (Target.Architecture + ".json")));
 }
 
-Json EditorBuildState::Validate(const UeHookTarget& Target)
+Json EditorBuildState::Validate(const UEHookTarget& Target)
 {
 	const auto Record = StateDirectory(Target) / (Target.Architecture + ".json");
 	if (!HasEvidence(Target))

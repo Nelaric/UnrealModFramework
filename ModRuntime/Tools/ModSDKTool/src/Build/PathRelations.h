@@ -4,7 +4,7 @@
 
 #include <filesystem>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -16,4 +16,4 @@ public:
 	/// Returns whether a normalized path is within the given directory.
 	static bool IsInside(const fs::path& Path, const fs::path& Root);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

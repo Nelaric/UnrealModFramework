@@ -3,7 +3,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -13,4 +13,4 @@ const char* ContractFields::AdapterABIKey(const Json& Document)
 	                                           "bi"
 	                                         : "adapterABI";
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

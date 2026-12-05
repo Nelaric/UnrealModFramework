@@ -20,7 +20,7 @@
 #endif
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Mod::BuildTool::Path;
@@ -81,4 +81,4 @@ void StageFiles::ReplaceDirectory(const fs::path& Incoming, const fs::path& Dest
 	}
 #endif
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

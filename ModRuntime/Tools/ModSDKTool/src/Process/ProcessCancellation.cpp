@@ -9,7 +9,7 @@
 #include <csignal>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 #ifdef _WIN32
 void ProcessCancellation::Start(HANDLE Job)
@@ -75,4 +75,4 @@ void ProcessCancellation::CancelChild(int Signal)
 	}
 }
 #endif
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

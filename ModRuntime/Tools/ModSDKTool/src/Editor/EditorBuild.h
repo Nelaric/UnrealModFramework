@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -17,7 +17,7 @@ struct EditorBuild
 	/// Actual UE AutomationTool assembly.
 	fs::path AutomationTool;
 	/// Native MBT executable used to verify the built binary.
-	fs::path Mbt;
+	fs::path MBT;
 	/// Unreal host platform for the Editor target.
 	std::string Platform;
 	/// Native architecture of the Editor binary.
@@ -27,4 +27,4 @@ struct EditorBuild
 	/// Maximum runtime for each native tool invocation.
 	unsigned TimeoutSeconds = 1800;
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

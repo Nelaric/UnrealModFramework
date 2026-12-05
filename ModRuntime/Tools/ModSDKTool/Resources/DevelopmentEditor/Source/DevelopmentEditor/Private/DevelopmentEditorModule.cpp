@@ -1,5 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-#include "ModSdkBuildEditor.h"
+#include "ModSDKBuildEditor.h"
 
 #include "ModPackageEditor.h"
 #include "Modules/ModuleManager.h"
@@ -11,7 +11,7 @@ class FDevelopmentEditorModule final : public IModuleInterface
 public:
 	void StartupModule() override
 	{
-		BuildEditor = MakeUnique<FModSdkBuildEditor>();
+		BuildEditor = MakeUnique<FModSDKBuildEditor>();
 		BuildEditor->Startup();
 		PackageEditor = MakeUnique<FModPackageEditor>();
 		PackageEditor->Startup();
@@ -24,7 +24,7 @@ public:
 	}
 
 private:
-	TUniquePtr<FModSdkBuildEditor> BuildEditor;
+	TUniquePtr<FModSDKBuildEditor> BuildEditor;
 	TUniquePtr<FModPackageEditor> PackageEditor;
 };
 } // namespace Mod::Editor

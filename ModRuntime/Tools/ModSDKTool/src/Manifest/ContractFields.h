@@ -4,7 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -13,4 +13,4 @@ class ContractFields
 public:
 	static const char* AdapterABIKey(const Json& Document);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

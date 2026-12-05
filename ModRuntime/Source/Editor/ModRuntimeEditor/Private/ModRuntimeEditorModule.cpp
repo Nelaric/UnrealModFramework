@@ -50,9 +50,9 @@ FString Absolute(const FString& Path)
 	return Result;
 }
 
-FString OutputDirectory()
+FString TaskDirectory()
 {
-	return Absolute(FPaths::ProjectDir()) / TEXT("Saved/ModTools/DevelopmentKit");
+	return Absolute(FPaths::ProjectDir()) / TEXT("Intermediate/ModTools/DevelopmentSDK/Tasks");
 }
 
 TSharedPtr<FJsonObject> ReadTask(const FString& Path)
@@ -138,7 +138,7 @@ void Notify(const FText& Message, SNotificationItem::ECompletionState State, con
 	if (!Bundle.IsEmpty())
 	{
 		Info.ButtonDetails.Emplace(
-		    LOCTEXT("OpenKit", "打开输出目录"), FText::GetEmpty(),
+		    LOCTEXT("OpenSDK", "打开输出目录"), FText::GetEmpty(),
 		    FSimpleDelegate::CreateLambda([Bundle] { FPlatformProcess::ExploreFolder(*Bundle); }), State);
 	}
 	if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
@@ -174,9 +174,20 @@ public:
 		if (FParse::Value(FCommandLine::Get(), TEXT("UmfResumeDevelopment="), Resume) &&
 		    FGuid::ParseExact(Resume, EGuidFormats::Digits, Id))
 		{
-			const FString File =
-			    OutputDirectory() / TEXT("Tasks") / Id.ToString(EGuidFormats::Digits).ToLower() / TEXT("Task.json");
-			if (const auto Task = ReadTask(File))
+			const FString Relative = Id.ToString(EGuidFormats::Digits).ToLower() / TEXT("Task.json");
+			FString File = TaskDirectory() / Relative;
+			auto Task = ReadTask(File);
+			for (const TCHAR* LegacyTasks :
+			     {TEXT("Intermediate/ModTools/DevelopmentKit/Tasks"), TEXT("Saved/ModTools/DevelopmentKit/Tasks")})
+			{
+				if (Task)
+				{
+					break;
+				}
+				File = Absolute(FPaths::ProjectDir()) / LegacyTasks / Relative;
+				Task = ReadTask(File);
+			}
+			if (Task)
 			{
 				const FString Stage = Task->GetStringField(TEXT("stage"));
 				if ((Stage == TEXT("RestartingEditor") || Stage == TEXT("WaitingForEditorReady")) &&
@@ -208,8 +219,8 @@ private:
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
 		FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("ModRuntime"), LOCTEXT("Section", "Mod Runtime"));
 		Section.AddMenuEntry(
-		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "构建 Mod 开发插件"),
-		    LOCTEXT("GenerateTip", "从当前宿主 Editor 提取契约并构建 Mod 开发套件。"),
+		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "构建 Mod 开发 SDK"),
+		    LOCTEXT("GenerateTip", "从当前宿主 Editor 提取契约并构建 Mod 开发 SDK。"),
 		    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Build")),
 		    FToolUIAction(FToolMenuExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
 		                  FToolMenuCanExecuteAction::CreateLambda(
@@ -233,7 +244,7 @@ private:
 		const FString Project = Absolute(FPaths::GetProjectFilePath());
 		const FString Engine = Absolute(FPaths::EngineDir());
 		const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
-		const FString Directory = OutputDirectory() / TEXT("Tasks") / Id;
+		const FString Directory = TaskDirectory() / Id;
 		const FString File = Directory / TEXT("Task.json");
 		FDevelopmentPluginBuild Build;
 		FText Error;
@@ -258,7 +269,7 @@ private:
 		Task->SetStringField(TEXT("architecture"), TEXT("x64"));
 #endif
 		Task->SetStringField(TEXT("outputDirectory"), Build.OutputDirectory);
-		Task->SetStringField(TEXT("sdkTool"), Build.SdkTool);
+		Task->SetStringField(TEXT("sdkTool"), Build.SDKTool);
 		Task->SetNumberField(TEXT("editorPid"), FPlatformProcess::GetCurrentProcessId());
 		Task->SetStringField(TEXT("editorExecutable"), Absolute(FPlatformProcess::ExecutablePath()));
 		TArray<TSharedPtr<FJsonValue>> Flags;
@@ -287,7 +298,7 @@ private:
 		Task->SetObjectField(TEXT("modules"), Modules);
 		if (!IFileManager::Get().MakeDirectory(*Directory, true) || !PublishResponse(File, Task))
 		{
-			ReportError(LOCTEXT("TaskFailed", "无法写入 Mod 开发套件构建任务。"));
+			ReportError(LOCTEXT("TaskFailed", "无法写入 Mod 开发 SDK 构建任务。"));
 			return;
 		}
 		Process = FPlatformProcess::CreateProc(*Build.Executable, *Build.Arguments, true, true, true, nullptr, 0,
@@ -379,7 +390,7 @@ private:
 		{
 			return;
 		}
-		FNotificationInfo Info(LOCTEXT("Started", "正在构建 Mod 开发套件"));
+		FNotificationInfo Info(LOCTEXT("Started", "正在构建 Mod 开发 SDK"));
 		Info.bFireAndForget = false;
 		Info.bUseThrobber = true;
 		Info.HyperlinkText = LOCTEXT("LiveLog", "打开构建日志");
@@ -504,7 +515,7 @@ private:
 			const FText Action = Task->GetStringField(TEXT("hostState")) == TEXT("NeedsRestart")
 			                         ? LOCTEXT("Restart", "需要重新启动当前宿主 Editor。")
 			                         : LOCTEXT("Update", "需要关闭当前宿主 Editor 并原地增量更新一次。");
-			const FText Question = FText::Format(LOCTEXT("Confirm", "{0}\n{1}\n\n保存资产并继续构建 Mod 开发套件？"),
+			const FText Question = FText::Format(LOCTEXT("Confirm", "{0}\n{1}\n\n保存资产并继续构建 Mod 开发 SDK？"),
 			                                     Action, FText::FromString(Task->GetStringField(TEXT("reason"))));
 			const bool bConsent = FMessageDialog::Open(EAppMsgType::YesNo, Question) == EAppReturnType::Yes;
 			if (bConsent && !SavePackages())
@@ -583,17 +594,18 @@ private:
 		if (Stage == TEXT("Completed") && Task.TryGetObjectField(TEXT("result"), Result) && Result &&
 		    (*Result)->TryGetStringField(TEXT("bundle"), Bundle) && FPaths::FileExists(Bundle / TEXT("Manifest.json")))
 		{
-			Notify(LOCTEXT("Succeeded", "Mod 开发套件已构建并验证。"), SNotificationItem::CS_Success, Log, Bundle);
+			Notify(LOCTEXT("Succeeded", "Mod 开发 SDK 已构建并验证。"), SNotificationItem::CS_Success, Log, Bundle);
 		}
 		else if (Stage == TEXT("Cancelled"))
 		{
-			Notify(LOCTEXT("Cancelled", "已取消 Mod 开发套件构建。"), SNotificationItem::CS_None, Log);
+			Notify(LOCTEXT("Cancelled", "已取消 Mod 开发 SDK 构建。"), SNotificationItem::CS_None, Log);
 		}
 		else
 		{
 			FString Error;
 			Task.TryGetStringField(TEXT("error"), Error);
-			ReportError(FText::Format(LOCTEXT("Failed", "Mod 开发套件构建失败。\n{0}"), FText::FromString(Error)), Log);
+			ReportError(FText::Format(LOCTEXT("Failed", "Mod 开发 SDK 构建失败。\n{0}"), FText::FromString(Error)),
+			            Log);
 		}
 		return false;
 	}

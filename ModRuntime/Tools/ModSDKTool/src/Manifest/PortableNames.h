@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 class PortableNames
 {
@@ -14,4 +14,4 @@ public:
 	static void Identifier(std::string_view Value);
 	static void PortablePath(std::string_view Value);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

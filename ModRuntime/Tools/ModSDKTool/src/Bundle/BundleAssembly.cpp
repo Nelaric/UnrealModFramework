@@ -15,22 +15,27 @@
 #include <stdexcept>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
-void BundleAssembly::CopySdkPackages(const SdkRequest& Request, const PluginPackages& Packages,
+void BundleAssembly::CopySDKPackages(const SDKRequest& Request, const PluginPackages& Packages,
                                      const std::string& Plugin, const fs::path& Bundle)
 {
-	StageFiles::CopyTree(Packages.Sdk, Bundle / "Plugins" / Plugin);
+	if (Request.Publication == SDKPublication::Current)
+	{
+		StageFiles::CopyTree(Packages.SDK, Bundle);
+		return;
+	}
+	StageFiles::CopyTree(Packages.SDK, Bundle / "Plugins" / Plugin);
 	StageFiles::CopyTree(Packages.Development, Bundle / "Plugins" / PluginSources::DevelopmentPluginName);
-	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Contract" / "SdkContract.json",
+	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Contract" / "SDKContract.json",
 	                                          Request.Contract.dump(2) + "\n");
 	if (!Request.LifecycleArtifact.is_null())
 	{
 		const std::string Resource = JsonDocument::Text(Request.LifecycleArtifact, "relativePath");
-		StageFiles::CopyFile(Mod::BuildTool::Path::ResolveGeneratedPath(Packages.Sdk, Resource),
+		StageFiles::CopyFile(Mod::BuildTool::Path::ResolveGeneratedPath(Packages.SDK, Resource),
 		                     Mod::BuildTool::Path::ResolveGeneratedPath(Bundle, Resource));
 	}
 	if (!Request.ConnectionArtifact.is_null())
@@ -46,7 +51,7 @@ void BundleAssembly::CopySdkPackages(const SdkRequest& Request, const PluginPack
 	}
 }
 
-void BundleAssembly::CopySdkNativeArtifacts(const SdkRequest& Request, const fs::path& Bundle)
+void BundleAssembly::CopySDKNativeArtifacts(const SDKRequest& Request, const fs::path& Bundle)
 {
 	for (const Json& Header : Request.Headers)
 	{
@@ -56,7 +61,7 @@ void BundleAssembly::CopySdkNativeArtifacts(const SdkRequest& Request, const fs:
 	}
 }
 
-Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::path& Bundle, const std::string& Plugin,
+Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::path& Bundle, const std::string& Plugin,
                                          const Json& GameVerification)
 {
 	const bool bGameBuilt = !GameVerification.is_null();
@@ -69,7 +74,7 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	const Json Capabilities = {{"sharedRuntimeSourceIncluded", true}, {"authorEditorBuilt", true},
 	                           {"typedBlueprintCallsBuilt", true},    {"hostFinalLinkVerified", bHostLinked},
 	                           {"gameSdkRuntimeBuilt", bGameBuilt},   {"runtimeBindingVerified", false}};
-	const std::string Runtime = Plugin + "Runtime";
+	const std::string Runtime = RuntimeModuleName;
 	const std::string Client = "Source/" + Runtime + "/Private/" +
 	                           fs::path(Request.ClientSource.at("relativePath").get<std::string>()).filename().string();
 	Json Targets = Request.Targets;
@@ -79,7 +84,7 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	}
 	Json Manifest = {
 	    {"format", "UMF.ModSdkBundle"},
-	    {"schemaVersion", 4},
+	    {"schemaVersion", 5},
 	    {"toolVersion", "0.1.0"},
 	    {"sdkVersion", Request.Document.at("sdkVersion")},
 	    {"pluginName", Plugin},
@@ -96,11 +101,11 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	    {"targets", Targets},
 	    {"capabilities", Capabilities},
 	    {"files", BundleInventory::Inventory(Bundle)}};
-	if (Request.Publication == SdkPublication::Current)
+	if (Request.Publication == SDKPublication::Current)
 	{
 		Manifest["publication"] = "Current";
 	}
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Manifest.json", Manifest.dump(2) + "\n");
 	return Capabilities;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

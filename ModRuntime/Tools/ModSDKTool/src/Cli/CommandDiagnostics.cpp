@@ -5,10 +5,10 @@
 
 #include <exception>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 int CommandDiagnostics::ReportCommandError(const std::exception& Error)
 {
 	return ResultOutput::ReportFailure(Error, {});
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

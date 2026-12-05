@@ -6,7 +6,7 @@
 #include <map>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Options = std::map<std::string, std::string>;
@@ -17,4 +17,4 @@ public:
 	static fs::path OptionPath(const Options& Options, const char* Key);
 	static fs::path ResultPath(const Options& Options);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

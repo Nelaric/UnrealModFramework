@@ -16,18 +16,18 @@ add_executable(ModSDKTool
     src/Build/BuildProgress.h
     src/Build/PathRelations.cpp
     src/Build/PathRelations.h
-    src/Build/SdkBuild.cpp
-    src/Build/DevelopmentKit.cpp
-    src/Build/DevelopmentKit.h
-    src/Build/ReleaseKit.cpp
-    src/Build/ReleaseKit.h
-    src/Build/SdkBuild.h
-    src/Build/SdkInputCheck.cpp
-    src/Build/SdkInputCheck.h
-    src/Build/SdkRequest.cpp
-    src/Build/SdkRequest.h
-    src/Build/SdkProject.cpp
-    src/Build/SdkProject.h
+    src/Build/SDKBuild.cpp
+    src/Build/DevelopmentSDK.cpp
+    src/Build/DevelopmentSDK.h
+    src/Build/ReleaseSDK.cpp
+    src/Build/ReleaseSDK.h
+    src/Build/SDKBuild.h
+    src/Build/SDKInputCheck.cpp
+    src/Build/SDKInputCheck.h
+    src/Build/SDKRequest.cpp
+    src/Build/SDKRequest.h
+    src/Build/SDKProject.cpp
+    src/Build/SDKProject.h
     src/Build/StageFiles.cpp
     src/Build/StageFiles.h
     src/Build/Workspace.cpp
@@ -40,8 +40,8 @@ add_executable(ModSDKTool
     src/Bundle/BundlePublisher.h
     src/Bundle/BundleReuse.cpp
     src/Bundle/BundleReuse.h
-    src/Bundle/SdkBundle.cpp
-    src/Bundle/SdkBundle.h
+    src/Bundle/SDKBundle.cpp
+    src/Bundle/SDKBundle.h
     src/Cli/CommandDiagnostics.cpp
     src/Cli/CommandDiagnostics.h
     src/Cli/CommandLine.cpp
@@ -54,10 +54,10 @@ add_executable(ModSDKTool
     src/Cli/EditorBuildOptions.h
     src/Cli/ResultOutput.cpp
     src/Cli/ResultOutput.h
-    src/Cli/SdkBuildCommands.cpp
-    src/Cli/SdkBuildCommands.h
-    src/Cli/SdkInspectCommand.cpp
-    src/Cli/SdkInspectCommand.h
+    src/Cli/SDKBuildCommands.cpp
+    src/Cli/SDKBuildCommands.h
+    src/Cli/SDKInspectCommand.cpp
+    src/Cli/SDKInspectCommand.h
     src/Editor/DevelopmentEditorResources.h
     src/Editor/EditorBuild.cpp
     src/Editor/EditorBuild.h
@@ -75,8 +75,8 @@ add_executable(ModSDKTool
     src/Generation/GeneratedFile.h
     src/Generation/ReferenceWriter.cpp
     src/Generation/ReferenceWriter.h
-    src/Generation/SdkPluginGenerator.cpp
-    src/Generation/SdkPluginGenerator.h
+    src/Generation/SDKPluginGenerator.cpp
+    src/Generation/SDKPluginGenerator.h
     src/Generation/TypedMethodWriter.cpp
     src/Generation/TypedMethodWriter.h
     src/Generation/WrapperErrors.cpp
@@ -91,12 +91,12 @@ add_executable(ModSDKTool
     src/Manifest/JsonDocument.h
     src/Manifest/PortableNames.cpp
     src/Manifest/PortableNames.h
-    src/Manifest/SdkInputs.cpp
-    src/Manifest/SdkInputs.h
+    src/Manifest/SDKInputs.cpp
+    src/Manifest/SDKInputs.h
     src/Manifest/TargetArtifacts.cpp
     src/Manifest/TargetArtifacts.h
-    src/Manifest/SdkPlan.cpp
-    src/Manifest/SdkPlan.h
+    src/Manifest/SDKPlan.cpp
+    src/Manifest/SDKPlan.h
     src/Process/Handle.cpp
     src/Process/Handle.h
     src/Process/ProcessArguments.cpp

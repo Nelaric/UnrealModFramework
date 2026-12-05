@@ -10,7 +10,7 @@
 #include <sstream>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -59,7 +59,7 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 				Prepare << "\tFString " << Arg << "Path;\n"
 				        << "\tif ((" << Arg << ".GetNativeContext() != 0 || " << Arg << ".GetNativeObject() != 0) &&\n"
 				        << "\t    (" << Arg << ".GetNativeContext() != Target.GetNativeContext() ||\n"
-				        << "\t     !::ReadSdkObjectPath(Target.GetNativeContext(), " << Arg << ".GetNativeObject(), "
+				        << "\t     !::ReadSDKObjectPath(Target.GetNativeContext(), " << Arg << ".GetNativeObject(), "
 				        << (Parameter.at("const").get<bool>() ? "false" : "true") << ", " << Arg << "Path)))\n"
 				        << "\t{ ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n";
 			}
@@ -131,4 +131,4 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 	}
 	Source << "\tOutcome = " << Outcome << "::Succeeded;\n}\n\n";
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

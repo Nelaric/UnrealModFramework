@@ -12,7 +12,7 @@
 #include <csignal>
 #endif
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 #ifdef _WIN32
 class ProcessCancellation
@@ -47,4 +47,4 @@ private:
 	static void CancelChild(int Signal);
 };
 #endif
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

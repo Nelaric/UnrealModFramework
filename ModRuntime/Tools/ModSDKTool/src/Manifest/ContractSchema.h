@@ -4,7 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -16,4 +16,4 @@ public:
 	/// Returns the identity key for the accepted schema version.
 	static const char* ContractIdentityKey(const Json& Document, const char* Key);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

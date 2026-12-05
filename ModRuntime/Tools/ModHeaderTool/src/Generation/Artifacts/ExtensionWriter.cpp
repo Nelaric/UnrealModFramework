@@ -384,7 +384,7 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 		}
 		const std::string Prefix = "Host/" + Module.Name + "/" + Module.Name;
 		const std::string HeaderName = Module.Name + ".modextensions.h";
-		if (Model.bSdkContract)
+		if (Model.bSDKContract)
 		{
 			continue;
 		}

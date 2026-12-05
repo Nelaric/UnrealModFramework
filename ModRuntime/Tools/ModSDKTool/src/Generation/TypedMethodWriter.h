@@ -9,7 +9,7 @@
 #include <sstream>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 using Json = nlohmann::json;
 
@@ -24,4 +24,4 @@ public:
 private:
 	static std::string NativeScalar(const std::string& Type);
 };
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 #ifdef _WIN32
 class ProcessArguments
@@ -14,4 +14,4 @@ public:
 	static std::wstring Quote(std::string_view Value);
 };
 #endif
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

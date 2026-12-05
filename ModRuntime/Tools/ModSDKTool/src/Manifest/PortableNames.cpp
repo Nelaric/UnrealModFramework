@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -64,4 +64,4 @@ void PortableNames::PortablePath(std::string_view Value)
 		}
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

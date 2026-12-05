@@ -11,7 +11,7 @@ struct FDevelopmentPluginBuild
 	FString Executable;
 	FString Arguments;
 	FString OutputDirectory;
-	FString SdkTool;
+	FString SDKTool;
 
 	static bool TryPrepare(const FString& PluginDirectory, const FString& EngineDirectory, const FString& ProjectFile,
 	                       const FString& TaskFile, FDevelopmentPluginBuild& OutBuild, FText& OutError);

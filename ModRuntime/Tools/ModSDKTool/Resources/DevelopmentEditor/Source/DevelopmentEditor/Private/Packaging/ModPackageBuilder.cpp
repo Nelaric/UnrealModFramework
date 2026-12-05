@@ -78,10 +78,24 @@ bool ReadJson(FArchive& File, uint64 Size, TSharedPtr<FJsonObject>& OutObject)
 	       OutObject.IsValid();
 }
 
-FString Resources()
+FString SDKPluginDirectory()
 {
-	const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("ModDevelopmentSDKEditor"));
-	return Plugin ? FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir() / TEXT("Resources")) : FString();
+	const auto Plugin = IPluginManager::Get().GetModuleOwnerPlugin(TEXT("DevelopmentEditor"));
+	return Plugin ? FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir()) : FString();
+}
+
+FString SDKContractFile(const FString& SDK)
+{
+	for (const TCHAR* Relative : {TEXT("Resources/SDKContract.json"), TEXT("Resources/SdkContract.json"),
+	                              TEXT("Contract/SDKContract.json"), TEXT("Contract/SdkContract.json")})
+	{
+		const FString Candidate = SDK / Relative;
+		if (FPaths::FileExists(Candidate))
+		{
+			return Candidate;
+		}
+	}
+	return SDK / TEXT("Contract/SDKContract.json");
 }
 
 bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
@@ -97,7 +111,8 @@ bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 
 bool ValidateExtensionContracts(FJsonObject& Extensions)
 {
-	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*(Resources() / TEXT("SdkContract.json"))));
+	const FString ContractFile = SDKContractFile(SDKPluginDirectory());
+	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*ContractFile));
 	TSharedPtr<FJsonObject> Contract;
 	FString Format, Status;
 	constexpr int64 MaxContractSize = 16 * 1024 * 1024;
@@ -404,17 +419,19 @@ bool FModPackageRequest::Validate(FText& OutError) const
 		OutError = LOCTEXT("BadVersion", "Mod 版本应为三段数字，例如 1.0.0。");
 		return false;
 	}
-	const FString Kit = Resources();
-	if (Kit.IsEmpty() || !FPaths::FileExists(Kit / TEXT("BuildService.json")) ||
-	    !FPaths::FileExists(Kit / TEXT("SdkContract.json")) || !FPaths::FileExists(Kit / TEXT("Submit.py")))
+	const FString SDK = SDKPluginDirectory();
+	const FString Resources = SDK / TEXT("Resources");
+	if (SDK.IsEmpty() || !FPaths::FileExists(Resources / TEXT("BuildService.json")) ||
+	    !FPaths::FileExists(SDKContractFile(SDK)) || !FPaths::FileExists(Resources / TEXT("Submit.py")))
 	{
 		OutError = LOCTEXT("MissingService", "游戏方尚未提供完整的发行 SDK 和打包服务。");
 		return false;
 	}
 	if (TimeoutMinutes < 1 || TimeoutMinutes > 1440 || FPaths::GetExtension(OutputFile) != TEXT("mod") ||
-	    !IsCommandArgument(OutputFile) || !IsCommandArgument(Kit) ||
+	    !IsCommandArgument(OutputFile) || !IsCommandArgument(Resources) ||
 	    !IsCommandArgument(FullPath(FPaths::GetProjectFilePath())) || FPaths::FileExists(OutputFile) ||
-	    FPaths::IsUnderDirectory(OutputFile, FullPath(ContentDirectory)) || FPaths::IsUnderDirectory(OutputFile, Kit))
+	    FPaths::IsUnderDirectory(OutputFile, FullPath(ContentDirectory)) ||
+	    FPaths::IsUnderDirectory(OutputFile, Resources))
 	{
 		OutError =
 		    LOCTEXT("BadOutput",
@@ -499,7 +516,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 #endif
 	const FString Python =
 	    FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Python3") / Interpreter);
-	const FString Submit = Resources() / TEXT("Submit.py");
+	const FString Submit = SDKPluginDirectory() / TEXT("Resources/Submit.py");
 	const bool bSuccess =
 	    FPaths::FileExists(Python) &&
 	    RunPackagingProcess(Python, FString::Printf(TEXT("-I -B -X utf8 \"%s\" \"%s\""), *Submit, *JobPath), Deadline);

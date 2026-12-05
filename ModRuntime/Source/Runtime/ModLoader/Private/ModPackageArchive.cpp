@@ -322,8 +322,8 @@ bool ReadFileBytes(const FString& Path, int64 Limit, TArray<uint8>& Bytes)
 
 bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 {
-	FString Version, SdkVersion, Team;
-	if (!Release.TryGetStringField(TEXT("sdkVersion"), SdkVersion) || SdkVersion.IsEmpty() ||
+	FString Version, SDKVersion, Team;
+	if (!Release.TryGetStringField(TEXT("sdkVersion"), SDKVersion) || SDKVersion.IsEmpty() ||
 	    !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
 	    (!Team.IsEmpty() &&
 	     (Target.Image != Native::EImageFormat::MachO || Team.Len() != 10 ||

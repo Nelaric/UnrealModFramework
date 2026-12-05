@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Mod::BuildTool::BuildLock;
@@ -89,4 +89,4 @@ void EditorPlugin::BuildEditorPlugin(const EditorBuild& Editor, const fs::path& 
 	}
 	BuildProgress::ReportStage("Publish", "Published verified authoring plugin at " + Path::PathToUtf8(Output));
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

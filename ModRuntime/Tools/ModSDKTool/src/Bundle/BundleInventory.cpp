@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -41,4 +41,4 @@ Json BundleInventory::Inventory(const fs::path& Root)
 	          { return Left.at("path").get<std::string>() < Right.at("path").get<std::string>(); });
 	return Result;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

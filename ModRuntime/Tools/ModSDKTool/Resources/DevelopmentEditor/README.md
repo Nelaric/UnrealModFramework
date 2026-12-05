@@ -6,9 +6,9 @@ English | [简体中文](README.zh-CN.md)
 
 ## Install the game SDK
 
-Use the UE Editor build, platform and architecture specified by the game's publisher. Copy both plugins from the release kit's `Plugins/` into your author project, under `<project>/Plugins/`. Enable the game SDK and `ModDevelopmentSDKEditor`, then reopen the project. Use the public headers in the kit's `Native/Include/` if writing native callbacks.
+Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the game SDK plugin into `<project>/Plugins/`, enable it, and reopen the project. Add `GameExport` to your C++ module's `.Build.cs` dependencies for the public SDK headers and calls. If the publisher supplies a separate `ModDevelopmentSDKEditor` plugin with a versioned release SDK, install and enable it alongside the game SDK.
 
-Editing works with a development SDK. Packaging requires the publisher's release kit, UE's bundled Python 3.11, system OpenSSH and access to the kit's build service. Set up the SSH identity as directed by the publisher, for example through the workstation's SSH agent. The connection is noninteractive and uses the kit's host key. The publisher supplies the target compilers and platform SDKs.
+Editing works with a development SDK. Packaging requires the publisher's release SDK, UE's bundled Python 3.11, system OpenSSH and access to the SDK's build service. Set up the SSH identity as directed by the publisher, for example through the workstation's SSH agent. The connection is noninteractive and uses the SDK's host key. The publisher supplies the target compilers and platform SDKs.
 
 ## Create the content
 
@@ -45,12 +45,12 @@ Registration and callbacks run on the Game Thread per World. Treat callback buff
 ## Package, install and verify
 
 1. Choose **Mod → 打包 Mod…**. Select the enabled content plugin or current project content, enter a three-part version such as `1.0.0`, choose the manifest if used, and click **开始打包**. The publisher receives the selected assets, declarations and permitted source.
-2. Use the completed `Saved/PackagedMods/<name>-<version>.mod` by default, or the output directory you chose. The job succeeds only after every target in the release kit passes. Use a new version or destination for a new build. In case of errors, use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to report the failure to the publisher. Install only a completed `.mod` file.
+2. Use the completed `Saved/PackagedMods/<name>-<version>.mod` by default, or the output directory you chose. The job succeeds only after every target in the release SDK passes. Use a new version or destination for a new build. In case of errors, use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to report the failure to the publisher. Install only a completed `.mod` file.
 3. Close the game and copy the file into the publisher's installation path. For the default layout, use `Mods/` beside the actual Windows or Linux game executable, or `~/Library/Application Support/Epic/<project>/Mods/` on macOS. Start the matching game release and exercise the extension and its content. If loading fails, check the game's log for a release, dependency, grant or package identity mismatch. Test a new version in a fresh game process.
 
 ## Headless packaging
 
-Use the matching author project and the same release kit as for interactive packaging. Use a fresh output path. Paths in this version 5 request are resolved from the author project. For project mode, set `packageProject` to `true` and use the project name for `pluginName`. Set `extensionsFile` to the manifest path when using extensions. Use a whole-number timeout from 1 to 1440 minutes.
+Use the matching author project and the same release SDK as for interactive packaging. Use a fresh output path. Paths in this version 5 request are resolved from the author project. For project mode, set `packageProject` to `true` and use the project name for `pluginName`. Set `extensionsFile` to the manifest path when using extensions. Use a whole-number timeout from 1 to 1440 minutes.
 
 ~~~json
 {

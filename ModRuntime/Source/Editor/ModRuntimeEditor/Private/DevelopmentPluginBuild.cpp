@@ -14,7 +14,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 {
 	if (ProjectFile.IsEmpty() || !FPaths::FileExists(ProjectFile))
 	{
-		OutError = LOCTEXT("MissingProject", "请先打开需要构建 Mod 开发套件的 UE 工程。");
+		OutError = LOCTEXT("MissingProject", "请先打开需要构建 Mod 开发 SDK 的 UE 工程。");
 		return false;
 	}
 	const FString Project = FPaths::ConvertRelativePathToFull(ProjectFile);
@@ -29,19 +29,19 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 			return false;
 		}
 	}
-	const FString Output = FPaths::GetPath(Project) / TEXT("Saved/ModTools/DevelopmentKit");
+	const FString Output = FPaths::GetPath(Project) / TEXT("Saved/ModTools/DevelopmentSDK");
 #if PLATFORM_WINDOWS
 	const FString Suffix = TEXT(".exe");
 #else
 	const FString Suffix;
 #endif
-	const FString Mdt = Tools / (TEXT("build/ModSDKTool/ModSDKTool") + Suffix);
-	const FString Mbt = Tools / (TEXT("build/ModBuildTool/ModBuildTool") + Suffix);
-	const FString Mht = Tools / (TEXT("build/ModHeaderTool/ModHeaderTool") + Suffix);
-	const FString Mst = Tools / (TEXT("build/ModSourceTool/ModSourceTool") + Suffix);
-	if (FPaths::FileExists(Mdt) && FPaths::FileExists(Mbt) && FPaths::FileExists(Mht) && FPaths::FileExists(Mst))
+	const FString MDT = Tools / (TEXT("build/ModSDKTool/ModSDKTool") + Suffix);
+	const FString MBT = Tools / (TEXT("build/ModBuildTool/ModBuildTool") + Suffix);
+	const FString MHT = Tools / (TEXT("build/ModHeaderTool/ModHeaderTool") + Suffix);
+	const FString MST = Tools / (TEXT("build/ModSourceTool/ModSourceTool") + Suffix);
+	if (FPaths::FileExists(MDT) && FPaths::FileExists(MBT) && FPaths::FileExists(MHT) && FPaths::FileExists(MST))
 	{
-		OutBuild = {Mbt, FString::Printf(TEXT("editor-sdk-task --task \"%s\""), *TaskFile), Output, Mdt};
+		OutBuild = {MBT, FString::Printf(TEXT("editor-sdk-task --task \"%s\""), *TaskFile), Output, MDT};
 		return true;
 	}
 #if PLATFORM_WINDOWS
@@ -72,10 +72,10 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 	}
 	OutBuild = {Shell,
 	            FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" editor-sdk-task \"%s\"\""), *NativeScript, *NativeTask),
-	            Output, Mdt};
+	            Output, MDT};
 #else
 	OutBuild = {TEXT("/bin/sh"), FString::Printf(TEXT("\"%s\" editor-sdk-task \"%s\""), *Script, *TaskFile), Output,
-	            Mdt};
+	            MDT};
 #endif
 	return true;
 }

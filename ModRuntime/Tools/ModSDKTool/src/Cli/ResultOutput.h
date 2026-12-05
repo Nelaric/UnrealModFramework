@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <iostream>
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace fs = std::filesystem;
 
@@ -37,4 +37,4 @@ template <typename ActionType> int ResultOutput::ExecuteWithResult(const fs::pat
 		return ReportFailure(Error, Output);
 	}
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool

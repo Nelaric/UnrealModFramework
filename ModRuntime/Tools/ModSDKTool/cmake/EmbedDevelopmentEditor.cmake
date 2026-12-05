@@ -7,7 +7,7 @@ set(source [=[// Copyright (c) 2026 Nelaric Contributors
 // Generated from the DevelopmentEditor resources by CMake.
 #include "ModSDKTool/src/Editor/DevelopmentEditorResources.h"
 
-namespace Mod::SdkTool
+namespace Mod::SDKTool
 {
 namespace
 {
@@ -34,7 +34,7 @@ std::span<const EmbeddedResource> GetDevelopmentEditorResources()
 {
     return Resources;
 }
-} // namespace Mod::SdkTool
+} // namespace Mod::SDKTool
 ]=])
 file(WRITE "${OUTPUT_FILE}.tmp" "${source}")
 file(RENAME "${OUTPUT_FILE}.tmp" "${OUTPUT_FILE}")
