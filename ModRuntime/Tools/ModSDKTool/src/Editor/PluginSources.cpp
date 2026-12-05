@@ -66,8 +66,8 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Work)
 	WriteDevelopmentEditorResources(Source);
 
 	const Json Descriptor = {{"FileVersion", 3},
-	                         {"Version", 7},
-	                         {"VersionName", "1.0.0-beta.0.dev.2"},
+	                         {"Version", 8},
+	                         {"VersionName", "1.0.0-beta.0.dev.3"},
 	                         {"FriendlyName", "模组开发 SDK 编辑器"},
 	                         {"Description", "Independent mod development SDK editor for UnrealModFramework."},
 	                         {"Category", "Mod Framework"},
