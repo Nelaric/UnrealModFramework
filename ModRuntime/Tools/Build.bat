@@ -2,7 +2,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 set "UMF_TOOLS_DIRECTORY=%~dp0"
-set "UMF_CMAKE_FINDER=%UMF_TOOLS_DIRECTORY%..\..\Setup\FindCMake.bat"
+set "UMF_CMAKE_FINDER=%UMF_TOOLS_DIRECTORY%FindCMake.bat"
 if defined UMF_BUILD_FROM_RESOLVED_DIRECTORY goto invoke_cmake
 set "UMF_SCRIPT_NAME=Build.cmake"
 set "UMF_SHOW_HELP="
@@ -134,7 +134,7 @@ goto resolve_tools_directory
 set "UMF_SHOW_HELP=1"
 
 :resolve_tools_directory
-if exist "%UMF_CMAKE_FINDER%" goto invoke_cmake
+rem CMake caches the source path, so build through the physical Tools directory.
 set "UMF_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if not exist "%UMF_POWERSHELL%" goto invoke_cmake
 if not exist "%UMF_TOOLS_DIRECTORY%BuildFromDirectory.ps1" goto invoke_cmake
