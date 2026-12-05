@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ModNativeLibrary.h"
+#include "ModAPINative.h"
 #include "ModExtension.h"
 #include "ModInstance.h"
 #include "UObject/StrongObjectPtr.h"
