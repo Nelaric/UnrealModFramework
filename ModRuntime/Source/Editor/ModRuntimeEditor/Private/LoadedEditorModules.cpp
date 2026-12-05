@@ -8,6 +8,8 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/Archive.h"
 
+#include <filesystem>
+
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #elif PLATFORM_LINUX
@@ -22,6 +24,22 @@ namespace Mod::RuntimeEditor
 {
 namespace
 {
+bool SameModuleFile(const FString& Left, const FString& Right)
+{
+	if (Left.IsEmpty() || Right.IsEmpty())
+	{
+		return false;
+	}
+	const FString LeftPath = FPaths::ConvertRelativePathToFull(Left);
+	const FString RightPath = FPaths::ConvertRelativePathToFull(Right);
+	std::error_code Error;
+#if PLATFORM_WINDOWS
+	return std::filesystem::equivalent(*LeftPath, *RightPath, Error);
+#else
+	return std::filesystem::equivalent(TCHAR_TO_UTF8(*LeftPath), TCHAR_TO_UTF8(*RightPath), Error);
+#endif
+}
+
 #if PLATFORM_WINDOWS
 TArrayView<const uint8> ImageId(const uint8* Image)
 {
@@ -57,16 +75,17 @@ TArrayView<const uint8> ImageId(const uint8* Image)
 	return {};
 }
 
-bool ImageMatches(FString Path)
+bool ImageMatches(FString LoadedPath, FString DiskPath)
 {
-	FPaths::MakePlatformFilename(Path);
-	const auto Loaded = ImageId(reinterpret_cast<const uint8*>(::GetModuleHandleW(*Path)));
+	FPaths::MakePlatformFilename(LoadedPath);
+	FPaths::MakePlatformFilename(DiskPath);
+	const auto Loaded = ImageId(reinterpret_cast<const uint8*>(::GetModuleHandleW(*LoadedPath)));
 	if (Loaded.IsEmpty())
 	{
 		return false;
 	}
-	const HANDLE File = ::CreateFileW(*Path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-	                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+	const HANDLE File = ::CreateFileW(*DiskPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+	                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (File == INVALID_HANDLE_VALUE)
 	{
 		return false;
@@ -116,18 +135,19 @@ TArray<uint8> BuildId(const uint8* Notes, uint64 Size)
 	return {};
 }
 
-bool ImageMatches(const FString& Path)
+bool ImageMatches(const FString& LoadedPath, const FString& DiskPath)
 {
 	struct FSearch
 	{
 		const FString& Path;
 		TArray<uint8> Id;
-	} Search{Path, {}};
+	} Search{LoadedPath, {}};
 	dl_iterate_phdr(
 	    [](dl_phdr_info* Image, size_t, void* User)
 	    {
 		    auto& Result = *static_cast<FSearch*>(User);
-		    if (!FPaths::IsSamePath(UTF8_TO_TCHAR(Image->dlpi_name), Result.Path))
+		    const FString ImagePath = UTF8_TO_TCHAR(Image->dlpi_name);
+		    if (!FPaths::IsSamePath(ImagePath, Result.Path) && !SameModuleFile(ImagePath, Result.Path))
 		    {
 			    return 0;
 		    }
@@ -147,7 +167,7 @@ bool ImageMatches(const FString& Path)
 		    return 1;
 	    },
 	    &Search);
-	TUniquePtr<FArchive> Disk(IFileManager::Get().CreateFileReader(*Path));
+	TUniquePtr<FArchive> Disk(IFileManager::Get().CreateFileReader(*DiskPath));
 	ElfW(Ehdr) Header{};
 	if (Search.Id.IsEmpty() || !Disk || Disk->TotalSize() < static_cast<int64>(sizeof(Header)))
 	{
@@ -200,18 +220,19 @@ TArrayView<const uint8> ImageId(const uint8* Commands, uint32 Size, uint32 Count
 	return {};
 }
 
-bool ImageMatches(const FString& Path)
+bool ImageMatches(const FString& LoadedPath, const FString& DiskPath)
 {
 	const mach_header_64* Image = nullptr;
 	for (uint32 Index = 0; Index < _dyld_image_count(); ++Index)
 	{
-		if (FPaths::IsSamePath(UTF8_TO_TCHAR(_dyld_get_image_name(Index)), Path))
+		const FString ImagePath = UTF8_TO_TCHAR(_dyld_get_image_name(Index));
+		if (FPaths::IsSamePath(ImagePath, LoadedPath) || SameModuleFile(ImagePath, LoadedPath))
 		{
 			Image = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(Index));
 			break;
 		}
 	}
-	TUniquePtr<FArchive> Disk(IFileManager::Get().CreateFileReader(*Path));
+	TUniquePtr<FArchive> Disk(IFileManager::Get().CreateFileReader(*DiskPath));
 	if (!Image || Image->magic != MH_MAGIC_64 || !Disk ||
 	    Disk->TotalSize() < static_cast<int64>(sizeof(mach_header_64)))
 	{
@@ -306,8 +327,12 @@ bool CheckLoadedEditorModules(const FJsonObject& Expected, const FString& Engine
 			OutReason = TEXT("The task contains an invalid module manifest.");
 			return false;
 		}
-		if (Manager.IsModuleLoaded(ModuleName) &&
-		    (!FPaths::IsSamePath(Manager.GetModuleFilename(ModuleName), OnDisk) || !ImageMatches(OnDisk)))
+		if (!Manager.IsModuleLoaded(ModuleName))
+		{
+			continue;
+		}
+		const FString LoadedPath = FPaths::ConvertRelativePathToFull(Manager.GetModuleFilename(ModuleName));
+		if (!SameModuleFile(LoadedPath, OnDisk) || !ImageMatches(LoadedPath, OnDisk))
 		{
 			OutReason = FString::Printf(TEXT("Loaded image identity differs from the UBT binary for %s."), *Name);
 			return false;
