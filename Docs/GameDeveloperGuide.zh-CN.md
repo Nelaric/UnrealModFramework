@@ -57,6 +57,14 @@ int32 ChangeScore(int32 Delta);
 
 API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
+为 C++20 原生作者在源类型上导出玩法 API、允许的 Hook 阶段和 Event。MDT 将这些声明生成为相应的 SDK 行为类。例如游戏中的 `AExampleCharacter` 对应作者在 `ExampleCharacter.h` 中继承的 `UExampleCharacter`。游戏端导出名称和签名决定作者可用的行为方法。`FString` 值参数和常量引用参数使用有长度限制的 UTF-8 传输。Hook 和 Event 覆盖中调用的 API 仍须通过其本身的授权。
+
+如需提供对象操作，在 `Prepare` 前填写 `FWorldPolicy::NativeObjects`。每个别名对应确切导出的 World `TypeId` 和授予目标 Mod 的权限。设置弱引用 `Object` 以支持查找，设置明确的 `FSoftClassPath` 以加载获准类，包括蓝图类。使用 `bCreate` 授权构造普通 UObject，使用 `bRetain` 授权强引用租约。通过 `bReadOnly` 控制别名是否允许经导出 API 修改对象。使用时校验注册的投影、当前 World 和授权。
+
+对于已导出的本地玩家提供者，在 `NativePlayers` 中为其添加别名，指定确切的类型、本地玩家和授权。SDK 的 `FGamePlayer` 使用现有玩家作用域和提供者注册表。玩家或控制器发生变化时撤销原上下文。
+
+World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到 `OnModWorldReady`。`ReflectNativeMod` 可在游戏线程通过 V2 缓冲区协议访问指定 Mod 自有对象的反射。 [Native API 参考](API/README.zh-CN.md#native-sdk)
+
 ## 构建宿主
 
 在每个使用 C++ 导出标记的模块中，把下面一行加到对应 `.Build.cs` 构造函数的末尾。

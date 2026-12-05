@@ -17,6 +17,7 @@ UnrealModFramework adds explicit mod support to Unreal Engine games. Game develo
 - Export typed APIs, synchronous Hooks and Events from C++ and Blueprints.
 - Load cooked content and apply World-scoped extensions, including content registration, World Patches and shared services.
 - Build a game SDK that cooks content, compiles native extensions and packages Mods on the author's machine.
+- Write standalone C++20 Mods with generated behavior classes, lifecycle overrides and reflection for Mod-owned objects.
 
 ## Requirements and status
 

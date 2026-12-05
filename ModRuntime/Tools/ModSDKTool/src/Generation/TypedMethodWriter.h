@@ -21,7 +21,6 @@ public:
 	                             const std::string& Outcome, const std::string& LibraryClass,
 	                             const std::string& APIMacro, const std::string& Plugin, const WrapperErrors& Errors);
 
-private:
 	static std::string NativeScalar(const std::string& Type);
 };
 } // namespace Mod::SDKTool

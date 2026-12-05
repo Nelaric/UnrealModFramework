@@ -43,7 +43,7 @@ std::string NativeSignature::Parameters(const API& API, bool bNames)
 	{
 		const auto& Type = API.Parameters[I].Type;
 		const auto Name = "Arg" + std::to_string(I);
-		if (Type.Kind == APIType::EKind::ObjectInput)
+		if (Type.Kind == APIType::EKind::ObjectInput || Type.Kind == APIType::EKind::StringInput)
 		{
 			Result += std::string(", const char*") + (bNames ? " " + Name : "") + ", uint32_t" +
 			          (bNames ? " " + Name + "Size" : "");
@@ -75,6 +75,10 @@ std::string NativeSignature::Arguments(const API& API, bool bSource)
 		{
 			Result +=
 			    bSource ? "static_cast<" + Type.Cpp + ">(" + Arg + "Object.GetValue())" : Arg + ", " + Arg + "Size";
+		}
+		else if (Type.Kind == APIType::EKind::StringInput)
+		{
+			Result += bSource ? Arg + "String" : Arg + ", " + Arg + "Size";
 		}
 		else
 		{

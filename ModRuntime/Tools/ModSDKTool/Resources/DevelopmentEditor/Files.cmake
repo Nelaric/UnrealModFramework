@@ -19,6 +19,12 @@ set(development_editor_files
     Resources/Service.py
     Resources/Submit.py
     Resources/Toolchain.py
+    Resources/NativeReflection.py
+    NativeSDK/UObject.h
+    NativeSDK/ModReflection.h
+    NativeSDK/ModArchive.h
+    NativeSDK/ModInstance.h
+    NativeSDK/ModNativeSDK.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.cpp
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.h
     Source/DevelopmentEditor/Private/Packaging/ModProjectPackage.cpp
@@ -30,6 +36,8 @@ function(development_editor_source_path resource output)
         set(resource "../../../../Packaging/${CMAKE_MATCH_1}")
     elseif(resource STREQUAL "Resources/ModPackageTargets.inl")
         set(resource "../../../../Source/Runtime/ModLoader/Private/ModPackageTargets.inl")
+    elseif(resource MATCHES "^NativeSDK/")
+        set(resource "../${resource}")
     endif()
     set("${output}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${resource}" PARENT_SCOPE)
 endfunction()

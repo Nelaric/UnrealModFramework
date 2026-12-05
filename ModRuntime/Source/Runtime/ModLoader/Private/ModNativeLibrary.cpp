@@ -18,29 +18,31 @@ FNativeLibrary::~FNativeLibrary()
 	Close();
 }
 
-UMF_ExtensionEntryV1 FNativeLibrary::Open(const FMountedPackage& Package, FString& Error)
+FNativeEntries FNativeLibrary::Open(const FMountedPackage& Package, FString& Error)
 {
 	if (Library)
 	{
 		Error = TEXT("This native extension is already in use.");
-		return nullptr;
+		return {};
 	}
 	if (!Private::VerifyNativeExtension(Package))
 	{
 		Error = Package.ModId + TEXT(": the extracted native extension no longer matches its package.");
-		return nullptr;
+		return {};
 	}
-	UMF_ExtensionEntryV1 Entry = nullptr;
+	FNativeEntries Entries;
 #if PLATFORM_WINDOWS
 	Library = ::LoadLibraryExW(*Package.NativeCode->Path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	if (!Library)
 	{
 		Error = FString::Printf(TEXT("%s: could not load the native extension (Windows error %lu)."), *Package.ModId,
 		                        ::GetLastError());
-		return nullptr;
+		return {};
 	}
-	Entry = reinterpret_cast<UMF_ExtensionEntryV1>(
+	Entries.V1 = reinterpret_cast<UMF_ExtensionEntryV1>(
 	    FPlatformProcess::GetDllExport(Library, TEXT("UMF_RegisterExtensionsV1")));
+	Entries.V2 = reinterpret_cast<UMF_ExtensionEntryV2>(
+	    FPlatformProcess::GetDllExport(Library, TEXT("UMF_RegisterExtensionsV2")));
 #elif PLATFORM_LINUX || PLATFORM_MAC
 	const FTCHARToUTF8 LibraryPath(*Package.NativeCode->Path);
 #if PLATFORM_MAC
@@ -56,16 +58,17 @@ UMF_ExtensionEntryV1 FNativeLibrary::Open(const FMountedPackage& Package, FStrin
 		{
 			Error += FString(TEXT(" ")) + UTF8_TO_TCHAR(Detail);
 		}
-		return nullptr;
+		return {};
 	}
-	Entry = reinterpret_cast<UMF_ExtensionEntryV1>(::dlsym(Library, "UMF_RegisterExtensionsV1"));
+	Entries.V1 = reinterpret_cast<UMF_ExtensionEntryV1>(::dlsym(Library, UMF_EXTENSION_ENTRY));
+	Entries.V2 = reinterpret_cast<UMF_ExtensionEntryV2>(::dlsym(Library, UMF_NATIVE_SDK_ENTRY));
 #endif
-	if (!Entry)
+	if (!Entries.V1 && !Entries.V2)
 	{
-		Error = Package.ModId + TEXT(": missing UMF_RegisterExtensionsV1.");
+		Error = Package.ModId + TEXT(": missing a supported native registration entry point.");
 		Close();
 	}
-	return Entry;
+	return Entries;
 }
 
 void FNativeLibrary::Close()

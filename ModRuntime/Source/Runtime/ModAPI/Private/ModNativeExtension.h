@@ -2,8 +2,10 @@
 #pragma once
 
 #include "ModNativeLibrary.h"
+#include "ModAPINative.h"
 #include "ModExtension.h"
 #include "ModInstance.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "ModNativeExtension.generated.h"
 
@@ -27,24 +29,55 @@ public:
 	~FNativeExtension();
 	bool Open(const Mod::Loader::FMountedPackage& Package, UModNativeExtensionInstance& Instance,
 	          TSharedRef<FModExtensionWorld> World, FString& Error);
+	bool Notify(UMF_NativeLifecycle Phase, FString& Error);
+	uint32 Reflect(const UMF_NativeReflectionRequestV2& Request, UMF_NativeReflectionReplyV2& Reply) const;
 	void Close();
 
 private:
 	struct FCallback;
-	uint32 Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token);
+	uint32 Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token,
+	           const UMF_ExtensionRegistrationV2* SDK = nullptr);
 	uint32 Remove(uint64 Token);
 	static uint32_t UMF_EXTENSION_CALL Register(uint64_t Session, const UMF_ExtensionRegistrationV1* Registration,
 	                                            uint64_t* Token);
+	static uint32_t UMF_EXTENSION_CALL RegisterSDK(uint64_t Session, const UMF_ExtensionRegistrationV2* Registration,
+	                                               uint64_t* Token);
 	static uint32_t UMF_EXTENSION_CALL Unregister(uint64_t Session, uint64_t Token);
 	static uint32_t UMF_EXTENSION_CALL Next(uint64_t Token, const void* Input, uint32_t Size, void* Output,
 	                                        uint32_t* Committed);
 	static void* UMF_EXTENSION_CALL FindHostQuery(const char* Module, const char* Symbol);
+	static uint32_t UMF_EXTENSION_CALL Log(uint64_t Session, UMF_NativeString Message);
+	static uint32_t UMF_EXTENSION_CALL ResolveObject(uint64_t Session, uint32_t Operation, UMF_NativeString Alias,
+	                                                 UMF_NativeString Type, UMF_NativeObjectHandle* Out);
+	static uint32_t UMF_EXTENSION_CALL Reference(uint64_t Session, uint32_t Operation, UMF_NativeObjectHandle Object);
+	static uint32_t UMF_EXTENSION_CALL ObjectPath(uint64_t Session, UMF_NativeObjectHandle Object, uint32_t Writable,
+	                                              char* Buffer, uint32_t Capacity, uint32_t* OutSize);
+	uint32 ResolveObjectAlias(uint32 Operation, FName Alias, FName Type, UMF_NativeObjectHandle& Out);
+	uint32 ManageReference(uint32 Operation, UMF_NativeObjectHandle Object);
+	bool OwnsContext(uint64 Context) const;
 
+	struct FObjectLease
+	{
+		TStrongObjectPtr<UObject> Object;
+		uint32 Count = 0;
+	};
+	struct FPlayerProvider
+	{
+		Mod::API::FCaller Caller;
+		Mod::API::FNativeContext Context;
+	};
 	TWeakPtr<FModExtensionWorld> World;
 	TWeakObjectPtr<UModNativeExtensionInstance> Owner;
 	TMap<uint64, FSubscription> Tokens;
 	UMF_ExtensionSessionV1 Shutdown{};
+	UMF_NativeNotifyV2 Lifecycle = nullptr;
+	UMF_NativeReflectV2 Reflection = nullptr;
+	Mod::API::FNativeContext PersistentContext;
+	TSet<uint64> RetainableObjects;
+	TMap<uint64, FObjectLease> ObjectLeases;
+	TMap<FName, FPlayerProvider> PlayerProviders;
 	uint64 SessionId = 0;
+	uint32 ABIVersion = 0;
 	Mod::Loader::FNativeLibrary Library;
 };
 } // namespace Mod::Extension

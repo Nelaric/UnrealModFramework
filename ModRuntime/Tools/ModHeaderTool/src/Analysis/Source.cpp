@@ -2,9 +2,11 @@
 #include "Source.h"
 
 #include "ModHeaderTool/src/Files/DiagnosticLocation.h"
+#include "ModHeaderTool/src/Scan/EditorBranches.h"
 #include "ModHeaderTool/src/Scan/Lexer.h"
 #include "ModHeaderTool/src/Scan/Token.h"
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 
@@ -67,6 +69,8 @@ void Source::MaskConditionalDirectives(ClangLibrary& Clang, CXTranslationUnit Tu
 
 	// Clang's raw tokens retain directive boundaries, including in skipped branches.
 	std::vector<std::size_t> OpenGroups;
+	Detail::EditorBranches Branches;
+	std::optional<std::size_t> EditorOnlyBegin;
 	std::size_t DirectiveEnd = 0;
 	for (unsigned I = 0; I < Count; ++I)
 	{
@@ -104,7 +108,36 @@ void Source::MaskConditionalDirectives(ClangLibrary& Clang, CXTranslationUnit Tu
 		{
 			continue;
 		}
+
+		std::vector<std::string> Condition;
+		if (Name == "if" || Name == "elif")
+		{
+			for (unsigned Index = Keyword + 1;
+			     Index < Count &&
+			     Offset(Clang, Clang.clang_getTokenLocation(Tu, Tokens[Index])).value_or(Text.size()) < DirectiveEnd;
+			     ++Index)
+			{
+				if (Clang.clang_getTokenKind(Tokens[Index]) != CXToken_Comment)
+				{
+					Condition.push_back(Clang.String(Clang.clang_getTokenSpelling(Tu, Tokens[Index])));
+				}
+			}
+		}
+		Branches.ReadDirective(Name, Condition);
+		if (Branches.IsEditorOnly() && !EditorOnlyBegin)
+		{
+			EditorOnlyBegin = DirectiveEnd;
+		}
+		else if (!Branches.IsEditorOnly() && EditorOnlyBegin)
+		{
+			EditorOnlyRanges.push_back({*EditorOnlyBegin, Range->Begin});
+			EditorOnlyBegin.reset();
+		}
 		Mask(Text, *Range);
+	}
+	if (EditorOnlyBegin)
+	{
+		EditorOnlyRanges.push_back({*EditorOnlyBegin, Text.size()});
 	}
 }
 
@@ -136,6 +169,11 @@ std::optional<ExportMacro> Source::ReadMacro(ClangLibrary& Clang, CXCursor Expan
 	const auto Range = Offsets(Clang, Clang.clang_getCursorExtent(Expansion));
 	// The preprocessing record also contains references such as defined(MOD_EXPORT_API).
 	if (!Range || Text[Range->End - 1] != ')')
+	{
+		return std::nullopt;
+	}
+	if (std::ranges::any_of(EditorOnlyRanges, [&](const Source::Range& EditorRange)
+	                        { return EditorRange.Begin <= Range->Begin && Range->Begin < EditorRange.End; }))
 	{
 		return std::nullopt;
 	}

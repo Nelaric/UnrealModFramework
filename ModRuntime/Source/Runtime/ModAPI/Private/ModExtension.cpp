@@ -47,7 +47,7 @@ bool IsLive(const FHandler& Handler)
 	return true;
 }
 
-template <class T> THookDecision<T> CallHook(const FHandler& Handler, T Value)
+template <class T> THookDecision<T> CallHook(const FHandler& Handler, UObject& Source, T Value)
 {
 	if constexpr (std::is_same_v<T, float>)
 	{
@@ -66,13 +66,13 @@ template <class T> THookDecision<T> CallHook(const FHandler& Handler, T Value)
 			{
 				return {{}, Projected.GetError()};
 			}
-			return Handler.GetTypedCalls<T>()->Hook(MoveTemp(Projected.GetValue()));
+			return Handler.GetTypedCalls<T>()->Hook(Source, MoveTemp(Projected.GetValue()));
 		}
 	}
-	return Handler.GetTypedCalls<T>()->Hook(Value);
+	return Handler.GetTypedCalls<T>()->Hook(Source, MoveTemp(Value));
 }
 
-template <class T> EError CallEvent(const FHandler& Handler, T Value)
+template <class T> EError CallEvent(const FHandler& Handler, UObject& Source, T Value)
 {
 	if constexpr (std::is_same_v<T, float>)
 	{
@@ -87,11 +87,11 @@ template <class T> EError CallEvent(const FHandler& Handler, T Value)
 		{
 			const TSharedRef<const uint8> Lifetime = MakeShared<uint8>(0);
 			auto Projected = Handler.Project(Value, Lifetime);
-			return Projected.IsSuccess() ? Handler.GetTypedCalls<T>()->Event(MoveTemp(Projected.GetValue()))
+			return Projected.IsSuccess() ? Handler.GetTypedCalls<T>()->Event(Source, MoveTemp(Projected.GetValue()))
 			                             : Projected.GetError();
 		}
 	}
-	return Handler.GetTypedCalls<T>()->Event(Value);
+	return Handler.GetTypedCalls<T>()->Event(Source, MoveTemp(Value));
 }
 } // namespace
 
@@ -333,7 +333,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 			{
 				continue;
 			}
-			const auto Decision = CallHook(*Handler, Value);
+			const auto Decision = CallHook(*Handler, Source, Value);
 			if (Decision.Error != EError::None)
 			{
 				return {T{}, Decision.Error};
@@ -438,7 +438,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 						Input = MoveTemp(Projected.GetValue());
 					}
 				}
-				auto Result = Handler->GetTypedCalls<T>()->Wrap(Input, Next);
+				auto Result = Handler->GetTypedCalls<T>()->Wrap(Source, MoveTemp(Input), Next);
 				Result.bCommitted |= Frame->Result.bCommitted;
 				if (Result.Error == EError::None)
 				{
@@ -464,7 +464,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 						Input = MoveTemp(Projected.GetValue());
 					}
 				}
-				return Replacement->GetTypedCalls<T>()->Replace(Input);
+				return Replacement->GetTypedCalls<T>()->Replace(Source, MoveTemp(Input));
 			}
 			return Core(Input);
 		};
@@ -488,7 +488,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 				Result.Error = EError::ObjectUnavailable;
 				break;
 			}
-			const auto Decision = CallHook(*Handler, Result.Value);
+			const auto Decision = CallHook(*Handler, Source, Result.Value);
 			Result.Error = Decision.Error;
 			if (Result.Error != EError::None)
 			{
@@ -528,7 +528,7 @@ template <class T> API::EError FChannel::Emit(UObject& Source, T Value)
 			if ((!Definition.bImmediateUnsubscribe || !ImmediatelyRemoved.Contains(Handler->Serial)) &&
 			    IsLive(*Handler))
 			{
-				const EError Error = CallEvent(*Handler, Value);
+				const EError Error = CallEvent(*Handler, Source, Value);
 				if (Error != EError::None)
 				{
 					UE_LOG(LogModExtension, Warning, TEXT("Event %s listener %s/%s failed (%d)."),

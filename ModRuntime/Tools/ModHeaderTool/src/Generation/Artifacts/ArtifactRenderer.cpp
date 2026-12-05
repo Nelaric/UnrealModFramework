@@ -11,11 +11,91 @@
 #include "ModHeaderTool/src/Generation/Artifacts/ProjectionWriter.h"
 #include "ModHeaderTool/src/Generation/Artifacts/SDKViewWriter.h"
 #include "ModHeaderTool/src/Generation/GenerationInput.h"
+#include "ModHeaderTool/src/Hash/Hash.h"
 
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <set>
+#include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace Mod::HeaderTool
 {
+namespace
+{
+std::string NativeIdentifier(std::string_view Source)
+{
+	std::string Result;
+	for (const unsigned char Code : Source)
+	{
+		Result += std::isalnum(Code) || Code == '_' ? static_cast<char>(Code) : '_';
+	}
+	if (Result.empty() || std::isdigit(static_cast<unsigned char>(Result.front())))
+	{
+		Result.insert(Result.begin(), '_');
+	}
+	return Result;
+}
+
+std::string Folded(std::string Value)
+{
+	std::ranges::transform(Value, Value.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+	return Value;
+}
+
+std::string NativeClassName(std::string_view Source)
+{
+	const auto Separator = Source.rfind("::");
+	if (Separator != Source.npos)
+	{
+		Source.remove_prefix(Separator + 2);
+	}
+	if (Source.size() > 1 && (Source.front() == 'A' || Source.front() == 'U') &&
+	    std::isupper(static_cast<unsigned char>(Source[1])))
+	{
+		Source.remove_prefix(1);
+	}
+	return "U" + NativeIdentifier(Source);
+}
+
+std::map<std::string, std::string> NativeClassNames(const GenerationModel& Model)
+{
+	std::set<std::string> Owners;
+	for (const auto& [Name, Type] : Model.Types)
+	{
+		Owners.insert(Name);
+	}
+	for (const auto& [Id, Extension] : Model.Extensions)
+	{
+		if (!Extension.Owner.empty())
+		{
+			Owners.insert(Extension.Owner);
+		}
+	}
+	std::map<std::string, unsigned> Counts;
+	for (const auto& Owner : Owners)
+	{
+		++Counts[Folded(NativeClassName(Owner))];
+	}
+	const std::set<std::string> Reserved{"uobject",        "uuobject",    "umodinstance",  "ugamenativesdk",
+	                                     "umodreflection", "umodarchive", "umodnativesdk", "umodextensionabi"};
+	std::map<std::string, std::string> Names;
+	for (const auto& Owner : Owners)
+	{
+		auto Name = NativeClassName(Owner);
+		const auto Key = Folded(Name);
+		if (Counts.at(Key) > 1 || Reserved.contains(Key))
+		{
+			Name += "_" + Hash::HashBytes(Owner).substr(0, 8);
+		}
+		Names.emplace(Owner, std::move(Name));
+	}
+	return Names;
+}
+} // namespace
+
 GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 {
 	auto Projection = ProjectionWriter::BuildProjection(Model);
@@ -33,18 +113,48 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	if (Projection.Contract.contains("extensions") || !Projection.Lifecycle.is_null())
 	{
 		auto SDK = Json::parse(Batch.Files.at(ContractPath));
+		const auto NativeNames = NativeClassNames(Model);
+		if (!Projection.Lifecycle.is_null())
+		{
+			SDK["nativeAuthoringVersion"] = 2;
+		}
 		if (Projection.Contract.contains("extensions"))
 		{
 			SDK["extensions"] = Projection.Contract.at("extensions");
+			std::map<std::tuple<std::string, bool, std::string>, unsigned> Members;
+			for (const auto& [Id, Extension] : Model.Extensions)
+			{
+				if (Extension.DispatchId.empty())
+				{
+					++Members[{Extension.Owner, Extension.bHook, Folded(NativeIdentifier(Extension.Name))}];
+				}
+			}
+			for (auto& Public : SDK["extensions"])
+			{
+				const auto& Extension = Model.Extensions.at(Public.at("id").get<std::string>());
+				if (!Extension.Owner.empty() && Extension.DispatchId.empty())
+				{
+					auto Member = NativeIdentifier(Extension.Name);
+					if (Members.at({Extension.Owner, Extension.bHook, Folded(Member)}) > 1)
+					{
+						Member += "_" + Hash::HashBytes(Extension.Id).substr(0, 8);
+					}
+					Public["nativeClass"] = NativeNames.at(Extension.Owner);
+					Public["nativeMember"] = std::move(Member);
+				}
+			}
 		}
 		for (auto& Type : SDK.at("types"))
 		{
 			for (const auto& Description : Projection.Contract.at("types"))
 			{
-				if (!Projection.Lifecycle.is_null() && Description.at("typeId") == Type.at("id") &&
-				    Description.at("scope") == "World")
+				if (!Projection.Lifecycle.is_null() && Description.at("typeId") == Type.at("id"))
 				{
-					Type["serviceSignature"] = Description.at("callingTableHash");
+					Type["nativeClass"] = NativeNames.at(Description.at("cppName").get_ref<const std::string&>());
+					if (Description.at("scope") == "World")
+					{
+						Type["serviceSignature"] = Description.at("callingTableHash");
+					}
 					break;
 				}
 			}

@@ -16,13 +16,13 @@ public:
 	static std::string ReadHeader(std::ifstream& Stream, std::uint64_t Offset, std::size_t Size);
 	static std::uint32_t Integer(std::string_view Bytes, std::size_t Offset, std::size_t Width);
 	static void RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset, std::string_view Header,
-	                            std::string_view Name);
+	                            std::string_view Name, std::string_view Alternate = {});
 	static bool IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize);
 
 	static void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-	                             std::string_view Name);
+	                             std::string_view Name, std::string_view Alternate = {});
 	static void RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-	                              std::string_view Name);
+	                              std::string_view Name, std::string_view Alternate = {});
 
 private:
 	static std::uint64_t WideInteger(std::string_view Bytes, std::size_t Offset);

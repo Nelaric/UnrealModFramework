@@ -34,7 +34,93 @@ During **On Mod Register**, bind authorized Hook or Event handlers using **Regis
 
 Provide a declared World service in **On Mod Register** with **Provide Mod Service**, or declare a compatible Patch Actor as its provider. Acquire a matching typed service with the SDK's **Acquire Service** node during **On Mod Bind**. Use the binding only in that World. Release gameplay and asset references in **On Mod Before Unload**.
 
-## Independent native callbacks
+## Write a native C++20 Mod
+
+Put native sources and headers under `Native/` beside `Content/`. Use a version 2 extension declaration and a Pak release that permits native extensions. The published Native SDK supplies behavior headers and its game API client. During local compilation, the packager generates the `.generated.h` files and the registration entry. Include each generated header after that source file's other includes.
+
+Save this lifecycle class as `Native/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
+
+```cpp
+#pragma once
+#include "ModInstance.h"
+#include "MyMod.generated.h"
+
+UCLASS()
+class UMyMod : public UModInstance
+{
+    GENERATED_BODY()
+
+public:
+    void OnModLoadCompleted() override { UE_LOG(LogTemp, Log, TEXT("Mod loaded")); }
+    void OnModWorldReady() override { UE_LOG(LogTemp, Log, TEXT("World ready")); }
+    void OnModBeforeUnload() override { UE_LOG(LogTemp, Log, TEXT("Mod closing")); }
+};
+```
+
+If the game publishes `ExampleCharacter.h` and the `ExampleHook` Post stage, save the following class as `Native/ModCharacter.h`. `Counter` is local to the Mod instance. The generated `SetHealth` and `GiveItem` calls bind to the Hook's authorized source object.
+
+```cpp
+#pragma once
+#include "ExampleCharacter.h"
+#include "ModCharacter.generated.h"
+
+UCLASS()
+class UModCharacter : public UExampleCharacter
+{
+    GENERATED_BODY()
+
+public:
+    void Hook_PostExampleHook() override
+    {
+        ++Counter;
+        SetHealth(1000);
+        GiveItem(TEXT("Diamond"), 64);
+    }
+
+private:
+    UPROPERTY(Transient)
+    int32 Counter = 0;
+};
+```
+
+Use the generated stage methods (`Hook_PreExampleHook`, `Hook_OnExampleHook` and `Hook_PostExampleHook`) and Event methods such as `Event_OnDeath` as published by the game. The SDK registers actual overrides. An On override wraps the operation by default and must call `Next()` once. If needed, a class can provide `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` with explicit operations, priority and order. The package's declared contract and the host's grants govern those requests. `Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` binds a member of a World-owned Mod object to the published Event and returns a movable subscription handle.
+
+Save this data class as `Native/PlayerData.h`. Create it in a native callback with `Mod::Native::NewObject<UPlayerData>()`. Use `GetClass().FindProperty()` or `FindFunction()` to access the declared members. C++ operations on the fields and reflection use the same storage.
+
+```cpp
+#pragma once
+#include "UObject.h"
+#include "PlayerData.generated.h"
+
+UCLASS()
+class UPlayerData : public UObject
+{
+    GENERATED_BODY()
+
+public:
+    UPROPERTY(SaveGame)
+    int32 Score = 0;
+
+    UPROPERTY(Transient)
+    int32 RuntimeCounter = 0;
+
+    UPROPERTY()
+    FString PlayerName;
+
+    UFUNCTION()
+    void AddScore(int32 Value) { Score += Value; }
+};
+```
+
+`UCLASS()` describes a globally scoped class with one public SDK base. `UCLASS(Abstract)` marks a reusable base. The frontend accepts annotated instance fields and unambiguous instance methods. Supported field values include booleans, fixed-width integers, floats, UTF-8 `FString`, and strong and weak pointers to Mod objects. Reflected functions accept supported values or const references and return values or `void`. Macros and generated members belong to the standalone SDK type system.
+
+`Serialize` defaults to `SaveGame` fields. `EModArchive::AllPersistent` also includes other serializable fields. `Transient` fields retain their current state when restoring. Archives store declared scalar and string values. Runtime object identities and subscriptions stay in the World. `CollectModGarbage()` can release cycles of reflected strong references in an active native World.
+
+`FindGameObject<T>()` and `TGameClass<T>` take aliases offered by the game. `TGameClass<T>` can load an approved Blueprint class and construct an instance when the game grants creation. Game views expose their SDK descriptors. Use `IsValid()` to validate a borrowed game view and `TStrongGameObject<T>` to request an approved strong lease. Call World-bound operations on the Game Thread during a native callback.
+
+When the SDK publishes local-player provider APIs, construct `FGamePlayer` with the alias offered for that provider and call the generated method. Calls resolve the alias in the current World and use that player's authorized scope.
+
+## Use the V1 C ABI directly
 
 Use a Pak release that permits author-built native extensions. Put C17 or C++20 sources and headers in `Native/` beside `Content/`, and include the same contracts in a version 2 declaration. The SDK builds each native library locally using the published C ABI.
 

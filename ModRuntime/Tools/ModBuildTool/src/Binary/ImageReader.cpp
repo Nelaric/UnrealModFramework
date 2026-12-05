@@ -47,7 +47,7 @@ std::uint64_t ImageReader::WideInteger(std::string_view Bytes, std::size_t Offse
 }
 
 void ImageReader::RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset, std::string_view Header,
-                                  std::string_view Name)
+                                  std::string_view Name, std::string_view Alternate)
 {
 	const auto OptionalSize = Integer(Header, 20, 2);
 	const auto SectionCount = Integer(Header, 6, 2);
@@ -85,36 +85,43 @@ void ImageReader::RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset,
 	const auto Functions = Integer(Exports, 28, 4);
 	const auto Names = Integer(Exports, 32, 4);
 	const auto Ordinals = Integer(Exports, 36, 4);
-	std::uint64_t First = 0;
-	std::uint64_t Last = Integer(Exports, 24, 4);
-	while (First < Last)
+	for (const auto Symbol : {Name, Alternate})
 	{
-		const auto Index = First + (Last - First) / 2;
-		const auto NameRva = Integer(ReadRva(Names + Index * 4, 4), 0, 4);
-		const auto Bytes = ReadRva(NameRva, Name.size() + 1, true);
-		const auto End = Bytes.find('\0');
-		const auto Candidate = std::string_view(Bytes).substr(0, End);
-		if (Candidate == Name && End != std::string::npos)
+		if (Symbol.empty())
 		{
-			const auto Ordinal = Integer(ReadRva(Ordinals + Index * 2, 2), 0, 2);
-			if (Ordinal < Integer(Exports, 20, 4))
+			continue;
+		}
+		std::uint64_t First = 0;
+		std::uint64_t Last = Integer(Exports, 24, 4);
+		while (First < Last)
+		{
+			const auto Index = First + (Last - First) / 2;
+			const auto NameRva = Integer(ReadRva(Names + Index * 4, 4), 0, 4);
+			const auto Bytes = ReadRva(NameRva, Symbol.size() + 1, true);
+			const auto End = Bytes.find('\0');
+			const auto Candidate = std::string_view(Bytes).substr(0, End);
+			if (Candidate == Symbol && End != std::string::npos)
 			{
-				const auto Address = Integer(ReadRva(Functions + std::uint64_t(Ordinal) * 4, 4), 0, 4);
-				if (Address != 0 && (Address < ExportRva || Address - ExportRva >= ExportSize))
+				const auto Ordinal = Integer(ReadRva(Ordinals + Index * 2, 2), 0, 2);
+				if (Ordinal < Integer(Exports, 20, 4))
 				{
-					ReadRva(Address, 1);
-					return;
+					const auto Address = Integer(ReadRva(Functions + std::uint64_t(Ordinal) * 4, 4), 0, 4);
+					if (Address != 0 && (Address < ExportRva || Address - ExportRva >= ExportSize))
+					{
+						ReadRva(Address, 1);
+						return;
+					}
 				}
+				break;
 			}
-			break;
-		}
-		if (Candidate < Name)
-		{
-			First = Index + 1;
-		}
-		else
-		{
-			Last = Index;
+			if (Candidate < Symbol)
+			{
+				First = Index + 1;
+			}
+			else
+			{
+				Last = Index;
+			}
 		}
 	}
 	throw std::runtime_error("The linked PE image does not retain the expected link witness: " + std::string(Name));
@@ -182,7 +189,7 @@ bool HasName(std::string_view Strings, std::size_t Offset, std::string_view Name
 } // namespace
 
 void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-                                   std::string_view Name)
+                                   std::string_view Name, std::string_view Alternate)
 {
 	const auto Offset = WideInteger(Header, 40);
 	const auto Stride = Integer(Header, 58, 2);
@@ -218,7 +225,8 @@ void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Heade
 		{
 			const auto Info = Integer(Symbols, Pos + 4, 1);
 			if ((Info >> 4) != 0 && (Info & 15) == 2 && Integer(Symbols, Pos + 6, 2) != 0 &&
-			    HasName(Strings, Integer(Symbols, Pos, 4), Name))
+			    (HasName(Strings, Integer(Symbols, Pos, 4), Name) ||
+			     (!Alternate.empty() && HasName(Strings, Integer(Symbols, Pos, 4), Alternate))))
 			{
 				return;
 			}
@@ -228,9 +236,10 @@ void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Heade
 }
 
 void ImageReader::RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-                                    std::string_view Name)
+                                    std::string_view Name, std::string_view Alternate)
 {
 	const std::string Decorated = "_" + std::string(Name);
+	const std::string DecoratedAlternate = "_" + std::string(Alternate);
 	std::uint64_t Offset = 32;
 	const auto CommandsEnd = Offset + Integer(Header, 20, 4);
 	RequireRange(Offset, CommandsEnd - Offset, Size);
@@ -257,7 +266,8 @@ void ImageReader::RequireMachSymbol(std::ifstream& Stream, std::string_view Head
 			{
 				// N_EXT | N_SECT is a defined external symbol, excluding debugger entries.
 				if ((Integer(Symbols, Pos + 4, 1) & 0xef) == 0x0f && Integer(Symbols, Pos + 5, 1) != 0 &&
-				    HasName(Strings, Integer(Symbols, Pos, 4), Decorated))
+				    (HasName(Strings, Integer(Symbols, Pos, 4), Decorated) ||
+				     (!Alternate.empty() && HasName(Strings, Integer(Symbols, Pos, 4), DecoratedAlternate))))
 				{
 					return;
 				}

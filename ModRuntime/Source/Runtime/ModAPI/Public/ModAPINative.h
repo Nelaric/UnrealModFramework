@@ -72,6 +72,8 @@ public:
 	static void ForgetHostQueries(const TCHAR* Module);
 	/// Looks up a context-owned object for a native callback adapter.
 	static TModResult<FObjectBinding> ResolveAnyObject(uint64 Context, uint64 Object);
+	/// Checks whether the given context was issued to this host caller.
+	static bool OwnsContext(uint64 Context, const FCaller& Caller);
 	/// Recovers the path of a live SDK reference owned by the calling context.
 	static bool ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath);
 	/// Reads an object while its callback lease is valid.

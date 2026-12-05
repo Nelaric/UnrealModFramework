@@ -409,12 +409,15 @@ internal static class ModRuntimeExporter
 				WriteFileIfChanged(include, Encoding.UTF8.GetBytes(content));
 				FileItem.ResetCachedInfo(include);
 				factory.AddExternalDependency(include);
+				string wrapper = Path.Combine(module.OutputDirectory, file);
 				factory.CommitOutput(
-					Path.Combine(module.OutputDirectory, file),
+					wrapper,
 					new StringBuilder(
 						$"#if defined(UMF_MHT_BUILD_VARIANT) && !MOD_API_BOOTSTRAP && __has_include(\"{relative}\")\n#include \"{relative}\"\n#endif\n"
 					)
 				);
+				// The stock bootstrap can cache this compile unit while UHT regenerates it.
+				FileItem.ResetCachedInfo(wrapper);
 			}
 		}
 		foreach (JsonElement input in batch.GetProperty("inputFiles").EnumerateArray())

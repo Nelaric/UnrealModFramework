@@ -9,6 +9,13 @@ namespace Mod::Loader
 {
 struct FMountedPackage;
 
+/// Registration entry points discovered in a verified native image.
+struct FNativeEntries
+{
+	UMF_ExtensionEntryV1 V1 = nullptr;
+	UMF_ExtensionEntryV2 V2 = nullptr;
+};
+
 /// Keeps native callbacks resident until their World session has drained.
 class MODLOADER_API FNativeLibrary final
 {
@@ -25,9 +32,9 @@ public:
 	/** @brief Acquires the selected extension without registering callbacks.
 	 * @param Package Verified package supplied by the loader.
 	 * @param Error Failure reason.
-	 * @return Registration function, or null on failure.
+	 * @return Available registration functions, or no entries on failure.
 	 */
-	UMF_ExtensionEntryV1 Open(const FMountedPackage& Package, FString& Error);
+	FNativeEntries Open(const FMountedPackage& Package, FString& Error);
 	/// Whether the callbacks are resident.
 	bool IsOpen() const
 	{

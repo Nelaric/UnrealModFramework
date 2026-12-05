@@ -303,6 +303,12 @@ APIType TypeResolution::ResolveType(GenerationModel& Model, ClangLibrary& Clang,
 	Type = Clang.clang_getCanonicalType(Type);
 	APIType Result;
 	Result.Cpp = Clang.String(Clang.clang_getTypeSpelling(Type));
+	if (bInput && (Result.Cpp == "FString" || Result.Cpp == "const FString &"))
+	{
+		Result.Kind = APIType::EKind::StringInput;
+		Result.Public = "const FString&";
+		return Result;
+	}
 	if (Type.kind == CXType_Void)
 	{
 		Result.Public = "void";

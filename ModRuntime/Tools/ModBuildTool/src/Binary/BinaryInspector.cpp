@@ -16,7 +16,8 @@ namespace Mod::BuildTool
 namespace fs = std::filesystem;
 
 void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
-                                         std::string_view Kind, std::string_view LinkWitness)
+                                         std::string_view Kind, std::string_view LinkWitness,
+                                         std::string_view AlternateWitness)
 {
 	if (Platform == "LinuxArm64")
 	{
@@ -52,7 +53,7 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 		}
 		if (!LinkWitness.empty())
 		{
-			ImageReader::RequirePeExport(Stream, PeOffset, Header, LinkWitness);
+			ImageReader::RequirePeExport(Stream, PeOffset, Header, LinkWitness, AlternateWitness);
 		}
 	}
 	else if (Platform == "Linux")
@@ -70,7 +71,7 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 		}
 		if (!LinkWitness.empty())
 		{
-			ImageReader::RequireElfSymbol(Stream, Header, fs::file_size(NativePath), LinkWitness);
+			ImageReader::RequireElfSymbol(Stream, Header, fs::file_size(NativePath), LinkWitness, AlternateWitness);
 		}
 		if (ImageReader::IsElfExecutable(Stream, Header, fs::file_size(NativePath)) != (Kind == "Executable"))
 		{
@@ -89,7 +90,7 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 		}
 		if (!LinkWitness.empty())
 		{
-			ImageReader::RequireMachSymbol(Stream, Header, fs::file_size(NativePath), LinkWitness);
+			ImageReader::RequireMachSymbol(Stream, Header, fs::file_size(NativePath), LinkWitness, AlternateWitness);
 		}
 	}
 }

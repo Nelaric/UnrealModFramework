@@ -52,7 +52,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		Json Params = Json::array({"uint64_t", "uint64_t"});
 		for (const auto& Param : API.Parameters)
 		{
-			if (Param.Type.Kind == APIType::EKind::ObjectInput)
+			if (Param.Type.Kind == APIType::EKind::ObjectInput || Param.Type.Kind == APIType::EKind::StringInput)
 			{
 				Params.push_back("const char*");
 				Params.push_back("uint32_t");
@@ -240,7 +240,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		Host << NativeCode::Source(Owner + ".modabi.cpp") << "#define " << Macro << "_HOST_BUILD 1\n#include \"" << Game
 		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include "
 		        "\"ModSourceFailure.h\"\n#include \""
-		     << Game << ".modcalls.h\"\n#include <cstring>\n#include <limits>\n#include <type_traits>\n";
+		     << Game << ".modcalls.h\"\n#include \"Containers/StringConv.h\"\n#include <cstring>\n#include <limits>\n"
+		     << "#include <type_traits>\n";
 		std::set<std::string> Headers;
 		for (const auto& [Name, Type] : Model.Types)
 		{
@@ -355,6 +356,21 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 					     << "::StaticClass(), Arg" << P << ", Arg" << P << "Size);\n"
 					     << "    if (!Arg" << P << "Object.IsSuccess()) { return NativeStatus(Arg" << P
 					     << "Object.GetError()); }\n";
+				}
+				else if (Type.Kind == APIType::EKind::StringInput)
+				{
+					const auto Arg = "Arg" + std::to_string(P);
+					Host << "    if (" << Arg << "Size > 4096 || (" << Arg << "Size && (!" << Arg << " || std::memchr("
+					     << Arg << ", 0, " << Arg << "Size)))) { return " << Prefix << "_InvalidArgument; }\n"
+					     << "    const FUTF8ToTCHAR " << Arg << "Text(" << Arg << " ? " << Arg
+					     << " : \"\", static_cast<int32>(" << Arg << "Size));\n"
+					     << "    const FTCHARToUTF8 " << Arg << "RoundTrip(" << Arg << "Text.Get(), " << Arg
+					     << "Text.Length());\n"
+					     << "    if (static_cast<uint32_t>(" << Arg << "RoundTrip.Length()) != " << Arg << "Size || ("
+					     << Arg << "Size && std::memcmp(" << Arg << ", " << Arg << "RoundTrip.Get(), " << Arg
+					     << "Size))) { return " << Prefix << "_InvalidArgument; }\n"
+					     << "    const FString " << Arg << "String(" << Arg << "Text.Length(), " << Arg
+					     << "Text.Get());\n";
 				}
 			}
 			std::set<std::uint32_t> BusinessCodes;
@@ -595,7 +611,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		                [&](const auto& Parameter)
 		                {
 			                const auto& Type = Parameter.Type;
-			                return Type.Kind == APIType::EKind::Scalar ||
+			                return Type.Kind == APIType::EKind::Scalar || Type.Kind == APIType::EKind::StringInput ||
 			                       (Type.Kind == APIType::EKind::ObjectInput &&
 			                        (IsReferenceInput(Type) ||
 			                         (!Type.EngineInclude.empty() && Type.Object.find("::") == Type.Object.npos)));
@@ -644,6 +660,14 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		if (API.SourceErrorCodes)
 		{
 			Entry["sourceErrorCodes"] = *API.SourceErrorCodes;
+		}
+		if (!Lifecycle.is_null())
+		{
+			Entry["nativeConst"] = API.bConst;
+			if (bPlayerProvider)
+			{
+				Entry["nativeProviderTypeId"] = Model.Types.at(API.Owner).Identity.Id;
+			}
 		}
 		if (API.Blueprint)
 		{
@@ -697,6 +721,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 						                      {"include", Type.EngineInclude},
 						                      {"module", Type.EngineModule}});
 					}
+				}
+				else if (Type.Kind == APIType::EKind::StringInput)
+				{
+					Parameters.push_back({{"kind", "StringInput"}});
 				}
 				else
 				{

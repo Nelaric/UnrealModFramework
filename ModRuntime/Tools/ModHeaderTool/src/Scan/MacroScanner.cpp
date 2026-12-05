@@ -32,10 +32,14 @@ std::vector<ExportMacro> MacroScanner::ScanSource(const fs::path& Path, const st
 		{
 			break;
 		}
+		if (Lexer.IsEditorOnly())
+		{
+			continue;
+		}
 		if (Current.Kind == Token::EKind::Identifier && MacroNames::IsExportMacro(Current.Text))
 		{
 			const Token Next = Lexer.Peek();
-			if (Next.Kind == Token::EKind::Punctuation && Next.Punctuation == '(')
+			if (!Lexer.IsEditorOnly() && Next.Kind == Token::EKind::Punctuation && Next.Punctuation == '(')
 			{
 				Lexer.Read();
 				++Depth;

@@ -34,7 +34,93 @@
 
 在 **On Mod Register** 中使用 **Provide Mod Service** 提供已声明的 World 服务，或声明兼容的 Patch Actor 作为提供者。消费者在 **On Mod Bind** 中使用 SDK 的 **Acquire Service** 节点获取匹配的类型化绑定。绑定只在该 World 使用。在 **On Mod Before Unload** 中释放玩法及资产引用。
 
-## 独立原生回调
+## 编写 C++20 原生 Mod
+
+将原生源码和头文件放在与 `Content/` 同级的 `Native/` 下。使用版本 2 的扩展声明和允许原生扩展的 Pak 发行版。已发布的 Native SDK 提供行为头文件和游戏 API 客户端。本机编译时，打包器生成 `.generated.h` 和注册入口。将每个生成头文件放在该源文件的其他包含语句之后。
+
+将以下生命周期类保存为 `Native/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
+
+```cpp
+#pragma once
+#include "ModInstance.h"
+#include "MyMod.generated.h"
+
+UCLASS()
+class UMyMod : public UModInstance
+{
+    GENERATED_BODY()
+
+public:
+    void OnModLoadCompleted() override { UE_LOG(LogTemp, Log, TEXT("Mod loaded")); }
+    void OnModWorldReady() override { UE_LOG(LogTemp, Log, TEXT("World ready")); }
+    void OnModBeforeUnload() override { UE_LOG(LogTemp, Log, TEXT("Mod closing")); }
+};
+```
+
+如果游戏发布了 `ExampleCharacter.h` 和 `ExampleHook` 的 Post 阶段，将以下类保存为 `Native/ModCharacter.h`。`Counter` 属于当前 Mod 实例。生成的 `SetHealth` 和 `GiveItem` 调用绑定到 Hook 获准使用的源对象。
+
+```cpp
+#pragma once
+#include "ExampleCharacter.h"
+#include "ModCharacter.generated.h"
+
+UCLASS()
+class UModCharacter : public UExampleCharacter
+{
+    GENERATED_BODY()
+
+public:
+    void Hook_PostExampleHook() override
+    {
+        ++Counter;
+        SetHealth(1000);
+        GiveItem(TEXT("Diamond"), 64);
+    }
+
+private:
+    UPROPERTY(Transient)
+    int32 Counter = 0;
+};
+```
+
+按游戏发布的声明使用 `Hook_PreExampleHook`、`Hook_OnExampleHook`、`Hook_PostExampleHook` 等阶段方法和 `Event_OnDeath` 等 Event 方法。SDK 注册实际覆盖的方法。On 覆盖默认包裹原操作，必须调用一次 `Next()`。需要调整时，类可以提供 `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` 显式指定操作、优先级和顺序。包中声明的契约及宿主授权决定请求是否生效。`Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` 将 World 内 Mod 自有对象的成员绑定到已发布的 Event，并返回可移动的订阅句柄。
+
+将以下数据类保存为 `Native/PlayerData.h`。在原生回调中通过 `Mod::Native::NewObject<UPlayerData>()` 创建实例。通过 `GetClass().FindProperty()` 或 `FindFunction()` 访问已声明成员。直接 C++ 操作和反射访问同一份字段数据。
+
+```cpp
+#pragma once
+#include "UObject.h"
+#include "PlayerData.generated.h"
+
+UCLASS()
+class UPlayerData : public UObject
+{
+    GENERATED_BODY()
+
+public:
+    UPROPERTY(SaveGame)
+    int32 Score = 0;
+
+    UPROPERTY(Transient)
+    int32 RuntimeCounter = 0;
+
+    UPROPERTY()
+    FString PlayerName;
+
+    UFUNCTION()
+    void AddScore(int32 Value) { Score += Value; }
+};
+```
+
+`UCLASS()` 声明拥有一个公开 SDK 基类的全局作用域类。使用 `UCLASS(Abstract)` 标记用于复用的基类。前端支持标记了反射的实例字段及无歧义实例方法。字段支持布尔值、定宽整数、浮点、UTF-8 `FString` 以及 Mod 对象的强引用和弱引用。反射函数接收受支持的值或常量引用，返回值或 `void`。这些宏与生成的成员属于独立 SDK 类型系统。
+
+`Serialize` 默认保存 `SaveGame` 字段。使用 `EModArchive::AllPersistent` 可同时保存其他可序列化字段。恢复数据时，`Transient` 字段保留当前值。归档存储已声明的标量和字符串值。运行时对象身份和订阅保留在 World 内。`CollectModGarbage()` 可在活动原生 World 中回收由反射强引用形成的循环。
+
+`FindGameObject<T>()` 和 `TGameClass<T>` 使用游戏提供的别名。`TGameClass<T>` 可加载获准的蓝图类，并在游戏授予创建权限时构造实例。游戏视图提供对应的 SDK 描述。使用 `IsValid()` 校验借用的游戏视图，使用 `TStrongGameObject<T>` 请求获准的强引用租约。在原生回调期间的游戏线程执行绑定到 World 的操作。
+
+如果 SDK 发布了本地玩家提供者 API，用游戏为该提供者开放的别名构造 `FGamePlayer`，再调用生成的方法。调用会在当前 World 解析别名，并使用该玩家获准的作用域。
+
+## 直接使用 V1 C ABI
 
 使用允许作者构建原生扩展的 Pak 发行版本。在与 `Content/` 同级的 `Native/` 放置 C17 或 C++20 源码和头文件，并在版本 2 的声明中登记相同契约。SDK 按已发布的 C ABI 在本机编译各目标的原生库。
 
