@@ -50,9 +50,9 @@ FString Absolute(const FString& Path)
 	return Result;
 }
 
-FString OutputDirectory()
+FString TaskDirectory()
 {
-	return Absolute(FPaths::ProjectDir()) / TEXT("Saved/ModTools/DevelopmentKit");
+	return Absolute(FPaths::ProjectDir()) / TEXT("Intermediate/ModTools/DevelopmentKit/Tasks");
 }
 
 TSharedPtr<FJsonObject> ReadTask(const FString& Path)
@@ -174,9 +174,15 @@ public:
 		if (FParse::Value(FCommandLine::Get(), TEXT("UmfResumeDevelopment="), Resume) &&
 		    FGuid::ParseExact(Resume, EGuidFormats::Digits, Id))
 		{
-			const FString File =
-			    OutputDirectory() / TEXT("Tasks") / Id.ToString(EGuidFormats::Digits).ToLower() / TEXT("Task.json");
-			if (const auto Task = ReadTask(File))
+			const FString Relative = Id.ToString(EGuidFormats::Digits).ToLower() / TEXT("Task.json");
+			FString File = TaskDirectory() / Relative;
+			auto Task = ReadTask(File);
+			if (!Task)
+			{
+				File = Absolute(FPaths::ProjectDir()) / TEXT("Saved/ModTools/DevelopmentKit/Tasks") / Relative;
+				Task = ReadTask(File);
+			}
+			if (Task)
 			{
 				const FString Stage = Task->GetStringField(TEXT("stage"));
 				if ((Stage == TEXT("RestartingEditor") || Stage == TEXT("WaitingForEditorReady")) &&
@@ -233,7 +239,7 @@ private:
 		const FString Project = Absolute(FPaths::GetProjectFilePath());
 		const FString Engine = Absolute(FPaths::EngineDir());
 		const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
-		const FString Directory = OutputDirectory() / TEXT("Tasks") / Id;
+		const FString Directory = TaskDirectory() / Id;
 		const FString File = Directory / TEXT("Task.json");
 		FDevelopmentPluginBuild Build;
 		FText Error;

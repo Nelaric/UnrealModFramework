@@ -95,7 +95,7 @@ public class ExportMetadata : ModuleRules
 			// CALL expands percent escapes a second time.
 			string command = OperatingSystem.IsWindows()
 				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModRuntimeUhtTools || exit /b 1"
-				: GetUnixToolsBuildCommand(tools, buildScript);
+				: GetUnixToolsBuildCommand(tools, buildScript, target.Type == TargetType.Editor);
 			target.PreBuildSteps.Add(command);
 		}
 		string configured = Environment.GetEnvironmentVariable("UMF_MBT_EXECUTABLE");
@@ -595,11 +595,13 @@ public class ExportMetadata : ModuleRules
 
 	private static string QuoteCommandPath(string path) => "\"" + path.Replace("%", "%%") + "\"";
 
-	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript)
+	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript, bool buildSdkTool)
 	{
 		string finder = Path.Combine(toolsDirectory, "FindCMake.sh");
+		string sdk = buildSdkTool ? $"sh {QuotePosixPath(buildScript)} --target ModSDKTool || exit $?; " : "";
 		return $"if [ -n \"$UMF_CMAKE_EXECUTABLE\" ] || [ -f {QuotePosixPath(finder)} ] || command -v cmake >/dev/null 2>&1; then "
 			+ $"sh {QuotePosixPath(buildScript)} --target ModRuntimeUhtTools || exit $?; "
+			+ sdk
 			+ "else echo 'ModRuntime: skipping native tool build because CMake is unavailable.'; fi";
 	}
 

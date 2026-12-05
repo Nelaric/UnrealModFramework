@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Install the game SDK
 
-Use the UE Editor build, platform and architecture specified by the game's publisher. Copy both plugins from the release kit's `Plugins/` into your author project, under `<project>/Plugins/`. Enable the game SDK and `ModDevelopmentSDKEditor`, then reopen the project. Use the public headers in the kit's `Native/Include/` if writing native callbacks.
+Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the game SDK plugin into `<project>/Plugins/`, enable it, and reopen the project. Add `GameExport` to your C++ module's `.Build.cs` dependencies for the public SDK headers and calls. If the publisher supplies a separate `ModDevelopmentSDKEditor` plugin with a versioned release kit, install and enable it alongside the game SDK.
 
 Editing works with a development SDK. Packaging requires the publisher's release kit, UE's bundled Python 3.11, system OpenSSH and access to the kit's build service. Set up the SSH identity as directed by the publisher, for example through the workstation's SSH agent. The connection is noninteractive and uses the kit's host key. The publisher supplies the target compilers and platform SDKs.
 

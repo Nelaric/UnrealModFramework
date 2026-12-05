@@ -23,6 +23,11 @@ using Json = nlohmann::json;
 void BundleAssembly::CopySdkPackages(const SdkRequest& Request, const PluginPackages& Packages,
                                      const std::string& Plugin, const fs::path& Bundle)
 {
+	if (Request.Publication == SdkPublication::Current)
+	{
+		StageFiles::CopyTree(Packages.Sdk, Bundle);
+		return;
+	}
 	StageFiles::CopyTree(Packages.Sdk, Bundle / "Plugins" / Plugin);
 	StageFiles::CopyTree(Packages.Development, Bundle / "Plugins" / PluginSources::DevelopmentPluginName);
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Contract" / "SdkContract.json",
@@ -69,7 +74,7 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	const Json Capabilities = {{"sharedRuntimeSourceIncluded", true}, {"authorEditorBuilt", true},
 	                           {"typedBlueprintCallsBuilt", true},    {"hostFinalLinkVerified", bHostLinked},
 	                           {"gameSdkRuntimeBuilt", bGameBuilt},   {"runtimeBindingVerified", false}};
-	const std::string Runtime = Plugin + "Runtime";
+	const std::string Runtime = RuntimeModuleName;
 	const std::string Client = "Source/" + Runtime + "/Private/" +
 	                           fs::path(Request.ClientSource.at("relativePath").get<std::string>()).filename().string();
 	Json Targets = Request.Targets;
@@ -79,7 +84,7 @@ Json BundleAssembly::WriteBundleManifest(const SdkRequest& Request, const fs::pa
 	}
 	Json Manifest = {
 	    {"format", "UMF.ModSdkBundle"},
-	    {"schemaVersion", 4},
+	    {"schemaVersion", 5},
 	    {"toolVersion", "0.1.0"},
 	    {"sdkVersion", Request.Document.at("sdkVersion")},
 	    {"pluginName", Plugin},

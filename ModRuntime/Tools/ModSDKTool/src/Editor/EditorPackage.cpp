@@ -181,11 +181,10 @@ void EditorPackage::VerifyEditorModule(const EditorBuild& Editor, const fs::path
 	}
 }
 
-void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
+namespace
 {
-	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Generating and building the SDK development editor plugin.");
-	BuildPlugin(Editor, PluginSources::PrepareDevelopmentSource(Work), Package);
-	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
+{
 	const fs::path Tool = Mod::BuildTool::Executable::ExecutablePath();
 	const fs::path ToolDirectory = Package / "Binaries" / "ThirdParty" / "ModSDKTool" / Editor.Platform;
 	StageFiles::CopyFile(Tool, ToolDirectory / Tool.filename());
@@ -194,6 +193,15 @@ void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::
 	{
 		StageFiles::CopyFile(Tool.parent_path() / "Licenses" / Name, ToolDirectory / "Licenses" / Name);
 	}
+}
+} // namespace
+
+void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
+{
+	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Generating and building the SDK development editor plugin.");
+	BuildPlugin(Editor, PluginSources::PrepareDevelopmentSource(Work), Package);
+	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+	CopyDevelopmentTools(Editor, Package);
 }
 
 PluginPackages EditorPackage::BuildSdkPackages(const SdkRequest& Request, const fs::path& Work,
@@ -213,10 +221,16 @@ PluginPackages EditorPackage::BuildSdkPackages(const SdkRequest& Request, const 
 	                         JsonDocument::Text(EditorDocument, "buildId")};
 	BuildProgress::ReportStage("BuildSdkPlugin", "Building an author-Editor SDK with normal UHT and UBT.");
 	BuildPlugin(Editor, Source / (Plugin + ".uplugin"), SdkPackage);
-	VerifyEditorModule(Editor, SdkPackage, Plugin + "Runtime");
+	VerifyEditorModule(Editor, SdkPackage, RuntimeModuleName);
 	if (!Request.LifecycleArtifact.is_null())
 	{
 		VerifyEditorModule(Editor, SdkPackage, "ModLoader");
+	}
+	if (Request.Publication == SdkPublication::Current)
+	{
+		VerifyEditorModule(Editor, SdkPackage, PluginSources::DevelopmentModuleName);
+		CopyDevelopmentTools(Editor, SdkPackage);
+		return {SdkPackage, {}};
 	}
 	BuildDevelopmentPlugin(Editor, Work, DevelopmentPackage);
 	return {SdkPackage, DevelopmentPackage};

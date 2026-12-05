@@ -2,6 +2,7 @@
 #include "DevelopmentKit.h"
 
 #include "Common/Files/BuildLock.h"
+#include "Common/Files/EditorSdkPaths.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Hash/Hash.h"
@@ -29,9 +30,10 @@ Json DevelopmentKit::Build(const fs::path& Project, const fs::path& Engine)
 	{
 		throw std::runtime_error("Choose the project's .uproject file for the development kit.");
 	}
-	const auto Publish = Host.parent_path() / "Saved/ModTools/DevelopmentKit";
-	const BuildLock ProjectTask(Publish / ".interactive");
-	const BuildLock Lock(Publish / ".build");
+	const auto Publish = Tools::EditorSdkPaths::OutputDirectory(Host);
+	const auto StateRoot = Tools::EditorSdkPaths::StateDirectory(Host);
+	const BuildLock ProjectTask(StateRoot / ".interactive");
+	const BuildLock Lock(StateRoot / ".build");
 	const auto Mbt = SdkProject::FindBuildTool(Host);
 	const auto Local =
 	    fs::temp_directory_path() /
@@ -78,7 +80,7 @@ Json DevelopmentKit::Build(const fs::path& Project, const fs::path& Engine)
 	Result["workspace"] = Path::PathToUtf8(Local);
 	Result["gameProject"] = Game.at("project");
 	Result["gameLinkReceipt"] = Game.at("linkReceipt");
-	File::WriteFileAtomically(Publish / "Result.json", Result.dump(2) + '\n');
+	File::WriteFileAtomically(StateRoot / "Result.json", Result.dump(2) + '\n');
 	return Result;
 }
 
@@ -99,7 +101,7 @@ Json DevelopmentKit::BuildFromEditor(const fs::path& TaskFile)
 	File::WriteFileAtomically(Started, "");
 	ToolProcess::SetCancellationFile(TaskFile.parent_path() / "Cancel");
 	const auto Project = fs::canonical(Path::PathFromUtf8(JsonDocument::Text(State, "project")));
-	const auto Publish = Project.parent_path() / "Saved/ModTools/DevelopmentKit";
+	const auto StateRoot = Tools::EditorSdkPaths::StateDirectory(Project);
 	const auto Mbt = SdkProject::FindBuildTool(Project);
 	const auto Verify = [&]
 	{
@@ -109,12 +111,12 @@ Json DevelopmentKit::BuildFromEditor(const fs::path& TaskFile)
 			throw std::runtime_error("The saved Editor SDK inputs changed or the task was cancelled.");
 		}
 	};
-	const BuildLock Lock(Publish / ".build");
+	const BuildLock Lock(StateRoot / ".build");
 	Verify();
 	SdkBuild Sdk(Project, {}, State.at("sdkProfile"), SdkPublication::Current);
 	auto Result = Sdk.Build({}, Verify);
 	Result["taskId"] = State.at("taskId");
-	File::WriteFileAtomically(Publish / "Result.json", Result.dump(2) + '\n');
+	File::WriteFileAtomically(StateRoot / "Result.json", Result.dump(2) + '\n');
 	return Result;
 }
 } // namespace Mod::SdkTool

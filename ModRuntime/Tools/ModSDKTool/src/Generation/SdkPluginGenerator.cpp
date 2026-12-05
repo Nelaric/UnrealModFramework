@@ -65,7 +65,7 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 {
 	using namespace Mod::BuildTool;
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
-	const std::string Module = Plugin + "Runtime";
+	const std::string Module = RuntimeModuleName;
 	std::string APIMacro = Module + "_API";
 	std::transform(APIMacro.begin(), APIMacro.end(), APIMacro.begin(),
 	               [](unsigned char Character) { return static_cast<char>(std::toupper(Character)); });
@@ -270,8 +270,8 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 		const auto& Type = Types.at(Id);
 		Header << "\t" << CppLiteral::LineDoc << " Binds a declared World service on the game thread.\n"
 		       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|Service\")\n"
-		       << "\tstatic bool AcquireService_" << Type << "(UModInstance* Mod, FName ServiceId, " << Type
-		       << "& OutObject);\n\n";
+		       << "\tstatic " << APIMacro << " bool AcquireService_" << Type << "(UModInstance* Mod, FName ServiceId, "
+		       << Type << "& OutObject);\n\n";
 		Source << "bool " << LibraryClass << "::AcquireService_" << Type << "(UModInstance* Mod, FName ServiceId, "
 		       << Type << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
 		       << "\tif (!IsInGameThread() || !IsValid(Mod) || ConnectHost(&UModInstance::ResolveHostAPI) != 0) "
@@ -358,14 +358,14 @@ void SdkPluginGenerator::GenerateSdkPlugin(const SdkRequest& Request, const fs::
 	{
 		Build << ", " << CppLiteral::Literal(Dependency);
 	}
-	if (bUsesModLoader)
+	if (!Request.LifecycleArtifact.is_null())
 	{
 		Build << ", \"ModLoader\"";
 	}
 	Build << " });\n"
-	      << "\t\tPrivateIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", \"ModClient\", "
+	      << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", \"ModClient\", "
 	         "\"Include\"));\n";
-	Build << "\t\tPrivateIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", "
+	Build << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", "
 	         "\"ModClient\", \"Include\", \"SDK\", \"Public\"));\n\t}\n}\n";
 	GeneratedFile::WriteSource(ModuleRoot / (Module + ".Build.cs"), Build.str());
 	Json Modules = Json::array({{{"Name", Module}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}}});

@@ -3,7 +3,9 @@
 
 #include "Common/Files/Path.h"
 #include "Common/Hash/Hash.h"
+#include "ModSDKTool/src/Build/SdkRequest.h"
 #include "ModSDKTool/src/Bundle/BundleInventory.h"
+#include "ModSDKTool/src/Editor/PluginSources.h"
 #include "ModSDKTool/src/Manifest/ContractSchema.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
@@ -13,6 +15,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace Mod::SdkTool
 {
@@ -24,7 +27,11 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	using namespace Mod::BuildTool;
 	const fs::path Root = fs::canonical(Path::FileSystemPath(Directory));
 	const Json Manifest = JsonDocument::ReadJson(Root / "Manifest.json");
-	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4});
+	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
+	const int Version = Manifest.at("schemaVersion").get<int>();
+	const bool bSinglePlugin = Version >= 5 && Manifest.value("publication", "") == "Current";
+	const auto Plugin = Manifest.value("pluginName", "");
+	const std::string SdkPrefix = bSinglePlugin ? "" : "Plugins/" + Plugin + "/";
 	const Json& Files = Manifest.at("files");
 	if (!Files.is_array() || Files.empty() || Files.size() > 100000)
 	{
@@ -35,6 +42,10 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	for (const Json& File : Files)
 	{
 		const std::string Relative = JsonDocument::Text(File, "path");
+		if (bSinglePlugin && fs::path(Relative).extension() == ".uplugin" && Relative != Plugin + ".uplugin")
+		{
+			throw std::runtime_error("The Editor SDK must contain a single plugin descriptor at its root.");
+		}
 		const fs::path Path = Mod::BuildTool::Path::ResolveGeneratedPath(Root, Relative);
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(File, "contentHash"), "file.contentHash");
 		if (Path == Root / "Manifest.json" || !Seen.insert(Relative).second ||
@@ -47,10 +58,9 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	{
 		throw std::runtime_error("Bundle inventory does not exactly match the published files.");
 	}
-	if (Manifest.at("schemaVersion") >= 3)
+	if (Version >= 3)
 	{
-		const auto Plugin = JsonDocument::Text(Manifest, "pluginName");
-		const auto Runtime = Plugin + "Runtime";
+		const std::string Runtime = Version >= 5 ? RuntimeModuleName : Plugin + "Runtime";
 		const auto& Shared = Manifest.at("sharedRuntime");
 		const auto Source = JsonDocument::Text(Shared, "clientSource");
 		const auto Digest = JsonDocument::Text(Shared, "clientSourceHash");
@@ -60,18 +70,31 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		{
 			throw std::runtime_error("Invalid shared Runtime source declaration.");
 		}
-		for (const auto* Prefix : {"Plugins/", "Host/Plugins/"})
+		std::vector<std::string> Prefixes{SdkPrefix};
+		if (!bSinglePlugin)
 		{
-			const auto Sdk = Path::ResolveGeneratedPath(Root, Prefix + Plugin);
-			const auto Descriptor = JsonDocument::ReadJson(Sdk / (Plugin + ".uplugin"));
+			Prefixes.push_back("Host/Plugins/" + Plugin + "/");
+		}
+		for (const auto& Prefix : Prefixes)
+		{
+			const auto Descriptor =
+			    JsonDocument::ReadJson(Path::ResolveGeneratedPath(Root, Prefix + Plugin + ".uplugin"));
 			const auto& Modules = Descriptor.at("Modules");
 			if (Descriptor.at("UMFSharedRuntimeModule") != Runtime ||
 			    std::count_if(Modules.begin(), Modules.end(), [&](const Json& Module)
 			                  { return Module.at("Name") == Runtime && Module.at("Type") == "Runtime"; }) != 1 ||
-			    Hash::HashFile(Path::ResolveGeneratedPath(Sdk, Source)) != Digest)
+			    Hash::HashFile(Path::ResolveGeneratedPath(Root, Prefix + Source)) != Digest)
 			{
-				throw std::runtime_error(
-				    "Published shared Runtime module or Client source mismatch: " + std::string(Prefix) + Plugin);
+				throw std::runtime_error("Published shared Runtime module or Client source mismatch: " + Prefix +
+				                         Plugin);
+			}
+			if (bSinglePlugin && std::count_if(Modules.begin(), Modules.end(),
+			                                   [](const Json& Module) {
+				                                   return Module.at("Name") == PluginSources::DevelopmentModuleName &&
+				                                          Module.at("Type") == "Editor";
+			                                   }) != 1)
+			{
+				throw std::runtime_error("The Editor SDK plugin is missing its development editor module.");
 			}
 		}
 	}
@@ -82,8 +105,7 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		const auto Path = JsonDocument::Text(Contract, "errorHeader");
 		const auto NativeHeader = Mod::BuildTool::Path::ResolveGeneratedPath(Root, "Native/Include/" + Path);
 		const auto PluginHeader =
-		    Mod::BuildTool::Path::ResolveGeneratedPath(Root, "Plugins/" + JsonDocument::Text(Manifest, "pluginName") +
-		                                                         "/Source/ThirdParty/ModClient/Include/" + Path);
+		    Mod::BuildTool::Path::ResolveGeneratedPath(Root, SdkPrefix + "Source/ThirdParty/ModClient/Include/" + Path);
 		if (Mod::BuildTool::Hash::HashFile(NativeHeader) != Mod::BuildTool::Hash::HashFile(PluginHeader))
 		{
 			throw std::runtime_error("The bundle and SDK plugin need the same public error header.");
@@ -93,11 +115,9 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	{
 		const Json& Lifecycle = Contract.at("modLifecycle");
 		const std::string Resource = JsonDocument::Text(Lifecycle, "resource");
-		const std::string PluginRoot = "Plugins/" + JsonDocument::Text(Manifest, "pluginName") + "/";
 		const std::string Digest = JsonDocument::Text(Lifecycle, "resourceHash");
 		if (Mod::BuildTool::Hash::HashFile(Mod::BuildTool::Path::ResolveGeneratedPath(Root, Resource)) != Digest ||
-		    Mod::BuildTool::Hash::HashFile(Mod::BuildTool::Path::ResolveGeneratedPath(Root, PluginRoot + Resource)) !=
-		        Digest)
+		    (!bSinglePlugin && Hash::HashFile(Path::ResolveGeneratedPath(Root, SdkPrefix + Resource)) != Digest))
 		{
 			throw std::runtime_error("The SDK lifecycle export does not match the contract.");
 		}
@@ -109,7 +129,7 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 		for (const char* Header : Headers)
 		{
 			if (!fs::is_regular_file(Path::FileSystemPath(
-			        Path::ResolveGeneratedPath(Root, PluginRoot + "Source/ModLoader/Public/" + Header))))
+			        Path::ResolveGeneratedPath(Root, SdkPrefix + "Source/ModLoader/Public/" + Header))))
 			{
 				throw std::runtime_error(std::string("Missing generated SDK lifecycle header: ") + Header);
 			}
@@ -119,11 +139,10 @@ Json SdkBundle::InspectSdk(const fs::path& Directory)
 	{
 		const std::string Relative = JsonDocument::Text(Contract, "connectionDescriptor");
 		const fs::path Descriptor = Mod::BuildTool::Path::ResolveGeneratedPath(Root, Relative);
-		const fs::path PluginCopy = Mod::BuildTool::Path::ResolveGeneratedPath(
-		    Root, "Plugins/" + JsonDocument::Text(Manifest, "pluginName") + "/" + Relative);
 		const Json Connection = JsonDocument::ReadJson(Descriptor);
 		ContractSchema::RequireClientABIFormat(Connection);
-		if (Mod::BuildTool::Hash::HashFile(Descriptor) != Mod::BuildTool::Hash::HashFile(PluginCopy) ||
+		if ((!bSinglePlugin &&
+		     Hash::HashFile(Descriptor) != Hash::HashFile(Path::ResolveGeneratedPath(Root, SdkPrefix + Relative))) ||
 		    Connection.value("errorCodeEncodingVersion", 1) != Contract.value("errorCodeEncodingVersion", 1))
 		{
 			throw std::runtime_error("The bundle and SDK plugin need the same native connection descriptor.");

@@ -11,6 +11,15 @@ namespace Mod::SdkTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
+/**
+* @note
+* If you want to change the module name that Mod developers reference
+* when creating Mods for your game, please make this change based on
+* the source version of this plugin and recompile it.
+*/
+inline constexpr char RuntimeModuleName[] = "GameExport";
+
+
 enum class SdkPublication
 {
 	Versioned,

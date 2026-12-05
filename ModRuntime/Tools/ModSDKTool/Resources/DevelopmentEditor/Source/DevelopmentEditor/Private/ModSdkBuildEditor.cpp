@@ -86,7 +86,7 @@ bool FModSdkBuildEditor::ChooseFile(const FString& Title, const FString& Filter,
 
 FString FModSdkBuildEditor::FindExecutable() const
 {
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModDevelopmentSDKEditor"));
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().GetModuleOwnerPlugin(TEXT("DevelopmentEditor"));
 	if (!Plugin)
 	{
 		return FString();

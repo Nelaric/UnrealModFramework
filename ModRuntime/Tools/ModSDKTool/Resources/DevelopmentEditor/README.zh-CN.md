@@ -6,7 +6,7 @@
 
 ## 安装游戏 SDK
 
-使用游戏发行方指定的 UE Editor 构建、平台和架构。将发行套件 `Plugins/` 下的两个插件复制到制作工程的 `<工程>/Plugins/`。启用游戏 SDK 和 `ModDevelopmentSDKEditor` 后重新打开工程。编写原生回调时，使用制作套件 `Native/Include/` 中的公开头文件。
+使用游戏发行方指定的 UE Editor 构建、平台和架构。将游戏 SDK 插件复制到制作工程的 `<工程>/Plugins/`，启用后重新打开工程。C++ 模块在 `.Build.cs` 中依赖 `GameExport`，即可使用 SDK 的公开头文件和调用接口。若发行方的版本化套件另附 `ModDevelopmentSDKEditor` 插件，请一并安装和启用。
 
 开发 SDK 可用于编辑。打包需要发行方的发行套件、UE 自带的 Python 3.11、系统 OpenSSH 和套件所绑定的构建服务访问权限。按发行方的要求配置 SSH 身份，例如使用工作站的 SSH agent。连接使用套件中的主机密钥，且为非交互方式。目标编译器和平台 SDK 由发行方提供。
 

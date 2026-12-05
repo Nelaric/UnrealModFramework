@@ -2,6 +2,7 @@
 #include "EditorSdkTask.h"
 
 #include "Common/Files/BuildLock.h"
+#include "Common/Files/EditorSdkPaths.h"
 #include "Common/Files/Executable.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
@@ -48,7 +49,7 @@ class Task
 public:
 	explicit Task(const fs::path& Path)
 	    : File(fs::canonical(BuildTool::Path::FileSystemPath(Path))), Directory(File.parent_path()),
-	      State(ContextDocument::ReadJson(File)), Id(ContextDocument::Text(State, "taskId")),
+	      State(ContextDocument::ReadJson(File)),
 	      Target{.Engine = UeInvocation::EngineDirectory(FieldPath(State, "engine")),
 	             .Project = fs::canonical(BuildTool::Path::FileSystemPath(FieldPath(State, "project"))),
 	             .Target = ContextDocument::Text(State, "target"),
@@ -59,13 +60,18 @@ public:
 	             .Metadata = Directory / "Metadata",
 	             .SourceCommit = {},
 	             .EngineCommit = {},
-	             .bLocalMetadata = true},
-	      Output(Target.Project.parent_path() / "Saved/ModTools/DevelopmentKit")
+	             .bLocalMetadata = true}
 	{
 		ContextDocument::RequireFormat(State, "UMF.EditorSdkTask");
+		const auto Id = ContextDocument::Text(State, "taskId");
+		const auto Canonical = [](const fs::path& Candidate)
+		{ return fs::weakly_canonical(BuildTool::Path::FileSystemPath(Candidate)); };
+		const auto Output = Tools::EditorSdkPaths::OutputDirectory(Target.Project);
+		const auto StateRoot = Tools::EditorSdkPaths::StateDirectory(Target.Project);
 		if (Id.size() != 32 || Id.find_first_not_of("0123456789abcdef") != Id.npos ||
-		    File != (Output / "Tasks" / Id / "Task.json") ||
-		    !fs::equivalent(Output, FieldPath(State, "outputDirectory")) ||
+		    (File != Canonical(StateRoot / "Tasks" / Id / "Task.json") &&
+		     File != Canonical(Output / "Tasks" / Id / "Task.json")) ||
+		    Canonical(Output) != Canonical(FieldPath(State, "outputDirectory")) ||
 		    (Target.Architecture != "x64" && Target.Architecture != "arm64") ||
 		    (Target.Platform != "Win64" && Target.Platform != "Mac" && Target.Platform != "Linux" &&
 		     Target.Platform != "LinuxArm64") ||
@@ -130,9 +136,7 @@ public:
 	fs::path File;
 	fs::path Directory;
 	Json State;
-	std::string Id;
 	UeHookTarget Target;
-	fs::path Output;
 	Tools::BuildProgress Progress{"ModBuildTool", 4};
 };
 
@@ -220,8 +224,9 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	Build.State["editorRestarts"] = 1;
 	Build.Stage("RestartingEditor");
 	Build.State["editorExecutable"] = Path::PathToUtf8(Launch);
-	Build.State["editorPid"] = EditorProcess::Launch(Launch, Build.Target.Project, Build.Target.Configuration, Build.Id,
-	                                                 Build.State.value("editorFlags", std::vector<std::string>{}));
+	Build.State["editorPid"] =
+	    EditorProcess::Launch(Launch, Build.Target.Project, Build.Target.Configuration, Build.Directory,
+	                          Build.State.value("editorFlags", std::vector<std::string>{}));
 	Build.Stage("WaitingForEditorReady");
 }
 
@@ -383,7 +388,7 @@ void EditorSdkTask::Run(const fs::path& File)
 	try
 	{
 		OpenLog(Build.Directory / "Build.log");
-		const BuildLock ProjectTask(Build.Output / ".interactive");
+		const BuildLock ProjectTask(Tools::EditorSdkPaths::StateDirectory(Build.Target.Project) / ".interactive");
 		Build.State["engineIdentity"] = EditorBuildState::EngineIdentity(Build.Target.Engine);
 		Build.State["sdkSettings"] = ReadSdkSettings(Build.Target);
 #ifdef _WIN32

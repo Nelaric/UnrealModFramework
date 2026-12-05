@@ -2,6 +2,7 @@
 #include "SdkBuild.h"
 
 #include "Common/Files/BuildLock.h"
+#include "Common/Files/EditorSdkPaths.h"
 #include "Common/Files/Executable.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
@@ -35,6 +36,17 @@ namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using Mod::BuildTool::BuildLock;
 
+namespace
+{
+std::string EditorPlatformDirectory(const Json& Editor)
+{
+	const auto Platform = JsonDocument::Text(Editor, "platform");
+	const auto Architecture = JsonDocument::Text(Editor, "architecture");
+	const std::string Name = Platform == "Win64" ? "Windows" : Platform == "Mac" ? "macOS" : "Linux";
+	return Name + "_" + (Architecture == "x64" ? "x86_64" : "arm64");
+}
+} // namespace
+
 void SdkBuild::ValidatePublishInputs() const
 {
 	using namespace Mod::BuildTool;
@@ -56,12 +68,13 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
 	const bool bCurrent = Request.Publication == SdkPublication::Current;
-	BuildLock Lock(
-	    Request.Output.parent_path() /
-	    Mod::BuildTool::Path::PathFromUtf8("." + Mod::BuildTool::Path::PathToUtf8(Request.Output.filename()) + ".mst"));
+	const auto LockFile = bCurrent ? Tools::EditorSdkPaths::StateDirectory(Request.Project) / "Publish"
+	                               : Request.Output.parent_path() /
+	                                     Path::PathFromUtf8("." + Path::PathToUtf8(Request.Output.filename()) + ".mst");
+	BuildLock Lock(LockFile);
 	if (bCurrent)
 	{
-		BundlePublisher::ValidateCurrentDestination(Request.Output);
+		BundlePublisher::ValidateCurrentDestination(Request.Output.parent_path());
 	}
 	else if (fs::exists(Path::FileSystemPath(Request.Output)))
 	{
@@ -84,13 +97,18 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	const Workspace Work(bCurrent ? Request.Project.parent_path() / "Intermediate/ModTools/SDK"
 	                              : fs::temp_directory_path(),
 	                     bCurrent ? Workspace::Layout::Fixed : Workspace::Layout::Temporary);
-	Progress.Advance("Build the SDK authoring plugins with UHT and UBT in " + Path::PathToUtf8(Work.Root));
+	Progress.Advance(std::string(bCurrent ? "Build the SDK authoring plugin" : "Build the SDK authoring plugins") +
+	                 " with UHT and UBT in " + Path::PathToUtf8(Work.Root));
 	SdkInputCheck::CheckInputs(Request);
 	const auto Packages = EditorPackage::BuildSdkPackages(Request, Work.Root, Plugin);
-	Progress.Advance("Stage the SDK packages and Runtime plugin");
+	Progress.Advance(bCurrent ? "Stage the SDK plugin and its resources" : "Stage the SDK packages and Runtime plugin");
 	const fs::path Bundle = Work.Root / "Bundle";
 	BundleAssembly::CopySdkPackages(Request, Packages, Plugin, Bundle);
-	PluginSources::PrepareSdkSource(Request, Bundle / GamePlugin, true);
+	const auto GameSource = (bCurrent ? Work.Root : Bundle) / GamePlugin;
+	if (!bCurrent || VerifyGame)
+	{
+		PluginSources::PrepareSdkSource(Request, GameSource, true);
+	}
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
 	BundleAssembly::CopySdkNativeArtifacts(Request, Bundle);
 	Progress.Advance("Verify the staged SDK inputs");
@@ -99,7 +117,7 @@ Json SdkBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	if (VerifyGame)
 	{
 		Progress.Advance("Verify the SDK Runtime in the Game target");
-		Game = VerifyGame(Bundle / GamePlugin / (Plugin + ".uplugin"), Request.Contract);
+		Game = VerifyGame(GameSource / (Plugin + ".uplugin"), Request.Contract);
 	}
 	Progress.Advance("Publish the verified SDK bundle");
 	const auto Capabilities = BundleAssembly::WriteBundleManifest(Request, Bundle, Plugin, Game);
@@ -154,7 +172,8 @@ SdkRequest SdkBuild::ReadRequest(const fs::path& Directory, SdkPublication Publi
 	}
 	if (bCurrent)
 	{
-		Request.Output = Request.Project.parent_path() / "Saved/ModTools/DevelopmentKit/Current-SDK";
+		Request.Output = Tools::EditorSdkPaths::OutputDirectory(Request.Project) /
+		                 EditorPlatformDirectory(Document.at("editor")) / Plugin;
 	}
 	else if (!PublicationRoot.empty())
 	{

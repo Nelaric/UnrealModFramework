@@ -17,7 +17,7 @@ using Json = nlohmann::json;
 Json BundleReuse::ReuseBundle(const SdkRequest& Request)
 {
 	const Json Existing = JsonDocument::ReadJson(Request.Output / "Manifest.json");
-	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {1, 2, 3, 4});
+	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
 	if (Existing.at("sdkVersion") != Request.Document.at("sdkVersion") ||
 	    Existing.at("pluginName") != Request.Document.at("pluginName"))
 	{

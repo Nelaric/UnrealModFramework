@@ -20,13 +20,39 @@ namespace Mod::SdkTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
+namespace
+{
+void WriteDevelopmentEditorResources(const fs::path& Source)
+{
+	using namespace Mod::BuildTool;
+	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
+	{
+		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
+		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
+		File::WriteFileAtomically(Destination, Contents);
+	}
+}
+
+Json DevelopmentEditorModule()
+{
+	return {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}};
+}
+} // namespace
+
 void PluginSources::PrepareSdkSource(const SdkRequest& Request, const fs::path& Source, bool bGameHost)
 {
 	BuildProgress::ReportStage("GenerateSdk", "Generating SDK source from the verified export contract.");
 	SdkPluginGenerator::GenerateSdkPlugin(Request, Source, bGameHost);
-	const std::string Module = JsonDocument::Text(Request.Document, "pluginName") + "Runtime";
 	const auto Client = Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ClientSource, "sourcePath"));
-	StageFiles::CopyFile(Client, Source / "Source" / Module / "Private" / Client.filename());
+	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
+	if (!bGameHost && Request.Publication == SdkPublication::Current)
+	{
+		WriteDevelopmentEditorResources(Source);
+		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
+		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
+		Descriptor.at("Modules").push_back(DevelopmentEditorModule());
+		Mod::BuildTool::File::WriteFileAtomically(DescriptorPath, Descriptor.dump(2) + '\n');
+	}
 }
 
 fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Work)
@@ -37,25 +63,19 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Work)
 	{
 		throw std::runtime_error("Development editor source directory already exists: " + Path::PathToUtf8(Source));
 	}
-	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
-	{
-		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
-		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
-		File::WriteFileAtomically(Destination, Contents);
-	}
+	WriteDevelopmentEditorResources(Source);
 
-	const Json Descriptor = {
-	    {"FileVersion", 3},
-	    {"Version", 7},
-	    {"VersionName", "1.0.0-beta.0.dev.2"},
-	    {"FriendlyName", "模组开发 SDK 编辑器"},
-	    {"Description", "Independent mod development SDK editor for UnrealModFramework."},
-	    {"Category", "Mod Framework"},
-	    {"CanContainContent", false},
-	    {"IsBetaVersion", true},
-	    {"Installed", false},
-	    {"EnabledByDefault", false},
-	    {"Modules", Json::array({{{"Name", DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}}})}};
+	const Json Descriptor = {{"FileVersion", 3},
+	                         {"Version", 7},
+	                         {"VersionName", "1.0.0-beta.0.dev.2"},
+	                         {"FriendlyName", "模组开发 SDK 编辑器"},
+	                         {"Description", "Independent mod development SDK editor for UnrealModFramework."},
+	                         {"Category", "Mod Framework"},
+	                         {"CanContainContent", false},
+	                         {"IsBetaVersion", true},
+	                         {"Installed", false},
+	                         {"EnabledByDefault", false},
+	                         {"Modules", Json::array({DevelopmentEditorModule()})}};
 	const fs::path Plugin = Source / (std::string(DevelopmentPluginName) + ".uplugin");
 	File::WriteFileAtomically(Plugin, Descriptor.dump(2) + "\n");
 	return Plugin;

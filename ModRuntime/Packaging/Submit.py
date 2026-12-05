@@ -278,8 +278,11 @@ def verify_download(stream, request, native, package_kind="all"):
 
 def submit(job, resources, work, out):
     service = read_json(resources / "BuildService.json")
+    contract = resources / "SdkContract.json"
+    if not contract.is_file():
+        contract = resources.parent / "Contract" / "SdkContract.json"
     require(
-        service["sdkContractSha256"] == hash_file(resources / "SdkContract.json"),
+        service["sdkContractSha256"] == hash_file(contract),
         "The authoring SDK differs from the published contract.",
     )
     sources = {}
