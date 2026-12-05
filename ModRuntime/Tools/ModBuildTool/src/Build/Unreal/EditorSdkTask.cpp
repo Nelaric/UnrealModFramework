@@ -225,8 +225,8 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	Build.Stage("WaitingForEditorReady");
 }
 
-// UBT generates into the installed engine's ordinary project paths even with
-// -SkipBuild. Keep the reflected files that describe the image we have open.
+// Contract generation uses the regular UHT output paths. Keep the files that
+// describe the loaded Editor, including host wrappers that UHT may clean up.
 class EditorUhtFiles
 {
 public:
@@ -240,6 +240,7 @@ public:
 				Save(File);
 				Save(fs::path(File).replace_extension(".deps"));
 				Save(fs::path(File).replace_extension(".uhtpath"));
+				SaveHostWrappers(File);
 			}
 			else if (Name.ends_with(".generated.h") || Name.ends_with(".gen.cpp"))
 			{
@@ -252,15 +253,36 @@ public:
 	{
 		for (const auto& [Path, Saved] : Files)
 		{
-			if (!fs::is_regular_file(BuildTool::Path::FileSystemPath(Path)) || File::ReadFile(Path) != Saved.Bytes)
+			const auto Native = BuildTool::Path::FileSystemPath(Path);
+			if (!fs::is_regular_file(Native) || File::ReadFile(Path) != Saved.Bytes)
 			{
 				File::WriteFileAtomically(Path, Saved.Bytes);
 			}
-			fs::last_write_time(BuildTool::Path::FileSystemPath(Path), Saved.Time);
+			fs::last_write_time(Native, Saved.Time);
 		}
 	}
 
 private:
+	void SaveHostWrappers(const fs::path& Manifest)
+	{
+		const auto Document = ContextDocument::ReadJson(Manifest);
+		for (const auto& Module : Document.at("Modules"))
+		{
+			const auto Output = Path::FileSystemPath(FieldPath(Module, "OutputDirectory"));
+			if (!fs::is_directory(Output))
+			{
+				continue;
+			}
+			for (const auto& Entry : fs::directory_iterator(Output))
+			{
+				if (Path::PathToUtf8(Entry.path().filename()).ends_with(".umfhost.cpp"))
+				{
+					Save(Entry.path());
+				}
+			}
+		}
+	}
+
 	void Save(const fs::path& Path)
 	{
 		if (fs::is_regular_file(BuildTool::Path::FileSystemPath(Path)))
@@ -309,18 +331,22 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	{
 		const BuildLock Host(Build.Target.Project.parent_path() / "Intermediate/ModTools/HostProject");
 		const EditorUhtFiles Uht(EditorBuildState::Validate(Build.Target).at("uht"));
-		try
+		const auto Generate = [&](const UeHookTarget& Target)
 		{
-			UeHookBuild::GenerateContract(Build.Target, Root);
-		}
-		catch (...)
-		{
+			try
+			{
+				UeHookBuild::GenerateContract(Target, Root);
+			}
+			catch (...)
+			{
+				Uht.Restore();
+				throw;
+			}
 			Uht.Restore();
-			throw;
-		}
-		Uht.Restore();
+		};
+		Generate(Build.Target);
 		Build.CheckCancelled();
-		UeHookBuild::GenerateContract(Game, Root);
+		Generate(Game);
 	}
 	Build.CheckCancelled();
 	Build.State["sdkProfile"] = {{"contractRoot", Path::PathToUtf8(Root)},
