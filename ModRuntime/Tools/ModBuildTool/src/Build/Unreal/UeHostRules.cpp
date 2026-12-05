@@ -54,14 +54,6 @@ bool IsManagedDriver(const fs::path& Project)
 	return false;
 }
 
-void MissingSourceRegistration(const fs::path& Rules, const std::string& Name)
-{
-	throw std::runtime_error(Path::PathToUtf8(Rules) + ": error: ModRuntime export module " + Name +
-	                         " must register its source copies. Add "
-	                         "ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory); "
-	                         "at the end of the module rules constructor.");
-}
-
 void CopySources(const fs::path& Source, const fs::path& Copy, const fs::path& Generated,
                  const std::map<fs::path, Json>& Rewrites)
 {
@@ -388,6 +380,7 @@ void UeHostRules::StageSources(const fs::path& Project, std::string_view Target,
 				}
 			}
 		}
+		Json Pending = Json::object();
 		for (const auto& Entry : Modules)
 		{
 			if (!Entry.at("hasMarkers").get<bool>())
@@ -402,7 +395,19 @@ void UeHostRules::StageSources(const fs::path& Project, std::string_view Target,
 			if (Registration == Registered.end() ||
 			    !fs::equivalent(Path::FileSystemPath(Rules), Path::FileSystemPath(Registration->second), Error))
 			{
-				MissingSourceRegistration(Rules, Name);
+				Pending[Path::PathToUtf8(Rules)] =
+				    fs::is_regular_file(Path::FileSystemPath(Rules)) ? Hash::HashFile(Rules) : std::string{};
+			}
+		}
+		if (!Pending.empty())
+		{
+			// Cached pre-build scripts run before UBT validates its makefile and can recreate ModuleRules.
+			// Refresh the makefile through an existing dependency and let UHT check the active registration.
+			const auto Watch = Architecture.path() / ".mht-watch.stamp";
+			const auto State = "ModRuntime source registration pending\n" + Pending.dump() + '\n';
+			if (!fs::is_regular_file(Watch) || File::ReadFile(Watch) != State)
+			{
+				File::WriteFileAtomically(Watch, State);
 			}
 		}
 	}

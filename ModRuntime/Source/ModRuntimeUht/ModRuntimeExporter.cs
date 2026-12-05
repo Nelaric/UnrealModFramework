@@ -93,9 +93,16 @@ internal static class ModRuntimeExporter
 		bool stock =
 			targetRules.TryGetProperty("stockSourceCopies", out var mode) && mode.GetBoolean() && contractRoot == null;
 		var sources = stock ? new StockSourceLayout(projectRoot, targetVariant) : null;
-		sources?.TrackInputs(factory);
-		if (stock)
+		const int timeout = 600;
+		string? executable = stock ? FindExecutable(pluginRoot, projectRoot) : null;
+		using JsonDocument? exportScope =
+			executable == null
+				? null
+				: UbtPreparation.DiscoverModules(factory.Session.Logger, executable, project, timeout);
+		if (sources != null)
 		{
+			sources.ValidateRegistrations(manifest, exportScope!.RootElement, targetVariant);
+			sources.TrackInputs(factory);
 			factory.AddExternalDependency(Path.Combine(variantDirectory, "source-modules.json"));
 		}
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
@@ -126,8 +133,7 @@ internal static class ModRuntimeExporter
 		{
 			throw new UhtException("ModRuntime MHT: a normal host build requires writable project-generated outputs.");
 		}
-		const int timeout = 600;
-		string executable = FindExecutable(pluginRoot, projectRoot);
+		executable ??= FindExecutable(pluginRoot, projectRoot);
 		string options = Path.Combine(metadata, "MetadataOptions.json");
 		string blueprintSnapshot = Path.Combine(metadata, "BlueprintExports.json");
 		factory.AddExternalDependency(Path.Combine(metadata, "bundle.sha256"));
@@ -181,7 +187,8 @@ internal static class ModRuntimeExporter
 			ReflectionInventory.Read(factory, sources),
 			sources,
 			clang,
-			timeout
+			timeout,
+			exportScope?.RootElement
 		);
 		using JsonDocument input = ReadJson(buildInput);
 		JsonElement context = input.RootElement;
