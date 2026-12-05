@@ -11,10 +11,10 @@ UnrealModFramework gives Unreal Engine games explicit mod capabilities. The fram
 | Component | Responsibility |
 | --- | --- |
 | ModRuntime | `ModLoader` admits packages, mounts content and owns process-level package lifetimes. `ModAPI` manages scoped API bindings and World extensions. `ExportMetadata` defines export declarations and options. `HAL` supplies platform directory notifications. |
-| Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModRuntimeEditor` provides host SDK and cook inspection operations. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
+| Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModRuntimeEditor` builds the host SDK. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
 | Game SDK | Carries public declarations, supported projections, ABI and reflection identities. The host and author variants share those identities and build for their own targets. |
 | ModDevelopmentSDKEditor | Runs in an independent author project with the game's SDK and matching UE Editor. Authors use it to submit assets, declarations and approved native source. |
-| Publisher build service | Builds and checks target-specific content and native libraries for one game release. It delivers a signed archive with a shared Mod identity. |
+| Local Mod packaging | Uses the installed game SDK to cook content, compile any native extensions and write one archive for the Editor platform's target set. Mod assets and sources stay on the author's machine. |
 
 The game depends on ModRuntime. Game-specific behavior and private types stay in the game and exports compile with their owning modules. Runtime modules depend on Runtime-compatible components. The authoring environment uses the public SDK and versioned protocols and runs independently of the game's source.
 
@@ -71,7 +71,7 @@ Block gameplay when the plan fails. Recover from rejected packages, dependencies
 
 ## Package trust and native ABI
 
-Package authenticity, admission, SDK compatibility, native execution and gameplay grants are separate checks. The publisher signature authenticates the archive's origin. Native libraries run with the game's privileges and require specific approval. Verify identity, scope and grants at framework entry points.
+The loader selects the host payload and checks release compatibility and the configured archive policy. Native libraries run with the game's privileges. Extension bindings use the published contract and gameplay grants.
 
 Independent native callbacks use the generated headers and versioned C ABI. Match the host table version and size, the registration signature, native ABI and target. Use fixed-width values, explicit lengths and opaque handles. Keep C++ object layouts and exceptions within their owning side. Callback buffers, projected objects and continuation handles are borrowed for that invocation. Follow the generated ownership contract for separately owned handles. The game owns UE objects.
 
@@ -87,4 +87,4 @@ Store release and schema identities, Mod-owned data blocks and stable logical or
 
 Local preview covers behavior supplied by the game's authoring host. A future cross-process preview needs a versioned transport and cooked asset handoff. General-purpose preview, wider type projections, worker-thread gameplay calls, dynamic UE reflection or Global Shader registration and native hot replacement carry no current compatibility commitment. A future Global service scope remains GameInstance-local. A future server-player binding crossing a map change should be rebuilt in the destination World from stable player identity and serializable state.
 
-Qualify each claimed engine build, game version, architecture, build configuration, content backend and renderer with an actual packaged game. Verify mount, asset discovery and loading, material rendering and teardown. Qualify native callbacks, multiplayer and save behavior separately. Link and Cook checks cover their respective build stages.
+Qualify each claimed engine build, game version, architecture, build configuration, content backend and renderer with an actual packaged game. Verify mount, asset discovery and loading, material rendering and teardown. Qualify native callbacks, multiplayer and save behavior separately.

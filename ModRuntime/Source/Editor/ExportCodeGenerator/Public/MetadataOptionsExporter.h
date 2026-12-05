@@ -10,8 +10,6 @@ namespace Mod::ExportCodeGenerator
 class FMetadataOptionsExporter
 {
 public:
-	/// Hashes the configured redirect inputs for a running Editor session.
-	static EXPORTCODEGENERATOR_API bool ReadRedirectConfigHash(FString& OutHash);
 	/// Writes the option catalog to a project-relative or absolute path.
 	static EXPORTCODEGENERATOR_API bool Export(const FString& Path, FString& OutError);
 };

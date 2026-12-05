@@ -3,7 +3,6 @@
 
 #include "Containers/StringConv.h"
 #include "HAL/PlatformProcess.h"
-#include "ModNativeImports.h"
 #include "ModPackageArchive.h"
 
 #if PLATFORM_WINDOWS
@@ -32,13 +31,6 @@ UMF_ExtensionEntryV1 FNativeLibrary::Open(const FMountedPackage& Package, FStrin
 		return nullptr;
 	}
 	UMF_ExtensionEntryV1 Entry = nullptr;
-#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
-	if (!Private::ValidateNativeImports(Package.NativeCode->Path, PLATFORM_CPU_ARM_FAMILY, Error))
-	{
-		Error = Package.ModId + TEXT(": ") + Error;
-		return nullptr;
-	}
-#endif
 #if PLATFORM_WINDOWS
 	Library = ::LoadLibraryExW(*Package.NativeCode->Path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	if (!Library)

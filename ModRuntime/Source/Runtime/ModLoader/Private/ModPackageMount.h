@@ -23,9 +23,6 @@ struct FMountedResources
 void InitializePIEPakPlatform();
 #endif
 bool CheckBackend(EBackend Backend, bool bPIE, FLoadResult& Result);
-#if WITH_EDITOR
-bool InspectCookedContent(const FPreparedPackage& Package, FLoadResult& Result);
-#endif
 bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources);
 bool ReleaseModPackages(TConstArrayView<FName> PackageNames, FString& Reason);
 bool UnmountPackage(const FMountedPackage& Package, const FMountedResources& Resources);

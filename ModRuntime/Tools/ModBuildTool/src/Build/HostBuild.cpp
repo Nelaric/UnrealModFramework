@@ -97,12 +97,7 @@ Json HostBuild::Finalize(const fs::path& LinkReceipt) const
 	const fs::path LinkPath = fs::canonical(LinkReceipt);
 	const std::string Bytes = File::ReadFile(LinkPath);
 	const std::string LinkHash = Hash::HashBytes(Bytes);
-	Json Result = LinkReceiptVerifier::VerifyLink(Request, Plan, LinkPath, Json::parse(Bytes), LinkHash);
-	if (Hash::HashFile(LinkPath) != LinkHash)
-	{
-		throw std::runtime_error("InputsChanged: the link record changed during finalization.");
-	}
-	return Result;
+	return LinkReceiptVerifier::VerifyLink(Request, Plan, LinkPath, Json::parse(Bytes), LinkHash);
 }
 
 } // namespace Mod::BuildTool

@@ -45,7 +45,7 @@ enum class ELoadError : uint8
 	InvalidArchive,
 	/// The package does not match the host release or supported features.
 	Incompatible,
-	/// The publisher signature or host allowlist rejected the archive.
+	/// The host allowlist or required grants rejected the archive.
 	Untrusted,
 	/// The package set exceeds a loader limit.
 	LimitExceeded,
@@ -100,8 +100,6 @@ struct FLoadPolicy
 	float PreparationTimeoutSeconds = 120.0f;
 	/// Overrides the default of enforcing only a populated allowlist.
 	TOptional<bool> bEnforcePackageAllowlist;
-	/// Enables hash-verified native extensions for desktop Pak packages.
-	bool bAllowNativeExtensions = false;
 	/// Selection for this load and its directory watcher.
 	FPackageSelection Selection;
 	/// Capabilities granted at process admission.

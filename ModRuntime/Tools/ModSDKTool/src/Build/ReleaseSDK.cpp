@@ -66,16 +66,12 @@ std::string ReadBackend(const fs::path& StagedProject)
 Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const fs::path& RegistryFile,
                          const fs::path& StagedProject, const fs::path& Support, const fs::path& Output)
 {
-	SDKBundle::InspectSDK(Bundle);
 	const auto Manifest = JsonDocument::ReadJson(Bundle / "Manifest.json");
+	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
 	const auto Link = JsonDocument::ReadJson(LinkFile);
 	JsonDocument::RequireFormat(Link, "UMF.UbtHostLinkReceipt", {1});
 	const auto& Receipt = Link.at("ueTargetReceipt");
 	const auto ReceiptPath = Path::PathFromUtf8(JsonDocument::Text(Receipt, "path"));
-	if (Hash::HashFile(ReceiptPath) != JsonDocument::Text(Receipt, "contentHash"))
-	{
-		throw std::runtime_error("The UE target receipt changed after host link verification.");
-	}
 	const auto Target = JsonDocument::ReadJson(ReceiptPath);
 	const auto TargetPlatform = JsonDocument::Text(Target, "Platform");
 	const auto TargetArchitecture = JsonDocument::Text(Target, "Architecture");
@@ -93,13 +89,6 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	if (!Plugins.is_array() || std::find(Plugins.begin(), Plugins.end(), SDKPlugin) == Plugins.end())
 	{
 		throw std::runtime_error("The verified Game target must include the SDK Runtime plugin " + SDKPlugin + ".");
-	}
-	for (const auto* Field : {"contractHash", "projectionHash", "nativeABIHash"})
-	{
-		if (Link.at(Field) != Manifest.at(Field))
-		{
-			throw std::runtime_error("The SDK is incompatible with the staged Game: " + std::string(Field));
-		}
 	}
 	const auto Project = Path::ResolvePath(ReceiptPath.parent_path(), JsonDocument::Text(Target, "Project"));
 	const auto Stage = fs::canonical(Path::FileSystemPath(StagedProject));
@@ -127,10 +116,9 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 			}
 			Executable = StagedImage;
 		}
-		if (Hash::HashFile(StagedImage) != JsonDocument::Text(Owner, "contentHash"))
+		if (!fs::is_regular_file(Path::FileSystemPath(StagedImage)))
 		{
-			throw std::runtime_error("The staged image differs from the verified Game link: " +
-			                         Path::PathToUtf8(Relative));
+			throw std::runtime_error("Missing staged Game image: " + Path::PathToUtf8(Relative));
 		}
 	}
 	const auto Registry = fs::canonical(Path::FileSystemPath(RegistryFile));
@@ -148,48 +136,31 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 		    "Supply the real Releases/<version>/<cook platform>/AssetRegistry.bin from the Game cook.");
 	}
 	const auto Contract = SDKBundle::ContractFile(Bundle);
-	const auto RegistryHash = Hash::HashFile(Registry);
-	const auto CookedRegistry =
-	    Project.parent_path() / "Saved/Cooked" / CookPlatform / Project.stem() / "AssetRegistry.bin";
-	if (!fs::is_regular_file(Path::FileSystemPath(CookedRegistry)) || Hash::HashFile(CookedRegistry) != RegistryHash)
-	{
-		throw std::runtime_error("The selected release registry does not match the cooked registry for " +
-		                         Path::PathToUtf8(Project) + ". Expected " + Path::PathToUtf8(CookedRegistry) + ".");
-	}
 	if (Executable.empty())
 	{
 		throw std::runtime_error("The Game release requires a verified monolithic executable.");
 	}
 	const auto Inputs = JsonDocument::ReadJson(Support);
-	for (const auto* Field : {"buildPublicKey", "cookInputsHash"})
-	{
-		Hash::RequireDigest(JsonDocument::Text(Inputs, Field), Field);
-	}
 	const auto& Version = Target.at("Version");
 	const auto Branch = Version.at("BranchName").get<std::string>();
 	const auto EngineVersion = Version.at("MajorVersion").dump() + "." + Version.at("MinorVersion").dump() + "." +
 	                           Version.at("PatchVersion").dump() + "-" + Version.at("Changelist").dump() +
 	                           (Branch.empty() ? "" : "+" + Branch);
-	const Json ReleaseInfo = {{"format", "UMF.GameRelease"},
-	                          {"schemaVersion", 2},
-	                          {"engineVersion", EngineVersion},
-	                          {"buildPublicKey", Inputs.at("buildPublicKey")},
-	                          {"macTeamId", Inputs.value("macTeamId", std::string())},
-	                          {"cookInputsHash", Inputs.at("cookInputsHash")},
-	                          {"projectionHash", Link.at("projectionHash")},
-	                          {"nativeABIHash", Link.at("nativeABIHash")},
-	                          {"baseReleaseVersion", Release},
-	                          {"baseRegistrySha256", RegistryHash},
-	                          {"backend", ReadBackend(Stage)},
-	                          {"targetPlatform", TargetPlatform},
-	                          {"targetArchitecture", TargetArchitecture},
-	                          {"cookPlatform", CookPlatform},
-	                          {"cookConfiguration", Configuration},
-	                          {"sdkContractSha256", Hash::HashFile(Contract)},
-	                          {"contractHash", Link.at("contractHash")},
-	                          {"sdkVersion", Manifest.at("sdkVersion")},
-	                          {"sdkFingerprint", Manifest.at("inputFingerprint")}};
-	const auto Bytes = ReleaseInfo.dump(2) + '\n';
+	Json ReleaseInfo = {{"format", "UMF.GameRelease"},
+	                    {"schemaVersion", 2},
+	                    {"engineVersion", EngineVersion},
+	                    {"macTeamId", Inputs.value("macTeamId", std::string())},
+	                    {"baseReleaseVersion", Release},
+	                    {"backend", ReadBackend(Stage)},
+	                    {"targetPlatform", TargetPlatform},
+	                    {"targetArchitecture", TargetArchitecture},
+	                    {"cookPlatform", CookPlatform},
+	                    {"cookConfiguration", Configuration},
+	                    {"sdkVersion", Manifest.at("sdkVersion")}};
+	if (Inputs.contains("compatibility"))
+	{
+		ReleaseInfo["compatibility"] = Inputs.at("compatibility");
+	}
 	const auto ReleaseRoot = TargetPlatform == "Mac" && Executable.parent_path().filename() == "MacOS"
 	                             ? Executable.parent_path().parent_path() / "Resources"
 	                             : Executable.parent_path();
@@ -202,10 +173,6 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	}
 	const BuildLock PublishLock(Destination);
 	const BuildLock StageLock(Sidecar);
-	if (fs::exists(Sidecar) && File::ReadFile(Sidecar) != Bytes)
-	{
-		throw std::runtime_error("Use a fresh game stage for a different release.");
-	}
 	if (fs::exists(Destination))
 	{
 		throw std::runtime_error("The published release SDK is immutable.");
@@ -214,12 +181,14 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	const auto SDK = Incoming.Root / "SDK";
 	const auto PublishedRegistry = SDK / "Releases" / Release / CookPlatform / "AssetRegistry.bin";
 	StageFiles::CopyTree(Registry.parent_path(), PublishedRegistry.parent_path());
+	ReleaseInfo["baseRegistrySha256"] = Hash::HashFile(PublishedRegistry);
+	const auto Bytes = ReleaseInfo.dump(2) + '\n';
+	if (fs::exists(Sidecar) && File::ReadFile(Sidecar) != Bytes)
+	{
+		throw std::runtime_error("Use a fresh game stage for a different release.");
+	}
 	StageFiles::CopyTree(Bundle / "Native", SDK / "Native");
 	StageFiles::CopyFile(Contract, SDK / "SDKContract.json");
-	if (Hash::HashFile(PublishedRegistry) != RegistryHash)
-	{
-		throw std::runtime_error("The base Asset Registry changed during publication.");
-	}
 	File::WriteFileAtomically(SDK / "GameRelease.json", Bytes);
 	File::WriteFileAtomically(Sidecar, Bytes);
 	fs::rename(Path::FileSystemPath(SDK), Path::FileSystemPath(Destination));

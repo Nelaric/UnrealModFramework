@@ -12,11 +12,11 @@ English | [简体中文](README.zh-CN.md)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Release](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 
-UnrealModFramework adds explicit mod support to Unreal Engine games. Game developers choose which C++ and Blueprint capabilities to expose. Mod authors use a game-specific SDK in an independent UE project. The game admits signed `.mod` packages for its release.
+UnrealModFramework adds explicit mod support to Unreal Engine games. Game developers choose which C++ and Blueprint capabilities to expose. Mod authors use a game-specific SDK in an independent UE project. The game loads compatible `.mod` packages for its release.
 
 - Export typed APIs, synchronous Hooks and Events from C++ and Blueprints.
 - Load cooked content and apply World-scoped extensions, including content registration, World Patches and shared services.
-- Build a game SDK and submit content or approved native extensions to the game's packaging service.
+- Build a game SDK that cooks content, compiles native extensions and packages Mods on the author's machine.
 
 ## Requirements and status
 
@@ -26,7 +26,7 @@ UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. 
 
 | Reader | Guide |
 | --- | --- |
-| Game developer or publisher | Install the plugin, connect gameplay, build the SDK and deploy the Mod build service. [Game developer guide](Docs/GameDeveloperGuide.md) |
+| Game developer or publisher | Install the plugin, connect gameplay and publish an SDK with local Mod packaging tools. [Game developer guide](Docs/GameDeveloperGuide.md) |
 | Mod author | Install the game SDK, create a Mod and package and test it. [Mod author guide](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) |
 | Framework contributor or maintainer | Build the tools and TestSuite, run checks, follow coding standards and publish API documentation. [Framework development](Docs/Development.md) |
 | Reader of framework behavior | Review component responsibilities and runtime, multiplayer, save and trust contracts. [Framework design](Docs/Design.md) · [API reference](Docs/API/README.md) |

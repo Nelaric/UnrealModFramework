@@ -3,7 +3,6 @@
 
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
-#include "Common/Hash/Hash.h"
 #include "Common/ValueLayout.h"
 #include "ModSDKTool/src/Generation/CppLiteral.h"
 #include "ModSDKTool/src/Generation/GeneratedFile.h"
@@ -374,10 +373,6 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		const Json& Artifact = Request.LifecycleArtifact;
 		const std::string Export = Mod::BuildTool::File::ReadFile(
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Artifact, "sourcePath")));
-		if (Mod::BuildTool::Hash::HashBytes(Export) != JsonDocument::Text(Artifact, "contentHash"))
-		{
-			throw std::runtime_error("The Mod lifecycle export changed during SDK generation.");
-		}
 		const Json Projection = Json::parse(Export);
 		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport", {1, 2});
 		const Json& Declarations = Projection.at("declarations");
@@ -502,10 +497,6 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	{
 		const fs::path SourcePath =
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
-		if (Mod::BuildTool::Hash::HashFile(SourcePath) != JsonDocument::Text(Request.ConnectionArtifact, "contentHash"))
-		{
-			throw std::runtime_error("Native connection descriptor changed during SDK generation.");
-		}
 		const fs::path Destination = Mod::BuildTool::Path::ResolveGeneratedPath(
 		    Directory, JsonDocument::Text(Request.ConnectionArtifact, "relativePath"));
 		fs::create_directories(Destination.parent_path());
@@ -514,10 +505,6 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	for (const Json& HeaderFile : Request.Headers)
 	{
 		const fs::path SourcePath = Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(HeaderFile, "sourcePath"));
-		if (Mod::BuildTool::Hash::HashFile(SourcePath) != JsonDocument::Text(HeaderFile, "contentHash"))
-		{
-			throw std::runtime_error("Public header changed during SDK generation.");
-		}
 		const fs::path Destination =
 		    Mod::BuildTool::Path::ResolveGeneratedPath(Directory / "Source" / "ThirdParty" / "ModClient" / "Include",
 		                                               JsonDocument::Text(HeaderFile, "relativePath"));

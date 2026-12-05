@@ -3,7 +3,6 @@
 
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
-#include "Common/Hash/Hash.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Bundle/BundleInventory.h"
 #include "ModSDKTool/src/Editor/PluginSources.h"
@@ -42,10 +41,6 @@ void BundleAssembly::CopySDKPackages(const SDKRequest& Request, const PluginPack
 	{
 		const fs::path SourcePath =
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
-		if (Mod::BuildTool::Hash::HashFile(SourcePath) != JsonDocument::Text(Request.ConnectionArtifact, "contentHash"))
-		{
-			throw std::runtime_error("Native connection descriptor changed before SDK publication.");
-		}
 		StageFiles::CopyFile(SourcePath, Mod::BuildTool::Path::ResolveGeneratedPath(
 		                                     Bundle, JsonDocument::Text(Request.ConnectionArtifact, "relativePath")));
 	}

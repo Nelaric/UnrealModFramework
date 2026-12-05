@@ -806,7 +806,6 @@ private:
 				Policy.GameplayReleases.Add(FString(), FGameplayRelease());
 			}
 		}
-		GConfig->GetBool(ConfigSection, TEXT("bAllowNativeExtensions"), Policy.bAllowNativeExtensions, GGameIni);
 		bool bEnforcePackageAllowlist = false;
 		if (GConfig->GetBool(ConfigSection, TEXT("bEnforcePackageAllowlist"), bEnforcePackageAllowlist, GGameIni))
 		{

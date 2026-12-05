@@ -421,10 +421,6 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	}
 	const fs::path Path =
 	    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
-	if (Mod::BuildTool::Hash::HashFile(Path) != JsonDocument::Text(Request.ConnectionArtifact, "contentHash"))
-	{
-		throw std::runtime_error("Native connection descriptor changed during planning.");
-	}
 	const Json Connection = JsonDocument::ReadJson(Path);
 	JsonDocument::RequireFormat(Connection, "UMF.ClientABI", {3});
 	if (Connection.value("status", "") != "Complete" || Connection.value("abiVersion", 0) != 1 ||

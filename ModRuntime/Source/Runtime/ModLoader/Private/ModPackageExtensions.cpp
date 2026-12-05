@@ -101,19 +101,6 @@ bool Name(const FJsonObject& Json, const TCHAR* Field, FName& Out)
 	return true;
 }
 
-bool ReadRange(const FJsonObject& Json, FVersionRange& Range)
-{
-	if ((Json.HasField(TEXT("minimum")) && !Json.TryGetStringField(TEXT("minimum"), Range.Minimum)) ||
-	    (Json.HasField(TEXT("before")) && !Json.TryGetStringField(TEXT("before"), Range.Before)))
-	{
-		return false;
-	}
-	return (Range.Minimum.IsEmpty() || CompareVersions(Range.Minimum, Range.Minimum).IsSet()) &&
-	       (Range.Before.IsEmpty() || CompareVersions(Range.Before, Range.Before).IsSet()) &&
-	       (Range.Minimum.IsEmpty() || Range.Before.IsEmpty() ||
-	        CompareVersions(Range.Minimum, Range.Before).Get(0) < 0);
-}
-
 bool Required(const FJsonObject& Json, bool& Value)
 {
 	return !Json.HasField(TEXT("required")) || Json.TryGetBoolField(TEXT("required"), Value);
@@ -180,6 +167,19 @@ bool ReadNames(const FJsonObject& Json, const TCHAR* Field, TArray<FName>& Out)
 	return true;
 }
 } // namespace
+
+bool Private::ReadVersionRange(const FJsonObject& Json, FVersionRange& Range)
+{
+	if ((Json.HasField(TEXT("minimum")) && !Json.TryGetStringField(TEXT("minimum"), Range.Minimum)) ||
+	    (Json.HasField(TEXT("before")) && !Json.TryGetStringField(TEXT("before"), Range.Before)))
+	{
+		return false;
+	}
+	return (Range.Minimum.IsEmpty() || CompareVersions(Range.Minimum, Range.Minimum).IsSet()) &&
+	       (Range.Before.IsEmpty() || CompareVersions(Range.Before, Range.Before).IsSet()) &&
+	       (Range.Minimum.IsEmpty() || Range.Before.IsEmpty() ||
+	        CompareVersions(Range.Minimum, Range.Before).Get(0) < 0);
+}
 
 bool FVersionRange::Contains(const FString& Version) const
 {
@@ -269,7 +269,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		               auto& Entry = Out.Mods.AddDefaulted_GetRef();
 		               if (!Json.TryGetStringField(TEXT("modId"), Entry.ModId) || !IsId(Entry.ModId, true) ||
 		                   Entry.ModId == Package.ModId || Mods.Contains(Entry.ModId) ||
-		                   !ReadRange(Json, Entry.Versions) || !Required(Json, Entry.bRequired))
+		                   !ReadVersionRange(Json, Entry.Versions) || !Required(Json, Entry.bRequired))
 		               {
 			               return false;
 		               }
@@ -283,7 +283,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		               if (!Name(Json, TEXT("id"), Entry.Id) || Services.Contains(Entry.Id) ||
 		                   !Json.TryGetStringField(TEXT("provider"), Entry.Provider) || !IsId(Entry.Provider, true) ||
 		                   Entry.Provider == Package.ModId || !Name(Json, TEXT("typeId"), Entry.TypeId) ||
-		                   !ReadSignature(Json, Entry.Signature) || !ReadRange(Json, Entry.Versions) ||
+		                   !ReadSignature(Json, Entry.Signature) || !ReadVersionRange(Json, Entry.Versions) ||
 		                   !Required(Json, Entry.bRequired))
 		               {
 			               return false;

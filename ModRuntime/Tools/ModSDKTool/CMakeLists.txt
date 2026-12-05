@@ -22,8 +22,6 @@ add_executable(ModSDKTool
     src/Build/ReleaseSDK.cpp
     src/Build/ReleaseSDK.h
     src/Build/SDKBuild.h
-    src/Build/SDKInputCheck.cpp
-    src/Build/SDKInputCheck.h
     src/Build/SDKRequest.cpp
     src/Build/SDKRequest.h
     src/Build/SDKProject.cpp

@@ -9,7 +9,6 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
-#include "Misc/SecureHash.h"
 #include "ModExportMetadataOptions.h"
 #include "ModExportMetadataSchema.h"
 #include "Serialization/JsonSerializer.h"
@@ -186,41 +185,6 @@ TArray<FString> FindConfigFiles(const TArray<FString>& ConfigRoots)
 
 namespace Mod::ExportCodeGenerator
 {
-bool FMetadataOptionsExporter::ReadRedirectConfigHash(FString& OutHash)
-{
-	FString Input;
-	for (const FString& File : FindConfigFiles(GetConfigRoots()))
-	{
-		TArray<FString> Lines;
-		if (!FFileHelper::LoadFileToStringArray(Lines, *File))
-		{
-			return false;
-		}
-		bool bRedirects = false;
-		for (const FString& Line : Lines)
-		{
-			const FString Text = Line.TrimStartAndEnd();
-			if (Text.StartsWith(TEXT("[")))
-			{
-				bRedirects = Text.Equals(TEXT("[CoreRedirects]"), ESearchCase::IgnoreCase);
-				if (bRedirects)
-				{
-					Input += File + TEXT("\n");
-				}
-			}
-			else if (bRedirects && !Text.IsEmpty() && !Text.StartsWith(TEXT(";")))
-			{
-				Input += Text + TEXT("\n");
-			}
-		}
-	}
-	const FTCHARToUTF8 Bytes(*Input);
-	FSHAHash Hash;
-	FSHA1::HashBuffer(Bytes.Get(), Bytes.Length(), Hash.Hash);
-	OutHash = Hash.ToString();
-	return true;
-}
-
 bool FMetadataOptionsExporter::Export(const FString& Path, FString& OutError)
 {
 	using Mod::ExportMetadata::FOptions;

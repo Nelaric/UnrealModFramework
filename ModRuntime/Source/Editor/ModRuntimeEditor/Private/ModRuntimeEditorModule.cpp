@@ -163,7 +163,6 @@ public:
 		{
 			return;
 		}
-		ExportCodeGenerator::FMetadataOptionsExporter::ReadRedirectConfigHash(StartupRedirects);
 		ReloadHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddLambda([this](EReloadCompleteReason)
 		                                                                       { bReloaded = true; });
 		UToolMenus::RegisterStartupCallback(
@@ -447,14 +446,6 @@ private:
 			return false;
 		}
 
-		FString Redirects;
-		if (StartupRedirects.IsEmpty() ||
-		    !ExportCodeGenerator::FMetadataOptionsExporter::ReadRedirectConfigHash(Redirects) ||
-		    Redirects != StartupRedirects)
-		{
-			Error = TEXT("The CoreRedirect inputs could not be matched to the running Editor session.");
-			return false;
-		}
 		const TSharedPtr<FJsonObject>* Modules = nullptr;
 		if (!Task.TryGetObjectField(TEXT("modules"), Modules) || !Modules || !Modules->IsValid())
 		{
@@ -625,7 +616,6 @@ private:
 	TWeakPtr<SNotificationItem> Notification;
 	FString TaskFile;
 	FString LastStage;
-	FString StartupRedirects;
 	TArray<uint8> BuildLogTail;
 	int64 BuildLogOffset = 0;
 	bool bReloaded = false;

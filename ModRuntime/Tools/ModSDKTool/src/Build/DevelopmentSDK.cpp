@@ -10,7 +10,6 @@
 #include "ModSDKTool/src/Build/SDKBuild.h"
 #include "ModSDKTool/src/Build/SDKProject.h"
 #include "ModSDKTool/src/Build/Workspace.h"
-#include "ModSDKTool/src/Manifest/ContractSchema.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 #include "ModSDKTool/src/Process/ToolProcess.h"
 
@@ -58,7 +57,7 @@ Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
 	SDKBuild SDK(Producer.parent_path(), Publish, Profiles, SDKPublication::Versioned);
 	Json Game;
 	auto Result = SDK.Build(
-	    [&](const fs::path& Plugin, const Json& Contract)
+	    [&](const fs::path& Plugin, const Json&)
 	    {
 		    BuildProgress::ReportStage("BuildGameRuntime", "Installing the generated SDK Runtime in an isolated Game.");
 		    Game =
@@ -66,15 +65,6 @@ Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
 		                                     "--project", Path::PathToUtf8(Producer), "--workspace",
 		                                     Path::PathToUtf8(Local / "r"), "--sdk-plugin", Path::PathToUtf8(Plugin)},
 		            Results.Root / "runtime.json");
-		    const auto& Link = Game.at("link");
-		    for (const auto* Field : {"contractHash", "projectionHash", "nativeABIHash"})
-		    {
-			    if (Link.at(Field) != Contract.at(ContractSchema::ContractIdentityKey(Contract, Field)))
-			    {
-				    throw std::runtime_error("The installed SDK Runtime was built against a different " +
-				                             std::string(Field) + ".");
-			    }
-		    }
 		    return Game;
 	    });
 	Result["workspace"] = Path::PathToUtf8(Local);

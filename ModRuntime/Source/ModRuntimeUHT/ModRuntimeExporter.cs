@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
@@ -352,12 +351,6 @@ internal static class ModRuntimeExporter
 			)
 			{
 				throw new UhtException("ModRuntime MHT: generated file escapes the output directory.");
-			}
-			byte[] contents = File.ReadAllBytes(path);
-			string hash = Convert.ToHexString(SHA256.HashData(contents)).ToLowerInvariant();
-			if (hash != RequiredText(file, "contentHash"))
-			{
-				throw new UhtException($"ModRuntime MHT: generated file hash mismatch: \"{path}\"");
 			}
 			AddDependency(factory, path);
 			FileItem.ResetCachedInfo(path);

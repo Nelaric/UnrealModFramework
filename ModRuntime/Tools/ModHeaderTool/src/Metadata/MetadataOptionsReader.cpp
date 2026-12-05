@@ -5,7 +5,6 @@
 #include "ModHeaderTool/src/Files/Path.h"
 #include "ModHeaderTool/src/Files/TextFile.h"
 #include "ModHeaderTool/src/Metadata/MetadataOptionsRefreshRequired.h"
-#include "ModHeaderTool/src/Metadata/MetadataSnapshot.h"
 #include "ModHeaderTool/src/Metadata/RedirectReader.h"
 
 #include "ModExportMetadataSchema.h"
@@ -42,7 +41,7 @@ MetadataOptions MetadataOptionsReader::LoadMetadataOptions(const Project& Projec
 	{
 		throw MetadataOptionsRefreshRequired("Outdated metadata option catalog schema: " +
 		                                         DiagnosticLocation::QuoteDiagnosticPath(File),
-		                                     MetadataSnapshot::RefreshHint);
+		                                     ". Run the UE ModExportOptions commandlet again.");
 	}
 	if (!Document.contains("Project") || !Document["Project"].is_string())
 	{
@@ -53,14 +52,26 @@ MetadataOptions MetadataOptionsReader::LoadMetadataOptions(const Project& Projec
 	{
 		throw std::runtime_error("Metadata option catalog belongs to a different project.");
 	}
-	MetadataSnapshot::CheckInputs(Document);
 	if (!Document.contains("Options") || !Document["Options"].is_object())
 	{
 		throw std::runtime_error("Metadata option catalog requires an 'Options' object.");
 	}
 	MetadataOptions Result;
 	Result.File = fs::canonical(File);
-	Result.ConfigRoots = MetadataSnapshot::PathArray(Document, "ConfigRoots");
+	const Json& ConfigRoots = Document.at("ConfigRoots");
+	if (!ConfigRoots.is_array())
+	{
+		throw std::runtime_error("Metadata options require a 'ConfigRoots' path array.");
+	}
+	for (const Json& Value : ConfigRoots)
+	{
+		const fs::path Root = Path::PathFromUtf8(Value.get_ref<const std::string&>());
+		if (!Root.is_absolute())
+		{
+			throw std::runtime_error("Metadata option input paths must be absolute.");
+		}
+		Result.ConfigRoots.push_back(Root);
+	}
 	if (!Document.contains("FunctionRedirects") || !Document["FunctionRedirects"].is_array())
 	{
 		throw std::runtime_error("Metadata options require a 'FunctionRedirects' array.");

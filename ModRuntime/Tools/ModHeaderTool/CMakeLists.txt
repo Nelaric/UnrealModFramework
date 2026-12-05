@@ -155,8 +155,6 @@ add_library(ModHeaderToolCore STATIC
     src/Metadata/MetadataOptionsRefreshRequired.h
     src/Metadata/MetadataParser.cpp
     src/Metadata/MetadataParser.h
-    src/Metadata/MetadataSnapshot.cpp
-    src/Metadata/MetadataSnapshot.h
     src/Metadata/MetadataValidator.cpp
     src/Metadata/MetadataValidator.h
     src/Metadata/MetadataValue.cpp
