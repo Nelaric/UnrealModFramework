@@ -2,12 +2,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 
 public class ExportMetadata : ModuleRules
@@ -236,9 +239,23 @@ public class ExportMetadata : ModuleRules
 					)
 			)
 			.ToArray();
+		string document = JsonSerializer.Serialize(
+			new
+			{
+				rules,
+				rulesHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(rules))).ToLowerInvariant(),
+				roots = copies.Select(copy => new { source = copy.Source.FullName, copy = copy.Copy.FullName }),
+			}
+		);
+		string path = Path.Combine(module, "Sources.json");
+		bool layoutChanged = !File.Exists(path) || File.ReadAllText(path) != document;
 		foreach (var copy in copies)
 		{
-			Directory.CreateDirectory(copy.Copy.FullName);
+			if (layoutChanged || !Directory.Exists(copy.Copy.FullName))
+			{
+				// If UBT invalidated a cached makefile, its pre-build step has already run.
+				InitializeSourceCopy(copy.Source.FullName, copy.Copy.FullName, module);
+			}
 			// UBT establishes these include paths during module construction, before it runs the pre-build step.
 			foreach (string directory in new[] { "Public", "Classes", "Internal" })
 			{
@@ -307,20 +324,98 @@ public class ExportMetadata : ModuleRules
 				Map(Path.GetFullPath(sharedPch, owner.ModuleDirectory))
 			);
 		}
-		string document = JsonSerializer.Serialize(
-			new
-			{
-				rules,
-				rulesHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(rules))).ToLowerInvariant(),
-				roots = copies.Select(copy => new { source = copy.Source.FullName, copy = copy.Copy.FullName }),
-			}
-		);
-		string path = Path.Combine(module, "Sources.json");
-		if (!File.Exists(path) || File.ReadAllText(path) != document)
+		if (layoutChanged)
 		{
-			File.WriteAllText(path, document);
+			WriteSourceCopy(path, Encoding.UTF8.GetBytes(document));
 		}
 		owner.ExternalDependencies.Add(path);
+	}
+
+	private static void InitializeSourceCopy(string source, string copy, string module)
+	{
+		string relativeCopy = Path.GetRelativePath(source, copy);
+		if (
+			!Path.IsPathRooted(relativeCopy)
+			&& relativeCopy != ".."
+			&& !relativeCopy.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+		)
+		{
+			throw new BuildException($"ModRuntime: cannot stage source directory {source} inside itself.");
+		}
+		var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+		var directories = new HashSet<string>(comparer);
+		void EnsureDirectory(string directory)
+		{
+			if (directories.Add(directory))
+			{
+				if (!comparer.Equals(directory, module))
+				{
+					EnsureDirectory(Path.GetDirectoryName(directory)!);
+				}
+				if ((Directory.CreateDirectory(directory).Attributes & FileAttributes.ReparsePoint) != 0)
+				{
+					throw new BuildException($"ModRuntime: source copy directory {directory} is a link.");
+				}
+			}
+		}
+		EnsureDirectory(copy);
+		var files = new HashSet<string>(comparer);
+		foreach (string file in SourceFiles(source))
+		{
+			if (file.EndsWith(".Build.cs", StringComparison.Ordinal) || !File.Exists(file))
+			{
+				continue;
+			}
+			string destination = Path.Combine(copy, Path.GetRelativePath(source, file));
+			files.Add(destination);
+			EnsureDirectory(Path.GetDirectoryName(destination)!);
+			WriteSourceCopy(destination, File.ReadAllBytes(file));
+		}
+		foreach (string previous in SourceFiles(copy))
+		{
+			if (!files.Contains(previous))
+			{
+				File.Delete(previous);
+			}
+		}
+		DirectoryItem.ResetCachedInfo(copy);
+	}
+
+	private static IEnumerable<string> SourceFiles(string root) =>
+		new FileSystemEnumerable<string>(
+			root,
+			static (ref FileSystemEntry entry) => entry.ToFullPath(),
+			new EnumerationOptions
+			{
+				RecurseSubdirectories = true,
+				AttributesToSkip = 0,
+				IgnoreInaccessible = false,
+			}
+		)
+		{
+			ShouldIncludePredicate = static (ref FileSystemEntry entry) => !entry.IsDirectory,
+			ShouldRecursePredicate = static (ref FileSystemEntry entry) =>
+				(entry.Attributes & FileAttributes.ReparsePoint) == 0,
+		};
+
+	private static void WriteSourceCopy(string path, byte[] bytes)
+	{
+		if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+		{
+			return;
+		}
+		string directory = Path.GetDirectoryName(path)!;
+		Directory.CreateDirectory(directory);
+		string temporary = Path.Combine(directory, ".umf-copy-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			File.WriteAllBytes(temporary, bytes);
+			File.Move(temporary, path, overwrite: true);
+		}
+		finally
+		{
+			File.Delete(temporary);
+		}
 	}
 
 	private static bool IsHostTarget(ReadOnlyTargetRules target) =>
@@ -372,7 +467,13 @@ public class ExportMetadata : ModuleRules
 		{
 			runtime.ExternalDependencies.Add(scope);
 		}
-		runtime.ExternalDependencies.Add(Path.Combine(variant, ".mht-watch.stamp"));
+		string watch = Path.Combine(variant, ".mht-watch.stamp");
+		bool stockSourceCopies = !UsesNativeBuildPipeline() && !IsMbtBuild();
+		if (stockSourceCopies && ContractRoot() == null && !File.Exists(watch))
+		{
+			WriteSourceCopy(watch, Encoding.UTF8.GetBytes("UMF watched inputs\n"));
+		}
+		runtime.ExternalDependencies.Add(watch);
 		if (target.Architectures.Architectures.Count != 1)
 		{
 			throw new BuildException("ModRuntime host generation requires a single architecture.");
@@ -394,7 +495,7 @@ public class ExportMetadata : ModuleRules
 					platform = target.Platform.ToString(),
 					configuration = target.Configuration.ToString(),
 					architecture = target.Architecture.ToString(),
-					stockSourceCopies = !UsesNativeBuildPipeline() && !IsMbtBuild(),
+					stockSourceCopies,
 					legacyExportRules = target.ProjectDefinitions.Any(definition =>
 						definition.StartsWith("UMF_MHT_TARGET_CONFIGURATION=", StringComparison.Ordinal)
 					),

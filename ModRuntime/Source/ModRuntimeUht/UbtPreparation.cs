@@ -27,6 +27,20 @@ internal static class UbtPreparation
 		: StringComparer.Ordinal;
 	private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+	internal static JsonDocument DiscoverModules(ILogger logger, string executable, string project, int timeout)
+	{
+		using MemoryStream discovery = new();
+		MhtProcess.Run(
+			logger,
+			executable,
+			new[] { "discover", project },
+			Path.GetDirectoryName(project)!,
+			timeout,
+			standardOutput: discovery
+		);
+		return JsonDocument.Parse(discovery.ToArray());
+	}
+
 	internal static string PrepareInput(
 		ILogger logger,
 		string engine,
@@ -39,7 +53,8 @@ internal static class UbtPreparation
 		object reflection,
 		StockSourceLayout? sources,
 		string? clang,
-		int timeout
+		int timeout,
+		JsonElement? exportScope
 	)
 	{
 		if (clang == null || !File.Exists(clang))
@@ -54,16 +69,9 @@ internal static class UbtPreparation
 			throw new UhtException("ModRuntime MHT: invalid Clang resource directory: " + resources);
 		}
 		string projectRoot = Path.GetDirectoryName(project)!;
-		using MemoryStream discovery = new();
-		MhtProcess.Run(
-			logger,
-			executable,
-			new[] { "discover", project },
-			projectRoot,
-			timeout,
-			standardOutput: discovery
-		);
-		using JsonDocument scope = JsonDocument.Parse(discovery.ToArray());
+		using JsonDocument? discovery = exportScope.HasValue
+			? null
+			: DiscoverModules(logger, executable, project, timeout);
 		var blueprintOwners =
 			blueprintExports.ValueKind == JsonValueKind.Array
 				? blueprintExports
@@ -71,8 +79,8 @@ internal static class UbtPreparation
 					.Select(entry => Identifier(entry, "module"))
 					.ToHashSet(StringComparer.OrdinalIgnoreCase)
 				: new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		var owners = scope
-			.RootElement.EnumerateArray()
+		var owners = (exportScope ?? discovery!.RootElement)
+			.EnumerateArray()
 			.Where(module =>
 				module.GetProperty("hasMarkers").GetBoolean()
 				|| (blueprintBinding == null && blueprintOwners.Contains(Identifier(module, "name")))
