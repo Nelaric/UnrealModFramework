@@ -82,7 +82,7 @@ TSharedRef<SWidget> FModPackageEditor::MakeMenu()
 {
 	FMenuBuilder Menu(true, nullptr);
 	Menu.AddMenuEntry(LOCTEXT("PackageMod", "打包 Mod…"),
-	                  LOCTEXT("PackageModTip", "提交 Mod 源码和资产，生成完整的 .mod 文件。"),
+	                  LOCTEXT("PackageModTip", "使用游戏 SDK 在本机生成完整的 .mod 文件。"),
 	                  FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")),
 	                  FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::OpenPackagingDialog),
 	                            FCanExecuteAction::CreateLambda([this] { return !Process.IsValid(); })));
@@ -123,9 +123,8 @@ void FModPackageEditor::OpenPackagingDialog()
 	    SNew(SVerticalBox) +
 	    SVerticalBox::Slot().AutoHeight().Padding(
 	        16, 14)[SNew(STextBlock)
-	                    .Text(LOCTEXT("Introduction",
-	                                  "选择已启用的项目内容插件。列表为空时，请先启用一个内容型 Mod "
-	                                  "插件。打包会将所选资产和同级 Native 目录的源码发送到游戏 SDK 指定的构建服务。"))
+	                    .Text(LOCTEXT("Introduction", "选择已启用的内容插件或当前工程内容。游戏 SDK 会自动准备工具链，"
+	                                                  "在本机烘焙所选资产并编译同级 Native 目录中的源码。"))
 	                    .AutoWrapText(true)] +
 	    SVerticalBox::Slot().FillHeight(1).Padding(8, 0)[Details] +
 	    SVerticalBox::Slot().AutoHeight().Padding(
@@ -243,13 +242,6 @@ bool FModPackageEditor::Tick(float DeltaTime)
 	{
 		Line.TrimEndInline();
 		UE_LOG(LogModPackageEditor, Display, TEXT("%s"), *Line);
-		if (Line.Contains(TEXT("Verifying Mod package")))
-		{
-			if (TSharedPtr<SNotificationItem> Item = Notification.Pin())
-			{
-				Item->SetText(LOCTEXT("Verifying", "正在验证 .mod 包…"));
-			}
-		}
 	}
 	if (PendingLog.Len() > 32768)
 	{

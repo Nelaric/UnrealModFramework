@@ -57,7 +57,6 @@ struct FMountPlan
 	TSet<FIoChunkId> IoChunks;
 	FString RegistryPath;
 	bool bHasShaderLibrary = false;
-	bool bInspectOnly = false;
 };
 
 FPakPlatformFile* GetPakPlatform()
@@ -148,12 +147,6 @@ bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Contain
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("A Pak is invalid, encrypted, or uses a patch mount."));
 	}
-#if WITH_EDITOR
-	if (Plan.bInspectOnly && !Pak->Check())
-	{
-		return Fail(Result, ELoadError::IntegrityFailure, TEXT("The cooked Pak failed its internal integrity check."));
-	}
-#endif
 	for (FPakFile::FPakEntryIterator It(*Pak, true); It; ++It)
 	{
 		const FString* Name = It.TryGetFilename();
@@ -170,25 +163,6 @@ bool InspectPak(const FPreparedPackage& Package, const FNativeContainer& Contain
 	OutMount.VirtualMountPoint = FPaths::CreateStandardFilename(FPaths::Combine(Package.StageRoot, RelativeMount));
 	return true;
 }
-
-#if WITH_EDITOR
-bool VerifyIoChunk(FIoStoreReader& Reader, const FIoStoreTocChunkInfo& Chunk)
-{
-	FIoHashBuilder Hash;
-	for (uint64 Offset = 0; Offset < Chunk.Size;)
-	{
-		const uint64 Size = FMath::Min<uint64>(8 * 1024 * 1024, Chunk.Size - Offset);
-		auto Data = Reader.Read(Chunk.Id, FIoReadOptions(Offset, Size));
-		if (!Data.IsOk() || Data.ValueOrDie().DataSize() != Size)
-		{
-			return false;
-		}
-		Hash.Update(Data.ValueOrDie().Data(), Size);
-		Offset += Size;
-	}
-	return Hash.Finalize() == Chunk.ChunkHash;
-}
-#endif
 
 bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Container, FMountPlan& Plan,
                     FContainerMount& OutMount, FLoadResult& Result)
@@ -236,19 +210,13 @@ bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Con
 	Reader.EnumerateChunks(
 	    [&](FIoStoreTocChunkInfo&& Chunk)
 	    {
-#if WITH_EDITOR
-		    if (Plan.bInspectOnly && !VerifyIoChunk(Reader, Chunk))
-		    {
-			    return Fail(Result, ELoadError::IntegrityFailure, TEXT("A cooked IoStore chunk failed verification."));
-		    }
-#endif
 		    if (Chunk.ChunkType == EIoChunkType::ShaderCode)
 		    {
 			    // Shader code chunks can be shared by content hash.
 			    return true;
 		    }
 		    if (Plan.IoChunks.Num() >= MaxNativeFiles || Plan.IoChunks.Contains(Chunk.Id) ||
-		        (!Plan.bInspectOnly && FIoDispatcher::Get().DoesChunkExist(Chunk.Id)))
+		        FIoDispatcher::Get().DoesChunkExist(Chunk.Id))
 		    {
 			    return Fail(Result, ELoadError::Conflict, TEXT("An IoStore chunk is already present."));
 		    }
@@ -291,10 +259,6 @@ bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Con
 	{
 		return Fail(Result, ELoadError::InvalidContainer,
 		            TEXT("The IoStore package table disagrees with its directory."));
-	}
-	if (Plan.bInspectOnly)
-	{
-		return true;
 	}
 	FPackageStore& Store = FPackageStore::Get();
 	FPackageStoreReadScope ReadScope(Store);
@@ -444,7 +408,7 @@ static bool InspectContainers(const FPreparedPackage& Package, IPlatformFile* Pl
 	}
 	for (FName Name : Plan.Packages)
 	{
-		if (!Plan.bInspectOnly && FindPackage(nullptr, *Name.ToString()))
+		if (FindPackage(nullptr, *Name.ToString()))
 		{
 			return Fail(Result, ELoadError::Conflict,
 			            FString::Printf(TEXT("A package with the mod's name is already loaded: %s"), *Name.ToString()));
@@ -480,15 +444,6 @@ static bool InspectContainers(const FPreparedPackage& Package, IPlatformFile* Pl
 	}
 	return true;
 }
-
-#if WITH_EDITOR
-bool InspectCookedContent(const FPreparedPackage& Package, FLoadResult& Result)
-{
-	FMountPlan Plan;
-	Plan.bInspectOnly = true;
-	return InspectContainers(Package, &IPlatformFile::GetPlatformPhysical(), Plan, Result);
-}
-#endif
 
 bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources)
 {

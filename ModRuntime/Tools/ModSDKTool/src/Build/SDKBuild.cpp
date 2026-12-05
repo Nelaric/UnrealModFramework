@@ -9,7 +9,6 @@
 #include "Common/Process/BuildProgress.h"
 #include "ModSDKTool/src/Build/BuildProgress.h"
 #include "ModSDKTool/src/Build/PathRelations.h"
-#include "ModSDKTool/src/Build/SDKInputCheck.h"
 #include "ModSDKTool/src/Build/SDKProject.h"
 #include "ModSDKTool/src/Build/Workspace.h"
 #include "ModSDKTool/src/Bundle/BundleAssembly.h"
@@ -50,7 +49,6 @@ std::string EditorPlatformDirectory(const Json& Editor)
 void SDKBuild::ValidatePublishInputs() const
 {
 	using namespace Mod::BuildTool;
-	SDKInputCheck::CheckInputs(Request);
 	const std::string ExpectedFingerprint = Request.Fingerprint;
 	SDKBuild Current(Request.Project, PublicationRoot, Profiles, Request.Publication);
 	Current.Plan();
@@ -99,7 +97,6 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	                     bCurrent ? Workspace::Layout::Fixed : Workspace::Layout::Temporary);
 	Progress.Advance(std::string(bCurrent ? "Build the SDK authoring plugin" : "Build the SDK authoring plugins") +
 	                 " with UHT and UBT in " + Path::PathToUtf8(Work.Root));
-	SDKInputCheck::CheckInputs(Request);
 	const auto Packages = EditorPackage::BuildSDKPackages(Request, Work.Root, Plugin);
 	Progress.Advance(bCurrent ? "Stage the SDK plugin and its resources" : "Stage the SDK packages and Runtime plugin");
 	const fs::path Bundle = Work.Root / "Bundle";

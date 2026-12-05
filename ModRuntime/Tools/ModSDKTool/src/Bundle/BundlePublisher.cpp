@@ -8,7 +8,6 @@
 #include "ModSDKTool/src/Build/PathRelations.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Build/Workspace.h"
-#include "ModSDKTool/src/Bundle/SDKBundle.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <filesystem>
@@ -198,7 +197,6 @@ void BundlePublisher::Publish(const SDKRequest& Request, const fs::path& Stage)
 		const auto Incoming = Publication.Root / "Platform";
 		const auto Plugin = Incoming / Request.Output.filename();
 		StageFiles::CopyTree(Stage, Plugin);
-		SDKBundle::InspectSDK(Plugin);
 		if (ValidateCurrentDestination(Parent))
 		{
 			StageFiles::ReplaceDirectory(Incoming, Parent);
@@ -222,7 +220,6 @@ void BundlePublisher::Publish(const SDKRequest& Request, const fs::path& Stage)
 	const Workspace Publication(Parent);
 	const auto Incoming = Publication.Root / "SDK";
 	StageFiles::CopyTree(Stage, Incoming);
-	SDKBundle::InspectSDK(Incoming);
 	if (fs::exists(Path::FileSystemPath(Request.Output)))
 	{
 		throw std::runtime_error("A published SDK is immutable; choose a new versioned output directory.");

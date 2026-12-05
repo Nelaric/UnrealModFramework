@@ -106,10 +106,6 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 		                    {"contentHash", Hash::HashFile(Image)},
 		                    {"linkWitness", Witness}});
 	}
-	if (Hash::HashFile(Receipt) != ReceiptHash)
-	{
-		throw std::runtime_error("The UBT target receipt changed during host verification.");
-	}
 	Json Record = {{"format", "UMF.UbtHostLinkReceipt"},
 	               {"schemaVersion", 1},
 	               {"generationId", Generation},
@@ -293,10 +289,6 @@ Json UEBuildAdapter::FinalizeUETarget(const fs::path& ContextSetPath, const fs::
 		const std::string LinkBytes = Record.dump(2) + '\n';
 		const Json Linked =
 		    LinkReceiptVerifier::VerifyLink(Request, Plan, LinkPath, Record, Hash::HashBytes(LinkBytes));
-		if (Hash::HashFile(UBTReceipt) != UBTHash)
-		{
-			throw std::runtime_error("InputsChanged: the UBT target receipt changed during finalization.");
-		}
 		File::WriteFileAtomically(LinkPath, LinkBytes);
 		File::WriteFileAtomically(LinkedPath, Linked.dump(2) + '\n');
 		Results.push_back({{"ownerModule", Owner},

@@ -1,13 +1,17 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Licensed worker tools. No build flags, executables or build scripts come from the Mod."""
+"""UE tools and SDK-managed compilers for local Mod packaging."""
 
 import os
 import platform
+import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 from Submit import hash_file, read_json, require
 
@@ -16,6 +20,9 @@ MAC = sys.platform == "darwin"
 HOST = "Win64" if WINDOWS else "Mac" if MAC else "Linux"
 CPU = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
 HEADLESS = ["-skipminspeccheck", "-buildmachine", "-notracethreading"] if MAC else []
+PACKAGE_FOR_HOST = {"Win64": "windows-linux", "Mac": "macos"}
+LINUX_TRIPLES = {"x64": "x86_64-unknown-linux-gnu", "arm64": "aarch64-unknown-linux-gnueabi"}
+WINDOWS_TRIPLES = {"x64": "x86_64-w64-mingw32", "arm64": "aarch64-w64-mingw32"}
 ENTRY = """#include "ModExtensionABI.h"
 #ifdef __cplusplus
 extern "C"
@@ -26,7 +33,7 @@ UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV1(
 
 
 def run(args, cwd, environment=None):
-    """Keep the wire stream binary. Preserve the failing command and tool diagnostics."""
+    """Preserve the failing tool and its diagnostics in the task log."""
     with tempfile.TemporaryFile() as log:
         result = subprocess.run(
             args,
@@ -70,22 +77,22 @@ def editor(engine):
     return (engine / "Binaries" / path).resolve(strict=True)
 
 
-def editor_environment(engine, project):
+def editor_environment(engine, project, environment):
     if HOST != "Linux":
-        return None
+        return environment
     binaries = Path("Binaries/Linux")
     project_root = project.parent
     roots = [engine, project_root]
     roots.extend(descriptor.parent for descriptor in sorted((project_root / "Plugins").rglob("*.uplugin")))
     libraries = [str(root / binaries) for root in roots if (root / binaries).is_dir()]
-    environment = os.environ.copy()
+    environment = (environment if environment is not None else os.environ).copy()
     if previous := environment.get("LD_LIBRARY_PATH"):
         libraries.append(previous)
     environment["LD_LIBRARY_PATH"] = os.pathsep.join(libraries)
     return environment
 
 
-def cook(engine, project, stage, game, extra):
+def cook(engine, project, stage, game, extra, environment=None):
     args = [
         *uat(engine),
         "BuildCookRun",
@@ -94,6 +101,7 @@ def cook(engine, project, stage, game, extra):
         "-utf8output",
         "-nocompile",
         "-nocompileeditor",
+        "-skipbuild",
         "-cook",
         "-stage",
         "-pak",
@@ -106,7 +114,7 @@ def cook(engine, project, stage, game, extra):
     ]
     if HEADLESS:
         args.append("-AdditionalCookerOptions=" + " ".join(HEADLESS))
-    run([*args, *extra], project.parent, editor_environment(engine, project))
+    run([*args, *extra], project.parent, editor_environment(engine, project, environment))
 
 
 def msvc_version(compiler):
@@ -181,17 +189,181 @@ def project_build_environment(platform_name, arch):
     return environment
 
 
-def linux_root(engine, arch):
-    triple = "x86_64-unknown-linux-gnu" if arch == "x64" else "aarch64-unknown-linux-gnueabi"
-    version = read_json(engine / "Config/Linux/Linux_SDK.json")["MainVersion"]
-    root = os.getenv("LINUX_MULTIARCH_ROOT")
-    if not root:
-        root = (
-            engine / "Extras/ThirdPartyNotUE/SDKs" / ("HostWin64" if WINDOWS else "HostLinux") / "Linux_x64" / version
+def local_package_kind(host: str) -> str:
+    """Return the complete authoring target set for the Editor host."""
+    require(host in PACKAGE_FOR_HOST, "Use the Windows or macOS Game SDK to package Mods.")
+    return PACKAGE_FOR_HOST[host]
+
+
+def sdk_build_tool(plugin: Path, host: str) -> Path:
+    """Locate the build tool already shipped in the SDK's Editor plugin."""
+    name = "ModBuildTool.exe" if host == "Win64" else "ModBuildTool"
+    tool = plugin / "Binaries/ThirdParty/ModSDKTool" / host / name
+    require(tool.is_file(), "The Game SDK's Editor plugin is missing ModBuildTool.")
+    return tool
+
+
+def windows_toolchain_paths(root: Path) -> Path:
+    """Locate the SDK's Linux sysroots and check that both Windows compilers ship with them."""
+    windows = root / "Windows/bin"
+    linux = root / "Linux"
+    require(
+        all((windows / (triple + "-clang++.exe")).is_file() for triple in WINDOWS_TRIPLES.values()),
+        "The Game SDK is missing its x64 or ARM64 Windows compiler.",
+    )
+    require(
+        (linux / "ToolchainVersion.txt").is_file()
+        and all((linux / triple / "bin/clang++.exe").is_file() for triple in LINUX_TRIPLES.values()),
+        "The Game SDK is missing its x64 or ARM64 UE Linux sysroot.",
+    )
+    return linux
+
+
+def xcode_source(file: Path) -> dict[str, str]:
+    """Read the pinned HTTPS source for a publisher-authorized Apple Xcode archive."""
+    source = read_json(file)
+    url = urlsplit(source["url"])
+    require(
+        url.scheme == "https"
+        and url.hostname
+        and not (url.username or url.password or url.fragment)
+        and re.fullmatch(r"[0-9a-f]{64}", source["sha256"]),
+        "The Game SDK has an invalid Xcode download source.",
+    )
+    return {"url": source["url"], "sha256": source["sha256"]}
+
+
+def version_parts(version: str) -> tuple[int, ...]:
+    parts = tuple(map(int, version.split(".")))
+    return parts + (0,) * (4 - len(parts))
+
+
+def xcode_matches(developer: Path, versions: dict) -> bool:
+    info = developer.parent / "Info.plist"
+    if not (developer / "usr/bin/xcodebuild").is_file() or not info.is_file():
+        return False
+    with info.open("rb") as stream:
+        value = plistlib.load(stream).get("CFBundleShortVersionString", "")
+    match = re.match(r"\d+(?:\.\d+){0,3}", value)
+    return bool(
+        match
+        and version_parts(versions["MinVersion"]) <= version_parts(match[0]) <= version_parts(versions["MaxVersion"])
+    )
+
+
+def download_xcode(source: dict[str, str], destination: Path, versions: dict) -> Path:
+    """Expand an Apple-signed XIP into the SDK cache without replacing a system installation."""
+    destination.mkdir(parents=True, exist_ok=True)
+    app = destination / "Xcode.app"
+    if not app.is_dir():
+        print("Preparing Xcode from the Game SDK's Apple download source.", flush=True)
+        with tempfile.TemporaryDirectory(prefix=".install-", dir=destination) as scratch:
+            work = Path(scratch)
+            archive = work / "Xcode.xip"
+            with urlopen(source["url"], timeout=120) as response, archive.open("xb") as output:
+                require(urlsplit(response.geturl()).scheme == "https", "Xcode download must use HTTPS.")
+                shutil.copyfileobj(response, output, 1 << 20)
+            require(hash_file(archive) == source["sha256"], "The downloaded Xcode archive has the wrong digest.")
+            run(["/usr/bin/xip", "--expand", archive], work)
+            apps = list(work.glob("Xcode*.app"))
+            require(len(apps) == 1 and apps[0].is_dir(), "The Apple archive must contain one Xcode app.")
+            require(
+                xcode_matches(apps[0] / "Contents/Developer", versions),
+                "The Game SDK's Xcode archive does not match this UE build.",
+            )
+            try:
+                apps[0].rename(app)
+            except OSError:
+                if not app.is_dir():
+                    raise
+    return app / "Contents/Developer"
+
+
+def mac_environment(engine: Path, root: Path, work: Path, environment: dict[str, str]) -> dict[str, str]:
+    versions = read_json(engine / "Config/Apple/Apple_SDK.json")
+    source_file = root / "Xcode.json"
+    source = xcode_source(source_file) if source_file.is_file() else None
+    cache = Path.home() / "Library/Caches/UnrealModFramework/Xcode"
+    paths = []
+    if source:
+        paths.append(cache / source["sha256"] / "Xcode.app/Contents/Developer")
+    if selected := environment.get("DEVELOPER_DIR"):
+        path = Path(selected)
+        paths.append(path / "Contents/Developer" if path.suffix == ".app" else path)
+    selected = subprocess.run(
+        ["/usr/bin/xcode-select", "-p"], env=environment, capture_output=True, text=True, timeout=30, check=False
+    )
+    if selected.returncode == 0 and selected.stdout.strip():
+        paths.append(Path(selected.stdout.strip()))
+    paths.extend(
+        app / "Contents/Developer"
+        for directory in (Path("/Applications"), Path.home() / "Applications")
+        for app in sorted(directory.glob("Xcode*.app"))
+    )
+    developer = next((path for path in paths if xcode_matches(path, versions)), None)
+    if developer is None:
+        require(source, "The Game SDK has no Xcode download source and the matching Editor has no available Xcode.")
+        developer = download_xcode(source, cache / source["sha256"], versions)
+        require(xcode_matches(developer, versions), "The Game SDK's Xcode archive does not match this UE build.")
+    environment["DEVELOPER_DIR"] = str(developer)
+
+    first_launch = subprocess.run(
+        ["/usr/bin/xcodebuild", "-checkFirstLaunchStatus"],
+        env=environment,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    if first_launch.returncode:
+        # Only Apple's signed app may be used for the first-launch component installation.
+        run(["/usr/bin/codesign", "--verify", "--strict", "-R", "=anchor apple", developer.parent], work, environment)
+        run(
+            [
+                "/usr/bin/osascript",
+                "-e",
+                "on run argv",
+                "-e",
+                'do shell script "/usr/bin/env DEVELOPER_DIR=" & quoted form of (item 1 of argv) &'
+                ' " /usr/bin/xcodebuild -runFirstLaunch" with administrator privileges',
+                "-e",
+                "end run",
+                developer,
+            ],
+            work,
+            environment,
         )
-    sysroot = Path(root).resolve() / triple
-    require(sysroot.is_dir(), f"Missing UE {version} target sysroot {sysroot}")
-    return sysroot
+    metal = subprocess.run(
+        ["/usr/bin/xcrun", "--sdk", "macosx", "metal", "-v"],
+        env=environment,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    if metal.returncode:
+        print("Preparing the Apple Metal toolchain.", flush=True)
+        run(["/usr/bin/xcodebuild", "-downloadComponent", "metalToolchain"], work, environment)
+        run(["/usr/bin/xcrun", "--sdk", "macosx", "metal", "-v"], work, environment)
+    return environment
+
+
+def local_environment(engine: Path, root: Path, work: Path) -> dict[str, str]:
+    """Prepare SDK tools for this job without changing the author's global configuration."""
+    environment = os.environ.copy()
+    dotnet = str(uat(engine)[0].parent)
+    environment["DOTNET_ROOT"] = dotnet
+    environment["PATH"] = os.pathsep.join((dotnet, environment.get("PATH", os.defpath)))
+    if WINDOWS:
+        linux = windows_toolchain_paths(root)
+        version = read_json(engine / "Config/Linux/Linux_SDK.json")["MainVersion"]
+        with (linux / "ToolchainVersion.txt").open(encoding="utf-8-sig") as marker:
+            actual = marker.readline().strip()
+        require(actual == version, f"The Game SDK has Linux toolchain {actual}, expected UE's {version}.")
+        environment.pop("UE_SDKS_ROOT", None)
+        environment.pop("LINUX_ROOT", None)
+        environment["LINUX_MULTIARCH_ROOT"] = str(linux)
+        return environment
+    require(MAC, "Use the Windows or macOS Game SDK to package Mods.")
+    return mac_environment(engine, root, work, environment)
 
 
 def mac_minimum(link):
@@ -206,39 +378,38 @@ def mac_minimum(link):
     return versions[0]
 
 
-def recipe(engine, target):
+def recipe(engine: Path, target: tuple[str, str, str, str], root: Path, environment: dict[str, str]) -> tuple:
     platform_name, arch, _, _ = target
-    env = os.environ.copy()
     if platform_name == "Win64":
-        require(WINDOWS and CPU == "x64", "Use an x64 Windows build host for MSVC.")
-        compiler, env = msvc(arch)
-        flags = ["/nologo", "/utf-8", "/O2", "/MT"]
-        link = ["/LD", "/MT"]
+        compiler = root / "Windows/bin" / (WINDOWS_TRIPLES[arch] + "-clang++.exe")
+        flags = []
+        link = ["-shared", "-static", "-Wl,--no-undefined"]
     elif platform_name == "Mac":
-        require(MAC, "A licensed Apple build host with Xcode and Metal is required.")
 
         def xcrun(*args):
             return subprocess.check_output(
-                ["xcrun", "--sdk", "macosx", *args], text=True, stdin=subprocess.DEVNULL
+                ["/usr/bin/xcrun", "--sdk", "macosx", *args],
+                text=True,
+                stdin=subprocess.DEVNULL,
+                env=environment,
+                timeout=30,
             ).strip()
 
-        xcrun("--find", "metal")
         compiler = Path(xcrun("--find", "clang++"))
         flags = ["-arch", "x86_64" if arch == "x64" else "arm64", "-isysroot", xcrun("--show-sdk-path")]
         link = [*flags, "-dynamiclib", "-Wl,-undefined,error", "-Wl,-install_name,@rpath/Extension.dylib"]
     else:
-        require(not MAC and CPU == "x64", "Use a Windows or Linux x64 host with the UE Linux toolchain.")
-        root = linux_root(engine, arch)
-        compiler = root / "bin" / ("clang++.exe" if WINDOWS else "clang++")
-        lib = root / "lib64"
-        headers = root / "include/c++/v1"
-        if not (lib / "libc++.a").exists():
+        sysroot = Path(environment["LINUX_MULTIARCH_ROOT"]) / LINUX_TRIPLES[arch]
+        compiler = sysroot / "bin/clang++.exe"
+        lib = sysroot / "lib64"
+        headers = sysroot / "include/c++/v1"
+        if not (lib / "libc++.a").is_file():
             legacy = engine / "Source/ThirdParty/Unix/LibCxx"
-            lib = legacy / "lib/Unix" / root.name
+            lib = legacy / "lib/Unix" / sysroot.name
             headers = legacy / "include/c++/v1"
         libraries = [lib / "libc++.a", lib / "libc++abi.a"]
-        require(headers.is_dir() and all(p.is_file() for p in libraries), f"Missing target libc++ in {root}")
-        flags = [f"--target={root.name}", f"--sysroot={root}"]
+        require(headers.is_dir() and all(p.is_file() for p in libraries), f"Missing target libc++ in {sysroot}")
+        flags = [f"--target={sysroot.name}", f"--sysroot={sysroot}"]
         link = [
             *flags,
             "-shared",
@@ -253,12 +424,15 @@ def recipe(engine, target):
         ]
         flags += ["-nostdinc++", "-isystem", str(headers.parent.parent), "-isystem", str(headers)]
     require(compiler.is_file(), f"Missing native compiler {compiler}")
-    return compiler, env, flags, link
+    return compiler, flags, link
 
 
-def compile_extension(config, spec, source, includes, output, work):
-    compiler, env, flags, link = recipe(Path(config["engine"]), spec)
-    require(hash_file(compiler) == config["compilerHash"], "The published native compiler changed.")
+def compile_extension(
+    config: dict, spec: tuple[str, str, str, str], source: Path, includes: Path, output: Path, work: Path
+) -> None:
+    """Compile and inspect an independent C ABI library for one required target."""
+    environment = config["environment"]
+    compiler, flags, link = recipe(config["engine"], spec, config["toolchains"], environment)
     require((includes / "ModExtensionABI.h").is_file(), "This Game SDK does not expose native extensions.")
     if spec[0] == "Mac":
         minimum = "-mmacosx-version-min=" + config["macMinimum"]
@@ -272,36 +446,28 @@ def compile_extension(config, spec, source, includes, output, work):
             continue
         cpp = path.suffix.lower() == ".cpp"
         obj = work / f"{len(objects)}.obj"
-        if spec[0] == "Win64":
-            lang = ["/TP", "/std:c++20", "/EHsc"] if cpp else ["/TC", "/std:c17"]
-            args = [*lang, "/I" + str(includes), "/FI" + str(declaration), "/c", path, "/Fo" + str(obj)]
-        else:
-            args = [
-                "-x",
-                "c++" if cpp else "c",
-                "-std=c++20" if cpp else "-std=c17",
-                "-fPIC",
-                "-O2",
-                "-fvisibility=hidden",
-                "-I",
-                includes,
-                "-include",
-                declaration,
-                "-c",
-                path,
-                "-o",
-                obj,
-            ]
-        run([compiler, *flags, *args], work, env)
+        args = [
+            "-x",
+            "c++" if cpp else "c",
+            "-std=c++20" if cpp else "-std=c17",
+            "-O2",
+            "-I",
+            includes,
+            "-include",
+            declaration,
+            "-c",
+            path,
+            "-o",
+            obj,
+        ]
+        if spec[0] != "Win64":
+            args += ["-fPIC", "-fvisibility=hidden"]
+        run([compiler, *flags, *args], work, environment)
         objects.append(obj)
     require(objects, "No native translation units.")
     output.parent.mkdir()
-    if spec[0] == "Win64":
-        args = [*link, *objects, "/link", f"/OUT:{output}", "/IMPLIB:Extension.lib"]
-    else:
-        args = [*objects, *link, "-o", output]
-    run([compiler, *args], work, env)
+    run([compiler, *objects, *link, "-o", output], work, environment)
     if spec[0] == "Mac":
-        run(["codesign", "--force", "--sign", "-", output], work)
-        run(["codesign", "--verify", "--strict", output], work)
+        run(["/usr/bin/codesign", "--force", "--sign", "-", output], work, environment)
+        run(["/usr/bin/codesign", "--verify", "--strict", output], work, environment)
     run([config["mbt"], "inspect-extension", "--file", output, "--platform", spec[0], "--architecture", spec[1]], work)

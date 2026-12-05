@@ -14,7 +14,11 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/ModPackagingSettings.h
     Source/DevelopmentEditor/Private/ModSDKBuildEditor.cpp
     Source/DevelopmentEditor/Private/ModSDKBuildEditor.h
+    Resources/ModPackageTargets.inl
+    Resources/Package.py
+    Resources/Service.py
     Resources/Submit.py
+    Resources/Toolchain.py
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.cpp
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.h
     Source/DevelopmentEditor/Private/Packaging/ModProjectPackage.cpp
@@ -22,8 +26,10 @@ set(development_editor_files
 )
 
 function(development_editor_source_path resource output)
-    if(resource STREQUAL "Resources/Submit.py")
-        set(resource "../../../../Packaging/Submit.py")
+    if(resource MATCHES "^Resources/(.+[.]py)$")
+        set(resource "../../../../Packaging/${CMAKE_MATCH_1}")
+    elseif(resource STREQUAL "Resources/ModPackageTargets.inl")
+        set(resource "../../../../Source/Runtime/ModLoader/Private/ModPackageTargets.inl")
     endif()
     set("${output}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${resource}" PARENT_SCOPE)
 endfunction()

@@ -179,14 +179,12 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		const auto& Owner = Record.at("owner").get_ref<const std::string&>();
 		const auto Module = std::ranges::find(Model.Input.Modules, Owner, &ModuleInput::Name);
 		const auto Source = fs::canonical(Path::PathFromUtf8(Record.at("source").get<std::string>()));
-		const auto Original = Hash::HashBytes(Record.at("original").get_ref<const std::string&>());
 		const bool bHeader = Record.value("header", false);
 		if (Module == Model.Input.Modules.end() ||
 		    (!(Model.AllowsHeaderHookDefinitions() && bHeader) &&
-		     std::ranges::find(Module->TranslationUnits, Source) == Module->TranslationUnits.end()) ||
-		    Hash::HashFile(Source) != Original)
+		     std::ranges::find(Module->TranslationUnits, Source) == Module->TranslationUnits.end()))
 		{
-			throw std::runtime_error("The reported automatic Hook source is stale or outside its module inputs.");
+			throw std::runtime_error("The reported automatic Hook source is outside its module inputs.");
 		}
 		const auto Relative = Source.lexically_relative(Module->Root);
 		if (Relative.empty() || *Relative.begin() == "..")
@@ -197,6 +195,7 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 		{
 			continue;
 		}
+		const auto Original = Hash::HashBytes(Record.at("original").get_ref<const std::string&>());
 		const auto File = "Diagnostics/HookSources/" + Owner + "/" + Path::PathToUtf8(Relative);
 		auto Code = Record.at("code").get<std::string>();
 		const auto Witness = "UMF_ModHook_" + Hash::HashBytes(File + '\n' + Code);

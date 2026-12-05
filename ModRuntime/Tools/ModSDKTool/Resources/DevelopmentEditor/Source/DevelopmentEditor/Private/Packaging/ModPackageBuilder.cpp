@@ -421,10 +421,15 @@ bool FModPackageRequest::Validate(FText& OutError) const
 	}
 	const FString SDK = SDKPluginDirectory();
 	const FString Resources = SDK / TEXT("Resources");
-	if (SDK.IsEmpty() || !FPaths::FileExists(Resources / TEXT("BuildService.json")) ||
-	    !FPaths::FileExists(SDKContractFile(SDK)) || !FPaths::FileExists(Resources / TEXT("Submit.py")))
+	if (!PLATFORM_WINDOWS && !PLATFORM_MAC)
 	{
-		OutError = LOCTEXT("MissingService", "游戏方尚未提供完整的发行 SDK 和打包服务。");
+		OutError = LOCTEXT("UnsupportedHost", "请在 Windows 或 macOS 上使用相应的游戏 SDK 打包。");
+		return false;
+	}
+	if (SDK.IsEmpty() || !FPaths::FileExists(Resources / TEXT("PackagingSDK.json")) ||
+	    !FPaths::FileExists(SDKContractFile(SDK)) || !FPaths::FileExists(Resources / TEXT("Package.py")))
+	{
+		OutError = LOCTEXT("MissingReleaseSDK", "请安装包含本机打包资源的游戏发行 SDK。");
 		return false;
 	}
 	if (TimeoutMinutes < 1 || TimeoutMinutes > 1440 || FPaths::GetExtension(OutputFile) != TEXT("mod") ||
@@ -463,7 +468,8 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(Error.ToString());
 	}
-	if (!IsCommandArgument(WorkDirectory) || FPaths::FileExists(WorkDirectory / TEXT("Submission.json")))
+	const FString JobPath = WorkDirectory / TEXT("PackageJob.json");
+	if (!IsCommandArgument(WorkDirectory) || FPaths::FileExists(JobPath))
 	{
 		return Fail(TEXT("Use a new private directory for each packaging request."));
 	}
@@ -502,7 +508,8 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	                                         : FPaths::ConvertRelativePathToFull(Plugin->GetContentDir()));
 	Job->SetStringField(TEXT("native"), FPaths::ConvertRelativePathToFull(Source / TEXT("Native")));
 	Job->SetStringField(TEXT("output"), Request.OutputFile);
-	const FString JobPath = WorkDirectory / TEXT("Submission.json");
+	const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+	Job->SetStringField(TEXT("engine"), Engine);
 	if (!SaveJson(JobPath, Job))
 	{
 		return Fail(TEXT("Could not save the packaging request."));
@@ -514,23 +521,23 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 #else
 	const TCHAR* Interpreter = TEXT("Linux/bin/python3");
 #endif
-	const FString Python =
-	    FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Python3") / Interpreter);
-	const FString Submit = SDKPluginDirectory() / TEXT("Resources/Submit.py");
+	const FString Python = Engine / TEXT("Binaries/ThirdParty/Python3") / Interpreter;
+	const FString Package = SDKPluginDirectory() / TEXT("Resources/Package.py");
 	const bool bSuccess =
 	    FPaths::FileExists(Python) &&
-	    RunPackagingProcess(Python, FString::Printf(TEXT("-I -B -X utf8 \"%s\" \"%s\""), *Submit, *JobPath), Deadline);
+	    RunPackagingProcess(Python, FString::Printf(TEXT("-E -S -B -X utf8 \"%s\" \"%s\""), *Package, *JobPath),
+	                        Deadline);
 	TSharedPtr<FJsonObject> Response;
 	FString Text, Message, Digest;
 	if (!FFileHelper::LoadFileToString(Text, *(WorkDirectory / TEXT("Response.json"))) ||
 	    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Response) || !Response)
 	{
-		return Fail(TEXT("The SDK packaging client did not finish. Check the Editor log, bundled Python and timeout."));
+		return Fail(TEXT("Local SDK packaging did not finish. Check the Editor log, bundled Python and timeout."));
 	}
 	if (!bSuccess || !Response->TryGetStringField(TEXT("sha256"), Digest) || !FPaths::FileExists(Request.OutputFile))
 	{
 		Response->TryGetStringField(TEXT("error"), Message);
-		return Fail(Message.IsEmpty() ? TEXT("The build service returned no package.") : Message);
+		return Fail(Message.IsEmpty() ? TEXT("Local SDK packaging produced no package.") : Message);
 	}
 	OutResult->SetStringField(TEXT("artifact"), Request.OutputFile);
 	OutResult->SetStringField(TEXT("sha256"), Digest);

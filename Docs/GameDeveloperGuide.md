@@ -86,7 +86,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
    ModSDKTool build-development --engine <UE-installation> --project <game.uproject>
    ~~~
 
-3. For explicitly versioned output, build the native Development Editor and the Game targets covered by the SDK, then run `plan` and `build` from beside the game's `.uproject`. To pin a released identity or choose a version, set `pluginName`, `sdkVersion` or `nativeNamespace` in `Config/ModSDK.json`. A plugin name or namespace starts with a letter and uses letters, digits or underscores, up to 80 characters. An SDK version has three integer components. Versioned bundles publish to `Intermediate/ModTools/ModSDKTool/<plugin-name>/<sdk-version>`. Identical inputs can reuse a verified bundle. Changed inputs need a new version.
+3. For explicitly versioned output, build the native Development Editor and the Game targets covered by the SDK, then run `plan` and `build` from beside the game's `.uproject`. To pin a released identity or choose a version, set `pluginName`, `sdkVersion` or `nativeNamespace` in `Config/ModSDK.json`. A plugin name or namespace starts with a letter and uses letters, digits or underscores, up to 80 characters. An SDK version has three integer components. Versioned bundles publish to `Intermediate/ModTools/ModSDKTool/<plugin-name>/<sdk-version>`. A published bundle is reused by plugin name and SDK version. To publish changed inputs, select a new version.
 
    ~~~text
    ModSDKTool plan
@@ -94,8 +94,8 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
    ModSDKTool inspect --bundle <bundle-directory>
    ~~~
 
-   The authoring plugin's **Tools → Mod SDK** menu can also plan or build for a selected game project. Use `inspect` with either bundle layout to validate it and report its identities and capabilities.
-4. Use the bundle's `Host/Plugins/<game-sdk>/` variant for the game. Worker preparation installs it into its release build. In a clean author project with the matching Editor, copy both plugins from the bundle's `Plugins/` and enable them. Verify the exported types and extension IDs. The development SDK supports editing. The publisher binds a build service when preparing the release SDK.
+   The authoring plugin's **Tools → Mod SDK** menu can also plan or build for a selected game project. Use `inspect` with either bundle layout to read its publication identity and capabilities.
+4. Use the bundle's `Host/Plugins/<game-sdk>/` variant for the game. Game release preparation installs it into the release build. In a clean author project with the matching Editor, enable both author plugins to use the exported types and extensions. Publish the local author SDK with the game release data to enable packaging.
 
 To build the independently installable `ModDevelopmentSDKEditor` plugin for a particular Editor, run the following on its platform. Supply the matching .NET host, AutomationTool assembly, Editor module record, architecture and MBT. The output is the authoring plugin at the package path. Replacing it requires a filesystem that supports atomic directory publication. Deliver the separate game SDK alongside it.
 
@@ -103,37 +103,16 @@ To build the independently installable `ModDevelopmentSDKEditor` plugin for a pa
 ModSDKTool build-editor --package <plugin-directory> --dotnet <dotnet> --automation-tool <AutomationTool.dll> --editor-modules <UnrealEditor.modules> --architecture <x64-or-arm64> --mbt <ModBuildTool>
 ~~~
 
-## Choose the release targets and build environment
+## Prepare the base game releases
 
-| UBT platform | Architectures | Cook platform | Target toolchain |
-| --- | --- | --- | --- |
-| Win64 | x64, arm64 | Windows | MSVC, Windows SDK and matching Engine libraries |
-| Linux | x64 | Linux | UE-selected Linux toolchain and sysroot |
-| LinuxArm64 | arm64 | LinuxArm64 | UE-selected ARM64 Linux toolchain and sysroot |
-| Mac | x64, arm64 | Mac | Authorized Mac, Xcode, Metal and macOS SDK |
+| Authoring Editor | Targets in the resulting `.mod` |
+| --- | --- |
+| Windows | Win64/x64, Win64/ARM64, Linux/x64 and LinuxArm64/ARM64 |
+| macOS | Mac/x64 and Mac/ARM64 |
 
-The default `all` package kind requires all six targets. `windows-linux` requires the first four, and `macos` requires both Mac targets. Node keys take the form `<UBT-platform>-<architecture>`. The matrix excludes ARM64EC and uses thin images per Mac architecture.
+Prepare the four Windows/Linux releases on Windows and the two Mac releases on macOS. On the game build hosts, use Python 3.11 or newer, the matching framework tools and a UE build with the target Engine libraries, compilers and shader tools. Use the same base game version and SDK contract across a target set. Releases can use Development or Shipping and Pak or IoStore. A Mod with native extensions requires Pak for every target. [UE Linux toolchains](https://dev.epicgames.com/documentation/unreal-engine/linux-development-requirements-for-unreal-engine) · [UE macOS requirements](https://dev.epicgames.com/documentation/unreal-engine/macos-development-requirements-for-unreal-engine)
 
-Each node needs Python 3.11 or later, OpenSSH, the matching framework tools and full matching UE with the target Engine libraries, UBT, AutomationTool, Turnkey and shader tools. Turnkey uses the node's authorized installation sources. Verify that the installation includes the Game architectures and tools. Keep UE and platform SDKs on authorized machines. [Unreal Engine EULA](https://www.unrealengine.com/eula/unreal) · [UE Linux toolchain requirements](https://dev.epicgames.com/documentation/unreal-engine/linux-development-requirements-for-unreal-engine) · [UE macOS requirements](https://dev.epicgames.com/documentation/unreal-engine/macos-development-requirements-for-unreal-engine)
-
-Workers prepare `Development` or `Shipping` releases with `Pak` or `IoStore`. Independent native callbacks require Pak on all selected targets. Validate the exact combinations you publish in the game.
-
-## Deploy and publish
-
-Run the commands from the framework checkout's root or use absolute paths. Use `python3` if that is the installed interpreter.
-
-### 1. Set the signing key
-
-The signing host needs Python 3.11 or later, OpenSSH and OpenSSL 3. Generate an Ed25519 archive signing key. Keep the private key on the signing host and put the printed 64-character lowercase hexadecimal public key in each node configuration. Manage SSH host keys separately.
-
-~~~sh
-openssl genpkey -algorithm ED25519 -out build.pem
-python ModRuntime/Packaging/Service.py public-key build.pem
-~~~
-
-### 2. Prepare all worker nodes
-
-Use the verified SDK bundle and matching game source, starting with a copy that does not already contain the generated host SDK. Set absolute paths in `node.json`. This example prepares the Windows portion of a `windows-linux` release. Configure the two matching Linux target keys and toolchains on suitable nodes.
+From the framework repository, use the verified versioned SDK bundle and matching game source. Start with a game project that does not already contain the generated host SDK. This example prepares the Windows/Linux release.
 
 ~~~json
 {
@@ -141,71 +120,56 @@ Use the verified SDK bundle and matching game source, starting with a copy that 
   "editorTarget": "MyGameEditor",
   "gameTarget": "MyGame",
   "engine": "D:/UE/Engine",
-  "mbt": "D:/UMF/ModBuildTool.exe",
   "mdt": "D:/UMF/ModSDKTool.exe",
   "bundle": "D:/SDK/MyGameSDK",
   "configuration": "Shipping",
   "backend": "Pak",
-  "release": "1.0",
-  "buildPublicKey": "<64 lowercase hexadecimal characters>",
-  "targets": ["Win64-x64", "Win64-arm64"]
+  "release": "1.0.0",
+  "targets": ["Win64-x64", "Win64-arm64", "Linux-x64", "LinuxArm64-arm64"]
 }
 ~~~
 
 ~~~text
-python ModRuntime/Packaging/Worker.py prepare node.json D:/Releases/1.0
+python ModRuntime/Packaging/Worker.py prepare game.json D:/Releases/1.0.0
 ~~~
 
-The worker installs the host SDK, builds the game and cooks and stages the base release. It runs the game-side cook inspector and verifies the release association. Distribute the prepared Stage and retain its matching release data for Mod builds. Keep the Stage's `ModRuntimeRelease.json` with the game. It records the release identity and public signing key.
+For a Mac release, use `["Mac-x64", "Mac-arm64"]` and the matching Mac engine and SDK bundle. The command builds and cooks each game target and writes `Stage/`, `SDK/` and `Cook.json` under its target directory. Distribute the applicable `Stage/` with its `ModRuntimeRelease.json`. Pass the release root to SDK publication.
 
-### 3. Bind the SSH endpoints
+The installed game's `baseReleaseVersion` and `sdkVersion` are the exact versions accepted by default. To accept a range, set that field under `compatibility` in `game.json`. For instance, `"compatibility": {"sdkVersion": {"minimum": "2.0.0", "before": "3.0.0"}}` accepts SDK versions from 2.0.0 up to 3.0.0, excluding 3.0.0. Use three numeric components in range bounds and matching versions. The command writes the ranges to `ModRuntimeRelease.json`.
 
-Use dedicated public-key accounts with a fixed interpreter and absolute script path in OpenSSH `ForceCommand`. Allow only the signing host to connect to workers. Bind the worker account to the first command and the author-facing signing service account to the second, substituting your directories.
+## Publish the local author SDK
 
-~~~text
-/usr/bin/python3 /srv/umf/ModRuntime/Packaging/Worker.py serve /srv/releases/1.0
-/usr/bin/python3 /srv/umf/ModRuntime/Packaging/Service.py serve /srv/services/1.0
-~~~
+Supply a distributable cook project with the same `.uproject` filename and Game target as the release. Include precompiled Editor modules for the SDK host, target rules used by UAT, the game's cook settings for unencrypted DLC and the base content exposed to Mod authors. This project is copied into the author SDK.
 
-Disable interactive shells, port and agent forwarding, and user-controlled environment variables. Keep protocol stdout clear of diagnostics and pin each endpoint's Ed25519 SSH host key. Compilers and cook tools process submitted material. Run workers in isolated low-privilege environments without private keys or sensitive data. Limit network access, storage, concurrency and process lifetime. Restore or replace the worker environment after untrusted submissions. Keep signing credentials and writable signing installations inaccessible to workers.
+Prepare the `toolchains` directory for the authoring Editor.
 
-### 4. Publish the service and deliver the authoring SDK
+- For Windows, unpack a Windows LLVM-MinGW UCRT release into `Windows/`, with `x86_64-w64-mingw32-clang++.exe` and `aarch64-w64-mingw32-clang++.exe` in `Windows/bin/`. Put the matching Windows-hosted UE Linux cross toolchain in `Linux/`, with `ToolchainVersion.txt` and both target sysroots directly inside it. Keep the distribution notices. The SDK selects these tools for the packaging job. [LLVM-MinGW releases](https://github.com/mstorsjo/llvm-mingw/releases)
+- For macOS, add `Xcode.json` with the `url` of an authorized HTTPS download of the matching Apple-signed Xcode `.xip` and its lowercase SHA-256 in `sha256`. The SDK selects a compatible installed Xcode or expands the download into the user's Library cache. It prepares the Metal component as needed. Apple may require first-launch approval. [Xcode configuration](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings) · [Apple Metal component](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components)
 
-Set the following fields in `service.json`.
-
-| Field | Value |
-| --- | --- |
-| `bundle`, `mdt`, `key` | Absolute paths on the signing host to the verified SDK bundle, MDT and Ed25519 signing key. |
-| `endpoint` | The author-facing service connection record. |
-| `nodes` | Object mapping each target key in the package kind to its worker connection. Reuse a connection record when one worker serves multiple targets. |
-| `packageKind` | `all` by default. Set `windows-linux` or `macos` for those target sets. |
-
-Each connection record contains the endpoint's Ed25519 SSH host key in `hostKey`.
+Use this `sdk.json` on the game developer's machine.
 
 ~~~json
 {
-  "host": "build.example.com",
-  "port": 22,
-  "user": "modbuild",
-  "hostKey": "ssh-ed25519 <base64>"
+  "bundle": "D:/SDK/MyGameSDK",
+  "releases": "D:/Releases/1.0.0",
+  "cookProject": "D:/AuthoringCookProject/MyGame.uproject",
+  "toolchains": "D:/AuthoringToolchains"
 }
 ~~~
 
-For native Mac releases requiring same-Team-ID library validation, set `macTeamId` on the corresponding nodes. Run the signing service on a Mac and configure `mbt` and `macSigning`. The latter contains `team`, the 40-hex signing certificate fingerprint `identity`, and the absolute `approvals` JSON path. Map source snapshot SHA-256 digests to target names and approved ad hoc image SHA-256 digests in that file. Sign and notarize the staged app using the game's release process. [Apple library validation](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)
-
-Publish to a fresh service directory. Publication checks the release, SDK and signing identity on all required nodes.
-
 ~~~text
-python ModRuntime/Packaging/Service.py publish service.json <service-release-directory>
+python ModRuntime/Packaging/Worker.py publish sdk.json D:/SDK/Author
 ~~~
 
-Distribute only `Author/`, which contains both Editor plugins, native headers and the service binding. Keep the catalog, node data and signing keys private. For signing-key rotation, prepare and publish a matching game and service release.
+Distribute the resulting `Author/` for each supported Editor. Its two plugins include the cook project, base release data, native headers and SDK-managed tools. Authors install them in their authoring project and use the matching Editor to cook and package locally.
+
+For locally built native libraries on macOS, configure the game to permit them under Apple library validation. A release configured with `macTeamId` requires the game's signing team for native libraries and supports local content packages. [Apple library validation](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)
 
 ## Install and admit packages
 
-A published `.mod` is a single Ed25519-signed UMFMOD v5 archive. Its logical manifest carries the Mod identity, version, package namespace, lifecycle and extension declarations. The signed index binds each target's cooked payload, registry data, shader artifacts and optional native library to the game release and integrity digests. The extension declaration version is independent of the archive version.
+A published `.mod` is a single UMFMOD v5 archive. Its logical manifest carries the Mod identity, version, package namespace, lifecycle and extension declarations. The index records each target's cooked payload, release identity and integrity digests. A target may also carry an independent native library. The extension declaration version is independent of the archive version.
 
-The loader verifies signatures, payload integrity and an exact host platform and architecture. The host must match the game release, UE build, SDK contract, base registry and Cook profile. Older archive formats and a missing exact host payload are incompatible. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
+The loader selects the payload for the exact host platform and architecture. Game and SDK compatibility is based on the installed game's versions or configured ranges. The selected payload must also use the host's UE build and cooked backend. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
 
 | Host | Location of `ModRuntimeRelease.json` | Directory for top-level `.mod` files |
 | --- | --- | --- |
@@ -224,16 +188,16 @@ Set the policy in the `[ModLoader]` section of `Config/DefaultGame.ini`.
 | Pin an exact archive | `+PinnedArchives=<ModId>=<archive SHA-256>`. |
 | Enforce an archive allowlist | Add one `+TrustedPackageSha256=<digest>` per approved archive using `sha256` from its build result. A populated list enables enforcement by default. `bEnforcePackageAllowlist=True` requires a match even for an empty list. `False` disables enforcement. |
 | Grant a gameplay capability | `+ExtensionGrants=<ModId>=<permission ID>`. |
-| Permit approved native code on matching Pak releases | `bAllowNativeExtensions=True`. Approve source, archive and gameplay grants separately. Native libraries execute with the game's privileges. The build service uses the SDK C ABI and checks target images and approved system imports. |
+| Use native code on matching Pak releases | The SDK compiles against its C ABI headers and inspects each target library. Use the game's archive policy and gameplay grants for admission and extension access. Native libraries execute with the game's privileges. |
 | Admit compatible targets with different registries or approved equivalent archives | Set `NetworkBaseCompatibilitySha256` to the approved common digest on each compatible target. For approved equivalent Mod releases, use `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<compatibility SHA-256>`. |
 
 Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gameplay on the Game Thread and handle the completion result. A watched directory can discover new packages. Use a fresh process when testing a replacement revision.
 
 ## Check the end-to-end release
 
-1. Install and enable both `Author/Plugins/` plugins in a clean author project using the matching Editor. Set up the publisher-authorized SSH identity and system OpenSSH. The editor uses UE's bundled Python 3.11. Create and save a content-only project plugin with its own package root and a test asset or map.
+1. Install and enable both `Author/Plugins/` plugins in a clean author project using the matching local Editor and release SDK. Create and save a content-only project plugin with its own package root and a test asset or map.
 2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the content plugin. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Add a version 2 extension manifest containing `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` with the actual ID. The SDK fills in the signature. Grant the capability in the game and observe whether the test receives the Event.
-3. Choose **Mod → 打包 Mod…**, select the plugin, enter a three-part version such as `1.0.0`, choose the manifest if used and start packaging. All targets in the SDK must pass. The completed file defaults to `Saved/PackagedMods/<name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures. The service requires network access and has no public enrollment or job scheduler. A client's cancellation can leave the worker running temporarily.
+3. Choose **Mod → 打包 Mod…**, select the plugin, enter a three-part version such as `1.0.0`, choose the manifest if used and start packaging. The SDK builds the complete target set locally. The completed file defaults to `Saved/PackagedMods/<name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify native calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 
 The SDK ships a separate guide for authors who need the full manifest and native callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)

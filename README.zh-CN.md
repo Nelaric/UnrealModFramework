@@ -12,21 +12,24 @@
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.zh-CN.md)
 [![发行版本](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 
-UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开发者决定开放哪些 C++ 和蓝图能力。Mod 作者在独立 UE 工程中使用游戏专属 SDK。游戏准入与发行版本匹配的签名 `.mod` 包。
+UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开发者决定开放哪些 C++ 和蓝图能力。Mod 作者在独立 UE 工程中使用游戏专属 SDK。游戏加载与发行版本兼容的 `.mod` 包。
 
 - 从 C++ 和蓝图导出类型化 API、同步 Hook 和 Event。
 - 加载 Cooked 内容并应用 World 作用域扩展，包括内容注册、World Patch 和共享服务。
-- 构建游戏 SDK，通过游戏方打包服务提交内容或获准的原生扩展。
+- 构建游戏 SDK，让 Mod 作者在本机 Cook 资产、编译原生扩展并封包。
 
 ## 环境与项目状态
 
 UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.1。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。桌面发行目标覆盖 Windows、Linux 和 macOS 的 x64 与 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModRuntime 处于预发行开发阶段。
 
+> [!WARNING]
+> **在 `v1.0.0` 或 `v1.0.0-rc.0` 发布前，均应将加载动态库的行为视为不安全。** 但是真正的隔离机制已在设计中。
+
 ## 指南
 
 | 读者 | 指南 |
 | --- | --- |
-| 游戏开发者或发行方 | 安装插件、接入玩法、构建 SDK 并部署 Mod 构建服务。 [游戏开发者指南](Docs/GameDeveloperGuide.zh-CN.md) |
+| 游戏开发者或发行方 | 安装插件、接入玩法并发布带本机打包工具的游戏 SDK。 [游戏开发者指南](Docs/GameDeveloperGuide.zh-CN.md) |
 | Mod 作者 | 安装游戏 SDK、制作 Mod、打包并验证。 [Mod 作者指南](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) |
 | 框架贡献者或维护者 | 构建工具和 TestSuite、执行检查、遵循编码规范并发布 API 文档。 [框架开发指南](Docs/Development.zh-CN.md) |
 | 查阅框架行为的读者 | 了解组件职责及运行时、多人、存档和信任契约。 [框架设计](Docs/Design.zh-CN.md) · [API 参考](Docs/API/README.zh-CN.md) |

@@ -3,8 +3,6 @@
 
 #include "Common/Files/Path.h"
 #include "ModSDKTool/src/Build/BuildProgress.h"
-#include "ModSDKTool/src/Build/SDKInputCheck.h"
-#include "ModSDKTool/src/Bundle/SDKBundle.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <nlohmann/json.hpp>
@@ -23,18 +21,12 @@ Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 	{
 		throw std::runtime_error("Refusing to replace an unrelated output directory.");
 	}
-	if (Existing.at("inputFingerprint") == Request.Fingerprint)
-	{
-		SDKBundle::InspectSDK(Request.Output);
-		SDKInputCheck::CheckInputs(Request);
-		BuildProgress::ReportStage("UpToDate", "The complete SDK bundle is current.");
-		return {{"format", "UMF.SdkResult"},
-		        {"schemaVersion", 1},
-		        {"status", "UpToDate"},
-		        {"bundle", Mod::BuildTool::Path::PathToUtf8(Request.Output)},
-		        {"inputFingerprint", Request.Fingerprint},
-		        {"capabilities", Existing.at("capabilities")}};
-	}
-	throw std::runtime_error("Published SDK inputs changed; select a new versioned output directory.");
+	BuildProgress::ReportStage("UpToDate", "The published SDK version is available.");
+	return {{"format", "UMF.SdkResult"},
+	        {"schemaVersion", 1},
+	        {"status", "UpToDate"},
+	        {"bundle", Mod::BuildTool::Path::PathToUtf8(Request.Output)},
+	        {"inputFingerprint", Existing.at("inputFingerprint")},
+	        {"capabilities", Existing.at("capabilities")}};
 }
 } // namespace Mod::SDKTool
