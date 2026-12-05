@@ -38,5 +38,6 @@ private:
 	std::optional<Range> Offsets(ClangLibrary& Clang, CXSourceRange Extent) const;
 
 	CXFile File;
+	std::vector<Range> EditorOnlyRanges;
 };
 } // namespace Mod::HeaderTool

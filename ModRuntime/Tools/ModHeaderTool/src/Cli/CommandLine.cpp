@@ -118,8 +118,9 @@ return 1 without writing a scan report.
 check-options exits with 2 if the catalog is missing, stale, or from an older schema.
 
 scan is a lexical scan of MOD_EXPORT_API, MOD_EXPORT_EVENT and MOD_EXPORT_HOOK.
-Comments, literals and preprocessor directives are skipped. Conditional branches
-are not evaluated. AST types, declaration binding and availability are not checked.
+Markers in editor-only WITH_EDITOR branches are ignored. Other conditional
+branches are scanned lexically. AST types, declaration binding and availability
+are not checked.
 Line and column numbers are one-based; columns and offsets count UTF-8 bytes.
 Exit codes: 0 = success, 1 = command-line, configuration, source or I/O error.
 )";

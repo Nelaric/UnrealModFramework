@@ -2,6 +2,7 @@
 /** @file Lexer.h */
 #pragma once
 
+#include "ModHeaderTool/src/Scan/EditorBranches.h"
 #include "ModHeaderTool/src/Scan/Token.h"
 
 #include <cstddef>
@@ -22,6 +23,7 @@ public:
 	      bool bInIgnoreDirectives = true);
 	Token Read();
 	Token Peek();
+	bool IsEditorOnly() const;
 	std::pair<std::size_t, std::size_t> Location(std::size_t Offset) const;
 	[[noreturn]] void Fail(std::size_t Offset, const std::string& Message) const;
 
@@ -45,6 +47,7 @@ private:
 	std::size_t Position = 0;
 	bool bAtLineStart = true;
 	bool bIgnoreDirectives = true;
+	EditorBranches Branches;
 	std::vector<std::size_t> LineStarts;
 	std::optional<Token> Lookahead;
 };

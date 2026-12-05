@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Mod::HeaderTool::Detail
 {
@@ -95,6 +96,11 @@ Token Lexer::Peek()
 		Lookahead = Read();
 	}
 	return *Lookahead;
+}
+
+bool Lexer::IsEditorOnly() const
+{
+	return Branches.IsEditorOnly();
 }
 
 std::pair<std::size_t, std::size_t> Lexer::Location(std::size_t Offset) const
@@ -189,6 +195,14 @@ void Lexer::SkipBlockComment()
 
 void Lexer::SkipDirective()
 {
+	const Token Marker = ReadToken();
+	if (Marker.Punctuation == '%')
+	{
+		ReadToken(); // The second character of the %: digraph.
+	}
+	std::string Name;
+	bool bReadName = false;
+	std::vector<std::string> Condition;
 	while (Character() != '\0' && Character() != '\r' && Character() != '\n')
 	{
 		if (Matches('/', '/'))
@@ -205,9 +219,20 @@ void Lexer::SkipDirective()
 		}
 		else
 		{
-			ReadToken();
+			Token Current = ReadToken();
+			if (!bReadName)
+			{
+				Name = std::move(Current.Text);
+				bReadName = true;
+			}
+			else if (Name == "if" || Name == "elif")
+			{
+				Condition.push_back(Current.Kind == Token::EKind::Punctuation ? std::string(1, Current.Punctuation)
+				                                                              : std::move(Current.Text));
+			}
 		}
 	}
+	Branches.ReadDirective(Name, Condition);
 }
 
 void Lexer::SkipTrivia()
