@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "APIGenerator.h"
 
+#include "Common/Process/BuildProgress.h"
 #include "ModHeaderTool/src/Generation/BlueprintExports.h"
 #include "ModHeaderTool/src/Analysis/DeclarationAnalyzer.h"
 #include "ModHeaderTool/src/Analysis/SourceErrorAnalyzer.h"
@@ -30,10 +31,15 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
                             const fs::path& LifecycleSource, const fs::path& BlueprintSnapshot,
                             const fs::path& SourceTool, bool bSdkContract) &&
 {
+	Tools::BuildProgress Progress("ModHeaderTool", 5);
+	Progress.Advance("Analyze declarations for " + Input.Target);
 	const fs::path AnalysisDatabase = Input.Database;
 	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSdkContract);
+	Progress.Advance("Analyze source error declarations");
 	SourceErrorAnalyzer::AnalyzeSourceErrors(Model, AnalysisDatabase, ClangLibrary, SourceTool);
+	Progress.Advance(bSdkContract ? "Validate automatic Hook definitions" : "Prepare automatic Hook sources");
 	SourceToolInvocation::RewriteHooks(Model, AnalysisDatabase, ClangLibrary, SourceTool);
+	Progress.Advance("Collect Blueprint and lifecycle exports");
 	BlueprintExports::Merge(Model, BlueprintSnapshot);
 	if (!LifecycleSource.empty())
 	{
@@ -44,6 +50,7 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
 			Model.Dependencies.insert(fs::canonical(Model.LifecycleSource / (Name + ".h")));
 		}
 	}
+	Progress.Advance(bSdkContract ? "Write the SDK contract" : "Write generated host and SDK artifacts");
 	ArtifactEmitter::Emit(std::move(Model), OutputDirectory);
 }
 } // namespace Mod::HeaderTool

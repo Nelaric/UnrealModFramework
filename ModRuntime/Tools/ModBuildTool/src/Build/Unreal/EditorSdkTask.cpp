@@ -5,6 +5,7 @@
 #include "Common/Files/Executable.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
+#include "Common/Process/BuildProgress.h"
 #include "Common/Process/Process.h"
 #include "Common/Process/ProcessEnvironment.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
@@ -78,7 +79,6 @@ public:
 	void Stage(const char* Name)
 	{
 		State["stage"] = Name;
-		std::cerr << "UMF Editor SDK task " << Id << ": " << Name << '\n';
 		BuildTool::File::WriteFileAtomically(File, State.dump(2) + '\n');
 	}
 
@@ -133,6 +133,7 @@ public:
 	std::string Id;
 	UeHookTarget Target;
 	fs::path Output;
+	Tools::BuildProgress Progress{"ModBuildTool", 4};
 };
 
 Json ReadSdkSettings(const UeHookTarget& Target)
@@ -178,6 +179,8 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	{
 		throw std::runtime_error("The SDK task has already used its one Editor restart.");
 	}
+	Tools::BuildProgress Progress("ModBuildTool", bUpdate ? 3 : 2);
+	Progress.Advance("Wait for confirmation and close the Editor");
 	const auto Consent = Build.Await("Consent.json", Previous, 30min);
 	if (Consent.at("accepted") != true)
 	{
@@ -199,6 +202,7 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	EditorProcess::RequireAvailable(Executable, Build.State.at("modules"));
 	if (bUpdate)
 	{
+		Progress.Advance("Build the Editor target incrementally");
 		Build.State["hostUpdates"] = 1;
 		Build.Stage("UpdatingHost");
 		const BuildLock Host(Build.Target.Project.parent_path() / "Intermediate/ModTools/HostProject");
@@ -212,6 +216,7 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	Build.State["buildId"] = Updated.at("buildId");
 	const auto Launch = FieldPath(Updated, "launch");
 	EditorProcess::RequireAvailable(Launch, Updated.at("modules"));
+	Progress.Advance("Restart the Editor and wait for its loaded modules");
 	Build.State["editorRestarts"] = 1;
 	Build.Stage("RestartingEditor");
 	Build.State["editorExecutable"] = Path::PathToUtf8(Launch);
@@ -283,6 +288,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	{
 		throw std::runtime_error("UBT does not resolve the running project's Editor target.");
 	}
+	Build.Progress.Advance("Save Editor assets and extract export metadata");
 	Build.Stage("PreparingMetadata");
 	Build.Await("AssetsSaved.json", Editor, 30min);
 	(void)EditorBuildState::Validate(Build.Target);
@@ -298,6 +304,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	Game.Target = UeProjectBuild::ChooseTarget(Defaults, "Game", Path::PathToUtf8(Game.Project.stem()));
 	Game.Configuration = "Development";
 	const auto Root = Build.Target.Project.parent_path() / "Intermediate/ModTools/SdkContracts";
+	Build.Progress.Advance("Generate Editor and Game SDK contracts");
 	Build.Stage("GeneratingContract");
 	{
 		const BuildLock Host(Build.Target.Project.parent_path() / "Intermediate/ModTools/HostProject");
@@ -323,6 +330,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	                             {"configuration", Game.Configuration},
 	                             {"platform", Build.Target.Platform},
 	                             {"architecture", Build.Target.Architecture}};
+	Build.Progress.Advance("Build and verify the SDK and its authoring plugins");
 	Build.Stage("BuildingSDK");
 	const auto Mdt = FieldPath(Build.State, "sdkTool");
 	if (Process::RunProcess(Mdt, {"build-development-from-contract", "--task", Path::PathToUtf8(Build.File)},
@@ -357,6 +365,7 @@ void EditorSdkTask::Run(const fs::path& File)
 #else
 		Build.State["coordinatorPid"] = getpid();
 #endif
+		Build.Progress.Advance("Verify the Editor build and its loaded modules");
 		Build.Stage("CheckingHost");
 		const auto Pid = Build.State.at("editorPid").get<std::uint32_t>();
 		const auto Executable = FieldPath(Build.State, "editorExecutable");

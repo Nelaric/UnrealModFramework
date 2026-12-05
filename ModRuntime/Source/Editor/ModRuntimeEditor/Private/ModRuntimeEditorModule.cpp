@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintMetadataExporter.h"
+#include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -11,6 +12,7 @@
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
@@ -25,6 +27,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "OutputLogModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
@@ -104,6 +107,24 @@ bool SavePackages()
 	return Dirty.IsEmpty();
 }
 
+void OpenBuildLog()
+{
+	FModuleManager::LoadModuleChecked<FOutputLogModule>(TEXT("OutputLog")).FocusOutputLogAndScrollToEnd();
+}
+
+void WriteBuildLogLine(const uint8* Bytes, int32 Length)
+{
+	if (Length > 0 && Bytes[Length - 1] == '\r')
+	{
+		--Length;
+	}
+	if (Length > 0)
+	{
+		const FUTF8ToTCHAR Line(reinterpret_cast<const ANSICHAR*>(Bytes), Length);
+		UE_LOG(LogModRuntimeEditor, Display, TEXT("%.*s"), Line.Length(), Line.Get());
+	}
+}
+
 void Notify(const FText& Message, SNotificationItem::ECompletionState State, const FString& Log = {},
             const FString& Bundle = {})
 {
@@ -112,8 +133,7 @@ void Notify(const FText& Message, SNotificationItem::ECompletionState State, con
 	if (!Log.IsEmpty())
 	{
 		Info.HyperlinkText = LOCTEXT("OpenLog", "打开构建日志");
-		Info.Hyperlink =
-		    FSimpleDelegate::CreateLambda([Log] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*Log); });
+		Info.Hyperlink = FSimpleDelegate::CreateStatic(&OpenBuildLog);
 	}
 	if (!Bundle.IsEmpty())
 	{
@@ -288,12 +308,72 @@ private:
 	{
 		TaskFile = File;
 		LastStage.Reset();
+		BuildLogOffset = 0;
+		BuildLogTail.Reset();
 		bRequestedClose = false;
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(
 		    FTickerDelegate::CreateRaw(this, &FModRuntimeEditorModule::TickBuild), 0.25f);
 	}
 
-	void EnsureNotification(const FString& Log)
+	bool RelayBuildLog(const FString& Path, bool bFinished)
+	{
+		if (Path.IsEmpty())
+		{
+			return true;
+		}
+		TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path, true));
+		if (!File)
+		{
+			return true;
+		}
+		const int64 Size = File->Size();
+		if (Size < 0)
+		{
+			return true;
+		}
+		if (Size < BuildLogOffset)
+		{
+			BuildLogOffset = 0;
+			BuildLogTail.Reset();
+		}
+		const int32 ReadSize = static_cast<int32>(FMath::Min<int64>(Size - BuildLogOffset, 64 * 1024));
+		if (ReadSize > 0)
+		{
+			if (!File->Seek(BuildLogOffset))
+			{
+				return true;
+			}
+			const int32 Added = BuildLogTail.AddUninitialized(ReadSize);
+			if (!File->Read(BuildLogTail.GetData() + Added, ReadSize))
+			{
+				BuildLogTail.SetNum(Added, EAllowShrinking::No);
+				return true;
+			}
+			BuildLogOffset += ReadSize;
+			int32 LineStart = 0;
+			for (int32 Index = Added; Index < BuildLogTail.Num(); ++Index)
+			{
+				if (BuildLogTail[Index] == '\n')
+				{
+					WriteBuildLogLine(BuildLogTail.GetData() + LineStart, Index - LineStart);
+					LineStart = Index + 1;
+				}
+			}
+			if (LineStart > 0)
+			{
+				BuildLogTail.RemoveAt(0, LineStart, EAllowShrinking::No);
+			}
+		}
+		const bool bAtEnd = BuildLogOffset == Size;
+		if (bFinished && bAtEnd && !BuildLogTail.IsEmpty())
+		{
+			WriteBuildLogLine(BuildLogTail.GetData(), BuildLogTail.Num());
+			BuildLogTail.Reset();
+		}
+		return bAtEnd;
+	}
+
+	void EnsureNotification()
 	{
 		if (Notification.IsValid() || !FSlateApplication::IsInitialized())
 		{
@@ -303,8 +383,7 @@ private:
 		Info.bFireAndForget = false;
 		Info.bUseThrobber = true;
 		Info.HyperlinkText = LOCTEXT("LiveLog", "打开构建日志");
-		Info.Hyperlink =
-		    FSimpleDelegate::CreateLambda([Log] { FPlatformProcess::LaunchFileInDefaultExternalApplication(*Log); });
+		Info.Hyperlink = FSimpleDelegate::CreateStatic(&OpenBuildLog);
 		Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "取消"), FText::GetEmpty(),
 		                           FSimpleDelegate::CreateRaw(this, &FModRuntimeEditorModule::CancelBuild));
 		if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
@@ -381,23 +460,26 @@ private:
 		{
 			return true;
 		}
-		const FString Stage = Task->GetStringField(TEXT("stage"));
+		FString Stage = Task->GetStringField(TEXT("stage"));
 		const FString Log = Task->GetStringField(TEXT("log"));
-		if (Stage == TEXT("Completed") || Stage == TEXT("Failed") || Stage == TEXT("Cancelled"))
-		{
-			return Finish(*Task, Stage, Log);
-		}
+		bool bFinished = Stage == TEXT("Completed") || Stage == TEXT("Failed") || Stage == TEXT("Cancelled");
 		int32 Coordinator = 0;
-		if ((Process.IsValid() && !FPlatformProcess::IsProcRunning(Process)) ||
-		    (!Process.IsValid() && Task->TryGetNumberField(TEXT("coordinatorPid"), Coordinator) && Coordinator > 0 &&
-		     !FPlatformProcess::IsApplicationRunning(Coordinator)))
+		if (!bFinished && ((Process.IsValid() && !FPlatformProcess::IsProcRunning(Process)) ||
+		                   (!Process.IsValid() && Task->TryGetNumberField(TEXT("coordinatorPid"), Coordinator) &&
+		                    Coordinator > 0 && !FPlatformProcess::IsApplicationRunning(Coordinator))))
 		{
-			Task->SetStringField(TEXT("stage"), TEXT("Failed"));
+			Stage = TEXT("Failed");
+			bFinished = true;
+			Task->SetStringField(TEXT("stage"), Stage);
 			Task->SetStringField(TEXT("error"), TEXT("The build coordinator exited before publishing a result."));
 			PublishResponse(TaskFile, Task.ToSharedRef(), true);
-			return Finish(*Task, TEXT("Failed"), Log);
 		}
-		EnsureNotification(Log);
+		const bool bLogDrained = RelayBuildLog(Log, bFinished);
+		if (bFinished)
+		{
+			return bLogDrained ? Finish(*Task, Stage, Log) : true;
+		}
+		EnsureNotification();
 		if (LastStage == Stage || Task->GetIntegerField(TEXT("editorPid")) != FPlatformProcess::GetCurrentProcessId())
 		{
 			return true;
@@ -532,6 +614,8 @@ private:
 	FString TaskFile;
 	FString LastStage;
 	FString StartupRedirects;
+	TArray<uint8> BuildLogTail;
+	int64 BuildLogOffset = 0;
 	bool bReloaded = false;
 	bool bRequestedClose = false;
 };

@@ -3,6 +3,7 @@
 
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
+#include "Common/Process/BuildProgress.h"
 #include "ModSourceTool/src/Clang/CompilationDatabase.h"
 #include "ModSourceTool/src/Clang/TranslationUnitParser.h"
 
@@ -340,7 +341,14 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 	                                                                         Compiler.clang_disposeIndex);
 	Json Output = Json::array();
 	const bool bSourceCopies = Request.value("stockSourceCopies", false);
-	for (const auto& Module : Request.at("modules"))
+	const auto& Modules = Request.at("modules");
+	std::size_t Total = 0;
+	for (const auto& Module : Modules)
+	{
+		Total += Module.at("sources").size();
+	}
+	Tools::BuildProgress Progress("ModSourceTool", Total);
+	for (const auto& Module : Modules)
 	{
 		const auto Owner = Module.at("owner").get<std::string>();
 		const auto Dispatchers = Module.at("dispatchers").get<std::map<std::string, std::string>>();
@@ -355,6 +363,8 @@ void HookSourceWriter::Rewrite(const fs::path& RequestFile, bool bValidateOnly)
 		{
 			const auto SourceName = Source.get<std::string>();
 			Options.Source = fs::canonical(Path::PathFromUtf8(SourceName));
+			Progress.Advance(std::string(bValidateOnly ? "Validate Hooks in " : "Analyze Hooks in ") + Owner + "/" +
+			                 Path::PathToUtf8(Options.Source.filename()));
 			auto Bytes = File::ReadFile(Options.Source);
 			const auto Command = CompilationDatabase::LoadCompileCommand(Compiler, Options);
 			const auto Unit = TranslationUnitParser::ParseUnit(Compiler, Index.get(), Command, Options.Source);

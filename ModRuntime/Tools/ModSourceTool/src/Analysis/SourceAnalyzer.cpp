@@ -3,6 +3,7 @@
 
 #include "Common/Errors/ErrorCodes.h"
 #include "Common/Files/Path.h"
+#include "Common/Process/BuildProgress.h"
 #include "ModSourceTool/src/Analysis/Analyzer.h"
 #include "ModSourceTool/src/Assembly/AssemblyAnalysis.h"
 #include "ModSourceTool/src/Clang/Clang.h"
@@ -36,8 +37,10 @@ Json SourceAnalyzer::AnalyzeErrors(const std::vector<SourceRequest>& Requests)
 	}
 	Json Reports = Json::array();
 	ErrorCodePolicy Codes;
+	Tools::BuildProgress Progress("ModSourceTool", Groups.size());
 	for (const auto& [File, Group] : Groups)
 	{
+		Progress.Advance("Analyze source errors in " + Group.front()->Module + "/" + Path::PathToUtf8(File.filename()));
 		const auto Command = CompilationDatabase::LoadCompileCommand(Clang, *Group.front());
 		auto Unit = TranslationUnitParser::ParseUnit(Clang, Index.get(), Command, File);
 		const std::unique_ptr<CXTargetInfoImpl, decltype(Clang.clang_TargetInfo_dispose)> Target(
