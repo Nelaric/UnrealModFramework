@@ -17,7 +17,6 @@ const FName ChangeId(TEXT("hook/ue.common.modtestactor/change-value"));
 bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FName>& Grants)
 {
 	Loader::FLoadPolicy Policy;
-	Policy.bAllowNativeExtensions = true;
 	Policy.bEnforcePackageAllowlist = true;
 	Policy.TrustedPackageSha256.Add(FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_SHA256")));
 	Policy.Grants.Add(ModId, Grants);

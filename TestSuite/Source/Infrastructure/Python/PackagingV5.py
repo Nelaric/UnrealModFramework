@@ -3,15 +3,11 @@
 
 import hashlib
 import json
-import os
-import shutil
 import struct
-import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .TestContext import expect_equal, not_run, output_of, require, run
+from .TestContext import expect_equal, require
 
 
 @dataclass(frozen=True)
@@ -38,8 +34,6 @@ TARGET_NAMES = tuple(target.name for target in TARGETS)
 PUBLISHED_TARGETS = {0: TARGETS, 1: TARGETS[4:], 2: TARGETS[:4]}
 MAGIC = b"UMFMOD\0\0"
 HEADER = struct.Struct("<8sHHI6Q")
-SIGNATURE_SIZE = 64
-PUBLIC_KEY_PREFIX = bytes.fromhex("302a300506032b6570032100")
 CHUNK = 1024 * 1024
 
 
@@ -63,42 +57,6 @@ def profile(group, *, release=None, manifest=None):
 def set_profile(group, value):
     encoded = encode(value)
     group.update(profile=encoded.decode("ascii"), cookProfileId=digest(encoded))
-
-
-def openssl():
-    binary = shutil.which("openssl")
-    if sys.platform == "darwin":
-        for prefix in ("/opt/homebrew", "/usr/local"):
-            installed = Path(prefix) / "opt/openssl@3/bin/openssl"
-            if installed.is_file():
-                return str(installed)
-    if not binary and os.name == "nt" and (git := shutil.which("git")):
-        bundled = Path(git).resolve().parent.parent / "usr/bin/openssl.exe"
-        if bundled.is_file():
-            binary = str(bundled)
-    if not binary:
-        not_run("OpenSSL 3 is required for the isolated Ed25519 fixture identity.")
-    return binary
-
-
-class SigningIdentity:
-    def __init__(self, directory, *, existing=False):
-        self.directory = directory
-        self.tool = openssl()
-        self.key = directory / "fixture.pem"
-        if not existing:
-            directory.mkdir()
-            output_of(run([self.tool, "genpkey", "-algorithm", "ED25519", "-out", self.key]), "Generate fixture key")
-        der = subprocess.check_output([self.tool, "pkey", "-in", self.key, "-pubout", "-outform", "DER"])
-        expect_equal(der[:-32], PUBLIC_KEY_PREFIX, "Fixture signing key type")
-        self.public_key = der[-32:].hex()
-
-    def sign(self, message):
-        path = self.directory / "message"
-        path.write_bytes(message)
-        signature = subprocess.check_output([self.tool, "pkeyutl", "-sign", "-rawin", "-inkey", self.key, "-in", path])
-        expect_equal(len(signature), SIGNATURE_SIZE, "Ed25519 signature length")
-        return signature
 
 
 @dataclass(frozen=True)
@@ -153,7 +111,7 @@ class Archive:
                 0 < logical <= CHUNK
                 and 0 < index_size <= 64 * CHUNK
                 and start + logical < index
-                and index + index_size + SIGNATURE_SIZE == total,
+                and index + index_size == total,
                 "Invalid fixture archive layout",
             )
             manifest = stream.read(logical)
@@ -196,19 +154,16 @@ class Archive:
             for entry, payload in zip(group["entries"], ranges, strict=True):
                 expect_equal(payload.sha256(), entry["sha256"], f"{target.name} indexed payload {entry['path']}")
 
-    def write(self, dest, signer, *, major=5, magic=MAGIC, index_bytes=None, bad_signature=False):
+    def write(self, dest, *, major=5, magic=MAGIC, index_bytes=None):
         index = encode({"targets": self.groups}) if index_bytes is None else index_bytes
         payload_size = sum(
             part.size if isinstance(part, ByteRange) else len(part) for group in self.payloads for part in group
         )
         offset = HEADER.size + len(self.manifest) + payload_size
-        total = offset + len(index) + SIGNATURE_SIZE
+        total = offset + len(index)
         header = HEADER.pack(
             magic, major, 0, HEADER.size, HEADER.size, len(self.manifest), offset, len(index), total, self.kind
         )
-        signature = signer.sign(b"UMFMOD5:" + digest(header + self.manifest + index).encode("ascii"))
-        if bad_signature:
-            signature = bytes([signature[0] ^ 1]) + signature[1:]
         with dest.open("xb") as output:
             output.write(header)
             output.write(self.manifest)
@@ -219,39 +174,3 @@ class Archive:
                     else:
                         output.write(part)
             output.write(index)
-            output.write(signature)
-
-
-def verify_signature(source, key, work):
-    with source.open("rb") as stream:
-        header = stream.read(HEADER.size)
-        _, _, _, _, _, manifest_size, offset, index_size, _, _ = HEADER.unpack(header)
-        manifest = stream.read(manifest_size)
-        stream.seek(offset)
-        index = stream.read(index_size)
-        signature = stream.read(SIGNATURE_SIZE)
-    work.mkdir()
-    key_file, message, signature_file = (work / name for name in ("key.der", "message", "signature"))
-    key_file.write_bytes(PUBLIC_KEY_PREFIX + bytes.fromhex(key))
-    message.write_bytes(b"UMFMOD5:" + digest(header + manifest + index).encode("ascii"))
-    signature_file.write_bytes(signature)
-    output_of(
-        run(
-            [
-                openssl(),
-                "pkeyutl",
-                "-verify",
-                "-rawin",
-                "-pubin",
-                "-keyform",
-                "DER",
-                "-inkey",
-                key_file,
-                "-in",
-                message,
-                "-sigfile",
-                signature_file,
-            ]
-        ),
-        "Verify the publisher signature independently",
-    )

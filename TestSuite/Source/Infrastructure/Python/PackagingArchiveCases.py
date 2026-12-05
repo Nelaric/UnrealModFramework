@@ -12,11 +12,11 @@ from .BuildEvidence import sha256
 from .PackageCases import candidates
 from .Packaged import execute_game
 from .PackagingInputs import game_executable, packaged_fixture, stage_dir, staged_release
-from .PackagingV5 import CHUNK, HEADER, PUBLISHED_TARGETS, Archive, SigningIdentity, digest, encode, profile
-from .TestContext import TestContext, expect_equal, not_run, output_of, read_json, require, run
+from .PackagingV5 import CHUNK, HEADER, PUBLISHED_TARGETS, Archive, digest, encode, profile
+from .TestContext import TestContext, expect_equal, not_run, read_json, require
 
 PROBE = "Nelaric.TestSuite.Packaged.ReliabilityTests.Game.Packages."
-HEADER_ERROR = ("InvalidArchive", "Expected a complete signed UMFMOD v5 archive")
+HEADER_ERROR = ("InvalidArchive", "Expected a complete UMFMOD v5 archive")
 INDEX_ERROR = ("InvalidArchive", "Invalid target payload index")
 PROFILE_ERROR = ("InvalidArchive", "Missing or invalid cook profile")
 ORDER_ERROR = ("InvalidArchive", "Target payloads are duplicated or out of order")
@@ -62,7 +62,6 @@ ERRORS = {
     "InvalidPayloadDigest": ("IntegrityFailure", "Invalid payload for"),
     "InvalidNonHostPayload": ("IntegrityFailure", "Invalid payload for"),
     "InvalidHostContainer": ("InvalidContainer", "A Pak is invalid, encrypted, or uses a patch mount"),
-    "WrongPublisherSignature": ("Untrusted", "publisher signature on this package is invalid"),
     "UntrustedArchive": ("Untrusted", "package digest was not approved"),
     "CorruptedCache": ("CacheFailure", "existing mod cache differs"),
     "CacheExtractionFailure": ("CacheFailure", "mod cache root could not be prepared"),
@@ -83,7 +82,6 @@ def prepare_archive_game(context):
     original = stage_dir(context, "Pak")
     destination = context.run_dir / "ArchiveGame"
     shutil.copytree(original, destination, symlinks=True)
-    signer = SigningIdentity(context.run_dir / "ArchiveSigning")
     sidecar = staged_release(destination)
     release = read_json(sidecar)
     archive = Archive.read(source)
@@ -92,14 +90,7 @@ def prepare_archive_game(context):
         release,
         "The positive control matches the unmodified published Game",
     )
-    release["buildPublicKey"] = signer.public_key
-    sidecar.write_bytes(encode(release))
-    if context.platform == "Mac" and sidecar.parent.name == "Resources":
-        app = sidecar.parents[2]
-        output_of(run(["codesign", "--force", "--sign", "-", app]), "Sign the private archive-test app copy")
-    for group in archive.groups:
-        profile(group, release={"buildPublicKey": signer.public_key})
-    archive.write(destination / "Control.mod", signer)
+    archive.write(destination / "Control.mod")
     expect_equal((destination / executable.relative_to(original)).is_file(), True, "Private test executable")
 
 
@@ -127,7 +118,7 @@ def replace_native(archive, host, case):
     archive.groups[host]["entries"][index].update(size=payload.size, sha256=payload.sha256())
 
 
-def create_mutation(case, source, dest, signer, host, missing):
+def create_mutation(case, source, dest, host, missing):
     if case == "TruncatedArchive":
         with source.open("rb") as stream:
             dest.write_bytes(stream.read(HEADER.size - 1))
@@ -222,13 +213,11 @@ def create_mutation(case, source, dest, signer, host, missing):
         payload = b"TestSuite invalid Pak fixture"
         archive.payloads[host][index] = payload
         group["entries"][index].update(size=len(payload), sha256=digest(payload))
-    elif case == "WrongPublisherSignature":
-        options["bad_signature"] = True
     else:
         require(
             case in {"OversizedManifest", "OversizedIndex", "OutOfBoundsOffset"}, f"Unknown archive mutation {case}"
         )
-    archive.write(dest, signer, **options)
+    archive.write(dest, **options)
     if case in {"OversizedManifest", "OversizedIndex", "OutOfBoundsOffset"}:
         with dest.open("r+b") as stream:
             fields = list(HEADER.unpack(stream.read(HEADER.size)))
@@ -257,7 +246,6 @@ def expect_archive_case(script, *, case=None, missing=()):
     stage = context.run_dir / "ArchiveGame"
     exe = stage / (stage / "Executable.txt").read_text(encoding="utf-8")
     control = stage / "Control.mod"
-    signer = SigningIdentity(context.run_dir / "ArchiveSigning", existing=True)
     archive = Archive.read(control)
     selected = target_index(context, archive)
     targets = PUBLISHED_TARGETS[archive.kind]
@@ -266,7 +254,7 @@ def expect_archive_case(script, *, case=None, missing=()):
     if name in {"UntrustedArchive", "CorruptedCache", "CacheExtractionFailure"}:
         variant = control
     else:
-        create_mutation(name, control, variant, signer, selected, missing)
+        create_mutation(name, control, variant, selected, missing)
     _, env = candidates(work, {"ModA": variant})
     if name == "MissingTargets" and target.name not in missing:
         record = work / "cache-root.txt"
