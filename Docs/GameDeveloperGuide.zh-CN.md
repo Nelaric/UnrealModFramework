@@ -65,6 +65,10 @@ API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
 World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到 `OnModWorldReady`。`ReflectNativeMod` 可在游戏线程通过 V2 缓冲区协议访问指定 Mod 自有对象的反射。 [Native API 参考](API/README.zh-CN.md#native-sdk)
 
+### 发布蓝图行为父类
+
+MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModInstance` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**。它继承的覆写作用于兼容的现有游戏角色。游戏更新时保持已发布类型和成员的身份稳定，向包授予其行为使用的通道与 API 权限。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+
 ## 构建宿主
 
 在每个使用 C++ 导出标记的模块中，把下面一行加到对应 `.Build.cs` 构造函数的末尾。

@@ -741,22 +741,12 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 			{
 				return UMF_ExtensionInvalid;
 			}
-			const FSoftClassPath& BasePath =
-			    Definition.BlueprintClass.IsNull() ? Definition.NativeSourceClass : Definition.BlueprintClass;
 			Callback->SourceTypeId = FName(TypeId);
-			const auto ChildPath =
-			    State->APIRegistry->FindBlueprintWorldType(Callback->SourceTypeId, Callback->SourceTypeSignature);
-			if (ChildPath.IsNull() || BasePath.IsNull() || ChildPath == BasePath)
+			if (!State->RestrictInheritedSource(Definition, Callback->SourceTypeId, Callback->SourceTypeSignature,
+			                                    Handler))
 			{
 				return UMF_ExtensionSignature;
 			}
-			Handler.MatchesSource = [Child = TSoftClassPtr<UObject>(ChildPath),
-			                         Base = TSoftClassPtr<UObject>(BasePath)](const UObject& Source)
-			{
-				const UClass* ChildClass = Child.Get();
-				const UClass* BaseClass = Base.Get();
-				return ChildClass && BaseClass && ChildClass->IsChildOf(BaseClass) && Source.IsA(ChildClass);
-			};
 		}
 		if (!Callback->SourceTypeId.IsNone() && !State->Callers.Contains(Callback->OwnerKey))
 		{

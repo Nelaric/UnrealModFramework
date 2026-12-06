@@ -4,6 +4,7 @@
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/ValueLayout.h"
+#include "ModSDKTool/src/Generation/BlueprintBehaviorWriter.h"
 #include "ModSDKTool/src/Generation/CppLiteral.h"
 #include "ModSDKTool/src/Generation/GeneratedFile.h"
 #include "ModSDKTool/src/Generation/ReferenceWriter.h"
@@ -65,6 +66,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	using namespace Mod::BuildTool;
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const std::string Module = RuntimeModuleName;
+	const bool bHasBlueprintBehaviors = Request.Contract.value("blueprintBehaviorVersion", 0) == 1;
 	std::string APIMacro = Module + "_API";
 	std::transform(APIMacro.begin(), APIMacro.end(), APIMacro.begin(),
 	               [](unsigned char Character) { return static_cast<char>(std::toupper(Character)); });
@@ -347,6 +349,10 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	const fs::path ModuleRoot = Directory / "Source" / Module;
 	GeneratedFile::WriteSource(ModuleRoot / "Public" / (Plugin + "API.h"), Header.str());
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Plugin + "API.cpp"), Source.str());
+	if (bHasBlueprintBehaviors)
+	{
+		WriteBlueprintBehaviors(Request.Contract, Plugin, APIMacro, ModuleRoot);
+	}
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Module + "Module.cpp"),
 	                           "// Copyright (c) 2026 Nelaric Contributors\n#include \"Modules/ModuleManager.h\"\n\n"
 	                           "IMPLEMENT_MODULE(FDefaultModuleImpl, " +
@@ -461,6 +467,15 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			    "{\n\tToken = {};\n\treturn -1;\n}\n"
 			    "void UModExtensionLibrary::UnregisterModExtension(UModInstance*, const FModExtensionToken&) {}\n";
 			const auto& ExtensionLibrary = Declarations.at("ModExtensionLibrary").get_ref<const std::string&>();
+			if (bHasBlueprintBehaviors)
+			{
+				ModuleSource +=
+				    "int32 UModExtensionLibrary::RegisterModBehavior(UModInstance&, FName, const TCHAR*, FName, "
+				    "EModExtensionStage, FName) { return -1; }\n"
+				    "bool UModExtensionLibrary::GetModBehaviorSource(UModInstance&, FName, const TCHAR*, "
+				    "FModPayloadObject& OutSource) { OutSource = {}; return false; }\n"
+				    "int32 UModExtensionLibrary::NextModHook(UModInstance*) { return -1; }\n";
+			}
 			if (ExtensionLibrary.find("ProvideModService(") != std::string::npos)
 			{
 				ModuleSource +=

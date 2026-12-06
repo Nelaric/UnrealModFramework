@@ -61,6 +61,12 @@ C++ automatic Hooks open all three stages by default and can grant input modific
 
 Extensions accept supported scalars, reflected value projections and World object projections. Value projections expose declared fields. Object views are read-only and expire when the callback returns. Use the SDK's compatible payload and operation combination.
 
+### Blueprint behavior classes
+
+MDT projects the published game types into Blueprintable descendants of `UModInstance` in `GameExport`. The author SDK and matching host build publish the same UE reflection paths and inherited overrides. The packager discovers concrete Mod Blueprint assets through lifecycle class discovery. World preparation creates one instance of each packaged class for the Mod and registers its implemented overrides against the package's declared channels, current signatures and grants.
+
+Behavior Blueprints own their fields and receive synchronous, parameterless override events. The typed **Get … Source** nodes issue callback-borrowed bindings to the current game object and its published APIs. A behavior parent projected from a game Blueprint restricts inherited overrides to source objects of that Blueprint class. **Next Mod Hook** continues an authorized On wrapper with the existing input. The World dispatcher's continuation, ordering and teardown rules apply. The existing manual binding path also supports the declared payload and operation combinations.
+
 ## Resolve content, services and World Patches
 
 - **Content.** The game defines slots, logical IDs, accepted asset types and allowed actions. A Mod may provide, replace or disable an entry. A valid explicit winner takes precedence. Otherwise the highest priority wins and the base game is the fallback. Tied top Mod candidates fail resolution. A winning disable suppresses the entry. Resolve at the gameplay decision point and observe UE asset ownership when loading it.

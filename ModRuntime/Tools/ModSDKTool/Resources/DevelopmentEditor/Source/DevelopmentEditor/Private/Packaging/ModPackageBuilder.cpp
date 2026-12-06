@@ -22,6 +22,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "UObject/Class.h"
 
 #define LOCTEXT_NAMESPACE "ModPackageBuilder"
 
@@ -256,7 +257,7 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 	return ValidateExtensionContracts(*Extensions);
 }
 
-bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& MigratedPackages,
+bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& MigratedPackages, bool bHasExtensions,
                              TArray<TSharedPtr<FJsonValue>>& Classes)
 {
 	const UClass* Base = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModInstance"));
@@ -292,6 +293,18 @@ bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& Mi
 		FString Path = FPackageName::ExportTextPathToObjectPath(GeneratedClass);
 		if (Derived.Contains(FTopLevelAssetPath(Path)))
 		{
+			FString NativeParent;
+			if (!bHasExtensions && Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
+			{
+				NativeParent = FPackageName::ExportTextPathToObjectPath(NativeParent);
+				const UClass* Parent = FindObject<UClass>(nullptr, *NativeParent);
+				if (Parent && Parent->HasMetaData(TEXT("ModBehavior")))
+				{
+					UE_LOG(LogModPackaging, Error, TEXT("Select an extension manifest for Mod behavior Blueprint %s."),
+					       *Path);
+					return false;
+				}
+			}
 			if (const FString* Migrated = MigratedPackages.Find(Asset.PackageName))
 			{
 				Path = *Migrated + Path.Mid(Asset.PackageName.ToString().Len());
@@ -487,9 +500,9 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	TArray<TSharedPtr<FJsonValue>> LifecycleClasses;
 	const FString SourceRoot = Request.bPackageProject ? TEXT("/Game") : TEXT("/") + Request.PluginName;
-	if (!CollectLifecycleClasses(SourceRoot, ProjectStage.MigratedPackages, LifecycleClasses))
+	if (!CollectLifecycleClasses(SourceRoot, ProjectStage.MigratedPackages, Extensions.IsValid(), LifecycleClasses))
 	{
-		return Fail(TEXT("Could not collect up to 64 global Mod lifecycle Blueprints."));
+		return Fail(TEXT("Could not collect up to 64 Mod lifecycle and behavior Blueprints."));
 	}
 	const FString Source = Request.bPackageProject ? FPaths::ProjectDir() : Plugin->GetBaseDir();
 	const auto Logical = MakeShared<FJsonObject>();

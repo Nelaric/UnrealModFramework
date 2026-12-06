@@ -8,6 +8,10 @@ The published reference is generated from the public headers on `main`. Use the 
 
 To read the reference for a particular revision, check out that revision, put Doxygen 1.18.0 on `PATH`, then run `python Scripts/run_doxygen.py` from the repository root. Open `.tools/api-docs/html/index.html`. [API development and publishing](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.md#api-documentation)
 
+## Blueprint behavior SDK
+
+`<GameSDK>ModBehaviors.h` declares the reflected Mod parents in `GameExport`. Concrete Blueprints override their published `Hook_Pre*`, `Hook_On*`, `Hook_Post*` and `Event_*` events. Override events have zero parameters. The generated typed source getters return a success flag and a World API view that expires at callback return. Call **Next Mod Hook** once during an authorized On override. It returns zero on success or the host continuation error. The regular Blueprint extension library remains available for explicit payload and operation selection. [Mod author guide](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+
 ## Native SDK
 
 The SDK uses `UObject.h` and `ModInstance.h` for its native type and lifecycle interfaces. `ModReflection.h` describes the Mod's own fields and callable methods. `ModArchive.h` exposes the save and restore functions. The generated game behavior headers and `GameNativeSDK.h` contain the published game operations and Event adapters.

@@ -8,6 +8,10 @@
 
 查阅特定版本时，先切换到该修订，将 Doxygen 1.18.0 加入 `PATH`，在仓库根目录运行 `python Scripts/run_doxygen.py`，再打开 `.tools/api-docs/html/index.html`。 [API 开发与发布](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.zh-CN.md#api-%E6%96%87%E6%A1%A3)
 
+## 蓝图行为 SDK
+
+`<GameSDK>ModBehaviors.h` 声明 `GameExport` 中具有 UE 反射的 Mod 父类。具体蓝图可覆写已公开的 `Hook_Pre*`、`Hook_On*`、`Hook_Post*` 和 `Event_*` 事件。覆写事件无参数。生成的带类型源对象节点返回成功标志及在回调返回时失效的 World API 视图。已授权的 On 覆写须调用一次 **Next Mod Hook**，成功时返回零，失败时返回宿主 continuation 错误。现有蓝图扩展库继续支持显式选择载荷和操作。 [Mod 作者指南](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+
 ## Native SDK
 
 Native SDK 的原生类型和生命周期接口位于 `UObject.h` 和 `ModInstance.h`。`ModReflection.h` 描述 Mod 自有字段和可调用方法。`ModArchive.h` 提供保存和恢复函数。生成的游戏行为头文件和 `GameNativeSDK.h` 包含公开的游戏操作及 Event 适配器。

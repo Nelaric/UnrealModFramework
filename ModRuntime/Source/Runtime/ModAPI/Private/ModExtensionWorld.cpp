@@ -11,6 +11,7 @@
 #include "ModLoader.h"
 #include "ModNativeExtension.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/SoftObjectPtr.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModExtensionWorld, Log, All);
 
@@ -174,6 +175,26 @@ const FDefinition* FModExtensionWorld::FindDefinition(FName Id) const
 		return &(*Channel)->GetDefinition();
 	}
 	return CompatibleHooks.Find(Id);
+}
+
+bool FModExtensionWorld::RestrictInheritedSource(const FDefinition& Definition, FName TypeId, FString& OutSignature,
+                                                 FHandler& Handler) const
+{
+	const auto ChildPath = APIRegistry ? APIRegistry->FindBlueprintWorldType(TypeId, OutSignature) : FSoftClassPath{};
+	const FSoftClassPath& BasePath =
+	    Definition.BlueprintClass.IsNull() ? Definition.NativeSourceClass : Definition.BlueprintClass;
+	if (ChildPath.IsNull() || BasePath.IsNull() || ChildPath == BasePath)
+	{
+		return false;
+	}
+	Handler.MatchesSource =
+	    [Child = TSoftClassPtr<UObject>(ChildPath), Base = TSoftClassPtr<UObject>(BasePath)](const UObject& Source)
+	{
+		const UClass* ChildClass = Child.Get();
+		const UClass* BaseClass = Base.Get();
+		return ChildClass && BaseClass && ChildClass->IsChildOf(BaseClass) && Source.IsA(ChildClass);
+	};
+	return true;
 }
 
 TSharedPtr<FChannel> FModExtensionWorld::FindChannel(FName Id) const

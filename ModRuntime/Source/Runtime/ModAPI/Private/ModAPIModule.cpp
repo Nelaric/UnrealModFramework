@@ -121,6 +121,26 @@ public:
 			     {
 				     Extensions->Withdraw(Mod, Id);
 			     }
+		     },
+		     [](UModInstance& Mod, FName Id, const TCHAR* Signature, FName Function, EModExtensionStage Stage,
+		        FName SourceType)
+		     {
+			     auto* Extensions = FindExtensions(Mod);
+			     return static_cast<int32>(
+			         Extensions && Stage <= EModExtensionStage::On
+			             ? Extensions->RegisterBlueprintBehavior(Mod, Id, Signature, Function,
+			                                                     static_cast<Mod::Extension::EStage>(Stage), SourceType)
+			             : EError::NotReady);
+		     },
+		     [](UModInstance& Mod, FName TypeId, const TCHAR* Signature, FModPayloadObject& OutSource)
+		     {
+			     auto* Extensions = FindExtensions(Mod);
+			     return Extensions && Extensions->GetBlueprintBehaviorSource(Mod, TypeId, Signature, OutSource);
+		     },
+		     [](UModInstance& Mod)
+		     {
+			     auto* Extensions = FindExtensions(Mod);
+			     return static_cast<int32>(Extensions ? Extensions->ContinueBlueprintBehavior(Mod) : EError::NotReady);
 		     }});
 		UModInstance::SetHostAPIBridge(
 		    [](UModInstance& Mod, FName TypeId, const TCHAR* Signature, uint64& Context, uint64& Object)

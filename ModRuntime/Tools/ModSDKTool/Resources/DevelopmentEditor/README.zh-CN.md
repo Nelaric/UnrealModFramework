@@ -16,6 +16,21 @@
 2. 保存至少一个资产或地图。使用发行 SDK 或发行方基础内容开放的游戏类型及资产。Mod 提供的资产须位于其独立包根下。
 3. 使用扩展时，创建 JSON 清单，引用游戏 SDK 发布的 ID、类型和权限。蓝图生命周期回调应在选中的内容中创建继承 **Mod Instance** 的具体蓝图类。打包器在准备 Mod 时收集合格的类。
 
+## 创建 Mod 行为蓝图
+
+1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到选定打包的内容目录。
+2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中调用 **Get BP_ThirdPersonCharacter Source**，检查它的成功输出，再把源对象视图接到 `SwitchCharacterGender` 等公开 API 节点的 **Target**。蓝图变量属于当前 World 的 Mod 行为实例。
+3. 把 Hook 或 Event ID 加入蓝图包的扩展清单，并在打包时选择该清单。如果 SDK 将继承的 Init Hook 标识为 `hook/ue.example.examplecharacter/init`，清单写法如下。
+
+   ```json
+   {
+     "schemaVersion": 2,
+     "contracts": [{ "id": "hook/ue.example.examplecharacter/init" }]
+   }
+   ```
+
+宿主在准备 World 时创建行为实例，并注册实际实现的覆写。源对象视图在同步事件返回时失效。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
+
 ## 声明并绑定扩展
 
 使用蓝图订阅、依赖、服务、内容槽或补丁时，打包时选择相应的清单。新声明使用 `schemaVersion` 2，编辑器接受 1 和 2。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。原生注册入口直接向宿主提交 Hook 和 Event 的签名。

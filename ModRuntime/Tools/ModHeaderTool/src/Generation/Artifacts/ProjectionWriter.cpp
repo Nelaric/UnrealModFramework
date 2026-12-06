@@ -185,6 +185,7 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 		                        {"resource", LifecycleExport::LifecyclePath},
 		                        {"resourceHash", Hash::HashBytes(Projection.LifecycleExport)}};
 		Projection.Contract["modLifecycle"] = Projection.Lifecycle;
+		Projection.Contract["blueprintBehaviorVersion"] = 1;
 	}
 	if (!Model.Extensions.empty())
 	{

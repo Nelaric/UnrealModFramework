@@ -65,6 +65,10 @@ Native SDK lifecycle instances receive `OnModWorldReady` after the World plan an
 
 The API reference lists available integration entry points and signatures. [API reference](API/README.md)
 
+### Publish Blueprint behavior parents
+
+MDT generates reflected `UModInstance` descendants in `GameExport` from the same explicit export contract used by Native SDK generation. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter`, for example, appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker. Its inherited overrides run on compatible existing game characters. Keep the published type and member identities stable when updating the game, and grant the package the channel and API permissions its behavior uses. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+
 ## Build the host
 
 Add this line at the end of the `.Build.cs` constructor for each module that declares C++ exports.

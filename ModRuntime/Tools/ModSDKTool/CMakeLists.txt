@@ -75,6 +75,9 @@ add_executable(ModSDKTool
     src/Generation/NativeSDKWriter.h
     src/Generation/ReferenceWriter.cpp
     src/Generation/ReferenceWriter.h
+    src/Generation/BehaviorStages.h
+    src/Generation/BlueprintBehaviorWriter.cpp
+    src/Generation/BlueprintBehaviorWriter.h
     src/Generation/SDKPluginGenerator.cpp
     src/Generation/SDKPluginGenerator.h
     src/Generation/TypedMethodWriter.cpp

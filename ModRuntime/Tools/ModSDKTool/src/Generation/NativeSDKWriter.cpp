@@ -5,6 +5,7 @@
 #include "Common/Files/Path.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Editor/DevelopmentEditorResources.h"
+#include "ModSDKTool/src/Generation/BehaviorStages.h"
 #include "ModSDKTool/src/Generation/CppLiteral.h"
 #include "ModSDKTool/src/Generation/GeneratedFile.h"
 #include "ModSDKTool/src/Generation/TypedMethodWriter.h"
@@ -45,25 +46,6 @@ std::string ExtensionIdentifier(const std::string& Id)
 	return Result;
 }
 
-std::vector<std::pair<std::string, std::string>> Stages(const Json& Channel)
-{
-	const auto Member = JsonDocument::Text(Channel, "nativeMember");
-	PortableNames::Identifier(Member);
-	if (Channel.at("kind") == "Event")
-	{
-		return {{"Event_" + Member, "UMF_ExtensionEvent"}};
-	}
-	std::vector<std::pair<std::string, std::string>> Result;
-	for (const std::string Prefix : {"Pre", "On", "Post"})
-	{
-		if (Channel.value(PortableNames::Fold(Prefix), false))
-		{
-			Result.emplace_back("Hook_" + Prefix + Member, "UMF_Extension" + Prefix);
-		}
-	}
-	return Result;
-}
-
 void WriteChannel(std::ostream& Out, const std::string& Owner, const Json& Channel)
 {
 	const auto Symbol = ExtensionIdentifier(JsonDocument::Text(Channel, "id"));
@@ -77,7 +59,7 @@ void WriteChannel(std::ostream& Out, const std::string& Owner, const Json& Chann
 	       "std::same_as<FExtensionOptions>; })\n\t\t{\n"
 	    << "\t\t\treturn T::ConfigureExtension(Id, Stage);\n\t\t}\n"
 	    << "\t\treturn {Stage == UMF_ExtensionOn ? UMF_ExtensionWrap : UMF_ExtensionObserve, 0, {}, {}};\n\t}\n";
-	for (const auto& [Method, Stage] : Stages(Channel))
+	for (const auto& [Method, Stage] : BehaviorStages(Channel))
 	{
 		Out << "\n\ttemplate <class C> static auto Owner_" << Method << "(void (C::*)())\n"
 		    << "\t    -> std::bool_constant<!std::is_same_v<C, " << Owner << ">>;\n"
@@ -89,11 +71,11 @@ void WriteChannel(std::ostream& Out, const std::string& Owner, const Json& Chann
 		    << "\t\treturn false;\n\t}\n";
 	}
 	Out << "\n\ttemplate <class T> static void Register(FWorld& World, const T& Object)\n\t{\n";
-	for (const auto& [Method, Stage] : Stages(Channel))
+	for (const auto& [Method, Stage] : BehaviorStages(Channel))
 	{
 		Out << "\t\tif constexpr (Overrides_" << Method << "<T>())\n\t\t{\n"
-		    << "\t\t\tRegisterOverride<T, " << Owner << ", &" << Owner << "::" << Method << ", TChannel, " << Stage
-		    << ">(World, Object);\n\t\t}\n";
+		    << "\t\t\tRegisterOverride<T, " << Owner << ", &" << Owner << "::" << Method << ", TChannel, UMF_Extension"
+		    << Stage << ">(World, Object);\n\t\t}\n";
 	}
 	Out << "\t}\n};\n\n";
 }
@@ -346,7 +328,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		for (const auto* Channel : Behavior.Channels)
 		{
 			const auto Symbol = ExtensionIdentifier(JsonDocument::Text(*Channel, "id"));
-			for (const auto& [Method, Stage] : Stages(*Channel))
+			for (const auto& [Method, Stage] : BehaviorStages(*Channel))
 			{
 				if (!Methods.insert(Method).second)
 				{
@@ -354,7 +336,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 				}
 				Header << "\tusing F" << Method << "Value = " << Symbol << "_Value;\n"
 				       << "\tvirtual void " << Method << "() {}\n";
-				if (Stage == "UMF_ExtensionEvent")
+				if (Stage == "Event")
 				{
 					Header << "\ttemplate <auto Method, class T> static Mod::Native::FDelegateHandle Bind_" << Method
 					       << "(T& Receiver);\n";

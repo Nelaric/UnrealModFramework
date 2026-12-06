@@ -62,6 +62,29 @@ bool UModExtensionLibrary::AcquireModService(UModInstance* Owner, FName Id, FNam
 	return true;
 }
 
+int32 UModExtensionLibrary::RegisterModBehavior(UModInstance& Owner, FName Id, const TCHAR* Signature, FName Function,
+                                                EModExtensionStage Stage, FName SourceType)
+{
+	return IsInGameThread() && IsValid(&Owner) && ExtensionBridge.RegisterBehavior
+	           ? ExtensionBridge.RegisterBehavior(Owner, Id, Signature, Function, Stage, SourceType)
+	           : -1;
+}
+
+bool UModExtensionLibrary::GetModBehaviorSource(UModInstance& Owner, FName TypeId, const TCHAR* Signature,
+                                                FModPayloadObject& OutSource)
+{
+	OutSource = {};
+	return IsInGameThread() && IsValid(&Owner) && ExtensionBridge.BehaviorSource &&
+	       ExtensionBridge.BehaviorSource(Owner, TypeId, Signature, OutSource);
+}
+
+int32 UModExtensionLibrary::NextModHook(UModInstance* Owner)
+{
+	return IsInGameThread() && IsValid(Owner) && ExtensionBridge.ContinueBehavior
+	           ? ExtensionBridge.ContinueBehavior(*Owner)
+	           : -1;
+}
+
 void UModExtensionLibrary::SetBridge(FBridge Bridge)
 {
 	check(IsInGameThread());

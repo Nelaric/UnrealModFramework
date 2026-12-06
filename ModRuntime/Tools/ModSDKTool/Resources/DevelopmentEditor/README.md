@@ -16,6 +16,21 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
 2. Save at least one asset or map. Use game types and assets available in the release SDK or the publisher's base content. Keep the Mod's assets within its package root.
 3. For extensions, create a JSON manifest and use the game SDK's published IDs, types and permissions. For Blueprint lifecycle callbacks, create a concrete Blueprint derived from **Mod Instance** in the selected content. The packager collects eligible classes when preparing the Mod.
 
+## Create a Mod behavior Blueprint
+
+1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the content selected for packaging.
+2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, use **Get BP_ThirdPersonCharacter Source** and check its success output. Connect the source to the **Target** of an exported API node such as `SwitchCharacterGender`. Blueprint variables belong to the Mod behavior instance for that World.
+3. Add the Hook or Event ID to the Blueprint package's extension manifest and select that manifest when packaging. For example, if the SDK identifies the inherited Init Hook as `hook/ue.example.examplecharacter/init`, the declaration is:
+
+   ```json
+   {
+     "schemaVersion": 2,
+     "contracts": [{ "id": "hook/ue.example.examplecharacter/init" }]
+   }
+   ```
+
+The host creates the behavior instance during World preparation and registers its implemented overrides. The source view expires when the synchronous event returns. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
+
 ## Declare and bind extensions
 
 Select a manifest when packaging Blueprint subscriptions, dependencies, services, content slots or patches. Use `schemaVersion` 2 for new declarations. The editor accepts versions 1 and 2. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The native registration entry supplies the Hook and Event signatures directly to the host.
