@@ -39,7 +39,7 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	struct FMod
 	{
 		TSharedPtr<const Mod::Loader::FMountedPackage> Package;
-		TArray<TStrongObjectPtr<UModInstance>> Instances;
+		TArray<TStrongObjectPtr<UObject>> Instances;
 		int32 RegisteredInstances = 0;
 		TSharedPtr<Mod::Extension::FNativeExtension> Native;
 		TStrongObjectPtr<UModInstance> NativeOwner;
@@ -114,7 +114,7 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	bool IsPatchApplied(int32 Index, uint64 AnchorGeneration) const;
 	void FlushRemovedAnchors();
 	bool HasGrant(const FString& ModId, FName Permission) const;
-	bool Owns(const UModInstance& Instance) const;
+	bool Owns(const UObject& Instance) const;
 	bool Admit(const Mod::Extension::FDefinition& Definition) const;
 
 	TWeakObjectPtr<UWorld> World;

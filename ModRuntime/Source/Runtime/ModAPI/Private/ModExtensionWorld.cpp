@@ -6,6 +6,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "ModAPIHostSubsystem.h"
+#include "ModBehavior.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "ModInstance.h"
 #include "ModLoader.h"
@@ -29,9 +30,10 @@ bool FModExtensionWorld::HasGrant(const FString& ModId, FName Permission) const
 	return Permission.IsNone() || (Grants && Grants->Contains(Permission));
 }
 
-bool FModExtensionWorld::Owns(const UModInstance& Instance) const
+bool FModExtensionWorld::Owns(const UObject& Instance) const
 {
-	return Instance.GetWorld() == World.Get() && Instances.Contains(FObjectKey(&Instance));
+	const UWorld* Current = World.Get();
+	return Current && Instance.GetWorld() == Current && Instances.Contains(FObjectKey(&Instance));
 }
 
 bool FModExtensionWorld::Admit(const FDefinition& Definition) const
@@ -341,11 +343,16 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		Classes.Reserve(Mod.Package->LifecycleClasses.Num());
 		for (const FString& Path : Mod.Package->LifecycleClasses)
 		{
-			UClass* Class = LoadClass<UModInstance>(nullptr, *Path);
+			UClass* Class = LoadClass<UObject>(nullptr, *Path);
+			if (Class && !Class->IsChildOf(UModInstance::StaticClass()) &&
+			    !Class->IsChildOf(UModBehavior::StaticClass()))
+			{
+				Class = nullptr;
+			}
 			if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
 			    !Class->GetPathName().Equals(Path, ESearchCase::IgnoreCase) || Phase != EState::Preparing)
 			{
-				Error = Mod.Package->ModId + TEXT(": invalid lifecycle class ") + Path;
+				Error = Mod.Package->ModId + TEXT(": invalid Mod object class ") + Path;
 				return false;
 			}
 			Classes.Emplace(Class);
@@ -359,13 +366,17 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			{
 				continue;
 			}
-			UModInstance* Instance = NewObject<UModInstance>(Game, Class.Get());
+			UObject* Outer = Class->IsChildOf(UModBehavior::StaticClass()) ? static_cast<UObject*>(Current) : Game;
+			UObject* Instance = NewObject<UObject>(Outer, Class.Get());
 			if (!IsValid(Instance) || Phase != EState::Preparing)
 			{
-				Error = Mod.Package->ModId + TEXT(": lifecycle instance could not be prepared.");
+				Error = Mod.Package->ModId + TEXT(": Mod object could not be prepared.");
 				return false;
 			}
-			UModInstance::SetExtensionWorld(*Instance, *Current, Mod.Package->ModId);
+			if (auto* Lifecycle = Cast<UModInstance>(Instance))
+			{
+				UModInstance::SetExtensionWorld(*Lifecycle, *Current, Mod.Package->ModId);
+			}
 			Instances.Add(FObjectKey(Instance), Index);
 			Mod.Instances.Emplace(Instance);
 		}
@@ -387,7 +398,14 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		for (const auto& Instance : Mod.Instances)
 		{
 			++Mod.RegisteredInstances;
-			Instance->RegisterExtensions();
+			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
+			{
+				Lifecycle->RegisterExtensions();
+			}
+			else
+			{
+				CastChecked<UModBehavior>(Instance.Get())->RegisterBehavior();
+			}
 			if (!RegistrationError.IsEmpty())
 			{
 				Error = RegistrationError;
@@ -429,7 +447,10 @@ bool FModExtensionWorld::Prepare(FString& Error)
 	{
 		for (const auto& Instance : Mod.Instances)
 		{
-			Instance->BindExtensions();
+			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
+			{
+				Lifecycle->BindExtensions();
+			}
 			if (Phase != EState::Preparing)
 			{
 				Error = TEXT("World closed during extension binding.");
@@ -731,11 +752,14 @@ void FModExtensionWorld::Drain()
 		for (int32 Entry = Mod.Instances.Num() - 1; Entry >= 0; --Entry)
 		{
 			const auto& Instance = Mod.Instances[Entry];
-			if (Instance)
+			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
 			{
-				TGuardValue<TOptional<FObjectKey>> Owner(CleanupOwner,
-				                                         TOptional<FObjectKey>(FObjectKey(Instance.Get())));
-				Instance->ReleaseExtensions(Entry < Mod.RegisteredInstances);
+				TGuardValue<TOptional<FObjectKey>> Owner(CleanupOwner, TOptional<FObjectKey>(FObjectKey(Lifecycle)));
+				Lifecycle->ReleaseExtensions(Entry < Mod.RegisteredInstances);
+			}
+			else if (auto* Behavior = Cast<UModBehavior>(Instance.Get()))
+			{
+				Behavior->ReleaseBehavior();
 			}
 			if (APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry && Instance)
 			{

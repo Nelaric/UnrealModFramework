@@ -13,7 +13,7 @@ namespace Mod::API
 {
 namespace
 {
-UModExtensionSubsystem* FindExtensions(const UModInstance& Mod)
+UModExtensionSubsystem* FindExtensions(const UObject& Mod)
 {
 	auto* World = Mod.GetWorld();
 	return World ? World->GetSubsystem<UModExtensionSubsystem>() : nullptr;
@@ -122,7 +122,7 @@ public:
 				     Extensions->Withdraw(Mod, Id);
 			     }
 		     },
-		     [](UModInstance& Mod, FName Id, const TCHAR* Signature, FName Function, EModExtensionStage Stage,
+		     [](UObject& Mod, FName Id, const TCHAR* Signature, FName Function, EModExtensionStage Stage,
 		        FName SourceType)
 		     {
 			     auto* Extensions = FindExtensions(Mod);
@@ -132,12 +132,12 @@ public:
 			                                                     static_cast<Mod::Extension::EStage>(Stage), SourceType)
 			             : EError::NotReady);
 		     },
-		     [](UModInstance& Mod, FName TypeId, const TCHAR* Signature, FModPayloadObject& OutSource)
+		     [](UObject& Mod, FName TypeId, const TCHAR* Signature, FModPayloadObject& OutSource)
 		     {
 			     auto* Extensions = FindExtensions(Mod);
 			     return Extensions && Extensions->GetBlueprintBehaviorSource(Mod, TypeId, Signature, OutSource);
 		     },
-		     [](UModInstance& Mod)
+		     [](UObject& Mod)
 		     {
 			     auto* Extensions = FindExtensions(Mod);
 			     return static_cast<int32>(Extensions ? Extensions->ContinueBlueprintBehavior(Mod) : EError::NotReady);

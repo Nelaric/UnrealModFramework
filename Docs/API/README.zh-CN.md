@@ -10,7 +10,7 @@
 
 ## 蓝图行为 SDK
 
-`<GameSDK>ModBehaviors.h` 声明 `GameExport` 中具有 UE 反射的 Mod 父类。具体蓝图可覆写已公开的 `Hook_Pre*`、`Hook_On*`、`Hook_Post*` 和 `Event_*` 事件。覆写事件无参数。生成的带类型源对象节点返回成功标志及在回调返回时失效的 World API 视图。已授权的 On 覆写须调用一次 **Next Mod Hook**，成功时返回零，失败时返回宿主 continuation 错误。现有蓝图扩展库继续支持显式选择载荷和操作。 [Mod 作者指南](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+`<GameSDK>ModBehaviors.h` 声明 `GameExport` 中具有 UE 反射的 `UModBehavior` 子类。每个已发布的 `Hook_Pre*`、`Hook_On*`、`Hook_Post*` 及 `Event_*` 回调都有无参蓝图原生事件 `ExecuteX()` 和 C++ 虚函数 `X()`，默认实现转发给 `X()`。生成的源对象节点返回经授权的 World API 视图，回调返回即失效。已授权的 On 覆写须调用一次 **Next Mod Hook**，成功时返回零，失败时返回宿主 continuation 错误。需要显式选择载荷和操作时，使用蓝图扩展库。 [Mod 作者指南](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## Native SDK
 

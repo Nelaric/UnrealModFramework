@@ -1,6 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "BlueprintBehaviorWriter.h"
 
+#include "Common/Files/File.h"
+#include "Common/Files/Path.h"
+
 #include "ModSDKTool/src/Generation/BehaviorStages.h"
 #include "ModSDKTool/src/Generation/CppLiteral.h"
 #include "ModSDKTool/src/Generation/GeneratedFile.h"
@@ -25,16 +28,18 @@ struct FBehavior
 	std::vector<const Json*> Channels;
 };
 
-std::string ClassName(const std::string& NativeName)
+std::string ClassName(const std::string& NativeName, const FBehavior& Behavior, bool bStandalone)
 {
 	PortableNames::Identifier(NativeName);
-	return "UModBehavior_" + NativeName;
+	return bStandalone ? "U" + Behavior.PublicHeader.substr(0, Behavior.PublicHeader.size() - 2) + "ModBehavior"
+	                   : "UModBehavior_" + NativeName;
 }
 } // namespace
 
 void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, const std::string& APIMacro,
                              const std::filesystem::path& Module)
 {
+	const bool bStandalone = Contract.value("blueprintBehaviorVersion", 0) == 2;
 	std::map<std::string, FBehavior> Classes;
 	for (const auto& Type : Contract.at("types"))
 	{
@@ -55,7 +60,13 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 	{
 		if (Channel.contains("nativeClass"))
 		{
-			Classes[JsonDocument::Text(Channel, "nativeClass")].Channels.push_back(&Channel);
+			const auto NativeName = JsonDocument::Text(Channel, "nativeClass");
+			auto& Behavior = Classes[NativeName];
+			if (Behavior.PublicHeader.empty())
+			{
+				Behavior.PublicHeader = BehaviorHeaderName(NativeName, false);
+			}
+			Behavior.Channels.push_back(&Channel);
 		}
 	}
 	if (Classes.empty())
@@ -65,10 +76,14 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 
 	const auto File = Plugin + "ModBehaviors";
 	constexpr auto License = "// Copyright (c) 2026 Nelaric Contributors\n";
-	std::ostringstream Header, Source;
+	std::ostringstream Header, Source, Implementations, Redirects;
+	const std::string RootClass = bStandalone ? "UModBehavior" : "UModInstance";
+	const std::string RegisterMethod = bStandalone ? "RegisterBehavior" : "OnModRegister";
+	const auto ScriptPrefix = "/Script/" + Mod::BuildTool::Path::PathToUtf8(Module.filename()) + ".";
+	Redirects << "[CoreRedirects]\n";
 	Header << License << "/** @file " << File << ".h */\n#pragma once\n\n"
-	       << "#include \"ModInstance.h\"\n#include \"" << Plugin << "API.h\"\n#include \"" << File
-	       << ".generated.h\"\n\n";
+	       << (bStandalone ? "#include \"ModBehavior.h\"\n" : "#include \"ModInstance.h\"\n") << "#include \"" << Plugin
+	       << "API.h\"\n#include \"" << File << ".generated.h\"\n\n";
 	Source << License << "#include \"" << File << ".h\"\n\n#include \"ModExtensionLibrary.h\"\n";
 	std::map<std::string, bool> Visited;
 	std::set<std::string> Names;
@@ -90,23 +105,30 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			Self(Self, Behavior.Base);
 		}
-		const auto Name = ClassName(NativeName);
+		const auto Name = ClassName(NativeName, Behavior, bStandalone);
 		if (!Names.insert(PortableNames::Fold(Name)).second)
 		{
 			throw std::runtime_error("Colliding Blueprint behavior class: " + Name);
 		}
-		const auto PublicHeader =
-		    Behavior.PublicHeader.empty() ? BehaviorHeaderName(NativeName, false) : Behavior.PublicHeader;
+		const auto& PublicHeader = Behavior.PublicHeader;
 		if (!PublicHeaders.insert(PortableNames::Fold(PublicHeader)).second)
 		{
 			throw std::runtime_error("Colliding Blueprint behavior header: " + PublicHeader);
 		}
 		GeneratedFile::WriteSource(Module / "Public" / PublicHeader,
 		                           std::string(License) + "#pragma once\n\n#include \"" + File + ".h\"\n");
+		const auto OldPath = ScriptPrefix + "ModBehavior_" + NativeName;
+		const auto NewPath = ScriptPrefix + Name.substr(1);
+		if (bStandalone)
+		{
+			Redirects << "+ClassRedirects=(OldName=\"" << OldPath << "\",NewName=\"" << NewPath << "\")\n";
+		}
+		const auto DisplayName = bStandalone ? PublicHeader.substr(0, PublicHeader.size() - 2) : NativeName;
 		Header << CppLiteral::LineDoc << " Mod-owned behavior for the public " << NativeName << " projection.\n"
 		       << "UCLASS(Abstract, BlueprintType, Blueprintable, MinimalAPI, meta = (ModBehavior, DisplayName = "
-		       << CppLiteral::Literal(NativeName + " Mod Behavior") << "))\n"
-		       << "class " << Name << " : public " << (bRoot ? "UModInstance" : ClassName(Behavior.Base))
+		       << CppLiteral::Literal(DisplayName + " Mod Behavior") << "))\n"
+		       << "class " << Name << " : public "
+		       << (bRoot ? RootClass : ClassName(Behavior.Base, Classes.at(Behavior.Base), bStandalone))
 		       << "\n{\n\tGENERATED_BODY()\n";
 		if (!Behavior.ViewSignature.empty())
 		{
@@ -130,23 +152,43 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		       << (bRoot ? "NAME_None" : "FName(TEXT(" + CppLiteral::Literal(Behavior.TypeId) + "))") << ";\n\t}\n";
 		if (!Behavior.Channels.empty())
 		{
-			Header << "\tvirtual " << APIMacro << " void OnModRegister() override;\n";
-			Source << "\nvoid " << Name << "::OnModRegister()\n{\n\tSuper::OnModRegister();\n";
+			Header << "\tvirtual " << APIMacro << " void " << RegisterMethod << "() override;\n";
+			if (bStandalone)
+			{
+				Header << "\npublic:\n";
+			}
+			Source << "\nvoid " << Name << "::" << RegisterMethod << "()\n{\n\tSuper::" << RegisterMethod << "();\n";
 			for (const Json* Channel : Behavior.Channels)
 			{
 				const auto Id = CppLiteral::Literal(JsonDocument::Text(*Channel, "id"));
 				const auto Signature = CppLiteral::Literal(JsonDocument::Text(*Channel, "signatureHash"));
 				for (const auto& [Method, Stage] : BehaviorStages(*Channel))
 				{
+					const auto Dispatch = bStandalone ? "Execute" + Method : Method;
 					Header << "\n\t" << CppLiteral::LineDoc << " Receives the published " << Stage << " callback.\n"
-					       << "\tUFUNCTION(BlueprintImplementableEvent, Category = \"Mod|"
-					       << (Stage == "Event" ? "Event" : "Hook")
-					       << "\", meta = (DisplayName = " << CppLiteral::Literal(Method) << "))\n\tvoid " << Method
-					       << "();\n";
+					       << "\tUFUNCTION("
+					       << (bStandalone ? "BlueprintNativeEvent, BlueprintCallable" : "BlueprintImplementableEvent")
+					       << ", Category = \"Mod|" << (Stage == "Event" ? "Event" : "Hook")
+					       << "\", meta = (DisplayName = " << CppLiteral::Literal(Method) << "))\n\t";
+					if (bStandalone)
+					{
+						Header << APIMacro << " void " << Dispatch << "();\n"
+						       << "\tvirtual " << APIMacro << " void " << Dispatch << "_Implementation();\n"
+						       << "\tvirtual " << APIMacro << " void " << Method << "();\n";
+						Implementations << "\nvoid " << Name << "::" << Dispatch << "_Implementation()\n{\n\t" << Method
+						                << "();\n}\n"
+						                << "\nvoid " << Name << "::" << Method << "()\n{\n}\n";
+						Redirects << "+FunctionRedirects=(OldName=\"" << OldPath << "." << Method << "\",NewName=\""
+						          << NewPath << "." << Dispatch << "\")\n";
+					}
+					else
+					{
+						Header << "void " << Method << "();\n";
+					}
 					Source << "\tif (GetClass()->IsFunctionImplementedInScript(FName(TEXT("
-					       << CppLiteral::Literal(Method) << "))))\n\t{\n"
+					       << CppLiteral::Literal(Dispatch) << "))))\n\t{\n"
 					       << "\t\tUModExtensionLibrary::RegisterModBehavior(*this, FName(TEXT(" << Id << ")), TEXT("
-					       << Signature << "), FName(TEXT(" << CppLiteral::Literal(Method)
+					       << Signature << "), FName(TEXT(" << CppLiteral::Literal(Dispatch)
 					       << ")), EModExtensionStage::" << Stage << ", GetModBehaviorSourceType());\n\t}\n";
 				}
 			}
@@ -160,6 +202,11 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		Write(Write, NativeName);
 	}
 	GeneratedFile::WriteSource(Module / "Public" / (File + ".h"), Header.str());
-	GeneratedFile::WriteSource(Module / "Private" / (File + ".cpp"), Source.str());
+	GeneratedFile::WriteSource(Module / "Private" / (File + ".cpp"), Source.str() + Implementations.str());
+	if (bStandalone)
+	{
+		Mod::BuildTool::File::WriteFileAtomically(
+		    Module.parent_path().parent_path() / "Config" / ("Default" + Plugin + ".ini"), Redirects.str());
+	}
 }
 } // namespace Mod::SDKTool

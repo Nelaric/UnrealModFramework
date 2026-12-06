@@ -137,15 +137,15 @@ public:
 	 * @return Zero on success or the host continuation error.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Behavior", meta = (DefaultToSelf = "Owner"))
-	static MODLOADER_API int32 NextModHook(UModInstance* Owner);
+	static MODLOADER_API int32 NextModHook(UObject* Owner);
 
 public:
 	/// Registers an override against its published behavior contract.
-	static MODLOADER_API int32 RegisterModBehavior(UModInstance& Owner, FName Id, const TCHAR* Signature,
-	                                               FName Function, EModExtensionStage Stage, FName SourceType);
+	static MODLOADER_API int32 RegisterModBehavior(UObject& Owner, FName Id, const TCHAR* Signature, FName Function,
+	                                               EModExtensionStage Stage, FName SourceType);
 
 	/// Borrows the current callback's source through a published World interface.
-	static MODLOADER_API bool GetModBehaviorSource(UModInstance& Owner, FName TypeId, const TCHAR* Signature,
+	static MODLOADER_API bool GetModBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,
 	                                               FModPayloadObject& OutSource);
 
 	struct FBridge
@@ -155,9 +155,9 @@ public:
 		void (*Unregister)(UModInstance&, const FModExtensionToken&);
 		int32 (*Provide)(UModInstance&, FName, FName, const FString&, const FString&, FName, UObject*);
 		void (*Withdraw)(UModInstance&, FName);
-		int32 (*RegisterBehavior)(UModInstance&, FName, const TCHAR*, FName, EModExtensionStage, FName);
-		bool (*BehaviorSource)(UModInstance&, FName, const TCHAR*, FModPayloadObject&);
-		int32 (*ContinueBehavior)(UModInstance&);
+		int32 (*RegisterBehavior)(UObject&, FName, const TCHAR*, FName, EModExtensionStage, FName);
+		bool (*BehaviorSource)(UObject&, FName, const TCHAR*, FModPayloadObject&);
+		int32 (*ContinueBehavior)(UObject&);
 	};
 	static MODLOADER_API void SetBridge(FBridge Bridge);
 };

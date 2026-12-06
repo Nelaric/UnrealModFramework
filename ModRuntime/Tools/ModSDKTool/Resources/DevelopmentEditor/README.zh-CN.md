@@ -18,7 +18,7 @@
 
 ## 创建 Mod 行为蓝图
 
-SDK 在 `Source/GameExport/Public` 下发布对应的 UE 行为头文件。`BP_ThirdPersonCharacter.h` 提供 UE 反射父类 `UModBehavior_BP_ThirdPersonCharacter`。UE 模块声明 `GameExport` 依赖后，即可沿用标准公开头文件搜索路径引用它。如果在 UE C++ 中继承这个反射父类，还需声明 `ModLoader` 依赖来链接继承的 `UModInstance` 方法。
+SDK 在 `Source/GameExport/Public` 下发布 UE 行为头。`BP_ThirdPersonCharacter.h` 提供 `UBP_ThirdPersonCharacterModBehavior`，其行为基类为 `UModBehavior`。继承这个 UE 反射父类的 C++ 模块声明 `GameExport` 和 `ModLoader` 依赖。以 `Hook_PostInit` 为例，调用走 `ExecuteHook_PostInit()`。蓝图覆写事件 **Hook_PostInit**，C++ 子类声明 `virtual void Hook_PostInit() override;`。默认的 `ExecuteHook_PostInit_Implementation()` 会调用这个虚函数。
 
 1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到选定打包的内容目录。
 2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中调用 **Get BP_ThirdPersonCharacter Source**，检查它的成功输出，再把源对象视图接到 `SwitchCharacterGender` 等公开 API 节点的 **Target**。蓝图变量属于当前 World 的 Mod 行为实例。

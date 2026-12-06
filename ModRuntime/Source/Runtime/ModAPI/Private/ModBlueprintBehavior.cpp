@@ -5,7 +5,6 @@
 #include "ModAPINative.h"
 #include "ModExtensionLibrary.h"
 #include "ModExtensionWorld.h"
-#include "ModInstance.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 
@@ -13,7 +12,7 @@ namespace Mod::Extension
 {
 struct FBlueprintBehaviorFrame
 {
-	FBlueprintBehaviorFrame(UModInstance& InOwner, UObject& InSource, TFunction<API::EError()> InNext)
+	FBlueprintBehaviorFrame(UObject& InOwner, UObject& InSource, TFunction<API::EError()> InNext)
 	    : Owner(&InOwner), Source(&InSource), Next(MoveTemp(InNext))
 	{
 	}
@@ -26,7 +25,7 @@ struct FBlueprintBehaviorFrame
 		}
 	}
 
-	TWeakObjectPtr<UModInstance> Owner;
+	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<UObject> Source;
 	TFunction<API::EError()> Next;
 	TSharedRef<const uint8> Lifetime = MakeShared<uint8>(0);
@@ -40,7 +39,7 @@ using Mod::API::FNativeAccess;
 
 namespace
 {
-UFunction* FindBehaviorOverride(const UModInstance& Owner, FName Function)
+UFunction* FindBehaviorOverride(const UObject& Owner, FName Function)
 {
 	UFunction* Found = Owner.FindFunction(Function);
 	return Found && Found->NumParms == 0 && Found->ParmsSize == 0 &&
@@ -50,7 +49,7 @@ UFunction* FindBehaviorOverride(const UModInstance& Owner, FName Function)
 }
 } // namespace
 
-EError UModExtensionSubsystem::RegisterBlueprintBehavior(UModInstance& Owner, FName Id, const TCHAR* Signature,
+EError UModExtensionSubsystem::RegisterBlueprintBehavior(UObject& Owner, FName Id, const TCHAR* Signature,
                                                          FName Function, EStage Stage, FName SourceType)
 {
 	if (!IsInGameThread())
@@ -61,12 +60,13 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UModInstance& Owner, FN
 	{
 		return EError::NotReady;
 	}
+	const FString& ModId = State->Mods[State->Instances.FindChecked(FObjectKey(&Owner))].Package->ModId;
 	const auto Fail = [&](EError Error)
 	{
 		if (State->RegistrationError.IsEmpty())
 		{
 			State->RegistrationError =
-			    FString::Printf(TEXT("%s: invalid Blueprint behavior override %s for %s (%d)."), *Owner.GetModId(),
+			    FString::Printf(TEXT("%s: invalid Blueprint behavior override %s for %s (%d)."), *ModId,
 			                    *Function.ToString(), *Id.ToString(), static_cast<int32>(Error));
 		}
 		return Error;
@@ -98,12 +98,11 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UModInstance& Owner, FN
 		return Fail(EError::SignatureMismatch);
 	}
 
-	const auto Invoke = [WeakState = TWeakPtr<FModExtensionWorld>(State),
-	                     Receiver = TWeakObjectPtr<UModInstance>(&Owner),
+	const auto Invoke = [WeakState = TWeakPtr<FModExtensionWorld>(State), Receiver = TWeakObjectPtr<UObject>(&Owner),
 	                     Function](UObject& Source, TFunction<EError()> Next)
 	{
 		const auto World = WeakState.Pin();
-		UModInstance* Instance = Receiver.Get();
+		UObject* Instance = Receiver.Get();
 		if (!World || !Instance || !IsValid(&Source))
 		{
 			return EError::BindingExpired;
@@ -153,7 +152,7 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UModInstance& Owner, FN
 			};
 		}
 		Handler.SetSourceCalls(MoveTemp(Calls));
-		return Register(Owner, Id, {}, MoveTemp(Handler)).GetError();
+		return RegisterOwned(Owner, Id, {}, MoveTemp(Handler)).GetError();
 	};
 	switch (Definition->Scalar)
 	{
@@ -175,11 +174,11 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UModInstance& Owner, FN
 	return Fail(EError::SignatureMismatch);
 }
 
-bool UModExtensionSubsystem::GetBlueprintBehaviorSource(UModInstance& Owner, FName TypeId, const TCHAR* Signature,
+bool UModExtensionSubsystem::GetBlueprintBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,
                                                         FModPayloadObject& OutSource)
 {
 	auto* Frame = IsInGameThread() && State ? State->BlueprintBehavior : nullptr;
-	if (!Frame || Frame->Owner.Get() != &Owner || !Signature)
+	if (!Frame || Frame->Owner.Get() != &Owner || !Signature || !State->Owns(Owner))
 	{
 		return false;
 	}
@@ -194,7 +193,8 @@ bool UModExtensionSubsystem::GetBlueprintBehaviorSource(UModInstance& Owner, FNa
 	auto* Caller = State->Callers.Find(OwnerKey);
 	if (!Caller)
 	{
-		auto Created = Registry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Owner.GetModId()));
+		const FString& ModId = State->Mods[State->Instances.FindChecked(OwnerKey)].Package->ModId;
+		auto Created = Registry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(ModId));
 		if (!Created.IsSuccess())
 		{
 			return false;
@@ -231,7 +231,7 @@ bool UModExtensionSubsystem::GetBlueprintBehaviorSource(UModInstance& Owner, FNa
 	return true;
 }
 
-EError UModExtensionSubsystem::ContinueBlueprintBehavior(UModInstance& Owner)
+EError UModExtensionSubsystem::ContinueBlueprintBehavior(UObject& Owner)
 {
 	auto* Frame = IsInGameThread() && State ? State->BlueprintBehavior : nullptr;
 	if (!Frame || Frame->Owner.Get() != &Owner || !Frame->Next)

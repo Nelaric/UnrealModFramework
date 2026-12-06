@@ -67,7 +67,9 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	using namespace Mod::BuildTool;
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const std::string Module = RuntimeModuleName;
-	const bool bHasBlueprintBehaviors = Request.Contract.value("blueprintBehaviorVersion", 0) == 1;
+	const int BehaviorVersion = Request.Contract.value("blueprintBehaviorVersion", 0);
+	const bool bHasBlueprintBehaviors = BehaviorVersion >= 1;
+	const bool bStandaloneBehaviors = BehaviorVersion == 2;
 	std::string APIMacro = Module + "_API";
 	std::transform(APIMacro.begin(), APIMacro.end(), APIMacro.begin(),
 	               [](unsigned char Character) { return static_cast<char>(std::toupper(Character)); });
@@ -385,12 +387,14 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		const std::string Export = Mod::BuildTool::File::ReadFile(
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Artifact, "sourcePath")));
 		const Json Projection = Json::parse(Export);
-		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport", {1, 2});
+		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport", {1, 2, 3});
 		const Json& Declarations = Projection.at("declarations");
 		const auto& Lifecycle = Request.Contract.at("modLifecycle");
-		const bool bHasExtensions = Lifecycle.value("schemaVersion", 0) == 2;
+		const bool bHasExtensions = Lifecycle.value("schemaVersion", 0) >= 2;
 		if (Projection.at("schemaVersion") != Lifecycle.at("schemaVersion") || !Declarations.is_object() ||
-		    Declarations.size() != (bHasExtensions ? 3 : 2))
+		    Declarations.size() != (bStandaloneBehaviors ? 4
+		                            : bHasExtensions     ? 3
+		                                                 : 2))
 		{
 			throw std::runtime_error("The Mod lifecycle export does not match its SDK contract.");
 		}
@@ -402,6 +406,10 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		if (bHasExtensions)
 		{
 			LifecycleIncludes.emplace("ModExtensionLibrary", "#include \"Kismet/BlueprintFunctionLibrary.h\"\n");
+		}
+		if (bStandaloneBehaviors)
+		{
+			LifecycleIncludes.emplace("ModBehavior", "#include \"UObject/Object.h\"\n");
 		}
 		for (const auto& [Name, Includes] : LifecycleIncludes)
 		{
@@ -431,6 +439,13 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		std::string ModuleSource = "// Copyright (c) 2026 Nelaric Contributors\n#include \"ModInstance.h\"\n"
 		                           "#include \"Modules/ModuleManager.h\"\n\n"
 		                           "IMPLEMENT_MODULE(FDefaultModuleImpl, ModLoader);\n";
+		if (bStandaloneBehaviors)
+		{
+			ModuleSource += "\n#include \"ModBehavior.h\"\n#include \"Engine/World.h\"\n"
+			                "UWorld* UModBehavior::GetWorld() const\n{\n"
+			                "\treturn bReleased ? nullptr : Cast<UWorld>(GetOuter());\n}\n"
+			                "void UModBehavior::ReleaseBehavior()\n{\n\tbReleased = true;\n}\n";
+		}
 		const auto& Instance = Declarations.at("ModInstance").get_ref<const std::string&>();
 		if (Instance.find("GetWorld() const override;") != std::string::npos)
 		{
@@ -470,12 +485,13 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			const auto& ExtensionLibrary = Declarations.at("ModExtensionLibrary").get_ref<const std::string&>();
 			if (bHasBlueprintBehaviors)
 			{
+				const std::string Owner = bStandaloneBehaviors ? "UObject" : "UModInstance";
 				ModuleSource +=
-				    "int32 UModExtensionLibrary::RegisterModBehavior(UModInstance&, FName, const TCHAR*, FName, "
-				    "EModExtensionStage, FName) { return -1; }\n"
-				    "bool UModExtensionLibrary::GetModBehaviorSource(UModInstance&, FName, const TCHAR*, "
-				    "FModPayloadObject& OutSource) { OutSource = {}; return false; }\n"
-				    "int32 UModExtensionLibrary::NextModHook(UModInstance*) { return -1; }\n";
+				    "int32 UModExtensionLibrary::RegisterModBehavior(" + Owner +
+				    "&, FName, const TCHAR*, FName, EModExtensionStage, FName) { return -1; }\n" +
+				    "bool UModExtensionLibrary::GetModBehaviorSource(" + Owner +
+				    "&, FName, const TCHAR*, FModPayloadObject& OutSource) { OutSource = {}; return false; }\n" +
+				    "int32 UModExtensionLibrary::NextModHook(" + Owner + "*) { return -1; }\n";
 			}
 			if (ExtensionLibrary.find("ProvideModService(") != std::string::npos)
 			{

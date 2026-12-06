@@ -67,7 +67,7 @@ World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到
 
 ### 发布蓝图行为父类
 
-MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModInstance` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**。它继承的覆写作用于兼容的现有游戏角色。游戏更新时保持已发布类型和成员的身份稳定，向包授予其行为使用的通道与 API 权限。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。SDK 的版本化反射投影为旧生成名提供重定向。受影响的蓝图需在匹配的新 SDK 中打开并重新 Cook，再打包发布。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## 构建宿主
 

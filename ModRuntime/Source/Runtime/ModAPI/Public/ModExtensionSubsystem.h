@@ -301,15 +301,14 @@ public:
 	                  Mod::Extension::EOperation Operation, Mod::Extension::FOrder Order, float CancelValue);
 
 	/// Registers a Blueprint behavior override during World preparation.
-	Mod::API::EError RegisterBlueprintBehavior(UModInstance& Owner, FName Id, const TCHAR* Signature, FName Function,
+	Mod::API::EError RegisterBlueprintBehavior(UObject& Owner, FName Id, const TCHAR* Signature, FName Function,
 	                                           Mod::Extension::EStage Stage, FName SourceType);
 
 	/// Returns the active behavior callback's opaque source view.
-	bool GetBlueprintBehaviorSource(UModInstance& Owner, FName TypeId, const TCHAR* Signature,
-	                                FModPayloadObject& OutSource);
+	bool GetBlueprintBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature, FModPayloadObject& OutSource);
 
 	/// Invokes the active synchronous Blueprint Wrap continuation.
-	Mod::API::EError ContinueBlueprintBehavior(UModInstance& Owner);
+	Mod::API::EError ContinueBlueprintBehavior(UObject& Owner);
 
 protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
@@ -321,6 +320,8 @@ private:
 	void OnWorldTearDown(UWorld* World);
 	void OnWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void OnLevelRemoved(ULevel* Level, UWorld* World);
+	TModResult<Mod::Extension::FSubscription> RegisterOwned(UObject& Owner, FName Id, const FString& Signature,
+	                                                        Mod::Extension::FHandler Handler);
 	bool GetCallerGrants(const UModInstance& Owner, TSet<FName>& Grants) const;
 	TSharedPtr<FModExtensionWorld> State;
 	FDelegateHandle TearDownHandle;

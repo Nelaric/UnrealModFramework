@@ -67,29 +67,30 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		}
 		PortableNames::PortablePath(JsonDocument::Text(Contract, "errorHeader"));
 	}
+	int LifecycleVersion = 0;
 	if (Contract.contains("modLifecycle"))
 	{
 		const Json& Lifecycle = Contract.at("modLifecycle");
-		if (!Lifecycle.is_object() ||
-		    (Lifecycle.value("schemaVersion", 0) != 1 && Lifecycle.value("schemaVersion", 0) != 2) ||
-		    JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
+		LifecycleVersion = Lifecycle.is_object() ? Lifecycle.value("schemaVersion", 0) : 0;
+		if (LifecycleVersion < 1 || LifecycleVersion > 3 || JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
 		    JsonDocument::Text(Lifecycle, "resource") != "Contract/ModLifecycle.json")
 		{
 			throw std::runtime_error("Unsupported global Mod lifecycle projection.");
 		}
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Lifecycle, "resourceHash"), "modLifecycle.resourceHash");
 	}
-	if (Contract.contains("blueprintBehaviorVersion") &&
-	    (Contract.value("blueprintBehaviorVersion", 0) != 1 || !Contract.contains("modLifecycle") ||
-	     Contract.at("modLifecycle").value("schemaVersion", 0) != 2))
+	if (Contract.contains("blueprintBehaviorVersion") || LifecycleVersion == 3)
 	{
-		throw std::runtime_error("Blueprint behaviors require behavior projection v1 and lifecycle projection v2.");
+		const int BehaviorVersion = Contract.value("blueprintBehaviorVersion", 0);
+		if (!((BehaviorVersion == 1 && LifecycleVersion == 2) || (BehaviorVersion == 2 && LifecycleVersion == 3)))
+		{
+			throw std::runtime_error("The Blueprint behavior projection does not match the lifecycle projection.");
+		}
 	}
 	if (Contract.contains("extensions"))
 	{
 		const auto& Extensions = Contract.at("extensions");
-		if (!Extensions.is_array() || Extensions.size() > 1024 || !Contract.contains("modLifecycle") ||
-		    Contract.at("modLifecycle").value("schemaVersion", 0) != 2)
+		if (!Extensions.is_array() || Extensions.size() > 1024 || LifecycleVersion < 2)
 		{
 			throw std::runtime_error("SDK extension declarations require lifecycle projection v2.");
 		}
@@ -197,7 +198,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		}
 		if (Type.contains("serviceSignature"))
 		{
-			if (!Contract.contains("modLifecycle") || Contract.at("modLifecycle").value("schemaVersion", 0) != 2)
+			if (LifecycleVersion < 2)
 			{
 				throw std::runtime_error("A World service view requires lifecycle projection v2.");
 			}
@@ -343,8 +344,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 				{
 					if (!TypeIds.contains(JsonDocument::Text(Parameter, "typeId")) ||
 					    !Parameter.at("const").is_boolean() || !Contract.contains("connectionDescriptor") ||
-					    !Contract.contains("modLifecycle") ||
-					    Contract.at("modLifecycle").value("schemaVersion", 0) != 2)
+					    LifecycleVersion < 2)
 					{
 						throw std::runtime_error("Object reference parameters require a public view and lifecycle: " +
 						                         Id);
