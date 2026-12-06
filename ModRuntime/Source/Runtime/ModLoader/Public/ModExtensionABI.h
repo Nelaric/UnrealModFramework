@@ -202,7 +202,7 @@ extern "C"
 		uint32_t AfterCount;
 	} UMF_ExtensionRegistrationV2;
 
-	/// A V2 subscription restricted to a Blueprint receiver of an inherited Hook or Event.
+	/// A V2 subscription scoped to a Blueprint receiver.
 	typedef struct UMF_ExtensionSourceRegistrationV2
 	{
 		/// Sets StructSize to sizeof(UMF_ExtensionSourceRegistrationV2).
