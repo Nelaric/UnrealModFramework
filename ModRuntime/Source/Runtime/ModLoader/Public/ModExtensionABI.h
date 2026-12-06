@@ -202,6 +202,15 @@ extern "C"
 		uint32_t AfterCount;
 	} UMF_ExtensionRegistrationV2;
 
+	/// A V2 subscription restricted to a Blueprint receiver of an inherited Hook or Event.
+	typedef struct UMF_ExtensionSourceRegistrationV2
+	{
+		/// Sets StructSize to sizeof(UMF_ExtensionSourceRegistrationV2).
+		UMF_ExtensionRegistrationV2 Registration;
+		/// Published World type ID of the Blueprint receiver.
+		const char* SourceTypeId;
+	} UMF_ExtensionSourceRegistrationV2;
+
 	/// A borrowed UTF-8 string with an explicit byte count.
 	typedef struct UMF_NativeString
 	{

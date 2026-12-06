@@ -12,6 +12,7 @@
 #include "ModHeaderTool/src/Generation/Artifacts/SDKViewWriter.h"
 #include "ModHeaderTool/src/Generation/GenerationInput.h"
 #include "ModHeaderTool/src/Hash/Hash.h"
+#include "ModHeaderTool/src/Metadata/MetadataName.h"
 
 #include <algorithm>
 #include <cctype>
@@ -20,6 +21,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace Mod::HeaderTool
 {
@@ -62,35 +64,57 @@ std::string NativeClassName(std::string_view Source)
 
 std::map<std::string, std::string> NativeClassNames(const GenerationModel& Model)
 {
-	std::set<std::string> Owners;
+	std::map<std::string, std::string> Names;
+	std::set<std::string> BlueprintOwners;
 	for (const auto& [Name, Type] : Model.Types)
 	{
-		Owners.insert(Name);
+		if (Type.BlueprintClass.empty())
+		{
+			Names.emplace(Name, NativeClassName(Name));
+			continue;
+		}
+		const auto Begin = Type.BlueprintClass.find_last_of("/.") + 1;
+		auto AssetName = NativeIdentifier(Type.BlueprintClass.substr(Begin, Type.BlueprintClass.size() - Begin - 2));
+		if (!std::isalpha(static_cast<unsigned char>(AssetName.front())) ||
+		    !MetadataName::IsCompatibleFunctionName(AssetName))
+		{
+			AssetName = "BP_" + AssetName;
+		}
+		Names.emplace(Name, std::move(AssetName));
+		BlueprintOwners.insert(Name);
 	}
 	for (const auto& [Id, Extension] : Model.Extensions)
 	{
 		if (!Extension.Owner.empty())
 		{
-			Owners.insert(Extension.Owner);
+			Names.try_emplace(Extension.Owner, NativeClassName(Extension.Owner));
 		}
 	}
 	std::map<std::string, unsigned> Counts;
-	for (const auto& Owner : Owners)
+	std::set<std::string> NativeHeaders;
+	for (const auto& [Owner, Name] : Names)
 	{
-		++Counts[Folded(NativeClassName(Owner))];
-	}
-	const std::set<std::string> Reserved{"uobject",        "uuobject",    "umodinstance",  "ugamenativesdk",
-	                                     "umodreflection", "umodarchive", "umodnativesdk", "umodextensionabi"};
-	std::map<std::string, std::string> Names;
-	for (const auto& Owner : Owners)
-	{
-		auto Name = NativeClassName(Owner);
-		const auto Key = Folded(Name);
-		if (Counts.at(Key) > 1 || Reserved.contains(Key))
+		++Counts[Folded(Name)];
+		if (!BlueprintOwners.contains(Owner))
 		{
+			NativeHeaders.insert(Folded(Name.substr(1)));
+		}
+	}
+	const std::set<std::string> Reserved{
+	    "uobject",       "uuobject",      "umodinstance",     "ugamenativesdk",  "umodreflection",
+	    "umodarchive",   "umodnativesdk", "umodextensionabi", "modinstance",     "gamenativesdk",
+	    "modreflection", "modarchive",    "modnativesdk",     "modextensionabi", "fgameplayer",
+	    "fstring",       "fstringview",   "uclass",           "ustruct",         "ufunction",
+	    "fproperty",     "staticclass",   "getclass",         "getworld",        "serialize"};
+	for (auto& [Owner, Name] : Names)
+	{
+		const auto Key = Folded(Name);
+		if (Counts.at(Key) > 1 || Reserved.contains(Key) || Name.size() > 80 ||
+		    (BlueprintOwners.contains(Owner) && NativeHeaders.contains(Key)))
+		{
+			Name.resize(std::min<std::size_t>(Name.size(), 71));
 			Name += "_" + Hash::HashBytes(Owner).substr(0, 8);
 		}
-		Names.emplace(Owner, std::move(Name));
 	}
 	return Names;
 }
@@ -114,6 +138,7 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	{
 		auto SDK = Json::parse(Batch.Files.at(ContractPath));
 		const auto NativeNames = NativeClassNames(Model);
+		std::map<std::string, std::string> NativeClassesByPath;
 		if (!Projection.Lifecycle.is_null())
 		{
 			SDK["nativeAuthoringVersion"] = 2;
@@ -138,21 +163,84 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 					}
 					Public["nativeClass"] = NativeNames.at(Extension.Owner);
 					Public["nativeMember"] = std::move(Member);
+					if (!Extension.ReflectedOwnerPath.empty())
+					{
+						NativeClassesByPath.emplace(Folded(Extension.ReflectedOwnerPath),
+						                            NativeNames.at(Extension.Owner));
+					}
 				}
 			}
 		}
+		std::vector<std::pair<Json*, const ResolvedType*>> BlueprintTypes;
 		for (auto& Type : SDK.at("types"))
 		{
 			for (const auto& Description : Projection.Contract.at("types"))
 			{
 				if (!Projection.Lifecycle.is_null() && Description.at("typeId") == Type.at("id"))
 				{
-					Type["nativeClass"] = NativeNames.at(Description.at("cppName").get_ref<const std::string&>());
+					const auto& SourceName = Description.at("cppName").get_ref<const std::string&>();
+					const auto& Source = Model.Types.at(SourceName);
+					const auto& NativeName = NativeNames.at(SourceName);
+					Type["nativeClass"] = NativeName;
+					if (!Source.BlueprintClass.empty())
+					{
+						NativeClassesByPath.emplace(Folded(Source.BlueprintClass), NativeName);
+						BlueprintTypes.emplace_back(&Type, &Source);
+					}
+					else if (!Source.ReflectedPath.empty() && Source.Identity.Scope == "World")
+					{
+						NativeClassesByPath.emplace(Folded(Source.ReflectedPath), NativeName);
+					}
 					if (Description.at("scope") == "World")
 					{
 						Type["serviceSignature"] = Description.at("callingTableHash");
 					}
 					break;
+				}
+			}
+		}
+		for (const auto& [Type, Blueprint] : BlueprintTypes)
+		{
+			std::string Base = "UObject";
+			std::set<std::string> Ancestors;
+			for (const auto& Superclass : Blueprint->BlueprintSuperclasses)
+			{
+				if (const auto Found = NativeClassesByPath.find(Folded(Superclass)); Found != NativeClassesByPath.end())
+				{
+					if (Ancestors.empty())
+					{
+						Base = Found->second;
+					}
+					Ancestors.insert(Found->second);
+				}
+			}
+			(*Type)["nativeBaseClass"] = std::move(Base);
+			if (Ancestors.empty() || !SDK.contains("extensions"))
+			{
+				continue;
+			}
+			auto& Channels = SDK.at("extensions");
+			std::set<std::pair<std::string, std::string>> InheritedMembers;
+			for (const auto& Channel : Channels)
+			{
+				if (Ancestors.contains(Channel.value("nativeClass", "")))
+				{
+					InheritedMembers.emplace(Channel.at("kind").get_ref<const std::string&>(),
+					                         Channel.at("nativeMember").get_ref<const std::string&>());
+				}
+			}
+			const auto& Name = Type->at("nativeClass").get_ref<const std::string&>();
+			for (auto& Channel : Channels)
+			{
+				if (Channel.value("nativeClass", "") != Name)
+				{
+					continue;
+				}
+				auto& Member = Channel.at("nativeMember").get_ref<std::string&>();
+				if (InheritedMembers.contains({Channel.at("kind").get_ref<const std::string&>(), Member}))
+				{
+					Member.resize(std::min<std::size_t>(Member.size(), 71));
+					Member += "_" + Hash::HashBytes(Channel.at("id").get_ref<const std::string&>()).substr(0, 8);
 				}
 			}
 		}

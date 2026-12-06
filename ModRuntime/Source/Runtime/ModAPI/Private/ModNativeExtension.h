@@ -36,7 +36,7 @@ public:
 private:
 	struct FCallback;
 	uint32 Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token,
-	           const UMF_ExtensionRegistrationV2* SDK = nullptr);
+	           const UMF_ExtensionRegistrationV2* SDK = nullptr, const char* SourceTypeId = nullptr);
 	uint32 Remove(uint64 Token);
 	static uint32_t UMF_EXTENSION_CALL Register(uint64_t Session, const UMF_ExtensionRegistrationV1* Registration,
 	                                            uint64_t* Token);

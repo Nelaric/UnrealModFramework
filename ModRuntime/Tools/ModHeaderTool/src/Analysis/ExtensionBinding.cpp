@@ -421,6 +421,12 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
 	Entry.bAuthorityOnly = Field(Macro, "Authority") != "Any";
 	Entry.Name = Clang.String(Clang.clang_getCursorSpelling(Member));
 	Entry.Owner = Owner;
+	const auto Reflected =
+	    Model.Input.Reflection.find({Clang.String(Clang.clang_getCursorSpelling(Parent)), Location.File});
+	if (Reflected != Model.Input.Reflection.end())
+	{
+		Entry.ReflectedOwnerPath = Reflected->second.Path;
+	}
 	Entry.Module = Module->Name;
 	Entry.Header = Module->HeaderInclude(Macro.File);
 	if (Entry.Owner.empty() || Entry.Name.empty() ||

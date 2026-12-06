@@ -181,6 +181,8 @@ public:
 	                                           const TCHAR* Signature, bool bReadOnly, bool bWorldOwned = false);
 	/// Returns the registered World projection class to host code.
 	UClass* FindWorldType(FName TypeId, FString& OutSignature) const;
+	/// Reads an exported Blueprint World type without loading its class.
+	FSoftClassPath FindBlueprintWorldType(FName TypeId, FString& OutSignature) const;
 	/// Finds an explicitly exported local-player provider signature.
 	const FString* FindLocalPlayerSignature(FName TypeId) const;
 	TModResult<FObjectBinding> BindService(FName Service, FName TypeId, const TCHAR* Signature, const FCaller& Caller);

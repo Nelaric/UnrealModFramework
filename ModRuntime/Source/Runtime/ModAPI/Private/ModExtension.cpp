@@ -28,11 +28,12 @@ bool OrderedBefore(const FHandler& Left, const FHandler& Right)
 	return Left.Key.LexicalLess(Right.Key);
 }
 
-bool IsLive(const FHandler& Handler)
+bool IsLive(const FHandler& Handler, const UObject& Source)
 {
 	const auto* Owner = Handler.Owner.Get();
 	const auto* Target = Handler.Target.Get();
-	if (!Owner || !Target || Owner->GetWorld() != Target->GetWorld())
+	if (!Owner || !Target || Owner->GetWorld() != Target->GetWorld() ||
+	    (Handler.MatchesSource && !Handler.MatchesSource(Source)))
 	{
 		return false;
 	}
@@ -329,7 +330,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 	{
 		for (const auto& Handler : *Pre)
 		{
-			if (!IsLive(*Handler))
+			if (!IsLive(*Handler, Source))
 			{
 				continue;
 			}
@@ -369,7 +370,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 		const FHandler* Replacement = nullptr;
 		for (const auto& Handler : *On)
 		{
-			if (Handler->Operations == EOperation::Replace && IsLive(*Handler))
+			if (Handler->Operations == EOperation::Replace && IsLive(*Handler, Source))
 			{
 				Replacement = Handler.Get();
 				break;
@@ -391,7 +392,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 			while (Index < On->Num())
 			{
 				const auto& Handler = (*On)[Index++];
-				if (Handler->Operations != EOperation::Wrap || !IsLive(*Handler))
+				if (Handler->Operations != EOperation::Wrap || !IsLive(*Handler, Source))
 				{
 					continue;
 				}
@@ -448,7 +449,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 				}
 				return Result;
 			}
-			if (Replacement && IsLive(*Replacement))
+			if (Replacement && IsLive(*Replacement, Source))
 			{
 				TSharedPtr<const uint8> Lifetime;
 				if constexpr (std::is_same_v<T, FPayload>)
@@ -479,7 +480,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 	{
 		for (const auto& Handler : *Post)
 		{
-			if (!IsLive(*Handler))
+			if (!IsLive(*Handler, Source))
 			{
 				continue;
 			}
@@ -526,7 +527,7 @@ template <class T> API::EError FChannel::Emit(UObject& Source, T Value)
 				return EError::ObjectUnavailable;
 			}
 			if ((!Definition.bImmediateUnsubscribe || !ImmediatelyRemoved.Contains(Handler->Serial)) &&
-			    IsLive(*Handler))
+			    IsLive(*Handler, Source))
 			{
 				const EError Error = CallEvent(*Handler, Source, Value);
 				if (Error != EError::None)

@@ -236,6 +236,11 @@ void WriteExtensions(const GenerationModel& Model, std::map<std::string, std::st
 			            << "    Entry.Operations = static_cast<Mod::Extension::EOperation>("
 			            << unsigned(Entry.Operations) << ");\n    Entry.Permission = " << Name(Entry.Permission)
 			            << ";\n    Entry.PublishPermission = " << Name(Entry.PublishPermission) << ";\n";
+			if (!Entry.ReflectedOwnerPath.empty())
+			{
+				Definitions << "    Entry.NativeSourceClass = FSoftClassPath("
+				            << GeneratedSource::Wide(Entry.ReflectedOwnerPath) << ");\n";
+			}
 			const auto Source = Model.Types.find(Entry.Owner);
 			if (Source != Model.Types.end() && Source->second.Identity.Scope == "World")
 			{

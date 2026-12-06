@@ -10,6 +10,7 @@
 #include "ModAPIHostSubsystem.h"
 #include "ModExtensionSubsystem.h"
 #include "ModExtensionWorld.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 namespace Mod::Extension
@@ -661,7 +662,7 @@ void FNativeExtension::Close()
 }
 
 uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token,
-                             const UMF_ExtensionRegistrationV2* SDK)
+                             const UMF_ExtensionRegistrationV2* SDK, const char* SourceTypeId)
 {
 	const auto State = World.Pin();
 	auto* Instance = Owner.Get();
@@ -733,6 +734,30 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 		Callback->SDKFunction = SDK->Callback;
 		Callback->SourceTypeId = Definition.SourceTypeId;
 		Callback->SourceTypeSignature = Definition.SourceTypeSignature;
+		if (SourceTypeId)
+		{
+			FString TypeId;
+			if (!ReadString(SourceTypeId, 128, TypeId) || !State->APIRegistry)
+			{
+				return UMF_ExtensionInvalid;
+			}
+			const FSoftClassPath& BasePath =
+			    Definition.BlueprintClass.IsNull() ? Definition.NativeSourceClass : Definition.BlueprintClass;
+			Callback->SourceTypeId = FName(TypeId);
+			const auto ChildPath =
+			    State->APIRegistry->FindBlueprintWorldType(Callback->SourceTypeId, Callback->SourceTypeSignature);
+			if (ChildPath.IsNull() || BasePath.IsNull() || ChildPath == BasePath)
+			{
+				return UMF_ExtensionSignature;
+			}
+			Handler.MatchesSource = [Child = TSoftClassPtr<UObject>(ChildPath),
+			                         Base = TSoftClassPtr<UObject>(BasePath)](const UObject& Source)
+			{
+				const UClass* ChildClass = Child.Get();
+				const UClass* BaseClass = Base.Get();
+				return ChildClass && BaseClass && ChildClass->IsChildOf(BaseClass) && Source.IsA(ChildClass);
+			};
+		}
 		if (!Callback->SourceTypeId.IsNone() && !State->Callers.Contains(Callback->OwnerKey))
 		{
 			if (!State->APIRegistry || !State->APIHostOwner.IsValid() ||
@@ -921,7 +946,9 @@ uint32_t UMF_EXTENSION_CALL FNativeExtension::RegisterSDK(uint64_t Session,
 	{
 		return UMF_ExtensionWrongThread;
 	}
-	if (!Registration || Registration->StructSize != sizeof(*Registration) || !Token)
+	if (!Registration || !Token ||
+	    (Registration->StructSize != sizeof(*Registration) &&
+	     Registration->StructSize != sizeof(UMF_ExtensionSourceRegistrationV2)))
 	{
 		return UMF_ExtensionInvalid;
 	}
@@ -934,8 +961,12 @@ uint32_t UMF_EXTENSION_CALL FNativeExtension::RegisterSDK(uint64_t Session,
 	const UMF_ExtensionRegistrationV1 Common{sizeof(Common),         Registration->Stage, Registration->Operations,
 	                                         Registration->Priority, Registration->Id,    Registration->Signature,
 	                                         Registration->Key,      Registration->User,  nullptr};
+	const auto* SourceRegistration = Registration->StructSize == sizeof(UMF_ExtensionSourceRegistrationV2)
+	                                     ? reinterpret_cast<const UMF_ExtensionSourceRegistrationV2*>(Registration)
+	                                     : nullptr;
 	uint64 Subscription = 0;
-	const uint32 Result = State->Add(Common, Subscription, Registration);
+	const uint32 Result =
+	    State->Add(Common, Subscription, Registration, SourceRegistration ? SourceRegistration->SourceTypeId : nullptr);
 	*Token = Subscription;
 	return Result;
 }

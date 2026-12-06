@@ -299,6 +299,13 @@ bool WriteType(const FAssetData& Data, IAssetRegistry& Registry, TSet<FGuid>& Id
 	Json->SetStringField(TEXT("module"), Owner.ToString());
 	Json->SetStringField(TEXT("asset"), Asset);
 	Json->SetStringField(TEXT("class"), Blueprint->GeneratedClass->GetPathName());
+	TArray<TSharedPtr<FJsonValue>> Superclasses;
+	for (const UClass* Superclass = Blueprint->GeneratedClass->GetSuperClass(); Superclass;
+	     Superclass = Superclass->GetSuperClass())
+	{
+		Superclasses.Add(MakeShared<FJsonValueString>(Superclass->GetPathName()));
+	}
+	Json->SetArrayField(TEXT("superclasses"), MoveTemp(Superclasses));
 	Json->SetStringField(TEXT("file"), FPaths::ConvertRelativePathToFull(Filename));
 	Json->SetArrayField(TEXT("apis"), MoveTemp(ApiRecords));
 	TArray<TSharedPtr<FJsonValue>> ExtensionRecords;

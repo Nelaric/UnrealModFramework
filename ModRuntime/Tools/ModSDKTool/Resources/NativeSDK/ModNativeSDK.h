@@ -163,7 +163,8 @@ uint32 UMF_EXTENSION_CALL InvokeExtension(uint64 Id, const UMF_ExtensionCallV2* 
 	}
 }
 
-template <class T, auto Method, class Channel, uint32 Stage> void RegisterOverride(FWorld& World, const T& Object)
+template <class T, class Owner, auto Method, class Channel, uint32 Stage>
+void RegisterOverride(FWorld& World, const T& Object)
 {
 	constexpr auto Options = Channel::template Options<T, Stage>();
 	if (Options.Before.size() > 32 || Options.After.size() > 32)
@@ -171,21 +172,16 @@ template <class T, auto Method, class Channel, uint32 Stage> void RegisterOverri
 		throw FError{UMF_ExtensionInvalid};
 	}
 	const auto Key = Object.GetClass().GetName();
-	const UMF_ExtensionRegistrationV2 Registration{sizeof(UMF_ExtensionRegistrationV2),
-	                                               Stage,
-	                                               Options.Operations,
-	                                               Options.Priority,
-	                                               Channel::Id,
-	                                               Channel::Signature,
-	                                               Key.data(),
-	                                               Object.GetObjectId(),
-	                                               &InvokeExtension<T, Method, Channel, Stage>,
-	                                               Options.Before.data(),
-	                                               Options.After.data(),
-	                                               static_cast<uint32>(Options.Before.size()),
-	                                               static_cast<uint32>(Options.After.size())};
+	using Interface = typename T::UMFInterface;
+	constexpr bool bInherited = !std::is_same_v<Interface, Owner>;
+	const UMF_ExtensionSourceRegistrationV2 Registration{
+	    {bInherited ? sizeof(UMF_ExtensionSourceRegistrationV2) : sizeof(UMF_ExtensionRegistrationV2), Stage,
+	     Options.Operations, Options.Priority, Channel::Id, Channel::Signature, Key.data(), Object.GetObjectId(),
+	     &InvokeExtension<T, Method, Channel, Stage>, Options.Before.data(), Options.After.data(),
+	     static_cast<uint32>(Options.Before.size()), static_cast<uint32>(Options.After.size())},
+	    bInherited ? Interface::GameTypeId.data() : nullptr};
 	uint64 Token = 0;
-	Check(World.Binding.Host->Register(World.Binding.Session, &Registration, &Token));
+	Check(World.Binding.Host->Register(World.Binding.Session, &Registration.Registration, &Token));
 }
 
 /// An owned native Event subscription.

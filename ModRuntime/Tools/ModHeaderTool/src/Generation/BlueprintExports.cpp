@@ -143,6 +143,10 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 		Type.Identity.Scope = "World";
 		Type.Module = GenerationFields::Required(Record, "module");
 		Type.BlueprintClass = GenerationFields::Required(Record, "class");
+		if (Record.contains("superclasses"))
+		{
+			Type.BlueprintSuperclasses = Record.at("superclasses").get<std::vector<std::string>>();
+		}
 		if (Model.Input.bAutoDiscoverModules && !Model.Input.Project.Selection.Modules.contains(Type.Module))
 		{
 			continue;
@@ -242,7 +246,7 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 			Type.APIs.push_back(Model.APIs.size());
 			Model.APIs.push_back(std::move(Api));
 		}
-		if (Type.APIs.empty())
+		if (Type.APIs.empty() && (!Record.contains("extensions") || Record.at("extensions").empty()))
 		{
 			continue;
 		}
