@@ -60,15 +60,22 @@ struct FWorld
 		return Found == Objects.end() ? nullptr : Found->second.lock();
 	}
 
-	template <class T> void AddClass()
+	template <class T>
+	static constexpr bool IsConcreteExtension =
+	    !T::UMFAbstract && std::default_initializable<T> &&
+	    (std::derived_from<T, UModInstance> || requires { typename T::UMFInterface; });
+
+	template <class T, class... TModClasses> void AddClass()
 	{
 		const auto& Class = T::StaticClass();
 		if (!Classes.emplace(Class.GetName(), &Class).second)
 		{
 			throw FError{UMF_ExtensionConflict};
 		}
-		if constexpr (!T::UMFAbstract && std::default_initializable<T> &&
-		              (std::derived_from<T, UModInstance> || requires { typename T::UMFInterface; }))
+		constexpr bool bHasConcreteDescendant =
+		    ((!std::same_as<TModClasses, T> && std::derived_from<TModClasses, T> && IsConcreteExtension<TModClasses>) ||
+		     ...);
+		if constexpr (IsConcreteExtension<T> && !bHasConcreteDescendant)
 		{
 			auto Object = New<T>();
 			Roots.push_back(Object);
@@ -659,7 +666,7 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
 			return UMF_ExtensionConflict;
 		}
 		*Out = {sizeof(*Out), UMF_NATIVE_SDK_ABI_VERSION, Session, &CloseWorld, &NotifyWorld, &ReflectWorld};
-		(Entry->second->AddClass<T>(), ...);
+		(Entry->second->AddClass<T, T...>(), ...);
 		return UMF_ExtensionOk;
 	}
 	catch (const FError& Error)
