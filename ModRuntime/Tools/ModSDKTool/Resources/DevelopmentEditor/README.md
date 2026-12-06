@@ -18,6 +18,8 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
 
 ## Create a Mod behavior Blueprint
 
+The SDK publishes the matching UE behavior headers in `Source/GameExport/Public`. For `BP_ThirdPersonCharacter.h`, the UE reflected parent is `UModBehavior_BP_ThirdPersonCharacter`. A UE module that depends on `GameExport` can include that header using its normal public include paths. A C++ subclass of this UE reflected parent also declares `ModLoader` as a dependency to link the inherited `UModInstance` methods.
+
 1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the content selected for packaging.
 2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, use **Get BP_ThirdPersonCharacter Source** and check its success output. Connect the source to the **Target** of an exported API node such as `SwitchCharacterGender`. Blueprint variables belong to the Mod behavior instance for that World.
 3. Add the Hook or Event ID to the Blueprint package's extension manifest and select that manifest when packaging. For example, if the SDK identifies the inherited Init Hook as `hook/ue.example.examplecharacter/init`, the declaration is:
@@ -98,7 +100,7 @@ private:
 };
 ```
 
-When the game publishes `BP_ThirdPersonCharacter` with `Hook_PostInit` and `SwitchCharacterGender`, save this native override as `Source/TestMod/Public/Characters/TestModCharacter.h`. Packaging generates the registration from the override.
+When the game publishes `BP_ThirdPersonCharacter` with `Hook_PostInit` and `SwitchCharacterGender`, save this native override as `Source/TestMod/Public/Characters/TestModCharacter.h`. The Native SDK packager compiles this override and generates its registration. If you name the source file `UTestModCharacter.h`, use `UTestModCharacter.generated.h` as the final include.
 
 ```cpp
 #pragma once

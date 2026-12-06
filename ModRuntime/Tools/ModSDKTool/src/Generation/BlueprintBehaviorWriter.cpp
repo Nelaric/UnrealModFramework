@@ -21,6 +21,7 @@ struct FBehavior
 	std::string View;
 	std::string ViewSignature;
 	std::string Base = "UObject";
+	std::string PublicHeader;
 	std::vector<const Json*> Channels;
 };
 
@@ -43,6 +44,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		Behavior.View = JsonDocument::Text(Type, "cppName");
 		Behavior.ViewSignature = Type.value("serviceSignature", "");
 		Behavior.Base = Type.value("nativeBaseClass", "UObject");
+		Behavior.PublicHeader = BehaviorHeaderName(NativeName, Type.contains("nativeBaseClass"));
 		if (!Classes.emplace(NativeName, std::move(Behavior)).second)
 		{
 			throw std::runtime_error("Duplicate Blueprint behavior class: " + NativeName);
@@ -70,6 +72,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 	Source << License << "#include \"" << File << ".h\"\n\n#include \"ModExtensionLibrary.h\"\n";
 	std::map<std::string, bool> Visited;
 	std::set<std::string> Names;
+	std::set<std::string> PublicHeaders{PortableNames::Fold(Plugin + "API.h"), PortableNames::Fold(File + ".h")};
 	const auto Write = [&](const auto& Self, const std::string& NativeName) -> void
 	{
 		const auto [Visit, bNew] = Visited.try_emplace(NativeName, false);
@@ -92,6 +95,14 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			throw std::runtime_error("Colliding Blueprint behavior class: " + Name);
 		}
+		const auto PublicHeader =
+		    Behavior.PublicHeader.empty() ? BehaviorHeaderName(NativeName, false) : Behavior.PublicHeader;
+		if (!PublicHeaders.insert(PortableNames::Fold(PublicHeader)).second)
+		{
+			throw std::runtime_error("Colliding Blueprint behavior header: " + PublicHeader);
+		}
+		GeneratedFile::WriteSource(Module / "Public" / PublicHeader,
+		                           std::string(License) + "#pragma once\n\n#include \"" + File + ".h\"\n");
 		Header << CppLiteral::LineDoc << " Mod-owned behavior for the public " << NativeName << " projection.\n"
 		       << "UCLASS(Abstract, BlueprintType, Blueprintable, MinimalAPI, meta = (ModBehavior, DisplayName = "
 		       << CppLiteral::Literal(NativeName + " Mod Behavior") << "))\n"
