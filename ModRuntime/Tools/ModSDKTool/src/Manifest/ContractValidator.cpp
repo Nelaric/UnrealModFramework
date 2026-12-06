@@ -72,17 +72,17 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	{
 		const Json& Lifecycle = Contract.at("modLifecycle");
 		LifecycleVersion = Lifecycle.is_object() ? Lifecycle.value("schemaVersion", 0) : 0;
-		if (LifecycleVersion < 1 || LifecycleVersion > 3 || JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
+		if (LifecycleVersion < 1 || LifecycleVersion > 4 || JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
 		    JsonDocument::Text(Lifecycle, "resource") != "Contract/ModLifecycle.json")
 		{
 			throw std::runtime_error("Unsupported global Mod lifecycle projection.");
 		}
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Lifecycle, "resourceHash"), "modLifecycle.resourceHash");
 	}
-	if (Contract.contains("blueprintBehaviorVersion") || LifecycleVersion == 3)
+	const int BehaviorVersion = Contract.value("blueprintBehaviorVersion", 0);
+	if (Contract.contains("blueprintBehaviorVersion") || LifecycleVersion >= 3)
 	{
-		const int BehaviorVersion = Contract.value("blueprintBehaviorVersion", 0);
-		if (!((BehaviorVersion == 1 && LifecycleVersion == 2) || (BehaviorVersion == 2 && LifecycleVersion == 3)))
+		if (BehaviorVersion < 1 || BehaviorVersion > 3 || BehaviorVersion + 1 != LifecycleVersion)
 		{
 			throw std::runtime_error("The Blueprint behavior projection does not match the lifecycle projection.");
 		}
@@ -270,6 +270,11 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		PortableNames::Identifier(JsonDocument::Text(Native, "symbol"));
 		PortableNames::PortablePath(JsonDocument::Text(Native, "header"));
 		const std::string Shape = JsonDocument::Text(API, "shape");
+		if (BehaviorVersion == 3 && API.contains("provider"))
+		{
+			PortableNames::Identifier(JsonDocument::Text(API, "blueprintProviderClass"));
+			JsonDocument::Text(API, "nativeProviderTypeId");
+		}
 		if (API.contains("hostBlueprint"))
 		{
 			if (Shape != "TypedMethod" || API.at("scope") != "World" || API.contains("provider") ||

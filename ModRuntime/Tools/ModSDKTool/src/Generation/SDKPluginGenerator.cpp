@@ -69,7 +69,8 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	const std::string Module = RuntimeModuleName;
 	const int BehaviorVersion = Request.Contract.value("blueprintBehaviorVersion", 0);
 	const bool bHasBlueprintBehaviors = BehaviorVersion >= 1;
-	const bool bStandaloneBehaviors = BehaviorVersion == 2;
+	const bool bStandaloneBehaviors = BehaviorVersion >= 2;
+	const bool bMemberAPIs = BehaviorVersion == 3;
 	std::string APIMacro = Module + "_API";
 	std::transform(APIMacro.begin(), APIMacro.end(), APIMacro.begin(),
 	               [](unsigned char Character) { return static_cast<char>(std::toupper(Character)); });
@@ -122,7 +123,11 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	}
 	std::ostringstream Header;
 	Header << "// Copyright (c) 2026 Nelaric Contributors\n/" << "** @file " << Plugin << "API.h */\n#pragma once\n\n"
-	       << "#include \"CoreMinimal.h\"\n#include \"Kismet/BlueprintFunctionLibrary.h\"\n";
+	       << "#include \"CoreMinimal.h\"\n";
+	if (!bMemberAPIs)
+	{
+		Header << "#include \"Kismet/BlueprintFunctionLibrary.h\"\n";
+	}
 	std::set<std::string> EngineIncludes;
 	std::set<std::string> ExtraModules;
 	bool bUsesObjectReference = false;
@@ -172,10 +177,13 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	       << "UENUM(BlueprintType)\nenum class " << Outcome << " : uint8\n{\n"
 	       << "\t" << CppLiteral::LineDoc << " Call succeeded.\n\tSucceeded,\n\t" << CppLiteral::LineDoc
 	       << " Call failed.\n\tFailed,\n};\n\n";
-	ReferenceWriter::WriteReference(Header, Context, "PlayerScope", APIMacro);
-	for (const auto& [Id, Name] : Types)
+	if (!bMemberAPIs)
 	{
-		ReferenceWriter::WriteReference(Header, Name, "Object", APIMacro);
+		ReferenceWriter::WriteReference(Header, Context, "PlayerScope", APIMacro);
+		for (const auto& [Id, Name] : Types)
+		{
+			ReferenceWriter::WriteReference(Header, Name, "Object", APIMacro);
+		}
 	}
 	for (const auto& Extension : Request.Contract.value("extensions", Json::array()))
 	{
@@ -187,9 +195,12 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			                   JsonDocument::Text(Extension, "id"), Mod::Tools::ValueLayout::Parse(Layout));
 		}
 	}
-	Header << CppLiteral::LineDoc << " Typed game SDK calls; all operations execute on the game thread.\n"
-	       << "UCLASS(MinimalAPI)\nclass " << LibraryClass << " : public UBlueprintFunctionLibrary\n"
-	       << "{\n\tGENERATED_BODY()\n\npublic:\n";
+	if (!bMemberAPIs)
+	{
+		Header << CppLiteral::LineDoc << " Typed game SDK calls; all operations execute on the game thread.\n"
+		       << "UCLASS(MinimalAPI)\nclass " << LibraryClass << " : public UBlueprintFunctionLibrary\n"
+		       << "{\n\tGENERATED_BODY()\n\npublic:\n";
+	}
 	std::ostringstream Source;
 	Source << "// Copyright (c) 2026 Nelaric Contributors\n#include \"" << Plugin << "API.h\"\n\n"
 	       << "#include <cstdint>\n#include <type_traits>\n";
@@ -213,148 +224,179 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	{
 		Includes.insert(JsonDocument::Text(API.at("native"), "header"));
 	}
-	for (const std::string& Include : Includes)
+	const fs::path ModuleRoot = Directory / "Source" / Module;
+	if (bMemberAPIs)
 	{
-		Source << "#include \"" << Include << "\"\n";
+		std::ostringstream Internal;
+		Internal << "// Copyright (c) 2026 Nelaric Contributors\n#pragma once\n\n#include \"ModInstance.h\"\n"
+		         << "#include \"Containers/StringConv.h\"\n\n#include <cstdint>\n#include <type_traits>\n";
+		for (const auto& Include : Includes)
+		{
+			Internal << "#include " << CppLiteral::Literal(Include) << "\n";
+		}
+		Internal << "\nnamespace Mod::SDK\n{\n";
+		if (bConnectHost)
+		{
+			Internal << "int64 ConnectHost();\n";
+			Source << "#include \"GameExportInternal.h\"\n\nint64 Mod::SDK::ConnectHost()\n{\n"
+			       << "\treturn UMF_" << Game << "_ConnectHost(&UModInstance::ResolveHostAPI);\n}\n";
+		}
+		if (bUsesObjectReference)
+		{
+			Internal << "bool ReadObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& Path);\n";
+		}
+		Internal << "} // namespace Mod::SDK\n";
+		GeneratedFile::WriteSource(ModuleRoot / "Private" / "GameExportInternal.h", Internal.str());
+	}
+	else
+	{
+		for (const std::string& Include : Includes)
+		{
+			Source << "#include " << CppLiteral::Literal(Include) << "\n";
+		}
 	}
 	if (bUsesObjectReference)
 	{
-		Source
-		    << "\nnamespace\n{\nbool ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& Path)\n"
-		       "{\n\tusing FReadPath = bool (*)(uint64, uint64, bool, FString&);\n"
-		       "\tconst auto ReadPath = reinterpret_cast<FReadPath>(\n"
-		       "\t    UModInstance::ResolveHostAPI(\"ModAPI\", \"UMF_ReadSdkObjectPathV1\"));\n"
-		       "\treturn ReadPath && ReadPath(Context, Object, bWritable, Path);\n}\n}\n";
+		Source << (bMemberAPIs ? "\nbool Mod::SDK::ReadObjectPath" : "\nnamespace\n{\nbool ReadSDKObjectPath")
+		       << "(uint64 Context, uint64 Object, bool bWritable, FString& Path)\n"
+		          "{\n\tusing FReadPath = bool (*)(uint64, uint64, bool, FString&);\n"
+		          "\tconst auto ReadPath = reinterpret_cast<FReadPath>(\n"
+		          "\t    UModInstance::ResolveHostAPI(\"ModAPI\", \"UMF_ReadSdkObjectPathV1\"));\n"
+		          "\treturn ReadPath && ReadPath(Context, Object, bWritable, Path);\n}\n"
+		       << (bMemberAPIs ? "" : "}\n");
 	}
-	if (bConnectHost)
+	if (!bMemberAPIs)
 	{
-		Header << "\t" << CppLiteral::LineDoc << " Connects the generated client tables on the game thread.\n"
-		       << "\tstatic " << APIMacro
-		       << " int64 ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve);\n\n";
-		Source << "\nint64 " << LibraryClass
-		       << "::ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve)\n{\n"
-		       << "\tif (!IsInGameThread()) { return " << Errors.WrongThread << "; }\n"
-		       << "\treturn UMF_" << Game << "_ConnectHost(Resolve);\n}\n\n";
-		if (!Request.LifecycleArtifact.is_null())
+		if (bConnectHost)
 		{
-			for (const auto& [Id, Signature] : WorldProviders)
+			Header << "\t" << CppLiteral::LineDoc << " Connects the generated client tables on the game thread.\n"
+			       << "\tstatic " << APIMacro
+			       << " int64 ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve);\n\n";
+			Source << "\nint64 " << LibraryClass
+			       << "::ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve)\n{\n"
+			       << "\tif (!IsInGameThread()) { return " << Errors.WrongThread << "; }\n"
+			       << "\treturn UMF_" << Game << "_ConnectHost(Resolve);\n}\n\n";
+			if (!Request.LifecycleArtifact.is_null())
 			{
-				const auto& Type = Types.at(Id);
-				const bool bSubsystem = WorldSubsystems.contains(Id);
-				const auto ModParameter = bSubsystem ? "UModInstance* Mod" : "UModInstance& Mod";
-				Header << "\t" << CppLiteral::LineDoc << " Acquires a provider for the active Mod instance.\n";
-				if (bSubsystem)
+				for (const auto& [Id, Signature] : WorldProviders)
 				{
-					Header << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin << "\")\n";
+					const auto& Type = Types.at(Id);
+					const bool bSubsystem = WorldSubsystems.contains(Id);
+					const auto ModParameter = bSubsystem ? "UModInstance* Mod" : "UModInstance& Mod";
+					Header << "\t" << CppLiteral::LineDoc << " Acquires a provider for the active Mod instance.\n";
+					if (bSubsystem)
+					{
+						Header << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin << "\")\n";
+					}
+					Header << "\tstatic " << APIMacro << " bool Acquire_" << Type << "(" << ModParameter << ", " << Type
+					       << "& OutObject);\n\n";
+					Source << "bool " << LibraryClass << "::Acquire_" << Type << "(" << ModParameter << ", " << Type
+					       << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
+					       << "\tif (!IsInGameThread() || " << (bSubsystem ? "!IsValid(Mod) || " : "")
+					       << "ConnectHost(&UModInstance::ResolveHostAPI) != 0) { return false; }\n"
+					       << "\tif (!" << (bSubsystem ? "Mod->" : "Mod.") << "AcquireWorldAPI(FName(TEXT("
+					       << CppLiteral::Literal(Id) << ")), TEXT(" << CppLiteral::Literal(Signature)
+					       << "), Context, Object)) { return false; }\n"
+					       << "\tOutObject = " << Type << "::FromNative(Context, Object);\n\treturn true;\n}\n\n";
 				}
-				Header << "\tstatic " << APIMacro << " bool Acquire_" << Type << "(" << ModParameter << ", " << Type
-				       << "& OutObject);\n\n";
-				Source << "bool " << LibraryClass << "::Acquire_" << Type << "(" << ModParameter << ", " << Type
-				       << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
-				       << "\tif (!IsInGameThread() || " << (bSubsystem ? "!IsValid(Mod) || " : "")
-				       << "ConnectHost(&UModInstance::ResolveHostAPI) != 0) { return false; }\n"
-				       << "\tif (!" << (bSubsystem ? "Mod->" : "Mod.") << "AcquireWorldAPI(FName(TEXT("
-				       << CppLiteral::Literal(Id) << ")), TEXT(" << CppLiteral::Literal(Signature)
-				       << "), Context, Object)) { return false; }\n"
-				       << "\tOutObject = " << Type << "::FromNative(Context, Object);\n\treturn true;\n}\n\n";
 			}
 		}
-	}
-	for (const auto& [Id, Type] : PayloadViews)
-	{
-		Header << "\t" << CppLiteral::LineDoc << " Converts a callback-borrowed read-only object view.\n"
-		       << "\tUFUNCTION(BlueprintPure, Category = \"Mod|Extension\")\n"
-		       << "\tstatic " << APIMacro << " bool ProjectPayload_" << Type << "(const FModPayloadObject& Payload, "
-		       << Type << "& OutObject);\n\n";
-		Source << "\nbool " << LibraryClass << "::ProjectPayload_" << Type << "(const FModPayloadObject& Payload, "
-		       << Type << "& OutObject)\n{\n\tOutObject = {};\n"
-		       << "\tif (!IsInGameThread() || !Payload.Context || !Payload.Object || Payload.ViewId != FName(TEXT("
-		       << CppLiteral::Literal(Id)
-		       << ")) || ConnectHost(&UModInstance::ResolveHostAPI) != 0) { return false; }\n\tOutObject = " << Type
-		       << "::FromNative(Payload.Context, Payload.Object);\n\treturn true;\n}\n";
-	}
-	for (const auto& [Id, Signature] : ServiceTypes)
-	{
-		const auto& Type = Types.at(Id);
-		Header << "\t" << CppLiteral::LineDoc << " Binds a declared World service on the game thread.\n"
-		       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|Service\")\n"
-		       << "\tstatic " << APIMacro << " bool AcquireService_" << Type << "(UModInstance* Mod, FName ServiceId, "
-		       << Type << "& OutObject);\n\n";
-		Source << "bool " << LibraryClass << "::AcquireService_" << Type << "(UModInstance* Mod, FName ServiceId, "
-		       << Type << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
-		       << "\tif (!IsInGameThread() || !IsValid(Mod) || ConnectHost(&UModInstance::ResolveHostAPI) != 0) "
-		          "{ return false; }\n"
-		       << "\tif (!Mod->AcquireModService(ServiceId, FName(TEXT(" << CppLiteral::Literal(Id) << ")), TEXT("
-		       << CppLiteral::Literal(Signature) << "), Context, Object)) { return false; }\n"
-		       << "\tOutObject = " << Type << "::FromNative(Context, Object);\n\treturn true;\n}\n\n";
-	}
-	Source << "\n";
-	for (const Json& API : Request.Contract.at("apis"))
-	{
-		if (API.at("shape") == "TypedMethod")
+		for (const auto& [Id, Type] : PayloadViews)
 		{
-			TypedMethodWriter::WriteTypedMethod(Header, Source, API, Types, Context, Outcome, LibraryClass, APIMacro,
-			                                    Plugin, Errors);
-			continue;
+			Header << "\t" << CppLiteral::LineDoc << " Converts a callback-borrowed read-only object view.\n"
+			       << "\tUFUNCTION(BlueprintPure, Category = \"Mod|Extension\")\n"
+			       << "\tstatic " << APIMacro << " bool ProjectPayload_" << Type
+			       << "(const FModPayloadObject& Payload, " << Type << "& OutObject);\n\n";
+			Source << "\nbool " << LibraryClass << "::ProjectPayload_" << Type << "(const FModPayloadObject& Payload, "
+			       << Type << "& OutObject)\n{\n\tOutObject = {};\n"
+			       << "\tif (!IsInGameThread() || !Payload.Context || !Payload.Object || Payload.ViewId != FName(TEXT("
+			       << CppLiteral::Literal(Id)
+			       << ")) || ConnectHost(&UModInstance::ResolveHostAPI) != 0) { return false; }\n\tOutObject = " << Type
+			       << "::FromNative(Payload.Context, Payload.Object);\n\treturn true;\n}\n";
 		}
-		const std::string Name = JsonDocument::Text(API, "name");
-		const std::string Symbol = JsonDocument::Text(API.at("native"), "symbol");
-		const bool bGetter = API.at("shape") == "ObjectGetter";
-		const std::string Type = Types.at(JsonDocument::Text(API, bGetter ? "resultTypeId" : "targetTypeId"));
-		const std::string Parameter = bGetter ? "" : JsonDocument::Text(API, "parameterName");
-		Header << "\t" << CppLiteral::LineDoc
-		       << " Invokes the bound API on the game thread; failure has an error pin.\n"
-		       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin
-		       << "\", meta = (DisplayName = " << CppLiteral::Literal(JsonDocument::Text(API, "displayName"))
-		       << ", ExpandEnumAsExecs = \"Outcome\", Keywords = " << CppLiteral::Literal(JsonDocument::Text(API, "id"))
-		       << "))\n"
-		       << "\tstatic " << APIMacro << " void " << Name << "(";
-		Source << "static_assert(std::is_same_v<decltype(&::" << Symbol << "), std::uint32_t (*)("
-		       << "std::uint64_t, std::uint64_t, " << (bGetter ? "std::uint64_t*" : "float, float*")
-		       << ")>, \"Generated native client ABI does not match ContextHandlesV1\");\n\n"
-		       << "void " << LibraryClass << "::" << Name << "(";
-		const std::string Signature =
-		    bGetter
-		        ? Context + " Context, " + Type + "& Object, " + Outcome + "& Outcome, int64& ErrorCode)"
-		        : Type + " Target, float " + Parameter + ", float& Value, " + Outcome + "& Outcome, int64& ErrorCode)";
-		Header << Signature << ";\n\n";
-		Source << Signature << "\n{\n\tOutcome = " << Outcome << "::Failed;\n\tErrorCode = " << Errors.InvalidArgument
-		       << ";\n"
-		       << (bGetter ? "\tObject = " + Type + "();\n" : "\tValue = 0.0f;\n")
-		       << "\tif (!IsInGameThread())\n\t{\n\t\tErrorCode = " << Errors.WrongThread << ";\n\t\treturn;\n\t}\n";
-		if (bGetter)
+		for (const auto& [Id, Signature] : ServiceTypes)
 		{
-			Source << "\tif (Context.GetNativeContext() == 0 || Context.GetNativePlayerScope() == 0)\n\t{\n"
-			       << "\t\treturn;\n\t}\n\tstd::uint64_t NativeObject = 0;\n"
-			       << "\tconst std::uint32_t Status = ::" << Symbol
-			       << "(static_cast<std::uint64_t>(Context.GetNativeContext()),\n"
-			       << "\t\tstatic_cast<std::uint64_t>(Context.GetNativePlayerScope()), &NativeObject);\n"
-			       << "\tErrorCode = static_cast<int64>(Status);\n"
-			       << "\tif (Status == 0 && NativeObject == 0)\n\t{\n\t\tErrorCode = " << Errors.ObjectUnavailable
-			       << ";\n\t\treturn;\n\t}\n"
-			       << "\tif (Status == 0)\n\t{\n\t\tObject = " << Type
-			       << "::FromNative(Context.GetNativeContext(), static_cast<uint64>(NativeObject));\n"
-			       << "\t\tOutcome = " << Outcome << "::Succeeded;\n\t}\n}\n\n";
+			const auto& Type = Types.at(Id);
+			Header << "\t" << CppLiteral::LineDoc << " Binds a declared World service on the game thread.\n"
+			       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|Service\")\n"
+			       << "\tstatic " << APIMacro << " bool AcquireService_" << Type
+			       << "(UModInstance* Mod, FName ServiceId, " << Type << "& OutObject);\n\n";
+			Source << "bool " << LibraryClass << "::AcquireService_" << Type << "(UModInstance* Mod, FName ServiceId, "
+			       << Type << "& OutObject)\n{\n\tOutObject = {};\n\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
+			       << "\tif (!IsInGameThread() || !IsValid(Mod) || ConnectHost(&UModInstance::ResolveHostAPI) != 0) "
+			          "{ return false; }\n"
+			       << "\tif (!Mod->AcquireModService(ServiceId, FName(TEXT(" << CppLiteral::Literal(Id) << ")), TEXT("
+			       << CppLiteral::Literal(Signature) << "), Context, Object)) { return false; }\n"
+			       << "\tOutObject = " << Type << "::FromNative(Context, Object);\n\treturn true;\n}\n\n";
 		}
-		else
+		Source << "\n";
+		for (const Json& API : Request.Contract.at("apis"))
 		{
-			Source << "\tif (Target.GetNativeContext() == 0 || Target.GetNativeObject() == 0)\n\t{\n"
-			       << "\t\treturn;\n\t}\n\tfloat NativeValue = 0.0f;\n"
-			       << "\tconst std::uint32_t Status = ::" << Symbol
-			       << "(static_cast<std::uint64_t>(Target.GetNativeContext()),\n"
-			       << "\t\tstatic_cast<std::uint64_t>(Target.GetNativeObject()), " << Parameter
-			       << ", &NativeValue);\n\tErrorCode = static_cast<int64>(Status);\n"
-			       << "\tif (Status == 0)\n\t{\n\t\tValue = NativeValue;\n"
-			       << "\t\tOutcome = " << Outcome << "::Succeeded;\n\t}\n}\n\n";
+			if (API.at("shape") == "TypedMethod")
+			{
+				TypedMethodWriter::WriteTypedMethod(Header, Source, API, Types, Context, Outcome, LibraryClass,
+				                                    APIMacro, Plugin, Errors, nullptr);
+				continue;
+			}
+			const std::string Name = JsonDocument::Text(API, "name");
+			const std::string Symbol = JsonDocument::Text(API.at("native"), "symbol");
+			const bool bGetter = API.at("shape") == "ObjectGetter";
+			const std::string Type = Types.at(JsonDocument::Text(API, bGetter ? "resultTypeId" : "targetTypeId"));
+			const std::string Parameter = bGetter ? "" : JsonDocument::Text(API, "parameterName");
+			Header << "\t" << CppLiteral::LineDoc
+			       << " Invokes the bound API on the game thread; failure has an error pin.\n"
+			       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin
+			       << "\", meta = (DisplayName = " << CppLiteral::Literal(JsonDocument::Text(API, "displayName"))
+			       << ", ExpandEnumAsExecs = \"Outcome\", Keywords = "
+			       << CppLiteral::Literal(JsonDocument::Text(API, "id")) << "))\n"
+			       << "\tstatic " << APIMacro << " void " << Name << "(";
+			Source << "static_assert(std::is_same_v<decltype(&::" << Symbol << "), std::uint32_t (*)("
+			       << "std::uint64_t, std::uint64_t, " << (bGetter ? "std::uint64_t*" : "float, float*")
+			       << ")>, \"Generated native client ABI does not match ContextHandlesV1\");\n\n"
+			       << "void " << LibraryClass << "::" << Name << "(";
+			const std::string Signature =
+			    bGetter ? Context + " Context, " + Type + "& Object, " + Outcome + "& Outcome, int64& ErrorCode)"
+			            : Type + " Target, float " + Parameter + ", float& Value, " + Outcome +
+			                  "& Outcome, int64& ErrorCode)";
+			Header << Signature << ";\n\n";
+			Source << Signature << "\n{\n\tOutcome = " << Outcome
+			       << "::Failed;\n\tErrorCode = " << Errors.InvalidArgument << ";\n"
+			       << (bGetter ? "\tObject = " + Type + "();\n" : "\tValue = 0.0f;\n")
+			       << "\tif (!IsInGameThread())\n\t{\n\t\tErrorCode = " << Errors.WrongThread
+			       << ";\n\t\treturn;\n\t}\n";
+			if (bGetter)
+			{
+				Source << "\tif (Context.GetNativeContext() == 0 || Context.GetNativePlayerScope() == 0)\n\t{\n"
+				       << "\t\treturn;\n\t}\n\tstd::uint64_t NativeObject = 0;\n"
+				       << "\tconst std::uint32_t Status = ::" << Symbol
+				       << "(static_cast<std::uint64_t>(Context.GetNativeContext()),\n"
+				       << "\t\tstatic_cast<std::uint64_t>(Context.GetNativePlayerScope()), &NativeObject);\n"
+				       << "\tErrorCode = static_cast<int64>(Status);\n"
+				       << "\tif (Status == 0 && NativeObject == 0)\n\t{\n\t\tErrorCode = " << Errors.ObjectUnavailable
+				       << ";\n\t\treturn;\n\t}\n"
+				       << "\tif (Status == 0)\n\t{\n\t\tObject = " << Type
+				       << "::FromNative(Context.GetNativeContext(), static_cast<uint64>(NativeObject));\n"
+				       << "\t\tOutcome = " << Outcome << "::Succeeded;\n\t}\n}\n\n";
+			}
+			else
+			{
+				Source << "\tif (Target.GetNativeContext() == 0 || Target.GetNativeObject() == 0)\n\t{\n"
+				       << "\t\treturn;\n\t}\n\tfloat NativeValue = 0.0f;\n"
+				       << "\tconst std::uint32_t Status = ::" << Symbol
+				       << "(static_cast<std::uint64_t>(Target.GetNativeContext()),\n"
+				       << "\t\tstatic_cast<std::uint64_t>(Target.GetNativeObject()), " << Parameter
+				       << ", &NativeValue);\n\tErrorCode = static_cast<int64>(Status);\n"
+				       << "\tif (Status == 0)\n\t{\n\t\tValue = NativeValue;\n"
+				       << "\t\tOutcome = " << Outcome << "::Succeeded;\n\t}\n}\n\n";
+			}
 		}
+		Header << "};\n";
 	}
-	Header << "};\n";
-	const fs::path ModuleRoot = Directory / "Source" / Module;
 	GeneratedFile::WriteSource(ModuleRoot / "Public" / (Plugin + "API.h"), Header.str());
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Plugin + "API.cpp"), Source.str());
 	if (bHasBlueprintBehaviors)
 	{
-		WriteBlueprintBehaviors(Request.Contract, Plugin, APIMacro, ModuleRoot);
+		WriteBlueprintBehaviors(Request.Contract, Plugin, APIMacro, ModuleRoot, Errors, bGameHost);
 	}
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Module + "Module.cpp"),
 	                           "// Copyright (c) 2026 Nelaric Contributors\n#include \"Modules/ModuleManager.h\"\n\n"
@@ -387,7 +429,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		const std::string Export = Mod::BuildTool::File::ReadFile(
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Artifact, "sourcePath")));
 		const Json Projection = Json::parse(Export);
-		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport", {1, 2, 3});
+		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport", {1, 2, 3, 4});
 		const Json& Declarations = Projection.at("declarations");
 		const auto& Lifecycle = Request.Contract.at("modLifecycle");
 		const bool bHasExtensions = Lifecycle.value("schemaVersion", 0) >= 2;
@@ -409,22 +451,24 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		}
 		if (bStandaloneBehaviors)
 		{
-			LifecycleIncludes.emplace("ModBehavior", "#include \"UObject/Object.h\"\n");
+			LifecycleIncludes.emplace("ModBehavior", bMemberAPIs ? "#include \"ModExtensionLibrary.h\"\n"
+			                                                       "#include \"UObject/Object.h\"\n"
+			                                                     : "#include \"UObject/Object.h\"\n");
 		}
-		for (const auto& [Name, Includes] : LifecycleIncludes)
+		for (const auto& [Name, LifecycleHeaders] : LifecycleIncludes)
 		{
 			const std::string& Declaration = Declarations.at(Name).get_ref<const std::string&>();
 			if (Declaration.empty() || Declaration.size() > 1024 * 1024)
 			{
 				throw std::runtime_error("Empty or oversized Mod lifecycle declaration: " + Name);
 			}
-			const std::string Header = "// Copyright (c) 2026 Nelaric Contributors\n"
-			                           "// Generated by MDT from the host's lifecycle export.\n"
-			                           "/"
-			                           "** @file " +
-			                           Name + ".h */\n#pragma once\n\n" + Includes + "\n#include \"" + Name +
-			                           ".generated.h\"\n\n" + Declaration;
-			GeneratedFile::WriteSource(LifecycleModule / "Public" / (Name + ".h"), Header);
+			const std::string LifecycleHeader = "// Copyright (c) 2026 Nelaric Contributors\n"
+			                                    "// Generated by MDT from the host's lifecycle export.\n"
+			                                    "/"
+			                                    "** @file " +
+			                                    Name + ".h */\n#pragma once\n\n" + LifecycleHeaders + "\n#include \"" +
+			                                    Name + ".generated.h\"\n\n" + Declaration;
+			GeneratedFile::WriteSource(LifecycleModule / "Public" / (Name + ".h"), LifecycleHeader);
 		}
 		Mod::BuildTool::File::WriteFileAtomically(
 		    Mod::BuildTool::Path::ResolveGeneratedPath(Directory, JsonDocument::Text(Artifact, "relativePath")),
@@ -445,6 +489,23 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			                "UWorld* UModBehavior::GetWorld() const\n{\n"
 			                "\treturn bReleased ? nullptr : Cast<UWorld>(GetOuter());\n}\n"
 			                "void UModBehavior::ReleaseBehavior()\n{\n\tbReleased = true;\n}\n";
+		}
+		if (bMemberAPIs)
+		{
+			ModuleSource +=
+			    "\nvoid UModBehavior::UnbindEvent(const FModExtensionToken&) {}\n"
+			    "bool UModBehavior::ResolveBehaviorTarget(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
+			    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n"
+			    "bool UModBehavior::ResolveBehaviorArgument(UObject&, UModBehavior&, FName, const TCHAR*, "
+			    "uint64& Context, uint64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n"
+			    "UModBehavior* UModBehavior::MakeBoundBehavior(UClass*, UObject&, uint64, uint64, bool)"
+			    " { return nullptr; }\n"
+			    "UModBehavior* UModBehavior::WrapBehaviorResult(UClass*, uint64, uint64) { return nullptr; }\n"
+			    "UModBehavior* UModBehavior::FindBoundBehavior(UClass*, UObject*, FName, FName, bool)"
+			    " { return nullptr; }\n"
+			    "int32 UModBehavior::BindBehaviorEvent(FName, const TCHAR*, FName, const FModBehaviorEvent&, "
+			    "FModExtensionToken& Token) { Token = {}; return -1; }\n"
+			    "UObject* UModBehavior::GetBehaviorOwner() const { return nullptr; }\n";
 		}
 		const auto& Instance = Declarations.at("ModInstance").get_ref<const std::string&>();
 		if (Instance.find("GetWorld() const override;") != std::string::npos)

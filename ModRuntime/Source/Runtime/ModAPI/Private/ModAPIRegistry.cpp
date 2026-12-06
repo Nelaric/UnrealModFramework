@@ -1064,6 +1064,12 @@ bool FNativeAccess::ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWrita
 	return true;
 }
 
+bool FNativeAccess::MatchesObject(uint64 Context, uint64 Object, const UObject& Source)
+{
+	const auto Binding = ResolveAnyObject(Context, Object);
+	return Binding.IsSuccess() && Binding.GetValue().State->Object.Get() == &Source;
+}
+
 TModResult<const UObject*> FNativeAccess::ReadPayloadObject(const FObjectBinding& Binding)
 {
 	using FResult = TModResult<const UObject*>;

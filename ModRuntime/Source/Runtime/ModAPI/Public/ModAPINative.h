@@ -76,6 +76,8 @@ public:
 	static bool OwnsContext(uint64 Context, const FCaller& Caller);
 	/// Recovers the path of a live SDK reference owned by the calling context.
 	static bool ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath);
+	/// Checks whether a live binding identifies this exact source object.
+	static bool MatchesObject(uint64 Context, uint64 Object, const UObject& Source);
 	/// Reads an object while its callback lease is valid.
 	static TModResult<const UObject*> ReadPayloadObject(const FObjectBinding& Binding);
 

@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "ModAPIHost.h"
 #include "ModAPINative.h"
+#include "ModBehavior.h"
 #include "ModExtensionLibrary.h"
 #include "ModExtensionSubsystem.h"
 #include "ModInstance.h"
@@ -141,6 +142,27 @@ public:
 		     {
 			     auto* Extensions = FindExtensions(Mod);
 			     return static_cast<int32>(Extensions ? Extensions->ContinueBlueprintBehavior(Mod) : EError::NotReady);
+		     },
+		     [](UObject& Mod, FName Alias, FName TypeId, bool bPlayerProvider, uint64& Context, uint64& Object)
+		     {
+			     auto* Extensions = FindExtensions(Mod);
+			     return Extensions &&
+			            Extensions->FindBlueprintBehaviorObject(Mod, Alias, TypeId, bPlayerProvider, Context, Object);
+		     },
+		     [](UModBehavior& Behavior, FName Id, const TCHAR* Signature, FName SourceType,
+		        const FModBehaviorEvent& Delegate, FModExtensionToken& Token)
+		     {
+			     auto* Extensions = FindExtensions(Behavior);
+			     return static_cast<int32>(Extensions ? Extensions->BindBlueprintBehaviorEvent(
+			                                                Behavior, Id, Signature, SourceType, Delegate, Token)
+			                                          : EError::NotReady);
+		     },
+		     [](UModBehavior& Behavior, const FModExtensionToken& Token)
+		     {
+			     if (auto* Extensions = FindExtensions(Behavior))
+			     {
+				     Extensions->UnbindBlueprintBehaviorEvent(Behavior, Token);
+			     }
 		     }});
 		UModInstance::SetHostAPIBridge(
 		    [](UModInstance& Mod, FName TypeId, const TCHAR* Signature, uint64& Context, uint64& Object)

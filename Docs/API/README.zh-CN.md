@@ -10,7 +10,7 @@
 
 ## 蓝图行为 SDK
 
-`<GameSDK>ModBehaviors.h` 声明 `GameExport` 中具有 UE 反射的 `UModBehavior` 子类。每个已发布的 `Hook_Pre*`、`Hook_On*`、`Hook_Post*` 及 `Event_*` 回调都有无参蓝图原生事件 `ExecuteX()` 和 C++ 虚函数 `X()`，默认实现转发给 `X()`。生成的源对象节点返回经授权的 World API 视图，回调返回即失效。已授权的 On 覆写须调用一次 **Next Mod Hook**，成功时返回零，失败时返回宿主 continuation 错误。需要显式选择载荷和操作时，使用蓝图扩展库。 [Mod 作者指南](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+`GameExport/Public` 下每个导出类型的头文件定义其具有 UE 反射的 `UModBehavior` 子类。`<GameSDK>ModBehaviors.h` 汇总包含这些头文件。每个已发布的 `Hook_Pre*`、`Hook_On*`、`Hook_Post*` 及 `Event_*` 回调都有无参蓝图原生事件 `ExecuteX()` 和 C++ 虚函数 `X()`，默认实现转发给 `X()`。公开 API 通过行为类的成员调用。蓝图成员节点报告执行结果和错误码，C++ 成员接受可选的错误输出。授权别名、提供者、服务及 API 返回值提供带类型的行为引用。`BindEvent_*()` 与 `UnbindEvent()` 使用 World 分发器。已授权的 On 覆写须调用一次 **Next Mod Hook**，成功时返回零，失败时返回宿主 continuation 错误。需要显式选择载荷和操作时，使用蓝图扩展库。 [Mod 作者指南](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## Native SDK
 

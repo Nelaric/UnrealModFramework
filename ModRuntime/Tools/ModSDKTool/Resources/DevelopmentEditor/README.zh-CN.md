@@ -18,10 +18,10 @@
 
 ## 创建 Mod 行为蓝图
 
-SDK 在 `Source/GameExport/Public` 下发布 UE 行为头。`BP_ThirdPersonCharacter.h` 提供 `UBP_ThirdPersonCharacterModBehavior`，其行为基类为 `UModBehavior`。继承这个 UE 反射父类的 C++ 模块声明 `GameExport` 和 `ModLoader` 依赖。以 `Hook_PostInit` 为例，调用走 `ExecuteHook_PostInit()`。蓝图覆写事件 **Hook_PostInit**，C++ 子类声明 `virtual void Hook_PostInit() override;`。默认的 `ExecuteHook_PostInit_Implementation()` 会调用这个虚函数。
+SDK 在 `Source/GameExport/Public` 下的独立头文件中定义各个 UE 行为类。`BP_ThirdPersonCharacter.h` 定义 `UBP_ThirdPersonCharacterModBehavior`，并包含其父类头文件 `ExampleCharacter.h`。继承这个 UE 反射父类的 C++ 模块声明 `GameExport` 和 `ModLoader` 依赖。以 `Hook_PostInit` 为例，调用走 `ExecuteHook_PostInit()`。蓝图覆写事件 **Hook_PostInit**，C++ 子类声明 `virtual void Hook_PostInit() override;`。默认的 `ExecuteHook_PostInit_Implementation()` 会调用这个虚函数。
 
 1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到选定打包的内容目录。
-2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中调用 **Get BP_ThirdPersonCharacter Source**，检查它的成功输出，再把源对象视图接到 `SwitchCharacterGender` 等公开 API 节点的 **Target**。蓝图变量属于当前 World 的 Mod 行为实例。
+2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中直接在 **Self** 上调用继承来的 **Switch Character Gender** 成员节点。图表需要处理调用失败时，可以使用节点的失败输出和错误码。蓝图变量属于当前 World 的 Mod 行为实例。
 3. 把 Hook 或 Event ID 加入蓝图包的扩展清单，并在打包时选择该清单。如果 SDK 将继承的 Init Hook 标识为 `hook/ue.example.examplecharacter/init`，清单写法如下。
 
    ```json
@@ -31,7 +31,20 @@ SDK 在 `Source/GameExport/Public` 下发布 UE 行为头。`BP_ThirdPersonChara
    }
    ```
 
-宿主在准备 World 时，只激活同一 Mod 内每条继承链末端的具体类。子蓝图会继承父类的覆写。同一 Mod 内各个具体末端类分别拥有自己的实例。源对象视图在同步事件返回时失效。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
+宿主在准备 World 时，只激活同一 Mod 内每条继承链末端的具体类。子蓝图会继承父类的覆写。同一 Mod 内各个具体末端类分别拥有自己的实例。在同步回调内，行为实例的成员 API 使用当前回调的源对象。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
+
+在 C++ 覆写中，调用语法和普通成员函数一样。
+
+```cpp
+void Hook_PostInit() override
+{
+	SwitchCharacterGender(true);
+}
+```
+
+在回调外，可以通过游戏授权的别名查找行为对象，获取带类型的 World 提供者或服务，或使用导出 API 返回的行为对象。例如，`UBP_ThirdPersonCharacterModBehavior::FindBP_ThirdPersonCharacter(Mod, Alias)` 返回带类型的指针，查找失败时返回空指针。需要保留引用时，放入 UE 跟踪的字段。源对象、Mod 或 World 失效时绑定到期。在回调中返回的借用对象沿用回调的有效期。C++ 成员调用可传入可选的 `int64* OutError`。
+
+使用行为类的 `BindEvent_*()` 成员绑定委托，再把订阅令牌传给 `UnbindEvent()` 退订。绑定到对象的行为只接收该对象的事件。委托的接收者应是 Mod 实例、它的行为或它们拥有的对象。订阅某个游戏对象的事件需要该对象的 World 绑定。旧 SDK 图表使用的源对象节点和静态调用节点需替换为新的成员节点，再重新编译。
 
 ## 声明并绑定扩展
 

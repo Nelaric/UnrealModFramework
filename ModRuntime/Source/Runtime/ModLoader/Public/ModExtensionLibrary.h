@@ -6,7 +6,11 @@
 
 #include "ModExtensionLibrary.generated.h"
 
+class UModBehavior;
 class UModInstance;
+
+/// Receives a published event on its Mod behavior.
+DECLARE_DYNAMIC_DELEGATE(FModBehaviorEvent);
 
 /// A game-thread callback stage in the World extension bus.
 UENUM(BlueprintType)
@@ -148,6 +152,15 @@ public:
 	static MODLOADER_API bool GetModBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,
 	                                               FModPayloadObject& OutSource);
 
+	/// Finds an object or player provider allowed by the World policy.
+	static bool FindBehaviorObject(UObject& Owner, FName Alias, FName TypeId, bool bPlayerProvider, uint64& Context,
+	                               uint64& Object);
+	/// Binds a delegate through the World extension dispatcher.
+	static int32 BindBehaviorEvent(UModBehavior& Behavior, FName Id, const TCHAR* Signature, FName SourceType,
+	                               const FModBehaviorEvent& Delegate, FModExtensionToken& Token);
+	/// Unsubscribes a delegate owned by the behavior.
+	static void UnbindBehaviorEvent(UModBehavior& Behavior, const FModExtensionToken& Token);
+
 	struct FBridge
 	{
 		int32 (*Register)(UModInstance&, FName, FName, FName, EModExtensionStage, EModExtensionOperation, int32,
@@ -158,6 +171,9 @@ public:
 		int32 (*RegisterBehavior)(UObject&, FName, const TCHAR*, FName, EModExtensionStage, FName);
 		bool (*BehaviorSource)(UObject&, FName, const TCHAR*, FModPayloadObject&);
 		int32 (*ContinueBehavior)(UObject&);
+		bool (*FindObject)(UObject&, FName, FName, bool, uint64&, uint64&);
+		int32 (*BindEvent)(UModBehavior&, FName, const TCHAR*, FName, const FModBehaviorEvent&, FModExtensionToken&);
+		void (*UnbindEvent)(UModBehavior&, const FModExtensionToken&);
 	};
 	static MODLOADER_API void SetBridge(FBridge Bridge);
 };

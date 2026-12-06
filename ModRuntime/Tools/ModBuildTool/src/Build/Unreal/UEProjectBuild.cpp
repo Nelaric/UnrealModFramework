@@ -336,6 +336,26 @@ void UEProjectBuild::Build(UEHookTarget Target)
 	UEHookBuild::Run(Target);
 }
 
+namespace
+{
+std::string SDKRuntimeModule(const fs::path& Plugin)
+{
+	const auto Descriptor = ContextDocument::ReadJson(Plugin);
+	const auto Name = Descriptor.contains("UMFSharedRuntimeModule")
+	                      ? ContextDocument::Text(Descriptor, "UMFSharedRuntimeModule")
+	                      : Path::PathToUtf8(Plugin.stem()) + "Runtime";
+	const auto& Modules = Descriptor.at("Modules");
+	if (!Modules.is_array() ||
+	    std::ranges::count_if(Modules, [&Name](const auto& Module)
+	                          { return Module.value("Name", "") == Name && Module.value("Type", "") == "Runtime"; }) !=
+	        1)
+	{
+		throw std::runtime_error("The SDK plugin must declare its shared Runtime module " + Name + " exactly once.");
+	}
+	return Name;
+}
+} // namespace
+
 Json UEProjectBuild::BuildDevelopment(UEHookTarget Host, const fs::path& Location, const fs::path& SDKPlugin)
 {
 	Host.Project = fs::canonical(Path::FileSystemPath(Host.Project));
@@ -346,6 +366,7 @@ Json UEProjectBuild::BuildDevelopment(UEHookTarget Host, const fs::path& Locatio
 	{
 		throw std::runtime_error("The build workspace must be outside the original project and engine.");
 	}
+	const auto RuntimeModule = SDKPlugin.empty() ? std::string{} : SDKRuntimeModule(SDKPlugin);
 	const BuildLock Lock(Workspace);
 	fs::create_directories(Path::FileSystemPath(Workspace));
 	std::cerr << "ModRuntime: Preparing isolated host workspace " << Path::PathToUtf8(Workspace) << '\n';
@@ -367,7 +388,7 @@ Json UEProjectBuild::BuildDevelopment(UEHookTarget Host, const fs::path& Locatio
 	UEHookBuild::Run(Host);
 	if (!SDKPlugin.empty())
 	{
-		return UEHookBuild::VerifyGameRuntime(Host, Path::PathToUtf8(SDKPlugin.stem()) + "Runtime");
+		return UEHookBuild::VerifyGameRuntime(Host, RuntimeModule);
 	}
 	return {{"project", Path::PathToUtf8(Host.Project)},
 	        {"editor", Editor},

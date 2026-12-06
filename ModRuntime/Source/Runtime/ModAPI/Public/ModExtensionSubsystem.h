@@ -13,7 +13,10 @@
 class UDataAsset;
 class ULevel;
 class ULocalPlayer;
+class UModBehavior;
 class UModInstance;
+class FModBehaviorEvent;
+struct FModExtensionToken;
 class USceneComponent;
 struct FModExtensionWorld;
 struct FModPayloadObject;
@@ -307,6 +310,16 @@ public:
 	/// Returns the active behavior callback's opaque source view.
 	bool GetBlueprintBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature, FModPayloadObject& OutSource);
 
+	/// Finds a behavior target through the game-authored World alias policy.
+	bool FindBlueprintBehaviorObject(UObject& Owner, FName Alias, FName TypeId, bool bPlayerProvider, uint64& Context,
+	                                 uint64& Object);
+	/// Registers a delegate on an authorized behavior.
+	Mod::API::EError BindBlueprintBehaviorEvent(UModBehavior& Behavior, FName Id, const TCHAR* Signature,
+	                                            FName SourceType, const FModBehaviorEvent& Delegate,
+	                                            FModExtensionToken& Token);
+	/// Removes a registration belonging to the behavior.
+	void UnbindBlueprintBehaviorEvent(UModBehavior& Behavior, const FModExtensionToken& Token);
+
 	/// Invokes the active synchronous Blueprint Wrap continuation.
 	Mod::API::EError ContinueBlueprintBehavior(UObject& Owner);
 
@@ -314,6 +327,7 @@ protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 
 private:
+	void UnregisterOwned(UObject& Owner, const Mod::Extension::FSubscription& Token, const UObject* Target);
 	friend class UModAPIHostSubsystem;
 	friend class Mod::Extension::FModNetworkHandshake;
 	friend class Mod::Extension::FModExtensionSave;

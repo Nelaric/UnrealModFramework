@@ -18,10 +18,10 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
 
 ## Create a Mod behavior Blueprint
 
-The SDK publishes the UE behavior headers in `Source/GameExport/Public`. `BP_ThirdPersonCharacter.h` exposes `UBP_ThirdPersonCharacterModBehavior`, a descendant of `UModBehavior`. A C++ UE module that subclasses the parent declares `GameExport` and `ModLoader` dependencies. For a callback such as `Hook_PostInit`, call `ExecuteHook_PostInit()`, override the Blueprint event **Hook_PostInit**, or declare `virtual void Hook_PostInit() override;` on a C++ subclass. The default `ExecuteHook_PostInit_Implementation()` invokes that virtual callback.
+The SDK defines each UE behavior class in its own header under `Source/GameExport/Public`. `BP_ThirdPersonCharacter.h` defines `UBP_ThirdPersonCharacterModBehavior` and includes its parent header, `ExampleCharacter.h`. A C++ UE module that subclasses the parent declares `GameExport` and `ModLoader` dependencies. For a callback such as `Hook_PostInit`, call `ExecuteHook_PostInit()`, override the Blueprint event **Hook_PostInit**, or declare `virtual void Hook_PostInit() override;` on a C++ subclass. The default `ExecuteHook_PostInit_Implementation()` invokes that virtual callback.
 
 1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the content selected for packaging.
-2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, use **Get BP_ThirdPersonCharacter Source** and check its success output. Connect the source to the **Target** of an exported API node such as `SwitchCharacterGender`. Blueprint variables belong to the Mod behavior instance for that World.
+2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, call the inherited **Switch Character Gender** member node on **Self**. Use its failure output and error code when the graph needs to handle a rejected call. Blueprint variables belong to the Mod behavior instance for that World.
 3. Add the Hook or Event ID to the Blueprint package's extension manifest and select that manifest when packaging. For example, if the SDK identifies the inherited Init Hook as `hook/ue.example.examplecharacter/init`, the declaration is:
 
    ```json
@@ -31,7 +31,20 @@ The SDK publishes the UE behavior headers in `Source/GameExport/Public`. `BP_Thi
    }
    ```
 
-During World preparation, the host activates only the concrete leaves of each inheritance chain within the Mod. A child Blueprint inherits the parent's overrides. Separate concrete leaf classes in the same Mod each get an instance. The source view expires when the synchronous event returns. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
+During World preparation, the host activates only the concrete leaves of each inheritance chain within the Mod. A child Blueprint inherits the parent's overrides. Separate concrete leaf classes in the same Mod each get an instance. Member APIs on the active behavior use the source of that synchronous callback. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
+
+In a C++ override the same call uses the ordinary member syntax.
+
+```cpp
+void Hook_PostInit() override
+{
+	SwitchCharacterGender(true);
+}
+```
+
+Outside a callback, find a behavior with a game-authorized alias, acquire the typed World provider or service, or use a behavior returned by an exported API. For example, `UBP_ThirdPersonCharacterModBehavior::FindBP_ThirdPersonCharacter(Mod, Alias)` returns a typed pointer or null. Retain the reference in a UE-tracked field when needed. The binding expires with its source, Mod or World. Objects returned during a callback share that callback's lease. C++ member calls accept an optional `int64* OutError`.
+
+Bind a delegate using the behavior's `BindEvent_*()` member and remove it using `UnbindEvent()` with the returned subscription token. A bound object receives only its own events. Bind delegates on the Mod instance, its behaviors, or their owned objects. Retain a World binding to subscribe to a particular game object. Recompile graphs using the previous SDK's source getter and static call nodes with the new member nodes.
 
 ## Declare and bind extensions
 
