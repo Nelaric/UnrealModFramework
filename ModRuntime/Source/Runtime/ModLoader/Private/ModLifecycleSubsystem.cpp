@@ -173,7 +173,7 @@ void UModLifecycleSubsystem::Deactivate(const FString& ModId)
 	}
 	for (const TStrongObjectPtr<UModInstance>& Instance : Unloading)
 	{
-		Instance->OnModBeforeUnload();
+		Instance->ExecuteOnModBeforeUnload();
 		if (UWorld* World = Instance->GetWorld())
 		{
 			World->GetLatentActionManager().RemoveActionsForObject(Instance.Get());
@@ -214,7 +214,7 @@ void UModLifecycleSubsystem::DispatchResults(ELoadOrigin Origin, TConstArrayView
 		Notification.Reason = Result.Detail;
 		for (int32 Index = 0; bActive && Index < Instances.Num(); ++Index)
 		{
-			Instances[Index].Instance->OnModLoadCompleted(Notification);
+			Instances[Index].Instance->ExecuteOnModLoadCompleted(Notification);
 		}
 	}
 }

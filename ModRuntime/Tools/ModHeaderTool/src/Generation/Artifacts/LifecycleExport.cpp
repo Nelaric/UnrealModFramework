@@ -14,10 +14,20 @@ namespace Mod::HeaderTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
-std::string LifecycleExport::ExportLifecycleDeclarations(const fs::path& Source)
+std::vector<std::string> LifecycleExport::ExportedClasses(const fs::path& Source)
+{
+	std::vector<std::string> Classes{"ModInstance", "ModInstanceSubSystem", "ModExtensionLibrary"};
+	if (fs::is_regular_file(Source / "ModBehavior.h"))
+	{
+		Classes.emplace_back("ModBehavior");
+	}
+	return Classes;
+}
+
+std::string LifecycleExport::ExportLifecycleDeclarations(const fs::path& Source, int& Version)
 {
 	Json Declarations = Json::object();
-	for (const std::string Name : LifecycleClasses)
+	for (const auto& Name : ExportedClasses(Source))
 	{
 		const std::string Header = TextFile::ReadTextFile(Source / (Name + ".h"));
 		const std::string GeneratedInclude = "#include \"" + Name + ".generated.h\"";
@@ -32,7 +42,9 @@ std::string LifecycleExport::ExportLifecycleDeclarations(const fs::path& Source)
 		std::erase(Declaration, '\r');
 		Declarations[Name] = std::move(Declaration);
 	}
-	return Json{{"format", "UMF.ModLifecycleExport"}, {"schemaVersion", 2}, {"declarations", Declarations}}.dump(2) +
+	Version = Declarations.contains("ModBehavior") ? 3 : 2;
+	return Json{{"format", "UMF.ModLifecycleExport"}, {"schemaVersion", Version}, {"declarations", Declarations}}.dump(
+	           2) +
 	       '\n';
 }
 } // namespace Mod::HeaderTool

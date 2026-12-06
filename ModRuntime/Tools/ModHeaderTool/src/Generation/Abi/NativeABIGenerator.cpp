@@ -751,7 +751,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		SDKAPIs.push_back(std::move(Entry));
 	}
 	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null() &&
-	                             Lifecycle.value("schemaVersion", 0) == 2;
+	                             Lifecycle.value("schemaVersion", 0) >= 2;
 	Json SDK{{"format", "UMF.SdkContract"},
 	         {"schemaVersion", 3},
 	         {"adapterABI", "ContextHandlesV1"},

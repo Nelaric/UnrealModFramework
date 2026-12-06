@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace Mod::HeaderTool
 {
@@ -13,7 +14,7 @@ class LifecycleExport
 {
 public:
 	static constexpr const char* LifecyclePath = "Contract/ModLifecycle.json";
-	static constexpr const char* LifecycleClasses[] = {"ModInstance", "ModInstanceSubSystem", "ModExtensionLibrary"};
-	static std::string ExportLifecycleDeclarations(const fs::path& Source);
+	static std::vector<std::string> ExportedClasses(const fs::path& Source);
+	static std::string ExportLifecycleDeclarations(const fs::path& Source, int& Version);
 };
 } // namespace Mod::HeaderTool

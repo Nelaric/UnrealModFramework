@@ -46,13 +46,13 @@ void UModInstance::SetExtensionWorld(UModInstance& Instance, UWorld& World, FStr
 void UModInstance::RegisterExtensions()
 {
 	check(IsInGameThread());
-	OnModRegister();
+	ExecuteOnModRegister();
 }
 
 void UModInstance::BindExtensions()
 {
 	check(IsInGameThread());
-	OnModBind();
+	ExecuteOnModBind();
 }
 
 void UModInstance::ReleaseExtensions(bool bNotify)
@@ -64,7 +64,7 @@ void UModInstance::ReleaseExtensions(bool bNotify)
 	}
 	if (bNotify)
 	{
-		OnModBeforeUnload();
+		ExecuteOnModBeforeUnload();
 	}
 	if (UWorld* World = GetWorld())
 	{

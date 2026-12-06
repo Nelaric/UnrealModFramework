@@ -198,7 +198,7 @@ template <class T, class... TContext> struct THandlerCalls
 /// One resolved handler bound to its original owner and exact signature.
 struct FHandler
 {
-	TWeakObjectPtr<UModInstance> Owner;
+	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<UObject> Target;
 	TSharedPtr<const void> Identity;
 	FName Function;

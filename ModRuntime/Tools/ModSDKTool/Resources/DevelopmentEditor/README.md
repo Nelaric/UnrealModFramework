@@ -18,7 +18,7 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
 
 ## Create a Mod behavior Blueprint
 
-The SDK publishes the matching UE behavior headers in `Source/GameExport/Public`. For `BP_ThirdPersonCharacter.h`, the UE reflected parent is `UModBehavior_BP_ThirdPersonCharacter`. A UE module that depends on `GameExport` can include that header using its normal public include paths. A C++ subclass of this UE reflected parent also declares `ModLoader` as a dependency to link the inherited `UModInstance` methods.
+The SDK publishes the UE behavior headers in `Source/GameExport/Public`. `BP_ThirdPersonCharacter.h` exposes `UBP_ThirdPersonCharacterModBehavior`, a descendant of `UModBehavior`. A C++ UE module that subclasses the parent declares `GameExport` and `ModLoader` dependencies. For a callback such as `Hook_PostInit`, call `ExecuteHook_PostInit()`, override the Blueprint event **Hook_PostInit**, or declare `virtual void Hook_PostInit() override;` on a C++ subclass. The default `ExecuteHook_PostInit_Implementation()` invokes that virtual callback.
 
 1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the content selected for packaging.
 2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, use **Get BP_ThirdPersonCharacter Source** and check its success output. Connect the source to the **Target** of an exported API node such as `SwitchCharacterGender`. Blueprint variables belong to the Mod behavior instance for that World.

@@ -10,7 +10,7 @@ To read the reference for a particular revision, check out that revision, put Do
 
 ## Blueprint behavior SDK
 
-`<GameSDK>ModBehaviors.h` declares the reflected Mod parents in `GameExport`. Concrete Blueprints override their published `Hook_Pre*`, `Hook_On*`, `Hook_Post*` and `Event_*` events. Override events have zero parameters. The generated typed source getters return a success flag and a World API view that expires at callback return. Call **Next Mod Hook** once during an authorized On override. It returns zero on success or the host continuation error. The regular Blueprint extension library remains available for explicit payload and operation selection. [Mod author guide](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+`<GameSDK>ModBehaviors.h` declares reflected `UModBehavior` descendants in `GameExport`. Each published `Hook_Pre*`, `Hook_On*`, `Hook_Post*` and `Event_*` callback has a zero-argument Blueprint native event `ExecuteX()` and a C++ virtual `X()`. The default implementation forwards to `X()`. The generated source getter returns an authorized World API view that expires at callback return. Call **Next Mod Hook** once during an authorized On override. It returns zero on success or the host continuation error. Use the regular Blueprint extension library for explicit payload and operation selection. [Mod author guide](../../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Native SDK
 

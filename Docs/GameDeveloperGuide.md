@@ -67,7 +67,7 @@ The API reference lists available integration entry points and signatures. [API 
 
 ### Publish Blueprint behavior parents
 
-MDT generates reflected `UModInstance` descendants in `GameExport` from the same explicit export contract used by Native SDK generation. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter`, for example, appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker. Its inherited overrides run on compatible existing game characters. Keep the published type and member identities stable when updating the game, and grant the package the channel and API permissions its behavior uses. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by Native SDK generation. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. The SDK's versioned reflection projection supplies redirects for earlier generated behavior names. Reopen and recook affected Blueprints with the matching SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Build the host
 

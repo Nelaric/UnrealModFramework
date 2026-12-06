@@ -179,13 +179,15 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	}
 	if (!Model.LifecycleSource.empty())
 	{
-		Projection.LifecycleExport = LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource);
-		Projection.Lifecycle = {{"schemaVersion", 2},
+		int LifecycleVersion = 0;
+		Projection.LifecycleExport =
+		    LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource, LifecycleVersion);
+		Projection.Lifecycle = {{"schemaVersion", LifecycleVersion},
 		                        {"module", "ModLoader"},
 		                        {"resource", LifecycleExport::LifecyclePath},
 		                        {"resourceHash", Hash::HashBytes(Projection.LifecycleExport)}};
 		Projection.Contract["modLifecycle"] = Projection.Lifecycle;
-		Projection.Contract["blueprintBehaviorVersion"] = 1;
+		Projection.Contract["blueprintBehaviorVersion"] = LifecycleVersion == 3 ? 2 : 1;
 	}
 	if (!Model.Extensions.empty())
 	{

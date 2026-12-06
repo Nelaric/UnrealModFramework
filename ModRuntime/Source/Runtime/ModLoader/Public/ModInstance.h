@@ -89,6 +89,41 @@ public:
 	                                     uint64& OutObject);
 
 public:
+	/// Dispatches load completion to Blueprint or the C++ override.
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
+	          meta = (DisplayName = "On Mod Load Completed"))
+	MODLOADER_API void ExecuteOnModLoadCompleted(const FModLoadNotification& Result);
+	virtual void ExecuteOnModLoadCompleted_Implementation(const FModLoadNotification& Result)
+	{
+		OnModLoadCompleted(Result);
+	}
+
+	/// Dispatches unload notification to Blueprint or the C++ override.
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
+	          meta = (DisplayName = "On Mod Before Unload"))
+	MODLOADER_API void ExecuteOnModBeforeUnload();
+	virtual void ExecuteOnModBeforeUnload_Implementation()
+	{
+		OnModBeforeUnload();
+	}
+
+	/// Dispatches the mod register callback to Blueprint or the native override.
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
+	          meta = (DisplayName = "On Mod Register"))
+	MODLOADER_API void ExecuteOnModRegister();
+	virtual void ExecuteOnModRegister_Implementation()
+	{
+		OnModRegister();
+	}
+
+	/// Dispatches the mod bind callback to Blueprint or the native override.
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Bind"))
+	MODLOADER_API void ExecuteOnModBind();
+	virtual void ExecuteOnModBind_Implementation()
+	{
+		OnModBind();
+	}
+
 	using FAcquireModService = bool (*)(UModInstance&, FName, FName, const TCHAR*, uint64&, uint64&);
 	static MODLOADER_API void SetServiceBridge(FAcquireModService Acquire);
 	using FAcquireWorldAPI = bool (*)(UModInstance&, FName, const TCHAR*, uint64&, uint64&);
@@ -117,7 +152,8 @@ protected:
 	 * @param Result The same load result passed to the C++
 	 * entry point.
 	 */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Load Completed"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle",
+	          meta = (DisplayName = "On Mod Load Completed (Legacy)"))
 	MODLOADER_API void ReceiveModLoadCompleted(const FModLoadNotification& Result);
 
 	/** @brief Releases game state and references before this Mod is unloaded.
@@ -132,11 +168,13 @@ protected:
 	}
 
 	/// Blueprint event dispatched before this Mod's content is unloaded.
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Before Unload"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle",
+	          meta = (DisplayName = "On Mod Before Unload (Legacy)"))
 	MODLOADER_API void ReceiveModBeforeUnload();
 
 	/// Registers this mod's extensions while its World is preparing.
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Register"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle",
+	          meta = (DisplayName = "On Mod Register (Legacy)"))
 	MODLOADER_API void ReceiveModRegister();
 
 	/// Registers compiled C++ extensions before the World is ready.
@@ -146,7 +184,7 @@ protected:
 	}
 
 	/// Acquires declared services after all providers register.
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Bind"))
+	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Bind (Legacy)"))
 	MODLOADER_API void ReceiveModBind();
 
 	/// Binds compiled C++ consumers after all providers are registered.

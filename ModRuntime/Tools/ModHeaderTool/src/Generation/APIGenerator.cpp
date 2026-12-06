@@ -46,7 +46,7 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
 	{
 		Model.LifecycleSource = fs::canonical(LifecycleSource);
 		Model.Dependencies.insert(fs::canonical(Model.LifecycleSource / "ModExtensionABI.h"));
-		for (const std::string Name : LifecycleExport::LifecycleClasses)
+		for (const auto& Name : LifecycleExport::ExportedClasses(Model.LifecycleSource))
 		{
 			Model.Dependencies.insert(fs::canonical(Model.LifecycleSource / (Name + ".h")));
 		}

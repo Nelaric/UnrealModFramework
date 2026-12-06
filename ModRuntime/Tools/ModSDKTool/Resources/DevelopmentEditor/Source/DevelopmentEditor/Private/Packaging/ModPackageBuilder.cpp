@@ -260,15 +260,24 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& MigratedPackages, bool bHasExtensions,
                              TArray<TSharedPtr<FJsonValue>>& Classes)
 {
-	const UClass* Base = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModInstance"));
-	if (!Base)
+	const UClass* Lifecycle = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModInstance"));
+	const UClass* Behavior = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModBehavior"));
+	if (!Lifecycle && !Behavior)
 	{
 		return true;
 	}
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.ScanPathsSynchronous({Root});
 	TSet<FTopLevelAssetPath> Derived;
-	Registry.GetDerivedClassNames({Base->GetClassPathName()}, {}, Derived);
+	if (Lifecycle)
+	{
+		Registry.GetDerivedClassNames({Lifecycle->GetClassPathName()}, {}, Derived);
+	}
+	TSet<FTopLevelAssetPath> BehaviorClasses;
+	if (Behavior)
+	{
+		Registry.GetDerivedClassNames({Behavior->GetClassPathName()}, {}, BehaviorClasses);
+	}
 	FARFilter Filter;
 	Filter.PackagePaths.Add(FName(*Root));
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
@@ -291,8 +300,16 @@ bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& Mi
 			continue;
 		}
 		FString Path = FPackageName::ExportTextPathToObjectPath(GeneratedClass);
-		if (Derived.Contains(FTopLevelAssetPath(Path)))
+		const FTopLevelAssetPath ClassPath(Path);
+		const bool bBehavior = BehaviorClasses.Contains(ClassPath);
+		if (bBehavior || Derived.Contains(ClassPath))
 		{
+			if (bBehavior && !bHasExtensions)
+			{
+				UE_LOG(LogModPackaging, Error, TEXT("Select an extension manifest for Mod behavior Blueprint %s."),
+				       *Path);
+				return false;
+			}
 			FString NativeParent;
 			if (!bHasExtensions && Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
 			{

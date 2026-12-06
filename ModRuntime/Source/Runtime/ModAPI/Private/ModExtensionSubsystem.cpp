@@ -303,6 +303,12 @@ void UModExtensionSubsystem::Stop()
 TModResult<FSubscription> UModExtensionSubsystem::Register(UModInstance& Owner, FName Id, const FString& Signature,
                                                            FHandler Handler)
 {
+	return RegisterOwned(Owner, Id, Signature, MoveTemp(Handler));
+}
+
+TModResult<FSubscription> UModExtensionSubsystem::RegisterOwned(UObject& Owner, FName Id, const FString& Signature,
+                                                                FHandler Handler)
+{
 	using FResult = TModResult<FSubscription>;
 	if (!IsInGameThread())
 	{
@@ -312,12 +318,13 @@ TModResult<FSubscription> UModExtensionSubsystem::Register(UModInstance& Owner, 
 	{
 		return FResult::Failure(EError::NotReady);
 	}
+	const auto& Package = *State->Mods[State->Instances.FindChecked(FObjectKey(&Owner))].Package;
 	const auto Fail = [&](EError Error)
 	{
 		if (State->Phase == EState::Preparing && State->RegistrationError.IsEmpty())
 		{
 			State->RegistrationError = FString::Printf(TEXT("%s: extension registration failed for %s (%d)."),
-			                                           *Owner.GetModId(), *Id.ToString(), static_cast<int32>(Error));
+			                                           *Package.ModId, *Id.ToString(), static_cast<int32>(Error));
 		}
 		return FResult::Failure(Error);
 	};
@@ -331,15 +338,14 @@ TModResult<FSubscription> UModExtensionSubsystem::Register(UModInstance& Owner, 
 	{
 		return Fail(EError::SignatureMismatch);
 	}
-	const auto& Requirements =
-	    State->Mods[State->Instances.FindChecked(FObjectKey(&Owner))].Package->Extensions.Contracts;
+	const auto& Requirements = Package.Extensions.Contracts;
 	if (Signature.IsEmpty() &&
 	    !Requirements.ContainsByPredicate([&](const auto& Entry)
 	                                      { return Entry.Id == Id && Entry.Signature == Definition.Signature; }))
 	{
 		return Fail(EError::SignatureMismatch);
 	}
-	Handler.ModId = Owner.GetModId();
+	Handler.ModId = Package.ModId;
 	Handler.Owner = &Owner;
 	if (GetWorld()->bIsTearingDown || !State->HasGrant(Handler.ModId, Definition.Permission) ||
 	    (EnumHasAnyFlags(Handler.Operations, EOperation::ModifyInputs) &&
