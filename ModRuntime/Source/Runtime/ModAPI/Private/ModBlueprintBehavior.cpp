@@ -81,8 +81,13 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UModInstance& Owner, FN
 		return Fail(EError::SignatureMismatch);
 	}
 
+	const FString Key = Owner.GetClass()->GetPathName() + TEXT(":") + Function.ToString();
+	if (Key.Len() >= NAME_SIZE)
+	{
+		return Fail(EError::InvalidArgument);
+	}
 	FHandler Handler;
-	Handler.Key = Function;
+	Handler.Key = FName(*Key);
 	Handler.Target = &Owner;
 	Handler.Stage = Stage;
 	Handler.Operations = Stage == EStage::On ? EOperation::Wrap : EOperation::None;
