@@ -6,7 +6,7 @@
 
 ## 安装游戏 SDK
 
-使用游戏发行方指定的 UE Editor 构建、平台和架构。将游戏 SDK 插件复制到制作工程的 `<工程>/Plugins/`，启用后重新打开工程。来自游戏 Editor 的 SDK 以平台 `Current.json` 或编辑器通知指向的已完成版本为准。C++ 模块在 `.Build.cs` 中依赖 `GameExport`，即可使用 SDK 的公开头文件和调用接口。若发行方的版本化套件另附 `ModDevelopmentSDKEditor` 插件，请一并安装和启用。
+使用游戏发行方指定的 UE Editor 构建、平台和架构。将游戏 SDK 插件复制到制作工程的 `<工程>/Plugins/`，启用后重新打开工程。对于游戏 Editor 构建的开发 SDK，完成通知会打开该平台的固定插件目录。重建 SDK 时可以继续使用指向该目录的目录联接。C++ 模块在 `.Build.cs` 中依赖 `GameExport`，即可使用 SDK 的公开头文件和调用接口。若发行方的版本化套件另附 `ModDevelopmentSDKEditor` 插件，请一并安装和启用。
 
 使用游戏发行 SDK 打包。Windows SDK 生成一个包含 Windows 和 Linux 的 x64、ARM64 四个目标的 `.mod`。macOS SDK 生成一个包含 Mac x64、ARM64 两个目标的 `.mod`。SDK 自动准备目标工具，并使用 UE 自带的 Python。资产和源码保留在本机。macOS 首次准备 Apple 工具时，按系统提示完成所需的授权。
 
@@ -95,6 +95,27 @@ public:
 private:
     UPROPERTY(Transient)
     int32 Counter = 0;
+};
+```
+
+如果游戏为 `BP_ThirdPersonCharacter` 公开了 `Hook_PostInit` 和 `SwitchCharacterGender`，可将下面的 Native 覆写保存到 `Source/TestMod/Public/Characters/TestModCharacter.h`。打包器根据覆写生成注册代码。
+
+```cpp
+#pragma once
+
+#include "BP_ThirdPersonCharacter.h"
+#include "TestModCharacter.generated.h"
+
+UCLASS()
+class UTestModCharacter : public BP_ThirdPersonCharacter
+{
+    GENERATED_BODY()
+
+public:
+    void Hook_PostInit() override
+    {
+        SwitchCharacterGender(true);
+    }
 };
 ```
 

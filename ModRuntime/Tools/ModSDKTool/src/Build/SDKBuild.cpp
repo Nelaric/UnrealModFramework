@@ -50,7 +50,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
                      const std::function<void()>& BeforePublish)
 {
 	using namespace Mod::BuildTool;
-	Json PlanResult = Plan();
+	const Json PlanResult = Plan();
 	SDKRequest BuildRequest = Request;
 	const std::string Plugin = JsonDocument::Text(BuildRequest.Document, "pluginName");
 	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
@@ -77,54 +77,49 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		}
 		return Result;
 	}
-	const auto Platform = bCurrent ? BuildRequest.Output.parent_path() : fs::path{};
-	Workspace Version(bCurrent ? BundlePublisher::NextVersion(Platform) : BuildRequest.Output,
-	                  Workspace::Layout::Output);
-	if (bCurrent)
-	{
-		BuildRequest.Output = Version.Root / Plugin;
-		PlanResult["outputDirectory"] = Path::PathToUtf8(BuildRequest.Output);
-	}
 	const fs::path& Bundle = BuildRequest.Output;
 	Tools::BuildProgress Progress("ModSDKTool", VerifyGame ? 4 : 3);
 	const Workspace Work(bCurrent ? BuildRequest.Project.parent_path() / "Intermediate/ModTools/SDK"
 	                              : fs::temp_directory_path(),
 	                     bCurrent ? Workspace::Layout::Fixed : Workspace::Layout::Temporary);
 	SDKInputs::SnapshotArtifacts(BuildRequest, Work.Root / "Inputs");
-	Progress.Advance(std::string(bCurrent ? "Build the SDK authoring plugin" : "Build the SDK authoring plugins") +
-	                 " with UHT and UBT in " + Path::PathToUtf8(Work.Root));
-	EditorPackage::BuildSDKPackages(BuildRequest, Work.Root, Plugin);
-	Progress.Advance("Write the SDK resources in the version directory");
-	const auto GameSource = (bCurrent ? Work.Root : Bundle) / GamePlugin;
-	if (!bCurrent || VerifyGame)
+	const auto Build = [&]() -> Json
 	{
-		PluginSources::PrepareSDKSource(BuildRequest, GameSource, true);
-	}
-	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
-	BundleAssembly::WriteSDKArtifacts(BuildRequest, Bundle);
-	Json Game;
-	if (VerifyGame)
-	{
-		Progress.Advance("Verify the SDK Runtime in the Game target");
-		Game = VerifyGame(GameSource / (Plugin + ".uplugin"), BuildRequest.Contract);
-	}
-	Progress.Advance("Publish the verified SDK bundle");
-	const auto Capabilities = BundleAssembly::WriteBundleManifest(BuildRequest, Bundle, Plugin, Game);
-	if (BeforePublish)
-	{
-		BeforePublish();
-	}
-	Version.KeepOutput();
+		Progress.Advance(std::string(bCurrent ? "Build the SDK authoring plugin" : "Build the SDK authoring plugins") +
+		                 " with UHT and UBT in " + Path::PathToUtf8(Work.Root));
+		EditorPackage::BuildSDKPackages(BuildRequest, Work.Root, Plugin);
+		Progress.Advance("Write the SDK resources in the output directory");
+		const auto GameSource = (bCurrent ? Work.Root : Bundle) / GamePlugin;
+		if (!bCurrent || VerifyGame)
+		{
+			PluginSources::PrepareSDKSource(BuildRequest, GameSource, true);
+		}
+		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
+		BundleAssembly::WriteSDKArtifacts(BuildRequest, Bundle);
+		Json Game;
+		if (VerifyGame)
+		{
+			Progress.Advance("Verify the SDK Runtime in the Game target");
+			Game = VerifyGame(GameSource / (Plugin + ".uplugin"), BuildRequest.Contract);
+		}
+		Progress.Advance("Finalize the verified SDK bundle");
+		const auto Capabilities =
+		    BundleAssembly::WriteBundleManifest(BuildRequest, Bundle, Plugin, Game, BeforePublish);
+		return {{"format", "UMF.SdkResult"},
+		        {"schemaVersion", 1},
+		        {"status", "Built"},
+		        {"bundle", Mod::BuildTool::Path::PathToUtf8(BuildRequest.Output)},
+		        {"inputFingerprint", BuildRequest.Fingerprint},
+		        {"capabilities", Capabilities}};
+	};
 	if (bCurrent)
 	{
-		BundlePublisher::RecordCurrent(Platform, BuildRequest);
+		return BundlePublisher::BuildCurrent(Bundle, Build);
 	}
-	return {{"format", "UMF.SdkResult"},
-	        {"schemaVersion", 1},
-	        {"status", "Built"},
-	        {"bundle", Mod::BuildTool::Path::PathToUtf8(BuildRequest.Output)},
-	        {"inputFingerprint", BuildRequest.Fingerprint},
-	        {"capabilities", Capabilities}};
+	Workspace Output(Bundle, Workspace::Layout::Output);
+	auto Result = Build();
+	Output.KeepOutput();
+	return Result;
 }
 
 SDKBuild::SDKBuild(const fs::path& Directory) : SDKBuild(Directory, {}, {}, SDKPublication::Versioned)

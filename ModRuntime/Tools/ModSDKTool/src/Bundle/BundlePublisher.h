@@ -4,19 +4,14 @@
 
 #include "ModSDKTool/src/Build/SDKRequest.h"
 
-#include <filesystem>
+#include <functional>
 
 namespace Mod::SDKTool
 {
-namespace fs = std::filesystem;
-
 class BundlePublisher
 {
 public:
-	/// Selects an unused version directory under the platform output.
-	static fs::path NextVersion(const fs::path& Platform);
-
-	/// Atomically records the completed version for the platform.
-	static void RecordCurrent(const fs::path& Platform, const SDKRequest& Request);
+	/// Rebuilds the SDK in its fixed directory, preserving the previous files on failure.
+	static Json BuildCurrent(const fs::path& Output, const std::function<Json()>& Build);
 };
 } // namespace Mod::SDKTool
