@@ -29,7 +29,7 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
    }
    ```
 
-The host creates the behavior instance during World preparation and registers its implemented overrides. The source view expires when the synchronous event returns. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
+During World preparation, the host activates only the concrete leaves of each inheritance chain within the Mod. A child Blueprint inherits the parent's overrides. Separate concrete leaf classes in the same Mod each get an instance. The source view expires when the synchronous event returns. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
 
 ## Declare and bind extensions
 
@@ -98,7 +98,7 @@ private:
 };
 ```
 
-Use the generated stage methods (`Hook_PreExampleHook`, `Hook_OnExampleHook` and `Hook_PostExampleHook`) and Event methods such as `Event_OnDeath` as published by the game. The SDK registers actual overrides. An On override wraps the operation by default and must call `Next()` once. If needed, a class can provide `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` with explicit operations, priority and order. The package's declared contract and the host's grants govern those requests. `Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` binds a member of a World-owned Mod object to the published Event and returns a movable subscription handle.
+Use the generated stage methods (`Hook_PreExampleHook`, `Hook_OnExampleHook` and `Hook_PostExampleHook`) and Event methods such as `Event_OnDeath` as published by the game. The SDK creates automatic instances for concrete leaf extension classes within the Mod and registers their actual overrides, including inherited methods. An On override wraps the operation by default and must call `Next()` once. If needed, a class can provide `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` with explicit operations, priority and order. The package's declared contract and the host's grants govern those requests. `Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` binds a member of a World-owned Mod object to the published Event and returns a movable subscription handle.
 
 Save this data class as `Source/MyMod/Public/Data/PlayerData.h`. Create it in a native callback with `Mod::Native::NewObject<UPlayerData>()`. Use `GetClass().FindProperty()` or `FindFunction()` to access the declared members. C++ operations on the fields and reflection use the same storage.
 

@@ -29,7 +29,7 @@
    }
    ```
 
-宿主在准备 World 时创建行为实例，并注册实际实现的覆写。源对象视图在同步事件返回时失效。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
+宿主在准备 World 时，只激活同一 Mod 内每条继承链末端的具体类。子蓝图会继承父类的覆写。同一 Mod 内各个具体末端类分别拥有自己的实例。源对象视图在同步事件返回时失效。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
 
 ## 声明并绑定扩展
 
@@ -98,7 +98,7 @@ private:
 };
 ```
 
-按游戏发布的声明使用 `Hook_PreExampleHook`、`Hook_OnExampleHook`、`Hook_PostExampleHook` 等阶段方法和 `Event_OnDeath` 等 Event 方法。SDK 注册实际覆盖的方法。On 覆盖默认包裹原操作，必须调用一次 `Next()`。需要调整时，类可以提供 `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` 显式指定操作、优先级和顺序。包中声明的契约及宿主授权决定请求是否生效。`Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` 将 World 内 Mod 自有对象的成员绑定到已发布的 Event，并返回可移动的订阅句柄。
+按游戏发布的声明使用 `Hook_PreExampleHook`、`Hook_OnExampleHook`、`Hook_PostExampleHook` 等阶段方法和 `Event_OnDeath` 等 Event 方法。SDK 为同一 Mod 的具体末端扩展类创建自动实例，并注册实际使用的覆写，包括继承的覆写。On 覆盖默认包裹原操作，必须调用一次 `Next()`。需要调整时，类可以提供 `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` 显式指定操作、优先级和顺序。包中声明的契约及宿主授权决定请求是否生效。`Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` 将 World 内 Mod 自有对象的成员绑定到已发布的 Event，并返回可移动的订阅句柄。
 
 将以下数据类保存为 `Source/MyMod/Public/Data/PlayerData.h`。在原生回调中通过 `Mod::Native::NewObject<UPlayerData>()` 创建实例。通过 `GetClass().FindProperty()` 或 `FindFunction()` 访问已声明成员。直接 C++ 操作和反射访问同一份字段数据。
 

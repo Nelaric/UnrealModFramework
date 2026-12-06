@@ -337,6 +337,8 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		{
 			continue;
 		}
+		TArray<TStrongObjectPtr<UClass>> Classes;
+		Classes.Reserve(Mod.Package->LifecycleClasses.Num());
 		for (const FString& Path : Mod.Package->LifecycleClasses)
 		{
 			UClass* Class = LoadClass<UModInstance>(nullptr, *Path);
@@ -346,7 +348,18 @@ bool FModExtensionWorld::Prepare(FString& Error)
 				Error = Mod.Package->ModId + TEXT(": invalid lifecycle class ") + Path;
 				return false;
 			}
-			UModInstance* Instance = NewObject<UModInstance>(Game, Class);
+			Classes.Emplace(Class);
+		}
+		for (const auto& Class : Classes)
+		{
+			const bool bHasConcreteDescendant = Classes.ContainsByPredicate(
+			    [&Class](const auto& Candidate)
+			    { return Candidate.Get() != Class.Get() && Candidate->IsChildOf(Class.Get()); });
+			if (bHasConcreteDescendant)
+			{
+				continue;
+			}
+			UModInstance* Instance = NewObject<UModInstance>(Game, Class.Get());
 			if (!IsValid(Instance) || Phase != EState::Preparing)
 			{
 				Error = Mod.Package->ModId + TEXT(": lifecycle instance could not be prepared.");
