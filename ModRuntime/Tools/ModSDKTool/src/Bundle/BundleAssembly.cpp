@@ -45,7 +45,7 @@ void BundleAssembly::WriteSDKArtifacts(const SDKRequest& Request, const fs::path
 }
 
 Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::path& Bundle, const std::string& Plugin,
-                                         const Json& GameVerification)
+                                         const Json& GameVerification, const std::function<void()>& BeforePublish)
 {
 	const bool bGameBuilt = !GameVerification.is_null();
 	const bool bHostLinked = bGameBuilt && !GameVerification.at("link").at("binaries").empty();
@@ -87,6 +87,10 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	if (Request.Publication == SDKPublication::Current)
 	{
 		Manifest["publication"] = "Current";
+	}
+	if (BeforePublish)
+	{
+		BeforePublish();
 	}
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Manifest.json", Manifest.dump(2) + "\n");
 	return Capabilities;

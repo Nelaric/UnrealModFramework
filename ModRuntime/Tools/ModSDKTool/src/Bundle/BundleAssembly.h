@@ -5,6 +5,7 @@
 #include "ModSDKTool/src/Build/SDKRequest.h"
 
 #include <filesystem>
+#include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -18,6 +19,6 @@ class BundleAssembly
 public:
 	static void WriteSDKArtifacts(const SDKRequest& Request, const fs::path& Bundle);
 	static Json WriteBundleManifest(const SDKRequest& Request, const fs::path& Bundle, const std::string& Plugin,
-	                                const Json& GameVerification);
+	                                const Json& GameVerification, const std::function<void()>& BeforePublish);
 };
 } // namespace Mod::SDKTool
