@@ -374,7 +374,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	                        Build.Target.Project.parent_path(), ProcessEnvironment::CaptureEnvironment(),
 	                        Build.Directory / "SDKResult.json") != 0)
 	{
-		throw std::runtime_error("ModSDKTool could not build the authoring plugins. See the task log.");
+		throw std::runtime_error("ModSDKTool could not complete the SDK build and publication. See the task log.");
 	}
 	Build.State["result"] = ContextDocument::ReadJson(Build.Directory / "SDKResult.json");
 	Build.Stage("Completed");

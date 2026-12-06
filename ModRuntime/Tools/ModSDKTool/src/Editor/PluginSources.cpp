@@ -59,11 +59,11 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	}
 }
 
-fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Work)
+fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source)
 {
 	using namespace Mod::BuildTool;
-	const fs::path Source = fs::canonical(Work) / DevelopmentPluginName;
-	if (!fs::create_directory(Source))
+	fs::create_directories(Path::FileSystemPath(Source.parent_path()));
+	if (!fs::create_directory(Path::FileSystemPath(Source)))
 	{
 		throw std::runtime_error("Development editor source directory already exists: " + Path::PathToUtf8(Source));
 	}

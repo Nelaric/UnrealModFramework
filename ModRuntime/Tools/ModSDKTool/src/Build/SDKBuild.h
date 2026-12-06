@@ -26,11 +26,10 @@ public:
 	Json Plan();
 	/// Builds native libraries and plugins and publishes the SDK bundle.
 	Json Build(const std::function<Json(const fs::path&, const Json&)>& VerifyGame = {},
-	           const std::function<void()>& ValidateBeforePublish = {});
+	           const std::function<void()>& BeforePublish = {});
 
 private:
 	SDKRequest ReadRequest(const fs::path& Directory, SDKPublication Publication) const;
-	void ValidatePublishInputs() const;
 
 	fs::path PublicationRoot;
 	Json Profiles;

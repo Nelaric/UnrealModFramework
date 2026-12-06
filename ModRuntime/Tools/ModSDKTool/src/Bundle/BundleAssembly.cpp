@@ -5,7 +5,6 @@
 #include "Common/Files/Path.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Bundle/BundleInventory.h"
-#include "ModSDKTool/src/Editor/PluginSources.h"
 #include "ModSDKTool/src/Generation/NativeSDKWriter.h"
 #include "ModSDKTool/src/Manifest/ContractSchema.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
@@ -20,35 +19,22 @@ namespace Mod::SDKTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
-void BundleAssembly::CopySDKPackages(const SDKRequest& Request, const PluginPackages& Packages,
-                                     const std::string& Plugin, const fs::path& Bundle)
+void BundleAssembly::WriteSDKArtifacts(const SDKRequest& Request, const fs::path& Bundle)
 {
-	if (Request.Publication == SDKPublication::Current)
+	using Mod::BuildTool::Path;
+	if (Request.Publication == SDKPublication::Versioned)
 	{
-		StageFiles::CopyTree(Packages.SDK, Bundle);
-		return;
+		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Contract" / "SDKContract.json",
+		                                          Request.Contract.dump(2) + "\n");
+		for (const Json* Artifact : {&Request.LifecycleArtifact, &Request.ConnectionArtifact})
+		{
+			if (!Artifact->is_null())
+			{
+				StageFiles::CopyFile(Path::PathFromUtf8(JsonDocument::Text(*Artifact, "sourcePath")),
+				                     Path::ResolveGeneratedPath(Bundle, JsonDocument::Text(*Artifact, "relativePath")));
+			}
+		}
 	}
-	StageFiles::CopyTree(Packages.SDK, Bundle / "Plugins" / Plugin);
-	StageFiles::CopyTree(Packages.Development, Bundle / "Plugins" / PluginSources::DevelopmentPluginName);
-	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Contract" / "SDKContract.json",
-	                                          Request.Contract.dump(2) + "\n");
-	if (!Request.LifecycleArtifact.is_null())
-	{
-		const std::string Resource = JsonDocument::Text(Request.LifecycleArtifact, "relativePath");
-		StageFiles::CopyFile(Mod::BuildTool::Path::ResolveGeneratedPath(Packages.SDK, Resource),
-		                     Mod::BuildTool::Path::ResolveGeneratedPath(Bundle, Resource));
-	}
-	if (!Request.ConnectionArtifact.is_null())
-	{
-		const fs::path SourcePath =
-		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
-		StageFiles::CopyFile(SourcePath, Mod::BuildTool::Path::ResolveGeneratedPath(
-		                                     Bundle, JsonDocument::Text(Request.ConnectionArtifact, "relativePath")));
-	}
-}
-
-void BundleAssembly::CopySDKNativeArtifacts(const SDKRequest& Request, const fs::path& Bundle)
-{
 	for (const Json& Header : Request.Headers)
 	{
 		StageFiles::CopyFile(Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Header, "sourcePath")),

@@ -20,6 +20,8 @@ The game depends on ModRuntime. Game-specific behavior and private types stay in
 
 Define projections, supported signatures, ownership and host connections at build time. Reject ambiguous or unsupported exports in the build. Runtime checks apply the published contract to live objects, scopes and grants. Preserve the declared UE reflection and Blueprint override semantics. Keep published module names, `/Script` identities, Mod IDs and package roots stable or migrate them explicitly. Distribute the matching SDK as a unit. Keep packaging and content backend changes compatible with the public declarations and callbacks.
 
+The Editor builds the game SDK in its final version directory from a snapshot of the validated public artifacts. Once the required compiler, contract and ABI checks succeed, the publisher atomically records the version in the platform's `Current.json`. The record always identifies a complete SDK.
+
 The generated game SDK defines the IDs, types, signatures and capabilities of a specific game release. The framework's API reference describes the public integration entry points. [API reference](API/README.md)
 
 ## Prepare a World and manage its lifetime

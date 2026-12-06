@@ -14,8 +14,8 @@ struct Workspace
 	{
 		Temporary,
 		Fixed,
-		/// Removes the fixed directory and its ownership marker when the operation ends.
-		FixedTemporary
+		/// Owns a newly created output until the build completes.
+		Output
 	};
 
 	fs::path Root;
@@ -23,7 +23,14 @@ struct Workspace
 	Workspace(const fs::path& Base, Layout Layout);
 	~Workspace();
 
+	/// Retains the completed output on disk.
+	void KeepOutput() noexcept
+	{
+		bKeepOutput = true;
+	}
+
 private:
 	Layout Kind;
+	bool bKeepOutput = false;
 };
 } // namespace Mod::SDKTool

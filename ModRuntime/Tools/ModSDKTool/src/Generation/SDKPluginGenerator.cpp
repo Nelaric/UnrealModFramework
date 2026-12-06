@@ -4,6 +4,7 @@
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/ValueLayout.h"
+#include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Generation/BlueprintBehaviorWriter.h"
 #include "ModSDKTool/src/Generation/CppLiteral.h"
 #include "ModSDKTool/src/Generation/GeneratedFile.h"
@@ -518,8 +519,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
 		const fs::path Destination = Mod::BuildTool::Path::ResolveGeneratedPath(
 		    Directory, JsonDocument::Text(Request.ConnectionArtifact, "relativePath"));
-		fs::create_directories(Destination.parent_path());
-		fs::copy_file(SourcePath, Destination);
+		StageFiles::CopyFile(SourcePath, Destination);
 	}
 	for (const Json& HeaderFile : Request.Headers)
 	{
@@ -527,8 +527,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		const fs::path Destination =
 		    Mod::BuildTool::Path::ResolveGeneratedPath(Directory / "Source" / "ThirdParty" / "ModClient" / "Include",
 		                                               JsonDocument::Text(HeaderFile, "relativePath"));
-		fs::create_directories(Destination.parent_path());
-		fs::copy_file(SourcePath, Destination);
+		StageFiles::CopyFile(SourcePath, Destination);
 	}
 }
 } // namespace Mod::SDKTool

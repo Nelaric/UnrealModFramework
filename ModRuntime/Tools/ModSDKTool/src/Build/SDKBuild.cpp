@@ -46,88 +46,84 @@ std::string EditorPlatformDirectory(const Json& Editor)
 }
 } // namespace
 
-void SDKBuild::ValidatePublishInputs() const
-{
-	using namespace Mod::BuildTool;
-	const std::string ExpectedFingerprint = Request.Fingerprint;
-	SDKBuild Current(Request.Project, PublicationRoot, Profiles, Request.Publication);
-	Current.Plan();
-	if (Current.Request.Fingerprint != ExpectedFingerprint)
-	{
-		throw std::runtime_error("SDK generation inputs changed during assembly.");
-	}
-}
-
 Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& VerifyGame,
-                     const std::function<void()>& ValidateBeforePublish)
+                     const std::function<void()>& BeforePublish)
 {
 	using namespace Mod::BuildTool;
 	Json PlanResult = Plan();
-	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
+	SDKRequest BuildRequest = Request;
+	const std::string Plugin = JsonDocument::Text(BuildRequest.Document, "pluginName");
 	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
-	const bool bCurrent = Request.Publication == SDKPublication::Current;
-	const auto LockFile = bCurrent ? Tools::EditorSDKPaths::StateDirectory(Request.Project) / "Publish"
-	                               : Request.Output.parent_path() /
-	                                     Path::PathFromUtf8("." + Path::PathToUtf8(Request.Output.filename()) + ".mst");
+	const bool bCurrent = BuildRequest.Publication == SDKPublication::Current;
+	const auto LockFile = bCurrent
+	                          ? Tools::EditorSDKPaths::StateDirectory(BuildRequest.Project) / "Publish"
+	                          : BuildRequest.Output.parent_path() /
+	                                Path::PathFromUtf8("." + Path::PathToUtf8(BuildRequest.Output.filename()) + ".mst");
 	BuildLock Lock(LockFile);
-	if (bCurrent)
+	if (!bCurrent && fs::exists(Path::FileSystemPath(BuildRequest.Output)))
 	{
-		BundlePublisher::ValidateCurrentDestination(Request.Output.parent_path());
-	}
-	else if (fs::exists(Path::FileSystemPath(Request.Output)))
-	{
-		Tools::BuildProgress Progress("ModSDKTool", 1 + (VerifyGame ? 1 : 0) + (ValidateBeforePublish ? 1 : 0));
+		Tools::BuildProgress Progress("ModSDKTool", 1 + (VerifyGame ? 1 : 0) + (BeforePublish ? 1 : 0));
 		Progress.Advance("Validate the existing SDK bundle");
-		auto Result = BundleReuse::ReuseBundle(Request);
+		auto Result = BundleReuse::ReuseBundle(BuildRequest);
 		if (VerifyGame)
 		{
 			Progress.Advance("Verify the SDK Runtime in the Game target");
-			VerifyGame(Request.Output / GamePlugin / (Plugin + ".uplugin"), Request.Contract);
+			VerifyGame(BuildRequest.Output / GamePlugin / (Plugin + ".uplugin"), BuildRequest.Contract);
 		}
-		if (ValidateBeforePublish)
+		if (BeforePublish)
 		{
-			Progress.Advance("Recheck the Editor SDK inputs");
-			ValidateBeforePublish();
+			Progress.Advance("Finish the SDK task");
+			BeforePublish();
 		}
 		return Result;
 	}
-	Tools::BuildProgress Progress("ModSDKTool", VerifyGame ? 5 : 4);
-	const Workspace Work(bCurrent ? Request.Project.parent_path() / "Intermediate/ModTools/SDK"
+	const auto Platform = bCurrent ? BuildRequest.Output.parent_path() : fs::path{};
+	Workspace Version(bCurrent ? BundlePublisher::NextVersion(Platform) : BuildRequest.Output,
+	                  Workspace::Layout::Output);
+	if (bCurrent)
+	{
+		BuildRequest.Output = Version.Root / Plugin;
+		PlanResult["outputDirectory"] = Path::PathToUtf8(BuildRequest.Output);
+	}
+	const fs::path& Bundle = BuildRequest.Output;
+	Tools::BuildProgress Progress("ModSDKTool", VerifyGame ? 4 : 3);
+	const Workspace Work(bCurrent ? BuildRequest.Project.parent_path() / "Intermediate/ModTools/SDK"
 	                              : fs::temp_directory_path(),
 	                     bCurrent ? Workspace::Layout::Fixed : Workspace::Layout::Temporary);
+	SDKInputs::SnapshotArtifacts(BuildRequest, Work.Root / "Inputs");
 	Progress.Advance(std::string(bCurrent ? "Build the SDK authoring plugin" : "Build the SDK authoring plugins") +
 	                 " with UHT and UBT in " + Path::PathToUtf8(Work.Root));
-	const auto Packages = EditorPackage::BuildSDKPackages(Request, Work.Root, Plugin);
-	Progress.Advance(bCurrent ? "Stage the SDK plugin and its resources" : "Stage the SDK packages and Runtime plugin");
-	const fs::path Bundle = Work.Root / "Bundle";
-	BundleAssembly::CopySDKPackages(Request, Packages, Plugin, Bundle);
+	EditorPackage::BuildSDKPackages(BuildRequest, Work.Root, Plugin);
+	Progress.Advance("Write the SDK resources in the version directory");
 	const auto GameSource = (bCurrent ? Work.Root : Bundle) / GamePlugin;
 	if (!bCurrent || VerifyGame)
 	{
-		PluginSources::PrepareSDKSource(Request, GameSource, true);
+		PluginSources::PrepareSDKSource(BuildRequest, GameSource, true);
 	}
 	Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
-	BundleAssembly::CopySDKNativeArtifacts(Request, Bundle);
-	Progress.Advance("Verify the staged SDK inputs");
-	ValidatePublishInputs();
+	BundleAssembly::WriteSDKArtifacts(BuildRequest, Bundle);
 	Json Game;
 	if (VerifyGame)
 	{
 		Progress.Advance("Verify the SDK Runtime in the Game target");
-		Game = VerifyGame(GameSource / (Plugin + ".uplugin"), Request.Contract);
+		Game = VerifyGame(GameSource / (Plugin + ".uplugin"), BuildRequest.Contract);
 	}
 	Progress.Advance("Publish the verified SDK bundle");
-	const auto Capabilities = BundleAssembly::WriteBundleManifest(Request, Bundle, Plugin, Game);
-	if (ValidateBeforePublish)
+	const auto Capabilities = BundleAssembly::WriteBundleManifest(BuildRequest, Bundle, Plugin, Game);
+	if (BeforePublish)
 	{
-		ValidateBeforePublish();
+		BeforePublish();
 	}
-	BundlePublisher::Publish(Request, Bundle);
+	Version.KeepOutput();
+	if (bCurrent)
+	{
+		BundlePublisher::RecordCurrent(Platform, BuildRequest);
+	}
 	return {{"format", "UMF.SdkResult"},
 	        {"schemaVersion", 1},
 	        {"status", "Built"},
-	        {"bundle", Mod::BuildTool::Path::PathToUtf8(Request.Output)},
-	        {"inputFingerprint", Request.Fingerprint},
+	        {"bundle", Mod::BuildTool::Path::PathToUtf8(BuildRequest.Output)},
+	        {"inputFingerprint", BuildRequest.Fingerprint},
 	        {"capabilities", Capabilities}};
 }
 

@@ -32,14 +32,13 @@ fs::path EditorPackage::FindUnrealBuildTool(const fs::path& AutomationTool)
 	return UBT;
 }
 
-void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Package)
+void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Host)
 {
 	using Mod::BuildTool::File;
 	using Mod::BuildTool::Path;
 	const fs::path UBT = FindUnrealBuildTool(Editor.AutomationTool);
 	const fs::path Engine = UBT.parent_path().parent_path().parent_path().parent_path();
-	fs::path Host = Package;
-	Host += "h";
+	const fs::path Package = Plugin.parent_path();
 	const fs::path Project = Host / "AuthoringSDK.uproject";
 	const fs::path BuiltPlugin = Host / "Plugins" / Plugin.stem();
 	StageFiles::CopyTree(Plugin.parent_path(), BuiltPlugin);
@@ -105,7 +104,6 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 		                         Path::PathToUtf8(Plugin));
 	}
 
-	StageFiles::CopyTree(Plugin.parent_path(), Package);
 	StageFiles::CopyTree(BuiltPlugin / "Binaries", Package / "Binaries");
 	for (const fs::directory_entry& Entry : fs::recursive_directory_iterator(BuiltPlugin / "Intermediate"))
 	{
@@ -133,7 +131,7 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 
 void EditorPackage::VerifyEditorModule(const EditorBuild& Editor, const fs::path& Package, const std::string& Module)
 {
-	const fs::path Binaries = Package / "Binaries";
+	const fs::path Binaries = Mod::BuildTool::Path::FileSystemPath(Package / "Binaries");
 	if (!fs::is_directory(Binaries))
 	{
 		throw std::runtime_error("The SDK Editor build did not produce binaries.");
@@ -199,19 +197,17 @@ void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
 void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
 {
 	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Generating and building the SDK development editor plugin.");
-	BuildPlugin(Editor, PluginSources::PrepareDevelopmentSource(Work), Package);
+	BuildPlugin(Editor, PluginSources::PrepareDevelopmentSource(Package), Work / "dh");
 	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
 	CopyDevelopmentTools(Editor, Package);
 }
 
-PluginPackages EditorPackage::BuildSDKPackages(const SDKRequest& Request, const fs::path& Work,
-                                               const std::string& Plugin)
+void EditorPackage::BuildSDKPackages(const SDKRequest& Request, const fs::path& Work, const std::string& Plugin)
 {
-	const fs::path Source = Work / "SDKSource";
-	const fs::path SDKPackage = Work / "s";
-	const fs::path DevelopmentPackage = Work / "d";
-
-	PluginSources::PrepareSDKSource(Request, Source);
+	const bool bCurrent = Request.Publication == SDKPublication::Current;
+	const fs::path PluginRoot = Request.Output / "Plugins";
+	const fs::path SDKPackage = bCurrent ? Request.Output : PluginRoot / Plugin;
+	PluginSources::PrepareSDKSource(Request, SDKPackage);
 	const Json& EditorDocument = Request.Document.at("editor");
 	const EditorBuild Editor{Request.Dotnet,
 	                         Request.AutomationTool,
@@ -220,19 +216,20 @@ PluginPackages EditorPackage::BuildSDKPackages(const SDKRequest& Request, const 
 	                         JsonDocument::Text(EditorDocument, "architecture"),
 	                         JsonDocument::Text(EditorDocument, "buildId")};
 	BuildProgress::ReportStage("BuildSdkPlugin", "Building an author-Editor SDK with normal UHT and UBT.");
-	BuildPlugin(Editor, Source / (Plugin + ".uplugin"), SDKPackage);
+	BuildPlugin(Editor, SDKPackage / (Plugin + ".uplugin"), Work / "sh");
 	VerifyEditorModule(Editor, SDKPackage, RuntimeModuleName);
 	if (!Request.LifecycleArtifact.is_null())
 	{
 		VerifyEditorModule(Editor, SDKPackage, "ModLoader");
 	}
-	if (Request.Publication == SDKPublication::Current)
+	if (bCurrent)
 	{
 		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
 		CopyDevelopmentTools(Editor, SDKPackage);
-		return {SDKPackage, {}};
 	}
-	BuildDevelopmentPlugin(Editor, Work, DevelopmentPackage);
-	return {SDKPackage, DevelopmentPackage};
+	else
+	{
+		BuildDevelopmentPlugin(Editor, Work, PluginRoot / PluginSources::DevelopmentPluginName);
+	}
 }
 } // namespace Mod::SDKTool
