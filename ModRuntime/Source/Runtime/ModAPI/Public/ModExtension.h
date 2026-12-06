@@ -311,7 +311,7 @@ public:
 
 public:
 	TModResult<uint64> Add(FHandler Handler);
-	void Remove(UModInstance& Owner, uint64 Serial);
+	void Remove(UObject& Owner, uint64 Serial, const UObject* Target);
 	bool Build(FString& Detail);
 	void Publish();
 	void Discard();

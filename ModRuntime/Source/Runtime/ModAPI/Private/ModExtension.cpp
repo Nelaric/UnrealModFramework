@@ -152,6 +152,7 @@ bool SortExtensions(TConstArrayView<FHandler> Handlers, TArray<int32>& Out, FStr
 TModResult<uint64> FChannel::Add(FHandler Handler)
 {
 	using FResult = TModResult<uint64>;
+	Desired.RemoveAll([](const auto& Item) { return !Item->Owner.IsValid() || !Item->Target.IsValid(); });
 	for (const auto& Existing : Desired)
 	{
 		if (Existing->ModId == Handler.ModId && Existing->Key == Handler.Key && Existing->Stage == Handler.Stage)
@@ -176,10 +177,12 @@ TModResult<uint64> FChannel::Add(FHandler Handler)
 	return FResult::Success(LastSerial);
 }
 
-void FChannel::Remove(UModInstance& Owner, uint64 Serial)
+void FChannel::Remove(UObject& Owner, uint64 Serial, const UObject* Target)
 {
-	const auto Matches = [&Owner, Serial](const auto& Handler)
-	{ return Handler->Serial == Serial && Handler->Owner.Get() == &Owner; };
+	const auto Matches = [&Owner, Serial, Target](const auto& Handler) {
+		return Handler->Serial == Serial && Handler->Owner.Get() == &Owner &&
+		       (!Target || Handler->Target.Get() == Target);
+	};
 	if (Definition.bImmediateUnsubscribe && Events && Events->ContainsByPredicate(Matches))
 	{
 		ImmediatelyRemoved.Add(Serial);

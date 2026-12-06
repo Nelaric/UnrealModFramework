@@ -143,6 +143,25 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 		{
 			SDK["nativeAuthoringVersion"] = 2;
 			SDK["blueprintBehaviorVersion"] = Projection.Contract.at("blueprintBehaviorVersion");
+			if (SDK["blueprintBehaviorVersion"] == 3)
+			{
+				std::map<std::string, std::string> PlayerProviders;
+				for (const auto& [Name, Type] : Model.Types)
+				{
+					if (Type.bLocalPlayerSubsystem)
+					{
+						PlayerProviders.emplace(Type.Identity.Id, NativeNames.at(Name));
+					}
+				}
+				for (auto& API : SDK.at("apis"))
+				{
+					if (API.contains("nativeProviderTypeId"))
+					{
+						API["blueprintProviderClass"] =
+						    PlayerProviders.at(API.at("nativeProviderTypeId").get_ref<const std::string&>());
+					}
+				}
+			}
 		}
 		if (Projection.Contract.contains("extensions"))
 		{

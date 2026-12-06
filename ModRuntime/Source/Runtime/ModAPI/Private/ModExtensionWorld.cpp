@@ -36,6 +36,26 @@ bool FModExtensionWorld::Owns(const UObject& Instance) const
 	return Current && Instance.GetWorld() == Current && Instances.Contains(FObjectKey(&Instance));
 }
 
+const FNativeObjectRule* FModExtensionWorld::FindObjectRule(const UObject& Owner, FName Alias, FName Type) const
+{
+	const auto* Rule = Policy.NativeObjects.Find(Alias);
+	const int32* Index = Instances.Find(FObjectKey(&Owner));
+	return Index && Rule && Rule->TypeId == Type && !Rule->Permission.IsNone() &&
+	               HasGrant(Mods[*Index].Package->ModId, Rule->Permission)
+	           ? Rule
+	           : nullptr;
+}
+
+const FNativePlayerRule* FModExtensionWorld::FindPlayerRule(const UObject& Owner, FName Alias, FName Type) const
+{
+	const auto* Rule = Policy.NativePlayers.Find(Alias);
+	const int32* Index = Instances.Find(FObjectKey(&Owner));
+	return Index && Rule && Rule->TypeId == Type && !Rule->Permission.IsNone() &&
+	               HasGrant(Mods[*Index].Package->ModId, Rule->Permission)
+	           ? Rule
+	           : nullptr;
+}
+
 bool FModExtensionWorld::Admit(const FDefinition& Definition) const
 {
 	const UWorld* Current = World.Get();
@@ -786,6 +806,15 @@ void FModExtensionWorld::Drain()
 		Mod::API::FNativeAccess::Close(Entry.Value.Context);
 	}
 	NativeCallers.Reset();
+	for (const auto& Entry : BehaviorPlayerCallers)
+	{
+		Mod::API::FNativeAccess::Close(Entry.Value.Context.Context);
+		if (APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry)
+		{
+			APIRegistry->RevokeCaller(Entry.Value.Caller);
+		}
+	}
+	BehaviorPlayerCallers.Reset();
 	RevertPatches();
 	PatchData.Reset();
 	Patches.Reset();

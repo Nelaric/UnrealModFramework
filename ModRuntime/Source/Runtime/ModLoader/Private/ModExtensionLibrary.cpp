@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModExtensionLibrary.h"
 
+#include "ModBehavior.h"
 #include "ModInstance.h"
 
 namespace
@@ -83,6 +84,33 @@ int32 UModExtensionLibrary::NextModHook(UObject* Owner)
 	return IsInGameThread() && IsValid(Owner) && ExtensionBridge.ContinueBehavior
 	           ? ExtensionBridge.ContinueBehavior(*Owner)
 	           : -1;
+}
+
+bool UModExtensionLibrary::FindBehaviorObject(UObject& Owner, FName Alias, FName TypeId, bool bPlayerProvider,
+                                              uint64& Context, uint64& Object)
+{
+	Context = 0;
+	Object = 0;
+	return IsInGameThread() && IsValid(&Owner) && ExtensionBridge.FindObject &&
+	       ExtensionBridge.FindObject(Owner, Alias, TypeId, bPlayerProvider, Context, Object);
+}
+
+int32 UModExtensionLibrary::BindBehaviorEvent(UModBehavior& Behavior, FName Id, const TCHAR* Signature,
+                                              FName SourceType, const FModBehaviorEvent& Delegate,
+                                              FModExtensionToken& Token)
+{
+	Token = {};
+	return IsInGameThread() && IsValid(&Behavior) && ExtensionBridge.BindEvent
+	           ? ExtensionBridge.BindEvent(Behavior, Id, Signature, SourceType, Delegate, Token)
+	           : -1;
+}
+
+void UModExtensionLibrary::UnbindBehaviorEvent(UModBehavior& Behavior, const FModExtensionToken& Token)
+{
+	if (IsInGameThread() && IsValid(&Behavior) && ExtensionBridge.UnbindEvent)
+	{
+		ExtensionBridge.UnbindEvent(Behavior, Token);
+	}
 }
 
 void UModExtensionLibrary::SetBridge(FBridge Bridge)

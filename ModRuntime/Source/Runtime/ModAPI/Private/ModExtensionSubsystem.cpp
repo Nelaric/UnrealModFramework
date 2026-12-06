@@ -439,6 +439,11 @@ TModResult<FSubscription> UModExtensionSubsystem::RegisterOwned(UObject& Owner, 
 
 void UModExtensionSubsystem::Unregister(UModInstance& Owner, const FSubscription& Token)
 {
+	UnregisterOwned(Owner, Token, nullptr);
+}
+
+void UModExtensionSubsystem::UnregisterOwned(UObject& Owner, const FSubscription& Token, const UObject* Target)
+{
 	if (!IsInGameThread() || !State || State->Generation != Token.Generation || !State->Owns(Owner) ||
 	    (State->Phase != EState::Preparing && State->Phase != EState::Ready))
 	{
@@ -446,7 +451,7 @@ void UModExtensionSubsystem::Unregister(UModInstance& Owner, const FSubscription
 	}
 	if (const auto Channel = State->FindChannel(Token.Id))
 	{
-		Channel->Remove(Owner, Token.Serial);
+		Channel->Remove(Owner, Token.Serial, Target);
 		State->bDirty = true;
 		if (State->Depth == 0 && IsReady())
 		{

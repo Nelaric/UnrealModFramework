@@ -1047,9 +1047,8 @@ uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName
 	};
 	if (Operation == UMF_NativeFindPlayerProvider)
 	{
-		const auto* Rule = State->Policy.NativePlayers.Find(Alias);
-		if (!Rule || Rule->TypeId != Type || Rule->Permission.IsNone() ||
-		    !State->HasGrant(Instance->GetModId(), Rule->Permission))
+		const auto* Rule = State->FindPlayerRule(*Instance, Alias, Type);
+		if (!Rule)
 		{
 			return UMF_ExtensionDenied;
 		}
@@ -1084,9 +1083,8 @@ uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName
 		PlayerProviders.Add(Alias, {MoveTemp(Bound.Caller), Bound.Native});
 		return UMF_ExtensionOk;
 	}
-	const auto* Entry = State->Policy.NativeObjects.Find(Alias);
-	if (!Entry || Entry->TypeId != Type || Entry->Permission.IsNone() ||
-	    !State->HasGrant(Instance->GetModId(), Entry->Permission))
+	const auto* Entry = State->FindObjectRule(*Instance, Alias, Type);
+	if (!Entry)
 	{
 		return UMF_ExtensionDenied;
 	}

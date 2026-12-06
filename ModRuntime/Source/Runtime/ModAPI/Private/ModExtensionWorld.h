@@ -115,6 +115,8 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	void FlushRemovedAnchors();
 	bool HasGrant(const FString& ModId, FName Permission) const;
 	bool Owns(const UObject& Instance) const;
+	const Mod::Extension::FNativeObjectRule* FindObjectRule(const UObject& Owner, FName Alias, FName Type) const;
+	const Mod::Extension::FNativePlayerRule* FindPlayerRule(const UObject& Owner, FName Alias, FName Type) const;
 	bool Admit(const Mod::Extension::FDefinition& Definition) const;
 
 	TWeakObjectPtr<UWorld> World;
@@ -149,6 +151,13 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	TMap<FObjectKey, Mod::API::FCaller> Callers;
 	Mod::Extension::FBlueprintBehaviorFrame* BlueprintBehavior = nullptr;
 	TMap<FObjectKey, Mod::API::FNativeContext> NativeCallers;
+	struct FBehaviorPlayerCaller
+	{
+		Mod::API::FCaller Caller;
+		Mod::API::FNativeContext Context;
+	};
+	TMap<TPair<FObjectKey, FName>, FBehaviorPlayerCaller> BehaviorPlayerCallers;
+	uint64 LastBehaviorEvent = 0;
 	Mod::API::FScope APIScope;
 	Mod::API::FRegistry* APIRegistry = nullptr;
 	TWeakObjectPtr<UModAPIHostSubsystem> APIHostOwner;

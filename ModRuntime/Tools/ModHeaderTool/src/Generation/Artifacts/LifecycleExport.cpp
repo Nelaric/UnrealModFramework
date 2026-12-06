@@ -42,7 +42,10 @@ std::string LifecycleExport::ExportLifecycleDeclarations(const fs::path& Source,
 		std::erase(Declaration, '\r');
 		Declarations[Name] = std::move(Declaration);
 	}
-	Version = Declarations.contains("ModBehavior") ? 3 : 2;
+	const auto Behavior = Declarations.find("ModBehavior");
+	Version = Behavior == Declarations.end()                                                                ? 2
+	          : Behavior->get_ref<const std::string&>().find("ResolveBehaviorTarget(") != std::string::npos ? 4
+	                                                                                                        : 3;
 	return Json{{"format", "UMF.ModLifecycleExport"}, {"schemaVersion", Version}, {"declarations", Declarations}}.dump(
 	           2) +
 	       '\n';
