@@ -198,7 +198,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		const auto Name = JsonDocument::Text(Type, "nativeClass");
 		PortableNames::Identifier(Name);
 		const auto Id = JsonDocument::Text(Type, "id");
-		const auto Header = (Type.contains("nativeBaseClass") ? Name : Name.substr(1)) + ".h";
+		const auto Header = BehaviorHeaderName(Name, Type.contains("nativeBaseClass"));
 		const auto Folded = PortableNames::Fold(Header);
 		if (!Filenames.insert(Folded).second || Behaviors.contains(Name))
 		{
@@ -367,7 +367,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			Bodies << "\tMod::Native::TChannel<Mod::Native::" << Symbol << "Tag>::Register(World, Object);\n";
 		}
 		Bodies << "}\n\n";
-		const auto File = Behavior.Header.empty() ? Name.substr(1) + ".h" : Behavior.Header;
+		const auto File = Behavior.Header.empty() ? BehaviorHeaderName(Name, false) : Behavior.Header;
 		if (Behavior.TypeId.empty() && !Filenames.insert(PortableNames::Fold(File)).second)
 		{
 			throw std::runtime_error("Colliding Native SDK type or header: " + Name);
