@@ -105,10 +105,9 @@ def manifest(mod, items, contract):
             for entry in extensions.get(section, []):
                 expected = signatures.get(entry[field])
                 require(expected and expected == entry["signature"], f"SDK signature mismatch: {entry[field]}")
-    require(
-        not native or result.get("extensions", {}).get("schemaVersion") == 2,
-        "Native source needs a schema 2 extension declaration.",
-    )
+    if native:
+        extensions = result.setdefault("extensions", {"schemaVersion": 2})
+        require(extensions.get("schemaVersion") == 2, "Native source needs a schema 2 extension declaration.")
     require(len(encode(result)) <= 1 << 20, "The Mod declaration is too large.")
     return result
 

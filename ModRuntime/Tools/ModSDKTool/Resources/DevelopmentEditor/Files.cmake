@@ -20,6 +20,7 @@ set(development_editor_files
     Resources/Submit.py
     Resources/Toolchain.py
     Resources/NativeReflection.py
+    Resources/AuthorSources.py
     NativeSDK/UObject.h
     NativeSDK/ModReflection.h
     NativeSDK/ModArchive.h

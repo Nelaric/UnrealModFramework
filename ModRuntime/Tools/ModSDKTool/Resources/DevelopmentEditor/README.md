@@ -18,7 +18,7 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
 
 ## Declare and bind extensions
 
-Select the manifest when packaging. Use `schemaVersion` 2 for new declarations. The editor accepts versions 1 and 2. The publisher's SDK supplies omitted signatures for Hook, Event and service contracts, and rejects conflicting supplied signatures.
+Select a manifest when packaging Blueprint subscriptions, dependencies, services, content slots or patches. Use `schemaVersion` 2 for new declarations. The editor accepts versions 1 and 2. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The native registration entry supplies the Hook and Event signatures directly to the host.
 
 | Manifest entry | What to declare |
 | --- | --- |
@@ -36,9 +36,9 @@ Provide a declared World service in **On Mod Register** with **Provide Mod Servi
 
 ## Write a native C++20 Mod
 
-Put native sources and headers under `Native/` beside `Content/`. Use a version 2 extension declaration and a Pak release that permits native extensions. The published Native SDK supplies behavior headers and its game API client. During local compilation, the packager generates the `.generated.h` files and the registration entry. Include each generated header after that source file's other includes.
+Put C++20 Mod classes under `Source/<Module>/` in the author project or the content plugin selected for packaging. Use a Pak release that permits native extensions. The packager follows the published Native SDK includes to collect the Mod files, including nested folders and the module's public and private include directories. It generates the `.generated.h` files and compiles an independent native library. Include each generated header last. For a Mod with only native overrides, package directly from the C++ sources. The host checks the channel, signature, stage and grants when the library registers its callbacks.
 
-Save this lifecycle class as `Native/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
+Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
 
 ```cpp
 #pragma once
@@ -57,7 +57,7 @@ public:
 };
 ```
 
-If the game publishes `ExampleCharacter.h` and the `ExampleHook` Post stage, save the following class as `Native/ModCharacter.h`. `Counter` is local to the Mod instance. The generated `SetHealth` and `GiveItem` calls bind to the Hook's authorized source object.
+If the game publishes `ExampleCharacter.h` and the `ExampleHook` Post stage, save the following class as `Source/MyMod/Public/Characters/ModCharacter.h`. `Counter` is local to the Mod instance. The generated `SetHealth` and `GiveItem` calls bind to the Hook's authorized source object.
 
 ```cpp
 #pragma once
@@ -85,7 +85,7 @@ private:
 
 Use the generated stage methods (`Hook_PreExampleHook`, `Hook_OnExampleHook` and `Hook_PostExampleHook`) and Event methods such as `Event_OnDeath` as published by the game. The SDK registers actual overrides. An On override wraps the operation by default and must call `Next()` once. If needed, a class can provide `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` with explicit operations, priority and order. The package's declared contract and the host's grants govern those requests. `Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` binds a member of a World-owned Mod object to the published Event and returns a movable subscription handle.
 
-Save this data class as `Native/PlayerData.h`. Create it in a native callback with `Mod::Native::NewObject<UPlayerData>()`. Use `GetClass().FindProperty()` or `FindFunction()` to access the declared members. C++ operations on the fields and reflection use the same storage.
+Save this data class as `Source/MyMod/Public/Data/PlayerData.h`. Create it in a native callback with `Mod::Native::NewObject<UPlayerData>()`. Use `GetClass().FindProperty()` or `FindFunction()` to access the declared members. C++ operations on the fields and reflection use the same storage.
 
 ```cpp
 #pragma once
@@ -122,7 +122,7 @@ When the SDK publishes local-player provider APIs, construct `FGamePlayer` with 
 
 ## Use the V1 C ABI directly
 
-Use a Pak release that permits author-built native extensions. Put C17 or C++20 sources and headers in `Native/` beside `Content/`, and include the same contracts in a version 2 declaration. The SDK builds each native library locally using the published C ABI.
+Use a Pak release that permits author-built native extensions. For direct C ABI authoring, put C17 or C++20 sources and headers in `Native/` beside `Content/`. Supply the published ID and signature in each registration. The SDK builds each library locally using the published C ABI.
 
 Include `ModExtensionABI.h` and `<ProjectName>.modextensionsabi.h`. Export `UMF_RegisterExtensionsV1` with the header's export and calling convention macros. Check the host table's version and size before registering the exact IDs and signatures. Use generated host function tables for game APIs. Keep C++ exceptions and object layouts inside their owning library. The game owns UE objects.
 

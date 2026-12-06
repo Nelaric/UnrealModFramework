@@ -18,7 +18,7 @@
 
 ## 声明并绑定扩展
 
-打包时选择清单。新声明使用 `schemaVersion` 2，编辑器接受 1 和 2。发行 SDK 为 Hook、Event 和服务契约补齐省略的签名，并拒绝不匹配的显式签名。
+使用蓝图订阅、依赖、服务、内容槽或补丁时，打包时选择相应的清单。新声明使用 `schemaVersion` 2，编辑器接受 1 和 2。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。原生注册入口直接向宿主提交 Hook 和 Event 的签名。
 
 | 清单条目 | 声明内容 |
 | --- | --- |
@@ -36,9 +36,9 @@
 
 ## 编写 C++20 原生 Mod
 
-将原生源码和头文件放在与 `Content/` 同级的 `Native/` 下。使用版本 2 的扩展声明和允许原生扩展的 Pak 发行版。已发布的 Native SDK 提供行为头文件和游戏 API 客户端。本机编译时，打包器生成 `.generated.h` 和注册入口。将每个生成头文件放在该源文件的其他包含语句之后。
+将 C++20 Mod 类放在制作工程或所选内容插件的 `Source/<模块>/` 下。使用允许原生扩展的 Pak 发行版。打包器沿着已发布 Native SDK 的包含关系收集 Mod 文件，支持自定义嵌套目录和模块的公开、私有包含目录。打包时生成 `.generated.h` 并编译独立原生库。将每个生成头文件放在其他包含语句之后。只有原生覆盖的 Mod 可以直接从 C++ 源码打包。宿主在原生库注册回调时校验频道、签名、阶段和授权。
 
-将以下生命周期类保存为 `Native/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
+将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
 
 ```cpp
 #pragma once
@@ -57,7 +57,7 @@ public:
 };
 ```
 
-如果游戏发布了 `ExampleCharacter.h` 和 `ExampleHook` 的 Post 阶段，将以下类保存为 `Native/ModCharacter.h`。`Counter` 属于当前 Mod 实例。生成的 `SetHealth` 和 `GiveItem` 调用绑定到 Hook 获准使用的源对象。
+如果游戏发布了 `ExampleCharacter.h` 和 `ExampleHook` 的 Post 阶段，将以下类保存为 `Source/MyMod/Public/Characters/ModCharacter.h`。`Counter` 属于当前 Mod 实例。生成的 `SetHealth` 和 `GiveItem` 调用绑定到 Hook 获准使用的源对象。
 
 ```cpp
 #pragma once
@@ -85,7 +85,7 @@ private:
 
 按游戏发布的声明使用 `Hook_PreExampleHook`、`Hook_OnExampleHook`、`Hook_PostExampleHook` 等阶段方法和 `Event_OnDeath` 等 Event 方法。SDK 注册实际覆盖的方法。On 覆盖默认包裹原操作，必须调用一次 `Next()`。需要调整时，类可以提供 `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` 显式指定操作、优先级和顺序。包中声明的契约及宿主授权决定请求是否生效。`Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` 将 World 内 Mod 自有对象的成员绑定到已发布的 Event，并返回可移动的订阅句柄。
 
-将以下数据类保存为 `Native/PlayerData.h`。在原生回调中通过 `Mod::Native::NewObject<UPlayerData>()` 创建实例。通过 `GetClass().FindProperty()` 或 `FindFunction()` 访问已声明成员。直接 C++ 操作和反射访问同一份字段数据。
+将以下数据类保存为 `Source/MyMod/Public/Data/PlayerData.h`。在原生回调中通过 `Mod::Native::NewObject<UPlayerData>()` 创建实例。通过 `GetClass().FindProperty()` 或 `FindFunction()` 访问已声明成员。直接 C++ 操作和反射访问同一份字段数据。
 
 ```cpp
 #pragma once
@@ -122,7 +122,7 @@ public:
 
 ## 直接使用 V1 C ABI
 
-使用允许作者构建原生扩展的 Pak 发行版本。在与 `Content/` 同级的 `Native/` 放置 C17 或 C++20 源码和头文件，并在版本 2 的声明中登记相同契约。SDK 按已发布的 C ABI 在本机编译各目标的原生库。
+使用允许作者构建原生扩展的 Pak 发行版本。直接使用 C ABI 的 C17 或 C++20 源码和头文件放在与 `Content/` 同级的 `Native/` 下。每次注册提交已发布的 ID 和签名。SDK 按已发布的 C ABI 在本机编译各目标的原生库。
 
 包含 `ModExtensionABI.h` 和 `<ProjectName>.modextensionsabi.h`。使用头文件中的导出和调用约定宏导出 `UMF_RegisterExtensionsV1`。注册确切的 ID 和签名前检查宿主调用表的版本和大小。使用生成的宿主函数表调用游戏 API。C++ 异常和对象布局留在所属库内，UE 对象由游戏持有。
 

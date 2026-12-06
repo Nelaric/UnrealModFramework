@@ -686,11 +686,7 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 		return UMF_ExtensionUnknown;
 	}
 	const auto& Definition = *Found;
-	const auto& Requirements =
-	    State->Mods[State->Instances.FindChecked(FObjectKey(Instance))].Package->Extensions.Contracts;
-	if (!Requirements.ContainsByPredicate(
-	        [&](const auto& Item)
-	        { return Item.Id == ChannelId && Item.Signature == Signature && Signature == Definition.Signature; }))
+	if (Signature != Definition.Signature)
 	{
 		return UMF_ExtensionSignature;
 	}
