@@ -10,13 +10,23 @@ from pathlib import Path
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 INCLUDE = re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]', re.MULTILINE)
 TOKEN = re.compile(
-    r"(?P<ignore>^[ \t]*#[^\n]*(?<!\\)(?:\\\n[^\n]*)*|//[^\n]*|/\*.*?\*/|\s+)"
+    r"(?P<directive>^[ \t]*#[^\n]*(?<!\\)(?:\\\n[^\n]*)*)"
+    r"|(?P<ignore>//[^\n]*|/\*.*?\*/|[^\S\n]+|\n)"
     r'|(?:u8|u|U|L)?R"(?P<delimiter>[^ ()\\\t\r\n]{0,16})\(.*?\)(?P=delimiter)"'
     r"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
     r"|[A-Za-z_][A-Za-z0-9_]*|::|\S",
     re.MULTILINE | re.DOTALL,
 )
 ANNOTATIONS = {"UCLASS", "UPROPERTY", "UFUNCTION", "GENERATED_BODY"}
+
+
+def include_names(source: str) -> list[str]:
+    """Read literal includes outside comments and string literals."""
+    return [
+        include[1]
+        for token in TOKEN.finditer(source)
+        if token["directive"] is not None and (include := INCLUDE.match(token[0].replace("\\\n", "")))
+    ]
 
 
 class ReflectionError(ValueError):
@@ -44,7 +54,7 @@ class Header:
         self.tokens = [
             (match[0], bisect_right(line_breaks, match.start()) + 1)
             for match in TOKEN.finditer(source)
-            if match["ignore"] is None
+            if match["ignore"] is None and match["directive"] is None
         ]
 
     def value(self, index: int) -> str:
@@ -223,7 +233,7 @@ def generate(source: Path, destination: Path, game_header: Path) -> tuple[Path |
         if not declarations:
             continue
         generated = path.stem + ".generated.h"
-        includes = INCLUDE.findall(text)
+        includes = include_names(text)
         if not includes or includes[-1] != generated or generated in includes[:-1]:
             raise ReflectionError(f"{path}: include {generated} once after the other headers")
         if generated.casefold() in header_names:

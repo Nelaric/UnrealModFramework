@@ -507,6 +507,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	                                         ? ProjectStage.ContentDirectory
 	                                         : FPaths::ConvertRelativePathToFull(Plugin->GetContentDir()));
 	Job->SetStringField(TEXT("native"), FPaths::ConvertRelativePathToFull(Source / TEXT("Native")));
+	Job->SetStringField(TEXT("source"), FPaths::ConvertRelativePathToFull(Source / TEXT("Source")));
 	Job->SetStringField(TEXT("output"), Request.OutputFile);
 	const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 	Job->SetStringField(TEXT("engine"), Engine);

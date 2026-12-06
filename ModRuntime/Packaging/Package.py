@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from AuthorSources import module_sources
 from Service import check_release, manifest, package_targets, write_package
 from Submit import (
     MAX_BYTES,
@@ -25,31 +26,40 @@ from Submit import (
 )
 from Toolchain import HOST, compile_extension, cook, local_environment, local_package_kind, sdk_build_tool
 
+NATIVE_INCLUDE = Path("Native/Include/SDK/Public")
 
-def snapshot_sources(job: dict, snapshot: Path) -> list[dict]:
+
+def snapshot_sources(job: dict, snapshot: Path, sdk_includes: Path) -> list[dict]:
     """Copy the author's assets and native sources once for all target builds."""
-    items = []
-    total = 0
+    sources = []
     for folder in ("Content", "Native"):
         root = filesystem_path(Path(job[folder.lower()]))
         if folder == "Native" and not root.exists() and not root.is_symlink():
             continue
-        for source in files(root):
-            relative = folder + "/" + source.relative_to(root).as_posix()
-            safe_path(relative)
-            destination = filesystem_path(snapshot / relative)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with source.open("rb") as incoming, destination.open("xb") as output:
-                before = os.fstat(incoming.fileno())
-                total += before.st_size
-                require(len(items) < MAX_FILES and total <= MAX_BYTES, "The Mod source exceeds the package limits.")
-                sha = transfer(incoming, output, before.st_size)
-                after = os.fstat(incoming.fileno())
-                require(
-                    before.st_size == after.st_size and before.st_mtime_ns == after.st_mtime_ns,
-                    f"Source changed while preparing the build: {relative}",
-                )
-            items.append({"path": relative, "size": before.st_size, "sha256": sha})
+        sources.extend((source, folder + "/" + source.relative_to(root).as_posix()) for source in files(root))
+    if "source" in job:
+        root = filesystem_path(Path(job["source"]))
+        sources.extend(
+            (source, "Native/Source/" + source.relative_to(root).as_posix())
+            for source in module_sources(root, filesystem_path(sdk_includes))
+        )
+    items = []
+    total = 0
+    for source, relative in sources:
+        safe_path(relative)
+        destination = filesystem_path(snapshot / relative)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with source.open("rb") as incoming, destination.open("xb") as output:
+            before = os.fstat(incoming.fileno())
+            total += before.st_size
+            require(len(items) < MAX_FILES and total <= MAX_BYTES, "The Mod source exceeds the package limits.")
+            sha = transfer(incoming, output, before.st_size)
+            after = os.fstat(incoming.fileno())
+            require(
+                before.st_size == after.st_size and before.st_mtime_ns == after.st_mtime_ns,
+                f"Source changed while preparing the build: {relative}",
+            )
+        items.append({"path": relative, "size": before.st_size, "sha256": sha})
     return sorted(items, key=lambda item: item["path"])
 
 
@@ -100,7 +110,7 @@ def build_payload(
             config,
             spec,
             snapshot / "Native",
-            root / "Native/Include/SDK/Public",
+            root / NATIVE_INCLUDE,
             payload / ("Native/Extension" + spec[3]),
             work,
         )
@@ -166,7 +176,8 @@ def package(job: dict, resources: Path, work: Path, output: BinaryIO) -> dict:
     require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", sdk["gameTarget"]), "Invalid SDK game target.")
     engine = Path(job["engine"]).resolve(strict=True)
     snapshot = work / "Source"
-    logical = manifest(job["mod"], snapshot_sources(job, snapshot), read_json(sdk_contract_path(resources)))
+    items = snapshot_sources(job, snapshot, root / NATIVE_INCLUDE)
+    logical = manifest(job["mod"], items, read_json(sdk_contract_path(resources)))
     require(
         all(p.stem.casefold() != logical["modId"] for p in (engine / "Plugins").rglob("*.uplugin")),
         "The Mod name conflicts with an engine plugin.",

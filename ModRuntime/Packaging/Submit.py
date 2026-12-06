@@ -15,6 +15,8 @@ MAX_BYTES = 64 << 30
 MAX_INDEX = 64 << 20
 MAX_FILES = 65536
 CHUNK = 1 << 20
+NATIVE_UNITS = {".c", ".cpp"}
+NATIVE_SOURCES = NATIVE_UNITS | {".h", ".hpp", ".inl"}
 HEADER = struct.Struct("<8sHHI6Q")
 PACKAGE_KINDS = {"all": 0, "macos": 1, "windows-linux": 2}
 
@@ -106,7 +108,6 @@ def source_inventory(entries):
     seen = set()
     total = 0
     native = False
-    has_units = False
     has_assets = False
     for item in entries:
         path = item["path"]
@@ -128,12 +129,11 @@ def source_inventory(entries):
             has_assets |= ext in {".uasset", ".umap"}
         else:
             require(
-                path.startswith("Native/") and ext in {".cpp", ".c", ".h", ".hpp", ".inl"},
+                path.startswith("Native/") and ext in NATIVE_SOURCES,
                 f"Expected native C/C++ source, got {path}",
             )
-            has_units |= ext in {".c", ".cpp"}
             native = True
-    require(total <= MAX_BYTES and has_assets and native == has_units, "Oversized or incomplete source tree.")
+    require(total <= MAX_BYTES and has_assets, "Oversized or incomplete source tree.")
     return native
 
 

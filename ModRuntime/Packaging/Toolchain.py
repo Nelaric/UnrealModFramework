@@ -13,8 +13,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+from AuthorSources import module_include_paths
 from NativeReflection import generate
-from Submit import hash_file, read_json, require
+from Submit import NATIVE_UNITS, hash_file, read_json, require
 
 WINDOWS = os.name == "nt"
 MAC = sys.platform == "darwin"
@@ -445,7 +446,7 @@ def compile_extension(
     sources = [
         path
         for path in sorted(source.rglob("*"))
-        if path.suffix.lower() in {".cpp", ".c"} and path.is_file() and path not in included_sources
+        if path.suffix.lower() in NATIVE_UNITS and path.is_file() and path not in included_sources
     ]
     if entry:
         client = includes.parents[2] / "Source/ModClient.cpp"
@@ -456,6 +457,8 @@ def compile_extension(
         declaration = work / "entry.h"
         declaration.write_text(ENTRY, encoding="ascii")
         compile_flags.extend(["-include", declaration])
+    for directory in module_include_paths(source / "Source"):
+        compile_flags.extend(["-I", directory])
     objects = []
     for path in sources:
         cpp = path.suffix.lower() == ".cpp"
