@@ -218,6 +218,15 @@ TModResult<const FBlueprintCalls*> BindBlueprintCalls(FTypeState& Type, UClass& 
 	using FResult = TModResult<const FBlueprintCalls*>;
 	if (Type.Descriptor.BlueprintFunctions.IsEmpty())
 	{
+		const auto& Blueprint = Type.Descriptor.BlueprintClass;
+		if (!Blueprint.IsNull())
+		{
+			const UClass* Declaring = Blueprint.ResolveClass();
+			if (!Declaring || !Class.IsChildOf(Declaring))
+			{
+				return FResult::Failure(EError::ObjectUnavailable);
+			}
+		}
 		return FResult::Success(nullptr);
 	}
 	const FObjectKey Key(&Class);
@@ -395,8 +404,8 @@ TModResult<FRegistration> FRegistry::RegisterType(FTypeDescriptor Descriptor)
 	const TSharedPtr<FTypeState>* Existing = State->Types.Find(Descriptor.TypeId);
 	const bool bBlueprint = !Descriptor.BlueprintClass.IsNull();
 	if (Descriptor.TypeId.IsNone() || (!Descriptor.Class && !bBlueprint) ||
-	    (bBlueprint &&
-	     (Descriptor.Class || Descriptor.BlueprintFunctions.IsEmpty() || Descriptor.Scope != EScope::World)) ||
+	    (bBlueprint && (Descriptor.Class || Descriptor.BlueprintFunctions.Num() != Descriptor.APIs.Num() ||
+	                    Descriptor.Scope != EScope::World)) ||
 	    !Descriptor.Calls || Descriptor.Signature.IsEmpty() || (Existing && (*Existing)->bActive))
 	{
 		return TModResult<FRegistration>::Failure(EError::InvalidArgument);
@@ -584,7 +593,7 @@ TModResult<FRegistration> FRegistry::RegisterProvider(FName Service, FName TypeI
 	{
 		return TModResult<FRegistration>::Failure(EError::ScopeMismatch);
 	}
-	if (!(*Type)->Descriptor.BlueprintFunctions.IsEmpty() &&
+	if (!(*Type)->Descriptor.BlueprintClass.IsNull() &&
 	    Instance->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
 		return TModResult<FRegistration>::Failure(EError::ObjectUnavailable);
@@ -774,6 +783,19 @@ UClass* FRegistry::FindWorldType(FName TypeId, FString& OutSignature) const
 	OutSignature = (*Type)->Descriptor.Signature;
 	const auto& Descriptor = (*Type)->Descriptor;
 	return Descriptor.Class ? Descriptor.Class : Descriptor.BlueprintClass.ResolveClass();
+}
+
+FSoftClassPath FRegistry::FindBlueprintWorldType(FName TypeId, FString& OutSignature) const
+{
+	OutSignature.Reset();
+	const auto* Type = IsInGameThread() && State && State->bActive ? State->Types.Find(TypeId) : nullptr;
+	if (!Type || !(*Type)->bActive || (*Type)->Descriptor.Scope != EScope::World ||
+	    (*Type)->Descriptor.BlueprintClass.IsNull())
+	{
+		return {};
+	}
+	OutSignature = (*Type)->Descriptor.Signature;
+	return (*Type)->Descriptor.BlueprintClass;
 }
 
 TModResult<FObjectBinding> FObjectBinding::Borrow(TWeakPtr<const uint8> Lifetime) const
@@ -1136,9 +1158,36 @@ TModResult<FObjectBinding> FNativeAccess::Resolve(uint64 Context, uint64 Target,
 	{
 		return TModResult<FObjectBinding>::Failure(EError::NotRegistered);
 	}
-	auto Calls = Binding->ResolveCalls(TypeId, Signature);
-	return Calls.IsSuccess() ? TModResult<FObjectBinding>::Success(*Binding)
-	                         : TModResult<FObjectBinding>::Failure(Calls.GetError());
+	using FResult = TModResult<FObjectBinding>;
+	const auto Calls = Binding->ResolveCalls(TypeId, Signature);
+	if (Calls.IsSuccess())
+	{
+		return FResult::Success(*Binding);
+	}
+	if (Calls.GetError() != EError::SignatureMismatch || Target == Entry->Scope ||
+	    Binding->State->Type->Descriptor.TypeId == TypeId)
+	{
+		return FResult::Failure(Calls.GetError());
+	}
+	const auto& Derived = Binding->State->Type->Descriptor.BlueprintClass;
+	const auto* BaseType = Entry->Registry->Types.Find(TypeId);
+	if (Derived.IsNull() || !BaseType || !(*BaseType)->bActive || (*BaseType)->Descriptor.Scope != EScope::World ||
+	    (*BaseType)->Descriptor.Signature != Signature)
+	{
+		return FResult::Failure(EError::SignatureMismatch);
+	}
+	const auto* DerivedClass = Derived.ResolveClass();
+	const auto& Base = (*BaseType)->Descriptor;
+	const auto* BaseClass = Base.Class ? Base.Class : Base.BlueprintClass.ResolveClass();
+	if (!DerivedClass || !BaseClass || DerivedClass == BaseClass || !DerivedClass->IsChildOf(BaseClass))
+	{
+		return FResult::Failure(EError::SignatureMismatch);
+	}
+	FObjectBinding BaseBinding;
+	BaseBinding.State = MakeShared<FBindingState>(*Binding->State);
+	BaseBinding.State->Type = *BaseType;
+	const auto BaseCalls = BaseBinding.ResolveCalls(TypeId, Signature);
+	return BaseCalls.IsSuccess() ? FResult::Success(MoveTemp(BaseBinding)) : FResult::Failure(BaseCalls.GetError());
 }
 
 TModResult<FObjectBinding> FNativeAccess::ResolveObject(uint64 Context, uint64 Target, FName TypeId,

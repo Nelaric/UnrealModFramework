@@ -139,6 +139,8 @@ struct FDefinition
 	API::EBlueprintParameter BlueprintResultRole = API::EBlueprintParameter::Output;
 	/// The current Hook ID when this definition describes a former name.
 	FName DispatchId;
+	/// Reflected source class for a native declaration.
+	FSoftClassPath NativeSourceClass;
 };
 
 /// How to order this registration relative to other participating Mods.
@@ -210,6 +212,8 @@ struct FHandler
 	TFunction<API::EError(float)> Event;
 	uint64 Serial = 0;
 	float CancelValue = 0;
+	/// Restricts an inherited callback to compatible source objects.
+	TFunction<bool(const UObject&)> MatchesSource;
 
 public:
 	/// Installs callbacks matching the contract's generated scalar type.

@@ -40,6 +40,7 @@ struct Extension
 	std::string Module;
 	std::string Name;
 	std::string Owner;
+	std::string ReflectedOwnerPath;
 	std::string Version;
 	std::string Scalar = "float";
 	std::string PayloadCpp;

@@ -20,6 +20,7 @@ struct ResolvedType
 	std::string Module;
 	std::string HeaderInclude;
 	std::string BlueprintClass;
+	std::vector<std::string> BlueprintSuperclasses;
 	std::vector<std::size_t> APIs;
 	std::set<std::string> MethodNames;
 	std::string Symbol;

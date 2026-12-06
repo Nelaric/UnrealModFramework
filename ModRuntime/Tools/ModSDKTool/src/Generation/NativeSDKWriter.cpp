@@ -29,6 +29,8 @@ constexpr std::string_view ResourcePrefix = "NativeSDK/";
 struct FBehavior
 {
 	std::string TypeId;
+	std::string Base = "UObject";
+	std::string Header;
 	std::vector<const Json*> APIs;
 	std::vector<const Json*> Channels;
 };
@@ -90,7 +92,7 @@ void WriteChannel(std::ostream& Out, const std::string& Owner, const Json& Chann
 	for (const auto& [Method, Stage] : Stages(Channel))
 	{
 		Out << "\t\tif constexpr (Overrides_" << Method << "<T>())\n\t\t{\n"
-		    << "\t\t\tRegisterOverride<T, &" << Owner << "::" << Method << ", TChannel, " << Stage
+		    << "\t\t\tRegisterOverride<T, " << Owner << ", &" << Owner << "::" << Method << ", TChannel, " << Stage
 		    << ">(World, Object);\n\t\t}\n";
 	}
 	Out << "\t}\n};\n\n";
@@ -214,13 +216,17 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		const auto Name = JsonDocument::Text(Type, "nativeClass");
 		PortableNames::Identifier(Name);
 		const auto Id = JsonDocument::Text(Type, "id");
-		const auto Folded = PortableNames::Fold(Name.size() > 1 ? Name.substr(1) + ".h" : Name + ".h");
+		const auto Header = (Type.contains("nativeBaseClass") ? Name : Name.substr(1)) + ".h";
+		const auto Folded = PortableNames::Fold(Header);
 		if (!Filenames.insert(Folded).second || Behaviors.contains(Name))
 		{
 			throw std::runtime_error("Colliding Native SDK type or header: " + Name);
 		}
 		Classes.emplace(Id, Name);
-		Behaviors[Name].TypeId = Id;
+		auto& Behavior = Behaviors[Name];
+		Behavior.TypeId = Id;
+		Behavior.Base = Type.value("nativeBaseClass", "UObject");
+		Behavior.Header = Header;
 	}
 	for (const auto& Channel : Channels)
 	{
@@ -275,26 +281,67 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		       << "\t\treturn {Out.Context, Out.Object};\n\t}\n\tFString Alias;\n};\n\n";
 	}
 	Adapters << "namespace Mod::Native\n{\n";
+	std::map<std::string, bool> Visited;
+	std::vector<std::string> OrderedBehaviors;
+	const auto Visit = [&](const auto& Self, const std::string& Name) -> void
+	{
+		const auto [It, Added] = Visited.try_emplace(Name, false);
+		if (!Added)
+		{
+			if (!It->second)
+			{
+				throw std::runtime_error("Cyclic Native SDK inheritance at " + Name);
+			}
+			return;
+		}
+		const auto Class = Behaviors.find(Name);
+		if (Class == Behaviors.end())
+		{
+			throw std::runtime_error("Unknown Native SDK base class: " + Name);
+		}
+		if (Class->second.Base != "UObject")
+		{
+			Self(Self, Class->second.Base);
+		}
+		OrderedBehaviors.push_back(Name);
+		It->second = true;
+	};
 	for (const auto& [Name, Behavior] : Behaviors)
 	{
-		if (Name.size() < 2 || Name.front() != 'U' || Name == "UObject" || Name == "UModInstance")
+		Visit(Visit, Name);
+	}
+	std::map<std::string, std::set<std::string>> MethodsByClass;
+	for (const auto& Name : OrderedBehaviors)
+	{
+		const auto& Behavior = Behaviors.at(Name);
+		if (Name == "UObject" || Name == "UModInstance")
 		{
 			throw std::runtime_error("Invalid Native SDK behavior name: " + Name);
 		}
-		Header << "/// Public game behavior from the SDK contract.\nclass " << Name << " : public UObject\n{\npublic:\n"
+		Header << "/// Public game behavior from the SDK contract.\nclass " << Name << " : public " << Behavior.Base
+		       << "\n{\npublic:\n"
 		       << "\tusing UMFInterface = " << Name << ";\n"
+		       << "\tusing UMFSuper = " << Behavior.Base << ";\n"
 		       << "\tstatic constexpr FStringView GameTypeId = " << CppLiteral::Literal(Behavior.TypeId) << ";\n"
 		       << "\tstatic const UClass& StaticClass()\n\t{\n\t\tstatic const UClass Type("
-		       << CppLiteral::Literal(Name) << ", &UObject::StaticClass(), true);\n\t\treturn Type;\n\t}\n"
+		       << CppLiteral::Literal(Name) << ", &UMFSuper::StaticClass(), true);\n\t\treturn Type;\n\t}\n"
 		       << "\tconst UClass& GetClass() const override { return StaticClass(); }\n";
 		for (const auto* API : Behavior.APIs)
 		{
 			WriteMethod(Header, Bodies, Name, *API, Classes);
 		}
-		std::set<std::string> Methods;
+		auto& Methods = MethodsByClass[Name];
+		if (Behavior.Base != "UObject")
+		{
+			Methods = MethodsByClass.at(Behavior.Base);
+		}
 		for (const auto* API : Behavior.APIs)
 		{
-			Methods.insert(JsonDocument::Text(*API, "name"));
+			const auto Method = JsonDocument::Text(*API, "name");
+			if (!Methods.insert(Method).second)
+			{
+				throw std::runtime_error("Colliding Native SDK member " + Name + "::" + Method);
+			}
 		}
 		for (const auto* Channel : Behavior.Channels)
 		{
@@ -324,7 +371,11 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		    << "};\n\n";
 		Bodies << "template <class T> void " << Name
 		       << "::UMFRegister(Mod::Native::FWorld& World, const T& Object)\n{\n";
-		if (Behavior.Channels.empty())
+		if (Behavior.Base != "UObject")
+		{
+			Bodies << "\t" << Behavior.Base << "::UMFRegister<T>(World, Object);\n";
+		}
+		else if (Behavior.Channels.empty())
 		{
 			Bodies << "\t(void)World;\n\t(void)Object;\n";
 		}
@@ -334,7 +385,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			Bodies << "\tMod::Native::TChannel<Mod::Native::" << Symbol << "Tag>::Register(World, Object);\n";
 		}
 		Bodies << "}\n\n";
-		const auto File = Name.substr(1) + ".h";
+		const auto File = Behavior.Header.empty() ? Name.substr(1) + ".h" : Behavior.Header;
 		if (Behavior.TypeId.empty() && !Filenames.insert(PortableNames::Fold(File)).second)
 		{
 			throw std::runtime_error("Colliding Native SDK type or header: " + Name);
