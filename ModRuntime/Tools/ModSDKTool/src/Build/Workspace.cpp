@@ -54,7 +54,18 @@ Workspace::Workspace(const fs::path& Base) : Workspace(Base, Layout::Temporary)
 
 Workspace::Workspace(const fs::path& Base, Layout InLayout) : Kind(InLayout)
 {
-	if (Kind != Layout::Temporary)
+	if (Kind == Layout::Output)
+	{
+		Root = fs::absolute(Base).lexically_normal();
+		const auto Directory = Path::FileSystemPath(Root);
+		fs::create_directories(Directory.parent_path());
+		if (!fs::create_directory(Directory))
+		{
+			throw std::runtime_error("The SDK output already exists: " + Path::PathToUtf8(Root));
+		}
+		return;
+	}
+	if (Kind == Layout::Fixed)
 	{
 		Root = fs::absolute(Base).lexically_normal();
 		const auto Directory = Path::FileSystemPath(Root);
@@ -95,26 +106,25 @@ Workspace::~Workspace()
 {
 	const auto Directory = Path::FileSystemPath(Root);
 	std::error_code Error;
-	if (Kind == Layout::Temporary)
+	if (Kind == Layout::Fixed)
+	{
+		ClearFixed(Directory, Error);
+	}
+	else if (Kind == Layout::Temporary)
 	{
 		fs::remove_all(Directory, Error);
-		return;
 	}
-	ClearFixed(Directory, Error);
-	if (Kind == Layout::FixedTemporary)
+	else if (!bKeepOutput)
 	{
-		if (!Error)
-		{
-			fs::remove(Directory / MarkerName, Error);
-		}
+		ClearFixed(Directory, Error);
 		if (!Error)
 		{
 			fs::remove(Directory, Error);
 		}
 		if (Error)
 		{
-			std::cerr << "Cannot remove the SDK publication workspace " << Path::PathToUtf8(Root) << ": "
-			          << Error.message() << '\n';
+			std::cerr << "Cannot remove the incomplete SDK output " << Path::PathToUtf8(Root) << ": " << Error.message()
+			          << '\n';
 		}
 	}
 }

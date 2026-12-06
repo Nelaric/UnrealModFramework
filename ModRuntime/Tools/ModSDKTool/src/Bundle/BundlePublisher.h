@@ -13,7 +13,10 @@ namespace fs = std::filesystem;
 class BundlePublisher
 {
 public:
-	static bool ValidateCurrentDestination(const fs::path& Platform);
-	static void Publish(const SDKRequest& Request, const fs::path& Stage);
+	/// Selects an unused version directory under the platform output.
+	static fs::path NextVersion(const fs::path& Platform);
+
+	/// Atomically records the completed version for the platform.
+	static void RecordCurrent(const fs::path& Platform, const SDKRequest& Request);
 };
 } // namespace Mod::SDKTool

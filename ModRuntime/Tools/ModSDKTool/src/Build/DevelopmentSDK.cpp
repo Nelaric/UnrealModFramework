@@ -104,7 +104,14 @@ Json DevelopmentSDK::BuildFromEditor(const fs::path& TaskFile)
 	const BuildLock Lock(StateRoot / ".build");
 	Verify();
 	SDKBuild SDK(Project, {}, State.at("sdkProfile"), SDKPublication::Current);
-	auto Result = SDK.Build({}, Verify);
+	auto Result = SDK.Build({},
+	                        [&]
+	                        {
+		                        if (fs::exists(TaskFile.parent_path() / "Cancel"))
+		                        {
+			                        throw std::runtime_error("The Editor SDK task was cancelled.");
+		                        }
+	                        });
 	Result["taskId"] = State.at("taskId");
 	File::WriteFileAtomically(StateRoot / "Result.json", Result.dump(2) + '\n');
 	return Result;

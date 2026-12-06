@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Install the game SDK
 
-Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the game SDK plugin into `<project>/Plugins/`, enable it, and reopen the project. Add `GameExport` to your C++ module's `.Build.cs` dependencies for the public SDK headers and calls. If the publisher supplies a separate `ModDevelopmentSDKEditor` plugin with a versioned release SDK, install and enable it alongside the game SDK.
+Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the game SDK plugin into `<project>/Plugins/`, enable it, and reopen the project. For an SDK built in the game Editor, use the completed version referenced by the platform's `Current.json` or reported in the Editor notification. Add `GameExport` to your C++ module's `.Build.cs` dependencies for the public SDK headers and calls. If the publisher supplies a separate `ModDevelopmentSDKEditor` plugin with a versioned release SDK, install and enable it alongside the game SDK.
 
 Use the game's release SDK to package. The Windows SDK builds one `.mod` for Windows and Linux on x64 and ARM64. The macOS SDK builds one `.mod` for Mac on x64 and ARM64. The SDK prepares the target tools automatically and uses UE's bundled Python. Mod assets and source files stay on your machine. If macOS needs to provision Apple tools on first use, follow any Apple approval prompts.
 

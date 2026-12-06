@@ -63,8 +63,6 @@ add_executable(ModSDKTool
     src/Editor/EditorPackage.h
     src/Editor/EditorPlugin.cpp
     src/Editor/EditorPlugin.h
-    src/Editor/PluginPackages.cpp
-    src/Editor/PluginPackages.h
     src/Editor/PluginSources.cpp
     src/Editor/PluginSources.h
     src/Generation/CppLiteral.cpp

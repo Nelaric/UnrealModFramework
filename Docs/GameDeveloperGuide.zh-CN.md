@@ -91,7 +91,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## 生成并验证游戏 SDK
 
-1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发 SDK**，按提示保存。过期 Editor 可能需要更新和重启。每次成功构建都会替换对应平台的 SDK 插件，路径为 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，如 `Windows_x86_64/ExampleModSDK`。将这个插件复制到制作工程的 `Plugins` 目录，C++ 模块在 `.Build.cs` 中依赖 `GameExport`。构建记录和任务日志位于 `Intermediate/ModTools/DevelopmentSDK`。
+1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发 SDK**，按提示保存。过期 Editor 可能需要更新和重启。每次构建直接写入 `Saved/ModTools/DevelopmentSDK/<平台>/Versions/<构建 ID>/<插件名>`。构建成功后更新该平台的 `Current.json`，其中的 `bundle` 相对于记录所在目录。从编辑器的完成通知打开已发布插件，将它复制到制作工程的 `Plugins` 目录。制作工程使用目录联接时，在重新打开作者 Editor 前将联接指向已完成的版本。C++ 模块在 `.Build.cs` 中依赖 `GameExport`。构建记录和任务日志位于 `Intermediate/ModTools/DevelopmentSDK`。
 2. 如需无界面构建并校验使用生成宿主 SDK 的 Game 链接，提供游戏工程及包括 AutomationTool 的完整 UE 构建工具。
 
    ~~~text

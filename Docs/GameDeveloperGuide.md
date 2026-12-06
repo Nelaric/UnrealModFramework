@@ -91,7 +91,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## Generate and verify the game SDK
 
-1. In the matching game Editor, choose **Tools → 构建 Mod 开发 SDK** and save when prompted. A stale Editor may need an update and restart. Each successful build replaces the platform's SDK plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin-name>`, for example `Windows_x86_64/ExampleModSDK`. Copy that plugin to the author project's `Plugins` directory. Author C++ modules use `GameExport` in their `.Build.cs` dependencies. Build records and task logs are in `Intermediate/ModTools/DevelopmentSDK`.
+1. In the matching game Editor, choose **Tools → 构建 Mod 开发 SDK** and save when prompted. A stale Editor may need an update and restart. Each build writes to `Saved/ModTools/DevelopmentSDK/<platform>/Versions/<build-id>/<plugin-name>`. A successful build updates the platform's `Current.json`. Its `bundle` path is relative to the directory containing the record. Open the completed plugin from the Editor notification and copy it to the author project's `Plugins` directory. If the project uses a directory junction, point it to the completed version before reopening the author Editor. Author C++ modules use `GameExport` in their `.Build.cs` dependencies. Build records and task logs are in `Intermediate/ModTools/DevelopmentSDK`.
 2. For a headless build that also verifies the Game linkage with the generated host SDK, supply the project and full UE Build Tools, including AutomationTool.
 
    ~~~text
