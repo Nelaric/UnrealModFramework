@@ -61,6 +61,10 @@ Put the Python entry point in the test module's `Common/TestScripts/`, `Editor/T
 
 Build TestSuite's host first, then publish the matching SDK. Run the generation and native host cases against that host's receipts. Inspect the SDK's `Native/Include/SDK/Public/` and compile the source Mod with its SDK-managed compiler. For a packaged integration run, rebuild out-of-date Mod fixtures against the matching release and exercise the loaded Mods through the Game target. Record standalone compiler runs, Editor and Game results, and the exact Cook, load and teardown combinations exercised.
 
+### Verify Blueprint behavior parents
+
+Build both the host and author SDK variants from the same exports and open the author project with the matching UE Editor. Pick the exported behavior parent, compile a Blueprint with an implemented Hook or Event, and package the Blueprint with its extension manifest. Exercise the corresponding operation on a matching source in the game and confirm that nonmatching sources skip inherited overrides. For an On override, verify one **Next Mod Hook** call and check missing or repeated calls against the existing continuation rules. Record which projects, UE targets and Cook and load paths were exercised.
+
 ## Run the local checks
 
 Run commands related to the change from the repository root. Formatting checks use Python 3.12, clang-format 18.1.8, Ruff 0.11.13 and .NET SDK 10. `dotnet tool restore` installs CSharpier 1.3.0 from the repository manifest. The two API checks below can run without building UE.

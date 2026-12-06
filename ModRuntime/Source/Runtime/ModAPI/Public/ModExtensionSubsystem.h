@@ -16,6 +16,7 @@ class ULocalPlayer;
 class UModInstance;
 class USceneComponent;
 struct FModExtensionWorld;
+struct FModPayloadObject;
 
 namespace Mod::Extension
 {
@@ -298,6 +299,17 @@ public:
 	MODAPI_API TModResult<Mod::Extension::FSubscription>
 	RegisterBlueprint(UModInstance& Owner, FName Id, FName Key, FName Function, Mod::Extension::EStage Stage,
 	                  Mod::Extension::EOperation Operation, Mod::Extension::FOrder Order, float CancelValue);
+
+	/// Registers a Blueprint behavior override during World preparation.
+	Mod::API::EError RegisterBlueprintBehavior(UModInstance& Owner, FName Id, const TCHAR* Signature, FName Function,
+	                                           Mod::Extension::EStage Stage, FName SourceType);
+
+	/// Returns the active behavior callback's opaque source view.
+	bool GetBlueprintBehaviorSource(UModInstance& Owner, FName TypeId, const TCHAR* Signature,
+	                                FModPayloadObject& OutSource);
+
+	/// Invokes the active synchronous Blueprint Wrap continuation.
+	Mod::API::EError ContinueBlueprintBehavior(UModInstance& Owner);
 
 protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;

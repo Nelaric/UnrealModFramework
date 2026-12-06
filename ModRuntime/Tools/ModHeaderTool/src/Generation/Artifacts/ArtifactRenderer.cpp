@@ -142,6 +142,7 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 		if (!Projection.Lifecycle.is_null())
 		{
 			SDK["nativeAuthoringVersion"] = 2;
+			SDK["blueprintBehaviorVersion"] = Projection.Contract.at("blueprintBehaviorVersion");
 		}
 		if (Projection.Contract.contains("extensions"))
 		{

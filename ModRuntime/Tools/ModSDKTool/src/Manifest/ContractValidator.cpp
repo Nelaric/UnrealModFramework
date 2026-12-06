@@ -79,6 +79,12 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		}
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Lifecycle, "resourceHash"), "modLifecycle.resourceHash");
 	}
+	if (Contract.contains("blueprintBehaviorVersion") &&
+	    (Contract.value("blueprintBehaviorVersion", 0) != 1 || !Contract.contains("modLifecycle") ||
+	     Contract.at("modLifecycle").value("schemaVersion", 0) != 2))
+	{
+		throw std::runtime_error("Blueprint behaviors require behavior projection v1 and lifecycle projection v2.");
+	}
 	if (Contract.contains("extensions"))
 	{
 		const auto& Extensions = Contract.at("extensions");

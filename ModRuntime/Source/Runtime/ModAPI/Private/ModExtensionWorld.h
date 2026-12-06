@@ -11,7 +11,8 @@ class UModAPIHostSubsystem;
 namespace Mod::Extension
 {
 class FNativeExtension;
-}
+struct FBlueprintBehaviorFrame;
+} // namespace Mod::Extension
 
 struct FModExtensionSession
 {
@@ -89,6 +90,8 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	bool InstallDefinitions(TArray<Mod::Extension::FDefinition> Definitions, FString& Error);
 	const Mod::Extension::FDefinition* FindDefinition(FName Id) const;
 	TSharedPtr<FChannel> FindChannel(FName Id) const;
+	bool RestrictInheritedSource(const Mod::Extension::FDefinition& Definition, FName TypeId, FString& OutSignature,
+	                             Mod::Extension::FHandler& Handler) const;
 	bool SelectPackages(UModAPIHostSubsystem& Host, FString& Error);
 	void Fail(Mod::API::EError Error, FString Detail, bool bRestartRequired = false);
 	FString CalculateGameplayDigest() const;
@@ -144,6 +147,7 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	TMap<FObjectKey, int32> Instances;
 	TMap<FName, FServiceEntry> Services;
 	TMap<FObjectKey, Mod::API::FCaller> Callers;
+	Mod::Extension::FBlueprintBehaviorFrame* BlueprintBehavior = nullptr;
 	TMap<FObjectKey, Mod::API::FNativeContext> NativeCallers;
 	Mod::API::FScope APIScope;
 	Mod::API::FRegistry* APIRegistry = nullptr;

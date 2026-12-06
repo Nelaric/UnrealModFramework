@@ -17,6 +17,7 @@ UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开�
 - 从 C++ 和蓝图导出类型化 API、同步 Hook 和 Event。
 - 加载 Cooked 内容并应用 World 作用域扩展，包括内容注册、World Patch 和共享服务。
 - 构建游戏 SDK，让 Mod 作者在本机 Cook 资产、编译原生扩展并封包。
+- 从游戏导出的 UE 父类创建 Mod 行为蓝图，覆写公开的 Hook 和 Event。
 - 使用生成的行为类、生命周期覆盖和 Mod 自有对象反射编写独立 C++20 Mod。
 
 ## 环境与项目状态
