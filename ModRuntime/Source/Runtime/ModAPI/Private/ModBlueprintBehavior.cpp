@@ -221,7 +221,7 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UObject& Owner, FName I
 		return EError::None;
 	};
 	SetBehaviorCalls(Handler, Definition->Scalar, Invoke);
-	return RegisterOwned(Owner, Id, {}, MoveTemp(Handler)).GetError();
+	return RegisterOwned(Owner, Id, Signature, MoveTemp(Handler)).GetError();
 }
 
 bool UModExtensionSubsystem::GetBlueprintBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,

@@ -12,24 +12,18 @@
 
 ## 制作内容
 
-1. 创建或启用允许内容的纯内容工程插件，保留独立的 `/<插件名>/` 包根。所有资产位于 `/Game/` 中时，可使用 **打包当前工程内容**。打包器将工程内容映射到以工程名命名的 Mod 包根。工程名或插件名须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。
-2. 保存至少一个资产或地图。使用发行 SDK 或发行方基础内容开放的游戏类型及资产。Mod 提供的资产须位于其独立包根下。
-3. 使用扩展时，创建 JSON 清单，引用游戏 SDK 发布的 ID、类型和权限。蓝图生命周期回调应在选中的内容中创建继承 **Mod Instance** 的具体蓝图类。打包器在准备 Mod 时收集合格的类。
+用一个独立的 UE 工程制作一个 Mod。将资产和地图保存在工程的 `Content/` 下，至少制作一个资产或地图。工程名用作 Mod 名称，须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。打包器将 `/Game/` 下的工程内容映射到以工程名命名的 Mod 包根。
+
+蓝图生命周期回调可写在继承 **Mod Instance** 的具体蓝图类中。把蓝图保存在工程内容中，打包器会自动收集这些类。
 
 ## 创建 Mod 行为蓝图
 
 SDK 在 `Source/GameExport/Public` 下的独立头文件中定义各个 UE 行为类。`BP_ThirdPersonCharacter.h` 定义 `UBP_ThirdPersonCharacterModBehavior`，并包含其父类头文件 `ExampleCharacter.h`。继承这个 UE 反射父类的 C++ 模块声明 `GameExport` 和 `ModLoader` 依赖。以 `Hook_PostInit` 为例，调用走 `ExecuteHook_PostInit()`。蓝图覆写事件 **Hook_PostInit**，C++ 子类声明 `virtual void Hook_PostInit() override;`。默认的 `ExecuteHook_PostInit_Implementation()` 会调用这个虚函数。
 
-1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到选定打包的内容目录。
+1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到工程内容中。
 2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中直接在 **Self** 上调用继承来的 **Switch Character Gender** 成员节点。图表需要处理调用失败时，可以使用节点的失败输出和错误码。蓝图变量属于当前 World 的 Mod 行为实例。
-3. 把 Hook 或 Event ID 加入蓝图包的扩展清单，并在打包时选择该清单。如果 SDK 将继承的 Init Hook 标识为 `hook/ue.example.examplecharacter/init`，清单写法如下。
 
-   ```json
-   {
-     "schemaVersion": 2,
-     "contracts": [{ "id": "hook/ue.example.examplecharacter/init" }]
-   }
-   ```
+SDK 生成的覆写会随回调注册提交已发布的 Hook 或 Event ID 和签名。
 
 宿主在准备 World 时，只激活同一 Mod 内每条继承链末端的具体类。子蓝图会继承父类的覆写。同一 Mod 内各个具体末端类分别拥有自己的实例。在同步回调内，行为实例的成员 API 使用当前回调的源对象。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
 
@@ -48,7 +42,7 @@ void Hook_PostInit() override
 
 ## 声明并绑定扩展
 
-使用蓝图订阅、依赖、服务、内容槽或补丁时，打包时选择相应的清单。新声明使用 `schemaVersion` 2，编辑器接受 1 和 2。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。原生注册入口直接向宿主提交 Hook 和 Event 的签名。
+用 **Register Mod Extension** 手动订阅回调，或为 Mod 声明依赖、服务、内容槽、补丁时，将声明保存到工程根目录的 `Extensions.json`。打包器自动读取该文件。新声明使用 `schemaVersion` 2，编辑器接受 1 和 2。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。原生注册入口直接向宿主提交 Hook 和 Event 的签名。
 
 | 清单条目 | 声明内容 |
 | --- | --- |
@@ -66,7 +60,7 @@ void Hook_PostInit() override
 
 ## 编写 C++20 原生 Mod
 
-将 C++20 Mod 类放在制作工程或所选内容插件的 `Source/<模块>/` 下。使用允许原生扩展的 Pak 发行版。打包器沿着已发布 Native SDK 的包含关系收集 Mod 文件，支持自定义嵌套目录和模块的公开、私有包含目录。打包时生成 `.generated.h` 并编译独立原生库。将每个生成头文件放在其他包含语句之后。只有原生覆盖的 Mod 可以直接从 C++ 源码打包。宿主在原生库注册回调时校验频道、签名、阶段和授权。
+将 C++20 Mod 类放在制作工程的 `Source/<模块>/` 下。使用允许原生扩展的 Pak 发行版。打包器沿着已发布 Native SDK 的包含关系收集 Mod 文件，支持自定义嵌套目录和模块的公开、私有包含目录。打包时生成 `.generated.h` 并编译独立原生库。将每个生成头文件放在其他包含语句之后。只有原生覆盖的 Mod 可以直接从 C++ 源码打包。宿主在原生库注册回调时校验频道、签名、阶段和授权。
 
 将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
 
@@ -181,19 +175,19 @@ public:
 
 ## 打包、安装与验证
 
-1. 选择 **Mod → 打包 Mod…**。选择已启用的内容插件或当前工程内容，填写三段版本号，例如 `1.0.0`，按需选择清单，再点击 **开始打包**。SDK 在本机 Cook 资产并编译原生扩展。
-2. 默认使用完成的 `Saved/PackagedMods/<名称>-<版本>.mod`，也可以使用选定的输出目录。发行 SDK 的全部目标通过后任务才成功。新构建使用新版本或新位置。出错时，可用 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json` 向发行方报告。仅安装已完成的 `.mod` 文件。
+1. 点击编辑器工具栏上的 **打包 Mod**。编辑器会保存工程内容，SDK 在本机 Cook 资产并编译原生扩展。
+2. 从 `Saved/PackagedMods/<工程名>-<版本>.mod` 取得完成的包。版本从 `1.0.0` 起，之后根据目录中的已有包自动递增。发行 SDK 的全部目标通过后才会写出完整包。打包通知可取消进行中的任务，或在完成后打开输出目录。出错时，可用 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json` 向发行方报告。
 3. 关闭游戏，将文件放进发行方指定的位置。默认在 Windows 或 Linux 上放入实际游戏可执行文件旁的 `Mods/`，在 macOS 上放入 `~/Library/Application Support/Epic/<工程名>/Mods/`。启动匹配的游戏发行版本，验证扩展及内容。加载失败时，在游戏日志中检查发行、依赖、授权或包身份冲突。验证新版本时启动新的游戏进程。
 
 ## 无界面打包
 
-使用与交互打包相同的制作工程和发行 SDK。指定尚未使用的输出路径。版本 5 请求的相对路径以制作工程为基准。工程模式下，将 `packageProject` 设为 `true`，`pluginName` 设置为工程名。使用扩展时将 `extensionsFile` 设为清单路径。超时为 1 至 1440 之间的整数分钟。
+自动化任务使用相同的制作工程和发行 SDK。版本 5 请求中的 `packageProject` 为 `true`，`pluginName` 为工程名。相对路径以制作工程为基准。提供尚未使用的输出路径，`extensionsFile` 可填写扩展清单的路径。超时为 1 至 1440 之间的整数分钟。
 
 ~~~json
 {
   "format": "UMF.ModPackageBuildRequest",
   "schemaVersion": 5,
-  "packageProject": false,
+  "packageProject": true,
   "pluginName": "MyMod",
   "modVersion": "1.0.0",
   "extensionsFile": "",
