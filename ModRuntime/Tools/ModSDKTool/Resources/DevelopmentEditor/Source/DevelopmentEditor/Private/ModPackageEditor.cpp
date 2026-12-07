@@ -3,28 +3,20 @@
 
 #include "Dom/JsonObject.h"
 #include "FileHelpers.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Commands/UIAction.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
-#include "IDetailsView.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "ModPackagingSettings.h"
 #include "Packaging/ModPackageBuilder.h"
-#include "PropertyEditorModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
+#include "Templates/UnrealTemplate.h"
 #include "ToolMenus.h"
+#include "UObject/Package.h"
 #include "UnrealEdMisc.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/SWindow.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ModPackageEditor"
 
@@ -32,14 +24,25 @@ DEFINE_LOG_CATEGORY_STATIC(LogModPackageEditor, Log, All);
 
 namespace Mod::Editor
 {
+namespace
+{
+void ReportFailure(const FText& Message)
+{
+	UE_LOG(LogModPackageEditor, Error, TEXT("%s"), *Message.ToString());
+	FNotificationInfo Info(Message);
+	Info.bUseSuccessFailIcons = true;
+	Info.ExpireDuration = 15.0f;
+	if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
+	{
+		Item->SetCompletionState(SNotificationItem::CS_Fail);
+	}
+}
+} // namespace
+
 FModPackageEditor::~FModPackageEditor()
 {
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
-	if (TSharedPtr<SWindow> Window = PackagingWindow.Pin())
-	{
-		Window->RequestDestroyWindow();
-	}
 	if (TickHandle.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
@@ -70,123 +73,42 @@ void FModPackageEditor::RegisterMenus()
 	FToolMenuOwnerScoped Owner(this);
 	UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.LevelEditorToolBar.User"));
 	FToolMenuSection& Section = Toolbar->FindOrAddSection(TEXT("ModPackaging"));
-	FToolMenuEntry Entry = FToolMenuEntry::InitComboButton(
-	    TEXT("ModPackaging"), FUIAction(), FOnGetContent::CreateRaw(this, &FModPackageEditor::MakeMenu),
-	    LOCTEXT("ToolbarLabel", "Mod"), LOCTEXT("ToolbarTip", "烘焙并打包 Mod，或查看打包输出。"),
-	    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")), false);
+	FToolMenuEntry Entry = FToolMenuEntry::InitToolBarButton(
+	    TEXT("ModPackaging"),
+	    FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::StartPackaging),
+	              FCanExecuteAction::CreateLambda([this] { return !bStarting && !Process.IsValid(); })),
+	    LOCTEXT("PackageMod", "打包 Mod"), LOCTEXT("PackageModTip", "将当前 Mod 工程打包为 .mod 文件。"),
+	    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")));
 	Entry.StyleNameOverride = TEXT("AssetEditorToolbar");
 	Section.AddEntry(Entry);
 }
 
-TSharedRef<SWidget> FModPackageEditor::MakeMenu()
+void FModPackageEditor::StartPackaging()
 {
-	FMenuBuilder Menu(true, nullptr);
-	Menu.AddMenuEntry(LOCTEXT("PackageMod", "打包 Mod…"),
-	                  LOCTEXT("PackageModTip", "使用游戏 SDK 在本机生成完整的 .mod 文件。"),
-	                  FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")),
-	                  FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::OpenPackagingDialog),
-	                            FCanExecuteAction::CreateLambda([this] { return !Process.IsValid(); })));
-	Menu.AddMenuEntry(LOCTEXT("OpenOutput", "打开输出目录"), LOCTEXT("OpenOutputTip", "打开 Mod 打包输出所在目录。"),
-	                  FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.FolderOpen")),
-	                  FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::OpenOutputDirectory)));
-	Menu.AddMenuSeparator();
-	Menu.AddMenuEntry(LOCTEXT("Cancel", "取消打包"), LOCTEXT("CancelTip", "停止当前烘焙与打包进程。"),
-	                  FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.X")),
-	                  FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::Cancel),
-	                            FCanExecuteAction::CreateLambda([this] { return Process.IsValid(); })));
-	return Menu.MakeWidget();
-}
-
-void FModPackageEditor::OpenPackagingDialog()
-{
-	if (TSharedPtr<SWindow> Existing = PackagingWindow.Pin())
+	if (bStarting || Process.IsValid())
 	{
-		Existing->BringToFront();
 		return;
 	}
-	ValidationError = FText::GetEmpty();
-	FDetailsViewArgs Args;
-	Args.bAllowSearch = false;
-	Args.bShowOptions = false;
-	Args.bHideSelectionTip = true;
-	Args.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	TSharedRef<IDetailsView> Details =
-	    FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).CreateDetailView(Args);
-	Details->SetObject(GetMutableDefault<UModPackagingSettings>());
-	TSharedRef<SWindow> Window = SNew(SWindow)
-	                                 .Title(LOCTEXT("DialogTitle", "打包 Mod"))
-	                                 .ClientSize(FVector2D(680, 590))
-	                                 .SupportsMinimize(false)
-	                                 .SupportsMaximize(false);
-	PackagingWindow = Window;
-	Window->SetContent(
-	    SNew(SVerticalBox) +
-	    SVerticalBox::Slot().AutoHeight().Padding(
-	        16, 14)[SNew(STextBlock)
-	                    .Text(LOCTEXT("Introduction", "选择已启用的内容插件或当前工程内容。游戏 SDK 会自动准备工具链，"
-	                                                  "在本机烘焙所选资产并编译同级 Native 目录中的源码。"))
-	                    .AutoWrapText(true)] +
-	    SVerticalBox::Slot().FillHeight(1).Padding(8, 0)[Details] +
-	    SVerticalBox::Slot().AutoHeight().Padding(
-	        16, 8)[SNew(STextBlock)
-	                   .Text_Lambda([this] { return ValidationError; })
-	                   .ColorAndOpacity(FAppStyle::GetSlateColor(TEXT("Colors.Error")))
-	                   .AutoWrapText(true)] +
-	    SVerticalBox::Slot().AutoHeight()[SNew(SSeparator)] +
-	    SVerticalBox::Slot()
-	        .AutoHeight()
-	        .HAlign(HAlign_Right)
-	        .Padding(
-	            16, 12)[SNew(SHorizontalBox) +
-	                    SHorizontalBox::Slot().AutoWidth().Padding(
-	                        0, 0, 8, 0)[SNew(SButton)
-	                                        .Text(LOCTEXT("CloseDialog", "取消"))
-	                                        .OnClicked_Lambda(
-	                                            [WeakWindow = TWeakPtr<SWindow>(Window)]
-	                                            {
-		                                            if (TSharedPtr<SWindow> Pinned = WeakWindow.Pin())
-		                                            {
-			                                            Pinned->RequestDestroyWindow();
-		                                            }
-		                                            return FReply::Handled();
-	                                            })] +
-	                    SHorizontalBox::Slot().AutoWidth()[SNew(SButton)
-	                                                           .ButtonStyle(FAppStyle::Get(), TEXT("PrimaryButton"))
-	                                                           .Text(LOCTEXT("StartPackaging", "开始打包"))
-	                                                           .OnClicked_Lambda(
-	                                                               [this, WeakWindow = TWeakPtr<SWindow>(Window)]
-	                                                               {
-		                                                               if (StartPackaging())
-		                                                               {
-			                                                               if (TSharedPtr<SWindow> Pinned =
-			                                                                       WeakWindow.Pin())
-			                                                               {
-				                                                               Pinned->RequestDestroyWindow();
-			                                                               }
-		                                                               }
-		                                                               return FReply::Handled();
-	                                                               })]]);
-	FSlateApplication::Get().AddWindow(Window);
-}
-
-bool FModPackageEditor::StartPackaging()
-{
-	if (Process.IsValid())
-	{
-		return false;
-	}
-	UModPackagingSettings* Settings = GetMutableDefault<UModPackagingSettings>();
+	const TGuardValue<bool> StartingPackaging(bStarting, true);
 	FModPackageRequest Request;
-	if (!FModPackageRequest::FromSettings(*Settings, Request, ValidationError))
+	FText Error;
+	if (!FModPackageRequest::ForProject(Request, Error))
 	{
-		return false;
+		ReportFailure(Error);
+		return;
 	}
-	if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false))
+	const auto IgnoreNonProjectPackage = [](UPackage* Package)
+	{ return !Package->GetName().StartsWith(TEXT("/Game/"), ESearchCase::CaseSensitive); };
+	TArray<UPackage*> DirtyPackages;
+	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
+	const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
+	DirtyPackages.Reset();
+	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
+	if (!bSaved || !DirtyPackages.IsEmpty())
 	{
-		ValidationError = LOCTEXT("SaveCancelled", "请先保存要打包的资产，再开始打包。");
-		return false;
+		ReportFailure(LOCTEXT("SaveFailed", "无法保存 Mod 工程的资产。请查看输出日志。"));
+		return;
 	}
-	Settings->SaveConfig();
 	WorkDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ModPackaging"),
 	                                                                  FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	OutputFile = Request.OutputFile;
@@ -198,8 +120,8 @@ bool FModPackageEditor::StartPackaging()
 	    !FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
 		CloseProcess();
-		ValidationError = LOCTEXT("PrepareFailed", "无法创建打包任务，请检查项目 Saved 目录权限。");
-		return false;
+		ReportFailure(LOCTEXT("PrepareFailed", "无法创建打包任务，请检查工程 Saved 目录权限。"));
+		return;
 	}
 	const FString LogFile = FPaths::Combine(WorkDirectory, TEXT("Editor.log"));
 	FString Arguments =
@@ -214,23 +136,24 @@ bool FModPackageEditor::StartPackaging()
 	if (!Process.IsValid())
 	{
 		CloseProcess();
-		ValidationError = LOCTEXT("LaunchFailed", "无法启动 Mod 打包进程，请查看输出日志。");
-		return false;
+		ReportFailure(LOCTEXT("LaunchFailed", "无法启动 Mod 打包进程，请查看输出日志。"));
+		return;
 	}
 	PendingLog.Reset();
 	Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	FNotificationInfo Info(LOCTEXT("Cooking", "正在烘焙并打包 Mod… 可从 Mod 菜单取消。"));
+	FNotificationInfo Info(LOCTEXT("Cooking", "正在烘焙并打包 Mod…"));
 	Info.bFireAndForget = false;
 	Info.bUseThrobber = true;
 	Info.bUseSuccessFailIcons = true;
+	Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "取消打包"), FText::GetEmpty(),
+	                           FSimpleDelegate::CreateRaw(this, &FModPackageEditor::Cancel));
 	Notification = FSlateNotificationManager::Get().AddNotification(Info);
 	if (TSharedPtr<SNotificationItem> Item = Notification.Pin())
 	{
 		Item->SetCompletionState(SNotificationItem::CS_Pending);
 	}
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModPackageEditor::Tick), 0.1f);
-	UE_LOG(LogModPackageEditor, Display, TEXT("Packaging %s. Log: %s"), *Request.PluginName, *LogFile);
-	return true;
+	UE_LOG(LogModPackageEditor, Display, TEXT("Packaging %s. Log: %s"), *Request.ProjectName, *LogFile);
 }
 
 bool FModPackageEditor::Tick(float DeltaTime)
@@ -336,28 +259,15 @@ void FModPackageEditor::Finish(const FText& Message, bool bSuccess)
 {
 	if (TSharedPtr<SNotificationItem> Item = Notification.Pin())
 	{
+		const FString Directory = bSuccess ? FPaths::GetPath(OutputFile) : WorkDirectory;
+		Item->SetHyperlink(FSimpleDelegate::CreateLambda([Directory] { FPlatformProcess::ExploreFolder(*Directory); }),
+		                   bSuccess ? LOCTEXT("OpenOutput", "打开输出目录") : LOCTEXT("OpenLogs", "打开日志目录"));
 		Item->SetText(Message);
 		Item->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 		Item->SetExpireDuration(bSuccess ? 8.0f : 15.0f);
 		Item->ExpireAndFadeout();
 	}
 	Notification.Reset();
-}
-
-void FModPackageEditor::OpenOutputDirectory() const
-{
-	const FString Directory = OutputFile.IsEmpty() ? GetDefault<UModPackagingSettings>()->ResolveOutputDirectory()
-	                                               : FPaths::ConvertRelativePathToFull(FPaths::GetPath(OutputFile));
-	if (!IFileManager::Get().MakeDirectory(*Directory, true))
-	{
-		UE_LOG(LogModPackageEditor, Warning, TEXT("Could not create the Mod output directory: %s"), *Directory);
-		FNotificationInfo Info(FText::Format(LOCTEXT("CreateOutputDirectoryFailed", "无法创建 Mod 输出目录：{0}"),
-		                                     FText::FromString(Directory)));
-		FSlateNotificationManager::Get().AddNotification(Info);
-		return;
-	}
-
-	FPlatformProcess::ExploreFolder(*Directory);
 }
 } // namespace Mod::Editor
 

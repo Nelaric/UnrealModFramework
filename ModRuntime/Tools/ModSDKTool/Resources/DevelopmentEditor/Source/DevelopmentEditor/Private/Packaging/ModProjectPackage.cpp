@@ -37,6 +37,7 @@ bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& Out
 	}
 	if (Packages.IsEmpty())
 	{
+		UE_LOG(LogModProjectPackaging, Error, TEXT("The author project contains no assets or maps to cook."));
 		return false;
 	}
 	IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
@@ -100,13 +101,13 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 
 bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage)
 {
-	const FString Directory = WorkDirectory / TEXT("Plugins") / Request.PluginName;
+	const FString Directory = WorkDirectory / TEXT("Plugins") / Request.ProjectName;
 	OutStage.ContentDirectory = Directory / TEXT("Content");
 	FPluginDescriptor Plugin;
 	Plugin.bCanContainContent = true;
 	FText Error;
 	return !FPaths::DirectoryExists(Directory) && IFileManager::Get().MakeDirectory(*OutStage.ContentDirectory, true) &&
-	       Plugin.Save(Directory / (Request.PluginName + TEXT(".uplugin")), Error) &&
+	       Plugin.Save(Directory / (Request.ProjectName + TEXT(".uplugin")), Error) &&
 	       MigrateProjectContent(OutStage.ContentDirectory, OutStage.MigratedPackages);
 }
 } // namespace Mod::Editor
