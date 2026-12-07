@@ -1,10 +1,8 @@
 ﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
-<img src="Docs/Assets/Logo.png" alt="UnrealModFramework Logo" width="160">
-
 English | [简体中文](README.zh-CN.md)
 
-# UnrealModFramework
+# UnrealModFramework <img src="Docs/Assets/Logo.png" alt="UnrealModFramework Logo" align="right" width="10%">
 
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNelaric%2FUnrealModFramework%2Fproperties%2Fvalues&query=%24%5B0%5D.value&label=version&color=blue)](https://github.com/Nelaric/UnrealModFramework/custom-properties)
 [![UE 5.6.1+](https://img.shields.io/badge/UE-5.6.1%2B-313131?logo=unrealengine&logoColor=white)](#requirements-and-status)
