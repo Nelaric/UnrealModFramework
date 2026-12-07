@@ -207,9 +207,9 @@ Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor �
 
 ## 验证完整发行
 
-1. 用匹配的 Editor 打开干净的制作工程，安装并启用对应发行 SDK 中 `Author/Plugins/` 下的两个插件。创建并保存独立包根下的纯内容工程插件，以及其中的测试资产或地图。
-2. 若验证 Event，在内容插件中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。创建版本 2 扩展清单 `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会补齐签名。在游戏中授予能力，并观察测试是否收到 Event。
-3. 选择 **Mod → 打包 Mod…**，选择内容插件，输入三段版本号（例如 `1.0.0`），按需选择清单后开始打包。SDK 在本机构建该套件的全部目标。完整包默认位于 `Saved/PackagedMods/<名称>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+1. 用匹配的 Editor 打开独立的 Mod 工程，安装并启用对应发行 SDK 中 `Author/Plugins/` 下的两个插件。在工程的 `Content/` 下创建测试资产或地图。
+2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中授予能力，并观察测试是否收到 Event。
+3. 点击编辑器工具栏的 **打包 Mod**。SDK 在本机构建该套件的全部目标，自动分配版本并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用原生回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 
 作者 SDK 随附独立指南，供编写完整扩展清单及使用原生回调。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)

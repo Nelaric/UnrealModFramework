@@ -12,24 +12,18 @@ Use the game's release SDK to package. The Windows SDK builds one `.mod` for Win
 
 ## Create the content
 
-1. Create or enable a content-only project plugin that can contain content. Keep its own `/<PluginName>/` package root. For a project with all assets under `/Game/`, use **打包当前工程内容**. The packager maps project content into a Mod root named after the project. The project or plugin name must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores.
-2. Save at least one asset or map. Use game types and assets available in the release SDK or the publisher's base content. Keep the Mod's assets within its package root.
-3. For extensions, create a JSON manifest and use the game SDK's published IDs, types and permissions. For Blueprint lifecycle callbacks, create a concrete Blueprint derived from **Mod Instance** in the selected content. The packager collects eligible classes when preparing the Mod.
+Use one UE project per Mod. Save assets and maps under the project's `Content/` directory. Include at least one asset or map. The project name identifies the Mod. It must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores. The packager maps project content from `/Game/` to a package root named after the project.
+
+For Blueprint lifecycle callbacks, create a concrete Blueprint derived from **Mod Instance** in the project content. The packager collects eligible classes automatically.
 
 ## Create a Mod behavior Blueprint
 
 The SDK defines each UE behavior class in its own header under `Source/GameExport/Public`. `BP_ThirdPersonCharacter.h` defines `UBP_ThirdPersonCharacterModBehavior` and includes its parent header, `ExampleCharacter.h`. A C++ UE module that subclasses the parent declares `GameExport` and `ModLoader` dependencies. For a callback such as `Hook_PostInit`, call `ExecuteHook_PostInit()`, override the Blueprint event **Hook_PostInit**, or declare `virtual void Hook_PostInit() override;` on a C++ subclass. The default `ExecuteHook_PostInit_Implementation()` invokes that virtual callback.
 
-1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the content selected for packaging.
+1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the project content.
 2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, call the inherited **Switch Character Gender** member node on **Self**. Use its failure output and error code when the graph needs to handle a rejected call. Blueprint variables belong to the Mod behavior instance for that World.
-3. Add the Hook or Event ID to the Blueprint package's extension manifest and select that manifest when packaging. For example, if the SDK identifies the inherited Init Hook as `hook/ue.example.examplecharacter/init`, the declaration is:
 
-   ```json
-   {
-     "schemaVersion": 2,
-     "contracts": [{ "id": "hook/ue.example.examplecharacter/init" }]
-   }
-   ```
+SDK-generated overrides supply the published Hook or Event ID and signature when registering the callback.
 
 During World preparation, the host activates only the concrete leaves of each inheritance chain within the Mod. A child Blueprint inherits the parent's overrides. Separate concrete leaf classes in the same Mod each get an instance. Member APIs on the active behavior use the source of that synchronous callback. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
 
@@ -48,7 +42,7 @@ Bind a delegate using the behavior's `BindEvent_*()` member and remove it using 
 
 ## Declare and bind extensions
 
-Select a manifest when packaging Blueprint subscriptions, dependencies, services, content slots or patches. Use `schemaVersion` 2 for new declarations. The editor accepts versions 1 and 2. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The native registration entry supplies the Hook and Event signatures directly to the host.
+Store declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots or patches in `Extensions.json` at the project root. The packager reads it automatically. Use `schemaVersion` 2 for new declarations. The editor accepts versions 1 and 2. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The native registration entry supplies the Hook and Event signatures directly to the host.
 
 | Manifest entry | What to declare |
 | --- | --- |
@@ -66,7 +60,7 @@ Provide a declared World service in **On Mod Register** with **Provide Mod Servi
 
 ## Write a native C++20 Mod
 
-Put C++20 Mod classes under `Source/<Module>/` in the author project or the content plugin selected for packaging. Use a Pak release that permits native extensions. The packager follows the published Native SDK includes to collect the Mod files, including nested folders and the module's public and private include directories. It generates the `.generated.h` files and compiles an independent native library. Include each generated header last. For a Mod with only native overrides, package directly from the C++ sources. The host checks the channel, signature, stage and grants when the library registers its callbacks.
+Put C++20 Mod classes under `Source/<Module>/` in the author project. Use a Pak release that permits native extensions. The packager follows the published Native SDK includes to collect the Mod files, including nested folders and the module's public and private include directories. It generates the `.generated.h` files and compiles an independent native library. Include each generated header last. For a Mod with only native overrides, package directly from the C++ sources. The host checks the channel, signature, stage and grants when the library registers its callbacks.
 
 Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
 
@@ -181,19 +175,19 @@ Registration and callbacks run on the Game Thread per World. Treat callback buff
 
 ## Package, install and verify
 
-1. Choose **Mod → 打包 Mod…**. Select the enabled content plugin or current project content, enter a three-part version such as `1.0.0`, choose the manifest if used, and click **开始打包**. The SDK cooks your assets and builds any native extensions on your machine.
-2. Use the completed `Saved/PackagedMods/<name>-<version>.mod` by default, or the output directory you chose. The job succeeds only after every target in the release SDK passes. Use a new version or destination for a new build. In case of errors, use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to report the failure to the publisher. Install only a completed `.mod` file.
+1. Click **打包 Mod** in the editor toolbar. The editor saves the project's content and the SDK cooks the assets and builds any native extensions locally.
+2. Find the completed package at `Saved/PackagedMods/<project-name>-<version>.mod`. Versions start at `1.0.0` and advance automatically based on the packages in that directory. The package appears after all targets in the release SDK succeed. Use the packaging notification to cancel a running job or open a completed job's output directory. In case of errors, use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to report the failure to the publisher.
 3. Close the game and copy the file into the publisher's installation path. For the default layout, use `Mods/` beside the actual Windows or Linux game executable, or `~/Library/Application Support/Epic/<project>/Mods/` on macOS. Start the matching game release and exercise the extension and its content. If loading fails, check the game's log for a release, dependency, grant or package identity mismatch. Test a new version in a fresh game process.
 
 ## Headless packaging
 
-Use the matching author project and the same release SDK as for interactive packaging. Use a fresh output path. Paths in this version 5 request are resolved from the author project. For project mode, set `packageProject` to `true` and use the project name for `pluginName`. Set `extensionsFile` to the manifest path when using extensions. Use a whole-number timeout from 1 to 1440 minutes.
+Automation uses the same author project and release SDK. Set `packageProject` to `true` and use the project name for `pluginName` in the version 5 request. Use a fresh output path. Paths are relative to the author project. Set `extensionsFile` to the path of any extension declarations. Use a whole-number timeout from 1 to 1440 minutes.
 
 ~~~json
 {
   "format": "UMF.ModPackageBuildRequest",
   "schemaVersion": 5,
-  "packageProject": false,
+  "packageProject": true,
   "pluginName": "MyMod",
   "modVersion": "1.0.0",
   "extensionsFile": "",
