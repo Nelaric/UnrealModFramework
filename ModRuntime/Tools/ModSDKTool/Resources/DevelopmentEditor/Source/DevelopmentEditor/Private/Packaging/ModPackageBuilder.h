@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 
 class FJsonObject;
-class UModPackagingSettings;
 
 namespace Mod::Editor
 {
@@ -16,20 +15,18 @@ inline constexpr TCHAR MacHeadlessEditorArguments[] = TEXT("-skipminspeccheck -b
 /// Inputs for one build.
 struct FModPackageRequest
 {
-	FString PluginName;
+	FString ProjectName;
 	FString ModVersion;
 	FString OutputFile;
 	FString ExtensionsFile;
-	bool bPackageProject = false;
 	int32 TimeoutMinutes = 120;
 
-	/** @brief Reads and validates editor options.
-	 * @param Settings The project options.
+	/** @brief Resolves the package inputs for the open project.
 	 * @param OutRequest The resolved build inputs.
 	 * @param OutError The failure explanation.
 	 * @return Whether the inputs are valid.
 	 */
-	static bool FromSettings(const UModPackagingSettings& Settings, FModPackageRequest& OutRequest, FText& OutError);
+	static bool ForProject(FModPackageRequest& OutRequest, FText& OutError);
 	/** @brief Reads a versioned build request.
 	 * @param File The request JSON path.
 	 * @param OutRequest The resolved inputs.
@@ -39,7 +36,7 @@ struct FModPackageRequest
 	static bool Read(const FString& File, FModPackageRequest& OutRequest, FText& OutError);
 	/// Returns the wire request.
 	TSharedRef<FJsonObject> ToJson() const;
-	/** @brief Checks the selected project or plugin and release.
+	/** @brief Checks the author project and release SDK.
 	 * @param OutError The failure explanation.
 	 * @return Whether cooking can begin.
 	 */

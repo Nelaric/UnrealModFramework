@@ -11,17 +11,16 @@
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Internationalization/Regex.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "ModPackagingSettings.h"
 #include "ModProjectPackage.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "Templates/Tuple.h"
 #include "UObject/Class.h"
 
 #define LOCTEXT_NAMESPACE "ModPackageBuilder"
@@ -34,6 +33,7 @@ namespace
 {
 constexpr uint64 MaxManifestSize = 1024 * 1024;
 constexpr int32 MaxLifecycleClasses = 64;
+
 FString FullPath(const FString& Path)
 {
 	FString Result = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
@@ -51,6 +51,50 @@ bool Matches(const FString& Value, const TCHAR* Pattern)
 {
 	FRegexMatcher Matcher(FRegexPattern(Pattern), Value);
 	return Matcher.FindNext() && Matcher.GetMatchBeginning() == 0 && Matcher.GetMatchEnding() == Value.Len();
+}
+
+FString NextModVersion(const FString& Directory, const FString& ProjectName)
+{
+	const FString Prefix = ProjectName + TEXT("-");
+	TArray<FString> ExistingPackages;
+	IFileManager::Get().FindFiles(ExistingPackages, *(Directory / (Prefix + TEXT("*.mod"))), true, true);
+
+	auto Latest = MakeTuple(1, 0, 0);
+	bool bAdvance = false;
+	for (const FString& File : ExistingPackages)
+	{
+		const FString Version = FPaths::GetBaseFilename(File).RightChop(Prefix.Len());
+		if (!Matches(Version, TEXT("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})")))
+		{
+			continue;
+		}
+		TArray<FString> Parts;
+		Version.ParseIntoArray(Parts, TEXT("."));
+		const auto Existing = MakeTuple(FCString::Atoi(*Parts[0]), FCString::Atoi(*Parts[1]), FCString::Atoi(*Parts[2]));
+		if (Existing >= Latest)
+		{
+			Latest = Existing;
+			bAdvance = true;
+		}
+	}
+
+	int32 Major = Latest.Get<0>();
+	int32 Minor = Latest.Get<1>();
+	int32 Patch = Latest.Get<2>();
+	constexpr int32 MaxComponent = 999999999;
+	if (bAdvance && ++Patch > MaxComponent)
+	{
+		Patch = 0;
+		if (++Minor > MaxComponent)
+		{
+			Minor = 0;
+			if (++Major > MaxComponent)
+			{
+				return {};
+			}
+		}
+	}
+	return FString::Printf(TEXT("%d.%d.%d"), Major, Minor, Patch);
 }
 
 FString JsonText(const TSharedRef<FJsonObject>& Object)
@@ -247,7 +291,7 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 				Path = *Moved + Path.Mid(Package.Len());
 				(*Entry)->SetStringField(Key, Path);
 			}
-			if (!Path.StartsWith(TEXT("/") + Request.PluginName + TEXT("/"), ESearchCase::CaseSensitive) ||
+			if (!Path.StartsWith(TEXT("/") + Request.ProjectName + TEXT("/"), ESearchCase::CaseSensitive) ||
 			    (bClassPath && !Path.EndsWith(TEXT("_C"))))
 			{
 				return false;
@@ -257,8 +301,7 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 	return ValidateExtensionContracts(*Extensions);
 }
 
-bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& MigratedPackages, bool bHasExtensions,
-                             TArray<TSharedPtr<FJsonValue>>& Classes)
+bool CollectLifecycleClasses(const TMap<FName, FString>& MigratedPackages, TArray<TSharedPtr<FJsonValue>>& Classes)
 {
 	const UClass* Lifecycle = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModInstance"));
 	const UClass* Behavior = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModBehavior"));
@@ -267,7 +310,7 @@ bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& Mi
 		return true;
 	}
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	Registry.ScanPathsSynchronous({Root});
+	Registry.ScanPathsSynchronous({TEXT("/Game")});
 	TSet<FTopLevelAssetPath> Derived;
 	if (Lifecycle)
 	{
@@ -279,7 +322,7 @@ bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& Mi
 		Registry.GetDerivedClassNames({Behavior->GetClassPathName()}, {}, BehaviorClasses);
 	}
 	FARFilter Filter;
-	Filter.PackagePaths.Add(FName(*Root));
+	Filter.PackagePaths.Add(TEXT("/Game"));
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 	Filter.bRecursivePaths = true;
 	Filter.bRecursiveClasses = true;
@@ -301,27 +344,8 @@ bool CollectLifecycleClasses(const FString& Root, const TMap<FName, FString>& Mi
 		}
 		FString Path = FPackageName::ExportTextPathToObjectPath(GeneratedClass);
 		const FTopLevelAssetPath ClassPath(Path);
-		const bool bBehavior = BehaviorClasses.Contains(ClassPath);
-		if (bBehavior || Derived.Contains(ClassPath))
+		if (BehaviorClasses.Contains(ClassPath) || Derived.Contains(ClassPath))
 		{
-			if (bBehavior && !bHasExtensions)
-			{
-				UE_LOG(LogModPackaging, Error, TEXT("Select an extension manifest for Mod behavior Blueprint %s."),
-				       *Path);
-				return false;
-			}
-			FString NativeParent;
-			if (!bHasExtensions && Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, NativeParent))
-			{
-				NativeParent = FPackageName::ExportTextPathToObjectPath(NativeParent);
-				const UClass* Parent = FindObject<UClass>(nullptr, *NativeParent);
-				if (Parent && Parent->HasMetaData(TEXT("ModBehavior")))
-				{
-					UE_LOG(LogModPackaging, Error, TEXT("Select an extension manifest for Mod behavior Blueprint %s."),
-					       *Path);
-					return false;
-				}
-			}
 			if (const FString* Migrated = MigratedPackages.Find(Asset.PackageName))
 			{
 				Path = *Migrated + Path.Mid(Asset.PackageName.ToString().Len());
@@ -350,8 +374,8 @@ TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 	const auto Json = MakeShared<FJsonObject>();
 	Json->SetStringField(TEXT("format"), TEXT("UMF.ModPackageBuildRequest"));
 	Json->SetNumberField(TEXT("schemaVersion"), 5);
-	Json->SetBoolField(TEXT("packageProject"), bPackageProject);
-	Json->SetStringField(TEXT("pluginName"), PluginName);
+	Json->SetBoolField(TEXT("packageProject"), true);
+	Json->SetStringField(TEXT("pluginName"), ProjectName);
 	Json->SetStringField(TEXT("modVersion"), ModVersion);
 	Json->SetStringField(TEXT("extensionsFile"), ExtensionsFile);
 	Json->SetStringField(TEXT("outputFile"), OutputFile);
@@ -359,18 +383,23 @@ TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 	return Json;
 }
 
-bool FModPackageRequest::FromSettings(const UModPackagingSettings& Settings, FModPackageRequest& OutRequest,
-                                      FText& OutError)
+bool FModPackageRequest::ForProject(FModPackageRequest& OutRequest, FText& OutError)
 {
-	OutRequest.bPackageProject = Settings.bPackageProjectContent;
-	OutRequest.PluginName =
-	    Settings.bPackageProjectContent ? FPaths::GetBaseFilename(FPaths::GetProjectFilePath()) : Settings.PluginName;
-	OutRequest.ExtensionsFile =
-	    Settings.ExtensionsFile.FilePath.IsEmpty() ? FString() : FullPath(Settings.ExtensionsFile.FilePath);
-	OutRequest.ModVersion = Settings.ModVersion;
-	OutRequest.TimeoutMinutes = Settings.TimeoutMinutes;
-	OutRequest.OutputFile =
-	    Settings.ResolveOutputDirectory() / (OutRequest.PluginName + TEXT("-") + OutRequest.ModVersion + TEXT(".mod"));
+	OutRequest = FModPackageRequest{};
+	OutRequest.ProjectName = FPaths::GetBaseFilename(FPaths::GetProjectFilePath());
+	const FString Extensions = FullPath(TEXT("Extensions.json"));
+	if (FPaths::FileExists(Extensions))
+	{
+		OutRequest.ExtensionsFile = Extensions;
+	}
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PackagedMods"));
+	OutRequest.ModVersion = NextModVersion(Directory, OutRequest.ProjectName);
+	if (OutRequest.ModVersion.IsEmpty())
+	{
+		OutError = LOCTEXT("VersionExhausted", "无法为此工程分配更高的 Mod 版本。");
+		return false;
+	}
+	OutRequest.OutputFile = Directory / (OutRequest.ProjectName + TEXT("-") + OutRequest.ModVersion + TEXT(".mod"));
 	return OutRequest.Validate(OutError);
 }
 
@@ -379,13 +408,14 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	TSharedPtr<FJsonObject> Json;
 	FString Format;
 	double Schema = 0, Timeout = 0;
+	bool bPackageProject = false;
 	TUniquePtr<FArchive> Input(IFileManager::Get().CreateFileReader(*File));
 	if (!Input || Input->TotalSize() <= 0 || Input->TotalSize() > MaxManifestSize ||
 	    !ReadJson(*Input, Input->TotalSize(), Json) || Json->Values.Num() != 8 ||
 	    !Json->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.ModPackageBuildRequest") ||
 	    !Json->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 5 ||
-	    !Json->TryGetBoolField(TEXT("packageProject"), OutRequest.bPackageProject) ||
-	    !Json->TryGetStringField(TEXT("pluginName"), OutRequest.PluginName) ||
+	    !Json->TryGetBoolField(TEXT("packageProject"), bPackageProject) ||
+	    !Json->TryGetStringField(TEXT("pluginName"), OutRequest.ProjectName) ||
 	    !Json->TryGetStringField(TEXT("modVersion"), OutRequest.ModVersion) ||
 	    !Json->TryGetStringField(TEXT("extensionsFile"), OutRequest.ExtensionsFile) ||
 	    !Json->TryGetStringField(TEXT("outputFile"), OutRequest.OutputFile) ||
@@ -393,6 +423,11 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	    Timeout > 1440 || Timeout != static_cast<int32>(Timeout))
 	{
 		OutError = LOCTEXT("InvalidRequest", "需要完整的版本 5 Mod 打包请求。");
+		return false;
+	}
+	if (!bPackageProject)
+	{
+		OutError = LOCTEXT("ProjectRequired", "请打开独立的 Mod 工程，并打包该工程。");
 		return false;
 	}
 	OutRequest.TimeoutMinutes = static_cast<int32>(Timeout);
@@ -406,43 +441,16 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 
 bool FModPackageRequest::Validate(FText& OutError) const
 {
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
-	FString ContentDirectory;
-	if (!Matches(PluginName, TEXT("[A-Za-z][A-Za-z0-9_]{0,63}")))
+	if (!Matches(ProjectName, TEXT("[A-Za-z][A-Za-z0-9_]{0,63}")))
 	{
-		OutError = LOCTEXT("BadName", "工程或内容插件名称须以字母开头，且最多包含 64 个字母、数字或下划线。");
+		OutError = LOCTEXT("BadName", "Mod 工程名须以英文字母开头，且最多包含 64 个英文字母、数字或下划线。");
 		return false;
 	}
-	if (bPackageProject)
+	if (!IProjectManager::Get().GetCurrentProject() || IPluginManager::Get().FindPlugin(ProjectName) ||
+	    ProjectName != FPaths::GetBaseFilename(FPaths::GetProjectFilePath()))
 	{
-		if (!IProjectManager::Get().GetCurrentProject() || Plugin ||
-		    PluginName != FPaths::GetBaseFilename(FPaths::GetProjectFilePath()))
-		{
-			OutError = LOCTEXT("BadProject", "请打开要打包的工程。工程名须有独立包根。");
-			return false;
-		}
-		ContentDirectory = FPaths::ProjectContentDir();
-	}
-	else
-	{
-		if (!Plugin || !Plugin->IsEnabled() || Plugin->GetType() != EPluginType::Project ||
-		    !Plugin->CanContainContent() || !Plugin->GetDescriptor().Modules.IsEmpty() ||
-		    !IsCommandArgument(Plugin->GetDescriptorFileName()))
-		{
-			OutError = LOCTEXT("BadPlugin", "请选择已启用且不包含 C++ 模块的项目内容插件。");
-			return false;
-		}
-		FConfigFile PluginConfig;
-		PluginConfig.Read(
-		    *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Config"), TEXT("Default") + PluginName + TEXT(".ini")));
-		bool bRemapContent = false;
-		PluginConfig.GetBool(TEXT("PluginSettings"), TEXT("RemapPluginContentToGame"), bRemapContent);
-		if (bRemapContent)
-		{
-			OutError = LOCTEXT("RemappedPlugin", "Mod 必须保留自己的包路径，请关闭 RemapPluginContentToGame。");
-			return false;
-		}
-		ContentDirectory = Plugin->GetContentDir();
+		OutError = LOCTEXT("BadProject", "请打开要打包的工程。工程名须有独立包根。");
+		return false;
 	}
 	if (!Matches(ModVersion, TEXT("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")) || ModVersion.Len() > 64)
 	{
@@ -465,20 +473,12 @@ bool FModPackageRequest::Validate(FText& OutError) const
 	if (TimeoutMinutes < 1 || TimeoutMinutes > 1440 || FPaths::GetExtension(OutputFile) != TEXT("mod") ||
 	    !IsCommandArgument(OutputFile) || !IsCommandArgument(Resources) ||
 	    !IsCommandArgument(FullPath(FPaths::GetProjectFilePath())) || FPaths::FileExists(OutputFile) ||
-	    FPaths::IsUnderDirectory(OutputFile, FullPath(ContentDirectory)) ||
+	    FPaths::IsUnderDirectory(OutputFile, FullPath(FPaths::ProjectContentDir())) ||
 	    FPaths::IsUnderDirectory(OutputFile, Resources))
 	{
 		OutError =
 		    LOCTEXT("BadOutput",
 		            "请使用有效的输出目录和超时设置。已有同名包不会覆盖，且输出不能放在 Mod 内容或基础发布目录内。");
-		return false;
-	}
-	TArray<FString> Assets;
-	IFileManager::Get().FindFilesRecursive(Assets, *ContentDirectory, TEXT("*.uasset"), true, false);
-	IFileManager::Get().FindFilesRecursive(Assets, *ContentDirectory, TEXT("*.umap"), true, false, false);
-	if (Assets.IsEmpty())
-	{
-		OutError = LOCTEXT("NoAssets", "所选 Mod 来源中没有可烘焙的资产或地图。");
 		return false;
 	}
 	return true;
@@ -505,25 +505,23 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	const double Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
 	FProjectModStage ProjectStage;
-	if (Request.bPackageProject && !StageProjectContent(Request, WorkDirectory, ProjectStage))
+	if (!StageProjectContent(Request, WorkDirectory, ProjectStage))
 	{
 		return Fail(TEXT("Could not prepare the project assets for DLC cooking."));
 	}
-	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(Request.PluginName);
 	TSharedPtr<FJsonObject> Extensions;
 	if (!ReadExtensionManifest(Request, ProjectStage.MigratedPackages, Extensions))
 	{
 		return Fail(TEXT("Invalid extension manifest, SDK contract, or asset path."));
 	}
 	TArray<TSharedPtr<FJsonValue>> LifecycleClasses;
-	const FString SourceRoot = Request.bPackageProject ? TEXT("/Game") : TEXT("/") + Request.PluginName;
-	if (!CollectLifecycleClasses(SourceRoot, ProjectStage.MigratedPackages, Extensions.IsValid(), LifecycleClasses))
+	if (!CollectLifecycleClasses(ProjectStage.MigratedPackages, LifecycleClasses))
 	{
 		return Fail(TEXT("Could not collect up to 64 Mod lifecycle and behavior Blueprints."));
 	}
-	const FString Source = Request.bPackageProject ? FPaths::ProjectDir() : Plugin->GetBaseDir();
+	const FString Source = FPaths::ProjectDir();
 	const auto Logical = MakeShared<FJsonObject>();
-	Logical->SetStringField(TEXT("pluginName"), Request.PluginName);
+	Logical->SetStringField(TEXT("pluginName"), Request.ProjectName);
 	Logical->SetStringField(TEXT("version"), Request.ModVersion);
 	Logical->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString());
 	Logical->SetArrayField(TEXT("lifecycleClasses"), MoveTemp(LifecycleClasses));
@@ -533,9 +531,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	const auto Job = MakeShared<FJsonObject>();
 	Job->SetObjectField(TEXT("mod"), Logical);
-	Job->SetStringField(TEXT("content"), Request.bPackageProject
-	                                         ? ProjectStage.ContentDirectory
-	                                         : FPaths::ConvertRelativePathToFull(Plugin->GetContentDir()));
+	Job->SetStringField(TEXT("content"), ProjectStage.ContentDirectory);
 	Job->SetStringField(TEXT("native"), FPaths::ConvertRelativePathToFull(Source / TEXT("Native")));
 	Job->SetStringField(TEXT("source"), FPaths::ConvertRelativePathToFull(Source / TEXT("Source")));
 	Job->SetStringField(TEXT("output"), Request.OutputFile);
