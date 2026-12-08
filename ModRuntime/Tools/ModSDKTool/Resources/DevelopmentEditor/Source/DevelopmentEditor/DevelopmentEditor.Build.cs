@@ -18,7 +18,6 @@ public class DevelopmentEditor : ModuleRules
 				"AssetTools",
 				"Core",
 				"CoreUObject",
-				"DesktopPlatform",
 				"Engine",
 				"Json",
 				"Projects",

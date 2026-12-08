@@ -18,11 +18,6 @@ inline fs::path OutputDirectory(const fs::path& Project)
 	return Project.parent_path() / "Saved/ModTools/DevelopmentSDK";
 }
 
-inline fs::path AuthorOutputDirectory(const fs::path& Project)
-{
-	return Project.parent_path() / "Saved/ModTools/AuthorSDK";
-}
-
 inline fs::path LegacyStateDirectory(const fs::path& Project)
 {
 	return Project.parent_path() / "Intermediate/ModTools/DevelopmentKit";
