@@ -101,8 +101,7 @@ Json DevelopmentSDK::BuildAuthor(const fs::path& Project, const fs::path& Engine
 		throw std::runtime_error("ModBuildTool could not generate SDK contracts in the current game project. "
 		                         "See the preceding diagnostic.");
 	}
-	SDKBuild SDK(Host, Tools::EditorSDKPaths::AuthorOutputDirectory(Host), JsonDocument::ReadJson(Profiles),
-	             SDKPublication::AuthorRelease);
+	SDKBuild SDK(Host, {}, JsonDocument::ReadJson(Profiles), SDKPublication::AuthorRelease);
 	auto Result = SDK.Build();
 	Result["authorPlugin"] = Result.at("bundle");
 	File::WriteFileAtomically(StateRoot / "AuthorResult.json", Result.dump(2) + '\n');

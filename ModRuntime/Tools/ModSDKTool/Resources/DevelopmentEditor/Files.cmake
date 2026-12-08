@@ -10,8 +10,6 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/ModPackageCommandlet.h
     Source/DevelopmentEditor/Private/ModPackageEditor.cpp
     Source/DevelopmentEditor/Private/ModPackageEditor.h
-    Source/DevelopmentEditor/Private/ModSDKBuildEditor.cpp
-    Source/DevelopmentEditor/Private/ModSDKBuildEditor.h
     Resources/ModPackageTargets.inl
     Resources/Package.py
     Resources/Service.py
