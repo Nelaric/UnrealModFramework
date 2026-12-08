@@ -7,6 +7,7 @@ if /i "%~1"=="guard" (
     if defined UMF_MBT_EXECUTABLE set "UMF_HOST_TOOL=%UMF_MBT_EXECUTABLE%"
 )
 if /i "%~1"=="development" set "UMF_HOST_TOOL=%~dp0build\ModSDKTool\ModSDKTool.exe"
+if /i "%~1"=="build-author-sdk" set "UMF_HOST_TOOL=%~dp0build\ModSDKTool\ModSDKTool.exe"
 if /i "%~1"=="editor-sdk-task" set "UMF_HOST_TOOL=%~dp0build\ModBuildTool\ModBuildTool.exe"
 if /i "%~1"=="capture-editor-inputs" goto witness
 if /i "%~1"=="record-editor-build" goto witness
@@ -31,6 +32,8 @@ if /i "%~1"=="guard" (
     "%UMF_HOST_TOOL%" stage-ue-host-sources --project "%~2" --target "%~3" --platform "%~4" --configuration "%~5"
 ) else if /i "%~1"=="editor-sdk-task" (
     "%UMF_HOST_TOOL%" editor-sdk-task --task "%~2"
+) else if /i "%~1"=="build-author-sdk" (
+    "%UMF_HOST_TOOL%" build-author-sdk --project "%~2" --engine "%~3"
 ) else (
     "%UMF_HOST_TOOL%" build-development --project "%~2" --engine "%~3"
 )

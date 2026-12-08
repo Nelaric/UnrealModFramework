@@ -21,7 +21,9 @@ namespace Mod::SDKTool
 {
 using namespace Mod::BuildTool;
 
-Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
+namespace
+{
+Json BuildProjectSDK(const fs::path& Project, const fs::path& Engine, SDKPublication Publication)
 {
 	const auto Host = fs::canonical(Path::FileSystemPath(Project));
 	const auto Installation = fs::canonical(Path::FileSystemPath(Engine));
@@ -29,7 +31,9 @@ Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
 	{
 		throw std::runtime_error("Choose the project's .uproject file for the development SDK.");
 	}
-	const auto Publish = Tools::EditorSDKPaths::OutputDirectory(Host);
+	const bool bAuthor = Publication == SDKPublication::AuthorRelease;
+	const auto Publish =
+	    bAuthor ? Tools::EditorSDKPaths::AuthorOutputDirectory(Host) : Tools::EditorSDKPaths::OutputDirectory(Host);
 	const auto StateRoot = Tools::EditorSDKPaths::StateDirectory(Host);
 	const BuildLock ProjectTask(StateRoot / ".interactive");
 	const BuildLock Lock(StateRoot / ".build");
@@ -54,7 +58,7 @@ Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
 	                                 Path::PathToUtf8(Host), "--workspace", Path::PathToUtf8(Local / "p")},
 	        Results.Root / "host.json");
 	const auto Producer = Path::PathFromUtf8(JsonDocument::Text(Profiles, "project"));
-	SDKBuild SDK(Producer.parent_path(), Publish, Profiles, SDKPublication::Versioned);
+	SDKBuild SDK(Producer.parent_path(), Publish, Profiles, Publication);
 	Json Game;
 	auto Result = SDK.Build(
 	    [&](const fs::path& Plugin, const Json&)
@@ -70,8 +74,23 @@ Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
 	Result["workspace"] = Path::PathToUtf8(Local);
 	Result["gameProject"] = Game.at("project");
 	Result["gameLinkReceipt"] = Game.at("linkReceipt");
-	File::WriteFileAtomically(StateRoot / "Result.json", Result.dump(2) + '\n');
+	if (bAuthor)
+	{
+		Result["authorPlugin"] = Result.at("bundle");
+	}
+	File::WriteFileAtomically(StateRoot / (bAuthor ? "AuthorResult.json" : "Result.json"), Result.dump(2) + '\n');
 	return Result;
+}
+} // namespace
+
+Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
+{
+	return BuildProjectSDK(Project, Engine, SDKPublication::Versioned);
+}
+
+Json DevelopmentSDK::BuildAuthor(const fs::path& Project, const fs::path& Engine)
+{
+	return BuildProjectSDK(Project, Engine, SDKPublication::AuthorRelease);
 }
 
 Json DevelopmentSDK::BuildFromEditor(const fs::path& TaskFile)

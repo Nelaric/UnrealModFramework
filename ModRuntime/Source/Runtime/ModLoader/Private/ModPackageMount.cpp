@@ -402,7 +402,7 @@ static bool InspectContainers(const FPreparedPackage& Package, IPlatformFile* Pl
 			return false;
 		}
 	}
-	if (Plan.Packages.IsEmpty())
+	if (Plan.Packages.IsEmpty() && (!Package.Containers.IsEmpty() || !Result.Package.HasNativeExtension()))
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("The mod contains no cooked packages."));
 	}
@@ -460,6 +460,10 @@ bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMounte
 	if (!InspectContainers(Package, Platform->GetLowerLevel(), Plan, Result))
 	{
 		return false;
+	}
+	if (Plan.Containers.IsEmpty())
+	{
+		return true;
 	}
 	const FString ContentDirectory = FPaths::Combine(Package.StageRoot, Package.ContentRelativePath);
 	int32 MountedCount = 0;
@@ -602,6 +606,10 @@ bool ReleaseModPackages(TConstArrayView<FName> PackageNames, FString& Reason)
 
 bool UnmountPackage(const FMountedPackage& Package, const FMountedResources& Resources)
 {
+	if (Resources.ContentDirectory.IsEmpty())
+	{
+		return true;
+	}
 	FPakPlatformFile* Platform = GetPakPlatform();
 	if (!Platform)
 	{

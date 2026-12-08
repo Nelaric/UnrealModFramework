@@ -32,7 +32,7 @@ void StageFiles::CopyFile(const fs::path& Source, const fs::path& Destination)
 	fs::copy_file(Path::FileSystemPath(Source), Path::FileSystemPath(Destination));
 }
 
-void StageFiles::CopyTree(const fs::path& Source, const fs::path& Destination)
+void StageFiles::CopyTree(const fs::path& Source, const fs::path& Destination, std::string_view ExcludedExtension)
 {
 	const auto NativeSource = Path::FileSystemPath(Source);
 	if (!fs::is_directory(NativeSource))
@@ -45,7 +45,8 @@ void StageFiles::CopyTree(const fs::path& Source, const fs::path& Destination)
 		{
 			throw std::runtime_error("SDK packages cannot contain symbolic links.");
 		}
-		if (Entry.is_regular_file())
+		if (Entry.is_regular_file() &&
+		    (ExcludedExtension.empty() || Path::PathToUtf8(Entry.path().extension()) != ExcludedExtension))
 		{
 			CopyFile(Entry.path(), Destination / Entry.path().lexically_relative(NativeSource));
 		}

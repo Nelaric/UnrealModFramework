@@ -56,6 +56,8 @@ add_executable(ModSDKTool
     src/Cli/SDKBuildCommands.h
     src/Cli/SDKInspectCommand.cpp
     src/Cli/SDKInspectCommand.h
+    src/Editor/AuthorToolchains.cpp
+    src/Editor/AuthorToolchains.h
     src/Editor/DevelopmentEditorResources.h
     src/Editor/EditorBuild.cpp
     src/Editor/EditorBuild.h

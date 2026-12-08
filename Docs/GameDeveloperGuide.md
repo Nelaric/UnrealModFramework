@@ -89,93 +89,14 @@ For discovery problems, run `ModHeaderTool discover <game.uproject>` to see sele
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 ~~~
 
-## Generate and verify the game SDK
+## Generate the author SDK
 
-1. In the matching game Editor, choose **Tools → 构建 Mod 开发 SDK** and save when prompted. A stale Editor may need an update and restart. Each build uses the same `Saved/ModTools/DevelopmentSDK/<platform>/<plugin-name>` directory. Open the completed plugin from the Editor notification and copy it to the author project's `Plugins` directory, or point a directory junction at the fixed plugin directory. Close any program holding a reported SDK file open before retrying a blocked rebuild. Author C++ modules use `GameExport` in their `.Build.cs` dependencies. Build records and task logs are in `Intermediate/ModTools/DevelopmentSDK`.
-2. For a headless build that also verifies the Game linkage with the generated host SDK, supply the project and full UE Build Tools, including AutomationTool.
+1. In the game's Editor, click **Tools → 生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModSDKTool build-author-sdk` command. The notification opens the copy-ready plugin in `Saved/ModTools/AuthorSDK/<platform>/<plugin>`.
+2. Copy that plugin into the standalone Mod project's `Plugins/` directory, then open the Mod project and click **打包 Mod** in the toolbar. The SDK cooks the Mod project's content locally, assigns the version, and writes `Saved/PackagedMods/<project>-<version>.mod`.
 
-   ~~~text
-   ModSDKTool build-development --engine <UE-installation> --project <game.uproject>
-   ~~~
+The SDK uses the game's current exports and Unreal packaging backend. A Windows Editor targets Win64/x64, Win64/ARM64, Linux/x64, and LinuxArm64/ARM64. A macOS Editor targets Mac/x64 and Mac/ARM64. Use the matching Unreal Editor with support for those platforms. MDT prepares the Windows native compilers. On macOS the SDK uses the local Apple tools required by Unreal.
 
-3. For explicitly versioned output, build the native Development Editor and the Game targets covered by the SDK, then run `plan` and `build` from beside the game's `.uproject`. To pin a released identity or choose a version, set `pluginName`, `sdkVersion` or `nativeNamespace` in `Config/ModSDK.json`. A plugin name or namespace starts with a letter and uses letters, digits or underscores, up to 80 characters. An SDK version has three integer components. Versioned bundles publish to `Intermediate/ModTools/ModSDKTool/<plugin-name>/<sdk-version>`. A published bundle is reused by plugin name and SDK version. To publish changed inputs, select a new version.
-
-   ~~~text
-   ModSDKTool plan
-   ModSDKTool build
-   ModSDKTool inspect --bundle <bundle-directory>
-   ~~~
-
-   The authoring plugin's **Tools → Mod SDK** menu can also plan or build for a selected game project. Use `inspect` with either bundle layout to read its publication identity and capabilities.
-4. Use the bundle's `Host/Plugins/<game-sdk>/` variant for the game. Game release preparation installs it into the release build. In a clean author project with the matching Editor, enable both author plugins to use the exported types and extensions. Publish the local author SDK with the game release data to enable packaging.
-
-To build the independently installable `ModDevelopmentSDKEditor` plugin for a particular Editor, run the following on its platform. Supply the matching .NET host, AutomationTool assembly, Editor module record, architecture and MBT. The output is the authoring plugin at the package path. Replacing it requires a filesystem that supports atomic directory publication. Deliver the separate game SDK alongside it.
-
-~~~text
-ModSDKTool build-editor --package <plugin-directory> --dotnet <dotnet> --automation-tool <AutomationTool.dll> --editor-modules <UnrealEditor.modules> --architecture <x64-or-arm64> --mbt <ModBuildTool>
-~~~
-
-## Prepare the base game releases
-
-| Authoring Editor | Targets in the resulting `.mod` |
-| --- | --- |
-| Windows | Win64/x64, Win64/ARM64, Linux/x64 and LinuxArm64/ARM64 |
-| macOS | Mac/x64 and Mac/ARM64 |
-
-Prepare the four Windows/Linux releases on Windows and the two Mac releases on macOS. On the game build hosts, use Python 3.11 or newer, the matching framework tools and a UE build with the target Engine libraries, compilers and shader tools. Use the same base game version and SDK contract across a target set. Releases can use Development or Shipping and Pak or IoStore. A Mod with native extensions requires Pak for every target. [UE Linux toolchains](https://dev.epicgames.com/documentation/unreal-engine/linux-development-requirements-for-unreal-engine) · [UE macOS requirements](https://dev.epicgames.com/documentation/unreal-engine/macos-development-requirements-for-unreal-engine)
-
-From the framework repository, use the verified versioned SDK bundle and matching game source. Start with a game project that does not already contain the generated host SDK. This example prepares the Windows/Linux release.
-
-~~~json
-{
-  "project": "D:/Game/MyGame.uproject",
-  "editorTarget": "MyGameEditor",
-  "gameTarget": "MyGame",
-  "engine": "D:/UE/Engine",
-  "mdt": "D:/UMF/ModSDKTool.exe",
-  "bundle": "D:/SDK/MyGameSDK",
-  "configuration": "Shipping",
-  "backend": "Pak",
-  "release": "1.0.0",
-  "targets": ["Win64-x64", "Win64-arm64", "Linux-x64", "LinuxArm64-arm64"]
-}
-~~~
-
-~~~text
-python ModRuntime/Packaging/Worker.py prepare game.json D:/Releases/1.0.0
-~~~
-
-For a Mac release, use `["Mac-x64", "Mac-arm64"]` and the matching Mac engine and SDK bundle. The command builds and cooks each game target and writes `Stage/`, `SDK/` and `Cook.json` under its target directory. Distribute the applicable `Stage/` with its `ModRuntimeRelease.json`. Pass the release root to SDK publication.
-
-The installed game's `baseReleaseVersion` and `sdkVersion` are the exact versions accepted by default. To accept a range, set that field under `compatibility` in `game.json`. For instance, `"compatibility": {"sdkVersion": {"minimum": "2.0.0", "before": "3.0.0"}}` accepts SDK versions from 2.0.0 up to 3.0.0, excluding 3.0.0. Use three numeric components in range bounds and matching versions. The command writes the ranges to `ModRuntimeRelease.json`.
-
-## Publish the local author SDK
-
-Supply a distributable cook project with the same `.uproject` filename and Game target as the release. Include precompiled Editor modules for the SDK host, target rules used by UAT, the game's cook settings for unencrypted DLC and the base content exposed to Mod authors. This project is copied into the author SDK.
-
-Prepare the `toolchains` directory for the authoring Editor.
-
-- For Windows, unpack a Windows LLVM-MinGW UCRT release into `Windows/`, with `x86_64-w64-mingw32-clang++.exe` and `aarch64-w64-mingw32-clang++.exe` in `Windows/bin/`. Put the matching Windows-hosted UE Linux cross toolchain in `Linux/`, with `ToolchainVersion.txt` and both target sysroots directly inside it. Keep the distribution notices. The SDK selects these tools for the packaging job. [LLVM-MinGW releases](https://github.com/mstorsjo/llvm-mingw/releases)
-- For macOS, add `Xcode.json` with the `url` of an authorized HTTPS download of the matching Apple-signed Xcode `.xip` and its lowercase SHA-256 in `sha256`. The SDK selects a compatible installed Xcode or expands the download into the user's Library cache. It prepares the Metal component as needed. Apple may require first-launch approval. [Xcode configuration](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings) · [Apple Metal component](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components)
-
-Use this `sdk.json` on the game developer's machine.
-
-~~~json
-{
-  "bundle": "D:/SDK/MyGameSDK",
-  "releases": "D:/Releases/1.0.0",
-  "cookProject": "D:/AuthoringCookProject/MyGame.uproject",
-  "toolchains": "D:/AuthoringToolchains"
-}
-~~~
-
-~~~text
-python ModRuntime/Packaging/Worker.py publish sdk.json D:/SDK/Author
-~~~
-
-Distribute the resulting `Author/` for each supported Editor. Its two plugins include the cook project, base release data, native headers and SDK-managed tools. Authors install them in their authoring project and use the matching Editor to cook and package locally.
-
-For locally built native libraries on macOS, configure the game to permit them under Apple library validation. A release configured with `macTeamId` requires the game's signing team for native libraries and supports local content packages. [Apple library validation](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)
+The SDK compiles the packaging code and exported signatures into the Editor module. Cooking uses the Mod project's assets and a temporary workspace. The plugin contains the game's public Unreal and standalone native authoring interfaces.
 
 ## Install and admit packages
 
@@ -183,11 +104,11 @@ A published `.mod` is a single UMFMOD v5 archive. Its logical manifest carries t
 
 The loader selects the payload for the exact host platform and architecture. Game and SDK compatibility is based on the installed game's versions or configured ranges. The selected payload must also use the host's UE build and cooked backend. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
 
-| Host | Location of `ModRuntimeRelease.json` | Directory for top-level `.mod` files |
-| --- | --- | --- |
-| Windows and Linux | Beside the actual game executable | `Mods/` beside that executable |
-| macOS | `Contents/Resources` in the signed app | `~/Library/Application Support/Epic/<project>/Mods/` |
-| Windows PIE | `<project>/Binaries/Win64/` | `<project>/Binaries/Win64/Mods/` |
+| Host | Directory for top-level `.mod` files |
+| --- | --- |
+| Windows and Linux | `Mods/` beside the actual game executable |
+| macOS | `~/Library/Application Support/Epic/<project>/Mods/` |
+| Windows PIE | `<project>/Binaries/Win64/Mods/` |
 
 For Windows PIE, enable **Allow Cooked Content in the Editor**. Start IoStore Editor runs with `-UsePaks -UseIoStore`. To load unversioned cooked assets, set `s.AllowUnversionedContentInEditor=1` in `[ConsoleVariables]` in `Config/DefaultEngine.ini`.
 
@@ -200,14 +121,14 @@ Set the policy in the `[ModLoader]` section of `Config/DefaultGame.ini`.
 | Pin an exact archive | `+PinnedArchives=<ModId>=<archive SHA-256>`. |
 | Enforce an archive allowlist | Add one `+TrustedPackageSha256=<digest>` per approved archive using `sha256` from its build result. A populated list enables enforcement by default. `bEnforcePackageAllowlist=True` requires a match even for an empty list. `False` disables enforcement. |
 | Grant a gameplay capability | `+ExtensionGrants=<ModId>=<permission ID>`. |
-| Use native code on matching Pak releases | The SDK compiles against its C ABI headers and inspects each target library. Use the game's archive policy and gameplay grants for admission and extension access. Native libraries execute with the game's privileges. |
+| Load native extensions | The SDK compiles against its C ABI headers and inspects each target library. Use the game's archive policy and gameplay grants for admission and extension access. Native libraries execute with the game's privileges. |
 | Admit compatible targets with different registries or approved equivalent archives | Set `NetworkBaseCompatibilitySha256` to the approved common digest on each compatible target. For approved equivalent Mod releases, use `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<compatibility SHA-256>`. |
 
 Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gameplay on the Game Thread and handle the completion result. A watched directory can discover new packages. Use a fresh process when testing a replacement revision.
 
 ## Check the end-to-end release
 
-1. Open a dedicated Mod project in the matching Editor. Install and enable both plugins from `Author/Plugins/` in the release SDK. Create a test asset or map in the project's `Content/` directory.
+1. Copy the SDK plugin into a dedicated Mod project's `Plugins/` directory. Open the project in the matching Editor and create an asset or map under `Content/`.
 2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Grant the capability in the game and observe whether the test receives the Event.
 3. Click **打包 Mod** in the editor toolbar. The SDK builds the complete target set locally, assigns a version and writes `Saved/PackagedMods/<project-name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify native calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.

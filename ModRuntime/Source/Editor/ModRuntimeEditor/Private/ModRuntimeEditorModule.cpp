@@ -24,6 +24,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/MonitoredProcess.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -204,6 +205,8 @@ public:
 		UToolMenus::UnregisterOwner(this);
 		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(ReloadHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		FTSTicker::GetCoreTicker().RemoveTicker(AuthorTickHandle);
+		AuthorProcess.Reset();
 		if (!TaskFile.IsEmpty() && !bRequestedClose)
 		{
 			CancelBuild();
@@ -218,19 +221,19 @@ private:
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
 		FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("ModRuntime"), LOCTEXT("Section", "Mod Runtime"));
 		Section.AddMenuEntry(
-		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "构建 Mod 开发 SDK"),
-		    LOCTEXT("GenerateTip", "从当前宿主 Editor 提取契约并构建 Mod 开发 SDK。"),
+		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "生成 Mod SDK"),
+		    LOCTEXT("GenerateTip", "从当前游戏工程生成可直接复制给 Mod 作者的 SDK。"),
 		    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Build")),
 		    FToolUIAction(FToolMenuExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
 		                  FToolMenuCanExecuteAction::CreateLambda(
 		                      [this](const FToolMenuContext&)
-		                      { return TaskFile.IsEmpty() && GEditor && !GEditor->PlayWorld; }),
+		                      { return TaskFile.IsEmpty() && !AuthorProcess && GEditor && !GEditor->PlayWorld; }),
 		                  FToolMenuGetActionCheckState()));
 	}
 
 	void StartBuild(const FToolMenuContext&)
 	{
-		if (!TaskFile.IsEmpty() || !GEditor || GEditor->PlayWorld)
+		if (!TaskFile.IsEmpty() || AuthorProcess || !GEditor || GEditor->PlayWorld)
 		{
 			return;
 		}
@@ -242,76 +245,76 @@ private:
 		}
 		const FString Project = Absolute(FPaths::GetProjectFilePath());
 		const FString Engine = Absolute(FPaths::EngineDir());
-		const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits).ToLower();
-		const FString Directory = TaskDirectory() / Id;
-		const FString File = Directory / TEXT("Task.json");
 		FDevelopmentPluginBuild Build;
 		FText Error;
-		if (!FDevelopmentPluginBuild::TryPrepare(Plugin->GetBaseDir(), Engine, Project, File, Build, Error))
+		if (!FDevelopmentPluginBuild::TryPrepare(Plugin->GetBaseDir(), Engine, Project, Build, Error))
 		{
 			ReportError(Error);
 			return;
 		}
+		if (!UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true))
+		{
+			ReportError(LOCTEXT("AuthorSaveFailed", "无法保存游戏工程资产，生成 Mod SDK 已停止。"));
+			return;
+		}
+		AuthorResultFile = FPaths::GetPath(Project) / TEXT("Intermediate/ModTools/DevelopmentSDK/AuthorResult.json");
+		AuthorFinished.Store(false);
+		AuthorProcess =
+		    MakeUnique<FMonitoredProcess>(Build.Executable, Build.Arguments, FPaths::GetPath(Project), true);
+		AuthorProcess->OnOutput().BindLambda([](const FString& Line)
+		                                     { UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *Line); });
+		AuthorProcess->OnCompleted().BindLambda(
+		    [this](int32 Code)
+		    {
+			    AuthorExitCode.Store(Code);
+			    AuthorFinished.Store(true);
+		    });
+		if (!AuthorProcess->Launch())
+		{
+			AuthorProcess.Reset();
+			ReportError(LOCTEXT("AuthorLaunchFailed", "无法启动 ModSDKTool。"));
+			return;
+		}
+		FNotificationInfo Info(LOCTEXT("AuthorStarted", "正在生成 Mod SDK"));
+		Info.bFireAndForget = false;
+		Info.bUseThrobber = true;
+		if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Item->SetCompletionState(SNotificationItem::CS_Pending);
+			AuthorNotification = Item;
+		}
+		AuthorTickHandle = FTSTicker::GetCoreTicker().AddTicker(
+		    FTickerDelegate::CreateRaw(this, &FModRuntimeEditorModule::TickAuthorBuild), 0.25f);
+	}
 
-		const auto Task = MakeShared<FJsonObject>();
-		Task->SetStringField(TEXT("format"), TEXT("UMF.EditorSdkTask"));
-		Task->SetNumberField(TEXT("schemaVersion"), 1);
-		Task->SetStringField(TEXT("taskId"), Id);
-		Task->SetStringField(TEXT("project"), Project);
-		Task->SetStringField(TEXT("engine"), Engine);
-		Task->SetStringField(TEXT("target"), FPlatformMisc::GetUBTTargetName());
-		Task->SetStringField(TEXT("platform"), FPlatformMisc::GetUBTPlatform());
-		Task->SetStringField(TEXT("configuration"), FModuleManager::GetUBTConfiguration());
-#if PLATFORM_CPU_ARM_FAMILY
-		Task->SetStringField(TEXT("architecture"), TEXT("arm64"));
-#else
-		Task->SetStringField(TEXT("architecture"), TEXT("x64"));
-#endif
-		Task->SetStringField(TEXT("outputDirectory"), Build.OutputDirectory);
-		Task->SetStringField(TEXT("sdkTool"), Build.SDKTool);
-		Task->SetNumberField(TEXT("editorPid"), FPlatformProcess::GetCurrentProcessId());
-		Task->SetStringField(TEXT("editorExecutable"), Absolute(FPlatformProcess::ExecutablePath()));
-		TArray<TSharedPtr<FJsonValue>> Flags;
-		for (const TCHAR* Flag : {TEXT("NullRHI"), TEXT("Unattended"), TEXT("NoP4"), TEXT("NoSound")})
+	bool TickAuthorBuild(float)
+	{
+		if (!AuthorFinished.Load())
 		{
-			if (FParse::Param(FCommandLine::Get(), Flag))
-			{
-				Flags.Add(MakeShared<FJsonValueString>(FString(TEXT("-")) + Flag));
-			}
+			return true;
 		}
-		Task->SetArrayField(TEXT("editorFlags"), MoveTemp(Flags));
-		Task->SetStringField(TEXT("stage"), TEXT("Pending"));
-		Task->SetNumberField(TEXT("hostUpdates"), 0);
-		Task->SetNumberField(TEXT("editorRestarts"), 0);
-		Task->SetStringField(TEXT("log"), Directory / TEXT("Build.log"));
-		const auto Modules = MakeShared<FJsonObject>();
-		TArray<FModuleStatus> Loaded;
-		FModuleManager::Get().QueryModules(Loaded);
-		for (const auto& Module : Loaded)
+		AuthorProcess.Reset();
+		AuthorTickHandle.Reset();
+		if (const auto Item = AuthorNotification.Pin())
 		{
-			if (Module.bIsLoaded && !FPaths::IsUnderDirectory(Module.FilePath, Engine))
-			{
-				Modules->SetStringField(Module.Name, Absolute(Module.FilePath));
-			}
+			Item->ExpireAndFadeout();
 		}
-		Task->SetObjectField(TEXT("modules"), Modules);
-		if (!IFileManager::Get().MakeDirectory(*Directory, true) || !PublishResponse(File, Task))
+		AuthorNotification.Reset();
+		FString Text, Bundle;
+		TSharedPtr<FJsonObject> Result;
+		if (AuthorExitCode.Load() == 0 && FFileHelper::LoadFileToString(Text, *AuthorResultFile) &&
+		    FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Result) && Result &&
+		    Result->TryGetStringField(TEXT("authorPlugin"), Bundle) &&
+		    FPaths::FileExists(Bundle / TEXT("Manifest.json")))
 		{
-			ReportError(LOCTEXT("TaskFailed", "无法写入 Mod 开发 SDK 构建任务。"));
-			return;
+			Notify(LOCTEXT("AuthorSucceeded", "Mod SDK 已生成，可以复制到 Mod 工程的 Plugins 目录。"),
+			       SNotificationItem::CS_Success, AuthorResultFile, Bundle);
 		}
-		Process = FPlatformProcess::CreateProc(*Build.Executable, *Build.Arguments, true, true, true, nullptr, 0,
-		                                       *FPaths::GetPath(Project), nullptr);
-		if (!Process.IsValid())
+		else
 		{
-			const FText Message = LOCTEXT("LaunchFailed", "无法启动 ModBuildTool 的 Editor 构建协调进程。");
-			Task->SetStringField(TEXT("stage"), TEXT("Failed"));
-			Task->SetStringField(TEXT("error"), Message.ToString());
-			PublishResponse(File, Task, true);
-			ReportError(Message);
-			return;
+			ReportError(LOCTEXT("AuthorFailed", "生成 Mod SDK 失败。请查看输出日志。"), AuthorResultFile);
 		}
-		BeginMonitoring(File);
+		return false;
 	}
 
 	void BeginMonitoring(const FString& File)
@@ -611,6 +614,12 @@ private:
 	}
 
 	FProcHandle Process;
+	TUniquePtr<FMonitoredProcess> AuthorProcess;
+	FTSTicker::FDelegateHandle AuthorTickHandle;
+	TWeakPtr<SNotificationItem> AuthorNotification;
+	FString AuthorResultFile;
+	TAtomic<bool> AuthorFinished{false};
+	TAtomic<int32> AuthorExitCode{1};
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle ReloadHandle;
 	TWeakPtr<SNotificationItem> Notification;

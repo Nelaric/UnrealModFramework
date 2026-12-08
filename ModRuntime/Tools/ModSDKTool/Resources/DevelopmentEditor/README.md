@@ -6,13 +6,13 @@ English | [简体中文](README.zh-CN.md)
 
 ## Install the game SDK
 
-Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the game SDK plugin into `<project>/Plugins/`, enable it, and reopen the project. For a development SDK built in the game Editor, the notification opens the fixed platform and plugin directory. A directory junction can target that path across rebuilds. Add `GameExport` to your C++ module's `.Build.cs` dependencies for the public SDK headers and calls. If the publisher supplies a separate `ModDevelopmentSDKEditor` plugin with a versioned release SDK, install and enable it alongside the game SDK.
+Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the provided SDK plugin into the standalone Mod project's `Plugins/` directory, then open the Mod project. The plugin is enabled by default and provides the public Blueprint and C++ interfaces.
 
-Use the game's release SDK to package. The Windows SDK builds one `.mod` for Windows and Linux on x64 and ARM64. The macOS SDK builds one `.mod` for Mac on x64 and ARM64. The SDK prepares the target tools automatically and uses UE's bundled Python. Mod assets and source files stay on your machine. If macOS needs to provision Apple tools on first use, follow any Apple approval prompts.
+The Windows SDK packages Windows and Linux on x64 and ARM64. The macOS SDK packages Mac x64 and ARM64 using the matching local Unreal and Apple tools. The SDK produces a single `.mod` and builds the assets and source files on your machine.
 
 ## Create the content
 
-Use one UE project per Mod. Save assets and maps under the project's `Content/` directory. Include at least one asset or map. The project name identifies the Mod. It must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores. The packager maps project content from `/Game/` to a package root named after the project.
+Use one UE project per Mod. Save assets and maps under the project's `Content/` directory. The project name identifies the Mod. It must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores. The packager maps project content from `/Game/` to a package root named after the project.
 
 For Blueprint lifecycle callbacks, create a concrete Blueprint derived from **Mod Instance** in the project content. The packager collects eligible classes automatically.
 
@@ -60,7 +60,7 @@ Provide a declared World service in **On Mod Register** with **Provide Mod Servi
 
 ## Write a native C++20 Mod
 
-Put C++20 Mod classes under `Source/<Module>/` in the author project. Use a Pak release that permits native extensions. The packager follows the published Native SDK includes to collect the Mod files, including nested folders and the module's public and private include directories. It generates the `.generated.h` files and compiles an independent native library. Include each generated header last. For a Mod with only native overrides, package directly from the C++ sources. The host checks the channel, signature, stage and grants when the library registers its callbacks.
+Put standalone C++20 Mod classes in `Native/` at the project root. The packager also finds standalone files under `Source/<Module>/` that depend on the Native SDK. Include each generated header last. The packager generates the reflection code and Hook and Event declarations and compiles the target libraries. A Mod can consist entirely of native code. The host checks the channel, signature, stage and grants when the library registers its callbacks.
 
 Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
 
@@ -167,7 +167,7 @@ When the SDK publishes local-player provider APIs, construct `FGamePlayer` with 
 
 ## Use the V1 C ABI directly
 
-Use a Pak release that permits author-built native extensions. For direct C ABI authoring, put C17 or C++20 sources and headers in `Native/` beside `Content/`. Supply the published ID and signature in each registration. The SDK builds each library locally using the published C ABI.
+For direct C ABI authoring, put C17 or C++20 sources and headers in `Native/` beside `Content/`. Supply the published ID and signature in each registration. The SDK builds each library locally using the published C ABI.
 
 Include `ModExtensionABI.h` and `<ProjectName>.modextensionsabi.h`. Export `UMF_RegisterExtensionsV1` with the header's export and calling convention macros. Check the host table's version and size before registering the exact IDs and signatures. Use generated host function tables for game APIs. Keep C++ exceptions and object layouts inside their owning library. The game owns UE objects.
 

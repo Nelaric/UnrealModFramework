@@ -18,7 +18,7 @@ namespace Mod::Editor
 {
 namespace
 {
-bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& OutPackages)
+bool MigrateProjectContent(const FString& Destination, bool bNativeOnlyAllowed, TMap<FName, FString>& OutPackages)
 {
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.ScanPathsSynchronous({TEXT("/Game")});
@@ -37,6 +37,10 @@ bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& Out
 	}
 	if (Packages.IsEmpty())
 	{
+		if (bNativeOnlyAllowed)
+		{
+			return true;
+		}
 		UE_LOG(LogModProjectPackaging, Error, TEXT("The author project contains no assets or maps to cook."));
 		return false;
 	}
@@ -73,10 +77,16 @@ bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& Out
 
 } // namespace
 
-bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline)
+bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
+                         const FString& WorkingDirectory)
 {
+	if (FPlatformTime::Seconds() >= Deadline)
+	{
+		return false;
+	}
 	TAtomic<int32> ExitCode{INDEX_NONE};
-	FMonitoredProcess Process(Executable, Arguments, true);
+	FMonitoredProcess Process(Executable, Arguments, WorkingDirectory.IsEmpty() ? FPaths::RootDir() : WorkingDirectory,
+	                          true);
 	Process.OnOutput().BindLambda([](const FString& Line)
 	                              { UE_LOG(LogModProjectPackaging, Display, TEXT("%s"), *Line); });
 	Process.OnCompleted().BindLambda([&ExitCode](int32 Code) { ExitCode.Store(Code); });
@@ -99,7 +109,8 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 	return !bTimedOut && ExitCode.Load() == 0;
 }
 
-bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage)
+bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage,
+                         bool bNativeOnlyAllowed)
 {
 	const FString Directory = WorkDirectory / TEXT("Plugins") / Request.ProjectName;
 	OutStage.ContentDirectory = Directory / TEXT("Content");
@@ -108,6 +119,6 @@ bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkD
 	FText Error;
 	return !FPaths::DirectoryExists(Directory) && IFileManager::Get().MakeDirectory(*OutStage.ContentDirectory, true) &&
 	       Plugin.Save(Directory / (Request.ProjectName + TEXT(".uplugin")), Error) &&
-	       MigrateProjectContent(OutStage.ContentDirectory, OutStage.MigratedPackages);
+	       MigrateProjectContent(OutStage.ContentDirectory, bNativeOnlyAllowed, OutStage.MigratedPackages);
 }
 } // namespace Mod::Editor

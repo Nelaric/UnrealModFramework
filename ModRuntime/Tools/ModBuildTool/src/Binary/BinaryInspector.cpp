@@ -1,8 +1,11 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "BinaryInspector.h"
 
+#include "ImageReader.h"
+
+#ifndef UMF_AUTHOR_EDITOR_INSPECTION
 #include "Common/Files/Path.h"
-#include "ModBuildTool/src/Binary/ImageReader.h"
+#endif
 
 #include <cstdint>
 #include <filesystem>
@@ -15,19 +18,11 @@ namespace Mod::BuildTool
 {
 namespace fs = std::filesystem;
 
+#ifndef UMF_AUTHOR_EDITOR_INSPECTION
 void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
                                          std::string_view Kind, std::string_view LinkWitness,
                                          std::string_view AlternateWitness)
 {
-	if (Platform == "LinuxArm64")
-	{
-		Platform = "Linux";
-	}
-	if ((Platform != "Win64" && Platform != "Linux" && Platform != "Mac") ||
-	    (Architecture != "x64" && Architecture != "arm64") || (Kind != "Executable" && Kind != "DynamicLibrary"))
-	{
-		throw std::runtime_error("Unsupported linked binary target or kind.");
-	}
 	const auto NativePath = Path::FileSystemPath(Path);
 	if (!fs::is_regular_file(NativePath))
 	{
@@ -37,6 +32,23 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 	if (!Stream)
 	{
 		throw std::runtime_error("Cannot open linked binary: " + Path::PathToUtf8(Path));
+	}
+	ValidateImage(Stream, fs::file_size(NativePath), Platform, Architecture, Kind, LinkWitness, AlternateWitness);
+}
+#endif
+
+void BinaryInspector::ValidateImage(std::ifstream& Stream, std::uint64_t Size, std::string_view Platform,
+                                    std::string_view Architecture, std::string_view Kind, std::string_view LinkWitness,
+                                    std::string_view AlternateWitness)
+{
+	if (Platform == "LinuxArm64")
+	{
+		Platform = "Linux";
+	}
+	if ((Platform != "Win64" && Platform != "Linux" && Platform != "Mac") ||
+	    (Architecture != "x64" && Architecture != "arm64") || (Kind != "Executable" && Kind != "DynamicLibrary"))
+	{
+		throw std::runtime_error("Unsupported linked binary target or kind.");
 	}
 	if (Platform == "Win64")
 	{
@@ -71,9 +83,9 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 		}
 		if (!LinkWitness.empty())
 		{
-			ImageReader::RequireElfSymbol(Stream, Header, fs::file_size(NativePath), LinkWitness, AlternateWitness);
+			ImageReader::RequireElfSymbol(Stream, Header, Size, LinkWitness, AlternateWitness);
 		}
-		if (ImageReader::IsElfExecutable(Stream, Header, fs::file_size(NativePath)) != (Kind == "Executable"))
+		if (ImageReader::IsElfExecutable(Stream, Header, Size) != (Kind == "Executable"))
 		{
 			throw std::runtime_error("Linked ELF image is not the requested executable/shared-library kind.");
 		}
@@ -90,7 +102,7 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 		}
 		if (!LinkWitness.empty())
 		{
-			ImageReader::RequireMachSymbol(Stream, Header, fs::file_size(NativePath), LinkWitness, AlternateWitness);
+			ImageReader::RequireMachSymbol(Stream, Header, Size, LinkWitness, AlternateWitness);
 		}
 	}
 }

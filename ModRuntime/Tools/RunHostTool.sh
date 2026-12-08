@@ -13,7 +13,7 @@ case "$1" in
         exec "$tool" "$1" --project "$2" --engine "$3" --target "$4" --platform "$5" --configuration "$6"
         ;;
     editor-sdk-task) tool="$dir/build/ModBuildTool/ModBuildTool" ;;
-    development) tool="$dir/build/ModSDKTool/ModSDKTool" ;;
+    development|build-author-sdk) tool="$dir/build/ModSDKTool/ModSDKTool" ;;
     *) exit 1 ;;
 esac
 if [ "$1" != guard ] || [ -z "${UMF_MBT_ACTION_EXPORT-}" ] || [ ! -x "$tool" ]; then
@@ -28,4 +28,5 @@ case "$1" in
     guard) exec "$tool" stage-ue-host-sources --project "$2" --target "$3" --platform "$4" --configuration "$5" ;;
     editor-sdk-task) exec "$tool" editor-sdk-task --task "$2" ;;
     development) exec "$tool" build-development --project "$2" --engine "$3" ;;
+    build-author-sdk) exec "$tool" build-author-sdk --project "$2" --engine "$3" ;;
 esac

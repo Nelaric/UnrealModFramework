@@ -28,6 +28,7 @@ Usage:
   ModSDKTool plan
   ModSDKTool build
   ModSDKTool build-development --engine <path> --project <project.uproject>
+  ModSDKTool build-author-sdk --engine <path> --project <project.uproject>
   ModSDKTool build-development-from-contract --task <active Editor Task.json>
   ModSDKTool publish-game-release --bundle <directory> --link <host-link.json>
                                   --registry <AssetRegistry.bin> --stage-project <directory> --support <Support.json> --sdk <directory>
@@ -73,6 +74,7 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"build", {}, SDKBuildCommands::BuildSDKCommand, false},
 	    {"build-development-from-contract", {"--task"}, SDKBuildCommands::BuildEditorDevelopmentCommand, false},
 	    {"build-development", {"--engine", "--project"}, SDKBuildCommands::BuildDevelopmentCommand, false},
+	    {"build-author-sdk", {"--engine", "--project"}, SDKBuildCommands::BuildAuthorCommand, false},
 	    {"publish-game-release",
 	     {"--bundle", "--link", "--registry", "--stage-project", "--support", "--sdk"},
 	     SDKBuildCommands::PublishReleaseCommand,

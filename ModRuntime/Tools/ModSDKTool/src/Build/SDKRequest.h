@@ -22,7 +22,8 @@ inline constexpr char RuntimeModuleName[] = "GameExport";
 enum class SDKPublication
 {
 	Versioned,
-	Current
+	Current,
+	AuthorRelease
 };
 
 /// Validated SDK inputs; source semantics belong to their export producers.
