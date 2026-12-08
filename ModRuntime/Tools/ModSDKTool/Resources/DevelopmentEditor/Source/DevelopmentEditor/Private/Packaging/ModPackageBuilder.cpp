@@ -613,8 +613,9 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	Logical->SetArrayField(TEXT("lifecycleClasses"), MoveTemp(LifecycleClasses));
 #if UMF_AUTHOR_RELEASE
 	const auto Settings = ReadAuthorSettings();
+	const bool bHasContent = !ProjectStage.MigratedPackages.IsEmpty();
 	FString Project;
-	if (!Settings || !PrepareModCookProject(WorkDirectory, Request.ProjectName, SDK, Project))
+	if (!Settings || (bHasContent && !PrepareModCookProject(WorkDirectory, Request.ProjectName, SDK, Project)))
 	{
 		return Fail(TEXT("Could not prepare the current Mod project for the cooker."));
 	}
@@ -666,7 +667,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		{
 			return Fail(Failure);
 		}
-		if (!CookModTarget(Project, Request.ProjectName, Target, *Release, TargetWork, Deadline, Stage))
+		if (bHasContent && !CookModTarget(Project, Request.ProjectName, Target, *Release, TargetWork, Deadline, Stage))
 		{
 			return Fail(
 			    FString::Printf(TEXT("Cook or container creation failed for %s/%s. See the preceding Unreal log."),

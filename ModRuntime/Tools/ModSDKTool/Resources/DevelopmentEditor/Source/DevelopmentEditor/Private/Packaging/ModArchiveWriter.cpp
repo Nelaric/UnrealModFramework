@@ -212,9 +212,13 @@ bool FModArchiveWriter::AddTarget(const FModCookTarget& Target, const TSharedRef
 	const FString Prefix = FString(Target.CookPlatform) + TEXT("/");
 	const FString Backend = Release->GetStringField(TEXT("backend"));
 	const bool bIoStore = Backend == TEXT("IoStore");
+	const bool bHasContent = !Stage.IsEmpty();
 	const FString ModRoot = TEXT("/") + ProjectName + TEXT("/Content/");
 	TArray<FString> Files;
-	IFileManager::Get().FindFilesRecursive(Files, *Stage, TEXT("*"), true, false);
+	if (bHasContent)
+	{
+		IFileManager::Get().FindFilesRecursive(Files, *Stage, TEXT("*"), true, false);
+	}
 	Files.Sort([](const FString& Left, const FString& Right)
 	           { return Left.Compare(Right, ESearchCase::CaseSensitive) < 0; });
 	TArray<TSharedPtr<FJsonValue>> Entries;
@@ -277,8 +281,8 @@ bool FModArchiveWriter::AddTarget(const FModCookTarget& Target, const TSharedRef
 			return false;
 		}
 	}
-	if (Paks.IsEmpty() || Paks.Num() > 128 || bIoStore != !Tocs.IsEmpty() || Data.Num() != Tocs.Num() ||
-	    !Paks.Includes(Tocs) || !Paks.Includes(Signatures) || !Tocs.Includes(Data))
+	if (bHasContent && (Paks.IsEmpty() || Paks.Num() > 128 || bIoStore != !Tocs.IsEmpty() || Data.Num() != Tocs.Num() ||
+	                    !Paks.Includes(Tocs) || !Paks.Includes(Signatures) || !Tocs.Includes(Data)))
 	{
 		return Fail(OutError, TEXT("Cook did not stage a complete set of containers for the Mod."));
 	}
@@ -287,6 +291,10 @@ bool FModArchiveWriter::AddTarget(const FModCookTarget& Target, const TSharedRef
 	     !WriteEntry(NativeLibrary, FString(TEXT("Native/Extension")) + Target.NativeSuffix)))
 	{
 		return Fail(OutError, TEXT("Could not include the target's native library."));
+	}
+	if (Entries.IsEmpty())
+	{
+		return Fail(OutError, TEXT("The target has no Mod payload."));
 	}
 
 	const auto Profile = MakeShared<FJsonObject>();

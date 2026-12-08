@@ -92,6 +92,7 @@ struct FArchiveContents
 	FString CookPlatform;
 	FString NativeFile;
 	TArray<FEntry> Entries;
+	bool bIndependentCook = false;
 };
 
 class FSha256
@@ -547,10 +548,11 @@ bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 Hos
 	}
 	Package.Backend = HasText(**Game, TEXT("backend"), TEXT("Pak")) ? EBackend::Pak : EBackend::IoStore;
 	Contents.CookPlatform = Spec.CookPlatform;
+	FString ProjectId;
+	Contents.bIndependentCook = (*Game)->TryGetStringField(TEXT("gameProjectId"), ProjectId) && !ProjectId.IsEmpty();
 	if (bNative)
 	{
-		FString ProjectId;
-		if (Package.Backend != EBackend::Pak && !(*Game)->TryGetStringField(TEXT("gameProjectId"), ProjectId))
+		if (Package.Backend != EBackend::Pak && !Contents.bIndependentCook)
 		{
 			return Fail(Result, ELoadError::Incompatible, TEXT("Native extensions require Pak releases."));
 		}
@@ -641,6 +643,10 @@ bool ReadIndex(const FJsonObject& Index, uint64 Limit, uint64& Offset, FLoadResu
 			}
 		}
 		Contents.Entries.Add(MoveTemp(Entry));
+	}
+	if (Contents.bIndependentCook && !Contents.NativeFile.IsEmpty() && !bNeedsNative && Values->Num() == 1)
+	{
+		return true;
 	}
 	if (OutPackage.Containers.IsEmpty() || OutPackage.Containers.Num() > MaxContainers || bNeedsNative)
 	{
