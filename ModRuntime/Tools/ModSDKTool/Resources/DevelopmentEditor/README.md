@@ -60,7 +60,7 @@ Provide a declared World service in **On Mod Register** with **Provide Mod Servi
 
 ## Write a native C++20 Mod
 
-Put standalone C++20 Mod classes in `Native/` at the project root. The packager also finds standalone files under `Source/<Module>/` that depend on the Native SDK. Include each generated header last. The packager generates the reflection code and Hook and Event declarations and compiles the target libraries. A Mod can consist entirely of native code. The host checks the channel, signature, stage and grants when the library registers its callbacks.
+Write C++20 Mod behaviors under `Source/<Module>/` in the standalone Mod project and include the game's SDK behavior headers. Use the behavior base class names exposed in the UE Editor. The packager uses the same source to generate native reflection, Hook and Event declarations, and the target libraries. Include each `.generated.h` header last. The host checks the channel, signature, stage and grants when the library registers its callbacks.
 
 Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
 
@@ -89,7 +89,7 @@ If the game publishes `ExampleCharacter.h` and the `ExampleHook` Post stage, sav
 #include "ModCharacter.generated.h"
 
 UCLASS()
-class UModCharacter : public UExampleCharacter
+class UModCharacter : public UExampleCharacterModBehavior
 {
     GENERATED_BODY()
 
@@ -107,16 +107,17 @@ private:
 };
 ```
 
-When the game publishes `BP_ThirdPersonCharacter` with `Hook_PostInit` and `SwitchCharacterGender`, save this native override as `Source/TestMod/Public/Characters/TestModCharacter.h`. The Native SDK packager compiles this override and generates its registration. If you name the source file `UTestModCharacter.h`, use `UTestModCharacter.generated.h` as the final include.
+When the game publishes `BP_ThirdPersonCharacter` with `Hook_PostInit` and `SwitchCharacterGender`, save this override as `Source/TestMod/Public/Characters/UTestModCharacter.h`. The UE Editor and the Mod packager both use this file.
 
 ```cpp
 #pragma once
 
+#include "CoreMinimal.h"
 #include "BP_ThirdPersonCharacter.h"
-#include "TestModCharacter.generated.h"
+#include "UTestModCharacter.generated.h"
 
 UCLASS()
-class UTestModCharacter : public BP_ThirdPersonCharacter
+class TESTMOD_API UTestModCharacter : public UBP_ThirdPersonCharacterModBehavior
 {
     GENERATED_BODY()
 

@@ -15,6 +15,7 @@ struct FModNativeSources
 	FString Generated;
 	TArray<FString> Units;
 	TArray<FString> IncludeDirectories;
+	TArray<FString> ModuleAPIMacros;
 	TSet<FString> ReflectedBases;
 	TSet<FString> Identifiers;
 	TSet<FString> StringLiterals;

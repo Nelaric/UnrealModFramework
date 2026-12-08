@@ -33,13 +33,6 @@ struct FBehavior
 	std::vector<const Json*> Channels;
 };
 
-std::string ClassName(const std::string& NativeName, const FBehavior& Behavior, bool bStandalone)
-{
-	PortableNames::Identifier(NativeName);
-	return bStandalone ? "U" + Behavior.PublicHeader.substr(0, Behavior.PublicHeader.size() - 2) + "ModBehavior"
-	                   : "UModBehavior_" + NativeName;
-}
-
 Json AsTypedMethod(const Json& API)
 {
 	if (API.at("shape") == "TypedMethod")
@@ -196,7 +189,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 	std::map<std::string, std::string> ViewNames, ViewSignatures;
 	for (const auto& [Id, NativeName] : TypeNames)
 	{
-		ViewNames.emplace(Id, ClassName(NativeName, Classes.at(NativeName), bStandalone));
+		ViewNames.emplace(Id, EditorBehaviorClassName(NativeName, Classes.at(NativeName).PublicHeader, bStandalone));
 		ViewSignatures.emplace(Id, Classes.at(NativeName).ViewSignature);
 	}
 	if (Classes.empty())
@@ -251,7 +244,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			Self(Self, Behavior.Base);
 		}
-		const auto Name = ClassName(NativeName, Behavior, bStandalone);
+		const auto Name = EditorBehaviorClassName(NativeName, Behavior.PublicHeader, bStandalone);
 		if (!Names.insert(PortableNames::Fold(Name)).second)
 		{
 			throw std::runtime_error("Colliding Blueprint behavior class: " + Name);
@@ -315,7 +308,8 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		       << "BlueprintType, Blueprintable, MinimalAPI, meta = (ModBehavior, DisplayName = "
 		       << CppLiteral::Literal(DisplayName + " Mod Behavior") << "))\n"
 		       << "class " << Name << " : public "
-		       << (bRoot ? RootClass : ClassName(Behavior.Base, Classes.at(Behavior.Base), bStandalone))
+		       << (bRoot ? RootClass
+		                 : EditorBehaviorClassName(Behavior.Base, Classes.at(Behavior.Base).PublicHeader, bStandalone))
 		       << "\n{\n\tGENERATED_BODY()\n";
 		if (bMembers)
 		{

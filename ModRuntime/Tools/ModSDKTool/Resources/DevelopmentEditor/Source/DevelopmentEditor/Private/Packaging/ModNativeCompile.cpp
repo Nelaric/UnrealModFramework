@@ -97,6 +97,10 @@ bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Ta
 	{
 		Options += TEXT(" -I ") + Quote(Directory);
 	}
+	for (const FString& Macro : Sources.ModuleAPIMacros)
+	{
+		Options += TEXT(" -D") + Macro + TEXT("=");
+	}
 	if (FCString::Strcmp(Target.Platform, TEXT("Win64")) != 0)
 	{
 		Options += TEXT(" -fPIC -fvisibility=hidden");

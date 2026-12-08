@@ -46,7 +46,8 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	Json Data = {{"sdkVersion", Request.Document.at("sdkVersion")},
 	             {"gameProject", Request.Document.at("game")},
 	             {"extensions", Json::array()},
-	             {"types", Json::array()}};
+	             {"types", Json::array()},
+	             {"editorBehaviorAliases", EditorBehaviorAliases(Request.Contract)}};
 	if (Request.Document.at("editor").value("platform", "") == "Mac")
 	{
 		const auto Engine = Request.AutomationTool.parent_path().parent_path().parent_path().parent_path();
