@@ -470,9 +470,12 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			                                    Name + ".generated.h\"\n\n" + Declaration;
 			GeneratedFile::WriteSource(LifecycleModule / "Public" / (Name + ".h"), LifecycleHeader);
 		}
-		Mod::BuildTool::File::WriteFileAtomically(
-		    Mod::BuildTool::Path::ResolveGeneratedPath(Directory, JsonDocument::Text(Artifact, "relativePath")),
-		    Export);
+		if (Request.Publication != SDKPublication::AuthorRelease)
+		{
+			Mod::BuildTool::File::WriteFileAtomically(
+			    Mod::BuildTool::Path::ResolveGeneratedPath(Directory, JsonDocument::Text(Artifact, "relativePath")),
+			    Export);
+		}
 		GeneratedFile::WriteSource(
 		    LifecycleModule / "ModLoader.Build.cs",
 		    "// Copyright (c) 2026 Nelaric Contributors\nusing UnrealBuildTool;\n\n"
@@ -551,8 +554,15 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 				    "int32 UModExtensionLibrary::RegisterModBehavior(" + Owner +
 				    "&, FName, const TCHAR*, FName, EModExtensionStage, FName) { return -1; }\n" +
 				    "bool UModExtensionLibrary::GetModBehaviorSource(" + Owner +
-				    "&, FName, const TCHAR*, FModPayloadObject& OutSource) { OutSource = {}; return false; }\n" +
-				    "int32 UModExtensionLibrary::NextModHook(" + Owner + "*) { return -1; }\n";
+				    "&, FName, const TCHAR*, FModPayloadObject& OutSource) { OutSource = {}; return false; }\n";
+			}
+			if (ExtensionLibrary.find("NextModHook(UObject*") != std::string::npos)
+			{
+				ModuleSource += "int32 UModExtensionLibrary::NextModHook(UObject*) { return -1; }\n";
+			}
+			else if (ExtensionLibrary.find("NextModHook(UModInstance*") != std::string::npos)
+			{
+				ModuleSource += "int32 UModExtensionLibrary::NextModHook(UModInstance*) { return -1; }\n";
 			}
 			if (ExtensionLibrary.find("ProvideModService(") != std::string::npos)
 			{
@@ -588,15 +598,18 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		Descriptor["Plugins"] = Json::array({{{"Name", "ModRuntime"}, {"Enabled", true}}});
 	}
 	Mod::BuildTool::File::WriteFileAtomically(Directory / (Plugin + ".uplugin"), Descriptor.dump(2) + "\n");
-	Mod::BuildTool::File::WriteFileAtomically(Directory / "Contract" / "SDKContract.json",
-	                                          Request.Contract.dump(2) + "\n");
-	if (!Request.ConnectionArtifact.is_null())
+	if (bGameHost || Request.Publication != SDKPublication::AuthorRelease)
 	{
-		const fs::path SourcePath =
-		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
-		const fs::path Destination = Mod::BuildTool::Path::ResolveGeneratedPath(
-		    Directory, JsonDocument::Text(Request.ConnectionArtifact, "relativePath"));
-		StageFiles::CopyFile(SourcePath, Destination);
+		Mod::BuildTool::File::WriteFileAtomically(Directory / "Contract" / "SDKContract.json",
+		                                          Request.Contract.dump(2) + "\n");
+		if (!Request.ConnectionArtifact.is_null())
+		{
+			const fs::path SourcePath =
+			    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
+			const fs::path Destination = Mod::BuildTool::Path::ResolveGeneratedPath(
+			    Directory, JsonDocument::Text(Request.ConnectionArtifact, "relativePath"));
+			StageFiles::CopyFile(SourcePath, Destination);
+		}
 	}
 	for (const Json& HeaderFile : Request.Headers)
 	{
