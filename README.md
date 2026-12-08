@@ -1,8 +1,6 @@
 ﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
-<img src="Docs/Assets/Logo.png" alt="UnrealModFramework Logo" width="160">
-
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) <img src="Docs/Assets/Logo.png" alt="UnrealModFramework Logo" align="right" width="26%">
 
 # UnrealModFramework
 
