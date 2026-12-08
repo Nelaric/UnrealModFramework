@@ -9,6 +9,7 @@
 #include "Common/Process/BuildProgress.h"
 #include "Common/Process/Process.h"
 #include "Common/Process/ProcessEnvironment.h"
+#include "Common/Process/UnrealHost.h"
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/Unreal/EditorBuildState.h"
 #include "ModBuildTool/src/Build/Unreal/EditorProcess.h"
@@ -260,6 +261,21 @@ public:
 		}
 	}
 
+	void GenerateContract(const UEHookTarget& Target, const fs::path& Root) const
+	{
+		try
+		{
+			UEHookBuild::GenerateContract(Target, Root);
+		}
+		catch (...)
+		{
+			Restore();
+			throw;
+		}
+		Restore();
+	}
+
+private:
 	void Restore() const
 	{
 		for (const auto& [Path, Saved] : Files)
@@ -273,7 +289,6 @@ public:
 		}
 	}
 
-private:
 	void SaveHostWrappers(const fs::path& Manifest)
 	{
 		const auto Document = ContextDocument::ReadJson(Manifest);
@@ -310,6 +325,14 @@ private:
 	std::map<fs::path, Image> Files;
 };
 
+Json SDKProfile(const UEHookTarget& Editor, const UEHookTarget& Game, const fs::path& Root)
+{
+	return {{"contractRoot", Path::PathToUtf8(Root)},      {"editor", Editor.Target},
+	        {"editorConfiguration", Editor.Configuration}, {"game", Game.Target},
+	        {"configuration", Game.Configuration},         {"platform", Editor.Platform},
+	        {"architecture", Editor.Architecture}};
+}
+
 void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 {
 	if (ReadSDKSettings(Build.Target) != Build.State.at("sdkSettings"))
@@ -342,31 +365,12 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	{
 		const BuildLock Host(Build.Target.Project.parent_path() / "Intermediate/ModTools/HostProject");
 		const EditorUHTFiles UHT(EditorBuildState::Validate(Build.Target).at("uht"));
-		const auto Generate = [&](const UEHookTarget& Target)
-		{
-			try
-			{
-				UEHookBuild::GenerateContract(Target, Root);
-			}
-			catch (...)
-			{
-				UHT.Restore();
-				throw;
-			}
-			UHT.Restore();
-		};
-		Generate(Build.Target);
+		UHT.GenerateContract(Build.Target, Root);
 		Build.CheckCancelled();
-		Generate(Game);
+		UHT.GenerateContract(Game, Root);
 	}
 	Build.CheckCancelled();
-	Build.State["sdkProfile"] = {{"contractRoot", Path::PathToUtf8(Root)},
-	                             {"editor", Build.Target.Target},
-	                             {"editorConfiguration", Build.Target.Configuration},
-	                             {"game", Game.Target},
-	                             {"configuration", Game.Configuration},
-	                             {"platform", Build.Target.Platform},
-	                             {"architecture", Build.Target.Architecture}};
+	Build.State["sdkProfile"] = SDKProfile(Build.Target, Game, Root);
 	Build.Progress.Advance("Build and verify the SDK and its authoring plugins");
 	Build.Stage("BuildingSDK");
 	const auto MDT = FieldPath(Build.State, "sdkTool");
@@ -380,6 +384,39 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	Build.Stage("Completed");
 }
 } // namespace
+
+Json EditorSDKTask::PrepareAuthorContracts(const fs::path& Project, const fs::path& Engine)
+{
+	const auto HostProject = fs::canonical(Path::FileSystemPath(Project));
+	const auto Directory = Tools::EditorSDKPaths::StateDirectory(HostProject) / "Author";
+	const auto ModTools = HostProject.parent_path() / "Intermediate/ModTools";
+	const BuildLock Host(ModTools / "HostProject");
+	fs::create_directories(Path::FileSystemPath(Directory));
+	auto Editor = UEHookTarget{.Engine = UEInvocation::EngineDirectory(Engine),
+	                           .Project = HostProject,
+	                           .Target = {},
+	                           .Platform = Tools::UnrealHost::Platform,
+	                           .Configuration = "Development",
+	                           .Architecture = Tools::UnrealHost::Architecture,
+	                           .Mode = {},
+	                           .Metadata = Directory / "Metadata",
+	                           .SourceCommit = {},
+	                           .EngineCommit = {},
+	                           .bLocalMetadata = true};
+	const auto Types = MetadataBundle::QueryTargets(Editor, Directory / "Targets.json", false);
+	const auto ProjectName = Path::PathToUtf8(HostProject.stem());
+	Editor.Target = UEProjectBuild::ChooseTarget(Types, "Editor", ProjectName + "Editor");
+	auto Game = Editor;
+	Game.Target = UEProjectBuild::ChooseTarget(Types, "Game", ProjectName);
+	MetadataBundle::Prepare(Editor, MetadataBundle::EPhase::ExistingEditor);
+	const auto Root = ModTools / "SDKContracts";
+	auto Outputs = EditorBuildState::UHTOutputs(Editor);
+	Outputs.update(EditorBuildState::UHTOutputs(Game));
+	const EditorUHTFiles UHT(Outputs);
+	UHT.GenerateContract(Editor, Root);
+	UHT.GenerateContract(Game, Root);
+	return SDKProfile(Editor, Game, Root);
+}
 
 void EditorSDKTask::Run(const fs::path& File)
 {

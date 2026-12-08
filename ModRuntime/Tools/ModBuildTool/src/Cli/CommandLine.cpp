@@ -28,6 +28,7 @@ Usage:
   ModBuildTool build-project-host --engine <path> --project <project.uproject> --target <target>
                                   --platform <platform> --configuration <configuration> --architecture <architecture>
   ModBuildTool build-development-host --engine <path> --project <project.uproject> --workspace <directory>
+  ModBuildTool prepare-author-sdk-contracts --engine <path> --project <project.uproject>
   ModBuildTool verify-development-runtime --engine <path> --project <project.uproject> --workspace <directory>
                                           --sdk-plugin <generated-sdk.uplugin>
   ModBuildTool prepare-metadata --engine <path> --project <project.uproject> --target <editor>
@@ -110,6 +111,7 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	     {"--engine", "--project", "--target", "--platform", "--configuration", "--architecture"},
 	     UECommands::BuildProject},
 	    {"build-development-host", {"--engine", "--project", "--workspace"}, UECommands::BuildDevelopmentHost},
+	    {"prepare-author-sdk-contracts", {"--engine", "--project"}, UECommands::PrepareAuthorContracts},
 	    {"verify-development-runtime",
 	     {"--engine", "--project", "--workspace", "--sdk-plugin"},
 	     UECommands::BuildDevelopmentHost},

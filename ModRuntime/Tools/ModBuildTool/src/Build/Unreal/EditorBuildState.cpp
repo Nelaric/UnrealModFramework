@@ -229,7 +229,8 @@ Json SourceInputs(const UEHookTarget& Target)
 	return Files;
 }
 
-fs::path FindUHTManifest(const UEHookTarget& Target, const std::string& Architecture, const Json& BuildVersion)
+fs::path FindUHTManifest(const UEHookTarget& Target, const std::string& Architecture, const Json& BuildVersion,
+                         bool bRequireManifest)
 {
 	const auto Build = Target.Project.parent_path() / "Intermediate/Build" / Target.Platform;
 	const auto Name = Target.Target + ".uhtmanifest";
@@ -245,7 +246,11 @@ fs::path FindUHTManifest(const UEHookTarget& Target, const std::string& Architec
 	                                        : std::array{ConfigurationManifest, ArchitectureManifest, TargetManifest};
 	const auto Manifest = std::ranges::find_if(Candidates, [](const fs::path& Candidate)
 	                                           { return fs::is_regular_file(Path::FileSystemPath(Candidate)); });
-	if (Manifest == Candidates.end())
+	if (Manifest != Candidates.end())
+	{
+		return *Manifest;
+	}
+	if (bRequireManifest)
 	{
 		std::string Message = "No UHT manifest for Editor target " + Target.Target + ". Checked";
 		for (const auto& Candidate : Candidates)
@@ -254,13 +259,17 @@ fs::path FindUHTManifest(const UEHookTarget& Target, const std::string& Architec
 		}
 		throw std::runtime_error(Message);
 	}
-	return *Manifest;
+	return {};
 }
 
 void AddUHTProducts(const UEHookTarget& Target, Json& Product, const std::string& Architecture,
-                    const Json& BuildVersion)
+                    const Json& BuildVersion, bool bRequireManifest = true)
 {
-	const auto Manifest = FindUHTManifest(Target, Architecture, BuildVersion);
+	const auto Manifest = FindUHTManifest(Target, Architecture, BuildVersion, bRequireManifest);
+	if (Manifest.empty())
+	{
+		return;
+	}
 	const auto Document = ContextDocument::ReadJson(Manifest);
 	if (Document.at("TargetName") != Target.Target || !Document.at("Modules").is_array())
 	{
@@ -269,7 +278,10 @@ void AddUHTProducts(const UEHookTarget& Target, Json& Product, const std::string
 	AddFile(Product, Manifest);
 	// A project path and target name alone do not identify generated reflection.
 	const auto Version = fs::path(Manifest).replace_extension(".uhtpath");
-	AddFile(Product, Version);
+	if (bRequireManifest || fs::is_regular_file(Path::FileSystemPath(Version)))
+	{
+		AddFile(Product, Version);
+	}
 	for (const auto& Module : Document.at("Modules"))
 	{
 		const auto Base = Path::PathFromUtf8(ContextDocument::Text(Module, "BaseDirectory"));
@@ -278,12 +290,19 @@ void AddUHTProducts(const UEHookTarget& Target, Json& Product, const std::string
 			continue;
 		}
 		const auto Output = Path::PathFromUtf8(ContextDocument::Text(Module, "OutputDirectory"));
-		for (const auto* Key : {"ClassesHeaders", "PublicHeaders", "InternalHeaders", "PrivateHeaders"})
+		if (bRequireManifest)
 		{
-			for (const auto& Header : Module.at(Key))
+			for (const auto* Key : {"ClassesHeaders", "PublicHeaders", "InternalHeaders", "PrivateHeaders"})
 			{
-				AddFile(Product, Path::PathFromUtf8(Header.get<std::string>()));
+				for (const auto& Header : Module.at(Key))
+				{
+					AddFile(Product, Path::PathFromUtf8(Header.get<std::string>()));
+				}
 			}
+		}
+		else if (!fs::is_directory(Path::FileSystemPath(Output)))
+		{
+			continue;
 		}
 		for (const auto& Item : fs::directory_iterator(Path::FileSystemPath(Output)))
 		{
@@ -456,6 +475,14 @@ Json EditorBuildState::EngineIdentity(const fs::path& Engine)
 	        {"version", Hash::HashFile(Engine / "Build/Build.version")},
 	        {"ubt", Hash::HashFile(Engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll")},
 	        {"uht", Hash::HashFile(Engine / "Binaries/DotNET/UnrealBuildTool/EpicGames.UHT.dll")}};
+}
+
+Json EditorBuildState::UHTOutputs(const UEHookTarget& Target)
+{
+	Json Outputs = Json::object();
+	AddUHTProducts(Target, Outputs, Target.Architecture,
+	               ContextDocument::ReadJson(Target.Engine / "Build/Build.version"), false);
+	return Outputs;
 }
 
 void EditorBuildState::Capture(const UEHookTarget& Target)
