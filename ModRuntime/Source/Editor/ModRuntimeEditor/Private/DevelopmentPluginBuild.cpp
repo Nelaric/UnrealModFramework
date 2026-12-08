@@ -9,8 +9,7 @@
 namespace Mod::RuntimeEditor
 {
 bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const FString& EngineDirectory,
-                                         const FString& ProjectFile,
-                                         FDevelopmentPluginBuild& OutBuild, FText& OutError)
+                                         const FString& ProjectFile, FDevelopmentPluginBuild& OutBuild, FText& OutError)
 {
 	if (ProjectFile.IsEmpty() || !FPaths::FileExists(ProjectFile))
 	{
@@ -73,10 +72,11 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 		OutError = LOCTEXT("CmdPath", "自动准备 Windows 工具时，构建路径不能包含百分号。");
 		return false;
 	}
-	OutBuild = {Shell, FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" build-author-sdk \"%s\" \"%s\"\""),
-	                                  *NativeScript, *NativeProject, *NativeEngine)};
+	OutBuild = {Shell, FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" build-author-sdk \"%s\" \"%s\"\""), *NativeScript,
+	                                   *NativeProject, *NativeEngine)};
 #else
-	OutBuild = {TEXT("/bin/sh"), FString::Printf(TEXT("\"%s\" build-author-sdk \"%s\" \"%s\""), *Script, *Project, *Engine)};
+	OutBuild = {TEXT("/bin/sh"),
+	            FString::Printf(TEXT("\"%s\" build-author-sdk \"%s\" \"%s\""), *Script, *Project, *Engine)};
 #endif
 	return true;
 }

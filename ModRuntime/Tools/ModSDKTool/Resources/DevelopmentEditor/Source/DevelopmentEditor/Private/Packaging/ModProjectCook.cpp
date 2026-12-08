@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModProjectCook.h"
 
 #include "Dom/JsonObject.h"
@@ -24,22 +24,22 @@ bool SaveResponse(const FString& Path, const FString& Text)
 
 void EnablePlugin(TArray<TSharedPtr<FJsonValue>>& Plugins, const FString& Name)
 {
-	Plugins.RemoveAll([&Name](const TSharedPtr<FJsonValue>& Value)
-	                  {
-		                  const TSharedPtr<FJsonObject>* Entry = nullptr;
-		                  FString Candidate;
-		                  return Value->TryGetObject(Entry) && *Entry &&
-		                         (*Entry)->TryGetStringField(TEXT("Name"), Candidate) && Candidate == Name;
-	                  });
+	Plugins.RemoveAll(
+	    [&Name](const TSharedPtr<FJsonValue>& Value)
+	    {
+		    const TSharedPtr<FJsonObject>* Entry = nullptr;
+		    FString Candidate;
+		    return Value->TryGetObject(Entry) && *Entry && (*Entry)->TryGetStringField(TEXT("Name"), Candidate) &&
+		           Candidate == Name;
+	    });
 	auto Entry = MakeShared<FJsonObject>();
 	Entry->SetStringField(TEXT("Name"), Name);
 	Entry->SetBoolField(TEXT("Enabled"), true);
 	Plugins.Add(MakeShared<FJsonValueObject>(MoveTemp(Entry)));
 }
 
-bool WriteContainers(const FString& Project, const FString& Plugin, const FString& ModPath,
-                     const FString& TargetWork, const FString& Cooked, const FString& StageRoot, bool bIoStore,
-                     double Deadline)
+bool WriteContainers(const FString& Project, const FString& Plugin, const FString& ModPath, const FString& TargetWork,
+                     const FString& Cooked, const FString& StageRoot, bool bIoStore, double Deadline)
 {
 	const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
 #if PLATFORM_WINDOWS
@@ -78,9 +78,9 @@ bool WriteContainers(const FString& Project, const FString& Plugin, const FStrin
 			// IoStore reads exports through their package-store entry.
 			continue;
 		}
-		const bool bIoFile = bIoStore &&
-		                     (Extension == TEXT("uasset") || Extension == TEXT("umap") || Extension == TEXT("ubulk") ||
-		                      Extension == TEXT("uptnl") || Extension == TEXT("ushaderbytecode"));
+		const bool bIoFile =
+		    bIoStore && (Extension == TEXT("uasset") || Extension == TEXT("umap") || Extension == TEXT("ubulk") ||
+		                 Extension == TEXT("uptnl") || Extension == TEXT("ushaderbytecode"));
 		FString& List = bIoFile ? IoList : PakList;
 		List += FString::Printf(TEXT("\"%s\" \"%s/%s\" -compress\n"), *File, *Mount, *Relative);
 	}
@@ -106,7 +106,7 @@ bool WriteContainers(const FString& Project, const FString& Plugin, const FStrin
 	                                          *ContainerName, *IoResponse);
 	const FString Arguments = FString::Printf(
 	    TEXT("\"%s\" -CreateDLCContainer=\"%s\" -PackageStoreManifest=\"%s\" -CookedDirectory=\"%s\" ")
-	    TEXT("-Commands=\"%s\" -ScriptObjects=\"%s\" -WriteBackMetadataToAssetRegistry=Disabled -unattended"),
+	        TEXT("-Commands=\"%s\" -ScriptObjects=\"%s\" -WriteBackMetadataToAssetRegistry=Disabled -unattended"),
 	    *Project, *Plugin, *PackageStore, *Cooked, *Commands, *ScriptObjects);
 	return !IoList.IsEmpty() && FPaths::FileExists(PackageStore) && FPaths::FileExists(ScriptObjects) &&
 	       SaveResponse(IoResponse, IoList) && SaveResponse(Commands, IoCommand) &&
@@ -204,8 +204,8 @@ bool CookModTarget(const FString& Project, const FString& ModName, const FModCoo
 #endif
 	// The cooker uses its DLC rules to select the private Mod mount. Its base contains zero cooked packages.
 	const FString Arguments = FString::Printf(
-	    TEXT("\"%s\" -run=Cook -TargetPlatform=%s -outputdir=\"%s\" -dlcname=%s -basedonreleaseversion=Mod ")
-	    TEXT("-basedonreleaseversionroot=\"%s\" -unversioned -SkipZenStore -unattended -stdout -UTF8Output -nop4 %s"),
+	    TEXT("\"%s\" -run=Cook -TargetPlatform=%s -outputdir=\"%s\" -dlcname=%s -basedonreleaseversion=Mod ") TEXT(
+	        "-basedonreleaseversionroot=\"%s\" -unversioned -SkipZenStore -unattended -stdout -UTF8Output -nop4 %s"),
 	    *Project, Target.CookPlatform, *Cooked, *ModName, *EmptyRelease, *CookerFlags);
 	const FString ModPath = FPaths::GetBaseFilename(Project) / TEXT("Plugins") / ModName;
 	return RunPackagingProcess(Editor, Arguments, Deadline, ProjectRoot) &&

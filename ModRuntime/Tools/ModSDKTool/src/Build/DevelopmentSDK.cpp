@@ -32,8 +32,8 @@ Json BuildProjectSDK(const fs::path& Project, const fs::path& Engine, SDKPublica
 		throw std::runtime_error("Choose the project's .uproject file for the development SDK.");
 	}
 	const bool bAuthor = Publication == SDKPublication::AuthorRelease;
-	const auto Publish = bAuthor ? Tools::EditorSDKPaths::AuthorOutputDirectory(Host)
-	                             : Tools::EditorSDKPaths::OutputDirectory(Host);
+	const auto Publish =
+	    bAuthor ? Tools::EditorSDKPaths::AuthorOutputDirectory(Host) : Tools::EditorSDKPaths::OutputDirectory(Host);
 	const auto StateRoot = Tools::EditorSDKPaths::StateDirectory(Host);
 	const BuildLock ProjectTask(StateRoot / ".interactive");
 	const BuildLock Lock(StateRoot / ".build");

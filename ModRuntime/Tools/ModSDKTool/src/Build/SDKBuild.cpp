@@ -163,9 +163,9 @@ SDKRequest SDKBuild::ReadRequest(const fs::path& Directory, SDKPublication Publi
 	}
 	if (bCurrent)
 	{
-		Request.Output = (PublicationRoot.empty() ? Tools::EditorSDKPaths::OutputDirectory(Request.Project)
-		                                          : PublicationRoot) /
-		                 EditorPlatformDirectory(Document.at("editor")) / Plugin;
+		Request.Output =
+		    (PublicationRoot.empty() ? Tools::EditorSDKPaths::OutputDirectory(Request.Project) : PublicationRoot) /
+		    EditorPlatformDirectory(Document.at("editor")) / Plugin;
 	}
 	else if (!PublicationRoot.empty())
 	{

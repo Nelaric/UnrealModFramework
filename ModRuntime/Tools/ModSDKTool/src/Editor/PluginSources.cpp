@@ -95,8 +95,8 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 		Header += "\t" + CppLiteral::Literal(Bytes.substr(Offset, 2048)) + ",\n";
 	}
 	Header += "};\n} // namespace Mod::Editor\n";
-	Mod::BuildTool::File::WriteFileAtomically(
-	    Source / "Source/DevelopmentEditor/Private/Packaging/ModSdkPackageData.h", Header);
+	Mod::BuildTool::File::WriteFileAtomically(Source / "Source/DevelopmentEditor/Private/Packaging/ModSdkPackageData.h",
+	                                          Header);
 }
 
 Json DevelopmentEditorModule()

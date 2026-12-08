@@ -261,13 +261,14 @@ private:
 		AuthorFinished.Store(false);
 		AuthorProcess =
 		    MakeUnique<FMonitoredProcess>(Build.Executable, Build.Arguments, FPaths::GetPath(Project), true);
-		AuthorProcess->OnOutput().BindLambda(
-		    [](const FString& Line) { UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *Line); });
-		AuthorProcess->OnCompleted().BindLambda([this](int32 Code)
-		                                       {
-			                                       AuthorExitCode.Store(Code);
-			                                       AuthorFinished.Store(true);
-		                                       });
+		AuthorProcess->OnOutput().BindLambda([](const FString& Line)
+		                                     { UE_LOG(LogModRuntimeEditor, Display, TEXT("%s"), *Line); });
+		AuthorProcess->OnCompleted().BindLambda(
+		    [this](int32 Code)
+		    {
+			    AuthorExitCode.Store(Code);
+			    AuthorFinished.Store(true);
+		    });
 		if (!AuthorProcess->Launch())
 		{
 			AuthorProcess.Reset();
@@ -303,7 +304,8 @@ private:
 		TSharedPtr<FJsonObject> Result;
 		if (AuthorExitCode.Load() == 0 && FFileHelper::LoadFileToString(Text, *AuthorResultFile) &&
 		    FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Result) && Result &&
-		    Result->TryGetStringField(TEXT("authorPlugin"), Bundle) && FPaths::FileExists(Bundle / TEXT("Manifest.json")))
+		    Result->TryGetStringField(TEXT("authorPlugin"), Bundle) &&
+		    FPaths::FileExists(Bundle / TEXT("Manifest.json")))
 		{
 			Notify(LOCTEXT("AuthorSucceeded", "Mod SDK 已生成，可以复制到 Mod 工程的 Plugins 目录。"),
 			       SNotificationItem::CS_Success, AuthorResultFile, Bundle);

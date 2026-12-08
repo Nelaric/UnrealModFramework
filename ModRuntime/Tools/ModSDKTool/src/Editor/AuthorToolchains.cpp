@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "AuthorToolchains.h"
 
 #include "Common/Files/BuildLock.h"
@@ -66,10 +66,11 @@ void DownloadVerified(const std::string& Url, const fs::path& Output, std::strin
 	std::uintmax_t PreviousSize = 0;
 	for (int Attempt = 0; Attempt < 4; ++Attempt)
 	{
-		const int Code = ToolProcess::RunTool(
-		    Curl, {"--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
-		           "--silent", "--show-error", "--continue-at", "-", "--output", Path::PathToUtf8(Output), Url},
-		    Output.parent_path(), 1800);
+		const int Code = ToolProcess::RunTool(Curl,
+		                                      {"--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
+		                                       "--connect-timeout", "20", "--silent", "--show-error", "--continue-at",
+		                                       "-", "--output", Path::PathToUtf8(Output), Url},
+		                                      Output.parent_path(), 1800);
 		if (!fs::is_regular_file(Output))
 		{
 			break;
@@ -116,8 +117,8 @@ fs::path GetWindowsToolchain()
 	BuildProgress::ReportStage("PrepareNativeTools", "Downloading the Windows native Mod compiler.");
 	const Workspace Work(Cache);
 	const auto Archive = Work.Root / (Name + ".zip");
-	const auto Url = std::string("https://github.com/mstorsjo/llvm-mingw/releases/download/") + Release + "/" +
-	                 Name + ".zip";
+	const auto Url =
+	    std::string("https://github.com/mstorsjo/llvm-mingw/releases/download/") + Release + "/" + Name + ".zip";
 	DownloadVerified(Url, Archive, Expected);
 	if (ToolProcess::RunTool(SystemDirectory() / "tar.exe", {"-xf", Path::PathToUtf8(Archive)}, Work.Root, 600) != 0 ||
 	    !HasWindowsCompilers(Work.Root / Name))
@@ -149,7 +150,7 @@ bool HasLinuxCompilers(const fs::path& Candidate, std::string_view Version)
 fs::path FindLinuxToolchain(const fs::path& Engine, const std::string& Version)
 {
 	std::vector<fs::path> Candidates{EnvironmentPath(L"LINUX_MULTIARCH_ROOT"),
-	                                Engine / "Extras/ThirdPartyNotUE/SDKs/HostWin64/Linux_x64" / Version};
+	                                 Engine / "Extras/ThirdPartyNotUE/SDKs/HostWin64/Linux_x64" / Version};
 	const auto AutoSDK = EnvironmentPath(L"UE_SDKS_ROOT");
 	if (!AutoSDK.empty())
 	{
@@ -251,7 +252,8 @@ fs::path DownloadLinuxToolchain(const std::string& Version)
 fs::path GetLinuxToolchain(const SDKRequest& Request)
 {
 	const auto Engine = Request.AutomationTool.parent_path().parent_path().parent_path().parent_path();
-	const auto Version = JsonDocument::Text(JsonDocument::ReadJson(Engine / "Config/Linux/Linux_SDK.json"), "MainVersion");
+	const auto Version =
+	    JsonDocument::Text(JsonDocument::ReadJson(Engine / "Config/Linux/Linux_SDK.json"), "MainVersion");
 	auto Toolchain = FindLinuxToolchain(Engine, Version);
 	if (Toolchain.empty())
 	{
@@ -284,8 +286,8 @@ void StageAuthorToolchains(const SDKRequest& Request, const fs::path& Plugin)
 	StageFiles::CopyTree(GetWindowsToolchain(), Destination / "Windows", ".py");
 	StageFiles::CopyTree(Linux, Destination / "Linux", ".py");
 #elif defined(__APPLE__)
-	if (ToolProcess::RunTool("/usr/bin/xcrun", {"--sdk", "macosx", "--find", "clang++"},
-	                         Request.Project.parent_path(), 60) != 0)
+	if (ToolProcess::RunTool("/usr/bin/xcrun", {"--sdk", "macosx", "--find", "clang++"}, Request.Project.parent_path(),
+	                         60) != 0)
 	{
 		throw std::runtime_error("The engine's macOS toolchain is unavailable.");
 	}

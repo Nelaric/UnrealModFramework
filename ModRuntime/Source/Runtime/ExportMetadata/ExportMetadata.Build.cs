@@ -522,8 +522,15 @@ public class ExportMetadata : ModuleRules
 		game.GetString(generalSettings, "ProjectID", out string projectId);
 		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
 		var modBackends = new Dictionary<string, string>();
-		foreach (var platform in new[] { UnrealTargetPlatform.Win64, UnrealTargetPlatform.Linux,
-			UnrealTargetPlatform.LinuxArm64, UnrealTargetPlatform.Mac })
+		foreach (
+			var platform in new[]
+			{
+				UnrealTargetPlatform.Win64,
+				UnrealTargetPlatform.Linux,
+				UnrealTargetPlatform.LinuxArm64,
+				UnrealTargetPlatform.Mac,
+			}
+		)
 		{
 			var packaging = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, platform);
 			packaging.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUseIoStore", out bool useIoStore);

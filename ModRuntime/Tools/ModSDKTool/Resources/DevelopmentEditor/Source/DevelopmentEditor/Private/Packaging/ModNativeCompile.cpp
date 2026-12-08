@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModNativeCompile.h"
 
 #include "BinaryInspector.h"
@@ -37,7 +37,9 @@ FCompilerRecipe GetCompiler(const FModCookTarget& Target, const FString& SDK, co
 	{
 		return {Toolchains / TEXT("Windows/bin") /
 		            (bArm ? TEXT("aarch64-w64-mingw32-clang++.exe") : TEXT("x86_64-w64-mingw32-clang++.exe")),
-		        {}, {}, TEXT("-shared -static -Wl,--no-undefined")};
+		        {},
+		        {},
+		        TEXT("-shared -static -Wl,--no-undefined")};
 	}
 	if (FCString::Strcmp(Target.Platform, TEXT("Mac")) == 0)
 	{
@@ -58,7 +60,8 @@ FCompilerRecipe GetCompiler(const FModCookTarget& Target, const FString& SDK, co
 		Headers = UnrealLibCxx / TEXT("include/c++/v1");
 	}
 	const FString Common = TEXT("--target=") + Triple + TEXT(" --sysroot=") + Quote(Sysroot);
-	return {Sysroot / TEXT("bin/clang++.exe"), {},
+	return {Sysroot / TEXT("bin/clang++.exe"),
+	        {},
 	        Common + TEXT(" -nostdinc++ -isystem ") + Quote(FPaths::GetPath(FPaths::GetPath(Headers))) +
 	            TEXT(" -isystem ") + Quote(Headers),
 	        Common + TEXT(" -shared -fuse-ld=lld -Wl,-z,defs -Wl,--exclude-libs,ALL -nostdlib++ ") +
@@ -77,8 +80,7 @@ bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Ta
 		return true;
 	}
 	const FCompilerRecipe Recipe = GetCompiler(Target, SDK, MacMinimum);
-	if (!FPaths::FileExists(Recipe.Executable) ||
-	    !FPaths::FileExists(Sources.SDKHeaders / TEXT("ModExtensionABI.h")) ||
+	if (!FPaths::FileExists(Recipe.Executable) || !FPaths::FileExists(Sources.SDKHeaders / TEXT("ModExtensionABI.h")) ||
 	    !IFileManager::Get().MakeDirectory(*TargetWork, true))
 	{
 		OutError = TEXT("Missing SDK native compiler or ABI headers for ") + FString(Target.Platform);
@@ -118,8 +120,8 @@ bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Ta
 
 	const FString Library = TargetWork / (FString(TEXT("Extension")) + Target.NativeSuffix);
 	if (!RunPackagingProcess(Recipe.Executable,
-	                         Recipe.Prefix + Objects + TEXT(" ") + Recipe.Link + TEXT(" -o ") + Quote(Library), Deadline,
-	                         TargetWork))
+	                         Recipe.Prefix + Objects + TEXT(" ") + Recipe.Link + TEXT(" -o ") + Quote(Library),
+	                         Deadline, TargetWork))
 	{
 		OutError = TEXT("Native linker failed for ") + FString(Target.Platform) + TEXT("/") + Target.Architecture;
 		return false;

@@ -34,7 +34,7 @@ fs::path EditorPackage::FindUnrealBuildTool(const fs::path& AutomationTool)
 }
 
 void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Host,
-                                 bool bEnableByDefault)
+                                bool bEnableByDefault)
 {
 	using Mod::BuildTool::File;
 	using Mod::BuildTool::Path;

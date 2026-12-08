@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModArchiveWriter.h"
 
 #include "Containers/StringConv.h"
@@ -159,8 +159,9 @@ bool RecordPackageSource(const FString& Filename, const FString& Relative, TArra
 
 FString PackageSourceDigest(TArray<TSharedPtr<FJsonValue>>& Files)
 {
-	Files.Sort([](const TSharedPtr<FJsonValue>& Left, const TSharedPtr<FJsonValue>& Right)
-	           { return Left->AsObject()->GetStringField(TEXT("path")) < Right->AsObject()->GetStringField(TEXT("path")); });
+	Files.Sort(
+	    [](const TSharedPtr<FJsonValue>& Left, const TSharedPtr<FJsonValue>& Right)
+	    { return Left->AsObject()->GetStringField(TEXT("path")) < Right->AsObject()->GetStringField(TEXT("path")); });
 	FString Text;
 	FJsonSerializer::Serialize(Files, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
 	return DigestText(Text);
@@ -266,8 +267,10 @@ bool FModArchiveWriter::AddTarget(const FModCookTarget& Target, const TSharedRef
 		Names.Add(Name.ToLower());
 		ContainerRoot = Root;
 		const FString Stem = Name.LeftChop(Type.Len() + 1).ToLower();
-		TSet<FString>& Containers =
-		    Type == TEXT("pak") ? Paks : Type == TEXT("utoc") ? Tocs : Type == TEXT("ucas") ? Data : Signatures;
+		TSet<FString>& Containers = Type == TEXT("pak")    ? Paks
+		                            : Type == TEXT("utoc") ? Tocs
+		                            : Type == TEXT("ucas") ? Data
+		                                                   : Signatures;
 		Containers.Add(Stem);
 		if (!WriteEntry(File, Name))
 		{

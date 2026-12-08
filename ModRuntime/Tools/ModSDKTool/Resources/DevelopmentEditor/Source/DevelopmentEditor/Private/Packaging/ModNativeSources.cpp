@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModNativeSources.h"
 
 #include "Algo/AllOf.h"
@@ -65,8 +65,8 @@ struct FSourceTokens
 
 FSourceTokens Tokenize(const FString& Source)
 {
-	const FRegexPattern TokenPattern(
-	    TEXT(R"lexer((?m)^[ \t]*\#[^\n]*(?<!\\)(?:\\\r?\n[^\n]*)*|//[^\n]*|/\*[\s\S]*?\*/|(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\([\s\S]*?\)\1"|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[A-Za-z_][A-Za-z0-9_]*|::|\S)lexer"));
+	const FRegexPattern TokenPattern(TEXT(
+	    R"lexer((?m)^[ \t]*\#[^\n]*(?<!\\)(?:\\\r?\n[^\n]*)*|//[^\n]*|/\*[\s\S]*?\*/|(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\([\s\S]*?\)\1"|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[A-Za-z_][A-Za-z0-9_]*|::|\S)lexer"));
 	const FRegexPattern IncludePattern(TEXT(R"lexer(^[ \t]*\#[ \t]*include[ \t]*["<]([^">]+)[">])lexer"));
 	FRegexMatcher Matcher(TokenPattern, Source);
 	FSourceTokens Result;
@@ -162,14 +162,13 @@ TArray<FString> FindModuleSources(const FString& Root, const FString& SDKHeaders
 	{
 		const auto Includes = Tokenize(ReadSource(File)).Includes;
 		// Standalone SDK classes may live next to UE modules. Their headers cannot use the UE object API.
-		if (Includes.ContainsByPredicate([](const FString& Include)
-		                                 {
-			                                 return Include == TEXT("CoreMinimal.h") || Include == TEXT("CoreTypes.h") ||
-			                                        Include.StartsWith(TEXT("UObject/")) ||
-			                                        Include.StartsWith(TEXT("Engine/")) ||
-			                                        Include.StartsWith(TEXT("GameFramework/")) ||
-			                                        Include.StartsWith(TEXT("Modules/"));
-		                                 }))
+		if (Includes.ContainsByPredicate(
+		        [](const FString& Include)
+		        {
+			        return Include == TEXT("CoreMinimal.h") || Include == TEXT("CoreTypes.h") ||
+			               Include.StartsWith(TEXT("UObject/")) || Include.StartsWith(TEXT("Engine/")) ||
+			               Include.StartsWith(TEXT("GameFramework/")) || Include.StartsWith(TEXT("Modules/"));
+		        }))
 		{
 			continue;
 		}
@@ -240,7 +239,9 @@ bool IsAnnotation(const FString& Value)
 class FReflectionReader
 {
 public:
-	FReflectionReader(const FString& InPath, const TArray<FToken>& InTokens) : Path(InPath), Tokens(InTokens) {}
+	FReflectionReader(const FString& InPath, const TArray<FToken>& InTokens) : Path(InPath), Tokens(InTokens)
+	{
+	}
 
 	TArray<FNativeClass> Read() const
 	{
@@ -397,8 +398,8 @@ private:
 			++Index;
 		}
 		const FString& EndToken = Token(Index);
-		Check(Index > Start + 1 && (EndToken == TEXT(";") || EndToken == TEXT("=") || EndToken == TEXT("{")),
-		      Index, TEXT("Expected an instance property with an optional initializer."));
+		Check(Index > Start + 1 && (EndToken == TEXT(";") || EndToken == TEXT("=") || EndToken == TEXT("{")), Index,
+		      TEXT("Expected an instance property with an optional initializer."));
 		const FString Name = Identifier(Index - 1);
 		Check(!Class.Properties.Contains(Name), Index, TEXT("Duplicate reflected property."));
 		Class.Properties.Add(Name, Flag.IsEmpty() ? TEXT("None") : Flag);
@@ -427,8 +428,8 @@ FString EmitClass(const FNativeClass& Class, const FString& Prefix)
 	};
 	for (const auto& Property : Class.Properties)
 	{
-		Lines.Add(FString::Printf(TEXT("Data.AddProperty<&UMFThis::%s>(\"%s\", EPropertyFlags::%s);"),
-		                          *Property.Key, *Property.Key, *Property.Value));
+		Lines.Add(FString::Printf(TEXT("Data.AddProperty<&UMFThis::%s>(\"%s\", EPropertyFlags::%s);"), *Property.Key,
+		                          *Property.Key, *Property.Value));
 	}
 	for (const FString& Name : Class.Functions)
 	{
@@ -445,9 +446,8 @@ void Snapshot(const FString& File, const FString& Relative, FModNativeSources& S
 {
 	FString Normalized = Relative;
 	FPaths::NormalizeFilename(Normalized);
-	Require(!Normalized.StartsWith(TEXT("../")) && FPaths::IsRelative(Normalized) &&
-	            !Normalized.Contains(TEXT("\"")) && !Normalized.Contains(TEXT("\n")) &&
-	            !Normalized.Contains(TEXT("\r")) && !Normalized.Contains(TEXT(":")),
+	Require(!Normalized.StartsWith(TEXT("../")) && FPaths::IsRelative(Normalized) && !Normalized.Contains(TEXT("\"")) &&
+	            !Normalized.Contains(TEXT("\n")) && !Normalized.Contains(TEXT("\r")) && !Normalized.Contains(TEXT(":")),
 	        TEXT("Invalid native source path: ") + File);
 	const FString Destination = Sources.Root / Normalized;
 	auto& Files = IFileManager::Get();
@@ -496,7 +496,8 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 		FPaths::MakePathRelativeTo(Relative, *(Sources.Root + TEXT("/")));
 		const FString Prefix = FString::Printf(TEXT("UMF_GENERATED_%d"), Headers.Num());
 		FString Content = TEXT("#pragma once\n#include \"ModReflection.h\"\n#undef UMF_CURRENT_FILE\n"
-		                       "#define UMF_CURRENT_FILE ") + Prefix + TEXT("\n");
+		                       "#define UMF_CURRENT_FILE ") +
+		                  Prefix + TEXT("\n");
 		for (const FNativeClass& Class : Reflected)
 		{
 			Require(!Names.Contains(Class.Name), File + TEXT(": duplicate reflected class ") + Class.Name);
@@ -515,10 +516,11 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 		const FString Client = SDK / TEXT("Native/Source/ModClient.cpp");
 		Require(FPaths::FileExists(Sources.SDKHeaders / TEXT("GameNativeSDK.h")) && FPaths::FileExists(Client),
 		        TEXT("This SDK does not contain the native authoring interface."));
-		const FString Entry = Includes + TEXT(
-		    "extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV2(\n"
-		    "    const UMF_ExtensionHostV2* Host, uint64_t Session, UMF_ExtensionSessionV2* Out)\n"
-		    "{\n    return Mod::Native::RegisterWorld<") +
+		const FString Entry =
+		    Includes +
+		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV2(\n"
+		         "    const UMF_ExtensionHostV2* Host, uint64_t Session, UMF_ExtensionSessionV2* Out)\n"
+		         "{\n    return Mod::Native::RegisterWorld<") +
 		    FString::Join(Classes, TEXT(", ")) + TEXT(">(Host, Session, Out, &UMF_ConnectGame);\n}\n");
 		WriteSource(Registration, Entry);
 		Sources.Units.Append({Registration, Client});
@@ -526,10 +528,10 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 	else if (!Files.IsEmpty())
 	{
 		Require(!Sources.Units.IsEmpty(), TEXT("The native source tree contains no C or C++ compilation unit."));
-		WriteSource(Sources.Generated / TEXT("Entry.h"), TEXT(
-		    "#include \"ModExtensionABI.h\"\n#ifdef __cplusplus\nextern \"C\"\n#endif\n"
-		    "UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV1("
-		    "const UMF_ExtensionHostV1*, uint64_t, UMF_ExtensionSessionV1*);\n"));
+		WriteSource(Sources.Generated / TEXT("Entry.h"),
+		            TEXT("#include \"ModExtensionABI.h\"\n#ifdef __cplusplus\nextern \"C\"\n#endif\n"
+		                 "UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV1("
+		                 "const UMF_ExtensionHostV1*, uint64_t, UMF_ExtensionSessionV1*);\n"));
 	}
 }
 } // namespace
@@ -582,8 +584,8 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 		FString Current = Base;
 		for (int32 Depth = 0; Depth < Types.Num(); ++Depth)
 		{
-			const auto* Entry = Types.FindByPredicate([&Current](const auto& Value)
-			                                         { return Value->AsObject()->GetStringField(TEXT("class")) == Current; });
+			const auto* Entry = Types.FindByPredicate(
+			    [&Current](const auto& Value) { return Value->AsObject()->GetStringField(TEXT("class")) == Current; });
 			if (!Entry || !(*Entry)->AsObject()->TryGetStringField(TEXT("base"), Current) || Bases.Contains(Current))
 			{
 				break;
@@ -606,12 +608,13 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 		}
 		FString Owner, Delegate;
 		const TArray<TSharedPtr<FJsonValue>>* Methods = nullptr;
-		const bool bOverride = Entry->TryGetStringField(TEXT("class"), Owner) && Bases.Contains(Owner) &&
-		                       Entry->TryGetArrayField(TEXT("methods"), Methods) &&
-		                       Methods->ContainsByPredicate([&Sources](const auto& Method)
-		                                                   { return Sources.Identifiers.Contains(Method->AsString()); });
-		const bool bDelegate = Entry->TryGetStringField(TEXT("delegate"), Delegate) &&
-		                       Sources.Identifiers.Contains(Delegate);
+		const bool bOverride =
+		    Entry->TryGetStringField(TEXT("class"), Owner) && Bases.Contains(Owner) &&
+		    Entry->TryGetArrayField(TEXT("methods"), Methods) &&
+		    Methods->ContainsByPredicate([&Sources](const auto& Method)
+		                                 { return Sources.Identifiers.Contains(Method->AsString()); });
+		const bool bDelegate =
+		    Entry->TryGetStringField(TEXT("delegate"), Delegate) && Sources.Identifiers.Contains(Delegate);
 		if (bOverride || bDelegate || Sources.StringLiterals.Contains(Id) ||
 		    Sources.Identifiers.Contains(Symbol + TEXT("_ID")))
 		{

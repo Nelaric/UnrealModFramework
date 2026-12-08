@@ -323,8 +323,8 @@ FString InstalledProjectId()
 {
 	FString Value;
 	FGuid ProjectId;
-	if (GConfig && GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectID"),
-	                                 Value, GGameIni) &&
+	if (GConfig &&
+	    GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectID"), Value, GGameIni) &&
 	    FGuid::Parse(Value, ProjectId) && ProjectId.IsValid())
 	{
 		return ProjectId.ToString(EGuidFormats::Digits).ToLower();
@@ -533,7 +533,8 @@ bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 Hos
 	{
 		if (Release.HasField(TEXT("gameProjectId")) && !(*Game)->HasField(TEXT("gameProjectId")))
 		{
-			return Fail(Result, ELoadError::Incompatible, TEXT("This Mod package needs the matching legacy game release."));
+			return Fail(Result, ELoadError::Incompatible,
+			            TEXT("This Mod package needs the matching legacy game release."));
 		}
 		if (!MatchesReleaseVersions(Release, **Game, Result))
 		{

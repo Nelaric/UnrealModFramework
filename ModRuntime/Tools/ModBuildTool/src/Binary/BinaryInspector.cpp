@@ -38,8 +38,8 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 #endif
 
 void BinaryInspector::ValidateImage(std::ifstream& Stream, std::uint64_t Size, std::string_view Platform,
-                                    std::string_view Architecture, std::string_view Kind,
-                                    std::string_view LinkWitness, std::string_view AlternateWitness)
+                                    std::string_view Architecture, std::string_view Kind, std::string_view LinkWitness,
+                                    std::string_view AlternateWitness)
 {
 	if (Platform == "LinuxArm64")
 	{

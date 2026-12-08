@@ -28,7 +28,10 @@ bool SaveNativeOnlyAsset(const FString& Root, const FString& Destination)
 	const FString Path = Destination / TEXT("ModPackageAnchor.uasset");
 	const FString PhysicalRoot = Destination + TEXT("/");
 	FPackageName::RegisterMountPoint(Root, PhysicalRoot);
-	ON_SCOPE_EXIT { FPackageName::UnRegisterMountPoint(Root, PhysicalRoot); };
+	ON_SCOPE_EXIT
+	{
+		FPackageName::UnRegisterMountPoint(Root, PhysicalRoot);
+	};
 	auto* Package = CreatePackage(*(Root + TEXT("ModPackageAnchor")));
 	auto* Asset = NewObject<UCurveFloat>(Package, TEXT("ModPackageAnchor"), RF_Public | RF_Standalone);
 	FSavePackageArgs Args;

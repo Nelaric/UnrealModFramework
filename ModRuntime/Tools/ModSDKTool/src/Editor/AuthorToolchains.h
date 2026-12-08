@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #pragma once
 
 #include "ModSDKTool/src/Build/SDKRequest.h"

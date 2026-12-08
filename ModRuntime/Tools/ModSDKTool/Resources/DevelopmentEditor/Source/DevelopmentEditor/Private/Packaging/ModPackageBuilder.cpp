@@ -162,9 +162,8 @@ TSharedRef<FJsonObject> MakeCookRelease(const FJsonObject& Settings, const FModC
 	Game.TryGetStringField(TEXT("version"), BaseVersion);
 	Game.TryGetStringField(TEXT("projectId"), GameId);
 	Game.TryGetStringField(TEXT("projectName"), Name);
-	GameId = FGuid::Parse(GameId, ProjectId) && ProjectId.IsValid()
-	             ? ProjectId.ToString(EGuidFormats::Digits).ToLower()
-	             : Name.ToLower();
+	GameId = FGuid::Parse(GameId, ProjectId) && ProjectId.IsValid() ? ProjectId.ToString(EGuidFormats::Digits).ToLower()
+	                                                                : Name.ToLower();
 	if (!Matches(BaseVersion, TEXT("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")))
 	{
 		BaseVersion = SDKVersion;
@@ -669,8 +668,9 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		}
 		if (!CookModTarget(Project, Request.ProjectName, Target, *Release, TargetWork, Deadline, Stage))
 		{
-			return Fail(FString::Printf(TEXT("Cook or container creation failed for %s/%s. See the preceding Unreal log."),
-			                            Target.Platform, Target.Architecture));
+			return Fail(
+			    FString::Printf(TEXT("Cook or container creation failed for %s/%s. See the preceding Unreal log."),
+			                    Target.Platform, Target.Architecture));
 		}
 		if (!Writer.AddTarget(Target, Release, Stage, Request.ProjectName, NativeLibrary, Failure))
 		{
