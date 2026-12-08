@@ -785,11 +785,11 @@ void MetadataBundle::Prepare(const UEHookTarget& Producer, EPhase Phase)
 			return false;
 		}
 	};
-	if (Phase == EPhase::Export)
+	if (Phase == EPhase::Export || Phase == EPhase::ExistingEditor)
 	{
 		// The caller already built the Editor with UBT.
 		const auto NativeReceipt = DescribeBootstrap();
-		if (fs::is_regular_file(Path::FileSystemPath(BootstrapPath)) &&
+		if (Phase == EPhase::Export && fs::is_regular_file(Path::FileSystemPath(BootstrapPath)) &&
 		    ContextDocument::ReadJson(BootstrapPath) != NativeReceipt)
 		{
 			throw std::runtime_error("The recorded Editor bootstrap is stale. Rebuild the Editor before exporting.");

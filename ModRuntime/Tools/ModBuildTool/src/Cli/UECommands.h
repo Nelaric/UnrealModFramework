@@ -24,5 +24,6 @@ public:
 	static int StageHostSources(const CommandArguments& Command);
 	static int BuildProject(const CommandArguments& Command);
 	static int BuildDevelopmentHost(const CommandArguments& Command);
+	static int PrepareAuthorContracts(const CommandArguments& Command);
 };
 } // namespace Mod::BuildTool

@@ -131,6 +131,15 @@ int UECommands::BuildDevelopmentHost(const CommandArguments& Command)
 	return std::cout ? 0 : 1;
 }
 
+int UECommands::PrepareAuthorContracts(const CommandArguments& Command)
+{
+	const auto& Options = Command.Options;
+	const auto Profiles = EditorSDKTask::PrepareAuthorContracts(Path::PathFromUtf8(Options.at("--project")),
+	                                                            Path::PathFromUtf8(Options.at("--engine")));
+	std::cout << Profiles.dump(2) << '\n';
+	return std::cout ? 0 : 1;
+}
+
 int UECommands::PrepareMetadata(const CommandArguments& Command)
 {
 	auto Target = ReadTarget(Command);

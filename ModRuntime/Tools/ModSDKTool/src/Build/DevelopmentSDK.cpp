@@ -23,17 +23,22 @@ using namespace Mod::BuildTool;
 
 namespace
 {
-Json BuildProjectSDK(const fs::path& Project, const fs::path& Engine, SDKPublication Publication)
+fs::path ResolveProject(const fs::path& Project)
 {
 	const auto Host = fs::canonical(Path::FileSystemPath(Project));
-	const auto Installation = fs::canonical(Path::FileSystemPath(Engine));
 	if (Host.extension() != ".uproject" || !fs::is_regular_file(Path::FileSystemPath(Host)))
 	{
 		throw std::runtime_error("Choose the project's .uproject file for the development SDK.");
 	}
-	const bool bAuthor = Publication == SDKPublication::AuthorRelease;
-	const auto Publish =
-	    bAuthor ? Tools::EditorSDKPaths::AuthorOutputDirectory(Host) : Tools::EditorSDKPaths::OutputDirectory(Host);
+	return Host;
+}
+} // namespace
+
+Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
+{
+	const auto Host = ResolveProject(Project);
+	const auto Installation = fs::canonical(Path::FileSystemPath(Engine));
+	const auto Publish = Tools::EditorSDKPaths::OutputDirectory(Host);
 	const auto StateRoot = Tools::EditorSDKPaths::StateDirectory(Host);
 	const BuildLock ProjectTask(StateRoot / ".interactive");
 	const BuildLock Lock(StateRoot / ".build");
@@ -58,7 +63,7 @@ Json BuildProjectSDK(const fs::path& Project, const fs::path& Engine, SDKPublica
 	                                 Path::PathToUtf8(Host), "--workspace", Path::PathToUtf8(Local / "p")},
 	        Results.Root / "host.json");
 	const auto Producer = Path::PathFromUtf8(JsonDocument::Text(Profiles, "project"));
-	SDKBuild SDK(Producer.parent_path(), Publish, Profiles, Publication);
+	SDKBuild SDK(Producer.parent_path(), Publish, Profiles, SDKPublication::Versioned);
 	Json Game;
 	auto Result = SDK.Build(
 	    [&](const fs::path& Plugin, const Json&)
@@ -74,23 +79,34 @@ Json BuildProjectSDK(const fs::path& Project, const fs::path& Engine, SDKPublica
 	Result["workspace"] = Path::PathToUtf8(Local);
 	Result["gameProject"] = Game.at("project");
 	Result["gameLinkReceipt"] = Game.at("linkReceipt");
-	if (bAuthor)
-	{
-		Result["authorPlugin"] = Result.at("bundle");
-	}
-	File::WriteFileAtomically(StateRoot / (bAuthor ? "AuthorResult.json" : "Result.json"), Result.dump(2) + '\n');
+	File::WriteFileAtomically(StateRoot / "Result.json", Result.dump(2) + '\n');
 	return Result;
-}
-} // namespace
-
-Json DevelopmentSDK::Build(const fs::path& Project, const fs::path& Engine)
-{
-	return BuildProjectSDK(Project, Engine, SDKPublication::Versioned);
 }
 
 Json DevelopmentSDK::BuildAuthor(const fs::path& Project, const fs::path& Engine)
 {
-	return BuildProjectSDK(Project, Engine, SDKPublication::AuthorRelease);
+	const auto Host = ResolveProject(Project);
+	const auto Installation = fs::canonical(Path::FileSystemPath(Engine));
+	const auto StateRoot = Tools::EditorSDKPaths::StateDirectory(Host);
+	const BuildLock ProjectTask(StateRoot / ".interactive");
+	const BuildLock Lock(StateRoot / ".build");
+	const Workspace Results(StateRoot);
+	const auto Profiles = Results.Root / "profiles.json";
+	BuildProgress::ReportStage("GenerateContracts", "Exporting SDK contracts from " + Path::PathToUtf8(Host) + ".");
+	if (ToolProcess::RunTool(SDKProject::FindBuildTool(Host),
+	                         {"prepare-author-sdk-contracts", "--engine", Path::PathToUtf8(Installation), "--project",
+	                          Path::PathToUtf8(Host)},
+	                         Host.parent_path(), 3 * 60 * 60, Profiles) != 0)
+	{
+		throw std::runtime_error("ModBuildTool could not generate SDK contracts in the current game project. "
+		                         "See the preceding diagnostic.");
+	}
+	SDKBuild SDK(Host, Tools::EditorSDKPaths::AuthorOutputDirectory(Host), JsonDocument::ReadJson(Profiles),
+	             SDKPublication::AuthorRelease);
+	auto Result = SDK.Build();
+	Result["authorPlugin"] = Result.at("bundle");
+	File::WriteFileAtomically(StateRoot / "AuthorResult.json", Result.dump(2) + '\n');
+	return Result;
 }
 
 Json DevelopmentSDK::BuildFromEditor(const fs::path& TaskFile)

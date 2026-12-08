@@ -17,6 +17,7 @@ public:
 		Both,
 		Bootstrap,
 		Export,
+		ExistingEditor,
 	};
 
 	/// Prepares the Editor, exports metadata, or performs both phases.
