@@ -6,13 +6,13 @@
 
 ## 安装游戏 SDK
 
-使用游戏发行方指定的 UE Editor 构建、平台和架构。将游戏 SDK 插件复制到制作工程的 `<工程>/Plugins/`，启用后重新打开工程。对于游戏 Editor 构建的开发 SDK，完成通知会打开该平台的固定插件目录。重建 SDK 时可以继续使用指向该目录的目录联接。C++ 模块在 `.Build.cs` 中依赖 `GameExport`，即可使用 SDK 的公开头文件和调用接口。若发行方的版本化套件另附 `ModDevelopmentSDKEditor` 插件，请一并安装和启用。
+使用游戏发行方指定的 UE Editor 构建、平台和架构。将发行方提供的 SDK 插件目录复制到独立 Mod 工程的 `Plugins/` 下，然后打开 Mod 工程。插件默认启用。SDK 提供蓝图接口和公开的 C++ 接口。
 
-使用游戏发行 SDK 打包。Windows SDK 生成一个包含 Windows 和 Linux 的 x64、ARM64 四个目标的 `.mod`。macOS SDK 生成一个包含 Mac x64、ARM64 两个目标的 `.mod`。SDK 自动准备目标工具，并使用 UE 自带的 Python。资产和源码保留在本机。macOS 首次准备 Apple 工具时，按系统提示完成所需的授权。
+Windows SDK 打包 Windows 和 Linux 的 x64、ARM64 四个目标。macOS SDK 打包 Mac x64 和 ARM64，使用本机匹配的 Unreal 和 Apple 工具链。每次打包生成一个 `.mod` 文件，资产和源码留在本机。
 
 ## 制作内容
 
-用一个独立的 UE 工程制作一个 Mod。将资产和地图保存在工程的 `Content/` 下，至少制作一个资产或地图。工程名用作 Mod 名称，须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。打包器将 `/Game/` 下的工程内容映射到以工程名命名的 Mod 包根。
+用一个独立的 UE 工程制作一个 Mod。将资产和地图保存在工程的 `Content/` 下。工程名用作 Mod 名称，须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。打包器将 `/Game/` 下的工程内容映射到以工程名命名的 Mod 包根。
 
 蓝图生命周期回调可写在继承 **Mod Instance** 的具体蓝图类中。把蓝图保存在工程内容中，打包器会自动收集这些类。
 
@@ -60,7 +60,7 @@ void Hook_PostInit() override
 
 ## 编写 C++20 原生 Mod
 
-将 C++20 Mod 类放在制作工程的 `Source/<模块>/` 下。使用允许原生扩展的 Pak 发行版。打包器沿着已发布 Native SDK 的包含关系收集 Mod 文件，支持自定义嵌套目录和模块的公开、私有包含目录。打包时生成 `.generated.h` 并编译独立原生库。将每个生成头文件放在其他包含语句之后。只有原生覆盖的 Mod 可以直接从 C++ 源码打包。宿主在原生库注册回调时校验频道、签名、阶段和授权。
+将独立 C++20 Mod 源码放在工程根目录的 `Native/` 下。打包器也会从 `Source/<模块>/` 收集依赖 Native SDK 的独立源文件。将生成头文件的包含语句放在其他头文件之后。打包器自动生成反射和 Hook、Event 声明，并编译各目标的原生库。纯原生 Mod 可以直接打包。宿主在原生库注册回调时校验频道、签名、阶段和授权。
 
 将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
 
@@ -167,7 +167,7 @@ public:
 
 ## 直接使用 V1 C ABI
 
-使用允许作者构建原生扩展的 Pak 发行版本。直接使用 C ABI 的 C17 或 C++20 源码和头文件放在与 `Content/` 同级的 `Native/` 下。每次注册提交已发布的 ID 和签名。SDK 按已发布的 C ABI 在本机编译各目标的原生库。
+将使用 C ABI 的 C17 或 C++20 源码和头文件放在与 `Content/` 同级的 `Native/` 下。每次注册提交已发布的 ID 和签名。SDK 按已发布的 C ABI 在本机编译各目标的原生库。
 
 包含 `ModExtensionABI.h` 和 `<ProjectName>.modextensionsabi.h`。使用头文件中的导出和调用约定宏导出 `UMF_RegisterExtensionsV1`。注册确切的 ID 和签名前检查宿主调用表的版本和大小。使用生成的宿主函数表调用游戏 API。C++ 异常和对象布局留在所属库内，UE 对象由游戏持有。
 

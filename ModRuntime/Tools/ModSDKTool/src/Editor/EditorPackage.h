@@ -20,7 +20,8 @@ public:
 	static void BuildSDKPackages(const SDKRequest& Request, const fs::path& Work, const std::string& Plugin);
 
 private:
-	static void BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Host);
+	static void BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Host,
+	                        bool bEnableByDefault = false);
 	static void VerifyEditorModule(const EditorBuild& Editor, const fs::path& Package, const std::string& Module);
 };
 } // namespace Mod::SDKTool

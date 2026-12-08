@@ -521,10 +521,24 @@ public class ExportMetadata : ModuleRules
 		const string generalSettings = "/Script/EngineSettings.GeneralProjectSettings";
 		game.GetString(generalSettings, "ProjectID", out string projectId);
 		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
+		var modBackends = new Dictionary<string, string>();
+		foreach (var platform in new[] { UnrealTargetPlatform.Win64, UnrealTargetPlatform.Linux,
+			UnrealTargetPlatform.LinuxArm64, UnrealTargetPlatform.Mac })
+		{
+			var packaging = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, platform);
+			packaging.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUseIoStore", out bool useIoStore);
+			modBackends[platform.ToString()] = useIoStore ? "IoStore" : "Pak";
+		}
 		string document = JsonSerializer.Serialize(
 			new
 			{
-				game = new { projectId = projectId ?? "", version = gameVersion ?? "" },
+				game = new
+				{
+					projectId = projectId ?? "",
+					version = gameVersion ?? "",
+					projectName = target.ProjectFile.GetFileNameWithoutExtension(),
+					modBackends,
+				},
 				target = new
 				{
 					name = target.Name,

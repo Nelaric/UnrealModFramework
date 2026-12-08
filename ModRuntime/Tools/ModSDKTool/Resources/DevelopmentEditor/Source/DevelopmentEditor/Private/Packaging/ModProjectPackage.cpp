@@ -3,14 +3,19 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "Curves/CurveFloat.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/MonitoredProcess.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "ModPackageBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "PackageMigrationContext.h"
 #include "PluginDescriptor.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModProjectPackaging, Log, All);
 
@@ -18,7 +23,21 @@ namespace Mod::Editor
 {
 namespace
 {
-bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& OutPackages)
+bool SaveNativeOnlyAsset(const FString& Root, const FString& Destination)
+{
+	const FString Path = Destination / TEXT("ModPackageAnchor.uasset");
+	const FString PhysicalRoot = Destination + TEXT("/");
+	FPackageName::RegisterMountPoint(Root, PhysicalRoot);
+	ON_SCOPE_EXIT { FPackageName::UnRegisterMountPoint(Root, PhysicalRoot); };
+	auto* Package = CreatePackage(*(Root + TEXT("ModPackageAnchor")));
+	auto* Asset = NewObject<UCurveFloat>(Package, TEXT("ModPackageAnchor"), RF_Public | RF_Standalone);
+	FSavePackageArgs Args;
+	Args.TopLevelFlags = RF_Public | RF_Standalone;
+	return UPackage::SavePackage(Package, Asset, *Path, Args);
+}
+
+bool MigrateProjectContent(const FString& Destination, const FString& ModName, bool bNativeOnlyAllowed,
+                           TMap<FName, FString>& OutPackages)
 {
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.ScanPathsSynchronous({TEXT("/Game")});
@@ -37,6 +56,10 @@ bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& Out
 	}
 	if (Packages.IsEmpty())
 	{
+		if (bNativeOnlyAllowed)
+		{
+			return SaveNativeOnlyAsset(TEXT("/") + ModName + TEXT("/"), Destination);
+		}
 		UE_LOG(LogModProjectPackaging, Error, TEXT("The author project contains no assets or maps to cook."));
 		return false;
 	}
@@ -73,10 +96,16 @@ bool MigrateProjectContent(const FString& Destination, TMap<FName, FString>& Out
 
 } // namespace
 
-bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline)
+bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
+                         const FString& WorkingDirectory)
 {
+	if (FPlatformTime::Seconds() >= Deadline)
+	{
+		return false;
+	}
 	TAtomic<int32> ExitCode{INDEX_NONE};
-	FMonitoredProcess Process(Executable, Arguments, true);
+	FMonitoredProcess Process(Executable, Arguments, WorkingDirectory.IsEmpty() ? FPaths::RootDir() : WorkingDirectory,
+	                          true);
 	Process.OnOutput().BindLambda([](const FString& Line)
 	                              { UE_LOG(LogModProjectPackaging, Display, TEXT("%s"), *Line); });
 	Process.OnCompleted().BindLambda([&ExitCode](int32 Code) { ExitCode.Store(Code); });
@@ -99,7 +128,8 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 	return !bTimedOut && ExitCode.Load() == 0;
 }
 
-bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage)
+bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage,
+                         bool bNativeOnlyAllowed)
 {
 	const FString Directory = WorkDirectory / TEXT("Plugins") / Request.ProjectName;
 	OutStage.ContentDirectory = Directory / TEXT("Content");
@@ -108,6 +138,7 @@ bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkD
 	FText Error;
 	return !FPaths::DirectoryExists(Directory) && IFileManager::Get().MakeDirectory(*OutStage.ContentDirectory, true) &&
 	       Plugin.Save(Directory / (Request.ProjectName + TEXT(".uplugin")), Error) &&
-	       MigrateProjectContent(OutStage.ContentDirectory, OutStage.MigratedPackages);
+	       MigrateProjectContent(OutStage.ContentDirectory, Request.ProjectName, bNativeOnlyAllowed,
+	                             OutStage.MigratedPackages);
 }
 } // namespace Mod::Editor

@@ -319,8 +319,63 @@ bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 	       HasText(Release, TEXT("engineVersion"), FEngineVersion::Current().ToString());
 }
 
+FString InstalledProjectId()
+{
+	FString Value;
+	FGuid ProjectId;
+	if (GConfig && GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectID"),
+	                                 Value, GGameIni) &&
+	    FGuid::Parse(Value, ProjectId) && ProjectId.IsValid())
+	{
+		return ProjectId.ToString(EGuidFormats::Digits).ToLower();
+	}
+	return FString(FApp::GetProjectName()).ToLower();
+}
+
+FString InstalledProjectVersion()
+{
+	FString Version;
+	if (GConfig &&
+	    GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version,
+	                       GGameIni) &&
+	    IsIdentifier(Version))
+	{
+		return Version;
+	}
+	return TEXT(UMF_AUTHOR_SDK_VERSION);
+}
+
+TSharedRef<FJsonObject> MakeIndependentHostRelease(const FTargetSpec& Target)
+{
+	bool bIoStore = true;
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bUseIoStore"), bIoStore, GGameIni);
+	}
+	const auto Release = MakeShared<FJsonObject>();
+	Release->SetStringField(TEXT("format"), TEXT("UMF.GameRelease"));
+	Release->SetNumberField(TEXT("schemaVersion"), 2);
+	Release->SetStringField(TEXT("gameProjectId"), InstalledProjectId());
+	Release->SetStringField(TEXT("baseReleaseVersion"), InstalledProjectVersion());
+	Release->SetStringField(TEXT("sdkVersion"), TEXT(UMF_AUTHOR_SDK_VERSION));
+	Release->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString());
+	Release->SetStringField(TEXT("targetPlatform"), Target.Platform);
+	Release->SetStringField(TEXT("targetArchitecture"), Target.Architecture);
+	Release->SetStringField(TEXT("cookPlatform"), Target.CookPlatform);
+	Release->SetStringField(TEXT("cookConfiguration"), UE_BUILD_SHIPPING ? TEXT("Shipping") : TEXT("Development"));
+	Release->SetStringField(TEXT("backend"), bIoStore ? TEXT("IoStore") : TEXT("Pak"));
+	Release->SetStringField(TEXT("macTeamId"), TEXT(""));
+	return Release;
+}
+
 bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FLoadResult& Result)
 {
+	FString ProjectId;
+	const bool bIndependent = Game.TryGetStringField(TEXT("gameProjectId"), ProjectId);
+	if (bIndependent && (ProjectId.IsEmpty() || ProjectId != InstalledProjectId()))
+	{
+		return Fail(Result, ELoadError::Incompatible, TEXT("The package was built for a different game project."));
+	}
 	const TSharedPtr<FJsonObject>* Compatibility = nullptr;
 	if (Host.HasField(TEXT("compatibility")) &&
 	    (!Host.TryGetObjectField(TEXT("compatibility"), Compatibility) || !*Compatibility))
@@ -330,7 +385,9 @@ bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FL
 	for (const TCHAR* Field : {TEXT("baseReleaseVersion"), TEXT("sdkVersion")})
 	{
 		const FString Version = Game.GetStringField(Field);
-		bool bMatches = HasText(Host, Field, Version);
+		bool bMatches = bIndependent && FCString::Strcmp(Field, TEXT("baseReleaseVersion")) == 0
+		                    ? Version == InstalledProjectVersion()
+		                    : HasText(Host, Field, Version);
 		if (Compatibility && (*Compatibility)->HasField(Field))
 		{
 			const TSharedPtr<FJsonObject>* Bounds = nullptr;
@@ -391,9 +448,13 @@ int32 ReadHostRelease(TSharedPtr<FJsonObject>& Out)
 			Directory = FPaths::GetPath(Directory) / TEXT("Resources");
 		}
 #endif
+		const FString File = Directory / TEXT("ModRuntimeRelease.json");
 		TArray<uint8> Bytes;
-		if (!ReadFileBytes(Directory / TEXT("ModRuntimeRelease.json"), 64 * 1024, Bytes) || !ReadObject(Bytes, Out) ||
-		    !CheckRelease(*Out, Target))
+		if (!IPlatformFile::GetPlatformPhysical().FileExists(*File))
+		{
+			Out = MakeIndependentHostRelease(Target);
+		}
+		else if (!ReadFileBytes(File, 64 * 1024, Bytes) || !ReadObject(Bytes, Out) || !CheckRelease(*Out, Target))
 		{
 			return INDEX_NONE;
 		}
@@ -470,6 +531,10 @@ bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 Hos
 	}
 	if (TargetIndex == HostIndex)
 	{
+		if (Release.HasField(TEXT("gameProjectId")) && !(*Game)->HasField(TEXT("gameProjectId")))
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("This Mod package needs the matching legacy game release."));
+		}
 		if (!MatchesReleaseVersions(Release, **Game, Result))
 		{
 			return false;
@@ -483,7 +548,8 @@ bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 Hos
 	Contents.CookPlatform = Spec.CookPlatform;
 	if (bNative)
 	{
-		if (Package.Backend != EBackend::Pak)
+		FString ProjectId;
+		if (Package.Backend != EBackend::Pak && !(*Game)->TryGetStringField(TEXT("gameProjectId"), ProjectId))
 		{
 			return Fail(Result, ELoadError::Incompatible, TEXT("Native extensions require Pak releases."));
 		}
@@ -977,7 +1043,7 @@ bool Mod::Loader::Private::ReadHostBackend(EBackend& OutBackend, FString& Error)
 	TSharedPtr<FJsonObject> Release;
 	if (ReadHostRelease(Release) == INDEX_NONE)
 	{
-		Error = TEXT("Install the publisher's ModRuntimeRelease.json for this game and architecture.");
+		Error = TEXT("Could not resolve the installed game release for this platform and architecture.");
 		return false;
 	}
 	OutBackend = HasText(*Release, TEXT("backend"), TEXT("Pak")) ? EBackend::Pak : EBackend::IoStore;

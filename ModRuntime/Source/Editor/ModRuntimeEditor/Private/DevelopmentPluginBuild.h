@@ -10,10 +10,8 @@ struct FDevelopmentPluginBuild
 {
 	FString Executable;
 	FString Arguments;
-	FString OutputDirectory;
-	FString SDKTool;
 
 	static bool TryPrepare(const FString& PluginDirectory, const FString& EngineDirectory, const FString& ProjectFile,
-	                       const FString& TaskFile, FDevelopmentPluginBuild& OutBuild, FText& OutError);
+	                       FDevelopmentPluginBuild& OutBuild, FText& OutError);
 };
 } // namespace Mod::RuntimeEditor

@@ -6,6 +6,7 @@
 #include "Common/Files/Path.h"
 #include "ModSDKTool/src/Build/BuildProgress.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
+#include "ModSDKTool/src/Editor/AuthorToolchains.h"
 #include "ModSDKTool/src/Editor/PluginSources.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 #include "ModSDKTool/src/Process/ToolProcess.h"
@@ -32,7 +33,8 @@ fs::path EditorPackage::FindUnrealBuildTool(const fs::path& AutomationTool)
 	return UBT;
 }
 
-void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Host)
+void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugin, const fs::path& Host,
+                                 bool bEnableByDefault)
 {
 	using Mod::BuildTool::File;
 	using Mod::BuildTool::Path;
@@ -122,7 +124,14 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	const Json Version = JsonDocument::ReadJson(Engine / "Build" / "Build.version");
 	const fs::path DescriptorPath = Package / Plugin.filename();
 	Json Descriptor = JsonDocument::ReadJson(DescriptorPath);
-	Descriptor.erase("EnabledByDefault");
+	if (bEnableByDefault)
+	{
+		Descriptor["EnabledByDefault"] = true;
+	}
+	else
+	{
+		Descriptor.erase("EnabledByDefault");
+	}
 	Descriptor["Installed"] = true;
 	Descriptor["EngineVersion"] = std::to_string(Version.at("MajorVersion").get<int>()) + "." +
 	                              std::to_string(Version.at("MinorVersion").get<int>()) + ".0";
@@ -204,7 +213,8 @@ void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::
 
 void EditorPackage::BuildSDKPackages(const SDKRequest& Request, const fs::path& Work, const std::string& Plugin)
 {
-	const bool bCurrent = Request.Publication == SDKPublication::Current;
+	const bool bCurrent = Request.Publication != SDKPublication::Versioned;
+	const bool bAuthor = Request.Publication == SDKPublication::AuthorRelease;
 	const fs::path PluginRoot = Request.Output / "Plugins";
 	const fs::path SDKPackage = bCurrent ? Request.Output : PluginRoot / Plugin;
 	PluginSources::PrepareSDKSource(Request, SDKPackage);
@@ -216,7 +226,7 @@ void EditorPackage::BuildSDKPackages(const SDKRequest& Request, const fs::path& 
 	                         JsonDocument::Text(EditorDocument, "architecture"),
 	                         JsonDocument::Text(EditorDocument, "buildId")};
 	BuildProgress::ReportStage("BuildSdkPlugin", "Building an author-Editor SDK with normal UHT and UBT.");
-	BuildPlugin(Editor, SDKPackage / (Plugin + ".uplugin"), Work / "sh");
+	BuildPlugin(Editor, SDKPackage / (Plugin + ".uplugin"), Work / "sh", bAuthor);
 	VerifyEditorModule(Editor, SDKPackage, RuntimeModuleName);
 	if (!Request.LifecycleArtifact.is_null())
 	{
@@ -225,7 +235,14 @@ void EditorPackage::BuildSDKPackages(const SDKRequest& Request, const fs::path& 
 	if (bCurrent)
 	{
 		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
-		CopyDevelopmentTools(Editor, SDKPackage);
+		if (!bAuthor)
+		{
+			CopyDevelopmentTools(Editor, SDKPackage);
+		}
+		else
+		{
+			StageAuthorToolchains(Request, SDKPackage);
+		}
 	}
 	else
 	{

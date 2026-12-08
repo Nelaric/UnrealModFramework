@@ -89,93 +89,14 @@ UHT 调用 ModHeaderTool（MHT）校验活动 C++ 和已保存蓝图的导出，
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 ~~~
 
-## 生成并验证游戏 SDK
+## 一键生成作者 SDK
 
-1. 在匹配的游戏 Editor 中选择 **工具 → 构建 Mod 开发 SDK**，按提示保存。过期 Editor 可能需要更新和重启。每次构建都使用同一个 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>` 目录。从编辑器的完成通知打开插件并复制到制作工程的 `Plugins` 目录，也可以让目录联接始终指向该固定插件目录。若某个 SDK 文件被占用导致构建受阻，关闭占用该文件的程序后重试。C++ 模块在 `.Build.cs` 中依赖 `GameExport`。构建记录和任务日志位于 `Intermediate/ModTools/DevelopmentSDK`。
-2. 如需无界面构建并校验使用生成宿主 SDK 的 Game 链接，提供游戏工程及包括 AutomationTool 的完整 UE 构建工具。
+1. 在游戏 Editor 中点击 **工具 → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModSDKTool build-author-sdk` 命令。完成通知打开 `Saved/ModTools/AuthorSDK/<平台>/<插件名>`，该目录可以直接复制。
+2. 将该插件目录复制到独立 Mod 工程的 `Plugins/` 下，然后打开 Mod 工程，在工具栏点击 **打包 Mod**。SDK 在本机 Cook 该工程的内容，自动确定版本，并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。
 
-   ~~~text
-   ModSDKTool build-development --engine <UE-installation> --project <game.uproject>
-   ~~~
+生成使用游戏工程当前导出的 API 和 UE 打包后端。打包支持 Windows Editor 的 Win64/x64、Win64/ARM64、Linux/x64、LinuxArm64/ARM64，以及 macOS Editor 的 Mac/x64、Mac/ARM64。使用安装了这些目标平台支持的匹配 UE Editor。MDT 在 Windows 上准备原生编译器，macOS 使用 UE 所需的本机 Apple 工具链。
 
-3. 若需要显式版本输出，先构建原生 Development Editor 和 SDK 覆盖的 Game 目标，再在游戏的 `.uproject` 所在目录运行 `plan` 和 `build`。固定已发布身份或指定版本时，在 `Config/ModSDK.json` 设置 `pluginName`、`sdkVersion` 或 `nativeNamespace`。插件名或命名空间以字母开头，只用字母、数字或下划线，最多 80 个字符。SDK 版本由三段整数组成。按插件名和 SDK 版本复用已发布的 Bundle。需要发布变更后的输入时，使用新版本。
-
-   ~~~text
-   ModSDKTool plan
-   ModSDKTool build
-   ModSDKTool inspect --bundle <bundle-directory>
-   ~~~
-
-   制作插件的 **工具 → Mod SDK** 也能为所选游戏工程规划或构建 SDK。`inspect` 可以读取任一布局的 Bundle 的发布身份和能力。
-4. 游戏使用 Bundle 的 `Host/Plugins/<游戏 SDK>/` 变体。准备游戏发行时会将其安装到发行构建。在使用匹配 Editor 的制作工程启用两个作者插件，即可使用导出的类型和扩展。随游戏发行数据一起发布本机打包 SDK，即可启用打包。
-
-为指定 Editor 构建可独立安装的 `ModDevelopmentSDKEditor` 时，在对应平台执行下列命令，传入匹配的 .NET 宿主、AutomationTool 程序集、Editor 模块记录、架构和 MBT。输出为包目录中的制作插件。替换插件要求文件系统支持目录原子发布。游戏 SDK 作为独立插件一同交付。
-
-~~~text
-ModSDKTool build-editor --package <plugin-directory> --dotnet <dotnet> --automation-tool <AutomationTool.dll> --editor-modules <UnrealEditor.modules> --architecture <x64-or-arm64> --mbt <ModBuildTool>
-~~~
-
-## 准备游戏基础发行
-
-| Mod 制作 Editor | 单个 `.mod` 包含的目标 |
-| --- | --- |
-| Windows | Win64/x64、Win64/ARM64、Linux/x64、LinuxArm64/ARM64 |
-| macOS | Mac/x64、Mac/ARM64 |
-
-游戏开发者在 Windows 上准备四个 Windows/Linux 发行目标，在 macOS 上准备两个 Mac 发行目标。构建机使用 Python 3.11 或更高版本、匹配的框架工具及包含目标引擎库、编译器和 Shader 工具的 UE。组内各目标使用同一基础发行版本及 SDK 契约。可构建 Development 或 Shipping，使用 Pak 或 IoStore。含原生扩展的 Mod 需要包内各目标均使用 Pak。 [UE Linux 工具链](https://dev.epicgames.com/documentation/unreal-engine/linux-development-requirements-for-unreal-engine) · [UE macOS 要求](https://dev.epicgames.com/documentation/unreal-engine/macos-development-requirements-for-unreal-engine)
-
-从框架仓库根目录运行命令。使用已校验的版本化 SDK Bundle 和匹配的游戏源码。游戏工程初始副本应尚未安装生成的宿主 SDK。下例准备 Windows/Linux 发行。
-
-~~~json
-{
-  "project": "D:/Game/MyGame.uproject",
-  "editorTarget": "MyGameEditor",
-  "gameTarget": "MyGame",
-  "engine": "D:/UE/Engine",
-  "mdt": "D:/UMF/ModSDKTool.exe",
-  "bundle": "D:/SDK/MyGameSDK",
-  "configuration": "Shipping",
-  "backend": "Pak",
-  "release": "1.0.0",
-  "targets": ["Win64-x64", "Win64-arm64", "Linux-x64", "LinuxArm64-arm64"]
-}
-~~~
-
-~~~text
-python ModRuntime/Packaging/Worker.py prepare game.json D:/Releases/1.0.0
-~~~
-
-准备 macOS 发行时，将 `targets` 设为 `["Mac-x64", "Mac-arm64"]`，并使用匹配的 Mac 引擎和 SDK Bundle。命令构建和 Cook 各游戏目标，并写入 `Stage/`、`SDK/` 和 `Cook.json`。分发对应的 `Stage/` 时随游戏保留 `ModRuntimeRelease.json`。发布作者 SDK 时使用发行根目录。
-
-默认接受与已安装游戏的 `baseReleaseVersion` 和 `sdkVersion` 一致的版本。需要兼容范围时，在 `game.json` 的 `compatibility` 下设置相应字段。例如 `"compatibility": {"sdkVersion": {"minimum": "2.0.0", "before": "3.0.0"}}` 接受 2.0.0 起、低于 3.0.0 的 SDK 版本。范围边界和参与比较的版本均使用三段数字。命令会把范围写入 `ModRuntimeRelease.json`。
-
-## 发布本机打包 SDK
-
-提供可分发的 Cook 工程，使用与游戏发行一致的 `.uproject` 文件名和 Game 目标。工程包含 SDK 宿主的预编译 Editor 模块、UAT 所需的目标规则、供无加密 DLC 使用的 Cook 配置及开放给 Mod 作者的基础内容。发布命令会将该工程复制到作者 SDK。
-
-在 `toolchains` 目录中准备对应制作 Editor 的工具。
-
-- Windows 使用 LLVM-MinGW 的 Windows UCRT 发行，解包到 `Windows/`，使 `Windows/bin/` 包含 `x86_64-w64-mingw32-clang++.exe` 和 `aarch64-w64-mingw32-clang++.exe`。将匹配的 UE Windows 宿主 Linux 交叉工具链放入 `Linux/`，其中直接包含 `ToolchainVersion.txt` 和两个目标 sysroot。随工具链保留分发声明。SDK 自动为打包进程选用这些工具。 [LLVM-MinGW 发行](https://github.com/mstorsjo/llvm-mingw/releases)
-- macOS 使用目录下的 `Xcode.json`。在 `url` 提供匹配的 Apple 签名 Xcode `.xip` 的获授权 HTTPS 下载地址，在 `sha256` 提供其小写 SHA-256 摘要。SDK 自动选用机器上的兼容 Xcode，或在用户资源库中缓存下载的 Xcode，并在需要时准备 Metal 组件。Apple 可能要求在本机完成首次启动授权。 [选择 Xcode](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings) · [Apple Metal 组件](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components)
-
-在游戏开发者机器上准备以下 `sdk.json`。
-
-~~~json
-{
-  "bundle": "D:/SDK/MyGameSDK",
-  "releases": "D:/Releases/1.0.0",
-  "cookProject": "D:/AuthoringCookProject/MyGame.uproject",
-  "toolchains": "D:/AuthoringToolchains"
-}
-~~~
-
-~~~text
-python ModRuntime/Packaging/Worker.py publish sdk.json D:/SDK/Author
-~~~
-
-分发各制作 Editor 对应的 `Author/`。输出的两个插件包含匹配的 Cook 工程、基础发行数据、原生头文件和 SDK 管理的工具。作者在制作工程安装插件后，用匹配的 Editor 在本机 Cook 和封包。
-
-在 macOS 游戏中启用本机编译的原生 Mod 库时，游戏的 Apple 库验证策略须允许加载这些库。配置了 `macTeamId` 的发行要求原生库使用游戏方签名团队，本机打包支持内容类 Mod。 [Apple 库验证](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)
+SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己的资产和临时工作目录。生成的插件可以独立复制，包含公开的 UE 和独立原生接口。
 
 ## 安装与准入 Mod 包
 
@@ -183,11 +104,11 @@ python ModRuntime/Packaging/Worker.py publish sdk.json D:/SDK/Author
 
 加载器按宿主平台和架构选取载荷。游戏和 SDK 兼容性由已安装游戏的版本或配置的版本范围决定。选中的载荷须使用宿主的 UE 构建和 Cooked 后端。未加密的 Cooked 内容须位于各自独立包根。包根或路径冲突会导致准入失败。
 
-| 宿主 | `ModRuntimeRelease.json` 的位置 | 顶层 `.mod` 文件目录 |
-| --- | --- | --- |
-| Windows 和 Linux | 实际游戏可执行文件旁 | 该可执行文件旁的 `Mods/` |
-| macOS | 签名应用内的 `Contents/Resources` | `~/Library/Application Support/Epic/<工程名>/Mods/` |
-| Windows PIE | `<工程>/Binaries/Win64/` | `<工程>/Binaries/Win64/Mods/` |
+| 宿主 | 顶层 `.mod` 文件目录 |
+| --- | --- |
+| Windows 和 Linux | 实际游戏可执行文件旁的 `Mods/` |
+| macOS | `~/Library/Application Support/Epic/<工程名>/Mods/` |
+| Windows PIE | `<工程>/Binaries/Win64/Mods/` |
 
 Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor 使用 `-UsePaks -UseIoStore` 启动。若需加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 节加入 `s.AllowUnversionedContentInEditor=1`。
 
@@ -200,14 +121,14 @@ Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor �
 | 固定精确归档 | `+PinnedArchives=<ModId>=<归档 SHA-256>`。 |
 | 启用归档许可名单 | 使用打包结果中的 `sha256`，为每个批准包添加 `+TrustedPackageSha256=<digest>`。名单有内容时默认启用。`bEnforcePackageAllowlist=True` 即使名单为空也强制匹配。`False` 关闭检查。 |
 | 授予玩法能力 | `+ExtensionGrants=<ModId>=<权限 ID>`。 |
-| 在匹配的 Pak 发行中使用原生代码 | SDK 使用 C ABI 头文件编译，并检查各目标原生库。通过游戏的归档策略和玩法授权控制准入及扩展访问。原生库具有游戏进程权限。 |
+| 加载原生扩展 | SDK 使用 C ABI 头文件编译，并检查各目标原生库。通过游戏的归档策略和玩法授权控制准入及扩展访问。原生库具有游戏进程权限。 |
 | 准入注册表不同的兼容目标或获准的等价归档 | 各兼容目标的 `NetworkBaseCompatibilitySha256` 均设置为获准的共同摘要。对于获准的等价 Mod 发行，使用 `+GameplayReleases=<归档 SHA-256>=<ReleaseId>=<兼容性 SHA-256>`。 |
 
 游戏代码可在开放玩法前于 Game Thread 调用 `IModLoaderModule::LoadPackage` 或 `LoadDirectory`，并处理完成结果。监听目录可发现新包。验证替换版本时启动新进程。
 
 ## 验证完整发行
 
-1. 用匹配的 Editor 打开独立的 Mod 工程，安装并启用对应发行 SDK 中 `Author/Plugins/` 下的两个插件。在工程的 `Content/` 下创建测试资产或地图。
+1. 将生成的 SDK 插件复制到独立 Mod 工程的 `Plugins/` 下。用匹配的 Editor 打开，在 `Content/` 下创建资产或地图。
 2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中授予能力，并观察测试是否收到 Event。
 3. 点击编辑器工具栏的 **打包 Mod**。SDK 在本机构建该套件的全部目标，自动分配版本并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用原生回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。

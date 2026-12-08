@@ -6,6 +6,8 @@
 #include "ModSDKTool/src/Build/BuildProgress.h"
 #include "ModSDKTool/src/Build/StageFiles.h"
 #include "ModSDKTool/src/Editor/DevelopmentEditorResources.h"
+#include "ModSDKTool/src/Generation/BehaviorStages.h"
+#include "ModSDKTool/src/Generation/CppLiteral.h"
 #include "ModSDKTool/src/Generation/SDKPluginGenerator.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
@@ -22,12 +24,15 @@ using Json = nlohmann::json;
 
 namespace
 {
-void WriteDevelopmentEditorResources(const fs::path& Source)
+void WriteDevelopmentEditorResources(const fs::path& Source, bool bAuthor = false)
 {
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
 	{
-		if (Resource.RelativePath.starts_with("NativeSDK/"))
+		const std::string_view Relative = Resource.RelativePath;
+		if (Relative.starts_with("NativeSDK/") ||
+		    (bAuthor && (Relative.ends_with(".py") || Relative == "Resources/ModPackageTargets.inl" ||
+		                 Relative.find("/ModSDKBuildEditor.") != Relative.npos)))
 		{
 			continue;
 		}
@@ -35,6 +40,63 @@ void WriteDevelopmentEditorResources(const fs::path& Source)
 		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
 		File::WriteFileAtomically(Destination, Contents);
 	}
+}
+
+void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
+{
+	Json Data = {{"sdkVersion", Request.Document.at("sdkVersion")},
+	             {"gameProject", Request.Document.at("game")},
+	             {"extensions", Json::array()},
+	             {"types", Json::array()}};
+	if (Request.Document.at("editor").value("platform", "") == "Mac")
+	{
+		const auto Engine = Request.AutomationTool.parent_path().parent_path().parent_path().parent_path();
+		Data["macMinimum"] =
+		    JsonDocument::Text(JsonDocument::ReadJson(Engine / "Config/Mac/Mac_SDK.json"), "DeploymentTarget");
+	}
+	for (const auto& Extension : Request.Contract.value("extensions", Json::array()))
+	{
+		Json Entry = {{"id", Extension.at("id")}, {"signatureHash", Extension.at("signatureHash")}};
+		if (Extension.contains("nativeClass") && Extension.contains("nativeMember"))
+		{
+			Entry["class"] = Extension.at("nativeClass");
+			Entry["methods"] = Json::array();
+			for (const auto& [Method, Stage] : BehaviorStages(Extension))
+			{
+				Entry.at("methods").push_back(Method);
+				if (Stage == "Event")
+				{
+					Entry["delegate"] = "Bind_" + Method;
+				}
+			}
+		}
+		Data.at("extensions").push_back(std::move(Entry));
+	}
+	for (const auto& Type : Request.Contract.value("types", Json::array()))
+	{
+		Json Entry = {{"id", Type.at("id")}};
+		if (Type.contains("serviceSignature"))
+		{
+			Entry["serviceSignature"] = Type.at("serviceSignature");
+		}
+		if (Type.contains("nativeClass"))
+		{
+			Entry["class"] = Type.at("nativeClass");
+			Entry["base"] = Type.value("nativeBaseClass", "UObject");
+		}
+		Data.at("types").push_back(std::move(Entry));
+	}
+	// Chunk literals individually to stay below MSVC's per-literal length limit.
+	std::string Header = "// Copyright (c) 2026 Nelaric Contributors\n#pragma once\n\n#define UMF_AUTHOR_RELEASE 1\n"
+	                     "\nnamespace Mod::Editor\n{\ninline constexpr const char* AuthorSettings[] = {\n";
+	const std::string Bytes = Data.dump(-1, ' ', true);
+	for (std::size_t Offset = 0; Offset < Bytes.size(); Offset += 2048)
+	{
+		Header += "\t" + CppLiteral::Literal(Bytes.substr(Offset, 2048)) + ",\n";
+	}
+	Header += "};\n} // namespace Mod::Editor\n";
+	Mod::BuildTool::File::WriteFileAtomically(
+	    Source / "Source/DevelopmentEditor/Private/Packaging/ModSdkPackageData.h", Header);
 }
 
 Json DevelopmentEditorModule()
@@ -49,9 +111,14 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	SDKPluginGenerator::GenerateSDKPlugin(Request, Source, bGameHost);
 	const auto Client = Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ClientSource, "sourcePath"));
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
-	if (!bGameHost && Request.Publication == SDKPublication::Current)
+	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
-		WriteDevelopmentEditorResources(Source);
+		const bool bAuthor = Request.Publication == SDKPublication::AuthorRelease;
+		WriteDevelopmentEditorResources(Source, bAuthor);
+		if (bAuthor)
+		{
+			WriteAuthorSettings(Request, Source);
+		}
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
 		Descriptor.at("Modules").push_back(DevelopmentEditorModule());

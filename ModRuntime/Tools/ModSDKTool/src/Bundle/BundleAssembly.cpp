@@ -49,7 +49,7 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 {
 	const bool bGameBuilt = !GameVerification.is_null();
 	const bool bHostLinked = bGameBuilt && !GameVerification.at("link").at("binaries").empty();
-	if (bGameBuilt)
+	if (bGameBuilt && Request.Publication != SDKPublication::AuthorRelease)
 	{
 		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "DevelopmentGame.json",
 		                                          GameVerification.dump(2) + '\n');
@@ -84,9 +84,14 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	    {"targets", Targets},
 	    {"capabilities", Capabilities},
 	    {"files", BundleInventory::Inventory(Bundle)}};
-	if (Request.Publication == SDKPublication::Current)
+	if (Request.Publication != SDKPublication::Versioned)
 	{
 		Manifest["publication"] = "Current";
+	}
+	if (Request.Publication == SDKPublication::AuthorRelease)
+	{
+		Manifest["authorPackaging"] = true;
+		Manifest.at("editor").erase("modules");
 	}
 	if (BeforePublish)
 	{

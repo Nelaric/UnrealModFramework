@@ -13,6 +13,8 @@ struct FProjectModStage
 	TMap<FName, FString> MigratedPackages;
 };
 
-bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline);
-bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage);
+bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
+                         const FString& WorkingDirectory = {});
+bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage,
+                         bool bNativeOnlyAllowed = false);
 } // namespace Mod::Editor

@@ -54,7 +54,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	SDKRequest BuildRequest = Request;
 	const std::string Plugin = JsonDocument::Text(BuildRequest.Document, "pluginName");
 	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
-	const bool bCurrent = BuildRequest.Publication == SDKPublication::Current;
+	const bool bCurrent = BuildRequest.Publication != SDKPublication::Versioned;
 	const auto LockFile = bCurrent
 	                          ? Tools::EditorSDKPaths::StateDirectory(BuildRequest.Project) / "Publish"
 	                          : BuildRequest.Output.parent_path() /
@@ -94,7 +94,10 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		{
 			PluginSources::PrepareSDKSource(BuildRequest, GameSource, true);
 		}
-		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
+		if (BuildRequest.Publication != SDKPublication::AuthorRelease)
+		{
+			Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "Plan.json", PlanResult.dump(2) + "\n");
+		}
 		BundleAssembly::WriteSDKArtifacts(BuildRequest, Bundle);
 		Json Game;
 		if (VerifyGame)
@@ -138,7 +141,7 @@ SDKRequest SDKBuild::ReadRequest(const fs::path& Directory, SDKPublication Publi
 	SDKRequest Request;
 	Request.Publication = Publication;
 	SDKProject::Resolve(Directory, Profiles, Request);
-	const bool bCurrent = Publication == SDKPublication::Current;
+	const bool bCurrent = Publication != SDKPublication::Versioned;
 	Request.bDevelopment |= bCurrent || !PublicationRoot.empty();
 	const Json& Document = Request.Document;
 	if (Document.contains("nativeNamespace"))
@@ -160,7 +163,8 @@ SDKRequest SDKBuild::ReadRequest(const fs::path& Directory, SDKPublication Publi
 	}
 	if (bCurrent)
 	{
-		Request.Output = Tools::EditorSDKPaths::OutputDirectory(Request.Project) /
+		Request.Output = (PublicationRoot.empty() ? Tools::EditorSDKPaths::OutputDirectory(Request.Project)
+		                                          : PublicationRoot) /
 		                 EditorPlatformDirectory(Document.at("editor")) / Plugin;
 	}
 	else if (!PublicationRoot.empty())

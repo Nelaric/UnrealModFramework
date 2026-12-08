@@ -13,8 +13,10 @@
 #include "Internationalization/Regex.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "ModSdkPackageData.h"
 #include "ModProjectPackage.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonSerializer.h"
@@ -22,6 +24,13 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Templates/Tuple.h"
 #include "UObject/Class.h"
+
+#if UMF_AUTHOR_RELEASE
+#include "ModArchiveWriter.h"
+#include "ModNativeCompile.h"
+#include "ModNativeSources.h"
+#include "ModProjectCook.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "ModPackageBuilder"
 
@@ -98,17 +107,18 @@ FString NextModVersion(const FString& Directory, const FString& ProjectName)
 	return FString::Printf(TEXT("%d.%d.%d"), Major, Minor, Patch);
 }
 
+#if !UMF_AUTHOR_RELEASE
 FString JsonText(const TSharedRef<FJsonObject>& Object)
 {
 	FString Text;
 	FJsonSerializer::Serialize(Object, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
 	return Text;
 }
-
 bool SaveJson(const FString& Path, const TSharedRef<FJsonObject>& Object)
 {
 	return FFileHelper::SaveStringToFile(JsonText(Object), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
+#endif
 
 bool ReadJson(FArchive& File, uint64 Size, TSharedPtr<FJsonObject>& OutObject)
 {
@@ -130,6 +140,57 @@ FString SDKPluginDirectory()
 	return Plugin ? FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir()) : FString();
 }
 
+#if UMF_AUTHOR_RELEASE
+TSharedPtr<FJsonObject> ReadAuthorSettings()
+{
+	FString Text;
+	for (const char* Chunk : AuthorSettings)
+	{
+		Text += UTF8_TO_TCHAR(Chunk);
+	}
+	TSharedPtr<FJsonObject> Settings;
+	FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings);
+	return Settings;
+}
+
+TSharedRef<FJsonObject> MakeCookRelease(const FJsonObject& Settings, const FModCookTarget& Target)
+{
+	const auto& Game = *Settings.GetObjectField(TEXT("gameProject"));
+	const FString SDKVersion = Settings.GetStringField(TEXT("sdkVersion"));
+	FString BaseVersion, GameId, Name, Backend;
+	FGuid ProjectId;
+	Game.TryGetStringField(TEXT("version"), BaseVersion);
+	Game.TryGetStringField(TEXT("projectId"), GameId);
+	Game.TryGetStringField(TEXT("projectName"), Name);
+	GameId = FGuid::Parse(GameId, ProjectId) && ProjectId.IsValid()
+	             ? ProjectId.ToString(EGuidFormats::Digits).ToLower()
+	             : Name.ToLower();
+	if (!Matches(BaseVersion, TEXT("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")))
+	{
+		BaseVersion = SDKVersion;
+	}
+	const TSharedPtr<FJsonObject>* Backends = nullptr;
+	if (!Game.TryGetObjectField(TEXT("modBackends"), Backends) ||
+	    !(*Backends)->TryGetStringField(Target.Platform, Backend))
+	{
+		Backend = TEXT("IoStore");
+	}
+	const auto Release = MakeShared<FJsonObject>();
+	Release->SetStringField(TEXT("format"), TEXT("UMF.GameRelease"));
+	Release->SetNumberField(TEXT("schemaVersion"), 2);
+	Release->SetStringField(TEXT("baseReleaseVersion"), BaseVersion);
+	Release->SetStringField(TEXT("sdkVersion"), SDKVersion);
+	Release->SetStringField(TEXT("gameProjectId"), GameId);
+	Release->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString());
+	Release->SetStringField(TEXT("targetPlatform"), Target.Platform);
+	Release->SetStringField(TEXT("targetArchitecture"), Target.Architecture);
+	Release->SetStringField(TEXT("cookPlatform"), Target.CookPlatform);
+	Release->SetStringField(TEXT("cookConfiguration"), TEXT("Development"));
+	Release->SetStringField(TEXT("backend"), Backend);
+	Release->SetStringField(TEXT("macTeamId"), TEXT(""));
+	return Release;
+}
+#else
 FString SDKContractFile(const FString& SDK)
 {
 	for (const TCHAR* Relative : {TEXT("Resources/SDKContract.json"), TEXT("Resources/SdkContract.json"),
@@ -143,6 +204,7 @@ FString SDKContractFile(const FString& SDK)
 	}
 	return SDK / TEXT("Contract/SDKContract.json");
 }
+#endif
 
 bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 {
@@ -157,6 +219,13 @@ bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 
 bool ValidateExtensionContracts(FJsonObject& Extensions)
 {
+#if UMF_AUTHOR_RELEASE
+	const TSharedPtr<FJsonObject> Contract = ReadAuthorSettings();
+	if (!Contract)
+	{
+		return false;
+	}
+#else
 	const FString ContractFile = SDKContractFile(SDKPluginDirectory());
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*ContractFile));
 	TSharedPtr<FJsonObject> Contract;
@@ -170,6 +239,7 @@ bool ValidateExtensionContracts(FJsonObject& Extensions)
 		UE_LOG(LogModPackaging, Error, TEXT("The supplied SDK contract is incomplete or invalid."));
 		return false;
 	}
+#endif
 	for (const TCHAR* Group : {TEXT("contracts"), TEXT("services"), TEXT("provides")})
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
@@ -465,8 +535,14 @@ bool FModPackageRequest::Validate(FText& OutError) const
 		OutError = LOCTEXT("UnsupportedHost", "请在 Windows 或 macOS 上使用相应的游戏 SDK 打包。");
 		return false;
 	}
-	if (SDK.IsEmpty() || !FPaths::FileExists(Resources / TEXT("PackagingSDK.json")) ||
-	    !FPaths::FileExists(SDKContractFile(SDK)) || !FPaths::FileExists(Resources / TEXT("Package.py")))
+	if (SDK.IsEmpty()
+#if UMF_AUTHOR_RELEASE
+	    || !ReadAuthorSettings().IsValid()
+#else
+	    || !FPaths::FileExists(Resources / TEXT("PackagingSDK.json")) || !FPaths::FileExists(SDKContractFile(SDK)) ||
+	    !FPaths::FileExists(Resources / TEXT("Package.py"))
+#endif
+	)
 	{
 		OutError = LOCTEXT("MissingReleaseSDK", "请安装包含本机打包资源的游戏发行 SDK。");
 		return false;
@@ -499,16 +575,27 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(Error.ToString());
 	}
-	const FString JobPath = WorkDirectory / TEXT("PackageJob.json");
-	if (!IsCommandArgument(WorkDirectory) || FPaths::FileExists(JobPath))
+	if (!IsCommandArgument(WorkDirectory))
 	{
 		return Fail(TEXT("Use a new private directory for each packaging request."));
 	}
 	const double Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	FProjectModStage ProjectStage;
-	if (!StageProjectContent(Request, WorkDirectory, ProjectStage))
+	bool bHasNative = false;
+#if UMF_AUTHOR_RELEASE
+	TArray<TSharedPtr<FJsonValue>> Sources;
+	FString Failure;
+	FModNativeSources Native;
+	const FString SDK = SDKPluginDirectory();
+	if (!PrepareModNativeSources(SDK, WorkDirectory, Native, Sources, Failure))
 	{
-		return Fail(TEXT("Could not prepare the project assets for DLC cooking."));
+		return Fail(Failure);
+	}
+	bHasNative = !Native.Units.IsEmpty();
+#endif
+	FProjectModStage ProjectStage;
+	if (!StageProjectContent(Request, WorkDirectory, ProjectStage, bHasNative))
+	{
+		return Fail(TEXT("Could not prepare the Mod project's assets for cooking."));
 	}
 	TSharedPtr<FJsonObject> Extensions;
 	if (!ReadExtensionManifest(Request, ProjectStage.MigratedPackages, Extensions))
@@ -520,12 +607,87 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(TEXT("Could not collect up to 64 Mod lifecycle and behavior Blueprints."));
 	}
-	const FString Source = FPaths::ProjectDir();
 	const auto Logical = MakeShared<FJsonObject>();
 	Logical->SetStringField(TEXT("pluginName"), Request.ProjectName);
 	Logical->SetStringField(TEXT("version"), Request.ModVersion);
 	Logical->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString());
 	Logical->SetArrayField(TEXT("lifecycleClasses"), MoveTemp(LifecycleClasses));
+#if UMF_AUTHOR_RELEASE
+	const auto Settings = ReadAuthorSettings();
+	FString Project;
+	if (!Settings || !PrepareModCookProject(WorkDirectory, Request.ProjectName, SDK, Project))
+	{
+		return Fail(TEXT("Could not prepare the current Mod project for the cooker."));
+	}
+	TArray<FString> Assets;
+	IFileManager::Get().FindFilesRecursive(Assets, *ProjectStage.ContentDirectory, TEXT("*"), true, false);
+	for (const FString& File : Assets)
+	{
+		FString Relative = File;
+		if (!FPaths::MakePathRelativeTo(Relative, *(ProjectStage.ContentDirectory + TEXT("/"))) ||
+		    !RecordPackageSource(File, TEXT("Content/") + Relative, Sources))
+		{
+			return Fail(TEXT("Could not record the migrated asset ") + File);
+		}
+	}
+	if (bHasNative && !Extensions)
+	{
+		Extensions = DeclareNativeContracts(Native, *Settings);
+	}
+	if (bHasNative && Extensions->GetIntegerField(TEXT("schemaVersion")) != 2)
+	{
+		return Fail(TEXT("Native SDK code requires version 2 extension declarations."));
+	}
+	Logical->RemoveField(TEXT("engineVersion"));
+	Logical->SetStringField(TEXT("format"), TEXT("UMF.ModPackage"));
+	Logical->SetNumberField(TEXT("schemaVersion"), 5);
+	Logical->SetStringField(TEXT("modId"), Request.ProjectName.ToLower());
+	Logical->SetStringField(TEXT("packageRoot"), TEXT("/") + Request.ProjectName + TEXT("/"));
+	Logical->SetBoolField(TEXT("native"), bHasNative);
+	Logical->SetStringField(TEXT("sourceSha256"), PackageSourceDigest(Sources));
+	if (Extensions)
+	{
+		Logical->SetObjectField(TEXT("extensions"), Extensions);
+	}
+	FModArchiveWriter Writer(Request.OutputFile, WorkDirectory);
+	if (!Writer.Begin(Logical, Failure))
+	{
+		return Fail(Failure);
+	}
+	FString MacMinimum;
+	Settings->TryGetStringField(TEXT("macMinimum"), MacMinimum);
+	for (const FModCookTarget& Target : GetModCookTargets())
+	{
+		UE_LOG(LogModPackaging, Display, TEXT("Packaging %s for %s/%s."), *Request.ProjectName, Target.Platform,
+		       Target.Architecture);
+		const FString TargetWork = WorkDirectory / TEXT("Targets") / Target.Platform / Target.Architecture;
+		const auto Release = MakeCookRelease(*Settings, Target);
+		FString NativeLibrary, Stage;
+		if (!CompileModNative(Native, Target, SDK, MacMinimum, TargetWork, Deadline, NativeLibrary, Failure))
+		{
+			return Fail(Failure);
+		}
+		if (!CookModTarget(Project, Request.ProjectName, Target, *Release, TargetWork, Deadline, Stage))
+		{
+			return Fail(FString::Printf(TEXT("Cook or container creation failed for %s/%s. See the preceding Unreal log."),
+			                            Target.Platform, Target.Architecture));
+		}
+		if (!Writer.AddTarget(Target, Release, Stage, Request.ProjectName, NativeLibrary, Failure))
+		{
+			return Fail(Failure);
+		}
+	}
+	if (!Writer.Commit(OutResult, Failure))
+	{
+		return Fail(Failure);
+	}
+#else
+	const FString JobPath = WorkDirectory / TEXT("PackageJob.json");
+	if (FPaths::FileExists(JobPath))
+	{
+		return Fail(TEXT("Use a new private directory for each packaging request."));
+	}
+	const FString Source = FPaths::ProjectDir();
 	if (Extensions)
 	{
 		Logical->SetObjectField(TEXT("extensions"), Extensions);
@@ -570,6 +732,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	OutResult->SetStringField(TEXT("artifact"), Request.OutputFile);
 	OutResult->SetStringField(TEXT("sha256"), Digest);
 	OutResult->SetNumberField(TEXT("size"), IFileManager::Get().FileSize(*Request.OutputFile));
+#endif
 	OutResult->SetBoolField(TEXT("shippingValidated"), false);
 	return true;
 }
