@@ -243,6 +243,10 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 	{
 		Header << "class " << Name << ";\n";
 	}
+	for (const auto& [Alias, Name] : EditorBehaviorAliases(Contract))
+	{
+		Header << "using " << Alias << " = " << Name << ";\n";
+	}
 	Header << "\n";
 	if (!PlayerProviders.empty())
 	{

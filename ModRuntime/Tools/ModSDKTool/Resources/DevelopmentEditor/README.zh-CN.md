@@ -60,7 +60,7 @@ void Hook_PostInit() override
 
 ## 编写 C++20 原生 Mod
 
-将独立 C++20 Mod 源码放在工程根目录的 `Native/` 下。打包器也会从 `Source/<模块>/` 收集依赖 Native SDK 的独立源文件。将生成头文件的包含语句放在其他头文件之后。打包器自动生成反射和 Hook、Event 声明，并编译各目标的原生库。纯原生 Mod 可以直接打包。宿主在原生库注册回调时校验频道、签名、阶段和授权。
+将 C++20 Mod 行为写在独立 Mod 工程的 `Source/<模块>/` 下，并包含游戏 SDK 的行为头文件。使用 UE 编辑器中的行为基类名编写覆写。打包器使用同一份源码生成原生反射和 Hook、Event 声明，并编译各目标的原生库。`.generated.h` 应排在其他头文件之后。宿主在原生库注册回调时校验频道、签名、阶段和授权。
 
 将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
 
@@ -89,7 +89,7 @@ public:
 #include "ModCharacter.generated.h"
 
 UCLASS()
-class UModCharacter : public UExampleCharacter
+class UModCharacter : public UExampleCharacterModBehavior
 {
     GENERATED_BODY()
 
@@ -107,16 +107,17 @@ private:
 };
 ```
 
-如果游戏为 `BP_ThirdPersonCharacter` 公开了 `Hook_PostInit` 和 `SwitchCharacterGender`，可将下面的 Native 覆写保存到 `Source/TestMod/Public/Characters/TestModCharacter.h`。Native SDK 打包器编译该覆写并生成注册代码。如果源文件命名为 `UTestModCharacter.h`，最后一条包含语句应使用 `UTestModCharacter.generated.h`。
+如果游戏为 `BP_ThirdPersonCharacter` 公开了 `Hook_PostInit` 和 `SwitchCharacterGender`，将下面的覆写保存到 `Source/TestMod/Public/Characters/UTestModCharacter.h`。UE 编辑器和 Mod 打包器都使用这个文件。
 
 ```cpp
 #pragma once
 
+#include "CoreMinimal.h"
 #include "BP_ThirdPersonCharacter.h"
-#include "TestModCharacter.generated.h"
+#include "UTestModCharacter.generated.h"
 
 UCLASS()
-class UTestModCharacter : public BP_ThirdPersonCharacter
+class TESTMOD_API UTestModCharacter : public UBP_ThirdPersonCharacterModBehavior
 {
     GENERATED_BODY()
 

@@ -161,12 +161,11 @@ TArray<FString> FindModuleSources(const FString& Root, const FString& SDKHeaders
 	for (const FString& File : Candidates)
 	{
 		const auto Includes = Tokenize(ReadSource(File)).Includes;
-		// Standalone SDK classes may live next to UE modules. Their headers cannot use the UE object API.
+		// UE-only files can sit next to SDK behaviors. Common Core headers use the Native SDK during packaging.
 		if (Includes.ContainsByPredicate(
 		        [](const FString& Include)
 		        {
-			        return Include == TEXT("CoreMinimal.h") || Include == TEXT("CoreTypes.h") ||
-			               Include.StartsWith(TEXT("UObject/")) || Include.StartsWith(TEXT("Engine/")) ||
+			        return Include.StartsWith(TEXT("UObject/")) || Include.StartsWith(TEXT("Engine/")) ||
 			               Include.StartsWith(TEXT("GameFramework/")) || Include.StartsWith(TEXT("Modules/"));
 		        }))
 		{
@@ -239,7 +238,8 @@ bool IsAnnotation(const FString& Value)
 class FReflectionReader
 {
 public:
-	FReflectionReader(const FString& InPath, const TArray<FToken>& InTokens) : Path(InPath), Tokens(InTokens)
+	FReflectionReader(const FString& InPath, const TArray<FToken>& InTokens, const TArray<FString>& InModuleAPIs)
+	    : Path(InPath), Tokens(InTokens), ModuleAPIs(InModuleAPIs)
 	{
 	}
 
@@ -330,6 +330,7 @@ private:
 		FNativeClass Class;
 		Class.bAbstract = Specifier(Index, TEXT("Abstract")) == TEXT("Abstract");
 		Consume(Index, TEXT("class"));
+		Index += ModuleAPIs.Contains(Token(Index));
 		Class.Name = Identifier(Index++);
 		Index += Token(Index) == TEXT("final");
 		Consume(Index, TEXT(":"));
@@ -411,6 +412,7 @@ private:
 
 	const FString& Path;
 	const TArray<FToken>& Tokens;
+	const TArray<FString>& ModuleAPIs;
 };
 
 FString EmitClass(const FNativeClass& Class, const FString& Prefix)
@@ -477,7 +479,7 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 				Sources.StringLiterals.Add(Token.Value.Mid(1, Token.Value.Len() - 2));
 			}
 		}
-		const auto Reflected = FReflectionReader(File, Lexed.Tokens).Read();
+		const auto Reflected = FReflectionReader(File, Lexed.Tokens, Sources.ModuleAPIMacros).Read();
 		if (Reflected.IsEmpty())
 		{
 			if (IsUnit(File))
@@ -558,11 +560,29 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 			        TEXT("Unsupported file in the native source directory: ") + File);
 			Snapshot(File, Relative, OutSources, OutInventory, Selected);
 		}
-		for (const FString& File : FindModuleSources(Source, OutSources.SDKHeaders))
+		const auto ModuleSources = FindModuleSources(Source, OutSources.SDKHeaders);
+		for (const FString& File : ModuleSources)
 		{
 			FString Relative = File;
 			Require(FPaths::MakePathRelativeTo(Relative, *(Source + TEXT("/"))), TEXT("Invalid module source path."));
+			FPaths::NormalizeFilename(Relative);
+			int32 Separator;
+			if (Relative.FindChar(TEXT('/'), Separator))
+			{
+				const auto ModuleAPI = Relative.Left(Separator).ToUpper() + TEXT("_API");
+				if (IsIdentifier(ModuleAPI))
+				{
+					OutSources.ModuleAPIMacros.AddUnique(ModuleAPI);
+				}
+			}
 			Snapshot(File, TEXT("Source/") + Relative, OutSources, OutInventory, Selected);
+		}
+		if (!ModuleSources.IsEmpty())
+		{
+			for (const TCHAR* Header : {TEXT("CoreMinimal.h"), TEXT("CoreTypes.h")})
+			{
+				WriteSource(OutSources.Generated / Header, TEXT("#pragma once\n#include \"UObject.h\"\n"));
+			}
 		}
 		OutSources.IncludeDirectories = ModuleIncludePaths(OutSources.Root / TEXT("Source"));
 		GenerateReflection(Selected, SDK, OutSources);
@@ -579,9 +599,14 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 {
 	TSet<FString> Bases = Sources.ReflectedBases;
 	const auto& Types = Settings.GetArrayField(TEXT("types"));
+	const TSharedPtr<FJsonObject>* EditorAliases = nullptr;
+	Settings.TryGetObjectField(TEXT("editorBehaviorAliases"), EditorAliases);
 	for (const FString& Base : Sources.ReflectedBases)
 	{
-		FString Current = Base;
+		FString NativeBase;
+		const bool bAlias = EditorAliases && (*EditorAliases)->TryGetStringField(Base, NativeBase);
+		FString Current = bAlias ? MoveTemp(NativeBase) : Base;
+		Bases.Add(Current);
 		for (int32 Depth = 0; Depth < Types.Num(); ++Depth)
 		{
 			const auto* Entry = Types.FindByPredicate(
