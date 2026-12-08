@@ -31,8 +31,7 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bAuthor = fals
 	{
 		const std::string_view Relative = Resource.RelativePath;
 		if (Relative.starts_with("NativeSDK/") ||
-		    (bAuthor && (Relative.ends_with(".py") || Relative == "Resources/ModPackageTargets.inl" ||
-		                 Relative.find("/ModSDKBuildEditor.") != Relative.npos)))
+		    (bAuthor && (Relative.ends_with(".py") || Relative == "Resources/ModPackageTargets.inl")))
 		{
 			continue;
 		}
