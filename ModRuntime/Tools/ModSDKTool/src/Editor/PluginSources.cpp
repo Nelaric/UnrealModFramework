@@ -24,14 +24,13 @@ using Json = nlohmann::json;
 
 namespace
 {
-void WriteDevelopmentEditorResources(const fs::path& Source, bool bAuthor = false)
+void WriteDevelopmentEditorResources(const fs::path& Source)
 {
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
 	{
 		const std::string_view Relative = Resource.RelativePath;
-		if (Relative.starts_with("NativeSDK/") ||
-		    (bAuthor && (Relative.ends_with(".py") || Relative == "Resources/ModPackageTargets.inl")))
+		if (Relative.starts_with("NativeSDK/"))
 		{
 			continue;
 		}
@@ -87,8 +86,8 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 		Data.at("types").push_back(std::move(Entry));
 	}
 	// Chunk literals individually to stay below MSVC's per-literal length limit.
-	std::string Header = "// Copyright (c) 2026 Nelaric Contributors\n#pragma once\n\n#define UMF_AUTHOR_RELEASE 1\n"
-	                     "\nnamespace Mod::Editor\n{\ninline constexpr const char* AuthorSettings[] = {\n";
+	std::string Header = "// Copyright (c) 2026 Nelaric Contributors\n#pragma once\n\n"
+	                     "namespace Mod::Editor\n{\ninline constexpr const char* AuthorSettings[] = {\n";
 	const std::string Bytes = Data.dump(-1, ' ', true);
 	for (std::size_t Offset = 0; Offset < Bytes.size(); Offset += 2048)
 	{
@@ -113,9 +112,8 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
-		const bool bAuthor = Request.Publication == SDKPublication::AuthorRelease;
-		WriteDevelopmentEditorResources(Source, bAuthor);
-		if (bAuthor)
+		WriteDevelopmentEditorResources(Source);
+		if (Request.Publication == SDKPublication::AuthorRelease)
 		{
 			WriteAuthorSettings(Request, Source);
 		}
