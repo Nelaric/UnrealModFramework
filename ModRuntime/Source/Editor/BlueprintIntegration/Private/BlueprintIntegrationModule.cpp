@@ -129,7 +129,7 @@ public:
 				    Context.AddTag({ExportAssetTag, TEXT("1"), UObject::FAssetRegistryTag::TT_Hidden});
 			    }
 		    });
-		if (IsRunningCommandlet())
+		if (IsRunningCommandlet() || !GEditor)
 		{
 			return;
 		}
@@ -144,16 +144,13 @@ public:
 		    WidgetEditor.OnRegisterTabsForEditor().AddRaw(this, &FBlueprintIntegrationModule::RegisterWidgetTabs);
 		RegisterWidgetLayoutHandle =
 		    WidgetEditor.OnRegisterLayoutExtensions().AddRaw(this, &FBlueprintIntegrationModule::ExtendWidgetLayout);
-		if (GEditor)
+		BlueprintPreCompileHandle =
+		    GEditor->OnBlueprintPreCompile().AddLambda([](UBlueprint*) { API::FBlueprintCall::Invalidate(); });
+		if (UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 		{
-			BlueprintPreCompileHandle =
-			    GEditor->OnBlueprintPreCompile().AddLambda([](UBlueprint*) { API::FBlueprintCall::Invalidate(); });
-			if (UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-			{
-				AssetEditorSubsystem = AssetEditors;
-				AssetOpenedHandle =
-				    AssetEditors->OnAssetOpenedInEditor().AddRaw(this, &FBlueprintIntegrationModule::OnAssetOpened);
-			}
+			AssetEditorSubsystem = AssetEditors;
+			AssetOpenedHandle =
+			    AssetEditors->OnAssetOpenedInEditor().AddRaw(this, &FBlueprintIntegrationModule::OnAssetOpened);
 		}
 	}
 

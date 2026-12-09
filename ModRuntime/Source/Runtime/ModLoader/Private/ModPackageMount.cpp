@@ -356,7 +356,7 @@ void InitializePIEPakPlatform()
 }
 #endif
 
-bool CheckBackend(EBackend Backend, bool bPIE, FLoadResult& Result)
+static bool CheckBackend(EBackend Backend, bool bPIE, const FPakPlatformFile* Platform, FLoadResult& Result)
 {
 #if WITH_EDITOR
 	if (bPIE)
@@ -367,14 +367,14 @@ bool CheckBackend(EBackend Backend, bool bPIE, FLoadResult& Result)
 			    Result, ELoadError::BackendUnavailable,
 			    TEXT("PIE .mod loading requires a Windows editor with Allow Cooked Content in the Editor enabled."));
 		}
-		if (!GetPakPlatform())
+		if (!Platform)
 		{
 			return Fail(Result, ELoadError::BackendUnavailable,
 			            TEXT("Launch the editor with -UsePaks to load .mod in PIE."));
 		}
 	}
 #endif
-	if ((!bPIE && !FPlatformProperties::RequiresCookedData()) || !GetPakPlatform())
+	if ((!bPIE && !FPlatformProperties::RequiresCookedData()) || !Platform)
 	{
 		return Fail(Result, ELoadError::BackendUnavailable,
 		            TEXT("Mod loading requires a cooked host with Pak support."));
@@ -390,18 +390,8 @@ bool CheckBackend(EBackend Backend, bool bPIE, FLoadResult& Result)
 	return true;
 }
 
-static bool InspectContainers(const FPreparedPackage& Package, IPlatformFile* Platform, FMountPlan& Plan,
-                              FLoadResult& Result)
+static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& Plan, FLoadResult& Result)
 {
-	for (const FNativeContainer& Container : Package.Containers)
-	{
-		FContainerMount& Mount = Plan.Containers.AddDefaulted_GetRef();
-		if (!InspectPak(Package, Container, Platform, Plan, Mount, Result) ||
-		    (!Container.TocPath.IsEmpty() && !InspectIoStore(Package, Container, Plan, Mount, Result)))
-		{
-			return false;
-		}
-	}
 	if (Plan.Packages.IsEmpty() && (!Package.Containers.IsEmpty() || !Result.Package.HasNativeExtension()))
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("The mod contains no cooked packages."));
@@ -445,25 +435,34 @@ static bool InspectContainers(const FPreparedPackage& Package, IPlatformFile* Pl
 	return true;
 }
 
-bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources)
+bool MountPrepared(const FPreparedPackage& Package, bool bPIE, FLoadResult& Result, FMountedResources& Resources)
 {
+	FMountPlan Plan;
+	if (Package.Containers.IsEmpty())
+	{
+		return ValidateContent(Package, Plan, Result);
+	}
+	FPakPlatformFile* Platform = GetPakPlatform();
+	if (!CheckBackend(Package.Backend, bPIE, Platform, Result))
+	{
+		return false;
+	}
 	if (FPackageName::MountPointExists(Result.Package.PackageRoot))
 	{
 		return Fail(Result, ELoadError::Conflict, TEXT("The cooked package root is already registered."));
 	}
-	FPakPlatformFile* Platform = GetPakPlatform();
-	if (!Platform)
+	for (const FNativeContainer& Container : Package.Containers)
 	{
-		return Fail(Result, ELoadError::BackendUnavailable, TEXT("The runtime Pak platform file is unavailable."));
+		FContainerMount& Mount = Plan.Containers.AddDefaulted_GetRef();
+		if (!InspectPak(Package, Container, Platform->GetLowerLevel(), Plan, Mount, Result) ||
+		    (!Container.TocPath.IsEmpty() && !InspectIoStore(Package, Container, Plan, Mount, Result)))
+		{
+			return false;
+		}
 	}
-	FMountPlan Plan;
-	if (!InspectContainers(Package, Platform->GetLowerLevel(), Plan, Result))
+	if (!ValidateContent(Package, Plan, Result))
 	{
 		return false;
-	}
-	if (Plan.Containers.IsEmpty())
-	{
-		return true;
 	}
 	const FString ContentDirectory = FPaths::Combine(Package.StageRoot, Package.ContentRelativePath);
 	int32 MountedCount = 0;
