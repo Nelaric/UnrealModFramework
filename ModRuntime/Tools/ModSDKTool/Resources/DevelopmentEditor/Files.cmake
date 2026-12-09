@@ -10,13 +10,6 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/ModPackageCommandlet.h
     Source/DevelopmentEditor/Private/ModPackageEditor.cpp
     Source/DevelopmentEditor/Private/ModPackageEditor.h
-    Resources/ModPackageTargets.inl
-    Resources/Package.py
-    Resources/Service.py
-    Resources/Submit.py
-    Resources/Toolchain.py
-    Resources/NativeReflection.py
-    Resources/AuthorSources.py
     NativeSDK/UObject.h
     NativeSDK/ModReflection.h
     NativeSDK/ModArchive.h
@@ -43,9 +36,7 @@ set(development_editor_files
 )
 
 function(development_editor_source_path resource output)
-    if(resource MATCHES "^Resources/(.+[.]py)$")
-        set(resource "../../../../Packaging/${CMAKE_MATCH_1}")
-    elseif(resource MATCHES "/ModPackageTargets[.]inl$" OR resource STREQUAL "Resources/ModPackageTargets.inl")
+    if(resource MATCHES "/ModPackageTargets[.]inl$")
         set(resource "../../../../Source/Runtime/ModLoader/Private/ModPackageTargets.inl")
     elseif(resource MATCHES "/((BinaryInspector|ImageReader)[.](cpp|h))$")
         set(resource "../../../ModBuildTool/src/Binary/${CMAKE_MATCH_1}")
