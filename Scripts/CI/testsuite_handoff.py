@@ -1,7 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Transfer Editor artifacts and prepared Game objects within a Development CI run."""
 
-import json
 import os
 import subprocess
 import sys
@@ -206,14 +205,27 @@ class TestSuiteHandoff:
             if item.endswith(".target")
         ]
         require(len(receipts) == 1, "The Game action graph must produce exactly one UBT target receipt.")
-        modules = json.loads(
-            subprocess.check_output(
-                [self.build.mht, "discover", self.host], cwd=self.host.parent, env=self.build.environment
-            )
+        target_manifest = self.build.work / f"{phase}-target.json"
+        self.build.run_ubt(
+            "-Mode=JsonExport",
+            f"-OutputFile={target_manifest}",
+            f"-Log={self.build.work / (phase + '-target-ubt.log')}",
+            project=self.host,
         )
+        modules = json_object(target_manifest)["Modules"]
+        project_source = self.host.parent / "Source"
         document["umf"] = {
             "engine": str(self.build.engine),
-            "modules": {module["name"]: module["sourceDirectory"] for module in modules},
+            # TestSuite modules can include generated views. ModAPI owns the Blueprint bindings.
+            "modules": {
+                name: module["Directory"]
+                for name, module in modules.items()
+                if (
+                    Path(module["Directory"]).is_relative_to(project_source)
+                    or name == "ModAPI"
+                    or "UMF_CPP_EXPORT_MODULE=1" in module.get("PublicDefinitions", ())
+                )
+            },
             "targetReceipt": receipts[0],
             "contexts": str(self.host_target / "watch.json"),
         }
