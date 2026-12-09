@@ -1,0 +1,19 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file EditorPlugin.h */
+#pragma once
+
+#include "SDK/Editor/EditorBuild.h"
+
+#include <filesystem>
+
+namespace Mod::SDKTool
+{
+namespace fs = std::filesystem;
+
+class EditorPlugin
+{
+public:
+	/// Builds and publishes the independent authoring plugin.
+	static void BuildEditorPlugin(const EditorBuild& Editor, const fs::path& Package);
+};
+} // namespace Mod::SDKTool

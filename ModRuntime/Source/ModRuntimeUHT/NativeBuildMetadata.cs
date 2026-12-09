@@ -50,10 +50,11 @@ public static class NativeBuildMetadata
 		if (File.Exists(watch))
 		{
 			string receipt = context.RootElement.GetProperty("receipt").GetString()!;
+			string tool = NativeCompileActions.FindTool(root);
 			MHTProcess.Run(
 				logger,
-				NativeCompileActions.FindTool(root),
-				new[] { "finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt },
+				tool,
+				ToolPlatform.Arguments(tool, "build", "finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt),
 				root,
 				600,
 				"ModRuntime linked host"
@@ -105,7 +106,7 @@ public static class NativeBuildMetadata
 				MHTProcess.Run(
 					logger,
 					tool,
-					new[] { "process-native-ue-metadata", "--request", path },
+					ToolPlatform.Arguments(tool, "build", "process-native-ue-metadata", "--request", path),
 					root,
 					600,
 					"ModRuntime build metadata",
@@ -142,9 +143,9 @@ public static class NativeBuildMetadata
 			string editorName = SelectEditor(entries, target.name, Path.GetFileNameWithoutExtension(project));
 			var editor = new Target(
 				editorName,
-				UBTPreparation.HostPlatform,
+				ToolPlatform.HostPlatform,
 				"Development",
-				UBTPreparation.HostArchitecture
+				ToolPlatform.ArchitectureName
 			);
 			fields["editor"] = editor;
 			fields["types"] = types;
@@ -199,11 +200,7 @@ public static class NativeBuildMetadata
 		ILogger logger
 	)
 	{
-		string binary =
-			OperatingSystem.IsWindows() ? "UnrealEditor-Cmd.exe"
-			: OperatingSystem.IsMacOS() ? "UnrealEditor.app/Contents/MacOS/UnrealEditor"
-			: "UnrealEditor";
-		string executable = Path.Combine(engine, "Binaries", platform, binary);
+		string executable = Path.Combine(engine, "Binaries", platform, ToolPlatform.EditorProgram);
 		var arguments = new List<string>
 		{
 			project,
@@ -220,10 +217,7 @@ public static class NativeBuildMetadata
 			"-FullStdOutLogOutput",
 			"-ddc=InstalledNoZenLocalFallback",
 		};
-		if (OperatingSystem.IsMacOS())
-		{
-			arguments.AddRange(new[] { "-skipminspeccheck", "-buildmachine", "-notracethreading" });
-		}
+		arguments.AddRange(ToolPlatform.EditorMetadataArguments);
 		MHTProcess.Run(
 			logger,
 			executable,

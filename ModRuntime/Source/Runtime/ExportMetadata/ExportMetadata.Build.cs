@@ -89,14 +89,11 @@ public class ExportMetadata : ModuleRules
 			target.PreBuildSteps.Add(command);
 		}
 		string configured = Environment.GetEnvironmentVariable("UMF_MBT_EXECUTABLE");
+		string suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+		string unified = Path.Combine(tools, "build", "ModTool", "ModTool" + suffix);
+		string legacy = Path.Combine(tools, "build", "ModBuildTool", "ModBuildTool" + suffix);
 		string mbt = Path.GetFullPath(
-			configured
-				?? Path.Combine(
-					tools,
-					"build",
-					"ModBuildTool",
-					OperatingSystem.IsWindows() ? "ModBuildTool.exe" : "ModBuildTool"
-				),
+			configured ?? (File.Exists(unified) || !File.Exists(legacy) ? unified : legacy),
 			root
 		);
 		string contexts = Path.Combine(
@@ -110,7 +107,14 @@ public class ExportMetadata : ModuleRules
 			"watch.json"
 		);
 		string Quote(string path) => OperatingSystem.IsWindows() ? QuoteCommandPath(path) : QuotePosixPath(path);
-		target.PreBuildSteps.Add($"{Quote(mbt)} refresh-ue-watches --contexts {Quote(contexts)}");
+		string buildCommand =
+			Quote(mbt)
+			+ (
+				Path.GetFileNameWithoutExtension(mbt).Equals("ModTool", StringComparison.OrdinalIgnoreCase)
+					? " build"
+					: ""
+			);
+		target.PreBuildSteps.Add($"{buildCommand} refresh-ue-watches --contexts {Quote(contexts)}");
 		string receipt = TargetReceipt
 			.GetDefaultPath(project.Directory, target.Name, target.Platform, target.Configuration, target.Architectures)
 			.FullName;
@@ -122,7 +126,7 @@ public class ExportMetadata : ModuleRules
 		)
 		{
 			target.PostBuildSteps.Add(
-				$"{Quote(mbt)} finalize-ue-target --contexts {Quote(contexts)} --ue-target-receipt {Quote(receipt)}"
+				$"{buildCommand} finalize-ue-target --contexts {Quote(contexts)} --ue-target-receipt {Quote(receipt)}"
 			);
 		}
 		if (target.Platform.IsInGroup(UnrealPlatformGroup.Apple))

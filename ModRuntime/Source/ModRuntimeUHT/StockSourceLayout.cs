@@ -20,9 +20,7 @@ internal sealed class StockSourceLayout
 
 	private readonly SourceRoot[] roots;
 	private readonly List<Registration> registrations = new();
-	private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
-		? StringComparison.OrdinalIgnoreCase
-		: StringComparison.Ordinal;
+	private static readonly StringComparison PathComparison = ToolPlatform.PathComparison;
 
 	internal StockSourceLayout(
 		string projectRoot,

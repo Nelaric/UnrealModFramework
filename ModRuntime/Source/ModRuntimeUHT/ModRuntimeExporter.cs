@@ -225,10 +225,10 @@ internal static class ModRuntimeExporter
 		{
 			fields["purpose"] = "SdkContract";
 		}
-		string sourceTool =
-			Environment.GetEnvironmentVariable("UMF_MOD_SOURCE_TOOL_EXECUTABLE")
-			?? LocalExecutable(pluginRoot, "ModSourceTool");
-		fields["sourceTool"] = Resolve(projectRoot, sourceTool);
+		if (Environment.GetEnvironmentVariable("UMF_MOD_SOURCE_TOOL_EXECUTABLE") is string sourceTool)
+		{
+			fields["sourceTool"] = Resolve(projectRoot, sourceTool);
+		}
 		WriteFileIfChanged(request, JsonSerializer.SerializeToUtf8Bytes(fields));
 		AddDependency(factory, request);
 		AddDependency(factory, buildInput);
@@ -248,7 +248,7 @@ internal static class ModRuntimeExporter
 			targetName,
 			output
 		);
-		MHTProcess.Run(factory.Session.Logger, executable, new[] { "generate", request }, projectRoot, timeout);
+		MHTProcess.Run(factory.Session.Logger, executable, ToolPlatform.Arguments(executable, "header", "generate", request), projectRoot, timeout);
 		string generatedManifest = Path.Combine(
 			output,
 			Path.GetFileNameWithoutExtension(project) + ".generated-artifacts.json"
@@ -258,11 +258,13 @@ internal static class ModRuntimeExporter
 			RegisterGeneratedDependencies(factory, generatedManifest, context);
 			if (stock)
 			{
+				string buildTool = NativeCompileActions.FindTool(projectRoot);
 				MHTProcess.Run(
 					factory.Session.Logger,
-					NativeCompileActions.FindTool(projectRoot),
-					new[]
-					{
+					buildTool,
+					ToolPlatform.Arguments(
+						buildTool,
+						"build",
 						"stage-ue-host-sources",
 						"--project",
 						project,
@@ -271,8 +273,8 @@ internal static class ModRuntimeExporter
 						"--platform",
 						platform,
 						"--configuration",
-						configuration,
-					},
+						configuration
+					),
 					projectRoot,
 					timeout,
 					"ModRuntime source copies"
@@ -469,16 +471,17 @@ internal static class ModRuntimeExporter
 				? path
 				: throw new UhtException($"ModRuntime MHT: executable not found: \"{path}\"");
 		}
-		string suffix = OperatingSystem.IsWindows() ? ".exe" : "";
 		string packaged = Path.Combine(pluginRoot, "Binaries", "ThirdParty", "ModHeaderTool");
 		IEnumerable<string> PackagedTools(string platform) =>
 			new[]
 			{
-				Path.Combine(packaged, platform, "MHT" + suffix),
-				Path.Combine(packaged, platform, "ModHeaderTool" + suffix),
+				Path.Combine(packaged, platform, ToolPlatform.ExecutableName("MHT")),
+				Path.Combine(packaged, platform, ToolPlatform.ExecutableName("ModHeaderTool")),
 			};
-		string host = UBTPreparation.HostPlatform;
-		var candidates = PackagedTools(host).Append(LocalExecutable(pluginRoot, "ModHeaderTool"));
+		string host = ToolPlatform.HostPlatform;
+		var candidates = PackagedTools(host)
+			.Prepend(LocalExecutable(pluginRoot, "ModTool"))
+			.Append(LocalExecutable(pluginRoot, "ModHeaderTool"));
 		if (host == "LinuxArm64")
 		{
 			// Older single-architecture packages used the same directory for both Linux hosts.
@@ -499,13 +502,13 @@ internal static class ModRuntimeExporter
 	private static string Resolve(string root, string path) => Path.GetFullPath(path, root);
 
 	internal static string LocalExecutable(string pluginRoot, string tool) =>
-		Path.Combine(pluginRoot, "Tools", "build", tool, OperatingSystem.IsWindows() ? tool + ".exe" : tool);
+		ToolPlatform.LocalExecutable(pluginRoot, tool);
 
 	private static bool SamePath(string left, string right) =>
 		string.Equals(
 			left,
 			right,
-			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+			ToolPlatform.PathComparison
 		);
 
 	private static string? OptionalText(JsonElement value, string name) =>
