@@ -311,21 +311,25 @@ private:
 		{
 			return Fail(Result, ELoadError::NotSelected, TEXT("The host did not select this archive."));
 		}
-		const auto* Grants = Policy.Grants.Find(Package.ModId);
-		TArray<FName> RequiredGrants = Package.Extensions.RequiredGrants.Array();
-		for (const FServiceOffer& Offer : Package.Extensions.Provides)
+		const bool bUsePublishedCapabilities = Policy.Grants.IsEmpty();
+		if (!bUsePublishedCapabilities)
 		{
-			if (!Offer.Permission.IsNone())
+			const auto* Grants = Policy.Grants.Find(Package.ModId);
+			TArray<FName> RequiredGrants = Package.Extensions.RequiredGrants.Array();
+			for (const FServiceOffer& Offer : Package.Extensions.Provides)
 			{
-				RequiredGrants.AddUnique(Offer.Permission);
+				if (!Offer.Permission.IsNone())
+				{
+					RequiredGrants.AddUnique(Offer.Permission);
+				}
 			}
-		}
-		RequiredGrants.Sort(FNameLexicalLess());
-		for (const FName Grant : RequiredGrants)
-		{
-			if (!Grants || !Grants->Contains(Grant))
+			RequiredGrants.Sort(FNameLexicalLess());
+			for (const FName Grant : RequiredGrants)
 			{
-				return Fail(Result, ELoadError::Untrusted, TEXT("Missing host grant: ") + Grant.ToString());
+				if (!Grants || !Grants->Contains(Grant))
+				{
+					return Fail(Result, ELoadError::Untrusted, TEXT("Missing host grant: ") + Grant.ToString());
+				}
 			}
 		}
 		if (!Package.Extensions.Contracts.IsEmpty() || !Package.Extensions.Provides.IsEmpty())
@@ -338,6 +342,7 @@ private:
 			}
 		}
 		Package.GrantedCapabilities = Policy.Grants.FindRef(Package.ModId);
+		Package.bUsePublishedCapabilities = bUsePublishedCapabilities;
 		Package.bRequiredByHost = Policy.Selection.Required.Contains(Package.ModId);
 		const auto* Release = Policy.GameplayReleases.Find(Package.ArchiveSha256);
 		Package.GameplayRelease = Release ? *Release : FGameplayRelease{Package.ArchiveSha256, Package.ArchiveSha256};
@@ -779,15 +784,6 @@ private:
 			if (Setting.Split(TEXT("="), &ModId, &Digest))
 			{
 				Policy.Selection.Archives.Add(ModId.ToLower(), Digest.ToLower());
-			}
-		}
-		GConfig->GetArray(ConfigSection, TEXT("ExtensionGrants"), Settings, GGameIni);
-		for (const FString& Setting : Settings)
-		{
-			FString ModId, Grant;
-			if (Setting.Split(TEXT("="), &ModId, &Grant) && !ModId.IsEmpty() && !Grant.IsEmpty())
-			{
-				Policy.Grants.FindOrAdd(ModId.ToLower()).Add(FName(Grant));
 			}
 		}
 		GConfig->GetArray(ConfigSection, TEXT("GameplayReleases"), Settings, GGameIni);

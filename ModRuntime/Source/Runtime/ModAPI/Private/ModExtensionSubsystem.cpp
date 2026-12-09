@@ -141,13 +141,13 @@ void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
 	}
 }
 
-bool UModExtensionSubsystem::GetCallerGrants(const UModInstance& Owner, TSet<FName>& Grants) const
+bool UModExtensionSubsystem::GetCallerGrants(const UModInstance& Owner, TOptional<TSet<FName>>& Grants) const
 {
 	if (!State || (State->Phase != EState::Preparing && State->Phase != EState::Ready) || !State->Owns(Owner))
 	{
 		return false;
 	}
-	Grants = State->Policy.Grants.FindRef(Owner.GetModId());
+	Grants = State->GetGrantRestriction(Owner.GetModId());
 	return true;
 }
 
@@ -377,8 +377,7 @@ TModResult<FSubscription> UModExtensionSubsystem::RegisterOwned(UObject& Owner, 
 		const FObjectKey OwnerKey(&Owner);
 		if (!State->Callers.Contains(OwnerKey))
 		{
-			auto Caller =
-			    State->APIRegistry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Handler.ModId));
+			auto Caller = State->CreateAPICaller(Handler.ModId);
 			if (!Caller.IsSuccess())
 			{
 				return Fail(Caller.GetError());
@@ -598,7 +597,7 @@ TModResult<Mod::API::FObjectBinding> UModExtensionSubsystem::Bind(UModInstance& 
 	const FObjectKey Key(&Consumer);
 	if (!State->Callers.Contains(Key))
 	{
-		auto Caller = State->APIRegistry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Package.ModId));
+		auto Caller = State->CreateAPICaller(Package.ModId);
 		if (!Caller.IsSuccess())
 		{
 			return FResult::Failure(Caller.GetError());

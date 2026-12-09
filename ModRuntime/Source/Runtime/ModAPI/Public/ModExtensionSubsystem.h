@@ -103,6 +103,7 @@ struct FNativePlayerRule
 /// Rules supplied by the game before preparing a World.
 struct FWorldPolicy
 {
+	/// Overrides admission grants for named Mods at first World preparation.
 	TMap<FString, TSet<FName>> Grants;
 	/// Explicit names and grants for native object lookup and construction.
 	TMap<FName, FNativeObjectRule> NativeObjects;
@@ -336,7 +337,7 @@ private:
 	void OnLevelRemoved(ULevel* Level, UWorld* World);
 	TModResult<Mod::Extension::FSubscription> RegisterOwned(UObject& Owner, FName Id, const FString& Signature,
 	                                                        Mod::Extension::FHandler Handler);
-	bool GetCallerGrants(const UModInstance& Owner, TSet<FName>& Grants) const;
+	bool GetCallerGrants(const UModInstance& Owner, TOptional<TSet<FName>>& Grants) const;
 	TSharedPtr<FModExtensionWorld> State;
 	FDelegateHandle TearDownHandle;
 	FDelegateHandle TickHandle;

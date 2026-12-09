@@ -25,7 +25,7 @@ SDK 在 `Source/GameExport/Public` 下的独立头文件中定义各个 UE 行�
 
 SDK 生成的覆写会随回调注册提交已发布的 Hook 或 Event ID 和签名。
 
-宿主在准备 World 时，只激活同一 Mod 内每条继承链末端的具体类。子蓝图会继承父类的覆写。同一 Mod 内各个具体末端类分别拥有自己的实例。在同步回调内，行为实例的成员 API 使用当前回调的源对象。`Hook_On*` 覆写须调用一次 **Next Mod Hook**，宿主会校验 Wrap 授权。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
+宿主在准备 World 时，只激活同一 Mod 内每条继承链末端的具体类。子蓝图会继承父类的覆写。同一 Mod 内各个具体末端类分别拥有自己的实例。在同步回调内，行为实例的成员 API 使用当前回调的源对象。`Hook_On*` 覆写须调用一次 **Next Mod Hook**。宿主会校验 Hook 是否支持 Wrap，并应用针对当前 Mod 的权限限制。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
 
 在 C++ 覆写中，调用语法和普通成员函数一样。
 
@@ -52,7 +52,7 @@ void Hook_PostInit() override
 | `provides` | 版本 2 声明提供的服务 `id`、`typeId` 和 `version`。可指定 `permission` 或作为提供者的 `patch`。 |
 | `content` | 游戏定义的 `slot`、逻辑 `id` 和 `action`（`provide`、`replace` 或 `disable`）。提供或替换时，`asset` 须为 Mod 内的软对象路径。可选的 `priority` 参与内容槽决议。 |
 | `patches` | Patch `id`、获准的 `anchor` 及一个效果。生成 Actor 使用 `actorClass`。版本 2 还支持 `componentClass` 挂接组件，以及 `dataId` 和 `dataAsset` 注册 Cooked 数据。`conflictKey` 和 `required` 指定冲突及失败策略，`after` 指定同锚点的顺序。版本 2 可用 `requiresServices` 要求已声明服务，或为可选 Patch 的首个锚点设置大于 0 且不超过 3600 的 `waitSeconds`。 |
-| `incompatible`、`requiredGrants` | 版本 2 分别列出冲突的 `modId` 条目和必需的权限 `id` 条目。 |
+| `incompatible`、`requiredGrants` | 版本 2 分别列出冲突的 `modId` 条目和游戏授权策略下的必需权限 `id` 条目。 |
 
 在 **On Mod Register** 中，使用 **Register Mod Extension** 和 SDK 的回调类型绑定获授权的 Hook 或 Event 处理器。使用返回的凭证退订。观察者读取载荷，修改器返回匹配的值，取消处理器在获准时提供合法结果。World 对象投影只读，回调返回时失效。使用生成的投影节点读取它。
 

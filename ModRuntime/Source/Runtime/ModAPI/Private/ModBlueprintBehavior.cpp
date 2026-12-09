@@ -147,7 +147,7 @@ Mod::API::FCaller* FindOrCreateCaller(FModExtensionWorld& World, UObject& Owner)
 		return Caller;
 	}
 	const FString& ModId = World.Mods[World.Instances.FindChecked(Key)].Package->ModId;
-	auto Result = World.APIRegistry->CreateCaller(World.APIScope, World.Policy.Grants.FindRef(ModId));
+	auto Result = World.CreateAPICaller(ModId);
 	return Result.IsSuccess() ? &World.Callers.Add(Key, MoveTemp(Result.GetValue())) : nullptr;
 }
 } // namespace
@@ -317,8 +317,7 @@ bool UModExtensionSubsystem::FindBlueprintBehaviorObject(UObject& Owner, FName A
 		}
 		const FString Expected = *Signature;
 		const FString& ModId = World->Mods[World->Instances.FindChecked(Key.Key)].Package->ModId;
-		auto Bound =
-		    World->APIHostOwner->OpenLocalPlayer(Player, TypeId, *Expected, World->Policy.Grants.FindRef(ModId));
+		auto Bound = World->OpenLocalPlayer(Player, TypeId, *Expected, ModId);
 		if (!Bound.IsSuccess())
 		{
 			return false;

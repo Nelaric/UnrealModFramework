@@ -102,7 +102,7 @@ struct FLoadPolicy
 	TOptional<bool> bEnforcePackageAllowlist;
 	/// Selection for this load and its directory watcher.
 	FPackageSelection Selection;
-	/// Capabilities granted at process admission.
+	/// Per-Mod grant limits. An empty map allows published capabilities.
 	TMap<FString, TSet<FName>> Grants;
 	/// Host-published gameplay release identities keyed by archive SHA-256.
 	TMap<FString, FGameplayRelease> GameplayReleases;
@@ -139,6 +139,8 @@ struct FMountedPackage
 
 	/// Opaque content prepared by the loader for FNativeLibrary.
 	TSharedPtr<const FNativeCode, ESPMode::ThreadSafe> NativeCode;
+	/// Whether the admission policy permits published capabilities by default.
+	bool bUsePublishedCapabilities = false;
 };
 
 /** @brief Resolves a package set in dependency order.

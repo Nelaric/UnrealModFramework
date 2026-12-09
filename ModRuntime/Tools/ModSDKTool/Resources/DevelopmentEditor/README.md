@@ -25,7 +25,7 @@ The SDK defines each UE behavior class in its own header under `Source/GameExpor
 
 SDK-generated overrides supply the published Hook or Event ID and signature when registering the callback.
 
-During World preparation, the host activates only the concrete leaves of each inheritance chain within the Mod. A child Blueprint inherits the parent's overrides. Separate concrete leaf classes in the same Mod each get an instance. Member APIs on the active behavior use the source of that synchronous callback. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks the Wrap grant. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
+During World preparation, the host activates only the concrete leaves of each inheritance chain within the Mod. A child Blueprint inherits the parent's overrides. Separate concrete leaf classes in the same Mod each get an instance. Member APIs on the active behavior use the source of that synchronous callback. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks that the Hook supports Wrap and applies any per-Mod grant restriction. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
 
 In a C++ override the same call uses the ordinary member syntax.
 
@@ -52,7 +52,7 @@ Store declarations for manual **Register Mod Extension** subscriptions, dependen
 | `provides` | In version 2, the offered service `id`, `typeId` and `version`. An offer can specify `permission` or a backing `patch`. |
 | `content` | Game `slot`, logical `id` and `action` (`provide`, `replace` or `disable`). Set `asset` to a Mod soft object path for provide or replace. An optional `priority` participates in the slot's rules. |
 | `patches` | Patch `id`, authorized `anchor` and one effect. Use `actorClass` for spawning. Version 2 also supports `componentClass` for an attachment or `dataId` and `dataAsset` for a cooked data registration. Use `conflictKey` and `required` for the conflict and failure policy, and `after` for ordering on the same anchor. Version 2 can require declared services with `requiresServices` or set `waitSeconds` above zero and at most 3600 for an optional Patch's first anchor. |
-| `incompatible`, `requiredGrants` | In version 2, list conflicting `modId` entries and required permission `id` entries respectively. |
+| `incompatible`, `requiredGrants` | In version 2, list conflicting `modId` entries and permission `id` entries required under a game's grant policy. |
 
 During **On Mod Register**, bind authorized Hook or Event handlers using **Register Mod Extension** and the SDK's callback type. Use the returned token to unsubscribe. An observer reads the payload. A modifier returns the matching value and a cancellation handler supplies a valid result when cancellation is granted. A projected World object is read-only and expires when the callback returns. Use the generated projection node to read it.
 
