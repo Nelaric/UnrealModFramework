@@ -99,7 +99,66 @@ Design ownership, calling and callback threads, scope and shutdown explicitly. P
 
 Place consumer operations in the first `public:` section after the class opening and reflection macro. Put any framework integration and Unreal lifecycle methods in the next `public:` section without an intervening access specifier. Keep implementation details private or protected. Framework integration conventions do not grant authorization.
 
-Put Doxygen `@file` immediately after the copyright notice in public headers. Document consumer methods, Blueprint entry points, types, values and declarations used by consumers or derived types in English, on the declaration. Describe meaningful ownership, thread, lifetime, parameters, results, failure and cancellation. Use `///<` trailing comments up to 25 characters and align them within an enum. Use a leading `///` line up to 75 characters or a tagged `/** ... */` block with content lines up to 75 characters. Start each block paragraph with an `@` tag. If an enum value requires a longer comment, use leading comments for the whole enum.
+Document public declarations using the coverage and Doxygen rules below. [Comments and documentation](#comments-and-documentation)
+
+### Comments and documentation
+
+Write project-authored source comments and docstrings in English. Explain the design intent and constraints a reader needs to call or change the code safely. Keep each shared contract in its owning documentation or declaration and link to it from other places that depend on it.
+
+| Level | Location | What to document |
+| --- | --- | --- |
+| L0 | Project architecture | Maintain the project-wide architecture, component dependencies, lifecycle and trust boundaries. For significant decisions, record the context, alternatives, rationale and consequences in the design guide or an architecture decision record (ADR). Link to the decision from affected modules. [Framework design](Design.md) |
+| L1 | Subsystem or module `README.md` | Maintain a README alongside each major subsystem, module, shared library or standalone tool. Describe its responsibilities and scope boundaries, entry points, dependencies and supported targets. Record any lifecycle, threading rules or invariants that consumers rely on. |
+| L2 | File header | Put Doxygen `@file` immediately after the copyright notice in public headers. Add a brief purpose and any file-wide constraints when they help readers understand the file's role. Prefer a short header for core implementation files with non-obvious roles or dependencies. Use Git for authorship and change history. |
+| L3 | Type or interface declaration | Document public and cross-module types, interfaces, data structures and exposed values. Document internal types with non-obvious contracts. State the ownership, lifetime and invalidation, thread safety and required threads, reentrancy, invariants and compatibility that apply. |
+| L4 | Function or method declaration | Document consumer and Blueprint entry points, SDK and cross-module calls, declarations relied on by consumers or derived types, and internal functions with non-obvious contracts. Record meaningful inputs, results, preconditions, postconditions, failures, side effects and cancellation. For self-explanatory internal helpers, names and types can carry the contract. |
+| L5 | Local implementation | Put a comment next to the code it explains when a design choice, limit, ordering rule or workaround needs context. Use a semantic tag when it helps readers find the constraint. |
+
+#### C++ API comments
+
+Put declaration comments before the declaration, except for short `///<` comments on values or fields. Use `///` for a single-line declaration comment and a tagged `/** ... */` block for a multiline declaration comment. Keep `///` and block content lines to at most 75 characters and start each block paragraph with an `@` tag. Limit `///<` content to 25 characters and align those comments within an enum. If any enum value needs a longer comment, use leading comments for all values in that enum.
+
+Use standard Doxygen tags to express the applicable contract. Describe parameters and results with `@param` and `@return`, and use `@pre`, `@post`, `@note`, `@warning` or `@see` when they convey additional requirements. Use `@par` for a named section such as threading. Include a replacement or migration path with `@deprecated`. [Directory watcher declaration](../ModRuntime/Source/Runtime/Core/HAL/Public/ModDirectoryWatcher.h)
+
+~~~cpp
+/** @brief Starts a watch, replacing any previous registration.
+ * @param Directory Absolute path of an existing directory.
+ * @return Whether the native watch started.
+ *
+ * @par Threading
+ * Start, read, and stop the watch from the same thread.
+ */
+bool Start(const FString& Directory);
+~~~
+
+#### Contracts at framework boundaries
+
+| Boundary | Contract to record |
+| --- | --- |
+| Mod loading and World lifecycle | Admission, registration, readiness, shutdown and unload order. When callbacks, handles and scopes become valid and when they expire. |
+| Native SDK and released C ABI | ABI versions, compatibility rules, required layouts and calling conventions. Which side allocates, owns and releases memory or handles. |
+| Hooks, Events and Blueprint APIs | Calling and callback threads, dispatch order, reentrancy, cancellation and continuation requirements where applicable. |
+| Package formats, protocols and configuration | Schema or protocol versions and compatibility. Configuration defaults, precedence and migration. Timeouts and retry semantics for cross-process protocols. |
+| ModxxxTool command-line interfaces | Accepted arguments, exit codes, standard output, standard error and any format consumed by another tool. |
+| External inputs and permissions | Trust boundaries, validation requirements, required grants and rejection behavior. |
+
+When a failure can occur after work begins, state which effects may already have committed, what is rolled back, and whether retry is safe. Keep SDK and package contract changes in sync with their design and consumer documentation.
+
+#### Implementation comment tags
+
+Use `TAG:` in an ordinary implementation comment when a tag helps locate the concern, for example `// LOCKING:` in C++ or `# LOCKING:` in Python.
+
+| Tags | Meaning |
+| --- | --- |
+| `NOTE`, `RATIONALE`, `SEE` | Important context, reasons for a decision and references to related code or documentation. |
+| `INVARIANT`, `LOCKING`, `LIFETIME`, `OWNERSHIP` | Conditions that must hold, lock scope or order, resource validity and ownership. |
+| `WARNING`, `SAFETY`, `SECURITY` | Risks when calling or changing code, safety assumptions and trust boundaries. |
+| `PERF`, `COMPAT`, `ABI` | Reasons for performance choices, compatibility requirements and binary interface constraints. |
+| `TODO`, `FIXME`, `WORKAROUND` | Deferred work, known defects and temporary accommodations for external issues. |
+
+Give `TODO` and `FIXME` an Issue number and a specific action. Use forms such as `TODO(#123):` and `FIXME(#123):`. For a `WORKAROUND`, record the trigger or affected version, the condition for removal and the upstream issue when available.
+
+Keep comments and linked documentation in sync when a contract changes. Let the complexity of the contract determine how much detail to write. In review, check whether the documented guarantees match the behavior and give callers enough information. Apply the existing public API and Doxygen checks to the relevant changes. When improving existing code, prioritize boundaries that other components or Mod authors rely on. [Local checks](#run-the-local-checks)
 
 ### Runtime performance and security
 
