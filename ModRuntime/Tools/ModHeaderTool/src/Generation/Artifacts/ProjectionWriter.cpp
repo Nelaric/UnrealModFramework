@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ProjectionWriter.h"
 
-#include "Common/Errors/ErrorCodes.h"
 #include "ModHeaderTool/src/Files/Path.h"
 #include "ModHeaderTool/src/Generation/APIParameter.h"
 #include "ModHeaderTool/src/Generation/Artifacts/CppSignature.h"
@@ -74,12 +73,8 @@ Json ProjectionWriter::APIJson(const GenerationModel& Model, const API& API)
 	const Json Signature{{"name", API.ExportName},
 	                     {"const", API.bConst},
 	                     {"parameters", Params},
-	                     {"returns", TypeJson(Model, API.Return)},
-	                     {"failureRule", "ReturnError"}};
-	Json Policy{{"scope", API.Scope},
-	            {"thread", "GameThread"},
-	            {"permissions", API.Permissions},
-	            {"failureRule", "ReturnError"}};
+	                     {"returns", TypeJson(Model, API.Return)}};
+	Json Policy{{"scope", API.Scope}, {"thread", "GameThread"}, {"permissions", API.Permissions}};
 	if (API.bFullViewMember)
 	{
 		Policy["fullViewMember"] = true;
@@ -144,12 +139,7 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	Json Exports = Json::array();
 	for (const auto& API : Model.APIs)
 	{
-		auto Export = APIJson(Model, API);
-		if (API.SourceErrorCodes)
-		{
-			Export["sourceErrorCodes"] = *API.SourceErrorCodes;
-		}
-		Exports.push_back(std::move(Export));
+		Exports.push_back(APIJson(Model, API));
 		Json Source{{"exportId", API.Id},
 		            {"module", API.Module},
 		            {"sourceSignature", API.SourceSignature},
@@ -171,12 +161,6 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	                           {"objectReturnPolicy", "ErrorIfNull"},
 	                           {"types", Types},
 	                           {"exports", Exports}};
-	if (Model.ErrorCodeEncodingVersion == Tools::ErrorCodes::StructuredErrorCodeVersion)
-	{
-		Projection.ErrorHeader = "SDK/Public/" + Model.Input.NativeNamespace + ".moderrors.h";
-		Projection.Contract["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
-		Projection.Contract["errorHeader"] = Projection.ErrorHeader;
-	}
 	if (!Model.LifecycleSource.empty())
 	{
 		int LifecycleVersion = 0;

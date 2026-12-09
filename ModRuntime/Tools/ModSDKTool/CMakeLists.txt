@@ -82,8 +82,6 @@ add_executable(ModSDKTool
     src/Generation/SDKPluginGenerator.h
     src/Generation/TypedMethodWriter.cpp
     src/Generation/TypedMethodWriter.h
-    src/Generation/WrapperErrors.cpp
-    src/Generation/WrapperErrors.h
     src/Manifest/ContractFields.cpp
     src/Manifest/ContractFields.h
     src/Manifest/ContractSchema.cpp

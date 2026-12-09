@@ -31,12 +31,8 @@ add_library(ModHeaderToolCore STATIC
     src/Analysis/Location.h
     src/Analysis/Source.cpp
     src/Analysis/Source.h
-    src/Analysis/SourceErrorAnalyzer.cpp
-    src/Analysis/SourceErrorAnalyzer.h
     src/Analysis/SourceReport.cpp
     src/Analysis/SourceReport.h
-    src/Analysis/SourceReportBinder.cpp
-    src/Analysis/SourceReportBinder.h
     src/Analysis/SourceToolInvocation.cpp
     src/Analysis/SourceToolInvocation.h
     src/Analysis/Traversal.cpp

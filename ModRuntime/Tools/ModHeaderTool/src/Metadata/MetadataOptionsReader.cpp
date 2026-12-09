@@ -108,8 +108,8 @@ MetadataOptions MetadataOptionsReader::LoadMetadataOptions(const Project& Projec
 			}
 		}
 	}
-	for (const char* Key : {"APIScopes", "APIThreads", "APIPermissions", "APIFailureRules", "EventSourceScopes",
-	                        "EventPublishRules", "HookStages", "HookOperations", "ExtensionAuthorities"})
+	for (const char* Key : {"APIScopes", "APIThreads", "APIPermissions", "EventSourceScopes", "EventPublishRules",
+	                        "HookStages", "HookOperations", "ExtensionAuthorities"})
 	{
 		if (!Result.Choices.contains(Key))
 		{

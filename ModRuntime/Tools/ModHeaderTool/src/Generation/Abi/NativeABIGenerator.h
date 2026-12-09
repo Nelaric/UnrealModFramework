@@ -16,6 +16,6 @@ public:
 	/// Emits a C-only client boundary, host endpoints, and connection metadata.
 	static nlohmann::json WriteNativeABI(const GenerationModel& Model, std::map<std::string, std::string>& Files,
 	                                     const std::string& ContractHash, const std::string& ProjectionHash,
-	                                     const nlohmann::json& Lifecycle, const std::string& ErrorHeader);
+	                                     const nlohmann::json& Lifecycle);
 };
 } // namespace Mod::HeaderTool

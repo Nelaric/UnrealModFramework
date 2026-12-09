@@ -29,7 +29,7 @@ TArray<FExportedAPI> ReadAPIs(const UBlueprint& Blueprint)
 			if (Entry)
 			{
 				APIs.Add({Entry->EntryGuid, Entry->PublicName, Entry->GetExportName(), Entry->ExportVersion,
-				          Entry->Scope, Entry->Thread, Entry->FailureRule, Entry->Permissions});
+				          Entry->Scope, Entry->Thread, Entry->Permissions});
 			}
 		}
 	}

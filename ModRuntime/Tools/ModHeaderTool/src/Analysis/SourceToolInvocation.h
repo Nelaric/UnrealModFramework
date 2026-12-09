@@ -14,10 +14,12 @@ namespace fs = std::filesystem;
 class SourceToolInvocation
 {
 public:
+	static void RewriteHooks(GenerationModel& Model, const fs::path& Database, const fs::path& ClangLibrary,
+	                         const fs::path& SourceTool);
+
+private:
 	static fs::path ResolveSourceTool(const fs::path& Configured);
 	static nlohmann::json SourceRequest(const GenerationModel& Model, const fs::path& Database,
 	                                    const fs::path& ClangLibrary);
-	static void RewriteHooks(GenerationModel& Model, const fs::path& Database, const fs::path& ClangLibrary,
-	                         const fs::path& SourceTool);
 };
 } // namespace Mod::HeaderTool

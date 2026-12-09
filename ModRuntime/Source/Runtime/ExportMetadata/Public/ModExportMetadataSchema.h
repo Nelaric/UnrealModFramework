@@ -23,8 +23,6 @@ inline constexpr const char* WorldScope = "World";
 inline constexpr const char* PlayerScope = "Player";
 /// Supported API thread policy.
 inline constexpr const char* DefaultAPIThread = "GameThread";
-/// Reports framework errors through the generated result.
-inline constexpr const char* DefaultAPIFailureRule = "ReturnError";
 /// Delivers events during the current game-thread dispatch.
 inline constexpr const char* DefaultEventPublishRule = "Immediate";
 /// Delivers events on the next tick of their world.
@@ -131,15 +129,13 @@ inline constexpr std::array<FFieldSpec, 3> CommonFields = {{
 /// Former names accepted by API and Hook declarations.
 inline constexpr FFieldSpec CompatibleNames{"CompatibleNames", EFieldType::FunctionNameList, nullptr, false};
 /// Fields belonging to API declarations.
-inline constexpr std::array<FFieldSpec, 7> APIFields = {{
+inline constexpr auto APIFields = std::to_array<FFieldSpec>({
     {"Scope", EFieldType::Choice, "APIScopes", false},
     {"Thread", EFieldType::Choice, "APIThreads", false, DefaultAPIThread},
-    {"FailureRule", EFieldType::Choice, "APIFailureRules", false, DefaultAPIFailureRule},
-    {"FailureReturn", EFieldType::NonEmptyText, nullptr, false},
     {"Permissions", EFieldType::ChoiceList, "APIPermissions", false},
     {"FullView", EFieldType::ClassNameList, nullptr, false},
     CompatibleNames,
-}};
+});
 /// Fields belonging to Hook declarations.
 inline constexpr std::array<FFieldSpec, 4> HookFields = {{
     CompatibleNames,

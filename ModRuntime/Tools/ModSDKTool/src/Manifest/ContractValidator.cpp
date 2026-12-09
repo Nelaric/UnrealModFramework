@@ -28,7 +28,7 @@ using Json = nlohmann::json;
 void ContractValidator::ValidateContract(SDKRequest& Request)
 {
 	const Json& Contract = Request.Contract;
-	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {3});
+	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {4});
 	if (Contract.value("status", "") != "Complete" || Contract.value("unresolvedTypeCount", -1) != 0 ||
 	    Contract.value(ContractFields::AdapterABIKey(Contract), "") != "ContextHandlesV1")
 	{
@@ -56,16 +56,6 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		{
 			throw std::runtime_error("Connection descriptor conflicts with the published SDK contract path.");
 		}
-	}
-	if (Contract.contains("errorCodeEncodingVersion") || Contract.contains("errorHeader"))
-	{
-		if (Contract.value("errorCodeEncodingVersion", 0) != 2 || !Contract.contains("errorHeader") ||
-		    !Contract.contains("connectionDescriptor"))
-		{
-			throw std::runtime_error(
-			    "Structured SDK error codes require the versioned error header and connection descriptor.");
-		}
-		PortableNames::PortablePath(JsonDocument::Text(Contract, "errorHeader"));
 	}
 	int LifecycleVersion = 0;
 	if (Contract.contains("modLifecycle"))
@@ -245,7 +235,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		PortableNames::Identifier(Name);
 		if (!APIIds.insert(Id).second || !Functions.insert(PortableNames::Fold(Name)).second ||
 		    (API.value("scope", "") != "Player" && API.value("scope", "") != "World") ||
-		    API.value("thread", "") != "GameThread" || API.value("failureRule", "") != "ReturnError")
+		    API.value("thread", "") != "GameThread")
 		{
 			throw std::runtime_error("Unsupported or duplicate SDK API: " + Id);
 		}
@@ -308,8 +298,8 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 			}
 			const std::string Parameter = JsonDocument::Text(API, "parameterName");
 			PortableNames::Identifier(Parameter);
-			if (Parameter == "Target" || Parameter == "Outcome" || Parameter == "ErrorCode" || Parameter == "Value" ||
-			    Parameter == "NativeValue" || Parameter == "Status")
+			if (Parameter == "Target" || Parameter == "Outcome" || Parameter == "Value" || Parameter == "NativeValue" ||
+			    Parameter == "Status")
 			{
 				throw std::runtime_error("Float parameter collides with an SDK adapter parameter.");
 			}
@@ -434,10 +424,9 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	const fs::path Path =
 	    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
 	const Json Connection = JsonDocument::ReadJson(Path);
-	JsonDocument::RequireFormat(Connection, "UMF.ClientABI", {3});
+	JsonDocument::RequireFormat(Connection, "UMF.ClientABI", {4});
 	if (Connection.value("status", "") != "Complete" || Connection.value("abiVersion", 0) != 1 ||
-	    Connection.value(ContractFields::AdapterABIKey(Connection), "") != "ContextHandlesV1" ||
-	    Connection.value("errorCodeEncodingVersion", 1) != Request.Contract.value("errorCodeEncodingVersion", 1))
+	    Connection.value(ContractFields::AdapterABIKey(Connection), "") != "ContextHandlesV1")
 	{
 		throw std::runtime_error("Native connection descriptor does not match the SDK contract.");
 	}

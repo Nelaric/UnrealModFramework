@@ -130,9 +130,8 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 		HostBridgeWriter::WriteHost(Model, Projection.ContractHash, Batch.Files);
 	}
 	WriteExtensions(Model, Batch.Files);
-	Batch.NativeABI =
-	    NativeABIGenerator::WriteNativeABI(Model, Batch.Files, Projection.ContractHash, Projection.ProjectionHash,
-	                                       Projection.Lifecycle, Projection.ErrorHeader);
+	Batch.NativeABI = NativeABIGenerator::WriteNativeABI(Model, Batch.Files, Projection.ContractHash,
+	                                                     Projection.ProjectionHash, Projection.Lifecycle);
 	const auto ContractPath = "Contract/" + Model.Input.ProjectName + ".sdkcontract.json";
 	if (Projection.Contract.contains("extensions") || !Projection.Lifecycle.is_null())
 	{
@@ -282,7 +281,6 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	}
 	Batch.Files["Contract/" + Model.Input.ProjectName + ".modcontract.json"] = Projection.Contract.dump(2) + '\n';
 	Batch.Files["Diagnostics/" + Model.Input.ProjectName + ".sources.json"] = Projection.Sources.dump(2) + '\n';
-	Batch.ErrorHeader = std::move(Projection.ErrorHeader);
 	Batch.ContractHash = std::move(Projection.ContractHash);
 	Batch.ProjectionHash = std::move(Projection.ProjectionHash);
 	return Batch;

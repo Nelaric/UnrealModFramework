@@ -3,17 +3,10 @@
  * @brief Source markers for Mod API, event, and hook declarations.
  *
  * @details The export tools read API and Event metadata and generate
- * Hook dispatch from the marked method. A source failure also reports
- * its error to the active generated native call.
+ * Hook dispatch from the marked method.
  * Use explicit Unreal reflection macros when reflection is required.
  */
 #pragma once
-
-#if defined(EXPORTMETADATA_API)
-#include "ModSourceFailure.h"
-
-#include <type_traits>
-#endif
 
 // Only generated source copies use this entry point. A metadata bootstrap executes their original bodies.
 #if defined(MOD_API_BOOTSTRAP) && MOD_API_BOOTSTRAP
@@ -44,28 +37,6 @@ decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
  * @param ... Metadata tokens reserved for the export generator.
  */
 #define MOD_EXPORT_EVENT(...)
-
-namespace Mod::ExportMetadata
-{
-/// Returns the native value and records the explicit business error.
-template <typename T> constexpr T SourceFailure(const char*, [[maybe_unused]] unsigned int Code, T Value) noexcept
-{
-#if defined(EXPORTMETADATA_API)
-	if (!std::is_constant_evaluated())
-	{
-		FSourceFailureScope::Record(Code);
-	}
-#endif
-	return Value;
-}
-} // namespace Mod::ExportMetadata
-
-/** @brief Marks a business failure with its native return value.
- * @param Name Stable, uppercase MOD_ERROR_* name published in the SDK.
- * @param Code Fixed numeric code in the Business domain.
- * @param Value Native failure value returned from the API.
- */
-#define MOD_SOURCE_FAILURE(Name, Code, Value) ::Mod::ExportMetadata::SourceFailure(#Name, Code, Value)
 
 namespace Mod::ExportMetadata::Private
 {

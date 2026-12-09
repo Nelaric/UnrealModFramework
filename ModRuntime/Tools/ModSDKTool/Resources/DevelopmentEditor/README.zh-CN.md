@@ -21,7 +21,7 @@ Windows SDK 打包 Windows 和 Linux 的 x64、ARM64 四个目标。macOS SDK �
 SDK 在 `Source/GameExport/Public` 下的独立头文件中定义各个 UE 行为类。`BP_ThirdPersonCharacter.h` 定义 `UBP_ThirdPersonCharacterModBehavior`，并包含其父类头文件 `ExampleCharacter.h`。继承这个 UE 反射父类的 C++ 模块声明 `GameExport` 和 `ModLoader` 依赖。以 `Hook_PostInit` 为例，调用走 `ExecuteHook_PostInit()`。蓝图覆写事件 **Hook_PostInit**，C++ 子类声明 `virtual void Hook_PostInit() override;`。默认的 `ExecuteHook_PostInit_Implementation()` 会调用这个虚函数。
 
 1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到工程内容中。
-2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中直接在 **Self** 上调用继承来的 **Switch Character Gender** 成员节点。图表需要处理调用失败时，可以使用节点的失败输出和错误码。蓝图变量属于当前 World 的 Mod 行为实例。
+2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中直接在 **Self** 上调用继承来的 **Switch Character Gender** 成员节点。使用节点的 **Failed** 执行分支处理调用失败，从 API 定义的输出读取业务结果。蓝图变量属于当前 World 的 Mod 行为实例。
 
 SDK 生成的覆写会随回调注册提交已发布的 Hook 或 Event ID 和签名。
 
@@ -36,7 +36,7 @@ void Hook_PostInit() override
 }
 ```
 
-在回调外，可以通过游戏授权的别名查找行为对象，获取带类型的 World 提供者或服务，或使用导出 API 返回的行为对象。例如，`UBP_ThirdPersonCharacterModBehavior::FindBP_ThirdPersonCharacter(Mod, Alias)` 返回带类型的指针，查找失败时返回空指针。需要保留引用时，放入 UE 跟踪的字段。源对象、Mod 或 World 失效时绑定到期。在回调中返回的借用对象沿用回调的有效期。C++ 成员调用可传入可选的 `int64* OutError`。
+在回调外，可以通过游戏授权的别名查找行为对象，获取带类型的 World 提供者或服务，或使用导出 API 返回的行为对象。例如，`UBP_ThirdPersonCharacterModBehavior::FindBP_ThirdPersonCharacter(Mod, Alias)` 返回带类型的指针，查找失败时返回空指针。需要保留引用时，放入 UE 跟踪的字段。源对象、Mod 或 World 失效时绑定到期。在回调中返回的借用对象沿用回调的有效期。对有返回值的 API，C++ 成员返回 `TOptional<T>`，对无返回值的 API 则用 `bool` 报告调用成败。
 
 使用行为类的 `BindEvent_*()` 成员绑定委托，再把订阅令牌传给 `UnbindEvent()` 退订。绑定到对象的行为只接收该对象的事件。委托的接收者应是 Mod 实例、它的行为或它们拥有的对象。订阅某个游戏对象的事件需要该对象的 World 绑定。旧 SDK 图表使用的源对象节点和静态调用节点需替换为新的成员节点，再重新编译。
 
