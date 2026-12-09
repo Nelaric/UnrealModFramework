@@ -102,8 +102,7 @@ struct FLoadPolicy
 	TOptional<bool> bEnforcePackageAllowlist;
 	/// Selection for this load and its directory watcher.
 	FPackageSelection Selection;
-	/// A populated map limits each Mod to its exact grant set.
-	/// An empty map permits use of the host's published capabilities.
+	/// Per-Mod grant limits. An empty map allows published capabilities.
 	TMap<FString, TSet<FName>> Grants;
 	/// Host-published gameplay release identities keyed by archive SHA-256.
 	TMap<FString, FGameplayRelease> GameplayReleases;

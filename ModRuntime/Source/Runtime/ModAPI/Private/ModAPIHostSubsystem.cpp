@@ -125,8 +125,8 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::OpenWorldCaller(UWorld* World, FN
 }
 
 TModResult<FWorldCaller> UModAPIHostSubsystem::OpenWorldCallerWithPermissions(UWorld* World, FName TypeId,
-                                                                           const TCHAR* Signature,
-                                                                           TOptional<TSet<FName>> Permissions)
+                                                                              const TCHAR* Signature,
+                                                                              TOptional<TSet<FName>> Permissions)
 {
 	using FResult = TModResult<FWorldCaller>;
 	auto Scope = FindOrOpenWorldScope(World);
@@ -281,8 +281,9 @@ TModResult<FLocalPlayerCaller> UModAPIHostSubsystem::OpenLocalPlayer(ULocalPlaye
 	return OpenLocalPlayerWithPermissions(Player, TypeId, Signature, TOptional<TSet<FName>>(MoveTemp(Permissions)));
 }
 
-TModResult<FLocalPlayerCaller> UModAPIHostSubsystem::OpenLocalPlayerWithPermissions(
-    ULocalPlayer* Player, FName TypeId, const TCHAR* Signature, TOptional<TSet<FName>> Permissions)
+TModResult<FLocalPlayerCaller> UModAPIHostSubsystem::OpenLocalPlayerWithPermissions(ULocalPlayer* Player, FName TypeId,
+                                                                                    const TCHAR* Signature,
+                                                                                    TOptional<TSet<FName>> Permissions)
 {
 	if (!IsInGameThread())
 	{

@@ -43,8 +43,8 @@ TModResult<Mod::API::FCaller> FModExtensionWorld::CreateAPICaller(const FString&
 }
 
 TModResult<Mod::API::FLocalPlayerCaller> FModExtensionWorld::OpenLocalPlayer(ULocalPlayer* Player, FName TypeId,
-                                                                          const TCHAR* Signature,
-                                                                          const FString& ModId) const
+                                                                             const TCHAR* Signature,
+                                                                             const FString& ModId) const
 {
 	return APIHostOwner->OpenLocalPlayerWithPermissions(Player, TypeId, Signature, GetGrantRestriction(ModId));
 }
