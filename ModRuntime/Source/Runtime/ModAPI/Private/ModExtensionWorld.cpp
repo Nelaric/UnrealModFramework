@@ -157,6 +157,10 @@ bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Err
 		}
 		auto NewSession = MakeShared<FModExtensionSession>();
 		NewSession->Admission = Loader.PinPackageSession();
+		for (const auto& [ModId, Grants] : Policy.Grants)
+		{
+			NewSession->GrantRestrictions.Add(ModId).Emplace(Grants);
+		}
 		for (int32 Index : Sorted)
 		{
 			auto Lease = Loader.PinMountedPackage(Packages[Index].ModId);
@@ -165,14 +169,13 @@ bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Err
 				Error = TEXT("Package became unavailable: ") + Packages[Index].ModId;
 				return false;
 			}
-			auto& Grants = NewSession->GrantRestrictions.Add(Lease->ModId);
-			if (const auto* Override = Policy.Grants.Find(Lease->ModId))
+			if (!NewSession->GrantRestrictions.Contains(Lease->ModId))
 			{
-				Grants.Emplace(*Override);
-			}
-			else if (!Lease->bUsePublishedCapabilities)
-			{
-				Grants.Emplace(Lease->GrantedCapabilities);
+				auto& Grants = NewSession->GrantRestrictions.Add(Lease->ModId);
+				if (!Lease->bUsePublishedCapabilities)
+				{
+					Grants.Emplace(Lease->GrantedCapabilities);
+				}
 			}
 			NewSession->Packages.Add(MoveTemp(Lease));
 		}
