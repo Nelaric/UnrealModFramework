@@ -179,8 +179,7 @@ bool FFunctionalAPIBusinessResultTest::RunTest(const FString&)
 	}
 	UMF_UnitTests_Common_FHostAPIV1 Table{};
 	if (!TestEqual(TEXT("Query the matching ABI"),
-	               Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table),
-	               0u) ||
+	               Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table), 0u) ||
 	    !TestTrue(TEXT("Generated ApplyPositive slot"), Table.A_3e932ab7baa343f4 != nullptr))
 	{
 		return false;

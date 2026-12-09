@@ -47,8 +47,7 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 		if (!ExpectError(*this, TEXT("Register Blueprint Hook"), A, EErr::None) ||
 		    !ExpectError(*this, TEXT("Subscribe to Blueprint Event"), S, EErr::None))
 			return false;
-		TestEqual(TEXT("Invoke graph containing both export points"), Call(B.Table.A_63392848992e1a79, 8),
-		          0u);
+		TestEqual(TEXT("Invoke graph containing both export points"), Call(B.Table.A_63392848992e1a79, 8), 0u);
 		TestEqual(TEXT("Connected hook changed the graph result"), Out, 12);
 		TestEqual(TEXT("Hook ran once"), Pre, 1);
 		TestEqual(TEXT("Event received the Hook output"), Seen, 12);
@@ -86,8 +85,7 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV1)>(
 		    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV1")));
 		UMF_UnitTests_Common_FHostAPIV1 Table{};
-		if (!Query ||
-		    Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
+		if (!Query || Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
 			return false;
 		for (int32 V : {0, 42, -17})
 		{

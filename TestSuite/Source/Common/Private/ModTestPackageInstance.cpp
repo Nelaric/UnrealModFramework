@@ -61,8 +61,7 @@ void UModTestPackageInstance::InvokeBoundServices()
 	auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV1)>(
 	    ResolveHostAPI("Common", "UMF_UnitTests_Common_GetHostAPIV1"));
 	UMF_UnitTests_Common_FHostAPIV1 Table{};
-	if (!Query ||
-	    Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
+	if (!Query || Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
 		return;
 	uint64 C = 0, O = 0;
 	int32 V = 0;
