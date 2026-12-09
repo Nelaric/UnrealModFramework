@@ -2,7 +2,6 @@
 #include "SDKProject.h"
 
 #include "Common/Files/Executable.h"
-#include "Common/Files/ExportModules.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/ProjectDescriptor.h"
 #include "Common/Process/ProcessEnvironment.h"
@@ -89,7 +88,7 @@ fs::path LocateBuildTool(const fs::path& Project)
 			return fs::canonical(Path::FileSystemPath(Candidate));
 		}
 	}
-	const auto Plugin = Mod::Tools::ExportModules::FindProjectPlugin(Project, "ModRuntime");
+	const auto Plugin = Mod::Tools::ProjectDescriptor::FindPlugin(Project, "ModRuntime");
 	const auto BuildTool = Plugin.parent_path() / "Tools/build/ModBuildTool" / BuildToolName;
 	if (!fs::is_regular_file(Path::FileSystemPath(BuildTool)))
 	{

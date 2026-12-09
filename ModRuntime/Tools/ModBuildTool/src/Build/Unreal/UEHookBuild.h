@@ -30,10 +30,12 @@ class UEHookBuild
 public:
 	/// Builds one UBT target using the current MHT-generated Hook sources.
 	static void Run(const UEHookTarget& Target);
-	/// Builds a host whose modules and content declare no exports.
+	/// Reports whether the target's UBT graph includes ModRuntime.
+	static bool UsesModRuntime(const UEHookTarget& Target);
+	/// Builds a target without the ModRuntime host pipeline.
 	static void BuildWithoutExports(const UEHookTarget& Target);
 	/// Updates one Editor's native reflection in place after the Editor exits.
-	static void RefreshEditor(const UEHookTarget& Target, bool bHasNativeExports);
+	static void RefreshEditor(const UEHookTarget& Target);
 	/// Runs UHT and MHT without compiling or linking the host target.
 	static void GenerateContract(const UEHookTarget& Target, const fs::path& Root);
 	static fs::path MetadataInputs(const UEHookTarget& Target);

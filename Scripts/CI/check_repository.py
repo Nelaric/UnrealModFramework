@@ -61,7 +61,7 @@ def validate_configuration():
     checked = 0
     for relative in files:
         path = SOURCE / relative
-        if not path.is_file() or path.suffix.lower() not in {".json", ".uproject", ".uplugin", ".modexport"}:
+        if not path.is_file() or path.suffix.lower() not in {".json", ".uproject", ".uplugin"}:
             continue
         try:
             json.loads(path.read_text(encoding="utf-8-sig"))

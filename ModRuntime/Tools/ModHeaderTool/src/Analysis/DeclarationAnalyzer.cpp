@@ -90,35 +90,24 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			Model.Dependencies.insert(Rules);
 		}
 	}
-	if (Model.Input.Project.bHasConfig)
-	{
-		Model.Dependencies.insert(Model.Input.Project.ConfigFile);
-	}
 	const auto Options = MetadataOptionsReader::LoadMetadataOptions(
 	    Model.Input.Project,
 	    OptionsFile.empty() ? Model.Input.Project.Root / Mod::ExportMetadata::Schema::SnapshotPath : OptionsFile);
 	Model.Dependencies.insert(Options.File);
 	Model.Dependencies.insert(Options.Inputs.begin(), Options.Inputs.end());
-	Model.Dependencies.insert(Model.Input.Project.ConfigFile);
-	Model.Dependencies.insert(fs::path(Model.Input.Project.File).replace_extension(".modexport"));
-	Model.Dependencies.insert(Model.Input.Project.Selection.PluginDescriptors.begin(),
-	                          Model.Input.Project.Selection.PluginDescriptors.end());
 	Model.ConfigRoots = Options.ConfigRoots;
 	std::map<std::string, fs::path> SourcePaths;
 	Project Modules = Model.Input.Project;
-	if (!Model.Input.bAutoDiscoverModules)
+	for (const auto& Module : Model.Input.Modules)
 	{
-		Modules.Directories.clear();
-		for (const auto& Module : Model.Input.Modules)
-		{
-			Modules.Directories.push_back(Module.Root);
-		}
+		Modules.Directories.push_back(Module.Root);
 	}
 	Progress.Advance("Discover C++ source files for " + Model.Input.Target);
 	for (const auto& File : ProjectSources::CollectSourceFiles(Modules))
 	{
 		Model.Dependencies.insert(File);
-		if (!TypeResolution::OwnerModule(Model.Input, File))
+		const auto* Owner = TypeResolution::OwnerModule(Model.Input, File);
+		if (!Owner || !Owner->bCppExports)
 		{
 			continue;
 		}

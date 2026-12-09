@@ -165,7 +165,6 @@ const CommandLine::Command& CommandLine::FindCommand(const std::string& Name)
 	    {"record-editor-build",
 	     {"--engine", "--project", "--target", "--platform", "--configuration"},
 	     UECommands::EditorBuildWitness},
-	    {"guard-ue-host", {"--project"}, UECommands::GuardHost},
 	    {"stage-ue-host-sources",
 	     {"--project", "--target", "--platform", "--configuration"},
 	     UECommands::StageHostSources},

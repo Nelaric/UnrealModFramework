@@ -21,11 +21,10 @@ int32 UModExportBlueprintsCommandlet::Main(const FString& Params)
 		UE_LOG(LogTemp, Error, TEXT("Expected -Output=<Blueprint export snapshot>."));
 		return 1;
 	}
-	FString Scope, Options, Error;
-	FParse::Value(*Params, TEXT("ExportScope="), Scope);
+	FString Options, Error;
 	if ((FParse::Value(*Params, TEXT("OptionsOutput="), Options) &&
 	     !Mod::ExportCodeGenerator::FMetadataOptionsExporter::Export(Options, Error)) ||
-	    !Mod::ExportCodeGenerator::FBlueprintMetadataExporter::Export(Output, Scope, Error))
+	    !Mod::ExportCodeGenerator::FBlueprintMetadataExporter::Export(Output, Error))
 	{
 		UE_LOG(LogTemp, Error, TEXT("%s"), *Error);
 		return 1;
