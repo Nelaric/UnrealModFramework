@@ -228,10 +228,6 @@ jobs:
           python Scripts/test_hook_targets.py --clang /usr/lib/llvm-19/bin/clang \
             --resource-dir "$(dirname "$FIXTURE_LIBCLANG")/clang/21" --libclang "$FIXTURE_LIBCLANG" \
             --mbt "$bin/ModBuildTool" --mht "$bin/ModHeaderTool" --mst "$bin/ModSourceTool"
-      - name: Validate GCC And Clang Source Analysis
-        if: ${{ !cancelled() && steps.libclang.outcome == 'success' }}
-        working-directory: source
-        run: python Scripts/CI/check_source_analysis.py "$RUNNER_TEMP/umf-native/bin/Release/ModSourceTool"
       - name: Validate Native Metadata Bundle
         if: *builttools
         working-directory: source

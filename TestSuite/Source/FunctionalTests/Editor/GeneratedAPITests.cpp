@@ -9,7 +9,6 @@
 #include "ModTestActor.h"
 #include "ModTestRegistry.h"
 #include "UnitTests.modabi.h"
-#include "UnitTests.moderrors.h"
 #include "UnitTests.modviews.h"
 
 namespace Mod::Tests
@@ -153,11 +152,11 @@ bool FFunctionalAPIVoidReturnTest::RunTest(const FString&)
 	return TestEqual(TEXT("Void call committed its object state"), Fixture.Actor->GetValue(), 81);
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctionalAPIBusinessErrorTest,
-                                 "Nelaric.TestSuite.Host.FunctionalTests.Editor.API.APIBusinessError",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctionalAPIBusinessResultTest,
+                                 "Nelaric.TestSuite.Host.FunctionalTests.Editor.API.APIBusinessResult",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FFunctionalAPIBusinessErrorTest::RunTest(const FString&)
+bool FFunctionalAPIBusinessResultTest::RunTest(const FString&)
 {
 	FGeneratedActor Fixture;
 	if (!Fixture.Open(*this))
@@ -181,18 +180,18 @@ bool FFunctionalAPIBusinessErrorTest::RunTest(const FString&)
 	UMF_UnitTests_Common_FHostAPIV1 Table{};
 	if (!TestEqual(TEXT("Query the matching ABI"),
 	               Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table),
-	               MOD_ERROR_NONE) ||
+	               0u) ||
 	    !TestTrue(TEXT("Generated ApplyPositive slot"), Table.A_3e932ab7baa343f4 != nullptr))
 	{
 		return false;
 	}
 	int32 Output = 111;
-	TestEqual(TEXT("Business failure maps to the declared code"),
-	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, -4, &Output), MOD_ERROR_TEST_NONPOSITIVE);
-	TestEqual(TEXT("Failed output is cleared"), Output, 0);
-	TestEqual(TEXT("Failure does not commit a business change"), Fixture.Actor->GetValue(), 100);
+	TestEqual(TEXT("Invocation completes when the API rejects the input"),
+	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, -4, &Output), 0u);
+	TestEqual(TEXT("The API's business rejection result crosses the ABI"), Output, MIN_int32);
+	TestEqual(TEXT("Rejected input leaves the Actor value intact"), Fixture.Actor->GetValue(), 100);
 	TestEqual(TEXT("Positive input succeeds"),
-	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, 12, &Output), MOD_ERROR_NONE);
+	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, 12, &Output), 0u);
 	TestEqual(TEXT("Native output value"), Output, 112);
 	TestEqual(TEXT("Actual committed Actor state"), Fixture.Actor->GetValue(), 112);
 	auto Bound = Fixture.View();
@@ -202,8 +201,8 @@ bool FFunctionalAPIBusinessErrorTest::RunTest(const FString&)
 		return false;
 	}
 	Output = 111;
-	TestEqual(TEXT("A successful calculation may also return minus one"),
-	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, 1, &Output), MOD_ERROR_NONE);
+	TestEqual(TEXT("A successful calculation may return minus one"),
+	          Table.A_3e932ab7baa343f4(Caller.Native.Context, Caller.Object, 1, &Output), 0u);
 	TestEqual(TEXT("Successful signed output is preserved"), Output, -1);
 	return TestEqual(TEXT("Successful change was committed"), Fixture.Actor->GetValue(), -1);
 }

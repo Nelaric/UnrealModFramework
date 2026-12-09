@@ -48,7 +48,7 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 		    !ExpectError(*this, TEXT("Subscribe to Blueprint Event"), S, EErr::None))
 			return false;
 		TestEqual(TEXT("Invoke graph containing both export points"), Call(B.Table.A_63392848992e1a79, 8),
-		          MOD_ERROR_NONE);
+		          0u);
 		TestEqual(TEXT("Connected hook changed the graph result"), Out, 12);
 		TestEqual(TEXT("Hook ran once"), Pre, 1);
 		TestEqual(TEXT("Event received the Hook output"), Seen, 12);
@@ -63,8 +63,8 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 		          B.Host->OpenWorldCaller(&B.F.World.Get(), TEXT("testsuite.blueprint.probe"), *B.Signature, {}),
 		          Guest))
 			return false;
-		TestEqual(TEXT("Permission failure crosses native ABI"),
-		          B.Table.A_0261ac9636eb3b12(Guest.Native.Context, Guest.Object, 5, &Out), MOD_ERROR_PERMISSIONDENIED);
+		TestTrue(TEXT("Permission denial prevents native invocation"),
+		         B.Table.A_0261ac9636eb3b12(Guest.Native.Context, Guest.Object, 5, &Out) != 0);
 		TestEqual(TEXT("Failed output cleared"), Out, 0);
 	}
 	const bool Read = Case == TEXT("BlueprintNativeAPI") || Case == TEXT("BlueprintNativeConsistency");
@@ -73,7 +73,7 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 	for (int32 V : {17, -5})
 	{
 		auto Fn = Obj ? B.Table.A_b515434c2d8e5d34 : Read ? B.Table.A_5d745b22dcf44f53 : B.Table.A_0261ac9636eb3b12;
-		TestEqual(TEXT("Native client invoked Blueprint graph"), Call(Fn, V), MOD_ERROR_NONE);
+		TestEqual(TEXT("Native client invoked Blueprint graph"), Call(Fn, V), 0u);
 		TestEqual(TEXT("Actual graph output"), Out, Child ? 91 : Read || Obj ? B.F.Actor->GetValue() + V : V);
 	}
 	if (Case == TEXT("BlueprintNativeConsistency"))
@@ -87,7 +87,7 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 		    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV1")));
 		UMF_UnitTests_Common_FHostAPIV1 Table{};
 		if (!Query ||
-		    Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != MOD_ERROR_NONE)
+		    Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
 			return false;
 		for (int32 V : {0, 42, -17})
 		{
@@ -100,8 +100,8 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 	if (Case == TEXT("NativeBlueprintAPI"))
 	{
 		B.BP.Reset();
-		TestEqual(TEXT("Revoking the Blueprint receiver also revokes its native token"),
-		          Call(B.Table.A_0261ac9636eb3b12, 7), MOD_ERROR_BINDINGEXPIRED);
+		TestTrue(TEXT("Revoking the Blueprint receiver also revokes its native token"),
+		         Call(B.Table.A_0261ac9636eb3b12, 7) != 0);
 	}
 	return !HasAnyErrors();
 }

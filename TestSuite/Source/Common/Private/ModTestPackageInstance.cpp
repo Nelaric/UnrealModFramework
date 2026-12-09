@@ -9,7 +9,6 @@
 #include "Engine/World.h"
 #include "UnitTests.modviews.h"
 #include "UnitTests.modabi.h"
-#include "UnitTests.moderrors.h"
 #endif
 namespace
 {
@@ -63,13 +62,13 @@ void UModTestPackageInstance::InvokeBoundServices()
 	    ResolveHostAPI("Common", "UMF_UnitTests_Common_GetHostAPIV1"));
 	UMF_UnitTests_Common_FHostAPIV1 Table{};
 	if (!Query ||
-	    Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != MOD_ERROR_NONE)
+	    Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
 		return;
 	uint64 C = 0, O = 0;
 	int32 V = 0;
-	if (ServiceContext && Table.A_514f2238acf78973(ServiceContext, ServiceObject, 13, &V) == MOD_ERROR_NONE)
+	if (ServiceContext && Table.A_514f2238acf78973(ServiceContext, ServiceObject, 13, &V) == 0u)
 		Record(*this, FString::Printf(TEXT("service %d"), V));
-	if (AcquireWorldAPI(T::TypeId(), T::Signature, C, O) && Table.A_514f2238acf78973(C, O, 7, &V) == MOD_ERROR_NONE)
+	if (AcquireWorldAPI(T::TypeId(), T::Signature, C, O) && Table.A_514f2238acf78973(C, O, 7, &V) == 0u)
 		Record(*this, FString::Printf(TEXT("api %d"), V));
 #endif
 }

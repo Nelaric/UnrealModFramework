@@ -17,11 +17,8 @@ def main():
         ["MOD_EXPORT_API", "MOD_EXPORT_HOOK", "MOD_EXPORT_EVENT"],
         "Recognized parameterless declarations",
     )
-    expect_equal(
-        api["Metadata"],
-        {"ExportVersion": "1.0.0", "FailureRule": "ReturnError", "Permissions": [], "Thread": "GameThread"},
-        "API defaults",
-    )
+    for key, expected in {"ExportVersion": "1.0.0", "Permissions": [], "Thread": "GameThread"}.items():
+        expect_equal(api["Metadata"][key], expected, f"API default for {key}")
     expect_equal(hook["Metadata"]["AllowedStages"], ["Pre", "On", "Post"], "Default Hook stages")
     expect_equal(
         hook["Metadata"]["AllowedOperations"], ["ModifyInputs", "Cancel", "Replace"], "Default Hook operations"

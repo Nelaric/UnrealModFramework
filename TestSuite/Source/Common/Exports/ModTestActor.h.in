@@ -17,7 +17,7 @@ public:
 	MOD_EXPORT_API()
 	COMMON_API int32 GetValue() const;
 
-	MOD_EXPORT_API(Scope = World, Thread = GameThread, FailureRule = ReturnError, Permissions = (TestWrite),
+	MOD_EXPORT_API(Scope = World, Thread = GameThread, Permissions = (TestWrite),
 	               CompatibleNames = ("AddValue"))
 	int32 Increase(int32 Delta);
 
