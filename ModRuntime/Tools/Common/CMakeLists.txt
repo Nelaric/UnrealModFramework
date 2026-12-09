@@ -9,8 +9,6 @@ add_library(ModToolSupport STATIC
     Files/BuildLock.h
     Files/Executable.cpp
     Files/Executable.h
-    Files/ExportModules.cpp
-    Files/ExportModules.h
     Files/File.cpp
     Files/File.h
     Files/Path.cpp

@@ -114,11 +114,6 @@ public static class NativeBuildMetadata
 				using JsonDocument result = JsonDocument.Parse(output.ToArray());
 				return result.RootElement.Clone();
 			}
-			if (!Process("discover").GetProperty("hasExports").GetBoolean())
-			{
-				return false;
-			}
-
 			string targetsFile = Path.Combine(snapshot.FullName, "TargetInfo.json");
 			if (
 				!NativeBuildAnalysis.TryRun(
@@ -213,7 +208,6 @@ public static class NativeBuildMetadata
 		{
 			project,
 			"-run=ModExportBlueprints",
-			$"-ExportScope={Path.Combine(output, "ExportScope.json")}",
 			$"-Output={Path.Combine(output, "BlueprintExports.json")}",
 			$"-OptionsOutput={Path.Combine(output, "MetadataOptions.json")}",
 			"-unattended",

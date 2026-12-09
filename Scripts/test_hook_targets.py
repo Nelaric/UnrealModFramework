@@ -18,7 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from CI.native_cases import run_cases  # noqa: E402
 from ModRuntime.Tools.verify_macho_hooks import verify_target  # noqa: E402
-from test_metadata_bundle import ENGINE_COMMIT, SOURCE_COMMIT, digest, encoded, variant  # noqa: E402
+from test_metadata_bundle import (  # noqa: E402
+    ENGINE_COMMIT,
+    SOURCE_COMMIT,
+    digest,
+    encoded,
+    metadata_generator_version,
+    variant,
+)
 
 EXPORT_HEADERS = ROOT / "ModRuntime/Source/Runtime/ExportMetadata/Public"
 
@@ -59,60 +66,23 @@ def write_hook_options(root, project):
     )
 
 
-def verify_module_selection(root, mht, mbt):
+def verify_source_watch(root, mht, mbt):
     root.mkdir()
     project = write_json(root / "Game.uproject", {})
     options = write_hook_options(root, project)
-    plugin = root / "Plugins/Features/Combat"
-    plugin.mkdir(parents=True)
-    write_json(plugin / "Combat.uplugin", {})
-    audio = root / "Plugins/Audio"
-    audio.mkdir()
-    write_json(audio / "Audio.uplugin", {})
-    marked = {"CombatAPI", "AudioAPI", "GameEditor"}
-    for tree, name in (
-        (root / "Source", "Game"),
-        (root / "Source/Editor", "GameEditor"),
-        (plugin / "Source/Runtime", "CombatAPI"),
-        (plugin / "Source/Editor", "CombatEditor"),
-        (audio / "Source/Runtime", "AudioAPI"),
-        (audio / "Source/Editor", "AudioEditor"),
-    ):
-        directory = tree / name
-        directory.mkdir(parents=True)
-        (directory / f"{name}.Build.cs").touch()
-        source = "MOD_EXPORT_HOOK()\n" if name in marked else f"// {name}\n"
-        (directory / "Unit.cpp").write_text(source, encoding="utf-8")
-    descriptor = root / "Game.modexport"
+    module = root / "Source/Game"
+    module.mkdir(parents=True)
+    (module / "Game.Build.cs").touch()
+    (module / "Unit.cpp").write_text("MOD_EXPORT_HOOK()\n", encoding="utf-8")
 
-    def check(expected):
-        modules = json.loads(run([mht, "discover", project], capture_output=True).stdout)
-        assert [item["name"] for item in modules] == sorted(expected), modules
-        assert {item["name"] for item in modules if item["hasMarkers"]} == marked.intersection(expected)
-        report = json.loads(run([mht, "scan", project, options], capture_output=True).stdout)
-        assert sorted(Path(path).name for path in report["Directories"]) == sorted(expected), report
-        assert report["ScannedFileCount"] == len(expected)
-        assert {Path(entry["File"]).parent.name for entry in report["Exports"]} == marked.intersection(expected)
-        return report
-
-    check(["Game", "GameEditor"])
-    write_json(descriptor, {"Plugins": ["Combat"], "ExcludeModules": ["GameEditor", "combateditor"]})
-    check(["Game", "CombatAPI"])
-    build_rules = json.loads(run([mht, "discover-build-rules", project], capture_output=True).stdout)
-    assert {item["name"] for item in build_rules if item["hasMarkers"]} == {"CombatAPI", "GameEditor"}, build_rules
-    write_json(descriptor, {"Plugins": ["Plugins/Features/Combat/Combat.uplugin"], "ExcludeModules": ["Game"]})
-    check(["GameEditor", "CombatAPI", "CombatEditor"])
-    selection = {
-        "ExcludeModules": ["GameEditor", "AudioEditor"],
-        "Plugins": [{"Name": "combat", "ExcludeModules": ["combateditor", "Game", "AudioAPI"]}, "Audio"],
-    }
-    write_json(descriptor, selection)
-    report = check(["Game", "CombatAPI", "AudioAPI"])
+    report = json.loads(run([mht, "scan", project, options], capture_output=True).stdout)
+    assert report["ScannedFileCount"] == 1, report
+    assert [entry["Macro"] for entry in report["Exports"]] == ["MOD_EXPORT_HOOK"], report
     watches = write_json(
         root / "watches.json",
         {
             "status": "Complete",
-            "watchedDirectories": report["WatchedDirectories"],
+            "watchedDirectories": [watch for watch in report["WatchedDirectories"] if watch["kind"] == "Source"],
             "inputFiles": [],
         },
     )
@@ -120,46 +90,9 @@ def verify_module_selection(root, mht, mbt):
     stamp = root / ".mht-watch.stamp"
     run(refresh, capture_output=True)
     assert not stamp.exists()
-    selection["Plugins"][0]["ExcludeModules"].remove("combateditor")
-    write_json(descriptor, selection)
+    (module / "Extra.h").touch()
     run(refresh, capture_output=True)
     assert stamp.is_file()
-    check(["Game", "CombatAPI", "CombatEditor", "AudioAPI"])
-    write_json(
-        descriptor,
-        {
-            "Plugins": [
-                {"Name": "Combat", "ExcludeModules": ["CombatEditor", "AudioEditor"]},
-                {"Path": "Plugins/Audio/Audio.uplugin", "ExcludeModules": ["audioapi", "GameEditor", "CombatAPI"]},
-            ]
-        },
-    )
-    check(["Game", "GameEditor", "CombatAPI", "AudioEditor"])
-    write_json(
-        descriptor,
-        {
-            "Plugins": [
-                {"Path": "Plugins/Features/Combat/Combat.uplugin", "ExcludeModules": ["CombatAPI"]},
-                "Combat",
-                {"Name": "Combat", "ExcludeModules": ["CombatEditor"]},
-            ]
-        },
-    )
-    check(["Game", "GameEditor"])
-    write_json(descriptor, {"ExcludeModules": ["Game", "GameEditor"]})
-    check([])
-    write_json(descriptor, {"Plugins": ["MissingPlugin"]})
-    invalid = subprocess.run([mht, "discover", project], capture_output=True, text=True)
-    assert invalid.returncode and "MissingPlugin" in invalid.stderr
-    for entry in (
-        {"ExcludeModules": ["CombatEditor"]},
-        {"Name": "Combat", "Path": "Plugins/Features/Combat/Combat.uplugin"},
-        {"Name": "Combat", "ExcludeModules": "CombatEditor"},
-        {"Path": "Plugins/Features/Combat"},
-    ):
-        write_json(descriptor, {"Plugins": [entry]})
-        invalid = subprocess.run([mht, "discover", project], capture_output=True, text=True)
-        assert invalid.returncode and "Plugins[0]" in invalid.stderr, invalid.stderr
 
 
 def prepare_fake_ubt(root):
@@ -386,9 +319,6 @@ def write_build_bundle(project, platform, arch):
             ):
                 content = path.read_bytes().removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
                 sources["Project/" + path.relative_to(root).as_posix()] = digest(content)
-    scope = root / "Game.modexport"
-    if scope.is_file():
-        sources["Project/Game.modexport"] = digest(scope.read_bytes())
     bundle = root / "Metadata"
     bundle.mkdir()
     payloads = {
@@ -418,7 +348,7 @@ def write_build_bundle(project, platform, arch):
         {
             "format": "UMF.MetadataBundle",
             "schemaVersion": 1,
-            "generatorVersion": "ModBuildTool.Metadata/2",
+            "generatorVersion": metadata_generator_version(),
             "project": "Project/Game.uproject",
             "sourceCommit": SOURCE_COMMIT,
             "engine": {"major": 5, "minor": 6, "patch": 1, "upstreamCommit": ENGINE_COMMIT},
@@ -1087,7 +1017,7 @@ if __name__ == "__main__":
             return function(*arguments)
 
         cases = [
-            ("Module selection", verify_module_selection, root / "discovery", args.mht, args.mbt),
+            ("Source watch", verify_source_watch, root / "source-watch", args.mht, args.mbt),
             ("Empty host finalization", verify_empty_host_finalization, root / "empty", args.mbt),
             ("Direct host finalization", verify_direct_host_finalization, root / "host", args),
             ("Long project path", with_ubt, verify_long_project_path, root, args),

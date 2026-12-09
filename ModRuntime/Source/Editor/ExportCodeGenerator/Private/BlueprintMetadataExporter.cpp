@@ -220,8 +220,7 @@ bool WriteExtension(const FExportedExtension& Entry, UBlueprint& Blueprint, TSet
 }
 
 bool WriteType(const FAssetData& Data, IAssetRegistry& Registry, TSet<FGuid>& Ids, TSet<FName>& Seen,
-               TSet<FString>& Files, TArray<TSharedPtr<FJsonValue>>& Output, const TSet<FName>* ExportModules,
-               const TSet<FName>* SelectedPlugins)
+               TSet<FString>& Files, TArray<TSharedPtr<FJsonValue>>& Output)
 {
 	const FString Asset = Data.GetObjectPathString();
 	auto* Blueprint = Cast<UBlueprint>(Data.GetAsset());
@@ -235,15 +234,11 @@ bool WriteType(const FAssetData& Data, IAssetRegistry& Registry, TSet<FGuid>& Id
 	{
 		return true;
 	}
-	const FName Owner = Mod::ExportCodeGenerator::ResolveExportOwner(*Blueprint, Identity.Module, SelectedPlugins);
+	const FName Owner = Mod::ExportCodeGenerator::ResolveExportOwner(*Blueprint, Identity.Module);
 	if (Owner.IsNone())
 	{
 		UE_LOG(LogTemp, Error, TEXT("%s: Select a runtime module in the Blueprint export declarations."), *Asset);
 		return false;
-	}
-	if (ExportModules && !ExportModules->Contains(Owner))
-	{
-		return true;
 	}
 	if (Identity.TypeId.IsEmpty())
 	{
@@ -328,7 +323,7 @@ bool WriteType(const FAssetData& Data, IAssetRegistry& Registry, TSet<FGuid>& Id
 
 namespace Mod::ExportCodeGenerator
 {
-bool FBlueprintMetadataExporter::Export(const FString& Output, const FString& ScopePath, FString& OutError)
+bool FBlueprintMetadataExporter::Export(const FString& Output, FString& OutError)
 {
 	check(IsInGameThread());
 	FString Text;
@@ -337,39 +332,7 @@ bool FBlueprintMetadataExporter::Export(const FString& Output, const FString& Sc
 	TSet<FName> Seen;
 	TSet<FString> Files;
 	TArray<TSharedPtr<FJsonValue>> ExportedTypes;
-	TSet<FName> ExportModules, SelectedPlugins;
-	const bool bHasScope = !ScopePath.IsEmpty();
-	if (bHasScope)
-	{
-		TSharedPtr<FJsonObject> Scope;
-		const auto ReadNames = [&](const TCHAR* Field, TSet<FName>& Names)
-		{
-			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
-			if (!Scope->TryGetArrayField(Field, Values))
-			{
-				return false;
-			}
-			for (const auto& Value : *Values)
-			{
-				FString Name;
-				if (!Value || !Value->TryGetString(Name) || FName(*Name).IsNone())
-				{
-					return false;
-				}
-				Names.Add(FName(*Name));
-			}
-			return true;
-		};
-		if (!FFileHelper::LoadFileToString(Text, *ScopePath) ||
-		    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Scope) || !Scope ||
-		    !ReadNames(TEXT("modules"), ExportModules) || !ReadNames(TEXT("plugins"), SelectedPlugins))
-		{
-			OutError = FString::Printf(TEXT("Could not read the selected Mod export scope from '%s'."), *ScopePath);
-			return false;
-		}
-	}
-	const auto* Plugins = bHasScope ? &SelectedPlugins : nullptr;
-	const auto Roots = GetExportContentRoots(Plugins);
+	const auto Roots = GetExportContentRoots();
 	for (TObjectIterator<UPackage> It; It; ++It)
 	{
 		if (It->IsDirty() &&
@@ -381,7 +344,7 @@ bool FBlueprintMetadataExporter::Export(const FString& Output, const FString& Sc
 	}
 	for (const FAssetData& Asset : FindExportCandidates(Registry, Roots, true))
 	{
-		if (!WriteType(Asset, Registry, Ids, Seen, Files, ExportedTypes, bHasScope ? &ExportModules : nullptr, Plugins))
+		if (!WriteType(Asset, Registry, Ids, Seen, Files, ExportedTypes))
 		{
 			OutError = FString::Printf(TEXT("Blueprint metadata export failed for %s. See the Editor log."),
 			                           *Asset.GetObjectPathString());
@@ -400,7 +363,6 @@ bool FBlueprintMetadataExporter::Export(const FString& Output, const FString& Sc
 		Inputs.Add(MakeShared<FJsonValueString>(File));
 	}
 	Document->SetArrayField(TEXT("inputs"), MoveTemp(Inputs));
-	Text.Reset();
 	if (!FJsonSerializer::Serialize(Document, TJsonWriterFactory<>::Create(&Text)) ||
 	    !FFileHelper::SaveStringToFile(Text, *Output, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{

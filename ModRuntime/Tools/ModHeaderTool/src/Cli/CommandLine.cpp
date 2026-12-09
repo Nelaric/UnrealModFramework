@@ -1,18 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "CommandLine.h"
 
-#include "Common/Files/ExportModules.h"
 #include "ModHeaderTool/src/Cli/OptionsCheck.h"
 #include "ModHeaderTool/src/Cli/ScanCommand.h"
 #include "ModHeaderTool/src/Files/Path.h"
 #include "ModHeaderTool/src/Generation/Generation.h"
-#include "ModHeaderTool/src/Project/ProjectReader.h"
-#include "ModHeaderTool/src/Scan/MacroScanner.h"
-#include "Common/Files/WatchedFiles.h"
 
 #include <algorithm>
 #include <iostream>
-#include <nlohmann/json.hpp>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -32,8 +27,7 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	const bool bScan = Command == "scan";
 	const bool bCheckOptions = Command == "check-options";
 	const bool bGenerate = Command == "generate";
-	const bool bDiscover = Command == "discover" || Command == "discover-build-rules";
-	if (!bScan && !bCheckOptions && !bGenerate && !bDiscover)
+	if (!bScan && !bCheckOptions && !bGenerate)
 	{
 		throw std::runtime_error("Unknown command '" + Command + "'. Use --help for usage.");
 	}
@@ -42,7 +36,7 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 		PrintHelp(std::cout);
 		return std::cout ? 0 : 1;
 	}
-	if (Arguments.size() != (bGenerate || bDiscover ? 3u : 4u) ||
+	if (Arguments.size() != (bGenerate ? 3u : 4u) ||
 	    std::any_of(Arguments.begin() + 2, Arguments.end(),
 	                [](const std::string& Argument) { return Argument.empty() || Argument.starts_with("--"); }))
 	{
@@ -54,22 +48,6 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 		return 0;
 	}
 	const auto Project = Path::PathFromUtf8(Arguments[2]);
-	if (bDiscover)
-	{
-		const auto Scope = ProjectReader::LoadProject(Project);
-		const auto Selection =
-		    Command == "discover-build-rules" ? Tools::ExportModules::DiscoverBuildRules(Scope.File) : Scope.Selection;
-		auto Modules = nlohmann::json::array();
-		for (const auto& [Name, Root] : Selection.Modules)
-		{
-			const auto Files = Tools::WatchedFiles::CollectSourceFiles({Root});
-			const bool Exports =
-			    std::ranges::any_of(Files, [](const auto& File) { return !MacroScanner::ScanFile(File).empty(); });
-			Modules.push_back({{"name", Name}, {"sourceDirectory", Path::PathToUtf8(Root)}, {"hasMarkers", Exports}});
-		}
-		std::cout << Modules.dump(2) << '\n';
-		return std::cout ? 0 : 1;
-	}
 	const auto Snapshot = Path::PathFromUtf8(Arguments[3]);
 	return bScan ? ScanCommand::RunScan(Project, Snapshot) : OptionsCheck::CheckOptions(Project, Snapshot);
 }
@@ -80,8 +58,6 @@ void CommandLine::PrintHelp(std::ostream& Output)
 
 Usage:
   ModHeaderTool scan <file.uproject|directory> <metadata-options.json>
-  ModHeaderTool discover <file.uproject|directory>
-  ModHeaderTool discover-build-rules <file.uproject|directory>
   ModHeaderTool generate <GenerationRequest.json>
   ModHeaderTool check-options <file.uproject|directory> <metadata-options.json>
   ModHeaderTool --help
@@ -102,11 +78,7 @@ and returns void. A Blueprint export snapshot adds scalar API, Hook, and Event
 declarations extracted by the Editor commandlet.
 
 When a project directory is supplied, it must contain exactly one .uproject.
-discover lists modules under Source and their export marker presence. In the optional
-<project>.modexport JSON, a Plugins entry can be a plugin name, a .uplugin path,
-or an object with Name or Path and its own ExcludeModules. A plugin's exclusions
-apply only to its Source. Top-level ExcludeModules applies to all selected modules.
-Relative paths start at the project directory.
+scan reads the Source trees of the project and its project plugins.
 scan writes its JSON report to stdout.
 MOD_EXPORT_HOOK() exports Pre, On and Post. NoPre, NoOn and NoPost each omit that stage.
 CompatibleNames = ("FormerName") retains former Hook IDs with the same stage policy.

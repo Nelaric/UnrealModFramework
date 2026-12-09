@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "EditorBuildState.h"
 
-#include "Common/Files/ExportModules.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/PathName.h"
@@ -222,7 +221,7 @@ Json SourceInputs(const UEHookTarget& Target)
 	{
 		AddInputs(Files, Directory);
 	}
-	for (const auto& Plugin : Tools::ExportModules::Discover(Target.Project).PluginDescriptors)
+	for (const auto& Plugin : Tools::ProjectDescriptor::FindPlugins(Target.Project))
 	{
 		AddInputs(Files, Plugin.parent_path());
 	}

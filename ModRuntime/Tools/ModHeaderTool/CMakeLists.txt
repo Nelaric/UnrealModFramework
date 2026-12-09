@@ -169,8 +169,6 @@ add_library(ModHeaderToolCore STATIC
     src/Metadata/Validator.h
     src/Project/Project.cpp
     src/Project/Project.h
-    src/Project/ProjectDirectories.cpp
-    src/Project/ProjectDirectories.h
     src/Project/ProjectReader.cpp
     src/Project/ProjectReader.h
     src/Project/ProjectSources.cpp
