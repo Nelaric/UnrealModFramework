@@ -94,12 +94,6 @@ int UECommands::RunEditorSDKTask(const CommandArguments& Command)
 	return 0;
 }
 
-int UECommands::GuardHost(const CommandArguments& Command)
-{
-	UEHostRules::Guard(fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Command.Options.at("--project")))));
-	return 0;
-}
-
 int UECommands::StageHostSources(const CommandArguments& Command)
 {
 	UEHostRules::StageSources(fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Command.Options.at("--project")))),

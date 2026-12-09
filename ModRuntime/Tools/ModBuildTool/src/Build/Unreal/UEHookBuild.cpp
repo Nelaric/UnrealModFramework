@@ -1,8 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "UEHookBuild.h"
 
-#include "Common/Files/ExportModules.h"
-
 #include "Common/Files/BuildLock.h"
 #include "Common/Files/Executable.h"
 #include "Common/Files/File.h"
@@ -20,10 +18,11 @@
 #include "ModBuildTool/src/Build/Unreal/UEInvocation.h"
 #include "ModBuildTool/src/Build/Unreal/UETargetReceipt.h"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <initializer_list>
 #include <iostream>
-#include <cctype>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -249,20 +248,22 @@ struct UBTTarget
 		}
 	}
 
-	std::vector<std::string> ExportArguments(Json& Modules) const
+	std::vector<std::string> ExportArguments() const
 	{
 		std::vector<std::string> Export{Path::PathToUtf8(Engine / UBTEntry)};
 		Export.insert(Export.end(), Arguments.begin(), Arguments.end());
-		std::string Names;
-		for (const auto& [Name, Directory] : Tools::ExportModules::Discover(Project).Modules)
-		{
-			Names += (Names.empty() ? "" : "+") + Name;
-			Modules[Name] = Path::PathToUtf8(Directory);
-		}
-		Export.push_back("-ModExportModules=" + Names);
 		Export.push_back("-Log=" + Path::PathToUtf8(Work / "UBTBuild.log"));
 		Export.emplace_back("-NoHotReloadFromIDE");
 		return Export;
+	}
+
+	Json ReadTargetGraph(const fs::path& Output, std::string_view Step) const
+	{
+		auto Command = ExportArguments();
+		Command.emplace_back("-Mode=JsonExport");
+		Command.push_back("-OutputFile=" + Path::PathToUtf8(Output));
+		Run(Command, Step);
+		return ContextDocument::ReadJson(Output);
 	}
 
 	void Run(const std::vector<std::string>& Command, std::string_view Step) const
@@ -307,6 +308,14 @@ void AssertMonolithicGame(const UBTTarget& UBT, const UEHookTarget& Target)
 }
 } // namespace
 
+bool UEHookBuild::UsesModRuntime(const UEHookTarget& Target)
+{
+	const UBTTarget UBT(Target);
+	const BuildLock Lock(UBT.Work / ".build", ".lock");
+	const auto Graph = UBT.ReadTargetGraph(UBT.Work / "TargetGraph.json", "query ModRuntime target modules");
+	return Graph.at("Modules").contains("ModLoader");
+}
+
 void UEHookBuild::BuildWithoutExports(const UEHookTarget& Target)
 {
 	UBTTarget UBT(Target);
@@ -321,17 +330,12 @@ void UEHookBuild::BuildWithoutExports(const UEHookTarget& Target)
 	(void)UEInvocation::Receipt(UBT.Project, Target);
 }
 
-void UEHookBuild::RefreshEditor(const UEHookTarget& Target, bool bHasNativeExports)
+void UEHookBuild::RefreshEditor(const UEHookTarget& Target)
 {
 	UBTTarget UBT(Target);
 	const BuildLock Lock(UBT.Work / ".build", ".lock");
-	Json Modules = Json::object();
-	auto Command = UBT.ExportArguments(Modules);
-	Command.insert(Command.end(), {"-UmfRefreshEditor", "-NoHotReload", "-IgnoreJunk"});
-	if (bHasNativeExports || fs::is_regular_file(Path::FileSystemPath(UBT.HostTarget / "watch.json")))
-	{
-		Command.emplace_back("-UmfDeferLinkedBindings");
-	}
+	auto Command = UBT.ExportArguments();
+	Command.insert(Command.end(), {"-UmfRefreshEditor", "-UmfDeferLinkedBindings", "-NoHotReload", "-IgnoreJunk"});
 	UBT.Run(Command, "in-place Editor reflection update");
 }
 
@@ -343,8 +347,7 @@ void UEHookBuild::GenerateContract(const UEHookTarget& Target, const fs::path& R
 	MetadataBundle::Consume(Target, Inputs);
 	UBT.Environment["UMF_METADATA_INPUTS"] = Path::PathToUtf8(Inputs);
 	UBT.Environment["UMF_SDK_CONTRACT_ROOT"] = Path::PathToUtf8(Root);
-	Json Modules = Json::object();
-	auto Command = UBT.ExportArguments(Modules);
+	auto Command = UBT.ExportArguments();
 	// JsonExport prepares the target and executes source generation only. It
 	// neither launches target pre-build scripts nor replaces outdated binaries.
 	Command.insert(Command.end(),
@@ -371,8 +374,7 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	                            : "Prepare " + Target.Target + " and discover UBT build actions");
 	UBTTarget UBT(Target);
 	const BuildLock Lock(UBT.Work / ".build", ".lock");
-	Json Modules = Json::object();
-	auto Export = UBT.ExportArguments(Modules);
+	auto Export = UBT.ExportArguments();
 	if (bBootstrap)
 	{
 		Export.emplace_back("-MHTBootstrap");
@@ -529,8 +531,7 @@ void UEHookBuild::ExportGameActions(const UEHookTarget& Target, const fs::path& 
 {
 	UBTTarget UBT(Target);
 	const BuildLock Lock(UBT.Work / ".build", ".lock");
-	Json Modules = Json::object();
-	auto Command = UBT.ExportArguments(Modules);
+	auto Command = UBT.ExportArguments();
 	if (Target.Platform == "Win64")
 	{
 		// A regenerated MSVC PCH must provide the same CodeView types to objects compiled on the producer.
@@ -589,6 +590,18 @@ void UEHookBuild::ExportGameActions(const UEHookTarget& Target, const fs::path& 
 	{
 		throw std::runtime_error("Game action graph must produce exactly one UBT target receipt.");
 	}
+	const auto TargetGraph = UBT.ReadTargetGraph(UBT.Work / "TargetGraph.json", "query Game export module ownership");
+	Json Modules = Json::object();
+	for (const auto& [Name, Module] : TargetGraph.at("Modules").items())
+	{
+		const auto Definitions = Module.find("PublicDefinitions");
+		if (Name == "ModAPI" ||
+		    (Definitions != Module.end() &&
+		     std::find(Definitions->begin(), Definitions->end(), "UMF_CPP_EXPORT_MODULE=1") != Definitions->end()))
+		{
+			Modules[Name] = ContextDocument::Text(Module, "Directory");
+		}
+	}
 	Graph["umf"] = {{"engine", Path::PathToUtf8(UBT.Engine)},
 	                {"modules", std::move(Modules)},
 	                {"targetReceipt", Receipts.front()},
@@ -612,13 +625,7 @@ Json UEHookBuild::VerifyGameRuntime(const UEHookTarget& Target, const std::strin
 {
 	UBTTarget UBT(Target);
 	const BuildLock Lock(UBT.Work / ".build", ".lock");
-	Json Modules;
-	auto Export = UBT.ExportArguments(Modules);
-	const auto Output = UBT.Work / "RuntimeGraph.json";
-	Export.emplace_back("-Mode=JsonExport");
-	Export.push_back("-OutputFile=" + Path::PathToUtf8(Output));
-	UBT.Run(Export, "query SDK Runtime binary ownership");
-	const auto Graph = ContextDocument::ReadJson(Output);
+	const auto Graph = UBT.ReadTargetGraph(UBT.Work / "RuntimeGraph.json", "query SDK Runtime binary ownership");
 	const auto ReceiptPath = UEInvocation::Receipt(UBT.Project, Target);
 	const auto Receipt = ContextDocument::ReadJson(ReceiptPath);
 	if (Receipt.at("TargetType") != "Game")

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ProjectScanner.h"
 
+#include "Common/Files/ProjectDescriptor.h"
 #include "ModHeaderTool/src/Files/DiagnosticLocation.h"
 #include "ModHeaderTool/src/Files/TextFile.h"
 #include "ModHeaderTool/src/Metadata/MetadataOptionsReader.h"
@@ -25,6 +26,19 @@ namespace fs = std::filesystem;
 ProjectScanner::ProjectScanner(const fs::path& Input, const fs::path& OptionsFile)
 {
 	Result.Project = ProjectReader::LoadProject(Input);
+	const auto AddSource = [&](const fs::path& Root)
+	{
+		const auto Source = Root / "Source";
+		if (fs::is_directory(Source))
+		{
+			Result.Project.Directories.push_back(fs::canonical(Source));
+		}
+	};
+	AddSource(Result.Project.Root);
+	for (const auto& Plugin : Tools::ProjectDescriptor::FindPlugins(Result.Project.File))
+	{
+		AddSource(Plugin.parent_path());
+	}
 	Result.SourceFiles = ProjectSources::CollectSourceFiles(Result.Project);
 	const bool bHasSnapshot = fs::is_regular_file(OptionsFile);
 	CatalogPath =

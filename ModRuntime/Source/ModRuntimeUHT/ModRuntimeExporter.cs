@@ -65,7 +65,6 @@ internal static class ModRuntimeExporter
 		string tools = Path.Combine(projectRoot, "Intermediate", "ModTools");
 		string? contractRoot = Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
 		string mht = contractRoot ?? Path.Combine(tools, "ModHeaderTool");
-		AddDependency(factory, Path.ChangeExtension(project, ".modexport"));
 		UHTManifest manifest = factory.Session.Manifest!;
 		string targetName = manifest.TargetName;
 		string[] identities = manifest
@@ -91,19 +90,7 @@ internal static class ModRuntimeExporter
 		JsonElement targetRules = rules.RootElement.GetProperty("target");
 		bool stock =
 			targetRules.TryGetProperty("stockSourceCopies", out var mode) && mode.GetBoolean() && contractRoot == null;
-		var sources = stock ? new StockSourceLayout(projectRoot, targetVariant) : null;
 		const int timeout = 600;
-		string? executable = stock ? FindExecutable(pluginRoot, projectRoot) : null;
-		using JsonDocument? exportScope =
-			executable == null
-				? null
-				: UBTPreparation.DiscoverModules(factory.Session.Logger, executable, project, timeout);
-		if (sources != null)
-		{
-			sources.ValidateRegistrations(manifest, exportScope!.RootElement, targetVariant);
-			sources.TrackInputs(factory);
-			factory.AddExternalDependency(Path.Combine(variantDirectory, "source-modules.json"));
-		}
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
 		string nativeMetadata = Path.Combine(variantDirectory, "Metadata");
 		if (metadata == null && stock)
@@ -132,7 +119,7 @@ internal static class ModRuntimeExporter
 		{
 			throw new UhtException("ModRuntime MHT: a normal host build requires writable project-generated outputs.");
 		}
-		executable ??= FindExecutable(pluginRoot, projectRoot);
+		string executable = FindExecutable(pluginRoot, projectRoot);
 		string options = Path.Combine(metadata, "MetadataOptions.json");
 		string blueprintSnapshot = Path.Combine(metadata, "BlueprintExports.json");
 		factory.AddExternalDependency(Path.Combine(metadata, "bundle.sha256"));
@@ -174,20 +161,31 @@ internal static class ModRuntimeExporter
 			var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
 			blueprintBinding = (runtime.Name, runtime.BaseDirectory);
 		}
+		var modules = UBTPreparation.ReadExportModules(
+			factory.Session.Logger,
+			factory.Session.EngineDirectory!,
+			project,
+			targetRules,
+			rules.RootElement.GetProperty("toolchain"),
+			legacyOwners ? blueprints.RootElement.GetProperty("types") : default,
+			timeout,
+			stock
+		);
+		var sources = stock ? new StockSourceLayout(projectRoot, targetVariant, manifest, modules) : null;
+		sources?.TrackInputs(factory);
+
 		string buildInput = UBTPreparation.PrepareInput(
 			factory.Session.Logger,
 			factory.Session.EngineDirectory!,
 			project,
 			variantDirectory,
 			(targetName, platform, configuration, architecture),
-			executable,
-			blueprints.RootElement.GetProperty("types"),
+			modules,
 			blueprintBinding,
 			ReflectionInventory.Read(factory, sources),
 			sources,
 			clang,
-			timeout,
-			exportScope?.RootElement
+			timeout
 		);
 		using JsonDocument input = ReadJson(buildInput);
 		JsonElement context = input.RootElement;

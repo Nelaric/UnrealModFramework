@@ -1,8 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "BuildInputs.h"
 
-#include "Common/Files/ExportModules.h"
-
 #include "Common/Files/Executable.h"
 #include "Common/Files/Path.h"
 #include "Common/Files/WatchedFiles.h"
@@ -37,21 +35,18 @@ fs::path BuildInputs::ChangedWatchedDirectory(const Json& Directories)
 {
 	for (const Json& Watch : Directories)
 	{
-		ContextDocument::RequireChoice(Watch, "kind", {"Config", "Source", "ExportModules"});
+		const auto Kind = ContextDocument::Text(Watch, "kind");
 		const fs::path Root = Path::PathFromUtf8(ContextDocument::Text(Watch, "root"));
 		if (!Root.is_absolute())
 		{
 			throw std::runtime_error("Watched directory roots must be absolute.");
 		}
-		const bool bSource = Watch.at("kind") == "Source";
-		if (Watch.at("kind") == "ExportModules")
+		if (Kind != "Source" && Kind != "Config")
 		{
-			if (Watch.at("files") != Json(Tools::ExportModules::Discover(Root).RulesFiles()))
-			{
-				return Root;
-			}
-			continue;
+			// Force regeneration if a cached manifest uses an obsolete watch.
+			return Root;
 		}
+		const bool bSource = Kind == "Source";
 		if (bSource && !fs::is_directory(Root))
 		{
 			return Root;
