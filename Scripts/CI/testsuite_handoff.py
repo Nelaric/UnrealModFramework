@@ -106,8 +106,7 @@ class TestSuiteHandoff:
     def call(self, command, *options):
         build = self.build
         subprocess.run(
-            [
-                build.mbt,
+            build.mbt_command(
                 command,
                 "--engine",
                 build.engine,
@@ -122,7 +121,7 @@ class TestSuiteHandoff:
                 "--architecture",
                 build.architecture,
                 *options,
-            ],
+            ),
             cwd=self.host.parent,
             env=build.environment,
             check=True,
@@ -354,7 +353,7 @@ class TestSuiteHandoff:
             "The resumed Game receipts must belong to the prepared TestSuite host.",
         )
         subprocess.run(
-            [build.mbt, "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt],
+            build.mbt_command("finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt),
             cwd=self.host.parent,
             env=build.environment,
             check=True,

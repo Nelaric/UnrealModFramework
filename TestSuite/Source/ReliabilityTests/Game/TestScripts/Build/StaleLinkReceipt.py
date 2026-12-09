@@ -21,7 +21,7 @@ def main():
     stale = Path.cwd() / "Stale.target"
     stale.write_text(json.dumps(receipt), encoding="utf-8")
     process = run(
-        [context.tool("ModBuildTool"), "finalize-ue-target", "--contexts", local, "--ue-target-receipt", stale]
+        context.tool_command("ModBuildTool", "finalize-ue-target", "--contexts", local, "--ue-target-receipt", stale)
     )
     require(
         process.returncode != 0 and "The UBT receipt does not match the completed generation" in process.stdout,
