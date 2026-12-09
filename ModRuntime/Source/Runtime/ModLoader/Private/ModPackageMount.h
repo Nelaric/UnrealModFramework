@@ -22,8 +22,7 @@ struct FMountedResources
 #if WITH_EDITOR && PLATFORM_WINDOWS
 void InitializePIEPakPlatform();
 #endif
-bool CheckBackend(EBackend Backend, bool bPIE, FLoadResult& Result);
-bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources);
+bool MountPrepared(const FPreparedPackage& Package, bool bPIE, FLoadResult& Result, FMountedResources& Resources);
 bool ReleaseModPackages(TConstArrayView<FName> PackageNames, FString& Reason);
 bool UnmountPackage(const FMountedPackage& Package, const FMountedResources& Resources);
 } // namespace Mod::Loader::Private

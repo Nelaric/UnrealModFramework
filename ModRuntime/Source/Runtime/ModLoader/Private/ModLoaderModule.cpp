@@ -192,12 +192,16 @@ public:
 		bNeedsRestart = true;
 	}
 
-#if WITH_EDITOR
 	bool IsPIEActive() const
 	{
+#if WITH_EDITOR
 		return ActivePIESession.Load() != 0;
+#else
+		return false;
+#endif
 	}
 
+#if WITH_EDITOR
 	bool IsCurrentPIECompletion() const
 	{
 		return DispatchingPIESession != 0 && DispatchingPIESession == ActivePIESession.Load();
@@ -691,17 +695,12 @@ private:
 		{
 			return Fail(Result, ELoadError::RestartRequired, TEXT("Restart the game before mounting more mods."));
 		}
-		bool bPIE = false;
-#if WITH_EDITOR
-		bPIE = IsPIEActive();
-#endif
-		Private::EBackend Backend;
-		FString Error;
-		if (!Private::ReadHostBackend(Backend, Error))
+		if (!FPlatformProperties::RequiresCookedData() && !IsPIEActive())
 		{
-			return Fail(Result, ELoadError::Incompatible, MoveTemp(Error));
+			return Fail(Result, ELoadError::BackendUnavailable,
+			            TEXT("Mod loading requires a cooked host or an active PIE session."));
 		}
-		return Private::ValidatePolicy(Policy, Result) && Private::CheckBackend(Backend, bPIE, Result);
+		return Private::ValidatePolicy(Policy, Result);
 	}
 
 	void Commit(const FPreparedPackage& Prepared, FLoadResult& Result)
@@ -729,14 +728,13 @@ private:
 			return;
 		}
 		FMountedRecord Record;
-#if WITH_EDITOR
-		if (!FPlatformProperties::RequiresCookedData() && !IsPIEActive())
+		const bool bPIE = IsPIEActive();
+		if (!FPlatformProperties::RequiresCookedData() && !bPIE)
 		{
 			Fail(Result, ELoadError::BackendUnavailable, TEXT("The PIE session ended before the mod could mount."));
 			return;
 		}
-#endif
-		if (Private::MountPrepared(Prepared, Result, Record.Resources))
+		if (Private::MountPrepared(Prepared, bPIE, Result, Record.Resources))
 		{
 			Record.Package = Result.Package;
 			Record.SourcePath = Result.Path;
