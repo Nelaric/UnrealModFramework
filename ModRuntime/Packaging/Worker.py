@@ -32,9 +32,6 @@ def mirror(source, root, binaries):
     root.mkdir()
     project = root / source.name
     shutil.copyfile(source, project)
-    exports = source.with_suffix(".modexport")
-    if exports.exists():
-        shutil.copyfile(exports, root / exports.name)
     for folder in PROJECT_TREES:
         if folder == "Binaries" and not binaries:
             continue

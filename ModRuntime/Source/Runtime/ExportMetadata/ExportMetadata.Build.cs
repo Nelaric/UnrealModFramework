@@ -57,16 +57,6 @@ public class ExportMetadata : ModuleRules
 		bool deferBindings =
 			bootstrap || IsNativeAnalysis() || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
 		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (deferBindings ? "1" : "0"));
-		const string moduleArgument = "-ModExportModules=";
-		string selected = Environment
-			.GetCommandLineArgs()
-			.FirstOrDefault(arg => arg.StartsWith(moduleArgument, StringComparison.Ordinal));
-		if (selected != null)
-		{
-			target.DisableUnityBuildForModules = (target.DisableUnityBuildForModules ?? Array.Empty<string>())
-				.Union(selected[moduleArgument.Length..].Split('+', StringSplitOptions.RemoveEmptyEntries))
-				.ToArray();
-		}
 		if (
 			bootstrap
 			|| IsNativeAnalysis()
@@ -169,8 +159,12 @@ public class ExportMetadata : ModuleRules
 		libraryModule.Type = ModuleType.External;
 	}
 
-	/// <summary>Supplies the dependencies and compile actions used by an exporting module.</summary>
-	public static void ConfigureExportModule(ModuleRules owner, ReadOnlyTargetRules target)
+	/// <summary>Registers a module's C++ exports and configures its dependencies and compile inputs.</summary>
+	public static void ConfigureExportModule(
+		ModuleRules owner,
+		ReadOnlyTargetRules target,
+		Func<DirectoryReference, bool> addModuleDirectory
+	)
 	{
 		ConfigureHost(owner, target);
 		if (!owner.PublicDependencyModuleNames.Contains("ExportMetadata"))
@@ -184,16 +178,8 @@ public class ExportMetadata : ModuleRules
 			owner.PrivateIncludePaths.Add(owner.ModuleDirectory);
 		}
 		owner.bUseUnity = false;
-	}
-
-	/// <summary>Registers the source copies compiled by an unmodified UBT.</summary>
-	public static void ConfigureExportModule(
-		ModuleRules owner,
-		ReadOnlyTargetRules target,
-		Func<DirectoryReference, bool> addModuleDirectory
-	)
-	{
-		ConfigureExportModule(owner, target);
+		// The target graph reports this definition on the module that called ConfigureExportModule.
+		owner.PublicDefinitions.Add("UMF_CPP_EXPORT_MODULE=1");
 		if (!IsHostTarget(target) || UsesNativeBuildPipeline() || IsMBTBuild())
 		{
 			return;
@@ -500,11 +486,6 @@ public class ExportMetadata : ModuleRules
 		string contextRoot = ContractRoot() ?? Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool");
 		string variant = VariantDirectory(Path.Combine(contextRoot, "HostTargets"), target);
 		Directory.CreateDirectory(variant);
-		string scope = Path.ChangeExtension(target.ProjectFile.FullName, ".modexport");
-		if (File.Exists(scope))
-		{
-			runtime.ExternalDependencies.Add(scope);
-		}
 		string watch = Path.Combine(variant, ".mht-watch.stamp");
 		bool stockSourceCopies = !UsesNativeBuildPipeline() && !IsMBTBuild();
 		if (stockSourceCopies && ContractRoot() == null && !File.Exists(watch))

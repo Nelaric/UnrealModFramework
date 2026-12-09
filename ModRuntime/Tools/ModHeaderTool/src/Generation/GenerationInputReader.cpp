@@ -84,10 +84,8 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 	{
 		GenerationFields::RequireName(Name);
 	}
-	Result.bAutoDiscoverModules = Document.value("autoDiscoverModules", false);
 	Result.bStockSourceCopies = Document.value("stockSourceCopies", false);
-	if (!Document.contains("modules") || !Document["modules"].is_array() ||
-	    (Document["modules"].empty() && !Result.bAutoDiscoverModules))
+	if (!Document.contains("modules") || !Document["modules"].is_array())
 	{
 		throw std::runtime_error("Build input requires the resolved module compilation actions.");
 	}
@@ -97,6 +95,7 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 	{
 		ModuleInput Module;
 		Module.Name = GenerationFields::Required(Item, "name");
+		Module.bCppExports = Item.value("cppExports", true);
 		GenerationFields::RequireName(Module.Name);
 		if (!ModuleNames.insert(GenerationFields::Fold(Module.Name)).second)
 		{

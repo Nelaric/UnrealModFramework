@@ -2,9 +2,9 @@
 #include "MetadataBundle.h"
 
 #include "Common/Files/BuildLock.h"
-#include "Common/Files/ExportModules.h"
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
+#include "Common/Files/ProjectDescriptor.h"
 #include "Common/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Common/Process/ProcessEnvironment.h"
@@ -12,7 +12,6 @@
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/OwnedStage.h"
 #include "ModBuildTool/src/Build/Unreal/UEHookBuild.h"
-#include "ModBuildTool/src/Build/Unreal/UEHostRules.h"
 #include "ModBuildTool/src/Build/Unreal/UEInvocation.h"
 
 #include "ModExportMetadataSchema.h"
@@ -34,7 +33,7 @@ namespace Mod::BuildTool
 namespace
 {
 constexpr const char* Format = "UMF.MetadataBundle";
-constexpr const char* Generator = "ModBuildTool.Metadata/2";
+constexpr const char* Generator = "ModBuildTool.Metadata/3";
 constexpr const char* Payloads[] = {"options.json", "blueprints.json", "inputs.json"};
 namespace Schema = ExportMetadata::Schema;
 
@@ -46,23 +45,13 @@ struct Roots
 
 	Roots(fs::path Project, fs::path Engine) : Project(std::move(Project)), Engine(std::move(Engine))
 	{
-		for (const auto& Descriptor : Tools::ExportModules::Discover(this->Project).PluginDescriptors)
+		for (const auto& Descriptor : Tools::ProjectDescriptor::FindPlugins(this->Project))
 		{
 			const auto Name = Path::PathToUtf8(Descriptor.stem());
 			const auto Root = Descriptor.parent_path();
 			if (!PluginRoots.emplace(Name, Root).second)
 			{
 				throw std::runtime_error("Ambiguous plugin identity for Metadata inputs: " + Name);
-			}
-		}
-		// The Editor reads ModRuntime's configuration even when it is not selected as a game export module.
-		// A project plugin junction can place those inputs outside the physical project tree.
-		if (!PluginRoots.contains("ModRuntime"))
-		{
-			const auto Framework = Tools::ExportModules::FindProjectPlugin(this->Project, "ModRuntime", false);
-			if (!Framework.empty())
-			{
-				PluginRoots.emplace("ModRuntime", Framework.parent_path());
 			}
 		}
 	}
@@ -224,12 +213,6 @@ Json SourceInputs(const Roots& Files)
 	const auto Record = [&](const fs::path& Input)
 	{ Result[Files.Encode(Input)] = Hash::HashBytes(NormalizedText(Input)); };
 	Record(Files.Project);
-	auto Scope = Files.Project;
-	Scope.replace_extension(".modexport");
-	if (fs::is_regular_file(Path::FileSystemPath(Scope)))
-	{
-		Record(Scope);
-	}
 	const auto RecordSource = [&](const fs::path& Input)
 	{
 		if (IsUserConfig(Input))
@@ -641,21 +624,6 @@ void WriteChanged(const fs::path& Output, const std::string& Content)
 	}
 }
 
-Json ExportScope(const Roots& Files)
-{
-	const auto Selected = Tools::ExportModules::Discover(Files.Project);
-	Json Scope = {{"modules", Json::array()}, {"plugins", Json::array()}};
-	for (const auto& [Name, Directory] : Selected.Modules)
-	{
-		Scope["modules"].push_back(Name);
-	}
-	for (const auto& Descriptor : Selected.PluginDescriptors)
-	{
-		Scope["plugins"].push_back(Path::PathToUtf8(Descriptor.stem()));
-	}
-	return Scope;
-}
-
 void WriteBundle(const UEHookTarget& Producer, const Roots& Files, const fs::path& Output, const Json& Types,
                  const Json& SourceBefore, const Json& AssetsBefore, Json Options, Json Blueprints)
 {
@@ -812,11 +780,8 @@ void MetadataBundle::Prepare(const UEHookTarget& Producer, EPhase Phase)
 	const auto Types = DiscoverTargetTypes(Files, Stage.Path / "targets.json", true);
 	const auto RawOptions = Stage.Path / "options.json";
 	const auto RawBlueprints = Stage.Path / "blueprints.json";
-	const auto ScopeFile = Stage.Path / "scope.json";
-	File::WriteFileAtomically(ScopeFile, ExportScope(Files).dump());
 	std::vector<std::string> Arguments{Path::PathToUtf8(Files.Project),
 	                                   "-run=ModExportBlueprints",
-	                                   "-ExportScope=" + Path::PathToUtf8(ScopeFile),
 	                                   "-Output=" + Path::PathToUtf8(RawBlueprints),
 	                                   "-OptionsOutput=" + Path::PathToUtf8(RawOptions),
 	                                   "-abslog=" + Path::PathToUtf8(Output.parent_path() / "metadata-export.log"),
@@ -842,11 +807,10 @@ void MetadataBundle::Prepare(const UEHookTarget& Producer, EPhase Phase)
 	            ContextDocument::ReadJson(RawBlueprints));
 }
 
-Json MetadataBundle::EditorInputs(const UEHookTarget& Producer, const fs::path& ScopeFile)
+Json MetadataBundle::EditorInputs(const UEHookTarget& Producer)
 {
 	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
 	                  UEInvocation::EngineDirectory(Producer.Engine)};
-	File::WriteFileAtomically(ScopeFile, ExportScope(Files).dump());
 	return {{"sources", SourceInputs(Files)}, {"assets", AssetInventory(Files)}};
 }
 
@@ -886,10 +850,6 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 		return Target;
 	};
 	const auto Phase = ContextDocument::Text(Request, "phase");
-	if (Phase == "discover")
-	{
-		return {{"hasExports", UEHostRules::RequiresManagedBuild(Project)}};
-	}
 	auto Target = ReadTarget("target");
 	auto Editor = ReadTarget("editor");
 	Editor.Metadata = Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target / Editor.Platform /
@@ -912,7 +872,7 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 	const auto Snapshot = Path::PathFromUtf8(ContextDocument::Text(Request, "snapshot"));
 	if (Phase == "capture")
 	{
-		return EditorInputs(Editor, Snapshot / "ExportScope.json");
+		return EditorInputs(Editor);
 	}
 	if (Phase == "import")
 	{

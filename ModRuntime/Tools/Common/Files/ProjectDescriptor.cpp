@@ -3,8 +3,11 @@
 
 #include "Common/Files/File.h"
 #include "Common/Files/Path.h"
+#include "Common/Files/PathName.h"
+#include "Common/Files/WatchedFiles.h"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -60,6 +63,37 @@ std::string_view ProjectField(std::string_view Name)
 	}
 	return Name;
 }
+
+void CollectPlugins(const fs::path& Root, std::set<fs::path>& Visited, std::vector<fs::path>& Plugins)
+{
+	const auto Directory = Path::FileSystemPath(Root);
+	if (!fs::is_directory(Directory) || !Visited.insert(fs::canonical(Directory)).second)
+	{
+		return;
+	}
+	std::vector<fs::path> Children;
+	bool bHasDescriptor = false;
+	for (const auto& Entry : fs::directory_iterator(Directory))
+	{
+		if (Entry.is_regular_file() && PathName::LowercaseName(Entry.path().extension()) == u8".uplugin")
+		{
+			Plugins.push_back(fs::canonical(Entry.path()));
+			bHasDescriptor = true;
+		}
+		else if (Entry.is_directory() && !WatchedFiles::IsExcludedDirectory(Entry.path()))
+		{
+			Children.push_back(Entry.path());
+		}
+	}
+	// UBT stops looking below a plugin descriptor or a .ubtignore marker.
+	if (!bHasDescriptor && !fs::is_regular_file(Directory / ".ubtignore"))
+	{
+		for (const auto& Child : Children)
+		{
+			CollectPlugins(Child, Visited, Plugins);
+		}
+	}
+}
 } // namespace
 
 Json ProjectDescriptor::Read(const fs::path& Project)
@@ -96,5 +130,42 @@ std::vector<fs::path> ProjectDescriptor::AdditionalPluginRoots(const fs::path& P
 		}
 	}
 	return Roots;
+}
+
+std::vector<fs::path> ProjectDescriptor::FindPlugins(const fs::path& Project)
+{
+	std::vector<fs::path> Plugins;
+	std::set<fs::path> Visited;
+	const auto ProjectRoot = Project.parent_path();
+	CollectPlugins(ProjectRoot / "Plugins", Visited, Plugins);
+	for (const auto& Root : AdditionalPluginRoots(Project, Read(Project)))
+	{
+		CollectPlugins(Root, Visited, Plugins);
+	}
+	std::ranges::sort(Plugins);
+	return Plugins;
+}
+
+fs::path ProjectDescriptor::FindPlugin(const fs::path& Project, const std::string& Name)
+{
+	const auto Key = PathName::LowercaseName(Path::PathFromUtf8(Name));
+	fs::path Match;
+	for (const auto& Plugin : FindPlugins(Project))
+	{
+		if (PathName::LowercaseName(Plugin.stem()) != Key)
+		{
+			continue;
+		}
+		if (!Match.empty())
+		{
+			throw std::runtime_error("More than one project plugin is named '" + Name + "'.");
+		}
+		Match = Plugin;
+	}
+	if (Match.empty())
+	{
+		throw std::runtime_error("No project plugin is named '" + Name + "'.");
+	}
+	return Match;
 }
 } // namespace Mod::Tools

@@ -15,7 +15,6 @@
 #include "ModBuildTool/src/Build/Unreal/EditorProcess.h"
 #include "ModBuildTool/src/Build/Unreal/MetadataBundle.h"
 #include "ModBuildTool/src/Build/Unreal/UEHookBuild.h"
-#include "ModBuildTool/src/Build/Unreal/UEHostRules.h"
 #include "ModBuildTool/src/Build/Unreal/UEInvocation.h"
 #include "ModBuildTool/src/Build/Unreal/UEProjectBuild.h"
 
@@ -217,9 +216,8 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 		Build.State["hostUpdates"] = 1;
 		Build.Stage("UpdatingHost");
 		const BuildLock Host(Build.Target.Project.parent_path() / "Intermediate/ModTools/HostProject");
-		const bool bHasNativeExports = UEHostRules::Prepare(Build.Target.Project);
 		EditorBuildState::Capture(Build.Target);
-		UEHookBuild::RefreshEditor(Build.Target, bHasNativeExports);
+		UEHookBuild::RefreshEditor(Build.Target);
 		EditorBuildState::Record(Build.Target);
 	}
 	const auto Updated = EditorBuildState::Validate(Build.Target);
@@ -348,7 +346,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	Build.Stage("PreparingMetadata");
 	Build.Await("AssetsSaved.json", Editor, 30min);
 	(void)EditorBuildState::Validate(Build.Target);
-	const auto Before = MetadataBundle::EditorInputs(Build.Target, Build.Directory / "ExportScope.json");
+	const auto Before = MetadataBundle::EditorInputs(Build.Target);
 	Build.Stage("ExtractingMetadata");
 	Build.Await("ExportsReady.json", Editor, 30min);
 	(void)EditorBuildState::Validate(Build.Target);
