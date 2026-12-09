@@ -99,66 +99,189 @@ Design ownership, calling and callback threads, scope and shutdown explicitly. P
 
 Place consumer operations in the first `public:` section after the class opening and reflection macro. Put any framework integration and Unreal lifecycle methods in the next `public:` section without an intervening access specifier. Keep implementation details private or protected. Framework integration conventions do not grant authorization.
 
-Document public declarations using the coverage and Doxygen rules below. [Comments and documentation](#comments-and-documentation)
+Document public declarations using the contract and Doxygen rules below. [Source code commenting standard](#source-code-commenting-standard)
 
-### Comments and documentation
+### Source code commenting standard
 
-Write project-authored source comments and docstrings in English. Explain the design intent and constraints a reader needs to call or change the code safely. Keep each shared contract in its owning documentation or declaration and link to it from other places that depend on it.
+This standard applies to project-authored source, public interfaces and technical documentation for the framework, executable tools, shared libraries and plugins. Record the information readers need to understand a module or use and change an interface safely.
 
-| Level | Location | What to document |
+| Level | Meaning |
+| --- | --- |
+| `MUST` | Required. An exception requires a reason and approval from the maintainer responsible for the module under the project exception rules. |
+| `SHOULD` | The default practice. A concrete technical reason can justify a different approach. |
+| `MAY` | Optional where useful. |
+
+#### Writing and maintenance
+
+- Comments MUST describe actual behavior, an applicable contract or clearly identified design intent. Explain the reasons, guarantees, constraints, invariants and risks that matter to callers or maintainers.
+- Prefer clear names, types and abstractions to express behavior directly. Use assertions, static checks and tests to enforce requirements where appropriate. Judge comments by their accuracy, necessity, maintainability and usefulness to the reader. Let the contract determine the number of comments and the level of detail.
+- Comments MUST be placed next to the declaration or implementation they describe. Maintain shared specifications in one authoritative document or declaration and link to it from other affected files and modules.
+- When a change invalidates a comment, interface document, design note or example, update or remove it in the same change. Remove stale, redundant and misleading comments and unused commented-out code. Support claims about thread safety, security and compatibility with verifiable behavior.
+- Use English for project-authored source comments and docstrings, public API documentation and primary developer documentation. Quotations and localized documents MAY retain other languages. Use precise terms consistently and follow the language, module and documentation tool's syntax and formatting. Place long commands or links in a linked document when the source format has a line limit.
+- Keep credentials, personal data and other confidential material out of comments and examples. Use placeholders for sensitive values.
+
+#### Documentation levels
+
+| Level | Location | Requirement |
 | --- | --- | --- |
-| L0 | Project architecture | Maintain the project-wide architecture, component dependencies, lifecycle and trust boundaries. For significant decisions, record the context, alternatives, rationale and consequences in the design guide or an architecture decision record (ADR). Link to the decision from affected modules. [Framework design](Design.md) |
-| L1 | Subsystem or module `README.md` | Maintain a README alongside each major subsystem, module, shared library or standalone tool. Describe its responsibilities and scope boundaries, entry points, dependencies and supported targets. Record any lifecycle, threading rules or invariants that consumers rely on. |
-| L2 | File header | Put Doxygen `@file` immediately after the copyright notice in public headers. Add a brief purpose and any file-wide constraints when they help readers understand the file's role. Prefer a short header for core implementation files with non-obvious roles or dependencies. Use Git for authorship and change history. |
-| L3 | Type or interface declaration | Document public and cross-module types, interfaces, data structures and exposed values. Document internal types with non-obvious contracts. State the ownership, lifetime and invalidation, thread safety and required threads, reentrancy, invariants and compatibility that apply. |
-| L4 | Function or method declaration | Document consumer and Blueprint entry points, SDK and cross-module calls, declarations relied on by consumers or derived types, and internal functions with non-obvious contracts. Record meaningful inputs, results, preconditions, postconditions, failures, side effects and cancellation. For self-explanatory internal helpers, names and types can carry the contract. |
-| L5 | Local implementation | Put a comment next to the code it explains when a design choice, limit, ordering rule or workaround needs context. Use a semantic tag when it helps readers find the constraint. |
+| L0 | Project architecture | Maintain an overview of executables, core libraries, plugins, processes and their relationships. Include component dependencies, lifecycle and trust boundaries. [Framework design](Design.md) |
+| L1 | Subsystem or module | Maintain discoverable documentation for each major subsystem, module, shared library and standalone tool. A `README.md` in the owning directory is the preferred location. Record responsibilities and scope limits, entry points, dependencies and their direction, supported targets and lifecycle. Where relevant, explain data flow, threading, ownership, invariants, failures and recovery. |
+| L2 | Source file | Explain the purpose of files whose role, platform constraints, protocol or mechanism are hard to infer. Include relevant limits and references. Simple files MAY use a short note where helpful. Public C++ headers follow the `@file` rule below. |
+| L3 | Type or interface | Document the responsibilities and applicable contracts of public or cross-module types, structures and values, SDK types and internal abstractions that carry an important contract. |
+| L4 | Function or method | Document the applicable contract of public, Blueprint, SDK and other cross-boundary entry points, declarations used by consumers or derived types, and internal functions with non-obvious behavior. |
+| L5 | Local implementation | Document non-obvious algorithmic reasoning, edge cases, synchronization and lock order, memory and resource safety, platform handling, workarounds and significant optimizations next to the affected code. Summarize long explanations and link to the relevant design, test or benchmark. |
 
-#### C++ API comments
+Significant architecture decisions SHOULD have an architecture decision record (ADR) with the context, decision, alternatives, rationale and consequences. Link to the record from affected modules. Use Git for authorship and version history. Preserve required copyright and license notices. Where an SPDX identifier is used, it MUST match the license applicable to that file. [Copyright and file format](#copyright-and-file-format)
 
-Put declaration comments before the declaration, except for short `///<` comments on values or fields. Use `///` for a single-line declaration comment and a tagged `/** ... */` block for a multiline declaration comment. Keep `///` and block content lines to at most 75 characters and start each block paragraph with an `@` tag. Limit `///<` content to 25 characters and align those comments within an enum. If any enum value needs a longer comment, use leading comments for all values in that enum.
+#### Declaration contracts
 
-Use standard Doxygen tags to express the applicable contract. Describe parameters and results with `@param` and `@return`, and use `@pre`, `@post`, `@note`, `@warning` or `@see` when they convey additional requirements. Use `@par` for a named section such as threading. Include a replacement or migration path with `@deprecated`. [Directory watcher declaration](../ModRuntime/Source/Runtime/Core/HAL/Public/ModDirectoryWatcher.h)
+Record a public contract on the authoritative declaration visible to callers. At the implementation, document local constraints and the reasons for implementation choices. Where names, types or an existing public contract fully express a detail, they can carry that information. Use the documentation form supported by the language and project, such as Doxygen for C++ and PEP 257 docstrings for Python.
 
-~~~cpp
-/** @brief Starts a watch, replacing any previous registration.
- * @param Directory Absolute path of an existing directory.
- * @return Whether the native watch started.
- *
- * @par Threading
- * Start, read, and stop the watch from the same thread.
- */
-bool Start(const FString& Directory);
+| Contract | Required information where applicable |
+| --- | --- |
+| Behavior and inputs | Observable behavior, input ranges, units, encoding, nullability and special values. |
+| Results and errors | Return values, error codes or supported exceptions, partial success, state after failure and recovery. |
+| Preconditions and postconditions | Conditions callers must meet and guarantees after the operation completes. |
+| Ownership and lifetime | Allocation and release responsibilities, borrowing, validity and handle invalidation. |
+| Concurrency and reentrancy | Thread safety, allowed calling and callback threads, lock requirements, blocking and reentrancy. |
+| Side effects and state | External I/O, shared state, emitted events, resource consumption and state transitions. |
+| Cost and timing | Material complexity or performance guarantees, timeouts, cancellation and ordering. |
+| Compatibility and security | API, ABI or protocol stability, deprecation and migration, trust boundaries and prerequisites for safe calls. |
+
+#### C++ and Doxygen format
+
+- Put Doxygen `@file` immediately after the copyright notice in public headers. Use `///` for a one-line declaration comment and a tagged `/** ... */` block for multiple lines. Keep comment content lines to at most 75 characters and start each block paragraph with an `@` tag.
+- Use `///<` for short comments after values or fields. Keep the content to at most 25 characters and align these comments within an enum. When an enum value needs a longer explanation, use leading comments for all its values.
+- Use tags such as `@param`, `@return`, `@pre`, `@post`, `@note`, `@warning`, `@see` and `@deprecated` for the relevant parts of the contract. Use `@par` for named sections such as ownership, lifetime and threading.
+
+#### Framework boundaries
+
+Document these requirements where they apply at boundaries between modules, processes, languages, dynamic libraries or independently released components.
+
+| Boundary | Required information where applicable |
+| --- | --- |
+| Mod and World lifecycle | Order of admission, loading, initialization, readiness, shutdown and unload. Lifetime of handles and scopes, and constraints on active calls, callbacks and background work during teardown. |
+| Public API and released C ABI | Version and stability guarantees, calling convention, layout, extension rules and compatibility policy. |
+| Cross-module resources | Which side allocates and releases resources, release entry points, handle validity, and how errors and exceptions are handled at the boundary. |
+| Interprocess and network protocols | Message format, encoding, version negotiation, ordering, timeouts, retries, idempotency and handling of unknown messages. |
+| ModxxxTool CLI and configuration | Arguments and configuration semantics, applicable defaults and precedence, exit codes, stdout and stderr, output formats consumed by other tools, and migration. |
+| Hooks, Events, Blueprint and asynchronous work | Calling and callback threads, dispatch order, reentrancy, cancellation, continuation, completion and failure behavior. |
+| Security | Input trust assumptions, required grants, validation location, isolation assumptions and safe failure behavior. |
+
+A change to a boundary contract MUST update its authoritative documentation. Follow the project's compatibility, review and verification rules, including migration or versioning where required. For operations that can fail after work begins, state what may have committed, what is rolled back and whether retry is safe.
+
+#### Semantic comment tags
+
+Use an uppercase project tag in an implementation comment when it helps readers locate a constraint, temporary change or item of technical debt. Give the reason or action after the tag.
+
+| Tag | Use |
+| --- | --- |
+| `NOTE` | Important context that the code does not convey. |
+| `RATIONALE` | Reasons for a decision or trade-off. |
+| `TODO` | Specific deferred work. |
+| `FIXME` | A known defect or incorrect behavior. |
+| `HACK` | A temporary compromise in the implementation. |
+| `WORKAROUND` | A temporary measure for an external defect. |
+| `WARNING` | A material risk when calling or changing code. |
+| `INVARIANT` | A condition that must hold. |
+| `SAFETY` | Preconditions or reasoning for memory, type or resource safety. |
+| `SECURITY` | A security constraint or trust boundary. |
+| `LOCKING` | Synchronization, lock coverage or lock order. |
+| `LIFETIME` | Object or reference validity. |
+| `OWNERSHIP` | Resource ownership and release obligations. |
+| `PERF` | A non-obvious performance decision or optimization. |
+| `COMPAT` | A compatibility constraint. |
+| `ABI` | A binary interface constraint. |
+| `DEPRECATED` | A reason for deprecation and a migration path. |
+| `SEE` | A reference to related code, a test or a design document. |
+
+~~~text
+TAG: explanation
+TAG(issue-reference): explanation
 ~~~
 
-#### Contracts at framework boundaries
+Long-lived `TODO`, `FIXME`, `HACK` and `WORKAROUND` comments MUST reference a trackable issue or equivalent task. References MUST resolve to an existing record. For a temporary workaround, document the cause and removal condition, or record what needs to be confirmed. Use `DEPRECATED` with the language's deprecation mechanism and give an alternative or migration path where available. Follow the project's security reporting process where designated. Track vulnerability details in a restricted channel.
 
-| Boundary | Contract to record |
-| --- | --- |
-| Mod loading and World lifecycle | Admission, registration, readiness, shutdown and unload order. When callbacks, handles and scopes become valid and when they expire. |
-| Native SDK and released C ABI | ABI versions, compatibility rules, required layouts and calling conventions. Which side allocates, owns and releases memory or handles. |
-| Hooks, Events and Blueprint APIs | Calling and callback threads, dispatch order, reentrancy, cancellation and continuation requirements where applicable. |
-| Package formats, protocols and configuration | Schema or protocol versions and compatibility. Configuration defaults, precedence and migration. Timeouts and retry semantics for cross-process protocols. |
-| ModxxxTool command-line interfaces | Accepted arguments, exit codes, standard output, standard error and any format consumed by another tool. |
-| External inputs and permissions | Trust boundaries, validation requirements, required grants and rejection behavior. |
+#### Examples
 
-When a failure can occur after work begins, state which effects may already have committed, what is rolled back, and whether retry is safe. Keep SDK and package contract changes in sync with their design and consumer documentation.
+Example identifiers and issue numbers are placeholders.
 
-#### Implementation comment tags
+**Public plugin interface**
 
-Use `TAG:` in an ordinary implementation comment when a tag helps locate the concern, for example `// LOCKING:` in C++ or `# LOCKING:` in Python.
+~~~cpp
+/** @brief Creates a plugin instance for the current host.
+ * @pre The host runtime has been initialized.
+ * @return A new instance, or nullptr if initialization fails.
+ * @post The host cleans up partial initialization on failure.
+ *
+ * @par Ownership
+ * Release the returned instance through DestroyPlugin().
+ *
+ * @par Lifetime
+ * Destroy the instance before unloading its defining module.
+ *
+ * @par Threading
+ * Call on the Game Thread.
+ */
+EXAMPLE_PLUGIN_API FExamplePluginInstance* CreatePlugin();
+~~~
 
-| Tags | Meaning |
-| --- | --- |
-| `NOTE`, `RATIONALE`, `SEE` | Important context, reasons for a decision and references to related code or documentation. |
-| `INVARIANT`, `LOCKING`, `LIFETIME`, `OWNERSHIP` | Conditions that must hold, lock scope or order, resource validity and ownership. |
-| `WARNING`, `SAFETY`, `SECURITY` | Risks when calling or changing code, safety assumptions and trust boundaries. |
-| `PERF`, `COMPAT`, `ABI` | Reasons for performance choices, compatibility requirements and binary interface constraints. |
-| `TODO`, `FIXME`, `WORKAROUND` | Deferred work, known defects and temporary accommodations for external issues. |
+**Locking and reentrancy**
 
-Give `TODO` and `FIXME` an Issue number and a specific action. Use forms such as `TODO(#123):` and `FIXME(#123):`. For a `WORKAROUND`, record the trigger or affected version, the condition for removal and the upstream issue when available.
+~~~cpp
+// LOCKING: Release the registry lock before invoking callbacks.
+// A callback may re-enter the registry and acquire the same lock.
+InvokePluginCallback(Plugin);
+~~~
 
-Keep comments and linked documentation in sync when a contract changes. Let the complexity of the contract determine how much detail to write. In review, check whether the documented guarantees match the behavior and give callers enough information. Apply the existing public API and Doxygen checks to the relevant changes. When improving existing code, prioritize boundaries that other components or Mod authors rely on. [Local checks](#run-the-local-checks)
+**ABI compatibility**
+
+~~~cpp
+// ABI: Preserve existing field offsets for ABI v1 clients.
+// Follow the published size negotiation rules when adding fields.
+struct FExamplePluginDescriptor
+{
+	uint32_t AbiVersion;
+	uint32_t StructSize;
+	const char* Name;
+};
+~~~
+
+**Temporary workaround**
+
+~~~cpp
+// WORKAROUND(#1234): Runtime 2.x may emit duplicate shutdown events.
+// Remove after support for Runtime 2.x ends.
+if (bShutdownStarted)
+{
+	return;
+}
+~~~
+
+**Rationale for a failure path**
+
+~~~cpp
+// RATIONALE: A plugin may disappear during shutdown. Report a
+// recoverable error so the host can finish shutting down.
+if (Plugin == nullptr)
+{
+	return EExampleError::InvalidPlugin;
+}
+~~~
+
+#### Third-party and generated code
+
+Apply manual commenting requirements to project-authored source. Preserve upstream files and applicable legal, license and upstream requirements. Maintain generated documentation in the generator templates, protocol definitions or other source inputs that own the contract.
+
+#### Review and automated checks
+
+Authors and reviewers are responsible for the comments and documentation affected by a change. Use the existing checks for public API coverage and Doxygen format. Reviewers MUST evaluate semantics in the context of the change. [Local checks](#run-the-local-checks)
+
+- [ ] New or changed public declarations state the applicable contracts accurately and completely.
+- [ ] Material threading, lifetime, security and compatibility guarantees are clear and verifiable.
+- [ ] Comments, implementation, tests, examples and related design documents agree.
+- [ ] Long-lived debt and workarounds are traceable. Workarounds state a removal condition or what still needs confirmation.
+- [ ] Comments add relevant, current information and omit confidential material.
 
 ### Runtime performance and security
 
