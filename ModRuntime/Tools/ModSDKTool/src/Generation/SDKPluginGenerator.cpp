@@ -265,7 +265,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			       << " int64 ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve);\n\n";
 			Source << "\nint64 " << LibraryClass
 			       << "::ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve)\n{\n"
-			       << "\tif (!IsInGameThread()) { return " << Errors.WrongThread << "; }\n"
+			       << "\tif (!IsInGameThread()) { return 1; }\n"
 			       << "\treturn UMF_" << Game << "_ConnectHost(Resolve);\n}\n\n";
 			if (!Request.LifecycleArtifact.is_null())
 			{

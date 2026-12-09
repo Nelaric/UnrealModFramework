@@ -23,7 +23,6 @@ inline constexpr const char* WorldScope = "World";
 inline constexpr const char* PlayerScope = "Player";
 /// Supported API thread policy.
 inline constexpr const char* DefaultAPIThread = "GameThread";
-/// Reports framework errors through the generated result.
 /// Delivers events during the current game-thread dispatch.
 inline constexpr const char* DefaultEventPublishRule = "Immediate";
 /// Delivers events on the next tick of their world.
