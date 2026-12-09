@@ -11,7 +11,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
-using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -27,19 +26,7 @@ internal static class UBTPreparation
 		: StringComparer.Ordinal;
 	private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-	internal static JsonDocument DiscoverModules(ILogger logger, string executable, string project, int timeout)
-	{
-		using MemoryStream discovery = new();
-		MHTProcess.Run(
-			logger,
-			executable,
-			new[] { "discover", project },
-			Path.GetDirectoryName(project)!,
-			timeout,
-			standardOutput: discovery
-		);
-		return JsonDocument.Parse(discovery.ToArray());
-	}
+	internal sealed record ExportModule(string Name, string Rules, bool CppExports);
 
 	internal static string PrepareInput(
 		ILogger logger,
@@ -47,14 +34,12 @@ internal static class UBTPreparation
 		string project,
 		string variantDirectory,
 		(string Target, string Platform, string Configuration, string Architecture) variant,
-		string executable,
-		JsonElement blueprintExports,
+		IReadOnlyList<ExportModule> modules,
 		(string Name, string Directory)? blueprintBinding,
 		object reflection,
 		StockSourceLayout? sources,
 		string? clang,
-		int timeout,
-		JsonElement? exportScope
+		int timeout
 	)
 	{
 		if (clang == null || !File.Exists(clang))
@@ -68,28 +53,11 @@ internal static class UBTPreparation
 		{
 			throw new UhtException("ModRuntime MHT: invalid Clang resource directory: " + resources);
 		}
-		string projectRoot = Path.GetDirectoryName(project)!;
-		using JsonDocument? discovery = exportScope.HasValue
-			? null
-			: DiscoverModules(logger, executable, project, timeout);
-		var blueprintOwners =
-			blueprintExports.ValueKind == JsonValueKind.Array
-				? blueprintExports
-					.EnumerateArray()
-					.Select(entry => Identifier(entry, "module"))
-					.ToHashSet(StringComparer.OrdinalIgnoreCase)
-				: new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		var owners = (exportScope ?? discovery!.RootElement)
-			.EnumerateArray()
-			.Where(module =>
-				module.GetProperty("hasMarkers").GetBoolean()
-				|| (blueprintBinding == null && blueprintOwners.Contains(Identifier(module, "name")))
-			)
-			.ToDictionary(
-				module => Path.GetFullPath(module.GetProperty("sourceDirectory").GetString()!),
-				module => Identifier(module, "name"),
-				PathComparer
-			);
+		var owners = modules.ToDictionary(
+			module => Path.GetDirectoryName(Path.GetFullPath(module.Rules))!,
+			module => module.Name,
+			PathComparer
+		);
 		string database = Path.Combine(variantDirectory, "UBT", "compile_commands.json");
 		using JsonDocument descriptor = JsonDocument.Parse(
 			File.ReadAllText(Path.Combine(variantDirectory, "Target.json"))
@@ -137,11 +105,10 @@ internal static class UBTPreparation
 		{
 			ModRuntimeExporter.WriteFileIfChanged(database, "[]"u8.ToArray());
 		}
-		var rootsByName = owners.ToDictionary(pair => pair.Value, pair => pair.Key);
+		var modulesByName = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
 		JsonObject input = new();
 		input["targetType"] = descriptor.RootElement.GetProperty("target").GetProperty("type").GetString();
 		input["reflection"] = JsonSerializer.SerializeToNode(reflection);
-		input["autoDiscoverModules"] = true;
 		input["stockSourceCopies"] = sources != null;
 		if (blueprintBinding is { } binding)
 		{
@@ -153,7 +120,8 @@ internal static class UBTPreparation
 			units.Select(pair => new
 			{
 				name = pair.Key,
-				sourceDirectory = rootsByName[pair.Key],
+				sourceDirectory = Path.GetDirectoryName(modulesByName[pair.Key].Rules),
+				cppExports = modulesByName[pair.Key].CppExports,
 				translationUnits = pair.Value.OrderBy(path => path, StringComparer.Ordinal),
 			})
 		);
@@ -240,13 +208,15 @@ internal static class UBTPreparation
 		return arguments;
 	}
 
-	internal static JsonElement ReadTargetGraph(
+	internal static ExportModule[] ReadExportModules(
 		ILogger logger,
 		string engine,
 		string project,
 		JsonElement target,
 		JsonElement toolchain,
-		int timeout
+		JsonElement blueprintExports,
+		int timeout,
+		bool stock
 	)
 	{
 		var args = TargetArguments(
@@ -271,9 +241,36 @@ internal static class UBTPreparation
 			{
 				using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
 				graph = document.RootElement.Clone();
-			}
+			},
+			stock
 		);
-		return graph;
+		var activeModules = graph
+			.GetProperty("Binaries")
+			.EnumerateArray()
+			.SelectMany(binary => binary.GetProperty("Modules").EnumerateArray())
+			.Select(module => module.GetString()!)
+			.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		var blueprintOwners =
+			blueprintExports.ValueKind == JsonValueKind.Array
+				? blueprintExports
+					.EnumerateArray()
+					.Select(entry => Identifier(entry, "module"))
+					.ToHashSet(StringComparer.OrdinalIgnoreCase)
+				: new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		return graph
+			.GetProperty("Modules")
+			.EnumerateObject()
+			.Where(module =>
+				activeModules.Contains(module.Name) && module.Value.GetProperty("Type").GetString() == "CPlusPlus"
+			)
+			.Select(module => new ExportModule(
+				module.Name,
+				module.Value.GetProperty("Rules").GetString()!,
+				module.Value.TryGetProperty("PublicDefinitions", out var definitions)
+					&& definitions.EnumerateArray().Any(value => value.GetString() == "UMF_CPP_EXPORT_MODULE=1")
+			))
+			.Where(module => module.CppExports || blueprintOwners.Contains(module.Name))
+			.ToArray();
 	}
 
 	internal static string HostArchitecture =>

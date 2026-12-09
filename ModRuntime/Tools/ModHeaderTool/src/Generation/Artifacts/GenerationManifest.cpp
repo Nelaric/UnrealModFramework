@@ -102,16 +102,6 @@ Json GenerationManifest::DescribeWatches(const GenerationModel& Model)
 		ConfigWatches.push_back({{"root", Path::PathToUtf8(Root)}, {"kind", "Config"}, {"files", Names}});
 	}
 	std::set<fs::path> Roots;
-	if (Model.Input.bAutoDiscoverModules)
-	{
-		for (const auto& [Name, Root] : Model.Input.Project.Selection.Modules)
-		{
-			Roots.insert(Root);
-		}
-		ConfigWatches.push_back({{"root", Path::PathToUtf8(Model.Input.Project.File)},
-		                         {"kind", "ExportModules"},
-		                         {"files", Model.Input.Project.Selection.RulesFiles()}});
-	}
 	for (const auto& Module : Model.Input.Modules)
 	{
 		Roots.insert(Module.Root);

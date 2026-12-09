@@ -15,6 +15,7 @@ struct ModuleInput
 	std::string Name;
 	fs::path Root;
 	std::vector<fs::path> TranslationUnits;
+	bool bCppExports = true;
 
 	/// Header spelling relative to the owner's UE include directories.
 	std::string HeaderInclude(const fs::path& File) const;

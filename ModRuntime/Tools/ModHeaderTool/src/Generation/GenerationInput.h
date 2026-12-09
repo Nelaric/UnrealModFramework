@@ -33,7 +33,6 @@ struct GenerationInput
 	std::string Platform;
 	std::string Configuration;
 	std::string Architecture;
-	bool bAutoDiscoverModules = false;
 	bool bStockSourceCopies = false;
 	std::vector<ModuleInput> Modules;
 	std::optional<ModuleInput> BlueprintBindingModule;

@@ -22,15 +22,6 @@ Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in
 
 ## Expose capabilities and connect gameplay
 
-By default, the framework discovers exports in project modules. To include enabled plugins by name or descriptor path, or to exclude modules, put `<project-name>.modexport` beside the `.uproject`.
-
-~~~json
-{
-  "ExcludeModules": ["GameEditor"],
-  "Plugins": ["Combat"]
-}
-~~~
-
 Set project-specific choices in the `[ModExportMetadata]` section of `Config/DefaultGameMod.ini`. For example, `+APIPermissions=ScoreWrite` adds a permission choice. Publish stable IDs, permissions and supported signatures for the capabilities the game will expose. The C++ export markers are in `ExportMetadata`. Declare `ModAPI` or `ModLoader` dependencies in the game modules that directly use those subsystem or loader interfaces.
 
 | Export | C++ declaration | Connection |
@@ -46,7 +37,7 @@ MOD_EXPORT_HOOK()
 int32 ChangeScore(int32 Delta);
 ~~~
 
-For Blueprint exports, open **蓝图Mod导出**, create the independent declaration, and set scope, signature and permissions. Implement an API in its implementation graph. Connect **Hook Point** or **Publish Event** in the gameplay graph, and supply original behavior for a Hook. Compile and save the assets. Only connected Hook and Event declarations from saved assets are exported. Preserve published identities when moving or renaming assets. Blueprint instance APIs accept scalar inputs and scalar or void results. Use the generated SDK's supported payload and operation combinations.
+Blueprint exports are collected from the project and its enabled project or external plugins. Open **蓝图Mod导出**, create the independent declaration, and set scope, signature and permissions. Implement an API in its implementation graph. Connect **Hook Point** or **Publish Event** in the gameplay graph, and supply original behavior for a Hook. Compile and save the assets. Only connected Hook and Event declarations from saved assets are exported. Preserve published identities when moving or renaming assets. Blueprint instance APIs accept scalar inputs and scalar or void results. Use the generated SDK's supported payload and operation combinations.
 
 ### Integrate World readiness and shutdown
 
@@ -77,13 +68,13 @@ Add this line at the end of the `.Build.cs` constructor for each module that dec
 ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
 ~~~
 
-Build the Editor or Game target from the IDE or with the stock UE build scripts. During the UBT build, the plugin scans the exports, generates the bindings, and stages compiler inputs under the project's `Intermediate/ModTools/Sources` directory. This includes `.cpp` files beside the module's `.Build.cs`. If the registration is missing, the build diagnostic identifies the module, its rules file and the line to add.
+Build the Editor or Game target from the IDE or with the stock UE build scripts. UBT supplies the registered project and plugin modules for the current target. The framework generates their bindings and stages compiler inputs under `Intermediate/ModTools/Sources`, including `.cpp` files beside each module's `.Build.cs`.
 
 C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 
 UHT runs ModHeaderTool (MHT) to validate active C++ and saved Blueprint exports, and ModSourceTool (MST) to validate and prepare C++ Hook sources. Fix diagnostics at the indicated source location. The distribution locates both tools and libclang automatically. For a local replacement, set `UMF_MHT_EXECUTABLE` or `UMF_MOD_SOURCE_TOOL_EXECUTABLE`. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
 
-For discovery problems, run `ModHeaderTool discover <game.uproject>` to see selected modules and export markers. For declaration and option diagnostics, run `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
+For lexical diagnostics on declarations and options, run `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
 
 ~~~text
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended

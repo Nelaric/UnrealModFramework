@@ -22,15 +22,6 @@ Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源�
 
 ## 开放能力并接入玩法
 
-框架默认发现工程模块的导出。要按名称或描述文件路径纳入已启用插件，或排除模块，在 `.uproject` 旁放置 `<工程名>.modexport`。
-
-~~~json
-{
-  "ExcludeModules": ["GameEditor"],
-  "Plugins": ["Combat"]
-}
-~~~
-
 在 `Config/DefaultGameMod.ini` 的 `[ModExportMetadata]` 节设置游戏专属选项。例如 `+APIPermissions=ScoreWrite` 添加权限选项。为公开能力发布稳定 ID、权限及受支持的签名。C++ 导出标记位于 `ExportMetadata`。直接调用子系统或加载器接口的游戏模块须声明对应的 `ModAPI` 或 `ModLoader` 依赖。
 
 | 导出 | C++ 声明 | 接入方式 |
@@ -46,7 +37,7 @@ MOD_EXPORT_HOOK()
 int32 ChangeScore(int32 Delta);
 ~~~
 
-蓝图导出时，打开 **蓝图Mod导出**，创建独立声明并设置作用域、签名和权限。在 API 实现图中编写实现。将 **Hook Point** 或 **Publish Event** 接入玩法图，并为 Hook 提供原版逻辑。编译并保存资产。导出只收集已保存资产中接通的 Hook 和 Event。移动或重命名时保留已发布的身份。蓝图实例 API 接受标量输入和标量或空返回值。使用生成 SDK 支持的载荷和操作组合。
+框架收集工程及已启用的工程插件和外部插件中的蓝图导出。打开 **蓝图Mod导出**，创建独立声明并设置作用域、签名和权限。在 API 实现图中编写实现。将 **Hook Point** 或 **Publish Event** 接入玩法图，并为 Hook 提供原版逻辑。编译并保存资产。导出只收集已保存资产中接通的 Hook 和 Event。移动或重命名时保留已发布的身份。蓝图实例 API 接受标量输入和标量或空返回值。使用生成 SDK 支持的载荷和操作组合。
 
 ### 接入 World 就绪和关闭流程
 
@@ -77,13 +68,13 @@ MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生�
 ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
 ~~~
 
-从 IDE 或 UE 自带的构建脚本构建 Editor 或 Game 目标即可。官方 UE 安装可以直接使用这项接入。插件在 UBT 构建期间扫描导出、生成绑定，并在工程的 `Intermediate/ModTools/Sources` 下准备编译副本。`.Build.cs` 同层的 `.cpp` 也会编译。缺少接入行时，构建会指出模块、`.Build.cs` 路径和需要添加的代码。
+使用 IDE 或 UE 自带的构建脚本构建 Editor 或 Game 目标。UBT 提供当前目标已配置的工程模块和插件模块。框架为这些模块生成绑定，并在 `Intermediate/ModTools/Sources` 下准备编译副本，其中包括各模块 `.Build.cs` 同层的 `.cpp`。
 
 C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 
 UHT 调用 ModHeaderTool（MHT）校验活动 C++ 和已保存蓝图的导出，调用 ModSourceTool（MST）校验并准备 C++ Hook 源码。在诊断指出的源码位置修正错误。发行物自动定位两项工具和 libclang。替换本地工具可设置 `UMF_MHT_EXECUTABLE` 或 `UMF_MOD_SOURCE_TOOL_EXECUTABLE`。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
 
-遇到发现问题时，运行 `ModHeaderTool discover <game.uproject>` 查看选中模块和导出标记。检查声明及选项问题时，运行 `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
+需要对声明和选项做词法诊断时，运行 `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
 
 ~~~text
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended

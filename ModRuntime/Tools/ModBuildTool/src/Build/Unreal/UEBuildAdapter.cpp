@@ -150,8 +150,7 @@ void UEBuildAdapter::RefreshUEWatches(const fs::path& ContextSetPath)
 	fs::path Changed = BuildInputs::ChangedWatchedDirectory(Batch.at("watchedDirectories"));
 	if (Changed.empty())
 	{
-		// An edit can introduce the first export in a previously ordinary module. Regather UBT's
-		// actions in this build so the new UHT compilation unit reaches the owning binary.
+		// Edits in registered modules can add generated UHT compile actions to the owning binary.
 		std::set<std::string> Sources;
 		for (const auto& Watch : Batch.at("watchedDirectories"))
 		{

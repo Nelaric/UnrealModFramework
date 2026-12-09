@@ -19,27 +19,43 @@ internal sealed class StockSourceLayout
 	private sealed record Registration(string File, string RulesHash, SourceRoot[] Roots);
 
 	private readonly SourceRoot[] roots;
-	private readonly Dictionary<string, Registration> registrations = new(StringComparer.OrdinalIgnoreCase);
+	private readonly List<Registration> registrations = new();
 	private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
 		? StringComparison.OrdinalIgnoreCase
 		: StringComparison.Ordinal;
 
-	internal StockSourceLayout(string projectRoot, string variant)
+	internal StockSourceLayout(
+		string projectRoot,
+		string variant,
+		UHTManifest manifest,
+		IEnumerable<UBTPreparation.ExportModule> modules
+	)
 	{
 		string directory = Path.Combine(projectRoot, "Intermediate", "ModTools", "Sources", variant);
-		if (Directory.Exists(directory))
+		var reflected = manifest.Modules.ToDictionary(module => module.Name, StringComparer.OrdinalIgnoreCase);
+		foreach (var module in modules.Where(module => module.CppExports))
 		{
-			foreach (string module in Directory.EnumerateDirectories(directory))
+			string file = Path.Combine(directory, module.Name, "Sources.json");
+			var registration = File.Exists(file) ? ReadRegistration(file) : null;
+			if (
+				registration == null
+				|| !registration.RulesHash.Equals(
+					Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(module.Rules))),
+					StringComparison.OrdinalIgnoreCase
+				)
+				|| (reflected.TryGetValue(module.Name, out var reflection) && !UsesCopies(reflection, registration))
+			)
 			{
-				string file = Path.Combine(module, "Sources.json");
-				if (File.Exists(file))
-				{
-					registrations.Add(Path.GetFileName(module), ReadRegistration(file));
-				}
+				throw new UhtException(
+					$"{module.Rules}: error: ModRuntime export module {module.Name} must register its source copies for {variant}. "
+						+ "Ensure ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory); "
+						+ "runs at the end of the module rules constructor for this target."
+				);
 			}
+			registrations.Add(registration);
 		}
 		roots = registrations
-			.Values.SelectMany(entry => entry.Roots)
+			.SelectMany(entry => entry.Roots)
 			.OrderByDescending(root => root.Copy.Length)
 			.ToArray();
 	}
@@ -57,37 +73,6 @@ internal sealed class StockSourceLayout
 			))
 			.ToArray();
 		return new Registration(path, entry.GetProperty("rulesHash").GetString()!, registeredRoots);
-	}
-
-	internal void ValidateRegistrations(UHTManifest manifest, JsonElement scope, string variant)
-	{
-		var active = manifest.Modules.ToDictionary(module => module.Name, StringComparer.OrdinalIgnoreCase);
-		foreach (JsonElement export in scope.EnumerateArray())
-		{
-			string name = UBTPreparation.Identifier(export, "name");
-			if (!export.GetProperty("hasMarkers").GetBoolean() || !active.TryGetValue(name, out var module))
-			{
-				continue;
-			}
-			string rules = Path.Combine(export.GetProperty("sourceDirectory").GetString()!, name + ".Build.cs");
-			if (
-				registrations.TryGetValue(name, out Registration? registration)
-				&& File.Exists(rules)
-				&& registration.RulesHash.Equals(
-					Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(rules))),
-					StringComparison.OrdinalIgnoreCase
-				)
-				&& UsesCopies(module, registration)
-			)
-			{
-				continue;
-			}
-			throw new UhtException(
-				$"{rules}: error: ModRuntime export module {name} must register its source copies for {variant}. "
-					+ "Ensure ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory); "
-					+ "runs at the end of the module rules constructor for this target."
-			);
-		}
 	}
 
 	private static bool UsesCopies(UHTManifest.Module module, Registration registration)
@@ -130,7 +115,7 @@ internal sealed class StockSourceLayout
 
 	internal void TrackInputs(IUhtExportFactory factory)
 	{
-		foreach (Registration registration in registrations.Values)
+		foreach (Registration registration in registrations)
 		{
 			factory.AddExternalDependency(registration.File);
 		}
