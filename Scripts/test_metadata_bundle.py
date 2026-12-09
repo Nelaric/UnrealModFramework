@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,26 @@ def digest(data):
 
 def variant(name, architecture, platform="Win64"):
     return {"name": name, "platform": platform, "configuration": "Development", "architecture": architecture}
+
+
+def metadata_generator_version():
+    # Synthetic bundles must match the MBT executable built from this checkout.
+    source = Path(__file__).resolve().parents[1] / "ModRuntime/Tools/ModBuildTool/src/Build/Unreal/MetadataBundle.cpp"
+    match = re.search(
+        r'^constexpr const char\* Generator = "(ModBuildTool\.Metadata/\d+)";
+    if match is None:
+        raise ValueError("Cannot find the metadata generator version in MetadataBundle.cpp.")
+    return match.group(1)
+
+
+def make_bundle(project, bundle, platform, config):
+,
+        source.read_text(encoding="utf-8-sig"),
+        re.MULTILINE,
+    )
+    if match is None:
+        raise ValueError("Cannot find the metadata generator version in MetadataBundle.cpp.")
+    return match.group(1)
 
 
 def make_bundle(project, bundle, platform, config):
@@ -86,7 +107,7 @@ def make_bundle(project, bundle, platform, config):
             {
                 "format": "UMF.MetadataBundle",
                 "schemaVersion": 1,
-                "generatorVersion": "ModBuildTool.Metadata/2",
+                "generatorVersion": metadata_generator_version(),
                 "project": source,
                 "sourceCommit": SOURCE_COMMIT,
                 "engine": {"major": 5, "minor": 6, "patch": 1, "upstreamCommit": ENGINE_COMMIT},
