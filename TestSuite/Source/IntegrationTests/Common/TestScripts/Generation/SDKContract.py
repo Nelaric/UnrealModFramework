@@ -16,7 +16,26 @@ def main():
         f"Expected: Complete SDK projection\nActual: {contract['status']} {contract.get('unsupportedAPIs', [])}",
     )
     expect_equal(contract["contractHash"], host.manifest["contractHash"], "Host/SDK contract fingerprint")
-    expect_equal(contract["nativeABIHash"], host.abi()["nativeABIHash"], "SDK refers to the real ABI")
+    abi = host.abi()
+    expect_equal(contract["nativeABIHash"], abi["nativeABIHash"], "SDK refers to the real ABI")
+    expect_equal(contract["schemaVersion"], abi["schemaVersion"], "SDK and native descriptor versions agree")
+    if contract["schemaVersion"] >= 4:
+        require(
+            not {"errorHeader", "errorCodeEncodingVersion"}.intersection(contract),
+            "The SDK contract publishes an error-code header or encoding",
+        )
+        require(
+            not {"statusCodes", "errorCodeEncodingVersion"}.intersection(abi),
+            "The ABI descriptor publishes a global status table or error-code encoding",
+        )
+        require(
+            all(not header["path"].endswith(".moderrors.h") for header in host.files("SdkHeader")),
+            "The SDK published a generated error header",
+        )
+        require(
+            all(not {"failureRule", "sourceErrorCodes"}.intersection(api) for api in contract["apis"]),
+            "An SDK API exposes a generated failure policy or its source error codes",
+        )
     expect_equal(contract["unresolvedTypeCount"], 0, "All SDK input types resolved")
     expect_equal(contract["unsupportedAPIs"], [], "No declared Actor API was discarded")
     signature_hooks = {f"hook/{ACTOR}/hook{arity}-{result}" for arity in range(5) for result in ("void", "value")}
@@ -36,7 +55,7 @@ def main():
         "GetSelf": ([], OBJECT, []),
     }
     entries = {entry["id"]: entry for entry in contract["apis"]}
-    native = {entry["id"]: entry for entry in host.abi()["apis"]}
+    native = {entry["id"]: entry for entry in abi["apis"]}
     expect_equal(len(entries), len(contract["apis"]), "Unique SDK entries")
     for name, (parameters, result, permissions) in expected.items():
         identity = f"api/{ACTOR}/{name.lower()}"
@@ -47,7 +66,7 @@ def main():
             f"{name} is callable on the World Actor reference",
         )
         expect_equal(entry["permissions"], permissions, f"{name} permissions")
-        expect_equal((entry["thread"], entry["failureRule"]), ("GameThread", "ReturnError"), f"{name} calling rules")
+        expect_equal(entry["thread"], "GameThread", f"{name} calling thread")
         expect_equal(entry["result"], result, f"{name} result")
         if name == "ReadOther":
             # A mod can pass a projected Actor without installing the game's C++ header.

@@ -34,8 +34,7 @@ bool FPerformanceTestsAPIHostCases::RunTest(const FString& Case)
 		    if (Native)
 		    {
 			    int32 V = 0;
-			    return N.Table.A_55427dfbcf82c1d4(N.Caller.Native.Context, N.Caller.Object, &V) == MOD_ERROR_NONE ? V
-			                                                                                                      : -1;
+			    return N.Table.A_55427dfbcf82c1d4(N.Caller.Native.Context, N.Caller.Object, &V) == 0u ? V : -1;
 		    }
 		    auto R = B.GetValue().GetValue();
 		    return R.IsSuccess() ? R.GetValue() : -1;

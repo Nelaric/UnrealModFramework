@@ -25,11 +25,11 @@ bool FFunctionalTestsAPIHostCases::RunTest(const FString& Case)
 	const auto Compute = N.Table.A_8a191e4ced4623d2;
 	if (!TestTrue(TEXT("Generated virtual method slot"), Compute != nullptr))
 		return false;
-	TestEqual(TEXT("Exception at the host boundary maps to InternalError"),
-	          Compute(N.Caller.Native.Context, N.Caller.Object, MIN_int32, &Out), MOD_ERROR_INTERNALERROR);
+	TestTrue(TEXT("Exception at the host boundary reports invocation failure"),
+	         Compute(N.Caller.Native.Context, N.Caller.Object, MIN_int32, &Out) != 0);
 	TestEqual(TEXT("Failed native output is cleared"), Out, 0);
 	TestEqual(TEXT("Same caller can invoke the provider after the failure"),
-	          Compute(N.Caller.Native.Context, N.Caller.Object, 5, &Out), MOD_ERROR_NONE);
+	          Compute(N.Caller.Native.Context, N.Caller.Object, 5, &Out), 0u);
 	return TestEqual(TEXT("Derived implementation still works"), Out, 110);
 }
 } // namespace Mod::Tests

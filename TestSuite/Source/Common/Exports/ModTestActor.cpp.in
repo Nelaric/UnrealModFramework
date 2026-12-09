@@ -21,7 +21,7 @@ int32 AModTestActor::ApplyPositive(int32 Delta)
 {
 	if (Delta <= 0)
 	{
-		return MOD_SOURCE_FAILURE(MOD_ERROR_TEST_NONPOSITIVE, 0x30010001u, -1);
+		return MIN_int32;
 	}
 	return Increase(Delta);
 }

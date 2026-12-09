@@ -9,6 +9,7 @@ from .TestContext import TestContext, output_of, require, run
 
 def scan(source, directory="Scan"):
     context = TestContext()
+    tool = context.tool("ModHeaderTool")
     root = Path.cwd() / directory
     module = root / "Source/Probe"
     module.mkdir(parents=True, exist_ok=True)
@@ -21,6 +22,20 @@ def scan(source, directory="Scan"):
     (module / "Probe.h").write_text(source, encoding="utf-8", newline="\n")
     # Controlled input for the lexical option validator. Host generation uses
     # the metadata bundle emitted by the real Editor and MBT.
+    choices = {
+        "APIScopes": ["World", "Player"],
+        "APIThreads": ["GameThread"],
+        "APIPermissions": [],
+        "EventSourceScopes": ["World"],
+        "EventPublishRules": ["Immediate", "NextTick"],
+        "EventUnsubscribeRules": ["Immediate"],
+        "HookStages": ["Pre", "On", "Post"],
+        "HookOperations": ["ModifyInputs", "Cancel", "Replace"],
+        "ExtensionAuthorities": ["Server"],
+    }
+    export_headers = tool.parents[3] / "Source/Runtime/ExportMetadata/Public"
+    if (export_headers / "ModSourceFailure.h").is_file():
+        choices["APIFailureRules"] = ["ReturnError"]
     options = root / "ScanOptions.json"
     options.write_text(
         json.dumps(
@@ -31,23 +46,12 @@ def scan(source, directory="Scan"):
                 "InputFiles": [],
                 "Inputs": {},
                 "FunctionRedirects": [],
-                "Options": {
-                    "APIScopes": ["World", "Player"],
-                    "APIThreads": ["GameThread"],
-                    "APIPermissions": [],
-                    "APIFailureRules": ["ReturnError"],
-                    "EventSourceScopes": ["World"],
-                    "EventPublishRules": ["Immediate", "NextTick"],
-                    "EventUnsubscribeRules": ["Immediate"],
-                    "HookStages": ["Pre", "On", "Post"],
-                    "HookOperations": ["ModifyInputs", "Cancel", "Replace"],
-                    "ExtensionAuthorities": ["Server"],
-                },
+                "Options": choices,
             }
         ),
         encoding="utf-8",
     )
-    return run([context.tool("ModHeaderTool"), "scan", project, options])
+    return run([tool, "scan", project, options])
 
 
 def declarations(source, directory="Scan"):

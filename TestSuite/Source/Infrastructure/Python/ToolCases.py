@@ -1,7 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Independent consumers of the current target's real generation and native build evidence."""
 
-import json
 import shutil
 import statistics
 import subprocess
@@ -12,15 +11,6 @@ from .Automation import expect_automation
 from .BuildEvidence import HostArtifacts
 from .GenerationCases import GenerationInputs, rejected, write
 from .TestContext import TestContext, expect_equal, output_of, read_json, require, run
-
-
-def json_result(command, label, cwd=None):
-    process = subprocess.run(command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    require(
-        process.returncode == 0,
-        f"{label} exited with {process.returncode}\n{process.stderr[-5000:]}\n{process.stdout[-1000:]}",
-    )
-    return json.loads(process.stdout)
 
 
 def compile_probe(host, source, public_only=False, include=None, c=False):
@@ -113,55 +103,6 @@ def full_view(script):
     # The complete Actor hierarchy includes UE methods with unsupported projections.
     # The documented all-public-members contract rejects that specific member instead of silently dropping it.
     rejected(f.generate(), r"cannot generate complete FullView for 'AModTestActor'.*::[^\n]+:")
-
-
-def source_timing():
-    host = HostArtifacts()
-    generation = read_json(host.host_target / "GenerationRequest.json")
-    build = read_json(Path(generation["buildInput"]))
-    args = list(build["analysisArguments"])
-    resource = next((x.partition("=")[2] for x in args if x.startswith("-resource-dir=")), None)
-    if resource is None:
-        i = args.index("-resource-dir")
-        resource = args[i + 1]
-        del args[i : i + 2]
-    else:
-        args.remove("-resource-dir=" + resource)
-    unit = host.project / "Source/Common/Private/ModTestActor.cpp"
-    key = "api/ue.common.modtestactor/applypositive"
-    sr = next(r for r in read_json(host.output / "Diagnostics/TestSuite.sources.json") if r["exportId"] == key)
-    fn, sig = sr["sourceSignature"].split(" : ", 1)
-    request = Path.cwd() / "Analysis.json"
-    write(
-        request,
-        dict(
-            format="UMF.SourceAnalysisRequest",
-            schemaVersion=2,
-            compilationDatabase=build["compilationDatabase"],
-            projectRoot=str(host.project),
-            target=host.context.target,
-            libclang=generation["libclang"],
-            resourceDirectory=resource,
-            analysisArguments=args,
-            members=[
-                dict(id=key, module="Common", source=str(unit), translationUnit=str(unit), function=fn, signature=sig)
-            ],
-        ),
-    )
-    times = []
-    for i in range(4):
-        start = time.perf_counter()
-        report = json_result(
-            [host.context.tool("ModSourceTool"), "analyze-errors", request], "Analyze real Actor source"
-        )
-        duration = time.perf_counter() - start
-        expect_equal(report["format"], "UMF.SourceAnalysisReport", "MST report")
-        (entry,) = report["members"]
-        expect_equal(entry["definition"]["function"], fn, "Resolved source definition")
-        require("MOD_ERROR_TEST_NONPOSITIVE" in json.dumps(entry["failures"]), "MST lost the authored business failure")
-        if i:
-            times.append(duration)
-    print(f"Measurement MST source analysis median {statistics.median(times):.6f}s samples {times}")
 
 
 def measure_build(ctx):
