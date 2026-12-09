@@ -24,10 +24,29 @@ FModExtensionWorld::FModExtensionWorld(UWorld& InWorld, uint64 InGeneration) : W
 {
 }
 
+const TOptional<TSet<FName>>& FModExtensionWorld::GetGrantRestriction(const FString& ModId) const
+{
+	static const TOptional<TSet<FName>> NoGrants{TSet<FName>{}};
+	const auto* Restriction = Session ? Session->GrantRestrictions.Find(ModId) : nullptr;
+	return Restriction ? *Restriction : NoGrants;
+}
+
 bool FModExtensionWorld::HasGrant(const FString& ModId, FName Permission) const
 {
-	const auto* Grants = Policy.Grants.Find(ModId);
-	return Permission.IsNone() || (Grants && Grants->Contains(Permission));
+	const auto& Grants = GetGrantRestriction(ModId);
+	return Permission.IsNone() || !Grants.IsSet() || Grants->Contains(Permission);
+}
+
+TModResult<Mod::API::FCaller> FModExtensionWorld::CreateAPICaller(const FString& ModId) const
+{
+	return APIRegistry->CreateCallerWithPermissions(APIScope, GetGrantRestriction(ModId));
+}
+
+TModResult<Mod::API::FLocalPlayerCaller> FModExtensionWorld::OpenLocalPlayer(ULocalPlayer* Player, FName TypeId,
+                                                                          const TCHAR* Signature,
+                                                                          const FString& ModId) const
+{
+	return APIHostOwner->OpenLocalPlayerWithPermissions(Player, TypeId, Signature, GetGrantRestriction(ModId));
 }
 
 bool FModExtensionWorld::Owns(const UObject& Instance) const
@@ -138,7 +157,6 @@ bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Err
 		}
 		auto NewSession = MakeShared<FModExtensionSession>();
 		NewSession->Admission = Loader.PinPackageSession();
-		NewSession->Grants = Policy.Grants;
 		for (int32 Index : Sorted)
 		{
 			auto Lease = Loader.PinMountedPackage(Packages[Index].ModId);
@@ -147,9 +165,14 @@ bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Err
 				Error = TEXT("Package became unavailable: ") + Packages[Index].ModId;
 				return false;
 			}
-			if (!NewSession->Grants.Contains(Lease->ModId))
+			auto& Grants = NewSession->GrantRestrictions.Add(Lease->ModId);
+			if (const auto* Override = Policy.Grants.Find(Lease->ModId))
 			{
-				NewSession->Grants.Add(Lease->ModId, Lease->GrantedCapabilities);
+				Grants.Emplace(*Override);
+			}
+			else if (!Lease->bUsePublishedCapabilities)
+			{
+				Grants.Emplace(Lease->GrantedCapabilities);
 			}
 			NewSession->Packages.Add(MoveTemp(Lease));
 		}
@@ -174,7 +197,6 @@ bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Err
 		}
 	}
 	Session = Host.ExtensionSession;
-	Policy.Grants = Session->Grants;
 	for (const auto& Package : Session->Packages)
 	{
 		for (const FName Grant : Package->Extensions.RequiredGrants)
@@ -567,14 +589,17 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 		}
 		Writer->WriteValue(TEXT("release"), ReleaseId);
 		Writer->WriteValue(TEXT("compatibility"), Package.GameplayRelease.CompatibilityDigest);
-		TArray<FName> Grants = Policy.Grants.FindRef(Package.ModId).Array();
-		Grants.Sort(FNameLexicalLess());
-		Writer->WriteArrayStart(TEXT("grants"));
-		for (const FName Grant : Grants)
+		if (const auto& Restriction = GetGrantRestriction(Package.ModId); Restriction.IsSet())
 		{
-			Writer->WriteValue(Grant.ToString().ToLower());
+			TArray<FName> Grants = Restriction->Array();
+			Grants.Sort(FNameLexicalLess());
+			Writer->WriteArrayStart(TEXT("grants"));
+			for (const FName Grant : Grants)
+			{
+				Writer->WriteValue(Grant.ToString().ToLower());
+			}
+			Writer->WriteArrayEnd();
 		}
-		Writer->WriteArrayEnd();
 		Writer->WriteObjectEnd();
 	}
 	Writer->WriteArrayEnd();

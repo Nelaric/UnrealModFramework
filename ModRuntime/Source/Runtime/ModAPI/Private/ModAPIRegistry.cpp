@@ -38,7 +38,8 @@ struct FCallerState
 {
 	bool bActive = true;
 	TSharedPtr<FScopeState> Scope;
-	TSet<FName> Permissions;
+	// An unset restriction allows the caller to use its published views.
+	TOptional<TSet<FName>> Permissions;
 	TWeakPtr<FRegistryState> Registry;
 };
 
@@ -506,6 +507,11 @@ TModResult<void> FRegistry::CloseScope(const FScope& Scope)
 
 TModResult<FCaller> FRegistry::CreateCaller(const FScope& Scope, TSet<FName> Permissions)
 {
+	return CreateCallerWithPermissions(Scope, TOptional<TSet<FName>>(MoveTemp(Permissions)));
+}
+
+TModResult<FCaller> FRegistry::CreateCallerWithPermissions(const FScope& Scope, TOptional<TSet<FName>> Permissions)
+{
 	if (!IsInGameThread())
 	{
 		return TModResult<FCaller>::Failure(EError::WrongThread);
@@ -860,11 +866,14 @@ TModResult<UObject*> FHostAccess::Enter(const FObjectBinding& Binding, FName Typ
 	{
 		return TModResult<UObject*>::Failure(EError::ReadOnly);
 	}
-	for (FName Permission : Permissions)
+	if (const auto& Grants = Target->Caller->Permissions; Grants.IsSet())
 	{
-		if (!Target->Caller->Permissions.Contains(Permission))
+		for (FName Permission : Permissions)
 		{
-			return TModResult<UObject*>::Failure(EError::PermissionDenied);
+			if (!Grants->Contains(Permission))
+			{
+				return TModResult<UObject*>::Failure(EError::PermissionDenied);
+			}
 		}
 	}
 	if (Target->Provider && Target->Provider->bManagedService)

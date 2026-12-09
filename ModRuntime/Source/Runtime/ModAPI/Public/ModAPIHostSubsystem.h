@@ -137,6 +137,12 @@ private:
 		TMap<FName, Mod::API::FRegistration> Providers;
 	};
 
+	TModResult<Mod::API::FWorldCaller> OpenWorldCallerWithPermissions(UWorld* World, FName TypeId,
+	                                                                 const TCHAR* Signature,
+	                                                                 TOptional<TSet<FName>> Permissions);
+	TModResult<Mod::API::FLocalPlayerCaller> OpenLocalPlayerWithPermissions(ULocalPlayer* Player, FName TypeId,
+	                                                                      const TCHAR* Signature,
+	                                                                      TOptional<TSet<FName>> Permissions);
 	TModResult<FPlayerScope*> OpenPlayerScope(ULocalPlayer* Player, UWorld* World);
 	void CloseLocalPlayer(ULocalPlayer* Player);
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);

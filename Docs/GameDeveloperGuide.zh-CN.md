@@ -51,17 +51,17 @@ int32 ChangeScore(int32 Delta);
 ### 接入 World 就绪和关闭流程
 
 1. 在 Game Thread 上使用 `UModAPIHostSubsystem::RegisterWorldProvider` 注册各个有效的 World API 提供者，并在所需期间保留注册。
-2. 在 World 扩展子系统中定义内容槽、Patch 锚点和权限。开放玩法前以游戏的 World 策略调用 `UModExtensionSubsystem::Prepare`。准备成功并且 `IsReady` 后才允许玩家进入。用 `SetFailureHandler` 处理 World 的终止失败。分别处理包准入和 World 就绪结果。
+2. 定义游戏开放的内容槽和 Patch 锚点。开放玩法前以游戏的 World 策略调用 `UModExtensionSubsystem::Prepare`。准备成功并且 `IsReady` 后才允许玩家进入。用 `SetFailureHandler` 处理 World 的终止失败。分别处理包准入和 World 就绪结果。
 3. 多人游戏将握手接入连接准入。登录时校验发行及契约身份，Join 前要求客户端确认就绪计划。加载存档时在应用 World 效果前校验发行物与必需 Mod，并提供 Mod 数据和持久引用的迁移。
 4. 关闭时调用 `Stop` 停止接收并排空回调，同时清理游戏持有的引用。进入新 World 后重新获取绑定。变更包集合时，在全部 World 排空后调用 `EndExtensionSession`。替换已加载的原生版本时启动新进程。
 
 API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
-为 C++20 原生作者在源类型上导出玩法 API、允许的 Hook 阶段和 Event。MDT 将这些声明生成为相应的 SDK 行为类。例如游戏中的 `AExampleCharacter` 对应作者在 `ExampleCharacter.h` 中继承的 `UExampleCharacter`。游戏端导出名称和签名决定作者可用的行为方法。`FString` 值参数和常量引用参数使用有长度限制的 UTF-8 传输。Hook 和 Event 覆盖中调用的 API 仍须通过其本身的授权。
+为 C++20 原生作者在源类型上导出玩法 API、允许的 Hook 阶段和 Event。MDT 将这些声明生成为相应的 SDK 行为类。例如游戏中的 `AExampleCharacter` 对应作者在 `ExampleCharacter.h` 中继承的 `UExampleCharacter`。游戏端导出名称和签名决定作者可用的行为方法。`FString` 值参数和常量引用参数使用有长度限制的 UTF-8 传输。从 Hook 和 Event 覆写中调用 API 时，适用同一套已发布的 API 契约。
 
-如需提供对象操作，在 `Prepare` 前填写 `FWorldPolicy::NativeObjects`。每个别名对应确切导出的 World `TypeId` 和授予目标 Mod 的权限。设置弱引用 `Object` 后，Native SDK 和反射行为类的类型化查找节点都可以使用该别名。设置明确的 `FSoftClassPath` 以加载获准类，包括蓝图类。使用 `bCreate` 授权构造普通 UObject，使用 `bRetain` 授权强引用租约。通过 `bReadOnly` 控制别名是否允许经导出 API 修改对象。使用时校验注册的投影、当前 World 和授权。
+如需提供对象操作，在 `Prepare` 前填写 `FWorldPolicy::NativeObjects`。每个别名对应确切导出的 World `TypeId` 和供自定义授权策略使用的权限 ID。设置弱引用 `Object` 后，Native SDK 和反射行为类的类型化查找节点都可以使用该别名。设置明确的 `FSoftClassPath` 以加载获准类，包括蓝图类。使用 `bCreate` 授权构造普通 UObject，使用 `bRetain` 授权强引用租约。通过 `bReadOnly` 控制别名是否允许经导出 API 修改对象。使用时校验注册的投影、当前 World 和设置的权限限制。
 
-对于已导出的本地玩家提供者，在 `NativePlayers` 中为其添加别名，指定确切的类型、本地玩家和授权。SDK 的 `FGamePlayer` 使用现有玩家作用域和提供者注册表。玩家或控制器发生变化时撤销原上下文。
+对于已导出的本地玩家提供者，在 `NativePlayers` 中为其添加别名，指定确切的类型、本地玩家和权限 ID。SDK 的 `FGamePlayer` 使用现有玩家作用域和提供者注册表。玩家或控制器发生变化时撤销原上下文。
 
 World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到 `OnModWorldReady`。`ReflectNativeMod` 可在游戏线程通过 V2 缓冲区协议访问指定 Mod 自有对象的反射。 [Native API 参考](API/README.zh-CN.md#native-sdk)
 
@@ -112,7 +112,9 @@ SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己
 
 Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor 使用 `-UsePaks -UseIoStore` 启动。若需加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 节加入 `s.AllowUnversionedContentInEditor=1`。
 
-在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节设置策略。
+包通过准入后，默认可以使用宿主已发布的 Hook、Event 和 API，以及当前 World 提供的内容槽、Patch 锚点和服务。宿主会校验签名、阶段和允许的操作。游戏需要按 Mod 限制权限时，可在显式加载时设置 `FLoadPolicy::Grants`，或在首次准备 World 时设置 `FWorldPolicy::Grants`。把某个 Mod 的权限集合设为空时，该 Mod 只能执行无需授权的操作。
+
+在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节可以调整包发现、准入和网络兼容性策略。
 
 | 目的 | 设置 |
 | --- | --- |
@@ -120,16 +122,16 @@ Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor �
 | 选择一个集合并指定必需 Mod | `+EnabledMods=<ModId>` 和 `+RequiredMods=<ModId>`。用 `bEnableAllMods=False` 并保持启用列表为空来选择空集合。 |
 | 固定精确归档 | `+PinnedArchives=<ModId>=<归档 SHA-256>`。 |
 | 启用归档许可名单 | 使用打包结果中的 `sha256`，为每个批准包添加 `+TrustedPackageSha256=<digest>`。名单有内容时默认启用。`bEnforcePackageAllowlist=True` 即使名单为空也强制匹配。`False` 关闭检查。 |
-| 授予玩法能力 | `+ExtensionGrants=<ModId>=<权限 ID>`。 |
-| 加载原生扩展 | SDK 使用 C ABI 头文件编译，并检查各目标原生库。通过游戏的归档策略和玩法授权控制准入及扩展访问。原生库具有游戏进程权限。 |
 | 准入注册表不同的兼容目标或获准的等价归档 | 各兼容目标的 `NetworkBaseCompatibilitySha256` 均设置为获准的共同摘要。对于获准的等价 Mod 发行，使用 `+GameplayReleases=<归档 SHA-256>=<ReleaseId>=<兼容性 SHA-256>`。 |
+
+SDK 使用 C ABI 头文件编译原生扩展，并检查各目标原生库。原生库具有游戏进程权限。
 
 游戏代码可在开放玩法前于 Game Thread 调用 `IModLoaderModule::LoadPackage` 或 `LoadDirectory`，并处理完成结果。监听目录可发现新包。验证替换版本时启动新进程。
 
 ## 验证完整发行
 
 1. 将生成的 SDK 插件复制到独立 Mod 工程的 `Plugins/` 下。用匹配的 Editor 打开，在 `Content/` 下创建资产或地图。
-2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中授予能力，并观察测试是否收到 Event。
+2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中发布 Event，并确认 Mod 收到它。
 3. 点击编辑器工具栏的 **打包 Mod**。SDK 在本机构建该套件的全部目标，自动分配版本并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用原生回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 

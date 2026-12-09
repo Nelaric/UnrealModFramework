@@ -29,11 +29,11 @@ The generated game SDK defines the IDs, types, signatures and capabilities of a 
 | Lifetime | Owns |
 | --- | --- |
 | Process | Admitted archives, mount identities and loaded native images. Only one revision may claim a mounted Mod ID or cooked package root. PIE sessions in the same process share mounts. |
-| GameInstance session | The package set and admission grants fixed by the first World preparation. Later Worlds reuse that selection. The game ends the session after its Worlds drain. |
+| GameInstance session | The package set and any per-Mod grant restrictions fixed by the first World preparation. Later Worlds reuse them. The game ends the session after its Worlds drain. |
 | World | The plan, callbacks, content decisions, services and Patch effects. Each World has its own readiness, permissions and handles. |
 | Local player or object | Player bindings follow the local player and World. Object bindings are valid for their owning scope and live target. Additional player policy belongs to the game. |
 
-Declare content slots and Patch anchors and set admission, permission and any save or gameplay checks before preparing the World. Dependencies precede consumers, with Mod ID breaking ties. Missing required dependencies, conflicting selections and cycles fail preparation. Preparation registers extensions and service offers, applies eligible Patches and runs binding callbacks before the game can open gameplay on the ready plan. Mount notifications report package results separately. A standalone gameplay World can prepare on its first gameplay tick. A game with its own admission gate prepares explicitly and handles failure at that gate.
+Declare content slots and Patch anchors and set any admission, permission, save or gameplay checks before preparing the World. Once admitted, Mods can use the host's published capabilities by default. The game can supply exact per-Mod grants in its load or World policy to limit that access. Dependencies precede consumers, with Mod ID breaking ties. Missing required dependencies, conflicting selections and cycles fail preparation. Preparation registers extensions and service offers, applies eligible Patches and runs binding callbacks before the game can open gameplay on the ready plan. Mount notifications report package results separately. A standalone gameplay World can prepare on its first gameplay tick. A game with its own admission gate prepares explicitly and handles failure at that gate.
 
 Perform gameplay API calls, extension operations and callbacks on the Game Thread. The game owns provider objects and retains their registrations for as long as they are needed. Revocation, invalid objects or scope teardown invalidate access. Reacquire bindings after a change of World or player context.
 
@@ -43,19 +43,19 @@ On World shutdown, stop admitting calls, drain active dispatch and release frame
 
 An API exposes an explicit provider. The supported generated profile is synchronous, Game Thread and `ReturnError`. World APIs use registered live objects. The supported Player example uses local player subsystems. Blueprint instance exports support scalar inputs and scalar or void results. C++ exports can also use the public object inputs and results defined by the SDK.
 
-Match the scope, signature, type and required grants. A binding exposes its published view. An explicitly requested `FullView` requires a separate grant for its wider supported surface. Treat values and object references according to their generated projection. Check the result status before consuming outputs. Wrong thread, denied grants, unavailable objects, expired bindings and mismatched signatures are ordinary errors. An explicitly declared native business failure uses its published code and failure representation. Side effects may already have taken place when a call fails.
+Match the scope, signature, type and any applicable grant restrictions. A binding exposes its published view. A host export can explicitly publish the wider `FullView` surface. Treat values and object references according to their generated projection. Check the result status before consuming outputs. Wrong thread, denied grants, unavailable objects, expired bindings and mismatched signatures are ordinary errors. An explicitly declared native business failure uses its published code and failure representation. Side effects may already have taken place when a call fails.
 
 Keep a former name only if signature and policy remain compatible. A breaking change to signature, projection, ownership, permissions, thread or behavior needs a new major contract version, a new ID or an explicit compatible adapter. Rebuild the SDK and host together. Verify Cook, networking and save compatibility separately.
 
 ## Dispatch Hooks and Events
 
-A Hook extends a real operation. In the absence of an override, the original operation runs. An Event explicitly publishes a fact. Both are World-scoped. On a client, an authority-only Hook calls the original operation without dispatching Mod callbacks, and an authority-only Event rejects publication. A Mod publisher must also hold the Event's publish grant.
+A Hook extends a real operation. In the absence of an override, the original operation runs. An Event explicitly publishes a fact. Both are World-scoped. On a client, an authority-only Hook calls the original operation without dispatching Mod callbacks, and an authority-only Event rejects publication. An Event must declare a publish permission to accept Mod publishers. A custom grant policy can restrict which Mods publish it.
 
 | Hook stage | Guarantee and requirement |
 | --- | --- |
-| `Pre` | Observe inputs. Enabled operations with separate grants can modify inputs or cancel with a valid result. Cancellation skips `On` and `Post`. |
+| `Pre` | Observe inputs. Enabled operations can modify inputs or cancel with a valid result, subject to applicable grant restrictions. Cancellation skips `On` and `Post`. |
 | `On` | Run the original operation or the approved replacement. Each permitted wrapper must invoke its continuation exactly once within the callback. |
-| `Post` | Observe a successful result. Modification requires a declared operation and grant. A failure can occur after the core operation commits. Check both status and commit state. |
+| `Post` | Observe a successful result. Modification requires a declared operation and is subject to applicable grant restrictions. A failure can occur after the core operation commits. Check both status and commit state. |
 
 C++ automatic Hooks open all three stages by default and can grant input modification, cancellation and replacement. The host can disable each stage. A Blueprint Hook defaults to `Post` observation. Unsupported operation or payload combinations fail validation. Same-source, same-channel Hook re-entry is rejected. Each dispatch uses a stable subscription snapshot. Within a stage, declared before/after constraints take priority, followed by ascending priority and stable Mod and handler IDs. Cycles and competing replacements fail validation.
 

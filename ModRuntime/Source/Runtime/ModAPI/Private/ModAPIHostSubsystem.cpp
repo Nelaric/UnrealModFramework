@@ -121,6 +121,13 @@ TModResult<FRegistration> UModAPIHostSubsystem::RegisterWorldProvider(FName Type
 TModResult<FWorldCaller> UModAPIHostSubsystem::OpenWorldCaller(UWorld* World, FName TypeId, const TCHAR* Signature,
                                                                TSet<FName> Permissions)
 {
+	return OpenWorldCallerWithPermissions(World, TypeId, Signature, TOptional<TSet<FName>>(MoveTemp(Permissions)));
+}
+
+TModResult<FWorldCaller> UModAPIHostSubsystem::OpenWorldCallerWithPermissions(UWorld* World, FName TypeId,
+                                                                           const TCHAR* Signature,
+                                                                           TOptional<TSet<FName>> Permissions)
+{
 	using FResult = TModResult<FWorldCaller>;
 	auto Scope = FindOrOpenWorldScope(World);
 	if (!Scope.IsSuccess())
@@ -131,7 +138,7 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::OpenWorldCaller(UWorld* World, FN
 	{
 		return FResult::Failure(EError::InvalidArgument);
 	}
-	auto Caller = Registry->CreateCaller(Scope.GetValue(), MoveTemp(Permissions));
+	auto Caller = Registry->CreateCallerWithPermissions(Scope.GetValue(), MoveTemp(Permissions));
 	if (!Caller.IsSuccess())
 	{
 		return FResult::Failure(Caller.GetError());
@@ -196,13 +203,12 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::AuthorizeWorldCaller(UModInstance
 	{
 		return FResult::Failure(EError::PermissionDenied);
 	}
-	FWorldAPIGrant DefaultGrant;
+	UWorld* World = Mod.GetWorld();
+	TOptional<TSet<FName>> Permissions;
 	if (!Policy)
 	{
-		DefaultGrant.World = Mod.GetWorld();
-		const UWorld* World = DefaultGrant.World;
 		const auto* Extensions = World ? World->GetSubsystem<UModExtensionSubsystem>() : nullptr;
-		if (!Extensions || !Extensions->GetCallerGrants(Mod, DefaultGrant.Permissions))
+		if (!Extensions || !Extensions->GetCallerGrants(Mod, Permissions))
 		{
 			return FResult::Failure(EError::PermissionDenied);
 		}
@@ -225,20 +231,25 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::AuthorizeWorldCaller(UModInstance
 			Existing->Remove(TypeId);
 		}
 	}
-	auto Grant = Policy ? Policy->Execute(Mod, TypeId) : TModResult<FWorldAPIGrant>::Success(MoveTemp(DefaultGrant));
-	if (!Grant.IsSuccess())
+	if (Policy)
 	{
-		return FResult::Failure(Grant.GetError());
+		auto Grant = Policy->Execute(Mod, TypeId);
+		if (!Grant.IsSuccess())
+		{
+			return FResult::Failure(Grant.GetError());
+		}
+		World = Grant.GetValue().World;
+		Permissions.Emplace(MoveTemp(Grant.GetValue().Permissions));
 	}
 	if (Policy != WorldCallerPolicy || !IsValid(&Mod) || Mod.GetModId().IsEmpty())
 	{
 		return FResult::Failure(EError::BindingExpired);
 	}
-	if (Grant.GetValue().World != Mod.GetWorld())
+	if (World != Mod.GetWorld())
 	{
 		return FResult::Failure(EError::ScopeMismatch);
 	}
-	auto Result = OpenWorldCaller(Grant.GetValue().World, TypeId, Signature, MoveTemp(Grant.GetValue().Permissions));
+	auto Result = OpenWorldCallerWithPermissions(World, TypeId, Signature, MoveTemp(Permissions));
 	if (Result.IsSuccess())
 	{
 		auto& Callers = ModCallers.FindOrAdd(Key);
@@ -266,6 +277,12 @@ void UModAPIHostSubsystem::RevokeModCallers(UModInstance& Mod)
 
 TModResult<FLocalPlayerCaller> UModAPIHostSubsystem::OpenLocalPlayer(ULocalPlayer* Player, FName TypeId,
                                                                      const TCHAR* Signature, TSet<FName> Permissions)
+{
+	return OpenLocalPlayerWithPermissions(Player, TypeId, Signature, TOptional<TSet<FName>>(MoveTemp(Permissions)));
+}
+
+TModResult<FLocalPlayerCaller> UModAPIHostSubsystem::OpenLocalPlayerWithPermissions(
+    ULocalPlayer* Player, FName TypeId, const TCHAR* Signature, TOptional<TSet<FName>> Permissions)
 {
 	if (!IsInGameThread())
 	{
@@ -304,7 +321,7 @@ TModResult<FLocalPlayerCaller> UModAPIHostSubsystem::OpenLocalPlayer(ULocalPlaye
 		}
 		Entry.Providers.Add(TypeId, MoveTemp(Provider.GetValue()));
 	}
-	auto Caller = Registry->CreateCaller(Entry.Scope, MoveTemp(Permissions));
+	auto Caller = Registry->CreateCallerWithPermissions(Entry.Scope, MoveTemp(Permissions));
 	if (!Caller.IsSuccess())
 	{
 		return TModResult<FLocalPlayerCaller>::Failure(Caller.GetError());

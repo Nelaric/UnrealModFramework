@@ -8,6 +8,10 @@
 
 class AActor;
 class UModAPIHostSubsystem;
+namespace Mod::API
+{
+struct FLocalPlayerCaller;
+} // namespace Mod::API
 namespace Mod::Extension
 {
 class FNativeExtension;
@@ -17,7 +21,7 @@ struct FBlueprintBehaviorFrame;
 struct FModExtensionSession
 {
 	TSharedPtr<const Mod::Loader::FPackageSessionLease> Admission;
-	TMap<FString, TSet<FName>> Grants;
+	TMap<FString, TOptional<TSet<FName>>> GrantRestrictions;
 	TArray<TSharedPtr<const Mod::Loader::FMountedPackage>> Packages;
 };
 
@@ -113,7 +117,11 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	void RevertPatches(uint64 AnchorGeneration = 0);
 	bool IsPatchApplied(int32 Index, uint64 AnchorGeneration) const;
 	void FlushRemovedAnchors();
+	const TOptional<TSet<FName>>& GetGrantRestriction(const FString& ModId) const;
 	bool HasGrant(const FString& ModId, FName Permission) const;
+	TModResult<Mod::API::FCaller> CreateAPICaller(const FString& ModId) const;
+	TModResult<Mod::API::FLocalPlayerCaller> OpenLocalPlayer(ULocalPlayer* Player, FName TypeId, const TCHAR* Signature,
+	                                                        const FString& ModId) const;
 	bool Owns(const UObject& Instance) const;
 	const Mod::Extension::FNativeObjectRule* FindObjectRule(const UObject& Owner, FName Alias, FName Type) const;
 	const Mod::Extension::FNativePlayerRule* FindPlayerRule(const UObject& Owner, FName Alias, FName Type) const;
