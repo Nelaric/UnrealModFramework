@@ -25,6 +25,7 @@ LF_NAMES = {
 VENDORED_ROOTS: set[Path] = {
     Path("ModRuntime/Tools/ThirdParty/nlohmann"),
     Path("ModRuntime/Tools/ThirdParty/clang"),
+    Path("ModRuntime/Tools/ThirdParty/taskflow"),
 }
 
 
