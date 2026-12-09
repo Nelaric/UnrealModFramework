@@ -36,7 +36,7 @@ bool FFunctionalTestsLifecycleHostCases::RunTest(const FString& Case)
 		            API::EError::BindingExpired);
 		int32 V2 = 0;
 		TestEqual(TEXT("Separate native caller survives"),
-		          N.Table.A_514f2238acf78973(N.Caller.Native.Context, N.Caller.Object, 1, &V2), MOD_ERROR_NONE);
+		          N.Table.A_514f2238acf78973(N.Caller.Native.Context, N.Caller.Object, 1, &V2), 0u);
 		return TestEqual(TEXT("Only surviving caller wrote"), F.Actor->GetValue(), 101);
 	}
 	if (Case == TEXT("WorldTransition"))
@@ -61,7 +61,7 @@ bool FFunctionalTestsLifecycleHostCases::RunTest(const FString& Case)
 		            API::EError::BindingExpired);
 		int32 Out = 0;
 		TestEqual(TEXT("Surviving host dispatches into the new World"),
-		          N.Table.A_514f2238acf78973(New.Native.Context, New.Object, 8, &Out), MOD_ERROR_NONE);
+		          N.Table.A_514f2238acf78973(New.Native.Context, New.Object, 8, &Out), 0u);
 		return TestTrue(TEXT("Only new provider receives the post-transition call"),
 		                Out == 108 && A->GetValue() == 108);
 	}

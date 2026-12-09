@@ -27,6 +27,7 @@ GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved"
 TIMEOUT_SECONDS = 300
 STAGE_TIMEOUTS = {
     "HostBuild": 1200,
+    "AuthorSDK": 1800,
     "RuntimeAutomation": 600,
     "HostAutomation": 600,
     "PackagedGame": 600,

@@ -5,7 +5,6 @@
 #include "ModTestBlueprintBase.h"
 #include "HAL/PlatformMisc.h"
 #include "UnitTests.modabi.h"
-#include "UnitTests.moderrors.h"
 namespace Mod::Tests
 {
 struct FBlueprintFixture
@@ -39,7 +38,7 @@ struct FBlueprintFixture
 		    API::FNativeAccess::FindHostQuery(TEXT("ModAPI"), TEXT("UMF_UnitTests_ModAPI_GetHostAPIV1")));
 		return T.TestTrue(TEXT("Published native handle to Blueprint provider"),
 		                  Query && Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH,
-		                                 &Table) == MOD_ERROR_NONE) &&
+		                                 &Table) == 0u) &&
 		       Take(T, TEXT("Native actor provider"), Host->RegisterWorldProvider(FActorType::TypeId(), F.Actor),
 		            Native) &&
 		       Take(T, TEXT("Blueprint actor provider"),

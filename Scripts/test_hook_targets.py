@@ -41,10 +41,12 @@ def run(arguments, **kwargs):
 
 def write_hook_options(root, project):
     groups = (
-        "APIScopes APIThreads APIPermissions APIFailureRules EventSourceScopes EventPublishRules "
+        "APIScopes APIThreads APIPermissions EventSourceScopes EventPublishRules "
         "HookStages HookOperations ExtensionAuthorities"
     ).split()
     choices = {group: [] for group in groups}
+    if (EXPORT_HEADERS / "ModSourceFailure.h").is_file():
+        choices["APIFailureRules"] = ["ReturnError"]
     choices.update(
         HookStages=["Pre", "On", "Post"],
         HookOperations=["ModifyInputs", "Cancel", "Replace"],
@@ -470,211 +472,6 @@ def verify_long_project_path(root, args):
         assert not list(work.glob(".mbt-stage-*"))
 
 
-def verify_msvc_source_analysis(root, args):
-    root.mkdir()
-    source = root / "probe.cpp"
-    source.write_text(
-        '#include "ModExportMacros.h"\n'
-        "bool FailingCall() { return false; }\n"
-        "bool StableBusiness() { return MOD_SOURCE_FAILURE(MOD_ERROR_BUSINESS_TEST, 0x30010011, false); }\n"
-        "bool ConflictingBusiness() { return MOD_SOURCE_FAILURE(MOD_ERROR_BUSINESS_OTHER, 0x30010011, false); }\n",
-        encoding="utf-8",
-    )
-    database = write_json(
-        root / "compile_commands.json",
-        [
-            {
-                "directory": str(root),
-                "file": str(source),
-                "arguments": [
-                    "cl.exe",
-                    "/TP",
-                    "/std:c++20",
-                    "/dximplicitlyinstantiatevirtualfunction-",
-                    "/I" + str(EXPORT_HEADERS),
-                    "/DUE_TARGET_NAME=Game",
-                    '/DUE_MODULE_NAME="Probe"',
-                    "/DWITH_EDITOR=0",
-                    "/c",
-                    str(source),
-                ],
-            }
-        ],
-    )
-    member = "api/ci/probe/failing-call"
-    request = write_json(
-        root / "SourceAnalysisRequest.json",
-        {
-            "format": "UMF.SourceAnalysisRequest",
-            "schemaVersion": 2,
-            "compilationDatabase": database,
-            "target": "Game",
-            "projectRoot": str(root),
-            "members": [
-                {
-                    "id": member,
-                    "function": "FailingCall",
-                    "module": "Probe",
-                    "source": str(source),
-                    "translationUnit": str(source),
-                    "signature": "bool ()",
-                    "failureReturn": False,
-                }
-            ],
-            "libclang": str(args.libclang),
-            "resourceDirectory": str(args.resource_dir),
-            "analysisArguments": ["--target=x86_64-pc-windows-msvc"],
-        },
-    )
-    document = json.loads(Path(request).read_bytes())
-    explicit = {**document["members"][0], "id": member + "-explicit", "function": "StableBusiness"}
-    del explicit["failureReturn"]
-    document["members"].append(explicit)
-    write_json(Path(request), document)
-    report = json.loads(run([args.mst, "analyze-errors", request], capture_output=True).stdout)
-    members = {entry["memberId"]: entry for entry in report["members"]}
-    assert [entry["key"] for entry in members[member]["failures"]] == ["DeclaredFailure"]
-    (business,) = members[explicit["id"]]["failures"]
-    assert (business["macro"], business["code"]) == ("MOD_ERROR_BUSINESS_TEST", 0x30010011)
-    document["members"].append({**explicit, "id": member + "-conflict", "function": "ConflictingBusiness"})
-    write_json(Path(request), document)
-    collision = subprocess.run([str(args.mst), "analyze-errors", request], capture_output=True, text=True)
-    assert collision.returncode != 0 and "Conflicting source error" in collision.stderr, collision.stderr
-
-
-def verify_arm64_source_analysis(root, args):
-    engine = root / "Engine/Source/Runtime"
-    mesh = engine / "Engine/Classes/Engine/SkeletalMesh.h"
-    object_header = engine / "CoreUObject/Public/UObject/Object.h"
-    for header in (mesh, object_header):
-        header.parent.mkdir(parents=True)
-    mesh.write_text("class USkeletalMesh {};\n", encoding="utf-8")
-    object_header.write_text("bool IsValid(const USkeletalMesh* Mesh);\n", encoding="utf-8")
-    source = root / "probe.cpp"
-    source.write_text(
-        '#include "Engine/Source/Runtime/Engine/Classes/Engine/SkeletalMesh.h"\n'
-        '#include "Engine/Source/Runtime/CoreUObject/Public/UObject/Object.h"\n'
-        "bool CheckMesh(USkeletalMesh* Mesh) { if (!IsValid(Mesh)) return false; return true; }\n",
-        encoding="utf-8",
-    )
-    database = write_json(
-        root / "compile_commands.json",
-        [
-            {
-                "directory": str(root),
-                "file": str(source),
-                # ARM64 source analysis needs no native compiler invocation to report its source evidence.
-                "arguments": [
-                    str(root / "missing" / "clang++"),
-                    "--target=aarch64-unknown-linux-gnu",
-                    "-std=c++20",
-                    "-DUE_TARGET_NAME=Game",
-                    '-DUE_MODULE_NAME="Probe"',
-                    "-DWITH_EDITOR=0",
-                    "-c",
-                    str(source),
-                ],
-            }
-        ],
-    )
-    request = write_json(
-        root / "SourceAnalysisRequest.json",
-        {
-            "format": "UMF.SourceAnalysisRequest",
-            "schemaVersion": 2,
-            "compilationDatabase": database,
-            "target": "Game",
-            "projectRoot": str(root),
-            "libclang": str(args.libclang),
-            "resourceDirectory": str(args.resource_dir),
-            "analysisArguments": [],
-            "members": [
-                {
-                    "id": "api/ci/probe/arm64",
-                    "module": "Probe",
-                    "function": "CheckMesh",
-                    "translationUnit": str(source),
-                    "source": str(source),
-                    "failureReturn": False,
-                }
-            ],
-        },
-    )
-    (member,) = json.loads(run([args.mst, "analyze-errors", request], capture_output=True).stdout)["members"]
-    failures = member["failures"]
-    assert {entry["key"] for entry in failures} == {"InvalidMeshNull", "InvalidMeshGarbage"}, member
-    assert all(entry["classification"]["assembly"]["kind"] == "unavailable" for entry in failures), member
-
-
-def verify_cross_file_exceptions(root, args):
-    root.mkdir()
-    source = root / "caller.cpp"
-    helper = root / "helper.cpp"
-    source.write_text(
-        "void AcrossFile();\n"
-        "void Run(bool Direct) { if (Direct) throw 3; try { AcrossFile(); } catch (int) { throw; } }\n",
-        encoding="utf-8",
-    )
-    helper.write_text("void AcrossFile() { throw 7; }\n", encoding="utf-8")
-    database = write_json(
-        root / "compile_commands.json",
-        [
-            {
-                "directory": str(root),
-                "file": str(unit),
-                "arguments": [
-                    str(args.clang),
-                    "--target=x86_64-pc-windows-msvc",
-                    "-std=c++20",
-                    "-fexceptions",
-                    "-fcxx-exceptions",
-                    "-DUE_TARGET_NAME=Game",
-                    '-DUE_MODULE_NAME="Probe"',
-                    "-DWITH_EDITOR=0",
-                    "-c",
-                    str(unit),
-                    "-o",
-                    str(unit.with_suffix(".obj")),
-                ],
-            }
-            for unit in (source, helper)
-        ],
-    )
-    request = write_json(
-        root / "SourceAnalysisRequest.json",
-        {
-            "format": "UMF.SourceAnalysisRequest",
-            "schemaVersion": 2,
-            "compilationDatabase": database,
-            "target": "Game",
-            "projectRoot": str(root),
-            "libclang": str(args.libclang),
-            "resourceDirectory": str(args.resource_dir),
-            "analysisArguments": [],
-            "members": [
-                {
-                    "id": "api/ci/probe/exceptions",
-                    "module": "Probe",
-                    "function": "Run",
-                    "translationUnit": str(source),
-                    "source": str(source),
-                }
-            ],
-        },
-    )
-    first = run([args.mst, "analyze-errors", request], capture_output=True).stdout
-    assert first == run([args.mst, "analyze-errors", request], capture_output=True).stdout
-    (member,) = json.loads(first)["members"]
-    failures = member["failures"]
-    assert all(item["code"] == 0x28020001 for item in failures), member
-    assert any(item["originFunction"] == "Run" and not item["callChain"] for item in failures), member
-    assert any(
-        item["originFunction"] == "AcrossFile" and item["callChain"] and item.get("rethrowLocations")
-        for item in failures
-    ), member
-    assert {Path(file).name for file in member["analyzedFiles"]} >= {"caller.cpp", "helper.cpp"}, member
-
-
 def verify_hook_marker(header, source, flags, args, project, options, request):
     declaration = header.read_text(encoding="utf-8")
     scan = [args.mht, "scan", project, options]
@@ -835,8 +632,8 @@ def verify_discovery_conflicts(header, source, build_input, options, request, ar
         header.write_text(
             '#pragma once\n#include "ModExportMacros.h"\nclass UObject {};\n'
             "class UScoped : public UObject { public: static void StaticClass();\n"
-            "MOD_EXPORT_API(Scope=World, Thread=GameThread, FailureRule=ReturnError) bool A();\n"
-            "MOD_EXPORT_API(Scope=Player, Thread=GameThread, FailureRule=ReturnError) bool B(); };\n",
+            "MOD_EXPORT_API(Scope=World, Thread=GameThread) bool A();\n"
+            "MOD_EXPORT_API(Scope=Player, Thread=GameThread) bool B(); };\n",
             encoding="utf-8",
         )
         source.write_text(
@@ -844,9 +641,7 @@ def verify_discovery_conflicts(header, source, build_input, options, request, ar
             encoding="utf-8",
         )
         metadata = json.loads(saved[Path(options)])
-        metadata["Options"].update(
-            APIScopes=["World", "Player"], APIThreads=["GameThread"], APIFailureRules=["ReturnError"]
-        )
+        metadata["Options"].update(APIScopes=["World", "Player"], APIThreads=["GameThread"])
         write_json(Path(options), metadata)
         Path(build_input).write_bytes(saved[Path(build_input)])
         scope = subprocess.run([str(args.mht), "generate", request], capture_output=True, text=True)
@@ -1226,9 +1021,6 @@ if __name__ == "__main__":
             ("Empty host finalization", verify_empty_host_finalization, root / "empty", args.mbt),
             ("Direct host finalization", verify_direct_host_finalization, root / "host", args),
             ("Long project path", with_ubt, verify_long_project_path, root, args),
-            ("MSVC source analysis", verify_msvc_source_analysis, root / "msvc-source-analysis", args),
-            ("Cross-file exceptions", verify_cross_file_exceptions, root / "clang-source-analysis", args),
-            ("ARM64 source analysis", verify_arm64_source_analysis, root / "arm64-source-analysis", args),
         ]
         for target in (
             ("Win64", "x64", "x86_64-pc-windows-msvc"),

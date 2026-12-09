@@ -7,7 +7,6 @@
 #include "ModTestActor.h"
 #include "UnitTests.modviews.h"
 #include "UnitTests.modabi.h"
-#include "UnitTests.moderrors.h"
 namespace Mod::Tests
 {
 using FFixtureTraits = API::TBindingTraits<AModTestActor>;
@@ -59,7 +58,7 @@ struct FNativeActor
 		            Caller) &&
 		       T.TestTrue(TEXT("Resolve generated provider table"),
 		                  Query && Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH,
-		                                 &Table) == MOD_ERROR_NONE);
+		                                 &Table) == 0u);
 	}
 };
 } // namespace Mod::Tests
