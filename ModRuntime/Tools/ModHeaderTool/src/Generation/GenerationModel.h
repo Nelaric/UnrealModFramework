@@ -8,7 +8,6 @@
 #include "ModHeaderTool/src/Generation/ResolvedType.h"
 #include "ModHeaderTool/src/Generation/TypeIdentity.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -36,8 +35,6 @@ struct GenerationModel
 	std::string ClangVersion;
 	std::vector<fs::path> ConfigRoots;
 	std::map<std::string, std::map<std::string, std::string>> ContextMacros;
-	int ErrorCodeEncodingVersion = 2;
-	std::map<std::string, std::uint32_t> SourceErrorMacros;
 
 	bool AllowsHeaderHookDefinitions() const
 	{

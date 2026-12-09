@@ -24,7 +24,6 @@ inline constexpr const char* PlayerScope = "Player";
 /// Supported API thread policy.
 inline constexpr const char* DefaultAPIThread = "GameThread";
 /// Reports framework errors through the generated result.
-inline constexpr const char* DefaultAPIFailureRule = "ReturnError";
 /// Delivers events during the current game-thread dispatch.
 inline constexpr const char* DefaultEventPublishRule = "Immediate";
 /// Delivers events on the next tick of their world.
@@ -134,8 +133,6 @@ inline constexpr FFieldSpec CompatibleNames{"CompatibleNames", EFieldType::Funct
 inline constexpr std::array<FFieldSpec, 7> APIFields = {{
     {"Scope", EFieldType::Choice, "APIScopes", false},
     {"Thread", EFieldType::Choice, "APIThreads", false, DefaultAPIThread},
-    {"FailureRule", EFieldType::Choice, "APIFailureRules", false, DefaultAPIFailureRule},
-    {"FailureReturn", EFieldType::NonEmptyText, nullptr, false},
     {"Permissions", EFieldType::ChoiceList, "APIPermissions", false},
     {"FullView", EFieldType::ClassNameList, nullptr, false},
     CompatibleNames,

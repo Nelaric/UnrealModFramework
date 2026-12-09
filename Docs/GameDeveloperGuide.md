@@ -35,7 +35,7 @@ Set project-specific choices in the `[ModExportMetadata]` section of `Config/Def
 
 | Export | C++ declaration | Connection |
 | --- | --- | --- |
-| API | Include `ModExportMacros.h` and mark a public member with `MOD_EXPORT_API`. | Register the live provider. The generated profile uses synchronous Game Thread calls and `ReturnError`. |
+| API | Include `ModExportMacros.h` and mark a public member with `MOD_EXPORT_API`. | Register the live provider. Calls run synchronously on the game thread. Define business results in the API signature. |
 | Hook | Mark an instance member with `MOD_EXPORT_HOOK()`. Define it inside the class, inline in a header, or in a `.cpp` file. | Call it in the real gameplay path. `NoPre`, `NoOn` and `NoPost` disable individual stages. Disabling all three keeps the original operation and omits the Hook from the SDK. |
 | Event | Mark the publisher with `MOD_EXPORT_EVENT` on a supported World type. Use `HostEndpoint` to name its endpoint when needed. | Call the publisher when the fact occurs. Select immediate delivery or delivery on a World tick. |
 
@@ -81,7 +81,7 @@ Build the Editor or Game target from the IDE or with the stock UE build scripts.
 
 C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 
-UHT runs ModHeaderTool (MHT) to validate active C++ and saved Blueprint exports, and ModSourceTool (MST) to check source-level failures and prepare C++ Hook sources. Fix diagnostics at the specified declaration or return. The distribution locates both tools and libclang automatically. For a local replacement, set `UMF_MHT_EXECUTABLE` or `UMF_MOD_SOURCE_TOOL_EXECUTABLE`. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
+UHT runs ModHeaderTool (MHT) to validate active C++ and saved Blueprint exports, and ModSourceTool (MST) to validate and prepare C++ Hook sources. Fix diagnostics at the indicated source location. The distribution locates both tools and libclang automatically. For a local replacement, set `UMF_MHT_EXECUTABLE` or `UMF_MOD_SOURCE_TOOL_EXECUTABLE`. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
 
 For discovery problems, run `ModHeaderTool discover <game.uproject>` to see selected modules and export markers. For declaration and option diagnostics, run `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
 

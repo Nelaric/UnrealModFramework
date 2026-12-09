@@ -1,10 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 
 add_library(ModToolSupport STATIC
-    Errors/ErrorCodes.cpp
-    Errors/ErrorCodes.h
-    Errors/PublicStatuses.cpp
-    Errors/PublicStatuses.h
     Files/BuildLock.cpp
     Files/BuildLock.h
     Files/Executable.cpp

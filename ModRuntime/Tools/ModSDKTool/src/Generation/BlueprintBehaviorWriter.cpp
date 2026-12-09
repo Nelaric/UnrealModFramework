@@ -108,7 +108,7 @@ void WriteAcquisition(std::ostringstream& Header, std::ostringstream& Source, co
 } // namespace
 
 void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, const std::string& APIMacro,
-                             const std::filesystem::path& Module, const WrapperErrors& Errors, bool bGameHost)
+                             const std::filesystem::path& Module, bool bGameHost)
 {
 	const bool bStandalone = Contract.value("blueprintBehaviorVersion", 0) >= 2;
 	const bool bMembers = Contract.value("blueprintBehaviorVersion", 0) == 3;
@@ -266,6 +266,10 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 			{
 				Header << "#include \"" << Plugin << "API.h\"\n";
 			}
+			if (bMembers && !Behavior.APIs.empty())
+			{
+				Header << "#include \"Misc/Optional.h\"\n";
+			}
 			Header << "#include "
 			       << CppLiteral::Literal(PublicHeader.substr(0, PublicHeader.size() - 2) + ".generated.h") << "\n\n";
 			std::set<std::string> References;
@@ -318,7 +322,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 			for (const auto& API : Behavior.APIs)
 			{
 				TypedMethodWriter::WriteTypedMethod(Header, Source, API, ViewNames, "", "E" + Plugin + "CallOutcome",
-				                                    Name, APIMacro, Plugin, Errors, &ViewSignatures);
+				                                    Name, APIMacro, Plugin, &ViewSignatures);
 			}
 		}
 		else if (!Behavior.ViewSignature.empty())

@@ -46,7 +46,6 @@ struct FExportedAPI
 	/// Authored thread identifier.
 	FString Thread;
 	/// Authored failure rule identifier.
-	FString FailureRule;
 	/// Permissions required by the export.
 	TArray<FString> Permissions;
 };

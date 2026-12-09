@@ -4,7 +4,6 @@
 #include "Common/Process/BuildProgress.h"
 #include "ModHeaderTool/src/Generation/BlueprintExports.h"
 #include "ModHeaderTool/src/Analysis/DeclarationAnalyzer.h"
-#include "ModHeaderTool/src/Analysis/SourceErrorAnalyzer.h"
 #include "ModHeaderTool/src/Analysis/SourceToolInvocation.h"
 #include "ModHeaderTool/src/Generation/Artifacts/ArtifactEmitter.h"
 #include "ModHeaderTool/src/Generation/Artifacts/LifecycleExport.h"
@@ -31,13 +30,11 @@ void APIGenerator::Generate(const fs::path& OutputDirectory, const fs::path& Opt
                             const fs::path& LifecycleSource, const fs::path& BlueprintSnapshot,
                             const fs::path& SourceTool, bool bSDKContract) &&
 {
-	Tools::BuildProgress Progress("ModHeaderTool", 5 + DeclarationAnalyzer::PlannedSteps(Input));
+	Tools::BuildProgress Progress("ModHeaderTool", 4 + DeclarationAnalyzer::PlannedSteps(Input));
 	Progress.Advance("Analyze declarations for " + Input.Target);
 	const fs::path AnalysisDatabase = Input.Database;
 	auto Model =
 	    DeclarationAnalyzer::Analyze(std::move(Input), Options, ClangLibrary, AnalysisDatabase, bSDKContract, Progress);
-	Progress.Advance("Analyze source error declarations");
-	SourceErrorAnalyzer::AnalyzeSourceErrors(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	Progress.Advance(bSDKContract ? "Validate automatic Hook definitions" : "Prepare automatic Hook sources");
 	SourceToolInvocation::RewriteHooks(Model, AnalysisDatabase, ClangLibrary, SourceTool);
 	Progress.Advance("Collect Blueprint and lifecycle exports");

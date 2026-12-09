@@ -175,9 +175,9 @@ API DeclarationBinding::Bind(GenerationModel& Model, ClangLibrary& Clang, Export
 	API.Module = Owner.Module;
 	API.Version = Field(Macro, "ExportVersion");
 	API.Scope = Owner.Identity.Scope;
-	if (Field(Macro, "Thread") != "GameThread" || Field(Macro, "FailureRule") != "ReturnError")
+	if (Field(Macro, "Thread") != "GameThread")
 	{
-		CursorSource::Fail(Macro, "require GameThread and ReturnError for this backend.");
+		CursorSource::Fail(Macro, "requires GameThread for this backend.");
 	}
 	for (const auto& Item : Macro.Fields)
 	{

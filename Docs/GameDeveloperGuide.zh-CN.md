@@ -35,7 +35,7 @@ Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源�
 
 | 导出 | C++ 声明 | 接入方式 |
 | --- | --- | --- |
-| API | 包含 `ModExportMacros.h` 并用 `MOD_EXPORT_API` 标记公开成员。 | 注册有效提供者。生成后端使用同步 Game Thread 调用及 `ReturnError`。 |
+| API | 包含 `ModExportMacros.h` 并用 `MOD_EXPORT_API` 标记公开成员。 | 注册有效提供者。调用在 Game Thread 同步执行。通过 API 签名定义业务结果。 |
 | Hook | 用 `MOD_EXPORT_HOOK()` 标记实例成员。函数可以在类内、头文件中内联或在 `.cpp` 中定义。 | 从真实玩法路径调用。`NoPre`、`NoOn` 和 `NoPost` 分别关闭阶段。关闭全部三个阶段时保留原版操作，并从 SDK 省略该 Hook。 |
 | Event | 使用 `MOD_EXPORT_EVENT` 标记受支持 World 类型上的发布入口。需要时用 `HostEndpoint` 命名端点。 | 在事实发生时调用发布入口。选择即时分发或在 World Tick 投递。 |
 
@@ -81,7 +81,7 @@ ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory
 
 C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 
-UHT 调用 ModHeaderTool（MHT）校验活动 C++ 和已保存蓝图的导出，调用 ModSourceTool（MST）检查源级失败并准备 C++ Hook 源码。在诊断指出的声明或返回位置修正错误。发行物自动定位两项工具和 libclang。替换本地工具可设置 `UMF_MHT_EXECUTABLE` 或 `UMF_MOD_SOURCE_TOOL_EXECUTABLE`。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
+UHT 调用 ModHeaderTool（MHT）校验活动 C++ 和已保存蓝图的导出，调用 ModSourceTool（MST）校验并准备 C++ Hook 源码。在诊断指出的源码位置修正错误。发行物自动定位两项工具和 libclang。替换本地工具可设置 `UMF_MHT_EXECUTABLE` 或 `UMF_MOD_SOURCE_TOOL_EXECUTABLE`。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
 
 遇到发现问题时，运行 `ModHeaderTool discover <game.uproject>` 查看选中模块和导出标记。检查声明及选项问题时，运行 `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
 

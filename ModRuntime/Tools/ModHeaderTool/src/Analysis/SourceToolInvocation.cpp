@@ -48,7 +48,7 @@ fs::path SourceToolInvocation::ResolveSourceTool(const fs::path& Configured)
 	}
 	if (!fs::is_regular_file(Path))
 	{
-		throw std::runtime_error("Build ModSourceTool for source error analysis: " +
+	throw std::runtime_error("Build ModSourceTool for automatic Hooks: " +
 		                         DiagnosticLocation::QuoteDiagnosticPath(Path));
 	}
 	return fs::canonical(Path);
@@ -59,7 +59,7 @@ nlohmann::json SourceToolInvocation::SourceRequest(const GenerationModel& Model,
 {
 	if (ClangLibrary.empty())
 	{
-		throw std::runtime_error("Source error analysis requires libclang in the generation request.");
+		throw std::runtime_error("Automatic Hooks require libclang in the generation request.");
 	}
 	const auto& Arguments = Model.Input.AnalysisArguments;
 	std::vector<std::string> AnalysisArguments;
@@ -83,10 +83,10 @@ nlohmann::json SourceToolInvocation::SourceRequest(const GenerationModel& Model,
 	}
 	if (!ResourceDirectory.is_absolute())
 	{
-		throw std::runtime_error("Source error analysis requires an absolute -resource-dir in analysisArguments.");
+		throw std::runtime_error("Automatic Hooks require an absolute -resource-dir in analysisArguments.");
 	}
-	return {{"format", "UMF.SourceAnalysisRequest"},
-	        {"schemaVersion", 2},
+	return {{"format", "UMF.HookSourceRequest"},
+	        {"schemaVersion", 1},
 	        {"compilationDatabase", Path::PathToUtf8(Database)},
 	        {"target", Model.Input.Target},
 	        {"projectRoot", Path::PathToUtf8(Model.Input.Project.Root)},
@@ -155,8 +155,6 @@ void SourceToolInvocation::RewriteHooks(GenerationModel& Model, const fs::path& 
 	const auto Tool = ResolveSourceTool(SourceTool);
 	Model.Dependencies.insert(Tool);
 	auto Request = SourceRequest(Model, Database, ClangLibrary);
-	Request["format"] = "UMF.HookSourceRequest";
-	Request["schemaVersion"] = 1;
 	Request["stockSourceCopies"] = Model.Input.bStockSourceCopies;
 	Request["modules"] = std::move(Modules);
 	const SourceReport Report(Model.Input.File.parent_path());

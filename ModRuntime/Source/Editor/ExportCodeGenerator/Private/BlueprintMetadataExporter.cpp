@@ -73,10 +73,9 @@ bool WriteAPI(const FExportedAPI& API, UBlueprint& Blueprint, TSet<FGuid>& Ids, 
 {
 	UFunction* Function = Blueprint.GeneratedClass->FindFunctionByName(API.Function, EIncludeSuperFlag::ExcludeSuper);
 	if (!Function || !API.Guid.IsValid() || Ids.Contains(API.Guid) || API.Scope != TEXT("World") ||
-	    API.Thread != TEXT("GameThread") || API.FailureRule != TEXT("ReturnError") ||
+	    API.Thread != TEXT("GameThread") ||
 	    !FOptions::Contains(EOptionKind::APIScope, API.Scope) ||
-	    !FOptions::Contains(EOptionKind::APIThread, API.Thread) ||
-	    !FOptions::Contains(EOptionKind::APIFailureRule, API.FailureRule))
+	    !FOptions::Contains(EOptionKind::APIThread, API.Thread))
 	{
 		UE_LOG(LogTemp, Error, TEXT("%s: Invalid Blueprint API declaration or policy for %s."),
 		       *Blueprint.GetPathName(), *API.Function.ToString());

@@ -18,7 +18,7 @@ namespace fs = std::filesystem;
 
 CompileCommand CompilationDatabase::LoadCompileCommand(const Clang& Clang, const SourceRequest& Request)
 {
-	const auto& CompileFile = Request.TranslationUnit.empty() ? Request.Source : Request.TranslationUnit;
+	const auto& CompileFile = Request.Source;
 	if (Request.Database.filename() != "compile_commands.json" || !fs::is_regular_file(Request.Database))
 	{
 		throw std::runtime_error("compilationDatabase must name an existing compile_commands.json.");
@@ -63,19 +63,16 @@ CompileCommand CompilationDatabase::LoadCompileCommand(const Clang& Clang, const
 		throw std::runtime_error("No actual compile command for " + Mod::BuildTool::Path::PathToUtf8(CompileFile));
 	}
 
-	CompileCommand Result{.Directory = Directory,
-	                      .Compiler = Clang.String(Clang.clang_CompileCommand_getArg(Selected, 0)),
-	                      .Arguments = {},
-	                      .NativeArguments = {}};
-	const auto Driver = Mod::BuildTool::Path::PathFromUtf8(Result.Compiler).filename();
+	const auto Compiler = Clang.String(Clang.clang_CompileCommand_getArg(Selected, 0));
+	const auto Driver = Mod::BuildTool::Path::PathFromUtf8(Compiler).filename();
 	const auto DriverName = Mod::BuildTool::Path::PathToUtf8(Driver);
 	const bool bMsvcStyle = Driver == "cl.exe" || Driver == "clang-cl.exe";
 	if (!bMsvcStyle && DriverName.find("clang") == std::string::npos && DriverName.find("g++") == std::string::npos &&
 	    DriverName != "c++")
 	{
-		throw std::runtime_error("Unsupported C++ compiler in the compilation database: " + Result.Compiler);
+		throw std::runtime_error("Unsupported C++ compiler in the compilation database: " + Compiler);
 	}
-	Result.Arguments = {Result.Compiler, bMsvcStyle ? "--driver-mode=cl" : "--driver-mode=g++"};
+	CompileCommand Result{{Compiler, bMsvcStyle ? "--driver-mode=cl" : "--driver-mode=g++"}};
 	const unsigned Count = Clang.clang_CompileCommand_getNumArgs(Selected);
 	for (unsigned Index = 1; Index < Count; ++Index)
 	{
@@ -104,11 +101,7 @@ CompileCommand CompilationDatabase::LoadCompileCommand(const Clang& Clang, const
 		{
 			continue;
 		}
-		Result.NativeArguments.push_back(std::move(Arg));
-	}
-	for (const auto& Arg : Result.NativeArguments)
-	{
-		// Keep debug compression for native compilation and omit it from AST parsing.
+		// Debug compression is unnecessary for AST parsing.
 		if (Arg == "-gz" || Arg.starts_with("-gz="))
 		{
 			continue;
@@ -116,7 +109,7 @@ CompileCommand CompilationDatabase::LoadCompileCommand(const Clang& Clang, const
 		// UE 5.8 emits this MSVC switch, which clang-cl cannot use to build an AST.
 		if (!bMsvcStyle || !Arg.starts_with("/dximplicitlyinstantiatevirtualfunction"))
 		{
-			Result.Arguments.push_back(Arg);
+			Result.Arguments.push_back(std::move(Arg));
 		}
 	}
 	const std::string Prefix = bMsvcStyle ? "/clang:" : "";
