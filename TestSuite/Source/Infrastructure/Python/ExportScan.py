@@ -51,7 +51,7 @@ def scan(source, directory="Scan"):
         ),
         encoding="utf-8",
     )
-    return run([tool, "scan", project, options])
+    return run(context.tool_command("ModHeaderTool", "scan", project, options))
 
 
 def declarations(source, directory="Scan"):

@@ -82,8 +82,6 @@ class TestSuiteBuild:
         self.suite = source / "TestSuite"
         self.project = self.suite / "TestSuite.uproject"
         self.plugin = self.suite / "Plugins/ModRuntime"
-        self.mbt = self.plugin / "Tools/build/ModBuildTool" / f"ModBuildTool{EXE}"
-        self.mht = self.plugin / "Tools/build/ModHeaderTool" / f"ModHeaderTool{EXE}"
         self.environment = {
             **environment,
             "UMF_SDK": str(sdk),
@@ -96,6 +94,16 @@ class TestSuiteBuild:
     @property
     def variant(self):
         return Path(self.target, self.ubt_platform, self.configuration, self.architecture)
+
+    @property
+    def mbt(self):
+        tools = self.plugin / "Tools/build"
+        unified = tools / "ModTool" / f"ModTool{EXE}"
+        return unified if unified.is_file() else tools / "ModBuildTool" / f"ModBuildTool{EXE}"
+
+    def mbt_command(self, *arguments):
+        executable = self.mbt
+        return [executable, "build", *arguments] if executable.stem == "ModTool" else [executable, *arguments]
 
     def run_ubt(self, *options, project=None, environment=None):
         project = self.project if project is None else project
@@ -197,8 +205,7 @@ class TestSuiteBuild:
 
     def inspect_binary(self, path, kind):
         subprocess.run(
-            [
-                self.mbt,
+            self.mbt_command(
                 "inspect-binary",
                 "--file",
                 path,
@@ -208,7 +215,7 @@ class TestSuiteBuild:
                 SDK_ARCHITECTURES[self.architecture],
                 "--kind",
                 kind,
-            ],
+            ),
             cwd=self.source,
             env=self.environment,
             check=True,
@@ -243,7 +250,7 @@ class TestSuiteBuild:
         watch = variant / "watch.json"
         if watch.is_file():
             subprocess.run(
-                [self.mbt, "finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt_path],
+                self.mbt_command("finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt_path),
                 cwd=self.source,
                 env=self.environment,
                 check=True,
