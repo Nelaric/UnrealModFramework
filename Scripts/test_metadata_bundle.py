@@ -32,14 +32,7 @@ def metadata_generator_version():
     # Synthetic bundles must match the MBT executable built from this checkout.
     source = Path(__file__).resolve().parents[1] / "ModRuntime/Tools/ModBuildTool/src/Build/Unreal/MetadataBundle.cpp"
     match = re.search(
-        r'^constexpr const char\* Generator = "(ModBuildTool\.Metadata/\d+)";
-    if match is None:
-        raise ValueError("Cannot find the metadata generator version in MetadataBundle.cpp.")
-    return match.group(1)
-
-
-def make_bundle(project, bundle, platform, config):
-,
+        r'^constexpr const char\* Generator = "(ModBuildTool\.Metadata/\d+)";',
         source.read_text(encoding="utf-8-sig"),
         re.MULTILINE,
     )
