@@ -334,8 +334,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			const bool bGetter = API.at("shape") == "ObjectGetter";
 			const std::string Type = Types.at(JsonDocument::Text(API, bGetter ? "resultTypeId" : "targetTypeId"));
 			const std::string Parameter = bGetter ? "" : JsonDocument::Text(API, "parameterName");
-			Header << "\t" << CppLiteral::LineDoc
-			       << " Invokes the bound API on the game thread.\n"
+			Header << "\t" << CppLiteral::LineDoc << " Invokes the bound API on the game thread.\n"
 			       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin
 			       << "\", meta = (DisplayName = " << CppLiteral::Literal(JsonDocument::Text(API, "displayName"))
 			       << ", ExpandEnumAsExecs = \"Outcome\", Keywords = "

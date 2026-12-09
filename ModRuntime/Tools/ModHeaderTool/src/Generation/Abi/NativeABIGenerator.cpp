@@ -187,8 +187,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 
 		std::ostringstream Host;
 		Host << NativeCode::Source(Owner + ".modabi.cpp") << "#define " << Macro << "_HOST_BUILD 1\n#include \"" << Game
-		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include \""
-		     << Game << ".modcalls.h\"\n#include \"Containers/StringConv.h\"\n#include <cstring>\n#include <limits>\n"
+		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include \"" << Game
+		     << ".modcalls.h\"\n#include \"Containers/StringConv.h\"\n#include <cstring>\n#include <limits>\n"
 		     << "#include <type_traits>\n";
 		std::set<std::string> Headers;
 		for (const auto& [Name, Type] : Model.Types)

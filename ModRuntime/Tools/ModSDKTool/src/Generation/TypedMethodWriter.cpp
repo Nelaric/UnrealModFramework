@@ -179,8 +179,7 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 	Header << "\t" << (bBehavior ? "" : "static ") << APIMacro << " void " << Entry << "(" << Signature << ");\n\n";
 	Source << "static_assert(std::is_same_v<decltype(&::" << Symbol << "), std::uint32_t (*)(" << NativeSignature
 	       << ")>, \"Generated native client ABI does not match ContextHandlesV1\");\n\n"
-	       << "void " << Owner << "::" << Entry << "(" << Signature << ")\n{\n\tOutcome = " << Outcome
-	       << "::Failed;\n";
+	       << "void " << Owner << "::" << Entry << "(" << Signature << ")\n{\n\tOutcome = " << Outcome << "::Failed;\n";
 	if (bResult)
 	{
 		Source << "\tValue = {};\n";

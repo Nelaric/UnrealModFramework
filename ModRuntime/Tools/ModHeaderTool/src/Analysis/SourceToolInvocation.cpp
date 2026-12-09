@@ -48,7 +48,7 @@ fs::path SourceToolInvocation::ResolveSourceTool(const fs::path& Configured)
 	}
 	if (!fs::is_regular_file(Path))
 	{
-	throw std::runtime_error("Build ModSourceTool for automatic Hooks: " +
+		throw std::runtime_error("Build ModSourceTool for automatic Hooks: " +
 		                         DiagnosticLocation::QuoteDiagnosticPath(Path));
 	}
 	return fs::canonical(Path);

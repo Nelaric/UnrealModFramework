@@ -130,9 +130,8 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 		HostBridgeWriter::WriteHost(Model, Projection.ContractHash, Batch.Files);
 	}
 	WriteExtensions(Model, Batch.Files);
-	Batch.NativeABI =
-	    NativeABIGenerator::WriteNativeABI(Model, Batch.Files, Projection.ContractHash, Projection.ProjectionHash,
-	                                       Projection.Lifecycle);
+	Batch.NativeABI = NativeABIGenerator::WriteNativeABI(Model, Batch.Files, Projection.ContractHash,
+	                                                     Projection.ProjectionHash, Projection.Lifecycle);
 	const auto ContractPath = "Contract/" + Model.Input.ProjectName + ".sdkcontract.json";
 	if (Projection.Contract.contains("extensions") || !Projection.Lifecycle.is_null())
 	{

@@ -298,8 +298,8 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 			}
 			const std::string Parameter = JsonDocument::Text(API, "parameterName");
 			PortableNames::Identifier(Parameter);
-			if (Parameter == "Target" || Parameter == "Outcome" || Parameter == "Value" ||
-			    Parameter == "NativeValue" || Parameter == "Status")
+			if (Parameter == "Target" || Parameter == "Outcome" || Parameter == "Value" || Parameter == "NativeValue" ||
+			    Parameter == "Status")
 			{
 				throw std::runtime_error("Float parameter collides with an SDK adapter parameter.");
 			}
