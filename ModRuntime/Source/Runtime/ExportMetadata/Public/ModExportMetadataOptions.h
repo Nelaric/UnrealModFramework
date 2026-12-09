@@ -15,8 +15,6 @@ enum class EOptionKind : uint8
 	APIThread,
 	/// Individual API permission identifiers.
 	APIPermission,
-	/// API failure policies.
-	APIFailureRule,
 	/// Event source scopes.
 	EventSourceScope,
 	/// Event publication policies.

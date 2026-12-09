@@ -62,9 +62,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "API", meta = (GetOptions = "GetThreads"))
 	FString Thread;
 
-	UPROPERTY(EditAnywhere, Category = "API", meta = (GetOptions = "GetFailureRules"))
-	FString FailureRule;
-
 	UPROPERTY(EditAnywhere, Category = "API", meta = (GetOptions = "GetPermissions"))
 	TArray<FString> Permissions;
 
@@ -76,9 +73,6 @@ public:
 
 	UFUNCTION()
 	TArray<FString> GetThreads() const;
-
-	UFUNCTION()
-	TArray<FString> GetFailureRules() const;
 
 	UFUNCTION()
 	TArray<FString> GetPermissions() const;

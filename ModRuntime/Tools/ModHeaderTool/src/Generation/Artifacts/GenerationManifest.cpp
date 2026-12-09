@@ -44,7 +44,7 @@ InputIndex GenerationManifest::DescribeInputs(const GenerationModel& Model)
 	return Index;
 }
 
-OutputIndex GenerationManifest::DescribeOutputs(const Files& Files, const std::string& ErrorHeader)
+OutputIndex GenerationManifest::DescribeOutputs(const Files& Files)
 {
 	OutputIndex Index;
 	for (const auto& [Path, Bytes] : Files)
@@ -75,7 +75,7 @@ OutputIndex GenerationManifest::DescribeOutputs(const Files& Files, const std::s
 		                                    : Host                                   ? "HostHeader"
 		                                    : Path == LifecycleExport::LifecyclePath ? "SdkResource"
 		                                    : (Path.ends_with(".modabi.h") || Path.ends_with(".modextensionsabi.h") ||
-		                                       Path == "SDK/Public/ModExtensionABI.h" || Path == ErrorHeader)
+		                                       Path == "SDK/Public/ModExtensionABI.h")
 		                                        ? "SdkHeader"
 		                                    : Path.starts_with("SDK/")      ? "HostHeader"
 		                                    : Path.starts_with("Contract/") ? "Contract"
@@ -132,7 +132,7 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	    {"clang", Model.ClangVersion},
 	    {"macros", Model.ContextMacros}}.dump());
 	const auto InputHash = Hash::HashBytes(Inputs.Dependencies.dump() + ContextHash);
-	const auto Outputs = DescribeOutputs(Batch.Files, Batch.ErrorHeader);
+	const auto Outputs = DescribeOutputs(Batch.Files);
 	const auto GenerationId = Hash::HashBytes(InputHash + Batch.ContractHash + GeneratorVersion + Outputs.Hashes);
 	const auto ConfigWatches = DescribeWatches(Model);
 	Json Manifest = {{"schemaVersion", 5},

@@ -460,11 +460,6 @@ TArray<FString> UModBlueprintAPIExport::GetThreads() const
 	return Mod::ExportMetadata::FOptions::Load(Mod::ExportMetadata::EOptionKind::APIThread);
 }
 
-TArray<FString> UModBlueprintAPIExport::GetFailureRules() const
-{
-	return Mod::ExportMetadata::FOptions::Load(Mod::ExportMetadata::EOptionKind::APIFailureRule);
-}
-
 TArray<FString> UModBlueprintAPIExport::GetPermissions() const
 {
 	return Mod::ExportMetadata::FOptions::Load(Mod::ExportMetadata::EOptionKind::APIPermission);
@@ -564,7 +559,6 @@ UModBlueprintAPIExport* UModBlueprintExports::AddAPI(UBlueprint* Blueprint, cons
 	Entry->PublicName = Entry->DisplayName;
 	Entry->Scope = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::WorldScope);
 	Entry->Thread = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultAPIThread);
-	Entry->FailureRule = ANSI_TO_TCHAR(Mod::ExportMetadata::Schema::DefaultAPIFailureRule);
 	Entry->ImplementationGraph = CreateImplementationGraph(Blueprint, Entry);
 	if (!Entry->ImplementationGraph)
 	{

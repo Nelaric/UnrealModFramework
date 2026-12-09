@@ -15,7 +15,6 @@ struct Projection
 	Json Sources = Json::array();
 	Json Lifecycle;
 	std::string LifecycleExport;
-	std::string ErrorHeader;
 	std::string ContractHash;
 	std::string ProjectionHash;
 };

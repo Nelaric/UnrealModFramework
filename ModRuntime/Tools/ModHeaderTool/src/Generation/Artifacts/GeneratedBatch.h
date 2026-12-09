@@ -15,7 +15,6 @@ struct GeneratedBatch
 {
 	Mod::HeaderTool::Files Files;
 	Json NativeABI;
-	std::string ErrorHeader;
 	std::string ContractHash;
 	std::string ProjectionHash;
 };

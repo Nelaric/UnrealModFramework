@@ -24,7 +24,7 @@ public:
 private:
 	static constexpr const char* GeneratorVersion = "0.6.0-ubt-host";
 	static InputIndex DescribeInputs(const GenerationModel& Model);
-	static OutputIndex DescribeOutputs(const Files& Files, const std::string& ErrorHeader);
+	static OutputIndex DescribeOutputs(const Files& Files);
 	static Json DescribeWatches(const GenerationModel& Model);
 };
 } // namespace Mod::HeaderTool

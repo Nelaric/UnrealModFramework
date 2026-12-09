@@ -352,13 +352,6 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 						{
 							CursorSource::Fail(Macro, "Scope '" + API.Scope + "' is not enabled in APIScopes.");
 						}
-						API.TranslationUnit = Unit;
-						const auto Definition = Clang.clang_getCursorDefinition(Candidate);
-						if (Definition.kind == CXCursor_CXXMethod)
-						{
-							API.DefinitionFile =
-							    CursorSource::ReadLocation(Clang, Clang.clang_getCursorLocation(Definition), true).File;
-						}
 						FullViewSelection::SelectFullViews(Model, Clang, Candidate, API, FullViews);
 					}
 					catch (const std::exception& Error)
@@ -373,11 +366,6 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					if (const auto It = Bound.find(KeyValue); It != Bound.end())
 					{
 						auto& Previous = Model.APIs[It->second];
-						if (!API.DefinitionFile.empty() && Previous.DefinitionFile.empty())
-						{
-							Previous.DefinitionFile = API.DefinitionFile;
-							Previous.TranslationUnit = API.TranslationUnit;
-						}
 						if (Previous.DeclarationUsr != API.DeclarationUsr ||
 						    Previous.SourceSignature != API.SourceSignature)
 						{

@@ -204,7 +204,6 @@ bool FMetadataOptionsExporter::Export(const FString& Path, FString& OutError)
 	    {TEXT("APIScopes"), EOptionKind::APIScope},
 	    {TEXT("APIThreads"), EOptionKind::APIThread},
 	    {TEXT("APIPermissions"), EOptionKind::APIPermission},
-	    {TEXT("APIFailureRules"), EOptionKind::APIFailureRule},
 	    {TEXT("EventSourceScopes"), EOptionKind::EventSourceScope},
 	    {TEXT("EventPublishRules"), EOptionKind::EventPublishRule},
 	};

@@ -41,9 +41,9 @@ On World shutdown, stop admitting calls, drain active dispatch and release frame
 
 ## Call exported APIs
 
-An API exposes an explicit provider. The supported generated profile is synchronous, Game Thread and `ReturnError`. World APIs use registered live objects. The supported Player example uses local player subsystems. Blueprint instance exports support scalar inputs and scalar or void results. C++ exports can also use the public object inputs and results defined by the SDK.
+An API exposes an explicit provider. Generated calls run synchronously on the game thread. World APIs use registered live objects. The supported Player example uses local player subsystems. Blueprint instance exports support scalar inputs and scalar or void results. C++ exports can also use the public object inputs and results defined by the SDK.
 
-Match the scope, signature, type and required grants. A binding exposes its published view. An explicitly requested `FullView` requires a separate grant for its wider supported surface. Treat values and object references according to their generated projection. Check the result status before consuming outputs. Wrong thread, denied grants, unavailable objects, expired bindings and mismatched signatures are ordinary errors. An explicitly declared native business failure uses its published code and failure representation. Side effects may already have taken place when a call fails.
+Match the scope, signature, type and required grants. A binding exposes its published view. An explicitly requested `FullView` requires a separate grant for its wider supported surface. Treat values and object references according to their generated projection. Check invocation success before consuming outputs. Wrong thread, denied grants, unavailable objects, expired bindings and mismatched signatures report invocation failure. Each API defines any business failure through its supported parameters and return value. Side effects may already have taken place when a call fails.
 
 Keep a former name only if signature and policy remain compatible. A breaking change to signature, projection, ownership, permissions, thread or behavior needs a new major contract version, a new ID or an explicit compatible adapter. Rebuild the SDK and host together. Verify Cook, networking and save compatibility separately.
 

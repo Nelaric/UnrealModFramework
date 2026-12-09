@@ -1,8 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "NativeABIGenerator.h"
 
-#include "Common/Errors/ErrorCodes.h"
-#include "Common/Errors/PublicStatuses.h"
 #include "ModHeaderTool/src/Generation/API.h"
 #include "ModHeaderTool/src/Generation/APIParameter.h"
 #include "ModHeaderTool/src/Generation/APIType.h"
@@ -17,7 +15,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
-#include <iomanip>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <ostream>
@@ -33,7 +30,7 @@ using Json = nlohmann::json;
 
 Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<std::string, std::string>& Files,
                                         const std::string& ContractHash, const std::string& ProjectionHash,
-                                        const Json& Lifecycle, const std::string& ErrorHeader)
+                                        const Json& Lifecycle)
 {
 	const std::string& Game = Model.Input.NativeNamespace;
 	const std::string Prefix = "UMF_" + Game;
@@ -88,40 +85,6 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			                    {"projectionHash", APIProjection}});
 		}
 	}
-	Json StatusCodes = Json::object();
-	std::map<std::string, const char*> StatusMacros;
-	auto ErrorMacros = Model.SourceErrorMacros;
-	const bool bStructuredErrors = !ErrorHeader.empty();
-	const auto AddStatuses = [&](const auto& Statuses)
-	{
-		for (const auto& Status : Statuses)
-		{
-			StatusCodes[Status.Key] = bStructuredErrors ? Status.Code : Status.LegacyCode;
-			if (bStructuredErrors)
-			{
-				StatusMacros.emplace(Status.Key, Status.Macro);
-				const auto [Entry, bInserted] = ErrorMacros.emplace(Status.Macro, Status.Code);
-				if (!bInserted && Entry->second != Status.Code)
-				{
-					throw std::runtime_error(std::string("Conflicting SDK error macro: ") + Status.Macro);
-				}
-			}
-		}
-	};
-	AddStatuses(Tools::PublicStatuses::FrameworkStatuses);
-	AddStatuses(Tools::PublicStatuses::AdapterStatuses);
-	const std::string ErrorHeaderName = Game + ".moderrors.h";
-	if (bStructuredErrors)
-	{
-		std::ostringstream Header;
-		Header << NativeCode::Source(ErrorHeaderName) << "#pragma once\n\n"
-		       << std::hex << std::uppercase << std::setfill('0');
-		for (const auto& [MacroName, Code] : ErrorMacros)
-		{
-			Header << "#define " << MacroName << " 0x" << std::setw(8) << Code << "u\n";
-		}
-		Files[ErrorHeader] = Header.str();
-	}
 	for (const auto& Module : Model.Input.Modules)
 	{
 		Connections.push_back({{"ownerModule", Module.Name},
@@ -132,7 +95,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		                       {"releaseObjectSymbol", Prefix + "_" + Module.Name + "_ReleaseObject"}});
 	}
 	Json Descriptor{{"format", "UMF.ClientABI"},
-	                {"schemaVersion", 3},
+	                {"schemaVersion", 4},
 	                {"status", "Complete"},
 	                {"adapterABI", "ContextHandlesV1"},
 	                {"abiVersion", 1},
@@ -147,7 +110,6 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	                {"hashConstant", Macro + "_ABI_HASH"},
 	                {"clientOwnerModule", ClientOwner},
 	                {"clientAnchor", "UMF_ModClient_" + Game},
-	                {"statusCodes", StatusCodes},
 	                {"connections", Connections},
 	                {"apis", APIs}};
 	Descriptor["contextDelivery"] = {{"issuer", "Mod::API::FNativeAccess::Open"},
@@ -156,10 +118,6 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	                                 {"revocation", "CallerScopeOrRegistryRevocation"},
 	                                 {"releaseRule", "ReleaseInvalidatesAllCopiesOfTheSameToken"},
 	                                 {"unloadRule", "DisconnectAndQuiesceBeforeHostModuleUnload"}};
-	if (bStructuredErrors)
-	{
-		Descriptor["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
-	}
 	const std::string ABIHash = Hash::HashBytes(Descriptor.dump());
 	Descriptor["nativeABIHash"] = ABIHash;
 	Descriptor["contractHash"] = ContractHash;
@@ -167,10 +125,6 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 
 	std::ostringstream Header, Client;
 	Header << NativeCode::Source(Game + ".modabi.h") << "#pragma once\n\n#include <stdint.h>\n";
-	if (bStructuredErrors)
-	{
-		Header << "#include " << NativeCode::Literal(ErrorHeaderName) << "\n";
-	}
 	Header << "\n#define " << Macro << "_ABI_VERSION 1u\n#define " << Macro << "_ABI_HASH "
 	       << NativeCode::Literal(ABIHash) << "\n\n"
 	       << "#if defined(_MSC_VER)\n#define " << Macro << "_CALL __cdecl\n#else\n#define " << Macro
@@ -184,14 +138,9 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	       << "#elif defined(" << Macro << "_CLIENT_BUILD) && defined(__GNUC__)\n#define " << Macro
 	       << "_CLIENT_API __attribute__((visibility(\"default\")))\n#else\n#define " << Macro
 	       << "_CLIENT_API\n#endif\n\n"
-	       << "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n";
-	Header << "enum " << Prefix << "_EStatus\n{\n";
-	for (const auto& [Name, Value] : StatusCodes.items())
-	{
-		Header << "    " << Prefix << "_" << Name << " = "
-		       << (bStructuredErrors ? std::string(StatusMacros.at(Name)) : Value.dump()) << ",\n";
-	}
-	Header << "};\n\n#pragma pack(push, 8)\n";
+	       << "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+	       << "/* API and connection operations return 0 on success and 1 on failure. */\n"
+	       << "#pragma pack(push, 8)\n";
 	Client << NativeCode::Source(Game + ".modclient.cpp") << "#define " << Macro << "_CLIENT_BUILD 1\n#include \""
 	       << Game << ".modabi.h\"\n"
 	       << "#include <atomic>\n#include <cstring>\n\nstatic_assert(sizeof(void*) == 8);\n"
@@ -238,9 +187,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 
 		std::ostringstream Host;
 		Host << NativeCode::Source(Owner + ".modabi.cpp") << "#define " << Macro << "_HOST_BUILD 1\n#include \"" << Game
-		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include "
-		        "\"ModSourceFailure.h\"\n#include \""
-		     << Game << ".modcalls.h\"\n#include \"Containers/StringConv.h\"\n#include <cstring>\n#include <limits>\n"
+		     << ".modabi.h\"\n#include \"ModAPINative.h\"\n#include \"ModAPIHost.h\"\n#include \"" << Game
+		     << ".modcalls.h\"\n#include \"Containers/StringConv.h\"\n#include <cstring>\n#include <limits>\n"
 		     << "#include <type_traits>\n";
 		std::set<std::string> Headers;
 		for (const auto& [Name, Type] : Model.Types)
@@ -269,18 +217,12 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		}
 		Host << "\nstatic_assert(sizeof(void*) == 8 && sizeof(float) == 4 && sizeof(double) == 8);\n"
 		     << "static_assert(std::numeric_limits<float>::is_iec559 && std::numeric_limits<double>::is_iec559);\n"
-		     << "static uint32_t NativeStatus(Mod::API::EError Error)\n{\n    switch (Error)\n    {\n";
-		for (const auto& Error : Tools::PublicStatuses::FrameworkStatuses)
-		{
-			Host << "    case Mod::API::EError::" << Error.Key << ": return " << Prefix << "_" << Error.Key << ";\n";
-		}
-		Host << "    default: return " << Prefix << "_InternalError;\n    }\n}\n"
 		     << "extern \"C\" " << NativeCode::Upper(Owner) << "_API uint32_t UMF_ModHost_" << Owner
 		     << "_RetainABI(void)\n{\n    Mod::API::FNativeAccess::RegisterHostQuery(" << NativeCode::Literal(Owner)
 		     << ", " << NativeCode::Literal(Connection.at("querySymbol").get<std::string>()) << ", &"
 		     << Connection.at("querySymbol").get<std::string>() << ");\n    return 1;\n}\n"
 		     << "static uint32_t " << Macro << "_CALL NativeRelease(uint64_t Context, uint64_t Object)\n"
-		     << "{ return NativeStatus(Mod::API::FNativeAccess::Release(Context, Object).GetError()); }\n\n";
+		     << "{ return Mod::API::FNativeAccess::Release(Context, Object).IsSuccess() ? 0u : 1u; }\n\n";
 		Client << "namespace\n{\nstd::atomic<" << ReleaseType << "> " << Owner << "_Release{nullptr};\n";
 		for (std::size_t I = 0; I < Model.APIs.size(); ++I)
 		{
@@ -291,44 +233,44 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			}
 			const std::string Symbol = APIs[I].at("symbol");
 			Client << "std::atomic<" << Symbol << "_Fn> " << Owner << "_" << API.Symbol << "{nullptr};\n";
-			Header << "/** @brief Calls " << API.Id << "; output is zero on failure. */\n"
+			Header << "/** @brief Calls " << API.Id << ". Output is zero on failure. */\n"
 			       << Macro << "_CLIENT_API uint32_t " << Macro << "_CALL " << Symbol << "("
 			       << NativeSignature::Parameters(API, true) << ");\n";
 			Host << "extern \"C\" " << Macro << "_HOST_API uint32_t " << Macro << "_CALL " << Symbol << "_Host("
 			     << NativeSignature::Parameters(API, true) << ")\n{\n";
 			if (API.Return.Kind != APIType::EKind::Void)
 			{
-				Host << "    if (!OutValue) { return " << Prefix << "_InvalidArgument; }\n    *OutValue = 0;\n";
+				Host << "    if (!OutValue) { return 1; }\n    *OutValue = 0;\n";
 			}
 			Host << "#if !PLATFORM_EXCEPTIONS_DISABLED\n    try\n    {\n#endif\n";
 			for (std::size_t P = 0; P < API.Parameters.size(); ++P)
 			{
 				if (API.Parameters[P].Type.Public == "bool")
 				{
-					Host << "    if (Arg" << P << " > 1) { return " << Prefix << "_InvalidArgument; }\n";
+					Host << "    if (Arg" << P << " > 1) { return 1; }\n";
 				}
 			}
 			Host << "    auto Binding = Mod::API::FNativeAccess::" << (API.Blueprint ? "ResolveObject" : "Resolve")
 			     << "(Context, Target, Mod::API::TBindingTraits<" << API.Owner
 			     << ">::TypeId(), Mod::API::TBindingTraits<" << API.Owner << ">::Signature);\n"
-			     << "    if (!Binding.IsSuccess()) { return NativeStatus(Binding.GetError()); }\n";
+			     << "    if (!Binding.IsSuccess()) { return 1; }\n";
 			if (API.Blueprint)
 			{
 				const auto& Type = Model.Types.at(API.Owner);
 				Host << "    auto Calls = Binding.GetValue().ResolveCalls(Mod::API::TBindingTraits<" << API.Owner
 				     << ">::TypeId(), Mod::API::TBindingTraits<" << API.Owner << ">::Signature);\n"
-				     << "    if (!Calls.IsSuccess()) { return NativeStatus(Calls.GetError()); }\n"
+				     << "    if (!Calls.IsSuccess()) { return 1; }\n"
 				     << "    auto Result = static_cast<const Mod::Generated::" << Type.Symbol
 				     << "Calls*>(Calls.GetValue())->" << API.Symbol << "(Binding.GetValue()"
 				     << (API.Parameters.empty() ? "" : ", ") << NativeSignature::Arguments(API, true) << ");\n"
-				     << "    if (!Result.IsSuccess()) { return NativeStatus(Result.GetError()); }\n";
+				     << "    if (!Result.IsSuccess()) { return 1; }\n";
 				if (API.Return.Kind != APIType::EKind::Void)
 				{
 					Host << "    *OutValue = static_cast<" << NativeSignature::Scalar(API.Return)
 					     << ">(Result.GetValue());\n";
 				}
-				Host << "    return 0;\n#if !PLATFORM_EXCEPTIONS_DISABLED\n    }\n    catch (...) { return " << Prefix
-				     << "_InternalError; }\n#endif\n}\n\n";
+				Host << "    return 0;\n#if !PLATFORM_EXCEPTIONS_DISABLED\n    }\n"
+				     << "    catch (...) { return 1; }\n#endif\n}\n\n";
 				continue;
 			}
 			if (!API.Permissions.empty())
@@ -345,7 +287,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			     << API.Owner << ">::TypeId(), Mod::API::EScope::" << API.Scope << ", "
 			     << (API.Permissions.empty() ? "TConstArrayView<FName>()" : "MakeArrayView(Permissions)") << ", "
 			     << (API.bConst && !API.bFullViewMember ? "false" : "true") << ", &Invocation);\n"
-			     << "    if (!Object.IsSuccess()) { return NativeStatus(Object.GetError()); }\n";
+			     << "    if (!Object.IsSuccess()) { return 1; }\n";
 			for (std::size_t P = 0; P < API.Parameters.size(); ++P)
 			{
 				const auto& Type = API.Parameters[P].Type;
@@ -354,79 +296,53 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 					Host << "    auto Arg" << P
 					     << "Object = Mod::API::FHostAccess::ResolveObjectInput(Binding.GetValue(), " << Type.Object
 					     << "::StaticClass(), Arg" << P << ", Arg" << P << "Size);\n"
-					     << "    if (!Arg" << P << "Object.IsSuccess()) { return NativeStatus(Arg" << P
-					     << "Object.GetError()); }\n";
+					     << "    if (!Arg" << P << "Object.IsSuccess()) { return 1; }\n";
 				}
 				else if (Type.Kind == APIType::EKind::StringInput)
 				{
 					const auto Arg = "Arg" + std::to_string(P);
 					Host << "    if (" << Arg << "Size > 4096 || (" << Arg << "Size && (!" << Arg << " || std::memchr("
-					     << Arg << ", 0, " << Arg << "Size)))) { return " << Prefix << "_InvalidArgument; }\n"
+					     << Arg << ", 0, " << Arg << "Size)))) { return 1; }\n"
 					     << "    const FUTF8ToTCHAR " << Arg << "Text(" << Arg << " ? " << Arg
 					     << " : \"\", static_cast<int32>(" << Arg << "Size));\n"
 					     << "    const FTCHARToUTF8 " << Arg << "RoundTrip(" << Arg << "Text.Get(), " << Arg
 					     << "Text.Length());\n"
 					     << "    if (static_cast<uint32_t>(" << Arg << "RoundTrip.Length()) != " << Arg << "Size || ("
 					     << Arg << "Size && std::memcmp(" << Arg << ", " << Arg << "RoundTrip.Get(), " << Arg
-					     << "Size))) { return " << Prefix << "_InvalidArgument; }\n"
+					     << "Size))) { return 1; }\n"
 					     << "    const FString " << Arg << "String(" << Arg << "Text.Length(), " << Arg
 					     << "Text.Get());\n";
 				}
-			}
-			std::set<std::uint32_t> BusinessCodes;
-			if (API.SourceErrorCodes)
-			{
-				for (const auto& Entry : *API.SourceErrorCodes)
-				{
-					if ((Entry.second >> 28) == static_cast<std::uint32_t>(Tools::ErrorCodes::EErrorDomain::Business))
-					{
-						BusinessCodes.insert(Entry.second);
-					}
-				}
-			}
-			if (!BusinessCodes.empty())
-			{
-				Host << "    static constexpr uint32_t BusinessCodes[] = {";
-				for (const auto Code : BusinessCodes)
-				{
-					Host << Code << "u,";
-				}
-				Host << "};\n    Mod::ExportMetadata::FSourceFailureScope Failure(BusinessCodes);\n";
 			}
 			Host << "    using FMember = " << NativeSignature::Member(API) << ";\n"
 			     << "    constexpr FMember Function = static_cast<FMember>(&" << API.DeclaringType << "::" << API.Name
 			     << ");\n"
 			     << "    " << (API.Return.Kind == APIType::EKind::Void ? "" : "auto Value = ") << "(CastChecked<"
 			     << API.Owner << ">(Object.GetValue())->*Function)(" << NativeSignature::Arguments(API, true) << ");\n";
-			if (!BusinessCodes.empty())
-			{
-				Host << "    if (const auto Error = Failure.GetError()) { return Error; }\n";
-			}
 			if (API.Return.Kind == APIType::EKind::Object)
 			{
 				Host << "    auto Projected = Mod::API::FHostAccess::ProjectObject(Binding.GetValue(), const_cast<"
 				     << API.Return.Object << "*>(Value), Mod::API::TBindingTraits<" << API.Return.Object
 				     << ">::TypeId(), Mod::API::TBindingTraits<" << API.Return.Object << ">::Signature, "
 				     << (API.Return.bConst ? "true" : "false") << ");\n"
-				     << "    if (!Projected.IsSuccess()) { return NativeStatus(Projected.GetError()); }\n"
+				     << "    if (!Projected.IsSuccess()) { return 1; }\n"
 				     << "    auto Token = Mod::API::FNativeAccess::Publish(Context, MoveTemp(Projected.GetValue()));\n"
-				     << "    if (!Token.IsSuccess()) { return NativeStatus(Token.GetError()); }\n    *OutValue = "
-				        "Token.GetValue();\n";
+				     << "    if (!Token.IsSuccess()) { return 1; }\n    *OutValue = Token.GetValue();\n";
 			}
 			else if (API.Return.Kind != APIType::EKind::Void)
 			{
 				Host << "    *OutValue = static_cast<" << NativeSignature::Scalar(API.Return) << ">(Value);\n";
 			}
-			Host << "    return 0;\n#if !PLATFORM_EXCEPTIONS_DISABLED\n    }\n    catch (...) { return " << Prefix
-			     << "_InternalError; }\n#endif\n}\n\n";
+			Host << "    return 0;\n#if !PLATFORM_EXCEPTIONS_DISABLED\n    }\n"
+			     << "    catch (...) { return 1; }\n#endif\n}\n\n";
 		}
 		Client << "}\n";
 		Host << "extern \"C\" " << Macro << "_HOST_API uint32_t " << Macro << "_CALL "
 		     << Connection.at("querySymbol").get<std::string>()
 		     << "(uint32_t Version, uint32_t Size, const char* ABIHash, " << Table << "* OutAPI)\n{\n"
-		     << "    if (!OutAPI || Size != sizeof(" << Table << ")) { return " << Prefix << "_InvalidArgument; }\n"
+		     << "    if (!OutAPI || Size != sizeof(" << Table << ")) { return 1; }\n"
 		     << "    *OutAPI = {};\n    if (Version != 1 || !ABIHash || std::strcmp(ABIHash, "
-		     << NativeCode::Literal(ABIHash) << ") != 0) { return " << Prefix << "_ABIMismatch; }\n"
+		     << NativeCode::Literal(ABIHash) << ") != 0) { return 1; }\n"
 		     << "    OutAPI->StructSize = sizeof(" << Table << ");\n    OutAPI->ABIVersion = 1;\n"
 		     << "    std::memcpy(OutAPI->NativeABIHash, " << NativeCode::Literal(ABIHash)
 		     << ", 65);\n    OutAPI->ReleaseObject = &NativeRelease;\n";
@@ -444,7 +360,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			}
 		}
 		Host << "    return 0;\n}\n";
-		Client << ") { return " << Prefix << "_ABIMismatch; }\n";
+		Client << ") { return 1; }\n";
 		for (const auto& API : Model.APIs)
 		{
 			if (API.Module == Owner)
@@ -469,7 +385,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		       << Connection.at("releaseObjectSymbol").get<std::string>()
 		       << "(uint64_t Context, uint64_t Object)\n{\n    auto Function = " << Owner
 		       << "_Release.load(std::memory_order_acquire);\n"
-		       << "    return Function ? Function(Context, Object) : " << Prefix << "_NotConnected;\n}\n";
+		       << "    return Function ? Function(Context, Object) : 1u;\n}\n";
 		for (std::size_t I = 0; I < Model.APIs.size(); ++I)
 		{
 			const auto& API = Model.APIs[I];
@@ -481,11 +397,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			       << NativeSignature::Parameters(API, true) << ")\n{\n";
 			if (API.Return.Kind != APIType::EKind::Void)
 			{
-				Client << "    if (!OutValue) { return " << Prefix << "_InvalidArgument; }\n    *OutValue = 0;\n";
+				Client << "    if (!OutValue) { return 1; }\n    *OutValue = 0;\n";
 			}
 			Client << "    auto Function = " << Owner << "_" << API.Symbol << ".load(std::memory_order_acquire);\n"
-			       << "    return Function ? Function(" << NativeSignature::Arguments(API, false) << ") : " << Prefix
-			       << "_NotConnected;\n}\n";
+			       << "    return Function ? Function(" << NativeSignature::Arguments(API, false) << ") : 1u;\n}\n";
 		}
 		if (!Model.bSDKContract)
 		{
@@ -503,7 +418,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Header << "\n#ifdef __cplusplus\n"
 	       << "/** @brief Connects each client table using host symbol addresses.\n"
 	       << " * @param Resolve Receives an owning module and its query symbol.\n"
-	       << " * @return Zero on success, otherwise a native status.\n"
+	       << " * @return Zero on success or one on failure.\n"
 	       << " * @details Call on the game thread before delivering caller tokens.\n"
 	       << " */\n"
 	       << "template <class FResolve> uint32_t " << Prefix << "_ConnectHost(FResolve Resolve)\n{\n";
@@ -515,7 +430,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		Header << "    " << Table << " " << Owner << "Table{};\n"
 		       << "    const auto " << Owner << "Query = reinterpret_cast<decltype(&" << Query << ")>(Resolve("
 		       << NativeCode::Literal(Owner) << ", " << NativeCode::Literal(Query) << "));\n"
-		       << "    if (!" << Owner << "Query) { return " << Prefix << "_NotConnected; }\n"
+		       << "    if (!" << Owner << "Query) { return 1; }\n"
 		       << "    if (const uint32_t Status = " << Owner << "Query(" << Macro << "_ABI_VERSION, sizeof(" << Owner
 		       << "Table), " << Macro << "_ABI_HASH, &" << Owner << "Table); Status != 0) { return Status; }\n";
 	}
@@ -652,15 +567,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		           {"shape", Getter ? "ObjectGetter" : (Method ? "FloatMethod" : "TypedMethod")},
 		           {"scope", API.Scope},
 		           {"thread", "GameThread"},
-		           {"failureRule", "ReturnError"},
 		           {"permissions", API.Permissions},
 		           {"signatureHash", APIs[I].at("signatureHash")},
 		           {"projectionHash", APIs[I].at("projectionHash")},
 		           {"native", {{"header", HeaderPath}, {"symbol", APIs[I].at("symbol")}}}};
-		if (API.SourceErrorCodes)
-		{
-			Entry["sourceErrorCodes"] = *API.SourceErrorCodes;
-		}
 		if (!Lifecycle.is_null())
 		{
 			Entry["nativeConst"] = API.bConst;
@@ -753,7 +663,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null() &&
 	                             Lifecycle.value("schemaVersion", 0) >= 2;
 	Json SDK{{"format", "UMF.SdkContract"},
-	         {"schemaVersion", 3},
+	         {"schemaVersion", 4},
 	         {"adapterABI", "ContextHandlesV1"},
 	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
 	                        ? "Complete"
@@ -766,11 +676,6 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	         {"apis", SDKAPIs},
 	         {"unsupportedAPIs", Unsupported},
 	         {"connectionDescriptor", "Contract/" + Game + ".clientabi.json"}};
-	if (bStructuredErrors)
-	{
-		SDK["errorCodeEncodingVersion"] = Model.ErrorCodeEncodingVersion;
-		SDK["errorHeader"] = ErrorHeader;
-	}
 	if (!Lifecycle.is_null())
 	{
 		SDK["modLifecycle"] = Lifecycle;

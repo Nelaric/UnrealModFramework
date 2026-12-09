@@ -167,11 +167,6 @@ PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json
 			throw std::runtime_error("Missing public SDK header for " + JsonDocument::Text(API, "id"));
 		}
 	}
-	if (Request.Contract.contains("errorHeader") &&
-	    !Public.Files.contains(JsonDocument::Text(Request.Contract, "errorHeader")))
-	{
-		throw std::runtime_error("Missing public SDK error header.");
-	}
 	CheckBindings(Batch,
 	              JsonDocument::ReadJson(Path::PathFromUtf8(JsonDocument::Text(Public.Connection, "sourcePath"))));
 	return Public;

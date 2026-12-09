@@ -27,7 +27,6 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
                                          const std::map<std::string, std::string>& Types, const std::string& Context,
                                          const std::string& Outcome, const std::string& Owner,
                                          const std::string& APIMacro, const std::string& Plugin,
-                                         const WrapperErrors& Errors,
                                          const std::map<std::string, std::string>* ViewSignatures)
 {
 	const bool bBehavior = ViewSignatures != nullptr;
@@ -90,7 +89,7 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 					        << ", " << TargetType(Id) << ", ArgumentContext, ArgumentObject) ||\n"
 					        << "\t\t    !Mod::SDK::ReadObjectPath(ArgumentContext, ArgumentObject, "
 					        << (bConst ? "false" : "true") << ", " << Arg << "Path))\n"
-					        << "\t\t{ ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n\t}\n";
+					        << "\t\t{ return; }\n\t}\n";
 				}
 				else
 				{
@@ -99,7 +98,7 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 					        << "\t    (" << Arg << ".GetNativeContext() != Target.GetNativeContext() ||\n"
 					        << "\t     !::ReadSDKObjectPath(Target.GetNativeContext(), " << Arg
 					        << ".GetNativeObject(), " << (bConst ? "false" : "true") << ", " << Arg << "Path)))\n"
-					        << "\t{ ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n";
+					        << "\t{ return; }\n";
 				}
 			}
 			NativeSignature += ", const char*, std::uint32_t";
@@ -138,28 +137,34 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 		NativeSignature += ", " + NativeResult + "*";
 		Arguments += ", &NativeValue";
 	}
-	Append(Signature, Outcome + "& Outcome, int64& ErrorCode");
+	Append(Signature, Outcome + "& Outcome");
 	const auto Name = JsonDocument::Text(API, "name");
 	const auto Entry = bBehavior ? "K2_" + Name : Name;
 	const auto Symbol = JsonDocument::Text(API.at("native"), "symbol");
 	if (bBehavior)
 	{
-		Append(Inputs, "int64* OutError");
-		Header << "\t" << CppLiteral::LineDoc << " Calls the exported game API; optionally returns its error code.\n"
-		       << "\t" << APIMacro << " " << ResultType << " " << Name << "(" << Inputs << " = nullptr);\n";
-		Source << ResultType << " " << Owner << "::" << Name << "(" << Inputs << ")\n{\n";
+		const std::string CppResult = bResult ? "TOptional<" + ResultType + ">" : "bool";
+		Header << "\t" << CppLiteral::LineDoc
+		       << (bResult ? " Returns the API value when the call succeeds.\n"
+		                   : " Returns whether the call succeeded.\n")
+		       << "\t" << APIMacro << " " << CppResult << " " << Name << "(" << Inputs << ");\n";
+		Source << CppResult << " " << Owner << "::" << Name << "(" << Inputs << ")\n{\n";
 		if (bResult)
 		{
 			Source << "\t" << ResultType << " Value{};\n";
 			Append(InputNames, "Value");
 		}
-		Append(InputNames, "Outcome, ErrorCode");
-		Source << "\t" << Outcome << " Outcome = " << Outcome << "::Failed;\n\tint64 ErrorCode = 0;\n"
-		       << "\t" << Entry << "(" << InputNames << ");\n"
-		       << "\tif (OutError) { *OutError = ErrorCode; }\n";
+		Append(InputNames, "Outcome");
+		Source << "\t" << Outcome << " Outcome = " << Outcome << "::Failed;\n"
+		       << "\t" << Entry << "(" << InputNames << ");\n";
 		if (bResult)
 		{
-			Source << "\treturn Value;\n";
+			Source << "\tif (Outcome == " << Outcome << "::Succeeded) { return " << CppResult << "(Value); }\n"
+			       << "\treturn {};\n";
+		}
+		else
+		{
+			Source << "\treturn Outcome == " << Outcome << "::Succeeded;\n";
 		}
 		Source << "}\n\n";
 	}
@@ -174,25 +179,23 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 	Header << "\t" << (bBehavior ? "" : "static ") << APIMacro << " void " << Entry << "(" << Signature << ");\n\n";
 	Source << "static_assert(std::is_same_v<decltype(&::" << Symbol << "), std::uint32_t (*)(" << NativeSignature
 	       << ")>, \"Generated native client ABI does not match ContextHandlesV1\");\n\n"
-	       << "void " << Owner << "::" << Entry << "(" << Signature << ")\n{\n\tOutcome = " << Outcome
-	       << "::Failed;\n\tErrorCode = " << Errors.InvalidArgument << ";\n";
+	       << "void " << Owner << "::" << Entry << "(" << Signature << ")\n{\n\tOutcome = " << Outcome << "::Failed;\n";
 	if (bResult)
 	{
 		Source << "\tValue = {};\n";
 	}
-	Source << "\tif (!IsInGameThread()) { ErrorCode = " << Errors.WrongThread << "; return; }\n";
+	Source << "\tif (!IsInGameThread()) { return; }\n";
 	if (bBehavior)
 	{
 		const auto Id = JsonDocument::Text(API, bProvider ? "nativeProviderTypeId" : "targetTypeId");
 		Source << "\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
 		       << "\tif (!ResolveBehaviorTarget(" << TargetType(Id) << ", Context, Object))\n"
-		       << "\t{ ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n";
+		       << "\t{ return; }\n";
 		if (bUsesOwner)
 		{
 			Source << "\tUObject* Owner = GetBehaviorOwner();\n";
 		}
-		Source << "\tconst int64 Connection = Mod::SDK::ConnectHost();\n"
-		          "\tif (Connection != 0) { ErrorCode = Connection; return; }\n";
+		Source << "\tif (Mod::SDK::ConnectHost() != 0) { return; }\n";
 	}
 	else
 	{
@@ -203,19 +206,18 @@ void TypedMethodWriter::WriteTypedMethod(std::ostringstream& Header, std::ostrin
 	{
 		Source << "\t" << NativeResult << " NativeValue = {};\n";
 	}
-	Source << "\tErrorCode = static_cast<int64>(::" << Symbol << "(" << Arguments << "));\n"
-	       << "\tif (ErrorCode != 0) { return; }\n";
+	Source << "\tif (::" << Symbol << "(" << Arguments << ") != 0) { return; }\n";
 	if (bObject)
 	{
 		if (bBehavior)
 		{
 			Source << "\tValue = Cast<" << ResultClass << ">(WrapBehaviorResult(" << ResultClass
 			       << "::StaticClass(), Context, static_cast<uint64>(NativeValue)));\n"
-			       << "\tif (!Value) { ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n";
+			       << "\tif (!Value) { return; }\n";
 		}
 		else
 		{
-			Source << "\tif (NativeValue == 0) { ErrorCode = " << Errors.ObjectUnavailable << "; return; }\n"
+			Source << "\tif (NativeValue == 0) { return; }\n"
 			       << "\tValue = " << ResultType
 			       << "::FromNative(Target.GetNativeContext(), static_cast<uint64>(NativeValue));\n";
 		}

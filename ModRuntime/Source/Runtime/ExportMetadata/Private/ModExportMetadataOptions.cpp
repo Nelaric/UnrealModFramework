@@ -21,8 +21,6 @@ const TCHAR* GetConfigKey(const EOptionKind Kind)
 		return TEXT("APIThreads");
 	case EOptionKind::APIPermission:
 		return TEXT("APIPermissions");
-	case EOptionKind::APIFailureRule:
-		return TEXT("APIFailureRules");
 	case EOptionKind::EventSourceScope:
 		return TEXT("EventSourceScopes");
 	case EOptionKind::EventPublishRule:
@@ -40,8 +38,6 @@ TArray<FString> GetDefaultChoices(const EOptionKind Kind)
 		return {ANSI_TO_TCHAR(WorldScope), ANSI_TO_TCHAR(PlayerScope)};
 	case EOptionKind::APIThread:
 		return {ANSI_TO_TCHAR(DefaultAPIThread)};
-	case EOptionKind::APIFailureRule:
-		return {ANSI_TO_TCHAR(DefaultAPIFailureRule)};
 	case EOptionKind::EventSourceScope:
 		return {ANSI_TO_TCHAR(WorldScope)};
 	case EOptionKind::EventPublishRule:

@@ -10,7 +10,6 @@
 #include "ModSDKTool/src/Generation/GeneratedFile.h"
 #include "ModSDKTool/src/Generation/ReferenceWriter.h"
 #include "ModSDKTool/src/Generation/TypedMethodWriter.h"
-#include "ModSDKTool/src/Generation/WrapperErrors.h"
 #include "ModSDKTool/src/Manifest/JsonDocument.h"
 
 #include <algorithm>
@@ -77,10 +76,6 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	const std::string Context = "F" + Plugin + "PlayerContext";
 	const std::string Outcome = "E" + Plugin + "CallOutcome";
 	const std::string LibraryClass = "U" + Plugin + "Library";
-	const WrapperErrors Errors =
-	    Request.Contract.contains("errorHeader")
-	        ? WrapperErrors{"MOD_ERROR_INVALIDARGUMENT", "MOD_ERROR_WRONGTHREAD", "MOD_ERROR_OBJECTUNAVAILABLE"}
-	        : WrapperErrors{"-1", "-3", "-2"};
 	std::map<std::string, std::string> Types, ServiceTypes, WorldProviders;
 	std::set<std::string> WorldSubsystems;
 	for (const Json& Type : Request.Contract.at("types"))
@@ -173,7 +168,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		Header << "#include " << CppLiteral::Literal(Include) << "\n";
 	}
 	Header << "#include \"" << Plugin << "API.generated.h\"\n\n"
-	       << CppLiteral::LineDoc << " Reports native invocation success without hiding an error branch.\n"
+	       << CppLiteral::LineDoc << " Reports whether the API invocation completed successfully.\n"
 	       << "UENUM(BlueprintType)\nenum class " << Outcome << " : uint8\n{\n"
 	       << "\t" << CppLiteral::LineDoc << " Call succeeded.\n\tSucceeded,\n\t" << CppLiteral::LineDoc
 	       << " Call failed.\n\tFailed,\n};\n\n";
@@ -215,10 +210,6 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	if (bConnectHost)
 	{
 		Includes.insert("SDK/Public/" + Game + ".modabi.h");
-	}
-	if (Request.Contract.contains("errorHeader"))
-	{
-		Includes.insert(JsonDocument::Text(Request.Contract, "errorHeader"));
 	}
 	for (const Json& API : Request.Contract.at("apis"))
 	{
@@ -274,7 +265,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			       << " int64 ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve);\n\n";
 			Source << "\nint64 " << LibraryClass
 			       << "::ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve)\n{\n"
-			       << "\tif (!IsInGameThread()) { return " << Errors.WrongThread << "; }\n"
+			       << "\tif (!IsInGameThread()) { return 1; }\n"
 			       << "\treturn UMF_" << Game << "_ConnectHost(Resolve);\n}\n\n";
 			if (!Request.LifecycleArtifact.is_null())
 			{
@@ -335,7 +326,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			if (API.at("shape") == "TypedMethod")
 			{
 				TypedMethodWriter::WriteTypedMethod(Header, Source, API, Types, Context, Outcome, LibraryClass,
-				                                    APIMacro, Plugin, Errors, nullptr);
+				                                    APIMacro, Plugin, nullptr);
 				continue;
 			}
 			const std::string Name = JsonDocument::Text(API, "name");
@@ -343,8 +334,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			const bool bGetter = API.at("shape") == "ObjectGetter";
 			const std::string Type = Types.at(JsonDocument::Text(API, bGetter ? "resultTypeId" : "targetTypeId"));
 			const std::string Parameter = bGetter ? "" : JsonDocument::Text(API, "parameterName");
-			Header << "\t" << CppLiteral::LineDoc
-			       << " Invokes the bound API on the game thread; failure has an error pin.\n"
+			Header << "\t" << CppLiteral::LineDoc << " Invokes the bound API on the game thread.\n"
 			       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin
 			       << "\", meta = (DisplayName = " << CppLiteral::Literal(JsonDocument::Text(API, "displayName"))
 			       << ", ExpandEnumAsExecs = \"Outcome\", Keywords = "
@@ -355,15 +345,12 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			       << ")>, \"Generated native client ABI does not match ContextHandlesV1\");\n\n"
 			       << "void " << LibraryClass << "::" << Name << "(";
 			const std::string Signature =
-			    bGetter ? Context + " Context, " + Type + "& Object, " + Outcome + "& Outcome, int64& ErrorCode)"
-			            : Type + " Target, float " + Parameter + ", float& Value, " + Outcome +
-			                  "& Outcome, int64& ErrorCode)";
+			    bGetter ? Context + " Context, " + Type + "& Object, " + Outcome + "& Outcome)"
+			            : Type + " Target, float " + Parameter + ", float& Value, " + Outcome + "& Outcome)";
 			Header << Signature << ";\n\n";
-			Source << Signature << "\n{\n\tOutcome = " << Outcome
-			       << "::Failed;\n\tErrorCode = " << Errors.InvalidArgument << ";\n"
+			Source << Signature << "\n{\n\tOutcome = " << Outcome << "::Failed;\n"
 			       << (bGetter ? "\tObject = " + Type + "();\n" : "\tValue = 0.0f;\n")
-			       << "\tif (!IsInGameThread())\n\t{\n\t\tErrorCode = " << Errors.WrongThread
-			       << ";\n\t\treturn;\n\t}\n";
+			       << "\tif (!IsInGameThread())\n\t{\n\t\treturn;\n\t}\n";
 			if (bGetter)
 			{
 				Source << "\tif (Context.GetNativeContext() == 0 || Context.GetNativePlayerScope() == 0)\n\t{\n"
@@ -371,10 +358,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 				       << "\tconst std::uint32_t Status = ::" << Symbol
 				       << "(static_cast<std::uint64_t>(Context.GetNativeContext()),\n"
 				       << "\t\tstatic_cast<std::uint64_t>(Context.GetNativePlayerScope()), &NativeObject);\n"
-				       << "\tErrorCode = static_cast<int64>(Status);\n"
-				       << "\tif (Status == 0 && NativeObject == 0)\n\t{\n\t\tErrorCode = " << Errors.ObjectUnavailable
-				       << ";\n\t\treturn;\n\t}\n"
-				       << "\tif (Status == 0)\n\t{\n\t\tObject = " << Type
+				       << "\tif (Status == 0 && NativeObject != 0)\n\t{\n\t\tObject = " << Type
 				       << "::FromNative(Context.GetNativeContext(), static_cast<uint64>(NativeObject));\n"
 				       << "\t\tOutcome = " << Outcome << "::Succeeded;\n\t}\n}\n\n";
 			}
@@ -385,7 +369,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 				       << "\tconst std::uint32_t Status = ::" << Symbol
 				       << "(static_cast<std::uint64_t>(Target.GetNativeContext()),\n"
 				       << "\t\tstatic_cast<std::uint64_t>(Target.GetNativeObject()), " << Parameter
-				       << ", &NativeValue);\n\tErrorCode = static_cast<int64>(Status);\n"
+				       << ", &NativeValue);\n"
 				       << "\tif (Status == 0)\n\t{\n\t\tValue = NativeValue;\n"
 				       << "\t\tOutcome = " << Outcome << "::Succeeded;\n\t}\n}\n\n";
 			}
@@ -396,7 +380,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Plugin + "API.cpp"), Source.str());
 	if (bHasBlueprintBehaviors)
 	{
-		WriteBlueprintBehaviors(Request.Contract, Plugin, APIMacro, ModuleRoot, Errors, bGameHost);
+		WriteBlueprintBehaviors(Request.Contract, Plugin, APIMacro, ModuleRoot, bGameHost);
 	}
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Module + "Module.cpp"),
 	                           "// Copyright (c) 2026 Nelaric Contributors\n#include \"Modules/ModuleManager.h\"\n\n"
