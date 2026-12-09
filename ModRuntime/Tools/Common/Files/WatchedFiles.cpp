@@ -2,6 +2,7 @@
 #include "WatchedFiles.h"
 
 #include "Common/Files/PathName.h"
+#include "Host/Files/Path.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -36,8 +37,8 @@ bool WatchedFiles::IsSourceFile(const fs::path& Path)
 
 std::vector<fs::path> WatchedFiles::CollectSourceFiles(std::vector<fs::path> Pending)
 {
-	std::set<fs::path, PathLess> VisitedDirectories;
-	std::set<fs::path, PathLess> Files;
+	std::set<fs::path, BuildTool::Path::Less> VisitedDirectories;
+	std::set<fs::path, BuildTool::Path::Less> Files;
 	while (!Pending.empty())
 	{
 		const fs::path Directory = fs::canonical(Pending.back());

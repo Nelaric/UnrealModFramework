@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "Hash.h"
 
-#include "Common/Files/Path.h"
+#include "Host/Files/Path.h"
 #include "Common/Hash/Sha256.h"
 
 #include <array>

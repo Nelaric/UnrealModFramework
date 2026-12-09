@@ -1,0 +1,4 @@
+v4.0.0
+Source: https://github.com/taskflow/taskflow/releases/tag/v4.0.0
+Archive SHA-256: a9d27ad29caffc95e394976c6a362debb94194f9b3fbb7f25e34aaf54272f497
+Local patch: use the ARM64 spin-wait instruction when compiling with MSVC for Windows ARM64.

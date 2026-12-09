@@ -30,9 +30,7 @@ require_setup_file "$tools/$receipt"
 library="$tools/$(cat "$tools/$receipt")"
 require_setup_file "$library"
 clang_root=$(CDPATH= cd -P "$(dirname "$library")/.." && pwd)
-for tool in ModHeaderTool ModBuildTool ModSourceTool ModSDKTool; do
-    require_setup_file "$tools/$tool/$tool"
-done
+require_setup_file "$tools/ModTool/ModTool"
 
 dist="$source/Intermediate/Dist"
 mkdir -p "$dist"
@@ -59,11 +57,9 @@ mkdir "$plugin"
 )
 cp -p "$root/LICENSE" "$root/NOTICE.md" "$plugin/"
 
-for tool in ModHeaderTool ModBuildTool ModSourceTool ModSDKTool; do
-    mkdir -p "$output_tools/$tool"
-    cp -p "$tools/$tool/$tool" "$output_tools/$tool/"
-done
-cp -pR "$tools/ModSDKTool/Licenses" "$output_tools/ModSDKTool/"
+mkdir -p "$output_tools/ModTool"
+cp -p "$tools/ModTool/ModTool" "$output_tools/ModTool/"
+cp -pR "$tools/ModTool/Licenses" "$output_tools/ModTool/"
 mkdir -p "$plugin/Tools/.tool/libclang"
 cp -pR "$clang_root" "$plugin/Tools/.tool/libclang/"
 printf '../.tool/libclang/%s/lib/%s\n' "${clang_root##*/}" "${library##*/}" > "$output_tools/$receipt"

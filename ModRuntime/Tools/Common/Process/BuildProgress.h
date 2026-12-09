@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -19,6 +20,21 @@ public:
 	/// Reports a started step without mixing progress into machine-readable stdout.
 	void Advance(std::string_view Action)
 	{
+		const std::lock_guard Guard(Mutex);
+		Write(Action);
+	}
+
+	/// Counts a step discovered while processing the inputs.
+	void AdvanceAdditional(std::string_view Action)
+	{
+		const std::lock_guard Guard(Mutex);
+		++Total;
+		Write(Action);
+	}
+
+private:
+	void Write(std::string_view Action)
+	{
 		std::string Line = "[" + std::to_string(++Current) + "/" + std::to_string(Total) + "] ";
 		Line += Tool;
 		Line += ' ';
@@ -27,14 +43,7 @@ public:
 		std::cerr << Line;
 	}
 
-	/// Counts a step discovered while processing the inputs.
-	void AdvanceAdditional(std::string_view Action)
-	{
-		++Total;
-		Advance(Action);
-	}
-
-private:
+	std::mutex Mutex;
 	std::string_view Tool;
 	std::size_t Total;
 	std::size_t Current = 0;
