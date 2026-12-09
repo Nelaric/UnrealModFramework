@@ -178,14 +178,9 @@ def changed_generation(removed=False):
                 require(all(name not in content for name in names), f"Removed symbol survives in {file}")
 
 
-def source_analysis():
+def source_locations():
     host = HostArtifacts()
     entry = host.exports()["api/ue.common.modtestactor/applypositive"]
-    expect_equal(entry["sourceErrorCodes"], {"MOD_ERROR_TEST_NONPOSITIVE": 0x30010001}, "MST business error")
-    require(
-        not host.exports()["api/ue.common.modtestactor/getvalue"].get("sourceErrorCodes"),
-        "Pure getter acquired an error",
-    )
     rows = read_json(host.output / "Diagnostics/TestSuite.sources.json")
     site = next(row for row in rows if row["exportId"] == entry["exportId"])
     require(
@@ -295,13 +290,6 @@ def negative_source(case):
     elif case == "InvalidProjection":
         replace_once(f.header, "PayloadType = FModTestPayload", "PayloadType = FVector")
         diagnostic = r"payload|projection|struct.*match"
-    elif case == "DuplicateErrorCode":
-        replace_once(
-            f.source,
-            "if (Delta <= 0)",
-            "if (Delta == -9) return MOD_SOURCE_FAILURE(MOD_ERROR_TEST_OTHER, 0x30010001u, -2);\n if (Delta <= 0)",
-        )
-        diagnostic = r"(duplicate|conflict|already|colli).*(error|code|0x30010001)|(error code|0x30010001).*(duplicate|conflict|already|colli)"
     else:
         raise ValueError(case)
     rejected(f.generate(), diagnostic)

@@ -28,8 +28,7 @@ bool FPerformanceTestsAPIBlueprintCases::RunTest(const FString& Case)
 	    [&](int32 I)
 	    {
 		    int32 Out = 0;
-		    return B.Table.A_0261ac9636eb3b12(B.Caller.Native.Context, B.Caller.Object, I, &Out) == MOD_ERROR_NONE ? Out
-		                                                                                                           : -1;
+		    return B.Table.A_0261ac9636eb3b12(B.Caller.Native.Context, B.Caller.Object, I, &Out) == 0u ? Out : -1;
 	    },
 	    [&](int32 I) { return B.Object->Evaluate(I); }, int64(N) * (N - 1) / 2);
 }
