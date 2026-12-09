@@ -213,13 +213,18 @@ class TestSuiteHandoff:
             project=self.host,
         )
         modules = json_object(target_manifest)["Modules"]
+        project_source = self.host.parent / "Source"
         document["umf"] = {
             "engine": str(self.build.engine),
-            # ModAPI owns the generated Blueprint bindings.
+            # TestSuite modules can include generated views. ModAPI owns the Blueprint bindings.
             "modules": {
                 name: module["Directory"]
                 for name, module in modules.items()
-                if name == "ModAPI" or "UMF_CPP_EXPORT_MODULE=1" in module.get("PublicDefinitions", ())
+                if (
+                    Path(module["Directory"]).is_relative_to(project_source)
+                    or name == "ModAPI"
+                    or "UMF_CPP_EXPORT_MODULE=1" in module.get("PublicDefinitions", ())
+                )
             },
             "targetReceipt": receipts[0],
             "contexts": str(self.host_target / "watch.json"),
