@@ -129,7 +129,11 @@ class TestSuiteBuild:
         subprocess.run([dotnet, ubt, *arguments, *options], cwd=self.engine / "Source", env=environment, check=True)
 
     def build(self):
-        self.run_ubt(f"-Log={self.work / 'build.log'}")
+        options = [f"-Log={self.work / 'build.log'}"]
+        if self.target_type == "Game":
+            # The native Game host consumes verified Editor metadata during resume.
+            options.append("-UmfPrepareGame")
+        self.run_ubt(*options)
 
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
