@@ -11,6 +11,13 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
+NATIVE_TOOL_GROUPS = {
+    "ModBuildTool": "build",
+    "ModHeaderTool": "header",
+    "ModSDKTool": "sdk",
+    "ModSourceTool": "source",
+}
+
 
 def not_run(reason):
     print(reason, file=sys.stderr)
@@ -81,14 +88,21 @@ class TestContext:
         return self.root / "Plugins/ModRuntime"
 
     def tool(self, name):
-        filename = name + (".exe" if os.name == "nt" else "")
+        suffix = ".exe" if os.name == "nt" else ""
         for root in (self.root / "Plugins/ModRuntime", self.root.parent / "ModRuntime"):
-            path = root / "Tools/build" / name / filename
-            if path.is_file():
-                return path
+            for program in ("ModTool", name):
+                path = root / "Tools/build" / program / (program + suffix)
+                if path.is_file():
+                    return path
         if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
             not_run(f"The native tools build did not provide {name}.")
         raise FileNotFoundError(f"{name} is missing. Run the repository Setup and ConfigureTestSuite scripts.")
+
+    def tool_command(self, name, *arguments):
+        executable = self.tool(name)
+        if executable.stem == "ModTool":
+            return [executable, NATIVE_TOOL_GROUPS[name], *arguments]
+        return [executable, *arguments]
 
     def engine(self):
         if os.environ.get("UMF_TEST_ENGINE", "success") != "success":
@@ -179,8 +193,8 @@ class TestContext:
         )
         output_of(
             run(
-                [
-                    self.tool("ModBuildTool"),
+                self.tool_command(
+                    "ModBuildTool",
                     "import-ue-metadata",
                     "--project",
                     project,
@@ -200,7 +214,7 @@ class TestContext:
                     handoff["commit"],
                     "--engine-commit",
                     handoff["engineCommit"],
-                ],
+                ),
                 cwd=project.parent,
             ),
             "Import verified Editor metadata into the incremental Game fixture",

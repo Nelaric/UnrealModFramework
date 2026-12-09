@@ -86,14 +86,14 @@ endforeach()
 def prepare_author_sdk(context):
     host = context.built_host()
     process = run(
-        [
-            context.tool("ModSDKTool"),
+        context.tool_command(
+            "ModSDKTool",
             "build-author-sdk",
             "--engine",
             context.engine(),
             "--project",
             host / context.project.name,
-        ],
+        ),
         cwd=host,
     )
     (context.run_dir / "AuthorSDK.log").write_text(process.stdout, encoding="utf-8")
@@ -221,7 +221,10 @@ def compile_with_sdk():
     process, result, archive = package(context, project, env=environment)
     if editor_only:
         require_failure(process, result, archive, "Native compiler failed for")
-        require("Unknown command '-x'" in process.stdout, "The packager did not run the supplied SDK compiler probe")
+        require(
+            any(message in process.stdout for message in ("Unknown command '-x'", "unknown command group -x")),
+            "The packager did not run the supplied SDK compiler probe",
+        )
         return
     output_of(process, "Package the Mod with the copied author SDK")
     expect_equal((result["status"], Path(result["artifact"])), ("Packaged", archive), "Mod packaging result")
