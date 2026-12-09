@@ -97,7 +97,11 @@
 
 #if defined(_MSC_VER)
     #include <intrin.h>
-    #define TF_CPU_PAUSE() _mm_pause()
+    #if defined(_M_ARM64)
+        #define TF_CPU_PAUSE() __yield()
+    #else
+        #define TF_CPU_PAUSE() _mm_pause()
+    #endif
 #elif defined(__i386__) || defined(__x86_64__)
     #include <immintrin.h>
     #define TF_CPU_PAUSE() _mm_pause()
