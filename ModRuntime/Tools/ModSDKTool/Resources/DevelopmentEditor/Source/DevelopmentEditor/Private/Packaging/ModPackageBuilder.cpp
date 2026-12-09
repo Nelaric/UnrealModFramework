@@ -12,25 +12,19 @@
 #include "Interfaces/IProjectManager.h"
 #include "Internationalization/Regex.h"
 #include "Misc/EngineVersion.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "ModSdkPackageData.h"
-#include "ModProjectPackage.h"
-#include "Modules/ModuleManager.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
-#include "Templates/Tuple.h"
-#include "UObject/Class.h"
-
-#if UMF_AUTHOR_RELEASE
 #include "ModArchiveWriter.h"
 #include "ModNativeCompile.h"
 #include "ModNativeSources.h"
 #include "ModProjectCook.h"
-#endif
+#include "ModProjectPackage.h"
+#include "ModSdkPackageData.h"
+#include "Modules/ModuleManager.h"
+#include "Serialization/JsonSerializer.h"
+#include "Templates/Tuple.h"
+#include "UObject/Class.h"
 
 #define LOCTEXT_NAMESPACE "ModPackageBuilder"
 
@@ -107,19 +101,6 @@ FString NextModVersion(const FString& Directory, const FString& ProjectName)
 	return FString::Printf(TEXT("%d.%d.%d"), Major, Minor, Patch);
 }
 
-#if !UMF_AUTHOR_RELEASE
-FString JsonText(const TSharedRef<FJsonObject>& Object)
-{
-	FString Text;
-	FJsonSerializer::Serialize(Object, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
-	return Text;
-}
-bool SaveJson(const FString& Path, const TSharedRef<FJsonObject>& Object)
-{
-	return FFileHelper::SaveStringToFile(JsonText(Object), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-}
-#endif
-
 bool ReadJson(FArchive& File, uint64 Size, TSharedPtr<FJsonObject>& OutObject)
 {
 	TArray<ANSICHAR> Bytes;
@@ -140,13 +121,16 @@ FString SDKPluginDirectory()
 	return Plugin ? FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir()) : FString();
 }
 
-#if UMF_AUTHOR_RELEASE
 TSharedPtr<FJsonObject> ReadAuthorSettings()
 {
 	FString Text;
 	for (const char* Chunk : AuthorSettings)
 	{
 		Text += UTF8_TO_TCHAR(Chunk);
+	}
+	if (Text.IsEmpty())
+	{
+		return {};
 	}
 	TSharedPtr<FJsonObject> Settings;
 	FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings);
@@ -189,21 +173,6 @@ TSharedRef<FJsonObject> MakeCookRelease(const FJsonObject& Settings, const FModC
 	Release->SetStringField(TEXT("macTeamId"), TEXT(""));
 	return Release;
 }
-#else
-FString SDKContractFile(const FString& SDK)
-{
-	for (const TCHAR* Relative : {TEXT("Resources/SDKContract.json"), TEXT("Resources/SdkContract.json"),
-	                              TEXT("Contract/SDKContract.json"), TEXT("Contract/SdkContract.json")})
-	{
-		const FString Candidate = SDK / Relative;
-		if (FPaths::FileExists(Candidate))
-		{
-			return Candidate;
-		}
-	}
-	return SDK / TEXT("Contract/SDKContract.json");
-}
-#endif
 
 bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 {
@@ -218,27 +187,11 @@ bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 
 bool ValidateExtensionContracts(FJsonObject& Extensions)
 {
-#if UMF_AUTHOR_RELEASE
 	const TSharedPtr<FJsonObject> Contract = ReadAuthorSettings();
 	if (!Contract)
 	{
 		return false;
 	}
-#else
-	const FString ContractFile = SDKContractFile(SDKPluginDirectory());
-	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*ContractFile));
-	TSharedPtr<FJsonObject> Contract;
-	FString Format, Status;
-	constexpr int64 MaxContractSize = 16 * 1024 * 1024;
-	if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxContractSize ||
-	    !ReadJson(*File, File->TotalSize(), Contract) || !Contract->TryGetStringField(TEXT("format"), Format) ||
-	    Format != TEXT("UMF.SdkContract") || !Contract->TryGetStringField(TEXT("status"), Status) ||
-	    Status != TEXT("Complete"))
-	{
-		UE_LOG(LogModPackaging, Error, TEXT("The supplied SDK contract is incomplete or invalid."));
-		return false;
-	}
-#endif
 	for (const TCHAR* Group : {TEXT("contracts"), TEXT("services"), TEXT("provides")})
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
@@ -534,14 +487,7 @@ bool FModPackageRequest::Validate(FText& OutError) const
 		OutError = LOCTEXT("UnsupportedHost", "请在 Windows 或 macOS 上使用相应的游戏 SDK 打包。");
 		return false;
 	}
-	if (SDK.IsEmpty()
-#if UMF_AUTHOR_RELEASE
-	    || !ReadAuthorSettings().IsValid()
-#else
-	    || !FPaths::FileExists(Resources / TEXT("PackagingSDK.json")) || !FPaths::FileExists(SDKContractFile(SDK)) ||
-	    !FPaths::FileExists(Resources / TEXT("Package.py"))
-#endif
-	)
+	if (SDK.IsEmpty() || !ReadAuthorSettings().IsValid())
 	{
 		OutError = LOCTEXT("MissingReleaseSDK", "请安装包含本机打包资源的游戏发行 SDK。");
 		return false;
@@ -579,8 +525,6 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		return Fail(TEXT("Use a new private directory for each packaging request."));
 	}
 	const double Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	bool bHasNative = false;
-#if UMF_AUTHOR_RELEASE
 	TArray<TSharedPtr<FJsonValue>> Sources;
 	FString Failure;
 	FModNativeSources Native;
@@ -589,8 +533,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(Failure);
 	}
-	bHasNative = !Native.Units.IsEmpty();
-#endif
+	const bool bHasNative = !Native.Units.IsEmpty();
 	FProjectModStage ProjectStage;
 	if (!StageProjectContent(Request, WorkDirectory, ProjectStage, bHasNative))
 	{
@@ -609,9 +552,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	const auto Logical = MakeShared<FJsonObject>();
 	Logical->SetStringField(TEXT("pluginName"), Request.ProjectName);
 	Logical->SetStringField(TEXT("version"), Request.ModVersion);
-	Logical->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString());
 	Logical->SetArrayField(TEXT("lifecycleClasses"), MoveTemp(LifecycleClasses));
-#if UMF_AUTHOR_RELEASE
 	const auto Settings = ReadAuthorSettings();
 	const bool bHasContent = !ProjectStage.MigratedPackages.IsEmpty();
 	FString Project;
@@ -638,7 +579,6 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(TEXT("Native SDK code requires version 2 extension declarations."));
 	}
-	Logical->RemoveField(TEXT("engineVersion"));
 	Logical->SetStringField(TEXT("format"), TEXT("UMF.ModPackage"));
 	Logical->SetNumberField(TEXT("schemaVersion"), 5);
 	Logical->SetStringField(TEXT("modId"), Request.ProjectName.ToLower());
@@ -682,58 +622,6 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(Failure);
 	}
-#else
-	const FString JobPath = WorkDirectory / TEXT("PackageJob.json");
-	if (FPaths::FileExists(JobPath))
-	{
-		return Fail(TEXT("Use a new private directory for each packaging request."));
-	}
-	const FString Source = FPaths::ProjectDir();
-	if (Extensions)
-	{
-		Logical->SetObjectField(TEXT("extensions"), Extensions);
-	}
-	const auto Job = MakeShared<FJsonObject>();
-	Job->SetObjectField(TEXT("mod"), Logical);
-	Job->SetStringField(TEXT("content"), ProjectStage.ContentDirectory);
-	Job->SetStringField(TEXT("native"), FPaths::ConvertRelativePathToFull(Source / TEXT("Native")));
-	Job->SetStringField(TEXT("source"), FPaths::ConvertRelativePathToFull(Source / TEXT("Source")));
-	Job->SetStringField(TEXT("output"), Request.OutputFile);
-	const FString Engine = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
-	Job->SetStringField(TEXT("engine"), Engine);
-	if (!SaveJson(JobPath, Job))
-	{
-		return Fail(TEXT("Could not save the packaging request."));
-	}
-#if PLATFORM_WINDOWS
-	const TCHAR* Interpreter = TEXT("Win64/python.exe");
-#elif PLATFORM_MAC
-	const TCHAR* Interpreter = TEXT("Mac/bin/python3");
-#else
-	const TCHAR* Interpreter = TEXT("Linux/bin/python3");
-#endif
-	const FString Python = Engine / TEXT("Binaries/ThirdParty/Python3") / Interpreter;
-	const FString Package = SDKPluginDirectory() / TEXT("Resources/Package.py");
-	const bool bSuccess =
-	    FPaths::FileExists(Python) &&
-	    RunPackagingProcess(Python, FString::Printf(TEXT("-E -S -B -X utf8 \"%s\" \"%s\""), *Package, *JobPath),
-	                        Deadline);
-	TSharedPtr<FJsonObject> Response;
-	FString Text, Message, Digest;
-	if (!FFileHelper::LoadFileToString(Text, *(WorkDirectory / TEXT("Response.json"))) ||
-	    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Response) || !Response)
-	{
-		return Fail(TEXT("Local SDK packaging did not finish. Check the Editor log, bundled Python and timeout."));
-	}
-	if (!bSuccess || !Response->TryGetStringField(TEXT("sha256"), Digest) || !FPaths::FileExists(Request.OutputFile))
-	{
-		Response->TryGetStringField(TEXT("error"), Message);
-		return Fail(Message.IsEmpty() ? TEXT("Local SDK packaging produced no package.") : Message);
-	}
-	OutResult->SetStringField(TEXT("artifact"), Request.OutputFile);
-	OutResult->SetStringField(TEXT("sha256"), Digest);
-	OutResult->SetNumberField(TEXT("size"), IFileManager::Get().FileSize(*Request.OutputFile));
-#endif
 	OutResult->SetBoolField(TEXT("shippingValidated"), false);
 	return true;
 }

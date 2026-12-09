@@ -14,6 +14,10 @@ if __name__ == "__main__":
         context.stage_host(context.run_dir / "Host")
     elif stage == "HostBuild":
         context.build_host()
+    elif stage == "AuthorSDK":
+        from Source.Infrastructure.Python.PackagingAuthorCases import prepare_author_sdk
+
+        prepare_author_sdk(context)
     elif stage == "RuntimeAutomation":
         context.require_base_build(context.root)
         run_automation(context, context.project, "Runtime")
