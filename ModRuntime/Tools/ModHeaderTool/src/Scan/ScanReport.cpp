@@ -35,9 +35,7 @@ void ScanReport::WriteScanReport(const ScanResult& Result)
 		throw std::runtime_error("Cannot write a successful report for a scan containing errors.");
 	}
 	Json Directories = Json::array();
-	Json Watches = Json::array({{{"root", Path::PathToUtf8(Result.Project.File)},
-	                             {"kind", "ExportModules"},
-	                             {"files", Result.Project.Selection.RulesFiles()}}});
+	Json Watches = Json::array();
 	for (const fs::path& Directory : Result.Project.Directories)
 	{
 		Directories.push_back(Path::PathToUtf8(Directory));
@@ -89,7 +87,6 @@ void ScanReport::WriteScanReport(const ScanResult& Result)
 	    {"SchemaVersion", 2},
 	    {"Project", Path::PathToUtf8(Result.Project.File)},
 	    {"ProjectRoot", Path::PathToUtf8(Result.Project.Root)},
-	    {"Config", Result.Project.bHasConfig ? Json(Path::PathToUtf8(Result.Project.ConfigFile)) : Json(nullptr)},
 	    {"Directories", Directories},
 	    {"WatchedDirectories", Watches},
 	    {"ScannedFileCount", Result.SourceFiles.size()},

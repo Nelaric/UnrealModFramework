@@ -12,7 +12,6 @@
 #include "ModBuildTool/src/Build/ContextDocument.h"
 #include "ModBuildTool/src/Build/Unreal/MetadataBundle.h"
 #include "ModBuildTool/src/Build/Unreal/UEHookBuild.h"
-#include "ModBuildTool/src/Build/Unreal/UEHostRules.h"
 #include "ModBuildTool/src/Build/Unreal/UEInvocation.h"
 
 #include <filesystem>
@@ -44,9 +43,7 @@ void WriteChanged(const fs::path& FilePath, const std::string& Contents)
 struct ProjectInputs
 {
 	std::map<std::string, fs::path> Files;
-	std::map<fs::path, fs::path> AdditionalPlugins;
 	Json Descriptor;
-	Json Scope;
 };
 
 void AddTree(ProjectInputs& Inputs, const fs::path& Source, const fs::path& Destination)
@@ -96,19 +93,13 @@ bool IsPluginRoot(const fs::path& Directory)
 	                           });
 }
 
-fs::path AddExternalRoot(ProjectInputs& Inputs, const fs::path& Source)
+void AddExternalRoot(ProjectInputs& Inputs, const fs::path& Source)
 {
-	if (const auto Found = Inputs.AdditionalPlugins.find(Source); Found != Inputs.AdditionalPlugins.end())
-	{
-		return Found->second;
-	}
 	const fs::path Search = "ExternalPlugins/" + Hash::HashBytes(Path::PathToUtf8(Source)).substr(0, 12);
 	// Standard UBT looks one level below a search root for a directly mounted plugin.
 	const auto Destination = IsPluginRoot(Source) ? Search / Source.filename() : Search;
 	AddTree(Inputs, Source, Destination);
-	Inputs.AdditionalPlugins.emplace(Source, Destination);
 	Inputs.Descriptor["AdditionalPluginDirectories"].push_back(Path::PathToUtf8(Search));
-	return Destination;
 }
 
 ProjectInputs ReadInputs(const fs::path& Project, const fs::path& Workspace, const fs::path& SDKPlugin)
@@ -148,54 +139,6 @@ ProjectInputs ReadInputs(const fs::path& Project, const fs::path& Workspace, con
 		}
 		AddTree(Inputs, SDKPlugin.parent_path(), fs::path("Plugins") / SDKPlugin.stem());
 		Plugins.push_back({{"Name", Name}, {"Enabled", true}});
-	}
-	auto ScopeFile = Project;
-	ScopeFile.replace_extension(".modexport");
-	if (!fs::exists(Path::FileSystemPath(ScopeFile)))
-	{
-		return Inputs;
-	}
-	Inputs.Scope = ContextDocument::ReadJson(ScopeFile);
-	const auto RelocatePlugin = [&](Json& Value)
-	{
-		const auto Reference = Value.get<std::string>();
-		if (Tools::PathName::LowercaseName(Path::PathFromUtf8(Reference).extension()) != u8".uplugin")
-		{
-			return;
-		}
-		const auto Descriptor = Path::ResolvePath(Root, Reference);
-		if (IsInside(Descriptor, Root / "Plugins"))
-		{
-			Value = Path::PathToUtf8(Descriptor.lexically_relative(Root));
-			return;
-		}
-		for (const auto& [Source, Destination] : Inputs.AdditionalPlugins)
-		{
-			if (IsInside(Descriptor, Source))
-			{
-				Value = Path::PathToUtf8(Destination / Descriptor.lexically_relative(Source));
-				return;
-			}
-		}
-		if (IsInside(Workspace, Descriptor.parent_path()) || IsInside(Descriptor, Workspace))
-		{
-			throw std::runtime_error("The explicit export plugin overlaps the isolated host workspace.");
-		}
-		Value = Path::PathToUtf8(AddExternalRoot(Inputs, Descriptor.parent_path()) / Descriptor.filename());
-	};
-	if (auto Plugins = Inputs.Scope.find("Plugins"); Plugins != Inputs.Scope.end())
-	{
-		for (auto& Plugin : *Plugins)
-		{
-			if (Plugin.is_string())
-			{
-				RelocatePlugin(Plugin);
-			}
-			else if (auto Explicit = Plugin.find("Path"); Explicit != Plugin.end())
-			{
-				RelocatePlugin(*Explicit);
-			}
-		}
 	}
 	return Inputs;
 }
@@ -259,16 +202,6 @@ fs::path MirrorProject(const UEHookTarget& Host, const fs::path& Workspace, cons
 	}
 	const auto StagedProject = Staged / Host.Project.filename();
 	WriteChanged(StagedProject, Inputs.Descriptor.dump(2) + '\n');
-	auto StagedScope = StagedProject;
-	StagedScope.replace_extension(".modexport");
-	if (Inputs.Scope.is_null())
-	{
-		fs::remove(Path::FileSystemPath(StagedScope));
-	}
-	else
-	{
-		WriteChanged(StagedScope, Inputs.Scope.dump(2) + '\n');
-	}
 	WriteChanged(StateFile, Json{{"owner", Owner}, {"files", Current}, {"pending", false}}.dump());
 	return StagedProject;
 }
@@ -279,7 +212,6 @@ void Prepare(UEHookTarget& Editor)
 	Editor.Metadata = Editor.Project.parent_path() / "Intermediate/ModTools/Metadata/Local" / Editor.Target /
 	                  Editor.Platform / Editor.Architecture;
 	Editor.bLocalMetadata = true;
-	UEHostRules::Prepare(Editor.Project);
 	MetadataBundle::Prepare(Editor, MetadataBundle::EPhase::Both);
 	Editor.Mode = "normal";
 }
@@ -313,7 +245,7 @@ void UEProjectBuild::Build(UEHookTarget Target)
 	Target.Engine = UEInvocation::EngineDirectory(Target.Engine);
 	const auto State = Target.Project.parent_path() / "Intermediate/ModTools";
 	const BuildLock Lock(State / "HostProject");
-	if (!UEHostRules::RequiresManagedBuild(Target.Project))
+	if (!UEHookBuild::UsesModRuntime(Target))
 	{
 		UEHookBuild::BuildWithoutExports(Target);
 		return;

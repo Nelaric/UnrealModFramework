@@ -563,8 +563,7 @@ private:
 		FString Error;
 		if (!ValidateModules(Task, Error) ||
 		    !ExportCodeGenerator::FMetadataOptionsExporter::Export(Directory / TEXT("MetadataOptions.json"), Error) ||
-		    !ExportCodeGenerator::FBlueprintMetadataExporter::Export(Directory / TEXT("BlueprintExports.json"),
-		                                                             Directory / TEXT("ExportScope.json"), Error) ||
+		    !ExportCodeGenerator::FBlueprintMetadataExporter::Export(Directory / TEXT("BlueprintExports.json"), Error) ||
 		    !ValidateModules(Task, Error))
 		{
 			Fail(Error);

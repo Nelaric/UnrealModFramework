@@ -243,7 +243,7 @@ ResolvedType& TypeResolution::ResolveRecord(GenerationModel& Model, ClangLibrary
 	const auto* Module = OwnerModule(Model.Input, File);
 	const auto Engine = !Module && !ExportModule.empty() ? FindEngineHeader(Model.Input, File) : EngineHeader{};
 	std::string Include = Module ? Module->HeaderInclude(File) : Engine.Include;
-	if (Include.empty() && Model.Input.bAutoDiscoverModules && !ExportModule.empty())
+	if (Include.empty() && !ExportModule.empty())
 	{
 		// An exported signature may use a public UObject from an ordinary UE dependency.
 		// Resolve its included header without scanning that module's own declarations.

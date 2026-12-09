@@ -11,6 +11,6 @@ class FBlueprintMetadataExporter
 {
 public:
 	/// Writes a deterministic Blueprint snapshot on the game thread.
-	static EXPORTCODEGENERATOR_API bool Export(const FString& Output, const FString& ScopePath, FString& OutError);
+	static EXPORTCODEGENERATOR_API bool Export(const FString& Output, FString& OutError);
 };
 } // namespace Mod::ExportCodeGenerator

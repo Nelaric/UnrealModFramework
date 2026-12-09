@@ -147,10 +147,6 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 		{
 			Type.BlueprintSuperclasses = Record.at("superclasses").get<std::vector<std::string>>();
 		}
-		if (Model.Input.bAutoDiscoverModules && !Model.Input.Project.Selection.Modules.contains(Type.Module))
-		{
-			continue;
-		}
 		const auto HasModule = [&](const std::string& Name)
 		{ return std::ranges::any_of(Model.Input.Modules, [&](const auto& Module) { return Module.Name == Name; }); };
 		if (Model.Input.BlueprintBindingModule)

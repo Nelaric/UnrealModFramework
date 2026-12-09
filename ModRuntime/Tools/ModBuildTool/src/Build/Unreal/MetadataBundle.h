@@ -23,7 +23,7 @@ public:
 	/// Prepares the Editor, exports metadata, or performs both phases.
 	static void Prepare(const UEHookTarget& Producer, EPhase Phase);
 	/// Records the saved source and discovery inputs before interactive extraction.
-	static nlohmann::json EditorInputs(const UEHookTarget& Producer, const std::filesystem::path& ScopeFile);
+	static nlohmann::json EditorInputs(const UEHookTarget& Producer);
 	/// Seals validated snapshots exported by the running Editor into a local bundle.
 	static void ImportEditorExports(const UEHookTarget& Producer, const std::filesystem::path& Directory,
 	                                const nlohmann::json& Types, const nlohmann::json& Before);
