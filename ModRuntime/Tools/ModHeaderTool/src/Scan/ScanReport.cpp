@@ -83,18 +83,18 @@ void ScanReport::WriteScanReport(const ScanResult& Result)
 		                   {"Arguments", Macro.Arguments},
 		                   {"Metadata", std::move(Metadata)}});
 	}
-	const Json Report = {
-	    {"SchemaVersion", 2},
-	    {"Project", Path::PathToUtf8(Result.Project.File)},
-	    {"ProjectRoot", Path::PathToUtf8(Result.Project.Root)},
-	    {"Directories", Directories},
-	    {"WatchedDirectories", Watches},
-	    {"ScannedFileCount", Result.SourceFiles.size()},
-	    {"PreprocessorEvaluated", false},
-	    {"ParametersValidated", true},
-	    {"MetadataOptions",
-	     Result.MetadataOptions.empty() ? Json(nullptr) : Json(Path::PathToUtf8(Result.MetadataOptions))},
-	    {"Exports", Exports}};
+	const Json Report = {{"SchemaVersion", 2},
+	                     {"Project", Path::PathToUtf8(Result.Project.File)},
+	                     {"ProjectRoot", Path::PathToUtf8(Result.Project.Root)},
+	                     {"Directories", Directories},
+	                     {"WatchedDirectories", Watches},
+	                     {"ScannedFileCount", Result.SourceFiles.size()},
+	                     {"PreprocessorEvaluated", false},
+	                     {"ParametersValidated", true},
+	                     {"MetadataOptions", Result.MetadataOptions.empty()
+	                                             ? Json(nullptr)
+	                                             : Json(Path::PathToUtf8(Result.MetadataOptions))},
+	                     {"Exports", Exports}};
 	std::cout << Report.dump(2) << '\n' << std::flush;
 	if (!std::cout)
 	{
