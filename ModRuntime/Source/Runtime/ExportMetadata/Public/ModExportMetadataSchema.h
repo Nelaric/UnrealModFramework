@@ -129,13 +129,13 @@ inline constexpr std::array<FFieldSpec, 3> CommonFields = {{
 /// Former names accepted by API and Hook declarations.
 inline constexpr FFieldSpec CompatibleNames{"CompatibleNames", EFieldType::FunctionNameList, nullptr, false};
 /// Fields belonging to API declarations.
-inline constexpr std::array<FFieldSpec, 7> APIFields = {{
+inline constexpr auto APIFields = std::to_array<FFieldSpec>({
     {"Scope", EFieldType::Choice, "APIScopes", false},
     {"Thread", EFieldType::Choice, "APIThreads", false, DefaultAPIThread},
     {"Permissions", EFieldType::ChoiceList, "APIPermissions", false},
     {"FullView", EFieldType::ClassNameList, nullptr, false},
     CompatibleNames,
-}};
+});
 /// Fields belonging to Hook declarations.
 inline constexpr std::array<FFieldSpec, 4> HookFields = {{
     CompatibleNames,
