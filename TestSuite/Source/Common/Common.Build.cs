@@ -11,5 +11,6 @@ public class Common : ModuleRules
 		bEnableExceptions = true;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ExportMetadata", "ModAPI" });
 		PrivateDependencyModuleNames.Add("ModLoader");
+		ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
 	}
 }

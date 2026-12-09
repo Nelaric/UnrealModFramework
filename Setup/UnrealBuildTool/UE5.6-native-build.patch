@@ -82,59 +82,11 @@ diff --git a/Engine/Source/Programs/UnrealBuildTool/Modes/BuildMode.cs b/Engine/
 +
  				// Build the target
  				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Build()").StartActive())
-diff --git a/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs b/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs
---- a/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs
-+++ b/Engine/Source/Programs/UnrealBuildTool/Configuration/UEBuildTarget.cs
-@@ -3903,6 +3903,23 @@
- 
- 			// Setup the target's plugins
- 			SetupPlugins(Logger);
- 
-+			PluginModuleChanges = CompileActionModifiers.DiscoverModules(ProjectFile, EnabledUhtPlugins, Logger);
-+			foreach (UEBuildModule Module in Modules.Values)
-+			{
-+				if (!PluginModuleChanges.TryGetValue(Module.Name, out var Changes))
-+				{
-+					continue;
-+				}
-+				foreach (var Change in Changes)
-+				{
-+					Change.Apply(Module.Rules);
-+					if (Change.AddModuleIncludePath)
-+					{
-+						Module.PrivateIncludePaths.Add(Module.ModuleDirectory);
-+					}
-+				}
-+			}
-+
- 			// Add the plugin binaries to the build
- 			foreach (UEBuildPlugin Plugin in BuildPlugins!)
-@@ -6020,10 +6037,20 @@
-+		private Dictionary<string, List<CompileActionModifiers.ModuleRulesChange>> PluginModuleChanges = new(StringComparer.OrdinalIgnoreCase);
-+
- 		/// <summary>
- 		/// Create a rules object for the given module, and set any default values for this target
- 		/// </summary>
- 		private ModuleRules CreateModuleRulesAndSetDefaults(string ModuleName, string ReferenceChain, ILogger Logger)
- 		{
- 			// Create the rules from the assembly
- 			ModuleRules RulesObject = RulesAssembly.CreateModuleRules(ModuleName, Rules, ReferenceChain, Logger);
-+			if (PluginModuleChanges.TryGetValue(ModuleName, out var Changes))
-+			{
-+				foreach (var Change in Changes)
-+				{
-+					Change.Apply(RulesObject);
-+				}
-+			}
-+
- 
- 			// Set whether the module requires an IMPLEMENT_MODULE macro
- 			if (!RulesObject.bRequiresImplementModule.HasValue)
 diff --git a/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs b/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs
 new file mode 100644
 --- /dev/null
 +++ b/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,237 @@
 +// Copyright (c) 2026 Nelaric Contributors
 +using System;
 +using System.Collections.Generic;
@@ -152,65 +104,6 @@ new file mode 100644
 +	internal static class CompileActionModifiers
 +	{
 +		private const string PrepareMetadata = "UnrealBuildTool.TargetPreparer";
-+
-+
-+		internal sealed record ModuleRulesChange(string[] PublicDependencies, string[] PrivateDependencies,
-+			bool AddModuleIncludePath, bool DisableUnity)
-+		{
-+			internal void Apply(ModuleRules Rules)
-+			{
-+				foreach (string Dependency in PublicDependencies)
-+				{
-+					Rules.PrivateDependencyModuleNames.Remove(Dependency);
-+					if (!Rules.PublicDependencyModuleNames.Contains(Dependency))
-+					{
-+						Rules.PublicDependencyModuleNames.Add(Dependency);
-+					}
-+				}
-+				foreach (string Dependency in PrivateDependencies)
-+				{
-+					if (!Rules.PublicDependencyModuleNames.Contains(Dependency)
-+						&& !Rules.PrivateDependencyModuleNames.Contains(Dependency))
-+					{
-+						Rules.PrivateDependencyModuleNames.Add(Dependency);
-+					}
-+				}
-+				if (AddModuleIncludePath && !Rules.PrivateIncludePaths.Contains(Rules.ModuleDirectory))
-+				{
-+					Rules.PrivateIncludePaths.Add(Rules.ModuleDirectory);
-+				}
-+				Rules.bUseUnity &= !DisableUnity;
-+			}
-+		}
-+
-+		internal static Dictionary<string, List<ModuleRulesChange>> DiscoverModules(FileReference? Project,
-+			IEnumerable<FileReference>? Plugins, ILogger Logger)
-+		{
-+			var Modules = new Dictionary<string, List<ModuleRulesChange>>(StringComparer.OrdinalIgnoreCase);
-+			if (Project == null)
-+			{
-+				return Modules;
-+			}
-+			var Discoverers = FindCallbacks<Func<string, ILogger, string>>(Plugins, "UnrealBuildTool.ModuleRulesModifier", "Discover");
-+			foreach (var Discover in Discoverers)
-+			{
-+				using JsonDocument Response = JsonDocument.Parse(Discover(Project.FullName, Logger));
-+				foreach (JsonElement Entry in Response.RootElement.EnumerateArray())
-+				{
-+					string Name = Entry.GetProperty("name").GetString()!;
-+					if (!Modules.TryGetValue(Name, out List<ModuleRulesChange>? Changes))
-+					{
-+						Modules.Add(Name, Changes = new());
-+					}
-+					Changes.Add(new ModuleRulesChange(
-+						Entry.GetProperty("publicDependencies").Deserialize<string[]>()!,
-+						Entry.GetProperty("privateDependencies").Deserialize<string[]>()!,
-+						Entry.GetProperty("addModuleIncludePath").GetBoolean(),
-+						Entry.GetProperty("disableUnity").GetBoolean()));
-+				}
-+			}
-+			return Modules;
-+		}
 +
 +		private static List<T> FindCallbacks<T>(IEnumerable<FileReference>? Plugins, string Key, string Method) where T : Delegate
 +		{
