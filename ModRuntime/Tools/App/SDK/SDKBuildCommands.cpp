@@ -3,8 +3,8 @@
 
 #include "Host/Files/Path.h"
 #include "Workflows/DevelopmentSDK.h"
-#include "SDK/Build/ReleaseSDK.h"
-#include "SDK/Build/SDKBuild.h"
+#include "SDK/Packaging/ReleaseSDK.h"
+#include "SDK/Packaging/SDKBuild.h"
 #include "App/SDK/ResultOutput.h"
 
 #include <filesystem>

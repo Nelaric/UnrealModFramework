@@ -8,7 +8,7 @@
 #include "Host/Process/ProcessEnvironment.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/ArchiveBuild/RecipeValidation.h"
-#include "App/Build/Version.h"
+#include "App/HostBuild/Version.h"
 
 #include <algorithm>
 #include <cctype>

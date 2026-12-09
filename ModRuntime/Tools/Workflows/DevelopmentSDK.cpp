@@ -9,8 +9,8 @@
 #include "Host/Files/Path.h"
 #include "HostBuild/Unreal/UEHookBuild.h"
 #include "HostBuild/Unreal/UEProjectBuild.h"
-#include "SDK/Build/BuildProgress.h"
-#include "SDK/Build/SDKBuild.h"
+#include "SDK/Packaging/BuildProgress.h"
+#include "SDK/Packaging/SDKBuild.h"
 #include "SDK/Manifest/JsonDocument.h"
 
 #include <functional>

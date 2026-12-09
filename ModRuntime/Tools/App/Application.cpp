@@ -3,7 +3,7 @@
 
 #include "Command.h"
 #include "Host/Files/Path.h"
-#include "App/Build/CommandLine.h"
+#include "App/HostBuild/CommandLine.h"
 #include "App/Header/CommandLine.h"
 #include "App/SDK/CommandDiagnostics.h"
 #include "App/SDK/CommandLine.h"

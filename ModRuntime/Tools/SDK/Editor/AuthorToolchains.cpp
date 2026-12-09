@@ -1,8 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "AuthorToolchains.h"
 
-#include "SDK/Build/BuildProgress.h"
-#include "SDK/Build/StageFiles.h"
+#include "SDK/Packaging/BuildProgress.h"
+#include "SDK/Packaging/StageFiles.h"
 #include "Toolchain/AuthorToolchains.h"
 
 namespace Mod::SDKTool

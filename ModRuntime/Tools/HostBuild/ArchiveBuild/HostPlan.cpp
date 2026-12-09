@@ -7,7 +7,7 @@
 #include "HostBuild/ArchiveBuild/ArchiveWitness.h"
 #include "HostBuild/ArchiveBuild/BuildInputs.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
-#include "App/Build/Version.h"
+#include "App/HostBuild/Version.h"
 
 #include <exception>
 #include <filesystem>

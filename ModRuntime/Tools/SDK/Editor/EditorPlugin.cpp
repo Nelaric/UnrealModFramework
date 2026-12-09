@@ -3,9 +3,9 @@
 
 #include "Host/Files/BuildLock.h"
 #include "Host/Files/Path.h"
-#include "SDK/Build/BuildProgress.h"
-#include "SDK/Build/StageFiles.h"
-#include "SDK/Build/Workspace.h"
+#include "SDK/Packaging/BuildProgress.h"
+#include "SDK/Packaging/StageFiles.h"
+#include "SDK/Packaging/Workspace.h"
 #include "SDK/Editor/EditorPackage.h"
 #include "SDK/Editor/PluginSources.h"
 #include "SDK/Manifest/JsonDocument.h"

@@ -2,7 +2,7 @@
 /** @file TargetArtifacts.h */
 #pragma once
 
-#include "SDK/Build/SDKRequest.h"
+#include "SDK/Packaging/SDKRequest.h"
 
 namespace Mod::SDKTool
 {

@@ -5,7 +5,7 @@
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
 #include "HostBuild/ArchiveBuild/BuildInputs.h"
-#include "App/Build/Version.h"
+#include "App/HostBuild/Version.h"
 
 #include <filesystem>
 #include <map>

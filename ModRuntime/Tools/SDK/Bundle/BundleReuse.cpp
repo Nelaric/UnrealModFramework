@@ -2,7 +2,7 @@
 #include "BundleReuse.h"
 
 #include "Host/Files/Path.h"
-#include "SDK/Build/BuildProgress.h"
+#include "SDK/Packaging/BuildProgress.h"
 #include "SDK/Manifest/JsonDocument.h"
 
 #include <nlohmann/json.hpp>

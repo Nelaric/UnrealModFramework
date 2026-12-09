@@ -2,7 +2,7 @@
 /** @file SDKInputs.h */
 #pragma once
 
-#include "SDK/Build/SDKRequest.h"
+#include "SDK/Packaging/SDKRequest.h"
 
 #include <filesystem>
 

@@ -3,7 +3,7 @@
 
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
-#include "SDK/Build/StageFiles.h"
+#include "SDK/Packaging/StageFiles.h"
 #include "SDK/Bundle/BundleInventory.h"
 #include "SDK/Generation/NativeSDKWriter.h"
 #include "SDK/Manifest/ContractSchema.h"

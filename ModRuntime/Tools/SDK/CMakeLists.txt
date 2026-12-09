@@ -1,20 +1,20 @@
 # Copyright (c) 2026 Nelaric Contributors
 
 add_library(ModSDKToolCore STATIC
-    Build/BuildProgress.cpp
-    Build/BuildProgress.h
-    Build/SDKBuild.cpp
-    Build/ReleaseSDK.cpp
-    Build/ReleaseSDK.h
-    Build/SDKBuild.h
-    Build/SDKRequest.cpp
-    Build/SDKRequest.h
-    Build/SDKProject.cpp
-    Build/SDKProject.h
-    Build/StageFiles.cpp
-    Build/StageFiles.h
-    Build/Workspace.cpp
-    Build/Workspace.h
+    Packaging/BuildProgress.cpp
+    Packaging/BuildProgress.h
+    Packaging/SDKBuild.cpp
+    Packaging/ReleaseSDK.cpp
+    Packaging/ReleaseSDK.h
+    Packaging/SDKBuild.h
+    Packaging/SDKRequest.cpp
+    Packaging/SDKRequest.h
+    Packaging/SDKProject.cpp
+    Packaging/SDKProject.h
+    Packaging/StageFiles.cpp
+    Packaging/StageFiles.h
+    Packaging/Workspace.cpp
+    Packaging/Workspace.h
     Bundle/BundleAssembly.cpp
     Bundle/BundleAssembly.h
     Bundle/BundleInventory.cpp

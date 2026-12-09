@@ -4,7 +4,7 @@
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
 #include "Common/ValueLayout.h"
-#include "SDK/Build/StageFiles.h"
+#include "SDK/Packaging/StageFiles.h"
 #include "SDK/Generation/BlueprintBehaviorWriter.h"
 #include "SDK/Generation/CppLiteral.h"
 #include "SDK/Generation/GeneratedFile.h"

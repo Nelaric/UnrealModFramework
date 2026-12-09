@@ -2,7 +2,7 @@
 /** @file EditorPackage.h */
 #pragma once
 
-#include "SDK/Build/SDKRequest.h"
+#include "SDK/Packaging/SDKRequest.h"
 #include "SDK/Editor/EditorBuild.h"
 
 #include <filesystem>

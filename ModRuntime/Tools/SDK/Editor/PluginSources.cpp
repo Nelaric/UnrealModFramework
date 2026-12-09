@@ -3,8 +3,8 @@
 
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
-#include "SDK/Build/BuildProgress.h"
-#include "SDK/Build/StageFiles.h"
+#include "SDK/Packaging/BuildProgress.h"
+#include "SDK/Packaging/StageFiles.h"
 #include "SDK/Editor/DevelopmentEditorResources.h"
 #include "SDK/Generation/BehaviorStages.h"
 #include "SDK/Generation/CppLiteral.h"
