@@ -46,13 +46,24 @@ def author_context():
     return context
 
 
+def copy_path(path):
+    if os.name != "nt":
+        return path
+    value = str(path)
+    if value.startswith("\\\\?\\"):
+        return value
+    if value.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + value[2:]
+    return "\\\\?\\" + value
+
+
 def create_mod(context, *, with_toolchains):
     context.require_stage("AuthorSDK")
     sdk = Path(read_json(context.run_dir / "AuthorSDK.json")["plugin"])
     root = Path.cwd() / PROJECT
     shutil.copytree(
-        sdk,
-        root / "Plugins" / sdk.name,
+        copy_path(sdk),
+        copy_path(root / "Plugins" / sdk.name),
         ignore=None if with_toolchains else shutil.ignore_patterns("Toolchains"),
     )
     project = root / f"{PROJECT}.uproject"
