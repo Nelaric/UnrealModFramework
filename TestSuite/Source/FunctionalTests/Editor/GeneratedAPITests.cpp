@@ -153,7 +153,7 @@ bool FFunctionalAPIVoidReturnTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFunctionalAPIBusinessResultTest,
-                                 "Nelaric.TestSuite.Host.FunctionalTests.Editor.API.APIBusinessResult",
+                                 "Nelaric.TestSuite.Host.FunctionalTests.Editor.API.APIBusinessError",
                                  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FFunctionalAPIBusinessResultTest::RunTest(const FString&)
