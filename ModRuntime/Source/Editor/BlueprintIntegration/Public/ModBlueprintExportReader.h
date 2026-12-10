@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModBlueprintExportReader.h */
+/** @file ModBlueprintExportReader.h
+ * @brief Reads saved Blueprint exports for discovery and generation.
+ * @details Part of the BlueprintIntegration module.
+ */
 #pragma once
 
 #include "Containers/Array.h"
@@ -9,9 +12,13 @@
 
 class UBlueprint;
 
+/// Reads authored Blueprint exported declarations and their compiled names.
 namespace Mod::BlueprintIntegration
 {
-/// Asset registry tag marking a Blueprint that contains authored exports.
+/** @brief Asset registry tag marking a Blueprint that contains authored
+ * exports.
+ * @return Text result for export asset tag.
+ */
 inline const FName ExportAssetTag(TEXT("UMFExports"));
 
 /// Optional identity and module overrides stored on a Blueprint.

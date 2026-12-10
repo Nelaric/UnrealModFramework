@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file MetadataValue.h */
+/** @file MetadataValue.h
+ * @brief Represents a supported literal in declaration metadata.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include <cstddef>

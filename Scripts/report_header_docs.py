@@ -91,6 +91,7 @@ def build_report(scan: dict, headers: dict[str, Path]) -> dict:
                 if path not in covered:
                     covered[path] = skipped
                 else:
+                    # A branch is unseen only when every unit that reaches this header skips it.
                     covered[path].intersection_update(skipped)
         for facts in unit["declarations"]:
             path = "ModRuntime/" + facts["file"]

@@ -1,10 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModNativeImage.h */
+/** @file ModNativeImage.h
+ * @brief Stages and opens the runtime image of a native Mod.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
+/// Provides the native interface used by Mod binaries.
 namespace Mod::Native
 {
 /** @brief A borrowed file window for native image validation.
@@ -70,8 +74,11 @@ public:
 	}
 
 private:
+	/// Filesystem location for file used by the image file.
 	IFileHandle& File;
+	/// Records the size selected for the image file.
 	uint64 Size;
+	/// Base used to resolve paths or positions for this operation.
 	uint64 Base = 0;
 };
 } // namespace Mod::Native

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file EditorBuild.h */
+/** @file EditorBuild.h
+ * @brief Builds the development plugin for the selected Editor target.
+ * @details Part of ModTool's SDK generation and packaging.
+ */
 #pragma once
 
 #include <filesystem>
@@ -26,6 +29,7 @@ struct EditorBuild
 	std::string BuildId;
 	/// Maximum runtime for each native tool invocation.
 	unsigned TimeoutSeconds = 1800;
+	/// Filesystem location for cancellation used by the editor build.
 	fs::path CancellationFile;
 };
 } // namespace Mod::SDKTool

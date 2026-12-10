@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file SDKRequest.h */
+/** @file SDKRequest.h
+ * @brief Carries the selected target and paths for an SDK build.
+ * @details Part of ModTool's SDK generation and packaging.
+ */
 #pragma once
 
 #include <filesystem>
@@ -22,8 +25,11 @@ inline constexpr char RuntimeModuleName[] = "GameExport";
 /// Selects the versioned, current or author release publication layout.
 enum class SDKPublication
 {
+	/// Publishes to a version-specific SDK directory.
 	Versioned,
+	/// Refreshes the current SDK directory.
 	Current,
+	/// Produces the files for an author SDK release.
 	AuthorRelease
 };
 
@@ -42,9 +48,13 @@ struct SDKRequest
 	fs::path Project;
 	/// Bundle directory owned by MDT.
 	fs::path Output;
+	/// Filesystem location for cancellation used by the SDK request.
 	fs::path CancellationFile;
+	/// Records the publication selected for the SDK request.
 	SDKPublication Publication = SDKPublication::Versioned;
+	/// Flag consulted when handling contract only in the SDK request.
 	bool bContractOnly = false;
+	/// Flag consulted when handling development in the SDK request.
 	bool bDevelopment = false;
 	/// .NET host selected by the UE toolchain.
 	fs::path Dotnet;

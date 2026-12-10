@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestBlueprintBase.h */
+/** @file ModTestBlueprintBase.h
+ * @brief Defines Blueprint fixtures that expose test declarations.
+ * @details Part of the TestSuite Common module.
+ */
 #pragma once
 #include "GameFramework/Actor.h"
 #include "ModTestBlueprintBase.generated.h"

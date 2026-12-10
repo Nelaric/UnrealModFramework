@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestPatchObjects.h */
+/** @file ModTestPatchObjects.h
+ * @brief Defines reflected objects used by World patch tests.
+ * @details Part of the TestSuite Common module.
+ */
 #pragma once
 #include "Engine/DataAsset.h"
 #include "GameFramework/Actor.h"

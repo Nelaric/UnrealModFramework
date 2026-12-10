@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModPackageExtensions.h */
+/** @file ModPackageExtensions.h
+ * @brief Defines version bounds and package extension declarations.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "Containers/Array.h"

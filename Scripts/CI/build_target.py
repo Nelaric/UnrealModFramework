@@ -146,6 +146,7 @@ class TestSuiteBuild:
     def header_doc_report(self):
         variant = Path("Intermediate/ModTools/ModHeaderTool/HostTargets") / self.variant / "GenerationRequest.json"
         staged_host = self.work / "test-run/Host"
+        # The staged request names the staged plugin, so keep the two roots paired.
         project = staged_host if (staged_host / variant).is_file() else self.suite
         report = self.work / "header-docs.json"
         subprocess.run(

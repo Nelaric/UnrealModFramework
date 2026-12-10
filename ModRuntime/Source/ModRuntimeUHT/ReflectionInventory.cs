@@ -12,6 +12,10 @@ internal static class ReflectionInventory
 {
 	private sealed record Entry(string cpp, string module, string path, string file, string legacyId);
 
+	/// <summary>Collects reflected identities sorted by their published object paths.</summary>
+	/// <param name="factory">The active export session supplying module and header inventories.</param>
+	/// <param name="sources">Optional mapping from UBT source copies to authored paths.</param>
+	/// <returns>Records suitable for serialization in the native analysis input.</returns>
 	internal static object Read(IUhtExportFactory factory, StockSourceLayout? sources) =>
 		factory
 			.Session.Modules.SelectMany(module =>

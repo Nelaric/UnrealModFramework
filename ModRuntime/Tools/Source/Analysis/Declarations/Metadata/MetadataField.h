@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file MetadataField.h */
+/** @file MetadataField.h
+ * @brief Represents a field read from a native export declaration.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Metadata/MetadataValue.h"

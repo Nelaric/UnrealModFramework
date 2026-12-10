@@ -24,6 +24,19 @@ internal static class UBTPreparation
 
 	internal sealed record ExportModule(string Name, string Rules, bool CppExports);
 
+	/// <summary>Captures compiler inputs and writes the resolved UHT build input.</summary>
+	/// <param name="logger">Receives UBT collection diagnostics.</param>
+	/// <param name="engine">Engine directory used for the target build.</param>
+	/// <param name="project">Project descriptor for the selected target.</param>
+	/// <param name="variantDirectory">Destination for the input and compiler snapshot.</param>
+	/// <param name="variant">Target, platform, configuration, and CPU architecture.</param>
+	/// <param name="modules">Modules eligible to contribute exported declarations.</param>
+	/// <param name="blueprintBinding">Optional module for generated Blueprint bindings.</param>
+	/// <param name="reflection">Reflected identities gathered by the current UHT session.</param>
+	/// <param name="sources">Optional authored-path mapping for UBT source copies.</param>
+	/// <param name="clang">Path of the analysis library selected for the host.</param>
+	/// <param name="timeout">Seconds allowed for a UBT analysis invocation.</param>
+	/// <returns>Path to the JSON document consumed by the declaration tool.</returns>
 	internal static string PrepareInput(
 		ILogger logger,
 		string engine,

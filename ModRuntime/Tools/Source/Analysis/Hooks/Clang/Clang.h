@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file Clang.h */
+/** @file Clang.h
+ * @brief Binds Hook analysis to the selected libclang library.
+ * @details Part of ModTool's Hook analysis.
+ */
 #pragma once
 
 #include "Host/SharedLibrary.h"
@@ -15,8 +18,14 @@ namespace Mod::SourceTool
 /// Loads the libclang operations needed to find and rewrite Hooks.
 class Clang
 {
+	/// Records the library selected for the clang.
 	Platform::SharedLibrary Library;
 
+	/** @brief Loads the name used by the clang.
+	 * @param Name Name supplied for the current operation.
+	 * @tparam Function Function type or value selected by the caller.
+	 * @return Function result for load.
+	 */
 	template <typename Function> Function Load(const char* Name) const
 	{
 		if (!Library)
@@ -33,11 +42,20 @@ class Clang
 
 public:
 	// LLVM keeps process-wide state. The standalone CLI leaves the DLL loaded until exit.
+	/** @brief Initializes a clang for Hook source analysis.
+	 * @param Path Filesystem path supplied as path for the clang.
+	 */
 	explicit Clang(const std::filesystem::path& Path);
 
-	/// Copies a libclang string and disposes the original CXString.
+	/** @brief Copies a libclang string and disposes the original CXString.
+	 * @param Value Cx string supplied to the clang.
+	 * @return Text result for string.
+	 */
 	std::string String(CXString Value) const;
 
+/** @brief Loads a libclang entry point while constructing the Hook analyzer.
+ * @param Name Name of the libclang entry point to resolve.
+ */
 #define UMF_SOURCE_CLANG(Name) decltype(&::Name) Name = Load<decltype(&::Name)>(#Name);
 	UMF_SOURCE_CLANG(clang_getCString)
 	UMF_SOURCE_CLANG(clang_disposeString)

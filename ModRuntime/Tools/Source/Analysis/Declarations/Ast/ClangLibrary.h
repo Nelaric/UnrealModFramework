@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ClangLibrary.h */
+/** @file ClangLibrary.h
+ * @brief Binds declaration analysis to a dynamically loaded libclang.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Host/SharedLibrary.h"
@@ -16,13 +19,30 @@ namespace fs = std::filesystem;
 class ClangLibrary
 {
 public:
+	/** @brief Initializes a clang library for libclang declaration analysis.
+	 * @param Path Filesystem path supplied as path for the clang library.
+	 */
 	explicit ClangLibrary(const fs::path& Path);
+	/// Initializes a clang library for libclang declaration analysis.
 	ClangLibrary(const ClangLibrary&) = delete;
+	/** @brief Assigns the state of another clang library.
+	 * @return Reference to the operator.
+	 */
 	ClangLibrary& operator=(const ClangLibrary&) = delete;
-	/// Copies the contents of a CXString and then disposes it.
+	/** @brief Copies the contents of a CXString and then disposes it.
+	 * @param Value Cx string supplied to the clang library.
+	 * @return Text result for string.
+	 */
 	std::string String(CXString Value) const;
+	/** @brief Formats the diagnostic for the clang library.
+	 * @param Diagnostic Diagnostic supplied for the current operation.
+	 * @return Text result for format diagnostic.
+	 */
 	std::string FormatDiagnostic(CXDiagnostic Diagnostic) const;
 
+/** @brief Declares a libclang entry point resolved by declaration analysis.
+ * @param Name Name of the libclang entry point to resolve.
+ */
 #define MHT_CLANG_API(Name) decltype(&::Name) Name = nullptr;
 	MHT_CLANG_API(clang_getCString)
 	MHT_CLANG_API(clang_disposeString)

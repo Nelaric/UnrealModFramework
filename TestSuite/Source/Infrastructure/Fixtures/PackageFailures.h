@@ -1,11 +1,19 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file PackageFailures.h
+ * @brief Provides fixtures for failed package preparation.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 
 #include "Packages.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
+/// Provides package inputs and observations for loader tests.
 namespace Mod::Tests::Packages
 {
+/** @brief Handles case cache for the packages.
+ * @return Text result for case cache.
+ */
 inline FString CaseCache()
 {
 #if PLATFORM_MAC
@@ -16,12 +24,22 @@ inline FString CaseCache()
 #endif
 }
 
+/** @brief Checks the case cache for the packages.
+ * @param T Automation test base supplied to the packages.
+ * @param Cache Cache supplied for the current operation.
+ * @return Whether the packages accepted the requested operation.
+ */
 inline bool CheckCaseCache(FAutomationTestBase& T, const FString& Cache)
 {
 	return T.TestTrue(TEXT("The test exclusively owns its cache"),
 	                  FPaths::IsUnderDirectory(Cache, Env(TEXT("UMF_TEST_CASE_ROOT"))));
 }
 
+/** @brief Returns the package probe associated with the packages.
+ * @param T Automation test base supplied to the packages.
+ * @param C C supplied for the current operation.
+ * @return Whether the packages accepted the requested operation.
+ */
 inline bool PackageProbe(FAutomationTestBase& T, FCandidates& C)
 {
 	const FString Cache = CaseCache();
@@ -57,6 +75,11 @@ inline bool PackageProbe(FAutomationTestBase& T, FCandidates& C)
 	                                                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 }
 
+/** @brief Returns the failure associated with the packages.
+ * @param T Automation test base supplied to the packages.
+ * @param Case Case supplied for the current operation.
+ * @return Whether the packages accepted the requested operation.
+ */
 inline bool Failure(FAutomationTestBase& T, const FString& Case)
 {
 	if (Case == TEXT("PackageUnloadWithReference"))

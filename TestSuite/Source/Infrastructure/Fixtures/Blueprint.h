@@ -1,4 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file Blueprint.h
+ * @brief Provides Blueprint fixtures for extension and API tests.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 #include "Dispatch.h"
 #include "ModAPIHostSubsystem.h"
@@ -7,15 +11,28 @@
 #include "UnitTests.modabi.h"
 namespace Mod::Tests
 {
+/// Provides blueprint fixture support for native integration cases.
 struct FBlueprintFixture
 {
+	/// Records the f selected for the blueprint fixture.
 	FDispatch F;
+	/// Address of the host accessed through the blueprint fixture.
 	UModAPIHostSubsystem* Host = nullptr;
+	/// Address of the object accessed through the blueprint fixture.
 	AModTestBlueprintBase* Object = nullptr;
+	/// Records the bp selected for the blueprint fixture.
 	API::FRegistration BP, Native;
+	/// Records the caller selected for the blueprint fixture.
 	API::FWorldCaller Caller;
+	/// Records the table selected for the blueprint fixture.
 	UMF_UnitTests_ModAPI_FHostAPIV1 Table{};
+	/// Generated signature used to check contract compatibility.
 	FString Signature;
+	/** @brief Opens the child used by the blueprint fixture.
+	 * @param T Automation test base supplied to the blueprint fixture.
+	 * @param Child Whether to apply the child behavior.
+	 * @return Whether the blueprint fixture accepted the requested operation.
+	 */
 	bool Open(FAutomationTestBase& T, bool Child = false)
 	{
 		F.World.Get().InitializeActorsForPlay(FURL());

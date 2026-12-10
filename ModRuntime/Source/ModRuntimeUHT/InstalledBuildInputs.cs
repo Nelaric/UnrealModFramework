@@ -117,6 +117,7 @@ internal sealed class InstalledBuildInputs : IDisposable
 			{
 				ModRuntimeExporter.WriteFileIfChanged(path, saved.Bytes);
 				File.SetLastWriteTimeUtc(path, saved.Time);
+				// UBT may still have cached file information from the analysis pass.
 				FileItem.ResetCachedInfo(path);
 			}
 		}

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestPlayerService.h */
+/** @file ModTestPlayerService.h
+ * @brief Defines the player-scoped service used by API tests.
+ * @details Part of the TestSuite Common module.
+ */
 #pragma once
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "ModTestPlayerService.generated.h"

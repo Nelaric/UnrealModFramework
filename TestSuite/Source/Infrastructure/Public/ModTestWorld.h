@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestWorld.h */
+/** @file ModTestWorld.h
+ * @brief Owns the test World used by runtime integration cases.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 
 #if WITH_DEV_AUTOMATION_TESTS

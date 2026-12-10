@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModNativeLibrary.h */
+/** @file ModNativeLibrary.h
+ * @brief Wraps ownership and use of a loaded native Mod library.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "Containers/UnrealString.h"
@@ -35,7 +38,9 @@ public:
 	~FNativeLibrary();
 	/// Library ownership cannot be copied.
 	FNativeLibrary(const FNativeLibrary&) = delete;
-	/// Library ownership cannot be reassigned by copying.
+	/** @brief Library ownership cannot be reassigned by copying.
+	 * @return Reference to the operator.
+	 */
 	FNativeLibrary& operator=(const FNativeLibrary&) = delete;
 
 	/** @brief Revalidates and opens the native image for a package.
@@ -46,7 +51,9 @@ public:
 	 * is the responsibility of the caller.
 	 */
 	FNativeEntries Open(const FMountedPackage& Package, FString& Error);
-	/// Whether this instance owns a loaded image.
+	/** @brief Whether this instance owns a loaded image.
+	 * @return True when the library is available.
+	 */
 	bool IsOpen() const
 	{
 		return Library != nullptr;
@@ -55,6 +62,7 @@ public:
 	void Close();
 
 private:
+	/// Address of the library accessed through the native library.
 	void* Library = nullptr;
 };
 } // namespace Mod::Loader

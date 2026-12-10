@@ -1,4 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file LoadedEditorModules.h
+ * @brief Tracks the Editor modules available to development builds.
+ * @details Part of the ModRuntimeEditor module.
+ */
 #pragma once
 
 #include "Containers/UnrealString.h"

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file DirectoryReplacement.h */
+/** @file DirectoryReplacement.h
+ * @brief Manages staged replacement of a published directory.
+ * @details Part of ModTool's platform adapters.
+ */
 #pragma once
 
 #include <filesystem>

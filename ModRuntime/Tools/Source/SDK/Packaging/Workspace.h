@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file Workspace.h */
+/** @file Workspace.h
+ * @brief Manages the workspace used to assemble an author SDK.
+ * @details Part of ModTool's SDK generation and packaging.
+ */
 #pragma once
 
 #include <filesystem>
@@ -22,9 +25,18 @@ struct Workspace
 		Output
 	};
 
+	/// Filesystem location for root used by the workspace.
 	fs::path Root;
+	/** @brief Initializes a workspace for author SDK generation.
+	 * @param Base Base used to resolve paths or positions for this operation.
+	 */
 	explicit Workspace(const fs::path& Base);
+	/** @brief Initializes a workspace for author SDK generation.
+	 * @param Base Base used to resolve paths or positions for this operation.
+	 * @param Layout Layout supplied for the current operation.
+	 */
 	Workspace(const fs::path& Base, Layout Layout);
+	/// Releases temporary assembly resources owned by this workspace.
 	~Workspace();
 
 	/// Retains the completed output on disk.
@@ -34,7 +46,9 @@ struct Workspace
 	}
 
 private:
+	/// Records the kind selected for the workspace.
 	Layout Kind;
+	/// Flag consulted when handling keep output in the workspace.
 	bool bKeepOutput = false;
 };
 } // namespace Mod::SDKTool

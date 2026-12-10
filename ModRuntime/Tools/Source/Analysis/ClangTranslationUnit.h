@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ClangTranslationUnit.h */
+/** @file ClangTranslationUnit.h
+ * @brief Owns a libclang index together with its parsed translation unit.
+ * @details Part of ModTool's shared analysis code.
+ */
 #pragma once
 
 #include <clang-c/Index.h>
@@ -10,9 +13,14 @@
 #include <string>
 #include <vector>
 
+/// Shares native build and analysis primitives between tool groups.
 namespace Mod::Tools
 {
-/// Defines the libclang entry points required by the analysis tool groups.
+/** @brief Defines the libclang entry points required by the analysis tool
+ * groups.
+ * @tparam API libclang API provider that meets the declared entry point
+ * constraints.
+ */
 template <typename API>
 concept ClangTranslationUnitApi = requires(const API& Clang, CXIndex Index, CXTranslationUnit Unit) {
 	{ Clang.clang_createIndex(0, 0) } -> std::same_as<CXIndex>;
@@ -34,6 +42,11 @@ public:
 	/**
 	 * @brief Parses full compiler arguments using a private index.
 	 * @pre The owning libclang library must outlive this translation unit.
+	 * @param Clang Loaded libclang interface for the current analysis.
+	 * @param Arguments Arguments supplied to the selected tool or process.
+	 * @param Flags Flags supplied for the current operation.
+	 * @tparam API libclang API provider that meets the declared entry point
+	 * constraints.
 	 */
 	template <ClangTranslationUnitApi API>
 	ClangTranslationUnit(const API& Clang, std::span<const std::string> Arguments, unsigned Flags)
@@ -56,22 +69,33 @@ public:
 		Unit.reset(Parsed);
 	}
 
+	/// Initializes a clang translation unit for ModTool's shared analysis code.
 	ClangTranslationUnit(ClangTranslationUnit&&) noexcept = default;
+	/** @brief Assigns the state of another clang translation unit.
+	 * @return Reference to the operator.
+	 */
 	ClangTranslationUnit& operator=(ClangTranslationUnit&&) = delete;
-	/// Borrows the parsed AST. It may be null after a parse error.
+	/** @brief Borrows the parsed AST. It may be null after a parse error.
+	 * @return Cx translation unit result for get.
+	 */
 	CXTranslationUnit Get() const
 	{
 		return Unit.get();
 	}
-	/// Returns the libclang parse status even when an AST is available.
+	/** @brief Returns the libclang parse status even when an AST is available.
+	 * @return Cx error code result for error code.
+	 */
 	CXErrorCode ErrorCode() const
 	{
 		return Error;
 	}
 
 private:
+	/// Owned index released with the clang translation unit.
 	std::unique_ptr<void, decltype(&::clang_disposeIndex)> Index;
+	/// Owned unit released with the clang translation unit.
 	std::unique_ptr<CXTranslationUnitImpl, decltype(&::clang_disposeTranslationUnit)> Unit;
+	/// Records the error selected for the clang translation unit.
 	CXErrorCode Error;
 };
 } // namespace Mod::Tools

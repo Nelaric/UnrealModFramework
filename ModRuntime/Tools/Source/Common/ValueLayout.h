@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ValueLayout.h */
+/** @file ValueLayout.h
+ * @brief Parses the field layout used by extension payloads.
+ * @details Part of ModTool's shared native utilities.
+ */
 #pragma once
 
 #include <algorithm>
@@ -15,17 +18,25 @@ namespace Mod::Tools
 /// A named scalar or nested struct field in extension wire order.
 struct ValueField
 {
+	/** @brief Name by which this record is identified in ModTool's shared native
+	 * utilities.
+	 */
 	std::string Name;
+	/// Records the scalar selected for the value field.
 	std::string_view Scalar;
+	/// Collection of children tracked by the value field.
 	std::vector<ValueField> Children;
 };
 
+/// Parses the field layout used by extension payloads.
 class ValueLayout
 {
 public:
 	/**
 	 * @brief Parses a nested extension layout and rejects excess depth or fields.
 	 * @pre The input text must outlive scalar views in the returned fields.
+	 * @param Text Text supplied for the current operation.
+	 * @return The parse selected for ModTool's shared native utilities.
 	 */
 	static std::vector<ValueField> Parse(std::string_view Text)
 	{
@@ -40,6 +51,13 @@ public:
 	}
 
 private:
+	/** @brief Reads the fields used by the value layout.
+	 * @param Text Text supplied for the current operation.
+	 * @param Cursor Cursor from the translation unit being examined.
+	 * @param Depth Depth supplied for the current operation.
+	 * @param Count Count supplied for the current operation.
+	 * @return The fields selected for ModTool's shared native utilities.
+	 */
 	static std::vector<ValueField> ReadFields(std::string_view Text, std::size_t& Cursor, unsigned Depth,
 	                                          unsigned& Count)
 	{

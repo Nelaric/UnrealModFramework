@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestRegistry.h */
+/** @file ModTestRegistry.h
+ * @brief Declares the case registry used by native test modules.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS

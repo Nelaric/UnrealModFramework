@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExtensionLibrary.h */
+/** @file ModExtensionLibrary.h
+ * @brief Exposes registration and dispatch operations to Mod Blueprints.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -48,10 +51,13 @@ struct FModExtensionToken
 {
 	GENERATED_BODY()
 
+	/// Lookup identity of this entry in Mod loading and mounting.
 	UPROPERTY()
 	FName Id;
+	/// Records the generation selected for the mod extension token.
 	UPROPERTY()
 	uint64 Generation = 0;
+	/// Records the serial selected for the mod extension token.
 	UPROPERTY()
 	uint64 Serial = 0;
 };
@@ -62,10 +68,13 @@ struct FModPayloadObject
 {
 	GENERATED_BODY()
 
+	/// Identifier used by the mod payload object to match the view.
 	UPROPERTY()
 	FName ViewId;
+	/// Records the context selected for the mod payload object.
 	UPROPERTY()
 	uint64 Context = 0;
+	/// Records the object selected for the mod payload object.
 	UPROPERTY()
 	uint64 Object = 0;
 };
@@ -154,38 +163,86 @@ public:
 	static MODLOADER_API int32 NextModHook(UObject* Owner);
 
 public:
-	/// Registers an override against its published behavior contract.
+	/** @brief Registers an override against its published behavior contract.
+	 * @param Owner Owner whose lifetime or scope governs the operation.
+	 * @param Id Identifier used to select the ID.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param Function Function supplied for the current operation.
+	 * @param Stage Dispatch stage at which the callback or action applies.
+	 * @param SourceType Source type supplied for the current operation.
+	 * @return Register mod behavior value produced by the operation.
+	 */
 	static MODLOADER_API int32 RegisterModBehavior(UObject& Owner, FName Id, const TCHAR* Signature, FName Function,
 	                                               EModExtensionStage Stage, FName SourceType);
 
-	/// Borrows the current callback's source through a published World interface.
+	/** @brief Borrows the current callback's source through a published World
+	 * interface.
+	 * @param Owner Owner whose lifetime or scope governs the operation.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param OutSource Destination for the source.
+	 * @return Whether the mod extension library accepted the requested operation.
+	 */
 	static MODLOADER_API bool GetModBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,
 	                                               FModPayloadObject& OutSource);
 
-	/// Finds an object or player provider allowed by the World policy.
+	/** @brief Finds an object or player provider allowed by the World policy.
+	 * @param Owner Owner whose lifetime or scope governs the operation.
+	 * @param Alias Alias supplied for the current operation.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param bPlayerProvider Whether to apply the player provider behavior.
+	 * @param Context Context supplied for the current operation.
+	 * @param Object Object supplied for the current operation.
+	 * @return Whether the mod extension library accepted the requested operation.
+	 */
 	static bool FindBehaviorObject(UObject& Owner, FName Alias, FName TypeId, bool bPlayerProvider, uint64& Context,
 	                               uint64& Object);
-	/// Binds a delegate through the World extension dispatcher.
+	/** @brief Binds a delegate through the World extension dispatcher.
+	 * @param Behavior Behavior supplied for the current operation.
+	 * @param Id Identifier used to select the ID.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param SourceType Source type supplied for the current operation.
+	 * @param Delegate Delegate supplied for the current operation.
+	 * @param Token Token supplied for the current operation.
+	 * @return Bind behavior event value produced by the operation.
+	 */
 	static int32 BindBehaviorEvent(UModBehavior& Behavior, FName Id, const TCHAR* Signature, FName SourceType,
 	                               const FModBehaviorEvent& Delegate, FModExtensionToken& Token);
-	/// Unsubscribes a delegate owned by the behavior.
+	/** @brief Unsubscribes a delegate owned by the behavior.
+	 * @param Behavior Behavior supplied for the current operation.
+	 * @param Token Token supplied for the current operation.
+	 */
 	static void UnbindBehaviorEvent(UModBehavior& Behavior, const FModExtensionToken& Token);
 
 	/// Framework callbacks that forward loader operations to the World host.
 	struct FBridge
 	{
+		/// Callback through which the bridge performs register.
 		int32 (*Register)(UModInstance&, FName, FName, FName, EModExtensionStage, EModExtensionOperation, int32,
 		                  const TArray<FString>&, const TArray<FString>&, float, FModExtensionToken&);
+		/// Callback through which the bridge performs unregister.
 		void (*Unregister)(UModInstance&, const FModExtensionToken&);
+		/// Callback through which the bridge performs provide.
 		int32 (*Provide)(UModInstance&, FName, FName, const FString&, const FString&, FName, UObject*);
+		/// Callback through which the bridge performs withdraw.
 		void (*Withdraw)(UModInstance&, FName);
+		/// Callback through which the bridge performs register behavior.
 		int32 (*RegisterBehavior)(UObject&, FName, const TCHAR*, FName, EModExtensionStage, FName);
+		/// Callback through which the bridge performs behavior source.
 		bool (*BehaviorSource)(UObject&, FName, const TCHAR*, FModPayloadObject&);
+		/// Callback through which the bridge performs continue behavior.
 		int32 (*ContinueBehavior)(UObject&);
+		/// Callback through which the bridge performs find object.
 		bool (*FindObject)(UObject&, FName, FName, bool, uint64&, uint64&);
+		/// Callback through which the bridge performs bind event.
 		int32 (*BindEvent)(UModBehavior&, FName, const TCHAR*, FName, const FModBehaviorEvent&, FModExtensionToken&);
+		/// Callback through which the bridge performs unbind event.
 		void (*UnbindEvent)(UModBehavior&, const FModExtensionToken&);
 	};
-	/// Installs Game Thread callbacks. Null entries clear them.
+	/** @brief Installs Game Thread callbacks. Null entries clear them.
+	 * @param Bridge Bridge supplied for the current operation.
+	 */
 	static MODLOADER_API void SetBridge(FBridge Bridge);
 };

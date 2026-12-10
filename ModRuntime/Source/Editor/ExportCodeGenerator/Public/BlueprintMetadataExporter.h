@@ -1,9 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file BlueprintMetadataExporter.h */
+/** @file BlueprintMetadataExporter.h
+ * @brief Exports the saved Blueprint interface inventory.
+ * @details Part of the ExportCodeGenerator module.
+ */
 #pragma once
 
 #include "Containers/UnrealString.h"
 
+/// Exports the Editor metadata consumed by native declaration analysis.
 namespace Mod::ExportCodeGenerator
 {
 /// Exports saved Blueprint declarations in the Editor and in automation.

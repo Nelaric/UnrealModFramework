@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file RedirectReader.h */
+/** @file RedirectReader.h
+ * @brief Reads the configured declaration redirects.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Metadata/RedirectFunctionName.h"
@@ -16,7 +19,15 @@ using Json = nlohmann::json;
 class RedirectReader
 {
 public:
+	/** @brief Handles redirect name for the redirect reader.
+	 * @param Name Name supplied for the current operation.
+	 * @return Redirect function name result for redirect name.
+	 */
 	static RedirectFunctionName RedirectName(const Json& Name);
+	/** @brief Handles redirect location for the redirect reader.
+	 * @param Location Location supplied for the current operation.
+	 * @return Text result for redirect location.
+	 */
 	static std::string RedirectLocation(std::string_view Location);
 };
 } // namespace Mod::HeaderTool

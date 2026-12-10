@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModNativeHook.h */
+/** @file ModNativeHook.h
+ * @brief Defines the runtime interface used by generated Hook wrappers.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "CoreGlobals.h"
@@ -15,11 +18,16 @@ namespace Mod::Extension
 /** @brief Dispatches the generated native Hook packet for one call.
  * @details The wire layout concatenates one field per argument and
  * one result field. Void Hooks reserve a byte in the result slot.
+ * @tparam TResult Result type or value selected by the caller.
+ * @tparam TArguments Arguments type or value selected by the caller.
  */
 template <class TResult, class... TArguments> struct TNativeHook
 {
+	/// Type used for arguments in the generated API and extension runtime.
 	using FArguments = std::tuple<TArguments...>;
+	/// Type used for wire result in the generated API and extension runtime.
 	using FWireResult = std::conditional_t<std::is_void_v<TResult>, uint8, TResult>;
+	/// Records the input size selected for the native hook.
 	static constexpr int32 InputSize = (0 + ... + sizeof(TArguments));
 	/// Total packet byte count expected by dispatch and continuation.
 	static constexpr int32 Size = InputSize + sizeof(FWireResult);
@@ -99,6 +107,11 @@ template <class TResult, class... TArguments> struct TNativeHook
 	}
 
 private:
+	/** @brief Encodes the scalar value into its native Hook packet slot.
+	 * @param Data Input supplied for the generated API and extension runtime.
+	 * @param Value Input supplied for the generated API and extension runtime.
+	 * @tparam T Value type carried or operated on by this template.
+	 */
 	template <class T> static void Write(uint8* Data, T Value)
 	{
 		if constexpr (std::is_same_v<T, bool>)
@@ -111,6 +124,12 @@ private:
 		}
 	}
 
+	/** @brief Decodes a scalar and rejects invalid wire representations.
+	 * @param Data Input supplied for the generated API and extension runtime.
+	 * @param Value Input supplied for the generated API and extension runtime.
+	 * @tparam T Value type carried or operated on by this template.
+	 * @return True when the scalar representation passes its value checks.
+	 */
 	template <class T> static bool Read(const uint8* Data, T& Value)
 	{
 		if constexpr (std::is_same_v<T, bool>)
@@ -132,6 +151,11 @@ private:
 		}
 	}
 
+	/** @brief Decodes the input portion of the generated Hook packet.
+	 * @param Packet Packet supplied for the current operation.
+	 * @param Inputs Inputs supplied for the current operation.
+	 * @return Whether the native hook accepted the requested operation.
+	 */
 	static bool ReadInputs(const FPayload& Packet, FArguments& Inputs)
 	{
 		const auto Bytes = Packet.GetNativeCall();
@@ -149,6 +173,11 @@ private:
 		return std::apply([&](auto&... Values) { return (ReadInput(Values) && ...); }, Inputs);
 	}
 
+	/** @brief Decodes the result only when the packet size matches.
+	 * @param Packet Packet supplied for the current operation.
+	 * @param Result Result record associated with the operation.
+	 * @return True when layout and result decoding both succeed.
+	 */
 	static bool ReadResult(const FPayload& Packet, FWireResult& Result)
 	{
 		const auto Bytes = Packet.GetNativeCall();

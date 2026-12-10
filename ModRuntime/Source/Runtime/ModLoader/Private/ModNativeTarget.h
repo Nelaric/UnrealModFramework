@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModNativeTarget.h */
+/** @file ModNativeTarget.h
+ * @brief Identifies the loadable binary format and processor target.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
@@ -7,24 +10,37 @@
 
 namespace Mod::Native
 {
+/// Values used to distinguish architecture in Mod loading and mounting.
 enum class EArchitecture : uint8
 {
+	/// The x86-64 native target.
 	X64,
+	/// The AArch64 native target.
 	Arm64
 };
 
+/// Values used to distinguish image format in Mod loading and mounting.
 enum class EImageFormat : uint8
 {
+	/// Portable Executable image used by Windows.
 	Pe,
+	/// ELF shared image used by Linux.
 	Elf,
+	/// Mach-O image used by macOS.
 	MachO
 };
 
+/// Provides target support for Mod loading and mounting.
 struct FTarget
 {
+	/// CPU architecture that the selected build targets.
 	EArchitecture Architecture;
+	/// Records the format selected for the target.
 	EImageFormat Format;
 
+	/** @brief Returns the suffix associated with the target.
+	 * @return Text result for suffix.
+	 */
 	const TCHAR* GetSuffix() const
 	{
 		switch (Format)
@@ -40,6 +56,10 @@ struct FTarget
 	}
 };
 
+/** @brief Returns the host architecture associated with Mod loading and
+ * mounting.
+ * @return Text result for host architecture.
+ */
 inline const TCHAR* GetHostArchitecture()
 {
 #if defined(_M_ARM64EC)
@@ -53,6 +73,11 @@ inline const TCHAR* GetHostArchitecture()
 #endif
 }
 
+/** @brief Checks the current value against mac os image.
+ * @param Image Image supplied for the current operation.
+ * @param bX64 Whether to apply the x 64 behavior.
+ * @return True when the mac os image condition holds.
+ */
 inline bool MatchesMacOSImage(const FImageFile& Image, bool bX64)
 {
 	// Read the thin Mach-O 64 header and require a macOS deployment command.
@@ -111,7 +136,11 @@ inline bool MatchesMacOSImage(const FImageFile& Image, bool bX64)
 	return bMacOS && Offset == End;
 }
 
-/// Checks the shared library format and CPU of the staged image.
+/** @brief Checks the shared library format and CPU of the staged image.
+ * @param Image Image supplied for the current operation.
+ * @param Target Target supplied for the current operation.
+ * @return True when the image condition holds.
+ */
 inline bool MatchesImage(const FImageFile& Image, const FTarget& Target)
 {
 	const bool bX64 = Target.Architecture == EArchitecture::X64;

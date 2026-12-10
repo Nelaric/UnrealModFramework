@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file HookSource.h */
+/** @file HookSource.h
+ * @brief Defines the request and result records for Hook source analysis.
+ * @details Part of ModTool's native tool contracts.
+ */
 #pragma once
 
 #include <filesystem>

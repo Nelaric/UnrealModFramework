@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file Generation.h */
+/** @file Generation.h
+ * @brief Coordinates contract generation from one UHT request.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include <filesystem>
@@ -8,6 +11,7 @@ namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
 
+/// Coordinates contract generation from one UHT request.
 class Generation
 {
 public:

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file Application.h
  * @brief Shared CLI entry for ModTool and the legacy tool names.
+ * @details Part of ModTool's command-line interface.
  */
 #pragma once
 

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ExportMacro.h */
+/** @file ExportMacro.h
+ * @brief Records a recognized export marker and its source position.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Metadata/MetadataField.h"

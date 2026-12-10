@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestPackageInstance.h */
+/** @file ModTestPackageInstance.h
+ * @brief Models a mounted test package and its instance lifecycle.
+ * @details Part of the TestSuite Common module.
+ */
 #pragma once
 #include "ModInstance.h"
 #include "ModTestPackageInstance.generated.h"
@@ -13,7 +16,9 @@ public:
 	void InvokeBoundServices();
 
 private:
+	/// Records the service context selected for the mod test package instance.
 	uint64 ServiceContext = 0;
+	/// Records the service object selected for the mod test package instance.
 	uint64 ServiceObject = 0;
 
 protected:

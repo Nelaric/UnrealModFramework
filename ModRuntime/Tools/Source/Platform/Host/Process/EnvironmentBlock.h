@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file EnvironmentBlock.h */
+/** @file EnvironmentBlock.h
+ * @brief Encodes the environment for a native child process.
+ * @details Part of ModTool's platform adapters.
+ */
 #pragma once
 
 #include <map>
@@ -9,6 +12,7 @@
 namespace Mod::BuildTool
 {
 #ifdef _WIN32
+/// Encodes the environment for a native child process.
 class EnvironmentBlock
 {
 public:

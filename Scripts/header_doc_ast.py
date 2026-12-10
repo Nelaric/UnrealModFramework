@@ -268,6 +268,7 @@ def prepare_command(entry: dict, analysis: list[str]) -> tuple[Path, Path, list[
     command = list(expand_responses(raw, directory))
     if not command:
         raise ValueError("Empty UBT compiler command")
+    # A normal UBT build can replace the saved response files with PCH inputs.
     if any(argument.startswith("/Yu") or argument == "-include-pch" for argument in command):
         raise ValueError("Header observation requires the UBT compilation database generated with NoPCH")
     msvc = Path(command[0]).name.casefold() in {"cl.exe", "clang-cl.exe"}

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExtensionSave.h */
+/** @file ModExtensionSave.h
+ * @brief Defines the saved records used to restore extension state.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
@@ -146,6 +149,11 @@ public:
 	static bool WriteNewFile(const FString& Destination, const FModSaveSnapshot& Snapshot, FString& Error);
 
 private:
+	/** @brief Reads or writes the versioned extension save snapshot.
+	 * @param Ar Ar supplied for the current operation.
+	 * @param Snapshot Snapshot supplied for the current operation.
+	 * @return True when archive and snapshot validation succeeds.
+	 */
 	static bool Serialize(FArchive& Ar, FModSaveSnapshot& Snapshot);
 };
 } // namespace Mod::Extension

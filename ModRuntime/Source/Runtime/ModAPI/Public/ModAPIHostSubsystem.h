@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPIHostSubsystem.h */
+/** @file ModAPIHostSubsystem.h
+ * @brief Owns API providers, caller grants, and scope resolution.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "ModAPINative.h"
@@ -118,9 +121,17 @@ public:
 	MODAPI_API bool EndExtensionSession();
 
 public:
+	/** @brief Initializes the API registry and binds its lifecycle callbacks.
+	 * @param Collection Collection supplied for the current operation.
+	 */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	/// Releases generated registrations and lifecycle callbacks.
 	virtual void Deinitialize() override;
-	/// Borrows a published host query on the Game Thread, or returns null.
+	/** @brief Borrows a published host query on the Game Thread, or returns null.
+	 * @param Module Module whose inputs or declarations are being processed.
+	 * @param Symbol Symbol name used for lookup in the selected image or archive.
+	 * @return Computed result for host query.
+	 */
 	static void* ResolveHostQuery(const char* Module, const char* Symbol);
 	/** @brief Authorizes a World API caller using policy or the live plan.
 	 * @param Mod Active lifecycle instance in this GameInstance.
@@ -131,9 +142,14 @@ public:
 	 * the same World as the requesting Mod.
 	 */
 	TModResult<Mod::API::FWorldCaller> AuthorizeWorldCaller(UModInstance& Mod, FName TypeId, const TCHAR* Signature);
-	/// Revokes all native World callers issued for this lifecycle instance.
+	/** @brief Revokes all native World callers issued for this lifecycle instance.
+	 * @param Mod Mod supplied for the current operation.
+	 * @pre Call on the Game Thread.
+	 */
 	void RevokeModCallers(UModInstance& Mod);
-	/// Borrows the registry until subsystem shutdown, or returns null.
+	/** @brief Borrows the registry until subsystem shutdown, or returns null.
+	 * @return Registry result for registry.
+	 */
 	MODAPI_API Mod::API::FRegistry* GetRegistry() const
 	{
 		return Registry.Get();
@@ -146,31 +162,79 @@ public:
 
 private:
 	friend struct FModExtensionWorld;
+	/// Shared extension session state used by the mod API host subsystem.
 	TSharedPtr<FModExtensionSession> ExtensionSession;
 
+	/// Provides player scope support for the generated API and extension runtime.
 	struct FPlayerScope
 	{
+		/// Weak Unreal object reference for the world in the player scope.
 		TWeakObjectPtr<UWorld> World;
+		/// Records the scope selected for the player scope.
 		Mod::API::FScope Scope;
+		/// Handle retained to remove the controller changed callback.
 		FDelegateHandle ControllerChanged;
+		/// Lookup table for providers maintained by the player scope.
 		TMap<FName, Mod::API::FRegistration> Providers;
 	};
 
+	/** @brief Binds an explicitly granted caller to a World API provider.
+	 * @param World World whose extension or API state is being accessed.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param Permissions Permission names made available to this caller's scope.
+	 * @return Result containing the world caller or an API error.
+	 */
 	TModResult<Mod::API::FWorldCaller> OpenWorldCallerWithPermissions(UWorld* World, FName TypeId,
 	                                                                  const TCHAR* Signature,
 	                                                                  TOptional<TSet<FName>> Permissions);
+	/** @brief Binds a caller to the API scope for one local player.
+	 * @param Player Player supplied for the current operation.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param Permissions Permissions supplied for the current operation.
+	 * @return Result containing the local player caller or an API error.
+	 */
 	TModResult<Mod::API::FLocalPlayerCaller> OpenLocalPlayerWithPermissions(ULocalPlayer* Player, FName TypeId,
 	                                                                        const TCHAR* Signature,
 	                                                                        TOptional<TSet<FName>> Permissions);
+	/** @brief Opens the player scope used by the mod API host subsystem.
+	 * @param Player Player supplied for the current operation.
+	 * @param World World whose extension or API state is being accessed.
+	 * @return Result containing the player scope or an API error.
+	 */
 	TModResult<FPlayerScope*> OpenPlayerScope(ULocalPlayer* Player, UWorld* World);
+	/** @brief Releases the API scope associated with a departing local player.
+	 * @param Player Player supplied for the current operation.
+	 */
 	void CloseLocalPlayer(ULocalPlayer* Player);
+	/** @brief Handles the world cleanup notification for the mod API host
+	 * subsystem.
+	 * @param World World whose extension or API state is being accessed.
+	 * @param bSessionEnded Whether to apply the session ended behavior.
+	 * @param bCleanupResources Whether to apply the cleanup resources behavior.
+	 */
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	/** @brief Retires the caller scope and providers held for a local player.
+	 * @param Player Weak reference to the player used by the operation.
+	 * @param Entry Player scope supplied to the mod API host subsystem.
+	 */
 	void ReleasePlayerScope(const TWeakObjectPtr<ULocalPlayer>& Player, const FPlayerScope& Entry);
 
+	/// Owned registry released with the mod API host subsystem.
 	TUniquePtr<Mod::API::FRegistry> Registry;
+	/// Collection of types tracked by the mod API host subsystem.
 	TArray<Mod::API::FRegistration> Types;
+	/// Weak Unreal object reference for the worlds in the mod API host subsystem.
 	TMap<TWeakObjectPtr<UWorld>, Mod::API::FScope> Worlds;
+	/// Weak Unreal object reference for the players in the mod API host subsystem.
 	TMap<TWeakObjectPtr<ULocalPlayer>, FPlayerScope> Players;
+	/// Shared world caller policy state used by the mod API host subsystem.
 	TSharedPtr<const FAuthorizeWorldCaller> WorldCallerPolicy;
+	/** @brief Weak Unreal object reference for the mod callers in the mod API host
+	 * subsystem.
+	 */
 	TMap<TWeakObjectPtr<UModInstance>, TMap<FName, Mod::API::FWorldCaller>> ModCallers;
 };

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file FunctionRedirect.h */
+/** @file FunctionRedirect.h
+ * @brief Represents a configured redirect between function identities.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Metadata/RedirectFunctionName.h"

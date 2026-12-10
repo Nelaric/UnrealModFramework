@@ -104,6 +104,7 @@ def changed_source_findings(header: Header) -> list[Finding]:
     prior_file_keys = {(item.rule, item.message) for item in prior_file} if same_file_comment else set()
     findings = [item for item in current_file if (item.rule, item.message) not in prior_file_keys]
     unchanged = {}
+    # Map legacy findings across line moves so unrelated edits do not reopen them.
     before = header.before.splitlines()
     after = header.after.splitlines()
     for old, new, size in SequenceMatcher(None, before, after, autojunk=False).get_matching_blocks():

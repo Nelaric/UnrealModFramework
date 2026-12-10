@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file MetadataOptions.h */
+/** @file MetadataOptions.h
+ * @brief Carries the catalog used to validate declaration options.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Metadata/FunctionRedirect.h"

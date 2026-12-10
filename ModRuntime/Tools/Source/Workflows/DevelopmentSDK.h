@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file DevelopmentSDK.h */
+/** @file DevelopmentSDK.h
+ * @brief Coordinates the multi-step development SDK workflow.
+ * @details Part of ModTool's development workflows.
+ */
 #pragma once
 
 #include <filesystem>

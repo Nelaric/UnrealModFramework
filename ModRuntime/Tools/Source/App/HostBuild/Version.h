@@ -1,11 +1,15 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file Version.h */
+/** @file Version.h
+ * @brief Provides host tool version information for CLI reporting.
+ * @details Part of ModTool's command-line interface.
+ */
 #pragma once
 
 #include <string_view>
 
 namespace Mod::BuildTool
 {
+/// Provides host tool version information for CLI reporting.
 class Version
 {
 public:
