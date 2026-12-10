@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 
-# Paths are relative to the plugin root written by MDT.
+# The list names installed SDK paths. The function resolves their source files.
 set(development_editor_files
     README.md
     README.zh-CN.md
@@ -40,8 +40,12 @@ function(development_editor_source_path resource output)
         set(resource "../../../../Source/Runtime/ModLoader/Private/ModPackageTargets.inl")
     elseif(resource MATCHES "/((BinaryInspector|ImageReader)[.](cpp|h))$")
         set(resource "../../../../Platform/Target/Binary/${CMAKE_MATCH_1}")
+    elseif(resource STREQUAL "Source/DevelopmentEditor/DevelopmentEditor.Build.cs")
+        set(resource "DevelopmentEditor.Build.cs")
+    elseif(resource MATCHES "^Source/DevelopmentEditor/(Private/.+)$")
+        set(resource "../../../Source/SDK/Templates/DevelopmentEditor/${CMAKE_MATCH_1}")
     elseif(resource MATCHES "^NativeSDK/")
-        set(resource "../${resource}")
+        set(resource "../../../Source/SDK/Templates/${resource}")
     endif()
     set("${output}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${resource}" PARENT_SCOPE)
 endfunction()
