@@ -1,0 +1,208 @@
+# Copyright (c) 2026 Nelaric Contributors
+
+add_library(ModHeaderToolCore STATIC
+    Ast/AnalysisArguments.cpp
+    Ast/AnalysisArguments.h
+    Ast/ClangLibrary.cpp
+    Ast/ClangLibrary.h
+    Ast/CursorSource.cpp
+    Ast/CursorSource.h
+    Ast/DeclarationAnalyzer.cpp
+    Ast/DeclarationAnalyzer.h
+    Ast/DeclarationBinding.cpp
+    Ast/DeclarationBinding.h
+    Ast/EngineHeader.cpp
+    Ast/EngineHeader.h
+    Ast/ExtensionBinding.cpp
+    Ast/ExtensionBinding.h
+    Ast/FullView.cpp
+    Ast/FullView.h
+    Ast/FullViewSelection.cpp
+    Ast/FullViewSelection.h
+    Ast/Location.cpp
+    Ast/Location.h
+    Ast/Source.cpp
+    Ast/Source.h
+    Ast/SourceReport.cpp
+    Ast/SourceReport.h
+    Ast/SourceToolInvocation.cpp
+    Ast/SourceToolInvocation.h
+    Ast/Traversal.cpp
+    Ast/Traversal.h
+    Ast/TypeResolution.cpp
+    Ast/TypeResolution.h
+    ../../App/Header/CommandLine.cpp
+    ../../App/Header/CommandLine.h
+    ../../App/Header/OptionsCheck.cpp
+    ../../App/Header/OptionsCheck.h
+    ../../App/Header/ScanCommand.cpp
+    ../../App/Header/ScanCommand.h
+    Files/DiagnosticLocation.cpp
+    Files/DiagnosticLocation.h
+    Files/Path.cpp
+    Files/Path.h
+    Files/TextFile.cpp
+    Files/TextFile.h
+    Generation/Abi/NativeABIGenerator.cpp
+    Generation/Abi/NativeABIGenerator.h
+    Generation/Abi/NativeCode.cpp
+    Generation/Abi/NativeCode.h
+    Generation/Abi/NativeSignature.cpp
+    Generation/Abi/NativeSignature.h
+    Generation/API.cpp
+    Generation/API.h
+    Generation/BlueprintExports.cpp
+    Generation/BlueprintExports.h
+    Generation/APIGenerator.cpp
+    Generation/APIGenerator.h
+    Generation/APIParameter.cpp
+    Generation/APIParameter.h
+    Generation/APIType.cpp
+    Generation/APIType.h
+    Generation/Artifacts/ArtifactEmitter.cpp
+    Generation/Artifacts/ArtifactEmitter.h
+    Generation/Artifacts/ArtifactRenderer.cpp
+    Generation/Artifacts/ArtifactRenderer.h
+    Generation/Artifacts/CppSignature.cpp
+    Generation/Artifacts/CppSignature.h
+    Generation/Artifacts/ExtensionWriter.cpp
+    Generation/Artifacts/ExtensionWriter.h
+    Generation/Artifacts/GeneratedBatch.cpp
+    Generation/Artifacts/GeneratedBatch.h
+    Generation/Artifacts/GeneratedSource.cpp
+    Generation/Artifacts/GeneratedSource.h
+    Generation/Artifacts/GenerationDestination.cpp
+    Generation/Artifacts/GenerationDestination.h
+    Generation/Artifacts/GenerationManifest.cpp
+    Generation/Artifacts/GenerationManifest.h
+    Generation/Artifacts/GenerationOutput.cpp
+    Generation/Artifacts/GenerationOutput.h
+    Generation/Artifacts/GenerationPaths.cpp
+    Generation/Artifacts/GenerationPaths.h
+    Generation/Artifacts/HostBridgeWriter.cpp
+    Generation/Artifacts/HostBridgeWriter.h
+    Generation/Artifacts/InputIndex.cpp
+    Generation/Artifacts/InputIndex.h
+    Generation/Artifacts/LifecycleExport.cpp
+    Generation/Artifacts/LifecycleExport.h
+    Generation/Artifacts/OutputFiles.cpp
+    Generation/Artifacts/OutputFiles.h
+    Generation/Artifacts/OutputIndex.cpp
+    Generation/Artifacts/OutputIndex.h
+    Generation/Artifacts/OutputPaths.cpp
+    Generation/Artifacts/OutputPaths.h
+    Generation/Artifacts/Projection.cpp
+    Generation/Artifacts/Projection.h
+    Generation/Artifacts/ProjectionWriter.cpp
+    Generation/Artifacts/ProjectionWriter.h
+    Generation/Artifacts/SDKViewWriter.cpp
+    Generation/Artifacts/SDKViewWriter.h
+    Generation/Extension.cpp
+    Generation/Extension.h
+    Generation/ExportNameRules.cpp
+    Generation/ExportNameRules.h
+    Generation/ExportNames.cpp
+    Generation/ExportNames.h
+    Generation/ExportRedirects.cpp
+    Generation/ExportRedirects.h
+    Generation/Generation.cpp
+    Generation/Generation.h
+    Generation/GenerationFields.cpp
+    Generation/GenerationFields.h
+    Generation/GenerationInput.cpp
+    Generation/GenerationInput.h
+    Generation/GenerationInputReader.cpp
+    Generation/GenerationInputReader.h
+    Generation/GenerationModel.cpp
+    Generation/GenerationModel.h
+    Generation/ModuleInput.cpp
+    Generation/ModuleInput.h
+    Generation/ResolvedType.cpp
+    Generation/ResolvedType.h
+    Generation/TypeIdentity.cpp
+    Generation/TypeIdentity.h
+    Hash/Hash.cpp
+    Hash/Hash.h
+    Hash/Sha256.cpp
+    Hash/Sha256.h
+    Metadata/FunctionRedirect.cpp
+    Metadata/FunctionRedirect.h
+    Metadata/MetadataField.cpp
+    Metadata/MetadataField.h
+    Metadata/MetadataName.cpp
+    Metadata/MetadataName.h
+    Metadata/MetadataOptions.cpp
+    Metadata/MetadataOptions.h
+    Metadata/MetadataOptionsReader.cpp
+    Metadata/MetadataOptionsReader.h
+    Metadata/MetadataOptionsRefreshRequired.cpp
+    Metadata/MetadataOptionsRefreshRequired.h
+    Metadata/MetadataParser.cpp
+    Metadata/MetadataParser.h
+    Metadata/MetadataValidator.cpp
+    Metadata/MetadataValidator.h
+    Metadata/MetadataValue.cpp
+    Metadata/MetadataValue.h
+    Metadata/Parser.cpp
+    Metadata/Parser.h
+    Metadata/RedirectFunctionName.cpp
+    Metadata/RedirectFunctionName.h
+    Metadata/RedirectReader.cpp
+    Metadata/RedirectReader.h
+    Metadata/Validator.cpp
+    Metadata/Validator.h
+    Project/Project.cpp
+    Project/Project.h
+    Project/ProjectReader.cpp
+    Project/ProjectReader.h
+    Project/ProjectSources.cpp
+    Project/ProjectSources.h
+    Scan/ExportMacro.cpp
+    Scan/ExportMacro.h
+    Scan/Lexer.cpp
+    Scan/Lexer.h
+    Scan/MacroNames.cpp
+    Scan/MacroNames.h
+    Scan/MacroScanner.cpp
+    Scan/MacroScanner.h
+    Scan/PendingMacro.cpp
+    Scan/PendingMacro.h
+    Scan/ProjectScan.cpp
+    Scan/ProjectScan.h
+    Scan/ProjectScanner.cpp
+    Scan/ProjectScanner.h
+    Scan/ScanReport.cpp
+    Scan/ScanReport.h
+    Scan/ScanResult.cpp
+    Scan/ScanResult.h
+    Scan/SourceCharacter.cpp
+    Scan/SourceCharacter.h
+    Scan/Token.cpp
+    Scan/Token.h
+)
+
+target_include_directories(ModHeaderToolCore PRIVATE
+    ../../../Source/Runtime/ExportMetadata/Public
+)
+target_include_directories(ModHeaderToolCore SYSTEM PRIVATE
+    ../../ThirdParty/nlohmann/include
+    ../../ThirdParty/clang/include
+)
+target_link_libraries(ModHeaderToolCore PUBLIC ModToolSupport
+    PRIVATE ModSourceToolCore ModToolContracts ModToolExecution ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_compile_definitions(ModHeaderToolCore PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+
+target_compile_features(ModHeaderToolCore PUBLIC cxx_std_20)
+set_target_properties(ModHeaderToolCore PROPERTIES
+    CXX_STANDARD 20
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS NO
+)
+
+if(MSVC)
+    target_compile_options(ModHeaderToolCore PRIVATE /W4 /permissive- /utf-8)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(ModHeaderToolCore PRIVATE -Wall -Wextra -Wpedantic)
+endif()

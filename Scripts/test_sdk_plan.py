@@ -276,6 +276,17 @@ module = "UnrealEditor-DevelopmentEditor.bin"
     descriptor = package / "ModDevelopmentSDKEditor.uplugin"
     first = build(package)
     require(first.returncode == 0 and descriptor.is_file(), first.stderr)
+    unified = mdt.with_name(f"ModTool{mdt.suffix}")
+    if unified.is_file():
+        tool_dir = package / "Binaries/ThirdParty/ModTool" / editor["platform"]
+        packaged = tool_dir / unified.name
+        require(
+            packaged.is_file()
+            and file_sha(packaged) == file_sha(unified)
+            and (tool_dir / "Licenses/Taskflow.LICENSE").is_file()
+            and not (package / "Binaries/ThirdParty/ModSDKTool").exists(),
+            "The authoring package must carry one unified tool and its Taskflow license.",
+        )
     previous = package / "previous.txt"
     previous.write_text("previous artifact", encoding="utf-8")
 

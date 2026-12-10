@@ -42,15 +42,15 @@ Blueprint exports are collected from the project and its enabled project or exte
 ### Integrate World readiness and shutdown
 
 1. On the Game Thread, use `UModAPIHostSubsystem::RegisterWorldProvider` to register each live World API provider. Retain the registration for its required lifetime.
-2. Define content slots, Patch anchors and permissions on the World extension subsystem. Call `UModExtensionSubsystem::Prepare` with the game's World policy before opening gameplay. Check success and `IsReady` before admitting players. Use `SetFailureHandler` for a terminal World failure. Package admission and World readiness have separate results.
+2. Define the content slots and Patch anchors the game exposes. Call `UModExtensionSubsystem::Prepare` with the game's World policy before opening gameplay. Check success and `IsReady` before admitting players. Use `SetFailureHandler` for a terminal World failure. Package admission and World readiness have separate results.
 3. For multiplayer, wire the handshake into connection admission. Check release and contract identities on login and require the client's ready-plan acknowledgment before Join. For saves, check the release and required Mods before applying World effects, and supply migrations for Mod data and persistent references.
 4. During shutdown, call `Stop` to stop admission and drain callbacks, and clear game-owned references. Reacquire bindings in a new World. To change the package selection, call `EndExtensionSession` after all Worlds have drained. Start a new process to replace a loaded native revision.
 
-For native C++20 authors, export the gameplay methods, Hook stages and Events on the source type. MDT groups those declarations into the corresponding SDK behavior class. For an actor named `AExampleCharacter`, the author includes `ExampleCharacter.h` and derives from `UExampleCharacter`. Game-side export names and signatures determine the behavior methods the author sees. `FString` value and const-reference inputs are passed as bounded UTF-8. Ordinary API grants apply to calls made from Hook and Event overrides.
+For native C++20 authors, export the gameplay methods, Hook stages and Events on the source type. MDT groups those declarations into the corresponding SDK behavior class. For an actor named `AExampleCharacter`, the author includes `ExampleCharacter.h` and derives from `UExampleCharacter`. Game-side export names and signatures determine the behavior methods the author sees. `FString` value and const-reference inputs are passed as bounded UTF-8. Calls from Hook and Event overrides use the same published API contract as other calls.
 
-To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepare`. Give each alias its exact exported World `TypeId` and a permission included in the intended Mod's grants. A weak `Object` enables lookup from both the Native SDK and the reflected behavior's typed Find node. A specific `FSoftClassPath` enables class loading, including an approved Blueprint class. Set `bCreate` to authorize plain UObject construction and `bRetain` to authorize strong leases. `bReadOnly` controls whether an alias permits mutation through exported APIs. The registered projection, current World and activation grant are checked on use.
+To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepare`. Give each alias its exact exported World `TypeId` and a permission ID for use with a custom grant policy. A weak `Object` enables lookup from both the Native SDK and the reflected behavior's typed Find node. A specific `FSoftClassPath` enables class loading, including an approved Blueprint class. Set `bCreate` to authorize plain UObject construction and `bRetain` to authorize strong leases. `bReadOnly` controls whether an alias permits mutation through exported APIs. Use is checked against the registered projection, current World and any configured grant restrictions.
 
-For an exported local-player provider, add a `NativePlayers` alias with its exact type, the selected local player and a grant. The SDK's `FGamePlayer` uses the existing player scope and provider registry. A player or controller change revokes the old context.
+For an exported local-player provider, add a `NativePlayers` alias with its exact type, the selected local player and a permission ID. The SDK's `FGamePlayer` uses the existing player scope and provider registry. A player or controller change revokes the old context.
 
 Native SDK lifecycle instances receive `OnModWorldReady` after the World plan and service bindings pass validation. `ReflectNativeMod` is a game-thread entry for inspecting the selected Mod's own objects through the V2 reflection buffer protocol. [Native API reference](API/README.md#native-sdk)
 
@@ -103,7 +103,9 @@ The loader selects the payload for the exact host platform and architecture. Gam
 
 For Windows PIE, enable **Allow Cooked Content in the Editor**. Start IoStore Editor runs with `-UsePaks -UseIoStore`. To load unversioned cooked assets, set `s.AllowUnversionedContentInEditor=1` in `[ConsoleVariables]` in `Config/DefaultEngine.ini`.
 
-Set the policy in the `[ModLoader]` section of `Config/DefaultGame.ini`.
+Once a package is admitted, it can use the host's published Hooks, Events and APIs, as well as the content slots, Patch anchors and services available in its World. The host checks the applicable signatures, stages and allowed operations. Games that need per-Mod restrictions can provide `FLoadPolicy::Grants` for an explicit load or `FWorldPolicy::Grants` at the first World preparation. An empty set for a named Mod restricts it to operations that require no grant.
+
+Use the `[ModLoader]` section of `Config/DefaultGame.ini` to customize package discovery, admission or network compatibility.
 
 | Intent | Setting |
 | --- | --- |
@@ -111,16 +113,16 @@ Set the policy in the `[ModLoader]` section of `Config/DefaultGame.ini`.
 | Choose a set and require specific Mods | `+EnabledMods=<ModId>` and `+RequiredMods=<ModId>`. Set `bEnableAllMods=False` with an empty enable list to select no Mods. |
 | Pin an exact archive | `+PinnedArchives=<ModId>=<archive SHA-256>`. |
 | Enforce an archive allowlist | Add one `+TrustedPackageSha256=<digest>` per approved archive using `sha256` from its build result. A populated list enables enforcement by default. `bEnforcePackageAllowlist=True` requires a match even for an empty list. `False` disables enforcement. |
-| Grant a gameplay capability | `+ExtensionGrants=<ModId>=<permission ID>`. |
-| Load native extensions | The SDK compiles against its C ABI headers and inspects each target library. Use the game's archive policy and gameplay grants for admission and extension access. Native libraries execute with the game's privileges. |
 | Admit compatible targets with different registries or approved equivalent archives | Set `NetworkBaseCompatibilitySha256` to the approved common digest on each compatible target. For approved equivalent Mod releases, use `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<compatibility SHA-256>`. |
+
+The SDK compiles native extensions against its C ABI headers and inspects each target library. Native libraries execute with the game's privileges.
 
 Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gameplay on the Game Thread and handle the completion result. A watched directory can discover new packages. Use a fresh process when testing a replacement revision.
 
 ## Check the end-to-end release
 
 1. Copy the SDK plugin into a dedicated Mod project's `Plugins/` directory. Open the project in the matching Editor and create an asset or map under `Content/`.
-2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Grant the capability in the game and observe whether the test receives the Event.
+2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Publish the Event in the game and confirm that the Mod receives it.
 3. Click **打包 Mod** in the editor toolbar. The SDK builds the complete target set locally, assigns a version and writes `Saved/PackagedMods/<project-name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify native calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 

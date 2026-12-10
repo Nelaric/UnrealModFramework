@@ -15,9 +15,7 @@ if not exist "%source%\ModRuntime.uplugin" (
     echo ModRuntime.uplugin is missing from this checkout. 1>&2
     exit /b 1
 )
-for %%T in (ModHeaderTool ModBuildTool ModSourceTool ModSDKTool) do (
-    if not exist "%tools%\%%T\%%T.exe" goto setup_required
-)
+if not exist "%tools%\ModTool\ModTool.exe" goto setup_required
 if not exist "%tools%\%receipt%" goto setup_required
 set /p "library=" < "%tools%\%receipt%"
 if not defined library goto setup_required
@@ -43,11 +41,9 @@ if errorlevel 8 exit /b 1
 copy /y "%root%\LICENSE" "%plugin%\LICENSE" >nul || exit /b 1
 copy /y "%root%\NOTICE.md" "%plugin%\NOTICE.md" >nul || exit /b 1
 
-for %%T in (ModHeaderTool ModBuildTool ModSourceTool ModSDKTool) do (
-    mkdir "%output_tools%\%%T" || exit /b 1
-    copy /y "%tools%\%%T\%%T.exe" "%output_tools%\%%T\%%T.exe" >nul || exit /b 1
-)
-robocopy "%tools%\ModSDKTool\Licenses" "%output_tools%\ModSDKTool\Licenses" /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+mkdir "%output_tools%\ModTool" || exit /b 1
+copy /y "%tools%\ModTool\ModTool.exe" "%output_tools%\ModTool\ModTool.exe" >nul || exit /b 1
+robocopy "%tools%\ModTool\Licenses" "%output_tools%\ModTool\Licenses" /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 exit /b 1
 robocopy "%clang_root%" "%plugin%\Tools\.tool\libclang\%clang_name%" /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 exit /b 1

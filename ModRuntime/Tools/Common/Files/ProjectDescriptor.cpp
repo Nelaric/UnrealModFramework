@@ -1,8 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ProjectDescriptor.h"
 
-#include "Common/Files/File.h"
-#include "Common/Files/Path.h"
+#include "Host/Files/File.h"
+#include "Host/Files/Path.h"
 #include "Common/Files/PathName.h"
 #include "Common/Files/WatchedFiles.h"
 

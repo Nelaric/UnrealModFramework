@@ -4,6 +4,7 @@
 
 #include "ModAPIBlueprint.h"
 #include "ModAPIObject.h"
+#include "Misc/Optional.h"
 #include "UObject/SoftObjectPath.h"
 
 class ULocalPlayer;
@@ -197,6 +198,8 @@ private:
 
 	friend struct FNativeAccess;
 	friend class ::UModAPIHostSubsystem;
+	friend struct ::FModExtensionWorld;
+	TModResult<FCaller> CreateCallerWithPermissions(const FScope& Scope, TOptional<TSet<FName>> Permissions);
 	TModResult<FRegistration> RegisterLocalPlayerProvider(FName TypeId, const FScope& Scope);
 	TSharedPtr<FRegistryState> State;
 };

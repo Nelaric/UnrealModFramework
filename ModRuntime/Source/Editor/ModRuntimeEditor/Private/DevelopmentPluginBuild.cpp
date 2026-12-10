@@ -35,6 +35,13 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 #else
 	const FString Suffix;
 #endif
+	const FString Tool = Tools / (TEXT("build/ModTool/ModTool") + Suffix);
+	if (FPaths::FileExists(Tool))
+	{
+		OutBuild = {Tool,
+		            FString::Printf(TEXT("sdk build-author-sdk --engine \"%s\" --project \"%s\""), *Engine, *Project)};
+		return true;
+	}
 	const FString MDT = Tools / (TEXT("build/ModSDKTool/ModSDKTool") + Suffix);
 	const FString MBT = Tools / (TEXT("build/ModBuildTool/ModBuildTool") + Suffix);
 	const FString MHT = Tools / (TEXT("build/ModHeaderTool/ModHeaderTool") + Suffix);

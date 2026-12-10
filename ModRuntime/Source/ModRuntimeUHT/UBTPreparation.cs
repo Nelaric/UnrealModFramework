@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,9 +20,6 @@ namespace Mod.UHT;
 /// <summary>Prepares native generation inputs before UBT creates the regular compile actions.</summary>
 internal static class UBTPreparation
 {
-	private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
-		? StringComparer.OrdinalIgnoreCase
-		: StringComparer.Ordinal;
 	private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
 	internal sealed record ExportModule(string Name, string Rules, bool CppExports);
@@ -56,7 +52,7 @@ internal static class UBTPreparation
 		var owners = modules.ToDictionary(
 			module => Path.GetDirectoryName(Path.GetFullPath(module.Rules))!,
 			module => module.Name,
-			PathComparer
+			ToolPlatform.PathComparer
 		);
 		string database = Path.Combine(variantDirectory, "UBT", "compile_commands.json");
 		using JsonDocument descriptor = JsonDocument.Parse(
@@ -75,6 +71,8 @@ internal static class UBTPreparation
 			var arguments = TargetArguments("-Mode=GenerateClangDatabase", variant, toolchain);
 			// This scan produces the bindings that the outer target will compile against.
 			arguments.Add("-UmfDeferLinkedBindings");
+			arguments.Add("-NoPCH");
+			arguments.Add("-NoSharedPCH");
 			if (Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT") != null)
 			{
 				arguments.Add("-NoExecCodeGenActions");
@@ -273,15 +271,6 @@ internal static class UBTPreparation
 			.ToArray();
 	}
 
-	internal static string HostArchitecture =>
-		RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
-
-	internal static string HostPlatform =>
-		OperatingSystem.IsWindows() ? "Win64"
-		: OperatingSystem.IsMacOS() ? "Mac"
-		: HostArchitecture == "arm64" ? "LinuxArm64"
-		: "Linux";
-
 	private static void Run(
 		ILogger logger,
 		string engine,
@@ -326,7 +315,7 @@ internal static class UBTPreparation
 				return;
 			}
 			string ubt = Path.Combine(engine, "Binaries", "DotNET", "UnrealBuildTool", "UnrealBuildTool.dll");
-			string launcher = Path.ChangeExtension(ubt, OperatingSystem.IsWindows() ? ".exe" : null);
+			string launcher = ToolPlatform.Launcher(ubt);
 			if (
 				Environment.ProcessPath is string process
 				&& Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
@@ -374,7 +363,7 @@ internal static class UBTPreparation
 	{
 		using JsonDocument database = JsonDocument.Parse(File.ReadAllText(raw));
 		var entries = new List<object>();
-		var captured = new HashSet<string>(PathComparer);
+		var captured = new HashSet<string>(ToolPlatform.PathComparer);
 		foreach (JsonElement entry in database.RootElement.EnumerateArray())
 		{
 			string directory = entry.GetProperty("directory").GetString()!;
@@ -489,12 +478,8 @@ internal static class UBTPreparation
 
 	internal static string? FindHostLibClang(string pluginRoot, IUhtExportFactory factory)
 	{
-		string system =
-			OperatingSystem.IsWindows() ? "Windows"
-			: OperatingSystem.IsMacOS() ? "Darwin"
-			: "Linux";
 		string build = Path.Combine(pluginRoot, "Tools", "build");
-		string receipt = Path.Combine(build, $"libclang-{system}-{HostArchitecture}.path");
+		string receipt = Path.Combine(build, $"libclang-{ToolPlatform.ReceiptPlatform}-{ToolPlatform.ArchitectureName}.path");
 		if (File.Exists(receipt))
 		{
 			factory.AddExternalDependency(receipt);
@@ -504,31 +489,7 @@ internal static class UBTPreparation
 				return library;
 			}
 		}
-		if (OperatingSystem.IsWindows())
-		{
-			string library = Path.Combine(
-				Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-				"LLVM",
-				"bin",
-				"libclang.dll"
-			);
-			return File.Exists(library) ? library : null;
-		}
-		var libraries = OperatingSystem.IsMacOS()
-			? new[]
-			{
-				"/opt/homebrew/opt/llvm/lib/libclang.dylib",
-				"/usr/local/opt/llvm/lib/libclang.dylib",
-				"/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib",
-			}
-			: Directory
-				.EnumerateDirectories("/usr/lib", "llvm-*")
-				.OrderByDescending(path => int.TryParse(Path.GetFileName(path)[5..], out int major) ? major : 0)
-				.SelectMany(path =>
-					new[] { Path.Combine(path, "lib/libclang.so.1"), Path.Combine(path, "lib/libclang.so") }
-				)
-				.ToArray();
-		return libraries.FirstOrDefault(File.Exists);
+		return ToolPlatform.LibClangCandidates().FirstOrDefault(File.Exists);
 	}
 
 	private static string FindClangResources(string llvmRoot)

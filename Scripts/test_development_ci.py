@@ -18,6 +18,23 @@ import editor_test_inputs as fixtures
 import testsuite_handoff as handoff
 
 
+class NativeToolLayoutTests(unittest.TestCase):
+    def test_test_driver_selects_the_installed_native_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            build = target.TestSuiteBuild(source, source / "SDK", source / "Work", "Win64", "x64", "Game", {})
+            tools = build.plugin / "Tools/build"
+            legacy = tools / "ModBuildTool" / f"ModBuildTool{target.EXE}"
+            legacy.parent.mkdir(parents=True)
+            legacy.touch()
+            self.assertEqual(build.mbt_command("inspect-binary"), [legacy, "inspect-binary"])
+
+            unified = tools / "ModTool" / f"ModTool{target.EXE}"
+            unified.parent.mkdir()
+            unified.touch()
+            self.assertEqual(build.mbt_command("inspect-binary"), [unified, "build", "inspect-binary"])
+
+
 def pull_request_event(*, number=129, head_repository=ci.REPOSITORY, author="contributor", head="", base=""):
     return {
         "number": number,

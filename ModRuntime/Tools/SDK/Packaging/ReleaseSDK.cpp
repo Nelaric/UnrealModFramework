@@ -1,0 +1,197 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+#include "ReleaseSDK.h"
+
+#include "Host/Files/BuildLock.h"
+#include "Host/Files/File.h"
+#include "Host/Files/Path.h"
+#include "Common/Hash/Hash.h"
+#include "SDK/Packaging/StageFiles.h"
+#include "SDK/Packaging/Workspace.h"
+#include "SDK/Bundle/SDKBundle.h"
+#include "SDK/Manifest/JsonDocument.h"
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+
+namespace Mod::SDKTool
+{
+using namespace Mod::BuildTool;
+namespace
+{
+bool HasAssetRegistryHeader(const fs::path& Registry)
+{
+	// FAssetRegistryVersion::GUID is written before the version by UE.
+	constexpr std::array<unsigned char, 16> VersionGuid{0xE7, 0x9E, 0x7F, 0x71, 0x3A, 0x49, 0xB0, 0xE9,
+	                                                    0x32, 0x91, 0xB3, 0x88, 0x07, 0x81, 0x38, 0x1B};
+	std::array<unsigned char, VersionGuid.size()> Header{};
+	std::ifstream Stream(Path::FileSystemPath(Registry), std::ios::binary);
+	Stream.read(reinterpret_cast<char*>(Header.data()), static_cast<std::streamsize>(Header.size()));
+	return Stream && Header == VersionGuid;
+}
+
+std::string ReadBackend(const fs::path& StagedProject)
+{
+	bool bPak = false;
+	bool bStore = false;
+	for (const auto& Entry : fs::directory_iterator(Path::FileSystemPath(StagedProject / "Content/Paks")))
+	{
+		if (!Entry.is_regular_file())
+		{
+			continue;
+		}
+		if (Entry.path().extension() == ".utoc")
+		{
+			auto Data = Entry.path();
+			Data.replace_extension(".ucas");
+			if (!fs::is_regular_file(Data) || !fs::file_size(Entry.path()) || !fs::file_size(Data))
+			{
+				throw std::runtime_error("The stage contains an incomplete IoStore container.");
+			}
+			bStore = true;
+		}
+		bPak |= Entry.path().extension() == ".pak" && fs::file_size(Entry.path()) > 0;
+	}
+	if (!bStore && !bPak)
+	{
+		throw std::runtime_error("No cooked Pak or IoStore containers were found in the staged game.");
+	}
+	return bStore ? "IoStore" : "Pak";
+}
+} // namespace
+
+Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const fs::path& RegistryFile,
+                         const fs::path& StagedProject, const fs::path& Support, const fs::path& Output)
+{
+	const auto Manifest = JsonDocument::ReadJson(Bundle / "Manifest.json");
+	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
+	const auto Link = JsonDocument::ReadJson(LinkFile);
+	JsonDocument::RequireFormat(Link, "UMF.UbtHostLinkReceipt", {1});
+	const auto& Receipt = Link.at("ueTargetReceipt");
+	const auto ReceiptPath = Path::PathFromUtf8(JsonDocument::Text(Receipt, "path"));
+	const auto Target = JsonDocument::ReadJson(ReceiptPath);
+	const auto TargetPlatform = JsonDocument::Text(Target, "Platform");
+	const auto TargetArchitecture = JsonDocument::Text(Target, "Architecture");
+	const auto Configuration = JsonDocument::Text(Target, "Configuration");
+	const auto& Owners = Link.at("binaries");
+	if (Target.at("TargetType") != "Game" || Owners.empty() || Link.at("platform") != Target.at("Platform") ||
+	    Link.at("architecture") != Target.at("Architecture") || Link.at("configuration") != Configuration ||
+	    Link.at("target") != Target.at("TargetName") || (Configuration != "Development" && Configuration != "Shipping"))
+	{
+		throw std::runtime_error(
+		    "A verified Development or Shipping Game link receipt is required to publish a release.");
+	}
+	const auto SDKPlugin = JsonDocument::Text(Manifest, "pluginName");
+	const auto Plugins = Target.value("BuildPlugins", Json::array());
+	if (!Plugins.is_array() || std::find(Plugins.begin(), Plugins.end(), SDKPlugin) == Plugins.end())
+	{
+		throw std::runtime_error("The verified Game target must include the SDK Runtime plugin " + SDKPlugin + ".");
+	}
+	const auto Project = Path::ResolvePath(ReceiptPath.parent_path(), JsonDocument::Text(Target, "Project"));
+	const auto Stage = fs::canonical(Path::FileSystemPath(StagedProject));
+	if (Stage.filename() != Project.stem())
+	{
+		throw std::runtime_error("The stage must point to the staged game project directory.");
+	}
+	fs::path Executable;
+	for (const auto& Owner : Owners)
+	{
+		const auto Image = Path::PathFromUtf8(JsonDocument::Text(Owner, "path"));
+		const auto Relative = Image.lexically_relative(Project.parent_path());
+		auto StagedImage = Path::ResolveGeneratedPath(Stage, Path::PathToUtf8(Relative));
+		if (Owner.at("kind") == "Executable")
+		{
+			// Modern Mac stages put game content under Contents/UE and the process under Contents/MacOS.
+			if (TargetPlatform == "Mac" && Stage.parent_path().filename() == "UE" &&
+			    Stage.parent_path().parent_path().filename() == "Contents")
+			{
+				StagedImage = Stage.parent_path().parent_path() / "MacOS" / Image.filename();
+			}
+			if (!Executable.empty() && Executable != StagedImage)
+			{
+				throw std::runtime_error("More than one Game executable in the link receipt.");
+			}
+			Executable = StagedImage;
+		}
+		if (!fs::is_regular_file(Path::FileSystemPath(StagedImage)))
+		{
+			throw std::runtime_error("Missing staged Game image: " + Path::PathToUtf8(Relative));
+		}
+	}
+	const auto Registry = fs::canonical(Path::FileSystemPath(RegistryFile));
+	const auto CookPlatform = Path::PathToUtf8(Registry.parent_path().filename());
+	const auto ExpectedCookPlatform = TargetPlatform == "Win64" ? "Windows" : TargetPlatform;
+	const auto Release = Path::PathToUtf8(Registry.parent_path().parent_path().filename());
+	if (Registry.filename() != "AssetRegistry.bin" || !HasAssetRegistryHeader(Registry) ||
+	    CookPlatform != ExpectedCookPlatform || Release.empty() || Release.size() > 128 ||
+	    Release.find("..") != Release.npos ||
+	    Release.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") != 0 ||
+	    Release.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") !=
+	        std::string::npos)
+	{
+		throw std::runtime_error(
+		    "Supply the real Releases/<version>/<cook platform>/AssetRegistry.bin from the Game cook.");
+	}
+	const auto Contract = SDKBundle::ContractFile(Bundle);
+	if (Executable.empty())
+	{
+		throw std::runtime_error("The Game release requires a verified monolithic executable.");
+	}
+	const auto Inputs = JsonDocument::ReadJson(Support);
+	const auto& Version = Target.at("Version");
+	const auto Branch = Version.at("BranchName").get<std::string>();
+	const auto EngineVersion = Version.at("MajorVersion").dump() + "." + Version.at("MinorVersion").dump() + "." +
+	                           Version.at("PatchVersion").dump() + "-" + Version.at("Changelist").dump() +
+	                           (Branch.empty() ? "" : "+" + Branch);
+	Json ReleaseInfo = {{"format", "UMF.GameRelease"},
+	                    {"schemaVersion", 2},
+	                    {"engineVersion", EngineVersion},
+	                    {"macTeamId", Inputs.value("macTeamId", std::string())},
+	                    {"baseReleaseVersion", Release},
+	                    {"backend", ReadBackend(Stage)},
+	                    {"targetPlatform", TargetPlatform},
+	                    {"targetArchitecture", TargetArchitecture},
+	                    {"cookPlatform", CookPlatform},
+	                    {"cookConfiguration", Configuration},
+	                    {"sdkVersion", Manifest.at("sdkVersion")}};
+	if (Inputs.contains("compatibility"))
+	{
+		ReleaseInfo["compatibility"] = Inputs.at("compatibility");
+	}
+	const auto ReleaseRoot = TargetPlatform == "Mac" && Executable.parent_path().filename() == "MacOS"
+	                             ? Executable.parent_path().parent_path() / "Resources"
+	                             : Executable.parent_path();
+	const auto Sidecar = ReleaseRoot / "ModRuntimeRelease.json";
+	const auto Destination = fs::weakly_canonical(Path::FileSystemPath(Output));
+	if (Mod::BuildTool::Path::IsInside(Destination, Bundle) || Mod::BuildTool::Path::IsInside(Destination, Stage) ||
+	    Mod::BuildTool::Path::IsInside(Bundle, Destination) || Mod::BuildTool::Path::IsInside(Stage, Destination))
+	{
+		throw std::runtime_error("Use a separate output directory for the immutable release SDK.");
+	}
+	const BuildLock PublishLock(Destination);
+	const BuildLock StageLock(Sidecar);
+	if (fs::exists(Destination))
+	{
+		throw std::runtime_error("The published release SDK is immutable.");
+	}
+	const Workspace Incoming(Destination.parent_path());
+	const auto SDK = Incoming.Root / "SDK";
+	const auto PublishedRegistry = SDK / "Releases" / Release / CookPlatform / "AssetRegistry.bin";
+	StageFiles::CopyTree(Registry.parent_path(), PublishedRegistry.parent_path());
+	ReleaseInfo["baseRegistrySha256"] = Hash::HashFile(PublishedRegistry);
+	const auto Bytes = ReleaseInfo.dump(2) + '\n';
+	if (fs::exists(Sidecar) && File::ReadFile(Sidecar) != Bytes)
+	{
+		throw std::runtime_error("Use a fresh game stage for a different release.");
+	}
+	StageFiles::CopyTree(Bundle / "Native", SDK / "Native");
+	StageFiles::CopyFile(Contract, SDK / "SDKContract.json");
+	File::WriteFileAtomically(SDK / "GameRelease.json", Bytes);
+	File::WriteFileAtomically(Sidecar, Bytes);
+	fs::rename(Path::FileSystemPath(SDK), Path::FileSystemPath(Destination));
+	return {
+	    {"release", ReleaseInfo}, {"stageMetadata", Path::PathToUtf8(Sidecar)}, {"sdk", Path::PathToUtf8(Destination)}};
+}
+} // namespace Mod::SDKTool

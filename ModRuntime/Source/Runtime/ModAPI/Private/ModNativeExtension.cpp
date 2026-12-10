@@ -755,8 +755,7 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, ui
 			{
 				return UMF_ExtensionUnavailable;
 			}
-			auto Caller =
-			    State->APIRegistry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Instance->GetModId()));
+			auto Caller = State->CreateAPICaller(Instance->GetModId());
 			if (!Caller.IsSuccess())
 			{
 				return Status(Caller.GetError());
@@ -1072,8 +1071,7 @@ uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName
 			return UMF_ExtensionConflict;
 		}
 		const FString Signature = *FoundSignature;
-		auto Provider = State->APIHostOwner->OpenLocalPlayer(Player, Type, *Signature,
-		                                                     State->Policy.Grants.FindRef(Instance->GetModId()));
+		auto Provider = State->OpenLocalPlayer(Player, Type, *Signature, Instance->GetModId());
 		if (!Provider.IsSuccess())
 		{
 			return Status(Provider.GetError());
@@ -1133,8 +1131,7 @@ uint32 FNativeExtension::ResolveObjectAlias(uint32 Operation, FName Alias, FName
 	const FObjectKey Key(Instance);
 	if (!State->Callers.Contains(Key))
 	{
-		auto Added =
-		    State->APIRegistry->CreateCaller(State->APIScope, State->Policy.Grants.FindRef(Instance->GetModId()));
+		auto Added = State->CreateAPICaller(Instance->GetModId());
 		if (!Added.IsSuccess())
 		{
 			return Status(Added.GetError());
