@@ -200,3 +200,17 @@ runs:
       if: ${{ always() && inputs.phase != 'prepare' }}
       shell: bash
       run: python Scripts/CI/development.py report-tests
+    - name: Generate Header AST Report
+      id: header-doc-report
+      if: ${{ !cancelled() && inputs.phase != 'prepare' && steps.build.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      run: python Scripts/CI/build_target.py header-doc-report
+    - name: Publish Header AST Report
+      if: ${{ !cancelled() && steps.header-doc-report.outcome == 'success' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: header-docs-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
+        path: ${{ steps.header-doc-report.outputs.path }}
+        if-no-files-found: warn
