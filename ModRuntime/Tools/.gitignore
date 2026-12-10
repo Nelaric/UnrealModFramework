@@ -2,6 +2,4 @@
 
 build/
 /.tool/
-!/ModBuildTool/src/Build/
-!/ModSDKTool/src/Build/
 CMakeUserPresets.json
