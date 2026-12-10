@@ -17,9 +17,6 @@ from CI.development import sha256 as file_sha
 
 
 def fixture(mbt, root):
-    tools = Path(__file__).resolve().parents[1] / "ModRuntime/Tools"
-    sdk_schema = read_json(tools / "ModSDKTool/Protocol/sdk-contract.schema.json")
-    abi_schema = read_json(tools / "ModHeaderTool/Protocol/client-abi.schema.json")
     host = {"Windows": "Win64", "Linux": "Linux", "Darwin": "Mac"}[platform.system()]
     arch = "arm64" if platform.machine().lower() in {"aarch64", "arm64"} else "x64"
     target = {"target": "ExampleEditor", "platform": host, "architecture": arch, "configuration": "Development"}
@@ -39,7 +36,7 @@ def fixture(mbt, root):
         | native
         | {
             "format": "UMF.SdkContract",
-            "schemaVersion": sdk_schema["properties"]["schemaVersion"]["const"],
+            "schemaVersion": 4,
             "unresolvedTypeCount": 0,
             "adapterABI": "ContextHandlesV1",
             "connectionDescriptor": connection,
@@ -71,7 +68,7 @@ def fixture(mbt, root):
         | native
         | {
             "format": "UMF.ClientABI",
-            "schemaVersion": abi_schema["properties"]["schemaVersion"]["const"],
+            "schemaVersion": 4,
             "adapterABI": "ContextHandlesV1",
             "abiVersion": 1,
             "clientOwnerModule": "ExampleModClient",
