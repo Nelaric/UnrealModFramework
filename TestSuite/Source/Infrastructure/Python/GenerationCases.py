@@ -138,7 +138,7 @@ class GenerationInputs:
         if inputs != self.metadata_inputs:
             self.refresh_options()
             self.metadata_inputs = inputs
-        return run([self.host.context.tool("ModHeaderTool"), "generate", self.input], cwd=self.root)
+        return run(self.host.context.tool_command("ModHeaderTool", "generate", self.input), cwd=self.root)
 
     def contract(self):
         return read_json(self.output / "Contract/TestSuite.modcontract.json")
@@ -203,8 +203,8 @@ def required_symbols():
     require(expected and image["kind"] == "Executable", "Missing monolithic symbol requirements")
     expected.add(image["linkWitness"])
     expected.add(next(c["querySymbol"] for c in host.abi()["connections"] if c["ownerModule"] == "Common"))
-    args = [
-        host.context.tool("ModBuildTool"),
+    args = host.context.tool_command(
+        "ModBuildTool",
         "inspect-binary",
         "--file",
         image["path"],
@@ -214,7 +214,7 @@ def required_symbols():
         host.context.architecture,
         "--kind",
         "Executable",
-    ]
+    )
     from .TestContext import output_of
 
     inspection = json.loads(output_of(run(args), "Inspect linked candidate image"))

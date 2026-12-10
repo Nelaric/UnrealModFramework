@@ -41,7 +41,7 @@ internal static class NativeBuildAnalysis
 		&& string.Equals(
 			Path.GetFullPath(driver),
 			project,
-			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+			ToolPlatform.PathComparison
 		);
 
 	internal static void BuildMetadataEditor(string project, string target, ILogger logger, bool stock)
@@ -51,7 +51,7 @@ internal static class NativeBuildAnalysis
 			var arguments = new List<string>
 			{
 				target,
-				UBTPreparation.HostPlatform,
+				ToolPlatform.HostPlatform,
 				"Development",
 				$"-Project={project}",
 				"-NoUBTMakefiles",
@@ -80,7 +80,7 @@ internal static class NativeBuildAnalysis
 			arguments.AddRange(new[] { "-2022", "-NoUBA", "-NoUBALocal", "-NoDumpSyms" }.Where(invocation.HasOption));
 			using var inputs = new InstalledBuildInputs(
 				project,
-				UBTPreparation.HostPlatform,
+				ToolPlatform.HostPlatform,
 				target,
 				"Editor",
 				"Development"

@@ -95,6 +95,107 @@ def verify_source_watch(root, mht, mbt):
     assert stamp.is_file()
 
 
+def verify_in_process_hooks(root, args):
+    tool = args.mht.with_name(f"ModTool{args.mht.suffix}")
+    if not tool.is_file():
+        return
+
+    for group, alias in (("header", args.mht), ("source", args.mst), ("build", args.mbt)):
+        assert digest(tool.read_bytes()) == digest(alias.read_bytes()), group
+        query = "--help" if group == "header" else "--version"
+        assert (
+            run([tool, group, query], capture_output=True).stdout == run([alias, query], capture_output=True).stdout
+        ), group
+
+    module = root / "Source/Game"
+    module.mkdir(parents=True)
+    (root / "Config").mkdir()
+    (module / "Game.Build.cs").touch()
+    project = write_json(root / "Game.uproject", {})
+    options = write_hook_options(root, project)
+    units, reflection, commands = [], [], []
+    flags = [
+        "--target=x86_64-unknown-linux-gnu",
+        "-I" + EXPORT_HEADERS.as_posix(),
+        "-std=c++20",
+        "-ffreestanding",
+        "-DUE_TARGET_NAME=Game",
+        '-DUE_MODULE_NAME="Game"',
+        "-DUE_BUILD_DEVELOPMENT=1",
+        "-DUBT_COMPILED_PLATFORM=Linux",
+    ]
+    for name in ("Alpha", "Beta"):
+        header = module / f"{name}.h"
+        source = module / f"{name}.cpp"
+        header.write_text(
+            '#pragma once\n#include "ModExportMacros.h"\n'
+            f"class A{name} {{ public: MOD_EXPORT_HOOK() float Change(float Delta); }};\n",
+            encoding="utf-8",
+        )
+        source.write_text(
+            f'#include "{name}.h"\nfloat A{name}::Change(float Delta) {{ return Delta; }}\n',
+            encoding="utf-8",
+        )
+        units.append(str(source))
+        reflection.append(
+            {
+                "cpp": f"A{name}",
+                "module": "Game",
+                "path": f"/Script/Game.{name}",
+                "file": str(header),
+                "legacyId": f"game.{name.lower()}",
+            }
+        )
+        commands.append(
+            {"directory": str(root), "file": str(source), "arguments": [str(args.clang), *flags, "-c", str(source)]}
+        )
+    database = write_json(root / "compile_commands.json", commands)
+    build_input = write_json(
+        root / "BuildInput.json",
+        {
+            "schemaVersion": 1,
+            "objectReturnPolicy": "ErrorIfNull",
+            "project": project,
+            "target": "Game",
+            "platform": "Linux",
+            "configuration": "Development",
+            "architecture": "x64",
+            "compilationDatabase": database,
+            "analysisArguments": ["-resource-dir=" + str(args.resource_dir)],
+            "modules": [{"name": "Game", "sourceDirectory": str(module), "translationUnits": units}],
+            "reflection": reflection,
+        },
+    )
+    output = root / "Intermediate/ModTools/ModHeaderTool/Generated/Game/Linux/Development/x64"
+    document = {
+        "format": "UMF.ModHeaderGenerationRequest",
+        "schemaVersion": 1,
+        "hostCompiler": "UBT",
+        "buildInput": build_input,
+        "outputDirectory": str(output),
+        "libclang": str(args.libclang),
+        "metadataOptions": options,
+        "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModLoader/Public"),
+    }
+    request = write_json(root / "Generation.json", document)
+    generate = [tool, "header", "generate", request]
+    run(generate, capture_output=True)
+    manifest = output / "Game.generated-artifacts.json"
+    source_map = output / "Diagnostics/HookSources.json"
+    before = manifest.read_bytes()
+    modified = manifest.stat().st_mtime_ns
+    rewritten = source_map.read_bytes()
+    assert [Path(entry["source"]).name for entry in json.loads(rewritten)["units"]] == ["Alpha.cpp", "Beta.cpp"]
+    run(generate, capture_output=True)
+    assert manifest.read_bytes() == before and manifest.stat().st_mtime_ns == modified
+
+    write_json(Path(request), document | {"sourceTool": str(args.mst)})
+    run(generate, capture_output=True)
+    after = json.loads(manifest.read_bytes())
+    assert all(after[key] == json.loads(before)[key] for key in ("contractHash", "projectionHash", "nativeABIHash"))
+    assert source_map.read_bytes() == rewritten
+
+
 def prepare_fake_ubt(root):
     engine = root / "Fake Engine"
     (engine / "Source").mkdir(parents=True)
@@ -158,6 +259,57 @@ else:
         encoding="utf-8",
     )
     return engine
+
+
+def verify_isolated_plugin_mount(root, args):
+    tool = args.mbt.with_name(f"ModTool{args.mbt.suffix}")
+    if not tool.is_file():
+        return
+
+    project = root / "Game"
+    plugin = root / "LinkedPlugin"
+    (project / "Plugins").mkdir(parents=True)
+    (plugin / "Source").mkdir(parents=True)
+    (plugin / "Tools/.tool").mkdir(parents=True)
+    descriptor = write_json(project / "Game.uproject", {"FileVersion": 3})
+    write_json(plugin / "Probe.uplugin", {"FileVersion": 3})
+    (plugin / "Source/Probe.Build.cs").write_text("snapshot probe", encoding="utf-8")
+    (plugin / "Tools/.tool/skip").touch()
+    mount = project / "Plugins/LinkedPlugin"
+    if os.name == "nt":
+        run(["cmd.exe", "/d", "/c", "mklink", "/J", mount, plugin], capture_output=True)
+    else:
+        mount.symlink_to(plugin, target_is_directory=True)
+    engine = prepare_fake_ubt(root)
+    (engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll").write_text(
+        """import stat
+import sys
+from pathlib import Path
+
+assert "-Mode=QueryTargets" in sys.argv
+project = Path(next(arg.removeprefix("-Project=") for arg in sys.argv if arg.startswith("-Project=")))
+plugin = project.parent / "Plugins/LinkedPlugin"
+assert (plugin / "Probe.uplugin").is_file()
+assert (plugin / "Source/Probe.Build.cs").read_bytes() == b"snapshot probe"
+assert not (plugin / "Tools/.tool").exists()
+assert not plugin.is_symlink()
+assert not getattr(plugin.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+print("isolated plugin snapshot verified", file=sys.stderr)
+raise SystemExit(31)
+""",
+        encoding="utf-8",
+    )
+    scratch = root / "Scratch"
+    scratch.mkdir()
+    result = subprocess.run(
+        [tool, "sdk", "build-development", "--project", descriptor, "--engine", engine],
+        text=True,
+        capture_output=True,
+        timeout=60,
+        env=os.environ | dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch)),
+    )
+    assert result.returncode != 0 and "isolated plugin snapshot verified" in result.stderr, result.stderr
+    assert (mount / "Tools/.tool/skip").is_file()
 
 
 def verify_empty_host_finalization(root, mbt):
@@ -1017,6 +1169,8 @@ if __name__ == "__main__":
             return function(*arguments)
 
         cases = [
+            ("In-process Hooks across translation units", verify_in_process_hooks, root / "unified-hooks", args),
+            ("Linked plugin in the isolated project", verify_isolated_plugin_mount, root / "isolated-plugin", args),
             ("Source watch", verify_source_watch, root / "source-watch", args.mht, args.mbt),
             ("Empty host finalization", verify_empty_host_finalization, root / "empty", args.mbt),
             ("Direct host finalization", verify_direct_host_finalization, root / "host", args),
