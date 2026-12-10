@@ -221,6 +221,7 @@ def resolve_candidate():
 
 def verify_checkout(source, candidate):
     """Verify the selected commit and the base/head order of a PR test merge."""
+
     def git(*args):
         return subprocess.check_output(["git", "-C", str(source), *args], text=True).strip()
 
