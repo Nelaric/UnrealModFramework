@@ -191,13 +191,17 @@ void RegisterOverride(FWorld& World, const T& Object)
 	Check(World.Binding.Host->Register(World.Binding.Session, &Registration.Registration, &Token));
 }
 
-/// An owned native Event subscription.
+/** @brief Owns one native Event subscription token.
+ * @pre Reset, move assignment and destruction run on the Game Thread.
+ * @details Moving transfers the token. Unsubscription uses the host's
+ * retirement policy for any dispatch already in progress.
+ */
 class FDelegateHandle
 {
 public:
 	/// Represents a disconnected subscription.
 	FDelegateHandle() = default;
-	/// Releases this Event subscription on the Game Thread.
+	/// Requests unsubscription if this handle still owns a token.
 	~FDelegateHandle()
 	{
 		Reset();
@@ -237,6 +241,10 @@ private:
 	uint64 Token = 0;
 };
 
+/** @brief Subscribes a Mod-owned receiver to the generated Event channel.
+ * @pre Receiver belongs to the active, open World.
+ * @return A move-only handle that controls the subscription lifetime.
+ */
 template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& Receiver)
 {
 	static_assert(std::is_invocable_r_v<void, decltype(Method), T&>);

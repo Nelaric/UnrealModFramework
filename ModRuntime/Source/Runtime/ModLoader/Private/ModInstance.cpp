@@ -16,6 +16,8 @@ struct FExtensionIdentity
 	FString ModId;
 };
 
+// LIFETIME: This Game Thread map stores weak Worlds. ReleaseExtensions
+// removes the identity with its timers, latent actions and API bindings.
 TMap<FObjectKey, FExtensionIdentity> ExtensionIdentities;
 
 UModInstance::FAcquireModService ServiceResolver = nullptr;

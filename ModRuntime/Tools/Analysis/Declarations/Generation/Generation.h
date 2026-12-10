@@ -11,7 +11,11 @@ namespace fs = std::filesystem;
 class Generation
 {
 public:
-	/// Resolves active C++ APIs and publishes complete generated artifacts.
+	/** @brief Publishes generated artifacts for a single UBT target.
+	 * @param RequestFile UMF.ModHeaderGenerationRequest v1. Relative paths
+	 * are resolved from the directory containing this document.
+	 * @details The purpose selects Host output or an SDK contract projection.
+	 */
 	static void Generate(const fs::path& RequestFile);
 };
 } // namespace Mod::HeaderTool

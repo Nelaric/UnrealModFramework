@@ -12,7 +12,7 @@ struct SDKRequest;
 class SDKProject
 {
 public:
-	/// Loads project settings and resolves SDK inputs from existing UBT generations.
+	/// Resolves SDK settings and inputs from existing UBT generations.
 	static void Resolve(const std::filesystem::path& Directory, const nlohmann::json& Profiles, SDKRequest& Request);
 };
 } // namespace Mod::SDKTool

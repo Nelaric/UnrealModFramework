@@ -1,5 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExportMetadataSchema.h */
+/** @file ModExportMetadataSchema.h
+ * @brief Shared metadata schema used by the Editor and native tools.
+ */
 #pragma once
 
 #include <array>
@@ -13,7 +15,7 @@ namespace Schema
 {
 /// Version of the resolved UE metadata option snapshot.
 inline constexpr int SnapshotVersion = 5;
-/// Default location relative to the project root.
+/// Generated option snapshot path relative to the project root.
 inline constexpr const char* SnapshotPath = "Intermediate/ModTools/ModHeaderTool/MetadataOptions.json";
 /// Default declaration export version.
 inline constexpr const char* DefaultExportVersion = "1.0.0";
@@ -54,7 +56,7 @@ inline constexpr std::array<FHookOperationSpec, 5> HookOperations = {{
     {"ModifyResult", "Post"},
 }};
 
-/// Checks a Hook stage name against the shared contract.
+/// Matches a supported Hook stage name case-sensitively.
 inline constexpr bool IsHookStage(std::string_view Name)
 {
 	for (const std::string_view Stage : HookStages)
@@ -67,7 +69,10 @@ inline constexpr bool IsHookStage(std::string_view Name)
 	return false;
 }
 
-/// Finds a Hook operation in the shared contract.
+/** @brief Finds a published Hook operation by its exact name.
+ * @param Name Case-sensitive declaration token.
+ * @return A pointer into the static operation table, or nullptr.
+ */
 inline constexpr const FHookOperationSpec* FindHookOperation(std::string_view Name)
 {
 	for (const FHookOperationSpec& Operation : HookOperations)
@@ -112,11 +117,11 @@ struct FFieldSpec
 	const char* Name;
 	/// Required literal shape.
 	EFieldType Type;
-	/// Snapshot choice key, or null for free text.
+	/// Choice-set key, or null when no choice lookup applies.
 	const char* ChoiceKey;
 	/// Whether the field must be explicitly supplied.
 	bool bRequired;
-	/// Default scalar or single list entry, or null.
+	/// Default scalar or single list entry. Null means no default.
 	const char* Default = nullptr;
 };
 
@@ -156,7 +161,10 @@ inline constexpr std::array<FFieldSpec, 10> EventFields = {{
     {"HostEndpoint", EFieldType::MemberName, nullptr, false},
     {"HostCommitPayload", EFieldType::MemberName, nullptr, false},
 }};
-/// Returns the fields belonging to a declaration kind.
+/** @brief Gets the fields specific to a declaration macro.
+ * @param Macro Exact spelling of the export macro.
+ * @return A view into the static field table, empty for unknown macros.
+ */
 inline constexpr std::span<const FFieldSpec> FieldsFor(std::string_view Macro)
 {
 	if (Macro == "MOD_EXPORT_API")
@@ -174,7 +182,11 @@ inline constexpr std::span<const FFieldSpec> FieldsFor(std::string_view Macro)
 	return {};
 }
 
-/// Finds a field in the common and declaration-specific schemas.
+/** @brief Finds a field in the common and declaration-specific schemas.
+ * @param Macro Exact spelling of the export macro.
+ * @param Name Case-sensitive field name.
+ * @return A pointer into a static schema table, or nullptr.
+ */
 inline constexpr const FFieldSpec* FindField(std::string_view Macro, std::string_view Name)
 {
 	if (Macro == "MOD_EXPORT_API" || Macro == "MOD_EXPORT_EVENT")

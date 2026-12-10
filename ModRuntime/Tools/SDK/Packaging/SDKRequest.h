@@ -51,7 +51,7 @@ struct SDKRequest
 	fs::path AutomationTool;
 	/// Producer targets and immutable generation identities.
 	Json Targets = Json::array();
-	/// Generated standalone Client implementation compiled only in the shared UE module.
+	/// Standalone Client source compiled in the shared UE module only.
 	Json ClientSource;
 	/// Public include paths mapped to validated generated source files.
 	Json Headers = Json::array();

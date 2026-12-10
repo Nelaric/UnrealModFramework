@@ -18,11 +18,22 @@ public:
 	/// Associates the producer context with its generated artifacts.
 	HostBuild(fs::path ContextFile, fs::path ManifestFile);
 
-	/// Validates the current inputs without building.
+	/// Reports the archive's input fingerprint and whether it can be reused.
 	Json Plan() const;
-	/// Builds or reuses the archive for the expected input fingerprint.
+	/** @brief Builds or reuses the archive for one generation.
+	 * @param ExpectedInput Fingerprint returned by Plan, or empty for the
+	 * current inputs. A mismatch requires planning again.
+	 * @return A plan with status Built or UpToDate.
+	 * @details Holds the generation and archive locks. Rechecks inputs and
+	 * records compiler-discovered dependencies before publishing.
+	 */
 	Json Build(std::string_view ExpectedInput) const;
-	/// Verifies the current archive against a trusted successful link record.
+	/** @brief Verifies that a successful link used the current archive.
+	 * @pre LinkReceipt comes from the trusted producer of the owning image.
+	 * @return A UMF.ModHostLinkedArtifacts record with verified identities.
+	 * @details Requires agreement on target, owning image, generation,
+	 * archive receipt and retention of the registration anchor.
+	 */
 	Json Finalize(const fs::path& LinkReceipt) const;
 
 private:

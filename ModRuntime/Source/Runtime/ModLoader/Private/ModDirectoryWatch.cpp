@@ -182,6 +182,8 @@ FWatchedChanges FModDirectoryWatch::Tick(TFunctionRef<TMap<FString, FString>()> 
 			{
 				NextScanAt = FMath::Min(NextScanAt, Now + SettleInterval);
 			}
+			// INVARIANT: A change reported during a scan invalidates an
+			// archive prepared from its older snapshot.
 			Completed.Changes.Packages.RemoveAll([this](const FWatchedPackage& Item)
 			                                     { return WasChanged(PendingChanges, Item.Result.Path); });
 			return MoveTemp(Completed.Changes);
@@ -244,6 +246,8 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		    Algo::FindByPredicate(Previous, [&Archive](const FObservation& Entry)
 		                          { return Entry.Path.Equals(Archive, ESearchCase::CaseSensitive); });
 		FObservation& Current = Result.Observations.Add_GetRef({MoveTemp(Archive), Stat, PreparationAttempts});
+		// RATIONALE: Wait for two matching observations before reading an
+		// archive so a copy still in progress can settle.
 		if (!Old || !SameFileState(Old->Stat, Stat) || WasChanged(Changes, Current.Path))
 		{
 			Result.bNeedsAnotherScan = true;
@@ -266,6 +270,8 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 			PrepareArchive(Policy, Budget, Item.Result, Item.Prepared, &MountedIds);
 		}
 
+		// INVARIANT: Discard the preparation if the source changed while
+		// it was read. The next scan will observe the new version.
 		const FFileStatData After = Files.GetStatData(*Current.Path);
 		if (!SameFileState(Stat, After))
 		{

@@ -7,7 +7,13 @@
 
 namespace Mod::Native
 {
-/// Bounded reads of packed headers on the supported little-endian hosts.
+/** @brief A borrowed file window for native image validation.
+ * @details Offsets are relative to this window. Header reads interpret
+ * the bytes using the caller's native structure layout.
+ *
+ * @par Threading
+ * Serialize reads through the same file handle. Each read seeks it.
+ */
 class FImageFile
 {
 public:
@@ -18,17 +24,22 @@ public:
 	{
 	}
 
-	/// A bounded view of a native image inside a larger file.
+	/** @brief Bounds a view to a native image inside a larger file.
+	 * @param InFile Borrowed handle that must outlive the view.
+	 * @param Offset Image start in bytes from the beginning of the file.
+	 * @param Bytes Length of the image window in bytes.
+	 * @details An out-of-bounds window has zero length.
+	 */
 	FImageFile(IFileHandle& InFile, uint64 Offset, uint64 Bytes) : FImageFile(InFile)
 	{
 		Size = Contains(Offset, Bytes) ? Bytes : 0;
 		Base = Offset;
 	}
 
-	/** @brief Tests whether a byte range fits within the file.
-	 * @param Offset Start of the range.
+	/** @brief Tests whether a byte range fits within the image window.
+	 * @param Offset Start of the range relative to the window.
 	 * @param Bytes Number of bytes in the range.
-	 * @return Whether the range is readable.
+	 * @return Whether the range fits within the window.
 	 */
 	bool Contains(uint64 Offset, uint64 Bytes) const
 	{
@@ -36,7 +47,7 @@ public:
 	}
 
 	/** @brief Reads a bounded range from the file.
-	 * @param Offset File offset to read.
+	 * @param Offset Byte offset relative to the window.
 	 * @param Out Caller-owned buffer with space for Bytes.
 	 * @param Bytes Number of bytes to read.
 	 * @return Whether the complete range was read.
@@ -49,7 +60,7 @@ public:
 
 	/** @brief Reads a fixed-size header value from the file.
 	 * @tparam T Plain data type matching the header bytes.
-	 * @param Offset File offset of the header value.
+	 * @param Offset Byte offset of the header relative to the window.
 	 * @param Out Receives the value.
 	 * @return Whether the complete value was read.
 	 */

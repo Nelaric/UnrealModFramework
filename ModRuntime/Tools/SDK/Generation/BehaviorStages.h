@@ -64,7 +64,7 @@ inline std::map<std::string, std::string> EditorBehaviorAliases(const nlohmann::
 	return Aliases;
 }
 
-/// Public callback names and dispatcher stages shared by the two SDK projections.
+/// Maps public callback names to dispatcher stages for both SDK projections.
 inline std::vector<std::pair<std::string, std::string>> BehaviorStages(const nlohmann::json& Channel)
 {
 	const auto Member = JsonDocument::Text(Channel, "nativeMember");

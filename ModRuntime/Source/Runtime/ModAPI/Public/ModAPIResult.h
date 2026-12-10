@@ -6,7 +6,9 @@
 
 namespace Mod::API
 {
-/// Recoverable failures of generated synchronous API calls.
+/** @brief Recoverable status for synchronous calls and World dispatch.
+ * @note Blueprint-facing bridges expose these enum values as status codes.
+ */
 enum class EError : uint8
 {
 	/// The operation succeeded.
@@ -27,7 +29,7 @@ enum class EError : uint8
 	PermissionDenied,
 	/// A mutable operation was attempted through a read-only binding.
 	ReadOnly,
-	/// A registration or scope argument is invalid or already in use.
+	/// An input is invalid for the requested operation.
 	InvalidArgument,
 	/// The extension recursively entered the same operation.
 	ReentrantCall,
@@ -83,8 +85,9 @@ public:
 		return Error;
 	}
 
-	/** @brief Reads a successful value.
-	 * @return The owned value; success must have been checked.
+	/** @brief Borrows the value stored in this result.
+	 * @pre IsSuccess() returned true.
+	 * @return A reference valid until the result is replaced or destroyed.
 	 */
 	const T& GetValue() const
 	{
@@ -92,8 +95,9 @@ public:
 		return Value.GetValue();
 	}
 
-	/** @brief Accesses a successful value.
-	 * @return The owned value; success must have been checked.
+	/** @brief Borrows mutable storage for the successful value.
+	 * @pre IsSuccess() returned true.
+	 * @return A reference valid until the result is replaced or destroyed.
 	 */
 	T& GetValue()
 	{
