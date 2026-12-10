@@ -19,6 +19,10 @@ struct FActiveModInstance
 	TObjectPtr<UModInstance> Instance;
 };
 
+/** @brief Owns legacy Mod instances for one GameInstance.
+ * @details Packages with extension declarations use World preparation.
+ * PIE instances subscribe after their own map becomes ready.
+ */
 UCLASS(MinimalAPI)
 class UModLifecycleSubsystem final : public UGameInstanceSubsystem
 {
@@ -28,6 +32,11 @@ public:
 	bool ShouldCreateSubsystem(UObject* Outer) const override;
 	void Initialize(FSubsystemCollectionBase& Collection) override;
 	void Deinitialize() override;
+	/** @brief Looks up the package ID of an active legacy instance.
+	 * @param Instance The lifecycle instance owned by this subsystem.
+	 * @return A pointer valid until the active instance list changes, or
+	 * nullptr after deactivation or for an instance owned elsewhere.
+	 */
 	const FString* FindModId(const UModInstance& Instance) const;
 
 private:

@@ -43,7 +43,7 @@ struct FModPackageRequest
 	bool Validate(FText& OutError) const;
 };
 
-/// Cooks Mod content.
+/// Builds the native and cooked payloads for a complete Mod package.
 class FModPackageBuilder
 {
 public:

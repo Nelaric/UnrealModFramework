@@ -139,6 +139,8 @@ public:
 		{
 			throw std::runtime_error("Cannot inherit tool input and diagnostics.");
 		}
+		// SECURITY: Restrict inherited handles to the child streams. Captured
+		// stdout stays separate from the shared diagnostic stream.
 		const auto Stdout = Output.GetHandle(Diagnostics.Value);
 		const InheritedHandles Inherited(Input.Value, Stdout, Diagnostics.Value);
 		STARTUPINFOEXW Startup{};
@@ -151,6 +153,8 @@ public:
 		PROCESS_INFORMATION Info{};
 		auto Environment =
 		    Request.Environment ? EnvironmentBlock::MakeEnvironment(*Request.Environment) : std::vector<wchar_t>{};
+		// LIFETIME: The child starts only after its cancellation job owns
+		// it, so subprocesses inherit that job from the start.
 		DWORD Flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
 		if (Request.bHideWindow)
 		{

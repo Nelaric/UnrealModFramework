@@ -10,11 +10,15 @@ namespace Mod::BuildTool
 {
 namespace fs = std::filesystem;
 
-/// Holds an OS lock until destruction, including abnormal process exit.
+/** @brief Holds an exclusive writer lock for a filesystem output.
+ * @par Lifetime
+ * The OS releases the lock when the handle or process exits. On POSIX
+ * the lock sidecar can remain on disk after the owner has left.
+ */
 class BuildLock
 {
 public:
-	/// Fails immediately if another writer owns this output's lock.
+	/// Claims the default lock sidecar, failing immediately on contention.
 	explicit BuildLock(const fs::path& Output);
 	/// Uses a lock path with the given suffix.
 	BuildLock(const fs::path& Output, std::string_view Suffix);

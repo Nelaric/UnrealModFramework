@@ -1,5 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPIBlueprint.h */
+/** @file ModAPIBlueprint.h
+ * @brief Reflection metadata and checked invocation for Blueprint exports.
+ */
 #pragma once
 
 #include "ModAPIResult.h"
@@ -17,9 +19,9 @@ namespace Mod::API
 /// Parameter roles supported by synchronous Blueprint exports.
 enum class EBlueprintParameter : uint8
 {
-	/// A scalar passed by value into the Blueprint.
+	/// An input supplied by the generated caller.
 	Input,
-	/// A scalar output written through a Blueprint result pin.
+	/// A value written through a Blueprint result pin.
 	Output,
 	/// The Unreal function return property.
 	Return,
@@ -49,26 +51,52 @@ struct FBlueprintFunction
 	TConstArrayView<FBlueprintParameter> Parameters;
 };
 
-/// Validated function and argument properties for one Blueprint class.
+/** @brief A checked Blueprint function and its reflected parameters.
+ * @par Lifetime
+ * The binding expires when the function is replaced or the reflection
+ * generation is invalidated. Use these bindings on the Game Thread.
+ */
 class MODAPI_API FBlueprintCall
 {
 public:
 	/** @brief Describes a synchronous Blueprint function on the game thread.
 	 * @param Function The compiled Blueprint function.
-	 * @param bProjected Whether to describe supported reflected structs.
-	 * @return The ordered parameter descriptions or a signature error.
+	 * @param bProjected Whether to allow supported struct and object views.
+	 * @return Ordered parameters or a thread or signature error.
 	 */
 	static TModResult<TArray<FBlueprintParameter>> Describe(const UFunction& Function, bool bProjected = false);
 
 public:
+	/** @brief Matches a compiled function and override to the export shape.
+	 * @param DeclaringClass Class that owns the published function.
+	 * @param ActualClass Live target class or a subclass with an override.
+	 * @param Expected Published function name and ordered parameter shapes.
+	 * @param bProjected Whether to allow supported struct and object views.
+	 * @return A checked call or a thread, lifetime or signature error.
+	 */
 	static TModResult<TSharedPtr<const FBlueprintCall>>
 	Bind(UClass& DeclaringClass, UClass& ActualClass, const FBlueprintFunction& Expected, bool bProjected = false);
+	/// Invalidates cached reflected calls for the current generation.
 	static void Invalidate();
+	/// Whether the reflected function and its generation are still current.
 	bool IsCurrent() const;
+	/** @brief Borrows a parameter property from the checked function.
+	 * @param Index Index in the ordered generated parameter description.
+	 * @pre The call is current and Index is in range.
+	 * @return Property valid for the current reflection generation.
+	 */
 	const FProperty* GetParameter(int32 Index) const
 	{
 		return Properties[Index];
 	}
+	/** @brief Runs the checked function with temporary parameter storage.
+	 * @pre The caller validated Target and is on the Game Thread.
+	 * @param Target Authorized object compatible with the bound function.
+	 * @param Write Initializes inputs before ProcessEvent.
+	 * @param Read Copies results only if the reflection binding stays live.
+	 * @return None on success or BindingExpired. The function may have run
+	 * before an invalidation is detected while reading results.
+	 */
 	EError Process(UObject& Target, TFunctionRef<void(void*)> Write, TFunctionRef<void(const void*)> Read) const;
 
 private:

@@ -109,6 +109,8 @@ int32 UModBehavior::BindBehaviorEvent(FName Id, const TCHAR* Signature, FName So
 
 void UModBehavior::ReleaseBehavior()
 {
+	// LIFETIME: Retain access to the World for cleanup after invalidating
+	// future lookups through the behavior.
 	UWorld* World = GetWorld();
 	bReleased = true;
 	if (World)

@@ -725,6 +725,8 @@ void FModExtensionWorld::DispatchQueuedEvents()
 void FModExtensionWorld::FinishDispatch()
 {
 	check(Depth > 0);
+	// INVARIANT: The outermost frame owns publication and teardown.
+	// Active callbacks keep their channel snapshots until it returns.
 	if (--Depth != 0)
 	{
 		return;

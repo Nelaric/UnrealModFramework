@@ -74,6 +74,8 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 	FPaths::MakePlatformFilename(NativeScript);
 	FPaths::MakePlatformFilename(NativeProject);
 	FPaths::MakePlatformFilename(NativeEngine);
+	// SECURITY: cmd expands percent expressions inside quoted paths.
+	// Reject them before preparing an argument string for the shell.
 	if (NativeProject.Contains(TEXT("%")) || NativeEngine.Contains(TEXT("%")) || NativeScript.Contains(TEXT("%")))
 	{
 		OutError = LOCTEXT("CmdPath", "自动准备 Windows 工具时，构建路径不能包含百分号。");

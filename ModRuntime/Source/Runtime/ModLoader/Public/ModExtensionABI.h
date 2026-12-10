@@ -1,5 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExtensionABI.h */
+/** @file ModExtensionABI.h
+ * @brief C ABI for World-scoped native Mod registration and dispatch.
+ * @details Host and Mod exchange versioned records, bounded buffers and
+ * opaque handles. Use the definitions for the selected registration ABI.
+ *
+ * @warning Preserve published layouts and calling conventions. Each side
+ * owns its allocations and handles C++ exceptions internally.
+ */
 #ifndef UMF_MOD_EXTENSION_ABI_H
 #define UMF_MOD_EXTENSION_ABI_H
 
@@ -42,7 +49,7 @@ extern "C"
 		UMF_ExtensionScope = 6,
 		/// The host has not granted the requested capability.
 		UMF_ExtensionDenied = 7,
-		/// The projected object grants read access.
+		/// The requested write requires a writable object projection.
 		UMF_ExtensionReadOnly = 8,
 		/// The input or callback reply is invalid.
 		UMF_ExtensionInvalid = 9,
@@ -58,7 +65,7 @@ extern "C"
 		UMF_ExtensionCallbackFailed = 14
 	} UMF_ExtensionStatus;
 
-	/// Stage numbers and bit flags used by registration.
+	/// Stage IDs accepted by the registration table.
 	typedef enum UMF_ExtensionStage
 	{
 		/// Runs before the original operation.
@@ -101,7 +108,13 @@ extern "C"
 
 #pragma pack(push, 8)
 
-	/// A callback-local value and its authorized object context.
+	/** @brief Borrowed V1 frame for one invocation.
+	 * @details ValueSize counts bytes in the host-owned input buffer.
+	 * Next is zero when no continuation is offered.
+	 *
+	 * @par Lifetime
+	 * The frame, input value and continuation expire on callback return.
+	 */
 	typedef struct UMF_ExtensionCallV1
 	{
 		uint32_t StructSize;
@@ -111,7 +124,11 @@ extern "C"
 		const void* Value;
 	} UMF_ExtensionCallV1;
 
-	/// Host-owned output storage, zeroed before callback entry.
+	/** @brief Host-owned reply initialized to Continue for each call.
+	 * @details Write output bytes to Value for Write or Stop. Keep StructSize,
+	 * Value and ValueSize as supplied by the host. Use 0 or 1 for Committed
+	 * and leave Reserved zero.
+	 */
 	typedef struct UMF_ExtensionReplyV1
 	{
 		uint32_t StructSize;
@@ -122,11 +139,14 @@ extern "C"
 		void* Value;
 	} UMF_ExtensionReplyV1;
 
-	/// Executes one Game Thread callback.
+	/// Handles a borrowed V1 call on the Game Thread and returns its status.
 	typedef uint32_t(UMF_EXTENSION_CALL* UMF_ExtensionCallbackV1)(uint64_t User, const UMF_ExtensionCallV1* Call,
 	                                                              UMF_ExtensionReplyV1* Reply);
 
-	/// An SDK contract and subscription owned by this session.
+	/** @brief Registers a V1 handler against a published contract.
+	 * @details Supply the generated ID and signature for the requested stage.
+	 * Keep Callback and its User state valid while an invocation can run.
+	 */
 	typedef struct UMF_ExtensionRegistrationV1
 	{
 		uint32_t StructSize;
@@ -140,7 +160,11 @@ extern "C"
 		UMF_ExtensionCallbackV1 Callback;
 	} UMF_ExtensionRegistrationV1;
 
-	/// Host functions for a native extension session.
+	/** @brief Host functions exposed to a V1 World session.
+	 * @par Threading
+	 * Call on the Game Thread. For session-bound functions, pass the token
+	 * issued to the registration export.
+	 */
 	typedef struct UMF_ExtensionHostV1
 	{
 		uint32_t StructSize;
@@ -152,10 +176,13 @@ extern "C"
 		void*(UMF_EXTENSION_CALL* FindHostQuery)(const char* Module, const char* Symbol);
 	} UMF_ExtensionHostV1;
 
-	/// Called after all callback frames for this session have drained.
+	/** @brief Tears down the session after its callback frames drain.
+	 * @details Stop any work owned by the Mod before returning. The host may
+	 * release the library after teardown.
+	 */
 	typedef void(UMF_EXTENSION_CALL* UMF_ExtensionCloseV1)(uint64_t User);
 
-	/// Optional per-World teardown returned by the registration export.
+	/// V1 session teardown returned to the host. Close may be null.
 	typedef struct UMF_ExtensionSessionV1
 	{
 		uint32_t StructSize;
@@ -164,11 +191,21 @@ extern "C"
 		UMF_ExtensionCloseV1 Close;
 	} UMF_ExtensionSessionV1;
 
-	/// Registers the extension's World callbacks and returns its session teardown.
+	/** @brief Registers V1 callbacks for one World on the Game Thread.
+	 * @details Use the matching host table and set up Out in host-owned
+	 * storage. The session token remains scoped to this World session.
+	 */
 	typedef uint32_t(UMF_EXTENSION_CALL* UMF_ExtensionEntryV1)(const UMF_ExtensionHostV1* Host, uint64_t Session,
 	                                                           UMF_ExtensionSessionV1* Out);
 
-	/// A native SDK callback, with a separately authorized source view.
+	/** @brief Borrowed V2 frame for one native SDK callback.
+	 * @details ValueSize counts bytes. SourceObject is zero when the
+	 * invocation has no separately authorized source view. Next is zero
+	 * when no continuation is offered.
+	 *
+	 * @par Lifetime
+	 * Borrow the value, source view and continuation only for this call.
+	 */
 	typedef struct UMF_ExtensionCallV2
 	{
 		uint32_t StructSize;
@@ -184,7 +221,10 @@ extern "C"
 	typedef uint32_t(UMF_EXTENSION_CALL* UMF_ExtensionCallbackV2)(uint64_t User, const UMF_ExtensionCallV2* Call,
 	                                                              UMF_ExtensionReplyV1* Reply);
 
-	/// A native SDK subscription with optional explicit ordering constraints.
+	/** @brief Registers a V2 handler and its explicit ordering constraints.
+	 * @details Before and After describe constraints against published
+	 * handler keys. Their counts give the number of entries in each array.
+	 */
 	typedef struct UMF_ExtensionRegistrationV2
 	{
 		uint32_t StructSize;
@@ -307,7 +347,11 @@ extern "C"
 	                                                          const UMF_NativeReflectionRequestV2* Request,
 	                                                          UMF_NativeReflectionReplyV2* Reply);
 
-	/// The native SDK host interface for one World session.
+	/** @brief Host functions exposed to a V2 World session.
+	 * @par Threading
+	 * Call on the Game Thread. For session-bound functions, pass the token
+	 * issued to the registration export.
+	 */
 	typedef struct UMF_ExtensionHostV2
 	{
 		uint32_t StructSize;
@@ -325,7 +369,11 @@ extern "C"
 		                                         char* Buffer, uint32_t Capacity, uint32_t* OutSize);
 	} UMF_ExtensionHostV2;
 
-	/// Notifications and teardown owned by the native library.
+	/** @brief Optional notification, reflection and teardown entry points.
+	 * @par Lifetime
+	 * The Mod keeps User state alive through Close. The host calls Close
+	 * after dispatch has drained and before releasing the image.
+	 */
 	typedef struct UMF_ExtensionSessionV2
 	{
 		uint32_t StructSize;
@@ -336,7 +384,10 @@ extern "C"
 		UMF_NativeReflectV2 Reflect;
 	} UMF_ExtensionSessionV2;
 
-	/// Registers a native SDK World session against a compatible host table.
+	/** @brief Registers one V2 native SDK World session on the Game Thread.
+	 * @details Use the matching host table and return the V2 record in Out.
+	 * Keep the selected ABI version and exact record size in the reply.
+	 */
 	typedef uint32_t(UMF_EXTENSION_CALL* UMF_ExtensionEntryV2)(const UMF_ExtensionHostV2* Host, uint64_t Session,
 	                                                           UMF_ExtensionSessionV2* Out);
 

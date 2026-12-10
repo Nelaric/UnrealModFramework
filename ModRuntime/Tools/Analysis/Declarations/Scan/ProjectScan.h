@@ -13,7 +13,11 @@ namespace fs = std::filesystem;
 class ProjectScan
 {
 public:
-	/// Loads the project and collects export macros from every source file.
+	/** @brief Scans the project and discovered plugins for export macros.
+	 * @param OptionsFile Explicit option snapshot when it names a file.
+	 * @return Invocations and file-local diagnostics. A report containing
+	 * diagnostics is unsuitable as evidence of a successful scan.
+	 */
 	static ScanResult ScanProject(const fs::path& Input, const fs::path& Options);
 };
 } // namespace Mod::HeaderTool

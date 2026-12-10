@@ -43,9 +43,13 @@ enum class EContentStatus : uint8
 /// The winning content and its provenance, valid in the current World.
 struct FResolvedContent
 {
+	/// Whether this key is ready, disabled or unavailable.
 	EContentStatus Status = EContentStatus::Missing;
+	/// Winning Mod ID, empty for assets supplied by the game.
 	FString ModId;
+	/// Selected asset path when content is available.
 	FSoftObjectPath Path;
+	/// Candidate descriptions for resolving conflicts or logging failures.
 	TArray<FString> Candidates;
 	/// Whether the game supplied the asset after the selected asset failed.
 	bool bUsedFallback = false;
@@ -111,6 +115,7 @@ struct FWorldPolicy
 	TMap<FName, FNativePlayerRule> NativePlayers;
 	/// Restricts participation when the set is populated.
 	TSet<FString> EnabledMods;
+	/// Explicit winner per slot and logical ID. Empty selects the base game.
 	TMap<FContentKey, FString> ContentWinners;
 	/// An explicit filter also supports a session with zero enabled mods.
 	Mod::Loader::FPackageSelection Selection;
@@ -166,7 +171,7 @@ struct FPatchOrigin
 /// An asset registered by an active World Patch.
 struct FPatchData
 {
-	/// Cooked asset held while the registration is active.
+	/// Weak reference to the asset in the active data registration.
 	TWeakObjectPtr<UDataAsset> Asset;
 	/// Owning package revision and anchor activation.
 	FPatchOrigin Origin;
@@ -189,10 +194,15 @@ DECLARE_DELEGATE_OneParam(FOnWorldFailure, const FWorldFailure&);
 /// Describes a precompiled cross-Mod service supplied by one Mod instance.
 struct FService
 {
+	/// Published service ID in the owning World.
 	FName Id;
+	/// Published provider type exposed by the service.
 	FName TypeId;
+	/// Canonical major.minor.patch version used by dependent Mods.
 	FString Version;
+	/// Generated calling-table signature.
 	FString Signature;
+	/// Required host grant for a restricted service.
 	FName Permission;
 };
 
@@ -231,6 +241,8 @@ public:
 	 * @param Policy Grants and explicit content winner choices for this World.
 	 * @param OutError Failure reason when preparation closes the World plan.
 	 * @return Whether the game can open its gameplay gate.
+	 * @details Prepare once for a new World. A failure leaves the plan
+	 * closed, and a failure after a committed Patch can require restart.
 	 */
 	MODAPI_API bool Prepare(Mod::Extension::FWorldPolicy Policy, FString& OutError);
 	/// Reports whether this World may start extension-aware gameplay.
@@ -245,12 +257,31 @@ public:
 	MODAPI_API void SetFailureHandler(Mod::Extension::FOnWorldFailure Handler);
 	/// Returns whether this World accepted an authoritative plan digest.
 	MODAPI_API bool MatchesGameplayDigest(const FString& Digest) const;
-	/// Reads the selected content and its source on the game thread.
+	/** @brief Resolves the selected content and provenance in this World.
+	 * @param Slot Game-defined content slot.
+	 * @param Id Logical ID within the slot.
+	 * @return Selected, disabled or missing content.
+	 * @details Game Thread only. On-demand content may load synchronously.
+	 */
 	MODAPI_API Mod::Extension::FResolvedContent ResolveContent(FName Slot, FName Id) const;
-	/// Registers a callback for the current mod and returns its revocation token.
+	/** @brief Registers a callback against a published World extension.
+	 * @param Owner Current Mod instance authorized for the registration.
+	 * @param Id Published Hook or Event ID.
+	 * @param Signature Expected signature, or empty to use the package's
+	 * declared dependency on the same signature.
+	 * @param Handler Callback, stage and requested operations.
+	 * @return A subscription token or a validation error.
+	 * @details Inside dispatch, publication is deferred to the outermost
+	 * boundary. GetSubscriptionStatus reports whether the token is active.
+	 */
 	MODAPI_API TModResult<Mod::Extension::FSubscription>
 	Register(UModInstance& Owner, FName Id, const FString& Signature, Mod::Extension::FHandler Handler);
-	/// Requests ordinary unsubscription at the next game-thread safe point.
+	/** @brief Withdraws a subscription owned by this Mod.
+	 * @param Owner Mod instance that registered the callback.
+	 * @param Token Token issued for the current World generation.
+	 * @details Removal normally publishes at a dispatch boundary. Events
+	 * with immediate removal can skip the listener in the active snapshot.
+	 */
 	MODAPI_API void Unregister(UModInstance& Owner, const Mod::Extension::FSubscription& Token);
 	/// Reports the token's publication state on the game thread.
 	MODAPI_API Mod::Extension::ESubscriptionStatus
@@ -284,11 +315,34 @@ public:
 	                                                     TFunctionRef<bool(float)> ValidateResult);
 	static MODAPI_API Mod::API::EError Emit(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint,
 	                                        float Value);
+	/** @brief Runs the typed Hook in the source's World.
+	 * @tparam T Generated scalar or payload type.
+	 * @param Source Live object defining the dispatch scope.
+	 * @param Id Published Hook ID.
+	 * @param Endpoint Cache owned by the call site and updated on this call.
+	 * @param Value Initial input to the operation.
+	 * @param Core Synchronous host operation.
+	 * @param ValidateInput Checks an input offered by a Mod.
+	 * @param ValidateResult Checks a result offered by a Mod.
+	 * @return Dispatch result including cancellation and commit state.
+	 * @details Use on the Game Thread. A missing or new World plan calls
+	 * Core directly. So does an authority-only Hook on a client.
+	 */
 	template <class T>
 	static MODAPI_API Mod::Extension::THookResult<T>
 	InvokeScalar(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint, T Value,
 	             TFunctionRef<Mod::Extension::TCoreResult<T>(T)> Core, TFunctionRef<bool(T)> ValidateInput,
 	             TFunctionRef<bool(T)> ValidateResult);
+	/** @brief Publishes a typed Event to the source's ready World.
+	 * @tparam T Generated scalar or payload type.
+	 * @param Source Live publisher. A Mod publisher needs a publish grant.
+	 * @param Id Published Event ID.
+	 * @param Endpoint Call-site cache updated by dispatch.
+	 * @param Value Payload matching the channel contract.
+	 * @return None for immediate dispatch or queue acceptance, or an error.
+	 * @details A queued delivery may be dropped if its source, payload or
+	 * World expires before the next tick.
+	 */
 	template <class T>
 	static MODAPI_API Mod::API::EError EmitScalar(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint,
 	                                              T Value);

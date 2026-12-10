@@ -40,11 +40,15 @@ struct FPreparedPackage
 	bool bSkipped = false;
 };
 
+/// Shared preparation limit used while scanning and verifying archives.
 struct FPreparationBudget
 {
+	/// Absolute deadline in the FPlatformTime::Seconds clock domain.
 	double Deadline;
+	/// Optional cancellation flag borrowed for the preparation operation.
 	const TAtomic<bool>* Cancellation = nullptr;
 
+	/// Whether cancellation was requested or the deadline was reached.
 	bool IsExpired() const;
 };
 

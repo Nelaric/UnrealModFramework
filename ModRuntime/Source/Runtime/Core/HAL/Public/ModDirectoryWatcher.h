@@ -8,47 +8,47 @@
 
 namespace Mod::IO
 {
-/// Changes collected from a physical directory since the last read.
+/** @brief Reports a batch of changes to a physical directory.
+ * @details The batch may be incomplete. Enumerate the directory whenever
+ * bRescan is true to recover the current state.
+ */
 struct FDirectoryChanges
 {
-	/// Names of changed entries relative to the watched directory.
+	/// Distinct changed child names relative to the watched directory.
 	TSet<FString> Names;
-	/// A scan is needed because the OS could not report all names.
+	/// Whether the caller must enumerate the directory to recover state.
 	bool bRescan = false;
 };
 
-/// Nonblocking watch for direct children of one physical directory.
+/** @brief Polls for changes to direct children of a physical directory.
+ * @par Threading
+ * Access and destroy a watch on the same thread.
+ */
 class HAL_API FDirectoryWatcher final
 {
 public:
-	/// Constructs an inactive watch on the calling thread.
+	/// Starts inactive with no native registration.
 	FDirectoryWatcher();
 
-	/// Releases the native watch and any pending notifications.
+	/// Stops the registration before releasing its native resources.
 	~FDirectoryWatcher();
 
-	/** @brief Starts a watch, replacing any previous registration.
-	 * @param Directory Absolute path of an existing
-	 * directory.
-	 * @return Whether the native watch started.
-	 * @details Start, read, and stop from the same
-	 * thread.
+	/** @brief Replaces the watch and discards any pending changes.
+	 * @param Directory Absolute path of an existing physical directory.
+	 * @return True when the native registration starts.
+	 * @post A failed start leaves the watch inactive.
 	 */
 	bool Start(const FString& Directory);
 
-	/// Releases the active registration.
+	/// Stops the watch and discards pending changes.
 	void Stop();
 
-	/** @brief Takes the available notifications without waiting.
-	 * @return Entry names and whether enumeration is
-	 * required.
+	/** @brief Reads a batch without waiting for new notifications.
+	 * @return The next batch, or an empty batch when inactive.
 	 */
 	FDirectoryChanges ReadChanges();
 
-	/** @brief Checks whether the native registration is active.
-	 * @return Whether the watch can receive
-	 * notifications.
-	 */
+	/// Whether the watch is active. A read can deactivate it.
 	bool IsActive() const;
 
 private:

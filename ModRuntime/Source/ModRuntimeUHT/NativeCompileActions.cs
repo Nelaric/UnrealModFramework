@@ -12,7 +12,10 @@ namespace Mod.UHT;
 /// <summary>Supplies generated C++ Hook sources to the current UBT action graph.</summary>
 public static class NativeCompileActions
 {
-	/// <summary>Rewrites the compile actions described by UBT.</summary>
+	/// <summary>Applies generated Hook inputs to the current UBT compile action graph.</summary>
+	/// <param name="request">Path to UBT's compile action request for this target variant.</param>
+	/// <param name="logger">Receives the native rewrite tool's diagnostics.</param>
+	/// <remarks>Native-tool-owned builds already rewrite their actions. Deferred exports also skip this hook.</remarks>
 	public static void Rewrite(string request, ILogger logger)
 	{
 		using JsonDocument graph = JsonDocument.Parse(File.ReadAllBytes(request));

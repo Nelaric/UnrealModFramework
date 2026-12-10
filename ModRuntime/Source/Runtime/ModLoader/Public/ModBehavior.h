@@ -7,39 +7,85 @@
 
 #include "ModBehavior.generated.h"
 
-/// A Mod-owned behavior instance attached to its authorized World.
+/** @brief A Mod behavior in the World that authorized it.
+ * @details A bound wrapper can outlive its binding. Resolve its current
+ * target before each call. Callback-borrowed views expire on return.
+ */
 UCLASS(Abstract, BlueprintType, Blueprintable, MinimalAPI, meta = (DontUseGenericSpawnObject))
 class UModBehavior : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	/// Unsubscribes a delegate installed on this behavior.
+	/// Requests removal of this behavior's Event subscription on Game Thread.
 	UFUNCTION(BlueprintCallable, Category = "Mod|Event")
 	MODLOADER_API void UnbindEvent(const FModExtensionToken& Token);
 
 public:
-	/// Returns the World that owns the behavior instance.
+	/// Returns the owning World until the behavior has been released.
 	MODLOADER_API UWorld* GetWorld() const override;
 
 protected:
-	/// Resolves the checked call target of an exported API.
+	/** @brief Resolves a binding or the active callback's source view.
+	 * @param TypeId Published type expected for the callback source.
+	 * @param Signature Generated signature expected for the source.
+	 * @param Context Receives the host context token.
+	 * @param Object Receives the corresponding object token.
+	 * @return True when the behavior resolves a token pair on Game Thread.
+	 * @details The receiving host API checks that the tokens authorize use.
+	 */
 	MODLOADER_API bool ResolveBehaviorTarget(FName TypeId, const TCHAR* Signature, uint64& Context, uint64& Object);
-	/// Resolves an object argument within the calling Mod and World.
+	/** @brief Resolves an object argument in the caller's Mod and World.
+	 * @param Owner Mod identity expected to own the argument.
+	 * @param Argument Behavior representing the bound object.
+	 * @param TypeId Expected callback-source type for an unbound argument.
+	 * @param Signature Expected callback-source signature.
+	 * @param Context Receives the resolved context on success.
+	 * @param Object Receives the resolved object token on success.
+	 * @return True when scope and target resolution succeed.
+	 */
 	static MODLOADER_API bool ResolveBehaviorArgument(UObject& Owner, UModBehavior& Argument, FName TypeId,
 	                                                  const TCHAR* Signature, uint64& Context, uint64& Object);
-	/// Creates a typed reference from a host-issued binding.
+	/** @brief Wraps host-issued tokens in a transient World behavior.
+	 * @param Class Concrete behavior subclass for the projected type.
+	 * @param Owner Mod owner or behavior that identifies the owner.
+	 * @param Context Host-issued context token.
+	 * @param Object Host-issued object token.
+	 * @param bBorrowed Whether the binding follows a callback lifetime.
+	 * @return A wrapper in the owner's live World, or null for bad inputs
+	 * or when called off the Game Thread.
+	 */
 	static MODLOADER_API UModBehavior* MakeBoundBehavior(UClass* Class, UObject& Owner, uint64 Context, uint64 Object,
 	                                                     bool bBorrowed);
-	/// Wraps an object result with the lifetime of the current call target.
+	/** @brief Wraps an object result using the current binding's lifetime.
+	 * @param Class Concrete behavior subclass for the result.
+	 * @param Context Host-issued context token for the result.
+	 * @param Object Host-issued object token for the result.
+	 * @return A borrowed wrapper for a callback-local target, a bound view
+	 * for a long-lived target, or null when the result cannot be wrapped.
+	 */
 	MODLOADER_API UModBehavior* WrapBehaviorResult(UClass* Class, uint64 Context, uint64 Object);
-	/// Finds a typed reference using an alias authorized by the game.
+	/** @brief Looks up a typed object using a game-authorized alias.
+	 * @param Class Concrete behavior subclass for the projected type.
+	 * @param Owner Mod or behavior requesting access from its World.
+	 * @param Alias Alias published by the game.
+	 * @param TypeId Requested public type of the object.
+	 * @param bPlayerProvider Whether the alias must resolve a player provider.
+	 * @return A World-scoped binding wrapper, or null when unavailable.
+	 */
 	static MODLOADER_API UModBehavior* FindBoundBehavior(UClass* Class, UObject* Owner, FName Alias, FName TypeId,
 	                                                     bool bPlayerProvider);
-	/// Binds a delegate to a published Event on this behavior.
+	/** @brief Binds a delegate to a published Event on this behavior.
+	 * @param Id Published Event identity.
+	 * @param Signature Expected generated Event signature.
+	 * @param SourceType Expected public type of the Event source.
+	 * @param Delegate Callback stored in the World subscription.
+	 * @param Token Receives the subscription token on success.
+	 * @return Host status, or -1 when the loader bridge cannot dispatch.
+	 */
 	MODLOADER_API int32 BindBehaviorEvent(FName Id, const TCHAR* Signature, FName SourceType,
 	                                      const FModBehaviorEvent& Delegate, FModExtensionToken& Token);
-	/// Returns the host-created Mod owner for this behavior.
+	/// Authorization owner, this behavior itself for an unbound instance.
 	MODLOADER_API UObject* GetBehaviorOwner() const;
 
 	/// Registers generated Hook and Event overrides during World preparation.
