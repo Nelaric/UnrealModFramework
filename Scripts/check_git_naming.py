@@ -45,13 +45,16 @@ def validate(
         errors.append("PR has no commits to check")
     if parent_counts is not None and len(parent_counts) != len(commits):
         errors.append("Commit parent metadata does not match the commit count")
-    sync_subject = f"Merge branch 'main' into {branch}"
+    sync_subject_pattern = re.compile(
+        r"Merge (?:branch 'main'(?: of .+)?|remote-tracking branch '\S+/main')"
+        rf" into {re.escape(branch)}"
+    )
     for index, subject in enumerate(commits, start=1):
         if (
             parent_counts is not None
             and len(parent_counts) == len(commits)
             and parent_counts[index - 1] == 2
-            and subject == sync_subject
+            and sync_subject_pattern.fullmatch(subject) is not None
         ):
             continue
         if SUBJECT_PATTERN.fullmatch(subject) is None:
@@ -122,8 +125,10 @@ def main() -> int:
             file=sys.stderr,
         )
         print(
-            "A two-parent merge commit may also use GitHub's branch synchronization "
-            "subject: Merge branch 'main' into <current PR source branch>.",
+            "A two-parent merge commit may use a Git-generated title to sync main into the current PR source branch.\n"
+            "  Merge branch 'main' into <current PR source branch>\n"
+            "  Merge remote-tracking branch '<remote>/main' into <current PR source branch>\n"
+            "  Merge branch 'main' of <remote address> into <current PR source branch>",
             file=sys.stderr,
         )
         return 1
