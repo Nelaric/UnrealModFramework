@@ -21,12 +21,13 @@ NATIVE_TOOL_GROUPS = {
 
 def not_run(reason):
     print(reason, file=sys.stderr)
-    # Only the suite runner interprets this marker. Other nonzero exits remain test failures.
+    # The runner requires exit 77 and a nonempty reason to count not_run.
     Path(".umf-not-run").write_text(reason, encoding="utf-8")
     raise SystemExit(77)
 
 
 def cancel_test(reason):
+    # Preserve the cancellation reason for the runner's exit-78 handshake.
     Path(".umf-cancelled").write_text(reason, encoding="utf-8")
     raise SystemExit(78)
 
