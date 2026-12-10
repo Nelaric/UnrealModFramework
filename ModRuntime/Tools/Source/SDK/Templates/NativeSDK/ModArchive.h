@@ -170,7 +170,10 @@ inline void CheckArchive(const UObject& Object, EModArchive Mode)
 }
 } // namespace Archive
 
-/// Encodes the selected Mod-owned property values in a versioned archive.
+/** @brief Encodes selected persistent values for a Mod-owned object.
+ * @param Mode SaveGame selects save properties; AllPersistent widens it.
+ * @details The versioned archive records the mode and reflected class.
+ */
 inline Archive::FBytes Serialize(const UObject& Object, EModArchive Mode = EModArchive::SaveGame)
 {
 	using namespace Archive;
@@ -206,7 +209,13 @@ inline Archive::FBytes Serialize(const UObject& Object, EModArchive Mode = EModA
 	return Out;
 }
 
-/// Validates an archive completely before applying any field changes.
+/** @brief Restores matching persistent fields from a versioned archive.
+ * @details Checks the version, mode and class before parsing the fields.
+ * Fields absent from the current schema or mode are skipped. Matching
+ * values are parsed before setters run. If a setter fails, earlier field
+ * writes can remain applied.
+ * @throws FError for invalid or incompatible data or a rejected write.
+ */
 inline void Deserialize(UObject& Object, std::span<const uint8> Bytes, EModArchive Mode = EModArchive::SaveGame)
 {
 	using namespace Archive;

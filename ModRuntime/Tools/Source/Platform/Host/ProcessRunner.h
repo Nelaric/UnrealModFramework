@@ -13,37 +13,46 @@
 
 namespace Mod::Platform
 {
-/// Configures a native command, its output and stop conditions.
+/// Launch inputs for a native child whose lifetime the runner manages.
 struct ProcessRequest
 {
+	/// Executable path supplied directly to the operating system.
 	std::filesystem::path Executable;
-	/// Arguments after the executable name, in UTF-8.
+	/// Unquoted UTF-8 arguments, excluding the executable name.
 	std::vector<std::string> Arguments;
+	/// Working directory to apply before the executable runs.
 	std::filesystem::path WorkingDirectory;
-	/// Explicit child environment. An absent value inherits the parent.
+	/// Complete child environment, or absent to inherit it.
 	std::optional<std::map<std::string, std::string>> Environment;
-	/// File that receives child stdout. An empty path uses diagnostics.
+	/// New stdout file. If empty, stdout joins the tool diagnostics.
 	std::filesystem::path Output;
-	/// Requests cancellation when this file appears.
+	/// If present, this regular file requests cancellation.
 	std::filesystem::path CancellationFile;
-	/// A zero duration disables the deadline.
+	/// Maximum wait after launch, with zero disabling the time limit.
 	std::chrono::seconds Timeout{};
+	/// Optional in-process stop signal.
 	std::stop_token Stop;
+	/// Suppresses the Windows console or attaches POSIX stdin to /dev/null.
 	bool bHideWindow = false;
 };
 
-/// Describes how the child finished independently of its exit code.
+/// Why the runner finished waiting for the child.
 enum class ProcessExit
 {
+	/// The child terminated on its own. Inspect the exit code for success.
 	Exited,
+	/// A stop request interrupted the child.
 	Cancelled,
+	/// The request deadline expired.
 	TimedOut
 };
 
-/// Exit status and completion cause reported after process cleanup.
+/// Reaped child outcome, including synthetic stop statuses.
 struct ProcessResult
 {
+	/// Child status, or 130 on cancellation and 124 on timeout.
 	int ExitCode;
+	/// Reason for the end of process supervision.
 	ProcessExit Reason;
 };
 
@@ -52,6 +61,12 @@ class IProcessRunner
 {
 public:
 	virtual ~IProcessRunner() = default;
+	/** @brief Runs a child and waits for it to terminate.
+	 * @param Request Launch paths, arguments, output and stop controls.
+	 * @return Exit status and termination reason after the child is reaped.
+	 * @details stderr remains in the tool's diagnostics stream. The caller
+	 * owns interpretation of process exit codes and output files.
+	 */
 	virtual ProcessResult Run(const ProcessRequest& Request) const = 0;
 };
 

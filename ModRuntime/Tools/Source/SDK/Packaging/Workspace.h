@@ -14,11 +14,11 @@ struct Workspace
 	/// Selects the creation and cleanup policy for the workspace.
 	enum class Layout
 	{
-		/// Owns a unique child of the base directory until cleanup.
+		/// Owns a unique staging directory below Base.
 		Temporary,
-		/// Reuses an owned work directory and clears its contents on exit.
+		/// Reuses an empty or marked work directory and clears it at teardown.
 		Fixed,
-		/// Owns a newly created output until the build completes.
+		/// Owns a fresh output directory until KeepOutput commits it.
 		Output
 	};
 

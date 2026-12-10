@@ -25,6 +25,12 @@ def archive_inputs(source, destination):
 
 
 class EditorTestInputs:
+    """Publishes verified fixture archives for the assigned Game targets.
+
+    Restore checks the Editor identity and per-target digest, verifies the
+    staged release, then moves the files into a fresh consumer directory.
+    """
+
     def __init__(self, handoff):
         self.handoff = handoff
         self.build = handoff.build

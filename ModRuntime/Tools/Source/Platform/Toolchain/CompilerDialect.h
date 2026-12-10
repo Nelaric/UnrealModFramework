@@ -9,8 +9,11 @@
 
 namespace Mod::Platform
 {
-/// Identifies source paths that need staging for the compiler dialect.
+/// Checks whether a Windows MSVC recipe needs a shorter source path.
 bool RequiresShortSourcePath(const std::filesystem::path& Source, std::string_view Format);
-/// Detects compiler options whose shared outputs require serialization.
+/** @brief Detects compiler options that may share output across actions.
+ * @details Treats nested response files conservatively because their
+ * side effects are not visible in the top-level argument list.
+ */
 bool HasSharedCompilerOutputs(const std::vector<std::string>& Arguments, std::string_view Format);
 } // namespace Mod::Platform

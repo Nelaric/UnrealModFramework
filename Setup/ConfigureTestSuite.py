@@ -10,6 +10,11 @@ from pathlib import Path
 
 
 def configure(root):
+    """Install a local TestSuite distribution, replacing only a marked copy.
+
+    Staging and the previous copy stay outside Plugins until publication.
+    If the final rename fails, attempt to restore the previous copy.
+    """
     project = root / "TestSuite"
     destination = project / "Plugins/ModRuntime"
     marker = ".umf-testsuite-install"

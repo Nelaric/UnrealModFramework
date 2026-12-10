@@ -25,6 +25,8 @@ FNativeEntries FNativeLibrary::Open(const FMountedPackage& Package, FString& Err
 		Error = TEXT("This native extension is already in use.");
 		return {};
 	}
+	// SECURITY: Recheck the extracted image against the admitted package
+	// before requesting a native loader handle.
 	if (!Private::VerifyNativeExtension(Package))
 	{
 		Error = Package.ModId + TEXT(": the extracted native extension no longer matches its package.");

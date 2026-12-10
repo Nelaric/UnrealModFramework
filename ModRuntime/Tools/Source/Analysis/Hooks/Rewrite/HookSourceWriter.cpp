@@ -510,6 +510,8 @@ std::vector<Tools::HookSourceResult> HookSourceWriter::Analyze(const Tools::Hook
 			    {
 				    Progress.Advance(std::string(bValidateOnly ? "Validate Hooks in " : "Analyze Hooks in ") +
 				                     Owner->Owner + "/" + Path::PathToUtf8(Path::PathFromUtf8(*SourceName).filename()));
+				    // LIFETIME: Analyze borrows the request and loaded Clang API
+				    // throughout the synchronous plan run below.
 				    return AnalyzeUnit(Compiler, Request, *Owner, *SourceName, bValidateOnly);
 			    },
 			    {}, Tools::TaskResource::TranslationUnit);

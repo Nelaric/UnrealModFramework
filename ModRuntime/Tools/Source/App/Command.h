@@ -8,16 +8,19 @@
 
 namespace Mod::Tools
 {
-/// Execution contract for commands registered by the application.
+/// Command adapter consuming a UTF-8 argument vector in argv order.
 class ICommand
 {
 public:
 	virtual ~ICommand() = default;
-	/// Runs a group command with its executable name at argument index zero.
+	/** @brief Runs the operation selected by the application.
+	 * @param Arguments Tool name followed by command and command arguments.
+	 * @return Process exit status to report to the command's caller.
+	 */
 	virtual int Invoke(const std::vector<std::string>& Arguments) const = 0;
 };
 
-/// Adapts a command implemented by a static query operation.
+/// Adapts a query that can run directly from its arguments.
 template <typename Operation> class QueryCommand final : public ICommand
 {
 public:
@@ -27,7 +30,7 @@ public:
 	}
 };
 
-/// Adapts a tool's workflow entry point to application dispatch.
+/// Adapts a command group that owns argument parsing and execution.
 template <typename Workflow> class WorkflowCommand final : public ICommand
 {
 public:

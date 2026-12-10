@@ -30,6 +30,8 @@ function(_publish_tools release_dir stage_dir)
         endif()
     endforeach()
 
+    # RATIONALE: The publication lock serializes installs. If a rename fails,
+    # restore previously replaced files in reverse order before reporting it.
     set(_published)
     foreach(_file IN LISTS _files)
         execute_process(COMMAND "${CMAKE_COMMAND}" -E rename "${stage_dir}/new/${_file}" "${_output_dir}/${_file}"

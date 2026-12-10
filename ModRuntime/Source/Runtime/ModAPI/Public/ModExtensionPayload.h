@@ -28,9 +28,9 @@ public:
 	}
 	/// Captures an object weakly for the duration of the World operation.
 	static FPayload FromObject(const UObject* Value);
-	/// Owns the packed inputs and result of a C++ Hook.
+	/// Takes ownership of the packed input and result bytes for a C++ Hook.
 	static FPayload FromNativeCall(TArray<uint8> Value);
-	/// Reads the bytes of a C++ Hook value.
+	/// Borrows the packed Hook bytes until this payload changes or dies.
 	TConstArrayView<uint8> GetNativeCall() const
 	{
 		return NativeCall;
@@ -40,7 +40,7 @@ public:
 	{
 		return Struct;
 	}
-	/// Projects an object to a revocable, read-only binding for this callback.
+	/// Copies the installed callback view, or returns BindingExpired.
 	TModResult<API::FObjectBinding> GetObjectView() const
 	{
 		return View ? TModResult<API::FObjectBinding>::Success(*View)
@@ -48,14 +48,17 @@ public:
 	}
 
 public:
+	/// Borrows the weakly held object while it remains live.
 	const UObject* GetObject() const
 	{
 		return Object.Get();
 	}
+	/// Distinguishes an explicit null payload from an expired object.
 	bool IsNullObject() const
 	{
 		return Object.IsExplicitlyNull();
 	}
+	/// Installs the caller-specific view used during callback dispatch.
 	void SetView(API::FObjectBinding Binding)
 	{
 		View = MoveTemp(Binding);
@@ -94,10 +97,19 @@ struct FPayloadType
 	{
 		return !Object.IsNull();
 	}
+	/** @brief Checks a payload against the published size or reflected type.
+	 * @param Value Hook bytes, struct value or weak object payload.
+	 * @param World World allowed to own a non-null object payload.
+	 * @return Whether size or type matches and any object remains usable.
+	 * @details Explicit null objects are valid. An expired object is rejected.
+	 */
 	MODAPI_API bool Matches(const FPayload& Value, const UWorld* World) const;
 	/// Checks the generated SDK value fields against the host contract.
 	MODAPI_API bool MatchesBlueprint(const UScriptStruct& Type) const;
-	/// Resolves and validates the generated type before dispatch begins.
+	/** @brief Validates and retains the reflected type for dispatch.
+	 * @return Whether the generated contract is supported.
+	 * @details May synchronously load the declared struct or class.
+	 */
 	MODAPI_API bool Prepare();
 
 private:

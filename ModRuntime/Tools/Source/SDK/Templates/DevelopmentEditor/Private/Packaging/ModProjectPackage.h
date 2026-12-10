@@ -15,15 +15,17 @@ struct FProjectModStage
 	TMap<FName, FString> MigratedPackages;
 };
 
-/**
- * @brief Waits for a packaging child until its absolute deadline.
- * @param Deadline Monotonic time in seconds from FPlatformTime::Seconds.
- * @return True only when the process finishes successfully before the
- * timeout.
+/** @brief Waits for a child packaging process and forwards its log output.
+ * @param Deadline Absolute FPlatformTime::Seconds value, shared by stages.
+ * @return True on a zero exit before cancellation. Expiry requests
+ * termination of the child process tree.
  */
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
                          const FString& WorkingDirectory = {});
-/// Creates a temporary plugin and migrates the author's content into it.
+/** @brief Migrates saved project content into the staged Mod plugin.
+ * @details The plugin directory must be new. The caller owns cleanup of the
+ * private workspace, including any files created before failure.
+ */
 bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage,
                          bool bNativeOnlyAllowed = false);
 } // namespace Mod::Editor

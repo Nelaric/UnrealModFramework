@@ -11,12 +11,11 @@ namespace Mod::SDKTool
 class BundlePublisher
 {
 public:
-	/**
-	 * @brief Rebuilds the SDK in its fixed directory.
-	 * @pre The callback must commit Manifest.json after writing and validating
-	 * all output.
-	 * @note The preceding publication is restored on build failure. The next
-	 * invocation recovers an interrupted refresh using its on-disk journal.
+	/** @brief Rebuilds the SDK in its fixed output directory.
+	 * @pre The caller holds the publication lock; Build writes to Output.
+	 * @return The result yielded by Build on success.
+	 * @details The nearby recovery journal records files moved out of Output.
+	 * A failed build triggers recovery; a later build can resume recovery.
 	 */
 	static Json BuildCurrent(const fs::path& Output, const std::function<Json()>& Build);
 };

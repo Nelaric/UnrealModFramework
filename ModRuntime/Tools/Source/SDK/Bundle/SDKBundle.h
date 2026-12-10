@@ -15,7 +15,7 @@ class SDKBundle
 public:
 	/// Reports the publication identity and capabilities in the bundle manifest.
 	static Json InspectSDK(const fs::path& Directory);
-	/// Finds the public contract under its current or legacy bundle path.
+	/// Prefers SDKContract.json and falls back to the legacy SdkContract.json.
 	static fs::path ContractFile(const fs::path& Directory);
 };
 } // namespace Mod::SDKTool

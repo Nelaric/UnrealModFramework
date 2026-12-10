@@ -1,5 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file WorkflowPlan.h */
+/** @file WorkflowPlan.h
+ * @brief Dependency scheduling and result ownership for native tools.
+ */
 #pragma once
 
 #include "Host/ProcessRunner.h"
@@ -21,20 +23,24 @@ using TaskId = std::size_t;
 /// Selects which shared concurrency limit applies to a task.
 enum class TaskResource
 {
-	/// Runs within the executor's general worker limit.
+	/// Work that only uses the shared executor capacity.
 	CPU,
-	/// Uses the shared libclang parsing limit.
+	/// libclang translation units bounded by processor and memory capacity.
 	TranslationUnit,
-	/// Uses the separate native compiler process limit.
+	/// Child compiler processes with their own concurrency limit.
 	NativeCompiler,
-	/// Uses one process-wide permit for UBT supervision.
+	/// One UBT invocation at a time within the tool process.
 	UnrealBuild
 };
 
-/// Caps concurrent translation units using host memory and CPU capacity.
+/// Bounds concurrent units using processor count and available memory.
 std::size_t TranslationUnitCapacity();
 
-/// Shares a producer's result slot with the tasks that consume it.
+/** @brief Shared result slot associated with one producing task.
+ * @par Lifetime
+ * Add the producer as a dependency before using the slot from another
+ * task, or read it after the workflow completes successfully.
+ */
 template <typename Product> class ArtifactRef
 {
 public:
@@ -43,13 +49,13 @@ public:
 		return Task;
 	}
 
-	/// Borrows the value after its producer succeeds and before it is moved.
+	/// Borrows the value once the producer has populated the slot.
 	const Product& Get() const
 	{
 		return Value->value();
 	}
 
-	/// Transfers the value to the caller after its final reader has finished.
+	/// Moves the value out of a populated slot. Use a single consumer.
 	Product Take()
 	{
 		return std::move(Value->value());
@@ -92,7 +98,10 @@ private:
 	Operation Work;
 };
 
-/// A completed process is the product of this task, including its exit status.
+/** @brief Produces the completed child process and its exit status.
+ * @details The runner is borrowed. A returned nonzero exit status is a
+ * product for the consumer to interpret as part of its command contract.
+ */
 class ProcessTask final : public Task
 {
 public:
@@ -108,9 +117,10 @@ private:
 	const Platform::IProcessRunner& Runner;
 };
 
-/**
- * @brief Owns a dependency graph and the values produced by its operations.
- * @note A node executes after all of its declared producers succeed.
+/** @brief Owns a directed workflow graph and its result slots.
+ * @par Threading
+ * Configure the graph before running it. Independent operations may
+ * run concurrently, within the limits for their declared resources.
  */
 class WorkflowPlan
 {
@@ -119,10 +129,12 @@ public:
 	WorkflowPlan(const WorkflowPlan&) = delete;
 	WorkflowPlan& operator=(const WorkflowPlan&) = delete;
 
-	/**
-	 * @brief Registers an operation that returns an owning value.
-	 * @param Inputs Producer IDs from earlier nodes in this plan. Their
-	 * completion makes the result slots safe for the operation to read.
+	/** @brief Adds a value-producing operation to the configured graph.
+	 * @tparam Operation Invocable that returns an owned value.
+	 * @param Work Operation retained until this task can execute.
+	 * @param Inputs IDs of earlier tasks whose results are needed.
+	 * @param Resource Limit applied by the executor.
+	 * @return The result slot used to declare or consume the dependency.
 	 */
 	template <std::invocable Operation>
 	auto Add(Operation Work, std::vector<TaskId> Inputs = {}, TaskResource Resource = TaskResource::CPU)
@@ -136,21 +148,19 @@ public:
 		return ArtifactRef<Product>(Producer, std::move(Value));
 	}
 
-	/**
-	 * @brief Registers a process whose request is prepared after its
-	 * dependencies.
-	 * @pre The runner must outlive plan execution.
-	 * @return The child result, including a nonzero exit status when available.
+	/** @brief Adds a child process whose request is prepared after inputs.
+	 * @param Request Callable that uses the completed predecessor products.
+	 * @param Inputs IDs of earlier tasks providing required data.
+	 * @param Resource Limit applied while the process task is active.
+	 * @param Runner Process runner that must outlive the plan execution.
+	 * @return The child process result slot.
 	 */
 	ArtifactRef<Platform::ProcessResult>
 	AddProcess(ProcessTask::PrepareRequest Request, std::vector<TaskId> Inputs, TaskResource Resource,
 	           const Platform::IProcessRunner& Runner = Platform::NativeProcessRunner());
-	/**
-	 * @brief Runs ready tasks and waits for independent branches to finish.
-	 * @pre Complete graph construction before calling this method. Use result
-	 * slots only from dependent tasks or after the run returns.
-	 * @note Rethrows the first failure in node order. Dependent tasks are
-	 * skipped.
+	/** @brief Runs and waits for the configured workflow.
+	 * @details A task exception skips dependent work. Independent tasks can
+	 * finish. Rethrows the first stored exception in task order after that.
 	 */
 	void Run();
 
@@ -167,11 +177,9 @@ private:
 	std::vector<Node> Nodes;
 };
 
-/**
- * @brief Runs independent operations and returns their results in input
- * order.
- * @pre Work must support concurrent calls for different indexes when Count
- * exceeds one.
+/** @brief Collects independent task products in index order.
+ * @details Concurrent invocations share Work. A single invocation runs
+ * on the caller's thread without scheduling a graph.
  */
 template <typename Operation> auto CollectTasks(std::size_t Count, TaskResource Resource, Operation Work)
 {

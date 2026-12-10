@@ -17,14 +17,15 @@ class UEProjectBuild
 public:
 	/// Prepares local metadata and builds a specific project target through MBT.
 	static void Build(UEHookTarget Target);
-	/// Selects UE's default target or the only unambiguous candidate.
+	/** @brief Selects Preferred if it has the requested UBT target type.
+	 * @return The sole target of that type if Preferred does not match.
+	 * @throws std::runtime_error if the fallback is missing or ambiguous.
+	 */
 	static std::string ChooseTarget(const nlohmann::json& Types, std::string_view Type, const std::string& Preferred);
-	/**
-	 * @brief Builds Editor and Game from a workspace mirror of the host project.
-	 * @param SDKPlugin Optional generated plugin staged with the host for
-	 * verification.
-	 * @pre The workspace must be empty on first use or owned by this project and
-	 * engine.
+	/** @brief Builds from an isolated snapshot of the host project.
+	 * @pre The workspace is outside the source project and engine.
+	 * @details Without SDKPlugin, builds the Editor and Game. With an SDK
+	 * plugin, prepares Editor metadata and verifies its Runtime in the Game.
 	 */
 	static nlohmann::json BuildDevelopment(UEHookTarget Host, const std::filesystem::path& Workspace,
 	                                       const std::filesystem::path& SDKPlugin);

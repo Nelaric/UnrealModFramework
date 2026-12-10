@@ -12,7 +12,10 @@ namespace Mod::BuildTool
 class EnvironmentBlock
 {
 public:
-	/// Builds a UTF-16 Windows process environment with explicit overrides.
+	/** @brief Encodes a complete Windows child environment.
+	 * @param Overrides UTF-8 names and values for the replacement block.
+	 * @return Ordered wide strings with the two terminating nulls.
+	 */
 	static std::vector<wchar_t> MakeEnvironment(const std::map<std::string, std::string>& Overrides);
 };
 #endif

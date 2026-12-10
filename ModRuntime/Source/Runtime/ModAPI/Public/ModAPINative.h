@@ -11,11 +11,18 @@ struct FNativeContext
 {
 	/// Calling identity; zero is never a valid context.
 	uint64 Context = 0;
-	/// The caller's scope; this token cannot be used by another context.
+	/// Context-owned scope token, zero when provider access is disabled.
 	uint64 Scope = 0;
 };
 
-/// Host-only token access for generated fixed-signature C ABI bridges.
+/** @brief Native token access for generated C ABI bridges.
+ * @par Threading
+ * Issue and resolve context and object tokens on the Game Thread.
+ *
+ * @par Lifetime
+ * A context expires with its host-issued caller or registry. Close
+ * the context to retire its tokens early.
+ */
 struct MODAPI_API FNativeAccess
 {
 	/** @brief Issues opaque tokens for a host-approved caller.
@@ -51,6 +58,8 @@ struct MODAPI_API FNativeAccess
 	 * @param Context The identity receiving the result.
 	 * @param Binding The generated and validated object projection.
 	 * @return A nonzero token or a lifetime/scope failure.
+	 * @details A matching live binding may reuse an existing token in this
+	 * context. Borrowed object tokens follow the binding's lifetime.
 	 */
 	static TModResult<uint64> Publish(uint64 Context, FObjectBinding Binding);
 	/** @brief Releases an object token without affecting the actual UObject.
@@ -66,7 +75,7 @@ public:
 	{
 		StoreHostQuery(UTF8_TO_TCHAR(Module), UTF8_TO_TCHAR(Symbol), reinterpret_cast<void*>(Query));
 	}
-	/// Looks up an exact registered query on the game thread.
+	/// Finds a published query by module and symbol on the Game Thread.
 	static void* FindHostQuery(const TCHAR* Module, const TCHAR* Symbol);
 	/// Withdraws query addresses when the owning host registration goes away.
 	static void ForgetHostQueries(const TCHAR* Module);
@@ -78,7 +87,7 @@ public:
 	static bool ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath);
 	/// Checks whether a live binding identifies this exact source object.
 	static bool MatchesObject(uint64 Context, uint64 Object, const UObject& Source);
-	/// Reads an object while its callback lease is valid.
+	/// Borrows the underlying object only through a live callback binding.
 	static TModResult<const UObject*> ReadPayloadObject(const FObjectBinding& Binding);
 
 private:

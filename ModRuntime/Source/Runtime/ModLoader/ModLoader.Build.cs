@@ -11,6 +11,8 @@ public class ModLoader : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		ExportMetadata.ConfigureRuntime(this, Target);
+		// COMPAT: Embed the author SDK version in the Game release record.
+		// Track the config so a version edit invalidates cached build rules.
 		string sdkVersion = "0.0.0";
 		if (Target.ProjectFile != null)
 		{

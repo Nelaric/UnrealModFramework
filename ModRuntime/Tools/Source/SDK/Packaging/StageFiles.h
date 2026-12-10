@@ -20,7 +20,9 @@ public:
 	 * empty string copies every regular file.
 	 */
 	static void CopyTree(const fs::path& Source, const fs::path& Destination, std::string_view ExcludedExtension = {});
-	/// Publishes a staged replacement for an owned directory on the same volume.
+	/** @brief Replaces a published directory with its staged copy.
+	 * @see Mod::Platform::ReplaceDirectory for locks and backup ownership.
+	 */
 	static void ReplaceDirectory(const fs::path& Incoming, const fs::path& Destination);
 };
 } // namespace Mod::SDKTool

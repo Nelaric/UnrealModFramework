@@ -122,6 +122,8 @@ void GenerationOutput::PublishGeneratedFiles(const fs::path& Directory, const st
 			                                        OutputFiles::Write(File, Contents);
 			                                        return File;
 		                                        });
+		// INVARIANT: Invalidate the manifest before changing fixed outputs.
+		// Readers must wait for the final manifest before using the new set.
 		auto Pending = nlohmann::json::parse(Files.at(ManifestName));
 		Pending["status"] = "Generating";
 		OutputFiles::Write(Staging / "Pending.json", Pending.dump(2) + '\n');

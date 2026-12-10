@@ -115,6 +115,8 @@ int Application::Run(const std::vector<std::string>& Arguments)
 		std::cerr << "ModTool: error: unknown command group " << Arguments[1] << '\n';
 		return 1;
 	}
+	// COMPAT: Group parsers retain their original argv contract. Replace
+	// argv[0] with the legacy name and remove the group selector.
 	std::vector<std::string> Forwarded{std::string(Group->Name)};
 	Forwarded.insert(Forwarded.end(), Arguments.begin() + 2, Arguments.end());
 	return Invoke(*Group, Forwarded);

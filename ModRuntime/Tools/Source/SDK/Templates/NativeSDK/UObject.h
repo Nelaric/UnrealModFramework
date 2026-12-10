@@ -50,7 +50,10 @@ inline void Check(uint32 Status)
 	}
 }
 
-/// Borrows UTF-8 bytes for a synchronous host call.
+/** @brief Borrows length-delimited UTF-8 for a synchronous host call.
+ * @pre Keep Value's storage alive until the host call returns.
+ * @throws FError if the length cannot be represented by the ABI.
+ */
 inline UMF_NativeString Text(FStringView Value)
 {
 	if (Value.size() > std::numeric_limits<uint32>::max())
@@ -82,11 +85,9 @@ struct FWorldBinding
 	uint64 Session = 0;
 };
 
-/**
- * @brief Temporarily borrows one receiver and its host callback parameters.
- * @pre The receiver, call and reply must remain valid until frame
- * destruction. Nested frames restore the previous thread-local frame when
- * they exit.
+/** @brief Binds borrowed ABI arguments to one synchronous invocation.
+ * @details Frames are stacked per thread so re-entering the host can
+ * restore the original receiver and World when the inner frame exits.
  */
 struct FCallFrame
 {
@@ -137,7 +138,9 @@ struct FCallFrame
 	static inline thread_local FCallFrame* Current = nullptr;
 };
 
-/// Returns the active host binding on the Game Thread.
+/** @brief Gets the current synchronous callback's borrowed World binding.
+ * @throws FError with UMF_ExtensionNotReady outside a call frame.
+ */
 inline FWorldBinding CurrentWorld()
 {
 	if (const auto* Frame = FCallFrame::Current)
@@ -162,7 +165,7 @@ inline FString ObjectPath(FGameHandle Handle, bool bWritable)
 	return FString(Bytes.data(), Size);
 }
 
-/// Writes a UTF-8 message to the current World session.
+/// Logs UTF-8 to the active World. With no call frame, it does nothing.
 inline void Log(FStringView Message)
 {
 	if (const auto* Frame = FCallFrame::Current)
@@ -228,7 +231,10 @@ protected:
 		throw Mod::Native::FError{UMF_ExtensionUnavailable};
 	}
 
-	/// Runs the current Wrap continuation with its existing input.
+	/** @brief Runs the active Wrap continuation with its existing input.
+	 * @pre The current call frame belongs to this receiver and allows Wrap.
+	 * @throws Mod::Native::FError if the continuation is unavailable or fails.
+	 */
 	void Next()
 	{
 		auto* Frame = Mod::Native::FCallFrame::Find(*this);
@@ -239,7 +245,11 @@ protected:
 		Frame->Next();
 	}
 
-	/// Reads a callback's payload as its generated wire type.
+	/** @brief Copies a callback's payload as its generated wire type.
+	 * @pre T is the exact wire type for this stage of the generated channel.
+	 * @details This adapter checks the byte count. Type identity is supplied
+	 * by the generated entry point.
+	 */
 	template <class T> T ReadHookValue() const
 	{
 		static_assert(std::is_trivially_copyable_v<T>);
@@ -296,7 +306,10 @@ public:
 			View->GameView = Handle;
 		}
 	}
-	/// Returns the proxy used for generated game calls.
+	/** @brief Borrows the proxy used for generated game calls.
+	 * @throws FError if the view is empty.
+	 * @details The proxy lives as long as at least one view copy owns it.
+	 */
 	T* operator->() const
 	{
 		if (!View)
@@ -310,12 +323,12 @@ public:
 	{
 		return View ? View->GameView : FGameHandle{};
 	}
-	/// Reports whether this view has a host handle.
+	/// Tests presence of a handle. Use IsValid to check host authorization.
 	explicit operator bool() const
 	{
 		return static_cast<bool>(View);
 	}
-	/// Checks World scope, revocation and the object's GC lifetime.
+	/// Validates the handle through the host in the current call frame.
 	bool IsValid() const
 	{
 		const auto* Frame = FCallFrame::Current;
@@ -328,7 +341,10 @@ private:
 	std::shared_ptr<T> View;
 };
 
-/// A game object lease shared by native SDK copies of this reference.
+/** @brief Shares a host-approved strong game object lease across copies.
+ * @details The last copy attempts to release it. Drop leases on the Game
+ * Thread before World teardown so the host can process the release.
+ */
 template <class T> class TStrongGameObject
 {
 	struct FLease
@@ -347,12 +363,17 @@ template <class T> class TStrongGameObject
 	};
 
 public:
-	/// Borrows an existing view and requests a host-approved strong lease.
+	/** @brief Takes a view and requests a strong lease from the active World.
+	 * @throws FError if the handle or the active scope is refused.
+	 */
 	explicit TStrongGameObject(TGameObject<T> Object)
 	    : View(std::move(Object)), Lease(std::make_shared<FLease>(CurrentWorld(), View.GetHandle()))
 	{
 	}
-	/// Gets a weak game view that may outlive this lease.
+	/** @brief Borrows the weak view stored in this lease wrapper.
+	 * @details The reference expires with this wrapper. A copied value can
+	 * outlive it and is subject to host validity checks.
+	 */
 	const TGameObject<T>& Get() const
 	{
 		return View;
@@ -389,7 +410,7 @@ public:
 		return T::StaticClass();
 	}
 
-	/// Constructs a host-authorized game object of this class.
+	/// Requests construction in the same World session that loaded the alias.
 	TGameObject<T> NewObject() const
 	{
 		if (CurrentWorld().Session != World.Session)

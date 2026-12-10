@@ -88,6 +88,12 @@ def editor_modules(context):
 
 
 class HostArtifacts:
+    """Reads complete generation evidence for the current TestSuite variant.
+
+    Cases request shared HostBuild preparation when the manifest is absent.
+    File and link accessors cross-check the evidence against this generation.
+    """
+
     def __init__(self):
         self.context = TestContext()
         self.project = (self.context.run_dir / "Host").resolve()

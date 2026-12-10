@@ -426,6 +426,8 @@ private:
 
 	void CancelBuild()
 	{
+		// The coordinator owns cancellation and rollback of its build. The
+		// Editor requests it through a marker in this task directory.
 		const FString Path = FPaths::GetPath(TaskFile) / TEXT("Cancel");
 		FFileHelper::SaveStringToFile(TEXT("Cancelled"), *Path);
 	}
@@ -485,6 +487,8 @@ private:
 			return bLogDrained ? Finish(*Task, Stage, Log) : true;
 		}
 		EnsureNotification();
+		// INVARIANT: Only the current stage's assigned Editor may respond.
+		// A different Editor can still relay the coordinator's log.
 		if (LastStage == Stage || Task->GetIntegerField(TEXT("editorPid")) != FPlatformProcess::GetCurrentProcessId())
 		{
 			return true;
@@ -561,6 +565,8 @@ private:
 	{
 		const FString Directory = FPaths::GetPath(TaskFile);
 		FString Error;
+		// COMPAT: Asset loading during export may load additional modules.
+		// Verify the Editor identity again before publishing readiness.
 		if (!ValidateModules(Task, Error) ||
 		    !ExportCodeGenerator::FMetadataOptionsExporter::Export(Directory / TEXT("MetadataOptions.json"), Error) ||
 		    !ExportCodeGenerator::FBlueprintMetadataExporter::Export(Directory / TEXT("BlueprintExports.json"),

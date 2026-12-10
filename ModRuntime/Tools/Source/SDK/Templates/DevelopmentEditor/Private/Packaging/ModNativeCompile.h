@@ -9,7 +9,11 @@ namespace Mod::Editor
 struct FModCookTarget;
 struct FModNativeSources;
 
-/// Compiles the staged native source against one SDK target variant.
+/** @brief Builds the staged native Mod sources for one cook target.
+ * @param Deadline Absolute FPlatformTime::Seconds deadline for compilation.
+ * @param OutLibrary Path to the native library on success.
+ * @return True on success; OutError describes failures.
+ */
 bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Target, const FString& SDK,
                       const FString& MacMinimum, const FString& TargetWork, double Deadline, FString& OutLibrary,
                       FString& OutError);

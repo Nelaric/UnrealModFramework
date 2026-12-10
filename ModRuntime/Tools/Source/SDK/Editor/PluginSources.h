@@ -18,7 +18,10 @@ public:
 
 	/// Renders the UE plugin source for the selected SDK use case.
 	static void PrepareSDKSource(const SDKRequest& Request, const fs::path& Source, bool bGameHost = false);
-	/// Stages the embedded Editor plugin and returns its descriptor path.
+	/** @brief Writes the embedded development editor plugin to Source.
+	 * @pre Source must not exist when called.
+	 * @return Path to the generated plugin descriptor.
+	 */
 	static fs::path PrepareDevelopmentSource(const fs::path& Source);
 };
 } // namespace Mod::SDKTool

@@ -27,7 +27,13 @@ struct AuthorToolchain
 };
 
 using AuthorToolchainProgress = std::function<void(std::string_view)>;
-/// Finds or provisions the native toolchains for this authoring host.
+/** @brief Resolves compiler roots for a copy-ready author SDK.
+ * @details On Windows resolves both Windows and engine-matched Linux
+ * toolchains, preparing SDK dependencies when needed. On macOS verifies
+ * xcrun can find the SDK compiler and returns no roots to copy.
+ * @throws std::runtime_error if required tools cannot be prepared or the
+ * build host is unsupported.
+ */
 std::vector<AuthorToolchain> DiscoverAuthorToolchains(const AuthorToolchainRequest& Request,
                                                       const AuthorToolchainProgress& Report);
 } // namespace Mod::Platform

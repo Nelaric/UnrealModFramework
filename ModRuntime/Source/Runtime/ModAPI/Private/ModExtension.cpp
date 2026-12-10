@@ -183,6 +183,8 @@ void FChannel::Remove(UObject& Owner, uint64 Serial, const UObject* Target)
 		return Handler->Serial == Serial && Handler->Owner.Get() == &Owner &&
 		       (!Target || Handler->Target.Get() == Target);
 	};
+	// INVARIANT: Immediate removal can affect the current Event loop
+	// without replacing the snapshot that the loop is iterating.
 	if (Definition.bImmediateUnsubscribe && Events && Events->ContainsByPredicate(Matches))
 	{
 		ImmediatelyRemoved.Add(Serial);
@@ -426,6 +428,8 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 				};
 				ON_SCOPE_EXIT
 				{
+					// LIFETIME: A retained copy still owns the frame, but
+					// its continuation may borrow this recursion's stack.
 					Frame->Call = {};
 				};
 				TSharedPtr<const uint8> Lifetime;
@@ -443,6 +447,8 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 					}
 				}
 				auto Result = Handler->GetTypedCalls<T>()->Wrap(Source, MoveTemp(Input), Next);
+				// Preserve a continuation's effects even if the wrapper
+				// returns an error or attempts to enter it twice.
 				Result.bCommitted |= Frame->Result.bCommitted;
 				if (Result.Error == EError::None)
 				{
