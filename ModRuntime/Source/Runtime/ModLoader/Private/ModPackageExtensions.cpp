@@ -113,7 +113,8 @@ bool Asset(const FJsonObject& Json, const TCHAR* Field, const FString& Root, FSt
 	{
 		return false;
 	}
-	// UE also checks mount registration. Check the suffix under the built-in root before the Mod mounts.
+	// RATIONALE: The validator also requires a registered mount. Use a
+	// built-in root to validate the suffix before the Mod is mounted.
 	return FPackageName::IsValidObjectPath(TEXT("/Game/") + Value.Mid(Root.Len()));
 }
 

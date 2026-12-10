@@ -42,7 +42,7 @@ enum class EModExtensionOperation : uint8
 	Replace,
 };
 
-/// Identifies a registration owned by one mod and World.
+/// Opaque subscription identity scoped to its issuing Mod and World.
 USTRUCT(BlueprintType)
 struct FModExtensionToken
 {
@@ -56,7 +56,7 @@ struct FModExtensionToken
 	uint64 Serial = 0;
 };
 
-/// A read-only object borrowed for one extension callback.
+/// Read-only object tokens valid only for the callback that supplied them.
 USTRUCT(BlueprintType)
 struct FModPayloadObject
 {
@@ -89,7 +89,8 @@ public:
 	 * @param After Mod IDs that precede this callback.
 	 * @param CancelValue The complete result on cancellation.
 	 * @param Token Receives the subscription token on success.
-	 * @return Zero on success or a runtime extension error code.
+	 * @return Zero on success, a host error, or -1 if the call lacks a
+	 * valid owner, Game Thread context or installed bridge.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Extension")
 	static MODLOADER_API int32 RegisterModExtension(UModInstance* Owner, FName Id, FName Key, FName Function,
@@ -113,13 +114,19 @@ public:
 	 * @param Version The provided service version in major.minor.patch form.
 	 * @param Permission Host grant for the provider and consumers, or None.
 	 * @param Instance The service object implementing the generated interface.
-	 * @return Zero on success or a runtime extension error code.
+	 * @return Zero on success, a host error, or -1 if the call lacks a
+	 * valid owner, Game Thread context or installed bridge.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Service")
 	static MODLOADER_API int32 ProvideModService(UModInstance* Owner, FName Id, FName TypeId, const FString& Signature,
 	                                             const FString& Version, FName Permission, UObject* Instance);
 
-	/// Revokes the named service when it is owned by this Mod.
+	/** @brief Withdraws a service owned by the current Mod.
+	 * @param Owner Host-created Mod instance that published the service.
+	 * @param Id Service ID in the owner's World.
+	 * @details Dispatches on the Game Thread. Consumers lose the binding
+	 * when the host revokes access to the named service.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Service")
 	static MODLOADER_API void WithdrawModService(UModInstance* Owner, FName Id);
 
@@ -130,7 +137,9 @@ public:
 	 * @param Signature The generated calling table signature.
 	 * @param Context Receives the owner-bound context token.
 	 * @param Object Receives the revocable service object token.
-	 * @return Whether the service is available.
+	 * @return True when this Mod is authorized to use the service.
+	 * @post Both opaque output tokens are zero on failure.
+	 * @details Use the tokens within the issuing World until revocation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Extension")
 	static MODLOADER_API bool AcquireModService(UModInstance* Owner, FName Id, FName TypeId, const FString& Signature,
@@ -138,7 +147,8 @@ public:
 
 	/** @brief Continues the current wrapping Hook with its existing input.
 	 * @param Owner The behavior instance running the Hook.
-	 * @return Zero on success or the host continuation error.
+	 * @return Zero on success, a host error, or -1 if dispatch is absent.
+	 * @pre Call exactly once, on the Game Thread in the active On wrapper.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Behavior", meta = (DefaultToSelf = "Owner"))
 	static MODLOADER_API int32 NextModHook(UObject* Owner);
@@ -161,6 +171,7 @@ public:
 	/// Unsubscribes a delegate owned by the behavior.
 	static void UnbindBehaviorEvent(UModBehavior& Behavior, const FModExtensionToken& Token);
 
+	/// Framework callbacks that forward loader operations to the World host.
 	struct FBridge
 	{
 		int32 (*Register)(UModInstance&, FName, FName, FName, EModExtensionStage, EModExtensionOperation, int32,
@@ -175,5 +186,6 @@ public:
 		int32 (*BindEvent)(UModBehavior&, FName, const TCHAR*, FName, const FModBehaviorEvent&, FModExtensionToken&);
 		void (*UnbindEvent)(UModBehavior&, const FModExtensionToken&);
 	};
+	/// Installs Game Thread callbacks. Null entries clear them.
 	static MODLOADER_API void SetBridge(FBridge Bridge);
 };

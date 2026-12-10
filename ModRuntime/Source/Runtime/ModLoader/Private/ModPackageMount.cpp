@@ -564,7 +564,9 @@ bool ReleaseModPackages(TConstArrayView<FName> PackageNames, FString& Reason)
 			}
 		}
 
-		// Cooked packages can have split exports. The editor's package unload path tries to fully load them.
+		// RATIONALE: The Editor unload helper would fully load split cooked
+		// exports. Temporarily clear Standalone so unreferenced objects can
+		// be collected, then restore the flag on survivors.
 		TArray<TWeakObjectPtr<UObject>> StandaloneObjects;
 		auto ClearStandalone = [&StandaloneObjects](UObject* Object)
 		{
