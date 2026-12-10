@@ -23,12 +23,27 @@ class UModNativeExtensionInstance final : public UModInstance
 
 namespace Mod::Extension
 {
+class FNativeGameInstance final
+{
+public:
+	~FNativeGameInstance();
+	bool Open(const Mod::Loader::FMountedPackage& Package, FString& Error);
+
+private:
+	friend class FNativeExtension;
+	static uint32_t UMF_EXTENSION_CALL Log(uint64_t Session, UMF_NativeString Message);
+	Mod::Loader::FNativeLibrary Library;
+	Mod::Loader::FNativeEntries Entries;
+	UMF_GameInstanceSessionV1 Session{};
+	uint64 SessionId = 0;
+};
+
 class FNativeExtension final : public TSharedFromThis<FNativeExtension>
 {
 public:
 	~FNativeExtension();
-	bool Open(const Mod::Loader::FMountedPackage& Package, UModNativeExtensionInstance& Instance,
-	          TSharedRef<FModExtensionWorld> World, FString& Error);
+	bool Open(const Mod::Loader::FMountedPackage& Package, TSharedRef<FNativeGameInstance> InImage,
+	          UModNativeExtensionInstance& Instance, TSharedRef<FModExtensionWorld> World, FString& Error);
 	bool Notify(UMF_NativeLifecycle Phase, FString& Error);
 	uint32 Reflect(const UMF_NativeReflectionRequestV2& Request, UMF_NativeReflectionReplyV2& Reply) const;
 	void Close();
@@ -78,6 +93,6 @@ private:
 	TMap<FName, FPlayerProvider> PlayerProviders;
 	uint64 SessionId = 0;
 	uint32 ABIVersion = 0;
-	Mod::Loader::FNativeLibrary Library;
+	TSharedPtr<FNativeGameInstance> Image;
 };
 } // namespace Mod::Extension

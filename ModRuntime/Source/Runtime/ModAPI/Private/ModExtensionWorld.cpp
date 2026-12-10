@@ -120,96 +120,13 @@ bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Err
 	{
 		Selection.Enabled = Policy.EnabledMods;
 	}
-	if (!Host.ExtensionSession)
+	if (!Host.StartExtensionSession(Selection, Policy.Grants, Error))
 	{
-		const auto Packages = Loader.GetMountedPackages();
-		if (Packages.Num() > 128)
-		{
-			Error = TEXT("The session exceeds the mounted-package limit.");
-			return false;
-		}
-		TArray<const FMountedPackage*> Candidates;
-		for (const FMountedPackage& Package : Packages)
-		{
-			Candidates.Add(&Package);
-		}
-		for (const FLoadResult& Result : Loader.GetStartupResults())
-		{
-			if (Result.Error == ELoadError::PlanRejected && Result.Package.ModId.IsEmpty())
-			{
-				Error = Result.Detail;
-				return false;
-			}
-			if (!Result.IsSuccess() && Result.Error != ELoadError::NotSelected && Result.Package.Extensions.bDeclared &&
-			    (!Selection.Enabled || Selection.Enabled->Contains(Result.Package.ModId)) &&
-			    !Packages.ContainsByPredicate([&Result](const auto& Package)
-			                                  { return Package.ModId == Result.Package.ModId; }))
-			{
-				Error =
-				    TEXT("Could not prepare extension package ") + Result.Package.ModId + TEXT(": ") + Result.Detail;
-				return false;
-			}
-		}
-		TArray<int32> Sorted;
-		if (!ResolvePackageOrder(Candidates, Selection, Sorted, Error))
-		{
-			return false;
-		}
-		auto NewSession = MakeShared<FModExtensionSession>();
-		NewSession->Admission = Loader.PinPackageSession();
-		for (const auto& [ModId, Grants] : Policy.Grants)
-		{
-			NewSession->GrantRestrictions.Add(ModId).Emplace(Grants);
-		}
-		for (int32 Index : Sorted)
-		{
-			auto Lease = Loader.PinMountedPackage(Packages[Index].ModId);
-			if (!Lease)
-			{
-				Error = TEXT("Package became unavailable: ") + Packages[Index].ModId;
-				return false;
-			}
-			if (!NewSession->GrantRestrictions.Contains(Lease->ModId))
-			{
-				auto& Grants = NewSession->GrantRestrictions.Add(Lease->ModId);
-				if (!Lease->bUsePublishedCapabilities)
-				{
-					Grants.Emplace(Lease->GrantedCapabilities);
-				}
-			}
-			NewSession->Packages.Add(MoveTemp(Lease));
-		}
-		Host.ExtensionSession = MoveTemp(NewSession);
-	}
-	else if (Selection.Enabled || !Selection.Required.IsEmpty() || !Selection.Archives.IsEmpty())
-	{
-		TArray<const FMountedPackage*> Candidates;
-		for (const auto& Package : Host.ExtensionSession->Packages)
-		{
-			Candidates.Add(Package.Get());
-		}
-		TArray<int32> Sorted;
-		if (!ResolvePackageOrder(Candidates, Selection, Sorted, Error))
-		{
-			return false;
-		}
-		if (Sorted.Num() != Candidates.Num())
-		{
-			Error = TEXT("Changing the selected package set requires a new game session.");
-			return false;
-		}
+		return false;
 	}
 	Session = Host.ExtensionSession;
 	for (const auto& Package : Session->Packages)
 	{
-		for (const FName Grant : Package->Extensions.RequiredGrants)
-		{
-			if (!HasGrant(Package->ModId, Grant))
-			{
-				Error = Package->ModId + TEXT(": missing World grant ") + Grant.ToString();
-				return false;
-			}
-		}
 		Mods.AddDefaulted_GetRef().Package = Package;
 	}
 	return true;
@@ -318,6 +235,11 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		}
 		return false;
 	}
+	if (Phase != EState::Preparing || !IsValid(Current) || Current->bIsTearingDown)
+	{
+		Error = TEXT("The World closed during GameInstance Mod startup.");
+		return false;
+	}
 	APIRegistry = APIHost->GetRegistry();
 	APIHostOwner = APIHost;
 	if (APIRegistry)
@@ -384,55 +306,30 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		{
 			continue;
 		}
-		TArray<TStrongObjectPtr<UClass>> Classes;
-		Classes.Reserve(Mod.Package->LifecycleClasses.Num());
-		for (const FString& Path : Mod.Package->LifecycleClasses)
+		const auto& Persistent = Session->Mods[Index];
+		for (const auto& Object : Persistent.Objects)
 		{
-			UClass* Class = LoadClass<UObject>(nullptr, *Path);
-			if (Class && !Class->IsChildOf(UModInstance::StaticClass()) &&
-			    !Class->IsChildOf(UModBehavior::StaticClass()))
+			UObject* Instance = Object.Lifecycle.Get();
+			if (!Instance)
 			{
-				Class = nullptr;
+				Instance = NewObject<UModBehavior>(Current, Object.Class.Get());
 			}
-			if (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
-			    !Class->GetPathName().Equals(Path, ESearchCase::IgnoreCase) || Phase != EState::Preparing)
-			{
-				Error = Mod.Package->ModId + TEXT(": invalid Mod object class ") + Path;
-				return false;
-			}
-			Classes.Emplace(Class);
-		}
-		for (const auto& Class : Classes)
-		{
-			const bool bHasConcreteDescendant = Classes.ContainsByPredicate(
-			    [&Class](const auto& Candidate)
-			    { return Candidate.Get() != Class.Get() && Candidate->IsChildOf(Class.Get()); });
-			if (bHasConcreteDescendant)
-			{
-				continue;
-			}
-			UObject* Outer = Class->IsChildOf(UModBehavior::StaticClass()) ? static_cast<UObject*>(Current) : Game;
-			UObject* Instance = NewObject<UObject>(Outer, Class.Get());
 			if (!IsValid(Instance) || Phase != EState::Preparing)
 			{
 				Error = Mod.Package->ModId + TEXT(": Mod object could not be prepared.");
 				return false;
 			}
-			if (auto* Lifecycle = Cast<UModInstance>(Instance))
-			{
-				UModInstance::SetExtensionWorld(*Lifecycle, *Current, Mod.Package->ModId);
-			}
 			Instances.Add(FObjectKey(Instance), Index);
 			Mod.Instances.Emplace(Instance);
 		}
-		if (Mod.Package->HasNativeExtension())
+		if (Persistent.Native)
 		{
 			auto* Instance = NewObject<UModNativeExtensionInstance>(Game);
 			UModInstance::SetExtensionWorld(*Instance, *Current, Mod.Package->ModId);
 			Instances.Add(FObjectKey(Instance), Index);
 			Mod.NativeOwner.Reset(Instance);
 			Mod.Native = MakeShared<FNativeExtension>();
-			if (!Mod.Native->Open(*Mod.Package, *Instance, AsShared(), Error))
+			if (!Mod.Native->Open(*Mod.Package, Persistent.Native.ToSharedRef(), *Instance, AsShared(), Error))
 			{
 				return false;
 			}
@@ -445,6 +342,7 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			++Mod.RegisteredInstances;
 			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
 			{
+				const Mod::FScopedModWorld Scope(Lifecycle, Current);
 				Lifecycle->RegisterExtensions();
 			}
 			else
@@ -494,6 +392,7 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		{
 			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
 			{
+				const Mod::FScopedModWorld Scope(Lifecycle, Current);
 				Lifecycle->BindExtensions();
 			}
 			if (Phase != EState::Preparing)
@@ -804,8 +703,21 @@ void FModExtensionWorld::Drain()
 			const auto& Instance = Mod.Instances[Entry];
 			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
 			{
-				TGuardValue<TOptional<FObjectKey>> Owner(CleanupOwner, TOptional<FObjectKey>(FObjectKey(Lifecycle)));
-				Lifecycle->ReleaseExtensions(Entry < Mod.RegisteredInstances);
+				if (UWorld* Current = World.Get())
+				{
+					const Mod::FScopedModWorld Scope(Lifecycle, Current);
+					if (Entry < Mod.RegisteredInstances)
+					{
+						TGuardValue<TOptional<FObjectKey>> Owner(CleanupOwner,
+						                                         TOptional<FObjectKey>(FObjectKey(Lifecycle)));
+						Lifecycle->ExecuteOnModWorldClosing();
+					}
+					if (auto* Host = APIHostOwner.Get())
+					{
+						Host->RevokeModCallers(*Lifecycle, Current);
+					}
+					Lifecycle->ClearExtensionWorldActions(*Current);
+				}
 			}
 			else if (auto* Behavior = Cast<UModBehavior>(Instance.Get()))
 			{

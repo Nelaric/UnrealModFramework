@@ -12,6 +12,13 @@ class UModInstance;
 struct FModExtensionSession;
 struct FModExtensionWorld;
 
+namespace Mod::Loader
+{
+enum class ELoadOrigin : uint8;
+struct FLoadResult;
+struct FPackageSelection;
+} // namespace Mod::Loader
+
 namespace Mod::API
 {
 /// An authorized caller and its generated player service binding.
@@ -112,6 +119,17 @@ public:
 	 */
 	MODAPI_API TModResult<void> RevokeCaller(const Mod::API::FCaller& Caller);
 
+	/** @brief Starts the Mod session for this GameInstance on the Game Thread.
+	 * @param Selection Enabled, required and pinned archives for the session.
+	 * @param Grants Exact capability overrides for the selected Mods.
+	 * @param OutError Diagnostic if startup or selection fails.
+	 * @return Whether the selected Mods completed GameInstance startup.
+	 * @details World preparation reuses this set. For explicit package
+	 * selection, call this before opening the first World.
+	 */
+	MODAPI_API bool StartExtensionSession(const Mod::Loader::FPackageSelection& Selection,
+	                                      const TMap<FString, TSet<FName>>& Grants, FString& OutError);
+
 	/** @brief Releases the selected Mod set on the game thread.
 	 * @return Whether all extension Worlds have drained and the set can change.
 	 */
@@ -131,8 +149,11 @@ public:
 	 * the same World as the requesting Mod.
 	 */
 	TModResult<Mod::API::FWorldCaller> AuthorizeWorldCaller(UModInstance& Mod, FName TypeId, const TCHAR* Signature);
-	/// Revokes all native World callers issued for this lifecycle instance.
-	void RevokeModCallers(UModInstance& Mod);
+	/** @brief Revokes calls bound to a Mod instance.
+	 * @param Mod Instance whose callers are revoked.
+	 * @param World Scope to revoke, or null for all Worlds of the instance.
+	 */
+	void RevokeModCallers(UModInstance& Mod, const UWorld* World = nullptr);
 	/// Borrows the registry until subsystem shutdown, or returns null.
 	MODAPI_API Mod::API::FRegistry* GetRegistry() const
 	{
@@ -147,6 +168,7 @@ public:
 private:
 	friend struct FModExtensionWorld;
 	TSharedPtr<FModExtensionSession> ExtensionSession;
+	FDelegateHandle LoadCompletionHandle;
 
 	struct FPlayerScope
 	{
@@ -166,11 +188,15 @@ private:
 	void CloseLocalPlayer(ULocalPlayer* Player);
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void ReleasePlayerScope(const TWeakObjectPtr<ULocalPlayer>& Player, const FPlayerScope& Entry);
+	void OnModLoadCompleted(Mod::Loader::ELoadOrigin Origin, const FString& Path,
+	                        TConstArrayView<Mod::Loader::FLoadResult> Results);
+	void StartDefaultExtensionSession();
 
 	TUniquePtr<Mod::API::FRegistry> Registry;
 	TArray<Mod::API::FRegistration> Types;
 	TMap<TWeakObjectPtr<UWorld>, Mod::API::FScope> Worlds;
 	TMap<TWeakObjectPtr<ULocalPlayer>, FPlayerScope> Players;
 	TSharedPtr<const FAuthorizeWorldCaller> WorldCallerPolicy;
-	TMap<TWeakObjectPtr<UModInstance>, TMap<FName, Mod::API::FWorldCaller>> ModCallers;
+	using FWorldProviderKey = TPair<TWeakObjectPtr<const UWorld>, FName>;
+	TMap<TWeakObjectPtr<UModInstance>, TMap<FWorldProviderKey, Mod::API::FWorldCaller>> ModCallers;
 };

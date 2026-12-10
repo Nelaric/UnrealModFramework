@@ -18,10 +18,11 @@ struct FExtensionOptions
 	std::span<const char* const> After;
 };
 
-/// Holds a native Mod session and its World-local object registry.
+/// Holds a native Mod object registry and the binding of its owning session.
 struct FWorld
 {
-	explicit FWorld(FWorldBinding InBinding) : Binding(InBinding)
+	explicit FWorld(FWorldBinding InBinding, FWorld* InGameInstance = nullptr)
+	    : Binding(InBinding), GameInstance(InGameInstance)
 	{
 	}
 
@@ -40,17 +41,22 @@ struct FWorld
 		{
 			throw FError{UMF_ExtensionDenied};
 		}
-		if (bClosing || NextId == std::numeric_limits<uint64>::max())
+		auto& Id = GameInstance ? GameInstance->NextId : NextId;
+		if (bClosing || Id == std::numeric_limits<uint64>::max())
 		{
 			throw FError{UMF_ExtensionExpired};
 		}
 		std::erase_if(Objects, [](const auto& Entry) { return Entry.second.expired(); });
-		if (Objects.size() >= 4096)
+		if (GameInstance)
+		{
+			std::erase_if(GameInstance->Objects, [](const auto& Entry) { return Entry.second.expired(); });
+		}
+		if (Objects.size() + (GameInstance ? GameInstance->Objects.size() : 0) >= 4096)
 		{
 			throw FError{UMF_ExtensionConflict};
 		}
 		auto Object = std::make_shared<T>();
-		Object->ObjectId = ++NextId;
+		Object->ObjectId = ++Id;
 		Objects.emplace(Object->GetObjectId(), Object);
 		return Object;
 	}
@@ -58,7 +64,26 @@ struct FWorld
 	TStrongObjectPtr<UObject> Get(uint64 Id) const
 	{
 		const auto Found = Objects.find(Id);
-		return Found == Objects.end() ? nullptr : Found->second.lock();
+		if (Found != Objects.end())
+		{
+			return Found->second.lock();
+		}
+		return GameInstance ? GameInstance->Get(Id) : nullptr;
+	}
+
+	template <class FVisit> void VisitObjects(FVisit Visit) const
+	{
+		if (GameInstance)
+		{
+			GameInstance->VisitObjects(Visit);
+		}
+		for (const auto& [Id, Reference] : Objects)
+		{
+			if (auto Object = Reference.lock())
+			{
+				Visit(Id, std::move(Object));
+			}
+		}
 	}
 
 	template <class T>
@@ -78,16 +103,42 @@ struct FWorld
 		     ...);
 		if constexpr (IsConcreteExtension<T> && !bHasConcreteDescendant)
 		{
+			if constexpr (std::derived_from<T, UModInstance>)
+			{
+				if (GameInstance)
+				{
+					if constexpr (requires { typename T::UMFInterface; })
+					{
+						for (const auto& Root : GameInstance->Roots)
+						{
+							if (&Root->GetClass() == &Class)
+							{
+								T::UMFInterface::template UMFRegister<T>(*this, static_cast<T&>(*Root));
+								break;
+							}
+						}
+					}
+					return;
+				}
+			}
+			else if (Binding.GameInstanceHost)
+			{
+				return;
+			}
 			auto Object = New<T>();
 			Roots.push_back(Object);
 			if constexpr (requires { typename T::UMFInterface; })
 			{
-				T::UMFInterface::template UMFRegister<T>(*this, *Object);
+				if (Binding.Host)
+				{
+					T::UMFInterface::template UMFRegister<T>(*this, *Object);
+				}
 			}
 		}
 	}
 
 	FWorldBinding Binding;
+	FWorld* GameInstance;
 	std::map<FStringView, const UClass*> Classes;
 	std::map<uint64, TWeakObjectPtr<UObject>> Objects;
 	std::vector<TStrongObjectPtr<UObject>> Roots;
@@ -98,7 +149,10 @@ struct FWorld
 	bool bClosing = false;
 };
 
-/// Constructs a Mod-owned object in the active native World.
+/** @brief Constructs a Mod-owned object in the active session.
+ * @tparam T Mod object type to construct.
+ * @return A strong reference to the object.
+ */
 template <class T> TStrongObjectPtr<T> NewObject()
 {
 	auto* Frame = FCallFrame::Current;
@@ -110,7 +164,10 @@ template <class T> TStrongObjectPtr<T> NewObject()
 	return World->New<T>();
 }
 
-/// Resolves a Mod-owned object by its World-local identity.
+/** @brief Resolves a Mod-owned object visible to the active session.
+ * @param Id Session-local object identity.
+ * @return A strong reference, or null when the identity is unavailable.
+ */
 inline TStrongObjectPtr<UObject> FindModObject(uint64 Id)
 {
 	const auto* Frame = FCallFrame::Current;
@@ -285,6 +342,10 @@ inline uint32 UMF_EXTENSION_CALL NotifyWorld(uint64 Id, uint32 Phase)
 	if (Phase == UMF_NativeLoadCompleted && !World->bLoaded)
 	{
 		World->bLoaded = true;
+		if (World->GameInstance)
+		{
+			return UMF_ExtensionOk;
+		}
 	}
 	else if (Phase == UMF_NativeWorldReady && World->bLoaded && !World->bReady)
 	{
@@ -296,7 +357,8 @@ inline uint32 UMF_EXTENSION_CALL NotifyWorld(uint64 Id, uint32 Phase)
 	}
 	try
 	{
-		for (const auto& Object : World->Roots)
+		const auto& Roots = World->GameInstance ? World->GameInstance->Roots : World->Roots;
+		for (const auto& Object : Roots)
 		{
 			if (auto* Instance = dynamic_cast<UModInstance*>(Object.get()))
 			{
@@ -333,11 +395,11 @@ inline void ClearStrongReferences(UObject& Object)
 	}
 }
 
-/// Releases isolated cycles of reflected strong references in this World.
+/// Releases isolated reference cycles in the current Mod session.
 inline void CollectModGarbage()
 {
-	const auto Binding = CurrentWorld();
-	const auto* World = FWorld::Find(Binding.Session);
+	const auto* Frame = FCallFrame::Current;
+	const auto* World = Frame ? FWorld::Find(Frame->World.Session) : nullptr;
 	if (!World || World->bClosing)
 	{
 		throw FError{UMF_ExtensionExpired};
@@ -350,13 +412,8 @@ inline void CollectModGarbage()
 		bool bLive = false;
 	};
 	std::map<uint64, FEntry> Graph;
-	for (const auto& [Id, Reference] : World->Objects)
-	{
-		if (auto Object = Reference.lock())
-		{
-			Graph.emplace(Id, FEntry{std::move(Object), {}, 0, false});
-		}
-	}
+	World->VisitObjects([&Graph](uint64 Id, TStrongObjectPtr<UObject> Object)
+	                    { Graph.emplace(Id, FEntry{std::move(Object), {}, 0, false}); });
 	for (auto& [Id, Entry] : Graph)
 	{
 		for (const UStruct* Type = &Entry.Object->GetClass(); Type; Type = Type->GetSuperStruct())
@@ -412,14 +469,22 @@ inline void UMF_EXTENSION_CALL CloseWorld(uint64 Id)
 	World->bClosing = true;
 	if (World->bLoaded)
 	{
-		for (auto Entry = World->Roots.rbegin(); Entry != World->Roots.rend(); ++Entry)
+		const auto& Roots = World->GameInstance ? World->GameInstance->Roots : World->Roots;
+		for (auto Entry = Roots.rbegin(); Entry != Roots.rend(); ++Entry)
 		{
 			if (auto* Instance = dynamic_cast<UModInstance*>(Entry->get()))
 			{
 				const FCallFrame Frame(*Instance, World->Binding);
 				try
 				{
-					Instance->OnModBeforeUnload();
+					if (World->GameInstance)
+					{
+						Instance->OnModWorldClosing();
+					}
+					else
+					{
+						Instance->OnModBeforeUnload();
+					}
 				}
 				catch (...)
 				{
@@ -536,13 +601,8 @@ inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflect
 		if (Operation == UMF_NativeListObjects)
 		{
 			std::vector<TStrongObjectPtr<UObject>> Live;
-			for (const auto& [ObjectId, Reference] : World->Objects)
-			{
-				if (const auto Current = Reference.lock())
-				{
-					Live.push_back(Current);
-				}
-			}
+			World->VisitObjects([&Live](uint64, TStrongObjectPtr<UObject> Object)
+			                    { Live.push_back(std::move(Object)); });
 			WriteNumber(Output, static_cast<uint32>(Live.size()));
 			for (const auto& Entry : Live)
 			{
@@ -653,7 +713,8 @@ inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflect
 }
 
 template <class... T, class FConnect>
-uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_ExtensionSessionV2* Out, FConnect Connect)
+uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_ExtensionSessionV2* Out, FConnect Connect,
+                     FWorld* GameInstance = nullptr)
 {
 	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_NATIVE_SDK_ABI_VERSION || !Host->Register ||
 	    !Host->Unregister || !Host->Next || !Host->FindHostQuery || !Host->Log || !Host->ResolveObject ||
@@ -668,7 +729,7 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
 		{
 			return UMF_ExtensionSignature;
 		}
-		auto World = std::make_unique<FWorld>(FWorldBinding{Host, Session});
+		auto World = std::make_unique<FWorld>(FWorldBinding{Host, Session}, GameInstance);
 		const auto [Entry, Added] = FWorld::Sessions.try_emplace(Session, std::move(World));
 		if (!Added)
 		{
@@ -677,6 +738,49 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
 		*Out = {sizeof(*Out), UMF_NATIVE_SDK_ABI_VERSION, Session, &CloseWorld, &NotifyWorld, &ReflectWorld};
 		(Entry->second->AddClass<T, T...>(), ...);
 		return UMF_ExtensionOk;
+	}
+	catch (const FError& Error)
+	{
+		return Error.Code <= UMF_ExtensionCallbackFailed ? Error.Code : UMF_ExtensionCallbackFailed;
+	}
+	catch (...)
+	{
+		return UMF_ExtensionCallbackFailed;
+	}
+}
+
+template <auto Connect, class... T>
+uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_ExtensionHostV2* Host, uint64_t Session,
+                                                      UMF_ExtensionSessionV2* Out)
+{
+	auto* GameInstance = FWorld::Find(User);
+	if (!GameInstance || !GameInstance->Binding.GameInstanceHost || !GameInstance->bLoaded || GameInstance->bClosing)
+	{
+		return UMF_ExtensionExpired;
+	}
+	return RegisterWorld<T...>(Host, Session, Out, Connect, GameInstance);
+}
+
+template <auto Connect, class... T>
+uint32 OpenGameInstance(const UMF_GameInstanceHostV1* Host, uint64 Session, UMF_GameInstanceSessionV1* Out)
+{
+	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_GAME_INSTANCE_ABI_VERSION || !Host->Log ||
+	    !Session || !Out || Out->StructSize != sizeof(*Out) || Out->Version != UMF_GAME_INSTANCE_ABI_VERSION)
+	{
+		return UMF_ExtensionSignature;
+	}
+	try
+	{
+		auto Instance = std::make_unique<FWorld>(FWorldBinding{nullptr, Session, Host});
+		const auto [Entry, Added] = FWorld::Sessions.try_emplace(Session, std::move(Instance));
+		if (!Added)
+		{
+			return UMF_ExtensionConflict;
+		}
+		*Out = {sizeof(*Out), UMF_GAME_INSTANCE_ABI_VERSION, Session, &RegisterGameInstanceWorld<Connect, T...>,
+		        &CloseWorld};
+		(Entry->second->AddClass<T, T...>(), ...);
+		return NotifyWorld(Session, UMF_NativeLoadCompleted);
 	}
 	catch (const FError& Error)
 	{

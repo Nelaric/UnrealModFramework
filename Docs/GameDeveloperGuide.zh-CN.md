@@ -39,12 +39,12 @@ int32 ChangeScore(int32 Delta);
 
 框架收集工程及已启用的工程插件和外部插件中的蓝图导出。打开 **蓝图Mod导出**，创建独立声明并设置作用域、签名和权限。在 API 实现图中编写实现。将 **Hook Point** 或 **Publish Event** 接入玩法图，并为 Hook 提供原版逻辑。编译并保存资产。导出只收集已保存资产中接通的 Hook 和 Event。移动或重命名时保留已发布的身份。蓝图实例 API 接受标量输入和标量或空返回值。使用生成 SDK 支持的载荷和操作组合。
 
-### 接入 World 就绪和关闭流程
+### 接入 Mod 启动与 World 就绪流程
 
-1. 在 Game Thread 上使用 `UModAPIHostSubsystem::RegisterWorldProvider` 注册各个有效的 World API 提供者，并在所需期间保留注册。
-2. 定义游戏开放的内容槽和 Patch 锚点。开放玩法前以游戏的 World 策略调用 `UModExtensionSubsystem::Prepare`。准备成功并且 `IsReady` 后才允许玩家进入。用 `SetFailureHandler` 处理 World 的终止失败。分别处理包准入和 World 就绪结果。
+1. 启动扫描选中的包完成准入且 API 宿主就绪后，框架启动默认的 GameInstance Mod 会话。游戏若显式选择包集合或授权，设置 `bPrepareWorldAtStartup=False`，在准备首个 World 前调用 `UModAPIHostSubsystem::StartExtensionSession` 指定选择。每个持久化 Mod 实例在会话中收到一次加载完成回调。
+2. 在 Game Thread 提前登记启动所需的 World 提供者、内容槽和必需的 Patch 锚点。单机默认由 World 子系统的 `OnWorldBeginPlay` 在 GameMode 启动 Actor 之前调用 `UModExtensionSubsystem::Prepare`。宿主使用自定义 World 策略时，在首次受影响的玩法调用前显式准备。要求计划就绪才能开局的游戏，在调用 `Super::StartPlay` 前校验 `IsReady`，并通过 `SetFailureHandler` 或 `GetFailure` 报告错误。C++ Actor 在 `Super::BeginPlay()` 返回后调用需要绑定该 Actor 的初始化 Hook。
 3. 多人游戏将握手接入连接准入。登录时校验发行及契约身份，Join 前要求客户端确认就绪计划。加载存档时在应用 World 效果前校验发行物与必需 Mod，并提供 Mod 数据和持久引用的迁移。
-4. 关闭时调用 `Stop` 停止接收并排空回调，同时清理游戏持有的引用。进入新 World 后重新获取绑定。变更包集合时，在全部 World 排空后调用 `EndExtensionSession`。替换已加载的原生版本时启动新进程。
+4. 关闭时调用 `Stop` 停止接收并排空回调，同时清理游戏持有的引用。GameInstance 的 Mod 状态跨地图保留，进入新 World 后重新获取绑定。全部 World 排空后可以调用 `EndExtensionSession` 结束会话。替换已加载的原生版本时启动新进程。
 
 API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
@@ -103,7 +103,7 @@ SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己
 
 Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor 使用 `-UsePaks -UseIoStore` 启动。若需加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 节加入 `s.AllowUnversionedContentInEditor=1`。
 
-包通过准入后，默认可以使用宿主已发布的 Hook、Event 和 API，以及当前 World 提供的内容槽、Patch 锚点和服务。宿主会校验签名、阶段和允许的操作。游戏需要按 Mod 限制权限时，可在显式加载时设置 `FLoadPolicy::Grants`，或在首次准备 World 时设置 `FWorldPolicy::Grants`。把某个 Mod 的权限集合设为空时，该 Mod 只能执行无需授权的操作。
+GameInstance 的加载完成回调可以初始化 Mod 自有状态。World 计划负责绑定已发布的 Hook、Event、API、内容槽、Patch 锚点和服务，宿主校验签名、阶段和允许的操作。可在显式加载时设置 `FLoadPolicy::Grants`，也可调用 `StartExtensionSession` 设置会话授权。由首个 World 的显式 `Prepare` 启动会话时，可以同时通过 `FWorldPolicy::Grants` 设置授权。空授权集合只允许无需授权的操作。
 
 在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节可以调整包发现、准入和网络兼容性策略。
 

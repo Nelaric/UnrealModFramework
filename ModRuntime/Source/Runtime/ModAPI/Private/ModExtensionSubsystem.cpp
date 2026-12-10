@@ -110,10 +110,11 @@ void UModExtensionSubsystem::OnWorldTearDown(UWorld* World)
 	}
 }
 
-void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
+void UModExtensionSubsystem::OnWorldBeginPlay(UWorld& World)
 {
-	if (World == GetWorld() && State && State->Phase == EState::New && World->HasBegunPlay() &&
-	    World->GetGameInstance() && World->GetNetMode() == NM_Standalone && !World->bIsTearingDown && GConfig &&
+	Super::OnWorldBeginPlay(World);
+	if (State && State->Phase == EState::New && World.GetGameInstance() && World.GetNetMode() == NM_Standalone &&
+	    !World.bIsTearingDown && GConfig &&
 	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, GGameIni))
 	{
 		FString Error;
@@ -122,6 +123,10 @@ void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
 			UE_LOG(LogModExtensionHost, Error, TEXT("Could not automatically prepare World extensions: %s"), *Error);
 		}
 	}
+}
+
+void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
+{
 	if (World == GetWorld() && IsReady() && State->Depth == 0)
 	{
 		const auto WorldState = State;
