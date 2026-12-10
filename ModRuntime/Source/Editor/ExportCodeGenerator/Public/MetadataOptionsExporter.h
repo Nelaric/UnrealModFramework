@@ -10,7 +10,13 @@ namespace Mod::ExportCodeGenerator
 class FMetadataOptionsExporter
 {
 public:
-	/// Writes the option catalog to a project-relative or absolute path.
+	/** @brief Writes resolved choices and redirects for native analysis.
+	 * @pre Use on the Game Thread with an existing project.
+	 * @param Path JSON destination, relative to the project or absolute.
+	 * @param OutError Receives a project, input or write diagnostic.
+	 * @return True when the UTF-8 catalog has been written.
+	 * @details The snapshot records enabled plugin and config inputs.
+	 */
 	static EXPORTCODEGENERATOR_API bool Export(const FString& Path, FString& OutError);
 };
 } // namespace Mod::ExportCodeGenerator

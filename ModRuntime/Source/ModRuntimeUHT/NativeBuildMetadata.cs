@@ -17,7 +17,10 @@ public static class NativeBuildMetadata
 {
 	internal sealed record Target(string name, string platform, string configuration, string architecture);
 
-	/// <summary>Records the linked host produced by UBT.</summary>
+	/// <summary>Publishes the verified linked host for the prepared desktop target.</summary>
+	/// <param name="request">Path to the UBT finalization request containing the target and receipt.</param>
+	/// <param name="logger">Receives verification diagnostics and timing.</param>
+	/// <remarks>Runs when the target variant has a prepared watch context and UBT owns finalization.</remarks>
 	public static void FinalizeTarget(string request, ILogger logger)
 	{
 		using JsonDocument context = JsonDocument.Parse(File.ReadAllBytes(request));
@@ -62,7 +65,10 @@ public static class NativeBuildMetadata
 		}
 	}
 
-	/// <summary>Prepares metadata and reports whether bootstrapping changed native build inputs.</summary>
+	/// <summary>Reuses or imports the Editor-produced metadata for the current UBT target.</summary>
+	/// <param name="request">Path to UBT's project, engine and target request.</param>
+	/// <param name="logger">Receives diagnostics from UBT and the native tools.</param>
+	/// <returns>True when a metadata bootstrap imported new native build inputs.</returns>
 	public static bool Prepare(string request, ILogger logger)
 	{
 		using JsonDocument context = JsonDocument.Parse(File.ReadAllBytes(request));
@@ -154,6 +160,8 @@ public static class NativeBuildMetadata
 				return false;
 			}
 
+			// INVARIANT: Record the producer identity before extracting. The
+			// import compares that identity to the completed metadata bundle.
 			NativeBuildAnalysis.BuildMetadataEditor(project, editorName, logger, stock);
 			fields["before"] = Process("capture");
 			ExportEditorMetadata(project, engine, editor.platform, snapshot.FullName, logger);
