@@ -15,7 +15,15 @@ namespace fs = std::filesystem;
 class ResultOutput
 {
 public:
+	/** @brief Reports an action failure to stderr and its result file.
+	 * @param Output Result file, or empty for diagnostics only.
+	 * @return 130 for a cancelled build, or 1 for any other failure.
+	 */
 	static int ReportFailure(const std::exception& Error, const fs::path& Output);
+	/** @brief Executes an SDK action and delivers its JSON result.
+	 * @param Output Destination replaced atomically, or empty to use stdout.
+	 * @return Zero if the result was written, or a failure exit code.
+	 */
 	template <typename ActionType> static int ExecuteWithResult(const fs::path& Output, ActionType Action);
 };
 

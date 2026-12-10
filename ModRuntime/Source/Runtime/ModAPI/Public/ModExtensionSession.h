@@ -20,20 +20,48 @@ class MODAPI_API FModNetworkHandshake
 public:
 	/// Fingerprints the generated host API, Hook, and Event contracts.
 	static FString GetContractDigest();
-	/// Builds the single URL option submitted in the client's login request.
+	/** @brief Builds the UMF option sent in the client's login request.
+	 * @param Extensions Ready World plan, or null to resolve mounted packages.
+	 * @return A versioned gameplay release identity, or empty when no
+	 * valid local release can be resolved.
+	 */
 	static FString MakeLoginOption(const UModExtensionSubsystem* Extensions);
-	/// Compares the client's admitted releases with the ready server World.
+	/** @brief Compares the client's login identity with the ready World.
+	 * @param Extensions Ready server World plan.
+	 * @param Options UE login options carrying the UMF option.
+	 * @param Error Receives the admission diagnostic on rejection.
+	 * @return True when protocol, network version and gameplay releases
+	 * are compatible.
+	 */
 	static bool VerifyLogin(const UModExtensionSubsystem& Extensions, const FString& Options, FString& Error);
 	/// Sends the server's plan before UE sends Welcome.
 	static bool SendPlan(const UModExtensionSubsystem& Extensions, UNetConnection& Connection);
-	/// Accepts and validates a control message for the current pending join.
+	/** @brief Handles a pending connection's server plan control message.
+	 * @param Connection Pending peer that sent this plan.
+	 * @param Message UE game-specific control message kind.
+	 * @param Value Version, map package and gameplay digest in one record.
+	 * @param Error Receives the diagnostic when a recognized plan is rejected.
+	 * @return True when this is a plan message, including invalid plans.
+	 */
 	bool ReceivePlan(UNetConnection& Connection, uint8 Message, const FString& Value, FString& Error);
-	/// Verifies the pending peer and map before UE loads network gameplay.
+	/** @brief Checks the pending plan against the peer and map to load.
+	 * @param Connection Peer whose plan was received.
+	 * @param URL UE travel destination.
+	 * @param Digest Receives the approved server plan digest on success.
+	 * @param Error Receives the diagnostic if the peer or map differs.
+	 * @return True when the pending plan matches this travel request.
+	 */
 	bool GetExpectedPlan(const UNetConnection& Connection, const FURL& URL, FString& Digest, FString& Error) const;
 	/// Confirms the ready client plan to the server on the pending connection.
 	static bool ConfirmPlan(const UModExtensionSubsystem& Extensions, UNetConnection& Connection,
 	                        const FString& Digest);
-	/// Checks whether an acknowledgment matches the ready server plan.
+	/** @brief Handles the acknowledgment of a ready server plan.
+	 * @param Extensions Server World plan to compare against.
+	 * @param Message UE game-specific control message kind.
+	 * @param Value Client-reported plan digest.
+	 * @param bAccepted Receives validity for a recognized acknowledgment.
+	 * @return True when the message is an acknowledgment.
+	 */
 	static bool ReceiveAcknowledgment(const UModExtensionSubsystem& Extensions, uint8 Message, const FString& Value,
 	                                  bool& bAccepted);
 	/// Clears the plan when the pending join ends or fails.

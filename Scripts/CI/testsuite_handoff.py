@@ -83,6 +83,12 @@ def wait_for_editor_artifact(candidate, target, kind):
 
 
 class TestSuiteHandoff:
+    """Transfers verified metadata and Game checkpoints within one CI run.
+
+    The envelope binds the target to its candidate, SDK and engine. Resume
+    checks the files and input identities before reusing the checkpoint.
+    """
+
     def __init__(self, build, platform, candidate, release, engine_commit):
         require(
             is_digest(candidate, 40) and is_digest(engine_commit, 40), "Invalid source or engine commit for CI handoff."
@@ -143,6 +149,7 @@ class TestSuiteHandoff:
         )
 
     def identity(self, target):
+        """Return the identity shared by the producer envelope and consumers."""
         return {
             "run": os.environ["GITHUB_RUN_ID"],
             "candidate": self.candidate,

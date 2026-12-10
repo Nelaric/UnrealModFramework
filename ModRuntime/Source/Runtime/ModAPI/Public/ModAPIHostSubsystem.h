@@ -75,7 +75,9 @@ public:
 	                                  FName);
 
 	/** @brief Sets the Mod authorization policy on the game thread.
-	 * @param Policy The delegate that selects a world and permissions.
+	 * @param Policy Delegate that selects World and permissions. An unbound
+	 * delegate restores authorization through the World extension plan.
+	 * @post Existing Mod callers and their bindings are revoked.
 	 */
 	MODAPI_API void SetWorldCallerPolicy(FAuthorizeWorldCaller Policy);
 
@@ -85,6 +87,8 @@ public:
 	 * @param Signature The generated table signature.
 	 * @param Permissions The host-approved permissions.
 	 * @return The caller, binding and native tokens, or an error.
+	 * @details World cleanup or a player-controller change revokes the
+	 * player scope. Reopen the binding for the new player context.
 	 */
 	MODAPI_API TModResult<Mod::API::FLocalPlayerCaller>
 	OpenLocalPlayer(ULocalPlayer* Player, FName TypeId, const TCHAR* Signature, TSet<FName> Permissions);
@@ -116,13 +120,28 @@ public:
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	/// Borrows a published host query on the Game Thread, or returns null.
 	static void* ResolveHostQuery(const char* Module, const char* Symbol);
+	/** @brief Authorizes a World API caller using policy or the live plan.
+	 * @param Mod Active lifecycle instance in this GameInstance.
+	 * @param TypeId Published provider type.
+	 * @param Signature Expected generated table signature.
+	 * @return A scoped caller with native tokens, or an authorization error.
+	 * @details A live matching caller may be reused. Policy must select
+	 * the same World as the requesting Mod.
+	 */
 	TModResult<Mod::API::FWorldCaller> AuthorizeWorldCaller(UModInstance& Mod, FName TypeId, const TCHAR* Signature);
+	/// Revokes all native World callers issued for this lifecycle instance.
 	void RevokeModCallers(UModInstance& Mod);
+	/// Borrows the registry until subsystem shutdown, or returns null.
 	MODAPI_API Mod::API::FRegistry* GetRegistry() const
 	{
 		return Registry.Get();
 	}
+	/** @brief Obtains the scope for a live World in this GameInstance.
+	 * @param World World owned by this GameInstance.
+	 * @return A scope valid until World cleanup, or a lifecycle error.
+	 */
 	MODAPI_API TModResult<Mod::API::FScope> FindOrOpenWorldScope(UWorld* World);
 
 private:

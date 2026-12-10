@@ -186,6 +186,8 @@ EError FBlueprintCall::Process(UObject& Target, TFunctionRef<void(void*)> Write,
 	};
 	Write(Parameters);
 	Target.ProcessEvent(Resolved, Parameters);
+	// LIFETIME: Blueprint execution can invalidate the reflected layout.
+	// Recheck it before exposing the result storage to the reader.
 	if (!IsCurrent())
 	{
 		return EError::BindingExpired;
