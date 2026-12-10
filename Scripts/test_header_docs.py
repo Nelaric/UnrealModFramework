@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from check_header_docs import Header, changed_source_findings, xml_findings
+from header_doc_ast import prepare_command
 from header_doc_rules import is_project_header
 from report_header_docs import build_report, main
 
@@ -137,6 +138,44 @@ def scan(*units):
 
 
 class HeaderReportTests(unittest.TestCase):
+    def test_python_scanner_reads_the_ubt_msvc_response_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            response = directory / "Compile Module.rsp"
+            response.write_text(
+                r'/I"Source Path" /DNAME=\"Value\" /std:c++20 /c /FoLookup.obj',
+                encoding="utf-8",
+            )
+            command = {
+                "directory": str(directory),
+                "file": "Lookup.cpp",
+                "command": 'cl.exe @"Compile Module.rsp" Lookup.cpp',
+            }
+            analysis = ["--target=x86_64-pc-windows-msvc"]
+            working_directory, source, arguments = prepare_command(command, analysis)
+        self.assertEqual(working_directory, directory)
+        self.assertEqual(source, directory / "Lookup.cpp")
+        self.assertEqual(
+            arguments,
+            [
+                "clang",
+                "-x",
+                "c++",
+                "-working-directory",
+                str(directory),
+                "-fms-extensions",
+                "-fms-compatibility",
+                "-fdelayed-template-parsing",
+                "-I",
+                "Source Path",
+                "-D",
+                'NAME="Value"',
+                "-std=c++20",
+                *analysis,
+                str(source),
+            ],
+        )
+
     def test_partial_coverage_intersects_skipped_ranges_across_units(self):
         unseen = "ModRuntime/Source/Test/Private/Hidden.h"
         evidence = scan(
@@ -174,7 +213,7 @@ class HeaderReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             output = root / "header-docs.json"
-            argv = ["report_header_docs.py", "ModTool", str(root / "GenerationRequest.json"), ".", str(output)]
+            argv = ["report_header_docs.py", str(root / "GenerationRequest.json"), ".", str(output)]
             with patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(), 0)
             report = json.loads(output.read_text(encoding="utf-8"))

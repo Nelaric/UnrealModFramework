@@ -147,15 +147,11 @@ class TestSuiteBuild:
         variant = Path("Intermediate/ModTools/ModHeaderTool/HostTargets") / self.variant / "GenerationRequest.json"
         staged_host = self.work / "test-run/Host"
         project = staged_host if (staged_host / variant).is_file() else self.suite
-        tool = self.mbt
-        if tool.stem == "ModBuildTool":
-            tool = tool.parent.parent / "ModHeaderTool" / f"ModHeaderTool{EXE}"
         report = self.work / "header-docs.json"
         subprocess.run(
             [
                 sys.executable,
                 self.source / "Scripts/report_header_docs.py",
-                tool,
                 project / variant,
                 project / "Plugins/ModRuntime",
                 report,
