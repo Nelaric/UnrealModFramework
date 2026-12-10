@@ -138,6 +138,10 @@ jobs:
         if: &qualitytools ${{ !cancelled() && steps.quality_tools.outcome == 'success' }}
         working-directory: source
         run: python Scripts/run_doxygen.py
+      - name: Validate Changed Header Documentation
+        if: *qualitytools
+        working-directory: source
+        run: python Scripts/check_header_docs.py HEAD^1
       - name: Validate Python
         if: *reviewed
         working-directory: source
