@@ -97,6 +97,8 @@ void WorkflowPlan::Run()
 	tf::Taskflow Flow;
 	std::vector<tf::Task> Tasks;
 	std::vector<std::exception_ptr> Failures(Nodes.size());
+	// LOCKING: Each worker writes only its node's byte. Dependency edges
+	// order reads of predecessor state after those writes.
 	std::vector<unsigned char> Succeeded(Nodes.size());
 	Tasks.reserve(Nodes.size());
 	for (TaskId Id = 0; Id < Nodes.size(); ++Id)
@@ -131,6 +133,8 @@ void WorkflowPlan::Run()
 		Tasks.push_back(Entry);
 	}
 	auto& Pool = Executor();
+	// LOCKING: A nested plan on this executor joins cooperatively so its
+	// caller can continue scheduling work while waiting for completion.
 	if (Pool.this_worker_id() >= 0)
 	{
 		Pool.corun(Flow);
