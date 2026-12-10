@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "JsonDocument.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
 
@@ -46,7 +47,8 @@ std::string JsonDocument::Text(const Json& Document, const char* Key)
 
 void JsonDocument::RequireFormat(const Json& Document, std::string_view Format, std::initializer_list<int> Versions)
 {
-	if (Format == "UMF.SdkContract" && Document.contains("projectionVersion") && Document.contains("exports"))
+	if (Format == Tools::ArtifactProtocol::SDKContract.Name && Document.contains("projectionVersion") &&
+	    Document.contains("exports"))
 	{
 		throw std::runtime_error(
 		    "UnsupportedProjection: native UE view contracts are not ContextHandlesV1 client contracts. "

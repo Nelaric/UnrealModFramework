@@ -21,7 +21,7 @@
 		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 	</PropertyGroup>
 	<ItemGroup>
-		<Compile Include="../../Platform/Unreal/ToolPlatform.cs" Link="Platform/ToolPlatform.cs" />
+		<Compile Include="../Runtime/Core/HAL/Private/UHT/ToolPlatform.cs" Link="Platform/ToolPlatform.cs" />
 		<Reference Include="EpicGames.Build">
 			<HintPath>$(EngineDir)/Binaries/DotNET/UnrealBuildTool/EpicGames.Build.dll</HintPath>
 			<Private>false</Private>

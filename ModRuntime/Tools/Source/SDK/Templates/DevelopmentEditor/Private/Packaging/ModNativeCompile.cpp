@@ -1,16 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModNativeCompile.h"
 
-#include "BinaryInspector.h"
+#include "ModAuthorNativeImage.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "ModArchiveWriter.h"
 #include "ModNativeSources.h"
 #include "ModProjectPackage.h"
-
-#include <filesystem>
-#include <fstream>
-#include <stdexcept>
 
 namespace Mod::Editor
 {
@@ -140,36 +136,8 @@ bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Ta
 		return false;
 	}
 #endif
-	try
+	if (!ValidateAuthorNativeImage(Library, Target.Platform, Target.Architecture, Sources.bReflected, OutError))
 	{
-		const int64 Size = IFileManager::Get().FileSize(*Library);
-		if (Size <= 0 || Size > 64ll * 1024 * 1024)
-		{
-			throw std::runtime_error("The native extension is missing or exceeds 64 MiB.");
-		}
-#if PLATFORM_WINDOWS
-		FString NativePath = Library;
-		FPaths::MakePlatformFilename(NativePath);
-		if (NativePath.StartsWith(TEXT("\\\\")))
-		{
-			NativePath = TEXT("\\\\?\\UNC\\") + NativePath.Mid(2);
-		}
-		else
-		{
-			NativePath = TEXT("\\\\?\\") + NativePath;
-		}
-		std::ifstream Image(std::filesystem::path(*NativePath), std::ios::binary);
-#else
-		std::ifstream Image(TCHAR_TO_UTF8(*Library), std::ios::binary);
-#endif
-		BuildTool::BinaryInspector::ValidateImage(
-		    Image, Size, TCHAR_TO_UTF8(Target.Platform), TCHAR_TO_UTF8(Target.Architecture), "DynamicLibrary",
-		    Sources.bReflected ? "UMF_RegisterExtensionsV2" : "UMF_RegisterExtensionsV1",
-		    Sources.bReflected ? "" : "UMF_RegisterExtensionsV2");
-	}
-	catch (const std::exception& Error)
-	{
-		OutError = UTF8_TO_TCHAR(Error.what());
 		return false;
 	}
 	OutLibrary = Library;

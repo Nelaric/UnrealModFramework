@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "GenerationOutput.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Execution/WorkflowPlan.h"
 #include "Host/Files/BuildLock.h"
 #include "Host/Files/File.h"
@@ -66,7 +67,7 @@ void GenerationOutput::PublishGeneratedFiles(const fs::path& Directory, const st
 		{
 			const auto Previous = nlohmann::json::parse(TextFile::ReadTextFile(Entry.path()), nullptr, false);
 			if (Previous.is_object() &&
-			    (Previous.value("format", "") == "UMF.GeneratedArtifacts" ||
+			    (Previous.value("format", "") == Tools::ArtifactProtocol::GeneratedArtifacts.Name ||
 			     Previous.value("format", "") == "UMF.UbtHostArtifacts") &&
 			    Previous.value("outputLayout", "") == "Flat")
 			{

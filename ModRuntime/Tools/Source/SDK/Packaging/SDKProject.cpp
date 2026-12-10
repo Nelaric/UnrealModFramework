@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "SDKProject.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Common/Files/ProjectDescriptor.h"
 #include "Host/Files/Path.h"
 #include "Host/Process/ProcessEnvironment.h"
@@ -116,11 +117,12 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 			continue;
 		}
 		const Json Batch = JsonDocument::ReadJson(Manifest);
-		if (Batch.value("schemaVersion", 0) != 5)
+		if (Batch.value("schemaVersion", 0) != Tools::ArtifactProtocol::GeneratedArtifacts.Version)
 		{
 			continue;
 		}
-		JsonDocument::RequireFormat(Batch, "UMF.GeneratedArtifacts", {5});
+		JsonDocument::RequireFormat(Batch, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
+		                            {Tools::ArtifactProtocol::GeneratedArtifacts.Version});
 		const std::string Name = JsonDocument::Text(Batch, "target");
 		const std::string Platform = JsonDocument::Text(Batch, "platform");
 		const std::string Configuration = JsonDocument::Text(Batch, "configuration");

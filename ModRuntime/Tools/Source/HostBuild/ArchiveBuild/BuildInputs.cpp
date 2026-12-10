@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "BuildInputs.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/Executable.h"
 #include "Host/Files/Path.h"
 #include "Common/Files/WatchedFiles.h"
@@ -111,8 +112,10 @@ Request BuildInputs::ReadRequest(const fs::path& ContextPath, const fs::path& Ma
 	Request.Root = Request.ManifestPath.parent_path();
 	Request.Context = ContextDocument::ReadJson(Request.ContextPath);
 	Request.Manifest = ContextDocument::ReadJson(Request.ManifestPath);
-	ContextDocument::RequireFormat(Request.Context, "UMF.ModHostContext", {2});
-	ContextDocument::RequireFormat(Request.Manifest, "UMF.GeneratedArtifacts", {1, 2, 3});
+	ContextDocument::RequireFormat(Request.Context, Tools::ArtifactProtocol::HostContext.Name,
+	                               {Tools::ArtifactProtocol::HostContext.Version});
+	// Standalone archive requests use the earlier manifest layouts.
+	ContextDocument::RequireFormat(Request.Manifest, Tools::ArtifactProtocol::GeneratedArtifacts.Name, {1, 2, 3});
 	const int ManifestVersion = Request.Manifest.at("schemaVersion").get<int>();
 	const bool bHasBatchMetadata = ManifestVersion >= 2;
 	if (Request.Manifest.value("status", "") != "Complete" || !Request.Manifest.contains("unresolvedTypeCount") ||

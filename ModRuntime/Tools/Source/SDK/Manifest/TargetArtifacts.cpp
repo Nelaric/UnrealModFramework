@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "TargetArtifacts.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
 #include "SDK/Manifest/ContractSchema.h"
@@ -190,7 +191,8 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 			throw std::runtime_error("SDK output overlaps the generated input root.");
 		}
 		const Json Batch = JsonDocument::ReadJson(Manifest);
-		JsonDocument::RequireFormat(Batch, "UMF.GeneratedArtifacts", {5});
+		JsonDocument::RequireFormat(Batch, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
+		                            {Tools::ArtifactProtocol::GeneratedArtifacts.Version});
 		if (Batch.value("purpose", "Host") != (Request.bContractOnly ? "SdkContract" : "Host"))
 		{
 			throw std::runtime_error("The generation purpose differs from the requested SDK workflow.");

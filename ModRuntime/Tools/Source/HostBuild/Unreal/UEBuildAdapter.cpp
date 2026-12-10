@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "UEBuildAdapter.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Execution/WorkflowPlan.h"
 #include "Host/Files/BuildLock.h"
 #include "Host/Files/File.h"
@@ -247,8 +248,9 @@ Json UEBuildAdapter::FinalizeUETarget(const fs::path& ContextSetPath, const fs::
 	{
 		throw std::runtime_error("SDK-only generation cannot verify a linked host target.");
 	}
-	if (Batch.at("format") == "UMF.GeneratedArtifacts" &&
-	    (Batch.at("schemaVersion") == 4 || Batch.at("schemaVersion") == 5))
+	if (Batch.at("format") == Tools::ArtifactProtocol::GeneratedArtifacts.Name &&
+	    (Batch.at("schemaVersion") == 4 ||
+	     Batch.at("schemaVersion") == Tools::ArtifactProtocol::GeneratedArtifacts.Version))
 	{
 		const auto Engine =
 		    Pipeline.contains("engineDirectory")
@@ -312,8 +314,8 @@ Json UEBuildAdapter::FinalizeUETarget(const fs::path& ContextSetPath, const fs::
 		Json Binary = Request.OwningBinary;
 		Binary["ownerModules"] = {Owner};
 		Binary["contentHash"] = Hash::HashFile(Request.BinaryPath);
-		const Json Record = {{"format", "UMF.ModHostLinkReceipt"},
-		                     {"schemaVersion", 1},
+		const Json Record = {{"format", Tools::ArtifactProtocol::HostLinkReceipt.Name},
+		                     {"schemaVersion", Tools::ArtifactProtocol::HostLinkReceipt.Version},
 		                     {"status", "Succeeded"},
 		                     {"target", Request.Context.at("target")},
 		                     {"binary", Binary},

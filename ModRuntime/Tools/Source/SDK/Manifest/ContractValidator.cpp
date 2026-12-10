@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ContractValidator.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
 #include "Common/NativeHookLayout.h"
@@ -28,7 +29,8 @@ using Json = nlohmann::json;
 void ContractValidator::ValidateContract(SDKRequest& Request)
 {
 	const Json& Contract = Request.Contract;
-	JsonDocument::RequireFormat(Contract, "UMF.SdkContract", {4});
+	JsonDocument::RequireFormat(Contract, Tools::ArtifactProtocol::SDKContract.Name,
+	                            {Tools::ArtifactProtocol::SDKContract.Version});
 	if (Contract.value("status", "") != "Complete" || Contract.value("unresolvedTypeCount", -1) != 0 ||
 	    Contract.value(ContractFields::AdapterABIKey(Contract), "") != "ContextHandlesV1")
 	{
@@ -424,7 +426,7 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	const fs::path Path =
 	    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
 	const Json Connection = JsonDocument::ReadJson(Path);
-	JsonDocument::RequireFormat(Connection, "UMF.ClientABI", {4});
+	ContractSchema::RequireClientABIFormat(Connection);
 	if (Connection.value("status", "") != "Complete" || Connection.value("abiVersion", 0) != 1 ||
 	    Connection.value(ContractFields::AdapterABIKey(Connection), "") != "ContextHandlesV1")
 	{

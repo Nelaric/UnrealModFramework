@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "GenerationManifest.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Common/Files/WatchedFiles.h"
 #include "Execution/WorkflowPlan.h"
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
@@ -157,9 +158,9 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	const auto InputHash = Hash::HashBytes(Inputs.Dependencies.dump() + ContextHash);
 	const auto& Outputs = OutputTask.Get();
 	const auto GenerationId = Hash::HashBytes(InputHash + Batch.ContractHash + GeneratorVersion + Outputs.Hashes);
-	Json Manifest = {{"schemaVersion", 5},
+	Json Manifest = {{"schemaVersion", Tools::ArtifactProtocol::GeneratedArtifacts.Version},
 	                 {"generatorVersion", GeneratorVersion},
-	                 {"format", "UMF.GeneratedArtifacts"},
+	                 {"format", Tools::ArtifactProtocol::GeneratedArtifacts.Name},
 	                 {"outputLayout", "Flat"},
 	                 {"backend", "UObjectAPI." + Model.Input.Platform + ".v1"},
 	                 {"target", Model.Input.Target},

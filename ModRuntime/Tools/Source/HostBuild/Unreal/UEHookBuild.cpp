@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "UEHookBuild.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/BuildLock.h"
 #include "Host/Files/Executable.h"
 #include "Host/Files/File.h"
@@ -86,7 +87,7 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 	const Json Manifest =
 	    ContextDocument::ReadJson(Path::ResolveGeneratedPath(Generated, Game + ".generated-artifacts.json"));
 	const std::string Format = ContextDocument::Text(Manifest, "format");
-	if ((Format != "UMF.GeneratedArtifacts" && Format != "UMF.UbtHostArtifacts") ||
+	if ((Format != Tools::ArtifactProtocol::GeneratedArtifacts.Name && Format != "UMF.UbtHostArtifacts") ||
 	    Manifest.value("purpose", "Host") != "Host" || Manifest.at("status") != "Complete" ||
 	    Manifest.at("target") != Target.Target || Manifest.at("platform") != Target.Platform ||
 	    Manifest.at("configuration") != Target.Configuration || Manifest.at("architecture") != Target.Architecture)

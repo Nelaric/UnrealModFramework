@@ -31,13 +31,22 @@ SDK builds consume validated metadata and generated artifacts. Publication
 commits the manifest after its files and final checks. A refresh of the current
 SDK keeps a recovery journal in case the build is interrupted.
 
+## Artifact formats
+
+The current format tags and schema versions are declared in
+[ArtifactProtocol.h](Contracts/ArtifactProtocol.h). MHT writes the artifacts
+and MDT validates their content against the selected target. SDK settings
+are read and validated by the SDK build in the game project.
+
 ## Build inputs
 
 The CMake entry point is one directory up. The target recipes and resource
 embedding script live in `../cmake/`. Release executables are
-published under `../build/` by the build scripts. Native host adapters are
-shared with the plugin in `../../Platform/`.
+published under `../build/` by the build scripts. `Platform/` owns the native
+tool's host, binary format and compiler adapters.
 
 `SDK/Templates/` owns the C++ source and headers embedded in the authoring
-SDK. The resource manifest maps these source files to installed SDK paths.
+SDK. The resource manifest also stages the UE author image validator from
+`../../Source/Runtime/Core/HAL/Private/AuthorSDK/`. UHT compiles its own
+platform adapter from the same HAL module.
 [Build entry](../CMakeLists.txt) · [Resource manifest](../ModSDKTool/Resources/DevelopmentEditor/Files.cmake)

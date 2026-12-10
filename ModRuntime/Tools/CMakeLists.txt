@@ -16,7 +16,7 @@ if(NOT DEFINED UMF_RELEASE_TOOL_OUTPUT_ROOT AND CMAKE_BINARY_DIR STREQUAL "${CMA
 endif()
 
 include(cmake/Common.cmake)
-add_subdirectory(../Platform Platform)
+include(cmake/Platform.cmake)
 
 add_library(ModToolExecution STATIC Source/Execution/WorkflowPlan.cpp)
 target_include_directories(ModToolExecution SYSTEM PRIVATE ThirdParty/taskflow/include)
@@ -25,7 +25,9 @@ target_link_libraries(ModToolExecution PUBLIC ModToolPlatform)
 target_compile_features(ModToolExecution PUBLIC cxx_std_20)
 set_target_properties(ModToolExecution PROPERTIES CXX_EXTENSIONS NO)
 
-add_library(ModToolContracts STATIC Source/Contracts/HookProtocol.cpp)
+add_library(ModToolContracts STATIC
+    Source/Contracts/ArtifactProtocol.h
+    Source/Contracts/HookProtocol.cpp)
 target_include_directories(ModToolContracts SYSTEM PUBLIC ThirdParty/nlohmann/include)
 target_link_libraries(ModToolContracts PUBLIC ModToolSupport)
 

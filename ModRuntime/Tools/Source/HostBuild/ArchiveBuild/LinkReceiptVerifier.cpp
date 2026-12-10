@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "LinkReceiptVerifier.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
 #include "Target/Binary/BinaryInspector.h"
@@ -22,7 +23,8 @@ using Json = nlohmann::json;
 Json LinkReceiptVerifier::VerifyLink(const Request& Request, const Json& Plan, const fs::path& LinkPath,
                                      const Json& Record, const std::string& LinkHash)
 {
-	ContextDocument::RequireFormat(Record, "UMF.ModHostLinkReceipt");
+	ContextDocument::RequireFormat(Record, Tools::ArtifactProtocol::HostLinkReceipt.Name,
+	                               {Tools::ArtifactProtocol::HostLinkReceipt.Version});
 	if (Record.value("status", "") != "Succeeded" || Record.at("target") != Request.Context.at("target"))
 	{
 		throw std::runtime_error("The link record is unsuccessful or belongs to another Target.");
@@ -111,7 +113,8 @@ Json LinkReceiptVerifier::VerifyLink(const Request& Request, const Json& Plan, c
 		throw std::runtime_error("InputsChanged: compiler dependencies changed during finalization.");
 	}
 	Json Result = Plan;
-	Result["format"] = "UMF.ModHostLinkedArtifacts";
+	Result["format"] = Tools::ArtifactProtocol::LinkedArtifacts.Name;
+	Result["schemaVersion"] = Tools::ArtifactProtocol::LinkedArtifacts.Version;
 	Result["status"] = "Linked";
 	Result["binary"] = {{"id", ContextDocument::Text(Binary, "id")},
 	                    {"path", Path::PathToUtf8(BinaryPath)},

@@ -9,7 +9,6 @@ public class DevelopmentEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		CppStandard = CppStandardVersion.Cpp20;
 		bEnableExceptions = true;
-		PrivateDefinitions.Add("UMF_AUTHOR_EDITOR_INSPECTION=1");
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 		PrivateDependencyModuleNames.AddRange(
 			new[]

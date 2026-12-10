@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "NativeABIGenerator.h"
 
+#include "Contracts/ArtifactProtocol.h"
 #include "Analysis/Declarations/Generation/API.h"
 #include "Analysis/Declarations/Generation/APIParameter.h"
 #include "Analysis/Declarations/Generation/APIType.h"
@@ -94,8 +95,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		                       {"disconnectSymbol", Prefix + "_" + Module.Name + "_Disconnect"},
 		                       {"releaseObjectSymbol", Prefix + "_" + Module.Name + "_ReleaseObject"}});
 	}
-	Json Descriptor{{"format", "UMF.ClientABI"},
-	                {"schemaVersion", 4},
+	Json Descriptor{{"format", Tools::ArtifactProtocol::ClientABI.Name},
+	                {"schemaVersion", Tools::ArtifactProtocol::ClientABI.Version},
 	                {"status", "Complete"},
 	                {"adapterABI", "ContextHandlesV1"},
 	                {"abiVersion", 1},
@@ -662,8 +663,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	}
 	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null() &&
 	                             Lifecycle.value("schemaVersion", 0) >= 2;
-	Json SDK{{"format", "UMF.SdkContract"},
-	         {"schemaVersion", 4},
+	Json SDK{{"format", Tools::ArtifactProtocol::SDKContract.Name},
+	         {"schemaVersion", Tools::ArtifactProtocol::SDKContract.Version},
 	         {"adapterABI", "ContextHandlesV1"},
 	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
 	                        ? "Complete"
