@@ -160,9 +160,8 @@ class WorkflowPlan
 public:
 	/// Creates an empty workflow graph with no scheduled tasks.
 	WorkflowPlan() = default;
-	/// Keeps node ownership unique to one workflow graph.
+	/// Copying is disabled so task nodes retain one owning graph.
 	WorkflowPlan(const WorkflowPlan&) = delete;
-	/// Workflow ownership cannot be copied by assignment.
 	WorkflowPlan& operator=(const WorkflowPlan&) = delete;
 
 	/** @brief Adds a value-producing operation to the configured graph.
