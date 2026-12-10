@@ -19,6 +19,8 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Ast/FullView.h
     Source/Analysis/Declarations/Ast/FullViewSelection.cpp
     Source/Analysis/Declarations/Ast/FullViewSelection.h
+    Source/Analysis/Declarations/Ast/HeaderDocReport.cpp
+    Source/Analysis/Declarations/Ast/HeaderDocReport.h
     Source/Analysis/Declarations/Ast/Location.cpp
     Source/Analysis/Declarations/Ast/Location.h
     Source/Analysis/Declarations/Ast/Source.cpp
