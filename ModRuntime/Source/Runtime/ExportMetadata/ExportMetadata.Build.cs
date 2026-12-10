@@ -40,9 +40,10 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Configures native tool builds, MHT input tracking, and UBT host generation.</summary>
-	/// <param name="target">The host target rules.</param>
-	/// <param name="buildNativeTools">Whether to build the native tools in a pre-build step.</param>
+	/// <summary>Sets export definitions and registers native host generation steps for UBT.</summary>
+	/// <param name="target">The host target rules to update.</param>
+	/// <param name="buildNativeTools">Whether a pre-build step may build missing native tools.</param>
+	/// <exception cref="BuildException">Required host target inputs or bootstrap prerequisites are invalid.</exception>
 	public static void ConfigureTarget(TargetRules target, bool buildNativeTools = true)
 	{
 		bool bootstrap = IsBootstrap();
@@ -82,7 +83,7 @@ public class ExportMetadata : ModuleRules
 			&& File.Exists(buildScript)
 		)
 		{
-			// CALL expands percent escapes a second time.
+			// COMPAT: cmd.exe CALL expands percent escapes a second time.
 			string command = OperatingSystem.IsWindows()
 				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModRuntimeUHTTools || exit /b 1"
 				: GetUnixToolsBuildCommand(tools, buildScript, target.Type == TargetType.Editor);
@@ -145,7 +146,9 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Accepts existing host module rules during migration to automatic linkage.</summary>
+	/// <summary>Adds a private ModAPI dependency when the owner has no ModAPI dependency.</summary>
+	/// <param name="owner">The module that owns the host exports.</param>
+	/// <param name="target">Retained for existing module rules.</param>
 	public static void ConfigureHost(ModuleRules owner, ReadOnlyTargetRules target)
 	{
 		if (
@@ -157,13 +160,20 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Accepts legacy External rules for projects migrating to automatic host linkage.</summary>
+	/// <summary>Marks a legacy host-library module as External during migration.</summary>
+	/// <param name="libraryModule">The legacy module rules to update.</param>
+	/// <param name="target">Retained for existing module rules.</param>
+	/// <param name="owner">Retained for existing module rules.</param>
 	public static void ConfigureHostLibrary(ModuleRules libraryModule, ReadOnlyTargetRules target, string owner)
 	{
 		libraryModule.Type = ModuleType.External;
 	}
 
-	/// <summary>Registers a module's C++ exports and configures its dependencies and compile inputs.</summary>
+	/// <summary>Registers C++ exports and redirects stock UBT host builds to source copies.</summary>
+	/// <param name="owner">The module that owns the C++ export declarations.</param>
+	/// <param name="target">The target selecting the source-copy variant.</param>
+	/// <param name="addModuleDirectory">Registers a generated source root with UBT.</param>
+	/// <exception cref="BuildException">UBT cannot locate or register the module's source roots.</exception>
 	public static void ConfigureExportModule(
 		ModuleRules owner,
 		ReadOnlyTargetRules target,

@@ -1,4 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+// Windows and Linux read native notifications on the polling thread.
+// macOS accumulates notifications on a serial queue between polls.
 #include "ModDirectoryWatcher.h"
 
 #include "Misc/Paths.h"
@@ -25,6 +27,8 @@ void AddChange(FDirectoryChanges& Changes, FString Name)
 	if (!Changes.bRescan)
 	{
 		Changes.Names.Add(MoveTemp(Name));
+		// PERF: Bound the name set during notification bursts. A rescan
+		// lets the caller recover the complete directory state.
 		if (Changes.Names.Num() > 256)
 		{
 			Changes.Names.Reset();
@@ -54,6 +58,7 @@ struct FDirectoryWatcher::FNativeWatch
 	FSEventStreamRef Stream = nullptr;
 	dispatch_queue_t Queue = nullptr;
 	FString Path;
+	// LOCKING: Protects Pending and bRootChanged across callbacks and polls.
 	FCriticalSection ChangesLock;
 	FDirectoryChanges Pending;
 	bool bRootChanged = false;
@@ -170,6 +175,8 @@ FDirectoryWatcher::FNativeWatch::~FNativeWatch()
 	{
 		if (bActive)
 		{
+			// LIFETIME: Windows can still use Request and Buffer until the
+			// canceled read completes.
 			::CancelIoEx(DirectoryHandle, &Request);
 			DWORD Bytes = 0;
 			::GetOverlappedResult(DirectoryHandle, &Request, &Bytes, true);
@@ -280,6 +287,7 @@ FDirectoryWatcher::FNativeWatch::~FNativeWatch()
 	{
 		FSEventStreamStop(Stream);
 		FSEventStreamInvalidate(Stream);
+		// LIFETIME: Drain callbacks that hold a pointer to this watch.
 		dispatch_sync_f(Queue, nullptr, [](void*) {});
 		FSEventStreamRelease(Stream);
 		dispatch_release(Queue);
