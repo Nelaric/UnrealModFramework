@@ -49,7 +49,6 @@ public:
 	MHT_CLANG_API(clang_getCursorDefinition)
 	MHT_CLANG_API(clang_getCursorLocation)
 	MHT_CLANG_API(clang_getExpansionLocation)
-	MHT_CLANG_API(clang_getSpellingLocation)
 	MHT_CLANG_API(clang_getFileName)
 	MHT_CLANG_API(clang_File_tryGetRealPathName)
 	MHT_CLANG_API(clang_getCursorExtent)
@@ -88,10 +87,6 @@ public:
 	MHT_CLANG_API(clang_getFileContents)
 	MHT_CLANG_API(clang_getSkippedRanges)
 	MHT_CLANG_API(clang_disposeSourceRangeList)
-	MHT_CLANG_API(clang_getCursorDisplayName)
-	MHT_CLANG_API(clang_Cursor_getCommentRange)
-	MHT_CLANG_API(clang_Cursor_getRawCommentText)
-	MHT_CLANG_API(clang_Cursor_isMacroFunctionLike)
 #undef MHT_CLANG_API
 
 private:

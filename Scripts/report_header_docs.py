@@ -181,19 +181,19 @@ def write_report(path: Path, report: dict) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 5:
+    if len(sys.argv) != 4:
         print(
-            "Usage: python Scripts/report_header_docs.py <tool> <generation-request> <plugin-root> <report>",
+            "Usage: python Scripts/report_header_docs.py <generation-request> <plugin-root> <report>",
             file=sys.stderr,
         )
         return 2
-    tool, request, plugin, output = (Path(arg).resolve() for arg in sys.argv[1:])
+    request, plugin, output = (Path(arg).resolve() for arg in sys.argv[1:])
     try:
         if not request.is_file():
             raise ValueError("The target did not publish a UHT generation request")
-        group = ["header"] if tool.stem.casefold() == "modtool" else []
+        # Keep parser failures and timeouts outside the process writing the report.
         result = subprocess.run(
-            [tool, *group, "report-docs", request, plugin],
+            [sys.executable, Path(__file__).with_name("header_doc_ast.py"), request, plugin],
             capture_output=True,
             encoding="utf-8",
             timeout=180,

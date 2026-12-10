@@ -3,7 +3,6 @@
 
 #include "App/Header/OptionsCheck.h"
 #include "App/Header/ScanCommand.h"
-#include "Analysis/Declarations/Ast/HeaderDocReport.h"
 #include "Analysis/Declarations/Files/Path.h"
 #include "Analysis/Declarations/Generation/Generation.h"
 
@@ -28,8 +27,7 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	const bool bScan = Command == "scan";
 	const bool bCheckOptions = Command == "check-options";
 	const bool bGenerate = Command == "generate";
-	const bool bReport = Command == "report-docs";
-	if (!bScan && !bCheckOptions && !bGenerate && !bReport)
+	if (!bScan && !bCheckOptions && !bGenerate)
 	{
 		throw std::runtime_error("Unknown command '" + Command + "'. Use --help for usage.");
 	}
@@ -49,12 +47,6 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 		Generation::Generate(Path::PathFromUtf8(Arguments[2]));
 		return 0;
 	}
-	if (bReport)
-	{
-		std::cout << HeaderDocReport::Scan(Path::PathFromUtf8(Arguments[2]), Path::PathFromUtf8(Arguments[3])).dump()
-		          << '\n';
-		return std::cout ? 0 : 1;
-	}
 	const auto Project = Path::PathFromUtf8(Arguments[2]);
 	const auto Snapshot = Path::PathFromUtf8(Arguments[3]);
 	return bScan ? ScanCommand::RunScan(Project, Snapshot) : OptionsCheck::CheckOptions(Project, Snapshot);
@@ -68,7 +60,6 @@ Usage:
   ModHeaderTool scan <file.uproject|directory> <metadata-options.json>
   ModHeaderTool generate <GenerationRequest.json>
   ModHeaderTool check-options <file.uproject|directory> <metadata-options.json>
-  ModHeaderTool report-docs <GenerationRequest.json> <installed-plugin-root>
   ModHeaderTool --help
 
 generate resolves active API, Hook, and Event markers with libclang and a compilation
@@ -97,9 +88,6 @@ Invalid metadata or stale catalogs produce "file"(line,column) diagnostics and
 return 1 without writing a scan report.
 
 check-options exits with 2 if the catalog is missing, stale, or from an older schema.
-
-report-docs writes declaration evidence and coverage for an existing UBT generation
-to stdout, including translation units that could not be analyzed.
 
 scan is a lexical scan of MOD_EXPORT_API, MOD_EXPORT_EVENT and MOD_EXPORT_HOOK.
 Markers in editor-only WITH_EDITOR branches are ignored. Other conditional
