@@ -46,6 +46,8 @@ TArray<FExportedExtension> ReadExtensions(const UBlueprint& Blueprint)
 	}
 	TArray<UEdGraph*> Graphs;
 	Blueprint.GetAllGraphs(Graphs);
+	// INVARIANT: A declaration counts as used only when an executable
+	// graph edge reaches one of its own extension points.
 	TSet<FGuid> Points;
 	for (const UEdGraph* Graph : Graphs)
 	{

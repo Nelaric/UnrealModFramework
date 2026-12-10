@@ -128,7 +128,7 @@ def validate_testsuite():
     for target in targets:
         discover_tests(suite, target)
 
-    # Exercise the real entry points in an empty project layout after tests are added.
+    # Verify that a project with no cases succeeds with a zero-case summary.
     with tempfile.TemporaryDirectory(prefix="umf-empty-testsuite-") as directory:
         empty = Path(directory)
         runner = Path("Source/Infrastructure/Python/TestRunner.py")

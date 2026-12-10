@@ -50,8 +50,8 @@ TArray<FString> GetDefaultChoices(const EOptionKind Kind)
 
 bool HasExplicitOption(const TArray<FString>& Layers, const TCHAR* Key)
 {
-	// Merged config omits keys removed by an array command. Read only the
-	// layers UE loaded, retaining their original key names to detect the command.
+	// RATIONALE: An array removal can erase the merged key. Inspect the
+	// loaded layers so an intentionally cleared choice set stays empty.
 	for (const FString& Path : Layers)
 	{
 		FConfigFile Layer;

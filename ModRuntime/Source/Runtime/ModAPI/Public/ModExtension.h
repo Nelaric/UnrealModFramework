@@ -1,5 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExtension.h */
+/** @file ModExtension.h
+ * @brief Generated Hook and Event contracts and per-World dispatch state.
+ */
 #pragma once
 
 #include "ModAPIBlueprint.h"
@@ -112,25 +114,45 @@ ENUM_CLASS_FLAGS(EOperation)
 /// Stable definition and policy emitted by the export generator.
 struct FDefinition
 {
+	/// Published channel ID.
 	FName Id;
+	/// Version of the exported declaration.
 	FString Version;
+	/// Generated signature used to reject incompatible registrations.
 	FString Signature;
+	/// Published type for a separately projected callback source.
 	FName SourceTypeId;
+	/// Calling-table signature for the callback source projection.
 	FString SourceTypeSignature;
+	/// Whether dispatch wraps a host operation or publishes an Event.
 	EKind Kind = EKind::Event;
+	/// Wire format the handler must support.
 	EScalar Scalar = EScalar::Float;
+	/// Validation rules for a reflected or packed payload.
 	FPayloadType Payload;
+	/// Whether Event delivery waits for a World tick.
 	bool bQueued = false;
+	/// Whether a removed Event listener is skipped in the current dispatch.
 	bool bImmediateUnsubscribe = false;
+	/// Whether registration may observe or modify inputs before Core.
 	bool bPre = false;
+	/// Whether registration may observe or modify the completed result.
 	bool bPost = false;
+	/// Whether registration may wrap or replace Core.
 	bool bOn = false;
+	/// Operations the host may grant for the declared Hook stages.
 	EOperation Operations = EOperation::None;
+	/// Grant a Mod needs to subscribe.
 	FName Permission;
+	/// Grant a Mod needs to publish this Event.
 	FName PublishPermission;
+	/// Additional grant for replacing the Hook input.
 	FName ModifyInputsPermission;
+	/// Additional grant for cancelling before Core.
 	FName CancelPermission;
+	/// Additional grant for replacing the successful result.
 	FName ModifyResultPermission;
+	/// Whether Mods receive dispatch only on an authoritative World.
 	bool bAuthorityOnly = true;
 	FSoftClassPath BlueprintClass;
 	FName BlueprintCore;
@@ -146,33 +168,46 @@ struct FDefinition
 /// How to order this registration relative to other participating Mods.
 struct FOrder
 {
+	/// Lower values run first when no explicit edge orders the handlers.
 	int32 Priority = 0;
+	/// Participating Mod IDs this handler must precede.
 	TArray<FString> Before;
+	/// Participating Mod IDs that must run before this handler.
 	TArray<FString> After;
 };
 
 /// Status and complete result of a generated Hook call.
 template <class T> struct THookResult
 {
+	/// Result produced by a successful decision or committed operation.
 	T Value{};
+	/// Dispatch status, including errors after Core committed.
 	API::EError Error = API::EError::None;
+	/// Whether a valid Pre decision cancelled Core and supplied a result.
 	bool bCancelled = false;
+	/// Whether the operation produced effects that may outlive an error.
 	bool bCommitted = false;
 };
 
 /// Result of the host's original operation.
 template <class T> struct TCoreResult
 {
+	/// Value produced by the operation or its replacement.
 	T Value{};
+	/// Status from the operation or its replacement.
 	API::EError Error = API::EError::None;
+	/// Whether Core performed observable effects before returning.
 	bool bCommitted = false;
 };
 
 /// A handler's decision. Writes and cancellation require the declared grant.
 template <class T> struct THookDecision
 {
+	/// Proposed input, output or cancellation result for the current stage.
 	TOptional<T> Value;
+	/// A callback error ends Hook processing at this stage.
 	API::EError Error = API::EError::None;
+	/// Requests Pre cancellation with an authorized complete result.
 	bool bCancel = false;
 };
 
@@ -183,7 +218,10 @@ using FCoreResult = TCoreResult<float>;
 /// Float handler decision used by the original extension contract.
 using FHookDecision = THookDecision<float>;
 
-/// A copyable continuation, valid only during its wrapping callback.
+/** @brief A synchronous continuation for a wrapping Hook.
+ * @details The wrapper must invoke it exactly once on the Game Thread.
+ * Copies also expire when the wrapping callback returns.
+ */
 template <class T> using TNext = TFunction<TCoreResult<T>(T)>;
 
 /// Typed callbacks stored by a resolved scalar handler.
@@ -255,6 +293,7 @@ public:
 	}
 
 public:
+	/// Whether the selected stage and operation have a callable handler.
 	bool HasCallback() const
 	{
 		if (Stage == EStage::On)
@@ -269,6 +308,11 @@ public:
 		return Scalar == Expected;
 	}
 
+	/** @brief Borrows the typed callback table for dispatch.
+	 * @tparam T Scalar type checked against the channel before dispatch.
+	 * @pre UsesScalar(ScalarType<T>()) holds.
+	 * @return The typed table, or nullptr for the legacy float callbacks.
+	 */
 	template <class T> const THandlerCalls<T, UObject&>* GetTypedCalls() const
 	{
 		return static_cast<const THandlerCalls<T, UObject&>*>(TypedCalls.Get());
@@ -291,10 +335,20 @@ struct FSubscription
 	uint64 Serial = 0;
 };
 
-// Sorts registration indices for the World preparation and dispatch paths.
+/** @brief Orders handlers by dependencies and then stable tie breaks.
+ * @param Handlers Registrations in one stage or dependency graph.
+ * @param Out Receives indices. Use them only on success.
+ * @param Detail Receives the unsatisfied constraints on failure.
+ * @return True for a complete order. Cycles prevent publication.
+ */
 bool SortExtensions(TConstArrayView<FHandler> Handlers, TArray<int32>& Out, FString& Detail);
 
-/// Owns the staged and published handlers for one generated extension.
+/** @brief Owns staged and published handlers for one channel.
+ * @par Threading
+ * Use on the Game Thread. The dispatcher publishes staged edits at an
+ * outermost dispatch boundary. Immediate Event removal can skip a
+ * listener in the current snapshot.
+ */
 class FChannel
 {
 public:
@@ -310,16 +364,24 @@ public:
 	}
 
 public:
+	/// Stages a handler and returns its serial, or rejects a conflict.
 	TModResult<uint64> Add(FHandler Handler);
+	/// Withdraws a serial only from its owner and optional target.
 	void Remove(UObject& Owner, uint64 Serial, const UObject* Target);
+	/// Builds ordered snapshots and reports cycles or competing replacements.
 	bool Build(FString& Detail);
+	/// Installs the snapshots after all channels build successfully.
 	void Publish();
+	/// Drops staged edits while preserving immediate Event removals.
 	void Discard();
+	/// Appends a fingerprint input describing the currently published order.
 	void DescribeOrder(TArray<FString>& Out) const;
+	/// Checks the handler in the published or staged set, as requested.
 	bool Contains(const UModInstance& Owner, uint64 Serial, bool bPublished) const;
 	template <class T>
 	THookResult<T> Invoke(UObject& Source, T Value, TFunctionRef<TCoreResult<T>(T)> Core,
 	                      TFunctionRef<bool(T)> ValidateInput, TFunctionRef<bool(T)> ValidateResult);
+	/// Delivers to live listeners and logs listener errors without aborting.
 	template <class T> API::EError Emit(UObject& Source, T Value);
 
 private:

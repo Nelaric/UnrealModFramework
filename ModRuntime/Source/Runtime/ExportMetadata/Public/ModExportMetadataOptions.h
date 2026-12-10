@@ -21,28 +21,26 @@ enum class EOptionKind : uint8
 	EventPublishRule,
 };
 
-/// Reads the same project choices used by Blueprint export details.
+/** @brief Reads the project choices shared with Blueprint export details.
+ * @par Threading
+ * Call on the Game Thread after Unreal config is ready.
+ */
 class FOptions
 {
 public:
-	/** @brief Returns the available choices for an export metadata field.
-	 *
-	 * @details Reads the ModExportMetadata config section on the game thread.
-	 * Preserves config order and skips empty or duplicate entries.
-	 *
-	 * @param Kind Which export metadata field to read.
-	 * @return Configured identifiers, or an empty array if none exist.
+	/** @brief Loads available choices from the GameMod config hierarchy.
+	 * @param Kind Export metadata field to read.
+	 * @return Choices in config order, or built-in defaults when the field
+	 * is absent. An explicitly cleared field stays empty.
+	 * @details Trims each value and skips empty values, values containing
+	 * commas, and case-insensitive duplicates.
 	 */
 	static EXPORTMETADATA_API TArray<FString> Load(EOptionKind Kind);
 
-	/** @brief Checks one identifier against the shared project choices.
-	 *
-	 * @details Call on the game thread after Unreal config is ready. The
-	 * comparison is case sensitive. An empty value is never allowed.
-	 *
-	 * @param Kind Which export metadata field to check.
-	 * @param Value Identifier to check.
-	 * @return Whether the identifier is configured for that field.
+	/** @brief Tests an identifier against the resolved choices.
+	 * @param Kind Export metadata field to check.
+	 * @param Value Identifier to check without trimming.
+	 * @return True when a nonempty value matches a choice, ignoring case.
 	 */
 	static EXPORTMETADATA_API bool Contains(EOptionKind Kind, const FString& Value);
 };

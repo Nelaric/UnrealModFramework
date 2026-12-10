@@ -14,6 +14,18 @@ namespace Mod.UHT;
 /// <summary>Owns a child process and forwards its diagnostics to UHT.</summary>
 internal static class MHTProcess
 {
+	/// <summary>Runs a native analysis command and waits for process exit and output.</summary>
+	/// <param name="logger">UHT destination for tool diagnostics and timing.</param>
+	/// <param name="executable">Native tool to start.</param>
+	/// <param name="arguments">Unquoted arguments to encode for the process.</param>
+	/// <param name="workingDirectory">Directory used by the child process.</param>
+	/// <param name="timeoutSeconds">Deadline for exit and stream completion.</param>
+	/// <param name="description">Stage identified in timing and failure messages.</param>
+	/// <param name="allowedExitCode">Additional nonzero status accepted by the caller.</param>
+	/// <param name="environment">Environment passed to the child process.</param>
+	/// <param name="standardOutput">Optional borrowed stream for stdout. When absent, output joins diagnostics.</param>
+	/// <returns>The accepted process exit status.</returns>
+	/// <exception cref="UhtException">The deadline expires or the process returns another status.</exception>
 	internal static int Run(
 		ILogger logger,
 		string executable,

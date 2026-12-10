@@ -8,7 +8,8 @@ using UnrealBuildBase;
 
 namespace Mod.UHT;
 
-/// <summary>Preserves live UBT action inputs while an installed engine writes its no-PCH analysis actions.</summary>
+/// <summary>Preserves cached UBT compile inputs across an installed-engine analysis run.</summary>
+/// <remarks>Dispose restores the original bytes and timestamps before the outer build resumes.</remarks>
 internal sealed class InstalledBuildInputs : IDisposable
 {
 	private readonly Dictionary<string, (byte[] Bytes, DateTime Time)> originals = new();
@@ -71,6 +72,10 @@ internal sealed class InstalledBuildInputs : IDisposable
 		}
 	}
 
+	/// <summary>Copies analysis-only forced includes before the outer inputs are restored.</summary>
+	/// <param name="arguments">Compiler arguments updated to reference the copies.</param>
+	/// <param name="working">Directory used to resolve recorded include paths.</param>
+	/// <param name="destination">Directory retaining the analysis definitions.</param>
 	internal static void PinDefinitions(List<string> arguments, string working, string destination)
 	{
 		for (int index = 1; index < arguments.Count; ++index)

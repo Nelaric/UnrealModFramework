@@ -64,6 +64,11 @@ def raise_walk_error(error):
 
 
 def discover_tests(root, target):
+    """Return sorted case IDs for Common and the selected target.
+
+    IDs come from relative paths. Case-folded collisions and links are
+    rejected to keep case identities portable.
+    """
     if target not in ("Editor", "Game"):
         raise ValueError(f"Unknown TestSuite target: {target}")
     root = root.resolve(strict=True)
@@ -243,6 +248,12 @@ def test_directory():
 
 
 def run_test(script, environment, timeout=TIMEOUT_SECONDS):
+    """Run one case in a fresh directory with a private process tree.
+
+    Preparation, not-run and cancellation require both the matching exit
+    code and a valid marker. A preparation request releases this attempt's
+    process tree before its shared stage can run.
+    """
     check_path(script)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         reason = ""
@@ -281,6 +292,10 @@ def run_test(script, environment, timeout=TIMEOUT_SECONDS):
 
 
 def run_with_preparation(script, environment, timeout=TIMEOUT_SECONDS, ancestors=()):
+    """Retry a case after shared preparation, charging only case time.
+
+    Preparation uses its own stage budget. Reject repeated stages or cycles.
+    """
     attempted = set(ancestors)
     elapsed = 0.0
     while True:
@@ -331,6 +346,7 @@ def prepare(stage, environment, ancestors):
 
 
 def record_counts(counts, environment):
+    """Replace the report so CI can read the last complete case counts."""
     if filename := environment.get("_UMF_TEST_REPORT"):
         path = Path(filename)
         temporary = path.with_suffix(".tmp")

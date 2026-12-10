@@ -77,8 +77,9 @@ internal static class UBTPreparation
 			{
 				arguments.Add("-NoExecCodeGenActions");
 			}
-			// Installed UBT uses the regular target intermediate directory for GenerateClangDatabase.
-			// A cached outer makefile will execute its original response files as soon as UHT returns.
+			// COMPAT: Installed UBT writes analysis actions into the regular
+			// target's intermediate directory. Restore cached response files
+			// before the outer makefile resumes after UHT.
 			using var liveInputs = Unreal.IsEngineInstalled()
 				? new InstalledBuildInputs(
 					project,

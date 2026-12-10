@@ -97,21 +97,50 @@ struct FModSavePolicy
 class MODAPI_API FModExtensionSave
 {
 public:
-	/// Captures current package and plan metadata and retains optional blocks.
+	/** @brief Captures package and plan metadata for a save.
+	 * @param Extensions Ready World, or the World staging a save restore.
+	 * @param Policy Current host release and schema targets.
+	 * @param Snapshot Existing save data to update after validation.
+	 * @param Error Receives a failure diagnostic.
+	 * @return True when the captured snapshot satisfies the format bounds.
+	 * @details Retains optional Mod data and existing game payload bytes.
+	 */
 	static bool Capture(const UModExtensionSubsystem& Extensions, const FModSavePolicy& Policy,
 	                    FModSaveSnapshot& Snapshot, FString& Error);
 	/** @brief Migrates a copy, then publishes it only after validation.
+	 * @param Extensions World whose plan resolves persisted references.
+	 * @param Policy Host-owned compatibility and migration functions.
+	 * @param Original Source snapshot to migrate without modifying it.
+	 * @param Result Receives the migrated snapshot on success.
+	 * @param Error Receives a failure diagnostic.
+	 * @return Whether admission, migrations and reference validation passed.
 	 * @details Invoke before restoring gameplay. Missing optional Mod records
 	 * retain their original bytes, versions and provenance.
 	 */
 	static bool Migrate(const UModExtensionSubsystem& Extensions, const FModSavePolicy& Policy,
 	                    const FModSaveSnapshot& Original, FModSaveSnapshot& Result, FString& Error);
-	/// Checks save host and package requirements before World effects.
+	/** @brief Admits saved host and package identities before World effects.
+	 * @param Extensions Preparing or ready World with selected packages.
+	 * @param Policy Current host identities and compatibility decisions.
+	 * @param Original Snapshot to check.
+	 * @param Error Receives a diagnostic when admission fails.
+	 * @return True when required Mods and supported identities match.
+	 */
 	static bool Admit(const UModExtensionSubsystem& Extensions, const FModSavePolicy& Policy,
 	                  const FModSaveSnapshot& Original, FString& Error);
-	/// Deserializes a bounded binary save without invoking gameplay code.
+	/** @brief Reads one complete, bounded binary save envelope.
+	 * @param Source Path to the existing save file.
+	 * @param Snapshot Receives the decoded snapshot on success.
+	 * @param Error Receives a read or format failure diagnostic.
+	 * @return True when the full file is valid, including its final byte.
+	 * @details This Game Thread read invokes no migration callbacks.
+	 */
 	static bool ReadFile(const FString& Source, FModSaveSnapshot& Snapshot, FString& Error);
 	/** @brief Publishes a complete save at a new destination.
+	 * @param Destination Path to an unused save slot.
+	 * @param Snapshot Validated snapshot to serialize.
+	 * @param Error Receives a format or write failure diagnostic.
+	 * @return True when the complete new save is published.
 	 * @details Use a new slot for a migrated save. Existing files are preserved.
 	 */
 	static bool WriteNewFile(const FString& Destination, const FModSaveSnapshot& Snapshot, FString& Error);

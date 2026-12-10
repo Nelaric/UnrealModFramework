@@ -4,7 +4,10 @@
 
 #include "ModReflection.h"
 
-/// Receives the native SDK lifecycle of an admitted Mod World.
+/** @brief Receives Game Thread lifecycle calls for an admitted Mod World.
+ * @details Keep World-owned handles and callbacks scoped to the session.
+ * Lifecycle methods run with a World binding for synchronous host calls.
+ */
 class UModInstance : public UObject
 {
 public:
@@ -21,7 +24,7 @@ public:
 	}
 
 public:
-	/// Receives successful registration for this native instance.
+	/// Runs when the host enters the load-completed phase for this World.
 	virtual void OnModLoadCompleted()
 	{
 	}
@@ -29,7 +32,7 @@ public:
 	virtual void OnModWorldReady()
 	{
 	}
-	/// Releases user resources after World dispatch drains.
+	/// Releases user resources during close after World dispatch drains.
 	virtual void OnModBeforeUnload()
 	{
 	}

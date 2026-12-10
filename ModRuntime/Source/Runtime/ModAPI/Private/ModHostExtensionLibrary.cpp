@@ -124,6 +124,8 @@ DEFINE_FUNCTION(UModHostExtensionLibrary::execHookPointStruct)
 	using namespace Mod::Extension;
 	auto Error = Mod::API::EError::InvalidArgument;
 	bCancelled = bCommitted = false;
+	// INVARIANT: The int32 placeholders are UHT declarations. Read and
+	// copy actual values only through matching reflected VM properties.
 	if (Input && Output && Input->Struct == Output->Struct && Value && Result)
 	{
 		Error = Mod::API::EError::NotReady;

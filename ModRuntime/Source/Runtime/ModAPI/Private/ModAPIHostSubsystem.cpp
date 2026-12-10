@@ -75,6 +75,8 @@ TModResult<UModAPIHostSubsystem::FPlayerScope*> UModAPIHostSubsystem::OpenPlayer
 	auto& Entry = Players.Add(Player);
 	Entry.World = World;
 	Entry.Scope = MoveTemp(Opened.GetValue());
+	// LIFETIME: A controller change invalidates every provider and caller
+	// issued for the player's previous context.
 	Entry.ControllerChanged = Player->OnPlayerControllerChanged().AddWeakLambda(this, [this, Player](APlayerController*)
 	                                                                            { CloseLocalPlayer(Player); });
 	return TModResult<FPlayerScope*>::Success(&Entry);
@@ -241,6 +243,8 @@ TModResult<FWorldCaller> UModAPIHostSubsystem::AuthorizeWorldCaller(UModInstance
 		World = Grant.GetValue().World;
 		Permissions.Emplace(MoveTemp(Grant.GetValue().Permissions));
 	}
+	// SECURITY: The policy delegate can reenter and change authorization.
+	// Recheck both the policy and caller before issuing new tokens.
 	if (Policy != WorldCallerPolicy || !IsValid(&Mod) || Mod.GetModId().IsEmpty())
 	{
 		return FResult::Failure(EError::BindingExpired);

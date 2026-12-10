@@ -778,6 +778,8 @@ template <class T> EError UModExtensionSubsystem::EmitScalar(UObject& Source, FN
 	}
 	if (Definition.bQueued)
 	{
+		// LIFETIME: Queue a weak source and revalidate a borrowed object
+		// payload when dispatch runs on a later World tick.
 		constexpr int32 Capacity = 256;
 		if (WorldState->QueuedEvents.Num() >= Capacity)
 		{

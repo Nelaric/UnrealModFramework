@@ -13,17 +13,25 @@ struct FViewFactory;
 /// Specialized by MHT with stable type and calling-table identities.
 template <class T> struct TBindingTraits;
 
-/// An opaque, non-owning object binding with a cached typed calling table.
+/** @brief An opaque, non-owning binding for a published object view.
+ * @par Lifetime
+ * Resolve the calling table on the Game Thread when using the binding.
+ * Revoking the caller, scope or registration can invalidate the view.
+ */
 class MODAPI_API FObjectBinding
 {
 public:
 	/** @brief Validates and reads the cached calling table on the game thread.
 	 * @param TypeId Expected stable type identity.
 	 * @param Signature Expected generated table signature.
-	 * @return The table or a recoverable binding failure.
+	 * @return A borrowed table for this call, or a binding error.
 	 */
 	TModResult<const void*> ResolveCalls(FName TypeId, const TCHAR* Signature) const;
-	/// Gets a read-only binding with a callback-owned lifetime.
+	/** @brief Copies this binding with an explicit borrowed lifetime.
+	 * @param Lifetime Weak token for the period in which use is allowed.
+	 * @return A borrowed binding, or an error if this view cannot be used.
+	 * @details The borrowed binding retains the existing access rights.
+	 */
 	TModResult<FObjectBinding> Borrow(TWeakPtr<const uint8> Lifetime) const;
 
 private:
