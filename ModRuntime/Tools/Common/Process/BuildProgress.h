@@ -17,7 +17,7 @@ public:
 	{
 	}
 
-	/// Reports a started step without mixing progress into machine-readable stdout.
+	/// Reports a started step on the diagnostics stream.
 	void Advance(std::string_view Action)
 	{
 		const std::lock_guard Guard(Mutex);

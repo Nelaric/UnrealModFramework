@@ -17,7 +17,10 @@ public:
 	static constexpr char DevelopmentModuleName[] = "DevelopmentEditor";
 
 	static void PrepareSDKSource(const SDKRequest& Request, const fs::path& Source, bool bGameHost = false);
-	/// Writes the embedded editor plugin into the build workspace and returns its descriptor.
+	/** @brief Writes the embedded development editor plugin to Source.
+	 * @pre Source must not exist when called.
+	 * @return Path to the generated plugin descriptor.
+	 */
 	static fs::path PrepareDevelopmentSource(const fs::path& Source);
 };
 } // namespace Mod::SDKTool

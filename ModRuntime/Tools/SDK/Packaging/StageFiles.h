@@ -14,7 +14,9 @@ class StageFiles
 public:
 	static void CopyFile(const fs::path& Source, const fs::path& Destination);
 	static void CopyTree(const fs::path& Source, const fs::path& Destination, std::string_view ExcludedExtension = {});
-	/// Exchanges an owned destination with its verified replacement on the same filesystem.
+	/** @brief Replaces a published directory with its staged copy.
+	 * @see Mod::Platform::ReplaceDirectory for locks and backup ownership.
+	 */
 	static void ReplaceDirectory(const fs::path& Incoming, const fs::path& Destination);
 };
 } // namespace Mod::SDKTool

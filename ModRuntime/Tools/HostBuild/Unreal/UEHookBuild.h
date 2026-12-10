@@ -43,7 +43,7 @@ public:
 	static void RewriteNativeCompileActions(const fs::path& Actions);
 	static void ExportGameActions(const UEHookTarget& Target, const fs::path& Actions, bool bPrepare);
 	static void ExecuteGameActions(const UEHookTarget& Target, const fs::path& Actions);
-	/// Verifies the compiled image owning a Runtime module against the target receipt.
+	/// Verifies which compiled image supplies a Runtime module in the receipt.
 	static nlohmann::json VerifyGameRuntime(const UEHookTarget& Target, const std::string& Module);
 };
 } // namespace Mod::BuildTool

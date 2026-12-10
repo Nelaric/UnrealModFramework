@@ -9,7 +9,7 @@
 
 namespace Mod::SDKTool
 {
-/// Writes the UE-reflected behavior classes shared by the host and authoring SDKs.
+/// Writes reflected behavior types for both host and authoring SDKs.
 void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, const std::string& APIMacro,
                              const std::filesystem::path& Module, bool bGameHost);
 } // namespace Mod::SDKTool

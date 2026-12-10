@@ -9,7 +9,12 @@ namespace Mod::Editor
 {
 struct FModCookTarget;
 
-/// Prepares the author's project descriptor around an isolated Mod content mount.
+/** @brief Stages the SDK and a project descriptor for the Mod cook.
+ * @param WorkDirectory Staging root that owns the temporary project files.
+ * @param OutProject Path to the staged descriptor on success.
+ * @return True if the descriptor was saved. Failure can leave partial files
+ * in WorkDirectory, which the caller owns.
+ */
 bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName, const FString& SDKDirectory,
                            FString& OutProject);
 bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target,
