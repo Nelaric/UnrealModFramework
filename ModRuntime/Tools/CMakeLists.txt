@@ -15,34 +15,36 @@ if(NOT DEFINED UMF_RELEASE_TOOL_OUTPUT_ROOT AND CMAKE_BINARY_DIR STREQUAL "${CMA
     set(UMF_RELEASE_TOOL_OUTPUT_ROOT "${CMAKE_BINARY_DIR}")
 endif()
 
-add_subdirectory(Common)
-add_subdirectory(../Platform Platform)
+include(cmake/Common.cmake)
+include(cmake/Platform.cmake)
 
-add_library(ModToolExecution STATIC Execution/WorkflowPlan.cpp)
+add_library(ModToolExecution STATIC Source/Execution/WorkflowPlan.cpp)
 target_include_directories(ModToolExecution SYSTEM PRIVATE ThirdParty/taskflow/include)
-target_include_directories(ModToolExecution PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(ModToolExecution PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
 target_link_libraries(ModToolExecution PUBLIC ModToolPlatform)
 target_compile_features(ModToolExecution PUBLIC cxx_std_20)
 set_target_properties(ModToolExecution PROPERTIES CXX_EXTENSIONS NO)
 
-add_library(ModToolContracts STATIC Contracts/HookProtocol.cpp)
+add_library(ModToolContracts STATIC
+    Source/Contracts/ArtifactProtocol.h
+    Source/Contracts/HookProtocol.cpp)
 target_include_directories(ModToolContracts SYSTEM PUBLIC ThirdParty/nlohmann/include)
 target_link_libraries(ModToolContracts PUBLIC ModToolSupport)
 
 set(modtool_groups ModBuildTool ModSourceTool ModHeaderTool ModSDKTool)
-add_subdirectory(HostBuild)
-add_subdirectory(Analysis/Hooks)
-add_subdirectory(Analysis/Declarations)
-add_subdirectory(SDK)
+include(cmake/HostBuild.cmake)
+include(cmake/HookAnalysis.cmake)
+include(cmake/DeclarationAnalysis.cmake)
+include(cmake/SDK.cmake)
 
 add_executable(ModTool
-    App/Application.cpp
-    App/Application.h
-    App/Command.h
-    Workflows/DevelopmentSDK.cpp
-    Workflows/DevelopmentSDK.h
-    Workflows/EditorSDKTask.cpp
-    Workflows/EditorSDKTask.h)
+    Source/App/Application.cpp
+    Source/App/Application.h
+    Source/App/Command.h
+    Source/Workflows/DevelopmentSDK.cpp
+    Source/Workflows/DevelopmentSDK.h
+    Source/Workflows/EditorSDKTask.cpp
+    Source/Workflows/EditorSDKTask.h)
 modtool_add_platform_entry(ModTool)
 target_link_libraries(ModTool PRIVATE ModBuildToolCore ModSourceToolCore ModHeaderToolCore ModSDKToolCore ModToolContracts)
 target_compile_features(ModTool PRIVATE cxx_std_20)
