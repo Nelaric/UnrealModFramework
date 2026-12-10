@@ -12,9 +12,11 @@ struct Workspace
 {
 	enum class Layout
 	{
+		/// Owns a unique staging directory below Base.
 		Temporary,
+		/// Reuses an empty or marked work directory and clears it at teardown.
 		Fixed,
-		/// Owns a newly created output until the build completes.
+		/// Owns a fresh output directory until KeepOutput commits it.
 		Output
 	};
 
