@@ -14,7 +14,11 @@ namespace fs = std::filesystem;
 class ArchiveInspector
 {
 public:
-	/// Requires native objects and every requested symbol in the archive index.
+	/** @brief Validates a regular static archive for the requested target.
+	 * @param RequiredSymbols Nonempty list of names expected in the index.
+	 * @throws std::runtime_error if the archive lacks target-native objects
+	 * or entries for any required symbol.
+	 */
 	static void ValidateHostArchive(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
 	                                const std::vector<std::string>& RequiredSymbols);
 };

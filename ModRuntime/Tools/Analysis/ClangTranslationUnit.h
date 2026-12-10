@@ -21,7 +21,11 @@ concept ClangTranslationUnitApi = requires(const API& Clang, CXIndex Index, CXTr
 	} -> std::same_as<CXErrorCode>;
 };
 
-/// Owns one AST and its index in the order libclang requires for destruction.
+/** @brief Owns a libclang translation unit and the index that created it.
+ * @pre Keep the library loaded until this object and its handles are gone.
+ * @details The unit is destroyed before the index. Get returns a borrowed
+ * handle. Check ErrorCode after construction to detect a failed parse.
+ */
 class ClangTranslationUnit
 {
 public:
