@@ -12,14 +12,27 @@
 
 namespace Mod::Extension
 {
-/// Calls a native Hook with an independently typed argument list and result.
+/** @brief Dispatches the generated native Hook packet for one call.
+ * @details The wire layout concatenates one field per argument and
+ * one result field. Void Hooks reserve a byte in the result slot.
+ */
 template <class TResult, class... TArguments> struct TNativeHook
 {
 	using FArguments = std::tuple<TArguments...>;
 	using FWireResult = std::conditional_t<std::is_void_v<TResult>, uint8, TResult>;
 	static constexpr int32 InputSize = (0 + ... + sizeof(TArguments));
+	/// Total packet byte count expected by dispatch and continuation.
 	static constexpr int32 Size = InputSize + sizeof(FWireResult);
 
+	/** @brief Runs a Hook against its source and original operation.
+	 * @param Source Live object that owns the dispatch context.
+	 * @param Id Published Hook ID.
+	 * @param Original Original synchronous operation, borrowed for this call.
+	 * @param Arguments Generated input arguments.
+	 * @return For non-void Hooks, the validated result or a default value.
+	 * @details Unpackable initial inputs bypass dispatch. A readable result
+	 * can survive a later dispatch error if the operation committed.
+	 */
 	static TResult Dispatch(UObject& Source, FName Id, TFunctionRef<TResult(TArguments...)> Original,
 	                        TArguments... Arguments)
 	{

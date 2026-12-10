@@ -9,7 +9,10 @@ struct FModExtensionWorld;
 
 namespace Mod::API
 {
-/// Keeps the World and target alive for one generated service call.
+/** @brief Keeps a managed World service live during one generated call.
+ * @details An entered guard holds the target and accounts for an active
+ * World dispatch until the guard is destroyed on the Game Thread.
+ */
 class MODAPI_API FServiceInvocation
 {
 public:
@@ -37,10 +40,11 @@ public:
 	 * @param InRegister The generated entry point in the owning module.
 	 * @param InModule The module that owns the native query, when present.
 	 * @param InExportHash The generated export contract digest, when present.
+	 * @details The callback and strings are borrowed from the owning module.
 	 */
 	explicit FGeneratedHostRegistration(FRegister InRegister, const TCHAR* InModule = nullptr,
 	                                    const TCHAR* InExportHash = nullptr);
-	/// Collects the distinct export digests registered by this host.
+	/// Appends unique registered export digests on the Game Thread.
 	static void DescribeContracts(TArray<FString>& Digests);
 	/// Withdraws the entry point and invalidates its live type registrations.
 	~FGeneratedHostRegistration();
@@ -70,8 +74,9 @@ struct MODAPI_API FHostAccess
 	 * @param Scope Required scope kind.
 	 * @param Permissions Required exact permission identifiers.
 	 * @param bMutable Whether the source member may mutate its target.
-	 * @param Invocation Holds the service call until the bridge returns.
-	 * @return The host object or a recoverable validation failure.
+	 * @param Invocation Fresh guard required for a managed World service.
+	 * It keeps the target live and defers teardown until bridge return.
+	 * @return A host-owned object for this call or a validation error.
 	 */
 	static TModResult<UObject*> Enter(const FObjectBinding& Binding, FName TypeId, EScope Scope,
 	                                  TConstArrayView<FName> Permissions, bool bMutable,
