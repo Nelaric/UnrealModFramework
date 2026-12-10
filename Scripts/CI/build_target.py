@@ -143,6 +143,29 @@ class TestSuiteBuild:
             options.append("-UmfPrepareGame")
         self.run_ubt(*options)
 
+    def header_doc_report(self):
+        variant = Path("Intermediate/ModTools/ModHeaderTool/HostTargets") / self.variant / "GenerationRequest.json"
+        staged_host = self.work / "test-run/Host"
+        project = staged_host if (staged_host / variant).is_file() else self.suite
+        tool = self.mbt
+        if tool.stem == "ModBuildTool":
+            tool = tool.parent.parent / "ModHeaderTool" / f"ModHeaderTool{EXE}"
+        report = self.work / "header-docs.json"
+        subprocess.run(
+            [
+                sys.executable,
+                self.source / "Scripts/report_header_docs.py",
+                tool,
+                project / variant,
+                project / "Plugins/ModRuntime",
+                report,
+            ],
+            cwd=self.source,
+            env=self.environment,
+            check=True,
+        )
+        output("path", report.as_posix())
+
     def test(self):
         script = self.suite / f"Run{self.target_type}Test.py"
         self.environment["_UMF_TEST_REPORT"] = str(self.work.parent / "umf-test-counts.json")
@@ -485,7 +508,12 @@ class Target:
                     "resume-game": handoff.resume_game,
                 }[name]()
         else:
-            {"build": build.build, "verify": build.verify, "test": build.test}[name]()
+            {
+                "build": build.build,
+                "verify": build.verify,
+                "header-doc-report": build.header_doc_report,
+                "test": build.test,
+            }[name]()
 
 
 if __name__ == "__main__":
