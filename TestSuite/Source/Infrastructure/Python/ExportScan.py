@@ -20,8 +20,8 @@ def scan(source, directory="Scan"):
         encoding="utf-8",
     )
     (module / "Probe.h").write_text(source, encoding="utf-8", newline="\n")
-    # Controlled input for the lexical option validator. Host generation uses
-    # the metadata bundle emitted by the real Editor and MBT.
+    # RATIONALE: Isolate lexical validation with a controlled option snapshot.
+    # Host generation uses the Editor and native build metadata bundle.
     choices = {
         "APIScopes": ["World", "Player"],
         "APIThreads": ["GameThread"],
