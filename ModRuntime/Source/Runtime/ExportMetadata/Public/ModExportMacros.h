@@ -8,7 +8,8 @@
  */
 #pragma once
 
-// Only generated source copies use this entry point. A metadata bootstrap executes their original bodies.
+// RATIONALE: Generated source copies call the original body during
+// metadata bootstrap, before the generated dispatcher is available.
 #if defined(MOD_API_BOOTSTRAP) && MOD_API_BOOTSTRAP
 namespace Mod::ExportMetadata::Private
 {
@@ -40,7 +41,8 @@ decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
 
 namespace Mod::ExportMetadata::Private
 {
-// The preprocessor folds whitespace in stringified macro arguments to single spaces.
+// RATIONALE: Macro stringification folds runs of whitespace to a single
+// space, so a successful match only needs to skip one separator.
 constexpr bool ConsumeHookToken(const char*& Text, const char* Token)
 {
 	const char* Cursor = Text;
@@ -55,7 +57,8 @@ constexpr bool ConsumeHookToken(const char*& Text, const char* Token)
 	return true;
 }
 
-// Bootstrap builds check field spelling and duplication. MHT validates names and IDs.
+// Validate field spelling and uniqueness at compile time, including during
+// bootstrap. Header analysis resolves compatibility names and export IDs.
 constexpr bool HasValidHookFields(const char* Text)
 {
 	unsigned Seen = 0;
@@ -114,8 +117,8 @@ constexpr bool HasValidHookFields(const char* Text)
 
 /** @brief Marks a method for generated Pre, On and Post dispatch.
  *
- * @param ... NoPre, NoOn, NoPost, or a
- * CompatibleNames list.
+ * @param ... NoPre, NoOn and NoPost disable their respective stages.
+ * CompatibleNames lists former names. Supply each field at most once.
  */
 #define MOD_EXPORT_HOOK(...)                                                                                           \
 	static_assert(::Mod::ExportMetadata::Private::HasValidHookFields("" #__VA_ARGS__),                                 \

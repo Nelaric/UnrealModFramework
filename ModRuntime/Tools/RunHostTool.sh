@@ -9,6 +9,7 @@ group=build
 case "$1" in
     guard) tool=${UMF_MBT_EXECUTABLE:-"$unified"} ;;
     capture-editor-inputs|record-editor-build)
+        # Analysis and contract-only runs leave the linked Editor evidence intact.
         if [ -n "${UMF_SDK_CONTRACT_ROOT-}${UMF_UBT_ANALYSIS-}" ]; then exit 0; fi
         tool=${UMF_MBT_EXECUTABLE:-"$unified"}
         if [ ! -x "$tool" ] && [ -z "${UMF_MBT_EXECUTABLE-}" ]; then
@@ -32,5 +33,6 @@ case "$1" in
     development) set -- build-development --project "$2" --engine "$3" ;;
     build-author-sdk) set -- build-author-sdk --project "$2" --engine "$3" ;;
 esac
+# COMPAT: Only the unified entry point consumes the command group.
 if [ "$(basename "$tool")" = ModTool ]; then set -- "$group" "$@"; fi
 exec "$tool" "$@"

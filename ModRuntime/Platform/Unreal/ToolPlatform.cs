@@ -23,6 +23,7 @@ internal static class ToolPlatform
 		: ArchitectureName == "arm64" ? "LinuxArm64"
 		: "Linux";
 
+	// Receipt identity uses toolchain platform names. HostPlatform uses UBT names.
 	internal static string ReceiptPlatform =>
 		OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "Darwin" : "Linux";
 
@@ -66,6 +67,8 @@ internal static class ToolPlatform
 	internal static bool IsModTool(string executable) =>
 		string.Equals(Path.GetFileName(executable), ExecutableName("ModTool"), PathComparison);
 
+	/// <summary>Adds the group selector when invoking the unified ModTool entry point.</summary>
+	/// <returns>Arguments in the selected executable's expected order.</returns>
 	internal static string[] Arguments(string executable, string group, params string[] arguments)
 	{
 		if (!IsModTool(executable))

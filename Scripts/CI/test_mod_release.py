@@ -62,6 +62,11 @@ def download(url, name, entry, output):
 
 
 def unpack_fixture(path, destination, roots, description, files=()):
+    """Extract bounded, allowlisted fixture paths into caller-owned staging.
+
+    A failure can leave partial files in the staging directory. The caller
+    owns cleanup and publishes the directory only after verification.
+    """
     with ZipFile(path) as archive:
         entries = archive.infolist()
         require(
@@ -119,6 +124,11 @@ def verify_stage(path, slug, backend="Pak"):
 
 
 def install_release(pin, slug, destination):
+    """Stage a pinned Game release and native Mods at a new destination.
+
+    The manifest hash comes from the checked-out fixture pin. Each asset
+    must match its recorded byte count and hash before installation.
+    """
     require(slug in TARGETS, f"No Game fixture release for {slug}.")
     tag = pin["tag"]
     require(

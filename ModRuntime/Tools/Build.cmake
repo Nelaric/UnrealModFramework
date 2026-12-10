@@ -196,6 +196,8 @@ if(NOT DEFINED BUILD_DIR)
     endif()
 endif()
 set(_build_targets "${TARGET}")
+# LIFETIME: UBT can be running under a tool from this output tree. Replacing
+# that executable during its own build would fail on hosts that hold it open.
 if("${TARGET}" STREQUAL "ModRuntimeUHTTools" AND _release_tool_output_root
         AND NOT "$ENV{UMF_RUNNING_MBT_EXECUTABLE}" STREQUAL "")
     set(_host_suffix "")

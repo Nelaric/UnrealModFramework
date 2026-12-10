@@ -28,7 +28,7 @@ namespace Mod::Loader::Private
 {
 namespace
 {
-// Private UMFMOD v5 layout shared with the publisher's aggregate writer.
+// COMPAT: This UMFMOD v5 layout must match the publisher's writer.
 constexpr uint64 HeaderSize = 64;
 constexpr uint64 MaxArchiveSize = 64ull * 1024 * 1024 * 1024;
 constexpr uint64 MaxManifestSize = 1024 * 1024;
@@ -780,7 +780,7 @@ bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, const FTarg
 	}
 	ON_SCOPE_EXIT
 	{
-		// Only this operation's unpublished directory is eligible for deletion.
+		// OWNERSHIP: Clean up the unpublished directory owned by this call.
 		if (Files.DirectoryExists(*Pending) && !IsLink(Files, Pending))
 		{
 			Files.DeleteDirectoryRecursively(*Pending);
@@ -806,6 +806,8 @@ bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, const FTarg
 			                            *Entry.Path));
 		}
 	}
+	// INVARIANT: Publish only after every payload verifies. If another
+	// preparation wins the cache path, verify its contents before reuse.
 	if (!Files.MoveFile(*OutCacheDirectory, *Pending) && !VerifyCache(Files, OutCacheDirectory, Entries, Budget))
 	{
 		return FailTransfer(Result, Budget, ELoadError::CacheFailure,

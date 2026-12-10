@@ -146,7 +146,7 @@ struct FMountedPackage
 /** @brief Resolves a package set in dependency order.
  * @param Candidates Verified package records in arbitrary order.
  * @param Selection Host filters, requirements and exact pins.
- * @param OutOrder Indices of the selected records in load order.
+ * @param OutOrder Indices into Candidates in dependency order on success.
  * @param OutError Conflict or dependency details when resolution fails.
  * @return Whether the entire selected plan is consistent.
  */
@@ -182,12 +182,10 @@ struct FLoadResult
 	}
 };
 
-/** @brief Loads approved cooked content in a game or editor PIE session.
- * @details Use from a game-thread startup
- * gate. Loading performs synchronous
- * I/O and engine mounts. Removing a watched source starts the unload
- * of its
- * package. PIE also releases mounts at the end of play.
+/** @brief Loads approved cooked content for a game or PIE session.
+ * @details Loading performs synchronous I/O and engine mounts. Use a
+ * Game Thread startup gate. Removing a watched source begins unload.
+ * Active leases and engine references can delay the release of mounts.
  */
 class MODLOADER_API IModLoaderModule : public IModuleInterface
 {
@@ -199,47 +197,38 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBeforeUnload, const FMountedPackage&);
 
 	/** @brief Returns the service owned by the enabled ModLoader module.
-	 * @return The service, valid until module
-	 * shutdown.
+	 * @return The module-owned service, valid until module shutdown.
 	 */
 	static IModLoaderModule& Get();
 
 	/** @brief Verifies and mounts one archive on the game thread.
-	 * @param Path Path to the .mod file on the physical
-	 * filesystem.
+	 * @param Path Path to the .mod file on the physical filesystem.
 	 * @param Policy Trusted release policy for the current game.
-	 * @return Mounted content or a
-	 * recoverable failure.
+	 * @return Mounted content or a diagnostic for a rejected input.
+	 * @details The call emits a completion event, including on failure.
 	 */
 	virtual FLoadResult LoadPackage(const FString& Path, const FLoadPolicy& Policy) = 0;
 
 	/** @brief Mounts eligible .mod files directly inside a directory.
-	 * @param Directory Directory on the physical
-	 * filesystem.
+	 * @param Directory Directory on the physical filesystem.
 	 * @param Policy Trusted release policy for the current game.
-	 * @return One result per candidate,
-	 * or a scan-level failure.
-	 * @details Call on the game thread. Different archives with the same mod
-	 * ID in
-	 * one scan are rejected before any version of that mod is mounted.
+	 * @return A result per candidate, an empty list, or a scan-level error.
+	 * @details Call on the Game Thread. Different archives with the same
+	 * Mod ID in one scan are rejected before that ID is mounted.
 	 */
 	virtual TArray<FLoadResult> LoadDirectory(const FString& Directory, const FLoadPolicy& Policy) = 0;
 
 	/** @brief Copies mounted packages that can be activated.
 	 * @return A snapshot sorted by mod ID.
-	 * @details
-	 * Call on the game thread.
+	 * @pre Call on the Game Thread.
 	 */
 	virtual TArray<FMountedPackage> GetMountedPackages() const = 0;
 
-	/** @brief Gets the startup and manual completion event.
-	 * @return The event. Add and remove listeners on the
-	 * game thread.
-	 * @details One broadcast per operation. A directory result has one entry per
-	 * candidate,
-	 * one scan error, or no entries if empty. Callback references
-	 * are temporary. Reentrant and wrong-thread
-	 * completions are deferred.
+	/** @brief Gets the startup, manual load and directory-watch event.
+	 * @return The module-owned delegate.
+	 * @details One broadcast per operation. Wrong-thread and reentrant
+	 * completions defer delivery. Callback references expire on return.
+	 * @pre Add and remove listeners on the Game Thread.
 	 */
 	FOnLoadCompleted& OnLoadCompleted()
 	{
@@ -247,8 +236,8 @@ public:
 	}
 
 	/** @brief Gets the game-thread event for a package beginning unload.
-	 * @return The event. The package reference
-	 * is valid during the callback.
+	 * @return The module-owned delegate. The package reference is
+	 * borrowed for the duration of the callback.
 	 */
 	FOnBeforeUnload& OnBeforeUnload()
 	{
@@ -256,14 +245,28 @@ public:
 	}
 
 public:
-	/// Resolves the host gameplay identity used for network admission.
+	/** @brief Reads the host gameplay identity used in network admission.
+	 * @param OutRelease Receives the release identity on success.
+	 * @return True when the host publishes a valid release identity.
+	 */
 	static bool ReadGameplayRelease(FGameplayRelease& OutRelease);
+	/** @brief Pins a mounted package to delay its release.
+	 * @pre Call on the Game Thread.
+	 * @param ModId Canonical identity of the package to pin.
+	 * @return A lease, or empty if absent, removed or unloading.
+	 */
 	virtual TSharedPtr<const FMountedPackage> PinMountedPackage(const FString& ModId) = 0;
+	/// Copies the most recent startup scan results on the Game Thread.
 	virtual TArray<FLoadResult> GetStartupResults() const = 0;
+	/// Pins the selected package session on the Game Thread.
 	virtual TSharedRef<const FPackageSessionLease> PinPackageSession() = 0;
+	/// Whether the loader is blocked pending restart. Use on Game Thread.
 	virtual bool IsRestartRequired() const = 0;
+	/// Blocks future loads on the Game Thread and records the first cause.
 	virtual void RequireRestart(const FString& Reason) = 0;
+	/// Validates a package's extensions and returns a diagnostic on rejection.
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FValidateExtensions, const FMountedPackage&, FString&);
+	/// Gets the framework's validation hook for package extensions.
 	FValidateExtensions& ValidateExtensions()
 	{
 		return ExtensionValidator;

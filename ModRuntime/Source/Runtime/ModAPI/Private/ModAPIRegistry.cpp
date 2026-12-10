@@ -894,6 +894,8 @@ TModResult<UObject*> FHostAccess::Enter(const FObjectBinding& Binding, FName Typ
 		{
 			return TModResult<UObject*>::Failure(EError::InvalidArgument);
 		}
+		// LIFETIME: Hold the target and a dispatch slot through the service
+		// call. The guard releases them after the bridge returns.
 		++World->Depth;
 		Invocation->Target.Reset(Target->Object.Get());
 		Invocation->World = MoveTemp(World);
@@ -1167,6 +1169,8 @@ TModResult<FObjectBinding> FNativeAccess::Resolve(uint64 Context, uint64 Target,
 	}
 	else
 	{
+		// SECURITY: An object token is meaningful only in the context
+		// that published it. Scope tokens use the provider lookup above.
 		Binding = Entry->Objects.Find(Target);
 	}
 	if (!Binding)

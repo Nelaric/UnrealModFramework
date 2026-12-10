@@ -155,6 +155,7 @@ def engine_run(payload=None):
 
 
 def validate_live_pr(candidate, *, allow_closed=False):
+    """Bind the result to the PR head and, while open, its live test merge."""
     repo = candidate["repository"]
     token = os.environ.get("PUBLIC_READ_TOKEN", "")
     pr = api(f"/repos/{repo}/pulls/{candidate['pr']}", token)
@@ -165,7 +166,8 @@ def validate_live_pr(candidate, *, allow_closed=False):
         "The PR head or target branch has changed",
     )
     if allow_closed and pr["state"] == "closed":
-        # The upstream check verified the test merge commit and both parents.
+        # A completed candidate can finish reporting after its PR closes.
+        # Checkout verification already bound the candidate to both parents.
         return
     require(pr["state"] == "open", "The PR is no longer open")
     require(pr["base"]["sha"] == candidate["base"], "The PR main base has changed")
@@ -218,6 +220,8 @@ def resolve_candidate():
 
 
 def verify_checkout(source, candidate):
+    """Verify the selected commit and the base/head order of a PR test merge."""
+
     def git(*args):
         return subprocess.check_output(["git", "-C", str(source), *args], text=True).strip()
 

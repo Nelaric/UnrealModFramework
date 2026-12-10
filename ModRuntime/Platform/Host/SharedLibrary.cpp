@@ -31,6 +31,8 @@ SharedLibrary SharedLibrary::Open(const fs::path& Path, std::string_view Default
 	const auto Filename = Path.empty() ? fs::path(std::string(DefaultName) + Extension) : Path;
 	static std::mutex Mutex;
 	static std::map<fs::path, void*> Libraries;
+	// LOCKING: Preserve one cache entry per filename across concurrent
+	// opens, including the platform load and cache insertion.
 	const std::lock_guard Guard(Mutex);
 	if (const auto Existing = Libraries.find(Filename); Existing != Libraries.end())
 	{

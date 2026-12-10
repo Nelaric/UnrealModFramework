@@ -300,6 +300,8 @@ private:
 	bool AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Result)
 	{
 		FMountedPackage& Package = Result.Package;
+		// INVARIANT: A live GameInstance lease freezes the set of extension
+		// packages. Revisit new packages once the last session ends.
 		if (Package.Extensions.bDeclared && !SessionLease.IsUnique() && !Mounted.Contains(Package.ModId))
 		{
 			bRescanWhenSessionEnds = true;
@@ -489,6 +491,8 @@ private:
 #else
 		constexpr uint64 PIESession = 0;
 #endif
+		// LIFETIME: Copy borrowed results into the deferred queue so the
+		// Game Thread can deliver them outside the active load or callback.
 		if (!IsInGameThread() || bLoading || bBroadcasting)
 		{
 			DeferredCompletions.Enqueue(
@@ -645,6 +649,8 @@ private:
 		TArray<FString> Unloading;
 		for (auto& [ModId, Record] : Mounted)
 		{
+			// LIFETIME: Every active World must release its package lease
+			// before unload notification and engine release can begin.
 			if (Record.bSourceRemoved && (!Record.Lease || Record.Lease.IsUnique()))
 			{
 				NotifyBeforeUnload(Record);

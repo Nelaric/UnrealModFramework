@@ -156,6 +156,8 @@ void UModLifecycleSubsystem::HandleBeforeUnload(const FMountedPackage& Package)
 void UModLifecycleSubsystem::Deactivate(const FString& ModId)
 {
 	ActivatedModIds.Remove(ModId);
+	// LIFETIME: Hold instances across callbacks after unlinking them from
+	// the active list so reentrant work cannot find a live registration.
 	TArray<TStrongObjectPtr<UModInstance>> Unloading;
 	Instances.RemoveAll(
 	    [&ModId, &Unloading](const FActiveModInstance& Entry)

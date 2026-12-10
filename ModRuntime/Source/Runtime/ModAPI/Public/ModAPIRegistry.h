@@ -66,7 +66,11 @@ struct FTypeDescriptor
 	FSoftClassPath BlueprintClass;
 };
 
-/// A revocable registration. The owner must release it before unloading code.
+/** @brief Owns revocation of a generated type or provider registration.
+ * @par Lifetime
+ * Reset or destroy a live registration on the Game Thread before the
+ * module that owns its generated table unloads.
+ */
 class MODAPI_API FRegistration
 {
 public:
@@ -113,7 +117,11 @@ private:
 	TSharedPtr<FCallerState> State;
 };
 
-/// Owns a session's generated definitions, providers, scopes, and callers.
+/** @brief Owns the generated types, scopes and callers for a host session.
+ * @par Threading
+ * Use the Game Thread. Closing a scope, caller or registration can
+ * revoke existing bindings even while their wrapper objects remain live.
+ */
 class MODAPI_API FRegistry
 {
 public:
@@ -122,7 +130,9 @@ public:
 	/// Revokes all derived bindings on the game thread.
 	~FRegistry();
 	/** @brief Registers one generated type and its concrete calling table.
-	 * @param Descriptor The immutable module-owned definition.
+	 * @param Descriptor Type identity, signature and module-owned table.
+	 * The table and reflected parameter descriptions must remain live
+	 * until the registration is revoked.
 	 * @return A revocation token, or a registration error.
 	 */
 	TModResult<FRegistration> RegisterType(FTypeDescriptor Descriptor);
@@ -144,7 +154,7 @@ public:
 	TModResult<void> CloseScope(const FScope& Scope);
 	/** @brief Issues a caller with explicit host-granted permissions.
 	 * @param Scope The caller's world or player scope.
-	 * @param Permissions The exact permission identifiers granted by the host.
+	 * @param Permissions Explicit host grants. An empty set grants none.
 	 * @return A caller, or a scope error.
 	 */
 	TModResult<FCaller> CreateCaller(const FScope& Scope, TSet<FName> Permissions);
@@ -165,27 +175,71 @@ public:
 	 * @param Signature The compiled generated table signature.
 	 * @param Caller The host-issued caller.
 	 * @return An opaque binding, or a compatibility/provider error.
+	 * @details A player caller can bind a World provider in its parent World.
 	 */
 	TModResult<FObjectBinding> BindProvider(FName TypeId, const TCHAR* Signature, const FCaller& Caller);
 
 public:
+	/** @brief Registers a named provider that is ready to serve calls.
+	 * @param Service Published service ID.
+	 * @param TypeId Published World interface type.
+	 * @param Signature Expected generated table signature.
+	 * @param Scope World scope issued by this registry.
+	 * @param Instance Game-owned provider to keep live until withdrawal.
+	 * @param World Optional World dispatch state for a managed service.
+	 * @return A revocation token or a thread, type or scope error.
+	 */
 	TModResult<FRegistration> RegisterService(FName Service, FName TypeId, const TCHAR* Signature, const FScope& Scope,
 	                                          UObject* Instance, TWeakPtr<FModExtensionWorld> World = {});
+	/** @brief Registers a provider while its staged World is preparing.
+	 * @param Service Published service ID.
+	 * @param TypeId Published World interface type.
+	 * @param Signature Expected generated table signature.
+	 * @param Scope World scope issued by this registry.
+	 * @param Instance Game-owned provider, which may be before BeginPlay.
+	 * @param World Managed World dispatch state for the staged service.
+	 * @return A revocation token or a thread, type or scope error.
+	 */
 	TModResult<FRegistration> RegisterStagedService(FName Service, FName TypeId, const TCHAR* Signature,
 	                                                const FScope& Scope, UObject* Instance,
 	                                                TWeakPtr<FModExtensionWorld> World);
+	/// Whether an active World type matches this generated signature.
 	bool HasServiceType(FName TypeId, const TCHAR* Signature) const;
+	/** @brief Projects a payload object as a read-only World binding.
+	 * @param Caller Host-issued identity receiving the view.
+	 * @param Object Live World object supplied in the payload.
+	 * @param TypeId Published type of the projected value.
+	 * @param Signature Expected generated calling-table signature.
+	 * @return A read-only view or a validation error.
+	 * @details The dispatcher may shorten the view to a callback lifetime.
+	 */
 	TModResult<FObjectBinding> BindPayload(const FCaller& Caller, UObject& Object, FName TypeId,
 	                                       const TCHAR* Signature);
-	/// Projects a host-approved object into the caller's World view.
+	/** @brief Projects a host-approved object into the caller's World.
+	 * @param Caller Host-issued identity receiving the projection.
+	 * @param Object Live object approved by the host.
+	 * @param TypeId Published World type of the view.
+	 * @param Signature Expected generated calling-table signature.
+	 * @param bReadOnly Whether to forbid mutable calls through this view.
+	 * @param bWorldOwned Whether a direct World outer can establish scope
+	 * for an object that does not report its own World.
+	 * @return A checked view or a thread, scope, type or lifetime error.
+	 */
 	TModResult<FObjectBinding> BindWorldObject(const FCaller& Caller, UObject& Object, FName TypeId,
 	                                           const TCHAR* Signature, bool bReadOnly, bool bWorldOwned = false);
 	/// Returns the registered World projection class to host code.
 	UClass* FindWorldType(FName TypeId, FString& OutSignature) const;
 	/// Reads an exported Blueprint World type without loading its class.
 	FSoftClassPath FindBlueprintWorldType(FName TypeId, FString& OutSignature) const;
-	/// Finds an explicitly exported local-player provider signature.
+	/// Borrows a local-player provider signature until its type is revoked.
 	const FString* FindLocalPlayerSignature(FName TypeId) const;
+	/** @brief Binds a named service in the caller's authorized scope.
+	 * @param Service Published service ID, which must be nonempty.
+	 * @param TypeId Expected public interface of the service.
+	 * @param Signature Expected generated calling-table signature.
+	 * @param Caller Host-issued identity to bind.
+	 * @return A revocable binding or a compatibility or lifetime error.
+	 */
 	TModResult<FObjectBinding> BindService(FName Service, FName TypeId, const TCHAR* Signature, const FCaller& Caller);
 
 private:

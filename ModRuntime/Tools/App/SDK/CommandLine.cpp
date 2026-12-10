@@ -100,6 +100,7 @@ Options CommandLine::ParseOptions(const std::vector<std::string>& Arguments, con
 	for (std::size_t Index = 2; Index < Arguments.size(); ++Index)
 	{
 		std::string Key = Arguments[Index];
+		// COMPAT: Preserve the published alias before duplicate checking.
 		if (Command.Name == "publish-game-release" && Key == "--kit")
 		{
 			Key = "--sdk";

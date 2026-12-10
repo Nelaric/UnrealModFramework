@@ -20,7 +20,7 @@ public:
 	static std::vector<std::filesystem::path> AdditionalPluginRoots(const std::filesystem::path& Project,
 	                                                                const nlohmann::json& Descriptor);
 
-	/// Lists plugin descriptors in the project and its additional plugin directories.
+	/// Lists sorted plugin descriptors from the project's plugin roots.
 	static std::vector<std::filesystem::path> FindPlugins(const std::filesystem::path& Project);
 
 	/// Locates a project plugin by its Unreal plugin name.

@@ -40,7 +40,8 @@ void HostPublisher::PublishHostArchive(const Request& Request, const fs::path& A
 	                      {"projectionHash", Request.Manifest.at("projectionHash")},
 	                      {"nativeABIHash", Request.NativeABIHash},
 	                      {"compilerDependencies", BuildInputs::InputList(Dependencies)}};
-	// The receipt is the commit record. A partial publish never validates.
+	// INVARIANT: Publish the receipt last. Its archive hash prevents reuse
+	// if publication changed the archive before updating the receipt.
 	File::ReplaceFileAtomically(Archive, Request.Library);
 	File::WriteFileAtomically(Request.Receipt, Receipt.dump(2) + "\n");
 }

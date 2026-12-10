@@ -104,6 +104,8 @@ public:
 		char* const* Env = Request.Environment ? Envp.data() : nullptr;
 		const ProcessOutput Output(Request.Output);
 		const bool bCloseInput = Request.bHideWindow;
+		// SAFETY: Prepare argument storage, environment and absolute output
+		// paths before fork. The child uses them directly while entering exec.
 		const pid_t Child = fork();
 		if (Child == 0)
 		{
@@ -140,6 +142,8 @@ public:
 		{
 			throw std::runtime_error("Cannot start tool: " + Arguments.front());
 		}
+		// LIFETIME: Set the group on both sides of fork so cancellation can
+		// target the child group across the fork and exec scheduling race.
 		setpgid(Child, Child);
 		const auto Deadline = std::chrono::steady_clock::now() + Request.Timeout;
 		int Status = 0;
