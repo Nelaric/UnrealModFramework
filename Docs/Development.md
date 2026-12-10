@@ -99,7 +99,7 @@ Design ownership, calling and callback threads, scope and shutdown explicitly. P
 
 Place consumer operations in the first `public:` section after the class opening and reflection macro. Put any framework integration and Unreal lifecycle methods in the next `public:` section without an intervening access specifier. Keep implementation details private or protected. Framework integration conventions do not grant authorization.
 
-Document public declarations using the contract and Doxygen rules below. [Source code commenting standard](#source-code-commenting-standard)
+Document public declarations using the applicable contract and Doxygen rules. [Header file documentation standard](CodingStandards/HeaderDocumentation.md) · [Source code commenting standard](#source-code-commenting-standard)
 
 ### Source code commenting standard
 
@@ -119,7 +119,7 @@ This standard reduces the cost of understanding, modifying, reviewing and collab
 | SHOULD | Follow by default. A reasonable technical reason can justify an adjustment. |
 | MAY | Use as needed. |
 
-This standard sets no fixed comment coverage target. Judge a comment by its accuracy, necessity, maintainability and usefulness to people who use or modify the code.
+C and C++ headers follow the declaration coverage requirements in the header standard. Implementation files use comments as needed, with quality measured by accuracy, necessity, maintainability and usefulness to people who use or modify the code. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
 
 #### 2. General principles
 
@@ -174,13 +174,13 @@ Remove unused commented-out code.
 
 #### 4. Documentation and comment levels
 
-The project uses six levels of documentation and comments.
+The project uses six levels of documentation and comments. The header standard defines the required coverage for C and C++ headers at L2–L4.
 
 | Level | Subject | Requirement |
 | --- | --- | --- |
 | L0 | Project architecture | Describe executables, core libraries, plugins, processes and their relationships. Record key architecture decisions. |
 | L1 | Subsystems and modules | For major modules, describe responsibilities, scope exclusions, entry points, dependencies, lifecycle and key constraints. |
-| L2 | Source files | Explain the place of a file whose role is unclear or that involves a special platform, protocol or complex mechanism. Comment simple files as needed. |
+| L2 | Source files | Document headers as required by the header standard. Explain an implementation file whose role is unclear or that involves a special platform, protocol or complex mechanism. Comment simple implementation files as needed. |
 | L3 | Classes, interfaces and data structures | Document responsibilities and applicable contracts for public types, plugin SDK types and key internal abstractions. |
 | L4 | Functions and methods | Document applicable contracts for public APIs, cross-boundary interfaces and internal functions with non-obvious behavior. |
 | L5 | Local implementation | Explain complex algorithms, special handling and important constraints next to the implementation where the code cannot express them directly. |
@@ -211,7 +211,7 @@ Keep specifications shared across processes, languages, dynamic libraries or plu
 
 Where a file header is needed, summarize its responsibility, important limits and relevant modules or design documents.
 
-Put Doxygen `@file` immediately after the copyright notice in public C++ headers.
+Follow the required Doxygen file header format for C and C++ headers. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
 
 License declarations MUST follow the project's actual licensing and copyright policies. Use the actual applicable identifier where the project uses SPDX.
 
@@ -240,13 +240,13 @@ State each applicable contract. Details that types or the published contract alr
 
 Use native or project-selected documentation tools and formats, such as Doxygen for C/C++ or PEP 257 docstrings for Python.
 
-For C++ declaration documentation, use a single leading `///` line or a tagged `/** ... */` block with no more than 75 characters of content per line. Start each block paragraph with an `@` tag. Use `///<` with up to 25 characters of content and align those comments within an enum. When any enum value needs a longer comment, use leading comments for all its values.
+Use the header standard's required Doxygen forms and fields for C and C++ declaration documentation. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
 
-Simple, unambiguous internal accessors can rely on their names.
+Simple, unambiguous internal accessors defined only in implementation files can rely on their names.
 
 ##### 4.4 Local implementation comments (L5)
 
-Record necessary non-obvious information next to the relevant implementation in these cases.
+Record necessary non-obvious information next to the relevant implementation in these cases, including in inline and template bodies defined in headers.
 
 - Key reasoning in complex algorithms.
 - Special branches and edge cases.
@@ -451,6 +451,7 @@ Authors MUST take responsibility for comments and documentation affected by new 
 Reviewers MUST check the relevant items based on the impact of the change. [Local checks](#run-the-local-checks)
 
 - [ ] Do new or changed public interfaces have accurate, complete documentation of their applicable contracts?
+- [ ] Do new or changed C and C++ headers and declarations meet the header standard's applicable documentation requirements?
 - [ ] Are important threading, lifetime, security and compatibility constraints explicit and verifiable?
 - [ ] Do the comments, code, tests, examples and related architecture documents agree?
 - [ ] Are debt and workarounds traceable, with clear removal conditions or items to confirm?
