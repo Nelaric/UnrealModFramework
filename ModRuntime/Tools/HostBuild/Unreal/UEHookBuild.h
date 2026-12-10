@@ -41,7 +41,16 @@ public:
 	static fs::path MetadataInputs(const UEHookTarget& Target);
 	/// Supplies replacement compile inputs to an already running UBT build.
 	static void RewriteNativeCompileActions(const fs::path& Actions);
+	/** @brief Exports the outdated action graph for a monolithic Game.
+	 * @param bPrepare Selects the checkpoint preparation graph. The resume
+	 * graph requires imported metadata and uses generated Hook inputs.
+	 * @param Actions Destination for the graph and its target evidence.
+	 */
 	static void ExportGameActions(const UEHookTarget& Target, const fs::path& Actions, bool bPrepare);
+	/** @brief Executes the supplied UBT actions for a monolithic Game.
+	 * @pre Actions belongs to this target's project and variant.
+	 * @details An empty graph needs no execution.
+	 */
 	static void ExecuteGameActions(const UEHookTarget& Target, const fs::path& Actions);
 	/// Verifies which compiled image supplies a Runtime module in the receipt.
 	static nlohmann::json VerifyGameRuntime(const UEHookTarget& Target, const std::string& Module);
