@@ -32,19 +32,22 @@ struct FMountedResources
 
 #if WITH_EDITOR && PLATFORM_WINDOWS
 /** @brief Configures cooked content support for an editor build.
- * @pre Called during module startup in an uncooked editor build outside commandlets.
- * @validation Checks the cooked-content opt-in and -NoPak, then resolves the host backend with ReadHostBackend.
- * @sideeffects Initializes the Pak platform if needed or adds IoStore options to game subprocesses from the editor.
- * @failure Leaves the existing backend in use when the host release cannot be resolved.
+ * @pre Run at startup in an uncooked editor build outside commandlets.
+ * @validation Checks the cooked-content opt-in and -NoPak. Delegates
+ * host backend resolution to ReadHostBackend.
+ * @sideeffects Initializes Pak support if needed. For IoStore, adds
+ * game subprocess arguments in the editor.
+ * @failure Keeps the current backend if host release resolution fails.
  */
 void ConfigureEditorContentBackend();
 #endif
 /** @brief Validates and mounts prepared content on the Game Thread.
- * @pre The caller has confirmed the game process or active PIE session can mount Mods.
+ * @pre Called after checking the process or PIE session can mount Mods.
  * @param Package Prepared archive and its container paths.
- * @param Result Supplies the package root and receives package names or an error.
+ * @param Result Supplies the package root and receives names or an error.
  * @param Resources Receives the mounts and shader library to release later.
- * @validation Checks the engine backend and verifies content belongs to the declared Mod package root.
+ * @validation Checks the engine backend for container archives and
+ * verifies the content belongs to the declared Mod package root.
  * @details Failure attempts to roll back the mounts. RestartRequired means
  * the process may still contain registrations from this attempt.
  * @return True on success, or false when the operation cannot complete.

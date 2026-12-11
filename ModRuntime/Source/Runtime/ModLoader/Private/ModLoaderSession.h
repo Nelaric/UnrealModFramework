@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModLoaderSession.h
- * @brief Identifies the gameplay process or Play In Editor session used for Mod loading.
+ * @brief Identifies game processes and PIE sessions for Mod loading.
  * @details Part of the ModLoader module.
  */
 #pragma once
@@ -11,7 +11,7 @@ namespace Mod::Loader::Private
 {
 /** @brief Reports whether the process uses the game startup path.
  * @pre The caller has excluded commandlets.
- * @return True for cooked games and editor builds running as a game or server.
+ * @return True for cooked games and editor game or server processes.
  */
 bool IsGameProcess();
 
