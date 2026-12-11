@@ -518,12 +518,17 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 		const FString Client = SDK / TEXT("Native/Source/ModClient.cpp");
 		Require(FPaths::FileExists(Sources.SDKHeaders / TEXT("GameNativeSDK.h")) && FPaths::FileExists(Client),
 		        TEXT("This SDK does not contain the native authoring interface."));
+		const FString ClassTypes = FString::Join(Classes, TEXT(", "));
 		const FString Entry =
 		    Includes +
 		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV2(\n"
 		         "    const UMF_ExtensionHostV2* Host, uint64_t Session, UMF_ExtensionSessionV2* Out)\n"
 		         "{\n    return Mod::Native::RegisterWorld<") +
-		    FString::Join(Classes, TEXT(", ")) + TEXT(">(Host, Session, Out, &UMF_ConnectGame);\n}\n");
+		    ClassTypes + TEXT(">(Host, Session, Out, &UMF_ConnectGame);\n}\n") +
+		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV1(\n"
+		         "    const UMF_GameInstanceHostV1* Host, uint64_t Session, UMF_GameInstanceSessionV1* Out)\n"
+		         "{\n    return Mod::Native::OpenGameInstance<&UMF_ConnectGame, ") +
+		    ClassTypes + TEXT(">(Host, Session, Out);\n}\n");
 		WriteSource(Registration, Entry);
 		Sources.Units.Append({Registration, Client});
 	}

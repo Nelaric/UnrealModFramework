@@ -19,6 +19,8 @@ struct FNativeEntries
 	UMF_ExtensionEntryV1 V1 = nullptr;
 	/// V2 registration export, or nullptr when the image omits it.
 	UMF_ExtensionEntryV2 V2 = nullptr;
+	/// GameInstance lifecycle export, or nullptr for a World-only image.
+	UMF_GameInstanceEntryV1 GameInstance = nullptr;
 };
 
 /** @brief Owns one verified native extension image.

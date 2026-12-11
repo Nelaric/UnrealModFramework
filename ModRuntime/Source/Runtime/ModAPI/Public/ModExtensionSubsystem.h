@@ -308,6 +308,7 @@ public:
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	virtual void OnWorldBeginPlay(UWorld& World) override;
 	static MODAPI_API Mod::Extension::FHookResult Invoke(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint,
 	                                                     float Value,
 	                                                     TFunctionRef<Mod::Extension::FCoreResult(float)> Core,

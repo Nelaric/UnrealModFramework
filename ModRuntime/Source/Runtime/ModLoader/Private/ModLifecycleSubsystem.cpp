@@ -54,7 +54,15 @@ void UModLifecycleSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bPIE = IsPIEGameInstance(GetGameInstance());
 	if (bPIE)
 	{
-		PIEMapReadyHandle = FWorldDelegates::OnPIEMapReady.AddUObject(this, &UModLifecycleSubsystem::HandlePIEMapReady);
+		if (Private::IsPIEActive() && IModLoaderModule::Get().HasCompletedStartup())
+		{
+			HandlePIEMapReady(GetGameInstance());
+		}
+		else
+		{
+			PIEMapReadyHandle =
+			    FWorldDelegates::OnPIEMapReady.AddUObject(this, &UModLifecycleSubsystem::HandlePIEMapReady);
+		}
 		return;
 	}
 #endif

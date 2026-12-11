@@ -15,14 +15,37 @@ struct FLocalPlayerCaller;
 namespace Mod::Extension
 {
 class FNativeExtension;
+class FNativeGameInstance;
 struct FBlueprintBehaviorFrame;
 } // namespace Mod::Extension
 
 struct FModExtensionSession
 {
+	struct FObject
+	{
+		TStrongObjectPtr<UClass> Class;
+		TStrongObjectPtr<UModInstance> Lifecycle;
+	};
+
+	struct FMod
+	{
+		TArray<FObject> Objects;
+		TSharedPtr<Mod::Extension::FNativeGameInstance> Native;
+	};
+
+	~FModExtensionSession();
+	bool Start(UGameInstance& Game, const Mod::Loader::FPackageSelection& Selection,
+	           const TMap<FString, TSet<FName>>& Grants, FString& Error);
+	bool Matches(const Mod::Loader::FPackageSelection& Selection, const TMap<FString, TSet<FName>>& Grants,
+	             FString& Error) const;
+	void ReleaseInstances();
+
 	TSharedPtr<const Mod::Loader::FPackageSessionLease> Admission;
 	TMap<FString, TOptional<TSet<FName>>> GrantRestrictions;
 	TArray<TSharedPtr<const Mod::Loader::FMountedPackage>> Packages;
+	TArray<FMod> Mods;
+	FString StartupError;
+	bool bReady = false;
 };
 
 struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>

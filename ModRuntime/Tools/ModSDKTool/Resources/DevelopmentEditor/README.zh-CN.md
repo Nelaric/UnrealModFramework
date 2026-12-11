@@ -62,7 +62,7 @@ void Hook_PostInit() override
 
 将 C++20 Mod 行为写在独立 Mod 工程的 `Source/<模块>/` 下，并包含游戏 SDK 的行为头文件。使用 UE 编辑器中的行为基类名编写覆写。打包器使用同一份源码生成原生反射和 Hook、Event 声明，并编译各目标的原生库。`.generated.h` 应排在其他头文件之后。宿主在原生库注册回调时校验频道、签名、阶段和授权。
 
-将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。World 实例在注册后收到加载完成通知，在宿主完成计划准备后收到 World Ready，在宿主排空分发后收到卸载通知。
+将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。GameInstance 实例激活后执行一次 `OnModLoadCompleted()`，可以在其中初始化 Mod 状态或写日志。`OnModWorldReady()` 和 `OnModWorldClosing()` 使用各自的 World 绑定。依赖 Actor 的操作可以在相应的玩法 Hook 中执行。所有 World 排空后调用 `OnModBeforeUnload()`。
 
 ```cpp
 #pragma once

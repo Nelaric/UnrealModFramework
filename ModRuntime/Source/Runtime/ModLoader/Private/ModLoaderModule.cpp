@@ -170,6 +170,12 @@ public:
 		return StartupResults;
 	}
 
+	bool HasCompletedStartup() const override
+	{
+		check(IsInGameThread());
+		return bCompletedStartup;
+	}
+
 	TSharedRef<const FPackageSessionLease> PinPackageSession() override
 	{
 		check(IsInGameThread());
@@ -848,6 +854,7 @@ private:
 		}
 		LogLoadResults(Results);
 		StartupResults = Results;
+		bCompletedStartup = true;
 #if WITH_EDITOR
 		if (IsPIEActive())
 		{
@@ -905,6 +912,7 @@ private:
 			DirectoryWatch.Stop();
 			PIEStartupResults.Reset();
 			StartupResults.Reset();
+			bCompletedStartup = false;
 			bPIECleanupQueued = true;
 		}
 	}
@@ -989,6 +997,7 @@ private:
 	FLoadPolicy WatchPolicy;
 	TSharedPtr<const FPackageSessionLease> SessionLease = MakeShared<FPackageSessionLease>();
 	bool bRescanWhenSessionEnds = false;
+	bool bCompletedStartup = false;
 	TArray<FLoadResult> StartupResults;
 	TMap<FString, FMountedRecord> Mounted;
 	TQueue<FDeferredCompletion, EQueueMode::Mpsc> DeferredCompletions;

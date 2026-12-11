@@ -4,9 +4,9 @@
 
 #include "ModReflection.h"
 
-/** @brief Receives Game Thread lifecycle calls for an admitted Mod World.
- * @details Keep World-owned handles and callbacks scoped to the session.
- * Lifecycle methods run with a World binding for synchronous host calls.
+/** @brief Receives Game Thread lifecycle calls for an admitted Mod.
+ * @details State is owned by the GameInstance. Each World-ready callback
+ * supplies a binding for that World and its live objects.
  */
 class UModInstance : public UObject
 {
@@ -24,15 +24,19 @@ public:
 	}
 
 public:
-	/// Runs when the host enters the load-completed phase for this World.
+	/// Runs once when the Mod has loaded into the GameInstance.
 	virtual void OnModLoadCompleted()
 	{
 	}
-	/// Receives readiness once after the World plan is published.
+	/// Runs after each World plan has been published.
 	virtual void OnModWorldReady()
 	{
 	}
-	/// Releases user resources during close after World dispatch drains.
+	/// Releases state specific to a World after its callbacks have drained.
+	virtual void OnModWorldClosing()
+	{
+	}
+	/// Releases GameInstance-owned resources after child Worlds have drained.
 	virtual void OnModBeforeUnload()
 	{
 	}

@@ -19,12 +19,42 @@ struct FExtensionIdentity
 // LIFETIME: This Game Thread map stores weak Worlds. ReleaseExtensions
 // removes the identity with its timers, latent actions and API bindings.
 TMap<FObjectKey, FExtensionIdentity> ExtensionIdentities;
+struct FGameInstanceIdentity
+{
+	FString ModId;
+	TOptional<TWeakObjectPtr<UWorld>> ScopedWorld;
+};
+TMap<FObjectKey, FGameInstanceIdentity> GameInstanceIdentities;
 
 UModInstance::FAcquireModService ServiceResolver = nullptr;
 UModInstance::FAcquireWorldAPI WorldAPIResolver = nullptr;
 UModInstance::FResolveHostAPI HostAPIResolver = nullptr;
 UModInstance::FRevokeWorldAPIs WorldAPIRevoker = nullptr;
 } // namespace
+
+Mod::FScopedModWorld::FScopedModWorld(const UObject* Instance, UWorld* World)
+{
+	if (Instance && IsInGameThread())
+	{
+		if (auto* Identity = GameInstanceIdentities.Find(FObjectKey(Instance)))
+		{
+			Owner = Instance;
+			Previous = Identity->ScopedWorld;
+			Identity->ScopedWorld.Emplace(World);
+		}
+	}
+}
+
+Mod::FScopedModWorld::~FScopedModWorld()
+{
+	if (Owner)
+	{
+		if (auto* Identity = GameInstanceIdentities.Find(FObjectKey(Owner)))
+		{
+			Identity->ScopedWorld = Previous;
+		}
+	}
+}
 
 UWorld* UModInstance::GetWorld() const
 {
@@ -33,6 +63,10 @@ UWorld* UModInstance::GetWorld() const
 		if (const auto* Entry = ExtensionIdentities.Find(FObjectKey(this)))
 		{
 			return Entry->World.Get();
+		}
+		if (const auto* Entry = GameInstanceIdentities.Find(FObjectKey(this)); Entry && Entry->ScopedWorld)
+		{
+			return Entry->ScopedWorld->Get();
 		}
 	}
 	const auto* GameInstance = GetTypedOuter<UGameInstance>();
@@ -43,6 +77,32 @@ void UModInstance::SetExtensionWorld(UModInstance& Instance, UWorld& World, FStr
 {
 	check(IsInGameThread());
 	ExtensionIdentities.Add(FObjectKey(&Instance), {&World, MoveTemp(ModId)});
+}
+
+void UModInstance::SetExtensionGameInstance(FString ModId)
+{
+	check(IsInGameThread());
+	GameInstanceIdentities.Add(FObjectKey(this), {MoveTemp(ModId), {}});
+}
+
+void UModInstance::ReleaseExtensionGameInstance()
+{
+	check(IsInGameThread());
+	const FObjectKey Key(this);
+	if (GameInstanceIdentities.Contains(Key))
+	{
+		const Mod::FScopedModWorld Scope(this, nullptr);
+		ExecuteOnModBeforeUnload();
+		RevokeWorldAPIs();
+		GameInstanceIdentities.Remove(Key);
+	}
+}
+
+void UModInstance::ClearExtensionWorldActions(UWorld& World)
+{
+	check(IsInGameThread());
+	World.GetLatentActionManager().RemoveActionsForObject(this);
+	World.GetTimerManager().ClearAllTimersForObject(this);
 }
 
 void UModInstance::RegisterExtensions()
@@ -70,8 +130,7 @@ void UModInstance::ReleaseExtensions(bool bNotify)
 	}
 	if (UWorld* World = GetWorld())
 	{
-		World->GetLatentActionManager().RemoveActionsForObject(this);
-		World->GetTimerManager().ClearAllTimersForObject(this);
+		ClearExtensionWorldActions(*World);
 	}
 	RevokeWorldAPIs();
 	ExtensionIdentities.Remove(FObjectKey(this));
@@ -81,6 +140,10 @@ FString UModInstance::GetModId() const
 {
 	check(IsInGameThread());
 	if (const auto* Entry = ExtensionIdentities.Find(FObjectKey(this)))
+	{
+		return Entry->ModId;
+	}
+	if (const auto* Entry = GameInstanceIdentities.Find(FObjectKey(this)))
 	{
 		return Entry->ModId;
 	}

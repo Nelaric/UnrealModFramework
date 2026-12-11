@@ -62,7 +62,7 @@ Provide a declared World service in **On Mod Register** with **Provide Mod Servi
 
 Write C++20 Mod behaviors under `Source/<Module>/` in the standalone Mod project and include the game's SDK behavior headers. Use the behavior base class names exposed in the UE Editor. The packager uses the same source to generate native reflection, Hook and Event declarations, and the target libraries. Include each `.generated.h` header last. The host checks the channel, signature, stage and grants when the library registers its callbacks.
 
-Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. A World instance receives load completion after registration, World Ready after the host prepares the plan, and unload after the host drains dispatch.
+Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. The GameInstance instance runs `OnModLoadCompleted()` once after activation. Use it for Mod state and logging. `OnModWorldReady()` and `OnModWorldClosing()` receive the binding for the individual World. Actor-dependent work can run in an appropriate gameplay Hook. `OnModBeforeUnload()` runs after the Worlds have drained.
 
 ```cpp
 #pragma once

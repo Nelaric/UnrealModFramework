@@ -258,6 +258,10 @@ public:
 	virtual TSharedPtr<const FMountedPackage> PinMountedPackage(const FString& ModId) = 0;
 	/// Copies the most recent startup scan results on the Game Thread.
 	virtual TArray<FLoadResult> GetStartupResults() const = 0;
+	/** @brief Reports startup scan readiness on the Game Thread.
+	 * @return Whether the scan finished, including with an empty selection.
+	 */
+	virtual bool HasCompletedStartup() const = 0;
 	/// Pins the selected package session on the Game Thread.
 	virtual TSharedRef<const FPackageSessionLease> PinPackageSession() = 0;
 	/// Whether the loader is blocked pending restart. Use on Game Thread.
