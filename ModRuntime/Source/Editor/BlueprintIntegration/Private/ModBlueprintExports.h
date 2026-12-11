@@ -250,15 +250,10 @@ enum class EModBlueprintHookStage : uint8
 UENUM()
 enum class EModBlueprintHookOperation : uint8
 {
-	/// Offers replacement input values during Pre.
 	ModifyInputs UMETA(ToolTip = "Pre: Modify the inputs permitted by this Hook."),
-	/// Stops the original operation during Pre.
 	Cancel UMETA(ToolTip = "Pre: Cancel the operation before it executes."),
-	/// Runs the original operation through a continuation during On.
 	Wrap UMETA(ToolTip = "On: Wrap execution with a continuation."),
-	/// Supplies a replacement for the original operation during On.
 	Replace UMETA(ToolTip = "On: Replace the original implementation."),
-	/// Offers a replacement result during Post.
 	ModifyResult UMETA(ToolTip = "Post: Modify the result permitted by this Hook."),
 };
 
