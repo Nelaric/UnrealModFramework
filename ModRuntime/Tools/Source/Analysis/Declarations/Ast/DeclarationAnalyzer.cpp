@@ -170,7 +170,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		const auto& Unit = Prepared.Unit;
 		const auto& Name = Prepared.Name;
 		Progress.Advance("Parse " + Name + " with libclang");
-		Tools::ClangTranslationUnit TranslationUnit(Clang, Prepared.Command.Arguments,
+		Tools::ClangTranslationUnit TranslationUnit(Clang.TranslationUnit, Prepared.Command.Arguments,
 		                                            CXTranslationUnit_DetailedPreprocessingRecord |
 		                                                CXTranslationUnit_SkipFunctionBodies |
 		                                                CXTranslationUnit_LimitSkipFunctionBodiesToPreamble);
@@ -349,8 +349,8 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					continue;
 				}
 				auto& Macro = *Invocation;
-				Macro.Fields = MetadataParser::ParseMetadata(Macro, Source.Text);
-				const auto Diagnostics = MetadataValidator::ValidateMetadata(Macro, &Options, Source.Text);
+				Macro.Fields = ParseMetadata(Macro, Source.Text);
+				const auto Diagnostics = ValidateMetadata(Macro, &Options, Source.Text);
 				if (!Diagnostics.empty())
 				{
 					std::string Message;

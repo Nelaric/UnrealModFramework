@@ -6,7 +6,6 @@
 #pragma once
 
 #include <clang-c/Index.h>
-#include <concepts>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -16,19 +15,17 @@
 /// Shares native build and analysis primitives between tool groups.
 namespace Mod::Tools
 {
-/** @brief Defines the libclang entry points required by the analysis tool
- * groups.
- * @tparam API libclang API provider that meets the declared entry point
- * constraints.
- */
-template <typename API>
-concept ClangTranslationUnitApi = requires(const API& Clang, CXIndex Index, CXTranslationUnit Unit) {
-	{ Clang.clang_createIndex(0, 0) } -> std::same_as<CXIndex>;
-	Clang.clang_disposeIndex(Index);
-	Clang.clang_disposeTranslationUnit(Unit);
-	{
-		Clang.clang_parseTranslationUnit2FullArgv(Index, nullptr, nullptr, 0, nullptr, 0, 0, &Unit)
-	} -> std::same_as<CXErrorCode>;
+/// Borrows libclang entry points for parsing and releasing an AST.
+struct ClangTranslationUnitApi
+{
+	/// Creates an index to own the parsed translation unit.
+	decltype(&::clang_createIndex) CreateIndex;
+	/// Releases an index created by the same library.
+	decltype(&::clang_disposeIndex) DisposeIndex;
+	/// Parses a translation unit from a complete compiler command line.
+	decltype(&::clang_parseTranslationUnit2FullArgv) Parse;
+	/// Releases a translation unit parsed by the same library.
+	decltype(&::clang_disposeTranslationUnit) DisposeTranslationUnit;
 };
 
 /** @brief Owns a libclang translation unit and the index that created it.
@@ -41,17 +38,15 @@ class ClangTranslationUnit
 public:
 	/**
 	 * @brief Parses full compiler arguments using a private index.
-	 * @pre The owning libclang library must outlive this translation unit.
-	 * @param Clang Loaded libclang interface for the current analysis.
+	 * @pre All entry points in Clang come from the same loaded library, which
+	 * must outlive this translation unit.
+	 * @param Clang Entry points used to parse and release this unit.
 	 * @param Arguments Arguments supplied to the selected tool or process.
 	 * @param Flags Flags supplied for the current operation.
-	 * @tparam API libclang API provider that meets the declared entry point
-	 * constraints.
+	 * @throws std::runtime_error if libclang cannot create the index.
 	 */
-	template <ClangTranslationUnitApi API>
-	ClangTranslationUnit(const API& Clang, std::span<const std::string> Arguments, unsigned Flags)
-	    : Index(Clang.clang_createIndex(0, 0), Clang.clang_disposeIndex),
-	      Unit(nullptr, Clang.clang_disposeTranslationUnit)
+	ClangTranslationUnit(const ClangTranslationUnitApi& Clang, std::span<const std::string> Arguments, unsigned Flags)
+	    : Index(Clang.CreateIndex(0, 0), Clang.DisposeIndex), Unit(nullptr, Clang.DisposeTranslationUnit)
 	{
 		if (!Index)
 		{
@@ -64,8 +59,8 @@ public:
 			Argv.push_back(Argument.c_str());
 		}
 		CXTranslationUnit Parsed = nullptr;
-		Error = Clang.clang_parseTranslationUnit2FullArgv(Index.get(), nullptr, Argv.data(),
-		                                                  static_cast<int>(Argv.size()), nullptr, 0, Flags, &Parsed);
+		Error =
+		    Clang.Parse(Index.get(), nullptr, Argv.data(), static_cast<int>(Argv.size()), nullptr, 0, Flags, &Parsed);
 		Unit.reset(Parsed);
 	}
 

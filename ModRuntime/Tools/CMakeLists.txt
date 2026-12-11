@@ -102,6 +102,6 @@ foreach(tool IN LISTS modtool_groups)
     endif()
 endforeach()
 
-add_custom_target(ModRuntimeUHTTools)
-add_dependencies(ModRuntimeUHTTools ModBuildTool ModHeaderTool ModSourceTool)
-add_custom_target(ModRuntimeUhtTools DEPENDS ModRuntimeUHTTools)
+# NMake treats target names that differ only in case as the same target.
+add_custom_target(ModRuntimeUhtTools)
+add_dependencies(ModRuntimeUhtTools ModBuildTool ModHeaderTool ModSourceTool)

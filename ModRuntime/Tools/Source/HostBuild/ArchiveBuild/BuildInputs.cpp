@@ -414,6 +414,6 @@ Json BuildInputs::InputList(const std::map<fs::path, std::string>& Inputs)
 
 std::string BuildInputs::Fingerprint(const std::map<fs::path, std::string>& Inputs)
 {
-	return Hash::HashBytes(Json({{"toolVersion", Version::ToolVersion}, {"inputs", InputList(Inputs)}}).dump());
+	return Hash::HashBytes(Json({{"toolVersion", ToolVersion}, {"inputs", InputList(Inputs)}}).dump());
 }
 } // namespace Mod::BuildTool

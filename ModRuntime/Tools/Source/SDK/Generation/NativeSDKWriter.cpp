@@ -51,35 +51,34 @@ std::string ExtensionIdentifier(const std::string& Id)
 void WriteChannel(std::ostream& Out, const std::string& Owner, const Json& Channel)
 {
 	const auto Symbol = ExtensionIdentifier(JsonDocument::Text(Channel, "id"));
-	Out << "struct " << Symbol << "Tag;\n"
-	    << "template <> struct TChannel<" << Symbol << "Tag>\n{\n"
-	    << "\tstatic constexpr const char* Id = " << Symbol << "_ID;\n"
-	    << "\tstatic constexpr const char* Signature = " << Symbol << "_SIGNATURE;\n"
-	    << "\tusing FValue = " << Symbol << "_Value;\n\n"
-	    << "\ttemplate <class T, uint32 Stage> static consteval FExtensionOptions Options()\n\t{\n"
-	    << "\t\tif constexpr (requires { { T::ConfigureExtension(Id, Stage) } -> "
-	       "std::same_as<FExtensionOptions>; })\n\t\t{\n"
-	    << "\t\t\treturn T::ConfigureExtension(Id, Stage);\n\t\t}\n"
-	    << "\t\treturn {Stage == UMF_ExtensionOn ? UMF_ExtensionWrap : UMF_ExtensionObserve, 0, {}, {}};\n\t}\n";
+	Out << "\tstruct " << Symbol << "Channel\n\t{\n"
+	    << "\t\tstatic constexpr const char* Id = " << Symbol << "_ID;\n"
+	    << "\t\tstatic constexpr const char* Signature = " << Symbol << "_SIGNATURE;\n"
+	    << "\t\tusing FValue = " << Symbol << "_Value;\n\n"
+	    << "\t\ttemplate <class T, uint32 Stage> static consteval FExtensionOptions Options()\n\t\t{\n"
+	    << "\t\t\tif constexpr (requires { { T::ConfigureExtension(Id, Stage) } -> "
+	       "std::same_as<FExtensionOptions>; })\n\t\t\t{\n"
+	    << "\t\t\t\treturn T::ConfigureExtension(Id, Stage);\n\t\t\t}\n"
+	    << "\t\t\treturn {Stage == UMF_ExtensionOn ? UMF_ExtensionWrap : UMF_ExtensionObserve, 0, {}, {}};\n\t\t}\n";
 	for (const auto& [Method, Stage] : BehaviorStages(Channel))
 	{
-		Out << "\n\ttemplate <class C> static auto Owner_" << Method << "(void (C::*)())\n"
-		    << "\t    -> std::bool_constant<!std::is_same_v<C, " << Owner << ">>;\n"
-		    << "\ttemplate <class T> static consteval bool Overrides_" << Method << "()\n\t{\n"
-		    << "\t\tif constexpr (requires { Owner_" << Method << "(&T::" << Method << "); })\n"
-		    << "\t\t{\n\t\t\treturn decltype(Owner_" << Method << "(&T::" << Method << "))::value;\n\t\t}\n"
-		    << "\t\telse if constexpr (requires { typename T::UMFSuper; } && !std::is_same_v<T, " << Owner
-		    << ">)\n\t\t{\n\t\t\treturn Overrides_" << Method << "<typename T::UMFSuper>();\n\t\t}\n"
-		    << "\t\treturn false;\n\t}\n";
+		Out << "\n\t\ttemplate <class C> static auto Owner_" << Method << "(void (C::*)())\n"
+		    << "\t\t    -> std::bool_constant<!std::is_same_v<C, " << Owner << ">>;\n"
+		    << "\t\ttemplate <class T> static consteval bool Overrides_" << Method << "()\n\t\t{\n"
+		    << "\t\t\tif constexpr (requires { Owner_" << Method << "(&T::" << Method << "); })\n"
+		    << "\t\t\t{\n\t\t\t\treturn decltype(Owner_" << Method << "(&T::" << Method << "))::value;\n\t\t\t}\n"
+		    << "\t\t\telse if constexpr (requires { typename T::UMFSuper; } && !std::is_same_v<T, " << Owner
+		    << ">)\n\t\t\t{\n\t\t\t\treturn Overrides_" << Method << "<typename T::UMFSuper>();\n\t\t\t}\n"
+		    << "\t\t\treturn false;\n\t\t}\n";
 	}
-	Out << "\n\ttemplate <class T> static void Register(FWorld& World, const T& Object)\n\t{\n";
+	Out << "\n\t\ttemplate <class T> static void Register(FWorld& World, const T& Object)\n\t\t{\n";
 	for (const auto& [Method, Stage] : BehaviorStages(Channel))
 	{
-		Out << "\t\tif constexpr (Overrides_" << Method << "<T>())\n\t\t{\n"
-		    << "\t\t\tRegisterOverride<T, " << Owner << ", &" << Owner << "::" << Method << ", TChannel, UMF_Extension"
-		    << Stage << ">(World, Object);\n\t\t}\n";
+		Out << "\t\t\tif constexpr (Overrides_" << Method << "<T>())\n\t\t\t{\n"
+		    << "\t\t\t\tRegisterOverride<T, " << Owner << ", &" << Owner << "::" << Method << ", " << Symbol
+		    << "Channel, UMF_Extension" << Stage << ">(World, Object);\n\t\t\t}\n";
 	}
-	Out << "\t}\n};\n\n";
+	Out << "\t\t}\n\t};\n\n";
 }
 
 void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& Owner, const Json& API,
@@ -268,7 +267,10 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		          "Mod::Native::Text(Type), &Out));\n"
 		       << "\t\treturn {Out.Context, Out.Object};\n\t}\n\tFString Alias;\n};\n\n";
 	}
-	Adapters << "namespace Mod::Native\n{\n";
+	// The author class can grant every channel access with one friend declaration.
+	Adapters << "namespace Mod::Native\n{\n"
+	         << "/// Owns the generated channel types that inspect behavior overrides.\n"
+	         << "struct FExtensionChannels\n{\n";
 	std::map<std::string, bool> Visited;
 	std::vector<std::string> OrderedBehaviors;
 	const auto Visit = [&](const auto& Self, const std::string& Name) -> void
@@ -367,11 +369,10 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 					    {
 						    Header << "\ttemplate <auto Method, class T> static Mod::Native::FDelegateHandle Bind_"
 						           << Method << "(T& Receiver);\n";
-						    Bodies
-						        << "template <auto Method, class T> Mod::Native::FDelegateHandle " << Name << "::Bind_"
-						        << Method << "(T& Receiver)\n{\n"
-						        << "\treturn Mod::Native::BindDelegate<T, Method, Mod::Native::TChannel<Mod::Native::"
-						        << Symbol << "Tag>>(Receiver);\n}\n\n";
+						    Bodies << "template <auto Method, class T> Mod::Native::FDelegateHandle " << Name
+						           << "::Bind_" << Method << "(T& Receiver)\n{\n"
+						           << "\treturn Mod::Native::BindDelegate<T, Method, Mod::Native::FExtensionChannels::"
+						           << Symbol << "Channel>(Receiver);\n}\n\n";
 					    }
 				    }
 				    WriteChannel(Adapters, Name, *Channel);
@@ -392,7 +393,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			    for (const auto* Channel : Behavior.Channels)
 			    {
 				    const auto Symbol = ExtensionIdentifier(JsonDocument::Text(*Channel, "id"));
-				    Bodies << "\tMod::Native::TChannel<Mod::Native::" << Symbol << "Tag>::Register(World, Object);\n";
+				    Bodies << "\tMod::Native::FExtensionChannels::" << Symbol << "Channel::Register(World, Object);\n";
 			    }
 			    Bodies << "}\n\n";
 			    GeneratedFile::WriteSource(Include / File,
@@ -413,9 +414,9 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		Bodies << Code.Definitions;
 		Adapters << Code.Bindings;
 	}
-	Adapters << "} // namespace Mod::Native\n\n";
+	Adapters << "};\n} // namespace Mod::Native\n\n";
 	Header << Adapters.str() << Bodies.str()
-	       << "inline uint32 UMF_ConnectGame(decltype(UMF_ExtensionHostV2::FindHostQuery) Resolve)\n{\n"
+	       << "inline uint32 UMF_ConnectGame(Mod::Native::FHostQueryResolver Resolve)\n{\n"
 	       << (Contract.at("apis").empty() ? "\t(void)Resolve;\n\treturn 0;\n"
 	                                       : "\treturn UMF_" + Game + "_ConnectHost(Resolve);\n")
 	       << "}\n";

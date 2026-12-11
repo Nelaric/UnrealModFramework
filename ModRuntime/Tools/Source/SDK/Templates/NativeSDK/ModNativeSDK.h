@@ -8,6 +8,7 @@
 #include "ModArchive.h"
 #include "ModInstance.h"
 
+#include <functional>
 #include <map>
 
 namespace Mod::Native
@@ -95,7 +96,11 @@ struct FWorld
 		return GameInstance ? GameInstance->Get(Id) : nullptr;
 	}
 
-	template <class FVisit> void VisitObjects(FVisit Visit) const
+	/** @brief Visits live objects in the game instance and this world.
+	 * @param Visit Callable that receives the object ID and an owning reference.
+	 * @pre Visit contains a callable.
+	 */
+	void VisitObjects(std::function<void(uint64, TStrongObjectPtr<UObject>)> Visit) const
 	{
 		if (GameInstance)
 		{
@@ -831,6 +836,12 @@ inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflect
 	}
 }
 
+/// Resolves a native host query symbol by module and symbol name.
+using FHostQueryResolver = decltype(UMF_ExtensionHostV2::FindHostQuery);
+
+/// Connects the Mod's generated client tables to native host queries.
+using FConnectHost = uint32 (*)(FHostQueryResolver);
+
 /** @brief Registers a World session with the native SDK host.
  * @param Host Host callbacks and negotiated ABI layout.
  * @param Session Host token allocated for this World session.
@@ -838,16 +849,16 @@ inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflect
  * @param Connect Connects the Mod to the host's query resolver.
  * @param GameInstance Borrowed parent session, or nullptr for a root.
  * @tparam T Mod classes to register in this World.
- * @tparam FConnect Callable that accepts the host query resolver.
+ * @validation Checks the ABI layout, session token, and required callbacks.
  * @return Native status for the registration.
  */
-template <class... T, class FConnect>
-uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_ExtensionSessionV2* Out, FConnect Connect,
+template <class... T>
+uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_ExtensionSessionV2* Out, FConnectHost Connect,
                      FWorld* GameInstance = nullptr)
 {
 	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_NATIVE_SDK_ABI_VERSION || !Host->Register ||
 	    !Host->Unregister || !Host->Next || !Host->FindHostQuery || !Host->Log || !Host->ResolveObject ||
-	    !Host->Reference || !Host->ObjectPath || !Session || !Out || Out->StructSize != sizeof(*Out) ||
+	    !Host->Reference || !Host->ObjectPath || !Connect || !Session || !Out || Out->StructSize != sizeof(*Out) ||
 	    Out->Version != UMF_NATIVE_SDK_ABI_VERSION)
 	{
 		return UMF_ExtensionSignature;
@@ -878,7 +889,18 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
 	}
 }
 
-template <auto Connect, class... T>
+/** @brief Registers a World under an active game-instance session.
+ * @param User Host token that identifies the parent game instance.
+ * @param Host Host callbacks and negotiated ABI layout for the World.
+ * @param Session Host token allocated for the World.
+ * @param Out Receives the native V2 session and its callbacks.
+ * @tparam Connect Function that connects the Mod to the host query resolver.
+ * @tparam T Mod classes to register in the World.
+ * @validation Checks the parent session and delegates World validation
+ * to RegisterWorld.
+ * @return Native status for the registration.
+ */
+template <FConnectHost Connect, class... T>
 uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_ExtensionHostV2* Host, uint64_t Session,
                                                       UMF_ExtensionSessionV2* Out)
 {
@@ -890,7 +912,16 @@ uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_E
 	return RegisterWorld<T...>(Host, Session, Out, Connect, GameInstance);
 }
 
-template <auto Connect, class... T>
+/** @brief Opens a game-instance session and publishes its callbacks.
+ * @param Host Host callbacks and negotiated ABI layout for the game instance.
+ * @param Session Host token allocated for the game instance.
+ * @param Out Receives the game-instance session and its callbacks.
+ * @tparam Connect Function used to connect the Mod to host queries.
+ * @tparam T Mod classes that may register in the game instance or its Worlds.
+ * @validation Checks the ABI layout, session token, and log callback.
+ * @return Native status for the game-instance session.
+ */
+template <FConnectHost Connect, class... T>
 uint32 OpenGameInstance(const UMF_GameInstanceHostV1* Host, uint64 Session, UMF_GameInstanceSessionV1* Out)
 {
 	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_GAME_INSTANCE_ABI_VERSION || !Host->Log ||

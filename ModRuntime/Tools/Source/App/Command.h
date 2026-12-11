@@ -6,45 +6,23 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 #include <vector>
 
+/// Dispatches ModTool commands from UTF-8 arguments.
 namespace Mod::Tools
 {
-/// Command adapter consuming a UTF-8 argument vector in argv order.
+/// Command entry point consuming a UTF-8 argument vector in argv order.
 class ICommand
 {
 public:
 	/// Releases resources owned by the command.
 	virtual ~ICommand() = default;
 	/** @brief Runs the operation selected by the application.
-	 * @param Arguments Tool name followed by command and command arguments.
+	 * @param Arguments Tool name followed by command and command arguments, or
+	 * an empty vector for top-level help.
+	 * @validation Command groups validate their own argument syntax.
 	 * @return Process exit status to report to the command's caller.
 	 */
 	virtual int Invoke(const std::vector<std::string>& Arguments) const = 0;
-};
-
-/** @brief Adapts a query that can run directly from its arguments.
- * @tparam Operation Operation type or value selected by the caller.
- */
-template <typename Operation> class QueryCommand final : public ICommand
-{
-public:
-	int Invoke(const std::vector<std::string>& Arguments) const override
-	{
-		return Operation::Query(Arguments);
-	}
-};
-
-/** @brief Adapts a command group that owns argument parsing and execution.
- * @tparam Workflow Workflow type or value selected by the caller.
- */
-template <typename Workflow> class WorkflowCommand final : public ICommand
-{
-public:
-	int Invoke(const std::vector<std::string>& Arguments) const override
-	{
-		return Workflow::RunCommandLine(Arguments);
-	}
 };
 } // namespace Mod::Tools

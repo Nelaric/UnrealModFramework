@@ -9,11 +9,6 @@
 
 namespace Mod::BuildTool
 {
-/// Provides host tool version information for CLI reporting.
-class Version
-{
-public:
-	/// Version of the command and artifact verification implementation.
-	static constexpr std::string_view ToolVersion = "0.3.0";
-};
+/// Version recorded in host build output and artifact fingerprints.
+inline constexpr std::string_view ToolVersion = "0.3.0";
 } // namespace Mod::BuildTool

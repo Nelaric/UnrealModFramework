@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "Analysis/ClangTranslationUnit.h"
 #include "Host/SharedLibrary.h"
 
 #include <clang-c/Index.h>
@@ -47,10 +48,8 @@ public:
 	MHT_CLANG_API(clang_getCString)
 	MHT_CLANG_API(clang_disposeString)
 	MHT_CLANG_API(clang_getClangVersion)
-	MHT_CLANG_API(clang_createIndex)
-	MHT_CLANG_API(clang_disposeIndex)
-	MHT_CLANG_API(clang_parseTranslationUnit2FullArgv)
-	MHT_CLANG_API(clang_disposeTranslationUnit)
+	/// Entry points for translation units that borrow this library.
+	Tools::ClangTranslationUnitApi TranslationUnit{};
 	MHT_CLANG_API(clang_getTranslationUnitTargetInfo)
 	MHT_CLANG_API(clang_TargetInfo_getTriple)
 	MHT_CLANG_API(clang_TargetInfo_dispose)

@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "App/Command.h"
+
 #include <string>
 #include <vector>
 
@@ -12,7 +14,7 @@
 namespace Mod::SourceTool
 {
 /// Dispatches source-analysis and Hook rewriting commands.
-class CommandLine
+class CommandLine final : public Tools::ICommand
 {
 public:
 	/** @brief Runs a source tool command with its UTF-8 argv vector.
@@ -22,7 +24,7 @@ public:
 	 * @param Arguments Arguments supplied to the selected tool or process.
 	 * @return Exit status reported to the command caller.
 	 */
-	static int RunCommandLine(const std::vector<std::string>& Arguments);
+	int Invoke(const std::vector<std::string>& Arguments) const override;
 
 private:
 	/** @brief Prints the help for the command line.

@@ -266,7 +266,8 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			Source << "\nint64 " << LibraryClass
 			       << "::ConnectHost(TFunctionRef<void*(const char*, const char*)> Resolve)\n{\n"
 			       << "\tif (!IsInGameThread()) { return 1; }\n"
-			       << "\treturn UMF_" << Game << "_ConnectHost(Resolve);\n}\n\n";
+			       << "\treturn UMF_" << Game << "_ConnectHost([&Resolve](const char* Module, const char* Symbol)\n"
+			       << "\t{\n\t\treturn Resolve(Module, Symbol);\n\t});\n}\n\n";
 			if (!Request.LifecycleArtifact.is_null())
 			{
 				for (const auto& [Id, Signature] : WorldProviders)

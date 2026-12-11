@@ -36,7 +36,7 @@ int CommandLine::RunHostLinkCommand(const std::vector<std::string>& Arguments)
 	return 0;
 }
 
-int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
+int CommandLine::Invoke(const std::vector<std::string>& Arguments) const
 {
 	if (Arguments.size() <= 1 || (Arguments.size() == 2 && (Arguments[1] == "--help" || Arguments[1] == "-h")))
 	{

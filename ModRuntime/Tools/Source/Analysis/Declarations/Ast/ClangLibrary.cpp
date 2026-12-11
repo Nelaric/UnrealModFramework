@@ -19,19 +19,20 @@ ClangLibrary::ClangLibrary(const fs::path& Path) : Library(Platform::SharedLibra
 	{
 		throw std::runtime_error("Cannot load libclang. Configure libclang for the locked analysis toolchain.");
 	}
-#define MHT_CLANG_API(Name)                                                                                            \
-	Name = reinterpret_cast<decltype(Name)>(Library.Find(#Name));                                                      \
-	if (!Name)                                                                                                         \
+#define MHT_LOAD_CLANG_API(Entry, Name)                                                                                \
+	Entry = reinterpret_cast<decltype(Entry)>(Library.Find(#Name));                                                    \
+	if (!Entry)                                                                                                        \
 	{                                                                                                                  \
 		throw std::runtime_error("libclang is missing " #Name ". Require LLVM 18 or later.");                          \
 	}
+#define MHT_CLANG_API(Name) MHT_LOAD_CLANG_API(Name, Name)
 	MHT_CLANG_API(clang_getCString)
 	MHT_CLANG_API(clang_disposeString)
 	MHT_CLANG_API(clang_getClangVersion)
-	MHT_CLANG_API(clang_createIndex)
-	MHT_CLANG_API(clang_disposeIndex)
-	MHT_CLANG_API(clang_parseTranslationUnit2FullArgv)
-	MHT_CLANG_API(clang_disposeTranslationUnit)
+	MHT_LOAD_CLANG_API(TranslationUnit.CreateIndex, clang_createIndex)
+	MHT_LOAD_CLANG_API(TranslationUnit.DisposeIndex, clang_disposeIndex)
+	MHT_LOAD_CLANG_API(TranslationUnit.Parse, clang_parseTranslationUnit2FullArgv)
+	MHT_LOAD_CLANG_API(TranslationUnit.DisposeTranslationUnit, clang_disposeTranslationUnit)
 	MHT_CLANG_API(clang_getTranslationUnitTargetInfo)
 	MHT_CLANG_API(clang_TargetInfo_getTriple)
 	MHT_CLANG_API(clang_TargetInfo_dispose)
@@ -89,6 +90,7 @@ ClangLibrary::ClangLibrary(const fs::path& Path) : Library(Platform::SharedLibra
 	MHT_CLANG_API(clang_getSkippedRanges)
 	MHT_CLANG_API(clang_disposeSourceRangeList)
 #undef MHT_CLANG_API
+#undef MHT_LOAD_CLANG_API
 }
 
 std::string ClangLibrary::String(CXString Value) const

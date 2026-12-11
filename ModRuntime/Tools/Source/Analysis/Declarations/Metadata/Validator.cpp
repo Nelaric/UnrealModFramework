@@ -4,6 +4,7 @@
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Metadata/MetadataField.h"
 #include "Analysis/Declarations/Metadata/MetadataName.h"
+#include "Analysis/Declarations/Metadata/MetadataValidator.h"
 
 #include "ModExportMetadataSchema.h"
 
@@ -20,6 +21,11 @@
 namespace Mod::HeaderTool
 {
 namespace Schema = Mod::ExportMetadata::Schema;
+
+std::vector<std::string> ValidateMetadata(ExportMacro& Macro, const MetadataOptions* Options, const std::string& Source)
+{
+	return Validator(Macro, Options, Source).Validate();
+}
 
 Validator::Validator(ExportMacro& InMacro, const MetadataOptions* InOptions, const std::string& Source)
     : Macro(InMacro), Options(InOptions), Locations(Macro.File, Source)

@@ -13,7 +13,7 @@ namespace Mod::HeaderTool
 {
 int ScanCommand::RunScan(const std::filesystem::path& Project, const std::filesystem::path& Snapshot)
 {
-	const ScanResult Result = ProjectScan::ScanProject(Project, Snapshot);
+	const ScanResult Result = ScanProject(Project, Snapshot);
 	if (!Result.Diagnostics.empty())
 	{
 		for (const std::string& Diagnostic : Result.Diagnostics)

@@ -99,27 +99,22 @@ public:
 	virtual void Execute() = 0;
 };
 
-/** @brief Runs an owned callable in the current tool process.
- * @tparam Operation Callable invoked when the task's inputs are ready.
- */
-template <typename Operation> class InProcessTask final : public Task
+/// Runs an owned callable in the current tool process.
+class InProcessTask final : public Task
 {
 public:
 	/** @brief Takes ownership of a callable to run on an executor worker.
 	 * @param Work Callable retained until the executor can start this task.
+	 * @pre Work contains a callable.
 	 */
-	explicit InProcessTask(Operation Work) : Work(std::move(Work))
-	{
-	}
+	explicit InProcessTask(std::function<void()> Work);
 
-	void Execute() override
-	{
-		std::invoke(Work);
-	}
+	/// Invokes the stored callable and propagates a failure to the executor.
+	void Execute() override;
 
 private:
 	/// Callable owned by this worker task.
-	Operation Work;
+	std::function<void()> Work;
 };
 
 /** @brief Produces the completed child process and its exit status.
@@ -178,8 +173,17 @@ public:
 		static_assert(!std::is_void_v<Product> && !std::is_reference_v<Product>);
 		auto Value = std::make_shared<std::optional<Product>>();
 		auto Produce = [Work = std::move(Work), Value]() mutable { Value->emplace(std::invoke(Work)); };
-		const auto Producer =
-		    Append(std::make_unique<InProcessTask<decltype(Produce)>>(std::move(Produce)), std::move(Inputs), Resource);
+		std::function<void()> Execute;
+		if constexpr (std::is_copy_constructible_v<Operation>)
+		{
+			Execute = std::move(Produce);
+		}
+		else
+		{
+			// C++20 std::function requires a copyable target. Keep move-only work in shared storage.
+			Execute = [Produce = std::make_shared<decltype(Produce)>(std::move(Produce))] { (*Produce)(); };
+		}
+		const auto Producer = Append(std::make_unique<InProcessTask>(std::move(Execute)), std::move(Inputs), Resource);
 		return ArtifactRef<Product>(Producer, std::move(Value));
 	}
 

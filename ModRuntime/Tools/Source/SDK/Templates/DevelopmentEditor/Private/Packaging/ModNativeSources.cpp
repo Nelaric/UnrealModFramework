@@ -439,7 +439,7 @@ FString EmitClass(const FNativeClass& Class, const FString& Prefix)
 	}
 	Lines.Append({TEXT("return Data;"), TEXT("}();"), TEXT("return Type;"), TEXT("}"),
 	              TEXT("const UClass& GetClass() const override { return StaticClass(); }"), TEXT("private:"),
-	              TEXT("template <class> friend struct ::Mod::Native::TChannel;")});
+	              TEXT("friend struct ::Mod::Native::FExtensionChannels;")});
 	return FString::Join(Lines, TEXT(" \\\n")) + TEXT("\n");
 }
 
