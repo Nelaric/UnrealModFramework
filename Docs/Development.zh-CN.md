@@ -99,7 +99,7 @@ python -m unittest discover -s Scripts -p 'test_*.py'
 
 消费者入口放在类开头及反射宏之后的首个 `public:` 区段。需要暴露框架集成或 Unreal 生命周期方法时，放入紧随其后的 `public:` 区段，两个区段之间不加其他访问说明符。实现细节设为私有或受保护。框架内部接入约定不授予权限。
 
-公共声明应遵守适用的契约及 Doxygen 格式要求。 [头文件注释规范](CodingStandards/HeaderDocumentation.zh-CN.md) · [源代码注释规范](#源代码注释规范)
+公共声明应遵守适用的契约及 Doxygen 格式要求。 [头文件注释规范](CodingStandards/HeaderDocumentation.zh-CN.md) · [接口契约与检查责任规范](CodingStandards/ValidationResponsibility.zh-CN.md) · [源代码注释规范](#源代码注释规范)
 
 ### 源代码注释规范
 

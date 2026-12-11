@@ -10,6 +10,11 @@ RECURSIVE              = YES
 FILE_PATTERNS          = *.h *.hpp *.md
 USE_MDFILE_AS_MAINPAGE = Docs/API/README.md
 MARKDOWN_SUPPORT       = YES
+ALIASES                = "validation=@par Validation^^"
+ALIASES               += "assumes=@par Assumptions^^"
+ALIASES               += "failure=@par Validation Failure^^"
+ALIASES               += "sideeffects=@par Side Effects^^"
+ALIASES               += "invalidates=@par Invalidation^^"
 GENERATE_HTML          = YES
 HTML_OUTPUT            = html
 GENERATE_LATEX         = NO
