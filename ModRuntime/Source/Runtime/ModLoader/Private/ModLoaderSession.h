@@ -1,15 +1,21 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModLoaderPIE.h
- * @brief Manages Mod loading during Play In Editor sessions.
+/** @file ModLoaderSession.h
+ * @brief Identifies the gameplay process or Play In Editor session used for Mod loading.
  * @details Part of the ModLoader module.
  */
 #pragma once
 
 #include "ModLoader.h"
 
-#if WITH_EDITOR
 namespace Mod::Loader::Private
 {
+/** @brief Reports whether the process uses the game startup path.
+ * @pre The caller has excluded commandlets.
+ * @return True for cooked games and editor builds running as a game or server.
+ */
+bool IsGameProcess();
+
+#if WITH_EDITOR
 /** @brief Reports whether the current value is PIE active.
  * @return True when the PIE active condition holds.
  */
@@ -23,5 +29,5 @@ bool IsCurrentPIECompletion();
  * @return The PIE startup results selected for Mod loading and mounting.
  */
 TArray<FLoadResult> GetPIEStartupResults();
-} // namespace Mod::Loader::Private
 #endif
+} // namespace Mod::Loader::Private

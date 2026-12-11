@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ModDirectoryWatch.h"
+#include "ModLoaderSession.h"
 #include "ModPackageArchive.h"
 #include "ModPackageMount.h"
 #include "Modules/ModuleManager.h"
@@ -21,7 +22,6 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "ModLoaderPIE.h"
 #include "Templates/Atomic.h"
 #endif
 
@@ -62,6 +62,11 @@ IModLoaderModule& IModLoaderModule::Get()
 	return FModuleManager::LoadModuleChecked<IModLoaderModule>(TEXT("ModLoader"));
 }
 
+bool Private::IsGameProcess()
+{
+	return FPlatformProperties::RequiresCookedData() || (WITH_EDITOR && !GIsEditor);
+}
+
 class FModLoaderModule final : public IModLoaderModule
 {
 public:
@@ -69,23 +74,25 @@ public:
 	{
 		CompletionTicker =
 		    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModLoaderModule::TickCompletions));
-		if (FPlatformProperties::RequiresCookedData() && !IsRunningCommandlet())
+		if (IsRunningCommandlet())
+		{
+			return;
+		}
+#if WITH_EDITOR && PLATFORM_WINDOWS
+		if (!FPlatformProperties::RequiresCookedData())
+		{
+			Private::ConfigureEditorContentBackend();
+		}
+#endif
+		if (Private::IsGameProcess())
 		{
 			StartupHandle = FCoreDelegates::OnPostEngineInit.AddRaw(this, &FModLoaderModule::LoadAtStartup);
 			WorldTearDownHandle =
 			    FWorldDelegates::OnWorldBeginTearDown.AddRaw(this, &FModLoaderModule::BeginGameShutdown);
 		}
 #if WITH_EDITOR
-		else if (GIsEditor && !IsRunningCommandlet())
+		else
 		{
-#if PLATFORM_WINDOWS
-			Private::EBackend Backend;
-			FString Error;
-			if (Private::ReadHostBackend(Backend, Error) && Backend == Private::EBackend::Pak)
-			{
-				Private::InitializePIEPakPlatform();
-			}
-#endif
 			BeginPIEHandle = FEditorDelegates::BeginPIE.AddRaw(this, &FModLoaderModule::BeginPIE);
 			PrePIEEndedHandle = FEditorDelegates::PrePIEEnded.AddRaw(this, &FModLoaderModule::PrePIEEnded);
 			EndPIEHandle = FEditorDelegates::EndPIE.AddRaw(this, &FModLoaderModule::EndPIE);
@@ -698,6 +705,12 @@ private:
 		}
 	}
 
+	/// Checks whether the process or current PIE session accepts Mod loads.
+	bool CanMountInCurrentSession() const
+	{
+		return !IsRunningCommandlet() && (Private::IsGameProcess() || IsPIEActive());
+	}
+
 	bool CanLoad(const FLoadPolicy& Policy, FLoadResult& Result) const
 	{
 		if (!IsInGameThread())
@@ -712,10 +725,10 @@ private:
 		{
 			return Fail(Result, ELoadError::RestartRequired, TEXT("Restart the game before mounting more mods."));
 		}
-		if (!FPlatformProperties::RequiresCookedData() && !IsPIEActive())
+		if (!CanMountInCurrentSession())
 		{
 			return Fail(Result, ELoadError::BackendUnavailable,
-			            TEXT("Mod loading requires a cooked host or an active PIE session."));
+			            TEXT("Mod loading requires a game process or an active PIE session."));
 		}
 		return Private::ValidatePolicy(Policy, Result);
 	}
@@ -744,14 +757,14 @@ private:
 			}
 			return;
 		}
-		FMountedRecord Record;
-		const bool bPIE = IsPIEActive();
-		if (!FPlatformProperties::RequiresCookedData() && !bPIE)
+		// Host callbacks during admission can end PIE before the mount is committed.
+		if (!CanMountInCurrentSession())
 		{
 			Fail(Result, ELoadError::BackendUnavailable, TEXT("The PIE session ended before the mod could mount."));
 			return;
 		}
-		if (Private::MountPrepared(Prepared, bPIE, Result, Record.Resources))
+		FMountedRecord Record;
+		if (Private::MountPrepared(Prepared, Result, Record.Resources))
 		{
 			Record.Package = Result.Package;
 			Record.SourcePath = Result.Path;
@@ -763,6 +776,9 @@ private:
 		}
 	}
 
+	/** @brief Scans the installed Mod directory and publishes the startup results.
+	 * @pre Called at game startup or when a PIE session begins.
+	 */
 	void LoadAtStartup()
 	{
 		if (!GConfig || !GConfig->GetBoolOrDefault(ConfigSection, TEXT("bLoadAtStartup"), true, GGameIni))
@@ -862,7 +878,7 @@ private:
 		}
 #endif
 		PublishCompletion(ELoadOrigin::Startup, Directory, Results);
-		if (bNeedsRestart && FPlatformProperties::RequiresCookedData())
+		if (bNeedsRestart && Private::IsGameProcess())
 		{
 			FPlatformMisc::RequestExitWithStatus(false, 1, TEXT("ModLoader"));
 		}
