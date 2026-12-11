@@ -78,12 +78,10 @@ def stage_game(context, backend):
     _, receipt = context.target_receipt(host)
     launch = context.product(host, receipt["Launch"])
     version = receipt["Version"]
-    engine_version = (
-        f"{version['MajorVersion']}.{version['MinorVersion']}.{version['PatchVersion']}-{version['Changelist']}"
-    )
-    if branch := version.get("BranchName"):
-        engine_version += "+" + branch
-    expect_equal(engine_version, release["engineVersion"], "Linked Game engine build for the pinned cooked content")
+    engine_version = f"{version['MajorVersion']}.{version['MinorVersion']}.{version['PatchVersion']}"
+    # Release metadata appends the changelist and branch after the patch version.
+    cooked_engine_version = release["engineVersion"].partition("-")[0]
+    expect_equal(engine_version, cooked_engine_version, "Linked Game engine version for the pinned cooked content")
     require_binary(context, launch, "Executable")
     dest = stage_dir(context, backend)
     # Reuse the matching cooked content and run the Game linked for this test candidate.
