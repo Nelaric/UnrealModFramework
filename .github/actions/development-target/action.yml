@@ -200,6 +200,7 @@ runs:
       if: ${{ always() && inputs.phase != 'prepare' }}
       shell: bash
       run: python Scripts/CI/development.py report-tests
+    # Collect coverage while the AST rules are being evaluated for a future gate.
     - name: Generate Header AST Report
       id: header-doc-report
       if: ${{ !cancelled() && inputs.phase != 'prepare' && steps.build.outcome == 'success' }}

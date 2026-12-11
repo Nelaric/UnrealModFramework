@@ -526,6 +526,7 @@ def restore_objects(graph, payload, actions):
         artifact = logical_path(payload, row["object"])
         restored.append((artifact, target))
         residual.remove(key)
+    # Reuse object files only after the checkpoint inputs have all been verified.
     for artifact, target in restored:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(artifact, target)

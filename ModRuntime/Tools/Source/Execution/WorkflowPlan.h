@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file WorkflowPlan.h
  * @brief Dependency scheduling and result ownership for native tools.
+ * @details Part of ModTool's workflow execution.
  */
 #pragma once
 
@@ -33,29 +34,39 @@ enum class TaskResource
 	UnrealBuild
 };
 
-/// Bounds concurrent units using processor count and available memory.
+/** @brief Bounds concurrent units using processor count and available memory.
+ * @return Maximum number of translation units allowed to hold resources.
+ */
 std::size_t TranslationUnitCapacity();
 
 /** @brief Shared result slot associated with one producing task.
  * @par Lifetime
  * Add the producer as a dependency before using the slot from another
  * task, or read it after the workflow completes successfully.
+ * @tparam Product Owned value published by the producing task.
  */
 template <typename Product> class ArtifactRef
 {
 public:
+	/** @brief Identifies the task that fills this result slot.
+	 * @return Producer ID to include in a dependent task's inputs.
+	 */
 	TaskId Producer() const
 	{
 		return Task;
 	}
 
-	/// Borrows the value once the producer has populated the slot.
+	/** @brief Borrows the value once the producer has populated the slot.
+	 * @return Reference valid while the populated slot remains alive.
+	 */
 	const Product& Get() const
 	{
 		return Value->value();
 	}
 
-	/// Moves the value out of a populated slot. Use a single consumer.
+	/** @brief Moves the value out of a populated slot. Use a single consumer.
+	 * @return Owned value moved from the shared result slot.
+	 */
 	Product Take()
 	{
 		return std::move(Value->value());
@@ -64,11 +75,17 @@ public:
 private:
 	friend class WorkflowPlan;
 
+	/** @brief Connects a producing task to its shared result slot.
+	 * @param Task ID assigned to the producer by the enclosing plan.
+	 * @param Value Storage shared with the task that will publish the result.
+	 */
 	ArtifactRef(TaskId Task, std::shared_ptr<std::optional<Product>> Value) : Task(Task), Value(std::move(Value))
 	{
 	}
 
+	/// Plan-local ID used to declare dependencies on the producer.
 	TaskId Task;
+	/// Shared ownership keeps the result slot alive for its consumers.
 	std::shared_ptr<std::optional<Product>> Value;
 };
 
@@ -76,15 +93,21 @@ private:
 class Task
 {
 public:
+	/// Releases resources owned by the task.
 	virtual ~Task() = default;
 	/// Signals task failure by throwing so dependent operations are skipped.
 	virtual void Execute() = 0;
 };
 
-/// Runs an owned callable in the current tool process.
+/** @brief Runs an owned callable in the current tool process.
+ * @tparam Operation Callable invoked when the task's inputs are ready.
+ */
 template <typename Operation> class InProcessTask final : public Task
 {
 public:
+	/** @brief Takes ownership of a callable to run on an executor worker.
+	 * @param Work Callable retained until the executor can start this task.
+	 */
 	explicit InProcessTask(Operation Work) : Work(std::move(Work))
 	{
 	}
@@ -95,6 +118,7 @@ public:
 	}
 
 private:
+	/// Callable owned by this worker task.
 	Operation Work;
 };
 
@@ -105,15 +129,24 @@ private:
 class ProcessTask final : public Task
 {
 public:
+	/// Builds the process request after its prerequisite tasks complete.
 	using PrepareRequest = std::function<Platform::ProcessRequest()>;
 
+	/** @brief Connects a child process request to a shared result slot.
+	 * @param Request Callable that resolves the request from completed inputs.
+	 * @param Result Storage that receives the completed child process result.
+	 * @param Runner Borrowed process runner that outlives task execution.
+	 */
 	ProcessTask(PrepareRequest Request, std::shared_ptr<std::optional<Platform::ProcessResult>> Result,
 	            const Platform::IProcessRunner& Runner);
 	void Execute() override;
 
 private:
+	/// Deferred request builder that can read completed inputs.
 	PrepareRequest Request;
+	/// Shared slot for the child process exit status and captured streams.
 	std::shared_ptr<std::optional<Platform::ProcessResult>> Result;
+	/// Borrowed runner used for this child invocation.
 	const Platform::IProcessRunner& Runner;
 };
 
@@ -125,7 +158,9 @@ private:
 class WorkflowPlan
 {
 public:
+	/// Creates an empty workflow graph with no scheduled tasks.
 	WorkflowPlan() = default;
+	/// Copying is disabled so task nodes retain one owning graph.
 	WorkflowPlan(const WorkflowPlan&) = delete;
 	WorkflowPlan& operator=(const WorkflowPlan&) = delete;
 
@@ -165,21 +200,37 @@ public:
 	void Run();
 
 private:
+	/// Provides node support for ModTool's workflow execution.
 	struct Node
 	{
+		/// Owned operation released with the node.
 		std::unique_ptr<Task> Operation;
+		/// Collection of inputs tracked by the node.
 		std::vector<TaskId> Inputs;
+		/// Records the resource selected for the node.
 		TaskResource Resource;
 	};
 
+	/** @brief Appends the operation for the workflow plan.
+	 * @param Operation Operation requested for this call or registration.
+	 * @param Inputs Inputs supplied for the current operation.
+	 * @param Resource Resource supplied for the current operation.
+	 * @return Task ID result for append.
+	 */
 	TaskId Append(std::unique_ptr<Task> Operation, std::vector<TaskId> Inputs, TaskResource Resource);
 
+	/// Collection of nodes tracked by the workflow plan.
 	std::vector<Node> Nodes;
 };
 
 /** @brief Collects independent task products in index order.
  * @details Concurrent invocations share Work. A single invocation runs
  * on the caller's thread without scheduling a graph.
+ * @param Count Count supplied for the current operation.
+ * @param Resource Resource supplied for the current operation.
+ * @param Work Work supplied for the current operation.
+ * @tparam Operation Operation type or value selected by the caller.
+ * @return Computed result for tasks.
  */
 template <typename Operation> auto CollectTasks(std::size_t Count, TaskResource Resource, Operation Work)
 {

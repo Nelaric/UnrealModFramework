@@ -1,10 +1,25 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file Measurements.h
+ * @brief Captures observations used by native fixture assertions.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 namespace Mod::Tests
 {
-/// Times UMF and baseline calls in alternating order and checks both sums.
+/** @brief Times UMF and baseline calls in alternating order and checks both
+ * sums.
+ * @param T Automation test base supplied to the tests.
+ * @param Name Name supplied for the current operation.
+ * @param N N supplied for the current operation.
+ * @param Umf UMF supplied for the current operation.
+ * @param Baseline Baseline supplied for the current operation.
+ * @param Expected Expected supplied for the current operation.
+ * @tparam U U type or value selected by the caller.
+ * @tparam B B type or value selected by the caller.
+ * @return True on success, or false when the operation cannot complete.
+ */
 template <typename U, typename B>
 bool MeasurePair(FAutomationTestBase& T, const FString& Name, int32 N, U Umf, B Baseline, int64 Expected)
 {

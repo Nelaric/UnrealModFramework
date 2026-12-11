@@ -5,6 +5,7 @@
  * @details The export tools read API and Event metadata and generate
  * Hook dispatch from the marked method.
  * Use explicit Unreal reflection macros when reflection is required.
+ * @details Part of the ExportMetadata module.
  */
 #pragma once
 
@@ -24,6 +25,10 @@ decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
 #if __has_include("Host/ModRuntimeHookDispatch.h")
 #include "Host/ModRuntimeHookDispatch.h"
 #endif
+/** @brief Marks the dispatcher expression consumed by the Hook source tool.
+ * @param Dispatcher Dispatcher expression preserved in the generated Hook
+ * source.
+ */
 #define UMF_SOURCE_HOOK_CALL(Dispatcher) Dispatcher
 #endif
 
@@ -39,10 +44,17 @@ decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
  */
 #define MOD_EXPORT_EVENT(...)
 
+/// Implements internal checks for source export metadata.
 namespace Mod::ExportMetadata::Private
 {
 // RATIONALE: Macro stringification folds runs of whitespace to a single
 // space, so a successful match only needs to skip one separator.
+/** @brief Returns the consume hook token associated with the ExportMetadata
+ * module.
+ * @param Text Text supplied for the current operation.
+ * @param Token Token supplied for the current operation.
+ * @return True on success, or false when the operation cannot complete.
+ */
 constexpr bool ConsumeHookToken(const char*& Text, const char* Token)
 {
 	const char* Cursor = Text;
@@ -59,6 +71,10 @@ constexpr bool ConsumeHookToken(const char*& Text, const char* Token)
 
 // Validate field spelling and uniqueness at compile time, including during
 // bootstrap. Header analysis resolves compatibility names and export IDs.
+/** @brief Reports whether the ExportMetadata module has valid hook fields.
+ * @param Text Text supplied for the current operation.
+ * @return True when the valid hook fields condition holds.
+ */
 constexpr bool HasValidHookFields(const char* Text)
 {
 	unsigned Seen = 0;

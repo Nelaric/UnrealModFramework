@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModInstance.h */
+/** @file ModInstance.h
+ * @brief Defines the runtime identity and state of a mounted Mod.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "Engine/GameInstance.h"
@@ -88,7 +91,9 @@ class UModInstance : public UObject
 	GENERATED_BODY()
 
 public:
-	/// Assigned World or the owning GameInstance World, when available.
+	/** @brief Assigned World or the owning GameInstance World, when available.
+	 * @return World result for world.
+	 */
 	MODLOADER_API UWorld* GetWorld() const override;
 
 	/** @brief Returns this instance's active package ID on the game thread.
@@ -134,6 +139,10 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Load Completed"))
 	MODLOADER_API void ExecuteOnModLoadCompleted(const FModLoadNotification& Result);
+	/** @brief Executes the on mod load completed implementation for the mod
+	 * instance.
+	 * @param Result Result record associated with the operation.
+	 */
 	virtual void ExecuteOnModLoadCompleted_Implementation(const FModLoadNotification& Result)
 	{
 		OnModLoadCompleted(Result);
@@ -143,6 +152,7 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Before Unload"))
 	MODLOADER_API void ExecuteOnModBeforeUnload();
+	/// Executes the on mod before unload implementation for the mod instance.
 	virtual void ExecuteOnModBeforeUnload_Implementation()
 	{
 		OnModBeforeUnload();
@@ -152,6 +162,7 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Register"))
 	MODLOADER_API void ExecuteOnModRegister();
+	/// Executes the on mod register implementation for the mod instance.
 	virtual void ExecuteOnModRegister_Implementation()
 	{
 		OnModRegister();
@@ -160,6 +171,7 @@ public:
 	/// Dispatches binding after the World's providers have registered.
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Bind"))
 	MODLOADER_API void ExecuteOnModBind();
+	/// Executes the on mod bind implementation for the mod instance.
 	virtual void ExecuteOnModBind_Implementation()
 	{
 		OnModBind();
@@ -174,7 +186,9 @@ public:
 
 	/// Resolves a declared service within the caller's World.
 	using FAcquireModService = bool (*)(UModInstance&, FName, FName, const TCHAR*, uint64&, uint64&);
-	/// Installs the Game Thread service resolver. Null clears the bridge.
+	/** @brief Installs the Game Thread service resolver. Null clears the bridge.
+	 * @param Acquire Acquire supplied for the current operation.
+	 */
 	static MODLOADER_API void SetServiceBridge(FAcquireModService Acquire);
 	/// Issues API bindings within the authorized caller's World.
 	using FAcquireWorldAPI = bool (*)(UModInstance&, FName, const TCHAR*, uint64&, uint64&);
@@ -207,14 +221,19 @@ public:
 	 * @param World World owning the timers and latent actions.
 	 */
 	MODLOADER_API void ClearExtensionWorldActions(UWorld& World);
-	/// Calls registration before the World plan becomes ready.
+	/** @brief Calls registration before the World plan becomes ready.
+	 * @pre Call on the Game Thread.
+	 */
 	MODLOADER_API void RegisterExtensions();
-	/// Calls binding once provider registration has finished.
+	/** @brief Calls binding once provider registration has finished.
+	 * @pre Call on the Game Thread.
+	 */
 	MODLOADER_API void BindExtensions();
 	/** @brief Clears timers, latent actions and bindings for this World.
 	 * @param bNotify Whether to notify a registered instance before cleanup.
 	 * @details For a live identity, notification precedes cleanup. Releasing
 	 * an instance without a World identity has no effect.
+	 * @pre Call on the Game Thread.
 	 */
 	MODLOADER_API void ReleaseExtensions(bool bNotify = true);
 
@@ -273,5 +292,6 @@ protected:
 
 private:
 	friend class UModLifecycleSubsystem;
+	/// Handles revoke world ap is for the mod instance.
 	void RevokeWorldAPIs();
 };

@@ -109,6 +109,7 @@ void Recover(const fs::path& Bundle, const fs::path& Backup)
 		auto Files = ListFiles(Bundle);
 		if (Stage == "Building")
 		{
+			// Remove any publication marker before removing files it describes.
 			std::stable_partition(Files.begin(), Files.end(),
 			                      [](const fs::path& File) { return File == "Manifest.json"; });
 			for (const auto& File : Files)

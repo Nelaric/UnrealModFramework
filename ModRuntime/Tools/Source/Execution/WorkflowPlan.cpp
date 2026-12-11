@@ -119,6 +119,7 @@ void WorkflowPlan::Run()
 			    }
 			    catch (...)
 			    {
+				    // Keep the error until the graph joins so unrelated work can finish.
 				    Failures[Id] = std::current_exception();
 			    }
 		    });

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ExportNameRules.h */
+/** @file ExportNameRules.h
+ * @brief Validates names used as stable export identities.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Generation/API.h"
@@ -14,8 +17,24 @@ namespace Mod::HeaderTool
 class ExportNameRules
 {
 public:
+	/** @brief Normalizes the text for the export name rules.
+	 * @param Text Text supplied for the current operation.
+	 * @return Text result for fold.
+	 */
 	static std::string Fold(std::string Text);
+	/** @brief Sets the name in declaration generation.
+	 * @param API API supplied for the current operation.
+	 * @param Type Resolved type supplied to the export name rules.
+	 * @param Name Name supplied for the current operation.
+	 */
 	static void SetName(API& API, const ResolvedType& Type, const std::string& Name);
+	/** @brief Adds the alias in the export name rules.
+	 * @param Aliases Aliases supplied for the current operation.
+	 * @param Original Original supplied for the current operation.
+	 * @param Type Resolved type supplied to the export name rules.
+	 * @param Name Name supplied for the current operation.
+	 * @param Source Source supplied for the current operation.
+	 */
 	static void AddAlias(std::vector<API>& Aliases, const API& Original, const ResolvedType& Type,
 	                     const std::string& Name, const std::string& Source);
 };

@@ -360,6 +360,7 @@ void FModExtensionWorld::FlushRemovedAnchors()
 	for (const auto& [Id, Level] : Removed)
 	{
 		const auto* Entry = Anchors.Find(Id);
+		// A replacement level can bind the same ID before this queue drains.
 		if (Entry && Entry->Level == Level)
 		{
 			const uint64 AnchorGeneration = Entry->Generation;
@@ -467,6 +468,7 @@ bool FModExtensionWorld::PreparePatches(FString& Error)
 				return false;
 			}
 			Planned.bFoundAnchor = Anchor != nullptr;
+			// Use platform time so game time dilation does not change the wait budget.
 			Planned.AnchorDeadline = Patch.WaitSeconds > 0 ? FPlatformTime::Seconds() + Patch.WaitSeconds : 0;
 			FHandler& Node = Graph.AddDefaulted_GetRef();
 			Node.ModId = Package.ModId + TEXT("/") + Patch.Id.ToString().ToLower();

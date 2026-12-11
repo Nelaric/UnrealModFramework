@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file Project.h */
+/** @file Project.h
+ * @brief Identifies the Unreal project selected for declaration analysis.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include <filesystem>

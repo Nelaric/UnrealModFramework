@@ -34,3 +34,5 @@ MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
 PREDEFINED             = UCLASS(...)= USTRUCT(...)= UENUM(...)= UINTERFACE(...)= UFUNCTION(...)= UPROPERTY(...)= GENERATED_BODY()= GENERATED_UCLASS_BODY()= GENERATED_USTRUCT_BODY()=
 PREDEFINED            += "PURE_VIRTUAL(...)= = 0"
+# Parse native ABI function pointers without their platform calling convention.
+PREDEFINED            += UMF_EXTENSION_CALL:=

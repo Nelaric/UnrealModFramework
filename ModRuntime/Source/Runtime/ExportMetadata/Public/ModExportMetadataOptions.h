@@ -1,9 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExportMetadataOptions.h */
+/** @file ModExportMetadataOptions.h
+ * @brief Defines the settings that drive declaration option export.
+ * @details Part of the ExportMetadata module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
 
+/// Resolves metadata options shared by declaration tools and authoring UI.
 namespace Mod::ExportMetadata
 {
 /// An export metadata field backed by GameMod configuration.

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModSdkPackageData.h */
+/** @file ModSdkPackageData.h
+ * @brief Defines the metadata written into an author package.
+ * @details Part of ModTool's author SDK templates.
+ */
 #pragma once
 
 // MDT replaces this header in a copy-ready author SDK.

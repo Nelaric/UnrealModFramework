@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPIObject.h */
+/** @file ModAPIObject.h
+ * @brief Defines generated views and opaque object references.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "ModAPIResult.h"
@@ -10,7 +13,9 @@ struct FBindingState;
 struct FHostAccess;
 struct FNativeAccess;
 struct FViewFactory;
-/// Specialized by MHT with stable type and calling-table identities.
+/** @brief Specialized by MHT with stable type and calling-table identities.
+ * @tparam T Value type carried or operated on by this template.
+ */
 template <class T> struct TBindingTraits;
 
 /** @brief An opaque, non-owning binding for a published object view.
@@ -39,6 +44,7 @@ private:
 	friend struct FHostAccess;
 	friend struct FNativeAccess;
 	friend struct FViewFactory;
+	/// Shared state state used by the object binding.
 	TSharedPtr<FBindingState> State;
 };
 
@@ -54,7 +60,10 @@ struct FViewFactory
 };
 } // namespace Mod::API
 
-/// The primary template has no API; MHT supplies closed specializations.
+/** @brief The primary template has no API; MHT supplies closed
+ * specializations.
+ * @tparam T Value type carried or operated on by this template.
+ */
 template <class T> class FModRuntimeObject;
 
 template <class T> auto Mod::API::FViewFactory::Make(FObjectBinding Binding)

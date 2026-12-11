@@ -1,9 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAuthorNativeImage.h */
+/** @file ModAuthorNativeImage.h
+ * @brief Validates native images before author packages are staged.
+ * @details Part of the HAL module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
 
+/// Coordinates Editor-side authoring and packaging operations.
 namespace Mod::Editor
 {
 /**

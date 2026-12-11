@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModLoader.h */
+/** @file ModLoader.h
+ * @brief Defines the loader's results and package entry points.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "Containers/Array.h"
@@ -131,7 +134,9 @@ struct FMountedPackage
 	FGameplayRelease GameplayRelease;
 	/// Whether the admission policy requires this package to be present.
 	bool bRequiredByHost = false;
-	/// Whether this mod supplies an independent extension entry point.
+	/** @brief Whether this mod supplies an independent extension entry point.
+	 * @return True when the native code is valid.
+	 */
 	bool HasNativeExtension() const
 	{
 		return NativeCode.IsValid();
@@ -153,7 +158,10 @@ struct FMountedPackage
 MODLOADER_API bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates,
                                        const FPackageSelection& Selection, TArray<int32>& OutOrder, FString& OutError);
 
-/// Hashes canonical UTF-8 plan data with SHA-256.
+/** @brief Hashes canonical UTF-8 plan data with SHA-256.
+ * @param CanonicalPlan Canonical plan supplied for the current operation.
+ * @return Text result for hash package plan.
+ */
 MODLOADER_API FString HashPackagePlan(const FString& CanonicalPlan);
 
 /// Keeps extension admission fixed while a GameInstance has a live session.
@@ -175,7 +183,9 @@ struct FLoadResult
 	/// True when this exact archive was already mounted.
 	bool bAlreadyMounted = false;
 
-	/// Whether the requested content is available to the package loader.
+	/** @brief Whether the requested content is available to the package loader.
+	 * @return True when error is none.
+	 */
 	bool IsSuccess() const
 	{
 		return Error == ELoadError::None;
@@ -256,40 +266,61 @@ public:
 	 * @return A lease, or empty if absent, removed or unloading.
 	 */
 	virtual TSharedPtr<const FMountedPackage> PinMountedPackage(const FString& ModId) = 0;
-	/// Copies the most recent startup scan results on the Game Thread.
+	/** @brief Copies the most recent startup scan results on the Game Thread.
+	 * @return The startup results selected for Mod loading and mounting.
+	 */
 	virtual TArray<FLoadResult> GetStartupResults() const = 0;
 	/** @brief Reports startup scan readiness on the Game Thread.
 	 * @return Whether the scan finished, including with an empty selection.
 	 */
 	virtual bool HasCompletedStartup() const = 0;
-	/// Pins the selected package session on the Game Thread.
+	/** @brief Pins the selected package session on the Game Thread.
+	 * @return An owning reference to the current package session lease.
+	 */
 	virtual TSharedRef<const FPackageSessionLease> PinPackageSession() = 0;
-	/// Whether the loader is blocked pending restart. Use on Game Thread.
+	/** @brief Whether the loader is blocked pending restart. Use on Game Thread.
+	 * @return True when the restart required condition holds.
+	 */
 	virtual bool IsRestartRequired() const = 0;
-	/// Blocks future loads on the Game Thread and records the first cause.
+	/** @brief Blocks future loads on the Game Thread and records the first cause.
+	 * @param Reason Reason supplied for the current operation.
+	 */
 	virtual void RequireRestart(const FString& Reason) = 0;
 	/// Validates a package's extensions and returns a diagnostic on rejection.
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FValidateExtensions, const FMountedPackage&, FString&);
-	/// Gets the framework's validation hook for package extensions.
+	/** @brief Gets the framework's validation hook for package extensions.
+	 * @return Reference to the validate extensions.
+	 */
 	FValidateExtensions& ValidateExtensions()
 	{
 		return ExtensionValidator;
 	}
 
 protected:
+	/** @brief Notifies listeners of the outcome of a package mount attempt.
+	 * @param Origin Origin supplied for the current operation.
+	 * @param Path Filesystem path supplied as path for the mod loader module.
+	 * @param Results Results supplied for the current operation.
+	 */
 	void BroadcastLoadCompleted(ELoadOrigin Origin, const FString& Path, TConstArrayView<FLoadResult> Results)
 	{
 		LoadCompleted.Broadcast(Origin, Path, Results);
 	}
 
+	/** @brief Notifies listeners while the mounted package is still available.
+	 * @param Package Package supplied for the current operation.
+	 */
 	void BroadcastBeforeUnload(const FMountedPackage& Package)
 	{
 		BeforeUnload.Broadcast(Package);
 	}
 
 private:
+	/// Records the load completed selected for the mod loader module.
 	FOnLoadCompleted LoadCompleted;
+	/// Records the before unload selected for the mod loader module.
 	FOnBeforeUnload BeforeUnload;
+	/// Records the extension validator selected for the mod loader module.
 	FValidateExtensions ExtensionValidator;
 };
 } // namespace Mod::Loader

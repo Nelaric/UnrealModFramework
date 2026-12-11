@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModExtensionSession.h */
+/** @file ModExtensionSession.h
+ * @brief Defines session state associated with active Mods.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
@@ -18,7 +21,9 @@ namespace Mod::Extension
 class MODAPI_API FModNetworkHandshake
 {
 public:
-	/// Fingerprints the generated host API, Hook, and Event contracts.
+	/** @brief Fingerprints the generated host API, Hook, and Event contracts.
+	 * @return Text result for contract digest.
+	 */
 	static FString GetContractDigest();
 	/** @brief Builds the UMF option sent in the client's login request.
 	 * @param Extensions Ready World plan, or null to resolve mounted packages.
@@ -34,7 +39,11 @@ public:
 	 * are compatible.
 	 */
 	static bool VerifyLogin(const UModExtensionSubsystem& Extensions, const FString& Options, FString& Error);
-	/// Sends the server's plan before UE sends Welcome.
+	/** @brief Sends the server's plan before UE sends Welcome.
+	 * @param Extensions Extensions supplied for the current operation.
+	 * @param Connection Connection supplied for the current operation.
+	 * @return True on success, or false when the operation cannot complete.
+	 */
 	static bool SendPlan(const UModExtensionSubsystem& Extensions, UNetConnection& Connection);
 	/** @brief Handles a pending connection's server plan control message.
 	 * @param Connection Pending peer that sent this plan.
@@ -52,7 +61,13 @@ public:
 	 * @return True when the pending plan matches this travel request.
 	 */
 	bool GetExpectedPlan(const UNetConnection& Connection, const FURL& URL, FString& Digest, FString& Error) const;
-	/// Confirms the ready client plan to the server on the pending connection.
+	/** @brief Confirms the ready client plan to the server on the pending
+	 * connection.
+	 * @param Extensions Extensions supplied for the current operation.
+	 * @param Connection Connection supplied for the current operation.
+	 * @param Digest Digest supplied for the current operation.
+	 * @return True on success, or false when the operation cannot complete.
+	 */
 	static bool ConfirmPlan(const UModExtensionSubsystem& Extensions, UNetConnection& Connection,
 	                        const FString& Digest);
 	/** @brief Handles the acknowledgment of a ready server plan.
@@ -68,8 +83,11 @@ public:
 	void Reset();
 
 private:
+	/// Weak Unreal object reference for the peer in the mod network handshake.
 	TWeakObjectPtr<UNetConnection> Peer;
+	/// Records the expected map selected for the mod network handshake.
 	FString ExpectedMap;
+	/// Digest of the expected input.
 	FString ExpectedDigest;
 };
 } // namespace Mod::Extension

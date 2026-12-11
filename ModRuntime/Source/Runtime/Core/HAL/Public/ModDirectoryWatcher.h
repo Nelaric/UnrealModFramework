@@ -1,11 +1,15 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModDirectoryWatcher.h */
+/** @file ModDirectoryWatcher.h
+ * @brief Reports filesystem changes observed by the runtime HAL.
+ * @details Part of the HAL module.
+ */
 #pragma once
 
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Templates/UniquePtr.h"
 
+/// Platform filesystem services used by the runtime modules.
 namespace Mod::IO
 {
 /** @brief Reports a batch of changes to a physical directory.
@@ -48,11 +52,14 @@ public:
 	 */
 	FDirectoryChanges ReadChanges();
 
-	/// Whether the watch is active. A read can deactivate it.
+	/** @brief Whether the watch is active. A read can deactivate it.
+	 * @return True while a native watch registration is active.
+	 */
 	bool IsActive() const;
 
 private:
 	struct FNativeWatch;
+	/// Owns the platform registration until the watch stops.
 	TUniquePtr<FNativeWatch> Native;
 };
 } // namespace Mod::IO

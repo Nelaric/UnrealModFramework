@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file BehaviorStages.h */
+/** @file BehaviorStages.h
+ * @brief Maps Blueprint extension behavior to supported dispatch stages.
+ * @details Part of ModTool's SDK generation and packaging.
+ */
 #pragma once
 
 #include "SDK/Manifest/JsonDocument.h"
@@ -14,13 +17,23 @@
 
 namespace Mod::SDKTool
 {
-/// Returns the public include name for an exported behavior.
+/** @brief Returns the public include name for an exported behavior.
+ * @param NativeName Native name supplied for the current operation.
+ * @param bBlueprintProjection Whether to apply the blueprint projection
+ * behavior.
+ * @return Text result for behavior header name.
+ */
 inline std::string BehaviorHeaderName(std::string_view NativeName, bool bBlueprintProjection)
 {
 	return std::string(bBlueprintProjection ? NativeName : NativeName.substr(1)) + ".h";
 }
 
-/// Names the UE class exposed by a generated behavior header.
+/** @brief Names the UE class exposed by a generated behavior header.
+ * @param NativeName Native name supplied for the current operation.
+ * @param PublicHeader Public header supplied for the current operation.
+ * @param bStandalone Whether to apply the standalone behavior.
+ * @return Text result for editor behavior class name.
+ */
 inline std::string EditorBehaviorClassName(std::string_view NativeName, std::string_view PublicHeader, bool bStandalone)
 {
 	PortableNames::Identifier(NativeName);
@@ -28,7 +41,11 @@ inline std::string EditorBehaviorClassName(std::string_view NativeName, std::str
 	                   : "UModBehavior_" + std::string(NativeName);
 }
 
-/// Maps the UE behavior class names to their corresponding Native SDK types.
+/** @brief Maps the UE behavior class names to their corresponding Native SDK
+ * types.
+ * @param Contract Contract supplied for the current operation.
+ * @return Map result for editor behavior aliases.
+ */
 inline std::map<std::string, std::string> EditorBehaviorAliases(const nlohmann::json& Contract)
 {
 	if (Contract.value("nativeAuthoringVersion", 0) != 2)
@@ -64,7 +81,11 @@ inline std::map<std::string, std::string> EditorBehaviorAliases(const nlohmann::
 	return Aliases;
 }
 
-/// Maps public callback names to dispatcher stages for both SDK projections.
+/** @brief Maps public callback names to dispatcher stages for both SDK
+ * projections.
+ * @param Channel Channel supplied for the current operation.
+ * @return The behavior stages selected for author SDK generation.
+ */
 inline std::vector<std::pair<std::string, std::string>> BehaviorStages(const nlohmann::json& Channel)
 {
 	const auto Member = JsonDocument::Text(Channel, "nativeMember");

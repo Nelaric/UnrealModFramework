@@ -1,9 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file DevelopmentPluginBuild.h
+ * @brief Starts authoring plugin builds from the Editor.
+ * @details Part of the ModRuntimeEditor module.
+ */
 #pragma once
 
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 
+/// Integrates development SDK builds with the running Unreal Editor.
 namespace Mod::RuntimeEditor
 {
 /// Launch data for the Editor's author SDK preparation process.

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPINative.h */
+/** @file ModAPINative.h
+ * @brief Defines checked host access for native callers.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "ModAPIRegistry.h"
@@ -70,27 +73,69 @@ struct MODAPI_API FNativeAccess
 	static TModResult<void> Release(uint64 Context, uint64 Object);
 
 public:
-	/// Makes a generated host API query address available to native Mods.
+	/** @brief Makes a generated host API query address available to native Mods.
+	 * @param Module Module whose inputs or declarations are being processed.
+	 * @param Symbol Symbol name used for lookup in the selected image or archive.
+	 * @param Query Query supplied for the current operation.
+	 * @tparam T Value type carried or operated on by this template.
+	 */
 	template <class T> static void RegisterHostQuery(const char* Module, const char* Symbol, T Query)
 	{
 		StoreHostQuery(UTF8_TO_TCHAR(Module), UTF8_TO_TCHAR(Symbol), reinterpret_cast<void*>(Query));
 	}
-	/// Finds a published query by module and symbol on the Game Thread.
+	/** @brief Finds a published query by module and symbol on the Game Thread.
+	 * @param Module Module whose inputs or declarations are being processed.
+	 * @param Symbol Symbol name used for lookup in the selected image or archive.
+	 * @return Computed result for host query.
+	 */
 	static void* FindHostQuery(const TCHAR* Module, const TCHAR* Symbol);
-	/// Withdraws query addresses when the owning host registration goes away.
+	/** @brief Withdraws query addresses when the owning host registration goes
+	 * away.
+	 * @param Module Module whose inputs or declarations are being processed.
+	 * @pre Call on the Game Thread.
+	 */
 	static void ForgetHostQueries(const TCHAR* Module);
-	/// Looks up a context-owned object for a native callback adapter.
+	/** @brief Looks up a context-owned object for a native callback adapter.
+	 * @param Context Context supplied for the current operation.
+	 * @param Object Object supplied for the current operation.
+	 * @return Result containing the object binding or an API error.
+	 */
 	static TModResult<FObjectBinding> ResolveAnyObject(uint64 Context, uint64 Object);
-	/// Checks whether the given context was issued to this host caller.
+	/** @brief Checks whether the given context was issued to this host caller.
+	 * @param Context Context supplied for the current operation.
+	 * @param Caller Caller supplied for the current operation.
+	 * @return True when the context condition holds.
+	 */
 	static bool OwnsContext(uint64 Context, const FCaller& Caller);
-	/// Recovers the path of a live SDK reference owned by the calling context.
+	/** @brief Recovers the path of a live SDK reference owned by the calling
+	 * context.
+	 * @param Context Context supplied for the current operation.
+	 * @param Object Object supplied for the current operation.
+	 * @param bWritable Whether to apply the writable behavior.
+	 * @param OutPath Destination for the path.
+	 * @return True on success, or false when the operation cannot complete.
+	 */
 	static bool ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath);
-	/// Checks whether a live binding identifies this exact source object.
+	/** @brief Checks whether a live binding identifies this exact source object.
+	 * @param Context Context supplied for the current operation.
+	 * @param Object Object supplied for the current operation.
+	 * @param Source Source supplied for the current operation.
+	 * @return True when the object condition holds.
+	 */
 	static bool MatchesObject(uint64 Context, uint64 Object, const UObject& Source);
-	/// Borrows the underlying object only through a live callback binding.
+	/** @brief Borrows the underlying object only through a live callback binding.
+	 * @param Binding Binding supplied for the current operation.
+	 * @return Result containing the object or an API error.
+	 */
 	static TModResult<const UObject*> ReadPayloadObject(const FObjectBinding& Binding);
 
 private:
+	/** @brief Stores an exported query address under its module and symbol.
+	 * @param Module Module whose inputs or declarations are being processed.
+	 * @param Symbol Symbol name used for lookup in the selected image or archive.
+	 * @param Query Query supplied for the current operation.
+	 * @pre Call on the Game Thread.
+	 */
 	static void StoreHostQuery(const TCHAR* Module, const TCHAR* Symbol, void* Query);
 };
 } // namespace Mod::API

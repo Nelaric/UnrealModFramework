@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestParticipant.h */
+/** @file ModTestParticipant.h
+ * @brief Defines a fixture participant in the test World.
+ * @details Part of the TestSuite Common module.
+ */
 #pragma once
 #include "ModInstance.h"
 #include "ModTestParticipant.generated.h"

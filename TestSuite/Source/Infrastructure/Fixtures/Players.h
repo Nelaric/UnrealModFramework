@@ -1,4 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file Players.h
+ * @brief Provides fixtures for player-scoped integration tests.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -11,6 +15,11 @@
 #include "ModTestRegistry.h"
 namespace Mod::Tests
 {
+/** @brief Returns the player case associated with the tests.
+ * @param T Automation test base supplied to the tests.
+ * @param Case Case supplied for the current operation.
+ * @return Whether the tests accepted the requested operation.
+ */
 inline bool PlayerCase(FAutomationTestBase& T, const FString& Case)
 {
 	FTestWorld W(true);

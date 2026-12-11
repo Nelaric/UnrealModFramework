@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExportMetadataSchema.h
  * @brief Shared metadata schema used by the Editor and native tools.
+ * @details Part of the ExportMetadata module.
  */
 #pragma once
 
@@ -11,6 +12,7 @@
 
 namespace Mod::ExportMetadata
 {
+/// Shares supported metadata names with native declaration tools.
 namespace Schema
 {
 /// Version of the resolved UE metadata option snapshot.
@@ -56,7 +58,10 @@ inline constexpr std::array<FHookOperationSpec, 5> HookOperations = {{
     {"ModifyResult", "Post"},
 }};
 
-/// Matches a supported Hook stage name case-sensitively.
+/** @brief Matches a supported Hook stage name case-sensitively.
+ * @param Name Name supplied for the current operation.
+ * @return True when the hook stage condition holds.
+ */
 inline constexpr bool IsHookStage(std::string_view Name)
 {
 	for (const std::string_view Stage : HookStages)
@@ -209,7 +214,10 @@ inline constexpr const FFieldSpec* FindField(std::string_view Macro, std::string
 	return nullptr;
 }
 
-/// Computes an FNV-1a fingerprint to detect changed snapshot inputs.
+/** @brief Computes an FNV-1a fingerprint to detect changed snapshot inputs.
+ * @param Bytes Byte contents consumed by the operation.
+ * @return Uint 64 t result for fingerprint.
+ */
 inline std::uint64_t Fingerprint(std::string_view Bytes)
 {
 	std::uint64_t Hash = UINT64_C(14695981039346656037);

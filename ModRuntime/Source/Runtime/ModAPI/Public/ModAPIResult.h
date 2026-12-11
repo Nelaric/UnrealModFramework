@@ -1,9 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPIResult.h */
+/** @file ModAPIResult.h
+ * @brief Defines API errors and typed results shared across call paths.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
 
+/// Shared result, binding, and scope contracts for generated Mod APIs.
 namespace Mod::API
 {
 /** @brief Recoverable status for synchronous calls and World dispatch.
@@ -44,7 +48,10 @@ enum class EError : uint8
 };
 } // namespace Mod::API
 
-/// A synchronous API result containing either a value or a stable error.
+/** @brief A synchronous API result containing either a value or a stable
+ * error.
+ * @tparam T Value type carried or operated on by this template.
+ */
 template <class T> class TModResult
 {
 public:
@@ -106,10 +113,16 @@ public:
 	}
 
 private:
+	/** @brief Initializes a mod result for the generated API and extension
+	 * runtime.
+	 * @param InError In error supplied for the current operation.
+	 */
 	explicit TModResult(Mod::API::EError InError) : Error(InError)
 	{
 	}
+	/// Records the error selected for the mod result.
 	Mod::API::EError Error;
+	/// Records the value selected for the mod result.
 	TOptional<T> Value;
 };
 
@@ -152,8 +165,13 @@ public:
 	}
 
 private:
+	/** @brief Initializes a mod result for the generated API and extension
+	 * runtime.
+	 * @param InError In error supplied for the current operation.
+	 */
 	explicit TModResult(Mod::API::EError InError) : Error(InError)
 	{
 	}
+	/// Records the error selected for the mod result.
 	Mod::API::EError Error;
 };

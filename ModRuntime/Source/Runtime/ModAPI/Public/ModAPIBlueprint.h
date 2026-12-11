@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAPIBlueprint.h
  * @brief Reflection metadata and checked invocation for Blueprint exports.
+ * @details Part of the ModAPI module.
  */
 #pragma once
 
@@ -39,6 +40,10 @@ struct FBlueprintParameter
 	/// Exact reflected type path for a projected parameter.
 	FName TypePath = NAME_None;
 
+	/** @brief Compares the associated blueprint parameter values.
+	 * @param Other Other supplied for the current operation.
+	 * @return Whether the blueprint parameter accepted the requested operation.
+	 */
 	bool operator==(const FBlueprintParameter& Other) const = default;
 };
 
@@ -76,9 +81,13 @@ public:
 	 */
 	static TModResult<TSharedPtr<const FBlueprintCall>>
 	Bind(UClass& DeclaringClass, UClass& ActualClass, const FBlueprintFunction& Expected, bool bProjected = false);
-	/// Invalidates cached reflected calls for the current generation.
+	/** @brief Invalidates cached reflected calls for the current generation.
+	 * @pre Call on the Game Thread.
+	 */
 	static void Invalidate();
-	/// Whether the reflected function and its generation are still current.
+	/** @brief Whether the reflected function and its generation are still current.
+	 * @return True when the current condition holds.
+	 */
 	bool IsCurrent() const;
 	/** @brief Borrows a parameter property from the checked function.
 	 * @param Index Index in the ordered generated parameter description.
@@ -100,8 +109,11 @@ public:
 	EError Process(UObject& Target, TFunctionRef<void(void*)> Write, TFunctionRef<void(const void*)> Read) const;
 
 private:
+	/// Weak Unreal object reference for the function in the blueprint call.
 	TWeakObjectPtr<UFunction> Function;
+	/// Collection of properties tracked by the blueprint call.
 	TArray<const FProperty*> Properties;
+	/// Records the generation selected for the blueprint call.
 	uint64 Generation = 0;
 };
 } // namespace Mod::API

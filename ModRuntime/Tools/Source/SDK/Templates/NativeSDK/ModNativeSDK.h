@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModNativeSDK.h */
+/** @file ModNativeSDK.h
+ * @brief Defines helpers shared by native author SDK clients.
+ * @details Part of ModTool's author SDK templates.
+ */
 #pragma once
 
 #include "ModArchive.h"
@@ -12,28 +15,45 @@ namespace Mod::Native
 /// Explicit policy requested by a Hook or Event override.
 struct FExtensionOptions
 {
+	/// Records the operations selected for the extension options.
 	uint32 Operations = UMF_ExtensionObserve;
+	/// Priority used to order entries at the same dispatch stage.
 	int32 Priority = 0;
+	/// Records the before selected for the extension options.
 	std::span<const char* const> Before;
+	/// Records the after selected for the extension options.
 	std::span<const char* const> After;
 };
 
-/// Holds a native Mod object registry and the binding of its owning session.
+/// Holds the native Mod object registry for a World or GameInstance session.
 struct FWorld
 {
+	/** @brief Initializes the SDK registry for an active session.
+	 * @param InBinding Host callbacks and the token issued to this session.
+	 * @param InGameInstance Borrowed parent session, or nullptr for a root.
+	 */
 	explicit FWorld(FWorldBinding InBinding, FWorld* InGameInstance = nullptr)
 	    : Binding(InBinding), GameInstance(InGameInstance)
 	{
 	}
 
+	/// Owned sessions released with the world.
 	static inline thread_local std::map<uint64, std::unique_ptr<FWorld>> Sessions;
 
+	/** @brief Looks up the session used by the world.
+	 * @param Session Session token identifying the caller's current scope.
+	 * @return World result for find.
+	 */
 	static FWorld* Find(uint64 Session)
 	{
 		const auto Found = Sessions.find(Session);
 		return Found == Sessions.end() ? nullptr : Found->second.get();
 	}
 
+	/** @brief Returns the new associated with the world.
+	 * @tparam T Value type carried or operated on by this template.
+	 * @return Computed result for new.
+	 */
 	template <class T> TStrongObjectPtr<T> New()
 	{
 		static_assert(std::derived_from<T, UObject> && std::default_initializable<T>);
@@ -61,6 +81,10 @@ struct FWorld
 		return Object;
 	}
 
+	/** @brief Returns the ID used by the world.
+	 * @param Id Identifier used to select the ID.
+	 * @return Object result for get.
+	 */
 	TStrongObjectPtr<UObject> Get(uint64 Id) const
 	{
 		const auto Found = Objects.find(Id);
@@ -86,11 +110,18 @@ struct FWorld
 		}
 	}
 
+	/** @brief Flag consulted when handling is concrete extension in the world.
+	 * @tparam T Value type carried or operated on by this template.
+	 */
 	template <class T>
 	static constexpr bool IsConcreteExtension =
 	    !T::UMFAbstract && std::default_initializable<T> &&
 	    (std::derived_from<T, UModInstance> || requires { typename T::UMFInterface; });
 
+	/** @brief Adds the class in the world.
+	 * @tparam T Value type carried or operated on by this template.
+	 * @tparam TModClasses Mod classes type or value selected by the caller.
+	 */
 	template <class T, class... TModClasses> void AddClass()
 	{
 		const auto& Class = T::StaticClass();
@@ -137,21 +168,32 @@ struct FWorld
 		}
 	}
 
+	/// Records the binding selected for the world.
 	FWorldBinding Binding;
+	/// Borrowed parent session, valid until this World closes.
 	FWorld* GameInstance;
+	/// Lookup table for classes maintained by the session.
 	std::map<FStringView, const UClass*> Classes;
+	/// Weak Unreal object reference for the objects in the world.
 	std::map<uint64, TWeakObjectPtr<UObject>> Objects;
+	/// Keeps the roots alive while the world owns this record.
 	std::vector<TStrongObjectPtr<UObject>> Roots;
+	/// Identifier used by the world to match the next.
 	uint64 NextId = 0;
+	/// Identifier used by the world to match the delegate.
 	uint64 DelegateId = 0;
+	/// Flag consulted when handling loaded in the world.
 	bool bLoaded = false;
+	/// Records whether the world is ready.
 	bool bReady = false;
+	/// Flag consulted when handling closing in the world.
 	bool bClosing = false;
 };
 
 /** @brief Constructs a Mod-owned object in the active session.
  * @tparam T Mod object type to construct.
  * @return A strong reference to the object.
+ * @throws FError If the session is unavailable or rejects the allocation.
  */
 template <class T> TStrongObjectPtr<T> NewObject()
 {
@@ -167,6 +209,7 @@ template <class T> TStrongObjectPtr<T> NewObject()
 /** @brief Resolves a Mod-owned object visible to the active session.
  * @param Id Session-local object identity.
  * @return A strong reference, or null when the identity is unavailable.
+ * @details World sessions can also resolve objects from their parent.
  */
 inline TStrongObjectPtr<UObject> FindModObject(uint64 Id)
 {
@@ -175,7 +218,11 @@ inline TStrongObjectPtr<UObject> FindModObject(uint64 Id)
 	return World ? World->Get(Id) : nullptr;
 }
 
-/// Returns the descriptor of a reflected object type in the current Mod.
+/** @brief Returns the descriptor of a reflected object type in the current
+ * Mod.
+ * @param Name Name supplied for the current operation.
+ * @return The mod class, or nullptr if unavailable.
+ */
 inline const UClass* FindModClass(FStringView Name)
 {
 	const auto* Frame = FCallFrame::Current;
@@ -191,6 +238,16 @@ inline const UClass* FindModClass(FStringView Name)
 	return nullptr;
 }
 
+/** @brief Invokes the extension for the native author SDK.
+ * @param Id Identifier used to select the ID.
+ * @param Call Call supplied for the current operation.
+ * @param Reply Reply supplied for the current operation.
+ * @tparam T Value type carried or operated on by this template.
+ * @tparam Method Method type or value selected by the caller.
+ * @tparam Channel Channel type or value selected by the caller.
+ * @tparam Stage Stage type or value selected by the caller.
+ * @return Uint 32 UMF extension call result for invoke extension.
+ */
 template <class T, auto Method, class Channel, uint32 Stage>
 uint32 UMF_EXTENSION_CALL InvokeExtension(uint64 Id, const UMF_ExtensionCallV2* Call, UMF_ExtensionReplyV1* Reply)
 {
@@ -228,6 +285,15 @@ uint32 UMF_EXTENSION_CALL InvokeExtension(uint64 Id, const UMF_ExtensionCallV2* 
 	}
 }
 
+/** @brief Registers the override in the native author SDK.
+ * @param World World whose extension or API state is being accessed.
+ * @param Object Object supplied for the current operation.
+ * @tparam T Value type carried or operated on by this template.
+ * @tparam Owner Owning class of the member being described.
+ * @tparam Method Method type or value selected by the caller.
+ * @tparam Channel Channel type or value selected by the caller.
+ * @tparam Stage Stage type or value selected by the caller.
+ */
 template <class T, class Owner, auto Method, class Channel, uint32 Stage>
 void RegisterOverride(FWorld& World, const T& Object)
 {
@@ -264,11 +330,22 @@ public:
 	{
 		Reset();
 	}
+	/// Initializes a delegate handle for the native author SDK.
 	FDelegateHandle(const FDelegateHandle&) = delete;
+	/** @brief Assigns the state of another delegate handle.
+	 * @return Reference to the operator.
+	 */
 	FDelegateHandle& operator=(const FDelegateHandle&) = delete;
+	/** @brief Initializes a delegate handle for the native author SDK.
+	 * @param Other Other supplied for the current operation.
+	 */
 	FDelegateHandle(FDelegateHandle&& Other) noexcept : World(Other.World), Token(std::exchange(Other.Token, 0))
 	{
 	}
+	/** @brief Assigns the state of another delegate handle.
+	 * @param Other Other supplied for the current operation.
+	 * @return Reference to the operator.
+	 */
 	FDelegateHandle& operator=(FDelegateHandle&& Other) noexcept
 	{
 		if (this != &Other)
@@ -290,18 +367,28 @@ public:
 	}
 
 public:
+	/** @brief Initializes a delegate handle for the native author SDK.
+	 * @param InWorld In world supplied for the current operation.
+	 * @param InToken In token supplied for the current operation.
+	 */
 	FDelegateHandle(FWorldBinding InWorld, uint64 InToken) : World(InWorld), Token(InToken)
 	{
 	}
 
 private:
+	/// World whose extension or API state is being accessed.
 	FWorldBinding World;
+	/// Records the token selected for the delegate handle.
 	uint64 Token = 0;
 };
 
 /** @brief Subscribes a Mod-owned receiver to the generated Event channel.
  * @pre Receiver belongs to the active, open World.
  * @return A move-only handle that controls the subscription lifetime.
+ * @param Receiver Receiver supplied for the current operation.
+ * @tparam T Value type carried or operated on by this template.
+ * @tparam Method Method type or value selected by the caller.
+ * @tparam Channel Channel type or value selected by the caller.
  */
 template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& Receiver)
 {
@@ -332,6 +419,11 @@ template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& R
 	return FDelegateHandle(Binding, Token);
 }
 
+/** @brief Returns the notify world associated with the native author SDK.
+ * @param Id Identifier used to select the ID.
+ * @param Phase Phase supplied for the current operation.
+ * @return Uint 32 UMF extension call result for notify world.
+ */
 inline uint32 UMF_EXTENSION_CALL NotifyWorld(uint64 Id, uint32 Phase)
 {
 	auto* World = FWorld::Find(Id);
@@ -381,6 +473,9 @@ inline uint32 UMF_EXTENSION_CALL NotifyWorld(uint64 Id, uint32 Phase)
 	}
 }
 
+/** @brief Clears the strong references in the native author SDK.
+ * @param Object Object supplied for the current operation.
+ */
 inline void ClearStrongReferences(UObject& Object)
 {
 	for (const UStruct* Type = &Object.GetClass(); Type; Type = Type->GetSuperStruct())
@@ -459,6 +554,10 @@ inline void CollectModGarbage()
 	}
 }
 
+/** @brief Releases the world for the native author SDK.
+ * @param Id Identifier used to select the ID.
+ * @return Void UMF extension call result for close world.
+ */
 inline void UMF_EXTENSION_CALL CloseWorld(uint64 Id)
 {
 	auto* World = FWorld::Find(Id);
@@ -502,6 +601,11 @@ inline void UMF_EXTENSION_CALL CloseWorld(uint64 Id)
 	FWorld::Sessions.erase(Id);
 }
 
+/** @brief Writes the reflection value used by the native author SDK.
+ * @param World World whose extension or API state is being accessed.
+ * @param Out Destination for the bytes.
+ * @param Value Mod value supplied to the native author SDK.
+ */
 inline void WriteReflectionValue(const FWorld& World, Archive::FBytes& Out, const FModValue& Value)
 {
 	using namespace Archive;
@@ -522,6 +626,11 @@ inline void WriteReflectionValue(const FWorld& World, Archive::FBytes& Out, cons
 	WriteNumber(Out, Id);
 }
 
+/** @brief Reads the reflection value used by the native author SDK.
+ * @param World World whose extension or API state is being accessed.
+ * @param Input Reader supplied to the native author SDK.
+ * @return Mod value result for reflection value.
+ */
 inline FModValue ReadReflectionValue(const FWorld& World, Archive::FReader& Input)
 {
 	const uint8 Kind = Input.Number<uint8>();
@@ -550,6 +659,10 @@ inline FModValue ReadReflectionValue(const FWorld& World, Archive::FReader& Inpu
 	throw FError{UMF_ExtensionInvalid};
 }
 
+/** @brief Describes the type for the native author SDK.
+ * @param Class Class supplied for the current operation.
+ * @param Output Destination for the bytes.
+ */
 inline void DescribeType(const UClass& Class, Archive::FBytes& Output)
 {
 	using namespace Archive;
@@ -573,6 +686,12 @@ inline void DescribeType(const UClass& Class, Archive::FBytes& Output)
 	}
 }
 
+/** @brief Returns the reflect world associated with the native author SDK.
+ * @param Id Identifier used to select the ID.
+ * @param Request Inputs already selected for this operation.
+ * @param Reply Reply supplied for the current operation.
+ * @return Uint 32 UMF extension call result for reflect world.
+ */
 inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflectionRequestV2* Request,
                                               UMF_NativeReflectionReplyV2* Reply)
 {
@@ -712,6 +831,16 @@ inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflect
 	}
 }
 
+/** @brief Registers a World session with the native SDK host.
+ * @param Host Host callbacks and negotiated ABI layout.
+ * @param Session Host token allocated for this World session.
+ * @param Out Receives the native V2 session and its callbacks.
+ * @param Connect Connects the Mod to the host's query resolver.
+ * @param GameInstance Borrowed parent session, or nullptr for a root.
+ * @tparam T Mod classes to register in this World.
+ * @tparam FConnect Callable that accepts the host query resolver.
+ * @return Native status for the registration.
+ */
 template <class... T, class FConnect>
 uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_ExtensionSessionV2* Out, FConnect Connect,
                      FWorld* GameInstance = nullptr)

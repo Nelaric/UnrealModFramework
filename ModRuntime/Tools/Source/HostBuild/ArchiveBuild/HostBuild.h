@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file HostBuild.h */
+/** @file HostBuild.h
+ * @brief Coordinates compilation and publication of a host archive.
+ * @details Part of ModTool's host build tools.
+ */
 #pragma once
 
 #include <filesystem>
@@ -15,10 +18,16 @@ using Json = nlohmann::json;
 class HostBuild
 {
 public:
-	/// Associates the producer context with its generated artifacts.
+	/** @brief Associates the producer context with its generated artifacts.
+	 * @param ContextFile Location used for the context.
+	 * @param ManifestFile Location used for the manifest.
+	 */
 	HostBuild(fs::path ContextFile, fs::path ManifestFile);
 
-	/// Reports the archive's input fingerprint and whether it can be reused.
+	/** @brief Reports the archive's input fingerprint and whether it can be
+	 * reused.
+	 * @return JSON result for plan.
+	 */
 	Json Plan() const;
 	/** @brief Builds or reuses the archive for one generation.
 	 * @param ExpectedInput Fingerprint returned by Plan, or empty for the
@@ -33,11 +42,14 @@ public:
 	 * @return A UMF.ModHostLinkedArtifacts record with verified identities.
 	 * @details Requires agreement on target, owning image, generation,
 	 * archive receipt and retention of the registration anchor.
+	 * @param LinkReceipt Link receipt supplied for the current operation.
 	 */
 	Json Finalize(const fs::path& LinkReceipt) const;
 
 private:
+	/// Filesystem location for context used by the host build.
 	fs::path Context;
+	/// Filesystem location for manifest used by the host build.
 	fs::path Manifest;
 };
 } // namespace Mod::BuildTool

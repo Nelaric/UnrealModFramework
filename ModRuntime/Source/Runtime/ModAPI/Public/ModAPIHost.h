@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPIHost.h */
+/** @file ModAPIHost.h
+ * @brief Defines the generated host-side API binding interface.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "ModAPIRegistry.h"
@@ -22,10 +25,18 @@ public:
 	~FServiceInvocation();
 
 private:
+	/** @brief Initializes a service invocation for the generated API and extension
+	 * runtime.
+	 */
 	FServiceInvocation(const FServiceInvocation&) = delete;
+	/** @brief Assigns the state of another service invocation.
+	 * @return Reference to the operator.
+	 */
 	FServiceInvocation& operator=(const FServiceInvocation&) = delete;
 	friend struct FHostAccess;
+	/// Shared world state used by the service invocation.
 	TSharedPtr<FModExtensionWorld> World;
+	/// Keeps the target alive while the service invocation owns this record.
 	TStrongObjectPtr<UObject> Target;
 };
 
@@ -44,24 +55,45 @@ public:
 	 */
 	explicit FGeneratedHostRegistration(FRegister InRegister, const TCHAR* InModule = nullptr,
 	                                    const TCHAR* InExportHash = nullptr);
-	/// Appends unique registered export digests on the Game Thread.
+	/** @brief Appends unique registered export digests on the Game Thread.
+	 * @param Digests Digests supplied for the current operation.
+	 */
 	static void DescribeContracts(TArray<FString>& Digests);
-	/// Withdraws the entry point and invalidates its live type registrations.
+	/** @brief Withdraws the entry point and invalidates its live type
+	 * registrations.
+	 * @pre Call on the Game Thread.
+	 */
 	~FGeneratedHostRegistration();
 
 private:
+	/** @brief Initializes a generated host registration for the generated API and
+	 * extension runtime.
+	 */
 	FGeneratedHostRegistration(const FGeneratedHostRegistration&) = delete;
+	/** @brief Assigns the state of another generated host registration.
+	 * @return Reference to the operator.
+	 */
 	FGeneratedHostRegistration& operator=(const FGeneratedHostRegistration&) = delete;
 
 	friend class ::UModAPIHostSubsystem;
 	friend class FModAPIModule;
+	/** @brief Registers the generated types available to this host registry.
+	 * @param Registry Registry supplied for the current operation.
+	 * @return Registration handles for the active types, or the first error.
+	 */
 	static TModResult<TArray<FRegistration>> RegisterAll(FRegistry& Registry);
 
+	/// Address of the first accessed through the generated host registration.
 	static FGeneratedHostRegistration* First;
+	/// Continuation handle offered for the current invocation.
 	FGeneratedHostRegistration* Next;
+	/// Records the register selected for the generated host registration.
 	FRegister Register;
+	/// Module whose inputs or declarations are being processed.
 	const TCHAR* Module;
+	/// Digest of the export input.
 	const TCHAR* ExportHash;
+	/// Collection of active types tracked by the generated host registration.
 	TArray<TWeakPtr<FRegistrationState>> ActiveTypes;
 };
 

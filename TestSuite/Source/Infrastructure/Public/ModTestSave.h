@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestSave.h */
+/** @file ModTestSave.h
+ * @brief Provides save helpers for extension persistence tests.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS

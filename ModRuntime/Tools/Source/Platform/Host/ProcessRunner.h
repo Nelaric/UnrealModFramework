@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ProcessRunner.h */
+/** @file ProcessRunner.h
+ * @brief Runs a native process and captures its exit status.
+ * @details Part of ModTool's platform adapters.
+ */
 #pragma once
 
 #include <chrono>
@@ -11,6 +14,7 @@
 #include <string>
 #include <vector>
 
+/// Adapts process and host resources to the current tool platform.
 namespace Mod::Platform
 {
 /// Launch inputs for a native child whose lifetime the runner manages.
@@ -60,6 +64,7 @@ struct ProcessResult
 class IProcessRunner
 {
 public:
+	/// Releases resources owned by the process runner.
 	virtual ~IProcessRunner() = default;
 	/** @brief Runs a child and waits for it to terminate.
 	 * @param Request Launch paths, arguments, output and stop controls.
@@ -70,9 +75,16 @@ public:
 	virtual ProcessResult Run(const ProcessRequest& Request) const = 0;
 };
 
-/// Returns the process-wide runner for the current host.
+/** @brief Returns the process-wide runner for the current host.
+ * @return Reference to the native process runner.
+ */
 const IProcessRunner& NativeProcessRunner();
-/// Reports whether the host captured a process interruption.
+/** @brief Reports whether the host captured a process interruption.
+ * @return Whether the native host tools accepted the requested operation.
+ */
 bool ProcessInterrupted();
+/** @brief Handles current process ID for the native host tools.
+ * @return Uint 32 t result for current process ID.
+ */
 std::uint32_t CurrentProcessId();
 } // namespace Mod::Platform

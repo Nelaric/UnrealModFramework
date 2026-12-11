@@ -85,4 +85,5 @@ class EditorTestInputs:
             require(
                 (packages / "PrebuiltMods" / "Assets.json").is_file(), "Editor test inputs are missing the Mod release."
             )
+            # Publish the fixture directory only after its staged contents validate.
             incoming.rename(destination)

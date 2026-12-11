@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ProcessOutput.h */
+/** @file ProcessOutput.h
+ * @brief Collects stdout and stderr from native child processes.
+ * @details Part of ModTool's platform adapters.
+ */
 #pragma once
 
 #include "Host/Process/Handle.h"
@@ -23,19 +26,32 @@ public:
 	 * are protected from replacement by the child output stream.
 	 */
 	explicit ProcessOutput(const std::filesystem::path& File);
+	/// Initializes a process output for the native host tools.
 	ProcessOutput(const ProcessOutput&) = delete;
+	/** @brief Assigns the state of another process output.
+	 * @return Reference to the operator.
+	 */
 	ProcessOutput& operator=(const ProcessOutput&) = delete;
 
 #ifdef _WIN32
+	/** @brief Returns the handle associated with the process output.
+	 * @param Diagnostics Diagnostics supplied for the current operation.
+	 * @return Handle result for handle.
+	 */
 	HANDLE GetHandle(HANDLE Diagnostics) const;
 #else
+	/** @brief Returns the redirect in child associated with the process output.
+	 * @return Whether the process output accepted the requested operation.
+	 */
 	bool RedirectInChild() const;
 #endif
 
 private:
 #ifdef _WIN32
+	/// Stores the handle used by the process output.
 	Handle Output;
 #else
+	/// Filesystem location for output used by the process output.
 	std::filesystem::path Output;
 #endif
 };

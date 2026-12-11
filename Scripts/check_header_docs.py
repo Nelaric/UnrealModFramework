@@ -104,6 +104,7 @@ def changed_source_findings(header: Header) -> list[Finding]:
     prior_file_keys = {(item.rule, item.message) for item in prior_file} if same_file_comment else set()
     findings = [item for item in current_file if (item.rule, item.message) not in prior_file_keys]
     unchanged = {}
+    # Map legacy findings across line moves so unrelated edits do not reopen them.
     before = header.before.splitlines()
     after = header.after.splitlines()
     for old, new, size in SequenceMatcher(None, before, after, autojunk=False).get_matching_blocks():
@@ -123,12 +124,14 @@ def node_text(node: ET.Element | None) -> str:
 
 def xml_fields(declaration: ET.Element) -> Fields:
     fields = Fields(brief=node_text(declaration.find("briefdescription")))
-    for kind, tag in (("param", "param"), ("templateparam", "tparam"), ("retval", "retval")):
-        for item in declaration.findall(f".//parameterlist[@kind='{kind}']/parameteritem"):
-            for name in item.findall("./parameternamelist/parametername"):
-                fields.named.setdefault(tag, {})[node_text(name)] = node_text(item.find("parameterdescription"))
-    if value := node_text(declaration.find(".//simplesect[@kind='return']")):
-        fields.text["return"] = value
+    for section in ("briefdescription", "detaileddescription"):
+        for kind, tag in (("param", "param"), ("templateparam", "tparam"), ("retval", "retval")):
+            for item in declaration.findall(f"./{section}//parameterlist[@kind='{kind}']/parameteritem"):
+                description = node_text(item.find("parameterdescription"))
+                for name in item.findall("./parameternamelist/parametername"):
+                    fields.named.setdefault(tag, {})[node_text(name)] = description
+        if value := node_text(declaration.find(f"./{section}//simplesect[@kind='return']")):
+            fields.text.setdefault("return", value)
     return fields
 
 

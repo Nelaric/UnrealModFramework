@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file Command.h */
+/** @file Command.h
+ * @brief Describes the command entry points exposed by ModTool.
+ * @details Part of ModTool's command-line interface.
+ */
 #pragma once
 
 #include <string>
@@ -12,6 +15,7 @@ namespace Mod::Tools
 class ICommand
 {
 public:
+	/// Releases resources owned by the command.
 	virtual ~ICommand() = default;
 	/** @brief Runs the operation selected by the application.
 	 * @param Arguments Tool name followed by command and command arguments.
@@ -20,7 +24,9 @@ public:
 	virtual int Invoke(const std::vector<std::string>& Arguments) const = 0;
 };
 
-/// Adapts a query that can run directly from its arguments.
+/** @brief Adapts a query that can run directly from its arguments.
+ * @tparam Operation Operation type or value selected by the caller.
+ */
 template <typename Operation> class QueryCommand final : public ICommand
 {
 public:
@@ -30,7 +36,9 @@ public:
 	}
 };
 
-/// Adapts a command group that owns argument parsing and execution.
+/** @brief Adapts a command group that owns argument parsing and execution.
+ * @tparam Workflow Workflow type or value selected by the caller.
+ */
 template <typename Workflow> class WorkflowCommand final : public ICommand
 {
 public:

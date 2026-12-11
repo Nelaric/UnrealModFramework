@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModBehavior.h */
+/** @file ModBehavior.h
+ * @brief Defines Blueprint lifecycle callbacks for a mounted Mod.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "ModExtensionLibrary.h"
@@ -17,12 +20,17 @@ class UModBehavior : public UObject
 	GENERATED_BODY()
 
 public:
-	/// Requests removal of this behavior's Event subscription on Game Thread.
+	/** @brief Requests removal of this behavior's Event subscription on Game
+	 * Thread.
+	 * @param Token Token supplied for the current operation.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Event")
 	MODLOADER_API void UnbindEvent(const FModExtensionToken& Token);
 
 public:
-	/// Returns the owning World until the behavior has been released.
+	/** @brief Returns the owning World until the behavior has been released.
+	 * @return World result for world.
+	 */
 	MODLOADER_API UWorld* GetWorld() const override;
 
 protected:
@@ -85,7 +93,9 @@ protected:
 	 */
 	MODLOADER_API int32 BindBehaviorEvent(FName Id, const TCHAR* Signature, FName SourceType,
 	                                      const FModBehaviorEvent& Delegate, FModExtensionToken& Token);
-	/// Authorization owner, this behavior itself for an unbound instance.
+	/** @brief Authorization owner, this behavior itself for an unbound instance.
+	 * @return Object result for behavior owner.
+	 */
 	MODLOADER_API UObject* GetBehaviorOwner() const;
 
 	/// Registers generated Hook and Event overrides during World preparation.
@@ -96,10 +106,16 @@ protected:
 private:
 	friend struct FModExtensionWorld;
 	friend class UModExtensionSubsystem;
+	/// Releases the behavior for Mod loading and mounting.
 	MODLOADER_API void ReleaseBehavior();
+	/// Weak Unreal object reference for the binding owner in the mod behavior.
 	TWeakObjectPtr<UObject> BindingOwner;
+	/// Records the bound context selected for the mod behavior.
 	uint64 BoundContext = 0;
+	/// Records the bound object selected for the mod behavior.
 	uint64 BoundObject = 0;
+	/// Flag consulted when handling borrowed binding in the mod behavior.
 	bool bBorrowedBinding = false;
+	/// Flag consulted when handling released in the mod behavior.
 	bool bReleased = false;
 };

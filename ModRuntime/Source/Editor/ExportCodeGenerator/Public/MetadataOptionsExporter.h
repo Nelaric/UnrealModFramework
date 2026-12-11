@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file MetadataOptionsExporter.h */
+/** @file MetadataOptionsExporter.h
+ * @brief Exports the declaration option catalog and redirects.
+ * @details Part of the ExportCodeGenerator module.
+ */
 #pragma once
 
 #include "Containers/UnrealString.h"

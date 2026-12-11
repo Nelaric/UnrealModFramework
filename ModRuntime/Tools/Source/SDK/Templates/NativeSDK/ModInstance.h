@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModInstance.h */
+/** @file ModInstance.h
+ * @brief Defines the native SDK view of an active Mod instance.
+ * @details Part of ModTool's author SDK templates.
+ */
 #pragma once
 
 #include "ModReflection.h"
@@ -11,13 +14,17 @@
 class UModInstance : public UObject
 {
 public:
-	/// Returns the public descriptor for native lifecycle instances.
+	/** @brief Returns the public descriptor for native lifecycle instances.
+	 * @return Reference to the static class.
+	 */
 	static const UClass& StaticClass()
 	{
 		static const UClass Type("UModInstance", &UObject::StaticClass());
 		return Type;
 	}
-	/// Returns the lifecycle descriptor of this object.
+	/** @brief Returns the lifecycle descriptor of this object.
+	 * @return Reference to the class.
+	 */
 	const UClass& GetClass() const override
 	{
 		return StaticClass();

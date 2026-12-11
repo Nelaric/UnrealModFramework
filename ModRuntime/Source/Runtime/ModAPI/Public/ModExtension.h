@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtension.h
  * @brief Generated Hook and Event contracts and per-World dispatch state.
+ * @details Part of the ModAPI module.
  */
 #pragma once
 
@@ -16,6 +17,7 @@
 class UModInstance;
 struct FModExtensionWorld;
 
+/// Contracts for World-scoped Hook, Event, and extension dispatch.
 namespace Mod::Extension
 {
 /// By-value scalar formats shared by generated World contracts.
@@ -37,7 +39,10 @@ enum class EScalar : uint8
 	Projected,
 };
 
-/// Gets the fixed format supported for the given UE scalar type.
+/** @brief Gets the fixed format supported for the given UE scalar type.
+ * @tparam T Value type carried or operated on by this template.
+ * @return Scalar result for scalar type.
+ */
 template <class T> constexpr EScalar ScalarType()
 {
 	if constexpr (std::is_same_v<T, float>)
@@ -154,10 +159,15 @@ struct FDefinition
 	FName ModifyResultPermission;
 	/// Whether Mods receive dispatch only on an authoritative World.
 	bool bAuthorityOnly = true;
+	/// Records the blueprint class selected for the definition.
 	FSoftClassPath BlueprintClass;
+	/// Records the blueprint core selected for the definition.
 	FName BlueprintCore;
+	/// Records the blueprint parameter selected for the definition.
 	FName BlueprintParameter;
+	/// Records the blueprint result selected for the definition.
 	FName BlueprintResult;
+	/// Records the blueprint result role selected for the definition.
 	API::EBlueprintParameter BlueprintResultRole = API::EBlueprintParameter::Output;
 	/// The current Hook ID when this definition describes a former name.
 	FName DispatchId;
@@ -176,7 +186,9 @@ struct FOrder
 	TArray<FString> After;
 };
 
-/// Status and complete result of a generated Hook call.
+/** @brief Status and complete result of a generated Hook call.
+ * @tparam T Value type carried or operated on by this template.
+ */
 template <class T> struct THookResult
 {
 	/// Result produced by a successful decision or committed operation.
@@ -189,7 +201,9 @@ template <class T> struct THookResult
 	bool bCommitted = false;
 };
 
-/// Result of the host's original operation.
+/** @brief Result of the host's original operation.
+ * @tparam T Value type carried or operated on by this template.
+ */
 template <class T> struct TCoreResult
 {
 	/// Value produced by the operation or its replacement.
@@ -200,7 +214,10 @@ template <class T> struct TCoreResult
 	bool bCommitted = false;
 };
 
-/// A handler's decision. Writes and cancellation require the declared grant.
+/** @brief A handler's decision. Writes and cancellation require the declared
+ * grant.
+ * @tparam T Value type carried or operated on by this template.
+ */
 template <class T> struct THookDecision
 {
 	/// Proposed input, output or cancellation result for the current stage.
@@ -221,40 +238,65 @@ using FHookDecision = THookDecision<float>;
 /** @brief A synchronous continuation for a wrapping Hook.
  * @details The wrapper must invoke it exactly once on the Game Thread.
  * Copies also expire when the wrapping callback returns.
+ * @tparam T Value type carried or operated on by this template.
  */
 template <class T> using TNext = TFunction<TCoreResult<T>(T)>;
 
-/// Typed callbacks stored by a resolved scalar handler.
+/** @brief Typed callbacks stored by a resolved scalar handler.
+ * @tparam T Value type carried or operated on by this template.
+ * @tparam TContext Context type or value selected by the caller.
+ */
 template <class T, class... TContext> struct THandlerCalls
 {
+	/// Records the hook selected for the handler calls.
 	TFunction<THookDecision<T>(TContext..., T)> Hook;
+	/// Records the event selected for the handler calls.
 	TFunction<API::EError(TContext..., T)> Event;
+	/// Records the wrap selected for the handler calls.
 	TFunction<TCoreResult<T>(TContext..., T, const TNext<T>&)> Wrap;
+	/// Records the replace selected for the handler calls.
 	TFunction<TCoreResult<T>(TContext..., T)> Replace;
 };
 
 /// One resolved handler bound to its original owner and exact signature.
 struct FHandler
 {
+	/// Weak Unreal object reference for the owner in the handler.
 	TWeakObjectPtr<UObject> Owner;
+	/// Weak Unreal object reference for the target in the handler.
 	TWeakObjectPtr<UObject> Target;
+	/// Shared identity state used by the handler.
 	TSharedPtr<const void> Identity;
+	/// Records the function selected for the handler.
 	FName Function;
+	/// Identifier used by the handler to match the mod.
 	FString ModId;
+	/// Key used to identify the entry within the current scope.
 	FName Key;
+	/// Records the order selected for the handler.
 	FOrder Order;
+	/// Unreal project used as the input scope for the operation.
 	TFunction<TModResult<FPayload>(const FPayload&, const TSharedRef<const uint8>&)> Project;
+	/// Dispatch stage at which the callback or action applies.
 	EStage Stage = EStage::Event;
+	/// Records the operations selected for the handler.
 	EOperation Operations = EOperation::None;
+	/// Records the hook selected for the handler.
 	TFunction<FHookDecision(float)> Hook;
+	/// Records the event selected for the handler.
 	TFunction<API::EError(float)> Event;
+	/// Records the serial selected for the handler.
 	uint64 Serial = 0;
+	/// Records the cancel value selected for the handler.
 	float CancelValue = 0;
 	/// Restricts an inherited callback to compatible source objects.
 	TFunction<bool(const UObject&)> MatchesSource;
 
 public:
-	/// Installs callbacks matching the contract's generated scalar type.
+	/** @brief Installs callbacks matching the contract's generated scalar type.
+	 * @param Calls Calls supplied for the current operation.
+	 * @tparam T Value type carried or operated on by this template.
+	 */
 	template <class T> void SetCalls(THandlerCalls<T> Calls)
 	{
 		THandlerCalls<T, UObject&> Bound;
@@ -279,7 +321,10 @@ public:
 	}
 
 public:
-	/// Installs callbacks that receive the source of each dispatch.
+	/** @brief Installs callbacks that receive the source of each dispatch.
+	 * @param Calls Calls supplied for the current operation.
+	 * @tparam T Value type carried or operated on by this template.
+	 */
 	template <class T> void SetSourceCalls(THandlerCalls<T, UObject&> Calls)
 	{
 		Hook = {};
@@ -293,7 +338,9 @@ public:
 	}
 
 public:
-	/// Whether the selected stage and operation have a callable handler.
+	/** @brief Whether the selected stage and operation have a callable handler.
+	 * @return True when the callback condition holds.
+	 */
 	bool HasCallback() const
 	{
 		if (Stage == EStage::On)
@@ -303,6 +350,10 @@ public:
 		return Stage == EStage::Event ? bHasEvent || Event : bHasHook || Hook;
 	}
 
+	/** @brief Handles uses scalar for the handler.
+	 * @param Expected Expected supplied for the current operation.
+	 * @return True when the handler uses the expected scalar representation.
+	 */
 	bool UsesScalar(EScalar Expected) const
 	{
 		return Scalar == Expected;
@@ -319,19 +370,28 @@ public:
 	}
 
 private:
+	/// Records the scalar selected for the handler.
 	EScalar Scalar = EScalar::Float;
+	/// Whether hook is available to the handler.
 	bool bHasHook = false;
+	/// Whether event is available to the handler.
 	bool bHasEvent = false;
+	/// Whether wrap is available to the handler.
 	bool bHasWrap = false;
+	/// Whether replace is available to the handler.
 	bool bHasReplace = false;
+	/// Shared typed calls state used by the handler.
 	TSharedPtr<const void> TypedCalls;
 };
 
 /// Revocation identity, valid only for the issuing World generation.
 struct FSubscription
 {
+	/// Lookup identity of this entry in the generated API and extension runtime.
 	FName Id;
+	/// Records the generation selected for the subscription.
 	uint64 Generation = 0;
+	/// Records the serial selected for the subscription.
 	uint64 Serial = 0;
 };
 
@@ -352,62 +412,121 @@ bool SortExtensions(TConstArrayView<FHandler> Handlers, TArray<int32>& Out, FStr
 class FChannel
 {
 public:
-	/// Takes ownership of an immutable generated definition.
+	/** @brief Takes ownership of an immutable generated definition.
+	 * @param InDefinition In definition supplied for the current operation.
+	 */
 	explicit FChannel(FDefinition InDefinition) : Definition(MoveTemp(InDefinition))
 	{
 	}
 
-	/// Returns the registered definition.
+	/** @brief Returns the registered definition.
+	 * @return Reference to the definition.
+	 */
 	const FDefinition& GetDefinition() const
 	{
 		return Definition;
 	}
 
 public:
-	/// Stages a handler and returns its serial, or rejects a conflict.
+	/** @brief Stages a handler and returns its serial, or rejects a conflict.
+	 * @param Handler Handler supplied for the current operation.
+	 * @return Result containing the requested value or an API error.
+	 */
 	TModResult<uint64> Add(FHandler Handler);
-	/// Withdraws a serial only from its owner and optional target.
+	/** @brief Withdraws a serial only from its owner and optional target.
+	 * @param Owner Owner whose lifetime or scope governs the operation.
+	 * @param Serial Serial supplied for the current operation.
+	 * @param Target Target supplied for the current operation.
+	 */
 	void Remove(UObject& Owner, uint64 Serial, const UObject* Target);
-	/// Builds ordered snapshots and reports cycles or competing replacements.
+	/** @brief Builds ordered snapshots and reports cycles or competing
+	 * replacements.
+	 * @param Detail Detail supplied for the current operation.
+	 * @return True on success, or false when the operation cannot complete.
+	 */
 	bool Build(FString& Detail);
 	/// Installs the snapshots after all channels build successfully.
 	void Publish();
 	/// Drops staged edits while preserving immediate Event removals.
 	void Discard();
-	/// Appends a fingerprint input describing the currently published order.
+	/** @brief Appends a fingerprint input describing the currently published
+	 * order.
+	 * @param Out Destination for the sequence of text.
+	 */
 	void DescribeOrder(TArray<FString>& Out) const;
-	/// Checks the handler in the published or staged set, as requested.
+	/** @brief Checks the handler in the published or staged set, as requested.
+	 * @param Owner Owner whose lifetime or scope governs the operation.
+	 * @param Serial Serial supplied for the current operation.
+	 * @param bPublished Whether to apply the published behavior.
+	 * @return True on success, or false when the operation cannot complete.
+	 */
 	bool Contains(const UModInstance& Owner, uint64 Serial, bool bPublished) const;
+	/** @brief Runs Hook handlers and the core operation for one input.
+	 * @param Source Source supplied for the current operation.
+	 * @param Value Input supplied for the generated API and extension runtime.
+	 * @param Core Borrowed callable that performs the underlying operation.
+	 * @param ValidateInput Predicate that decides whether an offered input is
+	 * admissible.
+	 * @param ValidateResult Predicate that checks results offered by extension
+	 * handlers.
+	 * @tparam T Value type carried or operated on by this template.
+	 * @return Hook result with the value or the failure status.
+	 */
 	template <class T>
 	THookResult<T> Invoke(UObject& Source, T Value, TFunctionRef<TCoreResult<T>(T)> Core,
 	                      TFunctionRef<bool(T)> ValidateInput, TFunctionRef<bool(T)> ValidateResult);
-	/// Delivers to live listeners and logs listener errors without aborting.
+	/** @brief Delivers to live listeners and logs listener errors without
+	 * aborting.
+	 * @param Source Source supplied for the current operation.
+	 * @param Value Input supplied for the generated API and extension runtime.
+	 * @tparam T Value type carried or operated on by this template.
+	 * @return API status indicating success or the reported failure.
+	 */
 	template <class T> API::EError Emit(UObject& Source, T Value);
 
 private:
+	/// Type used for snapshot in the generated API and extension runtime.
 	using FSnapshot = TArray<TSharedPtr<FHandler>>;
+	/// Shared pre state used by the channel.
 	TSharedPtr<const FSnapshot> Pre;
+	/// Shared post state used by the channel.
 	TSharedPtr<const FSnapshot> Post;
+	/// Shared on state used by the channel.
 	TSharedPtr<const FSnapshot> On;
+	/// Shared events state used by the channel.
 	TSharedPtr<const FSnapshot> Events;
+	/// Shared pending pre state used by the channel.
 	TSharedPtr<const FSnapshot> PendingPre;
+	/// Shared pending post state used by the channel.
 	TSharedPtr<const FSnapshot> PendingPost;
+	/// Shared pending on state used by the channel.
 	TSharedPtr<const FSnapshot> PendingOn;
+	/// Shared pending events state used by the channel.
 	TSharedPtr<const FSnapshot> PendingEvents;
+	/// Records the desired selected for the channel.
 	FSnapshot Desired;
+	/// Collection of invoking tracked by the channel.
 	TSet<FObjectKey> Invoking;
+	/// Records the definition selected for the channel.
 	FDefinition Definition;
+	/// Records the last serial selected for the channel.
 	uint64 LastSerial = 0;
+	/// Flag consulted when handling publishing in the channel.
 	bool bPublishing = false;
+	/// Collection of immediately removed tracked by the channel.
 	TSet<uint64> ImmediatelyRemoved;
 };
 
 /// A cached link from a host call site to the current World's channel.
 struct FEndpoint
 {
+	/// Weak Unreal object reference for the world in the endpoint.
 	TWeakObjectPtr<UWorld> World;
+	/// Records the channel selected for the endpoint.
 	TWeakPtr<FChannel> Channel;
+	/// Current execution state retained by the endpoint.
 	TWeakPtr<FModExtensionWorld> State;
+	/// Lookup identity of this entry in the generated API and extension runtime.
 	FName Id;
 };
 
@@ -419,13 +538,25 @@ public:
 	using FDescribe = void (*)(TArray<FDefinition>&);
 
 public:
+	/** @brief Initializes a generated registration for the generated API and
+	 * extension runtime.
+	 * @param InDescribe In describe supplied for the current operation.
+	 */
 	explicit FGeneratedRegistration(FDescribe InDescribe);
+	/// Releases resources owned by the generated registration.
 	~FGeneratedRegistration();
+	/** @brief Collects definitions from the generated registration entries.
+	 * @param Out Destination for the sequence of definition.
+	 * @pre Call on the Game Thread.
+	 */
 	static void DescribeAll(TArray<FDefinition>& Out);
 
 private:
+	/// Address of the first accessed through the generated registration.
 	static FGeneratedRegistration* First;
+	/// Continuation handle offered for the current invocation.
 	FGeneratedRegistration* Next;
+	/// Records the describe selected for the generated registration.
 	FDescribe Describe;
 };
 } // namespace Mod::Extension

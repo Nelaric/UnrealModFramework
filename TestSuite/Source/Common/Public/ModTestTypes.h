@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModTestTypes.h */
+/** @file ModTestTypes.h
+ * @brief Defines reflected object and payload types for API tests.
+ * @details Part of the TestSuite Common module.
+ */
 #pragma once
 
 #include "UObject/Object.h"

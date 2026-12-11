@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file EditorSDKTask.h */
+/** @file EditorSDKTask.h
+ * @brief Runs author SDK generation for a running Unreal Editor.
+ * @details Part of ModTool's development workflows.
+ */
 #pragma once
 
 #include <filesystem>

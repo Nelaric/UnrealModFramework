@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file NativeABIGenerator.h */
+/** @file NativeABIGenerator.h
+ * @brief Emits the native ABI surface from resolved exports.
+ * @details Part of ModTool's declaration analysis.
+ */
 #pragma once
 
 #include "Analysis/Declarations/Generation/GenerationModel.h"
@@ -14,7 +17,15 @@ namespace Mod::HeaderTool
 class NativeABIGenerator
 {
 public:
-	/// Emits a C-only client boundary, host endpoints, and connection metadata.
+	/** @brief Emits a C-only client boundary, host endpoints, and connection
+	 * metadata.
+	 * @param Model Model supplied for the current operation.
+	 * @param Files Files supplied for the current operation.
+	 * @param ContractHash Contract hash supplied for the current operation.
+	 * @param ProjectionHash Projection hash supplied for the current operation.
+	 * @param Lifecycle Lifecycle supplied for the current operation.
+	 * @return JSON result for write native ABI.
+	 */
 	static nlohmann::json WriteNativeABI(const GenerationModel& Model, std::map<std::string, std::string>& Files,
 	                                     const std::string& ContractHash, const std::string& ProjectionHash,
 	                                     const nlohmann::json& Lifecycle);

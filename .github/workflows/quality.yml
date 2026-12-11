@@ -63,6 +63,7 @@ jobs:
         run: python Scripts/check_public_docs.py
       - name: Check Doxygen comment style
         run: python Scripts/check_doxygen_style.py
+      # The tested merge commit's first parent is the pull request base.
       - name: Check changed header documentation
         run: python Scripts/check_header_docs.py HEAD^1
       - name: Build API documentation

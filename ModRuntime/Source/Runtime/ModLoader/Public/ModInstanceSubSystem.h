@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModInstanceSubSystem.h */
+/** @file ModInstanceSubSystem.h
+ * @brief Exposes loaded Mod instances through a runtime subsystem.
+ * @details Part of the ModLoader module.
+ */
 #pragma once
 
 #include "ModInstance.h"

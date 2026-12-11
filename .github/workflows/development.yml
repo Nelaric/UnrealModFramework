@@ -138,6 +138,7 @@ jobs:
         if: &qualitytools ${{ !cancelled() && steps.quality_tools.outcome == 'success' }}
         working-directory: source
         run: python Scripts/run_doxygen.py
+      # Use the verified candidate's first parent as the documentation baseline.
       - name: Validate Changed Header Documentation
         if: *qualitytools
         working-directory: source

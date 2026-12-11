@@ -1,4 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file Packages.h
+ * @brief Provides the packages used by loader integration tests.
+ * @details Part of the TestSuite integration infrastructure.
+ */
 #pragma once
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
@@ -22,10 +26,17 @@
 namespace Mod::Tests::Packages
 {
 using namespace Loader;
+/** @brief Handles env for the packages.
+ * @param Key Key used to identify the entry within the current scope.
+ * @return Text result for env.
+ */
 inline FString Env(const TCHAR* Key)
 {
 	return FPlatformMisc::GetEnvironmentVariable(Key);
 }
+/** @brief Handles watched directory for the packages.
+ * @return Text result for watched directory.
+ */
 inline FString WatchedDirectory()
 {
 #if PLATFORM_MAC
@@ -34,18 +45,33 @@ inline FString WatchedDirectory()
 	return Env(TEXT("UMF_TEST_WATCH"));
 #endif
 }
+/** @brief Handles hook ID for the packages.
+ * @return Text result for hook ID.
+ */
 inline const FName HookId(TEXT("hook/ue.common.modtestactor/change-value"));
+/** @brief Handles grants for the packages.
+ * @return Sequence of text result for grants.
+ */
 inline TSet<FName> Grants()
 {
 	return {HookId, TEXT("hook/ue.common.modtestactor/change-value.ModifyInputs"), TEXT("TestWrite"),
 	        TEXT("Content.testsuite.classes"), TEXT("TestPatch")};
 }
+/// Provides candidates support for native integration cases.
 struct FCandidates
 {
+	/// Records the loader selected for the candidates.
 	IModLoaderModule& Loader = IModLoaderModule::Get();
+	/// Records the policy selected for the candidates.
 	FLoadPolicy Policy;
+	/// Filesystem location for directory used by the candidates.
 	FString Directory = Env(TEXT("UMF_TEST_CANDIDATES"));
+	/// Collection of names tracked by the candidates.
 	TArray<FString> Names;
+	/** @brief Reads the candidates used by native integration cases.
+	 * @param T Automation test base supplied to the candidates.
+	 * @return Whether the candidates accepted the requested operation.
+	 */
 	bool Read(FAutomationTestBase& T)
 	{
 		IFileManager::Get().FindFiles(Names, *(Directory / TEXT("*.mod")), true, false);
@@ -61,6 +87,10 @@ struct FCandidates
 		}
 		return T.TestTrue(TEXT("Real archive directory has input"), Names.Num() > 0);
 	}
+	/** @brief Mounts the candidate packages for the current loader case.
+	 * @param T Automation test base supplied to the candidates.
+	 * @return True when the fixture packages mount successfully.
+	 */
 	bool Mount(FAutomationTestBase& T)
 	{
 		auto Results = Loader.LoadDirectory(Directory, Policy);
@@ -76,6 +106,9 @@ struct FCandidates
 		}
 		return true;
 	}
+	/** @brief Returns the world policy associated with the candidates.
+	 * @return World policy result for world policy.
+	 */
 	Extension::FWorldPolicy WorldPolicy()
 	{
 		Extension::FWorldPolicy P;
@@ -94,17 +127,26 @@ struct FCandidates
 class FWatchRemoval final : public IAutomationLatentCommand
 {
 public:
+	/** @brief Initializes a watch removal for native integration cases.
+	 * @param In In supplied for the current operation.
+	 * @param C C supplied for the current operation.
+	 * @param Case Case supplied for the current operation.
+	 */
 	FWatchRemoval(FAutomationTestBase& In, FCandidates& C, const FString& Case)
 	    : T(In), Loader(C.Loader), Policy(C.Policy), Src(C.Directory / C.Names[0]),
 	      Id(FPaths::GetBaseFilename(C.Names[0]).ToLower()), Live(WatchedDirectory() / C.Names[0]),
 	      bHold(Case == TEXT("PackageUnloadWithReference"))
 	{
 	}
+	/// Releases resources owned by the watch removal.
 	~FWatchRemoval()
 	{
 		if (Delegate.IsValid())
 			Loader.OnBeforeUnload().Remove(Delegate);
 	}
+	/** @brief Updates the watch removal for native integration cases.
+	 * @return True on success, or false when the operation cannot complete.
+	 */
 	bool Update() override
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -178,21 +220,41 @@ public:
 	}
 
 private:
+	/// Stores the automation test base used by the watch removal.
 	FAutomationTestBase& T;
+	/// Records the loader selected for the watch removal.
 	IModLoaderModule& Loader;
+	/// Records the policy selected for the watch removal.
 	FLoadPolicy Policy;
+	/// Digest of the digest input.
 	FString Src, Id, Live, PackageName, Digest;
+	/// Flag consulted when handling hold in the watch removal.
 	bool bHold;
+	/// Handle retained to remove the delegate callback.
 	FDelegateHandle Delegate;
+	/// Records the notified selected for the watch removal.
 	int32 Phase = 0, Notified = 0;
+	/// Records the deadline selected for the watch removal.
 	double Deadline = 0, Settled = 0;
+	/// Shared pin state used by the watch removal.
 	TSharedPtr<const FMountedPackage> Pin;
 };
+/** @brief Returns the watch removal associated with the packages.
+ * @param T Automation test base supplied to the packages.
+ * @param C C supplied for the current operation.
+ * @param Case Case supplied for the current operation.
+ * @return Whether the packages accepted the requested operation.
+ */
 inline bool WatchRemoval(FAutomationTestBase& T, FCandidates& C, const FString& Case)
 {
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FWatchRemoval>(T, C, Case));
 	return true;
 }
+/** @brief Returns the functional associated with the packages.
+ * @param T Automation test base supplied to the packages.
+ * @param Case Case supplied for the current operation.
+ * @return True on success, or false when the operation cannot complete.
+ */
 inline bool Functional(FAutomationTestBase& T, const FString& Case)
 {
 	FCandidates C;

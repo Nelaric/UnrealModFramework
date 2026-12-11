@@ -401,6 +401,7 @@ def run_tests(tests, environment, counts):
             reason, result, stdout, stderr, elapsed = run_with_preparation(script, environment)
         except (OSError, ValueError, RuntimeError) as error:
             reason, result, stdout, stderr, elapsed = f"Could not execute {script}: {error}", "not_run", "", "", 0.0
+        # An infrastructure failure leaves the case in its initial not-run bucket.
         if result != "not_run":
             counts["not_run"] -= 1
             counts[result] += 1

@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModAPIRegistry.h */
+/** @file ModAPIRegistry.h
+ * @brief Declares registration and resolution for generated API tables.
+ * @details Part of the ModAPI module.
+ */
 #pragma once
 
 #include "ModAPIBlueprint.h"
@@ -91,11 +94,16 @@ public:
 	void Reset();
 
 private:
+	/// Initializes a registration for the generated API and extension runtime.
 	FRegistration(const FRegistration&) = delete;
+	/** @brief Assigns the state of another registration.
+	 * @return Reference to the operator.
+	 */
 	FRegistration& operator=(const FRegistration&) = delete;
 
 	friend class FRegistry;
 	friend class FGeneratedHostRegistration;
+	/// Shared state state used by the registration.
 	TSharedPtr<FRegistrationState> State;
 };
 
@@ -104,6 +112,7 @@ class FScope
 {
 private:
 	friend class FRegistry;
+	/// Shared state state used by the scope.
 	TSharedPtr<FScopeState> State;
 };
 
@@ -114,6 +123,7 @@ private:
 	friend class FRegistry;
 	friend struct FHostAccess;
 	friend struct FNativeAccess;
+	/// Shared state state used by the caller.
 	TSharedPtr<FCallerState> State;
 };
 
@@ -203,7 +213,12 @@ public:
 	TModResult<FRegistration> RegisterStagedService(FName Service, FName TypeId, const TCHAR* Signature,
 	                                                const FScope& Scope, UObject* Instance,
 	                                                TWeakPtr<FModExtensionWorld> World);
-	/// Whether an active World type matches this generated signature.
+	/** @brief Whether an active World type matches this generated signature.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @return True when the service type condition holds.
+	 */
 	bool HasServiceType(FName TypeId, const TCHAR* Signature) const;
 	/** @brief Projects a payload object as a read-only World binding.
 	 * @param Caller Host-issued identity receiving the view.
@@ -227,11 +242,25 @@ public:
 	 */
 	TModResult<FObjectBinding> BindWorldObject(const FCaller& Caller, UObject& Object, FName TypeId,
 	                                           const TCHAR* Signature, bool bReadOnly, bool bWorldOwned = false);
-	/// Returns the registered World projection class to host code.
+	/** @brief Returns the registered World projection class to host code.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param OutSignature Destination for the signature.
+	 * @return The world type, or nullptr if unavailable.
+	 */
 	UClass* FindWorldType(FName TypeId, FString& OutSignature) const;
-	/// Reads an exported Blueprint World type without loading its class.
+	/** @brief Reads an exported Blueprint World type without loading its class.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param OutSignature Destination for the signature.
+	 * @return Soft class path result for blueprint world type.
+	 */
 	FSoftClassPath FindBlueprintWorldType(FName TypeId, FString& OutSignature) const;
-	/// Borrows a local-player provider signature until its type is revoked.
+	/** @brief Borrows a local-player provider signature until its type is revoked.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @return Text result for local player signature.
+	 */
 	const FString* FindLocalPlayerSignature(FName TypeId) const;
 	/** @brief Binds a named service in the caller's authorized scope.
 	 * @param Service Published service ID, which must be nonempty.
@@ -243,18 +272,55 @@ public:
 	TModResult<FObjectBinding> BindService(FName Service, FName TypeId, const TCHAR* Signature, const FCaller& Caller);
 
 private:
+	/** @brief Installs an instance under its published service signature and
+	 * scope.
+	 * @param Service Service supplied for the current operation.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param Scope Scope supplied for the current operation.
+	 * @param Instance Instance supplied for the current operation.
+	 * @param bAllowBeforeBeginPlay Whether to apply the allow before begin play
+	 * behavior.
+	 * @param World World whose extension or API state is being accessed.
+	 * @return Registration that controls provider lifetime, or an API error.
+	 */
 	TModResult<FRegistration> RegisterProvider(FName Service, FName TypeId, const TCHAR* Signature, const FScope& Scope,
 	                                           UObject* Instance, bool bAllowBeforeBeginPlay = false,
 	                                           TWeakPtr<FModExtensionWorld> World = {});
+	/** @brief Resolves a service for a caller that satisfies its access rules.
+	 * @param Service Service supplied for the current operation.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Signature Generated signature used to check contract compatibility.
+	 * @param Caller Caller supplied for the current operation.
+	 * @return Authorized object binding, or the reported scope or binding error.
+	 */
 	TModResult<FObjectBinding> BindProvider(FName Service, FName TypeId, const TCHAR* Signature, const FCaller& Caller);
+	/// Initializes a registry for the generated API and extension runtime.
 	FRegistry(const FRegistry&) = delete;
+	/** @brief Assigns the state of another registry.
+	 * @return Reference to the operator.
+	 */
 	FRegistry& operator=(const FRegistry&) = delete;
 
 	friend struct FNativeAccess;
 	friend class ::UModAPIHostSubsystem;
 	friend struct ::FModExtensionWorld;
+	/** @brief Creates a caller limited to the specified scope and permissions.
+	 * @param Scope Scope supplied for the current operation.
+	 * @param Permissions Permissions supplied for the current operation.
+	 * @return Result containing the caller or an API error.
+	 */
 	TModResult<FCaller> CreateCallerWithPermissions(const FScope& Scope, TOptional<TSet<FName>> Permissions);
+	/** @brief Installs the provider registered for a local player API type.
+	 * @param TypeId Published type identifier used to select the matching
+	 * contract.
+	 * @param Scope Scope supplied for the current operation.
+	 * @return Result containing the registration or an API error.
+	 */
 	TModResult<FRegistration> RegisterLocalPlayerProvider(FName TypeId, const FScope& Scope);
+	/// Shared state state used by the registry.
 	TSharedPtr<FRegistryState> State;
 };
 /** @brief Binds a generated service view once for a host-issued caller.

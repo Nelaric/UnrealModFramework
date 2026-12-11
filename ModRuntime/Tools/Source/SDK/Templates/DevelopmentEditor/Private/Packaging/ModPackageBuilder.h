@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModPackageBuilder.h */
+/** @file ModPackageBuilder.h
+ * @brief Coordinates cooking, compilation, and Mod archive creation.
+ * @details Part of ModTool's author SDK templates.
+ */
 #pragma once
 
 #include "CoreMinimal.h"
@@ -9,16 +12,22 @@ class FJsonObject;
 namespace Mod::Editor
 {
 #if PLATFORM_MAC
+/// Additional flags used to run the macOS packaging Editor unattended.
 inline constexpr TCHAR MacHeadlessEditorArguments[] = TEXT("-skipminspeccheck -buildmachine -notracethreading");
 #endif
 
 /// Inputs for one build.
 struct FModPackageRequest
 {
+	/// Project name used to select the authoring inputs.
 	FString ProjectName;
+	/// Version recorded in the authored Mod package.
 	FString ModVersion;
+	/// Destination archive path selected for the package.
 	FString OutputFile;
+	/// Path of the extension declarations included in the package.
 	FString ExtensionsFile;
+	/// Timeout for packaging work, in minutes.
 	int32 TimeoutMinutes = 120;
 
 	/** @brief Resolves the package inputs for the open project.
@@ -34,7 +43,9 @@ struct FModPackageRequest
 	 * @return Whether the request is valid.
 	 */
 	static bool Read(const FString& File, FModPackageRequest& OutRequest, FText& OutError);
-	/// Returns the wire request.
+	/** @brief Returns the wire request.
+	 * @return JSON object carrying the resolved packaging inputs.
+	 */
 	TSharedRef<FJsonObject> ToJson() const;
 	/** @brief Checks the author project and release SDK.
 	 * @param OutError The failure explanation.
