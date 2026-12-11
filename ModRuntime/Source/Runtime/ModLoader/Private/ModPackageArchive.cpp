@@ -320,7 +320,8 @@ bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 	       (HasText(Release, TEXT("cookConfiguration"), TEXT("Shipping")) ||
 	        HasText(Release, TEXT("cookConfiguration"), TEXT("Development"))) &&
 	       Release.TryGetStringField(TEXT("baseReleaseVersion"), Version) && IsIdentifier(Version) &&
-	       (EngineBuild == EngineVersion || EngineBuild.StartsWith(EngineVersion + TEXT("-"), ESearchCase::CaseSensitive));
+	       (EngineBuild == EngineVersion ||
+	        EngineBuild.StartsWith(EngineVersion + TEXT("-"), ESearchCase::CaseSensitive));
 }
 
 FString InstalledProjectId()
