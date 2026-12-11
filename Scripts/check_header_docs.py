@@ -232,8 +232,6 @@ INPUT = .
 USE_MDFILE_AS_MAINPAGE =
 OUTPUT_DIRECTORY = ../out
 FILE_PATTERNS = *.h *.hpp *.hh *.hxx
-# Parse ABI function pointers without the platform calling-convention token.
-PREDEFINED += UMF_EXTENSION_CALL:=
 STRIP_FROM_PATH = .
 EXTRACT_ALL = YES
 EXTRACT_PRIVATE = YES
