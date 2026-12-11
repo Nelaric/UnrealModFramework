@@ -25,7 +25,8 @@ public:
 	 * @param Output Destination replaced atomically, or empty to use stdout.
 	 * @param Action Callable producing the JSON result.
 	 * @pre Action is callable without arguments.
-	 * @failure Reports exceptions to stderr and writes a failure result when Output is supplied.
+	 * @failure Reports exceptions to stderr and to the result file when an
+	 * output path is supplied.
 	 * @return Zero if the result was written, or a failure exit code.
 	 */
 	static int ExecuteWithResult(const std::filesystem::path& Output, const std::function<nlohmann::json()>& Action);

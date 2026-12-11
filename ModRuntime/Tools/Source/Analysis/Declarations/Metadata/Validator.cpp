@@ -22,8 +22,7 @@ namespace Mod::HeaderTool
 {
 namespace Schema = Mod::ExportMetadata::Schema;
 
-std::vector<std::string> ValidateMetadata(ExportMacro& Macro, const MetadataOptions* Options,
-                                          const std::string& Source)
+std::vector<std::string> ValidateMetadata(ExportMacro& Macro, const MetadataOptions* Options, const std::string& Source)
 {
 	return Validator(Macro, Options, Source).Validate();
 }

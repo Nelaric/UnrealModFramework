@@ -369,11 +369,10 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 					    {
 						    Header << "\ttemplate <auto Method, class T> static Mod::Native::FDelegateHandle Bind_"
 						           << Method << "(T& Receiver);\n";
-						    Bodies
-						        << "template <auto Method, class T> Mod::Native::FDelegateHandle " << Name << "::Bind_"
-						        << Method << "(T& Receiver)\n{\n"
-						        << "\treturn Mod::Native::BindDelegate<T, Method, Mod::Native::FExtensionChannels::"
-						        << Symbol << "Channel>(Receiver);\n}\n\n";
+						    Bodies << "template <auto Method, class T> Mod::Native::FDelegateHandle " << Name
+						           << "::Bind_" << Method << "(T& Receiver)\n{\n"
+						           << "\treturn Mod::Native::BindDelegate<T, Method, Mod::Native::FExtensionChannels::"
+						           << Symbol << "Channel>(Receiver);\n}\n\n";
 					    }
 				    }
 				    WriteChannel(Adapters, Name, *Channel);

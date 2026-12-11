@@ -896,7 +896,8 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
  * @param Out Receives the native V2 session and its callbacks.
  * @tparam Connect Function that connects the Mod to the host query resolver.
  * @tparam T Mod classes to register in the World.
- * @validation Checks the parent session and delegates World validation to RegisterWorld.
+ * @validation Checks the parent session and delegates World validation
+ * to RegisterWorld.
  * @return Native status for the registration.
  */
 template <FConnectHost Connect, class... T>
@@ -911,13 +912,13 @@ uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_E
 	return RegisterWorld<T...>(Host, Session, Out, Connect, GameInstance);
 }
 
-/** @brief Opens a game-instance session and publishes its World registration callback.
+/** @brief Opens a game-instance session and publishes its callbacks.
  * @param Host Host callbacks and negotiated ABI layout for the game instance.
  * @param Session Host token allocated for the game instance.
  * @param Out Receives the game-instance session and its callbacks.
- * @tparam Connect Function used by the published callback to connect to host queries.
+ * @tparam Connect Function used to connect the Mod to host queries.
  * @tparam T Mod classes that may register in the game instance or its Worlds.
- * @validation Checks the game-instance ABI layout, session token, and log callback.
+ * @validation Checks the ABI layout, session token, and log callback.
  * @return Native status for the game-instance session.
  */
 template <FConnectHost Connect, class... T>

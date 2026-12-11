@@ -19,8 +19,8 @@ ClangLibrary::ClangLibrary(const fs::path& Path) : Library(Platform::SharedLibra
 	{
 		throw std::runtime_error("Cannot load libclang. Configure libclang for the locked analysis toolchain.");
 	}
-#define MHT_LOAD_CLANG_API(Entry, Name)                                                                               \
-	Entry = reinterpret_cast<decltype(Entry)>(Library.Find(#Name));                                                   \
+#define MHT_LOAD_CLANG_API(Entry, Name)                                                                                \
+	Entry = reinterpret_cast<decltype(Entry)>(Library.Find(#Name));                                                    \
 	if (!Entry)                                                                                                        \
 	{                                                                                                                  \
 		throw std::runtime_error("libclang is missing " #Name ". Require LLVM 18 or later.");                          \

@@ -15,7 +15,7 @@
 /// Shares native build and analysis primitives between tool groups.
 namespace Mod::Tools
 {
-/// Borrows the entry points used to parse and release ASTs from one libclang library.
+/// Borrows libclang entry points for parsing and releasing an AST.
 struct ClangTranslationUnitApi
 {
 	/// Creates an index to own the parsed translation unit.
@@ -59,7 +59,8 @@ public:
 			Argv.push_back(Argument.c_str());
 		}
 		CXTranslationUnit Parsed = nullptr;
-		Error = Clang.Parse(Index.get(), nullptr, Argv.data(), static_cast<int>(Argv.size()), nullptr, 0, Flags, &Parsed);
+		Error =
+		    Clang.Parse(Index.get(), nullptr, Argv.data(), static_cast<int>(Argv.size()), nullptr, 0, Flags, &Parsed);
 		Unit.reset(Parsed);
 	}
 

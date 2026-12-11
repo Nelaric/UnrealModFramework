@@ -13,8 +13,8 @@
 
 namespace Mod::HeaderTool
 {
-/** @brief Validates parsed fields, adds defaults, and returns located diagnostics.
- * @param Macro Export invocation whose metadata fields are validated and updated.
+/** @brief Validates metadata, adds defaults, and reports diagnostics.
+ * @param Macro Export invocation whose fields are validated and updated.
  * @param Options Project option choices, or null to skip choice lookup.
  * @param Source Source buffer that contains the invocation.
  * @return Located diagnostics, or an empty vector if validation succeeded.

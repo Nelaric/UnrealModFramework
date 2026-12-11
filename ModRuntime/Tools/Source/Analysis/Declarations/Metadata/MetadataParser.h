@@ -13,7 +13,7 @@
 
 namespace Mod::HeaderTool
 {
-/** @brief Parses named literal arguments and reports physical source locations.
+/** @brief Parses named literals and records their source locations.
  * @param Macro Export invocation whose metadata arguments are parsed.
  * @param Source Source buffer that contains the invocation.
  * @return Parsed metadata fields for declaration analysis.
