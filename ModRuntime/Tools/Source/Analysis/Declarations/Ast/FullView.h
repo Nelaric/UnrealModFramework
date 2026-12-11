@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 
 #include <set>
 #include <string>
@@ -19,6 +19,6 @@ struct FullView
 	/// Collection of permissions tracked by the full view.
 	std::set<std::string> Permissions;
 	/// Collection of members tracked by the full view.
-	std::vector<API> Members;
+	std::vector<APIExport> Members;
 };
 } // namespace Mod::HeaderTool

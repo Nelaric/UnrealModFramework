@@ -59,12 +59,6 @@ int SDKBuildCommands::BuildAuthorCommand(const Options& Options)
 	                                       });
 }
 
-int SDKBuildCommands::BuildEditorDevelopmentCommand(const Options& Options)
-{
-	return ResultOutput::ExecuteWithResult(
-	    {}, [&] { return DevelopmentSDK::BuildFromEditor(Mod::BuildTool::Path::PathFromUtf8(Options.at("--task"))); });
-}
-
 int SDKBuildCommands::PublishReleaseCommand(const Options& Options)
 {
 	return ResultOutput::ExecuteWithResult(

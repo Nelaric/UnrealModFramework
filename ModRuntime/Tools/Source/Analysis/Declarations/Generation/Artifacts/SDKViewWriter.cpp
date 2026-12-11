@@ -1,9 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "SDKViewWriter.h"
 
-#include "Analysis/Declarations/Generation/API.h"
-#include "Analysis/Declarations/Generation/APIParameter.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/Artifacts/CppSignature.h"
 #include "Analysis/Declarations/Generation/Artifacts/GeneratedSource.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"

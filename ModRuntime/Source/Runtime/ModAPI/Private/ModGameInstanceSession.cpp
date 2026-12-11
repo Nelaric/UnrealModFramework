@@ -1,11 +1,49 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-#include "ModExtensionWorld.h"
+// Admits packages once per GameInstance and owns their persistent Mod objects.
+#include "ModGameInstanceSession.h"
 
 #include "Misc/Paths.h"
 #include "ModBehavior.h"
 #include "ModNativeExtension.h"
 
 using namespace Mod::Loader;
+
+namespace
+{
+bool LoadExtensionClasses(const FMountedPackage& Package, TArray<TStrongObjectPtr<UClass>>& Classes, FString& Error)
+{
+	for (const FString& Path : Package.LifecycleClasses)
+	{
+		UClass* Class = LoadClass<UObject>(nullptr, *Path);
+		if (!Class ||
+		    (!Class->IsChildOf(UModInstance::StaticClass()) && !Class->IsChildOf(UModBehavior::StaticClass())) ||
+		    Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+		    !Class->GetPathName().Equals(Path, ESearchCase::IgnoreCase))
+		{
+			Error = Package.ModId + TEXT(": invalid Mod object class ") + Path;
+			return false;
+		}
+		Classes.Emplace(Class);
+	}
+	return true;
+}
+
+FModLoadNotification DescribeStartup(const FMountedPackage& Package, TConstArrayView<FLoadResult> Results)
+{
+	FModLoadNotification Notification;
+	Notification.ModId = Package.ModId;
+	Notification.Version = Package.Version;
+	Notification.bSucceeded = true;
+	if (const auto* Result = Results.FindByPredicate(
+	        [&Package](const FLoadResult& Entry) { return Entry.IsSuccess() && Entry.Package.ModId == Package.ModId; }))
+	{
+		Notification.InputName = FPaths::GetCleanFilename(Result->Path);
+		Notification.bAlreadyMounted = Result->bAlreadyMounted;
+		Notification.bStartup = true;
+	}
+	return Notification;
+}
+} // namespace
 
 FModExtensionSession::~FModExtensionSession()
 {
@@ -49,8 +87,8 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 	{
 		Candidates.Add(&Package);
 	}
-	TArray<int32> Sorted;
-	if (!ResolvePackageOrder(Candidates, Selection, Sorted, Error))
+	TArray<int32> DependencyOrder;
+	if (!ResolvePackageOrder(Candidates, Selection, DependencyOrder, Error))
 	{
 		return false;
 	}
@@ -59,7 +97,7 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 	{
 		GrantRestrictions.Add(ModId).Emplace(Capabilities);
 	}
-	for (int32 Index : Sorted)
+	for (const int32 Index : DependencyOrder)
 	{
 		auto Lease = Loader.PinMountedPackage(Mounted[Index].ModId);
 		if (!Lease)
@@ -82,6 +120,12 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 		}
 		Packages.Add(MoveTemp(Lease));
 	}
+	return StartPersistentMods(Game, Results, Error);
+}
+
+bool FModExtensionSession::StartPersistentMods(UGameInstance& Game, TConstArrayView<FLoadResult> Results,
+                                               FString& Error)
+{
 	Mods.SetNum(Packages.Num());
 	for (int32 Index = 0; Index < Packages.Num(); ++Index)
 	{
@@ -92,18 +136,9 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 			continue;
 		}
 		TArray<TStrongObjectPtr<UClass>> Classes;
-		for (const FString& Path : Package.LifecycleClasses)
+		if (!LoadExtensionClasses(Package, Classes, Error))
 		{
-			UClass* Class = LoadClass<UObject>(nullptr, *Path);
-			if (!Class ||
-			    (!Class->IsChildOf(UModInstance::StaticClass()) && !Class->IsChildOf(UModBehavior::StaticClass())) ||
-			    Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
-			    !Class->GetPathName().Equals(Path, ESearchCase::IgnoreCase))
-			{
-				Error = Package.ModId + TEXT(": invalid Mod object class ") + Path;
-				return false;
-			}
-			Classes.Emplace(Class);
+			return false;
 		}
 		if (Package.HasNativeExtension())
 		{
@@ -113,18 +148,7 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 				return false;
 			}
 		}
-		FModLoadNotification Notification;
-		Notification.ModId = Package.ModId;
-		Notification.Version = Package.Version;
-		Notification.bSucceeded = true;
-		if (const auto* Result =
-		        Results.FindByPredicate([&Package](const FLoadResult& Entry)
-		                                { return Entry.IsSuccess() && Entry.Package.ModId == Package.ModId; }))
-		{
-			Notification.InputName = FPaths::GetCleanFilename(Result->Path);
-			Notification.bAlreadyMounted = Result->bAlreadyMounted;
-			Notification.bStartup = true;
-		}
+		const FModLoadNotification Notification = DescribeStartup(Package, Results);
 		for (const auto& Class : Classes)
 		{
 			if (Classes.ContainsByPredicate(

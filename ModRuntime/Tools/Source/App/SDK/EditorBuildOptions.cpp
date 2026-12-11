@@ -25,7 +25,6 @@ EditorBuild EditorBuildOptions::ReadEditorBuild(const Options& Options)
 	return {
 	    .Dotnet = fs::canonical(CommandOptions::OptionPath(Options, "--dotnet")),
 	    .AutomationTool = fs::canonical(CommandOptions::OptionPath(Options, "--automation-tool")),
-	    .MBT = fs::canonical(CommandOptions::OptionPath(Options, "--mbt")),
 	    .Platform = Tools::UnrealHost::Platform,
 	    .Architecture = Architecture,
 	    .BuildId = JsonDocument::Text(JsonDocument::ReadJson(CommandOptions::OptionPath(Options, "--editor-modules")),

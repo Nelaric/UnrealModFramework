@@ -1,9 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "HostBridgeWriter.h"
 
-#include "Analysis/Declarations/Generation/API.h"
-#include "Analysis/Declarations/Generation/APIParameter.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/Artifacts/CppSignature.h"
 #include "Analysis/Declarations/Generation/Artifacts/GeneratedSource.h"
 #include "Analysis/Declarations/Generation/Artifacts/ProjectionWriter.h"
@@ -26,7 +24,7 @@ using Files = std::map<std::string, std::string>;
 
 namespace
 {
-void WriteBlueprintCall(std::ostream& Host, const API& Api)
+void WriteBlueprintCall(std::ostream& Host, const APIExport& Api)
 {
 	const auto& Plan = *Api.Blueprint;
 	const auto Result = CppSignature::ResultType(Api);

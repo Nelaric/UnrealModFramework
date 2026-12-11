@@ -26,12 +26,6 @@ public:
 	 * @return SDK command value produced by the operation.
 	 */
 	static int BuildSDKCommand(const Options& Options);
-	/** @brief Builds the editor development command used by the SDK build
-	 * commands.
-	 * @param Options Options controlling the current operation.
-	 * @return Editor development command value produced by the operation.
-	 */
-	static int BuildEditorDevelopmentCommand(const Options& Options);
 	/** @brief Builds the development command used by the SDK build commands.
 	 * @param Options Options controlling the current operation.
 	 * @return Development command value produced by the operation.

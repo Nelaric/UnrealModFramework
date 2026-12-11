@@ -47,7 +47,7 @@ public static class NativeCompileActions
 		MHTProcess.Run(
 			logger,
 			tool,
-			ToolPlatform.Arguments(tool, "build", "rewrite-ue-compile-actions", "--actions", request),
+			new[] { "build", "rewrite-ue-compile-actions", "--actions", request },
 			root,
 			600,
 			"ModRuntime Hook compile inputs"
@@ -58,9 +58,8 @@ public static class NativeCompileActions
 	{
 		string assembly = Path.GetDirectoryName(typeof(NativeCompileActions).Assembly.Location)!;
 		string plugin = ModRuntimeExporter.FindPluginRoot(assembly);
-		string unified = ToolPlatform.LocalExecutable(plugin, "ModTool");
-		string tool = Environment.GetEnvironmentVariable("UMF_MBT_EXECUTABLE")
-			?? (File.Exists(unified) ? unified : ToolPlatform.LocalExecutable(plugin, "ModBuildTool"));
+		string tool = Environment.GetEnvironmentVariable("UMF_MOD_TOOL_EXECUTABLE")
+			?? ToolPlatform.LocalExecutable(plugin);
 		return Path.GetFullPath(tool, projectRoot);
 	}
 }

@@ -16,7 +16,7 @@
 | Linux | GNU C++ | `sh Setup.sh` |
 | macOS | Xcode 或命令行工具中的 AppleClang | `sh Setup.sh` |
 
-Setup 使用 CMake 3.20 或更高版本。首次下载依赖需要网络。它校验依赖包，准备 libclang 和配套资源头，并在 `ModRuntime/Tools/build/<tool>/` 下构建 Release 版的 ModHeaderTool、ModSourceTool、ModBuildTool 和 ModSDKTool。
+Setup 使用 CMake 3.20 或更高版本。首次下载依赖需要网络。它校验依赖包，准备 libclang 和配套资源头，并在 `ModRuntime/Tools/build/ModTool/` 下构建 Release 版 `ModTool`。
 
 在仓库根目录运行 `python Setup/ConfigureTestSuite.py`，将当前发行物安装为 `TestSuite/Plugins/ModRuntime`。修改插件或工具后重新运行。若它报告已有手工安装，先移走该副本再安装仓库发行物。
 
@@ -92,6 +92,10 @@ python -m unittest discover -s Scripts -p 'test_*.py'
 - 所有项目自有 `UCLASS` 都显式使用 `MinimalAPI`，包括私有、Editor 和测试类。反射类声明禁止使用类级 `*_API` 宏。仅导出跨模块所需的单个非内联成员。向蓝图开放受支持的操作。
 - 公共头文件可独立包含。实现头文件、具体集成及供应商 SDK 放在私有或可选模块。仅当公共头文件需要时，才在 `.Build.cs` 中公开依赖。Runtime 独立于 Editor 和游戏专属模块，禁止循环依赖。新增模块记录职责、依赖及支持目标。
 - 面向 UE 的接口使用 UE 类型，独立原生扩展使用已发布的 C ABI 类型。优先用类型化常量及窄接口。新增宏须说明理由并符合 Epic 命名规则。C++ 使用 clang-format，UE C# 使用 CSharpier。
+
+### 可读性
+
+按数据的实际用途命名，按执行顺序呈现业务步骤。嵌套表达式需要读者反推顺序时，给中间结果命名。明确表达兼容性规则，选择能直接体现意图的语言特性。
 
 ### 公共 API、失败与 Doxygen
 
@@ -369,12 +373,11 @@ PLUGIN_API PluginInstance* CreatePlugin();
 InvokePluginCallback(Plugin);
 ~~~
 
-##### 7.3 ABI 兼容性
+##### 7.3 ABI 布局
 
 ~~~cpp
 // ABI:
-// Preserve the offsets of existing fields for ABI v1 clients.
-// Any extension must follow the documented size-negotiation rules.
+// Check the v0 version and exact descriptor size before reading any fields after struct_size.
 
 struct PluginDescriptor
 {

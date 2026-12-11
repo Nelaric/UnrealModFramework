@@ -42,17 +42,17 @@ void Hook_PostInit() override
 
 ## 声明并绑定扩展
 
-用 **Register Mod Extension** 手动订阅回调，或为 Mod 声明依赖、服务、内容槽、补丁时，将声明保存到工程根目录的 `Extensions.json`。打包器自动读取该文件。新声明使用 `schemaVersion` 2，编辑器接受 1 和 2。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。原生注册入口直接向宿主提交 Hook 和 Event 的签名。
+用 **Register Mod Extension** 手动订阅回调，或为 Mod 声明依赖、服务、内容槽、补丁时，将声明保存到工程根目录的 `Extensions.json`。打包器自动读取该文件。将 `schemaVersion` 设为 0。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。原生注册入口直接向宿主提交 Hook 和 Event 的签名。
 
 | 清单条目 | 声明内容 |
 | --- | --- |
 | `contracts` | SDK 中的 Hook 或 Event `id`。若提供 `signature`，它须匹配 SDK 的 `signatureHash`。 |
 | `dependencies` | 必需或可选的 `modId`。`minimum` 包含下界，`before` 不含上界，`required` 默认为 true。 |
 | `services` | 服务 `id`、`provider` 中的提供者 Mod ID 和 SDK 的 `typeId`。签名使用 `serviceSignature`。版本范围和必需标记与依赖项相同。 |
-| `provides` | 版本 2 声明提供的服务 `id`、`typeId` 和 `version`。可指定 `permission` 或作为提供者的 `patch`。 |
+| `provides` | 声明提供的服务 `id`、`typeId` 和 `version`。可指定 `permission` 或作为提供者的 `patch`。 |
 | `content` | 游戏定义的 `slot`、逻辑 `id` 和 `action`（`provide`、`replace` 或 `disable`）。提供或替换时，`asset` 须为 Mod 内的软对象路径。可选的 `priority` 参与内容槽决议。 |
-| `patches` | Patch `id`、获准的 `anchor` 及一个效果。生成 Actor 使用 `actorClass`。版本 2 还支持 `componentClass` 挂接组件，以及 `dataId` 和 `dataAsset` 注册 Cooked 数据。`conflictKey` 和 `required` 指定冲突及失败策略，`after` 指定同锚点的顺序。版本 2 可用 `requiresServices` 要求已声明服务，或为可选 Patch 的首个锚点设置大于 0 且不超过 3600 的 `waitSeconds`。 |
-| `incompatible`、`requiredGrants` | 版本 2 分别列出冲突的 `modId` 条目和游戏授权策略下的必需权限 `id` 条目。 |
+| `patches` | Patch `id`、获准的 `anchor` 及一个效果。生成 Actor 使用 `actorClass`。`componentClass` 用于挂接组件，`dataId` 和 `dataAsset` 用于注册 Cooked 数据。`conflictKey` 和 `required` 指定冲突及失败策略，`after` 指定同锚点的顺序。可用 `requiresServices` 要求已声明服务，或为可选 Patch 的首个锚点设置大于 0 且不超过 3600 的 `waitSeconds`。 |
+| `incompatible`、`requiredGrants` | 分别列出冲突的 `modId` 条目和游戏授权策略下的必需权限 `id` 条目。 |
 
 在 **On Mod Register** 中，使用 **Register Mod Extension** 和 SDK 的回调类型绑定获授权的 Hook 或 Event 处理器。使用返回的凭证退订。观察者读取载荷，修改器返回匹配的值，取消处理器在获准时提供合法结果。World 对象投影只读，回调返回时失效。使用生成的投影节点读取它。
 
@@ -166,11 +166,11 @@ public:
 
 如果 SDK 发布了本地玩家提供者 API，用游戏为该提供者开放的别名构造 `FGamePlayer`，再调用生成的方法。调用会在当前 World 解析别名，并使用该玩家获准的作用域。
 
-## 直接使用 V1 C ABI
+## 直接使用 v0 C ABI
 
 将使用 C ABI 的 C17 或 C++20 源码和头文件放在与 `Content/` 同级的 `Native/` 下。每次注册提交已发布的 ID 和签名。SDK 按已发布的 C ABI 在本机编译各目标的原生库。
 
-包含 `ModExtensionABI.h` 和 `<ProjectName>.modextensionsabi.h`。使用头文件中的导出和调用约定宏导出 `UMF_RegisterExtensionsV1`。注册确切的 ID 和签名前检查宿主调用表的版本和大小。使用生成的宿主函数表调用游戏 API。C++ 异常和对象布局留在所属库内，UE 对象由游戏持有。
+包含 `ModExtensionABI.h` 和 `<ProjectName>.modextensionsabi.h`。使用头文件中的导出和调用约定宏导出 `UMF_OpenGameInstanceV0`，并返回带 `OpenWorld` 回调的 `UMF_GameInstanceSessionV0`。在该回调中检查 `UMF_ExtensionHostV0` 调用表的版本和大小，再用 `Register` 注册已发布的 ID 和签名。使用生成的宿主函数表调用游戏 API。C++ 异常和对象布局留在所属库内，UE 对象由游戏持有。
 
 注册与回调按 World 在 Game Thread 运行。缓冲区、对象和续调句柄仅在当前回调内借用。包装 Hook 时调用 `Next` 恰好一次。包装或替换返回 `UMF_ExtensionWrite`，并按生成的布局写入完整结果。获得许可时，`Pre` 回调可返回 `UMF_ExtensionStop` 和有效的取消结果。在途分发排空后运行已注册的关闭回调。该回调返回前须结束原生扩展自行启动的工作。
 
@@ -182,12 +182,12 @@ public:
 
 ## 无界面打包
 
-自动化任务使用相同的制作工程和发行 SDK。版本 5 请求中的 `packageProject` 为 `true`，`pluginName` 为工程名。相对路径以制作工程为基准。提供尚未使用的输出路径，`extensionsFile` 可填写扩展清单的路径。超时为 1 至 1440 之间的整数分钟。
+自动化任务使用相同的制作工程和发行 SDK。v0 请求中的 `packageProject` 为 `true`，`pluginName` 为工程名。相对路径以制作工程为基准。提供尚未使用的输出路径，`extensionsFile` 可填写扩展清单的路径。超时为 1 至 1440 之间的整数分钟。
 
 ~~~json
 {
   "format": "UMF.ModPackageBuildRequest",
-  "schemaVersion": 5,
+  "schemaVersion": 0,
   "packageProject": true,
   "pluginName": "MyMod",
   "modVersion": "1.0.0",

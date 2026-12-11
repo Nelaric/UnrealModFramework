@@ -140,16 +140,16 @@ bool OwnsBehaviorDelegate(const FModExtensionWorld& World, const UObject& Owner,
 	return false;
 }
 
-Mod::API::FCaller* FindOrCreateCaller(FModExtensionWorld& World, UObject& Owner)
+const Mod::API::FCaller* FindOrCreateCaller(FModExtensionWorld& World, UObject& Owner)
 {
 	const FObjectKey Key(&Owner);
-	if (auto* Caller = World.Callers.Find(Key))
+	if (const auto* Caller = World.Callers.Find(Key))
 	{
 		return Caller;
 	}
 	const FString& ModId = World.Mods[World.Instances.FindChecked(Key)].Package->ModId;
-	auto Result = World.CreateAPICaller(ModId);
-	return Result.IsSuccess() ? &World.Callers.Add(Key, MoveTemp(Result.GetValue())) : nullptr;
+	const auto Caller = World.FindOrCreateAPICaller(Key, ModId);
+	return Caller.IsSuccess() ? Caller.GetValue() : nullptr;
 }
 } // namespace
 
@@ -160,19 +160,19 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UObject& Owner, FName I
 	{
 		return EError::WrongThread;
 	}
-	if (!State || State->Phase != FModExtensionWorld::EState::Preparing || !State->Owns(Owner))
+	if (!State || State->Phase != FModExtensionWorld::EPhase::Preparing || !State->Owns(Owner))
 	{
 		return EError::NotReady;
 	}
 	const FString& ModId = State->Mods[State->Instances.FindChecked(FObjectKey(&Owner))].Package->ModId;
 	const auto Fail = [&](EError Error)
 	{
-		if (State->RegistrationError.IsEmpty())
-		{
-			State->RegistrationError =
-			    FString::Printf(TEXT("%s: invalid Blueprint behavior override %s for %s (%d)."), *ModId,
-			                    *Function.ToString(), *Id.ToString(), static_cast<int32>(Error));
-		}
+		State->RecordFirstRegistrationFailure(
+		    [&]
+		    {
+			    return FString::Printf(TEXT("%s: invalid Blueprint behavior override %s for %s (%d)."), *ModId,
+			                           *Function.ToString(), *Id.ToString(), static_cast<int32>(Error));
+		    });
 		return Error;
 	};
 	const FDefinition* Definition = State->FindDefinition(Id);
@@ -284,7 +284,7 @@ bool UModExtensionSubsystem::FindBlueprintBehaviorObject(UObject& Owner, FName A
 	}
 	const auto World = State;
 	const UWorld* Current = GetWorld();
-	if (!World || World->Phase != FModExtensionWorld::EState::Ready || !World->Owns(Owner) || !Current ||
+	if (!World || World->Phase != FModExtensionWorld::EPhase::Ready || !World->Owns(Owner) || !Current ||
 	    Current->bIsTearingDown || !World->APIRegistry || !World->APIHostOwner.IsValid() ||
 	    World->APIHostOwner->GetRegistry() != World->APIRegistry)
 	{

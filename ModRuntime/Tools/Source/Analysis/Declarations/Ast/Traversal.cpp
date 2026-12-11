@@ -2,7 +2,6 @@
 #include "Traversal.h"
 
 #include "Analysis/Declarations/Ast/CursorSource.h"
-#include "Analysis/Declarations/Ast/Location.h"
 #include "Analysis/Declarations/Files/Path.h"
 #include "Analysis/Declarations/Scan/MacroNames.h"
 
@@ -41,7 +40,7 @@ CXChildVisitResult Traversal::Visit(CXCursor Cursor, CXCursor, CXClientData Data
 					return CXChildVisit_Continue;
 				}
 			}
-			const auto File = CursorSource::ReadLocation(Context.Clang, SourceLocation).File;
+			const auto File = CursorSource::ReadExpansionPosition(Context.Clang, SourceLocation).File;
 			const auto Leaf = Path::PathToUtf8(File.filename());
 			if (!File.empty() && Path::PathToUtf8(File).find("<command line>") == std::string::npos &&
 			    !Leaf.starts_with("Definitions.") && !Leaf.starts_with("SharedDefinitions."))
@@ -79,7 +78,7 @@ CXChildVisitResult Traversal::Visit(CXCursor Cursor, CXCursor, CXClientData Data
 			return CXChildVisit_Continue;
 		}
 		const auto LocationValue =
-		    CursorSource::ReadLocation(Context.Clang, Context.Clang.clang_getCursorLocation(Cursor));
+		    CursorSource::ReadExpansionPosition(Context.Clang, Context.Clang.clang_getCursorLocation(Cursor));
 		if (LocationValue.File.empty())
 		{
 			return CXChildVisit_Continue;

@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/Extension.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
@@ -31,7 +31,7 @@ struct GenerationModel
 	/// Filesystem location for lifecycle source used by the generation model.
 	fs::path LifecycleSource;
 	/// Collection of ap is tracked by the generation model.
-	std::vector<API> APIs;
+	std::vector<APIExport> APIs;
 	/// Lookup table for extensions maintained by the generation model.
 	std::map<std::string, Extension> Extensions;
 	/// Lookup table for hook sources maintained by the generation model.

@@ -259,7 +259,7 @@ void BindHook(ClangLibrary& Clang, const Source& Source, CXCursor Member, Extens
 		CursorSource::Fail(Macro, "Hook must immediately precede its member declaration.");
 	}
 	const auto Start =
-	    CursorSource::ReadLocation(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Member)));
+	    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Member)));
 	DeclarationBinding::CheckGap(Macro, Source, Start.Offset);
 	const auto Qualified = Entry.Owner + "::" + Entry.Name;
 	if (Clang.clang_CXXMethod_isConst(Member))
@@ -344,9 +344,9 @@ void BindEvent(GenerationModel& Model, ClangLibrary& Clang, const Source& Source
 		CursorSource::Fail(Macro, "Event requires an explicit member signature anchor.");
 	}
 	const auto Start =
-	    CursorSource::ReadLocation(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Member)));
+	    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Member)));
 	DeclarationBinding::CheckGap(Macro, Source, Start.Offset);
-	API Signature;
+	APIExport Signature;
 	Signature.Macro = Macro;
 	Signature.Module = Entry.Module;
 	if (!BindProjected(Model, Clang, Member, Entry))
@@ -404,7 +404,7 @@ void BindExtension(GenerationModel& Model, ClangLibrary& Clang, const Source& So
                    CXCursor Member)
 {
 	const auto Parent = Clang.clang_getCursorSemanticParent(Member);
-	const auto Location = CursorSource::ReadLocation(Clang, Clang.clang_getCursorLocation(Parent), true);
+	const auto Location = CursorSource::ReadExpansionPosition(Clang, Clang.clang_getCursorLocation(Parent), true);
 	const auto* Module = TypeResolution::OwnerModule(Model.Input, Location.File);
 	const auto Owner = CursorSource::QualifiedName(Clang, Parent);
 	if (!Module || Location.File != Macro.File || (Macro.File.extension() != ".h" && Macro.File.extension() != ".hpp"))

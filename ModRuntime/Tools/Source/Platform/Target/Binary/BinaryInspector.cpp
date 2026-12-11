@@ -35,7 +35,6 @@ struct ImageSpecification
 	ImageArchitecture Architecture;
 	ImageKind Kind;
 	std::string_view LinkWitness;
-	std::string_view AlternateWitness;
 };
 
 class IBinaryImageValidator
@@ -63,7 +62,7 @@ public:
 		}
 		if (!Image.LinkWitness.empty())
 		{
-			ImageReader::RequirePeExport(Stream, PeOffset, Header, Image.LinkWitness, Image.AlternateWitness);
+			ImageReader::RequirePeExport(Stream, PeOffset, Header, Image.LinkWitness);
 		}
 	}
 };
@@ -86,7 +85,7 @@ public:
 		}
 		if (!Image.LinkWitness.empty())
 		{
-			ImageReader::RequireElfSymbol(Stream, Header, Image.Size, Image.LinkWitness, Image.AlternateWitness);
+			ImageReader::RequireElfSymbol(Stream, Header, Image.Size, Image.LinkWitness);
 		}
 		if (ImageReader::IsElfExecutable(Stream, Header, Image.Size) != (Image.Kind == ImageKind::Executable))
 		{
@@ -111,7 +110,7 @@ public:
 		}
 		if (!Image.LinkWitness.empty())
 		{
-			ImageReader::RequireMachSymbol(Stream, Header, Image.Size, Image.LinkWitness, Image.AlternateWitness);
+			ImageReader::RequireMachSymbol(Stream, Header, Image.Size, Image.LinkWitness);
 		}
 	}
 };
@@ -137,7 +136,7 @@ const IBinaryImageValidator& ValidatorFor(std::string_view Platform)
 }
 
 void ValidateImage(std::ifstream& Stream, std::uint64_t Size, std::string_view Platform, std::string_view Architecture,
-                   std::string_view Kind, std::string_view LinkWitness, std::string_view AlternateWitness)
+                   std::string_view Kind, std::string_view LinkWitness)
 {
 	if ((Architecture != "x64" && Architecture != "arm64") || (Kind != "Executable" && Kind != "DynamicLibrary"))
 	{
@@ -145,14 +144,13 @@ void ValidateImage(std::ifstream& Stream, std::uint64_t Size, std::string_view P
 	}
 	const ImageSpecification Image{Size, Architecture == "x64" ? ImageArchitecture::X64 : ImageArchitecture::Arm64,
 	                               Kind == "Executable" ? ImageKind::Executable : ImageKind::DynamicLibrary,
-	                               LinkWitness, AlternateWitness};
+	                               LinkWitness};
 	ValidatorFor(Platform).Validate(Stream, Image);
 }
 } // namespace
 
 void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
-                                         std::string_view Kind, std::string_view LinkWitness,
-                                         std::string_view AlternateWitness)
+                                         std::string_view Kind, std::string_view LinkWitness)
 {
 	const auto NativePath = Path::FileSystemPath(Path);
 	if (!fs::is_regular_file(NativePath))
@@ -164,7 +162,7 @@ void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view 
 	{
 		throw std::runtime_error("Cannot open linked binary: " + Path::PathToUtf8(Path));
 	}
-	ValidateImage(Stream, fs::file_size(NativePath), Platform, Architecture, Kind, LinkWitness, AlternateWitness);
+	ValidateImage(Stream, fs::file_size(NativePath), Platform, Architecture, Kind, LinkWitness);
 }
 
 } // namespace Mod::BuildTool

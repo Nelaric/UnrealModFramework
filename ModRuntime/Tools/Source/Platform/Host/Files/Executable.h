@@ -8,7 +8,6 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace Mod::BuildTool
 {
@@ -27,18 +26,5 @@ public:
 	 * @return Text result for file name.
 	 */
 	static std::string FileName(std::string_view Name);
-	/** @brief Reports whether the current value is mod tool.
-	 * @param Program Program supplied for the current operation.
-	 * @return True when the mod tool condition holds.
-	 */
-	static bool IsModTool(const fs::path& Program);
-	/** @brief Returns the tool arguments associated with the executable.
-	 * @param Program Program supplied for the current operation.
-	 * @param Group Group supplied for the current operation.
-	 * @param Arguments Arguments supplied to the selected tool or process.
-	 * @return The tool arguments selected for the native host tools.
-	 */
-	static std::vector<std::string> ToolArguments(const fs::path& Program, std::string_view Group,
-	                                              std::vector<std::string> Arguments);
 };
 } // namespace Mod::BuildTool

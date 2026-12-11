@@ -324,7 +324,7 @@ bool FModArchiveWriter::Commit(TSharedRef<FJsonObject> Result, FString& OutError
 	WriteBytes(*Writer, Bytes);
 	Writer->Seek(0);
 	uint8 Magic[8] = {'U', 'M', 'F', 'M', 'O', 'D', 0, 0};
-	uint16 Version = 5;
+	uint16 Version = 0;
 	uint16 Flags = 0;
 	uint32 HeaderBytes = HeaderSize;
 	uint64 ManifestOffset = HeaderSize;

@@ -1,10 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+// Prepares and drains each World plan while retaining its GameInstance session.
 #include "ModExtensionWorld.h"
+#include "ModGameInstanceSession.h"
 
 #include "Serialization/JsonWriter.h"
 
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Misc/ScopeExit.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModBehavior.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -14,13 +17,13 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/SoftObjectPtr.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogModExtensionWorld, Log, All);
+DEFINE_LOG_CATEGORY(LogModExtensionWorld);
 
 using namespace Mod::Extension;
 using namespace Mod::Loader;
 using Mod::API::EError;
 
-FModExtensionWorld::FModExtensionWorld(UWorld& InWorld, uint64 InGeneration) : World(&InWorld), Generation(InGeneration)
+FModExtensionWorld::FModExtensionWorld(UWorld& InWorld, uint64 InWorldId) : World(&InWorld), WorldId(InWorldId)
 {
 }
 
@@ -37,9 +40,33 @@ bool FModExtensionWorld::HasGrant(const FString& ModId, FName Permission) const
 	return Permission.IsNone() || !Grants.IsSet() || Grants->Contains(Permission);
 }
 
-TModResult<Mod::API::FCaller> FModExtensionWorld::CreateAPICaller(const FString& ModId) const
+bool FModExtensionWorld::HasCurrentAPIRegistry() const
 {
-	return APIRegistry->CreateCallerWithPermissions(APIScope, GetGrantRestriction(ModId));
+	return APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry;
+}
+
+TModResult<const Mod::API::FCaller*> FModExtensionWorld::FindOrCreateAPICaller(const FObjectKey& Owner,
+                                                                               const FString& ModId)
+{
+	using FResult = TModResult<const Mod::API::FCaller*>;
+	if (const auto* Caller = Callers.Find(Owner))
+	{
+		return FResult::Success(Caller);
+	}
+	auto Caller = APIRegistry->CreateCallerWithPermissions(APIScope, GetGrantRestriction(ModId));
+	if (!Caller.IsSuccess())
+	{
+		return FResult::Failure(Caller.GetError());
+	}
+	return FResult::Success(&Callers.Add(Owner, MoveTemp(Caller.GetValue())));
+}
+
+void FModExtensionWorld::RecordFirstRegistrationFailure(TFunctionRef<FString()> Describe)
+{
+	if (PreparationRegistrationError.IsEmpty())
+	{
+		PreparationRegistrationError = Describe();
+	}
 }
 
 TModResult<Mod::API::FLocalPlayerCaller> FModExtensionWorld::OpenLocalPlayer(ULocalPlayer* Player, FName TypeId,
@@ -73,38 +100,6 @@ const FNativePlayerRule* FModExtensionWorld::FindPlayerRule(const UObject& Owner
 	               HasGrant(Mods[*Index].Package->ModId, Rule->Permission)
 	           ? Rule
 	           : nullptr;
-}
-
-bool FModExtensionWorld::Admit(const FDefinition& Definition) const
-{
-	const UWorld* Current = World.Get();
-	return Current && !Current->bIsTearingDown && (!Definition.bAuthorityOnly || Current->GetNetMode() != NM_Client);
-}
-
-bool FModExtensionWorld::RefreshSnapshots(FString& Error)
-{
-	TArray<FName> Keys;
-	Channels.GetKeys(Keys);
-	Keys.Sort(FNameLexicalLess());
-	for (const FName Id : Keys)
-	{
-		const auto& Channel = Channels.FindChecked(Id);
-		if (!Channel->Build(Error))
-		{
-			for (const auto& Pending : Channels)
-			{
-				Pending.Value->Discard();
-			}
-			bDirty = false;
-			return false;
-		}
-	}
-	for (const auto& Entry : Channels)
-	{
-		Entry.Value->Publish();
-	}
-	bDirty = false;
-	return true;
 }
 
 bool FModExtensionWorld::SelectPackages(UModAPIHostSubsystem& Host, FString& Error)
@@ -222,7 +217,50 @@ bool FModExtensionWorld::InstallDefinitions(TArray<FDefinition> Definitions, FSt
 	return true;
 }
 
-bool FModExtensionWorld::Prepare(FString& Error)
+bool FModExtensionWorld::Prepare(FWorldPolicy&& InPolicy, FString& OutError)
+{
+	Policy = MoveTemp(InPolicy);
+	Phase = EPhase::Preparing;
+	++DispatchDepth;
+	ON_SCOPE_EXIT
+	{
+		FinishDispatch();
+	};
+	if (!BuildPlan(OutError))
+	{
+		Fail(EError::NotReady, OutError,
+		     bWorldEffectStarted || Mod::Loader::IModLoaderModule::Get().IsRestartRequired());
+		return false;
+	}
+	GameplayDigest = CalculateGameplayDigest();
+	if (Phase != EPhase::Preparing || GameplayDigest.IsEmpty() ||
+	    (!Policy.ExpectedGameplayDigest.IsEmpty() && Policy.ExpectedGameplayDigest != GameplayDigest))
+	{
+		OutError = TEXT("The prepared World does not match the expected gameplay plan.");
+		Fail(EError::SignatureMismatch, OutError, bWorldEffectStarted);
+		return false;
+	}
+	Phase = EPhase::Ready;
+	for (const auto& Mod : Mods)
+	{
+		if (Mod.Native && !Mod.Native->NotifyWorldReady(OutError))
+		{
+			Fail(EError::CallbackFailed, OutError, bWorldEffectStarted);
+			return false;
+		}
+		if (Phase != EPhase::Ready)
+		{
+			OutError = TEXT("World closed during native ready notification.");
+			return false;
+		}
+	}
+	UE_LOG(LogModExtensionHost, Display,
+	       TEXT("World extension plan is ready: %d mods, %d channels, %d content IDs, %d patches, %d services."),
+	       Mods.Num(), Channels.Num(), Contents.Num(), Applied.Num(), Services.Num());
+	return true;
+}
+
+bool FModExtensionWorld::BuildPlan(FString& Error)
 {
 	UWorld* Current = World.Get();
 	auto* Game = Current ? Current->GetGameInstance() : nullptr;
@@ -235,7 +273,7 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		}
 		return false;
 	}
-	if (Phase != EState::Preparing || !IsValid(Current) || Current->bIsTearingDown)
+	if (Phase != EPhase::Preparing || !IsValid(Current) || Current->bIsTearingDown)
 	{
 		Error = TEXT("The World closed during GameInstance Mod startup.");
 		return false;
@@ -258,6 +296,75 @@ bool FModExtensionWorld::Prepare(FString& Error)
 	{
 		return false;
 	}
+	if (!CheckPackageContracts(Error))
+	{
+		return false;
+	}
+	auto ValidatePreparation = MoveTemp(Policy.ValidatePreparation);
+	if ((ValidatePreparation && !ValidatePreparation(Error)) || Phase != EPhase::Preparing || !ResolveContent(Error) ||
+	    !PreparePatches(Error))
+	{
+		return false;
+	}
+	if (Phase != EPhase::Preparing)
+	{
+		Error = TEXT("World closed while extension resources were preparing.");
+		return false;
+	}
+	if (auto StageSavedState = MoveTemp(Policy.StageSavedState))
+	{
+		TGuardValue<bool> StagingSave(bStagingSavedState, true);
+		if (!StageSavedState(Error) || Phase != EPhase::Preparing)
+		{
+			return false;
+		}
+	}
+	if (!InstantiateExtensions(*Current, *Game, Error) || !RegisterInstances(*Current, Error))
+	{
+		return false;
+	}
+	if (!ValidateServices(Error, EServiceCheck::BeforePatches))
+	{
+		return false;
+	}
+	if (!RefreshSnapshots(Error))
+	{
+		return false;
+	}
+	if (!Policy.ExpectedGameplayDigest.IsEmpty() &&
+	    Patches.ContainsByPredicate([](const FPatch& Patch)
+	                                { return Patch.Definition.Operation != EWorldPatchOperation::RegisterData; }))
+	{
+		const FString PlannedDigest = CalculateGameplayDigest();
+		if (Phase != EPhase::Preparing || PlannedDigest != Policy.ExpectedGameplayDigest)
+		{
+			Error = TEXT("The planned World does not match the expected gameplay digest.");
+			Fail(EError::SignatureMismatch, Error);
+			return false;
+		}
+	}
+	if (!ApplyPatches(true, Error) || !ValidateServices(Error))
+	{
+		return false;
+	}
+	if (!BindInstances(*Current, Error))
+	{
+		return false;
+	}
+	if (!ValidateServices(Error) || (bSubscriptionsNeedPublishing && !RefreshSnapshots(Error)))
+	{
+		return false;
+	}
+	if (Phase != EPhase::Preparing)
+	{
+		Error = TEXT("World closed before the extension plan could be published.");
+		return false;
+	}
+	return true;
+}
+
+bool FModExtensionWorld::CheckPackageContracts(FString& Error) const
+{
 	for (const auto& Mod : Mods)
 	{
 		const auto& Package = Mod.Package;
@@ -280,25 +387,11 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			}
 		}
 	}
-	auto ValidatePreparation = MoveTemp(Policy.ValidatePreparation);
-	if ((ValidatePreparation && !ValidatePreparation(Error)) || Phase != EState::Preparing || !ResolveContent(Error) ||
-	    !PreparePatches(Error))
-	{
-		return false;
-	}
-	if (Phase != EState::Preparing)
-	{
-		Error = TEXT("World closed while extension resources were preparing.");
-		return false;
-	}
-	if (auto StageSavedState = MoveTemp(Policy.StageSavedState))
-	{
-		TGuardValue<bool> StagingSave(bStagingSavedState, true);
-		if (!StageSavedState(Error) || Phase != EState::Preparing)
-		{
-			return false;
-		}
-	}
+	return true;
+}
+
+bool FModExtensionWorld::InstantiateExtensions(UWorld& Current, UGameInstance& Game, FString& Error)
+{
 	for (int32 Index = 0; Index < Mods.Num(); ++Index)
 	{
 		FMod& Mod = Mods[Index];
@@ -312,9 +405,9 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			UObject* Instance = Object.Lifecycle.Get();
 			if (!Instance)
 			{
-				Instance = NewObject<UModBehavior>(Current, Object.Class.Get());
+				Instance = NewObject<UModBehavior>(&Current, Object.Class.Get());
 			}
-			if (!IsValid(Instance) || Phase != EState::Preparing)
+			if (!IsValid(Instance) || Phase != EPhase::Preparing)
 			{
 				Error = Mod.Package->ModId + TEXT(": Mod object could not be prepared.");
 				return false;
@@ -324,8 +417,8 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		}
 		if (Persistent.Native)
 		{
-			auto* Instance = NewObject<UModNativeExtensionInstance>(Game);
-			UModInstance::SetExtensionWorld(*Instance, *Current, Mod.Package->ModId);
+			auto* Instance = NewObject<UModNativeExtensionInstance>(&Game);
+			UModInstance::SetExtensionWorld(*Instance, Current, Mod.Package->ModId);
 			Instances.Add(FObjectKey(Instance), Index);
 			Mod.NativeOwner.Reset(Instance);
 			Mod.Native = MakeShared<FNativeExtension>();
@@ -335,6 +428,11 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			}
 		}
 	}
+	return true;
+}
+
+bool FModExtensionWorld::RegisterInstances(UWorld& Current, FString& Error)
+{
 	for (FMod& Mod : Mods)
 	{
 		for (const auto& Instance : Mod.Instances)
@@ -342,49 +440,30 @@ bool FModExtensionWorld::Prepare(FString& Error)
 			++Mod.RegisteredInstances;
 			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
 			{
-				const Mod::FScopedModWorld Scope(Lifecycle, Current);
+				const Mod::FScopedModWorld Scope(Lifecycle, &Current);
 				Lifecycle->RegisterExtensions();
 			}
 			else
 			{
 				CastChecked<UModBehavior>(Instance.Get())->RegisterBehavior();
 			}
-			if (!RegistrationError.IsEmpty())
+			if (!PreparationRegistrationError.IsEmpty())
 			{
-				Error = RegistrationError;
+				Error = PreparationRegistrationError;
 				return false;
 			}
-			if (Phase != EState::Preparing)
+			if (Phase != EPhase::Preparing)
 			{
 				Error = TEXT("World closed during extension registration.");
 				return false;
 			}
 		}
 	}
-	if (!ValidateServices(Error, false))
-	{
-		return false;
-	}
-	if (!RefreshSnapshots(Error))
-	{
-		return false;
-	}
-	if (!Policy.ExpectedGameplayDigest.IsEmpty() &&
-	    Patches.ContainsByPredicate([](const FPatch& Patch)
-	                                { return Patch.Definition.Operation != EWorldPatchOperation::RegisterData; }))
-	{
-		const FString PlannedDigest = CalculateGameplayDigest();
-		if (Phase != EState::Preparing || PlannedDigest != Policy.ExpectedGameplayDigest)
-		{
-			Error = TEXT("The planned World does not match the expected gameplay digest.");
-			Fail(EError::SignatureMismatch, Error);
-			return false;
-		}
-	}
-	if (!ApplyPatches(true, Error) || !ValidateServices(Error))
-	{
-		return false;
-	}
+	return true;
+}
+
+bool FModExtensionWorld::BindInstances(UWorld& Current, FString& Error)
+{
 	bBindingServices = true;
 	for (const FMod& Mod : Mods)
 	{
@@ -392,10 +471,10 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		{
 			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
 			{
-				const Mod::FScopedModWorld Scope(Lifecycle, Current);
+				const Mod::FScopedModWorld Scope(Lifecycle, &Current);
 				Lifecycle->BindExtensions();
 			}
-			if (Phase != EState::Preparing)
+			if (Phase != EPhase::Preparing)
 			{
 				Error = TEXT("World closed during extension binding.");
 				return false;
@@ -403,67 +482,12 @@ bool FModExtensionWorld::Prepare(FString& Error)
 		}
 	}
 	bBindingServices = false;
-	if (!RegistrationError.IsEmpty())
+	if (!PreparationRegistrationError.IsEmpty())
 	{
-		Error = RegistrationError;
-		return false;
-	}
-	if (!ValidateServices(Error) || (bDirty && !RefreshSnapshots(Error)))
-	{
-		return false;
-	}
-	if (Phase != EState::Preparing)
-	{
-		Error = TEXT("World closed before the extension plan could be published.");
+		Error = PreparationRegistrationError;
 		return false;
 	}
 	return true;
-}
-
-bool FModExtensionWorld::ValidateServices(FString& Error, bool bAfterPatches) const
-{
-	for (const FMod& Mod : Mods)
-	{
-		for (const auto& Need : Mod.Package->Extensions.Services)
-		{
-			if (Need.bRequired &&
-			    ((bAfterPatches && World.IsValid() && World->GetNetMode() != NM_Client) || !IsPatchService(Need)) &&
-			    !IsServiceAvailable(Need, Mod.Package->ModId))
-			{
-				Error =
-				    Mod.Package->ModId + TEXT(": incompatible, unauthorized or missing service ") + Need.Id.ToString();
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
-bool FModExtensionWorld::IsServiceAvailable(const FServiceDependency& Need, const FString& Consumer) const
-{
-	const FServiceEntry* Entry = Services.Find(Need.Id);
-	if (!Entry || (Entry->PatchIndex == INDEX_NONE && !Entry->Owner.IsValid()) || !IsValid(Entry->Target.Get()) ||
-	    Entry->ModId != Need.Provider || Entry->Definition.TypeId != Need.TypeId ||
-	    Entry->Definition.Signature != Need.Signature || !Need.Versions.Contains(Entry->Definition.Version) ||
-	    !HasGrant(Consumer, Entry->Definition.Permission))
-	{
-		return false;
-	}
-	const auto* Actor = Cast<AActor>(Entry->Target.Get());
-	return !Actor || !Actor->IsActorBeingDestroyed();
-}
-
-bool FModExtensionWorld::IsPatchService(const FServiceDependency& Need) const
-{
-	for (const auto& Mod : Mods)
-	{
-		if (Mod.Package->ModId == Need.Provider)
-		{
-			return Mod.Package->Extensions.Provides.ContainsByPredicate(
-			    [&Need](const auto& Offer) { return Offer.Id == Need.Id && !Offer.Patch.IsNone(); });
-		}
-	}
-	return false;
 }
 
 FString FModExtensionWorld::CalculateGameplayDigest() const
@@ -471,7 +495,7 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	FString Canonical;
 	const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Canonical);
 	Writer->WriteObjectStart();
-	Writer->WriteValue(TEXT("policyVersion"), 2);
+	Writer->WriteValue(TEXT("policyVersion"), 0);
 	if (const auto* Current = World.Get())
 	{
 		Writer->WriteValue(TEXT("world"), UWorld::RemovePIEPrefix(Current->GetOutermost()->GetName()));
@@ -543,19 +567,24 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	}
 	Writer->WriteArrayEnd();
 
-	TMap<FName, TPair<FString, FService>> ChosenServices;
+	/// Service identity included in the World compatibility digest.
+	struct FGameplayService
+	{
+		FString ProviderModId;
+		FService Contract;
+	};
+	TMap<FName, FGameplayService> ChosenServices;
 	for (const FMod& Mod : Mods)
 	{
 		for (const FServiceOffer& Offer : Mod.Package->Extensions.Provides)
 		{
-			ChosenServices.Emplace(
-			    Offer.Id, TPair<FString, FService>(Mod.Package->ModId, FService{Offer.Id, Offer.TypeId, Offer.Version,
-			                                                                    Offer.Signature, Offer.Permission}));
+			const FService Contract{Offer.Id, Offer.TypeId, Offer.Version, Offer.Signature, Offer.Permission};
+			ChosenServices.Emplace(Offer.Id, FGameplayService{Mod.Package->ModId, Contract});
 		}
 	}
-	for (const auto& [Id, Entry] : Services)
+	for (const auto& [Id, Provider] : Services)
 	{
-		ChosenServices.FindOrAdd(Id, TPair<FString, FService>(Entry.ModId, Entry.Definition));
+		ChosenServices.FindOrAdd(Id, FGameplayService{Provider.ModId, Provider.Definition});
 	}
 	TArray<FName> ServiceIds;
 	ChosenServices.GetKeys(ServiceIds);
@@ -563,14 +592,15 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	Writer->WriteArrayStart(TEXT("services"));
 	for (const FName Id : ServiceIds)
 	{
-		const auto& Entry = ChosenServices.FindChecked(Id);
+		const auto& Service = ChosenServices.FindChecked(Id);
+		const auto& Contract = Service.Contract;
 		Writer->WriteObjectStart();
 		Writer->WriteValue(TEXT("id"), Id.ToString().ToLower());
-		Writer->WriteValue(TEXT("mod"), Entry.Key);
-		Writer->WriteValue(TEXT("version"), Entry.Value.Version);
-		Writer->WriteValue(TEXT("signature"), Entry.Value.Signature);
+		Writer->WriteValue(TEXT("mod"), Service.ProviderModId);
+		Writer->WriteValue(TEXT("version"), Contract.Version);
+		Writer->WriteValue(TEXT("signature"), Contract.Signature);
 		Writer->WriteValue(TEXT("permission"),
-		                   Entry.Value.Permission.IsNone() ? FString() : Entry.Value.Permission.ToString().ToLower());
+		                   Contract.Permission.IsNone() ? FString() : Contract.Permission.ToString().ToLower());
 		Writer->WriteObjectEnd();
 	}
 	Writer->WriteArrayEnd();
@@ -595,70 +625,13 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	return Writer->Close() ? HashPackagePlan(Canonical) : FString();
 }
 
-void FModExtensionWorld::DispatchQueuedEvents()
-{
-	constexpr int32 PerTickBudget = 64;
-	const int32 Count = FMath::Min(PerTickBudget, QueuedEvents.Num());
-	if (Count == 0 || Phase != EState::Ready || Depth != 0)
-	{
-		return;
-	}
-	TArray<TUniqueFunction<void()>, TInlineAllocator<PerTickBudget>> Batch;
-	for (int32 Index = 0; Index < Count; ++Index)
-	{
-		Batch.Add(MoveTemp(QueuedEvents[Index]));
-	}
-	QueuedEvents.RemoveAt(0, Count, EAllowShrinking::No);
-	for (auto& Dispatch : Batch)
-	{
-		if (Phase != EState::Ready)
-		{
-			break;
-		}
-		++Depth;
-		Dispatch();
-		FinishDispatch();
-	}
-}
-
-void FModExtensionWorld::FinishDispatch()
-{
-	check(Depth > 0);
-	// INVARIANT: The outermost frame owns publication and teardown.
-	// Active callbacks keep their channel snapshots until it returns.
-	if (--Depth != 0)
-	{
-		return;
-	}
-	if (Phase == EState::Draining)
-	{
-		Drain();
-		return;
-	}
-	++Depth;
-	FlushRemovedAnchors();
-	--Depth;
-	if (Phase == EState::Draining)
-	{
-		Drain();
-	}
-	else if (Phase == EState::Ready)
-	{
-		FString Error;
-		if (bDirty && !RefreshSnapshots(Error))
-		{
-			UE_LOG(LogModExtensionWorld, Error, TEXT("%s"), *Error);
-		}
-	}
-}
-
 void FModExtensionWorld::Fail(EError Error, FString Detail, bool bRestartRequired)
 {
 	if (Failure.Error == EError::None || (bRestartRequired && !Failure.bRestartRequired))
 	{
 		Failure = {Error, MoveTemp(Detail), bRestartRequired};
 	}
-	Phase = EState::Draining;
+	Phase = EPhase::Draining;
 	if (bRestartRequired)
 	{
 		IModLoaderModule::Get().RequireRestart(Failure.Detail);
@@ -666,14 +639,85 @@ void FModExtensionWorld::Fail(EError Error, FString Detail, bool bRestartRequire
 	Drain();
 }
 
+void FModExtensionWorld::Stop()
+{
+	if (Phase != EPhase::Closed)
+	{
+		Phase = EPhase::Draining;
+		Drain();
+	}
+}
+
+void FModExtensionWorld::ReleaseOwnerBinding(UObject* Instance)
+{
+	if (HasCurrentAPIRegistry() && Instance)
+	{
+		if (auto* Caller = Callers.Find(FObjectKey(Instance)))
+		{
+			APIRegistry->RevokeCaller(*Caller);
+		}
+	}
+	if (Instance)
+	{
+		Instances.Remove(FObjectKey(Instance));
+	}
+}
+
+void FModExtensionWorld::CloseMod(const FMod& Mod)
+{
+	if (Mod.Native)
+	{
+		Mod.Native->Close();
+		if (Mod.NativeOwner)
+		{
+			Mod.NativeOwner->ReleaseExtensions(false);
+			ReleaseOwnerBinding(Mod.NativeOwner.Get());
+		}
+	}
+	for (int32 Entry = Mod.Instances.Num() - 1; Entry >= 0; --Entry)
+	{
+		const auto& Instance = Mod.Instances[Entry];
+		if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
+		{
+			if (UWorld* Current = World.Get())
+			{
+				const Mod::FScopedModWorld Scope(Lifecycle, Current);
+				if (Entry < Mod.RegisteredInstances)
+				{
+					TGuardValue<TOptional<FObjectKey>> Owner(CleanupOwner,
+					                                         TOptional<FObjectKey>(FObjectKey(Lifecycle)));
+					Lifecycle->ExecuteOnModWorldClosing();
+				}
+				if (auto* Host = APIHostOwner.Get())
+				{
+					Host->RevokeModCallers(*Lifecycle, Current);
+				}
+				Lifecycle->ClearExtensionWorldActions(*Current);
+			}
+		}
+		else if (auto* Behavior = Cast<UModBehavior>(Instance.Get()))
+		{
+			Behavior->ReleaseBehavior();
+		}
+		ReleaseOwnerBinding(Instance.Get());
+	}
+	for (auto Entry = Services.CreateIterator(); Entry; ++Entry)
+	{
+		if (Entry.Value().PatchIndex == INDEX_NONE && Entry.Value().ModId == Mod.Package->ModId)
+		{
+			Entry.RemoveCurrent();
+		}
+	}
+}
+
 void FModExtensionWorld::Drain()
 {
-	if (Phase == EState::Closed || Depth || bStopping)
+	if (Phase == EPhase::Closed || DispatchDepth || bReleasingWorldResources)
 	{
 		return;
 	}
-	TGuardValue<bool> Guard(bStopping, true);
-	Phase = EState::Draining;
+	TGuardValue<bool> Guard(bReleasingWorldResources, true);
+	Phase = EPhase::Draining;
 	bBindingServices = false;
 	QueuedEvents.Reset();
 	Channels.Reset();
@@ -681,67 +725,7 @@ void FModExtensionWorld::Drain()
 	BlueprintCalls.Reset();
 	for (int32 Index = Mods.Num() - 1; Index >= 0; --Index)
 	{
-		const FMod& Mod = Mods[Index];
-		if (Mod.Native)
-		{
-			Mod.Native->Close();
-			if (Mod.NativeOwner)
-			{
-				Mod.NativeOwner->ReleaseExtensions(false);
-				if (APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry)
-				{
-					if (auto* Caller = Callers.Find(FObjectKey(Mod.NativeOwner.Get())))
-					{
-						APIRegistry->RevokeCaller(*Caller);
-					}
-				}
-				Instances.Remove(FObjectKey(Mod.NativeOwner.Get()));
-			}
-		}
-		for (int32 Entry = Mod.Instances.Num() - 1; Entry >= 0; --Entry)
-		{
-			const auto& Instance = Mod.Instances[Entry];
-			if (auto* Lifecycle = Cast<UModInstance>(Instance.Get()))
-			{
-				if (UWorld* Current = World.Get())
-				{
-					const Mod::FScopedModWorld Scope(Lifecycle, Current);
-					if (Entry < Mod.RegisteredInstances)
-					{
-						TGuardValue<TOptional<FObjectKey>> Owner(CleanupOwner,
-						                                         TOptional<FObjectKey>(FObjectKey(Lifecycle)));
-						Lifecycle->ExecuteOnModWorldClosing();
-					}
-					if (auto* Host = APIHostOwner.Get())
-					{
-						Host->RevokeModCallers(*Lifecycle, Current);
-					}
-					Lifecycle->ClearExtensionWorldActions(*Current);
-				}
-			}
-			else if (auto* Behavior = Cast<UModBehavior>(Instance.Get()))
-			{
-				Behavior->ReleaseBehavior();
-			}
-			if (APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry && Instance)
-			{
-				if (auto* Caller = Callers.Find(FObjectKey(Instance.Get())))
-				{
-					APIRegistry->RevokeCaller(*Caller);
-				}
-			}
-			if (Instance)
-			{
-				Instances.Remove(FObjectKey(Instance.Get()));
-			}
-		}
-		for (auto Entry = Services.CreateIterator(); Entry; ++Entry)
-		{
-			if (Entry.Value().PatchIndex == INDEX_NONE && Entry.Value().ModId == Mod.Package->ModId)
-			{
-				Entry.RemoveCurrent();
-			}
-		}
+		CloseMod(Mods[Index]);
 	}
 	for (const auto& Entry : NativeCallers)
 	{
@@ -751,7 +735,7 @@ void FModExtensionWorld::Drain()
 	for (const auto& Entry : BehaviorPlayerCallers)
 	{
 		Mod::API::FNativeAccess::Close(Entry.Value.Context.Context);
-		if (APIHostOwner.IsValid() && APIHostOwner->GetRegistry() == APIRegistry)
+		if (HasCurrentAPIRegistry())
 		{
 			APIRegistry->RevokeCaller(Entry.Value.Caller);
 		}
@@ -770,7 +754,7 @@ void FModExtensionWorld::Drain()
 	Session.Reset();
 	Anchors.Reset();
 	RemovedAnchors.Reset();
-	Phase = EState::Closed;
+	Phase = EPhase::Closed;
 	if (Failure.Error != EError::None)
 	{
 		UE_LOG(LogModExtensionWorld, Error, TEXT("%s"), *Failure.Detail);

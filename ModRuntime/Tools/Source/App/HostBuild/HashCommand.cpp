@@ -3,7 +3,6 @@
 
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
-#include "HostBuild/ArchiveBuild/HostContext.h"
 
 #include <filesystem>
 #include <iostream>
@@ -15,9 +14,8 @@ namespace fs = std::filesystem;
 int HashCommand::HashInput(const CommandArguments& Command)
 {
 	const auto& Options = Command.Options;
-	const auto& Name = Command.Name;
 	const fs::path Input = Path::PathFromUtf8(Options.at("--file"));
-	std::cout << (Name == "hash-file" ? Hash::HashFile(Input) : HostContext::HashHostContext(Input)) << '\n';
+	std::cout << Hash::HashFile(Input) << '\n';
 	return std::cout ? 0 : 1;
 }
 } // namespace Mod::BuildTool

@@ -7,7 +7,7 @@
 
 #include "Analysis/Declarations/Ast/ClangLibrary.h"
 #include "Analysis/Declarations/Ast/FullView.h"
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/GenerationModel.h"
 
 #include <clang-c/Index.h>
@@ -28,7 +28,7 @@ public:
 	 * @param Exported Exported supplied for the current operation.
 	 * @param FullViews Full views supplied for the current operation.
 	 */
-	static void SelectFullViews(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, const API& Exported,
+	static void SelectFullViews(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, const APIExport& Exported,
 	                            std::map<std::string, FullView>& FullViews);
 
 private:

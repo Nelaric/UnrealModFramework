@@ -31,7 +31,6 @@ add_library(ModToolContracts STATIC
 target_include_directories(ModToolContracts SYSTEM PUBLIC ThirdParty/nlohmann/include)
 target_link_libraries(ModToolContracts PUBLIC ModToolSupport)
 
-set(modtool_groups ModBuildTool ModSourceTool ModHeaderTool ModSDKTool)
 include(cmake/HostBuild.cmake)
 include(cmake/HookAnalysis.cmake)
 include(cmake/DeclarationAnalysis.cmake)
@@ -40,7 +39,6 @@ include(cmake/SDK.cmake)
 add_executable(ModTool
     Source/App/Application.cpp
     Source/App/Application.h
-    Source/App/Command.h
     Source/Workflows/DevelopmentSDK.cpp
     Source/Workflows/DevelopmentSDK.h
     Source/Workflows/EditorSDKTask.cpp
@@ -79,29 +77,3 @@ add_custom_command(TARGET ModTool POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/taskflow/LICENSE"
         "$<TARGET_FILE_DIR:ModTool>/Licenses/Taskflow.LICENSE"
     VERBATIM)
-
-# The early UBT callbacks and scripts may still select a tool by its old filename.
-# Each name is the same linked program and dispatches directly from argv[0].
-foreach(tool IN LISTS modtool_groups)
-    if(UMF_RELEASE_TOOL_OUTPUT_ROOT)
-        set(compatibility_dir "$<IF:$<CONFIG:Release>,${UMF_RELEASE_TOOL_OUTPUT_ROOT}/${tool},$<TARGET_FILE_DIR:ModTool>>")
-    else()
-        set(compatibility_dir "$<TARGET_FILE_DIR:ModTool>")
-    endif()
-    add_custom_target(${tool} ALL
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${compatibility_dir}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:ModTool>"
-            "${compatibility_dir}/${tool}${CMAKE_EXECUTABLE_SUFFIX}"
-        DEPENDS ModTool
-        VERBATIM)
-    if(tool STREQUAL "ModSDKTool" AND UMF_RELEASE_TOOL_OUTPUT_ROOT)
-        add_custom_command(TARGET ${tool} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_FILE_DIR:ModTool>/Licenses"
-                "${UMF_RELEASE_TOOL_OUTPUT_ROOT}/${tool}/Licenses"
-            VERBATIM)
-    endif()
-endforeach()
-
-# NMake treats target names that differ only in case as the same target.
-add_custom_target(ModRuntimeUhtTools)
-add_dependencies(ModRuntimeUhtTools ModBuildTool ModHeaderTool ModSourceTool)

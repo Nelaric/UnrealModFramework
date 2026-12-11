@@ -9,11 +9,8 @@
 #include "Host/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Target/Binary/BinaryInspector.h"
-#include "HostBuild/ArchiveBuild/BuildInputs.h"
+#include "Common/Files/WatchedFiles.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
-#include "HostBuild/ArchiveBuild/HostPlan.h"
-#include "HostBuild/ArchiveBuild/LinkReceiptVerifier.h"
-#include "HostBuild/ArchiveBuild/Request.h"
 #include "HostBuild/Unreal/UETargetReceipt.h"
 
 #include <algorithm>
@@ -33,6 +30,40 @@ using Json = nlohmann::json;
 
 namespace
 {
+fs::path ChangedWatchedDirectory(const Json& Directories)
+{
+	for (const Json& Watch : Directories)
+	{
+		const auto Kind = ContextDocument::Text(Watch, "kind");
+		const fs::path Root = Path::PathFromUtf8(ContextDocument::Text(Watch, "root"));
+		if (!Root.is_absolute())
+		{
+			throw std::runtime_error("Watched directory roots must be absolute.");
+		}
+		if (Kind != "Source" && Kind != "Config")
+		{
+			throw std::runtime_error("Unsupported watched directory kind: " + Kind);
+		}
+		const bool bSource = Kind == "Source";
+		if (bSource && !fs::is_directory(Root))
+		{
+			return Root;
+		}
+		const auto FilesNow =
+		    bSource ? Tools::WatchedFiles::CollectSourceFiles({Root}) : Tools::WatchedFiles::CollectConfigFiles(Root);
+		std::set<std::string> Current;
+		for (const auto& Path : FilesNow)
+		{
+			Current.insert(Path::PathToUtf8(Path));
+		}
+		if (Watch.at("files") != Json(Current))
+		{
+			return Root;
+		}
+	}
+	return {};
+}
+
 Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& Project, const fs::path& Engine,
                         const fs::path& Receipt, const std::string& ReceiptHash, const fs::path& Output)
 {
@@ -150,7 +181,7 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 		Binaries.push_back(std::move(Record));
 	}
 	Json Record = {{"format", "UMF.UbtHostLinkReceipt"},
-	               {"schemaVersion", 1},
+	               {"schemaVersion", 0},
 	               {"generationId", Generation},
 	               {"ueTargetReceipt", {{"path", Path::PathToUtf8(Receipt)}, {"contentHash", ReceiptHash}}},
 	               {"binaries", Binaries}};
@@ -176,21 +207,26 @@ void UEBuildAdapter::RefreshUEWatches(const fs::path& ContextSetPath)
 	{
 		return;
 	}
+	if (Pipeline.value("format", "") != "UMF.ModHostContextSet" || !Pipeline.contains("schemaVersion") ||
+	    !Pipeline.at("schemaVersion").is_number_integer() || Pipeline.at("schemaVersion") != 0)
+	{
+		return;
+	}
 	const fs::path Manifest =
-	    Pipeline.contains("generatedManifest")
-	        ? Path::ResolvePath(ContextSet.parent_path(), ContextDocument::Text(Pipeline, "generatedManifest"))
-	        : ContextSet;
+	    Path::ResolvePath(ContextSet.parent_path(), ContextDocument::Text(Pipeline, "generatedManifest"));
 	if (!fs::is_regular_file(Manifest))
 	{
 		return;
 	}
-	const Json Batch = Manifest == ContextSet ? Pipeline : Json::parse(File::ReadFile(Manifest), nullptr, false);
-	if (!Batch.is_object() || Batch.value("status", "") != "Complete" || !Batch.contains("watchedDirectories") ||
-	    !Batch.contains("inputFiles"))
+	const Json Batch = Json::parse(File::ReadFile(Manifest), nullptr, false);
+	if (!Batch.is_object() || Batch.value("format", "") != Tools::ArtifactProtocol::GeneratedArtifacts.Name ||
+	    !Batch.contains("schemaVersion") || !Batch.at("schemaVersion").is_number_integer() ||
+	    Batch.at("schemaVersion") != Tools::ArtifactProtocol::GeneratedArtifacts.Version ||
+	    Batch.value("status", "") != "Complete" || !Batch.contains("watchedDirectories") || !Batch.contains("inputFiles"))
 	{
 		return;
 	}
-	fs::path Changed = BuildInputs::ChangedWatchedDirectory(Batch.at("watchedDirectories"));
+	fs::path Changed = ChangedWatchedDirectory(Batch.at("watchedDirectories"));
 	if (Changed.empty())
 	{
 		// Edits in registered modules can add generated UHT compile actions to the owning binary.
@@ -223,7 +259,7 @@ void UEBuildAdapter::RefreshUEWatches(const fs::path& ContextSetPath)
 	if (!Changed.empty())
 	{
 		File::WriteFileAtomically(ContextSet.parent_path() / ".mht-watch.stamp", TemporaryName::UniqueSuffix() + '\n');
-		std::cerr << "ModBuildTool: MHT watch changed: " << Path::PathToUtf8(Changed) << '\n';
+		std::cerr << "ModTool build: generation watch changed: " << Path::PathToUtf8(Changed) << '\n';
 	}
 }
 
@@ -244,104 +280,15 @@ Json UEBuildAdapter::FinalizeUETarget(const fs::path& ContextSetPath, const fs::
 	}
 	const BuildLock Generation(Manifest.parent_path() / ".mht.lock", "");
 	const auto Batch = ContextDocument::ReadJson(Manifest);
-	if (Batch.value("purpose", "Host") != "Host")
+	ContextDocument::RequireFormat(Batch, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
+	                               Tools::ArtifactProtocol::GeneratedArtifacts.Version);
+	if (Batch.at("purpose") != "Host")
 	{
 		throw std::runtime_error("SDK-only generation cannot verify a linked host target.");
 	}
-	if (Batch.at("format") == Tools::ArtifactProtocol::GeneratedArtifacts.Name &&
-	    (Batch.at("schemaVersion") == 4 ||
-	     Batch.at("schemaVersion") == Tools::ArtifactProtocol::GeneratedArtifacts.Version))
-	{
-		const auto Engine =
-		    Pipeline.contains("engineDirectory")
-		        ? Path::ResolvePath(ContextSet.parent_path(), ContextDocument::Text(Pipeline, "engineDirectory"))
-		        : fs::path{};
-		return FinalizeDirectHost(Batch, Target, Project, Engine, UBTReceipt, Hash::HashBytes(UBTBytes),
-		                          ContextSet.parent_path() / "host-link.json");
-	}
-	const auto& ContextHashes = Batch.at("hostBuildContexts");
-	const auto& Contexts = Pipeline.at("contexts");
-	if (!Contexts.is_object() || !ContextHashes.is_object() || Contexts.size() != ContextHashes.size())
-	{
-		throw std::runtime_error("UE finalization requires every generated producer context.");
-	}
-	Json Results = Json::array();
-	if (Contexts.empty())
-	{
-		const auto& Units = Batch.at("compilationUnits");
-		const auto Client = Path::PathToUtf8(Project.stem()) + "ModClient";
-		if (Batch.at("format") != "UMF.UbtHostArtifacts" || Batch.at("status") != "Complete" ||
-		    Batch.at("target") != Target.at("TargetName") || Batch.at("platform") != Target.at("Platform") ||
-		    Batch.at("configuration") != Target.at("Configuration") ||
-		    Batch.at("architecture") != Target.at("Architecture") || !Units.is_array() ||
-		    !std::all_of(Units.begin(), Units.end(),
-		                 [&](const Json& Unit) { return ContextDocument::Text(Unit, "ownerModule") == Client; }))
-		{
-			throw std::runtime_error(
-			    "Empty UE host contexts require a complete matching generation without host units.");
-		}
-		return Results;
-	}
-	const auto UBTHash = Hash::HashBytes(UBTBytes);
-	for (const auto& [Owner, Entry] : Contexts.items())
-	{
-		const fs::path Context = Path::ResolvePath(ContextSet.parent_path(), Entry.get<std::string>());
-		const auto Recipe = ContextDocument::ReadJson(Context);
-		if (ContextDocument::Text(Recipe, "ownerModule") != Owner ||
-		    Hash::HashBytes(Recipe.dump()) != ContextDocument::Text(ContextHashes, Owner))
-		{
-			throw std::runtime_error("UE finalization context does not match the generation: " + Owner);
-		}
-		const char* ClientABIKey = Recipe.contains("clientABI") ? "clientABI"
-		                                                        : "clientA"
-		                                                          "bi";
-		if (Recipe.value(ClientABIKey, "") == "ContextHandlesV1" && !Recipe.contains("owningBinary"))
-		{
-			continue;
-		}
-		const Request Request = BuildInputs::ReadRequest(Context, Manifest);
-		const BuildLock Library(Request.Library);
-		const Json Plan = HostPlan::CurrentHostPlan(Request);
-		if (!Request.bPeLinkWitness)
-		{
-			throw std::runtime_error("UE finalization requires PeExportV1 link verification.");
-		}
-		UETargetReceipt::RequireUEBinary(Request, Target, Project.parent_path());
-		const auto HostBytes = File::ReadFile(Request.Receipt);
-		const auto Host = Json::parse(HostBytes);
-		const fs::path LinkPath = fs::path(Request.Library).concat(".link.json");
-		const fs::path LinkedPath = fs::path(Request.Library).concat(".linked.json");
-		Json Binary = Request.OwningBinary;
-		Binary["ownerModules"] = {Owner};
-		Binary["contentHash"] = Hash::HashFile(Request.BinaryPath);
-		const Json Record = {{"format", Tools::ArtifactProtocol::HostLinkReceipt.Name},
-		                     {"schemaVersion", Tools::ArtifactProtocol::HostLinkReceipt.Version},
-		                     {"status", "Succeeded"},
-		                     {"target", Request.Context.at("target")},
-		                     {"binary", Binary},
-		                     {"ueTargetReceipt", {{"path", Path::PathToUtf8(UBTReceipt)}, {"contentHash", UBTHash}}},
-		                     {"linkWitness", ContextDocument::Text(Host, "linkWitness")},
-		                     {"hostLibraries", Json::array({{{"ownerModule", Owner},
-		                                                     {"path", Path::PathToUtf8(Request.Library)},
-		                                                     {"contentHash", Host.at("libraryHash")},
-		                                                     {"hostReceiptHash", Hash::HashBytes(HostBytes)},
-		                                                     {"contextHash", Request.ContextHash},
-		                                                     {"generationId", Request.GenerationId},
-		                                                     {"registrationAnchor", Request.Anchor},
-		                                                     {"anchorRetained", true}}})}};
-		const std::string LinkBytes = Record.dump(2) + '\n';
-		const Json Linked =
-		    LinkReceiptVerifier::VerifyLink(Request, Plan, LinkPath, Record, Hash::HashBytes(LinkBytes));
-		File::WriteFileAtomically(LinkPath, LinkBytes);
-		File::WriteFileAtomically(LinkedPath, Linked.dump(2) + '\n');
-		Results.push_back({{"ownerModule", Owner},
-		                   {"binary", Request.OwningBinary},
-		                   {"linkedArtifacts", Path::PathToUtf8(LinkedPath)}});
-	}
-	if (Results.empty())
-	{
-		throw std::runtime_error("UE finalization found no owning modules.");
-	}
-	return Results;
+	const auto Engine =
+	    Path::ResolvePath(ContextSet.parent_path(), ContextDocument::Text(Pipeline, "engineDirectory"));
+	return FinalizeDirectHost(Batch, Target, Project, Engine, UBTReceipt, Hash::HashBytes(UBTBytes),
+	                          ContextSet.parent_path() / "host-link.json");
 }
 } // namespace Mod::BuildTool

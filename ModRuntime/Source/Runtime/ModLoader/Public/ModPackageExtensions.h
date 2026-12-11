@@ -167,8 +167,6 @@ struct FPackageExtensions
 	TArray<FContentCandidate> Content;
 	/// Effects to apply at authorized World anchors.
 	TArray<FWorldPatch> Patches;
-	/// Manifest extensions schema version, zero for a legacy package.
-	int32 SchemaVersion = 0;
 	/// Whether the package has an explicit extensions section.
 	bool bDeclared = false;
 };

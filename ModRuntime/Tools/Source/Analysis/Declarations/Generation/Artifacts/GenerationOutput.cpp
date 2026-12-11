@@ -59,23 +59,7 @@ void GenerationOutput::PublishGeneratedFiles(const fs::path& Directory, const st
 				Stale.push_back(Entry.path());
 			}
 		}
-	}
-	for (const auto& Entry : fs::directory_iterator(Root))
-	{
-		if (Entry.is_regular_file() && Entry.path().filename() != Path::PathFromUtf8(ManifestName) &&
-		    Path::PathToUtf8(Entry.path().filename()).ends_with(".generated-artifacts.json"))
-		{
-			const auto Previous = nlohmann::json::parse(TextFile::ReadTextFile(Entry.path()), nullptr, false);
-			if (Previous.is_object() &&
-			    (Previous.value("format", "") == Tools::ArtifactProtocol::GeneratedArtifacts.Name ||
-			     Previous.value("format", "") == "UMF.UbtHostArtifacts") &&
-			    Previous.value("outputLayout", "") == "Flat")
-			{
-				Stale.push_back(OutputPaths::CheckedPath(Root, Entry.path().filename()));
-			}
-		}
-	}
-	struct OutputFile
+	}	struct OutputFile
 	{
 		std::string_view Name;
 		const std::string& Contents;

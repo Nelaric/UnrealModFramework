@@ -73,28 +73,31 @@ void LocateFunctionRedirects(const TArray<FString>& ConfigFiles, TMap<FString, F
 		{
 			continue;
 		}
-		bool bCoreRedirects = false;
-		for (int32 Index = 0; Index < Lines.Num(); ++Index)
+		bool bInCoreRedirectsSection = false;
+		for (int32 LineIndex = 0; LineIndex < Lines.Num(); ++LineIndex)
 		{
-			const FString Line = Lines[Index].TrimStartAndEnd();
+			const FString Line = Lines[LineIndex].TrimStartAndEnd();
 			if (Line.StartsWith(TEXT("[")))
 			{
-				bCoreRedirects = Line.Equals(TEXT("[CoreRedirects]"), ESearchCase::IgnoreCase);
+				bInCoreRedirectsSection = Line.Equals(TEXT("[CoreRedirects]"), ESearchCase::IgnoreCase);
 			}
-			FString Key;
-			FString Value;
-			if (bCoreRedirects && Line.Split(TEXT("="), &Key, &Value))
+			FString Directive;
+			FString Redirect;
+			if (!bInCoreRedirectsSection || !Line.Split(TEXT("="), &Directive, &Redirect))
 			{
-				Key.TrimEndInline();
-				Key.RemoveFromStart(TEXT("+"));
-				Key.RemoveFromStart(TEXT("."));
-				if (Key.Equals(TEXT("FunctionRedirects"), ESearchCase::IgnoreCase))
-				{
-					if (FString* Location = Redirects.Find(Value.TrimStartAndEnd()))
-					{
-						*Location = FString::Printf(TEXT("%s(%d,1)"), *AbsolutePath(File), Index + 1);
-					}
-				}
+				continue;
+			}
+			Directive.TrimEndInline();
+			Directive.RemoveFromStart(TEXT("+"));
+			Directive.RemoveFromStart(TEXT("."));
+			if (!Directive.Equals(TEXT("FunctionRedirects"), ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+			const FString RedirectText = Redirect.TrimStartAndEnd();
+			if (FString* SourceLocation = Redirects.Find(RedirectText))
+			{
+				*SourceLocation = FString::Printf(TEXT("%s(%d,1)"), *AbsolutePath(File), LineIndex + 1);
 			}
 		}
 	}

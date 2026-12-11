@@ -5,8 +5,6 @@
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
 #include "Common/NativeHookLayout.h"
-#include "SDK/Manifest/ContractFields.h"
-#include "SDK/Manifest/ContractSchema.h"
 #include "SDK/Manifest/JsonDocument.h"
 #include "SDK/Manifest/PortableNames.h"
 
@@ -30,11 +28,11 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 {
 	const Json& Contract = Request.Contract;
 	JsonDocument::RequireFormat(Contract, Tools::ArtifactProtocol::SDKContract.Name,
-	                            {Tools::ArtifactProtocol::SDKContract.Version});
+	                            Tools::ArtifactProtocol::SDKContract.Version);
 	if (Contract.value("status", "") != "Complete" || Contract.value("unresolvedTypeCount", -1) != 0 ||
-	    Contract.value(ContractFields::AdapterABIKey(Contract), "") != "ContextHandlesV1")
+	    Contract.value("adapterABI", "") != "ContextHandlesV0")
 	{
-		std::string Error = "SDK requires a complete ContextHandlesV1 contract.";
+		std::string Error = "SDK requires a complete ContextHandlesV0 contract.";
 		if (const auto APIs = Contract.find("unsupportedAPIs"); APIs != Contract.end() && !APIs->empty())
 		{
 			Error += " These APIs have no compatible SDK projection: " + APIs->dump();
@@ -48,7 +46,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	for (const char* Key : {"contractHash", "projectionHash", "nativeABIHash"})
 	{
 		Mod::BuildTool::Hash::RequireDigest(
-		    JsonDocument::Text(Contract, ContractSchema::ContractIdentityKey(Contract, Key)), Key);
+		    JsonDocument::Text(Contract, Key), Key);
 	}
 	if (Contract.contains("connectionDescriptor"))
 	{
@@ -59,32 +57,31 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 			throw std::runtime_error("Connection descriptor conflicts with the published SDK contract path.");
 		}
 	}
-	int LifecycleVersion = 0;
-	if (Contract.contains("modLifecycle"))
+	const bool bHasLifecycle = Contract.contains("modLifecycle");
+	if (bHasLifecycle)
 	{
 		const Json& Lifecycle = Contract.at("modLifecycle");
-		LifecycleVersion = Lifecycle.is_object() ? Lifecycle.value("schemaVersion", 0) : 0;
-		if (LifecycleVersion < 1 || LifecycleVersion > 4 || JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
+		if (!Lifecycle.is_object() || !Lifecycle.contains("schemaVersion") ||
+		    !Lifecycle.at("schemaVersion").is_number_integer() || Lifecycle.at("schemaVersion") != 0 ||
+		    JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
 		    JsonDocument::Text(Lifecycle, "resource") != "Contract/ModLifecycle.json")
 		{
 			throw std::runtime_error("Unsupported global Mod lifecycle projection.");
 		}
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Lifecycle, "resourceHash"), "modLifecycle.resourceHash");
 	}
-	const int BehaviorVersion = Contract.value("blueprintBehaviorVersion", 0);
-	if (Contract.contains("blueprintBehaviorVersion") || LifecycleVersion >= 3)
+	if (bHasLifecycle && (!Contract.contains("blueprintBehaviorVersion") ||
+	                      !Contract.at("blueprintBehaviorVersion").is_number_integer() ||
+	                      Contract.at("blueprintBehaviorVersion") != 0))
 	{
-		if (BehaviorVersion < 1 || BehaviorVersion > 3 || BehaviorVersion + 1 != LifecycleVersion)
-		{
-			throw std::runtime_error("The Blueprint behavior projection does not match the lifecycle projection.");
-		}
+		throw std::runtime_error("Unsupported Blueprint behavior projection.");
 	}
 	if (Contract.contains("extensions"))
 	{
 		const auto& Extensions = Contract.at("extensions");
-		if (!Extensions.is_array() || Extensions.size() > 1024 || LifecycleVersion < 2)
+		if (!Extensions.is_array() || Extensions.size() > 1024 || !bHasLifecycle)
 		{
-			throw std::runtime_error("SDK extension declarations require lifecycle projection v2.");
+			throw std::runtime_error("SDK extension declarations require the lifecycle projection.");
 		}
 		const std::set<std::string> Scalars{"float", "double", "int32", "int64", "bool", "uint8"};
 		std::set<std::string> Ids;
@@ -190,9 +187,9 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		}
 		if (Type.contains("serviceSignature"))
 		{
-			if (LifecycleVersion < 2)
+			if (!bHasLifecycle)
 			{
-				throw std::runtime_error("A World service view requires lifecycle projection v2.");
+				throw std::runtime_error("A World service view requires the lifecycle projection.");
 			}
 			Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Type, "serviceSignature"), "service signature");
 			if (!ServiceFunctions.insert(PortableNames::Fold("AcquireService_" + Name)).second)
@@ -262,7 +259,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		PortableNames::Identifier(JsonDocument::Text(Native, "symbol"));
 		PortableNames::PortablePath(JsonDocument::Text(Native, "header"));
 		const std::string Shape = JsonDocument::Text(API, "shape");
-		if (BehaviorVersion == 3 && API.contains("provider"))
+		if (bHasLifecycle && API.contains("provider"))
 		{
 			PortableNames::Identifier(JsonDocument::Text(API, "blueprintProviderClass"));
 			JsonDocument::Text(API, "nativeProviderTypeId");
@@ -341,7 +338,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 				{
 					if (!TypeIds.contains(JsonDocument::Text(Parameter, "typeId")) ||
 					    !Parameter.at("const").is_boolean() || !Contract.contains("connectionDescriptor") ||
-					    LifecycleVersion < 2)
+					    !bHasLifecycle)
 					{
 						throw std::runtime_error("Object reference parameters require a public view and lifecycle: " +
 						                         Id);
@@ -426,16 +423,18 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	const fs::path Path =
 	    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Request.ConnectionArtifact, "sourcePath"));
 	const Json Connection = JsonDocument::ReadJson(Path);
-	ContractSchema::RequireClientABIFormat(Connection);
-	if (Connection.value("status", "") != "Complete" || Connection.value("abiVersion", 0) != 1 ||
-	    Connection.value(ContractFields::AdapterABIKey(Connection), "") != "ContextHandlesV1")
+	JsonDocument::RequireFormat(Connection, Tools::ArtifactProtocol::ClientABI.Name,
+	                            Tools::ArtifactProtocol::ClientABI.Version);
+	if (Connection.value("status", "") != "Complete" || !Connection.contains("abiVersion") ||
+	    !Connection.at("abiVersion").is_number_integer() || Connection.at("abiVersion") != 0 ||
+	    Connection.value("adapterABI", "") != "ContextHandlesV0")
 	{
 		throw std::runtime_error("Native connection descriptor does not match the SDK contract.");
 	}
 	for (const char* Key : {"contractHash", "projectionHash", "nativeABIHash"})
 	{
-		if (Connection.at(ContractSchema::ContractIdentityKey(Connection, Key)) !=
-		    Request.Contract.at(ContractSchema::ContractIdentityKey(Request.Contract, Key)))
+		if (Connection.at(Key) !=
+		    Request.Contract.at(Key))
 		{
 			throw std::runtime_error(std::string("Native connection descriptor mismatch: ") + Key);
 		}

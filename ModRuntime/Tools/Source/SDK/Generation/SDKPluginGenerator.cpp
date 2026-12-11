@@ -66,10 +66,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	using namespace Mod::BuildTool;
 	const std::string Plugin = JsonDocument::Text(Request.Document, "pluginName");
 	const std::string Module = RuntimeModuleName;
-	const int BehaviorVersion = Request.Contract.value("blueprintBehaviorVersion", 0);
-	const bool bHasBlueprintBehaviors = BehaviorVersion >= 1;
-	const bool bStandaloneBehaviors = BehaviorVersion >= 2;
-	const bool bMemberAPIs = BehaviorVersion == 3;
+	const bool bMemberAPIs = Request.Contract.contains("modLifecycle");
 	std::string APIMacro = Module + "_API";
 	std::transform(APIMacro.begin(), APIMacro.end(), APIMacro.begin(),
 	               [](unsigned char Character) { return static_cast<char>(std::toupper(Character)); });
@@ -252,7 +249,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		       << "(uint64 Context, uint64 Object, bool bWritable, FString& Path)\n"
 		          "{\n\tusing FReadPath = bool (*)(uint64, uint64, bool, FString&);\n"
 		          "\tconst auto ReadPath = reinterpret_cast<FReadPath>(\n"
-		          "\t    UModInstance::ResolveHostAPI(\"ModAPI\", \"UMF_ReadSdkObjectPathV1\"));\n"
+		          "\t    UModInstance::ResolveHostAPI(\"ModAPI\", \"UMF_ReadSdkObjectPathV0\"));\n"
 		          "\treturn ReadPath && ReadPath(Context, Object, bWritable, Path);\n}\n"
 		       << (bMemberAPIs ? "" : "}\n");
 	}
@@ -343,7 +340,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			       << "\tstatic " << APIMacro << " void " << Name << "(";
 			Source << "static_assert(std::is_same_v<decltype(&::" << Symbol << "), std::uint32_t (*)("
 			       << "std::uint64_t, std::uint64_t, " << (bGetter ? "std::uint64_t*" : "float, float*")
-			       << ")>, \"Generated native client ABI does not match ContextHandlesV1\");\n\n"
+			       << ")>, \"Generated native client ABI does not match ContextHandlesV0\");\n\n"
 			       << "void " << LibraryClass << "::" << Name << "(";
 			const std::string Signature =
 			    bGetter ? Context + " Context, " + Type + "& Object, " + Outcome + "& Outcome)"
@@ -379,7 +376,7 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	}
 	GeneratedFile::WriteSource(ModuleRoot / "Public" / (Plugin + "API.h"), Header.str());
 	GeneratedFile::WriteSource(ModuleRoot / "Private" / (Plugin + "API.cpp"), Source.str());
-	if (bHasBlueprintBehaviors)
+	if (bMemberAPIs)
 	{
 		WriteBlueprintBehaviors(Request.Contract, Plugin, APIMacro, ModuleRoot, bGameHost);
 	}
@@ -414,14 +411,11 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		const std::string Export = Mod::BuildTool::File::ReadFile(
 		    Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Artifact, "sourcePath")));
 		const Json Projection = Json::parse(Export);
-		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport", {1, 2, 3, 4});
+		JsonDocument::RequireFormat(Projection, "UMF.ModLifecycleExport");
 		const Json& Declarations = Projection.at("declarations");
 		const auto& Lifecycle = Request.Contract.at("modLifecycle");
-		const bool bHasExtensions = Lifecycle.value("schemaVersion", 0) >= 2;
 		if (Projection.at("schemaVersion") != Lifecycle.at("schemaVersion") || !Declarations.is_object() ||
-		    Declarations.size() != (bStandaloneBehaviors ? 4
-		                            : bHasExtensions     ? 3
-		                                                 : 2))
+		    Declarations.size() != 4)
 		{
 			throw std::runtime_error("The Mod lifecycle export does not match its SDK contract.");
 		}
@@ -430,16 +424,8 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		std::map<std::string, std::string> LifecycleIncludes{
 		    {"ModInstance", "#include \"Engine/GameInstance.h\"\n#include \"UObject/Object.h\"\n"},
 		    {"ModInstanceSubSystem", "#include \"ModInstance.h\"\n"}};
-		if (bHasExtensions)
-		{
-			LifecycleIncludes.emplace("ModExtensionLibrary", "#include \"Kismet/BlueprintFunctionLibrary.h\"\n");
-		}
-		if (bStandaloneBehaviors)
-		{
-			LifecycleIncludes.emplace("ModBehavior", bMemberAPIs ? "#include \"ModExtensionLibrary.h\"\n"
-			                                                       "#include \"UObject/Object.h\"\n"
-			                                                     : "#include \"UObject/Object.h\"\n");
-		}
+		LifecycleIncludes.emplace("ModExtensionLibrary", "#include \"Kismet/BlueprintFunctionLibrary.h\"\n");
+		LifecycleIncludes.emplace("ModBehavior", "#include \"ModExtensionLibrary.h\"\n#include \"UObject/Object.h\"\n");
 		for (const auto& [Name, LifecycleHeaders] : LifecycleIncludes)
 		{
 			const std::string& Declaration = Declarations.at(Name).get_ref<const std::string&>();
@@ -471,98 +457,55 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		std::string ModuleSource = "// Copyright (c) 2026 Nelaric Contributors\n#include \"ModInstance.h\"\n"
 		                           "#include \"Modules/ModuleManager.h\"\n\n"
 		                           "IMPLEMENT_MODULE(FDefaultModuleImpl, ModLoader);\n";
-		if (bStandaloneBehaviors)
-		{
-			ModuleSource += "\n#include \"ModBehavior.h\"\n#include \"Engine/World.h\"\n"
-			                "UWorld* UModBehavior::GetWorld() const\n{\n"
-			                "\treturn bReleased ? nullptr : Cast<UWorld>(GetOuter());\n}\n"
-			                "void UModBehavior::ReleaseBehavior()\n{\n\tbReleased = true;\n}\n";
-		}
-		if (bMemberAPIs)
-		{
-			ModuleSource +=
-			    "\nvoid UModBehavior::UnbindEvent(const FModExtensionToken&) {}\n"
-			    "bool UModBehavior::ResolveBehaviorTarget(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
-			    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n"
-			    "bool UModBehavior::ResolveBehaviorArgument(UObject&, UModBehavior&, FName, const TCHAR*, "
-			    "uint64& Context, uint64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n"
-			    "UModBehavior* UModBehavior::MakeBoundBehavior(UClass*, UObject&, uint64, uint64, bool)"
-			    " { return nullptr; }\n"
-			    "UModBehavior* UModBehavior::WrapBehaviorResult(UClass*, uint64, uint64) { return nullptr; }\n"
-			    "UModBehavior* UModBehavior::FindBoundBehavior(UClass*, UObject*, FName, FName, bool)"
-			    " { return nullptr; }\n"
-			    "int32 UModBehavior::BindBehaviorEvent(FName, const TCHAR*, FName, const FModBehaviorEvent&, "
-			    "FModExtensionToken& Token) { Token = {}; return -1; }\n"
-			    "UObject* UModBehavior::GetBehaviorOwner() const { return nullptr; }\n";
-		}
-		const auto& Instance = Declarations.at("ModInstance").get_ref<const std::string&>();
-		if (Instance.find("GetWorld() const override;") != std::string::npos)
-		{
-			ModuleSource += "\nUWorld* UModInstance::GetWorld() const\n{\n"
-			                "\tconst auto* Game = GetTypedOuter<UGameInstance>();\n"
-			                "\treturn Game ? Game->GetWorld() : nullptr;\n}\n";
-		}
-		if (Instance.find("GetModId() const;") != std::string::npos)
-		{
-			ModuleSource += "\nFString UModInstance::GetModId() const\n{\n\treturn {};\n}\n";
-		}
-		if (Instance.find("AcquireWorldAPI(") != std::string::npos)
-		{
-			ModuleSource +=
-			    "\nbool UModInstance::AcquireWorldAPI(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
-			    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
-		}
-		if (Instance.find("AcquireModService(") != std::string::npos)
-		{
-			ModuleSource +=
-			    "\nbool UModInstance::AcquireModService(FName, FName, const TCHAR*, uint64& Context, uint64& Object)\n"
-			    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
-		}
-		if (Instance.find("ResolveHostAPI(") != std::string::npos)
-		{
-			ModuleSource += "\nvoid* UModInstance::ResolveHostAPI(const char*, const char*)\n{\n\treturn nullptr;\n}\n";
-		}
-		if (bHasExtensions)
-		{
-			ModuleSource +=
-			    "\n#include \"ModExtensionLibrary.h\"\n"
-			    "int32 UModExtensionLibrary::RegisterModExtension(UModInstance*, FName, FName, FName, "
-			    "EModExtensionStage, EModExtensionOperation, int32, const TArray<FString>&, "
-			    "const TArray<FString>&, float, FModExtensionToken& Token)\n"
-			    "{\n\tToken = {};\n\treturn -1;\n}\n"
-			    "void UModExtensionLibrary::UnregisterModExtension(UModInstance*, const FModExtensionToken&) {}\n";
-			const auto& ExtensionLibrary = Declarations.at("ModExtensionLibrary").get_ref<const std::string&>();
-			if (bHasBlueprintBehaviors)
-			{
-				const std::string Owner = bStandaloneBehaviors ? "UObject" : "UModInstance";
-				ModuleSource +=
-				    "int32 UModExtensionLibrary::RegisterModBehavior(" + Owner +
-				    "&, FName, const TCHAR*, FName, EModExtensionStage, FName) { return -1; }\n" +
-				    "bool UModExtensionLibrary::GetModBehaviorSource(" + Owner +
-				    "&, FName, const TCHAR*, FModPayloadObject& OutSource) { OutSource = {}; return false; }\n";
-			}
-			if (ExtensionLibrary.find("NextModHook(UObject*") != std::string::npos)
-			{
-				ModuleSource += "int32 UModExtensionLibrary::NextModHook(UObject*) { return -1; }\n";
-			}
-			else if (ExtensionLibrary.find("NextModHook(UModInstance*") != std::string::npos)
-			{
-				ModuleSource += "int32 UModExtensionLibrary::NextModHook(UModInstance*) { return -1; }\n";
-			}
-			if (ExtensionLibrary.find("ProvideModService(") != std::string::npos)
-			{
-				ModuleSource +=
-				    "int32 UModExtensionLibrary::ProvideModService(UModInstance*, FName, FName, const FString&, "
-				    "const FString&, FName, UObject*) { return -1; }\n"
-				    "void UModExtensionLibrary::WithdrawModService(UModInstance*, FName) {}\n";
-			}
-			if (ExtensionLibrary.find("AcquireModService(") != std::string::npos)
-			{
-				ModuleSource +=
-				    "bool UModExtensionLibrary::AcquireModService(UModInstance*, FName, FName, const FString&, "
-				    "int64& Context, int64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
-			}
-		}
+		ModuleSource += "\n#include \"ModBehavior.h\"\n#include \"Engine/World.h\"\n"
+		                "UWorld* UModBehavior::GetWorld() const\n{\n"
+		                "\treturn bReleased ? nullptr : Cast<UWorld>(GetOuter());\n}\n"
+		                "void UModBehavior::ReleaseBehavior()\n{\n\tbReleased = true;\n}\n";
+		ModuleSource +=
+		    "\nvoid UModBehavior::UnbindEvent(const FModExtensionToken&) {}\n"
+		    "bool UModBehavior::ResolveBehaviorTarget(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
+		    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n"
+		    "bool UModBehavior::ResolveBehaviorArgument(UObject&, UModBehavior&, FName, const TCHAR*, "
+		    "uint64& Context, uint64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n"
+		    "UModBehavior* UModBehavior::MakeBoundBehavior(UClass*, UObject&, uint64, uint64, bool)"
+		    " { return nullptr; }\n"
+		    "UModBehavior* UModBehavior::WrapBehaviorResult(UClass*, uint64, uint64) { return nullptr; }\n"
+		    "UModBehavior* UModBehavior::FindBoundBehavior(UClass*, UObject*, FName, FName, bool)"
+		    " { return nullptr; }\n"
+		    "int32 UModBehavior::BindBehaviorEvent(FName, const TCHAR*, FName, const FModBehaviorEvent&, "
+		    "FModExtensionToken& Token) { Token = {}; return -1; }\n"
+		    "UObject* UModBehavior::GetBehaviorOwner() const { return nullptr; }\n";
+		ModuleSource += "\nUWorld* UModInstance::GetWorld() const\n{\n"
+		                "\tconst auto* Game = GetTypedOuter<UGameInstance>();\n"
+		                "\treturn Game ? Game->GetWorld() : nullptr;\n}\n";
+		ModuleSource += "\nFString UModInstance::GetModId() const\n{\n\treturn {};\n}\n";
+		ModuleSource +=
+		    "\nbool UModInstance::AcquireWorldAPI(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
+		    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
+		ModuleSource +=
+		    "\nbool UModInstance::AcquireModService(FName, FName, const TCHAR*, uint64& Context, uint64& Object)\n"
+		    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
+		ModuleSource += "\nvoid* UModInstance::ResolveHostAPI(const char*, const char*)\n{\n\treturn nullptr;\n}\n";
+		ModuleSource +=
+		    "\n#include \"ModExtensionLibrary.h\"\n"
+		    "int32 UModExtensionLibrary::RegisterModExtension(UModInstance*, FName, FName, FName, "
+		    "EModExtensionStage, EModExtensionOperation, int32, const TArray<FString>&, "
+		    "const TArray<FString>&, float, FModExtensionToken& Token)\n"
+		    "{\n\tToken = {};\n\treturn -1;\n}\n"
+		    "void UModExtensionLibrary::UnregisterModExtension(UModInstance*, const FModExtensionToken&) {}\n";
+		ModuleSource +=
+		    "int32 UModExtensionLibrary::RegisterModBehavior(UObject&, FName, const TCHAR*, FName, "
+		    "EModExtensionStage, FName) { return -1; }\n"
+		    "bool UModExtensionLibrary::GetModBehaviorSource(UObject&, FName, const TCHAR*, "
+		    "FModPayloadObject& OutSource) { OutSource = {}; return false; }\n"
+		    "int32 UModExtensionLibrary::NextModHook(UObject*) { return -1; }\n";
+		ModuleSource +=
+		    "int32 UModExtensionLibrary::ProvideModService(UModInstance*, FName, FName, const FString&, "
+		    "const FString&, FName, UObject*) { return -1; }\n"
+		    "void UModExtensionLibrary::WithdrawModService(UModInstance*, FName) {}\n";
+		ModuleSource +=
+		    "bool UModExtensionLibrary::AcquireModService(UModInstance*, FName, FName, const FString&, "
+		    "int64& Context, int64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
 		GeneratedFile::WriteSource(LifecycleModule / "Private" / "ModLoaderModule.cpp", ModuleSource);
 		Modules.push_back({{"Name", "ModLoader"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
 	}

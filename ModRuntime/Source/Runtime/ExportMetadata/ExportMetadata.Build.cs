@@ -54,7 +54,6 @@ public class ExportMetadata : ModuleRules
 		{
 			throw new BuildException("-MHTBootstrap requires a Development Editor target.");
 		}
-		target.ProjectDefinitions.Add("UMF_MHT_TARGET_CONFIGURATION=" + target.Configuration);
 		bool deferBindings =
 			bootstrap || IsNativeAnalysis() || IsEditorRefresh() || HasArgument("-UmfDeferLinkedBindings");
 		target.ProjectDefinitions.Add("MOD_API_BOOTSTRAP=" + (deferBindings ? "1" : "0"));
@@ -85,18 +84,14 @@ public class ExportMetadata : ModuleRules
 		{
 			// COMPAT: cmd.exe CALL expands percent escapes a second time.
 			string command = OperatingSystem.IsWindows()
-				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModRuntimeUHTTools || exit /b 1"
-				: GetUnixToolsBuildCommand(tools, buildScript, target.Type == TargetType.Editor);
+				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModTool || exit /b 1"
+				: GetUnixToolsBuildCommand(tools, buildScript);
 			target.PreBuildSteps.Add(command);
 		}
-		string configured = Environment.GetEnvironmentVariable("UMF_MBT_EXECUTABLE");
+		string configured = Environment.GetEnvironmentVariable("UMF_MOD_TOOL_EXECUTABLE");
 		string suffix = OperatingSystem.IsWindows() ? ".exe" : "";
-		string unified = Path.Combine(tools, "build", "ModTool", "ModTool" + suffix);
-		string legacy = Path.Combine(tools, "build", "ModBuildTool", "ModBuildTool" + suffix);
-		string mbt = Path.GetFullPath(
-			configured ?? (File.Exists(unified) || !File.Exists(legacy) ? unified : legacy),
-			root
-		);
+		string executable = Path.Combine(tools, "build", "ModTool", "ModTool" + suffix);
+		string modTool = Path.GetFullPath(configured ?? executable, root);
 		string contexts = Path.Combine(
 			VariantDirectory(
 				Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool", "HostTargets"),
@@ -108,13 +103,7 @@ public class ExportMetadata : ModuleRules
 			"watch.json"
 		);
 		string Quote(string path) => OperatingSystem.IsWindows() ? QuoteCommandPath(path) : QuotePosixPath(path);
-		string buildCommand =
-			Quote(mbt)
-			+ (
-				Path.GetFileNameWithoutExtension(mbt).Equals("ModTool", StringComparison.OrdinalIgnoreCase)
-					? " build"
-					: ""
-			);
+		string buildCommand = Quote(modTool) + " build";
 		target.PreBuildSteps.Add($"{buildCommand} refresh-ue-watches --contexts {Quote(contexts)}");
 		string receipt = TargetReceipt
 			.GetDefaultPath(project.Directory, target.Name, target.Platform, target.Configuration, target.Architectures)
@@ -148,8 +137,7 @@ public class ExportMetadata : ModuleRules
 
 	/// <summary>Adds a private ModAPI dependency when the owner has no ModAPI dependency.</summary>
 	/// <param name="owner">The module that owns the host exports.</param>
-	/// <param name="target">Retained for existing module rules.</param>
-	public static void ConfigureHost(ModuleRules owner, ReadOnlyTargetRules target)
+	private static void ConfigureHost(ModuleRules owner)
 	{
 		if (
 			!owner.PublicDependencyModuleNames.Contains("ModAPI")
@@ -158,15 +146,6 @@ public class ExportMetadata : ModuleRules
 		{
 			owner.PrivateDependencyModuleNames.Add("ModAPI");
 		}
-	}
-
-	/// <summary>Marks a legacy host-library module as External during migration.</summary>
-	/// <param name="libraryModule">The legacy module rules to update.</param>
-	/// <param name="target">Retained for existing module rules.</param>
-	/// <param name="owner">Retained for existing module rules.</param>
-	public static void ConfigureHostLibrary(ModuleRules libraryModule, ReadOnlyTargetRules target, string owner)
-	{
-		libraryModule.Type = ModuleType.External;
 	}
 
 	/// <summary>Registers C++ exports and redirects stock UBT host builds to source copies.</summary>
@@ -180,7 +159,7 @@ public class ExportMetadata : ModuleRules
 		Func<DirectoryReference, bool> addModuleDirectory
 	)
 	{
-		ConfigureHost(owner, target);
+		ConfigureHost(owner);
 		if (!owner.PublicDependencyModuleNames.Contains("ExportMetadata"))
 		{
 			owner.PrivateDependencyModuleNames.Remove("ExportMetadata");
@@ -550,9 +529,6 @@ public class ExportMetadata : ModuleRules
 					configuration = target.Configuration.ToString(),
 					architecture = target.Architecture.ToString(),
 					stockSourceCopies,
-					legacyExportRules = target.ProjectDefinitions.Any(definition =>
-						definition.StartsWith("UMF_MHT_TARGET_CONFIGURATION=", StringComparison.Ordinal)
-					),
 				},
 				toolchain = target.Platform == UnrealTargetPlatform.Win64
 					? new
@@ -611,13 +587,11 @@ public class ExportMetadata : ModuleRules
 
 	private static string QuoteCommandPath(string path) => "\"" + path.Replace("%", "%%") + "\"";
 
-	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript, bool buildSDKTool)
+	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript)
 	{
 		string finder = Path.Combine(toolsDirectory, "FindCMake.sh");
-		string sdk = buildSDKTool ? $"sh {QuotePosixPath(buildScript)} --target ModSDKTool || exit $?; " : "";
 		return $"if [ -n \"$UMF_CMAKE_EXECUTABLE\" ] || [ -f {QuotePosixPath(finder)} ] || command -v cmake >/dev/null 2>&1; then "
-			+ $"sh {QuotePosixPath(buildScript)} --target ModRuntimeUHTTools || exit $?; "
-			+ sdk
+			+ $"sh {QuotePosixPath(buildScript)} --target ModTool || exit $?; "
 			+ "else echo 'ModRuntime: skipping native tool build because CMake is unavailable.'; fi";
 	}
 

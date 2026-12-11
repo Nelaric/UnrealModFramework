@@ -44,20 +44,6 @@ void ConfigureHostTools(std::map<std::string, std::string>& Environment)
 {
 	const auto Self = Executable::ExecutablePath();
 	const auto Bin = Self.parent_path();
-	if (!Environment.contains("UMF_MHT_EXECUTABLE"))
-	{
-		const auto Unified = Executable::FileName("ModTool");
-		const auto Header = Executable::FileName("ModHeaderTool");
-		for (const auto& Candidate : {Bin / Unified, Bin.parent_path() / "ModTool" / Unified, Bin / Header,
-		                              Bin.parent_path() / "ModHeaderTool" / Header})
-		{
-			if (fs::is_regular_file(Path::FileSystemPath(Candidate)))
-			{
-				Environment.emplace("UMF_MHT_EXECUTABLE", Path::PathToUtf8(Candidate));
-				break;
-			}
-		}
-	}
 	const auto Receipt = Bin.parent_path() / (std::string("libclang-") + Tools::UnrealHost::ReceiptPlatform + "-" +
 	                                          Tools::UnrealHost::Architecture + ".path");
 	if (!Environment.contains("UMF_MHT_LIBCLANG") && fs::is_regular_file(Path::FileSystemPath(Receipt)))
@@ -86,9 +72,9 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 {
 	const Json Manifest =
 	    ContextDocument::ReadJson(Path::ResolveGeneratedPath(Generated, Game + ".generated-artifacts.json"));
-	const std::string Format = ContextDocument::Text(Manifest, "format");
-	if ((Format != Tools::ArtifactProtocol::GeneratedArtifacts.Name && Format != "UMF.UbtHostArtifacts") ||
-	    Manifest.value("purpose", "Host") != "Host" || Manifest.at("status") != "Complete" ||
+	ContextDocument::RequireFormat(Manifest, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
+	                               Tools::ArtifactProtocol::GeneratedArtifacts.Version);
+	if (Manifest.at("purpose") != "Host" || Manifest.at("status") != "Complete" ||
 	    Manifest.at("target") != Target.Target || Manifest.at("platform") != Target.Platform ||
 	    Manifest.at("configuration") != Target.Configuration || Manifest.at("architecture") != Target.Architecture)
 	{
@@ -202,12 +188,12 @@ struct UBTTarget
 			throw std::runtime_error("Supply an Unreal project .uproject file.");
 		}
 		fs::create_directories(Path::FileSystemPath(Work));
-		Environment["UMF_MBT_EXECUTABLE"] = Path::PathToUtf8(Executable::ExecutablePath());
+		Environment["UMF_MOD_TOOL_EXECUTABLE"] = Path::PathToUtf8(Executable::ExecutablePath());
 		Environment["UMF_MBT_ACTION_EXPORT"] = Path::PathToUtf8(Project);
 		ConfigureHostTools(Environment);
 		Environment["UMF_NATIVE_TOOLS_READY"] = "1";
 		Environment.erase("UMF_METADATA_INPUTS");
-		Environment["UMF_RUNNING_MBT_EXECUTABLE"] = Environment.at("UMF_MBT_EXECUTABLE");
+		Environment["UMF_RUNNING_MOD_TOOL_EXECUTABLE"] = Environment.at("UMF_MOD_TOOL_EXECUTABLE");
 		Arguments = {Target.Target,
 		             Target.Platform,
 		             Target.Configuration,

@@ -11,14 +11,13 @@
 #include "Analysis/Declarations/Ast/DeclarationBinding.h"
 #include "Analysis/Declarations/Ast/FullView.h"
 #include "Analysis/Declarations/Ast/FullViewSelection.h"
-#include "Analysis/Declarations/Ast/Location.h"
 #include "Analysis/Declarations/Ast/Source.h"
 #include "Analysis/Declarations/Ast/Traversal.h"
 #include "Analysis/Declarations/Ast/TypeResolution.h"
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Files/Path.h"
 #include "Analysis/Declarations/Files/TextFile.h"
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/ExportNames.h"
 #include "Analysis/Declarations/Generation/ModuleInput.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
@@ -364,7 +363,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				std::size_t Nearest = Source.Text.size() + 1;
 				for (const auto Method : Methods)
 				{
-					const auto Start = CursorSource::ReadLocation(
+					const auto Start = CursorSource::ReadExpansionPosition(
 					    Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Method)));
 					if (Start.Offset >= Macro.Offset + Macro.Length && Start.Offset < Nearest && !Start.File.empty() &&
 					    CursorSource::Key(Start.File) == SourceKey)
@@ -382,7 +381,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					BindExtension(Model, Clang, Source, std::move(Macro), Candidate);
 					continue;
 				}
-				API API;
+				APIExport API;
 				try
 				{
 					API = DeclarationBinding::Bind(Model, Clang, Macro, Source, Candidate);
@@ -490,7 +489,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			throw std::runtime_error("Duplicate generated TypeId for '" + Name + "': " + Type.Identity.Id);
 		}
 	}
-	std::map<std::string, const API*> Ids;
+	std::map<std::string, const APIExport*> Ids;
 	for (std::size_t I = 0; I < Model.APIs.size(); ++I)
 	{
 		auto Id = Model.APIs[I].Id;

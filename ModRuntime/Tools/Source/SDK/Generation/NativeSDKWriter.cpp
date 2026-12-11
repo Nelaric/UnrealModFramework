@@ -183,7 +183,7 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 {
 	const Json& Contract = Request.Contract;
-	if (Contract.value("nativeAuthoringVersion", 0) != 2)
+	if (Contract.value("nativeAuthoringVersion", -1) != 0)
 	{
 		return;
 	}

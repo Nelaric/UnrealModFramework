@@ -157,7 +157,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		const auto Capabilities = BundleAssembly::WriteBundleManifest(BuildRequest, Bundle, Plugin,
 		                                                              Game ? Game->Take() : Json(), BeforePublish);
 		return {{"format", "UMF.SdkResult"},
-		        {"schemaVersion", 1},
+		        {"schemaVersion", 0},
 		        {"status", "Built"},
 		        {"bundle", Mod::BuildTool::Path::PathToUtf8(BuildRequest.Output)},
 		        {"inputFingerprint", BuildRequest.Fingerprint},

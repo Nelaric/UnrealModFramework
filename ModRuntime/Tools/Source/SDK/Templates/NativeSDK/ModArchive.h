@@ -13,7 +13,7 @@ namespace Mod::Native
 namespace Archive
 {
 /// Format version encoded at the start of a native SDK archive.
-inline constexpr uint32 Version = 1;
+inline constexpr uint32 Version = 0;
 /// Maximum encoded archive size in bytes.
 inline constexpr std::size_t Limit = 1024 * 1024;
 /// Maximum number of field records accepted in one archive.

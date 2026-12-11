@@ -42,15 +42,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 		            FString::Printf(TEXT("sdk build-author-sdk --engine \"%s\" --project \"%s\""), *Engine, *Project)};
 		return true;
 	}
-	const FString MDT = Tools / (TEXT("build/ModSDKTool/ModSDKTool") + Suffix);
-	const FString MBT = Tools / (TEXT("build/ModBuildTool/ModBuildTool") + Suffix);
-	const FString MHT = Tools / (TEXT("build/ModHeaderTool/ModHeaderTool") + Suffix);
-	const FString MST = Tools / (TEXT("build/ModSourceTool/ModSourceTool") + Suffix);
-	if (FPaths::FileExists(MDT) && FPaths::FileExists(MBT) && FPaths::FileExists(MHT) && FPaths::FileExists(MST))
-	{
-		OutBuild = {MDT, FString::Printf(TEXT("build-author-sdk --engine \"%s\" --project \"%s\""), *Engine, *Project)};
-		return true;
-	}
+
 #if PLATFORM_WINDOWS
 	const FString Script = Tools / TEXT("RunHostTool.bat");
 #else

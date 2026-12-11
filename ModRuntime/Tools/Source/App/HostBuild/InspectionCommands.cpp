@@ -26,7 +26,7 @@ int InspectionCommands::InspectArchive(const CommandArguments& Command)
 	ArchiveInspector::ValidateHostArchive(Archive, Options.at("--platform"), Options.at("--architecture"),
 	                                      RequiredSymbols);
 	std::cout << Json({{"format", "UMF.ArchiveInspection"},
-	                   {"schemaVersion", 1},
+	                   {"schemaVersion", 0},
 	                   {"valid", true},
 	                   {"requiredSymbols", RequiredSymbols},
 	                   {"library", Path::PathToUtf8(fs::canonical(Archive))},
@@ -41,7 +41,7 @@ int InspectionCommands::InspectExtension(const CommandArguments& Command)
 	const auto& Options = Command.Options;
 	const auto Image = Path::PathFromUtf8(Options.at("--file"));
 	BinaryInspector::ValidateHostBinary(Image, Options.at("--platform"), Options.at("--architecture"), "DynamicLibrary",
-	                                    "UMF_RegisterExtensionsV2", "UMF_RegisterExtensionsV1");
+	                                    "UMF_OpenGameInstanceV0");
 	std::cout << Json({{"valid", true}, {"sha256", Hash::HashFile(Image)}}).dump() << '\n';
 	return std::cout ? 0 : 1;
 }
@@ -56,7 +56,7 @@ int InspectionCommands::InspectBinary(const CommandArguments& Command)
 	                                                                     : InputArchitecture;
 	BinaryInspector::ValidateHostBinary(Binary, Options.at("--platform"), Architecture, Options.at("--kind"));
 	std::cout << Json({{"format", "UMF.BinaryInspection"},
-	                   {"schemaVersion", 1},
+	                   {"schemaVersion", 0},
 	                   {"valid", true},
 	                   {"binary", Path::PathToUtf8(fs::canonical(Binary))},
 	                   {"contentHash", Hash::HashFile(Binary)}})

@@ -79,8 +79,11 @@ TSharedPtr<FJsonObject> ReadTask(const FString& Path)
 	FString Text;
 	FFileHelper::BufferToString(Text, Bytes.GetData(), Bytes.Num());
 	TSharedPtr<FJsonObject> Task;
+	FString Format;
+	double Version = -1;
 	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Task) && Task &&
-	    Task->GetStringField(TEXT("format")) == TEXT("UMF.EditorSdkTask"))
+	    Task->TryGetStringField(TEXT("format"), Format) && Format == TEXT("UMF.EditorSdkTask") &&
+	    Task->TryGetNumberField(TEXT("schemaVersion"), Version) && Version == 0)
 	{
 		return Task;
 	}
@@ -177,16 +180,6 @@ public:
 			const FString Relative = Id.ToString(EGuidFormats::Digits).ToLower() / TEXT("Task.json");
 			FString File = TaskDirectory() / Relative;
 			auto Task = ReadTask(File);
-			for (const TCHAR* LegacyTasks :
-			     {TEXT("Intermediate/ModTools/DevelopmentKit/Tasks"), TEXT("Saved/ModTools/DevelopmentKit/Tasks")})
-			{
-				if (Task)
-				{
-					break;
-				}
-				File = Absolute(FPaths::ProjectDir()) / LegacyTasks / Relative;
-				Task = ReadTask(File);
-			}
 			if (Task)
 			{
 				const FString Stage = Task->GetStringField(TEXT("stage"));
@@ -272,7 +265,7 @@ private:
 		if (!AuthorProcess->Launch())
 		{
 			AuthorProcess.Reset();
-			ReportError(LOCTEXT("AuthorLaunchFailed", "无法启动 ModSDKTool。"));
+			ReportError(LOCTEXT("AuthorLaunchFailed", "无法启动 ModTool。"));
 			return;
 		}
 		FNotificationInfo Info(LOCTEXT("AuthorStarted", "正在生成 Mod SDK"));
@@ -434,20 +427,24 @@ private:
 
 	bool ValidateModules(const FJsonObject& Task, FString& Error) const
 	{
-		FString Engine = Absolute(FPaths::EngineDir());
-		FString ExpectedEngine = Absolute(Task.GetStringField(TEXT("engine")));
-		FPaths::NormalizeDirectoryName(Engine);
+		FString RunningEngine = Absolute(FPaths::EngineDir());
+		const FString RequestedEngineDirectory = Task.GetStringField(TEXT("engine"));
+		FString ExpectedEngine = Absolute(RequestedEngineDirectory);
+		FPaths::NormalizeDirectoryName(RunningEngine);
 		FPaths::NormalizeDirectoryName(ExpectedEngine);
-		const FString Target = Task.GetStringField(TEXT("target"));
-		const FString Platform = Task.GetStringField(TEXT("platform"));
-		const FString Configuration = Task.GetStringField(TEXT("configuration"));
-		if (Target != FPlatformMisc::GetUBTTargetName() || Platform != FPlatformMisc::GetUBTPlatform() ||
-		    Configuration != FModuleManager::GetUBTConfiguration() || !FPaths::IsSamePath(Engine, ExpectedEngine))
+
+		const FString ExpectedTarget = Task.GetStringField(TEXT("target"));
+		const FString ExpectedPlatform = Task.GetStringField(TEXT("platform"));
+		const FString ExpectedConfiguration = Task.GetStringField(TEXT("configuration"));
+		if (ExpectedTarget != FPlatformMisc::GetUBTTargetName() ||
+		    ExpectedPlatform != FPlatformMisc::GetUBTPlatform() ||
+		    ExpectedConfiguration != FModuleManager::GetUBTConfiguration() ||
+		    !FPaths::IsSamePath(RunningEngine, ExpectedEngine))
 		{
-			Error =
-			    FString::Printf(TEXT("Editor identity differs. Expected %s %s %s at %s, running %s %s %s at %s."),
-			                    *Target, *Platform, *Configuration, *ExpectedEngine, FPlatformMisc::GetUBTTargetName(),
-			                    FPlatformMisc::GetUBTPlatform(), FModuleManager::GetUBTConfiguration(), *Engine);
+			Error = FString::Printf(TEXT("Editor identity differs. Expected %s %s %s at %s, running %s %s %s at %s."),
+			                        *ExpectedTarget, *ExpectedPlatform, *ExpectedConfiguration, *ExpectedEngine,
+			                        FPlatformMisc::GetUBTTargetName(), FPlatformMisc::GetUBTPlatform(),
+			                        FModuleManager::GetUBTConfiguration(), *RunningEngine);
 			return false;
 		}
 
@@ -460,6 +457,17 @@ private:
 		return CheckLoadedEditorModules(**Modules, Absolute(FPaths::EngineDir()), bReloaded, Error);
 	}
 
+	bool HasCoordinatorExited(const FJsonObject& Task)
+	{
+		if (Process.IsValid())
+		{
+			return !FPlatformProcess::IsProcRunning(Process);
+		}
+		int32 CoordinatorPid = 0;
+		return Task.TryGetNumberField(TEXT("coordinatorPid"), CoordinatorPid) && CoordinatorPid > 0 &&
+		       !FPlatformProcess::IsApplicationRunning(CoordinatorPid);
+	}
+
 	bool TickBuild(float)
 	{
 		const auto Task = ReadTask(TaskFile);
@@ -470,10 +478,7 @@ private:
 		FString Stage = Task->GetStringField(TEXT("stage"));
 		const FString Log = Task->GetStringField(TEXT("log"));
 		bool bFinished = Stage == TEXT("Completed") || Stage == TEXT("Failed") || Stage == TEXT("Cancelled");
-		int32 Coordinator = 0;
-		if (!bFinished && ((Process.IsValid() && !FPlatformProcess::IsProcRunning(Process)) ||
-		                   (!Process.IsValid() && Task->TryGetNumberField(TEXT("coordinatorPid"), Coordinator) &&
-		                    Coordinator > 0 && !FPlatformProcess::IsApplicationRunning(Coordinator))))
+		if (!bFinished && HasCoordinatorExited(*Task))
 		{
 			Stage = TEXT("Failed");
 			bFinished = true;
@@ -510,9 +515,9 @@ private:
 		else if (Stage == TEXT("AwaitingConfirmation"))
 		{
 			LastStage = Stage;
-			const FText Action = Task->GetStringField(TEXT("hostState")) == TEXT("NeedsRestart")
-			                         ? LOCTEXT("Restart", "需要重新启动当前宿主 Editor。")
-			                         : LOCTEXT("Update", "需要关闭当前宿主 Editor 并原地增量更新一次。");
+			const bool bRestartOnly = Task->GetStringField(TEXT("hostState")) == TEXT("NeedsRestart");
+			const FText Action = bRestartOnly ? LOCTEXT("Restart", "需要重新启动当前宿主 Editor。")
+			                                  : LOCTEXT("Update", "需要关闭当前宿主 Editor 并原地增量更新一次。");
 			const FText Question = FText::Format(LOCTEXT("Confirm", "{0}\n{1}\n\n保存资产并继续构建 Mod 开发 SDK？"),
 			                                     Action, FText::FromString(Task->GetStringField(TEXT("reason"))));
 			const bool bConsent = FMessageDialog::Open(EAppMsgType::YesNo, Question) == EAppReturnType::Yes;

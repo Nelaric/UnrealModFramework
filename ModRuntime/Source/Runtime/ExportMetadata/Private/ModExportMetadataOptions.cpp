@@ -56,20 +56,23 @@ bool HasExplicitOption(const TArray<FString>& Layers, const TCHAR* Key)
 	{
 		FConfigFile Layer;
 		Layer.Read(Path);
-		if (const FConfigSection* Section = Layer.FindSection(SectionName))
+		const FConfigSection* Options = Layer.FindSection(SectionName);
+		if (!Options)
 		{
-			for (const auto& [Name, Value] : *Section)
+			continue;
+		}
+		for (const auto& Option : *Options)
+		{
+			FString BaseKey = Option.Key.ToString();
+			constexpr TCHAR ArrayModifiers[] = TEXT("+-.!@*^");
+			if (!BaseKey.IsEmpty() && FCString::Strchr(ArrayModifiers, BaseKey[0]))
 			{
-				FString RawKey = Name.ToString();
-				if (!RawKey.IsEmpty() && FCString::Strchr(TEXT("+-.!@*^"), RawKey[0]))
-				{
-					RawKey.RightChopInline(1, EAllowShrinking::No);
-					RawKey.TrimStartInline();
-				}
-				if (RawKey.Equals(Key, ESearchCase::IgnoreCase))
-				{
-					return true;
-				}
+				BaseKey.RightChopInline(1, EAllowShrinking::No);
+				BaseKey.TrimStartInline();
+			}
+			if (BaseKey.Equals(Key, ESearchCase::IgnoreCase))
+			{
+				return true;
 			}
 		}
 	}

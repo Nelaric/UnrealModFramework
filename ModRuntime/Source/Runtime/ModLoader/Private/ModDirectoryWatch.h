@@ -13,22 +13,13 @@
 /// Implements the loader's internal package, mount, and watch machinery.
 namespace Mod::Loader::Private
 {
-/// Carries the watched package used by Mod loading and mounting.
-struct FWatchedPackage
-{
-	/// Stores the load result used by the watched package.
-	FLoadResult Result;
-	/// Records the prepared selected for the watched package.
-	FPreparedPackage Prepared;
-};
-
 /// Changes prepared from one snapshot of the watched directory.
 struct FWatchedChanges
 {
 	/// Removed sources keyed by Mod ID. Verify the source before unmounting.
 	TMap<FString, FString> RemovedSources;
 	/// Archive preparations and failures to consume on the Game Thread.
-	TArray<FWatchedPackage> Packages;
+	TArray<FPackageLoad> Packages;
 };
 
 /** @brief Watches for stable archives and prepares them on a worker.

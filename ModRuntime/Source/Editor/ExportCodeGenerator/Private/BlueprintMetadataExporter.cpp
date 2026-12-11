@@ -351,7 +351,7 @@ bool FBlueprintMetadataExporter::Export(const FString& Output, FString& OutError
 	}
 	auto Document = MakeShared<FJsonObject>();
 	Document->SetStringField(TEXT("format"), TEXT("UMF.BlueprintExports"));
-	Document->SetNumberField(TEXT("schemaVersion"), 1);
+	Document->SetNumberField(TEXT("schemaVersion"), 0);
 	Document->SetArrayField(TEXT("types"), MoveTemp(ExportedTypes));
 	TArray<FString> SortedFiles = Files.Array();
 	SortedFiles.Sort();

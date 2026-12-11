@@ -14,15 +14,13 @@ Wrappers also accept --build-dir directory and --generator name.
 Options (place all -D options before -P):
   TOOLCHAIN_DIR  Optional compiler root or bin directory; takes precedence
                 over environment variables. An invalid directory is an error.
-  TARGET      all (default), ModRuntimeUHTTools, ModBuildTool, ModHeaderTool,
-              ModSDKTool, or ModSourceTool. ModRuntimeUHTTools builds
-              ModBuildTool, ModHeaderTool, and ModSourceTool together.
+  TARGET      all (default) or ModTool.
   JOBS        Positive parallel job count; defaults to the logical CPU count
               or CMAKE_BUILD_PARALLEL_LEVEL when set. NMake builds serially.
   GENERATOR   Ninja, Ninja Multi-Config, NMake Makefiles (Windows), or
               Unix Makefiles (Unix). Defaults to Ninja when available.
   BUILD_DIR   Defaults to build/.cmake (build/.cmake-appleclang on macOS).
-              Executables are placed in build/<tool> by default.
+              ModTool is placed in build/ModTool by default.
               An override puts executables in <directory>/bin/Release.
               Relative overrides are based on the Tools directory.
   CXX         Optional compiler executable when TOOLCHAIN_DIR is not supplied
@@ -45,15 +43,8 @@ set(CONFIG Release)
 if(NOT DEFINED TARGET)
     set(TARGET all)
 endif()
-if("${TARGET}" STREQUAL "ModRuntimeUHTTools")
-    set(TARGET "ModRuntimeUhtTools")
-endif()
-if(NOT "${TARGET}" MATCHES "^(all|ModRuntimeUhtTools|ModTool|ModBuildTool|ModHeaderTool|ModSDKTool|ModSourceTool)$")
+if(NOT "${TARGET}" MATCHES "^(all|ModTool)$")
     message(FATAL_ERROR "Invalid TARGET '${TARGET}'. See -DHELP=ON for supported targets.")
-endif()
-if("${TARGET}" STREQUAL "ModRuntimeUhtTools" AND "$ENV{UMF_MHT_LIBCLANG}" STREQUAL "")
-    execute_process(COMMAND "${CMAKE_COMMAND}" -DPREPARE_LEGACY_LIBCLANG=ON
-        -P "${CMAKE_CURRENT_LIST_DIR}/SetupLibClang.cmake" COMMAND_ERROR_IS_FATAL ANY)
 endif()
 if(NOT DEFINED JOBS)
     if(DEFINED ENV{CMAKE_BUILD_PARALLEL_LEVEL} AND NOT "$ENV{CMAKE_BUILD_PARALLEL_LEVEL}" STREQUAL "")
@@ -195,32 +186,23 @@ if(NOT DEFINED BUILD_DIR)
         set(BUILD_DIR "build/.cmake-appleclang")
     endif()
 endif()
-set(_build_targets "${TARGET}")
 # LIFETIME: UBT can be running under a tool from this output tree. Replacing
 # that executable during its own build would fail on hosts that hold it open.
-if("${TARGET}" STREQUAL "ModRuntimeUhtTools" AND _release_tool_output_root
-        AND NOT "$ENV{UMF_RUNNING_MBT_EXECUTABLE}" STREQUAL "")
+if(_release_tool_output_root
+        AND NOT "$ENV{UMF_RUNNING_MOD_TOOL_EXECUTABLE}" STREQUAL "")
     set(_host_suffix "")
     if(CMAKE_HOST_WIN32)
         set(_host_suffix ".exe")
     endif()
-    file(REAL_PATH "$ENV{UMF_RUNNING_MBT_EXECUTABLE}" _running_mbt)
+    file(REAL_PATH "$ENV{UMF_RUNNING_MOD_TOOL_EXECUTABLE}" _running_tool)
     file(REAL_PATH "${_release_tool_output_root}/ModTool/ModTool${_host_suffix}" _modtool_output)
     if(CMAKE_HOST_WIN32)
-        string(TOLOWER "${_running_mbt}" _running_mbt)
+        string(TOLOWER "${_running_tool}" _running_tool)
         string(TOLOWER "${_modtool_output}" _modtool_output)
     endif()
-    if(_running_mbt STREQUAL _modtool_output)
+    if(_running_tool STREQUAL _modtool_output)
         message(STATUS "Reusing the ModTool executable driving this UE build.")
         return()
-    endif()
-    if(CMAKE_HOST_WIN32)
-        file(REAL_PATH "${_release_tool_output_root}/ModBuildTool/ModBuildTool.exe" _mbt_output)
-        string(TOLOWER "${_mbt_output}" _mbt_output)
-        if(_running_mbt STREQUAL _mbt_output)
-            set(_build_targets ModHeaderTool ModSourceTool)
-            message(STATUS "Reusing the ModBuildTool executable driving this UE build.")
-        endif()
     endif()
 endif()
 get_filename_component(BUILD_DIR "${BUILD_DIR}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_LIST_DIR}")
@@ -310,7 +292,7 @@ endif()
 
 set(_build_command "${CMAKE_COMMAND}" --build "${BUILD_DIR}" --config "${CONFIG}")
 if(NOT "${TARGET}" STREQUAL "all")
-    list(APPEND _build_command --target ${_build_targets})
+    list(APPEND _build_command --target ModTool)
 endif()
 if(GENERATOR STREQUAL "NMake Makefiles")
     message(STATUS "NMake builds serially; install Ninja for parallel builds.")
@@ -327,9 +309,7 @@ if(NOT _build_result STREQUAL "0")
 endif()
 if(NOT _release_tool_output_root)
     set(_executables "${BUILD_DIR}/bin/${CONFIG}")
-elseif("${TARGET}" STREQUAL "all" OR "${TARGET}" STREQUAL "ModRuntimeUhtTools")
-    set(_executables "${_release_tool_output_root}/<tool>")
 else()
-    set(_executables "${_release_tool_output_root}/${TARGET}")
+    set(_executables "${_release_tool_output_root}/ModTool")
 endif()
 message(STATUS "Build succeeded. Executables: ${_executables}")

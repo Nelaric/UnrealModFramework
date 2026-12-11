@@ -184,7 +184,7 @@ FWatchedChanges FModDirectoryWatch::Tick(TFunctionRef<TMap<FString, FString>()> 
 			}
 			// INVARIANT: A change reported during a scan invalidates an
 			// archive prepared from its older snapshot.
-			Completed.Changes.Packages.RemoveAll([this](const FWatchedPackage& Item)
+			Completed.Changes.Packages.RemoveAll([this](const FPackageLoad& Item)
 			                                     { return WasChanged(PendingChanges, Item.Result.Path); });
 			return MoveTemp(Completed.Changes);
 		}
@@ -224,15 +224,16 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 	TSet<FString> MountedIds;
-	for (const TPair<FString, FString>& Entry : MountedSources)
+	for (const auto& [ModId, ArchivePath] : MountedSources)
 	{
-		if (FPaths::IsSamePath(Path, FPaths::GetPath(Entry.Value)) && !Files.FileExists(*Entry.Value))
+		const FString ArchiveDirectory = FPaths::GetPath(ArchivePath);
+		if (FPaths::IsSamePath(Path, ArchiveDirectory) && !Files.FileExists(*ArchivePath))
 		{
-			Result.Changes.RemovedSources.Add(Entry.Key, Entry.Value);
+			Result.Changes.RemovedSources.Add(ModId, ArchivePath);
 		}
 		else
 		{
-			MountedIds.Add(Entry.Key);
+			MountedIds.Add(ModId);
 		}
 	}
 	for (FString& Archive : Paths)
@@ -242,24 +243,25 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		{
 			continue;
 		}
-		const FObservation* Old =
-		    Algo::FindByPredicate(Previous, [&Archive](const FObservation& Entry)
-		                          { return Entry.Path.Equals(Archive, ESearchCase::CaseSensitive); });
+		const FObservation* PreviousObservation =
+		    Algo::FindByPredicate(Previous, [&Archive](const FObservation& Observation)
+		                          { return Observation.Path.Equals(Archive, ESearchCase::CaseSensitive); });
 		FObservation& Current = Result.Observations.Add_GetRef({MoveTemp(Archive), Stat, PreparationAttempts});
 		// RATIONALE: Wait for two matching observations before reading an
 		// archive so a copy still in progress can settle.
-		if (!Old || !SameFileState(Old->Stat, Stat) || WasChanged(Changes, Current.Path))
+		if (!PreviousObservation || !SameFileState(PreviousObservation->Stat, Stat) ||
+		    WasChanged(Changes, Current.Path))
 		{
 			Result.bNeedsAnotherScan = true;
 			continue;
 		}
 
-		Current.AttemptsLeft = Old->AttemptsLeft;
+		Current.AttemptsLeft = PreviousObservation->AttemptsLeft;
 		if (Current.AttemptsLeft == 0)
 		{
 			continue;
 		}
-		FWatchedPackage Item;
+		FPackageLoad Item;
 		Item.Result.Path = Current.Path;
 		if (Budget.IsExpired())
 		{
@@ -272,8 +274,8 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 
 		// INVARIANT: Discard the preparation if the source changed while
 		// it was read. The next scan will observe the new version.
-		const FFileStatData After = Files.GetStatData(*Current.Path);
-		if (!SameFileState(Stat, After))
+		const FFileStatData AfterPreparation = Files.GetStatData(*Current.Path);
+		if (!SameFileState(Stat, AfterPreparation))
 		{
 			Result.bNeedsAnotherScan = true;
 			continue;

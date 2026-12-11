@@ -84,7 +84,7 @@ FSoftObjectPath PatchAssetPath(const FWorldPatch& Patch)
 
 bool UModExtensionSubsystem::DefineContentSlot(FName Id, FContentSlot Slot)
 {
-	if (!IsInGameThread() || !State || State->Phase != FModExtensionWorld::EState::New || Id.IsNone() ||
+	if (!IsInGameThread() || !State || State->Phase != FModExtensionWorld::EPhase::New || Id.IsNone() ||
 	    !Slot.AssetType || (Slot.bRequired && Slot.bLoadOnDemand) || State->Slots.Contains(Id))
 	{
 		return false;
@@ -96,7 +96,7 @@ bool UModExtensionSubsystem::DefineContentSlot(FName Id, FContentSlot Slot)
 FResolvedContent UModExtensionSubsystem::ResolveContent(FName Slot, FName Id) const
 {
 	if (!IsReady() && (!IsInGameThread() || !State || !State->bStagingSavedState ||
-	                   State->Phase != FModExtensionWorld::EState::Preparing))
+	                   State->Phase != FModExtensionWorld::EPhase::Preparing))
 	{
 		return {};
 	}
@@ -109,7 +109,7 @@ FResolvedContent UModExtensionSubsystem::ResolveContent(FName Slot, FName Id) co
 	auto Result = WorldState->Contents.FindRef(Key);
 	WorldState->PendingContent.Remove(Key);
 	WorldState->LoadingContent.Add(Key);
-	++WorldState->Depth;
+	++WorldState->DispatchDepth;
 	ON_SCOPE_EXIT
 	{
 		WorldState->LoadingContent.Remove(Key);
@@ -117,8 +117,8 @@ FResolvedContent UModExtensionSubsystem::ResolveContent(FName Slot, FName Id) co
 	};
 	FString Error;
 	if (!WorldState->LoadContent(Key, Result, Error) ||
-	    (WorldState->Phase != FModExtensionWorld::EState::Ready &&
-	     (WorldState->Phase != FModExtensionWorld::EState::Preparing || !WorldState->bStagingSavedState)))
+	    (WorldState->Phase != FModExtensionWorld::EPhase::Ready &&
+	     (WorldState->Phase != FModExtensionWorld::EPhase::Preparing || !WorldState->bStagingSavedState)))
 	{
 		return {};
 	}
@@ -217,7 +217,7 @@ bool FModExtensionWorld::ResolveContent(FString& Error)
 				return false;
 			}
 		}
-		if (Phase != EState::Preparing)
+		if (Phase != EPhase::Preparing)
 		{
 			Error = TEXT("The World closed while resolving content.");
 			return false;
@@ -267,8 +267,8 @@ bool UModExtensionSubsystem::RegisterAnchor(FName Id, ULevel& Level, const FTran
                                             FPatchAnchorRules Rules)
 {
 	if (!IsInGameThread() || !State || Level.GetWorld() != GetWorld() || Id.IsNone() || Permission.IsNone() ||
-	    Transform.ContainsNaN() || State->Anchors.Contains(Id) || State->Depth ||
-	    (State->Phase != FModExtensionWorld::EState::New && !IsReady()))
+	    Transform.ContainsNaN() || State->Anchors.Contains(Id) || State->DispatchDepth ||
+	    (State->Phase != FModExtensionWorld::EPhase::New && !IsReady()))
 	{
 		return false;
 	}
@@ -291,7 +291,7 @@ bool UModExtensionSubsystem::RegisterAnchor(FName Id, ULevel& Level, const FTran
 	{
 		return true;
 	}
-	++WorldState->Depth;
+	++WorldState->DispatchDepth;
 	ON_SCOPE_EXIT
 	{
 		WorldState->FinishDispatch();
@@ -303,20 +303,20 @@ bool UModExtensionSubsystem::RegisterAnchor(FName Id, ULevel& Level, const FTran
 		WorldState->Fail(EError::NotReady, MoveTemp(Error));
 		return false;
 	}
-	return WorldState->Phase == FModExtensionWorld::EState::Ready;
+	return WorldState->Phase == FModExtensionWorld::EPhase::Ready;
 }
 
 void UModExtensionSubsystem::RemoveAnchor(FName Id, ULevel& Level)
 {
-	if (!IsInGameThread() || !State || State->Phase == FModExtensionWorld::EState::Closed)
+	if (!IsInGameThread() || !State || State->Phase == FModExtensionWorld::EPhase::Closed)
 	{
 		return;
 	}
 	const auto WorldState = State;
 	WorldState->RemovedAnchors.AddUnique({Id, &Level});
-	if (!WorldState->Depth && !WorldState->bStopping)
+	if (!WorldState->DispatchDepth && !WorldState->bReleasingWorldResources)
 	{
-		++WorldState->Depth;
+		++WorldState->DispatchDepth;
 		WorldState->FinishDispatch();
 	}
 }
@@ -344,27 +344,29 @@ FPatchData UModExtensionSubsystem::ResolvePatchData(FName Anchor, FName DataId) 
 	{
 		return {};
 	}
-	const auto& Asset = State->Patches[Registration->Key].Asset;
-	return {Cast<UDataAsset>(Asset.Get()), State->DescribePatch(Registration->Key, Registration->Value)};
+	const auto& Asset = State->Patches[Registration->PatchIndex].Asset;
+	auto* DataAsset = Cast<UDataAsset>(Asset.Get());
+	auto Origin = State->DescribePatch(Registration->PatchIndex, Registration->AnchorGeneration);
+	return {DataAsset, MoveTemp(Origin)};
 }
 
 FPatchOrigin FModExtensionWorld::DescribePatch(int32 Index, uint64 AnchorGeneration) const
 {
 	const FPatch& Patch = Patches[Index];
-	return {Patch.ModId, Patch.Definition.Id, Patch.Revision, Patch.Definition.Anchor, Generation, AnchorGeneration};
+	return {Patch.ModId, Patch.Definition.Id, Patch.Revision, Patch.Definition.Anchor, WorldId, AnchorGeneration};
 }
 
 void FModExtensionWorld::FlushRemovedAnchors()
 {
-	auto Removed = MoveTemp(RemovedAnchors);
-	for (const auto& [Id, Level] : Removed)
+	auto PendingRemovals = MoveTemp(RemovedAnchors);
+	for (const auto& [AnchorId, RemovedLevel] : PendingRemovals)
 	{
-		const auto* Entry = Anchors.Find(Id);
+		const auto* CurrentAnchor = Anchors.Find(AnchorId);
 		// A replacement level can bind the same ID before this queue drains.
-		if (Entry && Entry->Level == Level)
+		if (CurrentAnchor && CurrentAnchor->Level == RemovedLevel)
 		{
-			const uint64 AnchorGeneration = Entry->Generation;
-			Anchors.Remove(Id);
+			const uint64 AnchorGeneration = CurrentAnchor->Generation;
+			Anchors.Remove(AnchorId);
 			RevertPatches(AnchorGeneration);
 		}
 	}
@@ -530,7 +532,7 @@ bool FModExtensionWorld::IsPatchApplied(int32 Index, uint64 AnchorGeneration) co
 bool FModExtensionWorld::ApplyPatches(bool bInitial, FString& Error)
 {
 	UWorld* Current = World.Get();
-	if (!Current || Current->bIsTearingDown || (Phase != EState::Preparing && Phase != EState::Ready))
+	if (!Current || Current->bIsTearingDown || (Phase != EPhase::Preparing && Phase != EPhase::Ready))
 	{
 		Error = TEXT("World closed before Patch commit.");
 		return false;
@@ -636,12 +638,12 @@ bool FModExtensionWorld::CommitPatch(int32 Index, const FAnchor& Anchor, FString
 	};
 	if (Definition.Operation == EWorldPatchOperation::RegisterData)
 	{
-		PatchData.Emplace(FContentKey(Definition.Anchor, Definition.DataId),
-		                  TPair<int32, uint64>(Index, AnchorGeneration));
+		const FContentKey DataKey(Definition.Anchor, Definition.DataId);
+		PatchData.Emplace(DataKey, FRegisteredPatchData{Index, AnchorGeneration});
 		Applied.Add({Index, AnchorGeneration, Patch.Asset.Get(), Patch.RequiredPatches});
 		return true;
 	}
-	bPatchCommitted = true;
+	bWorldEffectStarted = true;
 	if (Definition.Operation == EWorldPatchOperation::AttachComponent)
 	{
 		USceneComponent* Parent = Anchor.Rules.Attachment.Get();
@@ -655,7 +657,7 @@ bool FModExtensionWorld::CommitPatch(int32 Index, const FAnchor& Anchor, FString
 		Component->SetRelativeTransform(Relative);
 		Component->RegisterComponent();
 		return (IsValid(Component) && Component->IsRegistered() && Component->GetAttachParent() == Parent &&
-		        !Component->IsBeingDestroyed() && !Current->bIsTearingDown && Phase != EState::Draining) ||
+		        !Component->IsBeingDestroyed() && !Current->bIsTearingDown && Phase != EPhase::Draining) ||
 		       FailEffect();
 	}
 
@@ -668,7 +670,7 @@ bool FModExtensionWorld::CommitPatch(int32 Index, const FAnchor& Anchor, FString
 	{
 		Applied.Add({Index, AnchorGeneration, Actor, Patch.RequiredPatches});
 	}
-	if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || Current->bIsTearingDown || Phase == EState::Draining)
+	if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || Current->bIsTearingDown || Phase == EPhase::Draining)
 	{
 		return FailEffect();
 	}
@@ -751,8 +753,9 @@ void FModExtensionWorld::RevertPatches(uint64 AnchorGeneration)
 		if (Definition.Definition.Operation == EWorldPatchOperation::RegisterData)
 		{
 			const FContentKey Key(Definition.Definition.Anchor, Definition.Definition.DataId);
-			if (const auto* Entry = PatchData.Find(Key);
-			    Entry && Entry->Key == PatchIndex && Entry->Value == GenerationToRemove)
+			if (const auto* Registration = PatchData.Find(Key); Registration &&
+			                                                    Registration->PatchIndex == PatchIndex &&
+			                                                    Registration->AnchorGeneration == GenerationToRemove)
 			{
 				PatchData.Remove(Key);
 			}

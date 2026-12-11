@@ -7,8 +7,7 @@
 
 #include "Analysis/Declarations/Ast/ClangLibrary.h"
 #include "Analysis/Declarations/Ast/EngineHeader.h"
-#include "Analysis/Declarations/Generation/API.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Analysis/Declarations/Generation/GenerationModel.h"
 #include "Analysis/Declarations/Generation/ModuleInput.h"
@@ -78,7 +77,8 @@ public:
 	 * @param bInput Input supplied for libclang declaration analysis.
 	 * @return API type result for type.
 	 */
-	static APIType ResolveType(GenerationModel& Model, ClangLibrary& Clang, CXType Type, const API& API, bool bInput);
+	static APIType ResolveType(GenerationModel& Model, ClangLibrary& Clang, CXType Type, const APIExport& API,
+	                           bool bInput);
 
 private:
 	/** @brief Reports whether the current value is object.

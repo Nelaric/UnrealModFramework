@@ -152,22 +152,13 @@ internal static class ModRuntimeExporter
 			Environment.GetEnvironmentVariable("UMF_MHT_LIBCLANG")
 			?? UBTPreparation.FindHostLibClang(pluginRoot, factory);
 		string? clang = configuredClang == null ? null : Resolve(projectRoot, configuredClang);
-		using JsonDocument blueprints = ReadJson(blueprintSnapshot);
-		bool legacyOwners =
-			!targetRules.TryGetProperty("legacyExportRules", out JsonElement legacy) || legacy.GetBoolean();
-		(string Name, string Directory)? blueprintBinding = null;
-		if (!legacyOwners)
-		{
-			var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
-			blueprintBinding = (runtime.Name, runtime.BaseDirectory);
-		}
+		var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
 		var modules = UBTPreparation.ReadExportModules(
 			factory.Session.Logger,
 			factory.Session.EngineDirectory!,
 			project,
 			targetRules,
 			rules.RootElement.GetProperty("toolchain"),
-			legacyOwners ? blueprints.RootElement.GetProperty("types") : default,
 			timeout,
 			stock
 		);
@@ -181,7 +172,7 @@ internal static class ModRuntimeExporter
 			variantDirectory,
 			(targetName, platform, configuration, architecture),
 			modules,
-			blueprintBinding,
+			(runtime.Name, runtime.BaseDirectory),
 			ReflectionInventory.Read(factory, sources),
 			sources,
 			clang,
@@ -189,7 +180,9 @@ internal static class ModRuntimeExporter
 		);
 		using JsonDocument input = ReadJson(buildInput);
 		JsonElement context = input.RootElement;
-		string inputProject = Resolve(Path.GetDirectoryName(buildInput)!, RequiredText(context, "project"));
+		string inputDirectory = Path.GetDirectoryName(buildInput)!;
+		string inputProjectPath = RequiredText(context, "project");
+		string inputProject = Resolve(inputDirectory, inputProjectPath);
 		if (
 			!SamePath(inputProject, project)
 			|| RequiredText(context, "target") != targetName
@@ -212,32 +205,22 @@ internal static class ModRuntimeExporter
 		Dictionary<string, object> fields = new()
 		{
 			["format"] = "UMF.ModHeaderGenerationRequest",
-			["schemaVersion"] = 1,
+			["schemaVersion"] = 0,
 			["buildInput"] = buildInput,
 			["outputDirectory"] = output,
 			["metadataOptions"] = options,
 			["libclang"] = clang ?? "",
 			["lifecycleSource"] = exportLifecycle ? lifecycleSource : "",
 			["blueprintSnapshot"] = blueprintSnapshot,
+			["purpose"] = contractRoot != null ? "SdkContract" : "Host",
 		};
-		fields["hostCompiler"] = "UBT";
-		if (contractRoot != null)
-		{
-			fields["purpose"] = "SdkContract";
-		}
-		if (Environment.GetEnvironmentVariable("UMF_MOD_SOURCE_TOOL_EXECUTABLE") is string sourceTool)
-		{
-			fields["sourceTool"] = Resolve(projectRoot, sourceTool);
-		}
 		WriteFileIfChanged(request, JsonSerializer.SerializeToUtf8Bytes(fields));
 		AddDependency(factory, request);
 		AddDependency(factory, buildInput);
-		foreach (string key in new[] { "compilationDatabase" })
+		if (OptionalText(context, "compilationDatabase") is string compilationDatabase)
 		{
-			if (OptionalText(context, key) is string path)
-			{
-				AddDependency(factory, Resolve(projectRoot, path));
-			}
+			string databasePath = Resolve(projectRoot, compilationDatabase);
+			AddDependency(factory, databasePath);
 		}
 		if (clang != null)
 		{
@@ -248,7 +231,8 @@ internal static class ModRuntimeExporter
 			targetName,
 			output
 		);
-		MHTProcess.Run(factory.Session.Logger, executable, ToolPlatform.Arguments(executable, "header", "generate", request), projectRoot, timeout);
+		string[] generateArguments = new[] { "header", "generate", request };
+		MHTProcess.Run(factory.Session.Logger, executable, generateArguments, projectRoot, timeout);
 		string generatedManifest = Path.Combine(
 			output,
 			Path.GetFileNameWithoutExtension(project) + ".generated-artifacts.json"
@@ -262,8 +246,7 @@ internal static class ModRuntimeExporter
 				MHTProcess.Run(
 					factory.Session.Logger,
 					buildTool,
-					ToolPlatform.Arguments(
-						buildTool,
+					ToolPlatform.MakeToolArguments(
 						"build",
 						"stage-ue-host-sources",
 						"--project",
@@ -294,10 +277,9 @@ internal static class ModRuntimeExporter
 				new
 				{
 					format = "UMF.ModHostContextSet",
-					schemaVersion = 1,
+					schemaVersion = 0,
 					project,
 					engineDirectory = factory.Session.EngineDirectory,
-					contexts = new Dictionary<string, string>(),
 					generatedManifest,
 				}
 			)
@@ -321,7 +303,7 @@ internal static class ModRuntimeExporter
 		using JsonDocument manifest = ReadJson(manifestPath);
 		JsonElement batch = manifest.RootElement;
 		if (
-			batch.GetProperty("schemaVersion").GetInt32() != 5
+			batch.GetProperty("schemaVersion").GetInt32() != 0
 			|| RequiredText(batch, "format") != "UMF.GeneratedArtifacts"
 			|| RequiredText(batch, "outputLayout") != "Flat"
 			|| RequiredText(batch, "status") != "Complete"
@@ -463,53 +445,25 @@ internal static class ModRuntimeExporter
 
 	private static string FindExecutable(string pluginRoot, string projectRoot)
 	{
-		string? configured = Environment.GetEnvironmentVariable("UMF_MHT_EXECUTABLE");
+		string? configured = Environment.GetEnvironmentVariable("UMF_MOD_TOOL_EXECUTABLE");
 		if (configured != null)
 		{
-			string path = Resolve(projectRoot, configured);
-			return File.Exists(path)
-				? path
-				: throw new UhtException($"ModRuntime MHT: executable not found: \"{path}\"");
+			string explicitPath = Resolve(projectRoot, configured);
+			return File.Exists(explicitPath)
+				? explicitPath
+				: throw new UhtException($"ModRuntime MHT: executable not found: \"{explicitPath}\"");
 		}
-		string packaged = Path.Combine(pluginRoot, "Binaries", "ThirdParty", "ModHeaderTool");
-		IEnumerable<string> PackagedTools(string platform) =>
-			new[]
-			{
-				Path.Combine(packaged, platform, ToolPlatform.ExecutableName("MHT")),
-				Path.Combine(packaged, platform, ToolPlatform.ExecutableName("ModHeaderTool")),
-			};
-		string host = ToolPlatform.HostPlatform;
-		var candidates = PackagedTools(host)
-			.Prepend(LocalExecutable(pluginRoot, "ModTool"))
-			.Append(LocalExecutable(pluginRoot, "ModHeaderTool"));
-		if (host == "LinuxArm64")
-		{
-			// Older single-architecture packages used the same directory for both Linux hosts.
-			candidates = candidates.Concat(PackagedTools("Linux"));
-		}
-		foreach (string candidate in candidates)
-		{
-			if (File.Exists(candidate))
-			{
-				return candidate;
-			}
-		}
-		throw new UhtException("ModRuntime MHT: build the native tool and set UMF_MHT_EXECUTABLE to its path.");
+		string path = ToolPlatform.LocalExecutable(pluginRoot);
+		return File.Exists(path)
+			? path
+			: throw new UhtException($"ModRuntime MHT: ModTool was not found at \"{path}\". Run Setup.");
 	}
 
 	private static JsonDocument ReadJson(string path) => JsonDocument.Parse(File.ReadAllText(path));
 
 	private static string Resolve(string root, string path) => Path.GetFullPath(path, root);
 
-	internal static string LocalExecutable(string pluginRoot, string tool) =>
-		ToolPlatform.LocalExecutable(pluginRoot, tool);
-
-	private static bool SamePath(string left, string right) =>
-		string.Equals(
-			left,
-			right,
-			ToolPlatform.PathComparison
-		);
+	private static bool SamePath(string left, string right) => string.Equals(left, right, ToolPlatform.PathComparison);
 
 	private static string? OptionalText(JsonElement value, string name) =>
 		value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out _) ? RequiredText(value, name) : null;

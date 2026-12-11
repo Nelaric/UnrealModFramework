@@ -255,7 +255,7 @@ new file mode 100644
 +				File.WriteAllBytes(Request, JsonSerializer.SerializeToUtf8Bytes(new
 +				{
 +					format = "UnrealBuildTool.CompileActions",
-+					schemaVersion = 1,
++					schemaVersion = 0,
 +					Target = new
 +					{
 +						Project = Target.ProjectFile.FullName,

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModBlueprintExports.h"
 
+#include "Algo/AnyOf.h"
 #include "BlueprintActionDatabase.h"
 
 #include "ModBlueprintExportGraphSchema.h"
@@ -108,38 +109,20 @@ bool ValidateHookPolicy(FCompilerResultsLog& Log, const UModBlueprintHookExport*
 	return true;
 }
 
-bool HasExportName(const UModBlueprintExports* Exports, const UModBlueprintExportEntry* IgnoredEntry, const FName Name)
+bool HasExportName(const UModBlueprintExports* Exports, const UModBlueprintExportEntry* CurrentEntry, FName ExportName)
 {
-	for (const UModBlueprintAPIExport* Entry : Exports->APIs)
-	{
-		if (Entry && Entry != IgnoredEntry && Entry->GetExportName() == Name)
-		{
-			return true;
-		}
-	}
-	for (const UModBlueprintEventExport* Entry : Exports->Events)
-	{
-		if (Entry && Entry != IgnoredEntry && Entry->GetExportName() == Name)
-		{
-			return true;
-		}
-	}
-	for (const UModBlueprintHookExport* Entry : Exports->Hooks)
-	{
-		if (Entry && Entry != IgnoredEntry && Entry->GetExportName() == Name)
-		{
-			return true;
-		}
-	}
-	return false;
+	const auto HasRequestedName = [CurrentEntry, ExportName](const UModBlueprintExportEntry* Candidate)
+	{ return Candidate && Candidate != CurrentEntry && Candidate->GetExportName() == ExportName; };
+	return Algo::AnyOf(Exports->APIs, HasRequestedName) || Algo::AnyOf(Exports->Events, HasRequestedName) ||
+	       Algo::AnyOf(Exports->Hooks, HasRequestedName);
 }
 
 bool ValidateDisplayName(const UBlueprint* Blueprint, const UClass* EntryClass, const UModBlueprintExportEntry* Entry,
                          const FString& NewName, FText& ErrorMessage)
 {
-	const FString Name = NormalizeDisplayName(EntryClass, NewName);
-	const FString ExportName = MakeExportName(EntryClass, Name);
-	if (!Blueprint || Name.IsEmpty())
+	const FString DisplayName = NormalizeDisplayName(EntryClass, NewName);
+	const FString ExportName = MakeExportName(EntryClass, DisplayName);
+	if (!Blueprint || DisplayName.IsEmpty())
 	{
 		ErrorMessage = LOCTEXT("EmptyName", "名称不能为空");
 		return false;
@@ -167,10 +150,10 @@ bool ValidateDisplayName(const UBlueprint* Blueprint, const UClass* EntryClass, 
 		return false;
 	}
 	FKismetNameValidator Validator(Blueprint, Entry ? Entry->GetExportName() : NAME_None);
-	const EValidatorResult Result = Validator.IsValid(ExportName);
-	if (Result != EValidatorResult::Ok)
+	const EValidatorResult KismetNameCheck = Validator.IsValid(ExportName);
+	if (KismetNameCheck != EValidatorResult::Ok)
 	{
-		ErrorMessage = INameValidatorInterface::GetErrorText(ExportName, Result);
+		ErrorMessage = INameValidatorInterface::GetErrorText(ExportName, KismetNameCheck);
 		return false;
 	}
 	if (Graph && !Graph->Rename(*ExportName, Graph->GetOuter(), REN_Test))

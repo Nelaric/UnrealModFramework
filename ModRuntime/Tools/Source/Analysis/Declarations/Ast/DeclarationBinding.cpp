@@ -2,10 +2,8 @@
 #include "DeclarationBinding.h"
 
 #include "Analysis/Declarations/Ast/CursorSource.h"
-#include "Analysis/Declarations/Ast/Location.h"
 #include "Analysis/Declarations/Ast/TypeResolution.h"
-#include "Analysis/Declarations/Generation/APIParameter.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
 #include "Analysis/Declarations/Generation/TypeIdentity.h"
 #include "Analysis/Declarations/Metadata/MetadataField.h"
@@ -118,7 +116,7 @@ bool DeclarationBinding::CheckGap(const ExportMacro& Macro, const Source& Source
 	return *Reflected;
 }
 
-void DeclarationBinding::BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, API& API)
+void DeclarationBinding::BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, APIExport& API)
 {
 	if (Clang.clang_getCXXAccessSpecifier(Method) != CX_CXXPublic || Clang.clang_CXXMethod_isStatic(Method) ||
 	    Clang.clang_Cursor_isVariadic(Method) || Clang.clang_CXXMethod_isDeleted(Method) ||
@@ -157,11 +155,11 @@ void DeclarationBinding::BindSignature(GenerationModel& Model, ClangLibrary& Cla
 	}
 }
 
-API DeclarationBinding::Bind(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, const Source& Source,
-                             CXCursor Method)
+APIExport DeclarationBinding::Bind(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, const Source& Source,
+                                   CXCursor Method)
 {
 	const auto Start =
-	    CursorSource::ReadLocation(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Method)));
+	    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Method)));
 	const bool bReflected = CheckGap(Macro, Source, Start.Offset);
 	const auto Parent = Clang.clang_getCursorSemanticParent(Method);
 	auto Scope = Field(Macro, "Scope");
@@ -170,7 +168,7 @@ API DeclarationBinding::Bind(GenerationModel& Model, ClangLibrary& Clang, Export
 		Scope = TypeResolution::InferExportScope(Clang, Parent, Macro);
 	}
 	const auto& Owner = TypeResolution::ResolveRecord(Model, Clang, Parent, Macro, {}, Scope);
-	API API;
+	APIExport API;
 	API.Owner = Owner.Identity.CppName;
 	API.Module = Owner.Module;
 	API.Version = Field(Macro, "ExportVersion");

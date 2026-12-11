@@ -6,7 +6,6 @@
 #pragma once
 
 #include <filesystem>
-#include <initializer_list>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -36,8 +35,8 @@ public:
 	 * @param Document Parsed JSON document containing the fields consumed by this
 	 * operation.
 	 * @param Format Format supplied for the current operation.
-	 * @param Versions Versions supplied for the current operation.
+	 * @param Version Exact schema version required by the reader.
 	 */
-	static void RequireFormat(const Json& Document, std::string_view Format, std::initializer_list<int> Versions = {1});
+	static void RequireFormat(const Json& Document, std::string_view Format, int Version = 0);
 };
 } // namespace Mod::SDKTool

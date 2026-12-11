@@ -2,12 +2,11 @@
 #include "TypeResolution.h"
 
 #include "Analysis/Declarations/Ast/CursorSource.h"
-#include "Analysis/Declarations/Ast/Location.h"
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Files/Path.h"
 #include "Analysis/Declarations/Generation/GenerationFields.h"
 #include "Analysis/Declarations/Generation/TypeIdentity.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 
 #include <algorithm>
 #include <clang-c/Index.h>
@@ -152,8 +151,7 @@ TypeIdentity TypeResolution::DiscoverIdentity(GenerationModel& Model, ClangLibra
 		{
 			CursorSource::Fail(Macro, "the UHT and compilation module disagree for '" + Name + "'.");
 		}
-		Id = Reflection.LegacyId.empty() ? "ue." + GenerationFields::Fold(Reflection.Path.substr(8))
-		                                 : Reflection.LegacyId;
+		Id = "ue." + GenerationFields::Fold(Reflection.Path.substr(8));
 	}
 	if (bEngine)
 	{
@@ -196,7 +194,7 @@ ResolvedType& TypeResolution::ResolveRecord(GenerationModel& Model, ClangLibrary
 	}
 	const std::string Name = CursorSource::QualifiedName(Clang, Record);
 	const auto File =
-	    fs::canonical(CursorSource::ReadLocation(Clang, Clang.clang_getCursorLocation(Record), true).File);
+	    fs::canonical(CursorSource::ReadExpansionPosition(Clang, Clang.clang_getCursorLocation(Record), true).File);
 	if (auto It = Model.Types.find(Name); It != Model.Types.end())
 	{
 		if (It->second.DeclarationFile != File)
@@ -293,11 +291,11 @@ ResolvedType& TypeResolution::ResolveRecord(GenerationModel& Model, ClangLibrary
 	                           : Reflected != Model.Input.Reflection.end() ? Reflected->second.Module
 	                                                                       : Type.Module;
 	Type.Identity = DiscoverIdentity(Model, Clang, Record, Macro, File, LogicalModule, Scope, !Engine.Include.empty());
-	Type.Symbol = "T_" + Hash::HashBytes(Type.Identity.Id).substr(0, 16);
+	Type.Symbol = "T_" + BuildTool::Hash::HashBytes(Type.Identity.Id).substr(0, 16);
 	return Model.Types.emplace(Name, std::move(Type)).first->second;
 }
 
-APIType TypeResolution::ResolveType(GenerationModel& Model, ClangLibrary& Clang, CXType Type, const API& API,
+APIType TypeResolution::ResolveType(GenerationModel& Model, ClangLibrary& Clang, CXType Type, const APIExport& API,
                                     bool bInput)
 {
 	Type = Clang.clang_getCanonicalType(Type);
@@ -365,8 +363,8 @@ APIType TypeResolution::ResolveType(GenerationModel& Model, ClangLibrary& Clang,
 			{
 				CursorSource::Fail(API.Macro, "input '" + Result.Cpp + "' requires a complete UObject class.");
 			}
-			const auto File =
-			    fs::canonical(CursorSource::ReadLocation(Clang, Clang.clang_getCursorLocation(Definition), true).File);
+			const auto File = fs::canonical(
+			    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getCursorLocation(Definition), true).File);
 			const auto Engine = FindEngineHeader(Model.Input, File);
 			Result.Kind = APIType::EKind::ObjectInput;
 			Result.Object = CursorSource::QualifiedName(Clang, Definition);

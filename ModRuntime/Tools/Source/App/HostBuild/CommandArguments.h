@@ -14,11 +14,9 @@ namespace Mod::BuildTool
 /// Parsed options and the selected host-build command.
 struct CommandArguments
 {
-	/** @brief Name by which this record is identified in ModTool's command-line
-	 * interface.
-	 */
-	const std::string& Name;
-	/// Lookup table for options maintained by the command arguments.
+	/// Selected command name retained through execution by shared runners.
+	std::string Name;
+	/// Validated values indexed by their command-line option spelling.
 	std::map<std::string, std::string> Options;
 };
 } // namespace Mod::BuildTool

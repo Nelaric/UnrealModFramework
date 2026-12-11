@@ -19,7 +19,7 @@ namespace Mod::Extension
 namespace
 {
 constexpr uint32 SaveMagic = 0x53464D55;
-constexpr uint32 FormatVersion = 1;
+constexpr uint32 FormatVersion = 0;
 constexpr int64 MaxSaveBytes = 32 * 1024 * 1024;
 constexpr int32 MaxBlockBytes = 4 * 1024 * 1024;
 constexpr int32 MaxMods = 128;
@@ -253,7 +253,7 @@ bool FModExtensionSave::Capture(const UModExtensionSubsystem& Extensions, const 
 {
 	Error.Reset();
 	if (!Extensions.IsReady() &&
-	    (!IsInGameThread() || !Extensions.State || Extensions.State->Phase != FModExtensionWorld::EState::Preparing ||
+	    (!IsInGameThread() || !Extensions.State || Extensions.State->Phase != FModExtensionWorld::EPhase::Preparing ||
 	     !Extensions.State->bStagingSavedState))
 	{
 		return Fail(Error, TEXT("The World is not ready to capture save metadata."));
@@ -300,7 +300,7 @@ bool FModExtensionSave::Admit(const UModExtensionSubsystem& Extensions, const FM
 {
 	Error.Reset();
 	if (!IsInGameThread() || !Extensions.State ||
-	    (Extensions.State->Phase != FModExtensionWorld::EState::Preparing && !Extensions.IsReady()) || !Valid(Original))
+	    (Extensions.State->Phase != FModExtensionWorld::EPhase::Preparing && !Extensions.IsReady()) || !Valid(Original))
 	{
 		return Fail(Error, TEXT("The save or current World is unavailable."));
 	}
@@ -316,7 +316,7 @@ bool FModExtensionSave::Admit(const UModExtensionSubsystem& Extensions, const FM
 		    State->Mods.FindByPredicate([&Record](const auto& Mod) { return Mod.Package->ModId == Record.ModId; });
 		if (!Found)
 		{
-			// Older saves may have retained an optional flag after adding a reference.
+			// A persistent reference makes its package required.
 			if (Record.bRequired || HasPersistentReference(Original, Record.ModId))
 			{
 				return Fail(Error, Record.ModId + TEXT(": required save package is unavailable."));
@@ -341,7 +341,7 @@ bool FModExtensionSave::Migrate(const UModExtensionSubsystem& Extensions, const 
 		return false;
 	}
 	const auto State = Extensions.State;
-	++State->Depth;
+	++State->DispatchDepth;
 	ON_SCOPE_EXIT
 	{
 		State->FinishDispatch();

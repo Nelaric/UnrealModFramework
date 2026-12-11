@@ -16,7 +16,7 @@ Use Python 3.12 and a native C++20 toolchain. From the repository root, run Setu
 | Linux | GNU C++ | `sh Setup.sh` |
 | macOS | AppleClang from Xcode or Command Line Tools | `sh Setup.sh` |
 
-Setup uses CMake 3.20 or later. Its first dependency download requires network access. It verifies the dependency packages, prepares libclang with its matching resource headers and builds the Release C++ tools ModHeaderTool, ModSourceTool, ModBuildTool and ModSDKTool under `ModRuntime/Tools/build/<tool>/`.
+Setup uses CMake 3.20 or later. Its first dependency download requires network access. It verifies the dependency packages, prepares libclang with its matching resource headers and builds the Release `ModTool` executable under `ModRuntime/Tools/build/ModTool/`.
 
 Run `python Setup/ConfigureTestSuite.py` from the repository root. This installs the current distribution as `TestSuite/Plugins/ModRuntime`. Rerun it after changing the plugin or tools. If it reports a manually installed copy, move that copy before staging the repository distribution.
 
@@ -92,6 +92,10 @@ Use the project rules and Epic's C++ standard together. Report conflicts with th
 - Every project-authored `UCLASS`, including private, Editor and test classes, explicitly uses `MinimalAPI`. Keep class-level `*_API` macros off reflected class declarations. Export only individual non-inline members required across modules. Expose supported workflows to Blueprint.
 - Keep public headers self-contained. Put implementation headers, concrete integrations and vendor SDKs in private or optional modules. Mark dependencies public in `.Build.cs` only if public headers require them. Runtime stays independent of Editor and game-specific modules. Prohibit cycles. Record a new module's responsibility, dependencies and supported targets.
 - Use UE types for UE-facing interfaces and released C ABI types for independent native extensions. Prefer typed constants and narrow interfaces. Justify new project macros and use Epic naming. Use clang-format for C++ and CSharpier for UE C#.
+
+### Readability
+
+Name values for their role and present business steps in execution order. Use named intermediate values when nested expressions would make readers reconstruct that order. Keep compatibility rules explicit and use language features where they make the intent easier to see.
 
 ### Public APIs, failures and Doxygen
 
@@ -367,12 +371,11 @@ PLUGIN_API PluginInstance* CreatePlugin();
 InvokePluginCallback(Plugin);
 ~~~
 
-##### 7.3 ABI compatibility
+##### 7.3 ABI layout
 
 ~~~cpp
 // ABI:
-// Preserve the offsets of existing fields for ABI v1 clients.
-// Any extension must follow the documented size-negotiation rules.
+// Check the v0 version and exact descriptor size before reading any fields after struct_size.
 
 struct PluginDescriptor
 {

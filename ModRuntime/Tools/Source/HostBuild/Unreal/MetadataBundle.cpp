@@ -500,7 +500,7 @@ Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 
 void ValidateBlueprints(const Json& Blueprints)
 {
-	if (Blueprints.at("format") != "UMF.BlueprintExports" || Blueprints.at("schemaVersion") != 1 ||
+	if (Blueprints.at("format") != "UMF.BlueprintExports" || Blueprints.at("schemaVersion") != 0 ||
 	    !Blueprints.at("types").is_array() || !Blueprints.at("inputs").is_array())
 	{
 		throw std::runtime_error("Invalid Blueprint export snapshot.");
@@ -540,7 +540,7 @@ Bundle ReadBundle(const UEHookTarget& Target, const Roots& Files)
 	const auto Directory = fs::canonical(Path::FileSystemPath(Target.Metadata));
 	const auto Bytes = File::ReadFile(Directory / "manifest.json");
 	const auto Manifest = Json::parse(Bytes);
-	if (Manifest.at("format") != Format || Manifest.at("schemaVersion") != 1 ||
+	if (Manifest.at("format") != Format || Manifest.at("schemaVersion") != 0 ||
 	    Manifest.at("generatorVersion") != Generator || Manifest.at("sourceCommit") != Target.SourceCommit ||
 	    Manifest.at("engine") != EngineIdentity(Target, Files) || Manifest.at("project") != Files.Encode(Files.Project))
 	{
@@ -665,7 +665,7 @@ void WriteBundle(const UEHookTarget& Producer, const Roots& Files, const fs::pat
 	}
 
 	Json Manifest = {{"format", Format},
-	                 {"schemaVersion", 1},
+	                 {"schemaVersion", 0},
 	                 {"generatorVersion", Generator},
 	                 {"project", Options.at("Project")},
 	                 {"engine", EngineIdentity(Producer, Files)},
