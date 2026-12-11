@@ -32,6 +32,7 @@ bool IsLive(const FHandler& Handler, const UObject& Source)
 {
 	const auto* Owner = Handler.Owner.Get();
 	const auto* Target = Handler.Target.Get();
+	const FScopedModWorld Scope(Owner, Source.GetWorld());
 	if (!Owner || !Target || Owner->GetWorld() != Target->GetWorld() ||
 	    (Handler.MatchesSource && !Handler.MatchesSource(Source)))
 	{
@@ -50,6 +51,7 @@ bool IsLive(const FHandler& Handler, const UObject& Source)
 
 template <class T> THookDecision<T> CallHook(const FHandler& Handler, UObject& Source, T Value)
 {
+	const FScopedModWorld Scope(Handler.Owner.Get(), Source.GetWorld());
 	if constexpr (std::is_same_v<T, float>)
 	{
 		if (Handler.Hook)
@@ -75,6 +77,7 @@ template <class T> THookDecision<T> CallHook(const FHandler& Handler, UObject& S
 
 template <class T> EError CallEvent(const FHandler& Handler, UObject& Source, T Value)
 {
+	const FScopedModWorld Scope(Handler.Owner.Get(), Source.GetWorld());
 	if constexpr (std::is_same_v<T, float>)
 	{
 		if (Handler.Event)
@@ -401,6 +404,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 				{
 					continue;
 				}
+				const FScopedModWorld Scope(Handler->Owner.Get(), Source.GetWorld());
 				const auto Frame = MakeShared<FContinuation>();
 				Frame->Call = [&](T NextValue) -> TCoreResult<T>
 				{
@@ -460,6 +464,7 @@ THookResult<T> FChannel::Invoke(UObject& Source, T Value, TFunctionRef<TCoreResu
 			}
 			if (Replacement && IsLive(*Replacement, Source))
 			{
+				const FScopedModWorld Scope(Replacement->Owner.Get(), Source.GetWorld());
 				TSharedPtr<const uint8> Lifetime;
 				if constexpr (std::is_same_v<T, FPayload>)
 				{

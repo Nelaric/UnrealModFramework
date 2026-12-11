@@ -31,27 +31,58 @@ class UModNativeExtensionInstance final : public UModInstance
 
 namespace Mod::Extension
 {
-/** @brief Provides native extension support for the generated API and
- * extension runtime.
- */
+/// Retains a loaded Mod library and its optional GameInstance session.
+class FNativeGameInstance final
+{
+public:
+	/// Closes the GameInstance session while the library is still resident.
+	~FNativeGameInstance();
+	/** @brief Loads a Mod library and starts its GameInstance entry when present.
+	 * @param Package Mounted package whose native library is loaded.
+	 * @param Error Receives the failure diagnostic.
+	 * @pre Call on the Game Thread.
+	 * @return True when a GameInstance or legacy entry is available.
+	 */
+	bool Open(const Mod::Loader::FMountedPackage& Package, FString& Error);
+
+private:
+	friend class FNativeExtension;
+	/** @brief Logs a message on behalf of a live GameInstance session.
+	 * @param Session Token identifying the native session.
+	 * @param Message Borrowed UTF-8 message.
+	 * @return Native status for the log request.
+	 */
+	static uint32_t UMF_EXTENSION_CALL Log(uint64_t Session, UMF_NativeString Message);
+	/// Keeps the native entries resident through session teardown.
+	Mod::Loader::FNativeLibrary Library;
+	/// Contains the GameInstance entry and supported legacy entries.
+	Mod::Loader::FNativeEntries Entries;
+	/// Stores the callbacks returned by the GameInstance entry.
+	UMF_GameInstanceSessionV1 Session{};
+	/// Identifies the native GameInstance to host callbacks.
+	uint64 SessionId = 0;
+};
+
+/// Owns a native extension session and its bindings for one World.
 class FNativeExtension final : public TSharedFromThis<FNativeExtension>
 {
 public:
 	/// Releases resources owned by the native extension.
 	~FNativeExtension();
-	/** @brief Opens the package used by the native extension.
-	 * @param Package Package supplied for the current operation.
-	 * @param Instance Instance supplied for the current operation.
-	 * @param World World whose extension or API state is being accessed.
-	 * @param Error Receives diagnostic information if the operation fails.
-	 * @return Whether the native extension accepted the requested operation.
+	/** @brief Opens a World session in the native Mod library.
+	 * @param Package Mounted package identifying the extension.
+	 * @param InImage Retained native library and GameInstance session.
+	 * @param Instance Host instance that owns the session's authorizations.
+	 * @param World World state in which the extension registers.
+	 * @param Error Receives the startup diagnostic on failure.
+	 * @return True when the native entry accepts the World session.
 	 */
-	bool Open(const Mod::Loader::FMountedPackage& Package, UModNativeExtensionInstance& Instance,
-	          TSharedRef<FModExtensionWorld> World, FString& Error);
-	/** @brief Returns the notify associated with the native extension.
-	 * @param Phase Phase supplied for the current operation.
-	 * @param Error Receives diagnostic information if the operation fails.
-	 * @return True on success, or false when the operation cannot complete.
+	bool Open(const Mod::Loader::FMountedPackage& Package, TSharedRef<FNativeGameInstance> InImage,
+	          UModNativeExtensionInstance& Instance, TSharedRef<FModExtensionWorld> World, FString& Error);
+	/** @brief Delivers a World lifecycle phase to the optional native callback.
+	 * @param Phase Lifecycle phase being entered.
+	 * @param Error Receives the diagnostic when the callback fails.
+	 * @return True on success or when the extension has no lifecycle callback.
 	 */
 	bool Notify(UMF_NativeLifecycle Phase, FString& Error);
 	/** @brief Returns the reflect associated with the native extension.
@@ -213,7 +244,7 @@ private:
 	uint64 SessionId = 0;
 	/// Records the ABI version selected for the native extension.
 	uint32 ABIVersion = 0;
-	/// Records the library selected for the native extension.
-	Mod::Loader::FNativeLibrary Library;
+	/// Keeps the library and GameInstance alive through World teardown.
+	TSharedPtr<FNativeGameInstance> Image;
 };
 } // namespace Mod::Extension

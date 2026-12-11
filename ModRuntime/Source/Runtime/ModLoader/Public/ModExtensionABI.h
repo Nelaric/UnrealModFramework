@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionABI.h
- * @brief C ABI for World-scoped native Mod registration and dispatch.
+ * @brief C ABI for native Mod lifecycle, World registration and dispatch.
  * @details Host and Mod exchange versioned records, bounded buffers and
  * opaque handles. Use the definitions for the selected registration ABI.
  *
@@ -33,6 +33,8 @@
 #define UMF_NATIVE_SDK_ABI_VERSION 2u
 /// Registration export name resolved for a native author SDK Mod.
 #define UMF_NATIVE_SDK_ENTRY "UMF_RegisterExtensionsV2"
+#define UMF_GAME_INSTANCE_ABI_VERSION 1u
+#define UMF_GAME_INSTANCE_ENTRY "UMF_OpenGameInstanceV1"
 
 #ifdef __cplusplus
 extern "C"
@@ -543,6 +545,38 @@ extern "C"
 	 */
 	typedef uint32_t(UMF_EXTENSION_CALL* UMF_ExtensionEntryV2)(const UMF_ExtensionHostV2* Host, uint64_t Session,
 	                                                           UMF_ExtensionSessionV2* Out);
+
+	/// Functions available before any World has been attached to the Mod.
+	typedef struct UMF_GameInstanceHostV1
+	{
+		uint32_t StructSize;
+		uint32_t Version;
+		uint32_t(UMF_EXTENSION_CALL* Log)(uint64_t Session, UMF_NativeString Message);
+	} UMF_GameInstanceHostV1;
+
+	/// Registers a V2 World session using the live GameInstance Mod state.
+	typedef uint32_t(UMF_EXTENSION_CALL* UMF_GameInstanceWorldV1)(uint64_t User, const UMF_ExtensionHostV2* Host,
+	                                                              uint64_t Session, UMF_ExtensionSessionV2* Out);
+
+	/** @brief Mod state shared by the Worlds of one GameInstance.
+	 * @details Close releases Mod state after all child Worlds have closed.
+	 */
+	typedef struct UMF_GameInstanceSessionV1
+	{
+		uint32_t StructSize;
+		uint32_t Version;
+		uint64_t User;
+		UMF_GameInstanceWorldV1 OpenWorld;
+		UMF_ExtensionCloseV1 Close;
+	} UMF_GameInstanceSessionV1;
+
+	/** @brief Starts an admitted Mod and runs its load callback.
+	 * @pre Call on the Game Thread.
+	 * @details Return the matching version and size. The host closes a
+	 * valid partial session returned on failure.
+	 */
+	typedef uint32_t(UMF_EXTENSION_CALL* UMF_GameInstanceEntryV1)(const UMF_GameInstanceHostV1* Host, uint64_t Session,
+	                                                              UMF_GameInstanceSessionV1* Out);
 
 #pragma pack(pop)
 

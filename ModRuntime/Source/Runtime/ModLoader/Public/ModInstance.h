@@ -10,6 +10,35 @@
 
 #include "ModInstance.generated.h"
 
+namespace Mod
+{
+/** @brief Supplies the World of a synchronous callback to a GameInstance Mod.
+ * @details A null World scopes the callback to GameInstance-only operations.
+ * The previous context is restored when the call exits on the Game Thread.
+ */
+class MODLOADER_API FScopedModWorld final
+{
+public:
+	/** @brief Scopes a persistent instance to the callback World.
+	 * @param Instance Persistent instance, when the receiver is a Mod.
+	 * @param World World binding, or null for a GameInstance callback.
+	 */
+	FScopedModWorld(const UObject* Instance, UWorld* World);
+	/// Restores the previous callback context.
+	~FScopedModWorld();
+	/// A callback context cannot be copied.
+	FScopedModWorld(const FScopedModWorld&) = delete;
+	/** @brief Deletes assignment of a callback context.
+	 * @return Reference to the scope in the deleted signature.
+	 */
+	FScopedModWorld& operator=(const FScopedModWorld&) = delete;
+
+private:
+	const UObject* Owner = nullptr;
+	TOptional<TWeakObjectPtr<UWorld>> Previous;
+};
+} // namespace Mod
+
 /// Blueprint payload describing the outcome of one Mod mount attempt.
 USTRUCT(BlueprintType)
 struct MODLOADER_API FModLoadNotification
@@ -148,6 +177,13 @@ public:
 		OnModBind();
 	}
 
+	/// Releases resources specific to a World while its cleanup context is active.
+	UFUNCTION(BlueprintNativeEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod World Closing"))
+	MODLOADER_API void ExecuteOnModWorldClosing();
+	virtual void ExecuteOnModWorldClosing_Implementation()
+	{
+	}
+
 	/// Resolves a declared service within the caller's World.
 	using FAcquireModService = bool (*)(UModInstance&, FName, FName, const TCHAR*, uint64&, uint64&);
 	/** @brief Installs the Game Thread service resolver. Null clears the bridge.
@@ -175,6 +211,16 @@ public:
 	 * @param ModId Package identity for registration and authorization.
 	 */
 	static MODLOADER_API void SetExtensionWorld(UModInstance& Instance, UWorld& World, FString ModId);
+	/** @brief Associates the package ID for this GameInstance session.
+	 * @param ModId Active package identity.
+	 */
+	MODLOADER_API void SetExtensionGameInstance(FString ModId);
+	/// Releases a persistent instance after its Worlds have drained.
+	MODLOADER_API void ReleaseExtensionGameInstance();
+	/** @brief Clears this instance's timers and latent actions.
+	 * @param World World owning the timers and latent actions.
+	 */
+	MODLOADER_API void ClearExtensionWorldActions(UWorld& World);
 	/** @brief Calls registration before the World plan becomes ready.
 	 * @pre Call on the Game Thread.
 	 */

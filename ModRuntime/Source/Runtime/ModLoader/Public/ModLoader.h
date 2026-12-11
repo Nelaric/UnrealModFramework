@@ -270,8 +270,12 @@ public:
 	 * @return The startup results selected for Mod loading and mounting.
 	 */
 	virtual TArray<FLoadResult> GetStartupResults() const = 0;
+	/** @brief Reports startup scan readiness on the Game Thread.
+	 * @return Whether the scan finished, including with an empty selection.
+	 */
+	virtual bool HasCompletedStartup() const = 0;
 	/** @brief Pins the selected package session on the Game Thread.
-	 * @return Shared ref result for pin package session.
+	 * @return An owning reference to the current package session lease.
 	 */
 	virtual TSharedRef<const FPackageSessionLease> PinPackageSession() = 0;
 	/** @brief Whether the loader is blocked pending restart. Use on Game Thread.

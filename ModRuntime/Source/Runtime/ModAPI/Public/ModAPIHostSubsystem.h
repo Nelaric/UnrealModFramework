@@ -15,6 +15,13 @@ class UModInstance;
 struct FModExtensionSession;
 struct FModExtensionWorld;
 
+namespace Mod::Loader
+{
+enum class ELoadOrigin : uint8;
+struct FLoadResult;
+struct FPackageSelection;
+} // namespace Mod::Loader
+
 namespace Mod::API
 {
 /// An authorized caller and its generated player service binding.
@@ -115,6 +122,17 @@ public:
 	 */
 	MODAPI_API TModResult<void> RevokeCaller(const Mod::API::FCaller& Caller);
 
+	/** @brief Starts the Mod session for this GameInstance on the Game Thread.
+	 * @param Selection Enabled, required and pinned archives for the session.
+	 * @param Grants Exact capability overrides for the selected Mods.
+	 * @param OutError Diagnostic if startup or selection fails.
+	 * @return Whether the selected Mods completed GameInstance startup.
+	 * @details World preparation reuses this set. For explicit package
+	 * selection, call this before opening the first World.
+	 */
+	MODAPI_API bool StartExtensionSession(const Mod::Loader::FPackageSelection& Selection,
+	                                      const TMap<FString, TSet<FName>>& Grants, FString& OutError);
+
 	/** @brief Releases the selected Mod set on the game thread.
 	 * @return Whether all extension Worlds have drained and the set can change.
 	 */
@@ -142,13 +160,15 @@ public:
 	 * the same World as the requesting Mod.
 	 */
 	TModResult<Mod::API::FWorldCaller> AuthorizeWorldCaller(UModInstance& Mod, FName TypeId, const TCHAR* Signature);
-	/** @brief Revokes all native World callers issued for this lifecycle instance.
-	 * @param Mod Mod supplied for the current operation.
+	/** @brief Revokes calls bound to a Mod instance.
+	 * @param Mod Instance whose callers are revoked.
+	 * @param World Scope to revoke, or null for all Worlds of the instance.
 	 * @pre Call on the Game Thread.
 	 */
-	void RevokeModCallers(UModInstance& Mod);
-	/** @brief Borrows the registry until subsystem shutdown, or returns null.
-	 * @return Registry result for registry.
+	void RevokeModCallers(UModInstance& Mod, const UWorld* World = nullptr);
+	/** @brief Gives callers access to the GameInstance's API registry.
+	 * @return A borrowed registry, or nullptr if unavailable.
+	 * @details The registry is valid until subsystem shutdown.
 	 */
 	MODAPI_API Mod::API::FRegistry* GetRegistry() const
 	{
@@ -164,6 +184,7 @@ private:
 	friend struct FModExtensionWorld;
 	/// Shared extension session state used by the mod API host subsystem.
 	TSharedPtr<FModExtensionSession> ExtensionSession;
+	FDelegateHandle LoadCompletionHandle;
 
 	/// Provides player scope support for the generated API and extension runtime.
 	struct FPlayerScope
@@ -222,6 +243,9 @@ private:
 	 * @param Entry Player scope supplied to the mod API host subsystem.
 	 */
 	void ReleasePlayerScope(const TWeakObjectPtr<ULocalPlayer>& Player, const FPlayerScope& Entry);
+	void OnModLoadCompleted(Mod::Loader::ELoadOrigin Origin, const FString& Path,
+	                        TConstArrayView<Mod::Loader::FLoadResult> Results);
+	void StartDefaultExtensionSession();
 
 	/// Owned registry released with the mod API host subsystem.
 	TUniquePtr<Mod::API::FRegistry> Registry;
@@ -233,8 +257,8 @@ private:
 	TMap<TWeakObjectPtr<ULocalPlayer>, FPlayerScope> Players;
 	/// Shared world caller policy state used by the mod API host subsystem.
 	TSharedPtr<const FAuthorizeWorldCaller> WorldCallerPolicy;
-	/** @brief Weak Unreal object reference for the mod callers in the mod API host
-	 * subsystem.
-	 */
-	TMap<TWeakObjectPtr<UModInstance>, TMap<FName, Mod::API::FWorldCaller>> ModCallers;
+	/// Identifies a provider within one World.
+	using FWorldProviderKey = TPair<TWeakObjectPtr<const UWorld>, FName>;
+	/// Stores issued callers by lifecycle instance, World, and provider.
+	TMap<TWeakObjectPtr<UModInstance>, TMap<FWorldProviderKey, Mod::API::FWorldCaller>> ModCallers;
 };

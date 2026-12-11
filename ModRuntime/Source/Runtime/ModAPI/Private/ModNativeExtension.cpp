@@ -22,12 +22,24 @@ using API::FNativeAccess;
 
 uint64 LastToken = 0;
 TMap<uint64, TWeakPtr<FNativeExtension>> Sessions;
+TMap<uint64, FString> GameInstanceModIds;
 using FNativeNext = TFunction<uint32(const void*, uint32, void*, uint32&)>;
 TMap<uint64, TSharedRef<FNativeNext>> Continuations;
 
 uint64 NewToken()
 {
 	return LastToken == MAX_uint64 ? 0 : ++LastToken;
+}
+
+uint32 LogNativeMessage(const FString& ModId, UMF_NativeString Message)
+{
+	if (!Message.Data || Message.Size > 4096)
+	{
+		return UMF_ExtensionInvalid;
+	}
+	const FUTF8ToTCHAR Text(Message.Data, static_cast<int32>(Message.Size));
+	UE_LOG(LogTemp, Log, TEXT("[%s] %.*s"), *ModId, Text.Length(), Text.Get());
+	return UMF_ExtensionOk;
 }
 
 uint32 Status(EError Error)
@@ -454,13 +466,92 @@ struct FNativeExtension::FCallback
 	}
 };
 
+FNativeGameInstance::~FNativeGameInstance()
+{
+	if (Session.Close)
+	{
+#if !PLATFORM_EXCEPTIONS_DISABLED
+		try
+		{
+#endif
+			Session.Close(Session.User);
+#if !PLATFORM_EXCEPTIONS_DISABLED
+		}
+		catch (...)
+		{
+			UE_LOG(LogTemp, Error, TEXT("Native Mod GameInstance shutdown raised an exception."));
+		}
+#endif
+	}
+	GameInstanceModIds.Remove(SessionId);
+}
+
+bool FNativeGameInstance::Open(const Mod::Loader::FMountedPackage& Package, FString& Error)
+{
+	check(IsInGameThread());
+	Entries = Library.Open(Package, Error);
+	if (!Entries.GameInstance)
+	{
+		return Entries.V1 || Entries.V2;
+	}
+	SessionId = NewToken();
+	if (!SessionId)
+	{
+		Error = Package.ModId + TEXT(": could not allocate a native GameInstance session.");
+		return false;
+	}
+	GameInstanceModIds.Add(SessionId, Package.ModId);
+	static const UMF_GameInstanceHostV1 Host{sizeof(UMF_GameInstanceHostV1), UMF_GAME_INSTANCE_ABI_VERSION, &Log};
+	UMF_GameInstanceSessionV1 Reply{sizeof(Reply), UMF_GAME_INSTANCE_ABI_VERSION, 0, nullptr, nullptr};
+	uint32 Result = UMF_ExtensionCallbackFailed;
+#if !PLATFORM_EXCEPTIONS_DISABLED
+	try
+	{
+#endif
+		Result = Entries.GameInstance(&Host, SessionId, &Reply);
+#if !PLATFORM_EXCEPTIONS_DISABLED
+	}
+	catch (...)
+	{
+	}
+#endif
+	if (Reply.StructSize != sizeof(Reply) || Reply.Version != UMF_GAME_INSTANCE_ABI_VERSION)
+	{
+		Result = UMF_ExtensionSignature;
+	}
+	else
+	{
+		Session = Reply;
+		if (Result == UMF_ExtensionOk && (!Session.OpenWorld || !Session.Close))
+		{
+			Result = UMF_ExtensionInvalid;
+		}
+	}
+	if (Result != UMF_ExtensionOk)
+	{
+		Error = FString::Printf(TEXT("%s: native GameInstance startup failed (%u)."), *Package.ModId, Result);
+		return false;
+	}
+	return true;
+}
+
+uint32_t UMF_EXTENSION_CALL FNativeGameInstance::Log(uint64_t Session, UMF_NativeString Message)
+{
+	if (!IsInGameThread())
+	{
+		return UMF_ExtensionWrongThread;
+	}
+	const FString* ModId = GameInstanceModIds.Find(Session);
+	return ModId ? LogNativeMessage(*ModId, Message) : UMF_ExtensionExpired;
+}
+
 FNativeExtension::~FNativeExtension()
 {
 	Close();
 }
 
-bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, UModNativeExtensionInstance& Instance,
-                            TSharedRef<FModExtensionWorld> State, FString& Error)
+bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, TSharedRef<FNativeGameInstance> InImage,
+                            UModNativeExtensionInstance& Instance, TSharedRef<FModExtensionWorld> State, FString& Error)
 {
 	static const UMF_ExtensionHostV1 Host{
 	    sizeof(UMF_ExtensionHostV1), UMF_EXTENSION_ABI_VERSION, &Register, &Unregister, &Next, &FindHostQuery};
@@ -474,20 +565,19 @@ bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, UModNat
 	                                         &ResolveObject,
 	                                         &Reference,
 	                                         &ObjectPath};
-	const auto Entries = Library.Open(Package, Error);
-	if (!Entries.V1 && !Entries.V2)
-	{
-		return false;
-	}
 	SessionId = NewToken();
 	if (!SessionId)
 	{
 		Error = Package.ModId + TEXT(": could not allocate a native extension session.");
 		return false;
 	}
+	Image = InImage;
+	const auto& Entries = InImage->Entries;
+	const auto& GameInstance = InImage->Session;
 	World = State;
 	Owner = &Instance;
-	ABIVersion = Entries.V2 ? UMF_NATIVE_SDK_ABI_VERSION : UMF_EXTENSION_ABI_VERSION;
+	const bool bSDK = GameInstance.OpenWorld || Entries.V2;
+	ABIVersion = bSDK ? UMF_NATIVE_SDK_ABI_VERSION : UMF_EXTENSION_ABI_VERSION;
 	Sessions.Add(SessionId, AsShared());
 	UMF_ExtensionSessionV1 Prepared{sizeof(UMF_ExtensionSessionV1), 0, 0, nullptr};
 	UMF_ExtensionSessionV2 SDK{
@@ -497,14 +587,21 @@ bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, UModNat
 	try
 	{
 #endif
-		Result = Entries.V2 ? Entries.V2(&SDKHost, SessionId, &SDK) : Entries.V1(&Host, SessionId, &Prepared);
+		if (GameInstance.OpenWorld)
+		{
+			Result = GameInstance.OpenWorld(GameInstance.User, &SDKHost, SessionId, &SDK);
+		}
+		else
+		{
+			Result = Entries.V2 ? Entries.V2(&SDKHost, SessionId, &SDK) : Entries.V1(&Host, SessionId, &Prepared);
+		}
 #if !PLATFORM_EXCEPTIONS_DISABLED
 	}
 	catch (...)
 	{
 	}
 #endif
-	if (Entries.V2)
+	if (bSDK)
 	{
 		if (SDK.StructSize == sizeof(SDK) && SDK.Version == UMF_NATIVE_SDK_ABI_VERSION)
 		{
@@ -614,7 +711,7 @@ uint32 FNativeExtension::Reflect(const UMF_NativeReflectionRequestV2& Request, U
 
 void FNativeExtension::Close()
 {
-	if (!Library.IsOpen())
+	if (!SessionId)
 	{
 		return;
 	}
@@ -658,7 +755,7 @@ void FNativeExtension::Close()
 		}
 	}
 	PlayerProviders.Reset();
-	Library.Close();
+	Image.Reset();
 }
 
 uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token,
@@ -1000,13 +1097,7 @@ uint32_t UMF_EXTENSION_CALL FNativeExtension::Log(uint64_t Session, UMF_NativeSt
 	{
 		return UMF_ExtensionExpired;
 	}
-	if (!Message.Data || Message.Size > 4096)
-	{
-		return UMF_ExtensionInvalid;
-	}
-	const FUTF8ToTCHAR Text(Message.Data, static_cast<int32>(Message.Size));
-	UE_LOG(LogTemp, Log, TEXT("[%s] %.*s"), *Instance->GetModId(), Text.Length(), Text.Get());
-	return UMF_ExtensionOk;
+	return LogNativeMessage(Instance->GetModId(), Message);
 }
 
 bool FNativeExtension::OwnsContext(uint64 Context) const

@@ -16,7 +16,7 @@
 
 Native SDK 的原生类型和生命周期接口位于 `UObject.h` 和 `ModInstance.h`。`ModReflection.h` 描述 Mod 自有字段和可调用方法。`ModArchive.h` 提供保存和恢复函数。生成的游戏行为头文件和 `GameNativeSDK.h` 包含公开的游戏操作及 Event 适配器。
 
-原生扩展 V2 使用 `ModExtensionABI.h` 中的 `UMF_ExtensionHostV2`、`UMF_ExtensionCallV2` 和 `UMF_ExtensionSessionV2`。API 槽表及其 ABI 指纹独立生成。游戏开发者可向 `UModExtensionSubsystem::ReflectNativeMod` 传入 Mod ID、V2 请求和响应。请求使用会话内对象身份。响应写入调用方持有且有大小限制的缓冲区。
+`UMF_OpenGameInstanceV1` 通过 `UMF_GameInstanceHostV1` 和 `UMF_GameInstanceSessionV1` 创建原生 Mod 的持久化状态。World 注册使用 `UMF_ExtensionHostV2`、`UMF_ExtensionCallV2` 和 `UMF_ExtensionSessionV2`。这些记录定义于 `ModExtensionABI.h`。API 槽表及其 ABI 指纹独立生成。`UModExtensionSubsystem::ReflectNativeMod` 可访问所选 Mod 的 World 会话可见对象，响应写入调用方持有且有大小限制的缓冲区。
 
 反射记录使用小端整数和带长度前缀的 UTF-8 字符串。对象列表响应包含一个 `uint32` 数量，随后是各对象的 `uint64` 身份和类型名。类型描述包含类型名和基类名，随后是带数量的属性和函数描述。属性描述包含名称、标志及值标签。函数描述包含名称、带数量的参数标签和结果标签。读取属性返回一个带标签的值，写入属性接收一个带标签的值。函数调用接收 `uint32` 参数数量及相应的带标签值，返回一个带标签结果。值标签按顺序表示 `void`、`bool`、`int8`、`uint8`、`int16`、`uint16`、`int32`、`uint32`、`int64`、`uint64`、`float`、`double`、UTF-8 字符串、Mod 强引用对象身份和 Mod 弱引用对象身份。保存和恢复使用与 `Serialize` 和 `Deserialize` 相同的版本化字段归档。
 

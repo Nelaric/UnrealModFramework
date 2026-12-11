@@ -103,13 +103,14 @@ struct FGameHandle
 	}
 };
 
-/// The host and identity of a native World session.
+/// The host and identity of the active Mod session.
 struct FWorldBinding
 {
 	/// Address of the host accessed through the world binding.
 	const UMF_ExtensionHostV2* Host = nullptr;
 	/// Session token identifying the caller's current scope.
 	uint64 Session = 0;
+	const UMF_GameInstanceHostV1* GameInstanceHost = nullptr;
 };
 
 /** @brief Binds borrowed ABI arguments to one synchronous invocation.
@@ -196,7 +197,7 @@ struct FCallFrame
  */
 inline FWorldBinding CurrentWorld()
 {
-	if (const auto* Frame = FCallFrame::Current)
+	if (const auto* Frame = FCallFrame::Current; Frame && Frame->World.Host)
 	{
 		return Frame->World;
 	}
@@ -222,14 +223,17 @@ inline FString ObjectPath(FGameHandle Handle, bool bWritable)
 	return FString(Bytes.data(), Size);
 }
 
-/** @brief Logs UTF-8 to the active World. With no call frame, it does nothing.
- * @param Message Text reported to the caller or diagnostic consumer.
+/** @brief Logs through the active session's call frame.
+ * @param Message UTF-8 message to log.
+ * @details The message is ignored when no call frame is active.
  */
 inline void Log(FStringView Message)
 {
 	if (const auto* Frame = FCallFrame::Current)
 	{
-		Check(Frame->World.Host->Log(Frame->World.Session, Text(Message)));
+		const auto& Binding = Frame->World;
+		Check(Binding.Host ? Binding.Host->Log(Binding.Session, Text(Message))
+		                   : Binding.GameInstanceHost->Log(Binding.Session, Text(Message)));
 	}
 }
 
@@ -425,7 +429,7 @@ public:
 	bool IsValid() const
 	{
 		const auto* Frame = FCallFrame::Current;
-		return View && Frame &&
+		return View && Frame && Frame->World.Host &&
 		       Frame->World.Host->Reference(Frame->World.Session, UMF_NativeValidateReference, GetHandle().ToABI()) ==
 		           UMF_ExtensionOk;
 	}

@@ -366,6 +366,11 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	/// Drains World extension state and releases the engine delegates.
 	virtual void Deinitialize() override;
+	/** @brief Prepares extensions on startup for an eligible standalone World.
+	 * @param World World entering play.
+	 * @details Requires a GameInstance and automatic startup preparation.
+	 */
+	virtual void OnWorldBeginPlay(UWorld& World) override;
 	/** @brief Dispatches a float Hook through the generated endpoint.
 	 * @param Source Source supplied for the current operation.
 	 * @param Id Identifier used to select the ID.

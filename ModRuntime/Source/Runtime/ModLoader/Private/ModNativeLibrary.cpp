@@ -45,6 +45,8 @@ FNativeEntries FNativeLibrary::Open(const FMountedPackage& Package, FString& Err
 	    FPlatformProcess::GetDllExport(Library, TEXT("UMF_RegisterExtensionsV1")));
 	Entries.V2 = reinterpret_cast<UMF_ExtensionEntryV2>(
 	    FPlatformProcess::GetDllExport(Library, TEXT("UMF_RegisterExtensionsV2")));
+	Entries.GameInstance = reinterpret_cast<UMF_GameInstanceEntryV1>(
+	    FPlatformProcess::GetDllExport(Library, TEXT("UMF_OpenGameInstanceV1")));
 #elif PLATFORM_LINUX || PLATFORM_MAC
 	const FTCHARToUTF8 LibraryPath(*Package.NativeCode->Path);
 #if PLATFORM_MAC
@@ -64,8 +66,9 @@ FNativeEntries FNativeLibrary::Open(const FMountedPackage& Package, FString& Err
 	}
 	Entries.V1 = reinterpret_cast<UMF_ExtensionEntryV1>(::dlsym(Library, UMF_EXTENSION_ENTRY));
 	Entries.V2 = reinterpret_cast<UMF_ExtensionEntryV2>(::dlsym(Library, UMF_NATIVE_SDK_ENTRY));
+	Entries.GameInstance = reinterpret_cast<UMF_GameInstanceEntryV1>(::dlsym(Library, UMF_GAME_INSTANCE_ENTRY));
 #endif
-	if (!Entries.V1 && !Entries.V2)
+	if (!Entries.V1 && !Entries.V2 && !Entries.GameInstance)
 	{
 		Error = Package.ModId + TEXT(": missing a supported native registration entry point.");
 		Close();

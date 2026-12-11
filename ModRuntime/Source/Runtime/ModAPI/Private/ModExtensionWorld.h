@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionWorld.h
- * @brief Owns the dispatch and registration state for one World.
+ * @brief Holds GameInstance sessions and World dispatch state.
  * @details Part of the ModAPI module.
  */
 #pragma once
@@ -19,18 +19,59 @@ struct FLocalPlayerCaller;
 namespace Mod::Extension
 {
 class FNativeExtension;
+class FNativeGameInstance;
 struct FBlueprintBehaviorFrame;
 } // namespace Mod::Extension
 
-/// Retains admitted packages and permission restrictions for a session.
+/// Owns admitted packages and extension instances for a GameInstance.
 struct FModExtensionSession
 {
+	/// Holds a loaded class and its optional persistent lifecycle object.
+	struct FObject
+	{
+		TStrongObjectPtr<UClass> Class;
+		TStrongObjectPtr<UModInstance> Lifecycle;
+	};
+
+	/// Retains one admitted Mod's Unreal objects and native session.
+	struct FMod
+	{
+		TArray<FObject> Objects;
+		TSharedPtr<Mod::Extension::FNativeGameInstance> Native;
+	};
+
+	/// Releases extension instances before dropping the package lease.
+	~FModExtensionSession();
+	/** @brief Admits packages and starts their persistent extension instances.
+	 * @param Game GameInstance that owns the session.
+	 * @param Selection Package constraints used to resolve the startup order.
+	 * @param Grants Capability overrides indexed by Mod ID.
+	 * @param Error Receives the startup diagnostic on failure.
+	 * @return True when the selected packages and their instances are ready.
+	 */
+	bool Start(UGameInstance& Game, const Mod::Loader::FPackageSelection& Selection,
+	           const TMap<FString, TSet<FName>>& Grants, FString& Error);
+	/** @brief Checks whether a World can reuse this GameInstance session.
+	 * @param Selection Package constraints requested by the World.
+	 * @param Grants Requested capability overrides indexed by Mod ID.
+	 * @param Error Receives the reason the session cannot be reused.
+	 * @return True when the existing package set and grants satisfy the request.
+	 */
+	bool Matches(const Mod::Loader::FPackageSelection& Selection, const TMap<FString, TSet<FName>>& Grants,
+	             FString& Error) const;
+	/// Tears down persistent extension instances in reverse startup order.
+	void ReleaseInstances();
+
 	/// Lease that keeps the admitted package set valid for this session.
 	TSharedPtr<const Mod::Loader::FPackageSessionLease> Admission;
 	/// Permission restrictions indexed by the associated Mod ID.
 	TMap<FString, TOptional<TSet<FName>>> GrantRestrictions;
 	/// Mounted packages retained for the duration of the session.
 	TArray<TSharedPtr<const Mod::Loader::FMountedPackage>> Packages;
+	/// Persistent extension instances in package startup order.
+	TArray<FMod> Mods;
+	FString StartupError;
+	bool bReady = false;
 };
 
 /// Owns dispatch, service, content, and patch state for one World.
