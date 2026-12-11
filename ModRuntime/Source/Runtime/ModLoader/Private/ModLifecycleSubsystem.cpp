@@ -3,16 +3,15 @@
 
 #include "Engine/LatentActionManager.h"
 #include "Engine/World.h"
-#include "HAL/PlatformProperties.h"
 #include "Misc/Paths.h"
 #include "ModInstance.h"
+#include "ModLoaderSession.h"
 #include "Modules/ModuleManager.h"
 #include "TimerManager.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_EDITOR
 #include "Engine/Engine.h"
-#include "ModLoaderPIE.h"
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogModLifecycle, Log, All);
@@ -43,7 +42,7 @@ bool UModLifecycleSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 		return Private::IsPIEActive();
 	}
 #endif
-	return FPlatformProperties::RequiresCookedData();
+	return Private::IsGameProcess();
 }
 
 void UModLifecycleSubsystem::Initialize(FSubsystemCollectionBase& Collection)

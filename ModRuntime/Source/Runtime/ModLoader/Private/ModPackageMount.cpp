@@ -338,10 +338,31 @@ bool VerifyMountedPackages(EBackend Backend, const FMountPlan& Plan, FLoadResult
 } // namespace
 
 #if WITH_EDITOR && PLATFORM_WINDOWS
-void InitializePIEPakPlatform()
+void ConfigureEditorContentBackend()
 {
 	const TCHAR* CommandLine = FCommandLine::Get();
-	if (!GAllowCookedDataInEditorBuilds || GetPakPlatform() || FParse::Param(CommandLine, TEXT("NoPak")))
+	if (!GAllowCookedDataInEditorBuilds || FParse::Param(CommandLine, TEXT("NoPak")))
+	{
+		return;
+	}
+
+	EBackend Backend;
+	FString Error;
+	if (!ReadHostBackend(Backend, Error))
+	{
+		return;
+	}
+	if (Backend == EBackend::IoStore)
+	{
+		if (GIsEditor)
+		{
+			// The child selects its package loader before ModLoader starts.
+			FCommandLine::AddToSubprocessCommandLine(TEXT("-UsePaks -UseIoStore"),
+			                                         ECommandLineArgumentFlags::GameContexts);
+		}
+		return;
+	}
+	if (GetPakPlatform())
 	{
 		return;
 	}
@@ -356,36 +377,27 @@ void InitializePIEPakPlatform()
 }
 #endif
 
-static bool CheckBackend(EBackend Backend, bool bPIE, const FPakPlatformFile* Platform, FLoadResult& Result)
+static bool CheckBackend(EBackend Backend, const FPakPlatformFile* Platform, FLoadResult& Result)
 {
-#if WITH_EDITOR
-	if (bPIE)
-	{
-		if (!PLATFORM_WINDOWS || !GAllowCookedDataInEditorBuilds)
-		{
-			return Fail(
-			    Result, ELoadError::BackendUnavailable,
-			    TEXT("PIE .mod loading requires a Windows editor with Allow Cooked Content in the Editor enabled."));
-		}
-		if (!Platform)
-		{
-			return Fail(Result, ELoadError::BackendUnavailable,
-			            TEXT("Launch the editor with -UsePaks to load .mod in PIE."));
-		}
-	}
-#endif
-	if ((!bPIE && !FPlatformProperties::RequiresCookedData()) || !Platform)
+	const bool bCookedHost = FPlatformProperties::RequiresCookedData();
+	if (!bCookedHost && (!PLATFORM_WINDOWS || !GAllowCookedDataInEditorBuilds))
 	{
 		return Fail(Result, ELoadError::BackendUnavailable,
-		            TEXT("Mod loading requires a cooked host with Pak support."));
+		            TEXT("Editor builds require Windows and Allow Cooked Content in the Editor to mount cooked Mods."));
+	}
+	if (!Platform)
+	{
+		return Fail(Result, ELoadError::BackendUnavailable,
+		            bCookedHost ? TEXT("Mod loading requires a cooked host with Pak support.")
+		                        : TEXT("Launch with -UsePaks for Pak or -UsePaks -UseIoStore for IoStore."));
 	}
 	const bool bUsesIoStore = FIoDispatcher::IsInitialized() && FPackageStore::Get().HasAnyBackendsMounted();
 	if (bUsesIoStore != (Backend == EBackend::IoStore))
 	{
 		return Fail(Result, ELoadError::BackendUnavailable,
-		            bPIE ? TEXT("The configured backend does not match the editor. Use -UsePaks for Pak or -UsePaks "
-		                        "-UseIoStore for IoStore.")
-		                 : TEXT("The configured backend does not match the cooked host."));
+		            bCookedHost ? TEXT("The configured backend does not match the cooked host.")
+		                        : TEXT("The configured backend does not match the editor build. Use -UsePaks for Pak "
+		                               "or -UsePaks -UseIoStore for IoStore."));
 	}
 	return true;
 }
@@ -435,7 +447,7 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	return true;
 }
 
-bool MountPrepared(const FPreparedPackage& Package, bool bPIE, FLoadResult& Result, FMountedResources& Resources)
+bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources)
 {
 	FMountPlan Plan;
 	if (Package.Containers.IsEmpty())
@@ -443,7 +455,7 @@ bool MountPrepared(const FPreparedPackage& Package, bool bPIE, FLoadResult& Resu
 		return ValidateContent(Package, Plan, Result);
 	}
 	FPakPlatformFile* Platform = GetPakPlatform();
-	if (!CheckBackend(Package.Backend, bPIE, Platform, Result))
+	if (!CheckBackend(Package.Backend, Platform, Result))
 	{
 		return false;
 	}

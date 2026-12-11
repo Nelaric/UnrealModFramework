@@ -31,19 +31,28 @@ struct FMountedResources
 };
 
 #if WITH_EDITOR && PLATFORM_WINDOWS
-/// Initializes the PIE pak platform for Mod loading and mounting.
-void InitializePIEPakPlatform();
+/** @brief Configures cooked content support for an editor build.
+ * @pre Run at startup in an uncooked editor build outside commandlets.
+ * @validation Checks the cooked-content opt-in and -NoPak. Delegates
+ * host backend resolution to ReadHostBackend.
+ * @sideeffects Initializes Pak support if needed. For IoStore, adds
+ * game subprocess arguments in the editor.
+ * @failure Keeps the current backend if host release resolution fails.
+ */
+void ConfigureEditorContentBackend();
 #endif
 /** @brief Validates and mounts prepared content on the Game Thread.
- * @param Result Mount root on entry; package names or an error on return.
+ * @pre Called after checking the process or PIE session can mount Mods.
+ * @param Package Prepared archive and its container paths.
+ * @param Result Supplies the package root and receives names or an error.
  * @param Resources Receives the mounts and shader library to release later.
+ * @validation Checks the engine backend for container archives and
+ * verifies the content belongs to the declared Mod package root.
  * @details Failure attempts to roll back the mounts. RestartRequired means
  * the process may still contain registrations from this attempt.
- * @param Package Package supplied for the current operation.
- * @param bPIE Whether to apply the b PIE behavior.
  * @return True on success, or false when the operation cannot complete.
  */
-bool MountPrepared(const FPreparedPackage& Package, bool bPIE, FLoadResult& Result, FMountedResources& Resources);
+bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources);
 /** @brief Drains loading and collects packages before unmount.
  * @pre Call on the Game Thread with live Mod dispatch already stopped.
  * @return True when the named packages are gone and rendering is flushed.
