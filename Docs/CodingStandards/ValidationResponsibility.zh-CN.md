@@ -1,4 +1,4 @@
-<!-- Copyright (c) 2026 Nelaric Contributors -->
+﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
 # 接口契约与检查责任规范
 
