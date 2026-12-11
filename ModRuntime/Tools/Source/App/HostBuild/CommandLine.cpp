@@ -21,7 +21,7 @@ namespace Mod::BuildTool
 {
 void CommandLine::PrintHelp()
 {
-	std::cout << "ModBuildTool " << Version::ToolVersion << R"( - build Unreal targets and generated host archives
+	std::cout << "ModBuildTool " << ToolVersion << R"( - build Unreal targets and generated host archives
 
 Usage:
   ModBuildTool editor-sdk-task --task <Editor-created Task.json>
@@ -209,7 +209,7 @@ CommandArguments CommandLine::ParseOptions(const std::vector<std::string>& Argum
 	return Command;
 }
 
-int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
+int CommandLine::Invoke(const std::vector<std::string>& Arguments) const
 {
 	if (Arguments.size() == 1 || (Arguments.size() == 2 && (Arguments[1] == "--help" || Arguments[1] == "-h")))
 	{
@@ -218,7 +218,7 @@ int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
 	}
 	if (Arguments.size() == 2 && Arguments[1] == "--version")
 	{
-		std::cout << "ModBuildTool " << Version::ToolVersion << '\n';
+		std::cout << "ModBuildTool " << ToolVersion << '\n';
 		return 0;
 	}
 	const auto& Route = FindCommand(Arguments.at(1));

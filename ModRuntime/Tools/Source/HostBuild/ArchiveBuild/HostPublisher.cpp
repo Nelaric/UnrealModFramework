@@ -22,7 +22,7 @@ void HostPublisher::PublishHostArchive(const Request& Request, const fs::path& A
 {
 	const Json Receipt = {{"format", "UMF.ModHostReceipt"},
 	                      {"schemaVersion", 2},
-	                      {"toolVersion", Version::ToolVersion},
+	                      {"toolVersion", ToolVersion},
 	                      {"ownerModule", Request.Owner},
 	                      {"target", Request.Context.at("target")},
 	                      {"contextHash", Request.ContextHash},

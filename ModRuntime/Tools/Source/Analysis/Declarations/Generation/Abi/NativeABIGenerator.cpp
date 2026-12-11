@@ -125,7 +125,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Descriptor["projectionHash"] = ProjectionHash;
 
 	std::ostringstream Header, Client;
-	Header << NativeCode::Source(Game + ".modabi.h") << "#pragma once\n\n#include <stdint.h>\n";
+	Header << NativeCode::Source(Game + ".modabi.h") << "#pragma once\n\n#include <stdint.h>\n"
+	       << "#ifdef __cplusplus\n#include <functional>\n#endif\n";
 	Header << "\n#define " << Macro << "_ABI_VERSION 1u\n#define " << Macro << "_ABI_HASH "
 	       << NativeCode::Literal(ABIHash) << "\n\n"
 	       << "#if defined(_MSC_VER)\n#define " << Macro << "_CALL __cdecl\n#else\n#define " << Macro
@@ -419,10 +420,12 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Header << "\n#ifdef __cplusplus\n"
 	       << "/** @brief Connects each client table using host symbol addresses.\n"
 	       << " * @param Resolve Receives an owning module and its query symbol.\n"
+	       << " * @pre Resolve contains a callable.\n"
 	       << " * @return Zero on success or one on failure.\n"
 	       << " * @details Call on the game thread before delivering caller tokens.\n"
 	       << " */\n"
-	       << "template <class FResolve> uint32_t " << Prefix << "_ConnectHost(FResolve Resolve)\n{\n";
+	       << "inline uint32_t " << Prefix
+	       << "_ConnectHost(const std::function<void*(const char*, const char*)>& Resolve)\n{\n";
 	for (const auto& Connection : Connections)
 	{
 		const std::string Owner = Connection.at("ownerModule");

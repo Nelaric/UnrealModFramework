@@ -25,8 +25,6 @@ add_library(ModSDKToolCore STATIC
     Source/SDK/Bundle/BundleReuse.h
     Source/SDK/Bundle/SDKBundle.cpp
     Source/SDK/Bundle/SDKBundle.h
-    Source/App/SDK/CommandDiagnostics.cpp
-    Source/App/SDK/CommandDiagnostics.h
     Source/App/SDK/CommandLine.cpp
     Source/App/SDK/CommandLine.h
     Source/App/SDK/CommandOptions.cpp

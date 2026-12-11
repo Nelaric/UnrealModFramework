@@ -54,6 +54,15 @@ std::size_t TranslationUnitCapacity()
 	return static_cast<std::size_t>(std::min<std::uint64_t>(ResidentUnits, Platform::AvailableProcessors()));
 }
 
+InProcessTask::InProcessTask(std::function<void()> Work) : Work(std::move(Work))
+{
+}
+
+void InProcessTask::Execute()
+{
+	Work();
+}
+
 ProcessTask::ProcessTask(PrepareRequest Request, std::shared_ptr<std::optional<Platform::ProcessResult>> Result,
                          const Platform::IProcessRunner& Runner)
     : Request(std::move(Request)), Result(std::move(Result)), Runner(Runner)

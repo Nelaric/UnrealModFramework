@@ -44,8 +44,8 @@ class UClass;
 
 namespace Mod::Native
 {
-/// Provides channel support for the native author SDK.
-template <class> struct TChannel;
+/// Generated channel bindings with access to native behavior overrides.
+struct FExtensionChannels;
 template <class> class TGameObject;
 struct FWorld;
 

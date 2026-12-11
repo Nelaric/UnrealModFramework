@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "App/Command.h"
 #include "App/HostBuild/CommandArguments.h"
 
 #include <string>
@@ -13,7 +14,7 @@
 namespace Mod::BuildTool
 {
 /// Dispatches CLI operations for the host build group.
-class CommandLine
+class CommandLine final : public Tools::ICommand
 {
 public:
 	/** @brief Routes a host build command using its UTF-8 argv vector.
@@ -23,7 +24,7 @@ public:
 	 * @param Arguments Arguments supplied to the selected tool or process.
 	 * @return Exit status reported to the command caller.
 	 */
-	static int RunCommandLine(const std::vector<std::string>& Arguments);
+	int Invoke(const std::vector<std::string>& Arguments) const override;
 
 private:
 	struct Command;

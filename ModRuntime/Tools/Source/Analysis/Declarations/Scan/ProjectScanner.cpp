@@ -11,6 +11,7 @@
 #include "Analysis/Declarations/Project/ProjectReader.h"
 #include "Analysis/Declarations/Project/ProjectSources.h"
 #include "Analysis/Declarations/Scan/MacroScanner.h"
+#include "Analysis/Declarations/Scan/ProjectScan.h"
 
 #include "ModExportMetadataSchema.h"
 
@@ -22,6 +23,11 @@
 namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
+
+ScanResult ScanProject(const fs::path& Input, const fs::path& OptionsFile)
+{
+	return ProjectScanner(Input, OptionsFile).Run();
+}
 
 ProjectScanner::ProjectScanner(const fs::path& Input, const fs::path& OptionsFile)
 {
@@ -91,7 +97,7 @@ void ProjectScanner::ScanFile(const fs::path& SourceFile)
 
 void ProjectScanner::ValidateExport(ExportMacro& Macro, const std::string& Source)
 {
-	Macro.Fields = MetadataParser::ParseMetadata(Macro, Source);
+	Macro.Fields = ParseMetadata(Macro, Source);
 	if (!bAttemptedOptions)
 	{
 		try
@@ -105,7 +111,7 @@ void ProjectScanner::ValidateExport(ExportMacro& Macro, const std::string& Sourc
 			    ": error: " + Macro.Name + ": " + Error.what());
 		}
 	}
-	for (std::string& Error : MetadataValidator::ValidateMetadata(Macro, Options ? &*Options : nullptr, Source))
+	for (std::string& Error : ValidateMetadata(Macro, Options ? &*Options : nullptr, Source))
 	{
 		Result.Diagnostics.push_back(std::move(Error));
 	}

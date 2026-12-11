@@ -1,10 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ResultOutput.h"
 
-#include <exception>
-#include <filesystem>
+#include "Host/Files/File.h"
+
 #include <iostream>
-#include <nlohmann/json.hpp>
 #include <string_view>
 
 namespace Mod::SDKTool
@@ -12,26 +11,50 @@ namespace Mod::SDKTool
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
-int ResultOutput::ReportFailure(const std::exception& Error, const fs::path& Output)
+namespace
 {
-	const bool bCancelled = std::string_view(Error.what()) == "SDK build cancelled.";
-	const Json Failure = {{"format", "UMF.SdkResult"},
-	                      {"schemaVersion", 1},
-	                      {"status", bCancelled ? "Cancelled" : "Failed"},
-	                      {"message", Error.what()}};
+constexpr int CancelledExitCode = 130;
+} // namespace
+
+int ResultOutput::ReportFailure(const std::exception& Error)
+{
 	std::cerr << "ModSDKTool: error: " << Error.what() << '\n';
-	if (!Output.empty())
+	return std::string_view(Error.what()) == "SDK build cancelled." ? CancelledExitCode : 1;
+}
+
+int ResultOutput::ExecuteWithResult(const fs::path& Output, const std::function<Json()>& Action)
+{
+	try
 	{
-		try
+		const Json Result = Action();
+		if (Output.empty())
 		{
-			Mod::BuildTool::File::WriteFileAtomically(
-			    Output, Failure.dump(2, ' ', false, Json::error_handler_t::replace) + "\n");
+			std::cout << Result.dump(2) << '\n';
+			return std::cout ? 0 : 1;
 		}
-		catch (const std::exception& WriteError)
-		{
-			std::cerr << "ModSDKTool: result: " << WriteError.what() << '\n';
-		}
+		Mod::BuildTool::File::WriteFileAtomically(Output, Result.dump(2) + "\n");
+		return 0;
 	}
-	return bCancelled ? 130 : 1;
+	catch (const std::exception& Error)
+	{
+		const int Status = ReportFailure(Error);
+		if (!Output.empty())
+		{
+			try
+			{
+				const Json Failure = {{"format", "UMF.SdkResult"},
+				                      {"schemaVersion", 1},
+				                      {"status", Status == CancelledExitCode ? "Cancelled" : "Failed"},
+				                      {"message", Error.what()}};
+				Mod::BuildTool::File::WriteFileAtomically(
+				    Output, Failure.dump(2, ' ', false, Json::error_handler_t::replace) + "\n");
+			}
+			catch (const std::exception& WriteError)
+			{
+				std::cerr << "ModSDKTool: result: " << WriteError.what() << '\n';
+			}
+		}
+		return Status;
+	}
 }
 } // namespace Mod::SDKTool
