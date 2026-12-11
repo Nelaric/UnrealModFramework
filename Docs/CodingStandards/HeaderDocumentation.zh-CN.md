@@ -138,6 +138,8 @@ enum class EPluginState
 
 构造函数、运算符等声明按适用情况遵守相同的参数与模板参数要求。只填写适用字段。
 
+权威声明处的 L4 注释必须说明适用的调用前置条件、被调用者执行或委托的检查，以及各调用结果所提供的保证。 [接口契约与检查责任规范](ValidationResponsibility.zh-CN.md)
+
 ### 4.2 适用的契约字段
 
 存在下列约束时必须说明。优先采用适用的 Doxygen 标准标签，也可用 `@par Ownership` 等带标题的段落。契约应写在声明处，或引用其权威说明。
@@ -264,7 +266,7 @@ EResult Initialize() override;
 
 门禁覆盖范围内的 ERROR 必须阻止候选合并。建议结合 Clang AST 检查声明和签名，结合预处理信息检查宏，并使用 Doxygen 和项目检查器校验格式、字段及引用。代码审查负责判断契约描述是否真实、准确，并审查记录的豁免。
 
-当前 Quality 检查公共头文件的 `@file`、首个 `public:` 区段的方法文档、C++ Doxygen 格式及 API 文档生成。完整的 H1–H3 声明覆盖率门禁及存量基线属于拟议的 CI 工作。
+Quality 检查公共头文件的 `@file`、首个 `public:` 区段的方法文档、C++ Doxygen 格式、变更头文件文档的适用签名字段及 API 文档生成。Clang AST 报告提供覆盖信息。审查时应沿受影响的调用链确认检查责任和保证。 [接口契约与检查责任规范](ValidationResponsibility.zh-CN.md)
 
 ## 9. 头文件注释政策
 

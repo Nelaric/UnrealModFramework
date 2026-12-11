@@ -99,7 +99,7 @@ Design ownership, calling and callback threads, scope and shutdown explicitly. P
 
 Place consumer operations in the first `public:` section after the class opening and reflection macro. Put any framework integration and Unreal lifecycle methods in the next `public:` section without an intervening access specifier. Keep implementation details private or protected. Framework integration conventions do not grant authorization.
 
-Document public declarations using the applicable contract and Doxygen rules. [Header file documentation standard](CodingStandards/HeaderDocumentation.md) · [Source code commenting standard](#source-code-commenting-standard)
+Document public declarations using the applicable contract and Doxygen rules. [Header file documentation standard](CodingStandards/HeaderDocumentation.md) · [Interface contracts and validation responsibility](CodingStandards/ValidationResponsibility.md) · [Source code commenting standard](#source-code-commenting-standard)
 
 ### Source code commenting standard
 

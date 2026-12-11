@@ -136,6 +136,8 @@ The examples in this standard use illustrative names and contracts.
 
 The same parameter and template parameter rules apply to constructors, operators and other applicable declarations. Use only the fields that apply to the declaration.
 
+The L4 comment on the authoritative declaration MUST identify applicable caller preconditions, checks performed or delegated by the callee, and guarantees on each outcome. [Interface contracts and validation responsibility](ValidationResponsibility.md)
+
 ### 4.2 Applicable contracts
 
 Record each applicable contract. Use a standard Doxygen tag where it conveys the information, or an `@par` heading such as `@par Ownership`. Use the declaration or a reference to its authoritative contract.
@@ -262,7 +264,7 @@ When the full header documentation merge gate is enabled, treat the following fi
 
 ERROR findings block the candidate when the gate applies. Use Clang AST information for declaration and signature coverage, preprocessor information for macros, and Doxygen and project checks for documentation syntax, tags and references. Code review verifies the accuracy of the contracts and assesses documented exceptions.
 
-Current Quality checks cover public header `@file` comments, documentation on methods in the first `public:` section, C++ Doxygen style and the API documentation build. The full H1–H3 completeness gate and any baseline are proposed CI work.
+Quality checks public header `@file` comments, documentation on methods in the first `public:` section, C++ Doxygen style, applicable signature fields on changed header documentation, and the API documentation build. The Clang AST report provides coverage information. Review validation responsibility and guarantees along affected call paths. [Interface contracts and validation responsibility](ValidationResponsibility.md)
 
 ## 9. Header documentation policy
 
