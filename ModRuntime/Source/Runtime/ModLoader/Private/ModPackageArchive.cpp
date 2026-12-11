@@ -301,8 +301,9 @@ bool ReadFileBytes(const FString& Path, int64 Limit, TArray<uint8>& Bytes)
 
 bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 {
-	FString Version, SDKVersion, Team;
-	if (!Release.TryGetStringField(TEXT("sdkVersion"), SDKVersion) || SDKVersion.IsEmpty() ||
+	FString Version, EngineBuild, SDKVersion, Team;
+	if (!Release.TryGetStringField(TEXT("engineVersion"), EngineBuild) ||
+	    !Release.TryGetStringField(TEXT("sdkVersion"), SDKVersion) || SDKVersion.IsEmpty() ||
 	    !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
 	    (!Team.IsEmpty() &&
 	     (Target.Image != Native::EImageFormat::MachO || Team.Len() != 10 ||
@@ -310,6 +311,8 @@ bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 	{
 		return false;
 	}
+	// UE appends the changelist and branch after the patch version in published releases.
+	const FString EngineVersion = FEngineVersion::Current().ToString(EVersionComponent::Patch);
 	return IsSchema(Release, TEXT("UMF.GameRelease"), 2) && HasText(Release, TEXT("targetPlatform"), Target.Platform) &&
 	       HasText(Release, TEXT("targetArchitecture"), Target.Architecture) &&
 	       HasText(Release, TEXT("cookPlatform"), Target.CookPlatform) &&
@@ -317,7 +320,7 @@ bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 	       (HasText(Release, TEXT("cookConfiguration"), TEXT("Shipping")) ||
 	        HasText(Release, TEXT("cookConfiguration"), TEXT("Development"))) &&
 	       Release.TryGetStringField(TEXT("baseReleaseVersion"), Version) && IsIdentifier(Version) &&
-	       HasText(Release, TEXT("engineVersion"), FEngineVersion::Current().ToString());
+	       (EngineBuild == EngineVersion || EngineBuild.StartsWith(EngineVersion + TEXT("-"), ESearchCase::CaseSensitive));
 }
 
 FString InstalledProjectId()
