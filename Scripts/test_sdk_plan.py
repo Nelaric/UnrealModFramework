@@ -16,7 +16,7 @@ from CI.development import require, write_json
 from CI.development import sha256 as file_sha
 
 
-def fixture(mbt, root):
+def fixture(tool, root):
     host = {"Windows": "Win64", "Linux": "Linux", "Darwin": "Mac"}[platform.system()]
     arch = "arm64" if platform.machine().lower() in {"aarch64", "arm64"} else "x64"
     target = {"target": "ExampleEditor", "platform": host, "architecture": arch, "configuration": "Development"}
@@ -120,9 +120,9 @@ def fixture(mbt, root):
     ):
         item.parent.mkdir(parents=True)
         item.write_bytes(b"SDK plan checks this fixture's file identity.")
-    tools = root / "Plugins/ModRuntime/Tools/build/ModBuildTool"
+    tools = root / "Plugins/ModRuntime/Tools/build/ModTool"
     tools.mkdir(parents=True)
-    shutil.copy2(mbt, tools / ("ModBuildTool.exe" if host == "Win64" else "ModBuildTool"))
+    shutil.copy2(tool, tools / ("ModTool.exe" if host == "Win64" else "ModTool"))
     game = intermediate / "Generated/Example" / variant
     shutil.copytree(source, game)
     for name, target_type, directory in (("Example", "Game", game), ("ExampleEditor", "Editor", source)):
@@ -146,10 +146,12 @@ def fixture(mbt, root):
     return settings, source, header
 
 
-def command(mdt, *arguments, cwd=None, error=""):
+def command(tool, *arguments, cwd=None, error=""):
     environment = dict(os.environ)
     environment.pop("UE_USE_SYSTEM_DOTNET", None)
-    result = subprocess.run([str(mdt), *map(str, arguments)], cwd=cwd, env=environment, capture_output=True, text=True)
+    result = subprocess.run(
+        [str(tool), "sdk", *map(str, arguments)], cwd=cwd, env=environment, capture_output=True, text=True
+    )
     if error:
         require(result.returncode != 0 and error in result.stderr, f"Expected {error}: {result.stderr}")
         return None
@@ -157,7 +159,7 @@ def command(mdt, *arguments, cwd=None, error=""):
     return json.loads(result.stdout)
 
 
-def check_bundle(mdt, root):
+def check_bundle(tool, root):
     bundle = root / "bundle"
     contract = bundle / "Contract/SdkContract.json"
     write_json(contract, {"format": "UMF.SdkContract", "schemaVersion": 2})
@@ -180,7 +182,7 @@ def check_bundle(mdt, root):
     }
     try:
         write_json(bundle / "Manifest.json", manifest)
-        inspection = command(mdt, "inspect", "--bundle", bundle)
+        inspection = command(tool, "inspect", "--bundle", bundle)
         require(
             inspection["valid"] and inspection["inputFingerprint"] == manifest["inputFingerprint"],
             "SDK inspection did not confirm the bundle inventory",
@@ -216,7 +218,7 @@ def editor_image(host, arm64):
     return image
 
 
-def check_editor_replacement(mdt, mbt, root, editor):
+def check_editor_replacement(tool, root, editor):
     engine = root / "Engine"
     write_json(engine / "Build/Build.version", {"MajorVersion": 5, "MinorVersion": 6})
     uat = engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll"
@@ -250,7 +252,8 @@ module = "UnrealEditor-DevelopmentEditor.bin"
     def build(output):
         return subprocess.run(
             [
-                str(mdt),
+                str(tool),
+                "sdk",
                 "build-editor",
                 "--package",
                 str(output),
@@ -263,7 +266,7 @@ module = "UnrealEditor-DevelopmentEditor.bin"
                 "--architecture",
                 editor["architecture"],
                 "--mbt",
-                str(mbt),
+                str(tool),
             ],
             capture_output=True,
             text=True,
@@ -273,17 +276,15 @@ module = "UnrealEditor-DevelopmentEditor.bin"
     descriptor = package / "ModDevelopmentSDKEditor.uplugin"
     first = build(package)
     require(first.returncode == 0 and descriptor.is_file(), first.stderr)
-    unified = mdt.with_name(f"ModTool{mdt.suffix}")
-    if unified.is_file():
-        tool_dir = package / "Binaries/ThirdParty/ModTool" / editor["platform"]
-        packaged = tool_dir / unified.name
-        require(
-            packaged.is_file()
-            and file_sha(packaged) == file_sha(unified)
-            and (tool_dir / "Licenses/Taskflow.LICENSE").is_file()
-            and not (package / "Binaries/ThirdParty/ModSDKTool").exists(),
-            "The authoring package must carry one unified tool and its Taskflow license.",
-        )
+    tool_dir = package / "Binaries/ThirdParty/ModTool" / editor["platform"]
+    packaged = tool_dir / tool.name
+    require(
+        packaged.is_file()
+        and file_sha(packaged) == file_sha(tool)
+        and (tool_dir / "Licenses/Taskflow.LICENSE").is_file()
+        and not (package / "Binaries/ThirdParty/ModSDKTool").exists(),
+        "The authoring package must carry one unified tool and its Taskflow license.",
+    )
     previous = package / "previous.txt"
     previous.write_text("previous artifact", encoding="utf-8")
 
@@ -317,17 +318,15 @@ def main():
     parser = argparse.ArgumentParser(
         description="Test native SDK planning, validation, and authoring plugin publication"
     )
-    parser.add_argument("mdt", type=Path)
-    parser.add_argument("mbt", type=Path)
+    parser.add_argument("tool", type=Path)
     arguments = parser.parse_args()
-    mdt = arguments.mdt.resolve(strict=True)
-    mbt = arguments.mbt.resolve(strict=True)
+    tool = arguments.tool.resolve(strict=True)
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
-        settings, source, header = fixture(mbt, root)
-        first = command(mdt, "plan", cwd=root)
+        settings, source, header = fixture(tool, root)
+        first = command(tool, "plan", cwd=root)
         require(
-            first == command(mdt, "plan", cwd=root)
+            first == command(tool, "plan", cwd=root)
             and first["status"] == "Planned"
             and len(first["publicHeaders"]) == 1
             and {target["target"] for target in first["targets"]} == {"Example", "ExampleEditor"},
@@ -340,9 +339,9 @@ def main():
         )
         original = read_json(settings)
         write_json(settings, original | {"timeoutSeconds": 1})
-        command(mdt, "plan", cwd=root, error="Config/ModSDK.json accepts pluginName")
+        command(tool, "plan", cwd=root, error="Config/ModSDK.json accepts pluginName")
         write_json(settings, original | {"nativeNamespace": "Changed"})
-        command(mdt, "plan", cwd=root, error="changed the native namespace")
+        command(tool, "plan", cwd=root, error="changed the native namespace")
         settings.unlink()
         editor_record = (
             root
@@ -357,9 +356,9 @@ def main():
             read_json(editor_record)
             | {"game": {"projectId": "{9DF3B053-91E5-4F56-89DF-2C7A161ED326}", "version": "3.4.5"}},
         )
-        defaults = command(mdt, "plan", cwd=root)
+        defaults = command(tool, "plan", cwd=root)
         require(
-            defaults == command(mdt, "plan", cwd=root)
+            defaults == command(tool, "plan", cwd=root)
             and defaults["sdkVersion"] == "0.0.0"
             and defaults["game"]["version"] == "3.4.5"
             and defaults["development"]
@@ -368,7 +367,7 @@ def main():
             "A missing SDK config must yield a stable plugin name and fingerprint-addressed output",
         )
         write_json(settings, {"pluginName": "CustomSdk"})
-        override = command(mdt, "plan", cwd=root)
+        override = command(tool, "plan", cwd=root)
         require(
             override["pluginName"] == "CustomSdk" and override["development"],
             "The explicit name should override the default without requiring a release version",
@@ -377,12 +376,12 @@ def main():
         contract_file = source / "Contract/Example.sdkcontract.json"
         contract_text = contract_file.read_bytes()
         write_json(contract_file, read_json(contract_file) | {"schemaVersion": 2})
-        command(mdt, "plan", cwd=root, error="Unsupported format or schemaVersion for UMF.SdkContract")
+        command(tool, "plan", cwd=root, error="Unsupported format or schemaVersion for UMF.SdkContract")
         contract_file.write_bytes(contract_text)
         (source / header).write_text("changed", encoding="utf-8")
-        command(mdt, "plan", cwd=root, error="Duplicate or changed generated input")
-        check_bundle(mdt, root)
-        check_editor_replacement(mdt, mbt, root, first["editor"])
+        command(tool, "plan", cwd=root, error="Duplicate or changed generated input")
+        check_bundle(tool, root)
+        check_editor_replacement(tool, root, first["editor"])
     print("SDK plan, manifest, and editor package checks passed.")
 
 

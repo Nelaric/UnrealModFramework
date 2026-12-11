@@ -91,19 +91,15 @@ class TestContext:
     def tool(self, name):
         suffix = ".exe" if os.name == "nt" else ""
         for root in (self.root / "Plugins/ModRuntime", self.root.parent / "ModRuntime"):
-            for program in ("ModTool", name):
-                path = root / "Tools/build" / program / (program + suffix)
-                if path.is_file():
-                    return path
+            path = root / "Tools" / "build" / "ModTool" / ("ModTool" + suffix)
+            if path.is_file():
+                return path
         if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
             not_run(f"The native tools build did not provide {name}.")
         raise FileNotFoundError(f"{name} is missing. Run the repository Setup and ConfigureTestSuite scripts.")
 
     def tool_command(self, name, *arguments):
-        executable = self.tool(name)
-        if executable.stem == "ModTool":
-            return [executable, NATIVE_TOOL_GROUPS[name], *arguments]
-        return [executable, *arguments]
+        return [self.tool(name), NATIVE_TOOL_GROUPS[name], *arguments]
 
     def engine(self):
         if os.environ.get("UMF_TEST_ENGINE", "success") != "success":
