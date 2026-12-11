@@ -60,7 +60,8 @@ void UModLifecycleSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 		else
 		{
-			PIEMapReadyHandle = FWorldDelegates::OnPIEMapReady.AddUObject(this, &UModLifecycleSubsystem::HandlePIEMapReady);
+			PIEMapReadyHandle =
+			    FWorldDelegates::OnPIEMapReady.AddUObject(this, &UModLifecycleSubsystem::HandlePIEMapReady);
 		}
 		return;
 	}
