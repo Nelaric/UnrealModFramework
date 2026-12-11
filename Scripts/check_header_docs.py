@@ -124,12 +124,14 @@ def node_text(node: ET.Element | None) -> str:
 
 def xml_fields(declaration: ET.Element) -> Fields:
     fields = Fields(brief=node_text(declaration.find("briefdescription")))
-    for kind, tag in (("param", "param"), ("templateparam", "tparam"), ("retval", "retval")):
-        for item in declaration.findall(f".//parameterlist[@kind='{kind}']/parameteritem"):
-            for name in item.findall("./parameternamelist/parametername"):
-                fields.named.setdefault(tag, {})[node_text(name)] = node_text(item.find("parameterdescription"))
-    if value := node_text(declaration.find(".//simplesect[@kind='return']")):
-        fields.text["return"] = value
+    for section in ("briefdescription", "detaileddescription"):
+        for kind, tag in (("param", "param"), ("templateparam", "tparam"), ("retval", "retval")):
+            for item in declaration.findall(f"./{section}//parameterlist[@kind='{kind}']/parameteritem"):
+                description = node_text(item.find("parameterdescription"))
+                for name in item.findall("./parameternamelist/parametername"):
+                    fields.named.setdefault(tag, {})[node_text(name)] = description
+        if value := node_text(declaration.find(f"./{section}//simplesect[@kind='return']")):
+            fields.text.setdefault("return", value)
     return fields
 
 
@@ -230,6 +232,8 @@ INPUT = .
 USE_MDFILE_AS_MAINPAGE =
 OUTPUT_DIRECTORY = ../out
 FILE_PATTERNS = *.h *.hpp *.hh *.hxx
+# Parse ABI function pointers without the platform calling-convention token.
+PREDEFINED += UMF_EXTENSION_CALL:=
 STRIP_FROM_PATH = .
 EXTRACT_ALL = YES
 EXTRACT_PRIVATE = YES
