@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "App/Command.h"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -15,7 +17,7 @@ namespace Mod::SDKTool
 using Options = std::map<std::string, std::string>;
 
 /// Dispatches SDK validation, generation, and publication commands.
-class CommandLine
+class CommandLine final : public Tools::ICommand
 {
 public:
 	/** @brief Validates the command schema before invoking the requested SDK
@@ -23,7 +25,7 @@ public:
 	 * @param Arguments Arguments supplied to the selected tool or process.
 	 * @return Exit status reported to the command caller.
 	 */
-	static int RunCommandLine(const std::vector<std::string>& Arguments);
+	int Invoke(const std::vector<std::string>& Arguments) const override;
 
 private:
 	struct Command;

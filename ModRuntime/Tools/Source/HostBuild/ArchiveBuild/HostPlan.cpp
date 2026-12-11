@@ -34,7 +34,7 @@ Json HostPlan::MakePlan(const Request& Request)
 			ContextDocument::RequireFormat(Receipt, "UMF.ModHostReceipt", {2});
 			if (Receipt.at("contextHash") != Request.ContextHash ||
 			    Receipt.at("generationId") != Request.GenerationId ||
-			    Receipt.at("toolVersion").get<std::string>() != Version::ToolVersion ||
+			    Receipt.at("toolVersion").get<std::string>() != ToolVersion ||
 			    Receipt.at("ownerModule") != Request.Owner ||
 			    Receipt.at("library") != Path::PathToUtf8(Request.Library) ||
 			    Receipt.at("target") != Request.Context.at("target") ||
@@ -85,7 +85,7 @@ Json HostPlan::MakePlan(const Request& Request)
 	}
 	return {{"format", "UMF.ModHostPlan"},
 	        {"schemaVersion", 2},
-	        {"toolVersion", Version::ToolVersion},
+	        {"toolVersion", ToolVersion},
 	        {"ownerModule", Request.Owner},
 	        {"target", Request.Context.at("target")},
 	        {"contextHash", Request.ContextHash},

@@ -15,7 +15,7 @@
 
 namespace Mod::HeaderTool
 {
-int CommandLine::RunCommandLine(const std::vector<std::string>& Arguments)
+int CommandLine::Invoke(const std::vector<std::string>& Arguments) const
 {
 	const auto IsHelp = [](const std::string& Argument) { return Argument == "--help" || Argument == "-h"; };
 	if (Arguments.size() <= 1 || (Arguments.size() == 2 && IsHelp(Arguments[1])))

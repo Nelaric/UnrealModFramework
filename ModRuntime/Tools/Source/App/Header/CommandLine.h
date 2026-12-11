@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "App/Command.h"
+
 #include <ostream>
 #include <string>
 #include <vector>
@@ -13,7 +15,7 @@
 namespace Mod::HeaderTool
 {
 /// Dispatches and validates declaration analysis commands.
-class CommandLine
+class CommandLine final : public Tools::ICommand
 {
 public:
 	/** @brief Runs a header tool command with its UTF-8 argv vector.
@@ -23,7 +25,7 @@ public:
 	 * @param Arguments Arguments supplied to the selected tool or process.
 	 * @return Exit status reported to the command caller.
 	 */
-	static int RunCommandLine(const std::vector<std::string>& Arguments);
+	int Invoke(const std::vector<std::string>& Arguments) const override;
 
 private:
 	/** @brief Writes command-line usage without accessing project files.

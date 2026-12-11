@@ -4,6 +4,7 @@
 #include "Dom/JsonObject.h"
 #include "Misc/PackageName.h"
 #include "ModPackageArchive.h"
+#include "Templates/Function.h"
 
 namespace Mod::Loader
 {
@@ -118,7 +119,7 @@ bool Asset(const FJsonObject& Json, const TCHAR* Field, const FString& Root, FSt
 	return FPackageName::IsValidObjectPath(TEXT("/Game/") + Value.Mid(Root.Len()));
 }
 
-template <class FRead> bool ReadArray(const FJsonObject& Json, const TCHAR* Field, FRead Read)
+bool ReadArray(const FJsonObject& Json, const TCHAR* Field, TFunctionRef<bool(const FJsonObject&)> Read)
 {
 	if (!Json.HasField(Field))
 	{

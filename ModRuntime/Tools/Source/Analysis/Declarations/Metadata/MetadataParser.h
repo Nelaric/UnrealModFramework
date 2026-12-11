@@ -13,16 +13,10 @@
 
 namespace Mod::HeaderTool
 {
-/// Parses the metadata attached to a native export marker.
-class MetadataParser
-{
-public:
-	/** @brief Parses named literal arguments and reports physical source
-	 * locations.
-	 * @param Macro Macro supplied for the current operation.
-	 * @param Source Source supplied for the current operation.
-	 * @return The metadata selected for declaration metadata validation.
-	 */
-	static std::vector<MetadataField> ParseMetadata(const ExportMacro& Macro, const std::string& Source);
-};
+/** @brief Parses named literals and records their source locations.
+ * @param Macro Export invocation whose metadata arguments are parsed.
+ * @param Source Source buffer that contains the invocation.
+ * @return Parsed metadata fields for declaration analysis.
+ */
+std::vector<MetadataField> ParseMetadata(const ExportMacro& Macro, const std::string& Source);
 } // namespace Mod::HeaderTool

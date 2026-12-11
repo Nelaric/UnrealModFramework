@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "Analysis/ClangTranslationUnit.h"
 #include "Host/SharedLibrary.h"
 
 #include <clang-c/CXCompilationDatabase.h>
@@ -69,10 +70,12 @@ public:
 	UMF_SOURCE_CLANG(clang_CompileCommand_getFilename)
 	UMF_SOURCE_CLANG(clang_CompileCommand_getNumArgs)
 	UMF_SOURCE_CLANG(clang_CompileCommand_getArg)
-	UMF_SOURCE_CLANG(clang_createIndex)
-	UMF_SOURCE_CLANG(clang_disposeIndex)
-	UMF_SOURCE_CLANG(clang_parseTranslationUnit2FullArgv)
-	UMF_SOURCE_CLANG(clang_disposeTranslationUnit)
+	/// Entry points for translation units that borrow this library.
+	Tools::ClangTranslationUnitApi TranslationUnit{
+	    Load<decltype(&::clang_createIndex)>("clang_createIndex"),
+	    Load<decltype(&::clang_disposeIndex)>("clang_disposeIndex"),
+	    Load<decltype(&::clang_parseTranslationUnit2FullArgv)>("clang_parseTranslationUnit2FullArgv"),
+	    Load<decltype(&::clang_disposeTranslationUnit)>("clang_disposeTranslationUnit")};
 	UMF_SOURCE_CLANG(clang_getNumDiagnostics)
 	UMF_SOURCE_CLANG(clang_getDiagnostic)
 	UMF_SOURCE_CLANG(clang_getDiagnosticSeverity)

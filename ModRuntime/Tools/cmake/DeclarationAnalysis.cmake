@@ -137,9 +137,7 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Metadata/MetadataOptionsReader.h
     Source/Analysis/Declarations/Metadata/MetadataOptionsRefreshRequired.cpp
     Source/Analysis/Declarations/Metadata/MetadataOptionsRefreshRequired.h
-    Source/Analysis/Declarations/Metadata/MetadataParser.cpp
     Source/Analysis/Declarations/Metadata/MetadataParser.h
-    Source/Analysis/Declarations/Metadata/MetadataValidator.cpp
     Source/Analysis/Declarations/Metadata/MetadataValidator.h
     Source/Analysis/Declarations/Metadata/MetadataValue.cpp
     Source/Analysis/Declarations/Metadata/MetadataValue.h
@@ -167,7 +165,6 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Scan/MacroScanner.h
     Source/Analysis/Declarations/Scan/PendingMacro.cpp
     Source/Analysis/Declarations/Scan/PendingMacro.h
-    Source/Analysis/Declarations/Scan/ProjectScan.cpp
     Source/Analysis/Declarations/Scan/ProjectScan.h
     Source/Analysis/Declarations/Scan/ProjectScanner.cpp
     Source/Analysis/Declarations/Scan/ProjectScanner.h

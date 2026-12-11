@@ -63,7 +63,6 @@ add_library(ModBuildToolCore STATIC
     Source/App/HostBuild/InspectionCommands.h
     Source/App/HostBuild/UECommands.cpp
     Source/App/HostBuild/UECommands.h
-    Source/App/HostBuild/Version.cpp
     Source/App/HostBuild/Version.h
 )
 

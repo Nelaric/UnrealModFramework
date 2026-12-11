@@ -15,7 +15,8 @@ namespace fs = std::filesystem;
 Tools::ClangTranslationUnit TranslationUnitParser::ParseUnit(const Clang& Clang, const CompileCommand& Command,
                                                              const fs::path& Source)
 {
-	Tools::ClangTranslationUnit Unit(Clang, Command.Arguments, CXTranslationUnit_DetailedPreprocessingRecord);
+	Tools::ClangTranslationUnit Unit(Clang.TranslationUnit, Command.Arguments,
+	                                 CXTranslationUnit_DetailedPreprocessingRecord);
 	if (Unit.ErrorCode() != CXError_Success || !Unit.Get())
 	{
 		throw std::runtime_error("Cannot parse " + Mod::BuildTool::Path::PathToUtf8(Source) +

@@ -1,13 +1,13 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "Application.h"
 
+#include "App/Header/CommandLine.h"
+#include "App/HostBuild/CommandLine.h"
+#include "App/SDK/CommandLine.h"
+#include "App/SDK/ResultOutput.h"
+#include "App/Source/CommandLine.h"
 #include "Command.h"
 #include "Host/Files/Path.h"
-#include "App/HostBuild/CommandLine.h"
-#include "App/Header/CommandLine.h"
-#include "App/SDK/CommandDiagnostics.h"
-#include "App/SDK/CommandLine.h"
-#include "App/Source/CommandLine.h"
 
 #include <algorithm>
 #include <array>
@@ -20,9 +20,11 @@ namespace Mod::Tools
 {
 namespace
 {
-struct Help
+/// Writes the unified tool's usage and command groups to stdout.
+class HelpCommand final : public ICommand
 {
-	static int Query(const std::vector<std::string>&)
+public:
+	int Invoke(const std::vector<std::string>&) const override
 	{
 		std::cout << "Usage: ModTool <header|source|build|sdk> <command>\n"
 		             "       ModTool --help | --version\n"
@@ -31,9 +33,11 @@ struct Help
 	}
 };
 
-struct Version
+/// Writes the unified tool's version to stdout.
+class VersionCommand final : public ICommand
 {
-	static int Query(const std::vector<std::string>&)
+public:
+	int Invoke(const std::vector<std::string>&) const override
 	{
 		std::cout << "ModTool 0.1.0\n";
 		return 0;
@@ -51,10 +55,10 @@ struct ToolGroup
 
 const auto& ToolGroups()
 {
-	static const WorkflowCommand<HeaderTool::CommandLine> Header;
-	static const WorkflowCommand<SourceTool::CommandLine> Source;
-	static const WorkflowCommand<BuildTool::CommandLine> Build;
-	static const WorkflowCommand<SDKTool::CommandLine> SDK;
+	static const HeaderTool::CommandLine Header{};
+	static const SourceTool::CommandLine Source{};
+	static const BuildTool::CommandLine Build{};
+	static const SDKTool::CommandLine SDK{};
 	static const std::array Groups{ToolGroup{"header", "ModHeaderTool", "modheadertool", "mht", Header},
 	                               ToolGroup{"source", "ModSourceTool", "modsourcetool", "mst", Source},
 	                               ToolGroup{"build", "ModBuildTool", "modbuildtool", "mbt", Build},
@@ -72,7 +76,7 @@ int Invoke(const ToolGroup& Group, const std::vector<std::string>& Arguments)
 	{
 		if (Group.Group == "sdk")
 		{
-			return SDKTool::CommandDiagnostics::ReportCommandError(Error);
+			return SDKTool::ResultOutput::ReportFailure(Error);
 		}
 		std::cerr << Group.Name << ": error: " << Error.what() << '\n';
 		return 1;
@@ -82,11 +86,11 @@ int Invoke(const ToolGroup& Group, const std::vector<std::string>& Arguments)
 
 int Application::Run(const std::vector<std::string>& Arguments)
 {
-	const QueryCommand<Help> HelpCommand;
-	const QueryCommand<Version> VersionCommand;
+	const HelpCommand Help{};
+	const VersionCommand Version{};
 	if (Arguments.empty())
 	{
-		return HelpCommand.Invoke(Arguments);
+		return Help.Invoke(Arguments);
 	}
 	auto Executable = BuildTool::Path::PathToUtf8(BuildTool::Path::PathFromUtf8(Arguments.front()).stem());
 	std::ranges::transform(Executable, Executable.begin(),
@@ -103,11 +107,11 @@ int Application::Run(const std::vector<std::string>& Arguments)
 	}
 	if (Arguments.size() == 1 || Arguments[1] == "--help")
 	{
-		return HelpCommand.Invoke(Arguments);
+		return Help.Invoke(Arguments);
 	}
 	if (Arguments[1] == "--version")
 	{
-		return VersionCommand.Invoke(Arguments);
+		return Version.Invoke(Arguments);
 	}
 	const auto Group = std::ranges::find(Groups, Arguments[1], &ToolGroup::Group);
 	if (Group == Groups.end())

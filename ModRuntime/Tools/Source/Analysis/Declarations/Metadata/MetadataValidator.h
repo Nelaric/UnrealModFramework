@@ -13,18 +13,12 @@
 
 namespace Mod::HeaderTool
 {
-/// Checks parsed declaration metadata against its schema.
-class MetadataValidator
-{
-public:
-	/** @brief Validates parsed fields, adds defaults, and returns located
-	 * diagnostics.
-	 * @param Macro Macro supplied for the current operation.
-	 * @param Options Options controlling the current operation.
-	 * @param Source Source supplied for the current operation.
-	 * @return The validate metadata selected for declaration metadata validation.
-	 */
-	static std::vector<std::string> ValidateMetadata(ExportMacro& Macro, const MetadataOptions* Options,
-	                                                 const std::string& Source);
-};
+/** @brief Validates metadata, adds defaults, and reports diagnostics.
+ * @param Macro Export invocation whose fields are validated and updated.
+ * @param Options Project option choices, or null to skip choice lookup.
+ * @param Source Source buffer that contains the invocation.
+ * @return Located diagnostics, or an empty vector if validation succeeded.
+ */
+std::vector<std::string> ValidateMetadata(ExportMacro& Macro, const MetadataOptions* Options,
+                                          const std::string& Source);
 } // namespace Mod::HeaderTool

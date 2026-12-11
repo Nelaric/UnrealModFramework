@@ -1,6 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "Parser.h"
 
+#include "Analysis/Declarations/Metadata/MetadataParser.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <nlohmann/json.hpp>
@@ -11,6 +13,11 @@
 
 namespace Mod::HeaderTool
 {
+std::vector<MetadataField> ParseMetadata(const ExportMacro& Macro, const std::string& Source)
+{
+	return Parser(Macro, Source).Parse();
+}
+
 using Detail::Token;
 
 Parser::Parser(const ExportMacro& InMacro, const std::string& InSource)

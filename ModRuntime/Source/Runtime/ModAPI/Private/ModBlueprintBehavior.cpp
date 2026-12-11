@@ -8,6 +8,7 @@
 #include "ModBehavior.h"
 #include "ModExtensionLibrary.h"
 #include "ModExtensionWorld.h"
+#include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 
@@ -51,7 +52,7 @@ UFunction* FindBehaviorOverride(const UObject& Owner, FName Function)
 	           : nullptr;
 }
 
-template <class FInvoke> void SetBehaviorCalls(FHandler& Handler, EScalar Scalar, FInvoke Invoke)
+void SetBehaviorCalls(FHandler& Handler, EScalar Scalar, TFunction<EError(UObject&, TFunction<EError()>)> Invoke)
 {
 	const auto Install = [&]<class T>()
 	{
