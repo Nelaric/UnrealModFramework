@@ -37,6 +37,8 @@ def validate_copyright():
     candidate = json.loads(os.environ["CI_IDENTITY"])
     base = candidate["base"] or "HEAD^"
     paths = git_paths("diff", "--name-only", "--diff-filter=ACMRT", "-z", base, "HEAD", "--")
+    # Third-party sources retain their upstream attribution at any module depth.
+    paths = [relative for relative in paths if "ThirdParty" not in Path(relative).parent.parts]
     failures = []
     for relative in paths:
         path = SOURCE / relative
