@@ -12,7 +12,9 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Model.h"
 #include "UObject/Class.h"
+#include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
@@ -21,6 +23,7 @@
 #include "UObject/UnrealType.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 #include "WorldPartition/WorldPartitionRuntimeLevelStreamingCell.h"
 
 namespace Mod::Editor::WorldCompilation
@@ -33,7 +36,7 @@ struct FCellPlan
 	UWorldPartitionRuntimeLevelStreamingCell* Cell = nullptr;
 	FString PackageName;
 	TArray<FString> Sources;
-	TMap<FString, TSet<FString>> Actors;
+	TMap<FString, TMap<FString, FGuid>> Actors;
 };
 
 bool AssignActor(const FWorldPartitionRuntimeCellObjectMapping& Mapping, const FString& Root,
@@ -76,14 +79,14 @@ bool AssignActor(const FWorldPartitionRuntimeCellObjectMapping& Mapping, const F
 		Claimed.Add(File);
 		Plan.Sources.Add(File);
 	}
-	TSet<FString>& Actors = Plan.Actors.FindOrAdd(File);
+	TMap<FString, FGuid>& Actors = Plan.Actors.FindOrAdd(File);
 	const FString Path = Mapping.Path.ToString();
-	if (Mapping.Path.IsNone() || Actors.Contains(Path))
+	if (Mapping.Path.IsNone() || !Mapping.ActorInstanceGuid.IsValid() || Actors.Contains(Path))
 	{
 		Error = TEXT("Ambiguous world partition actor mapping in ") + File;
 		return false;
 	}
-	Actors.Add(Path);
+	Actors.Add(Path, Mapping.ActorInstanceGuid);
 	return true;
 }
 
@@ -169,7 +172,9 @@ bool CreateCellWorld(const FCellPlan& Plan, UWorld& Parent, FCellWorld& Output, 
 	}
 
 	Plan.Cell->CreateAndSetLevelStreaming(Plan.PackageName);
-	if (!Plan.Cell->GetLevelStreaming() || Plan.Cell->GetLevelPackageName() != FName(*Plan.PackageName))
+	const UWorldPartitionLevelStreamingDynamic* Streaming = Plan.Cell->GetLevelStreaming();
+	if (!IsValid(Streaming) || Streaming->GetWorldPartitionRuntimeCell() != Plan.Cell ||
+	    Streaming->GetOuter() != &Parent || Plan.Cell->GetLevelPackageName() != FName(*Plan.PackageName))
 	{
 		Error = TEXT("Cannot bind streaming data for cell ") + Plan.PackageName;
 		return false;
@@ -182,6 +187,8 @@ bool CreateCellWorld(const FCellPlan& Plan, UWorld& Parent, FCellWorld& Output, 
 	}
 	UWorld::InitializationValues Init;
 	Init.InitializeScenes(false)
+	    .RequiresHitProxies(false)
+	    .EnableTraceCollision(false)
 	    .CreatePhysicsScene(false)
 	    .ShouldSimulatePhysics(false)
 	    .CreateNavigation(false)
@@ -192,18 +199,34 @@ bool CreateCellWorld(const FCellPlan& Plan, UWorld& Parent, FCellWorld& Output, 
 	UWorld* World = UWorld::CreateWorld(Parent.WorldType, false, Parent.GetFName(), Package, false,
 	                                    Parent.GetFeatureLevel(), &Init, true);
 	if (!IsValid(World) || !IsValid(World->PersistentLevel) || !World->GetWorldSettings(false, false) ||
-	    World->GetPackage() != Package || World->IsPartitionedWorld())
+	    World->GetPackage() != Package || World->IsPartitionedWorld() || World->PersistentLevel->OwningWorld != World ||
+	    !World->PersistentLevel->Model || !Parent.PersistentLevel->Model ||
+	    Streaming->GetWorldAsset().ToSoftObjectPath() != FSoftObjectPath(World))
 	{
 		Error = TEXT("Could not assemble level for cell ") + Plan.PackageName;
 		return false;
 	}
 	Output.World.Reset(World);
 	World->SetFlags(RF_Public | RF_Standalone);
-	World->GetWorldSettings()->SetReplicates(false);
+	// This level is deliberately uninitialized. Set the initial network
+	// state without invoking live actor replication or net-driver hooks.
+	AWorldSettings* Settings = World->GetWorldSettings();
+	const auto* Replicates = FindFProperty<FBoolProperty>(AActor::StaticClass(), TEXT("bReplicates"));
+	const auto* Remote = FindFProperty<FByteProperty>(AActor::StaticClass(), TEXT("RemoteRole"));
+	if (!Replicates || !Remote || Settings->IsActorInitialized())
+	{
+		Error = TEXT("Cannot initialize network state on the generated level ") + Plan.PackageName;
+		return false;
+	}
+	Replicates->SetPropertyValue_InContainer(Settings, false);
+	Remote->SetPropertyValue_InContainer(Settings, ROLE_None);
 	ULevel* Level = World->PersistentLevel;
+	// New levels start with fresh lighting GUIDs. Match the source map
+	// so constructing a cell twice gives it the same build identities.
 	Level->LevelBuildDataId = Parent.PersistentLevel->LevelBuildDataId;
+	Level->Model->LightingGuid = Parent.PersistentLevel->Model->LightingGuid;
 	CellRef->SetPropertyValue_InContainer(Level, FSoftObjectPtr(Plan.Cell));
-	if (!Level->IsWorldPartitionRuntimeCell())
+	if (!Level->IsWorldPartitionRuntimeCell() || Level->GetWorldPartitionRuntimeCell() != Plan.Cell)
 	{
 		Error = TEXT("The generated level lost its cell identity: ") + Plan.PackageName;
 		return false;
@@ -213,7 +236,8 @@ bool CreateCellWorld(const FCellPlan& Plan, UWorld& Parent, FCellWorld& Output, 
 	return true;
 }
 
-bool MoveActorPackage(UPackage& Source, ULevel& Original, ULevel& Destination, TSet<FString>& Expected, FString& Error)
+bool MoveActorPackage(UPackage& Source, ULevel& Original, ULevel& Destination, TMap<FString, FGuid>& Expected,
+                      FString& Error)
 {
 	TArray<UObject*> Objects;
 	GetObjectsWithPackage(&Source, Objects, false, RF_Transient, EInternalObjectFlags::Garbage);
@@ -231,15 +255,33 @@ bool MoveActorPackage(UPackage& Source, ULevel& Original, ULevel& Destination, T
 				Error = TEXT("Generated level has an invalid actor owner: ") + Actor->GetPathName();
 				return false;
 			}
-			Expected.Remove(Actor->GetPathName());
+			FGuid MappedGuid;
+			if (Expected.RemoveAndCopyValue(Actor->GetPathName(), MappedGuid))
+			{
+				if (MappedGuid != Actor->GetActorGuid())
+				{
+					Error = TEXT("Stale streaming actor identity: ") + Actor->GetPathName();
+					return false;
+				}
+			}
+			else if (Actor->IsMainPackageActor())
+			{
+				Error = TEXT("Unexpected main actor in streaming source: ") + Actor->GetPathName();
+				return false;
+			}
 			Actor->SetPackageExternal(false, false);
+		}
+		else if (Object->GetOuter() == &Original && Object->GetExternalPackage() == &Source)
+		{
+			Object->SetExternalPackage(nullptr);
 		}
 		else if (Object->GetOuter() != &Source)
 		{
 			Error = TEXT("Unsupported external object in streaming cell: ") + Object->GetPathName();
 			return false;
 		}
-		UObject* Outer = Actor ? static_cast<UObject*>(&Destination) : static_cast<UObject*>(Destination.GetPackage());
+		UObject* Outer = Object->GetOuter() == &Original ? static_cast<UObject*>(&Destination)
+		                                                 : static_cast<UObject*>(Destination.GetPackage());
 		const FString Name = Object->GetName();
 		if (StaticFindObjectFast(UObject::StaticClass(), Outer, Object->GetFName()) ||
 		    !Object->Rename(*Name, Outer, REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors) ||
@@ -251,7 +293,7 @@ bool MoveActorPackage(UPackage& Source, ULevel& Original, ULevel& Destination, T
 	}
 	if (!Expected.IsEmpty())
 	{
-		Error = TEXT("Unresolved streaming actor ") + *Expected.CreateConstIterator();
+		Error = TEXT("Unresolved streaming actor ") + Expected.CreateConstIterator().Key();
 		return false;
 	}
 	return true;
@@ -275,6 +317,11 @@ bool GenerateCells(UWorldPartition& Partition, const FString& Root, TConstArrayV
 			return false;
 		}
 		ULevel& Level = *Cell.World->PersistentLevel;
+		// Resolve the complete cell against its original outer before
+		// moving the first actor. Cross-actor imports can then resolve
+		// independently of the hashed source filenames.
+		FLinkerInstancingContext Instancing(false);
+		TArray<TStrongObjectPtr<UPackage>> Packages;
 		for (const FString& Source : Plan.Sources)
 		{
 			if (FPlatformTime::Seconds() >= Deadline)
@@ -283,14 +330,24 @@ bool GenerateCells(UWorldPartition& Partition, const FString& Root, TConstArrayV
 				return false;
 			}
 			const FString PackageName = Root + FPaths::ChangeExtension(Source, TEXT(""));
-			UPackage* Package = LoadPackage(nullptr, *PackageName, LOAD_NoRedirects);
+			UPackage* Package = LoadPackage(nullptr, *PackageName, LOAD_NoRedirects, nullptr, &Instancing);
 			if (!IsValid(Package) || !PackageName.Equals(Package->GetName(), ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("Cannot load the actor package ") + PackageName;
 				return false;
 			}
 			Package->FullyLoad();
-			if (!MoveActorPackage(*Package, *Parent.PersistentLevel, Level, Plan.Actors.FindChecked(Source), Error))
+			Packages.Emplace(Package);
+		}
+		for (int32 Index = 0; Index < Packages.Num(); ++Index)
+		{
+			if (FPlatformTime::Seconds() >= Deadline)
+			{
+				Error = TEXT("Timed out assembling a world partition cell.");
+				return false;
+			}
+			if (!MoveActorPackage(*Packages[Index].Get(), *Parent.PersistentLevel, Level,
+			                      Plan.Actors.FindChecked(Plan.Sources[Index]), Error))
 			{
 				return false;
 			}

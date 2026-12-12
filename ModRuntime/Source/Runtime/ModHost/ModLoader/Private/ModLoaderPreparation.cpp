@@ -87,7 +87,7 @@ struct FContentWork
 	TArray<FSourceObservation> Sources;
 	// At most one decoded graph survives a hand-off to the game thread.
 	TUniquePtr<ModContent::FPortableContent> Content;
-	TMap<FString, FString> MaterialRequests;
+	ModContent::FShaderRequests ShaderRequests;
 	int32 RemainingTemplates = 64;
 	int32 ChangedSource = INDEX_NONE;
 	TAtomic<int32> Completed{0};
@@ -112,13 +112,13 @@ struct FContentWork
 					return;
 				}
 				FString Error;
-				if (!ModContent::CollectMaterialRequests(*Content, RemainingTemplates, MaterialRequests, Error))
+				if (!ModContent::CollectShaderRequests(*Content, RemainingTemplates, ShaderRequests, Error))
 				{
-					MaterialRequests.Reset();
+					ShaderRequests = {};
 					Fail(Result, ELoadError::InvalidArchive, MoveTemp(Error));
 					return;
 				}
-				if (!MaterialRequests.IsEmpty())
+				if (!ShaderRequests.IsEmpty())
 				{
 					// Yield the worker completely. A game-thread tick or the
 					// synchronous caller resumes this same graph after loading.
@@ -126,16 +126,16 @@ struct FContentWork
 				}
 			}
 			FString ShaderError;
-			if (!ModContent::PrepareMaterialStreams(Profile, [&Budget]() { return Budget.IsExpired(); }, ShaderError))
+			if (!ModContent::PrepareShaderStreams(Profile, [&Budget]() { return Budget.IsExpired(); }, ShaderError))
 			{
 				Fail(Result, Budget.IsExpired() ? ELoadError::TimedOut : ELoadError::Incompatible,
-				     Budget.IsExpired() ? FString(TEXT("Host material preparation timed out."))
-				                        : MoveTemp(ShaderError));
+				     Budget.IsExpired() ? FString(TEXT("Host shader preparation timed out.")) : MoveTemp(ShaderError));
 				return;
 			}
 			const bool bReady = Private::PreparePortableContent(Prepared, *Content, Result, Budget, Profile);
 			Content.Reset();
 			Profile.MaterialMaps.Reset();
+			Profile.NiagaraMaps.Reset();
 			// An empty native container list is legal for pure WASM only. Never
 			// let a mixed Mod accidentally reach that shorter mount path.
 			if (!bReady || !Result.IsSuccess() || Prepared.Containers.IsEmpty() || Prepared.StageRoot.IsEmpty() ||
@@ -186,8 +186,8 @@ struct FModLoaderModule::FContentBatch
 	TArray<int32> Order;
 	TSharedRef<FContentWork, ESPMode::ThreadSafe> Work = MakeShared<FContentWork, ESPMode::ThreadSafe>();
 	TFuture<void> Worker;
-	TArray<FSoftObjectPath> MaterialPaths;
-	TSharedPtr<FStreamableHandle> MaterialLoad;
+	TArray<FSoftObjectPath> ShaderPaths;
+	TSharedPtr<FStreamableHandle> ShaderLoad;
 
 	void Start()
 	{
@@ -224,73 +224,72 @@ struct FModLoaderModule::FContentBatch
 
 	// Only access shared graph state after the previous future completed.
 	// True means the worker or a host stream is still in flight.
-	bool AdvanceMaterials()
+	bool AdvanceShaders()
 	{
-		if (!Worker.IsReady() || HasExpired() || Work->Cancelled.Load() || Work->MaterialRequests.IsEmpty())
+		if (!Worker.IsReady() || HasExpired() || Work->Cancelled.Load() || Work->ShaderRequests.IsEmpty())
 		{
 			return false;
 		}
 		auto& Result = Work->Builds[Work->Completed.Load()].Input.Result;
 		FString Error;
-		if (!MaterialLoad)
+		if (!ShaderLoad)
 		{
-			if (!ModContent::ResolveMaterialPaths(Work->MaterialRequests, MaterialPaths, Error))
+			if (!ModContent::ResolveShaderPaths(Work->ShaderRequests, ShaderPaths, Error))
 			{
 				return Fail(Result, ELoadError::Incompatible, MoveTemp(Error));
 			}
-			if (MaterialPaths.ContainsByPredicate([](const FSoftObjectPath& Path) { return !Path.ResolveObject(); }))
+			if (ShaderPaths.ContainsByPredicate([](const FSoftObjectPath& Path) { return !Path.ResolveObject(); }))
 			{
 				if (!UAssetManager::IsInitialized())
 				{
-					return Fail(Result, ELoadError::BackendUnavailable,
-					            TEXT("Host material streaming is unavailable."));
+					return Fail(Result, ELoadError::BackendUnavailable, TEXT("Host shader streaming is unavailable."));
 				}
-				MaterialLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(MaterialPaths);
-				if (!MaterialLoad)
+				ShaderLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(ShaderPaths);
+				if (!ShaderLoad)
 				{
 					return Fail(Result, ELoadError::InputUnavailable,
 					            TEXT("Could not request the host shader templates."));
 				}
 			}
 		}
-		if (MaterialLoad)
+		if (ShaderLoad)
 		{
 			// Manual loading pumps UE's async loader with the original
 			// deadline. Startup, watcher and profile loads only poll.
-			if (Origin == ELoadOrigin::Manual && !MaterialLoad->HasLoadCompleted() && !MaterialLoad->WasCanceled())
+			if (Origin == ELoadOrigin::Manual && !ShaderLoad->HasLoadCompleted() && !ShaderLoad->WasCanceled())
 			{
 				const float Remaining = static_cast<float>(Deadline - FPlatformTime::Seconds());
 				if (Remaining > 0.0f)
 				{
-					MaterialLoad->WaitUntilComplete(Remaining);
+					ShaderLoad->WaitUntilComplete(Remaining);
 				}
 			}
-			if (MaterialLoad->WasCanceled())
+			if (ShaderLoad->WasCanceled())
 			{
-				return Fail(Result, ELoadError::InputUnavailable, TEXT("Host material streaming was cancelled."));
+				return Fail(Result, ELoadError::InputUnavailable, TEXT("Host shader streaming was cancelled."));
 			}
-			if (!MaterialLoad->HasLoadCompleted())
+			if (!ShaderLoad->HasLoadCompleted())
 			{
 				if (Origin != ELoadOrigin::Manual)
 				{
 					return true;
 				}
-				MaterialLoad->CancelHandle();
-				return Fail(Result, ELoadError::TimedOut, TEXT("Timed out while loading host materials."));
+				ShaderLoad->CancelHandle();
+				return Fail(Result, ELoadError::TimedOut, TEXT("Timed out while loading host shaders."));
 			}
 		}
 		if (HasExpired() || Work->Cancelled.Load())
 		{
 			return false;
 		}
-		if (!ModContent::CaptureMaterialMaps(Work->Profile, Work->MaterialRequests, MaterialPaths, Error))
+		if (!ModContent::CaptureShaderMaps(Work->Profile, Work->ShaderRequests, ShaderPaths, Error))
 		{
 			return Fail(Result, ELoadError::Incompatible, MoveTemp(Error));
 		}
 		// The catalog retains shader resources independently of UObjects.
-		MaterialLoad.Reset();
-		MaterialPaths.Reset();
-		Work->MaterialRequests.Reset();
+		ShaderLoad.Reset();
+		ShaderPaths.Reset();
+		Work->ShaderRequests = {};
 		Dispatch();
 		return true;
 	}
@@ -298,9 +297,9 @@ struct FModLoaderModule::FContentBatch
 	void Cancel(TArray<TFuture<void>>& Retired)
 	{
 		Work->Cancelled.Store(true);
-		if (MaterialLoad && !MaterialLoad->HasLoadCompleted() && !MaterialLoad->WasCanceled())
+		if (ShaderLoad && !ShaderLoad->HasLoadCompleted() && !ShaderLoad->WasCanceled())
 		{
-			MaterialLoad->CancelHandle();
+			ShaderLoad->CancelHandle();
 		}
 		if (Worker.IsValid() && !Worker.IsReady())
 		{
@@ -385,7 +384,7 @@ FString FModLoaderModule::PrepareAndMount(TArray<FPackageLoad>& Loads, TArray<in
 		return {};
 	}
 
-	// Each worker finishes before the game thread handles material imports.
+	// Each worker finishes before the game thread handles shader imports.
 	// No worker can block this synchronous call by waiting on a callback.
 	do
 	{
@@ -394,7 +393,7 @@ FString FModLoaderModule::PrepareAndMount(TArray<FPackageLoad>& Loads, TArray<in
 		{
 			Batch->Worker.WaitFor(FTimespan::FromSeconds(Remaining));
 		}
-	} while (!bNeedsRestart && CanMountInCurrentSession() && Batch->AdvanceMaterials());
+	} while (!bNeedsRestart && CanMountInCurrentSession() && Batch->AdvanceShaders());
 	FString Error = FinishPreparation(*Batch);
 	Loads = MoveTemp(Batch->Loads);
 	return Error;
@@ -459,7 +458,7 @@ void FModLoaderModule::TickContentPreparation()
 	FString PlanError;
 	{
 		TGuardValue<bool> Loading(bLoading, true);
-		if (!bNeedsRestart && CanMountInCurrentSession() && Batch->AdvanceMaterials())
+		if (!bNeedsRestart && CanMountInCurrentSession() && Batch->AdvanceShaders())
 		{
 			return;
 		}

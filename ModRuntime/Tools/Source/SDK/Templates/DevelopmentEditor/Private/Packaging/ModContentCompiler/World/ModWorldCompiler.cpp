@@ -9,6 +9,8 @@
 
 #include "ActorFolder.h"
 #include "Algo/Unique.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Level.h"
@@ -22,12 +24,18 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/LinkerInstancingContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "WorldPartition/ActorDescContainer.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
+#include "WorldPartition/WorldPartitionActorDescUtils.h"
+#include "WorldPartition/WorldPartitionClassDescRegistry.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
 
 namespace Mod::Editor
 {
@@ -48,7 +56,125 @@ bool ValidSnapshot(const UWorld& World, const UPackage& Package)
 	       !Package.HasAnyPackageFlags(PKG_Cooked | PKG_PlayInEditor);
 }
 
-bool AttachObjects(UWorld& World, UPackage& Source, bool bActors, TSet<AActor*>& Registered, FString& Error)
+// AssetTools discards its temporary packages and records them as empty.
+// A new mount and a synchronous rescan do not clear those tombstones.
+// Restore only descriptors from the migrated packages owned by this map.
+bool RestoreActors(UWorldPartition& Partition, const FString& Root, TConstArrayView<FString> Sources, double Deadline,
+                   FString& Error)
+{
+	if (Sources.IsEmpty())
+	{
+		return true;
+	}
+	UActorDescContainerInstance* Instance = Partition.GetActorDescContainerInstance();
+	UActorDescContainer* Container = Instance->GetContainer();
+	if (!Container || Container->GetContainerPackage() != Partition.GetWorld()->GetPackage()->GetFName())
+	{
+		Error = TEXT("The partition descriptor container does not own the migrated map.");
+		return false;
+	}
+	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+	const TSet<FName> Empty = Registry.GetCachedEmptyPackagesCopy();
+	TArray<FAssetData> Records;
+	TSet<FTopLevelAssetPath> Classes;
+	for (const FString& Path : Sources)
+	{
+		if (!Path.StartsWith(ActorsDirectory, ESearchCase::CaseSensitive))
+		{
+			continue;
+		}
+		const FString Name = Root + FPaths::ChangeExtension(Path, TEXT(""));
+		const FName PackageName(*Name);
+		if (!Empty.Contains(PackageName))
+		{
+			continue;
+		}
+		FString Filename;
+		if (FPlatformTime::Seconds() >= Deadline ||
+		    !FPackageName::TryConvertLongPackageNameToFilename(Name, Filename, TEXT(".uasset")))
+		{
+			Error = TEXT("Cannot read the migrated actor package ") + Name;
+			return false;
+		}
+		IAssetRegistry::FLoadPackageRegistryData Saved;
+		Registry.LoadPackageRegistryData(Filename, Saved);
+		if (Saved.Data.Num() != 1 || Saved.Data[0].PackageName != PackageName ||
+		    Saved.Data[0].GetSoftObjectPath().GetLongPackageFName() != Container->GetContainerPackage() ||
+		    !FWorldPartitionActorDescUtils::IsValidActorDescriptorFromAssetData(Saved.Data[0]))
+		{
+			Error = TEXT("Invalid migrated actor package metadata for ") + Name;
+			return false;
+		}
+		Classes.Add(Saved.Data[0].AssetClassPath);
+		Records.Add(MoveTemp(Saved.Data[0]));
+	}
+	auto& ClassRegistry = FWorldPartitionClassDescRegistry::Get();
+	ClassRegistry.PrefetchClassDescs(Classes.Array());
+	TArray<FWorldPartitionActorDesc*> Added;
+	TSet<FGuid> Pending;
+	for (const FAssetData& Asset : Records)
+	{
+		if (FPlatformTime::Seconds() >= Deadline)
+		{
+			Error = TEXT("Timed out preparing migrated world partition descriptors.");
+			return false;
+		}
+		auto Desc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(Asset);
+		if (!Desc || !Desc->GetGuid().IsValid() || !Desc->GetNativeClass().IsValid() ||
+		    (Desc->GetBaseClass().IsValid() && !ClassRegistry.IsRegisteredClass(Desc->GetBaseClass())) ||
+		    Desc->GetActorPackage() != Asset.PackageName || Desc->GetActorSoftPath() != Asset.GetSoftObjectPath() ||
+		    Container->GetActorDesc(Desc->GetGuid()) || Container->GetActorDescByPath(Desc->GetActorSoftPath()))
+		{
+			Error = TEXT("Invalid or duplicate migrated actor descriptor in ") + Asset.PackageName.ToString();
+			return false;
+		}
+		FWorldPartitionActorDesc* Actor = Desc.Release();
+		Container->RegisterActorDescriptor(Actor);
+		Added.Add(Actor);
+		Pending.Add(Actor->GetGuid());
+	}
+	// UE stores relative bounds. Resolve parents before their children
+	// and publish only descriptors with a complete world transform.
+	TArray<FWorldPartitionActorDesc*> Chain;
+	TArray<FWorldPartitionActorDesc*> Ordered;
+	for (auto* Actor : Added)
+	{
+		Chain.Reset();
+		while (Actor && Pending.Remove(Actor->GetGuid()))
+		{
+			Chain.Add(Actor);
+			const FGuid Parent = Actor->GetParentActor();
+			if (!Parent.IsValid())
+			{
+				break;
+			}
+			Actor = Container->GetActorDesc(Parent);
+			if (!Actor || (!Pending.Contains(Parent) && Chain.Contains(Actor)))
+			{
+				Error = TEXT("Missing or cyclic parent in the migrated actor hierarchy.");
+				return false;
+			}
+		}
+		while (!Chain.IsEmpty())
+		{
+			auto* Current = Chain.Pop(EAllowShrinking::No);
+			Current->UpdateActorToWorld();
+			Ordered.Add(Current);
+		}
+	}
+	for (auto* Actor : Ordered)
+	{
+		Container->OnActorDescAdded(Actor);
+		if (!Instance->GetActorDescInstance(Actor->GetGuid()))
+		{
+			Error = TEXT("Could not register the migrated actor ") + Actor->GetActorSoftPath().ToString();
+			return false;
+		}
+	}
+	return true;
+}
+
+bool AttachObjects(UWorld& World, UPackage& Source, bool bActors, TArray<AActor*>& Loaded, FString& Error)
 {
 	ULevel& Level = *World.PersistentLevel;
 	TArray<UObject*> Objects;
@@ -78,16 +204,26 @@ bool AttachObjects(UWorld& World, UPackage& Source, bool bActors, TSet<AActor*>&
 		}
 		if (AActor* Actor = Cast<AActor>(Object))
 		{
-			if (!bActors || Actor->GetOuter() != &Level)
+			if (!bActors || Actor->GetOuter() != &Level || Actor->GetExternalPackage() != &Source)
 			{
 				Error = TEXT("Invalid level owner for ") + Actor->GetPathName();
 				return false;
 			}
-			if (!Registered.Contains(Actor))
+			// A missing descriptor must not silently turn a streamed actor
+			// into an always-loaded actor in the persistent level.
+			const UWorldPartition* Partition = World.GetWorldPartition();
+			if (Partition && Partition->IsStreamingEnabled() && Actor->IsMainPackageActor() &&
+			    !Actor->ShouldLevelKeepRefIfExternal() && !IsEditorOnlyObject(Actor) && Actor->GetIsSpatiallyLoaded())
 			{
-				Level.TryAddActorToList(Actor, false);
-				Registered.Add(Actor);
+				const auto* Container = Partition->GetActorDescContainerInstance();
+				const auto* Desc = Container ? Container->GetActorDescInstance(Actor->GetActorGuid()) : nullptr;
+				if (!Desc || Desc->GetActorPackage() != Source.GetFName() || Desc->GetActorName() != Actor->GetFName())
+				{
+					Error = TEXT("Missing or stale world partition descriptor for ") + Actor->GetPathName();
+					return false;
+				}
 			}
+			Loaded.Add(Actor);
 			bFoundOwner = true;
 		}
 		else if (!bActors)
@@ -117,11 +253,8 @@ bool CollectPersistentSources(UWorld& World, TConstArrayView<FString> Sources, c
                               const TArray<FCellWorld>& Cells, TArray<FString>& Persistent, double Deadline,
                               FString& Error)
 {
-	TSet<AActor*> Registered;
-	for (AActor* Existing : World.PersistentLevel->Actors)
-	{
-		Registered.Add(Existing);
-	}
+	TArray<AActor*> Loaded;
+	FLinkerInstancingContext Instancing(false);
 	TSet<FString> Assigned;
 	for (const FCellWorld& Cell : Cells)
 	{
@@ -142,7 +275,7 @@ bool CollectPersistentSources(UWorld& World, TConstArrayView<FString> Sources, c
 			return false;
 		}
 		const FString Name = Root + FPaths::ChangeExtension(Path, TEXT(""));
-		UPackage* External = LoadPackage(nullptr, *Name, LOAD_NoRedirects);
+		UPackage* External = LoadPackage(nullptr, *Name, LOAD_NoRedirects, nullptr, &Instancing);
 		if (!IsValid(External) || !Name.Equals(External->GetName(), ESearchCase::CaseSensitive))
 		{
 			Error = TEXT("Cannot load external world source ") + Name;
@@ -150,11 +283,17 @@ bool CollectPersistentSources(UWorld& World, TConstArrayView<FString> Sources, c
 		}
 		External->FullyLoad();
 		const bool bActorSource = Path.StartsWith(ActorsDirectory, ESearchCase::CaseSensitive);
-		if (!AttachObjects(World, *External, bActorSource, Registered, Error))
+		if (!AttachObjects(World, *External, bActorSource, Loaded, Error))
 		{
 			return false;
 		}
 		Persistent.Add(Path);
+	}
+	if (!Loaded.IsEmpty())
+	{
+		// UE keeps existing actors, queues children after their parents and
+		// runs construction scripts for actors added to an initialized level.
+		World.PersistentLevel->AddLoadedActors(Loaded);
 	}
 	return true;
 }
@@ -361,6 +500,10 @@ bool FWorldSources::Compile(UPackage& Package, ModContent::FPortableContent& Con
 		    !Partition->GetActorDescContainerInstance())
 		{
 			Error = TEXT("The world partition has no isolated generation context: ") + PackageName;
+			return false;
+		}
+		if (!RestoreActors(*Partition, Root, *Sources, Deadline, Error))
+		{
 			return false;
 		}
 		bStreamingStarted = true;

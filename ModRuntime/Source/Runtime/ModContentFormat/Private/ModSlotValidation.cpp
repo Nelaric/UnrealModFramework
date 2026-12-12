@@ -9,8 +9,10 @@
 #include "Algo/BinarySearch.h"
 #include "ModPerPlatformProperty.h"
 #include "ModStaticMeshFormat.h"
+#include "Niagara/ModNiagaraProgram.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Program/ModProgramData.h"
+#include "Properties/ModPropertyValidator.h"
 #include "Properties/ModRigValidation.h"
 #include "Serialization/MemoryReader.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
@@ -304,6 +306,170 @@ bool TextureShape(const FString& Name, Texture::EShape& Out)
 	return true;
 }
 
+namespace NiagaraSlots
+{
+const FPropertySpan* Field(TConstArrayView<FPropertySpan> Fields, FStringView Key)
+{
+	return Fields.FindByPredicate([Key](const FPropertySpan& Value)
+	                              { return Value.Name == Key && !Value.Number && !Value.ArrayIndex; });
+}
+
+FStringView EnumValue(const FPortablePackage& Package, const FPropertySpan& Span)
+{
+	if (Span.Type != TEXT("EnumProperty") || Span.Size != 8 || Span.Relocations.Num() != 1 ||
+	    Span.Relocations[0].Kind != ERelocation::Name || Span.Relocations[0].Number)
+	{
+		return {};
+	}
+	return Package.Names[Span.Relocations[0].Index];
+}
+
+// Struct values begin directly at the first tag. Supply the UObject
+// control byte to reuse the same bounded parser for each nested field.
+struct FStructView
+{
+	FPortableExport Data;
+	TArray<FPropertySpan> Fields;
+
+	bool Read(const FPortablePackage& Package, const FPortableExport& Owner, const FPropertySpan& Span)
+	{
+		if (Span.Type != TEXT("StructProperty") || Span.Size < 8 || Span.Size > 16 * 1024 * 1024)
+		{
+			return false;
+		}
+		Data.Data.Add(0);
+		Data.Data.Append(Owner.Data.GetData() + Span.Offset, Span.Size);
+		Data.ScriptEnd = Data.Data.Num();
+		Data.Relocations.Append(Span.Relocations.GetData(), Span.Relocations.Num());
+		for (auto& Fixup : Data.Relocations)
+		{
+			Fixup.Offset += 1 - Span.Offset;
+		}
+		FString Error;
+		return InspectProperties(Package, Data, Fields, Error);
+	}
+};
+
+bool MatchId(const FPortablePackage& Package, const FPortableExport& Object, const FPropertySpan& Id,
+             const NiagaraIR::FProgram& Program)
+{
+	FStructView Compilation;
+	if (!Compilation.Read(Package, Object, Id))
+	{
+		return false;
+	}
+	const auto* Compiler = Field(Compilation.Fields, TEXT("CompilerVersionID"));
+	const auto* Base = Field(Compilation.Fields, TEXT("BaseScriptCompileHash"));
+	if (!Compiler || Compiler->Type != TEXT("StructProperty") || Compiler->Size != 16 ||
+	    !Compiler->Relocations.IsEmpty() ||
+	    FMemory::Memcmp(Compilation.Data.Data.GetData() + Compiler->Offset, &Program.CompilerVersion, 16))
+	{
+		return false;
+	}
+	FStructView Hash;
+	if (!Base || !Hash.Read(Package, Compilation.Data, *Base))
+	{
+		return false;
+	}
+	const auto* Bytes = Field(Hash.Fields, TEXT("DataHash"));
+	if (!Bytes || Bytes->Type != TEXT("ArrayProperty") || Bytes->Size != 24 || !Bytes->Relocations.IsEmpty())
+	{
+		return false;
+	}
+	const uint8* Value = Hash.Data.Data.GetData() + Bytes->Offset;
+	return FPlatformMemory::ReadUnaligned<int32>(Value) == 20 &&
+	       !FMemory::Memcmp(Value + 4, Program.BaseHash.GetData(), 20);
+}
+
+bool MatchOwner(const FPortablePackage& Package, const FPortableExport& Object, const NiagaraIR::FProgram& Program)
+{
+	const FPortableExport* Current = &Object;
+	FString Relative;
+	while (Current->Outer > 0)
+	{
+		Relative = Relative.IsEmpty() ? Current->ObjectName : Current->ObjectName + TEXT(".") + Relative;
+		if (Relative.Len() > Program.Script.Len())
+		{
+			return false;
+		}
+		Current = &Package.Exports[Current->Outer - 1];
+	}
+	if (Current->Outer || Current->Class >= 0 || !Current->bIsAsset ||
+	    !Relative.Equals(Program.Script, ESearchCase::IgnoreCase) ||
+	    !Program.Owner.EndsWith(TEXT(".") + Current->ObjectName) || Program.Owner.StartsWith(TEXT("/Mod_")) ||
+	    Program.Owner.StartsWith(TEXT("/Game/")) || Program.Owner.StartsWith(TEXT("/Temp/")))
+	{
+		return false;
+	}
+	const FPortableImport& Class = Package.Imports[-Current->Class - 1];
+	return Class.Outer < 0 && Class.ObjectName == TEXT("NiagaraSystem") &&
+	       Package.Imports[-Class.Outer - 1].ObjectName == TEXT("/Script/Niagara");
+}
+
+bool Validate(const FPortablePackage& Package, const FPortableExport& Object, FReader& Reader, int32 Resource)
+{
+	TArray<FPropertySpan> Fields;
+	FString Error;
+	if (Object.ScriptStart || !InspectProperties(Package, Object, Fields, Error))
+	{
+		return false;
+	}
+	const FPropertySpan* Usage = Field(Fields, TEXT("Usage"));
+	const FStringView Kind = Usage ? EnumValue(Package, *Usage) : FStringView();
+	const bool bEmpty = Resource == INDEX_NONE && Reader.Peek() == INDEX_NONE;
+	if (Usage && Kind.IsEmpty())
+	{
+		return false;
+	}
+	if (Kind != TEXT("ENiagaraScriptUsage::ParticleGPUComputeScript") && Kind != TEXT("ParticleGPUComputeScript"))
+	{
+		return bEmpty;
+	}
+
+	// Niagara can keep an uncompiled GPU script on a CPU emitter. UE
+	// writes no resource count at all for that script.
+	const auto* VM = Field(Fields, TEXT("CachedScriptVM"));
+	if (!VM)
+	{
+		return bEmpty;
+	}
+	FStructView Compiled;
+	if (!Compiled.Read(Package, Object, *VM))
+	{
+		return false;
+	}
+	const auto* Status = Field(Compiled.Fields, TEXT("LastCompileStatus"));
+	if (!Status)
+	{
+		return bEmpty;
+	}
+	const FStringView State = EnumValue(Package, *Status);
+	if (State == TEXT("ENiagaraScriptCompileStatus::NCS_Unknown") || State == TEXT("NCS_Unknown"))
+	{
+		return bEmpty;
+	}
+	if (State != TEXT("ENiagaraScriptCompileStatus::NCS_UpToDate") && State != TEXT("NCS_UpToDate") &&
+	    State != TEXT("ENiagaraScriptCompileStatus::NCS_UpToDateWithWarnings") &&
+	    State != TEXT("NCS_UpToDateWithWarnings") &&
+	    State != TEXT("ENiagaraScriptCompileStatus::NCS_ComputeUpToDateWithWarnings") &&
+	    State != TEXT("NCS_ComputeUpToDateWithWarnings"))
+	{
+		return false;
+	}
+
+	if (Resource == INDEX_NONE || !Reader.Resource(Resource) || Reader.Peek() != INDEX_NONE)
+	{
+		return false;
+	}
+	const auto* Id = Field(Fields, TEXT("CachedScriptVMId"));
+	const FResourceSlot& Slot = Package.Resources[Resource];
+	NiagaraIR::FProgram Program;
+	return Id && Slot.Kind.Equals(TEXT("NiagaraGPU"), ESearchCase::CaseSensitive) && Slot.Version == 1 &&
+	       Slot.Dependencies.IsEmpty() && NiagaraIR::Decode(Slot.Input, Program) &&
+	       MatchOwner(Package, Object, Program) && MatchId(Package, Object, *Id, Program);
+}
+} // namespace NiagaraSlots
+
 bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Object, int32 Resource)
 {
 	if (Object.ObjectFlags & RF_ClassDefaultObject)
@@ -330,6 +496,10 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 	const FString& Module = Package.Imports[-Type.Outer - 1].ObjectName;
 	const FString& Name = Type.ObjectName;
 	const bool bTemplate = (Object.ObjectFlags & RF_ArchetypeObject) != 0;
+	if (Module == TEXT("/Script/Niagara") && Name == TEXT("NiagaraScript"))
+	{
+		return NiagaraSlots::Validate(Package, Object, Reader, Resource);
+	}
 	if (Module == TEXT("/Script/NavigationSystem") && Name == TEXT("NavCollision"))
 	{
 		return Object.ScriptStart == 0 && Navigation(Package, Reader, Resource, bTemplate) &&

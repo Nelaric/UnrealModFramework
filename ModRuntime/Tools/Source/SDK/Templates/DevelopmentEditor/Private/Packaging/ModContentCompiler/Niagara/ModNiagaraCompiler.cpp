@@ -1,12 +1,20 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNiagaraCompiler.cpp
- * @brief Prepares CPU simulation data using the installed Niagara plugin.
+ * @brief Prepares Niagara VM bindings and resolves GPU programs.
  */
 #include "ModNiagaraCompiler.h"
 
+#include "Material/ModMaterialRoots.h"
+#include "ModPortableContent.h"
+#include "Niagara/ModNiagaraProgram.h"
+
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/Map.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/CoreMisc.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -131,11 +139,12 @@ bool ValidateInputs(const FFields& Script, FString& Error)
 		Error = TEXT("Missing or invalid Niagara VM compilation state.");
 		return false;
 	}
-	// Unused GPU script objects can exist on CPU emitters. A compiled
-	// GPU program cannot be replaced by its author's local shader map.
-	if (Usage == TEXT("ParticleGPUComputeScript") && Status != TEXT("NCS_Unknown"))
+	// CPU emitters can own unused GPU script objects. Only a completed
+	// compute program may claim the shader stream in a cooked export.
+	if (Usage == TEXT("ParticleGPUComputeScript") && Status != TEXT("NCS_Unknown") && Status != TEXT("NCS_UpToDate") &&
+	    Status != TEXT("NCS_UpToDateWithWarnings") && Status != TEXT("NCS_ComputeUpToDateWithWarnings"))
 	{
-		Error = TEXT("A Niagara GPU compute program requires native target shaders.");
+		Error = TEXT("Niagara GPU compilation did not complete.");
 		return false;
 	}
 	const int32 Pointers = VM.Integer(TEXT("NumUserPtrs"));
@@ -251,6 +260,119 @@ bool ValidateExecutionStore(const FFields& Script, FString& Error)
 	}
 	return true;
 }
+
+TArray<FAssetData> Candidates(const UObject& System)
+{
+	const TArray<FString> Roots = ModContent::MaterialIR::TemplateRoots();
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	Registry.ScanPathsSynchronous(Roots, false);
+	FARFilter Filter;
+	Filter.ClassPaths.Add(System.GetClass()->GetClassPathName());
+	for (const FString& Root : Roots)
+	{
+		Filter.PackagePaths.Add(FName(*Root));
+	}
+	Filter.bRecursivePaths = true;
+	Filter.bIncludeOnlyOnDiskAssets = true;
+	Filter.WithoutPackageFlags = PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer | PKG_NotExternallyReferenceable |
+	                             PKG_TransientFlags | PKG_PlayInEditor;
+	TArray<FAssetData> Assets;
+	Registry.GetAssets(Filter, Assets);
+	Assets.RemoveAll(
+	    [&](const FAssetData& Asset)
+	    {
+		    return Asset.AssetName != System.GetFName() || !Asset.IsTopLevelAsset() || Asset.IsRedirector() ||
+		           !ModContent::MaterialIR::IsTemplatePackage(Asset.PackageName.ToString(), Roots);
+	    });
+	Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
+	return Assets;
+}
+
+UObject* FindScript(UObject& Candidate, const FString& RelativePath)
+{
+	// OnAssetLoaded may leave compilation pending. Only finish the
+	// system's VM pass. Never initiate target shader compilation.
+	FObjectSaveContextData Context;
+	Context.Object = &Candidate;
+	Context.OriginalPackageFlags = Candidate.GetPackage()->GetPackageFlags();
+	Context.ObjectSaveContextPhase = EObjectSaveContextPhase::PreSave;
+	Candidate.PreSave(FObjectPreSaveContext(Context));
+
+	TArray<FString> Parts;
+	RelativePath.ParseIntoArray(Parts, TEXT("."), false);
+	UObject* Found = &Candidate;
+	for (const FString& Part : Parts)
+	{
+		Found = StaticFindObjectFast(UObject::StaticClass(), Found, FName(*Part));
+		if (!IsValid(Found))
+		{
+			return nullptr;
+		}
+	}
+	return Found;
+}
+
+bool SameCompilation(UObject& Source, UObject& Candidate)
+{
+	if (Source.GetClass() != Candidate.GetClass())
+	{
+		return false;
+	}
+
+	// Compare the complete editor data before reducing it to the
+	// target-neutral selector. This includes ordered dependency hashes,
+	// defines, additional variables, script versions and compile flags.
+	const auto* Id = FindFProperty<FStructProperty>(Source.GetClass(), TEXT("CachedScriptVMId"));
+	return Id && Id->Identical(Id->ContainerPtrToValuePtr<void>(&Source), Id->ContainerPtrToValuePtr<void>(&Candidate),
+	                           PPF_None);
+}
+
+bool MatchProgram(UObject& Object, UObject& System, ModContent::FResourceSlot& Slot, FString& Error)
+{
+	using namespace ModContent::NiagaraIR;
+	TArray<uint8> SourceBytes;
+	FProgram Source;
+	if (!Capture(System, Object, SourceBytes) || !Decode(SourceBytes, Source))
+	{
+		Error = TEXT("Cannot capture Niagara GPU compilation and binding data for ") + Object.GetPathName();
+		return false;
+	}
+
+	const auto Assets = Candidates(System);
+	if (Assets.Num() > 32)
+	{
+		Error = TEXT("Too many same-name host Niagara systems for ") + System.GetPathName();
+		return false;
+	}
+	for (const FAssetData& Asset : Assets)
+	{
+		UObject* Candidate = Asset.GetAsset();
+		if (!IsValid(Candidate) || Candidate->GetClass() != System.GetClass() ||
+		    Candidate->GetPathName() != Asset.GetObjectPathString() || Candidate->GetPackage()->IsDirty() ||
+		    Candidate->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_Transient))
+		{
+			continue;
+		}
+		UObject* Script = FindScript(*Candidate, Source.Script);
+		ModContent::FResourceSlot Result;
+		FProgram Template;
+		if (Script && SameCompilation(Object, *Script) && Capture(*Candidate, *Script, Result.Input) &&
+		    Decode(Result.Input, Template) && Template.Script == Source.Script &&
+		    Template.BaseHash == Source.BaseHash && Template.CompilerVersion == Source.CompilerVersion &&
+		    Template.Bindings == Source.Bindings)
+		{
+			Result.Kind = TEXT("NiagaraGPU");
+			Result.Version = 1;
+			Slot = MoveTemp(Result);
+			return true;
+		}
+	}
+
+	Error = Assets.IsEmpty() ? TEXT("No installed Niagara system template for ")
+	                         : TEXT("No host Niagara script has matching compilation, dependencies and bindings for ");
+	Error += Object.GetPathName();
+	return false;
+}
 } // namespace NiagaraCompilation
 
 bool PrepareNiagaraPackage(UPackage& Package, FObjectSaveContextData& Context, FString& Error)
@@ -320,6 +442,39 @@ bool PrepareNiagaraPackage(UPackage& Package, FObjectSaveContextData& Context, F
 			}
 		}
 	}
+	return true;
+}
+
+bool CompileNiagaraProgram(UObject& Object, ModContent::FResourceSlot& Slot, bool& bRequiresProgram, FString& Error)
+{
+	using namespace NiagaraCompilation;
+	bRequiresProgram = false;
+	if (Object.GetClass()->GetFName() != TEXT("NiagaraScript") ||
+	    Object.GetClass()->GetPathName() != TEXT("/Script/Niagara.NiagaraScript"))
+	{
+		return true;
+	}
+	const FFields Script{Object.GetClass(), &Object, &Object};
+	if (Script.EnumName(TEXT("Usage")) != TEXT("ParticleGPUComputeScript") ||
+	    Script.Child(TEXT("CachedScriptVM")).EnumName(TEXT("LastCompileStatus")) == TEXT("NCS_Unknown"))
+	{
+		return true;
+	}
+	UObject* System = Object.GetOuter();
+	while (System && System->GetOuter() && System->GetOuter() != Object.GetOutermost())
+	{
+		System = System->GetOuter();
+	}
+	if (!IsValid(System) || System->GetClass()->GetPathName() != TEXT("/Script/Niagara.NiagaraSystem"))
+	{
+		Error = TEXT("Niagara GPU script requires an owning system: ") + Object.GetPathName();
+		return false;
+	}
+	if (!MatchProgram(Object, *System, Slot, Error))
+	{
+		return false;
+	}
+	bRequiresProgram = true;
 	return true;
 }
 } // namespace Mod::Editor

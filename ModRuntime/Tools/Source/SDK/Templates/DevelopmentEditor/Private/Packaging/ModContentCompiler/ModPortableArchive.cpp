@@ -30,6 +30,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
+#include "WorldPartition/HLOD/HLODLayer.h"
 
 namespace Mod::Editor
 {
@@ -285,6 +286,29 @@ public:
 		SetFilterEditorOnly(true);
 		SetPortFlags(PPF_DeepCompareInstances | PPF_DeepCompareDSOsOnly);
 		SetSavePackageData(&SaveData);
+	}
+
+	bool ShouldSkipProperty(const FProperty* Property) const override
+	{
+		// The layer and its parent link are game assets. Its builder and
+		// settings can come from an uncooked-only module even though UE
+		// declares the two properties on the runtime layer class.
+		if (Property && Property->GetOwnerStruct() == UHLODLayer::StaticClass() && Owner.IsA<UHLODLayer>() &&
+		    (Property->GetFName() == UHLODLayer::GetHLODBuilderSettingsPropertyName() ||
+		     Property->GetFName() == TEXT("HLODBuilderClass")))
+		{
+			const auto* Field = CastField<FObjectProperty>(Property);
+			const UObject* Value = Field ? Field->GetObjectPropertyValue_InContainer(&Owner) : nullptr;
+			if (IsValid(Value))
+			{
+				const UClass* Type = Value->IsA<UClass>() ? CastChecked<UClass>(Value) : Value->GetClass();
+				if (Type->GetPackage()->HasAnyPackageFlags(PKG_UncookedOnly | PKG_EditorOnly))
+				{
+					return true;
+				}
+			}
+		}
+		return FArchiveUObject::ShouldSkipProperty(Property);
 	}
 
 	FString GetArchiveName() const override
@@ -714,6 +738,41 @@ bool CaptureExport(FPackageSymbols& Symbols, int32 Index, FArchiveSavePackageDat
 			// The native script serializer uses the same virtual name and object operators for
 			// function operands and field paths. Copying the in-memory bytecode would leak pointers.
 			Object.Serialize(Archive);
+			FResourceSlot Shader;
+			bool bRequiresProgram = false;
+			if (Archive.IsError() || !CompileNiagaraProgram(Object, Shader, bRequiresProgram, Symbols.Error))
+			{
+				if (Symbols.Error.IsEmpty())
+				{
+					Symbols.Error = TEXT("Cannot serialize the runtime export ") + Object.GetPathName();
+				}
+				return false;
+			}
+			if (bRequiresProgram)
+			{
+				// The script's public serializer prepares literals, bindings and
+				// bytecode. Replace only its empty native shader array. Local
+				// editor shader data must never become an input to the linker.
+				const int32 End = Export.Data.Num();
+				const int32 CountOffset = End - int32(sizeof(int32));
+				const int32 GuidBytes = CountOffset - Export.ScriptEnd;
+				if (Archive.Tell() != End || Export.ScriptEnd < 0 || (GuidBytes != 4 && GuidBytes != 20) ||
+				    FPlatformMemory::ReadUnaligned<uint32>(Export.Data.GetData() + Export.ScriptEnd) !=
+				        (GuidBytes == 4 ? 0u : 1u) ||
+				    !FMemory::MemIsZero(Export.Data.GetData() + CountOffset, sizeof(int32)) ||
+				    (!Export.Relocations.IsEmpty() && Export.Relocations.Last().Offset >= Export.ScriptEnd))
+				{
+					Symbols.Error = TEXT("Unexpected native Niagara shader data in ") + Object.GetPathName();
+					return false;
+				}
+				Archive.Seek(CountOffset);
+				Export.Data.SetNum(CountOffset, EAllowShrinking::No);
+				Symbols.RemainingBytes += sizeof(int32);
+				if (!Archive.AddResource(MoveTemp(Shader)))
+				{
+					return false;
+				}
+			}
 		}
 	}
 

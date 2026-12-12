@@ -11,6 +11,7 @@
 namespace ModContent
 {
 struct FMaterialMapCatalog;
+struct FNiagaraMapCatalog;
 
 /// Target facts captured from the host before worker dispatch.
 struct FModPlatformProfile
@@ -31,6 +32,8 @@ struct FModPlatformProfile
 	bool bIoStore = false;
 	/// Native material resources captured before worker dispatch.
 	TSharedPtr<const FMaterialMapCatalog, ESPMode::ThreadSafe> MaterialMaps;
+	/// Verified Niagara compute bindings for the active shader platform.
+	TSharedPtr<const FNiagaraMapCatalog, ESPMode::ThreadSafe> NiagaraMaps;
 	/// Texture formats accepted by this running RHI.
 	TArray<FString> PixelFormats;
 	/// Device texture extent limit.

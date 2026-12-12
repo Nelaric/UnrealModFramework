@@ -5,19 +5,12 @@
 #include "ModMaterialBuilder.h"
 
 #include "ModMaterialShaderMap.h"
-#include "ModPlatformProfile.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DynamicRHI.h"
 #include "HAL/PlatformMemory.h"
-#include "HAL/PlatformProperties.h"
 #include "Material/ModMaterialProgram.h"
-#include "Material/ModMaterialRoots.h"
-#include "Misc/App.h"
 #include "ModDerivedData.h"
 #include "RHI.h"
-#include "Serialization/MemoryReader.h"
 #include "UObject/Package.h"
 
 namespace ModContent
@@ -136,122 +129,13 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 }
 } // namespace MaterialMaps
 
-bool CollectMaterialRequests(const FPortableContent& Content, int32& Remaining, TMap<FString, FString>& Requests,
-                             FString& Error)
-{
-	Requests.Reset();
-	for (const auto& Package : Content.Packages)
-	{
-		for (const auto& Slot : Package.Resources)
-		{
-			if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive))
-			{
-				continue;
-			}
-			// The only parsed part of a program is its bounded selector.
-			// Retain the full digest for comparison against local bindings.
-			FMemoryReader Reader(Slot.Input, true);
-			Reader.ArMaxSerializeSize = NAME_SIZE;
-			uint8 StaticInstance = 0;
-			FString Owner;
-			Reader << StaticInstance << Owner;
-			if (Reader.IsError() || StaticInstance > 1 || Owner.IsEmpty() || FCString::Strlen(*Owner) != Owner.Len() ||
-			    Owner.Len() >= NAME_SIZE || Owner.Contains(TEXT(":")) || !Owner.Contains(TEXT(".")) ||
-			    !Owner.ToLower().Equals(Owner, ESearchCase::CaseSensitive) ||
-			    Slot.Version != MaterialIR::ProgramVersion || Slot.Input.Num() > MaterialIR::MaxProgramSize ||
-			    !Slot.Dependencies.IsEmpty())
-			{
-				Error = TEXT("Invalid host material selector in ") + Package.PackageName;
-				return false;
-			}
-			const FString Key = Digest(Slot.Input);
-			const FString* Previous = Requests.Find(Owner);
-			if (Key.IsEmpty() || (Previous && *Previous != Key))
-			{
-				Error = TEXT("Conflicting host material program bindings for ") + Owner;
-				return false;
-			}
-			if (!Previous)
-			{
-				if (Requests.Num() >= Remaining)
-				{
-					Error = TEXT("The batch exceeds the host material request budget.");
-					return false;
-				}
-				Requests.Add(MoveTemp(Owner), Key);
-			}
-		}
-	}
-	Remaining -= Requests.Num();
-	return true;
-}
-
-bool ResolveMaterialPaths(const TMap<FString, FString>& Requests, TArray<FSoftObjectPath>& Paths, FString& Error)
-{
-	check(IsInGameThread());
-	Paths.Reset();
-	if (!FPlatformProperties::RequiresCookedData() || !FApp::CanEverRender() || GUsingNullRHI || !GIsRHIInitialized)
-	{
-		Error = TEXT("Material imports require an active cooked renderer.");
-		return false;
-	}
-	const TArray<FString> Roots = MaterialIR::TemplateRoots();
-	const IAssetRegistry* Registry = IAssetRegistry::Get();
-	if (!Registry)
-	{
-		Error = TEXT("The host asset registry is unavailable for shader template lookup.");
-		return false;
-	}
-	for (const auto& Request : Requests)
-	{
-		const FString& Name = Request.Key;
-		if (!MaterialIR::IsTemplatePackage(FPackageName::ObjectPathToPackageName(Name), Roots))
-		{
-			Error = TEXT("The requested material is outside the installed template roots.");
-			return false;
-		}
-		// Canonical lowercase names can cross platforms with different
-		// display case rules. Validate the installed mount spelling.
-		FString Lookup = Name;
-		for (const FString& Root : Roots)
-		{
-			if (Name.StartsWith(Root + TEXT("/"), ESearchCase::IgnoreCase))
-			{
-				Lookup = Root + Name.Mid(Root.Len());
-				break;
-			}
-		}
-		if (!FPackageName::IsValidObjectPath(Lookup))
-		{
-			Error = TEXT("Invalid host shader template name.");
-			return false;
-		}
-		const FAssetData Asset = Registry->GetAssetByObjectPath(FSoftObjectPath(Lookup), true);
-		if (!Asset.IsValid() || !Asset.IsTopLevelAsset() || Asset.IsRedirector() ||
-		    (Asset.PackageFlags &
-		     (PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer | PKG_NotExternallyReferenceable)) ||
-		    (Asset.AssetClassPath != UMaterial::StaticClass()->GetClassPathName() &&
-		     Asset.AssetClassPath != UMaterialInstanceConstant::StaticClass()->GetClassPathName()) ||
-		    !Asset.GetObjectPathString().ToLower().Equals(Name, ESearchCase::CaseSensitive))
-		{
-			Error = TEXT("No matching cooked material in the host registry for ") + Name;
-			return false;
-		}
-		// Only registry-owned paths can enter the native streamable manager.
-		Paths.Add(Asset.GetSoftObjectPath());
-	}
-	return true;
-}
-
 bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FString>& Requests,
                          TConstArrayView<FSoftObjectPath> Paths, FString& Error)
 {
 	check(IsInGameThread());
-	if (Paths.Num() != Requests.Num() || !GIsRHIInitialized || GUsingNullRHI || !GDynamicRHI ||
-	    Profile.RHI != GDynamicRHI->GetName() || Profile.ShaderPlatform.IsEmpty() ||
-	    FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform).ToString() != Profile.ShaderPlatform)
+	if (Paths.Num() != Requests.Num())
 	{
-		Error = TEXT("The active renderer changed during host material preparation.");
+		Error = TEXT("The set of requested host materials changed during preparation.");
 		return false;
 	}
 	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>();

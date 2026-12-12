@@ -5,10 +5,29 @@
 #pragma once
 
 #include "ModContentBuilder.h"
+#include "UObject/SoftObjectPath.h"
 
 /// Platform specialization for exact material template imports.
 namespace ModContent
 {
+/** @brief Validates the runtime materials selected by the host registry.
+ * @param Profile Active target and destination for resident resources.
+ * @param Requests Digests of the expected material bindings.
+ * @param Paths Streamed material paths in registry lookup order.
+ * @param Error Receives the first incompatible binding.
+ * @return True for a complete snapshot on the game thread.
+ */
+bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FString>& Requests,
+                         TConstArrayView<FSoftObjectPath> Paths, FString& Error);
+
+/** @brief Selects native material streams from trusted host packages.
+ * @param Profile Renderer and resident material identities.
+ * @param IsCancelled Deadline and cancellation query.
+ * @param Error Receives the first resource failure.
+ * @return True for a complete snapshot or an empty catalog.
+ */
+bool PrepareMaterialStreams(FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled, FString& Error);
+
 /** @brief Adds shader selection and native layout to a cache identity.
  * @param Profile Captured output of CaptureMaterialMaps.
  * @param Fields Receives the settings that affect material resources.

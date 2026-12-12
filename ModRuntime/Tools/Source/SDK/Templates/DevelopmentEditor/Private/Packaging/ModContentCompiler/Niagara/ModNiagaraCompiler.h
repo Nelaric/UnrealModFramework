@@ -6,8 +6,14 @@
 
 #include "Containers/UnrealString.h"
 
+class UObject;
 class UPackage;
 struct FObjectSaveContextData;
+
+namespace ModContent
+{
+struct FResourceSlot;
+}
 
 /// Author-side preparation of portable runtime exports.
 namespace Mod::Editor
@@ -22,4 +28,15 @@ namespace Mod::Editor
  * @failure Discard the temporary package. No source asset is saved.
  */
 bool PrepareNiagaraPackage(UPackage& Package, FObjectSaveContextData& Context, FString& Error);
+
+/** @brief Looks up the exact host program required by a GPU script.
+ * @param Object Export just serialized by the portable archive.
+ * @param Slot Receives the program selector for an active GPU script.
+ * @param bRequiresProgram True if the GPU stream needs a resource slot.
+ * @param Error Receives the first missing or incompatible binding.
+ * @pre PrepareNiagaraPackage has completed on the game thread.
+ * @return True for an exact match or an export with no GPU stream.
+ * @sideeffects May load and finish compilation of installed templates.
+ */
+bool CompileNiagaraProgram(UObject& Object, ModContent::FResourceSlot& Slot, bool& bRequiresProgram, FString& Error);
 } // namespace Mod::Editor
