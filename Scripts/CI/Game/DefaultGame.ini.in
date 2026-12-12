@@ -1,0 +1,16 @@
+; Copyright (c) 2026 Nelaric Contributors
+[/Script/EngineSettings.GeneralProjectSettings]
+ProjectID=1D81DE084BE045919FFAFD4DAEDDB2C9
+ProjectVersion=1.0.0
+
+[/Script/UnrealEd.ProjectPackagingSettings]
+UsePakFile=True
+bUseIoStore=False
+bShareMaterialShaderCode=False
++MapsToCook=(FilePath="/Engine/Maps/Entry")
++DirectoriesToAlwaysStageAsUFS=(Path="cimods")
+
+[ModLoader]
+bLoadAtStartup=False
+bWatchForChanges=False
+bPrepareWorldAtStartup=False

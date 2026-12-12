@@ -1,0 +1,151 @@
+// Copyright (c) 2026 Nelaric Contributors
+#include "ModProbe.h"
+
+#include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Paths.h"
+#include "ModAPIHostSubsystem.h"
+#include "ModInstance.h"
+#include "ModLoader.h"
+#include "Modules/ModuleManager.h"
+
+#if WITH_EDITOR
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/SavePackage.h"
+#endif
+
+#if PLATFORM_IOS
+bool IsProbeRunningOnMac();
+void PublishProbeResult(const FString& Message);
+#endif
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, ModProbe, "ModProbe");
+
+int32 AProbeActor::GetProbeValue() const
+{
+	return 42;
+}
+
+UMakeProbeAssetCommandlet::UMakeProbeAssetCommandlet()
+{
+	IsClient = false;
+	IsServer = false;
+	IsEditor = true;
+	LogToConsole = true;
+}
+
+int32 UMakeProbeAssetCommandlet::Main(const FString& Params)
+{
+#if WITH_EDITOR
+	FString Filename;
+	if (!FParse::Value(*Params, TEXT("AssetOutput="), Filename))
+	{
+		return 1;
+	}
+	UPackage* Package = CreatePackage(TEXT("/Game/BP_Probe"));
+	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
+	    UModInstance::StaticClass(), Package, TEXT("BP_Probe"), BPTYPE_Normal, UBlueprint::StaticClass(),
+	    UBlueprintGeneratedClass::StaticClass());
+	if (!Blueprint || !Blueprint->GeneratedClass || Blueprint->Status == BS_Error)
+	{
+		return 1;
+	}
+	FSavePackageArgs Save;
+	Save.TopLevelFlags = RF_Public | RF_Standalone;
+	return UPackage::SavePackage(Package, Blueprint, *Filename, Save) ? 0 : 1;
+#else
+	return 1;
+#endif
+}
+
+#if !WITH_EDITOR
+namespace
+{
+/// Observe the log import called by each WASM lifecycle instance during session activation.
+class FLoadMessages final : public FOutputDevice
+{
+public:
+	TSet<FString> Expected;
+
+	// Only the emitting Game Thread accesses Expected, even with a dedicated log thread.
+	bool CanBeUsedOnMultipleThreads() const override { return true; }
+
+	void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName& Category) override
+	{
+		if (Category == FName(TEXT("LogModExtensionHost")) && IsInGameThread())
+		{
+			Expected.Remove(FString(Text));
+		}
+	}
+};
+
+bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FString>& Plan)
+{
+	Mod::Loader::FLoadPolicy Policy;
+	Policy.TrustedPackageSha256 = {Plan[1], Plan[2]};
+	FLoadMessages Messages;
+	for (int32 Index = 1; Index <= 2; ++Index)
+	{
+		const bool bMixed = Index == 2;
+		const FString Name = bMixed ? TEXT("mixed") : TEXT("portable");
+		TArray<uint8> Data;
+		if (!FFileHelper::LoadFileToArray(Data, *(Directory / (Name + TEXT(".mod")))))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Missing packaged Mod %s"), *Name);
+			return false;
+		}
+		const auto Result = Mod::Loader::IModLoaderModule::Get().LoadPackage(MakeArrayView(Data), Policy);
+		if (!Result.IsSuccess() || Result.Package.ArchiveSha256 != Plan[Index] ||
+		    Result.Package.PackageNames.IsEmpty() == bMixed || Result.Package.WasmCode.IsEmpty())
+		{
+			UE_LOG(LogTemp, Error, TEXT("Failed to load %s: %s"), *Name, *Result.Detail);
+			return false;
+		}
+		if (bMixed && !Result.Package.Implementations.ContainsByPredicate(
+		                  [](const auto& Item) { return Item.ExecutorKind == TEXT("Blueprint"); }))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Mixed Mod did not declare its Blueprint."));
+			return false;
+		}
+		Messages.Expected.Add(FString::Printf(TEXT("[%s] %s-%s"), *Result.Package.ModId, *Name, *Plan[0]));
+	}
+	auto* Host = Game.GetSubsystem<UModAPIHostSubsystem>();
+	FString Error;
+	GLog->AddOutputDevice(&Messages);
+	const bool bReady = Host && Host->StartExtensionSession({}, {}, Error);
+	GLog->RemoveOutputDevice(&Messages);
+	if (!bReady || !Messages.Expected.IsEmpty())
+	{
+		UE_LOG(LogTemp, Error, TEXT("Mod session failed or missing %d callbacks: %s"), Messages.Expected.Num(), *Error);
+		return false;
+	}
+	return true;
+}
+} // namespace
+#endif
+
+void UProbeGameInstance::OnStart()
+{
+	Super::OnStart();
+#if !WITH_EDITOR
+	const FString Directory = FPaths::ProjectContentDir() / TEXT("cimods");
+	TArray<FString> Plan;
+	bool bReady = FFileHelper::LoadFileToStringArray(Plan, *(Directory / TEXT("plan.txt"))) &&
+	                    Plan.Num() == 3 && LoadMods(*this, Directory, Plan);
+#if PLATFORM_IOS
+	bReady = bReady && IsProbeRunningOnMac();
+#endif
+	const FString Token = Plan.IsEmpty() ? TEXT("missing") : Plan[0];
+	const FString Message = FString::Printf(TEXT("UMF_LOAD_%s %s"), bReady ? TEXT("OK") : TEXT("FAILED"), *Token);
+	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
+	const FString Report = FPaths::ProjectSavedDir() / (TEXT("umf-") + Token + TEXT(".txt"));
+	FFileHelper::SaveStringToFile(Message, *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+#if PLATFORM_IOS
+	PublishProbeResult(Message);
+#endif
+	GLog->Flush();
+	FPlatformMisc::RequestExitWithStatus(false, bReady ? 0 : 1, TEXT("ModProbe completed"));
+#endif
+}

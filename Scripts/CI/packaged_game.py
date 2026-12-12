@@ -1,0 +1,287 @@
+# Copyright (c) 2026 Nelaric Contributors
+"""Build a complete game locally in one job and admit only this job's fresh SDK output."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+from development import json_object, output, require, sha256, write_json
+
+TEMPLATES = Path(__file__).with_name("Game")
+PROJECT = "ModProbe"
+MOBILE_BUNDLE = "com.nelaric.modprobe"
+MODS = {
+    "portable": ("PortableProbe", "c1f82a7642fe4255bf73634957678dd8"),
+    "mixed": ("MixedProbe", "972f49ea83d541c0a184e3f6f4b288ac"),
+}
+
+
+def materialize(source, target, **tokens):
+    text = (TEMPLATES / source).read_text(encoding="utf-8")
+    for key, value in tokens.items():
+        text = text.replace(f"@{key}@", value)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def stage_game_project(job):
+    """Create a normal game with no TestSuite modules or automation entry points."""
+    root = job.work / PROJECT
+    root.mkdir()
+    bundle = MOBILE_BUNDLE
+    team = ""
+    if job.game.platform == "IOS":
+        bundle = os.environ["UMF_IOS_BUNDLE_ID"]
+        team = os.environ["UMF_IOS_TEAM"]
+        require(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", bundle), "Configure UMF_IOS_BUNDLE_ID")
+        require(re.fullmatch(r"[A-Z0-9]{10}", team), "Configure UMF_IOS_TEAM")
+    materialize("ModProbe.uproject.in", root / "ModProbe.uproject")
+    materialize("DefaultEngine.ini.in", root / "Config/DefaultEngine.ini", BUNDLE=bundle, TEAM=team)
+    materialize("DefaultGame.ini.in", root / "Config/DefaultGame.ini")
+    for kind, name in (("Game", PROJECT), ("Editor", PROJECT + "Editor")):
+        materialize("Probe.Target.cs.in", root / f"Source/{name}.Target.cs", NAME=name, KIND=kind)
+    for template in (TEMPLATES / "Source").rglob("*.in"):
+        relative = template.relative_to(TEMPLATES)
+        materialize(relative, root / relative.with_suffix(""))
+
+    script = job.source / "Scripts" / ("GetDevelopmentPlugin.bat" if os.name == "nt" else "GetDevelopmentPlugin.sh")
+    command = [script] if os.name == "nt" else ["sh", script]
+    subprocess.run(command, cwd=job.source, env=job.environment(), check=True)
+    distribution = job.source / "ModRuntime/Intermediate/Dist/ModRuntime"
+    shutil.copytree(distribution, root / "Plugins/ModRuntime", symlinks=True)
+
+
+def execute(command, work, environment, log, timeout=1800):
+    """Keep command logs in the job artifact and surface concise diagnostics on failure."""
+    print(f"Running {log.stem}", flush=True)
+    try:
+        with log.open("wb") as stream:
+            subprocess.run(
+                command,
+                cwd=work,
+                env=environment,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=timeout,
+            )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        with log.open("rb") as stream:
+            stream.seek(max(0, log.stat().st_size - 8192))
+            print(stream.read().decode("utf-8", "replace"), file=sys.stderr)
+        raise
+
+
+class GamePipeline:
+    """Build the Editor and Game with the same installed engine in a private project."""
+
+    def __init__(self, job, build):
+        self.job = job
+        self.target = job.game
+        self.root = job.work / PROJECT
+        self.project = self.root / "ModProbe.uproject"
+        self.logs = job.work / "logs"
+        self.archive = job.work / "archive"
+        self.inputs = self.root / "Content/cimods"
+        self.editor = build(job, self.project, job.host.platform, job.host.arch, "Editor")
+        self.game = build(job, self.project, self.target.platform, self.target.arch, "Game")
+
+    def build_editor(self):
+        self.editor.build()
+        self.editor.verify()
+
+    def build_game(self):
+        self.game.build()
+        self.game.verify()
+
+    def commandlet(self, project, task, argument, label):
+        command = [
+            self.job.editor_executable,
+            project,
+            f"-run={task}",
+            argument,
+            "-unattended",
+            "-NullRHI",
+            "-NoSound",
+            "-NoSplash",
+            "-NoP4",
+            "-stdout",
+            "-FullStdOutLogOutput",
+        ]
+        if self.job.host.platform == "Mac":
+            command.extend(["-skipminspeccheck", "-buildmachine", "-notracethreading"])
+        execute(command, project.parent, self.editor.environment, self.logs / f"{label}.log")
+
+    def author_plugin(self):
+        execute(
+            [
+                self.editor.modtool,
+                "sdk",
+                "build-author-sdk",
+                "--engine",
+                self.editor.engine,
+                "--project",
+                self.project,
+            ],
+            self.root,
+            self.editor.environment,
+            self.logs / "author-sdk.log",
+        )
+        result = json_object(self.root / "Intermediate/ModTools/DevelopmentSDK/AuthorResult.json")
+        sdk = Path(result["authorPlugin"]).resolve(strict=True)
+        require(
+            result["status"] == "Built"
+            and sdk.is_relative_to(self.root / "Saved/ModTools/DevelopmentSDK")
+            and (sdk / f"{sdk.name}.uplugin").is_file(),
+            "Missing author plugin from the current Game project",
+        )
+        return sdk
+
+    def package_mods(self):
+        sdk = self.author_plugin()
+        self.inputs.mkdir(parents=True)
+        token = uuid.uuid4().hex
+        hashes = [self.package_mod(key, sdk, token) for key in MODS]
+        # Shipping these files as UFS data also works in mobile application sandboxes.
+        (self.inputs / "plan.txt").write_text("\n".join([token, *hashes]) + "\n", encoding="ascii")
+
+    def package_mod(self, key, sdk, token):
+        name, guid = MODS[key]
+        root = self.job.work / name
+        project = root / f"{name}.uproject"
+        (root / "Content").mkdir(parents=True)
+        (root / "Config").mkdir()
+        (root / "Config/DefaultGame.ini").write_text(f"[Mod]\nGuid={guid}\n", encoding="ascii")
+        write_json(
+            project,
+            {"FileVersion": 3, "EngineAssociation": "5.6", "Plugins": [{"Name": sdk.name, "Enabled": True}]},
+        )
+        shutil.copytree(sdk, root / "Plugins" / sdk.name, symlinks=True)
+        materialize(
+            "Instance.h.in",
+            root / f"Source/{name}/Public/{name}.h",
+            NAME=name,
+            TOKEN=f"{key}-{token}",
+        )
+        cook_target = ""
+        if key == "mixed":
+            asset = root / "Content/BP_Probe.uasset"
+            self.commandlet(self.project, "MakeProbeAsset", f"-AssetOutput={asset}", "create-blueprint")
+            require(asset.is_file() and asset.stat().st_size, "Editor did not save the Blueprint")
+            cook_target = self.target.cook_target
+
+        request = root / "Saved/ModPackaging/CI/Request.json"
+        destination = self.inputs / f"{key}.mod"
+        write_json(
+            request,
+            {
+                "format": "UMF.ModPackageBuildRequest",
+                "schemaVersion": 0,
+                "packageProject": True,
+                "pluginName": name,
+                "modVersion": "1.0.0",
+                "cookTarget": cook_target,
+                "extensionsFile": "",
+                "outputFile": str(destination),
+                "timeoutMinutes": 25,
+            },
+        )
+        self.commandlet(project, "ModPackage", f"-Request={request}", f"package-{key}")
+        result = json_object(request.with_name("Result.json"))
+        require(result["status"] == "Packaged", result.get("error", "Mod packaging failed"))
+        require(Path(result["artifact"]).resolve(strict=True) == destination, "Unexpected packaged Mod path")
+        digest = sha256(destination)
+        require(result["sha256"] == digest and result["size"] == destination.stat().st_size, "Invalid Mod output")
+        return digest
+
+    def package_game(self):
+        self.archive.mkdir()
+        command = [
+            self.job.uat,
+            "BuildCookRun",
+            f"-project={self.project}",
+            "-noP4",
+            "-unattended",
+            "-utf8output",
+            "-installed",
+            "-nocompile",
+            "-skipbuildeditor",
+            "-nocompileeditor",
+            f"-platform={self.target.platform}",
+            f"-architecture={self.target.arch}",
+            "-clientconfig=Development",
+            "-map=/Engine/Maps/Entry",
+            "-cook",
+            "-pak",
+            "-stage",
+            "-package",
+            "-archive",
+            f"-archivedirectory={self.archive}",
+            "-AdditionalCookerOptions=-NullRHI -NoSound",
+        ]
+        if self.target.platform == "Android":
+            command.append("-cookflavor=ASTC")
+        if os.name != "nt":
+            command.insert(0, "bash")
+        execute(command, self.root, self.game.environment, self.logs / "cook-game.log", timeout=3600)
+
+    def launch_desktop(self, token):
+        relative = {
+            "Win64": "ModProbe/Binaries/Win64/ModProbe.exe",
+            "Linux": "ModProbe/Binaries/Linux/ModProbe",
+            "Mac": "ModProbe.app/Contents/MacOS/ModProbe",
+        }[self.target.platform]
+        matches = [item for item in self.archive.glob("**/" + relative) if item.is_file()]
+        require(len(matches) == 1, f"Expected one packaged {relative}, found {matches}")
+        executable = matches[0]
+        self.game.inspect_binary(executable, "executable")
+        log = self.logs / "Game.log"
+        command = [
+            executable,
+            "-Unattended",
+            "-NullRHI",
+            "-NoSound",
+            "-NoSplash",
+            "-NoPause",
+            "-stdout",
+            "-FullStdOutLogOutput",
+            "-SaveToUserDir",
+            f"-UserDir={self.job.work / 'user'}",
+            f"-abslog={log}",
+        ]
+        execute(command, executable.parent, self.game.environment, self.logs / "process.log", timeout=180)
+        report = log.read_text(encoding="utf-8-sig", errors="replace")
+        require(f"UMF_LOAD_OK {token}" in report, "The packaged game did not confirm both Mod loads")
+
+    def launch_game(self):
+        token, portable, mixed = (self.inputs / "plan.txt").read_text(encoding="ascii").splitlines()
+        require(re.fullmatch("[a-f0-9]{32}", token), "Expected a unique package run ID")
+        if self.target.platform == "Android":
+            import android_device
+
+            android_device.launch(self.archive, token, self.logs)
+        elif self.target.platform == "IOS":
+            import ios_device
+
+            ios_device.launch(self.archive, token, self.logs)
+        else:
+            self.launch_desktop(token)
+        evidence = {
+            "commit": self.job.candidate["commit"],
+            "run": os.environ["GITHUB_RUN_ID"],
+            "target": self.target.cook_target,
+            "runtime": self.target.runtime,
+            "cook": self.target.cook,
+            "wasm": portable,
+            "mixed": mixed,
+            "loaded": True,
+        }
+        write_json(self.job.work / "mod-load.json", evidence)
+        output("mod-load", json.dumps(evidence))

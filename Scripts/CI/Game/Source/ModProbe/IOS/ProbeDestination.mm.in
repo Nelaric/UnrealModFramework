@@ -1,0 +1,16 @@
+// Copyright (c) 2026 Nelaric Contributors
+#include "CoreMinimal.h"
+
+#import <Foundation/Foundation.h>
+#import <os/log.h>
+
+bool IsProbeRunningOnMac()
+{
+	return NSProcessInfo.processInfo.isiOSAppOnMac;
+}
+
+// Only the per-build challenge and a boolean result enter the Mac system log.
+void PublishProbeResult(const FString& Message)
+{
+	os_log(OS_LOG_DEFAULT, "%{public}s", TCHAR_TO_UTF8(*Message));
+}
