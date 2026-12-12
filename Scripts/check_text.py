@@ -26,6 +26,13 @@ VENDORED_ROOTS: set[Path] = {
     Path("ModRuntime/Tools/ThirdParty/nlohmann"),
     Path("ModRuntime/Tools/ThirdParty/clang"),
     Path("ModRuntime/Tools/ThirdParty/taskflow"),
+    # Wasmtime receipts cover the original header and license bytes.
+    Path("ModRuntime/ThirdParty/Wasmtime/Win64"),
+    Path("ModRuntime/ThirdParty/Wasmtime/Linux"),
+    Path("ModRuntime/ThirdParty/Wasmtime/Mac-x64"),
+    Path("ModRuntime/ThirdParty/Wasmtime/Mac-arm64"),
+    Path("ModRuntime/ThirdParty/Wasmtime/Android/arm64-v8a"),
+    Path("ModRuntime/ThirdParty/Wasmtime/IOS-arm64"),
 }
 
 
