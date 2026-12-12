@@ -17,6 +17,7 @@ from development import json_object, output, require, sha256, write_json
 TEMPLATES = Path(__file__).with_name("Game")
 PROJECT = "ModProbe"
 MOBILE_BUNDLE = "com.nelaric.modprobe"
+MAC_HEADLESS_ARGS = ("-skipminspeccheck", "-buildmachine", "-notracethreading")
 MODS = {
     "portable": ("PortableProbe", "c1f82a7642fe4255bf73634957678dd8"),
     "mixed": ("MixedProbe", "972f49ea83d541c0a184e3f6f4b288ac"),
@@ -116,7 +117,7 @@ class GamePipeline:
             "-FullStdOutLogOutput",
         ]
         if self.job.host.platform == "Mac":
-            command.extend(["-skipminspeccheck", "-buildmachine", "-notracethreading"])
+            command.extend(MAC_HEADLESS_ARGS)
         execute(command, project.parent, self.editor.environment, self.logs / f"{label}.log")
 
     def author_plugin(self):
@@ -226,8 +227,13 @@ class GamePipeline:
             "-package",
             "-archive",
             f"-archivedirectory={self.archive}",
-            "-AdditionalCookerOptions=-NullRHI -NoSound",
         ]
+        cooker = ["-NullRHI", "-NoSound"]
+        if self.job.host.platform == "Mac":
+            # Use the app executable validated by the Mac Cook distribution.
+            command.append(f"-unrealexe={self.job.editor_executable}")
+            cooker.extend(["-NoSplash", *MAC_HEADLESS_ARGS])
+        command.append("-AdditionalCookerOptions=" + " ".join(cooker))
         if self.target.platform == "Android":
             command.append("-cookflavor=ASTC")
         if os.name != "nt":
@@ -258,6 +264,8 @@ class GamePipeline:
             f"-UserDir={self.job.work / 'user'}",
             f"-abslog={log}",
         ]
+        if self.target.platform == "Mac":
+            command.extend(MAC_HEADLESS_ARGS)
         execute(command, executable.parent, self.game.environment, self.logs / "process.log", timeout=180)
         report = log.read_text(encoding="utf-8-sig", errors="replace")
         require(f"UMF_LOAD_OK {token}" in report, "The packaged game did not confirm both Mod loads")
