@@ -367,17 +367,20 @@ bool CompileTexture(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mod
 		return false;
 	}
 
-	// Render targets allocate their surfaces during PostLoad. The
-	// native serializer emits the tagged description and texture strip
-	// flags, including the 2D rendering version, without any pixels.
+	// Media textures and render targets create their own surfaces on
+	// load. Their serializers write the tagged description and texture
+	// strip flags, with no source image or cooked mip chain. Identify
+	// the exact MediaAssets class without loading it as an SDK dependency.
 	const UClass* Type = Asset->GetClass();
-	if (Type == UTextureRenderTarget2D::StaticClass() || Type == UTextureRenderTargetCube::StaticClass() ||
+	const bool bMedia =
+	    Type->HasAnyClassFlags(CLASS_Native) && Type->GetPathName() == TEXT("/Script/MediaAssets.MediaTexture");
+	if (bMedia || Type == UTextureRenderTarget2D::StaticClass() || Type == UTextureRenderTargetCube::StaticClass() ||
 	    Type == UTextureRenderTarget2DArray::StaticClass() || Type == UTextureRenderTargetVolume::StaticClass())
 	{
 		Object.Serialize(Properties);
 		if (Properties.IsError())
 		{
-			Error = TEXT("Cannot serialize the render target description for ") + Object.GetPathName();
+			Error = TEXT("Cannot serialize the dynamic texture description for ") + Object.GetPathName();
 			return false;
 		}
 		return true;

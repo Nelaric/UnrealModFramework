@@ -9,6 +9,7 @@
 #include "Audio.h"
 #include "Containers/StringConv.h"
 #include "Serialization/MemoryWriter.h"
+#include "Sound/SoundSourceBus.h"
 #include "Sound/SoundWave.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -19,6 +20,27 @@ namespace Mod::Editor
 namespace
 {
 using namespace ModContent::Sound;
+
+bool WriteSourceBus(const USoundSourceBus& Bus, ModContent::FResourceSlot& Slot)
+{
+	if (!Bus.bIsSourceBus || Bus.RawData.GetPayloadSize() != 0 || !FMath::IsFinite(Bus.SourceBusDuration) ||
+	    Bus.SourceBusDuration < 0 || Bus.SourceBusChannels > ESourceBusChannels::Stereo ||
+	    Bus.NumChannels != 1 + static_cast<int32>(Bus.SourceBusChannels) ||
+	    Bus.LoadingBehavior > ESoundWaveLoadingBehavior::ForceInline)
+	{
+		return false;
+	}
+
+	// The mixer provides the frames. Only the native identity goes
+	// into the platform-independent bus description.
+	Slot.Kind = SourceBusKind;
+	Slot.Version = SourceBusVersion;
+	FSourceBusHeader Header;
+	Header.SourceId = Bus.CompressedDataGuid;
+	FMemoryWriter Writer(Slot.Input, true);
+	Header.Serialize(Writer);
+	return !Writer.IsError();
+}
 
 // Validate the per-channel slices before invoking the engine's multichannel import routine.
 // That routine relies on matching offsets and sizes and asserts on an invalid speaker array.
@@ -148,14 +170,10 @@ bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArray<uint8>&
 	Writer.Serialize(Samples.GetData(), Samples.Num());
 	return !Writer.IsError();
 }
-} // namespace
 
-bool CompileAudio(UObject& Object, FArchive& Properties, TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource,
-                  FString& Error)
+bool CaptureSamples(USoundWave* Wave, ModContent::FResourceSlot& Slot, FString& Error)
 {
-	USoundWave* Wave = Cast<USoundWave>(&Object);
-	if (!Wave || Wave->GetClass() != USoundWave::StaticClass() || Wave->IsTemplate() ||
-	    Wave->IsProcedurallyGenerated() || Wave->IsCloudStreamingEnabled() || !ValidWaveSource(*Wave))
+	if (Wave->GetClass() != USoundWave::StaticClass() || !ValidWaveSource(*Wave))
 	{
 		Error = TEXT("A portable SoundWave requires a complete, locally imported audio source.");
 		return false;
@@ -175,7 +193,6 @@ bool CompileAudio(UObject& Object, FArchive& Properties, TFunctionRef<bool(ModCo
 		return false;
 	}
 
-	ModContent::FResourceSlot Slot;
 	Slot.Kind = TEXT("Audio");
 	Slot.Version = ModContent::Sound::Version;
 	if (!WriteWaveSource(*Wave, Header, Samples, Slot.Input))
@@ -184,8 +201,42 @@ bool CompileAudio(UObject& Object, FArchive& Properties, TFunctionRef<bool(ModCo
 		return false;
 	}
 
-	// The base class writes tagged properties. Everything after that point belongs to the
-	// target audio codec, including the cooked flags, cue positions and compressed-data GUID.
+	return true;
+}
+} // namespace
+
+bool CompileAudio(UObject& Object, FArchive& Properties, TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource,
+                  FString& Error)
+{
+	USoundWave* Wave = Cast<USoundWave>(&Object);
+	if (!Wave || Wave->IsTemplate() || Wave->IsProcedurallyGenerated() || Wave->IsCloudStreamingEnabled())
+	{
+		Error = TEXT("Audio exports must be local SoundWave or SoundSourceBus assets.");
+		return false;
+	}
+
+	ModContent::FResourceSlot Slot;
+	if (Wave->GetClass() == USoundSourceBus::StaticClass())
+	{
+		if (!WriteSourceBus(*CastChecked<USoundSourceBus>(Wave), Slot))
+		{
+			Error = TEXT("Invalid source bus channels, duration, loading policy or sample payload.");
+			return false;
+		}
+	}
+	else if (!CaptureSamples(Wave, Slot, Error))
+	{
+		return false;
+	}
+
+	// Preserve tagged SoundBase properties and build the native tail on the host.
+	// In UE 5.6 an inline bus attempts to retrieve nonexistent
+	// compressed samples from the DDC during playback. Normalize only
+	// this unsampled case and restore the original editor value.
+	const bool bInlineBus = Wave->GetClass() == USoundSourceBus::StaticClass() &&
+	                        Wave->LoadingBehavior == ESoundWaveLoadingBehavior::ForceInline;
+	TGuardValue<ESoundWaveLoadingBehavior> Loading(
+	    Wave->LoadingBehavior, bInlineBus ? ESoundWaveLoadingBehavior::Inherited : Wave->LoadingBehavior);
 	Wave->USoundBase::Serialize(Properties);
 	Properties.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 	Properties.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);

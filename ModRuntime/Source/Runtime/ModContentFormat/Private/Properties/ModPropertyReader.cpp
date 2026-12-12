@@ -38,6 +38,7 @@ struct FTypeNode
 	FStringView Name;
 	int32 Children = 0;
 	int32 Next = 0;
+	int32 Number = 0;
 };
 
 using FTypeTree = TArray<FTypeNode, TInlineAllocator<8>>;
@@ -315,7 +316,7 @@ private:
 		{
 			return false;
 		}
-		const int32 At = Tree.Add(FTypeNode{FStringView(Package.Names[Token->Index]), Count});
+		const int32 At = Tree.Add(FTypeNode{FStringView(Package.Names[Token->Index]), Count, 0, Token->Number});
 		for (int32 I = 0; I < Count; ++I)
 		{
 			if (!ReadType(Tree, Depth + 1))
@@ -391,6 +392,10 @@ private:
 			return false;
 		}
 		Span.Type = Type[0].Name;
+		if (Type[0].Children && !Type[1].Number)
+		{
+			Span.Parameter = Type[1].Name;
+		}
 		if (!ReadFlags(Flags, Span, Experimental) || !StoredEnd(Size, End))
 		{
 			return false;

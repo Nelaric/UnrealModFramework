@@ -71,6 +71,8 @@ struct FModPlatformProfile
 	TArray<int32> AudioSampleRates;
 	/// Maximum target streaming chunk size in bytes.
 	int32 AudioChunkSize = 0;
+	/// Whether the native SoundWave reader expects streaming data.
+	bool bAudioStreaming = false;
 	/// UE data-driven shader platform name used for native library filenames.
 	FString ShaderPlatform;
 	/// True when the game can open separate shader libraries.

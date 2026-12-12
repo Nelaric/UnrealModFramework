@@ -16,6 +16,10 @@ namespace ModContent::Sound
 {
 /// Stream version accepted by the SoundWave resource builder.
 inline constexpr uint32 Version = 1;
+/// Resource identifier for an unsampled mixer bus.
+inline constexpr TCHAR SourceBusKind[] = TEXT("SoundSourceBus");
+/// Source bus stream version, independent of sampled wave encodings.
+inline constexpr uint32 SourceBusVersion = 1;
 /// PCM byte limit before expansion into float buffers.
 inline constexpr int32 MaxSampleBytes = 128 * 1024 * 1024;
 /// Maximum total number of cue points and loop regions in one wave.
@@ -32,6 +36,37 @@ enum class ECoding : uint8
 	Pcm,
 	/// Encode fixed-size Microsoft ADPCM blocks.
 	Adpcm
+};
+
+/// Mixer source with no encoded samples, cue points or stream chunks.
+struct FSourceBusHeader
+{
+	/// Native SoundWave identity, including the unassigned zero GUID.
+	FGuid SourceId;
+
+	/** @brief Transfers the mixer source without padding.
+	 * @param Ar Bounded input or output stream.
+	 */
+	void Serialize(FArchive& Ar)
+	{
+		Ar << SourceId;
+	}
+
+	/** @brief Reads exactly one source bus descriptor.
+	 * @param Slot Resource bound to a native SoundSourceBus.
+	 * @return True when the complete descriptor was consumed.
+	 */
+	bool Read(const FResourceSlot& Slot)
+	{
+		if (!Slot.Kind.Equals(SourceBusKind, ESearchCase::CaseSensitive) || Slot.Version != SourceBusVersion ||
+		    !Slot.Dependencies.IsEmpty())
+		{
+			return false;
+		}
+		FMemoryReader Reader(Slot.Input, true);
+		Serialize(Reader);
+		return !Reader.IsError() && Reader.Tell() == Reader.TotalSize();
+	}
 };
 
 /// Header followed by cues and Frames times Channels signed samples.
@@ -121,6 +156,47 @@ struct FWaveProperties
 	int32 NumChannels = 0;
 	/// Original sample rate, zero when absent.
 	int32 SampleRate = 0;
+
+	/** @brief Determines whether the tagged mode selects the encoded layout.
+	 * @param ForceInline One for an inline stream or zero for inherited
+	 * platform streaming.
+	 * @return True for a recognized mode with matching layout.
+	 */
+	bool MatchesLoadingMode(uint8 ForceInline) const
+	{
+		static constexpr const TCHAR* Modes[] = {
+		    TEXT("ESoundWaveLoadingBehavior::Inherited"), TEXT("ESoundWaveLoadingBehavior::RetainOnLoad"),
+		    TEXT("ESoundWaveLoadingBehavior::PrimeOnLoad"), TEXT("ESoundWaveLoadingBehavior::LoadOnDemand"),
+		    TEXT("ESoundWaveLoadingBehavior::ForceInline")};
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Modes); ++Index)
+		{
+			if (LoadingBehavior.Equals(Modes[Index], ESearchCase::CaseSensitive))
+			{
+				return (Index == 4) == (ForceInline != 0);
+			}
+		}
+		return false;
+	}
+
+	/** @brief Resolves the sample rate tier used by the native wave reader.
+	 * @return A host tier or INDEX_NONE for an unrecognized value.
+	 */
+	int32 RateIndex() const
+	{
+		static constexpr const TCHAR* Rates[] = {
+		    TEXT("ESoundwaveSampleRateSettings::Max"), TEXT("ESoundwaveSampleRateSettings::High"),
+		    TEXT("ESoundwaveSampleRateSettings::Medium"), TEXT("ESoundwaveSampleRateSettings::Low"),
+		    TEXT("ESoundwaveSampleRateSettings::Min")};
+		static_assert(UE_ARRAY_COUNT(Rates) == RateLevels);
+		for (int32 Index = 0; Index < RateLevels; ++Index)
+		{
+			if (SampleRateQuality.Equals(Rates[Index], ESearchCase::CaseSensitive))
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
 };
 
 /** @brief Compares the untrusted slot metadata with its owning object's
@@ -134,30 +210,12 @@ struct FWaveProperties
  */
 inline bool ValidateAudioLayout(const FResourceSlot& Slot, const FWaveProperties& Values, FString& Error)
 {
-	static constexpr const TCHAR* Modes[] = {
-	    TEXT("ESoundWaveLoadingBehavior::Inherited"), TEXT("ESoundWaveLoadingBehavior::RetainOnLoad"),
-	    TEXT("ESoundWaveLoadingBehavior::PrimeOnLoad"), TEXT("ESoundWaveLoadingBehavior::LoadOnDemand"),
-	    TEXT("ESoundWaveLoadingBehavior::ForceInline")};
-	static constexpr const TCHAR* Rates[] = {
-	    TEXT("ESoundwaveSampleRateSettings::Max"), TEXT("ESoundwaveSampleRateSettings::High"),
-	    TEXT("ESoundwaveSampleRateSettings::Medium"), TEXT("ESoundwaveSampleRateSettings::Low"),
-	    TEXT("ESoundwaveSampleRateSettings::Min")};
-	static_assert(UE_ARRAY_COUNT(Rates) == RateLevels);
 	FWaveHeader Header;
 	FMemoryReader Reader(Slot.Input, true);
 	Header.Serialize(Reader);
-	bool bMatches = false;
-	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Modes); ++Index)
-	{
-		if (Values.LoadingBehavior.Equals(Modes[Index], ESearchCase::CaseSensitive))
-		{
-			bMatches = (Index == 4) == (Header.ForceInline != 0);
-			break;
-		}
-	}
 	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || Slot.Version != Version ||
-	    !Slot.Dependencies.IsEmpty() || Reader.IsError() || !Header.IsValid() || !bMatches ||
-	    !Values.SampleRateQuality.Equals(Rates[Header.RateLevel], ESearchCase::CaseSensitive) ||
+	    !Slot.Dependencies.IsEmpty() || Reader.IsError() || !Header.IsValid() ||
+	    !Values.MatchesLoadingMode(Header.ForceInline) || Values.RateIndex() != Header.RateLevel ||
 	    Values.NumChannels != Header.Channels || Values.SampleRate != static_cast<int32>(Header.SampleRate))
 	{
 		Error = TEXT("The SoundWave playback properties disagree with the portable audio layout.");

@@ -7,6 +7,7 @@
 #include "ModSlotValidation.h"
 
 #include "Algo/BinarySearch.h"
+#include "Audio/ModAudioFormat.h"
 #include "ModPerPlatformProperty.h"
 #include "ModStaticMeshFormat.h"
 #include "Niagara/ModNiagaraProgram.h"
@@ -539,6 +540,25 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		       !Material.Input.IsEmpty() && Material.Input[0] == (Name == TEXT("Material") ? 0 : 1) &&
 		       Material.Input.Num() <= 1024 * 1024 && Marker.Kind == ERelocation::Resource &&
 		       Marker.Index == Resource && Marker.Offset == Object.Data.Num() - 1 && Marker.Offset >= Reader.Tell();
+	}
+	if (Name == TEXT("SoundCue"))
+	{
+		return !Object.ScriptStart && Resource == INDEX_NONE && StripFlags(Reader) && Reader.Peek() == INDEX_NONE;
+	}
+	if (Name == TEXT("SoundMix") || Name == TEXT("SoundAttenuation") || Name == TEXT("AudioBus"))
+	{
+		return !Object.ScriptStart && Resource == INDEX_NONE && Reader.Peek() == INDEX_NONE;
+	}
+	if (Name == TEXT("SoundSourceBus"))
+	{
+		if (bTemplate || Object.ScriptStart != 0 || Resource == INDEX_NONE)
+		{
+			return false;
+		}
+		const FResourceSlot& Bus = Package.Resources[Resource];
+		return Bus.Kind.Equals(Sound::SourceBusKind, ESearchCase::CaseSensitive) &&
+		       Bus.Version == Sound::SourceBusVersion && Bus.Dependencies.IsEmpty() && Reader.Resource(Resource) &&
+		       Reader.Peek() == INDEX_NONE;
 	}
 	if (Resource == INDEX_NONE)
 	{

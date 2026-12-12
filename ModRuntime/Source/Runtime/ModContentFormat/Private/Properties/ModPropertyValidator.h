@@ -16,6 +16,8 @@ struct FPropertySpan
 	FStringView Name;
 	/// Property type at the root of the UE type name.
 	FStringView Type;
+	/// First type argument without a numeric suffix, if present.
+	FStringView Parameter;
 	/// Internal FName number, zero for a name without a suffix.
 	int32 Number = 0;
 	/// Zero-based index within a fixed-size property array.

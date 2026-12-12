@@ -8,7 +8,9 @@
 #include "Audio/ModAudioFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Serialization/MemoryReader.h"
+#include "Texture/ModMediaValidation.h"
 #include "Texture/ModTextureFormat.h"
+#include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ObjectMacros.h"
 
 namespace ModContent
@@ -45,6 +47,132 @@ bool ReadAudioProperties(const FPortablePackage& Package, const FPortableExport&
 		}
 	}
 	return true;
+}
+
+FStringView AudioChannelName(const FPortablePackage& Package, const FPropertySpan& Span)
+{
+	const FStringView ChannelType =
+	    Span.Name == TEXT("AudioBusChannels") ? TEXT("EAudioBusChannels") : TEXT("ESourceBusChannels");
+	if (Span.Type != TEXT("EnumProperty") || Span.Parameter != ChannelType || Span.Size != 8 || Span.ArrayIndex ||
+	    Span.Relocations.Num() != 1 || Span.Relocations[0].Kind != ERelocation::Name || Span.Relocations[0].Number)
+	{
+		return {};
+	}
+	return Package.Names[Span.Relocations[0].Index];
+}
+
+bool CheckAudioBus(const FPortablePackage& Package, TConstArrayView<FPropertySpan> Spans)
+{
+	for (const FPropertySpan& Span : Spans)
+	{
+		if (!Span.Number && !Span.bSkipped && Span.Name == TEXT("AudioBusChannels"))
+		{
+			const FStringView Channels = AudioChannelName(Package, Span);
+			return Channels == TEXT("EAudioBusChannels::Mono") || Channels == TEXT("EAudioBusChannels::Stereo") ||
+			       Channels == TEXT("EAudioBusChannels::Quad") || Channels == TEXT("EAudioBusChannels::FivePointOne") ||
+			       Channels == TEXT("EAudioBusChannels::SevenPointOne");
+		}
+	}
+	return true;
+}
+
+bool CheckBusReference(const FPortablePackage& Package, const FPropertySpan& Span)
+{
+	if (Span.Type != TEXT("ObjectProperty") || Span.Size != 4 || Span.ArrayIndex)
+	{
+		return false;
+	}
+	if (Span.Relocations.IsEmpty())
+	{
+		return true;
+	}
+	if (Span.Relocations.Num() != 1 || Span.Relocations[0].Kind != ERelocation::Object)
+	{
+		return false;
+	}
+	const int32 Ref = Span.Relocations[0].Index;
+	if (Ref < 0)
+	{
+		const FPortableImport& Bus = Package.Imports[-Ref - 1];
+		return Bus.ClassPackage == TEXT("/Script/Engine") && Bus.ClassName == TEXT("AudioBus");
+	}
+	if (!Ref || Package.Exports[Ref - 1].Class >= 0)
+	{
+		return false;
+	}
+	const FPortableImport& Type = Package.Imports[-Package.Exports[Ref - 1].Class - 1];
+	return Type.ObjectName == TEXT("AudioBus") && Package.Imports[-Type.Outer - 1].ObjectName == TEXT("/Script/Engine");
+}
+
+bool CheckSourceBus(const FPortablePackage& Package, const FPortableExport& Object,
+                    TConstArrayView<FPropertySpan> Spans, const FResourceSlot& Slot)
+{
+	// Native initialization defaults to mono. A different archetype might
+	// also change the loading mode without emitting a property tag.
+	if (Object.Class >= 0 || Object.Template >= 0 || Object.Super ||
+	    !Package.CustomVersions.ContainsByPredicate(
+	        [](const FPortableVersion& Version)
+	        {
+		        return Version.Key == FFrameworkObjectVersion::GUID &&
+		               Version.Version >= FFrameworkObjectVersion::RemoveSoundWaveCompressionName;
+	        }))
+	{
+		return false;
+	}
+	const FPortableImport& Type = Package.Imports[-Object.Class - 1];
+	const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
+	if (Defaults.Outer != Type.Outer || Defaults.ClassPackage != TEXT("/Script/Engine") ||
+	    Defaults.ClassName != TEXT("SoundSourceBus") || Defaults.ObjectName != TEXT("Default__SoundSourceBus"))
+	{
+		return false;
+	}
+	Sound::FSourceBusHeader Bus;
+	Sound::FWaveProperties Values;
+	Values.NumChannels = 1;
+	if (!Bus.Read(Slot) || !ReadAudioProperties(Package, Object, Spans, Values) || !Values.MatchesLoadingMode(0) ||
+	    Values.RateIndex() == INDEX_NONE ||
+	    (Values.SampleRate != 0 && (Values.SampleRate < 1000 || Values.SampleRate > 384000)))
+	{
+		return false;
+	}
+	int32 Channels = 1;
+	for (const FPropertySpan& Span : Spans)
+	{
+		if (Span.Number || Span.bSkipped)
+		{
+			continue;
+		}
+		if (Span.Name == TEXT("SourceBusChannels"))
+		{
+			const FStringView Mode = AudioChannelName(Package, Span);
+			if (Mode == TEXT("ESourceBusChannels::Stereo"))
+			{
+				Channels = 2;
+			}
+			else if (Mode != TEXT("ESourceBusChannels::Mono"))
+			{
+				return false;
+			}
+		}
+		else if (Span.Name == TEXT("SourceBusDuration"))
+		{
+			if (Span.Type != TEXT("FloatProperty") || Span.Size != 4 || Span.ArrayIndex || !Span.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			const float Duration = FPlatformMemory::ReadUnaligned<float>(Object.Data.GetData() + Span.Offset);
+			if (!FMath::IsFinite(Duration) || Duration < 0)
+			{
+				return false;
+			}
+		}
+		else if ((Span.Name == TEXT("AudioBus") && !CheckBusReference(Package, Span)) ||
+		         (Span.Name == TEXT("LoadingBehavior") && Span.Parameter != TEXT("ESoundWaveLoadingBehavior")))
+		{
+			return false;
+		}
+	}
+	return Values.NumChannels == Channels;
 }
 
 bool CheckCollisionTail(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans, int32 MarkerIndex)
@@ -172,6 +300,12 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 	if (Object.Class < 0 && !(Object.ObjectFlags & RF_ClassDefaultObject))
 	{
 		const auto& Class = Package.Imports[-Object.Class - 1];
+		if (Class.ObjectName == TEXT("AudioBus") &&
+		    Package.Imports[-Class.Outer - 1].ObjectName == TEXT("/Script/Engine") && !CheckAudioBus(Package, Spans))
+		{
+			Error = TEXT("The audio bus channel layout is unsupported.");
+			return false;
+		}
 		if (Class.ObjectName == TEXT("NavCollision") &&
 		    Package.Imports[-Class.Outer - 1].ObjectName == TEXT("/Script/NavigationSystem") &&
 		    !CheckNavigation(Object, Spans))
@@ -196,6 +330,11 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 		if (Slot.Kind == TEXT("Texture") && !CheckVirtualTexture(Slot, Spans))
 		{
 			Error = TEXT("Virtual texture streaming and the tile layout disagree.");
+			return false;
+		}
+		if (Slot.Kind == Sound::SourceBusKind && !CheckSourceBus(Package, Object, Spans, Slot))
+		{
+			Error = TEXT("Invalid sound source bus properties, identity or native loading mode.");
 			return false;
 		}
 		if (Slot.Kind == TEXT("Audio"))
@@ -225,11 +364,12 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 bool ValidateProperties(const FPortableContent& Content, FString& Error)
 {
 	TArray<FPropertySpan> Spans;
+	Texture::FMediaValidation Media(Content.PluginName);
 	for (const FPortablePackage& Package : Content.Packages)
 	{
 		for (const FPortableExport& Object : Package.Exports)
 		{
-			if (!InspectProperties(Package, Object, Spans, Error) ||
+			if (!InspectProperties(Package, Object, Spans, Error) || !Media.Check(Package, Object, Spans, Error) ||
 			    !PropertyValidation::CheckBindings(Package, Object, Spans, Error))
 			{
 				Error = Package.PackageName + TEXT(".") + Object.ObjectName + TEXT(": ") + Error;

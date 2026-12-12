@@ -20,6 +20,7 @@
 #include "Materials/MaterialInterface.h"
 #include "NavCollision.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "Sound/SoundSourceBus.h"
 #include "Sound/SoundWave.h"
 
 namespace Mod::Editor
@@ -54,7 +55,7 @@ bool TrySerializePortableResource(UObject& Object, FArchive& Properties,
 	{
 		return CompileAnimation(Object, Properties, AddResource, Error);
 	}
-	if (Type == USoundWave::StaticClass())
+	if (Type == USoundWave::StaticClass() || Type == USoundSourceBus::StaticClass())
 	{
 		return CompileAudio(Object, Properties, AddResource, Error);
 	}

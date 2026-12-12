@@ -7,6 +7,7 @@
 
 #include "Animation/ModAnimationBuilder.h"
 #include "Audio/ModAudioBuilder.h"
+#include "Audio/ModAudioFormat.h"
 #include "Material/ModMaterialBuilder.h"
 #include "Niagara/ModNiagaraBuilder.h"
 #include "PerPlatform/ModPerPlatformBuilder.h"
@@ -73,6 +74,11 @@ void PhysicsSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields
 	Fields.Add(LexToString(Profile.bSupportUVFromHitResults));
 }
 
+void SourceBusSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
+{
+	Fields.Add(LexToString(Profile.bAudioStreaming));
+}
+
 void AudioSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
 {
 	Fields.Add(Profile.AudioFormatSuffix);
@@ -112,6 +118,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 1, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 1, BuildAudio, AudioSettings},
+    {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
     {TEXT("Animation"), 2, BuildAnimation, nullptr},
     {TEXT("Physics"), 2, BuildPhysics, PhysicsSettings},
     {TEXT("PerPlatform"), 1, BuildPerPlatform, nullptr},

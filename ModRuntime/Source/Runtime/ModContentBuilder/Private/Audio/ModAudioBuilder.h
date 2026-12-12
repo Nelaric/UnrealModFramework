@@ -17,6 +17,16 @@ namespace ModContent
  */
 void CaptureAudioProfile(FModPlatformProfile& Profile);
 
+/** @brief Writes the cooked header for an unsampled mixer source.
+ * @param Slot Descriptor belonging to one native SoundSourceBus.
+ * @param Profile Immutable runtime streaming layout.
+ * @param Out Receives the cooked flags, optional format count and GUID.
+ * @param Error Receives a diagnostic on failure.
+ * @return True for a complete source bus header.
+ */
+bool BuildSourceBus(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
+                    FString& Error);
+
 /** @brief Encodes one SoundWave data stream following its SoundBase
  * properties.
  * @param Slot SoundWave resource from a validated package.

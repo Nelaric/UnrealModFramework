@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModTextureCompiler.h
- * @brief Extracts color-managed pixel planes and user-authored mip chains.
+ * @brief Exports dynamic texture descriptors and authored mip chains.
  */
 #pragma once
 
@@ -9,7 +9,7 @@
 /// SDK asset adapters operating on migrated author packages.
 namespace Mod::Editor
 {
-/** @brief Writes a render target description or a texture and its mips.
+/** @brief Writes a dynamic texture description or a static mip chain.
  * @param Object Migrated texture asset from the object graph.
  * @param Properties Cook-aware portable object archive.
  * @param AddResource Appends the slot and one relocation to this export.

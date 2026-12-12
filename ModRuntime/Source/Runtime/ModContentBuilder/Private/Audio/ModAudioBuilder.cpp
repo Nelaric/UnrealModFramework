@@ -266,20 +266,23 @@ void CaptureAudioProfile(FModPlatformProfile& Profile)
 	Profile.AudioChunkSize = 0;
 	Profile.AudioFormatSuffix.Reset();
 	Profile.AudioSampleRates.Reset();
-	const FPlatformAudioCookOverrides* Settings = FPlatformCompressionUtilities::GetCookOverrides();
-	if (!Settings || !FPlatformProperties::SupportsAudioStreaming() || FPlatformProperties::IsServerOnly())
-	{
-		return;
-	}
+	// A bus uses the same native reader as a wave but needs no decoder.
+	// Capture its stream decision before probing any sample codecs.
+	Profile.bAudioStreaming = FPlatformProperties::SupportsAudioStreaming();
 #if WITH_EDITOR
 	const IConsoleVariable* Override =
 	    IConsoleManager::Get().FindConsoleVariable(TEXT("au.editor.ForceAudioNonStreaming"));
 	if ((GIsEditor && Override && Override->GetInt() != 0) ||
 	    FParse::Param(FCommandLine::Get(), TEXT("SoundWaveDataHasStreamingDisabled")))
 	{
-		return;
+		Profile.bAudioStreaming = false;
 	}
 #endif
+	const FPlatformAudioCookOverrides* Settings = FPlatformCompressionUtilities::GetCookOverrides();
+	if (!Settings || !Profile.bAudioStreaming || FPlatformProperties::IsServerOnly())
+	{
+		return;
+	}
 	if (FApp::CanEverRenderAudio())
 	{
 		const IAudioInfoFactoryRegistry& Registry = IAudioInfoFactoryRegistry::Get();
@@ -302,6 +305,37 @@ void CaptureAudioProfile(FModPlatformProfile& Profile)
 	}
 	const int32 LimitKB = Settings->StreamCachingSettings.MaxChunkSizeOverrideKB;
 	Profile.AudioChunkSize = LimitKB > 0 ? FMath::Min(LimitKB, 256) * 1024 : 256 * 1024;
+}
+
+bool BuildSourceBus(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
+                    FString& Error)
+{
+	Sound::FSourceBusHeader Bus;
+	if (!Bus.Read(Slot))
+	{
+		Error = TEXT("Invalid SoundSourceBus descriptor.");
+		return false;
+	}
+
+	// USoundSourceBus overrides the cue and streamed data serializers
+	// with empty implementations. Only inline loaders read a container.
+	FResourceArtifact Artifact;
+	FMemoryWriter Writer(Artifact.Bytes, true);
+	uint32 Cooked = 1;
+	Writer << Cooked;
+	if (!Profile.bAudioStreaming)
+	{
+		int32 Formats = 0;
+		Writer << Formats;
+	}
+	Writer << Bus.SourceId;
+	if (Writer.IsError())
+	{
+		Error = TEXT("Unable to serialize the native SoundSourceBus header.");
+		return false;
+	}
+	Out = MoveTemp(Artifact);
+	return true;
 }
 
 bool BuildAudio(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out, FString& Error)

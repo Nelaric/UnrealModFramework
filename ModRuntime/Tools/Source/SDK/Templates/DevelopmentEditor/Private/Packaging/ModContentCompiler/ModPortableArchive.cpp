@@ -22,6 +22,7 @@
 #include "Serialization/ArchiveSavePackageDataBuffer.h"
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/CustomVersion.h"
+#include "Sound/SoundCue.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Class.h"
 #include "UObject/LazyObjectPtr.h"
@@ -290,6 +291,15 @@ public:
 
 	bool ShouldSkipProperty(const FProperty* Property) const override
 	{
+		// An empty cue's saving serializer assigns zero to Duration.
+		// UE's cooked export omits that field and inherits the runtime
+		// default. Leave durations computed from real graph nodes alone.
+		if (Property && Property->GetOwnerStruct() == USoundBase::StaticClass() &&
+		    Property->GetFName() == GET_MEMBER_NAME_CHECKED(USoundBase, Duration) &&
+		    Owner.GetClass() == USoundCue::StaticClass() && !CastChecked<USoundCue>(&Owner)->FirstNode)
+		{
+			return true;
+		}
 		// The layer and its parent link are game assets. Its builder and
 		// settings can come from an uncooked-only module even though UE
 		// declares the two properties on the runtime layer class.

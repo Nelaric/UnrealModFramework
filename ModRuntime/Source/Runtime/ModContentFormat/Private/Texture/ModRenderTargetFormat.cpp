@@ -5,6 +5,7 @@
 #include "Texture/ModRenderTargetFormat.h"
 
 #include "Properties/ModPropertyValidator.h"
+#include "Texture/ModTextureFields.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/RenderingObjectVersion.h"
 
@@ -94,17 +95,6 @@ EPixelFormat PlaneFormat(FStringView Name)
 	return PF_Unknown;
 }
 
-FStringView EnumName(const FPortablePackage& Package, const FPropertySpan& Span, FStringView Scope)
-{
-	if (Span.Type != TEXT("ByteProperty") || Span.Size != 8 || Span.Relocations.Num() != 1 ||
-	    Span.Relocations[0].Kind != ERelocation::Name || Span.Relocations[0].Number)
-	{
-		return {};
-	}
-	const FStringView Name(Package.Names[Span.Relocations[0].Index]);
-	return Name.StartsWith(Scope, ESearchCase::IgnoreCase) ? Name.RightChop(Scope.Len()) : Name;
-}
-
 bool ReadField(const FPortablePackage& Package, const FPortableExport& Object, const FPropertySpan& Span,
                FRenderTarget& Target, EPixelFormat& Override, bool& bGenerateMips)
 {
@@ -139,7 +129,7 @@ bool ReadField(const FPortablePackage& Package, const FPortableExport& Object, c
 	}
 	else if (Is(TEXT("OverrideFormat")))
 	{
-		const FStringView Name = EnumName(Package, Span, TEXT("EPixelFormat::"));
+		const FStringView Name = Fields::EnumName(Package, Span, TEXT("EPixelFormat::"));
 		for (const FColorFormat& Entry : Colors)
 		{
 			if (Name.Equals(Entry.Name, ESearchCase::IgnoreCase))
@@ -152,7 +142,7 @@ bool ReadField(const FPortablePackage& Package, const FPortableExport& Object, c
 	}
 	else if (Is(TEXT("RenderTargetFormat")))
 	{
-		Target.Format = PlaneFormat(EnumName(Package, Span, TEXT("ETextureRenderTargetFormat::")));
+		Target.Format = PlaneFormat(Fields::EnumName(Package, Span, TEXT("ETextureRenderTargetFormat::")));
 		return bPlane && Target.Format != PF_Unknown;
 	}
 	else if (Is(TEXT("bHDR")))
@@ -193,32 +183,19 @@ bool ReadField(const FPortablePackage& Package, const FPortableExport& Object, c
 	}
 	else if (Is(TEXT("ClearColor")))
 	{
-		if (Span.Type != TEXT("StructProperty") || Span.Size != 16 || !Span.Relocations.IsEmpty())
-		{
-			return false;
-		}
-		for (int32 Index = 0; Index < 4; ++Index)
-		{
-			if (!FMath::IsFinite(FPlatformMemory::ReadUnaligned<float>(Value + Index * 4)))
-			{
-				return false;
-			}
-		}
+		return Fields::LinearColor(Object, Span);
 	}
 	else if (Is(TEXT("AddressX")) || Is(TEXT("AddressY")) || Is(TEXT("MipsAddressU")) || Is(TEXT("MipsAddressV")))
 	{
-		const FStringView Name = EnumName(Package, Span, TEXT("TextureAddress::"));
-		return bPlane && (Name == TEXT("TA_Wrap") || Name == TEXT("TA_Clamp") || Name == TEXT("TA_Mirror"));
+		return bPlane && Fields::Address(Package, Span);
 	}
 	else if (Is(TEXT("Filter")) || Is(TEXT("MipsSamplerFilter")))
 	{
-		const FStringView Name = EnumName(Package, Span, TEXT("TextureFilter::"));
-		return (bPlane || bCube || Is(TEXT("Filter"))) && (Name == TEXT("TF_Nearest") || Name == TEXT("TF_Bilinear") ||
-		                                                   Name == TEXT("TF_Trilinear") || Name == TEXT("TF_Default"));
+		return (bPlane || bCube || Is(TEXT("Filter"))) && Fields::Filter(Package, Span);
 	}
 	else if (Is(TEXT("LODGroup")))
 	{
-		Target.Group = EnumName(Package, Span, TEXT("TextureGroup::"));
+		Target.Group = Fields::EnumName(Package, Span, TEXT("TextureGroup::"));
 		return Target.Group.StartsWith(TEXT("TEXTUREGROUP_")) && Target.Group != TEXT("TEXTUREGROUP_MAX");
 	}
 	return true;
