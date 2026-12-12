@@ -85,6 +85,8 @@ struct FPackageSelection
 	TSet<FString> Required;
 	/// Exact versions keyed by 32 lowercase GUID digits. Legacy IDs retain SHA-256 pins.
 	TMap<FString, FString> Archives;
+	/// Lower ranks come first among dependency-ready candidates. Unranked ties use the stable ID.
+	TMap<FString, int32> PreferredOrder;
 };
 
 /// Shared gameplay identity across compatible targets for a release.
@@ -136,6 +138,8 @@ struct FMountedPackage
 	FGameplayRelease GameplayRelease;
 	/// Whether the admission policy requires this package to be present.
 	bool bRequiredByHost = false;
+	/// Tie-break rank retained for a default GameInstance session.
+	int32 LoadRank = MAX_int32;
 	/** @brief Whether this mod supplies an independent extension entry point.
 	 * @return True when the native code is valid.
 	 */

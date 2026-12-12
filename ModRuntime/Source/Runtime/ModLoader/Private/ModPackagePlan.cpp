@@ -78,7 +78,18 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 	}
 	TArray<FString> Ids;
 	Nodes.GetKeys(Ids);
-	Ids.Sort();
+	const auto Rank = [&](const FString& Id)
+	{
+		const int32* Preferred = Selection.PreferredOrder.Find(Id);
+		return Preferred ? *Preferred : Candidates[Nodes.FindChecked(Id).Candidate]->LoadRank;
+	};
+	// The topological pass still requires zero incoming edges before selecting a package.
+	Ids.Sort([&Rank](const FString& A, const FString& B)
+	{
+		const int32 Left = Rank(A);
+		const int32 Right = Rank(B);
+		return Left != Right ? Left < Right : A < B;
+	});
 	TMap<FName, FString> Providers;
 	for (const FString& ModId : Ids)
 	{

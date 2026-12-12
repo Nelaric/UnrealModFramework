@@ -64,6 +64,27 @@ mkdir -p "$plugin/Tools/.tool/libclang"
 cp -pR "$clang_root" "$plugin/Tools/.tool/libclang/"
 printf '../.tool/libclang/%s/lib/%s\n' "${clang_root##*/}" "${library##*/}" > "$output_tools/$receipt"
 
+# Providers are sibling plugins, so a game only copies the adapters it ships.
+for provider in "$root"/Providers/ModDistribution*; do
+    [ -d "$provider" ] || continue
+    name=${provider##*/}
+    [ -f "$provider/$name.uplugin" ] || continue
+    destination="$dist/Providers/$name"
+    mkdir -p "$destination"
+    cp -p "$provider/$name.uplugin" "$destination/"
+    (
+        cd "$provider"
+        find Source -type f ! -name '*.modsource-lock' -exec sh -ec '
+            destination=$1
+            shift
+            for file; do
+                mkdir -p "$destination/${file%/*}"
+                cp -p "$file" "$destination/$file"
+            done
+        ' sh "$destination" {} +
+    )
+done
+
 output="$dist/ModRuntime"
 if [ -e "$output" ] || [ -L "$output" ]; then
     if [ ! -f "$output/ModRuntime.uplugin" ]; then

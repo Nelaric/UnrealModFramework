@@ -1,0 +1,23 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Mod Distribution - Nexus Mods",
+	"Description": "Connects ModRuntime to the Nexus Mods catalog and file distribution APIs.",
+	"Category": "Mod Framework",
+	"CanContainContent": false,
+	"EnabledByDefault": false,
+	"Plugins": [
+		{
+			"Name": "ModRuntime",
+			"Enabled": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "ModDistributionNexus",
+			"Type": "Runtime",
+			"LoadingPhase": "PostDefault"
+		}
+	]
+}

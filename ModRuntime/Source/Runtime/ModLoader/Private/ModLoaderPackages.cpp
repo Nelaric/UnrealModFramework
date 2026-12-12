@@ -356,6 +356,10 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 	Package.GrantedCapabilities = Policy.Grants.FindRef(Package.ModId);
 	Package.bUsePublishedCapabilities = bUsePublishedCapabilities;
 	Package.bRequiredByHost = Policy.Selection.Required.Contains(Package.ModId);
+	if (const int32* Priority = Policy.Selection.PreferredOrder.Find(Package.ModId))
+	{
+		Package.LoadRank = *Priority;
+	}
 	if (Package.Guid.IsValid())
 	{
 		// A v6 release spans all target payloads of the published GUID and version.

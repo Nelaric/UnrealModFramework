@@ -1,0 +1,79 @@
+// Copyright (c) 2026 Nelaric Contributors
+/** @file PublishingFiles.h
+ * @brief Project paths and local JSON persistence shared by publishing and SDK operations.
+ */
+#pragma once
+
+#include "JsonObjectConverter.h"
+#include "Misc/Paths.h"
+
+/// Filesystem operations for the running Editor and explicitly selected standalone author projects.
+namespace Mod::Publishing::Files
+{
+/** @brief Anchors Editor and commandlet inputs at the running project.
+ * @post The returned path is absolute even when UE stores the project directory relative to the executable.
+ */
+FString EditorPath(const FString& Path);
+
+/** @brief Resolves an optional .uproject to an absolute path, defaulting to the running project.
+ * @validation Requires an existing project file. Relative input starts at the running project.
+ * @failure Returns false and sets Error.
+ */
+bool ResolveProject(const FString& Input, FString& ProjectFile, FString& Error);
+
+/** @brief Reads a local JSON object.
+ * @validation Rejects empty, oversized or invalid documents.
+ * @failure Returns false and sets Error with the failing path.
+ */
+bool ReadObject(const FString& Path, TSharedPtr<FJsonObject>& Object, FString& Error);
+
+/** @brief Decodes a reflected record from a local JSON object.
+ * @validation Checks reflected types. The caller validates domain requirements before acting on the record.
+ * @failure Returns false with Error, leaving the destination unchanged.
+ */
+template <typename T>
+bool Read(const FString& Path, T& Record, FString& Error)
+{
+	TSharedPtr<FJsonObject> Object;
+	if (!ReadObject(Path, Object, Error))
+	{
+		return false;
+	}
+	T Parsed;
+	if (!FJsonObjectConverter::JsonObjectToUStruct(Object.ToSharedRef(), &Parsed, 0, CPF_Transient))
+	{
+		Error = TEXT("Invalid record in ") + Path;
+		return false;
+	}
+	Record = MoveTemp(Parsed);
+	return true;
+}
+
+/** @brief Renames a staged file or directory on the same filesystem.
+ * @pre Both paths are absolute. The caller owns the source and authorizes replacement of the destination.
+ * @failure Returns false with Error if the native rename fails.
+ */
+bool Rename(const FString& From, const FString& To, FString& Error);
+
+/** @brief Commits UTF-8 JSON by replacing a sibling temporary file in one rename.
+ * @validation Checks the JSON extension, output directory and write result.
+ * @failure Returns false with Error without truncating an existing destination.
+ */
+bool WriteText(const FString& Path, const FString& Text, FString& Error);
+
+/** @brief Serializes a reflected record, excluding transient fields.
+ * @validation Checks serialization and delegates atomic replacement to WriteText.
+ * @failure Returns false with Error without changing an existing record.
+ */
+template <typename T>
+bool Write(const FString& Path, const T& Record, FString& Error)
+{
+	FString Text;
+	if (!FJsonObjectConverter::UStructToJsonObjectString(Record, Text, 0, CPF_Transient))
+	{
+		Error = TEXT("Cannot serialize ") + Path;
+		return false;
+	}
+	return WriteText(Path, Text, Error);
+}
+} // namespace Mod::Publishing::Files
