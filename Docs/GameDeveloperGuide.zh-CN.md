@@ -24,7 +24,11 @@
 
 ## 配置游戏的 Mod 设置
 
-游戏工程统一从 `Config/DefaultGameMod.ini` 读取 Mod 配置。升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。框架不再读取旧位置的 Mod 设置。
+在游戏编辑器的关卡工具栏中，点击 PIE 播放控件右侧的 **Mod Logo**。选择 **Mod 相关设置** 进入 **项目设置 → 插件 → Mod**，或选择 **问题反馈** 打开 [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues)。
+
+设置页将改动保存到 `Config/DefaultGameMod.ini`。在 **启用的分发平台** 中添加实例名后，可展开 **平台实例设置** 配置对应平台。移除实例会保留它的配置节。
+
+升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。框架不再读取旧位置的 Mod 设置。
 
 ~~~ini
 [ModSDK]
@@ -97,7 +101,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## 一键生成作者 SDK
 
-1. 在游戏 Editor 中点击 **工具 → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModTool sdk build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
+1. 在游戏编辑器的关卡工具栏中，点击 PIE 播放控件右侧的 **Mod Logo → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModTool sdk build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
 2. 将该插件目录复制到独立 Mod 工程的 `Plugins/` 下，然后打开 Mod 工程，在工具栏点击 **打包 Mod**。SDK 在本机 Cook 该工程的内容，自动确定版本，并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。
 
 生成使用游戏工程当前导出的 API 和 UE 打包后端。打包支持 Windows Editor 的 Win64/x64、Win64/ARM64、Linux/x64、LinuxArm64/ARM64，以及 macOS Editor 的 Mac/x64、Mac/ARM64。使用安装了这些目标平台支持的匹配 UE Editor。MDT 在 Windows 上准备原生编译器，macOS 使用 UE 所需的本机 Apple 工具链。
