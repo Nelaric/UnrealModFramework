@@ -19,6 +19,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
+#include "ModAssetClassPath.h"
 #include "ModPackageFormat.h"
 #include "ModPortableContent.h"
 #include "PluginDescriptor.h"
@@ -491,7 +492,14 @@ bool CollectAssets(IAssetRegistry& Registry, const TArray<FString>& Roots, FJson
 		{
 			continue;
 		}
-		const FString ClassPath = Asset.AssetClassPath.ToString();
+		// The registry may still name a class from an older engine module.
+		// Preserve the asset path and keep unresolved records for diagnostics.
+		FString ClassPath = Asset.AssetClassPath.ToString();
+		FString Resolved = ModContent::AssetClasses::ResolveNativeClass(ClassPath, Contract);
+		if (!Resolved.IsEmpty())
+		{
+			ClassPath = MoveTemp(Resolved);
+		}
 		const auto Item = MakeShared<FJsonObject>();
 		Item->SetStringField(TEXT("class"), ClassPath);
 		Item->SetStringField(TEXT("package"), PackageName);

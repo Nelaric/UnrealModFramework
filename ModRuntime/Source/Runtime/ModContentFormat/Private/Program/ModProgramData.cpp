@@ -5,6 +5,7 @@
 #include "ModProgramData.h"
 
 #include "Algo/BinarySearch.h"
+#include "Properties/ModRigValidation.h"
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ObjectMacros.h"
@@ -287,6 +288,63 @@ bool FunctionSuffix(FReader& Reader, FDeclaration& Out, FStringView Type)
 	return Reader.Peek() == INDEX_NONE;
 }
 
+// The generated rig class serializes a copy of its CDO's VM. The
+// loader executes that copy. Require both the bytes and their symbols
+// to agree with the independently validated native VM export.
+using FRigMachines = TMap<int32, const FPortableExport*>;
+
+bool MatchRigProgram(FReader& Reader, const FPortableExport& Class, const FRigMachines& Machines)
+{
+	if (Reader.NextFixup() < 1)
+	{
+		return false;
+	}
+	const FRelocation& Default = Class.Relocations[Reader.NextFixup() - 1];
+	const FPortableExport* Machine = Machines.FindRef(Default.Index);
+	int32 Tags;
+	if (Default.Kind != ERelocation::Object || Default.Index <= 0 || !Machine || !Reader.Read(Tags) || Tags < 0 ||
+	    Tags > MaxFields)
+	{
+		return false;
+	}
+	// UBlueprintGeneratedClass writes its cooked editor tags before
+	// either Control Rig or RigVM appends the native program.
+	for (int32 I = 0; I < Tags; ++I)
+	{
+		FSymbol Key;
+		int32 Length;
+		if (!Reader.Name(Key) || !Reader.Read(Length) || Length < -65535 || Length > 65535)
+		{
+			return false;
+		}
+		const int32 Width = Length < 0 ? 2 : 1;
+		if (!Reader.Skip(Width * FMath::Abs(Length)) ||
+		    (Length && (Class.Data[Reader.Tell() - 1] || (Width == 2 && Class.Data[Reader.Tell() - 2]))))
+		{
+			return false;
+		}
+	}
+	const int32 Start = Reader.Tell();
+	const int32 First = Reader.NextFixup();
+	if (!Reader.Span(Machine->Data.Num()) || Reader.NextFixup() - First != Machine->Relocations.Num() ||
+	    FMemory::Memcmp(Class.Data.GetData() + Start, Machine->Data.GetData(), Machine->Data.Num()))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < Machine->Relocations.Num(); ++I)
+	{
+		const auto& A = Class.Relocations[First + I];
+		const auto& B = Machine->Relocations[I];
+		if (A.Offset - Start != B.Offset || A.Kind != B.Kind || A.Index != B.Index || A.Number != B.Number)
+		{
+			return false;
+		}
+	}
+	int32 PublicFunctions;
+	return Reader.Read(PublicFunctions) && PublicFunctions >= 0 && PublicFunctions <= MaxFields &&
+	       (PublicFunctions ? PublicFunctions <= (Class.Data.Num() - Reader.Tell()) / 4 : Reader.Peek() == INDEX_NONE);
+}
+
 bool ClassSuffix(FReader& Reader, const FPortablePackage& Package, int32 Owner)
 {
 	int32 Count, Ref;
@@ -371,6 +429,7 @@ bool ReadDeclaration(FReader& Reader, const FPortablePackage& Package, int32 Own
 bool ReadDeclarations(const FPortablePackage& Package, FDeclarations& Out, FString& Error)
 {
 	TOptional<bool> HasFieldSchema;
+	TOptional<FRigMachines> Machines;
 	int32 RemainingCode = 128 * 1024 * 1024;
 	int32 RemainingFields = 262144;
 	for (int32 Index = 1; Index <= Package.Exports.Num(); ++Index)
@@ -406,6 +465,31 @@ bool ReadDeclarations(const FPortablePackage& Package, FDeclarations& Out, FStri
 			Error = FString::Printf(TEXT("Invalid portable type declaration in %s.%s at byte %d."),
 			                        *Package.PackageName, *Export.ObjectName, Reader.Tell());
 			return false;
+		}
+		if (Type == TEXT("ControlRigBlueprintGeneratedClass") || Type == TEXT("RigVMBlueprintGeneratedClass"))
+		{
+			if (!Machines.IsSet())
+			{
+				Machines.Emplace();
+				for (const auto& Item : Package.Exports)
+				{
+					if (RigValidation::Identify(Package, Item) == RigValidation::ERecord::VirtualMachine &&
+					    Item.Outer > 0 && (Package.Exports[Item.Outer - 1].ObjectFlags & RF_ClassDefaultObject))
+					{
+						if (Machines->Contains(Item.Outer))
+						{
+							Error = TEXT("Ambiguous RigVM programs under the same class default object.");
+							return false;
+						}
+						Machines->Add(Item.Outer, &Item);
+					}
+				}
+			}
+			if (!MatchRigProgram(Reader, Export, Machines.GetValue()))
+			{
+				Error = TEXT("Rig class and default object have different programs in ") + Export.ObjectName;
+				return false;
+			}
 		}
 		RemainingCode -= Declaration.VMSize;
 		RemainingFields -= Declaration.Fields.Num();

@@ -11,6 +11,7 @@
 #include "ModStaticMeshFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Program/ModProgramData.h"
+#include "Properties/ModRigValidation.h"
 #include "Serialization/MemoryReader.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
 #include "Texture/ModTextureFormat.h"
@@ -308,6 +309,12 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 	if (Object.ObjectFlags & RF_ClassDefaultObject)
 	{
 		return Resource == INDEX_NONE && Object.ScriptStart == 0;
+	}
+	// Rig records have neither the UObject property terminator nor
+	// its optional GUID. InspectProperties validates their full stream.
+	if (RigValidation::Identify(Package, Object) != RigValidation::ERecord::None)
+	{
+		return Resource == INDEX_NONE && !Object.ScriptStart && !Object.ScriptEnd;
 	}
 	const int32 First = Algo::LowerBoundBy(Object.Relocations, Object.ScriptEnd, &FRelocation::Offset);
 	FReader Reader(Object, Object.ScriptEnd, Object.Data.Num(), First);

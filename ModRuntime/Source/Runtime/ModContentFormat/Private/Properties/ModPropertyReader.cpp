@@ -8,6 +8,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "ModPerPlatformProperty.h"
+#include "ModRigValidation.h"
 #include "UObject/ObjectMacros.h"
 
 namespace ModContent
@@ -149,6 +150,14 @@ public:
 	int32 Tell() const
 	{
 		return Pos;
+	}
+
+	bool Region(int32 Begin, int32 End)
+	{
+		Pos = Begin;
+		Limit = End;
+		Next = Algo::LowerBoundBy(Fixups, Pos, &FRelocation::Offset);
+		return Fields(nullptr, 0) && Pos == Limit;
 	}
 
 	bool Root(TArray<FPropertySpan>& Spans)
@@ -851,6 +860,12 @@ bool InspectProperties(const FPortablePackage& Package, const FPortableExport& O
 {
 	Out.Reset();
 	PropertyValidation::FTagReader Reader(Package, Object);
+	const auto Kind = RigValidation::Identify(Package, Object);
+	if (Kind != RigValidation::ERecord::None)
+	{
+		return RigValidation::Inspect(
+		    Package, Object, Kind, [&](int32 Start, int32 End) { return Reader.Region(Start, End); }, Error);
+	}
 	if (!Reader.Root(Out) || !Reader.NativeTags(Object, Out))
 	{
 		Error = FString::Printf(TEXT("Malformed tagged property, size or fixup at export byte %d."), Reader.Tell());

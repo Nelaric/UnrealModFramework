@@ -4,6 +4,7 @@
  */
 #include "ModContentCompiler.h"
 
+#include "ModAssetClassPath.h"
 #include "ModPortableArchive.h"
 #include "World/ModWorldCompiler.h"
 #include "ModPortableProgram.h"
@@ -87,15 +88,16 @@ bool ReadContract(const FString& SDK, const FJsonObject& Settings, TSharedPtr<FJ
 /// Index lookups are case-sensitive so a path valid on Windows will still resolve on Linux.
 struct FHostImports
 {
+	const FJsonObject& HostContract;
 	const FJsonObject& Scripts;
 	const FJsonObject& Versions;
 	TSet<FString> Packages;
-	TSet<FString> Assets;
+	TSet<FString> GeneratedClasses;
 	TMap<FString, FString> AssetClasses;
 	FString Root;
 
 	FHostImports(const FJsonObject& Contract, const FString& PluginName)
-	    : Scripts(*Contract.GetObjectField(TEXT("scriptObjectCatalog"))),
+	    : HostContract(Contract), Scripts(*Contract.GetObjectField(TEXT("scriptObjectCatalog"))),
 	      Versions(*Contract.GetObjectField(TEXT("registeredCustomVersions"))), Root(TEXT("/") + PluginName + TEXT("/"))
 	{
 		const auto& Catalog = Contract.GetObjectField(TEXT("hostAssetCatalog"));
@@ -104,21 +106,30 @@ struct FHostImports
 			const TSharedPtr<FJsonObject>* Item = nullptr;
 			FString Package, GeneratedClass;
 			if (Pair.Value && Pair.Value->TryGetObject(Item) && *Item &&
-			    (*Item)->TryGetStringField(TEXT("package"), Package))
+			    (*Item)->TryGetStringField(TEXT("package"), Package) && !Package.IsEmpty() &&
+			    !Package.StartsWith(TEXT("/Mod_")) &&
+			    Pair.Key.StartsWith(Package + TEXT("."), ESearchCase::CaseSensitive))
 			{
 				Packages.Add(Package);
-				Assets.Add(Pair.Key);
 				FString ClassPath;
-				if ((*Item)->TryGetStringField(TEXT("class"), ClassPath))
+				(*Item)->TryGetStringField(TEXT("class"), ClassPath);
+				AssetClasses.Add(Pair.Key, MoveTemp(ClassPath));
+				if ((*Item)->TryGetStringField(TEXT("generatedClass"), GeneratedClass) &&
+				    GeneratedClass.StartsWith(Package + TEXT("."), ESearchCase::CaseSensitive) &&
+				    !GeneratedClass.Contains(TEXT(":")))
 				{
-					AssetClasses.Add(Pair.Key, MoveTemp(ClassPath));
-				}
-				if ((*Item)->TryGetStringField(TEXT("generatedClass"), GeneratedClass))
-				{
-					Assets.Add(GeneratedClass);
+					GeneratedClasses.Add(MoveTemp(GeneratedClass));
 				}
 			}
 		}
+	}
+
+	// FString container keys normally fold case. Host paths retain the
+	// exact spelling from the registry, including on Windows.
+	static bool ContainsPath(const TSet<FString>& Paths, const FString& Path)
+	{
+		const FString* Found = Paths.Find(Path);
+		return Found && Found->Equals(Path, ESearchCase::CaseSensitive);
 	}
 
 	bool HasScript(const FString& Path) const
@@ -149,19 +160,36 @@ struct FHostImports
 		}
 		if (!Import.Outer)
 		{
-			return Packages.Contains(Path);
+			return ContainsPath(Packages, Path);
 		}
 		// Only the top-level host asset has an independent registry record.
-		int32 Separator;
-		if (Path.FindChar(TEXT(':'), Separator))
+		int32 Separator = INDEX_NONE;
+		const bool bSubobject = Path.FindChar(TEXT(':'), Separator);
+		const FString& Asset = bSubobject ? Path.Left(Separator) : Path;
+		const auto Index = AssetClasses.FindId(Asset);
+		if (!AssetClasses.IsValidId(Index))
 		{
-			return Assets.Contains(Path.Left(Separator));
+			return ContainsPath(GeneratedClasses, Asset);
 		}
-		if (const FString* Class = AssetClasses.Find(Path))
+		const auto& Record = AssetClasses.Get(Index);
+		if (!Record.Key.Equals(Asset, ESearchCase::CaseSensitive) || Record.Value.IsEmpty())
 		{
-			return Class->Equals(Import.ClassPackage + TEXT(".") + Import.ClassName, ESearchCase::CaseSensitive);
+			return false;
 		}
-		return Assets.Contains(Path);
+		if (bSubobject)
+		{
+			return true;
+		}
+
+		// Older SDKs kept the on-disk class name. Only that side of the
+		// comparison may move. The live class and asset paths stay exact.
+		const FString Actual = Import.ClassPackage + TEXT(".") + Import.ClassName;
+		if (Record.Value.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+		{
+			const FString Expected = ModContent::AssetClasses::ResolveNativeClass(Record.Value, HostContract);
+			return !Expected.IsEmpty() && Expected.Equals(Actual, ESearchCase::CaseSensitive);
+		}
+		return Record.Value.Equals(Actual, ESearchCase::CaseSensitive) && ContainsPath(GeneratedClasses, Actual);
 	}
 
 	bool CheckPackage(const FPortablePackage& Package, FString& Error) const
@@ -178,7 +206,7 @@ struct FHostImports
 		}
 		for (const FString& Soft : Package.SoftReferences)
 		{
-			if (!Soft.StartsWith(Root, ESearchCase::CaseSensitive) && !Packages.Contains(Soft) && !HasScript(Soft))
+			if (!Soft.StartsWith(Root, ESearchCase::CaseSensitive) && !ContainsPath(Packages, Soft) && !HasScript(Soft))
 			{
 				Error = TEXT("Unresolved host soft package ") + Soft;
 				return false;

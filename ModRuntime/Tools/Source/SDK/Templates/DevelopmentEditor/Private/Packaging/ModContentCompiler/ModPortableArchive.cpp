@@ -7,7 +7,9 @@
 
 #include "Animation/ModAnimationCompiler.h"
 #include "ModPortableAdapters.h"
+#include "Niagara/ModNiagaraCompiler.h"
 #include "PerPlatform/ModPerPlatformCompiler.h"
+#include "RigVM/ModRigVMCompiler.h"
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Unique.h"
@@ -35,34 +37,105 @@ namespace
 {
 using namespace ModContent;
 
-// UE harvests CLASS_Optional instances into a separate save realm. They
-// need not return true from IsEditorOnly. A regular object beneath an
-// optional outer also has no valid path in the game package.
-bool InOptionalRealm(const UObject& Object)
+/// Distinguishes deliberate stripping from a broken structural reference.
+enum class EObjectRealm : uint8
 {
-	for (const UObject* Current = &Object; Current; Current = Current->GetOuter())
-	{
-		if (Current->GetClass()->HasAnyClassFlags(CLASS_Optional))
-		{
-			return true;
-		}
-	}
-	return false;
-}
+	Visiting,
+	Game,
+	Stripped,
+	ExcludedParent,
+	Optional,
+	Invalid
+};
 
-// Editor-only objects can still refer to runtime objects, notably a Blueprint to its generated
-// class. Seed all public exports, then follow runtime references rather than walking the editor graph.
-bool IsRuntimeObject(const UObject& Object)
+/// Memoizes only the structural edges used by the game loader.
+/// Serialized properties may form cycles and are harvested separately.
+class FGameRealm
 {
-	if (InOptionalRealm(Object) || (!Object.IsNative() && Object.HasAnyFlags(RF_Transient)) ||
-	    IsEditorOnlyObject(&Object))
+public:
+	EObjectRealm Classify(const UObject* Object)
 	{
-		return false;
+		if (!IsValid(Object) || Object->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		{
+			return EObjectRealm::Invalid;
+		}
+		if (const EObjectRealm* Existing = Realms.Find(Object))
+		{
+			return *Existing == EObjectRealm::Visiting ? EObjectRealm::Invalid : *Existing;
+		}
+
+		// The intrinsic class, package and default objects form cycles.
+		// UE treats CoreUObject as the base of the inclusion graph.
+		if (Object->GetPackage() == UObject::StaticClass()->GetPackage())
+		{
+			return EObjectRealm::Game;
+		}
+		Realms.Add(Object, EObjectRealm::Visiting);
+		const EObjectRealm Result = Inspect(*Object);
+		// Recursive calls can reallocate the map.
+		Realms.FindChecked(Object) = Result;
+		return Result;
 	}
-	return Object.HasAnyFlags(RF_ClassDefaultObject) ||
-	       (!Object.GetClass()->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) &&
-	        (Object.NeedsLoadForClient() || Object.NeedsLoadForServer()));
-}
+
+private:
+	EObjectRealm Inspect(const UObject& Object)
+	{
+		const UClass* Class = Object.GetClass();
+		if (Class->HasAnyClassFlags(CLASS_Optional))
+		{
+			return EObjectRealm::Optional;
+		}
+		if ((!Object.IsNative() && Object.HasAnyFlags(RF_Transient)) || Object.HasAnyFlags(RF_NewerVersionExists) ||
+		    IsEditorOnlyObject(&Object, false))
+		{
+			return EObjectRealm::Stripped;
+		}
+		if (const UPackage* Package = Cast<UPackage>(&Object))
+		{
+			return Package->HasAnyPackageFlags(PKG_EditorOnly | PKG_Developer | PKG_UncookedOnly | PKG_PlayInEditor)
+			           ? EObjectRealm::Stripped
+			           : EObjectRealm::Game;
+		}
+
+		// A default object follows its class even when instances cannot
+		// be constructed directly or override the load predicates.
+		if (!Object.HasAnyFlags(RF_ClassDefaultObject) &&
+		    (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+		     (!Object.NeedsLoadForClient() && !Object.NeedsLoadForServer())))
+		{
+			return EObjectRealm::Stripped;
+		}
+
+		// A Blueprint can own public editor helpers whose own load flags
+		// allow the game. Its generated class has the package as its outer
+		// and remains eligible independently of the authoring object.
+		EObjectRealm Result = Classify(Object.GetOuter());
+		if (Result == EObjectRealm::Game)
+		{
+			Result = Classify(Class);
+		}
+		if (Result == EObjectRealm::Game)
+		{
+			const auto* Struct = Cast<UStruct>(&Object);
+			if (Struct && Struct->GetSuperStruct())
+			{
+				Result = Classify(Struct->GetSuperStruct());
+			}
+		}
+		if (Result == EObjectRealm::Game)
+		{
+			if (const UObject* Template = Object.GetArchetype())
+			{
+				Result = Classify(Template);
+			}
+		}
+		// Such an object can be ignored as an incidental public root.
+		// A non-editor field that actually needs it cannot be linked.
+		return Result == EObjectRealm::Stripped ? EObjectRealm::ExcludedParent : Result;
+	}
+
+	TMap<const UObject*, EObjectRealm> Realms;
+};
 
 /// Keeps an append-only export work queue. Forward and cyclic references share the same symbol.
 class FPackageSymbols
@@ -79,8 +152,14 @@ public:
 	{
 		TArray<UObject*> Roots;
 		GetObjectsWithPackage(&Root, Roots, true, RF_Transient);
-		Roots.RemoveAll([](const UObject* Object)
-		                { return !Object->HasAnyFlags(RF_Public | RF_Standalone) && !Object->IsAsset(); });
+		// Nested default subobjects can independently carry RF_Public.
+		// RF_Standalone only identifies a root at the package boundary.
+		Roots.RemoveAll(
+		    [this](const UObject* Object)
+		    {
+			    return !Object->HasAnyFlags(RF_Public) &&
+			           (Object->GetOuter() != &Root || (!Object->HasAnyFlags(RF_Standalone) && !Object->IsAsset()));
+		    });
 		Roots.Sort([](const UObject& A, const UObject& B)
 		           { return A.GetPathName().Compare(B.GetPathName(), ESearchCase::CaseSensitive) < 0; });
 		for (UObject* Object : Roots)
@@ -99,7 +178,7 @@ public:
 		return Names.Add(Id, Package.Names.Add(Value.GetPlainNameString()));
 	}
 
-	int32 Reference(UObject* Object)
+	int32 Reference(UObject* Object, bool bRuntimeField = false)
 	{
 		if (!Object || Object == &Root)
 		{
@@ -109,9 +188,24 @@ public:
 		{
 			return *Found;
 		}
-		if (!IsValid(Object) || !IsRuntimeObject(*Object))
+		// Exclusions are cached independently of the symbol table. An
+		// optional root skipped earlier must still fail a game field.
+		const EObjectRealm Realm = Filter.Classify(Object);
+		if (Realm != EObjectRealm::Game)
 		{
-			return Objects.Add(Object, 0);
+			if (Realm == EObjectRealm::Invalid)
+			{
+				Error = TEXT("Invalid or cyclic object dependency in ") + Root.GetName();
+			}
+			else if (bRuntimeField && Realm == EObjectRealm::Optional)
+			{
+				Error = TEXT("Runtime reference to optional object ") + Object->GetPathName();
+			}
+			else if (bRuntimeField && Realm == EObjectRealm::ExcludedParent)
+			{
+				Error = TEXT("Runtime reference has a stripped class, outer or template: ") + Object->GetPathName();
+			}
+			return 0;
 		}
 		if (Object->GetPackage() == &Root)
 		{
@@ -171,6 +265,7 @@ public:
 	int64 RemainingBytes = MaxSectionSize;
 
 private:
+	FGameRealm Filter;
 	TMap<FNameEntryId, int32> Names;
 	TMap<UObject*, int32> Objects;
 	TSet<FName> SoftPackages;
@@ -259,17 +354,13 @@ public:
 
 	FArchive& operator<<(UObject*& Value) override
 	{
-		// Reflected editor fields are normally skipped by IsFilterEditorOnly.
-		// Reject a custom serializer that exposes an optional subobject from
-		// a game field. Silently writing null would corrupt that reference.
-		if (IsValid(Value) && InOptionalRealm(*Value) && !IsEditorOnlyPropertyOnTheStack())
+		const int32 Index = Symbols.Reference(Value, !IsEditorOnlyPropertyOnTheStack());
+		if (!Symbols.Error.IsEmpty())
 		{
-			Symbols.Error = TEXT("Runtime reference to optional object ") + Value->GetPathName() + TEXT(" in ") +
-			                Owner.GetPathName();
+			Symbols.Error += TEXT(" while serializing ") + Owner.GetPathName();
 			SetError();
 			return *this;
 		}
-		const int32 Index = Symbols.Reference(Value);
 		if (Index)
 		{
 			Emit(ERelocation::Object, Index, 0);
@@ -690,10 +781,21 @@ bool CompilePackage(UPackage& Package, ModContent::FPortablePackage& Out, FStrin
 	SaveContext.CookingDLC = UE::Cook::ECookingDLC::Yes;
 	SaveContext.ObjectSaveContextPhase = EObjectSaveContextPhase::Write;
 	SaveContext.bProceduralSave = true;
+	// Pre-save may change object flags, dependencies or the set of
+	// subobjects. Build the inclusion cache only after these callbacks.
+	if (!PrepareNiagaraPackage(Package, SaveContext, Error) || !PrepareRigVMDefaults(Package, SaveContext, Error))
+	{
+		return false;
+	}
 	FArchiveSavePackageDataBuffer SaveData(SaveContext, &Package);
 
 	FPackageSymbols Symbols(Package);
 	Symbols.QueueRoots();
+	if (!Symbols.Error.IsEmpty())
+	{
+		Error = MoveTemp(Symbols.Error);
+		return false;
+	}
 	if (Symbols.Queue.IsEmpty())
 	{
 		Error = TEXT("No runtime exports in ") + Package.GetName();
