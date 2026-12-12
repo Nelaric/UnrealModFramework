@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Nelaric Contributors
 import re
 
-from Source.Infrastructure.Python.PackagingV5 import TARGETS
+from Source.Infrastructure.Python.PackagingArchive import TARGETS
 from Source.Infrastructure.Python.TestContext import TestContext, expect_equal
 
 root = TestContext().root.parent

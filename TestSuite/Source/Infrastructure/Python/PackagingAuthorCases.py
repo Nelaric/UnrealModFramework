@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from .Automation import editor_command
-from .PackagingV5 import PUBLISHED_TARGETS, Archive, encode
+from .PackagingArchive import PUBLISHED_TARGETS, Archive, encode
 from .TestContext import TestContext, cancel_test, expect_equal, output_of, read_json, require, run
 
 PROJECT = "AuthorProbe"
@@ -228,7 +228,7 @@ def compile_with_sdk():
         return
     output_of(process, "Package the Mod with the copied author SDK")
     expect_equal((result["status"], Path(result["artifact"])), ("Packaged", archive), "Mod packaging result")
-    published = Archive.read(archive, expected_major=0)
+    published = Archive.read(archive)
     expect_equal(published.kind, 2 if context.platform == "Win64" else 1, "Author SDK target group")
     published.verify_targets()
     published.verify_payloads()

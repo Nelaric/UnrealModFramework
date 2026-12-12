@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Exercise v5 reader failures and target selection against real staged Game targets."""
+"""Exercise v0 reader failures and target selection against real staged Game targets."""
 
 import json
 import re
@@ -11,12 +11,12 @@ from pathlib import Path
 from .BuildEvidence import sha256
 from .PackageCases import candidates
 from .Packaged import execute_game
+from .PackagingArchive import CHUNK, HEADER, PUBLISHED_TARGETS, Archive, digest, encode, profile
 from .PackagingInputs import game_executable, packaged_fixture, stage_dir, staged_release
-from .PackagingV5 import CHUNK, HEADER, PUBLISHED_TARGETS, Archive, digest, encode, profile
 from .TestContext import TestContext, expect_equal, not_run, read_json, require
 
 PROBE = "Nelaric.TestSuite.Packaged.ReliabilityTests.Game.Packages."
-HEADER_ERROR = ("InvalidArchive", "Expected a complete UMFMOD v5 archive")
+HEADER_ERROR = ("InvalidArchive", "Expected a complete UMFMOD v0 archive")
 INDEX_ERROR = ("InvalidArchive", "Invalid target payload index")
 PROFILE_ERROR = ("InvalidArchive", "Missing or invalid cook profile")
 ORDER_ERROR = ("InvalidArchive", "Target payloads are duplicated or out of order")
@@ -67,14 +67,6 @@ ERRORS = {
 }
 
 
-def target_index(context, archive):
-    return next(
-        index
-        for index, target in enumerate(PUBLISHED_TARGETS[archive.kind])
-        if (target.platform, target.architecture) == (context.platform, context.architecture)
-    )
-
-
 def prepare_archive_game(context):
     executable = game_executable(context, "Pak")
     source = packaged_fixture(context, "ModA")
@@ -87,7 +79,7 @@ def prepare_archive_game(context):
     expect_equal(
         archive.verify_targets()[f"{context.platform}-{context.architecture}"],
         release,
-        "The positive control matches the unmodified published Game",
+        "The positive control matches the staged Game release",
     )
     archive.write(destination / "Control.mod")
     expect_equal((destination / executable.relative_to(original)).is_file(), True, "Private test executable")
@@ -245,7 +237,7 @@ def expect_archive_case(script, *, case=None, missing=()):
     exe = stage / (stage / "Executable.txt").read_text(encoding="utf-8")
     control = stage / "Control.mod"
     archive = Archive.read(control)
-    selected = target_index(context, archive)
+    selected = archive.target_index(context.platform, context.architecture)
     targets = PUBLISHED_TARGETS[archive.kind]
     target = targets[selected]
     variant = work / "Variant.mod"
@@ -310,7 +302,7 @@ def expect_selected_payload(script, mod, backend="Pak", *, pending=False):
     executable = game_executable(context, backend)
     package = packaged_fixture(context, mod, backend)
     archive = Archive.read(package)
-    selected = target_index(context, archive)
+    selected = archive.target_index(context.platform, context.architecture)
     target = PUBLISHED_TARGETS[archive.kind][selected]
     actual_release = read_json(staged_release(stage_dir(context, backend)))
     expect_equal(archive.verify_targets()[target.name], actual_release, "Exact installed target release")
