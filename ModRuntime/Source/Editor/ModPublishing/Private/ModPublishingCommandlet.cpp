@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPublishingCommandlet.cpp
- * @brief Headless front end for the same Editor APIs used by native code and Blueprints.
+ * @brief Headless front end for the same Editor APIs used by native code
+ * and Blueprints.
  */
 #include "ModPublishingCommandlet.h"
 
@@ -25,8 +26,7 @@ int32 InputError(const FString& Error)
 	return 2;
 }
 
-template <typename T>
-int32 OutputReport(const T& Report, const FString& Output)
+template <typename T> int32 OutputReport(const T& Report, const FString& Output)
 {
 	FString Json;
 	if (!FJsonObjectConverter::UStructToJsonObjectString(Report, Json, 0, CPF_Deprecated))
@@ -91,10 +91,11 @@ int32 RunPublication(const FString& Request, EModPublishMode Mode, const FString
 
 int32 RunSdk(const FString& Request, const FString& Action, const FString& Output)
 {
-	static const TMap<FString, EModSdkAction> Actions = {
-	    {TEXT("PublishSDK"), EModSdkAction::Publish}, {TEXT("DownloadSDK"), EModSdkAction::Download},
-	    {TEXT("CheckSDK"), EModSdkAction::Check},     {TEXT("UpdateSDK"), EModSdkAction::Update},
-	    {TEXT("LockSDK"), EModSdkAction::Lock}};
+	static const TMap<FString, EModSdkAction> Actions = {{TEXT("PublishSDK"), EModSdkAction::Publish},
+	                                                     {TEXT("DownloadSDK"), EModSdkAction::Download},
+	                                                     {TEXT("CheckSDK"), EModSdkAction::Check},
+	                                                     {TEXT("UpdateSDK"), EModSdkAction::Update},
+	                                                     {TEXT("LockSDK"), EModSdkAction::Lock}};
 	const EModSdkAction* Operation = Actions.Find(Action);
 	if (!Operation)
 	{

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveReader.cpp
- * @brief Reads the UMFMOD header, manifest and ordered payload index without mounting or extracting files.
+ * @brief Reads the UMFMOD header, manifest and ordered payload index
+ * without mounting or extracting files.
  */
 #include "ModArchiveReader.h"
 
@@ -134,7 +135,9 @@ constexpr int32 MaxLifecycleClasses = 64;
 constexpr TCHAR NativePrefix[] = TEXT("Native/");
 constexpr uint8 Magic[] = {'U', 'M', 'F', 'M', 'O', 'D', 0, 0};
 
-/// Version 5 allowed desktop publisher subsets. Version 6 reserves the field as zero.
+/** @brief Version 5 allowed desktop publisher subsets. Version 6 reserves
+ * the field as zero.
+ */
 enum class EPackageKind : uint64
 {
 	All = 0,
@@ -142,7 +145,9 @@ enum class EPackageKind : uint64
 	WindowsLinux = 2,
 };
 
-/// Byte ranges validated against the physical file size before any variable-sized reads.
+/** @brief Byte ranges validated against the physical file size before any
+ * variable-sized reads.
+ */
 struct FArchiveLayout
 {
 	uint64 ManifestSize = 0;
@@ -165,11 +170,12 @@ bool ReadLayout(TConstArrayView<uint8> Header, uint64 FileSize, FArchiveLayout& 
 	const uint8 Version = Header[8];
 	const uint64 VersionAndHeaderSize = (HeaderSize << 32) | Version;
 	const auto Kind = static_cast<EPackageKind>(ReadUInt64(Header.GetData() + 56));
-	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 || (Version != 0 && Version != LegacyVersion && Version != GuidVersion) ||
+	if (FMemory::Memcmp(Header.GetData(), Magic, sizeof(Magic)) != 0 ||
+	    (Version != 0 && Version != LegacyVersion && Version != GuidVersion) ||
 	    ReadUInt64(Header.GetData() + 8) != VersionAndHeaderSize || ReadUInt64(Header.GetData() + 16) != HeaderSize ||
 	    ReadUInt64(Header.GetData() + 48) != FileSize ||
-	    (Kind != EPackageKind::All && (Version == GuidVersion ||
-	                                   (Kind != EPackageKind::MacOS && Kind != EPackageKind::WindowsLinux))))
+	    (Kind != EPackageKind::All &&
+	     (Version == GuidVersion || (Kind != EPackageKind::MacOS && Kind != EPackageKind::WindowsLinux))))
 	{
 		return false;
 	}
@@ -215,7 +221,8 @@ bool ReadLifecycleClasses(const FJsonObject& Manifest, FLoadResult& Result)
 		    !Path.StartsWith(Package.PackageRoot, ESearchCase::CaseSensitive) ||
 		    !Path.Split(TEXT("."), &PackageName, &ClassName) ||
 		    !FPackageName::IsValidTextForLongPackageName(PackageName) ||
-		    (Package.Guid.IsValid() && !IsSafeRelativePath(FStringView(PackageName).RightChop(Package.PackageRoot.Len()))) ||
+		    (Package.Guid.IsValid() &&
+		     !IsSafeRelativePath(FStringView(PackageName).RightChop(Package.PackageRoot.Len()))) ||
 		    !ClassName.Equals(FPackageName::GetShortName(PackageName) + TEXT("_C"), ESearchCase::CaseSensitive) ||
 		    Seen.Contains(Path))
 		{
@@ -298,9 +305,10 @@ bool ReadManifest(const FJsonObject& Manifest, uint8 Version, FLoadResult& Resul
 			return false;
 		}
 	}
-	return !Package.bDeclaresNative || (Package.Extensions.bDeclared &&
-	       (bV6 || Package.Extensions.SchemaVersion == (Version == 0 ? 0 : 2))) ||
-	       Fail(Result, ELoadError::InvalidArchive, TEXT("Native Mod code requires the matching extension declaration."));
+	return !Package.bDeclaresNative ||
+	       (Package.Extensions.bDeclared && (bV6 || Package.Extensions.SchemaVersion == (Version == 0 ? 0 : 2))) ||
+	       Fail(Result, ELoadError::InvalidArchive,
+	            TEXT("Native Mod code requires the matching extension declaration."));
 }
 
 bool ReadEntry(const FJsonObject& Object, bool bV6, uint64 Limit, uint64& Offset, FEntry& Entry)
@@ -321,7 +329,9 @@ bool ReadEntry(const FJsonObject& Object, bool bV6, uint64 Limit, uint64& Offset
 	return true;
 }
 
-/// Per-target structural checks. Paths are relative until every target in the archive is validated.
+/** @brief Per-target structural checks. Paths are relative until every
+ * target in the archive is validated.
+ */
 struct FContainerIndex
 {
 	FString StagePrefix;
@@ -399,7 +409,8 @@ struct FContainerIndex
 			{
 				if (!Paths.Contains(FPaths::ChangeExtension(Toc, TEXT("ucas"))))
 				{
-					return Fail(Result, ELoadError::InvalidArchive, TEXT("An IoStore table is missing its data payload."));
+					return Fail(Result, ELoadError::InvalidArchive,
+					            TEXT("An IoStore table is missing its data payload."));
 				}
 				Container.TocPath = Toc;
 				++PairedCount;

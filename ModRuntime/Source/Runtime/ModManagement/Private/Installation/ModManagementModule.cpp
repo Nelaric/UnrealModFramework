@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModManagementModule.cpp
- * @brief Owns the process inventory, game-thread commit queue and startup package source across GameInstances.
+ * @brief Owns the process inventory, game-thread commit queue and startup
+ * package source across GameInstances.
  */
 #include "InstallationDiscovery.h"
 
@@ -26,7 +27,8 @@ namespace Mod::Management::Private
 namespace
 {
 /** @brief Owns a request at a stable address until its worker returns.
- * @details Only the game thread invokes or destroys the callbacks, including Blueprint references.
+ * @details Only the game thread invokes or destroys the callbacks,
+ * including Blueprint references.
  */
 struct FInstallJob
 {
@@ -34,7 +36,9 @@ struct FInstallJob
 	{
 	}
 
-	/// Delivers at most one update per tick, including the last sample before a possible commit.
+	/** @brief Delivers at most one update per tick, including the last sample
+	 * before a possible commit.
+	 */
 	void ReportProgress()
 	{
 		const FImportProgress& Progress = *Request.Progress;
@@ -58,7 +62,9 @@ struct FInstallJob
 	int64 LastTotal = -1;
 };
 
-/// A weak lease identifies the exact mount even after the loader withdraws it from new users.
+/** @brief A weak lease identifies the exact mount even after the loader
+ * withdraws it from new users.
+ */
 struct FTrackedMount
 {
 	FString Path;
@@ -89,8 +95,10 @@ bool SourceAllowed(const FInstallRequest& Request, FString& Error)
 }
 } // namespace
 
-/** @brief Serializes all publication, removal and event delivery on the game thread.
- * @details Workers can run concurrently but never mutate the live inventory or use the loader's mount APIs.
+/** @brief Serializes all publication, removal and event delivery on the game
+ * thread.
+ * @details Workers can run concurrently but never mutate the live inventory
+ * or use the loader's mount APIs.
  */
 class FModManagementModule final : public IModuleInterface
 {
@@ -152,8 +160,8 @@ public:
 
 		TUniquePtr<FInstallJob> Job = MakeUnique<FInstallJob>(MoveTemp(Request));
 		// Jobs remain heap-owned until their futures are consumed, even if callbacks append more jobs.
-		Job->Worker = Async(EAsyncExecution::ThreadPool,
-		                    [this, Input = &Job->Request] { return Storage.Prepare(*Input); });
+		Job->Worker =
+		    Async(EAsyncExecution::ThreadPool, [this, Input = &Job->Request] { return Storage.Prepare(*Input); });
 		Jobs.Add(MoveTemp(Job));
 	}
 
@@ -166,9 +174,9 @@ public:
 			return false;
 		}
 		const TArray<FModInstallation> Installed = Snapshot();
-		const FModInstallation* Package = Installed.FindByPredicate(
-		    [&Guid, &Version](const FModInstallation& Item)
-		    { return Item.bManaged && Item.Guid == Guid && Item.Version == Version; });
+		const FModInstallation* Package =
+		    Installed.FindByPredicate([&Guid, &Version](const FModInstallation& Item)
+		                              { return Item.bManaged && Item.Guid == Guid && Item.Version == Version; });
 		if (!Package)
 		{
 			Error = TEXT("This managed version was not found. Remove manually placed files from Mods yourself.");
@@ -303,8 +311,10 @@ private:
 		}
 	}
 
-	/** @brief Requests unload only for the mount that actually used the removed file.
-	 * @details The loader defers leased packages. A required consumer may itself be leaving this batch.
+	/** @brief Requests unload only for the mount that actually used the removed
+	 * file.
+	 * @details The loader defers leased packages. A required consumer may
+	 * itself be leaving this batch.
 	 */
 	void UnloadRemoved()
 	{
@@ -345,7 +355,8 @@ private:
 			}
 			else
 			{
-				UE_LOG(LogModManagementInstallation, Verbose, TEXT("Cannot unload removed mod %s yet. %s"), *Id, *Error);
+				UE_LOG(LogModManagementInstallation, Verbose, TEXT("Cannot unload removed mod %s yet. %s"), *Id,
+				       *Error);
 			}
 		}
 	}

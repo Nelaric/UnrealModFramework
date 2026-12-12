@@ -65,29 +65,32 @@ void FOperation::Dispatch()
 
 void FOperation::CheckConnection()
 {
-	SendApi(Api(TEXT("GET"), TEXT("/games/") + GameId), [this](const FJsonObject& Game)
-	{
-		if (LexToString(Number(Game, TEXT("id"))) != GameId)
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("The mod.io game response does not match GameId."));
-			return;
-		}
-		if (AccessToken.IsEmpty())
-		{
-			Succeed();
-			return;
-		}
-		SendApi(Api(TEXT("GET"), TEXT("/me")), [this](const FJsonObject& Account)
-		{
-			// The common contract has no user record. Do not turn account IDs into mod listings.
-			if (Number(Account, TEXT("id")) <= 0)
-			{
-				Fail(TEXT("LoginRequired"), TEXT("No mod.io account was returned."), Website + TEXT("/me/access"));
-				return;
-			}
-			Succeed();
-		});
-	});
+	SendApi(Api(TEXT("GET"), TEXT("/games/") + GameId),
+	        [this](const FJsonObject& Game)
+	        {
+		        if (LexToString(Number(Game, TEXT("id"))) != GameId)
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("The mod.io game response does not match GameId."));
+			        return;
+		        }
+		        if (AccessToken.IsEmpty())
+		        {
+			        Succeed();
+			        return;
+		        }
+		        SendApi(Api(TEXT("GET"), TEXT("/me")),
+		                [this](const FJsonObject& Account)
+		                {
+			                // The common contract has no user record. Do not turn account IDs into mod listings.
+			                if (Number(Account, TEXT("id")) <= 0)
+			                {
+				                Fail(TEXT("LoginRequired"), TEXT("No mod.io account was returned."),
+				                     Website + TEXT("/me/access"));
+				                return;
+			                }
+			                Succeed();
+		                });
+	        });
 }
 
 void FOperation::Browse()
@@ -100,28 +103,29 @@ void FOperation::Browse()
 	AddFilter(Path, TEXT("tags"), FString::Join(Request.Tags, TEXT(",")));
 	const TArray<FString> Pairs = MetadataPairs(Request.Listing.Guid, Request.GameVersion, Request.Categories);
 	AddFilter(Path, TEXT("metadata_kvp"), FString::Join(Pairs, TEXT(",")));
-	SendApi(Api(TEXT("GET"), Path), [this](const FJsonObject& Page)
-	{
-		FModProviderResult Result;
-		TArray<FObject> Rows;
-		if (!ReadPage(Page, Rows, Result.Total))
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io catalog page."));
-			return;
-		}
-		for (const FObject& Row : Rows)
-		{
-			FModListing Listing;
-			if (!ReadMod(*Row, GameId, Provider, Platform, Listing) || !MatchesTarget(Request.Listing, Listing))
-			{
-				Fail(TEXT("InvalidResponse"), TEXT("Unexpected mod.io game, item or GUID in the catalog."));
-				return;
-			}
-			Result.Items.Add(MoveTemp(Listing));
-		}
-		Result.bSuccess = true;
-		Finish(MoveTemp(Result));
-	});
+	SendApi(Api(TEXT("GET"), Path),
+	        [this](const FJsonObject& Page)
+	        {
+		        FModProviderResult Result;
+		        TArray<FObject> Rows;
+		        if (!ReadPage(Page, Rows, Result.Total))
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io catalog page."));
+			        return;
+		        }
+		        for (const FObject& Row : Rows)
+		        {
+			        FModListing Listing;
+			        if (!ReadMod(*Row, GameId, Provider, Platform, Listing) || !MatchesTarget(Request.Listing, Listing))
+			        {
+				        Fail(TEXT("InvalidResponse"), TEXT("Unexpected mod.io game, item or GUID in the catalog."));
+				        return;
+			        }
+			        Result.Items.Add(MoveTemp(Listing));
+		        }
+		        Result.bSuccess = true;
+		        Finish(MoveTemp(Result));
+	        });
 }
 
 void FOperation::Resolve()
@@ -140,32 +144,34 @@ void FOperation::Resolve()
 	FString Path = ModsPath + TEXT("?_limit=2");
 	const TArray<FString> Pairs = MetadataPairs(Request.Listing.Guid, FString(), {});
 	AddFilter(Path, TEXT("metadata_kvp"), Pairs[0]);
-	SendApi(Api(TEXT("GET"), Path), [this](const FJsonObject& Reply)
-	{
-		int32 Total = 0;
-		TArray<FObject> Rows;
-		if (!ReadPage(Reply, Rows, Total) || (Rows.IsEmpty() && Total != 0))
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io GUID lookup result."));
-			return;
-		}
-		if (Total == 0)
-		{
-			if (Request.Operation == EModProviderOperation::Publish)
-			{
-				PrepareProfile();
-				return;
-			}
-			Fail(TEXT("NotFound"), TEXT("No mod.io item declares this GUID."));
-			return;
-		}
-		if (Total != 1)
-		{
-			Fail(TEXT("AmbiguousIdentity"), TEXT("Multiple mod.io items declare this GUID. Specify an item ID."));
-			return;
-		}
-		Select(*Rows[0]);
-	});
+	SendApi(Api(TEXT("GET"), Path),
+	        [this](const FJsonObject& Reply)
+	        {
+		        int32 Total = 0;
+		        TArray<FObject> Rows;
+		        if (!ReadPage(Reply, Rows, Total) || (Rows.IsEmpty() && Total != 0))
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io GUID lookup result."));
+			        return;
+		        }
+		        if (Total == 0)
+		        {
+			        if (Request.Operation == EModProviderOperation::Publish)
+			        {
+				        PrepareProfile();
+				        return;
+			        }
+			        Fail(TEXT("NotFound"), TEXT("No mod.io item declares this GUID."));
+			        return;
+		        }
+		        if (Total != 1)
+		        {
+			        Fail(TEXT("AmbiguousIdentity"),
+			             TEXT("Multiple mod.io items declare this GUID. Specify an item ID."));
+			        return;
+		        }
+		        Select(*Rows[0]);
+	        });
 }
 
 void FOperation::Select(const FJsonObject& Profile)
@@ -212,16 +218,17 @@ void FOperation::Select(const FJsonObject& Profile)
 		PrepareProfile();
 		break;
 	case EModProviderOperation::Statistics:
-		SendApi(Api(TEXT("GET"), ModsPath / Item.ItemId / TEXT("stats")), [this](const FJsonObject& Stats)
-		{
-			if (LexToString(Number(Stats, TEXT("mod_id"))) != Item.ItemId)
-			{
-				Fail(TEXT("InvalidResponse"), TEXT("Unexpected mod.io statistics record."));
-				return;
-			}
-			ReadStatistics(Stats, Item);
-			Succeed();
-		});
+		SendApi(Api(TEXT("GET"), ModsPath / Item.ItemId / TEXT("stats")),
+		        [this](const FJsonObject& Stats)
+		        {
+			        if (LexToString(Number(Stats, TEXT("mod_id"))) != Item.ItemId)
+			        {
+				        Fail(TEXT("InvalidResponse"), TEXT("Unexpected mod.io statistics record."));
+				        return;
+			        }
+			        ReadStatistics(Stats, Item);
+			        Succeed();
+		        });
 		break;
 	default:
 		Fail(TEXT("UnsupportedOperation"), TEXT("Unsupported mod.io operation."));
@@ -238,20 +245,21 @@ void FOperation::ChangeSubscription()
 	{
 		Http->SetContentAsString(TEXT("include_dependencies=false"));
 	}
-	SendApi(Http, [this, bSubscribe](const FJsonObject& Response)
-	{
-		if (bSubscribe)
-		{
-			FModListing Updated;
-			if (!ReadMod(Response, GameId, Provider, Platform, Updated) || !MatchesTarget(Item, Updated))
-			{
-				Fail(TEXT("InvalidResponse"), TEXT("Unexpected mod.io subscription record."));
-				return;
-			}
-			Item = MoveTemp(Updated);
-		}
-		Succeed();
-	});
+	SendApi(Http,
+	        [this, bSubscribe](const FJsonObject& Response)
+	        {
+		        if (bSubscribe)
+		        {
+			        FModListing Updated;
+			        if (!ReadMod(Response, GameId, Provider, Platform, Updated) || !MatchesTarget(Item, Updated))
+			        {
+				        Fail(TEXT("InvalidResponse"), TEXT("Unexpected mod.io subscription record."));
+				        return;
+			        }
+			        Item = MoveTemp(Updated);
+		        }
+		        Succeed();
+	        });
 }
 
 void FOperation::Versions()
@@ -269,49 +277,51 @@ void FOperation::Versions()
 		AddPage(Path, Request);
 	}
 
-	SendApi(Api(TEXT("GET"), Path), [this, bExactVersion](const FJsonObject& Page)
-	{
-		FModProviderResult Result;
-		TArray<FObject> Rows;
-		if (!ReadPage(Page, Rows, Result.Total))
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io release history."));
-			return;
-		}
-		for (const FObject& File : Rows)
-		{
-			FModListing Release = Item;
-			if (!ReadRelease(*File, Platform, Release))
-			{
-				Fail(TEXT("InvalidResponse"), TEXT("The release does not belong to this mod or target platform."));
-				return;
-			}
-			if (!bExactVersion)
-			{
-				Result.Items.Add(MoveTemp(Release));
-			}
-			else if (Release.Version.Equals(Request.Listing.Version, ESearchCase::CaseSensitive))
-			{
-				Item = MoveTemp(Release);
-				if (Request.Operation == EModProviderOperation::Download)
-				{
-					Download();
-				}
-				else
-				{
-					Succeed();
-				}
-				return;
-			}
-		}
-		if (bExactVersion)
-		{
-			Fail(TEXT("VersionNotFound"), TEXT("This mod.io version is unavailable for the requested platform."));
-			return;
-		}
-		Result.bSuccess = true;
-		Finish(MoveTemp(Result));
-	});
+	SendApi(
+	    Api(TEXT("GET"), Path),
+	    [this, bExactVersion](const FJsonObject& Page)
+	    {
+		    FModProviderResult Result;
+		    TArray<FObject> Rows;
+		    if (!ReadPage(Page, Rows, Result.Total))
+		    {
+			    Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io release history."));
+			    return;
+		    }
+		    for (const FObject& File : Rows)
+		    {
+			    FModListing Release = Item;
+			    if (!ReadRelease(*File, Platform, Release))
+			    {
+				    Fail(TEXT("InvalidResponse"), TEXT("The release does not belong to this mod or target platform."));
+				    return;
+			    }
+			    if (!bExactVersion)
+			    {
+				    Result.Items.Add(MoveTemp(Release));
+			    }
+			    else if (Release.Version.Equals(Request.Listing.Version, ESearchCase::CaseSensitive))
+			    {
+				    Item = MoveTemp(Release);
+				    if (Request.Operation == EModProviderOperation::Download)
+				    {
+					    Download();
+				    }
+				    else
+				    {
+					    Succeed();
+				    }
+				    return;
+			    }
+		    }
+		    if (bExactVersion)
+		    {
+			    Fail(TEXT("VersionNotFound"), TEXT("This mod.io version is unavailable for the requested platform."));
+			    return;
+		    }
+		    Result.bSuccess = true;
+		    Finish(MoveTemp(Result));
+	    });
 }
 
 void FOperation::Download()
@@ -338,14 +348,16 @@ void FOperation::Download()
 		return;
 	}
 	Track(Http, 0, Item.Size);
-	Send(Http, [this](const IHttpResponse& Reply)
-	{
-		if (Reply.GetResponseCode() != 200 || !Sink->Commit())
-		{
-			Fail(TEXT("InvalidPackage"), TEXT("Expected a complete single-package ZIP at the staging destination."));
-			return;
-		}
-		Succeed();
-	});
+	Send(Http,
+	     [this](const IHttpResponse& Reply)
+	     {
+		     if (Reply.GetResponseCode() != 200 || !Sink->Commit())
+		     {
+			     Fail(TEXT("InvalidPackage"),
+			          TEXT("Expected a complete single-package ZIP at the staging destination."));
+			     return;
+		     }
+		     Succeed();
+	     });
 }
 } // namespace Mod::Distribution::Modio

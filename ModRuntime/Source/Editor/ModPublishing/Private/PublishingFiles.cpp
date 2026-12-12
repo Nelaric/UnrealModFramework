@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file PublishingFiles.cpp
- * @brief Uses physical project files so a commandlet can work on another author project without opening it.
+ * @brief Uses physical project files so a commandlet can work on another
+ * author project without opening it.
  */
 #include "PublishingFiles.h"
 
@@ -19,8 +20,7 @@ FString EditorPath(const FString& Path)
 
 bool ResolveProject(const FString& Input, FString& ProjectFile, FString& Error)
 {
-	ProjectFile = Input.IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath())
-	                              : EditorPath(Input);
+	ProjectFile = Input.IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()) : EditorPath(Input);
 	if (!FPaths::GetExtension(ProjectFile).Equals(TEXT("uproject"), ESearchCase::IgnoreCase) ||
 	    !FPaths::FileExists(ProjectFile))
 	{

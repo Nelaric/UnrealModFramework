@@ -90,15 +90,15 @@ public:
 		FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("ModDistribution"));
 		Pending = MakeShared<FPendingRequests>();
 		const TWeakPtr<FPendingRequests> Weak = Pending;
-		if (!RegisterProviderFactory(TEXT("Steam"),
-		                             [Weak](FName Instance) -> TSharedPtr<IProvider>
+		if (!RegisterProviderFactory(TEXT("Steam"), [Weak](FName Instance) -> TSharedPtr<IProvider>
 		                             { return MakeShared<FSteamProvider>(Instance, Weak); }))
 		{
 			Pending.Reset();
 			return;
 		}
 
-		Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSteamDistributionModule::Tick));
+		Ticker =
+		    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSteamDistributionModule::Tick));
 		FCoreDelegates::OnPreExit.AddRaw(this, &FSteamDistributionModule::Stop);
 	}
 

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackagePlan.cpp
- * @brief Selects unique package revisions and resolves the service and package dependency graph.
+ * @brief Selects unique package revisions and resolves the service and
+ * package dependency graph.
  */
 #include "ModLoader.h"
 
@@ -50,9 +51,10 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		{
 			if (!Candidates[Node.Candidate]->IsSameRevision(Package))
 			{
-				OutError = Package.ModId + (Package.Guid.IsValid()
-				                               ? TEXT(": multiple eligible revisions. Select an exact version.")
-				                               : TEXT(": multiple eligible archives. Select an exact archive digest."));
+				OutError =
+				    Package.ModId + (Package.Guid.IsValid()
+				                         ? TEXT(": multiple eligible revisions. Select an exact version.")
+				                         : TEXT(": multiple eligible archives. Select an exact archive digest."));
 				return false;
 			}
 			continue;
@@ -84,12 +86,13 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		return Preferred ? *Preferred : Candidates[Nodes.FindChecked(Id).Candidate]->LoadRank;
 	};
 	// The topological pass still requires zero incoming edges before selecting a package.
-	Ids.Sort([&Rank](const FString& A, const FString& B)
-	{
-		const int32 Left = Rank(A);
-		const int32 Right = Rank(B);
-		return Left != Right ? Left < Right : A < B;
-	});
+	Ids.Sort(
+	    [&Rank](const FString& A, const FString& B)
+	    {
+		    const int32 Left = Rank(A);
+		    const int32 Right = Rank(B);
+		    return Left != Right ? Left < Right : A < B;
+	    });
 	TMap<FName, FString> Providers;
 	for (const FString& ModId : Ids)
 	{

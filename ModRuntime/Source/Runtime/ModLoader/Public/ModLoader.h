@@ -17,7 +17,9 @@
 #include "Modules/ModuleInterface.h"
 #include "UObject/NameTypes.h"
 
-/// Runtime package selection, mounting and lifecycle notifications on the Game Thread.
+/** @brief Runtime package selection, mounting and lifecycle notifications on
+ * the Game Thread.
+ */
 namespace Mod::Loader
 {
 struct FNativeCode;
@@ -83,9 +85,13 @@ struct FPackageSelection
 	TOptional<TSet<FString>> Enabled;
 	/// Packages whose absence blocks preparation.
 	TSet<FString> Required;
-	/// Exact versions keyed by 32 lowercase GUID digits. Legacy IDs retain SHA-256 pins.
+	/** @brief Exact versions keyed by 32 lowercase GUID digits. Legacy IDs
+	 * retain SHA-256 pins.
+	 */
 	TMap<FString, FString> Archives;
-	/// Lower ranks come first among dependency-ready candidates. Unranked ties use the stable ID.
+	/** @brief Lower ranks come first among dependency-ready candidates. Unranked
+	 * ties use the stable ID.
+	 */
 	TMap<FString, int32> PreferredOrder;
 };
 
@@ -134,7 +140,9 @@ struct FMountedPackage
 	FPackageExtensions Extensions;
 	/// Capabilities granted by the policy that admitted this archive.
 	TSet<FName> GrantedCapabilities;
-	/// Stable GUID and version for v6, or the host release or archive digest for v5.
+	/** @brief Stable GUID and version for v6, or the host release or archive
+	 * digest for v5.
+	 */
 	FGameplayRelease GameplayRelease;
 	/// Whether the admission policy requires this package to be present.
 	bool bRequiredByHost = false;
@@ -181,7 +189,8 @@ struct FMountedPackage
 
 	/** @brief Compares two prepared packages for duplicate admission.
 	 * @param Other Candidate or mounted package to compare.
-	 * @return True for the same GUID and version or the same legacy ID and digest.
+	 * @return True for the same GUID and version or the same legacy ID and
+	 * digest.
 	 */
 	bool IsSameRevision(const FMountedPackage& Other) const
 	{
@@ -241,7 +250,9 @@ struct FLoadResult
 class MODLOADER_API IModLoaderModule : public IModuleInterface
 {
 public:
-	/// Supplies explicit startup paths and may amend the host policy before admission.
+	/** @brief Supplies explicit startup paths and may amend the host policy
+	 * before admission.
+	 */
 	DECLARE_DELEGATE_TwoParams(FStartupPackageSource, TArray<FString>&, FLoadPolicy&);
 
 	/// Receives the origin, input path, and results of a finished load.
@@ -263,21 +274,30 @@ public:
 	 */
 	virtual FLoadResult LoadPackage(const FString& Path, const FLoadPolicy& Policy) = 0;
 
-	/** @brief Resolves explicit archive paths together and mounts them in dependency order.
-	 * @param Paths Physical .mod paths. An empty list still checks required selections.
+	/** @brief Resolves explicit archive paths together and mounts them in
+	 * dependency order.
+	 * @param Paths Physical .mod paths. An empty list still checks required
+	 * selections.
 	 * @param Policy Host policy shared by all inputs and the resulting plan.
-	 * @validation Applies the same session, policy, preparation and mount checks as a directory load.
-	 * @return Results in input order, a set-level failure, or an additional plan diagnostic.
+	 * @validation Applies the same session, policy, preparation and mount
+	 * checks as a directory load.
+	 * @return Results in input order, a set-level failure, or an additional
+	 * plan diagnostic.
 	 * @sideeffects Publishes one manual completion with an empty source path.
 	 */
 	virtual TArray<FLoadResult> LoadPackageSet(const TArray<FString>& Paths, const FLoadPolicy& Policy) = 0;
 
-	/** @brief Withdraws a mounted package from new users and requests safe release.
+	/** @brief Withdraws a mounted package from new users and requests safe
+	 * release.
 	 * @param ModId GUID in digits or hyphenated form, or a legacy Mod ID.
-	 * @param Error Receives the reason for rejection or synchronous release failure.
-	 * @return True if released or queued behind live leases. Deferred release failures are logged.
-	 * @validation Rejects unsafe session transitions and missing packages on the Game Thread.
-	 * @sideeffects Notifies listeners before engine release. A failed release retains its mount.
+	 * @param Error Receives the reason for rejection or synchronous release
+	 * failure.
+	 * @return True if released or queued behind live leases. Deferred release
+	 * failures are logged.
+	 * @validation Rejects unsafe session transitions and missing packages on
+	 * the Game Thread.
+	 * @sideeffects Notifies listeners before engine release. A failed release
+	 * retains its mount.
 	 */
 	virtual bool RequestUnload(const FString& ModId, FString& Error) = 0;
 
@@ -297,9 +317,12 @@ public:
 	virtual TArray<FMountedPackage> GetMountedPackages() const = 0;
 
 	/** @brief Gets the startup source invoked once per game or PIE startup.
-	 * @pre Bind on the Game Thread before startup and unbind before the provider shuts down.
-	 * @return The module-owned delegate. Its paths and policy are borrowed for the call.
-	 * @sideeffects A bound source replaces local scanning and watching even for an empty set.
+	 * @pre Bind on the Game Thread before startup and unbind before the
+	 * provider shuts down.
+	 * @return The module-owned delegate. Its paths and policy are borrowed for
+	 * the call.
+	 * @sideeffects A bound source replaces local scanning and watching even for
+	 * an empty set.
 	 */
 	FStartupPackageSource& StartupPackageSource()
 	{

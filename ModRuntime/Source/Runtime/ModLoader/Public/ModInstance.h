@@ -99,13 +99,15 @@ public:
 
 	/** @brief Returns this instance's canonical package key.
 	 * @pre Call on the Game Thread.
-	 * @return Lowercase GUID digits, a legacy ID, or an empty string outside the active lifetime.
+	 * @return Lowercase GUID digits, a legacy ID, or an empty string outside
+	 * the active lifetime.
 	 */
 	MODLOADER_API FString GetModId() const;
 
 	/** @brief Gets the GUID of the package bound to this instance.
 	 * @pre Call on the Game Thread.
-	 * @return The archive GUID, or an invalid GUID for legacy and unbound instances.
+	 * @return The archive GUID, or an invalid GUID for legacy and unbound
+	 * instances.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Mod|Lifecycle")
 	MODLOADER_API FGuid GetModGuid() const;

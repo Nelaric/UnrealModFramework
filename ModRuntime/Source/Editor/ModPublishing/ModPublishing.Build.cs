@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Editor publishing and standalone author-project SDK distribution.
 using UnrealBuildTool;
 

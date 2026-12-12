@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModMultiplayerSubsystem.cpp
- * @brief Serial game-thread acquisition, profile activation and unattended server startup.
+ * @brief Serial game-thread acquisition, profile activation and unattended
+ * server startup.
  */
 #include "ModMultiplayerSubsystem.h"
 
@@ -22,9 +23,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogModMultiplayer, Log, All);
 
 namespace Mod::Management
 {
-/** @brief One game-thread job. Only one root acquisition can be outstanding at a time.
- * @details The ticker advances between requests, including after inline failures.
- * The acquisition service owns provider routing for dependencies and all installation I/O.
+/** @brief One game-thread job. Only one root acquisition can be outstanding
+ * at a time.
+ * @details The ticker advances between requests, including after inline
+ * failures. The acquisition service owns provider routing for dependencies
+ * and all installation I/O.
  */
 struct FMultiplayerSync : TSharedFromThis<FMultiplayerSync>
 {
@@ -188,8 +191,9 @@ struct FMultiplayerSync : TSharedFromThis<FMultiplayerSync>
 		// A prior root can have installed this requirement as a dependency.
 		const auto Pins = GetPinnedVersions();
 		const FString Version = Entry.Version.IsEmpty() ? Pins.FindRef(Entry.Guid) : Entry.Version;
-		if (GetInstallations().ContainsByPredicate([&](const FModInstallation& Item)
-		    { return Item.Guid == Entry.Guid && (Version.IsEmpty() || Item.Version == Version); }))
+		if (GetInstallations().ContainsByPredicate(
+		        [&](const FModInstallation& Item)
+		        { return Item.Guid == Entry.Guid && (Version.IsEmpty() || Item.Version == Version); }))
 		{
 			++NextDownload;
 			NextProvider = 0;
@@ -205,14 +209,15 @@ struct FMultiplayerSync : TSharedFromThis<FMultiplayerSync>
 		ActionError.Reset();
 		bWaiting = true;
 		const TWeakPtr<FMultiplayerSync> Weak = AsShared();
-		const FGuid Id = Acquisition->AcquireRestricted(Player.Get(), Listing, Plan.Providers,
-		    [Weak](bool bSuccess, FModInstallation Installed, FString Detail)
-		    {
-			    if (const auto Job = Weak.Pin())
-			    {
-				    Job->Acquired(bSuccess, Installed, Detail);
-			    }
-		    });
+		const FGuid Id =
+		    Acquisition->AcquireRestricted(Player.Get(), Listing, Plan.Providers,
+		                                   [Weak](bool bSuccess, FModInstallation Installed, FString Detail)
+		                                   {
+			                                   if (const auto Job = Weak.Pin())
+			                                   {
+				                                   Job->Acquired(bSuccess, Installed, Detail);
+			                                   }
+		                                   });
 		if (bWaiting)
 		{
 			Transfer = Id;
@@ -253,8 +258,9 @@ struct FMultiplayerSync : TSharedFromThis<FMultiplayerSync>
 
 	bool Activate(UModManagementSubsystem& Management, const FModMultiplayerReport& Current)
 	{
-		if (!bUpdated && !Current.Differences.ContainsByPredicate([this](const auto& Difference)
-		    { return Wants(Difference) && Difference.Issue == EModMultiplayerIssue::Inactive; }))
+		if (!bUpdated && !Current.Differences.ContainsByPredicate(
+		                     [this](const auto& Difference)
+		                     { return Wants(Difference) && Difference.Issue == EModMultiplayerIssue::Inactive; }))
 		{
 			return false;
 		}
@@ -393,13 +399,13 @@ FModMultiplayerReport UModMultiplayerSubsystem::GetLastSyncReport() const
 }
 
 bool UModMultiplayerSubsystem::Synchronize(ULocalPlayer* Player, const FModMultiplayerManifest& Manifest,
-                                          EModMultiplayerRole Role, bool bIncludeOptional, FString& Error)
+                                           EModMultiplayerRole Role, bool bIncludeOptional, FString& Error)
 {
 	return BeginSync(Player, Preflight(Manifest, Role), Role, bIncludeOptional, Error);
 }
 
 bool UModMultiplayerSubsystem::RestoreSave(ULocalPlayer* Player, const FString& Source, bool bIncludeOptional,
-                                          FString& Error)
+                                           FString& Error)
 {
 	return BeginSync(Player, PreflightSave(Source), EModMultiplayerRole::Client, bIncludeOptional, Error);
 }
@@ -439,7 +445,7 @@ bool UModMultiplayerSubsystem::SynchronizeServer(FString& Error)
 }
 
 bool UModMultiplayerSubsystem::BeginSync(ULocalPlayer* Player, FModMultiplayerReport Report, EModMultiplayerRole Role,
-                                        bool bIncludeOptional, FString& Error)
+                                         bool bIncludeOptional, FString& Error)
 {
 	if (!Report.Error.IsEmpty())
 	{
@@ -489,8 +495,8 @@ void UModMultiplayerSubsystem::HandleDownloadAction(FGuid RequestId, FName Provi
 	const auto Job = Active;
 	if (Job && Job->Transfer == RequestId && Job->Acquisition.IsValid())
 	{
-		Job->ActionError = FString::Printf(TEXT("Provider %s requires user interaction. %s"), *Provider.ToString(),
-		                                  *Reason.Error);
+		Job->ActionError =
+		    FString::Printf(TEXT("Provider %s requires user interaction. %s"), *Provider.ToString(), *Reason.Error);
 		Job->Acquisition->CancelDownload(RequestId);
 	}
 }

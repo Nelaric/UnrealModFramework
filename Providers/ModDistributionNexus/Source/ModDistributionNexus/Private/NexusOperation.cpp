@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file NexusOperation.cpp
- * @brief Enforces the Nexus API origin, runtime authentication, rate limits and terminal callback contract.
+ * @brief Enforces the Nexus API origin, runtime authentication, rate limits
+ * and terminal callback contract.
  */
 #include "NexusOperation.h"
 
@@ -127,17 +128,14 @@ bool IsStorageUrl(const FString& Url)
 
 FOperation::FOperation(FRuntime& InRuntime, const FProviderContext& InContext, const FModProviderRequest& InRequest,
                        FProgress InProgress, FComplete InComplete)
-    : Runtime(InRuntime)
-    , Context(InContext)
-    , Request(InRequest)
-    , Progress(MoveTemp(InProgress))
-    , Complete(MoveTemp(InComplete))
-    , Item(InRequest.Listing)
+    : Runtime(InRuntime), Context(InContext), Request(InRequest), Progress(MoveTemp(InProgress)),
+      Complete(MoveTemp(InComplete)), Item(InRequest.Listing)
 {
 	Item.Provider = Context.Provider;
 	// Never echo caller-supplied NXM keys in results.
 	Item.DownloadUrl.Reset();
-	QuotaKey = FString::Printf(TEXT("%s/%d/%s"), *Context.Provider.ToString(), Context.LocalUserIndex, *Context.AccountId);
+	QuotaKey =
+	    FString::Printf(TEXT("%s/%d/%s"), *Context.Provider.ToString(), Context.LocalUserIndex, *Context.AccountId);
 }
 
 void FOperation::Start()
@@ -149,7 +147,8 @@ void FOperation::Start()
 	Domain.ToLowerInline();
 	if (!IsSlug(Domain) || (!Base.IsEmpty() && !Base.Equals(ApiOrigin, ESearchCase::IgnoreCase)))
 	{
-		Fail(TEXT("InvalidConfiguration"), TEXT("Set GameDomain to the Nexus game slug and use the official API origin."));
+		Fail(TEXT("InvalidConfiguration"),
+		     TEXT("Set GameDomain to the Nexus game slug and use the official API origin."));
 		return;
 	}
 	if (!IsHeaderValue(Context.AccessToken))
@@ -229,9 +228,11 @@ void FOperation::Api(const FString& Path, FApiStep Next, const TSharedPtr<FJsonO
 	Http->SetVerb(Verb ? Verb : (Body ? TEXT("POST") : TEXT("GET")));
 	Http->SetHeader(TEXT("Accept"), TEXT("application/json"));
 	FString Version;
-	GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni);
+	GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version,
+	                   GGameIni);
 	Http->SetHeader(TEXT("Application-Name"), FApp::GetProjectName());
-	Http->SetHeader(TEXT("Application-Version"), Version.IsEmpty() || !IsHeaderValue(Version) ? TEXT("1.0.0") : Version);
+	Http->SetHeader(TEXT("Application-Version"),
+	                Version.IsEmpty() || !IsHeaderValue(Version) ? TEXT("1.0.0") : Version);
 
 	// The runtime owns login mode and session renewal. A non-JWT value is a Nexus application API key.
 	if (!Context.AccessToken.IsEmpty())
@@ -460,7 +461,8 @@ void FOperation::Fail(FName Code, const FString& Message, const FString& Action)
 
 void FOperation::LoginRequired()
 {
-	Fail(TEXT("LoginRequired"), TEXT("Authorize this application on Nexus Mods and update the runtime session."), Accounts);
+	Fail(TEXT("LoginRequired"), TEXT("Authorize this application on Nexus Mods and update the runtime session."),
+	     Accounts);
 }
 
 FString FOperation::Website(const FString& FileId) const

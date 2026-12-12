@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSdkDistribution.cpp
- * @brief Resolves SDK releases, project references and exact development dependency versions.
+ * @brief Resolves SDK releases, project references and exact development
+ * dependency versions.
  */
 #include "ModSdkDistribution.h"
 
@@ -15,14 +16,19 @@ namespace
 {
 bool SamePins(const TArray<FModSdkDependency>& A, const TArray<FModSdkDependency>& B)
 {
-	return A.Num() == B.Num() && !A.ContainsByPredicate([&B](const FModSdkDependency& Pin)
-	{
-		return !B.ContainsByPredicate([&Pin](const FModSdkDependency& Other)
-		    { return Other.PluginName == Pin.PluginName && Other.Version == Pin.Version; });
-	});
+	return A.Num() == B.Num() &&
+	       !A.ContainsByPredicate(
+	           [&B](const FModSdkDependency& Pin)
+	           {
+		           return !B.ContainsByPredicate(
+		               [&Pin](const FModSdkDependency& Other)
+		               { return Other.PluginName == Pin.PluginName && Other.Version == Pin.Version; });
+	           });
 }
 
-/// Expand each exact dependency once. Conflicting versions cannot coexist in a project's Plugins directory.
+/** @brief Expand each exact dependency once. Conflicting versions cannot
+ * coexist in a project's Plugins directory.
+ */
 bool ResolveDependencies(const FString& Catalog, FModSdkRelease& Release, TArray<FBundle>& Bundles, FString& Error)
 {
 	TMap<FString, FString> Versions;
@@ -174,10 +180,12 @@ FString LatestRelease(const FString& Catalog, const FString& Plugin, const FStri
 bool IsComplete(const FBundle& Bundle)
 {
 	return !Bundle.Inventory.ContainsByPredicate([&Bundle](const FString& File)
-	    { return !FPaths::FileExists(Bundle.Root / File); });
+	                                             { return !FPaths::FileExists(Bundle.Root / File); });
 }
 
-/// One operation on a standalone project, with no dependency on the running project's loaded plugins.
+/** @brief One operation on a standalone project, with no dependency on the
+ * running project's loaded plugins.
+ */
 class FAuthorProject
 {
 public:
@@ -268,8 +276,8 @@ private:
 	void UpdateStatus()
 	{
 		const FString& Baseline = Report.InstalledVersion.IsEmpty() ? Report.LockedVersion : Report.InstalledVersion;
-		Report.bUpdateAvailable = !Baseline.IsEmpty() && !Report.AvailableVersion.IsEmpty() &&
-		                          IsNewer(Report.AvailableVersion, Baseline);
+		Report.bUpdateAvailable =
+		    !Baseline.IsEmpty() && !Report.AvailableVersion.IsEmpty() && IsNewer(Report.AvailableVersion, Baseline);
 	}
 
 	bool CheckInstallation()
@@ -288,7 +296,7 @@ private:
 		}
 		if ((!Request.Version.IsEmpty() && Request.Version != Report.InstalledVersion) ||
 		    (!Lock.Version.IsEmpty() && (Report.InstalledVersion != Lock.Version ||
-		     !IsCompatible(Lock, Installed.Release.GameId, Installed.Release.GameVersion))))
+		                                 !IsCompatible(Lock, Installed.Release.GameId, Installed.Release.GameVersion))))
 		{
 			Report.Error = TEXT("The installed SDK does not match the requested or locked release.");
 			return false;
@@ -360,9 +368,8 @@ private:
 			Report.Error = TEXT("The selected SDK does not match the game or this UE Editor build.");
 			return false;
 		}
-		Report.Release.ProjectDependencies = Request.DevelopmentDependencies.IsEmpty()
-		                                         ? Lock.ProjectDependencies
-		                                         : Request.DevelopmentDependencies;
+		Report.Release.ProjectDependencies =
+		    Request.DevelopmentDependencies.IsEmpty() ? Lock.ProjectDependencies : Request.DevelopmentDependencies;
 		if (!ResolveDependencies(Catalog, Report.Release, Bundles, Report.Error))
 		{
 			return false;

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProjectCook.cpp
- * @brief Selects cook flavors and stages isolated DLC containers for each target.
+ * @brief Selects cook flavors and stages isolated DLC containers for each
+ * target.
  */
 #include "ModProjectCook.h"
 

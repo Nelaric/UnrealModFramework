@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageExtensions.cpp
- * @brief Validates versioned declarations and normalizes references before dependency resolution.
+ * @brief Validates versioned declarations and normalizes references before
+ * dependency resolution.
  */
 #include "ModPackageExtensions.h"
 
@@ -79,9 +80,12 @@ bool IsId(const FString& Text, bool bModId = false)
 	return true;
 }
 
-/** @brief Validates a dependency, exclusion or service provider against its declaring package.
- * @assumes The manifest identity and extension schema have been validated together.
- * @return False for invalid references or self-references in either GUID spelling.
+/** @brief Validates a dependency, exclusion or service provider against its
+ * declaring package.
+ * @assumes The manifest identity and extension schema have been validated
+ * together.
+ * @return False for invalid references or self-references in either GUID
+ * spelling.
  */
 bool ReadModReference(const FJsonObject& Json, const TCHAR* Field, const FMountedPackage& Owner, FString& Id)
 {
@@ -269,8 +273,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		               [&](const FJsonObject& Json)
 		               {
 			               FString Id;
-			               if (!ReadModReference(Json, ModField, Package, Id) ||
-			                   Out.IncompatibleMods.Contains(Id))
+			               if (!ReadModReference(Json, ModField, Package, Id) || Out.IncompatibleMods.Contains(Id))
 			               {
 				               return false;
 			               }
@@ -313,9 +316,8 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		               auto& Entry = Out.Services.AddDefaulted_GetRef();
 		               if (!Name(Json, TEXT("id"), Entry.Id) || Services.Contains(Entry.Id) ||
 		                   !ReadModReference(Json, TEXT("provider"), Package, Entry.Provider) ||
-		                   !Name(Json, TEXT("typeId"), Entry.TypeId) ||
-		                   !ReadSignature(Json, Entry.Signature) || !ReadVersionRange(Json, Entry.Versions) ||
-		                   !Required(Json, Entry.bRequired))
+		                   !Name(Json, TEXT("typeId"), Entry.TypeId) || !ReadSignature(Json, Entry.Signature) ||
+		                   !ReadVersionRange(Json, Entry.Versions) || !Required(Json, Entry.bRequired))
 		               {
 			               return false;
 		               }

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModTransferQueue.h
- * @brief Private serialized installation queue. Catalog requests may run concurrently with transfers.
+ * @brief Private serialized installation queue. Catalog requests may run
+ * concurrently with transfers.
  */
 #pragma once
 
@@ -17,7 +18,9 @@ struct FNeed
 	Loader::FVersionRange Versions;
 };
 
-/// Verified archive awaiting an ordered commit. Local entries have no staging file.
+/** @brief Verified archive awaiting an ordered commit. Local entries have no
+ * staging file.
+ */
 struct FReadyArchive
 {
 	Loader::FMountedPackage Package;
@@ -26,7 +29,9 @@ struct FReadyArchive
 	FModInstallation Existing;
 };
 
-/// One logical request, including private staging files for recursively acquired requirements.
+/** @brief One logical request, including private staging files for
+ * recursively acquired requirements.
+ */
 struct FTransfer
 {
 	using FDone = TFunction<void(bool, FModInstallation, FString)>;
@@ -58,28 +63,49 @@ struct FTransfer
 	FModProviderResult LastFailure;
 	FDone Done;
 	TFunction<void()> Cancel;
-	/// Deletes only private download paths, never paths supplied by providers or callers.
+	/** @brief Deletes only private download paths, never paths supplied by
+	 * providers or callers.
+	 */
 	~FTransfer();
 };
 
-/// Completed downloads stay distinct from managed installations until the user commits them.
+/** @brief Completed downloads stay distinct from managed installations until
+ * the user commits them.
+ */
 struct FCachedDownload
 {
 	FModListing Listing;
 	FString Path;
 };
 
-/// Game-thread coordinator. Weak callbacks and generation numbers discard stale provider completions.
+/** @brief Game-thread coordinator. Weak callbacks and generation numbers
+ * discard stale provider completions.
+ */
 class FTransferQueue final : public TSharedFromThis<FTransferQueue>
 {
 public:
 	explicit FTransferQueue(UModAcquisitionSubsystem& InOwner);
-	/// Starts a catalog batch and groups results by stable identity after all responses arrive.
+	/** @brief Starts a catalog batch and groups results by stable identity after
+	 * all responses arrive.
+	 * @param Player Local account owner, or null for a server session.
+	 * @param Request Parameters for the current operation.
+	 */
 	FGuid Search(ULocalPlayer* Player, FModProviderRequest Request);
-	/// Accepts an installation, a download or a previous cache entry.
+	/** @brief Accepts an installation, a download or a previous cache entry.
+	 * @param AllowedProviders Locally authorized sources for the dependency
+	 * tree.
+	 * @param CachedPath Private copy awaiting installation.
+	 * @param Done Receives the install result and diagnostic.
+	 * @param Listing Listing metadata for the selected release.
+	 * @param Player Local account owner, or null for a server session.
+	 * @param bInstall Whether to commit the downloaded archive.
+	 */
 	FGuid Enqueue(ULocalPlayer* Player, FModListing Listing, bool bInstall, FTransfer::FDone Done,
 	              FString CachedPath = FString(), TArray<FName> AllowedProviders = {});
-	/// Takes ownership of a cache entry until the operation terminates.
+	/** @brief Takes ownership of a cache entry until the operation terminates.
+	 * @param Id Identifier of the current task or remote item.
+	 * @param Player Local account owner, or null for a server session.
+	 */
 	FGuid InstallCached(ULocalPlayer* Player, FGuid Id);
 	bool Discard(FGuid Id);
 	bool SetPriority(FGuid Id, int32 Priority);
@@ -99,7 +125,9 @@ private:
 	bool bScheduled = false;
 	bool bClosed = false;
 	FJob Find(FGuid Id) const;
-	/// Posts one pump rather than invoking completion before the caller has the returned ID.
+	/** @brief Posts one pump rather than invoking completion before the caller
+	 * has the returned ID.
+	 */
 	void Schedule();
 	void Pump();
 	void ResolveNext();

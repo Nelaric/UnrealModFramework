@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file SdkInstall.cpp
- * @brief Stages complete SDK releases and protects existing author files during installation.
+ * @brief Stages complete SDK releases and protects existing author files
+ * during installation.
  */
 #include "SdkInstall.h"
 
@@ -12,7 +13,9 @@ namespace Mod::Publishing::Sdk
 {
 namespace
 {
-/// Tracks which directory renames have committed, including the gap between backup and activation.
+/** @brief Tracks which directory renames have committed, including the gap
+ * between backup and activation.
+ */
 struct FReplacement
 {
 	FString Incoming;

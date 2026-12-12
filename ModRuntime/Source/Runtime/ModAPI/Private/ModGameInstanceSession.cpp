@@ -40,8 +40,9 @@ FModLoadNotification DescribeStartup(const FMountedPackage& Package, TConstArray
 	Notification.ModId = Package.ModId;
 	Notification.Version = Package.Version;
 	Notification.bSucceeded = true;
-	if (const auto* Result = Results.FindByPredicate(
-	        [&Package](const FLoadResult& Entry) { return Entry.IsSuccess() && SameModIdentity(Entry.Package, Package); }))
+	if (const auto* Result =
+	        Results.FindByPredicate([&Package](const FLoadResult& Entry)
+	                                { return Entry.IsSuccess() && SameModIdentity(Entry.Package, Package); }))
 	{
 		Notification.InputName = FPaths::GetCleanFilename(Result->Path);
 		Notification.bAlreadyMounted = Result->bAlreadyMounted;

@@ -375,8 +375,8 @@ bool Private::FModFileCopy::CopyStream(int64 Total, TFunctionRef<int32(uint8*, i
 
 	// Exclusive creation also protects the source if the two paths alias each other.
 #if PLATFORM_WINDOWS
-	const HANDLE Output = ::CreateFileW(*WindowsPath(Destination), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-	                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+	const HANDLE Output =
+	    ::CreateFileW(*WindowsPath(Destination), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (Output == INVALID_HANDLE_VALUE)
 #else
 	const int Output = ::open(TCHAR_TO_UTF8(*Destination), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);

@@ -74,8 +74,7 @@ private:
 	 * @param Receiver Stable callback storage for this request.
 	 * @failure Completes the request if Steam rejected the call.
 	 */
-	template <typename TReply>
-	void Watch(EStep Next, SteamAPICall_t Call, TWorkshopCall<TReply>& Receiver)
+	template <typename TReply> void Watch(EStep Next, SteamAPICall_t Call, TWorkshopCall<TReply>& Receiver)
 	{
 		if (Call == k_uAPICallInvalid)
 		{

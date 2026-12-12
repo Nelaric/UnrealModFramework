@@ -10,20 +10,25 @@
 /// Preparation shared by interactive and unattended author builds.
 namespace Mod::Editor
 {
-/// Identity and package mapping for one author project, shared by all cook targets.
+/** @brief Identity and package mapping for one author project, shared by all
+ * cook targets.
+ */
 struct FProjectModStage
 {
 	/// Persistent identity read from the author project's DefaultGame.ini.
 	FGuid Guid;
 	/// Temporary plugin name derived from the canonical GUID.
 	FString PluginName;
-	/// Original package names mapped to saved package names under the temporary mount.
+	/** @brief Original package names mapped to saved package names under the
+	 * temporary mount.
+	 */
 	TMap<FName, FString> MigratedPackages;
 
 	/** @brief Rewrites an author object path using the actual migration result.
 	 * @pre StageProjectContent succeeded.
 	 * @param Path Source object path, replaced by the packaged path on success.
-	 * @validation Requires a saved project asset, a valid top-level path and the wire length limit.
+	 * @validation Requires a saved project asset, a valid top-level path and
+	 * the wire length limit.
 	 * @return False without changing Path when the object cannot be mapped.
 	 */
 	bool RemapObjectPath(FString& Path) const;
@@ -48,14 +53,18 @@ bool ParseModGuid(const FString& Text, FGuid& OutGuid);
  */
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
                          const FString& WorkingDirectory = {});
-/** @brief Resolves the persistent Mod identity and stages saved assets under its plugin mount.
+/** @brief Resolves the persistent Mod identity and stages saved assets under
+ * its plugin mount.
  * @param WorkDirectory Private task directory.
  * @param bHasNative True when an empty content set is allowed.
  * @param OutStage Identity and migrated package names on success.
  * @param OutError Reason for failure.
- * @validation Checks for package inputs, a unique valid project GUID and successful asset migration.
- * @sideeffects Persists a missing GUID once. It survives failed cooks and retries.
- * @failure The caller owns any partial files in WorkDirectory. Discard OutStage.
+ * @validation Checks for package inputs, a unique valid project GUID and
+ * successful asset migration.
+ * @sideeffects Persists a missing GUID once. It survives failed cooks and
+ * retries.
+ * @failure The caller owns any partial files in WorkDirectory. Discard
+ * OutStage.
  * @return Whether the selected inputs are ready for packaging.
  */
 bool StageProjectContent(const FString& WorkDirectory, bool bHasNative, FProjectModStage& OutStage, FString& OutError);

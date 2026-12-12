@@ -11,7 +11,9 @@ class FArchive;
 class FJsonObject;
 class FJsonValue;
 
-/// Private wire types shared by the cooker, native compiler and archive writer.
+/** @brief Private wire types shared by the cooker, native compiler and
+ * archive writer.
+ */
 namespace Mod::Editor
 {
 /// Describes one cook platform and native library variant in a package.
@@ -21,13 +23,16 @@ struct FModCookTarget
 	const TCHAR* Platform;
 	/// CPU architecture that the selected build targets.
 	const TCHAR* Architecture;
-	/// Unreal cook flavor. Android ASTC and ETC2 share a platform and architecture.
+	/** @brief Unreal cook flavor. Android ASTC and ETC2 share a platform and
+	 * architecture.
+	 */
 	const TCHAR* CookPlatform;
 	/// Library suffix, or nullptr for content-only platforms.
 	const TCHAR* NativeSuffix;
 };
 
-/** @brief Returns all targets in wire order, independent of the current author machine.
+/** @brief Returns all targets in wire order, independent of the current
+ * author machine.
  * @return Immutable catalog backed by static storage.
  */
 TConstArrayView<FModCookTarget> GetModCookTargets();
@@ -51,8 +56,10 @@ public:
 	static constexpr uint16 WireVersion = 6;
 
 	/** @brief Prepares a writer for the selected subset of targets.
-	 * @param OutputFile Final path. Commit will not replace an existing archive.
-	 * @param TaskDirectory Private workspace whose name distinguishes partial archives.
+	 * @param OutputFile Final path. Commit will not replace an existing
+	 * archive.
+	 * @param TaskDirectory Private workspace whose name distinguishes partial
+	 * archives.
 	 * @param TargetCount Number of selected targets in catalog order.
 	 */
 	FModArchiveWriter(const FString& OutputFile, const FString& TaskDirectory, int32 TargetCount);
@@ -66,7 +73,8 @@ public:
 	 * @return True when the archive can receive payloads.
 	 */
 	bool Begin(const TSharedRef<FJsonObject>& Manifest, FString& OutError);
-	/** @brief Appends one target's containers followed by its optional native library.
+	/** @brief Appends one target's containers followed by its optional native
+	 * library.
 	 * @pre Begin succeeded. Supply each selected target once in catalog order.
 	 * @param Target Catalog entry for this release.
 	 * @param Release Game release metadata for the target.
@@ -74,7 +82,8 @@ public:
 	 * @param PluginName GUID-derived name of the staged plugin.
 	 * @param NativeLibrary Compiled library, empty for content-only packages.
 	 * @param OutError Reason for failure.
-	 * @validation Checks relative paths, container sets, payload bounds and native support.
+	 * @validation Checks relative paths, container sets, payload bounds and
+	 * native support.
 	 * @failure Discard the writer. A partial payload may have been written.
 	 * @return True when all files and the target index have been appended.
 	 */

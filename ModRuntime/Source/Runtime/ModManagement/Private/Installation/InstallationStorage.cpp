@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file InstallationStorage.cpp
- * @brief Stages complete packages and their provenance on the destination volume before publication.
+ * @brief Stages complete packages and their provenance on the destination
+ * volume before publication.
  */
 #include "InstallationStorage.h"
 
@@ -37,8 +38,8 @@ FString LocalModsDirectory()
 		                                         FPlatformProcess::GetBinariesSubdirectory() / TEXT("Mods"));
 	}
 #if PLATFORM_MAC
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName(),
-	                                                        TEXT("Mods")));
+	return FPaths::ConvertRelativePathToFull(
+	    FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName(), TEXT("Mods")));
 #else
 	return FPaths::ConvertRelativePathToFull(FPaths::GetPath(FPlatformProcess::ExecutablePath()) / TEXT("Mods"));
 #endif
@@ -96,7 +97,9 @@ bool IsWorkspaceName(const FString& Name)
 	       FGuid::ParseExact(Name.Left(32), EGuidFormats::Digits, Id);
 }
 
-/** @brief Removes only transaction artifacts. Never recurse into foreign files or nested directories. */
+/** @brief Removes only transaction artifacts. Never recurse into foreign
+ * files or nested directories.
+ */
 void Reclaim(const FString& Transactions, const FString& Directory)
 {
 	if (!FPaths::GetPath(Directory).Equals(Transactions, ESearchCase::CaseSensitive) ||
@@ -139,7 +142,9 @@ bool WriteReceipt(const FString& Directory, const FModInstallation& Package)
 	return File && File->Write(reinterpret_cast<const uint8*>(Bytes.Get()), Bytes.Length()) && File->Flush();
 }
 
-/** @brief Reads bounded metadata. The archive supplies identity and version, never the receipt. */
+/** @brief Reads bounded metadata. The archive supplies identity and version,
+ * never the receipt.
+ */
 bool RestoreSource(FModInstallation& Package)
 {
 	const FString Path = FPaths::GetPath(Package.Path) / ReceiptFile;
@@ -162,8 +167,8 @@ bool RestoreSource(FModInstallation& Package)
 	const FUTF8ToTCHAR Text(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
 	TSharedPtr<FJsonObject> Json;
 	FString Guid, Version, Provider, ItemId;
-	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(Text.Length(), Text.Get())), Json) || !Json ||
-	    !Json->TryGetStringField(TEXT("guid"), Guid) || Guid != GuidDirectory(Package.Guid) ||
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(Text.Length(), Text.Get())), Json) ||
+	    !Json || !Json->TryGetStringField(TEXT("guid"), Guid) || Guid != GuidDirectory(Package.Guid) ||
 	    !Json->TryGetStringField(TEXT("version"), Version) || Version != Package.Version ||
 	    !Json->TryGetStringField(TEXT("provider"), Provider) || Provider.Len() >= NAME_SIZE ||
 	    !Json->TryGetStringField(TEXT("itemId"), ItemId) || Provider.IsEmpty() != ItemId.IsEmpty())
@@ -264,8 +269,8 @@ bool FInstallationStorage::Enumerate(bool bManaged, TArray<FString>& OutPaths) c
 		return Files.IterateDirectory(*Directory,
 		                              [&OutPaths](const TCHAR* Path, bool bDirectory)
 		                              {
-			                              if (!bDirectory && FPaths::GetExtension(Path).Equals(TEXT("mod"),
-			                                                                                  ESearchCase::IgnoreCase) &&
+			                              if (!bDirectory &&
+			                                  FPaths::GetExtension(Path).Equals(TEXT("mod"), ESearchCase::IgnoreCase) &&
 			                                  !IsLink(Path))
 			                              {
 				                              OutPaths.Emplace(Path);
@@ -416,8 +421,8 @@ bool FInstallationStorage::Commit(FPreparedInstallation& Prepared) const
 	const FFileStatData Stamp = Files.GetStatData(*Staged);
 	if (IsLink(Root) || IsLink(Transactions) || IsLink(Workspace) || IsLink(Staged) || !Stamp.bIsValid ||
 	    Stamp.bIsDirectory || Stamp.FileSize != Package.Size || Stamp.ModificationTime != Prepared.Modified ||
-	    !MatchesSource(Package, Staged) ||
-	    !EnsureDirectory(Installed) || !EnsureDirectory(FPaths::GetPath(Destination)))
+	    !MatchesSource(Package, Staged) || !EnsureDirectory(Installed) ||
+	    !EnsureDirectory(FPaths::GetPath(Destination)))
 	{
 		Prepared.Error = TEXT("The installation workspace or destination is unavailable.");
 		return false;
@@ -451,22 +456,22 @@ bool FInstallationStorage::Retire(const FModInstallation& Package, FString& Erro
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 	// A snapshot can outlive a directory replacement. Do not follow a substituted path or retire a user's files.
 	if (!Package.bManaged || !Package.Guid.IsValid() || !IsVersionDirectory(Package.Version) ||
-	    !Package.Path.Equals(Directory / PackageFile, ESearchCase::CaseSensitive) || IsLink(Root) || IsLink(Installed) ||
-	    IsLink(FPaths::GetPath(Directory)) || IsLink(Directory) || !IsPlainFile(Package.Path) ||
+	    !Package.Path.Equals(Directory / PackageFile, ESearchCase::CaseSensitive) || IsLink(Root) ||
+	    IsLink(Installed) || IsLink(FPaths::GetPath(Directory)) || IsLink(Directory) || !IsPlainFile(Package.Path) ||
 	    Files.FileSize(*Package.Path) != Package.Size || !MatchesSource(Package, Package.Path))
 	{
 		Error = TEXT("The installed package or its ownership record changed. Refresh the inventory.");
 		return false;
 	}
 
-	const bool bOwned = Files.IterateDirectory(
-	    *Directory,
-	    [](const TCHAR* Path, bool bDirectory)
-	    {
-		    const FString Name = FPaths::GetCleanFilename(Path);
-		    return !bDirectory && !IsLink(Path) && (Name.Equals(PackageFile, ESearchCase::CaseSensitive) ||
-		                                             Name.Equals(ReceiptFile, ESearchCase::CaseSensitive));
-	    });
+	const bool bOwned = Files.IterateDirectory(*Directory,
+	                                           [](const TCHAR* Path, bool bDirectory)
+	                                           {
+		                                           const FString Name = FPaths::GetCleanFilename(Path);
+		                                           return !bDirectory && !IsLink(Path) &&
+		                                                  (Name.Equals(PackageFile, ESearchCase::CaseSensitive) ||
+		                                                   Name.Equals(ReceiptFile, ESearchCase::CaseSensitive));
+	                                           });
 	if (!bOwned)
 	{
 		Error = TEXT("The installed version contains unexpected files or could not be read.");

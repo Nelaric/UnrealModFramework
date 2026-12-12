@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file InstallationDiscovery.cpp
- * @brief Reconciles the filesystem with the process inventory without touching engine mount state.
+ * @brief Reconciles the filesystem with the process inventory without
+ * touching engine mount state.
  */
 #include "InstallationDiscovery.h"
 
@@ -36,7 +37,7 @@ FInstallationDiscovery::FInstallationDiscovery(const FInstallationStorage& InSto
 }
 
 const FInstallationDiscovery::FObservation* FInstallationDiscovery::Find(const TArray<FObservation>& Observations,
-                                                                       const FString& Path)
+                                                                         const FString& Path)
 {
 	const int32 Index = Algo::LowerBoundBy(Observations, Path, &FObservation::Path, EarlierPath);
 	return Observations.IsValidIndex(Index) && Observations[Index].Path.Equals(Path, ESearchCase::CaseSensitive)
@@ -145,8 +146,7 @@ FInventoryChanges FInstallationDiscovery::Tick()
 	if (!InFlight.IsValid() && Now >= NextScan)
 	{
 		NextScan = Now + (Watcher.IsActive() || !bPlacement ? ReconcileSeconds : FallbackSeconds);
-		InFlight = Async(EAsyncExecution::ThreadPool,
-		                 [this, Previous = Files, Events = MoveTemp(Pending)]
+		InFlight = Async(EAsyncExecution::ThreadPool, [this, Previous = Files, Events = MoveTemp(Pending)]
 		                 { return Scan(Previous, Events, false); });
 		Pending = {};
 	}
@@ -165,7 +165,7 @@ void FInstallationDiscovery::Shutdown()
 }
 
 FInstallationDiscovery::FScan FInstallationDiscovery::Scan(const TArray<FObservation>& Previous,
-                                                          const IO::FDirectoryChanges& Changes, bool bStartup) const
+                                                           const IO::FDirectoryChanges& Changes, bool bStartup) const
 {
 	FScan Result;
 	TArray<FString> Paths;
@@ -321,6 +321,7 @@ void FInstallationDiscovery::Forget(const FString& Path)
 bool FInstallationDiscovery::IsCurrent(const FString& Path) const
 {
 	const FObservation* File = Find(Files, Path);
-	return File && File->Attempts == 0 && SameStamp(File->Stamp, IPlatformFile::GetPlatformPhysical().GetStatData(*Path));
+	return File && File->Attempts == 0 &&
+	       SameStamp(File->Stamp, IPlatformFile::GetPlatformPhysical().GetStatData(*Path));
 }
 } // namespace Mod::Management::Private

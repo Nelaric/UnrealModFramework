@@ -6,7 +6,9 @@
 
 namespace Mod::Distribution::Modio
 {
-/// Stateless adapter. Each operation owns its own user, configuration and transfers.
+/** @brief Stateless adapter. Each operation owns its own user, configuration
+ * and transfers.
+ */
 class FProvider final : public IProvider
 {
 public:
@@ -33,7 +35,8 @@ public:
 	virtual TFunction<void()> Execute(const FProviderContext& Context, const FModProviderRequest& Request,
 	                                  FProgress Progress, FComplete Complete) override
 	{
-		const TSharedRef<FOperation> Operation = MakeShared<FOperation>(Request, MoveTemp(Progress), MoveTemp(Complete));
+		const TSharedRef<FOperation> Operation =
+		    MakeShared<FOperation>(Request, MoveTemp(Progress), MoveTemp(Complete));
 		Operation->Start(Context);
 		return [Weak = TWeakPtr<FOperation>(Operation)]()
 		{
@@ -45,7 +48,9 @@ public:
 	}
 };
 
-/// Unregister only a factory owned by this module. The dispatcher cancels outstanding operations.
+/** @brief Unregister only a factory owned by this module. The dispatcher
+ * cancels outstanding operations.
+ */
 class FProviderModule final : public IModuleInterface
 {
 public:

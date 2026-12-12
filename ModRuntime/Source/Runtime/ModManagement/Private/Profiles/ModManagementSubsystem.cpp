@@ -44,11 +44,10 @@ FModManagementResult CheckProfileItems(const FModProfile& Profile, const TArray<
 	const bool bAllowLocal = Mod::Distribution::GetSettings().bEnableLocalModPlacement;
 	for (const auto& Entry : Profile.Mods)
 	{
-		if (Entry.bEnabled && !Installed.ContainsByPredicate(
+		if (Entry.bEnabled &&
+		    !Installed.ContainsByPredicate(
 		        [&](const auto& Item)
-		        {
-			        return Item.Guid == Entry.Guid && CanSelect(Item, Runtime().HostPolicy.Selection, bAllowLocal);
-		        }))
+		        { return Item.Guid == Entry.Guid && CanSelect(Item, Runtime().HostPolicy.Selection, bAllowLocal); }))
 		{
 			return {EModManagementStatus::NotFound, ModKey(Entry.Guid) + TEXT(": profile item is unavailable.")};
 		}
@@ -86,13 +85,14 @@ UModImportTask* UModManagementSubsystem::ImportMod(const FString& ModPath)
 {
 	UModImportTask* Task = UModImportTask::ImportMod(ModPath);
 	Task->RegisterWithGameInstance(GetGameInstance());
-	AsyncTask(ENamedThreads::GameThread, [Weak = TWeakObjectPtr<UModImportTask>(Task)]()
-	{
-		if (UModImportTask* Pending = Weak.Get())
-		{
-			Pending->Activate();
-		}
-	});
+	AsyncTask(ENamedThreads::GameThread,
+	          [Weak = TWeakObjectPtr<UModImportTask>(Task)]()
+	          {
+		          if (UModImportTask* Pending = Weak.Get())
+		          {
+			          Pending->Activate();
+		          }
+	          });
 	return Task;
 }
 
@@ -146,8 +146,8 @@ FModRuntimeState UModManagementSubsystem::GetModState(FGuid Guid) const
 			break;
 		}
 	}
-	State.bPendingRestart = Runtime().Draining.Contains(Id) ||
-	                        (IsRestartRequired() && State.LoadedVersion != State.SelectedVersion);
+	State.bPendingRestart =
+	    Runtime().Draining.Contains(Id) || (IsRestartRequired() && State.LoadedVersion != State.SelectedVersion);
 	return State;
 }
 
@@ -184,8 +184,7 @@ FModManagementResult UModManagementSubsystem::SetModsEnabled(const TArray<FGuid>
 			return {EModManagementStatus::InvalidInput, TEXT("A mod selection must contain valid GUIDs.")};
 		}
 		const bool bAvailable = Installed.ContainsByPredicate(
-		    [&](const auto& Item)
-		    {
+		    [&](const auto& Item) {
 			    return Item.Guid == Guid && (!bEnabled || CanSelect(Item, Runtime().HostPolicy.Selection, bAllowLocal));
 		    });
 		if (!bAvailable && (bEnabled || !FindEntry(Profile, Guid)))
@@ -219,8 +218,7 @@ FModManagementResult UModManagementSubsystem::PinVersion(FGuid Guid, const FStri
 		return {EModManagementStatus::Conflict, TEXT("The host requires version ") + *Pin};
 	}
 	const bool bAvailable = GetInstalledMods().ContainsByPredicate(
-	    [&](const auto& Item)
-	    {
+	    [&](const auto& Item) {
 		    return Item.Guid == Guid && Item.Version == Version &&
 		           CanSelect(Item, Host, Settings.bEnableLocalModPlacement);
 	    });

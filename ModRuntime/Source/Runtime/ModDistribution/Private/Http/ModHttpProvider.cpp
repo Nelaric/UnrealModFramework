@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModHttpProvider.cpp
- * @brief Dispatches the built-in HTTP providers and owns request, cancellation and retry lifetimes.
+ * @brief Dispatches the built-in HTTP providers and owns request,
+ * cancellation and retry lifetimes.
  */
 #include "ModHttpProvider.h"
 
@@ -41,8 +42,9 @@ bool IsBearerToken(const FString& Token)
 			bPadding = true;
 			continue;
 		}
-		if (bPadding || C >= 127 || (!FChar::IsAlnum(C) && C != TEXT('-') && C != TEXT('.') && C != TEXT('_') &&
-		                             C != TEXT('~') && C != TEXT('+') && C != TEXT('/')))
+		if (bPadding || C >= 127 ||
+		    (!FChar::IsAlnum(C) && C != TEXT('-') && C != TEXT('.') && C != TEXT('_') && C != TEXT('~') &&
+		     C != TEXT('+') && C != TEXT('/')))
 		{
 			return false;
 		}
@@ -56,7 +58,9 @@ bool IsTransient(int32 Status)
 	       Status == 504;
 }
 
-/// A download selected by GUID first resolves its release in the catalog. Each stage gets its own retry budget.
+/** @brief A download selected by GUID first resolves its release in the
+ * catalog. Each stage gets its own retry budget.
+ */
 enum class EStage : uint8
 {
 	Catalog,
@@ -65,8 +69,10 @@ enum class EStage : uint8
 	Probe
 };
 
-/** @brief Game-thread state for one Execute call. Only the response stream and JSON task run elsewhere.
- * @invariant At most one live HTTP attempt or catalog query. Completion retires the callback before invoking it.
+/** @brief Game-thread state for one Execute call. Only the response stream
+ * and JSON task run elsewhere.
+ * @invariant At most one live HTTP attempt or catalog query. Completion
+ * retires the callback before invoking it.
  */
 class FOperation
 {
@@ -97,8 +103,8 @@ public:
 			Fail(TEXT("InvalidConfiguration"), TEXT("BaseUrl must be an HTTP(S) directory URL."));
 			return;
 		}
-		const bool bFile = Input.Operation == EModProviderOperation::Download ||
-		                   Input.Operation == EModProviderOperation::Publish;
+		const bool bFile =
+		    Input.Operation == EModProviderOperation::Download || Input.Operation == EModProviderOperation::Publish;
 		if (bFile && (Input.FilePath.IsEmpty() || FPaths::IsRelative(Input.FilePath) ||
 		              FPaths::GetCleanFilename(Input.FilePath).IsEmpty()))
 		{
@@ -119,7 +125,8 @@ public:
 		if (!bCatalogProvider && Input.Operation == EModProviderOperation::CheckConnection)
 		{
 			Stage = EStage::Probe;
-			Target = Input.Listing.DownloadUrl.IsEmpty() ? Catalog.Base : Catalog.Base.Resolve(Input.Listing.DownloadUrl);
+			Target =
+			    Input.Listing.DownloadUrl.IsEmpty() ? Catalog.Base : Catalog.Base.Resolve(Input.Listing.DownloadUrl);
 			return;
 		}
 
@@ -505,8 +512,7 @@ private:
 		if (Stage == EStage::Catalog)
 		{
 			// Worker inputs are value snapshots. It cannot access a player, token, file handle or callback.
-			Query = Async(EAsyncExecution::ThreadPool,
-			              [Context = Catalog, Request = Input, Data = MoveTemp(Body)]()
+			Query = Async(EAsyncExecution::ThreadPool, [Context = Catalog, Request = Input, Data = MoveTemp(Body)]()
 			              { return QueryCatalog(Context, Request, Data); });
 			return;
 		}
@@ -575,8 +581,10 @@ bool TickOperations(float)
 	return true;
 }
 
-/// Stateless per-instance adapter. Catalog providers resolve releases from the configured directory.
-/// Direct providers can additionally download a caller-supplied URL without contacting a catalog.
+/** @brief Stateless per-instance adapter. Catalog providers resolve releases
+ * from the configured directory. Direct providers can additionally download
+ * a caller-supplied URL without contacting a catalog.
+ */
 class FProvider final : public IProvider
 {
 public:
@@ -643,13 +651,13 @@ void RegisterHttpProviders()
 {
 	if (!Http::bCatalogRegistered)
 	{
-		Http::bCatalogRegistered = RegisterProviderFactory(
-		    TEXT("HttpCatalog"), [](FName Instance) { return MakeShared<Http::FProvider>(Instance, true); });
+		Http::bCatalogRegistered = RegisterProviderFactory(TEXT("HttpCatalog"), [](FName Instance)
+		                                                   { return MakeShared<Http::FProvider>(Instance, true); });
 	}
 	if (!Http::bDirectRegistered)
 	{
-		Http::bDirectRegistered = RegisterProviderFactory(
-		    TEXT("Http"), [](FName Instance) { return MakeShared<Http::FProvider>(Instance, false); });
+		Http::bDirectRegistered = RegisterProviderFactory(TEXT("Http"), [](FName Instance)
+		                                                  { return MakeShared<Http::FProvider>(Instance, false); });
 	}
 }
 

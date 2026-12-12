@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModMultiplayerManifest.cpp
- * @brief Strict schema 1 exchange and trusted local dedicated server configuration.
+ * @brief Strict schema 1 exchange and trusted local dedicated server
+ * configuration.
  */
 #include "ModMultiplayerSubsystem.h"
 
@@ -218,7 +219,7 @@ bool UModMultiplayerSubsystem::ValidateManifest(const FModMultiplayerManifest& M
 }
 
 bool UModMultiplayerSubsystem::EncodeManifest(const FModMultiplayerManifest& Manifest, FString& Json,
-                                               FString& Error) const
+                                              FString& Error) const
 {
 	using namespace Mod::Management::Multiplayer;
 	Json.Reset();
@@ -264,7 +265,7 @@ bool UModMultiplayerSubsystem::EncodeManifest(const FModMultiplayerManifest& Man
 }
 
 bool UModMultiplayerSubsystem::DecodeManifest(const FString& Json, FModMultiplayerManifest& Manifest,
-                                               FString& Error) const
+                                              FString& Error) const
 {
 	using namespace Mod::Management::Multiplayer;
 	TSharedPtr<FJsonObject> Root;

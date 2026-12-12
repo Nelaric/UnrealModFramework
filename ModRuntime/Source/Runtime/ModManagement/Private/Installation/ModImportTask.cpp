@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModImportTask.cpp
- * @brief Bridges local import notifications to a Blueprint async proxy without exposing UObjects to copy workers.
+ * @brief Bridges local import notifications to a Blueprint async proxy
+ * without exposing UObjects to copy workers.
  */
 #include "ModImportTask.h"
 
@@ -37,14 +38,12 @@ void UModImportTask::Activate()
 		Progress = Request.Progress;
 	}
 	Request.Report = [this](int64 Copied, int64 Total)
-	{
-		OnProgress.Broadcast(Copied, Total, FModInstallation(), FString());
-	};
+	{ OnProgress.Broadcast(Copied, Total, FModInstallation(), FString()); };
 
 	// The factory has no world-context argument. Keep one strong reference on the game thread until delivery,
 	// including synchronous policy rejection and cancellation during module shutdown.
-	Request.Done = [Task = TStrongObjectPtr<UModImportTask>(this)](bool bSuccess, FModInstallation Package,
-	                                                              FString Error)
+	Request.Done =
+	    [Task = TStrongObjectPtr<UModImportTask>(this)](bool bSuccess, FModInstallation Package, FString Error)
 	{
 		const int64 Copied = Task->Progress->Copied.Load();
 		const int64 Total = Task->Progress->Total.Load();

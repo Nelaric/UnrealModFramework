@@ -502,7 +502,8 @@ bool FWorkshopRequest::CheckResult(EResult Result)
 		Fail(TEXT("SteamUnavailable"), TEXT("Steam could not deliver the Workshop response."));
 		break;
 	default:
-		Fail(TEXT("SteamError"), FString::Printf(TEXT("Steam Workshop returned EResult %d."), static_cast<int32>(Result)));
+		Fail(TEXT("SteamError"),
+		     FString::Printf(TEXT("Steam Workshop returned EResult %d."), static_cast<int32>(Result)));
 		break;
 	}
 	return false;

@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPublishing.cpp
- * @brief Validates explicit release plans and journals each remote operation for updates and retries.
+ * @brief Validates explicit release plans and journals each remote
+ * operation for updates and retries.
  */
 #include "ModPublishing.h"
 
@@ -35,11 +36,12 @@ FModPublishReport ReadHistory(const FString& Path, const FGuid& Guid)
 	}
 	FString Error;
 	if (!Files::Read(Path, History, Error) || !History.bSuccess ||
-	    History.Receipts.ContainsByPredicate([&Guid](const FModPublishReceipt& Receipt)
-	    {
-		    return Receipt.Guid != Guid || Receipt.Provider.IsNone() || Receipt.FilePath.IsEmpty() ||
-		           Receipt.Version.IsEmpty() || (Receipt.bSuccess && Receipt.ItemId.IsEmpty());
-	    }))
+	    History.Receipts.ContainsByPredicate(
+	        [&Guid](const FModPublishReceipt& Receipt)
+	        {
+		        return Receipt.Guid != Guid || Receipt.Provider.IsNone() || Receipt.FilePath.IsEmpty() ||
+		               Receipt.Version.IsEmpty() || (Receipt.bSuccess && Receipt.ItemId.IsEmpty());
+	        }))
 	{
 		History = FModPublishReport();
 		History.Error = Error.IsEmpty() ? TEXT("Invalid Mod publication history: ") + Path : Error;
@@ -72,8 +74,8 @@ bool BuildDescription(const FModPublishDraft& Draft, FString& Description, FStri
 	return true;
 }
 
-bool PrepareFiles(const FModPublishDraft& Draft, const FString& ProjectFile, TArray<FModProviderRequest>& FilesToPublish,
-                  FString& Error)
+bool PrepareFiles(const FModPublishDraft& Draft, const FString& ProjectFile,
+                  TArray<FModProviderRequest>& FilesToPublish, FString& Error)
 {
 	FString Description;
 	if (!BuildDescription(Draft, Description, Error))
@@ -130,7 +132,9 @@ bool ShouldRetry(const FModPublishReport& History, FName Provider, const FModPro
 	return false;
 }
 
-/// A provider can create an item and then fail to attach its file. Preserve that ID even on failure.
+/** @brief A provider can create an item and then fail to attach its file.
+ * Preserve that ID even on failure.
+ */
 FString AssociatedItem(const FModPublishReport& History, FName Provider)
 {
 	for (int32 Index = History.Receipts.Num() - 1; Index >= 0; --Index)
@@ -152,7 +156,9 @@ FModProviderResult Failure(FName Code, const FString& Error)
 	return Result;
 }
 
-/// The dispatcher retains the batch through the current completion. Inline completions drain iteratively.
+/** @brief The dispatcher retains the batch through the current completion.
+ * Inline completions drain iteratively.
+ */
 class FPublishBatch final : public TSharedFromThis<FPublishBatch>
 {
 public:
@@ -229,8 +235,10 @@ private:
 				return false;
 			}
 			FString ItemId = Destination.ItemId.IsEmpty() ? AssociatedItem(History, Provider) : Destination.ItemId;
-			if (ItemId.IsEmpty() && History.Receipts.ContainsByPredicate([Provider](const FModPublishReceipt& Receipt)
-			    { return Receipt.Provider == Provider && Receipt.ErrorCode == TEXT("MissingItemId"); }))
+			if (ItemId.IsEmpty() &&
+			    History.Receipts.ContainsByPredicate(
+			        [Provider](const FModPublishReceipt& Receipt)
+			        { return Receipt.Provider == Provider && Receipt.ErrorCode == TEXT("MissingItemId"); }))
 			{
 				Error = TEXT("Supply the existing remote item ID before publishing again to ") + Provider.ToString();
 				return false;
@@ -278,8 +286,9 @@ private:
 				OnResult(Failure(TEXT("CreateFailed"), TEXT("The first target did not obtain a remote item ID.")));
 				continue;
 			}
-			auto Cancel = Distribution::Execute(nullptr, Provider, Request, {},
-			    [Self = AsShared()](FModProviderResult Result) { Self->OnResult(MoveTemp(Result)); });
+			auto Cancel =
+			    Distribution::Execute(nullptr, Provider, Request, {}, [Self = AsShared()](FModProviderResult Result)
+			                          { Self->OnResult(MoveTemp(Result)); });
 			// A synchronous provider may have completed or ended the batch before Execute returns.
 			if (bWaiting)
 			{
@@ -375,7 +384,8 @@ private:
 };
 } // namespace
 
-TFunction<void()> Publish(const FModPublishDraft& Draft, EModPublishMode Mode, TFunction<void(FModPublishReport)> Complete)
+TFunction<void()> Publish(const FModPublishDraft& Draft, EModPublishMode Mode,
+                          TFunction<void(FModPublishReport)> Complete)
 {
 	const TSharedRef<FPublishBatch> Batch = MakeShared<FPublishBatch>(MoveTemp(Complete));
 	Batch->Start(Draft, Mode);
@@ -422,11 +432,12 @@ FModPublishReport UModPublishingLibrary::GetPublishHistory(const FString& Projec
 	return ReadHistory(HistoryPath(Resolved, Guid), Guid);
 }
 
-void UModPublishingLibrary::PublishMod(const FModPublishDraft& Draft, EModPublishMode Mode, FOnModPublishComplete Complete)
+void UModPublishingLibrary::PublishMod(const FModPublishDraft& Draft, EModPublishMode Mode,
+                                       FOnModPublishComplete Complete)
 {
 	if (Complete.IsBound())
 	{
 		Mod::Publishing::Publish(Draft, Mode,
-		    [Complete](FModPublishReport Report) { Complete.ExecuteIfBound(Report); });
+		                         [Complete](FModPublishReport Report) { Complete.ExecuteIfBound(Report); });
 	}
 }

@@ -40,7 +40,8 @@ bool UsesWithdrawnProvider(const Loader::FMountedPackage& Package, const TSet<FS
 	return false;
 }
 
-bool PrepareChanges(const TArray<Loader::FMountedPackage>& Mounted, const FPlan& Plan, FChanges& Changes, FString& Error)
+bool PrepareChanges(const TArray<Loader::FMountedPackage>& Mounted, const FPlan& Plan, FChanges& Changes,
+                    FString& Error)
 {
 	TArray<const Loader::FMountedPackage*> Packages;
 	for (const auto& Package : Mounted)
@@ -83,7 +84,7 @@ bool PrepareChanges(const TArray<Loader::FMountedPackage>& Mounted, const FPlan&
 		if (Retained.Contains(Item.Package.ModId) && Item.Package.Extensions.bDeclared)
 		{
 			const auto* Active = Mounted.FindByPredicate([&Item](const Loader::FMountedPackage& Package)
-			    { return Package.ModId == Item.Package.ModId; });
+			                                             { return Package.ModId == Item.Package.ModId; });
 			if (Active)
 			{
 				Changes.bChangesExtensions |= Active->LoadRank < PreviousRank;
@@ -134,8 +135,8 @@ FModManagementResult MountPackages(Loader::IModLoaderModule& Module, const TArra
 	{
 		if (!Result.IsSuccess())
 		{
-			const bool bDeferred = Result.Error == Loader::ELoadError::Busy ||
-			                       Result.Error == Loader::ELoadError::RestartRequired;
+			const bool bDeferred =
+			    Result.Error == Loader::ELoadError::Busy || Result.Error == Loader::ELoadError::RestartRequired;
 			return {bDeferred ? EModManagementStatus::PendingRestart : EModManagementStatus::RuntimeError,
 			        Result.Detail};
 		}
@@ -180,8 +181,8 @@ FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Pla
 
 	UGameInstance* Game = Owner.GetGameInstance();
 	UModAPIHostSubsystem* Host = Game ? Game->GetSubsystem<UModAPIHostSubsystem>() : nullptr;
-	const bool bAutomatic = GConfig && GConfig->GetBoolOrDefault(
-	    TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, GGameIni);
+	const bool bAutomatic =
+	    GConfig && GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, GGameIni);
 	if (Changes.bChangesExtensions || !Changes.Unload.IsEmpty() || State.bSessionClosed)
 	{
 		// One reference belongs to the loader and one to this temporary.

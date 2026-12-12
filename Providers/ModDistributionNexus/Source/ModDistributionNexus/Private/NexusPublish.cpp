@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file NexusPublish.cpp
- * @brief Publishes a first main file or an update through the Nexus v3 multipart author API.
+ * @brief Publishes a first main file or an update through the Nexus v3
+ * multipart author API.
  */
 #include "NexusOperation.h"
 
@@ -76,7 +77,8 @@ void FOperation::OnPublishTarget(const FJsonObject& Data)
 	}
 	if (!Item.Guid.IsValid() || !IsFileLabel(Item.Version, true) || Item.Changelog.Len() > 65535)
 	{
-		Fail(TEXT("InvalidRequest"), TEXT("Provide a package GUID, a Nexus file version and a valid changelog length."));
+		Fail(TEXT("InvalidRequest"),
+		     TEXT("Provide a package GUID, a Nexus file version and a valid changelog length."));
 		return;
 	}
 
@@ -129,7 +131,8 @@ void FOperation::OnPageFiles(const FJsonObject& Data)
 	const TArray<TSharedPtr<FJsonValue>>* Files = nullptr;
 	if (!Data.TryGetArrayField(TEXT("mod_files"), Files) || !Files->IsEmpty())
 	{
-		Fail(TEXT("UserActionRequired"), TEXT("Choose an available main file on Nexus Mods before updating."), Website());
+		Fail(TEXT("UserActionRequired"), TEXT("Choose an available main file on Nexus Mods before updating."),
+		     Website());
 		return;
 	}
 	CreateUpload();
@@ -156,9 +159,8 @@ void FOperation::OnUploadCreated(const FJsonObject& Data)
 	AssembleUrl = Field(Data, TEXT("complete_presigned_url"));
 	FGuid Session;
 	if (!FGuid::ParseExact(UploadId, EGuidFormats::DigitsWithHyphens, Session) || !Session.IsValid() ||
-	    !IsStorageUrl(AssembleUrl) || !Data.TryGetNumberField(TEXT("part_size_bytes"), PartSize) ||
-	    PartSize <= 0 || PartSize > 128 * 1024 * 1024 ||
-	    !Data.TryGetStringArrayField(TEXT("part_presigned_urls"), Parts) ||
+	    !IsStorageUrl(AssembleUrl) || !Data.TryGetNumberField(TEXT("part_size_bytes"), PartSize) || PartSize <= 0 ||
+	    PartSize > 128 * 1024 * 1024 || !Data.TryGetStringArrayField(TEXT("part_presigned_urls"), Parts) ||
 	    Parts.Num() != (Source->Size() + PartSize - 1) / PartSize ||
 	    Parts.ContainsByPredicate([](const FString& Url) { return !IsStorageUrl(Url); }))
 	{
@@ -182,15 +184,16 @@ void FOperation::SendPart()
 	}
 
 	// The reader is sequential. Only one bounded buffer is populated between storage acknowledgements.
-	PartRead = Async(EAsyncExecution::ThreadPool, [Reader = Source, Limit = static_cast<int32>(PartSize)]()
-	{
-		TArray<uint8> Bytes;
-		if (!Reader->ReadPart(Limit, Bytes))
-		{
-			Bytes.Reset();
-		}
-		return Bytes;
-	});
+	PartRead = Async(EAsyncExecution::ThreadPool,
+	                 [Reader = Source, Limit = static_cast<int32>(PartSize)]()
+	                 {
+		                 TArray<uint8> Bytes;
+		                 if (!Reader->ReadPart(Limit, Bytes))
+		                 {
+			                 Bytes.Reset();
+		                 }
+		                 return Bytes;
+	                 });
 	Poll = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FOperation::PollPart));
 }
 
@@ -261,7 +264,8 @@ void FOperation::OnUploadState(const FJsonObject& Data)
 			return;
 		}
 		const float Delay = Remaining > 580.0 ? 2.0f : 15.0f;
-		Poll = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FOperation::PollUpload), Delay);
+		Poll =
+		    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FOperation::PollUpload), Delay);
 		return;
 	}
 

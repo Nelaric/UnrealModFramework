@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProviderTask.h
- * @brief Blueprint async operations for single-provider requests and interactive session refresh.
+ * @brief Blueprint async operations for single-provider requests and
+ * interactive session refresh.
  */
 #pragma once
 
@@ -10,35 +11,55 @@
 
 class APlayerController;
 
-/// Shared pins for transfer progress and the terminal event. Result is meaningful on terminal branches only.
+/** @brief Shared pins for transfer progress and the terminal event. Result
+ * is meaningful on terminal branches only.
+ */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FModProviderTaskEvent, int64, Transferred, int64, Total,
                                                const FModProviderResult&, Result);
 
-/// A game-thread task held alive by its pending completion. A null controller denotes the server session.
+/** @brief A game-thread task held alive by its pending completion. A null
+ * controller denotes the server session.
+ */
 UCLASS(MinimalAPI, BlueprintType, meta = (ExposedAsyncProxy = "Task"))
 class UModProviderTask final : public UBlueprintAsyncActionBase
 {
 	GENERATED_BODY()
 
 public:
-	/** @brief Creates a dormant provider task. None selects the configured default provider.
-	 * @pre Supply a local controller or null. Keep transfer paths reserved until a terminal event.
-	 * @validation Activation delegates configuration, login and request checks to the native dispatcher.
+	/** @brief Creates a dormant provider task. None selects the configured
+	 * default provider.
+	 * @pre Supply a local controller or null. Keep transfer paths reserved
+	 * until a terminal event.
+	 * @validation Activation delegates configuration, login and request checks
+	 * to the native dispatcher.
+	 * @param Controller Controller of the local account, or null for a server.
+	 * @param Provider Configured distribution instance name.
+	 * @param Request Parameters for the current operation.
+	 * @return An asynchronous task for this player and provider.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Distribution", meta = (BlueprintInternalUseOnly = "true"))
-	static MODDISTRIBUTION_API UModProviderTask* ExecuteModProviderRequest(APlayerController* Controller, FName Provider,
-	                                                                      const FModProviderRequest& Request);
+	static MODDISTRIBUTION_API UModProviderTask*
+	ExecuteModProviderRequest(APlayerController* Controller, FName Provider, const FModProviderRequest& Request);
 
 	/** @brief Creates a dormant interactive login or refresh task.
-	 * @validation Activation reports missing login services and invalid controllers through OnFailed.
+	 * @validation Activation reports missing login services and invalid
+	 * controllers through OnFailed.
+	 * @param Controller Controller of the local account, or null for a server.
+	 * @param Provider Configured distribution instance name.
+	 * @return Task that requests fresh credentials.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Distribution", meta = (BlueprintInternalUseOnly = "true"))
-	static MODDISTRIBUTION_API UModProviderTask* RefreshModProviderSession(APlayerController* Controller, FName Provider);
+	static MODDISTRIBUTION_API UModProviderTask* RefreshModProviderSession(APlayerController* Controller,
+	                                                                       FName Provider);
 
-	/// Starts the selected operation once and broadcasts exactly one terminal event, possibly inline.
+	/** @brief Starts the selected operation once and broadcasts exactly one
+	 * terminal event, possibly inline.
+	 */
 	MODDISTRIBUTION_API void Activate() override;
 
-	/// Requests cancellation before or during execution. Repeated calls and late cancellation are ignored.
+	/** @brief Requests cancellation before or during execution. Repeated calls
+	 * and late cancellation are ignored.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Distribution")
 	MODDISTRIBUTION_API void Cancel();
 
@@ -59,13 +80,23 @@ public:
 	FModProviderTaskEvent OnCancelled;
 
 private:
-	/// Captures the player at creation so a removed controller cannot fall back to server credentials.
+	/** @brief Captures the player at creation so a removed controller cannot
+	 * fall back to server credentials.
+	 * @param Controller Controller of the local account, or null for a server.
+	 * @param Provider Configured distribution instance name.
+	 * @return A new deferred provider task.
+	 */
 	static UModProviderTask* Create(APlayerController* Controller, FName Provider);
 
-	/// Updates the shared output pins while activation is live.
+	/** @brief Updates the shared output pins while activation is live.
+	 * @param Bytes Data buffer for this operation.
+	 * @param TotalBytes Source length in bytes, negative if unknown.
+	 */
 	void Report(int64 Bytes, int64 TotalBytes);
 
-	/// Selects one terminal event and releases the async proxy.
+	/** @brief Selects one terminal event and releases the async proxy.
+	 * @param Result Operation outcome or completed scan.
+	 */
 	void Finish(FModProviderResult Result);
 
 	/// Weak to avoid retaining a removed player.

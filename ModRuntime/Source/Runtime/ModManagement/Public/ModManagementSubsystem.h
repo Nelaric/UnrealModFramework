@@ -35,8 +35,10 @@ class UModManagementSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
-	/** @brief Starts one local import without requiring credentials or a provider.
-	 * @param ModPath Physical path, Android content URI or retained Apple document reference.
+	/** @brief Starts one local import without requiring credentials or a
+	 * provider.
+	 * @param ModPath Physical path, Android content URI or retained Apple
+	 * document reference.
 	 * @return Live task. Bind its delegates before the next game-thread tick.
 	 * @pre Call on the game thread while the GameInstance is active.
 	 * @details The Blueprint Import Mod node activates its own task directly.
@@ -162,29 +164,37 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mods|Profiles")
 	MODMANAGEMENT_API FModManagementResult CloneProfile(const FString& Source, const FString& Name);
 
-	/** @brief Removes a saved, inactive profile without deleting any installed package.
+	/** @brief Removes a saved, inactive profile without deleting any installed
+	 * package.
 	 * @param Name A profile other than Default or the current selection.
-	 * @return The persistence result, or a conflict when the named profile is protected.
+	 * @return The persistence result, or a conflict when the named profile is
+	 * protected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mods|Profiles")
 	MODMANAGEMENT_API FModManagementResult DeleteProfile(const FString& Name);
 
 	/** @brief Ranks otherwise independent packages in the active profile.
-	 * @param OrderedGuids Preferred order, earliest first. Empty restores deterministic GUID order.
-	 * @return The activation result. Dependencies always take precedence over preferences.
+	 * @param OrderedGuids Preferred order, earliest first. Empty restores
+	 * deterministic GUID order.
+	 * @return The activation result. Dependencies always take precedence over
+	 * preferences.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mods|Profiles")
 	MODMANAGEMENT_API FModManagementResult SetLoadOrder(const TArray<FGuid>& OrderedGuids);
 
 	/** @brief Saves game-defined text for this Mod in the active profile.
 	 * @param Guid Persistent Mod identity.
-	 * @param Settings Opaque text, up to 64 Ki characters. Never include account credentials.
+	 * @param Settings Opaque text, up to 64 Ki characters. Never include
+	 * account credentials.
 	 * @return The persistence outcome. Installed files are unaffected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mods|Profiles")
 	MODMANAGEMENT_API FModManagementResult SetModSettings(FGuid Guid, const FString& Settings);
 
-	/// Returns the current profile's saved settings, or empty when the Mod has no settings.
+	/** @brief Returns the current profile's saved settings, or empty when the
+	 * Mod has no settings.
+	 * @param Guid Persistent identity assigned by the Mod author.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Mods|Profiles")
 	MODMANAGEMENT_API FString GetModSettings(FGuid Guid) const;
 
@@ -241,7 +251,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mods|Packs")
 	MODMANAGEMENT_API FModManagementResult ImportModPack(const FString& Json, const FString& Name,
-	                                                    TArray<FModPackItem>& OutMissing);
+	                                                     TArray<FModPackItem>& OutMissing);
 
 public:
 	/** @brief Connects this instance to shared installation and loader events.

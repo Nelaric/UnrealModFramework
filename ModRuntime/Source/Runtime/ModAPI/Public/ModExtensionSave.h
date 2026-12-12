@@ -49,7 +49,9 @@ struct FModSaveRecord
 	bool bRequired = true;
 	/// Namespaced opaque data blocks.
 	TArray<FModSaveBlock> Blocks;
-	/// Persistent v6 identity. Invalid for legacy records, even for GUID-shaped names.
+	/** @brief Persistent v6 identity. Invalid for legacy records, even for
+	 * GUID-shaped names.
+	 */
 	FGuid Guid;
 	/// Published v6 package version at capture time.
 	FString Version;
@@ -57,7 +59,9 @@ struct FModSaveRecord
 	FString DisplayName;
 };
 
-/// Recovery metadata for a saved GUID absent from a supplied package inventory.
+/** @brief Recovery metadata for a saved GUID absent from a supplied package
+ * inventory.
+ */
 struct FModSaveMissingMod
 {
 	/// Identity to locate in the distribution catalog.
@@ -153,10 +157,11 @@ public:
 	/** @brief Lists missing v6 Mods before World preparation, in snapshot order.
 	 * @param Snapshot Save to inspect, typically returned by ReadFile.
 	 * @param AvailableGuids Installed or selected GUIDs supplied by the game.
-	 * @param Missing Receives all missing GUID records on success, including optional ones.
+	 * @param Missing Receives all missing GUID records on success, including
+	 * optional ones.
 	 * @param Error Receives the diagnostic on failure.
-	 * @validation Checks snapshot bounds and identities. Version compatibility remains
-	 * the responsibility of Admit after the game selects its packages.
+	 * @validation Checks snapshot bounds and identities. Version compatibility
+	 * remains the responsibility of Admit after the game selects its packages.
 	 * @return True on success. Failure leaves Missing unchanged.
 	 */
 	static bool GetMissingMods(const FModSaveSnapshot& Snapshot, const TSet<FGuid>& AvailableGuids,

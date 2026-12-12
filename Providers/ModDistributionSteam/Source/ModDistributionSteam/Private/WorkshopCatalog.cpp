@@ -32,7 +32,8 @@ static EUGCQuery SearchOrder(const FModProviderRequest& Request)
 	{
 		return k_EUGCQuery_RankedByPublicationDate;
 	}
-	if (Sort.Equals(TEXT("Popular"), ESearchCase::IgnoreCase) || Sort.Equals(TEXT("Subscribers"), ESearchCase::IgnoreCase))
+	if (Sort.Equals(TEXT("Popular"), ESearchCase::IgnoreCase) ||
+	    Sort.Equals(TEXT("Subscribers"), ESearchCase::IgnoreCase))
 	{
 		return k_EUGCQuery_RankedByTotalUniqueSubscriptions;
 	}
@@ -96,8 +97,8 @@ static bool ApplyFilters(ISteamUGC& UGC, UGCQueryHandle_t Query, const FModProvi
 
 UGCQueryHandle_t OpenCatalogQuery(ISteamUGC& UGC, AppId_t AppId, const FModProviderRequest& Request, uint32 Page)
 {
-	const EUGCQuery Order = Request.Operation == EModProviderOperation::Search ? SearchOrder(Request)
-	                                                                         : k_EUGCQuery_RankedByVote;
+	const EUGCQuery Order =
+	    Request.Operation == EModProviderOperation::Search ? SearchOrder(Request) : k_EUGCQuery_RankedByVote;
 	const UGCQueryHandle_t Query =
 	    UGC.CreateQueryAllUGCRequest(Order, k_EUGCMatchingUGCType_Items_ReadyToUse, k_uAppIdInvalid, AppId, Page);
 	if (Query != k_UGCQueryHandleInvalid && !ApplyFilters(UGC, Query, Request))
@@ -318,7 +319,8 @@ bool PreparePublication(FModProviderRequest& Request, FPublication& Out)
 	// Steam permits 100 key-value pairs, including the GUID and game version.
 	const int32 NumKeys = 1 + Listing.Categories.Num() + Listing.Platforms.Num() + !Request.GameVersion.IsEmpty();
 	return TagBytes <= k_cchTagListMax && NumKeys <= 100 && FTCHARToUTF8(*Request.GameVersion).Length() <= 255 &&
-	       ValidKeyValues(Listing.Categories) && ValidKeyValues(Listing.Platforms) && WriteMetadata(Listing, Out.Metadata);
+	       ValidKeyValues(Listing.Categories) && ValidKeyValues(Listing.Platforms) &&
+	       WriteMetadata(Listing, Out.Metadata);
 }
 
 static bool SetTags(ISteamUGC& UGC, UGCUpdateHandle_t Update, const TArray<FString>& Tags)

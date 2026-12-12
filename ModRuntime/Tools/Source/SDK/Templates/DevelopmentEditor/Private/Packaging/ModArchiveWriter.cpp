@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveWriter.cpp
- * @brief Streams UMFMOD v6 payloads and publishes their trailing index and fixed header.
+ * @brief Streams UMFMOD v6 payloads and publishes their trailing index and
+ * fixed header.
  */
 #include "ModArchiveWriter.h"
 

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file NexusDownload.cpp
- * @brief Resolves a mod's physical versions, redeems website grants and streams signed CDN responses.
+ * @brief Resolves a mod's physical versions, redeems website grants and
+ * streams signed CDN responses.
  */
 #include "NexusOperation.h"
 
@@ -13,7 +14,9 @@ namespace Mod::Distribution::Nexus
 {
 namespace
 {
-/** @brief Nexus file IDs are scoped to the game. The persistent listing ID always identifies the mod page. */
+/** @brief Nexus file IDs are scoped to the game. The persistent listing ID
+ * always identifies the mod page.
+ */
 struct FVersion
 {
 	FString Id;
@@ -33,8 +36,8 @@ struct FVersion
 		const FString Category = Field(File, TEXT("category")).ToUpper();
 		Id = Field(File, TEXT("fileId"));
 		Version = Field(File, TEXT("version"));
-		if (Field(File, TEXT("modId")) != Mod.ItemId || !IsId(Id) || Version.IsEmpty() ||
-		    Category == TEXT("REMOVED") || Category == TEXT("ARCHIVED") || Category.IsEmpty() ||
+		if (Field(File, TEXT("modId")) != Mod.ItemId || !IsId(Id) || Version.IsEmpty() || Category == TEXT("REMOVED") ||
+		    Category == TEXT("ARCHIVED") || Category.IsEmpty() ||
 		    !ReadIdentity(Field(File, TEXT("description")), Guid) ||
 		    (Guid.IsValid() && Mod.Guid.IsValid() && Guid != Mod.Guid))
 		{
@@ -147,7 +150,8 @@ void FOperation::SelectFiles(const TArray<TSharedPtr<FJsonValue>>& Files)
 	}
 	if (!Choice || bAmbiguous)
 	{
-		Fail(TEXT("UserActionRequired"), TEXT("Select an available, unambiguous file version on Nexus Mods."), Website());
+		Fail(TEXT("UserActionRequired"), TEXT("Select an available, unambiguous file version on Nexus Mods."),
+		     Website());
 		return;
 	}
 	Item = Choice->Listing(Item, Website(Choice->Id));
@@ -171,8 +175,9 @@ void FOperation::RequestLinks(const FString& FileId)
 		const TOptional<FString> User = FGenericPlatformHttp::GetUrlParameter(Url, TEXT("user_id"));
 		int64 Until = 0;
 		if ((User && !Context.AccountId.IsEmpty() && *User != Context.AccountId) ||
-		    ((Key || Expires) && (!Key || Key->IsEmpty() || !Expires || !IsId(*Expires) ||
-		                          !LexTryParseString(Until, **Expires) || Until <= FDateTime::UtcNow().ToUnixTimestamp())))
+		    ((Key || Expires) &&
+		     (!Key || Key->IsEmpty() || !Expires || !IsId(*Expires) || !LexTryParseString(Until, **Expires) ||
+		      Until <= FDateTime::UtcNow().ToUnixTimestamp())))
 		{
 			Fail(TEXT("UserActionRequired"), TEXT("Get a fresh download link for the signed-in Nexus account."),
 			     Item.DownloadUrl);

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Keeps the actual system selection alive across the picker-to-worker handoff.
 #include "ModAppleFileSource.h"
 
@@ -90,8 +90,9 @@ bool CopyCoordinated(Private::FModFileCopy& Copy, NSURL* URL)
 }
 } // namespace
 
-FString RetainPickedModSource(NSURL* FileURL)
+FString RetainPickedModSource(CFURLRef Reference)
 {
+    NSURL* FileURL = (__bridge NSURL*)Reference;
     @autoreleasepool
     {
         if (!IsLocalFile(FileURL))

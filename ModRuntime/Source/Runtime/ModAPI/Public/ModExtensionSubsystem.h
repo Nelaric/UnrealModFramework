@@ -116,7 +116,9 @@ struct FNativePlayerRule
 /// Rules supplied by the game before preparing a World.
 struct FWorldPolicy
 {
-	/// Overrides admission grants by lowercase v6 GUID digits or v5 ID at first World preparation.
+	/** @brief Overrides admission grants by lowercase v6 GUID digits or v5 ID at
+	 * first World preparation.
+	 */
 	TMap<FString, TSet<FName>> Grants;
 	/// Explicit names and grants for native object lookup and construction.
 	TMap<FName, FNativeObjectRule> NativeObjects;
@@ -130,7 +132,9 @@ struct FWorldPolicy
 	Mod::Loader::FPackageSelection Selection;
 	/// Optional authoritative fingerprint to match before opening gameplay.
 	FString ExpectedGameplayDigest;
-	/// Resolves a selected package to a gameplay release ID. A v6 package has no archive digest.
+	/** @brief Resolves a selected package to a gameplay release ID. A v6 package
+	 * has no archive digest.
+	 */
 	TFunction<FString(const Mod::Loader::FMountedPackage&)> GameplayReleaseId;
 	/// Optional host admission check before loading extension resources.
 	TFunction<bool(FString&)> ValidatePreparation;

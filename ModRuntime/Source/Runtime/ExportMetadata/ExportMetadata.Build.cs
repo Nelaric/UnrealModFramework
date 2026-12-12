@@ -40,10 +40,13 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Sets export definitions and registers native host generation steps for UBT.</summary>
-	/// <param name="target">The host target rules to update.</param>
-	/// <param name="buildNativeTools">Whether a pre-build step may build missing native tools.</param>
-	/// <exception cref="BuildException">Required host target inputs or bootstrap prerequisites are invalid.</exception>
+	/** @brief <summary>Sets export definitions and registers native host
+	 * generation steps for UBT.</summary> <param name="target">The host target
+	 * rules to update.</param> <param name="buildNativeTools">Whether a
+	 * pre-build step may build missing native tools.</param> <exception
+	 * cref="BuildException">Required host target inputs or bootstrap
+	 * prerequisites are invalid.</exception>
+	 */
 	public static void ConfigureTarget(TargetRules target, bool buildNativeTools = true)
 	{
 		bool bootstrap = IsBootstrap();
@@ -135,8 +138,10 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Adds a private ModAPI dependency when the owner has no ModAPI dependency.</summary>
-	/// <param name="owner">The module that owns the host exports.</param>
+	/** @brief <summary>Adds a private ModAPI dependency when the owner has no
+	 * ModAPI dependency.</summary> <param name="owner">The module that owns the
+	 * host exports.</param>
+	 */
 	private static void ConfigureHost(ModuleRules owner)
 	{
 		if (
@@ -148,11 +153,14 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Registers C++ exports and redirects stock UBT host builds to source copies.</summary>
-	/// <param name="owner">The module that owns the C++ export declarations.</param>
-	/// <param name="target">The target selecting the source-copy variant.</param>
-	/// <param name="addModuleDirectory">Registers a generated source root with UBT.</param>
-	/// <exception cref="BuildException">UBT cannot locate or register the module's source roots.</exception>
+	/** @brief <summary>Registers C++ exports and redirects stock UBT host builds
+	 * to source copies.</summary> <param name="owner">The module that owns the
+	 * C++ export declarations.</param> <param name="target">The target
+	 * selecting the source-copy variant.</param> <param
+	 * name="addModuleDirectory">Registers a generated source root with
+	 * UBT.</param> <exception cref="BuildException">UBT cannot locate or
+	 * register the module's source roots.</exception>
+	 */
 	public static void ConfigureExportModule(
 		ModuleRules owner,
 		ReadOnlyTargetRules target,
@@ -457,7 +465,9 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Passes the resolved target and toolchain from a reflected framework module to UHT.</summary>
+	/** @brief <summary>Passes the resolved target and toolchain from a reflected
+	 * framework module to UHT.</summary>
+	 */
 	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target)
 	{
 		if (!IsHostTarget(target))
@@ -498,9 +508,7 @@ public class ExportMetadata : ModuleRules
 		// Mobile DLC builds require the matching game cook flavor and target SDK.
 		// A desktop SDK keeps its existing targets unless the game opts into them.
 		game.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
-		var modCookTargets = (cookTargets ?? new List<string>())
-			.Distinct(StringComparer.Ordinal)
-			.ToArray();
+		var modCookTargets = (cookTargets ?? new List<string>()).Distinct(StringComparer.Ordinal).ToArray();
 		var modBackends = new Dictionary<string, string>();
 		foreach (
 			var platform in new[]

@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file SdkCatalog.cpp
- * @brief Reads ModSDKTool's copy-ready plugin layout and copies only its explicitly inventoried files.
+ * @brief Reads ModSDKTool's copy-ready plugin layout and copies only its
+ * explicitly inventoried files.
  */
 #include "SdkCatalog.h"
 
@@ -179,8 +180,8 @@ bool IsVersion(const FString& Version)
 	}
 	for (const FString& Component : Components)
 	{
-		if (Component.IsEmpty() || Component.Len() > 9 || !Component.IsNumeric() ||
-		    Component.StartsWith(TEXT("+")) || Component.StartsWith(TEXT("-")))
+		if (Component.IsEmpty() || Component.Len() > 9 || !Component.IsNumeric() || Component.StartsWith(TEXT("+")) ||
+		    Component.StartsWith(TEXT("-")))
 		{
 			return false;
 		}

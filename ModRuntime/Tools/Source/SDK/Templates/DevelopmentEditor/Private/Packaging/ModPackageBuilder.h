@@ -59,13 +59,17 @@ struct FModPackageRequest
 class FModPackageBuilder
 {
 public:
-	/** @brief Builds a GUID-based archive from an interactive or automated request.
+	/** @brief Builds a GUID-based archive from an interactive or automated
+	 * request.
 	 * @param Request Author project inputs in the version 5 request format.
 	 * @param WorkDirectory Private task directory.
 	 * @param OutResult Receives the artifact metadata or an error.
-	 * @validation Rechecks project paths at build time and delegates identity resolution to StageProjectContent.
-	 * @sideeffects A first build may persist a GUID in the author project's DefaultGame.ini.
-	 * @failure The workspace and established identity remain available for diagnosis and retries.
+	 * @validation Rechecks project paths at build time and delegates identity
+	 * resolution to StageProjectContent.
+	 * @sideeffects A first build may persist a GUID in the author project's
+	 * DefaultGame.ini.
+	 * @failure The workspace and established identity remain available for
+	 * diagnosis and retries.
 	 * @return True when the complete selected target set has been published.
 	 */
 	static bool Build(const FModPackageRequest& Request, const FString& WorkDirectory,

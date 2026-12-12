@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageArchive.cpp
- * @brief Shares read-only archive inspection with the loader and prepares physical host payloads for mounting.
+ * @brief Shares read-only archive inspection with the loader and prepares
+ * physical host payloads for mounting.
  */
 #include "ModPackageArchive.h"
 
@@ -112,7 +113,8 @@ bool FailTransfer(FLoadResult& Result, FPreparationBudget Budget, ELoadError Err
 bool MatchesDigest(IFileHandle& File, uint64 Size, const FString& Digest, FPreparationBudget Budget)
 {
 	FSha256 Hash;
-	return ReadChunks(File, Size, Budget, [&Hash](const uint8* Data, int64 Count) { return Hash.Update(Data, Count); }) &&
+	return ReadChunks(File, Size, Budget,
+	                  [&Hash](const uint8* Data, int64 Count) { return Hash.Update(Data, Count); }) &&
 	       Hash.Finish().Equals(Digest, ESearchCase::IgnoreCase);
 }
 
@@ -124,12 +126,9 @@ bool MatchesSource(IFileHandle& Source, uint64 Offset, IFileHandle& File, uint64
 	}
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(static_cast<int32>(FMath::Min<uint64>(Size, ChunkSize)));
-	return ReadChunks(File, Size, Budget,
-	                  [&Source, &Buffer](const uint8* Data, int64 Count)
-	                  {
-		                  return Source.Read(Buffer.GetData(), Count) &&
-		                         FMemory::Memcmp(Buffer.GetData(), Data, Count) == 0;
-	                  });
+	return ReadChunks(
+	    File, Size, Budget, [&Source, &Buffer](const uint8* Data, int64 Count)
+	    { return Source.Read(Buffer.GetData(), Count) && FMemory::Memcmp(Buffer.GetData(), Data, Count) == 0; });
 }
 
 bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, const TArray<FEntry>& Entries,
@@ -140,16 +139,16 @@ bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, 
 	FSha256 Whole;
 	const auto Update = [&Whole](const uint8* Data, int64 Count) { return Whole.Update(Data, Count); };
 	const uint64 Start = static_cast<uint64>(Bytes.Header.Num()) + Bytes.Manifest.Num();
-	if (!Update(Bytes.Header.GetData(), Bytes.Header.Num()) || !Update(Bytes.Manifest.GetData(), Bytes.Manifest.Num()) ||
-	    !Input.Seek(static_cast<int64>(Start)) || !ReadChunks(Input, Entries[0].Offset - Start, Budget, Update))
+	if (!Update(Bytes.Header.GetData(), Bytes.Header.Num()) ||
+	    !Update(Bytes.Manifest.GetData(), Bytes.Manifest.Num()) || !Input.Seek(static_cast<int64>(Start)) ||
+	    !ReadChunks(Input, Entries[0].Offset - Start, Budget, Update))
 	{
 		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Could not read the v5 payload."));
 	}
 	for (const FEntry& Entry : Entries)
 	{
 		FSha256 Payload;
-		if (!ReadChunks(Input, Entry.Size, Budget,
-		                [&Whole, &Payload](const uint8* Data, int64 Count)
+		if (!ReadChunks(Input, Entry.Size, Budget, [&Whole, &Payload](const uint8* Data, int64 Count)
 		                { return Whole.Update(Data, Count) && Payload.Update(Data, Count); }) ||
 		    !Payload.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase))
 		{
@@ -158,9 +157,11 @@ bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, 
 		}
 	}
 	const uint64 End = Entries.Last().Offset + Entries.Last().Size;
-	if (!ReadChunks(Input, Bytes.IndexOffset - End, Budget, Update) || !Update(Bytes.Index.GetData(), Bytes.Index.Num()))
+	if (!ReadChunks(Input, Bytes.IndexOffset - End, Budget, Update) ||
+	    !Update(Bytes.Index.GetData(), Bytes.Index.Num()))
 	{
-		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Could not finish reading the v5 archive."));
+		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
+		                    TEXT("Could not finish reading the v5 archive."));
 	}
 	Result.Package.ArchiveSha256 = Whole.Finish();
 	return !Result.Package.ArchiveSha256.IsEmpty() ||
@@ -254,9 +255,8 @@ bool VerifyCache(IPlatformFile& Files, IFileHandle& Source, const FString& Direc
 		}
 		// GUID and version can stay the same across a reinstall. Reuse v6 files only when
 		// their exact bytes still match this handle's selected target.
-		const bool bMatches = Entry.Digest.IsEmpty()
-		                          ? MatchesSource(Source, Entry.Offset, *File, Entry.Size, Budget)
-		                          : MatchesDigest(*File, Entry.Size, Entry.Digest, Budget);
+		const bool bMatches = Entry.Digest.IsEmpty() ? MatchesSource(Source, Entry.Offset, *File, Entry.Size, Budget)
+		                                             : MatchesDigest(*File, Entry.Size, Entry.Digest, Budget);
 		if (!bMatches)
 		{
 			return false;
@@ -283,11 +283,9 @@ bool ExtractEntry(IFileHandle& Input, const FString& Pending, const FEntry& Entr
 		LegacyHash.Emplace();
 	}
 	const auto Write = [&Output, &LegacyHash](const uint8* Data, int64 Count)
-	{
-		return (!LegacyHash || LegacyHash->Update(Data, Count)) && Output->Write(Data, Count);
-	};
-	if (!Output || !ReadChunks(Input, Entry.Size, Budget, Write) ||
-	    Output->Tell() != static_cast<int64>(Entry.Size) || !Output->Flush())
+	{ return (!LegacyHash || LegacyHash->Update(Data, Count)) && Output->Write(Data, Count); };
+	if (!Output || !ReadChunks(Input, Entry.Size, Budget, Write) || Output->Tell() != static_cast<int64>(Entry.Size) ||
+	    !Output->Flush())
 	{
 		return FailTransfer(Result, Budget, ELoadError::CacheFailure, TEXT("Could not extract ") + Entry.Path);
 	}
@@ -360,8 +358,7 @@ bool PrepareCache(IFileHandle& Input, const FArchiveContents& Contents, FPrepara
 	}
 	// A concurrent publisher may have won the directory name. Only accept its complete,
 	// independently verified target, even if both packages carry the same GUID and version.
-	if (!Files.MoveFile(*OutCacheDirectory, *Pending) &&
-	    !VerifyCache(Files, Input, OutCacheDirectory, Entries, Budget))
+	if (!Files.MoveFile(*OutCacheDirectory, *Pending) && !VerifyCache(Files, Input, OutCacheDirectory, Entries, Budget))
 	{
 		return FailTransfer(Result, Budget, ELoadError::CacheFailure,
 		                    TEXT("The prepared cache directory could not be committed."));

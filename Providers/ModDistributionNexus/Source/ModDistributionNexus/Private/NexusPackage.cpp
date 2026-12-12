@@ -1,7 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file NexusPackage.cpp
- * @brief Streaming ZIP transport for a single UMF package on desktop and mobile.
- * @details The ZIP CRC is part of the container format. Identity and installation remain with ModRuntime.
+ * @brief Streaming ZIP transport for a single UMF package on desktop and
+ * mobile.
+ * @details The ZIP CRC is part of the container format. Identity and
+ * installation remain with ModRuntime.
  */
 #include "NexusPackage.h"
 
@@ -60,14 +62,14 @@ uint64 Read64(const uint8* Ptr)
 	return uint64(Read32(Ptr)) | (uint64(Read32(Ptr + 4)) << 32);
 }
 
-/** @brief Produces a stored ZIP member with a data descriptor, so uploading requires one pass and no scratch files. */
+/** @brief Produces a stored ZIP member with a data descriptor, so uploading
+ * requires one pass and no scratch files.
+ */
 class FZipSource final : public FPackageSource
 {
 public:
 	explicit FZipSource(TUniquePtr<FArchive> InFile)
-	    : File(MoveTemp(InFile))
-	    , Length(File->TotalSize())
-	    , bLarge(Length >= int64(MAX_uint32) - 256)
+	    : File(MoveTemp(InFile)), Length(File->TotalSize()), bLarge(Length >= int64(MAX_uint32) - 256)
 	{
 		MakeHeader(Head, false);
 		MakeTrailer();
@@ -207,7 +209,9 @@ private:
 constexpr int32 TailWindow = 320 * 1024;
 constexpr int32 BlockSize = 64 * 1024;
 
-/** @brief Resolves ZIP64 length overrides inside an already bounded central directory entry. */
+/** @brief Resolves ZIP64 length overrides inside an already bounded central
+ * directory entry.
+ */
 bool MemberSizes(const uint8* Entry, uint64& Packed, uint64& Unpacked)
 {
 	Packed = Read32(Entry + 20);
@@ -248,17 +252,17 @@ bool MemberSizes(const uint8* Entry, uint64& Packed, uint64& Unpacked)
 	return false;
 }
 
-/** @brief Extracts a single stored or deflated package into the exclusive caller path.
- * @details The HTTP thread owns Serialize until request completion or cancellation. The game thread
- * subsequently commits or discards the file. No path from a remote ZIP is ever passed to a file API.
+/** @brief Extracts a single stored or deflated package into the exclusive
+ * caller path.
+ * @details The HTTP thread owns Serialize until request completion or
+ * cancellation. The game thread subsequently commits or discards the file.
+ * No path from a remote ZIP is ever passed to a file API.
  */
 class FPackageReceiver final : public FPackageSink
 {
 public:
 	FPackageReceiver(const FString& InPath, int64 InExpected, TUniquePtr<FArchive> InFile)
-	    : Path(InPath)
-	    , Expected(InExpected)
-	    , File(MoveTemp(InFile))
+	    : Path(InPath), Expected(InExpected), File(MoveTemp(InFile))
 	{
 		SetIsSaving(true);
 	}

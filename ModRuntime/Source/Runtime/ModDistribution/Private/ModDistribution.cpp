@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModDistribution.cpp
- * @brief Registers provider types, resolves configured instances and dispatches cancellable game-thread operations.
+ * @brief Registers provider types, resolves configured instances and
+ * dispatches cancellable game-thread operations.
  */
 #include "ModProvider.h"
 
@@ -155,7 +156,8 @@ void NormalizeResponse(FName Provider, const FModProviderRequest& Request, FModP
 		{
 			Result.FilePath.Reset();
 		}
-		else if ((!Result.FilePath.IsEmpty() && !Result.FilePath.Equals(Request.FilePath, ESearchCase::CaseSensitive)) ||
+		else if ((!Result.FilePath.IsEmpty() &&
+		          !Result.FilePath.Equals(Request.FilePath, ESearchCase::CaseSensitive)) ||
 		         !IFileManager::Get().FileExists(*Request.FilePath))
 		{
 			Result = Private::Failure(TEXT("DownloadFailed"), TEXT("The requested staging file was not delivered."));
@@ -183,7 +185,8 @@ void NormalizeResponse(FName Provider, const FModProviderRequest& Request, FModP
 		}
 		if (Result.bSuccess && Item.ItemId.IsEmpty())
 		{
-			Result = Private::Failure(TEXT("InvalidResponse"), TEXT("A provider record is missing its remote item ID."));
+			Result =
+			    Private::Failure(TEXT("InvalidResponse"), TEXT("A provider record is missing its remote item ID."));
 			return;
 		}
 	}
@@ -192,7 +195,9 @@ void NormalizeResponse(FName Provider, const FModProviderRequest& Request, FModP
 struct FProviderCall;
 TArray<TSharedPtr<FProviderCall>> ActiveCalls;
 
-/// One logical request may enter a silent login and retry once after a definite authentication rejection.
+/** @brief One logical request may enter a silent login and retry once after
+ * a definite authentication rejection.
+ */
 struct FProviderCall : TSharedFromThis<FProviderCall>
 {
 	TSharedPtr<Private::FSessionState> Session;
@@ -269,26 +274,26 @@ struct FProviderCall : TSharedFromThis<FProviderCall>
 		bRenewed = true;
 		const uint32 LoginStep = ++Step;
 		const TWeakPtr<FProviderCall> WeakCall = AsShared();
-		TFunction<void()> CancelLogin = Session->Refresh(
-		    false,
-		    [WeakCall, LoginStep, ActionUrl = MoveTemp(ActionUrl)](FModProviderResult Result)
-		    {
-			    const TSharedPtr<FProviderCall> Call = WeakCall.Pin();
-			    if (!Call || !Call->CanDeliver(LoginStep))
-			    {
-				    return;
-			    }
-			    if (Result.bSuccess)
-			    {
-				    Call->Dispatch();
-				    return;
-			    }
-			    if (Result.ActionUrl.IsEmpty())
-			    {
-				    Result.ActionUrl = ActionUrl;
-			    }
-			    Call->Finish(MoveTemp(Result));
-		    });
+		TFunction<void()> CancelLogin =
+		    Session->Refresh(false,
+		                     [WeakCall, LoginStep, ActionUrl = MoveTemp(ActionUrl)](FModProviderResult Result)
+		                     {
+			                     const TSharedPtr<FProviderCall> Call = WeakCall.Pin();
+			                     if (!Call || !Call->CanDeliver(LoginStep))
+			                     {
+				                     return;
+			                     }
+			                     if (Result.bSuccess)
+			                     {
+				                     Call->Dispatch();
+				                     return;
+			                     }
+			                     if (Result.ActionUrl.IsEmpty())
+			                     {
+				                     Result.ActionUrl = ActionUrl;
+			                     }
+			                     Call->Finish(MoveTemp(Result));
+		                     });
 		SetCancelAction(LoginStep, MoveTemp(CancelLogin));
 	}
 
@@ -373,8 +378,8 @@ bool Supports(FName Provider, EModProviderOperation Operation)
 	return bRunning && GetProviderSettings(Provider, Route) && ResolveAdapter(Route, Operation).IsValid();
 }
 
-TFunction<void()> Execute(ULocalPlayer* Player, FName Provider, const FModProviderRequest& Request,
-                          FProgress Progress, FComplete Complete)
+TFunction<void()> Execute(ULocalPlayer* Player, FName Provider, const FModProviderRequest& Request, FProgress Progress,
+                          FComplete Complete)
 {
 	if (!Complete)
 	{
@@ -428,7 +433,9 @@ TFunction<void()> Execute(ULocalPlayer* Player, FName Provider, const FModProvid
 	};
 }
 
-/// Keeps the HTTP factories and player lifetime observer within the module's game-thread lifetime.
+/** @brief Keeps the HTTP factories and player lifetime observer within the
+ * module's game-thread lifetime.
+ */
 class FModDistributionModule final : public IModuleInterface
 {
 public:
@@ -438,14 +445,13 @@ public:
 		Private::StartupSessions();
 		RegisterHttpProviders();
 		RegisterProviderFactory(TEXT("Blueprint"), &UModDistributionProvider::CreateAdapter);
-		PruneHandle = FTSTicker::GetCoreTicker().AddTicker(
-		    FTickerDelegate::CreateLambda(
-		        [](float)
-		        {
-			        Private::PruneSessions();
-			        return true;
-		        }),
-		    0.25f);
+		PruneHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		                                                       [](float)
+		                                                       {
+			                                                       Private::PruneSessions();
+			                                                       return true;
+		                                                       }),
+		                                                   0.25f);
 	}
 
 	void ShutdownModule() override

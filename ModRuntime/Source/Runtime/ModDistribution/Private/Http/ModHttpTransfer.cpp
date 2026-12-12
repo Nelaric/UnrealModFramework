@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModHttpTransfer.cpp
- * @brief Streams HTTP payloads without allowing an error body or a mismatched range into a package.
+ * @brief Streams HTTP payloads without allowing an error body or a
+ * mismatched range into a package.
  */
 #include "ModHttpTransfer.h"
 
@@ -67,7 +68,7 @@ FString GetRangeValidator(const TMap<FString, FString>& Headers)
 	}
 	FDateTime Modified;
 	return FDateTime::ParseHttpDate(Headers.FindRef(TEXT("last-modified")), Modified) ? Modified.ToHttpDate()
-	                                                                               : FString();
+	                                                                                  : FString();
 }
 
 int32 RetryDelay(const FString& Header)
@@ -111,18 +112,14 @@ bool FTransfer::Attach(const FHttpRequestRef& Request, FEndpoint Endpoint, FDown
 			    Self->Headers.Reset();
 		    }
 	    });
-	Request->OnHeaderReceived().BindLambda(
-	    [Self](FHttpRequestPtr, const FString& Key, const FString& Value) { Self->ReceiveHeader(Key, Value); });
+	Request->OnHeaderReceived().BindLambda([Self](FHttpRequestPtr, const FString& Key, const FString& Value)
+	                                       { Self->ReceiveHeader(Key, Value); });
 	Request->OnRequestProgress64().BindLambda(
 	    [Self](FHttpRequestPtr, uint64 Uploaded, uint64)
-	    {
-		    Self->Sent.store(static_cast<int64>(FMath::Min<uint64>(Uploaded, MAX_int64)));
-	    });
+	    { Self->Sent.store(static_cast<int64>(FMath::Min<uint64>(Uploaded, MAX_int64))); });
 	Request->OnProcessRequestComplete().BindLambda(
 	    [Self](FHttpRequestPtr Completed, FHttpResponsePtr Response, bool bConnected)
-	    {
-		    Self->Finish(Completed->GetEffectiveURL(), Response, bConnected);
-	    });
+	    { Self->Finish(Completed->GetEffectiveURL(), Response, bConnected); });
 
 	const TWeakPtr<IHttpRequest, ESPMode::ThreadSafe> WeakRequest = Request;
 	return Request->SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2::CreateLambda(

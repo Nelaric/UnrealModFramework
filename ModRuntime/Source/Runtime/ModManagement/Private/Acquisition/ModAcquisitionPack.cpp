@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAcquisitionPack.cpp
- * @brief Fetches missing pack releases before delegating selection and activation to profiles.
+ * @brief Fetches missing pack releases before delegating selection and
+ * activation to profiles.
  */
 #include "ModAcquisitionSubsystem.h"
 #include "Async/Async.h"
@@ -11,7 +12,9 @@
 
 namespace Mod::Management
 {
-/// The profile importer owns the manifest schema. A second import rechecks the actual installed set.
+/** @brief The profile importer owns the manifest schema. A second import
+ * rechecks the actual installed set.
+ */
 struct FPackInstall : TSharedFromThis<FPackInstall>
 {
 	TWeakObjectPtr<UModAcquisitionSubsystem> Owner;
@@ -83,15 +86,16 @@ struct FPackInstall : TSharedFromThis<FPackInstall>
 			Listing.Provider = Item.Provider;
 			Listing.ItemId = Item.ItemId;
 		}
-		Owner->Acquire(Player.Get(), Listing, [Self = AsShared()](bool bSuccess, FModInstallation, FString Error)
-		{
-			if (!bSuccess)
-			{
-				Self->Fail(Error);
-				return;
-			}
-			Self->AcquireNext();
-		});
+		Owner->Acquire(Player.Get(), Listing,
+		               [Self = AsShared()](bool bSuccess, FModInstallation, FString Error)
+		               {
+			               if (!bSuccess)
+			               {
+				               Self->Fail(Error);
+				               return;
+			               }
+			               Self->AcquireNext();
+		               });
 	}
 };
 } // namespace Mod::Management

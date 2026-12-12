@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeCompile.cpp
- * @brief Compiles and validates desktop native libraries for the supported author toolchains.
+ * @brief Compiles and validates desktop native libraries for the supported
+ * author toolchains.
  */
 #include "ModNativeCompile.h"
 

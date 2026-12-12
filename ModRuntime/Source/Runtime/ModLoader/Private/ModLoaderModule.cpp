@@ -291,8 +291,8 @@ void FModLoaderModule::LoadAtStartup()
 	DirectoryWatch.Stop();
 	WatchExclusions.Reset();
 	FLoadPolicy Policy = GConfig ? ReadStartupPolicy(*GConfig) : FLoadPolicy();
-	const bool bScanLocal = !bHasSource && GConfig->GetBoolOrDefault(
-	    TEXT("ModDistribution"), TEXT("bEnableLocalModPlacement"), true, GGameIni);
+	const bool bScanLocal = !bHasSource && GConfig->GetBoolOrDefault(TEXT("ModDistribution"),
+	                                                                 TEXT("bEnableLocalModPlacement"), true, GGameIni);
 	TArray<FString> Paths;
 	if (bHasSource)
 	{

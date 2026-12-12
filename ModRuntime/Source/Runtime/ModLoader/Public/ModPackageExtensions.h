@@ -10,7 +10,9 @@
 #include "Containers/UnrealString.h"
 #include "UObject/SoftObjectPath.h"
 
-/// Parsed extension references use the same canonical lookup keys as mounted packages.
+/** @brief Parsed extension references use the same canonical lookup keys as
+ * mounted packages.
+ */
 namespace Mod::Loader
 {
 /// Bounds for numeric package versions. An empty bound is open.
@@ -168,7 +170,9 @@ struct FPackageExtensions
 	TArray<FContentCandidate> Content;
 	/// Effects to apply at authorized World anchors.
 	TArray<FWorldPatch> Patches;
-	/// Declarations use schema 3 for GUIDs or 1 and 2 for legacy IDs. Zero means absent.
+	/** @brief Declarations use schema 3 for GUIDs or 1 and 2 for legacy IDs.
+	 * Zero means absent.
+	 */
 	int32 SchemaVersion = 0;
 	/// Whether the package has an explicit extensions section.
 	bool bDeclared = false;

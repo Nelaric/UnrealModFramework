@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveRelease.cpp
- * @brief Resolves the running game's target and validates the release in each UMFMOD cook profile.
+ * @brief Resolves the running game's target and validates the release in
+ * each UMFMOD cook profile.
  */
 #include "ModArchiveReader.h"
 
@@ -182,9 +183,8 @@ FString HostReleaseFile(const FString& Platform)
 	// The iOS physical platform file resolves ~/ relative to the read-only application bundle.
 	return TEXT("~/ModRuntimeRelease.json");
 #else
-	FString Directory = FPlatformProperties::RequiresCookedData()
-	                        ? FPaths::GetPath(FPlatformProcess::ExecutablePath())
-	                        : FPaths::ProjectDir() / TEXT("Binaries") / Platform;
+	FString Directory = FPlatformProperties::RequiresCookedData() ? FPaths::GetPath(FPlatformProcess::ExecutablePath())
+	                                                              : FPaths::ProjectDir() / TEXT("Binaries") / Platform;
 #if PLATFORM_MAC
 	if (FPlatformProperties::RequiresCookedData() && FPaths::GetCleanFilename(Directory) == TEXT("MacOS"))
 	{
@@ -285,7 +285,8 @@ bool ReadHostRelease(FHostRelease& Host, FString& Error)
 	}
 	else if (!CheckRelease(*Host.Release, Target) || !MatchesEngine(*Host.Release) ||
 	         (FPlatformProperties::RequiresCookedData() &&
-	          !HasText(*Host.Release, TEXT("cookConfiguration"), UE_BUILD_SHIPPING ? TEXT("Shipping") : TEXT("Development"))))
+	          !HasText(*Host.Release, TEXT("cookConfiguration"),
+	                   UE_BUILD_SHIPPING ? TEXT("Shipping") : TEXT("Development"))))
 	{
 		Error = TEXT("ModRuntimeRelease.json does not describe the running game build or cook target.");
 		return false;
@@ -325,8 +326,8 @@ bool ReadProfile(const FJsonObject& Group, const FHostRelease& Host, FArchiveCon
 	if (!CheckRelease(**Game, Spec))
 	{
 		return Fail(Result, ELoadError::InvalidArchive,
-		            FString::Printf(TEXT("Invalid game release for %s/%s (%s)."),
-		                            Spec.Platform, Spec.Architecture, Spec.CookPlatform));
+		            FString::Printf(TEXT("Invalid game release for %s/%s (%s)."), Spec.Platform, Spec.Architecture,
+		                            Spec.CookPlatform));
 	}
 	if (!MatchesEngine(**Game))
 	{

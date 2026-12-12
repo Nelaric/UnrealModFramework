@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeSources.cpp
- * @brief Stages desktop native code and derives extension declarations from SDK contracts.
+ * @brief Stages desktop native code and derives extension declarations from
+ * SDK contracts.
  */
 #include "ModNativeSources.h"
 
@@ -454,7 +455,8 @@ void Snapshot(const FString& File, const FString& Relative, const FModNativeSour
 	        TEXT("Invalid native source path: ") + File);
 	const FString Destination = Sources.Root / Normalized;
 	auto& Files = IFileManager::Get();
-	Require(Files.MakeDirectory(*FPaths::GetPath(Destination), true) && Files.Copy(*Destination, *File, false) == COPY_OK,
+	Require(Files.MakeDirectory(*FPaths::GetPath(Destination), true) &&
+	            Files.Copy(*Destination, *File, false) == COPY_OK,
 	        TEXT("Could not snapshot native source: ") + File);
 	OutFiles.Add(Destination);
 }

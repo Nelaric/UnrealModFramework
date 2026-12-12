@@ -191,8 +191,8 @@ void FRuntime::InventoryChanged()
 	TGuardValue<bool> Changing(bChanging, true);
 	FPlan Plan;
 	LastResult = ResolveActive(Store(), GetInstallations(), Plan);
-	if (LastResult.Status == EModManagementStatus::Success && LoadAtStartup() && bHasPolicy &&
-	    !Instances.IsEmpty() && Instances[0].IsValid())
+	if (LastResult.Status == EModManagementStatus::Success && LoadAtStartup() && bHasPolicy && !Instances.IsEmpty() &&
+	    Instances[0].IsValid())
 	{
 		LastResult = Activate(*Instances[0].Get(), MoveTemp(Plan));
 	}
@@ -268,8 +268,8 @@ FModManagementResult FRuntime::Remove(UModManagementSubsystem& Owner, FGuid Guid
 		return Validated;
 	}
 	const auto Mounted = Loader::IModLoaderModule::Get().GetMountedPackages();
-	const bool bInUse = Mounted.ContainsByPredicate(
-	    [&](const auto& Package) { return Package.Guid == Guid && Package.Version == Version; });
+	const bool bInUse = Mounted.ContainsByPredicate([&](const auto& Package)
+	                                                { return Package.Guid == Guid && Package.Version == Version; });
 	if (bInUse && (!bHasPolicy || !ManagedIds.Contains(ModKey(Guid))))
 	{
 		return {EModManagementStatus::Conflict, TEXT("A host-managed session owns this installation.")};

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModDistributionSettings.cpp
- * @brief Resolves the enabled instance list and login policy without loading platform SDKs.
+ * @brief Resolves the enabled instance list and login policy without
+ * loading platform SDKs.
  */
 #include "ModDistributionSettings.h"
 
@@ -89,7 +90,8 @@ bool GetProviderSettings(FName Provider, FModProviderSettings& OutSettings)
 		return false;
 	}
 
-	const FName* Instance = Settings.EnabledProviders.FindByKey(Provider.IsNone() ? Settings.DefaultProvider : Provider);
+	const FName* Instance =
+	    Settings.EnabledProviders.FindByKey(Provider.IsNone() ? Settings.DefaultProvider : Provider);
 	if (!Instance)
 	{
 		return false;

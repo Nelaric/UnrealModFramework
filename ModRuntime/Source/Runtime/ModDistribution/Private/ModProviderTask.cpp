@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProviderTask.cpp
- * @brief Preserves Blueprint proxy lifetime across inline completion, player changes and cancellation.
+ * @brief Preserves Blueprint proxy lifetime across inline completion,
+ * player changes and cancellation.
  */
 #include "ModProviderTask.h"
 
@@ -19,7 +20,7 @@ UModProviderTask* UModProviderTask::Create(APlayerController* Controller, FName 
 }
 
 UModProviderTask* UModProviderTask::ExecuteModProviderRequest(APlayerController* Controller, FName Provider,
-                                                             const FModProviderRequest& Request)
+                                                              const FModProviderRequest& Request)
 {
 	UModProviderTask* Task = Create(Controller, Provider);
 	Task->Input = Request;
@@ -42,7 +43,8 @@ void UModProviderTask::Activate()
 	bActivated = true;
 	if (bCancelRequested)
 	{
-		Finish(Mod::Distribution::Private::Failure(TEXT("Cancelled"), TEXT("The task was cancelled before activation.")));
+		Finish(
+		    Mod::Distribution::Private::Failure(TEXT("Cancelled"), TEXT("The task was cancelled before activation.")));
 		return;
 	}
 	if (!bServer && !Player.IsValid())
@@ -53,9 +55,7 @@ void UModProviderTask::Activate()
 
 	// The completion owns the proxy even for a server without a game instance or a world context.
 	Mod::Distribution::FComplete Done = [Task = TStrongObjectPtr<UModProviderTask>(this)](FModProviderResult Result)
-	{
-		Task->Finish(MoveTemp(Result));
-	};
+	{ Task->Finish(MoveTemp(Result)); };
 	TFunction<void()> CancelAction;
 	if (bRefresh)
 	{
@@ -64,11 +64,7 @@ void UModProviderTask::Activate()
 	else
 	{
 		CancelAction = Mod::Distribution::Execute(
-		    Player.Get(), Instance, Input,
-		    [this](int64 Bytes, int64 TotalBytes)
-		    {
-			    Report(Bytes, TotalBytes);
-		    },
+		    Player.Get(), Instance, Input, [this](int64 Bytes, int64 TotalBytes) { Report(Bytes, TotalBytes); },
 		    MoveTemp(Done));
 	}
 

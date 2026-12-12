@@ -1,7 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModUpdateDiscovery.cpp
- * @brief Retrieves provider pages, reconciles subscriptions and selects ModManagement releases.
- * @details Only a complete response can replace a snapshot or cause an acquisition.
+ * @brief Retrieves provider pages, reconciles subscriptions and selects
+ * ModManagement releases.
+ * @details Only a complete response can replace a snapshot or cause an
+ * acquisition.
  */
 #include "Updates/ModUpdateSession.h"
 
@@ -418,12 +420,13 @@ void FUpdateSession::Install(const FModListing& Release)
 	const FGuid Id = Active->Id;
 	Inventory->Acquiring.Add(Source.Guid);
 	TWeakPtr<FUpdateSession> Weak = AsShared();
-	auto Complete = [Weak, History = Inventory, Id, Guid = Source.Guid](bool bSuccess, FModInstallation Local,
-	                                                                  FString Error)
+	auto Complete =
+	    [Weak, History = Inventory, Id, Guid = Source.Guid](bool bSuccess, FModInstallation Local, FString Error)
 	{
 		History->Acquiring.Remove(Guid);
 		const TSharedPtr<FUpdateSession> Session = Weak.Pin();
-		if (Session && !Session->bStopping && Session->Active.IsSet() && Session->Active->Id == Id && Session->IsCurrent())
+		if (Session && !Session->bStopping && Session->Active.IsSet() && Session->Active->Id == Id &&
+		    Session->IsCurrent())
 		{
 			Session->InstalledMod(bSuccess, MoveTemp(Local), MoveTemp(Error));
 		}

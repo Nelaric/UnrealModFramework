@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModMultiplayerPreflight.cpp
- * @brief Compares side-specific requirements with mounted, installed and legacy save state.
+ * @brief Compares side-specific requirements with mounted, installed and
+ * legacy save state.
  */
 #include "ModMultiplayerSubsystem.h"
 
@@ -16,7 +17,9 @@
 
 namespace Mod::Management::Multiplayer
 {
-/// One consistent game-thread view of the local profile. A peer has no trusted disk state.
+/** @brief One consistent game-thread view of the local profile. A peer has
+ * no trusted disk state.
+ */
 struct FLocalInventory
 {
 	TMap<FGuid, TArray<FString>> Installed;
@@ -26,8 +29,8 @@ struct FLocalInventory
 
 bool AllowsSource(const TArray<FString>& Names, const FString& Name)
 {
-	return Names.IsEmpty() || Names.ContainsByPredicate(
-	                               [&Name](const FString& Allowed) { return Name.Equals(Allowed, ESearchCase::IgnoreCase); });
+	return Names.IsEmpty() || Names.ContainsByPredicate([&Name](const FString& Allowed)
+	                                                    { return Name.Equals(Allowed, ESearchCase::IgnoreCase); });
 }
 
 TArray<FName> ResolveProviders(const FModMultiplayerManifest& Manifest)
@@ -80,13 +83,13 @@ void DescribeLocalDifference(const FLocalInventory& Local, const FString& Versio
 		return;
 	}
 
-	const bool bInstalled = Version.IsEmpty() ? !Difference.InstalledVersions.IsEmpty()
-	                                          : Difference.InstalledVersions.Contains(Version);
+	const bool bInstalled =
+	    Version.IsEmpty() ? !Difference.InstalledVersions.IsEmpty() : Difference.InstalledVersions.Contains(Version);
 	if (bInstalled)
 	{
 		const bool bSelected = MatchesVersion(Local.Selected.FindRef(Guid), Version);
-		Difference.Issue = bRestartRequired && bSelected ? EModMultiplayerIssue::PendingRestart
-		                                                : EModMultiplayerIssue::Inactive;
+		Difference.Issue =
+		    bRestartRequired && bSelected ? EModMultiplayerIssue::PendingRestart : EModMultiplayerIssue::Inactive;
 		return;
 	}
 
@@ -176,8 +179,9 @@ void AppendMissingLegacy(const Extension::FModSaveSnapshot& Snapshot, FModMultip
 		auto& Difference = Report.Differences.AddDefaulted_GetRef();
 		Difference.Mod.DisplayName = Record.ModId;
 		Difference.Issue = EModMultiplayerIssue::LegacyMissing;
-		Difference.bBlocking = Record.bRequired || Snapshot.References.ContainsByPredicate(
-		                                             [&Record](const auto& Ref) { return Ref.ModId == Record.ModId; });
+		Difference.bBlocking =
+		    Record.bRequired ||
+		    Snapshot.References.ContainsByPredicate([&Record](const auto& Ref) { return Ref.ModId == Record.ModId; });
 		if (Difference.bBlocking)
 		{
 			Report.bReady = false;
@@ -190,8 +194,8 @@ void AppendMissingLegacy(const Extension::FModSaveSnapshot& Snapshot, FModMultip
 }
 } // namespace Mod::Management::Multiplayer
 
-FModMultiplayerManifest UModMultiplayerSubsystem::GetMountedManifest(
-    const TMap<FGuid, EModMultiplayerRequirement>& Requirements) const
+FModMultiplayerManifest
+UModMultiplayerSubsystem::GetMountedManifest(const TMap<FGuid, EModMultiplayerRequirement>& Requirements) const
 {
 	FModMultiplayerManifest Manifest;
 	for (const auto& Package : Mod::Loader::IModLoaderModule::Get().GetMountedPackages())
@@ -213,8 +217,8 @@ FModMultiplayerManifest UModMultiplayerSubsystem::GetMountedManifest(
 }
 
 FModMultiplayerReport UModMultiplayerSubsystem::ComparePeer(const FModMultiplayerManifest& Expected,
-                                                           const FModMultiplayerManifest& Peer,
-                                                           EModMultiplayerRole Role) const
+                                                            const FModMultiplayerManifest& Peer,
+                                                            EModMultiplayerRole Role) const
 {
 	FModMultiplayerReport Report;
 	if (!Mod::Distribution::GetSettings().bEnableMultiplayerSync)
@@ -238,7 +242,7 @@ FModMultiplayerReport UModMultiplayerSubsystem::ComparePeer(const FModMultiplaye
 }
 
 FModMultiplayerReport UModMultiplayerSubsystem::InspectLocal(const FModMultiplayerManifest& Manifest,
-                                                            EModMultiplayerRole Role) const
+                                                             EModMultiplayerRole Role) const
 {
 	using namespace Mod::Management;
 	FModMultiplayerReport Report;
@@ -268,7 +272,7 @@ FModMultiplayerReport UModMultiplayerSubsystem::InspectLocal(const FModMultiplay
 }
 
 FModMultiplayerReport UModMultiplayerSubsystem::Preflight(const FModMultiplayerManifest& Manifest,
-                                                         EModMultiplayerRole Role) const
+                                                          EModMultiplayerRole Role) const
 {
 	if (!Mod::Distribution::GetSettings().bEnableMultiplayerSync)
 	{
@@ -290,7 +294,8 @@ FModMultiplayerReport UModMultiplayerSubsystem::PreflightSave(const FString& Sou
 	return PreflightSnapshot(Snapshot);
 }
 
-FModMultiplayerReport UModMultiplayerSubsystem::PreflightSnapshot(const Mod::Extension::FModSaveSnapshot& Snapshot) const
+FModMultiplayerReport
+UModMultiplayerSubsystem::PreflightSnapshot(const Mod::Extension::FModSaveSnapshot& Snapshot) const
 {
 	using namespace Mod::Extension;
 	FModMultiplayerReport Report;
@@ -309,7 +314,8 @@ FModMultiplayerReport UModMultiplayerSubsystem::PreflightSnapshot(const Mod::Ext
 		Entry.Guid = Record.Guid;
 		Entry.Version = Record.Version;
 		Entry.DisplayName = Record.DisplayName;
-		Entry.Requirement = Record.bRequired ? EModMultiplayerRequirement::Required : EModMultiplayerRequirement::Optional;
+		Entry.Requirement =
+		    Record.bRequired ? EModMultiplayerRequirement::Required : EModMultiplayerRequirement::Optional;
 	}
 	Report = InspectLocal(Manifest, EModMultiplayerRole::Client);
 	if (Report.Error.IsEmpty())

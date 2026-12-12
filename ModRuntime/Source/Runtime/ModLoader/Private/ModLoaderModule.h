@@ -132,23 +132,42 @@ private:
 	/** @brief Prepares a batch under one deadline and reports it in scan order.
 	 * @param Directory Directory to scan for archives.
 	 * @param Policy Host selection, grants and compatibility requirements.
-	 * @param ExplicitPaths Null scans Directory. A non-null list requests only the supplied paths.
+	 * @param ExplicitPaths Null scans Directory. A non-null list requests only
+	 * the supplied paths.
 	 * @param bStartup True when loading the startup package set.
 	 * @return Load outcomes in scan order.
 	 */
 	TArray<FLoadResult> LoadBatch(const FString& Directory, const FLoadPolicy& Policy,
 	                              const TArray<FString>* ExplicitPaths, bool bStartup = false);
 
-	/// Starts legacy directory discovery only when no management source supplies the startup set.
+	/** @brief Starts legacy directory discovery only when no management source
+	 * supplies the startup set.
+	 * @param Directory Absolute directory containing the package files.
+	 * @param Policy Host package selection and admission settings.
+	 * @return Per-file load results or the initial scan error.
+	 */
 	TArray<FLoadResult> LoadLocalStartupPackages(const FString& Directory, const FLoadPolicy& Policy);
 
-	/// Check selected hard dependencies before accepting an explicit removal.
+	/** @brief Check selected hard dependencies before accepting an explicit
+	 * removal.
+	 * @param Error Diagnostic populated when the operation fails.
+	 * @param ModId Canonical GUID digits or legacy package key.
+	 * @return True if removal would break a hard dependency.
+	 */
 	bool HasRequiredConsumer(const FString& ModId, FString& Error) const;
 
-	/// Extensions cannot leave a live game-instance selection.
+	/** @brief Extensions cannot leave a live game-instance selection.
+	 * @param Record Typed document being transferred.
+	 * @return True when a session or package still owns the mount.
+	 */
 	bool HasActiveLeases(const FMountedRecord& Record) const;
 
-	/// Releases engine resources after the last lease drains. No new leases can be created at this point.
+	/** @brief Releases engine resources after the last lease drains. No new
+	 * leases can be created at this point.
+	 * @param Error Diagnostic populated when the operation fails.
+	 * @param ModId Canonical GUID digits or legacy package key.
+	 * @return True when the mount was released.
+	 */
 	bool ReleaseWithdrawnPackage(const FString& ModId, FString& Error);
 
 	/** @brief Applies host admission policy before updating package metadata.

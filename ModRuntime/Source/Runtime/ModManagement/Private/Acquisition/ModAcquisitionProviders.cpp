@@ -24,7 +24,7 @@ bool MatchesNeed(const FModListing& Item, const FNeed& Need)
 	}
 	return (Need.Listing.Version.IsEmpty() || Need.Listing.Version == Item.Version) &&
 	       (Item.Version.IsEmpty() ? Need.Versions.Minimum.IsEmpty() && Need.Versions.Before.IsEmpty()
-	                              : Need.Versions.Contains(Item.Version));
+	                               : Need.Versions.Contains(Item.Version));
 }
 
 void Prefer(TArray<FName>& Providers, FName Provider)
@@ -125,11 +125,12 @@ void FTransferQueue::ResolveNext()
 		// An explicitly selected item, URL or account must not be forwarded to a different provider.
 		Job.Providers = {Target.Provider};
 	}
-	Job.Providers.RemoveAll([&Job](FName Provider)
-	{
-		return (!Job.AllowedProviders.IsEmpty() && !Job.AllowedProviders.Contains(Provider)) ||
-		       !Distribution::Supports(Provider, EModProviderOperation::Download);
-	});
+	Job.Providers.RemoveAll(
+	    [&Job](FName Provider)
+	    {
+		    return (!Job.AllowedProviders.IsEmpty() && !Job.AllowedProviders.Contains(Provider)) ||
+		           !Distribution::Supports(Provider, EModProviderOperation::Download);
+	    });
 	Job.Candidates.Reset();
 	FindSource();
 }
@@ -171,39 +172,41 @@ void FTransferQueue::FindSource()
 			return;
 		}
 		Query.PageSize = 100;
-		Request(Provider, MoveTemp(Query), [this, Provider](FModProviderResult Result)
-		{
-			if (Result.bSuccess)
-			{
-				for (FModListing& Item : Result.Items)
-				{
-					if (MatchesNeed(Item, Active->Current))
-					{
-						Item.Provider = Provider;
-						Active->Candidates.Add(MoveTemp(Item));
-					}
-				}
-			}
-			else
-			{
-				Active->LastFailure = MoveTemp(Result);
-			}
-			if (Active->Candidates.IsEmpty())
-			{
-				FindSource();
-				return;
-			}
-			// Pop the highest compatible release first, comparing the three decimal components.
-			Active->Candidates.StableSort([](const FModListing& Left, const FModListing& Right)
-			{
-				if (Left.Version.IsEmpty() || Right.Version.IsEmpty())
-				{
-					return Left.Version.IsEmpty() && !Right.Version.IsEmpty();
-				}
-				return Loader::FVersionRange{FString(), Right.Version}.Contains(Left.Version);
-			});
-			Fetch();
-		});
+		Request(Provider, MoveTemp(Query),
+		        [this, Provider](FModProviderResult Result)
+		        {
+			        if (Result.bSuccess)
+			        {
+				        for (FModListing& Item : Result.Items)
+				        {
+					        if (MatchesNeed(Item, Active->Current))
+					        {
+						        Item.Provider = Provider;
+						        Active->Candidates.Add(MoveTemp(Item));
+					        }
+				        }
+			        }
+			        else
+			        {
+				        Active->LastFailure = MoveTemp(Result);
+			        }
+			        if (Active->Candidates.IsEmpty())
+			        {
+				        FindSource();
+				        return;
+			        }
+			        // Pop the highest compatible release first, comparing the three decimal components.
+			        Active->Candidates.StableSort(
+			            [](const FModListing& Left, const FModListing& Right)
+			            {
+				            if (Left.Version.IsEmpty() || Right.Version.IsEmpty())
+				            {
+					            return Left.Version.IsEmpty() && !Right.Version.IsEmpty();
+				            }
+				            return Loader::FVersionRange{FString(), Right.Version}.Contains(Left.Version);
+			            });
+			        Fetch();
+		        });
 		return;
 	}
 	if (!Job.LastFailure.Error.IsEmpty())
@@ -249,38 +252,38 @@ void FTransferQueue::Request(FName Source, FModProviderRequest Query, TFunction<
 		{
 			const double Elapsed = FMath::Max(0.001, FPlatformTime::Seconds() - Start);
 			Self->Owner->OnDownloadProgress.Broadcast(Current->Id, Current->Current.Listing.Guid, Received, Total,
-			                                         static_cast<float>(Received / Elapsed));
+			                                          static_cast<float>(Received / Elapsed));
 		}
 	};
 	auto Complete = [Weak, WeakJob, Source, Epoch, OnResult = MoveTemp(OnResult)](FModProviderResult Result) mutable
 	{
 		// A provider may finish inline, cancel synchronously or outlive the player that started it.
 		AsyncTask(ENamedThreads::GameThread,
-		    [Weak, WeakJob, Source, Epoch, Result = MoveTemp(Result), OnResult = MoveTemp(OnResult)]() mutable
-		    {
-			    const auto Self = Weak.Pin();
-			    const auto Current = WeakJob.Pin();
-			    if (!Self || !Current || Self->Active != Current || Current->Generation != Epoch)
-			    {
-				    return;
-			    }
-			    Current->Cancel = {};
-			    if (Result.ErrorCode == TEXT("SessionChanged") || Result.ErrorCode == TEXT("Cancelled"))
-			    {
-				    Self->Finish(Current, MoveTemp(Result));
-				    return;
-			    }
-			    if (!Result.bSuccess && NeedsUserAction(Result.ErrorCode) && Self->Owner.IsValid() &&
-			        Self->Owner->OnDownloadActionRequired.IsBound())
-			    {
-				    Current->bPaused = true;
-				    Self->Active.Reset();
-				    Self->Owner->OnDownloadActionRequired.Broadcast(Current->Id, Source, Result);
-				    Self->Schedule();
-				    return;
-			    }
-			    OnResult(MoveTemp(Result));
-		    });
+		          [Weak, WeakJob, Source, Epoch, Result = MoveTemp(Result), OnResult = MoveTemp(OnResult)]() mutable
+		          {
+			          const auto Self = Weak.Pin();
+			          const auto Current = WeakJob.Pin();
+			          if (!Self || !Current || Self->Active != Current || Current->Generation != Epoch)
+			          {
+				          return;
+			          }
+			          Current->Cancel = {};
+			          if (Result.ErrorCode == TEXT("SessionChanged") || Result.ErrorCode == TEXT("Cancelled"))
+			          {
+				          Self->Finish(Current, MoveTemp(Result));
+				          return;
+			          }
+			          if (!Result.bSuccess && NeedsUserAction(Result.ErrorCode) && Self->Owner.IsValid() &&
+			              Self->Owner->OnDownloadActionRequired.IsBound())
+			          {
+				          Current->bPaused = true;
+				          Self->Active.Reset();
+				          Self->Owner->OnDownloadActionRequired.Broadcast(Current->Id, Source, Result);
+				          Self->Schedule();
+				          return;
+			          }
+			          OnResult(MoveTemp(Result));
+		          });
 	};
 	auto Stop = Distribution::Execute(Job->Player.Get(), Source, Query, MoveTemp(Progress), MoveTemp(Complete));
 	if (Active == Job && Job->Generation == Epoch)
@@ -314,32 +317,34 @@ void FTransferQueue::Fetch()
 	Query.Operation = EModProviderOperation::Download;
 	Query.Listing = Job.Selected;
 	Query.FilePath = Job.Destination;
-	Request(Job.Selected.Provider, MoveTemp(Query), [this](FModProviderResult Result)
-	{
-		if (!Result.bSuccess && (Result.ErrorCode == TEXT("NetworkError") || Result.ErrorCode == TEXT("Timeout"))
-		    && Active->Retries++ < 2)
-		{
-			Fetch();
-			return;
-		}
-		Active->bFetching = false;
-		if (!Result.bSuccess)
-		{
-			IFileManager::Get().Delete(*Active->Destination, false, false, true);
-			Active->Destination.Reset();
-			Active->LastFailure = MoveTemp(Result);
-			if (!Active->Candidates.IsEmpty())
-			{
-				Fetch();
-			}
-			else
-			{
-				FindSource();
-			}
-			return;
-		}
-		// Never open a path supplied by a remote catalog or a provider callback.
-		Inspect({});
-	});
+	Request(Job.Selected.Provider, MoveTemp(Query),
+	        [this](FModProviderResult Result)
+	        {
+		        if (!Result.bSuccess &&
+		            (Result.ErrorCode == TEXT("NetworkError") || Result.ErrorCode == TEXT("Timeout")) &&
+		            Active->Retries++ < 2)
+		        {
+			        Fetch();
+			        return;
+		        }
+		        Active->bFetching = false;
+		        if (!Result.bSuccess)
+		        {
+			        IFileManager::Get().Delete(*Active->Destination, false, false, true);
+			        Active->Destination.Reset();
+			        Active->LastFailure = MoveTemp(Result);
+			        if (!Active->Candidates.IsEmpty())
+			        {
+				        Fetch();
+			        }
+			        else
+			        {
+				        FindSource();
+			        }
+			        return;
+		        }
+		        // Never open a path supplied by a remote catalog or a provider callback.
+		        Inspect({});
+	        });
 }
 } // namespace Mod::Management

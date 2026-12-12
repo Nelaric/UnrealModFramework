@@ -84,7 +84,8 @@ bool FOperation::Configure(const FProviderContext& Context)
 		return false;
 	}
 	ModsPath = TEXT("/games/") + GameId + TEXT("/mods");
-	Platform = PlatformName(Request.Platform.IsEmpty() ? FString(FPlatformProperties::PlatformName()) : Request.Platform);
+	Platform =
+	    PlatformName(Request.Platform.IsEmpty() ? FString(FPlatformProperties::PlatformName()) : Request.Platform);
 	if (Platform.IsEmpty())
 	{
 		Fail(TEXT("UnsupportedPlatform"), TEXT("The requested platform has no mod.io target."));
@@ -145,12 +146,15 @@ void FOperation::TrySteam(int32 LocalUserIndex)
 		return;
 	}
 
-	Timer = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModioSteamTicket"), 30.0f, [Self = AsShared()](float)
-	{
-		Self->Timer.Reset();
-		Self->Fail(TEXT("LoginRequired"), TEXT("Steam did not return a ticket."), Self->Website + TEXT("/me/access"));
-		return false;
-	});
+	Timer = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModioSteamTicket"), 30.0f,
+	                                             [Self = AsShared()](float)
+	                                             {
+		                                             Self->Timer.Reset();
+		                                             Self->Fail(TEXT("LoginRequired"),
+		                                                        TEXT("Steam did not return a ticket."),
+		                                                        Self->Website + TEXT("/me/access"));
+		                                             return false;
+	                                             });
 	const auto Callback = IOnlineIdentity::FOnGetLinkedAccountAuthTokenCompleteDelegate::CreateLambda(
 	    [Weak = TWeakPtr<FOperation>(AsShared())](int32 Index, bool bSuccess, const FExternalAuthToken& Token)
 	    {
@@ -159,13 +163,14 @@ void FOperation::TrySteam(int32 LocalUserIndex)
 		    {
 			    Bytes = Token.TokenData;
 		    }
-		    AsyncTask(ENamedThreads::GameThread, [Weak, Bytes = MoveTemp(Bytes)]()
-		    {
-			    if (const TSharedPtr<FOperation> Self = Weak.Pin())
-			    {
-				    Self->ExchangeSteam(Bytes);
-			    }
-		    });
+		    AsyncTask(ENamedThreads::GameThread,
+		              [Weak, Bytes = MoveTemp(Bytes)]()
+		              {
+			              if (const TSharedPtr<FOperation> Self = Weak.Pin())
+			              {
+				              Self->ExchangeSteam(Bytes);
+			              }
+		              });
 	    });
 	Identity->GetLinkedAccountAuthToken(LocalUserIndex, TEXT("App"), Callback);
 }
@@ -181,21 +186,24 @@ void FOperation::ExchangeSteam(const TArray<uint8>& Ticket)
 	Timer.Reset();
 	if (Ticket.IsEmpty())
 	{
-		Fail(TEXT("LoginRequired"), TEXT("Steam did not supply an encrypted app ticket."), Website + TEXT("/me/access"));
+		Fail(TEXT("LoginRequired"), TEXT("Steam did not supply an encrypted app ticket."),
+		     Website + TEXT("/me/access"));
 		return;
 	}
 	const FHttpRequestRef Http = Api(TEXT("POST"), TEXT("/external/steamauth"));
 	Http->SetContentAsString(TEXT("terms_agreed=false&appdata=") + FPlatformHttp::UrlEncode(FBase64::Encode(Ticket)));
-	SendApi(Http, [this](const FJsonObject& Reply)
-	{
-		AccessToken = String(Reply, TEXT("access_token"));
-		if (AccessToken.IsEmpty() || !ValidHeaderValue(AccessToken))
-		{
-			Fail(TEXT("LoginRequired"), TEXT("The Steam session could not sign in."), Website + TEXT("/me/access"));
-			return;
-		}
-		Dispatch();
-	});
+	SendApi(Http,
+	        [this](const FJsonObject& Reply)
+	        {
+		        AccessToken = String(Reply, TEXT("access_token"));
+		        if (AccessToken.IsEmpty() || !ValidHeaderValue(AccessToken))
+		        {
+			        Fail(TEXT("LoginRequired"), TEXT("The Steam session could not sign in."),
+			             Website + TEXT("/me/access"));
+			        return;
+		        }
+		        Dispatch();
+	        });
 }
 
 FHttpRequestRef FOperation::Api(const TCHAR* Verb, const FString& Path) const
@@ -266,21 +274,22 @@ void FOperation::Send(const FHttpRequestRef& Http, FOnResponse Next)
 
 void FOperation::SendApi(const FHttpRequestRef& Http, FOnJson Next)
 {
-	Send(Http, [this, Next = MoveTemp(Next)](const IHttpResponse& Reply)
-	{
-		if (Reply.GetResponseCode() == 204)
-		{
-			Next(FJsonObject());
-			return;
-		}
-		const FObject Object = ParseObject(Reply.GetContentAsString());
-		if (!Object)
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("Expected a JSON object from mod.io."));
-			return;
-		}
-		Next(*Object);
-	});
+	Send(Http,
+	     [this, Next = MoveTemp(Next)](const IHttpResponse& Reply)
+	     {
+		     if (Reply.GetResponseCode() == 204)
+		     {
+			     Next(FJsonObject());
+			     return;
+		     }
+		     const FObject Object = ParseObject(Reply.GetContentAsString());
+		     if (!Object)
+		     {
+			     Fail(TEXT("InvalidResponse"), TEXT("Expected a JSON object from mod.io."));
+			     return;
+		     }
+		     Next(*Object);
+	     });
 }
 
 void FOperation::HttpFailure(const IHttpResponse& Response)
@@ -301,7 +310,8 @@ void FOperation::HttpFailure(const IHttpResponse& Response)
 	}
 	else if (Status == 401 || (Status == 403 && AccessToken.IsEmpty() && !Sink))
 	{
-		Fail(TEXT("LoginRequired"), Message + TEXT(" A valid mod.io session is required."), Website + TEXT("/me/access"));
+		Fail(TEXT("LoginRequired"), Message + TEXT(" A valid mod.io session is required."),
+		     Website + TEXT("/me/access"));
 	}
 	else if (Status == 403)
 	{

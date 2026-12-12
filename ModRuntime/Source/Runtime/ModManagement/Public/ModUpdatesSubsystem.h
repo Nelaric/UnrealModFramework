@@ -78,7 +78,8 @@ struct MODMANAGEMENT_API FModUpdateResult
 };
 
 /// Delivered on the game thread only to the originating live session.
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModUpdateFinished, ULocalPlayer*, Player, const FModUpdateResult&, Result);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModUpdateFinished, ULocalPlayer*, Player, const FModUpdateResult&,
+                                             Result);
 
 /** @brief Manages subscriptions and updates for one game instance.
  * @details Pass a local player in this instance. Only dedicated servers

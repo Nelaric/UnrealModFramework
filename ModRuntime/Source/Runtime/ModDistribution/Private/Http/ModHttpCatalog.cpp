@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModHttpCatalog.cpp
- * @brief Handles the self-hosted catalog and publication protocol. All queries operate on request-local data.
+ * @brief Handles the self-hosted catalog and publication protocol. All
+ * queries operate on request-local data.
  */
 #include "ModHttpCatalog.h"
 
@@ -164,9 +165,9 @@ bool ReadListing(const FCatalogContext& Context, const FJsonObject& Row, FModLis
 	}
 
 	if (!ReadUrl(Row, TEXT("downloadUrl"), Context.Base, Out.DownloadUrl) ||
-	    !ReadUrl(Row, TEXT("previewUrl"), Context.Base, Out.PreviewUrl) ||
-	    !ReadStrings(Row, TEXT("tags"), Out.Tags) || !ReadStrings(Row, TEXT("categories"), Out.Categories) ||
-	    !ReadStrings(Row, TEXT("platforms"), Out.Platforms) || !ReadDependencies(Row, Out.Dependencies))
+	    !ReadUrl(Row, TEXT("previewUrl"), Context.Base, Out.PreviewUrl) || !ReadStrings(Row, TEXT("tags"), Out.Tags) ||
+	    !ReadStrings(Row, TEXT("categories"), Out.Categories) || !ReadStrings(Row, TEXT("platforms"), Out.Platforms) ||
+	    !ReadDependencies(Row, Out.Dependencies))
 	{
 		return false;
 	}
@@ -200,8 +201,8 @@ bool ReadListing(const FCatalogContext& Context, const FJsonObject& Row, FModLis
 
 bool Includes(const TArray<FString>& Values, const FString& Filter)
 {
-	return Values.ContainsByPredicate(
-	    [&Filter](const FString& Value) { return Value.Equals(Filter, ESearchCase::IgnoreCase); });
+	return Values.ContainsByPredicate([&Filter](const FString& Value)
+	                                  { return Value.Equals(Filter, ESearchCase::IgnoreCase); });
 }
 
 bool IncludesAll(const TArray<FString>& Values, const TArray<FString>& Filters)
@@ -218,8 +219,8 @@ bool IncludesAll(const TArray<FString>& Values, const TArray<FString>& Filters)
 
 bool MatchesQuery(const FModListing& Item, const FString& Query)
 {
-	if (Query.IsEmpty() || Item.Name.Contains(Query) || Item.Author.Contains(Query) || Item.Description.Contains(Query) ||
-	    Item.ItemId.Contains(Query))
+	if (Query.IsEmpty() || Item.Name.Contains(Query) || Item.Author.Contains(Query) ||
+	    Item.Description.Contains(Query) || Item.ItemId.Contains(Query))
 	{
 		return true;
 	}
@@ -257,7 +258,9 @@ int32 CompareReleases(const FModListing& A, const FModListing& B)
 	return Order == 0 ? A.UpdatedAt.Compare(B.UpdatedAt) : Order;
 }
 
-/// Sort once after selecting a release per GUID. Ties retain the server's stable catalog order.
+/** @brief Sort once after selecting a release per GUID. Ties retain the
+ * server's stable catalog order.
+ */
 struct FCatalogOrder
 {
 	FString Field;
@@ -318,7 +321,9 @@ struct FCatalogOrder
 	}
 };
 
-/** Collects compatible releases before applying pagination. An opaque item ID cannot select two GUIDs. */
+/** @brief Collects compatible releases before applying pagination. An opaque
+ * item ID cannot select two GUIDs.
+ */
 struct FCatalogSelection
 {
 	const FCatalogContext& Context;
@@ -491,7 +496,8 @@ FModProviderResult ReadPublication(const FCatalogContext& Context, FModListing L
 		const FString Version = Listing.Version;
 		const int64 Size = Listing.Size;
 		if (!Root || !Root->TryGetObject(Object) || !ReadListing(Context, **Object, Listing) ||
-		    (!Version.IsEmpty() && !Listing.Version.Equals(Version, ESearchCase::CaseSensitive)) || Listing.Size != Size)
+		    (!Version.IsEmpty() && !Listing.Version.Equals(Version, ESearchCase::CaseSensitive)) ||
+		    Listing.Size != Size)
 		{
 			return MakeFailure(TEXT("InvalidResponse"), TEXT("The server returned an invalid publication record."));
 		}

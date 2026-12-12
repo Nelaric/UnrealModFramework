@@ -23,8 +23,7 @@ constexpr ANSICHAR EntryName[] = "package.mod";
 constexpr uint16 NameBytes = sizeof(EntryName) - 1;
 
 // ZIP fields are unsigned and little-endian, including on hosts with stricter alignment.
-template <typename T>
-T ReadLittle(const uint8* Bytes)
+template <typename T> T ReadLittle(const uint8* Bytes)
 {
 	T Value = 0;
 	for (int32 Index = sizeof(T) - 1; Index >= 0; --Index)
@@ -34,8 +33,7 @@ T ReadLittle(const uint8* Bytes)
 	return Value;
 }
 
-template <typename T>
-void AppendLittle(TArray<uint8>& Bytes, T Value)
+template <typename T> void AppendLittle(TArray<uint8>& Bytes, T Value)
 {
 	for (uint32 Index = 0; Index < sizeof(T); ++Index)
 	{
@@ -51,8 +49,8 @@ void BuildZipRecords(int64 Size, uint32 Crc, TArray<uint8>& Header, TArray<uint8
 	const uint32 Length = bZip64 ? MAX_uint32 : static_cast<uint32>(Size);
 	AppendLittle(Header, LocalSignature);
 	AppendLittle(Header, Version);
-	AppendLittle<uint16>(Header, 0); // Flags
-	AppendLittle<uint16>(Header, 0); // Stored
+	AppendLittle<uint16>(Header, 0);          // Flags
+	AppendLittle<uint16>(Header, 0);          // Stored
 	AppendLittle<uint32>(Header, 0x00210000); // DOS epoch
 	AppendLittle(Header, Crc);
 	AppendLittle(Header, Length);
@@ -215,7 +213,9 @@ bool FPackageUpload::ReadPart(int64 Offset, TArray<uint8>& Out)
 	return !bCancelled.Load();
 }
 
-/// Incremental single-entry reader. Archive names are inspected only for the .mod suffix.
+/** @brief Incremental single-entry reader. Archive names are inspected only
+ * for the .mod suffix.
+ */
 struct FPackageDownload::FEntry
 {
 	FString Path;

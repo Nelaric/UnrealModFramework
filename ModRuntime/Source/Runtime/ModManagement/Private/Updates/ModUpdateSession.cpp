@@ -1,7 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModUpdateSession.cpp
- * @brief Implements game-thread scheduling and account isolation for ModManagement.
- * @details One provider request or acquisition runs at a time in each queue.
+ * @brief Implements game-thread scheduling and account isolation for
+ * ModManagement.
+ * @details One provider request or acquisition runs at a time in each
+ * queue.
  */
 #include "Updates/ModUpdateSession.h"
 
@@ -156,8 +158,8 @@ bool FUpdateInventory::HasSeen(FGuid Guid, const FString& Version) const
 FUpdateSession::FUpdateSession(UModUpdatesSubsystem* InOwner, ULocalPlayer* InPlayer,
                                const FModProviderSession& InAccount, const TSharedRef<FUpdateInventory>& InInventory)
     : Account(InAccount), Owner(InOwner), Player(InPlayer), bServer(!InPlayer),
-      PlatformUser(InPlayer ? InPlayer->GetPlatformUserId() : PLATFORMUSERID_NONE), LocalAccount(UpdatePlayerId(InPlayer)),
-      Inventory(InInventory)
+      PlatformUser(InPlayer ? InPlayer->GetPlatformUserId() : PLATFORMUSERID_NONE),
+      LocalAccount(UpdatePlayerId(InPlayer)), Inventory(InInventory)
 {
 }
 
@@ -215,8 +217,7 @@ bool FUpdateSession::IsEnabled(const FUpdateRequest& Request, const FModDistribu
 		return false;
 	}
 
-	const bool bSubscriptions =
-	    Settings.bEnableSubscriptions && Account.LoginMode != EModProviderLoginMode::Anonymous;
+	const bool bSubscriptions = Settings.bEnableSubscriptions && Account.LoginMode != EModProviderLoginMode::Anonymous;
 	switch (Request.Operation)
 	{
 	case EModUpdateOperation::InstallAndSubscribe:
@@ -293,7 +294,7 @@ FGuid FUpdateSession::Enqueue(FUpdateRequest Request)
 }
 
 TArray<FGuid> FUpdateSession::QueueInstalled(EModUpdateOperation Operation, const TArray<FGuid>& ModGuids,
-                                            bool bAutomatic)
+                                             bool bAutomatic)
 {
 	TArray<FGuid> Ids;
 	const TMap<FGuid, FString> Pins = GetPinnedVersions();
@@ -535,11 +536,12 @@ void FUpdateSession::Publish(const FUpdateRequest& Request, FModUpdateResult Out
 	Outcome.Provider = Account.Provider;
 
 	// A later explicit mutation supersedes any retry of the earlier one.
-	const bool bSubscription = IsMutation(Request.Operation) ||
-	                           Request.Operation == EModUpdateOperation::InstallSubscription;
-	const bool bSuperseded = bSubscription && Pending.ContainsByPredicate(
-	    [&Request](const FUpdateRequest& Next)
-	    { return IsMutation(Next.Operation) && Next.Target.Guid == Request.Target.Guid; });
+	const bool bSubscription =
+	    IsMutation(Request.Operation) || Request.Operation == EModUpdateOperation::InstallSubscription;
+	const bool bSuperseded =
+	    bSubscription &&
+	    Pending.ContainsByPredicate([&Request](const FUpdateRequest& Next)
+	                                { return IsMutation(Next.Operation) && Next.Target.Guid == Request.Target.Guid; });
 	if (!Outcome.Result.bSuccess && !bSuperseded && Outcome.Result.ErrorCode != TEXT("Cancelled") &&
 	    Outcome.Result.ErrorCode != TEXT("Superseded"))
 	{

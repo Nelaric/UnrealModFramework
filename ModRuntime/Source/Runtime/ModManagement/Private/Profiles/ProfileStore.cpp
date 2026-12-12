@@ -84,9 +84,9 @@ bool ParseDocument(const FString& Json, const TCHAR* Format, TSharedPtr<FJsonObj
 {
 	FString Actual;
 	double Schema = 0;
-	return Json.Len() <= MaxDocumentBytes &&
-	       FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) && Root &&
-	       Root->TryGetStringField(TEXT("format"), Actual) && Actual.Equals(Format, ESearchCase::CaseSensitive) &&
+	return Json.Len() <= MaxDocumentBytes && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) &&
+	       Root && Root->TryGetStringField(TEXT("format"), Actual) &&
+	       Actual.Equals(Format, ESearchCase::CaseSensitive) &&
 	       Root->HasTypedField<EJson::Number>(TEXT("schemaVersion")) &&
 	       Root->TryGetNumberField(TEXT("schemaVersion"), Schema) && Schema == 1;
 }
@@ -163,9 +163,9 @@ bool ReadProfile(const FJsonObject& Root, FModProfile& Profile)
 		    !(*Item)->HasTypedField<EJson::Boolean>(TEXT("enabled")) ||
 		    !(*Item)->TryGetBoolField(TEXT("enabled"), Entry.bEnabled) ||
 		    ((*Item)->HasField(TEXT("order")) && (!(*Item)->TryGetNumberField(TEXT("order"), Entry.Order) ||
-		     Entry.Order < 0 || Entry.Order >= MaxPackItems)) ||
-		    ((*Item)->HasField(TEXT("settings")) && (!(*Item)->TryGetStringField(TEXT("settings"), Entry.Settings) ||
-		     Entry.Settings.Len() > 65536)))
+		                                          Entry.Order < 0 || Entry.Order >= MaxPackItems)) ||
+		    ((*Item)->HasField(TEXT("settings")) &&
+		     (!(*Item)->TryGetStringField(TEXT("settings"), Entry.Settings) || Entry.Settings.Len() > 65536)))
 		{
 			return false;
 		}
@@ -261,8 +261,8 @@ const FModProfileEntry* FindEntry(const FModProfile& Profile, FGuid Guid)
 
 FModProfileEntry& EditEntry(FModProfile& Profile, FGuid Guid)
 {
-	if (FModProfileEntry* Entry = Profile.Mods.FindByPredicate(
-	        [Guid](const FModProfileEntry& Item) { return Item.Guid == Guid; }))
+	if (FModProfileEntry* Entry =
+	        Profile.Mods.FindByPredicate([Guid](const FModProfileEntry& Item) { return Item.Guid == Guid; }))
 	{
 		return *Entry;
 	}

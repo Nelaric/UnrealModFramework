@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProviderLibrary.cpp
- * @brief Bridges asynchronous Blueprint events to the native registry without retaining player controllers.
+ * @brief Bridges asynchronous Blueprint events to the native registry
+ * without retaining player controllers.
  */
 #include "ModProviderLibrary.h"
 
@@ -30,7 +31,9 @@ static bool BlueprintContext(const FProviderContext& Context, FModProviderBluepr
 	return true;
 }
 
-/// A shared Blueprint event receives a distinct reply object for every native call.
+/** @brief A shared Blueprint event receives a distinct reply object for
+ * every native call.
+ */
 class FBlueprintProvider final : public IProvider
 {
 public:
@@ -61,12 +64,8 @@ public:
 
 		UModProviderReply* Reply = NewObject<UModProviderReply>();
 		TFunction<void()> Cancel = Reply->Open(
-		    MoveTemp(Progress),
-		    [Done = MoveTemp(Complete)](FModProviderCredentials, FModProviderResult Result)
-		    {
-			    Done(MoveTemp(Result));
-		    },
-		    false);
+		    MoveTemp(Progress), [Done = MoveTemp(Complete)](FModProviderCredentials, FModProviderResult Result)
+		    { Done(MoveTemp(Result)); }, false);
 		Handler.Execute(Inputs, Request, Reply);
 		return Cancel;
 	}
@@ -102,7 +101,7 @@ static FSessionService LoginService(FModBlueprintLoginHandler Handler)
 } // namespace Mod::Distribution::Private
 
 TFunction<void()> UModProviderReply::Open(Mod::Distribution::FProgress Progress,
-                                         Mod::Distribution::FSessionComplete CompleteCallback, bool bForLogin)
+                                          Mod::Distribution::FSessionComplete CompleteCallback, bool bForLogin)
 {
 	ProgressCallback = MoveTemp(Progress);
 	Response = MoveTemp(CompleteCallback);
@@ -174,16 +173,13 @@ bool UModProviderLibrary::RegisterBlueprintModProvider(FName Type, const TArray<
 	{
 		return false;
 	}
-	return RegisterBlueprintFactory(Type,
-	                                [Operations, Handler](FName)
-	                                {
-		                                return MakeShared<Mod::Distribution::Private::FBlueprintProvider>(Operations,
-		                                                                                                   Handler);
-	                                });
+	return RegisterBlueprintFactory(
+	    Type, [Operations, Handler](FName)
+	    { return MakeShared<Mod::Distribution::Private::FBlueprintProvider>(Operations, Handler); });
 }
 
 bool UModProviderLibrary::SetModProviderLoginService(APlayerController* Controller, FName Provider,
-                                                    FModBlueprintLoginHandler Handler)
+                                                     FModBlueprintLoginHandler Handler)
 {
 	ULocalPlayer* Player;
 	return Mod::Distribution::Private::ResolveController(Controller, Player) &&
@@ -191,7 +187,7 @@ bool UModProviderLibrary::SetModProviderLoginService(APlayerController* Controll
 }
 
 bool UModProviderLibrary::SetModProviderSession(APlayerController* Controller, FName Provider,
-                                               const FModProviderCredentials& Credentials)
+                                                const FModProviderCredentials& Credentials)
 {
 	ULocalPlayer* Player;
 	return Mod::Distribution::Private::ResolveController(Controller, Player) &&
@@ -206,7 +202,7 @@ bool UModProviderLibrary::ClearModProviderSession(APlayerController* Controller,
 }
 
 bool UModProviderLibrary::GetModProviderSession(APlayerController* Controller, FName Provider,
-                                               FModProviderSession& Session)
+                                                FModProviderSession& Session)
 {
 	ULocalPlayer* Player;
 	if (!Mod::Distribution::Private::ResolveController(Controller, Player))
@@ -218,10 +214,10 @@ bool UModProviderLibrary::GetModProviderSession(APlayerController* Controller, F
 }
 
 void UModDistributionProvider::ExecuteRequest_Implementation(const FModProviderBlueprintContext&,
-                                                            const FModProviderRequest&, UModProviderReply* Reply)
+                                                             const FModProviderRequest&, UModProviderReply* Reply)
 {
-	Reply->Complete(Mod::Distribution::Private::Failure(TEXT("Unsupported"),
-	    TEXT("The configured provider does not implement this operation.")));
+	Reply->Complete(Mod::Distribution::Private::Failure(
+	    TEXT("Unsupported"), TEXT("The configured provider does not implement this operation.")));
 }
 
 TSharedPtr<Mod::Distribution::IProvider> UModDistributionProvider::CreateAdapter(FName Instance)
@@ -234,7 +230,8 @@ TSharedPtr<Mod::Distribution::IProvider> UModDistributionProvider::CreateAdapter
 		return {};
 	}
 	UClass* Implementation = LoadClass<UModDistributionProvider>(nullptr, *ClassPath);
-	if (!Implementation || Implementation->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	if (!Implementation ||
+	    Implementation->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 	{
 		return {};
 	}

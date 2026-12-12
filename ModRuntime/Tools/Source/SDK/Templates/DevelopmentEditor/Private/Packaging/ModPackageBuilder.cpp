@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageBuilder.cpp
- * @brief Translates author requests into one shared manifest and per-target cook jobs.
+ * @brief Translates author requests into one shared manifest and per-target
+ * cook jobs.
  */
 #include "ModPackageBuilder.h"
 
@@ -232,8 +233,7 @@ bool ValidateExtensionContracts(FJsonObject& Extensions, const FJsonObject& Cont
 	return true;
 }
 
-bool NormalizeModReference(FJsonObject& Entry, const FGuid& Self, bool bService, bool bLegacy,
-                           TSet<FGuid>& References)
+bool NormalizeModReference(FJsonObject& Entry, const FGuid& Self, bool bService, bool bLegacy, TSet<FGuid>& References)
 {
 	const TCHAR* Key = bService ? TEXT("provider") : TEXT("guid");
 	// Older author manifests may already use GUIDs in their modId fields.
@@ -248,8 +248,8 @@ bool NormalizeModReference(FJsonObject& Entry, const FGuid& Self, bool bService,
 	}
 	FString Text;
 	FGuid Guid;
-	if (!Entry.HasTypedField<EJson::String>(Key) || !Entry.TryGetStringField(Key, Text) ||
-	    !ParseModGuid(Text, Guid) || Guid == Self || (!bService && References.Contains(Guid)))
+	if (!Entry.HasTypedField<EJson::String>(Key) || !Entry.TryGetStringField(Key, Text) || !ParseModGuid(Text, Guid) ||
+	    Guid == Self || (!bService && References.Contains(Guid)))
 	{
 		return false;
 	}
@@ -326,12 +326,13 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 		const bool bContent = Field.Key == TEXT("content");
 		const bool bPatch = Field.Key == TEXT("patches");
 		const bool bService = Field.Key == TEXT("services");
-		const bool bReference = Field.Key == TEXT("dependencies") || (Version != 1 && Field.Key == TEXT("incompatible"));
+		const bool bReference =
+		    Field.Key == TEXT("dependencies") || (Version != 1 && Field.Key == TEXT("incompatible"));
 		const bool bOther = Field.Key == TEXT("contracts") ||
 		                    (Version != 1 && (Field.Key == TEXT("provides") || Field.Key == TEXT("requiredGrants")));
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
-		if ((!bContent && !bPatch && !bService && !bReference && !bOther) ||
-		    !Field.Value->TryGetArray(Entries) || Entries->Num() > 256)
+		if ((!bContent && !bPatch && !bService && !bReference && !bOther) || !Field.Value->TryGetArray(Entries) ||
+		    Entries->Num() > 256)
 		{
 			return false;
 		}
@@ -647,15 +648,16 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		    WorkDirectory / TEXT("Targets") / Target.Platform / Target.Architecture / Target.CookPlatform;
 		const auto Release = MakeCookRelease(*Settings, Target);
 		FString NativeLibrary, Stage;
-		if (bHasNative && !CompileModNative(Native, Target, SDK, MacMinimum, TargetWork, Deadline, NativeLibrary, Failure))
+		if (bHasNative &&
+		    !CompileModNative(Native, Target, SDK, MacMinimum, TargetWork, Deadline, NativeLibrary, Failure))
 		{
 			return Fail(Failure);
 		}
 		if (bHasContent && !CookModTarget(Project, PluginName, Target, *Release, TargetWork, Deadline, Stage))
 		{
-			return Fail(FString::Printf(
-			    TEXT("Cook or container creation failed for %s/%s (%s). See the preceding Unreal log."),
-			    Target.Platform, Target.Architecture, Target.CookPlatform));
+			return Fail(
+			    FString::Printf(TEXT("Cook or container creation failed for %s/%s (%s). See the preceding Unreal log."),
+			                    Target.Platform, Target.Architecture, Target.CookPlatform));
 		}
 		if (!Writer.AddTarget(Target, Release, Stage, PluginName, NativeLibrary, Failure))
 		{

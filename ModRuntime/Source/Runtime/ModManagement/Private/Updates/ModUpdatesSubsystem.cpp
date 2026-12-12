@@ -1,7 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModUpdatesSubsystem.cpp
- * @brief Routes ModManagement requests to live player sessions and drives automatic polling.
- * @details A core ticker survives world travel. No game interaction is needed to start polling.
+ * @brief Routes ModManagement requests to live player sessions and drives
+ * automatic polling.
+ * @details A core ticker survives world travel. No game interaction is
+ * needed to start polling.
  */
 #include "ModUpdatesSubsystem.h"
 
@@ -16,7 +18,8 @@
 namespace Mod::Management
 {
 /** @brief Owns the update sessions of one game instance.
- * @details Copies session references before dispatch. Event handlers can remove players or shut down the instance.
+ * @details Copies session references before dispatch. Event handlers can
+ * remove players or shut down the instance.
  */
 class FUpdateScheduler : public TSharedFromThis<FUpdateScheduler>
 {
@@ -29,8 +32,8 @@ public:
 	{
 		InventoryHandle = OnInstallationsChanged().AddSP(AsShared(), &FUpdateScheduler::InventoryChanged);
 		Owner->GetGameInstance()->OnLocalPlayerRemovedEvent.AddSP(AsShared(), &FUpdateScheduler::PlayerRemoved);
-		Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FUpdateScheduler::Tick),
-		                                             0.25f);
+		Ticker =
+		    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(AsShared(), &FUpdateScheduler::Tick), 0.25f);
 		InventoryChanged();
 	}
 
@@ -316,7 +319,7 @@ void UModUpdatesSubsystem::Deinitialize()
 }
 
 void UModUpdatesSubsystem::OnAcquisitionFinished(FGuid RequestId, const FModProviderResult& Result,
-                                                const FModInstallation& Installation)
+                                                 const FModInstallation& Installation)
 {
 	if (Scheduler && !Result.bSuccess)
 	{

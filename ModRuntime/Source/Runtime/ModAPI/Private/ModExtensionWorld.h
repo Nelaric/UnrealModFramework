@@ -70,7 +70,8 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 
 		/** @brief Reports the revision used for content and patch provenance.
 		 * @pre Package is pinned by the active session.
-		 * @return The published v6 version or exact v5 archive digest, borrowed from Package.
+		 * @return The published v6 version or exact v5 archive digest, borrowed
+		 * from Package.
 		 */
 		const FString& GetRevision() const
 		{

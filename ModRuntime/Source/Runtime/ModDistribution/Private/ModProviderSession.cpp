@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProviderSession.cpp
- * @brief Owns per-player authentication, coalesces renewals and revokes stale game-thread callbacks.
+ * @brief Owns per-player authentication, coalesces renewals and revokes
+ * stale game-thread callbacks.
  */
 #include "ModProviderSession.h"
 
@@ -29,8 +30,8 @@ bool HasValidToken(const FModProviderCredentials& Credentials)
 
 bool SameRoute(const FModProviderSettings& A, const FModProviderSettings& B)
 {
-	return A.Type == B.Type && A.LoginMode == B.LoginMode &&
-	       A.BaseUrl.Equals(B.BaseUrl, ESearchCase::CaseSensitive) && A.GameId.Equals(B.GameId, ESearchCase::CaseSensitive);
+	return A.Type == B.Type && A.LoginMode == B.LoginMode && A.BaseUrl.Equals(B.BaseUrl, ESearchCase::CaseSensitive) &&
+	       A.GameId.Equals(B.GameId, ESearchCase::CaseSensitive);
 }
 
 TSharedPtr<FSessionState> NewSession(ULocalPlayer* Player, const FModProviderSettings& Route)
@@ -57,7 +58,9 @@ FModProviderResult Failure(FName Code, const TCHAR* Message)
 	return Result;
 }
 
-/// One external login call. Withdrawing one listener must not cancel other callers' renewals.
+/** @brief One external login call. Withdrawing one listener must not cancel
+ * other callers' renewals.
+ */
 struct FSessionRefresh
 {
 	TArray<TSharedPtr<FComplete>> Listeners;
@@ -175,12 +178,10 @@ TFunction<void()> FSessionState::Refresh(bool bInteractive, FComplete Complete)
 	{
 		// Game code may finish, replace the session or revoke its own registration before returning.
 		FSessionService Start = Service;
-		TFunction<void()> Stop = Start(
-		    Player.Get(), Context(), bInteractive,
-		    [WeakSession, WeakAttempt](FModProviderCredentials Credentials, FModProviderResult Result)
-		    {
-			    FinishRefresh(WeakSession.Pin(), WeakAttempt.Pin(), MoveTemp(Credentials), MoveTemp(Result));
-		    });
+		TFunction<void()> Stop =
+		    Start(Player.Get(), Context(), bInteractive,
+		          [WeakSession, WeakAttempt](FModProviderCredentials Credentials, FModProviderResult Result)
+		          { FinishRefresh(WeakSession.Pin(), WeakAttempt.Pin(), MoveTemp(Credentials), MoveTemp(Result)); });
 		if (Pending != Attempt)
 		{
 			if (Attempt->bCancelled && Stop)

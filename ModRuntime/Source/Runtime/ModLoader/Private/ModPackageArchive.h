@@ -11,7 +11,9 @@
 
 namespace Mod::Loader
 {
-/// Metadata for rechecking a staged desktop image immediately before a native load.
+/** @brief Metadata for rechecking a staged desktop image immediately before
+ * a native load.
+ */
 struct FNativeCode
 {
 	/// Physical path to the extracted desktop library.
@@ -109,8 +111,11 @@ struct FPreparationBudget
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail);
 /** @brief Rechecks the staged image before opening a desktop library.
  * @param Package Package prepared by the loader.
- * @validation Checks the legacy entry digest or compares the staged image to the v6 source range.
- * @failure Returns false for changed or unavailable files and on content-only hosts.
+ * @validation Checks the legacy entry digest or compares the staged image
+ * to the v6 source range.
+ * @failure Returns false for changed or unavailable files and on
+ * content-only hosts.
+ * @return True if the selected image still matches its archive.
  */
 bool VerifyNativeExtension(const FMountedPackage& Package);
 /** @brief Checks host policy bounds and archive identity syntax.
@@ -133,11 +138,21 @@ bool IsSafeRelativePath(FStringView Path);
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
 /** @brief Reads a physical .mod and prepares the host target for mounting.
- * @pre Supply a validated policy, a fresh Result with Path set and an empty OutPackage.
- * @param MountedIds Optional snapshot of identities whose extraction should be skipped.
- * @validation Shares wire and host checks with InspectArchive. Only v5 uses digest admission.
- * @post On success, OutPackage contains resolved cache paths or is marked skipped.
- * @failure Returns false with Result.Error and Result.Detail set. No containers are mounted.
+ * @pre Supply a validated policy, a fresh Result with Path set and an empty
+ * OutPackage.
+ * @param MountedIds Optional snapshot of identities whose extraction should
+ * be skipped.
+ * @validation Shares wire and host checks with InspectArchive. Only v5 uses
+ * digest admission.
+ * @post On success, OutPackage contains resolved cache paths or is marked
+ * skipped.
+ * @failure Returns false with Result.Error and Result.Detail set. No
+ * containers are mounted.
+ * @param Budget Time limit and cancellation state.
+ * @param OutPackage Receives cache paths for the selected target.
+ * @param Policy Host package selection and admission settings.
+ * @param Result Operation outcome or completed scan.
+ * @return True if the archive can proceed to admission.
  */
 bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,
                     FPreparedPackage& OutPackage, const TSet<FString>* MountedIds = nullptr);

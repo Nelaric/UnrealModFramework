@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModHttpUrl.cpp
- * @brief Keeps UE's platform HTTP backends and the provider's origin checks on the same URL syntax.
+ * @brief Keeps UE's platform HTTP backends and the provider's origin checks
+ * on the same URL syntax.
  */
 #include "ModHttpUrl.h"
 
@@ -20,9 +21,8 @@ bool IsEscapedUrl(const FString& Address)
 		{
 			return false;
 		}
-		if (C == TEXT('%') &&
-		    (Address.Len() - Index < 3 || !FChar::IsHexDigit(Address[Index + 1]) ||
-		     !FChar::IsHexDigit(Address[Index + 2])))
+		if (C == TEXT('%') && (Address.Len() - Index < 3 || !FChar::IsHexDigit(Address[Index + 1]) ||
+		                       !FChar::IsHexDigit(Address[Index + 2])))
 		{
 			return false;
 		}

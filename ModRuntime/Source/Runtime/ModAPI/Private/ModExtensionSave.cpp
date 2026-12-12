@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionSave.cpp
- * @brief Captures, validates and restores bounded legacy and GUID save records.
+ * @brief Captures, validates and restores bounded legacy and GUID save
+ * records.
  */
 #include "ModExtensionSave.h"
 
@@ -286,8 +287,8 @@ void UpdateMetadata(FModSaveRecord& Record, const Mod::Loader::FMountedPackage& 
 bool IsRequiredForRestore(const FModSaveSnapshot& Snapshot, const FModSaveRecord& Record)
 {
 	// A persistent reference requires its owner even when an older save retained the optional flag.
-	return Record.bRequired || Snapshot.References.ContainsByPredicate(
-	                               [&Record](const auto& Reference) { return Reference.ModId == Record.ModId; });
+	return Record.bRequired || Snapshot.References.ContainsByPredicate([&Record](const auto& Reference)
+	                                                                   { return Reference.ModId == Record.ModId; });
 }
 } // namespace
 
@@ -302,7 +303,8 @@ bool FModExtensionSave::Serialize(FArchive& Ar, FModSaveSnapshot& Snapshot)
 	}
 	Ar << Magic << Format << Snapshot.GameVersion;
 	int32 BlockCount = 0;
-	if (Ar.IsError() || Magic != SaveMagic || (Format != LegacySaveFormat && Format != DesktopSaveFormat && Format != GuidSaveFormat))
+	if (Ar.IsError() || Magic != SaveMagic ||
+	    (Format != LegacySaveFormat && Format != DesktopSaveFormat && Format != GuidSaveFormat))
 	{
 		return false;
 	}

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModDistributionSettings.h
- * @brief Read-only snapshots of game distribution policy and provider configuration.
+ * @brief Read-only snapshots of game distribution policy and provider
+ * configuration.
  * @details No login credentials are read from or written to configuration.
  */
 #pragma once
@@ -12,7 +13,9 @@
 UENUM(BlueprintType)
 enum class EModProviderLoginMode : uint8
 {
-	/// Prefer game credentials and allow the adapter to try an existing platform session.
+	/** @brief Prefer game credentials and allow the adapter to try an existing
+	 * platform session.
+	 */
 	Auto,
 	/// Require a session explicitly established by the game or user.
 	Explicit,
@@ -20,21 +23,29 @@ enum class EModProviderLoginMode : uint8
 	Anonymous
 };
 
-/// Feature switches from the ModDistribution and ModManagement sections of GGameIni.
+/** @brief Feature switches from the ModDistribution and ModManagement
+ * sections of GGameIni.
+ */
 USTRUCT(BlueprintType)
 struct MODDISTRIBUTION_API FModDistributionSettings
 {
 	GENERATED_BODY()
 
-	/// Configured provider instances in order, independent of the master switch and adapter registration.
+	/** @brief Configured provider instances in order, independent of the master
+	 * switch and adapter registration.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod Distribution")
 	TArray<FName> EnabledProviders;
 
-	/// Name used for an empty provider argument. Defaults to the first configured instance.
+	/** @brief Name used for an empty provider argument. Defaults to the first
+	 * configured instance.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod Distribution")
 	FName DefaultProvider;
 
-	/// Master switch for remote operations. Local placement and import have independent policies.
+	/** @brief Master switch for remote operations. Local placement and import
+	 * have independent policies.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod Distribution")
 	bool bEnablePlatformDownloads = false;
 
@@ -91,7 +102,9 @@ struct MODDISTRIBUTION_API FModDistributionSettings
 	bool bEnableAutoUpdate = false;
 };
 
-/// Public routing configuration for one provider instance. Additional keys remain in Section.
+/** @brief Public routing configuration for one provider instance. Additional
+ * keys remain in Section.
+ */
 USTRUCT(BlueprintType)
 struct MODDISTRIBUTION_API FModProviderSettings
 {
@@ -122,15 +135,25 @@ struct MODDISTRIBUTION_API FModProviderSettings
 	FString GameId;
 };
 
-/// Game-thread policy queries shared by adapters and higher-level distribution workflows.
+/** @brief Game-thread policy queries shared by adapters and higher-level
+ * distribution workflows.
+ */
 namespace Mod::Distribution
 {
-/// Reads current settings. Absent keys retain the documented defaults.
+/** @brief Reads current settings. Absent keys retain the documented
+ * defaults.
+ * @return Current distribution and management policy.
+ */
 MODDISTRIBUTION_API FModDistributionSettings GetSettings();
 
-/** @brief Reads the configuration of an enabled instance. None selects DefaultProvider.
- * @validation Checks the master switch, instance membership, factory name and login mode.
- * @failure Returns false and clears OutSettings for disabled or invalid routes.
+/** @brief Reads the configuration of an enabled instance. None selects
+ * DefaultProvider.
+ * @validation Checks the master switch, instance membership, factory name
+ * and login mode.
+ * @failure Returns false and clears OutSettings for disabled or invalid
+ * routes.
+ * @param OutSettings Receives the resolved instance configuration.
+ * @param Provider Configured distribution instance name.
  */
 MODDISTRIBUTION_API bool GetProviderSettings(FName Provider, FModProviderSettings& OutSettings);
 } // namespace Mod::Distribution

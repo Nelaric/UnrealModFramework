@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProjectPackage.cpp
- * @brief Resolves the author identity, migrates assets and runs child packaging processes.
+ * @brief Resolves the author identity, migrates assets and runs child
+ * packaging processes.
  */
 #include "ModProjectPackage.h"
 
@@ -143,9 +144,8 @@ bool FProjectModStage::RemapObjectPath(FString& Path) const
 	// The temporary mount is released when migration completes. Validate the author path
 	// against /Game and take the destination from the saved package map.
 	const FString Root = TEXT("/") + PluginName + TEXT("/");
-	const FString Source = Path.StartsWith(Root, ESearchCase::CaseSensitive)
-	                           ? TEXT("/Game/") + Path.RightChop(Root.Len())
-	                           : Path;
+	const FString Source =
+	    Path.StartsWith(Root, ESearchCase::CaseSensitive) ? TEXT("/Game/") + Path.RightChop(Root.Len()) : Path;
 	if (!Source.StartsWith(TEXT("/Game/"), ESearchCase::CaseSensitive) || Source.Contains(TEXT(":")) ||
 	    !FPackageName::IsValidObjectPath(Source))
 	{

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file NexusCatalog.cpp
- * @brief Maps game-scoped Nexus records to UMF listings. Only declared GUIDs are package identities.
+ * @brief Maps game-scoped Nexus records to UMF listings. Only declared
+ * GUIDs are package identities.
  */
 #include "NexusOperation.h"
 
@@ -12,7 +13,7 @@ namespace
 {
 // https://graphql.nexusmods.com/ documents the shared Mod selection and ModsFilter operators.
 constexpr TCHAR ModFields[] = TEXT("modId game { domainName } name description author version pictureUrl ")
-                              TEXT("category tags { name } createdAt updatedAt downloads fileSize");
+    TEXT("category tags { name } createdAt updatedAt downloads fileSize");
 
 TSharedRef<FJsonObject> Query(const FString& Document, const TSharedRef<FJsonObject>& Variables)
 {
@@ -181,7 +182,8 @@ void FOperation::Search()
 	if (bLookup)
 	{
 		// Full-text candidates are not proof of identity. OnSearch compares the parsed GUID exactly.
-		FilterValues(*Filter, TEXT("description"), {Item.Guid.ToString(EGuidFormats::DigitsWithHyphens)}, TEXT("MATCHES"));
+		FilterValues(*Filter, TEXT("description"), {Item.Guid.ToString(EGuidFormats::DigitsWithHyphens)},
+		             TEXT("MATCHES"));
 	}
 	else
 	{
@@ -202,8 +204,9 @@ void FOperation::Search()
 	Variables->SetNumberField(TEXT("count"), Count);
 	const FString Document =
 	    FString(TEXT("query Search($filter:ModsFilter!,$sort:[ModsSort!],$offset:Int!,$count:Int!){")
-	            TEXT("mods(filter:$filter,sort:$sort,offset:$offset,count:$count,viewUploaderHidden:false){")
-	            TEXT("totalCount nodes{")) + ModFields + TEXT("}}}");
+	                TEXT("mods(filter:$filter,sort:$sort,offset:$offset,count:$count,viewUploaderHidden:false){")
+	                    TEXT("totalCount nodes{")) +
+	    ModFields + TEXT("}}}");
 	Api(TEXT("/v2/graphql"), &FOperation::OnSearch, Query(Document, Variables));
 }
 
@@ -237,7 +240,8 @@ void FOperation::OnSearch(const FJsonObject& Data)
 	}
 	if (Result.Total > Nodes->Num() || Result.Items.Num() > 1)
 	{
-		Fail(TEXT("UserActionRequired"), TEXT("Several Nexus records may match. Supply the exact mod page ID."), Website());
+		Fail(TEXT("UserActionRequired"), TEXT("Several Nexus records may match. Supply the exact mod page ID."),
+		     Website());
 		return;
 	}
 	if (Result.Items.IsEmpty())
@@ -273,11 +277,11 @@ void FOperation::ResolveItem()
 	Variables->SetStringField(TEXT("game"), *Game);
 	Variables->SetStringField(TEXT("mod"), Item.ItemId);
 	Variables->SetBoolField(TEXT("files"), Request.Operation == EModProviderOperation::Download ||
-	                                         Request.Operation == EModProviderOperation::Versions);
+	                                           Request.Operation == EModProviderOperation::Versions);
 	const FString Document =
 	    FString(TEXT("query Details($game:ID!,$mod:ID!,$files:Boolean!){mod(gameId:$game,modId:$mod){")) + ModFields +
 	    TEXT("} modFiles(gameId:$game,modId:$mod) @include(if:$files){modId fileId name category version ")
-	    TEXT("primary manager requirementsAlert date sizeInBytes totalDownloads changelogText description}}");
+	        TEXT("primary manager requirementsAlert date sizeInBytes totalDownloads changelogText description}}");
 	Api(TEXT("/v2/graphql"), &FOperation::OnDetails, Query(Document, Variables));
 }
 

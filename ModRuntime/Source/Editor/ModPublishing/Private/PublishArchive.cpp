@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file PublishArchive.cpp
- * @brief Reads v6 author metadata independently of the game's installed release and host platform.
+ * @brief Reads v6 author metadata independently of the game's installed
+ * release and host platform.
  */
 #include "PublishArchive.h"
 
@@ -63,10 +64,11 @@ bool ReadMetadata(FArchive& File, TSharedPtr<FJsonObject>& Manifest, TSharedPtr<
 	const uint64 IndexSize = Word(40);
 	const uint64 Size = static_cast<uint64>(File.TotalSize());
 	return Word(8) == ((HeaderSize << 32) | WireVersion) && Word(16) == HeaderSize && Word(48) == Size &&
-	       Word(56) == 0 &&
-	       ManifestSize > 0 && ManifestSize <= 1024 * 1024 && IndexOffset > HeaderSize + ManifestSize &&
-	       IndexOffset <= Size && IndexSize > 0 && IndexSize <= 64 * 1024 * 1024 && IndexSize == Size - IndexOffset &&
-	       ReadJsonRange(File, HeaderSize, ManifestSize, Manifest) && ReadJsonRange(File, IndexOffset, IndexSize, Index);
+	       Word(56) == 0 && ManifestSize > 0 && ManifestSize <= 1024 * 1024 &&
+	       IndexOffset > HeaderSize + ManifestSize && IndexOffset <= Size && IndexSize > 0 &&
+	       IndexSize <= 64 * 1024 * 1024 && IndexSize == Size - IndexOffset &&
+	       ReadJsonRange(File, HeaderSize, ManifestSize, Manifest) &&
+	       ReadJsonRange(File, IndexOffset, IndexSize, Index);
 }
 
 bool ReadReferences(const FJsonObject& Extensions, const TCHAR* Group, const TCHAR* Key, FModListing& Listing)
@@ -82,8 +84,8 @@ bool ReadReferences(const FJsonObject& Extensions, const TCHAR* Group, const TCH
 		FString Id;
 		FGuid Guid;
 		bool bRequired = true;
-		if (!Value->TryGetObject(Dependency) || !(*Dependency)->TryGetStringField(Key, Id) ||
-		    !FGuid::Parse(Id, Guid) || !Guid.IsValid() || Guid == Listing.Guid ||
+		if (!Value->TryGetObject(Dependency) || !(*Dependency)->TryGetStringField(Key, Id) || !FGuid::Parse(Id, Guid) ||
+		    !Guid.IsValid() || Guid == Listing.Guid ||
 		    ((*Dependency)->HasField(TEXT("required")) && !(*Dependency)->TryGetBoolField(TEXT("required"), bRequired)))
 		{
 			return false;
@@ -157,8 +159,8 @@ bool ReadTargets(const FJsonObject& Index, FModProviderRequest& Request)
 		TSharedPtr<FJsonObject> Profile;
 		FString ProfileText, Platform, GameVersion;
 		if (!Target->TryGetObject(Group) || !(*Group)->TryGetStringField(TEXT("profile"), ProfileText) ||
-		    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ProfileText), Profile) ||
-		    !Profile.IsValid() || !Profile->TryGetObjectField(TEXT("release"), Release) ||
+		    !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ProfileText), Profile) || !Profile.IsValid() ||
+		    !Profile->TryGetObjectField(TEXT("release"), Release) ||
 		    !(*Release)->TryGetStringField(TEXT("targetPlatform"), Platform) || Platform.IsEmpty() ||
 		    (Request.Listing.bNative && (Platform == TEXT("Android") || Platform == TEXT("IOS"))) ||
 		    !(*Release)->TryGetStringField(TEXT("baseReleaseVersion"), GameVersion) || GameVersion.IsEmpty() ||

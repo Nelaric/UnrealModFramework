@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeTarget.h
  * @brief Identifies the loadable binary format and processor target.
  * @details Part of the ModLoader module.
@@ -19,7 +19,9 @@ enum class EArchitecture : uint8
 	Arm64
 };
 
-/// Native image format allowed by a package target, including content-only targets.
+/** @brief Native image format allowed by a package target, including
+ * content-only targets.
+ */
 enum class EImageFormat : uint8
 {
 	/// Portable Executable image used by Windows.

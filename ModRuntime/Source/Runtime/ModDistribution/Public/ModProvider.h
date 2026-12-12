@@ -1,8 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProvider.h
  * @brief Shared ModDistribution data and game-thread provider contract.
- * @details The dispatcher checks configuration, capabilities and session policy.
- * Providers own protocol validation and write downloads only to the supplied staging path.
+ * @details The dispatcher checks configuration, capabilities and session
+ * policy. Providers own protocol validation and write downloads only to the
+ * supplied staging path.
  */
 #pragma once
 
@@ -43,7 +44,9 @@ struct MODDISTRIBUTION_API FModListing
 {
 	GENERATED_BODY()
 
-	/// Author-supplied identity. An invalid GUID means the remote record has no known identity.
+	/** @brief Author-supplied identity. An invalid GUID means the remote record
+	 * has no known identity.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod Distribution")
 	FGuid Guid;
 
@@ -51,11 +54,15 @@ struct MODDISTRIBUTION_API FModListing
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod Distribution")
 	FName Provider;
 
-	/// Opaque provider-local locator. Never derive a GUID from it or from the display name.
+	/** @brief Opaque provider-local locator. Never derive a GUID from it or from
+	 * the display name.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod Distribution")
 	FString ItemId;
 
-	/// Requested or returned release. Empty selects the provider's default release.
+	/** @brief Requested or returned release. Empty selects the provider's
+	 * default release.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod Distribution")
 	FString Version;
 
@@ -132,7 +139,9 @@ struct MODDISTRIBUTION_API FModListing
 	bool bNative = false;
 };
 
-/// Input for one operation. Providers translate paging, filters and visibility into their own protocol.
+/** @brief Input for one operation. Providers translate paging, filters and
+ * visibility into their own protocol.
+ */
 USTRUCT(BlueprintType)
 struct MODDISTRIBUTION_API FModProviderRequest
 {
@@ -162,7 +171,9 @@ struct MODDISTRIBUTION_API FModProviderRequest
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod Distribution")
 	FString Platform;
 
-	/// Absolute local upload source or caller-reserved temporary download destination.
+	/** @brief Absolute local upload source or caller-reserved temporary download
+	 * destination.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod Distribution")
 	FString FilePath;
 
@@ -222,15 +233,19 @@ struct MODDISTRIBUTION_API FModProviderResult
 	int32 Total = 0;
 };
 
-/// Provider registration, capability queries and single-instance dispatch. All calls run on the game thread.
+/** @brief Provider registration, capability queries and single-instance
+ * dispatch. All calls run on the game thread.
+ */
 namespace Mod::Distribution
 {
-/// Per-request snapshot. Never persist credentials or reuse them for a different instance or user.
+/** @brief Per-request snapshot. Never persist credentials or reuse them for
+ * a different instance or user.
+ */
 struct FProviderContext
 {
 	/// Configured instance name.
 	FName Provider;
-	/// Full ModDistribution.Provider.<instance> section in GGameIni.
+	/// Full ModDistribution.Provider.InstanceName section in GGameIni.
 	FString Section;
 	/// Game-supplied or local account identifier when available.
 	FString AccountId;
@@ -240,13 +255,17 @@ struct FProviderContext
 	int32 LocalUserIndex = INDEX_NONE;
 };
 
-/// Transferred and total bytes. Providers may report a non-positive total when unknown.
+/** @brief Transferred and total bytes. Providers may report a non-positive
+ * total when unknown.
+ */
 using FProgress = TFunction<void(int64, int64)>;
 
 /// One terminal game-thread delivery, which can occur before Execute returns.
 using FComplete = TFunction<void(FModProviderResult)>;
 
-/// A provider instance can serve concurrent requests for different local users.
+/** @brief A provider instance can serve concurrent requests for different
+ * local users.
+ */
 class IProvider
 {
 public:
@@ -256,45 +275,79 @@ public:
 	/** @brief Reports adapter capability independently of the current login.
 	 * @pre Called on the game thread.
 	 * @return True if the adapter implements Operation.
+	 * @param Operation Requested provider capability.
 	 */
 	virtual bool Supports(EModProviderOperation Operation) const = 0;
 
-	/** @brief Starts a request and returns an optional game-thread cancel action.
-	 * @pre Supports(Operation) succeeded. Copy borrowed inputs needed after return.
-	 * @validation Validate protocol inputs and authorization. Only Auto may try ambient credentials.
-	 * @post Deliver Complete exactly once on the game thread. Write downloads only to Request.FilePath.
-	 * @failure Report LoginRequired or UserActionRequired with ActionUrl when interaction is needed.
+	/** @brief Starts a request and returns an optional game-thread cancel
+	 * action.
+	 * @pre Supports(Operation) succeeded. Copy borrowed inputs needed after
+	 * return.
+	 * @validation Validate protocol inputs and authorization. Only Auto may try
+	 * ambient credentials.
+	 * @post Deliver Complete exactly once on the game thread. Write downloads
+	 * only to Request.FilePath.
+	 * @failure Report LoginRequired or UserActionRequired with ActionUrl when
+	 * interaction is needed.
+	 * @param Complete Receives the final outcome once.
+	 * @param Context Player and provider data scoped to this request.
+	 * @param Progress Receives transferred and expected byte counts.
+	 * @param Request Parameters for the current operation.
 	 */
 	virtual TFunction<void()> Execute(const FProviderContext& Context, const FModProviderRequest& Request,
 	                                  FProgress Progress, FComplete Complete) = 0;
 };
 
-/// Creates an adapter for a configured instance name. Null means the instance is unavailable.
+/** @brief Creates an adapter for a configured instance name. Null means the
+ * instance is unavailable.
+ */
 using FProviderFactory = TFunction<TSharedPtr<IProvider>(FName)>;
 
 /** @brief Registers a type for all configured instances that select it.
- * @validation Rejects empty names, empty factories and duplicate registrations.
- * @return True when registered. Unregister before unloading the implementing module.
+ * @validation Rejects empty names, empty factories and duplicate
+ * registrations.
+ * @return True when registered. Unregister before unloading the
+ * implementing module.
+ * @param Factory Creates an adapter for a configured instance.
+ * @param Type Registered provider implementation name.
  */
 MODDISTRIBUTION_API bool RegisterProviderFactory(FName Type, FProviderFactory Factory);
 
-/// Cancels outstanding requests of Type and releases its instances. Unknown types are ignored.
+/** @brief Cancels outstanding requests of Type and releases its instances.
+ * Unknown types are ignored.
+ * @param Type Registered provider implementation name.
+ */
 MODDISTRIBUTION_API void UnregisterProviderFactory(FName Type);
 
-/// Returns distinct enabled instances in configuration order, empty when platform downloads are disabled.
+/** @brief Returns distinct enabled instances in configuration order, empty
+ * when platform downloads are disabled.
+ */
 MODDISTRIBUTION_API TArray<FName> GetEnabledProviders();
 
-/** @brief Checks effective capability, including feature switches and provider availability.
- * @validation An empty Provider selects the configured default. Unavailable instances return false.
+/** @brief Checks effective capability, including feature switches and
+ * provider availability.
+ * @validation An empty Provider selects the configured default. Unavailable
+ * instances return false.
+ * @param Operation Requested provider capability.
+ * @param Provider Configured distribution instance name.
  */
 MODDISTRIBUTION_API bool Supports(FName Provider, EModProviderOperation Operation);
 
-/** @brief Dispatches one operation for Player, or the separate server session when Player is null.
- * @pre Call on the game thread with a completion callback and a caller-owned path for file operations.
- * @validation Checks configuration, capability, request shape and login policy before adapter dispatch.
- * @post Delivers one terminal result, possibly inline. The returned optional cancellation action is idempotent.
+/** @brief Dispatches one operation for Player, or the separate server
+ * session when Player is null.
+ * @pre Call on the game thread with a completion callback and a
+ * caller-owned path for file operations.
+ * @validation Checks configuration, capability, request shape and login
+ * policy before adapter dispatch.
+ * @post Delivers one terminal result, possibly inline. The returned
+ * optional cancellation action is idempotent.
  * @failure Reports dispatch and adapter failures through Complete.
+ * @param Complete Receives the final outcome once.
+ * @param Player Local account owner, or null for a server session.
+ * @param Progress Receives transferred and expected byte counts.
+ * @param Provider Configured distribution instance name.
+ * @param Request Parameters for the current operation.
  */
 MODDISTRIBUTION_API TFunction<void()> Execute(ULocalPlayer* Player, FName Provider, const FModProviderRequest& Request,
-                                             FProgress Progress, FComplete Complete);
+                                              FProgress Progress, FComplete Complete);
 } // namespace Mod::Distribution

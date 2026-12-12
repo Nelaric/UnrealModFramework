@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionSession.cpp
- * @brief Checks host contracts and ordered gameplay releases before accepting a World plan.
+ * @brief Checks host contracts and ordered gameplay releases before
+ * accepting a World plan.
  */
 #include "ModExtensionSession.h"
 

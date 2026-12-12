@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModDistributionNexus.cpp
- * @brief Registers Nexus sessions and drains all asynchronous work before module shutdown.
+ * @brief Registers Nexus sessions and drains all asynchronous work before
+ * module shutdown.
  */
 #include "ModProvider.h"
 
@@ -9,12 +10,13 @@
 
 namespace Mod::Distribution::Nexus
 {
-/** @brief Registry adapter. Credentials come from each execution context, including after logout. */
+/** @brief Registry adapter. Credentials come from each execution context,
+ * including after logout.
+ */
 class FProvider final : public IProvider
 {
 public:
-	explicit FProvider(TSharedRef<FRuntime> InRuntime)
-	    : Runtime(MoveTemp(InRuntime))
+	explicit FProvider(TSharedRef<FRuntime> InRuntime) : Runtime(MoveTemp(InRuntime))
 	{
 	}
 
@@ -65,17 +67,18 @@ private:
 	TSharedRef<FRuntime> Runtime;
 };
 
-/// A single registry entry creates independent adapters with shared API backoff and domain resolution.
+/** @brief A single registry entry creates independent adapters with shared
+ * API backoff and domain resolution.
+ */
 class FModule final : public IModuleInterface
 {
 public:
 	void StartupModule() override
 	{
 		Runtime = MakeShared<FRuntime>();
-		bRegistered = RegisterProviderFactory(TEXT("Nexus"), [State = Runtime.ToSharedRef()](FName) -> TSharedPtr<IProvider>
-		{
-			return MakeShared<FProvider>(State);
-		});
+		bRegistered =
+		    RegisterProviderFactory(TEXT("Nexus"), [State = Runtime.ToSharedRef()](FName) -> TSharedPtr<IProvider>
+		                            { return MakeShared<FProvider>(State); });
 	}
 
 	void ShutdownModule() override

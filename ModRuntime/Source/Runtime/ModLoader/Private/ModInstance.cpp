@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModInstance.cpp
- * @brief Resolves active package identities and scopes host API access to live Mod instances.
+ * @brief Resolves active package identities and scopes host API access to
+ * live Mod instances.
  */
 #include "ModInstance.h"
 

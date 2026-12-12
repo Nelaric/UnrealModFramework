@@ -12,7 +12,8 @@ namespace Mod::Distribution::Modio
 FObject ParseObject(const FString& Text)
 {
 	FObject Object;
-	return !Text.IsEmpty() && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Object) ? Object : nullptr;
+	return !Text.IsEmpty() && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Object) ? Object
+	                                                                                                   : nullptr;
 }
 
 FObject Child(const FJsonObject& Object, const TCHAR* Key)
@@ -74,10 +75,9 @@ FString PlatformName(FString Name)
 		return TEXT("ps") + Name.Right(1);
 	}
 	static const TSet<FString> Platforms = {
-		TEXT("windows"), TEXT("mac"),        TEXT("linux"),         TEXT("android"),     TEXT("ios"),
-		TEXT("xboxone"), TEXT("xboxseriesx"), TEXT("ps4"),           TEXT("ps5"),         TEXT("switch"),
-		TEXT("oculus"),  TEXT("switch2"),     TEXT("windowsserver"), TEXT("linuxserver")
-	};
+	    TEXT("windows"), TEXT("mac"),         TEXT("linux"),         TEXT("android"),    TEXT("ios"),
+	    TEXT("xboxone"), TEXT("xboxseriesx"), TEXT("ps4"),           TEXT("ps5"),        TEXT("switch"),
+	    TEXT("oculus"),  TEXT("switch2"),     TEXT("windowsserver"), TEXT("linuxserver")};
 	return Platforms.Contains(Name) ? Name : FString();
 }
 
@@ -261,7 +261,8 @@ bool ReadPlatforms(const FJsonObject& File, const FString& Target, FModListing& 
 
 	// When per-platform filtering is off the service may omit platforms entirely.
 	return Target.IsEmpty() || Listing.Platforms.IsEmpty() ||
-	       Listing.Platforms.ContainsByPredicate([&Target](const FString& Name) { return PlatformName(Name) == Target; });
+	       Listing.Platforms.ContainsByPredicate([&Target](const FString& Name)
+	                                             { return PlatformName(Name) == Target; });
 }
 } // namespace
 
@@ -288,7 +289,8 @@ bool ReadRelease(const FJsonObject& File, const FString& Platform, FModListing& 
 	return true;
 }
 
-bool ReadMod(const FJsonObject& Object, const FString& GameId, FName Provider, const FString& Platform, FModListing& Out)
+bool ReadMod(const FJsonObject& Object, const FString& GameId, FName Provider, const FString& Platform,
+             FModListing& Out)
 {
 	Out = FModListing();
 	Out.ItemId = LexToString(Number(Object, TEXT("id")));

@@ -1,7 +1,9 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSdkDistribution.h
- * @brief Editor operations for copy-ready game SDK plugins in a trusted local or mounted catalog.
- * @details Publishing and changing a project's pinned versions always require an explicit action.
+ * @brief Editor operations for copy-ready game SDK plugins in a trusted
+ * local or mounted catalog.
+ * @details Publishing and changing a project's pinned versions always
+ * require an explicit action.
  */
 #pragma once
 
@@ -10,17 +12,25 @@
 
 #include "ModSdkDistribution.generated.h"
 
-/// Author or game developer action. No action loads any plugin into the running Editor.
+/** @brief Author or game developer action. No action loads any plugin into
+ * the running Editor.
+ */
 UENUM(BlueprintType)
 enum class EModSdkAction : uint8
 {
 	/// Publish the selected bundle as a new immutable version.
 	Publish,
-	/// Install the pinned release, or select and lock a compatible release on first use.
+	/** @brief Install the pinned release, or select and lock a compatible
+	 * release on first use.
+	 */
 	Download,
-	/// Inspect project enablement, installed versions, compatibility and available updates without writing.
+	/** @brief Inspect project enablement, installed versions, compatibility and
+	 * available updates without writing.
+	 */
 	Check,
-	/// Change the lock to a selected or newer compatible release and install it with its dependencies.
+	/** @brief Change the lock to a selected or newer compatible release and
+	 * install it with its dependencies.
+	 */
 	Update,
 	/// Resolve and write a reproducible version lock without installing files.
 	Lock
@@ -41,7 +51,9 @@ struct MODPUBLISHING_API FModSdkDependency
 	FString Version;
 };
 
-/// Release descriptor stored next to Manifest.json and in the author's Config/ModSDK.lock.json.
+/** @brief Release descriptor stored next to Manifest.json and in the
+ * author's Config/ModSDK.lock.json.
+ */
 USTRUCT(BlueprintType)
 struct MODPUBLISHING_API FModSdkRelease
 {
@@ -75,15 +87,21 @@ struct MODPUBLISHING_API FModSdkRelease
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|SDK")
 	FString EditorArchitecture;
 
-	/// Build ID from the SDK's editor record, checked against UnrealEditor.modules.
+	/** @brief Build ID from the SDK's editor record, checked against
+	 * UnrealEditor.modules.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|SDK")
 	FString EditorBuildId;
 
-	/// Direct requirements in a catalog release, resolved transitive requirements in a project lock.
+	/** @brief Direct requirements in a catalog release, resolved transitive
+	 * requirements in a project lock.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|SDK")
 	TArray<FModSdkDependency> DevelopmentDependencies;
 
-	/// Additional root dependencies selected by this project, retained across updates.
+	/** @brief Additional root dependencies selected by this project, retained
+	 * across updates.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|SDK")
 	TArray<FModSdkDependency> ProjectDependencies;
 };
@@ -94,15 +112,21 @@ struct MODPUBLISHING_API FModSdkRequest
 {
 	GENERATED_BODY()
 
-	/// Target standalone .uproject. Empty selects the running project. Ignored for Publish.
+	/** @brief Target standalone .uproject. Empty selects the running project.
+	 * Ignored for Publish.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	FString ProjectFile;
 
-	/// Trusted catalog root, local or mounted. May be empty for an offline project Check.
+	/** @brief Trusted catalog root, local or mounted. May be empty for an
+	 * offline project Check.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	FString CatalogDirectory;
 
-	/// Explicit copy-ready SDK directory containing Manifest.json and the .uplugin. Used only for Publish.
+	/** @brief Explicit copy-ready SDK directory containing Manifest.json and the
+	 * .uplugin. Used only for Publish.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	FString BundleDirectory;
 
@@ -110,30 +134,42 @@ struct MODPUBLISHING_API FModSdkRequest
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	FString PluginName;
 
-	/// Exact version or empty for the lock (Download), installed SDK (Check) or latest compatible version.
+	/** @brief Exact version or empty for the lock (Download), installed SDK
+	 * (Check) or latest compatible version.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	FString Version;
 
-	/// Target game release. Defaults to the current lock or installed SDK's game version.
+	/** @brief Target game release. Defaults to the current lock or installed
+	 * SDK's game version.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	FString GameVersion;
 
-	/// Exact release dependencies for Publish, or additional project dependencies for selection and updates.
+	/** @brief Exact release dependencies for Publish, or additional project
+	 * dependencies for selection and updates.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mod|SDK")
 	TArray<FModSdkDependency> DevelopmentDependencies;
 };
 
-/// Result of one explicit SDK action, including diagnostics for incomplete author projects.
+/** @brief Result of one explicit SDK action, including diagnostics for
+ * incomplete author projects.
+ */
 USTRUCT(BlueprintType)
 struct MODPUBLISHING_API FModSdkReport
 {
 	GENERATED_BODY()
 
-	/// Whether the requested action completed, including all required development plugins.
+	/** @brief Whether the requested action completed, including all required
+	 * development plugins.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|SDK")
 	bool bSuccess = false;
 
-	/// Actionable failure details. An incompatible Check also returns the observed versions.
+	/** @brief Actionable failure details. An incompatible Check also returns the
+	 * observed versions.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|SDK")
 	FString Error;
 
@@ -178,7 +214,9 @@ struct MODPUBLISHING_API FModSdkReport
 	TArray<FModSdkDependency> MissingDependencies;
 };
 
-/// Explicit synchronous operations for SDK publishers and standalone author projects.
+/** @brief Explicit synchronous operations for SDK publishers and standalone
+ * author projects.
+ */
 UCLASS(MinimalAPI)
 class UModSdkDistributionLibrary final : public UBlueprintFunctionLibrary
 {
@@ -186,11 +224,18 @@ class UModSdkDistributionLibrary final : public UBlueprintFunctionLibrary
 
 public:
 	/** @brief Runs a catalog or project action against copy-ready SDK plugins.
-	 * @pre Call on the game thread with a trusted catalog. Close the target project before replacing loaded binaries.
-	 * @validation Checks bundle manifests, platform, UE build, game version, references and dependency versions.
-	 * @sideeffects Publish adds one immutable release. Lock writes only the lock. Download and Update stage plugins
-	 * before replacing them, keep previous copies under Saved and commit the lock last. Check is read-only.
-	 * @failure Returns diagnostics. On install failure the previous directories are restored where possible.
+	 * @pre Call on the game thread with a trusted catalog. Close the target
+	 * project before replacing loaded binaries.
+	 * @validation Checks bundle manifests, platform, UE build, game version,
+	 * references and dependency versions.
+	 * @sideeffects Publish adds one immutable release. Lock writes only the
+	 * lock. Download and Update stage plugins before replacing them, keep
+	 * previous copies under Saved and commit the lock last. Check is read-only.
+	 * @failure Returns diagnostics. On install failure the previous directories
+	 * are restored where possible.
+	 * @param Action Requested operation.
+	 * @param Request Parameters for the current operation.
+	 * @return Result of the requested SDK operation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|SDK")
 	static MODPUBLISHING_API FModSdkReport DistributeGameSDK(EModSdkAction Action, const FModSdkRequest& Request);

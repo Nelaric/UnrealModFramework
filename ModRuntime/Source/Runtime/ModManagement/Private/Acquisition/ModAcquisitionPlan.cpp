@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAcquisitionPlan.cpp
- * @brief Builds a dependency plan from actual package manifests before committing any files.
+ * @brief Builds a dependency plan from actual package manifests before
+ * committing any files.
  */
 #include "ModTransferQueue.h"
 #include "Async/Async.h"
@@ -17,18 +18,20 @@ void FTransferQueue::Inspect(const FModInstallation& Existing)
 	const FString Path = Existing.Path.IsEmpty() ? Job->Destination : Existing.Path;
 	const auto Weak = TWeakPtr<FTransferQueue>(AsShared());
 	// Keep the staging file alive for a worker that was cancelled during a read.
-	Async(EAsyncExecution::ThreadPool, [Weak, Job, Path, Existing]()
-	{
-		auto Result = Loader::InspectArchive(Path);
-		AsyncTask(ENamedThreads::GameThread, [Weak, Job, Existing, Result = MoveTemp(Result)]() mutable
-		{
-			if (const auto Self = Weak.Pin(); Self && Self->Active == Job)
-			{
-				Job->bInspecting = false;
-				Self->Accept(MoveTemp(Result), Existing);
-			}
-		});
-	});
+	Async(EAsyncExecution::ThreadPool,
+	      [Weak, Job, Path, Existing]()
+	      {
+		      auto Result = Loader::InspectArchive(Path);
+		      AsyncTask(ENamedThreads::GameThread,
+		                [Weak, Job, Existing, Result = MoveTemp(Result)]() mutable
+		                {
+			                if (const auto Self = Weak.Pin(); Self && Self->Active == Job)
+			                {
+				                Job->bInspecting = false;
+				                Self->Accept(MoveTemp(Result), Existing);
+			                }
+		                });
+	      });
 }
 
 bool FTransferQueue::AddRequirements(const Loader::FMountedPackage& Package, FString& Error)
@@ -219,11 +222,12 @@ void FTransferQueue::CommitNext()
 	{
 		const auto& Entry = Job->Ready[Job->Order[0]];
 		Job->Order.RemoveAt(0);
-		const auto* Local = Installed.FindByPredicate([&Entry](const FModInstallation& Item)
-		{
-			return Item.Guid == Entry.Package.Guid && Item.Version == Entry.Package.Version &&
-			       IFileManager::Get().FileExists(*Item.Path);
-		});
+		const auto* Local = Installed.FindByPredicate(
+		    [&Entry](const FModInstallation& Item)
+		    {
+			    return Item.Guid == Entry.Package.Guid && Item.Version == Entry.Package.Version &&
+			           IFileManager::Get().FileExists(*Item.Path);
+		    });
 		if (Local)
 		{
 			if (Job->Root == Local->Guid)
@@ -235,30 +239,30 @@ void FTransferQueue::CommitNext()
 		// The installation service owns the final copy and checks the archive again after copying.
 		// Keep the job alive through completion even if the initiating game instance shuts down.
 		InstallDownload(Entry.StagingFile, Entry.Source.Provider, Entry.Source.ItemId,
-		    [Self = AsShared(), Job](bool bSuccess, FModInstallation Item, FString Error)
-		    {
-			    if (!bSuccess)
-			    {
-				    // Never roll back pre-existing installations or remove a file that became active.
-				    for (int32 Index = Job->Committed.Num() - 1; Index >= 0; --Index)
-				    {
-					    const auto& Previous = Job->Committed[Index];
-					    FString Detail;
-					    if (!RemoveInstallation(Previous.Guid, Previous.Version, Detail))
-					    {
-						    Error += TEXT(" ") + Detail;
-					    }
-				    }
-				    Self->Reject(TEXT("InstallFailed"), MoveTemp(Error));
-				    return;
-			    }
-			    if (Item.Guid == Job->Root)
-			    {
-				    Job->RootInstallation = Item;
-			    }
-			    Job->Committed.Add(MoveTemp(Item));
-			    Self->CommitNext();
-		    });
+		                [Self = AsShared(), Job](bool bSuccess, FModInstallation Item, FString Error)
+		                {
+			                if (!bSuccess)
+			                {
+				                // Never roll back pre-existing installations or remove a file that became active.
+				                for (int32 Index = Job->Committed.Num() - 1; Index >= 0; --Index)
+				                {
+					                const auto& Previous = Job->Committed[Index];
+					                FString Detail;
+					                if (!RemoveInstallation(Previous.Guid, Previous.Version, Detail))
+					                {
+						                Error += TEXT(" ") + Detail;
+					                }
+				                }
+				                Self->Reject(TEXT("InstallFailed"), MoveTemp(Error));
+				                return;
+			                }
+			                if (Item.Guid == Job->Root)
+			                {
+				                Job->RootInstallation = Item;
+			                }
+			                Job->Committed.Add(MoveTemp(Item));
+			                Self->CommitNext();
+		                });
 		return;
 	}
 	FModProviderResult Complete;

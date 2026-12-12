@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageIdentity.h
- * @brief Shares package identity conversion between manifest, policy and lifecycle code.
+ * @brief Shares package identity conversion between manifest, policy and
+ * lifecycle code.
  */
 #pragma once
 
@@ -11,7 +12,8 @@
 namespace Mod::Loader::Private
 {
 /** @brief Parses a nonzero GUID in either supported external spelling.
- * @param Text A GUID with 32 hexadecimal digits and optional standard hyphens.
+ * @param Text A GUID with 32 hexadecimal digits and optional standard
+ * hyphens.
  * @param OutGuid Receives the parsed GUID on success.
  * @return False for invalid or zero GUIDs.
  */
@@ -32,10 +34,12 @@ inline FString CanonicalModId(const FString& Text)
 	return ParseModGuid(Text, Guid) ? Guid.ToString(EGuidFormats::Digits).ToLower() : Text.ToLower();
 }
 
-/** @brief Reads the identity of a bound instance, including while its lease drains.
+/** @brief Reads the identity of a bound instance, including while its lease
+ * drains.
  * @pre Call on the Game Thread with the instance's canonical Mod ID.
  * @param ModId Lookup key from the instance binding.
- * @return The mounted GUID, invalid for a missing record or v5 ID even if it looks like a GUID.
+ * @return The mounted GUID, invalid for a missing record or v5 ID even if
+ * it looks like a GUID.
  */
 FGuid FindMountedGuid(const FString& ModId);
 } // namespace Mod::Loader::Private

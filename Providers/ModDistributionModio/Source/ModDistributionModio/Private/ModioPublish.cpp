@@ -22,7 +22,9 @@ void AppendUtf8(TArray<uint8>& Bytes, const FString& Text)
 	Bytes.Append(reinterpret_cast<const uint8*>(Encoded.Get()), Encoded.Length());
 }
 
-/// Keeps repeated mod.io form fields in order. Only constant field and file names enter MIME headers.
+/** @brief Keeps repeated mod.io form fields in order. Only constant field
+ * and file names enter MIME headers.
+ */
 class FForm
 {
 public:
@@ -126,22 +128,24 @@ void FOperation::Publish()
 	// Keep all file scanning off the game thread. The worker never reads session or callback state.
 	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,
 	          [Self = AsShared(), Package = Source, Path = Request.FilePath]()
-	{
-		const bool bReady = Package->Prepare(Path);
-		AsyncTask(ENamedThreads::GameThread, [Self, bReady]()
-		{
-			if (!Self->Complete)
-			{
-				return;
-			}
-			if (!bReady)
-			{
-				Self->Fail(TEXT("InvalidSource"), TEXT("Cannot read the package or it exceeds the mod.io size limit."));
-				return;
-			}
-			Self->Resolve();
-		});
-	});
+	          {
+		          const bool bReady = Package->Prepare(Path);
+		          AsyncTask(ENamedThreads::GameThread,
+		                    [Self, bReady]()
+		                    {
+			                    if (!Self->Complete)
+			                    {
+				                    return;
+			                    }
+			                    if (!bReady)
+			                    {
+				                    Self->Fail(TEXT("InvalidSource"),
+				                               TEXT("Cannot read the package or it exceeds the mod.io size limit."));
+				                    return;
+			                    }
+			                    Self->Resolve();
+		                    });
+	          });
 }
 
 void FOperation::PrepareProfile()
@@ -159,15 +163,16 @@ void FOperation::PrepareProfile()
 		Http->SetVerb(TEXT("GET"));
 		Http->SetURL(Preview);
 		const TSharedRef<TArray<uint8>> Buffer = MakeShared<TArray<uint8>>();
-		const auto Receive = FHttpRequestStreamDelegateV2::CreateLambda([Buffer](void* Data, int64& Length)
-		{
-			if (Length < 0 || Length > MaxLogoBytes - Buffer->Num())
-			{
-				Length = 0;
-				return;
-			}
-			Buffer->Append(static_cast<const uint8*>(Data), static_cast<int32>(Length));
-		});
+		const auto Receive = FHttpRequestStreamDelegateV2::CreateLambda(
+		    [Buffer](void* Data, int64& Length)
+		    {
+			    if (Length < 0 || Length > MaxLogoBytes - Buffer->Num())
+			    {
+				    Length = 0;
+				    return;
+			    }
+			    Buffer->Append(static_cast<const uint8*>(Data), static_cast<int32>(Length));
+		    });
 		if (!Http->SetResponseBodyReceiveStreamDelegateV2(Receive))
 		{
 			Fail(TEXT("StreamingUnavailable"), TEXT("The HTTP backend cannot receive the mod.io preview."));
@@ -251,19 +256,20 @@ void FOperation::SaveProfile(TArray<uint8> Logo)
 	{
 		Form.SetFields(Http);
 	}
-	SendApi(Http, [this](const FJsonObject& Profile)
-	{
-		FModListing Saved;
-		if (!ReadMod(Profile, GameId, Provider, Platform, Saved) || Saved.Guid != Request.Listing.Guid ||
-		    (!Item.ItemId.IsEmpty() && Saved.ItemId != Item.ItemId))
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("The saved mod.io profile did not match the publication."));
-			return;
-		}
-		Item = MoveTemp(Saved);
-		PublishedId = Item.ItemId;
-		StartUpload();
-	});
+	SendApi(Http,
+	        [this](const FJsonObject& Profile)
+	        {
+		        FModListing Saved;
+		        if (!ReadMod(Profile, GameId, Provider, Platform, Saved) || Saved.Guid != Request.Listing.Guid ||
+		            (!Item.ItemId.IsEmpty() && Saved.ItemId != Item.ItemId))
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("The saved mod.io profile did not match the publication."));
+			        return;
+		        }
+		        Item = MoveTemp(Saved);
+		        PublishedId = Item.ItemId;
+		        StartUpload();
+	        });
 }
 
 void FOperation::StartUpload()
@@ -275,47 +281,50 @@ void FOperation::StartUpload()
 	}
 	const FHttpRequestRef Http = Api(TEXT("POST"), ModsPath / PublishedId / TEXT("files/multipart"));
 	Http->SetContentAsString(TEXT("filename=package.zip"));
-	SendApi(Http, [this](const FJsonObject& Session)
-	{
-		const FString Id = String(Session, TEXT("upload_id"));
-		FGuid SessionId;
-		if (!FGuid::ParseExact(Id, EGuidFormats::DigitsWithHyphens, SessionId) || !SessionId.IsValid())
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("mod.io did not return a multipart upload ID."));
-			return;
-		}
-		UploadId = Id;
-		ReadPart();
-	});
+	SendApi(Http,
+	        [this](const FJsonObject& Session)
+	        {
+		        const FString Id = String(Session, TEXT("upload_id"));
+		        FGuid SessionId;
+		        if (!FGuid::ParseExact(Id, EGuidFormats::DigitsWithHyphens, SessionId) || !SessionId.IsValid())
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("mod.io did not return a multipart upload ID."));
+			        return;
+		        }
+		        UploadId = Id;
+		        ReadPart();
+	        });
 }
 
 void FOperation::ReadPart()
 {
-	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Self = AsShared(), Package = Source, Offset = Uploaded]()
-	{
-		TArray<uint8> Bytes;
-		const bool bRead = Package->ReadPart(Offset, Bytes);
-		AsyncTask(ENamedThreads::GameThread, [Self, bRead, Bytes = MoveTemp(Bytes)]() mutable
-		{
-			if (!Self->Complete)
-			{
-				return;
-			}
-			if (!bRead)
-			{
-				Self->Fail(TEXT("ReadFailed"), TEXT("Could not read the next package part."));
-				return;
-			}
-			if (Self->UploadId.IsEmpty())
-			{
-				Self->AddFile(MoveTemp(Bytes));
-			}
-			else
-			{
-				Self->PutPart(MoveTemp(Bytes));
-			}
-		});
-	});
+	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,
+	          [Self = AsShared(), Package = Source, Offset = Uploaded]()
+	          {
+		          TArray<uint8> Bytes;
+		          const bool bRead = Package->ReadPart(Offset, Bytes);
+		          AsyncTask(ENamedThreads::GameThread,
+		                    [Self, bRead, Bytes = MoveTemp(Bytes)]() mutable
+		                    {
+			                    if (!Self->Complete)
+			                    {
+				                    return;
+			                    }
+			                    if (!bRead)
+			                    {
+				                    Self->Fail(TEXT("ReadFailed"), TEXT("Could not read the next package part."));
+				                    return;
+			                    }
+			                    if (Self->UploadId.IsEmpty())
+			                    {
+				                    Self->AddFile(MoveTemp(Bytes));
+			                    }
+			                    else
+			                    {
+				                    Self->PutPart(MoveTemp(Bytes));
+			                    }
+		                    });
+	          });
 }
 
 void FOperation::PutPart(TArray<uint8> Bytes)
@@ -328,44 +337,46 @@ void FOperation::PutPart(TArray<uint8> Bytes)
 	// This endpoint expects the raw byte range, without a MIME envelope.
 	Http->SetContent(MoveTemp(Bytes));
 	Track(Http, Uploaded, Source->Size());
-	SendApi(Http, [this, Count](const FJsonObject& Part)
-	{
-		if (String(Part, TEXT("upload_id")) != UploadId || Number(Part, TEXT("part_size")) != Count ||
-		    Number(Part, TEXT("part_number")) != Uploaded / PartBytes + 1)
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("mod.io acknowledged an unexpected upload part."));
-			return;
-		}
-		Uploaded += Count;
-		if (Uploaded == Source->Size())
-		{
-			CompleteUpload();
-		}
-		else
-		{
-			ReadPart();
-		}
-	});
+	SendApi(Http,
+	        [this, Count](const FJsonObject& Part)
+	        {
+		        if (String(Part, TEXT("upload_id")) != UploadId || Number(Part, TEXT("part_size")) != Count ||
+		            Number(Part, TEXT("part_number")) != Uploaded / PartBytes + 1)
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("mod.io acknowledged an unexpected upload part."));
+			        return;
+		        }
+		        Uploaded += Count;
+		        if (Uploaded == Source->Size())
+		        {
+			        CompleteUpload();
+		        }
+		        else
+		        {
+			        ReadPart();
+		        }
+	        });
 }
 
 void FOperation::CompleteUpload()
 {
 	const FString Path = ModsPath / PublishedId / TEXT("files/multipart/complete?upload_id=") + UploadId;
-	SendApi(Api(TEXT("POST"), Path), [this](const FJsonObject& Session)
-	{
-		const int64 Status = Number(Session, TEXT("status"), -1);
-		if (String(Session, TEXT("upload_id")) != UploadId || Status < 0 || Status > 3)
-		{
-			Fail(TEXT("UploadFailed"), TEXT("mod.io could not complete the upload session."));
-			return;
-		}
-		if (Status == 3)
-		{
-			AddFile({});
-			return;
-		}
-		WaitForUpload();
-	});
+	SendApi(Api(TEXT("POST"), Path),
+	        [this](const FJsonObject& Session)
+	        {
+		        const int64 Status = Number(Session, TEXT("status"), -1);
+		        if (String(Session, TEXT("upload_id")) != UploadId || Status < 0 || Status > 3)
+		        {
+			        Fail(TEXT("UploadFailed"), TEXT("mod.io could not complete the upload session."));
+			        return;
+		        }
+		        if (Status == 3)
+		        {
+			        AddFile({});
+			        return;
+		        }
+		        WaitForUpload();
+	        });
 }
 
 void FOperation::WaitForUpload()
@@ -375,31 +386,36 @@ void FOperation::WaitForUpload()
 		Fail(TEXT("UploadTimeout"), TEXT("Timed out waiting for mod.io to process the upload."));
 		return;
 	}
-	Timer = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModioUploadProcessing"), 3.0f, [Self = AsShared()](float)
-	{
-		Self->Timer.Reset();
-		const FString Path = Self->ModsPath / Self->PublishedId / TEXT("files/multipart/sessions?status=3&_limit=100");
-		Self->SendApi(Self->Api(TEXT("GET"), Path), [Self](const FJsonObject& Reply)
-		{
-			TArray<FObject> Sessions;
-			int32 Total = 0;
-			if (!ReadPage(Reply, Sessions, Total))
-			{
-				Self->Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io upload session list."));
-				return;
-			}
-			for (const FObject& Session : Sessions)
-			{
-				if (String(*Session, TEXT("upload_id")) == Self->UploadId && Number(*Session, TEXT("status")) == 3)
-				{
-					Self->AddFile({});
-					return;
-				}
-			}
-			Self->WaitForUpload();
-		});
-		return false;
-	});
+	Timer = FTSTicker::GetCoreTicker().AddTicker(
+	    TEXT("ModioUploadProcessing"), 3.0f,
+	    [Self = AsShared()](float)
+	    {
+		    Self->Timer.Reset();
+		    const FString Path =
+		        Self->ModsPath / Self->PublishedId / TEXT("files/multipart/sessions?status=3&_limit=100");
+		    Self->SendApi(Self->Api(TEXT("GET"), Path),
+		                  [Self](const FJsonObject& Reply)
+		                  {
+			                  TArray<FObject> Sessions;
+			                  int32 Total = 0;
+			                  if (!ReadPage(Reply, Sessions, Total))
+			                  {
+				                  Self->Fail(TEXT("InvalidResponse"), TEXT("Invalid mod.io upload session list."));
+				                  return;
+			                  }
+			                  for (const FObject& Session : Sessions)
+			                  {
+				                  if (String(*Session, TEXT("upload_id")) == Self->UploadId &&
+				                      Number(*Session, TEXT("status")) == 3)
+				                  {
+					                  Self->AddFile({});
+					                  return;
+				                  }
+			                  }
+			                  Self->WaitForUpload();
+		                  });
+		    return false;
+	    });
 }
 
 void FOperation::AddFile(TArray<uint8> Bytes)
@@ -425,16 +441,17 @@ void FOperation::AddFile(TArray<uint8> Bytes)
 		Form.SetFields(Http);
 	}
 
-	SendApi(Http, [this](const FJsonObject& File)
-	{
-		// Newly accepted files can still be pending platform approval. Preserve the returned release.
-		if (!ReadRelease(File, FString(), Item) ||
-		    !Item.Version.Equals(Request.Listing.Version, ESearchCase::CaseSensitive))
-		{
-			Fail(TEXT("InvalidResponse"), TEXT("mod.io returned an unexpected release after upload."));
-			return;
-		}
-		Succeed();
-	});
+	SendApi(Http,
+	        [this](const FJsonObject& File)
+	        {
+		        // Newly accepted files can still be pending platform approval. Preserve the returned release.
+		        if (!ReadRelease(File, FString(), Item) ||
+		            !Item.Version.Equals(Request.Listing.Version, ESearchCase::CaseSensitive))
+		        {
+			        Fail(TEXT("InvalidResponse"), TEXT("mod.io returned an unexpected release after upload."));
+			        return;
+		        }
+		        Succeed();
+	        });
 }
 } // namespace Mod::Distribution::Modio

@@ -71,7 +71,9 @@ struct MODMANAGEMENT_API FModProfileEntry
 	UPROPERTY(BlueprintReadOnly, Category = "Mods")
 	FString PinnedVersion;
 
-	/// Tie-break rank among packages with no pending dependencies. INDEX_NONE restores GUID order.
+	/** @brief Tie-break rank among packages with no pending dependencies.
+	 * INDEX_NONE restores GUID order.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mods")
 	int32 Order = INDEX_NONE;
 

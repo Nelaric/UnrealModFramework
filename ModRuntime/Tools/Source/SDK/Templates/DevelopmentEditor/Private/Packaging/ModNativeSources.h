@@ -37,20 +37,25 @@ struct FModNativeSources
 	bool bReflected = false;
 };
 
-/** @brief Copies the author's native sources to the workspace and generates registrations.
+/** @brief Copies the author's native sources to the workspace and generates
+ * registrations.
  * @param SDK Root of the installed author SDK.
  * @param Work Private packaging directory.
- * @param OutSources Receives the shared compile inputs. Empty units indicate a content-only package.
+ * @param OutSources Receives the shared compile inputs. Empty units
+ * indicate a content-only package.
  * @param OutError Reason for failure.
- * @validation Checks source paths, copies, reflection declarations and required SDK headers.
+ * @validation Checks source paths, copies, reflection declarations and
+ * required SDK headers.
  * @failure The caller owns any partial workspace. Discard OutSources.
  * @return True when source discovery and generation completed.
  */
 bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources, FString& OutError);
-/** @brief Infers schema 3 contract declarations from staged code and SDK signatures.
+/** @brief Infers schema 3 contract declarations from staged code and SDK
+ * signatures.
  * @param Sources Successfully prepared native sources.
  * @param Settings Embedded author SDK definitions.
- * @return Extension declarations for packages without an author-supplied manifest.
+ * @return Extension declarations for packages without an author-supplied
+ * manifest.
  */
 TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources, const FJsonObject& Settings);
 } // namespace Mod::Editor

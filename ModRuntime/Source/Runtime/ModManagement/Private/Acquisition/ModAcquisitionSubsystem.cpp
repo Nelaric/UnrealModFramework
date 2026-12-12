@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAcquisitionSubsystem.cpp
- * @brief Aggregates provider catalogs and controls game-instance transfer lifetimes.
+ * @brief Aggregates provider catalogs and controls game-instance transfer
+ * lifetimes.
  */
 #include "ModAcquisitionSubsystem.h"
 #include "ModTransferQueue.h"
@@ -65,13 +66,14 @@ FGuid FTransferQueue::Search(ULocalPlayer* Player, FModProviderRequest Request)
 	// Defer even an empty or synchronous search so callers can associate the returned ID first.
 	const auto Complete = [Weak = TWeakPtr<FTransferQueue>(AsShared()), Id, Batch]()
 	{
-		AsyncTask(ENamedThreads::GameThread, [Weak, Id, Batch]()
-		{
-			if (const auto Self = Weak.Pin())
-			{
-				Self->CompleteSearch(Id, MoveTemp(Batch->Results));
-			}
-		});
+		AsyncTask(ENamedThreads::GameThread,
+		          [Weak, Id, Batch]()
+		          {
+			          if (const auto Self = Weak.Pin())
+			          {
+				          Self->CompleteSearch(Id, MoveTemp(Batch->Results));
+			          }
+		          });
 	};
 	if (Sources.IsEmpty())
 	{
@@ -84,14 +86,14 @@ FGuid FTransferQueue::Search(ULocalPlayer* Player, FModProviderRequest Request)
 	{
 		Request.Listing.Provider = Sources[Index];
 		auto Stop = Distribution::Execute(Player, Sources[Index], Request, {},
-		    [Batch, Complete, Index](FModProviderResult Response)
-		    {
-			    Batch->Results[Index] = MoveTemp(Response);
-			    if (--Batch->Outstanding == 0)
-			    {
-				    Complete();
-			    }
-		    });
+		                                  [Batch, Complete, Index](FModProviderResult Response)
+		                                  {
+			                                  Batch->Results[Index] = MoveTemp(Response);
+			                                  if (--Batch->Outstanding == 0)
+			                                  {
+				                                  Complete();
+			                                  }
+		                                  });
 		if (auto* Actions = Searches.Find(Id); Actions && Stop)
 		{
 			Actions->Add(MoveTemp(Stop));
@@ -277,14 +279,15 @@ void FTransferQueue::Schedule()
 		return;
 	}
 	bScheduled = true;
-	AsyncTask(ENamedThreads::GameThread, [Weak = TWeakPtr<FTransferQueue>(AsShared())]()
-	{
-		if (const auto Self = Weak.Pin())
-		{
-			Self->bScheduled = false;
-			Self->Pump();
-		}
-	});
+	AsyncTask(ENamedThreads::GameThread,
+	          [Weak = TWeakPtr<FTransferQueue>(AsShared())]()
+	          {
+		          if (const auto Self = Weak.Pin())
+		          {
+			          Self->bScheduled = false;
+			          Self->Pump();
+		          }
+	          });
 }
 
 void FTransferQueue::Reject(FName Code, FString Message)
@@ -365,7 +368,7 @@ TArray<FGuid> UModAcquisitionSubsystem::DownloadBatch(ULocalPlayer* Player, cons
 }
 
 FGuid UModAcquisitionSubsystem::Acquire(ULocalPlayer* Player, const FModListing& Listing,
-                                       TFunction<void(bool, FModInstallation, FString)> Done)
+                                        TFunction<void(bool, FModInstallation, FString)> Done)
 {
 	if (!Queue)
 	{

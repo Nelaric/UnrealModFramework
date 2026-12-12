@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveReader.h
- * @brief Internal contracts between the UMFMOD wire reader, host release resolver and cache.
+ * @brief Internal contracts between the UMFMOD wire reader, host release
+ * resolver and cache.
  */
 #pragma once
 
@@ -8,7 +9,9 @@
 
 class FJsonObject;
 
-/// Shared, read-only archive decoding. Each operation owns its file handle and mutable state.
+/** @brief Shared, read-only archive decoding. Each operation owns its file
+ * handle and mutable state.
+ */
 namespace Mod::Loader::Private::Archive
 {
 /// Last wire revision with digest-based archive and payload admission.
@@ -34,6 +37,7 @@ struct FTargetSpec
 
 	/** @brief Returns the binary target corresponding to this fixed table entry.
 	 * @assumes The table contains only x64 and arm64 architectures.
+	 * @return Binary format and architecture of this build.
 	 */
 	Native::FTarget NativeTarget() const
 	{
@@ -43,7 +47,9 @@ struct FTargetSpec
 	}
 };
 
-/// Wire order shared with the publisher. The desktop prefix is the entire v5 table.
+/** @brief Wire order shared with the publisher. The desktop prefix is the
+ * entire v5 table.
+ */
 inline constexpr FTargetSpec Targets[] = {
 #define MOD_TARGET(Platform, Arch, Cook, Format)                                                                       \
 	{TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), Native::EImageFormat::Format},
@@ -60,7 +66,9 @@ struct FHostRelease
 	TSharedPtr<FJsonObject> Release;
 };
 
-/// Original metadata kept until legacy digest calculation finishes on the same file handle.
+/** @brief Original metadata kept until legacy digest calculation finishes on
+ * the same file handle.
+ */
 struct FArchiveBytes
 {
 	/// Exact 64-byte header, including the wire revision.
@@ -86,56 +94,98 @@ struct FEntry
 	uint64 Size = 0;
 };
 
-/// Per-target information kept only for the matching host after the index is validated.
+/** @brief Per-target information kept only for the matching host after the
+ * index is validated.
+ */
 struct FArchiveContents
 {
 	/// Mount plan with relative container paths until extraction succeeds.
 	FPreparedPackage Prepared;
 	/// Position in the ordered Targets table.
 	int32 TargetIndex = INDEX_NONE;
-	/// Independent project cooks can supply a native image without cooked containers.
+	/** @brief Independent project cooks can supply a native image without cooked
+	 * containers.
+	 */
 	bool bIndependentCook = false;
-	/// Index in Entries of the sole native payload, or INDEX_NONE for content-only packages.
+	/** @brief Index in Entries of the sole native payload, or INDEX_NONE for
+	 * content-only packages.
+	 */
 	int32 NativeIndex = INDEX_NONE;
 	/// Files in on-disk order, each with an independently bounded range.
 	TArray<FEntry> Entries;
 };
 
-/** @brief Checks the ASCII identifier syntax shared by host releases and load policy.
+/** @brief Checks the ASCII identifier syntax shared by host releases and
+ * load policy.
  * @return Whether Value is a nonempty identifier of at most 128 characters.
+ * @param Value Field value being read or written.
  */
 bool IsIdentifier(FStringView Value);
 /** @brief Validates the 64 hexadecimal digits used in legacy SHA-256 fields.
  * @return Whether Value has the required length and alphabet.
+ * @param Value Field value being read or written.
  */
 bool IsDigest(FStringView Value);
 /** @brief Decodes a bounded UTF-8 JSON object with unique keys.
- * @failure Returns false on invalid encoding, excessive nesting or malformed JSON.
+ * @failure Returns false on invalid encoding, excessive nesting or
+ * malformed JSON.
+ * @param Bytes Data buffer for this operation.
+ * @param OutObject Receives the decoded JSON object.
+ * @return True when the document contains a valid JSON object.
  */
 bool ReadObject(TConstArrayView<uint8> Bytes, TSharedPtr<FJsonObject>& OutObject);
-/** @brief Validates a JSON text object embedded in a profile or supplied as decoded UTF-8.
- * @failure Returns false before accepting ambiguous or oversized JSON structures.
+/** @brief Validates a JSON text object embedded in a profile or supplied as
+ * decoded UTF-8.
+ * @failure Returns false before accepting ambiguous or oversized JSON
+ * structures.
+ * @param OutObject Receives the decoded JSON object.
+ * @param Text UTF-8 document text.
+ * @return True when the input decodes to an object.
  */
 bool ReadJsonText(const FString& Text, TSharedPtr<FJsonObject>& OutObject);
 /** @brief Checks the release or manifest format and numeric schema revision.
  * @return True only when both fields match exactly.
+ * @param ExpectedVersion Required numeric schema version.
+ * @param Format Expected format identifier.
+ * @param Object JSON object for this operation.
  */
 bool IsSchema(const FJsonObject& Object, const TCHAR* Format, uint8 ExpectedVersion);
-/** @brief Resolves the host's platform, architecture, cook flavor and release settings.
- * @failure Returns false with Error set if the target or installed release cannot be used.
+/** @brief Resolves the host's platform, architecture, cook flavor and
+ * release settings.
+ * @failure Returns false with Error set if the target or installed release
+ * cannot be used.
+ * @param Error Diagnostic populated when the operation fails.
+ * @param Host Running game's resolved release and target.
+ * @return True when a compatible host release is available.
  */
 bool ReadHostRelease(FHostRelease& Host, FString& Error);
-/** @brief Reads one target profile and validates its release against the wire table and host.
- * @pre Result.Package contains the parsed manifest and Host was resolved by ReadHostRelease.
+/** @brief Reads one target profile and validates its release against the
+ * wire table and host.
+ * @pre Result.Package contains the parsed manifest and Host was resolved by
+ * ReadHostRelease.
  * @post The target index and backend are available on success.
  * @failure Returns false with the rejection in Result.
+ * @param Contents Selected target and its payload descriptors.
+ * @param Group Target entry from the package index.
+ * @param Host Running game's resolved release and target.
+ * @param Result Operation outcome or completed scan.
+ * @return True when the target group is valid for this archive.
  */
 bool ReadProfile(const FJsonObject& Group, const FHostRelease& Host, FArchiveContents& Contents, FLoadResult& Result);
-/** @brief Parses the complete metadata and validates all target ranges without extracting any files.
+/** @brief Parses the complete metadata and validates all target ranges
+ * without extracting any files.
  * @pre Input is an open physical archive. All output records are fresh.
- * @validation Checks the layout, identity, declaration schemas, release, paths, pairs and native images.
- * @post On success Selected contains the matching payload, and Bytes retains the original metadata.
+ * @validation Checks the layout, identity, declaration schemas, release,
+ * paths, pairs and native images.
+ * @post On success Selected contains the matching payload, and Bytes
+ * retains the original metadata.
  * @failure Returns false with Result.Error and Result.Detail set.
+ * @param Budget Time limit and cancellation state.
+ * @param Bytes Data buffer for this operation.
+ * @param Input Supplied path or serialized input.
+ * @param Result Operation outcome or completed scan.
+ * @param Selected Receives the target selected for this host.
+ * @return True when the manifest and payload index are usable.
  */
 bool ReadArchive(IFileHandle& Input, FPreparationBudget Budget, FLoadResult& Result, FArchiveContents& Selected,
                  FArchiveBytes& Bytes);

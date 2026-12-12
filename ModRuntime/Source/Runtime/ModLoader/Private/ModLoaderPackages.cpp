@@ -18,39 +18,43 @@ using Private::FPreparedPackage;
 using Private::PrepareArchive;
 constexpr int32 MaxCandidates = 128;
 
-/** @brief Validates GUID version pins and delegates archive and host policy checks.
- * @details Archive validation accepts legacy digest pins. Pass it the remaining
- * pins without changing the selection used for preparation or resolution.
- * @failure Returns false and records InvalidPolicy before opening any archive.
+/** @brief Validates GUID version pins and delegates archive and host policy
+ * checks.
+ * @details Archive validation accepts legacy digest pins. Pass it the
+ * remaining pins without changing the selection used for preparation or
+ * resolution.
+ * @failure Returns false and records InvalidPolicy before opening any
+ * archive.
  */
 bool ValidateLoadPolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 {
-const auto& Pins = Policy.Selection.Archives;
-if (Pins.Num() > MaxCandidates)
-{
-	return Fail(Result, ELoadError::InvalidPolicy, TEXT("The package selection exceeds the configured limit."));
-}
-TOptional<FLoadPolicy> LegacyPolicy;
-for (const auto& [Id, Revision] : Pins)
-{
-	if (!Revision.Contains(TEXT(".")))
+	const auto& Pins = Policy.Selection.Archives;
+	if (Pins.Num() > MaxCandidates)
 	{
-		continue;
+		return Fail(Result, ELoadError::InvalidPolicy, TEXT("The package selection exceeds the configured limit."));
 	}
-	FGuid Guid;
-	if (!Private::ParseModGuid(Id, Guid) ||
-	    !Id.Equals(Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) ||
-	    !FVersionRange{}.Contains(Revision))
+	TOptional<FLoadPolicy> LegacyPolicy;
+	for (const auto& [Id, Revision] : Pins)
 	{
-		return Fail(Result, ELoadError::InvalidPolicy, TEXT("A version pin requires a canonical GUID and version."));
+		if (!Revision.Contains(TEXT(".")))
+		{
+			continue;
+		}
+		FGuid Guid;
+		if (!Private::ParseModGuid(Id, Guid) ||
+		    !Id.Equals(Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) ||
+		    !FVersionRange{}.Contains(Revision))
+		{
+			return Fail(Result, ELoadError::InvalidPolicy,
+			            TEXT("A version pin requires a canonical GUID and version."));
+		}
+		if (!LegacyPolicy)
+		{
+			LegacyPolicy.Emplace(Policy);
+		}
+		LegacyPolicy->Selection.Archives.Remove(Id);
 	}
-	if (!LegacyPolicy)
-	{
-		LegacyPolicy.Emplace(Policy);
-	}
-	LegacyPolicy->Selection.Archives.Remove(Id);
-}
-return Private::ValidatePolicy(LegacyPolicy ? *LegacyPolicy : Policy, Result);
+	return Private::ValidatePolicy(LegacyPolicy ? *LegacyPolicy : Policy, Result);
 }
 
 TArray<FLoadResult> TakeLoadResults(TArrayView<FPackageLoad> Loads)
@@ -69,8 +73,7 @@ FString FindAdmissionFailure(TConstArrayView<FPackageLoad> Loads, const FPackage
 	for (const auto& Load : Loads)
 	{
 		const auto& Result = Load.Result;
-		const bool bExcluded =
-		    !Result.Package.ModId.IsEmpty() && !Result.Package.MatchesSelection(Selection);
+		const bool bExcluded = !Result.Package.ModId.IsEmpty() && !Result.Package.MatchesSelection(Selection);
 		if (!Result.IsSuccess() && Result.Error != ELoadError::NotSelected && Result.Error != ELoadError::Busy &&
 		    Result.Package.Extensions.bDeclared && !bExcluded)
 		{
@@ -226,7 +229,7 @@ FLoadResult FModLoaderModule::LoadPackageImpl(const FString& Path, const FLoadPo
 }
 
 TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const FLoadPolicy& Policy,
-                             const TArray<FString>* ExplicitPaths, bool bStartup)
+                                                const TArray<FString>* ExplicitPaths, bool bStartup)
 {
 	FLoadResult ScanResult;
 	ScanResult.Path = Directory;
@@ -369,8 +372,7 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 	else
 	{
 		const auto* Release = Policy.GameplayReleases.Find(Package.ArchiveSha256);
-		Package.GameplayRelease =
-		    Release ? *Release : FGameplayRelease{Package.ArchiveSha256, Package.ArchiveSha256};
+		Package.GameplayRelease = Release ? *Release : FGameplayRelease{Package.ArchiveSha256, Package.ArchiveSha256};
 	}
 	return true;
 }
@@ -639,8 +641,7 @@ void FModLoaderModule::UnloadRemovedSources(const TMap<FString, FString>& Remove
 				Record->bSourceRemoved = true;
 				if (HasActiveLeases(*Record))
 				{
-					UE_LOG(LogModLoader, Display, TEXT("Mod %s remains mounted until active leases end."),
-					       *Entry.Key);
+					UE_LOG(LogModLoader, Display, TEXT("Mod %s remains mounted until active leases end."), *Entry.Key);
 				}
 			}
 		}
@@ -774,8 +775,8 @@ void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Res
 
 FGuid Private::FindMountedGuid(const FString& ModId)
 {
-const auto& Loader = static_cast<const FModLoaderModule&>(IModLoaderModule::Get());
-const auto* Record = Loader.Mounted.Find(ModId);
-return Record ? Record->Package.Guid : FGuid();
+	const auto& Loader = static_cast<const FModLoaderModule&>(IModLoaderModule::Get());
+	const auto* Record = Loader.Mounted.Find(ModId);
+	return Record ? Record->Package.Guid : FGuid();
 }
 } // namespace Mod::Loader
