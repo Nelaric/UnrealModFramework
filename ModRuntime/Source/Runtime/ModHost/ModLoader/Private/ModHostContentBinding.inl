@@ -1,0 +1,39 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModHostContentBinding.inl
+ * @brief Defines the immutable content identity for one ModLoader image.
+ * @details Only the variant-specific host compilation unit includes this
+ * file. Without a generated contract it supplies no content identity.
+ */
+#include "CoreTypes.h"
+
+#if defined(UMF_CONTENT_LINK_WITNESS)
+#if PLATFORM_WINDOWS
+#define UMF_CONTENT_API __declspec(dllexport)
+#elif PLATFORM_ANDROID || PLATFORM_LINUX
+// ELF linkers may collect an unreferenced section even when the
+// compiler emits the symbol. Retain the witness through the final link.
+#define UMF_CONTENT_API __attribute__((visibility("default"), used, retain, noinline))
+#else
+#define UMF_CONTENT_API __attribute__((visibility("default"), used, noinline))
+#endif
+extern "C" UMF_CONTENT_API const TCHAR* UMF_CONTENT_LINK_WITNESS()
+{
+	return ModContent::HostContentDigest;
+}
+#undef UMF_CONTENT_API
+#endif
+
+namespace Mod::Loader::Private
+{
+/// Returns the digest proved by the exported witness, or null for a bootstrap host.
+const TCHAR* CompiledHostContentDigest()
+{
+#if defined(UMF_EXPECTED_CONTENT_WITNESS)
+	// The symbol name comes from the manifest. A stale or mismatched
+	// header cannot define the function called by this translation unit.
+	return UMF_EXPECTED_CONTENT_WITNESS();
+#else
+	return nullptr;
+#endif
+}
+} // namespace Mod::Loader::Private

@@ -141,7 +141,7 @@ The game developer chooses where players can download or import Mods, which Mods
 | `TConstArrayView<uint8>` | Pass the complete archive. Keep the bytes alive and unchanged until the call returns. |
 | `FArchive&` | The loader reads from the current `Tell()` position to `TotalSize()`. Give it exclusive access to a readable, seekable stream during the call. If it cannot restore the original position, mounting fails. |
 
-All three inputs use the same `FLoadPolicy`. Portable UE content requires a matching host contract and supported native serializers. Legacy cooked content must match the platform, architecture, UE build and backend. Root or path collisions fail admission.
+All three inputs use the same `FLoadPolicy`. Portable UE content requires a matching host contract and supported native serializers. Legacy cooked content must match the platform, architecture, UE build and backend. Root or path collisions fail admission. The loader also verifies that the file still matches the bytes selected during discovery. Two copies of the same archive count once. When different archives share a GUID and version, a version pin cannot distinguish them. An exact archive pin selects one digest.
 
 Games can also discover local files in the default directories. For explicit loading only, set `bLoadAtStartup=False` in the game's `[ModLoader]` section.
 

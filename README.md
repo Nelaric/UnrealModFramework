@@ -20,7 +20,7 @@ UnrealModFramework adds explicit mod support to Unreal Engine games. Game develo
 
 ## Requirements and status
 
-UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring SDK for your game's release and exact Editor build. The game targets are Windows and Linux on x86_64, macOS, iOS / iPadOS and Android on ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModRuntime is in pre-release development.
+Development and CI use UE 5.6.1. The portable package writers implement UE 5.6 serialization and require a matching engine changelist. They work with the official Installed Build without engine patches. Use the authoring SDK for your game's release and exact Editor build. The game targets are Windows and Linux on x86_64, macOS, iOS / iPadOS and Android on ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModRuntime is in pre-release development.
 
 > [!WARNING]
 > Portable asset generation is experimental. Approve only trusted content. Native UE loading and Blueprint execution use the game process. Validate each asset class and game target before release.

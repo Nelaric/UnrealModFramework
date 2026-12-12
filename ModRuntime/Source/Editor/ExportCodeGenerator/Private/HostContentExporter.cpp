@@ -10,13 +10,18 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
+#include "Misc/App.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "ModPackageFormat.h"
 #include "ModPortableContent.h"
+#include "PluginDescriptor.h"
 #include "ProjectDescriptor.h"
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/CustomVersion.h"
@@ -308,35 +313,181 @@ bool CollectScripts(FJsonObject& Contract, FString& OutError)
 	return true;
 }
 
+// A plugin available to the Editor may be absent from every cooked build.
+// Test the descriptor, project override and module on the same target.
+bool CanSupplyGameContent(const IPlugin& Plugin)
+{
+	const FPluginDescriptor& Descriptor = Plugin.GetDescriptor();
+	const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
+	const int32 Index = Project ? Project->FindPluginReferenceIndex(Plugin.GetName()) : INDEX_NONE;
+	const FPluginReferenceDescriptor* Reference = Index != INDEX_NONE ? &Project->Plugins[Index] : nullptr;
+	const FString Game = FApp::GetProjectName();
+	for (const auto& Target : PackageWire::SupportedCookTargets)
+	{
+		const FString Platform(Target.Platform);
+		if (!Descriptor.SupportsTargetPlatform(Platform) ||
+		    (Reference &&
+		     (!Reference->IsEnabledForPlatform(Platform) || !Reference->IsSupportedTargetPlatform(Platform))))
+		{
+			continue;
+		}
+		for (const auto Type : {EBuildTargetType::Game, EBuildTargetType::Client})
+		{
+			if (Reference && !Reference->IsEnabledForTarget(Type))
+			{
+				continue;
+			}
+			const FString Name = Type == EBuildTargetType::Game ? Game : Game + TEXT("Client");
+			for (const auto Configuration :
+			     {EBuildConfiguration::Development, EBuildConfiguration::Shipping, EBuildConfiguration::Test,
+			      EBuildConfiguration::DebugGame, EBuildConfiguration::Debug})
+			{
+				if (Reference && !Reference->IsEnabledForTargetConfiguration(Configuration))
+				{
+					continue;
+				}
+				// Content-only plugins have no runtime module to compile.
+				if (Descriptor.Modules.IsEmpty() ||
+				    Descriptor.Modules.ContainsByPredicate(
+				        [&](const FModuleDescriptor& Module)
+				        { return Module.IsCompiledInConfiguration(Platform, Configuration, Name, Type, false, true); }))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+// Keep catalog roots separate from the project Blueprint authoring roots.
+// Engine plugin assets are host imports, never project API exports or source inputs.
+TArray<FString> CatalogRoots(const TArray<FString>& ProjectRoots)
+{
+	TArray<FString> Paths{TEXT("/Engine")};
+	if (ProjectRoots.Contains(TEXT("/Game")))
+	{
+		Paths.Add(TEXT("/Game"));
+	}
+	for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+	{
+		if (!Plugin->IsMounted() || Plugin->GetType() == EPluginType::Mod || !CanSupplyGameContent(*Plugin))
+		{
+			continue;
+		}
+		const FString Mount = Plugin->GetMountedAssetPath();
+		if (!Mount.EndsWith(TEXT("/")) || !FPackageName::MountPointExists(Mount))
+		{
+			continue;
+		}
+		// Package roots carry a trailing separator. Plugin directories
+		// normally do not, and IsSamePath preserves that difference.
+		FString MountedPath = FPackageName::GetContentPathForPackageRoot(Mount);
+		FString PluginPath = Plugin->GetContentDir();
+		FPaths::NormalizeDirectoryName(MountedPath);
+		FPaths::NormalizeDirectoryName(PluginPath);
+		if (MountedPath.IsEmpty() || !FPaths::IsSamePath(MountedPath, PluginPath))
+		{
+			continue;
+		}
+		const FString Root = Mount.LeftChop(1);
+		if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine || ProjectRoots.Contains(Root))
+		{
+			Paths.AddUnique(Root);
+		}
+	}
+	Paths.Sort();
+	return Paths;
+}
+
+bool IsCatalogAsset(const FAssetData& Asset)
+{
+	if (!Asset.IsValid() || !Asset.IsTopLevelAsset() || Asset.IsRedirector() || !Asset.AssetClassPath.IsValid())
+	{
+		return false;
+	}
+	const FString Name = Asset.PackageName.ToString();
+	if (Name.StartsWith(TEXT("/Engine/Editor")) || Name.StartsWith(TEXT("/Engine/VREditor")) ||
+	    Name.Contains(TEXT("/Editor/")) || Name.Contains(TEXT("/Developer/")) || Name.Contains(TEXT("/Developers/")) ||
+	    Name.Contains(TEXT("/Transient/")))
+	{
+		return false;
+	}
+	// A runtime plugin can also own editor modules. Look up only already
+	// registered packages, without resolving or loading the asset class.
+	const UPackage* ClassPackage = FindPackage(nullptr, *Asset.AssetClassPath.GetPackageName().ToString());
+	return !ClassPackage || !ClassPackage->HasAnyPackageFlags(PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer);
+}
+
+// Record direct, hard game dependencies once per package. The registry
+// can contain private packages that are not valid import targets.
+void AddGameDependencies(IAssetRegistry& Registry, FName Package, const TSet<FName>& Visible, FJsonObject& Item)
+{
+	using namespace UE::AssetRegistry;
+	TArray<FName> Dependencies;
+	Registry.GetDependencies(Package, Dependencies, EDependencyCategory::Package,
+	                         EDependencyQuery::Hard | EDependencyQuery::Game);
+	Dependencies.Sort(FNameLexicalLess());
+	TArray<TSharedPtr<FJsonValue>> Paths;
+	FName Previous;
+	for (FName Dependency : Dependencies)
+	{
+		if (Dependency != Previous && Dependency != Package && Visible.Contains(Dependency))
+		{
+			Paths.Add(MakeShared<FJsonValueString>(Dependency.ToString()));
+		}
+		Previous = Dependency;
+	}
+	if (!Paths.IsEmpty())
+	{
+		Item.SetArrayField(TEXT("gameDependencies"), MoveTemp(Paths));
+	}
+}
+
 bool CollectAssets(IAssetRegistry& Registry, const TArray<FString>& Roots, FJsonObject& Contract, FString& OutError)
 {
-	// Engine content has its own mount. Query the on-disk index, including in -nullrhi commandlets where
-	// an initial Editor scan may never run. Do not materialize UObjects or export arbitrary asset tags.
-	Registry.ScanPathsSynchronous({TEXT("/Engine")}, false);
+	// Commandlets need not have run an initial asset scan. Reuse the
+	// registry's existing on-disk index where available.
+	const TArray<FString> Paths = CatalogRoots(Roots);
+	Registry.ScanPathsSynchronous(Paths, false);
 	FARFilter Filter;
-	Filter.PackagePaths.Add(TEXT("/Engine"));
-	for (const FString& Root : Roots)
+	for (const FString& Root : Paths)
 	{
 		Filter.PackagePaths.Add(FName(*Root));
 	}
 	Filter.bIncludeOnlyOnDiskAssets = true;
 	Filter.bRecursivePaths = true;
 	Filter.WithoutPackageFlags = PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer | PKG_NotExternallyReferenceable |
-	                             PKG_AccessSpecifierEpicInternal;
+	                             PKG_AccessSpecifierEpicInternal | PKG_ForDiffing | PKG_TransientFlags |
+	                             PKG_PlayInEditor | PKG_ServerSideOnly | PKG_ContainsNoAsset;
 	TArray<FAssetData> Assets;
 	if (!Registry.GetAssets(Filter, Assets))
 	{
 		OutError = TEXT("Could not enumerate saved assets for the host content contract.");
 		return false;
 	}
+	Assets.RemoveAll([](const FAssetData& Asset) { return !IsCatalogAsset(Asset); });
+	Assets.Sort(
+	    [](const FAssetData& Left, const FAssetData& Right)
+	    {
+		    return Left.PackageName == Right.PackageName ? Left.AssetName.LexicalLess(Right.AssetName)
+		                                                 : Left.PackageName.LexicalLess(Right.PackageName);
+	    });
+	TSet<FName> Visible;
+	Visible.Reserve(Assets.Num());
+	for (const FAssetData& Asset : Assets)
+	{
+		Visible.Add(Asset.PackageName);
+	}
+	FName PreviousPackage;
 	const auto Catalog = MakeShared<FJsonObject>();
 	const auto Classes = MakeShared<FJsonObject>();
 	const auto& Schemas = Contract.GetObjectField(TEXT("reflectionSchemas"));
 	for (const FAssetData& Asset : Assets)
 	{
 		const FString PackageName = Asset.PackageName.ToString();
-		if (PackageName.StartsWith(TEXT("/Engine/Editor")) || PackageName.StartsWith(TEXT("/Engine/VREditor")) ||
-		    PackageName.StartsWith(TEXT("/Game/Developers/")))
+		const FString ObjectPath = Asset.GetObjectPathString();
+		if (Catalog->HasField(ObjectPath))
 		{
 			continue;
 		}
@@ -347,7 +498,17 @@ bool CollectAssets(IAssetRegistry& Registry, const TArray<FString>& Roots, FJson
 		FString Generated;
 		if (Asset.GetTagValue(FBlueprintTags::GeneratedClassPath, Generated))
 		{
-			Item->SetStringField(TEXT("generatedClass"), FPackageName::ExportTextPathToObjectPath(Generated));
+			const FString ClassObject = FPackageName::ExportTextPathToObjectPath(Generated);
+			if (ClassObject.StartsWith(PackageName + TEXT("."), ESearchCase::CaseSensitive) &&
+			    !ClassObject.Contains(TEXT(":")))
+			{
+				Item->SetStringField(TEXT("generatedClass"), ClassObject);
+			}
+		}
+		if (PreviousPackage != Asset.PackageName)
+		{
+			AddGameDependencies(Registry, Asset.PackageName, Visible, *Item);
+			PreviousPackage = Asset.PackageName;
 		}
 		if (const auto Package = Registry.GetAssetPackageDataCopy(Asset.PackageName))
 		{
@@ -357,7 +518,7 @@ bool CollectAssets(IAssetRegistry& Registry, const TArray<FString>& Roots, FJson
 				Item->SetStringField(TEXT("savedHash"), LexToString(Hash));
 			}
 		}
-		Catalog->SetObjectField(Asset.GetObjectPathString(), Item);
+		Catalog->SetObjectField(ObjectPath, Item);
 		Classes->SetBoolField(ClassPath, Schemas->HasField(ClassPath));
 	}
 	Contract.SetObjectField(TEXT("assetClassCatalog"), Classes);

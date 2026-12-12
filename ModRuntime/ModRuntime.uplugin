@@ -88,6 +88,11 @@
 			"LoadingPhase": "PreDefault"
 		},
 		{
+			"Name": "ModAPI",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
 			"Name": "ModWASM",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault"

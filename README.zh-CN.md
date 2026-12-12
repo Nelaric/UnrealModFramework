@@ -20,7 +20,7 @@ UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开�
 
 ## 环境与项目状态
 
-UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.1。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。目标包括 Windows 和 Linux 的 x86_64、macOS、iOS / iPadOS 和 Android 的 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModRuntime 处于预发行开发阶段。
+开发和 CI 使用 UE 5.6.1。跨平台包写入器实现 UE 5.6 的序列化协议，并核对引擎构建变更号。使用官方发行版（Installed Build）即可，无需修改引擎。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。目标包括 Windows 和 Linux 的 x86_64、macOS、iOS / iPadOS 和 Android 的 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModRuntime 处于预发行开发阶段。
 
 > [!WARNING]
 > 跨平台资产生成功能仍处于实验阶段。只允许可信的内容包。UE 在游戏进程中加载资产并执行蓝图，发行前需要逐项验证资产类型和游戏目标。

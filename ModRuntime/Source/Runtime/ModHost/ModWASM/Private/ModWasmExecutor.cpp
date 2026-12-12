@@ -380,8 +380,8 @@ bool FRuntime::ReadDescription(TConstArrayView<Env::FClassDesc> Classes, FString
 	{
 		return Fault(TEXT("WASM initialization failed or ABI version mismatch."), Error);
 	}
-	uint32 Offset;
-	int32 Size;
+	uint32 Offset = 0;
+	int32 Size = 0;
 	if (!Buffer(Protocol::MaxBytes, Offset, Error) ||
 	    !Run(UTF8_TO_TCHAR(Protocol::Describe.Name), {I32(Offset), I32(Protocol::MaxBytes)}, Size, Error))
 	{

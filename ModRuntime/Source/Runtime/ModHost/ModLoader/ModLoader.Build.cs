@@ -1,5 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 using System.Collections.Generic;
+using System.IO;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using UnrealBuildTool;
@@ -23,6 +24,41 @@ public class ModLoader : ModuleRules
 		}
 		var gameMod = new ConfigHierarchy(files);
 		ExportMetadata.ConfigureRuntime(this, Target, gameMod);
+		if (
+			Target.ProjectFile != null
+			&& Target.Type is TargetType.Game or TargetType.Client or TargetType.Server or TargetType.Editor
+		)
+		{
+			// The metadata pass can run after the rest of ModLoader has compiled. A normal
+			// module source root keeps this unit out of UBT's generated-code unity files.
+			UnityFileTypes &= ~UnityFileType.Cpp;
+			var directory = DirectoryReference.Combine(
+				Target.ProjectFile.Directory,
+				"Intermediate",
+				"ModTools",
+				"Sources",
+				Target.Name,
+				Target.Platform.ToString(),
+				Target.Configuration.ToString(),
+				Target.Architectures.ToString(),
+				"ModLoader",
+				"ContentBinding"
+			);
+			if (
+				(Directory.CreateDirectory(directory.FullName).Attributes & FileAttributes.ReparsePoint) != 0
+				|| !ConditionalAddModuleDirectory(directory)
+			)
+			{
+				throw new BuildException($"ModRuntime: cannot register the ModLoader binding at {directory}.");
+			}
+			// Reserve an action for the first build. MHT replaces its input before the
+			// native link. Bootstrap and legacy projects have no portable identity.
+			string unit = Path.Combine(directory.FullName, "ModLoader.Content.umfhost.cpp");
+			if (!File.Exists(unit))
+			{
+				File.WriteAllText(unit, "#include \"ModHostContentBinding.inl\"\n");
+			}
+		}
 
 		string sdkVersion = "0.0.0";
 		if (gameMod.GetString("ModSDK", "SDKVersion", out string configured))

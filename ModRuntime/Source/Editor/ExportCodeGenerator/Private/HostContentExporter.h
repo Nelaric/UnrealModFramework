@@ -19,7 +19,8 @@ namespace Mod::ExportCodeGenerator::HostContent
 /** @brief Adds an Editor snapshot for MHT to bind to the generated game API
  * contract.
  * @param Registry Asset registry scanned by Blueprint discovery.
- * @param Roots Mounted game and plugin roots included in that scan.
+ * @param Roots Project roots from Blueprint discovery. The asset catalog
+ * also includes mounted content from runtime-capable engine plugins.
  * @param Document Blueprint snapshot receiving hostContentContract on
  * success.
  * @param OutError Receives a diagnostic on failure.

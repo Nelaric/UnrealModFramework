@@ -114,6 +114,16 @@ internal static class ModRuntimeExporter
 		}
 		if (metadata == null)
 		{
+			if (contractRoot == null && !factory.Session.FailIfGeneratedCodeChanges)
+			{
+				// Keep a previously linked identity out of a target with no metadata.
+				WriteContentBinding(
+					factory,
+					Path.Combine(tools, "Sources", targetVariant),
+					Path.Combine(mht, "Generated", targetVariant),
+					null
+				);
+			}
 			return;
 		}
 		if (factory.Session.FailIfGeneratedCodeChanges)
@@ -343,6 +353,7 @@ internal static class ModRuntimeExporter
 			AddDependency(factory, path);
 			FileItem.ResetCachedInfo(path);
 		}
+		WriteContentBinding(factory, sourceRoot, output, OptionalText(batch, "hostContentDigest"));
 		var directories = factory.Session.Manifest!.Modules.ToDictionary(
 			module => module.Name,
 			module => module.OutputDirectory
@@ -462,6 +473,42 @@ internal static class ModRuntimeExporter
 			"ModRuntime MHT: checked complete generation {Generation}",
 			RequiredText(batch, "generationId")
 		);
+	}
+
+	// UBT registers this ordinary source before UHT runs. Its separate
+	// .umfhost.cpp action can be deferred without invalidating the loader's
+	// metadata-independent objects or its generated reflection code.
+	private static void WriteContentBinding(IUhtExportFactory factory, string sourceRoot, string output, string? digest)
+	{
+		string directory = Path.Combine(sourceRoot, "ModLoader", "ContentBinding");
+		if (!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+		{
+			throw new UhtException("ModRuntime: missing registered ModLoader content binding directory.");
+		}
+		string path = Path.Combine(directory, "ModLoader.Content.umfhost.cpp");
+		string binding = "";
+		if (digest != null)
+		{
+			if (digest.Length != 64 || !digest.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+			{
+				throw new UhtException("ModRuntime: malformed host content digest.");
+			}
+			string header = Path.Combine(output, "Contract", "ModHostContent.h");
+			if (!File.Exists(header))
+			{
+				throw new UhtException("ModRuntime: missing generated host content header.");
+			}
+			// ExportMetadata registers this variant's generated root with UBT.
+			// A relative traversal can exceed MSVC's limit before normalization.
+			binding =
+				"#if !MOD_API_BOOTSTRAP\n#include <Contract/ModHostContent.h>\n"
+				+ $"#define UMF_EXPECTED_CONTENT_WITNESS UMF_ContentContract_{digest}\n#endif\n";
+		}
+
+		// A legacy generation must also replace the previous variant's digest.
+		WriteFileIfChanged(path, Encoding.UTF8.GetBytes(binding + "#include \"ModHostContentBinding.inl\"\n"));
+		FileItem.ResetCachedInfo(path);
+		factory.AddExternalDependency(path);
 	}
 
 	internal static void WriteFileIfChanged(string path, byte[] contents)

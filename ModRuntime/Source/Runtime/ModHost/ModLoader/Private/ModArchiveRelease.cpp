@@ -6,32 +6,15 @@
 
 #include "Misc/EngineVersion.h"
 
-#if defined(UMF_MHT_BUILD_VARIANT) && defined(MOD_API_BOOTSTRAP) && !MOD_API_BOOTSTRAP &&                              \
-    __has_include("Contract/ModHostContent.h")
-#include "Contract/ModHostContent.h"
-#define UMF_HAS_HOST_CONTENT_CONTRACT 1
-// Keep the admission path and its link evidence in the same translation unit.
-// A bootstrap binary must never satisfy a normal host receipt.
-#if PLATFORM_WINDOWS
-#define UMF_CONTENT_API __declspec(dllexport)
-#else
-#define UMF_CONTENT_API __attribute__((visibility("default"), used))
-#endif
-extern "C" UMF_CONTENT_API const TCHAR* UMF_CONTENT_LINK_WITNESS()
-{
-	return ModContent::HostContentDigest;
-}
-#if PLATFORM_ANDROID
-static auto* const RetainContentContract __attribute__((used, retain)) = &UMF_CONTENT_LINK_WITNESS;
-#endif
-#undef UMF_CONTENT_API
-#else
-#define UMF_HAS_HOST_CONTENT_CONTRACT 0
-#endif
-
 namespace Mod::Loader::Private
 {
 using namespace Mod::PackageWire;
+
+#if defined(UMF_MHT_BUILD_VARIANT)
+// The definition is linked from ModLoader.Content.umfhost.cpp. No
+// metadata-dependent decision belongs in this reusable object file.
+const TCHAR* CompiledHostContentDigest();
+#endif
 
 // A mixed package is usable only as a whole. Reject a foreign target before reading its program.
 bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, const FJsonObject& Release,
@@ -66,11 +49,16 @@ bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, cons
 bool MatchPortableContract(const FString& ContractDigest, const FJsonObject& Release, FPreparedPackage& Package,
                            FLoadResult& Result)
 {
-#if UMF_HAS_HOST_CONTENT_CONTRACT
+#if defined(UMF_MHT_BUILD_VARIANT)
+	const TCHAR* LinkedDigest = CompiledHostContentDigest();
+	if (!LinkedDigest)
+	{
+		return Fail(Result, ELoadError::Incompatible, TEXT("The host game has no compiled Mod content contract."));
+	}
 	// The release sidecar may narrow compatibility, but cannot authorize a
 	// contract that the running game did not compile into its own binary.
 	FString PublishedDigest;
-	if (!ContractDigest.Equals(UMF_CONTENT_LINK_WITNESS(), ESearchCase::CaseSensitive) ||
+	if (!ContractDigest.Equals(LinkedDigest, ESearchCase::CaseSensitive) ||
 	    (Release.HasField(TEXT("hostContentDigest")) &&
 	     (!ReadToken(Release, TEXT("hostContentDigest"), PublishedDigest) ||
 	      !ContractDigest.Equals(PublishedDigest, ESearchCase::CaseSensitive))))
@@ -84,6 +72,3 @@ bool MatchPortableContract(const FString& ContractDigest, const FJsonObject& Rel
 #endif
 }
 } // namespace Mod::Loader::Private
-
-#undef UMF_HAS_HOST_CONTENT_CONTRACT
-#undef UMF_CONTENT_LINK_WITNESS
