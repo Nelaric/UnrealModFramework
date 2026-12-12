@@ -393,4 +393,4 @@ class TestSuiteHandoff:
         require(
             binary.is_relative_to(self.host.parent) and binary.is_file(), "The Game launch binary is outside the host."
         )
-        build.inspect_binary(binary, "Executable")
+        build.inspect_binary(binary, "executable")
