@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Read author SDK archives and construct the pinned UMFMOD v5 fixtures for Game tests."""
+"""Read and write UMFMOD v0 test archives and import the pinned v5 test release."""
 
 import hashlib
 import json
@@ -98,7 +98,8 @@ class Archive:
     kind: int = 0
 
     @classmethod
-    def read(cls, source, *, expected_major=5, allow_legacy_fixture=False):
+    def read(cls, source, *, pinned=False):
+        expected_major = 5 if pinned else 0
         with source.open("rb") as stream:
             header = stream.read(HEADER.size)
             (magic, major, minor, size, start, logical, index, index_size, total, flags) = HEADER.unpack(header)
@@ -113,7 +114,7 @@ class Archive:
                 0 < logical <= CHUNK
                 and 0 < index_size <= 64 * CHUNK
                 and start + logical < index
-                and (trailer_size == 0 or (allow_legacy_fixture and trailer_size == LEGACY_SIGNATURE_SIZE)),
+                and (trailer_size == 0 or (pinned and trailer_size == LEGACY_SIGNATURE_SIZE)),
                 "Invalid fixture archive layout",
             )
             manifest = stream.read(logical)
@@ -134,6 +135,12 @@ class Archive:
             payloads.append(ranges)
         expect_equal(offset, index, "Fixture index accounts for all payload bytes")
         return cls(manifest, groups, payloads, kind)
+
+    def target_index(self, platform, architecture):
+        for index, target in enumerate(PUBLISHED_TARGETS[self.kind]):
+            if (target.platform, target.architecture) == (platform, architecture):
+                return index
+        raise AssertionError(f"No fixture target for {platform}/{architecture}")
 
     def verify_targets(self):
         targets = PUBLISHED_TARGETS[self.kind]
@@ -156,7 +163,7 @@ class Archive:
             for entry, payload in zip(group["entries"], ranges, strict=True):
                 expect_equal(payload.sha256(), entry["sha256"], f"{target.name} indexed payload {entry['path']}")
 
-    def write(self, dest, *, major=5, magic=MAGIC, index_bytes=None):
+    def write(self, dest, *, major=0, magic=MAGIC, index_bytes=None):
         index = encode({"targets": self.groups}) if index_bytes is None else index_bytes
         payload_size = sum(
             part.size if isinstance(part, ByteRange) else len(part) for group in self.payloads for part in group

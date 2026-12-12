@@ -6,23 +6,21 @@
 
 namespace
 {
-uint32_t UMF_EXTENSION_CALL RejectPost(uint64_t, const UMF_ExtensionCallV1*, UMF_ExtensionReplyV1*)
+uint32_t UMF_EXTENSION_CALL RejectPost(uint64_t, const UMF_ExtensionCallV0*, UMF_ExtensionReplyV0*)
 {
 	return UMF_ExtensionCallbackFailed;
 }
-} // namespace
 
-extern "C" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV1(const UMF_ExtensionHostV1* Host,
-                                                                                     uint64_t Session,
-                                                                                     UMF_ExtensionSessionV1* Out)
+uint32_t UMF_EXTENSION_CALL OpenWorld(uint64_t, const UMF_ExtensionHostV0* Host, uint64_t Session,
+                                      UMF_ExtensionSessionV0* Out)
 {
-	if (!Host || !Out || Host->StructSize != sizeof(*Host) || Host->Version != UMF_EXTENSION_ABI_VERSION ||
+	if (!Host || !Out || Host->StructSize != sizeof(*Host) || Host->Version != UMF_NATIVE_SDK_ABI_VERSION ||
 	    !Host->Register)
 	{
 		return UMF_ExtensionSignature;
 	}
-	*Out = {sizeof(*Out), 0, 0, nullptr};
-	const UMF_ExtensionRegistrationV1 Registration{sizeof(UMF_ExtensionRegistrationV1),
+	*Out = {sizeof(*Out), UMF_NATIVE_SDK_ABI_VERSION, 0, nullptr};
+	const UMF_ExtensionRegistrationV0 Registration{sizeof(UMF_ExtensionRegistrationV0),
 	                                               UMF_ExtensionPost,
 	                                               UMF_ExtensionObserve,
 	                                               0,
@@ -47,4 +45,17 @@ extern "C" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensio
 		}
 	}
 	return Result;
+}
+} // namespace
+
+extern "C" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV0(const UMF_GameInstanceHostV0* Host,
+                                                                                   uint64_t,
+                                                                                   UMF_GameInstanceSessionV0* Out)
+{
+	if (!Host || !Out || Host->StructSize != sizeof(*Host) || Host->Version != UMF_GAME_INSTANCE_ABI_VERSION)
+	{
+		return UMF_ExtensionSignature;
+	}
+	*Out = {sizeof(*Out), UMF_GAME_INSTANCE_ABI_VERSION, 0, &OpenWorld, [](uint64_t) {}};
+	return UMF_ExtensionOk;
 }

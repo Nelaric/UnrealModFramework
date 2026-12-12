@@ -5,11 +5,12 @@ import json
 import os
 import platform
 import shutil
+import tempfile
 from pathlib import Path
 
-from .BuildEvidence import require_binary, sha256
-from .PackagingV5 import Archive, digest, encode
-from .TestContext import expect_equal, read_json, require
+from .BuildEvidence import HostArtifacts, require_binary, sha256
+from .PackagingArchive import PUBLISHED_TARGETS, Archive, digest, encode, profile
+from .TestContext import expect_equal, output_of, read_json, require, run
 
 BACKENDS = ("Pak", "IoStore")
 
@@ -36,8 +37,16 @@ def staged_release(stage):
     return records[0]
 
 
+def fixture_release(context, release):
+    """Project the pinned cook metadata onto the release consumed by the current TestSuite host."""
+    expect_equal((release["format"], release["schemaVersion"]), ("UMF.GameRelease", 2), "Pinned Game release")
+    # TestSuite has no configured ProjectID, so the host uses its lowercase project name.
+    return {**release, "schemaVersion": 0, "gameProjectId": context.project.stem.lower()}
+
+
 def stage_game(context, backend):
-    source = inputs(context, backend) / "Hosts" / context.platform / context.architecture
+    root = inputs(context, backend)
+    source = root / "Hosts" / context.platform / context.architecture
     stage, registry = source / "Stage", source / "AssetRegistry.bin"
     require(
         stage.is_dir() and registry.is_file(),
@@ -54,9 +63,11 @@ def stage_game(context, backend):
     src_stage = (source / "Stage").resolve()
     sidecar = staged_release(src_stage)
     release = read_json(sidecar)
+    if (root / "PrebuiltMods").is_dir():
+        release = fixture_release(context, release)
     for key, value in {
         "format": "UMF.GameRelease",
-        "schemaVersion": 2,
+        "schemaVersion": 0,
         "targetPlatform": context.platform,
         "targetArchitecture": context.architecture,
         "cookConfiguration": context.configuration,
@@ -93,6 +104,9 @@ def stage_game(context, backend):
     )
     staged_executable.unlink()
     shutil.copy2(launch, staged_executable)
+    staged_sidecar = dest / sidecar.relative_to(src_stage)
+    require(staged_sidecar.resolve().is_relative_to(dest.resolve()), "The staged release leaves the fixture.")
+    staged_sidecar.write_bytes(encode(release))
     (dest / "Executable.txt").write_text(relative.as_posix(), encoding="utf-8")
 
 
@@ -126,11 +140,79 @@ def fixture_fingerprint(context, name):
     return digest(encode({path.relative_to(root).as_posix(): sha256(path) for path in files}))
 
 
+def build_extension(context, name, target):
+    sdk = HostArtifacts().output / "SDK/Public"
+    source = context.root / "TestMods/Source"
+    with tempfile.TemporaryDirectory(prefix="test-mod-", dir=context.run_dir) as directory:
+        build = Path(directory)
+        configure = [
+            "cmake",
+            "-S",
+            source,
+            "-B",
+            build,
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DMOD_NAME={name}",
+            f"-DMOD_SDK={sdk.as_posix()}",
+        ]
+        if context.platform == "Win64":
+            configure.extend(["-A", "ARM64" if context.architecture == "arm64" else "x64"])
+        output_of(run(configure), f"Configure {name}")
+        output_of(run(["cmake", "--build", build, "--config", "Release"]), f"Build {name}")
+        image = build / f"Extension{target.library}"
+        command = context.tool_command(
+            "build",
+            "inspect-extension",
+            "--file",
+            image,
+            "--platform",
+            context.platform,
+            "--architecture",
+            context.architecture,
+        )
+        inspection = json.loads(output_of(run(command), f"Check {name} native entry point"))
+        payload = image.read_bytes()
+        expect_equal(inspection, {"valid": True, "sha256": digest(payload)}, f"Verified {name} native payload")
+        return payload
+
+
+def import_pinned_mod(context, name, published):
+    """Retain cooked content and foreign comparison images, rebuilding the loaded image for ABI v0."""
+    archive = Archive.read(published, pinned=True)
+    releases = archive.verify_targets()
+    archive.verify_payloads()
+    manifest = json.loads(archive.manifest)
+    extensions = manifest["extensions"]
+    expect_equal(
+        (manifest["format"], manifest["schemaVersion"], extensions["schemaVersion"]),
+        ("UMF.ModPackage", 5, 2),
+        "Pinned Mod package",
+    )
+    expect_equal(manifest["pluginName"], name, "Pinned Mod name")
+    manifest["schemaVersion"] = 0
+    extensions["schemaVersion"] = 0
+    manifest["sourceSha256"] = fixture_fingerprint(context, name)
+    archive.manifest = encode(manifest)
+    targets = PUBLISHED_TARGETS[archive.kind]
+    for target, group in zip(targets, archive.groups, strict=True):
+        release = fixture_release(context, releases[target.name])
+        profile(group, release=release, manifest=archive.manifest)
+    selected = archive.target_index(context.platform, context.architecture)
+    target = targets[selected]
+    entries = archive.groups[selected]["entries"]
+    native = next(i for i, entry in enumerate(entries) if entry["path"] == f"Native/Extension{target.library}")
+    payload = build_extension(context, name, target)
+    entries[native].update(size=len(payload), sha256=digest(payload))
+    archive.payloads[selected][native] = payload
+    return archive
+
+
 def prepare_mod(context, backend, name):
     output = package_path(context, backend, name)
     root = inputs(context, backend)
     published = root / "PrebuiltMods" / output.name
-    if published.is_file():
+    pinned = published.is_file()
+    if pinned:
         evidence = read_json(published.parent / "Assets.json")
         expected = evidence.get(output.name)
     else:
@@ -142,8 +224,7 @@ def prepare_mod(context, backend, name):
         )
         expected = evidence.get("archiveSha256")
     expect_equal(sha256(published), expected, "Published fixture whole-archive digest")
-    # The pinned fixture release uses the old v5 trailer. Repack its original payloads for the current loader.
-    archive = Archive.read(published, allow_legacy_fixture=True)
+    archive = import_pinned_mod(context, name, published) if pinned else Archive.read(published)
     output.parent.mkdir()
     archive.write(output)
     verify_package(output, name, backend)

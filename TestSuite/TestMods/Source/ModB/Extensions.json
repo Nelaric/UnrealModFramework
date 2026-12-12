@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 0,
   "contracts": [
     {
       "id": "event/ue.common.modtestactor/value-changed"
