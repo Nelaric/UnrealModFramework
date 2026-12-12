@@ -9,6 +9,6 @@ public class ModPublishing : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModDistribution" });
-		PrivateDependencyModuleNames.AddRange(new[] { "Json", "JsonUtilities" });
+		PrivateDependencyModuleNames.AddRange(new[] { "Json", "JsonUtilities", "ModContentFormat", "ModLoader" });
 	}
 }

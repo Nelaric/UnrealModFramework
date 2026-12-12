@@ -3,6 +3,7 @@
 
 #include "Host/Files/Path.h"
 #include "Host/Process/Process.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealDotnet.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
@@ -52,7 +53,9 @@ fs::path UEInvocation::Receipt(const fs::path& Project, const UEHookTarget& Targ
 {
 	const auto Directory = Project.parent_path() / "Binaries" / Target.Platform;
 	const std::string Stem = Target.Target + "-" + Target.Platform + "-" + Target.Configuration;
-	for (const auto& Name : {Target.Target, Stem + "-" + Target.Architecture, Stem + Target.Architecture, Stem})
+	const std::vector<std::string> Names{Target.Target, Stem + "-" + Target.Architecture, Stem + Target.Architecture,
+	                                     Stem};
+	for (const auto& Name : Names)
 	{
 		const auto Receipt = Directory / (Name + ".target");
 		if (!fs::is_regular_file(Path::FileSystemPath(Receipt)))
@@ -61,7 +64,13 @@ fs::path UEInvocation::Receipt(const fs::path& Project, const UEHookTarget& Targ
 		}
 		const auto Record = ContextDocument::ReadJson(Receipt);
 		if (Record.at("TargetName") == Target.Target && Record.at("Platform") == Target.Platform &&
-		    Record.at("Configuration") == Target.Configuration && Record.at("Architecture") == Target.Architecture)
+		    Record.at("Configuration") == Target.Configuration &&
+		    (Tools::GameTarget::MatchesHostReceipt(Target.Platform, Target.Architecture,
+		                                           ContextDocument::Text(Record, "Architecture"),
+		                                           Record.value("TargetType", "")) ||
+		     (!Record.contains("TargetType") &&
+		      Tools::GameTarget::IsNativeHookImage(Target.Platform, Target.Architecture) &&
+		      ContextDocument::Text(Record, "Architecture") == Target.Architecture)))
 		{
 			return Receipt;
 		}

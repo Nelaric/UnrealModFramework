@@ -115,7 +115,8 @@ Json ProjectionWriter::DescribeTypes(GenerationModel& Model)
 			        API.ExportName + "(" + CppSignature::Parameters(API) + ")" + (API.bConst ? " const" : "");
 			    if (!Shapes.insert(Shape).second)
 			    {
-				    throw std::runtime_error("Projected overload collision: " + Name + "::" + Shape);
+				    throw std::runtime_error(API.NameLocation + ": error: projected overload collision: " + Name +
+				                             "::" + Shape);
 			    }
 			    auto Member = APIJson(Model, API);
 			    Member.erase("metadata");

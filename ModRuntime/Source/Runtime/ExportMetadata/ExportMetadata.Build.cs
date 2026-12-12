@@ -111,18 +111,23 @@ public class ExportMetadata : ModuleRules
 		string receipt = TargetReceipt
 			.GetDefaultPath(project.Directory, target.Name, target.Platform, target.Configuration, target.Architectures)
 			.FullName;
-		// These desktop receipts identify one PE, ELF or Mach-O image per owner.
-		// Compilation itself uses the same UHT CompileOutput path for every target.
-		if (
-			target.Platform.ToString() is "Win64" or "Linux" or "LinuxArm64" or "Mac"
-			&& target.Architectures.ToString() is "x64" or "arm64"
-		)
+		bool desktop = target.Platform.ToString() is "Win64" or "Linux" or "Mac";
+		// Only the Mac performing an iOS link has its device image.
+		bool mobile =
+			target.Type is TargetType.Game or TargetType.Client
+			&& target.LinkType == TargetLinkType.Monolithic
+			&& !IsMBTBuild()
+			&& (
+				target.Platform == UnrealTargetPlatform.Android
+				|| (target.Platform == UnrealTargetPlatform.IOS && OperatingSystem.IsMacOS())
+			);
+		if (desktop || mobile)
 		{
 			target.PostBuildSteps.Add(
 				$"{buildCommand} finalize-target --contexts {Quote(contexts)} --target-receipt {Quote(receipt)}"
 			);
 		}
-		if (target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+		if (target.Platform.IsInGroup(UnrealPlatformGroup.Apple) && OperatingSystem.IsMacOS())
 		{
 			string generated = VariantDirectory(
 				Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool", "Generated"),
@@ -138,10 +143,8 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/** @brief <summary>Adds a private ModAPI dependency when the owner has no
-	 * ModAPI dependency.</summary> <param name="owner">The module that owns the
-	 * host exports.</param>
-	 */
+	/// <summary>Link generated hooks to both the API registry and the host environment.</summary>
+	/// <param name="owner">The module that owns the host exports.</param>
 	private static void ConfigureHost(ModuleRules owner)
 	{
 		if (
@@ -181,8 +184,30 @@ public class ExportMetadata : ModuleRules
 		owner.bUseUnity = false;
 		// The target graph reports this definition on the module that called ConfigureExportModule.
 		owner.PublicDefinitions.Add("UMF_CPP_EXPORT_MODULE=1");
-		if (!IsHostTarget(target) || UsesNativeBuildPipeline() || IsMBTBuild())
+		if (!IsHostTarget(target))
 		{
+			return;
+		}
+
+		// UBT only adds its generated C++ directory for modules with reflected headers. Reserve a
+		// variant-local source root so a plain C++ module can compile the same bindings directly.
+		DirectoryReference projectDirectory = target.ProjectFile!.Directory;
+		string variant = VariantDirectory(
+			Path.Combine(projectDirectory.FullName, "Intermediate", "ModTools", "Sources"),
+			target
+		);
+		string module = Path.Combine(variant, owner.Name);
+		var bindings = new DirectoryReference(Path.Combine(module, "Bindings"));
+		if ((Directory.CreateDirectory(bindings.FullName).Attributes & FileAttributes.ReparsePoint) != 0)
+		{
+			throw new BuildException($"ModRuntime: binding directory {bindings.FullName} is a link.");
+		}
+		if (!UsesSourceCopies(target))
+		{
+			if (!addModuleDirectory(bindings))
+			{
+				throw new BuildException($"ModRuntime: could not register host bindings for {owner.Name}.");
+			}
 			return;
 		}
 
@@ -204,12 +229,6 @@ public class ExportMetadata : ModuleRules
 				$"ModRuntime: {owner.Name} cannot register source copies with this UBT's module rules."
 			);
 		}
-		DirectoryReference projectDirectory = target.ProjectFile!.Directory;
-		string variant = VariantDirectory(
-			Path.Combine(projectDirectory.FullName, "Intermediate", "ModTools", "Sources"),
-			target
-		);
-		string module = Path.Combine(variant, owner.Name);
 		Type rulesType = defaults.Keys.FirstOrDefault(type => type.Name == owner.Name) ?? owner.GetType();
 		string rules =
 			RulesCompiler.GetFileNameFromType(rulesType)
@@ -244,20 +263,34 @@ public class ExportMetadata : ModuleRules
 				// If UBT invalidated a cached makefile, its pre-build step has already run.
 				InitializeSourceCopy(copy.Source.FullName, copy.Copy.FullName, module);
 			}
-			// UBT establishes these include paths during module construction, before it runs the pre-build step.
-			foreach (string directory in new[] { "Public", "Classes", "Internal" })
+			// UBT discovers default includes before it stages new files and ignores empty directories.
+			// Register each source root with the original visibility even on its first incremental build.
+			if (owner.bAddDefaultIncludePaths)
 			{
-				if (Directory.Exists(Path.Combine(copy.Source.FullName, directory)))
+				void RegisterIncludeRoot(string folder, List<string> paths)
 				{
-					Directory.CreateDirectory(Path.Combine(copy.Copy.FullName, directory));
+					string source = Path.Combine(copy.Source.FullName, folder);
+					if (!Directory.Exists(source))
+					{
+						return;
+					}
+					string staged = Path.Combine(copy.Copy.FullName, folder);
+					Directory.CreateDirectory(staged);
+					if (!paths.Contains(staged))
+					{
+						paths.Add(staged);
+					}
 				}
+
+				RegisterIncludeRoot("Public", owner.PublicIncludePaths);
+				RegisterIncludeRoot("Classes", owner.PublicIncludePaths);
+				RegisterIncludeRoot("Internal", owner.InternalIncludePaths);
+				RegisterIncludeRoot("Private", owner.PrivateIncludePaths);
 			}
 		}
-		string empty = Path.Combine(module, "Default");
-		Directory.CreateDirectory(empty);
 		foreach (Type key in defaults.Keys.ToArray())
 		{
-			defaults[key] = new DirectoryReference(empty);
+			defaults[key] = bindings;
 		}
 		additional.Clear();
 		foreach (var copy in copies)
@@ -447,6 +480,26 @@ public class ExportMetadata : ModuleRules
 		target.ProjectFile != null
 		&& target.Type is TargetType.Editor or TargetType.Game or TargetType.Client or TargetType.Server;
 
+	/// <summary>Checks the game and Editor CPU pairs shared by UBT modules.</summary>
+	/// <param name="target">The active UBT target and all its architectures.</param>
+	/// <returns>True for a single supported CPU. Intel Macs may only build the Editor.</returns>
+	internal static bool SupportsHostTarget(ReadOnlyTargetRules target)
+	{
+		string architecture = target.Architectures.ToString();
+		return target.Platform.ToString() switch
+		{
+			"Win64" or "Linux" => architecture == "x64",
+			"Android" or "IOS" => architecture == "arm64",
+			"Mac" => architecture == "arm64" || (target.Type == TargetType.Editor && architecture == "x64"),
+			_ => false,
+		};
+	}
+
+	private static bool UsesSourceCopies(ReadOnlyTargetRules target) =>
+		!IsMBTBuild()
+		&& !(target.Platform == UnrealTargetPlatform.Android && IsNativeAnalysis())
+		&& !UsesNativeBuildPipeline();
+
 	private static void AddHostDefinitions(ModuleRules runtime, ReadOnlyTargetRules target)
 	{
 		runtime.PublicDefinitions.Add(
@@ -487,55 +540,77 @@ public class ExportMetadata : ModuleRules
 		}
 		string root = target.ProjectFile!.Directory.FullName;
 		string contextRoot = ContractRoot() ?? Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool");
-		string variant = VariantDirectory(Path.Combine(contextRoot, "HostTargets"), target);
-		Directory.CreateDirectory(variant);
-		string watch = Path.Combine(variant, ".mht-watch.stamp");
-		bool stockSourceCopies = !UsesNativeBuildPipeline() && !IsMBTBuild();
-		if (stockSourceCopies && ContractRoot() == null && !File.Exists(watch))
+		string targets = Path.Combine(contextRoot, "HostTargets");
+		bool stockSourceCopies = UsesSourceCopies(target);
+		string architecture = target.Architectures.ToString();
+		if (!SupportsHostTarget(target))
 		{
-			WriteSourceCopy(watch, Encoding.UTF8.GetBytes("UMF watched inputs\n"));
+			throw new BuildException($"Unsupported ModRuntime host target {target.Platform}/{architecture}.");
 		}
-		runtime.ExternalDependencies.Add(watch);
-		if (target.Architectures.Architectures.Count != 1)
-		{
-			throw new BuildException("ModRuntime host generation requires a single architecture.");
-		}
-		string path = Path.Combine(variant, "Target.json");
-		var game = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, target.Platform);
+		ConfigHierarchy GameConfig(UnrealTargetPlatform platform) =>
+			ConfigCache.ReadHierarchy(
+				ConfigHierarchyType.Game,
+				target.ProjectFile.Directory,
+				platform,
+				target.CustomConfig
+			);
+		var game = GameConfig(target.Platform);
 		const string generalSettings = "/Script/EngineSettings.GeneralProjectSettings";
 		game.GetString(generalSettings, "ProjectID", out string projectId);
 		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
-		// Mobile DLC builds require the matching game cook flavor and target SDK.
-		// A desktop SDK keeps its existing targets unless the game opts into them.
-		gameMod.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
-		var modCookTargets = (cookTargets ?? new List<string>()).Distinct(StringComparer.Ordinal).ToArray();
+		// Reading Game.ini for a cook target does not require its compiler or platform SDK.
 		var modBackends = new Dictionary<string, string>();
 		foreach (
 			var platform in new[]
 			{
 				UnrealTargetPlatform.Win64,
 				UnrealTargetPlatform.Linux,
-				UnrealTargetPlatform.LinuxArm64,
 				UnrealTargetPlatform.Mac,
 				UnrealTargetPlatform.IOS,
 				UnrealTargetPlatform.Android,
 			}
 		)
 		{
-			var packaging = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, platform);
-			packaging.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bUseIoStore", out bool useIoStore);
-			modBackends[platform.ToString()] = useIoStore ? "IoStore" : "Pak";
+			var packaging = GameConfig(platform);
+			bool configured = packaging.GetBool(
+				"/Script/UnrealEd.ProjectPackagingSettings",
+				"bUseIoStore",
+				out bool useIoStore
+			);
+			modBackends[platform.ToString()] = configured && !useIoStore ? "Pak" : "IoStore";
 		}
+		string variant = VariantDirectory(targets, target);
+		Directory.CreateDirectory(variant);
+		string watch = Path.Combine(variant, ".mht-watch.stamp");
+		if (stockSourceCopies && ContractRoot() == null && !File.Exists(watch))
+		{
+			WriteSourceCopy(watch, Encoding.UTF8.GetBytes("UMF watched inputs\n"));
+		}
+		runtime.ExternalDependencies.Add(watch);
+		string path = Path.Combine(variant, "Target.json");
+		WriteTarget(runtime, target, architecture, stockSourceCopies, path, projectId, gameVersion, modBackends);
+	}
+
+	private static void WriteTarget(
+		ModuleRules runtime,
+		ReadOnlyTargetRules target,
+		string architecture,
+		bool stockSourceCopies,
+		string path,
+		string projectId,
+		string gameVersion,
+		Dictionary<string, string> modBackends
+	)
+	{
 		string document = JsonSerializer.Serialize(
 			new
 			{
 				game = new
 				{
-					projectId = projectId ?? "",
+					projectId = Guid.TryParse(projectId, out var id) && id != Guid.Empty ? id.ToString("N") : "",
 					version = gameVersion ?? "",
-					projectName = target.ProjectFile.GetFileNameWithoutExtension(),
+					projectName = target.ProjectFile!.GetFileNameWithoutExtension(),
 					modBackends,
-					modCookTargets,
 				},
 				target = new
 				{
@@ -544,7 +619,7 @@ public class ExportMetadata : ModuleRules
 					linkType = target.LinkType.ToString(),
 					platform = target.Platform.ToString(),
 					configuration = target.Configuration.ToString(),
-					architecture = target.Architecture.ToString(),
+					architecture,
 					stockSourceCopies,
 				},
 				toolchain = target.Platform == UnrealTargetPlatform.Win64

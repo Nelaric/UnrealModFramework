@@ -8,12 +8,14 @@
 #include "Algo/BinarySearch.h"
 #include "Async/Async.h"
 #include "HAL/PlatformTime.h"
+#include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
 
 namespace Mod::Management::Private
 {
 namespace
 {
+DEFINE_LOG_CATEGORY_STATIC(LogModDiscovery, Log, All);
 constexpr double SettleSeconds = 0.5;
 constexpr double PollSeconds = 0.1;
 constexpr double FallbackSeconds = 2.0;
@@ -29,6 +31,38 @@ bool SameStamp(const FFileStatData& Left, const FFileStatData& Right)
 {
 	return Left.bIsValid && Right.bIsValid && !Right.bIsDirectory && Left.FileSize == Right.FileSize &&
 	       Left.ModificationTime == Right.ModificationTime && Left.CreationTime == Right.CreationTime;
+}
+bool SameReceipt(const FFileStatData& Left, const FFileStatData& Right)
+{
+	return (!Left.bIsValid && !Right.bIsValid) || SameStamp(Left, Right);
+}
+
+FString LogField(const FString& Text)
+{
+	// Filenames and some loader details contain author-controlled text.
+	FString Result = Text.Left(256);
+	for (TCHAR& Character : Result)
+	{
+		const uint32 Code = static_cast<uint32>(Character);
+		if (Code < 0x20 || (Code >= 0x7f && Code <= 0x9f) || (Code >= 0x2028 && Code <= 0x202e) ||
+		    (Code >= 0x2066 && Code <= 0x2069))
+		{
+			Character = TEXT(' ');
+		}
+	}
+	return Result;
+}
+
+FString ArchiveLabel(const FString& Path, bool bManaged)
+{
+	if (!bManaged)
+	{
+		return LogField(FPaths::GetCleanFilename(Path));
+	}
+	// Every managed file is called Package.mod. Only show its validated GUID and version directories.
+	const FString Version = FPaths::GetPath(Path);
+	const FString Guid = FPaths::GetCleanFilename(FPaths::GetPath(Version));
+	return LogField(Guid / FPaths::GetCleanFilename(Version) / FPaths::GetCleanFilename(Path));
 }
 } // namespace
 
@@ -191,13 +225,24 @@ FInstallationDiscovery::FScan FInstallationDiscovery::Scan(const TArray<FObserva
 		FObservation& Current = Result.Files.AddDefaulted_GetRef();
 		Current.Path = MoveTemp(Paths[Index]);
 		Current.Stamp = Platform.GetStatData(*Current.Path);
+		Current.bManaged = bManaged;
+		if (bManaged)
+		{
+			Current.Receipt = Storage.ReceiptStamp(Current.Path);
+		}
 		const FObservation* Old = Find(Previous, Current.Path);
 		const bool bNotified = !bManaged && Changes.Names.Contains(FPaths::GetCleanFilename(Current.Path));
-		const bool bChanged = !Old || bNotified || !SameStamp(Old->Stamp, Current.Stamp);
+		const bool bSame = Old && Old->bManaged == bManaged && SameStamp(Old->Stamp, Current.Stamp) &&
+		                   SameReceipt(Old->Receipt, Current.Receipt);
+		const bool bChanged = bNotified || !bSame;
+		if (bSame)
+		{
+			Current.Rejection = Old->Rejection;
+		}
 		// A new PIE startup may have a newly generated host release even if a previously rejected file is unchanged.
 		const bool bRetryRejected = bStartup && Old && Old->Package.Path.IsEmpty();
 		Current.Attempts = bChanged || bRetryRejected ? InspectionAttempts : Old->Attempts;
-		if (Old)
+		if (Old && (!bManaged || bSame))
 		{
 			Current.Package = Old->Package;
 		}
@@ -213,9 +258,11 @@ FInstallationDiscovery::FScan FInstallationDiscovery::Scan(const TArray<FObserva
 		}
 
 		FModInstallation Package;
-		const bool bValid = Storage.ReadPackage(Current.Path, bManaged, Package);
+		FInspectionFailure Failure;
+		const bool bValid = Storage.ReadPackage(Current.Path, bManaged, Package, Failure);
 		const FFileStatData After = Platform.GetStatData(*Current.Path);
-		if (!SameStamp(Current.Stamp, After) || Platform.IsSymlink(*Current.Path) == ESymlinkResult::Symlink)
+		if (!SameStamp(Current.Stamp, After) || Platform.IsSymlink(*Current.Path) == ESymlinkResult::Symlink ||
+		    (bManaged && !SameReceipt(Current.Receipt, Storage.ReceiptStamp(Current.Path))))
 		{
 			// A writer raced archive inspection. The next scan must see another matching observation.
 			Current.Stamp = After;
@@ -223,13 +270,21 @@ FInstallationDiscovery::FScan FInstallationDiscovery::Scan(const TArray<FObserva
 			Result.bRetry = true;
 			continue;
 		}
-		if (!bValid && --Current.Attempts > 0)
+		if (!bValid)
 		{
-			Result.bRetry = true;
+			Current.Package = FModInstallation();
+			// An incompatible host explains a startup exclusion immediately. A partial copy can instead
+			// look malformed or fail a digest check, so wait for all retries before reporting those.
+			if (--Current.Attempts == 0 || (bStartup && Failure.bIncompatible))
+			{
+				Current.Rejection = LogField(Failure.Detail);
+			}
+			Result.bRetry |= Current.Attempts > 0;
 			continue;
 		}
 		Current.Attempts = 0;
-		Current.Package = bValid ? MoveTemp(Package) : FModInstallation();
+		Current.Rejection.Reset();
+		Current.Package = MoveTemp(Package);
 	}
 	Result.Files.Sort([](const FObservation& A, const FObservation& B) { return EarlierPath(A.Path, B.Path); });
 	Result.bComplete = true;
@@ -246,6 +301,32 @@ FInventoryChanges FInstallationDiscovery::Apply(FScan Result)
 	if (!Result.bComplete)
 	{
 		return Changes;
+	}
+
+	// Only complete, non-superseded scans reach Apply. Recheck rejected files in case a replacement
+	// arrived while the worker was inspecting another archive or waiting for the game thread.
+	for (const FObservation& Current : Result.Files)
+	{
+		if (Current.Rejection.IsEmpty())
+		{
+			continue;
+		}
+		const FObservation* Old = Find(Files, Current.Path);
+		if (Old && Old->Rejection == Current.Rejection && SameStamp(Old->Stamp, Current.Stamp) &&
+		    SameReceipt(Old->Receipt, Current.Receipt))
+		{
+			continue;
+		}
+		IPlatformFile& Platform = IPlatformFile::GetPlatformPhysical();
+		if (Platform.IsSymlink(*Current.Path) == ESymlinkResult::Symlink ||
+		    !SameStamp(Current.Stamp, Platform.GetStatData(*Current.Path)) ||
+		    (Current.bManaged && !SameReceipt(Current.Receipt, Storage.ReceiptStamp(Current.Path))))
+		{
+			NextScan = FPlatformTime::Seconds();
+			continue;
+		}
+		UE_LOG(LogModDiscovery, Warning, TEXT("Rejected mod '%s' %s"), *ArchiveLabel(Current.Path, Current.bManaged),
+		       *Current.Rejection);
 	}
 
 	for (const FObservation& Old : Files)
@@ -300,6 +381,11 @@ void FInstallationDiscovery::Add(const FModInstallation& Package)
 	FObservation Item;
 	Item.Path = Package.Path;
 	Item.Stamp = IPlatformFile::GetPlatformPhysical().GetStatData(*Item.Path);
+	Item.bManaged = Package.bManaged;
+	if (Item.bManaged)
+	{
+		Item.Receipt = Storage.ReceiptStamp(Item.Path);
+	}
 	Item.Package = Package;
 	const int32 Index = Algo::LowerBoundBy(Files, Item.Path, &FObservation::Path, EarlierPath);
 	if (Files.IsValidIndex(Index) && Files[Index].Path.Equals(Item.Path, ESearchCase::CaseSensitive))
@@ -321,7 +407,8 @@ void FInstallationDiscovery::Forget(const FString& Path)
 bool FInstallationDiscovery::IsCurrent(const FString& Path) const
 {
 	const FObservation* File = Find(Files, Path);
-	return File && File->Attempts == 0 &&
-	       SameStamp(File->Stamp, IPlatformFile::GetPlatformPhysical().GetStatData(*Path));
+	return File && !File->Package.Path.IsEmpty() && File->Attempts == 0 &&
+	       SameStamp(File->Stamp, IPlatformFile::GetPlatformPhysical().GetStatData(*Path)) &&
+	       (!File->bManaged || SameReceipt(File->Receipt, Storage.ReceiptStamp(Path)));
 }
 } // namespace Mod::Management::Private

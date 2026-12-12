@@ -24,7 +24,7 @@ using Json = nlohmann::json;
 
 namespace
 {
-void WriteDevelopmentEditorResources(const fs::path& Source)
+void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCatalog, bool bStandalone)
 {
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
@@ -34,8 +34,38 @@ void WriteDevelopmentEditorResources(const fs::path& Source)
 		{
 			continue;
 		}
-		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
 		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
+		// A standalone editor has no game SDK to own a shared runtime module.
+		// Compile its format code privately to preserve the single-module layout
+		// and avoid colliding with a ModRuntime plugin in the same project.
+		constexpr std::string_view FormatRoot = "Source/ModContentFormat/";
+		if (bStandalone && Relative.starts_with(FormatRoot))
+		{
+			const auto SourceFile = Relative.substr(FormatRoot.size());
+			if (SourceFile != "ModContentFormat.Build.cs" && SourceFile != "Private/ModContentFormatModule.cpp")
+			{
+				const auto Root = Source / "Source/DevelopmentEditor/Private/ModContentFormat";
+				File::WriteFileAtomically(Path::ResolveGeneratedPath(Root, SourceFile), Contents);
+			}
+			continue;
+		}
+		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
+		if (bHasBehaviorCatalog && Relative == "Source/DevelopmentEditor/DevelopmentEditor.Build.cs" &&
+		    Contents.find("\"GameExport\"") == std::string_view::npos)
+		{
+			// The generated package collector uses the release's compiled parent
+			// catalog. Only SDK-backed editor builds have this UE module.
+			std::string Rules(Contents);
+			const auto Dependencies = Rules.find("PrivateDependencyModuleNames.AddRange(");
+			if (Dependencies == std::string::npos)
+			{
+				throw std::runtime_error("Cannot bind the author editor to the generated GameExport catalog.");
+			}
+			Rules.insert(Dependencies, "PrivateDependencyModuleNames.Add(\"GameExport\");\r\n\t\t"
+			                           "PrivateDefinitions.Add(\"UMF_WITH_GAME_EXPORT=1\");\r\n\t\t");
+			File::WriteFileAtomically(Destination, Rules);
+			continue;
+		}
 		File::WriteFileAtomically(Destination, Contents);
 	}
 }
@@ -44,14 +74,29 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 {
 	Json Data = {{"sdkVersion", Request.Document.at("sdkVersion")},
 	             {"gameProject", Request.Document.at("game")},
+	             {"contractHash", Request.Contract.at("contractHash")},
+	             {"projectionHash", Request.Contract.at("projectionHash")},
+	             {"nativeABIHash", Request.Contract.at("nativeABIHash")},
 	             {"extensions", Json::array()},
 	             {"types", Json::array()},
 	             {"editorBehaviorAliases", EditorBehaviorAliases(Request.Contract)}};
-	if (Request.Document.at("editor").value("platform", "") == "Mac")
+	if (!Request.HostContentArtifact.is_null())
 	{
-		const auto Engine = Request.AutomationTool.parent_path().parent_path().parent_path().parent_path();
-		Data["macMinimum"] =
-		    JsonDocument::Text(JsonDocument::ReadJson(Engine / "Config/Mac/Mac_SDK.json"), "DeploymentTarget");
+		// Keep the potentially large reflection and shader catalogs out of
+		// generated C++ while binding their exact bytes to this editor build.
+		const Json& Content = Request.HostContentArtifact;
+		Data["hostContentDigest"] = Content.at("hostContentDigest");
+		Data["hostContentSha256"] = Content.at("contentHash");
+		StageFiles::CopyFile(Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Content, "sourcePath")),
+		                     Source / PluginSources::HostContentResource);
+	}
+	if (Request.HasWasmAuthoring())
+	{
+		Data["wasm"] = Request.Contract.at("wasm");
+	}
+	if (Request.Contract.contains("blueprintBehaviorVersion"))
+	{
+		Data["blueprintBehaviorVersion"] = Request.Contract.at("blueprintBehaviorVersion");
 	}
 	for (const auto& Extension : Request.Contract.value("extensions", Json::array()))
 	{
@@ -98,9 +143,16 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	                                          Header);
 }
 
-Json DevelopmentEditorModule()
+void AddDevelopmentModules(Json& Descriptor, bool bStandalone)
 {
-	return {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}};
+	auto& Modules = Descriptor.at("Modules");
+	if (!bStandalone)
+	{
+		Modules.push_back(
+		    {{"Name", PluginSources::ContentFormatModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+	}
+	Modules.push_back(
+	    {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}});
 }
 } // namespace
 
@@ -112,19 +164,16 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
-		WriteDevelopmentEditorResources(Source);
-		if (Request.Publication == SDKPublication::AuthorRelease)
-		{
-			WriteAuthorSettings(Request, Source);
-		}
+		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null(), false);
+		WriteAuthorSettings(Request, Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
-		Descriptor.at("Modules").push_back(DevelopmentEditorModule());
+		AddDevelopmentModules(Descriptor, false);
 		Mod::BuildTool::File::WriteFileAtomically(DescriptorPath, Descriptor.dump(2) + '\n');
 	}
 }
 
-fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source)
+fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const SDKRequest* Request)
 {
 	using namespace Mod::BuildTool;
 	fs::create_directories(Path::FileSystemPath(Source.parent_path()));
@@ -132,19 +181,29 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source)
 	{
 		throw std::runtime_error("Development editor source directory already exists: " + Path::PathToUtf8(Source));
 	}
-	WriteDevelopmentEditorResources(Source);
+	const bool bHasCatalog = Request && !Request->LifecycleArtifact.is_null();
+	WriteDevelopmentEditorResources(Source, bHasCatalog, Request == nullptr);
+	if (Request)
+	{
+		WriteAuthorSettings(*Request, Source);
+	}
 
-	const Json Descriptor = {{"FileVersion", 3},
-	                         {"Version", 10},
-	                         {"VersionName", "1.0.0-beta.0.dev.5"},
-	                         {"FriendlyName", "模组开发 SDK 编辑器"},
-	                         {"Description", "Independent mod development SDK editor for UnrealModFramework."},
-	                         {"Category", "Mod Framework"},
-	                         {"CanContainContent", false},
-	                         {"IsBetaVersion", true},
-	                         {"Installed", false},
-	                         {"EnabledByDefault", false},
-	                         {"Modules", Json::array({DevelopmentEditorModule()})}};
+	Json Descriptor = {{"FileVersion", 3},
+	                   {"Version", 10},
+	                   {"VersionName", "1.0.0-beta.0.dev.5"},
+	                   {"FriendlyName", "模组开发 SDK 编辑器"},
+	                   {"Description", "Independent mod development SDK editor for UnrealModFramework."},
+	                   {"Category", "Mod Framework"},
+	                   {"CanContainContent", false},
+	                   {"IsBetaVersion", true},
+	                   {"Installed", false},
+	                   {"EnabledByDefault", false},
+	                   {"Modules", Json::array()}};
+	AddDevelopmentModules(Descriptor, Request == nullptr);
+	if (bHasCatalog)
+	{
+		Descriptor["Plugins"] = Json::array({{{"Name", Request->Document.at("pluginName")}, {"Enabled", true}}});
+	}
 	const fs::path Plugin = Source / (std::string(DevelopmentPluginName) + ".uplugin");
 	File::WriteFileAtomically(Plugin, Descriptor.dump(2) + "\n");
 	return Plugin;

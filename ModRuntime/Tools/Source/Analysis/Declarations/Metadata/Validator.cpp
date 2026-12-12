@@ -50,6 +50,14 @@ std::vector<std::string> Validator::Validate()
 		}
 		ValidateValue(*Spec, Field.Value);
 	}
+	if (Macro.Name == "MOD_EXPORT_CLASS")
+	{
+		if (Names.empty())
+		{
+			Macro.Fields.push_back({"ExportPublic", Macro.Offset, {MetadataValue::EKind::Flag, {}, {}, Macro.Offset}});
+		}
+		return Diagnostics;
+	}
 	if (Macro.Name == "MOD_EXPORT_HOOK")
 	{
 		ResolveHookPolicy(Names);

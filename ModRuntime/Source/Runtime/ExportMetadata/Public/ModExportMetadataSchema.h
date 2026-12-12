@@ -138,6 +138,11 @@ inline constexpr std::array<FFieldSpec, 3> CommonFields = {{
 }};
 /// Former names accepted by API and Hook declarations.
 inline constexpr FFieldSpec CompatibleNames{"CompatibleNames", EFieldType::FunctionNameList, nullptr, false};
+/// Access levels selected for direct methods of a marked class.
+inline constexpr std::array<FFieldSpec, 2> ClassFields = {{
+    {"ExportPublic", EFieldType::Flag, nullptr, false},
+    {"ExportPrivate", EFieldType::Flag, nullptr, false},
+}};
 /// Fields belonging to API declarations.
 inline constexpr auto APIFields = std::to_array<FFieldSpec>({
     {"Scope", EFieldType::Choice, "APIScopes", false},
@@ -172,6 +177,10 @@ inline constexpr std::array<FFieldSpec, 10> EventFields = {{
  */
 inline constexpr std::span<const FFieldSpec> FieldsFor(std::string_view Macro)
 {
+	if (Macro == "MOD_EXPORT_CLASS")
+	{
+		return ClassFields;
+	}
 	if (Macro == "MOD_EXPORT_API")
 	{
 		return APIFields;

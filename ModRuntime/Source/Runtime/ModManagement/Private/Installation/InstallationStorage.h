@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/DateTime.h"
 #include "ModInstallation.h"
 #include "Templates/Atomic.h"
@@ -80,6 +81,15 @@ struct FPreparedInstallation
 	FString Error;
 };
 
+/// Rejection data passed from physical inspection to the inventory scan.
+struct FInspectionFailure
+{
+	/// Category and explanation, without a storage path or source receipt.
+	FString Detail;
+	/// Host incompatibility can be reported at the initial startup gate.
+	bool bIncompatible = false;
+};
+
 /** @brief Physical package storage. Paths are fixed on the game thread
  * before worker access.
  * @details Only framework-owned version directories and transaction files
@@ -116,15 +126,23 @@ public:
 	 */
 	bool Enumerate(bool bManaged, TArray<FString>& OutPaths) const;
 
+	/** @brief Samples a managed receipt without following file links.
+	 * @param Path Physical path to the managed archive.
+	 * @return Receipt metadata, invalid for a missing or unsafe receipt.
+	 */
+	static FFileStatData ReceiptStamp(const FString& Path);
+
 	/** @brief Inspects one discovered package and restores managed provenance.
 	 * @validation Delegates the archive format to the loader and matches
 	 * managed records to their canonical path.
 	 * @return True if OutPackage is usable in the inventory.
-	 * @param OutPackage Receives cache paths for the selected target.
+	 * @param OutPackage Receives the installation only on success.
+	 * @param Failure Receives the rejection category and detail on failure.
 	 * @param Path Filesystem path of the requested file or directory.
 	 * @param bManaged True for framework-owned installations.
 	 */
-	bool ReadPackage(const FString& Path, bool bManaged, FModInstallation& OutPackage) const;
+	bool ReadPackage(const FString& Path, bool bManaged, FModInstallation& OutPackage,
+	                 FInspectionFailure& Failure) const;
 
 	/** @brief Copies, inspects and records a source in a fresh workspace on a
 	 * worker thread.

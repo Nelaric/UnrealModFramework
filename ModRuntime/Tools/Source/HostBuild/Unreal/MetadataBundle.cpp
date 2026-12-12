@@ -8,9 +8,11 @@
 #include "Host/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Host/Process/ProcessEnvironment.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/ArchiveBuild/OwnedStage.h"
+#include "HostBuild/Unreal/EditorBuildState.h"
 #include "HostBuild/Unreal/UEHookBuild.h"
 #include "HostBuild/Unreal/UEInvocation.h"
 
@@ -408,14 +410,9 @@ Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bInclu
 	return Types;
 }
 
-Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
+Json AllowedTargets(const Json& Types, const UEHookTarget& Producer, bool bLegacy)
 {
-	const bool bNative =
-	    (Producer.Platform == "Win64" &&
-	     (Producer.Architecture == "x64" || (Producer.bLocalMetadata && Producer.Architecture == "arm64"))) ||
-	    (Producer.Platform == "Linux" && Producer.Architecture == "x64") ||
-	    (Producer.bLocalMetadata && Producer.Platform == "LinuxArm64" && Producer.Architecture == "arm64") ||
-	    (Producer.Platform == "Mac" && (Producer.Architecture == "x64" || Producer.Architecture == "arm64"));
+	const bool bNative = Tools::GameTarget::IsEditorTarget(Producer.Platform, Producer.Architecture);
 	if (!Types.is_object() || Types.value(Producer.Target, "") != "Editor" || !bNative ||
 	    (Producer.Configuration != "Development" &&
 	     (!Producer.bLocalMetadata || (Producer.Configuration != "Debug" && Producer.Configuration != "DebugGame"))))
@@ -457,42 +454,49 @@ Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 					Targets.push_back(Identity(Consumer));
 				}
 			}
+			else if (!bLegacy && Tools::GameTarget::IsMobile(Platform))
+			{
+				Consumer.Configuration = "Shipping";
+				Targets.push_back(Identity(Consumer));
+			}
 		};
-		Add(Producer.Platform, Producer.Architecture);
-		if (Producer.Platform == "Win64")
+		if (bLegacy)
 		{
-			Add("Win64", Producer.Architecture == "arm64" ? "x64" : "arm64");
-			Add("Win64", "arm64ec");
-			if (Producer.bLocalMetadata)
+			// Older exported snapshots described a host-specific, Development-only
+			// list. Reconstruct it in the original order for exact comparison.
+			Add(Producer.Platform, Producer.Architecture);
+			if (Producer.Platform == "Win64")
 			{
-				Add("Linux", "x64");
-				Add("LinuxArm64", "arm64");
+				Add("Win64", "arm64");
+				Add("Win64", "arm64ec");
 			}
+			else if (Producer.Platform == "Linux")
+			{
+				Add("LinuxArm64", "arm64");
+				Add("Android", "x64");
+				Add("Android", "arm64");
+			}
+			else if (Producer.Platform == "Mac")
+			{
+				for (const auto* Platform : {"IOS", "TVOS", "VisionOS"})
+				{
+					Add(Platform, "arm64");
+					Add(Platform, std::string_view(Platform) == "TVOS" ? "tvossimulator" : "iossimulator");
+				}
+			}
+			continue;
 		}
-		else if (Producer.Platform == "Linux" || Producer.Platform == "LinuxArm64")
+		Add(Producer.Platform, Tools::GameTarget::DesktopArchitecture(Producer.Platform));
+		// These are eligible consumers of the export snapshot. Only the machine
+		// compiling a particular Game needs its target SDK and toolchain.
+		if (Type == "Game" || Type == "Client")
 		{
-			if (Producer.Platform == "LinuxArm64")
-			{
-				Add("Linux", "x64");
-			}
-			else
-			{
-				Add("LinuxArm64", "arm64");
-			}
-			Add("Android", "x64");
+			Add("IOS", "arm64");
 			Add("Android", "arm64");
 		}
-		else
+		if (Producer.bLocalMetadata && Producer.Platform == "Win64")
 		{
-			if (Producer.bLocalMetadata)
-			{
-				Add("Mac", Producer.Architecture == "arm64" ? "x64" : "arm64");
-			}
-			for (const auto* AppleTarget : {"IOS", "TVOS", "VisionOS"})
-			{
-				Add(AppleTarget, "arm64");
-				Add(AppleTarget, std::string_view(AppleTarget) == "TVOS" ? "tvossimulator" : "iossimulator");
-			}
+			Add("Linux", "x64");
 		}
 	}
 	return Targets;
@@ -563,7 +567,15 @@ Bundle ReadBundle(const UEHookTarget& Target, const Roots& Files)
 	};
 	Bundle Result{Hash::HashBytes(Bytes), Read("options.json"), Read("blueprints.json"), Read("inputs.json")};
 	ValidateBlueprints(Result.Blueprints);
-	const auto Targets = AllowedTargets(Result.Inputs.at("targetTypes"), Producer);
+	// Only commit-bound exports without a content contract can use legacy
+	// coverage. Local snapshots and new publications use the current targets.
+	const auto& Types = Result.Inputs.at("targetTypes");
+	auto Targets = AllowedTargets(Types, Producer, false);
+	if (!Producer.bLocalMetadata && !Result.Blueprints.contains("hostContentContract") &&
+	    Manifest.at("consumers") != Targets)
+	{
+		Targets = AllowedTargets(Types, Producer, true);
+	}
 	if (Manifest.at("consumers") != Targets || std::ranges::find(Targets, Identity(Target)) == Targets.end())
 	{
 		throw std::runtime_error("Metadata producer does not cover the requested target.");
@@ -628,7 +640,7 @@ void WriteBundle(const UEHookTarget& Producer, const Roots& Files, const fs::pat
                  const Json& SourceBefore, const Json& AssetsBefore, Json Options, Json Blueprints)
 {
 
-	const auto Targets = AllowedTargets(Types, Producer);
+	const auto Targets = AllowedTargets(Types, Producer, false);
 	ValidateBlueprints(Blueprints);
 	Json ConfigRoots = Json::array();
 	for (const auto& Item : Options.at("ConfigRoots"))
@@ -844,7 +856,7 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 		Target.Project = Project;
 		Target.Target = ContextDocument::Text(Value, "name");
 		Target.Platform = ContextDocument::Text(Value, "platform");
-		Target.Architecture = ContextDocument::Text(Value, "architecture");
+		Target.Architecture = Tools::GameTarget::Architecture(ContextDocument::Text(Value, "architecture"));
 		Target.Configuration = ContextDocument::Text(Value, "configuration");
 		Target.bLocalMetadata = true;
 		(void)UEHookBuild::MetadataInputs(Target);
@@ -867,6 +879,20 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 		catch (const std::exception& Error)
 		{
 			std::cerr << "UMF: native build is refreshing metadata: " << Error.what() << '\n';
+			// A Game can need a new asset snapshot while the installed Editor
+			// still matches all its compilation inputs and native products.
+			if (Target.Target != Editor.Target && EditorBuildState::HasEvidence(Editor))
+			{
+				try
+				{
+					const auto Evidence = EditorBuildState::Validate(Editor);
+					return {{"ready", false}, {"verifiedEditor", Hash::HashBytes(Evidence.dump())}};
+				}
+				catch (const std::exception& Invalid)
+				{
+					std::cerr << "UMF: metadata requires a new Editor build: " << Invalid.what() << '\n';
+				}
+			}
 			return {{"ready", false}};
 		}
 	}
@@ -877,6 +903,11 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 	}
 	if (Phase == "import")
 	{
+		if (Request.contains("verifiedEditor") && ContextDocument::Text(Request, "verifiedEditor") !=
+		                                              Hash::HashBytes(EditorBuildState::Validate(Editor).dump()))
+		{
+			throw std::runtime_error("The verified Editor changed while exporting native metadata.");
+		}
 		ImportEditorExports(Editor, Snapshot, Request.at("types"), Request.at("before"));
 		Consume(Target, Destination);
 		return {{"ready", true}};

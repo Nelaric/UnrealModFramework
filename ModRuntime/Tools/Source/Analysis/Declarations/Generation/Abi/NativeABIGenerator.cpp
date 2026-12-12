@@ -1,6 +1,10 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "NativeABIGenerator.h"
 
+#include "../../../../../../Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h"
+#include "Analysis/Declarations/Generation/Artifacts/ProjectionWriter.h"
+#include "Analysis/Declarations/Generation/Artifacts/CppSignature.h"
+
 #include "Contracts/ArtifactProtocol.h"
 #include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/Abi/NativeCode.h"
@@ -26,6 +30,48 @@
 namespace Mod::HeaderTool
 {
 using Json = nlohmann::json;
+
+namespace
+{
+// Preserve the in-process descriptor for reflected game adapters. The guest
+// uses the published operation signature, never the address of a C function.
+Json WasmBinding(const GenerationModel& Model, const APIExport& API)
+{
+	const Json Projection = ProjectionWriter::APIJson(Model, API);
+	return {{"operationId", API.Id},
+	        {"signatureId", Projection.at("signatureHash")},
+	        {"signature", Projection.at("signature")},
+	        {"scope", API.Scope},
+	        {"stage", "API"}};
+}
+
+Json WasmDescriptor(const GenerationModel& Model)
+{
+	namespace Wire = Mod::Wasm::Protocol;
+	Json Functions = Json::array();
+	for (const auto& Function : Wire::Exports)
+	{
+		Functions.push_back({{"name", Function.Name}, {"parameters", Function.Parameters}, {"result", "i32"}});
+	}
+	Json Owners = Json::object();
+	for (const auto& [Id, Extension] : Model.Extensions)
+	{
+		const auto Type = Model.Types.find(Extension.Owner);
+		if (Type != Model.Types.end())
+		{
+			Owners[Id] = Type->second.Identity.Id;
+		}
+		else if (!Extension.ReflectedOwnerPath.empty())
+		{
+			Owners[Id] = Extension.ReflectedOwnerPath;
+		}
+	}
+	return {{"version", Wire::Version},  {"target", "wasm32"},
+	        {"module", Wire::Module},    {"imports", {Wire::Invoke.Name, Wire::Next.Name}},
+	        {"exports", Functions},      {"factoryPrefix", Wire::FactoryPrefix},
+	        {"extensionOwners", Owners}, {"encoding", "LittleEndian.LengthPrefixedUTF8.OpaqueU64"}};
+}
+} // namespace
 
 Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<std::string, std::string>& Files,
                                         const std::string& ContractHash, const std::string& ProjectionHash,
@@ -73,6 +119,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		                {"symbol", Symbol},
 		                {"hostSymbol", Symbol + "_Host"},
 		                {"slot", API.Symbol},
+		                {"wasm", WasmBinding(Model, API)},
 		                {"signature", Signature},
 		                {"signatureHash", SignatureHash},
 		                {"projectionHash", APIProjection}});
@@ -112,6 +159,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	                {"clientAnchor", "UMF_ModClient_" + Game},
 	                {"connections", Connections},
 	                {"apis", APIs}};
+	Descriptor["wasm"] = WasmDescriptor(Model);
 	Descriptor["contextDelivery"] = {{"issuer", "Mod::API::FNativeAccess::Open"},
 	                                 {"scopeToken", "HostIssuedCallerScope"},
 	                                 {"objectToken", "ContextOwnedNonOwning"},
@@ -124,7 +172,9 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Descriptor["projectionHash"] = ProjectionHash;
 
 	std::ostringstream Header, Client;
-	Header << NativeCode::Source(Game + ".modabi.h") << "#pragma once\n\n#include <stdint.h>\n"
+	Header << NativeCode::Source(Game + ".modabi.h")
+	       << "#pragma once\n\n#if defined(__wasm__)\n#error Host bridge is unavailable to WASM.\n#endif\n#include "
+	          "<stdint.h>\n"
 	       << "#ifdef __cplusplus\n#include <functional>\n#endif\n";
 	Header << "\n#define " << Macro << "_ABI_VERSION 0u\n#define " << Macro << "_ABI_HASH "
 	       << NativeCode::Literal(ABIHash) << "\n\n"
@@ -316,7 +366,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 				}
 			}
 			Host << "    using FMember = " << NativeSignature::Member(API) << ";\n"
-			     << "    constexpr FMember Function = static_cast<FMember>(&" << API.DeclaringType << "::" << API.Name
+			     << "    constexpr FMember Function = static_cast<FMember>(" << CppSignature::MemberPointer(API)
 			     << ");\n"
 			     << "    " << (API.Return.Kind == APIType::EKind::Void ? "" : "auto Value = ") << "(CastChecked<"
 			     << API.Owner << ">(Object.GetValue())->*Function)(" << NativeSignature::Arguments(API, true) << ");\n";
@@ -571,6 +621,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		           {"scope", API.Scope},
 		           {"thread", "GameThread"},
 		           {"permissions", API.Permissions},
+		           {"wasm", APIs[I].at("wasm")},
 		           {"signatureHash", APIs[I].at("signatureHash")},
 		           {"projectionHash", APIs[I].at("projectionHash")},
 		           {"native", {{"header", HeaderPath}, {"symbol", APIs[I].at("symbol")}}}};
@@ -663,17 +714,20 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		}
 		SDKAPIs.push_back(std::move(Entry));
 	}
-	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null();
+	// A host that publishes portable assets may have no public gameplay operations.
+	const bool bWithoutCalls = Model.APIs.empty() && !Lifecycle.is_null() &&
+	                           (!Model.Extensions.empty() || Model.HostContentContract.is_object());
 	Json SDK{{"format", Tools::ArtifactProtocol::SDKContract.Name},
 	         {"schemaVersion", Tools::ArtifactProtocol::SDKContract.Version},
 	         {"adapterABI", "ContextHandlesV0"},
-	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
+	         {"status", bWithoutCalls || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
 	                        ? "Complete"
 	                        : "Unsupported"},
 	         {"unresolvedTypeCount", 0},
 	         {"contractHash", ContractHash},
 	         {"projectionHash", ProjectionHash},
 	         {"nativeABIHash", ABIHash},
+	         {"wasm", Descriptor.at("wasm")},
 	         {"types", SDKTypes},
 	         {"apis", SDKAPIs},
 	         {"unsupportedAPIs", Unsupported},

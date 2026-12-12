@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeCompile.h
- * @brief Compiles the native code included in a Mod package.
- * @details Part of ModTool's author SDK templates.
+ * @brief Links SDK implementations into one portable Mod program.
  */
 #pragma once
 
@@ -9,21 +8,20 @@
 
 namespace Mod::Editor
 {
-struct FModCookTarget;
 struct FModNativeSources;
 
-/** @brief Builds the staged native Mod sources for one cook target.
- * @param Deadline Absolute FPlatformTime::Seconds deadline for compilation.
- * @param OutLibrary Path to the native library on success.
- * @return True on success; OutError describes failures.
- * @param Sources Sources supplied for the current operation.
- * @param Target Target supplied for the current operation.
- * @param SDK SDK supplied for the current operation.
- * @param MacMinimum Mac minimum supplied for the current operation.
- * @param TargetWork Target work supplied for the current operation.
- * @param OutError Destination for the error.
+/** @brief Compiles C++ once for all UE Cook targets.
+ * @param Sources Borrowed snapshot with the SDK registration unit.
+ * @param SDK Installed author SDK root with its compiler and contract.
+ * @param Work Private workspace retained until the archive is written.
+ * @param Deadline Absolute FPlatformTime::Seconds limit shared by
+ * packaging.
+ * @param OutWasm Receives the module path under Work only on success.
+ * @param OutError Identifies the source, dependency or process failure.
+ * @pre Blueprint-only callers skip this operation.
+ * @return False with OutWasm empty for missing units, timeout or invalid
+ * compiler output.
  */
-bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Target, const FString& SDK,
-                      const FString& MacMinimum, const FString& TargetWork, double Deadline, FString& OutLibrary,
-                      FString& OutError);
+bool CompileModWasm(const FModNativeSources& Sources, const FString& SDK, const FString& Work, double Deadline,
+                    FString& OutWasm, FString& OutError);
 } // namespace Mod::Editor

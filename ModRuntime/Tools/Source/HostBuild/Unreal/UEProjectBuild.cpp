@@ -9,6 +9,7 @@
 #include "Common/Files/WatchedFiles.h"
 #include "Common/Hash/Hash.h"
 #include "Execution/WorkflowPlan.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/Unreal/MetadataBundle.h"
@@ -349,6 +350,7 @@ Json UEProjectBuild::BuildDevelopment(UEHookTarget Host, const fs::path& Locatio
 	}
 	const auto Editor = Host.Target;
 	Host.Target = Game;
+	Host.Architecture = Tools::GameTarget::DesktopArchitecture(Host.Platform);
 	UEHookBuild::Run(Host);
 	if (!SDKPlugin.empty())
 	{
@@ -358,7 +360,7 @@ Json UEProjectBuild::BuildDevelopment(UEHookTarget Host, const fs::path& Locatio
 	        {"editor", Editor},
 	        {"game", Game},
 	        {"platform", Host.Platform},
-	        {"architecture", Host.Architecture},
+	        {"architecture", Tools::UnrealHost::Architecture},
 	        {"configuration", Host.Configuration}};
 }
 } // namespace Mod::BuildTool

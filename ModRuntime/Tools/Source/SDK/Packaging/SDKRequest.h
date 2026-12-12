@@ -70,9 +70,20 @@ struct SDKRequest
 	Json ConnectionArtifact = nullptr;
 	/// Optional declaration export used to generate the global Mod entry points.
 	Json LifecycleArtifact = nullptr;
+	/// Editor's exact resource bytes and the shared host content identity.
+	Json HostContentArtifact = nullptr;
 	/// Fingerprint of the frozen SDK input set.
 	std::string Fingerprint;
 	/// Input files protected from result writes and mid-build changes.
 	Json Inputs = Json::array();
+
+	/** @brief Whether the validated producer supplies both the C++ projection
+	 * and a guest contract. Reflected UE headers alone do not enable WASM.
+	 * @return True when the SDK writer can emit the guest include tree.
+	 */
+	bool HasWasmAuthoring() const
+	{
+		return Contract.contains("wasm") && Contract.value("nativeAuthoringVersion", -1) == 0;
+	}
 };
 } // namespace Mod::SDKTool

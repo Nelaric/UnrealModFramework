@@ -1,8 +1,4 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-/** @file ModNativeSources.cpp
- * @brief Stages desktop native code and derives extension declarations from
- * SDK contracts.
- */
 #include "ModNativeSources.h"
 
 #include "Algo/AllOf.h"
@@ -12,6 +8,9 @@
 #include "Internationalization/Regex.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ModArchiveWriter.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include <stdexcept>
 
@@ -230,6 +229,8 @@ struct FNativeClass
 	bool bAbstract = false;
 	TMap<FString, FString> Properties;
 	TArray<FString> Functions;
+	// Candidates are filtered against the direct SDK parent's published methods.
+	TSet<FString> NullaryMethods;
 };
 
 bool IsAnnotation(const FString& Value)
@@ -328,6 +329,23 @@ private:
 		return Value;
 	}
 
+	// Only class-scope void declarations are candidates. Calls in function bodies,
+	// unrelated identifiers and methods belonging to siblings do not register.
+	void CollectMethod(FNativeClass& Class, int32 Index) const
+	{
+		if (Token(Index - 2) != TEXT("void") || !IsIdentifier(Token(Index - 1)) || Token(Index - 3) == TEXT("static"))
+		{
+			return;
+		}
+		int32 End = Index + 1;
+		End += Token(End) == TEXT("void");
+		if (Token(End) == TEXT(")") && Token(End + 1) != TEXT("const") && Token(End + 1) != TEXT("&") &&
+		    Token(End + 1) != TEXT("volatile"))
+		{
+			Class.NullaryMethods.Add(Token(Index - 1));
+		}
+	}
+
 	FNativeClass ReadClass(int32& Index) const
 	{
 		FNativeClass Class;
@@ -366,10 +384,15 @@ private:
 				const FString Name = Identifier(Index - 1);
 				Check(!Class.Functions.Contains(Name), Index, TEXT("Overloaded UFUNCTION."));
 				Class.Functions.Add(Name);
+				CollectMethod(Class, Index);
 				Index = Close(Index, TEXT("("), TEXT(")")) + 1;
 			}
 			else if (Value == TEXT("{") || Value == TEXT("("))
 			{
+				if (Value == TEXT("("))
+				{
+					CollectMethod(Class, Index);
+				}
 				Index = Close(Index, *Value, Value == TEXT("{") ? TEXT("}") : TEXT(")")) + 1;
 			}
 			else
@@ -446,7 +469,8 @@ FString EmitClass(const FNativeClass& Class, const FString& Prefix)
 	return FString::Join(Lines, TEXT(" \\\n")) + TEXT("\n");
 }
 
-void Snapshot(const FString& File, const FString& Relative, const FModNativeSources& Sources, TArray<FString>& OutFiles)
+void Snapshot(const FString& File, const FString& Relative, FModNativeSources& Sources,
+              TArray<TSharedPtr<FJsonValue>>& Inventory, TArray<FString>& OutFiles)
 {
 	FString Normalized = Relative;
 	FPaths::NormalizeFilename(Normalized);
@@ -456,21 +480,24 @@ void Snapshot(const FString& File, const FString& Relative, const FModNativeSour
 	const FString Destination = Sources.Root / Normalized;
 	auto& Files = IFileManager::Get();
 	Require(Files.MakeDirectory(*FPaths::GetPath(Destination), true) &&
-	            Files.Copy(*Destination, *File, false) == COPY_OK,
+	            Files.Copy(*Destination, *File, false) == COPY_OK &&
+	            RecordPackageSource(Destination, TEXT("Native/") + Normalized, Inventory),
 	        TEXT("Could not snapshot native source: ") + File);
 	OutFiles.Add(Destination);
 }
 
-void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNativeSources& Sources)
+void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources)
 {
 	TSet<FString> Names, Headers;
-	TArray<FString> Classes;
-	FString Includes = TEXT("#include \"GameNativeSDK.h\"\n");
+	TArray<FNativeClass> Classes;
+	FString Includes = TEXT("#define UMF_WASM_REGISTRATION 1\n#include \"GameNativeSDK.h\"\n");
 	for (const FString& File : Files)
 	{
 		const FSourceTokens Lexed = Tokenize(ReadSource(File));
 		for (const FToken& Token : Lexed.Tokens)
 		{
+			Require(Token.Value != TEXT("UMF_OpenGameInstanceV0"),
+			        File + TEXT(": native Mod entry points are unsupported."));
 			if (IsIdentifier(Token.Value))
 			{
 				Sources.Identifiers.Add(Token.Value);
@@ -480,6 +507,8 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 				Sources.StringLiterals.Add(Token.Value.Mid(1, Token.Value.Len() - 2));
 			}
 		}
+		Require(!Lexed.Includes.Contains(TEXT("ModExtensionABI.h")),
+		        File + TEXT(": direct C ABI Mods are unsupported."));
 		const auto Reflected = FReflectionReader(File, Lexed.Tokens, Sources.ModuleAPIMacros).Read();
 		if (Reflected.IsEmpty())
 		{
@@ -505,43 +534,178 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 		{
 			Require(!Names.Contains(Class.Name), File + TEXT(": duplicate reflected class ") + Class.Name);
 			Names.Add(Class.Name);
-			Classes.Add(Class.Name);
+			Classes.Add(Class);
 			Sources.ReflectedBases.Add(Class.Base);
 			Content += EmitClass(Class, Prefix);
 		}
 		WriteSource(Sources.Generated / GeneratedName, Content);
 		Includes += FString::Printf(TEXT("#include \"%s\"\n"), *Relative);
 	}
-	Sources.bReflected = !Classes.IsEmpty();
+	if (Classes.IsEmpty())
+	{
+		// Files containing only helpers contribute no WASM implementation.
+		Sources.Units.Reset();
+		return;
+	}
+
+	// This registry is generated from the SDK's resolved model. It includes
+	// inherited SDK callbacks, lifecycle signatures and channel-only owners.
+	TSharedPtr<FJsonObject> Registry;
+	const FString RegistryText = ReadSource(Sources.SDKHeaders / TEXT("ModWasmTypes.json"));
+	Require(FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(RegistryText), Registry) && Registry.IsValid() &&
+	            FPaths::FileExists(Sources.SDKHeaders / TEXT("GameNativeSDK.h")),
+	        TEXT("Missing or invalid WASM SDK type registry."));
+	const FString Prefix = Registry->GetStringField(TEXT("factoryPrefix"));
+	const TArray<TSharedPtr<FJsonValue>>* Published = nullptr;
+	Require(Registry->TryGetArrayField(TEXT("types"), Published) && !Published->IsEmpty(),
+	        TEXT("Missing published WASM SDK classes."));
+	Require(IsIdentifier(Prefix), TEXT("Invalid WASM factory prefix."));
+	TMap<FString, TSharedPtr<FJsonObject>> SDKTypes;
+	for (const auto& Value : *Published)
+	{
+		const auto Type = Value->AsObject();
+		Require(Type.IsValid(), TEXT("Malformed published WASM SDK type."));
+		const FString Name = Type->GetStringField(TEXT("class"));
+		Require(IsIdentifier(Name) && !SDKTypes.Contains(Name) && !Names.Contains(Name),
+		        TEXT("Conflicting SDK class: ") + Name);
+		SDKTypes.Add(Name, Type);
+	}
+	const TSharedPtr<FJsonObject>* Aliases = nullptr;
+	Registry->TryGetObjectField(TEXT("aliases"), Aliases);
+	TMap<FString, FString> Parents;
+	for (const auto& Class : Classes)
+	{
+		FString Canonical;
+		if (!Aliases || !(*Aliases)->TryGetStringField(Class.Base, Canonical))
+		{
+			Canonical = Class.Base;
+		}
+		Parents.Add(Class.Name, Canonical);
+	}
+
+	FString Definitions = TEXT("\nnamespace Mod::Native\n{\ntemplate <class T> concept IsBehavior = requires { "
+	                           "typename T::UMFInterface; };\nvoid RegisterCompiledTypes(FProgram& Program)\n{\n");
+	FString Factories;
+	for (const FNativeClass& Class : Classes)
+	{
+		Definitions +=
+		    FString::Printf(TEXT("\tFWorld::Classes().emplace(%s::StaticClass().GetName(), &%s::StaticClass());\n"),
+		                    *Class.Name, *Class.Name);
+		const FString& Base = Parents.FindChecked(Class.Name);
+		if (!SDKTypes.Contains(Base))
+		{
+			// A reflected helper may inherit other helpers. It must not hide
+			// a second extension layer behind an alias or an abstract class.
+			FString Ancestor = Base;
+			for (int32 Depth = 0; const auto* Parent = Parents.Find(Ancestor); ++Depth)
+			{
+				Require(Depth < Parents.Num(), TEXT("Cyclic Mod class hierarchy: ") + Class.Name);
+				Ancestor = *Parent;
+				Require(!SDKTypes.Contains(Ancestor), Class.Name + TEXT(": inherit the SDK type directly."));
+			}
+			Definitions +=
+			    FString::Printf(TEXT("\tstatic_assert(!std::derived_from<%s, UModInstance> && !IsBehavior<%s>, ")
+			                        TEXT("\"An extension must directly inherit a published SDK class\");\n"),
+			                    *Class.Name, *Class.Name);
+			continue;
+		}
+		if (Class.bAbstract)
+		{
+			continue;
+		}
+
+		const auto& Type = SDKTypes.FindChecked(Base);
+		const FString ParentId = Type->GetStringField(TEXT("id"));
+		const FString Scope = Type->GetStringField(TEXT("scope"));
+		const FString Id = TEXT("cpp:") + Class.Name;
+		const FString Entry = Prefix + Class.Name;
+		const bool bPersistent = Scope == TEXT("GameInstance");
+		Require(!ParentId.IsEmpty() && (bPersistent || Scope == TEXT("World")),
+		        TEXT("Unpublished SDK parent for ") + Class.Name);
+
+		TArray<TSharedPtr<FJsonValue>> Callbacks;
+		FString Current = Base;
+		for (int32 Depth = 0; const auto* SDKType = SDKTypes.Find(Current); ++Depth)
+		{
+			Require(Depth < SDKTypes.Num(), TEXT("Cyclic SDK hierarchy: ") + Base);
+			for (const auto& Value : (*SDKType)->GetArrayField(TEXT("callbacks")))
+			{
+				const auto Method = Value->AsObject();
+				Require(Method.IsValid(), TEXT("Malformed published WASM callback."));
+				const FString MethodName = Method->GetStringField(TEXT("method"));
+				FString Checker;
+				if (Method->TryGetStringField(TEXT("checker"), Checker))
+				{
+					Require(IsIdentifier(Checker), TEXT("Invalid SDK channel checker."));
+					Checker += TEXT("::");
+				}
+				Require(IsIdentifier(MethodName), TEXT("Invalid SDK callback name."));
+				const bool bOverrides = Class.NullaryMethods.Contains(MethodName);
+				// The lexical snapshot is needed before the compiler runs. Fail
+				// the generated unit if preprocessing changed the actual override.
+				Definitions += FString::Printf(TEXT("\tstatic_assert(FExtensionChannels::%sOverrides_%s<%s>() == %s, ")
+				                                   TEXT("\"WASM callback declaration mismatch: %s::%s\");\n"),
+				                               *Checker, *MethodName, *Class.Name,
+				                               bOverrides ? TEXT("true") : TEXT("false"), *Class.Name, *MethodName);
+				if (!bOverrides)
+				{
+					continue;
+				}
+				const auto Callback = MakeShared<FJsonObject>();
+				for (const TCHAR* Key : {TEXT("operationId"), TEXT("signatureId"), TEXT("stage")})
+				{
+					Callback->SetStringField(Key, Method->GetStringField(Key));
+				}
+				Callbacks.Add(MakeShared<FJsonValueObject>(Callback));
+			}
+			if (!(*SDKType)->TryGetStringField(TEXT("base"), Current))
+			{
+				break;
+			}
+		}
+
+		auto Implementation = MakeShared<FJsonObject>();
+		Implementation->SetStringField(TEXT("classId"), Id);
+		Implementation->SetStringField(TEXT("parentTypeId"), ParentId);
+		Implementation->SetStringField(TEXT("scope"), Scope);
+		Implementation->SetStringField(TEXT("executorKind"), TEXT("Wasm"));
+		Implementation->SetStringField(TEXT("entry"), Entry);
+		Implementation->SetArrayField(TEXT("callbacks"), MoveTemp(Callbacks));
+		Sources.Implementations.Add(MakeShared<FJsonValueObject>(Implementation));
+
+		Definitions +=
+		    FString::Printf(TEXT("\t{\n\t\tFClass Descriptor{\"%s\", %s, \"%s\", %s, {}};\n"), *Id,
+		                    bPersistent ? TEXT("Wire::InstanceType") : *(Class.Name + TEXT("::UMFSuper::GameTypeId")),
+		                    *Entry, bPersistent ? TEXT("true") : TEXT("false"));
+		Definitions += bPersistent
+		                   ? FString::Printf(TEXT("\t\tFExtensionChannels::Lifecycle<%s>(Descriptor);\n"), *Class.Name)
+		                   : FString::Printf(TEXT("\t\t%s::UMFRegister<%s>(Descriptor);\n"), *Base, *Class.Name);
+		Definitions += TEXT("\t\tProgram.Classes.push_back(std::move(Descriptor));\n\t}\n");
+		Factories += FString::Printf(TEXT("extern \"C\" __attribute__((export_name(\"%s\"))) int32 %s(uint64 Id)\n")
+		                                 TEXT("{\n\treturn FProgram::Get().Create<%s>(Id, \"%s\");\n}\n"),
+		                             *Entry, *Entry, *Class.Name, *Entry);
+	}
+	Sources.bReflected = !Sources.Implementations.IsEmpty();
 	if (Sources.bReflected)
 	{
 		const FString Registration = Sources.Generated / TEXT("ModRegistration.cpp");
-		const FString Client = SDK / TEXT("Native/Source/ModClient.cpp");
-		Require(FPaths::FileExists(Sources.SDKHeaders / TEXT("GameNativeSDK.h")) && FPaths::FileExists(Client),
-		        TEXT("This SDK does not contain the native authoring interface."));
-		const FString ClassTypes = FString::Join(Classes, TEXT(", "));
-		const FString Entry =
-		    Includes +
-		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV0(\n"
-		         "    const UMF_GameInstanceHostV0* Host, uint64_t Session, UMF_GameInstanceSessionV0* Out)\n"
-		         "{\n    return Mod::Native::OpenGameInstance<&UMF_ConnectGame, ") +
-		    ClassTypes + TEXT(">(Host, Session, Out);\n}\n");
-		WriteSource(Registration, Entry);
-		Sources.Units.Append({Registration, Client});
+		WriteSource(Registration, Includes + Definitions + TEXT("}\n") + Factories + TEXT("}\n"));
+		Sources.Units.Add(Registration);
 	}
-	else if (!Files.IsEmpty())
+	else
 	{
-		Require(!Sources.Units.IsEmpty(), TEXT("The native source tree contains no C or C++ compilation unit."));
-		WriteSource(Sources.Generated / TEXT("Entry.h"),
-		            TEXT("#include \"ModExtensionABI.h\"\n#ifdef __cplusplus\nextern \"C\"\n#endif\n"
-		                 "UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV0("
-		                 "const UMF_GameInstanceHostV0*, uint64_t, UMF_GameInstanceSessionV0*);\n"));
+		// Auxiliary types alone have no entry. A blueprint-only package is valid.
+		Sources.Units.Reset();
 	}
 }
 } // namespace
 
-bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources, FString& OutError)
+bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources,
+                             TArray<TSharedPtr<FJsonValue>>& OutInventory, FString& OutError)
 {
+	OutSources = {};
+	OutError.Reset();
+	const int32 InitialInventory = OutInventory.Num();
 	try
 	{
 		const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
@@ -559,7 +723,7 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 			FString Relative = File;
 			Require(IsSource(File) && FPaths::MakePathRelativeTo(Relative, *(Native + TEXT("/"))),
 			        TEXT("Unsupported file in the native source directory: ") + File);
-			Snapshot(File, Relative, OutSources, Selected);
+			Snapshot(File, Relative, OutSources, OutInventory, Selected);
 		}
 		const auto ModuleSources = FindModuleSources(Source, OutSources.SDKHeaders);
 		for (const FString& File : ModuleSources)
@@ -576,7 +740,7 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 					OutSources.ModuleAPIMacros.AddUnique(ModuleAPI);
 				}
 			}
-			Snapshot(File, TEXT("Source/") + Relative, OutSources, Selected);
+			Snapshot(File, TEXT("Source/") + Relative, OutSources, OutInventory, Selected);
 		}
 		if (!ModuleSources.IsEmpty())
 		{
@@ -586,11 +750,16 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 			}
 		}
 		OutSources.IncludeDirectories = ModuleIncludePaths(OutSources.Root / TEXT("Source"));
-		GenerateReflection(Selected, SDK, OutSources);
+		OutSources.IncludeDirectories.AddUnique(OutSources.Root);
+		OutSources.IncludeDirectories.AddUnique(OutSources.Generated);
+		OutSources.IncludeDirectories.AddUnique(OutSources.SDKHeaders);
+		GenerateReflection(Selected, OutSources);
 		return true;
 	}
 	catch (const std::exception& Error)
 	{
+		OutSources = {};
+		OutInventory.SetNum(InitialInventory);
 		OutError = UTF8_TO_TCHAR(Error.what());
 		return false;
 	}
@@ -598,25 +767,16 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 
 TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources, const FJsonObject& Settings)
 {
-	TSet<FString> Bases = Sources.ReflectedBases;
-	const auto& Types = Settings.GetArrayField(TEXT("types"));
-	const TSharedPtr<FJsonObject>* EditorAliases = nullptr;
-	Settings.TryGetObjectField(TEXT("editorBehaviorAliases"), EditorAliases);
-	for (const FString& Base : Sources.ReflectedBases)
+	TSet<FString> Automatic;
+	for (const auto& Implementation : Sources.Implementations)
 	{
-		FString NativeBase;
-		const bool bAlias = EditorAliases && (*EditorAliases)->TryGetStringField(Base, NativeBase);
-		FString Current = bAlias ? MoveTemp(NativeBase) : Base;
-		Bases.Add(Current);
-		for (int32 Depth = 0; Depth < Types.Num(); ++Depth)
+		for (const auto& Callback : Implementation->AsObject()->GetArrayField(TEXT("callbacks")))
 		{
-			const auto* Entry = Types.FindByPredicate(
-			    [&Current](const auto& Value) { return Value->AsObject()->GetStringField(TEXT("class")) == Current; });
-			if (!Entry || !(*Entry)->AsObject()->TryGetStringField(TEXT("base"), Current) || Bases.Contains(Current))
+			const auto Entry = Callback->AsObject();
+			if (Entry->GetStringField(TEXT("stage")) != TEXT("Lifecycle"))
 			{
-				break;
+				Automatic.Add(Entry->GetStringField(TEXT("operationId")));
 			}
-			Bases.Add(Current);
 		}
 	}
 	TArray<TSharedPtr<FJsonValue>> Contracts;
@@ -632,13 +792,8 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 				Letter = TEXT('_');
 			}
 		}
-		FString Owner, Delegate;
-		const TArray<TSharedPtr<FJsonValue>>* Methods = nullptr;
-		const bool bOverride =
-		    Entry->TryGetStringField(TEXT("class"), Owner) && Bases.Contains(Owner) &&
-		    Entry->TryGetArrayField(TEXT("methods"), Methods) &&
-		    Methods->ContainsByPredicate([&Sources](const auto& Method)
-		                                 { return Sources.Identifiers.Contains(Method->AsString()); });
+		FString Delegate;
+		const bool bOverride = Automatic.Contains(Id);
 		const bool bDelegate =
 		    Entry->TryGetStringField(TEXT("delegate"), Delegate) && Sources.Identifiers.Contains(Delegate);
 		if (bOverride || bDelegate || Sources.StringLiterals.Contains(Id) ||
@@ -651,8 +806,9 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 		}
 	}
 	const auto Extensions = MakeShared<FJsonObject>();
-	Extensions->SetNumberField(TEXT("schemaVersion"), 3);
+	Extensions->SetNumberField(TEXT("schemaVersion"), 0);
 	Extensions->SetArrayField(TEXT("contracts"), MoveTemp(Contracts));
+	Extensions->SetArrayField(TEXT("implementations"), Sources.Implementations);
 	return Extensions;
 }
 } // namespace Mod::Editor

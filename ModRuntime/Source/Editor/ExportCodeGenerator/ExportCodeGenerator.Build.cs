@@ -10,5 +10,6 @@ public class ExportCodeGenerator : ModuleRules
 		PublicDependencyModuleNames.Add("ExportMetadata");
 		PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "Projects" });
 		PrivateDependencyModuleNames.AddRange(new[] { "AssetRegistry", "BlueprintIntegration", "ModAPI", "UnrealEd" });
+		PrivateDependencyModuleNames.AddRange(new[] { "ModContentFormat", "ModLoader", "RenderCore", "RHI" });
 	}
 }

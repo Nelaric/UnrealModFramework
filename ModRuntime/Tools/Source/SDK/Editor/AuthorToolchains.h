@@ -5,13 +5,18 @@
  */
 #pragma once
 
-#include "SDK/Packaging/SDKRequest.h"
+#include <filesystem>
 
 namespace Mod::SDKTool
 {
-/** @brief Supplies the native compilers used by the copy-ready author SDK.
- * @param Request Inputs already selected for this operation.
- * @param Plugin Plugin supplied for the current operation.
+/** @brief Stages a relocatable wasm32 compiler and single-threaded C++
+ * runtime.
+ * @param ProjectDirectory Game project root for bundled archives.
+ * @validation Verifies archive integrity through DiscoverAuthorToolchains.
+ * Checks required programs, target libraries and headers before use.
+ * @param Plugin Unpublished author SDK root owned by the caller.
+ * @throws std::runtime_error For missing headers, tools or libraries.
+ * @failure Discard the incomplete staging workspace.
  */
-void StageAuthorToolchains(const SDKRequest& Request, const fs::path& Plugin);
+void StageAuthorToolchains(const std::filesystem::path& ProjectDirectory, const std::filesystem::path& Plugin);
 } // namespace Mod::SDKTool

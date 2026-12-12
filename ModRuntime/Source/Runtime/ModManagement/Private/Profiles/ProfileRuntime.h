@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "ProfilePlan.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -21,6 +22,26 @@ enum class EChange
 	Activate
 };
 
+/// Explicit profile requests retain their terminal synchronous result.
+enum class EActivationSource
+{
+	/// Direct profile edits, retries and uninstall transactions.
+	Request,
+	/// A new installation or an external change to the inventory.
+	Inventory
+};
+
+/// Owns the admission policy through a potentially deferred profile change.
+struct FProfileActivation
+{
+	/// The original GameInstance can close while the worker builds assets.
+	TWeakObjectPtr<UModManagementSubsystem> Owner;
+	/// Narrowed policy to reuse when reopening the selected session.
+	Loader::FLoadPolicy Policy;
+	/// Number of new installations the loader must account for.
+	int32 ExpectedCount = 0;
+};
+
 /// Shared state owns snapshots and subscriptions. GameInstances own UI events.
 struct FRuntime
 {
@@ -32,6 +53,9 @@ struct FRuntime
 
 	/// Last startup or activation attempt, including pending changes.
 	FModManagementResult LastResult;
+
+	/// A new inventory selection awaiting a terminal loader callback.
+	TOptional<FProfileActivation> PendingActivation;
 
 	/// IDs under management. Other manually loaded packages are left alone.
 	TSet<FString> ManagedIds;
@@ -87,6 +111,9 @@ private:
 	/// Startup completion subscription for early GameInstances.
 	FDelegateHandle StartupHandle;
 
+	/// Coalesces inventory changes while another selection is being committed.
+	FTSTicker::FDelegateHandle DeferredInventory;
+
 	/// Protects loader, persistence and event callbacks from nested edits.
 	bool bChanging = false;
 
@@ -102,8 +129,19 @@ private:
 	/// Reconciles fresh inventory and broadcasts the updated snapshot.
 	void InventoryChanged();
 
-	/** @brief Records effective startup errors for all GameInstances.
-	 * @param Origin Loader operation, ignored unless this is startup.
+	/** @brief Resumes inventory reconciliation outside loader callbacks.
+	 * @return True while the next selection must still wait.
+	 */
+	bool RetryInventory(float);
+
+	/** @brief Applies one inventory snapshot after the previous batch settles.
+	 * @param bDeferred True to preserve the outcome of an unchanged batch.
+	 * @pre Call on the game thread outside an active loader transaction.
+	 */
+	void RefreshInventory(bool bDeferred);
+
+	/** @brief Records terminal activation results for all GameInstances.
+	 * @param Origin Startup or a deferred profile load.
 	 * @param Path Source directory supplied by the loader.
 	 * @param Results Borrowed results valid until this callback returns.
 	 */
@@ -112,9 +150,10 @@ private:
 	/** @brief Updates the selected plan and requests a live transition.
 	 * @param Owner Subsystem whose session may be drained.
 	 * @param Plan Successfully validated desired selection.
+	 * @param Source Operation requesting activation.
 	 * @return Runtime outcome after the desired selection is recorded.
 	 */
-	FModManagementResult Activate(UModManagementSubsystem& Owner, FPlan&& Plan);
+	FModManagementResult Activate(UModManagementSubsystem& Owner, FPlan&& Plan, EActivationSource Source);
 
 	/** @brief Notifies attached instances after the operation settles.
 	 * @param bProfiles Whether profile data was persisted.
@@ -139,8 +178,18 @@ FModManagementResult ResolveActive(const FStore& Preferences, const TArray<FModI
 /** @brief Activates a validated selection without forcing World teardown.
  * @param Owner Subsystem owning the active GameInstance.
  * @param Plan Desired dependency-ordered package set.
- * @return Success, a pending restart or a loader failure.
+ * @param Source Only automatic inventory changes may complete later.
+ * @return Success, deferral, a pending restart or a loader failure.
  * @pre Caller serializes changes and has obtained the startup policy.
  */
-FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Plan);
+FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Plan, EActivationSource Source);
+
+/** @brief Records a mount attempt and resumes the original game session.
+ * @param Activation Captured owner, admission policy and expected count.
+ * @param Results Terminal results in the loader's original order.
+ * @validation Checks every outcome and the owner's lifetime before restart.
+ * @return Success or a terminal diagnostic for the requested batch.
+ */
+FModManagementResult FinishActivation(const FProfileActivation& Activation,
+                                      TConstArrayView<Loader::FLoadResult> Results);
 } // namespace Mod::Management::Profiles

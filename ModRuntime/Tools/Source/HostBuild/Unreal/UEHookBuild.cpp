@@ -12,6 +12,7 @@
 #include "Common/Process/BuildProgress.h"
 #include "Host/Process/ProcessEnvironment.h"
 #include "Target/Binary/BinaryInspector.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/ArchiveBuild/OwnedStage.h"
@@ -43,6 +44,7 @@ struct HookSnapshot
 {
 	std::string MapHash;
 	UEHookSources Sources;
+	std::string ContentDigest;
 	bool operator==(const HookSnapshot&) const = default;
 };
 
@@ -66,10 +68,16 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 			throw std::runtime_error("Duplicate file in the MHT generation manifest.");
 		}
 	}
+	HookSnapshot Snapshot;
+	if (Manifest.contains("hostContentDigest"))
+	{
+		Snapshot.ContentDigest = ContextDocument::Text(Manifest, "hostContentDigest");
+		Hash::RequireDigest(Snapshot.ContentDigest, "hostContentDigest");
+	}
 	const auto Map = Files.find("Diagnostics/HookSources.json");
 	if (Map == Files.end())
 	{
-		return {};
+		return Snapshot;
 	}
 	const fs::path MapPath = Path::ResolveGeneratedPath(Generated, Map->first);
 	const auto Bytes = File::ReadFile(MapPath);
@@ -80,7 +88,7 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 	const auto SourceMap = Json::parse(Bytes);
 	ContextDocument::RequireFormat(SourceMap, "UMF.HookSourceMap");
 	const fs::path CopiesRoot = Path::ResolveGeneratedPath(Generated, "Diagnostics/HookSources");
-	HookSnapshot Snapshot{Map->second, {}};
+	Snapshot.MapHash = Map->second;
 	for (const auto& Entry : SourceMap.at("units"))
 	{
 		const fs::path Source =
@@ -389,9 +397,12 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	{
 		throw std::runtime_error("The MHT Hook source map changed while the build was running.");
 	}
-	if ((Target.Platform == "Win64" || Target.Platform == "Linux" || Target.Platform == "LinuxArm64" ||
-	     Target.Platform == "Mac") &&
-	    (Target.Architecture == "x64" || Target.Architecture == "arm64"))
+	// Only the portable mobile pipeline produces link evidence before packaging.
+	const bool bDesktop = Tools::GameTarget::IsNativeHookImage(Target.Platform, Target.Architecture);
+	const bool bMobile = !Sources.ContentDigest.empty() &&
+	                     Tools::GameTarget::IsMobileTarget(Target.Platform, Target.Architecture) &&
+	                     (Target.Platform != "IOS" || std::string_view(Tools::UnrealHost::Platform) == "Mac");
+	if (bDesktop || bMobile)
 	{
 		const auto Contexts = UBT.HostTarget / "watch.json";
 		const auto Link = UEBuildAdapter::FinalizeUETarget(Contexts, UEInvocation::Receipt(UBT.Project, Target));
@@ -427,7 +438,7 @@ void UEHookBuild::RewriteNativeCompileActions(const fs::path& Actions)
 	Target.Target = ContextDocument::Text(Context, "Name");
 	Target.Platform = ContextDocument::Text(Context, "Platform");
 	Target.Configuration = ContextDocument::Text(Context, "Configuration");
-	Target.Architecture = ContextDocument::Text(Context, "Architecture");
+	Target.Architecture = Tools::GameTarget::Architecture(ContextDocument::Text(Context, "Architecture"));
 	const auto Project = fs::canonical(Path::FileSystemPath(Target.Project));
 	const auto ModTools = Project.parent_path() / "Intermediate/ModTools";
 	const auto Variant = TargetVariant(Target);

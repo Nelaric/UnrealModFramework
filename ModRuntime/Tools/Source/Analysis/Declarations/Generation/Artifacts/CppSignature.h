@@ -38,5 +38,22 @@ public:
 	 * @return Text result for pointer type.
 	 */
 	static std::string PointerType(const APIExport& API);
+	/** @brief Renders a host member address for a bound C++ API.
+	 * @param API Public declaration or one with approved host insertion sites.
+	 * @return Owned expression for a static_cast to PointerType.
+	 * @pre Use a C++ declaration. Reflected Blueprint calls have no address.
+	 */
+	static std::string MemberPointer(const APIExport& API);
+	/** @brief Names the friend in the declaring class's enclosing namespace.
+	 * @param API Private declaration selected by the class marker.
+	 * @return Stable unqualified accessor name shared by all selected overloads
+	 * of this class.
+	 */
+	static std::string AccessorName(const APIExport& API);
+	/** @brief Emits the exact private member address in its host-only friend.
+	 * @param API Private declaration shared by its compatible aliases.
+	 * @return Owned C++ definition preserving cv and noexcept qualifiers.
+	 */
+	static std::string AccessorMethod(const APIExport& API);
 };
 } // namespace Mod::HeaderTool

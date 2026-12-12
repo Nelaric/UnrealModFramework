@@ -17,7 +17,7 @@ public static class NativeBuildMetadata
 {
 	internal sealed record Target(string name, string platform, string configuration, string architecture);
 
-	/// <summary>Publishes the verified linked host for the prepared desktop target.</summary>
+	/// <summary>Publishes the verified host images on the machine performing the native link.</summary>
 	/// <param name="request">Path to the UBT finalization request containing the target and receipt.</param>
 	/// <param name="logger">Receives verification diagnostics and timing.</param>
 	/// <remarks>Runs when the target variant has a prepared watch context and UBT owns finalization.</remarks>
@@ -30,13 +30,23 @@ public static class NativeBuildMetadata
 			return;
 		}
 		Target target = context.RootElement.GetProperty("target").Deserialize<Target>()!;
-		if (
-			target.platform is not ("Win64" or "Linux" or "LinuxArm64" or "Mac")
-			|| target.architecture is not ("x64" or "arm64")
-		)
+		string architecture = UBTPreparation.ArchitectureName(target.architecture);
+		bool supported = target.platform switch
 		{
-			return;
+			"Win64" or "Linux" => architecture == "x64",
+			"Mac" => architecture is "arm64" or "x64",
+			"Android" => architecture == "arm64",
+			"IOS" => architecture == "arm64" && OperatingSystem.IsMacOS(),
+			_ => false,
+		};
+		if (supported)
+		{
+			FinalizeVariant(context.RootElement, project, target with { architecture = architecture }, logger);
 		}
+	}
+
+	private static void FinalizeVariant(JsonElement context, string project, Target target, ILogger logger)
+	{
 		string root = Path.GetDirectoryName(project)!;
 		string watch = Path.Combine(
 			root,
@@ -52,7 +62,7 @@ public static class NativeBuildMetadata
 		);
 		if (File.Exists(watch))
 		{
-			string receipt = context.RootElement.GetProperty("receipt").GetString()!;
+			string receipt = context.GetProperty("receipt").GetString()!;
 			string tool = NativeCompileActions.FindTool(root);
 			MHTProcess.Run(
 				logger,
@@ -75,6 +85,7 @@ public static class NativeBuildMetadata
 		string project = context.RootElement.GetProperty("project").GetString()!;
 		string engine = context.RootElement.GetProperty("engine").GetString()!;
 		Target target = context.RootElement.GetProperty("target").Deserialize<Target>()!;
+		target = target with { architecture = UBTPreparation.ArchitectureName(target.architecture) };
 		return Prepare(project, engine, target, logger, stock: false);
 	}
 
@@ -155,14 +166,28 @@ public static class NativeBuildMetadata
 			);
 			fields["editor"] = editor;
 			fields["types"] = types;
-			if (Process("reuse").GetProperty("ready").GetBoolean())
+			bool separateTarget = target != editor;
+			var products = new EditorBuildProducts(project, editor);
+			products.Recover();
+			JsonElement reuse = Process("reuse");
+			if (reuse.GetProperty("ready").GetBoolean())
 			{
 				return false;
 			}
 
 			// INVARIANT: Record the producer identity before extracting. The
 			// import compares that identity to the completed metadata bundle.
-			NativeBuildAnalysis.BuildMetadataEditor(project, editorName, logger, stock);
+			bool reuseEditor = reuse.TryGetProperty("verifiedEditor", out JsonElement evidence);
+			using var protection = separateTarget && !reuseEditor ? products.Preserve() : null;
+			if (reuseEditor)
+			{
+				fields["verifiedEditor"] = evidence.GetString()!;
+				logger.LogInformation("ModRuntime: exporting metadata with the verified {Editor} build.", editorName);
+			}
+			else
+			{
+				NativeBuildAnalysis.BuildMetadataEditor(project, editorName, target.platform, logger, stock);
+			}
 			fields["before"] = Process("capture");
 			ExportEditorMetadata(project, engine, editor.platform, snapshot.FullName, logger);
 			Process("import");

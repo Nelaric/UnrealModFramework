@@ -115,7 +115,7 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 		return;
 	}
 	const auto File = fs::canonical(Snapshot);
-	const auto Document = Json::parse(TextFile::ReadTextFile(File));
+	auto Document = Json::parse(TextFile::ReadTextFile(File));
 	if (!Document.is_object() || Document.value("format", "") != "UMF.BlueprintExports" ||
 	    !Document.contains("schemaVersion") || !Document.at("schemaVersion").is_number_integer() ||
 	    Document.at("schemaVersion") != 0 || !Document.at("types").is_array() || !Document.at("inputs").is_array())
@@ -123,6 +123,14 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 		throw std::runtime_error("Expected a UMF.BlueprintExports v0 snapshot.");
 	}
 	Model.Dependencies.insert(File);
+	if (auto SnapshotContent = Document.find("hostContentContract"); SnapshotContent != Document.end())
+	{
+		if (!SnapshotContent->is_object())
+		{
+			throw std::runtime_error("Expected an object for the host content snapshot.");
+		}
+		Model.HostContentContract = std::move(*SnapshotContent);
+	}
 	for (const auto& Input : Document.at("inputs"))
 	{
 		Model.Dependencies.insert(fs::canonical(Path::PathFromUtf8(Input.get<std::string>())));

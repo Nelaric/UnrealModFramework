@@ -1,9 +1,10 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveWriter.cpp
- * @brief Streams UMFMOD v6 payloads and publishes their trailing index and
- * fixed header.
+ * @brief Publishes portable archives from the DevelopmentEditor SDK.
  */
 #include "ModArchiveWriter.h"
+#include "ModPortableContent.h"
+#include "ModPackageFormat.h"
 
 #include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
@@ -13,32 +14,21 @@
 #include "Serialization/Archive.h"
 #include "Serialization/JsonSerializer.h"
 
+THIRD_PARTY_INCLUDES_START
+// OpenSSL forward-declares UI, a namespace in UE's ObjectMacros.h.
+#pragma push_macro("UI")
+#undef UI
+#define UI UMFOpenSSLUI
+#include <openssl/sha.h>
+#pragma pop_macro("UI")
+THIRD_PARTY_INCLUDES_END
+
 namespace Mod::Editor
 {
 namespace
 {
-constexpr int64 HeaderSize = 64;
-constexpr int64 MaxPackageSize = 64ll * 1024 * 1024 * 1024;
-constexpr int64 MaxIndexSize = 64ll * 1024 * 1024;
-constexpr int64 MaxManifestSize = 1024 * 1024;
-constexpr int64 MaxNativeSize = 64ll * 1024 * 1024;
-constexpr int32 MaxFiles = 65536;
+using namespace Mod::PackageWire;
 constexpr int64 ChunkSize = 1024 * 1024;
-
-#define MOD_SUFFIX_Pe TEXT(".dll")
-#define MOD_SUFFIX_Elf TEXT(".so")
-#define MOD_SUFFIX_MachO TEXT(".dylib")
-#define MOD_TARGET(Platform, Arch, Cook, Format) {TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), MOD_SUFFIX_##Format},
-constexpr FModCookTarget Targets[] = {
-#include "ModPackageTargets.inl"
-#define MOD_CONTENT_TARGET(Platform, Arch, Cook) {TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), nullptr},
-#include "ModContentTargets.inl"
-#undef MOD_CONTENT_TARGET
-};
-#undef MOD_TARGET
-#undef MOD_SUFFIX_MachO
-#undef MOD_SUFFIX_Elf
-#undef MOD_SUFFIX_Pe
 
 bool Fail(FString& OutError, const FString& Message)
 {
@@ -46,17 +36,27 @@ bool Fail(FString& OutError, const FString& Message)
 	return false;
 }
 
+FString DigestText(const FTCHARToUTF8& Bytes)
+{
+	return ModContent::Digest(MakeArrayView(reinterpret_cast<const uint8*>(Bytes.Get()), Bytes.Length()));
+}
+
 void WriteBytes(FArchive& Archive, const FTCHARToUTF8& Bytes)
 {
 	Archive.Serialize(const_cast<ANSICHAR*>(Bytes.Get()), Bytes.Length());
 }
 
-bool TransferFile(const FString& Filename, int64 Size, FArchive& Destination)
+FString HashSourceFile(const FString& Filename, int64 Size)
 {
 	TUniquePtr<FArchive> Input(IFileManager::Get().CreateFileReader(*Filename));
-	if (!Input || Input->TotalSize() != Size)
+	if (!Input || Size < 0 || Size > MaxArchiveSize || Input->TotalSize() != Size)
 	{
-		return false;
+		return {};
+	}
+	SHA256_CTX Context;
+	if (SHA256_Init(&Context) != 1)
+	{
+		return {};
 	}
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(static_cast<int32>(FMath::Min(Size, ChunkSize)));
@@ -64,56 +64,75 @@ bool TransferFile(const FString& Filename, int64 Size, FArchive& Destination)
 	{
 		const int64 Count = FMath::Min(Remaining, ChunkSize);
 		Input->Serialize(Buffer.GetData(), Count);
-		if (Input->IsError())
+		if (Input->IsError() || SHA256_Update(&Context, Buffer.GetData(), static_cast<SIZE_T>(Count)) != 1)
 		{
-			return false;
-		}
-		Destination.Serialize(Buffer.GetData(), Count);
-		if (Destination.IsError())
-		{
-			return false;
+			return {};
 		}
 		Remaining -= Count;
 	}
-	return true;
+	uint8 Digest[SHA256_DIGEST_LENGTH];
+	return SHA256_Final(Digest, &Context) == 1 ? BytesToHex(Digest, sizeof(Digest)).ToLower() : FString();
 }
 
-bool ToEntryPath(const FString& Stage, const FString& File, const FString& Prefix, FString& OutPath)
+TSharedRef<FJsonObject> MakePayloadDescriptor(const FString& Path, int64 Size, const FString& Digest)
 {
-	OutPath = File;
-	FPaths::NormalizeFilename(OutPath);
-	if (!FPaths::MakePathRelativeTo(OutPath, *(Stage + TEXT("/"))) ||
-	    !OutPath.StartsWith(Prefix, ESearchCase::CaseSensitive) || OutPath.Contains(TEXT("..")) ||
-	    OutPath.Contains(TEXT(":")) || FTCHARToUTF8(*OutPath).Length() > 512)
+	const auto Record = MakeShared<FJsonObject>();
+	Record->SetStringField(TEXT("path"), Path);
+	Record->SetNumberField(TEXT("size"), Size);
+	Record->SetStringField(TEXT("sha256"), Digest);
+	return Record;
+}
+
+bool AppendSourceRecord(const FString& Path, int64 Size, const FString& Digest, TArray<TSharedPtr<FJsonValue>>& Records)
+{
+	if (Digest.IsEmpty() || Records.Num() >= MaxEntries)
 	{
 		return false;
 	}
-	FString App, Contents;
-	if (OutPath.Split(TEXT(".app/Contents/UE/"), &App, &Contents))
-	{
-		OutPath = Prefix + Contents;
-	}
-	OutPath = TEXT("Content/") + OutPath;
+	Records.Add(MakeShared<FJsonValueObject>(MakePayloadDescriptor(Path, Size, Digest)));
 	return true;
 }
 } // namespace
 
-TConstArrayView<FModCookTarget> GetModCookTargets()
-{
-	return MakeArrayView(Targets);
-}
-
 FString PackageJson(const TSharedRef<FJsonObject>& Object)
 {
 	FString Text;
-	FJsonSerializer::Serialize(Object, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
+	if (!FJsonSerializer::Serialize(Object, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text)))
+	{
+		return {};
+	}
 	return Text;
 }
 
-FModArchiveWriter::FModArchiveWriter(const FString& OutputFile, const FString& TaskDirectory, int32 TargetCount)
+bool RecordPackageSource(const FString& Filename, const FString& Relative, TArray<TSharedPtr<FJsonValue>>& OutFiles)
+{
+	const int64 Size = IFileManager::Get().FileSize(*Filename);
+	return AppendSourceRecord(Relative, Size, HashSourceFile(Filename, Size), OutFiles);
+}
+
+bool RecordPackageSource(TConstArrayView<uint8> Bytes, const FString& Relative,
+                         TArray<TSharedPtr<FJsonValue>>& OutFiles)
+{
+	return !Bytes.IsEmpty() && Bytes.Num() <= ModContent::MaxSectionSize &&
+	       AppendSourceRecord(Relative, Bytes.Num(), ModContent::Digest(Bytes), OutFiles);
+}
+
+FString PackageSourceDigest(TArray<TSharedPtr<FJsonValue>>& Files)
+{
+	Files.Sort(
+	    [](const TSharedPtr<FJsonValue>& Left, const TSharedPtr<FJsonValue>& Right)
+	    { return Left->AsObject()->GetStringField(TEXT("path")) < Right->AsObject()->GetStringField(TEXT("path")); });
+	FString Text;
+	if (!FJsonSerializer::Serialize(Files, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text)))
+	{
+		return {};
+	}
+	return DigestText(FTCHARToUTF8(*Text));
+}
+
+FModArchiveWriter::FModArchiveWriter(const FString& OutputFile, const FString& TaskDirectory)
     : Destination(OutputFile),
-      Partial(OutputFile + TEXT(".") + FPaths::GetCleanFilename(TaskDirectory) + TEXT(".partial")),
-      ExpectedTargets(TargetCount)
+      Partial(OutputFile + TEXT(".") + FPaths::GetCleanFilename(TaskDirectory) + TEXT(".partial"))
 {
 }
 
@@ -126,8 +145,17 @@ FModArchiveWriter::~FModArchiveWriter()
 	}
 }
 
-bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, FString& OutError)
+bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, const FString& WasmFile, FString& OutError)
 {
+	FArchivePrograms Programs;
+	const uint8 Version = Manifest->HasField(TEXT("portableContent")) ? WireVersion : LegacyWireVersion;
+	const TSharedPtr<FJsonObject>* Game = nullptr;
+	if (Writer || ManifestSize != 0 || !ReadGameIdentity(*Manifest, Game) ||
+	    !ReadPrograms(*Manifest, Version, Programs) || Programs.bCooked || Programs.bWasm != !WasmFile.IsEmpty())
+	{
+		return Fail(OutError, TEXT("Invalid game identity, Mod implementations or payload declarations."));
+	}
+	ContractDigest = MoveTemp(Programs.ContractDigest);
 	const FString Text = PackageJson(Manifest);
 	const FTCHARToUTF8 Bytes(*Text);
 	ManifestSize = Bytes.Length();
@@ -136,157 +164,107 @@ bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, FString& 
 	{
 		return Fail(OutError, TEXT("Invalid Mod manifest size or package output directory."));
 	}
+	ManifestDigest = DigestText(Bytes);
 	Writer.Reset(IFileManager::Get().CreateFileWriter(*Partial, FILEWRITE_NoReplaceExisting));
 	bOwnsPartial = Writer.IsValid();
-	if (!Writer)
+	if (!Writer || ManifestDigest.IsEmpty())
 	{
 		return Fail(OutError, TEXT("Could not open the temporary package."));
 	}
 	uint8 Header[HeaderSize]{};
 	Writer->Serialize(Header, sizeof(Header));
 	WriteBytes(*Writer, Bytes);
-	return !Writer->IsError() || Fail(OutError, TEXT("Could not write the Mod manifest."));
+	if (Programs.bWasm)
+	{
+		// Use one snapshot for both the program descriptor and the serialized bytes.
+		TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*WasmFile));
+		const int64 Size = File ? File->TotalSize() : 0;
+		if (Size < 8 || Size > MaxWasmSize)
+		{
+			return Fail(OutError, TEXT("Missing or oversized compiler output."));
+		}
+		TArray<uint8> Code;
+		Code.SetNumUninitialized(static_cast<int32>(Size));
+		File->Serialize(Code.GetData(), Size);
+		if (File->IsError() || !IsWasm(Code))
+		{
+			return Fail(OutError, TEXT("The compiler output is not a standard WASM module."));
+		}
+		const FString Digest = ModContent::Digest(Code);
+		if (Digest.IsEmpty())
+		{
+			return Fail(OutError, TEXT("Could not hash the compiled WASM module."));
+		}
+		WasmEntry = MakePayloadDescriptor(WasmPath, Size, Digest);
+		Writer->Serialize(Code.GetData(), Size);
+	}
+	return !Writer->IsError() || Fail(OutError, TEXT("Could not write the shared Mod payload."));
 }
 
-bool FModArchiveWriter::AddTarget(const FModCookTarget& Target, const TSharedRef<FJsonObject>& Release,
-                                  const FString& Stage, const FString& PluginName, const FString& NativeLibrary,
-                                  FString& OutError)
+bool FModArchiveWriter::AddPortableContent(const ModContent::FPortablePayload& Payload, FString& OutError)
 {
-	const FString Prefix = FString(Target.CookPlatform) + TEXT("/");
-	const FString Backend = Release->GetStringField(TEXT("backend"));
-	const bool bIoStore = Backend == TEXT("IoStore");
-	const bool bHasContent = !Stage.IsEmpty();
-	const FString ModRoot = TEXT("/Plugins/") + PluginName + TEXT("/Content/");
-	TArray<FString> Files;
-	if (bHasContent)
+	if (!Writer || Writer->IsError() || ContractDigest.IsEmpty() || !ContentEntries.IsEmpty() ||
+	    !ContractDigest.Equals(Payload.ContractDigest, ESearchCase::CaseSensitive))
 	{
-		IFileManager::Get().FindFilesRecursive(Files, *Stage, TEXT("*"), true, false);
+		return Fail(OutError, TEXT("Expected one source and portable pair for the declared Mod content contract."));
 	}
-	Files.Sort([](const FString& Left, const FString& Right)
-	           { return Left.Compare(Right, ESearchCase::CaseSensitive) < 0; });
-	TArray<TSharedPtr<FJsonValue>> Entries;
-	TSet<FString> Paks, Tocs, Data, Signatures, Names;
-	FString ContainerRoot;
-	const auto WriteEntry = [&](const FString& File, const FString& Name)
+	// Record exactly the immutable snapshots supplied by the compiler. No
+	// filesystem walk can substitute a different source or IR after hashing.
+	if (!RecordPackageSource(Payload.Source, SourcePath, ContentEntries) ||
+	    !RecordPackageSource(Payload.Portable, PortablePath, ContentEntries))
 	{
-		const int64 Size = IFileManager::Get().FileSize(*File);
-		const int64 Offset = Writer->Tell();
-		if (Size <= 0 || Offset < 0 || Size > MaxPackageSize - Offset || EntryCount == MaxFiles)
-		{
-			return Fail(OutError, TEXT("A staged payload exceeds the Mod package limits."));
-		}
-		if (!TransferFile(File, Size, *Writer))
-		{
-			return Fail(OutError, TEXT("Could not write the staged payload ") + File);
-		}
-		const auto Entry = MakeShared<FJsonObject>();
-		Entry->SetStringField(TEXT("path"), Name);
-		Entry->SetNumberField(TEXT("size"), Size);
-		Entries.Add(MakeShared<FJsonValueObject>(Entry));
-		++EntryCount;
-		return true;
-	};
-
-	for (const FString& File : Files)
-	{
-		FString Normalized = File;
-		FPaths::NormalizeFilename(Normalized);
-		FPaths::MakePathRelativeTo(Normalized, *(Stage + TEXT("/")));
-		const int32 Marker = Normalized.Find(ModRoot, ESearchCase::IgnoreCase);
-		if (Marker == INDEX_NONE)
-		{
-			continue;
-		}
-		const FString Type = FPaths::GetExtension(Normalized).ToLower();
-		if (Type != TEXT("pak") && Type != TEXT("utoc") && Type != TEXT("ucas") && Type != TEXT("sig"))
-		{
-			continue;
-		}
-		FString Name;
-		const FString Root = Normalized.Left(Marker).ToLower();
-		if (!ToEntryPath(Stage, File, Prefix, Name) || Names.Contains(Name.ToLower()) ||
-		    (!ContainerRoot.IsEmpty() && ContainerRoot != Root))
-		{
-			return Fail(OutError, TEXT("Unexpected staged Mod container ") + File);
-		}
-		Names.Add(Name.ToLower());
-		ContainerRoot = Root;
-		const FString Stem = Name.LeftChop(Type.Len() + 1).ToLower();
-		TSet<FString>& Containers = Type == TEXT("pak")    ? Paks
-		                            : Type == TEXT("utoc") ? Tocs
-		                            : Type == TEXT("ucas") ? Data
-		                                                   : Signatures;
-		Containers.Add(Stem);
-		if (!WriteEntry(File, Name))
-		{
-			return false;
-		}
+		return Fail(OutError, TEXT("Missing, oversized or unreadable Mod content section."));
 	}
-	if (bHasContent && (Paks.IsEmpty() || Paks.Num() > 128 || bIoStore != !Tocs.IsEmpty() || Data.Num() != Tocs.Num() ||
-	                    !Paks.Includes(Tocs) || !Paks.Includes(Signatures) || !Tocs.Includes(Data)))
-	{
-		return Fail(OutError, TEXT("Cook did not stage a complete set of containers for the Mod."));
-	}
-	if (!NativeLibrary.IsEmpty() &&
-	    (!Target.NativeSuffix || IFileManager::Get().FileSize(*NativeLibrary) > MaxNativeSize ||
-	     !WriteEntry(NativeLibrary, FString(TEXT("Native/Extension")) + Target.NativeSuffix)))
-	{
-		return Fail(OutError, TEXT("Could not include the target's native library."));
-	}
-	if (Entries.IsEmpty())
-	{
-		return Fail(OutError, TEXT("The target has no Mod payload."));
-	}
-
-	const auto Profile = MakeShared<FJsonObject>();
-	Profile->SetObjectField(TEXT("release"), Release);
-	const auto Group = MakeShared<FJsonObject>();
-	Group->SetStringField(TEXT("profile"), PackageJson(Profile));
-	Group->SetArrayField(TEXT("entries"), MoveTemp(Entries));
-	Groups.Add(MakeShared<FJsonValueObject>(Group));
-	return true;
+	Writer->Serialize(const_cast<uint8*>(Payload.Source.GetData()), Payload.Source.Num());
+	Writer->Serialize(const_cast<uint8*>(Payload.Portable.GetData()), Payload.Portable.Num());
+	return !Writer->IsError() || Fail(OutError, TEXT("Could not write both Mod content sections."));
 }
 
 bool FModArchiveWriter::Commit(TSharedRef<FJsonObject> Result, FString& OutError)
 {
+	if (!Writer || Writer->IsError() || (ContractDigest.IsEmpty() ? !WasmEntry : ContentEntries.Num() != 2))
+	{
+		return Fail(OutError, TEXT("Missing declared Mod payloads or incomplete output."));
+	}
 	const auto Index = MakeShared<FJsonObject>();
-	Index->SetArrayField(TEXT("targets"), Groups);
+	Index->SetStringField(TEXT("manifestSha256"), ManifestDigest);
+	if (WasmEntry)
+	{
+		Index->SetObjectField(TEXT("wasm"), WasmEntry);
+	}
+	if (!ContentEntries.IsEmpty())
+	{
+		Index->SetArrayField(TEXT("entries"), ContentEntries);
+	}
 	const FString IndexText = PackageJson(Index);
 	const FTCHARToUTF8 Bytes(*IndexText);
 	const int64 IndexOffset = Writer->Tell();
 	const int64 Size = IndexOffset + Bytes.Length();
-	if (Groups.IsEmpty() || Groups.Num() != ExpectedTargets || IndexOffset < 0 || Bytes.Length() > MaxIndexSize ||
-	    Size > MaxPackageSize)
+	const int32 IndexLimit = ContractDigest.IsEmpty() ? MaxIndexSize : MaxPortableIndexSize;
+	if (Bytes.Length() <= 0 || Bytes.Length() > IndexLimit || IndexOffset < HeaderSize + ManifestSize ||
+	    Size > MaxArchiveSize)
 	{
 		return Fail(OutError, TEXT("The Mod archive is incomplete or exceeds the package limits."));
 	}
 	WriteBytes(*Writer, Bytes);
 	Writer->Seek(0);
-	uint8 Magic[8] = {'U', 'M', 'F', 'M', 'O', 'D', 0, 0};
-	uint16 Version = WireVersion;
-	uint16 Flags = 0;
-	uint32 HeaderBytes = HeaderSize;
-	uint64 ManifestOffset = HeaderSize;
-	uint64 ManifestBytes = ManifestSize;
-	uint64 IndexPosition = IndexOffset;
-	uint64 IndexBytes = Bytes.Length();
-	uint64 ArchiveBytes = Size;
-	uint64 Kind = 0;
-	Writer->Serialize(Magic, sizeof(Magic));
-	*Writer << Version << Flags << HeaderBytes << ManifestOffset << ManifestBytes << IndexPosition << IndexBytes
-	        << ArchiveBytes << Kind;
+	uint8 Header[HeaderSize];
+	const uint8 Version = ContractDigest.IsEmpty() ? LegacyWireVersion : WireVersion;
+	EncodeHeader({uint64(ManifestSize), uint64(IndexOffset), uint64(Bytes.Length()), Version}, Header);
+	Writer->Serialize(Header, sizeof(Header));
 	if (Writer->IsError() || !Writer->Close())
 	{
 		return Fail(OutError, TEXT("Could not finish writing the package index."));
 	}
 	Writer.Reset();
-	if (IFileManager::Get().FileSize(*Partial) != Size ||
-	    !IFileManager::Get().Move(*Destination, *Partial, false, false, false, true))
+	const FString Digest = HashSourceFile(Partial, Size);
+	if (Digest.IsEmpty() || !IFileManager::Get().Move(*Destination, *Partial, false, false, false, true))
 	{
 		return Fail(OutError, TEXT("Could not publish the completed Mod archive to ") + Destination);
 	}
 	bOwnsPartial = false;
 	Result->SetStringField(TEXT("artifact"), Destination);
+	Result->SetStringField(TEXT("sha256"), Digest);
 	Result->SetNumberField(TEXT("size"), Size);
 	return true;
 }

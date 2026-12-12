@@ -20,6 +20,12 @@ using Json = nlohmann::json;
 class SDKPlan
 {
 public:
+	/** @brief Describes the single SDK program shared by all UE targets.
+	 * @param Request Validated producer contract, borrowed for this call.
+	 * @return Owned relocatable metadata, or null for a Blueprint-only SDK.
+	 */
+	static Json WasmProgram(const SDKRequest& Request);
+
 	/** @brief Hashes settings, contract, inputs and target identities into one
 	 * key.
 	 * @param Request Inputs already selected for this operation.

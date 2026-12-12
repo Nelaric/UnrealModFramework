@@ -13,6 +13,7 @@
 #include "Host/Process/ProcessEnvironment.h"
 #include "Host/Process/ProcessOutput.h"
 #include "Host/ProcessRunner.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/Unreal/EditorBuildState.h"
@@ -313,6 +314,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	Build.CheckCancelled();
 
 	auto Game = Build.Target;
+	Game.Architecture = Tools::GameTarget::DesktopArchitecture(Game.Platform);
 	const auto Defaults = MetadataBundle::QueryTargets(Build.Target, Build.Directory / "DefaultTargets.json", false);
 	Game.Target = UEProjectBuild::ChooseTarget(Defaults, "Game", Path::PathToUtf8(Game.Project.stem()));
 	Game.Configuration = "Development";
@@ -359,6 +361,7 @@ Json EditorSDKTask::PrepareAuthorContracts(const fs::path& Project, const fs::pa
 	const auto ProjectName = Path::PathToUtf8(HostProject.stem());
 	Editor.Target = UEProjectBuild::ChooseTarget(Types, "Editor", ProjectName + "Editor");
 	auto Game = Editor;
+	Game.Architecture = Tools::GameTarget::DesktopArchitecture(Game.Platform);
 	Game.Target = UEProjectBuild::ChooseTarget(Types, "Game", ProjectName);
 	MetadataBundle::Prepare(Editor, MetadataBundle::EPhase::ExistingEditor);
 	const auto Root = ModTools / "SDKContracts";
@@ -461,6 +464,7 @@ void EditorSDKTask::ValidatePublishInputs(const fs::path& File)
 	(void)EditorBuildState::Validate(Build.Target);
 	MetadataBundle::Validate(Build.Target);
 	auto Game = Build.Target;
+	Game.Architecture = Tools::GameTarget::DesktopArchitecture(Game.Platform);
 	const auto& Profile = Build.State.at("sdkProfile");
 	Game.Target = ContextDocument::Text(Profile, "game");
 	Game.Configuration = ContextDocument::Text(Profile, "configuration");

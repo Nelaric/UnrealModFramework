@@ -28,6 +28,7 @@ Parser::Parser(const ExportMacro& InMacro, const std::string& InSource)
 std::vector<MetadataField> Parser::Parse()
 {
 	std::vector<MetadataField> Result;
+	const bool bAcceptsFlags = Macro.Name == "MOD_EXPORT_HOOK" || Macro.Name == "MOD_EXPORT_CLASS";
 	while (!IsPunctuation(Lexer.Peek(), ')'))
 	{
 		const Token Name = Lexer.Read();
@@ -38,7 +39,7 @@ std::vector<MetadataField> Parser::Parse()
 		MetadataField Field;
 		Field.Name = Name.Text;
 		Field.Offset = Name.Begin;
-		if (Macro.Name == "MOD_EXPORT_HOOK" && !IsPunctuation(Lexer.Peek(), '='))
+		if (bAcceptsFlags && !IsPunctuation(Lexer.Peek(), '='))
 		{
 			Field.Value = {MetadataValue::EKind::Flag, {}, {}, Name.Begin};
 		}
@@ -53,7 +54,7 @@ std::vector<MetadataField> Parser::Parse()
 			break;
 		}
 		Expect(',');
-		if (Macro.Name == "MOD_EXPORT_HOOK" && IsPunctuation(Lexer.Peek(), ')'))
+		if (bAcceptsFlags && IsPunctuation(Lexer.Peek(), ')'))
 		{
 			Fail(Lexer.Peek().Begin, "expected a field name after ','.");
 		}

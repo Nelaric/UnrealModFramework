@@ -1,18 +1,19 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file AuthorToolchains.cpp
+ * @brief Resolves a host-runnable WASI SDK independently of Unreal's Cook targets.
+ */
 #include "AuthorToolchains.h"
 
+#include "Common/Hash/Hash.h"
 #include "Host/Files/BuildLock.h"
-#include "Host/Files/File.h"
+#include "Host/Files/Executable.h"
 #include "Host/Files/Path.h"
 #include "Host/Files/TemporaryName.h"
 #include "Host/ProcessRunner.h"
-#include "Common/Hash/Hash.h"
 
 #include <chrono>
 #include <cstdlib>
-#include <nlohmann/json.hpp>
 #include <stdexcept>
-#include <string_view>
 #include <utility>
 
 #ifdef _WIN32
@@ -22,77 +23,54 @@
 namespace Mod::Platform
 {
 namespace fs = std::filesystem;
-#if defined(_WIN32) || defined(__APPLE__)
-namespace
-{
-int RunTool(const fs::path& Program, std::vector<std::string> Arguments, const fs::path& Directory, unsigned Seconds)
-{
-	ProcessRequest Request;
-	Request.Executable = Program;
-	Request.Arguments = std::move(Arguments);
-	Request.WorkingDirectory = Directory;
-	Request.Timeout = std::chrono::seconds(Seconds);
-	Request.bHideWindow = true;
-	const auto Result = NativeProcessRunner().Run(Request);
-	if (Result.Reason == ProcessExit::Cancelled)
-	{
-		throw std::runtime_error("Toolchain preparation was cancelled.");
-	}
-	if (Result.Reason == ProcessExit::TimedOut)
-	{
-		throw std::runtime_error("A toolchain command timed out: " + BuildTool::Path::PathToUtf8(Program));
-	}
-	return Result.ExitCode;
-}
-} // namespace
-#endif
-
-#ifdef _WIN32
 namespace
 {
 using namespace Mod::BuildTool;
 
-class DownloadWorkspace
+// WASI SDK 33 ships matched libc++, libc++abi and compiler-rt archives.
+// The archive is selected for the machine running the author Editor, never the cooked game.
+struct CompilerArchive
 {
-public:
-	explicit DownloadWorkspace(const fs::path& Cache) : Root(Cache / ("umf-toolchain-" + TemporaryName::UniqueSuffix()))
-	{
-		if (!fs::create_directory(Root))
-		{
-			throw std::runtime_error("Cannot create a toolchain download directory.");
-		}
-	}
-	~DownloadWorkspace()
-	{
-		std::error_code Error;
-		fs::remove_all(Root, Error);
-	}
-	DownloadWorkspace(const DownloadWorkspace&) = delete;
-	DownloadWorkspace& operator=(const DownloadWorkspace&) = delete;
+	const char* Host;
+	const char* Sha256;
 
-	const fs::path Root;
+	std::string FileName() const
+	{
+		return std::string("wasi-sdk-33.0-") + Host + ".tar.gz";
+	}
 };
 
+CompilerArchive SelectArchive()
+{
+#if defined(_M_ARM64) || defined(__aarch64__) || defined(__arm64__)
+#if defined(_WIN32)
+	return {"arm64-windows", "2f457a62da1ce1a55e2ba77c450401b3551f27f04f0a87112b74c5aa8dd9504f"};
+#elif defined(__APPLE__)
+	return {"arm64-macos", "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78"};
+#elif defined(__linux__)
+	return {"arm64-linux", "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844"};
+#endif
+#elif defined(_M_X64) || defined(__x86_64__)
+#if defined(_WIN32)
+	return {"x86_64-windows", "df14ca2a2127c2d6b6be07e6f5549b3af9c1b3c0112430c200a4749970c59f06"};
+#elif defined(__APPLE__)
+	return {"x86_64-macos", "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3"};
+#elif defined(__linux__)
+	return {"x86_64-linux", "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce"};
+#endif
+#endif
+	throw std::runtime_error("No pinned WASI SDK archive is available for this author host.");
+}
+
+#ifdef _WIN32
 fs::path EnvironmentPath(const wchar_t* Name)
 {
 	wchar_t* Value = nullptr;
 	size_t Length = 0;
 	_wdupenv_s(&Value, &Length, Name);
-	const fs::path Path = Value ? Value : L"";
+	const fs::path Result = Value ? Value : L"";
 	std::free(Value);
-	return Path;
-}
-
-fs::path ToolchainCache()
-{
-	auto Cache = EnvironmentPath(L"LOCALAPPDATA");
-	if (Cache.empty())
-	{
-		Cache = fs::temp_directory_path();
-	}
-	Cache /= "UnrealModFramework/Toolchains";
-	fs::create_directories(Cache);
-	return Cache;
+	return Result;
 }
 
 fs::path SystemDirectory()
@@ -105,242 +83,200 @@ fs::path SystemDirectory()
 	}
 	return fs::path(Buffer);
 }
-
-void DownloadVerified(const std::string& Url, const fs::path& Output, std::string_view Digest)
-{
-	const auto Curl = SystemDirectory() / "curl.exe";
-	std::uintmax_t PreviousSize = 0;
-	for (int Attempt = 0; Attempt < 4; ++Attempt)
-	{
-		const int Code =
-		    RunTool(Curl,
-		            {"--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
-		             "--silent", "--show-error", "--continue-at", "-", "--output", Path::PathToUtf8(Output), Url},
-		            Output.parent_path(), 1800);
-		if (!fs::is_regular_file(Output))
-		{
-			break;
-		}
-		if (Hash::HashFile(Output) == Digest)
-		{
-			return;
-		}
-		const auto Size = fs::file_size(Output);
-		if (Code == 0 || Size <= PreviousSize)
-		{
-			break;
-		}
-		PreviousSize = Size;
-	}
-	throw std::runtime_error("Could not download a verified toolchain archive: " + Url);
-}
-
-bool HasWindowsCompilers(const fs::path& Root)
-{
-	return fs::is_regular_file(Root / "bin/x86_64-w64-mingw32-clang++.exe") &&
-	       fs::is_regular_file(Root / "bin/aarch64-w64-mingw32-clang++.exe");
-}
-
-fs::path GetWindowsToolchain(const AuthorToolchainProgress& Report)
-{
-	constexpr auto Release = "20260616";
-#if defined(_M_ARM64) || defined(__aarch64__)
-	constexpr auto HostArch = "aarch64";
-	constexpr auto Expected = "312593669435bd0bfc1a43ac3fba23c8b27e0610bade88b2738e5a01702a99ba";
 #else
-	constexpr auto HostArch = "x86_64";
-	constexpr auto Expected = "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35";
+fs::path EnvironmentPath(const char* Name)
+{
+	const auto* Value = std::getenv(Name);
+	return Value ? fs::path(Value) : fs::path();
+}
 #endif
-	const std::string Name = std::string("llvm-mingw-") + Release + "-ucrt-" + HostArch;
-	const auto Cache = ToolchainCache();
-	const auto Destination = Cache / Name;
-	const BuildLock Lock(Cache / (Name + ".lock"));
-	if (HasWindowsCompilers(Destination) && fs::is_regular_file(Destination / ".archive-sha256") &&
-	    File::ReadFile(Destination / ".archive-sha256") == Expected)
+
+fs::path ToolchainCache()
+{
+#ifdef _WIN32
+	auto Cache = EnvironmentPath(L"LOCALAPPDATA");
+#else
+	auto Cache = EnvironmentPath("XDG_CACHE_HOME");
+	if (Cache.empty())
 	{
-		return Destination;
+		const auto Home = EnvironmentPath("HOME");
+		if (!Home.empty())
+		{
+			Cache = Home / ".cache";
+		}
 	}
-	Report("Downloading the Windows native Mod compiler.");
-	const DownloadWorkspace Work(Cache);
-	const auto Archive = Work.Root / (Name + ".zip");
-	const auto Url =
-	    std::string("https://github.com/mstorsjo/llvm-mingw/releases/download/") + Release + "/" + Name + ".zip";
-	DownloadVerified(Url, Archive, Expected);
-	if (RunTool(SystemDirectory() / "tar.exe", {"-xf", Path::PathToUtf8(Archive)}, Work.Root, 600) != 0 ||
-	    !HasWindowsCompilers(Work.Root / Name))
+#endif
+	if (!Cache.is_absolute())
 	{
-		throw std::runtime_error("The LLVM-MinGW archive does not contain both Windows target compilers.");
+		Cache = fs::temp_directory_path();
 	}
-	if (fs::exists(Destination))
-	{
-		throw std::runtime_error("The SDK compiler cache is invalid: " + Path::PathToUtf8(Destination));
-	}
-	File::WriteFileAtomically(Work.Root / Name / ".archive-sha256", Expected);
-	fs::rename(Work.Root / Name, Destination);
-	return Destination;
+	Cache /= "UnrealModFramework/Toolchains";
+	fs::create_directories(Cache);
+	return Cache;
 }
 
-bool HasLinuxCompilers(const fs::path& Candidate, std::string_view Version)
+// A temporary sibling keeps cache publication atomic across volumes.
+class ArchivePublication
 {
-	if (Candidate.empty() || !fs::is_regular_file(Candidate / "ToolchainVersion.txt"))
+public:
+	explicit ArchivePublication(const fs::path& Cache)
+	    : Root(Cache / ("umf-toolchain-" + TemporaryName::UniqueSuffix()))
+	{
+		if (!fs::create_directory(Root))
+		{
+			throw std::runtime_error("Cannot create the WASI SDK archive publication directory.");
+		}
+	}
+	~ArchivePublication()
+	{
+		std::error_code Error;
+		fs::remove_all(Root, Error);
+	}
+	ArchivePublication(const ArchivePublication&) = delete;
+	ArchivePublication& operator=(const ArchivePublication&) = delete;
+
+	const fs::path Root;
+};
+
+void RunTool(const fs::path& Program, std::vector<std::string> Arguments, const fs::path& Directory, unsigned Seconds)
+{
+	ProcessRequest Request;
+	Request.Executable = Program;
+	Request.Arguments = std::move(Arguments);
+	Request.WorkingDirectory = Directory;
+	Request.Timeout = std::chrono::seconds(Seconds);
+	Request.bHideWindow = true;
+	const auto Result = NativeProcessRunner().Run(Request);
+	if (Result.Reason == ProcessExit::Cancelled)
+	{
+		throw std::runtime_error("WASI SDK preparation was cancelled.");
+	}
+	if (Result.Reason == ProcessExit::TimedOut)
+	{
+		throw std::runtime_error("WASI SDK preparation timed out running " + Path::PathToUtf8(Program));
+	}
+	if (Result.ExitCode != 0)
+	{
+		throw std::runtime_error("WASI SDK preparation failed running " + Path::PathToUtf8(Program) + " (exit " +
+		                         std::to_string(Result.ExitCode) + ").");
+	}
+}
+
+// Hash the private copy that tar will read. An extracted directory and
+// its digest marker alone cannot authenticate tools, headers or libraries.
+bool UseArchive(const fs::path& Candidate, const fs::path& PrivateCopy, const CompilerArchive& Archive,
+                const AuthorToolchainProgress& Report)
+{
+	std::error_code Error;
+	const auto File = Path::FileSystemPath(Candidate);
+	if (!fs::is_regular_file(fs::symlink_status(File, Error)))
 	{
 		return false;
 	}
-	const auto Text = File::ReadFile(Candidate / "ToolchainVersion.txt");
-	const auto Start = Text.starts_with("\xef\xbb\xbf") ? 3 : 0;
-	return Text.substr(Start, Text.find_first_of("\r\n", Start) - Start) == Version &&
-	       fs::is_regular_file(Candidate / "x86_64-unknown-linux-gnu/bin/clang++.exe") &&
-	       fs::is_regular_file(Candidate / "aarch64-unknown-linux-gnueabi/bin/clang++.exe");
+	const auto Copy = Path::FileSystemPath(PrivateCopy);
+	if (fs::copy_file(File, Copy, fs::copy_options::none, Error) && Hash::HashFile(Copy) == Archive.Sha256)
+	{
+		Report("Using verified WASI SDK archive " + Path::PathToUtf8(Candidate));
+		return true;
+	}
+	fs::remove(Copy);
+	Report("Ignoring unreadable or damaged WASI SDK archive " + Path::PathToUtf8(Candidate));
+	return false;
 }
 
-fs::path FindLinuxToolchain(const fs::path& Engine, const std::string& Version)
+void PrepareArchive(const AuthorToolchainRequest& Request, const CompilerArchive& Archive,
+                    const AuthorToolchainProgress& Report)
 {
-	std::vector<fs::path> Candidates{EnvironmentPath(L"LINUX_MULTIARCH_ROOT"),
-	                                 Engine / "Extras/ThirdPartyNotUE/SDKs/HostWin64/Linux_x64" / Version};
-	const auto AutoSDK = EnvironmentPath(L"UE_SDKS_ROOT");
-	if (!AutoSDK.empty())
-	{
-		Candidates.push_back(AutoSDK / "HostWin64/Linux_x64" / Version);
-	}
-	auto Drive = EnvironmentPath(L"SystemDrive");
-	if (!Drive.empty())
-	{
-		Drive += L"\\";
-		Candidates.push_back(Drive / "UnrealToolchains" / Version);
-	}
-	for (const auto& Candidate : Candidates)
-	{
-		if (HasLinuxCompilers(Candidate, Version))
-		{
-			return Candidate;
-		}
-	}
-	return {};
-}
+	const auto FileName = Archive.FileName();
+	const auto Local = Request.Workspace / FileName;
+	const auto Cache = ToolchainCache();
+	const BuildLock Lock(Cache / (std::string("wasi-sdk-33.0-") + Archive.Host + ".lock"));
 
-fs::path GetArchiveReader(const fs::path& Work)
-{
-	const auto Installed = EnvironmentPath(L"ProgramFiles") / "7-Zip/7z.exe";
-	if (Installed.is_absolute() && fs::is_regular_file(Installed))
+	// Keep a valid download usable offline. A failed checksum leaves the
+	// original entry untouched, including old unpacked installations.
+	const auto Shared = Cache / FileName;
+	if (UseArchive(Shared, Local, Archive, Report))
 	{
-		return Installed;
+		return;
 	}
-	const auto Installer = Work / "7z2606-x64.msi";
-	DownloadVerified("https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.msi", Installer,
-	                 "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f");
-	const auto Destination = Work / "ArchiveReader";
-	if (RunTool(SystemDirectory() / "msiexec.exe",
-	            {"/a", Path::PathToUtf8(Installer), "/qn", "TARGETDIR=" + Path::PathToUtf8(Destination)}, Work,
-	            300) == 0)
+	const auto Repairs = Cache / Archive.Sha256;
+	if (fs::is_directory(Repairs) && !Path::IsDirectoryLink(Repairs))
 	{
-		for (const auto& File : fs::recursive_directory_iterator(Destination))
+		for (const auto& Entry : fs::directory_iterator(Repairs))
 		{
-			if (File.path().filename() == "7z.exe" && File.is_regular_file() &&
-			    fs::is_regular_file(File.path().parent_path() / "7z.dll"))
+			if (Entry.path().extension() == ".gz" && UseArchive(Entry.path(), Local, Archive, Report))
 			{
-				return File.path();
+				return;
 			}
 		}
 	}
-	throw std::runtime_error("Cannot extract the toolchain archive reader into the SDK workspace.");
-}
-
-fs::path DownloadLinuxToolchain(const std::string& Version, const AuthorToolchainProgress& Report)
-{
-	std::string_view Digest;
-	if (Version == "v25_clang-18.1.0-rockylinux8")
+	for (const auto& Directory : {Executable::ExecutablePath().parent_path() / "Toolchains",
+	                              Request.WorkingDirectory / "Plugins/ModRuntime/Tools/Toolchains"})
 	{
-		Digest = "c1c7798900b434502091629ada194ac38ccf8b13a94e0d81f8c464e0c87d03f7";
-	}
-	else if (Version == "v26_clang-20.1.8-rockylinux8")
-	{
-		Digest = "02dee9f48cc65c5abbc9cc429271115f1cce68ebcef632db42ba4b5c9dbe2088";
-	}
-	else
-	{
-		return {};
-	}
-	const auto Cache = ToolchainCache();
-	const auto Destination = Cache / Version;
-	const BuildLock Lock(Cache / (Version + ".lock"));
-	if (HasLinuxCompilers(Destination, Version))
-	{
-		return Destination;
-	}
-	Report("Downloading Unreal's Linux toolchain into the SDK cache.");
-	const DownloadWorkspace Work(Cache);
-	const auto Archive = Work.Root / (Version + ".exe");
-	const auto Extracted = Work.Root / "Linux";
-	DownloadVerified("https://cdn.unrealengine.com/CrossToolchain_Linux/" + Version + ".exe", Archive, Digest);
-	const auto Reader = GetArchiveReader(Work.Root);
-	if (RunTool(Reader, {"x", "-y", "-o" + Path::PathToUtf8(Extracted), Path::PathToUtf8(Archive)}, Work.Root, 1800) !=
-	    0)
-	{
-		throw std::runtime_error("Cannot extract the verified Unreal Linux toolchain.");
-	}
-	fs::path Root;
-	for (const auto& File : fs::recursive_directory_iterator(Extracted))
-	{
-		if (File.path().filename() == "ToolchainVersion.txt" && HasLinuxCompilers(File.path().parent_path(), Version))
+		if (UseArchive(Directory / FileName, Local, Archive, Report))
 		{
-			Root = File.path().parent_path();
-			break;
+			return;
 		}
 	}
-	if (Root.empty() || fs::exists(Destination))
+#ifdef _WIN32
+	const auto Curl = SystemDirectory() / "curl.exe";
+#else
+	const fs::path Curl = "/usr/bin/curl";
+#endif
+	const auto Url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/" + FileName;
+	Report("Downloading " + Url);
+	RunTool(Curl,
+	        {"--disable", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout",
+	         "20", "--retry", "2", "--silent", "--show-error", "--output", FileName, Url},
+	        Request.Workspace, 1800);
+	if (Hash::HashFile(Local) != Archive.Sha256)
 	{
-		throw std::runtime_error("Invalid Linux compiler archive or SDK cache: " + Path::PathToUtf8(Destination));
+		throw std::runtime_error("WASI SDK archive SHA-256 mismatch: " + Url);
 	}
-	fs::rename(Root, Destination);
-	return Destination;
-}
 
-fs::path GetLinuxToolchain(const AuthorToolchainRequest& Request, const AuthorToolchainProgress& Report)
-{
-	const auto& Engine = Request.Engine;
-	const auto Version = nlohmann::json::parse(File::ReadFile(Engine / "Config/Linux/Linux_SDK.json"))
-	                         .at("MainVersion")
-	                         .get<std::string>();
-	auto Toolchain = FindLinuxToolchain(Engine, Version);
-	if (Toolchain.empty())
+	// Publish only complete archives under the per-host build lock.
+	auto Destination = Shared;
+	if (fs::exists(fs::symlink_status(Shared)))
 	{
-		Toolchain = DownloadLinuxToolchain(Version, Report);
+		if (Path::IsDirectoryLink(Repairs))
+		{
+			throw std::runtime_error("Unexpected link in WASI SDK cache: " + Path::PathToUtf8(Repairs));
+		}
+		fs::create_directories(Repairs);
+		Destination = Repairs / (TemporaryName::UniqueSuffix() + ".tar.gz");
 	}
-	if (Toolchain.empty())
-	{
-		Report("Preparing the matching Unreal Engine Linux toolchain.");
-		RunTool(Request.Dotnet,
-		        {Path::PathToUtf8(Request.AutomationTool), "-WaitForUATMutex", "Turnkey", "-command=InstallSdk",
-		         "-platform=Linux", "-NeededOnly", "-BestAvailable", "-unattended", "-nocompile"},
-		        Request.WorkingDirectory, 1800);
-		Toolchain = FindLinuxToolchain(Engine, Version);
-	}
-	if (Toolchain.empty())
-	{
-		throw std::runtime_error("Unreal Turnkey could not provide " + Version + " for both Linux targets.");
-	}
-	return Toolchain;
+	const ArchivePublication Publish(Cache);
+	const auto Pending = Publish.Root / FileName;
+	fs::copy_file(Local, Pending);
+	fs::rename(Pending, Destination);
 }
 } // namespace
-#endif
 
 std::vector<AuthorToolchain> DiscoverAuthorToolchains(const AuthorToolchainRequest& Request,
                                                       const AuthorToolchainProgress& Report)
 {
-#ifdef _WIN32
-	auto Linux = GetLinuxToolchain(Request, Report);
-	return {{"Windows", GetWindowsToolchain(Report)}, {"Linux", std::move(Linux)}};
-#elif defined(__APPLE__)
-	(void)Report;
-	if (RunTool("/usr/bin/xcrun", {"--sdk", "macosx", "--find", "clang++"}, Request.WorkingDirectory, 60) != 0)
+	const auto Archive = SelectArchive();
+	const auto FileName = Archive.FileName();
+	const auto Extracted = Request.Workspace / "sdk";
+	if (!fs::create_directory(Extracted))
 	{
-		throw std::runtime_error("The engine's macOS toolchain is unavailable.");
+		throw std::runtime_error("Cannot create an exclusive WASI SDK extraction directory.");
 	}
-	return {};
+	PrepareArchive(Request, Archive, Report);
+#ifdef _WIN32
+	const auto Tar = SystemDirectory() / "tar.exe";
 #else
-	(void)Request;
-	(void)Report;
-	throw std::runtime_error("Copy-ready Mod author SDKs are built on Windows or macOS.");
+	const fs::path Tar = "/usr/bin/tar";
 #endif
+	// Use relative ASCII names even when Windows uses a long, non-ASCII
+	// profile path. Both bsdtar and GNU tar support this argument order.
+	Report("Extracting " + FileName + " for wasm32 C++ authoring.");
+	RunTool(Tar, {"-xzf", FileName, "--strip-components=1", "-C", "sdk"}, Request.Workspace, 900);
+	const auto Root = fs::canonical(BuildTool::Path::FileSystemPath(Extracted));
+	if (!fs::is_directory(Root / "share/wasi-sysroot"))
+	{
+		throw std::runtime_error("The WASI SDK archive has no target sysroot: " + FileName);
+	}
+	return {{"Wasm", Root}};
 }
 } // namespace Mod::Platform

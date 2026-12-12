@@ -1,7 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveWriter.h
- * @brief Writes the package archive for a cooked Mod.
- * @details Part of ModTool's author SDK templates.
+ * @brief Writes the UMFMOD envelope in the author DevelopmentEditor.
+ * @details Standalone programs retain v7. Packages with assets contain
+ * both portable sections in v8, with optional WASM in the same archive.
  */
 #pragma once
 
@@ -11,109 +12,102 @@ class FArchive;
 class FJsonObject;
 class FJsonValue;
 
-/** @brief Private wire types shared by the cooker, native compiler and
- * archive writer.
- */
+namespace ModContent
+{
+struct FPortablePayload;
+}
+
+/// Author-side inventory and atomic publication of UMFMOD packages.
 namespace Mod::Editor
 {
-/// Describes one cook platform and native library variant in a package.
-struct FModCookTarget
-{
-	/// Target platform used to select compatible artifacts.
-	const TCHAR* Platform;
-	/// CPU architecture that the selected build targets.
-	const TCHAR* Architecture;
-	/** @brief Unreal cook flavor. Android ASTC and ETC2 share a platform and
-	 * architecture.
-	 */
-	const TCHAR* CookPlatform;
-	/// Library suffix, or nullptr for content-only platforms.
-	const TCHAR* NativeSuffix;
-};
-
-/** @brief Returns all targets in wire order, independent of the current
- * author machine.
- * @return Immutable catalog backed by static storage.
- */
-TConstArrayView<FModCookTarget> GetModCookTargets();
-
-/** @brief Serializes a package object using compact JSON.
- * @param Object Object containing only JSON-compatible fields.
- * @return Serialized text without a byte order mark.
+/** @brief Encodes an archive metadata object as compact JSON.
+ * @param Object Source metadata, consumed synchronously.
+ * @return Encoded text or an empty string on serialization failure.
  */
 FString PackageJson(const TSharedRef<FJsonObject>& Object);
 
-/** @brief Owns one unfinished UMFMOD archive beside its destination.
- * @details Begin creates the temporary file, then AddTarget appends the
- * platform payloads. Commit validates the final matrix and index before
- * moving the completed archive to its destination. The destructor attempts
- * to remove an unpublished temporary file it owns.
+/** @brief Records a source file in the Mod source inventory.
+ * @param Filename Stable snapshot in the staging directory.
+ * @param Relative Path used for identity, independent of the host.
+ * @param OutFiles Inventory appended to only on success.
+ * @return False on read failure, digest error or excessive count.
+ */
+bool RecordPackageSource(const FString& Filename, const FString& Relative, TArray<TSharedPtr<FJsonValue>>& OutFiles);
+
+/** @brief Records a frozen source section in the Mod source inventory.
+ * @param Bytes Complete source section, borrowed for the call.
+ * @param Relative Logical path of this section in the archive.
+ * @param OutFiles Inventory appended to only on success.
+ * @return False for invalid size, digest error or excessive count.
+ */
+bool RecordPackageSource(TConstArrayView<uint8> Bytes, const FString& Relative,
+                         TArray<TSharedPtr<FJsonValue>>& OutFiles);
+
+/** @brief Hashes a source inventory in path order.
+ * @param Files Records from RecordPackageSource. Sorted in place.
+ * @return Lowercase SHA-256 or an empty string on failure.
+ */
+FString PackageSourceDigest(TArray<TSharedPtr<FJsonValue>>& Files);
+
+/** @brief Owns one unfinished archive beside its destination.
+ * @details Call Begin, then AddPortableContent if declared, then Commit.
+ * A single thread owns the writer. Abandon it after any failed operation.
  */
 class FModArchiveWriter
 {
 public:
-	/// Shared schema number for the manifest and the fixed-size header.
-	static constexpr uint16 WireVersion = 6;
-
-	/** @brief Prepares a writer for the selected subset of targets.
-	 * @param OutputFile Final path. Commit will not replace an existing
-	 * archive.
-	 * @param TaskDirectory Private workspace whose name distinguishes partial
-	 * archives.
-	 * @param TargetCount Number of selected targets in catalog order.
+	/** @brief Chooses a temporary path without creating the file.
+	 * @param OutputFile New .mod file path.
+	 * @param TaskDirectory Unique directory for this author request.
 	 */
-	FModArchiveWriter(const FString& OutputFile, const FString& TaskDirectory, int32 TargetCount);
-	/// Releases resources owned by the mod archive writer.
+	FModArchiveWriter(const FString& OutputFile, const FString& TaskDirectory);
+	/// Closes the writer and removes its unpublished partial file.
 	~FModArchiveWriter();
 
-	/** @brief Opens an exclusive partial archive and writes the manifest.
-	 * @param Manifest Versioned package metadata prepared by the builder.
-	 * @param OutError Reason for failure.
-	 * @validation Checks the encoded size and creation of the output file.
-	 * @return True when the archive can receive payloads.
+	/** @brief Opens the partial archive and writes the versioned manifest.
+	 * @param Manifest Owned by the builder and consumed synchronously.
+	 * @param WasmFile Standard WASM binary or empty for assets alone.
+	 * @param OutError Failure explanation.
+	 * @validation Checks the game, payload declarations and WASM framing.
+	 * @return Whether the manifest and optional program were written.
 	 */
-	bool Begin(const TSharedRef<FJsonObject>& Manifest, FString& OutError);
-	/** @brief Appends one target's containers followed by its optional native
-	 * library.
-	 * @pre Begin succeeded. Supply each selected target once in catalog order.
-	 * @param Target Catalog entry for this release.
-	 * @param Release Game release metadata for the target.
-	 * @param Stage Staging directory, empty for native-only packages.
-	 * @param PluginName GUID-derived name of the staged plugin.
-	 * @param NativeLibrary Compiled library, empty for content-only packages.
-	 * @param OutError Reason for failure.
-	 * @validation Checks relative paths, container sets, payload bounds and
-	 * native support.
-	 * @failure Discard the writer. A partial payload may have been written.
-	 * @return True when all files and the target index have been appended.
+	bool Begin(const TSharedRef<FJsonObject>& Manifest, const FString& WasmFile, FString& OutError);
+
+	/** @brief Appends both compiler outputs in canonical L0 then L1 order.
+	 * @param Payload Encoded content, borrowed only for this call.
+	 * @param OutError Failure explanation.
+	 * @pre Begin succeeded with a portable declaration.
+	 * @validation Requires the declared contract and bounded sections.
+	 * @return Whether both sections were hashed and written.
 	 */
-	bool AddTarget(const FModCookTarget& Target, const TSharedRef<FJsonObject>& Release, const FString& Stage,
-	               const FString& PluginName, const FString& NativeLibrary, FString& OutError);
-	/** @brief Writes the index and header and publishes the completed archive.
-	 * @pre Begin and all AddTarget calls succeeded.
-	 * @param Result Receives the artifact path and byte size on success.
-	 * @param OutError Reason for failure.
-	 * @validation Checks the selected target count and the final archive bounds.
-	 * @return True when the file was published.
+	bool AddPortableContent(const ModContent::FPortablePayload& Payload, FString& OutError);
+
+	/** @brief Publishes the archive without replacing a destination file.
+	 * @param Result Receives path, digest and byte count on success.
+	 * @param OutError Failure explanation.
+	 * @validation Checks presence of all declared payloads and size limits.
+	 * @return True after closing, hashing and moving the complete archive.
 	 */
 	bool Commit(TSharedRef<FJsonObject> Result, FString& OutError);
 
 private:
-	/// Records the destination selected for the mod archive writer.
+	/// Final .mod file path.
 	FString Destination;
-	/// Records the partial selected for the mod archive writer.
+	/// Path of the exclusively created staging file.
 	FString Partial;
-	/// Number of targets selected for this build before cooking began.
-	int32 ExpectedTargets;
-	/// Owned writer released with the mod archive writer.
+	/// Lowercase SHA-256 over the exact serialized manifest bytes.
+	FString ManifestDigest;
+	/// Owned file writer until closure or destruction.
 	TUniquePtr<FArchive> Writer;
-	/// Shared groups state used by the mod archive writer.
-	TArray<TSharedPtr<FJsonValue>> Groups;
-	/// Records the manifest size selected for the mod archive writer.
+	/// Descriptor for the optional program preceding content bytes.
+	TSharedPtr<FJsonObject> WasmEntry;
+	/// Declared host contract digest, empty for standalone WASM.
+	FString ContractDigest;
+	/// Descriptors for the two sections, populated together.
+	TArray<TSharedPtr<FJsonValue>> ContentEntries;
+	/// Length in bytes of the manifest following the fixed header.
 	int64 ManifestSize = 0;
-	/// Total number of payload entries across target groups.
-	int32 EntryCount = 0;
-	/// Only the writer that created the partial archive may remove it.
+	/// True after exclusive creation and before publication.
 	bool bOwnsPartial = false;
 };
 } // namespace Mod::Editor

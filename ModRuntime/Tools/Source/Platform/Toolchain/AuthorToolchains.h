@@ -13,19 +13,13 @@
 
 namespace Mod::Platform
 {
-/// Resolved Unreal and .NET paths used to provision host toolchains.
+/// Publisher paths for archive discovery and private extraction.
 struct AuthorToolchainRequest
 {
-	/// Unreal Engine installation used by the selected build.
-	std::filesystem::path Engine;
-	/// Filesystem location for dotnet used by the author toolchain request.
-	std::filesystem::path Dotnet;
-	/** @brief Filesystem location for automation tool used by the author toolchain
-	 * request.
-	 */
-	std::filesystem::path AutomationTool;
-	/// Filesystem location for working used by the author toolchain request.
+	/// Absolute path to the game project directory.
 	std::filesystem::path WorkingDirectory;
+	/// Empty, exclusively owned directory that outlives SDK staging.
+	std::filesystem::path Workspace;
 };
 
 /// A toolchain name and the directory staged into the author SDK.
@@ -39,15 +33,16 @@ struct AuthorToolchain
 
 /// Callback type used for author toolchain progress in the native host tools.
 using AuthorToolchainProgress = std::function<void(std::string_view)>;
-/** @brief Resolves compiler roots for a copy-ready author SDK.
- * @details On Windows resolves both Windows and engine-matched Linux
- * toolchains, preparing SDK dependencies when needed. On macOS verifies
- * xcrun can find the SDK compiler and returns no roots to copy.
+/** @brief Resolves the host's WASI SDK for all Mod C++ content targets.
+ * @details Resolves a cached, bundled or downloaded official archive.
+ * @pre The caller owns an empty workspace and removes it after staging.
+ * @validation Verifies the complete archive against its pinned SHA-256
+ * before extraction. Staging checks the required SDK components.
  * @throws std::runtime_error if required tools cannot be prepared or the
  * build host is unsupported.
  * @param Request Inputs already selected for this operation.
  * @param Report Report supplied for the current operation.
- * @return The discover author toolchains selected for the native host tools.
+ * @return A verified installation inside the supplied workspace.
  */
 std::vector<AuthorToolchain> DiscoverAuthorToolchains(const AuthorToolchainRequest& Request,
                                                       const AuthorToolchainProgress& Report);

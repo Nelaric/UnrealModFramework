@@ -7,11 +7,12 @@ script_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 cmake_command=${UMF_CMAKE_EXECUTABLE-}
 if [ -z "$cmake_command" ]; then
     case "$(uname -s):$(uname -m)" in
-        Linux:x86_64|Linux:amd64) package=Linux-x64 ;;
-        Darwin:x86_64|Darwin:arm64) package=Mac-universal ;;
-        *) echo 'Set UMF_CMAKE_EXECUTABLE for this host.' >&2; exit 1 ;;
+        Linux:x86_64|Linux:amd64) cmake_command="$script_dir/ThirdParty/CMake/Linux-x64/bin/cmake" ;;
+        Darwin:x86_64|Darwin:arm64) cmake_command="$script_dir/ThirdParty/CMake/Mac-universal/bin/cmake" ;;
+        # A build machine can prepare tools for a different game target.
+        Linux:aarch64|Linux:arm64) cmake_command=cmake ;;
+        *) echo "Unsupported build host: $(uname -s) $(uname -m)" >&2; exit 1 ;;
     esac
-    cmake_command="$script_dir/ThirdParty/CMake/$package/bin/cmake"
 fi
 if ! command -v "$cmake_command" >/dev/null 2>&1; then
     echo "Missing or non-executable CMake: $cmake_command" >&2

@@ -232,6 +232,10 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	                 {"inputFiles", Inputs.Files},
 	                 {"watchedDirectories", WatchTask.Get()}};
 	Manifest["purpose"] = Model.bSDKContract ? "SdkContract" : "Host";
+	if (!Batch.HostContentDigest.empty())
+	{
+		Manifest["hostContentDigest"] = Batch.HostContentDigest;
+	}
 	return Manifest;
 }
 } // namespace Mod::HeaderTool

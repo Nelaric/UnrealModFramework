@@ -37,6 +37,30 @@ struct GenerationRequest
 	bool bSDKContract;
 };
 
+// Older requests named ModLoader directly beneath Runtime. Resolve only
+// absent or empty directories left by an upgrade. Never replace a
+// partial installation or follow a link to a different module.
+fs::path ResolveLifecycleSource(const fs::path& Source)
+{
+	const auto Runtime = Source.parent_path().parent_path();
+	const auto Plugin = Runtime.parent_path().parent_path();
+	const auto Status = fs::symlink_status(Source);
+	if (Plugin.filename() != "ModRuntime" || Source != Plugin / "Source/Runtime/ModLoader/Public" ||
+	    (fs::exists(Status) && (!fs::is_directory(Status) || !fs::is_empty(Source))) ||
+	    !fs::is_regular_file(Plugin / "ModRuntime.uplugin"))
+	{
+		return fs::canonical(Source);
+	}
+	const auto Root = fs::canonical(Plugin);
+	const auto Directory = Root / "Source/Runtime/ModHost/ModLoader/Public";
+	const auto Resolved = fs::canonical(Directory);
+	if (Resolved != Directory || !fs::is_directory(Resolved))
+	{
+		throw std::runtime_error("The relocated ModLoader headers must belong to the requested ModRuntime plugin.");
+	}
+	return Resolved;
+}
+
 void BuildTargetArtifacts(GenerationInput Input, const GenerationRequest& Request)
 {
 	Tools::BuildProgress Progress("ModTool header", 4 + DeclarationAnalyzer::PlannedSteps(Input));
@@ -71,7 +95,7 @@ void BuildTargetArtifacts(GenerationInput Input, const GenerationRequest& Reques
 		    LifecycleInputs Inputs;
 		    if (!Request.LifecycleSource.empty())
 		    {
-			    Inputs.Source = fs::canonical(Request.LifecycleSource);
+			    Inputs.Source = ResolveLifecycleSource(Request.LifecycleSource);
 			    Inputs.Dependencies.insert(fs::canonical(Inputs.Source / "ModExtensionABI.h"));
 			    for (const auto& Name : LifecycleExport::ExportedClasses())
 			    {

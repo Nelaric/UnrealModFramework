@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageEditor.cpp
+ * @brief Launches one project-wide packaging command from the author toolbar.
+ */
 #include "ModPackageEditor.h"
 
 #include "Dom/JsonObject.h"
@@ -6,6 +9,7 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -90,18 +94,11 @@ void FModPackageEditor::StartPackaging()
 		return;
 	}
 	const TGuardValue<bool> StartingPackaging(bStarting, true);
-	FModPackageRequest Request;
-	FText Error;
-	if (!FModPackageRequest::ForProject(Request, Error))
-	{
-		ReportFailure(Error);
-		return;
-	}
 	const auto IgnoreNonProjectPackage = [](UPackage* Package)
 	{ return !Package->GetName().StartsWith(TEXT("/Game/"), ESearchCase::CaseSensitive); };
 	TArray<UPackage*> DirtyPackages;
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
-	const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
+	const bool bSaved = DirtyPackages.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
 	DirtyPackages.Reset();
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
 	if (!bSaved || !DirtyPackages.IsEmpty())
@@ -109,13 +106,20 @@ void FModPackageEditor::StartPackaging()
 		ReportFailure(LOCTEXT("SaveFailed", "无法保存 Mod 工程的资产。请查看输出日志。"));
 		return;
 	}
+	FModPackageRequest Request;
+	FText Error;
+	if (!FModPackageRequest::ForProject(Request, Error))
+	{
+		ReportFailure(Error);
+		return;
+	}
 	WorkDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ModPackaging"),
 	                                                                  FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	OutputFile = Request.OutputFile;
 	const FString RequestFile = FPaths::Combine(WorkDirectory, TEXT("Request.json"));
 	FString Json;
-	FJsonSerializer::Serialize(Request.ToJson(), TJsonWriterFactory<>::Create(&Json));
-	if (!IFileManager::Get().MakeDirectory(*WorkDirectory, true) ||
+	if (!FJsonSerializer::Serialize(Request.ToJson(), TJsonWriterFactory<>::Create(&Json)) ||
+	    !IFileManager::Get().MakeDirectory(*WorkDirectory, true) ||
 	    !FFileHelper::SaveStringToFile(Json, *RequestFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
 	    !FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
@@ -129,7 +133,7 @@ void FModPackageEditor::StartPackaging()
 	                        TEXT("-unattended -nosplash -NullRHI -UTF8Output -stdout -FullStdOutLogOutput"),
 	                    *FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), *RequestFile, *LogFile);
 #if PLATFORM_MAC
-	Arguments += FString::Printf(TEXT(" %s"), MacHeadlessEditorArguments);
+	Arguments += TEXT(" -skipminspeccheck -buildmachine -notracethreading");
 #endif
 	Process = FPlatformProcess::CreateProc(*FUnrealEdMisc::Get().GetExecutableForCommandlets(), *Arguments, false, true,
 	                                       true, nullptr, 0, *FPaths::ProjectDir(), WritePipe, nullptr, WritePipe);
@@ -141,7 +145,7 @@ void FModPackageEditor::StartPackaging()
 	}
 	PendingLog.Reset();
 	Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	FNotificationInfo Info(LOCTEXT("Cooking", "正在烘焙并打包 Mod…"));
+	FNotificationInfo Info(LOCTEXT("Packaging", "正在打包跨平台 Mod…"));
 	Info.bFireAndForget = false;
 	Info.bUseThrobber = true;
 	Info.bUseSuccessFailIcons = true;

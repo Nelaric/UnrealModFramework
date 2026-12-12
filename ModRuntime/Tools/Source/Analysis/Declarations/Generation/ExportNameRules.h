@@ -22,12 +22,14 @@ public:
 	 * @return Text result for fold.
 	 */
 	static std::string Fold(std::string Text);
-	/** @brief Sets the name in declaration generation.
-	 * @param API API supplied for the current operation.
-	 * @param Type Resolved type supplied to the export name rules.
-	 * @param Name Name supplied for the current operation.
+	/** @brief Assigns the callable name, stable export ID and hashed symbol.
+	 * @param API Export whose name and identifiers will be replaced.
+	 * @param Type Declaring type supplying the identity prefix.
+	 * @param Name Callable name with its original spelling.
+	 * @param bOverloaded Append a canonical signature hash to the ID while
+	 * preserving the callable name.
 	 */
-	static void SetName(APIExport& API, const ResolvedType& Type, const std::string& Name);
+	static void SetName(APIExport& API, const ResolvedType& Type, const std::string& Name, bool bOverloaded = false);
 	/** @brief Adds the alias in the export name rules.
 	 * @param Aliases Aliases supplied for the current operation.
 	 * @param Original Original supplied for the current operation.

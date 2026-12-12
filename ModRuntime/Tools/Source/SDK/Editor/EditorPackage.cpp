@@ -206,15 +206,29 @@ void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
 
 void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
 {
-	BuildPreparedDevelopmentPlugin(Editor, Work, PluginSources::PrepareDevelopmentSource(Package));
+	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the standalone development editor plugin.");
+	const auto Plugin = PluginSources::PrepareDevelopmentSource(Package, nullptr);
+	BuildPlugin(Editor, Plugin, Work / "dh");
+	// Standalone builds compile the wire implementation into DevelopmentEditor.
+	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+	CopyDevelopmentTools(Editor, Package);
 }
 
 void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work,
-                                                   const fs::path& Plugin)
+                                                   const fs::path& Plugin, const fs::path& GamePlugin)
 {
 	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the SDK development editor plugin.");
+	if (!GamePlugin.empty())
+	{
+		const auto Dependency = Work / "dh/Plugins" / GamePlugin.stem();
+		auto Descriptor = JsonDocument::ReadJson(GamePlugin);
+		Descriptor["Installed"] = false;
+		Mod::BuildTool::File::WriteFileAtomically(Dependency / GamePlugin.filename(), Descriptor.dump(2) + '\n');
+		StageFiles::CopyTree(GamePlugin.parent_path() / "Source", Dependency / "Source");
+	}
 	BuildPlugin(Editor, Plugin, Work / "dh");
 	const auto Package = Plugin.parent_path();
+	VerifyEditorModule(Editor, Package, PluginSources::ContentFormatModuleName);
 	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
 	CopyDevelopmentTools(Editor, Package);
 }
@@ -246,14 +260,15 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 	}
 	if (bCurrent)
 	{
+		VerifyEditorModule(Editor, SDKPackage, PluginSources::ContentFormatModuleName);
 		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
 		if (!bAuthor)
 		{
 			CopyDevelopmentTools(Editor, SDKPackage);
 		}
-		else
+		else if (Request.HasWasmAuthoring())
 		{
-			StageAuthorToolchains(Request, SDKPackage);
+			StageAuthorToolchains(Request.Project.parent_path(), SDKPackage);
 		}
 	}
 }

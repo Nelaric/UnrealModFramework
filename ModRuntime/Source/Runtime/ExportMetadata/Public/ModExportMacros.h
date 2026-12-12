@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExportMacros.h
- * @brief Source markers for Mod API, event, and hook declarations.
+ * @brief Source markers for Mod class, API, event, and hook declarations.
  *
  * @details The export tools read API and Event metadata and generate
  * Hook dispatch from the marked method.
@@ -31,6 +31,16 @@ decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
  */
 #define UMF_SOURCE_HOOK_CALL(Dispatcher) Dispatcher
 #endif
+
+/** @brief Exports direct instance methods of the following class or forward
+ * declaration.
+ * @param ... ExportPublic (default), ExportPrivate, or both. Fields are
+ * never exported.
+ * @details The declaration tools merge equivalent markers and diagnose
+ * conflicts
+ * and missing definitions. Explicit method metadata takes precedence.
+ */
+#define MOD_EXPORT_CLASS(...)
 
 /** @brief Marks a function as a Mod API declaration.
  *

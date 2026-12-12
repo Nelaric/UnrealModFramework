@@ -60,13 +60,7 @@ internal static class ModRuntimeExporter
 
 	private static void Run(IUhtExportFactory factory, string project)
 	{
-		string projectRoot = Path.GetDirectoryName(project)!;
-		string pluginRoot = FindPluginRoot(factory.PluginModule!.BaseDirectory);
-		string tools = Path.Combine(projectRoot, "Intermediate", "ModTools");
-		string? contractRoot = Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
-		string mht = contractRoot ?? Path.Combine(tools, "ModHeaderTool");
 		UHTManifest manifest = factory.Session.Manifest!;
-		string targetName = manifest.TargetName;
 		string[] identities = manifest
 			.Modules.SelectMany(module => module.PublicDefines)
 			.Where(value => value.StartsWith("UMF_MHT_BUILD_VARIANT=", StringComparison.Ordinal))
@@ -79,11 +73,18 @@ internal static class ModRuntimeExporter
 		}
 		if (
 			identities.Length != 1
-			|| identities[0].Split('_') is not [var platform, var configuration, var architecture]
+			|| identities[0].Split('_', 3) is not [var platform, var configuration, var architecture]
 		)
 		{
 			throw new UhtException("ModRuntime MHT: UBT must report one host build variant.");
 		}
+		architecture = UBTPreparation.ArchitectureName(architecture);
+		string projectRoot = Path.GetDirectoryName(project)!;
+		string pluginRoot = FindPluginRoot(factory.PluginModule!.BaseDirectory);
+		string tools = Path.Combine(projectRoot, "Intermediate", "ModTools");
+		string? contractRoot = Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
+		string mht = contractRoot ?? Path.Combine(tools, "ModHeaderTool");
+		string targetName = manifest.TargetName;
 		string targetVariant = Path.Combine(targetName, platform, configuration, architecture);
 		string variantDirectory = Path.Combine(mht, "HostTargets", targetVariant);
 		using JsonDocument rules = ReadJson(Path.Combine(variantDirectory, "Target.json"));
@@ -93,7 +94,7 @@ internal static class ModRuntimeExporter
 		const int timeout = 600;
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
 		string nativeMetadata = Path.Combine(variantDirectory, "Metadata");
-		if (metadata == null && stock)
+		if (metadata == null && stock && !NativeBuildAnalysis.IsAvailable)
 		{
 			NativeBuildMetadata.Prepare(
 				project,
@@ -113,6 +114,16 @@ internal static class ModRuntimeExporter
 		}
 		if (metadata == null)
 		{
+			if (contractRoot == null && !factory.Session.FailIfGeneratedCodeChanges)
+			{
+				// Keep a previously linked identity out of a target with no metadata.
+				WriteContentBinding(
+					factory,
+					Path.Combine(tools, "Sources", targetVariant),
+					Path.Combine(mht, "Generated", targetVariant),
+					null
+				);
+			}
 			return;
 		}
 		if (factory.Session.FailIfGeneratedCodeChanges)
@@ -151,7 +162,7 @@ internal static class ModRuntimeExporter
 		string? configuredClang = Environment.GetEnvironmentVariable("UMF_MHT_LIBCLANG");
 		string clang =
 			configuredClang == null ? ToolPlatform.BundledLibClang(pluginRoot) : Resolve(projectRoot, configuredClang);
-		var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
+		var runtime = manifest.Modules.Single(module => module.Name == "ModEnv");
 		var modules = UBTPreparation.ReadExportModules(
 			factory.Session.Logger,
 			factory.Session.EngineDirectory!,
@@ -194,7 +205,7 @@ internal static class ModRuntimeExporter
 				$"ModRuntime MHT: build input does not match {targetName}/{platform}/{configuration}/{architecture}: \"{buildInput}\""
 			);
 		}
-		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModLoader", "Public");
+		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModHost", "ModLoader", "Public");
 		string lifecycleHeader = Path.Combine(lifecycleSource, "ModInstance.h");
 		bool exportLifecycle = manifest.Modules.Any(module =>
 			module.PublicHeaders.Any(header => SamePath(header, lifecycleHeader))
@@ -235,7 +246,13 @@ internal static class ModRuntimeExporter
 		);
 		if (contractRoot == null)
 		{
-			RegisterGeneratedDependencies(factory, generatedManifest, context);
+			RegisterGeneratedDependencies(
+				factory,
+				generatedManifest,
+				context,
+				modules,
+				Path.Combine(tools, "Sources", targetVariant)
+			);
 			if (stock)
 			{
 				string buildTool = NativeCompileActions.FindTool(projectRoot);
@@ -293,7 +310,9 @@ internal static class ModRuntimeExporter
 	private static void RegisterGeneratedDependencies(
 		IUhtExportFactory factory,
 		string manifestPath,
-		JsonElement context
+		JsonElement context,
+		IReadOnlyList<UBTPreparation.ExportModule> exports,
+		string sourceRoot
 	)
 	{
 		string output = Path.GetDirectoryName(manifestPath)!;
@@ -334,7 +353,36 @@ internal static class ModRuntimeExporter
 			AddDependency(factory, path);
 			FileItem.ResetCachedInfo(path);
 		}
-		var modules = factory.Session.Manifest!.Modules.ToDictionary(module => module.Name);
+		WriteContentBinding(factory, sourceRoot, output, OptionalText(batch, "hostContentDigest"));
+		var directories = factory.Session.Manifest!.Modules.ToDictionary(
+			module => module.Name,
+			module => module.OutputDirectory
+		);
+		var plainModules = new HashSet<string>(StringComparer.Ordinal);
+		// Only an active C++ export owner from UBT can be absent from the UHT manifest.
+		// Never infer a module from generated filenames or a stale registration on disk.
+		foreach (var module in exports.Where(module => module.CppExports))
+		{
+			string bindings = Path.Combine(sourceRoot, module.Name, "Bindings");
+			if (!Directory.Exists(bindings) || (File.GetAttributes(bindings) & FileAttributes.ReparsePoint) != 0)
+			{
+				throw new UhtException("ModRuntime: missing registered host binding directory for " + module.Name);
+			}
+			if (directories.TryAdd(module.Name, bindings))
+			{
+				plainModules.Add(module.Name);
+			}
+			else
+			{
+				// A module that gained a reflected header now compiles its wrappers from UBT's UHT directory.
+				foreach (string previous in Directory.EnumerateFiles(bindings, module.Name + ".*.umfhost.cpp"))
+				{
+					File.Delete(previous);
+					FileItem.ResetCachedInfo(previous);
+				}
+				DirectoryItem.ResetCachedInfo(bindings);
+			}
+		}
 		var wrappers = new Dictionary<string, Dictionary<string, string>>();
 		foreach (JsonElement unit in batch.GetProperty("compilationUnits").EnumerateArray())
 		{
@@ -343,35 +391,43 @@ internal static class ModRuntimeExporter
 			{
 				continue;
 			}
-			if (!modules.TryGetValue(owner, out var module))
+			if (!directories.ContainsKey(owner))
 			{
-				throw new UhtException("ModRuntime: generated host requires a UHT module: " + owner);
+				throw new UhtException("ModRuntime: generated host has no registered module: " + owner);
 			}
 			string relative = RequiredText(unit, "source");
 			string file = Path.GetFileNameWithoutExtension(relative) + ".umfhost.cpp";
-			if (!wrappers.TryGetValue(module.Name, out var sources))
+			if (!wrappers.TryGetValue(owner, out var sources))
 			{
-				wrappers.Add(module.Name, sources = new());
+				wrappers.Add(owner, sources = new());
 			}
-			string implementation = $"#include \"{relative}\"\n";
+			string source =
+				RequiredText(batch, "platform") != "Android"
+					? relative
+					: Path.GetRelativePath(Path.Combine(output, "UHT", owner), Path.Combine(output, relative))
+						.Replace('\\', '/');
+			string implementation = $"#include \"{source}\"\n";
 			if (relative.EndsWith(".modhost.cpp", StringComparison.Ordinal))
 			{
 				string witness = $"UMF_HostBinding_{owner}_{RequiredText(batch, "generationId")}";
+				// Android localizes non-JNI symbols and garbage-collects unused sections.
+				string retain =
+					RequiredText(batch, "platform") == "Android"
+						? $"static auto* const Retain_{witness} __attribute__((used, retain)) = &UMF_MOD_HOST_LINK_WITNESS;\n"
+						: "";
 				implementation =
-					$"#define UMF_MOD_HOST_LINK_WITNESS {witness}\n{implementation}#undef UMF_MOD_HOST_LINK_WITNESS\n";
+					$"#define UMF_MOD_HOST_LINK_WITNESS {witness}\n{implementation}{retain}#undef UMF_MOD_HOST_LINK_WITNESS\n";
 			}
 			sources[file] = implementation;
 		}
 		// UBT shares its UHT directory between configurations. Keep the compilation unit stable and
 		// select its implementation in the variant's include tree. Previously active units compile empty.
-		foreach (var module in modules.Values)
+		foreach ((string owner, string directory) in directories)
 		{
-			wrappers.TryGetValue(module.Name, out var sources);
-			if (Directory.Exists(module.OutputDirectory))
+			wrappers.TryGetValue(owner, out var sources);
+			if (Directory.Exists(directory))
 			{
-				foreach (
-					string previous in Directory.EnumerateFiles(module.OutputDirectory, module.Name + "*.umfhost.cpp")
-				)
+				foreach (string previous in Directory.EnumerateFiles(directory, owner + ".*.umfhost.cpp"))
 				{
 					sources ??= new();
 					sources.TryAdd(Path.GetFileName(previous), "// No generated host for this target.\n");
@@ -383,20 +439,30 @@ internal static class ModRuntimeExporter
 			}
 			foreach ((string file, string content) in sources)
 			{
-				string relative = $"UHT/{module.Name}/{file}.inl";
+				string relative = $"UHT/{owner}/{file}.inl";
 				string include = Path.Combine(output, relative);
 				WriteFileIfChanged(include, Encoding.UTF8.GetBytes(content));
 				FileItem.ResetCachedInfo(include);
 				factory.AddExternalDependency(include);
-				string wrapper = Path.Combine(module.OutputDirectory, file);
-				factory.CommitOutput(
-					wrapper,
-					new StringBuilder(
-						$"#if defined(UMF_MHT_BUILD_VARIANT) && !MOD_API_BOOTSTRAP && __has_include(\"{relative}\")\n#include \"{relative}\"\n#endif\n"
-					)
-				);
+				string wrapper = Path.Combine(directory, file);
+				string code =
+					$"#if defined(UMF_MHT_BUILD_VARIANT) && !MOD_API_BOOTSTRAP && __has_include(\"{relative}\")\n#include \"{relative}\"\n#endif\n";
+				if (plainModules.Contains(owner))
+				{
+					WriteFileIfChanged(wrapper, Encoding.UTF8.GetBytes(code));
+					factory.AddExternalDependency(wrapper);
+				}
+				else
+				{
+					factory.CommitOutput(wrapper, new StringBuilder(code));
+				}
 				// The stock bootstrap can cache this compile unit while UHT regenerates it.
 				FileItem.ResetCachedInfo(wrapper);
+			}
+			if (plainModules.Contains(owner))
+			{
+				// UBT already enumerated this directory to discover reflected headers.
+				DirectoryItem.ResetCachedInfo(directory);
 			}
 		}
 		foreach (JsonElement input in batch.GetProperty("inputFiles").EnumerateArray())
@@ -407,6 +473,42 @@ internal static class ModRuntimeExporter
 			"ModRuntime MHT: checked complete generation {Generation}",
 			RequiredText(batch, "generationId")
 		);
+	}
+
+	// UBT registers this ordinary source before UHT runs. Its separate
+	// .umfhost.cpp action can be deferred without invalidating the loader's
+	// metadata-independent objects or its generated reflection code.
+	private static void WriteContentBinding(IUhtExportFactory factory, string sourceRoot, string output, string? digest)
+	{
+		string directory = Path.Combine(sourceRoot, "ModLoader", "ContentBinding");
+		if (!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+		{
+			throw new UhtException("ModRuntime: missing registered ModLoader content binding directory.");
+		}
+		string path = Path.Combine(directory, "ModLoader.Content.umfhost.cpp");
+		string binding = "";
+		if (digest != null)
+		{
+			if (digest.Length != 64 || !digest.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+			{
+				throw new UhtException("ModRuntime: malformed host content digest.");
+			}
+			string header = Path.Combine(output, "Contract", "ModHostContent.h");
+			if (!File.Exists(header))
+			{
+				throw new UhtException("ModRuntime: missing generated host content header.");
+			}
+			// ExportMetadata registers this variant's generated root with UBT.
+			// A relative traversal can exceed MSVC's limit before normalization.
+			binding =
+				"#if !MOD_API_BOOTSTRAP\n#include <Contract/ModHostContent.h>\n"
+				+ $"#define UMF_EXPECTED_CONTENT_WITNESS UMF_ContentContract_{digest}\n#endif\n";
+		}
+
+		// A legacy generation must also replace the previous variant's digest.
+		WriteFileIfChanged(path, Encoding.UTF8.GetBytes(binding + "#include \"ModHostContentBinding.inl\"\n"));
+		FileItem.ResetCachedInfo(path);
+		factory.AddExternalDependency(path);
 	}
 
 	internal static void WriteFileIfChanged(string path, byte[] contents)

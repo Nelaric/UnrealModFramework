@@ -24,6 +24,14 @@ internal static class UBTPreparation
 
 	internal sealed record ExportModule(string Name, string Rules, bool CppExports);
 
+	internal static string ArchitectureName(string name) =>
+		name switch
+		{
+			"aarch64" or "arm64-v8a" or "ARM64" => "arm64",
+			"x86_64" or "amd64" or "X64" => "x64",
+			_ => name,
+		};
+
 	/// <summary>Captures compiler inputs and writes the resolved UHT build input.</summary>
 	/// <param name="logger">Receives UBT collection diagnostics.</param>
 	/// <param name="engine">Engine directory used for the target build.</param>
@@ -74,6 +82,7 @@ internal static class UBTPreparation
 		);
 		JsonElement toolchain = descriptor.RootElement.GetProperty("toolchain");
 		bool windowsTarget = variant.Platform == "Win64";
+		JsonObject roots = new();
 		var units = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
 		if (owners.Count > 0)
 		{
@@ -100,7 +109,8 @@ internal static class UBTPreparation
 					variant.Platform,
 					variant.Target,
 					descriptor.RootElement.GetProperty("target").GetProperty("type").GetString()!,
-					variant.Configuration
+					variant.Configuration,
+					buildsEditor: false
 				)
 				: null;
 			Run(
@@ -110,7 +120,18 @@ internal static class UBTPreparation
 				arguments,
 				timeout,
 				"ModRuntime MHT compile database",
-				path => CaptureDatabase(path, database, owners, units, liveInputs != null, sources),
+				path =>
+					CaptureDatabase(
+						path,
+						database,
+						owners,
+						units,
+						liveInputs != null,
+						sources,
+						variant.Platform,
+						variant.Architecture,
+						roots
+					),
 				stock: sources != null
 			);
 		}
@@ -175,7 +196,7 @@ internal static class UBTPreparation
 					+ "-pc-windows-msvc"
 			);
 		}
-		else if (variant.Platform == "Mac")
+		else if (variant.Platform is "Mac" or "IOS")
 		{
 			// UBT uses prebuilt AppleClang header modules. Libclang analyzes the SDK headers as text.
 			analysis.Add("-fno-modules");
@@ -184,7 +205,6 @@ internal static class UBTPreparation
 			analysis.Add("-UTARGET_OS_UEFI");
 		}
 		input["analysisArguments"] = analysis;
-		JsonObject roots = new();
 		roots["Engine"] = engine;
 		roots["LlvmResource"] = llvmRoot;
 		if (windowsTarget)
@@ -365,7 +385,10 @@ internal static class UBTPreparation
 		Dictionary<string, string> owners,
 		SortedDictionary<string, List<string>> units,
 		bool pinDefinitions,
-		StockSourceLayout? sources
+		StockSourceLayout? sources,
+		string platform,
+		string architecture,
+		JsonObject roots
 	)
 	{
 		using JsonDocument database = JsonDocument.Parse(File.ReadAllText(raw));
@@ -409,6 +432,10 @@ internal static class UBTPreparation
 			string compilerName = Path.GetFileNameWithoutExtension(compilerExecutable);
 			bool usesGnuResponseSyntax = compilerName != "cl" && compilerName != "clang-cl";
 			Expand(compilerArgv.Skip(1), directory, arguments, 0, usesGnuResponseSyntax);
+			if (platform is "Android" or "IOS")
+			{
+				CaptureMobileToolchain(arguments, directory, platform, architecture, roots);
+			}
 			if (sources != null)
 			{
 				arguments = arguments.Select(sources.MapArgument).ToList();
@@ -432,6 +459,60 @@ internal static class UBTPreparation
 			);
 		}
 		ModRuntimeExporter.WriteFileIfChanged(output, JsonSerializer.SerializeToUtf8Bytes(entries, JsonOptions));
+	}
+
+	// Keep the NDK API level or iOS deployment target supplied by UBT. The
+	// desktop libclang installation must not choose its own target or sysroot.
+	private static void CaptureMobileToolchain(
+		List<string> arguments,
+		string directory,
+		string platform,
+		string architecture,
+		JsonObject roots
+	)
+	{
+		string? triple = null;
+		string? sdk = null;
+		for (int index = 1; index < arguments.Count; ++index)
+		{
+			string argument = arguments[index];
+			if (argument.StartsWith("--target=", StringComparison.Ordinal))
+			{
+				triple = argument["--target=".Length..];
+			}
+			else if (argument is "-target" or "--target" && index + 1 < arguments.Count)
+			{
+				triple = arguments[++index];
+			}
+			else if (argument.StartsWith("--sysroot=", StringComparison.Ordinal))
+			{
+				sdk = argument["--sysroot=".Length..];
+			}
+			else if (argument is "-isysroot" or "--sysroot" && index + 1 < arguments.Count)
+			{
+				sdk = arguments[++index];
+			}
+		}
+		bool matches =
+			triple != null
+			&& ArchitectureName(triple.Split('-')[0]) == architecture
+			&& (
+				platform == "Android"
+					? Regex.IsMatch(triple, @"-linux-android[0-9]*\z")
+					: Regex.IsMatch(triple, @"-apple-ios[0-9.]*\z") && architecture == "arm64"
+			);
+		if (!matches || string.IsNullOrEmpty(sdk))
+		{
+			throw new UhtException(
+				$"ModRuntime MHT: expected a {platform}/{architecture} device compile action with its SDK, got {triple}."
+			);
+		}
+		string root = Path.GetFullPath(sdk, directory);
+		if (roots["TargetSDK"] is { } previous && !ToolPlatform.PathComparer.Equals(previous.GetValue<string>(), root))
+		{
+			throw new UhtException("ModRuntime MHT: inconsistent target SDK roots in UBT compile actions.");
+		}
+		roots["TargetSDK"] = root;
 	}
 
 	internal static List<string> SplitGnuResponse(string text)

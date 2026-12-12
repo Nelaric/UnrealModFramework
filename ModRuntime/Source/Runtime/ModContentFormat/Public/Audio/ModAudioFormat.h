@@ -1,0 +1,168 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModAudioFormat.h
+ * @brief Defines SoundWave source samples, marker records and bounds shared
+ * by the SDK and game.
+ * @details All scalar fields and interleaved signed PCM16 samples are little-
+ * endian. The source
+ * contains neither codec headers nor audio derived on the author's machine.
+ */
+#pragma once
+
+#include "ModPortableContent.h"
+#include "Serialization/MemoryReader.h"
+
+/// SoundWave metadata for the versioned audio resource slot.
+namespace ModContent::Sound
+{
+/// Stream version accepted by the SoundWave resource builder.
+inline constexpr uint32 Version = 1;
+/// PCM byte limit before expansion into float buffers.
+inline constexpr int32 MaxSampleBytes = 128 * 1024 * 1024;
+/// Maximum total number of cue points and loop regions in one wave.
+inline constexpr int32 MaxCues = 16384;
+/// Maximum length in bytes of one UTF-8 cue label.
+inline constexpr int32 MaxLabelBytes = 4096;
+/// Number of sample-rate quality settings in the host's sound wave protocol.
+inline constexpr int32 RateLevels = 5;
+
+/// Native codecs supported by the SoundWave builder.
+enum class ECoding : uint8
+{
+	/// Encode complete PCM16 frames.
+	Pcm,
+	/// Encode fixed-size Microsoft ADPCM blocks.
+	Adpcm
+};
+
+/// Header followed by cues and Frames times Channels signed samples.
+struct FWaveHeader
+{
+	/// Stable identity assigned to the imported wave.
+	FGuid SourceId;
+	/// Sampling frequency before applying the host ceiling, in Hz.
+	uint32 SampleRate = 0;
+	/// Sample frames per channel after applying editor waveform transformations.
+	int32 Frames = 0;
+	/// Channel count in the engine's interleaved speaker order.
+	uint16 Channels = 0;
+	/// Index into the host sample-rate settings, highest quality first.
+	uint8 RateLevel = 0;
+	/// Requested decoder family.
+	ECoding Coding = ECoding::Pcm;
+	/// One for inline playback, zero for native streaming.
+	uint8 ForceInline = 0;
+	/// Number of markers preceding sample data.
+	int32 CueCount = 0;
+
+	/** @brief Transfers the fields without structure padding or platform-sized
+	 * types.
+	 * @param Ar Bounded little-endian input or output stream.
+	 * @post On success, callers can use IsValid to validate all sizes before
+	 * allocating.
+	 */
+	void Serialize(FArchive& Ar)
+	{
+		Ar << SourceId << SampleRate << Frames << Channels << RateLevel << Coding << ForceInline << CueCount;
+	}
+
+	/** @brief Checks supported layouts and ensures that all sample byte counts
+	 * fit in the worker budget.
+	 * @return True when the header can be used for reading the variable-sized
+	 * fields.
+	 */
+	bool IsValid() const
+	{
+		return SampleRate >= 1000 && SampleRate <= 384000 && RateLevel < RateLevels && Channels > 0 && Channels <= 8 &&
+		       Frames > 0 && Frames <= MaxSampleBytes / (2 * Channels) && CueCount >= 0 && CueCount <= MaxCues &&
+		       ForceInline <= 1 && (Coding == ECoding::Pcm || Coding == ECoding::Adpcm);
+	}
+};
+
+/// Primitive marker fields, followed by an unterminated UTF-8 label.
+struct FCueHeader
+{
+	/// Original identifier, including the engine's anonymous marker sentinel.
+	int32 Id = INDEX_NONE;
+	/// Frame offset at the import rate.
+	int64 Position = 0;
+	/// Frame span at the import rate.
+	int64 Length = 0;
+	/// One for a loop region, zero for an ordinary marker.
+	uint8 IsLoop = 0;
+	/// Byte count excluding any terminator.
+	int32 LabelBytes = 0;
+
+	/** @brief Transfers only the fixed portion of a marker.
+	 * @param Ar Bounded little-endian input or output stream.
+	 */
+	void Serialize(FArchive& Ar)
+	{
+		Ar << Id << Position << Length << IsLoop << LabelBytes;
+	}
+
+	/** @brief Checks marker placement and label size before consuming the label.
+	 * @param Frames Validated frame count at the source rate.
+	 * @return True when the marker is wholly contained in the wave.
+	 */
+	bool IsValid(int32 Frames) const
+	{
+		return IsLoop <= 1 && Position >= 0 && Position <= Frames && Length >= 0 && Length <= Frames - Position &&
+		       LabelBytes >= 0 && LabelBytes <= MaxLabelBytes;
+	}
+};
+/// Wave properties that select the native decoder layout.
+struct FWaveProperties
+{
+	/// Loading policy, inherited when omitted from a delta stream.
+	FString LoadingBehavior = TEXT("ESoundWaveLoadingBehavior::Inherited");
+	/// Sample-rate tier at which the native object applies the hardware ceiling.
+	FString SampleRateQuality = TEXT("ESoundwaveSampleRateSettings::Max");
+	/// Number of interleaved channels, zero when absent.
+	int32 NumChannels = 0;
+	/// Original sample rate, zero when absent.
+	int32 SampleRate = 0;
+};
+
+/** @brief Compares the untrusted slot metadata with its owning object's
+ * tagged properties.
+ * @param Slot Resource identified by the SoundWave export's final relocation.
+ * @param Values Unique, type-checked properties collected from the
+ * SoundWave's property stream.
+ * @param Error Receives a diagnostic on failure.
+ * @return True when the native reader and resource encoder will use the same
+ * audio layout.
+ */
+inline bool ValidateAudioLayout(const FResourceSlot& Slot, const FWaveProperties& Values, FString& Error)
+{
+	static constexpr const TCHAR* Modes[] = {
+	    TEXT("ESoundWaveLoadingBehavior::Inherited"), TEXT("ESoundWaveLoadingBehavior::RetainOnLoad"),
+	    TEXT("ESoundWaveLoadingBehavior::PrimeOnLoad"), TEXT("ESoundWaveLoadingBehavior::LoadOnDemand"),
+	    TEXT("ESoundWaveLoadingBehavior::ForceInline")};
+	static constexpr const TCHAR* Rates[] = {
+	    TEXT("ESoundwaveSampleRateSettings::Max"), TEXT("ESoundwaveSampleRateSettings::High"),
+	    TEXT("ESoundwaveSampleRateSettings::Medium"), TEXT("ESoundwaveSampleRateSettings::Low"),
+	    TEXT("ESoundwaveSampleRateSettings::Min")};
+	static_assert(UE_ARRAY_COUNT(Rates) == RateLevels);
+	FWaveHeader Header;
+	FMemoryReader Reader(Slot.Input, true);
+	Header.Serialize(Reader);
+	bool bMatches = false;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Modes); ++Index)
+	{
+		if (Values.LoadingBehavior.Equals(Modes[Index], ESearchCase::CaseSensitive))
+		{
+			bMatches = (Index == 4) == (Header.ForceInline != 0);
+			break;
+		}
+	}
+	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || Slot.Version != Version ||
+	    !Slot.Dependencies.IsEmpty() || Reader.IsError() || !Header.IsValid() || !bMatches ||
+	    !Values.SampleRateQuality.Equals(Rates[Header.RateLevel], ESearchCase::CaseSensitive) ||
+	    Values.NumChannels != Header.Channels || Values.SampleRate != static_cast<int32>(Header.SampleRate))
+	{
+		Error = TEXT("The SoundWave playback properties disagree with the portable audio layout.");
+		return false;
+	}
+	return true;
+}
+} // namespace ModContent::Sound

@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageBuilder.h
- * @brief Coordinates cooking, compilation, and Mod archive creation.
+ * @brief Coordinates portable content and WASM packaging for one project.
  * @details Part of ModTool's author SDK templates.
  */
 #pragma once
@@ -12,15 +12,10 @@ class FJsonObject;
 /// Shared author request format and commandlet packaging workflow.
 namespace Mod::Editor
 {
-#if PLATFORM_MAC
-/// Additional flags used to run the macOS packaging Editor unattended.
-inline constexpr TCHAR MacHeadlessEditorArguments[] = TEXT("-skipminspeccheck -buildmachine -notracethreading");
-#endif
-
 /// Inputs for one build.
 struct FModPackageRequest
 {
-	/// Author project name. Version 5 build requests call this field pluginName.
+	/// Author project name. Build requests call this field pluginName.
 	FString ProjectName;
 	/// Version recorded in the authored Mod package.
 	FString ModVersion;
@@ -32,16 +27,21 @@ struct FModPackageRequest
 	int32 TimeoutMinutes = 120;
 
 	/** @brief Resolves the package inputs for the open project.
-	 * @param OutRequest The resolved build inputs.
-	 * @param OutError The failure explanation.
-	 * @return Whether the inputs are valid.
+	 * @param OutRequest Receives the version, paths and project identity.
+	 * @param OutError Diagnostic if no version or output path is available.
+	 * @validation Delegates project and SDK checks to Validate.
+	 * @return True when the request can be sent to the commandlet.
+	 * @failure Discard OutRequest.
 	 */
 	static bool ForProject(FModPackageRequest& OutRequest, FText& OutError);
-	/** @brief Reads a versioned build request.
+	/** @brief Reads the eight-field commandlet packaging request.
 	 * @param File The request JSON path.
-	 * @param OutRequest The resolved inputs.
+	 * @param OutRequest Receives the validated project inputs on success.
 	 * @param OutError The failure explanation.
+	 * @validation Bounds the file, checks its schema and accepts only an
+	 * empty legacy cookTarget. Delegates project and SDK checks to Validate.
 	 * @return Whether the request is valid.
+	 * @failure OutRequest stays unchanged.
 	 */
 	static bool Read(const FString& File, FModPackageRequest& OutRequest, FText& OutError);
 	/** @brief Returns the wire request.
@@ -50,18 +50,20 @@ struct FModPackageRequest
 	TSharedRef<FJsonObject> ToJson() const;
 	/** @brief Checks the author project and release SDK.
 	 * @param OutError The failure explanation.
-	 * @return Whether cooking can begin.
+	 * @validation Checks project identity, SDK presence, timeout, version
+	 * and output path without creating any files.
+	 * @return Whether packaging can begin.
 	 */
 	bool Validate(FText& OutError) const;
 };
 
-/// Builds the native and cooked payloads for a complete Mod package.
+/// Publishes one archive with portable assets, a WASM program or both.
 class FModPackageBuilder
 {
 public:
 	/** @brief Builds a GUID-based archive from an interactive or automated
 	 * request.
-	 * @param Request Author project inputs in the version 5 request format.
+	 * @param Request Project inputs shared by all target platforms.
 	 * @param WorkDirectory Private task directory.
 	 * @param OutResult Receives the artifact metadata or an error.
 	 * @validation Rechecks project paths at build time and delegates identity
@@ -70,7 +72,7 @@ public:
 	 * DefaultGame.ini.
 	 * @failure The workspace and established identity remain available for
 	 * diagnosis and retries.
-	 * @return True when the complete selected target set has been published.
+	 * @return True when the requested package has been published.
 	 */
 	static bool Build(const FModPackageRequest& Request, const FString& WorkDirectory,
 	                  TSharedRef<FJsonObject> OutResult);
