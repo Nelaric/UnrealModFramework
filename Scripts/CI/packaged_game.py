@@ -170,12 +170,10 @@ class GamePipeline:
             NAME=name,
             TOKEN=f"{key}-{token}",
         )
-        cook_target = ""
         if key == "mixed":
             asset = root / "Content/BP_Probe.uasset"
             self.commandlet(self.project, "MakeProbeAsset", f"-AssetOutput={asset}", "create-blueprint")
             require(asset.is_file() and asset.stat().st_size, "Editor did not save the Blueprint")
-            cook_target = self.target.cook_target
 
         request = root / "Saved/ModPackaging/CI/Request.json"
         destination = self.inputs / f"{key}.mod"
@@ -187,7 +185,6 @@ class GamePipeline:
                 "packageProject": True,
                 "pluginName": name,
                 "modVersion": "1.0.0",
-                "cookTarget": cook_target,
                 "extensionsFile": "",
                 "outputFile": str(destination),
                 "timeoutMinutes": 25,

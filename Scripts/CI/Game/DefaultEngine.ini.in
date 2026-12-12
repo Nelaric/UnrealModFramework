@@ -25,5 +25,6 @@ BundleIdentifier=@BUNDLE@
 [/Script/MacTargetPlatform.XcodeProjectSettings]
 bUseModernXcode=True
 bUseAutomaticCodeSigning=False
+bMacSignToRunLocally=True
 BundleIdentifier=@BUNDLE@
 CodeSigningTeam=@TEAM@
