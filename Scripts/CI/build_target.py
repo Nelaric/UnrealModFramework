@@ -333,11 +333,17 @@ class Target:
     def toolchain(self):
         sys.path.insert(0, str(self.installer / "Scripts"))
         from platforms import configure
+        from resolve_dependencies import POLICY
         from targets import DOTNET_SDK, VERSION, select
 
         target = select(self.host.key + "-editor")
         target.require_native_host()
         require(target.runner == self.host.runner and VERSION == ENGINE_VERSION, "Unexpected UMFCI host toolchain")
+        if self.host.system == "Linux":
+            # Use the release's matching sysroot instead of installing a second copy on the runner.
+            bundled = self.sdk / "Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64" / POLICY["linux"]["sdk"]
+            if (bundled / "ToolchainVersion.txt").is_file():
+                os.environ["LINUX_MULTIARCH_ROOT"] = str(bundled)
         toolchain, _ = configure(target, self.work)
         dotnet_bin = shutil.which("dotnet")
         require(dotnet_bin, "The UMFCI .NET SDK is not installed")
