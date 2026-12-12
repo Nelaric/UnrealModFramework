@@ -133,15 +133,15 @@ bool FNativeExtension::Open(const Mod::Loader::FMountedPackage& Package, TShared
                             UModNativeExtensionInstance& Instance, TSharedRef<FModExtensionWorld> State, FString& Error)
 {
 	static const UMF_ExtensionHostV0 Host{sizeof(UMF_ExtensionHostV0),
-	                                         UMF_NATIVE_SDK_ABI_VERSION,
-	                                         &Register,
-	                                         &Unregister,
-	                                         &Next,
-	                                         &FindHostQuery,
-	                                         &Log,
-	                                         &ResolveObject,
-	                                         &Reference,
-	                                         &ObjectPath};
+	                                      UMF_NATIVE_SDK_ABI_VERSION,
+	                                      &Register,
+	                                      &Unregister,
+	                                      &Next,
+	                                      &FindHostQuery,
+	                                      &Log,
+	                                      &ResolveObject,
+	                                      &Reference,
+	                                      &ObjectPath};
 	SessionId = AllocateToken();
 	if (!SessionId)
 	{

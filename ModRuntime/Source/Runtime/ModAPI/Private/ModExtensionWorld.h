@@ -323,7 +323,9 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 	 * @return Borrowed caller, valid until its map is mutated, or an API error.
 	 */
 	TModResult<const Mod::API::FCaller*> FindOrCreateAPICaller(const FObjectKey& Owner, const FString& ModId);
-	/// Checks whether the borrowed registry is still the host's current one.
+	/** @brief Checks the identity of the borrowed registry.
+	 * @return True if the host still exposes the borrowed registry.
+	 */
 	bool HasCurrentAPIRegistry() const;
 	/** @brief Keeps the first registration diagnostic for this preparation.
 	 * @param Describe Builds the diagnostic only when it will be recorded.

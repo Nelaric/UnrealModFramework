@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file CommandDefinition.h
- * @brief Declares the ModTool command and option contracts shared by parsing and help.
+ * @brief Defines commands and options shared by ModTool parsing and help.
 
  */
 #pragma once
@@ -9,7 +9,7 @@
 #include <span>
 #include <string_view>
 
-/// Defines ModTool's command-line interface independently of business dispatch.
+/// Defines ModTool's command syntax for parsing and help.
 namespace Mod::Tools
 {
 /// Selects the business group to dispatch.
@@ -54,7 +54,7 @@ enum class CommandId
 	InspectBundle,
 };
 
-/// Controls listing in group help. Both kinds can be invoked and have command help.
+/// Controls group help visibility. Both forms support invocation and help.
 enum class CommandVisibility
 {
 	Public,
@@ -71,7 +71,7 @@ enum class OptionType
 	Enumeration,
 };
 
-/// Defines a named argument. All views in a definition refer to static storage.
+/// Defines a named argument using views of static storage.
 struct OptionDefinition
 {
 	/// Complete option spelling, including the leading double hyphen.
@@ -144,7 +144,7 @@ inline constexpr GlobalOption GlobalOptions[] = {
     {GlobalAction::Version, "--version", "Print the ModTool version.", true},
 };
 
-/// Canonical option definitions used by command declarations and by their consumers.
+/// Shared options used by command declarations and their consumers.
 namespace Options
 {
 /// Build configurations accepted by Unreal Build Tool.

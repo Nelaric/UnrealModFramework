@@ -30,8 +30,7 @@ public:
 private:
 	/** @brief Prints scoped usage to stdout.
 	 * @param Group Selected group, or null when showing application help.
-
-	 * * @param Command Selected command, or null when showing broader help.
+	 * @param Command Selected command, or null when showing broader help.
 	 * @return The status of writing the
 	 * usage.
 	 */
@@ -41,7 +40,7 @@ private:
 	 */
 	static int ShowVersion();
 
-	/** @brief Dispatches declaration scanning, snapshot validation or target generation.
+	/** @brief Dispatches scanning, snapshot validation or target generation.
 	 * @param Command Selected
 	 * header operation.
 	 * @param Arguments Validated options of that operation.

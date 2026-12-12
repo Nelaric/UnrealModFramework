@@ -139,10 +139,7 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Load Completed"))
 	MODLOADER_API void ExecuteOnModLoadCompleted(const FModLoadNotification& Result);
-	/** @brief Executes the on mod load completed implementation for the mod
-	 * instance.
-	 * @param Result Completed startup or manual load attempt.
-	 */
+	/// Default handler for a completed startup or manual load attempt.
 	virtual void ExecuteOnModLoadCompleted_Implementation(const FModLoadNotification& /*Result*/)
 	{
 	}

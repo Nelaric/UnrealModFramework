@@ -222,7 +222,8 @@ void UEBuildAdapter::RefreshUEWatches(const fs::path& ContextSetPath)
 	if (!Batch.is_object() || Batch.value("format", "") != Tools::ArtifactProtocol::GeneratedArtifacts.Name ||
 	    !Batch.contains("schemaVersion") || !Batch.at("schemaVersion").is_number_integer() ||
 	    Batch.at("schemaVersion") != Tools::ArtifactProtocol::GeneratedArtifacts.Version ||
-	    Batch.value("status", "") != "Complete" || !Batch.contains("watchedDirectories") || !Batch.contains("inputFiles"))
+	    Batch.value("status", "") != "Complete" || !Batch.contains("watchedDirectories") ||
+	    !Batch.contains("inputFiles"))
 	{
 		return;
 	}
@@ -286,8 +287,7 @@ Json UEBuildAdapter::FinalizeUETarget(const fs::path& ContextSetPath, const fs::
 	{
 		throw std::runtime_error("SDK-only generation cannot verify a linked host target.");
 	}
-	const auto Engine =
-	    Path::ResolvePath(ContextSet.parent_path(), ContextDocument::Text(Pipeline, "engineDirectory"));
+	const auto Engine = Path::ResolvePath(ContextSet.parent_path(), ContextDocument::Text(Pipeline, "engineDirectory"));
 	return FinalizeDirectHost(Batch, Target, Project, Engine, UBTReceipt, Hash::HashBytes(UBTBytes),
 	                          ContextSet.parent_path() / "host-link.json");
 }

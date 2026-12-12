@@ -43,8 +43,7 @@ Json ContextDocument::ReadJson(const fs::path& Path)
 void ContextDocument::RequireFormat(const Json& Document, std::string_view Format, int Version)
 {
 	if (!Document.is_object() || Document.value("format", "") != Format || !Document.contains("schemaVersion") ||
-	    !Document["schemaVersion"].is_number_integer() ||
-	    Document.at("schemaVersion") != Version)
+	    !Document["schemaVersion"].is_number_integer() || Document.at("schemaVersion") != Version)
 	{
 		throw std::runtime_error("Unsupported format or schemaVersion for " + std::string(Format) + ".");
 	}

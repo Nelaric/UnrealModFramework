@@ -259,8 +259,8 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 		const bool bPatch = Field.Key == TEXT("patches");
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
 		if ((!bContent && !bPatch && Field.Key != TEXT("dependencies") && Field.Key != TEXT("services") &&
-		     Field.Key != TEXT("contracts") &&
-		     Field.Key != TEXT("provides") && Field.Key != TEXT("incompatible") && Field.Key != TEXT("requiredGrants")) ||
+		     Field.Key != TEXT("contracts") && Field.Key != TEXT("provides") && Field.Key != TEXT("incompatible") &&
+		     Field.Key != TEXT("requiredGrants")) ||
 		    !Field.Value->TryGetArray(Entries) || Entries->Num() > 256)
 		{
 			return false;

@@ -239,8 +239,8 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		std::ostringstream Header, Framework;
 		Aggregate << "#include " << CppLiteral::Literal(PublicHeader) << "\n";
 		Header << License << "/** @file " << PublicHeader << " */\n#pragma once\n\n"
-		       << "#include "
-		       << CppLiteral::Literal(bRoot ? "ModBehavior.h" : HeaderName(Classes.at(Behavior.Base))) << "\n";
+		       << "#include " << CppLiteral::Literal(bRoot ? "ModBehavior.h" : HeaderName(Classes.at(Behavior.Base)))
+		       << "\n";
 		if (bRoot)
 		{
 			Header << "#include \"" << Plugin << "API.h\"\n";
@@ -249,8 +249,8 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			Header << "#include \"Misc/Optional.h\"\n";
 		}
-		Header << "#include "
-		       << CppLiteral::Literal(PublicHeader.substr(0, PublicHeader.size() - 2) + ".generated.h") << "\n\n";
+		Header << "#include " << CppLiteral::Literal(PublicHeader.substr(0, PublicHeader.size() - 2) + ".generated.h")
+		       << "\n\n";
 		std::set<std::string> References;
 		for (const auto& API : Behavior.APIs)
 		{
@@ -277,15 +277,14 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		       << "UCLASS(BlueprintType, Blueprintable, MinimalAPI, meta = (ModBehavior, DisplayName = "
 		       << CppLiteral::Literal(DisplayName + " Mod Behavior") << "))\n"
 		       << "class " << Name << " : public "
-		       << (bRoot ? RootClass
-		                 : EditorBehaviorClassName(Classes.at(Behavior.Base).PublicHeader))
+		       << (bRoot ? RootClass : EditorBehaviorClassName(Classes.at(Behavior.Base).PublicHeader))
 		       << "\n{\n\tGENERATED_BODY()\n";
 		Header << "\npublic:\n";
 		WriteAcquisition(Header, Source, Behavior, DisplayName, Name, APIMacro);
 		for (const auto& API : Behavior.APIs)
 		{
-			TypedMethodWriter::WriteTypedMethod(Header, Source, API, ViewNames, "", "E" + Plugin + "CallOutcome",
-			                                    Name, APIMacro, Plugin, &ViewSignatures);
+			TypedMethodWriter::WriteTypedMethod(Header, Source, API, ViewNames, "", "E" + Plugin + "CallOutcome", Name,
+			                                    APIMacro, Plugin, &ViewSignatures);
 		}
 		auto& Internal = Framework;
 		Internal << "\nprotected:\n"
@@ -304,7 +303,8 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 				{
 					const auto Dispatch = "Execute" + Method;
 					Header << "\n\t" << CppLiteral::LineDoc << " Receives the published " << Stage << " callback.\n"
-					       << "	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = \"Mod|" << (Stage == "Event" ? "Event" : "Hook")
+					       << "	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = \"Mod|"
+					       << (Stage == "Event" ? "Event" : "Hook")
 					       << "\", meta = (DisplayName = " << CppLiteral::Literal(Method) << "))\n\t";
 					Header << APIMacro << " void " << Dispatch << "();\n"
 					       << "\tvirtual " << APIMacro << " void " << Dispatch << "_Implementation();\n"

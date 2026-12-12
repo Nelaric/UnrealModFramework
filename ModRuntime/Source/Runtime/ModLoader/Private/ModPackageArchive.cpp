@@ -79,7 +79,7 @@ struct FArchiveLayout
 	uint64 IndexSize = 0;
 };
 
-/// Non-payload sections read in file order, with bounds verified by the header.
+/// Non-payload sections in file order with header-verified bounds.
 struct FArchiveSections
 {
 	FArchiveLayout Layout;

@@ -218,8 +218,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 	        {
 		        FServiceOffer Entry;
 		        if (!Name(Json, TEXT("id"), Entry.Id) || !Name(Json, TEXT("typeId"), Entry.TypeId) ||
-		            !ReadSignature(Json, Entry.Signature) ||
-		            !Json.TryGetStringField(TEXT("version"), Entry.Version) ||
+		            !ReadSignature(Json, Entry.Signature) || !Json.TryGetStringField(TEXT("version"), Entry.Version) ||
 		            !FVersionRange{}.Contains(Entry.Version) ||
 		            (Json.HasField(TEXT("permission")) && !Name(Json, TEXT("permission"), Entry.Permission)) ||
 		            (Json.HasField(TEXT("patch")) && !Name(Json, TEXT("patch"), Entry.Patch)) ||
@@ -354,9 +353,8 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		            !Name(Json, TEXT("anchor"), Entry.Anchor) ||
 		            (Json.HasField(TEXT("conflictKey")) && !Name(Json, TEXT("conflictKey"), Entry.ConflictKey)) ||
 		            static_cast<int>(bActor) + static_cast<int>(bComponent) + static_cast<int>(bData) != 1 ||
-		            (Json.HasField(TEXT("dataId")) != bData) ||
-		            !Required(Json, Entry.bRequired) || !ReadNames(Json, TEXT("after"), Entry.After) ||
-		            Entry.After.Contains(Entry.Id) ||
+		            (Json.HasField(TEXT("dataId")) != bData) || !Required(Json, Entry.bRequired) ||
+		            !ReadNames(Json, TEXT("after"), Entry.After) || Entry.After.Contains(Entry.Id) ||
 		            !ReadNames(Json, TEXT("requiresServices"), Entry.RequiresServices) ||
 		            (Json.HasField(TEXT("waitSeconds")) &&
 		             (Entry.bRequired || !Json.TryGetNumberField(TEXT("waitSeconds"), WaitSeconds) ||

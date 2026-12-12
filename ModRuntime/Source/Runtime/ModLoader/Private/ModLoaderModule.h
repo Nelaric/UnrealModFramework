@@ -30,7 +30,9 @@ public:
 	/// Stops new work and drains the directory watcher.
 	void ShutdownModule() override;
 
-	/// Process mounts and native images require a stable module.
+	/** @brief Reports whether the loader supports dynamic reloading.
+	 * @return False because mounts and native images need a stable module.
+	 */
 	bool SupportsDynamicReloading() override;
 
 	/// @copydoc IModLoaderModule::LoadPackage
@@ -60,7 +62,9 @@ public:
 	/// @copydoc IModLoaderModule::RequireRestart
 	void RequireRestart(const FString& Reason) override;
 
-	/// May be polled while another thread queues a completion.
+	/** @brief Reports PIE activity while load completions may be queued.
+	 * @return True while an editor play session is active.
+	 */
 	bool IsPIEActive() const;
 
 #if WITH_EDITOR
@@ -101,20 +105,35 @@ private:
 		/// Hides a departed source until release is possible.
 		bool bSourceRemoved = false;
 
-		/// True while new sessions may see or pin this mount.
+		/** @brief Checks whether new sessions can use this mount.
+		 * @return True before removal or unload notification is recorded.
+		 */
 		bool IsAvailableForSessions() const
 		{
 			return !bUnloadNotified && !bSourceRemoved;
 		}
 	};
 
-	/// Prepares and admits an archive under the loader's reentry guard.
+	/** @brief Prepares and admits an archive under the loader's reentry guard.
+	 * @param Path Path of the archive to load.
+	 * @param Policy Host selection, grants and compatibility requirements.
+	 * @return Load outcome, including the diagnostic on failure.
+	 */
 	FLoadResult LoadPackageImpl(const FString& Path, const FLoadPolicy& Policy);
 
-	/// Prepares a batch under one deadline and reports results in scan order.
+	/** @brief Prepares a batch under one deadline and reports it in scan order.
+	 * @param Directory Directory to scan for archives.
+	 * @param Policy Host selection, grants and compatibility requirements.
+	 * @param bStartup True when loading the startup package set.
+	 * @return Load outcomes in scan order.
+	 */
 	TArray<FLoadResult> LoadDirectoryImpl(const FString& Directory, const FLoadPolicy& Policy, bool bStartup = false);
 
-	/// Applies host admission policy before updating the package metadata.
+	/** @brief Applies host admission policy before updating package metadata.
+	 * @param Policy Host selection, grants and compatibility requirements.
+	 * @param Result Prepared package and its mutable admission outcome.
+	 * @return True when the host admits the package.
+	 */
 	bool AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Result);
 
 	/** @brief Admits and mounts a batch in resolved dependency order.
@@ -126,33 +145,58 @@ private:
 	 */
 	FString CommitPackages(TArrayView<Private::FPackageLoad> Loads, const FLoadPolicy& Policy);
 
-	/// Commits in plan order and classifies duplicate results after any rollback.
+	/** @brief Commits in plan order and classifies duplicate results.
+	 * @param MountOrder Archive preparations in resolved dependency order.
+	 * @param Loads All archive preparations and their mutable outcomes.
+	 * @return Plan diagnostic, or an empty string on success.
+	 */
 	FString MountInDependencyOrder(TConstArrayView<Private::FPackageLoad*> MountOrder,
 	                               TArrayView<Private::FPackageLoad> Loads);
 
-	/// Unwinds only mounts created by this batch, in reverse dependency order.
+	/** @brief Unwinds this batch's new mounts in reverse dependency order.
+	 * @param NewMounts Mounts created by the batch, in commit order.
+	 * @param PlanError Diagnostic copied to the affected load outcomes.
+	 */
 	void RollBackMounts(TConstArrayView<Private::FPackageLoad*> NewMounts, const FString& PlanError);
 
-	/// Delivers a completed load or queues an owned copy for the Game Thread.
+	/** @brief Delivers or queues a load completion on the Game Thread.
+	 * @param Origin Operation that initiated the load.
+	 * @param Path Source path reported to listeners.
+	 * @param Results Load outcomes to deliver or copy to the queue.
+	 */
 	void PublishCompletion(ELoadOrigin Origin, const FString& Path, TConstArrayView<FLoadResult> Results);
 
-	/// Exposes the origin PIE session only for the duration of the broadcast.
+	/** @brief Exposes the origin PIE session during a completion broadcast.
+	 * @param Origin Operation that initiated the load.
+	 * @param Path Source path reported to listeners.
+	 * @param Results Load outcomes to broadcast.
+	 * @param PIESession Originating PIE session ID, or zero outside PIE.
+	 */
 	void DispatchCompletion(ELoadOrigin Origin, const FString& Path, TConstArrayView<FLoadResult> Results,
 	                        [[maybe_unused]] uint64 PIESession);
 
-	/// Processes removals, watched loads and a bounded batch of notifications.
+	/** @brief Processes removals, watched loads and queued notifications.
+	 * @return True to keep the Game Thread ticker registered.
+	 */
 	bool TickCompletions(float);
 
 	/// Consumes prepared archive changes on the Game Thread.
 	void TickWatchedDirectory();
 
-	/// Marks the record first so reentry cannot notify twice.
+	/** @brief Marks a mount before delivering its unload notification.
+	 * @param Record Active mount whose listeners will be notified once.
+	 */
 	void NotifyBeforeUnload(FMountedRecord& Record);
 
-	/// Releases engine registrations after package references have drained.
+	/** @brief Releases registrations after package references have drained.
+	 * @param Record Mount whose engine registrations will be released.
+	 * @return True on release, or false when a restart is required.
+	 */
 	bool Unmount(FMountedRecord& Record);
 
-	/// Confirms each removal refers to the active mount before marking it.
+	/** @brief Marks active mounts whose source archives have disappeared.
+	 * @param RemovedSources Removed archive paths indexed by Mod ID.
+	 */
 	void UnloadRemovedSources(const TMap<FString, FString>& RemovedSources);
 
 	/// Waits for package leases before notifying and releasing engine resources.
@@ -161,16 +205,27 @@ private:
 	/// Stops watching and sends unload notifications while content is live.
 	void NotifySessionEnding();
 
-	/// Notifies mounts on process exit before World resources are released.
+	/** @brief Notifies mounts before World resources are released on exit.
+	 * @param World World entering teardown.
+	 */
 	void BeginGameShutdown(UWorld* World);
 
-	/// Checks whether the process or current PIE session accepts Mod loads.
+	/** @brief Checks whether the current session can mount Mods.
+	 * @return True in a game process or active PIE outside commandlets.
+	 */
 	bool CanMountInCurrentSession() const;
 
-	/// Checks thread, reentry and process admission before validating policy.
+	/** @brief Checks thread, reentry and session admission before policy.
+	 * @param Policy Host load policy to validate.
+	 * @param Result Receives the reason for a rejected load.
+	 * @return True when the load is admissible.
+	 */
 	bool CanLoad(const FLoadPolicy& Policy, FLoadResult& Result) const;
 
-	/// Rechecks the host session after admission and mounts one prepared archive.
+	/** @brief Rechecks the host session and mounts a prepared archive.
+	 * @param Prepared Archive preparation to commit.
+	 * @param Result Admitted package and its mutable mount outcome.
+	 */
 	void Commit(const Private::FPreparedPackage& Prepared, FLoadResult& Result);
 
 	/** @brief Scans the installed Mod directory and publishes the startup results.
@@ -178,7 +233,9 @@ private:
 	 */
 	void LoadAtStartup();
 
-	/// Reports the result for each archive or batch diagnostic.
+	/** @brief Logs archive results and batch diagnostics.
+	 * @param Results Load outcomes to report.
+	 */
 	static void LogLoadResults(TConstArrayView<FLoadResult> Results);
 
 #if WITH_EDITOR

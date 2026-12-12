@@ -121,26 +121,42 @@ struct FBindingState
 namespace Private
 {
 /** @brief Checks the caller, its issuing registry and its scope lifetime.
+ * @param Registry Registry in which the caller will be used.
+ * @param Caller Caller state to check.
  * @return True when the caller is usable in this registry.
  */
 bool CallerAlive(const TSharedPtr<FRegistryState>& Registry, const TSharedPtr<FCallerState>& Caller);
 /** @brief Resolves a registered type ID while ignoring revoked descriptors.
+ * @param Registry Registry containing the type descriptors.
+ * @param TypeId Identifier of the requested type.
  * @pre The registry storage remains alive for use of the returned pointer.
  * @return Borrowed map entry, or nullptr when the ID has no active view.
  */
 const TSharedPtr<FTypeState>* FindActiveType(const FRegistryState& Registry, FName TypeId);
 /** @brief Selects where to search for a provider from an authorized scope.
+ * @param ProviderScope Scope required by the provider type.
+ * @param CallerScope Scope in which the caller was authorized.
  * @pre CallerScope is live. A Player scope has a parent World scope.
  * @return The parent for World views, or the caller's own scope otherwise.
  */
 const TSharedPtr<FScopeState>& SelectProviderScope(EScope ProviderScope, const TSharedPtr<FScopeState>& CallerScope);
 /** @brief Finds the first active registration for the exact provider key.
+ * @param Registry Registry containing the provider registrations.
+ * @param Service Name of the service to resolve.
+ * @param Type Active type descriptor of the requested service.
+ * @param Scope Scope selected for the provider lookup.
  * @pre The caller has selected the type and scope for this lookup.
  * @return The registration or an empty pointer. The object may have expired.
  */
 TSharedPtr<FProviderState> FindActiveProvider(const FRegistryState& Registry, const FName Service,
                                               const TSharedPtr<FTypeState>& Type, const TSharedPtr<FScopeState>& Scope);
 /** @brief Constructs a binding record before its lifetime and object checks.
+ * @param Registry Registry that issued the caller and type.
+ * @param Caller Caller for which the binding is created.
+ * @param Scope Scope to which the target is bound.
+ * @param Type Descriptor of the target interface.
+ * @param Object Object referenced weakly by the binding.
+ * @param Provider Provider registration, or nullptr for a direct binding.
  * @pre Registry, Caller, Scope and Type were resolved by the entry point.
  * @return An unpublished binding to the weak target and its provider.
  */
@@ -150,6 +166,7 @@ TSharedPtr<FBindingState> MakeBinding(const TSharedPtr<FRegistryState>& Registry
                                       TSharedPtr<FProviderState> Provider = nullptr);
 /** @brief Checks thread, binding lifetime, scope and receiver in that order.
  * @return The first failure, or None while those guarantees hold.
+ * @param Binding Binding record to validate.
  * @note Recheck after a callback or another operation that can change
  * registry state or the target's lifetime.
  */

@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file CommandLineParser.h
- * @brief Resolves one ModTool invocation and validates its command-line syntax.
+ * @brief Resolves ModTool invocations and validates command-line syntax.
  */
 #pragma once
 
@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-/// Command-line validation has no dependency on project state or filesystem contents.
+/// Validates command-line syntax using only the supplied tokens.
 namespace Mod::Tools
 {
 /// Reports invalid CLI syntax with the corresponding help invocation.
@@ -24,11 +24,12 @@ public:
 	using std::runtime_error::runtime_error;
 };
 
-/// Validated option values for the selected command. Text borrows argv or static defaults.
+/// Validated options, with text borrowed from argv or static defaults.
 class ParsedOptions
 {
 public:
-	/** @brief Returns a required or defaulted text, identifier, commit or enumeration value.
+	/** @brief Returns a required or defaulted text, identifier, commit or
+	 * enumeration value.
 	 * @param Option The
 	 * declared option, supplied or defaulted by the parser.
 	 * @return Non-owning value valid while the original
@@ -50,7 +51,7 @@ public:
 	 */
 	const std::filesystem::path* FindPath(const OptionDefinition& Option) const;
 
-	/** @brief Returns the values of a repeatable text option in command-line order.
+	/** @brief Returns repeatable text values in command-line order.
 	 * @param Option The declared
 	 * text option.
 	 * @return Owned text values suitable for passing to the business operation.
@@ -66,7 +67,7 @@ private:
 		/// Borrowed text or owned native path.
 		std::variant<std::string_view, std::filesystem::path> Value;
 	};
-	/// Supplied or defaulted values, with repeated arguments retained in input order.
+	/// Supplied and defaulted values in input order, including repeats.
 	std::vector<Entry> Values;
 
 	/** @brief Finds the first occurrence of the named option.
@@ -79,7 +80,7 @@ private:
 	friend class CommandLineParser;
 };
 
-/// Parsed request that can be dispatched without any further CLI syntax checks.
+/// Parsed request ready for dispatch after command-line validation.
 struct Invocation
 {
 	/// Selects either a global switch or the business operation.
@@ -109,7 +110,8 @@ public:
 	 * executable. Keep them alive while using the result.
 	 * @return Scoped invocation ready for help, version or
 	 * business dispatch.
-	 * @throws CommandLineError if the tokens violate the selected command's syntax.
+	 * @throws CommandLineError if the tokens violate the selected
+	 * command's syntax.
 	 */
 	static Invocation Parse(std::span<const std::string> Arguments);
 };

@@ -72,7 +72,11 @@ struct FModExtensionSession
 
 private:
 	/** @brief Starts native and persistent UE instances for pinned packages.
+	 * @param Game Game instance that owns the persistent Mod instances.
+	 * @param Results Load outcomes used to identify the pinned packages.
+	 * @param Error Receives the startup diagnostic on failure.
 	 * @pre Packages and grants are admitted. The host keeps this session alive.
+	 * @return True if startup completes for all pinned packages.
 	 * @failure Stops at the first failed startup. ReleaseInstances clears
 	 * objects and native sessions retained so far.
 	 */

@@ -118,8 +118,7 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 	const auto Document = Json::parse(TextFile::ReadTextFile(File));
 	if (!Document.is_object() || Document.value("format", "") != "UMF.BlueprintExports" ||
 	    !Document.contains("schemaVersion") || !Document.at("schemaVersion").is_number_integer() ||
-	    Document.at("schemaVersion") != 0 ||
-	    !Document.at("types").is_array() || !Document.at("inputs").is_array())
+	    Document.at("schemaVersion") != 0 || !Document.at("types").is_array() || !Document.at("inputs").is_array())
 	{
 		throw std::runtime_error("Expected a UMF.BlueprintExports v0 snapshot.");
 	}

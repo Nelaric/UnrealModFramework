@@ -45,8 +45,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	}
 	for (const char* Key : {"contractHash", "projectionHash", "nativeABIHash"})
 	{
-		Mod::BuildTool::Hash::RequireDigest(
-		    JsonDocument::Text(Contract, Key), Key);
+		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Contract, Key), Key);
 	}
 	if (Contract.contains("connectionDescriptor"))
 	{
@@ -70,9 +69,9 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		}
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Lifecycle, "resourceHash"), "modLifecycle.resourceHash");
 	}
-	if (bHasLifecycle && (!Contract.contains("blueprintBehaviorVersion") ||
-	                      !Contract.at("blueprintBehaviorVersion").is_number_integer() ||
-	                      Contract.at("blueprintBehaviorVersion") != 0))
+	if (bHasLifecycle &&
+	    (!Contract.contains("blueprintBehaviorVersion") ||
+	     !Contract.at("blueprintBehaviorVersion").is_number_integer() || Contract.at("blueprintBehaviorVersion") != 0))
 	{
 		throw std::runtime_error("Unsupported Blueprint behavior projection.");
 	}
@@ -433,8 +432,7 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	}
 	for (const char* Key : {"contractHash", "projectionHash", "nativeABIHash"})
 	{
-		if (Connection.at(Key) !=
-		    Request.Contract.at(Key))
+		if (Connection.at(Key) != Request.Contract.at(Key))
 		{
 			throw std::runtime_error(std::string("Native connection descriptor mismatch: ") + Key);
 		}

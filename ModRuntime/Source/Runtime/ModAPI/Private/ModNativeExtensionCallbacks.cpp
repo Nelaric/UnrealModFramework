@@ -424,9 +424,8 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV0& Registration, ui
 	}
 	FString Id, Signature, Key;
 	if (Registration.StructSize != sizeof(Registration) || Registration.Stage > UMF_ExtensionOn ||
-	    Registration.Operations > 31 || !Registration.Callback ||
-	    !ReadString(Registration.Id, 128, Id) || !ReadString(Registration.Signature, 64, Signature) ||
-	    !ReadString(Registration.Key, 96, Key))
+	    Registration.Operations > 31 || !Registration.Callback || !ReadString(Registration.Id, 128, Id) ||
+	    !ReadString(Registration.Signature, 64, Signature) || !ReadString(Registration.Key, 96, Key))
 	{
 		return UMF_ExtensionInvalid;
 	}
@@ -486,8 +485,7 @@ uint32 FNativeExtension::Add(const UMF_ExtensionRegistrationV0& Registration, ui
 			return UMF_ExtensionInvalid;
 		}
 		Callback->SourceTypeId = FName(TypeId);
-		if (!State->RestrictInheritedSource(Definition, Callback->SourceTypeId, Callback->SourceTypeSignature,
-		                                    Handler))
+		if (!State->RestrictInheritedSource(Definition, Callback->SourceTypeId, Callback->SourceTypeSignature, Handler))
 		{
 			return UMF_ExtensionSignature;
 		}

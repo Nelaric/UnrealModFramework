@@ -44,8 +44,7 @@ void BuildTargetArtifacts(GenerationInput Input, const GenerationRequest& Reques
 	const fs::path AnalysisDatabase = Input.Database;
 	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Request.MetadataOptions, Request.ClangLibrary,
 	                                          AnalysisDatabase, Request.bSDKContract, Progress);
-	const auto HookWork =
-	    SourceToolInvocation::Prepare(Model, AnalysisDatabase, Request.ClangLibrary);
+	const auto HookWork = SourceToolInvocation::Prepare(Model, AnalysisDatabase, Request.ClangLibrary);
 	Tools::WorkflowPlan Exports;
 	auto Hooks = Exports.Add(
 	    [&]
@@ -137,9 +136,9 @@ void GenerateTargetArtifacts(const fs::path& RequestFile)
 		    .bSDKContract = Purpose == "SdkContract",
 		};
 	};
-	const auto Request = CollectPaths(ReadPath("outputDirectory", true), ReadPath("metadataOptions", false),
-	                                  ReadPath("libclang", false), ReadPath("lifecycleSource", false),
-	                                  ReadPath("blueprintSnapshot", false));
+	const auto Request =
+	    CollectPaths(ReadPath("outputDirectory", true), ReadPath("metadataOptions", false), ReadPath("libclang", false),
+	                 ReadPath("lifecycleSource", false), ReadPath("blueprintSnapshot", false));
 	BuildTargetArtifacts(std::move(Input), Request);
 }
 } // namespace Mod::HeaderTool

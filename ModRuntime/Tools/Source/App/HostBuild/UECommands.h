@@ -14,7 +14,7 @@ namespace Mod::BuildTool
 {
 struct UEHookTarget;
 
-/// Builds domain inputs from validated CLI options and returns the operation status.
+/// Adapts validated CLI options to host build and metadata operations.
 class UECommands
 {
 public:
@@ -67,12 +67,13 @@ public:
 	 * may throw.
 	 */
 	static int FinalizeTarget(const Tools::ParsedOptions& Arguments);
-	/** @brief Resolves the Editor target and writes pre-build or post-build evidence.
+	/** @brief Resolves the Editor target and writes build evidence.
 	 * @param Arguments Validated
 	 * Editor target options.
 	 * @param WriteEvidence Operation for the corresponding Editor build stage.
 	 *
-	 * @return Zero. Evidence failures are diagnostic so unsupported hosts can build.
+	 * @return Zero. Evidence failures are diagnostic so unsupported hosts can
+	 * build.
 	 * @throws std::exception if the
 	 * engine or project path cannot be resolved.
 	 */
@@ -80,19 +81,17 @@ public:
 	                                    void (*WriteEvidence)(const UEHookTarget&));
 	/** @brief Stages host sources for a stock UBT build.
 	 * @param Arguments Validated project and target options.
-
-	 * * @return Zero on success. Business errors may throw.
+	 * @return Zero on success. Business errors may throw.
 	 */
 	static int StageHostSources(const Tools::ParsedOptions& Arguments);
 	/** @brief Builds the selected project target.
 	 * @param Arguments Validated engine, project and target options.
-
-	 * * @return Zero on success. Business errors may throw.
+	 * @return Zero on success. Business errors may throw.
 	 */
 	static int BuildProject(const Tools::ParsedOptions& Arguments);
-	/** @brief Builds an isolated Development host with the requested SDK plugin, if supplied.
-	 * @param Arguments
-	 * Validated engine, project and workspace options.
+	/** @brief Builds a Development host in an isolated workspace.
+	 * @param Arguments Validated engine, project and workspace options,
+	 * including the SDK plugin when provided.
 	 * @return The status of writing the JSON report. Business
 	 * errors may throw.
 	 */

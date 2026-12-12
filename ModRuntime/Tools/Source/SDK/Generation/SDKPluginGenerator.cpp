@@ -479,9 +479,8 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		                "\tconst auto* Game = GetTypedOuter<UGameInstance>();\n"
 		                "\treturn Game ? Game->GetWorld() : nullptr;\n}\n";
 		ModuleSource += "\nFString UModInstance::GetModId() const\n{\n\treturn {};\n}\n";
-		ModuleSource +=
-		    "\nbool UModInstance::AcquireWorldAPI(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
-		    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
+		ModuleSource += "\nbool UModInstance::AcquireWorldAPI(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
+		                "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
 		ModuleSource +=
 		    "\nbool UModInstance::AcquireModService(FName, FName, const TCHAR*, uint64& Context, uint64& Object)\n"
 		    "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
@@ -493,19 +492,16 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		    "const TArray<FString>&, float, FModExtensionToken& Token)\n"
 		    "{\n\tToken = {};\n\treturn -1;\n}\n"
 		    "void UModExtensionLibrary::UnregisterModExtension(UModInstance*, const FModExtensionToken&) {}\n";
-		ModuleSource +=
-		    "int32 UModExtensionLibrary::RegisterModBehavior(UObject&, FName, const TCHAR*, FName, "
-		    "EModExtensionStage, FName) { return -1; }\n"
-		    "bool UModExtensionLibrary::GetModBehaviorSource(UObject&, FName, const TCHAR*, "
-		    "FModPayloadObject& OutSource) { OutSource = {}; return false; }\n"
-		    "int32 UModExtensionLibrary::NextModHook(UObject*) { return -1; }\n";
-		ModuleSource +=
-		    "int32 UModExtensionLibrary::ProvideModService(UModInstance*, FName, FName, const FString&, "
-		    "const FString&, FName, UObject*) { return -1; }\n"
-		    "void UModExtensionLibrary::WithdrawModService(UModInstance*, FName) {}\n";
-		ModuleSource +=
-		    "bool UModExtensionLibrary::AcquireModService(UModInstance*, FName, FName, const FString&, "
-		    "int64& Context, int64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
+		ModuleSource += "int32 UModExtensionLibrary::RegisterModBehavior(UObject&, FName, const TCHAR*, FName, "
+		                "EModExtensionStage, FName) { return -1; }\n"
+		                "bool UModExtensionLibrary::GetModBehaviorSource(UObject&, FName, const TCHAR*, "
+		                "FModPayloadObject& OutSource) { OutSource = {}; return false; }\n"
+		                "int32 UModExtensionLibrary::NextModHook(UObject*) { return -1; }\n";
+		ModuleSource += "int32 UModExtensionLibrary::ProvideModService(UModInstance*, FName, FName, const FString&, "
+		                "const FString&, FName, UObject*) { return -1; }\n"
+		                "void UModExtensionLibrary::WithdrawModService(UModInstance*, FName) {}\n";
+		ModuleSource += "bool UModExtensionLibrary::AcquireModService(UModInstance*, FName, FName, const FString&, "
+		                "int64& Context, int64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
 		GeneratedFile::WriteSource(LifecycleModule / "Private" / "ModLoaderModule.cpp", ModuleSource);
 		Modules.push_back({{"Name", "ModLoader"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
 	}

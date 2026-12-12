@@ -12,7 +12,6 @@ namespace Mod::Loader
 {
 struct FMountedPackage;
 
-
 /** @brief Owns one verified native extension image.
  * @par Lifecycle
  * The session owner drains callbacks and calls its teardown entry before

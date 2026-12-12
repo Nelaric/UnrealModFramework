@@ -17,8 +17,8 @@ namespace Mod::BuildTool
 class InspectionCommands
 {
 public:
-	/** @brief Checks a static archive and reports the symbols and file digest as JSON.
-	 * @param Arguments Validated archive path, target and required symbol options.
+	/** @brief Checks an archive and reports its symbols and digest as JSON.
+	 * @param Arguments Validated archive path, target and required symbols.
 	 * @return The status of writing the JSON report. Business errors may throw.
 	 */
 	static int InspectArchive(const Tools::ParsedOptions& Arguments);
@@ -28,7 +28,7 @@ public:
 	 */
 	static int InspectExtension(const Tools::ParsedOptions& Arguments);
 	/** @brief Checks a linked image and reports its file digest as JSON.
-	 * @param Arguments Validated image path, native target and image kind options.
+	 * @param Arguments Validated image path, native target and image kind.
 	 * @return The status of writing the JSON report. Business errors may throw.
 	 */
 	static int InspectBinary(const Tools::ParsedOptions& Arguments);

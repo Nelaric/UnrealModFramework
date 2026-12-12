@@ -203,7 +203,7 @@ extern "C"
 		uint32_t BeforeCount;
 		/// Number of handler keys in the After array.
 		uint32_t AfterCount;
-		/// Published World source type for an inherited handler, or null for the declared source.
+		/// World source type for an inherited handler, or null otherwise.
 		const char* SourceTypeId;
 	} UMF_ExtensionRegistrationV0;
 

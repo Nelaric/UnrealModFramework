@@ -310,12 +310,20 @@ void RegisterOverride(FWorld& World, const T& Object)
 	const auto Key = Object.GetClass().GetName();
 	using Interface = typename T::UMFInterface;
 	constexpr bool bInherited = !std::is_same_v<Interface, Owner>;
-	const UMF_ExtensionRegistrationV0 Registration{
-	    sizeof(UMF_ExtensionRegistrationV0), Stage,
-	    Options.Operations, Options.Priority, Channel::Id, Channel::Signature, Key.data(), Object.GetObjectId(),
-	    &InvokeExtension<T, Method, Channel, Stage>, Options.Before.data(), Options.After.data(),
-	    static_cast<uint32>(Options.Before.size()), static_cast<uint32>(Options.After.size()),
-	    bInherited ? Interface::GameTypeId.data() : nullptr};
+	const UMF_ExtensionRegistrationV0 Registration{sizeof(UMF_ExtensionRegistrationV0),
+	                                               Stage,
+	                                               Options.Operations,
+	                                               Options.Priority,
+	                                               Channel::Id,
+	                                               Channel::Signature,
+	                                               Key.data(),
+	                                               Object.GetObjectId(),
+	                                               &InvokeExtension<T, Method, Channel, Stage>,
+	                                               Options.Before.data(),
+	                                               Options.After.data(),
+	                                               static_cast<uint32>(Options.Before.size()),
+	                                               static_cast<uint32>(Options.After.size()),
+	                                               bInherited ? Interface::GameTypeId.data() : nullptr};
 	uint64 Token = 0;
 	Check(World.Binding.Host->Register(World.Binding.Session, &Registration, &Token));
 }

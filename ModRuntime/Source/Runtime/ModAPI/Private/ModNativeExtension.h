@@ -172,9 +172,15 @@ private:
 	friend class FNativeGameInstance;
 	/// Issues a process-unique token, or zero when the sequence is exhausted.
 	static uint64 AllocateToken();
-	/// Looks up a live World session on the Game Thread.
+	/** @brief Looks up a live World session on the Game Thread.
+	 * @param Session Token issued for the World session.
+	 * @return Pinned session, or an empty pointer if it is unavailable.
+	 */
 	static TSharedPtr<FNativeExtension> FindSession(uint64 Session);
-	/// Maps the host's API error to the versioned ABI status code.
+	/** @brief Maps a host API result to its versioned ABI status.
+	 * @param Error Host API result to encode.
+	 * @return The corresponding ABI status code.
+	 */
 	static uint32 EncodeStatus(Mod::API::EError Error);
 	/// Retires the session's object contexts, player callers and leases.
 	void ReleaseObjectAccess();

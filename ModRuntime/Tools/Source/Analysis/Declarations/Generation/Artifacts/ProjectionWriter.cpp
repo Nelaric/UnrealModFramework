@@ -178,8 +178,7 @@ SDKContractProjection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	                           {"exports", Exports}};
 	if (!Model.LifecycleSource.empty())
 	{
-		Projection.LifecycleExport =
-		    LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource);
+		Projection.LifecycleExport = LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource);
 		Projection.Lifecycle = {{"schemaVersion", 0},
 		                        {"module", "ModLoader"},
 		                        {"resource", LifecycleExport::LifecyclePath},

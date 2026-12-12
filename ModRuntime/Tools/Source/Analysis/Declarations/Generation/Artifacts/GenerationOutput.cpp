@@ -59,7 +59,8 @@ void GenerationOutput::PublishGeneratedFiles(const fs::path& Directory, const st
 				Stale.push_back(Entry.path());
 			}
 		}
-	}	struct OutputFile
+	}
+	struct OutputFile
 	{
 		std::string_view Name;
 		const std::string& Contents;
