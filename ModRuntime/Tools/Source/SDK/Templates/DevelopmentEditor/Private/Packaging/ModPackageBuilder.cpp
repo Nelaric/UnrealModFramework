@@ -600,7 +600,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	TSharedPtr<FJsonObject> Extensions;
 	if (!ReadExtensionManifest(Request.ExtensionsFile, ProjectStage, *Settings, Extensions))
 	{
-		return Fail(TEXT("Invalid extension manifest, Mod GUID, SDK contract or asset path."));
+		return Fail(TEXT("Invalid extension manifest, SDK contract, or asset path."));
 	}
 	if (bHasNative && !Extensions)
 	{
