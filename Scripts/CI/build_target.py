@@ -340,10 +340,16 @@ class Target:
         target.require_native_host()
         require(target.runner == self.host.runner and VERSION == ENGINE_VERSION, "Unexpected UMFCI host toolchain")
         if self.host.system == "Linux":
-            # Use the release's matching sysroot instead of installing a second copy on the runner.
-            bundled = self.sdk / "Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64" / POLICY["linux"]["sdk"]
+            # UBT injects the in-tree Clang 18 builtin headers into the compilation database.
+            # Keep the same compiler and sysroot external so libclang 21 uses its own intrinsics.
+            version = POLICY["linux"]["sdk"]
+            bundled = self.sdk / "Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64" / version
+            external = self.work / "linux-toolchain" / version
             if (bundled / "ToolchainVersion.txt").is_file():
-                os.environ["LINUX_MULTIARCH_ROOT"] = str(bundled)
+                external.parent.mkdir(exist_ok=True)
+                bundled.rename(external)
+            if (external / "ToolchainVersion.txt").is_file():
+                os.environ["LINUX_MULTIARCH_ROOT"] = str(external)
         toolchain, _ = configure(target, self.work)
         dotnet_bin = shutil.which("dotnet")
         require(dotnet_bin, "The UMFCI .NET SDK is not installed")
@@ -374,7 +380,12 @@ class Target:
         arguments = [tools / ("Build.bat" if os.name == "nt" else "Build.sh"), "--jobs", "4"]
         if os.name != "nt":
             arguments.insert(0, "sh")
-        subprocess.run(arguments, cwd=self.source, env=self.environment(), check=True)
+        environment = self.environment()
+        if self.host.platform == "Mac":
+            # Xcode 16.4 gates the header-only std::stop_token used by ModTool.
+            # Do not pass this definition to Unreal or to any packaged game.
+            environment["CXXFLAGS"] = (environment.get("CXXFLAGS", "") + " -D_LIBCPP_ENABLE_EXPERIMENTAL").strip()
+        subprocess.run(arguments, cwd=self.source, env=environment, check=True)
 
     def prepare_ubt(self):
         environment = self.environment()
