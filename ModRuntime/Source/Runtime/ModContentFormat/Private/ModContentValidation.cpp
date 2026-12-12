@@ -5,6 +5,7 @@
 #include "ModContentValidation.h"
 
 #include "Algo/BinarySearch.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/PackageName.h"
 #include "ModPortableContent.h"
 #include "ModPortableDependencies.h"
@@ -44,7 +45,9 @@ bool CanonicalDigest(const FString& Text)
 bool ValidIdentity(const FPortableContent& Content)
 {
 	FGuid Id;
-	return Content.Changelist != 0 && CanonicalDigest(Content.ContractDigest) &&
+	// Some installed distributions report changelist zero. Treat it as
+	// an exact value, never a wildcard for a numbered engine build.
+	return Content.Changelist == FEngineVersion::Current().GetChangelist() && CanonicalDigest(Content.ContractDigest) &&
 	       CanonicalDigest(Content.SourceDigest) && Content.PluginName.Len() == 36 &&
 	       FGuid::ParseExact(Content.PluginName.Mid(4), EGuidFormats::Digits, Id) && Id.IsValid() &&
 	       Content.PluginName.Equals(TEXT("Mod_") + Id.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive);

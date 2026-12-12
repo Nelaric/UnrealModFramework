@@ -84,10 +84,10 @@ bool FindZenExport(const FProgram& Program, const FZenPackageSummary& Summary, c
 	Reader.Seek(sizeof(FZenPackageSummary));
 	if (Summary.bHasVersioningInfo)
 	{
-		FZenPackageVersioningInfo Version;
-		Reader << Version;
-		if (Reader.IsError() || Version.PackageVersion != GPackageFileUEVersion ||
-		    Version.LicenseeVersion != GPackageFileLicenseeUEVersion)
+		FZenPackageVersioningInfo ZenVersions;
+		Reader << ZenVersions;
+		if (Reader.IsError() || ZenVersions.PackageVersion != GPackageFileUEVersion ||
+		    ZenVersions.LicenseeVersion != GPackageFileLicenseeUEVersion)
 		{
 			return false;
 		}

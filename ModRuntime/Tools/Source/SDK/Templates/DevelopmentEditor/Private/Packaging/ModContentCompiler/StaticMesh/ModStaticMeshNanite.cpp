@@ -19,7 +19,7 @@ namespace Hierarchy
 {
 using namespace ModContent::NaniteIR;
 
-static bool GatherNodes(Nanite::FResources& Data, FArchive& Ar, const FInfo& Info)
+static bool GatherNodes(Nanite::FResources& Data, FArchive& Ar, const ModContent::NaniteIR::FInfo& Info)
 {
 	if (Data.HierarchyRootOffsets.IsEmpty() || Data.HierarchyRootOffsets.Num() > Info.NodeCount)
 	{
@@ -95,8 +95,8 @@ static bool DecodeFixups(FMemoryReaderView& Reader, FPage& Page)
 	return !Reader.IsError() && Reader.AtEnd();
 }
 
-static bool GatherPages(const Nanite::FResources& Data, TConstArrayView<uint8> Streamed, const FInfo& Info,
-                        FArchive& Ar)
+static bool GatherPages(const Nanite::FResources& Data, TConstArrayView<uint8> Streamed,
+                        const ModContent::NaniteIR::FInfo& Info, FArchive& Ar)
 {
 	for (int32 Id = 0; Id < Info.PageCount; ++Id)
 	{
@@ -140,7 +140,7 @@ static bool Capture(UObject& Owner, Nanite::FResources& Data, FArchive& Ar)
 	{
 		return false;
 	}
-	FInfo Info;
+	ModContent::NaniteIR::FInfo Info;
 	Info.Bounds = Data.MeshBounds;
 	Info.Clusters = Data.NumClusters;
 	Info.InputTriangles = Data.NumInputTriangles;

@@ -22,7 +22,7 @@ using namespace NaniteIR;
  */
 struct FGraph
 {
-	FInfo Info;
+	ModContent::NaniteIR::FInfo Info;
 	TArray<uint32> Roots;
 	TArray<FChild> Children;
 	TArray<FPage> Pages;
@@ -30,7 +30,7 @@ struct FGraph
 
 static bool ReadNodes(FArchive& Ar, FGraph& Graph)
 {
-	FInfo& Info = Graph.Info;
+	ModContent::NaniteIR::FInfo& Info = Graph.Info;
 	int32 Count = 0;
 	Ar << Count;
 	if (Ar.IsError() || Count < 1 || Count > Info.NodeCount ||
@@ -277,7 +277,7 @@ static void WriteGraph(FArchive& Ar, FGraph& Graph)
 	TArray<uint8> Resident, Streamable;
 	TArray<uint32> Dependencies;
 	TArray<FPlacement> Positions;
-	FInfo& Info = Graph.Info;
+	ModContent::NaniteIR::FInfo& Info = Graph.Info;
 	Positions.Reserve(Info.PageCount);
 	for (int32 Id = 0; Id < Info.PageCount; ++Id)
 	{
