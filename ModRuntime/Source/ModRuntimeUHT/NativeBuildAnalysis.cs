@@ -38,11 +38,7 @@ internal static class NativeBuildAnalysis
 
 	internal static bool IsMBTBuild(string project) =>
 		Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT") is { Length: > 0 } driver
-		&& string.Equals(
-			Path.GetFullPath(driver),
-			project,
-			ToolPlatform.PathComparison
-		);
+		&& string.Equals(Path.GetFullPath(driver), project, ToolPlatform.PathComparison);
 
 	internal static void BuildMetadataEditor(string project, string target, ILogger logger, bool stock)
 	{
@@ -59,7 +55,8 @@ internal static class NativeBuildAnalysis
 				"-NoHotReload",
 				"-MHTBootstrap",
 			};
-			var invocation = new CommandLineArguments(Environment.GetCommandLineArgs()[1..]);
+			string[] ubtArgv = Environment.GetCommandLineArgs();
+			var invocation = new CommandLineArguments(ubtArgv[1..]);
 			foreach (
 				string option in new[]
 				{
@@ -91,23 +88,25 @@ internal static class NativeBuildAnalysis
 		MethodInfo build =
 			Bridge?.GetMethod("BuildMetadataEditor", new[] { typeof(string), typeof(string), typeof(ILogger) })
 			?? throw new InvalidOperationException("The current UBT does not expose its Editor metadata build.");
-		build.CreateDelegate<Action<string, string, ILogger>>()(project, target, logger);
+		var buildMetadataEditor = build.CreateDelegate<Action<string, string, ILogger>>();
+		buildMetadataEditor(project, target, logger);
 	}
 
 	internal static bool TryRun(string[] arguments, ILogger logger, bool stock = false)
 	{
 		if (stock)
 		{
-			string mode = arguments.FirstOrDefault(argument =>
+			string? requestedMode = arguments.FirstOrDefault(argument =>
 				argument.StartsWith("-Mode=", StringComparison.Ordinal)
-			) switch
+			);
+			string modeTypeName = requestedMode switch
 			{
 				"-Mode=GenerateClangDatabase" => "GenerateClangDatabase",
 				"-Mode=JsonExport" => "JsonExportMode",
 				"-Mode=QueryTargets" => "QueryTargetsMode",
 				_ => throw new InvalidOperationException("ModRuntime requested an unknown native UBT analysis mode."),
 			};
-			RunStock(mode, "Analysis", arguments, logger);
+			RunStock(modeTypeName, "Analysis", arguments, logger);
 			return true;
 		}
 		MethodInfo? run = Bridge?.GetMethod("Run", new[] { typeof(string[]), typeof(ILogger) });
@@ -115,7 +114,8 @@ internal static class NativeBuildAnalysis
 		{
 			return false;
 		}
-		run.CreateDelegate<Action<string[], ILogger>>()(arguments, logger);
+		var runPatchedUbt = run.CreateDelegate<Action<string[], ILogger>>();
+		runPatchedUbt(arguments, logger);
 		return true;
 	}
 

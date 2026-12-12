@@ -54,11 +54,11 @@ API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
 对于已导出的本地玩家提供者，在 `NativePlayers` 中为其添加别名，指定确切的类型、本地玩家和权限 ID。SDK 的 `FGamePlayer` 使用现有玩家作用域和提供者注册表。玩家或控制器发生变化时撤销原上下文。
 
-World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到 `OnModWorldReady`。`ReflectNativeMod` 可在游戏线程通过 V2 缓冲区协议访问指定 Mod 自有对象的反射。 [Native API 参考](API/README.zh-CN.md#native-sdk)
+World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到 `OnModWorldReady`。`ReflectNativeMod` 可在游戏线程通过 v0 缓冲区协议访问指定 Mod 自有对象的反射。 [Native API 参考](API/README.zh-CN.md#native-sdk)
 
 ### 发布蓝图行为父类
 
-MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。SDK 的版本化反射投影为旧生成名提供重定向。受影响的蓝图需在匹配的新 SDK 中打开并重新 Cook，再打包发布。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## 构建宿主
 
@@ -72,9 +72,9 @@ ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory
 
 C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 
-UHT 调用 ModHeaderTool（MHT）校验活动 C++ 和已保存蓝图的导出，调用 ModSourceTool（MST）校验并准备 C++ Hook 源码。在诊断指出的源码位置修正错误。发行物自动定位两项工具和 libclang。替换本地工具可设置 `UMF_MHT_EXECUTABLE` 或 `UMF_MOD_SOURCE_TOOL_EXECUTABLE`。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
+UHT 调用 `ModTool header generate --request GenerationRequest.json` 校验活动 C++ 与已保存蓝图的导出，并准备 C++ Hook 源码。在诊断指出的源码位置修正错误。发行物自动定位 ModTool 和 libclang。可设置 `UMF_MOD_TOOL_EXECUTABLE` 指向本地构建的 ModTool。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
 
-需要对声明和选项做词法诊断时，运行 `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
+需要对声明和选项做词法诊断时，运行 `ModTool header scan --project Game.uproject --metadata-options MetadataOptions.json`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
 
 ~~~text
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
@@ -82,7 +82,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## 一键生成作者 SDK
 
-1. 在游戏 Editor 中点击 **工具 → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModSDKTool build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
+1. 在游戏 Editor 中点击 **工具 → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModTool sdk build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
 2. 将该插件目录复制到独立 Mod 工程的 `Plugins/` 下，然后打开 Mod 工程，在工具栏点击 **打包 Mod**。SDK 在本机 Cook 该工程的内容，自动确定版本，并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。
 
 生成使用游戏工程当前导出的 API 和 UE 打包后端。打包支持 Windows Editor 的 Win64/x64、Win64/ARM64、Linux/x64、LinuxArm64/ARM64，以及 macOS Editor 的 Mac/x64、Mac/ARM64。使用安装了这些目标平台支持的匹配 UE Editor。MDT 在 Windows 上准备原生编译器，macOS 使用 UE 所需的本机 Apple 工具链。
@@ -91,7 +91,7 @@ SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己
 
 ## 安装与准入 Mod 包
 
-已发布的 `.mod` 是单文件 UMFMOD v5 归档。逻辑清单记录 Mod 身份、版本、包命名空间、生命周期及扩展声明。索引记录各目标的 Cooked 载荷、游戏发行身份和完整性摘要。各目标也可以包含独立原生库。扩展声明版本独立于归档版本。
+已发布的 `.mod` 是单文件 UMFMOD v0 归档。逻辑清单记录 Mod 身份、版本、包命名空间、生命周期及扩展声明。索引记录各目标的 Cooked 载荷、游戏发行身份和完整性摘要。各目标也可以包含独立原生库。扩展声明版本独立于归档版本。
 
 加载器按宿主平台和架构选取载荷。游戏和 SDK 兼容性由已安装游戏的版本或配置的版本范围决定。选中的载荷须使用宿主的 UE 构建和 Cooked 后端。未加密的 Cooked 内容须位于各自独立包根。包根或路径冲突会导致准入失败。
 
@@ -122,7 +122,7 @@ SDK 使用 C ABI 头文件编译原生扩展，并检查各目标原生库。原
 ## 验证完整发行
 
 1. 将生成的 SDK 插件复制到独立 Mod 工程的 `Plugins/` 下。用匹配的 Editor 打开，在 `Content/` 下创建资产或地图。
-2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中发布 Event，并确认 Mod 收到它。
+2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":0,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中发布 Event，并确认 Mod 收到它。
 3. 点击编辑器工具栏的 **打包 Mod**。SDK 在本机构建该套件的全部目标，自动分配版本并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用原生回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 

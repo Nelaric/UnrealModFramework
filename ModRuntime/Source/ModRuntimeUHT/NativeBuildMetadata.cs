@@ -57,7 +57,7 @@ public static class NativeBuildMetadata
 			MHTProcess.Run(
 				logger,
 				tool,
-				ToolPlatform.Arguments(tool, "build", "finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt),
+				new[] { "build", "finalize-target", "--contexts", watch, "--target-receipt", receipt },
 				root,
 				600,
 				"ModRuntime linked host"
@@ -97,7 +97,7 @@ public static class NativeBuildMetadata
 			var fields = new Dictionary<string, object>
 			{
 				["format"] = "UMF.NativeBuildMetadata",
-				["schemaVersion"] = 1,
+				["schemaVersion"] = 0,
 				["project"] = project,
 				["engine"] = engine,
 				["target"] = target,
@@ -112,7 +112,7 @@ public static class NativeBuildMetadata
 				MHTProcess.Run(
 					logger,
 					tool,
-					ToolPlatform.Arguments(tool, "build", "process-native-ue-metadata", "--request", path),
+					new[] { "build", "process-native-metadata", "--request", path },
 					root,
 					600,
 					"ModRuntime build metadata",

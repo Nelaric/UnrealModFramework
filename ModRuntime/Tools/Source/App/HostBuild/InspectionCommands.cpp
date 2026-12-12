@@ -1,32 +1,35 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file InspectionCommands.cpp
+ * @brief Writes JSON reports for validated native artifact inspections.
+ */
 #include "InspectionCommands.h"
 
-#include "Host/Files/Path.h"
+#include "App/CommandLineParser.h"
 #include "Common/Hash/Hash.h"
+#include "Host/Files/Path.h"
 #include "HostBuild/Archive/ArchiveInspector.h"
 #include "Target/Binary/BinaryInspector.h"
 
 #include <filesystem>
 #include <iostream>
 #include <nlohmann/json.hpp>
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace Mod::BuildTool
 {
 namespace fs = std::filesystem;
+namespace Options = Tools::Options;
 using Json = nlohmann::json;
+using Tools::ParsedOptions;
 
-int InspectionCommands::InspectArchive(const CommandArguments& Command)
+int InspectionCommands::InspectArchive(const ParsedOptions& Arguments)
 {
-	const auto& Options = Command.Options;
-	const fs::path Archive = Path::PathFromUtf8(Options.at("--file"));
-	const std::vector<std::string> RequiredSymbols{Options.at("--anchor")};
-	ArchiveInspector::ValidateHostArchive(Archive, Options.at("--platform"), Options.at("--architecture"),
-	                                      RequiredSymbols);
+	const auto& Archive = Arguments.Path(Options::File);
+	const auto RequiredSymbols = Arguments.TextValues(Options::Anchor);
+	ArchiveInspector::ValidateHostArchive(Archive, Arguments.Text(Options::Platform),
+	                                      Arguments.Text(Options::Architecture), RequiredSymbols);
 	std::cout << Json({{"format", "UMF.ArchiveInspection"},
-	                   {"schemaVersion", 1},
+	                   {"schemaVersion", 0},
 	                   {"valid", true},
 	                   {"requiredSymbols", RequiredSymbols},
 	                   {"library", Path::PathToUtf8(fs::canonical(Archive))},
@@ -36,27 +39,23 @@ int InspectionCommands::InspectArchive(const CommandArguments& Command)
 	return std::cout ? 0 : 1;
 }
 
-int InspectionCommands::InspectExtension(const CommandArguments& Command)
+int InspectionCommands::InspectExtension(const ParsedOptions& Arguments)
 {
-	const auto& Options = Command.Options;
-	const auto Image = Path::PathFromUtf8(Options.at("--file"));
-	BinaryInspector::ValidateHostBinary(Image, Options.at("--platform"), Options.at("--architecture"), "DynamicLibrary",
-	                                    "UMF_RegisterExtensionsV2", "UMF_RegisterExtensionsV1");
+	const auto& Image = Arguments.Path(Options::File);
+	BinaryInspector::ValidateHostBinary(Image, Arguments.Text(Options::Platform), Arguments.Text(Options::Architecture),
+	                                    "DynamicLibrary", "UMF_OpenGameInstanceV0");
 	std::cout << Json({{"valid", true}, {"sha256", Hash::HashFile(Image)}}).dump() << '\n';
 	return std::cout ? 0 : 1;
 }
 
-int InspectionCommands::InspectBinary(const CommandArguments& Command)
+int InspectionCommands::InspectBinary(const ParsedOptions& Arguments)
 {
-	const auto& Options = Command.Options;
-	const fs::path Binary = Path::PathFromUtf8(Options.at("--file"));
-	const std::string_view InputArchitecture = Options.at("--architecture");
-	const std::string_view Architecture = InputArchitecture == "x86_64"  ? "x64"
-	                                      : InputArchitecture == "ARM64" ? "arm64"
-	                                                                     : InputArchitecture;
-	BinaryInspector::ValidateHostBinary(Binary, Options.at("--platform"), Architecture, Options.at("--kind"));
+	const auto& Binary = Arguments.Path(Options::File);
+	const std::string_view Kind = Arguments.Text(Options::BinaryKind) == "executable" ? "Executable" : "DynamicLibrary";
+	BinaryInspector::ValidateHostBinary(Binary, Arguments.Text(Options::Platform),
+	                                    Arguments.Text(Options::Architecture), Kind);
 	std::cout << Json({{"format", "UMF.BinaryInspection"},
-	                   {"schemaVersion", 1},
+	                   {"schemaVersion", 0},
 	                   {"valid", true},
 	                   {"binary", Path::PathToUtf8(fs::canonical(Binary))},
 	                   {"contentHash", Hash::HashFile(Binary)}})

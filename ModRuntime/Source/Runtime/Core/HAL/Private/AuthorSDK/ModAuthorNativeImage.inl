@@ -53,8 +53,7 @@ std::uint64_t WideInteger(std::string_view Bytes, std::size_t Offset)
 	return std::uint64_t(Integer(Bytes, Offset, 4)) | (std::uint64_t(Integer(Bytes, Offset + 4, 4)) << 32);
 }
 
-void RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset, std::string_view Header, std::string_view Name,
-                     std::string_view Alternate)
+void RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset, std::string_view Header, std::string_view Name)
 {
 	const auto OptionalSize = Integer(Header, 20, 2);
 	const auto SectionCount = Integer(Header, 6, 2);
@@ -94,43 +93,36 @@ void RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset, std::string_
 	const auto Functions = Integer(Exports, 28, 4);
 	const auto Names = Integer(Exports, 32, 4);
 	const auto Ordinals = Integer(Exports, 36, 4);
-	for (const auto Symbol : {Name, Alternate})
+	std::uint64_t First = 0;
+	std::uint64_t Last = Integer(Exports, 24, 4);
+	while (First < Last)
 	{
-		if (Symbol.empty())
+		const auto Index = First + (Last - First) / 2;
+		const auto NameRva = Integer(ReadRva(Names + Index * 4, 4), 0, 4);
+		const auto Bytes = ReadRva(NameRva, Name.size() + 1, true);
+		const auto End = Bytes.find('\0');
+		const auto Candidate = std::string_view(Bytes).substr(0, End);
+		if (Candidate == Name && End != std::string::npos)
 		{
-			continue;
-		}
-		std::uint64_t First = 0;
-		std::uint64_t Last = Integer(Exports, 24, 4);
-		while (First < Last)
-		{
-			const auto Index = First + (Last - First) / 2;
-			const auto NameRva = Integer(ReadRva(Names + Index * 4, 4), 0, 4);
-			const auto Bytes = ReadRva(NameRva, Symbol.size() + 1, true);
-			const auto End = Bytes.find('\0');
-			const auto Candidate = std::string_view(Bytes).substr(0, End);
-			if (Candidate == Symbol && End != std::string::npos)
+			const auto Ordinal = Integer(ReadRva(Ordinals + Index * 2, 2), 0, 2);
+			if (Ordinal < Integer(Exports, 20, 4))
 			{
-				const auto Ordinal = Integer(ReadRva(Ordinals + Index * 2, 2), 0, 2);
-				if (Ordinal < Integer(Exports, 20, 4))
+				const auto Address = Integer(ReadRva(Functions + std::uint64_t(Ordinal) * 4, 4), 0, 4);
+				if (Address != 0 && (Address < ExportRva || Address - ExportRva >= ExportSize))
 				{
-					const auto Address = Integer(ReadRva(Functions + std::uint64_t(Ordinal) * 4, 4), 0, 4);
-					if (Address != 0 && (Address < ExportRva || Address - ExportRva >= ExportSize))
-					{
-						ReadRva(Address, 1);
-						return;
-					}
+					ReadRva(Address, 1);
+					return;
 				}
-				break;
 			}
-			if (Candidate < Symbol)
-			{
-				First = Index + 1;
-			}
-			else
-			{
-				Last = Index;
-			}
+			break;
+		}
+		if (Candidate < Name)
+		{
+			First = Index + 1;
+		}
+		else
+		{
+			Last = Index;
 		}
 	}
 	throw std::runtime_error("The linked PE image does not retain the expected link witness: " + std::string(Name));
@@ -195,8 +187,7 @@ bool HasName(std::string_view Strings, std::size_t Offset, std::string_view Name
 	       Strings.substr(Offset, Name.size()) == Name && Strings[Offset + Name.size()] == '\0';
 }
 
-void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size, std::string_view Name,
-                      std::string_view Alternate)
+void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size, std::string_view Name)
 {
 	const auto Offset = WideInteger(Header, 40);
 	const auto Stride = Integer(Header, 58, 2);
@@ -232,8 +223,7 @@ void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint6
 		{
 			const auto Info = Integer(Symbols, Pos + 4, 1);
 			if ((Info >> 4) != 0 && (Info & 15) == 2 && Integer(Symbols, Pos + 6, 2) != 0 &&
-			    (HasName(Strings, Integer(Symbols, Pos, 4), Name) ||
-			     (!Alternate.empty() && HasName(Strings, Integer(Symbols, Pos, 4), Alternate))))
+			    HasName(Strings, Integer(Symbols, Pos, 4), Name))
 			{
 				return;
 			}
@@ -242,11 +232,9 @@ void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint6
 	throw std::runtime_error("Missing defined ELF host binding: " + std::string(Name));
 }
 
-void RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size, std::string_view Name,
-                       std::string_view Alternate)
+void RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size, std::string_view Name)
 {
 	const std::string Decorated = "_" + std::string(Name);
-	const std::string DecoratedAlternate = "_" + std::string(Alternate);
 	std::uint64_t Offset = 32;
 	const auto CommandsEnd = Offset + Integer(Header, 20, 4);
 	RequireRange(Offset, CommandsEnd - Offset, Size);
@@ -273,8 +261,7 @@ void RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint
 			{
 				// N_EXT | N_SECT is a defined external symbol, excluding debugger entries.
 				if ((Integer(Symbols, Pos + 4, 1) & 0xef) == 0x0f && Integer(Symbols, Pos + 5, 1) != 0 &&
-				    (HasName(Strings, Integer(Symbols, Pos, 4), Decorated) ||
-				     (!Alternate.empty() && HasName(Strings, Integer(Symbols, Pos, 4), DecoratedAlternate))))
+				    HasName(Strings, Integer(Symbols, Pos, 4), Decorated))
 				{
 					return;
 				}
@@ -305,7 +292,7 @@ std::ifstream OpenLibrary(const FString& Library)
 }
 
 void RequireRegistration(std::ifstream& Stream, std::uint64_t Size, const TCHAR* Platform, const TCHAR* Architecture,
-                         std::string_view Name, std::string_view Alternate)
+                         std::string_view Name)
 {
 	const bool bX64 = FCString::Strcmp(Architecture, TEXT("x64")) == 0;
 	if (!bX64 && FCString::Strcmp(Architecture, TEXT("arm64")) != 0)
@@ -323,7 +310,7 @@ void RequireRegistration(std::ifstream& Stream, std::uint64_t Size, const TCHAR*
 		{
 			throw std::runtime_error("Linked PE image kind or architecture mismatch.");
 		}
-		RequirePeExport(Stream, PeOffset, Header, Name, Alternate);
+		RequirePeExport(Stream, PeOffset, Header, Name);
 		return;
 	}
 	if (FCString::Strcmp(Platform, TEXT("Linux")) == 0 || FCString::Strcmp(Platform, TEXT("LinuxArm64")) == 0)
@@ -338,7 +325,7 @@ void RequireRegistration(std::ifstream& Stream, std::uint64_t Size, const TCHAR*
 		{
 			throw std::runtime_error("Linked ELF image kind or architecture mismatch.");
 		}
-		RequireElfSymbol(Stream, Header, Size, Name, Alternate);
+		RequireElfSymbol(Stream, Header, Size, Name);
 		const bool bHasExecutableFlags = HasElfExecutableFlags(Stream, Header, Size);
 		if (Type == 2 || bHasExecutableFlags)
 		{
@@ -355,7 +342,7 @@ void RequireRegistration(std::ifstream& Stream, std::uint64_t Size, const TCHAR*
 		{
 			throw std::runtime_error("Linked Mach-O image kind or architecture mismatch; fat images are unsupported.");
 		}
-		RequireMachSymbol(Stream, Header, Size, Name, Alternate);
+		RequireMachSymbol(Stream, Header, Size, Name);
 		return;
 	}
 	throw std::runtime_error("Unsupported linked binary target or kind.");
@@ -363,7 +350,7 @@ void RequireRegistration(std::ifstream& Stream, std::uint64_t Size, const TCHAR*
 } // namespace
 
 bool ValidateAuthorNativeImage(const FString& Library, const TCHAR* Platform, const TCHAR* Architecture,
-                               bool bReflected, FString& OutError)
+                               FString& OutError)
 {
 	try
 	{
@@ -373,9 +360,7 @@ bool ValidateAuthorNativeImage(const FString& Library, const TCHAR* Platform, co
 			throw std::runtime_error("The native extension is missing or exceeds 64 MiB.");
 		}
 		auto Image = OpenLibrary(Library);
-		RequireRegistration(Image, Size, Platform, Architecture,
-		                    bReflected ? "UMF_RegisterExtensionsV2" : "UMF_RegisterExtensionsV1",
-		                    bReflected ? "" : "UMF_RegisterExtensionsV2");
+		RequireRegistration(Image, Size, Platform, Architecture, "UMF_OpenGameInstanceV0");
 		return true;
 	}
 	catch (const std::exception& Error)

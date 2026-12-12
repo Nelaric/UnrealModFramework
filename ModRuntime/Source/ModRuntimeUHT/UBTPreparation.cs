@@ -137,7 +137,7 @@ internal static class UBTPreparation
 				translationUnits = pair.Value.OrderBy(path => path, StringComparer.Ordinal),
 			})
 		);
-		input["schemaVersion"] = 1;
+		input["schemaVersion"] = 0;
 		input["objectReturnPolicy"] = "ErrorIfNull";
 		input["project"] = project;
 		input["target"] = variant.Target;
@@ -226,7 +226,6 @@ internal static class UBTPreparation
 		string project,
 		JsonElement target,
 		JsonElement toolchain,
-		JsonElement blueprintExports,
 		int timeout,
 		bool stock
 	)
@@ -262,13 +261,6 @@ internal static class UBTPreparation
 			.SelectMany(binary => binary.GetProperty("Modules").EnumerateArray())
 			.Select(module => module.GetString()!)
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
-		var blueprintOwners =
-			blueprintExports.ValueKind == JsonValueKind.Array
-				? blueprintExports
-					.EnumerateArray()
-					.Select(entry => Identifier(entry, "module"))
-					.ToHashSet(StringComparer.OrdinalIgnoreCase)
-				: new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		return graph
 			.GetProperty("Modules")
 			.EnumerateObject()
@@ -281,7 +273,7 @@ internal static class UBTPreparation
 				module.Value.TryGetProperty("PublicDefinitions", out var definitions)
 					&& definitions.EnumerateArray().Any(value => value.GetString() == "UMF_CPP_EXPORT_MODULE=1")
 			))
-			.Where(module => module.CppExports || blueprintOwners.Contains(module.Name))
+			.Where(module => module.CppExports)
 			.ToArray();
 	}
 
@@ -409,10 +401,13 @@ internal static class UBTPreparation
 				units.Add(owner, ownerUnits = new());
 			}
 			ownerUnits.Add(file);
-			string[] command = CommandLineArguments.Split(entry.GetProperty("command").GetString()!);
-			List<string> arguments = new() { command[0] };
-			string driver = Path.GetFileNameWithoutExtension(command[0]);
-			Expand(command.Skip(1), directory, arguments, 0, driver != "cl" && driver != "clang-cl");
+			string compilerCommand = entry.GetProperty("command").GetString()!;
+			string[] compilerArgv = CommandLineArguments.Split(compilerCommand);
+			string compilerExecutable = compilerArgv[0];
+			List<string> arguments = new() { compilerExecutable };
+			string compilerName = Path.GetFileNameWithoutExtension(compilerExecutable);
+			bool usesGnuResponseSyntax = compilerName != "cl" && compilerName != "clang-cl";
+			Expand(compilerArgv.Skip(1), directory, arguments, 0, usesGnuResponseSyntax);
 			if (sources != null)
 			{
 				arguments = arguments.Select(sources.MapArgument).ToList();
@@ -493,7 +488,10 @@ internal static class UBTPreparation
 	internal static string? FindHostLibClang(string pluginRoot, IUhtExportFactory factory)
 	{
 		string build = Path.Combine(pluginRoot, "Tools", "build");
-		string receipt = Path.Combine(build, $"libclang-{ToolPlatform.ReceiptPlatform}-{ToolPlatform.ArchitectureName}.path");
+		string receipt = Path.Combine(
+			build,
+			$"libclang-{ToolPlatform.ReceiptPlatform}-{ToolPlatform.ArchitectureName}.path"
+		);
 		if (File.Exists(receipt))
 		{
 			factory.AddExternalDependency(receipt);

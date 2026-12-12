@@ -18,7 +18,7 @@ namespace
 {
 constexpr uint8 PlanMessage = 0xB6;
 constexpr uint8 AcknowledgmentMessage = 0xB7;
-constexpr int32 Protocol = 2;
+constexpr int32 Protocol = 0;
 constexpr int32 DigestLength = 64;
 constexpr TCHAR LoginKey[] = TEXT("UMF");
 

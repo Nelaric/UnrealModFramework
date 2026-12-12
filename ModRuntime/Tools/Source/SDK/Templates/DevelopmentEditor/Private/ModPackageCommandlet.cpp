@@ -31,7 +31,7 @@ int32 UModPackageCommandlet::Main(const FString& Params)
 	FText Error;
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
 	Result->SetStringField(TEXT("format"), TEXT("UMF.ModPackageBuildResult"));
-	Result->SetNumberField(TEXT("schemaVersion"), 1);
+	Result->SetNumberField(TEXT("schemaVersion"), 0);
 	const FString WorkDirectory = FPaths::GetPath(RequestFile);
 	const bool bSuccess = Mod::Editor::FModPackageRequest::Read(RequestFile, Request, Error) &&
 	                      Mod::Editor::FModPackageBuilder::Build(Request, WorkDirectory, Result);

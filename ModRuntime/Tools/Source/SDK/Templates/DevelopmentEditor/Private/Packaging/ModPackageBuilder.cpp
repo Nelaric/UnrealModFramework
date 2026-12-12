@@ -160,7 +160,7 @@ TSharedRef<FJsonObject> MakeCookRelease(const FJsonObject& Settings, const FModC
 	}
 	const auto Release = MakeShared<FJsonObject>();
 	Release->SetStringField(TEXT("format"), TEXT("UMF.GameRelease"));
-	Release->SetNumberField(TEXT("schemaVersion"), 2);
+	Release->SetNumberField(TEXT("schemaVersion"), 0);
 	Release->SetStringField(TEXT("baseReleaseVersion"), BaseVersion);
 	Release->SetStringField(TEXT("sdkVersion"), SDKVersion);
 	Release->SetStringField(TEXT("gameProjectId"), GameId);
@@ -245,7 +245,7 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Request.ExtensionsFile));
 	if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxManifestSize ||
 	    !ReadJson(*File, File->TotalSize(), Extensions) ||
-	    !Extensions->TryGetNumberField(TEXT("schemaVersion"), Version) || (Version != 1 && Version != 2))
+	    !Extensions->TryGetNumberField(TEXT("schemaVersion"), Version) || Version != 0)
 	{
 		return false;
 	}
@@ -259,9 +259,8 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 		const bool bPatch = Field.Key == TEXT("patches");
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
 		if ((!bContent && !bPatch && Field.Key != TEXT("dependencies") && Field.Key != TEXT("services") &&
-		     Field.Key != TEXT("contracts") &&
-		     !(Version == 2 && (Field.Key == TEXT("provides") || Field.Key == TEXT("incompatible") ||
-		                        Field.Key == TEXT("requiredGrants")))) ||
+		     Field.Key != TEXT("contracts") && Field.Key != TEXT("provides") && Field.Key != TEXT("incompatible") &&
+		     Field.Key != TEXT("requiredGrants")) ||
 		    !Field.Value->TryGetArray(Entries) || Entries->Num() > 256)
 		{
 			return false;
@@ -286,7 +285,7 @@ bool ReadExtensionManifest(const FModPackageRequest& Request, const TMap<FName, 
 				const bool bData = (*Entry)->HasField(TEXT("dataAsset"));
 				FString DataId;
 				if (static_cast<int>(bActor) + static_cast<int>(bComponent) + static_cast<int>(bData) != 1 ||
-				    (Version == 1 && !bActor) || ((*Entry)->HasField(TEXT("dataId")) != bData) ||
+				    ((*Entry)->HasField(TEXT("dataId")) != bData) ||
 				    (bData && (!(*Entry)->TryGetStringField(TEXT("dataId"), DataId) || DataId.IsEmpty())))
 				{
 					return false;
@@ -396,7 +395,7 @@ TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 {
 	const auto Json = MakeShared<FJsonObject>();
 	Json->SetStringField(TEXT("format"), TEXT("UMF.ModPackageBuildRequest"));
-	Json->SetNumberField(TEXT("schemaVersion"), 5);
+	Json->SetNumberField(TEXT("schemaVersion"), 0);
 	Json->SetBoolField(TEXT("packageProject"), true);
 	Json->SetStringField(TEXT("pluginName"), ProjectName);
 	Json->SetStringField(TEXT("modVersion"), ModVersion);
@@ -436,7 +435,7 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	if (!Input || Input->TotalSize() <= 0 || Input->TotalSize() > MaxManifestSize ||
 	    !ReadJson(*Input, Input->TotalSize(), Json) || Json->Values.Num() != 8 ||
 	    !Json->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.ModPackageBuildRequest") ||
-	    !Json->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 5 ||
+	    !Json->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 0 ||
 	    !Json->TryGetBoolField(TEXT("packageProject"), bPackageProject) ||
 	    !Json->TryGetStringField(TEXT("pluginName"), OutRequest.ProjectName) ||
 	    !Json->TryGetStringField(TEXT("modVersion"), OutRequest.ModVersion) ||
@@ -575,12 +574,8 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		Extensions = DeclareNativeContracts(Native, *Settings);
 	}
-	if (bHasNative && Extensions->GetIntegerField(TEXT("schemaVersion")) != 2)
-	{
-		return Fail(TEXT("Native SDK code requires version 2 extension declarations."));
-	}
 	Logical->SetStringField(TEXT("format"), TEXT("UMF.ModPackage"));
-	Logical->SetNumberField(TEXT("schemaVersion"), 5);
+	Logical->SetNumberField(TEXT("schemaVersion"), 0);
 	Logical->SetStringField(TEXT("modId"), Request.ProjectName.ToLower());
 	Logical->SetStringField(TEXT("packageRoot"), TEXT("/") + Request.ProjectName + TEXT("/"));
 	Logical->SetBoolField(TEXT("native"), bHasNative);

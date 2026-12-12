@@ -25,8 +25,6 @@ struct ReflectedType
 	std::string Module;
 	/// Filesystem location for path used by the reflected type.
 	std::string Path;
-	/// Identifier used by the reflected type to match the legacy.
-	std::string LegacyId;
 };
 
 /// The UBT generation request for a specific project target variant.

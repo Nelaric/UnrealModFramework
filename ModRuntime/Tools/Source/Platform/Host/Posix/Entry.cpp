@@ -1,7 +1,11 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "App/Application.h"
 
-int main(int Count, char* Arguments[])
+#include <string>
+#include <vector>
+
+int main(int Count, char* NativeArgv[])
 {
-	return Mod::Tools::Application::Run({Arguments, Arguments + Count});
+	const std::vector<std::string> Argv{NativeArgv, NativeArgv + Count};
+	return Mod::Tools::Application::Run(Argv);
 }

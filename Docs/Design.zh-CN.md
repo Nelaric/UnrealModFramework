@@ -93,7 +93,7 @@ Native SDK 在 GameInstance 中为每个具体末端类分配持久化生命周�
 
 Mod 自有类描述通过成员指针绑定原始 C++ 字段和方法。每个反射属性只有一处存储。归档编解码器遍历已声明的 Mod 字段，跳过临时值，以稳定的字段名保存标量和 UTF-8 字符串。Mod 强引用和弱引用拥有本地生命周期，循环收集遍历已反射的强引用。游戏对象查询返回 SDK 描述或策略许可的句柄。获准的游戏对象可以通过宿主强引用保持存活，直到释放引用或关闭 World。
 
-Native SDK 库导出 `UMF_OpenGameInstanceV1`，用于创建持久化状态、调用加载完成回调，并提供注册各 World 的 V2 回调。宿主在发布每个 World 计划后派发 World Ready。关闭时先排空并释放 World，再关闭 GameInstance 会话并释放动态库。仅提供 `UMF_RegisterExtensionsV1` 或 `UMF_RegisterExtensionsV2` 的库沿用各自的 World 会话布局。C ABI 交换带版本的记录、不透明身份和有大小限制的缓冲区。
+Native SDK 库导出 `UMF_OpenGameInstanceV0`，用于创建持久化状态并调用加载完成回调。返回的会话通过 `OpenWorld` 回调注册各 World。宿主在发布每个 World 计划后派发 World Ready。关闭时先排空并释放 World，再关闭 GameInstance 会话并释放动态库。C ABI 交换 v0 记录、不透明身份和有大小限制的缓冲区。
 
 ## 多人准入与存档恢复
 

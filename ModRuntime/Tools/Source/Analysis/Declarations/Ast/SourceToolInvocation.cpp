@@ -3,15 +3,10 @@
 
 #include "Execution/WorkflowPlan.h"
 #include "Host/Files/Executable.h"
-#include "Host/Files/File.h"
-#include "Host/Process/Process.h"
-#include "Host/Process/ProcessEnvironment.h"
-#include "Contracts/HookProtocol.h"
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Files/Path.h"
-#include "Analysis/Declarations/Ast/SourceReport.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 #include "Analysis/Declarations/Project/Project.h"
 #include "Analysis/Hooks/Rewrite/HookSourceWriter.h"
 
@@ -32,29 +27,6 @@
 namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
-
-namespace
-{
-std::vector<Tools::HookSourceResult> RunExternalSourceTool(const fs::path& Tool,
-                                                           const Tools::HookSourceRequest& Request,
-                                                           const fs::path& Work, bool bValidateOnly)
-{
-	const SourceReport Report(Work);
-	Mod::BuildTool::File::WriteFileAtomically(Report.Request,
-	                                          Tools::HookProtocol::WriteRequest(Request).dump(2) + "\n");
-	const auto Arguments = Mod::BuildTool::Executable::ToolArguments(
-	    Tool, "source", {bValidateOnly ? "validate-hooks" : "rewrite-hooks", Path::PathToUtf8(Report.Request)});
-	const int Exit = Mod::BuildTool::Process::RunProcess(
-	    Tool, Arguments, Request.ProjectRoot, Mod::BuildTool::ProcessEnvironment::CaptureEnvironment(), Report.File);
-	if (Exit != 0)
-	{
-		throw std::runtime_error("ModSourceTool could not validate or rewrite automatic Hooks (exit code " +
-		                         std::to_string(Exit) + ").");
-	}
-	return Tools::HookProtocol::ReadResults(nlohmann::json::parse(Mod::BuildTool::File::ReadFile(Report.File)),
-	                                        bValidateOnly);
-}
-} // namespace
 
 Tools::HookSourceRequest SourceToolInvocation::SourceRequest(const GenerationModel& Model, const fs::path& Database,
                                                              const fs::path& ClangLibrary)
@@ -98,7 +70,7 @@ Tools::HookSourceRequest SourceToolInvocation::SourceRequest(const GenerationMod
 }
 
 std::optional<HookSourceWork> SourceToolInvocation::Prepare(const GenerationModel& Model, const fs::path& Database,
-                                                            const fs::path& ClangLibrary, const fs::path& SourceTool)
+                                                            const fs::path& ClangLibrary)
 {
 	std::vector<Tools::HookModuleRequest> Modules;
 	for (const auto& Module : Model.Input.Modules)
@@ -152,9 +124,8 @@ std::optional<HookSourceWork> SourceToolInvocation::Prepare(const GenerationMode
 	}
 	auto Request = SourceRequest(Model, Database, ClangLibrary);
 	Request.Modules = std::move(Modules);
-	return HookSourceWork{std::move(Request), Model.Input.Modules,
-	                      SourceTool,         Model.Input.File.parent_path(),
-	                      Model.bSDKContract, Model.AllowsHeaderHookDefinitions()};
+	return HookSourceWork{std::move(Request), Model.Input.Modules, Model.bSDKContract,
+	                      Model.AllowsHeaderHookDefinitions()};
 }
 
 HookSourceArtifacts SourceToolInvocation::Rewrite(const HookSourceWork& Work)
@@ -162,22 +133,8 @@ HookSourceArtifacts SourceToolInvocation::Rewrite(const HookSourceWork& Work)
 	using Json = nlohmann::json;
 	HookSourceArtifacts Result;
 	const auto Started = std::chrono::steady_clock::now();
-	std::vector<Tools::HookSourceResult> Sources;
-	if (Work.ExternalTool.empty())
-	{
-		Result.Tool = Mod::BuildTool::Executable::ExecutablePath();
-		Sources = Mod::SourceTool::HookSourceWriter::Analyze(Work.Request, Work.bValidateOnly);
-	}
-	else
-	{
-		if (!fs::is_regular_file(Work.ExternalTool))
-		{
-			throw std::runtime_error("Build ModSourceTool for automatic Hooks: " +
-			                         DiagnosticLocation::QuoteDiagnosticPath(Work.ExternalTool));
-		}
-		Result.Tool = fs::canonical(Work.ExternalTool);
-		Sources = RunExternalSourceTool(Result.Tool, Work.Request, Work.ScratchDirectory, Work.bValidateOnly);
-	}
+	Result.Tool = Mod::BuildTool::Executable::ExecutablePath();
+	const auto Sources = Mod::SourceTool::HookSourceWriter::Analyze(Work.Request, Work.bValidateOnly);
 	const auto Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count();
 	std::cerr << "UMF timing MST Hook " << (Work.bValidateOnly ? "validation " : "rewrite ") << Seconds << " s\n";
 	struct SourceCopy
@@ -211,13 +168,17 @@ HookSourceArtifacts SourceToolInvocation::Rewrite(const HookSourceWork& Work)
 		    {
 			    return std::nullopt;
 		    }
-		    const auto Original = Hash::HashBytes(Record.Original);
+		    const auto Original = BuildTool::Hash::HashBytes(Record.Original);
 		    const auto File = "Diagnostics/HookSources/" + Owner + "/" + Path::PathToUtf8(Relative);
 		    auto Code = std::move(Record.Code.value());
-		    const auto Witness = "UMF_ModHook_" + Hash::HashBytes(File + '\n' + Code);
+		    const auto Witness = "UMF_ModHook_" + BuildTool::Hash::HashBytes(File + '\n' + Code);
 		    Code += bHeader ? "\n#define " + Witness + " 1\n" : "\nextern \"C\" void " + Witness + "() {}\n";
-		    Json Entry = {{"owner", Owner},    {"source", Path::PathToUtf8(Source)},     {"sourceHash", Original},
-		                  {"generated", File}, {"generatedHash", Hash::HashBytes(Code)}, {"witness", Witness}};
+		    Json Entry = {{"owner", Owner},
+		                  {"source", Path::PathToUtf8(Source)},
+		                  {"sourceHash", Original},
+		                  {"generated", File},
+		                  {"generatedHash", BuildTool::Hash::HashBytes(Code)},
+		                  {"witness", Witness}};
 		    if (bHeader)
 		    {
 			    Entry["header"] = true;
@@ -236,7 +197,7 @@ HookSourceArtifacts SourceToolInvocation::Rewrite(const HookSourceWork& Work)
 			Plan.push_back(std::move(Copy->Entry));
 		}
 		Result.Files.emplace("Diagnostics/HookSources.json",
-		                     Json{{"format", "UMF.HookSourceMap"}, {"schemaVersion", 1}, {"units", Plan}}.dump(2) +
+		                     Json{{"format", "UMF.HookSourceMap"}, {"schemaVersion", 0}, {"units", Plan}}.dump(2) +
 		                         '\n');
 	}
 	return Result;

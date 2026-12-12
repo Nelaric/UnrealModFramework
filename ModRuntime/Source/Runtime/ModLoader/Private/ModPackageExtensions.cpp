@@ -196,17 +196,15 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 	const TSharedPtr<FJsonObject>* Extensions = nullptr;
 	double Version = 0;
 	if (!Manifest.TryGetObjectField(TEXT("extensions"), Extensions) || !Extensions->IsValid() ||
-	    !(*Extensions)->TryGetNumberField(TEXT("schemaVersion"), Version) || (Version != 1 && Version != 2))
+	    !(*Extensions)->TryGetNumberField(TEXT("schemaVersion"), Version) || Version != 0)
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Unsupported package extensions schema."));
 	}
-	const bool bOffers = Version == 2;
 	for (const auto& Field : (*Extensions)->Values)
 	{
 		if (Field.Key != TEXT("schemaVersion") && Field.Key != TEXT("dependencies") && Field.Key != TEXT("services") &&
 		    Field.Key != TEXT("content") && Field.Key != TEXT("patches") && Field.Key != TEXT("contracts") &&
-		    !(bOffers && (Field.Key == TEXT("provides") || Field.Key == TEXT("incompatible") ||
-		                  Field.Key == TEXT("requiredGrants"))))
+		    Field.Key != TEXT("provides") && Field.Key != TEXT("incompatible") && Field.Key != TEXT("requiredGrants"))
 		{
 			return Fail(Result, ELoadError::InvalidArchive,
 			            TEXT("Unknown package extension field: ") + FString(FStringView(Field.Key)));
@@ -214,53 +212,48 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 	}
 	auto& Out = Package.Extensions;
 	Out.bDeclared = true;
-	Out.SchemaVersion = static_cast<int32>(Version);
-	if (bOffers)
-	{
-		if (!ReadArray(
-		        **Extensions, TEXT("provides"),
-		        [&Out](const FJsonObject& Json)
+	if (!ReadArray(
+	        **Extensions, TEXT("provides"),
+	        [&Out](const FJsonObject& Json)
+	        {
+		        FServiceOffer Entry;
+		        if (!Name(Json, TEXT("id"), Entry.Id) || !Name(Json, TEXT("typeId"), Entry.TypeId) ||
+		            !ReadSignature(Json, Entry.Signature) || !Json.TryGetStringField(TEXT("version"), Entry.Version) ||
+		            !FVersionRange{}.Contains(Entry.Version) ||
+		            (Json.HasField(TEXT("permission")) && !Name(Json, TEXT("permission"), Entry.Permission)) ||
+		            (Json.HasField(TEXT("patch")) && !Name(Json, TEXT("patch"), Entry.Patch)) ||
+		            Out.Provides.ContainsByPredicate([&Entry](const auto& Offer) { return Offer.Id == Entry.Id; }))
 		        {
-			        FServiceOffer Entry;
-			        if (!Name(Json, TEXT("id"), Entry.Id) || !Name(Json, TEXT("typeId"), Entry.TypeId) ||
-			            !ReadSignature(Json, Entry.Signature) ||
-			            !Json.TryGetStringField(TEXT("version"), Entry.Version) ||
-			            !FVersionRange{}.Contains(Entry.Version) ||
-			            (Json.HasField(TEXT("permission")) && !Name(Json, TEXT("permission"), Entry.Permission)) ||
-			            (Json.HasField(TEXT("patch")) && !Name(Json, TEXT("patch"), Entry.Patch)) ||
-			            Out.Provides.ContainsByPredicate([&Entry](const auto& Offer) { return Offer.Id == Entry.Id; }))
-			        {
-				        return false;
-			        }
-			        Out.Provides.Add(MoveTemp(Entry));
-			        return true;
-		        }) ||
-		    !ReadArray(**Extensions, TEXT("incompatible"),
-		               [&](const FJsonObject& Json)
+			        return false;
+		        }
+		        Out.Provides.Add(MoveTemp(Entry));
+		        return true;
+	        }) ||
+	    !ReadArray(**Extensions, TEXT("incompatible"),
+	               [&](const FJsonObject& Json)
+	               {
+		               FString Id;
+		               if (!Json.TryGetStringField(TEXT("modId"), Id) || !IsId(Id, true) || Id == Package.ModId ||
+		                   Out.IncompatibleMods.Contains(Id))
 		               {
-			               FString Id;
-			               if (!Json.TryGetStringField(TEXT("modId"), Id) || !IsId(Id, true) || Id == Package.ModId ||
-			                   Out.IncompatibleMods.Contains(Id))
-			               {
-				               return false;
-			               }
-			               Out.IncompatibleMods.Add(MoveTemp(Id));
-			               return true;
-		               }) ||
-		    !ReadArray(**Extensions, TEXT("requiredGrants"),
-		               [&](const FJsonObject& Json)
+			               return false;
+		               }
+		               Out.IncompatibleMods.Add(MoveTemp(Id));
+		               return true;
+	               }) ||
+	    !ReadArray(**Extensions, TEXT("requiredGrants"),
+	               [&](const FJsonObject& Json)
+	               {
+		               FName Grant;
+		               if (!Name(Json, TEXT("id"), Grant) || Out.RequiredGrants.Contains(Grant))
 		               {
-			               FName Grant;
-			               if (!Name(Json, TEXT("id"), Grant) || Out.RequiredGrants.Contains(Grant))
-			               {
-				               return false;
-			               }
-			               Out.RequiredGrants.Add(Grant);
-			               return true;
-		               }))
-		{
-			return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid extension service offer or admission rule."));
-		}
+			               return false;
+		               }
+		               Out.RequiredGrants.Add(Grant);
+		               return true;
+	               }))
+	{
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid extension service offer or admission rule."));
 	}
 	TSet<FString> Mods;
 	TSet<FName> Services, Patches, Contracts;
@@ -360,12 +353,11 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		            !Name(Json, TEXT("anchor"), Entry.Anchor) ||
 		            (Json.HasField(TEXT("conflictKey")) && !Name(Json, TEXT("conflictKey"), Entry.ConflictKey)) ||
 		            static_cast<int>(bActor) + static_cast<int>(bComponent) + static_cast<int>(bData) != 1 ||
-		            (!bOffers && !bActor) || (Json.HasField(TEXT("dataId")) != bData) ||
-		            !Required(Json, Entry.bRequired) || !ReadNames(Json, TEXT("after"), Entry.After) ||
-		            Entry.After.Contains(Entry.Id) ||
-		            (bOffers && !ReadNames(Json, TEXT("requiresServices"), Entry.RequiresServices)) ||
+		            (Json.HasField(TEXT("dataId")) != bData) || !Required(Json, Entry.bRequired) ||
+		            !ReadNames(Json, TEXT("after"), Entry.After) || Entry.After.Contains(Entry.Id) ||
+		            !ReadNames(Json, TEXT("requiresServices"), Entry.RequiresServices) ||
 		            (Json.HasField(TEXT("waitSeconds")) &&
-		             (!bOffers || Entry.bRequired || !Json.TryGetNumberField(TEXT("waitSeconds"), WaitSeconds) ||
+		             (Entry.bRequired || !Json.TryGetNumberField(TEXT("waitSeconds"), WaitSeconds) ||
 		              !FMath::IsFinite(WaitSeconds) || WaitSeconds <= 0 || WaitSeconds > 3600)))
 		        {
 			        return false;

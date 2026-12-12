@@ -15,7 +15,7 @@ using Json = nlohmann::json;
 Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 {
 	const Json Existing = JsonDocument::ReadJson(Request.Output / "Manifest.json");
-	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
+	JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle");
 	if (Existing.at("sdkVersion") != Request.Document.at("sdkVersion") ||
 	    Existing.at("pluginName") != Request.Document.at("pluginName"))
 	{
@@ -23,7 +23,7 @@ Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 	}
 	BuildProgress::ReportStage("UpToDate", "The published SDK version is available.");
 	return {{"format", "UMF.SdkResult"},
-	        {"schemaVersion", 1},
+	        {"schemaVersion", 0},
 	        {"status", "UpToDate"},
 	        {"bundle", Mod::BuildTool::Path::PathToUtf8(Request.Output)},
 	        {"inputFingerprint", Existing.at("inputFingerprint")},

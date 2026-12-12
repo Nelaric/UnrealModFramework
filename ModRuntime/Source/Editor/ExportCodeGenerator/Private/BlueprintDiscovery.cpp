@@ -58,16 +58,7 @@ TArray<FAssetData> FindExportCandidates(IAssetRegistry& Registry, const TArray<F
 	Filter.bIncludeOnlyOnDiskAssets = true;
 	TArray<FAssetData> Assets;
 	Registry.GetAssets(Filter, Assets);
-	// Older saved Blueprints import the declaration extension before they have the saved tag.
-	TArray<FName> Referencers;
-	Registry.GetReferencers(TEXT("/Script/BlueprintIntegration"), Referencers,
-	                        UE::AssetRegistry::EDependencyCategory::Package);
-	const TSet<FName> DeclarationPackages(Referencers);
-	Assets.RemoveAll(
-	    [&](const FAssetData& Asset) {
-		    return !Asset.FindTag(BlueprintIntegration::ExportAssetTag) &&
-		           !DeclarationPackages.Contains(Asset.PackageName);
-	    });
+	Assets.RemoveAll([](const FAssetData& Asset) { return !Asset.FindTag(BlueprintIntegration::ExportAssetTag); });
 	Assets.Sort([](const FAssetData& Left, const FAssetData& Right)
 	            { return Left.GetObjectPathString() < Right.GetObjectPathString(); });
 	return Assets;

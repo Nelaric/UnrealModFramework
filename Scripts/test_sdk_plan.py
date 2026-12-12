@@ -278,8 +278,9 @@ module = "UnrealEditor-DevelopmentEditor.bin"
     require(
         packaged.is_file()
         and file_sha(packaged) == file_sha(modtool)
-        and (tool_dir / "Licenses/Taskflow.LICENSE").is_file(),
-        "The authoring package must carry ModTool and its Taskflow license.",
+        and (tool_dir / "Licenses/Taskflow.LICENSE").is_file()
+        and not (package / "Binaries/ThirdParty/ModSDKTool").exists(),
+        "The authoring package must carry one unified tool and its Taskflow license.",
     )
     previous = package / "previous.txt"
     previous.write_text("previous artifact", encoding="utf-8")

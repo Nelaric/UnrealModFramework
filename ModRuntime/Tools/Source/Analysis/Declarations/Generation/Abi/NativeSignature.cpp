@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "NativeSignature.h"
 
-#include "Analysis/Declarations/Generation/APIParameter.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 
 #include <cstddef>
 #include <stdexcept>
@@ -36,7 +36,7 @@ bool NativeSignature::IsBlueprintScalar(const APIType& Type)
 	       Type.Public == "int64" || Type.Public == "uint8";
 }
 
-std::string NativeSignature::Parameters(const API& API, bool bNames)
+std::string NativeSignature::Parameters(const APIExport& API, bool bNames)
 {
 	std::string Result = "uint64_t" + std::string(bNames ? " Context" : "") + ", uint64_t" + (bNames ? " Target" : "");
 	for (std::size_t I = 0; I < API.Parameters.size(); ++I)
@@ -60,7 +60,7 @@ std::string NativeSignature::Parameters(const API& API, bool bNames)
 	return Result;
 }
 
-std::string NativeSignature::Arguments(const API& API, bool bSource)
+std::string NativeSignature::Arguments(const APIExport& API, bool bSource)
 {
 	std::string Result = bSource ? "" : "Context, Target";
 	for (std::size_t I = 0; I < API.Parameters.size(); ++I)
@@ -88,7 +88,7 @@ std::string NativeSignature::Arguments(const API& API, bool bSource)
 	return Result + (!bSource && API.Return.Kind != APIType::EKind::Void ? ", OutValue" : "");
 }
 
-std::string NativeSignature::Member(const API& API)
+std::string NativeSignature::Member(const APIExport& API)
 {
 	std::string Result = API.Return.Cpp + " (" + API.DeclaringType + "::*)(";
 	for (std::size_t I = 0; I < API.Parameters.size(); ++I)

@@ -10,7 +10,7 @@ namespace Mod.UHT;
 /// <summary>Records this UHT session's reflected identities without copying native layout.</summary>
 internal static class ReflectionInventory
 {
-	private sealed record Entry(string cpp, string module, string path, string file, string legacyId);
+	private sealed record Entry(string cpp, string module, string path, string file);
 
 	/// <summary>Collects reflected identities sorted by their published object paths.</summary>
 	/// <param name="factory">The active export session supplying module and header inventories.</param>
@@ -40,8 +40,7 @@ internal static class ReflectionInventory
 					type.SourceName,
 					module,
 					"/Script/" + module + "." + type.EngineName,
-					file,
-					type.MetaData.GetValueOrDefault("ModTypeId")
+					file
 				);
 			}
 			foreach (Entry nested in Collect(type.Children, module, file))

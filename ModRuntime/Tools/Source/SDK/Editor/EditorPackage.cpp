@@ -180,23 +180,8 @@ void EditorPackage::VerifyEditorModule(const EditorBuild& Editor, const fs::path
 			throw std::runtime_error("UE module metadata contains a non-local binary name.");
 		}
 		const fs::path Binary = Entry.path().parent_path() / Mod::BuildTool::Path::PathFromUtf8(BinaryName);
-		if (Editor.MBT.empty())
-		{
-			Mod::BuildTool::BinaryInspector::ValidateHostBinary(Binary, Editor.Platform, Editor.Architecture,
-			                                                    "DynamicLibrary");
-		}
-		else
-		{
-			const auto Arguments = Mod::BuildTool::Executable::ToolArguments(
-			    Editor.MBT, "build",
-			    {"inspect-binary", "--file", Mod::BuildTool::Path::PathToUtf8(Binary), "--platform", Editor.Platform,
-			     "--architecture", Editor.Architecture, "--kind", "DynamicLibrary"});
-			if (ToolProcess::RunTool(Editor.MBT, Arguments, Package, Editor.TimeoutSeconds, {},
-			                         Editor.CancellationFile) != 0)
-			{
-				throw std::runtime_error("MBT rejected the built Editor binary: " + Module);
-			}
-		}
+		Mod::BuildTool::BinaryInspector::ValidateHostBinary(Binary, Editor.Platform, Editor.Architecture,
+		                                                    "DynamicLibrary");
 		bFound = true;
 	}
 	if (!bFound)
@@ -239,7 +224,6 @@ EditorBuild EditorPackage::DescribeBuild(const SDKRequest& Request)
 	const Json& EditorDocument = Request.Document.at("editor");
 	return {.Dotnet = Request.Dotnet,
 	        .AutomationTool = Request.AutomationTool,
-	        .MBT = {},
 	        .Platform = JsonDocument::Text(EditorDocument, "platform"),
 	        .Architecture = JsonDocument::Text(EditorDocument, "architecture"),
 	        .BuildId = JsonDocument::Text(EditorDocument, "buildId"),

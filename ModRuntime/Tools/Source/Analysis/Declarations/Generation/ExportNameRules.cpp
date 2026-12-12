@@ -2,7 +2,7 @@
 #include "ExportNameRules.h"
 
 #include "Analysis/Declarations/Generation/TypeIdentity.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 #include "Analysis/Declarations/Metadata/MetadataName.h"
 
 #include <algorithm>
@@ -20,14 +20,14 @@ std::string ExportNameRules::Fold(std::string Text)
 	return Text;
 }
 
-void ExportNameRules::SetName(API& API, const ResolvedType& Type, const std::string& Name)
+void ExportNameRules::SetName(APIExport& API, const ResolvedType& Type, const std::string& Name)
 {
 	API.ExportName = Name;
 	API.Id = Fold("api/" + Type.Identity.Id + "/" + Name);
-	API.Symbol = "A_" + Hash::HashBytes(API.Id).substr(0, 16);
+	API.Symbol = "A_" + BuildTool::Hash::HashBytes(API.Id).substr(0, 16);
 }
 
-void ExportNameRules::AddAlias(std::vector<API>& Aliases, const API& Original, const ResolvedType& Type,
+void ExportNameRules::AddAlias(std::vector<APIExport>& Aliases, const APIExport& Original, const ResolvedType& Type,
                                const std::string& Name, const std::string& Source)
 {
 	if (!MetadataName::IsCompatibleFunctionName(Name) || Fold(Name) == "none" || Name == "Binding" ||
@@ -40,7 +40,7 @@ void ExportNameRules::AddAlias(std::vector<API>& Aliases, const API& Original, c
 		throw std::runtime_error(Source + ": error: compatible export name '" + Name +
 		                         "' duplicates the current name at " + Original.NameLocation + ".");
 	}
-	API Alias = Original;
+	APIExport Alias = Original;
 	Alias.NameLocation = Source;
 	SetName(Alias, Type, Name);
 	Aliases.push_back(std::move(Alias));

@@ -29,16 +29,12 @@ inline std::string BehaviorHeaderName(std::string_view NativeName, bool bBluepri
 }
 
 /** @brief Names the UE class exposed by a generated behavior header.
- * @param NativeName Native name supplied for the current operation.
- * @param PublicHeader Public header supplied for the current operation.
- * @param bStandalone Whether to apply the standalone behavior.
+ * @param PublicHeader Generated public header name.
  * @return Text result for editor behavior class name.
  */
-inline std::string EditorBehaviorClassName(std::string_view NativeName, std::string_view PublicHeader, bool bStandalone)
+inline std::string EditorBehaviorClassName(std::string_view PublicHeader)
 {
-	PortableNames::Identifier(NativeName);
-	return bStandalone ? "U" + std::string(PublicHeader.substr(0, PublicHeader.size() - 2)) + "ModBehavior"
-	                   : "UModBehavior_" + std::string(NativeName);
+	return "U" + std::string(PublicHeader.substr(0, PublicHeader.size() - 2)) + "ModBehavior";
 }
 
 /** @brief Maps the UE behavior class names to their corresponding Native SDK
@@ -48,7 +44,7 @@ inline std::string EditorBehaviorClassName(std::string_view NativeName, std::str
  */
 inline std::map<std::string, std::string> EditorBehaviorAliases(const nlohmann::json& Contract)
 {
-	if (Contract.value("nativeAuthoringVersion", 0) != 2)
+	if (Contract.value("nativeAuthoringVersion", -1) != 0)
 	{
 		return {};
 	}
@@ -69,10 +65,9 @@ inline std::map<std::string, std::string> EditorBehaviorAliases(const nlohmann::
 			}
 		}
 	}
-	const bool bStandalone = Contract.value("blueprintBehaviorVersion", 0) >= 2;
 	for (const auto& [Name, Header] : Headers)
 	{
-		const auto Alias = EditorBehaviorClassName(Name, Header, bStandalone);
+		const auto Alias = EditorBehaviorClassName(Header);
 		if (Alias != Name && (Headers.contains(Alias) || !Aliases.emplace(Alias, Name).second))
 		{
 			throw std::runtime_error("Colliding Native SDK behavior alias: " + Alias);

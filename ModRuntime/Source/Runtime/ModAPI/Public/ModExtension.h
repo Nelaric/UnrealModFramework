@@ -228,13 +228,6 @@ template <class T> struct THookDecision
 	bool bCancel = false;
 };
 
-/// Float Hook result used by the original extension contract.
-using FHookResult = THookResult<float>;
-/// Float Core result used by the original extension contract.
-using FCoreResult = TCoreResult<float>;
-/// Float handler decision used by the original extension contract.
-using FHookDecision = THookDecision<float>;
-
 /** @brief A synchronous continuation for a wrapping Hook.
  * @details The wrapper must invoke it exactly once on the Game Thread.
  * Copies also expire when the wrapping callback returns.
@@ -281,10 +274,6 @@ struct FHandler
 	EStage Stage = EStage::Event;
 	/// Records the operations selected for the handler.
 	EOperation Operations = EOperation::None;
-	/// Records the hook selected for the handler.
-	TFunction<FHookDecision(float)> Hook;
-	/// Records the event selected for the handler.
-	TFunction<API::EError(float)> Event;
 	/// Records the serial selected for the handler.
 	uint64 Serial = 0;
 	/// Records the cancel value selected for the handler.
@@ -327,8 +316,6 @@ public:
 	 */
 	template <class T> void SetSourceCalls(THandlerCalls<T, UObject&> Calls)
 	{
-		Hook = {};
-		Event = {};
 		Scalar = ScalarType<T>();
 		bHasHook = static_cast<bool>(Calls.Hook);
 		bHasEvent = static_cast<bool>(Calls.Event);
@@ -347,7 +334,7 @@ public:
 		{
 			return Operations == EOperation::Wrap ? bHasWrap : Operations == EOperation::Replace && bHasReplace;
 		}
-		return Stage == EStage::Event ? bHasEvent || Event : bHasHook || Hook;
+		return Stage == EStage::Event ? bHasEvent : bHasHook;
 	}
 
 	/** @brief Handles uses scalar for the handler.
@@ -362,7 +349,7 @@ public:
 	/** @brief Borrows the typed callback table for dispatch.
 	 * @tparam T Scalar type checked against the channel before dispatch.
 	 * @pre UsesScalar(ScalarType<T>()) holds.
-	 * @return The typed table, or nullptr for the legacy float callbacks.
+	 * @return The typed table, or nullptr before callbacks are set.
 	 */
 	template <class T> const THandlerCalls<T, UObject&>* GetTypedCalls() const
 	{

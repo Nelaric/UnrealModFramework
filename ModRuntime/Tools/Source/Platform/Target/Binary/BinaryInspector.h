@@ -23,11 +23,8 @@ public:
 	 * @param Architecture CPU architecture that the selected build targets.
 	 * @param Kind Kind supplied for the current operation.
 	 * @param LinkWitness Link witness supplied for the current operation.
-	 * @param AlternateWitness Alternate witness supplied for the current
-	 * operation.
 	 */
 	static void ValidateHostBinary(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
-	                               std::string_view Kind, std::string_view LinkWitness = {},
-	                               std::string_view AlternateWitness = {});
+	                               std::string_view Kind, std::string_view LinkWitness = {});
 };
 } // namespace Mod::BuildTool

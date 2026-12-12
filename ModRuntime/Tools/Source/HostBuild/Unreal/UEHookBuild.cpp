@@ -44,20 +44,6 @@ void ConfigureHostTools(std::map<std::string, std::string>& Environment)
 {
 	const auto Self = Executable::ExecutablePath();
 	const auto Bin = Self.parent_path();
-	if (!Environment.contains("UMF_MHT_EXECUTABLE"))
-	{
-		const auto Unified = Executable::FileName("ModTool");
-		const auto Header = Executable::FileName("ModHeaderTool");
-		for (const auto& Candidate : {Bin / Unified, Bin.parent_path() / "ModTool" / Unified, Bin / Header,
-		                              Bin.parent_path() / "ModHeaderTool" / Header})
-		{
-			if (fs::is_regular_file(Path::FileSystemPath(Candidate)))
-			{
-				Environment.emplace("UMF_MHT_EXECUTABLE", Path::PathToUtf8(Candidate));
-				break;
-			}
-		}
-	}
 	const auto Receipt = Bin.parent_path() / (std::string("libclang-") + Tools::UnrealHost::ReceiptPlatform + "-" +
 	                                          Tools::UnrealHost::Architecture + ".path");
 	if (!Environment.contains("UMF_MHT_LIBCLANG") && fs::is_regular_file(Path::FileSystemPath(Receipt)))
@@ -86,9 +72,9 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 {
 	const Json Manifest =
 	    ContextDocument::ReadJson(Path::ResolveGeneratedPath(Generated, Game + ".generated-artifacts.json"));
-	const std::string Format = ContextDocument::Text(Manifest, "format");
-	if ((Format != Tools::ArtifactProtocol::GeneratedArtifacts.Name && Format != "UMF.UbtHostArtifacts") ||
-	    Manifest.value("purpose", "Host") != "Host" || Manifest.at("status") != "Complete" ||
+	ContextDocument::RequireFormat(Manifest, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
+	                               Tools::ArtifactProtocol::GeneratedArtifacts.Version);
+	if (Manifest.at("purpose") != "Host" || Manifest.at("status") != "Complete" ||
 	    Manifest.at("target") != Target.Target || Manifest.at("platform") != Target.Platform ||
 	    Manifest.at("configuration") != Target.Configuration || Manifest.at("architecture") != Target.Architecture)
 	{
@@ -171,7 +157,7 @@ void ReuseObjects(UEHookObjects& Objects, const UEHookSources& Sources, const fs
 			}
 		}
 		throw std::runtime_error("UBT omitted the required Hook compile for " + Path::PathToUtf8(Source) +
-		                         ". Use build-ue-target with --mode rebuild.");
+		                         ". Use 'ModTool build build-target-from-metadata' with --build-mode rebuild.");
 	}
 }
 fs::path TargetVariant(const UEHookTarget& Target)
@@ -202,12 +188,12 @@ struct UBTTarget
 			throw std::runtime_error("Supply an Unreal project .uproject file.");
 		}
 		fs::create_directories(Path::FileSystemPath(Work));
-		Environment["UMF_MBT_EXECUTABLE"] = Path::PathToUtf8(Executable::ExecutablePath());
+		Environment["UMF_MOD_TOOL_EXECUTABLE"] = Path::PathToUtf8(Executable::ExecutablePath());
 		Environment["UMF_MBT_ACTION_EXPORT"] = Path::PathToUtf8(Project);
 		ConfigureHostTools(Environment);
 		Environment["UMF_NATIVE_TOOLS_READY"] = "1";
 		Environment.erase("UMF_METADATA_INPUTS");
-		Environment["UMF_RUNNING_MBT_EXECUTABLE"] = Environment.at("UMF_MBT_EXECUTABLE");
+		Environment["UMF_RUNNING_MOD_TOOL_EXECUTABLE"] = Environment.at("UMF_MOD_TOOL_EXECUTABLE");
 		Arguments = {Target.Target,
 		             Target.Platform,
 		             Target.Configuration,
@@ -277,16 +263,6 @@ struct UBTTarget
 	std::vector<std::string> Arguments;
 };
 
-void AssertMonolithicGame(const UBTTarget& UBT, const UEHookTarget& Target)
-{
-	const auto Rules = ContextDocument::ReadJson(UBT.HostTarget / "Target.json").at("target");
-	if (Target.Configuration != "Development" || Rules.at("type") != "Game" || Rules.at("linkType") != "Monolithic" ||
-	    Rules.at("name") != Target.Target || Rules.at("platform") != Target.Platform ||
-	    Rules.at("architecture") != Target.Architecture || Rules.at("configuration") != Target.Configuration)
-	{
-		throw std::runtime_error("Split builds require the actual monolithic Development Game target.");
-	}
-}
 } // namespace
 
 bool UEHookBuild::UsesModRuntime(const UEHookTarget& Target)
@@ -305,7 +281,7 @@ void UEHookBuild::BuildWithoutExports(const UEHookTarget& Target)
 	Arguments.insert(Arguments.end(), UBT.Arguments.begin(), UBT.Arguments.end());
 	Arguments.insert(Arguments.end(), {"-NoHotReloadFromIDE", "-NoUBA", "-NoUBALocal"});
 	Arguments.push_back("-Log=" + Path::PathToUtf8(UBT.Work / "UBTBuild.log"));
-	Tools::BuildProgress Progress("ModBuildTool", 1);
+	Tools::BuildProgress Progress("ModTool build", 1);
 	Progress.Advance("Build " + Target.Target + " with UBT");
 	UBT.Run(Arguments, "Unreal target build");
 	(void)UEInvocation::Receipt(UBT.Project, Target);
@@ -347,10 +323,10 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 {
 	if (Target.Mode != "normal" && Target.Mode != "rebuild" && Target.Mode != "bootstrap")
 	{
-		throw std::runtime_error("build-ue-target mode must be normal, rebuild, or bootstrap.");
+		throw std::runtime_error("Unsupported Unreal target build mode.");
 	}
 	const bool bBootstrap = Target.Mode == "bootstrap";
-	Tools::BuildProgress Progress("ModBuildTool", bBootstrap ? 1 : 3);
+	Tools::BuildProgress Progress("ModTool build", bBootstrap ? 1 : 3);
 	Progress.Advance(bBootstrap ? "Build bootstrap Editor " + Target.Target
 	                            : "Prepare " + Target.Target + " and discover UBT build actions");
 	UBTTarget UBT(Target);
@@ -417,7 +393,7 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 		}
 		if (bInvalidated)
 		{
-			std::cerr << "ModBuildTool: refreshing compile actions for changed or removed Hook sources.\n";
+			std::cerr << "ModTool build: refreshing compile actions for changed or removed Hook sources.\n";
 			fs::remove(Path::FileSystemPath(ActionsFile));
 			UBT.Run(Export, "refresh stale Hook actions");
 		}
@@ -506,100 +482,6 @@ void UEHookBuild::RewriteNativeCompileActions(const fs::path& Actions)
 		throw std::runtime_error("Automatic Hook inputs changed while UBT prepared its compile actions.");
 	}
 	File::WriteFileAtomically(Actions, Graph.dump(2) + '\n');
-}
-
-void UEHookBuild::ExportGameActions(const UEHookTarget& Target, const fs::path& Actions, bool bPrepare)
-{
-	UBTTarget UBT(Target);
-	const BuildLock Lock(UBT.Work / ".build", ".lock");
-	auto Command = UBT.ExportArguments();
-	if (Target.Platform == "Win64")
-	{
-		// A regenerated MSVC PCH must provide the same CodeView types to objects compiled on the producer.
-		Command.emplace_back("-Deterministic");
-	}
-	if (bPrepare)
-	{
-		Command.emplace_back("-UmfPrepareGame");
-	}
-	else
-	{
-		UEBuildAdapter::RefreshUEWatches(UBT.HostTarget / "watch.json");
-		const auto Inputs = UBT.HostTarget / "Metadata";
-		if (!fs::is_regular_file(Path::FileSystemPath(Inputs / "bundle.sha256")))
-		{
-			throw std::runtime_error("Import validated Metadata before exporting the resumed action graph.");
-		}
-		UBT.Environment["UMF_METADATA_INPUTS"] = Path::PathToUtf8(Inputs);
-	}
-	const auto Output = fs::absolute(Path::FileSystemPath(Actions));
-	fs::create_directories(Output.parent_path());
-	Command.push_back("-WriteOutdatedActions=" + Path::PathToUtf8(Output));
-	UBT.Run(Command, bPrepare ? "Game preparation action export" : "Game resume action export");
-	AssertMonolithicGame(UBT, Target);
-
-	auto Graph = ContextDocument::ReadJson(Output);
-	if (!bPrepare)
-	{
-		const auto Directory =
-		    fs::canonical(Path::FileSystemPath(UBT.ModTools / "ModHeaderTool/Generated" / UBT.Variant));
-		auto Sources = ReadHookSources(Directory, Path::PathToUtf8(UBT.Project.stem()), Target);
-		(void)UEHookActions::Prepare(Graph, Sources.Sources, Output.parent_path());
-	}
-	else
-	{
-		// Recover the same dependency edges that UBT's exported executor graph uses after a cold export.
-		(void)UEHookActions::Prepare(Graph, {}, Output.parent_path());
-	}
-	std::vector<std::string> Receipts;
-	for (const auto& Action : Graph.at("Actions"))
-	{
-		if (Action.at("Type") != "WriteMetadata")
-		{
-			continue;
-		}
-		for (const auto& Item : Action.at("ProducedItems"))
-		{
-			const auto Path = Item.get<std::string>();
-			if (Path.ends_with(".target"))
-			{
-				Receipts.push_back(Path);
-			}
-		}
-	}
-	if (Receipts.size() != 1)
-	{
-		throw std::runtime_error("Game action graph must produce exactly one UBT target receipt.");
-	}
-	const auto TargetGraph = UBT.ReadTargetGraph(UBT.Work / "TargetGraph.json", "query Game export module ownership");
-	Json Modules = Json::object();
-	for (const auto& [Name, Module] : TargetGraph.at("Modules").items())
-	{
-		const auto Definitions = Module.find("PublicDefinitions");
-		if (Name == "ModAPI" ||
-		    (Definitions != Module.end() &&
-		     std::find(Definitions->begin(), Definitions->end(), "UMF_CPP_EXPORT_MODULE=1") != Definitions->end()))
-		{
-			Modules[Name] = ContextDocument::Text(Module, "Directory");
-		}
-	}
-	Graph["umf"] = {{"engine", Path::PathToUtf8(UBT.Engine)},
-	                {"modules", std::move(Modules)},
-	                {"targetReceipt", Receipts.front()},
-	                {"contexts", Path::PathToUtf8(UBT.HostTarget / "watch.json")}};
-	File::WriteFileAtomically(Output, Graph.dump(2) + '\n');
-}
-
-void UEHookBuild::ExecuteGameActions(const UEHookTarget& Target, const fs::path& Actions)
-{
-	UBTTarget UBT(Target);
-	const BuildLock Lock(UBT.Work / ".build", ".lock");
-	AssertMonolithicGame(UBT, Target);
-	const auto Graph = fs::canonical(Path::FileSystemPath(Actions));
-	if (!ContextDocument::ReadJson(Graph).at("Actions").empty())
-	{
-		UBT.Execute(Graph);
-	}
 }
 
 Json UEHookBuild::VerifyGameRuntime(const UEHookTarget& Target, const std::string& Module)

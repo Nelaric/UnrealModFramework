@@ -1,5 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+// Registers exported views and authorizes scoped object bindings.
 #include "ModAPIRegistry.h"
+
+#include "ModAPIRegistryState.h"
 
 #include "ModAPIHost.h"
 #include "ModExtensionWorld.h"
@@ -19,97 +22,10 @@
 
 namespace Mod::API
 {
-struct FRegistrationState
+namespace Private
 {
-	bool bActive = true;
-};
-
-struct FScopeState
-{
-	bool bActive = true;
-	EScope Kind = EScope::World;
-	TWeakObjectPtr<UWorld> World;
-	TWeakObjectPtr<ULocalPlayer> Player;
-	TSharedPtr<FScopeState> Parent;
-	TWeakPtr<FRegistryState> Registry;
-};
-
-struct FCallerState
-{
-	bool bActive = true;
-	TSharedPtr<FScopeState> Scope;
-	// An unset restriction allows the caller to use its published views.
-	TOptional<TSet<FName>> Permissions;
-	TWeakPtr<FRegistryState> Registry;
-};
-
-struct FTypeState : FRegistrationState
-{
-	FTypeDescriptor Descriptor;
-	TSet<FName> ExportIds;
-	TMap<FObjectKey, TArray<TSharedPtr<const FBlueprintCall>>> BlueprintCalls;
-};
-
-struct FProviderState : FRegistrationState
-{
-	FName Service;
-	bool bAllowBeforeBeginPlay = false;
-	TWeakPtr<FModExtensionWorld> ExtensionWorld;
-	bool bManagedService = false;
-	TSharedPtr<FScopeState> Scope;
-	TSharedPtr<FTypeState> Type;
-	TWeakObjectPtr<UObject> Object;
-};
-
-struct FRegistryState
-{
-	bool bActive = true;
-	TMap<FName, TSharedPtr<FTypeState>> Types;
-	TArray<TSharedPtr<FProviderState>> Providers;
-	TArray<TSharedPtr<FScopeState>> Scopes;
-	FDelegateHandle CleanupHandle;
-};
-
-struct FBindingState
-{
-	TSharedPtr<FRegistryState> Registry;
-	TSharedPtr<FCallerState> Caller;
-	TSharedPtr<FScopeState> Scope;
-	TSharedPtr<FTypeState> Type;
-	TSharedPtr<FProviderState> Provider;
-	TWeakObjectPtr<UObject> Object;
-	bool bReadOnly = false;
-	bool bBorrowed = false;
-	bool bWorldOwned = false;
-	TWeakPtr<const uint8> BorrowLifetime;
-};
-
 namespace
 {
-struct FNativeState
-{
-	TSharedPtr<FRegistryState> Registry;
-	TSharedPtr<FCallerState> Caller;
-	uint64 Scope = 0;
-	TMap<uint64, FObjectBinding> Objects;
-	TMap<FName, FObjectBinding> Providers;
-};
-
-TMap<uint64, FNativeState> NativeContexts;
-TMap<TPair<FString, FString>, void*>& GetNativeQueries()
-{
-	// Generated registrations can be destroyed after ordinary static storage.
-	static auto* Queries = new TMap<TPair<FString, FString>, void*>();
-	return *Queries;
-}
-uint64 NextNativeToken = 1;
-
-uint64 AllocateNativeToken()
-{
-	// Tokens are never recycled, including across registry lifetimes.
-	return NextNativeToken == MAX_uint64 ? 0 : NextNativeToken++;
-}
-
 bool ScopeAlive(const TSharedPtr<FScopeState>& Scope)
 {
 	return Scope && Scope->bActive && Scope->World.IsValid() &&
@@ -119,33 +35,6 @@ bool ScopeAlive(const TSharedPtr<FScopeState>& Scope)
 bool OwnsScope(const TSharedPtr<FRegistryState>& Registry, const TSharedPtr<FScopeState>& Scope)
 {
 	return Registry && Registry->bActive && ScopeAlive(Scope) && Scope->Registry.Pin() == Registry;
-}
-
-bool CallerAlive(const TSharedPtr<FRegistryState>& Registry, const TSharedPtr<FCallerState>& Caller)
-{
-	return Caller && Caller->bActive && Caller->Registry.Pin() == Registry && OwnsScope(Registry, Caller->Scope);
-}
-
-void PruneNativeContexts()
-{
-	for (auto It = NativeContexts.CreateIterator(); It; ++It)
-	{
-		if (!CallerAlive(It.Value().Registry, It.Value().Caller))
-		{
-			It.RemoveCurrent();
-		}
-	}
-}
-
-FNativeState* FindNativeContext(uint64 Context)
-{
-	FNativeState* Entry = NativeContexts.Find(Context);
-	if (Entry && !CallerAlive(Entry->Registry, Entry->Caller))
-	{
-		NativeContexts.Remove(Context);
-		return nullptr;
-	}
-	return Entry;
 }
 
 EError CheckObject(UObject* Object, const TSharedPtr<FScopeState>& Scope, bool bAllowWorldless,
@@ -182,6 +71,37 @@ EError CheckObject(UObject* Object, const TSharedPtr<FScopeState>& Scope, bool b
 	return EError::None;
 }
 
+} // namespace
+
+bool CallerAlive(const TSharedPtr<FRegistryState>& Registry, const TSharedPtr<FCallerState>& Caller)
+{
+	return Caller && Caller->bActive && Caller->Registry.Pin() == Registry && OwnsScope(Registry, Caller->Scope);
+}
+
+const TSharedPtr<FTypeState>* FindActiveType(const FRegistryState& Registry, FName TypeId)
+{
+	const auto* Type = Registry.Types.Find(TypeId);
+	return Type && (*Type)->bActive ? Type : nullptr;
+}
+
+const TSharedPtr<FScopeState>& SelectProviderScope(EScope ProviderScope, const TSharedPtr<FScopeState>& CallerScope)
+{
+	return ProviderScope == EScope::World && CallerScope->Kind == EScope::Player ? CallerScope->Parent : CallerScope;
+}
+
+TSharedPtr<FProviderState> FindActiveProvider(const FRegistryState& Registry, const FName Service,
+                                              const TSharedPtr<FTypeState>& Type, const TSharedPtr<FScopeState>& Scope)
+{
+	for (const auto& Provider : Registry.Providers)
+	{
+		if (Provider->bActive && Provider->Service == Service && Provider->Type == Type && Provider->Scope == Scope)
+		{
+			return Provider;
+		}
+	}
+	return nullptr;
+}
+
 EError CheckBinding(const TSharedPtr<FBindingState>& Binding)
 {
 	if (!IsInGameThread())
@@ -212,6 +132,8 @@ EError CheckBinding(const TSharedPtr<FBindingState>& Binding)
 	                       Binding->Provider->Object == Binding->Object && !Binding->Scope->World->HasBegunPlay());
 }
 
+namespace
+{
 using FBlueprintCalls = TArray<TSharedPtr<const FBlueprintCall>>;
 
 TModResult<const FBlueprintCalls*> BindBlueprintCalls(FTypeState& Type, UClass& Class)
@@ -260,9 +182,12 @@ TModResult<const FBlueprintCalls*> BindBlueprintCalls(FTypeState& Type, UClass& 
 	return FResult::Success(&Type.BlueprintCalls.Add(Key, MoveTemp(Calls)));
 }
 
+} // namespace
+
 TSharedPtr<FBindingState> MakeBinding(const TSharedPtr<FRegistryState>& Registry,
                                       const TSharedPtr<FCallerState>& Caller, const TSharedPtr<FScopeState>& Scope,
-                                      const TSharedPtr<FTypeState>& Type, UObject* Object)
+                                      const TSharedPtr<FTypeState>& Type, UObject* Object,
+                                      TSharedPtr<FProviderState> Provider)
 {
 	TSharedPtr<FBindingState> Result = MakeShared<FBindingState>();
 	Result->Registry = Registry;
@@ -270,9 +195,22 @@ TSharedPtr<FBindingState> MakeBinding(const TSharedPtr<FRegistryState>& Registry
 	Result->Scope = Scope;
 	Result->Type = Type;
 	Result->Object = Object;
+	Result->Provider = MoveTemp(Provider);
 	return Result;
 }
-} // namespace
+} // namespace Private
+
+using Private::BindBlueprintCalls;
+using Private::CallerAlive;
+using Private::CheckBinding;
+using Private::CheckObject;
+using Private::FindActiveProvider;
+using Private::FindActiveType;
+using Private::MakeBinding;
+using Private::OwnsScope;
+using Private::PruneNativeContexts;
+using Private::ScopeAlive;
+using Private::SelectProviderScope;
 
 FRegistration::~FRegistration()
 {
@@ -585,8 +523,8 @@ TModResult<FRegistration> FRegistry::RegisterProvider(FName Service, FName TypeI
 	{
 		return TModResult<FRegistration>::Failure(EError::WrongThread);
 	}
-	const TSharedPtr<FTypeState>* Type = State->Types.Find(TypeId);
-	if (!Type || !(*Type)->bActive)
+	const auto* Type = FindActiveType(*State, TypeId);
+	if (!Type)
 	{
 		return TModResult<FRegistration>::Failure(EError::NotRegistered);
 	}
@@ -672,63 +610,69 @@ TModResult<FObjectBinding> FRegistry::BindService(FName Service, FName TypeId, c
 TModResult<FObjectBinding> FRegistry::BindProvider(FName Service, FName TypeId, const TCHAR* Signature,
                                                    const FCaller& Caller)
 {
+	using FResult = TModResult<FObjectBinding>;
 	if (!IsInGameThread())
 	{
-		return TModResult<FObjectBinding>::Failure(EError::WrongThread);
+		return FResult::Failure(EError::WrongThread);
 	}
 	if (!CallerAlive(State, Caller.State))
 	{
-		return TModResult<FObjectBinding>::Failure(EError::BindingExpired);
+		return FResult::Failure(EError::BindingExpired);
 	}
-	const TSharedPtr<FTypeState>* Type = State->Types.Find(TypeId);
-	if (!Type || !(*Type)->bActive)
+	const auto* Type = FindActiveType(*State, TypeId);
+	if (!Type)
 	{
-		return TModResult<FObjectBinding>::Failure(EError::NotRegistered);
+		return FResult::Failure(EError::NotRegistered);
 	}
-	if ((*Type)->Descriptor.Signature != Signature)
+	const auto& Descriptor = (*Type)->Descriptor;
+	if (Descriptor.Signature != Signature)
 	{
-		return TModResult<FObjectBinding>::Failure(EError::SignatureMismatch);
+		return FResult::Failure(EError::SignatureMismatch);
 	}
-	const TSharedPtr<FScopeState> TargetScope =
-	    (*Type)->Descriptor.Scope == EScope::World && Caller.State->Scope->Kind == EScope::Player
-	        ? Caller.State->Scope->Parent
-	        : Caller.State->Scope;
-	for (const auto& Provider : State->Providers)
+
+	const auto Scope = SelectProviderScope(Descriptor.Scope, Caller.State->Scope);
+	const auto Provider = FindActiveProvider(*State, Service, *Type, Scope);
+	UObject* Target = nullptr;
+	if (Provider)
 	{
-		if (Provider->bActive && Provider->Service == Service && Provider->Type == *Type &&
-		    Provider->Scope == TargetScope)
+		Target = Provider->Object.Get();
+	}
+	else
+	{
+		// An unregistered default World view may be provided by the engine
+		// subsystem collection. It matches the exact class in this World.
+		if (!Service.IsNone() || Scope->Kind != EScope::World || Descriptor.Scope != EScope::World)
 		{
-			FObjectBinding Binding;
-			Binding.State = MakeBinding(State, Caller.State, TargetScope, *Type, Provider->Object.Get());
-			Binding.State->Provider = Provider;
-			const EError Error = CheckBinding(Binding.State);
-			if (Error != EError::None)
-			{
-				return TModResult<FObjectBinding>::Failure(Error);
-			}
-			auto Calls = BindBlueprintCalls(**Type, *Binding.State->Object->GetClass());
-			return Calls.IsSuccess() ? TModResult<FObjectBinding>::Success(MoveTemp(Binding))
-			                         : TModResult<FObjectBinding>::Failure(Calls.GetError());
+			return FResult::Failure(EError::NotRegistered);
+		}
+		UWorld* World = Scope->World.Get();
+		UClass* Class = Descriptor.Class;
+		if (!World || !Class || !Class->IsChildOf(UWorldSubsystem::StaticClass()))
+		{
+			return FResult::Failure(EError::NotRegistered);
+		}
+		Target = World->GetSubsystemBase(Class);
+		if (!Target)
+		{
+			return FResult::Failure(EError::NotRegistered);
 		}
 	}
-	if (Service.IsNone() && TargetScope->Kind == EScope::World && (*Type)->Descriptor.Scope == EScope::World)
+
+	FObjectBinding Binding;
+	Binding.State = MakeBinding(State, Caller.State, Scope, *Type, Target, Provider);
+	if (const EError Error = CheckBinding(Binding.State); Error != EError::None)
 	{
-		UWorld* World = TargetScope->World.Get();
-		UClass* Class = (*Type)->Descriptor.Class;
-		if (World && Class && Class->IsChildOf(UWorldSubsystem::StaticClass()))
+		return FResult::Failure(Error);
+	}
+	if (Provider)
+	{
+		const auto Calls = BindBlueprintCalls(**Type, *Binding.State->Object->GetClass());
+		if (!Calls.IsSuccess())
 		{
-			// The collection resolves the exact class in this World.
-			if (auto* Subsystem = World->GetSubsystemBase(Class))
-			{
-				FObjectBinding Binding;
-				Binding.State = MakeBinding(State, Caller.State, TargetScope, *Type, Subsystem);
-				const EError Error = CheckBinding(Binding.State);
-				return Error == EError::None ? TModResult<FObjectBinding>::Success(MoveTemp(Binding))
-				                             : TModResult<FObjectBinding>::Failure(Error);
-			}
+			return FResult::Failure(Calls.GetError());
 		}
 	}
-	return TModResult<FObjectBinding>::Failure(EError::NotRegistered);
+	return FResult::Success(MoveTemp(Binding));
 }
 
 TModResult<FObjectBinding> FRegistry::BindPayload(const FCaller& Caller, UObject& Object, FName TypeId,
@@ -884,8 +828,8 @@ TModResult<UObject*> FHostAccess::Enter(const FObjectBinding& Binding, FName Typ
 			return TModResult<UObject*>::Failure(EError::NotReady);
 		}
 		const FCaller* Cleaning = World->CleanupOwner ? World->Callers.Find(World->CleanupOwner.GetValue()) : nullptr;
-		if (World->Phase != FModExtensionWorld::EState::Ready &&
-		    !(World->Phase == FModExtensionWorld::EState::Preparing && World->bBindingServices) &&
+		if (World->Phase != FModExtensionWorld::EPhase::Ready &&
+		    !(World->Phase == FModExtensionWorld::EPhase::Preparing && World->bBindingServices) &&
 		    !(Cleaning && Cleaning->State == Target->Caller))
 		{
 			return TModResult<UObject*>::Failure(EError::NotReady);
@@ -896,7 +840,7 @@ TModResult<UObject*> FHostAccess::Enter(const FObjectBinding& Binding, FName Typ
 		}
 		// LIFETIME: Hold the target and a dispatch slot through the service
 		// call. The guard releases them after the bridge returns.
-		++World->Depth;
+		++World->DispatchDepth;
 		Invocation->Target.Reset(Target->Object.Get());
 		Invocation->World = MoveTemp(World);
 	}
@@ -1001,8 +945,7 @@ TModResult<FObjectBinding> FHostAccess::ProjectObject(const FObjectBinding& Sour
 	{
 		return TModResult<FObjectBinding>::Failure(EError::ScopeMismatch);
 	}
-	const TSharedPtr<FScopeState> WorldScope =
-	    Source.State->Scope->Kind == EScope::Player ? Source.State->Scope->Parent : Source.State->Scope;
+	const TSharedPtr<FScopeState> WorldScope = SelectProviderScope(EScope::World, Source.State->Scope);
 	if (const EError Error = CheckObject(Object, WorldScope, (*Type)->Descriptor.bAllowWorldless);
 	    Error != EError::None)
 	{
@@ -1018,269 +961,4 @@ TModResult<FObjectBinding> FHostAccess::ProjectObject(const FObjectBinding& Sour
 	return TModResult<FObjectBinding>::Success(MoveTemp(Result));
 }
 
-void FNativeAccess::StoreHostQuery(const TCHAR* Module, const TCHAR* Symbol, void* Query)
-{
-	check(IsInGameThread());
-	GetNativeQueries().Add(TPair<FString, FString>(Module, Symbol), Query);
-}
-
-void* FNativeAccess::FindHostQuery(const TCHAR* Module, const TCHAR* Symbol)
-{
-	return IsInGameThread() ? GetNativeQueries().FindRef(TPair<FString, FString>(Module, Symbol)) : nullptr;
-}
-
-void FNativeAccess::ForgetHostQueries(const TCHAR* Module)
-{
-	check(IsInGameThread());
-	for (auto Iter = GetNativeQueries().CreateIterator(); Iter; ++Iter)
-	{
-		if (Iter.Key().Key == Module)
-		{
-			Iter.RemoveCurrent();
-		}
-	}
-}
-
-TModResult<FObjectBinding> FNativeAccess::ResolveAnyObject(uint64 Context, uint64 Object)
-{
-	using FResult = TModResult<FObjectBinding>;
-	if (!IsInGameThread())
-	{
-		return FResult::Failure(EError::WrongThread);
-	}
-	const auto* Entry = FindNativeContext(Context);
-	const auto* Binding = Entry ? Entry->Objects.Find(Object) : nullptr;
-	if (const EError Error = CheckBinding(Binding ? Binding->State : nullptr); Error != EError::None)
-	{
-		return FResult::Failure(Error);
-	}
-	return FResult::Success(*Binding);
-}
-
-bool FNativeAccess::OwnsContext(uint64 Context, const FCaller& Caller)
-{
-	const auto* Entry = IsInGameThread() ? FindNativeContext(Context) : nullptr;
-	return Entry && Entry->Caller == Caller.State;
-}
-
-bool FNativeAccess::ReadSDKObjectPath(uint64 Context, uint64 Object, bool bWritable, FString& OutPath)
-{
-	OutPath.Reset();
-	const auto Result = ResolveAnyObject(Context, Object);
-	if (!Result.IsSuccess() || (bWritable && Result.GetValue().State->bReadOnly))
-	{
-		return false;
-	}
-	OutPath = Result.GetValue().State->Object->GetPathName();
-	return true;
-}
-
-bool FNativeAccess::MatchesObject(uint64 Context, uint64 Object, const UObject& Source)
-{
-	const auto Binding = ResolveAnyObject(Context, Object);
-	return Binding.IsSuccess() && Binding.GetValue().State->Object.Get() == &Source;
-}
-
-TModResult<const UObject*> FNativeAccess::ReadPayloadObject(const FObjectBinding& Binding)
-{
-	using FResult = TModResult<const UObject*>;
-	if (const auto Error = CheckBinding(Binding.State); Error != EError::None)
-	{
-		return FResult::Failure(Error);
-	}
-	return Binding.State->bBorrowed ? FResult::Success(Binding.State->Object.Get())
-	                                : FResult::Failure(EError::ReadOnly);
-}
-
-TModResult<FNativeContext> FNativeAccess::Open(FRegistry& Registry, const FCaller& Caller, bool bExposeScope)
-{
-	if (!IsInGameThread())
-	{
-		return TModResult<FNativeContext>::Failure(EError::WrongThread);
-	}
-	PruneNativeContexts();
-	if (!CallerAlive(Registry.State, Caller.State))
-	{
-		return TModResult<FNativeContext>::Failure(EError::BindingExpired);
-	}
-	const uint64 Context = AllocateNativeToken();
-	const uint64 Scope = AllocateNativeToken();
-	if (!Context || !Scope)
-	{
-		return TModResult<FNativeContext>::Failure(EError::InvalidArgument);
-	}
-	FNativeState Entry;
-	Entry.Registry = Registry.State;
-	Entry.Caller = Caller.State;
-	Entry.Scope = bExposeScope ? Scope : 0;
-	NativeContexts.Add(Context, MoveTemp(Entry));
-	return TModResult<FNativeContext>::Success({Context, bExposeScope ? Scope : 0});
-}
-
-TModResult<void> FNativeAccess::Close(uint64 Context)
-{
-	if (!IsInGameThread())
-	{
-		return TModResult<void>::Failure(EError::WrongThread);
-	}
-	return NativeContexts.Remove(Context) ? TModResult<void>::Success()
-	                                      : TModResult<void>::Failure(EError::BindingExpired);
-}
-
-TModResult<FObjectBinding> FNativeAccess::Resolve(uint64 Context, uint64 Target, FName TypeId, const TCHAR* Signature)
-{
-	if (!IsInGameThread())
-	{
-		return TModResult<FObjectBinding>::Failure(EError::WrongThread);
-	}
-	FNativeState* Entry = FindNativeContext(Context);
-	if (!Entry || !Target)
-	{
-		return TModResult<FObjectBinding>::Failure(EError::BindingExpired);
-	}
-	FObjectBinding* Binding = nullptr;
-	if (Target == Entry->Scope)
-	{
-		Binding = Entry->Providers.Find(TypeId);
-		if (!Binding)
-		{
-			const auto* Type = Entry->Registry->Types.Find(TypeId);
-			if (!Type || !(*Type)->bActive)
-			{
-				return TModResult<FObjectBinding>::Failure(EError::NotRegistered);
-			}
-			const auto Scope =
-			    (*Type)->Descriptor.Scope == EScope::World && Entry->Caller->Scope->Kind == EScope::Player
-			        ? Entry->Caller->Scope->Parent
-			        : Entry->Caller->Scope;
-			for (const auto& Provider : Entry->Registry->Providers)
-			{
-				if (Provider->bActive && Provider->Service.IsNone() && Provider->Type == *Type &&
-				    Provider->Scope == Scope)
-				{
-					FObjectBinding Value;
-					Value.State = MakeBinding(Entry->Registry, Entry->Caller, Scope, *Type, Provider->Object.Get());
-					Value.State->Provider = Provider;
-					Binding = &Entry->Providers.Add(TypeId, MoveTemp(Value));
-					break;
-				}
-			}
-		}
-	}
-	else
-	{
-		// SECURITY: An object token is meaningful only in the context
-		// that published it. Scope tokens use the provider lookup above.
-		Binding = Entry->Objects.Find(Target);
-	}
-	if (!Binding)
-	{
-		return TModResult<FObjectBinding>::Failure(EError::NotRegistered);
-	}
-	using FResult = TModResult<FObjectBinding>;
-	const auto Calls = Binding->ResolveCalls(TypeId, Signature);
-	if (Calls.IsSuccess())
-	{
-		return FResult::Success(*Binding);
-	}
-	if (Calls.GetError() != EError::SignatureMismatch || Target == Entry->Scope ||
-	    Binding->State->Type->Descriptor.TypeId == TypeId)
-	{
-		return FResult::Failure(Calls.GetError());
-	}
-	const auto& Derived = Binding->State->Type->Descriptor.BlueprintClass;
-	const auto* BaseType = Entry->Registry->Types.Find(TypeId);
-	if (Derived.IsNull() || !BaseType || !(*BaseType)->bActive || (*BaseType)->Descriptor.Scope != EScope::World ||
-	    (*BaseType)->Descriptor.Signature != Signature)
-	{
-		return FResult::Failure(EError::SignatureMismatch);
-	}
-	const auto* DerivedClass = Derived.ResolveClass();
-	const auto& Base = (*BaseType)->Descriptor;
-	const auto* BaseClass = Base.Class ? Base.Class : Base.BlueprintClass.ResolveClass();
-	if (!DerivedClass || !BaseClass || DerivedClass == BaseClass || !DerivedClass->IsChildOf(BaseClass))
-	{
-		return FResult::Failure(EError::SignatureMismatch);
-	}
-	FObjectBinding BaseBinding;
-	BaseBinding.State = MakeShared<FBindingState>(*Binding->State);
-	BaseBinding.State->Type = *BaseType;
-	const auto BaseCalls = BaseBinding.ResolveCalls(TypeId, Signature);
-	return BaseCalls.IsSuccess() ? FResult::Success(MoveTemp(BaseBinding)) : FResult::Failure(BaseCalls.GetError());
-}
-
-TModResult<FObjectBinding> FNativeAccess::ResolveObject(uint64 Context, uint64 Target, FName TypeId,
-                                                        const TCHAR* Signature)
-{
-	using FResult = TModResult<FObjectBinding>;
-	if (!IsInGameThread())
-	{
-		return FResult::Failure(EError::WrongThread);
-	}
-	FNativeState* Entry = FindNativeContext(Context);
-	if (!Entry)
-	{
-		return FResult::Failure(EError::BindingExpired);
-	}
-	const FObjectBinding* Binding = Entry->Objects.Find(Target);
-	if (!Binding)
-	{
-		return FResult::Failure(EError::NotRegistered);
-	}
-	auto Calls = Binding->ResolveCalls(TypeId, Signature);
-	return Calls.IsSuccess() ? FResult::Success(*Binding) : FResult::Failure(Calls.GetError());
-}
-
-TModResult<uint64> FNativeAccess::Publish(uint64 Context, FObjectBinding Binding)
-{
-	if (!IsInGameThread())
-	{
-		return TModResult<uint64>::Failure(EError::WrongThread);
-	}
-	FNativeState* Entry = FindNativeContext(Context);
-	if (!Entry || !Binding.State || Binding.State->Caller != Entry->Caller ||
-	    Binding.State->Registry != Entry->Registry)
-	{
-		return TModResult<uint64>::Failure(EError::ScopeMismatch);
-	}
-	if (const EError Error = CheckBinding(Binding.State); Error != EError::None)
-	{
-		return TModResult<uint64>::Failure(Error);
-	}
-	for (auto It = Entry->Objects.CreateIterator(); It; ++It)
-	{
-		const auto& Existing = It.Value().State;
-		if (CheckBinding(Existing) != EError::None)
-		{
-			It.RemoveCurrent();
-		}
-		else if (Existing->Object == Binding.State->Object && Existing->Type == Binding.State->Type &&
-		         Existing->bBorrowed == Binding.State->bBorrowed &&
-		         Existing->bWorldOwned == Binding.State->bWorldOwned &&
-		         (!Existing->bBorrowed || Existing->BorrowLifetime.Pin() == Binding.State->BorrowLifetime.Pin()) &&
-		         Existing->Scope == Binding.State->Scope && Existing->Provider == Binding.State->Provider &&
-		         Existing->bReadOnly == Binding.State->bReadOnly)
-		{
-			return TModResult<uint64>::Success(It.Key());
-		}
-	}
-	const uint64 Token = AllocateNativeToken();
-	if (!Token)
-	{
-		return TModResult<uint64>::Failure(EError::InvalidArgument);
-	}
-	Entry->Objects.Add(Token, MoveTemp(Binding));
-	return TModResult<uint64>::Success(Token);
-}
-
-TModResult<void> FNativeAccess::Release(uint64 Context, uint64 Object)
-{
-	if (!IsInGameThread())
-	{
-		return TModResult<void>::Failure(EError::WrongThread);
-	}
-	FNativeState* Entry = FindNativeContext(Context);
-	return Entry && Entry->Objects.Remove(Object) ? TModResult<void>::Success()
-	                                              : TModResult<void>::Failure(EError::BindingExpired);
-}
 } // namespace Mod::API
