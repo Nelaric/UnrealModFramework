@@ -95,15 +95,7 @@ def plan_tests():
     sys.path.insert(0, str(suite))
     from Source.Infrastructure.Python.TestRunner import discover_tests
 
-    plan = {}
-    problems = []
-    for kind in ("Game", "Editor"):
-        try:
-            plan[kind] = len(discover_tests(suite, kind))
-        except (OSError, ValueError, RuntimeError) as error:
-            problems.append(f"{kind}: {error}")
-    output("tests", json.dumps(plan))
-    require(not problems, "\n".join(problems))
+    output("tests", json.dumps({"Editor": len(discover_tests(suite, "Editor"))}))
 
 
 def validate_testsuite():

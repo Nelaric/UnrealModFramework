@@ -1,0 +1,47 @@
+// Copyright (c) 2026 Nelaric Contributors
+/** @file ModProbe.h
+ * @brief A small packaged consumer of the public SDK and loader for Development CI.
+ */
+#pragma once
+
+#include "Commandlets/Commandlet.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/Actor.h"
+#include "ModExportMacros.h"
+#include "ModProbe.generated.h"
+
+/// Publishes a real game type for SDK generation.
+UCLASS()
+class AProbeActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	/// @return A constant visible through the generated SDK.
+	MOD_EXPORT_API()
+	int32 GetProbeValue() const;
+};
+
+/// Creates an author asset using the same engine that will cook it.
+UCLASS()
+class UMakeProbeAssetCommandlet : public UCommandlet
+{
+	GENERATED_BODY()
+
+public:
+	/// Sets unattended Editor commandlet defaults.
+	UMakeProbeAssetCommandlet();
+	/// @return Zero after writing a Blueprint asset to the requested author directory.
+	int32 Main(const FString& Params) override;
+};
+
+/// Loads the candidate's actual Mod archives after the packaged game starts.
+UCLASS()
+class UProbeGameInstance : public UGameInstance
+{
+	GENERATED_BODY()
+
+public:
+	/// Opens the Mod session and records evidence for the external launcher.
+	void OnStart() override;
+};

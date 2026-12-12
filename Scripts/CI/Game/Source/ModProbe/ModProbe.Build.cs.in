@@ -1,0 +1,17 @@
+// Copyright (c) 2026 Nelaric Contributors
+using UnrealBuildTool;
+
+public class ModProbe : ModuleRules
+{
+	public ModProbe(ReadOnlyTargetRules Target)
+		: base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModLoader", "ModEnv" });
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+		ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
+	}
+}

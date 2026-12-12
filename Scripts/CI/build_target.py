@@ -1,90 +1,52 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Install the locked engine SDK and run one independent TestSuite build."""
+"""Install one host engine and build an independent Editor or packaged Game."""
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import platform
 import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
 
+from build_matrix import EDITORS, GAMES
+from cook_engine import install_engine, release_record
 from development import (
-    EDITOR_PLATFORMS,
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
-    PLATFORMS,
-    UMFCI_REPOSITORY,
-    api,
     engine_release_tag,
     engine_run,
     json_object,
-    open_api,
     output,
     require,
     verify_checkout,
     write_json,
 )
-from editor_test_inputs import ARTIFACT_DIRECTORY, FIXTURE_DIRECTORY, EditorTestInputs
-from native_ubt import UBT_PATCH, UBT_SOURCE_ASSET, build_ubt, install_ubt_sources
-from testsuite_handoff import TestSuiteHandoff, wait_for_editor_artifact
+from native_ubt import build_ubt
 
-UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
-MAX_SDK_BYTES = 5_000_000_000
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def resolve_sdk_release(tag, token):
-    require(token, "Set the read-only UMFCI_READ_TOKEN in the development-engine environment")
-    require(api(UMFCI_API, token)["private"] is True, "The UMFCI SDK must come from a private repository")
-    release = api(f"{UMFCI_API}/releases/tags/{tag}", token)
-    require(
-        release["tag_name"] == tag
-        and release.get("immutable") is True
-        and release["published_at"]
-        and not release["draft"]
-        and not release["prerelease"],
-        f"UMFCI {tag} must be a published, immutable SDK release",
-    )
-    assets = {asset["name"]: asset for asset in release["assets"]}
-    record = {"id": release["id"], "assets": {name: asset["id"] for name, asset in assets.items()}}
-    if source := assets.get(UBT_SOURCE_ASSET):
-        record["ubt-source"] = {key: source[key] for key in ("digest", "size")}
-    return record
-
-
-def sdk_package(index, tag, slug):
-    require(
-        (index["schema_version"], index["release"], index["ue_version"]) == (1, tag, ENGINE_VERSION),
-        f"UMFCI {tag} has an incompatible release index",
-    )
-    packages = [package for package in index["packages"] if package["target"] == slug]
-    require(len(packages) == 1, f"UMFCI {tag} must contain exactly one SDK for {slug}")
-    return packages[0]
-
-
-class TestSuiteBuild:
-    def __init__(self, source, sdk, work, ubt_platform, architecture, target_type, environment):
-        self.source = source
-        self.engine = sdk / "Engine"
-        self.work = work
-        self.ubt_platform = ubt_platform
+class UnrealBuild:
+    def __init__(self, job, project, platform, architecture, target_type, *, for_tests=False):
+        self.source = job.source
+        self.engine = job.sdk / "Engine"
+        self.work = job.work
+        self.ubt_platform = platform
         self.architecture = architecture
         self.target_type = target_type
-        self.target = "TestSuiteEditor" if target_type == "Editor" else "TestSuite"
+        self.target = project.stem + ("Editor" if target_type == "Editor" else "")
         self.configuration = ENGINE_CONFIGURATION
-        self.suite = source / "TestSuite"
-        self.project = self.suite / "TestSuite.uproject"
+        self.suite = project.parent
+        self.project = project
         self.plugin = self.suite / "Plugins/ModRuntime"
         self.environment = {
-            **environment,
-            "UMF_SDK": str(sdk),
-            "UMF_UBT_PLATFORM": ubt_platform,
+            **job.environment(for_tests=for_tests),
+            "UMF_SDK": str(job.sdk),
+            "UMF_UBT_PLATFORM": platform,
             "UMF_UBT_ARCHITECTURE": architecture,
             "UMF_CONFIGURATION": self.configuration,
             "UMF_NATIVE_TOOLS_READY": "1",
@@ -121,7 +83,7 @@ class TestSuiteBuild:
             "-NoUBALocal",
             "-MaxParallelActions=4",
         ]
-        if self.ubt_platform in {"Linux", "LinuxArm64"}:
+        if self.ubt_platform == "Linux":
             arguments.append("-NoDumpSyms")
         if self.ubt_platform == "Win64":
             for name, flag in (
@@ -133,11 +95,7 @@ class TestSuiteBuild:
         subprocess.run([dotnet, ubt, *arguments, *options], cwd=self.engine / "Source", env=environment, check=True)
 
     def build(self):
-        options = [f"-Log={self.work / 'build.log'}"]
-        if self.target_type == "Game":
-            # The native Game host consumes verified Editor metadata during resume.
-            options.append("-UmfPrepareGame")
-        self.run_ubt(*options)
+        self.run_ubt(f"-Log={self.work / 'logs' / (self.target + '.log')}")
 
     def header_doc_report(self):
         variant = Path("Intermediate/ModTools/ModHeaderTool/HostTargets") / self.variant / "GenerationRequest.json"
@@ -159,18 +117,14 @@ class TestSuiteBuild:
         )
         output("path", report.as_posix())
 
-    def test(self):
-        script = self.suite / f"Run{self.target_type}Test.py"
+    def test_editor(self):
         self.environment["_UMF_TEST_REPORT"] = str(self.work.parent / "umf-test-counts.json")
-        if self.target_type == "Game":
-            self.environment["UMF_TEST_PACKAGING_ROOT"] = str(self.work / FIXTURE_DIRECTORY / "Packages")
-        if self.target_type == "Game" and (record := self.work / "game-host.json").is_file():
-            self.environment["UMF_TEST_GAME_WORKSPACE"] = json_object(record)["workspace"]
-        subprocess.run([sys.executable, script], cwd=self.source, env=self.environment, check=True)
+        subprocess.run(
+            [sys.executable, self.suite / "RunEditorTest.py"], cwd=self.source, env=self.environment, check=True
+        )
 
     def receipt(self):
         directory = self.suite / "Binaries" / self.ubt_platform
-        stem = f"{self.target}-{self.ubt_platform}-{self.configuration}"
         identity = {
             "TargetName": self.target,
             "Platform": self.ubt_platform,
@@ -178,11 +132,10 @@ class TestSuiteBuild:
             "Configuration": self.configuration,
             "TargetType": self.target_type,
         }
-        for name in (self.target, f"{stem}{self.architecture}", stem):
-            path = directory / f"{name}.target"
-            if not path.is_file():
-                continue
+        for path in directory.glob(f"{self.target}*.target"):
             document = json_object(path)
+            if document.get("Architecture") in {"arm64-v8a", "aarch64", "ARM64"}:
+                document["Architecture"] = "arm64"
             if all(document.get(key) == value for key, value in identity.items()):
                 require(
                     (path.parent / document["Project"]).resolve() == self.project,
@@ -238,13 +191,25 @@ class TestSuiteBuild:
         )
 
     def verify_game(self, receipt_path, receipt):
-        launch = receipt["Launch"]
-        require(
-            launch.startswith("$(ProjectDir)/")
-            and any(item["Path"] == launch and item["Type"] == "Executable" for item in receipt["BuildProducts"]),
-            "UBT did not record the Game executable as a project build product",
-        )
-        self.inspect_binary(self.product(launch), "executable")
+        if self.ubt_platform == "Android":
+            images = [
+                row["Path"]
+                for row in receipt["BuildProducts"]
+                if row["Type"] in {"Executable", "DynamicLibrary"}
+                and row["Path"].startswith("$(ProjectDir)/Binaries/Android/")
+                and row["Path"].endswith(("-arm64.so", "-arm64-v8a.so", "/arm64-v8a/libUnreal.so"))
+            ]
+            require(len(images) == 1, "Expected one Android ARM64 game image")
+            self.inspect_binary(self.product(images[0]), "dynamic-library")
+        else:
+            launch = receipt["Launch"]
+            require(
+                launch.startswith("$(ProjectDir)/")
+                and not launch.endswith((".stub", ".ipa"))
+                and any(item["Path"] == launch and item["Type"] == "Executable" for item in receipt["BuildProducts"]),
+                "UBT did not record the native Game executable as a project build product",
+            )
+            self.inspect_binary(self.product(launch), "executable")
 
         graph_path = self.work / "game-modules.json"
         self.run_ubt("-Mode=JsonExport", f"-OutputFile={graph_path}", f"-Log={self.work / 'game-target.log'}")
@@ -255,7 +220,8 @@ class TestSuiteBuild:
             for module in descriptor["Modules"]
             if module["Type"] in {"Editor", "EditorNoCommandlet", "UncookedOnly"}
         }
-        require({"Infrastructure", "ModLoader"} <= modules.keys(), "UBT graph is missing TestSuite Game modules")
+        required = {self.project.stem, "ModLoader", "ModEnv", "ModWASM", "ModBP"}
+        require(required <= modules.keys(), f"Missing Game modules: {sorted(required - modules.keys())}")
         unexpected = sorted(editor_modules.intersection(modules))
         require(not unexpected, f"Editor-only modules in Game: {', '.join(unexpected)}")
 
@@ -272,7 +238,7 @@ class TestSuiteBuild:
                 check=True,
             )
         else:
-            require(not (variant / "host-link.json").exists(), "Unassociated host link receipt in the Game build")
+            raise ValueError("Game build did not create its host binding watch context")
 
     def verify(self):
         receipt_path, receipt = self.receipt()
@@ -281,14 +247,15 @@ class TestSuiteBuild:
             self.verify_game(receipt_path, receipt)
         else:
             self.product(receipt["Launch"])
+            module = "Infrastructure" if self.project.stem == "TestSuite" else self.project.stem
             modules = [
                 item["Path"]
                 for item in receipt["BuildProducts"]
                 if item["Type"] == "DynamicLibrary"
                 and item["Path"].startswith("$(ProjectDir)/")
-                and Path(item["Path"]).stem.endswith("-Infrastructure")
+                and Path(item["Path"]).stem.endswith("-" + module)
             ]
-            require(len(modules) == 1, "UBT did not record the TestSuite Editor module binary")
+            require(len(modules) == 1, "UBT did not record the project Editor module binary")
             self.inspect_binary(self.product(modules[0]), "dynamic-library")
         print(f"Verified {self.target} {self.ubt_platform} {self.architecture} {self.configuration}.")
 
@@ -302,130 +269,88 @@ class Target:
             "Candidate does not match the approved engine build",
         )
         self.slug = os.environ["CI_TARGET"]
-        self.key, profile = self.slug.rsplit("-", 1)
-        require(
-            profile == "game" or (profile == "editor" and self.key in EDITOR_PLATFORMS),
-            f"Unsupported Development target: {self.slug}",
-        )
-        self.target_type = profile.title()
+        self.key, phase = self.slug.rsplit("-", 1)
+        require(phase in {"editor", "game"} and self.key in GAMES, f"Unsupported target: {self.slug}")
+        require(phase == "game" or self.key in EDITORS, "Mobile targets cannot host an Editor")
+        self.game = GAMES[self.key] if phase == "game" else None
+        self.host = GAMES[self.key].host
         self.release_tag = engine_release_tag()
-        _, _, _, self.architecture, self.ubt_platform = PLATFORMS[self.key]
         self.source = Path("source").resolve()
         self.installer = Path("umfci").resolve()
         self.work = Path(os.environ["RUNNER_TEMP"]).resolve() / "umf-development"
         self.sdk = self.work / "sdk"
         self.release_record = self.work / "sdk-release.json"
-        self.sdk_manifest = self.work / "sdk-manifest.json"
 
     def configure(self):
+        require(os.environ["CI_PHASE"] == ("game" if self.game else "editor"), "Inconsistent build phase")
         verify_checkout(self.source, self.candidate)
-        _, runner, host, arch, _ = PLATFORMS[self.key]
         native = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64", "arm64": "arm64"}
         require(
-            runner == os.environ["CI_RUNNER"]
-            and host == platform.system()
-            and arch == native.get(platform.machine().lower())
-            and arch == os.environ["RUNNER_ARCH"].lower(),
-            "Runner OS, label or process architecture differs from the native target",
+            self.host.runner == os.environ["CI_RUNNER"]
+            and self.host.system == platform.system()
+            and self.host.arch == native.get(platform.machine().lower())
+            and self.host.arch == os.environ["RUNNER_ARCH"].lower(),
+            "Runner OS, label or process architecture differs from the selected engine host",
         )
         output("verified", "true")
-        output("target-type", self.target_type)
-        release = resolve_sdk_release(self.release_tag, os.environ.get("GH_TOKEN", ""))
-        self.work.mkdir()
+        output("host", self.host.key)
+        release = release_record(self.release_tag, os.environ.get("GH_TOKEN", ""))
+        (self.work / "logs").mkdir(parents=True)
         write_json(self.release_record, release)
         print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
         output("installer-ref", f"refs/tags/{self.release_tag}")
-        output("metadata-path", (self.work / "metadata").as_posix())
-        output("test-inputs-path", (self.work / ARTIFACT_DIRECTORY).as_posix())
-        output("checkpoint-path", (self.work / "checkpoint").as_posix())
-
-    def installer_target(self, slug):
-        sys.path.insert(0, str(self.installer / "Scripts"))
-        from targets import select
-
-        target = select(slug)
-        target.require_native_host()
-        require(target.runner == os.environ["CI_RUNNER"], "Runner label differs from the UMFCI release")
-        return target
-
-    def install_sdk(self, slug, destination):
-        token = os.environ.pop("GH_TOKEN")
-        os.environ.pop("GITHUB_TOKEN", None)
-        release = json_object(self.release_record)
-        assets = release["assets"]
-        target = self.installer_target(slug)
-        from install import install, metadata
-
-        def open_release_asset(name):
-            require(name in assets, f"UMFCI {self.release_tag} is missing {name}")
-            return open_api(
-                f"{UMFCI_API}/releases/assets/{assets[name]}", token, accept="application/octet-stream", timeout=60
-            )
-
-        bundle = metadata(open_release_asset, f"{self.release_tag}-metadata.zip")
-        with ZipFile(io.BytesIO(bundle)) as archive:
-            index = json.loads(metadata(archive.open, "release-index.json"))
-            package = sdk_package(index, self.release_tag, slug)
-            recipe = package["recipe"]
-            require(
-                package["tag"] == target.tag(recipe) and package["original_archive"] == "engine.tar.zst",
-                f"UMFCI {self.release_tag} has incompatible package metadata for {slug}",
-            )
-
-            def open_install_asset(name):
-                if name == package["original_archive"]:
-                    return open_release_asset(package["archive"])
-                return archive.open(f"{package['tag']}/{name}")
-
-            manifest, _ = install(open_install_asset, target, recipe, destination)
-        self.verify_sdk(destination)
-        if (self.source / UBT_PATCH).is_file():
-            asset = release.get("ubt-source")
-            require(asset, "The UMFCI release does not provide the matching UBT sources")
-            with open_release_asset(UBT_SOURCE_ASSET) as source:
-                install_ubt_sources(destination, source, asset)
-        return manifest
 
     def install(self):
-        write_json(self.sdk_manifest, self.install_sdk(self.slug, self.sdk))
+        token = os.environ.pop("GH_TOKEN")
+        os.environ.pop("GITHUB_TOKEN", None)
+        install_engine(self.source, self.host, json_object(self.release_record), self.sdk, token)
+        self.verify_sdk(self.sdk)
 
     def verify_sdk(self, sdk):
         version = json_object(sdk / "Engine/Build/Build.version")
         actual = ".".join(str(version[field]) for field in ("MajorVersion", "MinorVersion", "PatchVersion"))
         require(actual == ENGINE_VERSION, "Installed SDK reports a different Unreal version")
-        file_stats = (path.lstat() for path in sdk.rglob("*"))
-        size = sum(info.st_size for info in file_stats if stat.S_ISREG(info.st_mode))
-        require(0 < size <= MAX_SDK_BYTES, f"Installed SDK is outside the byte limit: {size}")
+        require(self.editor_executable.is_file(), f"Cook engine is missing {self.editor_executable}")
+        if self.game:
+            require(self.uat.is_file(), f"Cook engine is missing {self.uat}")
+            pak = sdk / "Engine/Binaries" / self.host.platform / ("UnrealPak" + EXE)
+            require(pak.is_file(), f"Cook engine is missing {pak}")
+
+    @property
+    def editor_executable(self):
+        editor = {
+            "Win64": "UnrealEditor-Cmd.exe",
+            "Mac": "UnrealEditor.app/Contents/MacOS/UnrealEditor",
+            "Linux": "UnrealEditor",
+        }[self.host.platform]
+        return self.sdk / "Engine/Binaries" / self.host.platform / editor
+
+    @property
+    def uat(self):
+        script = "RunUAT.bat" if os.name == "nt" else "RunUAT.sh"
+        return self.sdk / "Engine/Build/BatchFiles" / script
 
     def toolchain(self):
-        target = self.installer_target(self.slug)
+        sys.path.insert(0, str(self.installer / "Scripts"))
         from platforms import configure
+        from targets import DOTNET_SDK, VERSION, select
 
+        target = select(self.host.key + "-editor")
+        target.require_native_host()
+        require(target.runner == self.host.runner and VERSION == ENGINE_VERSION, "Unexpected UMFCI host toolchain")
         toolchain, _ = configure(target, self.work)
-        manifest = json_object(self.sdk_manifest)
-        sdk_toolchain = manifest["toolchain"]
         dotnet_bin = shutil.which("dotnet")
         require(dotnet_bin, "The UMFCI .NET SDK is not installed")
         dotnet = Path(dotnet_bin).resolve()
         require(
-            subprocess.check_output([dotnet, "--version"], cwd=self.installer, text=True).strip()
-            == manifest["dotnet_sdk_version"],
-            "Active .NET SDK differs from the UMFCI SDK manifest",
+            subprocess.check_output([dotnet, "--version"], cwd=self.installer, text=True).strip() == DOTNET_SDK,
+            "Active .NET SDK differs from the UMFCI toolchain",
         )
         names = ("LINUX_MULTIARCH_ROOT", "DEVELOPER_DIR")
         environment = {key: os.environ[key] for key in names if key in os.environ}
-        if self.key.startswith("windows-"):
-            actual = tuple(map(int, toolchain["compiler"].split(".")))
-            minimum = tuple(map(int, sdk_toolchain["compiler"].split(".")))
-            require(
-                actual >= minimum and all(toolchain[key] == sdk_toolchain[key] for key in ("compiler_family", "sdk")),
-                "Windows compiler family, version or Windows SDK is incompatible with the UMFCI SDK",
-            )
+        if self.host.system == "Windows":
             environment.update(UMF_MSVC_VERSION=toolchain["compiler"], UMF_WINDOWS_SDK_VERSION=toolchain["sdk"])
-        else:
-            require(toolchain == sdk_toolchain, "Native toolchain differs from the UMFCI SDK manifest")
         environment.update(DOTNET_ROOT=str(dotnet.parent), UE_USE_SYSTEM_DOTNET="1")
-        write_json(self.work / "toolchain.json", toolchain)
         write_json(self.work / "toolchain-env.json", environment)
 
     def environment(self, for_tests=False):
@@ -433,13 +358,14 @@ class Target:
         toolchain = (
             {} if for_tests and os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success" else json_object(path)
         )
-        environment = {**os.environ, **toolchain}
+        environment = {**os.environ, **toolchain, "UMF_WITH_WASMTIME": "1"}
         for token in ("GH_TOKEN", "GITHUB_TOKEN", "PUBLIC_READ_TOKEN", "SDK_TOKEN", "ACTIONS_READ_TOKEN"):
             environment.pop(token, None)
         return environment
 
     def setup(self):
-        arguments = [self.source / ("Setup.bat" if os.name == "nt" else "Setup.sh"), "--jobs", "4"]
+        tools = self.source / "ModRuntime" / "Tools"
+        arguments = [tools / ("Build.bat" if os.name == "nt" else "Build.sh"), "--jobs", "4"]
         if os.name != "nt":
             arguments.insert(0, "sh")
         subprocess.run(arguments, cwd=self.source, env=self.environment(), check=True)
@@ -450,6 +376,11 @@ class Target:
         build_ubt(self.source, self.sdk, self.installer, dotnet, environment)
 
     def install_plugin(self):
+        if self.game:
+            from packaged_game import stage_game_project
+
+            stage_game_project(self)
+            return
         subprocess.run(
             [sys.executable, self.source / "Setup/ConfigureTestSuite.py"],
             cwd=self.source,
@@ -469,44 +400,29 @@ class Target:
         if name in steps:
             steps[name]()
             return
-        if name in ("wait-metadata", "wait-test-inputs"):
-            wait_for_editor_artifact(self.candidate["commit"], self.key, name.removeprefix("wait-"))
-            return
-        build = TestSuiteBuild(
-            self.source,
-            self.sdk,
-            self.work,
-            self.ubt_platform,
-            self.architecture,
-            self.target_type,
-            self.environment(for_tests=name == "test"),
-        )
-        if name in ("export-metadata", "prepare-game", "resume-game", "export-test-inputs", "restore-test-inputs"):
-            handoff = TestSuiteHandoff(
-                build,
-                self.key,
-                self.candidate["commit"],
-                json_object(self.release_record)["id"],
-                json_object(self.sdk_manifest)["epic_upstream_commit"],
-            )
-            if name == "export-test-inputs":
-                pin = json_object(self.source / ".github/test-mod-release.json")
-                EditorTestInputs(handoff).export(pin)
-            elif name == "restore-test-inputs":
-                EditorTestInputs(handoff).restore()
-            else:
-                {
-                    "export-metadata": handoff.export_metadata,
-                    "prepare-game": handoff.prepare_game,
-                    "resume-game": handoff.resume_game,
-                }[name]()
-        else:
+        if self.game:
+            from packaged_game import GamePipeline
+
+            pipeline = GamePipeline(self, UnrealBuild)
             {
-                "build": build.build,
-                "verify": build.verify,
-                "header-doc-report": build.header_doc_report,
-                "test": build.test,
+                "build-editor": pipeline.build_editor,
+                "build-game": pipeline.build_game,
+                "package-mods": pipeline.package_mods,
+                "package-game": pipeline.package_game,
+                "launch-game": pipeline.launch_game,
             }[name]()
+            return
+
+        project = self.source / "TestSuite/TestSuite.uproject"
+        editor = UnrealBuild(
+            self, project, self.host.platform, self.host.arch, "Editor", for_tests=name == "test-editor"
+        )
+        {
+            "build-editor": editor.build,
+            "verify-editor": editor.verify,
+            "header-doc-report": editor.header_doc_report,
+            "test-editor": editor.test_editor,
+        }[name]()
 
 
 if __name__ == "__main__":

@@ -13,11 +13,17 @@ from pathlib import Path, PurePosixPath
 from urllib.request import urlopen
 from zipfile import ZipFile
 
-from development import PLATFORMS, is_digest, json_object, require, sha256
+from development import is_digest, json_object, require, sha256
 
 REPOSITORY = "Nelaric/UMFCITestMod"
 MODS = {"ModA.mod", "ModB.mod", "ModC.mod"}
-TARGETS = {key for key, platform in PLATFORMS.items() if platform[2] in ("Windows", "Linux")}
+# The standalone fixture installer describes its pinned archive independently of Development CI.
+TARGETS = {
+    "windows-x64": ("x64", "Win64"),
+    "windows-arm64": ("arm64", "Win64"),
+    "linux-x64": ("x64", "Linux"),
+    "linux-arm64": ("arm64", "LinuxArm64"),
+}
 MANIFEST_LIMIT = 1 << 20
 ASSET_LIMIT = 100_000_000
 STAGE_LIMIT = 8 << 30
@@ -34,7 +40,7 @@ def read_manifest(url, expected_hash):
     )
     document = json.loads(payload)
     require(
-        document["schemaVersion"] == 1 and set(document["targets"]) == TARGETS and set(document["mods"]) == MODS,
+        document["schemaVersion"] == 1 and set(document["targets"]) == set(TARGETS) and set(document["mods"]) == MODS,
         "The fixture release must contain the complete Windows/Linux matrix and ModA, ModB, ModC.",
     )
     return document
@@ -106,7 +112,7 @@ def unpack_fixture(path, destination, roots, description, files=()):
 
 
 def verify_stage(path, slug, backend="Pak"):
-    _, _, _, architecture, platform = PLATFORMS[slug]
+    architecture, platform = TARGETS[slug]
     registry = path / "AssetRegistry.bin"
     sidecars = list((path / "Stage").rglob("ModRuntimeRelease.json"))
     require(registry.is_file() and len(sidecars) == 1, "Expected one staged Game release and its base Asset Registry.")
@@ -148,7 +154,7 @@ def install_release(pin, slug, destination):
             for index, entry in enumerate(parts, 1):
                 download(url, f"{slug}-stage.zip.{index:03d}", entry, file)
         incoming = root / "incoming"
-        _, _, _, architecture, platform = PLATFORMS[slug]
+        architecture, platform = TARGETS[slug]
         host = incoming / "Hosts" / platform / architecture
         host.mkdir(parents=True)
         unpack_fixture(archive, host, {"Stage"}, "Game Stage", {"AssetRegistry.bin"})

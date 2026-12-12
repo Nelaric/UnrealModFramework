@@ -1,9 +1,9 @@
 # Copyright (c) 2026 Nelaric Contributors
 name: Development Target
-description: Export Editor metadata, prepare a Game checkpoint, or run the formal native TestSuite build.
+description: Build and test one Editor, or cook and launch one independent packaged Game.
 inputs:
   phase:
-    description: Editor, Game prepare, or Game resume
+    description: editor or game
     required: true
   repository:
     description: Reviewed source repository
@@ -14,16 +14,22 @@ inputs:
   sdk-token:
     description: Read-only access to the private UMFCI installer and release
     required: true
-  checkpoint-id:
-    description: Artifact ID from the matching Game preparation job
+  ios-certificate:
+    description: Base64 Apple Development P12 for the iOS job
+    required: false
+  ios-certificate-password:
+    description: Password for the temporary iOS signing identity
+    required: false
+  ios-profile:
+    description: Base64 development provisioning profile for the iOS app
     required: false
 outputs:
-  checkpoint-id:
-    description: Published Game checkpoint artifact ID
-    value: ${{ steps.checkpoint.outputs.artifact-id }}
   tests:
-    description: TestSuite case counts for this target
+    description: Editor TestSuite counts
     value: ${{ steps.report.outputs.tests }}
+  mod-load:
+    description: Target and archive digests observed by the packaged Game
+    value: ${{ steps.launch.outputs.mod-load }}
 runs:
   using: composite
   steps:
@@ -43,10 +49,11 @@ runs:
     - name: Resolve UMFCI Release
       id: sdk
       env:
+        CI_PHASE: ${{ inputs.phase }}
         GH_TOKEN: ${{ inputs.sdk-token }}
       shell: bash
       run: python Scripts/CI/build_target.py configure
-    - name: Checkout UMFCI Installer
+    - name: Checkout Pinned UMFCI Toolchain
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       with:
         repository: Nelaric/UMFCI
@@ -58,16 +65,10 @@ runs:
       uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         global-json-file: umfci/global.json
-    - name: Install Native Linux ARM64 Toolchain Prerequisites
-      if: env.CI_TARGET == 'linux-arm64-game'
-      shell: bash
-      run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18
-    - name: Set Up Engine Installer Dependencies
+    - name: Set Up UMFCI Dependencies
       shell: bash
       run: python -m pip install --disable-pip-version-check -r umfci/requirements.txt
-    - name: Install ${{ steps.sdk.outputs.target-type }} SDK
+    - name: Install ${{ steps.sdk.outputs.host }} Cook Engine
       id: engine
       env:
         GH_TOKEN: ${{ inputs.sdk-token }}
@@ -77,11 +78,11 @@ runs:
       id: toolchain
       shell: bash
       run: python Scripts/CI/build_target.py toolchain
-    - name: Build UE Build Tool With Native Hook Extension
+    - name: Prepare UnrealBuildTool With Native Hook Extension
       id: ubt
       shell: bash
       run: python Scripts/CI/build_target.py prepare-ubt
-    - name: Build Native Tools And Prepare LibClang
+    - name: Build ModTool With Bundled Dependencies
       id: tools
       shell: bash
       run: python Scripts/CI/build_target.py setup
@@ -89,121 +90,76 @@ runs:
       id: plugin
       shell: bash
       run: python Scripts/CI/build_target.py install-plugin
-    - name: Export And Validate Editor Metadata
-      if: inputs.phase == 'editor'
-      shell: bash
-      run: python Scripts/CI/build_target.py export-metadata
-    - name: Publish Editor Metadata
-      if: inputs.phase == 'editor'
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-      with:
-        name: metadata-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
-        path: |
-          ${{ steps.sdk.outputs.metadata-path }}/bundle
-          ${{ steps.sdk.outputs.metadata-path }}/envelope.json
-        if-no-files-found: error
-        retention-days: 1
-    - name: Prepare Editor Test Inputs
-      if: inputs.phase == 'editor'
-      shell: bash
-      run: python Scripts/CI/build_target.py export-test-inputs
-    - name: Publish Editor Test Inputs
-      if: inputs.phase == 'editor'
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-      with:
-        name: test-inputs-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
-        path: ${{ steps.sdk.outputs.test-inputs-path }}
-        compression-level: 0
-        if-no-files-found: error
-        retention-days: 1
-    - name: Build Game Actions That Can Run Independently Of Metadata
-      if: inputs.phase == 'prepare'
-      shell: bash
-      run: python Scripts/CI/build_target.py prepare-game
-    - name: Publish Game Checkpoint
-      if: inputs.phase == 'prepare'
-      id: checkpoint
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-      with:
-        name: checkpoint-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
-        path: ${{ steps.sdk.outputs.checkpoint-path }}
-        if-no-files-found: error
-        retention-days: 1
-    - name: Download Game Checkpoint
-      if: inputs.phase == 'resume'
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        artifact-ids: ${{ inputs.checkpoint-id || '0' }}
-        path: ${{ steps.sdk.outputs.checkpoint-path }}
-        digest-mismatch: error
-    - name: Wait For Editor Metadata
-      if: inputs.phase == 'resume'
-      id: metadata
-      env:
-        ACTIONS_READ_TOKEN: ${{ github.token }}
-      shell: bash
-      run: python Scripts/CI/build_target.py wait-metadata
-    - name: Download Editor Metadata
-      if: inputs.phase == 'resume'
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        artifact-ids: ${{ steps.metadata.outputs.artifact-id || '0' }}
-        path: ${{ steps.sdk.outputs.metadata-path }}
-        digest-mismatch: error
-    - name: Resume Game With Verified Metadata
-      if: inputs.phase == 'resume'
-      id: resume
-      shell: bash
-      run: python Scripts/CI/build_target.py resume-game
-    - name: Build TestSuite ${{ steps.sdk.outputs.target-type }}
-      if: inputs.phase != 'prepare'
+    - name: Compile Project Editor
       id: build
       shell: bash
-      run: python Scripts/CI/build_target.py build
-    - name: Verify Build Outputs
-      if: inputs.phase != 'prepare'
+      run: python Scripts/CI/build_target.py build-editor
+    - name: Verify Editor
+      if: inputs.phase == 'editor'
       shell: bash
-      run: python Scripts/CI/build_target.py verify
-    - name: Wait For Editor Test Inputs
-      if: inputs.phase == 'resume'
-      id: test-inputs
-      env:
-        ACTIONS_READ_TOKEN: ${{ github.token }}
-      shell: bash
-      run: python Scripts/CI/build_target.py wait-test-inputs
-    - name: Download Editor Test Inputs
-      if: inputs.phase == 'resume'
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        artifact-ids: ${{ steps.test-inputs.outputs.artifact-id || '0' }}
-        path: ${{ steps.sdk.outputs.test-inputs-path }}
-        digest-mismatch: error
-    - name: Restore Verified Editor Test Inputs
-      if: inputs.phase == 'resume'
-      env:
-        GH_TOKEN: ${{ inputs.sdk-token }}
-      shell: bash
-      run: python Scripts/CI/build_target.py restore-test-inputs
-    - name: Run ${{ steps.sdk.outputs.target-type }} Test
-      if: ${{ !cancelled() && inputs.phase != 'prepare' && steps.sdk.outputs.verified == 'true' }}
+      run: python Scripts/CI/build_target.py verify-editor
+    - name: Run Editor TestSuite
+      if: ${{ !cancelled() && inputs.phase == 'editor' && steps.sdk.outputs.verified == 'true' }}
       env:
         UMF_TEST_BASE_BUILD: ${{ steps.build.outcome }}
-        UMF_TEST_GAME_HANDOFF: ${{ steps.resume.outcome }}
         UMF_TEST_ENGINE: ${{ steps.engine.outcome }}
         UMF_TEST_TOOLCHAIN: ${{ steps.toolchain.outcome == 'success' && steps.ubt.outcome || steps.toolchain.outcome }}
         UMF_TEST_TOOLS: ${{ steps.tools.outcome }}
         UMF_TEST_PLUGIN: ${{ steps.plugin.outcome }}
       shell: bash
-      run: python Scripts/CI/build_target.py test
-    - name: Report TestSuite Counts
+      run: python Scripts/CI/build_target.py test-editor
+    - name: Report Editor TestSuite Counts
       id: report
-      if: ${{ always() && inputs.phase != 'prepare' }}
+      if: ${{ always() && inputs.phase == 'editor' }}
       shell: bash
       run: python Scripts/CI/development.py report-tests
+    - name: Prepare Android SDK And Emulator
+      if: env.CI_TARGET == 'android-arm64-game'
+      shell: bash
+      run: python Scripts/CI/android_device.py prepare
+    - name: Install Temporary iOS Signing Identity
+      if: env.CI_TARGET == 'ios-arm64-game'
+      env:
+        UMF_P12: ${{ inputs.ios-certificate }}
+        UMF_P12_PASSWORD: ${{ inputs.ios-certificate-password }}
+        UMF_MOBILEPROVISION: ${{ inputs.ios-profile }}
+      shell: bash
+      run: python Scripts/CI/ios_device.py prepare
+    - name: Build And Verify Development Game
+      if: inputs.phase == 'game'
+      shell: bash
+      run: python Scripts/CI/build_target.py build-game
+    - name: Generate ModSDK And Package Mods
+      if: inputs.phase == 'game'
+      shell: bash
+      run: python Scripts/CI/build_target.py package-mods
+    - name: Cook And Package Game
+      if: inputs.phase == 'game'
+      shell: bash
+      run: python Scripts/CI/build_target.py package-game
+    - name: Launch Packaged Game And Confirm Mod Loading
+      if: inputs.phase == 'game'
+      id: launch
+      shell: bash
+      run: python Scripts/CI/build_target.py launch-game
+    - name: Remove Temporary iOS Signing Identity
+      if: ${{ always() && env.CI_TARGET == 'ios-arm64-game' }}
+      shell: bash
+      run: python Scripts/CI/ios_device.py cleanup
+    - name: Collect Game Diagnostics
+      if: ${{ always() && inputs.phase == 'game' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: mod-load-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/umf-development/logs/
+          ${{ runner.temp }}/umf-development/mod-load.json
+        if-no-files-found: warn
+        retention-days: 3
     # Collect coverage while the AST rules are being evaluated for a future gate.
     - name: Generate Header AST Report
       id: header-doc-report
-      if: ${{ !cancelled() && inputs.phase != 'prepare' && steps.build.outcome == 'success' }}
+      if: ${{ !cancelled() && inputs.phase == 'editor' && steps.build.outcome == 'success' }}
       continue-on-error: true
       shell: bash
       run: python Scripts/CI/build_target.py header-doc-report

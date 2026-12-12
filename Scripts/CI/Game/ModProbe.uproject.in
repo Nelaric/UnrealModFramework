@@ -1,0 +1,7 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.6",
+  "Modules": [{"Name": "ModProbe", "Type": "Runtime", "LoadingPhase": "Default"}],
+  "Plugins": [{"Name": "ModRuntime", "Enabled": true}],
+  "DisableEnginePluginsByDefault": true
+}

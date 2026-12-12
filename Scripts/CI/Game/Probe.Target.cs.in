@@ -1,0 +1,15 @@
+// Copyright (c) 2026 Nelaric Contributors
+using UnrealBuildTool;
+
+public class @NAME@Target : TargetRules
+{
+	public @NAME@Target(TargetInfo Target)
+		: base(Target)
+	{
+		Type = TargetType.@KIND@;
+		DefaultBuildSettings = BuildSettingsVersion.V5;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_6;
+		LinuxPlatform.bDisableDumpSyms = true;
+		ExtraModuleNames.Add("ModProbe");
+	}
+}

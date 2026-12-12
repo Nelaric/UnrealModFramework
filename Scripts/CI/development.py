@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from build_matrix import EDITORS, GAMES
+
 CONTROL = Path(__file__).resolve().parents[2]
 REPOSITORY = "Nelaric/UnrealModFramework"
 UMFCI_REPOSITORY = "Nelaric/UMFCI"
@@ -22,23 +24,9 @@ APPROVAL_ENVIRONMENT = "development-ci-approval"
 MAINTAINER_ROLES = {"admin", "maintain"}
 ENGINE_VERSION = "5.6.1"
 ENGINE_CONFIGURATION = "Development"
-RUN_MACOS_TESTS = False
-PLATFORMS = {
-    "windows-x64": ("Windows x86_64", "windows-2022", "Windows", "x64", "Win64"),
-    "windows-arm64": ("Windows ARM64", "windows-11-arm", "Windows", "arm64", "Win64"),
-    "linux-x64": ("Linux x86_64", "ubuntu-24.04", "Linux", "x64", "Linux"),
-    "linux-arm64": ("Linux ARM64", "ubuntu-24.04-arm", "Linux", "arm64", "LinuxArm64"),
-    "macos-x64": ("MacOS x86_64", "macos-15-intel", "Darwin", "x64", "Mac"),
-    "macos-arm64": ("MacOS ARM64", "macos-15", "Darwin", "arm64", "Mac"),
-}
-EDITOR_PLATFORMS = ("windows-x64", "linux-x64", "macos-x64", "macos-arm64")
-TEST_PLATFORMS = {key: value for key, value in PLATFORMS.items() if RUN_MACOS_TESTS or value[2] != "Darwin"}
 JOBS = {"code-quality": "Code Quality", "native-tools": "Native Tools"}
-JOBS.update(
-    {f"editor-{key}": f"Editor / {TEST_PLATFORMS[key][0]}" for key in EDITOR_PLATFORMS if key in TEST_PLATFORMS}
-)
-JOBS.update({f"prepare-game-{key}": f"Game Prepare / {value[0]}" for key, value in TEST_PLATFORMS.items()})
-JOBS.update({f"game-{key}": f"Game / {value[0]}" for key, value in TEST_PLATFORMS.items()})
+JOBS.update({f"editor-{key}": f"Editor / {GAMES[key].label}" for key in EDITORS})
+JOBS.update({f"game-{key}": f"Game / {target.label}" for key, target in GAMES.items()})
 
 
 def require(condition, message):
@@ -216,7 +204,6 @@ def resolve_candidate():
     output("identity", json.dumps(candidate, separators=(",", ":")))
     output("pr", candidate["pr"])
     output("engine", str(candidate["engine"]).lower())
-    output("run-macos-tests", str(RUN_MACOS_TESTS).lower())
 
 
 def verify_checkout(source, candidate):
@@ -281,7 +268,8 @@ def checked_counts(counts, total):
 
 
 def report_tests():
-    kind = os.environ["CI_TARGET"].rsplit("-", 1)[1].title()
+    require(os.environ["CI_TARGET"].endswith("-editor"), "Only Editor jobs run TestSuite")
+    kind = "Editor"
     try:
         total = json.loads(os.environ["CI_TEST_PLAN"])[kind]
         require(type(total) is int and total >= 0, "Invalid planned test count")
@@ -313,7 +301,7 @@ def report_tests():
 def test_summary(needs, issues):
     lines = [
         "",
-        "### TestSuite",
+        "### Editor TestSuite",
         "",
         "| Target | Total | Passed | Errors | Failed | Not run | Cancelled |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -326,7 +314,7 @@ def test_summary(needs, issues):
     known = True
     for job, name in JOBS.items():
         kind = job.split("-", 1)[0].title()
-        if kind not in {"Game", "Editor"}:
+        if kind != "Editor":
             continue
         total = plan.get(kind) if isinstance(plan, dict) else None
         if type(total) is not int or total < 0:
@@ -353,6 +341,39 @@ def test_summary(needs, issues):
     return lines
 
 
+def game_summary(needs, candidate, issues):
+    """An exit code or a successful cook alone is not evidence of a loaded Mod."""
+    lines = [
+        "",
+        "### Packaged Game",
+        "",
+        "| Target | Cook | Runtime | Mod load |",
+        "| --- | --- | --- | --- |",
+    ]
+    for key, game in GAMES.items():
+        job = f"game-{key}"
+        try:
+            evidence = json.loads(needs[job]["outputs"]["mod-load"])
+            valid = (
+                isinstance(evidence, dict)
+                and evidence.get("commit") == candidate["commit"]
+                and evidence.get("run") == os.environ["GITHUB_RUN_ID"]
+                and evidence.get("target") == game.cook_target
+                and evidence.get("runtime") == game.runtime
+                and evidence.get("cook") == game.cook
+                and evidence.get("loaded") is True
+                and is_digest(evidence.get("wasm"))
+                and is_digest(evidence.get("mixed"))
+                and evidence["wasm"] != evidence["mixed"]
+            )
+        except (KeyError, TypeError, ValueError):
+            valid = False
+        if not valid:
+            issues.append(f"{JOBS[job]}: missing or invalid Mod load report")
+        lines.append(f"| {game.label} | {game.cook} | {game.runtime} | {'passed' if valid else 'unconfirmed'} |")
+    return lines
+
+
 def aggregate():
     started = time.monotonic()
     needs = json.loads(os.environ["NEEDS_JSON"])
@@ -366,8 +387,6 @@ def aggregate():
         f"- Engine Version `{ENGINE_VERSION}`",
         f"- UMFCI Release `{os.environ.get('UMFCI_RELEASE_TAG', 'Unavailable')}`",
     ]
-    if not RUN_MACOS_TESTS:
-        lines.append("- macOS Editor and Game tests are paused.")
     lines.extend(["", "| Job | Result | Job Duration (s) |", "| --- | --- | ---: |"])
     issues = []
     try:
@@ -381,7 +400,7 @@ def aggregate():
             issues.append(f"{name}: {state}")
         duration = f"{durations[name]:.2f}" if name in durations else "Unavailable"
         lines.append(f"| {name} | {state} | {duration} |")
-    tests = test_summary(needs, issues)
+    tests = test_summary(needs, issues) + game_summary(needs, candidate, issues)
     if not candidate.get("engine"):
         issues.append("Authorized engine validation is required for this candidate")
     if not issues:
