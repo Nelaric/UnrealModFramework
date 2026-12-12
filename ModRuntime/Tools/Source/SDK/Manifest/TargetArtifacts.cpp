@@ -171,8 +171,9 @@ PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json
 	{
 		throw std::runtime_error("Missing UBT compilation unit: " + Units.begin()->first);
 	}
-	if (Request.Contract.contains("hostContentDigest") &&
-	    Request.Contract.at("hostContentDigest") != Batch.value("hostContentDigest", ""))
+	if (Request.Contract.contains("hostContentDigest") != Batch.contains("hostContentDigest") ||
+	    (Batch.contains("hostContentDigest") &&
+	     Request.Contract.at("hostContentDigest") != Batch.at("hostContentDigest")))
 	{
 		throw std::runtime_error("SDK contract and build target disagree on the host content identity.");
 	}

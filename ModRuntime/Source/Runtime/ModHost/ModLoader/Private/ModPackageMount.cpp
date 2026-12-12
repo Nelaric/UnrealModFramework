@@ -10,6 +10,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProperties.h"
@@ -29,6 +30,7 @@
 #include "Serialization/MemoryReader.h"
 #include "ShaderCodeLibrary.h"
 #include "UObject/Class.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -314,6 +316,26 @@ bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Con
 	return true;
 }
 
+// A CDO can itself be an instance of UClass or UFunction. Only a native
+// declaration carries the flags and native entry point of that declaration.
+bool IsNativeDeclaration(const UClass* Class)
+{
+	return IsValid(Class) && Class->HasAnyFlags(RF_Public) &&
+	       !Class->HasAnyFlags(RF_ClassDefaultObject | RF_NewerVersionExists | RF_NeedLoad | RF_NeedPostLoad |
+	                           RF_BeginDestroyed | RF_FinishDestroyed) &&
+	       Class->HasAnyClassFlags(CLASS_Native) && !Class->HasAnyClassFlags(CLASS_NewerVersionExists) &&
+	       Class->GetOuter() == Class->GetPackage() && Class->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn);
+}
+
+bool IsNativeDefault(const UObject& Object, const UPackage* Script)
+{
+	const UClass* Type = Object.GetClass();
+	return Object.HasAllFlags(RF_Public | RF_ClassDefaultObject | RF_ArchetypeObject) &&
+	       !Object.HasAnyFlags(RF_DefaultSubObject) && IsNativeDeclaration(Type) && Type->GetOuter() == Script &&
+	       Object.GetOuter() == Script && Type->GetDefaultObject(false) == &Object &&
+	       Type->GetDefaultObjectName() == Object.GetFName();
+}
+
 // Resolve compiled-in objects only. Loading a module or asset on demand here
 // would allow an unmounted archive to trigger host initialization.
 UObject* ResolveScriptObject(const FString& Path)
@@ -330,7 +352,9 @@ UObject* ResolveScriptObject(const FString& Path)
 		return nullptr;
 	}
 	auto* Script = FindPackage(nullptr, *PackageName);
-	if (!IsValid(Script) || !Script->HasAnyPackageFlags(PKG_CompiledIn))
+	if (!IsValid(Script) || !Script->HasAnyPackageFlags(PKG_CompiledIn) ||
+	    Script->HasAnyPackageFlags(PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer) ||
+	    !Script->GetName().Equals(PackageName, ESearchCase::IgnoreCase))
 	{
 		return nullptr;
 	}
@@ -340,6 +364,7 @@ UObject* ResolveScriptObject(const FString& Path)
 	}
 
 	UObject* Object = Script;
+	bool bDefaultTree = false;
 	// The first subobject uses a colon, subsequent outers use dots. Resolve
 	// each token under its exact outer, never through redirects or global search.
 	int32 Begin = Separator + 1;
@@ -355,25 +380,52 @@ UObject* ResolveScriptObject(const FString& Path)
 			return nullptr;
 		}
 		const FName Name(*Path.Mid(Begin, Length), FNAME_Find);
-		Object = Name.IsNone() ? nullptr : FindObjectFast<UObject>(Object, Name);
-		if (!IsValid(Object) ||
-		    Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_BeginDestroyed | RF_FinishDestroyed))
+		UObject* Outer = Object;
+		Object = Name.IsNone() ? nullptr : FindObjectFast<UObject>(Outer, Name);
+		if (!IsValid(Object) || Object->GetOuter() != Outer || !Object->HasAnyFlags(RF_Public) ||
+		    Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_BeginDestroyed | RF_FinishDestroyed |
+		                        RF_NewerVersionExists) ||
+		    Object->IsA<UObjectRedirector>())
 		{
 			return nullptr;
 		}
-		if (const UClass* Class = Cast<UClass>(Object);
-		    Class && (!Class->HasAnyClassFlags(CLASS_Native) || Class->HasAnyClassFlags(CLASS_NewerVersionExists)))
+		if (Object->HasAnyFlags(RF_ClassDefaultObject))
 		{
-			return nullptr;
+			if (!IsNativeDefault(*Object, Script))
+			{
+				return nullptr;
+			}
+			bDefaultTree = true;
 		}
-		if (const auto* Function = Cast<UFunction>(Object);
-		    Function && Function->HasAnyFunctionFlags(FUNC_Native) && !Function->GetNativeFunc())
+		else if (bDefaultTree)
 		{
-			return nullptr;
+			if (!Object->HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject) ||
+			    !IsNativeDeclaration(Object->GetClass()))
+			{
+				return nullptr;
+			}
+		}
+		else if (const auto* Class = Cast<UClass>(Object))
+		{
+			if (!IsNativeDeclaration(Class))
+			{
+				return nullptr;
+			}
+		}
+		else if (const auto* Function = Cast<UFunction>(Object))
+		{
+			if (Function->HasAnyFunctionFlags(FUNC_EditorOnly) ||
+			    (Function->HasAnyFunctionFlags(FUNC_Native) && !Function->GetNativeFunc()))
+			{
+				return nullptr;
+			}
 		}
 		Begin = Index + 1;
 	}
-	return Object;
+	// A cooked game's FName pool can display Abs as abs. The exact
+	// outer chain above proves identity. Check separators and numeric
+	// suffixes without requiring the editor's display casing.
+	return Object->GetPathName().Equals(Path, ESearchCase::IgnoreCase) ? Object : nullptr;
 }
 
 EPackageStoreEntryStatus IoStorePackageStatus(FPackageStore& Store, FName Name)
@@ -462,9 +514,8 @@ bool HasIoStoreHostImport(FName Name)
 bool IsPortableClass(const FPreparedPackage& Content, const FAssetData& Asset, const FString& Generated,
                      const FString& Root, bool bImplementation)
 {
-	const FString* Export = Content.GeneratedClasses.Find(Generated);
-	if (!Export || !Export->Equals(Generated, ESearchCase::CaseSensitive) ||
-	    !Generated.StartsWith(Root, ESearchCase::CaseSensitive))
+	const FGeneratedClassBinding* Binding = Content.GeneratedClasses.Find(Generated);
+	if (!Binding || !Generated.StartsWith(Root, ESearchCase::CaseSensitive))
 	{
 		return false;
 	}
@@ -474,11 +525,17 @@ bool IsPortableClass(const FPreparedPackage& Content, const FAssetData& Asset, c
 		return false;
 	}
 	Parent = FPackageName::ExportTextPathToObjectPath(Parent);
+	// A tag may describe a parent, but cannot substitute another imported
+	// class for the graph's actual superclass.
+	if (!Parent.Equals(Binding->Parent, ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
 	Native = Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, Native)
 	             ? FPackageName::ExportTextPathToObjectPath(Native)
 	             : Parent;
 	const UClass* NativeClass = Cast<UClass>(ResolveScriptObject(Native));
-	if (!NativeClass)
+	if (!IsNativeDeclaration(NativeClass))
 	{
 		return false;
 	}
@@ -543,11 +600,13 @@ bool PrepareRegistry(const FPreparedPackage& Content, const FMountPlan& Plan, FL
 		    const FString Package = Asset.PackageName.ToString();
 		    const FString ClassName = Asset.AssetClassPath.GetAssetName().ToString();
 		    FString Generated;
-		    if (Asset.GetTagValue(FName(TEXT("GeneratedClass")), Generated))
+		    if (Asset.GetTagValue(FBlueprintTags::GeneratedClassPath, Generated))
 		    {
 			    Generated = FPackageName::ExportTextPathToObjectPath(Generated);
 		    }
-		    else if (ClassName.EndsWith(TEXT("BlueprintGeneratedClass")) || ClassName == TEXT("Blueprint"))
+		    else if (ClassName.EndsWith(TEXT("BlueprintGeneratedClass")) || ClassName == TEXT("Blueprint") ||
+		             (Content.bPortable &&
+		              Content.GeneratedClasses.Contains(Package + TEXT(".") + Asset.AssetName.ToString())))
 		    {
 			    FString Name = Asset.AssetName.ToString();
 			    if (!Name.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
@@ -678,15 +737,32 @@ static bool CheckBackend(EBackend Backend, const FPakPlatformFile* Platform, FLo
 bool ValidatePortableImports(const FPreparedPackage& Package, FLoadResult& Result, FPreparationBudget Budget)
 {
 	check(IsInGameThread());
-	for (const FString& Symbol : Package.ScriptObjects)
+	for (const auto& Symbol : Package.ScriptObjects)
 	{
 		if (Budget.IsExpired())
 		{
 			return Fail(Result, ELoadError::TimedOut, TEXT("The host symbol lookup timed out."));
 		}
-		if (!ResolveScriptObject(Symbol))
+		const UObject* Object = ResolveScriptObject(Symbol.Key);
+		if (!Object)
 		{
-			return Fail(Result, ELoadError::Incompatible, TEXT("Missing compiled host symbol: ") + Symbol);
+			return Fail(Result, ELoadError::Incompatible, TEXT("Missing compiled host symbol: ") + Symbol.Key);
+		}
+		if (!Object->GetClass()->GetPathName().Equals(Symbol.Value, ESearchCase::IgnoreCase))
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("Mismatched host symbol type: ") + Symbol.Key);
+		}
+	}
+	for (const auto& Generated : Package.GeneratedClasses)
+	{
+		if (Budget.IsExpired())
+		{
+			return Fail(Result, ELoadError::TimedOut, TEXT("The generated class lookup timed out."));
+		}
+		const UClass* Type = Cast<UClass>(ResolveScriptObject(Generated.Value.Metaclass));
+		if (!IsNativeDeclaration(Type) || !Type->IsChildOf(UBlueprintGeneratedClass::StaticClass()))
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("Invalid Blueprint metaclass: ") + Generated.Key);
 		}
 	}
 
@@ -746,7 +822,7 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("A cooked target requires its asset registry."));
 	}
-	if (Plan.Packages.IsEmpty() && (!Package.Containers.IsEmpty() || Result.Package.WasmCode.IsEmpty()))
+	if (Plan.Packages.IsEmpty() && (!Package.Containers.IsEmpty() || !Result.Package.HasWasmExtension()))
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("The mod contains no cooked packages."));
 	}
@@ -762,8 +838,9 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	{
 		// Every graph-defined class must remain inside the admitted namespace
 		// even when its export does not produce a standalone registry asset.
-		for (const FString& Generated : Package.GeneratedClasses)
+		for (const auto& Binding : Package.GeneratedClasses)
 		{
+			const FString& Generated = Binding.Key;
 			const FString Owner = FPackageName::ObjectPathToPackageName(Generated);
 			if (!Generated.StartsWith(Result.Package.PackageRoot, ESearchCase::CaseSensitive) ||
 			    !Generated.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive) || Owner.Len() >= NAME_SIZE ||

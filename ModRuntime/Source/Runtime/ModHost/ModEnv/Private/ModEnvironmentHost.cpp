@@ -205,7 +205,7 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 			return false;
 		}
 	}
-	if (bHasWasm != !Lease->WasmCode.IsEmpty())
+	if (bHasWasm != Lease->HasWasmExtension())
 	{
 		Error = TEXT("WASM bytes and implementation declarations disagree.");
 		return false;

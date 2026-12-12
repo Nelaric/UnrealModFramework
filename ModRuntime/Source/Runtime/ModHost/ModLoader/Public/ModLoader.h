@@ -227,6 +227,23 @@ struct FMountedPackage
 	/// Preferred order from the selected game profile.
 	int32 LoadRank = MAX_int32;
 
+	/** @brief Reports whether the package carries a WASM extension.
+	 * @return True when archive admission retained a WASM program.
+	 */
+	bool HasWasmExtension() const
+	{
+		return !WasmCode.IsEmpty();
+	}
+
+	/** @brief Preserves the legacy host query for native code.
+	 * @return False. The current loader never mounts native executables.
+	 * @see HasWasmExtension
+	 */
+	bool HasNativeExtension() const
+	{
+		return false;
+	}
+
 	/** @brief Returns the exact pin value within this Mod ID.
 	 * @assumes Archive preparation has set the identity and revision.
 	 * @return The published version of this GUID.

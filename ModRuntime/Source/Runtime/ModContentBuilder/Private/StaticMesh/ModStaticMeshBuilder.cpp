@@ -46,7 +46,7 @@ static bool ReadGeometry(FArchive& Source, const FHeader& Header, const FLod& Lo
 		Section.NumTriangles = Info.TriangleCount;
 		Section.MinVertexIndex = MAX_uint32;
 		Section.bCastShadow = (Info.Flags & Shadow) != 0;
-		Section.bEnableCollision = (Info.Flags & Collision) != 0;
+		Section.bEnableCollision = (Info.Flags & StaticMeshIR::Collision) != 0;
 		Section.bForceOpaque = (Info.Flags & Opaque) != 0;
 		Section.bVisibleInRayTracing = (Info.Flags & Visible) != 0;
 		Section.bAffectDistanceFieldLighting = (Info.Flags & DistanceLighting) != 0;

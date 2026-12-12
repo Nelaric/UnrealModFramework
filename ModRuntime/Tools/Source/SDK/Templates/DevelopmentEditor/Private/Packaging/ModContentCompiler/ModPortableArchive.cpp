@@ -10,6 +10,7 @@
 #include "PerPlatform/ModPerPlatformCompiler.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/Unique.h"
 #include "AssetRegistry/AssetBundleData.h"
 #include "HAL/PlatformProperties.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -34,11 +35,27 @@ namespace
 {
 using namespace ModContent;
 
+// UE harvests CLASS_Optional instances into a separate save realm. They
+// need not return true from IsEditorOnly. A regular object beneath an
+// optional outer also has no valid path in the game package.
+bool InOptionalRealm(const UObject& Object)
+{
+	for (const UObject* Current = &Object; Current; Current = Current->GetOuter())
+	{
+		if (Current->GetClass()->HasAnyClassFlags(CLASS_Optional))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 // Editor-only objects can still refer to runtime objects, notably a Blueprint to its generated
 // class. Seed all public exports, then follow runtime references rather than walking the editor graph.
 bool IsRuntimeObject(const UObject& Object)
 {
-	if ((!Object.IsNative() && Object.HasAnyFlags(RF_Transient)) || IsEditorOnlyObject(&Object))
+	if (InOptionalRealm(Object) || (!Object.IsNative() && Object.HasAnyFlags(RF_Transient)) ||
+	    IsEditorOnlyObject(&Object))
 	{
 		return false;
 	}
@@ -115,6 +132,12 @@ public:
 		Import.ObjectName = Object->GetName();
 		Import.Outer = Outer;
 		return Objects.Add(Object, -Package.Imports.Num());
+	}
+
+	// A dependency lookup must not add imports or exports after harvesting.
+	int32 FindReference(UObject* Object) const
+	{
+		return Objects.FindRef(Object);
 	}
 
 	void AddSoftReference(FName PackageName)
@@ -236,6 +259,16 @@ public:
 
 	FArchive& operator<<(UObject*& Value) override
 	{
+		// Reflected editor fields are normally skipped by IsFilterEditorOnly.
+		// Reject a custom serializer that exposes an optional subobject from
+		// a game field. Silently writing null would corrupt that reference.
+		if (IsValid(Value) && InOptionalRealm(*Value) && !IsEditorOnlyPropertyOnTheStack())
+		{
+			Symbols.Error = TEXT("Runtime reference to optional object ") + Value->GetPathName() + TEXT(" in ") +
+			                Owner.GetPathName();
+			SetError();
+			return *this;
+		}
 		const int32 Index = Symbols.Reference(Value);
 		if (Index)
 		{
@@ -481,62 +514,73 @@ bool CollectRuntimeTags(FPackageSymbols& Symbols, UObject& Object, const ITarget
 	return true;
 }
 
-TArray<UObject*> TemplateChildren(UObject& Template)
+// Preloads participate in harvesting. Template ordering is computed only
+// after all serialized fields and preloads have contributed their symbols.
+void HarvestDependencies(FPackageSymbols& Symbols, UObject& Object, FPortableExport& Export)
 {
-	TArray<UObject*> Children;
-	GetObjectsWithOuter(&Template, Children);
-	Children.RemoveAll([](const UObject* Child)
-	                   { return !Child->HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject); });
-	Children.Sort([](const UObject& A, const UObject& B)
-	              { return A.GetPathName().Compare(B.GetPathName(), ESearchCase::CaseSensitive) < 0; });
-	return Children;
-}
-
-// Creation and serialization are different EDL events. A class can contain a reference to its
-// own default object, but its default object cannot be created until the class has been loaded.
-void CollectDependencies(FPackageSymbols& Symbols, UObject& Object, int32 Index, FPortableExport& Export)
-{
-	UClass* Class = Cast<UClass>(&Object);
-	UObject* Default = Class ? Class->GetDefaultObject(false) : nullptr;
-	const int32 DefaultIndex = Symbols.Reference(Default);
-	TSet<int32> SerializeBeforeCreate;
-	TSet<int32> SerializeBeforeSerialize;
-
-	// Common class, template, outer, superclass and stream dependencies are derived
-	// from symbols in GatherDependencies. Only record extra engine preload requirements.
-	for (UObject* Child : TemplateChildren(*Object.GetArchetype()))
+	if (UClass* Class = Cast<UClass>(&Object))
 	{
-		SerializeBeforeCreate.Add(Symbols.Reference(Child));
+		Symbols.Reference(Class->GetDefaultObject(false));
 	}
 
 	TArray<UObject*> Preloads;
 	Object.GetPreloadDependencies(Preloads);
 	for (UObject* Preload : Preloads)
 	{
-		SerializeBeforeSerialize.Add(Symbols.Reference(Preload));
-	}
-	if (Object.HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-	{
-		SerializeBeforeSerialize.Add(Export.Outer);
-	}
-	if (Default)
-	{
-		for (UObject* Child : TemplateChildren(*Default))
+		if (IsValid(Preload) && Preload->GetPackage() != UObject::StaticClass()->GetPackage())
 		{
-			if (IsRuntimeObject(*Child))
+			if (const int32 Dependency = Symbols.Reference(Preload))
 			{
-				SerializeBeforeSerialize.Add(Symbols.Reference(Child->GetArchetype()));
+				Export.Dependencies[0].Add(Dependency);
 			}
 		}
 	}
+	if (Object.HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		Export.Dependencies[0].Add(Export.Outer);
+	}
+}
 
-	Export.Dependencies[0] = SerializeBeforeSerialize.Array();
-	Export.Dependencies[2] = SerializeBeforeCreate.Array();
+// Match the native linker's inclusion rule. Enumerating all archetype
+// children here must never pull an unreferenced editor template into the
+// game. A class depends on the archetypes of its retained CDO children.
+void AddTemplateDependencies(const FPackageSymbols& Symbols, UObject& Template, bool bUseArchetype,
+                             TArray<int32>& Dependencies)
+{
+	TArray<UObject*> Children;
+	GetObjectsWithOuter(&Template, Children);
+	for (UObject* Child : Children)
+	{
+		if (!Child->HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject) || !Symbols.FindReference(Child))
+		{
+			continue;
+		}
+		UObject* Dependency = bUseArchetype ? Child->GetArchetype() : Child;
+		if (const int32 Reference = Symbols.FindReference(Dependency))
+		{
+			Dependencies.Add(Reference);
+		}
+	}
+}
+
+void FinalizeDependencies(const FPackageSymbols& Symbols, UObject& Object, int32 Index, FPortableExport& Export)
+{
+	UClass* Class = Cast<UClass>(&Object);
+	UObject* Default = Class ? Class->GetDefaultObject(false) : nullptr;
+	const int32 DefaultIndex = Symbols.FindReference(Default);
+	AddTemplateDependencies(Symbols, *Object.GetArchetype(), false, Export.Dependencies[2]);
+	if (Default)
+	{
+		AddTemplateDependencies(Symbols, *Default, true, Export.Dependencies[0]);
+	}
+
+	// A class must be serialized before its own default object can be created.
 	for (TArray<int32>& Group : Export.Dependencies)
 	{
 		Group.RemoveAll([Index, DefaultIndex](int32 Dependency)
 		                { return !Dependency || Dependency == Index || Dependency == DefaultIndex; });
 		Group.Sort();
+		Group.SetNum(Algo::Unique(Group), EAllowShrinking::No);
 	}
 }
 
@@ -617,7 +661,7 @@ bool CaptureExport(FPackageSymbols& Symbols, int32 Index, FArchiveSavePackageDat
 	{
 		return false;
 	}
-	CollectDependencies(Symbols, Object, Index, Export);
+	HarvestDependencies(Symbols, Object, Export);
 	Symbols.Package.Exports.Add(MoveTemp(Export));
 	return Symbols.Error.IsEmpty();
 }
@@ -643,6 +687,7 @@ bool CompilePackage(UPackage& Package, ModContent::FPortablePackage& Out, FStrin
 		return false;
 	}
 	SaveContext.OriginalPackageFlags = Package.GetPackageFlags();
+	SaveContext.CookingDLC = UE::Cook::ECookingDLC::Yes;
 	SaveContext.ObjectSaveContextPhase = EObjectSaveContextPhase::Write;
 	SaveContext.bProceduralSave = true;
 	FArchiveSavePackageDataBuffer SaveData(SaveContext, &Package);
@@ -664,6 +709,10 @@ bool CompilePackage(UPackage& Package, ModContent::FPortablePackage& Out, FStrin
 			                                : MoveTemp(Symbols.Error);
 			return false;
 		}
+	}
+	for (int32 Index = 0; Index < Symbols.Queue.Num(); ++Index)
+	{
+		FinalizeDependencies(Symbols, *Symbols.Queue[Index], Index + 1, Symbols.Package.Exports[Index]);
 	}
 	Symbols.Finalize();
 	Out = MoveTemp(Symbols.Package);

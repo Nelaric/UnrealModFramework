@@ -166,14 +166,28 @@ public static class NativeBuildMetadata
 			);
 			fields["editor"] = editor;
 			fields["types"] = types;
-			if (Process("reuse").GetProperty("ready").GetBoolean())
+			bool separateTarget = target != editor;
+			var products = new EditorBuildProducts(project, editor);
+			products.Recover();
+			JsonElement reuse = Process("reuse");
+			if (reuse.GetProperty("ready").GetBoolean())
 			{
 				return false;
 			}
 
 			// INVARIANT: Record the producer identity before extracting. The
 			// import compares that identity to the completed metadata bundle.
-			NativeBuildAnalysis.BuildMetadataEditor(project, editorName, target.platform, logger, stock);
+			bool reuseEditor = reuse.TryGetProperty("verifiedEditor", out JsonElement evidence);
+			using var protection = separateTarget && !reuseEditor ? products.Preserve() : null;
+			if (reuseEditor)
+			{
+				fields["verifiedEditor"] = evidence.GetString()!;
+				logger.LogInformation("ModRuntime: exporting metadata with the verified {Editor} build.", editorName);
+			}
+			else
+			{
+				NativeBuildAnalysis.BuildMetadataEditor(project, editorName, target.platform, logger, stock);
+			}
 			fields["before"] = Process("capture");
 			ExportEditorMetadata(project, engine, editor.platform, snapshot.FullName, logger);
 			Process("import");

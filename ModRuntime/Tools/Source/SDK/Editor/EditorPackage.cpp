@@ -206,7 +206,12 @@ void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
 
 void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
 {
-	BuildPreparedDevelopmentPlugin(Editor, Work, PluginSources::PrepareDevelopmentSource(Package, nullptr), {});
+	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the standalone development editor plugin.");
+	const auto Plugin = PluginSources::PrepareDevelopmentSource(Package, nullptr);
+	BuildPlugin(Editor, Plugin, Work / "dh");
+	// Standalone builds compile the wire implementation into DevelopmentEditor.
+	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+	CopyDevelopmentTools(Editor, Package);
 }
 
 void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work,

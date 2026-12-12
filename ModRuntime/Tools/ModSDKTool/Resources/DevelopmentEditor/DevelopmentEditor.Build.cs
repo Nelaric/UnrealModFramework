@@ -1,4 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+using System.IO;
 using UnrealBuildTool;
 
 public class DevelopmentEditor : ModuleRules
@@ -10,6 +11,18 @@ public class DevelopmentEditor : ModuleRules
 		CppStandard = CppStandardVersion.Cpp20;
 		bEnableExceptions = true;
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+		// A standalone editor bundles the wire format privately. SDK plugins share the runtime module.
+		string format = Path.Combine(ModuleDirectory, "Private", "ModContentFormat");
+		if (Directory.Exists(format))
+		{
+			PrivateDefinitions.Add("MODCONTENTFORMAT_API=");
+			PrivateIncludePaths.Add(Path.Combine(format, "Private"));
+			PrivateIncludePaths.Add(Path.Combine(format, "Public"));
+		}
+		else
+		{
+			PrivateDependencyModuleNames.Add("ModContentFormat");
+		}
 		PrivateDependencyModuleNames.AddRange(
 			new[]
 			{
@@ -22,7 +35,6 @@ public class DevelopmentEditor : ModuleRules
 				"Engine",
 				"ImageCore",
 				"Json",
-				"ModContentFormat",
 				"NavigationSystem",
 				"PhysicsCore",
 				"Projects",

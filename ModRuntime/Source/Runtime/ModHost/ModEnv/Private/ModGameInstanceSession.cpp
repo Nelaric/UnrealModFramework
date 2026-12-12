@@ -57,7 +57,7 @@ bool FModExtensionSession::Start(UGameInstance& Game, Mod::API::FRegistry& Regis
 		}
 		if (!Result.IsSuccess() && Result.Error != ELoadError::NotSelected &&
 		    (Result.Package.Extensions.bDeclared || !Result.Package.Implementations.IsEmpty() ||
-		     !Result.Package.WasmCode.IsEmpty() || Result.Package.bRequiredByHost) &&
+		     Result.Package.HasWasmExtension() || Result.Package.bRequiredByHost) &&
 		    (!Selection.Enabled || Selection.Enabled->Contains(Result.Package.ModId)) &&
 		    !Mounted.ContainsByPredicate([&Result](const auto& Package)
 		                                 { return SameModIdentity(Package, Result.Package); }))

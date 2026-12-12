@@ -71,11 +71,16 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	const auto Platform = ContextDocument::Text(Batch, "platform");
 	const auto Architecture = ContextDocument::Text(Batch, "architecture");
 	const bool bMobile = Tools::GameTarget::IsMobile(Platform);
+	const auto ReceiptArch = ContextDocument::Text(Target, "Architecture");
+	// Legacy hook receipts have neither a target type nor a content identity.
+	// Inspect their native image without admitting it as a portable game.
+	const bool bLegacy = !Target.contains("TargetType") && !Batch.contains("hostContentDigest") &&
+	                     Tools::GameTarget::IsNativeHookImage(Platform, Architecture) && ReceiptArch == Architecture;
 	if (Batch.at("status") != "Complete" || Batch.at("unresolvedTypeCount") != 0 ||
 	    Batch.at("target") != Target.at("TargetName") || Batch.at("platform") != Target.at("Platform") ||
 	    Batch.at("configuration") != Target.at("Configuration") ||
-	    !Tools::GameTarget::MatchesHostReceipt(Platform, Architecture, ContextDocument::Text(Target, "Architecture"),
-	                                           Target.value("TargetType", "")))
+	    (!bLegacy &&
+	     !Tools::GameTarget::MatchesHostReceipt(Platform, Architecture, ReceiptArch, Target.value("TargetType", ""))))
 	{
 		throw std::runtime_error("The UBT receipt does not match the completed generation.");
 	}

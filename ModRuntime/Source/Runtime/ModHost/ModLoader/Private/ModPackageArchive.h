@@ -48,6 +48,15 @@ struct FNativeContainer
 	FString TocPath;
 };
 
+/// Class relationships derived from export indices before reading tags.
+struct FGeneratedClassBinding
+{
+	/// Direct superclass, in this Mod or in the installed host.
+	FString Parent;
+	/// Native class that serializes the generated class object.
+	FString Metaclass;
+};
+
 /** @brief Carries admitted data and staging paths to the mount service.
  * @details For a portable Mod the preparation worker receives owned L0
  * and L1 snapshots and produces native containers before mounting.
@@ -62,12 +71,12 @@ struct FPreparedPackage
 	TSharedPtr<ModContent::FPortablePayload, ESPMode::ThreadSafe> PortableContent;
 	/// True only after the portable worker validates the input and resolves L2.
 	bool bPortable = false;
-	/// Native symbols imported by a portable graph, rechecked before mounting.
-	TSet<FString> ScriptObjects;
+	/// Script object paths and their expected native class paths.
+	TMap<FString, FString> ScriptObjects;
 	/// Installed content referenced outside the portable Mod.
 	TSet<FString> HostPackages;
-	/// Non-behavior generated classes present in the validated portable graph.
-	TSet<FString> GeneratedClasses;
+	/// Generated class paths and their graph-defined parent bindings.
+	TMap<FString, FGeneratedClassBinding> GeneratedClasses;
 	/// Cache root of the selected platform's staged content.
 	FString StageRoot;
 	/// Relative Unreal content prefix checked when inspecting containers.

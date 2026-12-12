@@ -141,8 +141,12 @@ set "UMF_SCRIPT_PATH=%UMF_TOOLS_DIRECTORY%Build.cmake"
 if defined UMF_CMAKE_EXECUTABLE goto cmake_ready
 set "UMF_HOST_ARCH=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "UMF_HOST_ARCH=%PROCESSOR_ARCHITEW6432%"
-if /i not "%UMF_HOST_ARCH%"=="AMD64" (
-    echo Set UMF_CMAKE_EXECUTABLE for this host. 1>&2
+if /i "%UMF_HOST_ARCH%"=="ARM64" (
+    rem Prefer native CMake from the build machine before the bundled x64 executable.
+    for %%C in (cmake.exe) do set "UMF_CMAKE_EXECUTABLE=%%~$PATH:C"
+    if defined UMF_CMAKE_EXECUTABLE goto cmake_ready
+) else if /i not "%UMF_HOST_ARCH%"=="AMD64" (
+    echo Unsupported Windows build host: %UMF_HOST_ARCH% 1>&2
     exit /b 1
 )
 set "UMF_CMAKE_EXECUTABLE=%UMF_TOOLS_DIRECTORY%ThirdParty\CMake\Windows-x64\bin\cmake.exe"

@@ -23,8 +23,13 @@ Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 	{
 		throw std::runtime_error("Refusing to replace an unrelated output directory.");
 	}
-	if (!Existing.contains("wasmProgram") || Existing.at("wasmProgram") != SDKPlan::WasmProgram(Request) ||
-	    Existing.at("inputFingerprint") != Request.Fingerprint)
+	// Only API-only bundles predate the explicit program field. Missing
+	// fields must never remove an expected execution or content capability.
+	const bool bProgramMatches = Existing.contains("wasmProgram")
+	                                 ? Existing.at("wasmProgram") == SDKPlan::WasmProgram(Request)
+	                                 : !Request.Contract.contains("wasm") && Request.HostContentArtifact.is_null() &&
+	                                       !Existing.at("capabilities").value("wasmSdkGenerated", false);
+	if (!bProgramMatches || Existing.at("inputFingerprint") != Request.Fingerprint)
 	{
 		throw std::runtime_error("The published SDK uses different inputs or a different WASM contract. "
 		                         "Publish a new SDK version.");

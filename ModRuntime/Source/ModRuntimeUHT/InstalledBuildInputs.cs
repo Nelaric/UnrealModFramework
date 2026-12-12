@@ -28,6 +28,14 @@ internal sealed class InstalledBuildInputs : IDisposable
 	)
 	{
 		this.buildsEditor = buildsEditor;
+		foreach (DirectoryReference root in ProjectRoots(project))
+		{
+			SaveRoot(root, platform, target, type, configuration);
+		}
+	}
+
+	internal static IEnumerable<DirectoryReference> ProjectRoots(string project)
+	{
 		var descriptor = new FileReference(project);
 		IEnumerable<FileReference> plugins = PluginsBase.EnumeratePlugins(descriptor);
 		if (JsonObject.Read(descriptor).TryGetStringArrayField("AdditionalPluginDirectories", out var additional))
@@ -40,37 +48,38 @@ internal sealed class InstalledBuildInputs : IDisposable
 				)
 			);
 		}
-		var roots = plugins
+		return plugins
 			.Select(file => file.Directory)
 			.Append(descriptor.Directory)
 			.Where(directory => !directory.IsUnderDirectory(Unreal.EngineDirectory))
 			.Distinct();
-		foreach (var root in roots)
+	}
+
+	private void SaveRoot(DirectoryReference root, string platform, string target, string type, string configuration)
+	{
+		if (buildsEditor)
 		{
+			outputRoots.Add(Path.Combine(root.FullName, "Binaries", platform));
+		}
+		foreach (string tree in new[] { "Intermediate/Build", "Intermediate/External/Build" })
+		{
+			string platformDir = Path.Combine(root.FullName, tree, platform);
 			if (buildsEditor)
 			{
-				outputRoots.Add(Path.Combine(root.FullName, "Binaries", platform));
+				outputRoots.Add(platformDir);
 			}
-			foreach (string tree in new[] { "Intermediate/Build", "Intermediate/External/Build" })
+			if (!Directory.Exists(platformDir))
 			{
-				string platformDir = Path.Combine(root.FullName, tree, platform);
-				if (buildsEditor)
+				continue;
+			}
+			foreach (string parent in Directory.EnumerateDirectories(platformDir).Append(platformDir))
+			{
+				foreach (string app in new[] { target, "Unreal" + type }.Distinct())
 				{
-					outputRoots.Add(platformDir);
-				}
-				if (!Directory.Exists(platformDir))
-				{
-					continue;
-				}
-				foreach (string parent in Directory.EnumerateDirectories(platformDir).Append(platformDir))
-				{
-					foreach (string app in new[] { target, "Unreal" + type }.Distinct())
+					SaveDirectory(Path.Combine(parent, app, configuration));
+					if (configuration == "DebugGame")
 					{
-						SaveDirectory(Path.Combine(parent, app, configuration));
-						if (configuration == "DebugGame")
-						{
-							SaveDirectory(Path.Combine(parent, app, "Development"));
-						}
+						SaveDirectory(Path.Combine(parent, app, "Development"));
 					}
 				}
 			}

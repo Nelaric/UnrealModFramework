@@ -94,6 +94,7 @@ struct MODAPICORE_API FProjectedCall
 		if constexpr (std::is_same_v<T, bool>)
 		{
 			Output.Add(Value ? 1 : 0);
+			return true;
 		}
 		else if constexpr (std::is_arithmetic_v<T> && sizeof(T) <= 8)
 		{
@@ -105,12 +106,12 @@ struct MODAPICORE_API FProjectedCall
 				}
 			}
 			Output.Append(reinterpret_cast<const uint8*>(&Value), sizeof(T));
+			return true;
 		}
 		else
 		{
 			return false;
 		}
-		return true;
 	}
 
 	/** @brief Publishes a revocable binding and writes its token.
@@ -158,7 +159,10 @@ struct MODAPICORE_API FProjectedCall
 			Out = static_cast<T>(Resolve(Token, FObject::StaticClass(), !std::is_const_v<std::remove_pointer_t<T>>));
 			return Out != nullptr;
 		}
-		return false;
+		else
+		{
+			return false;
+		}
 	}
 
 	/** @brief Calls the typed thunk after decoding the entire argument stream.

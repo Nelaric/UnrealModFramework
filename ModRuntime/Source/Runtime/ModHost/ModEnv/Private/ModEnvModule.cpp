@@ -46,7 +46,7 @@ public:
 		Mod::Loader::IModLoaderModule::Get().ValidateExtensions().BindLambda(
 		    [](const Mod::Loader::FMountedPackage& Package, FString& OutError)
 		    {
-			    if (!Package.WasmCode.IsEmpty())
+			    if (Package.HasWasmExtension())
 			    {
 				    const auto* Wasm = IWasmRuntime::Find();
 				    if (!Wasm || !Wasm->SupportsProgram(Package.WasmAbiVersion, Package.WasmImportModule))

@@ -24,7 +24,7 @@ using Json = nlohmann::json;
 
 namespace
 {
-void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCatalog)
+void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCatalog, bool bStandalone)
 {
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
@@ -34,8 +34,22 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 		{
 			continue;
 		}
-		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
 		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
+		// A standalone editor has no game SDK to own a shared runtime module.
+		// Compile its format code privately to preserve the single-module layout
+		// and avoid colliding with a ModRuntime plugin in the same project.
+		constexpr std::string_view FormatRoot = "Source/ModContentFormat/";
+		if (bStandalone && Relative.starts_with(FormatRoot))
+		{
+			const auto SourceFile = Relative.substr(FormatRoot.size());
+			if (SourceFile != "ModContentFormat.Build.cs" && SourceFile != "Private/ModContentFormatModule.cpp")
+			{
+				const auto Root = Source / "Source/DevelopmentEditor/Private/ModContentFormat";
+				File::WriteFileAtomically(Path::ResolveGeneratedPath(Root, SourceFile), Contents);
+			}
+			continue;
+		}
+		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
 		if (bHasBehaviorCatalog && Relative == "Source/DevelopmentEditor/DevelopmentEditor.Build.cs" &&
 		    Contents.find("\"GameExport\"") == std::string_view::npos)
 		{
@@ -129,11 +143,14 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	                                          Header);
 }
 
-void AddDevelopmentModules(Json& Descriptor)
+void AddDevelopmentModules(Json& Descriptor, bool bStandalone)
 {
 	auto& Modules = Descriptor.at("Modules");
-	Modules.push_back(
-	    {{"Name", PluginSources::ContentFormatModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+	if (!bStandalone)
+	{
+		Modules.push_back(
+		    {{"Name", PluginSources::ContentFormatModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+	}
 	Modules.push_back(
 	    {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}});
 }
@@ -147,11 +164,11 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
-		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null());
+		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null(), false);
 		WriteAuthorSettings(Request, Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
-		AddDevelopmentModules(Descriptor);
+		AddDevelopmentModules(Descriptor, false);
 		Mod::BuildTool::File::WriteFileAtomically(DescriptorPath, Descriptor.dump(2) + '\n');
 	}
 }
@@ -165,7 +182,7 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 		throw std::runtime_error("Development editor source directory already exists: " + Path::PathToUtf8(Source));
 	}
 	const bool bHasCatalog = Request && !Request->LifecycleArtifact.is_null();
-	WriteDevelopmentEditorResources(Source, bHasCatalog);
+	WriteDevelopmentEditorResources(Source, bHasCatalog, Request == nullptr);
 	if (Request)
 	{
 		WriteAuthorSettings(*Request, Source);
@@ -182,7 +199,7 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 	                   {"Installed", false},
 	                   {"EnabledByDefault", false},
 	                   {"Modules", Json::array()}};
-	AddDevelopmentModules(Descriptor);
+	AddDevelopmentModules(Descriptor, Request == nullptr);
 	if (bHasCatalog)
 	{
 		Descriptor["Plugins"] = Json::array({{{"Name", Request->Document.at("pluginName")}, {"Enabled", true}}});

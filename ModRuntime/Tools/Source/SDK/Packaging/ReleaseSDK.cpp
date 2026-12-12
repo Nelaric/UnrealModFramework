@@ -286,7 +286,26 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	{
 		throw std::runtime_error("Use a fresh game stage for a different release.");
 	}
-	if (!Manifest.contains("wasmProgram"))
+	// Earlier interface-only bundles omit both program and content fields.
+	// An old native authoring ABI cannot be republished as a WASM toolchain.
+	const auto SDKContract = JsonDocument::ReadJson(Contract);
+	JsonDocument::RequireFormat(SDKContract, "UMF.SdkContract");
+	const bool bHasProgram = Manifest.contains("wasmProgram") && !Manifest.at("wasmProgram").is_null();
+	if (SDKContract.contains("hostContentDigest") != Manifest.contains("hostContentDigest") ||
+	    (SDKContract.contains("hostContentDigest") &&
+	     SDKContract.at("hostContentDigest") != Manifest.at("hostContentDigest")))
+	{
+		throw std::runtime_error("The published host content identity differs from the SDK contract.");
+	}
+	if (SDKContract.contains("nativeAuthoringVersion") != bHasProgram ||
+	    Manifest.at("capabilities").value("wasmSdkGenerated", false) != bHasProgram ||
+	    (!Manifest.contains("wasmProgram") &&
+	     (SDKContract.contains("hostContentDigest") || SDKContract.contains("wasm"))) ||
+	    (bHasProgram &&
+	     (!SDKContract.contains("wasm") || SDKContract.at("nativeAuthoringVersion") != 0 ||
+	      Manifest.at("wasmProgram").at("target") != "wasm32" || SDKContract.at("wasm").at("target") != "wasm32" ||
+	      Manifest.at("wasmProgram").at("abiVersion") != SDKContract.at("wasm").at("version") ||
+	      Manifest.at("wasmProgram").at("module") != SDKContract.at("wasm").at("module"))))
 	{
 		throw std::runtime_error("Regenerate this SDK bundle with the WASM authoring toolchain before release.");
 	}
@@ -298,7 +317,7 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	// The source bundle can change between its build and release. Verify
 	// the copy the author will actually install before publishing either side.
 	SDKBundle::VerifyHostContent(SDK, Manifest);
-	if (!Manifest.at("wasmProgram").is_null())
+	if (bHasProgram)
 	{
 		const auto& Editor = Manifest.at("editor");
 		if (Editor.at("platform") != Tools::UnrealHost::Platform ||

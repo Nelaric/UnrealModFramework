@@ -77,7 +77,7 @@ bool PrepareInstance(UMaterialInstanceConstant& Instance, FString& Error)
 	return true;
 }
 
-bool SerializeStaticInstance(UMaterialInstanceConstant& Instance, FArchive& Properties, FString& Error)
+bool SerializeInstanceCache(UMaterialInstanceConstant& Instance, FArchive& Properties, FString& Error)
 {
 	// The public reflected struct describes the cache even in distributions
 	// that do not export its generated StaticStruct function.
@@ -94,30 +94,37 @@ bool SerializeStaticInstance(UMaterialInstanceConstant& Instance, FArchive& Prop
 	return !Properties.IsError();
 }
 
-bool SerializeWithProgram(UMaterialInterface& Material, UMaterialInstanceConstant* Instance, FArchive& Properties,
-                          TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource, FString& Error)
+bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceConstant* Instance, FArchive& Properties,
+                              TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource, FString& Error)
 {
+	const bool bNeedsProgram = !Instance || Instance->bHasStaticPermutationResource;
 	ModContent::FResourceSlot Slot;
-	if (!ResolveMaterialTemplate(Material, Slot, Error))
+	if (bNeedsProgram && !ResolveMaterialTemplate(Material, Slot, Error))
 	{
 		return false;
 	}
 
 	// UE 5.6 emits the reflected fields and cached expression data before
 	// the instance cache and the native shader stream. Calling the derived
-	// serializer here would commit the author's own resource count.
+	// serializer would also reset texture overrides and invoke editor
+	// shader-library logic, even on a parameter-only instance.
 	Properties.UsingCustomVersion(FRenderingObjectVersion::GUID);
 	Properties.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	Properties.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Properties.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
-	Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
-	Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
+	if (Instance)
+	{
+		Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
+		Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
+	}
 	Material.UMaterialInterface::Serialize(Properties);
-	if (Properties.IsError() || (Instance && !SerializeStaticInstance(*Instance, Properties, Error)))
+	if (Properties.IsError() || (Instance && !SerializeInstanceCache(*Instance, Properties, Error)))
 	{
 		return false;
 	}
-	return AddResource(MoveTemp(Slot));
+	// Parameter-only instances inherit the parent program and end at
+	// the cache. Even an empty local shader array would shift the stream.
+	return !bNeedsProgram || AddResource(MoveTemp(Slot));
 }
 } // namespace MaterialCompilation
 
@@ -163,16 +170,11 @@ bool CompileMaterial(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mo
 	{
 		Material.bIncludedInBaseGame = bWasIncludedInBaseGame;
 	};
-	if (Instance && !Instance->bHasStaticPermutationResource)
-	{
-		// A parameter-only child inherits its parent's shader resources.
-		Instance->Serialize(Properties);
-	}
-	else if (!SerializeWithProgram(Material, Instance, Properties, AddResource, Error))
+	if (!SerializeRuntimeMaterial(Material, Instance, Properties, AddResource, Error))
 	{
 		if (Error.IsEmpty())
 		{
-			Error = TEXT("Could not encode the host material program for ") + Object.GetPathName();
+			Error = TEXT("Could not encode the runtime material for ") + Object.GetPathName();
 		}
 		return false;
 	}

@@ -93,6 +93,17 @@ inline constexpr bool MatchesReceipt(std::string_view Platform, std::string_view
 	return (IsDesktopTarget(Platform, Arch) || IsMobileTarget(Platform, Arch)) && Architecture(Receipt) == Arch;
 }
 
+/** @brief Identifies desktop images from the original native hook ABI.
+ * @param Platform UBT platform of the original image.
+ * @param Arch Canonical architecture from the host request.
+ * @return True for a native hook image that the binary reader supports.
+ * @note This does not grant game or portable content compatibility.
+ */
+inline constexpr bool IsNativeHookImage(std::string_view Platform, std::string_view Arch)
+{
+	return IsEditorTarget(Platform, Arch) || (Arch == "arm64" && (Platform == "Win64" || Platform == "LinuxArm64"));
+}
+
 /** @brief Verifies a host build receipt for finalization.
  * @param Platform UBT platform name.
  * @param Arch Requested canonical CPU name.

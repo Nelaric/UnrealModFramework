@@ -44,6 +44,7 @@ struct HookSnapshot
 {
 	std::string MapHash;
 	UEHookSources Sources;
+	std::string ContentDigest;
 	bool operator==(const HookSnapshot&) const = default;
 };
 
@@ -67,10 +68,16 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 			throw std::runtime_error("Duplicate file in the MHT generation manifest.");
 		}
 	}
+	HookSnapshot Snapshot;
+	if (Manifest.contains("hostContentDigest"))
+	{
+		Snapshot.ContentDigest = ContextDocument::Text(Manifest, "hostContentDigest");
+		Hash::RequireDigest(Snapshot.ContentDigest, "hostContentDigest");
+	}
 	const auto Map = Files.find("Diagnostics/HookSources.json");
 	if (Map == Files.end())
 	{
-		return {};
+		return Snapshot;
 	}
 	const fs::path MapPath = Path::ResolveGeneratedPath(Generated, Map->first);
 	const auto Bytes = File::ReadFile(MapPath);
@@ -81,7 +88,7 @@ HookSnapshot ReadHookSources(const fs::path& Generated, const std::string& Game,
 	const auto SourceMap = Json::parse(Bytes);
 	ContextDocument::RequireFormat(SourceMap, "UMF.HookSourceMap");
 	const fs::path CopiesRoot = Path::ResolveGeneratedPath(Generated, "Diagnostics/HookSources");
-	HookSnapshot Snapshot{Map->second, {}};
+	Snapshot.MapHash = Map->second;
 	for (const auto& Entry : SourceMap.at("units"))
 	{
 		const fs::path Source =
@@ -390,9 +397,10 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	{
 		throw std::runtime_error("The MHT Hook source map changed while the build was running.");
 	}
-	// Finalization also covers Editor builds. Receipt validation distinguishes Editor-only CPUs.
-	const bool bDesktop = Tools::GameTarget::IsEditorTarget(Target.Platform, Target.Architecture);
-	const bool bMobile = Tools::GameTarget::IsMobileTarget(Target.Platform, Target.Architecture) &&
+	// Only the portable mobile pipeline produces link evidence before packaging.
+	const bool bDesktop = Tools::GameTarget::IsNativeHookImage(Target.Platform, Target.Architecture);
+	const bool bMobile = !Sources.ContentDigest.empty() &&
+	                     Tools::GameTarget::IsMobileTarget(Target.Platform, Target.Architecture) &&
 	                     (Target.Platform != "IOS" || std::string_view(Tools::UnrealHost::Platform) == "Mac");
 	if (bDesktop || bMobile)
 	{

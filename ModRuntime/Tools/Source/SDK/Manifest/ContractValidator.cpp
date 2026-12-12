@@ -94,7 +94,8 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	{
 		ValidateWasmContract(Contract.at("wasm"));
 	}
-	if (Contract.contains("nativeAuthoringVersion") && !Request.HasWasmAuthoring())
+	if (Contract.contains("nativeAuthoringVersion") &&
+	    (!Contract.at("nativeAuthoringVersion").is_number_integer() || !Request.HasWasmAuthoring()))
 	{
 		throw std::runtime_error("This C++ authoring projection has no supported WASM interface. "
 		                         "Regenerate the game and Editor contracts together.");
@@ -203,9 +204,10 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	{
 		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Contract, "hostContentDigest"), "hostContentDigest");
 	}
-	const bool bWithoutCalls = APIs.is_array() && APIs.empty() && bHasLifecycle &&
-	                           ((Contract.contains("extensions") && !Contract.at("extensions").empty()) ||
-	                            (bHasContent && Contract.at("unsupportedAPIs").empty()));
+	const bool bSupported = !Contract.contains("unsupportedAPIs") ||
+	                        (Contract.at("unsupportedAPIs").is_array() && Contract.at("unsupportedAPIs").empty());
+	const bool bWithoutCalls = APIs.is_array() && APIs.empty() && bHasLifecycle && bSupported &&
+	                           ((Contract.contains("extensions") && !Contract.at("extensions").empty()) || bHasContent);
 	if (!Types.is_array() || Types.size() > 128 || !APIs.is_array() || APIs.size() > 1024 ||
 	    (!bWithoutCalls && APIs.empty()))
 	{
@@ -484,8 +486,8 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	const Json Connection = JsonDocument::ReadJson(Path);
 	JsonDocument::RequireFormat(Connection, Tools::ArtifactProtocol::ClientABI.Name,
 	                            Tools::ArtifactProtocol::ClientABI.Version);
-	if (Request.Contract.contains("wasm") &&
-	    (!Connection.contains("wasm") || Request.Contract.at("wasm") != Connection.at("wasm")))
+	if (Request.Contract.contains("wasm") != Connection.contains("wasm") ||
+	    (Connection.contains("wasm") && Request.Contract.at("wasm") != Connection.at("wasm")))
 	{
 		throw std::runtime_error("WASM interface differs between the SDK and the host descriptor.");
 	}

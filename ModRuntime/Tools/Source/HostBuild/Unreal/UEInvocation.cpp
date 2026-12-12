@@ -65,9 +65,12 @@ fs::path UEInvocation::Receipt(const fs::path& Project, const UEHookTarget& Targ
 		const auto Record = ContextDocument::ReadJson(Receipt);
 		if (Record.at("TargetName") == Target.Target && Record.at("Platform") == Target.Platform &&
 		    Record.at("Configuration") == Target.Configuration &&
-		    Tools::GameTarget::MatchesHostReceipt(Target.Platform, Target.Architecture,
-		                                          ContextDocument::Text(Record, "Architecture"),
-		                                          Record.value("TargetType", "")))
+		    (Tools::GameTarget::MatchesHostReceipt(Target.Platform, Target.Architecture,
+		                                           ContextDocument::Text(Record, "Architecture"),
+		                                           Record.value("TargetType", "")) ||
+		     (!Record.contains("TargetType") &&
+		      Tools::GameTarget::IsNativeHookImage(Target.Platform, Target.Architecture) &&
+		      ContextDocument::Text(Record, "Architecture") == Target.Architecture)))
 		{
 			return Receipt;
 		}
