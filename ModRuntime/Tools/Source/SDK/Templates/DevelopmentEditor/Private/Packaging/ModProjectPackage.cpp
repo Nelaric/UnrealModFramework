@@ -1,13 +1,21 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModProjectPackage.cpp
+ * @brief Resolves the author identity, migrates assets and runs child packaging processes.
+ */
 #include "ModProjectPackage.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/MonitoredProcess.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "ModPackageBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "PackageMigrationContext.h"
 #include "PluginDescriptor.h"
@@ -18,7 +26,53 @@ namespace Mod::Editor
 {
 namespace
 {
-bool MigrateProjectContent(const FString& Destination, bool bNativeOnlyAllowed, TMap<FName, FString>& OutPackages)
+bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError)
+{
+	// Only this short read-modify-write step is serialized across commandlets. Never read a
+	// platform override or a cached Game.ini from the editor that launched this build.
+	FSystemWideCriticalSection Lock(TEXT("UMFProjectGuid"), FTimespan::FromSeconds(10));
+	if (!Lock.IsValid())
+	{
+		OutError = TEXT("Could not acquire the Mod project GUID lock.");
+		return false;
+	}
+
+	const FString Filename = FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir() / TEXT("DefaultGame.ini"));
+	FConfigFile Config;
+	if (FPaths::FileExists(Filename))
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Filename))
+		{
+			OutError = TEXT("Could not read ") + Filename;
+			return false;
+		}
+		Config.ProcessInputFileContents(Text, Filename);
+		TArray<FString> Values;
+		if (Config.GetArray(TEXT("Mod"), TEXT("Guid"), Values))
+		{
+			if (Values.Num() != 1 || !ParseModGuid(Values[0], OutGuid))
+			{
+				OutError = TEXT("Expected one nonzero GUID for [Mod] Guid in ") + Filename;
+				return false;
+			}
+			return true;
+		}
+	}
+
+	OutGuid = FGuid::NewGuid();
+	Config.SetString(TEXT("Mod"), TEXT("Guid"), *OutGuid.ToString(EGuidFormats::DigitsLower));
+	// Updating just this key preserves unrelated project settings and array operators.
+	if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(Filename), true) ||
+	    !Config.UpdateSinglePropertyInSection(*Filename, TEXT("Guid"), TEXT("Mod")))
+	{
+		OutError = TEXT("Could not persist [Mod] Guid in ") + Filename;
+		return false;
+	}
+	return true;
+}
+
+TArray<FName> CollectProjectPackages()
 {
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.ScanPathsSynchronous({TEXT("/Game")});
@@ -35,40 +89,40 @@ bool MigrateProjectContent(const FString& Destination, bool bNativeOnlyAllowed, 
 			Packages.Add(Asset.PackageName);
 		}
 	}
-	if (Packages.IsEmpty())
-	{
-		if (bNativeOnlyAllowed)
-		{
-			return true;
-		}
-		UE_LOG(LogModProjectPackaging, Error, TEXT("The author project contains no assets or maps to cook."));
-		return false;
-	}
+	TArray<FName> Names = Packages.Array();
+	Names.Sort(FNameLexicalLess());
+	return Names;
+}
+
+bool MigrateProjectContent(const TArray<FName>& Names, const FString& Destination, FProjectModStage& Stage,
+                           FString& OutError)
+{
+	const FString Root = TEXT("/") + Stage.PluginName + TEXT("/");
 	IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	const FDelegateHandle Handle = Tools.GetOnPackageMigration().AddLambda(
-	    [&OutPackages](UE::AssetTools::FPackageMigrationContext& Context)
+	    [&Stage, &Root](UE::AssetTools::FPackageMigrationContext& Context)
 	    {
 		    using EStep = UE::AssetTools::FPackageMigrationContext::EPackageMigrationStep;
 		    if (Context.GetCurrentStep() == EStep::InstancedPackagesSaved)
 		    {
 			    for (const auto& Package : Context.GetMigrationPackagesData())
 			    {
-				    if (FPaths::FileExists(Package.GetDestinationFilename()))
+				    if (Package.GetInstancedPackageName().StartsWith(Root, ESearchCase::CaseSensitive) &&
+				        FPaths::FileExists(Package.GetDestinationFilename()))
 				    {
-					    OutPackages.Add(FName(*Package.GetOriginalPackageName()), Package.GetInstancedPackageName());
+					    Stage.MigratedPackages.Add(FName(*Package.GetOriginalPackageName()),
+					                               Package.GetInstancedPackageName());
 				    }
 			    }
 		    }
 	    });
-	TArray<FName> Names = Packages.Array();
-	Names.Sort(FNameLexicalLess());
 	Tools.MigratePackages(Names, Destination, FMigrationOptions());
 	Tools.GetOnPackageMigration().Remove(Handle);
 	for (FName Package : Names)
 	{
-		if (!OutPackages.Contains(Package))
+		if (!Stage.MigratedPackages.Contains(Package))
 		{
-			UE_LOG(LogModProjectPackaging, Error, TEXT("Could not migrate project package '%s'."), *Package.ToString());
+			OutError = TEXT("Could not migrate project package ") + Package.ToString();
 			return false;
 		}
 	}
@@ -76,6 +130,36 @@ bool MigrateProjectContent(const FString& Destination, bool bNativeOnlyAllowed, 
 }
 
 } // namespace
+
+bool ParseModGuid(const FString& Text, FGuid& OutGuid)
+{
+	return (FGuid::ParseExact(Text, EGuidFormats::Digits, OutGuid) ||
+	        FGuid::ParseExact(Text, EGuidFormats::DigitsWithHyphens, OutGuid)) &&
+	       OutGuid.IsValid();
+}
+
+bool FProjectModStage::RemapObjectPath(FString& Path) const
+{
+	// The temporary mount is released when migration completes. Validate the author path
+	// against /Game and take the destination from the saved package map.
+	const FString Root = TEXT("/") + PluginName + TEXT("/");
+	const FString Source = Path.StartsWith(Root, ESearchCase::CaseSensitive)
+	                           ? TEXT("/Game/") + Path.RightChop(Root.Len())
+	                           : Path;
+	if (!Source.StartsWith(TEXT("/Game/"), ESearchCase::CaseSensitive) || Source.Contains(TEXT(":")) ||
+	    !FPackageName::IsValidObjectPath(Source))
+	{
+		return false;
+	}
+	const FString Package = FPackageName::ObjectPathToPackageName(Source);
+	const FString* Migrated = MigratedPackages.Find(FName(*Package));
+	if (!Migrated || Migrated->Len() + Source.Len() - Package.Len() > 512)
+	{
+		return false;
+	}
+	Path = *Migrated + Source.Mid(Package.Len());
+	return true;
+}
 
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
                          const FString& WorkingDirectory)
@@ -109,16 +193,40 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 	return !bTimedOut && ExitCode.Load() == 0;
 }
 
-bool StageProjectContent(const FModPackageRequest& Request, const FString& WorkDirectory, FProjectModStage& OutStage,
-                         bool bNativeOnlyAllowed)
+bool StageProjectContent(const FString& WorkDirectory, bool bHasNative, FProjectModStage& OutStage, FString& OutError)
 {
-	const FString Directory = WorkDirectory / TEXT("Plugins") / Request.ProjectName;
-	OutStage.ContentDirectory = Directory / TEXT("Content");
+	const TArray<FName> Packages = CollectProjectPackages();
+	if (Packages.IsEmpty() && !bHasNative)
+	{
+		OutError = TEXT("The author project contains no assets, maps or native sources to package.");
+		return false;
+	}
+	if (!ResolveProjectGuid(OutStage.Guid, OutError))
+	{
+		return false;
+	}
+	OutStage.PluginName = TEXT("Mod_") + OutStage.Guid.ToString(EGuidFormats::DigitsLower);
+	if (Packages.IsEmpty())
+	{
+		return true;
+	}
+
+	const FString Directory = WorkDirectory / TEXT("Plugins") / OutStage.PluginName;
+	const FString Content = Directory / TEXT("Content");
+	if (IPluginManager::Get().FindPlugin(OutStage.PluginName) || FPaths::DirectoryExists(Directory) ||
+	    !IFileManager::Get().MakeDirectory(*Content, true))
+	{
+		OutError = TEXT("Could not create an isolated Mod plugin at ") + Directory;
+		return false;
+	}
 	FPluginDescriptor Plugin;
 	Plugin.bCanContainContent = true;
 	FText Error;
-	return !FPaths::DirectoryExists(Directory) && IFileManager::Get().MakeDirectory(*OutStage.ContentDirectory, true) &&
-	       Plugin.Save(Directory / (Request.ProjectName + TEXT(".uplugin")), Error) &&
-	       MigrateProjectContent(OutStage.ContentDirectory, bNativeOnlyAllowed, OutStage.MigratedPackages);
+	if (!Plugin.Save(Directory / (OutStage.PluginName + TEXT(".uplugin")), Error))
+	{
+		OutError = Error.ToString();
+		return false;
+	}
+	return MigrateProjectContent(Packages, Content, OutStage, OutError);
 }
 } // namespace Mod::Editor

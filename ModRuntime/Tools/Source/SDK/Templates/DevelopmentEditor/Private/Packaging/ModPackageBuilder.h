@@ -9,6 +9,7 @@
 
 class FJsonObject;
 
+/// Shared author request format and commandlet packaging workflow.
 namespace Mod::Editor
 {
 #if PLATFORM_MAC
@@ -19,7 +20,7 @@ inline constexpr TCHAR MacHeadlessEditorArguments[] = TEXT("-skipminspeccheck -b
 /// Inputs for one build.
 struct FModPackageRequest
 {
-	/// Project name used to select the authoring inputs.
+	/// Author project name. Version 5 build requests call this field pluginName.
 	FString ProjectName;
 	/// Version recorded in the authored Mod package.
 	FString ModVersion;
@@ -58,11 +59,14 @@ struct FModPackageRequest
 class FModPackageBuilder
 {
 public:
-	/** @brief Submits one source snapshot and commits the verified package.
-	 * @param Request The validated inputs.
-	 * @param WorkDirectory This task's private output directory.
-	 * @param OutResult The machine-readable build result.
-	 * @return Whether the package was committed.
+	/** @brief Builds a GUID-based archive from an interactive or automated request.
+	 * @param Request Author project inputs in the version 5 request format.
+	 * @param WorkDirectory Private task directory.
+	 * @param OutResult Receives the artifact metadata or an error.
+	 * @validation Rechecks project paths at build time and delegates identity resolution to StageProjectContent.
+	 * @sideeffects A first build may persist a GUID in the author project's DefaultGame.ini.
+	 * @failure The workspace and established identity remain available for diagnosis and retries.
+	 * @return True when the complete selected target set has been published.
 	 */
 	static bool Build(const FModPackageRequest& Request, const FString& WorkDirectory,
 	                  TSharedRef<FJsonObject> OutResult);

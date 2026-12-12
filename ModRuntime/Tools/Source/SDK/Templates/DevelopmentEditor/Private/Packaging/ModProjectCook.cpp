@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModProjectCook.cpp
+ * @brief Selects cook flavors and stages isolated DLC containers for each target.
+ */
 #include "ModProjectCook.h"
 
 #include "Dom/JsonObject.h"
@@ -6,6 +9,9 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ModArchiveWriter.h"
@@ -13,10 +19,38 @@
 #include "ModProjectPackage.h"
 #include "Serialization/JsonSerializer.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogModCook, Log, All);
+
 namespace Mod::Editor
 {
 namespace
 {
+bool CanCookMobileContent(const FModCookTarget& Target)
+{
+	// The iOS cooker needs the local Apple toolchain. Android flavors can be
+	// installed independently on either supported author host.
+	if (!PLATFORM_MAC && FCString::Strcmp(Target.Platform, TEXT("IOS")) == 0)
+	{
+		return false;
+	}
+	ITargetPlatformManagerModule* Manager = GetTargetPlatformManager(false);
+	const ITargetPlatform* Cooker = Manager ? Manager->FindTargetPlatform(Target.CookPlatform) : nullptr;
+	FString Documentation;
+	return Cooker && Cooker->IsSdkInstalled(false, Documentation);
+}
+
+bool IsDesktopTargetForHost(const TCHAR* Platform)
+{
+#if PLATFORM_WINDOWS
+	return FCString::Strcmp(Platform, TEXT("Win64")) == 0 || FCString::Strcmp(Platform, TEXT("Linux")) == 0 ||
+	       FCString::Strcmp(Platform, TEXT("LinuxArm64")) == 0;
+#elif PLATFORM_MAC
+	return FCString::Strcmp(Platform, TEXT("Mac")) == 0;
+#else
+	return false;
+#endif
+}
+
 bool SaveResponse(const FString& Path, const FString& Text)
 {
 	return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8);
@@ -114,7 +148,50 @@ bool WriteContainers(const FString& Project, const FString& Plugin, const FStrin
 }
 } // namespace
 
-bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName, const FString& SDKDirectory,
+bool SelectModCookTargets(const FJsonObject& Game, bool bHasNative, TArray<FModCookTarget>& OutTargets,
+                          FString& OutError)
+{
+	OutTargets.Reset();
+	TArray<FString> MobileFlavors;
+	if (!bHasNative && Game.HasField(TEXT("modCookTargets")) &&
+	    !Game.TryGetStringArrayField(TEXT("modCookTargets"), MobileFlavors))
+	{
+		OutError = TEXT("The SDK gameProject.modCookTargets field must be a string array.");
+		return false;
+	}
+
+	// Iterating the catalog preserves wire order and collapses repeated SDK declarations.
+	for (const FModCookTarget& Target : GetModCookTargets())
+	{
+		if (Target.NativeSuffix)
+		{
+			if (IsDesktopTargetForHost(Target.Platform))
+			{
+				OutTargets.Add(Target);
+			}
+			continue;
+		}
+		if (bHasNative || !MobileFlavors.Contains(Target.CookPlatform))
+		{
+			continue;
+		}
+		if (!CanCookMobileContent(Target))
+		{
+			UE_LOG(LogModCook, Warning, TEXT("Skipping %s because its cooker or SDK is unavailable on this host."),
+			       Target.CookPlatform);
+			continue;
+		}
+		OutTargets.Add(Target);
+	}
+	if (OutTargets.IsEmpty())
+	{
+		OutError = TEXT("No supported Mod cook targets are available on this host.");
+		return false;
+	}
+	return true;
+}
+
+bool PrepareModCookProject(const FString& WorkDirectory, const FString& PluginName, const FString& SDKDirectory,
                            FString& OutProject)
 {
 	const FString SourceProject = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
@@ -167,7 +244,7 @@ bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName,
 	{
 		return false;
 	}
-	EnablePlugin(Plugins, ModName);
+	EnablePlugin(Plugins, PluginName);
 	EnablePlugin(Plugins, SDK->GetName());
 	Project->SetArrayField(TEXT("Plugins"), MoveTemp(Plugins));
 
@@ -188,11 +265,11 @@ bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName,
 	                                     FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target,
+bool CookModTarget(const FString& Project, const FString& PluginName, const FModCookTarget& Target,
                    const FJsonObject& Release, const FString& TargetWork, double Deadline, FString& OutStage)
 {
 	const FString ProjectRoot = FPaths::GetPath(Project);
-	const FString Plugin = ProjectRoot / TEXT("Plugins") / ModName / (ModName + TEXT(".uplugin"));
+	const FString Plugin = ProjectRoot / TEXT("Plugins") / PluginName / (PluginName + TEXT(".uplugin"));
 	const FString Cooked = TargetWork / TEXT("Cooked") / Target.CookPlatform;
 	const FString EmptyRelease = TargetWork / TEXT("EmptyRelease");
 	const FString Editor = FPaths::ConvertRelativePathToFull(FPlatformProcess::ExecutablePath());
@@ -206,8 +283,9 @@ bool CookModTarget(const FString& Project, const FString& ModName, const FModCoo
 	const FString Arguments = FString::Printf(
 	    TEXT("\"%s\" -run=Cook -TargetPlatform=%s -outputdir=\"%s\" -dlcname=%s -basedonreleaseversion=Mod ") TEXT(
 	        "-basedonreleaseversionroot=\"%s\" -unversioned -SkipZenStore -unattended -stdout -UTF8Output -nop4 %s"),
-	    *Project, Target.CookPlatform, *Cooked, *ModName, *EmptyRelease, *CookerFlags);
-	const FString ModPath = FPaths::GetBaseFilename(Project) / TEXT("Plugins") / ModName;
+	    *Project, Target.CookPlatform, *Cooked, *PluginName, *EmptyRelease, *CookerFlags);
+	// Cooked files keep the original project directory. Only the plugin segment is the Mod mount.
+	const FString ModPath = FPaths::GetBaseFilename(Project) / TEXT("Plugins") / PluginName;
 	return RunPackagingProcess(Editor, Arguments, Deadline, ProjectRoot) &&
 	       WriteContainers(Project, Plugin, ModPath, TargetWork, Cooked, OutStage / Target.CookPlatform, bIoStore,
 	                       Deadline);

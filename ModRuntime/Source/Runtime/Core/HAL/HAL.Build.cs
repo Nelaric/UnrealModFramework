@@ -8,6 +8,10 @@ public class HAL : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.Add("Core");
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+		{
+			PublicFrameworks.Add("Foundation");
+		}
 		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicFrameworks.Add("CoreServices");

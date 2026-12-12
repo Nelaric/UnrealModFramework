@@ -182,7 +182,7 @@ TMap<FString, FString> UModExtensionSubsystem::GetPackageRevisions() const
 	{
 		for (const auto& Mod : State->Mods)
 		{
-			Revisions.Add(Mod.Package->ModId, Mod.Package->ArchiveSha256);
+			Revisions.Add(Mod.Package->ModId, Mod.GetRevision());
 		}
 	}
 	return Revisions;

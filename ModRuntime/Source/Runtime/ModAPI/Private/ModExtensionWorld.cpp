@@ -505,7 +505,8 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	{
 		const auto& Package = *Mod.Package;
 		Writer->WriteObjectStart();
-		Writer->WriteValue(TEXT("id"), Package.ModId);
+		// Keep legacy plans byte-compatible and distinguish GUIDs from equally spelled legacy IDs.
+		Writer->WriteValue(Package.Guid.IsValid() ? TEXT("guid") : TEXT("id"), Package.ModId);
 		Writer->WriteValue(TEXT("version"), Package.Version);
 		const FString ReleaseId =
 		    Policy.GameplayReleaseId ? Policy.GameplayReleaseId(Package) : Package.GameplayRelease.ReleaseId;

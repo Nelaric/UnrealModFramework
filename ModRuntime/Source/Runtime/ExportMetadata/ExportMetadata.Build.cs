@@ -495,6 +495,12 @@ public class ExportMetadata : ModuleRules
 		const string generalSettings = "/Script/EngineSettings.GeneralProjectSettings";
 		game.GetString(generalSettings, "ProjectID", out string projectId);
 		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
+		// Mobile DLC builds require the matching game cook flavor and target SDK.
+		// A desktop SDK keeps its existing targets unless the game opts into them.
+		game.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
+		var modCookTargets = (cookTargets ?? new List<string>())
+			.Distinct(StringComparer.Ordinal)
+			.ToArray();
 		var modBackends = new Dictionary<string, string>();
 		foreach (
 			var platform in new[]
@@ -503,6 +509,8 @@ public class ExportMetadata : ModuleRules
 				UnrealTargetPlatform.Linux,
 				UnrealTargetPlatform.LinuxArm64,
 				UnrealTargetPlatform.Mac,
+				UnrealTargetPlatform.IOS,
+				UnrealTargetPlatform.Android,
 			}
 		)
 		{
@@ -519,6 +527,7 @@ public class ExportMetadata : ModuleRules
 					version = gameVersion ?? "",
 					projectName = target.ProjectFile.GetFileNameWithoutExtension(),
 					modBackends,
+					modCookTargets,
 				},
 				target = new
 				{

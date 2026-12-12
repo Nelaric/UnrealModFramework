@@ -462,7 +462,7 @@ bool FModExtensionWorld::PreparePatches(FString& Error)
 			FPatch& Planned = Patches.AddDefaulted_GetRef();
 			Planned.ModId = Package.ModId;
 			Planned.Definition = Patch;
-			Planned.Revision = Package.ArchiveSha256;
+			Planned.Revision = Mod.GetRevision();
 			Planned.Asset.Reset(Asset);
 			if (Anchor && !SupportsPatch(Planned, *Anchor))
 			{

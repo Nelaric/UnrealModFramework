@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModNativeCompile.cpp
+ * @brief Compiles and validates desktop native libraries for the supported author toolchains.
+ */
 #include "ModNativeCompile.h"
 
 #include "ModAuthorNativeImage.h"
@@ -74,6 +77,11 @@ bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Ta
 	if (Sources.Units.IsEmpty())
 	{
 		return true;
+	}
+	if (!Target.NativeSuffix)
+	{
+		OutError = TEXT("Native extensions are not supported on ") + FString(Target.Platform);
+		return false;
 	}
 	const FCompilerRecipe Recipe = GetCompiler(Target, SDK, MacMinimum);
 	if (!FPaths::FileExists(Recipe.Executable) || !FPaths::FileExists(Sources.SDKHeaders / TEXT("ModExtensionABI.h")) ||

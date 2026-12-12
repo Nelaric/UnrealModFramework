@@ -10,12 +10,14 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "ModPackageExtensions.h"
 #include "Templates/SharedPointer.h"
 #include "Modules/ModuleInterface.h"
 #include "UObject/NameTypes.h"
 
+/// Runtime package selection, mounting and lifecycle notifications on the Game Thread.
 namespace Mod::Loader
 {
 struct FNativeCode;
@@ -25,7 +27,7 @@ enum class ELoadOrigin : uint8
 {
 	/// The configured scan at game or PIE startup.
 	Startup,
-	/// An explicit LoadPackage or LoadDirectory call.
+	/// An explicit single-package, package-set or directory load.
 	Manual,
 	/// A package found by the mod directory watch.
 	DirectoryWatch,
@@ -81,23 +83,23 @@ struct FPackageSelection
 	TOptional<TSet<FString>> Enabled;
 	/// Packages whose absence blocks preparation.
 	TSet<FString> Required;
-	/// Exact archive selections, keyed by lowercase Mod ID.
+	/// Exact versions keyed by 32 lowercase GUID digits. Legacy IDs retain SHA-256 pins.
 	TMap<FString, FString> Archives;
 };
 
-/// Shared release identity assigned by the host to specific archive bytes.
+/// Shared gameplay identity across compatible targets for a release.
 struct FGameplayRelease
 {
 	/// Stable ID shared by compatible target artifacts.
 	FString ReleaseId;
-	/// SHA-256 of their shared gameplay contract.
+	/// Stable GUID and version for v6, or the legacy gameplay contract digest.
 	FString CompatibilityDigest;
 };
 
 /// Admission and trust settings supplied by the game.
 struct FLoadPolicy
 {
-	/// Exact SHA-256 values of complete packages approved by the host.
+	/// Exact SHA-256 values of legacy packages approved by the host.
 	TArray<FString> TrustedPackageSha256;
 	/// Time budget in seconds for archive and cache preparation.
 	float PreparationTimeoutSeconds = 120.0f;
@@ -107,20 +109,20 @@ struct FLoadPolicy
 	FPackageSelection Selection;
 	/// Per-Mod grant limits. An empty map allows published capabilities.
 	TMap<FString, TSet<FName>> Grants;
-	/// Host-published gameplay release identities keyed by archive SHA-256.
+	/// Host-published legacy gameplay release identities keyed by archive SHA-256.
 	TMap<FString, FGameplayRelease> GameplayReleases;
 };
 
 /// Content described by a mounted mod package.
 struct FMountedPackage
 {
-	/// Lowercase mod identifier.
+	/// The 32 lowercase digits of Guid, or the original lowercase ID for v5.
 	FString ModId;
 	/// Published mod version.
 	FString Version;
 	/// The package namespace fixed at cook time.
 	FString PackageRoot;
-	/// SHA-256 of the complete archive.
+	/// SHA-256 of the complete v5 archive. Empty for v6.
 	FString ArchiveSha256;
 	/// Sorted cooked package names in this namespace.
 	TArray<FName> PackageNames;
@@ -130,7 +132,7 @@ struct FMountedPackage
 	FPackageExtensions Extensions;
 	/// Capabilities granted by the policy that admitted this archive.
 	TSet<FName> GrantedCapabilities;
-	/// Shared release identity, defaulting to the exact archive digest.
+	/// Stable GUID and version for v6, or the host release or archive digest for v5.
 	FGameplayRelease GameplayRelease;
 	/// Whether the admission policy requires this package to be present.
 	bool bRequiredByHost = false;
@@ -146,6 +148,41 @@ struct FMountedPackage
 	TSharedPtr<const FNativeCode, ESPMode::ThreadSafe> NativeCode;
 	/// Whether the admission policy permits published capabilities by default.
 	bool bUsePublishedCapabilities = false;
+	/// Package identity read from v6. Invalid for v5.
+	FGuid Guid;
+	/// Author project name for display only. It never participates in selection.
+	FString DisplayName;
+	/// Manifest declaration, available before native code has been prepared.
+	bool bDeclaresNative = false;
+
+	/** @brief Returns the exact pin value within this Mod ID.
+	 * @assumes Archive preparation has set the identity and revision.
+	 * @return The published version for v6 or the v5 archive digest.
+	 */
+	const FString& GetRevision() const
+	{
+		return Guid.IsValid() ? Version : ArchiveSha256;
+	}
+
+	/** @brief Applies the host's enabled set and exact pin to this candidate.
+	 * @param Selection Host filters keyed by canonical Mod ID.
+	 * @return True if neither filter excludes this revision.
+	 */
+	bool MatchesSelection(const FPackageSelection& Selection) const
+	{
+		const FString* Pin = Selection.Archives.Find(ModId);
+		return (!Selection.Enabled || Selection.Enabled->Contains(ModId)) &&
+		       (!Pin || GetRevision().Equals(*Pin, ESearchCase::IgnoreCase));
+	}
+
+	/** @brief Compares two prepared packages for duplicate admission.
+	 * @param Other Candidate or mounted package to compare.
+	 * @return True for the same GUID and version or the same legacy ID and digest.
+	 */
+	bool IsSameRevision(const FMountedPackage& Other) const
+	{
+		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision();
+	}
 };
 
 /** @brief Resolves a package set in dependency order.
@@ -180,7 +217,7 @@ struct FLoadResult
 	FString Detail;
 	/// Mounted content for a successful operation.
 	FMountedPackage Package;
-	/// True when this exact archive was already mounted.
+	/// True when this package revision was already mounted.
 	bool bAlreadyMounted = false;
 
 	/** @brief Whether the requested content is available to the package loader.
@@ -200,6 +237,9 @@ struct FLoadResult
 class MODLOADER_API IModLoaderModule : public IModuleInterface
 {
 public:
+	/// Supplies explicit startup paths and may amend the host policy before admission.
+	DECLARE_DELEGATE_TwoParams(FStartupPackageSource, TArray<FString>&, FLoadPolicy&);
+
 	/// Receives the origin, input path, and results of a finished load.
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLoadCompleted, ELoadOrigin, const FString&, TConstArrayView<FLoadResult>);
 
@@ -219,12 +259,30 @@ public:
 	 */
 	virtual FLoadResult LoadPackage(const FString& Path, const FLoadPolicy& Policy) = 0;
 
+	/** @brief Resolves explicit archive paths together and mounts them in dependency order.
+	 * @param Paths Physical .mod paths. An empty list still checks required selections.
+	 * @param Policy Host policy shared by all inputs and the resulting plan.
+	 * @validation Applies the same session, policy, preparation and mount checks as a directory load.
+	 * @return Results in input order, a set-level failure, or an additional plan diagnostic.
+	 * @sideeffects Publishes one manual completion with an empty source path.
+	 */
+	virtual TArray<FLoadResult> LoadPackageSet(const TArray<FString>& Paths, const FLoadPolicy& Policy) = 0;
+
+	/** @brief Withdraws a mounted package from new users and requests safe release.
+	 * @param ModId GUID in digits or hyphenated form, or a legacy Mod ID.
+	 * @param Error Receives the reason for rejection or synchronous release failure.
+	 * @return True if released or queued behind live leases. Deferred release failures are logged.
+	 * @validation Rejects unsafe session transitions and missing packages on the Game Thread.
+	 * @sideeffects Notifies listeners before engine release. A failed release retains its mount.
+	 */
+	virtual bool RequestUnload(const FString& ModId, FString& Error) = 0;
+
 	/** @brief Mounts eligible .mod files directly inside a directory.
 	 * @param Directory Directory on the physical filesystem.
 	 * @param Policy Trusted release policy for the current game.
 	 * @return A result per candidate, an empty list, or a scan-level error.
-	 * @details Call on the Game Thread. Different archives with the same
-	 * Mod ID in one scan are rejected before that ID is mounted.
+	 * @details Call on the Game Thread. Conflicting revisions of a selected
+	 * Mod ID are rejected before that ID is mounted.
 	 */
 	virtual TArray<FLoadResult> LoadDirectory(const FString& Directory, const FLoadPolicy& Policy) = 0;
 
@@ -233,6 +291,16 @@ public:
 	 * @pre Call on the Game Thread.
 	 */
 	virtual TArray<FMountedPackage> GetMountedPackages() const = 0;
+
+	/** @brief Gets the startup source invoked once per game or PIE startup.
+	 * @pre Bind on the Game Thread before startup and unbind before the provider shuts down.
+	 * @return The module-owned delegate. Its paths and policy are borrowed for the call.
+	 * @sideeffects A bound source replaces local scanning and watching even for an empty set.
+	 */
+	FStartupPackageSource& StartupPackageSource()
+	{
+		return StartupSource;
+	}
 
 	/** @brief Gets the startup, manual load and directory-watch event.
 	 * @return The module-owned delegate.
@@ -316,6 +384,8 @@ protected:
 	}
 
 private:
+	/// Single owner of startup selection, if supplied by the host.
+	FStartupPackageSource StartupSource;
 	/// Records the load completed selected for the mod loader module.
 	FOnLoadCompleted LoadCompleted;
 	/// Records the before unload selected for the mod loader module.

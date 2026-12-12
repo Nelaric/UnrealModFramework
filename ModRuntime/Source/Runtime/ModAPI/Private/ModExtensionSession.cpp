@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModExtensionSession.cpp
+ * @brief Checks host contracts and ordered gameplay releases before accepting a World plan.
+ */
 #include "ModExtensionSession.h"
 
 #include "Engine/NetConnection.h"
@@ -7,10 +10,13 @@
 #include "Kismet/GameplayStatics.h"
 #include "ModAPIHost.h"
 #include "ModExtensionWorld.h"
+#include "ModGameInstanceSession.h"
 #include "Net/DataBunch.h"
 #include "Net/DataChannel.h"
 #include "Misc/NetworkVersion.h"
 #include "Misc/PackageName.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonWriter.h"
 
 namespace Mod::Extension
 {
@@ -21,6 +27,26 @@ constexpr uint8 AcknowledgmentMessage = 0xB7;
 constexpr int32 Protocol = 0;
 constexpr int32 DigestLength = 64;
 constexpr TCHAR LoginKey[] = TEXT("UMF");
+
+// Unlike legacy identifiers, v6 release values may contain field separators.
+// JSON preserves their boundaries and distinguishes GUID rows from every v5 row.
+bool AppendGuidRelease(const Mod::Loader::FMountedPackage& Package, FString& Identity)
+{
+	FString Row;
+	const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Row);
+	Writer->WriteObjectStart();
+	Writer->WriteValue(TEXT("guid"), Package.ModId);
+	Writer->WriteValue(TEXT("version"), Package.Version);
+	Writer->WriteValue(TEXT("release"), Package.GameplayRelease.ReleaseId);
+	Writer->WriteValue(TEXT("compatibility"), Package.GameplayRelease.CompatibilityDigest);
+	Writer->WriteObjectEnd();
+	if (!Writer->Close())
+	{
+		return false;
+	}
+	Identity += Row + TEXT("\n");
+	return true;
+}
 
 bool IsDigest(const FString& Value)
 {
@@ -76,9 +102,18 @@ static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPacka
 	for (const auto* Item : Packages)
 	{
 		const auto& Package = *Item;
+		if (Package.Guid.IsValid())
+		{
+			if (!AppendGuidRelease(Package, Identity))
+			{
+				return {};
+			}
+			continue;
+		}
 		Identity += Package.ModId + TEXT("|") + Package.Version + TEXT("|") + Package.GameplayRelease.ReleaseId +
 		            TEXT("|") + Package.GameplayRelease.CompatibilityDigest + TEXT("\n");
 	}
+	// Only the complete login plan has a wire digest. GUID packages have no artifact digest.
 	return Mod::Loader::HashPackagePlan(Identity);
 }
 
@@ -119,6 +154,11 @@ FString FModNetworkHandshake::MakeLoginOption(const UModExtensionSubsystem* Exte
 		}
 		for (int32 Index : Order)
 		{
+			// A pending login can precede GameInstance admission.
+			if (!FModExtensionSession::SupportsPackage(*Candidates[Index]))
+			{
+				return {};
+			}
 			Selected.Add(Candidates[Index]);
 		}
 	}

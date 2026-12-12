@@ -10,6 +10,12 @@ using namespace Mod::Loader;
 
 namespace
 {
+// A legacy package can have the same textual key as an unrelated GUID package.
+bool SameModIdentity(const FMountedPackage& Left, const FMountedPackage& Right)
+{
+	return Left.Guid == Right.Guid && Left.ModId == Right.ModId;
+}
+
 bool LoadExtensionClasses(const FMountedPackage& Package, TArray<TStrongObjectPtr<UClass>>& Classes, FString& Error)
 {
 	for (const FString& Path : Package.LifecycleClasses)
@@ -35,7 +41,7 @@ FModLoadNotification DescribeStartup(const FMountedPackage& Package, TConstArray
 	Notification.Version = Package.Version;
 	Notification.bSucceeded = true;
 	if (const auto* Result = Results.FindByPredicate(
-	        [&Package](const FLoadResult& Entry) { return Entry.IsSuccess() && Entry.Package.ModId == Package.ModId; }))
+	        [&Package](const FLoadResult& Entry) { return Entry.IsSuccess() && SameModIdentity(Entry.Package, Package); }))
 	{
 		Notification.InputName = FPaths::GetCleanFilename(Result->Path);
 		Notification.bAlreadyMounted = Result->bAlreadyMounted;
@@ -44,6 +50,25 @@ FModLoadNotification DescribeStartup(const FMountedPackage& Package, TConstArray
 	return Notification;
 }
 } // namespace
+
+bool FModExtensionSession::SupportsPackage(const FMountedPackage& Package)
+{
+#if PLATFORM_IOS || PLATFORM_ANDROID
+	// Reject the whole selection before opening any native library or starting extension objects.
+	if (Package.bDeclaresNative || Package.HasNativeExtension())
+	{
+		return false;
+	}
+#endif
+	if (!Package.Guid.IsValid())
+	{
+		return true;
+	}
+	// Grant lookup, lifecycle callbacks and persistent references share this canonical key.
+	return Package.ModId.Equals(Package.Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) &&
+	       !Package.Version.IsEmpty() && !Package.GameplayRelease.ReleaseId.IsEmpty() &&
+	       !Package.GameplayRelease.CompatibilityDigest.IsEmpty();
+}
 
 FModExtensionSession::~FModExtensionSession()
 {
@@ -76,7 +101,7 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 		if (!Result.IsSuccess() && Result.Error != ELoadError::NotSelected && Result.Package.Extensions.bDeclared &&
 		    (!Selection.Enabled || Selection.Enabled->Contains(Result.Package.ModId)) &&
 		    !Mounted.ContainsByPredicate([&Result](const auto& Package)
-		                                 { return Package.ModId == Result.Package.ModId; }))
+		                                 { return SameModIdentity(Package, Result.Package); }))
 		{
 			Error = TEXT("Could not start extension package ") + Result.Package.ModId + TEXT(": ") + Result.Detail;
 			return false;
@@ -100,9 +125,14 @@ bool FModExtensionSession::Start(UGameInstance& Game, const FPackageSelection& S
 	for (const int32 Index : DependencyOrder)
 	{
 		auto Lease = Loader.PinMountedPackage(Mounted[Index].ModId);
-		if (!Lease)
+		if (!Lease || !SameModIdentity(*Lease, Mounted[Index]))
 		{
 			Error = TEXT("Package became unavailable: ") + Mounted[Index].ModId;
+			return false;
+		}
+		if (!SupportsPackage(*Lease))
+		{
+			Error = Lease->ModId + TEXT(": unsupported session package identity or native target.");
 			return false;
 		}
 		auto& Restriction = GrantRestrictions.FindOrAdd(Lease->ModId);

@@ -10,6 +10,7 @@
 #include "Containers/UnrealString.h"
 #include "UObject/SoftObjectPath.h"
 
+/// Parsed extension references use the same canonical lookup keys as mounted packages.
 namespace Mod::Loader
 {
 /// Bounds for numeric package versions. An empty bound is open.
@@ -31,7 +32,7 @@ struct FVersionRange
 /// A package dependency resolved before extension registration.
 struct FModDependency
 {
-	/// Canonical Mod ID of the dependency.
+	/// Lowercase GUID digits in schema 3, or the legacy Mod ID in schemas 1 and 2.
 	FString ModId;
 	/// Accepted versions of the dependency.
 	FVersionRange Versions;
@@ -44,7 +45,7 @@ struct FServiceDependency
 {
 	/// Service ID published by the provider.
 	FName Id;
-	/// Canonical Mod ID of the named provider.
+	/// Provider GUID as lowercase digits in schema 3, or the legacy provider ID.
 	FString Provider;
 	/// Published API type required by the consumer.
 	FName TypeId;
@@ -157,7 +158,7 @@ struct FPackageExtensions
 	TArray<FServiceDependency> Services;
 	/// Service contracts offered to other Mods.
 	TArray<FServiceOffer> Provides;
-	/// Mod IDs the package forbids in the same selection.
+	/// Canonical GUIDs or legacy IDs the package forbids in the same selection.
 	TArray<FString> IncompatibleMods;
 	/// Grants the package requires in the selected World plan.
 	TSet<FName> RequiredGrants;
@@ -167,6 +168,8 @@ struct FPackageExtensions
 	TArray<FContentCandidate> Content;
 	/// Effects to apply at authorized World anchors.
 	TArray<FWorldPatch> Patches;
+	/// Declarations use schema 3 for GUIDs or 1 and 2 for legacy IDs. Zero means absent.
+	int32 SchemaVersion = 0;
 	/// Whether the package has an explicit extensions section.
 	bool bDeclared = false;
 };

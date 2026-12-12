@@ -57,6 +57,12 @@ struct FModExtensionSession
 	/// Tears down persistent extension instances in reverse startup order.
 	void ReleaseInstances();
 
+	/** @brief Checks the GUID binding and rejects unsupported native targets before activation or login.
+	 * @param Package Archive already admitted by ModLoader.
+	 * @return True when the package and its gameplay release are valid for this host.
+	 */
+	static bool SupportsPackage(const Mod::Loader::FMountedPackage& Package);
+
 	/// Lease that keeps the admitted package set valid for this session.
 	TSharedPtr<const Mod::Loader::FPackageSessionLease> Admission;
 	/// Permission restrictions indexed by the associated Mod ID.

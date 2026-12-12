@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModExtensionSave.cpp
+ * @brief Captures, validates and restores bounded legacy and GUID save records.
+ */
 #include "ModExtensionSave.h"
 
 #include "Containers/StringConv.h"
@@ -19,7 +22,12 @@ namespace Mod::Extension
 namespace
 {
 constexpr uint32 SaveMagic = 0x53464D55;
-constexpr uint32 FormatVersion = 0;
+constexpr uint32 LegacySaveFormat = 0;
+constexpr uint32 DesktopSaveFormat = 1;
+constexpr uint32 GuidSaveFormat = 2;
+constexpr uint8 RequiredFlag = 1;
+constexpr uint8 GuidFlag = 2;
+constexpr int32 MaxTextBytes = 512;
 constexpr int64 MaxSaveBytes = 32 * 1024 * 1024;
 constexpr int32 MaxBlockBytes = 4 * 1024 * 1024;
 constexpr int32 MaxMods = 128;
@@ -59,7 +67,6 @@ bool Bytes(FArchive& Ar, TArray<uint8>& Value, int32 Limit)
 
 bool Text(FArchive& Ar, FString& Value)
 {
-	constexpr int32 MaxTextBytes = 512;
 	TArray<uint8, TInlineAllocator<MaxTextBytes>> Buffer;
 	if (Ar.IsSaving())
 	{
@@ -142,6 +149,61 @@ bool IsKey(FStringView Value)
 	return true;
 }
 
+FString SaveModId(const FGuid& Guid)
+{
+	return Guid.ToString(EGuidFormats::Digits).ToLower();
+}
+
+// Legacy IDs can themselves be 32 hexadecimal digits. Only the record tag selects GUID semantics.
+bool SerializeModMetadata(FArchive& Ar, uint32 Format, FModSaveRecord& Mod)
+{
+	uint8 Flags = Mod.bRequired ? RequiredFlag : 0;
+	if (Mod.Guid.IsValid())
+	{
+		Flags |= GuidFlag;
+	}
+	Ar << Flags;
+	const uint8 Allowed = Format != GuidSaveFormat ? RequiredFlag : (RequiredFlag | GuidFlag);
+	if (Ar.IsError() || (Flags & ~Allowed) != 0)
+	{
+		return false;
+	}
+	Mod.bRequired = (Flags & RequiredFlag) != 0;
+	if ((Flags & GuidFlag) == 0)
+	{
+		return Text(Ar, Mod.ModId) && Text(Ar, Mod.ReleaseId) && Text(Ar, Mod.CompatibilityDigest) &&
+		       Text(Ar, Mod.ArchiveDigest);
+	}
+
+	Ar << Mod.Guid;
+	if (Ar.IsError() || !Mod.Guid.IsValid())
+	{
+		return false;
+	}
+	if (Ar.IsLoading())
+	{
+		Mod.ModId = SaveModId(Mod.Guid);
+	}
+	return Text(Ar, Mod.Version) && Text(Ar, Mod.DisplayName) && Text(Ar, Mod.ReleaseId) &&
+	       Text(Ar, Mod.CompatibilityDigest);
+}
+
+bool ValidModMetadata(const FModSaveRecord& Mod)
+{
+	if (!IsKey(Mod.ModId) || Mod.ReleaseId.IsEmpty())
+	{
+		return false;
+	}
+	if (!Mod.Guid.IsValid())
+	{
+		return Mod.CompatibilityDigest.Len() == 64 && Mod.ArchiveDigest.Len() == 64;
+	}
+	return Mod.ModId == SaveModId(Mod.Guid) && Mod.ArchiveDigest.IsEmpty() && !Mod.Version.IsEmpty() &&
+	       !Mod.CompatibilityDigest.IsEmpty() && Mod.Version.Len() <= MaxTextBytes &&
+	       Mod.DisplayName.Len() <= MaxTextBytes && Mod.ReleaseId.Len() <= MaxTextBytes &&
+	       Mod.CompatibilityDigest.Len() <= MaxTextBytes;
+}
+
 bool Valid(const FModSaveSnapshot& Snapshot)
 {
 	int64 ByteTotal = Snapshot.GameData.Num();
@@ -155,8 +217,7 @@ bool Valid(const FModSaveSnapshot& Snapshot)
 	int32 BlockCount = 0;
 	for (const auto& Mod : Snapshot.Mods)
 	{
-		if (!IsKey(Mod.ModId) || ModIds.Contains(Mod.ModId) || Mod.ReleaseId.IsEmpty() ||
-		    Mod.CompatibilityDigest.Len() != 64 || Mod.ArchiveDigest.Len() != 64)
+		if (!ValidModMetadata(Mod) || ModIds.Contains(Mod.ModId))
 		{
 			return false;
 		}
@@ -209,32 +270,47 @@ void UpdateMetadata(FModSaveRecord& Record, const Mod::Loader::FMountedPackage& 
 	Record.ModId = Package.ModId;
 	Record.ReleaseId = Package.GameplayRelease.ReleaseId;
 	Record.CompatibilityDigest = Package.GameplayRelease.CompatibilityDigest;
-	Record.ArchiveDigest = Package.ArchiveSha256;
+	Record.Guid = Package.Guid;
+	if (Record.Guid.IsValid())
+	{
+		Record.Version = Package.Version;
+		Record.DisplayName = Package.DisplayName;
+		Record.ArchiveDigest.Reset();
+	}
+	else
+	{
+		Record.ArchiveDigest = Package.ArchiveSha256;
+	}
 }
 
-bool HasPersistentReference(const FModSaveSnapshot& Snapshot, const FString& ModId)
+bool IsRequiredForRestore(const FModSaveSnapshot& Snapshot, const FModSaveRecord& Record)
 {
-	return Snapshot.References.ContainsByPredicate([&ModId](const auto& Reference)
-	                                               { return Reference.ModId == ModId; });
+	// A persistent reference requires its owner even when an older save retained the optional flag.
+	return Record.bRequired || Snapshot.References.ContainsByPredicate(
+	                               [&Record](const auto& Reference) { return Reference.ModId == Record.ModId; });
 }
 } // namespace
 
 bool FModExtensionSave::Serialize(FArchive& Ar, FModSaveSnapshot& Snapshot)
 {
 	uint32 Magic = SaveMagic;
-	uint32 Format = FormatVersion;
+	// Keep the original bytes readable by older hosts when the snapshot contains only v5 Mods.
+	uint32 Format = LegacySaveFormat;
+	if (Ar.IsSaving() && Snapshot.Mods.ContainsByPredicate([](const auto& Mod) { return Mod.Guid.IsValid(); }))
+	{
+		Format = GuidSaveFormat;
+	}
 	Ar << Magic << Format << Snapshot.GameVersion;
 	int32 BlockCount = 0;
-	return !Ar.IsError() && Magic == SaveMagic && Format == FormatVersion && Text(Ar, Snapshot.BaseRelease) &&
-	       Text(Ar, Snapshot.ExportContract) && Text(Ar, Snapshot.GameplayDigest) &&
+	if (Ar.IsError() || Magic != SaveMagic || (Format != LegacySaveFormat && Format != DesktopSaveFormat && Format != GuidSaveFormat))
+	{
+		return false;
+	}
+	return Text(Ar, Snapshot.BaseRelease) && Text(Ar, Snapshot.ExportContract) && Text(Ar, Snapshot.GameplayDigest) &&
 	       Array(Ar, Snapshot.Mods, MaxMods,
-	             [&BlockCount](FArchive& Stream, FModSaveRecord& Mod)
+	             [Format, &BlockCount](FArchive& Stream, FModSaveRecord& Mod)
 	             {
-		             uint8 Required = Mod.bRequired ? 1 : 0;
-		             Stream << Required;
-		             Mod.bRequired = Required != 0;
-		             return Required <= 1 && Text(Stream, Mod.ModId) && Text(Stream, Mod.ReleaseId) &&
-		                    Text(Stream, Mod.CompatibilityDigest) && Text(Stream, Mod.ArchiveDigest) &&
+		             return SerializeModMetadata(Stream, Format, Mod) &&
 		                    Array(Stream, Mod.Blocks, MaxBlocks,
 		                          [&BlockCount](FArchive& Inner, FModSaveBlock& Block)
 		                          {
@@ -263,6 +339,13 @@ bool FModExtensionSave::Capture(const UModExtensionSubsystem& Extensions, const 
 	Staged.BaseRelease = Policy.BaseRelease;
 	Staged.ExportContract = Policy.ExportContract;
 	Staged.GameplayDigest = Extensions.GetGameplayDigest();
+	for (auto& Record : Staged.Mods)
+	{
+		if (Record.Guid.IsValid() && Record.ModId.IsEmpty())
+		{
+			Record.ModId = SaveModId(Record.Guid);
+		}
+	}
 	for (const auto& Mod : Extensions.State->Mods)
 	{
 		const auto* Package = Mod.Package.Get();
@@ -273,13 +356,18 @@ bool FModExtensionSave::Capture(const UModExtensionSubsystem& Extensions, const 
 			Record = &Staged.Mods.AddDefaulted_GetRef();
 			Record->bRequired = false;
 		}
+		else if (Record->Guid != Package->Guid && (Record->Guid.IsValid() || !Record->ArchiveDigest.IsEmpty()))
+		{
+			// A new block may carry only its owner key. Never reassign data from a saved legacy record.
+			return Fail(Error, Record->ModId + TEXT(": conflicting legacy and GUID save identities."));
+		}
 		Record->bRequired |=
 		    Package->bRequiredByHost || Extensions.State->Policy.Selection.Required.Contains(Package->ModId);
 		UpdateMetadata(*Record, *Package);
 	}
 	for (auto& Record : Staged.Mods)
 	{
-		Record.bRequired |= HasPersistentReference(Staged, Record.ModId);
+		Record.bRequired = IsRequiredForRestore(Staged, Record);
 		if (Record.bRequired && !Extensions.State->Mods.ContainsByPredicate(
 		                            [&Record](const auto& Mod) { return Mod.Package->ModId == Record.ModId; }))
 		{
@@ -316,15 +404,20 @@ bool FModExtensionSave::Admit(const UModExtensionSubsystem& Extensions, const FM
 		    State->Mods.FindByPredicate([&Record](const auto& Mod) { return Mod.Package->ModId == Record.ModId; });
 		if (!Found)
 		{
-			// A persistent reference makes its package required.
-			if (Record.bRequired || HasPersistentReference(Original, Record.ModId))
+			if (IsRequiredForRestore(Original, Record))
 			{
 				return Fail(Error, Record.ModId + TEXT(": required save package is unavailable."));
 			}
 			continue;
 		}
+		if (Record.Guid != Found->Package->Guid)
+		{
+			return Fail(Error, Record.ModId + TEXT(": conflicting legacy and GUID save identities."));
+		}
 		const auto& Release = Found->Package->GameplayRelease;
-		if ((Record.ReleaseId != Release.ReleaseId || Record.CompatibilityDigest != Release.CompatibilityDigest) &&
+		const auto Comparison = Record.Guid.IsValid() ? ESearchCase::CaseSensitive : ESearchCase::IgnoreCase;
+		if ((!Record.ReleaseId.Equals(Release.ReleaseId, Comparison) ||
+		     !Record.CompatibilityDigest.Equals(Release.CompatibilityDigest, Comparison)) &&
 		    (!Policy.AcceptOlderMod || !Policy.AcceptOlderMod(Record, Release.ReleaseId, Release.CompatibilityDigest)))
 		{
 			return Fail(Error, Record.ModId + TEXT(": no migration for the saved gameplay release."));
@@ -393,6 +486,25 @@ bool FModExtensionSave::Migrate(const UModExtensionSubsystem& Extensions, const 
 		return false;
 	}
 	Result = MoveTemp(Staged);
+	return true;
+}
+
+bool FModExtensionSave::GetMissingMods(const FModSaveSnapshot& Snapshot, const TSet<FGuid>& AvailableGuids,
+                                       TArray<FModSaveMissingMod>& Missing, FString& Error)
+{
+	Error.Reset();
+	if (!Valid(Snapshot))
+	{
+		return Fail(Error, TEXT("Cannot inspect an invalid save snapshot."));
+	}
+	Missing.Reset();
+	for (const auto& Record : Snapshot.Mods)
+	{
+		if (Record.Guid.IsValid() && !AvailableGuids.Contains(Record.Guid))
+		{
+			Missing.Add({Record.Guid, Record.Version, Record.DisplayName, IsRequiredForRestore(Snapshot, Record)});
+		}
+	}
 	return true;
 }
 
