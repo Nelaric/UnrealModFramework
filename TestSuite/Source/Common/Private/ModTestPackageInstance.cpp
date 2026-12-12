@@ -21,9 +21,9 @@ void Record(const UModTestPackageInstance& M, const FString& S)
 		                              FILEWRITE_Append);
 }
 } // namespace
-void UModTestPackageInstance::OnModRegister()
+void UModTestPackageInstance::ExecuteOnModRegister_Implementation()
 {
-	Super::OnModRegister();
+	Super::ExecuteOnModRegister_Implementation();
 	Record(*this, TEXT("register"));
 #if !MOD_API_BOOTSTRAP && __has_include("ModTestActor.h") && __has_include("UnitTests.modviews.h")
 	if (GetModId() == TEXT("provider"))
@@ -41,9 +41,9 @@ void UModTestPackageInstance::OnModRegister()
 	}
 #endif
 }
-void UModTestPackageInstance::OnModBind()
+void UModTestPackageInstance::ExecuteOnModBind_Implementation()
 {
-	Super::OnModBind();
+	Super::ExecuteOnModBind_Implementation();
 	Record(*this, TEXT("bind"));
 #if !MOD_API_BOOTSTRAP && __has_include("ModTestActor.h") && __has_include("UnitTests.modviews.h")
 	using T = Mod::API::TBindingTraits<AModTestActor>;
@@ -71,8 +71,8 @@ void UModTestPackageInstance::InvokeBoundServices()
 		Record(*this, FString::Printf(TEXT("api %d"), V));
 #endif
 }
-void UModTestPackageInstance::OnModBeforeUnload()
+void UModTestPackageInstance::ExecuteOnModBeforeUnload_Implementation()
 {
 	Record(*this, TEXT("before-unload"));
-	Super::OnModBeforeUnload();
+	Super::ExecuteOnModBeforeUnload_Implementation();
 }

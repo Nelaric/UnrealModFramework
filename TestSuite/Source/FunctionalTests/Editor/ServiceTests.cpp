@@ -41,7 +41,7 @@ Loader::FMountedPackage ServiceConsumer(bool bRequired)
 {
 	Loader::FMountedPackage Package;
 	Package.ModId = TEXT("a-consumer");
-	Package.Extensions.SchemaVersion = 2;
+	Package.Extensions.bDeclared = true;
 	Package.Extensions.Services.Add({ServiceId,
 	                                 TEXT("z-provider"),
 	                                 FTestRegistry::TypeId(),
@@ -55,7 +55,7 @@ Loader::FMountedPackage ServiceProvider()
 {
 	Loader::FMountedPackage Package;
 	Package.ModId = TEXT("z-provider");
-	Package.Extensions.SchemaVersion = 2;
+	Package.Extensions.bDeclared = true;
 	Loader::FServiceOffer Offer;
 	Offer.Id = ServiceId;
 	Offer.TypeId = FTestRegistry::TypeId();
