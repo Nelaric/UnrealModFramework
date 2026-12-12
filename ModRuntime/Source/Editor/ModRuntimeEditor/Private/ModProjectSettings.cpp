@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProjectSettings.cpp
- * @brief Edits project defaults without flattening platform overrides or unrelated INI entries.
+ * @brief Edits Mod defaults while preserving unrelated project settings.
  */
 #include "ModProjectSettings.h"
 
