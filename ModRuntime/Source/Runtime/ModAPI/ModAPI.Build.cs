@@ -7,7 +7,7 @@ public class ModAPI : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModLoader", "ExportMetadata" });
-		PrivateDependencyModuleNames.Add("Json");
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ExportMetadata" });
+		PrivateDependencyModuleNames.Add("ModLoader");
 	}
 }

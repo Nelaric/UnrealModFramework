@@ -8,6 +8,7 @@
 #include "Host/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Host/Process/ProcessEnvironment.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/ArchiveBuild/OwnedStage.h"
@@ -410,12 +411,7 @@ Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bInclu
 
 Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 {
-	const bool bNative =
-	    (Producer.Platform == "Win64" &&
-	     (Producer.Architecture == "x64" || (Producer.bLocalMetadata && Producer.Architecture == "arm64"))) ||
-	    (Producer.Platform == "Linux" && Producer.Architecture == "x64") ||
-	    (Producer.bLocalMetadata && Producer.Platform == "LinuxArm64" && Producer.Architecture == "arm64") ||
-	    (Producer.Platform == "Mac" && (Producer.Architecture == "x64" || Producer.Architecture == "arm64"));
+	const bool bNative = Tools::GameTarget::IsDesktopTarget(Producer.Platform, Producer.Architecture);
 	if (!Types.is_object() || Types.value(Producer.Target, "") != "Editor" || !bNative ||
 	    (Producer.Configuration != "Development" &&
 	     (!Producer.bLocalMetadata || (Producer.Configuration != "Debug" && Producer.Configuration != "DebugGame"))))
@@ -457,42 +453,27 @@ Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 					Targets.push_back(Identity(Consumer));
 				}
 			}
+			else if (Tools::GameTarget::IsMobile(Platform))
+			{
+				Consumer.Configuration = "Shipping";
+				Targets.push_back(Identity(Consumer));
+			}
 		};
 		Add(Producer.Platform, Producer.Architecture);
-		if (Producer.Platform == "Win64")
+		// These are eligible consumers of the export snapshot. Only the machine
+		// compiling a particular Game needs its target SDK and toolchain.
+		if (Type == "Game" || Type == "Client")
 		{
-			Add("Win64", Producer.Architecture == "arm64" ? "x64" : "arm64");
-			Add("Win64", "arm64ec");
-			if (Producer.bLocalMetadata)
-			{
-				Add("Linux", "x64");
-				Add("LinuxArm64", "arm64");
-			}
-		}
-		else if (Producer.Platform == "Linux" || Producer.Platform == "LinuxArm64")
-		{
-			if (Producer.Platform == "LinuxArm64")
-			{
-				Add("Linux", "x64");
-			}
-			else
-			{
-				Add("LinuxArm64", "arm64");
-			}
-			Add("Android", "x64");
+			Add("IOS", "arm64");
 			Add("Android", "arm64");
 		}
-		else
+		if (Producer.bLocalMetadata && Producer.Platform == "Win64")
 		{
-			if (Producer.bLocalMetadata)
-			{
-				Add("Mac", Producer.Architecture == "arm64" ? "x64" : "arm64");
-			}
-			for (const auto* AppleTarget : {"IOS", "TVOS", "VisionOS"})
-			{
-				Add(AppleTarget, "arm64");
-				Add(AppleTarget, std::string_view(AppleTarget) == "TVOS" ? "tvossimulator" : "iossimulator");
-			}
+			Add("Linux", "x64");
+		}
+		if (Producer.bLocalMetadata && Producer.Platform == "Mac")
+		{
+			Add("Mac", Producer.Architecture == "arm64" ? "x64" : "arm64");
 		}
 	}
 	return Targets;
@@ -844,7 +825,7 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 		Target.Project = Project;
 		Target.Target = ContextDocument::Text(Value, "name");
 		Target.Platform = ContextDocument::Text(Value, "platform");
-		Target.Architecture = ContextDocument::Text(Value, "architecture");
+		Target.Architecture = Tools::GameTarget::Architecture(ContextDocument::Text(Value, "architecture"));
 		Target.Configuration = ContextDocument::Text(Value, "configuration");
 		Target.bLocalMetadata = true;
 		(void)UEHookBuild::MetadataInputs(Target);

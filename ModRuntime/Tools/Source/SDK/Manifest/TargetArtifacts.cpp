@@ -117,6 +117,8 @@ PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json
 		else if (Role == "SdkHeader" && Relative.starts_with("SDK/Public/") &&
 		         (File.extension() == ".h" || File.extension() == ".hpp"))
 		{
+			// Shared UE client inputs stay with GameExport. The wasm32 include
+			// tree is generated once from the target-independent SDK contract.
 			Public.Files.emplace(Relative, Artifact);
 		}
 		else if (Role == "Contract" && Relative == Request.Contract.value("connectionDescriptor", ""))
@@ -250,6 +252,12 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 		else if (Identity != Public.Identity)
 		{
 			throw std::runtime_error("Conflicting public SDK artifacts across targets.");
+		}
+		// Retain the producer identity for the UE target. A different WASM
+		// contract cannot share a single generated module across these targets.
+		if (Request.HasWasmAuthoring() && Batch.contains("wasm") && Batch.at("wasm") != Request.Contract.at("wasm"))
+		{
+			throw std::runtime_error("Mismatched wasm32 producer contract: " + Path::PathToUtf8(Manifest));
 		}
 		Profile["generationId"] = JsonDocument::Text(Batch, "generationId");
 		Hash::RequireDigest(Profile.at("generationId").get<std::string>(), "generationId");

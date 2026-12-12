@@ -19,6 +19,7 @@ public class BlueprintIntegration : ModuleRules
 				"KismetCompiler",
 				"ExportMetadata",
 				"ModAPI",
+				"ModEnv",
 				"Slate",
 				"SlateCore",
 				"ToolWidgets",

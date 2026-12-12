@@ -7,6 +7,7 @@
 #include "Execution/WorkflowPlan.h"
 #include "Analysis/Declarations/Ast/AnalysisArguments.h"
 #include "Analysis/Declarations/Ast/ClangLibrary.h"
+#include "Analysis/Declarations/Ast/ClassExportSelection.h"
 #include "Analysis/Declarations/Ast/CursorSource.h"
 #include "Analysis/Declarations/Ast/DeclarationBinding.h"
 #include "Analysis/Declarations/Ast/FullView.h"
@@ -243,7 +244,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			std::rethrow_exception(Inclusion.Error);
 		}
 		Progress.Advance("Scan declarations and export markers in " + Name);
-		Traversal Traversal{Clang, Tu, SourcePaths, Progress, Name, {}, {}, {}, {}};
+		Traversal Traversal{Clang, Tu, SourcePaths, Progress, Name, {}, {}, {}, {}, {}};
 		Clang.clang_visitChildren(Clang.clang_getTranslationUnitCursor(Tu), Traversal::Visit, &Traversal);
 		if (Traversal.Error)
 		{
@@ -284,6 +285,8 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		return AnalyzedUnit{std::move(TranslationUnit), std::move(Includes), std::move(Traversal)};
 	};
 	std::map<std::pair<std::string, std::size_t>, std::size_t> Bound;
+	std::map<std::string, std::size_t> ExplicitByUsr;
+	ClassExportSelection Classes;
 	std::map<std::string, FullView> FullViews;
 	const auto Bind = [&](const PreparedUnit& Prepared, AnalyzedUnit Analyzed)
 	{
@@ -359,6 +362,11 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					}
 					throw std::runtime_error(Message);
 				}
+				if (Macro.Name == "MOD_EXPORT_CLASS")
+				{
+					Classes.Mark(Clang, Source, Traversal.Records[SourceKey], std::move(Macro));
+					continue;
+				}
 				CXCursor Candidate{};
 				std::size_t Nearest = Source.Text.size() + 1;
 				for (const auto Method : Methods)
@@ -375,6 +383,10 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				if (Candidate.kind != CXCursor_CXXMethod)
 				{
 					CursorSource::Fail(Macro, "active marker has no supported member declaration.");
+				}
+				if (Classes.Reserve(Clang, Source, Candidate, Macro))
+				{
+					continue;
 				}
 				if (Macro.Name != "MOD_EXPORT_API")
 				{
@@ -401,7 +413,9 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 					CursorSource::Fail(Macro, Error.what());
 				}
 				const auto KeyValue = std::make_pair(SourceKey, Macro.Offset);
-				if (const auto It = Bound.find(KeyValue); It != Bound.end())
+				const auto [Declaration, bNew] = ExplicitByUsr.try_emplace(API.DeclarationUsr, Model.APIs.size());
+				const auto [It, bNewSite] = Bound.try_emplace(KeyValue, Declaration->second);
+				if (!bNewSite || !bNew)
 				{
 					auto& Previous = Model.APIs[It->second];
 					if (Previous.DeclarationUsr != API.DeclarationUsr ||
@@ -417,11 +431,13 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 				}
 				else
 				{
-					Bound.emplace(KeyValue, Model.APIs.size());
 					Model.APIs.push_back(std::move(API));
 				}
 			}
 		}
+		// Process all explicit markers in the unit before expanding a class, including hooks
+		// with no enabled stages and private APIs whose metadata must take precedence.
+		Classes.BindDefinitions(Model, Traversal, Module, Unit, Prepared.Command.Arguments, Options, FullViews);
 	};
 
 	Tools::WorkflowPlan Plan;
@@ -460,6 +476,10 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 	}
 	Plan.Run();
 	Progress.Advance("Resolve and validate exported IDs for " + Model.Input.Target);
+	Classes.Finish(Model, Clang, Options, FullViews);
+	std::erase_if(Model.APIs, [&](const APIExport& API)
+	              { return API.bClassMember && (ExplicitByUsr.contains(API.DeclarationUsr) ||
+	                                           Classes.IsCallback(API.DeclarationUsr)); });
 	std::set<std::pair<std::string, std::string>> DeclaredMembers;
 	for (const auto& API : Model.APIs)
 	{
@@ -470,7 +490,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		View.Permissions.insert("FullView." + Model.Types.at(Name).Identity.Id);
 		for (auto& API : View.Members)
 		{
-			if (!DeclaredMembers.contains({Name, API.SourceSignature}))
+			if (!Classes.IsCallback(API.DeclarationUsr) && !DeclaredMembers.contains({Name, API.SourceSignature}))
 			{
 				API.Permissions.assign(View.Permissions.begin(), View.Permissions.end());
 				Model.APIs.push_back(std::move(API));

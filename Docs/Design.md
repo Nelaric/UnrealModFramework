@@ -10,11 +10,11 @@ UnrealModFramework gives Unreal Engine games explicit mod capabilities. The fram
 
 | Component | Responsibility |
 | --- | --- |
-| ModRuntime | `ModLoader` admits packages, mounts content and owns process-level package lifetimes. `ModAPI` manages scoped API bindings and World extensions. `ExportMetadata` defines export declarations and options. `HAL` supplies platform directory notifications. |
+| ModRuntime | `ModLoader` holds archives and mounts. `ModEnv` manages sessions, World plans, executors and callback order. `ModWASM` and `ModBP` execute their SDK implementations. `ModAPI` owns game exports, object bindings and call authorization. `ExportMetadata` defines the export contract. `HAL` supplies directory notifications. |
 | Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModRuntimeEditor` builds the host SDK. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
 | Game SDK | Carries public declarations, supported projections, ABI and reflection identities. The host and author variants share those identities and build for their own targets. |
-| ModDevelopmentSDKEditor | Runs in an independent author project with the game's SDK and matching UE Editor. Authors use it to submit assets, declarations and approved native source. |
-| Local Mod packaging | Uses the installed game SDK to cook content, compile any native extensions and write one archive for the Editor platform's target set. Mod assets and sources stay on the author's machine. |
+| ModDevelopmentSDKEditor | Runs in an independent author project with the game's SDK and matching UE Editor. Authors use it to submit assets, declarations and SDK C++ source. |
+| Local Mod packaging | The game SDK compiles C++ into one `Code/Main.wasm`. Each build cooks Blueprints and other UE assets for a single target. Mod assets and sources stay on the author's machine. |
 
 The game depends on ModRuntime. Game-specific behavior and private types stay in the game and exports compile with their owning modules. Runtime modules depend on Runtime-compatible components. The authoring environment uses the public SDK and versioned protocols and runs independently of the game's source.
 
@@ -28,7 +28,7 @@ The generated game SDK defines the IDs, types, signatures and capabilities of a 
 
 | Lifetime | Owns |
 | --- | --- |
-| Process | Admitted archives, mount identities and loaded native images. Only one revision may claim a mounted Mod ID or cooked package root. PIE sessions in the same process share mounts. |
+| Process | Admitted archives and mount identities. Only one revision may claim a mounted Mod ID or cooked package root. PIE sessions in the same process share mounts. |
 | GameInstance session | The selected package set, capability restrictions and persistent Mod instances. Load callbacks run after admission and host initialization. Each World borrows the session until its callbacks drain. |
 | World | The plan, callbacks, content decisions, services and Patch effects. Each World has its own readiness, permissions and handles. |
 | Local player or object | Player bindings follow the local player and World. Object bindings are valid for their owning scope and live target. Additional player policy belongs to the game. |
@@ -37,7 +37,7 @@ Declare content slots and Patch anchors and set any admission, permission, save 
 
 Perform gameplay API calls, extension operations and callbacks on the Game Thread. The game owns provider objects and retains their registrations for as long as they are needed. Revocation, invalid objects or scope teardown invalidate access. Reacquire bindings after a change of World or player context.
 
-On World shutdown, stop admitting calls, drain active dispatch and release framework-owned effects and bindings. The game compensates for gameplay side effects. A departing Mod receives its before-unload notification while its content remains mounted and must release held references. Active leases and UE references can delay unmounting. Start a new session to change the selected set. Use a new process to replace a native revision or resolve incompatible process-level identities.
+On World shutdown, stop admitting calls, drain active dispatch and release framework-owned effects and bindings. The game compensates for gameplay side effects. A departing Mod receives its before-unload notification while its content remains mounted and must release held references. Active leases and UE references can delay unmounting. Start a new session to change the selected set. Resolve incompatible process-level mount identities in a new process.
 
 ## Call exported APIs
 
@@ -65,9 +65,9 @@ Extensions accept supported scalars, reflected value projections and World objec
 
 ### Blueprint behavior classes
 
-MDT projects the published game types into UE classes such as `UExampleCharacterModBehavior` in `GameExport`. The behaviors descend from `UModBehavior`, an independent `UObject` root, and preserve the published behavior inheritance. The GameInstance creates each concrete lifecycle leaf. World preparation creates the concrete behavior leaves and registers extensions against the declared channels, signatures and grants. Each generated callback has a reflected `ExecuteX()` entry. Blueprint overrides use that entry, and the default `ExecuteX_Implementation()` forwards to the C++ virtual `X()`.
+MDT keeps the SDK parent hierarchy in `GameExport`, rooted at `UModBehavior`. A registered Mod class directly extends one published SDK parent. The same Mod can supply several C++ and Blueprint siblings for one parent. Each concrete class has its own identity, state and registrations. This restriction applies only to registered extensions. Mod helper classes and private variables keep their usual semantics.
 
-Behavior Blueprints own their fields and receive synchronous, parameterless override events. Each public behavior header defines the class and its member APIs, Hook overrides, and Event bindings. Member calls borrow the active callback's source or use a binding issued by the World for an authorized object, provider, service, or API result. The host keeps the calling tokens private to the projection and validates each call through the existing native table. Delegates bound to an object observe events from that source. A behavior parent projected from a game Blueprint restricts inherited overrides to source objects of that Blueprint class. **Next Mod Hook** continues an authorized On wrapper with the existing input. The World dispatcher's continuation, ordering and teardown rules apply. The existing manual binding path also supports the declared payload and operation combinations.
+Blueprints use UE compilation, Cook and reflected `ExecuteX()` entries. The game checks the actual direct parent against the SDK catalog. Member calls borrow the active source or use a host-issued binding. Bound delegates observe their designated source. **Next Mod Hook** continues the current On wrapper with its original input. A projected Blueprint parent restricts inherited game callbacks to compatible sources.
 
 ## Resolve content, services and World Patches
 
@@ -77,23 +77,41 @@ Behavior Blueprints own their fields and receive synchronous, parameterless over
 
 Block gameplay when the plan fails. Recover from rejected packages, dependencies, missing grants or invalid plans by correcting the input or policy and preparing a new session or World as appropriate. Game side effects require game-specific compensation.
 
-## Package trust and native ABI
+## Program admission and mixed dispatch
 
-The loader selects the host payload and checks release compatibility and the configured archive policy. Native libraries run with the game's privileges. Extension bindings use the published contract and gameplay grants.
+The game decides which download and import channels players can use and when to enable each Mod. After a download, the game passes a local file path, read-only bytes or a seekable input stream to `ModLoader`. All three inputs share archive parsing, integrity checks, compatibility rules and loading policy. The downloader runs on the game side. The Mod receives no network or file system imports from it.
 
-Independent native callbacks use the generated headers and versioned C ABI. Match the host table version and size, the registration signature, native ABI and target. Use fixed-width values, explicit lengths and opaque handles. Keep C++ object layouts and exceptions within their owning side. Callback buffers, projected objects and continuation handles are borrowed for that invocation. Follow the generated ownership contract for separately owned handles. The game owns UE objects.
+A WASM-only package works across all six targets with compatible game and SDK versions. Its manifest omits `target` and its index contains only the manifest digest and `Code/Main.wasm` descriptor. A package with Blueprints or other UE assets declares one `target` with the platform, architecture, cook platform, UE version and container backend. Its index lists the containers directly under `Content/` in `entries`.
 
-Native registration runs on the Game Thread per World. Shutdown drains callbacks before calling the registered close function. An extension must stop its own work before close returns. The host manages library lifetime.
+Publish each target as a separate file with the same Mod ID and version. The game selects the download for the player's platform and architecture. The loader rejects an incompatible package before reading its WASM payload. It checks the digests and admission policy before mapping the containers to the UE plugin's content root.
 
-### Native SDK authoring
+`UMFMOD v7` identifies Mods by persistent GUID. Inventory inspection and loading use the same parser. Inspection reads metadata and hashes the file without mounting containers, writing the content cache or activating executors. A game can select installed revisions through `ModManagement` or supply package data itself.
 
-MHT produces the public export contract and host bindings. MST prepares the host Hook sources. MDT reads the generated contract and publishes standalone C++20 behavior classes, registration adapters and the matching client for the existing host API tables. A local packaging step reads the author's marked declarations in the selected project's or content plugin's `Source/<Module>/` tree, creates `.generated.h` headers and compiles the registration translation unit with the SDK-managed compiler.
+### ModEnv and executors
 
-The native SDK allocates one persistent lifecycle instance per concrete leaf in a GameInstance and one behavior instance per concrete leaf in each World. Base classes still have type descriptors and can be explicitly constructed where allowed. Every callback frame has a receiver, a context and any applicable borrowed source or continuation. Nested frames restore the outer frame when they return. The host validates native declarations against published channels, signatures, stages and operation grants when callbacks register. The package carries any declared dependencies, services and content patches. The World dispatcher applies the existing ordering and continuation rules.
+`ModEnv` installs the package admission callback and game bridges at startup. Each GameInstance pins its selected packages before opening an environment for each Mod with executable entries. The host checks each implementation's SDK parent, scope, channel, signature, stage and grants. The executors reconcile their actual entries with the admitted declarations. A missing backend or failed activation rejects the plan. Teardown unwinds activated scopes in reverse order while the package is still pinned.
+
+| Stage | Owner and responsibilities |
+| --- | --- |
+| Admission | `ModLoader` parses the archive and records its declarations. `ModEnv` checks game contracts and asks `ModWASM` about the ABI and import namespace before mounting. |
+| Sessions and dispatch | `ModEnv` owns GameInstance sessions, World instances and service registration. It orders callbacks and manages subscriptions, nested calls and teardown. |
+| WASM execution | `ModWASM` owns the Wasmtime engine, Pulley configuration, linear memory, imports and byte protocol. It decodes the action byte into continue, replace or cancel and returns the projected value separately. |
+| Blueprint execution | `ModBP` resolves SDK parents, creates receivers and invokes registered callbacks through UE. The host uses the executor interface to access the active receiver and continuation. |
+| Game access | `ModEnv` verifies the active instance and scope. `ModAPI` checks export signatures, object bindings, permissions and mutability. A service call enters and leaves the host dispatch scope through `IServiceScope`. |
+
+Both executors register a factory with `ModEnv`. The host uses the interfaces in `ModExecutorModules.h`. `ModAPI` can authorize calls without linking an executor or reading internal World state.
+
+The implementation key is `(ModId, ClassId)`. Each session creates one instance per lifecycle implementation. Each World creates one instance per behavior implementation. Both backends register into the same game channels. One matching Event with two subscribed WASM implementations and two subscribed Blueprints reaches four receivers. Unsubscribed classes receive no automatic delivery. Explicit ordering, priority and stable registration keys apply across languages. Each wrapping On frame owns a single continuation. A downstream operation that already ran is never replayed after a wrapper fails.
+
+The game exposes functions and callbacks only. Payloads contain signature-defined values and opaque handles. The host checks the active source, caller, object type, World, player and read-only restrictions on every operation. The package cannot increase those grants. Borrowed references expire with the frame. World references expire on travel. Nested calls restore the outer frame.
+
+Windows, macOS, Linux, iOS and Android hosts share one execution path. Authors distribute standard wasm32 code. The game links the Wasmtime static library for its target architecture. `ModWASM` fixes the compiler target to `pulley64`. Cranelift translates the module to Pulley bytecode and Pulley interprets it. Preparation fails if the engine cannot use Pulley. The host never falls back to native JIT, precompiled code from the package or third-party dynamic libraries. Fuel, stack, memory and call limits apply throughout execution.
+
+Rebuild legacy native packages and move formerly nested extension implementations directly onto their SDK parents. Blueprint code still runs in UE. Restricting generated calls does not establish isolation of all engine entry points, cooked asset loading or resource consumption. Apply the game's package admission policy to those risks.
 
 Mod-local class descriptors bind member pointers to the original C++ fields and methods. Reflected fields have one store. The archive codec traverses declared Mod fields, skips transient values, and writes scalar and UTF-8 string values under stable field names. Strong and weak Mod references have local lifetimes, and cycle collection visits reflected strong links. Game object queries resolve SDK descriptors and policy-approved handles. A separate host lease can keep an approved game object alive until release or World shutdown.
 
-Native SDK libraries export `UMF_OpenGameInstanceV0` for persistent state and register each World through the returned session's `OpenWorld` callback. The open entry dispatches load completion. The host dispatches World Ready after publishing each plan. At shutdown the host drains and closes the Worlds, closes the GameInstance session and releases the library. The C ABI exchanges v0 records, opaque identities and bounded buffers.
+World readiness follows successful registration, service binding and publication of the gameplay plan. Stop admission, drain calls and revoke subscriptions and handles before destroying World instances. End the GameInstance session after all Worlds have drained, then release the package leases.
 
 ## Admit multiplayer peers and restore saves
 
@@ -105,4 +123,4 @@ Store release and schema identities, Mod-owned data blocks and stable logical or
 
 Local preview covers behavior supplied by the game's authoring host. A future cross-process preview needs a versioned transport and cooked asset handoff. General-purpose preview, wider type projections, worker-thread gameplay calls, dynamic UE reflection or Global Shader registration and native hot replacement carry no current compatibility commitment. A future Global service scope remains GameInstance-local. A future server-player binding crossing a map change should be rebuilt in the destination World from stable player identity and serializable state.
 
-Qualify each claimed engine build, game version, architecture, build configuration, content backend and renderer with an actual packaged game. Verify mount, asset discovery and loading, material rendering and teardown. Qualify native callbacks, multiplayer and save behavior separately.
+Qualify each claimed engine build, game version, architecture, build configuration, content backend and renderer with an actual packaged game. Verify mount, asset discovery and loading, material rendering and teardown. Qualify WASM and Blueprint callbacks, multiplayer and save behavior separately.

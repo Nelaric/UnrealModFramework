@@ -9,6 +9,7 @@
 #include "Host/Files/TemporaryName.h"
 #include "Common/Hash/Hash.h"
 #include "Target/Binary/BinaryInspector.h"
+#include "Target/GameTarget.h"
 #include "Common/Files/WatchedFiles.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/Unreal/UETargetReceipt.h"
@@ -67,10 +68,13 @@ fs::path ChangedWatchedDirectory(const Json& Directories)
 Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& Project, const fs::path& Engine,
                         const fs::path& Receipt, const std::string& ReceiptHash, const fs::path& Output)
 {
+	const auto Platform = ContextDocument::Text(Batch, "platform");
+	const auto Architecture = ContextDocument::Text(Batch, "architecture");
+	const bool bMobile = Tools::GameTarget::IsMobile(Platform);
 	if (Batch.at("status") != "Complete" || Batch.at("unresolvedTypeCount") != 0 ||
 	    Batch.at("target") != Target.at("TargetName") || Batch.at("platform") != Target.at("Platform") ||
 	    Batch.at("configuration") != Target.at("Configuration") ||
-	    Batch.at("architecture") != Target.at("Architecture"))
+	    !Tools::GameTarget::MatchesReceipt(Platform, Architecture, ContextDocument::Text(Target, "Architecture")))
 	{
 		throw std::runtime_error("The UBT receipt does not match the completed generation.");
 	}
@@ -95,15 +99,53 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	}
 	std::map<fs::path, std::string> Products;
 	std::map<std::string, fs::path> Modules;
+	fs::path MobileImage;
+	Json MobileGame;
+	if (bMobile)
+	{
+		const auto Rules = ContextDocument::ReadJson(Output.parent_path() / "Target.json");
+		const auto& Variant = Rules.at("target");
+		if (Variant.at("linkType") != "Monolithic" ||
+		    (Variant.at("type") != "Game" && Variant.at("type") != "Client") ||
+		    Variant.at("type") != Target.at("TargetType") || Variant.at("name") != Batch.at("target") ||
+		    Variant.at("platform") != Platform || Variant.at("architecture") != Architecture ||
+		    Variant.at("configuration") != Batch.at("configuration"))
+		{
+			throw std::runtime_error("Mobile link verification requires a matching monolithic Game or Client generation.");
+		}
+		MobileGame = Rules.at("game");
+		if (Owners.empty())
+		{
+			// A Game without native exports can run without a verified release SDK.
+			// Never leave a previous link receipt eligible for this generation.
+			Json Result = {{"status", "NoHostBindings"}, {"generationId", Generation}, {"binaries", Json::array()}};
+			File::WriteFileAtomically(Output, Result.dump(2) + '\n');
+			return Result;
+		}
+	}
 	const auto BuildId = Target.at("Version").value("BuildId", "");
 	for (const auto& Item : Target.at("BuildProducts"))
 	{
-		const auto File = ProductPath(ContextDocument::Text(Item, "Path"));
+		const auto Product = ContextDocument::Text(Item, "Path");
+		const auto File = ProductPath(Product);
 		if (File.empty())
 		{
 			continue;
 		}
 		const auto Kind = ContextDocument::Text(Item, "Type");
+		if (bMobile)
+		{
+			if (Tools::GameTarget::IsMobileImage(Platform, Architecture, Product, Kind, Target.value("Launch", "")))
+			{
+				if (!MobileImage.empty() || !Path::IsInside(File, Project.parent_path() / "Binaries" / Platform))
+				{
+					throw std::runtime_error("Ambiguous or invalid mobile Game build product.");
+				}
+				MobileImage = File;
+				Products.emplace(File, Platform == "Android" ? "DynamicLibrary" : "Executable");
+			}
+			continue;
+		}
 		Products.emplace(File, Kind);
 		if (Kind == "RequiredResource" && File.extension() == ".modules")
 		{
@@ -130,8 +172,9 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	for (const auto& Owner : Owners)
 	{
 		const bool Modular = Modules.contains(Owner);
-		const fs::path Image = Modular ? Modules.at(Owner) : ProductPath(ContextDocument::Text(Target, "Launch"));
-		const std::string Kind = Modular ? "DynamicLibrary" : "Executable";
+		const fs::path Image = bMobile ? MobileImage
+		                              : Modular ? Modules.at(Owner) : ProductPath(ContextDocument::Text(Target, "Launch"));
+		const std::string Kind = Modular || Platform == "Android" ? "DynamicLibrary" : "Executable";
 		if (!Products.contains(Image) || Products.at(Image) != Kind)
 		{
 			throw std::runtime_error("The UBT products do not identify the owning image for " + Owner);
@@ -189,6 +232,11 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	     {"target", "platform", "architecture", "configuration", "contractHash", "projectionHash", "nativeABIHash"})
 	{
 		Record[Field] = Batch.at(Field);
+	}
+	if (bMobile)
+	{
+		Record["gameProject"] = MobileGame;
+		Record["cookPlatform"] = Tools::GameTarget::CookPlatform(Platform);
 	}
 	File::WriteFileAtomically(Output, Record.dump(2) + '\n');
 	return Record;

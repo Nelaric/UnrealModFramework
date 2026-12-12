@@ -17,12 +17,15 @@ public class DevelopmentEditor : ModuleRules
 				"AssetTools",
 				"Core",
 				"CoreUObject",
+				"DesktopPlatform",
 				"Engine",
 				"Json",
 				"Projects",
 				"Slate",
 				"SlateCore",
+				"TargetPlatform",
 				"ToolMenus",
+				"ToolWidgets",
 				"UnrealEd",
 			}
 		);

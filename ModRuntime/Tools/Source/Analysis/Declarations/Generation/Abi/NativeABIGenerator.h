@@ -13,12 +13,12 @@
 
 namespace Mod::HeaderTool
 {
-/// Renders the versioned C ABI shared between host and native Mod code.
+/// Renders the internal game bridge and the projected wasm32 contract.
 class NativeABIGenerator
 {
 public:
-	/** @brief Emits a C-only client boundary, host endpoints, and connection
-	 * metadata.
+	/** @brief Emits in-process game bindings and WASM operation metadata.
+	 * The in-process ABI is not a guest entry point.
 	 * @param Model Model supplied for the current operation.
 	 * @param Files Files supplied for the current operation.
 	 * @param ContractHash Contract hash supplied for the current operation.

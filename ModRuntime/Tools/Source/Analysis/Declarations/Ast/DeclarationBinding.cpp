@@ -41,6 +41,7 @@ std::optional<bool> ReadAnnotations(const ExportMacro& Macro, const std::string&
 	Detail::Lexer Lexer(Macro.File, Text, Begin, false);
 	bool bReflected = false;
 	bool bExportSpecifier = false;
+	const auto Annotation = Macro.Name == "MOD_EXPORT_CLASS" ? "UCLASS" : "UFUNCTION";
 	for (auto Token = Lexer.Read(); Token.Begin < End; Token = Lexer.Read())
 	{
 		if (!bExportSpecifier && Token.Kind == Detail::Token::EKind::Identifier && Token.Text.ends_with("_API") &&
@@ -50,7 +51,10 @@ std::optional<bool> ReadAnnotations(const ExportMacro& Macro, const std::string&
 			bExportSpecifier = true;
 			continue;
 		}
-		if (bExportSpecifier || Token.Kind != Detail::Token::EKind::Identifier || Token.Text != "UFUNCTION")
+		// Each adjacent class marker is validated and merged separately by declaration identity.
+		const bool bClassMarker = Macro.Name == "MOD_EXPORT_CLASS" && Token.Text == Macro.Name;
+		if (bExportSpecifier || Token.Kind != Detail::Token::EKind::Identifier ||
+		    (Token.Text != Annotation && !bClassMarker))
 		{
 			return std::nullopt;
 		}
@@ -58,7 +62,7 @@ std::optional<bool> ReadAnnotations(const ExportMacro& Macro, const std::string&
 		const auto Open = Lexer.Read();
 		if (Open.Punctuation != '(' || Open.Begin >= End)
 		{
-			CursorSource::Fail(Macro, "malformed UFUNCTION between marker and member.");
+			CursorSource::Fail(Macro, std::string("malformed ") + Annotation + " after marker.");
 		}
 		int Depth = 1;
 		while (Depth)
@@ -66,7 +70,7 @@ std::optional<bool> ReadAnnotations(const ExportMacro& Macro, const std::string&
 			const auto Next = Lexer.Read();
 			if (Next.Kind == Detail::Token::EKind::End || Next.Begin >= End)
 			{
-				CursorSource::Fail(Macro, "unterminated UFUNCTION.");
+				CursorSource::Fail(Macro, std::string("unterminated ") + Annotation + ".");
 			}
 			if (Next.Punctuation == '(')
 			{
@@ -102,7 +106,9 @@ bool DeclarationBinding::CheckGap(const ExportMacro& Macro, const Source& Source
 	const auto Reflected = ReadAnnotations(Macro, Source.Text, Begin, DeclarationBegin);
 	if (!Reflected)
 	{
-		CursorSource::Fail(Macro, "marker must immediately precede one supported member declaration.");
+		CursorSource::Fail(Macro, Macro.Name == "MOD_EXPORT_CLASS"
+		                              ? "marker must immediately precede a class declaration."
+		                              : "marker must immediately precede one supported member declaration.");
 	}
 
 	for (const auto& Group : Source.ConditionalGroups)
@@ -118,12 +124,14 @@ bool DeclarationBinding::CheckGap(const ExportMacro& Macro, const Source& Source
 
 void DeclarationBinding::BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, APIExport& API)
 {
-	if (Clang.clang_getCXXAccessSpecifier(Method) != CX_CXXPublic || Clang.clang_CXXMethod_isStatic(Method) ||
+	const auto RequiredAccess = API.PrivateAccess ? CX_CXXPrivate : CX_CXXPublic;
+	if (Clang.clang_getCXXAccessSpecifier(Method) != RequiredAccess || Clang.clang_CXXMethod_isStatic(Method) ||
 	    Clang.clang_Cursor_isVariadic(Method) || Clang.clang_CXXMethod_isDeleted(Method) ||
 	    Clang.clang_Type_getCXXRefQualifier(Clang.clang_getCursorType(Method)) != CXRefQualifier_None)
 	{
-		CursorSource::Fail(API.Macro,
-		                   "require a public, non-static, non-deleted, non-variadic member without a ref qualifier.");
+		const std::string Access = API.PrivateAccess ? "private" : "public";
+		CursorSource::Fail(API.Macro, "require a " + Access +
+		                                  ", non-static, non-deleted, non-variadic member without a ref qualifier.");
 	}
 	const auto FunctionType = Clang.clang_getCanonicalType(Clang.clang_getCursorType(Method));
 	const auto FunctionSpelling = Clang.String(Clang.clang_getTypeSpelling(FunctionType));
@@ -143,7 +151,7 @@ void DeclarationBinding::BindSignature(GenerationModel& Model, ClangLibrary& Cla
 	API.bConst = Clang.clang_CXXMethod_isConst(Method) != 0;
 	API.bNoexcept = Exception == CXCursor_ExceptionSpecificationKind_BasicNoexcept;
 	API.SourceSignature = API.DeclaringType + "::" + API.Name + " : " + FunctionSpelling;
-	API.DeclarationUsr = Clang.String(Clang.clang_getCursorUSR(Method));
+	API.DeclarationUsr = Clang.String(Clang.clang_getCursorUSR(Clang.clang_getCanonicalCursor(Method)));
 	API.Return = TypeResolution::ResolveType(Model, Clang, Clang.clang_getCursorResultType(Method), API, false);
 	for (int I = 0; I < Clang.clang_Cursor_getNumArguments(Method); ++I)
 	{
@@ -161,8 +169,19 @@ APIExport DeclarationBinding::Bind(GenerationModel& Model, ClangLibrary& Clang, 
 	const auto Start =
 	    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Method)));
 	const bool bReflected = CheckGap(Macro, Source, Start.Offset);
+	return BindMethod(Model, Clang, std::move(Macro), Method, bReflected, std::nullopt, {});
+}
+
+APIExport DeclarationBinding::BindMethod(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro,
+                                         CXCursor Method, bool bReflected, std::optional<PrivateMemberAccess> Access,
+                                         std::string_view ClassScope)
+{
 	const auto Parent = Clang.clang_getCursorSemanticParent(Method);
 	auto Scope = Field(Macro, "Scope");
+	if (Scope.empty() && !ClassScope.empty())
+	{
+		Scope = ClassScope;
+	}
 	if (Scope.empty())
 	{
 		Scope = TypeResolution::InferExportScope(Clang, Parent, Macro);
@@ -188,6 +207,7 @@ APIExport DeclarationBinding::Bind(GenerationModel& Model, ClangLibrary& Clang, 
 		}
 	}
 	API.Macro = std::move(Macro);
+	API.PrivateAccess = Access;
 	BindSignature(Model, Clang, Method, API);
 	API.bReflected = bReflected || Owner.MethodNames.contains("exec" + API.Name);
 	return API;

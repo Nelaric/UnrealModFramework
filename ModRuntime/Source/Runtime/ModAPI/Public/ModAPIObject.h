@@ -57,6 +57,11 @@ struct FViewFactory
 	 * @return The corresponding generated view.
 	 */
 	template <class T> static auto Make(FObjectBinding Binding);
+	/// Copy only the opaque result binding. The issuing registry remains its authority.
+	template <class T> static FObjectBinding GetBinding(const T& View)
+	{
+		return View.Binding;
+	}
 };
 } // namespace Mod::API
 

@@ -10,8 +10,7 @@
 /// Preparation shared by interactive and unattended author builds.
 namespace Mod::Editor
 {
-/** @brief Identity and package mapping for one author project, shared by all
- * cook targets.
+/** @brief Persistent identity and asset mapping for one build.
  */
 struct FProjectModStage
 {
@@ -19,6 +18,8 @@ struct FProjectModStage
 	FGuid Guid;
 	/// Temporary plugin name derived from the canonical GUID.
 	FString PluginName;
+	/// Staged asset directory, empty for a portable WASM package.
+	FString ContentDirectory;
 	/** @brief Original package names mapped to saved package names under the
 	 * temporary mount.
 	 */
@@ -53,10 +54,13 @@ bool ParseModGuid(const FString& Text, FGuid& OutGuid);
  */
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
                          const FString& WorkingDirectory = {});
+/// @return Whether the project contains saved assets that would be migrated for cooking.
+bool HasModProjectContent();
+
 /** @brief Resolves the persistent Mod identity and stages saved assets under
  * its plugin mount.
  * @param WorkDirectory Private task directory.
- * @param bHasNative True when an empty content set is allowed.
+ * @param bHasWasm True when an empty content set is allowed.
  * @param OutStage Identity and migrated package names on success.
  * @param OutError Reason for failure.
  * @validation Checks for package inputs, a unique valid project GUID and
@@ -67,5 +71,5 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
  * OutStage.
  * @return Whether the selected inputs are ready for packaging.
  */
-bool StageProjectContent(const FString& WorkDirectory, bool bHasNative, FProjectModStage& OutStage, FString& OutError);
+bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectModStage& OutStage, FString& OutError);
 } // namespace Mod::Editor

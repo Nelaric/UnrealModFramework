@@ -5,7 +5,11 @@
  */
 #pragma once
 
-#include "ModExtensionABI.h"
+#include "ModWasmABI.h"
+
+#include <bit>
+#include <span>
+#include <vector>
 
 #include <array>
 #include <cstdint>
@@ -42,199 +46,189 @@ using FStringView = std::string_view;
 class UObject;
 class UClass;
 
+/// Author-facing Hook stages and options keep their published numeric values.
+enum : uint32
+{
+	UMF_ExtensionPre = 0, UMF_ExtensionPost = 1, UMF_ExtensionEvent = 2, UMF_ExtensionOn = 3,
+	UMF_ExtensionObserve = 0, UMF_ExtensionModifyInput = 1, UMF_ExtensionCancel = 2,
+	UMF_ExtensionModifyResult = 4, UMF_ExtensionWrap = 8, UMF_ExtensionReplace = 16
+};
+
+/// Guest-local values and calls. All addresses below are wasm32 offsets.
 namespace Mod::Native
 {
-/// Generated channel bindings with access to native behavior overrides.
 struct FExtensionChannels;
 template <class> class TGameObject;
 struct FWorld;
+using FBytes = std::vector<uint8>;
 
-/// A failure reported inside the native library.
-struct FError
+/// Invalid guest state terminates this store. No exception crosses the ABI.
+[[noreturn]] inline void Fail()
 {
-	/// Records the code selected for the error.
-	uint32 Code;
+	__builtin_trap();
+}
+
+/// Appends a fixed-width numeric projection, never an enclosing C++ object.
+template <class T> void Put(FBytes& Bytes, T Value)
+{
+	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8 && std::endian::native == std::endian::little);
+	if (Bytes.size() > Wire::MaxBytes - sizeof(T))
+	{
+		Fail();
+	}
+	const auto Bits = std::bit_cast<std::array<uint8, sizeof(T)>>(Value);
+	Bytes.insert(Bytes.end(), Bits.begin(), Bits.end());
+}
+
+/// Copies one bounded UTF-8 string. Text has no trailing NUL on the wire.
+inline void PutText(FBytes& Bytes, FStringView Text)
+{
+	if (Text.size() > 4096 || Text.find('\0') != FStringView::npos)
+	{
+		Fail();
+	}
+	Put(Bytes, static_cast<uint32>(Text.size()));
+	if (Text.size() > Wire::MaxBytes - Bytes.size())
+	{
+		Fail();
+	}
+	Bytes.insert(Bytes.end(), Text.begin(), Text.end());
+}
+
+/// Consumes exactly one scalar, rejecting short fields and noncanonical bools.
+template <class T> T Take(std::span<const uint8>& Bytes)
+{
+	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8);
+	if (Bytes.size() < sizeof(T) || (std::is_same_v<T, bool> && Bytes.front() > 1))
+	{
+		Fail();
+	}
+	std::array<uint8, sizeof(T)> Bits{};
+	std::memcpy(Bits.data(), Bytes.data(), sizeof(T));
+	Bytes = Bytes.subspan(sizeof(T));
+	return std::bit_cast<T>(Bits);
+}
+
+/// Struct and multi-argument projections specialize this per generated type.
+template <class T> struct TCodec
+{
+	/// Appends the declared scalar.
+	static void Encode(FBytes& Out, T Value) { Put(Out, Value); }
+	/// Consumes one field from the caller's borrowed payload.
+	static T Decode(std::span<const uint8>& Input) { return Take<T>(Input); }
 };
 
-/** @brief Raises a local exception for an unsuccessful ABI call.
- * @param Status Status supplied for the current operation.
- */
-inline void Check(uint32 Status)
-{
-	if (Status != 0)
-	{
-		throw FError{Status};
-	}
-}
-
-/** @brief Borrows length-delimited UTF-8 for a synchronous host call.
- * @pre Keep Value's storage alive until the host call returns.
- * @throws FError if the length cannot be represented by the ABI.
- * @param Value Text supplied to the native author SDK.
- * @return UMF native string result for text.
- */
-inline UMF_NativeString Text(FStringView Value)
-{
-	if (Value.size() > std::numeric_limits<uint32>::max())
-	{
-		throw FError{UMF_ExtensionInvalid};
-	}
-	return {Value.empty() ? "" : Value.data(), static_cast<uint32>(Value.size())};
-}
-
-/// An opaque game view issued to one caller context.
+/// Only the opaque object token travels to the host. Session is local to the guest.
 struct FGameHandle
 {
-	/// Records the context selected for the game handle.
 	uint64 Context = 0;
-	/// Records the object selected for the game handle.
 	uint64 Object = 0;
-	/// Reports whether the game handle can be used.
-	explicit operator bool() const
-	{
-		return Context && Object;
-	}
-	/** @brief Handles to ABI for the game handle.
-	 * @return UMF native object handle result for to ABI.
-	 */
-	UMF_NativeObjectHandle ToABI() const
-	{
-		return {Context, Object};
-	}
+	explicit operator bool() const { return Context && Object; }
 };
 
-/// The host and identity of the active Mod session.
+/// Identifies the active guest object registry. Never interpreted as authority.
 struct FWorldBinding
 {
-	/// Address of the host accessed through the world binding.
-	const UMF_ExtensionHostV0* Host = nullptr;
-	/// Session token identifying the caller's current scope.
 	uint64 Session = 0;
-	const UMF_GameInstanceHostV0* GameInstanceHost = nullptr;
 };
 
-/** @brief Binds borrowed ABI arguments to one synchronous invocation.
- * @details Frames are stacked per thread so re-entering the host can
- * restore the original receiver and World when the inner frame exits.
- */
+/// Installs a receiver only for the synchronous, host-authorized call.
 struct FCallFrame
 {
-	/** @brief Initializes a call frame for the native author SDK.
-	 * @param InReceiver In receiver supplied for the current operation.
-	 * @param InWorld In world supplied for the current operation.
-	 * @param InCall In call supplied for the current operation.
-	 * @param InReply In reply supplied for the current operation.
-	 * @param InOperations In operations supplied for the current operation.
-	 */
-	FCallFrame(const UObject& InReceiver, FWorldBinding InWorld, const UMF_ExtensionCallV0* InCall = nullptr,
-	           UMF_ExtensionReplyV0* InReply = nullptr, uint32 InOperations = UMF_ExtensionObserve)
-	    : Receiver(&InReceiver), World(InWorld), Call(InCall), Reply(InReply), Operations(InOperations), Parent(Current)
+	FCallFrame(const UObject& Object, FWorldBinding Binding, std::span<const uint8> Payload, uint32 Allowed)
+	    : Receiver(&Object), World(Binding), Input(Payload), Operations(Allowed), Parent(Current)
 	{
 		Current = this;
 	}
-
-	/// Releases resources owned by the call frame.
-	~FCallFrame()
-	{
-		Current = Parent;
-	}
-	/// Initializes a call frame for the native author SDK.
+	~FCallFrame() { Current = Parent; }
 	FCallFrame(const FCallFrame&) = delete;
-	/** @brief Assigns the state of another call frame.
-	 * @return Reference to the operator.
-	 */
 	FCallFrame& operator=(const FCallFrame&) = delete;
 
-	/** @brief Looks up the object used by the call frame.
-	 * @param Object Object supplied for the current operation.
-	 * @return The find, or nullptr if unavailable.
-	 */
+	/// Nested dispatch cannot borrow a suspended receiver's privileges.
 	static FCallFrame* Find(const UObject& Object)
 	{
-		for (auto* Frame = Current; Frame; Frame = Frame->Parent)
-		{
-			if (Frame->Receiver == &Object)
-			{
-				return Frame;
-			}
-		}
-		return nullptr;
+		return Current && Current->Receiver == &Object ? Current : nullptr;
 	}
 
-	/// Handles next for the call frame.
+	/// Consume the continuation before entering the host, including on failure.
 	void Next()
 	{
-		if (!Call || !Reply || !Call->Next || Operations != UMF_ExtensionWrap || Current != this)
+		if (Current != this || bUsedNext || Operations != UMF_ExtensionWrap)
 		{
-			throw FError{UMF_ExtensionExpired};
+			Fail();
 		}
-		Failure = World.Host->Next(Call->Next, Call->Value, Call->ValueSize, Reply->Value, &Reply->Committed);
-		Reply->Action = UMF_ExtensionWrite;
-		Check(Failure);
+		bUsedNext = true;
+		Output.resize(Input.size());
+		const int32 Size = Wire::Next(Input.data(), Input.size(), Output.data(), Output.size());
+		if (Size < 0 || static_cast<size_t>(Size) != Output.size())
+		{
+			Fail();
+		}
+		Action = Wire::Write;
 	}
 
-	/// Address of the receiver accessed through the call frame.
 	const UObject* Receiver;
-	/// World whose extension or API state is being accessed.
 	FWorldBinding World;
-	/// Address of the call accessed through the call frame.
-	const UMF_ExtensionCallV0* Call;
-	/// Address of the reply accessed through the call frame.
-	UMF_ExtensionReplyV0* Reply;
-	/// Records the operations selected for the call frame.
+	std::span<const uint8> Input;
 	uint32 Operations;
-	/// Records the failure selected for the call frame.
-	uint32 Failure = 0;
-	/// Address of the parent accessed through the call frame.
 	FCallFrame* Parent;
-	/// Current position in the work tracked by the call frame.
-	static inline thread_local FCallFrame* Current = nullptr;
+	FBytes Output;
+	uint8 Action = Wire::Continue;
+	bool bUsedNext = false;
+	static inline FCallFrame* Current = nullptr;
 };
 
-/** @brief Gets the current synchronous callback's borrowed World binding.
- * @throws FError with UMF_ExtensionNotReady outside a call frame.
- * @return World binding result for current world.
- */
+/// Fails outside a dispatch, including during static initialization and teardown.
 inline FWorldBinding CurrentWorld()
-{
-	if (const auto* Frame = FCallFrame::Current; Frame && Frame->World.Host)
-	{
-		return Frame->World;
-	}
-	throw FError{UMF_ExtensionNotReady};
-}
-
-/** @brief Gets the checked path used by a generated object argument adapter.
- * @param Handle Handle supplied for the current operation.
- * @param bWritable Whether to apply the writable behavior.
- * @return Text result for object path.
- */
-inline FString ObjectPath(FGameHandle Handle, bool bWritable)
-{
-	if (!Handle)
-	{
-		return {};
-	}
-	const auto World = CurrentWorld();
-	std::array<char, 4096> Bytes{};
-	uint32 Size = 0;
-	Check(World.Host->ObjectPath(World.Session, Handle.ToABI(), bWritable, Bytes.data(),
-	                             static_cast<uint32>(Bytes.size()), &Size));
-	return FString(Bytes.data(), Size);
-}
-
-/** @brief Logs through the active session's call frame.
- * @param Message UTF-8 message to log.
- * @details The message is ignored when no call frame is active.
- */
-inline void Log(FStringView Message)
 {
 	if (const auto* Frame = FCallFrame::Current)
 	{
-		const auto& Binding = Frame->World;
-		Check(Binding.Host ? Binding.Host->Log(Binding.Session, Text(Message))
-		                   : Binding.GameInstanceHost->Log(Binding.Session, Text(Message)));
+		return Frame->World;
 	}
+	Fail();
+}
+
+/// Invokes one generated slot. The host independently checks the operation,
+/// object and scope. No target address or resolution function is supplied.
+template <class T = void> T Request(uint32 Slot, const FBytes& Input)
+{
+	CurrentWorld();
+	std::array<uint8, 8> Reply{};
+	const int32 Size = Wire::Invoke(Slot, Input.data(), Input.size(), Reply.data(), Reply.size());
+	if constexpr (std::is_void_v<T>)
+	{
+		if (Size != 0)
+		{
+			Fail();
+		}
+	}
+	else
+	{
+		static_assert(sizeof(T) <= 8);
+		if (Size != sizeof(T))
+		{
+			Fail();
+		}
+		std::span<const uint8> Bytes(Reply.data(), sizeof(T));
+		return Take<T>(Bytes);
+	}
+}
+
+/// Resolves only an alias allowed by the current game policy.
+inline FGameHandle Resolve(uint32 Operation, FStringView Alias, FStringView Type)
+{
+	FBytes Bytes;
+	PutText(Bytes, Alias);
+	PutText(Bytes, Type);
+	return {CurrentWorld().Session, Request<uint64>(Operation, Bytes)};
+}
+
+/// Issues a bounded log message during an active dispatch only.
+inline void Log(FStringView Message)
+{
+	FBytes Bytes;
+	PutText(Bytes, Message);
+	Request(Wire::Log, Bytes);
 }
 
 /** @brief Formats a native Mod log message.
@@ -254,7 +248,7 @@ template <class... TArgs> void Log(const char* Format, TArgs&&... Args)
 		const int Count = std::snprintf(Buffer.data(), Buffer.size(), Format, std::forward<TArgs>(Args)...);
 		if (Count < 0 || static_cast<std::size_t>(Count) >= Buffer.size())
 		{
-			throw FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 		Log(FStringView(Buffer.data(), static_cast<std::size_t>(Count)));
 	}
@@ -299,73 +293,64 @@ protected:
 	 */
 	Mod::Native::FGameHandle GetGameTarget() const
 	{
-		if (GameView)
+		const auto World = Mod::Native::CurrentWorld();
+		if (GameView && GameView.Context == World.Session)
 		{
 			return GameView;
 		}
-		if (const auto* Frame = Mod::Native::FCallFrame::Find(*this);
-		    Frame && Frame->Call && Frame->Call->ObjectContext && Frame->Call->SourceObject)
+		if (Mod::Native::FCallFrame::Find(*this))
 		{
-			return {Frame->Call->ObjectContext, Frame->Call->SourceObject};
+			// Zero selects the source fixed by the host for this frame.
+			return {World.Session, 0};
 		}
-		throw Mod::Native::FError{UMF_ExtensionUnavailable};
+		Mod::Native::Fail();
 	}
 
-	/** @brief Runs the active Wrap continuation with its existing input.
-	 * @pre The current call frame belongs to this receiver and allows Wrap.
-	 * @throws Mod::Native::FError if the continuation is unavailable or fails.
-	 */
+	/// Continues an On hook once. The host also enforces single use.
 	void Next()
 	{
 		auto* Frame = Mod::Native::FCallFrame::Find(*this);
 		if (!Frame)
 		{
-			throw Mod::Native::FError{UMF_ExtensionExpired};
+			Mod::Native::Fail();
 		}
 		Frame->Next();
 	}
 
-	/** @brief Copies a callback's payload as its generated wire type.
-	 * @pre T is the exact wire type for this stage of the generated channel.
-	 * @details This adapter checks the byte count. Type identity is supplied
-	 * by the generated entry point.
-	 * @tparam T Value type carried or operated on by this template.
-	 * @return Computed result for hook value.
-	 */
+	/// Decodes a projected value, rejecting layout or length mismatches.
 	template <class T> T ReadHookValue() const
 	{
-		static_assert(std::is_trivially_copyable_v<T>);
 		const auto* Frame = Mod::Native::FCallFrame::Find(*this);
-		if (!Frame || !Frame->Call || !Frame->Call->Value || Frame->Call->ValueSize != sizeof(T))
+		if (!Frame)
 		{
-			throw Mod::Native::FError{UMF_ExtensionInvalid};
+			Mod::Native::Fail();
 		}
-		T Value{};
-		std::memcpy(&Value, Frame->Call->Value, sizeof(T));
-		return Value;
+		auto Bytes = Frame->Input;
+		T Result = Mod::Native::TCodec<T>::Decode(Bytes);
+		if (!Bytes.empty())
+		{
+			Mod::Native::Fail();
+		}
+		return Result;
 	}
 
-	/** @brief Offers a complete replacement or cancellation value.
-	 * @param Value Input supplied for the native author SDK.
-	 * @param bCancel Whether to apply the cancel behavior.
-	 * @tparam T Value type carried or operated on by this template.
-	 */
+	/// Stages a field-wise encoded replacement until dispatch completes.
 	template <class T> void WriteHookValue(const T& Value, bool bCancel = false)
 	{
-		static_assert(std::is_trivially_copyable_v<T>);
 		auto* Frame = Mod::Native::FCallFrame::Find(*this);
-		if (!Frame || !Frame->Reply || !Frame->Reply->Value || Frame->Reply->ValueSize != sizeof(T))
+		const uint32 Mask = bCancel ? UMF_ExtensionCancel
+		                            : UMF_ExtensionModifyInput | UMF_ExtensionModifyResult | UMF_ExtensionReplace;
+		if (!Frame || !(Frame->Operations & Mask))
 		{
-			throw Mod::Native::FError{UMF_ExtensionInvalid};
+			Mod::Native::Fail();
 		}
-		const auto Operation = bCancel ? UMF_ExtensionCancel
-		                               : (UMF_ExtensionModifyInput | UMF_ExtensionModifyResult | UMF_ExtensionReplace);
-		if ((Frame->Operations & Operation) == 0)
+		Frame->Output.clear();
+		Mod::Native::TCodec<T>::Encode(Frame->Output, Value);
+		if (Frame->Output.size() != Frame->Input.size())
 		{
-			throw Mod::Native::FError{UMF_ExtensionDenied};
+			Mod::Native::Fail();
 		}
-		std::memcpy(Frame->Reply->Value, &Value, sizeof(T));
-		Frame->Reply->Action = bCancel ? UMF_ExtensionStop : UMF_ExtensionWrite;
+		Frame->Action = bCancel ? Mod::Native::Wire::Stop : Mod::Native::Wire::Write;
 	}
 
 private:
@@ -399,7 +384,7 @@ public:
 		}
 	}
 	/** @brief Borrows the proxy used for generated game calls.
-	 * @throws FError if the view is empty.
+	 * @details Traps if the view is empty.
 	 * @details The proxy lives as long as at least one view copy owns it.
 	 * @return Computed result for operator.
 	 */
@@ -407,7 +392,7 @@ public:
 	{
 		if (!View)
 		{
-			throw FError{UMF_ExtensionUnavailable};
+			::Mod::Native::Fail();
 		}
 		return View.get();
 	}
@@ -429,9 +414,13 @@ public:
 	bool IsValid() const
 	{
 		const auto* Frame = FCallFrame::Current;
-		return View && Frame && Frame->World.Host &&
-		       Frame->World.Host->Reference(Frame->World.Session, UMF_NativeValidateReference, GetHandle().ToABI()) ==
-		           UMF_ExtensionOk;
+		if (!View || !Frame || Frame->World.Session != GetHandle().Context)
+		{
+			return false;
+		}
+		FBytes Input;
+		Put(Input, GetHandle().Object);
+		return Request<bool>(Wire::ValidateReference, Input);
 	}
 
 private:
@@ -455,12 +444,20 @@ template <class T> class TStrongGameObject
 		 */
 		FLease(FWorldBinding Bind, FGameHandle Handle) : World(Bind), Object(Handle)
 		{
-			Check(World.Host->Reference(World.Session, UMF_NativeRetainReference, Object.ToABI()));
+			FBytes Input;
+			Put(Input, Object.Object);
+			Request(Wire::RetainReference, Input);
 		}
 		/// Releases resources owned by the lease.
 		~FLease()
 		{
-			World.Host->Reference(World.Session, UMF_NativeReleaseReference, Object.ToABI());
+			// Closing an instance revokes any leases left outside a call.
+			if (FCallFrame::Current && CurrentWorld().Session == World.Session)
+			{
+				FBytes Input;
+				Put(Input, Object.Object);
+				Request(Wire::ReleaseReference, Input);
+			}
 		}
 
 		/// World whose extension or API state is being accessed.
@@ -471,7 +468,7 @@ template <class T> class TStrongGameObject
 
 public:
 	/** @brief Takes a view and requests a strong lease from the active World.
-	 * @throws FError if the handle or the active scope is refused.
+	 * @details Traps if the handle or the active scope is refused.
 	 * @param Object Object supplied for the current operation.
 	 */
 	explicit TStrongGameObject(TGameObject<T> Object)
@@ -502,10 +499,7 @@ private:
  */
 template <class T> TGameObject<T> FindGameObject(FStringView Alias)
 {
-	const auto World = CurrentWorld();
-	UMF_NativeObjectHandle Out{};
-	Check(World.Host->ResolveObject(World.Session, UMF_NativeFindObject, Text(Alias), Text(T::GameTypeId), &Out));
-	return TGameObject<T>(FGameHandle{Out.Context, Out.Object});
+	return TGameObject<T>(Resolve(Wire::FindObject, Alias, T::GameTypeId));
 }
 
 /** @brief An SDK class reference obtained from an approved game alias.
@@ -519,8 +513,7 @@ public:
 	 */
 	explicit TGameClass(FString InAlias) : Alias(std::move(InAlias)), World(CurrentWorld())
 	{
-		UMF_NativeObjectHandle Unused{};
-		Check(World.Host->ResolveObject(World.Session, UMF_NativeLoadClass, Text(Alias), Text(T::GameTypeId), &Unused));
+		Resolve(Wire::LoadClass, Alias, T::GameTypeId);
 	}
 
 	/** @brief Gets the public SDK descriptor associated with this class.
@@ -539,11 +532,9 @@ public:
 	{
 		if (CurrentWorld().Session != World.Session)
 		{
-			throw FError{UMF_ExtensionScope};
+			::Mod::Native::Fail();
 		}
-		UMF_NativeObjectHandle Out{};
-		Check(World.Host->ResolveObject(World.Session, UMF_NativeCreateObject, Text(Alias), Text(T::GameTypeId), &Out));
-		return TGameObject<T>(FGameHandle{Out.Context, Out.Object});
+		return TGameObject<T>(Resolve(Wire::CreateObject, Alias, T::GameTypeId));
 	}
 
 private:

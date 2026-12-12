@@ -8,6 +8,7 @@
 #include "SDK/Generation/NativeSDKWriter.h"
 #include "SDK/Manifest/JsonDocument.h"
 #include "SDK/Manifest/PortableNames.h"
+#include "SDK/Manifest/SDKPlan.h"
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -35,13 +36,22 @@ void BundleAssembly::WriteSDKArtifacts(const SDKRequest& Request, const fs::path
 			}
 		}
 	}
-	for (const Json& Header : Request.Headers)
+	// Host bridge headers belong to GameExport's UE include tree. Only the
+	// generated guest projection is visible on the WASM compiler include path.
+	if (Request.HasWasmAuthoring())
 	{
-		StageFiles::CopyFile(Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Header, "sourcePath")),
-		                     Mod::BuildTool::Path::ResolveGeneratedPath(Bundle / "Native" / "Include",
-		                                                                JsonDocument::Text(Header, "relativePath")));
+		WriteNativeSDK(Request, Bundle / "Native");
+		const auto Include = Bundle / "Native/Include/SDK/Public";
+		for (const auto* File : {"GameNativeSDK.h", "ModWasmABI.h", "ModWasmTypes.json", "ModNativeSDK.h",
+		                         "ModArchive.h", "ModInstance.h", "ModReflection.h", "UObject.h"})
+		{
+			const auto Output = Path::FileSystemPath(Include / File);
+			if (!fs::is_regular_file(Output) || !fs::file_size(Output))
+			{
+				throw std::runtime_error("Missing generated WASM SDK resource: " + Path::PathToUtf8(Output));
+			}
+		}
 	}
-	WriteNativeSDK(Request, Bundle / "Native");
 }
 
 Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::path& Bundle, const std::string& Plugin,
@@ -54,9 +64,16 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "DevelopmentGame.json",
 		                                          GameVerification.dump(2) + '\n');
 	}
-	const Json Capabilities = {{"sharedRuntimeSourceIncluded", true}, {"authorEditorBuilt", true},
-	                           {"typedBlueprintCallsBuilt", true},    {"hostFinalLinkVerified", bHostLinked},
-	                           {"gameSdkRuntimeBuilt", bGameBuilt},   {"runtimeBindingVerified", false}};
+	const bool bWasmTools = Request.Publication == SDKPublication::AuthorRelease && Request.HasWasmAuthoring();
+	const Json Capabilities = {{"sharedRuntimeSourceIncluded", true},
+	                           {"authorEditorBuilt", true},
+	                           {"typedBlueprintCallsBuilt", true},
+	                           {"blueprintBehaviorsBuilt", !Request.LifecycleArtifact.is_null()},
+	                           {"wasmSdkGenerated", Request.HasWasmAuthoring()},
+	                           {"wasmToolchainIncluded", bWasmTools},
+	                           {"hostFinalLinkVerified", bHostLinked},
+	                           {"gameSdkRuntimeBuilt", bGameBuilt},
+	                           {"runtimeBindingVerified", false}};
 	const std::string Runtime = RuntimeModuleName;
 	const std::string Client = "Source/" + Runtime + "/Private/" +
 	                           fs::path(Request.ClientSource.at("relativePath").get<std::string>()).filename().string();
@@ -86,6 +103,7 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	    {"sharedRuntime",
 	     {{"module", Runtime}, {"clientSource", Client}, {"clientSourceHash", Request.ClientSource.at("contentHash")}}},
 	    {"targets", Targets},
+	    {"wasmProgram", SDKPlan::WasmProgram(Request)},
 	    {"capabilities", Capabilities},
 	    {"files", BundleInventory::Inventory(Bundle)}};
 	if (Request.Publication != SDKPublication::Versioned)
@@ -96,6 +114,10 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	{
 		Manifest["authorPackaging"] = true;
 		Manifest.at("editor").erase("modules");
+		if (bWasmTools)
+		{
+			Manifest["wasmProgram"]["toolchain"] = "Resources/Toolchains/Wasm";
+		}
 	}
 	if (BeforePublish)
 	{

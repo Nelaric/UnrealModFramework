@@ -6,6 +6,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModPackageFormat.h"
 
 class FJsonObject;
 
@@ -20,10 +21,12 @@ inline constexpr TCHAR MacHeadlessEditorArguments[] = TEXT("-skipminspeccheck -b
 /// Inputs for one build.
 struct FModPackageRequest
 {
-	/// Author project name. Version 5 build requests call this field pluginName.
+	/// Author project name. Build requests call this field pluginName.
 	FString ProjectName;
 	/// Version recorded in the authored Mod package.
 	FString ModVersion;
+	/// Borrowed catalog entry for assets. Null for a WASM-only build.
+	const PackageWire::FModCookTarget* CookTarget = nullptr;
 	/// Destination archive path selected for the package.
 	FString OutputFile;
 	/// Path of the extension declarations included in the package.
@@ -32,11 +35,12 @@ struct FModPackageRequest
 	int32 TimeoutMinutes = 120;
 
 	/** @brief Resolves the package inputs for the open project.
+	 * @param Target Selected catalog entry or null for portable logic.
 	 * @param OutRequest The resolved build inputs.
 	 * @param OutError The failure explanation.
 	 * @return Whether the inputs are valid.
 	 */
-	static bool ForProject(FModPackageRequest& OutRequest, FText& OutError);
+	static bool ForProject(const PackageWire::FModCookTarget* Target, FModPackageRequest& OutRequest, FText& OutError);
 	/** @brief Reads a versioned build request.
 	 * @param File The request JSON path.
 	 * @param OutRequest The resolved inputs.
@@ -55,13 +59,13 @@ struct FModPackageRequest
 	bool Validate(FText& OutError) const;
 };
 
-/// Builds the native and cooked payloads for a complete Mod package.
+/// Builds one package with an optional WASM program and at most one cook.
 class FModPackageBuilder
 {
 public:
 	/** @brief Builds a GUID-based archive from an interactive or automated
 	 * request.
-	 * @param Request Author project inputs in the version 5 request format.
+	 * @param Request Author project inputs in the single-target request.
 	 * @param WorkDirectory Private task directory.
 	 * @param OutResult Receives the artifact metadata or an error.
 	 * @validation Rechecks project paths at build time and delegates identity
@@ -70,7 +74,7 @@ public:
 	 * DefaultGame.ini.
 	 * @failure The workspace and established identity remain available for
 	 * diagnosis and retries.
-	 * @return True when the complete selected target set has been published.
+	 * @return True when the requested package has been published.
 	 */
 	static bool Build(const FModPackageRequest& Request, const FString& WorkDirectory,
 	                  TSharedRef<FJsonObject> OutResult);

@@ -35,6 +35,14 @@ public:
 	virtual void OnModLoadCompleted()
 	{
 	}
+	/// Requests World registrations during the host's registration phase.
+	virtual void OnModRegister()
+	{
+	}
+	/// Acquires already published services during the binding phase.
+	virtual void OnModBind()
+	{
+	}
 	/// Runs after each World plan has been published.
 	virtual void OnModWorldReady()
 	{

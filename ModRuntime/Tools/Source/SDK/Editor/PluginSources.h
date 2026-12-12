@@ -30,9 +30,11 @@ public:
 	static void PrepareSDKSource(const SDKRequest& Request, const fs::path& Source, bool bGameHost = false);
 	/** @brief Writes the embedded development editor plugin to Source.
 	 * @pre Source must not exist when called.
+	 * @param Request Borrowed SDK contract for a paired plugin, null for standalone tools.
+	 * @throws std::runtime_error if the catalog dependency or source cannot be staged.
 	 * @return Path to the generated plugin descriptor.
 	 * @param Source Filesystem path supplied as source for the plugin sources.
 	 */
-	static fs::path PrepareDevelopmentSource(const fs::path& Source);
+	static fs::path PrepareDevelopmentSource(const fs::path& Source, const SDKRequest* Request);
 };
 } // namespace Mod::SDKTool

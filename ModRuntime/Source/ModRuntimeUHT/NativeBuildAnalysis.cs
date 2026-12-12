@@ -40,7 +40,13 @@ internal static class NativeBuildAnalysis
 		Environment.GetEnvironmentVariable("UMF_MBT_ACTION_EXPORT") is { Length: > 0 } driver
 		&& string.Equals(Path.GetFullPath(driver), project, ToolPlatform.PathComparison);
 
-	internal static void BuildMetadataEditor(string project, string target, ILogger logger, bool stock)
+	internal static void BuildMetadataEditor(
+		string project,
+		string target,
+		string targetPlatform,
+		ILogger logger,
+		bool stock
+	)
 	{
 		if (stock)
 		{
@@ -49,6 +55,7 @@ internal static class NativeBuildAnalysis
 				target,
 				ToolPlatform.HostPlatform,
 				"Development",
+				$"-Architecture={ToolPlatform.ArchitectureName}",
 				$"-Project={project}",
 				"-NoUBTMakefiles",
 				"-NoEngineChanges",
@@ -57,17 +64,15 @@ internal static class NativeBuildAnalysis
 			};
 			string[] ubtArgv = Environment.GetCommandLineArgs();
 			var invocation = new CommandLineArguments(ubtArgv[1..]);
-			foreach (
-				string option in new[]
-				{
-					"-Compiler=",
-					"-CompilerVersion=",
-					"-VCToolchain=",
-					"-VCToolchainVersion=",
-					"-WindowsSDKVersion=",
-					"-MaxParallelActions=",
-				}
-			)
+			// Do not pass a cross-compiler selection from the Game to the desktop Editor.
+			var options = new List<string> { "-MaxParallelActions=" };
+			if (targetPlatform == ToolPlatform.HostPlatform)
+			{
+				options.AddRange(
+					new[] { "-Compiler=", "-CompilerVersion=", "-VCToolchain=", "-VCToolchainVersion=", "-WindowsSDKVersion=" }
+				);
+			}
+			foreach (string option in options)
 			{
 				if (invocation.TryGetValue(option, out string? value))
 				{

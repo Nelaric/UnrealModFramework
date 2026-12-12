@@ -7,20 +7,44 @@
 
 #include "Contracts/HookSource.h"
 
+#include <cstddef>
 #include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
 
 namespace Mod::SourceTool
 {
 /// Renders C++ source replacements for matched Hook sites.
 namespace HookSourceWriter
 {
+/// A host-only insertion at an original byte offset, prior to any Hook edits.
+struct HeaderInsertion
+{
+	/// Original byte offset and expected preceding class delimiter anchor.
+	std::size_t Offset;
+	/// Original byte at Offset, used to reject stale offsets before writing.
+	char Anchor;
+	/// Text inserted before the anchor, or after it when bAfter is set.
+	std::string Text;
+	/// Qualified method and location used for diagnostics.
+	std::string Origin;
+	/// Insert after the anchor, preserving the original delimiter.
+	bool bAfter;
+};
+
+/// Owned edits grouped by owning module and canonical header path.
+using HeaderInsertions = std::map<std::string, std::map<std::filesystem::path, std::vector<HeaderInsertion>>>;
+
 /**
  * @brief Analyzes sources in parallel and merges their results by module.
  * @param bValidateOnly Check bindings without producing rewritten code.
  * @param Request Inputs already selected for this operation.
- * @return The analyze selected for Hook source analysis.
+ * @param Headers Additional header edits borrowed through the synchronous merge. Ignored for validation.
+ * @return Owned source copies. Stale or overlapping insertions throw before any file is published.
  */
-std::vector<Tools::HookSourceResult> Analyze(const Tools::HookSourceRequest& Request, bool bValidateOnly);
+std::vector<Tools::HookSourceResult> Analyze(const Tools::HookSourceRequest& Request, bool bValidateOnly,
+                                             const HeaderInsertions& Headers = {});
 /** @brief Reads a versioned source request and writes its result JSON to
  * stdout.
  * @param RequestFile Location used for the request.

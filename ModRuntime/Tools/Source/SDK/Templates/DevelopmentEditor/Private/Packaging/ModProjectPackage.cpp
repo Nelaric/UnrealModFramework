@@ -193,12 +193,17 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 	return !bTimedOut && ExitCode.Load() == 0;
 }
 
-bool StageProjectContent(const FString& WorkDirectory, bool bHasNative, FProjectModStage& OutStage, FString& OutError)
+bool HasModProjectContent()
+{
+	return !CollectProjectPackages().IsEmpty();
+}
+
+bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectModStage& OutStage, FString& OutError)
 {
 	const TArray<FName> Packages = CollectProjectPackages();
-	if (Packages.IsEmpty() && !bHasNative)
+	if (Packages.IsEmpty() && !bHasWasm)
 	{
-		OutError = TEXT("The author project contains no assets, maps or native sources to package.");
+		OutError = TEXT("The author project contains no assets, maps or SDK implementations to package.");
 		return false;
 	}
 	if (!ResolveProjectGuid(OutStage.Guid, OutError))
@@ -212,7 +217,8 @@ bool StageProjectContent(const FString& WorkDirectory, bool bHasNative, FProject
 	}
 
 	const FString Directory = WorkDirectory / TEXT("Plugins") / OutStage.PluginName;
-	const FString Content = Directory / TEXT("Content");
+	OutStage.ContentDirectory = Directory / TEXT("Content");
+	const FString& Content = OutStage.ContentDirectory;
 	if (IPluginManager::Get().FindPlugin(OutStage.PluginName) || FPaths::DirectoryExists(Directory) ||
 	    !IFileManager::Get().MakeDirectory(*Content, true))
 	{

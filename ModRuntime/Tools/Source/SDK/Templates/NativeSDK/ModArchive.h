@@ -24,13 +24,13 @@ using FBytes = std::vector<uint8>;
 /** @brief Appends bytes subject to the archive size limit.
  * @param Out Buffer extended on success.
  * @param Bytes Source bytes copied into Out.
- * @throws FError when the combined size exceeds the archive limit.
+ * @details Traps when the combined size exceeds the archive limit.
  */
 inline void Append(FBytes& Out, std::span<const uint8> Bytes)
 {
 	if (Out.size() > Limit || Bytes.size() > Limit - Out.size())
 	{
-		throw FError{UMF_ExtensionInvalid};
+		::Mod::Native::Fail();
 	}
 	Out.insert(Out.end(), Bytes.begin(), Bytes.end());
 }
@@ -61,26 +61,26 @@ class FReader
 public:
 	/** @brief Starts reading at the first byte of a bounded archive.
 	 * @param Data Borrowed archive bytes that must outlive this reader.
-	 * @throws FError when Data exceeds the archive size limit.
+	 * @details Traps when Data exceeds the archive size limit.
 	 */
 	explicit FReader(std::span<const uint8> Data) : Bytes(Data)
 	{
 		if (Bytes.size() > Limit)
 		{
-			throw FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 	}
 
 	/** @brief Consumes bytes from the remaining archive input.
 	 * @param Count Number of bytes to consume.
 	 * @return A borrowed view into the source buffer.
-	 * @throws FError when fewer than Count bytes remain.
+	 * @details Traps when fewer than Count bytes remain.
 	 */
 	std::span<const uint8> Read(std::size_t Count)
 	{
 		if (Count > Bytes.size())
 		{
-			throw FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 		const auto Value = Bytes.first(Count);
 		Bytes = Bytes.subspan(Count);
@@ -90,7 +90,7 @@ public:
 	/** @brief Reads a scalar encoded in little-endian order.
 	 * @tparam T Scalar with a supported representation of 1, 2, 4, or 8 bytes.
 	 * @return The scalar reconstructed from its encoded bits.
-	 * @throws FError when the remaining input is too short.
+	 * @details Traps when the remaining input is too short.
 	 */
 	template <class T> T Number()
 	{
@@ -109,7 +109,7 @@ public:
 
 	/** @brief Consumes one length-prefixed string.
 	 * @return A borrowed view of the string bytes in the original archive.
-	 * @throws FError when the prefix or string exceeds the remaining bytes.
+	 * @details Traps when the prefix or string exceeds the remaining bytes.
 	 */
 	FStringView String()
 	{
@@ -138,7 +138,7 @@ inline void WriteString(FBytes& Out, FStringView Value)
 {
 	if (Value.size() > Limit)
 	{
-		throw FError{UMF_ExtensionInvalid};
+		::Mod::Native::Fail();
 	}
 	WriteNumber(Out, static_cast<uint32>(Value.size()));
 	Append(Out, {reinterpret_cast<const uint8*>(Value.data()), Value.size()});
@@ -192,7 +192,7 @@ template <std::size_t I = 1> FModValue ReadValue(uint8 Kind, FReader& In)
 			const auto Value = In.Number<uint8>();
 			if (Value > 1)
 			{
-				throw FError{UMF_ExtensionInvalid};
+				::Mod::Native::Fail();
 			}
 			return Value != 0;
 		}
@@ -205,7 +205,7 @@ template <std::size_t I = 1> FModValue ReadValue(uint8 Kind, FReader& In)
 	{
 		return ReadValue<I + 1>(Kind, In);
 	}
-	throw FError{UMF_ExtensionInvalid};
+	::Mod::Native::Fail();
 }
 
 /** @brief Applies the archive's persistence rules to a reflected property.
@@ -223,13 +223,13 @@ inline bool IsPersistent(const FProperty& Property, EModArchive Mode)
 /** @brief Verifies that an object and mode may use the native archive.
  * @param Object Mod-owned object selected for serialization.
  * @param Mode Persistence mode requested by the caller.
- * @throws FError for a game view or an unsupported mode.
+ * @details Traps for a game view or an unsupported mode.
  */
 inline void CheckArchive(const UObject& Object, EModArchive Mode)
 {
 	if (Object.GetClass().IsGameView() || (Mode != EModArchive::AllPersistent && Mode != EModArchive::SaveGame))
 	{
-		throw FError{UMF_ExtensionDenied};
+		::Mod::Native::Fail();
 	}
 }
 } // namespace Archive
@@ -257,7 +257,7 @@ inline Archive::FBytes Serialize(const UObject& Object, EModArchive Mode = EModA
 	}
 	if (Fields.size() > MaxFields)
 	{
-		throw FError{UMF_ExtensionInvalid};
+		::Mod::Native::Fail();
 	}
 	FBytes Out;
 	WriteNumber(Out, Version);
@@ -280,7 +280,7 @@ inline Archive::FBytes Serialize(const UObject& Object, EModArchive Mode = EModA
  * Fields absent from the current schema or mode are skipped. Matching
  * values are parsed before setters run. If a setter fails, earlier field
  * writes can remain applied.
- * @throws FError for invalid or incompatible data or a rejected write.
+ * @details Traps for invalid or incompatible data or a rejected write.
  * @param Object Mod-owned object that receives the restored field values.
  * @param Bytes Borrowed versioned archive to read during the call.
  * @param Mode Expected persistence mode of the serialized archive.
@@ -294,12 +294,12 @@ inline void Deserialize(UObject& Object, std::span<const uint8> Bytes, EModArchi
 	if (Input.Number<uint32>() != Version || Input.Number<uint8>() != static_cast<uint8>(Mode) ||
 	    Input.String() != Class.GetName())
 	{
-		throw FError{UMF_ExtensionSignature};
+		::Mod::Native::Fail();
 	}
 	const auto Count = Input.Number<uint32>();
 	if (Count > MaxFields)
 	{
-		throw FError{UMF_ExtensionInvalid};
+		::Mod::Native::Fail();
 	}
 	std::vector<FStringView> Names;
 	std::vector<std::pair<const FProperty*, FModValue>> Pending;
@@ -310,31 +310,31 @@ inline void Deserialize(UObject& Object, std::span<const uint8> Bytes, EModArchi
 		FReader Value(Input.Read(Input.Number<uint32>()));
 		if (std::ranges::find(Names, Name) != Names.end())
 		{
-			throw FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 		Names.push_back(Name);
 		if (const auto* Field = Class.FindProperty(Name); Field && IsPersistent(*Field, Mode))
 		{
 			if (Kind != Field->ValueKind)
 			{
-				throw FError{UMF_ExtensionSignature};
+				::Mod::Native::Fail();
 			}
 			Pending.emplace_back(Field, ReadValue(Kind, Value));
 			if (!Value.Empty())
 			{
-				throw FError{UMF_ExtensionInvalid};
+				::Mod::Native::Fail();
 			}
 		}
 	}
 	if (!Input.Empty())
 	{
-		throw FError{UMF_ExtensionInvalid};
+		::Mod::Native::Fail();
 	}
 	for (auto& [Field, Value] : Pending)
 	{
 		if (!Field->Write(Object, std::move(Value)))
 		{
-			throw FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 	}
 }

@@ -5,6 +5,7 @@
 #include "Common/Files/ProjectDescriptor.h"
 #include "Host/Files/Path.h"
 #include "Host/Process/ProcessEnvironment.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealDotnet.h"
 #include "Unreal/UnrealHost.h"
 #include "SDK/Packaging/SDKRequest.h"
@@ -87,6 +88,8 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 	const fs::path Generated = Intermediate / "Generated";
 	const std::string ProjectName = Path::PathToUtf8(Request.Project.stem());
 	Json Targets = Json::array();
+	Json GameBackends;
+	Json MobileBackends = Json::object();
 	fs::path Engine;
 	for (const fs::path& Record : FindTargetRecords(HostTargets))
 	{
@@ -129,6 +132,12 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		const std::string Platform = JsonDocument::Text(Batch, "platform");
 		const std::string Configuration = JsonDocument::Text(Batch, "configuration");
 		const std::string Architecture = JsonDocument::Text(Batch, "architecture");
+		if (!Tools::GameTarget::IsDesktopTarget(Platform, Architecture) &&
+		    !Tools::GameTarget::IsMobileTarget(Platform, Architecture))
+		{
+			throw std::runtime_error("Unsupported SDK target " + Platform + "/" + Architecture + " in " +
+			                         Path::PathToUtf8(Manifest));
+		}
 		const auto Expected = Generated / Variant / Path::PathFromUtf8(ProjectName + ".generated-artifacts.json");
 		if (!Mod::BuildTool::Path::SamePath(fs::canonical(Path::FileSystemPath(Expected)), Manifest) ||
 		    Path::PathToUtf8(Variant) != Name + "/" + Platform + "/" + Configuration + "/" + Architecture)
@@ -143,12 +152,39 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		                   {"generatedManifest", Path::PathToUtf8(Manifest)}});
 		SDKInputs::AddInput(Request, Record);
 
+		const auto Descriptor = Directory / "Target.json";
+		const bool bProfileGame = !Profiles.is_null() && Name == JsonDocument::Text(Profiles, "game");
+		if (bProfileGame || Tools::GameTarget::IsMobile(Platform))
+		{
+			const auto Rules = JsonDocument::ReadJson(Descriptor);
+			const auto& Selected = Rules.at("target");
+			if (Selected.at("name") != Name || Selected.at("platform") != Platform ||
+			    Selected.at("configuration") != Configuration || Selected.at("architecture") != Architecture ||
+			    (Selected.at("type") != "Game" && (bProfileGame || Selected.at("type") != "Client")))
+			{
+				throw std::runtime_error("The SDK Game descriptor does not match its generation.");
+			}
+			SDKInputs::AddInput(Request, Descriptor);
+			const auto& Backends = Rules.at("game").at("modBackends");
+			if (bProfileGame)
+			{
+				GameBackends = Backends;
+			}
+			if (Tools::GameTarget::IsMobile(Platform))
+			{
+				const auto& Backend = Backends.at(Platform);
+				if (MobileBackends.contains(Platform) && MobileBackends.at(Platform) != Backend)
+				{
+					throw std::runtime_error("Conflicting Game cook backends for " + Platform + ".");
+				}
+				MobileBackends[Platform] = Backend;
+			}
+		}
 		if (Platform != Tools::UnrealHost::Platform || Architecture != Tools::UnrealHost::Architecture ||
 		    Configuration != (bContractOnly ? JsonDocument::Text(Profiles, "editorConfiguration") : "Development"))
 		{
 			continue;
 		}
-		const auto Descriptor = Directory / "Target.json";
 		const auto Rules = JsonDocument::ReadJson(Descriptor);
 		if (Rules.at("target").at("type") != "Editor")
 		{
@@ -177,6 +213,23 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 	if (!Profiles.is_null() && Targets.size() != 2)
 	{
 		throw std::runtime_error("The development build requires matching Editor and Game generations.");
+	}
+	// Prefer the Game's packaging configuration, including its CustomConfig.
+	// Existing mobile generations can supply their own resolved target override.
+	auto& Backends = Request.Document.at("game")["modBackends"];
+	if (!GameBackends.is_null())
+	{
+		Backends = std::move(GameBackends);
+	}
+	Backends.update(MobileBackends);
+	for (const auto* Platform : {"Win64", "Mac", "Linux", "IOS", "Android"})
+	{
+		const auto Backend = Backends.value(Platform, "");
+		if (Backend != "IoStore" && Backend != "Pak")
+		{
+			throw std::runtime_error(std::string("Regenerate the SDK inputs for the ") + Platform +
+			                         " Game packaging backend.");
+		}
 	}
 
 	Request.AutomationTool = Engine / "Binaries/DotNET/AutomationTool/AutomationTool.dll";

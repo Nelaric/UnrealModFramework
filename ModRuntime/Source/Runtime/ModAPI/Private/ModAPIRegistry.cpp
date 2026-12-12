@@ -5,7 +5,6 @@
 #include "ModAPIRegistryState.h"
 
 #include "ModAPIHost.h"
-#include "ModExtensionWorld.h"
 #include "ModAPINative.h"
 
 #include "Components/ActorComponent.h"
@@ -488,7 +487,7 @@ TModResult<FRegistration> FRegistry::RegisterProvider(FName TypeId, const FScope
 
 TModResult<FRegistration> FRegistry::RegisterService(FName Service, FName TypeId, const TCHAR* Signature,
                                                      const FScope& Scope, UObject* Instance,
-                                                     TWeakPtr<FModExtensionWorld> World)
+                                                     TWeakPtr<IServiceScope> World)
 {
 	if (Service.IsNone() || !Signature)
 	{
@@ -499,7 +498,7 @@ TModResult<FRegistration> FRegistry::RegisterService(FName Service, FName TypeId
 
 TModResult<FRegistration> FRegistry::RegisterStagedService(FName Service, FName TypeId, const TCHAR* Signature,
                                                            const FScope& Scope, UObject* Instance,
-                                                           TWeakPtr<FModExtensionWorld> World)
+                                                           TWeakPtr<IServiceScope> World)
 {
 	if (Service.IsNone() || !Signature)
 	{
@@ -517,7 +516,7 @@ bool FRegistry::HasServiceType(FName TypeId, const TCHAR* Signature) const
 
 TModResult<FRegistration> FRegistry::RegisterProvider(FName Service, FName TypeId, const TCHAR* Signature,
                                                       const FScope& Scope, UObject* Instance,
-                                                      bool bAllowBeforeBeginPlay, TWeakPtr<FModExtensionWorld> World)
+                                                      bool bAllowBeforeBeginPlay, TWeakPtr<IServiceScope> World)
 {
 	if (!IsInGameThread())
 	{
@@ -566,7 +565,7 @@ TModResult<FRegistration> FRegistry::RegisterProvider(FName Service, FName TypeI
 	Provider->Service = Service;
 	Provider->bAllowBeforeBeginPlay = bAllowBeforeBeginPlay;
 	Provider->bManagedService = World.IsValid();
-	Provider->ExtensionWorld = MoveTemp(World);
+	Provider->ServiceScope = MoveTemp(World);
 	Provider->Scope = Scope.State;
 	Provider->Type = *Type;
 	Provider->Object = Instance;
@@ -822,15 +821,8 @@ TModResult<UObject*> FHostAccess::Enter(const FObjectBinding& Binding, FName Typ
 	}
 	if (Target->Provider && Target->Provider->bManagedService)
 	{
-		auto World = Target->Provider->ExtensionWorld.Pin();
+		auto World = Target->Provider->ServiceScope.Pin();
 		if (!World)
-		{
-			return TModResult<UObject*>::Failure(EError::NotReady);
-		}
-		const FCaller* Cleaning = World->CleanupOwner ? World->Callers.Find(World->CleanupOwner.GetValue()) : nullptr;
-		if (World->Phase != FModExtensionWorld::EPhase::Ready &&
-		    !(World->Phase == FModExtensionWorld::EPhase::Preparing && World->bBindingServices) &&
-		    !(Cleaning && Cleaning->State == Target->Caller))
 		{
 			return TModResult<UObject*>::Failure(EError::NotReady);
 		}
@@ -838,9 +830,13 @@ TModResult<UObject*> FHostAccess::Enter(const FObjectBinding& Binding, FName Typ
 		{
 			return TModResult<UObject*>::Failure(EError::InvalidArgument);
 		}
-		// LIFETIME: Hold the target and a dispatch slot through the service
-		// call. The guard releases them after the bridge returns.
-		++World->DispatchDepth;
+		FCaller Caller;
+		Caller.State = Target->Caller;
+		if (!World->TryEnterService(Caller))
+		{
+			return TModResult<UObject*>::Failure(EError::NotReady);
+		}
+		// Keep the provider and the admitted dispatch alive through the generated call.
 		Invocation->Target.Reset(Target->Object.Get());
 		Invocation->World = MoveTemp(World);
 	}

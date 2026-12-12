@@ -12,6 +12,7 @@
 #include "Common/Process/BuildProgress.h"
 #include "Host/Process/ProcessEnvironment.h"
 #include "Target/Binary/BinaryInspector.h"
+#include "Target/GameTarget.h"
 #include "Unreal/UnrealHost.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 #include "HostBuild/ArchiveBuild/OwnedStage.h"
@@ -412,9 +413,10 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	{
 		throw std::runtime_error("The MHT Hook source map changed while the build was running.");
 	}
-	if ((Target.Platform == "Win64" || Target.Platform == "Linux" || Target.Platform == "LinuxArm64" ||
-	     Target.Platform == "Mac") &&
-	    (Target.Architecture == "x64" || Target.Architecture == "arm64"))
+	const bool bDesktop = Tools::GameTarget::IsDesktopTarget(Target.Platform, Target.Architecture);
+	const bool bMobile = Tools::GameTarget::IsMobileTarget(Target.Platform, Target.Architecture) &&
+	                     (Target.Platform != "IOS" || std::string_view(Tools::UnrealHost::Platform) == "Mac");
+	if (bDesktop || bMobile)
 	{
 		const auto Contexts = UBT.HostTarget / "watch.json";
 		const auto Link = UEBuildAdapter::FinalizeUETarget(Contexts, UEInvocation::Receipt(UBT.Project, Target));
@@ -450,7 +452,7 @@ void UEHookBuild::RewriteNativeCompileActions(const fs::path& Actions)
 	Target.Target = ContextDocument::Text(Context, "Name");
 	Target.Platform = ContextDocument::Text(Context, "Platform");
 	Target.Configuration = ContextDocument::Text(Context, "Configuration");
-	Target.Architecture = ContextDocument::Text(Context, "Architecture");
+	Target.Architecture = Tools::GameTarget::Architecture(ContextDocument::Text(Context, "Architecture"));
 	const auto Project = fs::canonical(Path::FileSystemPath(Target.Project));
 	const auto ModTools = Project.parent_path() / "Intermediate/ModTools";
 	const auto Variant = TargetVariant(Target);

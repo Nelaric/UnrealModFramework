@@ -8,8 +8,6 @@
 #include "ModAPIRegistry.h"
 #include "UObject/StrongObjectPtr.h"
 
-struct FModExtensionWorld;
-
 namespace Mod::API
 {
 /** @brief Keeps a managed World service live during one generated call.
@@ -35,7 +33,7 @@ private:
 	FServiceInvocation& operator=(const FServiceInvocation&) = delete;
 	friend struct FHostAccess;
 	/// Shared world state used by the service invocation.
-	TSharedPtr<FModExtensionWorld> World;
+	TSharedPtr<IServiceScope> World;
 	/// Keeps the target alive while the service invocation owns this record.
 	TStrongObjectPtr<UObject> Target;
 };
@@ -76,7 +74,6 @@ private:
 	FGeneratedHostRegistration& operator=(const FGeneratedHostRegistration&) = delete;
 
 	friend class ::UModAPIHostSubsystem;
-	friend class FModAPIModule;
 	/** @brief Registers the generated types available to this host registry.
 	 * @param Registry Registry supplied for the current operation.
 	 * @return Registration handles for the active types, or the first error.

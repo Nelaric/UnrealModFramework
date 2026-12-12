@@ -60,13 +60,7 @@ internal static class ModRuntimeExporter
 
 	private static void Run(IUhtExportFactory factory, string project)
 	{
-		string projectRoot = Path.GetDirectoryName(project)!;
-		string pluginRoot = FindPluginRoot(factory.PluginModule!.BaseDirectory);
-		string tools = Path.Combine(projectRoot, "Intermediate", "ModTools");
-		string? contractRoot = Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
-		string mht = contractRoot ?? Path.Combine(tools, "ModHeaderTool");
 		UHTManifest manifest = factory.Session.Manifest!;
-		string targetName = manifest.TargetName;
 		string[] identities = manifest
 			.Modules.SelectMany(module => module.PublicDefines)
 			.Where(value => value.StartsWith("UMF_MHT_BUILD_VARIANT=", StringComparison.Ordinal))
@@ -79,11 +73,18 @@ internal static class ModRuntimeExporter
 		}
 		if (
 			identities.Length != 1
-			|| identities[0].Split('_') is not [var platform, var configuration, var architecture]
+			|| identities[0].Split('_', 3) is not [var platform, var configuration, var architecture]
 		)
 		{
 			throw new UhtException("ModRuntime MHT: UBT must report one host build variant.");
 		}
+		architecture = UBTPreparation.ArchitectureName(architecture);
+		string projectRoot = Path.GetDirectoryName(project)!;
+		string pluginRoot = FindPluginRoot(factory.PluginModule!.BaseDirectory);
+		string tools = Path.Combine(projectRoot, "Intermediate", "ModTools");
+		string? contractRoot = Environment.GetEnvironmentVariable("UMF_SDK_CONTRACT_ROOT");
+		string mht = contractRoot ?? Path.Combine(tools, "ModHeaderTool");
+		string targetName = manifest.TargetName;
 		string targetVariant = Path.Combine(targetName, platform, configuration, architecture);
 		string variantDirectory = Path.Combine(mht, "HostTargets", targetVariant);
 		using JsonDocument rules = ReadJson(Path.Combine(variantDirectory, "Target.json"));
@@ -93,7 +94,7 @@ internal static class ModRuntimeExporter
 		const int timeout = 600;
 		string? metadata = Environment.GetEnvironmentVariable("UMF_METADATA_INPUTS");
 		string nativeMetadata = Path.Combine(variantDirectory, "Metadata");
-		if (metadata == null && stock)
+		if (metadata == null && stock && !NativeBuildAnalysis.IsAvailable)
 		{
 			NativeBuildMetadata.Prepare(
 				project,
@@ -152,7 +153,7 @@ internal static class ModRuntimeExporter
 			Environment.GetEnvironmentVariable("UMF_MHT_LIBCLANG")
 			?? UBTPreparation.FindHostLibClang(pluginRoot, factory);
 		string? clang = configuredClang == null ? null : Resolve(projectRoot, configuredClang);
-		var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
+		var runtime = manifest.Modules.Single(module => module.Name == "ModEnv");
 		var modules = UBTPreparation.ReadExportModules(
 			factory.Session.Logger,
 			factory.Session.EngineDirectory!,
@@ -195,7 +196,7 @@ internal static class ModRuntimeExporter
 				$"ModRuntime MHT: build input does not match {targetName}/{platform}/{configuration}/{architecture}: \"{buildInput}\""
 			);
 		}
-		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModLoader", "Public");
+		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModHost", "ModLoader", "Public");
 		string lifecycleHeader = Path.Combine(lifecycleSource, "ModInstance.h");
 		bool exportLifecycle = manifest.Modules.Any(module =>
 			module.PublicHeaders.Any(header => SamePath(header, lifecycleHeader))
@@ -357,12 +358,20 @@ internal static class ModRuntimeExporter
 			{
 				wrappers.Add(module.Name, sources = new());
 			}
-			string implementation = $"#include \"{relative}\"\n";
+			string source = RequiredText(batch, "platform") != "Android"
+				? relative
+				: Path.GetRelativePath(Path.Combine(output, "UHT", module.Name), Path.Combine(output, relative))
+					.Replace('\\', '/');
+			string implementation = $"#include \"{source}\"\n";
 			if (relative.EndsWith(".modhost.cpp", StringComparison.Ordinal))
 			{
 				string witness = $"UMF_HostBinding_{owner}_{RequiredText(batch, "generationId")}";
+				// Android localizes non-JNI symbols and garbage-collects unused sections.
+				string retain = RequiredText(batch, "platform") == "Android"
+					? $"static auto* const Retain_{witness} __attribute__((used, retain)) = &UMF_MOD_HOST_LINK_WITNESS;\n"
+					: "";
 				implementation =
-					$"#define UMF_MOD_HOST_LINK_WITNESS {witness}\n{implementation}#undef UMF_MOD_HOST_LINK_WITNESS\n";
+					$"#define UMF_MOD_HOST_LINK_WITNESS {witness}\n{implementation}{retain}#undef UMF_MOD_HOST_LINK_WITNESS\n";
 			}
 			sources[file] = implementation;
 		}

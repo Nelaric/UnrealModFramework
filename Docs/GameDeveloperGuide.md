@@ -22,9 +22,19 @@ Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in
 
 The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
 
+The authoring SDK compiles C++ to standard wasm32. Windows, macOS, Linux, iOS and Android games all use Wasmtime's `pulley64` target. Custom Wasmtime builds must include Cranelift to translate WASM into interpreter bytecode and Pulley to execute it. The host needs no native JIT for Mods.
+
 ## Expose capabilities and connect gameplay
 
-Set project-specific choices in the `[ModExportMetadata]` section of `Config/DefaultGameMod.ini`. For example, `+APIPermissions=ScoreWrite` adds a permission choice. Publish stable IDs, permissions and supported signatures for the capabilities the game will expose. The C++ export markers are in `ExportMetadata`. Declare `ModAPI` or `ModLoader` dependencies in the game modules that directly use those subsystem or loader interfaces.
+Set project-specific choices in the `[ModExportMetadata]` section of `Config/DefaultGameMod.ini`. For example, `+APIPermissions=ScoreWrite` adds a permission choice. Publish stable IDs, permissions and supported signatures for the capabilities the game will expose. The C++ export markers are in `ExportMetadata`. Declare UE module dependencies for the interfaces your game uses.
+
+| Game interface | Module dependency |
+| --- | --- |
+| `UModAPIHostSubsystem`, `UModExtensionSubsystem`, hooks, events, services, saves and network handshakes | `ModEnv` |
+| Game API registry, exported types, object bindings and permissions | `ModAPI` |
+| `IModLoaderModule` and archive installation | `ModLoader` |
+
+The C++ names `UModAPIHostSubsystem` and `UModExtensionSubsystem` are unchanged. Their reflection paths are `/Script/ModEnv.ModAPIHostSubsystem` and `/Script/ModEnv.ModExtensionSubsystem`. Modules calling `ExportMetadata.ConfigureExportModule` receive the `ModEnv` dependency automatically. The game does not need to initialize Wasmtime or either executor directly.
 
 | Export | C++ declaration | Connection |
 | --- | --- | --- |
@@ -46,21 +56,23 @@ Blueprint exports are collected from the project and its enabled project or exte
 1. The startup scan starts the default GameInstance Mod session when the selected packages and API host are ready. Games that choose their package set or grants explicitly set `bPrepareWorldAtStartup=False` and call `UModAPIHostSubsystem::StartExtensionSession` with their selection before preparing the first World. A persistent Mod instance receives load completion once per session.
 2. Register live World providers, startup content slots and required Patch anchors on the Game Thread. The default standalone path calls `UModExtensionSubsystem::Prepare` from the World subsystem's `OnWorldBeginPlay`, before GameMode starts the actors. For explicit World policy, call `Prepare` before the first affected gameplay call. Check `IsReady` before calling `Super::StartPlay` in a game that requires the plan to start. Use `SetFailureHandler` or `GetFailure` to report the error. In an actor's C++ `BeginPlay`, invoke initialization Hooks that bind the actor after `Super::BeginPlay()` returns.
 3. For multiplayer, wire the handshake into connection admission. Check release and contract identities on login and require the client's ready-plan acknowledgment before Join. For saves, check the release and required Mods before applying World effects, and supply migrations for Mod data and persistent references.
-4. During shutdown, call `Stop` to stop admission and drain callbacks, and clear game-owned references. GameInstance Mod state survives travel. Reacquire World bindings in the destination World. End the GameInstance session after all Worlds have drained. Start a new process to replace a loaded native revision.
+4. During shutdown, call `Stop` to stop admission and drain callbacks, and clear game-owned references. GameInstance Mod state survives travel. Reacquire World bindings in the destination World. Call `EndExtensionSession` after all Worlds have drained. The environment releases the instances before releasing the package leases.
 
-For native C++20 authors, export the gameplay methods, Hook stages and Events on the source type. MDT groups those declarations into the corresponding SDK behavior class. For an actor named `AExampleCharacter`, the author includes `ExampleCharacter.h` and derives from `UExampleCharacter`. Game-side export names and signatures determine the behavior methods the author sees. `FString` value and const-reference inputs are passed as bounded UTF-8. Calls from Hook and Event overrides use the same published API contract as other calls.
+For C++20 authors targeting WASM, export the gameplay methods, Hook stages and Events on the source type. MDT groups those declarations into the corresponding SDK behavior class. For an actor named `AExampleCharacter`, the author includes `ExampleCharacter.h` and derives from `UExampleCharacter`. Game-side export names and signatures determine the behavior methods the author sees. `FString` value and const-reference inputs are passed as bounded UTF-8. Calls from Hook and Event overrides use the same published API contract as other calls.
 
-To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepare`. Give each alias its exact exported World `TypeId` and a permission ID for use with a custom grant policy. A weak `Object` enables lookup from both the Native SDK and the reflected behavior's typed Find node. A specific `FSoftClassPath` enables class loading, including an approved Blueprint class. Set `bCreate` to authorize plain UObject construction and `bRetain` to authorize strong leases. `bReadOnly` controls whether an alias permits mutation through exported APIs. Use is checked against the registered projection, current World and any configured grant restrictions.
+To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepare`. Give each alias its exact exported World `TypeId` and a permission ID for use with a custom grant policy. A weak `Object` enables lookup from both the WASM SDK and the reflected behavior's typed Find node. A specific `FSoftClassPath` enables class loading, including an approved Blueprint class. Set `bCreate` to authorize plain UObject construction and `bRetain` to authorize strong leases. `bReadOnly` controls whether an alias permits mutation through exported APIs. Use is checked against the registered projection, current World and any configured grant restrictions.
 
 For an exported local-player provider, add a `NativePlayers` alias with its exact type, the selected local player and a permission ID. The SDK's `FGamePlayer` uses the existing player scope and provider registry. A player or controller change revokes the old context.
 
-Native SDK lifecycle instances receive `OnModWorldReady` after the World plan and service bindings pass validation. `ReflectNativeMod` is a game-thread entry for inspecting the selected Mod's own objects through the v0 reflection buffer protocol. [Native API reference](API/README.md#native-sdk)
+After the World plan and service bindings succeed, the host delivers `OnModWorldReady` to lifecycle implementations that declare it. Keep game access behind exported functions. Only pass the objects, aliases and values required by the operation. Object properties have no direct projection. Reacquire handles on World or player change.
+
+Use one direct SDK parent for each registered extension class. A single Mod can supply two WASM and two Blueprint implementations of the same SDK parent. Each class has a separate instance and must register its own callbacks. One Event reaches all matching subscriptions. The game orders both languages together. In every wrapping On callback, continue the chain exactly once. Never replay an operation after a downstream commit.
 
 The API reference lists available integration entry points and signatures. [API reference](API/README.md)
 
 ### Publish Blueprint behavior parents
 
-MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by Native SDK generation. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Build the host
 
@@ -71,6 +83,11 @@ ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory
 ~~~
 
 Build the Editor or Game target from the IDE or with the stock UE build scripts. UBT supplies the registered project and plugin modules for the current target. The framework generates their bindings and stages compiler inputs under `Intermediate/ModTools/Sources`, including `.cpp` files beside each module's `.Build.cs`.
+
+Mobile games target ARM64 devices. Run the SDK release tool on the staged game project before packaging the APK or IPA. Include the version file it writes under `Content` in the packaged game.
+
+- Android uses the link receipt for the original ARM64 `.so` and the filename `ModRuntimeRelease.json`.
+- iOS and iPadOS use the link receipt from the Mac that links the device executable and the filename `modruntimerelease.json`.
 
 C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 
@@ -85,22 +102,48 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 ## Generate the author SDK
 
 1. In the game's Editor, click **Tools → 生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
-2. Copy that plugin into the standalone Mod project's `Plugins/` directory, then open the Mod project and click **打包 Mod** in the toolbar. The SDK cooks the Mod project's content locally, assigns the version, and writes `Saved/PackagedMods/<project>-<version>.mod`.
+2. Copy the plugin into the standalone Mod project's `Plugins/` directory. Open the Mod project and click **打包 Mod** in the toolbar. Find the result in `Saved/PackagedMods/`.
 
-The SDK uses the game's current exports and Unreal packaging backend. A Windows Editor targets Win64/x64, Win64/ARM64, Linux/x64, and LinuxArm64/ARM64. A macOS Editor targets Mac/x64 and Mac/ARM64. Use the matching Unreal Editor with support for those platforms. MDT prepares the Windows native compilers. On macOS the SDK uses the local Apple tools required by Unreal.
+A WASM-only build skips platform selection and cooking. The same `<project>-<version>.mod` works on all six targets with compatible game and SDK versions.
 
-The SDK compiles the packaging code and exported signatures into the Editor module. Cooking uses the Mod project's assets and a temporary workspace. The plugin contains the game's public Unreal and standalone native authoring interfaces.
+For Blueprints or other UE assets, choose one target per build. The Editor lists targets available through local UE platform support and SDKs, with the Editor's own target selected when available. Cook iOS and iPadOS assets on a Mac.
+
+| Game target | Request `cookTarget` | UE cook platform |
+| --- | --- | --- |
+| Windows PC | `Win64/x64` | Windows |
+| Linux PC | `Linux/x64` | Linux |
+| Android | `Android/arm64` | Android_ASTC |
+| iOS / iPadOS | `IOS/arm64` | IOS |
+| macOS Intel | `Mac/x64` | Mac |
+| macOS Apple Silicon | `Mac/arm64` | Mac |
+
+For example, publish `Example-1.0.0-Win64-x64.mod` and `Example-1.0.0-Android-arm64.mod` for the same release. Distribute the file matching each game target. A platform or architecture mismatch rejects the entire package, including its program. Use the SHA-256 of the corresponding file for each target when pinning archives.
+
+The SDK compiles the packaging code and exported signatures into the Editor module. Cooking uses the Mod project's assets and a temporary workspace. The plugin contains the game's public Unreal and C++ SDK authoring interfaces.
 
 ## Install and admit packages
 
-A published `.mod` is a single UMFMOD v0 archive. Its logical manifest carries the Mod identity, version, package namespace, lifecycle and extension declarations. The index records each target's cooked payload, release identity and integrity digests. A target may also carry an independent native library. The extension declaration version is independent of the archive version.
+`ModManagement` maintains the installation inventory and active profile and gives the selected paths and versions to `ModLoader`. `ModEnv` pins that selection and activates the executors for the GameInstance. Use the 32 lowercase digits of the author project's `[Mod] Guid` as the Mod ID. Select a release with `+PinnedVersions=<ModId>=<version>`. Packages with UE assets still require approval of the platform file's SHA-256.
 
-The loader selects the payload for the exact host platform and architecture. Game and SDK compatibility is based on the installed game's versions or configured ranges. The selected payload must also use the host's UE build and cooked backend. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
+The `.mod` archive lists each implementation by class ID, direct SDK parent, scope, executor, entry and callbacks. Supply WASM, cooked Blueprint behaviors or both. The host validates the cook target, archive, gameplay contracts and grants. Failure to prepare a required implementation rejects the plan for the whole package.
+
+The game developer chooses where players can download or import Mods, which Mods to enable and when to load them. Complete the download on the game side, then call `Mod::Loader::IModLoaderModule::Get().LoadPackage(Input, Policy)` on the Game Thread. Choose one input per load. Downloads can run in the background. The load call is synchronous.
+
+| Input | Usage |
+| --- | --- |
+| `const FString&` | Pass the path to a local `.mod` file the game can read. |
+| `TConstArrayView<uint8>` | Pass the complete archive. Keep the bytes alive and unchanged until the call returns. |
+| `FArchive&` | The loader reads from the current `Tell()` position to `TotalSize()`. Give it exclusive access to a readable, seekable stream during the call. If it cannot restore the original position, mounting fails. |
+
+All three inputs use the same `FLoadPolicy`. Game and SDK compatibility is based on the installed game's versions or configured ranges. Only packages with cooked content require a matching host platform, architecture, UE build and content backend. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
+
+Games can also discover local files in the default directories. For explicit loading only, set `bLoadAtStartup=False` in the game's `[ModLoader]` section.
 
 | Host | Directory for top-level `.mod` files |
 | --- | --- |
 | Windows and Linux | `Mods/` beside the actual game executable |
 | macOS | `~/Library/Application Support/Epic/<project>/Mods/` |
+| iOS and Android | The game's writable `FPaths::ProjectSavedDir() / TEXT("Mods")` |
 | Windows PIE | `<project>/Binaries/Win64/Mods/` |
 
 For Windows PIE, enable **Allow Cooked Content in the Editor**. Start IoStore Editor runs with `-UsePaks -UseIoStore`. To load unversioned cooked assets, set `s.AllowUnversionedContentInEditor=1` in `[ConsoleVariables]` in `Config/DefaultEngine.ini`.
@@ -114,18 +157,19 @@ Use the `[ModLoader]` section of `Config/DefaultGame.ini` to customize package d
 | Disable startup discovery or directory watching | `bLoadAtStartup=False` or `bWatchForChanges=False`. |
 | Choose a set and require specific Mods | `+EnabledMods=<ModId>` and `+RequiredMods=<ModId>`. Set `bEnableAllMods=False` with an empty enable list to select no Mods. |
 | Pin an exact archive | `+PinnedArchives=<ModId>=<archive SHA-256>`. |
-| Enforce an archive allowlist | Add one `+TrustedPackageSha256=<digest>` per approved archive using `sha256` from its build result. A populated list enables enforcement by default. `bEnforcePackageAllowlist=True` requires a match even for an empty list. `False` disables enforcement. |
+| Configure the archive allowlist | Add one `+TrustedPackageSha256=<digest>` per approved archive using `sha256` from its build result. A populated list enables enforcement for all packages by default. With `bEnforcePackageAllowlist=True`, an empty list rejects every package. When enforcement is active, even pinned archives must appear on the list. |
+| Require approval only for cooked content | Set `bEnforcePackageAllowlist=False` to let WASM-only packages load without an allowlist entry. Packages with cooked assets, including Blueprint and mixed packages, still need a digest in `TrustedPackageSha256` or an exact `PinnedArchives` match for that Mod. Otherwise the loader returns `Untrusted` before mounting the content. |
 | Admit compatible targets with different registries or approved equivalent archives | Set `NetworkBaseCompatibilitySha256` to the approved common digest on each compatible target. For approved equivalent Mod releases, use `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<compatibility SHA-256>`. |
 
-The SDK compiles native extensions against its C ABI headers and inspects each target library. Native libraries execute with the game's privileges.
+Rebuild legacy native Mods with the matching SDK. Replace nested Mod extension inheritance with direct SDK subclasses and cook affected Blueprints again. The host no longer opens third-party native libraries or exposes the v0 reflection entry. Retain admission controls for cooked content. Blueprint execution in UE still requires separate consideration of engine libraries, asset loading and resource usage.
 
 Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gameplay on the Game Thread and handle the completion result. A watched directory can discover new packages. Use a fresh process when testing a replacement revision.
 
 ## Check the end-to-end release
 
 1. Copy the SDK plugin into a dedicated Mod project's `Plugins/` directory. Open the project in the matching Editor and create an asset or map under `Content/`.
-2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":0,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Publish the Event in the game and confirm that the Mod receives it.
-3. Click **打包 Mod** in the editor toolbar. The SDK builds the complete target set locally, assigns a version and writes `Saved/PackagedMods/<project-name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
-4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify native calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
+2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Publish the Event in the game and confirm that the Mod receives it.
+3. Click **打包 Mod** in the editor toolbar. For a project with assets, select one target and check the platform and architecture suffix on the result in `Saved/PackagedMods/`. WASM-only packages skip cooking and have no target suffix. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
+4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify WASM and Blueprint calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 
-The SDK ships a separate guide for authors who need the full manifest and native callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
+The SDK ships a separate guide for authors who need the full manifest and callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)

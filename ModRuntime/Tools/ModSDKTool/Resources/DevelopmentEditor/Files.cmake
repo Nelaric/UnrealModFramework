@@ -17,6 +17,8 @@ set(development_editor_files
     NativeSDK/ModNativeSDK.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.cpp
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.h
+    Source/DevelopmentEditor/Private/Packaging/ModPackageImplementations.cpp
+    Source/DevelopmentEditor/Private/Packaging/ModPackageImplementations.h
     Source/DevelopmentEditor/Private/Packaging/ModSdkPackageData.h
     Source/DevelopmentEditor/Private/Packaging/ModProjectPackage.cpp
     Source/DevelopmentEditor/Private/Packaging/ModProjectPackage.h
@@ -30,22 +32,16 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/Packaging/ModNativeSources.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageTargets.inl
     Source/DevelopmentEditor/Private/Packaging/ModContentTargets.inl
-    Source/DevelopmentEditor/Private/Packaging/ModAuthorNativeImage.cpp
-    Source/DevelopmentEditor/Private/Packaging/ModAuthorNativeImage.h
+    Source/DevelopmentEditor/Private/Packaging/ModPackageFormat.h
 )
 
 function(development_editor_source_path resource output)
     if(resource MATCHES "/ModPackageTargets[.]inl$")
-        set(resource "../../../../Source/Runtime/ModLoader/Private/ModPackageTargets.inl")
+        set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModPackageTargets.inl")
     elseif(resource MATCHES "/ModContentTargets[.]inl$")
-        set(resource "../../../../Source/Runtime/ModLoader/Private/ModContentTargets.inl")
-    elseif(resource MATCHES "/ModAuthorNativeImage[.](cpp|h)$")
-        # The author Editor compiles the UE-owned validator in its private module.
-        if(CMAKE_MATCH_1 STREQUAL "cpp")
-            set(resource "../../../../Source/Runtime/Core/HAL/Private/AuthorSDK/ModAuthorNativeImage.inl")
-        else()
-            set(resource "../../../../Source/Runtime/Core/HAL/Private/AuthorSDK/ModAuthorNativeImage.h")
-        endif()
+        set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModContentTargets.inl")
+    elseif(resource MATCHES "/ModPackageFormat[.]h$")
+        set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h")
     elseif(resource STREQUAL "Source/DevelopmentEditor/DevelopmentEditor.Build.cs")
         set(resource "DevelopmentEditor.Build.cs")
     elseif(resource MATCHES "^Source/DevelopmentEditor/(Private/.+)$")

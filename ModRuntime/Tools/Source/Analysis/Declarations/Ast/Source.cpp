@@ -164,6 +164,12 @@ std::optional<Source::Range> Source::Offsets(ClangLibrary& Clang, CXSourceRange 
 	return Range{*Begin, *End};
 }
 
+bool Source::IsEditorOnly(std::size_t ByteOffset) const
+{
+	return std::ranges::any_of(EditorOnlyRanges, [ByteOffset](const Range& Span)
+	                           { return Span.Begin <= ByteOffset && ByteOffset < Span.End; });
+}
+
 std::optional<ExportMacro> Source::ReadMacro(ClangLibrary& Clang, CXCursor Expansion) const
 {
 	const auto Range = Offsets(Clang, Clang.clang_getCursorExtent(Expansion));
@@ -172,8 +178,7 @@ std::optional<ExportMacro> Source::ReadMacro(ClangLibrary& Clang, CXCursor Expan
 	{
 		return std::nullopt;
 	}
-	if (std::ranges::any_of(EditorOnlyRanges, [&](const Source::Range& EditorRange)
-	                        { return EditorRange.Begin <= Range->Begin && Range->Begin < EditorRange.End; }))
+	if (IsEditorOnly(Range->Begin))
 	{
 		return std::nullopt;
 	}

@@ -22,9 +22,19 @@ Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源�
 
 插件已包含 [Wasmtime 48.0.11 头文件和静态库](../ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
 
+作者 SDK 将 C++ 编译为标准 wasm32。Windows、macOS、Linux、iOS 和 Android 游戏都使用 Wasmtime 的 `pulley64` 目标。自备的 Wasmtime 必须包含 Cranelift 和 Pulley。前者把 WASM 转成解释器字节码，后者执行字节码。开发者无需为 Mod 开启原生 JIT。
+
 ## 开放能力并接入玩法
 
-在 `Config/DefaultGameMod.ini` 的 `[ModExportMetadata]` 节设置游戏专属选项。例如 `+APIPermissions=ScoreWrite` 添加权限选项。为公开能力发布稳定 ID、权限及受支持的签名。C++ 导出标记位于 `ExportMetadata`。直接调用子系统或加载器接口的游戏模块须声明对应的 `ModAPI` 或 `ModLoader` 依赖。
+在 `Config/DefaultGameMod.ini` 的 `[ModExportMetadata]` 节设置游戏专属选项。例如 `+APIPermissions=ScoreWrite` 添加权限选项。为公开能力发布稳定 ID、权限及受支持的签名。C++ 导出标记位于 `ExportMetadata`。游戏模块应按使用的接口声明 UE 模块依赖。
+
+| 直接使用的接口 | 模块依赖 |
+| --- | --- |
+| `UModAPIHostSubsystem`、`UModExtensionSubsystem`、Hook、事件、服务、存档和网络握手 | `ModEnv` |
+| 游戏 API 注册表、导出类型、对象绑定和权限 | `ModAPI` |
+| `IModLoaderModule` 和归档安装 | `ModLoader` |
+
+`UModAPIHostSubsystem` 和 `UModExtensionSubsystem` 的 C++ 名称保持不变，反射路径分别为 `/Script/ModEnv.ModAPIHostSubsystem` 和 `/Script/ModEnv.ModExtensionSubsystem`。使用 `ExportMetadata.ConfigureExportModule` 的模块会自动获得 `ModEnv` 依赖。游戏代码无需直接初始化 Wasmtime 或两种执行器。
 
 | 导出 | C++ 声明 | 接入方式 |
 | --- | --- | --- |
@@ -46,21 +56,23 @@ int32 ChangeScore(int32 Delta);
 1. 启动扫描选中的包完成准入且 API 宿主就绪后，框架启动默认的 GameInstance Mod 会话。游戏若显式选择包集合或授权，设置 `bPrepareWorldAtStartup=False`，在准备首个 World 前调用 `UModAPIHostSubsystem::StartExtensionSession` 指定选择。每个持久化 Mod 实例在会话中收到一次加载完成回调。
 2. 在 Game Thread 提前登记启动所需的 World 提供者、内容槽和必需的 Patch 锚点。单机默认由 World 子系统的 `OnWorldBeginPlay` 在 GameMode 启动 Actor 之前调用 `UModExtensionSubsystem::Prepare`。宿主使用自定义 World 策略时，在首次受影响的玩法调用前显式准备。要求计划就绪才能开局的游戏，在调用 `Super::StartPlay` 前校验 `IsReady`，并通过 `SetFailureHandler` 或 `GetFailure` 报告错误。C++ Actor 在 `Super::BeginPlay()` 返回后调用需要绑定该 Actor 的初始化 Hook。
 3. 多人游戏将握手接入连接准入。登录时校验发行及契约身份，Join 前要求客户端确认就绪计划。加载存档时在应用 World 效果前校验发行物与必需 Mod，并提供 Mod 数据和持久引用的迁移。
-4. 关闭时调用 `Stop` 停止接收并排空回调，同时清理游戏持有的引用。GameInstance 的 Mod 状态跨地图保留，进入新 World 后重新获取绑定。全部 World 排空后可以调用 `EndExtensionSession` 结束会话。替换已加载的原生版本时启动新进程。
+4. 关闭时调用 `Stop` 停止接收并排空回调，同时清理游戏持有的引用。GameInstance 的 Mod 状态跨地图保留，进入新 World 后重新获取绑定。全部 World 排空后可以调用 `EndExtensionSession` 结束会话。环境先释放实例，再释放包租约。
 
 API 参考提供可用接入入口及签名。 [API 参考](API/README.zh-CN.md)
 
-为 C++20 原生作者在源类型上导出玩法 API、允许的 Hook 阶段和 Event。MDT 将这些声明生成为相应的 SDK 行为类。例如游戏中的 `AExampleCharacter` 对应作者在 `ExampleCharacter.h` 中继承的 `UExampleCharacter`。游戏端导出名称和签名决定作者可用的行为方法。`FString` 值参数和常量引用参数使用有长度限制的 UTF-8 传输。从 Hook 和 Event 覆写中调用 API 时，适用同一套已发布的 API 契约。
+为面向 WASM 的 C++20 作者在源类型上导出玩法 API、允许的 Hook 阶段和 Event。MDT 将这些声明生成为相应的 SDK 行为类。例如游戏中的 `AExampleCharacter` 对应作者在 `ExampleCharacter.h` 中继承的 `UExampleCharacter`。游戏端导出名称和签名决定作者可用的行为方法。`FString` 值参数和常量引用参数使用有长度限制的 UTF-8 传输。从 Hook 和 Event 覆写中调用 API 时，适用同一套已发布的 API 契约。
 
-如需提供对象操作，在 `Prepare` 前填写 `FWorldPolicy::NativeObjects`。每个别名对应确切导出的 World `TypeId` 和供自定义授权策略使用的权限 ID。设置弱引用 `Object` 后，Native SDK 和反射行为类的类型化查找节点都可以使用该别名。设置明确的 `FSoftClassPath` 以加载获准类，包括蓝图类。使用 `bCreate` 授权构造普通 UObject，使用 `bRetain` 授权强引用租约。通过 `bReadOnly` 控制别名是否允许经导出 API 修改对象。使用时校验注册的投影、当前 World 和设置的权限限制。
+如需提供对象操作，在 `Prepare` 前填写 `FWorldPolicy::NativeObjects`。每个别名对应确切导出的 World `TypeId` 和供自定义授权策略使用的权限 ID。设置弱引用 `Object` 后，WASM SDK 和反射行为类的类型化查找节点都可以使用该别名。设置明确的 `FSoftClassPath` 以加载获准类，包括蓝图类。使用 `bCreate` 授权构造普通 UObject，使用 `bRetain` 授权强引用租约。通过 `bReadOnly` 控制别名是否允许经导出 API 修改对象。使用时校验注册的投影、当前 World 和设置的权限限制。
 
 对于已导出的本地玩家提供者，在 `NativePlayers` 中为其添加别名，指定确切的类型、本地玩家和权限 ID。SDK 的 `FGamePlayer` 使用现有玩家作用域和提供者注册表。玩家或控制器发生变化时撤销原上下文。
 
-World 计划和服务绑定通过验证后，Native SDK 生命周期实例收到 `OnModWorldReady`。`ReflectNativeMod` 可在游戏线程通过 v0 缓冲区协议访问指定 Mod 自有对象的反射。 [Native API 参考](API/README.zh-CN.md#native-sdk)
+World 计划和服务绑定就绪后，宿主向声明了 `OnModWorldReady` 的生命周期实现发送通知。通过导出函数开放游戏操作，只传入必要的对象、别名和值。游戏对象属性不直接投影。World 或玩家发生变化后重新取得对应句柄。
+
+每个注册扩展类直接继承一个 SDK 父类。同一 Mod 可以为同一 SDK 父类提供两个 WASM 实现和两个蓝图实现。每个类有独立实例，分别注册回调。一次 Event 通知所有匹配订阅，游戏对两种语言统一排序。每个 On 包装回调须调用一次续调，下游已提交时禁止重放原操作。
 
 ### 发布蓝图行为父类
 
-MDT 使用与 Native SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+MDT 使用与 C++ SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## 构建宿主
 
@@ -71,6 +83,11 @@ ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory
 ~~~
 
 使用 IDE 或 UE 自带的构建脚本构建 Editor 或 Game 目标。UBT 提供当前目标已配置的工程模块和插件模块。框架为这些模块生成绑定，并在 `Intermediate/ModTools/Sources` 下准备编译副本，其中包括各模块 `.Build.cs` 同层的 `.cpp`。
+
+移动端游戏只面向 ARM64 真机。发布 SDK 时，在生成 APK 或 IPA 前对暂存的游戏工程运行发行工具，并将写入 `Content` 的版本信息一并打包。
+
+- Android 使用原始 ARM64 `.so` 的链接凭据，资源文件名为 `ModRuntimeRelease.json`。
+- iOS 和 iPadOS 使用执行真机链接的 Mac 生成的链接凭据，资源文件名为 `modruntimerelease.json`。
 
 C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 
@@ -85,22 +102,48 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 ## 一键生成作者 SDK
 
 1. 在游戏 Editor 中点击 **工具 → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModTool sdk build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
-2. 将该插件目录复制到独立 Mod 工程的 `Plugins/` 下，然后打开 Mod 工程，在工具栏点击 **打包 Mod**。SDK 在本机 Cook 该工程的内容，自动确定版本，并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。
+2. 将该插件目录复制到独立 Mod 工程的 `Plugins/` 下，打开 Mod 工程，在工具栏点击 **打包 Mod**。成品写入 `Saved/PackagedMods/`。
 
-生成使用游戏工程当前导出的 API 和 UE 打包后端。打包支持 Windows Editor 的 Win64/x64、Win64/ARM64、Linux/x64、LinuxArm64/ARM64，以及 macOS Editor 的 Mac/x64、Mac/ARM64。使用安装了这些目标平台支持的匹配 UE Editor。MDT 在 Windows 上准备原生编译器，macOS 使用 UE 所需的本机 Apple 工具链。
+纯 WASM 工程跳过平台选择和 Cook，生成 `<工程名>-<版本>.mod`。使用兼容游戏与 SDK 的玩家可以在下列六个目标上共用这一份文件。
 
-SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己的资产和临时工作目录。生成的插件可以独立复制，包含公开的 UE 和独立原生接口。
+含蓝图或其他 UE 资产时，每次选择一个目标。编辑器按本机 UE 平台支持和 SDK 列出可用项，优先选中当前编辑器对应的目标。iOS 和 iPadOS 需要在 Mac 上 Cook。
+
+| 游戏目标 | 打包请求中的 `cookTarget` | UE Cook 平台 |
+| --- | --- | --- |
+| Windows PC | `Win64/x64` | Windows |
+| Linux PC | `Linux/x64` | Linux |
+| Android | `Android/arm64` | Android_ASTC |
+| iOS / iPadOS | `IOS/arm64` | IOS |
+| macOS Intel | `Mac/x64` | Mac |
+| macOS Apple Silicon | `Mac/arm64` | Mac |
+
+例如，同一版本可以分别发布 `Example-1.0.0-Win64-x64.mod` 和 `Example-1.0.0-Android-arm64.mod`。按游戏目标分发对应的文件。混合包的 WASM 和资产一起加载，平台或架构不匹配时整包拒绝。需要固定归档摘要时，为每个目标使用对应文件的 SHA-256。
+
+SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己的资产和临时工作目录。生成的插件可以独立复制，包含公开的 UE 和 C++ SDK 制作接口。
 
 ## 安装与准入 Mod 包
 
-已发布的 `.mod` 是单文件 UMFMOD v0 归档。逻辑清单记录 Mod 身份、版本、包命名空间、生命周期及扩展声明。索引记录各目标的 Cooked 载荷、游戏发行身份和完整性摘要。各目标也可以包含独立原生库。扩展声明版本独立于归档版本。
+`ModManagement` 负责安装清单和启用配置，将选中的路径和版本交给 `ModLoader`。`ModEnv` 在 GameInstance 中固定选择并启动执行器。Mod ID 采用作者工程 `[Mod] Guid` 的 32 位小写数字格式。可用 `+PinnedVersions=<ModId>=<版本>` 选择一个发行版。版本号只用于选择，含 UE 资产时还需批准所选平台文件的 SHA-256。
 
-加载器按宿主平台和架构选取载荷。游戏和 SDK 兼容性由已安装游戏的版本或配置的版本范围决定。选中的载荷须使用宿主的 UE 构建和 Cooked 后端。未加密的 Cooked 内容须位于各自独立包根。包根或路径冲突会导致准入失败。
+`.mod` 归档逐项列出实现类 ID、直接 SDK 父类、作用域、执行器、入口和回调。包可以包含 WASM、Cooked 蓝图行为或两者。宿主核对资源目标、归档、玩法契约和授权。任何必需实现准备失败都会拒绝整包计划。
+
+游戏开发者决定玩家可以从哪里下载或导入 Mod、是否启用以及何时加载。在游戏侧完成下载，再在游戏线程调用 `Mod::Loader::IModLoaderModule::Get().LoadPackage(Input, Policy)`。同一次加载只需选择一个输入。下载过程可以在后台进行，加载调用本身是同步的。
+
+| 输入 | 使用方式 |
+| --- | --- |
+| `const FString&` | 传入游戏可读取的本地 `.mod` 文件路径。 |
+| `TConstArrayView<uint8>` | 传入完整的包字节，在调用返回前保持数据有效且不变。 |
+| `FArchive&` | 从当前 `Tell()` 位置读取到 `TotalSize()`。流须可读取、可定位，调用期间由加载器独占。读取后恢复原位置，恢复失败时取消挂载。 |
+
+三种入口都接受游戏提供的 `FLoadPolicy`。游戏和 SDK 兼容性由已安装游戏的版本或配置的版本范围决定。凡是含有 Cooked 资源的包，还需匹配宿主平台、架构、UE 构建和 Cooked 后端。未加密的 Cooked 内容须位于各自独立包根。包根或路径冲突会导致准入失败。
+
+游戏也可以使用默认目录发现本地文件。只使用显式加载时，可在游戏的 `[ModLoader]` 配置节设置 `bLoadAtStartup=False`。
 
 | 宿主 | 顶层 `.mod` 文件目录 |
 | --- | --- |
 | Windows 和 Linux | 实际游戏可执行文件旁的 `Mods/` |
 | macOS | `~/Library/Application Support/Epic/<工程名>/Mods/` |
+| iOS 和 Android | 游戏可写的 `FPaths::ProjectSavedDir() / TEXT("Mods")` |
 | Windows PIE | `<工程>/Binaries/Win64/Mods/` |
 
 Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor 使用 `-UsePaks -UseIoStore` 启动。若需加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 节加入 `s.AllowUnversionedContentInEditor=1`。
@@ -114,18 +157,19 @@ GameInstance 的加载完成回调可以初始化 Mod 自有状态。World 计�
 | 关闭启动发现或目录监听 | `bLoadAtStartup=False` 或 `bWatchForChanges=False`。 |
 | 选择一个集合并指定必需 Mod | `+EnabledMods=<ModId>` 和 `+RequiredMods=<ModId>`。用 `bEnableAllMods=False` 并保持启用列表为空来选择空集合。 |
 | 固定精确归档 | `+PinnedArchives=<ModId>=<归档 SHA-256>`。 |
-| 启用归档许可名单 | 使用打包结果中的 `sha256`，为每个批准包添加 `+TrustedPackageSha256=<digest>`。名单有内容时默认启用。`bEnforcePackageAllowlist=True` 即使名单为空也强制匹配。`False` 关闭检查。 |
+| 设置归档许可名单 | 使用打包结果中的 `sha256`，为每个批准的归档添加 `+TrustedPackageSha256=<digest>`。名单非空时默认对所有包强制匹配。`bEnforcePackageAllowlist=True` 且名单为空时，所有包都会被拒绝。启用强制匹配时，固定归档也必须在名单中。 |
+| 单独控制 Cooked 内容准入 | `bEnforcePackageAllowlist=False` 关闭对所有包的统一名单要求。此时纯 WASM 包无需列入名单。含 Cooked 资源的包（包括蓝图包和混合包）仍须匹配 `TrustedPackageSha256` 或该 Mod 的 `PinnedArchives`，否则加载器会在挂载前返回 `Untrusted`。 |
 | 准入注册表不同的兼容目标或获准的等价归档 | 各兼容目标的 `NetworkBaseCompatibilitySha256` 均设置为获准的共同摘要。对于获准的等价 Mod 发行，使用 `+GameplayReleases=<归档 SHA-256>=<ReleaseId>=<兼容性 SHA-256>`。 |
 
-SDK 使用 C ABI 头文件编译原生扩展，并检查各目标原生库。原生库具有游戏进程权限。
+旧原生 Mod 需使用匹配的 SDK 重新构建。把多层 Mod 扩展继承改为直接继承 SDK 类，重新 Cook 受影响的蓝图。宿主不再打开第三方动态库或提供 v0 反射入口。请保留 Cooked 内容准入策略，UE 蓝图可达的引擎函数库、资产加载和资源消耗仍需单独约束。
 
 游戏代码可在开放玩法前于 Game Thread 调用 `IModLoaderModule::LoadPackage` 或 `LoadDirectory`，并处理完成结果。监听目录可发现新包。验证替换版本时启动新进程。
 
 ## 验证完整发行
 
 1. 将生成的 SDK 插件复制到独立 Mod 工程的 `Plugins/` 下。用匹配的 Editor 打开，在 `Content/` 下创建资产或地图。
-2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":0,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中发布 Event，并确认 Mod 收到它。
-3. 点击编辑器工具栏的 **打包 Mod**。SDK 在本机构建该套件的全部目标，自动分配版本并写出 `Saved/PackagedMods/<工程名>-<版本>.mod`。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
-4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用原生回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
+2. 若验证 Event，在工程内容中创建继承 **Mod Instance** 的具体蓝图类。在 **On Mod Register** 中用 **Register Mod Extension** 注册游戏 SDK 的 ID 和匹配的观察回调。在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` 并填入实际 ID。SDK 会自动读取声明并补齐签名。在游戏中发布 Event，并确认 Mod 收到它。
+3. 点击编辑器工具栏的 **打包 Mod**。含资源时选择一个目标，确认 `Saved/PackagedMods/` 中的文件带有对应平台和架构后缀。纯 WASM 包跳过 Cook，文件名不带平台后缀。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用 WASM 和蓝图回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 
-作者 SDK 随附独立指南，供编写完整扩展清单及使用原生回调。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
+作者 SDK 随附独立指南，供编写完整扩展清单及使用回调。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)

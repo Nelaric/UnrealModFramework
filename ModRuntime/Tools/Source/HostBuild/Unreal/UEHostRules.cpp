@@ -106,14 +106,19 @@ void UEHostRules::StageSources(const fs::path& Project, std::string_view Target,
 	const BuildLock Lock(HostTargets / "Sources");
 	for (const auto& Architecture : fs::directory_iterator(Path::FileSystemPath(HostTargets)))
 	{
+		const auto Name = Architecture.path().filename();
 		const auto TargetFile = Architecture.path() / "Target.json";
-		if (!fs::is_regular_file(TargetFile) ||
-		    !ContextDocument::ReadJson(TargetFile).at("target").value("stockSourceCopies", false))
+		if (!fs::is_regular_file(TargetFile))
 		{
 			continue;
 		}
-		const auto Sources = ModTools / "Sources" / Variant / Architecture.path().filename();
-		const auto Generated = ModTools / "ModHeaderTool/Generated" / Variant / Architecture.path().filename();
+		const auto Descriptor = ContextDocument::ReadJson(TargetFile);
+		if (!Descriptor.at("target").value("stockSourceCopies", false))
+		{
+			continue;
+		}
+		const auto Sources = ModTools / "Sources" / Variant / Name;
+		const auto Generated = ModTools / "ModHeaderTool/Generated" / Variant / Name;
 		std::map<fs::path, Json> Rewrites;
 		const auto HookMap = Generated / "Diagnostics/HookSources.json";
 		if (fs::is_regular_file(Path::FileSystemPath(HookMap)))

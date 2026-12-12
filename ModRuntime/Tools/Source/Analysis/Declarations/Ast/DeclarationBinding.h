@@ -13,6 +13,7 @@
 
 #include <clang-c/Index.h>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -26,7 +27,8 @@ public:
 	 * @param Model Model supplied for the current operation.
 	 * @param Clang Loaded libclang interface for the current analysis.
 	 * @param Method Method supplied for the current operation.
-	 * @param API API supplied for the current operation.
+	 * @param API Export under construction. Only class-selected private methods carry access sites.
+	 * @throws std::runtime_error If the access level or calling projection is unsupported.
 	 */
 	static void BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, APIExport& API);
 	/** @brief Binds a marker to its following declaration and resolves export
@@ -40,6 +42,20 @@ public:
 	 */
 	static APIExport Bind(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, const Source& Source,
 	                      CXCursor Method);
+
+	/** @brief Resolves an API after marker placement and method selection.
+	 * @param Model Owns the resolved type identities for this generation.
+	 * @param Clang Library owning the live method cursor.
+	 * @param Macro Validated API metadata, moved into the result.
+	 * @param Method Direct member in the current translation unit.
+	 * @param bReflected Whether the source declares a UFUNCTION.
+	 * @param Access Host insertion sites, only for a class-selected private member.
+	 * @param ClassScope Scope established by an explicit API of the same class, if available.
+	 * @return An owned export without AST references. Invalid signatures throw at the declaration.
+	 */
+	static APIExport BindMethod(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, CXCursor Method,
+	                            bool bReflected, std::optional<PrivateMemberAccess> Access,
+	                            std::string_view ClassScope);
 
 	/** @brief Checks the gap for the declaration binding.
 	 * @param Macro Macro supplied for the current operation.
