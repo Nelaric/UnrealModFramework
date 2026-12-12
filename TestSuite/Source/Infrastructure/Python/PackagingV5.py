@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Independent UMFMOD v5 test fixtures and assertions, used by packaging tests only."""
+"""Read author SDK archives and construct the pinned UMFMOD v5 fixtures for Game tests."""
 
 import hashlib
 import json
@@ -98,14 +98,14 @@ class Archive:
     kind: int = 0
 
     @classmethod
-    def read(cls, source, *, allow_legacy_fixture=False):
+    def read(cls, source, *, expected_major=5, allow_legacy_fixture=False):
         with source.open("rb") as stream:
             header = stream.read(HEADER.size)
             (magic, major, minor, size, start, logical, index, index_size, total, flags) = HEADER.unpack(header)
             expect_equal(
                 (magic, major, minor, size, start, total),
-                (MAGIC, 5, 0, HEADER.size, HEADER.size, source.stat().st_size),
-                "UMFMOD v5 header",
+                (MAGIC, expected_major, 0, HEADER.size, HEADER.size, source.stat().st_size),
+                f"UMFMOD v{expected_major} header",
             )
             require(flags in PUBLISHED_TARGETS, f"Unsupported package kind {flags}")
             trailer_size = total - index - index_size
@@ -142,7 +142,7 @@ class Archive:
         expect_equal(
             actual,
             [(target.platform, target.architecture, target.cook) for target in targets],
-            "The published archive includes every target required by its package kind in v5 order",
+            "The published archive includes every target in the order required by its package kind",
         )
         for group, target in zip(self.groups, targets, strict=True):
             require(group["entries"], f"No payload for {target.name}")

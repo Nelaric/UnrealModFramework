@@ -175,7 +175,7 @@ def package(context, project, *, extensions=None, env=None):
         encode(
             {
                 "format": "UMF.ModPackageBuildRequest",
-                "schemaVersion": 5,
+                "schemaVersion": 0,
                 "packageProject": True,
                 "pluginName": PROJECT,
                 "modVersion": "1.0.0",
@@ -228,7 +228,7 @@ def compile_with_sdk():
         return
     output_of(process, "Package the Mod with the copied author SDK")
     expect_equal((result["status"], Path(result["artifact"])), ("Packaged", archive), "Mod packaging result")
-    published = Archive.read(archive)
+    published = Archive.read(archive, expected_major=0)
     expect_equal(published.kind, 2 if context.platform == "Win64" else 1, "Author SDK target group")
     published.verify_targets()
     published.verify_payloads()
@@ -282,7 +282,7 @@ def invalid_source(case):
         diagnostic = "Could not read native source"
     elif case == "Traversal":
         extensions = root / "Extensions.json"
-        extensions.write_bytes(encode({"schemaVersion": 2, "content": [{"asset": f"/{PROJECT}/../Outside.Outside"}]}))
+        extensions.write_bytes(encode({"schemaVersion": 0, "content": [{"asset": f"/{PROJECT}/../Outside.Outside"}]}))
         diagnostic = "Invalid extension manifest, SDK contract, or asset path."
     else:
         raise ValueError(f"Unknown source validation case: {case}")
