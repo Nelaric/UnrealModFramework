@@ -12,6 +12,7 @@ import tempfile
 import time
 from http.client import IncompleteRead
 from pathlib import Path, PurePosixPath
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 from development import UMFCI_REPOSITORY, api, is_digest, open_api, require
@@ -30,7 +31,12 @@ ARCHIVES = {
 def release_record(tag, token):
     require(token, "Set UMFCI_READ_TOKEN in the development-engine environment")
     require(api(UMFCI_API, token)["private"] is True, "The UE release must come from private UMFCI")
-    release = api(f"{UMFCI_API}/releases/tags/{tag}", token)
+    try:
+        release = api(f"{UMFCI_API}/releases/tags/{tag}", token)
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        raise ValueError(f"UMFCI {tag} is not published or is inaccessible to UMFCI_READ_TOKEN") from error
     require(
         release["tag_name"] == tag
         and release["published_at"]

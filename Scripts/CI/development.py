@@ -14,7 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from build_matrix import EDITORS, GAMES
+if __package__:
+    from .build_matrix import EDITORS, GAMES
+else:
+    from build_matrix import EDITORS, GAMES
 
 CONTROL = Path(__file__).resolve().parents[2]
 REPOSITORY = "Nelaric/UnrealModFramework"

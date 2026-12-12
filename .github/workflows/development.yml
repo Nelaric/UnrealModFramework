@@ -258,6 +258,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build And Test Editor
         id: target
         uses: ./.github/actions/development-target
@@ -289,6 +292,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build And Test Editor
         id: target
         uses: ./.github/actions/development-target
@@ -320,6 +326,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build And Test Editor
         id: target
         uses: ./.github/actions/development-target
@@ -351,6 +360,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build Editor, Package Game And Load Mods
         id: target
         uses: ./.github/actions/development-target
@@ -381,6 +393,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build Editor, Package Game And Load Mods
         id: target
         uses: ./.github/actions/development-target
@@ -411,6 +426,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build Editor, Package Game And Load Mods
         id: target
         uses: ./.github/actions/development-target
@@ -441,6 +459,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build Editor, Package Game And Load Mods
         id: target
         uses: ./.github/actions/development-target
@@ -471,6 +492,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            Scripts/CI
       - name: Build Editor, Package Game And Load Mods
         id: target
         uses: ./.github/actions/development-target
