@@ -14,6 +14,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
+#include "UObject/NameTypes.h"
 
 namespace ModContent::MaterialMaps
 {
@@ -209,7 +210,8 @@ bool FindBlock(TConstArrayView<uint8> Bytes, const FString& Platform, TFunctionR
 	return Block.BodySize != 0 && Work >= 0;
 }
 
-bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCount, bool bVTable)
+bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCount, bool bVTable, int32 PatchSize,
+                 FSurfaceLayout& Surface)
 {
 	if (Groups > uint32(Reader.Remaining() / 12))
 	{
@@ -230,6 +232,13 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCo
 			{
 				return false;
 			}
+			if (Surface.ImageSize &&
+			    (PatchSize > Surface.ImageSize - int32(Offset) || Surface.Overlaps(int32(Offset), PatchSize)))
+			{
+				// No relocation may alias the numeric defaults. An exact
+				// import can still use the original unmodified stream.
+				Surface = {};
+			}
 		}
 	}
 	return true;
@@ -239,19 +248,37 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCo
 // identity and one before its frozen object. Walk the pointer tables and
 // patches by their wire sizes. None of these records can be reconstructed
 // by using a live object's vtable or pointer values.
-bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, int32 NameCount)
+bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, int32 NameCount, FSurfaceLayout& Surface)
 {
 	const auto& Id = Map.GetShaderMapId();
 	const auto& Layout = Id.LayoutParams;
 	uint8 Quality;
 	uint32 Size;
-	if (!Reader.Word(1) || !Reader.Word(1) || !Reader.Read(Quality) || Quality != Id.QualityLevel ||
-	    !Reader.Word(uint32(Id.FeatureLevel)) || !Reader.Hash(Id.CookedShaderMapIdHash) ||
-	    !Reader.Word(Layout.MaxFieldAlignment) || !Reader.Word(Layout.Flags) ||
-	    !Reader.Word(Layout.MaxFieldAlignment) || !Reader.Word(Layout.Flags) || !Reader.Read(Size) || Size < 8 ||
-	    Size != Map.GetFrozenContentSize() || !Reader.Skip(Size))
+	if (!Reader.Word(1) || !Reader.Word(1))
 	{
 		return false;
+	}
+	const int32 QualityOffset = Reader.At;
+	if (!Reader.Read(Quality) || Quality != Id.QualityLevel || !Reader.Word(uint32(Id.FeatureLevel)))
+	{
+		return false;
+	}
+	const int32 IdentityOffset = Reader.At;
+	if (!Reader.Hash(Id.CookedShaderMapIdHash) || !Reader.Word(Layout.MaxFieldAlignment) ||
+	    !Reader.Word(Layout.Flags) || !Reader.Word(Layout.MaxFieldAlignment) || !Reader.Word(Layout.Flags) ||
+	    !Reader.Read(Size) || Size < 8 || Size != Map.GetFrozenContentSize() || !Reader.Skip(Size))
+	{
+		return false;
+	}
+	if (Surface.ImageSize)
+	{
+		Surface.QualityOffset = QualityOffset;
+		Surface.IdentityOffset = IdentityOffset;
+		Surface.ImageOffset = Reader.At - int32(Size);
+		if (uint32(Surface.ImageSize) != Size || !Surface.Matches(Reader.Bytes))
+		{
+			Surface = {};
+		}
 	}
 	int32 Dependencies;
 	if (!Reader.Read(Dependencies) || Dependencies < 0 || Dependencies > Reader.Remaining() / 32)
@@ -269,9 +296,9 @@ bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, int32 NameCount)
 	uint32 VTables, ScriptNames, FrozenNames;
 	return Reader.Read(Types) && Reader.Read(Factories) && Types >= 0 && Factories >= 0 &&
 	       Reader.Skip((int64(Types) + Factories) * 8) && Reader.Read(VTables) && Reader.Read(ScriptNames) &&
-	       Reader.Read(FrozenNames) && ReadPatches(Reader, VTables, Size, NameCount, true) &&
-	       ReadPatches(Reader, ScriptNames, Size, NameCount, false) &&
-	       ReadPatches(Reader, FrozenNames, Size, NameCount, false);
+	       Reader.Read(FrozenNames) && ReadPatches(Reader, VTables, Size, NameCount, true, sizeof(void*), Surface) &&
+	       ReadPatches(Reader, ScriptNames, Size, NameCount, false, sizeof(FScriptName), Surface) &&
+	       ReadPatches(Reader, FrozenNames, Size, NameCount, false, sizeof(FMemoryImageName), Surface);
 }
 
 /// Compares the inline archive directly with retained native resources.
@@ -365,14 +392,15 @@ bool MatchCode(FCursor& Reader, const FVariant& Variant, int32 PlatformIndex, FN
 	return Writer.Matches();
 }
 
-bool SelectVariants(const FProgram& Program, const FMaterialBlock& Block, FName Platform, TConstArrayView<uint8> Export,
+bool SelectVariants(FProgram& Program, const FMaterialBlock& Block, FName Platform, TConstArrayView<uint8> Export,
                     TArray<uint8>& Out)
 {
 	TArray<FMaterialResourceLocOnDisk> Selected;
 	TArray<TConstArrayView<uint8>> Streams;
 	int32 ByteCount = 0;
-	for (const FVariant& Variant : Program.Variants)
+	for (FVariant& Variant : Program.Variants)
 	{
+		FSurfaceLayout SelectedLayout;
 		const FMaterialShaderMapId& Id = Variant.Map->GetShaderMapId();
 		TConstArrayView<uint8> Match;
 		for (int32 Index = 0; Index < Block.Locations.Num(); ++Index)
@@ -387,7 +415,8 @@ bool SelectVariants(const FProgram& Program, const FMaterialBlock& Block, FName 
 			const TConstArrayView<uint8> Span =
 			    Export.Slice(Block.BodyStart + int32(Loc.Offset), int32(End - Loc.Offset));
 			FCursor Reader{Span};
-			if (ReadImage(Reader, *Variant.Map, Block.NameCount) &&
+			FSurfaceLayout Candidate = Variant.Surface;
+			if (ReadImage(Reader, *Variant.Map, Block.NameCount, Candidate) &&
 			    MatchCode(Reader, Variant, Block.PlatformIndex, Platform))
 			{
 				if (!Match.IsEmpty())
@@ -395,6 +424,7 @@ bool SelectVariants(const FProgram& Program, const FMaterialBlock& Block, FName 
 					return false;
 				}
 				Match = Span;
+				SelectedLayout = Candidate;
 			}
 		}
 		if (Match.IsEmpty() || Match.Num() > Block.BodySize - ByteCount)
@@ -402,6 +432,7 @@ bool SelectVariants(const FProgram& Program, const FMaterialBlock& Block, FName 
 			return false;
 		}
 		Selected.Add(FMaterialResourceLocOnDisk{uint32(ByteCount), uint8(Id.FeatureLevel), uint8(Id.QualityLevel)});
+		Variant.Surface = SelectedLayout;
 		Streams.Add(Match);
 		ByteCount += Match.Num();
 	}
@@ -415,9 +446,26 @@ bool SelectVariants(const FProgram& Program, const FMaterialBlock& Block, FName 
 	int32 Count = Selected.Num();
 	Writer << Count;
 	Writer.Serialize(const_cast<uint8*>(Export.GetData()) + Block.NameStart, Block.NameEnd - Block.NameStart);
+	Program.NameEnd = int32(Writer.Tell());
 	Writer << Selected << ByteCount;
-	for (const auto& Stream : Streams)
+	for (int32 Index = 0; Index < Streams.Num(); ++Index)
 	{
+		const auto& Stream = Streams[Index];
+		FSurfaceLayout& Layout = Program.Variants[Index].Surface;
+		if (Layout.ImageSize)
+		{
+			// Rebase only after the actual native location table has
+			// been emitted. Offsets in the original export are obsolete.
+			if (Writer.Tell() < 0 || Writer.Tell() > MAX_int32 - Stream.Num())
+			{
+				return false;
+			}
+			Layout.Start = int32(Writer.Tell());
+			Layout.Length = Stream.Num();
+			Layout.QualityOffset += Layout.Start;
+			Layout.IdentityOffset += Layout.Start;
+			Layout.ImageOffset += Layout.Start;
+		}
 		Writer.Serialize(const_cast<uint8*>(Stream.GetData()), Stream.Num());
 	}
 	if (Program.bBaseMaterial)

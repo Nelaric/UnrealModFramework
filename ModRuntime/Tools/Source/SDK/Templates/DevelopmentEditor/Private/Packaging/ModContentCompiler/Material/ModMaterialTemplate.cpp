@@ -4,6 +4,8 @@
  */
 #include "ModMaterialTemplate.h"
 
+#include "ModSurfaceCompiler.h"
+
 #include "Material/ModMaterialProgram.h"
 #include "Material/ModMaterialRoots.h"
 
@@ -358,6 +360,16 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, ModContent::FResource
 		{
 			return true;
 		}
+	}
+	if (!bMatchedGraph && Material.GetClass() == UMaterial::StaticClass())
+	{
+		FString Reason;
+		if (CompileSurface(static_cast<UMaterial&>(Material), Slot, Reason))
+		{
+			return true;
+		}
+		Error = Material.GetPathName() + TEXT(": ") + Reason;
+		return false;
 	}
 	if (bMatchedGraph)
 	{

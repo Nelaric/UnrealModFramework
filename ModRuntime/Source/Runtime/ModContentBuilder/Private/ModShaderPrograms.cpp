@@ -11,35 +11,19 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
 #include "HAL/PlatformProperties.h"
-#include "Material/ModMaterialProgram.h"
 #include "Material/ModMaterialRoots.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/App.h"
 #include "ModDerivedData.h"
 #include "Niagara/ModNiagaraProgram.h"
 #include "RHI.h"
-#include "Serialization/MemoryReader.h"
 #include "UObject/Package.h"
 
 namespace ModContent
 {
 namespace ShaderPrograms
 {
-bool MaterialOwner(const FResourceSlot& Slot, FString& Owner)
-{
-	if (Slot.Version != MaterialIR::ProgramVersion || Slot.Input.IsEmpty() ||
-	    Slot.Input.Num() > MaterialIR::MaxProgramSize || !Slot.Dependencies.IsEmpty())
-	{
-		return false;
-	}
-	FMemoryReader Reader(Slot.Input, true);
-	Reader.ArMaxSerializeSize = NAME_SIZE;
-	uint8 StaticInstance = 0;
-	Reader << StaticInstance << Owner;
-	return !Reader.IsError() && StaticInstance <= 1 && !Owner.IsEmpty() && FCString::Strlen(*Owner) == Owner.Len() &&
-	       Owner.Len() < NAME_SIZE && !Owner.Contains(TEXT(":")) && Owner.Contains(TEXT(".")) &&
-	       Owner.ToLower().Equals(Owner, ESearchCase::CaseSensitive);
-}
-
 bool ResolveOwner(const IAssetRegistry& Registry, const TArray<FString>& Roots, const FString& Name, bool bSystem,
                   TArray<FSoftObjectPath>& Paths, FString& Error)
 {
@@ -91,11 +75,12 @@ bool CollectShaderRequests(const FPortableContent& Content, int32& Remaining, FS
 		{
 			TMap<FString, FString>* Bindings = nullptr;
 			FString Name;
+			FString Key;
 			if (Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive))
 			{
-				if (!ShaderPrograms::MaterialOwner(Slot, Name))
+				if (!GetMaterialRequest(Slot, Name, Key, Error))
 				{
-					Error = TEXT("Invalid host material selector in ") + Package.PackageName;
+					Error = Package.PackageName + TEXT(": ") + Error;
 					return false;
 				}
 				Bindings = &Result.Materials;
@@ -110,14 +95,15 @@ bool CollectShaderRequests(const FPortableContent& Content, int32& Remaining, FS
 				}
 				Bindings = &Result.Systems.FindOrAdd(Program.Owner);
 				Name = MoveTemp(Program.Script);
+				Key = Digest(Slot.Input);
 			}
 			else
 			{
 				continue;
 			}
-			// Multiple scripts can belong to the same system. Charge each
-			// distinct shader request but only stream its owner once.
-			const FString Key = Digest(Slot.Input);
+			// The same host program may serve many distinct surface graphs.
+			// Only its binding participates in deduplication here. Resource
+			// keys include each complete expression stream independently.
 			const FString* Previous = Bindings->Find(Name);
 			if (Key.IsEmpty() || (Previous && *Previous != Key))
 			{

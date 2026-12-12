@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModMaterialBuilder.cpp
- * @brief Selects a trusted renderer permutation on the game thread.
+ * @brief Binds host shader maps to exact imports and portable surfaces.
  */
 #include "ModMaterialBuilder.h"
 
@@ -9,9 +9,13 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/PlatformMemory.h"
 #include "Material/ModMaterialProgram.h"
+#include "Material/ModSurfaceProgram.h"
 #include "ModDerivedData.h"
 #include "RHI.h"
+#include "RHIStrings.h"
+#include "Serialization/MemoryReader.h"
 #include "UObject/Package.h"
+#include "UnrealEngine.h"
 
 namespace ModContent
 {
@@ -21,11 +25,67 @@ struct FMaterialMapCatalog
 	TMap<FString, MaterialMaps::FProgram> Programs;
 	FString Identity;
 	FName Platform;
+	int32 QualityLevel = INDEX_NONE;
 };
 
 namespace MaterialMaps
 {
-bool CaptureVariant(FMaterialResource& Resource, FProgram& Program)
+// The host lookup uses the exact v2 selector in either protocol. No
+// expression data from a surface can nominate a different shader owner.
+struct FSelection
+{
+	SurfaceIR::FProgram Surface;
+	FString Owner;
+	FString Key;
+
+	bool Read(const FResourceSlot& Slot, FString& Error)
+	{
+		const bool bSurface = Slot.Version == SurfaceIR::Version;
+		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
+		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
+		    Slot.Input.Num() > MaterialIR::MaxProgramSize)
+		{
+			Error = TEXT("Invalid material program reference.");
+			return false;
+		}
+		if (bSurface && !SurfaceIR::Decode(Slot, Surface, Error))
+		{
+			return false;
+		}
+		const TArray<uint8>& Binding = bSurface ? Surface.Template : Slot.Input;
+		FMemoryReader Reader(Binding, true);
+		Reader.ArMaxSerializeSize = NAME_SIZE;
+		uint8 StaticInstance = 0;
+		Reader << StaticInstance << Owner;
+		if (Reader.IsError() || StaticInstance > 1 || Owner.IsEmpty() || FCString::Strlen(*Owner) != Owner.Len() ||
+		    Owner.Len() >= NAME_SIZE || Owner.Contains(TEXT(":")) || !Owner.Contains(TEXT(".")) ||
+		    !Owner.ToLower().Equals(Owner, ESearchCase::CaseSensitive))
+		{
+			Error = TEXT("Invalid host material selector.");
+			return false;
+		}
+		if (bSurface)
+		{
+			FString Base;
+			Reader << Base;
+			if (Reader.IsError() || StaticInstance || !Owner.Equals(SurfaceIR::TemplatePath, ESearchCase::IgnoreCase) ||
+			    !Base.Equals(Owner, ESearchCase::CaseSensitive))
+			{
+				Error = TEXT("A portable surface must select the installed base material.");
+				return false;
+			}
+		}
+		Key = Digest(Binding);
+		if (Key.IsEmpty())
+		{
+			Error = TEXT("Cannot hash the host material binding.");
+			return false;
+		}
+		return true;
+	}
+};
+
+bool CaptureVariant(FMaterialResource& Resource, FProgram& Program, bool bSurfaceTemplate)
 {
 	FMaterialShaderMap* Map = Resource.GetGameThreadShaderMap();
 	if (!Map || !Map->IsValidForRendering() || !Map->IsCompilationFinalized() || !Map->CompiledSuccessfully() ||
@@ -55,6 +115,10 @@ bool CaptureVariant(FMaterialResource& Resource, FProgram& Program)
 	}
 	FVariant& Variant = Program.Variants.AddDefaulted_GetRef();
 	Variant.Map = Map;
+	if (bSurfaceTemplate)
+	{
+		CaptureSurfaceLayout(Resource, Variant);
+	}
 	// A library may be closed after dispatch. Capture its identity now so
 	// the worker never indexes a detached shared shader resource.
 	Variant.CodeHash = OrderedCodeHash(Shaders);
@@ -77,8 +141,10 @@ bool CaptureVariant(FMaterialResource& Resource, FProgram& Program)
 
 bool CaptureProgram(UMaterialInterface& Material, FProgram& Program)
 {
+	const bool bSurfaceTemplate = Material.GetClass() == UMaterial::StaticClass() &&
+	                              Material.GetPathName().Equals(SurfaceIR::TemplatePath, ESearchCase::IgnoreCase);
 	FMaterialResource* Active = Material.GetMaterialResource(GMaxRHIFeatureLevel);
-	if (!Active || !CaptureVariant(*Active, Program))
+	if (!Active || !CaptureVariant(*Active, Program, bSurfaceTemplate))
 	{
 		return false;
 	}
@@ -86,7 +152,8 @@ bool CaptureProgram(UMaterialInterface& Material, FProgram& Program)
 	{
 		const auto Quality = static_cast<EMaterialQualityLevel::Type>(Index);
 		FMaterialResource* Other = Material.GetMaterialResource(GMaxRHIFeatureLevel, Quality);
-		if (Other && Other != Active && Other->GetGameThreadShaderMap() && !CaptureVariant(*Other, Program))
+		if (Other && Other != Active && Other->GetGameThreadShaderMap() &&
+		    !CaptureVariant(*Other, Program, bSurfaceTemplate))
 		{
 			return false;
 		}
@@ -104,7 +171,9 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 	TArray<FString> Keys;
 	Catalog.Programs.GetKeys(Keys);
 	Keys.Sort();
-	TArray<FString> Fields{TEXT("UMF.MaterialMaps.3"), Catalog.Platform.ToString()};
+	// The active runtime quality can affect which native maps the
+	// host retains. Bind that choice before cache lookup.
+	TArray<FString> Fields{TEXT("UMF.MaterialMaps.5"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel)};
 	for (const FString& Key : Keys)
 	{
 		const FProgram& Program = Catalog.Programs.FindChecked(Key);
@@ -129,6 +198,18 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 }
 } // namespace MaterialMaps
 
+bool GetMaterialRequest(const FResourceSlot& Slot, FString& Owner, FString& Key, FString& Error)
+{
+	MaterialMaps::FSelection Selection;
+	if (!Selection.Read(Slot, Error))
+	{
+		return false;
+	}
+	Owner = MoveTemp(Selection.Owner);
+	Key = MoveTemp(Selection.Key);
+	return true;
+}
+
 bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FString>& Requests,
                          TConstArrayView<FSoftObjectPath> Paths, FString& Error)
 {
@@ -138,8 +219,18 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 		Error = TEXT("The set of requested host materials changed during preparation.");
 		return false;
 	}
+	FString ActiveFeature;
+	GetFeatureLevelName(GMaxRHIFeatureLevel, ActiveFeature);
+	if (ActiveFeature != Profile.FeatureLevel)
+	{
+		Error = TEXT("The material feature level changed during host shader preparation.");
+		return false;
+	}
 	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>();
 	Catalog->Platform = FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform);
+	// Sample the same cached setting as UMaterial::GetMaterialResource,
+	// after streaming and before transferring the maps to the worker.
+	Catalog->QualityLevel = static_cast<int32>(GetCachedScalabilityCVars().MaterialQualityLevel);
 	for (const auto& Path : Paths)
 	{
 		auto* Material = Cast<UMaterialInterface>(Path.ResolveObject());
@@ -217,10 +308,9 @@ void MaterialSettings(const FModPlatformProfile& Profile, TArray<FString>& Field
 bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
                    FString& Error)
 {
-	if (Slot.Version != MaterialIR::ProgramVersion || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
-	    Slot.Input.Num() > MaterialIR::MaxProgramSize)
+	MaterialMaps::FSelection Selection;
+	if (!Selection.Read(Slot, Error))
 	{
-		Error = TEXT("Invalid material program reference.");
 		return false;
 	}
 	if (!Profile.MaterialMaps)
@@ -229,8 +319,10 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		return false;
 	}
 	const FMaterialMapCatalog& Catalog = *Profile.MaterialMaps;
-	const auto* Program = Catalog.Programs.Find(Digest(Slot.Input));
-	if (!Program || Program->Bindings != Slot.Input)
+	const bool bSurface = Slot.Version == SurfaceIR::Version;
+	const auto* Program = Catalog.Programs.Find(Selection.Key);
+	const TArray<uint8>& Binding = bSurface ? Selection.Surface.Template : Slot.Input;
+	if (!Program || Program->Bindings != Binding || (bSurface && !Program->bBaseMaterial))
 	{
 		Error = TEXT("No resident host material has the requested graph revision, bindings and target permutations.");
 		return false;
@@ -241,7 +333,23 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		return false;
 	}
 	FResourceArtifact Result;
-	Result.Bytes = Program->Stream;
+	if (bSurface)
+	{
+		if (Catalog.QualityLevel < 0 || Catalog.QualityLevel >= EMaterialQualityLevel::Num)
+		{
+			Error = TEXT("No active material quality is available for the portable surface.");
+			return false;
+		}
+		if (!MaterialMaps::SpecializeSurface(*Program, Selection.Surface, Slot, Profile.FeatureLevel,
+		                                     Catalog.QualityLevel, Result.Bytes, Error))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		Result.Bytes = Program->Stream;
+	}
 	Out = MoveTemp(Result);
 	return true;
 }

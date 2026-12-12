@@ -7,9 +7,19 @@
 #include "ModContentBuilder.h"
 #include "UObject/SoftObjectPath.h"
 
-/// Platform specialization for exact material template imports.
+/// Platform specialization for approved material template imports.
 namespace ModContent
 {
+/** @brief Resolves one shader request without loading an object.
+ * @param Slot Exact template import or portable surface program.
+ * @param Owner Receives the canonical template object name.
+ * @param Key Receives the digest of the template binding alone.
+ * @param Error Receives the first malformed input.
+ * @validation Surface expressions require the built-in base template.
+ * @return True when the request is ready for registry lookup.
+ */
+bool GetMaterialRequest(const FResourceSlot& Slot, FString& Owner, FString& Key, FString& Error);
+
 /** @brief Validates the runtime materials selected by the host registry.
  * @param Profile Active target and destination for resident resources.
  * @param Requests Digests of the expected material bindings.
@@ -35,7 +45,7 @@ bool PrepareMaterialStreams(FModPlatformProfile& Profile, TFunctionRef<bool()> I
 void MaterialSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields);
 
 /** @brief Writes target-native material resources for a program import.
- * @param Slot Exact template binding record from the author SDK.
+ * @param Slot Exact binding or portable surface from the author SDK.
  * @param Profile Frozen target settings captured on the game thread.
  * @param Out Receives a complete inline resource span on success.
  * @param Error Receives the first selection or serialization failure.

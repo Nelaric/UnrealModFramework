@@ -8,6 +8,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Audio/ModAudioFormat.h"
+#include "Material/ModSurfaceProgram.h"
 #include "ModPerPlatformProperty.h"
 #include "ModStaticMeshFormat.h"
 #include "Niagara/ModNiagaraProgram.h"
@@ -536,10 +537,20 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		}
 		const FResourceSlot& Material = Package.Resources[Resource];
 		const FRelocation& Marker = Object.Relocations.Last();
-		return Material.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) && Material.Version == 2 &&
-		       !Material.Input.IsEmpty() && Material.Input[0] == (Name == TEXT("Material") ? 0 : 1) &&
-		       Material.Input.Num() <= 1024 * 1024 && Marker.Kind == ERelocation::Resource &&
-		       Marker.Index == Resource && Marker.Offset == Object.Data.Num() - 1 && Marker.Offset >= Reader.Tell();
+		if (!Material.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || Material.Input.IsEmpty() ||
+		    Material.Input.Num() > 1024 * 1024 || Marker.Kind != ERelocation::Resource || Marker.Index != Resource ||
+		    Marker.Offset != Object.Data.Num() - 1 || Marker.Offset < Reader.Tell())
+		{
+			return false;
+		}
+		if (Material.Version == SurfaceIR::Version)
+		{
+			SurfaceIR::FProgram Surface;
+			FString Error;
+			return Name == TEXT("Material") && !bTemplate && !Object.ScriptStart &&
+			       SurfaceIR::Decode(Material, Surface, Error);
+		}
+		return Material.Version == 2 && Material.Input[0] == (Name == TEXT("Material") ? 0 : 1);
 	}
 	if (Name == TEXT("SoundCue"))
 	{

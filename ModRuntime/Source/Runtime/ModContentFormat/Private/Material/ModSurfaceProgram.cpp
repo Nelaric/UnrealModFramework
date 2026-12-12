@@ -1,0 +1,370 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModSurfaceProgram.cpp
+ * @brief Checks and evaluates portable uniform surface expressions.
+ */
+#include "Material/ModSurfaceProgram.h"
+
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+
+namespace ModContent::SurfaceIR
+{
+namespace
+{
+constexpr int32 MaxTemplateBytes = 1024;
+constexpr int32 MaxProgramBytes = MaxTemplateBytes + 17 + MaxNodes * 21;
+
+// The only variable part of this UE 5.6 selector is the host revision.
+// The renderer later authenticates that revision against its own asset.
+// Constructing the fixed fields avoids reading untrusted string lengths
+// and keeps Engine dependencies out of the portable format module.
+bool ValidTemplate(const TArray<uint8>& Bytes)
+{
+	TArray<uint8> Expected;
+	FMemoryWriter Writer(Expected, true);
+	FString Path = FString(TemplatePath).ToLower();
+	uint8 Instance = 0;
+	Writer << Instance << Path << Path;
+	if (Bytes.Num() < Writer.Tell() + int64(sizeof(FGuid)))
+	{
+		return false;
+	}
+	FGuid Revision;
+	FMemory::Memcpy(&Revision, Bytes.GetData() + Writer.Tell(), sizeof(Revision));
+	if (!Revision.IsValid())
+	{
+		return false;
+	}
+
+	// Surface, opaque, default lit and single sided.
+	uint8 Domain = 0, Blend = 0, TwoSided = 0;
+	uint16 Shading = 2;
+	Writer << Revision << Domain << Blend << Shading << TwoSided;
+	for (uint8 Kind = 0; Kind < 9; ++Kind)
+	{
+		int32 Count = Kind < 2 ? 1 : 0;
+		Writer << Kind << Count;
+		if (Count)
+		{
+			FString Name = Kind == 0 ? TEXT("roughness") : TEXT("color");
+			uint8 Global = 2;
+			int32 Index = INDEX_NONE;
+			Writer << Name << Global << Index;
+		}
+	}
+	int32 Textures = 0, Collections = 0;
+	Writer << Textures << Collections;
+	return !Writer.IsError() && Expected == Bytes;
+}
+
+int32 Arity(EOperation Op)
+{
+	switch (Op)
+	{
+	case EOperation::Scalar:
+	case EOperation::RGB:
+	case EOperation::RGBA:
+		return 0;
+	case EOperation::Add:
+	case EOperation::Subtract:
+	case EOperation::Multiply:
+	case EOperation::Divide:
+		return 2;
+	case EOperation::Lerp:
+		return 3;
+	case EOperation::Feature:
+		return 4;
+	case EOperation::Quality:
+		return 5;
+	default:
+		return INDEX_NONE;
+	}
+}
+
+bool TransferNode(FArchive& Ar, FNode& Node)
+{
+	uint8 Code = static_cast<uint8>(Node.Op);
+	Ar << Code;
+	Node.Op = static_cast<EOperation>(Code);
+	const int32 Count = Arity(Node.Op);
+	if (Count < 0)
+	{
+		return false;
+	}
+	if (!Count)
+	{
+		Ar << Node.Literal.R;
+		if (Node.Op != EOperation::Scalar)
+		{
+			Ar << Node.Literal.G << Node.Literal.B;
+		}
+		if (Node.Op == EOperation::RGBA)
+		{
+			Ar << Node.Literal.A;
+		}
+	}
+	for (int32 I = 0; I < Count; ++I)
+	{
+		Ar << Node.Inputs[I];
+	}
+	return !Ar.IsError();
+}
+
+bool ValidGraph(const FProgram& Program)
+{
+	const auto& Nodes = Program.Nodes;
+	if (Nodes.Num() > MaxNodes || !Nodes.IsValidIndex(Program.Color) || !Nodes.IsValidIndex(Program.Roughness))
+	{
+		return false;
+	}
+	TBitArray<> Used(false, Nodes.Num());
+	Used[Program.Color] = true;
+	Used[Program.Roughness] = true;
+	for (int32 Index = Nodes.Num() - 1; Index >= 0; --Index)
+	{
+		const FNode& Node = Nodes[Index];
+		const bool bSwitch = Node.Op == EOperation::Feature || Node.Op == EOperation::Quality;
+		const int32 Count = Arity(Node.Op);
+		if (Count < 0 || !Used[Index])
+		{
+			return false;
+		}
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const int32 Input = Node.Inputs[I];
+			if (I && bSwitch && Input == INDEX_NONE)
+			{
+				continue;
+			}
+			if (Input < 0 || Input >= Index)
+			{
+				return false;
+			}
+			Used[Input] = true;
+		}
+	}
+	return true;
+}
+
+struct FSample
+{
+	FLinearColor Value = FLinearColor::Black;
+	int32 Width = 1;
+
+	float Channel(int32 Index) const
+	{
+		return Value.Component(Width == 1 ? 0 : Index);
+	}
+
+	bool Valid() const
+	{
+		for (int32 I = 0; I < Width; ++I)
+		{
+			if (!FMath::IsFinite(Value.Component(I)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
+bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample* Alpha, FSample& Out)
+{
+	Out.Width = FMath::Max(A.Width, B.Width);
+	if ((A.Width != 1 && B.Width != 1 && A.Width != B.Width) ||
+	    (Alpha && Alpha->Width != 1 && Alpha->Width != Out.Width))
+	{
+		return false;
+	}
+	for (int32 I = 0; I < Out.Width; ++I)
+	{
+		const float X = A.Channel(I), Y = B.Channel(I);
+		float& Result = Out.Value.Component(I);
+		switch (Op)
+		{
+		case EOperation::Add:
+			Result = X + Y;
+			break;
+		case EOperation::Subtract:
+			Result = X - Y;
+			break;
+		case EOperation::Multiply:
+			Result = X * Y;
+			break;
+		case EOperation::Divide:
+			// Do not rely on a shader backend's near-zero divisor rule.
+			if (FMath::Abs(Y) < 1.e-4f)
+			{
+				return false;
+			}
+			Result = X / Y;
+			break;
+		case EOperation::Lerp:
+			Result = FMath::Lerp(X, Y, Alpha->Channel(I));
+			break;
+		default:
+			return false;
+		}
+	}
+	return true;
+}
+
+// The preceding graph pass proved all operand indices. Work is linear
+// even when many branches share the same expression.
+bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out)
+{
+	TArray<FSample, TInlineAllocator<16>> Values;
+	Values.Reserve(Program.Nodes.Num());
+	for (const FNode& Node : Program.Nodes)
+	{
+		FSample Result;
+		const auto& Inputs = Node.Inputs;
+		if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality)
+		{
+			const int32 Choice = Inputs[Node.Op == EOperation::Feature ? Feature : Quality];
+			Result = Values[Choice == INDEX_NONE ? Inputs[0] : Choice];
+		}
+		else if (Arity(Node.Op) == 0)
+		{
+			Result.Value = Node.Literal;
+			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB ? 3 : 4;
+		}
+		else if (!Arithmetic(Node.Op, Values[Inputs[0]], Values[Inputs[1]],
+		                     Node.Op == EOperation::Lerp ? &Values[Inputs[2]] : nullptr, Result))
+		{
+			return false;
+		}
+		if (!Result.Valid())
+		{
+			return false;
+		}
+		Values.Add(Result);
+	}
+	const FSample& Color = Values[Program.Color];
+	const FSample& Roughness = Values[Program.Roughness];
+	if (Roughness.Width != 1)
+	{
+		return false;
+	}
+	Out.Color =
+	    FLinearColor(Color.Channel(0), Color.Channel(1), Color.Channel(2), Color.Width == 4 ? Color.Value.A : 1.0f);
+	Out.Roughness = Roughness.Value.R;
+	return true;
+}
+
+bool Validate(const FProgram& Program, FString& Error)
+{
+	if (!ValidTemplate(Program.Template) || !ValidGraph(Program))
+	{
+		Error = TEXT("Invalid surface template, output or expression dependency.");
+		return false;
+	}
+	// Inactive branches must also be valid on the receiving device.
+	FValues Values;
+	for (int32 Feature = 0; Feature <= 3; ++Feature)
+	{
+		for (int32 Quality = 0; Quality <= 4; ++Quality)
+		{
+			if (!Run(Program, Feature, Quality, Values))
+			{
+				Error = TEXT("Incompatible surface value widths or undefined arithmetic.");
+				return false;
+			}
+		}
+	}
+	return true;
+}
+} // namespace
+
+bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
+{
+	if (!Validate(Program, Error))
+	{
+		return false;
+	}
+	FResourceSlot Slot;
+	Slot.Kind = TEXT("Material");
+	Slot.Version = Version;
+	FMemoryWriter Writer(Slot.Input, true);
+	uint8 Base = 0;
+	int32 Size = Program.Template.Num();
+	Writer << Base << Size;
+	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
+	int32 Color = Program.Color, Roughness = Program.Roughness, Count = Program.Nodes.Num();
+	Writer << Color << Roughness << Count;
+	for (FNode Node : Program.Nodes)
+	{
+		if (!TransferNode(Writer, Node))
+		{
+			Error = TEXT("Failed to encode a portable surface operation.");
+			return false;
+		}
+	}
+	Out = MoveTemp(Slot);
+	return true;
+}
+
+bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
+{
+	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || Slot.Version != Version ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > MaxProgramBytes)
+	{
+		Error = TEXT("Invalid portable surface envelope.");
+		return false;
+	}
+	FMemoryReader Reader(Slot.Input, true);
+	uint8 Base = 0;
+	int32 Size = 0, Count = 0;
+	Reader << Base << Size;
+	if (Reader.IsError() || Base || Size <= 0 || Size > MaxTemplateBytes || Size > Slot.Input.Num() - 17)
+	{
+		Error = TEXT("Invalid portable surface template length.");
+		return false;
+	}
+	FProgram Program;
+	Program.Template.SetNumUninitialized(Size);
+	Reader.Serialize(Program.Template.GetData(), Size);
+	Reader << Program.Color << Program.Roughness << Count;
+	if (Reader.IsError() || Count <= 0 || Count > MaxNodes)
+	{
+		Error = TEXT("Invalid portable surface expression count.");
+		return false;
+	}
+	Program.Nodes.Reserve(Count);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		if (!TransferNode(Reader, Program.Nodes.AddDefaulted_GetRef()))
+		{
+			Error = TEXT("Unknown or truncated surface expression.");
+			return false;
+		}
+	}
+	if (Reader.Tell() != Reader.TotalSize())
+	{
+		Error = TEXT("Unexpected data after surface expression stream.");
+		return false;
+	}
+	if (!Validate(Program, Error))
+	{
+		return false;
+	}
+	Out = MoveTemp(Program);
+	return true;
+}
+
+bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out, FString& Error)
+{
+	const int32 Feature = FeatureLevel == TEXT("ES3_1") ? 1
+	                      : FeatureLevel == TEXT("SM5") ? 2
+	                      : FeatureLevel == TEXT("SM6") ? 3
+	                                                    : 0;
+	if (!Feature || QualityLevel < 0 || QualityLevel > 4 || !ValidGraph(Program) ||
+	    !Run(Program, Feature, (QualityLevel + 1) % 5, Out))
+	{
+		Error = TEXT("The requested surface permutation cannot be evaluated.");
+		return false;
+	}
+	return true;
+}
+} // namespace ModContent::SurfaceIR

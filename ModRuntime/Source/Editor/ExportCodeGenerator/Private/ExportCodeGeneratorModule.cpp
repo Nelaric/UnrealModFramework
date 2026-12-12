@@ -4,6 +4,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Blueprint.h"
 #include "GameDelegates.h"
+#include "Material/ModSurfaceProgram.h"
+#include "Misc/PackageName.h"
 #include "ModBlueprintExportReader.h"
 #include "Modules/ModuleManager.h"
 
@@ -15,7 +17,7 @@ public:
 	virtual void StartupModule() override
 	{
 		CookHandle = FGameDelegates::Get().GetModifyCookDelegate().AddRaw(
-		    this, &FExportCodeGeneratorModule::AddBlueprintPackagesToCook);
+		    this, &FExportCodeGeneratorModule::AddHostPackagesToCook);
 	}
 
 	virtual void ShutdownModule() override
@@ -24,8 +26,13 @@ public:
 	}
 
 private:
-	void AddBlueprintPackagesToCook(TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>&)
+	void AddHostPackagesToCook(TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>&)
 	{
+		// The cooker must retain the surface shader even if the game
+		// has no direct references to the engine's basic shapes.
+		const FString SurfacePackage =
+		    FPackageName::ObjectPathToPackageName(FString(ModContent::SurfaceIR::TemplatePath));
+		Packages.AddUnique(FName(*SurfacePackage));
 		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 		for (const FAssetData& Asset : FindExportCandidates(Registry, GetExportContentRoots(), false))
 		{

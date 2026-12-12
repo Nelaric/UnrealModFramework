@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModMaterialTemplate.h
- * @brief Resolves exact symbolic shader program imports for Mod assets.
+ * @brief Resolves shader program imports and portable surfaces.
  */
 #pragma once
 
@@ -11,9 +11,9 @@ class UMaterialInterface;
 /// Author-side shader graph matching for portable materials.
 namespace Mod::Editor
 {
-/** @brief Matches complete shader inputs against a shared material.
+/** @brief Resolves a shared program or compiles a uniform surface.
  * @param Material Fully loaded material or static constant instance.
- * @param Slot Receives a host program selector on success.
+ * @param Slot Receives the program selector and any surface expressions.
  * @param Error Diagnostic when no compatible host graph is available.
  * @pre The editor game thread owns the loaded material.
  * @validation Checks graph topology, shader settings, parameter layout

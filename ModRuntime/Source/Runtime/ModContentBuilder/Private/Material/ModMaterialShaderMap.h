@@ -6,9 +6,65 @@
 
 #include "MaterialShared.h"
 
+namespace ModContent
+{
+struct FResourceSlot;
+
+namespace SurfaceIR
+{
+struct FProgram;
+}
+} // namespace ModContent
+
 /// Trusted shader objects from the running engine.
 namespace ModContent::MaterialMaps
 {
+/** @brief Numeric defaults in one authenticated native shader image.
+ * @details Workers receive offsets and copies of the original values.
+ */
+struct FSurfaceLayout
+{
+	/// Hash of the original cooked material map.
+	FSHAHash Identity;
+	/// Captured feature level of this permutation.
+	ERHIFeatureLevel::Type Feature = ERHIFeatureLevel::Num;
+	/// Quality encoded by the host. Num denotes the shared permutation.
+	EMaterialQualityLevel::Type Quality = EMaterialQualityLevel::Num;
+	/// Byte count of the original frozen object. Zero disables specialization.
+	int32 ImageSize = 0;
+	/// Start of this complete native resource within the host stream.
+	int32 Start = INDEX_NONE;
+	/// Native resource size including its code or library reference.
+	int32 Length = 0;
+	/// Position of the serialized quality in this map's native ID.
+	int32 QualityOffset = INDEX_NONE;
+	/// Location of the map ID in the selected output stream.
+	int32 IdentityOffset = INDEX_NONE;
+	/// Location of the frozen object in the selected output stream.
+	int32 ImageOffset = INDEX_NONE;
+	/// Byte offset of the global color inside the frozen object.
+	int32 ColorOffset = INDEX_NONE;
+	/// Byte offset of roughness inside the frozen object.
+	int32 RoughnessOffset = INDEX_NONE;
+	/// Four original float components in UE memory image order.
+	FLinearColor Color = FLinearColor::Black;
+	/// Original scalar default.
+	float Roughness = 0;
+
+	/** @brief Checks the native ID and both defaults against the host.
+	 * @param Bytes Stream containing this selected variant.
+	 * @return True if every write fits and matches the captured layout.
+	 */
+	bool Matches(TConstArrayView<uint8> Bytes) const;
+
+	/** @brief Tests a relocation against the two numeric defaults.
+	 * @param Offset Offset in the frozen object.
+	 * @param Size Byte count of the relocation.
+	 * @return True if the relocation would touch either default.
+	 */
+	bool Overlaps(int32 Offset, int32 Size) const;
+};
+
 /// One complete native permutation for the active feature level.
 struct FVariant
 {
@@ -18,6 +74,8 @@ struct FVariant
 	const FShaderMapResourceCode* InlineCode = nullptr;
 	/// Library identity of all shaders in native resource order.
 	FSHAHash CodeHash;
+	/// Optional specialization data for the built-in surface shader.
+	FSurfaceLayout Surface;
 };
 
 /// One host template and its validated shader data for the active RHI.
@@ -33,9 +91,33 @@ struct FProgram
 	FName AssetName;
 	/// Base materials serialize a trailing Nanite usage flag.
 	bool bBaseMaterial = false;
+	/// End of the shared native name table in the selected stream.
+	int32 NameEnd = 0;
 	/// Resource bytes selected on a worker before any cache lookup.
 	TArray<uint8> Stream;
 };
+
+/** @brief Snapshots the built-in surface shader's numeric parameters.
+ * @param Resource Installed host resource on the game thread.
+ * @param Variant Retained shader map matching the resource.
+ * @pre The caller has established the host material's identity.
+ * @failure An unsupported layout can still be used as an exact import.
+ */
+void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant);
+
+/** @brief Specializes uniform defaults in a copy of a native stream.
+ * @param TemplateProgram Selected and authenticated host shader variants.
+ * @param Surface Decoded portable expressions and template bindings.
+ * @param Slot Original portable input used to derive an independent ID.
+ * @param FeatureLevel Active target feature level.
+ * @param QualityLevel Active target quality for universal variants.
+ * @param Out Receives only the complete specialized stream.
+ * @param Error Receives a diagnostic on failure.
+ * @pre All native offsets were captured from the trusted host.
+ * @return True if each requested permutation could be specialized.
+ */
+bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgram& Surface, const FResourceSlot& Slot,
+                       FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error);
 
 /** @brief Computes the native resource hash, including shader order.
  * @param Resource Resident library or inline shader resources.
