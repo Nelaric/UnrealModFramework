@@ -67,6 +67,16 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>
 		TSharedPtr<Mod::Extension::FNativeExtension> Native;
 		/// Host-owned UObject used to authorize this native session.
 		TStrongObjectPtr<UModInstance> NativeOwner;
+
+		/** @brief Reports the revision used for content and patch provenance.
+		 * @pre Package is pinned by the active session.
+		 * @return The published v6 version or exact v5 archive digest, borrowed
+		 * from Package.
+		 */
+		const FString& GetRevision() const
+		{
+			return Package->Guid.IsValid() ? Package->Version : Package->ArchiveSha256;
+		}
 	};
 
 	/// Snapshot of one game-owned patch anchor and its admission rules.

@@ -19,7 +19,9 @@ enum class EArchitecture : uint8
 	Arm64
 };
 
-/// Values used to distinguish image format in Mod loading and mounting.
+/** @brief Native image format allowed by a package target, including
+ * content-only targets.
+ */
 enum class EImageFormat : uint8
 {
 	/// Portable Executable image used by Windows.
@@ -27,7 +29,9 @@ enum class EImageFormat : uint8
 	/// ELF shared image used by Linux.
 	Elf,
 	/// Mach-O image used by macOS.
-	MachO
+	MachO,
+	/// The target can only carry cooked game content.
+	None
 };
 
 /// Provides target support for Mod loading and mounting.
@@ -51,6 +55,8 @@ struct FTarget
 			return TEXT(".so");
 		case EImageFormat::MachO:
 			return TEXT(".dylib");
+		case EImageFormat::None:
+			return TEXT("");
 		}
 		return TEXT("");
 	}
@@ -178,6 +184,8 @@ inline bool MatchesImage(const FImageFile& Image, const FTarget& Target)
 	}
 	case EImageFormat::MachO:
 		return MatchesMacOSImage(Image, bX64);
+	case EImageFormat::None:
+		return false;
 	}
 	return false;
 }

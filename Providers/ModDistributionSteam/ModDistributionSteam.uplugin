@@ -1,0 +1,53 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Mod Distribution Steam",
+	"Description": "Steam Workshop distribution for UnrealModFramework games with a host-managed Steam client.",
+	"Category": "Mod Framework",
+	"CanContainContent": false,
+	"EnabledByDefault": false,
+	"Installed": false,
+	"SupportedTargetPlatforms": [
+		"Win64",
+		"Linux",
+		"Mac"
+	],
+	"Modules": [
+		{
+			"Name": "ModDistributionSteam",
+			"Type": "ClientOnlyNoCommandlet",
+			"LoadingPhase": "PostDefault",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux",
+				"Mac"
+			],
+			"TargetAllowList": [
+				"Game",
+				"Client",
+				"Editor"
+			]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModRuntime",
+			"Enabled": true
+		},
+		{
+			"Name": "SteamShared",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Win64",
+				"Linux",
+				"Mac"
+			],
+			"TargetAllowList": [
+				"Game",
+				"Client",
+				"Editor"
+			]
+		}
+	]
+}

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "Engine/GameInstance.h"
+#include "Misc/Guid.h"
 #include "UObject/Object.h"
 
 #include "ModInstance.generated.h"
@@ -45,7 +46,7 @@ struct MODLOADER_API FModLoadNotification
 {
 	GENERATED_BODY()
 
-	/// The identity read from the archive, when available.
+	/// Lowercase GUID digits for v6 or the legacy ID, when available.
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|Lifecycle")
 	FString ModId;
 
@@ -61,7 +62,7 @@ struct MODLOADER_API FModLoadNotification
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|Lifecycle")
 	bool bSucceeded = false;
 
-	/// Whether the exact archive was already present before this operation.
+	/// Whether the same package revision was present before this operation.
 	UPROPERTY(BlueprintReadOnly, Category = "Mod|Lifecycle")
 	bool bAlreadyMounted = false;
 
@@ -96,10 +97,20 @@ public:
 	 */
 	MODLOADER_API UWorld* GetWorld() const override;
 
-	/** @brief Returns this instance's active package ID on the game thread.
-	 * @return The package ID, or an empty string outside the active lifetime.
+	/** @brief Returns this instance's canonical package key.
+	 * @pre Call on the Game Thread.
+	 * @return Lowercase GUID digits, a legacy ID, or an empty string outside
+	 * the active lifetime.
 	 */
 	MODLOADER_API FString GetModId() const;
+
+	/** @brief Gets the GUID of the package bound to this instance.
+	 * @pre Call on the Game Thread.
+	 * @return The archive GUID, or an invalid GUID for legacy and unbound
+	 * instances.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Mod|Lifecycle")
+	MODLOADER_API FGuid GetModGuid() const;
 
 	/** @brief Acquires a host-approved world provider on the game thread.
 	 * @param TypeId Stable identity of the requested provider.

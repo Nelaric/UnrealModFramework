@@ -48,6 +48,15 @@ if errorlevel 8 exit /b 1
 robocopy "%clang_root%" "%plugin%\Tools\.tool\libclang\%clang_name%" /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 exit /b 1
 >"%output_tools%\%receipt%" echo ../.tool/libclang/%clang_name%/bin/libclang.dll
+rem Ship each adapter next to ModRuntime and keep supplier SDKs out of the core plugin.
+for /d %%P in ("%root%\Providers\ModDistribution*") do (
+    if exist "%%~fP\%%~nxP.uplugin" (
+        if not exist "%dist%\Providers\%%~nxP" mkdir "%dist%\Providers\%%~nxP" || exit /b 1
+        copy /y "%%~fP\%%~nxP.uplugin" "%dist%\Providers\%%~nxP\" >nul || exit /b 1
+        robocopy "%%~fP\Source" "%dist%\Providers\%%~nxP\Source" /E /XF *.modsource-lock /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+        if errorlevel 8 exit /b 1
+    )
+)
 if exist "%output%" (
     if not exist "%output%\ModRuntime.uplugin" (
         echo Cannot replace "%output%" because it is missing ModRuntime.uplugin. 1>&2

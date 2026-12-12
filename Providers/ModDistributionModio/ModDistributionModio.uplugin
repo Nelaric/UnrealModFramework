@@ -1,0 +1,27 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Mod Distribution - mod.io",
+	"Description": "mod.io REST provider for UnrealModFramework.",
+	"Category": "Mod Framework",
+	"CanContainContent": false,
+	"EnabledByDefault": false,
+	"Plugins": [
+		{
+			"Name": "ModRuntime",
+			"Enabled": true
+		},
+		{
+			"Name": "OnlineSubsystem",
+			"Enabled": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "ModDistributionModio",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

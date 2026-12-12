@@ -8,8 +8,8 @@
 #include "CoreMinimal.h"
 
 class FJsonObject;
-class FJsonValue;
 
+/// Source discovery and SDK declarations shared by the desktop builds.
 namespace Mod::Editor
 {
 /// The staged sources and bindings shared by native target builds.
@@ -37,21 +37,25 @@ struct FModNativeSources
 	bool bReflected = false;
 };
 
-/** @brief Freezes standalone C/C++ sources and generates Native SDK
+/** @brief Copies the author's native sources to the workspace and generates
  * registrations.
- * @param SDK SDK supplied for the current operation.
- * @param Work Work supplied for the current operation.
- * @param OutSources Destination for the sources.
- * @param OutInventory Destination for the inventory.
- * @param OutError Destination for the error.
- * @return True on success, or false when the operation cannot complete.
+ * @param SDK Root of the installed author SDK.
+ * @param Work Private packaging directory.
+ * @param OutSources Receives the shared compile inputs. Empty units
+ * indicate a content-only package.
+ * @param OutError Reason for failure.
+ * @validation Checks source paths, copies, reflection declarations and
+ * required SDK headers.
+ * @failure The caller owns any partial workspace. Discard OutSources.
+ * @return True when source discovery and generation completed.
  */
-bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources,
-                             TArray<TSharedPtr<FJsonValue>>& OutInventory, FString& OutError);
-/** @brief Describes native extensions declared by the staged Mod sources.
- * @param Sources Sources supplied for the current operation.
- * @param Settings Settings supplied for the current operation.
- * @return Shared ref result for declare native contracts.
+bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources, FString& OutError);
+/** @brief Infers schema 3 contract declarations from staged code and SDK
+ * signatures.
+ * @param Sources Successfully prepared native sources.
+ * @param Settings Embedded author SDK definitions.
+ * @return Extension declarations for packages without an author-supplied
+ * manifest.
  */
 TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources, const FJsonObject& Settings);
 } // namespace Mod::Editor

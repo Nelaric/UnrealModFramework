@@ -16,6 +16,46 @@ using Private::Fail;
 using Private::FPackageLoad;
 using Private::FPreparedPackage;
 using Private::PrepareArchive;
+constexpr int32 MaxCandidates = 128;
+
+/** @brief Validates GUID version pins and delegates archive and host policy
+ * checks.
+ * @details Archive validation accepts legacy digest pins. Pass it the
+ * remaining pins without changing the selection used for preparation or
+ * resolution.
+ * @failure Returns false and records InvalidPolicy before opening any
+ * archive.
+ */
+bool ValidateLoadPolicy(const FLoadPolicy& Policy, FLoadResult& Result)
+{
+	const auto& Pins = Policy.Selection.Archives;
+	if (Pins.Num() > MaxCandidates)
+	{
+		return Fail(Result, ELoadError::InvalidPolicy, TEXT("The package selection exceeds the configured limit."));
+	}
+	TOptional<FLoadPolicy> LegacyPolicy;
+	for (const auto& [Id, Revision] : Pins)
+	{
+		if (!Revision.Contains(TEXT(".")))
+		{
+			continue;
+		}
+		FGuid Guid;
+		if (!Private::ParseModGuid(Id, Guid) ||
+		    !Id.Equals(Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) ||
+		    !FVersionRange{}.Contains(Revision))
+		{
+			return Fail(Result, ELoadError::InvalidPolicy,
+			            TEXT("A version pin requires a canonical GUID and version."));
+		}
+		if (!LegacyPolicy)
+		{
+			LegacyPolicy.Emplace(Policy);
+		}
+		LegacyPolicy->Selection.Archives.Remove(Id);
+	}
+	return Private::ValidatePolicy(LegacyPolicy ? *LegacyPolicy : Policy, Result);
+}
 
 TArray<FLoadResult> TakeLoadResults(TArrayView<FPackageLoad> Loads)
 {
@@ -33,8 +73,7 @@ FString FindAdmissionFailure(TConstArrayView<FPackageLoad> Loads, const FPackage
 	for (const auto& Load : Loads)
 	{
 		const auto& Result = Load.Result;
-		const bool bExcluded =
-		    !Result.Package.ModId.IsEmpty() && !Private::IsArchiveSelected(Result.Package, Selection);
+		const bool bExcluded = !Result.Package.ModId.IsEmpty() && !Result.Package.MatchesSelection(Selection);
 		if (!Result.IsSuccess() && Result.Error != ELoadError::NotSelected && Result.Error != ELoadError::Busy &&
 		    Result.Package.Extensions.bDeclared && !bExcluded)
 		{
@@ -53,10 +92,63 @@ FLoadResult FModLoaderModule::LoadPackage(const FString& Path, const FLoadPolicy
 	return Result;
 }
 
+TArray<FLoadResult> FModLoaderModule::LoadPackageSet(const TArray<FString>& Paths, const FLoadPolicy& Policy)
+{
+	const FString Source;
+	TArray<FLoadResult> Results = LoadBatch(Source, Policy, &Paths);
+	PublishCompletion(ELoadOrigin::Manual, Source, Results);
+	return Results;
+}
+
+bool FModLoaderModule::RequestUnload(const FString& ModId, FString& Error)
+{
+	const FString Id = Private::CanonicalModId(ModId);
+	Error.Reset();
+	if (!IsInGameThread())
+	{
+		Error = TEXT("Request Mod unload on the game thread.");
+		return false;
+	}
+	if (bLoading || bBroadcasting)
+	{
+		Error = TEXT("A Mod load, unload or completion callback is in progress.");
+		return false;
+	}
+	if (bNeedsRestart || !CanMountInCurrentSession() || IsEngineExitRequested())
+	{
+		Error = TEXT("The current session cannot unload Mods.");
+		return false;
+	}
+	FMountedRecord* Record = Mounted.Find(Id);
+	if (!Record)
+	{
+		Error = Id + TEXT(": no mounted package.");
+		return false;
+	}
+	if (Record->IsAvailableForSessions() && HasRequiredConsumer(Id, Error))
+	{
+		return false;
+	}
+
+	Record->bSourceRemoved = true;
+	if (!DirectoryWatch.GetDirectory().IsEmpty())
+	{
+		WatchExclusions.Add(Id);
+	}
+	if (HasActiveLeases(*Record))
+	{
+		// The ticker completes this request after the final lease drains.
+		return true;
+	}
+	TGuardValue<bool> Loading(bLoading, true);
+	NotifyBeforeUnload(*Record);
+	return ReleaseWithdrawnPackage(Id, Error);
+}
+
 TArray<FLoadResult> FModLoaderModule::LoadDirectory(const FString& Directory, const FLoadPolicy& Policy)
 {
 	const FString Path = FPaths::ConvertRelativePathToFull(Directory);
-	TArray<FLoadResult> Results = LoadDirectoryImpl(Path, Policy);
+	TArray<FLoadResult> Results = LoadBatch(Path, Policy, nullptr);
 	PublishCompletion(ELoadOrigin::Manual, Path, Results);
 	return Results;
 }
@@ -136,8 +228,8 @@ FLoadResult FModLoaderModule::LoadPackageImpl(const FString& Path, const FLoadPo
 	return MoveTemp(Load.Result);
 }
 
-TArray<FLoadResult> FModLoaderModule::LoadDirectoryImpl(const FString& Directory, const FLoadPolicy& Policy,
-                                                        bool bStartup)
+TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const FLoadPolicy& Policy,
+                                                const TArray<FString>* ExplicitPaths, bool bStartup)
 {
 	FLoadResult ScanResult;
 	ScanResult.Path = Directory;
@@ -148,13 +240,29 @@ TArray<FLoadResult> FModLoaderModule::LoadDirectoryImpl(const FString& Directory
 	TGuardValue<bool> Loading(bLoading, true);
 	TArray<FString> Paths;
 	const double Deadline = FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds;
-	if (!Private::FindArchives({Deadline}, Paths, ScanResult))
+	if (ExplicitPaths)
 	{
-		return {MoveTemp(ScanResult)};
+		if (ExplicitPaths->Num() > MaxCandidates)
+		{
+			Fail(ScanResult, ELoadError::LimitExceeded, TEXT("The package set exceeds the candidate limit."));
+			return {MoveTemp(ScanResult)};
+		}
+		Paths.Reserve(ExplicitPaths->Num());
+		for (const FString& Path : *ExplicitPaths)
+		{
+			Paths.Add(FPaths::ConvertRelativePathToFull(Path));
+		}
 	}
-	if (bStartup)
+	else
 	{
-		DirectoryWatch.RecordStartupPaths(Paths);
+		if (!Private::FindArchives({Deadline}, Paths, ScanResult))
+		{
+			return {MoveTemp(ScanResult)};
+		}
+		if (bStartup)
+		{
+			DirectoryWatch.RecordStartupPaths(Paths);
+		}
 	}
 
 	TArray<FPackageLoad> Loads;
@@ -200,6 +308,13 @@ TArray<FLoadResult> FModLoaderModule::LoadDirectoryImpl(const FString& Directory
 bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Result)
 {
 	FMountedPackage& Package = Result.Package;
+#if PLATFORM_IOS || PLATFORM_ANDROID
+	// Mobile hosts admit cooked content only, including when a legacy archive is supplied manually.
+	if (Package.bDeclaresNative || Package.HasNativeExtension())
+	{
+		return Fail(Result, ELoadError::Incompatible, TEXT("Mobile hosts cannot load external native Mod code."));
+	}
+#endif
 	// INVARIANT: A live GameInstance lease freezes the set of extension
 	// packages. Revisit new packages once the last session ends.
 	if (Package.Extensions.bDeclared && !SessionLease.IsUnique() && !Mounted.Contains(Package.ModId))
@@ -207,7 +322,7 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 		bRescanWhenSessionEnds = true;
 		return Fail(Result, ELoadError::Busy, TEXT("Extension package changes take effect in the next session."));
 	}
-	if (!Private::IsArchiveSelected(Package, Policy.Selection))
+	if (!Package.MatchesSelection(Policy.Selection))
 	{
 		return Fail(Result, ELoadError::NotSelected, TEXT("The host did not select this archive."));
 	}
@@ -244,8 +359,21 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 	Package.GrantedCapabilities = Policy.Grants.FindRef(Package.ModId);
 	Package.bUsePublishedCapabilities = bUsePublishedCapabilities;
 	Package.bRequiredByHost = Policy.Selection.Required.Contains(Package.ModId);
-	const auto* Release = Policy.GameplayReleases.Find(Package.ArchiveSha256);
-	Package.GameplayRelease = Release ? *Release : FGameplayRelease{Package.ArchiveSha256, Package.ArchiveSha256};
+	if (const int32* Priority = Policy.Selection.PreferredOrder.Find(Package.ModId))
+	{
+		Package.LoadRank = *Priority;
+	}
+	if (Package.Guid.IsValid())
+	{
+		// A v6 release spans all target payloads of the published GUID and version.
+		const FString ReleaseId = Package.ModId + TEXT("-") + Package.Version;
+		Package.GameplayRelease = {ReleaseId, ReleaseId};
+	}
+	else
+	{
+		const auto* Release = Policy.GameplayReleases.Find(Package.ArchiveSha256);
+		Package.GameplayRelease = Release ? *Release : FGameplayRelease{Package.ArchiveSha256, Package.ArchiveSha256};
+	}
 	return true;
 }
 
@@ -341,6 +469,13 @@ FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<FPackageLoad*> 
 	{
 		RollBackMounts(NewMounts, PlanError);
 	}
+	else
+	{
+		for (const auto* Load : NewMounts)
+		{
+			WatchExclusions.Remove(Load->Result.Package.ModId);
+		}
+	}
 
 	// The plan keeps one candidate per Mod ID. Report redundant archives
 	// as already mounted only if that archive is still resident.
@@ -352,7 +487,7 @@ FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<FPackageLoad*> 
 			continue;
 		}
 		const auto* Existing = Mounted.Find(Result.Package.ModId);
-		if (Existing && Existing->Package.ArchiveSha256 == Result.Package.ArchiveSha256)
+		if (Existing && Existing->IsAvailableForSessions() && Existing->Package.IsSameRevision(Result.Package))
 		{
 			Result.Package = Existing->Package;
 			Result.bAlreadyMounted = true;
@@ -420,7 +555,8 @@ void FModLoaderModule::TickWatchedDirectory()
 				break;
 			}
 			const FLoadResult& Result = Load.Result;
-			if (Load.Prepared.bSkipped || Mounted.Contains(Result.Package.ModId))
+			if (Load.Prepared.bSkipped || Mounted.Contains(Result.Package.ModId) ||
+			    WatchExclusions.Contains(Result.Package.ModId))
 			{
 				UE_LOG(LogModLoader, Verbose, TEXT("Skipped watched package '%s' for mounted mod %s."),
 				       *FPaths::GetCleanFilename(Result.Path), *Result.Package.ModId);
@@ -464,6 +600,34 @@ bool FModLoaderModule::Unmount(FMountedRecord& Record)
 	return false;
 }
 
+bool FModLoaderModule::HasRequiredConsumer(const FString& ModId, FString& Error) const
+{
+	for (const auto& [Id, Record] : Mounted)
+	{
+		if (!Record.IsAvailableForSessions())
+		{
+			continue;
+		}
+		const auto& Extensions = Record.Package.Extensions;
+		const bool bNeedsPackage = Extensions.Mods.ContainsByPredicate(
+		    [&ModId](const FModDependency& Need) { return Need.bRequired && Need.ModId == ModId; });
+		const bool bNeedsService = Extensions.Services.ContainsByPredicate(
+		    [&ModId](const FServiceDependency& Need) { return Need.bRequired && Need.Provider == ModId; });
+		if (bNeedsPackage || bNeedsService)
+		{
+			Error = ModId + TEXT(": still required by ") + Id;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FModLoaderModule::HasActiveLeases(const FMountedRecord& Record) const
+{
+	return (Record.Lease && !Record.Lease.IsUnique()) ||
+	       (Record.Package.Extensions.bDeclared && !SessionLease.IsUnique());
+}
+
 void FModLoaderModule::UnloadRemovedSources(const TMap<FString, FString>& RemovedSources)
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
@@ -475,15 +639,36 @@ void FModLoaderModule::UnloadRemovedSources(const TMap<FString, FString>& Remove
 			if (!Record->bSourceRemoved)
 			{
 				Record->bSourceRemoved = true;
-				if (Record->Lease && !Record->Lease.IsUnique())
+				if (HasActiveLeases(*Record))
 				{
-					UE_LOG(LogModLoader, Display, TEXT("Mod %s remains mounted until active World leases end."),
-					       *Entry.Key);
+					UE_LOG(LogModLoader, Display, TEXT("Mod %s remains mounted until active leases end."), *Entry.Key);
 				}
 			}
 		}
 	}
 	ReleaseRemovedPackages();
+}
+
+bool FModLoaderModule::ReleaseWithdrawnPackage(const FString& ModId, FString& Error)
+{
+	FMountedRecord& Record = Mounted.FindChecked(ModId);
+	if (!Private::ReleaseModPackages(Record.Package.PackageNames, Error))
+	{
+		// Preserve the notification fence and avoid attempting garbage collection every tick.
+		Record.bSourceRemoved = false;
+		return false;
+	}
+	if (!Unmount(Record))
+	{
+		Error = ModId + TEXT(": the engine could not unmount this package. Restart is required.");
+		return false;
+	}
+	Mounted.Remove(ModId);
+	if (!DirectoryWatch.GetDirectory().IsEmpty())
+	{
+		DirectoryWatch.RequestRescan();
+	}
+	return true;
 }
 
 void FModLoaderModule::ReleaseRemovedPackages()
@@ -498,7 +683,7 @@ void FModLoaderModule::ReleaseRemovedPackages()
 	{
 		// LIFETIME: Every active World must release its package lease
 		// before unload notification and engine release can begin.
-		if (Record.bSourceRemoved && (!Record.Lease || Record.Lease.IsUnique()))
+		if (Record.bSourceRemoved && !HasActiveLeases(Record))
 		{
 			NotifyBeforeUnload(Record);
 			Unloading.Add(ModId);
@@ -506,17 +691,14 @@ void FModLoaderModule::ReleaseRemovedPackages()
 	}
 	for (const FString& ModId : Unloading)
 	{
-		FMountedRecord& Record = Mounted.FindChecked(ModId);
 		FString Reason;
-		if (!Private::ReleaseModPackages(Record.Package.PackageNames, Reason))
+		if (!ReleaseWithdrawnPackage(ModId, Reason))
 		{
 			UE_LOG(LogModLoader, Warning, TEXT("Mod %s is still mounted. %s"), *ModId, *Reason);
-			Record.bSourceRemoved = false;
-		}
-		else if (Unmount(Record))
-		{
-			Mounted.Remove(ModId);
-			DirectoryWatch.RequestRescan();
+			if (bNeedsRestart)
+			{
+				break;
+			}
 		}
 	}
 }
@@ -545,7 +727,7 @@ bool FModLoaderModule::CanLoad(const FLoadPolicy& Policy, FLoadResult& Result) c
 		return Fail(Result, ELoadError::BackendUnavailable,
 		            TEXT("Mod loading requires a game process or an active PIE session."));
 	}
-	return Private::ValidatePolicy(Policy, Result);
+	return ValidateLoadPolicy(Policy, Result);
 }
 
 void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Result)
@@ -557,11 +739,11 @@ void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Res
 	}
 	if (const FMountedRecord* Existing = Mounted.Find(Result.Package.ModId))
 	{
-		if (Existing->bUnloadNotified)
+		if (!Existing->IsAvailableForSessions())
 		{
 			Fail(Result, ELoadError::Busy, TEXT("This mod is awaiting unload."));
 		}
-		else if (Existing->Package.ArchiveSha256 == Result.Package.ArchiveSha256)
+		else if (Existing->Package.IsSameRevision(Result.Package))
 		{
 			Result.Package = Existing->Package;
 			Result.bAlreadyMounted = true;
@@ -589,5 +771,12 @@ void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Res
 	{
 		bNeedsRestart = true;
 	}
+}
+
+FGuid Private::FindMountedGuid(const FString& ModId)
+{
+	const auto& Loader = static_cast<const FModLoaderModule&>(IModLoaderModule::Get());
+	const auto* Record = Loader.Mounted.Find(ModId);
+	return Record ? Record->Package.Guid : FGuid();
 }
 } // namespace Mod::Loader

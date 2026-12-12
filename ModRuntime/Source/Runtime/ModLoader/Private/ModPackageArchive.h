@@ -6,17 +6,28 @@
 #pragma once
 
 #include "ModLoader.h"
+#include "ModNativeTarget.h"
 #include "Templates/Atomic.h"
 
 namespace Mod::Loader
 {
-/// Identifies the staged native image to reverify before library load.
+/** @brief Metadata for rechecking a staged desktop image immediately before
+ * a native load.
+ */
 struct FNativeCode
 {
-	/// Path to the extracted native image in the package cache.
+	/// Physical path to the extracted desktop library.
 	FString Path;
-	/// SHA-256 of the image declared by the selected archive target.
+	/// Entry digest supplied by the v5 index. Empty for v6.
 	FString Digest;
+	/// Physical source used for byte comparison in the absence of a v6 digest.
+	FString SourceArchive;
+	/// Start of the native image in the source file, in bytes.
+	uint64 Offset = 0;
+	/// Admitted native image size in bytes, capped by the archive reader.
+	uint64 Size = 0;
+	/// Host architecture and image format from the validated target.
+	Native::FTarget Target{Native::EArchitecture::X64, Native::EImageFormat::None};
 };
 } // namespace Mod::Loader
 
@@ -77,13 +88,6 @@ struct FPackageLoad
 	FPreparedPackage Prepared;
 };
 
-/** @brief Tests the host's enabled set and optional archive pin.
- * @param Package Candidate with the archive identity resolved.
- * @param Selection Host selection. An unset enabled set admits any ID.
- * @return True if both the enabled set and any digest pin admit it.
- */
-bool IsArchiveSelected(const FMountedPackage& Package, const FPackageSelection& Selection);
-
 /// Shared preparation limit used while scanning and verifying archives.
 struct FPreparationBudget
 {
@@ -105,9 +109,13 @@ struct FPreparationBudget
  * @return False for direct propagation by a boolean load stage.
  */
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail);
-/** @brief Rehashes the cached native image before it can be loaded.
- * @param Package Mounted package declaring the expected path and digest.
- * @return True only for a readable, bounded, non-link image with that hash.
+/** @brief Rechecks the staged image before opening a desktop library.
+ * @param Package Package prepared by the loader.
+ * @validation Checks the legacy entry digest or compares the staged image
+ * to the v6 source range.
+ * @failure Returns false for changed or unavailable files and on
+ * content-only hosts.
+ * @return True if the selected image still matches its archive.
  */
 bool VerifyNativeExtension(const FMountedPackage& Package);
 /** @brief Checks host policy bounds and archive identity syntax.
@@ -129,13 +137,22 @@ bool IsSafeRelativePath(FStringView Path);
  * failure.
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
-/** @brief Verifies the archive and stages the matching target.
- * @param Policy Validated host policy applied to this archive.
- * @param Budget Limits verification and optional extraction.
- * @param Result Supplies the archive in Path and receives metadata or error.
- * @param OutPackage Receives verified paths, or a skipped marker.
- * @param MountedIds Optional IDs whose archive needs verification only.
- * @return True when the package was verified. Mounting is a separate step.
+/** @brief Reads a physical .mod and prepares the host target for mounting.
+ * @pre Supply a validated policy, a fresh Result with Path set and an empty
+ * OutPackage.
+ * @param MountedIds Optional snapshot of identities whose extraction should
+ * be skipped.
+ * @validation Shares wire and host checks with InspectArchive. Only v5 uses
+ * digest admission.
+ * @post On success, OutPackage contains resolved cache paths or is marked
+ * skipped.
+ * @failure Returns false with Result.Error and Result.Detail set. No
+ * containers are mounted.
+ * @param Budget Time limit and cancellation state.
+ * @param OutPackage Receives cache paths for the selected target.
+ * @param Policy Host package selection and admission settings.
+ * @param Result Operation outcome or completed scan.
+ * @return True if the archive can proceed to admission.
  */
 bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,
                     FPreparedPackage& OutPackage, const TSet<FString>* MountedIds = nullptr);

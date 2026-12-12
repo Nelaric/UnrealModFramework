@@ -1,10 +1,15 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-#include "ModPackageArchive.h"
+/** @file ModPackagePlan.cpp
+ * @brief Selects unique package revisions and resolves the service and
+ * package dependency graph.
+ */
+#include "ModLoader.h"
 
 namespace Mod::Loader
 {
 namespace
 {
+/// A selected package and its unprocessed dependency edges.
 struct FPackageNode
 {
 	int32 Candidate = INDEX_NONE;
@@ -14,6 +19,11 @@ struct FPackageNode
 
 bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Need)
 {
+	if (!Provider.Guid.IsValid() && Provider.Extensions.SchemaVersion == 1)
+	{
+		// Legacy manifests declare services during World registration.
+		return true;
+	}
 	return Provider.Extensions.Provides.ContainsByPredicate(
 	    [&Need](const FServiceOffer& Offer)
 	    {
@@ -22,13 +32,6 @@ bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Nee
 	    });
 }
 } // namespace
-
-bool Private::IsArchiveSelected(const FMountedPackage& Package, const FPackageSelection& Selection)
-{
-	const FString* Digest = Selection.Archives.Find(Package.ModId);
-	return (!Selection.Enabled || Selection.Enabled->Contains(Package.ModId)) &&
-	       (!Digest || Package.ArchiveSha256.Equals(*Digest, ESearchCase::IgnoreCase));
-}
 
 bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, const FPackageSelection& Selection,
                          TArray<int32>& OutOrder, FString& OutError)
@@ -39,16 +42,19 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 	{
 		const auto& Package = *Candidates[Index];
-		if (!Private::IsArchiveSelected(Package, Selection))
+		if (!Package.MatchesSelection(Selection))
 		{
 			continue;
 		}
 		auto& Node = Nodes.FindOrAdd(Package.ModId);
 		if (Node.Candidate != INDEX_NONE)
 		{
-			if (Candidates[Node.Candidate]->ArchiveSha256 != Package.ArchiveSha256)
+			if (!Candidates[Node.Candidate]->IsSameRevision(Package))
 			{
-				OutError = Package.ModId + TEXT(": multiple eligible archives. Select an exact archive digest.");
+				OutError =
+				    Package.ModId + (Package.Guid.IsValid()
+				                         ? TEXT(": multiple eligible revisions. Select an exact version.")
+				                         : TEXT(": multiple eligible archives. Select an exact archive digest."));
 				return false;
 			}
 			continue;
@@ -74,15 +80,39 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 	}
 	TArray<FString> Ids;
 	Nodes.GetKeys(Ids);
-	Ids.Sort();
+	const auto Rank = [&](const FString& Id)
+	{
+		const int32* Preferred = Selection.PreferredOrder.Find(Id);
+		return Preferred ? *Preferred : Candidates[Nodes.FindChecked(Id).Candidate]->LoadRank;
+	};
+	// The topological pass still requires zero incoming edges before selecting a package.
+	Ids.Sort(
+	    [&Rank](const FString& A, const FString& B)
+	    {
+		    const int32 Left = Rank(A);
+		    const int32 Right = Rank(B);
+		    return Left != Right ? Left < Right : A < B;
+	    });
 	TMap<FName, FString> Providers;
 	for (const FString& ModId : Ids)
 	{
 		auto& Node = Nodes.FindChecked(ModId);
 		const auto& Package = *Candidates[Node.Candidate];
+		// A legacy plugin can have a name that looks like a GUID. Such a
+		// name cannot satisfy a schema 3 reference to a GUID-bearing package.
+		const auto FindReference = [&](const FString& Id) -> const FMountedPackage*
+		{
+			const auto* Target = Nodes.Find(Id);
+			if (!Target)
+			{
+				return nullptr;
+			}
+			const auto* Referenced = Candidates[Target->Candidate];
+			return Package.Guid.IsValid() && !Referenced->Guid.IsValid() ? nullptr : Referenced;
+		};
 		for (const FString& Other : Package.Extensions.IncompatibleMods)
 		{
-			if (Nodes.Contains(Other))
+			if (FindReference(Other))
 			{
 				OutError = ModId + TEXT(": incompatible with ") + Other;
 				return false;
@@ -100,8 +130,8 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		TSet<FString> Dependencies;
 		for (const FModDependency& Need : Package.Extensions.Mods)
 		{
-			const auto* Provider = Nodes.Find(Need.ModId);
-			if (Provider && Need.Versions.Contains(Candidates[Provider->Candidate]->Version))
+			const auto* Provider = FindReference(Need.ModId);
+			if (Provider && Need.Versions.Contains(Provider->Version))
 			{
 				Dependencies.Add(Need.ModId);
 			}
@@ -113,8 +143,8 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		}
 		for (const FServiceDependency& Need : Package.Extensions.Services)
 		{
-			const auto* Provider = Nodes.Find(Need.Provider);
-			if (Provider && MeetsService(*Candidates[Provider->Candidate], Need))
+			const auto* Provider = FindReference(Need.Provider);
+			if (Provider && MeetsService(*Provider, Need))
 			{
 				Dependencies.Add(Need.Provider);
 			}

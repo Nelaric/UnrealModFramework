@@ -9,6 +9,7 @@
 #include "Containers/Ticker.h"
 #include "ModDirectoryWatch.h"
 #include "ModLoader.h"
+#include "ModPackageIdentity.h"
 #include "ModPackageMount.h"
 
 #if WITH_EDITOR
@@ -75,7 +76,14 @@ public:
 	TArray<FLoadResult> GetPIEStartupResults() const;
 #endif
 
+	/// @copydoc IModLoaderModule::LoadPackageSet
+	TArray<FLoadResult> LoadPackageSet(const TArray<FString>& Paths, const FLoadPolicy& Policy) override;
+
+	/// @copydoc IModLoaderModule::RequestUnload
+	bool RequestUnload(const FString& ModId, FString& Error) override;
+
 private:
+	friend FGuid Private::FindMountedGuid(const FString& ModId);
 	/// Owns the results of a load until its Game Thread callback is delivered.
 	struct FDeferredCompletion
 	{
@@ -124,10 +132,43 @@ private:
 	/** @brief Prepares a batch under one deadline and reports it in scan order.
 	 * @param Directory Directory to scan for archives.
 	 * @param Policy Host selection, grants and compatibility requirements.
+	 * @param ExplicitPaths Null scans Directory. A non-null list requests only
+	 * the supplied paths.
 	 * @param bStartup True when loading the startup package set.
 	 * @return Load outcomes in scan order.
 	 */
-	TArray<FLoadResult> LoadDirectoryImpl(const FString& Directory, const FLoadPolicy& Policy, bool bStartup = false);
+	TArray<FLoadResult> LoadBatch(const FString& Directory, const FLoadPolicy& Policy,
+	                              const TArray<FString>* ExplicitPaths, bool bStartup = false);
+
+	/** @brief Starts legacy directory discovery only when no management source
+	 * supplies the startup set.
+	 * @param Directory Absolute directory containing the package files.
+	 * @param Policy Host package selection and admission settings.
+	 * @return Per-file load results or the initial scan error.
+	 */
+	TArray<FLoadResult> LoadLocalStartupPackages(const FString& Directory, const FLoadPolicy& Policy);
+
+	/** @brief Check selected hard dependencies before accepting an explicit
+	 * removal.
+	 * @param Error Diagnostic populated when the operation fails.
+	 * @param ModId Canonical GUID digits or legacy package key.
+	 * @return True if removal would break a hard dependency.
+	 */
+	bool HasRequiredConsumer(const FString& ModId, FString& Error) const;
+
+	/** @brief Extensions cannot leave a live game-instance selection.
+	 * @param Record Typed document being transferred.
+	 * @return True when a session or package still owns the mount.
+	 */
+	bool HasActiveLeases(const FMountedRecord& Record) const;
+
+	/** @brief Releases engine resources after the last lease drains. No new
+	 * leases can be created at this point.
+	 * @param Error Diagnostic populated when the operation fails.
+	 * @param ModId Canonical GUID digits or legacy package key.
+	 * @return True when the mount was released.
+	 */
+	bool ReleaseWithdrawnPackage(const FString& ModId, FString& Error);
 
 	/** @brief Applies host admission policy before updating package metadata.
 	 * @param Policy Host selection, grants and compatibility requirements.
@@ -282,6 +323,8 @@ private:
 	FTSTicker::FDelegateHandle CompletionTicker;
 	/// Prepares stable archives off-thread while the process accepts loads.
 	Private::FModDirectoryWatch DirectoryWatch;
+	/// Avoid reloading an explicitly withdrawn Mod during legacy discovery.
+	TSet<FString> WatchExclusions;
 	/// Admission policy captured when the startup watcher is armed.
 	FLoadPolicy WatchPolicy;
 	/// Shared while a GameInstance holds the admitted package set.

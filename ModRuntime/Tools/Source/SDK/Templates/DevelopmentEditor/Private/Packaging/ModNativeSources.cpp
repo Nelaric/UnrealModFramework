@@ -1,4 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModNativeSources.cpp
+ * @brief Stages desktop native code and derives extension declarations from
+ * SDK contracts.
+ */
 #include "ModNativeSources.h"
 
 #include "Algo/AllOf.h"
@@ -8,7 +12,6 @@
 #include "Internationalization/Regex.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "ModArchiveWriter.h"
 
 #include <stdexcept>
 
@@ -443,8 +446,7 @@ FString EmitClass(const FNativeClass& Class, const FString& Prefix)
 	return FString::Join(Lines, TEXT(" \\\n")) + TEXT("\n");
 }
 
-void Snapshot(const FString& File, const FString& Relative, FModNativeSources& Sources,
-              TArray<TSharedPtr<FJsonValue>>& Inventory, TArray<FString>& OutFiles)
+void Snapshot(const FString& File, const FString& Relative, const FModNativeSources& Sources, TArray<FString>& OutFiles)
 {
 	FString Normalized = Relative;
 	FPaths::NormalizeFilename(Normalized);
@@ -454,8 +456,7 @@ void Snapshot(const FString& File, const FString& Relative, FModNativeSources& S
 	const FString Destination = Sources.Root / Normalized;
 	auto& Files = IFileManager::Get();
 	Require(Files.MakeDirectory(*FPaths::GetPath(Destination), true) &&
-	            Files.Copy(*Destination, *File, false) == COPY_OK &&
-	            RecordPackageSource(Destination, TEXT("Native/") + Normalized, Inventory),
+	            Files.Copy(*Destination, *File, false) == COPY_OK,
 	        TEXT("Could not snapshot native source: ") + File);
 	OutFiles.Add(Destination);
 }
@@ -539,8 +540,7 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 }
 } // namespace
 
-bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources,
-                             TArray<TSharedPtr<FJsonValue>>& OutInventory, FString& OutError)
+bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources, FString& OutError)
 {
 	try
 	{
@@ -559,7 +559,7 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 			FString Relative = File;
 			Require(IsSource(File) && FPaths::MakePathRelativeTo(Relative, *(Native + TEXT("/"))),
 			        TEXT("Unsupported file in the native source directory: ") + File);
-			Snapshot(File, Relative, OutSources, OutInventory, Selected);
+			Snapshot(File, Relative, OutSources, Selected);
 		}
 		const auto ModuleSources = FindModuleSources(Source, OutSources.SDKHeaders);
 		for (const FString& File : ModuleSources)
@@ -576,7 +576,7 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 					OutSources.ModuleAPIMacros.AddUnique(ModuleAPI);
 				}
 			}
-			Snapshot(File, TEXT("Source/") + Relative, OutSources, OutInventory, Selected);
+			Snapshot(File, TEXT("Source/") + Relative, OutSources, Selected);
 		}
 		if (!ModuleSources.IsEmpty())
 		{
@@ -651,7 +651,7 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 		}
 	}
 	const auto Extensions = MakeShared<FJsonObject>();
-	Extensions->SetNumberField(TEXT("schemaVersion"), 0);
+	Extensions->SetNumberField(TEXT("schemaVersion"), 3);
 	Extensions->SetArrayField(TEXT("contracts"), MoveTemp(Contracts));
 	return Extensions;
 }

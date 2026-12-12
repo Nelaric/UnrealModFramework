@@ -48,7 +48,7 @@ struct FResolvedContent
 {
 	/// Whether this key is ready, disabled or unavailable.
 	EContentStatus Status = EContentStatus::Missing;
-	/// Winning Mod ID, empty for assets supplied by the game.
+	/// Winning v6 GUID digits or v5 ID, empty for assets supplied by the game.
 	FString ModId;
 	/// Selected asset path when content is available.
 	FSoftObjectPath Path;
@@ -116,7 +116,9 @@ struct FNativePlayerRule
 /// Rules supplied by the game before preparing a World.
 struct FWorldPolicy
 {
-	/// Overrides admission grants for named Mods at first World preparation.
+	/** @brief Overrides admission grants by lowercase v6 GUID digits or v5 ID at
+	 * first World preparation.
+	 */
 	TMap<FString, TSet<FName>> Grants;
 	/// Explicit names and grants for native object lookup and construction.
 	TMap<FName, FNativeObjectRule> NativeObjects;
@@ -130,7 +132,9 @@ struct FWorldPolicy
 	Mod::Loader::FPackageSelection Selection;
 	/// Optional authoritative fingerprint to match before opening gameplay.
 	FString ExpectedGameplayDigest;
-	/// Resolves an admitted archive to a stable gameplay release ID.
+	/** @brief Resolves a selected package to a gameplay release ID. A v6 package
+	 * has no archive digest.
+	 */
 	TFunction<FString(const Mod::Loader::FMountedPackage&)> GameplayReleaseId;
 	/// Optional host admission check before loading extension resources.
 	TFunction<bool(FString&)> ValidatePreparation;
@@ -163,11 +167,11 @@ struct FPatchAnchorRules
 /// Provenance for an effect created by the current World Patch plan.
 struct FPatchOrigin
 {
-	/// Package that requested the Actor.
+	/// Canonical v6 GUID digits or v5 ID of the package that requested the patch.
 	FString ModId;
 	/// ID declared by that package.
 	FName PatchId;
-	/// Exact archive SHA-256 for the applied revision.
+	/// Published package version for v6 or exact archive SHA-256 for v5.
 	FString Revision;
 	/// Host-defined anchor identity.
 	FName Anchor;
@@ -274,7 +278,8 @@ public:
 	 */
 	MODAPI_API FString GetGameplayDigest() const;
 	/** @brief Copies the selected package revisions for game save metadata.
-	 * @return Map result for package revisions.
+	 * @return Lowercase GUID digits mapped to versions for v6 and IDs mapped to
+	 * archive digests for v5. Empty when the World is unavailable.
 	 */
 	MODAPI_API TMap<FString, FString> GetPackageRevisions() const;
 	/** @brief Returns the terminal extension failure on the game thread, if any.

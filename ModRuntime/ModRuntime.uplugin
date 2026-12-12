@@ -63,6 +63,21 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "ModDistribution",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ModManagement",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ModPublishing",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "BlueprintIntegration",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit"

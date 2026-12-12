@@ -38,21 +38,24 @@ FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 		auto& Enabled = Policy.Selection.Enabled.Emplace();
 		for (const FString& Id : Settings)
 		{
-			Enabled.Add(Id.ToLower());
+			Enabled.Add(Private::CanonicalModId(Id));
 		}
 	}
 	Config.GetArray(ConfigSection, TEXT("RequiredMods"), Settings, GGameIni);
 	for (const FString& Id : Settings)
 	{
-		Policy.Selection.Required.Add(Id.ToLower());
+		Policy.Selection.Required.Add(Private::CanonicalModId(Id));
 	}
 	Config.GetArray(ConfigSection, TEXT("PinnedArchives"), Settings, GGameIni);
+	TArray<FString> VersionPins;
+	Config.GetArray(ConfigSection, TEXT("PinnedVersions"), VersionPins, GGameIni);
+	Settings.Append(VersionPins);
 	for (const FString& Setting : Settings)
 	{
 		FString ModId, Digest;
 		if (Setting.Split(TEXT("="), &ModId, &Digest))
 		{
-			Policy.Selection.Archives.Add(ModId.ToLower(), Digest.ToLower());
+			Policy.Selection.Archives.Add(Private::CanonicalModId(ModId), Digest.ToLower());
 		}
 	}
 	Config.GetArray(ConfigSection, TEXT("GameplayReleases"), Settings, GGameIni);
@@ -253,38 +256,20 @@ void FModLoaderModule::BeginGameShutdown(UWorld* World)
 	}
 }
 
-void FModLoaderModule::LoadAtStartup()
+TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Directory, const FLoadPolicy& Policy)
 {
-	if (!GConfig || !GConfig->GetBoolOrDefault(ConfigSection, TEXT("bLoadAtStartup"), true, GGameIni))
-	{
-		return;
-	}
-	FString ReleaseError;
-	Private::EBackend Backend;
-	const bool bValidRelease = Private::ReadHostBackend(Backend, ReleaseError);
-	const FLoadPolicy Policy = ReadStartupPolicy(*GConfig);
-	const FString Directory = Private::InstalledModDirectory();
-	TArray<FLoadResult> Results;
+	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 	if ((!Policy.Selection.Required.IsEmpty() || !Policy.Selection.Archives.IsEmpty()) &&
-	    !IPlatformFile::GetPlatformPhysical().DirectoryExists(*Directory))
+	    !Files.DirectoryExists(*Directory))
 	{
-		const TArray<const FMountedPackage*> Empty;
-		TArray<int32> Order;
-		FString Error;
-		if (!ResolvePackageOrder(Empty, Policy.Selection, Order, Error))
+		const TArray<FString> EmptyPaths;
+		TArray<FLoadResult> Results = LoadBatch(Directory, Policy, &EmptyPaths);
+		if (!Results.IsEmpty())
 		{
-			FLoadResult& Result = Results.AddDefaulted_GetRef();
-			Result.Path = Directory;
-			Fail(Result, ELoadError::PlanRejected, MoveTemp(Error));
+			return Results;
 		}
 	}
-	if (!bValidRelease)
-	{
-		FLoadResult& Result = Results.AddDefaulted_GetRef();
-		Result.Path = Directory;
-		Fail(Result, ELoadError::InvalidPolicy, MoveTemp(ReleaseError));
-	}
-	if (Results.IsEmpty() && GConfig->GetBoolOrDefault(ConfigSection, TEXT("bWatchForChanges"), true, GGameIni))
+	if (GConfig->GetBoolOrDefault(ConfigSection, TEXT("bWatchForChanges"), true, GGameIni))
 	{
 		FLoadResult WatchResult;
 		if (CanLoad(Policy, WatchResult))
@@ -293,9 +278,47 @@ void FModLoaderModule::LoadAtStartup()
 			DirectoryWatch.Start(Directory, Policy);
 		}
 	}
-	if (Results.IsEmpty() && IPlatformFile::GetPlatformPhysical().DirectoryExists(*Directory))
+	return Files.DirectoryExists(*Directory) ? LoadBatch(Directory, Policy, nullptr, true) : TArray<FLoadResult>();
+}
+
+void FModLoaderModule::LoadAtStartup()
+{
+	const bool bHasSource = StartupPackageSource().IsBound();
+	if (!bHasSource && (!GConfig || !GConfig->GetBoolOrDefault(ConfigSection, TEXT("bLoadAtStartup"), true, GGameIni)))
 	{
-		Results = LoadDirectoryImpl(Directory, Policy, true);
+		return;
+	}
+	DirectoryWatch.Stop();
+	WatchExclusions.Reset();
+	FLoadPolicy Policy = GConfig ? ReadStartupPolicy(*GConfig) : FLoadPolicy();
+	const bool bScanLocal = !bHasSource && GConfig->GetBoolOrDefault(TEXT("ModDistribution"),
+	                                                                 TEXT("bEnableLocalModPlacement"), true, GGameIni);
+	TArray<FString> Paths;
+	if (bHasSource)
+	{
+		TGuardValue<bool> Loading(bLoading, true);
+		StartupPackageSource().Execute(Paths, Policy);
+	}
+
+	const FString Directory = Private::InstalledModDirectory();
+	TArray<FLoadResult> Results;
+	Private::EBackend Backend;
+	FString ReleaseError;
+	// An empty explicit selection needs no container backend. It still goes
+	// through plan resolution so a missing required package remains visible.
+	if ((bScanLocal || !Paths.IsEmpty()) && !Private::ReadHostBackend(Backend, ReleaseError))
+	{
+		FLoadResult& Result = Results.AddDefaulted_GetRef();
+		Result.Path = Directory;
+		Fail(Result, ELoadError::InvalidPolicy, MoveTemp(ReleaseError));
+	}
+	else if (bScanLocal)
+	{
+		Results = LoadLocalStartupPackages(Directory, Policy);
+	}
+	else
+	{
+		Results = LoadBatch(Directory, Policy, &Paths);
 	}
 	LogLoadResults(Results);
 	StartupResults = Results;

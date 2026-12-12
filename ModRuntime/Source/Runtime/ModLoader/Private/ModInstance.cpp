@@ -1,7 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModInstance.cpp
+ * @brief Resolves active package identities and scopes host API access to
+ * live Mod instances.
+ */
 #include "ModInstance.h"
 
 #include "ModLifecycleSubsystem.h"
+#include "ModPackageIdentity.h"
 
 #include "Engine/LatentActionManager.h"
 #include "Engine/World.h"
@@ -151,6 +156,12 @@ FString UModInstance::GetModId() const
 	const auto* Lifecycle = Game ? Game->GetSubsystem<UModLifecycleSubsystem>() : nullptr;
 	const FString* Id = Lifecycle ? Lifecycle->FindModId(*this) : nullptr;
 	return Id ? *Id : FString();
+}
+
+FGuid UModInstance::GetModGuid() const
+{
+	const FString ModId = GetModId();
+	return ModId.IsEmpty() ? FGuid() : Mod::Loader::Private::FindMountedGuid(ModId);
 }
 
 bool UModInstance::AcquireModService(FName ServiceId, FName TypeId, const TCHAR* Signature, uint64& OutContext,
