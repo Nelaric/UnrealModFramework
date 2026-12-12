@@ -13,6 +13,7 @@
 #include "SDK/Process/ToolProcess.h"
 #include "Toolchain/AuthorToolchains.h"
 
+#include <array>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -27,7 +28,8 @@ using Mod::BuildTool::Path;
 
 void RequireFile(const fs::path& File)
 {
-	if (!fs::is_regular_file(File) || !fs::file_size(File))
+	const auto Native = Path::FileSystemPath(File);
+	if (!fs::is_regular_file(Native) || !fs::file_size(Native))
 	{
 		throw std::runtime_error("Missing wasm32 toolchain component: " + Path::PathToUtf8(File));
 	}
@@ -86,10 +88,96 @@ fs::path CompilerResources(const fs::path& Root)
 	return Resources;
 }
 
+// Keep the archive's include search order while removing the long
+// multi-target prefixes from distributable libc++ header paths.
+struct WasiPaths
+{
+	fs::path Sysroot;
+	fs::path Include;
+	fs::path Target;
+	std::array<fs::path, 3> Cxx;
+	fs::path Libraries;
+
+	WasiPaths(const fs::path& Root, std::string_view Layout)
+	{
+		const bool Compact = Layout == AuthorToolchainLayout;
+		Sysroot = Root / (Compact ? "sys" : "share/wasi-sysroot");
+		Include = Sysroot / "include";
+		Target = Include / "wasm32-wasip1";
+		if (Compact)
+		{
+			Cxx = {Sysroot / "cxx", Sysroot / "target-cxx", Sysroot / "common-cxx"};
+			Libraries = Sysroot / "lib";
+		}
+		else
+		{
+			Cxx = {Target / "noeh/c++/v1", Target / "c++/v1", Include / "c++/v1"};
+			Libraries = Sysroot / "lib/wasm32-wasip1";
+		}
+	}
+};
+
+void StageSysroot(const fs::path& Root, const WasiPaths& Output)
+{
+	const WasiPaths Source(Root, OriginalToolchainLayout);
+	std::set<fs::path> Ancestors;
+	RequireFile(Source.Target / "stdlib.h");
+	for (const auto& Entry : fs::directory_iterator(Source.Include))
+	{
+		const auto Name = Entry.path().filename();
+		if (!Path::PathToUtf8(Name).starts_with("wasm32-") && Name != "c++")
+		{
+			CopyResource(Root, Entry.path(), Output.Include / Name, Ancestors);
+		}
+	}
+	for (const auto& Entry : fs::directory_iterator(Source.Target))
+	{
+		const auto Name = Entry.path().filename();
+		// The only guest ABI is single-threaded wasm32 without exceptions.
+		// Stage libc++ separately so C translation units see only C headers.
+		if (Name != "eh" && Name != "noeh" && Name != "c++")
+		{
+			CopyResource(Root, Entry.path(), Output.Target / Name, Ancestors);
+		}
+	}
+	for (std::size_t Index = 0; Index < Source.Cxx.size(); ++Index)
+	{
+		if (fs::is_directory(Source.Cxx[Index]))
+		{
+			CopyResource(Root, Source.Cxx[Index], Output.Cxx[Index], Ancestors);
+		}
+	}
+	// Some archives split the configuration and shared libc++ headers.
+	for (const auto* Header :
+	     {"__config_site", "__verbose_abort", "span", "string", "memory", "map", "functional", "typeinfo"})
+	{
+		bool Found = false;
+		for (const auto& Directory : Output.Cxx)
+		{
+			const auto Candidate = Path::FileSystemPath(Directory / Header);
+			if (fs::is_regular_file(Candidate))
+			{
+				RequireFile(Candidate);
+				Found = true;
+				break;
+			}
+		}
+		if (!Found)
+		{
+			throw std::runtime_error(std::string("Missing wasm32 libc++ header: ") + Header);
+		}
+	}
+	for (const auto* Library : {"libc.a", "noeh/libc++.a", "noeh/libc++abi.a"})
+	{
+		RequireFile(Source.Libraries / Library);
+		CopyResource(Root, Source.Libraries / Library, Output.Libraries / Library, Ancestors);
+	}
+}
+
 // libc++ and libc++abi normally format fatal messages on stderr, which pulls
 // WASI file descriptors into even a vector-only module. Preserve noreturn
 // semantics with a guest trap. Do not supply stubs for any system calls.
-void BuildAbortRuntime(const fs::path& Output)
+void BuildAbortRuntime(const fs::path& Output, const WasiPaths& Paths)
 {
 	const Workspace Work(fs::temp_directory_path());
 	Mod::BuildTool::File::WriteFileAtomically(Work.Root / "ModWasmAbort.cpp",
@@ -110,29 +198,31 @@ extern "C" [[noreturn]] void __abort_message(const char*, ...)
 )");
 	const auto Compiler = Output / "bin" / Executable::FileName("clang++");
 	const auto Object = Output / "lib/ModWasmAbort.o";
-	const auto Include = Output / "share/wasi-sysroot/include";
-	const auto Target = Include / "wasm32-wasip1";
+	const auto Resources = Output / "lib/clang";
 	const std::vector<std::string> Arguments{"--no-default-config",
 	                                         "--target=wasm32-wasip1",
 	                                         "-std=c++20",
 	                                         "-fno-exceptions",
 	                                         "-fvisibility=hidden",
 	                                         "-O2",
+	                                         "-resource-dir",
+	                                         Path::PathToUtf8(Resources),
+	                                         "--sysroot=" + Path::PathToUtf8(Paths.Sysroot),
 	                                         "-nostdinc",
 	                                         "-isystem",
-	                                         Path::PathToUtf8(Target / "noeh/c++/v1"),
+	                                         Path::PathToUtf8(Paths.Cxx[0]),
 	                                         "-isystem",
-	                                         Path::PathToUtf8(Target / "c++/v1"),
+	                                         Path::PathToUtf8(Paths.Cxx[1]),
 	                                         "-isystem",
-	                                         Path::PathToUtf8(Include / "c++/v1"),
+	                                         Path::PathToUtf8(Paths.Cxx[2]),
 	                                         "-isystem",
-	                                         Path::PathToUtf8(Output / "lib/clang/include"),
+	                                         Path::PathToUtf8(Resources / "include"),
 	                                         "-isystem",
-	                                         Path::PathToUtf8(Target),
+	                                         Path::PathToUtf8(Paths.Target),
 	                                         "-isystem",
-	                                         Path::PathToUtf8(Include),
+	                                         Path::PathToUtf8(Paths.Include),
 	                                         "-c",
-	                                         "ModWasmAbort.cpp",
+	                                         Path::PathToUtf8(fs::absolute(Work.Root / "ModWasmAbort.cpp")),
 	                                         "-o",
 	                                         Path::PathToUtf8(Object)};
 	if (ToolProcess::RunTool(Compiler, Arguments, Work.Root, 120) != 0)
@@ -142,7 +232,7 @@ extern "C" [[noreturn]] void __abort_message(const char*, ...)
 	RequireFile(Object);
 }
 
-void StageWasmCompiler(const fs::path& Root, const fs::path& Output)
+void StageWasmCompiler(const fs::path& Root, const fs::path& Output, std::string_view Layout)
 {
 	std::set<fs::path> Ancestors;
 	const auto Copy = [&](const fs::path& Source, const fs::path& Relative)
@@ -180,35 +270,9 @@ void StageWasmCompiler(const fs::path& Root, const fs::path& Output)
 	RequireFile(Builtins);
 	Copy(Builtins, "lib/clang/libclang_rt.builtins.a");
 
-	const fs::path Sysroot = "share/wasi-sysroot";
-	const auto Include = Sysroot / "include";
-	const auto Target = Include / "wasm32-wasip1";
-	const auto Libraries = Sysroot / "lib/wasm32-wasip1";
-	RequireFile(Root / Target / "stdlib.h");
-	for (const auto& Entry : fs::directory_iterator(Root / Include))
-	{
-		const auto Name = Entry.path().filename();
-		if (!Path::PathToUtf8(Name).starts_with("wasm32-") || Name == "wasm32-wasip1")
-		{
-			Copy(Entry.path(), Include / Name);
-		}
-	}
-	// libc++ may split its configuration, target headers and shared headers.
-	for (const auto* Header : {"__config_site", "span", "string", "memory", "map", "functional", "typeinfo"})
-	{
-		if (!fs::is_regular_file(Output / Target / "noeh/c++/v1" / Header) &&
-		    !fs::is_regular_file(Output / Target / "c++/v1" / Header) &&
-		    !fs::is_regular_file(Output / Include / "c++/v1" / Header))
-		{
-			throw std::runtime_error(std::string("Missing wasm32 libc++ header: ") + Header);
-		}
-	}
-	Required(Libraries / "libc.a");
-	for (const auto* Library : {"libc++.a", "libc++abi.a"})
-	{
-		Required(Libraries / "noeh" / Library);
-	}
-	BuildAbortRuntime(Output);
+	const WasiPaths Paths(Output, Layout);
+	StageSysroot(Root, Paths);
+	BuildAbortRuntime(Output, Paths);
 	for (const auto* Relative : {"VERSION", "LICENSE", "LICENSE.txt", "LICENSE.md", "share/doc", "share/licenses"})
 	{
 		if (fs::exists(Root / Relative))
@@ -219,8 +283,12 @@ void StageWasmCompiler(const fs::path& Root, const fs::path& Output)
 }
 } // namespace
 
-void StageAuthorToolchains(const fs::path& ProjectDirectory, const fs::path& Plugin)
+void StageAuthorToolchains(const fs::path& ProjectDirectory, const fs::path& Plugin, std::string_view Layout)
 {
+	if (Layout != AuthorToolchainLayout && Layout != OriginalToolchainLayout)
+	{
+		throw std::runtime_error("Unsupported author SDK toolchain layout.");
+	}
 	const Workspace Work(fs::temp_directory_path());
 #ifndef _WIN32
 	fs::permissions(Work.Root, fs::perms::owner_all, fs::perm_options::replace);
@@ -232,6 +300,6 @@ void StageAuthorToolchains(const fs::path& ProjectDirectory, const fs::path& Plu
 	{
 		throw std::runtime_error("The author SDK requires a single wasm32 toolchain.");
 	}
-	StageWasmCompiler(Toolchains.front().Root, Plugin / "Resources/Toolchains/Wasm");
+	StageWasmCompiler(Toolchains.front().Root, fs::absolute(Plugin / "Resources/Toolchains/Wasm"), Layout);
 }
 } // namespace Mod::SDKTool

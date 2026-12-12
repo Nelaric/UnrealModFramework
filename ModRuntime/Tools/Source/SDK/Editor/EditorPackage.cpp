@@ -268,7 +268,7 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 		}
 		else if (Request.HasWasmAuthoring())
 		{
-			StageAuthorToolchains(Request.Project.parent_path(), SDKPackage);
+			StageAuthorToolchains(Request.Project.parent_path(), SDKPackage, AuthorToolchainLayout);
 		}
 	}
 }

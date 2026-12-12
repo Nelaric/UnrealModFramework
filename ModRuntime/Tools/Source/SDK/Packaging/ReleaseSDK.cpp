@@ -368,7 +368,12 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 			throw std::runtime_error("Publish the WASM author toolchain on the matching SDK Editor host.");
 		}
 		StageFiles::CopyTree(Bundle / "Native", Author / "Native");
-		StageAuthorToolchains(Project.parent_path(), Author);
+		// The Editor binary in a versioned bundle already knows its
+		// expected sysroot. Bundles predating the layout tag use WASI paths.
+		const auto& Program = Manifest.at("wasmProgram");
+		const std::string Layout = Program.contains("toolchainLayout") ? JsonDocument::Text(Program, "toolchainLayout")
+		                                                               : std::string(OriginalToolchainLayout);
+		StageAuthorToolchains(Project.parent_path(), Author, Layout);
 	}
 	StageFiles::CopyFile(Contract, SDK / "SDKContract.json");
 	File::WriteFileAtomically(SDK / "GameRelease.json", Bytes);

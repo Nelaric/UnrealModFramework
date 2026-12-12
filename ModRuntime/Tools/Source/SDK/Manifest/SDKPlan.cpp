@@ -3,6 +3,7 @@
 
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
+#include "SDK/Editor/AuthorToolchains.h"
 
 namespace Mod::SDKTool
 {
@@ -20,6 +21,7 @@ Json SDKPlan::WasmProgram(const SDKRequest& Request)
 	        {"abiVersion", Wasm.at("version")},
 	        {"module", Wasm.at("module")},
 	        {"language", "C++20"},
+	        {"toolchainLayout", AuthorToolchainLayout},
 	        {"headers", "Native/Include/SDK/Public"},
 	        {"typeRegistry", "Native/Include/SDK/Public/ModWasmTypes.json"}};
 }

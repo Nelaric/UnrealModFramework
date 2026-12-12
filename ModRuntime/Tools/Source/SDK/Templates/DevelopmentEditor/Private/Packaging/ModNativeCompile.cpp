@@ -27,6 +27,7 @@ struct FWasmTools
 	FString Linker;
 	FString ResourceDir;
 	FString Sysroot;
+	TArray<FString> CxxIncludes;
 	TArray<FString> Libraries;
 
 	bool Resolve(const FString& SDK, FString& OutError)
@@ -40,13 +41,27 @@ struct FWasmTools
 		Linker = Root / TEXT("bin/wasm-ld");
 #endif
 		ResourceDir = Root / TEXT("lib/clang");
-		Sysroot = Root / TEXT("share/wasi-sysroot");
-		const FString Lib = Sysroot / TEXT("lib/wasm32-wasip1");
+		// The SDK publisher preserves the three libc++ search layers in
+		// this order. Keep the compiler independent of its process directory.
+		Sysroot = Root / TEXT("sys");
+		CxxIncludes = {Sysroot / TEXT("cxx"), Sysroot / TEXT("target-cxx"), Sysroot / TEXT("common-cxx")};
+		const FString Lib = Sysroot / TEXT("lib");
 		Libraries = {Root / TEXT("lib/ModWasmAbort.o"), Lib / TEXT("noeh/libc++.a"), Lib / TEXT("noeh/libc++abi.a"),
 		             Lib / TEXT("libc.a"), ResourceDir / TEXT("libclang_rt.builtins.a")};
 		TArray<FString> Required = {Compiler, Linker, ResourceDir / TEXT("include/stddef.h"),
 		                            Sysroot / TEXT("include/wasm32-wasip1/stdlib.h")};
 		Required.Append(Libraries);
+		for (const TCHAR* Header : {TEXT("__config_site"), TEXT("__verbose_abort"), TEXT("span"), TEXT("string")})
+		{
+			const auto* Directory = CxxIncludes.FindByPredicate([&](const FString& Include)
+			                                                    { return FPaths::FileExists(Include / Header); });
+			if (!Directory)
+			{
+				OutError = FString(TEXT("Missing SDK wasm32 libc++ header: ")) + Header;
+				return false;
+			}
+			Required.Add(*Directory / Header);
+		}
 		for (const FString& File : Required)
 		{
 			if (IFileManager::Get().FileSize(*File) <= 0)
@@ -391,9 +406,10 @@ void AddLanguageOptions(TArray<FString>& Options, const FWasmTools& Tools, bool 
 	if (bCpp)
 	{
 		Options.Append({TEXT("-x"), TEXT("c++"), TEXT("-std=c++20"), TEXT("-fno-exceptions"), TEXT("-frtti")});
-		SystemInclude(Target / TEXT("noeh/c++/v1"));
-		SystemInclude(Target / TEXT("c++/v1"));
-		SystemInclude(Include / TEXT("c++/v1"));
+		for (const FString& Directory : Tools.CxxIncludes)
+		{
+			SystemInclude(Directory);
+		}
 	}
 	else
 	{
