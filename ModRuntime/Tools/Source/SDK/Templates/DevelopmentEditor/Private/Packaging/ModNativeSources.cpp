@@ -521,12 +521,8 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 		const FString ClassTypes = FString::Join(Classes, TEXT(", "));
 		const FString Entry =
 		    Includes +
-		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV2(\n"
-		         "    const UMF_ExtensionHostV2* Host, uint64_t Session, UMF_ExtensionSessionV2* Out)\n"
-		         "{\n    return Mod::Native::RegisterWorld<") +
-		    ClassTypes + TEXT(">(Host, Session, Out, &UMF_ConnectGame);\n}\n") +
-		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV1(\n"
-		         "    const UMF_GameInstanceHostV1* Host, uint64_t Session, UMF_GameInstanceSessionV1* Out)\n"
+		    TEXT("extern \"C\" UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV0(\n"
+		         "    const UMF_GameInstanceHostV0* Host, uint64_t Session, UMF_GameInstanceSessionV0* Out)\n"
 		         "{\n    return Mod::Native::OpenGameInstance<&UMF_ConnectGame, ") +
 		    ClassTypes + TEXT(">(Host, Session, Out);\n}\n");
 		WriteSource(Registration, Entry);
@@ -537,8 +533,8 @@ void GenerateReflection(const TArray<FString>& Files, const FString& SDK, FModNa
 		Require(!Sources.Units.IsEmpty(), TEXT("The native source tree contains no C or C++ compilation unit."));
 		WriteSource(Sources.Generated / TEXT("Entry.h"),
 		            TEXT("#include \"ModExtensionABI.h\"\n#ifdef __cplusplus\nextern \"C\"\n#endif\n"
-		                 "UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_RegisterExtensionsV1("
-		                 "const UMF_ExtensionHostV1*, uint64_t, UMF_ExtensionSessionV1*);\n"));
+		                 "UMF_EXTENSION_EXPORT uint32_t UMF_EXTENSION_CALL UMF_OpenGameInstanceV0("
+		                 "const UMF_GameInstanceHostV0*, uint64_t, UMF_GameInstanceSessionV0*);\n"));
 	}
 }
 } // namespace
@@ -655,7 +651,7 @@ TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources,
 		}
 	}
 	const auto Extensions = MakeShared<FJsonObject>();
-	Extensions->SetNumberField(TEXT("schemaVersion"), 2);
+	Extensions->SetNumberField(TEXT("schemaVersion"), 0);
 	Extensions->SetArrayField(TEXT("contracts"), MoveTemp(Contracts));
 	return Extensions;
 }

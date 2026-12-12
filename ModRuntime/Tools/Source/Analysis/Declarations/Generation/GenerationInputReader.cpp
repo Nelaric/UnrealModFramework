@@ -59,10 +59,10 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 	Result.File = fs::canonical(File);
 	const Json Document = Json::parse(TextFile::ReadTextFile(Result.File));
 	if (!Document.is_object() || !Document.contains("schemaVersion") ||
-	    !Document["schemaVersion"].is_number_integer() || Document.value("schemaVersion", 0) != 1 ||
+	    !Document["schemaVersion"].is_number_integer() || Document.at("schemaVersion") != 0 ||
 	    Document.value("objectReturnPolicy", "") != "ErrorIfNull")
 	{
-		throw std::runtime_error("Build input requires schemaVersion 1 and objectReturnPolicy 'ErrorIfNull'.");
+		throw std::runtime_error("Build input requires schemaVersion 0 and objectReturnPolicy 'ErrorIfNull'.");
 	}
 	Result.Project = ProjectReader::LoadProject(
 	    GenerationFields::Resolve(Result.File.parent_path(), GenerationFields::Required(Document, "project")));
@@ -135,13 +135,9 @@ GenerationInput GenerationInputReader::LoadGenerationInput(const fs::path& File)
 	{
 		const auto Cpp = GenerationFields::Required(Entry, "cpp");
 		const auto Header = GenerationFields::Resolve(Result.Project.Root, GenerationFields::Required(Entry, "file"));
-		ReflectedType Type{GenerationFields::Required(Entry, "module"), GenerationFields::Required(Entry, "path"),
-		                   Entry.value("legacyId", "")};
+		ReflectedType Type{GenerationFields::Required(Entry, "module"), GenerationFields::Required(Entry, "path")};
 		GenerationFields::RequireName(Type.Module);
 		if (!Type.Path.starts_with("/Script/" + Type.Module + ".") ||
-		    (!Type.LegacyId.empty() &&
-		     Type.LegacyId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") !=
-		         Type.LegacyId.npos) ||
 		    !Result.Reflection.emplace(std::pair{Cpp, Header}, std::move(Type)).second)
 		{
 			throw std::runtime_error("Invalid or duplicate UHT identity for " + Cpp);

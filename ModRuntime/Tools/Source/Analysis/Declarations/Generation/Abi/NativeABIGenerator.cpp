@@ -2,16 +2,14 @@
 #include "NativeABIGenerator.h"
 
 #include "Contracts/ArtifactProtocol.h"
-#include "Analysis/Declarations/Generation/API.h"
-#include "Analysis/Declarations/Generation/APIParameter.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/Abi/NativeCode.h"
 #include "Analysis/Declarations/Generation/Abi/NativeSignature.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Analysis/Declarations/Generation/ModuleInput.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
 #include "Analysis/Declarations/Generation/TypeIdentity.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 
 #include <algorithm>
 #include <cctype>
@@ -44,7 +42,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	}
 	const std::string HeaderPath = "SDK/Public/" + Game + ".modabi.h";
 	Json APIs = Json::array(), Required = Json::array(), Connections = Json::array();
-	for (const API& API : Model.APIs)
+	for (const APIExport& API : Model.APIs)
 	{
 		const std::string Symbol = Prefix + "_" + API.Module + "_" + API.Symbol;
 		Json Params = Json::array({"uint64_t", "uint64_t"});
@@ -65,9 +63,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 			Params.push_back(NativeSignature::Scalar(API.Return) + "*");
 		}
 		const Json Signature{{"callingConvention", "cdecl"}, {"returns", "uint32_t"}, {"parameters", Params}};
-		const std::string SignatureHash = Hash::HashBytes(Signature.dump());
-		const std::string APIProjection = Hash::HashBytes(API.SourceSignature + Signature.dump() + ":ContextHandlesV1" +
-		                                                  (API.Blueprint ? Json(API.Permissions).dump() : ""));
+		const std::string SignatureHash = BuildTool::Hash::HashBytes(Signature.dump());
+		const std::string APIProjection =
+		    BuildTool::Hash::HashBytes(API.SourceSignature + Signature.dump() + ":ContextHandlesV0" +
+		                               (API.Blueprint ? Json(API.Permissions).dump() : ""));
 		APIs.push_back({{"id", API.Id},
 		                {"version", API.Version},
 		                {"ownerModule", API.Module},
@@ -89,8 +88,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	for (const auto& Module : Model.Input.Modules)
 	{
 		Connections.push_back({{"ownerModule", Module.Name},
-		                       {"tableType", Prefix + "_" + Module.Name + "_FHostAPIV1"},
-		                       {"querySymbol", Prefix + "_" + Module.Name + "_GetHostAPIV1"},
+		                       {"tableType", Prefix + "_" + Module.Name + "_FHostAPIV0"},
+		                       {"querySymbol", Prefix + "_" + Module.Name + "_GetHostAPIV0"},
 		                       {"connectSymbol", Prefix + "_" + Module.Name + "_Connect"},
 		                       {"disconnectSymbol", Prefix + "_" + Module.Name + "_Disconnect"},
 		                       {"releaseObjectSymbol", Prefix + "_" + Module.Name + "_ReleaseObject"}});
@@ -98,8 +97,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Json Descriptor{{"format", Tools::ArtifactProtocol::ClientABI.Name},
 	                {"schemaVersion", Tools::ArtifactProtocol::ClientABI.Version},
 	                {"status", "Complete"},
-	                {"adapterABI", "ContextHandlesV1"},
-	                {"abiVersion", 1},
+	                {"adapterABI", "ContextHandlesV0"},
+	                {"abiVersion", 0},
 	                {"callingConvention", "cdecl"},
 	                {"tablePacking", 8},
 	                {"pointerBits", 64},
@@ -119,7 +118,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	                                 {"revocation", "CallerScopeOrRegistryRevocation"},
 	                                 {"releaseRule", "ReleaseInvalidatesAllCopiesOfTheSameToken"},
 	                                 {"unloadRule", "DisconnectAndQuiesceBeforeHostModuleUnload"}};
-	const std::string ABIHash = Hash::HashBytes(Descriptor.dump());
+	const std::string ABIHash = BuildTool::Hash::HashBytes(Descriptor.dump());
 	Descriptor["nativeABIHash"] = ABIHash;
 	Descriptor["contractHash"] = ContractHash;
 	Descriptor["projectionHash"] = ProjectionHash;
@@ -127,7 +126,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	std::ostringstream Header, Client;
 	Header << NativeCode::Source(Game + ".modabi.h") << "#pragma once\n\n#include <stdint.h>\n"
 	       << "#ifdef __cplusplus\n#include <functional>\n#endif\n";
-	Header << "\n#define " << Macro << "_ABI_VERSION 1u\n#define " << Macro << "_ABI_HASH "
+	Header << "\n#define " << Macro << "_ABI_VERSION 0u\n#define " << Macro << "_ABI_HASH "
 	       << NativeCode::Literal(ABIHash) << "\n\n"
 	       << "#if defined(_MSC_VER)\n#define " << Macro << "_CALL __cdecl\n#else\n#define " << Macro
 	       << "_CALL\n#endif\n"
@@ -343,14 +342,14 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		     << Connection.at("querySymbol").get<std::string>()
 		     << "(uint32_t Version, uint32_t Size, const char* ABIHash, " << Table << "* OutAPI)\n{\n"
 		     << "    if (!OutAPI || Size != sizeof(" << Table << ")) { return 1; }\n"
-		     << "    *OutAPI = {};\n    if (Version != 1 || !ABIHash || std::strcmp(ABIHash, "
+		     << "    *OutAPI = {};\n    if (Version != 0 || !ABIHash || std::strcmp(ABIHash, "
 		     << NativeCode::Literal(ABIHash) << ") != 0) { return 1; }\n"
-		     << "    OutAPI->StructSize = sizeof(" << Table << ");\n    OutAPI->ABIVersion = 1;\n"
+		     << "    OutAPI->StructSize = sizeof(" << Table << ");\n    OutAPI->ABIVersion = 0;\n"
 		     << "    std::memcpy(OutAPI->NativeABIHash, " << NativeCode::Literal(ABIHash)
 		     << ", 65);\n    OutAPI->ReleaseObject = &NativeRelease;\n";
 		Client << "extern \"C\" uint32_t " << Macro << "_CALL " << Connection.at("connectSymbol").get<std::string>()
 		       << "(const " << Table << "* Host)\n{\n    if (!Host || Host->StructSize != sizeof(" << Table
-		       << ") || Host->ABIVersion != 1 || std::memcmp(Host->NativeABIHash, " << NativeCode::Literal(ABIHash)
+		       << ") || Host->ABIVersion != 0 || std::memcmp(Host->NativeABIHash, " << NativeCode::Literal(ABIHash)
 		       << ", 65) != 0 || !Host->ReleaseObject";
 		for (std::size_t I = 0; I < Model.APIs.size(); ++I)
 		{
@@ -455,7 +454,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 
 	Json SDKAPIs = Json::array(), SDKTypes = Json::array(), Unsupported = Json::array();
 	std::set<std::string> DirectResults;
-	std::map<std::string, const API*> Names;
+	std::map<std::string, const APIExport*> Names;
 	for (const auto& API : Model.APIs)
 	{
 		if (API.Return.Kind == APIType::EKind::Object && !API.Return.bConst && API.Parameters.empty() &&
@@ -664,11 +663,10 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		}
 		SDKAPIs.push_back(std::move(Entry));
 	}
-	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null() &&
-	                             Lifecycle.value("schemaVersion", 0) >= 2;
+	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null();
 	Json SDK{{"format", Tools::ArtifactProtocol::SDKContract.Name},
 	         {"schemaVersion", Tools::ArtifactProtocol::SDKContract.Version},
-	         {"adapterABI", "ContextHandlesV1"},
+	         {"adapterABI", "ContextHandlesV0"},
 	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
 	                        ? "Complete"
 	                        : "Unsupported"},

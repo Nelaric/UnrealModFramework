@@ -254,7 +254,7 @@ inline const UClass* FindModClass(FStringView Name)
  * @return Uint 32 UMF extension call result for invoke extension.
  */
 template <class T, auto Method, class Channel, uint32 Stage>
-uint32 UMF_EXTENSION_CALL InvokeExtension(uint64 Id, const UMF_ExtensionCallV2* Call, UMF_ExtensionReplyV1* Reply)
+uint32 UMF_EXTENSION_CALL InvokeExtension(uint64 Id, const UMF_ExtensionCallV0* Call, UMF_ExtensionReplyV0* Reply)
 {
 	if (!Call || Call->StructSize != sizeof(*Call) || !Reply || Reply->StructSize != sizeof(*Reply) ||
 	    Call->ValueSize != sizeof(typename Channel::FValue) || Reply->ValueSize != Call->ValueSize || !Reply->Value ||
@@ -310,14 +310,22 @@ void RegisterOverride(FWorld& World, const T& Object)
 	const auto Key = Object.GetClass().GetName();
 	using Interface = typename T::UMFInterface;
 	constexpr bool bInherited = !std::is_same_v<Interface, Owner>;
-	const UMF_ExtensionSourceRegistrationV2 Registration{
-	    {bInherited ? sizeof(UMF_ExtensionSourceRegistrationV2) : sizeof(UMF_ExtensionRegistrationV2), Stage,
-	     Options.Operations, Options.Priority, Channel::Id, Channel::Signature, Key.data(), Object.GetObjectId(),
-	     &InvokeExtension<T, Method, Channel, Stage>, Options.Before.data(), Options.After.data(),
-	     static_cast<uint32>(Options.Before.size()), static_cast<uint32>(Options.After.size())},
-	    bInherited ? Interface::GameTypeId.data() : nullptr};
+	const UMF_ExtensionRegistrationV0 Registration{sizeof(UMF_ExtensionRegistrationV0),
+	                                               Stage,
+	                                               Options.Operations,
+	                                               Options.Priority,
+	                                               Channel::Id,
+	                                               Channel::Signature,
+	                                               Key.data(),
+	                                               Object.GetObjectId(),
+	                                               &InvokeExtension<T, Method, Channel, Stage>,
+	                                               Options.Before.data(),
+	                                               Options.After.data(),
+	                                               static_cast<uint32>(Options.Before.size()),
+	                                               static_cast<uint32>(Options.After.size()),
+	                                               bInherited ? Interface::GameTypeId.data() : nullptr};
 	uint64 Token = 0;
-	Check(World.Binding.Host->Register(World.Binding.Session, &Registration.Registration, &Token));
+	Check(World.Binding.Host->Register(World.Binding.Session, &Registration, &Token));
 }
 
 /** @brief Owns one native Event subscription token.
@@ -406,7 +414,7 @@ template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& R
 		throw FError{UMF_ExtensionScope};
 	}
 	const auto Key = "Delegate_" + std::to_string(++World->DelegateId);
-	const UMF_ExtensionRegistrationV2 Registration{sizeof(UMF_ExtensionRegistrationV2),
+	const UMF_ExtensionRegistrationV0 Registration{sizeof(UMF_ExtensionRegistrationV0),
 	                                               UMF_ExtensionEvent,
 	                                               UMF_ExtensionObserve,
 	                                               0,
@@ -418,56 +426,37 @@ template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& R
 	                                               nullptr,
 	                                               nullptr,
 	                                               0,
-	                                               0};
+	                                               0,
+	                                               nullptr};
 	uint64 Token = 0;
 	Check(Binding.Host->Register(Binding.Session, &Registration, &Token));
 	return FDelegateHandle(Binding, Token);
 }
 
-/** @brief Returns the notify world associated with the native author SDK.
- * @param Id Identifier used to select the ID.
- * @param Phase Phase supplied for the current operation.
- * @return Uint 32 UMF extension call result for notify world.
+/** @brief Notifies persistent Mod instances that this World plan is ready.
+ * @param Id Session token for the ready World.
+ * @return Native status for the notification.
  */
-inline uint32 UMF_EXTENSION_CALL NotifyWorld(uint64 Id, uint32 Phase)
+inline uint32 UMF_EXTENSION_CALL NotifyWorldReady(uint64 Id)
 {
 	auto* World = FWorld::Find(Id);
-	if (!World || World->bClosing)
+	if (!World || !World->GameInstance || !World->bLoaded || World->bClosing)
 	{
 		return UMF_ExtensionExpired;
 	}
-	if (Phase == UMF_NativeLoadCompleted && !World->bLoaded)
-	{
-		World->bLoaded = true;
-		if (World->GameInstance)
-		{
-			return UMF_ExtensionOk;
-		}
-	}
-	else if (Phase == UMF_NativeWorldReady && World->bLoaded && !World->bReady)
-	{
-		World->bReady = true;
-	}
-	else
+	if (World->bReady)
 	{
 		return UMF_ExtensionInvalid;
 	}
+	World->bReady = true;
 	try
 	{
-		const auto& Roots = World->GameInstance ? World->GameInstance->Roots : World->Roots;
-		for (const auto& Object : Roots)
+		for (const auto& Object : World->GameInstance->Roots)
 		{
 			if (auto* Instance = dynamic_cast<UModInstance*>(Object.get()))
 			{
 				const FCallFrame Frame(*Instance, World->Binding);
-				if (Phase == UMF_NativeLoadCompleted)
-				{
-					Instance->OnModLoadCompleted();
-				}
-				else
-				{
-					Instance->OnModWorldReady();
-				}
+				Instance->OnModWorldReady();
 			}
 		}
 		return UMF_ExtensionOk;
@@ -697,8 +686,8 @@ inline void DescribeType(const UClass& Class, Archive::FBytes& Output)
  * @param Reply Reply supplied for the current operation.
  * @return Uint 32 UMF extension call result for reflect world.
  */
-inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflectionRequestV2* Request,
-                                              UMF_NativeReflectionReplyV2* Reply)
+inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflectionRequestV0* Request,
+                                              UMF_NativeReflectionReplyV0* Reply)
 {
 	using namespace Archive;
 	if (!Request || !Reply || Request->StructSize != sizeof(*Request) || Reply->StructSize != sizeof(*Reply) ||
@@ -837,7 +826,7 @@ inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflect
 }
 
 /// Resolves a native host query symbol by module and symbol name.
-using FHostQueryResolver = decltype(UMF_ExtensionHostV2::FindHostQuery);
+using FHostQueryResolver = decltype(UMF_ExtensionHostV0::FindHostQuery);
 
 /// Connects the Mod's generated client tables to native host queries.
 using FConnectHost = uint32 (*)(FHostQueryResolver);
@@ -845,16 +834,16 @@ using FConnectHost = uint32 (*)(FHostQueryResolver);
 /** @brief Registers a World session with the native SDK host.
  * @param Host Host callbacks and negotiated ABI layout.
  * @param Session Host token allocated for this World session.
- * @param Out Receives the native V2 session and its callbacks.
+ * @param Out Receives the World session and its callbacks.
  * @param Connect Connects the Mod to the host's query resolver.
- * @param GameInstance Borrowed parent session, or nullptr for a root.
+ * @param GameInstance Borrowed parent GameInstance session.
  * @tparam T Mod classes to register in this World.
  * @validation Checks the ABI layout, session token, and required callbacks.
  * @return Native status for the registration.
  */
 template <class... T>
-uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_ExtensionSessionV2* Out, FConnectHost Connect,
-                     FWorld* GameInstance = nullptr)
+uint32 RegisterWorld(const UMF_ExtensionHostV0* Host, uint64 Session, UMF_ExtensionSessionV0* Out, FConnectHost Connect,
+                     FWorld& GameInstance)
 {
 	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_NATIVE_SDK_ABI_VERSION || !Host->Register ||
 	    !Host->Unregister || !Host->Next || !Host->FindHostQuery || !Host->Log || !Host->ResolveObject ||
@@ -869,14 +858,15 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
 		{
 			return UMF_ExtensionSignature;
 		}
-		auto World = std::make_unique<FWorld>(FWorldBinding{Host, Session}, GameInstance);
+		auto World = std::make_unique<FWorld>(FWorldBinding{Host, Session}, &GameInstance);
 		const auto [Entry, Added] = FWorld::Sessions.try_emplace(Session, std::move(World));
 		if (!Added)
 		{
 			return UMF_ExtensionConflict;
 		}
-		*Out = {sizeof(*Out), UMF_NATIVE_SDK_ABI_VERSION, Session, &CloseWorld, &NotifyWorld, &ReflectWorld};
+		*Out = {sizeof(*Out), UMF_NATIVE_SDK_ABI_VERSION, Session, &CloseWorld, &NotifyWorldReady, &ReflectWorld};
 		(Entry->second->AddClass<T, T...>(), ...);
+		Entry->second->bLoaded = true;
 		return UMF_ExtensionOk;
 	}
 	catch (const FError& Error)
@@ -893,7 +883,7 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
  * @param User Host token that identifies the parent game instance.
  * @param Host Host callbacks and negotiated ABI layout for the World.
  * @param Session Host token allocated for the World.
- * @param Out Receives the native V2 session and its callbacks.
+ * @param Out Receives the World session and its callbacks.
  * @tparam Connect Function that connects the Mod to the host query resolver.
  * @tparam T Mod classes to register in the World.
  * @validation Checks the parent session and delegates World validation
@@ -901,15 +891,15 @@ uint32 RegisterWorld(const UMF_ExtensionHostV2* Host, uint64 Session, UMF_Extens
  * @return Native status for the registration.
  */
 template <FConnectHost Connect, class... T>
-uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_ExtensionHostV2* Host, uint64_t Session,
-                                                      UMF_ExtensionSessionV2* Out)
+uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_ExtensionHostV0* Host, uint64_t Session,
+                                                      UMF_ExtensionSessionV0* Out)
 {
 	auto* GameInstance = FWorld::Find(User);
 	if (!GameInstance || !GameInstance->Binding.GameInstanceHost || !GameInstance->bLoaded || GameInstance->bClosing)
 	{
 		return UMF_ExtensionExpired;
 	}
-	return RegisterWorld<T...>(Host, Session, Out, Connect, GameInstance);
+	return RegisterWorld<T...>(Host, Session, Out, Connect, *GameInstance);
 }
 
 /** @brief Opens a game-instance session and publishes its callbacks.
@@ -922,7 +912,7 @@ uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_E
  * @return Native status for the game-instance session.
  */
 template <FConnectHost Connect, class... T>
-uint32 OpenGameInstance(const UMF_GameInstanceHostV1* Host, uint64 Session, UMF_GameInstanceSessionV1* Out)
+uint32 OpenGameInstance(const UMF_GameInstanceHostV0* Host, uint64 Session, UMF_GameInstanceSessionV0* Out)
 {
 	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_GAME_INSTANCE_ABI_VERSION || !Host->Log ||
 	    !Session || !Out || Out->StructSize != sizeof(*Out) || Out->Version != UMF_GAME_INSTANCE_ABI_VERSION)
@@ -939,8 +929,18 @@ uint32 OpenGameInstance(const UMF_GameInstanceHostV1* Host, uint64 Session, UMF_
 		}
 		*Out = {sizeof(*Out), UMF_GAME_INSTANCE_ABI_VERSION, Session, &RegisterGameInstanceWorld<Connect, T...>,
 		        &CloseWorld};
-		(Entry->second->AddClass<T, T...>(), ...);
-		return NotifyWorld(Session, UMF_NativeLoadCompleted);
+		auto& GameInstance = *Entry->second;
+		(GameInstance.AddClass<T, T...>(), ...);
+		GameInstance.bLoaded = true;
+		for (const auto& Object : GameInstance.Roots)
+		{
+			if (auto* Mod = dynamic_cast<UModInstance*>(Object.get()))
+			{
+				const FCallFrame Frame(*Mod, GameInstance.Binding);
+				Mod->OnModLoadCompleted();
+			}
+		}
+		return UMF_ExtensionOk;
 	}
 	catch (const FError& Error)
 	{

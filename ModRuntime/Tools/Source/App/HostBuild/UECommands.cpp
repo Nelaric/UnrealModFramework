@@ -1,11 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file UECommands.cpp
+ * @brief Adapts validated options to host build and metadata operations.
+ */
 #include "UECommands.h"
 
+#include "App/CommandLineParser.h"
 #include "Host/Files/Path.h"
-#include "Host/Process/ProcessEnvironment.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
-#include "HostBuild/Unreal/EditorBuildState.h"
-#include "Workflows/EditorSDKTask.h"
 #include "HostBuild/Unreal/MetadataBundle.h"
 #include "HostBuild/Unreal/UEBuildAdapter.h"
 #include "HostBuild/Unreal/UEHookBuild.h"
@@ -13,63 +14,50 @@
 #include "HostBuild/Unreal/UEInvocation.h"
 #include "HostBuild/Unreal/UEProjectBuild.h"
 
+#include <exception>
 #include <iostream>
-#include <stdexcept>
+#include <string_view>
 
 namespace Mod::BuildTool
 {
+using Tools::ParsedOptions;
+namespace Options = Tools::Options;
+
 namespace
 {
-UEHookTarget ReadTarget(const CommandArguments& Command)
+UEHookTarget ReadTarget(const ParsedOptions& Arguments, std::string_view Configuration)
 {
-	const auto& Options = Command.Options;
-	auto Target = UEHookTarget{.Engine = Path::PathFromUtf8(Options.at("--engine")),
-	                           .Project = Path::PathFromUtf8(Options.at("--project")),
-	                           .Target = Options.at("--target"),
-	                           .Platform = Options.at("--platform"),
-	                           .Configuration = "Development",
-	                           .Architecture = Options.at("--architecture"),
-	                           .Mode = {},
-	                           .Metadata = {},
-	                           .SourceCommit = {},
-	                           .EngineCommit = {}};
-	for (const auto* Name : {&Target.Target, &Target.Platform, &Target.Architecture})
-	{
-		if (Name->empty() ||
-		    Name->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != Name->npos)
-		{
-			throw std::runtime_error("Invalid Unreal target identifier.");
-		}
-	}
+	UEHookTarget Target;
+	Target.Engine = Arguments.Path(Options::Engine);
+	Target.Project = Arguments.Path(Options::Project);
+	Target.Target = Arguments.Text(Options::Target);
+	Target.Platform = Arguments.Text(Options::Platform);
+	Target.Configuration = Configuration;
+	Target.Architecture = Arguments.Text(Options::Architecture);
 	return Target;
 }
 
+UEHookTarget ReadMetadataTarget(const ParsedOptions& Arguments)
+{
+	auto Target = ReadTarget(Arguments, Arguments.Text(Options::Configuration));
+	Target.Metadata = Arguments.Path(Options::MetadataBundle);
+	Target.SourceCommit = Arguments.Text(Options::SourceCommit);
+	Target.EngineCommit = Arguments.Text(Options::EngineCommit);
+	return Target;
+}
 } // namespace
 
-int UECommands::EditorBuildWitness(const CommandArguments& Command)
+int UECommands::WriteEditorBuildEvidence(const ParsedOptions& Arguments, void (*WriteEvidence)(const UEHookTarget&))
 {
-	const auto& Options = Command.Options;
-	const UEHookTarget Target{.Engine = UEInvocation::EngineDirectory(Path::PathFromUtf8(Options.at("--engine"))),
-	                          .Project =
-	                              fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Options.at("--project")))),
-	                          .Target = Options.at("--target"),
-	                          .Platform = Options.at("--platform"),
-	                          .Configuration = Options.at("--configuration"),
-	                          .Architecture = {},
-	                          .Mode = {},
-	                          .Metadata = {},
-	                          .SourceCommit = {},
-	                          .EngineCommit = {}};
+	UEHookTarget Target;
+	Target.Engine = UEInvocation::EngineDirectory(Arguments.Path(Options::Engine));
+	Target.Project = fs::canonical(Path::FileSystemPath(Arguments.Path(Options::Project)));
+	Target.Target = Arguments.Text(Options::Target);
+	Target.Platform = Arguments.Text(Options::Platform);
+	Target.Configuration = Arguments.Text(Options::Configuration);
 	try
 	{
-		if (Command.Name == "capture-editor-inputs")
-		{
-			EditorBuildState::Capture(Target);
-		}
-		else
-		{
-			EditorBuildState::Record(Target);
-		}
+		WriteEvidence(Target);
 	}
 	catch (const std::exception& Error)
 	{
@@ -80,163 +68,98 @@ int UECommands::EditorBuildWitness(const CommandArguments& Command)
 	return 0;
 }
 
-int UECommands::RunEditorSDKTask(const CommandArguments& Command)
+int UECommands::StageHostSources(const ParsedOptions& Arguments)
 {
-	const auto Task = Path::PathFromUtf8(Command.Options.at("--task"));
-	if (Command.Name == "validate-editor-sdk-inputs")
-	{
-		EditorSDKTask::ValidatePublishInputs(Task);
-	}
-	else
-	{
-		EditorSDKTask::Run(Task);
-	}
+	UEHostRules::StageSources(fs::canonical(Path::FileSystemPath(Arguments.Path(Options::Project))),
+	                          Arguments.Text(Options::Target), Arguments.Text(Options::Platform),
+	                          Arguments.Text(Options::Configuration));
 	return 0;
 }
 
-int UECommands::StageHostSources(const CommandArguments& Command)
+int UECommands::BuildProject(const ParsedOptions& Arguments)
 {
-	UEHostRules::StageSources(fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(Command.Options.at("--project")))),
-	                          Command.Options.at("--target"), Command.Options.at("--platform"),
-	                          Command.Options.at("--configuration"));
+	UEProjectBuild::Build(ReadTarget(Arguments, Arguments.Text(Options::Configuration)));
 	return 0;
 }
 
-int UECommands::BuildProject(const CommandArguments& Command)
-{
-	auto Target = ReadTarget(Command);
-	Target.Configuration = Command.Options.at("--configuration");
-	UEProjectBuild::Build(std::move(Target));
-	return 0;
-}
-
-int UECommands::BuildDevelopmentHost(const CommandArguments& Command)
+int UECommands::BuildDevelopmentHost(const ParsedOptions& Arguments)
 {
 	UEHookTarget Target;
-	Target.Engine = Path::PathFromUtf8(Command.Options.at("--engine"));
-	Target.Project = Path::PathFromUtf8(Command.Options.at("--project"));
-	const auto SDK = Command.Options.find("--sdk-plugin");
-	const auto Plugin = SDK == Command.Options.end()
-	                        ? fs::path{}
-	                        : fs::canonical(Path::FileSystemPath(Path::PathFromUtf8(SDK->second)));
-	const auto Result =
-	    UEProjectBuild::BuildDevelopment(Target, Path::PathFromUtf8(Command.Options.at("--workspace")), Plugin);
+	Target.Engine = Arguments.Path(Options::Engine);
+	Target.Project = Arguments.Path(Options::Project);
+	const auto* SDK = Arguments.FindPath(Options::SDKPlugin);
+	const auto Plugin = SDK ? fs::canonical(Path::FileSystemPath(*SDK)) : fs::path{};
+	const auto Result = UEProjectBuild::BuildDevelopment(Target, Arguments.Path(Options::Workspace), Plugin);
 	std::cout << Result.dump(2) << '\n';
 	return std::cout ? 0 : 1;
 }
 
-int UECommands::PrepareAuthorContracts(const CommandArguments& Command)
+int UECommands::PrepareMetadata(const ParsedOptions& Arguments)
 {
-	const auto& Options = Command.Options;
-	const auto Profiles = EditorSDKTask::PrepareAuthorContracts(Path::PathFromUtf8(Options.at("--project")),
-	                                                            Path::PathFromUtf8(Options.at("--engine")));
-	std::cout << Profiles.dump(2) << '\n';
-	return std::cout ? 0 : 1;
-}
-
-int UECommands::PrepareMetadata(const CommandArguments& Command)
-{
-	auto Target = ReadTarget(Command);
+	auto Target = ReadTarget(Arguments, "Development");
 	Target.Mode = "bootstrap";
-	Target.Metadata = Path::PathFromUtf8(Command.Options.at("--output"));
-	Target.SourceCommit = Command.Options.at("--commit");
-	Target.EngineCommit = Command.Options.at("--engine-commit");
-	const auto Phase = Command.Name == "prepare-editor-bootstrap" ? MetadataBundle::EPhase::Bootstrap
-	                   : Command.Name == "export-metadata"        ? MetadataBundle::EPhase::Export
-	                                                              : MetadataBundle::EPhase::Both;
-	if (Phase != MetadataBundle::EPhase::Both)
+	Target.Metadata = Arguments.Path(Options::MetadataOutput);
+	Target.SourceCommit = Arguments.Text(Options::SourceCommit);
+	Target.EngineCommit = Arguments.Text(Options::EngineCommit);
+	const auto SelectedPhase = Arguments.Text(Options::MetadataPhase);
+	auto Phase = MetadataBundle::EPhase::Both;
+	if (SelectedPhase == "bootstrap")
 	{
-		Target.Configuration = Command.Options.at("--configuration");
+		Phase = MetadataBundle::EPhase::Bootstrap;
+	}
+	else if (SelectedPhase == "export")
+	{
+		Phase = MetadataBundle::EPhase::Export;
 	}
 	MetadataBundle::Prepare(Target, Phase);
 	return 0;
 }
 
-int UECommands::ProcessNativeBuildMetadata(const CommandArguments& Command)
+int UECommands::ProcessNativeBuildMetadata(const ParsedOptions& Arguments)
 {
-	std::cout << MetadataBundle::ProcessNativeBuild(
-	                 ContextDocument::ReadJson(Path::PathFromUtf8(Command.Options.at("--request"))))
-	                 .dump(2)
-	          << '\n';
+	const auto Request = ContextDocument::ReadJson(Arguments.Path(Options::Request));
+	std::cout << MetadataBundle::ProcessNativeBuild(Request).dump(2) << '\n';
 	return std::cout ? 0 : 1;
 }
 
-int UECommands::ValidateMetadata(const CommandArguments& Command)
+int UECommands::ValidateMetadata(const ParsedOptions& Arguments)
 {
-	auto Target = ReadTarget(Command);
-	Target.Configuration = Command.Options.at("--configuration");
-	Target.Metadata = Path::PathFromUtf8(Command.Options.at("--metadata"));
-	Target.SourceCommit = Command.Options.at("--commit");
-	Target.EngineCommit = Command.Options.at("--engine-commit");
-	if (Command.Name == "import-ue-metadata")
-	{
-		MetadataBundle::Consume(Target, UEHookBuild::MetadataInputs(Target));
-	}
-	else
-	{
-		MetadataBundle::Validate(Target);
-	}
+	MetadataBundle::Validate(ReadMetadataTarget(Arguments));
 	return 0;
 }
 
-int UECommands::ExportUEActions(const CommandArguments& Command)
+int UECommands::ImportMetadata(const ParsedOptions& Arguments)
 {
-	auto Target = ReadTarget(Command);
-	Target.Configuration = Command.Options.at("--configuration");
-	const auto Phase = Command.Options.at("--phase");
-	if (Phase != "prepare" && Phase != "resume")
-	{
-		throw std::runtime_error("export-ue-actions requires --phase prepare or resume.");
-	}
-	UEHookBuild::ExportGameActions(Target, Path::PathFromUtf8(Command.Options.at("--actions")), Phase == "prepare");
+	const auto Target = ReadMetadataTarget(Arguments);
+	MetadataBundle::Consume(Target, UEHookBuild::MetadataInputs(Target));
 	return 0;
 }
 
-int UECommands::ExecuteUEActions(const CommandArguments& Command)
+int UECommands::RewriteNativeCompileActions(const ParsedOptions& Arguments)
 {
-	auto Target = ReadTarget(Command);
-	Target.Configuration = Command.Options.at("--configuration");
-	UEHookBuild::ExecuteGameActions(Target, Path::PathFromUtf8(Command.Options.at("--actions")));
+	UEHookBuild::RewriteNativeCompileActions(Arguments.Path(Options::Actions));
 	return 0;
 }
 
-int UECommands::RewriteNativeCompileActions(const CommandArguments& Command)
+int UECommands::BuildTarget(const ParsedOptions& Arguments)
 {
-	UEHookBuild::RewriteNativeCompileActions(Path::PathFromUtf8(Command.Options.at("--actions")));
-	return 0;
-}
-
-int UECommands::BuildTarget(const CommandArguments& Command)
-{
-	auto Target = ReadTarget(Command);
-	Target.Mode = Command.Options.at("--mode");
-	if (Target.Mode != "normal" && Target.Mode != "rebuild")
-	{
-		throw std::runtime_error(
-		    "build-ue-target mode must be normal or rebuild. Use prepare-metadata for Editor bootstrap.");
-	}
-	Target.Configuration = Command.Options.at("--configuration");
-	Target.Metadata = Path::PathFromUtf8(Command.Options.at("--metadata"));
-	Target.SourceCommit = Command.Options.at("--commit");
-	Target.EngineCommit = Command.Options.at("--engine-commit");
+	auto Target = ReadMetadataTarget(Arguments);
+	Target.Mode = Arguments.Text(Options::BuildMode);
 	UEHookBuild::Run(Target);
 	return 0;
 }
 
-int UECommands::RefreshWatches(const CommandArguments& Command)
+int UECommands::RefreshWatches(const ParsedOptions& Arguments)
 {
-	const auto& Options = Command.Options;
-	UEBuildAdapter::RefreshUEWatches(Path::PathFromUtf8(Options.at("--contexts")));
+	UEBuildAdapter::RefreshUEWatches(Arguments.Path(Options::Contexts));
 	return 0;
 }
 
-int UECommands::FinalizeTarget(const CommandArguments& Command)
+int UECommands::FinalizeTarget(const ParsedOptions& Arguments)
 {
-	const auto& Options = Command.Options;
-	std::cout << UEBuildAdapter::FinalizeUETarget(Path::PathFromUtf8(Options.at("--contexts")),
-	                                              Path::PathFromUtf8(Options.at("--ue-target-receipt")))
-	                 .dump(2)
-	          << '\n';
+	const auto Result =
+	    UEBuildAdapter::FinalizeUETarget(Arguments.Path(Options::Contexts), Arguments.Path(Options::TargetReceipt));
+	std::cout << Result.dump(2) << '\n';
 	return std::cout ? 0 : 1;
 }
 } // namespace Mod::BuildTool

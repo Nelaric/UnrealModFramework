@@ -28,7 +28,7 @@ namespace Mod::Loader::Private
 {
 namespace
 {
-// COMPAT: This UMFMOD v5 layout must match the publisher's writer.
+// UMFMOD v0 layout shared with the publisher's writer.
 constexpr uint64 HeaderSize = 64;
 constexpr uint64 MaxArchiveSize = 64ull * 1024 * 1024 * 1024;
 constexpr uint64 MaxManifestSize = 1024 * 1024;
@@ -38,7 +38,7 @@ constexpr int32 MaxContainers = 128;
 constexpr int32 MaxLifecycleClasses = 64;
 constexpr int32 MaxTrustedDigests = 4096;
 constexpr int64 MaxNativeExtensionBytes = 64ll * 1024 * 1024;
-constexpr uint8 WireVersion = 5;
+constexpr uint8 WireVersion = 0;
 
 struct FTargetSpec
 {
@@ -79,6 +79,15 @@ struct FArchiveLayout
 	uint64 IndexSize = 0;
 };
 
+/// Non-payload sections in file order with header-verified bounds.
+struct FArchiveSections
+{
+	FArchiveLayout Layout;
+	TArray<uint8> Header;
+	TArray<uint8> Manifest;
+	TArray<uint8> Index;
+};
+
 struct FEntry
 {
 	FString Path;
@@ -92,7 +101,6 @@ struct FArchiveContents
 	FString CookPlatform;
 	FString NativeFile;
 	TArray<FEntry> Entries;
-	bool bIndependentCook = false;
 };
 
 class FSha256
@@ -214,6 +222,18 @@ bool ReadBytes(IFileHandle& File, uint64 Offset, uint64 Size, TArray<uint8>& Out
 	return File.Seek(Offset) && File.Read(OutBytes.GetData(), Size);
 }
 
+bool ReadArchiveSections(IFileHandle& Archive, int64 ArchiveSize, FArchiveSections& Sections)
+{
+	if (ArchiveSize < static_cast<int64>(HeaderSize) || !ReadBytes(Archive, 0, HeaderSize, Sections.Header) ||
+	    !ReadLayout(Sections.Header, ArchiveSize, Sections.Layout))
+	{
+		return false;
+	}
+	const auto& Layout = Sections.Layout;
+	return ReadBytes(Archive, HeaderSize, Layout.ManifestSize, Sections.Manifest) &&
+	       ReadBytes(Archive, Layout.IndexOffset, Layout.IndexSize, Sections.Index);
+}
+
 bool ReadObject(TConstArrayView<uint8> Bytes, TSharedPtr<FJsonObject>& OutObject)
 {
 	if (Bytes.IsEmpty() || Bytes.Contains(0))
@@ -301,9 +321,10 @@ bool ReadFileBytes(const FString& Path, int64 Limit, TArray<uint8>& Bytes)
 
 bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 {
-	FString Version, EngineBuild, SDKVersion, Team;
+	FString Version, EngineBuild, SDKVersion, ProjectId, Team;
 	if (!Release.TryGetStringField(TEXT("engineVersion"), EngineBuild) ||
 	    !Release.TryGetStringField(TEXT("sdkVersion"), SDKVersion) || SDKVersion.IsEmpty() ||
+	    !Release.TryGetStringField(TEXT("gameProjectId"), ProjectId) || ProjectId.IsEmpty() ||
 	    !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
 	    (!Team.IsEmpty() &&
 	     (Target.Image != Native::EImageFormat::MachO || Team.Len() != 10 ||
@@ -313,7 +334,7 @@ bool CheckRelease(const FJsonObject& Release, const FTargetSpec& Target)
 	}
 	// UE appends the changelist and branch after the patch version in published releases.
 	const FString EngineVersion = FEngineVersion::Current().ToString(EVersionComponent::Patch);
-	return IsSchema(Release, TEXT("UMF.GameRelease"), 2) && HasText(Release, TEXT("targetPlatform"), Target.Platform) &&
+	return IsSchema(Release, TEXT("UMF.GameRelease"), 0) && HasText(Release, TEXT("targetPlatform"), Target.Platform) &&
 	       HasText(Release, TEXT("targetArchitecture"), Target.Architecture) &&
 	       HasText(Release, TEXT("cookPlatform"), Target.CookPlatform) &&
 	       (HasText(Release, TEXT("backend"), TEXT("Pak")) || HasText(Release, TEXT("backend"), TEXT("IoStore"))) &&
@@ -359,7 +380,7 @@ TSharedRef<FJsonObject> MakeIndependentHostRelease(const FTargetSpec& Target)
 	}
 	const auto Release = MakeShared<FJsonObject>();
 	Release->SetStringField(TEXT("format"), TEXT("UMF.GameRelease"));
-	Release->SetNumberField(TEXT("schemaVersion"), 2);
+	Release->SetNumberField(TEXT("schemaVersion"), 0);
 	Release->SetStringField(TEXT("gameProjectId"), InstalledProjectId());
 	Release->SetStringField(TEXT("baseReleaseVersion"), InstalledProjectVersion());
 	Release->SetStringField(TEXT("sdkVersion"), TEXT(UMF_AUTHOR_SDK_VERSION));
@@ -375,9 +396,8 @@ TSharedRef<FJsonObject> MakeIndependentHostRelease(const FTargetSpec& Target)
 
 bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FLoadResult& Result)
 {
-	FString ProjectId;
-	const bool bIndependent = Game.TryGetStringField(TEXT("gameProjectId"), ProjectId);
-	if (bIndependent && (ProjectId.IsEmpty() || ProjectId != InstalledProjectId()))
+	const FString ProjectId = InstalledProjectId();
+	if (!HasText(Host, TEXT("gameProjectId"), ProjectId) || !HasText(Game, TEXT("gameProjectId"), ProjectId))
 	{
 		return Fail(Result, ELoadError::Incompatible, TEXT("The package was built for a different game project."));
 	}
@@ -390,9 +410,7 @@ bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FL
 	for (const TCHAR* Field : {TEXT("baseReleaseVersion"), TEXT("sdkVersion")})
 	{
 		const FString Version = Game.GetStringField(Field);
-		bool bMatches = bIndependent && FCString::Strcmp(Field, TEXT("baseReleaseVersion")) == 0
-		                    ? Version == InstalledProjectVersion()
-		                    : HasText(Host, Field, Version);
+		bool bMatches = HasText(Host, Field, Version);
 		if (Compatibility && (*Compatibility)->HasField(Field))
 		{
 			const TSharedPtr<FJsonObject>* Bounds = nullptr;
@@ -493,8 +511,8 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 	{
 		return false;
 	}
-	return !bNative || Package.Extensions.SchemaVersion == 2 ||
-	       Fail(Result, ELoadError::InvalidArchive, TEXT("A native extension needs a schema 2 declaration."));
+	return !bNative || Package.Extensions.bDeclared ||
+	       Fail(Result, ELoadError::InvalidArchive, TEXT("A native extension needs an extensions declaration."));
 }
 
 int32 FindTarget(const FJsonObject& Release)
@@ -536,11 +554,6 @@ bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 Hos
 	}
 	if (TargetIndex == HostIndex)
 	{
-		if (Release.HasField(TEXT("gameProjectId")) && !(*Game)->HasField(TEXT("gameProjectId")))
-		{
-			return Fail(Result, ELoadError::Incompatible,
-			            TEXT("This Mod package needs the matching legacy game release."));
-		}
 		if (!MatchesReleaseVersions(Release, **Game, Result))
 		{
 			return false;
@@ -552,14 +565,8 @@ bool ReadProfile(const FJsonObject& Group, const FJsonObject& Release, int32 Hos
 	}
 	Package.Backend = HasText(**Game, TEXT("backend"), TEXT("Pak")) ? EBackend::Pak : EBackend::IoStore;
 	Contents.CookPlatform = Spec.CookPlatform;
-	FString ProjectId;
-	Contents.bIndependentCook = (*Game)->TryGetStringField(TEXT("gameProjectId"), ProjectId) && !ProjectId.IsEmpty();
 	if (bNative)
 	{
-		if (Package.Backend != EBackend::Pak && !Contents.bIndependentCook)
-		{
-			return Fail(Result, ELoadError::Incompatible, TEXT("Native extensions require Pak releases."));
-		}
 		Contents.NativeFile = FString(TEXT("Native/Extension")) + Spec.NativeTarget().GetSuffix();
 	}
 	return true;
@@ -648,7 +655,7 @@ bool ReadIndex(const FJsonObject& Index, uint64 Limit, uint64& Offset, FLoadResu
 		}
 		Contents.Entries.Add(MoveTemp(Entry));
 	}
-	if (Contents.bIndependentCook && !Contents.NativeFile.IsEmpty() && !bNeedsNative && Values->Num() == 1)
+	if (!Contents.NativeFile.IsEmpty() && !bNeedsNative && Values->Num() == 1)
 	{
 		return true;
 	}
@@ -908,126 +915,133 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
                     FPreparedPackage& OutPackage, const TSet<FString>* MountedIds)
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
-	TUniquePtr<IFileHandle> Input;
+	TUniquePtr<IFileHandle> Archive;
 	if (FPaths::GetExtension(Result.Path).Equals(TEXT("mod"), ESearchCase::IgnoreCase) && !IsLink(Files, Result.Path))
 	{
-		Input.Reset(Files.OpenRead(*Result.Path));
+		Archive.Reset(Files.OpenRead(*Result.Path));
 	}
-	if (!Input)
+	if (!Archive)
 	{
 		return Fail(Result, ELoadError::InputUnavailable, TEXT("A physical .mod archive could not be opened."));
 	}
-	const int64 FileSize = Input->Size();
+	const int64 FileSize = Archive->Size();
 	if (FileSize > static_cast<int64>(MaxArchiveSize))
 	{
 		return Fail(Result, ELoadError::LimitExceeded, TEXT("The mod archive exceeds 64 GiB."));
 	}
-	FArchiveLayout Layout;
-	TArray<uint8> Header, ManifestBytes, IndexBytes;
-	if (FileSize < static_cast<int64>(HeaderSize) || !ReadBytes(*Input, 0, HeaderSize, Header) ||
-	    !ReadLayout(Header, FileSize, Layout) || !ReadBytes(*Input, HeaderSize, Layout.ManifestSize, ManifestBytes) ||
-	    !ReadBytes(*Input, Layout.IndexOffset, Layout.IndexSize, IndexBytes))
+	FArchiveSections Sections;
+	if (!ReadArchiveSections(*Archive, FileSize, Sections))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a complete UMFMOD v5 archive."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a complete UMFMOD v0 archive."));
 	}
-	TSharedPtr<FJsonObject> Release;
-	const int32 HostIndex = ReadHostRelease(Release);
-	if (HostIndex == INDEX_NONE)
+	TSharedPtr<FJsonObject> HostRelease;
+	const int32 HostTargetIndex = ReadHostRelease(HostRelease);
+	if (HostTargetIndex == INDEX_NONE)
 	{
 		return Fail(Result, ELoadError::Incompatible, TEXT("Missing or incompatible host ModRuntimeRelease.json."));
 	}
-	FSha256 Whole;
-	Whole.Update(Header.GetData(), Header.Num());
-	Whole.Update(ManifestBytes.GetData(), ManifestBytes.Num());
-	TSharedPtr<FJsonObject> Manifest, Index;
-	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
-	if (!ReadObject(ManifestBytes, Manifest) || !ReadObject(IndexBytes, Index) || Index->Values.Num() != 1 ||
-	    !Index->TryGetArrayField(TEXT("targets"), Groups) ||
-	    Groups->Num() > static_cast<int32>(UE_ARRAY_COUNT(Targets)))
+	FSha256 ArchiveHash;
+	ArchiveHash.Update(Sections.Header.GetData(), Sections.Header.Num());
+	ArchiveHash.Update(Sections.Manifest.GetData(), Sections.Manifest.Num());
+
+	TSharedPtr<FJsonObject> Manifest;
+	TSharedPtr<FJsonObject> PayloadIndex;
+	const TArray<TSharedPtr<FJsonValue>>* TargetDescriptors = nullptr;
+	if (!ReadObject(Sections.Manifest, Manifest) || !ReadObject(Sections.Index, PayloadIndex) ||
+	    PayloadIndex->Values.Num() != 1 || !PayloadIndex->TryGetArrayField(TEXT("targets"), TargetDescriptors) ||
+	    TargetDescriptors->Num() > static_cast<int32>(UE_ARRAY_COUNT(Targets)))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid target payload index."));
 	}
-	bool bNative = false;
-	FString Plugin;
-	if (!ReadManifest(*Manifest, Result, Plugin, bNative))
+	bool bHasNativeExtension = false;
+	FString PluginName;
+	if (!ReadManifest(*Manifest, Result, PluginName, bHasNativeExtension))
 	{
 		return false;
 	}
+	const auto& Layout = Sections.Layout;
 	const uint64 PayloadStart = HeaderSize + Layout.ManifestSize;
-	uint64 Offset = PayloadStart;
-	FArchiveContents Selected;
-	int32 Count = 0;
-	int32 PreviousTarget = INDEX_NONE;
-	bool bHasHostTarget = false;
-	for (const TSharedPtr<FJsonValue>& Value : *Groups)
+	uint64 NextPayloadOffset = PayloadStart;
+	FArchiveContents HostContents;
+	int32 EntryCount = 0;
+	int32 PreviousTargetIndex = INDEX_NONE;
+	bool bFoundHostTarget = false;
+	for (const auto& TargetDescriptor : *TargetDescriptors)
 	{
-		const TSharedPtr<FJsonObject>* Group = nullptr;
-		FPreparedPackage Package;
-		Package.PluginName = Plugin;
-		FArchiveContents Contents;
+		const TSharedPtr<FJsonObject>* TargetProfile = nullptr;
+		FPreparedPackage TargetPackage;
+		TargetPackage.PluginName = PluginName;
+		FArchiveContents TargetContents;
 		int32 TargetIndex = INDEX_NONE;
-		if (!Value->TryGetObject(Group) || !*Group)
+		if (!TargetDescriptor->TryGetObject(TargetProfile) || !*TargetProfile)
 		{
 			return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing target descriptor."));
 		}
-		if (!ReadProfile(**Group, *Release, HostIndex, bNative, TargetIndex, Contents, Package, Result))
+		if (!ReadProfile(**TargetProfile, *HostRelease, HostTargetIndex, bHasNativeExtension, TargetIndex,
+		                 TargetContents, TargetPackage, Result))
 		{
 			return false;
 		}
-		if (TargetIndex <= PreviousTarget)
+		if (TargetIndex <= PreviousTargetIndex)
 		{
 			return Fail(Result, ELoadError::InvalidArchive, TEXT("Target payloads are duplicated or out of order."));
 		}
-		PreviousTarget = TargetIndex;
-		if (!ReadIndex(**Group, Layout.IndexOffset, Offset, Result, Contents, Package))
+		PreviousTargetIndex = TargetIndex;
+		if (!ReadIndex(**TargetProfile, Layout.IndexOffset, NextPayloadOffset, Result, TargetContents, TargetPackage))
 		{
 			return false;
 		}
-		Count += Contents.Entries.Num();
-		if (Count > MaxEntries)
+		EntryCount += TargetContents.Entries.Num();
+		if (EntryCount > MaxEntries)
 		{
 			return Fail(Result, ELoadError::LimitExceeded, TEXT("Too many package entries."));
 		}
-		if (TargetIndex == HostIndex)
+		if (TargetIndex == HostTargetIndex)
 		{
-			bHasHostTarget = true;
-			Selected = MoveTemp(Contents);
-			OutPackage = MoveTemp(Package);
+			bFoundHostTarget = true;
+			HostContents = MoveTemp(TargetContents);
+			OutPackage = MoveTemp(TargetPackage);
 		}
 	}
-	if (Offset != Layout.IndexOffset)
+	if (NextPayloadOffset != Layout.IndexOffset)
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("The target index does not cover all payload bytes."));
 	}
-	if (!bHasHostTarget)
+	if (!bFoundHostTarget)
 	{
 		return Fail(Result, ELoadError::Incompatible,
-		            FString::Printf(TEXT("No target payload for the current host %s/%s."), Targets[HostIndex].Platform,
-		                            Targets[HostIndex].Architecture));
+		            FString::Printf(TEXT("No target payload for the current host %s/%s."),
+		                            Targets[HostTargetIndex].Platform, Targets[HostTargetIndex].Architecture));
 	}
-	if (!Input->Seek(PayloadStart) || !Transfer(*Input, Layout.IndexOffset - PayloadStart, Whole, Budget))
+	const uint64 PayloadSize = Layout.IndexOffset - PayloadStart;
+	if (!Archive->Seek(PayloadStart) || !Transfer(*Archive, PayloadSize, ArchiveHash, Budget))
 	{
 		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
 		                    TEXT("The package payload could not be read."));
 	}
-	const FTargetSpec& HostTarget = Targets[HostIndex];
-	if (bNative)
+	const FTargetSpec& HostTarget = Targets[HostTargetIndex];
+	if (bHasNativeExtension)
 	{
-		const FEntry* NativeEntry = Selected.Entries.FindByPredicate([&Selected](const FEntry& Entry)
-		                                                             { return Entry.Path == Selected.NativeFile; });
-		if (!NativeEntry || !Native::MatchesImage(Native::FImageFile(*Input, NativeEntry->Offset, NativeEntry->Size),
-		                                          HostTarget.NativeTarget()))
+		const FEntry* NativeEntry = HostContents.Entries.FindByPredicate(
+		    [&HostContents](const FEntry& Entry) { return Entry.Path == HostContents.NativeFile; });
+		if (!NativeEntry)
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("Native image differs from its declared target."));
+		}
+		const Native::FImageFile Image(*Archive, NativeEntry->Offset, NativeEntry->Size);
+		if (!Native::MatchesImage(Image, HostTarget.NativeTarget()))
 		{
 			return Fail(Result, ELoadError::Incompatible, TEXT("Native image differs from its declared target."));
 		}
 	}
-	Whole.Update(IndexBytes.GetData(), IndexBytes.Num());
-	Result.Package.ArchiveSha256 = Whole.Finish();
-	if (Result.Package.ArchiveSha256.IsEmpty() ||
-	    (ShouldEnforcePackageAllowlist(Policy) &&
-	     !Policy.TrustedPackageSha256.ContainsByPredicate(
-	         [&Result](const FString& Trusted)
-	         { return Trusted.Equals(Result.Package.ArchiveSha256, ESearchCase::IgnoreCase); })))
+
+	ArchiveHash.Update(Sections.Index.GetData(), Sections.Index.Num());
+	FString& ArchiveDigest = Result.Package.ArchiveSha256;
+	ArchiveDigest = ArchiveHash.Finish();
+	if (ArchiveDigest.IsEmpty() || (ShouldEnforcePackageAllowlist(Policy) &&
+	                                !Policy.TrustedPackageSha256.ContainsByPredicate(
+	                                    [&ArchiveDigest](const FString& Trusted)
+	                                    { return Trusted.Equals(ArchiveDigest, ESearchCase::IgnoreCase); })))
 	{
 		return Fail(Result, ELoadError::Untrusted, TEXT("The package digest was not approved by this host."));
 	}
@@ -1036,12 +1050,12 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 		OutPackage.bSkipped = true;
 		return true;
 	}
-	FString Directory;
-	if (!PrepareCache(*Input, Selected.Entries, HostTarget, Budget, Result, Directory))
+	FString CacheDirectory;
+	if (!PrepareCache(*Archive, HostContents.Entries, HostTarget, Budget, Result, CacheDirectory))
 	{
 		return false;
 	}
-	ResolvePaths(Directory, Selected, OutPackage, Result.Package);
+	ResolvePaths(CacheDirectory, HostContents, OutPackage, Result.Package);
 	return true;
 }
 } // namespace Mod::Loader::Private

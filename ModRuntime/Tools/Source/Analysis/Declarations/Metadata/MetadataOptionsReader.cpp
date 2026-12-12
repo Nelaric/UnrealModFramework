@@ -31,15 +31,10 @@ MetadataOptions MetadataOptionsReader::LoadMetadataOptions(const Project& Projec
 		                                     ". Prepare metadata and supply the validated target-local catalog.");
 	}
 	const Json Document = Json::parse(TextFile::ReadTextFile(File));
-	const int Version = Document.is_object() ? Document.value("SchemaVersion", 0) : -1;
-	if (Version <= 0 || Version > Schema::SnapshotVersion)
+	if (!Document.is_object() || !Document.contains("SchemaVersion") ||
+	    !Document.at("SchemaVersion").is_number_integer() || Document.at("SchemaVersion") != Schema::SnapshotVersion)
 	{
-		throw std::runtime_error("Unsupported metadata option catalog schema: " +
-		                         DiagnosticLocation::QuoteDiagnosticPath(File));
-	}
-	if (Version < Schema::SnapshotVersion)
-	{
-		throw MetadataOptionsRefreshRequired("Outdated metadata option catalog schema: " +
+		throw MetadataOptionsRefreshRequired("Unsupported metadata option catalog schema: " +
 		                                         DiagnosticLocation::QuoteDiagnosticPath(File),
 		                                     ". Run the UE ModExportOptions commandlet again.");
 	}

@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
 #include "Analysis/Declarations/Metadata/FunctionRedirect.h"
 #include "Analysis/Declarations/Metadata/MetadataOptions.h"
@@ -43,7 +43,7 @@ public:
 	 * @param Owner Owner whose lifetime or scope governs the operation.
 	 * @param Targets Targets supplied for the current operation.
 	 */
-	static void AddRedirectAliases(std::vector<API>& Aliases, const API& API, const ResolvedType& Type,
+	static void AddRedirectAliases(std::vector<APIExport>& Aliases, const APIExport& API, const ResolvedType& Type,
 	                               const RedirectFunctionName& Owner, const RedirectsByTarget& Targets);
 
 private:

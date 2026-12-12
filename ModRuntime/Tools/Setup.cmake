@@ -14,10 +14,7 @@ function(_publish_tools release_dir stage_dir)
     if(CMAKE_HOST_WIN32)
         set(_suffix .exe)
     endif()
-    foreach(_tool IN ITEMS ModTool ModBuildTool ModSourceTool ModHeaderTool ModSDKTool)
-        file(COPY "${release_dir}/${_tool}${_suffix}" DESTINATION "${stage_dir}/new/${_tool}")
-    endforeach()
-    file(COPY "${release_dir}/Licenses" DESTINATION "${stage_dir}/new/ModSDKTool")
+    file(COPY "${release_dir}/ModTool${_suffix}" DESTINATION "${stage_dir}/new/ModTool")
     file(COPY "${release_dir}/Licenses" DESTINATION "${stage_dir}/new/ModTool")
 
     # Prepare the replacements and backups on the destination filesystem before updating any file.
@@ -65,7 +62,7 @@ endif()
 
 if(HELP)
     message([=[
-Prepare the host libclang and build ModTool and its compatibility entry points in Release mode.
+Prepare the host libclang and build ModTool in Release mode.
 
 Windows:      Setup.bat [toolchain-directory] [--jobs count] [--generator name]
 Linux/macOS:  sh Setup.sh [toolchain-directory] [--jobs count] [--generator name]
@@ -142,4 +139,4 @@ endforeach()
 if(NOT _result STREQUAL "0" OR _cleanup_failed)
     message(FATAL_ERROR "Setup failed. See the output above.")
 endif()
-message(STATUS "ModRuntime tools are ready in ${_output_dir}/<tool>")
+message(STATUS "ModTool is ready in ${_output_dir}/ModTool")

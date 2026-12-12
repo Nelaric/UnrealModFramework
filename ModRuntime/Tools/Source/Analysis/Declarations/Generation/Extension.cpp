@@ -2,7 +2,7 @@
 #include "Extension.h"
 
 #include "Analysis/Declarations/Generation/GenerationModel.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 
 #include <algorithm>
 #include <cctype>
@@ -12,7 +12,7 @@ namespace Mod::HeaderTool
 {
 std::string Extension::BlueprintPayloadType() const
 {
-	return "ModExtensionPayload_" + Hash::HashBytes(Id).substr(0, 16);
+	return "ModExtensionPayload_" + BuildTool::Hash::HashBytes(Id).substr(0, 16);
 }
 
 std::string Extension::CppHelperName() const
@@ -84,7 +84,7 @@ nlohmann::json Extension::Describe() const
 
 std::string Extension::Signature() const
 {
-	return Hash::HashBytes(Describe().dump());
+	return BuildTool::Hash::HashBytes(Describe().dump());
 }
 
 bool IsExtensionScalar(std::string_view Type)

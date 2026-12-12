@@ -52,13 +52,13 @@ To offer object operations, populate `FWorldPolicy::NativeObjects` before `Prepa
 
 For an exported local-player provider, add a `NativePlayers` alias with its exact type, the selected local player and a permission ID. The SDK's `FGamePlayer` uses the existing player scope and provider registry. A player or controller change revokes the old context.
 
-Native SDK lifecycle instances receive `OnModWorldReady` after the World plan and service bindings pass validation. `ReflectNativeMod` is a game-thread entry for inspecting the selected Mod's own objects through the V2 reflection buffer protocol. [Native API reference](API/README.md#native-sdk)
+Native SDK lifecycle instances receive `OnModWorldReady` after the World plan and service bindings pass validation. `ReflectNativeMod` is a game-thread entry for inspecting the selected Mod's own objects through the v0 reflection buffer protocol. [Native API reference](API/README.md#native-sdk)
 
 The API reference lists available integration entry points and signatures. [API reference](API/README.md)
 
 ### Publish Blueprint behavior parents
 
-MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by Native SDK generation. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. The SDK's versioned reflection projection supplies redirects for earlier generated behavior names. Reopen and recook affected Blueprints with the matching SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by Native SDK generation. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Build the host
 
@@ -72,9 +72,9 @@ Build the Editor or Game target from the IDE or with the stock UE build scripts.
 
 C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 
-UHT runs ModHeaderTool (MHT) to validate active C++ and saved Blueprint exports, and ModSourceTool (MST) to validate and prepare C++ Hook sources. Fix diagnostics at the indicated source location. The distribution locates both tools and libclang automatically. For a local replacement, set `UMF_MHT_EXECUTABLE` or `UMF_MOD_SOURCE_TOOL_EXECUTABLE`. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
+UHT runs `ModTool header generate --request GenerationRequest.json` to validate active C++ and saved Blueprint exports and prepare the C++ Hook sources. Fix diagnostics at the indicated source location. The distribution locates ModTool and libclang automatically. Set `UMF_MOD_TOOL_EXECUTABLE` to use a local ModTool build. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
 
-For lexical diagnostics on declarations and options, run `ModHeaderTool scan <game.uproject> <MetadataOptions.json>`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
+For lexical diagnostics on declarations and options, run `ModTool header scan --project Game.uproject --metadata-options MetadataOptions.json`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
 
 ~~~text
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
@@ -82,7 +82,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## Generate the author SDK
 
-1. In the game's Editor, click **Tools → 生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModSDKTool build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
+1. In the game's Editor, click **Tools → 生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
 2. Copy that plugin into the standalone Mod project's `Plugins/` directory, then open the Mod project and click **打包 Mod** in the toolbar. The SDK cooks the Mod project's content locally, assigns the version, and writes `Saved/PackagedMods/<project>-<version>.mod`.
 
 The SDK uses the game's current exports and Unreal packaging backend. A Windows Editor targets Win64/x64, Win64/ARM64, Linux/x64, and LinuxArm64/ARM64. A macOS Editor targets Mac/x64 and Mac/ARM64. Use the matching Unreal Editor with support for those platforms. MDT prepares the Windows native compilers. On macOS the SDK uses the local Apple tools required by Unreal.
@@ -91,7 +91,7 @@ The SDK compiles the packaging code and exported signatures into the Editor modu
 
 ## Install and admit packages
 
-A published `.mod` is a single UMFMOD v5 archive. Its logical manifest carries the Mod identity, version, package namespace, lifecycle and extension declarations. The index records each target's cooked payload, release identity and integrity digests. A target may also carry an independent native library. The extension declaration version is independent of the archive version.
+A published `.mod` is a single UMFMOD v0 archive. Its logical manifest carries the Mod identity, version, package namespace, lifecycle and extension declarations. The index records each target's cooked payload, release identity and integrity digests. A target may also carry an independent native library. The extension declaration version is independent of the archive version.
 
 The loader selects the payload for the exact host platform and architecture. Game and SDK compatibility is based on the installed game's versions or configured ranges. The selected payload must also use the host's UE build and cooked backend. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
 
@@ -122,7 +122,7 @@ Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gam
 ## Check the end-to-end release
 
 1. Copy the SDK plugin into a dedicated Mod project's `Plugins/` directory. Open the project in the matching Editor and create an asset or map under `Content/`.
-2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":2,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Publish the Event in the game and confirm that the Mod receives it.
+2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":0,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Publish the Event in the game and confirm that the Mod receives it.
 3. Click **打包 Mod** in the editor toolbar. The SDK builds the complete target set locally, assigns a version and writes `Saved/PackagedMods/<project-name>-<version>.mod`. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify native calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 

@@ -77,20 +77,6 @@ public:
 	 * @param Actions Actions supplied for the current operation.
 	 */
 	static void RewriteNativeCompileActions(const fs::path& Actions);
-	/** @brief Exports the outdated action graph for a monolithic Game.
-	 * @param bPrepare Selects the checkpoint preparation graph. The resume
-	 * graph requires imported metadata and uses generated Hook inputs.
-	 * @param Actions Destination for the graph and its target evidence.
-	 * @param Target Target supplied for the current operation.
-	 */
-	static void ExportGameActions(const UEHookTarget& Target, const fs::path& Actions, bool bPrepare);
-	/** @brief Executes the supplied UBT actions for a monolithic Game.
-	 * @pre Actions belongs to this target's project and variant.
-	 * @details An empty graph needs no execution.
-	 * @param Target Target supplied for the current operation.
-	 * @param Actions Actions supplied for the current operation.
-	 */
-	static void ExecuteGameActions(const UEHookTarget& Target, const fs::path& Actions);
 	/** @brief Verifies which compiled image supplies a Runtime module in the
 	 * receipt.
 	 * @param Target Target supplied for the current operation.

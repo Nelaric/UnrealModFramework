@@ -10,19 +10,19 @@
 
 namespace Mod::Loader
 {
-/// Provides native code support for Mod loading and mounting.
+/// Identifies the staged native image to reverify before library load.
 struct FNativeCode
 {
-	/// Filesystem location for path used by the native code.
+	/// Path to the extracted native image in the package cache.
 	FString Path;
-	/// Digest of the digest input.
+	/// SHA-256 of the image declared by the selected archive target.
 	FString Digest;
 };
 } // namespace Mod::Loader
 
 namespace Mod::Loader::Private
 {
-/// Values used to distinguish backend in Mod loading and mounting.
+/// Container backend selected by the installed game release.
 enum class EBackend : uint8
 {
 	/// Mounts assets from an Unreal Pak archive.
@@ -42,31 +42,47 @@ FString InstalledModDirectory();
  */
 bool ReadHostBackend(EBackend& OutBackend, FString& Error);
 
-/// Provides native container support for Mod loading and mounting.
+/// Paths to a selected container and any paired IoStore table.
 struct FNativeContainer
 {
-	/// Filesystem location for pak used by the native container.
+	/// Pak file to inspect and mount from the selected archive target.
 	FString PakPath;
-	/// Filesystem location for toc used by the native container.
+	/// IoStore .utoc path for a paired container, empty for Pak only.
 	FString TocPath;
 };
 
-/// Carries the prepared package used by Mod loading and mounting.
+/// Carries staging paths consumed by mounting after admission.
 struct FPreparedPackage
 {
-	/// Records the plugin name selected for the prepared package.
+	/// Validated Unreal plugin name used to install the mount point.
 	FString PluginName;
-	/// Records the backend selected for the prepared package.
+	/// Backend of the release this archive target was validated against.
 	EBackend Backend = EBackend::Pak;
-	/// Filesystem location for stage used by the prepared package.
+	/// Cache root of the selected platform's staged content.
 	FString StageRoot;
-	/// Filesystem location for content relative used by the prepared package.
+	/// Relative Unreal content prefix checked when inspecting containers.
 	FString ContentRelativePath;
-	/// Collection of containers tracked by the prepared package.
+	/// Verified container paths for the selected target, in index order.
 	TArray<FNativeContainer> Containers;
-	/// Flag consulted when handling skipped in the prepared package.
+	/// Digest verified for a known Mod ID, with staging intentionally skipped.
 	bool bSkipped = false;
 };
+
+/// Carries one archive from preparation through admission and mounting.
+struct FPackageLoad
+{
+	/// Accumulates archive metadata, mount outcome and diagnostics.
+	FLoadResult Result;
+	/// Holds the verified staging paths consumed only after admission.
+	FPreparedPackage Prepared;
+};
+
+/** @brief Tests the host's enabled set and optional archive pin.
+ * @param Package Candidate with the archive identity resolved.
+ * @param Selection Host selection. An unset enabled set admits any ID.
+ * @return True if both the enabled set and any digest pin admit it.
+ */
+bool IsArchiveSelected(const FMountedPackage& Package, const FPackageSelection& Selection);
 
 /// Shared preparation limit used while scanning and verifying archives.
 struct FPreparationBudget
@@ -82,43 +98,44 @@ struct FPreparationBudget
 	bool IsExpired() const;
 };
 
-/** @brief Returns the fail associated with Mod loading and mounting.
- * @param Result Result record associated with the operation.
- * @param Error Error supplied for the current operation.
- * @param Detail Detail supplied for the current operation.
- * @return Whether Mod loading and mounting accepted the requested operation.
+/** @brief Records a failure while preserving package and source identity.
+ * @param Result Outcome whose error and diagnostic are replaced.
+ * @param Error Public load error to report.
+ * @param Detail Diagnostic explaining this failure.
+ * @return False for direct propagation by a boolean load stage.
  */
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail);
-/** @brief Verifies the native extension for Mod loading and mounting.
- * @param Package Package supplied for the current operation.
- * @return Whether Mod loading and mounting accepted the requested operation.
+/** @brief Rehashes the cached native image before it can be loaded.
+ * @param Package Mounted package declaring the expected path and digest.
+ * @return True only for a readable, bounded, non-link image with that hash.
  */
 bool VerifyNativeExtension(const FMountedPackage& Package);
-/** @brief Validates the policy for Mod loading and mounting.
- * @param Policy Policy supplied for the current operation.
- * @param Result Result record associated with the operation.
- * @return Whether Mod loading and mounting accepted the requested operation.
+/** @brief Checks host policy bounds and archive identity syntax.
+ * @param Policy Requested preparation timeout, selection and trust data.
+ * @param Result Receives InvalidPolicy and the first diagnostic on failure.
+ * @return True when preparation can use the policy.
  */
 bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result);
-/** @brief Reports whether the current value is safe relative path.
- * @param Path Filesystem path supplied as path for Mod loading and mounting.
- * @return True when the safe relative path condition holds.
+/** @brief Checks the path syntax accepted by archive entries.
+ * @param Path Slash-delimited path relative to the staging root.
+ * @return True when syntax and byte, character and component bounds hold.
  */
 bool IsSafeRelativePath(FStringView Path);
-/** @brief Looks up the archives used by Mod loading and mounting.
- * @param Budget Budget supplied for the current operation.
- * @param Paths Paths supplied for the current operation.
- * @param Result Result record associated with the operation.
- * @return True on success, or false when the operation cannot complete.
+/** @brief Scans the immediate physical Mod directory.
+ * @param Budget Limits traversal by cancellation and platform time.
+ * @param Paths Receives archive paths sorted on success.
+ * @param Result Supplies the directory in Path and receives any failure.
+ * @return True if the bounded scan completed. Discard partial paths on
+ * failure.
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
-/** @brief Prepares the archive used by Mod loading and mounting.
- * @param Policy Policy supplied for the current operation.
- * @param Budget Budget supplied for the current operation.
- * @param Result Result record associated with the operation.
- * @param OutPackage Destination for the package.
- * @param MountedIds Mounted IDs supplied for the current operation.
- * @return True on success, or false when the operation cannot complete.
+/** @brief Verifies the archive and stages the matching target.
+ * @param Policy Validated host policy applied to this archive.
+ * @param Budget Limits verification and optional extraction.
+ * @param Result Supplies the archive in Path and receives metadata or error.
+ * @param OutPackage Receives verified paths, or a skipped marker.
+ * @param MountedIds Optional IDs whose archive needs verification only.
+ * @return True when the package was verified. Mounting is a separate step.
  */
 bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,
                     FPreparedPackage& OutPackage, const TSet<FString>* MountedIds = nullptr);

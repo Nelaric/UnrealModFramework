@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 
 #include <string>
 
@@ -19,24 +19,24 @@ public:
 	 * @param API API supplied for the current operation.
 	 * @return Text result for result type.
 	 */
-	static std::string ResultType(const API& API);
+	static std::string ResultType(const APIExport& API);
 	/** @brief Returns the parameters associated with the C++ signature.
 	 * @param API API supplied for the current operation.
 	 * @param bSource Whether to apply the source behavior.
 	 * @param bOriginalNames Whether to apply the original names behavior.
 	 * @return Text result for parameters.
 	 */
-	static std::string Parameters(const API& API, bool bSource = false, bool bOriginalNames = false);
+	static std::string Parameters(const APIExport& API, bool bSource = false, bool bOriginalNames = false);
 	/** @brief Returns the arguments associated with the C++ signature.
 	 * @param API API supplied for the current operation.
 	 * @param bSource Whether to apply the source behavior.
 	 * @return Text result for arguments.
 	 */
-	static std::string Arguments(const API& API, bool bSource = false);
+	static std::string Arguments(const APIExport& API, bool bSource = false);
 	/** @brief Handles pointer type for the C++ signature.
 	 * @param API API supplied for the current operation.
 	 * @return Text result for pointer type.
 	 */
-	static std::string PointerType(const API& API);
+	static std::string PointerType(const APIExport& API);
 };
 } // namespace Mod::HeaderTool

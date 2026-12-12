@@ -12,41 +12,21 @@ namespace Mod::Tools::EditorSDKPaths
 {
 namespace fs = std::filesystem;
 
-/** @brief Returns the project-local directory for in-progress Editor SDK
- * tasks.
- * @param Project Unreal project used as the input scope for the operation.
- * @return Path to the state directory.
+/** @brief Locates the working directory for Editor SDK tasks.
+ * @param Project Project descriptor for the active Editor.
+ * @return Absolute when the project descriptor is absolute.
  */
 inline fs::path StateDirectory(const fs::path& Project)
 {
 	return Project.parent_path() / "Intermediate/ModTools/DevelopmentSDK";
 }
 
-/** @brief Returns the project-local root used for published Editor SDK
- * bundles.
- * @param Project Unreal project used as the input scope for the operation.
- * @return Path to the output directory.
+/** @brief Locates the publication directory for the project's SDK.
+ * @param Project Project descriptor for the active Editor.
+ * @return Absolute when the project descriptor is absolute.
  */
 inline fs::path OutputDirectory(const fs::path& Project)
 {
 	return Project.parent_path() / "Saved/ModTools/DevelopmentSDK";
-}
-
-/** @brief Returns the state path used by earlier Editor SDK tasks.
- * @param Project Unreal project used as the input scope for the operation.
- * @return Path to the legacy state directory.
- */
-inline fs::path LegacyStateDirectory(const fs::path& Project)
-{
-	return Project.parent_path() / "Intermediate/ModTools/DevelopmentKit";
-}
-
-/** @brief Returns the publication root used by earlier Editor SDK versions.
- * @param Project Unreal project used as the input scope for the operation.
- * @return Path to the legacy output directory.
- */
-inline fs::path LegacyOutputDirectory(const fs::path& Project)
-{
-	return Project.parent_path() / "Saved/ModTools/DevelopmentKit";
 }
 } // namespace Mod::Tools::EditorSDKPaths

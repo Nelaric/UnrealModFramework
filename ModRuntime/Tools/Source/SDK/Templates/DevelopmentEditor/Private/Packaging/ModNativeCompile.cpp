@@ -136,7 +136,7 @@ bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Ta
 		return false;
 	}
 #endif
-	if (!ValidateAuthorNativeImage(Library, Target.Platform, Target.Architecture, Sources.bReflected, OutError))
+	if (!ValidateAuthorNativeImage(Library, Target.Platform, Target.Architecture, OutError))
 	{
 		return false;
 	}

@@ -6,8 +6,8 @@
 #include "SDK/Packaging/StageFiles.h"
 #include "SDK/Bundle/BundleInventory.h"
 #include "SDK/Generation/NativeSDKWriter.h"
-#include "SDK/Manifest/ContractSchema.h"
 #include "SDK/Manifest/JsonDocument.h"
+#include "SDK/Manifest/PortableNames.h"
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -65,11 +65,15 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	{
 		Target.erase("generatedManifest");
 	}
+	const auto& Game = Request.Document.at("game");
+	const auto ProjectId = Game.value("projectId", "");
 	Json Manifest = {
 	    {"format", "UMF.ModSdkBundle"},
-	    {"schemaVersion", 5},
+	    {"schemaVersion", 0},
 	    {"toolVersion", "0.1.0"},
 	    {"sdkVersion", Request.Document.at("sdkVersion")},
+	    {"gameProjectId",
+	     ProjectId.empty() ? PortableNames::Fold(Game.at("projectName").get<std::string>()) : ProjectId},
 	    {"pluginName", Plugin},
 	    {"nativeNamespace", Request.Document.at("nativeNamespace")},
 	    {"game", Request.Document.at("game")},
@@ -77,7 +81,7 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	    {"inputFingerprint", Request.Fingerprint},
 	    {"contractHash", Request.Contract.at("contractHash")},
 	    {"projectionHash", Request.Contract.at("projectionHash")},
-	    {"nativeABIHash", Request.Contract.at(ContractSchema::ContractIdentityKey(Request.Contract, "nativeABIHash"))},
+	    {"nativeABIHash", Request.Contract.at("nativeABIHash")},
 	    {"editor", Request.Document.at("editor")},
 	    {"sharedRuntime",
 	     {{"module", Runtime}, {"clientSource", Client}, {"clientSourceHash", Request.ClientSource.at("contentHash")}}},

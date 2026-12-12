@@ -1,20 +1,19 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "CppSignature.h"
 
-#include "Analysis/Declarations/Generation/APIParameter.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 
 #include <cstddef>
 #include <string>
 
 namespace Mod::HeaderTool
 {
-std::string CppSignature::ResultType(const API& API)
+std::string CppSignature::ResultType(const APIExport& API)
 {
 	return "TModResult<" + API.Return.Public + ">";
 }
 
-std::string CppSignature::Parameters(const API& API, bool bSource, bool bOriginalNames)
+std::string CppSignature::Parameters(const APIExport& API, bool bSource, bool bOriginalNames)
 {
 	std::string Result;
 	for (std::size_t I = 0; I < API.Parameters.size(); ++I)
@@ -30,7 +29,7 @@ std::string CppSignature::Parameters(const API& API, bool bSource, bool bOrigina
 	return Result;
 }
 
-std::string CppSignature::Arguments(const API& API, bool bSource)
+std::string CppSignature::Arguments(const APIExport& API, bool bSource)
 {
 	std::string Result;
 	for (std::size_t I = 0; I < API.Parameters.size(); ++I)
@@ -45,7 +44,7 @@ std::string CppSignature::Arguments(const API& API, bool bSource)
 	return Result;
 }
 
-std::string CppSignature::PointerType(const API& API)
+std::string CppSignature::PointerType(const APIExport& API)
 {
 	std::string Result = API.Return.Cpp + " (" + API.DeclaringType + "::*)(";
 	for (std::size_t I = 0; I < API.Parameters.size(); ++I)

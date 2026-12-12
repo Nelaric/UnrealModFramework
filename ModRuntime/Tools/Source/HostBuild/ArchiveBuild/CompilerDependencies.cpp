@@ -1,18 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "CompilerDependencies.h"
 
-#include "Execution/WorkflowPlan.h"
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
-#include "Common/Hash/Hash.h"
 #include "HostBuild/ArchiveBuild/ContextDocument.h"
 
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
-#include <map>
 #include <nlohmann/json.hpp>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -21,12 +17,6 @@ namespace Mod::BuildTool
 {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
-
-std::vector<fs::path> CompilerDependencies::ReadCompilerDependencies(const Request& Request, const fs::path& Path)
-{
-	return ReadDependencyFile(Path, ContextDocument::Text(Request.Context.at("compiler"), "dependencyFormat"),
-	                          Request.WorkingDirectory);
-}
 
 std::vector<fs::path> CompilerDependencies::ReadDependencyFile(const fs::path& Path, std::string_view Format,
                                                                const fs::path& WorkingDirectory)
@@ -115,29 +105,5 @@ std::vector<fs::path> CompilerDependencies::ReadDependencyFile(const fs::path& P
 		}
 	}
 	return Result;
-}
-
-std::map<fs::path, std::string>
-CompilerDependencies::HashCompilerDependencies(const std::set<fs::path>& CompilerDependencies,
-                                               fs::file_time_type Started)
-{
-	std::map<fs::path, std::string> Dependencies;
-	const std::vector<fs::path> Files(CompilerDependencies.begin(), CompilerDependencies.end());
-	auto Digests = Tools::CollectTasks(Files.size(), Tools::TaskResource::CPU,
-	                                   [&](std::size_t Index)
-	                                   {
-		                                   const auto& Path = Files[Index];
-		                                   if (fs::last_write_time(Path) > Started)
-		                                   {
-			                                   throw std::runtime_error(
-			                                       "InputsChanged: a compiler dependency changed before publication.");
-		                                   }
-		                                   return Hash::HashFile(Path);
-	                                   });
-	for (std::size_t Index = 0; Index < Files.size(); ++Index)
-	{
-		Dependencies.emplace(Files[Index], std::move(Digests[Index]));
-	}
-	return Dependencies;
 }
 } // namespace Mod::BuildTool

@@ -9,6 +9,7 @@
 #include "ModAPINative.h"
 #include "ModExtensionSubsystem.h"
 #include "ModExtensionWorld.h"
+#include "ModGameInstanceSession.h"
 #include "ModInstance.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectGlobals.h"

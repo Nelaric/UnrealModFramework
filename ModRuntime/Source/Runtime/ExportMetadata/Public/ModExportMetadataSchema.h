@@ -16,7 +16,7 @@ namespace Mod::ExportMetadata
 namespace Schema
 {
 /// Version of the resolved UE metadata option snapshot.
-inline constexpr int SnapshotVersion = 5;
+inline constexpr int SnapshotVersion = 0;
 /// Generated option snapshot path relative to the project root.
 inline constexpr const char* SnapshotPath = "Intermediate/ModTools/ModHeaderTool/MetadataOptions.json";
 /// Default declaration export version.

@@ -442,7 +442,7 @@ Json Describe(const UEHookTarget& Target, const fs::path& File)
 	Json UHT = Json::object();
 	AddUHTProducts(Target, UHT, Architecture, BuildVersion);
 	return {{"format", Format},
-	        {"schemaVersion", 1},
+	        {"schemaVersion", 0},
 	        {"engine", EditorBuildState::EngineIdentity(Target.Engine)},
 	        {"architecture", Architecture},
 	        {"buildId", BuildId},

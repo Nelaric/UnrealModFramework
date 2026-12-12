@@ -3,14 +3,14 @@
 
 #include "Execution/WorkflowPlan.h"
 #include "Analysis/Declarations/Files/Path.h"
-#include "Analysis/Declarations/Generation/APIParameter.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/Artifacts/CppSignature.h"
 #include "Analysis/Declarations/Generation/Artifacts/GenerationPaths.h"
 #include "Analysis/Declarations/Generation/Artifacts/LifecycleExport.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
 #include "Analysis/Declarations/Generation/TypeIdentity.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 #include "Analysis/Declarations/Metadata/MetadataField.h"
 #include "Analysis/Declarations/Metadata/MetadataValue.h"
 #include "Analysis/Declarations/Scan/ExportMacro.h"
@@ -48,7 +48,7 @@ Json ProjectionWriter::TypeJson(const GenerationModel& Model, const APIType& Typ
 	return {{"kind", Type.Kind == APIType::EKind::Void ? "Void" : "Scalar"}, {"cppType", Type.Public}};
 }
 
-Json ProjectionWriter::APIJson(const GenerationModel& Model, const API& API)
+Json ProjectionWriter::APIJson(const GenerationModel& Model, const APIExport& API)
 {
 	Json Metadata = Json::object();
 	for (const auto& Field : API.Macro.Fields)
@@ -88,10 +88,10 @@ Json ProjectionWriter::APIJson(const GenerationModel& Model, const API& API)
 	        {"ownerTypeId", Model.Types.at(API.Owner).Identity.Id},
 	        {"signature", Signature},
 	        {"policy", Policy},
-	        {"sourceSignatureHash", Hash::HashBytes(API.SourceSignature)},
-	        {"signatureHash", Hash::HashBytes(Signature.dump())},
-	        {"projectionHash", Hash::HashBytes(Signature.dump() + ":UObjectAPIProjection1")},
-	        {"policyHash", Hash::HashBytes(Policy.dump())}};
+	        {"sourceSignatureHash", BuildTool::Hash::HashBytes(API.SourceSignature)},
+	        {"signatureHash", BuildTool::Hash::HashBytes(Signature.dump())},
+	        {"projectionHash", BuildTool::Hash::HashBytes(Signature.dump() + ":UObjectAPIProjection1")},
+	        {"policyHash", BuildTool::Hash::HashBytes(Policy.dump())}};
 }
 
 Json ProjectionWriter::DescribeTypes(GenerationModel& Model)
@@ -124,7 +124,7 @@ Json ProjectionWriter::DescribeTypes(GenerationModel& Model)
 		    Json TypeContract{{"typeId", Type.Identity.Id},
 		                      {"scope", Type.Identity.Scope},
 		                      {"apis", Members},
-		                      {"projectionVersion", 1}};
+		                      {"projectionVersion", 0}};
 		    if (Type.bFullView)
 		    {
 			    TypeContract["view"] = "Full";
@@ -133,7 +133,7 @@ Json ProjectionWriter::DescribeTypes(GenerationModel& Model)
 		    {
 			    TypeContract["allowWorldless"] = true;
 		    }
-		    const auto Signature = Hash::HashBytes(TypeContract.dump());
+		    const auto Signature = BuildTool::Hash::HashBytes(TypeContract.dump());
 		    TypeContract.erase("apis");
 		    TypeContract.erase("projectionVersion");
 		    TypeContract["cppName"] = Name;
@@ -147,10 +147,10 @@ Json ProjectionWriter::DescribeTypes(GenerationModel& Model)
 	return Json(std::move(Descriptions));
 }
 
-Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
+SDKContractProjection ProjectionWriter::BuildProjection(GenerationModel& Model)
 {
 	const auto Types = DescribeTypes(Model);
-	Projection Projection;
+	SDKContractProjection Projection;
 	Json Exports = Json::array();
 	for (const auto& API : Model.APIs)
 	{
@@ -171,22 +171,20 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 		}
 		Projection.Sources.push_back(std::move(Source));
 	}
-	Projection.Contract = Json{{"schemaVersion", 2},
-	                           {"projectionVersion", 1},
+	Projection.Contract = Json{{"schemaVersion", 0},
+	                           {"projectionVersion", 0},
 	                           {"objectReturnPolicy", "ErrorIfNull"},
 	                           {"types", Types},
 	                           {"exports", Exports}};
 	if (!Model.LifecycleSource.empty())
 	{
-		int LifecycleVersion = 0;
-		Projection.LifecycleExport =
-		    LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource, LifecycleVersion);
-		Projection.Lifecycle = {{"schemaVersion", LifecycleVersion},
+		Projection.LifecycleExport = LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource);
+		Projection.Lifecycle = {{"schemaVersion", 0},
 		                        {"module", "ModLoader"},
 		                        {"resource", LifecycleExport::LifecyclePath},
-		                        {"resourceHash", Hash::HashBytes(Projection.LifecycleExport)}};
+		                        {"resourceHash", BuildTool::Hash::HashBytes(Projection.LifecycleExport)}};
 		Projection.Contract["modLifecycle"] = Projection.Lifecycle;
-		Projection.Contract["blueprintBehaviorVersion"] = LifecycleVersion - 1;
+		Projection.Contract["blueprintBehaviorVersion"] = 0;
 	}
 	if (!Model.Extensions.empty())
 	{
@@ -223,11 +221,11 @@ Projection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	{
 		API.erase("metadata");
 	}
-	Projection.ContractHash = Hash::HashBytes(Compatibility.dump());
+	Projection.ContractHash = BuildTool::Hash::HashBytes(Compatibility.dump());
 	Projection.ProjectionHash =
-	    Hash::HashBytes(Types.dump() + "UObjectAPIProjection1:ContextHandlesV1" +
-	                    (Projection.Lifecycle.is_null() ? "" : Projection.Lifecycle.dump()) +
-	                    (Model.Extensions.empty() ? "" : Projection.Contract["extensions"].dump()));
+	    BuildTool::Hash::HashBytes(Types.dump() + "UObjectAPIProjection0:ContextHandlesV0" +
+	                               (Projection.Lifecycle.is_null() ? "" : Projection.Lifecycle.dump()) +
+	                               (Model.Extensions.empty() ? "" : Projection.Contract["extensions"].dump()));
 	return Projection;
 }
 } // namespace Mod::HeaderTool

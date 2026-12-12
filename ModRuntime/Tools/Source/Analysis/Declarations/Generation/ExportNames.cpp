@@ -3,7 +3,7 @@
 
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Files/TextFile.h"
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/ExportNameRules.h"
 #include "Analysis/Declarations/Generation/ExportRedirects.h"
 #include "Analysis/Declarations/Metadata/FunctionRedirect.h"
@@ -25,7 +25,7 @@ using RedirectsByTarget = std::multimap<std::string, const FunctionRedirect*>;
 void ExportNames::AssignExportNames(GenerationModel& Model, const MetadataOptions& Options)
 {
 	std::map<std::string, RedirectsByTarget> TargetsByOwner;
-	std::vector<API> Aliases;
+	std::vector<APIExport> Aliases;
 	for (auto& API : Model.APIs)
 	{
 		API.NameLocation =

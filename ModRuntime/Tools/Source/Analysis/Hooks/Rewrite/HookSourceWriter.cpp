@@ -496,7 +496,7 @@ std::vector<Tools::HookSourceResult> HookSourceWriter::Analyze(const Tools::Hook
 	{
 		Total += Module.Sources.size();
 	}
-	Tools::BuildProgress Progress("ModSourceTool", Total);
+	Tools::BuildProgress Progress("ModTool source", Total);
 	Tools::WorkflowPlan Plan;
 	std::vector<Tools::ArtifactRef<std::vector<Tools::HookSourceResult>>> Modules;
 	for (const auto& Module : Request.Modules)

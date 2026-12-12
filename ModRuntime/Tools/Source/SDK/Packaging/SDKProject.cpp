@@ -36,14 +36,15 @@ fs::path FindProject(const fs::path& Directory)
 		{
 			if (!Project.empty())
 			{
-				throw std::runtime_error("The current directory contains more than one .uproject.");
+				throw std::runtime_error(
+				    "The project directory contains more than one .uproject. Specify the file directly.");
 			}
 			Project = fs::canonical(Entry.path());
 		}
 	}
 	if (Project.empty())
 	{
-		throw std::runtime_error("Run ModSDKTool from the game directory containing its .uproject file.");
+		throw std::runtime_error("The project directory contains no .uproject file.");
 	}
 	return Project;
 }
@@ -105,7 +106,7 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 			}
 		}
 		const Json Watch = JsonDocument::ReadJson(Record);
-		JsonDocument::RequireFormat(Watch, "UMF.ModHostContextSet", {1});
+		JsonDocument::RequireFormat(Watch, "UMF.ModHostContextSet");
 		if (!Mod::BuildTool::Path::SamePath(Path::ResolvePath(Directory, JsonDocument::Text(Watch, "project")),
 		                                    Request.Project))
 		{
@@ -117,12 +118,13 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 			continue;
 		}
 		const Json Batch = JsonDocument::ReadJson(Manifest);
-		if (Batch.value("schemaVersion", 0) != Tools::ArtifactProtocol::GeneratedArtifacts.Version)
+		if (!Batch.is_object() || !Batch.contains("schemaVersion") || !Batch.at("schemaVersion").is_number_integer() ||
+		    Batch.at("schemaVersion") != Tools::ArtifactProtocol::GeneratedArtifacts.Version)
 		{
 			continue;
 		}
 		JsonDocument::RequireFormat(Batch, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
-		                            {Tools::ArtifactProtocol::GeneratedArtifacts.Version});
+		                            Tools::ArtifactProtocol::GeneratedArtifacts.Version);
 		const std::string Name = JsonDocument::Text(Batch, "target");
 		const std::string Platform = JsonDocument::Text(Batch, "platform");
 		const std::string Configuration = JsonDocument::Text(Batch, "configuration");
@@ -194,18 +196,10 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 std::string DefaultPluginName(SDKRequest& Request)
 {
 	auto& Game = Request.Document.at("game");
-	std::string ProjectId = Game.value("projectId", "");
-	std::erase_if(ProjectId, [](char Character) { return Character == '-' || Character == '{' || Character == '}'; });
-	if (ProjectId.size() == 32 && ProjectId.find_first_not_of("0123456789abcdefABCDEF") == ProjectId.npos &&
-	    ProjectId != std::string(32, '0'))
+	const auto ProjectId = Game.value("projectId", "");
+	if (!ProjectId.empty() && Request.Publication == SDKPublication::Versioned)
 	{
-		std::ranges::transform(ProjectId, ProjectId.begin(),
-		                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
-		Game["projectId"] = ProjectId;
-		if (Request.Publication == SDKPublication::Versioned)
-		{
-			return "GameModSDK_" + ProjectId;
-		}
+		return "GameModSDK_" + ProjectId;
 	}
 	const Json Project = Mod::Tools::ProjectDescriptor::Read(Request.Project);
 	for (const auto& Module : Project.value("Modules", Json::array()))
@@ -235,6 +229,20 @@ void SDKProject::Resolve(const fs::path& Directory, const Json& Profiles, SDKReq
 		throw std::runtime_error("Config/ModSDK.json accepts pluginName, sdkVersion and nativeNamespace.");
 	}
 	ReadTargetRecords(Request, Profiles);
+	auto& Game = Request.Document.at("game");
+	std::string ProjectId = Game.value("projectId", "");
+	std::erase_if(ProjectId, [](char Character) { return Character == '-' || Character == '{' || Character == '}'; });
+	if (ProjectId.size() == 32 && ProjectId.find_first_not_of("0123456789abcdefABCDEF") == ProjectId.npos &&
+	    ProjectId != std::string(32, '0'))
+	{
+		std::ranges::transform(ProjectId, ProjectId.begin(),
+		                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+	}
+	else
+	{
+		ProjectId.clear();
+	}
+	Game["projectId"] = ProjectId;
 	if (!Request.Document.contains("pluginName"))
 	{
 		Request.Document["pluginName"] = DefaultPluginName(Request);

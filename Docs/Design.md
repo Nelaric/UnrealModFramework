@@ -93,7 +93,7 @@ The native SDK allocates one persistent lifecycle instance per concrete leaf in 
 
 Mod-local class descriptors bind member pointers to the original C++ fields and methods. Reflected fields have one store. The archive codec traverses declared Mod fields, skips transient values, and writes scalar and UTF-8 string values under stable field names. Strong and weak Mod references have local lifetimes, and cycle collection visits reflected strong links. Game object queries resolve SDK descriptors and policy-approved handles. A separate host lease can keep an approved game object alive until release or World shutdown.
 
-Native SDK libraries export `UMF_OpenGameInstanceV1` for persistent state and can register Worlds through its V2 World callback. The open entry dispatches load completion. The host dispatches World Ready after publishing each plan. At shutdown the host drains and closes the Worlds, closes the GameInstance session and releases the library. World-only `UMF_RegisterExtensionsV1` and `UMF_RegisterExtensionsV2` images use their original session layouts. The C ABI exchanges versioned records, opaque identities and bounded buffers.
+Native SDK libraries export `UMF_OpenGameInstanceV0` for persistent state and register each World through the returned session's `OpenWorld` callback. The open entry dispatches load completion. The host dispatches World Ready after publishing each plan. At shutdown the host drains and closes the Worlds, closes the GameInstance session and releases the library. The C ABI exchanges v0 records, opaque identities and bounded buffers.
 
 ## Admit multiplayer peers and restore saves
 

@@ -227,7 +227,7 @@ Json DevelopmentSDK::BuildFromEditor(const fs::path& TaskFile)
 {
 	const BuildLock Claim(TaskFile.parent_path() / "SdkBuild");
 	const auto State = JsonDocument::ReadJson(TaskFile);
-	JsonDocument::RequireFormat(State, "UMF.EditorSdkTask", {1});
+	JsonDocument::RequireFormat(State, "UMF.EditorSdkTask");
 	if (State.at("stage") != "BuildingSDK")
 	{
 		throw std::runtime_error("The Editor task is not awaiting an SDK build.");

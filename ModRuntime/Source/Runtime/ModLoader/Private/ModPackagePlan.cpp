@@ -1,5 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-#include "ModLoader.h"
+#include "ModPackageArchive.h"
 
 namespace Mod::Loader
 {
@@ -12,20 +12,8 @@ struct FPackageNode
 	TArray<FString> Dependents;
 };
 
-bool IsSelected(const FMountedPackage& Package, const FPackageSelection& Selection)
-{
-	const FString* Digest = Selection.Archives.Find(Package.ModId);
-	return (!Selection.Enabled || Selection.Enabled->Contains(Package.ModId)) &&
-	       (!Digest || Package.ArchiveSha256.Equals(*Digest, ESearchCase::IgnoreCase));
-}
-
 bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Need)
 {
-	if (Provider.Extensions.SchemaVersion < 2)
-	{
-		// Legacy manifests declare services during World registration.
-		return true;
-	}
 	return Provider.Extensions.Provides.ContainsByPredicate(
 	    [&Need](const FServiceOffer& Offer)
 	    {
@@ -34,6 +22,13 @@ bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Nee
 	    });
 }
 } // namespace
+
+bool Private::IsArchiveSelected(const FMountedPackage& Package, const FPackageSelection& Selection)
+{
+	const FString* Digest = Selection.Archives.Find(Package.ModId);
+	return (!Selection.Enabled || Selection.Enabled->Contains(Package.ModId)) &&
+	       (!Digest || Package.ArchiveSha256.Equals(*Digest, ESearchCase::IgnoreCase));
+}
 
 bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, const FPackageSelection& Selection,
                          TArray<int32>& OutOrder, FString& OutError)
@@ -44,7 +39,7 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 	{
 		const auto& Package = *Candidates[Index];
-		if (!IsSelected(Package, Selection))
+		if (!Private::IsArchiveSelected(Package, Selection))
 		{
 			continue;
 		}

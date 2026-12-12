@@ -36,10 +36,9 @@ public:
 	 * @param PeOffset PE offset supplied for the current operation.
 	 * @param Header Header supplied for the current operation.
 	 * @param Name Name supplied for the current operation.
-	 * @param Alternate Alternate supplied for the current operation.
 	 */
 	static void RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset, std::string_view Header,
-	                            std::string_view Name, std::string_view Alternate = {});
+	                            std::string_view Name);
 	/** @brief Reports whether the current value is ELF executable.
 	 * @param Stream Stream supplied for the current operation.
 	 * @param Header Header supplied for the current operation.
@@ -53,19 +52,17 @@ public:
 	 * @param Header Header supplied for the current operation.
 	 * @param Size Size supplied for the current operation.
 	 * @param Name Name supplied for the current operation.
-	 * @param Alternate Alternate supplied for the current operation.
 	 */
 	static void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-	                             std::string_view Name, std::string_view Alternate = {});
+	                             std::string_view Name);
 	/** @brief Handles require mach symbol for the image reader.
 	 * @param Stream Stream supplied for the current operation.
 	 * @param Header Header supplied for the current operation.
 	 * @param Size Size supplied for the current operation.
 	 * @param Name Name supplied for the current operation.
-	 * @param Alternate Alternate supplied for the current operation.
 	 */
 	static void RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-	                              std::string_view Name, std::string_view Alternate = {});
+	                              std::string_view Name);
 
 private:
 	/** @brief Handles wide integer for the image reader.

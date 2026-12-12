@@ -19,8 +19,6 @@ struct EditorBuild
 	fs::path Dotnet;
 	/// Actual UE AutomationTool assembly.
 	fs::path AutomationTool;
-	/// Compatibility tool for standalone Editor-plugin commands.
-	fs::path MBT;
 	/// Unreal host platform for the Editor target.
 	std::string Platform;
 	/// Native architecture of the Editor binary.

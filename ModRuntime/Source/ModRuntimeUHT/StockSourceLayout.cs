@@ -52,10 +52,7 @@ internal sealed class StockSourceLayout
 			}
 			registrations.Add(registration);
 		}
-		roots = registrations
-			.SelectMany(entry => entry.Roots)
-			.OrderByDescending(root => root.Copy.Length)
-			.ToArray();
+		roots = registrations.SelectMany(entry => entry.Roots).OrderByDescending(root => root.Copy.Length).ToArray();
 	}
 
 	private static Registration ReadRegistration(string path)
@@ -80,15 +77,20 @@ internal sealed class StockSourceLayout
 			.ClassesHeaders.Concat(module.PublicHeaders)
 			.Concat(module.InternalHeaders)
 			.Concat(module.PrivateHeaders);
-		return headers.Any(header =>
-			registration.Roots.Any(root =>
-				Path.GetFullPath(header)
-					.StartsWith(
-						Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Copy)) + Path.DirectorySeparatorChar,
-						PathComparison
-					)
-			)
-		);
+		foreach (string header in headers)
+		{
+			foreach (SourceRoot root in registration.Roots)
+			{
+				string headerPath = Path.GetFullPath(header);
+				string copiedRoot = Path.GetFullPath(root.Copy);
+				string copiedRootPrefix = Path.TrimEndingDirectorySeparator(copiedRoot) + Path.DirectorySeparatorChar;
+				if (headerPath.StartsWith(copiedRootPrefix, PathComparison))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	internal string AuthoredPath(string fullPath, string workingDirectory) =>
@@ -100,11 +102,15 @@ internal sealed class StockSourceLayout
 		{
 			foreach (string copy in new[] { root.Copy, root.Copy.Replace('\\', '/') }.Distinct())
 			{
-				int index = argument.IndexOf(copy, PathComparison);
-				int end = index + copy.Length;
-				if (index >= 0 && (end == argument.Length || argument[end] is '/' or '\\'))
+				int copyStart = argument.IndexOf(copy, PathComparison);
+				if (copyStart < 0)
 				{
-					return argument[..index] + root.Source + argument[end..];
+					continue;
+				}
+				int copyEnd = copyStart + copy.Length;
+				if (copyEnd == argument.Length || argument[copyEnd] is '/' or '\\')
+				{
+					return argument[..copyStart] + root.Source + argument[copyEnd..];
 				}
 			}
 		}

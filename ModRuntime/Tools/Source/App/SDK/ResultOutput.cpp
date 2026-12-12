@@ -18,7 +18,7 @@ constexpr int CancelledExitCode = 130;
 
 int ResultOutput::ReportFailure(const std::exception& Error)
 {
-	std::cerr << "ModSDKTool: error: " << Error.what() << '\n';
+	std::cerr << "ModTool sdk: error: " << Error.what() << '\n';
 	return std::string_view(Error.what()) == "SDK build cancelled." ? CancelledExitCode : 1;
 }
 
@@ -43,7 +43,7 @@ int ResultOutput::ExecuteWithResult(const fs::path& Output, const std::function<
 			try
 			{
 				const Json Failure = {{"format", "UMF.SdkResult"},
-				                      {"schemaVersion", 1},
+				                      {"schemaVersion", 0},
 				                      {"status", Status == CancelledExitCode ? "Cancelled" : "Failed"},
 				                      {"message", Error.what()}};
 				Mod::BuildTool::File::WriteFileAtomically(
@@ -51,7 +51,7 @@ int ResultOutput::ExecuteWithResult(const fs::path& Output, const std::function<
 			}
 			catch (const std::exception& WriteError)
 			{
-				std::cerr << "ModSDKTool: result: " << WriteError.what() << '\n';
+				std::cerr << "ModTool sdk: result: " << WriteError.what() << '\n';
 			}
 		}
 		return Status;

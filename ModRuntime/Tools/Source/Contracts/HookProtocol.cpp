@@ -14,9 +14,11 @@ using Json = nlohmann::json;
 
 HookSourceRequest ReadRequest(const Json& Document)
 {
-	if (Document.value("format", "") != "UMF.HookSourceRequest" || Document.value("schemaVersion", 0) != 1)
+	if (!Document.is_object() || Document.value("format", "") != "UMF.HookSourceRequest" ||
+	    !Document.contains("schemaVersion") || !Document.at("schemaVersion").is_number_integer() ||
+	    Document.at("schemaVersion") != 0)
 	{
-		throw std::runtime_error("Expected a UMF.HookSourceRequest v1 document.");
+		throw std::runtime_error("Expected a UMF.HookSourceRequest v0 document.");
 	}
 	HookSourceRequest Result;
 	Result.CompilationDatabase = Path::PathFromUtf8(Document.at("compilationDatabase").get<std::string>());
@@ -38,57 +40,6 @@ HookSourceRequest ReadRequest(const Json& Document)
 		Result.Modules.push_back(std::move(Input));
 	}
 	return Result;
-}
-
-Json WriteRequest(const HookSourceRequest& Request)
-{
-	Json Modules = Json::array();
-	for (const auto& Module : Request.Modules)
-	{
-		Json Input{{"owner", Module.Owner}, {"sources", Module.Sources}, {"dispatchers", Module.Dispatchers}};
-		if (Module.Root)
-		{
-			Input["root"] = Path::PathToUtf8(*Module.Root);
-		}
-		Modules.push_back(std::move(Input));
-	}
-	return {{"format", "UMF.HookSourceRequest"},
-	        {"schemaVersion", 1},
-	        {"compilationDatabase", Path::PathToUtf8(Request.CompilationDatabase)},
-	        {"target", Request.Target},
-	        {"projectRoot", Path::PathToUtf8(Request.ProjectRoot)},
-	        {"libclang", Path::PathToUtf8(Request.ClangLibrary)},
-	        {"resourceDirectory", Path::PathToUtf8(Request.ResourceDirectory)},
-	        {"analysisArguments", Request.AnalysisArguments},
-	        {"stockSourceCopies", Request.bStockSourceCopies},
-	        {"modules", std::move(Modules)}};
-}
-
-std::vector<HookSourceResult> ReadResults(const Json& Document, bool bValidateOnly)
-{
-	std::vector<HookSourceResult> Results;
-	for (const auto& Record : Document)
-	{
-		HookSourceResult Result{Record.at("owner").get<std::string>(),
-		                        Record.at("source").get<std::string>(),
-		                        {},
-		                        std::nullopt,
-		                        std::nullopt};
-		if (Record.contains("code"))
-		{
-			Result.Code = Record.at("code").get<std::string>();
-		}
-		if (!bValidateOnly || Record.contains("original"))
-		{
-			Result.Original = Record.at("original").get<std::string>();
-		}
-		if (Record.contains("header"))
-		{
-			Result.Header = Record.at("header").get<bool>();
-		}
-		Results.push_back(std::move(Result));
-	}
-	return Results;
 }
 
 Json WriteResults(const std::vector<HookSourceResult>& Results)

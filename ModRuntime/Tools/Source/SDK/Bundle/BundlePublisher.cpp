@@ -89,7 +89,7 @@ void Recover(const fs::path& Bundle, const fs::path& Backup)
 		throw std::runtime_error("Missing SDK recovery record: " + Path::PathToUtf8(JournalFile));
 	}
 	auto Journal = JsonDocument::ReadJson(JournalFile);
-	JsonDocument::RequireFormat(Journal, RecoveryFormat, {1});
+	JsonDocument::RequireFormat(Journal, RecoveryFormat);
 	if (JsonDocument::Text(Journal, "pluginName") != Path::PathToUtf8(Bundle.filename()))
 	{
 		throw std::runtime_error("The SDK recovery record belongs to a different plugin.");
@@ -164,7 +164,7 @@ Json BundlePublisher::BuildCurrent(const fs::path& Output, const std::function<J
 			throw std::runtime_error("Cannot rebuild in a directory with unrelated files: " + Path::PathToUtf8(Bundle));
 		}
 		const auto Existing = JsonDocument::ReadJson(Manifest);
-		JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle", {5});
+		JsonDocument::RequireFormat(Existing, "UMF.ModSdkBundle");
 		if (Existing.value("publication", "") != "Current" || Existing.value("pluginName", "") != Plugin)
 		{
 			throw std::runtime_error("Cannot rebuild a directory owned by another SDK: " + Path::PathToUtf8(Bundle));
@@ -173,7 +173,7 @@ Json BundlePublisher::BuildCurrent(const fs::path& Output, const std::function<J
 		                      [](const fs::path& File) { return File == "Manifest.json"; });
 	}
 
-	Json Journal = {{"format", RecoveryFormat}, {"schemaVersion", 1}, {"pluginName", Plugin}, {"stage", "BackingUp"}};
+	Json Journal = {{"format", RecoveryFormat}, {"schemaVersion", 0}, {"pluginName", Plugin}, {"stage", "BackingUp"}};
 	const auto JournalFile = Backup / "Recovery.json";
 	if (!fs::create_directory(Backup))
 	{

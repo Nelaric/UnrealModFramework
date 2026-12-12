@@ -85,11 +85,6 @@ void CopyProjectedFields(const UScriptStruct& SourceType, const void* Source, co
 }
 } // namespace
 
-FHookResult UModExtensionSubsystem::InvokeBlueprint(UObject& Source, FName Id, float Value)
-{
-	return InvokeBlueprintScalar<float>(Source, Id, Value);
-}
-
 template <class T> THookResult<T> UModExtensionSubsystem::InvokeBlueprintScalar(UObject& Source, FName Id, T Value)
 {
 	using FPropertyType = typename TScalarProperty<T>::FType;
@@ -106,7 +101,7 @@ template <class T> THookResult<T> UModExtensionSubsystem::InvokeBlueprintScalar(
 	{
 		return {0, EError::InvalidArgument};
 	}
-	if (State->Phase == FModExtensionWorld::EState::New)
+	if (State->Phase == FModExtensionWorld::EPhase::New)
 	{
 		TArray<FDefinition> Definitions;
 		FGeneratedRegistration::DescribeAll(Definitions);
@@ -170,18 +165,13 @@ template <class T> THookResult<T> UModExtensionSubsystem::InvokeBlueprintScalar(
 	    &IsScalarValid<T>, &IsScalarValid<T>);
 }
 
-EError UModExtensionSubsystem::PublishBlueprint(UObject& Source, FName Id, float Value)
-{
-	return PublishBlueprintScalar<float>(Source, Id, Value);
-}
-
 THookResult<FPayload> UModExtensionSubsystem::InvokeBlueprintPayload(UObject& Source, FName Id, FPayload Value)
 {
 	if (!IsInGameThread() || !State || Source.GetWorld() != GetWorld())
 	{
 		return {{}, EError::NotReady};
 	}
-	if (State->Phase == FModExtensionWorld::EState::New && !State->Channels.Contains(Id))
+	if (State->Phase == FModExtensionWorld::EPhase::New && !State->Channels.Contains(Id))
 	{
 		TArray<FDefinition> Definitions;
 		FGeneratedRegistration::DescribeAll(Definitions);
@@ -303,9 +293,10 @@ TModResult<FSubscription> UModExtensionSubsystem::RegisterBlueprint(UModInstance
 	}
 	const auto Fail = [&](EError Error)
 	{
-		if (State->Phase == FModExtensionWorld::EState::Preparing && State->RegistrationError.IsEmpty())
+		if (State->Phase == FModExtensionWorld::EPhase::Preparing)
 		{
-			State->RegistrationError = Owner.GetModId() + TEXT(": invalid extension callback ") + Function.ToString();
+			State->RecordFirstRegistrationFailure(
+			    [&] { return Owner.GetModId() + TEXT(": invalid extension callback ") + Function.ToString(); });
 		}
 		return FResult::Failure(Error);
 	};
@@ -546,7 +537,7 @@ TModResult<FSubscription> UModExtensionSubsystem::RegisterBlueprint(UModInstance
 		{
 			if constexpr (std::is_integral_v<T>)
 			{
-				// The legacy Blueprint registration node supplies a Float.
+				// Check the numeric value before converting to the channel's integer type.
 				const double Number = CancelValue;
 				const double Min = static_cast<double>((std::numeric_limits<T>::lowest)());
 				const double Max = static_cast<double>((std::numeric_limits<T>::max)());

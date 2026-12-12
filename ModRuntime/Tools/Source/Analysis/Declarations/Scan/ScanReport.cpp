@@ -83,7 +83,7 @@ void ScanReport::WriteScanReport(const ScanResult& Result)
 		                   {"Arguments", Macro.Arguments},
 		                   {"Metadata", std::move(Metadata)}});
 	}
-	const Json Report = {{"SchemaVersion", 2},
+	const Json Report = {{"SchemaVersion", 0},
 	                     {"Project", Path::PathToUtf8(Result.Project.File)},
 	                     {"ProjectRoot", Path::PathToUtf8(Result.Project.Root)},
 	                     {"Directories", Directories},

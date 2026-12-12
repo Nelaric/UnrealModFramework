@@ -4,10 +4,10 @@
 #include "Analysis/Declarations/Ast/CursorSource.h"
 #include "Analysis/Declarations/Ast/DeclarationBinding.h"
 #include "Analysis/Declarations/Ast/TypeResolution.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
 #include "Analysis/Declarations/Generation/TypeIdentity.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 #include "Analysis/Declarations/Metadata/MetadataField.h"
 #include "Analysis/Declarations/Metadata/MetadataValue.h"
 #include "Analysis/Declarations/Scan/ExportMacro.h"
@@ -89,7 +89,7 @@ void FullViewSelection::CollectPublicMembers(ClangLibrary& Clang, CXCursor Recor
 }
 
 void FullViewSelection::SelectFullViews(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method,
-                                        const API& Exported, std::map<std::string, FullView>& FullViews)
+                                        const APIExport& Exported, std::map<std::string, FullView>& FullViews)
 {
 	const auto Field = std::find_if(Exported.Macro.Fields.begin(), Exported.Macro.Fields.end(),
 	                                [](const auto& Value) { return Value.Name == "FullView"; });
@@ -128,7 +128,7 @@ void FullViewSelection::SelectFullViews(GenerationModel& Model, ClangLibrary& Cl
 		std::ostringstream Errors;
 		for (const auto& [Key, Member] : Members)
 		{
-			API Export;
+			APIExport Export;
 			Export.Macro = Exported.Macro;
 			Export.Macro.Fields.clear();
 			Export.Module = Type.Module;
@@ -139,8 +139,9 @@ void FullViewSelection::SelectFullViews(GenerationModel& Model, ClangLibrary& Cl
 			try
 			{
 				DeclarationBinding::BindSignature(Model, Clang, Member, Export);
-				Export.Id = Type.Identity.Id + ".FullView." + Export.Name + "." + Hash::HashBytes(Key).substr(0, 16);
-				Export.Symbol = "A_" + Hash::HashBytes(Export.Id).substr(0, 16);
+				Export.Id =
+				    Type.Identity.Id + ".FullView." + Export.Name + "." + BuildTool::Hash::HashBytes(Key).substr(0, 16);
+				Export.Symbol = "A_" + BuildTool::Hash::HashBytes(Export.Id).substr(0, 16);
 				View->second.Members.push_back(std::move(Export));
 			}
 			catch (const std::exception& Error)
