@@ -6,6 +6,7 @@
 #include "Async/Async.h"
 #include "Engine/GameInstance.h"
 #include "ModImportTask.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "ModAPIHostSubsystem.h"
 #include "ModProfiles.h"
@@ -84,15 +85,8 @@ using namespace Mod::Management::Profiles;
 UModImportTask* UModManagementSubsystem::ImportMod(const FString& ModPath)
 {
 	UModImportTask* Task = UModImportTask::ImportMod(ModPath);
-	Task->RegisterWithGameInstance(GetGameInstance());
-	AsyncTask(ENamedThreads::GameThread,
-	          [Weak = TWeakObjectPtr<UModImportTask>(Task)]()
-	          {
-		          if (UModImportTask* Pending = Weak.Get())
-		          {
-			          Pending->Activate();
-		          }
-	          });
+	// Activate retains the task until its terminal event. Bridge only the deferred start here.
+	AsyncTask(ENamedThreads::GameThread, [Pending = TStrongObjectPtr<UModImportTask>(Task)]() { Pending->Activate(); });
 	return Task;
 }
 

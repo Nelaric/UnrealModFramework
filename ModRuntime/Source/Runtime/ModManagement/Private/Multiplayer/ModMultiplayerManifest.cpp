@@ -3,6 +3,8 @@
  * @brief Strict schema 1 exchange and trusted local dedicated server
  * configuration.
  */
+#include "ModMultiplayerManifest.h"
+
 #include "ModMultiplayerSubsystem.h"
 
 #include "Containers/Set.h"
