@@ -43,7 +43,8 @@ mkdir "$plugin"
 # Copy the plugin tree without existing build caches.
 (
     cd "$source"
-    find . \( -path './Tools/build' -o -path './Tools/.tool' -o -name Binaries -o -name Intermediate -o -name Saved \
+    find . \( -path './Tools/build' -o -path './Tools/.tool' -o -path './ThirdParty/Wasmtime/.cache' \
+        -o -name Binaries -o -name Intermediate -o -name Saved \
         -o -name DerivedDataCache -o -name obj -o -name .vs -o -name .git -o -name .idea \
         -o -name .vscode -o -name __pycache__ -o -name 'cmake-build-*' \) -prune -o \
         -type f ! -name '*.ubtplugin.csproj.props' ! -name '*.modsource-lock' -exec sh -ec '

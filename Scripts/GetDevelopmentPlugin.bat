@@ -36,7 +36,7 @@ set "previous_moved="
 set "output_tools=%plugin%\Tools\build"
 mkdir "%plugin%" || exit /b 1
 
-robocopy "%source%" "%plugin%" /E /XD "%tools%" "%source%\Tools\.tool" Binaries Intermediate Saved DerivedDataCache obj .vs .git .idea .vscode __pycache__ cmake-build-* /XF *.ubtplugin.csproj.props *.modsource-lock /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
+robocopy "%source%" "%plugin%" /E /XD "%tools%" "%source%\Tools\.tool" "%source%\ThirdParty\Wasmtime\.cache" Binaries Intermediate Saved DerivedDataCache obj .vs .git .idea .vscode __pycache__ cmake-build-* /XF *.ubtplugin.csproj.props *.modsource-lock /R:0 /W:0 /NFL /NDL /NJH /NJS /NP
 if errorlevel 8 exit /b 1
 copy /y "%root%\LICENSE" "%plugin%\LICENSE" >nul || exit /b 1
 copy /y "%root%\NOTICE.md" "%plugin%\NOTICE.md" >nul || exit /b 1

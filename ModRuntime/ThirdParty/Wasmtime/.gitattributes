@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Nelaric Contributors
+# Preserve the upstream bytes covered by each package receipt on every host.
+Win64/** -text
+Linux/** -text
+Mac-x64/** -text
+Mac-arm64/** -text
+Android/arm64-v8a/** -text
+IOS-arm64/** -text
+*.a binary
+*.lib binary
+.sha256 text eol=lf

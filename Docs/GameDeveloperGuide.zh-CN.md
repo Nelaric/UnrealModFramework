@@ -20,6 +20,8 @@ Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源�
 
 将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
 
+插件已包含 [Wasmtime 48.0.11 头文件和静态库](../ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
+
 ## 开放能力并接入玩法
 
 在 `Config/DefaultGameMod.ini` 的 `[ModExportMetadata]` 节设置游戏专属选项。例如 `+APIPermissions=ScoreWrite` 添加权限选项。为公开能力发布稳定 ID、权限及受支持的签名。C++ 导出标记位于 `ExportMetadata`。直接调用子系统或加载器接口的游戏模块须声明对应的 `ModAPI` 或 `ModLoader` 依赖。

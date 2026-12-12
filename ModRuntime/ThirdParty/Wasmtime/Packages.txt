@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Nelaric Contributors
+# Target, installation directory, release SHA-256, official C API or vendored source archive.
+# https://api.github.com/repos/bytecodealliance/wasmtime/releases/tags/v48.0.11
+Windows-x64 Win64 ac85fed2dc7cfed8daab447afc436968e1ac18028a03ae39fd4d33ebd4c4c06d https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-windows-c-api.zip
+Linux-x64 Linux e19c436df3926a5e7010fd2540e21e6d6d6e4542278bb4e8a332c8020844b8b6 https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz
+Darwin-x64 Mac-x64 a8b4282ed019176508a08354e185035ad7c5730919f254c9aa5fecc2f0577cb4 https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-macos-c-api.tar.xz
+Darwin-arm64 Mac-arm64 b9136e7a23ba1755546630808ebee3a23492f27acfdf9eb0630a582738bcede4 https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-macos-c-api.tar.xz
+Android-arm64 Android/arm64-v8a 9a4c448df89c6c33d3225d85e544c2f427b9fe49c92fcaf2434b262d1eb08b8c https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-android-c-api.tar.xz
+IOS-arm64 IOS-arm64 92ca6d1ee66cbdffa8c531739e6723642779bc50c54410abb8a6e3e4fb707a8e https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-src.tar.gz
