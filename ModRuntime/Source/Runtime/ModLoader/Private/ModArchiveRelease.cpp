@@ -144,9 +144,9 @@ bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FL
 	for (const TCHAR* Field : {TEXT("baseReleaseVersion"), TEXT("sdkVersion")})
 	{
 		const FString Version = Game.GetStringField(Field);
-		bool bMatches = bIndependent && FCString::Strcmp(Field, TEXT("baseReleaseVersion")) == 0
-		                    ? Version.Equals(InstalledProjectVersion(), ESearchCase::CaseSensitive)
-		                    : HasText(Host, Field, Version);
+		// A published release can use a version independent of ProjectVersion.
+		// MakeIndependentHostRelease supplies the project fallback only when no release file exists.
+		bool bMatches = HasText(Host, Field, Version);
 		if (Compatibility && (*Compatibility)->HasField(Field))
 		{
 			const TSharedPtr<FJsonObject>* Bounds = nullptr;
@@ -304,7 +304,7 @@ bool ReadProfile(const FJsonObject& Group, const FHostRelease& Host, FArchiveCon
 	    !Group.TryGetStringField(TEXT("profile"), Text) || Text.Len() > 128 * 1024 || !ReadJsonText(Text, Profile) ||
 	    (bV6 && Profile->Values.Num() != 1) || !Profile->TryGetObjectField(TEXT("release"), Game) || !*Game)
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing or invalid target cook profile."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing or invalid cook profile."));
 	}
 	FString Platform, Architecture, CookPlatform;
 	if (!(*Game)->TryGetStringField(TEXT("targetPlatform"), Platform) ||
@@ -323,13 +323,13 @@ bool ReadProfile(const FJsonObject& Group, const FHostRelease& Host, FArchiveCon
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Mobile targets require a content-only v6 package."));
 	}
-	if (!CheckRelease(**Game, Spec))
+	if (!CheckRelease(**Game, Spec) || (!bV6 && !MatchesEngine(**Game)))
 	{
 		return Fail(Result, ELoadError::InvalidArchive,
-		            FString::Printf(TEXT("Invalid game release for %s/%s (%s)."), Spec.Platform, Spec.Architecture,
-		                            Spec.CookPlatform));
+		            FString::Printf(TEXT("Missing or invalid cook profile for %s/%s (%s)."), Spec.Platform,
+		                            Spec.Architecture, Spec.CookPlatform));
 	}
-	if (!MatchesEngine(**Game))
+	if (bV6 && !MatchesEngine(**Game))
 	{
 		return Fail(Result, ELoadError::Incompatible,
 		            FString::Printf(TEXT("The %s target requires Unreal Engine %s. The game uses %s."),

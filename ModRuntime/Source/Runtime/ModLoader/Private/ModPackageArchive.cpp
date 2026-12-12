@@ -131,11 +131,12 @@ bool MatchesSource(IFileHandle& Source, uint64 Offset, IFileHandle& File, uint64
 	    { return Source.Read(Buffer.GetData(), Count) && FMemory::Memcmp(Buffer.GetData(), Data, Count) == 0; });
 }
 
-bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, const TArray<FEntry>& Entries,
+bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, const FArchiveContents& Contents,
                        FPreparationBudget Budget, FLoadResult& Result)
 {
+	const auto& Entries = Contents.Entries;
 	// The selected entries form a contiguous run. Check their digests in the same pass as
-	// the v5 archive digest and use the exact metadata that the reader just validated.
+	// the legacy archive digest and use the exact metadata that the reader just validated.
 	FSha256 Whole;
 	const auto Update = [&Whole](const uint8* Data, int64 Count) { return Whole.Update(Data, Count); };
 	const uint64 Start = static_cast<uint64>(Bytes.Header.Num()) + Bytes.Manifest.Num();
@@ -143,7 +144,7 @@ bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, 
 	    !Update(Bytes.Manifest.GetData(), Bytes.Manifest.Num()) || !Input.Seek(static_cast<int64>(Start)) ||
 	    !ReadChunks(Input, Entries[0].Offset - Start, Budget, Update))
 	{
-		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Could not read the v5 payload."));
+		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Could not read the legacy payload."));
 	}
 	for (const FEntry& Entry : Entries)
 	{
@@ -153,7 +154,9 @@ bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, 
 		    !Payload.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase))
 		{
 			return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
-			                    TEXT("Invalid v5 payload digest for ") + Entry.Path);
+			                    FString::Printf(TEXT("Invalid payload for %s/%s. Entry: %s"),
+			                                    Archive::Targets[Contents.TargetIndex].Platform,
+			                                    Archive::Targets[Contents.TargetIndex].Architecture, *Entry.Path));
 		}
 	}
 	const uint64 End = Entries.Last().Offset + Entries.Last().Size;
@@ -161,7 +164,7 @@ bool HashLegacyArchive(IFileHandle& Input, const Archive::FArchiveBytes& Bytes, 
 	    !Update(Bytes.Index.GetData(), Bytes.Index.Num()))
 	{
 		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
-		                    TEXT("Could not finish reading the v5 archive."));
+		                    TEXT("Could not finish reading the legacy archive."));
 	}
 	Result.Package.ArchiveSha256 = Whole.Finish();
 	return !Result.Package.ArchiveSha256.IsEmpty() ||
@@ -190,7 +193,7 @@ bool ReadCandidate(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IF
 		return Fail(Result, ELoadError::TimedOut, TEXT("Mod archive inspection timed out."));
 	}
 	// v6 admission and identity depend exclusively on the validated metadata.
-	return Result.Package.Guid.IsValid() || HashLegacyArchive(*Input, Bytes, Selected.Entries, Budget, Result);
+	return Result.Package.Guid.IsValid() || HashLegacyArchive(*Input, Bytes, Selected, Budget, Result);
 }
 
 void ResolvePaths(const FString& Root, FArchiveContents& Contents, FLoadResult& Result)
@@ -468,7 +471,7 @@ bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadR
 	        [&Result](const FString& Trusted)
 	        { return Trusted.Equals(Result.Package.ArchiveSha256, ESearchCase::IgnoreCase); }))
 	{
-		return Fail(Result, ELoadError::Untrusted, TEXT("The v5 package digest was not approved by this host."));
+		return Fail(Result, ELoadError::Untrusted, TEXT("The package digest was not approved by this host."));
 	}
 	if (MountedIds && MountedIds->Contains(Result.Package.ModId))
 	{

@@ -278,13 +278,13 @@ bool ReadManifest(const FJsonObject& Manifest, uint8 Version, FLoadResult& Resul
 	    !Manifest.HasTypedField<EJson::Boolean>(TEXT("native")) ||
 	    !Manifest.TryGetBoolField(TEXT("native"), Package.bDeclaresNative))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid Mod manifest fields, schema or version."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid shared Mod identity, schema or version."));
 	}
 	if (bV6 ? !ReadGuidIdentity(Manifest, Package, Plugin) : !ReadLegacyIdentity(Manifest, Package, Plugin))
 	{
 		return Fail(Result, ELoadError::InvalidArchive,
 		            bV6 ? TEXT("Expected a nonzero lowercase 32-digit Mod GUID and a valid project name.")
-		                : TEXT("Invalid legacy Mod ID, plugin name or package root."));
+		                : TEXT("Invalid shared Mod identity."));
 	}
 	if (!ReadLifecycleClasses(Manifest, Result))
 	{
@@ -459,14 +459,15 @@ bool ReadIndex(const FJsonObject& Group, uint64 Limit, uint64& Offset, FArchiveC
 		    !ReadEntry(**Object, Result.Package.Guid.IsValid(), Limit, Offset, Entry))
 		{
 			return Fail(Result, ELoadError::InvalidArchive,
-			            TEXT("Invalid target entry fields, relative path or payload range."));
+			            TEXT("The index contains an invalid path or payload range."));
 		}
 		bool bDuplicate = false;
 		Index.FoldedPaths.Add(Entry.Path.ToLower(), &bDuplicate);
 		if (bDuplicate || (!Contents.Entries.IsEmpty() &&
 		                   Contents.Entries.Last().Path.Compare(Entry.Path, ESearchCase::CaseSensitive) >= 0))
 		{
-			return Fail(Result, ELoadError::InvalidArchive, TEXT("Payload paths are duplicated or out of order."));
+			return Fail(Result, ELoadError::InvalidArchive,
+			            TEXT("The index contains an invalid path or payload range. Paths must be unique and sorted."));
 		}
 		if (Entry.Path.StartsWith(NativePrefix, ESearchCase::CaseSensitive))
 		{
@@ -509,7 +510,8 @@ bool ReadMetadata(IFileHandle& Input, FArchiveBytes& Bytes, FLoadResult& Result)
 	if (FileSize < static_cast<int64>(HeaderSize) || !ReadBytes(Input, 0, HeaderSize, Bytes.Header) ||
 	    !ReadLayout(Bytes.Header, FileSize, Layout))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a complete UMFMOD v0, v5 or v6 archive."));
+		return Fail(Result, ELoadError::InvalidArchive,
+		            TEXT("Expected a complete UMFMOD v0 archive, v5 archive or v6 archive."));
 	}
 	Bytes.IndexOffset = Layout.IndexOffset;
 	if (!ReadBytes(Input, HeaderSize, Layout.ManifestSize, Bytes.Manifest) ||
@@ -537,10 +539,10 @@ bool ReadTargets(IFileHandle& Input, const FArchiveBytes& Bytes, FPreparationBud
 	TSharedPtr<FJsonObject> Index;
 	const TArray<TSharedPtr<FJsonValue>>* Groups = nullptr;
 	if (!ReadObject(Bytes.Index, Index) || Index->Values.Num() != 1 ||
-	    !Index->TryGetArrayField(TEXT("targets"), Groups) || Groups->IsEmpty() ||
+	    !Index->TryGetArrayField(TEXT("targets"), Groups) ||
 	    Groups->Num() > static_cast<int32>(UE_ARRAY_COUNT(Targets)))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid or empty target payload index."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid target payload index."));
 	}
 	FHostRelease Host;
 	FString Error;
@@ -602,8 +604,8 @@ bool ReadTargets(IFileHandle& Input, const FArchiveBytes& Bytes, FPreparationBud
 	{
 		const FTargetSpec& Target = Targets[Host.TargetIndex];
 		return Fail(Result, ELoadError::Incompatible,
-		            FString::Printf(TEXT("No target for the current host %s/%s (%s)."), Target.Platform,
-		                            Target.Architecture, Target.CookPlatform));
+		            FString::Printf(TEXT("No target payload for the current host %s/%s. Required cook flavor: %s."),
+		                            Target.Platform, Target.Architecture, Target.CookPlatform));
 	}
 	return true;
 }
@@ -619,7 +621,7 @@ bool ReadArchive(IFileHandle& Input, FPreparationBudget Budget, FLoadResult& Res
 	TSharedPtr<FJsonObject> Manifest;
 	if (!ReadObject(Bytes.Manifest, Manifest))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a valid UTF-8 Mod manifest object."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid target payload index or manifest encoding."));
 	}
 	return ReadManifest(*Manifest, Bytes.Header[8], Result, Selected.Prepared.PluginName) &&
 	       ReadTargets(Input, Bytes, Budget, Result, Selected);
