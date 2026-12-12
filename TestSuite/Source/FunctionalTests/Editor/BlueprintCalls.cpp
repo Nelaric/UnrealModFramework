@@ -82,9 +82,9 @@ bool FFunctionalTestsBlueprintBlueprintCases::RunTest(const FString& Case)
 		if (!Take(*this, TEXT("Open equivalent native provider"),
 		          Host->OpenWorldCaller(&B.F.World.Get(), FActorType::TypeId(), FActorType::Signature, {}), Native))
 			return false;
-		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV1)>(
-		    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV1")));
-		UMF_UnitTests_Common_FHostAPIV1 Table{};
+		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV0)>(
+		    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV0")));
+		UMF_UnitTests_Common_FHostAPIV0 Table{};
 		if (!Query || Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
 			return false;
 		for (int32 V : {0, 42, -17})

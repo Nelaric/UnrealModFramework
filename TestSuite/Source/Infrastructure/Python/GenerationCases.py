@@ -138,7 +138,7 @@ class GenerationInputs:
         if inputs != self.metadata_inputs:
             self.refresh_options()
             self.metadata_inputs = inputs
-        return run(self.host.context.tool_command("ModHeaderTool", "generate", self.input), cwd=self.root)
+        return run(self.host.context.tool_command("header", "generate", "--request", self.input), cwd=self.root)
 
     def contract(self):
         return read_json(self.output / "Contract/TestSuite.modcontract.json")
@@ -204,7 +204,7 @@ def required_symbols():
     expected.add(image["linkWitness"])
     expected.add(next(c["querySymbol"] for c in host.abi()["connections"] if c["ownerModule"] == "Common"))
     args = host.context.tool_command(
-        "ModBuildTool",
+        "build",
         "inspect-binary",
         "--file",
         image["path"],
@@ -213,7 +213,7 @@ def required_symbols():
         "--architecture",
         host.context.architecture,
         "--kind",
-        "Executable",
+        "executable",
     )
     from .TestContext import output_of
 

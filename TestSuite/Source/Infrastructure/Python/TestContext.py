@@ -11,13 +11,6 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-NATIVE_TOOL_GROUPS = {
-    "ModBuildTool": "build",
-    "ModHeaderTool": "header",
-    "ModSDKTool": "sdk",
-    "ModSourceTool": "source",
-}
-
 
 def not_run(reason):
     print(reason, file=sys.stderr)
@@ -88,18 +81,18 @@ class TestContext:
             not_run("The TestSuite plugin installation did not complete.")
         return self.root / "Plugins/ModRuntime"
 
-    def tool(self, name):
-        suffix = ".exe" if os.name == "nt" else ""
+    def modtool(self):
+        filename = "ModTool.exe" if os.name == "nt" else "ModTool"
         for root in (self.root / "Plugins/ModRuntime", self.root.parent / "ModRuntime"):
-            path = root / "Tools" / "build" / "ModTool" / ("ModTool" + suffix)
+            path = root / "Tools/build/ModTool" / filename
             if path.is_file():
                 return path
         if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
-            not_run(f"The native tools build did not provide {name}.")
-        raise FileNotFoundError(f"{name} is missing. Run the repository Setup and ConfigureTestSuite scripts.")
+            not_run("The native tools build did not provide ModTool.")
+        raise FileNotFoundError("ModTool is missing. Run the repository Setup and ConfigureTestSuite scripts.")
 
-    def tool_command(self, name, *arguments):
-        return [self.tool(name), NATIVE_TOOL_GROUPS[name], *arguments]
+    def tool_command(self, group, command, *options):
+        return [self.modtool(), group, command, *options]
 
     def engine(self):
         if os.environ.get("UMF_TEST_ENGINE", "success") != "success":
@@ -191,8 +184,8 @@ class TestContext:
         output_of(
             run(
                 self.tool_command(
-                    "ModBuildTool",
-                    "import-ue-metadata",
+                    "build",
+                    "import-metadata",
                     "--project",
                     project,
                     "--engine",
@@ -205,9 +198,9 @@ class TestContext:
                     self.configuration,
                     "--architecture",
                     self.architecture,
-                    "--metadata",
+                    "--metadata-bundle",
                     handoff["metadata"],
-                    "--commit",
+                    "--source-commit",
                     handoff["commit"],
                     "--engine-commit",
                     handoff["engineCommit"],

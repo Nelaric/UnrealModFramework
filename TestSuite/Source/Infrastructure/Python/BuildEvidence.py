@@ -33,9 +33,10 @@ def verify_exporter(context, project):
 
 
 def inspect_binary(context, binary, kind, architecture=None):
+    cli_kind = {"Executable": "executable", "DynamicLibrary": "dynamic-library"}[kind]
     return run(
         context.tool_command(
-            "ModBuildTool",
+            "build",
             "inspect-binary",
             "--file",
             binary,
@@ -44,7 +45,7 @@ def inspect_binary(context, binary, kind, architecture=None):
             "--architecture",
             architecture or context.architecture,
             "--kind",
-            kind,
+            cli_kind,
         )
     )
 
@@ -128,7 +129,7 @@ class HostArtifacts:
         request["outputDirectory"] = str(output)
         local_request = output.parent / f"{output.name}.request.json"
         local_request.write_text(json.dumps(request), encoding="utf-8")
-        return run(self.context.tool_command("ModHeaderTool", "generate", local_request))
+        return run(self.context.tool_command("header", "generate", "--request", local_request))
 
     def files(self, role):
         files = [entry for entry in self.manifest["generatedFiles"] if entry["role"] == role]

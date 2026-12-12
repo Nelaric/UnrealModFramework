@@ -35,7 +35,6 @@ from native_ubt import UBT_PATCH, UBT_SOURCE_ASSET, build_ubt, install_ubt_sourc
 from testsuite_handoff import TestSuiteHandoff, wait_for_editor_artifact
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
-SDK_ARCHITECTURES = {"x64": "x86_64", "arm64": "ARM64"}
 MAX_SDK_BYTES = 5_000_000_000
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -96,15 +95,15 @@ class TestSuiteBuild:
         return Path(self.target, self.ubt_platform, self.configuration, self.architecture)
 
     @property
-    def mbt(self):
-        return self.plugin / "Tools" / "build" / "ModTool" / f"ModTool{EXE}"
+    def modtool(self):
+        return self.plugin / "Tools/build/ModTool" / f"ModTool{EXE}"
 
-    def mbt_command(self, *arguments):
-        return [self.mbt, "build", *arguments]
+    def modtool_build(self, command, *options):
+        return [self.modtool, "build", command, *options]
 
     def run_ubt(self, *options, project=None, environment=None):
         project = self.project if project is None else project
-        require(project.is_file() and self.mbt.is_file(), "Install the TestSuite ModRuntime distribution first")
+        require(project.is_file() and self.modtool.is_file(), "Install the TestSuite ModRuntime distribution first")
         environment = {**self.environment, **(environment or {})}
         ubt = self.engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
         dotnet = Path(environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
@@ -222,14 +221,14 @@ class TestSuiteBuild:
 
     def inspect_binary(self, path, kind):
         subprocess.run(
-            self.mbt_command(
+            self.modtool_build(
                 "inspect-binary",
                 "--file",
                 path,
                 "--platform",
                 self.ubt_platform,
                 "--architecture",
-                SDK_ARCHITECTURES[self.architecture],
+                self.architecture,
                 "--kind",
                 kind,
             ),
@@ -245,7 +244,7 @@ class TestSuiteBuild:
             and any(item["Path"] == launch and item["Type"] == "Executable" for item in receipt["BuildProducts"]),
             "UBT did not record the Game executable as a project build product",
         )
-        self.inspect_binary(self.product(launch), "Executable")
+        self.inspect_binary(self.product(launch), "executable")
 
         graph_path = self.work / "game-modules.json"
         self.run_ubt("-Mode=JsonExport", f"-OutputFile={graph_path}", f"-Log={self.work / 'game-target.log'}")
@@ -267,7 +266,7 @@ class TestSuiteBuild:
         watch = variant / "watch.json"
         if watch.is_file():
             subprocess.run(
-                self.mbt_command("finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt_path),
+                self.modtool_build("finalize-target", "--contexts", watch, "--target-receipt", receipt_path),
                 cwd=self.source,
                 env=self.environment,
                 check=True,
@@ -290,7 +289,7 @@ class TestSuiteBuild:
                 and Path(item["Path"]).stem.endswith("-Infrastructure")
             ]
             require(len(modules) == 1, "UBT did not record the TestSuite Editor module binary")
-            self.inspect_binary(self.product(modules[0]), "DynamicLibrary")
+            self.inspect_binary(self.product(modules[0]), "dynamic-library")
         print(f"Verified {self.target} {self.ubt_platform} {self.architecture} {self.configuration}.")
 
 

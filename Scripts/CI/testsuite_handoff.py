@@ -109,10 +109,10 @@ class TestSuiteHandoff:
     def host_target(self):
         return self.host.parent / "Intermediate/ModTools/ModHeaderTool/HostTargets" / self.build.variant
 
-    def call(self, command, *options):
+    def run_metadata(self, command, *options):
         build = self.build
         subprocess.run(
-            build.mbt_command(
+            build.modtool_build(
                 command,
                 "--engine",
                 build.engine,
@@ -122,10 +122,12 @@ class TestSuiteHandoff:
                 build.target,
                 "--platform",
                 build.ubt_platform,
-                "--configuration",
-                build.configuration,
                 "--architecture",
                 build.architecture,
+                "--source-commit",
+                self.candidate,
+                "--engine-commit",
+                self.engine_commit,
                 *options,
             ),
             cwd=self.host.parent,
@@ -159,8 +161,8 @@ class TestSuiteHandoff:
             "engine_commit": self.engine_commit,
         }
 
-    def metadata_args(self, key):
-        return [key, self.bundle, "--commit", self.candidate, "--engine-commit", self.engine_commit]
+    def metadata_input_options(self):
+        return ["--configuration", self.build.configuration, "--metadata-bundle", self.bundle]
 
     def export_metadata(self):
         require(
@@ -170,8 +172,8 @@ class TestSuiteHandoff:
         self.stage_host()
         self.metadata.mkdir()
         self.build.run_ubt("-MhtBootstrap", f"-Log={self.metadata / 'editor-bootstrap.log'}", project=self.host)
-        self.call("export-metadata", *self.metadata_args("--output"))
-        self.call("validate-metadata", *self.metadata_args("--metadata"))
+        self.run_metadata("prepare-metadata", "--phase", "export", "--output", self.bundle)
+        self.run_metadata("validate-metadata", *self.metadata_input_options())
         write_json(
             self.metadata / "envelope.json",
             {
@@ -305,8 +307,8 @@ class TestSuiteHandoff:
             and metadata["files"],
             "Editor metadata belongs to a different candidate or has failed integrity verification.",
         )
-        self.call("validate-metadata", *self.metadata_args("--metadata"))
-        self.call("import-ue-metadata", *self.metadata_args("--metadata"))
+        self.run_metadata("validate-metadata", *self.metadata_input_options())
+        self.run_metadata("import-metadata", *self.metadata_input_options())
         graph = self.graph("resume")
         actions = checkpoint["actions"]
         remaining, reused, replayed = restore_objects(graph, self.checkpoint, actions)
@@ -360,7 +362,7 @@ class TestSuiteHandoff:
             "The resumed Game receipts must belong to the prepared TestSuite host.",
         )
         subprocess.run(
-            build.mbt_command("finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt),
+            build.modtool_build("finalize-target", "--contexts", contexts, "--target-receipt", receipt),
             cwd=self.host.parent,
             env=build.environment,
             check=True,

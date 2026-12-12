@@ -23,11 +23,12 @@ class NativeToolLayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             build = target.TestSuiteBuild(source, source / "SDK", source / "Work", "Win64", "x64", "Game", {})
-            tools = build.plugin / "Tools/build"
-            unified = tools / "ModTool" / f"ModTool{target.EXE}"
-            unified.parent.mkdir(parents=True)
-            unified.touch()
-            self.assertEqual(build.mbt_command("inspect-binary"), [unified, "build", "inspect-binary"])
+            executable = build.plugin / "Tools/build/ModTool" / f"ModTool{target.EXE}"
+            self.assertEqual(build.modtool, executable)
+            self.assertEqual(
+                build.modtool_build("hash-file", "--file", "fixture.dll"),
+                [executable, "build", "hash-file", "--file", "fixture.dll"],
+            )
 
 
 def pull_request_event(*, number=129, head_repository=ci.REPOSITORY, author="contributor", head="", base=""):

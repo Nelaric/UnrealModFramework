@@ -14,20 +14,24 @@ IDS = [f"api/{TYPE}/{i:032x}" for i in range(1, 5)]
 
 
 def prepare_blueprint(ctx):
-    root = ctx.run_dir / "BlueprintHost"
-    project = ctx.stage_host(root, exports=False)
-    # Compile the private authoring API only in this case's isolated Editor. Other Host tests remain independent.
+    authoring = ctx.stage_host(ctx.run_dir / "BlueprintAuthoring", exports=False)
     shutil.copy2(
         ctx.root / "Source/Infrastructure/Fixtures/BlueprintAsset.cpp.in",
-        root / "Plugins/ModRuntime/Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp",
+        authoring.parent / "Plugins/ModRuntime/Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp",
     )
-    output_of(ctx.ubt(project), "Build the isolated Blueprint authoring Editor")
-    run_automation(ctx, project, "Authoring", {**os.environ, "UMF_TEST_BP_DEST": str(root / "Content")})
+    output_of(ctx.ubt(authoring), "Build the isolated Blueprint authoring Editor")
+    content = authoring.parent / "Content"
+    run_automation(ctx, authoring, "Authoring", {**os.environ, "UMF_TEST_BP_DEST": str(content)})
     results = read_json(ctx.run_dir / "Automation-Authoring/Report/index.json")["tests"]
     case = "Nelaric.TestSuite.Authoring.BlueprintAsset"
     check_case(case, [r for r in results if r["fullTestPath"] == case])
-    require((root / "Content/UMFTests/BP_ContractProbe.uasset").is_file(), "Missing authored Kismet package")
-    ctx.stage_exports(root)
+    require((content / "UMFTests/BP_ContractProbe.uasset").is_file(), "Missing authored Kismet package")
+
+    # UBT can reuse objects compiled before the __has_include guards saw the probe and export headers.
+    # Give the test host its own intermediates and stage all inputs before its first build.
+    root = ctx.run_dir / "BlueprintHost"
+    project = ctx.stage_host(root)
+    shutil.copytree(content / "UMFTests", root / "Content/UMFTests")
     (root / "Source/Common/Public/ModTestBlueprintProbeReady.h").write_text("#pragma once\n", encoding="utf-8")
     process = ctx.ubt(project, f"-Log={ctx.run_dir / 'blueprint-host.ubt.log'}")
     (ctx.run_dir / "blueprint-host.log").write_text(process.stdout, encoding="utf-8")
@@ -77,7 +81,7 @@ def inspect_blueprint(case):
         expect_equal(row["module"], "Common", "Author-selected host owner")
     elif case == "BlueprintSnapshot":
         expect_equal(
-            (snap["format"], snap["schemaVersion"]), ("UMF.BlueprintExports", 1), "Blueprint snapshot protocol"
+            (snap["format"], snap["schemaVersion"]), ("UMF.BlueprintExports", 0), "Blueprint snapshot protocol"
         )
         require(path in {Path(p).resolve(strict=True) for p in snap["inputs"]}, "Missing tracked uasset dependency")
         expect_equal(

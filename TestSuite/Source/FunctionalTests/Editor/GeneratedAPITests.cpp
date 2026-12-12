@@ -171,13 +171,13 @@ bool FFunctionalAPIBusinessResultTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	const auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV1)>(
-	    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV1")));
+	const auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV0)>(
+	    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV0")));
 	if (!TestTrue(TEXT("Resolve the actual generated native calling table"), Query != nullptr))
 	{
 		return false;
 	}
-	UMF_UnitTests_Common_FHostAPIV1 Table{};
+	UMF_UnitTests_Common_FHostAPIV0 Table{};
 	if (!TestEqual(TEXT("Query the matching ABI"),
 	               Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table), 0u) ||
 	    !TestTrue(TEXT("Generated ApplyPositive slot"), Table.A_3e932ab7baa343f4 != nullptr))

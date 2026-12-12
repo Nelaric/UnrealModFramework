@@ -79,7 +79,7 @@ endforeach()
         compiler = sdk / "Resources/Toolchains/Windows/bin/x86_64-w64-mingw32-clang++.exe"
         compiler.parent.mkdir(parents=True)
         # The packager runs this executable, which rejects compiler arguments with a recognizable message.
-        shutil.copy2(context.tool("ModBuildTool"), compiler)
+        shutil.copy2(context.modtool(), compiler)
     return sdk
 
 
@@ -87,7 +87,7 @@ def prepare_author_sdk(context):
     host = context.built_host()
     process = run(
         context.tool_command(
-            "ModSDKTool",
+            "sdk",
             "build-author-sdk",
             "--engine",
             context.engine(),
@@ -175,7 +175,7 @@ def package(context, project, *, extensions=None, env=None):
         encode(
             {
                 "format": "UMF.ModPackageBuildRequest",
-                "schemaVersion": 5,
+                "schemaVersion": 0,
                 "packageProject": True,
                 "pluginName": PROJECT,
                 "modVersion": "1.0.0",
@@ -222,13 +222,13 @@ def compile_with_sdk():
     if editor_only:
         require_failure(process, result, archive, "Native compiler failed for")
         require(
-            any(message in process.stdout for message in ("Unknown command '-x'", "unknown command group -x")),
+            "unknown global option '-x'" in process.stdout,
             "The packager did not run the supplied SDK compiler probe",
         )
         return
     output_of(process, "Package the Mod with the copied author SDK")
     expect_equal((result["status"], Path(result["artifact"])), ("Packaged", archive), "Mod packaging result")
-    published = Archive.read(archive)
+    published = Archive.read(archive, expected_major=0)
     expect_equal(published.kind, 2 if context.platform == "Win64" else 1, "Author SDK target group")
     published.verify_targets()
     published.verify_payloads()
@@ -282,7 +282,7 @@ def invalid_source(case):
         diagnostic = "Could not read native source"
     elif case == "Traversal":
         extensions = root / "Extensions.json"
-        extensions.write_bytes(encode({"schemaVersion": 2, "content": [{"asset": f"/{PROJECT}/../Outside.Outside"}]}))
+        extensions.write_bytes(encode({"schemaVersion": 0, "content": [{"asset": f"/{PROJECT}/../Outside.Outside"}]}))
         diagnostic = "Invalid extension manifest, SDK contract, or asset path."
     else:
         raise ValueError(f"Unknown source validation case: {case}")

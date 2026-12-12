@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Exercise MBT's portable metadata parser without starting UnrealBuildTool."""
+"""Exercise ModTool's portable metadata commands without starting UnrealBuildTool."""
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -29,15 +30,11 @@ def variant(name, architecture, platform="Win64"):
 
 
 def metadata_generator_version():
-    # Synthetic bundles must match the MBT executable built from this checkout.
+    # Synthetic bundles use the same generator identity as the ModTool build.
     tools = Path(__file__).resolve().parents[1] / "ModRuntime/Tools"
     source = tools / "Source/HostBuild/Unreal/MetadataBundle.cpp"
-    if not source.is_file():
-        source = tools / "HostBuild/Unreal/MetadataBundle.cpp"
-    if not source.is_file():
-        source = tools / "ModBuildTool/src/Build/Unreal/MetadataBundle.cpp"
     match = re.search(
-        r'^constexpr const char\* Generator = "(ModBuildTool\.Metadata/\d+)";',
+        r'^constexpr const char\* Generator = "([^"]+)";',
         source.read_text(encoding="utf-8-sig"),
         re.MULTILINE,
     )
@@ -57,10 +54,10 @@ def make_bundle(project, bundle, platform, config):
     source = "Project/Test.uproject"
     asset_path = "Project/Content/BP.uasset"
     payloads = {
-        "options.json": {"Project": source, "SchemaVersion": 5, "Options": {}, "FunctionRedirects": []},
+        "options.json": {"Project": source, "SchemaVersion": 0, "Options": {}, "FunctionRedirects": []},
         "blueprints.json": {
             "format": "UMF.BlueprintExports",
-            "schemaVersion": 1,
+            "schemaVersion": 0,
             "inputs": [asset_path],
             "types": [
                 {
@@ -104,7 +101,7 @@ def make_bundle(project, bundle, platform, config):
         encoded(
             {
                 "format": "UMF.MetadataBundle",
-                "schemaVersion": 1,
+                "schemaVersion": 0,
                 "generatorVersion": metadata_generator_version(),
                 "project": source,
                 "sourceCommit": SOURCE_COMMIT,
@@ -117,7 +114,7 @@ def make_bundle(project, bundle, platform, config):
     )
 
 
-def exercise(tool, root, platform):
+def exercise(modtool, root, platform):
     engine = root / "SDK/Engine"
     ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
     ubt.parent.mkdir(parents=True)
@@ -143,10 +140,8 @@ def exercise(tool, root, platform):
     )
     consumer = root / "GameProject"
     shutil.copytree(producer, consumer)
+    consumer_platform = "LinuxArm64" if platform == "Linux" else platform
     args = [
-        tool,
-        "build",
-        "validate-metadata",
         "--engine",
         engine,
         "--project",
@@ -154,33 +149,42 @@ def exercise(tool, root, platform):
         "--target",
         "Test",
         "--platform",
-        "LinuxArm64" if platform == "Linux" else platform,
+        consumer_platform,
         "--configuration",
         "Development",
         "--architecture",
         "arm64",
-        "--commit",
+        "--source-commit",
         SOURCE_COMMIT,
         "--engine-commit",
         ENGINE_COMMIT,
-        "--metadata",
+        "--metadata-bundle",
         bundle,
     ]
 
     def verify(expected=None, **overrides):
-        command = [str(arg) for arg in args]
+        options = args.copy()
         for key, value in overrides.items():
-            command[command.index("--" + key.replace("_", "-")) + 1] = str(value)
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
+            options[options.index("--" + key.replace("_", "-")) + 1] = value
+        result = subprocess.run([modtool, "build", "validate-metadata", *options], capture_output=True, text=True)
         if expected is None:
             if result.returncode:
                 raise AssertionError(result.stderr)
-        elif result.returncode == 0 or expected not in result.stderr:
+        elif result.returncode != 1 or expected not in result.stderr:
             raise AssertionError(f"Expected metadata rejection {expected!r}, got {result.returncode}: {result.stderr}")
 
     editor = {"target": "TestEditor", "platform": platform, "architecture": "x64"}
     verify(**editor)
     verify()
+    imported = subprocess.run([modtool, "build", "import-metadata", *args], capture_output=True, text=True)
+    assert imported.returncode == 0 and not imported.stdout, imported.stderr
+    local = consumer / "Intermediate/ModTools/ModHeaderTool/HostTargets/Test" / consumer_platform
+    local = local / "Development/arm64/Metadata"
+    assert (local / "bundle.sha256").read_text(encoding="utf-8").strip() == digest(
+        (bundle / "manifest.json").read_bytes()
+    )
+    options_snapshot = json.loads((local / "MetadataOptions.json").read_bytes())
+    assert Path(options_snapshot["Project"]).samefile(consumer / "Test.uproject")
     plugin_ini.write_text(class_redirect.replace("EditorRuntime", "OtherRuntime"), encoding="utf-8")
     verify("Target configuration differs", **editor)
     verify("Target configuration differs")
@@ -197,9 +201,9 @@ def exercise(tool, root, platform):
     user.write_text("[ModExportMetadata]\n+APIPermissions=Local\n", encoding="utf-8")
     verify("Target-specific configuration")
     user.unlink()
-    verify("does not match", commit="0" * 40)
+    verify("does not match", source_commit="0" * 40)
     verify("does not cover", platform="Mac")
-    verify("manifest.json", metadata=root)
+    verify("manifest.json", metadata_bundle=root)
     options = bundle / "options.json"
     options_bytes = options.read_bytes()
     options.write_bytes(options_bytes + b" ")
@@ -228,7 +232,11 @@ def exercise(tool, root, platform):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Usage: test_metadata_bundle.py MOD_TOOL")
-    with tempfile.TemporaryDirectory(prefix="umf-metadata-") as directory:
+    temp_root = tempfile.gettempdir()
+    # The imported target path can exceed MAX_PATH under a sandbox's temporary directory.
+    if os.name == "nt":
+        temp_root = "\\\\?\\" + temp_root
+    with tempfile.TemporaryDirectory(prefix="umf-metadata-", dir=temp_root) as directory:
         executable = Path(sys.argv[1]).resolve(strict=True)
         run_cases(
             [

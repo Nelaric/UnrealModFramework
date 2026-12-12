@@ -22,7 +22,10 @@ private:
 	uint64 ServiceObject = 0;
 
 protected:
-	virtual void OnModRegister() override;
-	virtual void OnModBind() override;
-	virtual void OnModBeforeUnload() override;
+	/// Records registration and offers the score service for the provider package.
+	virtual void ExecuteOnModRegister_Implementation() override;
+	/// Records binding and acquires the score service for the consumer package.
+	virtual void ExecuteOnModBind_Implementation() override;
+	/// Records the unload notification while the package ID is still available.
+	virtual void ExecuteOnModBeforeUnload_Implementation() override;
 };

@@ -20,9 +20,7 @@ def main():
     local.write_text(json.dumps(watch), encoding="utf-8")
     stale = Path.cwd() / "Stale.target"
     stale.write_text(json.dumps(receipt), encoding="utf-8")
-    process = run(
-        context.tool_command("ModBuildTool", "finalize-ue-target", "--contexts", local, "--ue-target-receipt", stale)
-    )
+    process = run(context.tool_command("build", "finalize-target", "--contexts", local, "--target-receipt", stale))
     require(
         process.returncode != 0 and "The UBT receipt does not match the completed generation" in process.stdout,
         f"Expected: reject the mismatched target configuration\nActual: {process.stdout}",

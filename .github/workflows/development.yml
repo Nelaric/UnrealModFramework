@@ -205,18 +205,15 @@ jobs:
         run: |
           cmake -S ModRuntime/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/umf-native" --target ModTool --parallel 2
-      - name: Verify ModTool Command Groups
+      - name: Verify ModTool CLI
+        if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
+        working-directory: source
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
-          result=0
-          "$bin/ModTool" header --help || result=1
-          "$bin/ModTool" build --version || result=1
-          "$bin/ModTool" source --version || result=1
-          "$bin/ModTool" sdk --version || result=1
-          exit "$result"
+          python Scripts/test_modtool_cli.py "$bin/ModTool"
       - name: Prepare LibClang
         id: libclang
-        if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
+        if: *builttools
         working-directory: source
         run: |
           tools=ModRuntime/Tools
@@ -232,7 +229,7 @@ jobs:
           bin="$RUNNER_TEMP/umf-native/bin/Release"
           python Scripts/test_hook_targets.py --clang /usr/lib/llvm-19/bin/clang \
             --resource-dir "$(dirname "$FIXTURE_LIBCLANG")/clang/21" --libclang "$FIXTURE_LIBCLANG" \
-            --tool "$bin/ModTool"
+            --modtool "$bin/ModTool"
       - name: Validate Native Metadata Bundle
         if: *builttools
         working-directory: source

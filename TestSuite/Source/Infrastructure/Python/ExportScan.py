@@ -9,7 +9,6 @@ from .TestContext import TestContext, output_of, require, run
 
 def scan(source, directory="Scan"):
     context = TestContext()
-    tool = context.tool("ModHeaderTool")
     root = Path.cwd() / directory
     module = root / "Source/Probe"
     module.mkdir(parents=True, exist_ok=True)
@@ -33,14 +32,11 @@ def scan(source, directory="Scan"):
         "HookOperations": ["ModifyInputs", "Cancel", "Replace"],
         "ExtensionAuthorities": ["Server"],
     }
-    export_headers = tool.parents[3] / "Source/Runtime/ExportMetadata/Public"
-    if (export_headers / "ModSourceFailure.h").is_file():
-        choices["APIFailureRules"] = ["ReturnError"]
     options = root / "ScanOptions.json"
     options.write_text(
         json.dumps(
             {
-                "SchemaVersion": 5,
+                "SchemaVersion": 0,
                 "Project": str(project),
                 "ConfigRoots": [],
                 "InputFiles": [],
@@ -51,7 +47,7 @@ def scan(source, directory="Scan"):
         ),
         encoding="utf-8",
     )
-    return run(context.tool_command("ModHeaderTool", "scan", project, options))
+    return run(context.tool_command("header", "scan", "--project", project, "--metadata-options", options))
 
 
 def declarations(source, directory="Scan"):
