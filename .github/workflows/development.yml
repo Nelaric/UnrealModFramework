@@ -217,9 +217,7 @@ jobs:
         working-directory: source
         run: |
           tools=ModRuntime/Tools
-          cmake -P "$tools/SetupLibClang.cmake"
-          read -r library_path < "$tools/build/libclang-Linux-x64.path"
-          libclang=$(realpath "$tools/build/$library_path")
+          libclang="$PWD/$tools/ThirdParty/libclang/lib/libclang.so"
           test -f "$libclang"
           echo "FIXTURE_LIBCLANG=$libclang" >> "$GITHUB_ENV"
       - name: Verify COFF, ELF, And Mach-O Hooks
