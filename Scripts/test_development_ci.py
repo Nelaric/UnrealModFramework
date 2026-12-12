@@ -24,13 +24,8 @@ class NativeToolLayoutTests(unittest.TestCase):
             source = Path(directory)
             build = target.TestSuiteBuild(source, source / "SDK", source / "Work", "Win64", "x64", "Game", {})
             tools = build.plugin / "Tools/build"
-            legacy = tools / "ModBuildTool" / f"ModBuildTool{target.EXE}"
-            legacy.parent.mkdir(parents=True)
-            legacy.touch()
-            self.assertEqual(build.mbt_command("inspect-binary"), [legacy, "inspect-binary"])
-
             unified = tools / "ModTool" / f"ModTool{target.EXE}"
-            unified.parent.mkdir()
+            unified.parent.mkdir(parents=True)
             unified.touch()
             self.assertEqual(build.mbt_command("inspect-binary"), [unified, "build", "inspect-binary"])
 

@@ -66,7 +66,7 @@ def write_hook_options(root, project):
     )
 
 
-def verify_source_watch(root, mht, mbt):
+def verify_source_watch(root, tool):
     root.mkdir()
     project = write_json(root / "Game.uproject", {})
     options = write_hook_options(root, project)
@@ -75,7 +75,7 @@ def verify_source_watch(root, mht, mbt):
     (module / "Game.Build.cs").touch()
     (module / "Unit.cpp").write_text("MOD_EXPORT_HOOK()\n", encoding="utf-8")
 
-    report = json.loads(run([mht, "scan", project, options], capture_output=True).stdout)
+    report = json.loads(run([tool, "header", "scan", project, options], capture_output=True).stdout)
     assert report["ScannedFileCount"] == 1, report
     assert [entry["Macro"] for entry in report["Exports"]] == ["MOD_EXPORT_HOOK"], report
     watches = write_json(
@@ -86,7 +86,7 @@ def verify_source_watch(root, mht, mbt):
             "inputFiles": [],
         },
     )
-    refresh = [mbt, "refresh-ue-watches", "--contexts", watches]
+    refresh = [tool, "build", "refresh-ue-watches", "--contexts", watches]
     stamp = root / ".mht-watch.stamp"
     run(refresh, capture_output=True)
     assert not stamp.exists()
@@ -96,17 +96,7 @@ def verify_source_watch(root, mht, mbt):
 
 
 def verify_in_process_hooks(root, args):
-    tool = args.mht.with_name(f"ModTool{args.mht.suffix}")
-    if not tool.is_file():
-        return
-
-    for group, alias in (("header", args.mht), ("source", args.mst), ("build", args.mbt)):
-        assert digest(tool.read_bytes()) == digest(alias.read_bytes()), group
-        query = "--help" if group == "header" else "--version"
-        assert (
-            run([tool, group, query], capture_output=True).stdout == run([alias, query], capture_output=True).stdout
-        ), group
-
+    tool = args.tool
     module = root / "Source/Game"
     module.mkdir(parents=True)
     (root / "Config").mkdir()
@@ -189,7 +179,7 @@ def verify_in_process_hooks(root, args):
     run(generate, capture_output=True)
     assert manifest.read_bytes() == before and manifest.stat().st_mtime_ns == modified
 
-    write_json(Path(request), document | {"sourceTool": str(args.mst)})
+    write_json(Path(request), document | {"sourceTool": str(args.tool)})
     run(generate, capture_output=True)
     after = json.loads(manifest.read_bytes())
     assert all(after[key] == json.loads(before)[key] for key in ("contractHash", "projectionHash", "nativeABIHash"))
@@ -262,10 +252,7 @@ else:
 
 
 def verify_isolated_plugin_mount(root, args):
-    tool = args.mbt.with_name(f"ModTool{args.mbt.suffix}")
-    if not tool.is_file():
-        return
-
+    tool = args.tool
     project = root / "Game"
     plugin = root / "LinkedPlugin"
     (project / "Plugins").mkdir(parents=True)
@@ -312,7 +299,7 @@ raise SystemExit(31)
     assert (mount / "Tools/.tool/skip").is_file()
 
 
-def verify_empty_host_finalization(root, mbt):
+def verify_empty_host_finalization(root, tool):
     root.mkdir()
     project = write_json(root / "Game.uproject", {})
     manifest = root / "Game.generated-artifacts.json"
@@ -347,7 +334,7 @@ def verify_empty_host_finalization(root, mbt):
             "Architecture": "x64",
         },
     )
-    args = [mbt, "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt]
+    args = [tool, "build", "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt]
     assert json.loads(run(args, capture_output=True).stdout) == []
     batch["compilationUnits"].append({"ownerModule": "Game", "source": "Host/Game/Game.modhost.cpp"})
     write_json(manifest, batch)
@@ -430,7 +417,7 @@ def verify_direct_host_finalization(root, args):
                 ],
             },
         )
-        command = [args.mbt, "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt]
+        command = [args.tool, "build", "finalize-ue-target", "--contexts", contexts, "--ue-target-receipt", receipt]
         result = json.loads(run(command, capture_output=True).stdout)
         assert result["binaries"][0]["linkWitness"] == prefix + generation
         batch["generationId"] = stale
@@ -599,7 +586,8 @@ def verify_long_project_path(root, args):
         bundle = write_build_bundle(project, "Win64", "x64")
         run(
             [
-                args.mbt,
+                args.tool,
+                "build",
                 "build-ue-target",
                 "--engine",
                 args.engine,
@@ -626,7 +614,7 @@ def verify_long_project_path(root, args):
 
 def verify_hook_marker(header, source, flags, args, project, options, request):
     declaration = header.read_text(encoding="utf-8")
-    scan = [args.mht, "scan", project, options]
+    scan = [args.tool, "header", "scan", project, options]
     try:
         header.write_text(declaration.replace("MOD_EXPORT_HOOK()", "MOD_EXPORT_HOOK( /* marker */ )"), encoding="utf-8")
         report = json.loads(run(scan, capture_output=True).stdout)
@@ -660,7 +648,7 @@ def verify_hook_marker(header, source, flags, args, project, options, request):
             ),
             encoding="utf-8",
         )
-        rejected = subprocess.run([args.mht, "generate", request], capture_output=True, text=True)
+        rejected = subprocess.run([args.tool, "header", "generate", request], capture_output=True, text=True)
         assert rejected.returncode and "unknown field 'AllowedStages'" in rejected.stderr, rejected.stderr
         for names, error in (
             ('"OldHealth", "OldHealth"', "duplicate 'CompatibleNames' entry"),
@@ -673,7 +661,7 @@ def verify_hook_marker(header, source, flags, args, project, options, request):
                 declaration.replace("MOD_EXPORT_HOOK()", f"MOD_EXPORT_HOOK(CompatibleNames = ({names}))"),
                 encoding="utf-8",
             )
-            rejected = subprocess.run([args.mht, "generate", request], capture_output=True, text=True)
+            rejected = subprocess.run([args.tool, "header", "generate", request], capture_output=True, text=True)
             assert rejected.returncode and error in rejected.stderr, rejected.stderr
         header.write_text(
             declaration.replace("MOD_EXPORT_HOOK()", 'MOD_EXPORT_HOOK(CompatibleNames = ("AddHealth"))').replace(
@@ -681,7 +669,7 @@ def verify_hook_marker(header, source, flags, args, project, options, request):
             ),
             encoding="utf-8",
         )
-        rejected = subprocess.run([args.mht, "generate", request], capture_output=True, text=True)
+        rejected = subprocess.run([args.tool, "header", "generate", request], capture_output=True, text=True)
         assert rejected.returncode and "duplicate or inconsistent extension ID" in rejected.stderr, rejected.stderr
         header.write_text(
             declaration.replace("MOD_EXPORT_HOOK()", "MOD_EXPORT_HOOK(CompatibleNames = ())"), encoding="utf-8"
@@ -699,7 +687,7 @@ def verify_hook_stages(header, source, flags, args, project, options, request, g
     contract = generated / "Contract/Game.sdkcontract.json"
     host = generated / "Host/Game/Game.modhost.cpp"
     copy = generated / "Diagnostics/HookSources/Game/GameCharacter.cpp"
-    generate = [args.mht, "generate", request]
+    generate = [args.tool, "header", "generate", request]
     signatures = set()
     try:
         for count in range(len(stages) + 1):
@@ -708,7 +696,7 @@ def verify_hook_stages(header, source, flags, args, project, options, request, g
                 markers.insert(1, 'CompatibleNames = ("OldHealth")')
                 marker = "MOD_EXPORT_HOOK(" + ", /* stage */ ".join(markers) + ")"
                 header.write_text(declaration.replace("MOD_EXPORT_HOOK()", marker), encoding="utf-8")
-                report = json.loads(run([args.mht, "scan", project, options], capture_output=True).stdout)
+                report = json.loads(run([args.tool, "header", "scan", project, options], capture_output=True).stdout)
                 metadata = report["Exports"][0]["Metadata"]
                 allowed = [stage for stage in stages if stage not in omitted]
                 operations = (["ModifyInputs", "Cancel"] if "Pre" in allowed else []) + (
@@ -778,7 +766,7 @@ def verify_discovery_conflicts(header, source, build_input, options, request, ar
             }
         )
         write_json(Path(build_input), build)
-        collision = subprocess.run([str(args.mht), "generate", request], capture_output=True, text=True)
+        collision = subprocess.run([str(args.tool), "header", "generate", request], capture_output=True, text=True)
         assert collision.returncode != 0 and "type identity 'game.character' is already used" in collision.stderr
 
         header.write_text(
@@ -796,7 +784,7 @@ def verify_discovery_conflicts(header, source, build_input, options, request, ar
         metadata["Options"].update(APIScopes=["World", "Player"], APIThreads=["GameThread"])
         write_json(Path(options), metadata)
         Path(build_input).write_bytes(saved[Path(build_input)])
-        scope = subprocess.run([str(args.mht), "generate", request], capture_output=True, text=True)
+        scope = subprocess.run([str(args.tool), "header", "generate", request], capture_output=True, text=True)
         assert scope.returncode != 0 and "conflicting export scopes" in scope.stderr, scope.stderr
     finally:
         for file, data in saved.items():
@@ -888,7 +876,7 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
             "hostCompiler": "UBT",
             "buildInput": build_input,
             "outputDirectory": str(generated),
-            "sourceTool": str(args.mst),
+            "sourceTool": str(args.tool),
             "libclang": str(args.libclang),
             "metadataOptions": options,
             "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModLoader/Public"),
@@ -900,12 +888,12 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
     if (platform, arch) in {("Win64", "x64"), ("LinuxArm64", "arm64"), ("Mac", "arm64")}:
         reflected = json.loads(Path(build_input).read_bytes())
         write_json(Path(build_input), {**reflected, "reflection": []})
-        run([args.mht, "generate", request])
+        run([args.tool, "header", "generate", request])
         (native,) = json.loads(contract_file.read_bytes())["extensions"]
         assert native["id"] == "hook/cpp.game.agamecharacter/change-health", native
         without_override = [{**reflected["reflection"][0], "legacyId": ""}]
         write_json(Path(build_input), {**reflected, "reflection": without_override})
-        run([args.mht, "generate", request])
+        run([args.tool, "header", "generate", request])
         (automatic,) = json.loads(contract_file.read_bytes())["extensions"]
         assert automatic["id"] == "hook/ue.game.gamecharacter/change-health", automatic
         write_json(Path(build_input), reflected)
@@ -917,12 +905,12 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         settings = Path(project).parent / "Config/ModSDK.json"
         settings.parent.mkdir(exist_ok=True)
         write_json(settings, {"nativeNamespace": "PublishedNative"})
-        run([args.mht, "generate", request])
+        run([args.tool, "header", "generate", request])
         sdk = json.loads(contract_file.read_bytes())
         assert sdk["connectionDescriptor"] == "Contract/PublishedNative.clientabi.json", sdk
         assert (generated / "Client/PublishedNativeModClient/PublishedNativeModClient.modclient.cpp").is_file()
         settings.unlink()
-        run([args.mht, "generate", request])
+        run([args.tool, "header", "generate", request])
         (original_contract,) = json.loads(contract_file.read_bytes())["extensions"]
     header.write_text(
         declaration.replace("ChangeHealth", "AdjustHealth").replace(
@@ -931,7 +919,7 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         encoding="utf-8",
     )
     source.write_text(source.read_text().replace("ChangeHealth", "AdjustHealth"), encoding="utf-8")
-    run([args.mht, "generate", request])
+    run([args.tool, "header", "generate", request])
     contracts = {entry["id"]: entry for entry in json.loads(contract_file.read_bytes())["extensions"]}
     prefix = "hook/game.character/"
     assert set(contracts) == {prefix + name for name in ("change-health", "adjust-health", "update-health")}
@@ -948,7 +936,7 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         mismatch = json.loads(input_path.read_text())
         mismatch["architecture"] = "arm64"
         write_json(input_path, mismatch)
-        rejected = subprocess.run([args.mht, "generate", request], capture_output=True, text=True)
+        rejected = subprocess.run([args.tool, "header", "generate", request], capture_output=True, text=True)
         assert rejected.returncode and "does not match compiler triple" in rejected.stderr
         mismatch["architecture"] = arch
         write_json(input_path, mismatch)
@@ -1048,7 +1036,8 @@ struct UModExtensionSubsystem {
     write_build_receipt(project, generated, platform, arch, args.clang, triple, root)
     bundle = write_build_bundle(project, platform, arch)
     build = [
-        args.mbt,
+        args.tool,
+        "build",
         "build-ue-target",
         "--engine",
         args.engine,
@@ -1152,7 +1141,7 @@ struct UModExtensionSubsystem {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("clang", "resource-dir", "mbt", "mht", "mst", "libclang"):
+    for field in ("clang", "resource-dir", "tool", "libclang"):
         parser.add_argument("--" + field, type=lambda p: Path(p).resolve(strict=True), required=True)
     parser.add_argument(
         "--arm64ec-runtime",
@@ -1171,8 +1160,8 @@ if __name__ == "__main__":
         cases = [
             ("In-process Hooks across translation units", verify_in_process_hooks, root / "unified-hooks", args),
             ("Linked plugin in the isolated project", verify_isolated_plugin_mount, root / "isolated-plugin", args),
-            ("Source watch", verify_source_watch, root / "source-watch", args.mht, args.mbt),
-            ("Empty host finalization", verify_empty_host_finalization, root / "empty", args.mbt),
+            ("Source watch", verify_source_watch, root / "source-watch", args.tool),
+            ("Empty host finalization", verify_empty_host_finalization, root / "empty", args.tool),
             ("Direct host finalization", verify_direct_host_finalization, root / "host", args),
             ("Long project path", with_ubt, verify_long_project_path, root, args),
         ]

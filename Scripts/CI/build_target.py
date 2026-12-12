@@ -97,13 +97,10 @@ class TestSuiteBuild:
 
     @property
     def mbt(self):
-        tools = self.plugin / "Tools/build"
-        unified = tools / "ModTool" / f"ModTool{EXE}"
-        return unified if unified.is_file() else tools / "ModBuildTool" / f"ModBuildTool{EXE}"
+        return self.plugin / "Tools" / "build" / "ModTool" / f"ModTool{EXE}"
 
     def mbt_command(self, *arguments):
-        executable = self.mbt
-        return [executable, "build", *arguments] if executable.stem == "ModTool" else [executable, *arguments]
+        return [self.mbt, "build", *arguments]
 
     def run_ubt(self, *options, project=None, environment=None):
         project = self.project if project is None else project

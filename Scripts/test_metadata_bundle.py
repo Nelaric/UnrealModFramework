@@ -117,7 +117,7 @@ def make_bundle(project, bundle, platform, config):
     )
 
 
-def exercise(mbt, root, platform):
+def exercise(tool, root, platform):
     engine = root / "SDK/Engine"
     ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
     ubt.parent.mkdir(parents=True)
@@ -144,7 +144,8 @@ def exercise(mbt, root, platform):
     consumer = root / "GameProject"
     shutil.copytree(producer, consumer)
     args = [
-        mbt,
+        tool,
+        "build",
         "validate-metadata",
         "--engine",
         engine,
@@ -226,7 +227,7 @@ def exercise(mbt, root, platform):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("Usage: test_metadata_bundle.py MOD_BUILD_TOOL")
+        raise SystemExit("Usage: test_metadata_bundle.py MOD_TOOL")
     with tempfile.TemporaryDirectory(prefix="umf-metadata-") as directory:
         executable = Path(sys.argv[1]).resolve(strict=True)
         run_cases(
