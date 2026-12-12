@@ -7,6 +7,7 @@
 #include "ModPropertyValidator.h"
 
 #include "Algo/BinarySearch.h"
+#include "Material/ModSurfaceProgram.h"
 #include "ModPerPlatformProperty.h"
 #include "ModRigValidation.h"
 #include "UObject/ObjectMacros.h"
@@ -135,6 +136,110 @@ uint8 PlatformType(FStringView Name)
 	return Name == TEXT("PerPlatformFrameRate") ? static_cast<uint8>(EType::FrameRate) : 0;
 }
 
+// The graph pass resolves cross-package imports to public exports and
+// checks their class. External imports still require the host contract.
+bool TextureObject(const FPortablePackage& Package, int32 Ref, const FString& Path)
+{
+	if (Ref < 0)
+	{
+		const FPortableImport& Texture = Package.Imports[-Ref - 1];
+		if (Texture.Outer >= 0 || Texture.ClassPackage != TEXT("/Script/Engine") ||
+		    Texture.ClassName != TEXT("Texture2D"))
+		{
+			return false;
+		}
+		const FPortableImport& Root = Package.Imports[-Texture.Outer - 1];
+		return !Root.Outer &&
+		       (Root.ObjectName + TEXT(".") + Texture.ObjectName).ToLower().Equals(Path, ESearchCase::CaseSensitive);
+	}
+	if (!Ref)
+	{
+		return false;
+	}
+	const FPortableExport& Texture = Package.Exports[Ref - 1];
+	if (Texture.Outer || Texture.Class >= 0 || (Texture.ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
+	{
+		return false;
+	}
+	const FPortableImport& Type = Package.Imports[-Texture.Class - 1];
+	return Type.ObjectName == TEXT("Texture2D") &&
+	       Package.Imports[-Type.Outer - 1].ObjectName == TEXT("/Script/Engine") &&
+	       (Package.PackageName + TEXT(".") + Texture.ObjectName).ToLower().Equals(Path, ESearchCase::CaseSensitive);
+}
+
+FString TextureName(const FPortablePackage& Package, const FRelocation& Symbol)
+{
+	const FString& Name = Package.Names[Symbol.Index];
+	return Symbol.Number ? Name + TEXT("_") + FString::FromInt(Symbol.Number - 1) : Name;
+}
+
+// The uniform texture index addresses ReferencedTextures[0]. A parameter
+// expression also carries the same asset in the soft default value array.
+bool UnlitBindings(const FPortablePackage& Package, TConstArrayView<uint8> Bytes, TConstArrayView<FPropertySpan> Fields,
+                   const SurfaceIR::FProgram& Surface)
+{
+	const bool bTexture = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
+	bool bBound = false;
+	for (const FPropertySpan& Field : Fields)
+	{
+		const auto Is = [&Field](FStringView Name) { return Field.Name.Equals(Name, ESearchCase::IgnoreCase); };
+		const bool bIndex = Is(TEXT("ReferencedTextures"));
+		const bool bDefault = Is(TEXT("TextureValues"));
+		if (!bIndex && !bDefault && !Is(TEXT("ReferencedTextureCollections")) && !Is(TEXT("TextureCollectionValues")) &&
+		    !Is(TEXT("RuntimeVirtualTextureValues")) && !Is(TEXT("SparseVolumeTextureValues")) &&
+		    !Is(TEXT("FontValues")))
+		{
+			continue;
+		}
+		if (Field.bSkipped || Field.Number || Field.ArrayIndex || Field.Type != TEXT("ArrayProperty") || Field.Size < 4)
+		{
+			return false;
+		}
+		const uint8* Data = Bytes.GetData() + Field.Offset;
+		const int32 Count = FPlatformMemory::ReadUnaligned<int32>(Data);
+		if (!Count)
+		{
+			if (Field.Size != 4 || !Field.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			continue;
+		}
+		if (!bTexture || Count != 1)
+		{
+			return false;
+		}
+		const auto Symbols = Field.Relocations;
+		if (bIndex)
+		{
+			if (bBound || Field.Parameter != TEXT("ObjectProperty") || Field.Size != 8 || Symbols.Num() != 1 ||
+			    Symbols[0].Kind != ERelocation::Object || Symbols[0].Offset != Field.Offset + 4 ||
+			    !TextureObject(Package, Symbols[0].Index, Surface.TexturePath))
+			{
+				return false;
+			}
+			bBound = true;
+		}
+		else
+		{
+			// Package FName, asset FName and an empty subobject string.
+			if (!bDefault || Field.Parameter != TEXT("SoftObjectProperty") || Field.Size != 24 || Symbols.Num() != 2 ||
+			    Symbols[0].Kind != ERelocation::Name || Symbols[1].Kind != ERelocation::Name ||
+			    Symbols[0].Offset != Field.Offset + 4 || Symbols[1].Offset != Field.Offset + 12 ||
+			    FPlatformMemory::ReadUnaligned<int32>(Data + 20) != 0)
+			{
+				return false;
+			}
+			const FString Path = TextureName(Package, Symbols[0]) + TEXT(".") + TextureName(Package, Symbols[1]);
+			if (!Path.ToLower().Equals(Surface.TexturePath, ESearchCase::CaseSensitive))
+			{
+				return false;
+			}
+		}
+	}
+	return bBound == bTexture;
+}
+
 /** @brief One bounded cursor is shared by all nested property readers.
  * Restrict the limit to the current value before following any length or
  * reference.
@@ -231,9 +336,12 @@ private:
 
 	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
 	{
+		const bool bUnlit = !bInstance && !Fixups.IsEmpty() && Fixups.Last().Kind == ERelocation::Resource &&
+		                    Package.Resources[Fixups.Last().Index].Version == SurfaceIR::UnlitVersion;
+		TArray<FPropertySpan> ExpressionFields;
 		uint32 Expressions;
 		if (!Read(Expressions) || Expressions > 1 || (!bInstance && !Expressions) ||
-		    (Expressions && !Fields(nullptr, 0)))
+		    (Expressions && !Fields(bUnlit ? &ExpressionFields : nullptr, 0)))
 		{
 			return false;
 		}
@@ -262,7 +370,19 @@ private:
 			return Pos == Limit;
 		}
 		const auto* Program = Symbol(ERelocation::Resource, 1);
-		return Program && Package.Resources[Program->Index].Kind == TEXT("Material");
+		if (!Program || Package.Resources[Program->Index].Kind != TEXT("Material"))
+		{
+			return false;
+		}
+		const FResourceSlot& Slot = Package.Resources[Program->Index];
+		if (Slot.Version != SurfaceIR::UnlitVersion)
+		{
+			return true;
+		}
+		SurfaceIR::FProgram Surface;
+		FString Error;
+		return bUnlit && SurfaceIR::Decode(Slot, Surface, Error) &&
+		       UnlitBindings(Package, Bytes, ExpressionFields, Surface);
 	}
 
 	bool Skip(int32 Count)

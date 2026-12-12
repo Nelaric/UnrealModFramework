@@ -4,6 +4,8 @@
  */
 #include "Material/ModSurfaceProgram.h"
 
+#include "Containers/StringConv.h"
+#include "Misc/PackageName.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -12,17 +14,73 @@ namespace ModContent::SurfaceIR
 namespace
 {
 constexpr int32 MaxTemplateBytes = 1024;
-constexpr int32 MaxProgramBytes = MaxTemplateBytes + 17 + MaxNodes * 21;
+constexpr int32 MaxPathBytes = 4 * NAME_SIZE;
+constexpr int32 MaxProgramBytes = MaxTemplateBytes + 18 + MaxNodes * 21;
+
+bool ValidTexturePath(const FString& Path)
+{
+	FString Package, Asset;
+	if (Path.IsEmpty() || Path.Len() >= NAME_SIZE || FCString::Strlen(*Path) != Path.Len() ||
+	    !Path.Equals(Path.ToLower(), ESearchCase::CaseSensitive) || !Path.Split(TEXT("."), &Package, &Asset) ||
+	    !FPackageName::IsValidTextForLongPackageName(Package) || !Package.Mid(1).Contains(TEXT("/")) ||
+	    !IsSafePath(Package.Mid(1)) || Package.StartsWith(TEXT("/script/")) || Package.StartsWith(TEXT("/temp/")) ||
+	    Package.StartsWith(TEXT("/memory/")) || Asset.IsEmpty() || Asset == TEXT("None"))
+	{
+		return false;
+	}
+	for (TCHAR Character : Asset)
+	{
+		if (Character < 32 || Character == 127 || Character == '\\' ||
+		    FCString::Strchr(INVALID_OBJECTNAME_CHARACTERS, Character))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// The path is a binding assertion. Only the export's validated object
+// relocation can select a texture. Never intern or load this string.
+bool ReadTexturePath(FMemoryReader& Reader, FString& Out)
+{
+	int32 Length = 0;
+	Reader << Length;
+	if (Reader.IsError() || Length <= 0 || Length > MaxPathBytes || Length != Reader.TotalSize() - Reader.Tell())
+	{
+		return false;
+	}
+	TArray<ANSICHAR> Bytes;
+	Bytes.SetNumUninitialized(Length);
+	Reader.Serialize(Bytes.GetData(), Length);
+	if (Reader.IsError())
+	{
+		return false;
+	}
+	const FUTF8ToTCHAR Input(Bytes.GetData(), Length);
+	Out = FString(Input.Length(), Input.Get());
+	if (!ValidTexturePath(Out))
+	{
+		return false;
+	}
+	const FTCHARToUTF8 Encoded(*Out);
+	return Encoded.Length() == Length && FMemory::Memcmp(Bytes.GetData(), Encoded.Get(), Length) == 0;
+}
 
 // The only variable part of this UE 5.6 selector is the host revision.
 // The renderer later authenticates that revision against its own asset.
 // Constructing the fixed fields avoids reading untrusted string lengths
 // and keeps Engine dependencies out of the portable format module.
-bool ValidTemplate(const TArray<uint8>& Bytes)
+bool ValidTemplate(const TArray<uint8>& Bytes, EKind Model)
 {
+	const bool bLit = Model == EKind::Lit;
+	const bool bTexture = Model == EKind::UnlitTexture;
+	if (!bLit && !bTexture && Model != EKind::UnlitColor)
+	{
+		return false;
+	}
 	TArray<uint8> Expected;
 	FMemoryWriter Writer(Expected, true);
-	FString Path = FString(TemplatePath).ToLower();
+	FString Path = FString(bLit ? TemplatePath : bTexture ? TextureTemplatePath : ColorTemplatePath).ToLower();
 	uint8 Instance = 0;
 	Writer << Instance << Path << Path;
 	if (Bytes.Num() < Writer.Tell() + int64(sizeof(FGuid)))
@@ -36,24 +94,31 @@ bool ValidTemplate(const TArray<uint8>& Bytes)
 		return false;
 	}
 
-	// Surface, opaque, default lit and single sided.
+	// Surface, opaque and single sided. The shading model and parameter
+	// kinds are the UE 5.6 values in the canonical v2 binding protocol.
 	uint8 Domain = 0, Blend = 0, TwoSided = 0;
-	uint16 Shading = 2;
+	uint16 Shading = bLit ? 2 : 1;
 	Writer << Revision << Domain << Blend << Shading << TwoSided;
 	for (uint8 Kind = 0; Kind < 9; ++Kind)
 	{
-		int32 Count = Kind < 2 ? 1 : 0;
+		int32 Count = bTexture ? (Kind == 3) : (Kind == 1 || (bLit && Kind == 0));
 		Writer << Kind << Count;
 		if (Count)
 		{
-			FString Name = Kind == 0 ? TEXT("roughness") : TEXT("color");
+			FString Name = bTexture ? TEXT("texture") : Kind == 0 ? TEXT("roughness") : TEXT("color");
 			uint8 Global = 2;
 			int32 Index = INDEX_NONE;
 			Writer << Name << Global << Index;
 		}
 	}
-	int32 Textures = 0, Collections = 0;
-	Writer << Textures << Collections;
+	int32 Textures = bTexture ? 1 : 0, Collections = 0;
+	Writer << Textures;
+	if (bTexture)
+	{
+		FString DefaultTexture = TEXT("/engine/enginematerials/defaultdiffuse.defaultdiffuse");
+		Writer << DefaultTexture;
+	}
+	Writer << Collections;
 	return !Writer.IsError() && Expected == Bytes;
 }
 
@@ -113,13 +178,19 @@ bool TransferNode(FArchive& Ar, FNode& Node)
 bool ValidGraph(const FProgram& Program)
 {
 	const auto& Nodes = Program.Nodes;
-	if (Nodes.Num() > MaxNodes || !Nodes.IsValidIndex(Program.Color) || !Nodes.IsValidIndex(Program.Roughness))
+	const bool bLit = Program.Kind == EKind::Lit;
+	if ((!bLit && Program.Kind != EKind::UnlitColor) || !Program.TexturePath.IsEmpty() || Nodes.Num() > MaxNodes ||
+	    !Nodes.IsValidIndex(Program.Color) ||
+	    (bLit ? !Nodes.IsValidIndex(Program.Roughness) : Program.Roughness != INDEX_NONE))
 	{
 		return false;
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
-	Used[Program.Roughness] = true;
+	if (bLit)
+	{
+		Used[Program.Roughness] = true;
+	}
 	for (int32 Index = Nodes.Num() - 1; Index >= 0; --Index)
 	{
 		const FNode& Node = Nodes[Index];
@@ -242,22 +313,41 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out)
 		Values.Add(Result);
 	}
 	const FSample& Color = Values[Program.Color];
-	const FSample& Roughness = Values[Program.Roughness];
-	if (Roughness.Width != 1)
+	Out.Roughness = 0.5f;
+	if (Program.Kind == EKind::Lit)
 	{
-		return false;
+		const FSample& Roughness = Values[Program.Roughness];
+		if (Roughness.Width != 1)
+		{
+			return false;
+		}
+		Out.Roughness = Roughness.Value.R;
 	}
 	Out.Color =
 	    FLinearColor(Color.Channel(0), Color.Channel(1), Color.Channel(2), Color.Width == 4 ? Color.Value.A : 1.0f);
-	Out.Roughness = Roughness.Value.R;
 	return true;
 }
 
 bool Validate(const FProgram& Program, FString& Error)
 {
-	if (!ValidTemplate(Program.Template) || !ValidGraph(Program))
+	if (!ValidTemplate(Program.Template, Program.Kind))
 	{
-		Error = TEXT("Invalid surface template, output or expression dependency.");
+		Error = TEXT("Invalid surface template or parameter bindings.");
+		return false;
+	}
+	if (Program.Kind == EKind::UnlitTexture)
+	{
+		if (!Program.Nodes.IsEmpty() || Program.Color != INDEX_NONE || Program.Roughness != INDEX_NONE ||
+		    !ValidTexturePath(Program.TexturePath))
+		{
+			Error = TEXT("Invalid direct surface texture binding.");
+			return false;
+		}
+		return true;
+	}
+	if (!ValidGraph(Program))
+	{
+		Error = TEXT("Invalid surface output or expression dependency.");
 		return false;
 	}
 	// Inactive branches must also be valid on the receiving device.
@@ -285,21 +375,42 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
-	Slot.Version = Version;
+	Slot.Version = Program.Kind == EKind::Lit ? Version : UnlitVersion;
 	FMemoryWriter Writer(Slot.Input, true);
 	uint8 Base = 0;
 	int32 Size = Program.Template.Num();
-	Writer << Base << Size;
-	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
-	int32 Color = Program.Color, Roughness = Program.Roughness, Count = Program.Nodes.Num();
-	Writer << Color << Roughness << Count;
-	for (FNode Node : Program.Nodes)
+	Writer << Base;
+	if (Slot.Version == UnlitVersion)
 	{
-		if (!TransferNode(Writer, Node))
+		uint8 Kind = static_cast<uint8>(Program.Kind);
+		Writer << Kind;
+	}
+	Writer << Size;
+	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
+	if (Program.Kind == EKind::UnlitTexture)
+	{
+		const FTCHARToUTF8 Path(*Program.TexturePath);
+		int32 Length = Path.Length();
+		Writer << Length;
+		Writer.Serialize(const_cast<void*>(static_cast<const void*>(Path.Get())), Length);
+	}
+	else
+	{
+		int32 Color = Program.Color, Roughness = Program.Roughness, Count = Program.Nodes.Num();
+		Writer << Color << Roughness << Count;
+		for (FNode Node : Program.Nodes)
 		{
-			Error = TEXT("Failed to encode a portable surface operation.");
-			return false;
+			if (!TransferNode(Writer, Node))
+			{
+				Error = TEXT("Failed to encode a portable surface operation.");
+				return false;
+			}
 		}
+	}
+	if (Writer.IsError())
+	{
+		Error = TEXT("Failed to encode a portable surface.");
+		return false;
 	}
 	Out = MoveTemp(Slot);
 	return true;
@@ -307,8 +418,9 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
-	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || Slot.Version != Version ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > MaxProgramBytes)
+	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
+	    (Slot.Version != Version && Slot.Version != UnlitVersion) || !Slot.Dependencies.IsEmpty() ||
+	    Slot.Input.Num() < 17 || Slot.Input.Num() > MaxProgramBytes)
 	{
 		Error = TEXT("Invalid portable surface envelope.");
 		return false;
@@ -316,28 +428,51 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	FMemoryReader Reader(Slot.Input, true);
 	uint8 Base = 0;
 	int32 Size = 0, Count = 0;
-	Reader << Base << Size;
-	if (Reader.IsError() || Base || Size <= 0 || Size > MaxTemplateBytes || Size > Slot.Input.Num() - 17)
+	FProgram Program;
+	Reader << Base;
+	if (Slot.Version == UnlitVersion)
+	{
+		uint8 Kind = 0;
+		Reader << Kind;
+		Program.Kind = static_cast<EKind>(Kind);
+		if (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture)
+		{
+			Error = TEXT("Unknown unlit surface kind.");
+			return false;
+		}
+	}
+	Reader << Size;
+	if (Reader.IsError() || Base || Size <= 0 || Size > MaxTemplateBytes || Size > Reader.TotalSize() - Reader.Tell())
 	{
 		Error = TEXT("Invalid portable surface template length.");
 		return false;
 	}
-	FProgram Program;
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
-	Reader << Program.Color << Program.Roughness << Count;
-	if (Reader.IsError() || Count <= 0 || Count > MaxNodes)
+	if (Program.Kind == EKind::UnlitTexture)
 	{
-		Error = TEXT("Invalid portable surface expression count.");
-		return false;
-	}
-	Program.Nodes.Reserve(Count);
-	for (int32 I = 0; I < Count; ++I)
-	{
-		if (!TransferNode(Reader, Program.Nodes.AddDefaulted_GetRef()))
+		if (!ReadTexturePath(Reader, Program.TexturePath))
 		{
-			Error = TEXT("Unknown or truncated surface expression.");
+			Error = TEXT("Invalid portable surface texture path.");
 			return false;
+		}
+	}
+	else
+	{
+		Reader << Program.Color << Program.Roughness << Count;
+		if (Reader.IsError() || Count <= 0 || Count > MaxNodes)
+		{
+			Error = TEXT("Invalid portable surface expression count.");
+			return false;
+		}
+		Program.Nodes.Reserve(Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			if (!TransferNode(Reader, Program.Nodes.AddDefaulted_GetRef()))
+			{
+				Error = TEXT("Unknown or truncated surface expression.");
+				return false;
+			}
 		}
 	}
 	if (Reader.Tell() != Reader.TotalSize())

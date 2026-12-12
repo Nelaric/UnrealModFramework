@@ -1,9 +1,9 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSurfaceProgram.h
- * @brief Describes portable, uniform inputs to an opaque lit surface.
+ * @brief Describes portable inputs to opaque lit and unlit surfaces.
  * @details The host supplies the complete shader program. The archive
  * contains a symbolic template identity and bounded arithmetic on
- * constants, including branches for other feature and quality levels.
+ * constants or a single symbolic texture binding.
  */
 #pragma once
 
@@ -15,8 +15,30 @@ namespace ModContent::SurfaceIR
 /// Protocol revision for a Material slot carrying surface expressions.
 inline constexpr uint32 Version = 3;
 
-/// Exact UE 5.6 asset providing the two uniform bindings.
+/// Protocol revision for unlit colors and direct 2D texture samples.
+inline constexpr uint32 UnlitVersion = 4;
+
+/// Exact UE 5.6 asset providing the two lit surface bindings.
 inline constexpr TCHAR TemplatePath[] = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+
+/// Installed shader owner for an unlit emissive color.
+inline constexpr TCHAR ColorTemplatePath[] =
+    TEXT("/Engine/ArtTools/RenderToTexture/Materials/Debug/M_Emissive_Color.M_Emissive_Color");
+
+/// Installed shader owner for an unlit, unmodified 2D texture sample.
+inline constexpr TCHAR TextureTemplatePath[] =
+    TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial");
+
+/// Shader interface and interpretation of the surface outputs.
+enum class EKind : uint8
+{
+	/// Uniform base color and roughness.
+	Lit,
+	/// Uniform emissive color.
+	UnlitColor,
+	/// RGB from a single 2D texture with default sampling.
+	UnlitTexture
+};
 
 /// Maximum number of expressions, including implicit constants.
 inline constexpr int32 MaxNodes = 256;
@@ -62,18 +84,22 @@ struct FProgram
 {
 	/// Canonical v2 identity of the installed template material.
 	TArray<uint8> Template;
-	/// Expressions shared by the two surface outputs.
+	/// Expressions in dependency order for the uniform outputs.
 	TArray<FNode> Nodes;
-	/// Index of the linear base color.
+	/// Linear base or emissive color node, absent for a texture.
 	int32 Color = INDEX_NONE;
-	/// Index of the scalar perceptual roughness.
+	/// Perceptual roughness node for a lit surface only.
 	int32 Roughness = INDEX_NONE;
+	/// Selects the permitted host template and output schema.
+	EKind Kind = EKind::Lit;
+	/// Lowercase logical object path at texture index zero, if present.
+	FString TexturePath;
 };
 
 /// Results for a single device and quality level.
 struct FValues
 {
-	/// Linear color before lighting.
+	/// Linear base color or emissive color.
 	FLinearColor Color = FLinearColor::Black;
 	/// Perceptual roughness before shader clamping.
 	float Roughness = 0.5f;
@@ -103,7 +129,7 @@ MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FStri
  * @param QualityLevel UE quality index or four for the default branch.
  * @param Out Receives the selected linear color and roughness.
  * @param Error Receives a diagnostic on failure.
- * @return False for invalid input or an unsupported device selector.
+ * @return False for texture programs, invalid graphs or unknown targets.
  */
 MODCONTENTFORMAT_API bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out,
                                    FString& Error);

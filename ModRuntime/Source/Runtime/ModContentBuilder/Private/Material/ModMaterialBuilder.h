@@ -15,7 +15,7 @@ namespace ModContent
  * @param Owner Receives the canonical template object name.
  * @param Key Receives the digest of the template binding alone.
  * @param Error Receives the first malformed input.
- * @validation Surface expressions require the built-in base template.
+ * @validation The template must match the surface binding type.
  * @return True when the request is ready for registry lookup.
  */
 bool GetMaterialRequest(const FResourceSlot& Slot, FString& Owner, FString& Key, FString& Error);

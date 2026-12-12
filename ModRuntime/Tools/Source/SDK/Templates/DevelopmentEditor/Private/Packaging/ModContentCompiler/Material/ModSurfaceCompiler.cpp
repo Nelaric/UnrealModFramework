@@ -1,12 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSurfaceCompiler.cpp
- * @brief Compiles uniform surface inputs without choosing a target RHI.
+ * @brief Compiles lit and emissive inputs without choosing a target RHI.
  */
 #include "ModSurfaceCompiler.h"
 
 #include "Material/ModMaterialProgram.h"
 #include "Material/ModSurfaceProgram.h"
 
+#include "Engine/EngineTypes.h"
+#include "Engine/Texture2D.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -20,7 +22,10 @@
 #include "Materials/MaterialExpressionQualitySwitch.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace Mod::Editor
@@ -31,9 +36,13 @@ using namespace ModContent::SurfaceIR;
 
 // This is the complete set of other material inputs in UE 5.6.
 // A hidden connection or a constant override still affects compilation.
-bool OnlySurfaceInputs(const UMaterialEditorOnlyData& Data)
+bool OnlySurfaceInputs(const UMaterialEditorOnlyData& Data, bool bUnlit)
 {
 	const auto Empty = [](const auto& Pin) { return !Pin.Expression && !Pin.UseConstant; };
+	if (bUnlit ? (!Empty(Data.BaseColor) || !Empty(Data.Roughness)) : !Empty(Data.EmissiveColor))
+	{
+		return false;
+	}
 	for (const auto& UV : Data.CustomizedUVs)
 	{
 		if (!Empty(UV))
@@ -42,27 +51,27 @@ bool OnlySurfaceInputs(const UMaterialEditorOnlyData& Data)
 		}
 	}
 	return !Data.MaterialAttributes.Expression && Empty(Data.Metallic) && Empty(Data.Specular) &&
-	       Empty(Data.Anisotropy) && Empty(Data.Normal) && Empty(Data.Tangent) && Empty(Data.EmissiveColor) &&
-	       Empty(Data.Opacity) && Empty(Data.OpacityMask) && Empty(Data.WorldPositionOffset) &&
-	       Empty(Data.Displacement) && Empty(Data.SubsurfaceColor) && Empty(Data.ClearCoat) &&
-	       Empty(Data.ClearCoatRoughness) && Empty(Data.AmbientOcclusion) && Empty(Data.Refraction) &&
-	       Empty(Data.PixelDepthOffset) && Empty(Data.ShadingModelFromMaterialExpression) &&
-	       Empty(Data.SurfaceThickness) && Empty(Data.FrontMaterial);
+	       Empty(Data.Anisotropy) && Empty(Data.Normal) && Empty(Data.Tangent) && Empty(Data.Opacity) &&
+	       Empty(Data.OpacityMask) && Empty(Data.WorldPositionOffset) && Empty(Data.Displacement) &&
+	       Empty(Data.SubsurfaceColor) && Empty(Data.ClearCoat) && Empty(Data.ClearCoatRoughness) &&
+	       Empty(Data.AmbientOcclusion) && Empty(Data.Refraction) && Empty(Data.PixelDepthOffset) &&
+	       Empty(Data.ShadingModelFromMaterialExpression) && Empty(Data.SurfaceThickness) && Empty(Data.FrontMaterial);
 }
 
-bool IsSurface(const UMaterial& Material)
+bool IsSurface(const UMaterial& Material, bool bUnlit)
 {
+	const EMaterialShadingModel Shading = bUnlit ? MSM_Unlit : MSM_DefaultLit;
 	return Material.MaterialDomain == MD_Surface && Material.BlendMode == BLEND_Opaque &&
 	       Material.GetBlendMode() == BLEND_Opaque && !Material.IsTwoSided() &&
-	       Material.GetShadingModels().GetShadingModelField() == (1u << MSM_DefaultLit) &&
+	       Material.GetShadingModels().GetShadingModelField() == (1u << Shading) &&
 	       !Material.IsShadingModelFromMaterialExpression() && !Material.bUseMaterialAttributes &&
 	       !Material.bEnableExecWire && !Material.bUsedAsSpecialEngineMaterial && !Material.bIsSky &&
 	       !Material.Wireframe && !Material.bFullyRough && !Material.bEnableTessellation && !Material.bIsThinSurface &&
 	       !Material.DitheredLODTransition && !Material.DitherOpacityMask && !Material.bHasPixelAnimation &&
 	       !Material.bDisableDepthTest && !Material.bCastDynamicShadowAsMasked && !Material.bEnableDisplacementFade &&
 	       !Material.NumCustomizedUVs && Material.IsEditorOnlyDataValid() &&
-	       Material.GetReferencedTextures().IsEmpty() && Material.GetReferencedTextureCollections().IsEmpty() &&
-	       OnlySurfaceInputs(*Material.GetEditorOnlyData());
+	       Material.GetReferencedTextureCollections().IsEmpty() &&
+	       OnlySurfaceInputs(*Material.GetEditorOnlyData(), bUnlit);
 }
 
 bool CompatibleSettings(const UMaterial& Source, const UMaterial& Template)
@@ -110,21 +119,88 @@ bool FullOutput(const FExpressionInput& Input)
 		return !Input.MaskR && !Input.MaskG && !Input.MaskB && !Input.MaskA;
 	}
 	const bool bRGB = Exact<UMaterialExpressionConstant3Vector>(Input.Expression) ||
-	                  Exact<UMaterialExpressionVectorParameter>(Input.Expression);
+	                  Exact<UMaterialExpressionVectorParameter>(Input.Expression) ||
+	                  Exact<UMaterialExpressionTextureSample>(Input.Expression) ||
+	                  Exact<UMaterialExpressionTextureSampleParameter2D>(Input.Expression);
 	const bool bRGBA = Exact<UMaterialExpressionConstant4Vector>(Input.Expression) != nullptr;
 	return (bRGB || bRGBA) && Input.Mask == 1 && Input.MaskR == 1 && Input.MaskG == 1 && Input.MaskB == 1 &&
 	       Input.MaskA == (bRGBA ? 1 : 0);
 }
 
-bool IsTemplateGraph(const UMaterial& Template)
+// The installed texture shader samples referenced texture zero. Keep
+// that object in the normal material cache so package relocation handles
+// it exactly like any other hard reference.
+const UTexture* DirectTexture(const UMaterial& Material, bool bTemplate)
 {
-	const UMaterialEditorOnlyData& Data = *Template.GetEditorOnlyData();
-	const auto* Color = Exact<UMaterialExpressionVectorParameter>(Data.BaseColor.Expression);
+	const auto& Pin = Material.GetEditorOnlyData()->EmissiveColor;
+	const auto Expressions = Material.GetExpressions();
+	const auto References = Material.GetReferencedTextures();
+	if (Pin.UseConstant || !FullOutput(Pin) || Expressions.Num() != 1 || Expressions[0].Get() != Pin.Expression ||
+	    !IsValid(Pin.Expression) || References.Num() != 1)
+	{
+		return nullptr;
+	}
+
+	const auto* Parameter = Exact<UMaterialExpressionTextureSampleParameter2D>(Pin.Expression);
+	const UMaterialExpressionTextureSample* Sample = Parameter;
+	if (Parameter)
+	{
+		if (Parameter->ParameterName != TEXT("Texture"))
+		{
+			return nullptr;
+		}
+	}
+	else if (!bTemplate)
+	{
+		Sample = Exact<UMaterialExpressionTextureSample>(Pin.Expression);
+	}
+	if (!Sample || Sample->Coordinates.Expression || Sample->TextureObject.Expression || Sample->MipValue.Expression ||
+	    Sample->CoordinatesDX.Expression || Sample->CoordinatesDY.Expression ||
+	    Sample->AutomaticViewMipBiasValue.Expression || Sample->ConstCoordinate != 0 ||
+	    Sample->SamplerType != SAMPLERTYPE_Color || Sample->SamplerSource != SSM_FromTextureAsset ||
+	    Sample->MipValueMode != TMVM_None || Sample->GatherMode != TGM_None || !Sample->AutomaticViewMipBias)
+	{
+		return nullptr;
+	}
+
+	const UTexture* Texture = Sample->Texture.Get();
+	if (!IsValid(Texture) || Texture->GetClass() != UTexture2D::StaticClass() || References[0].Get() != Texture ||
+	    !Texture->SRGB || Texture->VirtualTextureStreaming || Texture->Availability != ETextureAvailability::GPU ||
+	    UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture) != SAMPLERTYPE_Color || !Texture->IsAsset() ||
+	    !Texture->HasAnyFlags(RF_Public) ||
+	    Texture->HasAnyFlags(RF_Transient | RF_ClassDefaultObject | RF_NeedLoad | RF_NeedPostLoad) ||
+	    Texture->GetOutermost()->HasAnyPackageFlags(PKG_EditorOnly | PKG_UncookedOnly | PKG_ContainsMap))
+	{
+		return nullptr;
+	}
+	return Texture;
+}
+
+bool IsTemplateGraph(const UMaterial& Template, EKind Kind)
+{
+	if (Kind == EKind::UnlitTexture)
+	{
+		const UTexture* Default = DirectTexture(Template, true);
+		return Default && Default->GetPathName() == TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse");
+	}
+
+	const auto& Data = *Template.GetEditorOnlyData();
+	const auto& Pin = Kind == EKind::Lit ? Data.BaseColor : Data.EmissiveColor;
+	const auto* Color = Exact<UMaterialExpressionVectorParameter>(Pin.Expression);
+	if (!Template.GetReferencedTextures().IsEmpty() || Pin.UseConstant || !Color ||
+	    Color->ParameterName != TEXT("Color") || Color->bUseCustomPrimitiveData || !FullOutput(Pin))
+	{
+		return false;
+	}
+	const auto Expressions = Template.GetExpressions();
+	if (Kind == EKind::UnlitColor)
+	{
+		return Expressions.Num() == 1 && Expressions[0].Get() == Color;
+	}
 	const auto* Roughness = Exact<UMaterialExpressionScalarParameter>(Data.Roughness.Expression);
-	return Template.GetExpressions().Num() == 2 && !Data.BaseColor.UseConstant && !Data.Roughness.UseConstant &&
-	       Color && Color->ParameterName == TEXT("Color") && !Color->bUseCustomPrimitiveData && Roughness &&
+	return Expressions.Num() == 2 && !Data.Roughness.UseConstant && Roughness &&
 	       Roughness->ParameterName == TEXT("Roughness") && !Roughness->bUseCustomPrimitiveData &&
-	       FullOutput(Data.BaseColor) && FullOutput(Data.Roughness);
+	       FullOutput(Data.Roughness);
 }
 
 enum class EPin
@@ -153,35 +229,39 @@ public:
 		}
 
 		const auto& Data = *Material.GetEditorOnlyData();
-		if ((Data.BaseColor.Expression && Data.BaseColor.UseConstant) ||
-		    (Data.Roughness.Expression && Data.Roughness.UseConstant))
+		const bool bLit = Out.Kind == EKind::Lit;
+		const auto& Color = bLit ? Data.BaseColor : Data.EmissiveColor;
+		if ((Color.Expression && Color.UseConstant) || (Data.Roughness.Expression && Data.Roughness.UseConstant))
 		{
 			return false;
 		}
-		if (Data.BaseColor.Expression)
+		if (Color.Expression)
 		{
-			Out.Color = ExpressionIndex(Data.BaseColor, EPin::Color);
+			Out.Color = ExpressionIndex(Color, EPin::Color);
 		}
 		else
 		{
-			const FVector4f Default = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_BaseColor);
-			Out.Color =
-			    Literal(EOperation::RGB, Data.BaseColor.UseConstant ? Data.BaseColor.Constant
-			                                                        : FLinearColor(Default.X, Default.Y, Default.Z));
+			const FVector4f Default =
+			    FMaterialAttributeDefinitionMap::GetDefaultValue(bLit ? MP_BaseColor : MP_EmissiveColor);
+			Out.Color = Literal(EOperation::RGB,
+			                    Color.UseConstant ? Color.Constant : FLinearColor(Default.X, Default.Y, Default.Z));
 		}
-		if (Data.Roughness.Expression)
+		if (bLit)
 		{
-			Out.Roughness = ExpressionIndex(Data.Roughness, EPin::Roughness);
-		}
-		else
-		{
-			Out.Roughness =
-			    Scalar(Data.Roughness.UseConstant ? Data.Roughness.Constant
-			                                      : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X);
+			if (Data.Roughness.Expression)
+			{
+				Out.Roughness = ExpressionIndex(Data.Roughness, EPin::Roughness);
+			}
+			else
+			{
+				Out.Roughness = Scalar(Data.Roughness.UseConstant
+				                           ? Data.Roughness.Constant
+				                           : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X);
+			}
 		}
 		// Unvisited expressions may represent custom outputs outside the
 		// regular input list. This compiler cannot discard them.
-		if (Out.Color == INDEX_NONE || Out.Roughness == INDEX_NONE || Indices.Num() != Expressions.Num())
+		if (Out.Color == INDEX_NONE || (bLit && Out.Roughness == INDEX_NONE) || Indices.Num() != Expressions.Num())
 		{
 			return false;
 		}
@@ -382,21 +462,47 @@ private:
 bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FString& Error)
 {
 	using namespace SurfaceCompilation;
-	if (!IsSurface(Material))
+	const bool bUnlit = Material.GetShadingModels().GetShadingModelField() == (1u << MSM_Unlit);
+	if (!IsSurface(Material, bUnlit))
 	{
-		Error = TEXT("Expected a single-sided, opaque DefaultLit surface with only color and roughness inputs.");
+		Error =
+		    TEXT("Expected a single-sided opaque surface with only lit color and roughness or unlit emissive color.");
 		return false;
 	}
+
 	FProgram Program;
-	if (!FCompiler().Compile(Material, Program))
+	const TCHAR* Path = TemplatePath;
+	if (!Material.GetReferencedTextures().IsEmpty())
 	{
-		Error = TEXT("Unsupported surface expression, component mask, parameter binding or graph topology.");
-		return false;
+		const UTexture* Texture = bUnlit ? DirectTexture(Material, false) : nullptr;
+		if (!Texture)
+		{
+			Error =
+			    TEXT("Expected one direct RGB sample of a persistent sRGB Texture2D using UV0 and the asset sampler.");
+			return false;
+		}
+		Path = TextureTemplatePath;
+		Program.Kind = EKind::UnlitTexture;
+		Program.TexturePath = Texture->GetPathName().ToLower();
 	}
-	auto* Template = LoadObject<UMaterial>(nullptr, TemplatePath);
-	if (!IsValid(Template) || Template->GetClass() != UMaterial::StaticClass() ||
-	    Template->GetPathName() != TemplatePath || !ModContent::MaterialIR::IsTemplate(*Template) ||
-	    !IsSurface(*Template) || !IsTemplateGraph(*Template) || !CompatibleSettings(Material, *Template) ||
+	else
+	{
+		if (bUnlit)
+		{
+			Path = ColorTemplatePath;
+			Program.Kind = EKind::UnlitColor;
+		}
+		if (!FCompiler().Compile(Material, Program))
+		{
+			Error = TEXT("Unsupported surface expression, component mask, parameter binding or graph topology.");
+			return false;
+		}
+	}
+
+	auto* Template = LoadObject<UMaterial>(nullptr, Path);
+	if (!IsValid(Template) || Template->GetClass() != UMaterial::StaticClass() || Template->GetPathName() != Path ||
+	    !ModContent::MaterialIR::IsTemplate(*Template) || !IsSurface(*Template, bUnlit) ||
+	    !IsTemplateGraph(*Template, Program.Kind) || !CompatibleSettings(Material, *Template) ||
 	    !ModContent::MaterialIR::EncodeProgram(*Template, Program.Template))
 	{
 		Error = TEXT("The installed surface shader does not support this material's bindings or rendering settings.");

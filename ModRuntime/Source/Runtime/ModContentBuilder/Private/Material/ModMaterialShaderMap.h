@@ -4,26 +4,19 @@
  */
 #pragma once
 
+#include "Material/ModSurfaceProgram.h"
 #include "MaterialShared.h"
-
-namespace ModContent
-{
-struct FResourceSlot;
-
-namespace SurfaceIR
-{
-struct FProgram;
-}
-} // namespace ModContent
 
 /// Trusted shader objects from the running engine.
 namespace ModContent::MaterialMaps
 {
-/** @brief Numeric defaults in one authenticated native shader image.
+/** @brief Binding layout of one authenticated native shader image.
  * @details Workers receive offsets and copies of the original values.
  */
 struct FSurfaceLayout
 {
+	/// Interface established from the installed material on the host.
+	SurfaceIR::EKind Kind = SurfaceIR::EKind::Lit;
 	/// Hash of the original cooked material map.
 	FSHAHash Identity;
 	/// Captured feature level of this permutation.
@@ -42,10 +35,24 @@ struct FSurfaceLayout
 	int32 IdentityOffset = INDEX_NONE;
 	/// Location of the frozen object in the selected output stream.
 	int32 ImageOffset = INDEX_NONE;
+	/// Location of the frozen default value array in the image.
+	int32 DefaultsHeader = INDEX_NONE;
+	/// Original numeric default storage, possibly shared with other data.
+	int32 DefaultsStart = INDEX_NONE;
+	/// Validated length of the numeric default array.
+	int32 DefaultsSize = 0;
+	/// Offset of Color's default index within the frozen image.
+	int32 ColorIndex = INDEX_NONE;
+	/// Offset of Roughness's default index when present.
+	int32 RoughnessIndex = INDEX_NONE;
 	/// Byte offset of the global color inside the frozen object.
 	int32 ColorOffset = INDEX_NONE;
 	/// Byte offset of roughness inside the frozen object.
 	int32 RoughnessOffset = INDEX_NONE;
+	/// Location of the read-only sampled texture index in the image.
+	int32 TextureIndexOffset = INDEX_NONE;
+	/// Location of the corresponding native sampler source.
+	int32 SamplerOffset = INDEX_NONE;
 	/// Four original float components in UE memory image order.
 	FLinearColor Color = FLinearColor::Black;
 	/// Original scalar default.
@@ -57,10 +64,10 @@ struct FSurfaceLayout
 	 */
 	bool Matches(TConstArrayView<uint8> Bytes) const;
 
-	/** @brief Tests a relocation against the two numeric defaults.
+	/** @brief Tests a relocation against the validated binding fields.
 	 * @param Offset Offset in the frozen object.
 	 * @param Size Byte count of the relocation.
-	 * @return True if the relocation would touch either default.
+	 * @return True if a relocation overlaps a protected field.
 	 */
 	bool Overlaps(int32 Offset, int32 Size) const;
 };
@@ -97,13 +104,14 @@ struct FProgram
 	TArray<uint8> Stream;
 };
 
-/** @brief Snapshots the built-in surface shader's numeric parameters.
+/** @brief Snapshots a surface shader's native bindings.
  * @param Resource Installed host resource on the game thread.
  * @param Variant Retained shader map matching the resource.
+ * @param Kind Binding contract identified by the host asset path.
  * @pre The caller has established the host material's identity.
  * @failure An unsupported layout can still be used as an exact import.
  */
-void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant);
+void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, SurfaceIR::EKind Kind);
 
 /** @brief Specializes uniform defaults in a copy of a native stream.
  * @param TemplateProgram Selected and authenticated host shader variants.

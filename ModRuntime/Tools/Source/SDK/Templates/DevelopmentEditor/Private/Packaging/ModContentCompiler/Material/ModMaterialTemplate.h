@@ -11,7 +11,7 @@ class UMaterialInterface;
 /// Author-side shader graph matching for portable materials.
 namespace Mod::Editor
 {
-/** @brief Resolves a shared program or compiles a uniform surface.
+/** @brief Resolves a shared program or compiles a portable surface.
  * @param Material Fully loaded material or static constant instance.
  * @param Slot Receives the program selector and any surface expressions.
  * @param Error Diagnostic when no compatible host graph is available.

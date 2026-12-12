@@ -235,7 +235,7 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCo
 			if (Surface.ImageSize &&
 			    (PatchSize > Surface.ImageSize - int32(Offset) || Surface.Overlaps(int32(Offset), PatchSize)))
 			{
-				// No relocation may alias the numeric defaults. An exact
+				// No relocation may alias a protected binding. An exact
 				// import can still use the original unmodified stream.
 				Surface = {};
 			}

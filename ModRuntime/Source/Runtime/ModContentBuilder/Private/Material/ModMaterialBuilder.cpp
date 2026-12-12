@@ -30,8 +30,33 @@ struct FMaterialMapCatalog
 
 namespace MaterialMaps
 {
-// The host lookup uses the exact v2 selector in either protocol. No
-// expression data from a surface can nominate a different shader owner.
+// Both request validation and game-thread capture identify the target
+// layout from this closed set of installed base materials.
+struct FSurfaceOwner
+{
+	const TCHAR* Path;
+	SurfaceIR::EKind Kind;
+	uint32 Version;
+};
+
+const FSurfaceOwner* SurfaceOwner(const FString& Path)
+{
+	static constexpr FSurfaceOwner Owners[] = {
+	    {SurfaceIR::TemplatePath, SurfaceIR::EKind::Lit, SurfaceIR::Version},
+	    {SurfaceIR::ColorTemplatePath, SurfaceIR::EKind::UnlitColor, SurfaceIR::UnlitVersion},
+	    {SurfaceIR::TextureTemplatePath, SurfaceIR::EKind::UnlitTexture, SurfaceIR::UnlitVersion}};
+	for (const FSurfaceOwner& Owner : Owners)
+	{
+		if (Path.Equals(Owner.Path, ESearchCase::IgnoreCase))
+		{
+			return &Owner;
+		}
+	}
+	return nullptr;
+}
+
+// Deduplicate by the exact v2 selector. In particular a mod texture
+// path is never an instruction to load a host shader owner.
 struct FSelection
 {
 	SurfaceIR::FProgram Surface;
@@ -40,7 +65,7 @@ struct FSelection
 
 	bool Read(const FResourceSlot& Slot, FString& Error)
 	{
-		const bool bSurface = Slot.Version == SurfaceIR::Version;
+		const bool bSurface = Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
 		    Slot.Input.Num() > MaterialIR::MaxProgramSize)
@@ -68,8 +93,9 @@ struct FSelection
 		{
 			FString Base;
 			Reader << Base;
-			if (Reader.IsError() || StaticInstance || !Owner.Equals(SurfaceIR::TemplatePath, ESearchCase::IgnoreCase) ||
-			    !Base.Equals(Owner, ESearchCase::CaseSensitive))
+			const FSurfaceOwner* Expected = SurfaceOwner(Owner);
+			if (Reader.IsError() || StaticInstance || !Expected || Expected->Kind != Surface.Kind ||
+			    Expected->Version != Slot.Version || !Base.Equals(Owner, ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("A portable surface must select the installed base material.");
 				return false;
@@ -85,7 +111,7 @@ struct FSelection
 	}
 };
 
-bool CaptureVariant(FMaterialResource& Resource, FProgram& Program, bool bSurfaceTemplate)
+bool CaptureVariant(FMaterialResource& Resource, FProgram& Program, const FSurfaceOwner* Surface)
 {
 	FMaterialShaderMap* Map = Resource.GetGameThreadShaderMap();
 	if (!Map || !Map->IsValidForRendering() || !Map->IsCompilationFinalized() || !Map->CompiledSuccessfully() ||
@@ -115,9 +141,9 @@ bool CaptureVariant(FMaterialResource& Resource, FProgram& Program, bool bSurfac
 	}
 	FVariant& Variant = Program.Variants.AddDefaulted_GetRef();
 	Variant.Map = Map;
-	if (bSurfaceTemplate)
+	if (Surface)
 	{
-		CaptureSurfaceLayout(Resource, Variant);
+		CaptureSurfaceLayout(Resource, Variant, Surface->Kind);
 	}
 	// A library may be closed after dispatch. Capture its identity now so
 	// the worker never indexes a detached shared shader resource.
@@ -141,10 +167,10 @@ bool CaptureVariant(FMaterialResource& Resource, FProgram& Program, bool bSurfac
 
 bool CaptureProgram(UMaterialInterface& Material, FProgram& Program)
 {
-	const bool bSurfaceTemplate = Material.GetClass() == UMaterial::StaticClass() &&
-	                              Material.GetPathName().Equals(SurfaceIR::TemplatePath, ESearchCase::IgnoreCase);
+	const FSurfaceOwner* Surface =
+	    Material.GetClass() == UMaterial::StaticClass() ? SurfaceOwner(Material.GetPathName()) : nullptr;
 	FMaterialResource* Active = Material.GetMaterialResource(GMaxRHIFeatureLevel);
-	if (!Active || !CaptureVariant(*Active, Program, bSurfaceTemplate))
+	if (!Active || !CaptureVariant(*Active, Program, Surface))
 	{
 		return false;
 	}
@@ -152,8 +178,7 @@ bool CaptureProgram(UMaterialInterface& Material, FProgram& Program)
 	{
 		const auto Quality = static_cast<EMaterialQualityLevel::Type>(Index);
 		FMaterialResource* Other = Material.GetMaterialResource(GMaxRHIFeatureLevel, Quality);
-		if (Other && Other != Active && Other->GetGameThreadShaderMap() &&
-		    !CaptureVariant(*Other, Program, bSurfaceTemplate))
+		if (Other && Other != Active && Other->GetGameThreadShaderMap() && !CaptureVariant(*Other, Program, Surface))
 		{
 			return false;
 		}
@@ -173,7 +198,7 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 	Keys.Sort();
 	// The active runtime quality can affect which native maps the
 	// host retains. Bind that choice before cache lookup.
-	TArray<FString> Fields{TEXT("UMF.MaterialMaps.5"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel)};
+	TArray<FString> Fields{TEXT("UMF.MaterialMaps.7"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel)};
 	for (const FString& Key : Keys)
 	{
 		const FProgram& Program = Catalog.Programs.FindChecked(Key);
@@ -319,7 +344,7 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		return false;
 	}
 	const FMaterialMapCatalog& Catalog = *Profile.MaterialMaps;
-	const bool bSurface = Slot.Version == SurfaceIR::Version;
+	const bool bSurface = Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 	const auto* Program = Catalog.Programs.Find(Selection.Key);
 	const TArray<uint8>& Binding = bSurface ? Selection.Surface.Template : Slot.Input;
 	if (!Program || Program->Bindings != Binding || (bSurface && !Program->bBaseMaterial))

@@ -28,11 +28,15 @@ public:
 private:
 	void AddHostPackagesToCook(TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>&)
 	{
-		// The cooker must retain the surface shader even if the game
-		// has no direct references to the engine's basic shapes.
-		const FString SurfacePackage =
-		    FPackageName::ObjectPathToPackageName(FString(ModContent::SurfaceIR::TemplatePath));
-		Packages.AddUnique(FName(*SurfacePackage));
+		// A host may use none of these shader owners in its own maps.
+		// Cook them as normal assets for the selected target platforms.
+		const TCHAR* const Surfaces[] = {ModContent::SurfaceIR::TemplatePath, ModContent::SurfaceIR::ColorTemplatePath,
+		                                 ModContent::SurfaceIR::TextureTemplatePath};
+		for (const TCHAR* Path : Surfaces)
+		{
+			const FString Package = FPackageName::ObjectPathToPackageName(FString(Path));
+			Packages.AddUnique(FName(*Package));
+		}
 		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 		for (const FAssetData& Asset : FindExportCandidates(Registry, GetExportContentRoots(), false))
 		{

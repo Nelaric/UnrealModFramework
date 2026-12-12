@@ -11,7 +11,7 @@ class UMaterial;
 /// SDK material serialization.
 namespace Mod::Editor
 {
-/** @brief Compiles a surface using the installed two-input lit shader.
+/** @brief Compiles a lit or emissive surface against its installed shader.
  * @param Material Authored base material with editor expressions.
  * @param Slot Receives the symbolic template and expressions.
  * @param Error Receives a diagnostic on failure.
