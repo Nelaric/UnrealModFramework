@@ -194,10 +194,14 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 		Class.Kind =
 		    Implementation.ExecutorKind == TEXT("Wasm") ? Env::EExecutorKind::Wasm : Env::EExecutorKind::Blueprint;
 		bHasWasm |= Class.Kind == Env::EExecutorKind::Wasm;
-		if (!IsPublishedParent(Class, Registry, Definitions) ||
-		    (Class.Kind == Env::EExecutorKind::Blueprint && !IsPackageClass(*Lease, Class.Entry)))
+		if (!IsPublishedParent(Class, Registry, Definitions))
 		{
-			Error = Class.ClassId + TEXT(": invalid SDK parent, scope or Blueprint entry ") + Class.ParentTypeId;
+			Error = Class.ClassId + TEXT(": invalid SDK parent or scope for ") + Class.ParentTypeId;
+			return false;
+		}
+		if (Class.Kind == Env::EExecutorKind::Blueprint && !IsPackageClass(*Lease, Class.Entry))
+		{
+			Error = Class.ClassId + TEXT(": invalid Blueprint package entry ") + Class.Entry;
 			return false;
 		}
 		if (!ValidateCallbacks(Class, Implementation, *Lease, Registry, Definitions, Grants, Error))

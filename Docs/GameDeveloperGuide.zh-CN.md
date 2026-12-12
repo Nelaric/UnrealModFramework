@@ -30,7 +30,7 @@
 
 设置页将改动保存到 `Config/DefaultGameMod.ini`。在 **启用的分发平台** 中添加实例名后，可展开 **平台实例设置** 配置对应平台。移除实例会保留它的配置节。
 
-升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。框架不再读取旧位置的 Mod 设置。
+升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。加载器会继续识别 `DefaultGame.ini` 的 `[ModLoader]` 节中已有的 `bLoadAtStartup`、`bWatchForChanges` 和 `bPrepareWorldAtStartup`。这三个设置逐项优先采用 `GameMod` 配置层级中的值。兼容读取不涉及信任名单、归档固定规则或授权。
 
 ~~~ini
 [ModSDK]
@@ -143,7 +143,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 三种入口都使用相同的 `FLoadPolicy`。跨平台资产要求宿主契约和原生序列化协议兼容。旧版 Cooked 内容须匹配宿主平台、架构、UE 构建和容器后端。包根或路径冲突会导致准入失败。加载器还会复核归档是否与发现阶段选中的内容一致。同一归档的多份副本只加载一次。同一 GUID 和版本对应不同内容时，版本号无法区分这些归档，可通过精确摘要固定其中一份。
 
-游戏也可以使用默认目录发现本地文件。只使用显式加载时，可在游戏的 `[ModLoader]` 配置节设置 `bLoadAtStartup=False`。
+游戏默认从下列目录发现本地文件。对于自行管理加载的游戏，`bLoadAtStartup` 控制启动发现，`bPrepareWorldAtStartup` 控制自动创建会话。先加载选中的归档，再启动会话。会话存续期间，已选包集合保持固定。
 
 | 宿主 | 顶层 `.mod` 文件目录 |
 | --- | --- |

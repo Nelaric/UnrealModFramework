@@ -1,5 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-// Compare package claims to the compiled GameExport catalog and the actual UE class.
+/** @file ModBPAdmission.cpp
+ * @brief Checks Blueprint entries against host types and loaded classes.
+ */
 #include "ModBPInternal.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -39,6 +41,30 @@ bool IsPublishedParent(const UClass* Parent, Env::EScope Scope)
 	}
 	return Scope == Env::EScope::World && Parent->IsChildOf(UModBehavior::StaticClass()) &&
 	       Parent->GetOutermost()->GetFName() == TEXT("/Script/GameExport");
+}
+
+// ModLoader publishes its GameInstance events even in games without
+// GameExport. Enumerate the actual overrides, including those omitted
+// from the manifest. The common binding path checks each signature.
+bool DescribeInstance(const UClass* Implementation, FString& Id, FString& Scope, FVisitCallback Visit)
+{
+	const UClass* Parent = Implementation->GetSuperClass();
+	if (Parent != UModInstance::StaticClass())
+	{
+		return false;
+	}
+	Id = Parent->GetPathName();
+	Scope = TEXT("GameInstance");
+	for (const TCHAR* Operation : {TEXT("OnModLoadCompleted"), TEXT("OnModBeforeUnload"), TEXT("OnModRegister"),
+	                               TEXT("OnModBind"), TEXT("OnModWorldClosing")})
+	{
+		const FString Entry = FString(TEXT("Execute")) + Operation;
+		if (Implementation->IsFunctionImplementedInScript(FName(*Entry)))
+		{
+			Visit(Operation, TEXT("umf.lifecycle.v1"), TEXT("Lifecycle"), *Entry);
+		}
+	}
+	return true;
 }
 
 bool RegistryMatches(IAssetRegistry& Registry, FName Package, const FString& Entry, const UClass& Parent)
@@ -181,9 +207,19 @@ FSDKRegistration::~FSDKRegistration()
 
 UClass* FindParent(const FString& ParentTypeId, Env::EScope Scope)
 {
-	if (!IsInGameThread() || !VisitParents || ParentTypeId.IsEmpty())
+	if (!IsInGameThread() || ParentTypeId.IsEmpty())
 	{
 		return nullptr;
+	}
+	if (!VisitParents)
+	{
+		// Only the built-in parent can be known without the game's catalog.
+		// A registered catalog remains authoritative even on a failed lookup.
+		UClass* Parent = UModInstance::StaticClass();
+		return Scope == Env::EScope::GameInstance && IsPublishedParent(Parent, Scope) &&
+		               Equal(ParentTypeId, Parent->GetPathName())
+		           ? Parent
+		           : nullptr;
 	}
 	UClass* Result = nullptr;
 	int32 Count = 0;
@@ -254,7 +290,7 @@ bool AdmitEntry(const Loader::FMountedPackage& Package, const Env::FClassDesc& D
 bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FString& OutError)
 {
 	const auto* Parent = FindParent(Description.ParentTypeId, Description.Scope);
-	if (!Parent || !DescribeClass)
+	if (!Parent)
 	{
 		OutError = TEXT("Blueprint SDK parent is unavailable: ") + Description.ParentTypeId;
 		return false;
@@ -263,7 +299,8 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	// discover whether it belongs to the published SDK.
 	TStrongObjectPtr<UClass> Class(LoadClass<UObject>(nullptr, *Description.Entry, nullptr, LOAD_NoRedirects));
 	if (!IsValid(Class.Get()) || !Equal(Class->GetPathName(), Description.Entry) || Class->GetSuperClass() != Parent ||
-	    !Cast<UBlueprintGeneratedClass>(Class.Get()))
+	    !Cast<UBlueprintGeneratedClass>(Class.Get()) ||
+	    Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Native))
 	{
 		OutError = TEXT("Blueprint does not directly extend its declared SDK parent: ") + Description.Entry;
 		return false;
@@ -274,23 +311,24 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	}
 	FString Id, Scope;
 	TArray<FOverride> Bindings;
-	const bool bDescribed = DescribeClass(
-	    Class.Get(), Id, Scope,
-	    [&](const TCHAR* Operation, const TCHAR* Signature, const TCHAR* Stage, const TCHAR* Entry)
-	    {
-		    FOverride& Override = Bindings.AddDefaulted_GetRef();
-		    Override.Callback = {Operation, Signature, Stage};
-		    const FName Name(Entry);
-		    UFunction* Function = Class->FindFunctionByName(Name);
-		    const UFunction* Published = Parent->FindFunctionByName(Name);
-		    if (Function && Published && Function->GetOuter() == Class.Get() &&
-		        Function->GetSuperFunction() == Published && Function->IsSignatureCompatibleWith(Published) &&
-		        (Name == GET_FUNCTION_NAME_CHECKED(UModInstance, ExecuteOnModLoadCompleted) ||
-		         (Function->NumParms == 0 && Function->ParmsSize == 0)))
-		    {
-			    Override.Function = Function;
-		    }
-	    });
+	const FDescribeClass Describe = DescribeClass ? DescribeClass : &DescribeInstance;
+	const bool bDescribed =
+	    Describe(Class.Get(), Id, Scope,
+	             [&](const TCHAR* Operation, const TCHAR* Signature, const TCHAR* Stage, const TCHAR* Entry)
+	             {
+		             FOverride& Override = Bindings.AddDefaulted_GetRef();
+		             Override.Callback = {Operation, Signature, Stage};
+		             const FName Name(Entry);
+		             UFunction* Function = Class->FindFunctionByName(Name);
+		             const UFunction* Published = Parent->FindFunctionByName(Name);
+		             if (Function && Published && Function->GetOuter() == Class.Get() &&
+		                 Function->GetSuperFunction() == Published && Function->IsSignatureCompatibleWith(Published) &&
+		                 (Name == GET_FUNCTION_NAME_CHECKED(UModInstance, ExecuteOnModLoadCompleted) ||
+		                  (Function->NumParms == 0 && Function->ParmsSize == 0)))
+		             {
+			             Override.Function = Function;
+		             }
+	             });
 	const TCHAR* Expected = Description.Scope == Env::EScope::GameInstance ? TEXT("GameInstance") : TEXT("World");
 	if (!bDescribed || !Equal(Id, Description.ParentTypeId) || !Scope.Equals(Expected, ESearchCase::CaseSensitive) ||
 	    !MatchesOverrides(Bindings, Description.Callbacks))

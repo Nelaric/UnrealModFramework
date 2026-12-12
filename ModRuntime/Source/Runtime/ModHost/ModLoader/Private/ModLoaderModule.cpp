@@ -286,7 +286,7 @@ TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Di
 			return Results;
 		}
 	}
-	bool bWatch = GConfig->GetBoolOrDefault(ConfigSection, TEXT("bWatchForChanges"), true, Mod::GameModIni());
+	bool bWatch = Mod::ShouldWatchForModChanges();
 #if PLATFORM_ANDROID || PLATFORM_IOS
 	bWatch = bWatch && Files.DirectoryExists(*Directory);
 #endif
@@ -306,8 +306,7 @@ TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Di
 void FModLoaderModule::LoadAtStartup()
 {
 	const bool bHasSource = StartupPackageSource().IsBound();
-	if (!bHasSource &&
-	    (!GConfig || !GConfig->GetBoolOrDefault(ConfigSection, TEXT("bLoadAtStartup"), true, Mod::GameModIni())))
+	if (!bHasSource && (!GConfig || !Mod::ShouldLoadModsAtStartup()))
 	{
 		return;
 	}

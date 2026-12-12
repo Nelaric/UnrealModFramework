@@ -89,8 +89,10 @@ public:
 	FSDKRegistration& operator=(const FSDKRegistration&) = delete;
 };
 
-/** @brief Resolves an SDK parent without loading a Mod asset.
- * @param ParentTypeId Case-sensitive ID from the published native catalog.
+/** @brief Resolves a host parent without loading a Mod asset.
+ * @details Without a generated catalog, only the built-in ModInstance
+ * parent in GameInstance scope is available.
+ * @param ParentTypeId Case-sensitive published native parent ID.
  * @param Scope Lifetime required of the parent class.
  * @return A borrowed parent, or null outside the game thread or if the
  * entry is missing, ambiguous or incompatible with the scope.

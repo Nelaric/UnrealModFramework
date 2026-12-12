@@ -4,7 +4,6 @@
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
-#include "Misc/ConfigCacheIni.h"
 #include "ModGameConfig.h"
 #include "ModAPIHost.h"
 #include "ModAPINative.h"
@@ -71,8 +70,7 @@ void UModAPIHostSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	GetGameInstance()->OnLocalPlayerRemovedEvent.AddUObject(this, &UModAPIHostSubsystem::CloseLocalPlayer);
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UModAPIHostSubsystem::OnWorldCleanup);
-	if (!IsRunningCommandlet() && GConfig &&
-	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, Mod::GameModIni()))
+	if (!IsRunningCommandlet() && Mod::ShouldPrepareModWorldAtStartup())
 	{
 		auto& Loader = Mod::Loader::IModLoaderModule::Get();
 		LoadCompletionHandle = Loader.OnLoadCompleted().AddUObject(this, &UModAPIHostSubsystem::OnModLoadCompleted);

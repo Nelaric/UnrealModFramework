@@ -21,7 +21,7 @@ namespace
 {
 bool LoadAtStartup()
 {
-	return !GConfig || GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bLoadAtStartup"), true, Mod::GameModIni());
+	return !GConfig || Mod::ShouldLoadModsAtStartup();
 }
 
 FModManagementResult Busy()

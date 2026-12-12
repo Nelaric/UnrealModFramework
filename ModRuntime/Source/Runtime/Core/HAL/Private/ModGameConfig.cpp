@@ -1,7 +1,10 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-// Load the custom hierarchy once, keeping UE platform layers and command-line overrides.
+/** @file ModGameConfig.cpp
+ * @brief Resolves runtime config layers and automatic startup policy.
+ */
 #include "ModGameConfig.h"
 
+#include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
 
@@ -16,5 +19,39 @@ const FString& GameModIni()
 		return Path;
 	}();
 	return Filename;
+}
+
+namespace
+{
+// Restrict Game.ini compatibility to these three startup decisions.
+// Trust, grants and package selection must still come from GameMod.
+bool StartupFlag(const TCHAR* Key)
+{
+	if (!GConfig)
+	{
+		return true;
+	}
+	bool bEnabled;
+	if (GConfig->GetBool(TEXT("ModLoader"), Key, bEnabled, GameModIni()))
+	{
+		return bEnabled;
+	}
+	return GConfig->GetBoolOrDefault(TEXT("ModLoader"), Key, true, GGameIni);
+}
+} // namespace
+
+bool ShouldLoadModsAtStartup()
+{
+	return StartupFlag(TEXT("bLoadAtStartup"));
+}
+
+bool ShouldWatchForModChanges()
+{
+	return StartupFlag(TEXT("bWatchForChanges"));
+}
+
+bool ShouldPrepareModWorldAtStartup()
+{
+	return GConfig && StartupFlag(TEXT("bPrepareWorldAtStartup"));
 }
 } // namespace Mod

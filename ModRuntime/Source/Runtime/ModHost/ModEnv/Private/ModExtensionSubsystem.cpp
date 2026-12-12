@@ -4,7 +4,6 @@
 
 #include "Engine/Level.h"
 #include "Engine/World.h"
-#include "Misc/ConfigCacheIni.h"
 #include "ModGameConfig.h"
 #include "Misc/ScopeExit.h"
 #include "ModExtensionWorld.h"
@@ -66,8 +65,7 @@ void UModExtensionSubsystem::OnWorldBeginPlay(UWorld& World)
 void UModExtensionSubsystem::TryAutomaticPreparation(UWorld& World)
 {
 	if (State && State->Phase == EPhase::New && World.GetGameInstance() && World.GetNetMode() == NM_Standalone &&
-	    !World.bIsTearingDown && GConfig &&
-	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, Mod::GameModIni()))
+	    !World.bIsTearingDown && Mod::ShouldPrepareModWorldAtStartup())
 	{
 		// Wait until the loader has published the selected content. The
 		// next World tick runs outside the loader's multicast notification.

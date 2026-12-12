@@ -30,7 +30,7 @@ In the game project's Level Editor toolbar, click the **Mod logo** to the right 
 
 The settings page saves changes to `Config/DefaultGameMod.ini`. Add an instance name under **启用的分发平台** and expand **平台实例设置** to configure it. Removing the name leaves its configuration section intact.
 
-When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The framework no longer reads Mod settings from the old locations.
+When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The loader still honors existing `bLoadAtStartup`, `bWatchForChanges` and `bPrepareWorldAtStartup` values in the `[ModLoader]` section of `DefaultGame.ini`. Each key in the `GameMod` hierarchy takes precedence over its legacy value. This fallback never imports trust lists, pins or grants.
 
 ~~~ini
 [ModSDK]
@@ -143,7 +143,7 @@ The game developer chooses where players can download or import Mods, which Mods
 
 All three inputs use the same `FLoadPolicy`. Portable UE content requires a matching host contract and supported native serializers. Legacy cooked content must match the platform, architecture, UE build and backend. Root or path collisions fail admission. The loader also verifies that the file still matches the bytes selected during discovery. Two copies of the same archive count once. When different archives share a GUID and version, a version pin cannot distinguish them. An exact archive pin selects one digest.
 
-Games can also discover local files in the default directories. For explicit loading only, set `bLoadAtStartup=False` in the game's `[ModLoader]` section.
+By default, the game discovers local files in the directories below. In games that manage loading explicitly, `bLoadAtStartup` controls discovery and `bPrepareWorldAtStartup` controls automatic session creation. Finish loading the selected archives before starting the session. An active session keeps its package set fixed.
 
 | Host | Directory for top-level `.mod` files |
 | --- | --- |
