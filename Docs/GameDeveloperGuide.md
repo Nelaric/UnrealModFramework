@@ -72,9 +72,9 @@ Build the Editor or Game target from the IDE or with the stock UE build scripts.
 
 C++ automatic Hooks accept non-`const` instance members with any number of SDK-encodable parameters and a `void` or SDK-encodable result. An unsupported type produces a diagnostic at the declaration that identifies the function and its parameter or return type.
 
-UHT runs `ModTool header generate` to validate active C++ and saved Blueprint exports and prepare the C++ Hook sources. Fix diagnostics at the indicated source location. The distribution locates ModTool and libclang automatically. Set `UMF_MOD_TOOL_EXECUTABLE` to use a local ModTool build. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
+UHT runs `ModTool header generate --request GenerationRequest.json` to validate active C++ and saved Blueprint exports and prepare the C++ Hook sources. Fix diagnostics at the indicated source location. The distribution locates ModTool and libclang automatically. Set `UMF_MOD_TOOL_EXECUTABLE` to use a local ModTool build. Specify a matching library and resource directory with `UMF_MHT_LIBCLANG` and `UMF_MHT_CLANG_RESOURCE_DIR` when replacing libclang.
 
-For lexical diagnostics on declarations and options, run `ModTool header scan <game.uproject> <MetadataOptions.json>`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
+For lexical diagnostics on declarations and options, run `ModTool header scan --project Game.uproject --metadata-options MetadataOptions.json`. The matching Editor's commandlet below writes the options to `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json` by default. The host build consumes the generated artifact manifest.
 
 ~~~text
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended

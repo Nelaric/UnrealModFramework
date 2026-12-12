@@ -39,6 +39,15 @@ include(cmake/SDK.cmake)
 add_executable(ModTool
     Source/App/Application.cpp
     Source/App/Application.h
+    Source/App/CommandDefinition.cpp
+    Source/App/CommandDefinition.h
+    Source/App/CommandHelp.cpp
+    Source/App/CommandLineParser.cpp
+    Source/App/CommandLineParser.h
+    Source/App/HostBuild/InspectionCommands.cpp
+    Source/App/HostBuild/InspectionCommands.h
+    Source/App/HostBuild/UECommands.cpp
+    Source/App/HostBuild/UECommands.h
     Source/Workflows/DevelopmentSDK.cpp
     Source/Workflows/DevelopmentSDK.h
     Source/Workflows/EditorSDKTask.cpp

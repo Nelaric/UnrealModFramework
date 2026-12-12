@@ -104,7 +104,7 @@ public class ExportMetadata : ModuleRules
 		);
 		string Quote(string path) => OperatingSystem.IsWindows() ? QuoteCommandPath(path) : QuotePosixPath(path);
 		string buildCommand = Quote(modTool) + " build";
-		target.PreBuildSteps.Add($"{buildCommand} refresh-ue-watches --contexts {Quote(contexts)}");
+		target.PreBuildSteps.Add($"{buildCommand} refresh-generation-watches --contexts {Quote(contexts)}");
 		string receipt = TargetReceipt
 			.GetDefaultPath(project.Directory, target.Name, target.Platform, target.Configuration, target.Architectures)
 			.FullName;
@@ -116,7 +116,7 @@ public class ExportMetadata : ModuleRules
 		)
 		{
 			target.PostBuildSteps.Add(
-				$"{buildCommand} finalize-ue-target --contexts {Quote(contexts)} --ue-target-receipt {Quote(receipt)}"
+				$"{buildCommand} finalize-target --contexts {Quote(contexts)} --target-receipt {Quote(receipt)}"
 			);
 		}
 		if (target.Platform.IsInGroup(UnrealPlatformGroup.Apple))

@@ -81,14 +81,4 @@ internal static class ToolPlatform
 
 	internal static string LocalExecutable(string plugin) =>
 		Path.Combine(plugin, "Tools", "build", "ModTool", ExecutableName("ModTool"));
-
-	/// <summary>Adds the ModTool command group before the command and its arguments.</summary>
-	/// <returns>Arguments in the selected executable's expected order.</returns>
-	internal static string[] MakeToolArguments(string groupSelector, params string[] commandArguments)
-	{
-		var unifiedArguments = new string[commandArguments.Length + 1];
-		unifiedArguments[0] = groupSelector;
-		Array.Copy(commandArguments, 0, unifiedArguments, 1, commandArguments.Length);
-		return unifiedArguments;
-	}
 }

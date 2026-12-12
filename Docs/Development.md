@@ -18,6 +18,8 @@ Use Python 3.12 and a native C++20 toolchain. From the repository root, run Setu
 
 Setup uses CMake 3.20 or later. Its first dependency download requires network access. It verifies the dependency packages, prepares libclang with its matching resource headers and builds the Release `ModTool` executable under `ModRuntime/Tools/build/ModTool/`.
 
+Use `ModTool --help` to find a command group and `ModTool <group> --help` to list its public commands. Run `ModTool <group> <command> --help` for that command's named options. Command-line syntax errors return status 64. Diagnostics go to standard error so callers can read results from standard output.
+
 Run `python Setup/ConfigureTestSuite.py` from the repository root. This installs the current distribution as `TestSuite/Plugins/ModRuntime`. Rerun it after changing the plugin or tools. If it reports a manually installed copy, move that copy before staging the repository distribution.
 
 Build TestSuite with the matching UE installation. This example is for Windows x64.

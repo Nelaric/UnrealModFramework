@@ -57,7 +57,7 @@ public static class NativeBuildMetadata
 			MHTProcess.Run(
 				logger,
 				tool,
-				ToolPlatform.MakeToolArguments("build", "finalize-ue-target", "--contexts", watch, "--ue-target-receipt", receipt),
+				new[] { "build", "finalize-target", "--contexts", watch, "--target-receipt", receipt },
 				root,
 				600,
 				"ModRuntime linked host"
@@ -112,7 +112,7 @@ public static class NativeBuildMetadata
 				MHTProcess.Run(
 					logger,
 					tool,
-					ToolPlatform.MakeToolArguments("build", "process-native-ue-metadata", "--request", path),
+					new[] { "build", "process-native-metadata", "--request", path },
 					root,
 					600,
 					"ModRuntime build metadata",

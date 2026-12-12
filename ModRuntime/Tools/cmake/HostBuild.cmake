@@ -29,14 +29,6 @@ add_library(ModBuildToolCore STATIC
     Source/HostBuild/Unreal/UEProjectBuild.h
     Source/HostBuild/Unreal/UETargetReceipt.cpp
     Source/HostBuild/Unreal/UETargetReceipt.h
-    Source/App/HostBuild/CommandArguments.h
-    Source/App/HostBuild/HashCommand.cpp
-    Source/App/HostBuild/HashCommand.h
-    Source/App/HostBuild/InspectionCommands.cpp
-    Source/App/HostBuild/InspectionCommands.h
-    Source/App/HostBuild/UECommands.cpp
-    Source/App/HostBuild/UECommands.h
-    Source/App/HostBuild/Version.h
 )
 
 target_include_directories(ModBuildToolCore SYSTEM PRIVATE ThirdParty/nlohmann/include)

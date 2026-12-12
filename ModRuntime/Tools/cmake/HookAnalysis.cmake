@@ -11,8 +11,6 @@ add_library(ModSourceToolCore STATIC
     Source/Analysis/Hooks/Clang/CompileCommand.h
     Source/Analysis/Hooks/Clang/TranslationUnitParser.cpp
     Source/Analysis/Hooks/Clang/TranslationUnitParser.h
-    Source/App/Source/HostLinkHeader.cpp
-    Source/App/Source/HostLinkHeader.h
 )
 
 target_include_directories(ModSourceToolCore SYSTEM PRIVATE

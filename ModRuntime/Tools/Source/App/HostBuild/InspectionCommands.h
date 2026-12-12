@@ -5,28 +5,32 @@
  */
 #pragma once
 
-#include "App/HostBuild/CommandArguments.h"
+namespace Mod::Tools
+{
+class ParsedOptions;
+}
 
+/// Native artifact inspections exposed by ModTool's build group.
 namespace Mod::BuildTool
 {
 /// Reports archive, extension and binary inspection results to callers.
 class InspectionCommands
 {
 public:
-	/** @brief Inspects the archive for the inspection commands.
-	 * @param Command Command supplied for the current operation.
-	 * @return Inspect archive value produced by the operation.
+	/** @brief Checks a static archive and reports the symbols and file digest as JSON.
+	 * @param Arguments Validated archive path, target and required symbol options.
+	 * @return The status of writing the JSON report. Business errors may throw.
 	 */
-	static int InspectArchive(const CommandArguments& Command);
-	/** @brief Inspects the extension for the inspection commands.
-	 * @param Command Command supplied for the current operation.
-	 * @return Inspect extension value produced by the operation.
+	static int InspectArchive(const Tools::ParsedOptions& Arguments);
+	/** @brief Checks a native Mod extension and reports its file digest as JSON.
+	 * @param Arguments Validated extension path and native target options.
+	 * @return The status of writing the JSON report. Business errors may throw.
 	 */
-	static int InspectExtension(const CommandArguments& Command);
-	/** @brief Inspects the binary for the inspection commands.
-	 * @param Command Command supplied for the current operation.
-	 * @return Inspect binary value produced by the operation.
+	static int InspectExtension(const Tools::ParsedOptions& Arguments);
+	/** @brief Checks a linked image and reports its file digest as JSON.
+	 * @param Arguments Validated image path, native target and image kind options.
+	 * @return The status of writing the JSON report. Business errors may throw.
 	 */
-	static int InspectBinary(const CommandArguments& Command);
+	static int InspectBinary(const Tools::ParsedOptions& Arguments);
 };
 } // namespace Mod::BuildTool

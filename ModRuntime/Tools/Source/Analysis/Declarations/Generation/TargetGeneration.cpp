@@ -39,7 +39,7 @@ struct GenerationRequest
 
 void BuildTargetArtifacts(GenerationInput Input, const GenerationRequest& Request)
 {
-	Tools::BuildProgress Progress("ModHeaderTool", 4 + DeclarationAnalyzer::PlannedSteps(Input));
+	Tools::BuildProgress Progress("ModTool header", 4 + DeclarationAnalyzer::PlannedSteps(Input));
 	Progress.Advance("Analyze declarations for " + Input.Target);
 	const fs::path AnalysisDatabase = Input.Database;
 	auto Model = DeclarationAnalyzer::Analyze(std::move(Input), Request.MetadataOptions, Request.ClangLibrary,

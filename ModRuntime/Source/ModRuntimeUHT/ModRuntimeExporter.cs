@@ -231,7 +231,7 @@ internal static class ModRuntimeExporter
 			targetName,
 			output
 		);
-		string[] generateArguments = new[] { "header", "generate", request };
+		string[] generateArguments = new[] { "header", "generate", "--request", request };
 		MHTProcess.Run(factory.Session.Logger, executable, generateArguments, projectRoot, timeout);
 		string generatedManifest = Path.Combine(
 			output,
@@ -246,9 +246,10 @@ internal static class ModRuntimeExporter
 				MHTProcess.Run(
 					factory.Session.Logger,
 					buildTool,
-					ToolPlatform.MakeToolArguments(
+					new[]
+					{
 						"build",
-						"stage-ue-host-sources",
+						"stage-host-sources",
 						"--project",
 						project,
 						"--target",
@@ -256,8 +257,8 @@ internal static class ModRuntimeExporter
 						"--platform",
 						platform,
 						"--configuration",
-						configuration
-					),
+						configuration,
+					},
 					projectRoot,
 					timeout,
 					"ModRuntime source copies"

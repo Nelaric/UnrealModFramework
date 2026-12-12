@@ -713,7 +713,8 @@ void MetadataBundle::Prepare(const UEHookTarget& Producer, EPhase Phase)
 	{
 		if (CachedTargetType != "Editor")
 		{
-			throw std::runtime_error("Metadata preparation requires an Editor target. Use build-ue-target for a Game.");
+			throw std::runtime_error("Metadata preparation requires an Editor target. Use 'ModTool build "
+			                         "build-target-from-metadata' for a Game.");
 		}
 		std::cerr << "UMF metadata bundle is current.\n";
 		return;

@@ -24,18 +24,8 @@ add_library(ModSDKToolCore STATIC
     Source/SDK/Bundle/BundleReuse.h
     Source/SDK/Bundle/SDKBundle.cpp
     Source/SDK/Bundle/SDKBundle.h
-    Source/App/SDK/CommandOptions.cpp
-    Source/App/SDK/CommandOptions.h
-    Source/App/SDK/EditorBuildCommand.cpp
-    Source/App/SDK/EditorBuildCommand.h
-    Source/App/SDK/EditorBuildOptions.cpp
-    Source/App/SDK/EditorBuildOptions.h
     Source/App/SDK/ResultOutput.cpp
     Source/App/SDK/ResultOutput.h
-    Source/App/SDK/SDKBuildCommands.cpp
-    Source/App/SDK/SDKBuildCommands.h
-    Source/App/SDK/SDKInspectCommand.cpp
-    Source/App/SDK/SDKInspectCommand.h
     Source/SDK/Editor/AuthorToolchains.cpp
     Source/SDK/Editor/AuthorToolchains.h
     Source/SDK/Editor/DevelopmentEditorResources.h

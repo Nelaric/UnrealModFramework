@@ -133,7 +133,7 @@ public:
 	fs::path Directory;
 	Json State;
 	UEHookTarget Target;
-	Tools::BuildProgress Progress{"ModBuildTool", 4};
+	Tools::BuildProgress Progress{"ModTool sdk", 4};
 };
 
 Json ReadSDKSettings(const UEHookTarget& Target)
@@ -148,7 +148,7 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	{
 		throw std::runtime_error("The SDK task has already used its one Editor restart.");
 	}
-	Tools::BuildProgress Progress("ModBuildTool", bUpdate ? 3 : 2);
+	Tools::BuildProgress Progress("ModTool sdk", bUpdate ? 3 : 2);
 	Progress.Advance("Wait for confirmation and close the Editor");
 	const auto Consent = Build.Await("Consent.json", Previous, 30min);
 	if (Consent.at("accepted") != true)

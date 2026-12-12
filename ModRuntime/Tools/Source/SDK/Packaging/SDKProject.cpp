@@ -36,14 +36,15 @@ fs::path FindProject(const fs::path& Directory)
 		{
 			if (!Project.empty())
 			{
-				throw std::runtime_error("The current directory contains more than one .uproject.");
+				throw std::runtime_error(
+				    "The project directory contains more than one .uproject. Specify the file directly.");
 			}
 			Project = fs::canonical(Entry.path());
 		}
 	}
 	if (Project.empty())
 	{
-		throw std::runtime_error("Run ModSDKTool from the game directory containing its .uproject file.");
+		throw std::runtime_error("The project directory contains no .uproject file.");
 	}
 	return Project;
 }

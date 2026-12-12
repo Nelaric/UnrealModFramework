@@ -72,9 +72,9 @@ ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory
 
 C++ 自动 Hook 接受非 `const` 的实例成员。参数个数可为零，返回值可为 `void`，各参数和返回值使用各自的 SDK 类型。SDK 无法编码的类型在声明处报错，诊断会标明函数及对应参数或返回类型。
 
-UHT 调用 `ModTool header generate` 校验活动 C++ 与已保存蓝图的导出，并准备 C++ Hook 源码。在诊断指出的源码位置修正错误。发行物自动定位 ModTool 和 libclang。可设置 `UMF_MOD_TOOL_EXECUTABLE` 指向本地构建的 ModTool。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
+UHT 调用 `ModTool header generate --request GenerationRequest.json` 校验活动 C++ 与已保存蓝图的导出，并准备 C++ Hook 源码。在诊断指出的源码位置修正错误。发行物自动定位 ModTool 和 libclang。可设置 `UMF_MOD_TOOL_EXECUTABLE` 指向本地构建的 ModTool。替换 libclang 时，使用 `UMF_MHT_LIBCLANG` 和 `UMF_MHT_CLANG_RESOURCE_DIR` 指定配套库及资源目录。
 
-需要对声明和选项做词法诊断时，运行 `ModTool header scan <game.uproject> <MetadataOptions.json>`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
+需要对声明和选项做词法诊断时，运行 `ModTool header scan --project Game.uproject --metadata-options MetadataOptions.json`。以下命令使用匹配的 Editor，默认将元数据选项写入 `Intermediate/ModTools/ModHeaderTool/MetadataOptions.json`。宿主构建使用生成产物清单。
 
 ~~~text
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended

@@ -18,6 +18,8 @@
 
 Setup 使用 CMake 3.20 或更高版本。首次下载依赖需要网络。它校验依赖包，准备 libclang 和配套资源头，并在 `ModRuntime/Tools/build/ModTool/` 下构建 Release 版 `ModTool`。
 
+用 `ModTool --help` 查看命令组，用 `ModTool <group> --help` 查看组内的公开命令。运行 `ModTool <group> <command> --help` 可查看对应命令的具名参数。命令行语法错误返回状态码 64。诊断写入标准错误，调用方可从标准输出读取结果。
+
 在仓库根目录运行 `python Setup/ConfigureTestSuite.py`，将当前发行物安装为 `TestSuite/Plugins/ModRuntime`。修改插件或工具后重新运行。若它报告已有手工安装，先移走该副本再安装仓库发行物。
 
 使用匹配的 UE 安装构建 TestSuite。以下示例使用 Windows x64。
