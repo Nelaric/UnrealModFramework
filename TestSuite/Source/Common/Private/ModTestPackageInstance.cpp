@@ -58,9 +58,9 @@ void UModTestPackageInstance::InvokeBoundServices()
 	if (GetModId() != TEXT("consumer"))
 		return;
 	using T = Mod::API::TBindingTraits<AModTestActor>;
-	auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV1)>(
-	    ResolveHostAPI("Common", "UMF_UnitTests_Common_GetHostAPIV1"));
-	UMF_UnitTests_Common_FHostAPIV1 Table{};
+	auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV0)>(
+	    ResolveHostAPI("Common", "UMF_UnitTests_Common_GetHostAPIV0"));
+	UMF_UnitTests_Common_FHostAPIV0 Table{};
 	if (!Query || Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH, &Table) != 0u)
 		return;
 	uint64 C = 0, O = 0;

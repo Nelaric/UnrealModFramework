@@ -72,7 +72,7 @@ struct FNativeActor
 	/// Records the caller selected for the native actor.
 	API::FWorldCaller Caller;
 	/// Records the table selected for the native actor.
-	UMF_UnitTests_Common_FHostAPIV1 Table{};
+	UMF_UnitTests_Common_FHostAPIV0 Table{};
 	/** @brief Opens the f used by the native actor.
 	 * @param T Automation test base supplied to the native actor.
 	 * @param F F supplied for the current operation.
@@ -81,8 +81,8 @@ struct FNativeActor
 	 */
 	bool Open(FAutomationTestBase& T, FActorFixture& F, TSet<FName> Permissions = {FName(TEXT("TestWrite"))})
 	{
-		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV1)>(
-		    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV1")));
+		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_Common_GetHostAPIV0)>(
+		    API::FNativeAccess::FindHostQuery(TEXT("Common"), TEXT("UMF_UnitTests_Common_GetHostAPIV0")));
 		return Take(T, TEXT("Open live native caller"),
 		            F.Host->OpenWorldCaller(&F.World.Get(), FFixtureTraits::TypeId(), FFixtureTraits::Signature,
 		                                    MoveTemp(Permissions)),

@@ -25,7 +25,7 @@ struct FBlueprintFixture
 	/// Records the caller selected for the blueprint fixture.
 	API::FWorldCaller Caller;
 	/// Records the table selected for the blueprint fixture.
-	UMF_UnitTests_ModAPI_FHostAPIV1 Table{};
+	UMF_UnitTests_ModAPI_FHostAPIV0 Table{};
 	/// Generated signature used to check contract compatibility.
 	FString Signature;
 	/** @brief Opens the child used by the blueprint fixture.
@@ -51,8 +51,8 @@ struct FBlueprintFixture
 		Signature = FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_BP_SIGNATURE"));
 		if (!Host || !T.TestEqual(TEXT("Generated Blueprint table signature length"), Signature.Len(), 64))
 			return false;
-		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_ModAPI_GetHostAPIV1)>(
-		    API::FNativeAccess::FindHostQuery(TEXT("ModAPI"), TEXT("UMF_UnitTests_ModAPI_GetHostAPIV1")));
+		auto Query = reinterpret_cast<decltype(&UMF_UnitTests_ModAPI_GetHostAPIV0)>(
+		    API::FNativeAccess::FindHostQuery(TEXT("ModAPI"), TEXT("UMF_UnitTests_ModAPI_GetHostAPIV0")));
 		return T.TestTrue(TEXT("Published native handle to Blueprint provider"),
 		                  Query && Query(UE_UMF_UNITTESTS_ABI_VERSION, sizeof(Table), UE_UMF_UNITTESTS_ABI_HASH,
 		                                 &Table) == 0u) &&
