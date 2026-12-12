@@ -6,31 +6,30 @@ set -eu
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
 source="$root/ModRuntime"
 tools="$source/Tools/build"
-system=$(uname -s)
-case "$(uname -m)" in
-    x86_64|amd64) arch=x64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    *) echo 'Setup supports x64 and ARM64 here.' >&2; exit 1 ;;
+case "$(uname -s):$(uname -m)" in
+    Linux:x86_64|Linux:amd64) package=Linux-x64; library=libclang.so ;;
+    Darwin:x86_64) package=Mac-universal; library=libclang-x64.dylib ;;
+    Darwin:arm64) package=Mac-universal; library=libclang-arm64.dylib ;;
+    *) echo 'Export requires Linux x64 or macOS x64/ARM64.' >&2; exit 1 ;;
 esac
-receipt="libclang-$system-$arch.path"
+vendor="$source/Tools/ThirdParty"
+clang_root="$vendor/libclang"
 
 if [ ! -f "$source/ModRuntime.uplugin" ]; then
     echo 'ModRuntime.uplugin is missing from this checkout.' >&2
     exit 1
 fi
 
-require_setup_file() {
-    if [ ! -f "$1" ]; then
-        echo "Missing $1. Run sh Setup.sh in this checkout first." >&2
+if [ ! -x "$tools/ModTool/ModTool" ]; then
+    echo "Build ModTool with sh ModRuntime/Tools/Build.sh first." >&2
+    exit 1
+fi
+for file in "$clang_root/lib/$library" "$clang_root/lib/clang/21/include/stddef.h" "$vendor/CMake/$package/bin/cmake"; do
+    if [ ! -f "$file" ]; then
+        echo "Missing $file. Restore the bundled host tools from Git." >&2
         exit 1
     fi
-}
-
-require_setup_file "$tools/$receipt"
-library="$tools/$(cat "$tools/$receipt")"
-require_setup_file "$library"
-clang_root=$(CDPATH= cd -P "$(dirname "$library")/.." && pwd)
-require_setup_file "$tools/ModTool/ModTool"
+done
 
 dist="$source/Intermediate/Dist"
 mkdir -p "$dist"
@@ -44,6 +43,7 @@ mkdir "$plugin"
 (
     cd "$source"
     find . \( -path './Tools/build' -o -path './Tools/.tool' -o -path './ThirdParty/Wasmtime/.cache' \
+        -o -path './Tools/ThirdParty/CMake' -o -path './Tools/ThirdParty/libclang' \
         -o -name Binaries -o -name Intermediate -o -name Saved \
         -o -name DerivedDataCache -o -name obj -o -name .vs -o -name .git -o -name .idea \
         -o -name .vscode -o -name __pycache__ -o -name 'cmake-build-*' \) -prune -o \
@@ -61,9 +61,13 @@ cp -p "$root/LICENSE" "$root/NOTICE.md" "$plugin/"
 mkdir -p "$output_tools/ModTool"
 cp -p "$tools/ModTool/ModTool" "$output_tools/ModTool/"
 cp -pR "$tools/ModTool/Licenses" "$output_tools/ModTool/"
-mkdir -p "$plugin/Tools/.tool/libclang"
-cp -pR "$clang_root" "$plugin/Tools/.tool/libclang/"
-printf '../.tool/libclang/%s/lib/%s\n' "${clang_root##*/}" "${library##*/}" > "$output_tools/$receipt"
+# Preserve the paths used by Build.sh and UHT.
+output_vendor="$plugin/Tools/ThirdParty"
+mkdir -p "$output_vendor/CMake" "$output_vendor/libclang/lib"
+cp -pR "$vendor/CMake/$package" "$output_vendor/CMake/"
+cp -pR "$clang_root/licenses" "$output_vendor/libclang/"
+cp -pR "$clang_root/lib/clang" "$output_vendor/libclang/lib/"
+cp -p "$clang_root/lib/$library" "$output_vendor/libclang/lib/"
 
 # Providers are sibling plugins, so a game only copies the adapters it ships.
 for provider in "$root"/Providers/ModDistribution*; do

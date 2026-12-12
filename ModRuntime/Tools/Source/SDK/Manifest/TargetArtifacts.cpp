@@ -245,7 +245,8 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 			const auto NativeNamespace = Owner.substr(0, Owner.size() - Suffix.size());
 			if (Request.Document.value("nativeNamespace", NativeNamespace) != NativeNamespace)
 			{
-				throw std::runtime_error("Config/ModSDK.json changed the native namespace. Rebuild the host targets.");
+				throw std::runtime_error(
+				    "Config/DefaultGameMod.ini [ModSDK] changed the native namespace. Rebuild the host targets.");
 			}
 			Request.Document["nativeNamespace"] = NativeNamespace;
 		}

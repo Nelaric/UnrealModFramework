@@ -1,5 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-using System.IO;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
 using UnrealBuildTool;
@@ -10,26 +10,30 @@ public class ModLoader : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		ExportMetadata.ConfigureRuntime(this, Target);
-		// COMPAT: Embed the author SDK version in the Game release record.
-		// Track the config so a version edit invalidates cached build rules.
-		string sdkVersion = "0.0.0";
+		// Track the file that controls the compiled SDK version and the author SDK cook targets.
+		var files = new List<ConfigFile>();
 		if (Target.ProjectFile != null)
 		{
-			string config = Path.Combine(Target.ProjectFile.Directory.FullName, "Config", "ModSDK.json");
-			if (File.Exists(config))
+			var file = FileReference.Combine(Target.ProjectFile.Directory, "Config", "DefaultGameMod.ini");
+			if (FileReference.Exists(file))
 			{
-				ExternalDependencies.Add(config);
-				var settings = JsonObject.Read(new FileReference(config));
-				if (settings.TryGetStringField("sdkVersion", out string configured))
-				{
-					if (!Regex.IsMatch(configured, @"\A[0-9]+\.[0-9]+\.[0-9]+\z"))
-					{
-						throw new BuildException("ModSDK.json: sdkVersion must contain three numeric components.");
-					}
-					sdkVersion = configured;
-				}
+				ExternalDependencies.Add(file.FullName);
+				files.Add(new ConfigFile(file));
 			}
+		}
+		var gameMod = new ConfigHierarchy(files);
+		ExportMetadata.ConfigureRuntime(this, Target, gameMod);
+
+		string sdkVersion = "0.0.0";
+		if (gameMod.GetString("ModSDK", "SDKVersion", out string configured))
+		{
+			if (!Regex.IsMatch(configured, @"\A[0-9]+\.[0-9]+\.[0-9]+\z"))
+			{
+				throw new BuildException(
+					"DefaultGameMod.ini [ModSDK] SDKVersion must contain three numeric components."
+				);
+			}
+			sdkVersion = configured;
 		}
 		PrivateDefinitions.Add("UMF_AUTHOR_SDK_VERSION=\"" + sdkVersion + "\"");
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });

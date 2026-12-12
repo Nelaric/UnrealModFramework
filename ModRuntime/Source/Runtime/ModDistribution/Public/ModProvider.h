@@ -245,7 +245,7 @@ struct FProviderContext
 {
 	/// Configured instance name.
 	FName Provider;
-	/// Full ModDistribution.Provider.InstanceName section in GGameIni.
+	/// Full ModDistribution.Provider.InstanceName section in GameMod.
 	FString Section;
 	/// Game-supplied or local account identifier when available.
 	FString AccountId;
@@ -253,6 +253,12 @@ struct FProviderContext
 	FString AccessToken;
 	/// Current local user index, or INDEX_NONE without a local user.
 	int32 LocalUserIndex = INDEX_NONE;
+
+	/** @brief Reads a setting from the provider instance in GameMod.
+	 * @param Key Provider setting to look up on the game thread.
+	 * @return The configured string or an empty string for a missing key.
+	 */
+	MODDISTRIBUTION_API FString GetSetting(const TCHAR* Key) const;
 };
 
 /** @brief Transferred and total bytes. Providers may report a non-positive

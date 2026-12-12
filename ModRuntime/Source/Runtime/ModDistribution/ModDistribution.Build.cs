@@ -9,6 +9,6 @@ public class ModDistribution : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new[] { "CoreOnline", "HTTP", "Json", "JsonUtilities" });
+		PrivateDependencyModuleNames.AddRange(new[] { "CoreOnline", "HAL", "HTTP", "Json", "JsonUtilities" });
 	}
 }

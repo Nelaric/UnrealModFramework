@@ -55,17 +55,18 @@ internal static class UBTPreparation
 		(string Name, string Directory)? blueprintBinding,
 		object reflection,
 		StockSourceLayout? sources,
-		string? clang,
+		string clang,
 		int timeout
 	)
 	{
-		if (clang == null || !File.Exists(clang))
+		if (!File.Exists(clang))
 		{
-			throw new UhtException("ModRuntime MHT: run Setup or configure UMF_MHT_LIBCLANG for automatic generation.");
+			throw new UhtException($"ModRuntime MHT: missing libclang at \"{clang}\".");
 		}
 		string llvmRoot = Path.GetFullPath("..", Path.GetDirectoryName(clang)!);
 		string resources =
-			Environment.GetEnvironmentVariable("UMF_MHT_CLANG_RESOURCE_DIR") ?? FindClangResources(llvmRoot);
+			Environment.GetEnvironmentVariable("UMF_MHT_CLANG_RESOURCE_DIR")
+			?? Path.Combine(llvmRoot, "lib", "clang", "21");
 		if (!File.Exists(Path.Combine(resources, "include", "stddef.h")))
 		{
 			throw new UhtException("ModRuntime MHT: invalid Clang resource directory: " + resources);
@@ -560,41 +561,6 @@ internal static class UBTPreparation
 			tokens.Add(token.ToString());
 		}
 		return tokens;
-	}
-
-	internal static string? FindHostLibClang(string pluginRoot, IUhtExportFactory factory)
-	{
-		string build = Path.Combine(pluginRoot, "Tools", "build");
-		string receipt = Path.Combine(
-			build,
-			$"libclang-{ToolPlatform.ReceiptPlatform}-{ToolPlatform.ArchitectureName}.path"
-		);
-		if (File.Exists(receipt))
-		{
-			factory.AddExternalDependency(receipt);
-			string library = Path.GetFullPath(File.ReadAllText(receipt).Trim(), build);
-			if (File.Exists(library))
-			{
-				return library;
-			}
-		}
-		return ToolPlatform.LibClangCandidates().FirstOrDefault(File.Exists);
-	}
-
-	private static string FindClangResources(string llvmRoot)
-	{
-		string directory = Path.Combine(llvmRoot, "lib", "clang");
-		string[] matches = Directory.Exists(directory)
-			? Directory
-				.GetDirectories(directory)
-				.Where(path => File.Exists(Path.Combine(path, "include", "stddef.h")))
-				.ToArray()
-			: Array.Empty<string>();
-		if (matches.Length != 1)
-		{
-			throw new UhtException($"ModRuntime MHT: expected one LLVM resource directory under \"{directory}\".");
-		}
-		return matches[0];
 	}
 
 	private static string PrepareMsvcArm64NeonHeader(string variantDirectory)

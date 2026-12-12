@@ -10,19 +10,36 @@
 
 获取与构建机器操作系统和架构匹配的发行物。从框架仓库导出时，在仓库根目录运行以下命令。
 
-| 构建平台 | C++20 工具链 | 准备工具 | 导出发行物 |
+| 构建平台 | C++20 工具链 | 构建 ModTool | 导出发行物 |
 | --- | --- | --- | --- |
-| Windows | MSVC 和 Windows SDK | `.\Setup.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux | GNU C++ | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS | Xcode 或命令行工具中的 AppleClang | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC 和 Windows SDK | `.\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源头。首次下载依赖需要网络。Release 工具位于 `ModRuntime/Tools/build/<tool>/`。导出命令将可分发插件写入 `ModRuntime/Intermediate/Dist/ModRuntime/`。
+构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。导出命令将插件写入 `ModRuntime/Intermediate/Dist/ModRuntime/`，仅携带当前宿主所需的 CMake 和 libclang。游戏目标平台可以与构建宿主不同。
 
 将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
 
 插件已包含 [Wasmtime 48.0.11 头文件和静态库](../ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
 
 作者 SDK 将 C++ 编译为标准 wasm32。Windows、macOS、Linux、iOS 和 Android 游戏都使用 Wasmtime 的 `pulley64` 目标。自备的 Wasmtime 必须包含 Cranelift 和 Pulley。前者把 WASM 转成解释器字节码，后者执行字节码。开发者无需为 Mod 开启原生 JIT。
+
+## 配置游戏的 Mod 设置
+
+在游戏编辑器的关卡工具栏中，点击 PIE 播放控件右侧的 **Mod Logo**。选择 **Mod 相关设置** 进入 **项目设置 → 插件 → Mod**，或选择 **问题反馈** 打开 [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues)。
+
+设置页将改动保存到 `Config/DefaultGameMod.ini`。在 **启用的分发平台** 中添加实例名后，可展开 **平台实例设置** 配置对应平台。移除实例会保留它的配置节。
+
+升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。框架不再读取旧位置的 Mod 设置。
+
+~~~ini
+[ModSDK]
+PluginName=ExampleModSDK
+SDKVersion=1.0.0
+NativeNamespace=Example
+~~~
+
+这三个字段均可省略。插件名和原生 C++ 命名空间会自动推导，SDK 版本默认为 `0.0.0`。显式版本号须由三段数字组成。修改 SDK 配置后重新构建宿主目标并生成 SDK。UE 的工程 ID、工程版本和打包设置保留在引擎原有配置中。
 
 ## 开放能力并接入玩法
 
@@ -101,7 +118,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## 一键生成作者 SDK
 
-1. 在游戏 Editor 中点击 **工具 → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModTool sdk build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
+1. 在游戏编辑器的关卡工具栏中，点击 PIE 播放控件右侧的 **Mod Logo → 生成 Mod SDK**，等待完成。编辑器保存当前工程并运行一条 `ModTool sdk build-author-sdk` 命令，直接从该工程的源码、资产和插件生成 SDK。完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，该目录可以直接复制。
 2. 将该插件目录复制到独立 Mod 工程的 `Plugins/` 下，打开 Mod 工程，在工具栏点击 **打包 Mod**。成品写入 `Saved/PackagedMods/`。
 
 纯 WASM 工程跳过平台选择和 Cook，生成 `<工程名>-<版本>.mod`。使用兼容游戏与 SDK 的玩家可以在下列六个目标上共用这一份文件。
@@ -150,7 +167,7 @@ Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor �
 
 GameInstance 的加载完成回调可以初始化 Mod 自有状态。World 计划负责绑定已发布的 Hook、Event、API、内容槽、Patch 锚点和服务，宿主校验签名、阶段和允许的操作。可在显式加载时设置 `FLoadPolicy::Grants`，也可调用 `StartExtensionSession` 设置会话授权。由首个 World 的显式 `Prepare` 启动会话时，可以同时通过 `FWorldPolicy::Grants` 设置授权。空授权集合只允许无需授权的操作。
 
-在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节可以调整包发现、准入和网络兼容性策略。
+在 `Config/DefaultGameMod.ini` 的 `[ModLoader]` 节可以调整包发现、准入和网络兼容性策略。
 
 | 目的 | 设置 |
 | --- | --- |

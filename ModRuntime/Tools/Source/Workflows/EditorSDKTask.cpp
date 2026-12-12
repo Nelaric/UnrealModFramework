@@ -3,6 +3,7 @@
 
 #include "Host/Files/BuildLock.h"
 #include "Common/Files/EditorSDKPaths.h"
+#include "Common/Files/GameModConfig.h"
 #include "Common/Hash/Hash.h"
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
@@ -138,8 +139,7 @@ public:
 
 Json ReadSDKSettings(const UEHookTarget& Target)
 {
-	const auto Settings = Target.Project.parent_path() / "Config/ModSDK.json";
-	return fs::is_regular_file(Path::FileSystemPath(Settings)) ? ContextDocument::ReadJson(Settings) : Json();
+	return Tools::GameModConfig::ReadSDK(Tools::GameModConfig::FileFor(Target.Project));
 }
 
 void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executable, bool bUpdate)
@@ -294,7 +294,7 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 {
 	if (ReadSDKSettings(Build.Target) != Build.State.at("sdkSettings"))
 	{
-		throw std::runtime_error("Config/ModSDK.json changed after the Editor SDK task started.");
+		throw std::runtime_error("Config/DefaultGameMod.ini [ModSDK] changed after the Editor SDK task started.");
 	}
 	const auto Types = MetadataBundle::QueryTargets(Build.Target, Build.Directory / "Targets.json", true);
 	if (Types.value(Build.Target.Target, "") != "Editor")

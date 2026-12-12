@@ -300,8 +300,8 @@ else()
     list(APPEND _build_command --parallel "${JOBS}")
 endif()
 if(_release_tool_output_root)
-    # Setup publishes to the same executable directories.
-    file(LOCK "${_release_tool_output_root}/.setup.lock" GUARD PROCESS)
+    # Host and editor builds share the same ModTool output.
+    file(LOCK "${_release_tool_output_root}/.modtool.lock" GUARD PROCESS)
 endif()
 execute_process(COMMAND ${_build_command} RESULT_VARIABLE _build_result)
 if(NOT _build_result STREQUAL "0")

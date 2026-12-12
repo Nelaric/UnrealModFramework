@@ -6,7 +6,6 @@
 #include "WorkshopRequest.h"
 
 #include "HAL/PlatformTime.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "SteamSharedModule.h"
 
@@ -54,7 +53,7 @@ bool FWorkshopRequest::BindSession(const FProviderContext* Context)
 		}
 
 		FString GameId;
-		GConfig->GetString(*Context->Section, TEXT("GameId"), GameId, GGameIni);
+		GameId = Context->GetSetting(TEXT("GameId"));
 		if (!GameId.IsEmpty() && GameId != LexToString(ActiveApp))
 		{
 			Fail(TEXT("AppIdMismatch"), TEXT("The configured GameId must match the running Steam AppID."));

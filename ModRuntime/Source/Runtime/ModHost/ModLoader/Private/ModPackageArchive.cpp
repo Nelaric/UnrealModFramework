@@ -1,5 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModPackageArchive.h"
+#include "ModGameConfig.h"
 
 #include "ModArchiveReader.h"
 #include "ModPackageIdentity.h"
@@ -1053,7 +1054,7 @@ bool Mod::Loader::IModLoaderModule::ReadGameplayRelease(FGameplayRelease& OutRel
 	FString Digest;
 	if (GConfig)
 	{
-		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), Digest, GGameIni);
+		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), Digest, Mod::GameModIni());
 	}
 	if (Digest.IsEmpty())
 	{

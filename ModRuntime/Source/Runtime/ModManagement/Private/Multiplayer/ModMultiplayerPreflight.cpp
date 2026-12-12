@@ -8,6 +8,7 @@
 #include "Containers/Set.h"
 #include "Engine/GameInstance.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "ModDistributionSettings.h"
 #include "ModExtensionSave.h"
 #include "ModLoader.h"
@@ -36,7 +37,7 @@ bool AllowsSource(const TArray<FString>& Names, const FString& Name)
 TArray<FName> ResolveProviders(const FModMultiplayerManifest& Manifest)
 {
 	TArray<FString> LocalNames;
-	GConfig->GetArray(TEXT("ModManagement"), TEXT("MultiplayerAllowedProviders"), LocalNames, GGameIni);
+	GConfig->GetArray(TEXT("ModManagement"), TEXT("MultiplayerAllowedProviders"), LocalNames, Mod::GameModIni());
 	const FName Preferred = Distribution::GetSettings().DefaultProvider;
 	TArray<FName> Result;
 	for (const FName Provider : Distribution::GetEnabledProviders())

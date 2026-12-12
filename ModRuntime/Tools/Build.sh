@@ -6,23 +6,19 @@ set -eu
 script_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 cmake_command=${UMF_CMAKE_EXECUTABLE-}
 if [ -z "$cmake_command" ]; then
-    cmake_finder="$script_dir/FindCMake.sh"
-    if [ -f "$cmake_finder" ]; then
-        cmake_command=$(sh "$cmake_finder")
-    else
-        cmake_command=cmake
-    fi
+    case "$(uname -s):$(uname -m)" in
+        Linux:x86_64|Linux:amd64) package=Linux-x64 ;;
+        Darwin:x86_64|Darwin:arm64) package=Mac-universal ;;
+        *) echo 'Set UMF_CMAKE_EXECUTABLE for this host.' >&2; exit 1 ;;
+    esac
+    cmake_command="$script_dir/ThirdParty/CMake/$package/bin/cmake"
 fi
 if ! command -v "$cmake_command" >/dev/null 2>&1; then
-    echo "CMake 3.20 or newer is required on PATH." >&2
+    echo "Missing or non-executable CMake: $cmake_command" >&2
     exit 1
 fi
 
 build_script="$script_dir/Build.cmake"
-if [ "${1-}" = --setup ]; then
-    build_script="$script_dir/Setup.cmake"
-    shift
-fi
 toolchain_dir=
 target=all
 jobs=${CMAKE_BUILD_PARALLEL_LEVEL-}

@@ -15,6 +15,7 @@
 #include "HttpModule.h"
 #include "Misc/Char.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "Misc/Paths.h"
 
 namespace Mod::Distribution::Http
@@ -27,7 +28,7 @@ constexpr int32 MaxRetryDelay = 60;
 FString Setting(const FString& Section, const TCHAR* Key)
 {
 	FString Value;
-	GConfig->GetString(*Section, Key, Value, GGameIni);
+	GConfig->GetString(*Section, Key, Value, Mod::GameModIni());
 	return Value.TrimStartAndEnd();
 }
 

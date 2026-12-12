@@ -439,7 +439,8 @@ class Target:
         return environment
 
     def setup(self):
-        arguments = [self.source / ("Setup.bat" if os.name == "nt" else "Setup.sh"), "--jobs", "4"]
+        tools = self.source / "ModRuntime" / "Tools"
+        arguments = [tools / ("Build.bat" if os.name == "nt" else "Build.sh"), "--jobs", "4"]
         if os.name != "nt":
             arguments.insert(0, "sh")
         subprocess.run(arguments, cwd=self.source, env=self.environment(), check=True)

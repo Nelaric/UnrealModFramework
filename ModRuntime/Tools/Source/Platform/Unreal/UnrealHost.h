@@ -11,8 +11,6 @@ namespace Mod::Tools::UnrealHost
 #if defined(_WIN32)
 /// UBT platform name for a Windows host build.
 inline constexpr char Platform[] = "Win64";
-/// Platform directory used for Windows target receipts.
-inline constexpr char ReceiptPlatform[] = "Windows";
 /// Editor executable used for unattended commands on Windows.
 inline constexpr char EditorProgram[] = "UnrealEditor-Cmd.exe";
 /// Windows environment key that marks a build machine.
@@ -20,8 +18,6 @@ inline constexpr char BuildMachineKey[] = "ISBUILDMACHINE";
 #elif defined(__APPLE__)
 /// UBT platform name for a macOS host build.
 inline constexpr char Platform[] = "Mac";
-/// Platform directory used for macOS target receipts.
-inline constexpr char ReceiptPlatform[] = "Darwin";
 /// Editor executable path relative to the macOS binaries directory.
 inline constexpr char EditorProgram[] = "UnrealEditor.app/Contents/MacOS/UnrealEditor";
 /// Environment key that marks a macOS build machine.
@@ -34,8 +30,6 @@ inline constexpr char Platform[] = "LinuxArm64";
 /// UBT platform name for a Linux x64 host build.
 inline constexpr char Platform[] = "Linux";
 #endif
-/// Platform directory used for Linux target receipts.
-inline constexpr char ReceiptPlatform[] = "Linux";
 /// Editor executable used for unattended commands on Linux.
 inline constexpr char EditorProgram[] = "UnrealEditor";
 /// Environment key that marks a Linux build machine.

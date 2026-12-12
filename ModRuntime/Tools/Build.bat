@@ -2,14 +2,8 @@
 @echo off
 setlocal DisableDelayedExpansion
 set "UMF_TOOLS_DIRECTORY=%~dp0"
-set "UMF_CMAKE_FINDER=%UMF_TOOLS_DIRECTORY%FindCMake.bat"
 if defined UMF_BUILD_FROM_RESOLVED_DIRECTORY goto invoke_cmake
-set "UMF_SCRIPT_NAME=Build.cmake"
 set "UMF_SHOW_HELP="
-if /i "%~1"=="--setup" (
-    set "UMF_SCRIPT_NAME=Setup.cmake"
-    shift
-)
 
 set "UMF_ARGUMENT_DIR="
 set "UMF_TARGET=all"
@@ -143,20 +137,20 @@ exit /b %errorlevel%
 
 :invoke_cmake
 set "UMF_BUILD_FROM_RESOLVED_DIRECTORY="
-set "UMF_SCRIPT_PATH=%UMF_TOOLS_DIRECTORY%%UMF_SCRIPT_NAME%"
-if not defined UMF_CMAKE_EXECUTABLE (
-    if exist "%UMF_CMAKE_FINDER%" (
-        call "%UMF_CMAKE_FINDER%"
-        if errorlevel 1 exit /b 1
-    ) else (
-        where cmake.exe >nul 2>&1
-        if errorlevel 1 (
-            echo CMake 3.20 or newer is required on PATH. 1>&2
-            exit /b 1
-        )
-        set "UMF_CMAKE_EXECUTABLE=cmake.exe"
-    )
+set "UMF_SCRIPT_PATH=%UMF_TOOLS_DIRECTORY%Build.cmake"
+if defined UMF_CMAKE_EXECUTABLE goto cmake_ready
+set "UMF_HOST_ARCH=%PROCESSOR_ARCHITECTURE%"
+if defined PROCESSOR_ARCHITEW6432 set "UMF_HOST_ARCH=%PROCESSOR_ARCHITEW6432%"
+if /i not "%UMF_HOST_ARCH%"=="AMD64" (
+    echo Set UMF_CMAKE_EXECUTABLE for this host. 1>&2
+    exit /b 1
 )
+set "UMF_CMAKE_EXECUTABLE=%UMF_TOOLS_DIRECTORY%ThirdParty\CMake\Windows-x64\bin\cmake.exe"
+if not exist "%UMF_CMAKE_EXECUTABLE%" (
+    echo Missing CMake: "%UMF_CMAKE_EXECUTABLE%" 1>&2
+    exit /b 1
+)
+:cmake_ready
 if defined UMF_SHOW_HELP goto cmake_help
 if defined UMF_JOBS (
     "%UMF_CMAKE_EXECUTABLE%" "-DTOOLCHAIN_DIR=%UMF_ARGUMENT_DIR%" "-DTARGET=%UMF_TARGET%" "-DJOBS=%UMF_JOBS%" %UMF_OUTPUT_OPTION% %UMF_GENERATOR_OPTION% -P "%UMF_SCRIPT_PATH%"
