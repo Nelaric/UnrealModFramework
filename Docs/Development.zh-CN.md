@@ -8,15 +8,15 @@
 
 ## 准备环境并构建
 
-使用 Python 3.12 和原生 C++20 工具链。在仓库根目录运行适用于构建机器的 Setup。
+使用 Python 3.12 和原生 C++20 工具链。在运行编辑器的计算机上，从仓库根目录构建 ModTool。
 
 | 构建平台 | 工具链 | 命令 |
 | --- | --- | --- |
-| Windows | MSVC 和 Windows SDK | `.\Setup.bat` |
-| Linux | GNU C++ | `sh Setup.sh` |
-| macOS | Xcode 或命令行工具中的 AppleClang | `sh Setup.sh` |
+| Windows x64 | MSVC 和 Windows SDK | `.\ModRuntime\Tools\Build.bat` |
+| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` |
+| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh ModRuntime/Tools/Build.sh` |
 
-Setup 使用 CMake 3.20 或更高版本。首次下载依赖需要网络。它校验依赖包，准备 libclang 和配套资源头，并在 `ModRuntime/Tools/build/ModTool/` 下构建 Release 版 `ModTool`。
+构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。
 
 用 `ModTool --help` 查看命令组，用 `ModTool <group> --help` 查看组内的公开命令。运行 `ModTool <group> <command> --help` 可查看对应命令的具名参数。命令行语法错误返回状态码 64。诊断写入标准错误，调用方可从标准输出读取结果。
 

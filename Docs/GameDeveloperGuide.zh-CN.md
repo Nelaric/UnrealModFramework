@@ -10,13 +10,13 @@
 
 获取与构建机器操作系统和架构匹配的发行物。从框架仓库导出时，在仓库根目录运行以下命令。
 
-| 构建平台 | C++20 工具链 | 准备工具 | 导出发行物 |
+| 构建平台 | C++20 工具链 | 构建 ModTool | 导出发行物 |
 | --- | --- | --- | --- |
-| Windows | MSVC 和 Windows SDK | `.\Setup.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux | GNU C++ | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS | Xcode 或命令行工具中的 AppleClang | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC 和 Windows SDK | `.\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-Setup 使用 CMake 3.20 或更高版本，并准备 libclang 和匹配的资源头。首次下载依赖需要网络。Release 工具位于 `ModRuntime/Tools/build/<tool>/`。导出命令将可分发插件写入 `ModRuntime/Intermediate/Dist/ModRuntime/`。
+构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。导出命令将插件写入 `ModRuntime/Intermediate/Dist/ModRuntime/`，仅携带当前宿主所需的 CMake 和 libclang。游戏目标平台可以与构建宿主不同。
 
 将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
 

@@ -22,7 +22,6 @@
 #include "HostBuild/Unreal/UETargetReceipt.h"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <initializer_list>
 #include <iostream>
@@ -39,27 +38,6 @@ namespace Mod::BuildTool
 namespace
 {
 constexpr std::string_view UBTEntry = "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
-
-void ConfigureHostTools(std::map<std::string, std::string>& Environment)
-{
-	const auto Self = Executable::ExecutablePath();
-	const auto Bin = Self.parent_path();
-	const auto Receipt = Bin.parent_path() / (std::string("libclang-") + Tools::UnrealHost::ReceiptPlatform + "-" +
-	                                          Tools::UnrealHost::Architecture + ".path");
-	if (!Environment.contains("UMF_MHT_LIBCLANG") && fs::is_regular_file(Path::FileSystemPath(Receipt)))
-	{
-		auto Relative = File::ReadFile(Receipt);
-		while (!Relative.empty() && std::isspace(static_cast<unsigned char>(Relative.back())))
-		{
-			Relative.pop_back();
-		}
-		const auto Library = Path::ResolvePath(Receipt.parent_path(), Relative);
-		if (fs::is_regular_file(Path::FileSystemPath(Library)))
-		{
-			Environment.emplace("UMF_MHT_LIBCLANG", Path::PathToUtf8(Library));
-		}
-	}
-}
 
 struct HookSnapshot
 {
@@ -190,7 +168,6 @@ struct UBTTarget
 		fs::create_directories(Path::FileSystemPath(Work));
 		Environment["UMF_MOD_TOOL_EXECUTABLE"] = Path::PathToUtf8(Executable::ExecutablePath());
 		Environment["UMF_MBT_ACTION_EXPORT"] = Path::PathToUtf8(Project);
-		ConfigureHostTools(Environment);
 		Environment["UMF_NATIVE_TOOLS_READY"] = "1";
 		Environment.erase("UMF_METADATA_INPUTS");
 		Environment["UMF_RUNNING_MOD_TOOL_EXECUTABLE"] = Environment.at("UMF_MOD_TOOL_EXECUTABLE");

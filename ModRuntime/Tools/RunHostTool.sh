@@ -9,7 +9,7 @@ case "${1-} ${2-}" in
     "build stage-host-sources")
         tool=${UMF_MOD_TOOL_EXECUTABLE:-"$installed"}
         if [ ! -x "$installed" ] && { [ -z "${UMF_MBT_ACTION_EXPORT-}" ] || [ ! -x "$tool" ]; }; then
-            sh "$dir/Build.sh" --setup
+            sh "$dir/Build.sh" --target ModTool
         fi
         ;;
     "build capture-editor-inputs"|"build record-editor-build")
@@ -20,7 +20,7 @@ case "${1-} ${2-}" in
         ;;
     "sdk build-author-sdk")
         tool="$installed"
-        if [ ! -x "$tool" ]; then sh "$dir/Build.sh" --setup; fi
+        if [ ! -x "$tool" ]; then sh "$dir/Build.sh" --target ModTool; fi
         ;;
     *) exit 1 ;;
 esac
