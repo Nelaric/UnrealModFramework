@@ -357,7 +357,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		            (Json.HasField(TEXT("dataId")) != bData) ||
 		            !Required(Json, Entry.bRequired) || !ReadNames(Json, TEXT("after"), Entry.After) ||
 		            Entry.After.Contains(Entry.Id) ||
-		            (bOffers && !ReadNames(Json, TEXT("requiresServices"), Entry.RequiresServices)) ||
+		            !ReadNames(Json, TEXT("requiresServices"), Entry.RequiresServices) ||
 		            (Json.HasField(TEXT("waitSeconds")) &&
 		             (Entry.bRequired || !Json.TryGetNumberField(TEXT("waitSeconds"), WaitSeconds) ||
 		              !FMath::IsFinite(WaitSeconds) || WaitSeconds <= 0 || WaitSeconds > 3600)))
