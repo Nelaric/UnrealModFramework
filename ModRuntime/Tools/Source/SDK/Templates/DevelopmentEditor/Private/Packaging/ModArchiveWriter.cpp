@@ -25,19 +25,20 @@ constexpr int64 MaxNativeSize = 64ll * 1024 * 1024;
 constexpr int32 MaxFiles = 65536;
 constexpr int64 ChunkSize = 1024 * 1024;
 
-#define MOD_SUFFIX_None nullptr
 #define MOD_SUFFIX_Pe TEXT(".dll")
 #define MOD_SUFFIX_Elf TEXT(".so")
 #define MOD_SUFFIX_MachO TEXT(".dylib")
 #define MOD_TARGET(Platform, Arch, Cook, Format) {TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), MOD_SUFFIX_##Format},
 constexpr FModCookTarget Targets[] = {
 #include "ModPackageTargets.inl"
+#define MOD_CONTENT_TARGET(Platform, Arch, Cook) {TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), nullptr},
+#include "ModContentTargets.inl"
+#undef MOD_CONTENT_TARGET
 };
 #undef MOD_TARGET
 #undef MOD_SUFFIX_MachO
 #undef MOD_SUFFIX_Elf
 #undef MOD_SUFFIX_Pe
-#undef MOD_SUFFIX_None
 
 bool Fail(FString& OutError, const FString& Message)
 {

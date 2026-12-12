@@ -55,6 +55,10 @@ inline constexpr FTargetSpec Targets[] = {
 	{TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), Native::EImageFormat::Format},
 #include "ModPackageTargets.inl"
 #undef MOD_TARGET
+#define MOD_CONTENT_TARGET(Platform, Arch, Cook)                                                                       \
+	{TEXT(#Platform), TEXT(#Arch), TEXT(#Cook), Native::EImageFormat::None},
+#include "ModContentTargets.inl"
+#undef MOD_CONTENT_TARGET
 };
 
 /// Host release selected independently of the candidate archive.

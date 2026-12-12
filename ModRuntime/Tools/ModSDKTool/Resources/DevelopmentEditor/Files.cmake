@@ -29,6 +29,7 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/Packaging/ModNativeSources.cpp
     Source/DevelopmentEditor/Private/Packaging/ModNativeSources.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageTargets.inl
+    Source/DevelopmentEditor/Private/Packaging/ModContentTargets.inl
     Source/DevelopmentEditor/Private/Packaging/ModAuthorNativeImage.cpp
     Source/DevelopmentEditor/Private/Packaging/ModAuthorNativeImage.h
 )
@@ -36,6 +37,8 @@ set(development_editor_files
 function(development_editor_source_path resource output)
     if(resource MATCHES "/ModPackageTargets[.]inl$")
         set(resource "../../../../Source/Runtime/ModLoader/Private/ModPackageTargets.inl")
+    elseif(resource MATCHES "/ModContentTargets[.]inl$")
+        set(resource "../../../../Source/Runtime/ModLoader/Private/ModContentTargets.inl")
     elseif(resource MATCHES "/ModAuthorNativeImage[.](cpp|h)$")
         # The author Editor compiles the UE-owned validator in its private module.
         if(CMAKE_MATCH_1 STREQUAL "cpp")
