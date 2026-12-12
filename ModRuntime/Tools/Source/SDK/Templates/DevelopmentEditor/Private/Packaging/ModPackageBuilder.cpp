@@ -124,6 +124,24 @@ bool ReadProjectMetadata(const FString& Filename, TSharedPtr<FJsonObject>& OutOb
 	return !File->IsError() && PackageWire::ReadMetadataObject(Bytes, OutObject);
 }
 
+// Validate the old request against the game catalog, independently of
+// the authoring machine. A valid target never selects a packaging backend.
+bool IsLegacyCookTarget(const FString& Name)
+{
+	if (Name.IsEmpty())
+	{
+		return true;
+	}
+	for (const auto& Target : PackageWire::SupportedCookTargets)
+	{
+		if (Name.Equals(Target.Name(), ESearchCase::CaseSensitive))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 FString SDKPluginDirectory()
 {
 	const auto Plugin = IPluginManager::Get().GetModuleOwnerPlugin(TEXT("DevelopmentEditor"));
@@ -441,13 +459,14 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 		OutError = LOCTEXT("InvalidRequestFile", "无法读取 Mod 打包请求。请检查 JSON 文件。");
 		return false;
 	}
-	// Older WASM-only callers wrote an empty target. Never silently repurpose an explicit platform request.
+	// Discard the legacy declaration before decoding the portable request.
+	// Keep the same strict field count for both forms.
 	if (Json->HasField(TEXT("cookTarget")))
 	{
 		if (!Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
-		    !Json->GetStringField(TEXT("cookTarget")).IsEmpty())
+		    !IsLegacyCookTarget(Json->GetStringField(TEXT("cookTarget"))))
 		{
-			OutError = LOCTEXT("LegacyTarget", "Mod 现已统一跨平台打包。请从旧请求中移除 cookTarget 字段。");
+			OutError = LOCTEXT("LegacyTarget", "旧请求的 cookTarget 必须是空字符串或受支持的游戏目标。");
 			return false;
 		}
 		Json->RemoveField(TEXT("cookTarget"));

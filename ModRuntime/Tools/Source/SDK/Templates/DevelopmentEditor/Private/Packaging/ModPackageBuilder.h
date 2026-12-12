@@ -38,8 +38,9 @@ struct FModPackageRequest
 	 * @param File The request JSON path.
 	 * @param OutRequest Receives the validated project inputs on success.
 	 * @param OutError The failure explanation.
-	 * @validation Bounds the file, checks its schema and accepts only an
-	 * empty legacy cookTarget. Delegates project and SDK checks to Validate.
+	 * @validation Bounds the file and checks its schema. The legacy
+	 * cookTarget must be empty or name a supported game target. It is
+	 * discarded. Validate checks the project and SDK.
 	 * @return Whether the request is valid.
 	 * @failure OutRequest stays unchanged.
 	 */

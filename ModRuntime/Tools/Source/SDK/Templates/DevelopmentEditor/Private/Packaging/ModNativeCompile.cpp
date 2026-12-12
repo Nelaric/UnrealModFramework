@@ -299,7 +299,10 @@ bool RunWasmTool(const FString& Tool, const FString& Directory, const TArray<FSt
 	TAtomic<bool> bDone{false};
 	int32 ExitCode = INDEX_NONE;
 	FString Diagnostics;
-	FMonitoredProcess Process(Tool, TEXT("@arguments.rsp"), Directory, true);
+	// UE's Unix launcher can inherit the editor's working directory.
+	// Quote the complete response argument and use absolute paths for
+	// every input and output so both tool invocations stay in this job.
+	FMonitoredProcess Process(Tool, TEXT("\"@") + File + TEXT("\""), Directory, true);
 	Process.OnOutput().BindLambda(
 	    [&Diagnostics](const FString& Line)
 	    {
@@ -446,7 +449,7 @@ bool CompileModWasm(const FModNativeSources& Sources, const FString& SDK, const 
 			OutError = TEXT("Missing prepared WASM source: ") + Unit;
 			return false;
 		}
-		const FString Object = FString::Printf(TEXT("unit-%d.o"), Index);
+		const FString Object = Directory / FString::Printf(TEXT("unit-%d.o"), Index);
 		TArray<FString> Compile = Common;
 		AddLanguageOptions(Compile, Tools, !FPaths::GetExtension(Unit).Equals(TEXT("c"), ESearchCase::IgnoreCase));
 		Compile.Append({TEXT("-c"), Unit, TEXT("-o"), Object});

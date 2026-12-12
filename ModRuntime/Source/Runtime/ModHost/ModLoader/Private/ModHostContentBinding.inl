@@ -6,6 +6,35 @@
  */
 #include "CoreTypes.h"
 
+#if defined(UMF_EXPECTED_CONTENT_DIGEST)
+// Check the literal consumed at runtime as well as the symbol seen by
+// the linker. Include the terminator to reject an embedded null or tail.
+static_assert(
+    []() constexpr
+    {
+	    constexpr TCHAR Expected[] = UMF_EXPECTED_CONTENT_DIGEST;
+	    if (sizeof(Expected) != sizeof(ModContent::HostContentDigest))
+	    {
+		    return false;
+	    }
+	    for (SIZE_T Index = 0; Index < sizeof(Expected) / sizeof(TCHAR); ++Index)
+	    {
+		    if (Expected[Index] != ModContent::HostContentDigest[Index])
+		    {
+			    return false;
+		    }
+	    }
+	    return true;
+    }(),
+    "The generated host content digest differs from the build manifest.");
+
+// Earlier portable headers supplied the digest without a symbol name.
+// Only the compile-time match above makes that declaration sufficient.
+#ifndef UMF_CONTENT_LINK_WITNESS
+#define UMF_CONTENT_LINK_WITNESS UMF_EXPECTED_CONTENT_WITNESS
+#endif
+#endif
+
 #if defined(UMF_CONTENT_LINK_WITNESS)
 #if PLATFORM_WINDOWS
 #define UMF_CONTENT_API __declspec(dllexport)

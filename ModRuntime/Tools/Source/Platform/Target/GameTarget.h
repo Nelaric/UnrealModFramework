@@ -108,15 +108,19 @@ inline constexpr bool IsNativeHookImage(std::string_view Platform, std::string_v
  * @param Platform UBT platform name.
  * @param Arch Requested canonical CPU name.
  * @param Receipt CPU name from UBT.
- * @param Type UBT target type or an empty view for legacy receipts.
+ * @param Type Explicit UBT target type. Legacy receipts are separate.
  * @validation Only an explicit Editor receipt can name an Editor-only CPU.
  * @return True when the receipt matches a supported host variant.
  */
 inline constexpr bool MatchesHostReceipt(std::string_view Platform, std::string_view Arch, std::string_view Receipt,
                                          std::string_view Type)
 {
-	return Type == "Editor" ? IsEditorTarget(Platform, Arch) && Architecture(Receipt) == Arch
-	                        : MatchesReceipt(Platform, Arch, Receipt);
+	if (Type == "Editor")
+	{
+		return IsEditorTarget(Platform, Arch) && Architecture(Receipt) == Arch;
+	}
+	return (Type == "Game" || Type == "Client" || (Type == "Server" && !IsMobile(Platform))) &&
+	       MatchesReceipt(Platform, Arch, Receipt);
 }
 
 /** @brief Maps UBT platform names to cook identifiers.
@@ -144,7 +148,10 @@ inline constexpr std::string_view CookPlatform(std::string_view Platform)
 inline constexpr bool IsMobileImage(std::string_view Platform, std::string_view Arch, std::string_view Product,
                                     std::string_view Type, std::string_view Launch)
 {
-	if (!IsMobileTarget(Platform, Arch))
+	if (!IsMobileTarget(Platform, Arch) || Product.find_first_of("\\:") != Product.npos ||
+	    Product.find("/../") != Product.npos || Product.find("/./") != Product.npos ||
+	    Product.find("//") != Product.npos || Product.ends_with("/") || Product.ends_with("/..") ||
+	    Product.ends_with("/."))
 	{
 		return false;
 	}
@@ -153,7 +160,10 @@ inline constexpr bool IsMobileImage(std::string_view Platform, std::string_view 
 		return Product.starts_with("$(ProjectDir)/Binaries/IOS/") && Type == "Executable" && Product == Launch &&
 		       !Product.ends_with(".stub") && !Product.ends_with(".ipa");
 	}
-	if (!Product.starts_with("$(ProjectDir)/Binaries/Android/") || (Type != "Executable" && Type != "DynamicLibrary"))
+	// UBT may omit Launch for a library-only Android receipt. When
+	// present it must identify the same ABI product as the linker.
+	if (!Product.starts_with("$(ProjectDir)/Binaries/Android/") || (Type != "Executable" && Type != "DynamicLibrary") ||
+	    (!Launch.empty() && Launch != Product))
 	{
 		return false;
 	}

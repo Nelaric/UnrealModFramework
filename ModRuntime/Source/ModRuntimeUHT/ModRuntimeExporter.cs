@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
@@ -239,6 +240,13 @@ internal static class ModRuntimeExporter
 			output
 		);
 		string[] generateArguments = new[] { "header", "generate", "--request", request };
+		// A bundled tool replacement can preserve the original archive's
+		// timestamps. Record its bytes independently of the UHT file watch.
+		string generatorSha256;
+		using (var tool = File.OpenRead(executable))
+		{
+			generatorSha256 = Convert.ToHexString(SHA256.HashData(tool)).ToLowerInvariant();
+		}
 		MHTProcess.Run(factory.Session.Logger, executable, generateArguments, projectRoot, timeout);
 		string generatedManifest = Path.Combine(
 			output,
@@ -295,6 +303,7 @@ internal static class ModRuntimeExporter
 					project,
 					engineDirectory = factory.Session.EngineDirectory,
 					generatedManifest,
+					generatorSha256,
 				}
 			)
 		);
@@ -502,6 +511,7 @@ internal static class ModRuntimeExporter
 			// A relative traversal can exceed MSVC's limit before normalization.
 			binding =
 				"#if !MOD_API_BOOTSTRAP\n#include <Contract/ModHostContent.h>\n"
+				+ $"#define UMF_EXPECTED_CONTENT_DIGEST TEXT(\"{digest}\")\n"
 				+ $"#define UMF_EXPECTED_CONTENT_WITNESS UMF_ContentContract_{digest}\n#endif\n";
 		}
 

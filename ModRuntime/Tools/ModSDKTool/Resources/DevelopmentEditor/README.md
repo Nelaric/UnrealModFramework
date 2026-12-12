@@ -200,7 +200,7 @@ The first build records a persistent GUID in the `[Mod]` section of the author p
 
 Automation uses the same author project and release SDK. Set `packageProject` to `true` and use the project name for `pluginName` in the v0 request. Use a fresh output path. Paths are relative to the author project. Set `extensionsFile` to the path of any extension declarations. Use a whole-number timeout from 1 to 1440 minutes.
 
-Omit `cookTarget`. Older requests with an empty target remain valid. A named target is rejected.
+New requests omit `cookTarget`. Older requests can still supply an empty string or a supported game target. The packager validates the field and discards it before building the portable archive.
 
 ~~~json
 {

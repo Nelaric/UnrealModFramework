@@ -483,6 +483,19 @@ Json UEHookBuild::VerifyGameRuntime(const UEHookTarget& Target, const std::strin
 	{
 		throw std::runtime_error("SDK Runtime verification requires the UE Game receipt.");
 	}
+	// UBT ran a new target query since finalization. A valid receipt alone
+	// does not prove that the same executable still occupies its path.
+	const auto Link = ContextDocument::ReadJson(UBT.HostTarget / "host-link.json");
+	ContextDocument::RequireFormat(Link, "UMF.UbtHostLinkReceipt");
+	const auto& Recorded = Link.at("ueTargetReceipt");
+	const auto Current = fs::canonical(Path::FileSystemPath(ReceiptPath));
+	if (Link.at("target") != Target.Target || Link.at("platform") != Target.Platform ||
+	    Link.at("architecture") != Target.Architecture || Link.at("configuration") != Target.Configuration ||
+	    !Path::SamePath(Path::PathFromUtf8(ContextDocument::Text(Recorded, "path")), Current) ||
+	    Recorded.at("contentHash") != Hash::HashFile(Current))
+	{
+		throw std::runtime_error("The Runtime image belongs to another UE target build.");
+	}
 	for (const auto& Binary : Graph.at("Binaries"))
 	{
 		const auto& Owners = Binary.at("Modules");
@@ -490,27 +503,44 @@ Json UEHookBuild::VerifyGameRuntime(const UEHookTarget& Target, const std::strin
 		{
 			continue;
 		}
-		const auto Image = Path::ResolvePath({}, ContextDocument::Text(Binary, "File"));
+		const auto File = Path::ResolvePath({}, ContextDocument::Text(Binary, "File"));
+		const auto Image = BinaryInspector::LaunchImage(File, Target.Platform);
 		for (const auto& Product : Receipt.at("BuildProducts"))
 		{
-			if (UETargetReceipt::UEProductPath(UBT.Project.parent_path(), ContextDocument::Text(Product, "Path")) !=
-			    Image)
+			const auto Kind = ContextDocument::Text(Product, "Type");
+			if (Kind != "Executable" && Kind != "DynamicLibrary")
 			{
 				continue;
 			}
-			const auto Kind = ContextDocument::Text(Product, "Type");
-			BinaryInspector::ValidateHostBinary(Image, Target.Platform, Target.Architecture, Kind);
-			const auto Link = ContextDocument::ReadJson(UBT.HostTarget / "host-link.json");
-			if (Link.at("ueTargetReceipt").at("contentHash") != Hash::HashFile(ReceiptPath))
+			const auto PathName = ContextDocument::Text(Product, "Path");
+			const auto ProductFile = UETargetReceipt::UEProductPath(UBT.Project.parent_path(), PathName);
+			if (ProductFile.empty() ||
+			    !Path::SamePath(BinaryInspector::LaunchImage(ProductFile, Target.Platform), Image))
 			{
-				throw std::runtime_error("The Runtime image belongs to another UE target build.");
+				continue;
 			}
+			const auto HashValue = Hash::HashFile(Image);
+			std::string Witness;
+			if (Link.contains("hostContentDigest"))
+			{
+				const auto Digest = ContextDocument::Text(Link, "hostContentDigest");
+				Hash::RequireDigest(Digest, "hostContentDigest");
+				Witness = "UMF_ContentContract_" + Digest;
+				const auto& Proof = Link.at("contentBinary");
+				const auto ProvedPath = Path::PathFromUtf8(ContextDocument::Text(Proof, "path"));
+				if (Proof.at("kind") != Kind || !Path::SamePath(ProvedPath, Image) ||
+				    Proof.at("contentHash") != HashValue || Proof.at("linkWitness") != Witness)
+				{
+					throw std::runtime_error("The SDK Runtime no longer matches its verified loader image.");
+				}
+			}
+			BinaryInspector::ValidateHostBinary(Image, Target.Platform, Target.Architecture, Kind, Witness);
 			return {{"module", Module},
 			        {"project", Path::PathToUtf8(UBT.Project)},
 			        {"linkReceipt", Path::PathToUtf8(UBT.HostTarget / "host-link.json")},
 			        {"image", Path::PathToUtf8(Image.filename())},
 			        {"kind", Kind},
-			        {"imageSha256", Hash::HashFile(Image)},
+			        {"imageSha256", HashValue},
 			        {"link", Link}};
 		}
 	}
