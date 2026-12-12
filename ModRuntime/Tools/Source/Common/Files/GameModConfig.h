@@ -10,7 +10,7 @@
 /// Build-time settings for the same project across all host targets.
 namespace Mod::Tools::GameModConfig
 {
-/** @brief Locates the project's Mod configuration independently of the working directory.
+/** @brief Locates the Mod configuration next to the game project.
  * @param Project The game's .uproject descriptor.
  * @return The project-level DefaultGameMod.ini path, which need not exist.
  */

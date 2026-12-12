@@ -11,7 +11,7 @@ namespace Mod
 {
 /** @brief Resolves the GameMod hierarchy rooted at Config/DefaultGameMod.ini.
  * @pre Call on the game thread after GConfig is initialized.
- * @return The cache key for GConfig queries, including when no settings exist.
+ * @return The GConfig key, even when the project has no Mod settings.
  * @sideeffects The first query loads the hierarchy into UE's config cache.
  */
 HAL_API const FString& GameModIni();

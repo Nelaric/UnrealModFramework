@@ -254,7 +254,7 @@ struct FProviderContext
 	/// Current local user index, or INDEX_NONE without a local user.
 	int32 LocalUserIndex = INDEX_NONE;
 
-	/** @brief Reads an adapter-specific value from this instance's GameMod section.
+	/** @brief Reads a setting from the provider instance in GameMod.
 	 * @param Key Provider setting to look up on the game thread.
 	 * @return The configured string or an empty string for a missing key.
 	 */
