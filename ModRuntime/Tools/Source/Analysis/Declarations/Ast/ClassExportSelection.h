@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ClassExportSelection.h
  * @brief Resolves class markers across the translation units of one target.
+ *
  * @details Part of ModTool's declaration analysis.
  */
 #pragma once
@@ -19,44 +20,63 @@
 
 namespace Mod::HeaderTool
 {
-/// Owned declaration facts accumulated in binding order. No cursor outlives its translation unit.
+/// Owns binding facts without retaining libclang cursors.
 class ClassExportSelection
 {
 public:
-	/** @brief Associates a validated marker with its immediate class declaration.
-	 * @param File Active source and its conditional spans.
-	 * @param Records Class and struct declarations in this file, borrowed from the current unit.
-	 * @param Marker Owned declaration metadata.
-	 * @throws std::runtime_error On a misplaced marker or conflicting selectors for the same class.
+	/** @brief Binds a class marker to the next class or struct declaration.
+	 * @param Clang Library owning the active translation unit.
+	 * @param File Active source with its conditional spans.
+	 * @param Records Class and struct cursors borrowed from this unit.
+	 * @param Marker Selection flags and location retained for diagnostics.
+	 * @throws std::runtime_error On a misplaced marker, unnamed record,
+	 * unstable declaration identity or conflicting access selectors.
 	 */
 	void Mark(ClangLibrary& Clang, const Source& File, const std::vector<CXCursor>& Records, ExportMacro Marker);
 
-	/** @brief Reserves a method for its explicit marker, including disabled Hook stages.
-	 * @return True if private API binding must wait for an explicit class grant.
-	 * @throws std::runtime_error On incompatible markers or invalid private marker placement.
+	/** @brief Reserves an overload for an explicit API, Hook or Event marker.
+	 * @param Clang Library resolving the canonical declaration.
+	 * @param File Source used to check adjacency and UFUNCTION placement.
+	 * @param Method Live cursor of the explicitly marked method.
+	 * @param Marker API options or callback metadata, including disabled
+	 * stages.
+	 * @return True if binding must wait for a class grant of private access.
+	 * @throws std::runtime_error On unstable identity, incompatible markers
+	 * or invalid private marker placement.
 	 */
 	bool Reserve(ClangLibrary& Clang, const Source& File, CXCursor Method, const ExportMacro& Marker);
 
-	/** @brief Collects definition locations and expands known selections before the AST is released.
-	 * @param Model Receives owned API records. Must be discarded on an analysis error.
-	 * @param Facts Current live unit, borrowed only for this call.
-	 * @param Module Owning module. Only definitions in its sources are eligible.
-	 * @param Unit Original source of the command retained for late forward declarations.
-	 * @param Arguments Target-specific compiler arguments used to recover a released definition.
-	 * @param Options Validated target metadata choices.
-	 * @param FullViews Receives explicit private API view requests only.
+	/** @brief Indexes definitions and expands selections before releasing the
+	 * AST.
+	 * @param Model Receives owned API records from selected definitions.
+	 * @param Facts Traversal of the live unit, borrowed for this call.
+	 * @param Module Owning module. Only its own definitions are eligible.
+	 * @param Unit Source path of the command retained for late markers.
+	 * @param Arguments Compiler arguments copied to reparse this unit.
+	 * @param Options Validated metadata choices for this target.
+	 * @param FullViews Collects view requests from explicit private APIs.
+	 * @failure Discard the partially populated model on analysis errors.
 	 */
 	void BindDefinitions(GenerationModel& Model, Traversal& Facts, const ModuleInput& Module, const fs::path& Unit,
 	                     const std::vector<std::string>& Arguments, const MetadataOptions& Options,
 	                     std::map<std::string, FullView>& FullViews);
 
-	/** @brief Resolves markers encountered after their defining unit and completes private selection.
-	 * @throws std::runtime_error At the source marker for missing definitions or ungranted private methods.
+	/** @brief Resolves late class markers and outstanding private access grants.
+	 * @param Model Receives API records from deferred selections.
+	 * @param Clang Library used to reparse previously released units.
+	 * @param Options Target metadata and export scope rules.
+	 * @param FullViews Collects deferred private API view requests.
+	 * @pre BindDefinitions has processed all units in the target.
+	 * @throws std::runtime_error On missing or ambiguous definitions,
+	 * failed reparsing or private methods without a matching grant.
 	 */
 	void Finish(GenerationModel& Model, ClangLibrary& Clang, const MetadataOptions& Options,
 	            std::map<std::string, FullView>& FullViews);
 
-	/// Returns whether an explicit callback owns this declaration, even if it publishes no stages.
+	/** @brief Checks whether an explicit callback reserves an overload.
+	 * @param Usr Canonical libclang identity of the method.
+	 * @return True for a Hook or Event even when it publishes no stages.
+	 */
 	bool IsCallback(const std::string& Usr) const;
 
 private:
@@ -88,10 +108,10 @@ private:
 		bool bAmbiguous = false;
 	};
 
-	/// Method metadata preserved until the owning class explicitly grants private access.
+	/// Method marker awaiting its class's private access grant.
 	struct PrivateMarker
 	{
-		/// Validated method marker with its original permissions and compatibility names.
+		/// Original API options, permissions and compatibility names.
 		ExportMacro Marker;
 		/// Method name for a missing grant diagnostic.
 		std::string Method;
@@ -101,20 +121,28 @@ private:
 		bool bBound = false;
 	};
 
-	/** @brief Expands direct methods from a live definition using the common API binder.
-	 * @throws std::runtime_error At the selected method if its signature or access cannot be represented.
+	/** @brief Binds eligible methods declared directly by a selected class.
+	 * @param Model Receives API records through the common method binder.
+	 * @param Clang Library owning the live declaration cursors.
+	 * @param Tu Translation unit containing the complete definition.
+	 * @param Record Definition cursor in Tu.
+	 * @param Policy Access selection marked expanded on success.
+	 * @param Site Physical source path and byte offset of the definition.
+	 * @param Options Export scope rules and metadata defaults.
+	 * @param FullViews Collects view requests for marked private methods.
+	 * @throws std::runtime_error If the selected method's scope, signature
+	 * or access cannot be represented.
 	 */
-	void Expand(GenerationModel& Model, ClangLibrary& Clang, CXTranslationUnit Tu, CXCursor Record,
-	            Selection& Policy, const Definition& Site, const MetadataOptions& Options,
-	            std::map<std::string, FullView>& FullViews);
+	void Expand(GenerationModel& Model, ClangLibrary& Clang, CXTranslationUnit Tu, CXCursor Record, Selection& Policy,
+	            const Definition& Site, const MetadataOptions& Options, std::map<std::string, FullView>& FullViews);
 
 	/// Policy per canonical class USR, independent of declaration order.
 	std::map<std::string, Selection> Selections;
 	/// First owning definition per canonical class USR.
 	std::map<std::string, Definition> Definitions;
-	/// Commands preserved for definitions seen before an unrelated forward declaration.
+	/// Compile commands retained for late class markers.
 	std::map<fs::path, std::vector<std::string>> Commands;
-	/// Explicit API declarations supersede class expansion for that exact overload.
+	/// Explicit APIs take precedence over automatic overload selection.
 	std::set<std::string> ExplicitAPIs;
 	/// Reserved Hook and Event USRs, including non-published stages.
 	std::set<std::string> Callbacks;

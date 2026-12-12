@@ -102,6 +102,7 @@ void FModLoaderModule::StartupModule()
 	{
 		return;
 	}
+	PreparationExitHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FModLoaderModule::ShutdownPreparation);
 #if WITH_EDITOR && PLATFORM_WINDOWS
 	if (!FPlatformProperties::RequiresCookedData())
 	{
@@ -135,7 +136,8 @@ void FModLoaderModule::ShutdownModule()
 	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
 #endif
 	FTSTicker::RemoveTicker(CompletionTicker);
-	DirectoryWatch.Shutdown();
+	FCoreDelegates::OnEnginePreExit.Remove(PreparationExitHandle);
+	ShutdownPreparation();
 	// Engine-owned mounts and shaders live until process exit.
 	Mounted.Reset();
 }
@@ -208,6 +210,12 @@ void FModLoaderModule::DispatchCompletion(ELoadOrigin Origin, const FString& Pat
 {
 	TGuardValue<bool> Broadcasting(bBroadcasting, true);
 #if WITH_EDITOR
+	// A deferred callback can survive the session which queued it. Never
+	// let a new GameInstance consume an earlier PIE run's completion.
+	if (PIESession != 0 && PIESession != ActivePIESession.Load())
+	{
+		return;
+	}
 	TGuardValue<uint64> Session(DispatchingPIESession, PIESession);
 #endif
 	BroadcastLoadCompleted(Origin, Path, Results);
@@ -225,8 +233,13 @@ bool FModLoaderModule::TickCompletions(float)
 	{
 		return true;
 	}
-	ReleaseRemovedPackages();
-	TickWatchedDirectory();
+	TickContentPreparation();
+	// Keep the selected revisions stable until their ordered commit completes.
+	if (!PendingContent)
+	{
+		ReleaseRemovedPackages();
+		TickWatchedDirectory();
+	}
 	TArray<FDeferredCompletion> Pending;
 	FDeferredCompletion Completion;
 	while (Pending.Num() < MaxCompletionsPerTick && DeferredCompletions.Dequeue(Completion))
@@ -242,6 +255,7 @@ bool FModLoaderModule::TickCompletions(float)
 
 void FModLoaderModule::NotifySessionEnding()
 {
+	CancelContentPreparation();
 	DirectoryWatch.Stop();
 	TGuardValue<bool> Loading(bLoading, true);
 	for (TPair<FString, FMountedRecord>& Entry : Mounted)
@@ -265,7 +279,7 @@ TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Di
 	    !Files.DirectoryExists(*Directory))
 	{
 		const TArray<FString> EmptyPaths;
-		TArray<FLoadResult> Results = LoadBatch(Directory, Policy, &EmptyPaths);
+		TArray<FLoadResult> Results = LoadBatch(Directory, Policy, &EmptyPaths, ELoadOrigin::Startup);
 		if (!Results.IsEmpty())
 		{
 			return Results;
@@ -284,7 +298,8 @@ TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Di
 			DirectoryWatch.Start(Directory, Policy);
 		}
 	}
-	return Files.DirectoryExists(*Directory) ? LoadBatch(Directory, Policy, nullptr, true) : TArray<FLoadResult>();
+	return Files.DirectoryExists(*Directory) ? LoadBatch(Directory, Policy, nullptr, ELoadOrigin::Startup)
+	                                         : TArray<FLoadResult>();
 }
 
 void FModLoaderModule::LoadAtStartup()
@@ -317,8 +332,16 @@ void FModLoaderModule::LoadAtStartup()
 	}
 	else
 	{
-		Results = LoadBatch(Directory, Policy, &Paths);
+		Results = LoadBatch(Directory, Policy, &Paths, ELoadOrigin::Startup);
 	}
+	if (!PendingContent && CanMountInCurrentSession())
+	{
+		CompleteStartup(Directory, Results);
+	}
+}
+
+void FModLoaderModule::CompleteStartup(const FString& Directory, const TArray<FLoadResult>& Results)
+{
 	LogLoadResults(Results);
 	StartupResults = Results;
 	bCompletedStartup = true;
@@ -377,6 +400,7 @@ void FModLoaderModule::EndPIE(bool)
 {
 	if (ActivePIESession.Exchange(0) != 0)
 	{
+		CancelContentPreparation();
 		DirectoryWatch.Stop();
 		PIEStartupResults.Reset();
 		StartupResults.Reset();

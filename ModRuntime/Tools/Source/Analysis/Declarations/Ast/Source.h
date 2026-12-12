@@ -45,7 +45,7 @@ struct Source
 	 */
 	std::optional<ExportMacro> ReadMacro(ClangLibrary& Clang, CXCursor Expansion) const;
 
-	/** @brief Tests an expansion offset against the editor-only spans of this AST file.
+	/** @brief Tests a macro expansion against this file's editor-only spans.
 	 * @param ByteOffset Physical byte offset in the source buffer.
 	 * @return True only for a position in an excluded span.
 	 */

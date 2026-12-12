@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageMount.cpp
+ * @brief Checks host imports and stages native mounts for batch publication.
+ */
 #include "ModPackageMount.h"
 #include "ModPackageFormat.h"
 
@@ -6,6 +9,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProperties.h"
@@ -18,10 +22,13 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "ModBehavior.h"
+#include "ModInstance.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderCodeLibrary.h"
+#include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -33,7 +40,10 @@
 
 #if WITH_EDITOR && PLATFORM_WINDOWS
 #include "Misc/CommandLine.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
+#include "Serialization/AsyncPackageLoader.h"
+#include "UObject/PackageResourceManager.h"
 #endif
 
 namespace Mod::Loader::Private
@@ -85,8 +95,8 @@ bool ResolveMobileContainer(const FNativeContainer& Staged, FNativeContainer& Co
 		const FString ExpectedToc = FPaths::ChangeExtension(Container.PakPath, TEXT("utoc"));
 		const FString ExpectedData = FPaths::ChangeExtension(Container.PakPath, TEXT("ucas"));
 		if (!Container.TocPath.Equals(ExpectedToc, ESearchCase::CaseSensitive) ||
-		    !DataPath.Equals(ExpectedData, ESearchCase::CaseSensitive) ||
-		    !Files.FileExists(*Container.TocPath) || !Files.FileExists(*DataPath))
+		    !DataPath.Equals(ExpectedData, ESearchCase::CaseSensitive) || !Files.FileExists(*Container.TocPath) ||
+		    !Files.FileExists(*DataPath))
 		{
 			return Fail(Result, ELoadError::CacheFailure, TEXT("The staged IoStore files must be beside their Pak."));
 		}
@@ -304,8 +314,192 @@ bool InspectIoStore(const FPreparedPackage& Package, const FNativeContainer& Con
 	return true;
 }
 
-// Read only registry metadata. The executor checks the actual generated class against its SDK parent later.
-bool PrepareRegistry(const FMountPlan& Plan, FLoadResult& Result, FAssetRegistryState& State)
+// Resolve compiled-in objects only. Loading a module or asset on demand here
+// would allow an unmounted archive to trigger host initialization.
+UObject* ResolveScriptObject(const FString& Path)
+{
+	if (!Path.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive) || Path.Len() > 4096)
+	{
+		return nullptr;
+	}
+	int32 Separator;
+	const bool bHasObject = Path.FindChar(TEXT('.'), Separator);
+	const FString PackageName = bHasObject ? Path.Left(Separator) : Path;
+	if (PackageName.Len() >= NAME_SIZE || !FPackageName::IsValidTextForLongPackageName(PackageName))
+	{
+		return nullptr;
+	}
+	auto* Script = FindPackage(nullptr, *PackageName);
+	if (!IsValid(Script) || !Script->HasAnyPackageFlags(PKG_CompiledIn))
+	{
+		return nullptr;
+	}
+	if (!bHasObject)
+	{
+		return Script;
+	}
+
+	UObject* Object = Script;
+	// The first subobject uses a colon, subsequent outers use dots. Resolve
+	// each token under its exact outer, never through redirects or global search.
+	int32 Begin = Separator + 1;
+	for (int32 Index = Begin; Index <= Path.Len(); ++Index)
+	{
+		if (Index != Path.Len() && Path[Index] != TEXT('.') && Path[Index] != TEXT(':'))
+		{
+			continue;
+		}
+		const int32 Length = Index - Begin;
+		if (!Length || Length >= NAME_SIZE)
+		{
+			return nullptr;
+		}
+		const FName Name(*Path.Mid(Begin, Length), FNAME_Find);
+		Object = Name.IsNone() ? nullptr : FindObjectFast<UObject>(Object, Name);
+		if (!IsValid(Object) ||
+		    Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_BeginDestroyed | RF_FinishDestroyed))
+		{
+			return nullptr;
+		}
+		if (const UClass* Class = Cast<UClass>(Object);
+		    Class && (!Class->HasAnyClassFlags(CLASS_Native) || Class->HasAnyClassFlags(CLASS_NewerVersionExists)))
+		{
+			return nullptr;
+		}
+		if (const auto* Function = Cast<UFunction>(Object);
+		    Function && Function->HasAnyFunctionFlags(FUNC_Native) && !Function->GetNativeFunc())
+		{
+			return nullptr;
+		}
+		Begin = Index + 1;
+	}
+	return Object;
+}
+
+EPackageStoreEntryStatus IoStorePackageStatus(FPackageStore& Store, FName Name)
+{
+	FPackageStoreEntry Entry;
+	const FPackageId Id = FPackageId::FromName(Name);
+	const auto Status = Store.GetPackageStoreEntry(Id, Name, Entry);
+	if (Status == EPackageStoreEntryStatus::Ok &&
+	    !FIoDispatcher::Get().DoesChunkExist(CreateIoChunkId(Id.Value(), 0, EIoChunkType::ExportBundleData)))
+	{
+		// An indexed package without its bytes must never fall back to a loose file.
+		return EPackageStoreEntryStatus::NotInstalled;
+	}
+	return Status;
+}
+
+#if WITH_EDITOR && PLATFORM_WINDOWS
+// AsyncLoading2 can resolve named Zen imports through the editor's loose package loader.
+// Never trigger an asset load during admission or accept an in-memory package created by a tool.
+bool HasEditorHostImport(FName Name)
+{
+	if (FPlatformProperties::RequiresCookedData() || !GAllowCookedDataInEditorBuilds ||
+	    !FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled)
+	{
+		return false;
+	}
+	FPackagePath Requested;
+	if (!FPackagePath::TryFromPackageName(Name, Requested) || !Requested.IsMountedPath())
+	{
+		return false;
+	}
+	const UPackage* Loaded = FindObjectFast<UPackage>(nullptr, Name);
+	if (IsValid(Loaded) && Loaded->CanBeImported() && Loaded->GetPackageId() == FPackageId::FromName(Name) &&
+	    !Loaded->HasAnyPackageFlags(PKG_InMemoryOnly | PKG_PlayInEditor | PKG_EditorOnly | PKG_Cooked) &&
+	    !Loaded->HasAnyFlags(RF_Transient | RF_NeedLoad | RF_NeedPostLoad | RF_BeginDestroyed | RF_FinishDestroyed) &&
+	    Loaded->GetLoadedPath().IsMountedPath() && Loaded->GetLoadedPath().GetPackageFName() == Name &&
+	    Loaded->IsFullyLoaded())
+	{
+		return true;
+	}
+
+	// The registry can remember a removed file. Require the resolved header to still exist.
+	using ELocation = FPackageName::EPackageLocationFilter;
+	FPackagePath Resolved;
+	return FPackageName::DoesPackageExistEx(Requested, ELocation::FileSystem, true, &Resolved) ==
+	           ELocation::FileSystem &&
+	       Resolved.GetPackageFName() == Name && IPackageResourceManager::Get().FileSize(Resolved) > 0;
+}
+#endif
+
+bool HasIoStoreHostImport(FName Name)
+{
+	if (!FIoDispatcher::IsInitialized())
+	{
+		return false;
+	}
+	{
+		FPackageStore& Store = FPackageStore::Get();
+		FPackageStoreReadScope Scope(Store);
+		const auto Status = IoStorePackageStatus(Store, Name);
+		if (Status != EPackageStoreEntryStatus::Missing)
+		{
+			return Status == EPackageStoreEntryStatus::Ok;
+		}
+#if WITH_EDITOR && PLATFORM_WINDOWS
+		// A package store redirect discards the import name before UE looks up loose files.
+		FName Source;
+		FPackageId Destination;
+		if (Store.GetPackageRedirectInfo(FPackageId::FromName(Name), Source, Destination))
+		{
+			return false;
+		}
+#endif
+	}
+#if WITH_EDITOR && PLATFORM_WINDOWS
+	// Package paths and the asset registry may query the package store themselves.
+	return HasEditorHostImport(Name);
+#else
+	return false;
+#endif
+}
+
+// A graph export can establish a class as an asset, never as a Mod receiver.
+// An SDK behavior requires a manifest entry and an actual compiled parent.
+// The executor separately checks the loaded class and all callback signatures.
+bool IsPortableClass(const FPreparedPackage& Content, const FAssetData& Asset, const FString& Generated,
+                     const FString& Root, bool bImplementation)
+{
+	const FString* Export = Content.GeneratedClasses.Find(Generated);
+	if (!Export || !Export->Equals(Generated, ESearchCase::CaseSensitive) ||
+	    !Generated.StartsWith(Root, ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+	FString Parent, Native;
+	if (!Asset.GetTagValue(FBlueprintTags::ParentClassPath, Parent))
+	{
+		return false;
+	}
+	Parent = FPackageName::ExportTextPathToObjectPath(Parent);
+	Native = Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, Native)
+	             ? FPackageName::ExportTextPathToObjectPath(Native)
+	             : Parent;
+	const UClass* NativeClass = Cast<UClass>(ResolveScriptObject(Native));
+	if (!NativeClass)
+	{
+		return false;
+	}
+	const bool bBehavior =
+	    NativeClass->IsChildOf(UModBehavior::StaticClass()) || NativeClass->IsChildOf(UModInstance::StaticClass());
+	if (bBehavior != bImplementation)
+	{
+		return false;
+	}
+	if (bBehavior || Parent.StartsWith(TEXT("/Script/")))
+	{
+		return Parent.Equals(Native, ESearchCase::CaseSensitive) && Content.ScriptObjects.Contains(Parent);
+	}
+	// Ordinary classes can inherit another class in this graph or an
+	// installed host class. A foreign Mod namespace is never a host asset.
+	return Content.GeneratedClasses.Contains(Parent) ||
+	       Content.HostPackages.Contains(FPackageName::ObjectPathToPackageName(Parent));
+}
+
+bool PrepareRegistry(const FPreparedPackage& Content, const FMountPlan& Plan, FLoadResult& Result,
+                     FAssetRegistryState& State)
 {
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Plan.RegistryPath));
 	FAssetRegistryLoadOptions Options;
@@ -324,6 +518,7 @@ bool PrepareRegistry(const FMountPlan& Plan, FLoadResult& Result, FAssetRegistry
 			Implementations.Add(Implementation.Entry);
 		}
 	}
+	const TSet<FString> BehaviorEntries = Implementations;
 	AllowedClasses = Implementations;
 	for (const auto& Patch : Result.Package.Extensions.Patches)
 	{
@@ -365,7 +560,13 @@ bool PrepareRegistry(const FMountPlan& Plan, FLoadResult& Result, FAssetRegistry
 		    {
 			    return;
 		    }
-		    if (!AllowedClasses.Contains(Generated) ||
+		    // V7 retains the exact manifest/patch allowlist. Only a validated
+		    // portable graph can introduce ordinary generated asset classes.
+		    const bool bAllowed = Content.bPortable
+		                              ? IsPortableClass(Content, Asset, Generated, Result.Package.PackageRoot,
+		                                                BehaviorEntries.Contains(Generated))
+		                              : AllowedClasses.Contains(Generated);
+		    if (!bAllowed ||
 		        !Package.Equals(FPackageName::ObjectPathToPackageName(Generated), ESearchCase::CaseSensitive))
 		    {
 			    bInvalid = true;
@@ -381,17 +582,6 @@ bool PrepareRegistry(const FMountPlan& Plan, FLoadResult& Result, FAssetRegistry
 	return true;
 }
 
-bool PublishRegistry(FAssetRegistryState& State, FLoadResult& Result)
-{
-	FAssetRegistryModule* Module = FModuleManager::LoadModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	if (!Module)
-	{
-		return Fail(Result, ELoadError::MountFailed, TEXT("The runtime asset registry is unavailable."));
-	}
-	Module->Get().AppendState(State);
-	return true;
-}
-
 bool VerifyMountedPackages(EBackend Backend, const FMountPlan& Plan, FLoadResult& Result)
 {
 	if (Backend == EBackend::IoStore)
@@ -400,10 +590,7 @@ bool VerifyMountedPackages(EBackend Backend, const FMountPlan& Plan, FLoadResult
 		FPackageStoreReadScope ReadScope(Store);
 		for (FName Name : Plan.Packages)
 		{
-			FPackageStoreEntry Entry;
-			const FPackageId Id = FPackageId::FromName(Name);
-			if (Store.GetPackageStoreEntry(Id, Name, Entry) != EPackageStoreEntryStatus::Ok ||
-			    !FIoDispatcher::Get().DoesChunkExist(CreateIoChunkId(Id.Value(), 0, EIoChunkType::ExportBundleData)))
+			if (IoStorePackageStatus(Store, Name) != EPackageStoreEntryStatus::Ok)
 			{
 				return Fail(Result, ELoadError::MountFailed,
 				            FString::Printf(TEXT("The IoStore package is not registered: %s"), *Name.ToString()));
@@ -488,6 +675,71 @@ static bool CheckBackend(EBackend Backend, const FPakPlatformFile* Platform, FLo
 	return true;
 }
 
+bool ValidatePortableImports(const FPreparedPackage& Package, FLoadResult& Result, FPreparationBudget Budget)
+{
+	check(IsInGameThread());
+	for (const FString& Symbol : Package.ScriptObjects)
+	{
+		if (Budget.IsExpired())
+		{
+			return Fail(Result, ELoadError::TimedOut, TEXT("The host symbol lookup timed out."));
+		}
+		if (!ResolveScriptObject(Symbol))
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("Missing compiled host symbol: ") + Symbol);
+		}
+	}
+
+	for (const FString& Path : Package.HostPackages)
+	{
+		if (Budget.IsExpired())
+		{
+			return Fail(Result, ELoadError::TimedOut, TEXT("The host content lookup timed out."));
+		}
+		FGuid Id;
+		const bool bMod = Path.Len() > 37 && Path.StartsWith(TEXT("/Mod_")) && Path[37] == TEXT('/') &&
+		                  FGuid::ParseExact(Path.Mid(5, 32), EGuidFormats::Digits, Id);
+		if (bMod || Path.Len() >= NAME_SIZE || Path.StartsWith(TEXT("/Script/")) ||
+		    FPackageName::IsMemoryPackage(Path) || FPackageName::IsTempPackage(Path) ||
+		    !FPackageName::IsValidLongPackageName(Path, true))
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("Invalid installed package dependency: ") + Path);
+		}
+		const bool bFound = Package.Backend == EBackend::IoStore ? HasIoStoreHostImport(FName(*Path))
+		                                                         : FPackageName::DoesPackageExist(Path);
+		if (!bFound)
+		{
+			return Fail(Result, ELoadError::Incompatible, TEXT("Missing installed package dependency: ") + Path);
+		}
+	}
+	return true;
+}
+
+bool PublishRegistries(TConstArrayView<FMountedResources*> Registrations, FString& Error)
+{
+	check(IsInGameThread());
+	FAssetRegistryModule* Module = nullptr;
+	for (FMountedResources* Record : Registrations)
+	{
+		if (!Record->PendingRegistry)
+		{
+			continue;
+		}
+		if (!Module)
+		{
+			Module = FModuleManager::LoadModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry"));
+			if (!Module)
+			{
+				Error = TEXT("The runtime asset registry is unavailable.");
+				return false;
+			}
+		}
+		Module->Get().AppendState(*Record->PendingRegistry);
+		Record->PendingRegistry.Reset();
+	}
+	return true;
+}
+
 static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& Plan, FLoadResult& Result)
 {
 	if (!Package.Containers.IsEmpty() && Plan.RegistryPath.IsEmpty())
@@ -504,6 +756,22 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 		{
 			return Fail(Result, ELoadError::Conflict,
 			            FString::Printf(TEXT("A package with the mod's name is already loaded: %s"), *Name.ToString()));
+		}
+	}
+	if (Package.bPortable)
+	{
+		// Every graph-defined class must remain inside the admitted namespace
+		// even when its export does not produce a standalone registry asset.
+		for (const FString& Generated : Package.GeneratedClasses)
+		{
+			const FString Owner = FPackageName::ObjectPathToPackageName(Generated);
+			if (!Generated.StartsWith(Result.Package.PackageRoot, ESearchCase::CaseSensitive) ||
+			    !Generated.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive) || Owner.Len() >= NAME_SIZE ||
+			    !Plan.Packages.Contains(FName(*Owner)))
+			{
+				return Fail(Result, ELoadError::InvalidContainer,
+				            TEXT("A generated class is outside the prepared Mod packages: ") + Generated);
+			}
 		}
 	}
 	auto CheckAsset = [&](const FSoftObjectPath& Asset)
@@ -529,7 +797,8 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	for (const FModImplementation& Implementation : Result.Package.Implementations)
 	{
 		if (Implementation.ExecutorKind == TEXT("Blueprint") &&
-		    !Plan.Packages.Contains(FName(*FPackageName::ObjectPathToPackageName(Implementation.Entry))))
+		    ((Package.bPortable && !Package.GeneratedClasses.Contains(Implementation.Entry)) ||
+		     !Plan.Packages.Contains(FName(*FPackageName::ObjectPathToPackageName(Implementation.Entry)))))
 		{
 			return Fail(Result, ELoadError::InvalidContainer,
 			            TEXT("A declared Blueprint package was not cooked: ") + Implementation.Entry);
@@ -538,8 +807,10 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	return true;
 }
 
-bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources)
+bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources,
+                   FPreparationBudget Budget)
 {
+	check(IsInGameThread());
 	FMountPlan Plan;
 	if (Package.Containers.IsEmpty())
 	{
@@ -575,6 +846,10 @@ bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMounte
 	if (!ValidateContent(Package, Plan, Result))
 	{
 		return false;
+	}
+	if (Budget.IsExpired())
+	{
+		return Fail(Result, ELoadError::TimedOut, TEXT("Mod content preparation expired before mounting."));
 	}
 	const FString ContentDirectory = FPaths::Combine(Package.StageRoot, Package.ContentRelativePath);
 	int32 MountedCount = 0;
@@ -626,8 +901,8 @@ bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMounte
 			return Fail(Result, ELoadError::MountFailed, TEXT("The associated IoStore container is not visible."));
 		}
 	}
-	FAssetRegistryState State;
-	if (!VerifyMountedPackages(Package.Backend, Plan, Result) || !PrepareRegistry(Plan, Result, State))
+	auto State = MakeShared<FAssetRegistryState>();
+	if (!VerifyMountedPackages(Package.Backend, Plan, Result) || !PrepareRegistry(Package, Plan, Result, *State))
 	{
 		return false;
 	}
@@ -639,10 +914,9 @@ bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMounte
 			return Fail(Result, ELoadError::MountFailed, TEXT("The mod's cooked shader library could not be opened."));
 		}
 	}
-	if (!PublishRegistry(State, Result))
-	{
-		return false;
-	}
+	// Keep registry changes private until every dependency has mounted.
+	// A later failure can now unwind this mount without publishing stale tags.
+	Resources.PendingRegistry = State;
 	Result.Package.PackageNames = Plan.Packages.Array();
 	Result.Package.PackageNames.Sort(FNameLexicalLess());
 	Resources.ContentDirectory = ContentDirectory;

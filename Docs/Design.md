@@ -14,7 +14,7 @@ UnrealModFramework gives Unreal Engine games explicit mod capabilities. The fram
 | Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModRuntimeEditor` builds the host SDK. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
 | Game SDK | Carries public declarations, supported projections, ABI and reflection identities. The host and author variants share those identities and build for their own targets. |
 | ModDevelopmentSDKEditor | Runs in an independent author project with the game's SDK and matching UE Editor. Authors use it to submit assets, declarations and SDK C++ source. |
-| Local Mod packaging | The game SDK compiles C++ into one `Code/Main.wasm`. Each build cooks Blueprints and other UE assets for a single target. Mod assets and sources stay on the author's machine. |
+| Local Mod packaging | The SDK embeds source packages and a relocatable representation for assets, plus one optional `Code/Main.wasm`. The player builds platform-specific resources locally. |
 
 The game depends on ModRuntime. Game-specific behavior and private types stay in the game and exports compile with their owning modules. Runtime modules depend on Runtime-compatible components. The authoring environment uses the public SDK and versioned protocols and runs independently of the game's source.
 
@@ -67,7 +67,7 @@ Extensions accept supported scalars, reflected value projections and World objec
 
 MDT keeps the SDK parent hierarchy in `GameExport`, rooted at `UModBehavior`. A registered Mod class directly extends one published SDK parent. The same Mod can supply several C++ and Blueprint siblings for one parent. Each concrete class has its own identity, state and registrations. This restriction applies only to registered extensions. Mod helper classes and private variables keep their usual semantics.
 
-Blueprints use UE compilation, Cook and reflected `ExecuteX()` entries. The game checks the actual direct parent against the SDK catalog. Member calls borrow the active source or use a host-issued binding. Bound delegates observe their designated source. **Next Mod Hook** continues the current On wrapper with its original input. A projected Blueprint parent restricts inherited game callbacks to compatible sources.
+Blueprints use UE compilation, portable class serialization and reflected `ExecuteX()` entries. The game checks the actual direct parent against the SDK catalog. Member calls borrow the active source or use a host-issued binding. Bound delegates observe their designated source. **Next Mod Hook** continues the current On wrapper with its original input. A projected Blueprint parent restricts inherited game callbacks to compatible sources.
 
 ## Resolve content, services and World Patches
 
@@ -81,11 +81,15 @@ Block gameplay when the plan fails. Recover from rejected packages, dependencies
 
 The game decides which download and import channels players can use and when to enable each Mod. After a download, the game passes a local file path, read-only bytes or a seekable input stream to `ModLoader`. All three inputs share archive parsing, integrity checks, compatibility rules and loading policy. The downloader runs on the game side. The Mod receives no network or file system imports from it.
 
-A WASM-only package works across all six targets with compatible game and SDK versions. Its manifest omits `target` and its index contains only the manifest digest and `Code/Main.wasm` descriptor. A package with Blueprints or other UE assets declares one `target` with the platform, architecture, cook platform, UE version and container backend. Its index lists the containers directly under `Content/` in `entries`.
+A WASM-only package uses `UMFMOD v7`. The loader can still read existing single-target v7 archives. New packages with UE assets use v8. The manifest carries `portableContent` with the content version and the host contract digest. The index describes `Content/SourceContent.bin` (L0) and `Content/PortableContent.bin` (L1) in that order. A mixed package also includes one shared WASM module.
 
-Publish each target as a separate file with the same Mod ID and version. The game selects the download for the player's platform and architecture. The loader rejects an incompatible package before reading its WASM payload. It checks the digests and admission policy before mapping the containers to the UE plugin's content root.
+The host exports engine versions, custom serializers, field layouts, script object identities, asset catalogs, rendering descriptors and platform profiles during SDK generation. The SDK verifies the contract file and compiles the asset graph in its migrated GUID namespace. L1 uses symbolic object references, name fixups and resource slots. The complete L0 source inventory is part of the distributed file. Publish only assets whose source may be shared.
 
-`UMFMOD v7` identifies Mods by persistent GUID. Inventory inspection and loading use the same parser. Inspection reads metadata and hashes the file without mounting containers, writing the content cache or activating executors. A game can select installed revisions through `ModManagement` or supply package data itself.
+After admission the preparation worker decodes the graph, specializes the resources and links each package for the actual game. `ModContentCache` stores authenticated resource, package and container records below `Saved/Mods/DerivedData/`. The final L2 artifact stays local. The game thread mounts the completed Pak or Pak and IoStore pair through `ModLoader`. UE retains native package loading, class linking and script execution. A failed asset blocks the entire Mod, including any WASM program.
+
+Portable writers target the UE 5.6 serialization contract and require the matching installed build. The five target profiles are Windows and Linux x86_64, plus macOS, iOS and Android ARM64. Profiles describe intended output. Asset adapters and runtime capabilities still require per-target validation. A game demanding a publisher-signed Pak cannot accept an unsigned locally generated container.
+
+Both wire versions use the persistent GUID for Mod identity. Inventory inspection parses and hashes each file without staging assets or activating executors. Games can select revisions through `ModManagement` or provide package data directly.
 
 ### ModEnv and executors
 

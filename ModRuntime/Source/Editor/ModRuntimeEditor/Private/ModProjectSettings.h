@@ -205,12 +205,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = ModDistribution, meta = (DisplayName = "同步订阅"))
 	bool bEnableSubscriptionSync = true;
 
-	/// Extra mobile cook flavors included in the author SDK.
-	UPROPERTY(EditAnywhere, Category = ModDistribution,
-	          meta = (DisplayName = "Mod Cook 目标",
-	                  ToolTip = "为纯内容 Mod 添加移动端 Cook 目标。修改后需重新构建宿主并生成 SDK。"))
-	TArray<FString> ModCookTargets;
-
 	/// Settings for each enabled instance in configuration order.
 	UPROPERTY(EditAnywhere, EditFixedSize, Category = ModDistribution,
 	          meta = (DisplayName = "平台实例设置", TitleProperty = "InstanceName", EditFixedOrder, NoResetToDefault))

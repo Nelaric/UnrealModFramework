@@ -13,11 +13,13 @@
 
 namespace Mod::Platform
 {
-/// Publisher context used to resolve a relative WASI_SDK_PATH.
+/// Publisher paths for archive discovery and private extraction.
 struct AuthorToolchainRequest
 {
 	/// Absolute path to the game project directory.
 	std::filesystem::path WorkingDirectory;
+	/// Empty, exclusively owned directory that outlives SDK staging.
+	std::filesystem::path Workspace;
 };
 
 /// A toolchain name and the directory staged into the author SDK.
@@ -32,13 +34,15 @@ struct AuthorToolchain
 /// Callback type used for author toolchain progress in the native host tools.
 using AuthorToolchainProgress = std::function<void(std::string_view)>;
 /** @brief Resolves the host's WASI SDK for all Mod C++ content targets.
- * @details Uses WASI_SDK_PATH or a digest-pinned package in the shared
- * toolchain cache. The caller stages the runtime subset before publishing.
+ * @details Resolves a cached, bundled or downloaded official archive.
+ * @pre The caller owns an empty workspace and removes it after staging.
+ * @validation Verifies the complete archive against its pinned SHA-256
+ * before extraction. Staging checks the required SDK components.
  * @throws std::runtime_error if required tools cannot be prepared or the
  * build host is unsupported.
  * @param Request Inputs already selected for this operation.
  * @param Report Report supplied for the current operation.
- * @return A borrowed installation path. The caller must not modify it.
+ * @return A verified installation inside the supplied workspace.
  */
 std::vector<AuthorToolchain> DiscoverAuthorToolchains(const AuthorToolchainRequest& Request,
                                                       const AuthorToolchainProgress& Report);

@@ -1,10 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageArchive.cpp
+ * @brief Verifies ModLoader archives and retains admitted content.
+ */
 #include "ModPackageArchive.h"
 #include "ModGameConfig.h"
 
 #include "ModArchiveReader.h"
 #include "ModPackageIdentity.h"
 #include "ModPackageExtensions.h"
+#include "ModPortableContent.h"
 
 #include "Algo/AllOf.h"
 #include "Algo/Count.h"
@@ -21,14 +25,18 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
-#include "Serialization/JsonSerializer.h"
 
 #if PLATFORM_IOS
 #include <cstdio>
 #endif
 
 THIRD_PARTY_INCLUDES_START
+// OpenSSL forward-declares UI, a namespace in UE's ObjectMacros.h.
+#pragma push_macro("UI")
+#undef UI
+#define UI UMFOpenSSLUI
 #include <openssl/sha.h>
+#pragma pop_macro("UI")
 THIRD_PARTY_INCLUDES_END
 
 namespace Mod::Loader::Private
@@ -47,14 +55,15 @@ struct FArchiveSections
 	TArray<uint8> Index;
 };
 
-struct FEntry
+/// Declarations and ranges kept after the JSON documents are released.
+struct FArchiveMetadata
 {
-	FString Path;
-	FString Digest;
-	uint64 Offset = 0;
-	uint64 Size = 0;
+	FArchivePrograms Programs;
+	FArchiveIndex Index;
+	const FModCookTarget* Host = nullptr;
 };
 
+/// Streaming digest for a bounded range or the complete physical archive.
 class FSha256
 {
 public:
@@ -106,9 +115,7 @@ bool IsModuleName(FStringView Name)
 
 bool IsDigest(FStringView Value)
 {
-	return Value.Len() == SHA256_DIGEST_LENGTH * 2 &&
-	       Algo::AllOf(Value, [](TCHAR Char)
-	                   { return IsAsciiDigit(Char) || (Char >= 'a' && Char <= 'f') || (Char >= 'A' && Char <= 'F'); });
+	return IsArchiveDigest(Value, false);
 }
 
 bool IsVersion(const FString& Value)
@@ -157,73 +164,6 @@ bool ReadArchiveSections(IFileHandle& Archive, int64 ArchiveSize, FArchiveSectio
 	       ReadBytes(Archive, Layout.IndexOffset, Layout.IndexSize, Sections.Index);
 }
 
-// A JSON object normally overwrites repeated keys. Reject ambiguity before materializing the object.
-bool ReadUniqueObject(const FString& Text, TSharedPtr<FJsonObject>& OutObject)
-{
-	auto Reader = TJsonReaderFactory<>::Create(Text);
-	TArray<TSet<FString>> Fields;
-	EJsonNotation Notation;
-	while (Reader->ReadNext(Notation))
-	{
-		if (Notation == EJsonNotation::Error)
-		{
-			return false;
-		}
-		if (Notation == EJsonNotation::ObjectEnd || Notation == EJsonNotation::ArrayEnd)
-		{
-			if (Fields.IsEmpty())
-			{
-				return false;
-			}
-			Fields.Pop(EAllowShrinking::No);
-			continue;
-		}
-		const FString Key(Reader->GetIdentifier());
-		if (!Key.IsEmpty())
-		{
-			if (Fields.IsEmpty() || Fields.Last().Contains(Key))
-			{
-				return false;
-			}
-			Fields.Last().Add(Key);
-		}
-		if (Notation == EJsonNotation::ObjectStart || Notation == EJsonNotation::ArrayStart)
-		{
-			if (Fields.Num() >= 32)
-			{
-				return false;
-			}
-			Fields.AddDefaulted();
-		}
-	}
-	return Fields.IsEmpty() && Reader->GetErrorMessage().IsEmpty() &&
-	       FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), OutObject) && OutObject.IsValid();
-}
-
-bool ReadObject(TConstArrayView<uint8> Bytes, TSharedPtr<FJsonObject>& OutObject)
-{
-	if (Bytes.IsEmpty() || Bytes.Contains(0))
-	{
-		return false;
-	}
-	const FUTF8ToTCHAR Text(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
-	const FTCHARToUTF8 RoundTrip(Text.Get(), Text.Length());
-	return RoundTrip.Length() == Bytes.Num() && FMemory::Memcmp(RoundTrip.Get(), Bytes.GetData(), Bytes.Num()) == 0 &&
-	       ReadUniqueObject(FString(Text.Length(), Text.Get()), OutObject);
-}
-
-bool ReadSize(const FJsonObject& Object, const TCHAR* Key, uint64& OutSize)
-{
-	double Number = 0;
-	if (!Object.TryGetNumberField(Key, Number) || !FMath::IsFinite(Number) || Number < 0 ||
-	    Number > static_cast<double>(MaxArchiveSize))
-	{
-		return false;
-	}
-	OutSize = static_cast<uint64>(Number);
-	return static_cast<double>(OutSize) == Number;
-}
-
 bool Transfer(IFileHandle& Input, uint64 Size, FSha256& Hash, FPreparationBudget Budget, IFileHandle* Output = nullptr,
               FSha256* ArchiveHash = nullptr)
 {
@@ -265,7 +205,8 @@ void CopyImplementations(const FJsonObject& Manifest, FMountedPackage& Package)
 		{
 			const auto& Fields = Callback->AsObject();
 			Implementation.Callbacks.Add({Fields->GetStringField(TEXT("operationId")),
-			                               Fields->GetStringField(TEXT("signatureId")), Fields->GetStringField(TEXT("stage"))});
+			                              Fields->GetStringField(TEXT("signatureId")),
+			                              Fields->GetStringField(TEXT("stage"))});
 		}
 	}
 }
@@ -279,8 +220,7 @@ bool ReadFileBytes(IPlatformFile& Files, const FString& Path, int64 Limit, TArra
 bool CheckGameRelease(const FJsonObject& Release)
 {
 	FString Version, SDKVersion, ProjectId, Registry;
-	return IsSchema(Release, TEXT("UMF.GameRelease"), 0) &&
-	       ReadToken(Release, TEXT("gameProjectId"), ProjectId) &&
+	return IsSchema(Release, TEXT("UMF.GameRelease"), 0) && ReadToken(Release, TEXT("gameProjectId"), ProjectId) &&
 	       ReadToken(Release, TEXT("baseReleaseVersion"), Version) && IsIdentifier(Version) &&
 	       ReadToken(Release, TEXT("sdkVersion"), SDKVersion) &&
 	       (!Release.HasField(TEXT("baseRegistrySha256")) ||
@@ -291,7 +231,8 @@ bool CheckRelease(const FJsonObject& Release, const FModCookTarget& Target)
 {
 	FString EngineBuild, Team;
 	if (!CheckGameRelease(Release) || !ReadToken(Release, TEXT("engineVersion"), EngineBuild) ||
-	    !Release.HasTypedField<EJson::String>(TEXT("macTeamId")) || !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
+	    !Release.HasTypedField<EJson::String>(TEXT("macTeamId")) ||
+	    !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
 	    (!Team.IsEmpty() &&
 	     (FCString::Strcmp(Target.Platform, TEXT("Mac")) != 0 || Team.Len() != 10 ||
 	      !Algo::AllOf(Team, [](TCHAR Ch) { return IsAsciiDigit(Ch) || (Ch >= 'A' && Ch <= 'Z'); }))))
@@ -449,7 +390,7 @@ bool ReadHostRelease(const FModCookTarget* Target, TSharedPtr<FJsonObject>& Out)
 	{
 		Out = MakeIndependentHostRelease(Target);
 	}
-	else if (!ReadFileBytes(Files, File, 64 * 1024, Bytes) || !ReadObject(Bytes, Out))
+	else if (!ReadFileBytes(Files, File, 64 * 1024, Bytes) || !ReadMetadataObject(Bytes, Out))
 	{
 		return false;
 	}
@@ -462,13 +403,13 @@ bool ReadHostRelease(const FModCookTarget* Target, TSharedPtr<FJsonObject>& Out)
 	        HasText(*Out, TEXT("cookConfiguration"), UE_BUILD_SHIPPING ? TEXT("Shipping") : TEXT("Development")));
 }
 
-bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plugin, bool& bWasm, bool& bContent,
+bool ReadManifest(const FJsonObject& Manifest, uint8 Version, FLoadResult& Result, FArchivePrograms& Programs,
                   const TSharedPtr<FJsonObject>*& Game)
 {
 	FMountedPackage& Package = Result.Package;
 	Package.Extensions.bDeclared = Manifest.HasField(TEXT("extensions"));
 	FString SourceDigest;
-	if (!IsSchema(Manifest, TEXT("UMF.ModPackage"), WireVersion) || !ReadGameIdentity(Manifest, Game) ||
+	if (!HasText(Manifest, TEXT("format"), TEXT("UMF.ModPackage")) || !ReadGameIdentity(Manifest, Game) ||
 	    !IsIdentifier((*Game)->GetStringField(TEXT("baseReleaseVersion"))) ||
 	    !ReadToken(Manifest, TEXT("name"), Package.DisplayName) || !IsModuleName(Package.DisplayName) ||
 	    !ReadToken(Manifest, TEXT("guid"), Package.ModId) || !ParseModGuid(Package.ModId, Package.Guid) ||
@@ -476,14 +417,12 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 	    !ReadToken(Manifest, TEXT("version"), Package.Version) || !IsVersion(Package.Version) ||
 	    !ReadToken(Manifest, TEXT("packageRoot"), Package.PackageRoot) ||
 	    !Package.PackageRoot.Equals(TEXT("/Mod_") + Package.ModId + TEXT("/"), ESearchCase::CaseSensitive) ||
-	    !ReadToken(Manifest, TEXT("sourceSha256"), SourceDigest) || !IsDigest(SourceDigest) ||
-	    !ReadPrograms(Manifest, bWasm, bContent) ||
-	    Manifest.Values.Num() != 9 + int32(Package.Extensions.bDeclared) + int32(bWasm) + int32(bContent))
+	    !ReadToken(Manifest, TEXT("sourceSha256"), SourceDigest) ||
+	    !IsArchiveDigest(SourceDigest, Version == WireVersion) || !ReadPrograms(Manifest, Version, Programs))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid Mod identity, implementations or callbacks."));
 	}
-	Plugin = TEXT("Mod_") + Package.ModId;
-	if (bWasm)
+	if (Programs.bWasm)
 	{
 		const auto& Program = *Manifest.GetObjectField(TEXT("wasmProgram"));
 		// ReadPrograms has checked the shape and integer range. ModWASM owns the supported ABI.
@@ -512,82 +451,25 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 			    });
 			if (!bDeclared)
 			{
-				return Fail(Result, ELoadError::InvalidArchive, TEXT("Undeclared automatic channel: ") + Callback.OperationId);
+				return Fail(Result, ELoadError::InvalidArchive,
+				            TEXT("Undeclared automatic channel: ") + Callback.OperationId);
 			}
 		}
 	}
 	return true;
 }
 
-// A mixed package is usable only as a whole. Reject a foreign target before reading its program.
-bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, const FJsonObject& Release,
-                     FPreparedPackage& Package, FLoadResult& Result)
+bool ReadContainers(const TArray<FModPayloadEntry>& Entries, FLoadResult& Result, FPreparedPackage& OutPackage)
 {
-	FString Platform, Architecture, Cook, Engine, Backend;
-	if (Target.Values.Num() != 5 || !ReadToken(Target, TEXT("platform"), Platform) ||
-	    !ReadToken(Target, TEXT("architecture"), Architecture) || !ReadToken(Target, TEXT("cookPlatform"), Cook) ||
-	    !ReadToken(Target, TEXT("engineVersion"), Engine) || !ReadToken(Target, TEXT("backend"), Backend) ||
-	    !(Backend.Equals(TEXT("Pak"), ESearchCase::CaseSensitive) ||
-	      Backend.Equals(TEXT("IoStore"), ESearchCase::CaseSensitive)))
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Malformed Mod cook target."));
-	}
-	if (!Platform.Equals(Host.Platform, ESearchCase::CaseSensitive) ||
-	    !Architecture.Equals(Host.Architecture, ESearchCase::CaseSensitive) ||
-	    !Cook.Equals(Host.CookPlatform, ESearchCase::CaseSensitive))
-	{
-		return Fail(Result, ELoadError::Incompatible,
-		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."),
-		                            *Platform, *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
-	}
-	if (Engine != FEngineVersion::Current().ToString(EVersionComponent::Patch) ||
-	    !HasText(Release, TEXT("backend"), Backend))
-	{
-		return Fail(Result, ELoadError::Incompatible, TEXT("Mod assets require a different UE version or backend."));
-	}
-	Package.Backend = Backend == TEXT("Pak") ? EBackend::Pak : EBackend::IoStore;
-	return true;
-}
-
-bool ReadEntry(const FJsonObject& Object, uint64 Limit, uint64& Offset, FEntry& Entry)
-{
-	if (Object.Values.Num() != 3 || !ReadToken(Object, TEXT("path"), Entry.Path) ||
-	    !IsSafeRelativePath(Entry.Path) || !ReadToken(Object, TEXT("sha256"), Entry.Digest) ||
-	    !IsDigest(Entry.Digest) || !Object.HasTypedField<EJson::Number>(TEXT("size")) ||
-	    !ReadSize(Object, TEXT("size"), Entry.Size) || !Entry.Size || Offset > Limit || Entry.Size > Limit - Offset)
-	{
-		return false;
-	}
-	Entry.Offset = Offset;
-	Offset += Entry.Size;
-	return true;
-}
-
-bool ReadIndex(const FJsonObject& Index, uint64 Limit, uint64& Offset, FLoadResult& Result,
-               TArray<FEntry>& Entries, FPreparedPackage& OutPackage)
-{
-	const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
-	if (!Index.TryGetArrayField(TEXT("entries"), Values) || Values->IsEmpty() || Values->Num() > MaxEntries)
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("A target payload index has an invalid entry count."));
-	}
-	OutPackage.ContentRelativePath = ModContentRoot(Result.Package.DisplayName, OutPackage.PluginName);
 	TSet<FString> Paths;
 	TSet<FString> FoldedPaths;
-	FString PreviousPath;
 	int32 TocCount = 0;
-	for (const TSharedPtr<FJsonValue>& Value : *Values)
+	for (const FModPayloadEntry& Entry : Entries)
 	{
-		const TSharedPtr<FJsonObject>* Object = nullptr;
-		FEntry Entry;
-		if (!Value || !Value->TryGetObject(Object) || !*Object || !ReadEntry(**Object, Limit, Offset, Entry) ||
-		    (!PreviousPath.IsEmpty() && PreviousPath.Compare(Entry.Path, ESearchCase::CaseSensitive) >= 0) ||
-		    FoldedPaths.Contains(Entry.Path.ToLower()))
+		if (FoldedPaths.Contains(Entry.Path.ToLower()))
 		{
-			return Fail(Result, ELoadError::InvalidArchive,
-			            TEXT("The index contains an invalid path or payload range."));
+			return Fail(Result, ELoadError::InvalidArchive, TEXT("Duplicate container path."));
 		}
-		PreviousPath = Entry.Path;
 		Paths.Add(Entry.Path);
 		FoldedPaths.Add(Entry.Path.ToLower());
 		if (!Entry.Path.Equals(TEXT("Content/") + FPaths::GetCleanFilename(Entry.Path), ESearchCase::CaseSensitive))
@@ -612,7 +494,6 @@ bool ReadIndex(const FJsonObject& Index, uint64 Limit, uint64& Offset, FLoadResu
 		{
 			return Fail(Result, ELoadError::InvalidArchive, TEXT("A Pak package contains IoStore payloads."));
 		}
-		Entries.Add(MoveTemp(Entry));
 	}
 	if (OutPackage.Containers.IsEmpty() || OutPackage.Containers.Num() > MaxContainers)
 	{
@@ -667,7 +548,7 @@ bool IsLink(IPlatformFile& Files, const FString& Path)
 	return Files.IsSymlink(*Path) == ESymlinkResult::Symlink;
 }
 
-bool VerifyCache(IPlatformFile& Files, const FString& Directory, const TArray<FEntry>& Entries,
+bool VerifyCache(IPlatformFile& Files, const FString& Directory, const TArray<FModPayloadEntry>& Entries,
                  FPreparationBudget Budget)
 {
 	if (IsLink(Files, Directory))
@@ -675,7 +556,7 @@ bool VerifyCache(IPlatformFile& Files, const FString& Directory, const TArray<FE
 		return false;
 	}
 	TSet<FString> Expected;
-	for (const FEntry& Entry : Entries)
+	for (const FModPayloadEntry& Entry : Entries)
 	{
 		Expected.Add(FPaths::Combine(Directory, Entry.Path));
 	}
@@ -693,7 +574,7 @@ bool VerifyCache(IPlatformFile& Files, const FString& Directory, const TArray<FE
 	{
 		return false;
 	}
-	for (const FEntry& Entry : Entries)
+	for (const FModPayloadEntry& Entry : Entries)
 	{
 		const FString Path = FPaths::Combine(Directory, Entry.Path);
 		TUniquePtr<IFileHandle> File(Files.OpenRead(*Path));
@@ -707,7 +588,7 @@ bool VerifyCache(IPlatformFile& Files, const FString& Directory, const TArray<FE
 	return true;
 }
 
-bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, const FModCookTarget& Target,
+bool PrepareCache(IFileHandle& Input, const TArray<FModPayloadEntry>& Entries, const FModCookTarget& Target,
                   FPreparationBudget Budget, FLoadResult& Result, FString& OutCacheDirectory)
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
@@ -737,7 +618,7 @@ bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, const FModC
 			Files.DeleteDirectoryRecursively(*Pending);
 		}
 	};
-	for (const FEntry& Entry : Entries)
+	for (const FModPayloadEntry& Entry : Entries)
 	{
 		const FString Path = FPaths::Combine(Pending, Entry.Path);
 		if (!Files.CreateDirectoryTree(*FPaths::GetPath(Path)) || !Input.Seek(Entry.Offset))
@@ -778,28 +659,153 @@ bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, const FModC
 	return true;
 }
 
-// The shared program never enters the filesystem cache. Check and retain the same bounded snapshot.
-bool ReadWasm(IFileHandle& Archive, const FJsonObject& Index, uint64 Limit, uint64& Offset, FSha256& ArchiveHash,
-              FPreparationBudget Budget, FLoadResult& Result, TArray<uint8>& Bytes)
+bool ReadArchiveMetadata(const FArchiveSections& Sections, FLoadResult& Result, FArchiveMetadata& Metadata,
+                         FPreparedPackage& Prepared)
 {
-	const TSharedPtr<FJsonObject>* Object = nullptr;
-	FEntry Entry;
-	if (!Index.TryGetObjectField(TEXT("wasm"), Object) || !*Object || !ReadEntry(**Object, Limit, Offset, Entry) ||
-	    !Entry.Path.Equals(WasmPath, ESearchCase::CaseSensitive) || Entry.Size > MaxWasmSize)
+	TSharedPtr<FJsonObject> Manifest, PayloadIndex;
+	if (!ReadMetadataObject(Sections.Manifest, Manifest) || !ReadMetadataObject(Sections.Index, PayloadIndex))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing or malformed shared WASM entry."));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid JSON manifest or payload index."));
 	}
-	FSha256 Digest;
-	if (Budget.IsExpired() || !ReadBytes(Archive, Entry.Offset, Entry.Size, Bytes) ||
-	    !Digest.Update(Bytes.GetData(), Bytes.Num()) || !Digest.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase) ||
-	    !ArchiveHash.Update(Bytes.GetData(), Bytes.Num()))
+	const TSharedPtr<FJsonObject>* Game = nullptr;
+	auto& Programs = Metadata.Programs;
+	if (!ReadManifest(*Manifest, Sections.Layout.Version, Result, Programs, Game))
 	{
-		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Shared WASM payload digest mismatch."));
+		return false;
 	}
-	if (!IsWasm(Bytes))
+	const FString ManifestDigest = ModContent::Digest(Sections.Manifest);
+	if (ManifestDigest.IsEmpty() || !HasText(*PayloadIndex, TEXT("manifestSha256"), ManifestDigest))
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a standard WASM module at Code/Main.wasm."));
+		return Fail(Result, ELoadError::IntegrityFailure, TEXT("Mod manifest digest mismatch."));
 	}
+	if (!ReadPayloadIndex(*PayloadIndex, Sections.Layout, Programs, Metadata.Index))
+	{
+		return Fail(Result, ELoadError::InvalidArchive,
+		            TEXT("The payload index disagrees with the Mod manifest or file size."));
+	}
+
+	// A standalone program needs only the platform-neutral game identity.
+	Metadata.Host = Programs.HasContent() ? FindHostTarget() : nullptr;
+	TSharedPtr<FJsonObject> Release;
+	if ((Programs.HasContent() && !Metadata.Host) || !ReadHostRelease(Metadata.Host, Release))
+	{
+		return Fail(Result, ELoadError::Incompatible, TEXT("Missing or incompatible host game release."));
+	}
+	if (!MatchesReleaseVersions(*Release, **Game, Result))
+	{
+		return false;
+	}
+	Prepared.PluginName = TEXT("Mod_") + Result.Package.ModId;
+	if (!Programs.HasContent())
+	{
+		return true;
+	}
+	Prepared.ContentRelativePath = ModContentRoot(Result.Package.DisplayName, Prepared.PluginName);
+	if (!Programs.bCooked)
+	{
+		return MatchPortableContract(Programs.ContractDigest, *Release, Prepared, Result);
+	}
+	return MatchCookTarget(*Manifest->GetObjectField(TEXT("target")), *Metadata.Host, *Release, Prepared, Result) &&
+	       ReadContainers(Metadata.Index.Content, Result, Prepared);
+}
+
+// Only use for the bounded WASM and portable sections checked by ReadPayloadIndex.
+// Chunked reads keep timeouts and cancellation effective for large assets.
+bool ReadSnapshot(IFileHandle& Archive, const FModPayloadEntry& Entry, FPreparationBudget Budget, TArray<uint8>& Bytes)
+{
+	if (Budget.IsExpired() || !Archive.Seek(Entry.Offset))
+	{
+		return false;
+	}
+	Bytes.SetNumUninitialized(static_cast<int32>(Entry.Size));
+	FSha256 Hash;
+	for (int32 Offset = 0; Offset < Bytes.Num();)
+	{
+		const int32 Count = FMath::Min(Bytes.Num() - Offset, 1024 * 1024);
+		uint8* Data = Bytes.GetData() + Offset;
+		if (Budget.IsExpired() || !Archive.Read(Data, Count) || !Hash.Update(Data, Count))
+		{
+			return false;
+		}
+		Offset += Count;
+	}
+	return Hash.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase);
+}
+
+bool VerifyPayloads(IFileHandle& Archive, const FArchiveSections& Sections, const FArchiveIndex& Index,
+                    FPreparationBudget Budget, FLoadResult& Result, TArray<uint8>& WasmCode)
+{
+	FSha256 ArchiveHash;
+	ArchiveHash.Update(Sections.Header.GetData(), Sections.Header.Num());
+	ArchiveHash.Update(Sections.Manifest.GetData(), Sections.Manifest.Num());
+	if (Index.Wasm.Size)
+	{
+		if (!ReadSnapshot(Archive, Index.Wasm, Budget, WasmCode))
+		{
+			return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
+			                    TEXT("Shared WASM payload digest mismatch."));
+		}
+		if (!IsWasm(WasmCode))
+		{
+			return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a standard WASM module at Code/Main.wasm."));
+		}
+		ArchiveHash.Update(WasmCode.GetData(), WasmCode.Num());
+	}
+	for (const FModPayloadEntry& Entry : Index.Content)
+	{
+		FSha256 Hash;
+		if (!Archive.Seek(Entry.Offset) || !Transfer(Archive, Entry.Size, Hash, Budget, nullptr, &ArchiveHash) ||
+		    !Hash.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase))
+		{
+			return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
+			                    TEXT("Invalid content digest: ") + Entry.Path);
+		}
+	}
+	ArchiveHash.Update(Sections.Index.GetData(), Sections.Index.Num());
+	Result.Package.ArchiveSha256 = ArchiveHash.Finish();
+	return !Result.Package.ArchiveSha256.IsEmpty() ||
+	       Fail(Result, ELoadError::IntegrityFailure, TEXT("Could not compute the Mod archive digest."));
+}
+
+bool PrepareContent(IFileHandle& Archive, const FArchiveMetadata& Metadata, FPreparationBudget Budget,
+                    FLoadResult& Result, FPreparedPackage& Prepared)
+{
+	if (Metadata.Programs.bCooked)
+	{
+		FString CacheDirectory;
+		if (!PrepareCache(Archive, Metadata.Index.Content, *Metadata.Host, Budget, Result, CacheDirectory))
+		{
+			return false;
+		}
+		ResolvePaths(CacheDirectory, Prepared);
+		return true;
+	}
+
+	// Do not retain unapproved L0/L1 data or hand a borrowed reader to the
+	// async builder. Recheck each snapshot against the approved index because
+	// the underlying file or caller-supplied archive may change after hashing.
+	const uint64 RequiredBytes = Metadata.Index.Content[0].Size + Metadata.Index.Content[1].Size;
+	if (Budget.RemainingPortableBytes)
+	{
+		if (RequiredBytes > *Budget.RemainingPortableBytes)
+		{
+			return Fail(Result, ELoadError::LimitExceeded, TEXT("Mod content exceeds this batch's memory budget."));
+		}
+		*Budget.RemainingPortableBytes -= RequiredBytes;
+	}
+	auto Payload = MakeShared<ModContent::FPortablePayload, ESPMode::ThreadSafe>();
+	if (!ReadSnapshot(Archive, Metadata.Index.Content[0], Budget, Payload->Source) ||
+	    !ReadSnapshot(Archive, Metadata.Index.Content[1], Budget, Payload->Portable))
+	{
+		if (Budget.RemainingPortableBytes)
+		{
+			*Budget.RemainingPortableBytes += RequiredBytes;
+		}
+		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
+		                    TEXT("Portable content changed after admission."));
+	}
+	Payload->ContractDigest = Metadata.Programs.ContractDigest;
+	Prepared.PortableContent = MoveTemp(Payload);
 	return true;
 }
 
@@ -832,10 +838,12 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 	for (const auto& [Id, Digest] : Policy.Selection.Archives)
 	{
 		FGuid Guid;
-		if (!ParseModGuid(Id, Guid) || !Id.Equals(Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) ||
+		if (!ParseModGuid(Id, Guid) ||
+		    !Id.Equals(Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) ||
 		    (!IsDigest(Digest) && !IsVersion(Digest)))
 		{
-			return Fail(Result, ELoadError::InvalidPolicy, TEXT("A package pin has an invalid Mod ID, version or digest."));
+			return Fail(Result, ELoadError::InvalidPolicy,
+			            TEXT("A package pin has an invalid Mod ID, version or digest."));
 		}
 	}
 	if (Policy.GameplayReleases.Num() > MaxTrustedDigests)
@@ -895,94 +903,15 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	FArchiveSections Sections;
 	if (!ReadArchiveSections(*Archive, FileSize, Sections))
 	{
-		return Fail(Result, ELoadError::InvalidArchive,
-		            FString::Printf(TEXT("Expected a complete UMFMOD v%u archive."), static_cast<uint32>(WireVersion)));
+		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a complete UMFMOD v7 or v8 archive."));
 	}
-	TSharedPtr<FJsonObject> HostRelease;
-	FSha256 ArchiveHash;
-	ArchiveHash.Update(Sections.Header.GetData(), Sections.Header.Num());
-	ArchiveHash.Update(Sections.Manifest.GetData(), Sections.Manifest.Num());
-
-	TSharedPtr<FJsonObject> Manifest;
-	TSharedPtr<FJsonObject> PayloadIndex;
-	const TSharedPtr<FJsonObject>* Game = nullptr;
-	const auto& Layout = Sections.Layout;
-	bool bHasWasm = false, bHasContent = false;
-	FString PluginName;
-	if (!ReadObject(Sections.Manifest, Manifest) || !ReadObject(Sections.Index, PayloadIndex))
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid JSON manifest or payload index."));
-	}
-	if (!ReadManifest(*Manifest, Result, PluginName, bHasWasm, bHasContent, Game))
-	{
-		return false;
-	}
-	if (PayloadIndex->Values.Num() != 1 + int32(bHasWasm) + int32(bHasContent) ||
-	    PayloadIndex->HasField(TEXT("wasm")) != bHasWasm || PayloadIndex->HasField(TEXT("entries")) != bHasContent)
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("The payload index and manifest disagree."));
-	}
-	FSha256 ManifestHash;
-	ManifestHash.Update(Sections.Manifest.GetData(), Sections.Manifest.Num());
-	const FString ManifestDigest = ManifestHash.Finish();
-	if (ManifestDigest.IsEmpty() || !HasText(*PayloadIndex, TEXT("manifestSha256"), ManifestDigest))
-	{
-		return Fail(Result, ELoadError::IntegrityFailure, TEXT("Mod manifest digest mismatch."));
-	}
-	// A standalone program has no UE target, cook configuration or container backend.
-	const FModCookTarget* HostSpec = bHasContent ? FindHostTarget() : nullptr;
-	if ((bHasContent && !HostSpec) || !ReadHostRelease(HostSpec, HostRelease))
-	{
-		return Fail(Result, ELoadError::Incompatible, TEXT("Missing or incompatible host game release."));
-	}
+	FArchiveMetadata Metadata;
 	FPreparedPackage Prepared;
-	Prepared.PluginName = MoveTemp(PluginName);
-	if (!MatchesReleaseVersions(*HostRelease, **Game, Result) ||
-	    (bHasContent && !MatchCookTarget(*Manifest->GetObjectField(TEXT("target")), *HostSpec, *HostRelease,
-	                                     Prepared, Result)))
-	{
-		return false;
-	}
-	uint64 NextPayloadOffset = HeaderSize + Layout.ManifestSize;
-	if (!Archive->Seek(NextPayloadOffset))
-	{
-		return Fail(Result, ELoadError::IntegrityFailure, TEXT("Cannot read the shared payload."));
-	}
 	TArray<uint8> WasmCode;
-	if (bHasWasm && !ReadWasm(*Archive, *PayloadIndex, Layout.IndexOffset, NextPayloadOffset, ArchiveHash, Budget,
-	                          Result, WasmCode))
+	if (!ReadArchiveMetadata(Sections, Result, Metadata, Prepared) ||
+	    !VerifyPayloads(*Archive, Sections, Metadata.Index, Budget, Result, WasmCode))
 	{
 		return false;
-	}
-	TArray<FEntry> Entries;
-	if (bHasContent && !ReadIndex(*PayloadIndex, Layout.IndexOffset, NextPayloadOffset, Result, Entries, Prepared))
-	{
-		return false;
-	}
-	if (Entries.Num() + int32(bHasWasm) > MaxEntries)
-	{
-		return Fail(Result, ELoadError::LimitExceeded, TEXT("Too many package entries."));
-	}
-	if (NextPayloadOffset != Layout.IndexOffset)
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("The index does not cover all payload bytes."));
-	}
-	for (const FEntry& Entry : Entries)
-	{
-		FSha256 Hash;
-		if (!Transfer(*Archive, Entry.Size, Hash, Budget, nullptr, &ArchiveHash) ||
-		    !Hash.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase))
-		{
-			return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
-			                    TEXT("Invalid cooked entry digest: ") + Entry.Path);
-		}
-	}
-	ArchiveHash.Update(Sections.Index.GetData(), Sections.Index.Num());
-	FString& ArchiveDigest = Result.Package.ArchiveSha256;
-	ArchiveDigest = ArchiveHash.Finish();
-	if (ArchiveDigest.IsEmpty())
-	{
-		return Fail(Result, ELoadError::IntegrityFailure, TEXT("Could not compute the Mod archive digest."));
 	}
 	// Inventory inspection stops before admission, cache writes, mounting or executor startup.
 	if (!Policy)
@@ -990,34 +919,37 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 		return true;
 	}
 	check(OutPackage);
+	const FString& ArchiveDigest = Result.Package.ArchiveSha256;
 	const bool bApproved = Policy->TrustedPackageSha256.ContainsByPredicate(
 	    [&ArchiveDigest](const FString& Trusted) { return Trusted.Equals(ArchiveDigest, ESearchCase::IgnoreCase); });
 	if (ShouldEnforcePackageAllowlist(*Policy) && !bApproved)
 	{
 		return Fail(Result, ELoadError::Untrusted, TEXT("The package digest was not approved by this host."));
 	}
-	// Cooked UE packages may execute on load, even when the manifest claims to contain data only.
+	// Both native and portable assets may execute on load, including data-only manifests.
 	// The loader cannot prove their imports safe from self-reported metadata. Require host-approved
 	// bytes before handing any container to UE. Pure WASM uses the ordinary archive policy above.
 	const FString* Pin = Policy->Selection.Archives.Find(Result.Package.ModId);
-	if (bHasContent && !bApproved && (!Pin || !Pin->Equals(ArchiveDigest, ESearchCase::IgnoreCase)))
+	if (Metadata.Programs.HasContent() && !bApproved && (!Pin || !Pin->Equals(ArchiveDigest, ESearchCase::IgnoreCase)))
 	{
 		return Fail(Result, ELoadError::Untrusted,
-		            TEXT("Cooked UE content requires an approved package digest or an exact host archive pin."));
+		            TEXT("UE content requires an approved package digest or an exact host archive pin."));
 	}
 	if (MountedIds && MountedIds->Contains(Result.Package.ModId))
 	{
 		OutPackage->bSkipped = true;
 		return true;
 	}
-	if (bHasContent)
+	// The game thread checks the current policy again at admission. Filter
+	// against the scan snapshot here so disabled revisions cannot reserve
+	// the batch's memory allowance or stage unnecessary containers.
+	if (!Result.Package.MatchesSelection(Policy->Selection))
 	{
-		FString CacheDirectory;
-		if (!PrepareCache(*Archive, Entries, *HostSpec, Budget, Result, CacheDirectory))
-		{
-			return false;
-		}
-		ResolvePaths(CacheDirectory, Prepared);
+		return Fail(Result, ELoadError::NotSelected, TEXT("The host did not select this archive."));
+	}
+	if (Metadata.Programs.HasContent() && !PrepareContent(*Archive, Metadata, Budget, Result, Prepared))
+	{
+		return false;
 	}
 	*OutPackage = MoveTemp(Prepared);
 	Result.Package.WasmCode = MoveTemp(WasmCode);

@@ -49,7 +49,15 @@ public:
 	static bool IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize,
 	                            bool RequireAndroid);
 
-	/// Requires an iPhoneOS device load command, excluding Simulator and macOS images.
+	/** @brief Requires a Mach-O image targeting an iPhoneOS device.
+	 * @param Stream Seekable binary input containing the complete image.
+	 * @param Header Borrowed 64-bit Mach-O header with load command counts.
+	 * @param Size Total length of the image in bytes.
+	 * @details Accepts LC_BUILD_VERSION with PLATFORM_IOS or the legacy
+	 * LC_VERSION_MIN_IPHONEOS command.
+	 * @throws std::runtime_error On malformed or truncated commands or a
+	 * missing device target, including simulator and macOS images.
+	 */
 	static void RequireIOSDevice(std::ifstream& Stream, std::string_view Header, std::uint64_t Size);
 
 	/** @brief Verifies that the required symbol is present in the ELF image.

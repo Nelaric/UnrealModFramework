@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageImplementations.cpp
- * @brief Binds author-side reflected overrides to the same SDK identities used by the host.
+ * @brief Binds author overrides to the host SDK implementation identities.
  */
 #include "ModPackageImplementations.h"
 
@@ -9,12 +9,13 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Blueprint.h"
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
 #include "GameExportBlueprintSDK.h"
-#include "UObject/UObjectGlobals.h"
-#include "Misc/PackageName.h"
+#endif
 #include "ModPackageFormat.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace Mod::Editor
 {
@@ -22,6 +23,7 @@ namespace
 {
 using FJsonEntries = TArray<TSharedPtr<FJsonValue>>;
 
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
 void AddCallback(FJsonEntries& Out, const FString& Operation, const FString& Signature, const FString& Stage)
 {
 	auto Entry = MakeShared<FJsonObject>();
@@ -30,6 +32,7 @@ void AddCallback(FJsonEntries& Out, const FString& Operation, const FString& Sig
 	Entry->SetStringField(TEXT("stage"), Stage);
 	Out.Add(MakeShared<FJsonValueObject>(Entry));
 }
+#endif
 
 bool MergeChannel(FJsonEntries& Contracts, const FString& Id, const FString& Signature)
 {
@@ -53,8 +56,7 @@ bool MergeChannel(FJsonEntries& Contracts, const FString& Id, const FString& Sig
 }
 } // namespace
 
-bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations,
-                          FString& OutError)
+bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations, FString& OutError)
 {
 	if (Migrated.IsEmpty())
 	{
@@ -64,9 +66,10 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
+	Filter.bIncludeOnlyOnDiskAssets = true;
 	Migrated.GetKeys(Filter.PackageNames);
 	TArray<FAssetData> Assets;
-	if (!Registry.GetAssets(Filter, Assets))
+	if (!Registry.GetAssets(Filter, Assets, /*bSkipARFilteredAssets=*/false))
 	{
 		OutError = TEXT("Cannot enumerate migrated Blueprint assets.");
 		return false;
@@ -90,6 +93,7 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 		{
 			continue;
 		}
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
 		FString ParentId;
 		if (!::Mod::SDK::IsBlueprintParent(Class->GetSuperClass()))
 		{
@@ -122,6 +126,11 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 		Item->SetStringField(TEXT("entry"), Path);
 		Item->SetArrayField(TEXT("callbacks"), MoveTemp(Callbacks));
 		Implementations.Add(MakeShared<FJsonValueObject>(Item));
+#else
+		// A standalone editor lacks the host's operation and parent table.
+		OutError = TEXT("SDK behavior Blueprint requires a published game catalog: ") + Class->GetPathName();
+		return false;
+#endif
 	}
 	return true;
 }

@@ -1,27 +1,27 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModProjectPackage.cpp
- * @brief Resolves the author identity, migrates assets and runs child
- * packaging processes.
+ * @brief Migrates the author project under its GUID-based package root.
  */
 #include "ModProjectPackage.h"
 
+#include "Algo/AllOf.h"
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "EditorFramework/AssetImportData.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
-#include "Misc/MonitoredProcess.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "PackageMigrationContext.h"
 #include "PluginDescriptor.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogModProjectPackaging, Log, All);
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 namespace Mod::Editor
 {
@@ -73,13 +73,22 @@ bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError)
 	return true;
 }
 
-TArray<FName> CollectProjectPackages()
+bool CollectProjectPackages(TArray<FName>& OutPackages, FString& OutError)
 {
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.ScanPathsSynchronous({TEXT("/Game")});
 	Registry.WaitForCompletion();
+	FARFilter Filter;
+	Filter.PackagePaths.Add(TEXT("/Game"));
+	Filter.bRecursivePaths = true;
+	Filter.bIncludeOnlyOnDiskAssets = true;
 	TArray<FAssetData> Assets;
-	Registry.GetAssetsByPath(TEXT("/Game"), Assets, true, true);
+	// The editor host must not filter packages according to its own platform.
+	if (!Registry.GetAssets(Filter, Assets, /*bSkipARFilteredAssets=*/false))
+	{
+		OutError = TEXT("Cannot enumerate the author project's saved assets.");
+		return false;
+	}
 	TSet<FName> Packages;
 	for (const FAssetData& Asset : Assets)
 	{
@@ -90,9 +99,68 @@ TArray<FName> CollectProjectPackages()
 			Packages.Add(Asset.PackageName);
 		}
 	}
-	TArray<FName> Names = Packages.Array();
-	Names.Sort(FNameLexicalLess());
-	return Names;
+	OutPackages = Packages.Array();
+	OutPackages.Sort(FNameLexicalLess());
+	return true;
+}
+
+bool CheckSourceCoverage(const FProjectModStage& Stage, FString& OutError)
+{
+	// Compare against physical packages as well as registry roots. External actors and objects move with
+	// their owner, and an unreadable package may have no registry record at all.
+	IAssetRegistry& Registry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	TArray<FString> Files;
+	FPackageName::FindPackagesInDirectory(Files, FPaths::ProjectContentDir());
+	for (const FString& File : Files)
+	{
+		FString Original;
+		if (!FPackageName::TryConvertFilenameToLongPackageName(File, Original) || Original.Len() >= NAME_SIZE)
+		{
+			OutError = TEXT("Invalid source package path: ") + File;
+			return false;
+		}
+		const FName Name(*Original);
+		if (Stage.MigratedPackages.Contains(Name))
+		{
+			continue;
+		}
+		// Redirectors left by a rename may have no surviving references and are not migration roots.
+		TArray<FAssetData> Assets;
+		if (!Registry.GetAssetsByPackageName(Name, Assets, true, /*bSkipARFilteredAssets=*/false) || Assets.IsEmpty() ||
+		    !Algo::AllOf(Assets, [](const FAssetData& Asset) { return Asset.IsRedirector(); }))
+		{
+			OutError = TEXT("Missing migrated source package for ") + File;
+			return false;
+		}
+	}
+	return true;
+}
+
+void MakeImportPathsPortable(UPackage& Snapshot)
+{
+	// Work only on the temporary instance. Calling SetSourceFiles here would reopen the author's files
+	// and recompute provenance. Keep the stored hashes, timestamps and labels unchanged.
+	const auto Normalize = [&Snapshot](UObject* Object)
+	{
+		auto* Import = Cast<UAssetImportData>(Object);
+		if (!Import || Import->GetPackage() != &Snapshot)
+		{
+			return true;
+		}
+		for (auto& File : Import->SourceData.SourceFiles)
+		{
+			FString& Path = File.RelativeFilename;
+			Path.ReplaceCharInline(TEXT('\\'), TEXT('/'));
+			if (Path.StartsWith(TEXT("/")) || Path.Contains(TEXT(":")) || Path.StartsWith(TEXT("../")) ||
+			    Path.Contains(TEXT("/../")))
+			{
+				Path.ReplaceCharInline(TEXT(':'), TEXT('/'));
+				Path = FPaths::GetCleanFilename(Path);
+			}
+		}
+		return true;
+	};
+	ForEachObjectWithPackage(&Snapshot, Normalize);
 }
 
 bool MigrateProjectContent(const TArray<FName>& Names, const FString& Destination, FProjectModStage& Stage,
@@ -100,25 +168,51 @@ bool MigrateProjectContent(const TArray<FName>& Names, const FString& Destinatio
 {
 	const FString Root = TEXT("/") + Stage.PluginName + TEXT("/");
 	IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	FString FailedPackage;
 	const FDelegateHandle Handle = Tools.GetOnPackageMigration().AddLambda(
-	    [&Stage, &Root](UE::AssetTools::FPackageMigrationContext& Context)
+	    [&Stage, &Root, &FailedPackage](UE::AssetTools::FPackageMigrationContext& Context)
 	    {
 		    using EStep = UE::AssetTools::FPackageMigrationContext::EPackageMigrationStep;
-		    if (Context.GetCurrentStep() == EStep::InstancedPackagesSaved)
+		    if (!Context.GetDestinationMountPoint().GetRootPath().Equals(Root, ESearchCase::CaseSensitive))
+		    {
+			    return;
+		    }
+		    if (Context.GetCurrentStep() == EStep::InstancedPackagesLoaded)
 		    {
 			    for (const auto& Package : Context.GetMigrationPackagesData())
 			    {
-				    if (Package.GetInstancedPackageName().StartsWith(Root, ESearchCase::CaseSensitive) &&
-				        FPaths::FileExists(Package.GetDestinationFilename()))
+				    UPackage* Snapshot = Package.GetInstancedPackage();
+				    if (Package.bNeedToBeSaveMigrated && IsValid(Snapshot) &&
+				        Snapshot->GetName().StartsWith(Root, ESearchCase::CaseSensitive))
 				    {
-					    Stage.MigratedPackages.Add(FName(*Package.GetOriginalPackageName()),
-					                               Package.GetInstancedPackageName());
+					    MakeImportPathsPortable(*Snapshot);
 				    }
 			    }
+		    }
+		    if (Context.GetCurrentStep() != EStep::InstancedPackagesSaved)
+		    {
+			    return;
+		    }
+		    // AssetTools saves rehydrated source packages. Check dependencies as well as requested roots.
+		    for (const auto& Package : Context.GetMigrationPackagesData())
+		    {
+			    if (!Package.bNeedToBeSaveMigrated ||
+			        !Package.GetInstancedPackageName().StartsWith(Root, ESearchCase::CaseSensitive) ||
+			        IFileManager::Get().FileSize(*Package.GetDestinationFilename()) <= 0)
+			    {
+				    FailedPackage = Package.GetOriginalPackageName();
+				    return;
+			    }
+			    Stage.MigratedPackages.Add(FName(*Package.GetOriginalPackageName()), Package.GetInstancedPackageName());
 		    }
 	    });
 	Tools.MigratePackages(Names, Destination, FMigrationOptions());
 	Tools.GetOnPackageMigration().Remove(Handle);
+	if (!FailedPackage.IsEmpty())
+	{
+		OutError = TEXT("Failed to stage a complete source package for ") + FailedPackage;
+		return false;
+	}
 	for (FName Package : Names)
 	{
 		if (!Stage.MigratedPackages.Contains(Package))
@@ -161,46 +255,14 @@ bool FProjectModStage::RemapObjectPath(FString& Path) const
 	return true;
 }
 
-bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
-                         const FString& WorkingDirectory)
-{
-	if (FPlatformTime::Seconds() >= Deadline)
-	{
-		return false;
-	}
-	TAtomic<int32> ExitCode{INDEX_NONE};
-	FMonitoredProcess Process(Executable, Arguments, WorkingDirectory.IsEmpty() ? FPaths::RootDir() : WorkingDirectory,
-	                          true);
-	Process.OnOutput().BindLambda([](const FString& Line)
-	                              { UE_LOG(LogModProjectPackaging, Display, TEXT("%s"), *Line); });
-	Process.OnCompleted().BindLambda([&ExitCode](int32 Code) { ExitCode.Store(Code); });
-	Process.OnCanceled().BindLambda([&ExitCode] { ExitCode.Store(1); });
-	if (!Process.Launch())
-	{
-		return false;
-	}
-	bool bTimedOut = false;
-	while (ExitCode.Load() == INDEX_NONE)
-	{
-		Process.Update();
-		if (!bTimedOut && FPlatformTime::Seconds() > Deadline)
-		{
-			bTimedOut = true;
-			Process.Cancel(true);
-		}
-		FPlatformProcess::Sleep(0.05f);
-	}
-	return !bTimedOut && ExitCode.Load() == 0;
-}
-
-bool HasModProjectContent()
-{
-	return !CollectProjectPackages().IsEmpty();
-}
-
 bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectModStage& OutStage, FString& OutError)
 {
-	const TArray<FName> Packages = CollectProjectPackages();
+	OutStage = {};
+	TArray<FName> Packages;
+	if (!CollectProjectPackages(Packages, OutError))
+	{
+		return false;
+	}
 	if (Packages.IsEmpty() && !bHasWasm)
 	{
 		OutError = TEXT("The author project contains no assets, maps or SDK implementations to package.");
@@ -213,7 +275,7 @@ bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectMo
 	OutStage.PluginName = TEXT("Mod_") + OutStage.Guid.ToString(EGuidFormats::DigitsLower);
 	if (Packages.IsEmpty())
 	{
-		return true;
+		return CheckSourceCoverage(OutStage, OutError);
 	}
 
 	const FString Directory = WorkDirectory / TEXT("Plugins") / OutStage.PluginName;
@@ -233,6 +295,6 @@ bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectMo
 		OutError = Error.ToString();
 		return false;
 	}
-	return MigrateProjectContent(Packages, Content, OutStage, OutError);
+	return MigrateProjectContent(Packages, Content, OutStage, OutError) && CheckSourceCoverage(OutStage, OutError);
 }
 } // namespace Mod::Editor

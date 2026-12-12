@@ -207,8 +207,7 @@ void HostBridgeWriter::WriteHost(const GenerationModel& Model, const std::string
 				}
 			}
 			Host << "    using FMember = " << CppSignature::PointerType(API) << ";\n"
-			     << "    constexpr FMember Member = static_cast<FMember>(" << CppSignature::MemberPointer(API)
-			     << ");\n"
+			     << "    constexpr FMember Member = static_cast<FMember>(" << CppSignature::MemberPointer(API) << ");\n"
 			     << "    " << (API.Return.Kind == APIType::EKind::Void ? "" : "auto Value = ") << "(CastChecked<"
 			     << API.Owner << ">(Target.GetValue())->*Member)(" << CppSignature::Arguments(API, true) << ");\n";
 			if (API.Return.Kind == APIType::EKind::Object)

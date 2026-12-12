@@ -1,29 +1,26 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageEditor.cpp
+ * @brief Launches one project-wide packaging command from the author toolbar.
+ */
 #include "ModPackageEditor.h"
 
-#include "Dialog/SCustomDialog.h"
 #include "Dom/JsonObject.h"
 #include "FileHelpers.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Packaging/ModPackageBuilder.h"
-#include "Packaging/ModProjectCook.h"
-#include "Packaging/ModProjectPackage.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "Templates/UnrealTemplate.h"
 #include "ToolMenus.h"
 #include "UObject/Package.h"
 #include "UnrealEdMisc.h"
-#include "Widgets/Input/SComboBox.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ModPackageEditor"
 
@@ -43,130 +40,6 @@ void ReportFailure(const FText& Message)
 	{
 		Item->SetCompletionState(SNotificationItem::CS_Fail);
 	}
-}
-
-FText CookTargetLabel(const FModCookTarget& Target)
-{
-	const FStringView Platform(Target.Platform);
-	if (Platform == TEXT("Win64"))
-	{
-		return LOCTEXT("WindowsPC", "Windows PC (x86_64)");
-	}
-	if (Platform == TEXT("Linux"))
-	{
-		return LOCTEXT("LinuxPC", "Linux PC (x86_64)");
-	}
-	if (Platform == TEXT("IOS"))
-	{
-		return LOCTEXT("IOSDevice", "iOS / iPadOS (ARM64)");
-	}
-	if (Platform == TEXT("Mac"))
-	{
-		return FStringView(Target.Architecture) == TEXT("arm64") ? LOCTEXT("MacApple", "macOS Apple Silicon (ARM64)")
-		                                                         : LOCTEXT("MacIntel", "macOS Intel (x86_64)");
-	}
-	return Platform == TEXT("Android") ? LOCTEXT("AndroidDevice", "Android (ARM64)") : FText::FromString(Target.Name());
-}
-
-/// Captures the exact version and output path shown to the author. Cancellation creates no packaging job.
-bool ChoosePackageRequest(FModPackageRequest& OutRequest)
-{
-	if (!HasModProjectContent())
-	{
-		FText Error;
-		if (!FModPackageRequest::ForProject(nullptr, OutRequest, Error))
-		{
-			ReportFailure(Error);
-			return false;
-		}
-		return true;
-	}
-
-	struct FOption
-	{
-		const FModCookTarget* Target = nullptr;
-		FText Label;
-		FModPackageRequest Request;
-		FText Error;
-	};
-	using FChoice = TSharedPtr<FOption>;
-	TArray<FChoice> Options;
-	FChoice Initial;
-	const auto* Native = PackageWire::FindHostTarget();
-	for (const FModCookTarget& Target : PackageWire::SupportedCookTargets)
-	{
-		if (!IsModCookTargetAvailable(Target))
-		{
-			continue;
-		}
-		const FChoice Option = MakeShared<FOption>();
-		Option->Target = &Target;
-		Option->Label = CookTargetLabel(Target);
-		Options.Add(Option);
-		if (&Target == Native)
-		{
-			Initial = Option;
-		}
-	}
-	if (Options.IsEmpty())
-	{
-		ReportFailure(LOCTEXT("MissingCookPlatform", "找不到可用的资源目标。请安装 UE 平台支持和对应的 SDK。"));
-		return false;
-	}
-	if (!Initial)
-	{
-		Initial = Options[0];
-	}
-	const auto Label = SNew(STextBlock);
-	const auto Preview = SNew(STextBlock).WrapTextAt(360.0f);
-	const auto Select = [Label, Preview](FChoice Choice, ESelectInfo::Type)
-	{
-		if (!Choice)
-		{
-			return;
-		}
-		Label->SetText(Choice->Label);
-		Choice->Error = FText::GetEmpty();
-		const bool bReady = FModPackageRequest::ForProject(Choice->Target, Choice->Request, Choice->Error);
-		Preview->SetText(bReady ? FText::FromString(FPaths::GetCleanFilename(Choice->Request.OutputFile))
-		                        : Choice->Error);
-	};
-	Select(Initial, ESelectInfo::Direct);
-	const auto Picker = SNew(SComboBox<FChoice>)
-	                        .OptionsSource(&Options)
-	                        .InitiallySelectedItem(Initial)
-	                        .OnGenerateWidget_Lambda([](FChoice Choice) { return SNew(STextBlock).Text(Choice->Label); })
-	                        .OnSelectionChanged_Lambda(Select)[Label];
-	SCustomDialog::FButton Package(LOCTEXT("BuildForTarget", "打包 Mod"));
-	Package.SetPrimary(true).SetIsEnabled(TAttribute<bool>::CreateLambda([Picker]
-	{
-		const auto Choice = Picker->GetSelectedItem();
-		return Choice && Choice->Error.IsEmpty() && !Choice->Request.OutputFile.IsEmpty();
-	}));
-	const auto Dialog = SNew(SCustomDialog)
-	                        .Title(LOCTEXT("CookTargetTitle", "选择 Mod 资源的目标平台"))
-	                        .ContentAreaPadding(FMargin(12))
-	                        .Content()
-	                        [
-		                        SNew(SVerticalBox)
-		                        + SVerticalBox::Slot().AutoHeight()
-		                        [
-			                        SNew(SBox).WidthOverride(360.0f)[Picker]
-		                        ]
-		                        + SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Preview]
-	                        ]
-	                        .Buttons({Package, SCustomDialog::FButton(LOCTEXT("CancelTarget", "取消"))});
-	if (Dialog->ShowModal() != 0)
-	{
-		return false;
-	}
-	const FChoice Selected = Picker->GetSelectedItem();
-	if (!Selected || !Selected->Error.IsEmpty())
-	{
-		return false;
-	}
-	OutRequest = MoveTemp(Selected->Request);
-	return true;
 }
 } // namespace
 
@@ -225,7 +98,7 @@ void FModPackageEditor::StartPackaging()
 	{ return !Package->GetName().StartsWith(TEXT("/Game/"), ESearchCase::CaseSensitive); };
 	TArray<UPackage*> DirtyPackages;
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
-	const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
+	const bool bSaved = DirtyPackages.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
 	DirtyPackages.Reset();
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
 	if (!bSaved || !DirtyPackages.IsEmpty())
@@ -234,8 +107,10 @@ void FModPackageEditor::StartPackaging()
 		return;
 	}
 	FModPackageRequest Request;
-	if (!ChoosePackageRequest(Request))
+	FText Error;
+	if (!FModPackageRequest::ForProject(Request, Error))
 	{
+		ReportFailure(Error);
 		return;
 	}
 	WorkDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ModPackaging"),
@@ -243,8 +118,8 @@ void FModPackageEditor::StartPackaging()
 	OutputFile = Request.OutputFile;
 	const FString RequestFile = FPaths::Combine(WorkDirectory, TEXT("Request.json"));
 	FString Json;
-	FJsonSerializer::Serialize(Request.ToJson(), TJsonWriterFactory<>::Create(&Json));
-	if (!IFileManager::Get().MakeDirectory(*WorkDirectory, true) ||
+	if (!FJsonSerializer::Serialize(Request.ToJson(), TJsonWriterFactory<>::Create(&Json)) ||
+	    !IFileManager::Get().MakeDirectory(*WorkDirectory, true) ||
 	    !FFileHelper::SaveStringToFile(Json, *RequestFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
 	    !FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
@@ -258,7 +133,7 @@ void FModPackageEditor::StartPackaging()
 	                        TEXT("-unattended -nosplash -NullRHI -UTF8Output -stdout -FullStdOutLogOutput"),
 	                    *FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()), *RequestFile, *LogFile);
 #if PLATFORM_MAC
-	Arguments += FString::Printf(TEXT(" %s"), MacHeadlessEditorArguments);
+	Arguments += TEXT(" -skipminspeccheck -buildmachine -notracethreading");
 #endif
 	Process = FPlatformProcess::CreateProc(*FUnrealEdMisc::Get().GetExecutableForCommandlets(), *Arguments, false, true,
 	                                       true, nullptr, 0, *FPaths::ProjectDir(), WritePipe, nullptr, WritePipe);
@@ -270,9 +145,7 @@ void FModPackageEditor::StartPackaging()
 	}
 	PendingLog.Reset();
 	Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	FNotificationInfo Info(Request.CookTarget
-	                           ? FText::Format(LOCTEXT("Cooking", "正在为 {0} 打包 Mod…"), CookTargetLabel(*Request.CookTarget))
-	                           : LOCTEXT("WasmPackaging", "正在打包通用 WASM Mod…"));
+	FNotificationInfo Info(LOCTEXT("Packaging", "正在打包跨平台 Mod…"));
 	Info.bFireAndForget = false;
 	Info.bUseThrobber = true;
 	Info.bUseSuccessFailIcons = true;

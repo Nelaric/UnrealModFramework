@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveReader.cpp
- * @brief Routes read-only inventory inspection and load requests through one parser.
+ * @brief Shares the ModLoader parser for inspection and admission.
  */
 #include "ModArchiveReader.h"
 

@@ -47,7 +47,8 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 			{
 				throw std::runtime_error("Cannot bind the author editor to the generated GameExport catalog.");
 			}
-			Rules.insert(Dependencies, "PrivateDependencyModuleNames.Add(\"GameExport\");\n\t\t");
+			Rules.insert(Dependencies, "PrivateDependencyModuleNames.Add(\"GameExport\");\r\n\t\t"
+			                           "PrivateDefinitions.Add(\"UMF_WITH_GAME_EXPORT=1\");\r\n\t\t");
 			File::WriteFileAtomically(Destination, Rules);
 			continue;
 		}
@@ -65,6 +66,16 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	             {"extensions", Json::array()},
 	             {"types", Json::array()},
 	             {"editorBehaviorAliases", EditorBehaviorAliases(Request.Contract)}};
+	if (!Request.HostContentArtifact.is_null())
+	{
+		// Keep the potentially large reflection and shader catalogs out of
+		// generated C++ while binding their exact bytes to this editor build.
+		const Json& Content = Request.HostContentArtifact;
+		Data["hostContentDigest"] = Content.at("hostContentDigest");
+		Data["hostContentSha256"] = Content.at("contentHash");
+		StageFiles::CopyFile(Mod::BuildTool::Path::PathFromUtf8(JsonDocument::Text(Content, "sourcePath")),
+		                     Source / PluginSources::HostContentResource);
+	}
 	if (Request.HasWasmAuthoring())
 	{
 		Data["wasm"] = Request.Contract.at("wasm");
@@ -118,9 +129,13 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	                                          Header);
 }
 
-Json DevelopmentEditorModule()
+void AddDevelopmentModules(Json& Descriptor)
 {
-	return {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}};
+	auto& Modules = Descriptor.at("Modules");
+	Modules.push_back(
+	    {{"Name", PluginSources::ContentFormatModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+	Modules.push_back(
+	    {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}});
 }
 } // namespace
 
@@ -133,13 +148,10 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
 		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null());
-		if (Request.Publication == SDKPublication::AuthorRelease)
-		{
-			WriteAuthorSettings(Request, Source);
-		}
+		WriteAuthorSettings(Request, Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
-		Descriptor.at("Modules").push_back(DevelopmentEditorModule());
+		AddDevelopmentModules(Descriptor);
 		Mod::BuildTool::File::WriteFileAtomically(DescriptorPath, Descriptor.dump(2) + '\n');
 	}
 }
@@ -160,16 +172,17 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 	}
 
 	Json Descriptor = {{"FileVersion", 3},
-	                         {"Version", 10},
-	                         {"VersionName", "1.0.0-beta.0.dev.5"},
-	                         {"FriendlyName", "模组开发 SDK 编辑器"},
-	                         {"Description", "Independent mod development SDK editor for UnrealModFramework."},
-	                         {"Category", "Mod Framework"},
-	                         {"CanContainContent", false},
-	                         {"IsBetaVersion", true},
-	                         {"Installed", false},
-	                         {"EnabledByDefault", false},
-	                         {"Modules", Json::array({DevelopmentEditorModule()})}};
+	                   {"Version", 10},
+	                   {"VersionName", "1.0.0-beta.0.dev.5"},
+	                   {"FriendlyName", "模组开发 SDK 编辑器"},
+	                   {"Description", "Independent mod development SDK editor for UnrealModFramework."},
+	                   {"Category", "Mod Framework"},
+	                   {"CanContainContent", false},
+	                   {"IsBetaVersion", true},
+	                   {"Installed", false},
+	                   {"EnabledByDefault", false},
+	                   {"Modules", Json::array()}};
+	AddDevelopmentModules(Descriptor);
 	if (bHasCatalog)
 	{
 		Descriptor["Plugins"] = Json::array({{{"Name", Request->Document.at("pluginName")}, {"Enabled", true}}});

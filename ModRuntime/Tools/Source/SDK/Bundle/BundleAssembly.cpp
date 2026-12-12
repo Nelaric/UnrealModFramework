@@ -69,6 +69,7 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	                           {"authorEditorBuilt", true},
 	                           {"typedBlueprintCallsBuilt", true},
 	                           {"blueprintBehaviorsBuilt", !Request.LifecycleArtifact.is_null()},
+	                           {"hostContentContractIncluded", !Request.HostContentArtifact.is_null()},
 	                           {"wasmSdkGenerated", Request.HasWasmAuthoring()},
 	                           {"wasmToolchainIncluded", bWasmTools},
 	                           {"hostFinalLinkVerified", bHostLinked},
@@ -106,6 +107,11 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	    {"wasmProgram", SDKPlan::WasmProgram(Request)},
 	    {"capabilities", Capabilities},
 	    {"files", BundleInventory::Inventory(Bundle)}};
+	if (!Request.HostContentArtifact.is_null())
+	{
+		Manifest["hostContentDigest"] = Request.HostContentArtifact.at("hostContentDigest");
+		Manifest["hostContentSha256"] = Request.HostContentArtifact.at("contentHash");
+	}
 	if (Request.Publication != SDKPublication::Versioned)
 	{
 		Manifest["publication"] = "Current";

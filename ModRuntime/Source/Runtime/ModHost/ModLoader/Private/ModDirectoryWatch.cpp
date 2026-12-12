@@ -211,7 +211,10 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
                                                             const TAtomic<bool>& Canceled)
 {
 	FScan Result;
-	const FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds, &Canceled};
+	uint64 RemainingBytes = FPreparationBudget::PortableByteLimit();
+	const FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds, &Canceled,
+	                                &RemainingBytes};
+	Result.Changes.Deadline = Budget.Deadline;
 	TArray<FString> Paths;
 	FLoadResult ScanResult;
 	ScanResult.Path = Path;
@@ -261,6 +264,7 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		{
 			continue;
 		}
+		const uint64 BeforePreparation = RemainingBytes;
 		FPackageLoad Item;
 		Item.Result.Path = Current.Path;
 		if (Budget.IsExpired())
@@ -277,6 +281,7 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		const FFileStatData AfterPreparation = Files.GetStatData(*Current.Path);
 		if (!SameFileState(Stat, AfterPreparation))
 		{
+			RemainingBytes = BeforePreparation;
 			Result.bNeedsAnotherScan = true;
 			continue;
 		}

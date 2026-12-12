@@ -10,7 +10,7 @@ public class ModLoader : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		// Track the file that controls the compiled SDK version and the author SDK cook targets.
+		// Track the file that controls the compiled SDK version and the game content backends.
 		var files = new List<ConfigFile>();
 		if (Target.ProjectFile != null)
 		{
@@ -36,8 +36,21 @@ public class ModLoader : ModuleRules
 			sdkVersion = configured;
 		}
 		PrivateDefinitions.Add("UMF_AUTHOR_SDK_VERSION=\"" + sdkVersion + "\"");
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new[] { "AssetRegistry", "HAL", "Json", "PakFile", "RenderCore" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "ModContentFormat" });
+		PrivateDependencyModuleNames.AddRange(
+			new[]
+			{
+				"AssetRegistry",
+				"HAL",
+				"PakFile",
+				"RenderCore",
+				"RHI",
+				"ModContentWriter",
+				"ModContentBuilder",
+				"ModContentCache",
+				"ExportMetadata",
+			}
+		);
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

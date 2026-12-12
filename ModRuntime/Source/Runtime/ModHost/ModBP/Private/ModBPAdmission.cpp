@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Compare package claims to the compiled GameExport catalog and the actual UE class.
 #include "ModBPInternal.h"
 
@@ -151,7 +151,8 @@ bool CheckScriptReferences(UClass& Implementation, FString& Error)
 		}
 		for (const auto& Object : It->ScriptAndPropertyObjectReferences)
 		{
-			if (const UFunction* Target = Cast<UFunction>(Object.Get()); Target && !AllowFunction(*Target, Implementation))
+			if (const UFunction* Target = Cast<UFunction>(Object.Get());
+			    Target && !AllowFunction(*Target, Implementation))
 			{
 				Error = TEXT("Unapproved Blueprint call: ") + Target->GetPathName();
 				return false;
@@ -186,20 +187,23 @@ UClass* FindParent(const FString& ParentTypeId, Env::EScope Scope)
 	}
 	UClass* Result = nullptr;
 	int32 Count = 0;
-	VisitParents([&](UClass* Class, const TCHAR* Id)
-	{
-		if (ParentTypeId.Equals(Id, ESearchCase::CaseSensitive))
-		{
-			++Count;
-			Result = Class;
-		}
-	});
+	VisitParents(
+	    [&](UClass* Class, const TCHAR* Id)
+	    {
+		    if (ParentTypeId.Equals(Id, ESearchCase::CaseSensitive))
+		    {
+			    ++Count;
+			    Result = Class;
+		    }
+	    });
 	return Count == 1 && IsPublishedParent(Result, Scope) ? Result : nullptr;
 }
 
-bool Matches(const Env::FCallbackDesc& Binding, const FString& Operation, const FString& Signature, const FString& Stage)
+bool Matches(const Env::FCallbackDesc& Binding, const FString& Operation, const FString& Signature,
+             const FString& Stage)
 {
-	return Equal(Binding.OperationId, Operation) && Equal(Binding.SignatureId, Signature) && Equal(Binding.Stage, Stage);
+	return Equal(Binding.OperationId, Operation) && Equal(Binding.SignatureId, Signature) &&
+	       Equal(Binding.Stage, Stage);
 }
 
 bool MatchesOverrides(TConstArrayView<FOverride> Overrides, TConstArrayView<Env::FCallbackDesc> Callbacks)
@@ -212,8 +216,9 @@ bool MatchesOverrides(TConstArrayView<FOverride> Overrides, TConstArrayView<Env:
 	for (const auto& Entry : Overrides)
 	{
 		const auto& Id = Entry.Callback;
-		const int32 Index = Callbacks.IndexOfByPredicate([&](const Env::FCallbackDesc& Declared)
-		{ return Matches(Declared, Id.OperationId, Id.SignatureId, Id.Stage); });
+		const int32 Index =
+		    Callbacks.IndexOfByPredicate([&](const Env::FCallbackDesc& Declared)
+		                                 { return Matches(Declared, Id.OperationId, Id.SignatureId, Id.Stage); });
 		if (Index == INDEX_NONE || Matched.Contains(Index) || !Entry.Function.IsValid())
 		{
 			return false;
@@ -228,7 +233,8 @@ bool AdmitEntry(const Loader::FMountedPackage& Package, const Env::FClassDesc& D
 	const UClass* Parent = FindParent(Description.ParentTypeId, Description.Scope);
 	const FString& Entry = Description.Entry;
 	FString Asset, ClassName;
-	if (!Parent || Package.PackageRoot.IsEmpty() || !Entry.StartsWith(Package.PackageRoot, ESearchCase::CaseSensitive) ||
+	if (!Parent || Package.PackageRoot.IsEmpty() ||
+	    !Entry.StartsWith(Package.PackageRoot, ESearchCase::CaseSensitive) ||
 	    !Entry.Split(TEXT("."), &Asset, &ClassName) || !FPackageName::IsValidLongPackageName(Asset) ||
 	    !Equal(ClassName, FPackageName::GetShortName(Asset) + TEXT("_C")) ||
 	    !Package.PackageNames.Contains(FName(*Asset)))
@@ -257,7 +263,7 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	// discover whether it belongs to the published SDK.
 	TStrongObjectPtr<UClass> Class(LoadClass<UObject>(nullptr, *Description.Entry, nullptr, LOAD_NoRedirects));
 	if (!IsValid(Class.Get()) || !Equal(Class->GetPathName(), Description.Entry) || Class->GetSuperClass() != Parent ||
-	    !Class->IsA<UBlueprintGeneratedClass>())
+	    !Cast<UBlueprintGeneratedClass>(Class.Get()))
 	{
 		OutError = TEXT("Blueprint does not directly extend its declared SDK parent: ") + Description.Entry;
 		return false;
@@ -268,7 +274,8 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	}
 	FString Id, Scope;
 	TArray<FOverride> Bindings;
-	const bool bDescribed = DescribeClass(Class.Get(), Id, Scope,
+	const bool bDescribed = DescribeClass(
+	    Class.Get(), Id, Scope,
 	    [&](const TCHAR* Operation, const TCHAR* Signature, const TCHAR* Stage, const TCHAR* Entry)
 	    {
 		    FOverride& Override = Bindings.AddDefaulted_GetRef();

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionSubsystem.h
  * @brief Dispatches World extension points and manages subscriptions.
  * @details Part of the ModEnv module.
@@ -131,7 +131,7 @@ struct FWorldPolicy
 	Mod::Loader::FPackageSelection Selection;
 	/// Optional authoritative fingerprint to match before opening gameplay.
 	FString ExpectedGameplayDigest;
-	/** @brief Resolves a selected package to a gameplay release ID. Platform-specific archives may share a release identity.
+	/** @brief Resolves a shared gameplay ID across platform-specific archives.
 	 */
 	TFunction<FString(const Mod::Loader::FMountedPackage&)> GameplayReleaseId;
 	/// Optional host admission check before loading extension resources.
@@ -262,8 +262,10 @@ public:
 	 * @param Policy Grants and explicit content winner choices for this World.
 	 * @param OutError Failure reason when preparation closes the World plan.
 	 * @return Whether the game can open its gameplay gate.
-	 * @details Prepare once for a new World. A failure leaves the plan
-	 * closed, and a failure after a committed Patch can require restart.
+	 * @details Prepare once for a new World. A pending asset build leaves
+	 * the plan new and permits a retry after the selection is ready.
+	 * A failed preparation closes the plan. Failure after a committed Patch
+	 * can require restart.
 	 */
 	MODENV_API bool Prepare(Mod::Extension::FWorldPolicy Policy, FString& OutError);
 	/** @brief Reports whether this World may start extension-aware gameplay.
@@ -276,7 +278,8 @@ public:
 	 */
 	MODENV_API FString GetGameplayDigest() const;
 	/** @brief Copies the selected package revisions for game save metadata.
-	 * @return Lowercase GUID digits mapped to published versions. Empty when the World is unavailable.
+	 * @return Lowercase GUID digits mapped to published versions. Empty
+	 * when the World is unavailable.
 	 */
 	MODENV_API TMap<FString, FString> GetPackageRevisions() const;
 	/** @brief Returns the terminal extension failure on the game thread, if any.
@@ -556,6 +559,15 @@ private:
 	 * @return True on success, or false when the operation cannot complete.
 	 */
 	bool GetCallerGrants(const UModInstance& Owner, TOptional<TSet<FName>>& Grants) const;
+	/** @brief Starts an eligible standalone World once startup assets are ready.
+	 * @param World World entering play or resuming after asynchronous startup.
+	 * @pre Called on the owning World's game thread.
+	 * @validation Rechecks the session settings and World lifetime on resume.
+	 */
+	void TryAutomaticPreparation(UWorld& World);
+
+	/// The World began play before its startup content was available.
+	bool bAwaitingStartup = false;
 	/// Shared extension state kept alive by active World operations.
 	TSharedPtr<FModExtensionWorld> State;
 	/// Delegate handle used to detach World teardown notifications.

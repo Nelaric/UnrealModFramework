@@ -1,23 +1,25 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageBuilder.cpp
+ * @brief Converts one project snapshot into a portable Mod archive.
+ */
 #include "ModPackageBuilder.h"
 
+#include "ModContentCompiler/ModContentCompiler.h"
 #include "ModPackageFormat.h"
 #include "ModPackageImplementations.h"
 
-#include "Algo/AnyOf.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/IProjectManager.h"
 #include "Internationalization/Regex.h"
-#include "Misc/EngineVersion.h"
 #include "Misc/Guid.h"
-#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ModArchiveWriter.h"
 #include "ModNativeCompile.h"
 #include "ModNativeSources.h"
-#include "ModProjectCook.h"
+#include "ModPortableContent.h"
 #include "ModProjectPackage.h"
 #include "ModSdkPackageData.h"
 #include "Serialization/JsonSerializer.h"
@@ -52,33 +54,27 @@ bool Matches(const FString& Value, const TCHAR* Pattern)
 	return Matcher.FindNext() && Matcher.GetMatchBeginning() == 0 && Matcher.GetMatchEnding() == Value.Len();
 }
 
-FString PackageSuffix(const FModCookTarget& Target)
-{
-	return FString::Printf(TEXT("-%s-%s"), Target.Platform, Target.Architecture);
-}
-
-FString NextModVersion(const FString& Directory, const FString& ProjectName, const FString& Suffix)
+FString NextModVersion(const FString& Directory, const FString& ProjectName)
 {
 	const FString Prefix = ProjectName + TEXT("-");
 	TArray<FString> ExistingPackages;
-	IFileManager::Get().FindFiles(ExistingPackages, *(Directory / (Prefix + TEXT("*.mod"))), true, true);
+	IFileManager::Get().FindFiles(ExistingPackages, *(Directory / (Prefix + TEXT("*.mod"))), true, false);
 
 	auto Latest = MakeTuple(1, 0, 0);
 	bool bAdvance = false;
 	for (const FString& File : ExistingPackages)
 	{
 		FString Version = FPaths::GetBaseFilename(File).RightChop(Prefix.Len());
-		FString Variant;
+		// Count releases from older SDKs, even when the original target is no longer supported.
 		int32 Separator = INDEX_NONE;
 		if (Version.FindChar(TEXT('-'), Separator))
 		{
-			Variant = Version.Mid(Separator);
-			Version.LeftInline(Separator);
-			if (!Algo::AnyOf(PackageWire::SupportedCookTargets,
-			                 [&Variant](const FModCookTarget& Target) { return PackageSuffix(Target) == Variant; }))
+			const FString Suffix = Version.Mid(Separator + 1);
+			if (!Matches(Suffix, TEXT("[A-Za-z0-9]+-(x64|arm64)")))
 			{
 				continue;
 			}
+			Version.LeftInline(Separator);
 		}
 		if (!Matches(Version, TEXT("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})")))
 		{
@@ -90,8 +86,7 @@ FString NextModVersion(const FString& Directory, const FString& ProjectName, con
 		    MakeTuple(FCString::Atoi(*Parts[0]), FCString::Atoi(*Parts[1]), FCString::Atoi(*Parts[2]));
 		if (Existing >= Latest)
 		{
-			// A new platform joins the latest release. Rebuilding it or a portable archive advances the version.
-			bAdvance = (Existing == Latest && bAdvance) || Suffix.IsEmpty() || Variant.IsEmpty() || Variant == Suffix;
+			bAdvance = true;
 			Latest = Existing;
 		}
 	}
@@ -115,18 +110,18 @@ FString NextModVersion(const FString& Directory, const FString& ProjectName, con
 	return FString::Printf(TEXT("%d.%d.%d"), Major, Minor, Patch);
 }
 
-bool ReadJson(FArchive& File, uint64 Size, TSharedPtr<FJsonObject>& OutObject)
+bool ReadProjectMetadata(const FString& Filename, TSharedPtr<FJsonObject>& OutObject)
 {
-	TArray<ANSICHAR> Bytes;
-	Bytes.SetNumUninitialized(static_cast<int32>(Size));
-	File.Serialize(Bytes.GetData(), Size);
-	if (File.IsError() || Bytes.Contains(0))
+	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Filename));
+	const int64 Size = File ? File->TotalSize() : 0;
+	if (Size <= 0 || Size > MaxManifestSize)
 	{
 		return false;
 	}
-	const FUTF8ToTCHAR Text(Bytes.GetData(), Bytes.Num());
-	return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(Text.Length(), Text.Get())), OutObject) &&
-	       OutObject.IsValid();
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(static_cast<int32>(Size));
+	File->Serialize(Bytes.GetData(), Size);
+	return !File->IsError() && PackageWire::ReadMetadataObject(Bytes, OutObject);
 }
 
 FString SDKPluginDirectory()
@@ -147,7 +142,12 @@ TSharedPtr<FJsonObject> ReadAuthorSettings()
 		return {};
 	}
 	TSharedPtr<FJsonObject> Settings;
-	FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings);
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings) || !Settings ||
+	    !Settings->HasTypedField<EJson::Object>(TEXT("gameProject")) ||
+	    !Settings->HasTypedField<EJson::String>(TEXT("sdkVersion")))
+	{
+		return {};
+	}
 	return Settings;
 }
 
@@ -179,8 +179,10 @@ bool SetWasmProgram(const FJsonObject& Settings, FJsonObject& Manifest)
 	FString Target, Module;
 	double Version = 0;
 	if (!Settings.TryGetObjectField(TEXT("wasm"), Wasm) || !*Wasm ||
-	    !PackageWire::ReadToken(**Wasm, TEXT("target"), Target) || !PackageWire::ReadToken(**Wasm, TEXT("module"), Module) ||
-	    !(*Wasm)->HasTypedField<EJson::Number>(TEXT("version")) || !(*Wasm)->TryGetNumberField(TEXT("version"), Version))
+	    !PackageWire::ReadToken(**Wasm, TEXT("target"), Target) ||
+	    !PackageWire::ReadToken(**Wasm, TEXT("module"), Module) ||
+	    !(*Wasm)->HasTypedField<EJson::Number>(TEXT("version")) ||
+	    !(*Wasm)->TryGetNumberField(TEXT("version"), Version))
 	{
 		return false;
 	}
@@ -191,28 +193,6 @@ bool SetWasmProgram(const FJsonObject& Settings, FJsonObject& Manifest)
 	Program->SetStringField(TEXT("module"), Module);
 	Manifest.SetObjectField(TEXT("wasmProgram"), Program);
 	return PackageWire::ValidWasmProgram(Manifest);
-}
-
-TSharedPtr<FJsonObject> MakeCookTarget(const FJsonObject& Settings, const FModCookTarget& Target)
-{
-	const auto& Game = *Settings.GetObjectField(TEXT("gameProject"));
-	const TSharedPtr<FJsonObject>* Backends = nullptr;
-	FString Backend = TEXT("IoStore");
-	if (Game.HasField(TEXT("modBackends")) &&
-	    (!Game.TryGetObjectField(TEXT("modBackends"), Backends) || !*Backends ||
-	     !PackageWire::ReadToken(**Backends, Target.Platform, Backend) ||
-	     (!Backend.Equals(TEXT("IoStore"), ESearchCase::CaseSensitive) &&
-	      !Backend.Equals(TEXT("Pak"), ESearchCase::CaseSensitive))))
-	{
-		return {};
-	}
-	const auto Descriptor = MakeShared<FJsonObject>();
-	Descriptor->SetStringField(TEXT("platform"), Target.Platform);
-	Descriptor->SetStringField(TEXT("architecture"), Target.Architecture);
-	Descriptor->SetStringField(TEXT("cookPlatform"), Target.CookPlatform);
-	Descriptor->SetStringField(TEXT("engineVersion"), FEngineVersion::Current().ToString(EVersionComponent::Patch));
-	Descriptor->SetStringField(TEXT("backend"), Backend);
-	return Descriptor;
 }
 
 bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
@@ -226,13 +206,8 @@ bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 	return true;
 }
 
-bool ValidateExtensionContracts(FJsonObject& Extensions)
+bool ValidateExtensionContracts(FJsonObject& Extensions, const FJsonObject& Contract)
 {
-	const TSharedPtr<FJsonObject> Contract = ReadAuthorSettings();
-	if (!Contract)
-	{
-		return false;
-	}
 	for (const TCHAR* Group : {TEXT("contracts"), TEXT("services"), TEXT("provides")})
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
@@ -242,7 +217,7 @@ bool ValidateExtensionContracts(FJsonObject& Extensions)
 		}
 		const bool bExtension = FCString::Strcmp(Group, TEXT("contracts")) == 0;
 		const TArray<TSharedPtr<FJsonValue>>* Definitions = nullptr;
-		if (!Contract->TryGetArrayField(bExtension ? TEXT("extensions") : TEXT("types"), Definitions))
+		if (!Contract.TryGetArrayField(bExtension ? TEXT("extensions") : TEXT("types"), Definitions))
 		{
 			return false;
 		}
@@ -334,18 +309,14 @@ bool RemapExtensionAsset(FJsonObject& Entry, const FProjectModStage& Stage, bool
 	return true;
 }
 
-bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stage,
-                           TSharedPtr<FJsonObject>& Extensions)
+bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stage, TSharedPtr<FJsonObject>& Extensions)
 {
 	if (Filename.IsEmpty())
 	{
 		return true;
 	}
 	double Version = 0;
-	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Filename));
-	if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxManifestSize ||
-	    !ReadJson(*File, File->TotalSize(), Extensions) ||
-	    !Extensions->TryGetNumberField(TEXT("schemaVersion"), Version) ||
+	if (!ReadProjectMetadata(Filename, Extensions) || !Extensions->TryGetNumberField(TEXT("schemaVersion"), Version) ||
 	    Version != 3)
 	{
 		return false;
@@ -361,10 +332,9 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 		const bool bContent = Field.Key == TEXT("content");
 		const bool bPatch = Field.Key == TEXT("patches");
 		const bool bService = Field.Key == TEXT("services");
-		const bool bReference =
-		    Field.Key == TEXT("dependencies") || Field.Key == TEXT("incompatible");
-		const bool bOther = Field.Key == TEXT("contracts") ||
-		                    Field.Key == TEXT("provides") || Field.Key == TEXT("requiredGrants");
+		const bool bReference = Field.Key == TEXT("dependencies") || Field.Key == TEXT("incompatible");
+		const bool bOther =
+		    Field.Key == TEXT("contracts") || Field.Key == TEXT("provides") || Field.Key == TEXT("requiredGrants");
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
 		if ((!bContent && !bPatch && !bService && !bReference && !bOther) || !Field.Value->TryGetArray(Entries) ||
 		    Entries->Num() > 256)
@@ -380,8 +350,7 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 			{
 				return false;
 			}
-			if ((bReference || bService) &&
-			    !NormalizeModReference(**Entry, Stage.Guid, bService, References))
+			if ((bReference || bService) && !NormalizeModReference(**Entry, Stage.Guid, bService, References))
 			{
 				UE_LOG(LogModPackaging, Error,
 				       TEXT("Expected a distinct Mod GUID for a dependency, conflict or service provider."));
@@ -438,14 +407,13 @@ TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 	Json->SetBoolField(TEXT("packageProject"), true);
 	Json->SetStringField(TEXT("pluginName"), ProjectName);
 	Json->SetStringField(TEXT("modVersion"), ModVersion);
-	Json->SetStringField(TEXT("cookTarget"), CookTarget ? CookTarget->Name() : FString());
 	Json->SetStringField(TEXT("extensionsFile"), ExtensionsFile);
 	Json->SetStringField(TEXT("outputFile"), OutputFile);
 	Json->SetNumberField(TEXT("timeoutMinutes"), TimeoutMinutes);
 	return Json;
 }
 
-bool FModPackageRequest::ForProject(const FModCookTarget* Target, FModPackageRequest& OutRequest, FText& OutError)
+bool FModPackageRequest::ForProject(FModPackageRequest& OutRequest, FText& OutError)
 {
 	OutRequest = FModPackageRequest{};
 	OutRequest.ProjectName = FPaths::GetBaseFilename(FPaths::GetProjectFilePath());
@@ -455,72 +423,75 @@ bool FModPackageRequest::ForProject(const FModCookTarget* Target, FModPackageReq
 		OutRequest.ExtensionsFile = Extensions;
 	}
 	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PackagedMods"));
-	OutRequest.CookTarget = Target;
-	const FString Suffix = Target ? PackageSuffix(*Target) : FString();
-	OutRequest.ModVersion = NextModVersion(Directory, OutRequest.ProjectName, Suffix);
+	OutRequest.ModVersion = NextModVersion(Directory, OutRequest.ProjectName);
 	if (OutRequest.ModVersion.IsEmpty())
 	{
 		OutError = LOCTEXT("VersionExhausted", "无法为此工程分配更高的 Mod 版本。");
 		return false;
 	}
-	OutRequest.OutputFile =
-	    Directory / (OutRequest.ProjectName + TEXT("-") + OutRequest.ModVersion + Suffix + TEXT(".mod"));
+	OutRequest.OutputFile = Directory / (OutRequest.ProjectName + TEXT("-") + OutRequest.ModVersion + TEXT(".mod"));
 	return OutRequest.Validate(OutError);
 }
 
 bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutRequest, FText& OutError)
 {
 	TSharedPtr<FJsonObject> Json;
-	FString Format, TargetName;
-	double Schema = 0, Timeout = 0;
-	bool bPackageProject = false;
-	TUniquePtr<FArchive> Input(IFileManager::Get().CreateFileReader(*File));
-	if (!Input || Input->TotalSize() <= 0 || Input->TotalSize() > MaxManifestSize ||
-	    !ReadJson(*Input, Input->TotalSize(), Json) || Json->Values.Num() != 9 ||
-	    !Json->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.ModPackageBuildRequest") ||
-	    !Json->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 0 ||
-	    !Json->TryGetBoolField(TEXT("packageProject"), bPackageProject) ||
-	    !Json->TryGetStringField(TEXT("pluginName"), OutRequest.ProjectName) ||
-	    !Json->TryGetStringField(TEXT("modVersion"), OutRequest.ModVersion) ||
-	    !Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
-	    !Json->TryGetStringField(TEXT("cookTarget"), TargetName) ||
-	    !Json->TryGetStringField(TEXT("extensionsFile"), OutRequest.ExtensionsFile) ||
-	    !Json->TryGetStringField(TEXT("outputFile"), OutRequest.OutputFile) ||
-	    !Json->TryGetNumberField(TEXT("timeoutMinutes"), Timeout) || !FMath::IsFinite(Timeout) || Timeout < 1 ||
-	    Timeout > 1440 || Timeout != static_cast<int32>(Timeout))
+	if (!ReadProjectMetadata(File, Json))
 	{
-		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求，cookTarget 必须是单个字符串。");
+		OutError = LOCTEXT("InvalidRequestFile", "无法读取 Mod 打包请求。请检查 JSON 文件。");
 		return false;
 	}
-	if (!bPackageProject)
+	// Older WASM-only callers wrote an empty target. Never silently repurpose an explicit platform request.
+	if (Json->HasField(TEXT("cookTarget")))
+	{
+		if (!Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
+		    !Json->GetStringField(TEXT("cookTarget")).IsEmpty())
+		{
+			OutError = LOCTEXT("LegacyTarget", "Mod 现已统一跨平台打包。请从旧请求中移除 cookTarget 字段。");
+			return false;
+		}
+		Json->RemoveField(TEXT("cookTarget"));
+	}
+
+	FModPackageRequest Request;
+	if (Json->Values.Num() != 8 || !Json->HasTypedField<EJson::String>(TEXT("format")) ||
+	    !Json->GetStringField(TEXT("format")).Equals(TEXT("UMF.ModPackageBuildRequest"), ESearchCase::CaseSensitive) ||
+	    !Json->HasTypedField<EJson::Number>(TEXT("schemaVersion")) ||
+	    Json->GetNumberField(TEXT("schemaVersion")) != 0 ||
+	    !Json->HasTypedField<EJson::Boolean>(TEXT("packageProject")) ||
+	    !PackageWire::ReadToken(*Json, TEXT("pluginName"), Request.ProjectName) ||
+	    !PackageWire::ReadToken(*Json, TEXT("modVersion"), Request.ModVersion) ||
+	    !Json->HasTypedField<EJson::String>(TEXT("extensionsFile")) ||
+	    !Json->HasTypedField<EJson::String>(TEXT("outputFile")) ||
+	    !Json->HasTypedField<EJson::Number>(TEXT("timeoutMinutes")))
+	{
+		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求。");
+		return false;
+	}
+	if (!Json->GetBoolField(TEXT("packageProject")))
 	{
 		OutError = LOCTEXT("ProjectRequired", "请打开独立的 Mod 工程，并打包该工程。");
 		return false;
 	}
-	OutRequest.CookTarget = nullptr;
-	if (!TargetName.IsEmpty())
+	const double Timeout = Json->GetNumberField(TEXT("timeoutMinutes"));
+	if (!FMath::IsFinite(Timeout) || Timeout < 1 || Timeout > 1440 || Timeout != static_cast<int32>(Timeout))
 	{
-		for (const FModCookTarget& Target : PackageWire::SupportedCookTargets)
-		{
-			if (TargetName.Equals(Target.Name(), ESearchCase::CaseSensitive))
-			{
-				OutRequest.CookTarget = &Target;
-				break;
-			}
-		}
-		if (!OutRequest.CookTarget)
-		{
-			OutError = FText::Format(LOCTEXT("BadTarget", "不支持的 Mod 资源目标 {0}。"), FText::FromString(TargetName));
-			return false;
-		}
+		OutError = LOCTEXT("InvalidTimeout", "打包超时时间须为 1 到 1440 之间的整数，单位为分钟。");
+		return false;
 	}
-	OutRequest.TimeoutMinutes = static_cast<int32>(Timeout);
-	OutRequest.OutputFile = FullPath(OutRequest.OutputFile);
-	if (!OutRequest.ExtensionsFile.IsEmpty())
+	Request.TimeoutMinutes = static_cast<int32>(Timeout);
+	Request.OutputFile = FullPath(Json->GetStringField(TEXT("outputFile")));
+	Request.ExtensionsFile = Json->GetStringField(TEXT("extensionsFile"));
+	if (!Request.ExtensionsFile.IsEmpty())
 	{
-		OutRequest.ExtensionsFile = FullPath(OutRequest.ExtensionsFile);
+		Request.ExtensionsFile = FullPath(Request.ExtensionsFile);
 	}
-	return OutRequest.Validate(OutError);
+	if (!Request.Validate(OutError))
+	{
+		return false;
+	}
+	OutRequest = MoveTemp(Request);
+	return true;
 }
 
 bool FModPackageRequest::Validate(FText& OutError) const
@@ -617,11 +588,6 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	// The commandlet receives an independent snapshot after the Editor saved the project.
 	const bool bHasContent = !ProjectStage.MigratedPackages.IsEmpty();
-	if (bHasContent != (Request.CookTarget != nullptr))
-	{
-		return Fail(bHasContent ? TEXT("A Mod with assets requires one cookTarget.")
-		                        : TEXT("A WASM-only Mod requires an empty cookTarget."));
-	}
 	TSharedPtr<FJsonObject> Extensions;
 	if (!CollectModBlueprints(ProjectStage.MigratedPackages, Implementations, Failure))
 	{
@@ -629,7 +595,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	if (!ReadExtensionManifest(Request.ExtensionsFile, ProjectStage, Extensions) ||
 	    !MergeModContracts(*Generated, Implementations, Extensions) ||
-	    (Extensions && !ValidateExtensionContracts(*Extensions)))
+	    (Extensions && !ValidateExtensionContracts(*Extensions, *Settings)))
 	{
 		return Fail(TEXT("Invalid extension manifest, SDK contract, or asset path."));
 	}
@@ -637,37 +603,26 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	Logical->SetStringField(TEXT("name"), Request.ProjectName);
 	Logical->SetStringField(TEXT("version"), Request.ModVersion);
 	Logical->SetArrayField(TEXT("implementations"), MoveTemp(Implementations));
-	FString Project;
-	TSharedPtr<FJsonObject> Cook;
-	if (Request.CookTarget)
-	{
-		Cook = MakeCookTarget(*Settings, *Request.CookTarget);
-		if (!Cook)
-		{
-			return Fail(TEXT("No valid SDK content backend for ") + Request.CookTarget->Name());
-		}
-		Logical->SetObjectField(TEXT("target"), Cook);
-		if (!PrepareModCookProject(WorkDirectory, ProjectStage.PluginName, SDK, Project))
-		{
-			return Fail(TEXT("Could not prepare the current Mod project for the cooker."));
-		}
-	}
-	TArray<FString> Assets;
+	ModContent::FPortablePayload Payload;
 	if (bHasContent)
 	{
-		IFileManager::Get().FindFilesRecursive(Assets, *ProjectStage.ContentDirectory, TEXT("*"), true, false);
-	}
-	for (const FString& File : Assets)
-	{
-		FString Relative = File;
-		if (!FPaths::MakePathRelativeTo(Relative, *(ProjectStage.ContentDirectory + TEXT("/"))) ||
-		    !RecordPackageSource(File, TEXT("Content/") + Relative, Sources))
+		if (!CompilePortableContent(ProjectStage, SDK, *Settings, Deadline, Payload, Failure))
 		{
-			return Fail(TEXT("Could not record the migrated asset ") + File);
+			return Fail(Failure);
 		}
+		// Hash the complete, frozen source section. A second directory scan could observe a different revision.
+		if (!RecordPackageSource(Payload.Source, PackageWire::SourcePath, Sources))
+		{
+			return Fail(TEXT("Cannot record the migrated Mod content inventory."));
+		}
+		const auto Descriptor = MakeShared<FJsonObject>();
+		Descriptor->SetNumberField(TEXT("version"), ModContent::ContentVersion);
+		Descriptor->SetStringField(TEXT("contractSha256"), Payload.ContractDigest);
+		Logical->SetObjectField(TEXT("portableContent"), Descriptor);
 	}
 	Logical->SetStringField(TEXT("format"), TEXT("UMF.ModPackage"));
-	Logical->SetNumberField(TEXT("schemaVersion"), PackageWire::WireVersion);
+	Logical->SetNumberField(TEXT("schemaVersion"),
+	                        bHasContent ? PackageWire::WireVersion : PackageWire::LegacyWireVersion);
 	Logical->SetStringField(TEXT("guid"), ProjectStage.Guid.ToString(EGuidFormats::DigitsLower));
 	Logical->SetStringField(TEXT("packageRoot"), TEXT("/") + ProjectStage.PluginName + TEXT("/"));
 	Logical->SetObjectField(TEXT("game"), MakeGameIdentity(*Settings));
@@ -691,24 +646,13 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		return Fail(Failure);
 	}
 	FModArchiveWriter Writer(Request.OutputFile, WorkDirectory);
-	if (!Writer.Begin(Logical, WasmFile, Failure))
+	if (!Writer.Begin(Logical, WasmFile, Failure) || (bHasContent && !Writer.AddPortableContent(Payload, Failure)))
 	{
 		return Fail(Failure);
 	}
-	if (Request.CookTarget)
+	if (FPlatformTime::Seconds() >= Deadline)
 	{
-		const auto& Target = *Request.CookTarget;
-		UE_LOG(LogModPackaging, Display, TEXT("Packaging %s for %s."), *Request.ProjectName, *Target.Name());
-		FString Stage;
-		const bool bIoStore = Cook->GetStringField(TEXT("backend")) == TEXT("IoStore");
-		if (!CookModTarget(Project, ProjectStage.PluginName, Target, bIoStore, WorkDirectory / TEXT("Cook"), Deadline, Stage))
-		{
-			return Fail(TEXT("Cook or container creation failed for ") + Target.Name() + TEXT(". See the Unreal log."));
-		}
-		if (!Writer.AddContent(Stage, Request.ProjectName, ProjectStage.PluginName, Failure))
-		{
-			return Fail(Failure);
-		}
+		return Fail(TEXT("Mod packaging timed out before publication."));
 	}
 	if (!Writer.Commit(OutResult, Failure))
 	{

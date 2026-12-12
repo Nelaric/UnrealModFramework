@@ -411,7 +411,7 @@ Json DiscoverTargetTypes(const Roots& Files, const fs::path& Output, bool bInclu
 
 Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 {
-	const bool bNative = Tools::GameTarget::IsDesktopTarget(Producer.Platform, Producer.Architecture);
+	const bool bNative = Tools::GameTarget::IsEditorTarget(Producer.Platform, Producer.Architecture);
 	if (!Types.is_object() || Types.value(Producer.Target, "") != "Editor" || !bNative ||
 	    (Producer.Configuration != "Development" &&
 	     (!Producer.bLocalMetadata || (Producer.Configuration != "Debug" && Producer.Configuration != "DebugGame"))))
@@ -459,7 +459,7 @@ Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 				Targets.push_back(Identity(Consumer));
 			}
 		};
-		Add(Producer.Platform, Producer.Architecture);
+		Add(Producer.Platform, Tools::GameTarget::DesktopArchitecture(Producer.Platform));
 		// These are eligible consumers of the export snapshot. Only the machine
 		// compiling a particular Game needs its target SDK and toolchain.
 		if (Type == "Game" || Type == "Client")
@@ -470,10 +470,6 @@ Json AllowedTargets(const Json& Types, const UEHookTarget& Producer)
 		if (Producer.bLocalMetadata && Producer.Platform == "Win64")
 		{
 			Add("Linux", "x64");
-		}
-		if (Producer.bLocalMetadata && Producer.Platform == "Mac")
-		{
-			Add("Mac", Producer.Architecture == "arm64" ? "x64" : "arm64");
 		}
 	}
 	return Targets;

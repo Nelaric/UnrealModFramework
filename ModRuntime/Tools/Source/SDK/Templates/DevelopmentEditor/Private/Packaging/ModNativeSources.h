@@ -12,20 +12,20 @@ class FJsonValue;
 
 namespace Mod::Editor
 {
-/// Owns frozen C++ sources, generated registration unit and WASM implementation records.
+/// Owns frozen C++ sources, generated registration and WASM records.
 struct FModNativeSources
 {
-	/// Records the SDK headers selected for the mod native sources.
+	/// Public SDK headers used by staged sources.
 	FString SDKHeaders;
-	/// Filesystem location for root used by the mod native sources.
+	/// Private snapshot of the selected project and module sources.
 	FString Root;
-	/// Records the generated selected for the mod native sources.
+	/// Directory containing the generated registration unit.
 	FString Generated;
-	/// Collection of units tracked by the mod native sources.
+	/// Translation units selected for WASM compilation.
 	TArray<FString> Units;
-	/// Collection of include directories tracked by the mod native sources.
+	/// Include search paths for staged module sources.
 	TArray<FString> IncludeDirectories;
-	/// Collection of module API macros tracked by the mod native sources.
+	/// Module export macros encountered in the selected source tree.
 	TArray<FString> ModuleAPIMacros;
 	/// Discovered source bases, for inventory only. They never identify instances.
 	TSet<FString> ReflectedBases;
@@ -39,21 +39,22 @@ struct FModNativeSources
 	bool bReflected = false;
 };
 
-/** @brief Freezes SDK sources and emits a single WASM registration unit.
- * @failure Clears prepared output and rolls back this call's inventory entries.
- * @param SDK SDK supplied for the current operation.
- * @param Work Work supplied for the current operation.
- * @param OutSources Destination for the sources.
- * @param OutInventory Destination for the inventory.
- * @param OutError Destination for the error.
- * @return True on success, or false when the operation cannot complete.
+/** @brief Freezes selected C++ sources and emits a WASM registration unit.
+ * @param SDK Installed author SDK root supplying the public headers.
+ * @param Work Private workspace for snapshots and generated files.
+ * @param OutSources Receives the prepared sources and implementation
+ * records.
+ * @param OutInventory Appends records for files included in this snapshot.
+ * @param OutError Receives the diagnostic for a failed preparation.
+ * @return True once the source inventory is ready for packaging.
+ * @failure Clears OutSources and rolls back this call's inventory entries.
  */
 bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources,
                              TArray<TSharedPtr<FJsonValue>>& OutInventory, FString& OutError);
-/** @brief Returns the staged implementations and their extension dependencies.
- * @param Sources Sources supplied for the current operation.
- * @param Settings Settings supplied for the current operation.
- * @return Shared ref result for declare native contracts.
+/** @brief Declares staged implementations and their extension dependencies.
+ * @param Sources Frozen source inventory and discovered callbacks.
+ * @param Settings SDK settings containing the available extensions.
+ * @return JSON contract for the selected implementations and extensions.
  */
 TSharedRef<FJsonObject> DeclareNativeContracts(const FModNativeSources& Sources, const FJsonObject& Settings);
 } // namespace Mod::Editor

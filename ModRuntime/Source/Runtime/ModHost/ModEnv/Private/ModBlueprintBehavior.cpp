@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModExtensionSubsystem.h"
 
 #include "Engine/LocalPlayer.h"
@@ -26,13 +26,14 @@ bool IsCurrentBlueprintOwner(const UObject* Owner)
 	return Runtime && Runtime->IsCurrentOwner(Owner);
 }
 
+// Binding and delivery establish the current behavior owner before
+// checking whether its delegate targets the same implementation.
 bool OwnsBehaviorDelegate(const FModExtensionWorld& World, const UObject& Owner, const UModBehavior& Behavior,
                           const FModBehaviorEvent& Delegate)
 {
 	const auto* Target = Delegate.GetUObject();
 	const auto* Function = Target ? Target->FindFunction(Delegate.GetFunctionName()) : nullptr;
-	if (!World.Owns(Owner) || Behavior.GetBehaviorOwner() != &Owner || !Function ||
-	    Function->NumParms != 0 || Function->ParmsSize != 0)
+	if (!Function || Function->NumParms != 0 || Function->ParmsSize != 0)
 	{
 		return false;
 	}
@@ -89,7 +90,8 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UObject& Owner, FName I
 	for (const auto& Callback : Receiver->Automatic)
 	{
 		const auto Published = ChannelStage(Callback.Stage);
-		if (Published && *Published == Stage && Callback.OperationId == Id.ToString() && Callback.SignatureId == Signature)
+		if (Published && *Published == Stage && Callback.OperationId == Id.ToString() &&
+		    Callback.SignatureId == Signature)
 		{
 			return EError::None;
 		}
@@ -102,9 +104,9 @@ bool UModExtensionSubsystem::GetBlueprintBehaviorSource(UObject& Owner, FName Ty
 {
 	OutSource = {};
 	const auto* Incoming = IsInGameThread() && State ? State->EnvironmentFrame : nullptr;
-	if (!Incoming || Incoming->Receiver.Owner.Get() != &Owner || !IsCurrentBlueprintOwner(&Owner) ||
-	    !Signature || State->Phase != FModExtensionWorld::EPhase::Ready || !State->Owns(Owner) ||
-	    !Incoming->Source.IsValid() || Incoming->Source->GetWorld() != GetWorld() ||
+	if (!Incoming || Incoming->Receiver.Owner.Get() != &Owner || !IsCurrentBlueprintOwner(&Owner) || !Signature ||
+	    State->Phase != FModExtensionWorld::EPhase::Ready || !State->Owns(Owner) || !Incoming->Source.IsValid() ||
+	    Incoming->Source->GetWorld() != GetWorld() ||
 	    !FNativeAccess::Resolve(Incoming->Context, Incoming->Target, TypeId, Signature).IsSuccess())
 	{
 		return false;
@@ -145,7 +147,8 @@ bool UModExtensionSubsystem::FindBlueprintBehaviorObject(UObject& Owner, FName A
 		if (auto* Existing = Providers.Find(Key))
 		{
 			if (FNativeAccess::OwnsContext(Existing->Context.Context, Existing->Caller) &&
-			    FNativeAccess::ResolveObject(Existing->Context.Context, Existing->Object, TypeId, **Signature).IsSuccess())
+			    FNativeAccess::ResolveObject(Existing->Context.Context, Existing->Object, TypeId, **Signature)
+			        .IsSuccess())
 			{
 				Context = Existing->Context.Context;
 				Object = Existing->Object;
@@ -271,14 +274,15 @@ EError UModExtensionSubsystem::BindBlueprintBehaviorEvent(UModBehavior& Behavior
 	}
 	Handler.Key = FName(
 	    *FString::Printf(TEXT("behavior-event/%020llu"), static_cast<unsigned long long>(++State->LastBehaviorEvent)));
-	Request.Deliver = [WeakState = TWeakPtr<FModExtensionWorld>(State), Target = TWeakObjectPtr(&Behavior),
-	                   Delegate]()
+	Request.Deliver = [WeakState = TWeakPtr<FModExtensionWorld>(State), Target = TWeakObjectPtr(&Behavior), Delegate]()
 	{
 		const auto World = WeakState.Pin();
 		const auto* Frame = World ? World->EnvironmentFrame : nullptr;
 		auto* Instance = Target.Get();
 		auto* CurrentOwner = Frame ? Frame->Receiver.Owner.Get() : nullptr;
-		if (!CurrentOwner || !Instance || !Delegate.IsBound() ||
+		// A deferred event can outlive the binding that authorized it.
+		if (!CurrentOwner || !Instance || !Delegate.IsBound() || !World->Owns(*CurrentOwner) ||
+		    Instance->GetBehaviorOwner() != CurrentOwner ||
 		    !OwnsBehaviorDelegate(*World, *CurrentOwner, *Instance, Delegate))
 		{
 			return false;

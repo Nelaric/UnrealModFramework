@@ -20,6 +20,8 @@ struct FWatchedChanges
 	TMap<FString, FString> RemovedSources;
 	/// Archive preparations and failures to consume on the Game Thread.
 	TArray<FPackageLoad> Packages;
+	/// Shared deadline for archive reads and subsequent asset builds.
+	double Deadline = 0.0;
 };
 
 /** @brief Watches for stable archives and prepares them on a worker.

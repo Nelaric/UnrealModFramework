@@ -109,7 +109,8 @@ internal static class UBTPreparation
 					variant.Platform,
 					variant.Target,
 					descriptor.RootElement.GetProperty("target").GetProperty("type").GetString()!,
-					variant.Configuration
+					variant.Configuration,
+					buildsEditor: false
 				)
 				: null;
 			Run(
@@ -119,17 +120,18 @@ internal static class UBTPreparation
 				arguments,
 				timeout,
 				"ModRuntime MHT compile database",
-				path => CaptureDatabase(
-					path,
-					database,
-					owners,
-					units,
-					liveInputs != null,
-					sources,
-					variant.Platform,
-					variant.Architecture,
-					roots
-				),
+				path =>
+					CaptureDatabase(
+						path,
+						database,
+						owners,
+						units,
+						liveInputs != null,
+						sources,
+						variant.Platform,
+						variant.Architecture,
+						roots
+					),
 				stock: sources != null
 			);
 		}
@@ -494,9 +496,11 @@ internal static class UBTPreparation
 		bool matches =
 			triple != null
 			&& ArchitectureName(triple.Split('-')[0]) == architecture
-			&& (platform == "Android"
-				? Regex.IsMatch(triple, @"-linux-android[0-9]*\z")
-				: Regex.IsMatch(triple, @"-apple-ios[0-9.]*\z") && architecture == "arm64");
+			&& (
+				platform == "Android"
+					? Regex.IsMatch(triple, @"-linux-android[0-9]*\z")
+					: Regex.IsMatch(triple, @"-apple-ios[0-9.]*\z") && architecture == "arm64"
+			);
 		if (!matches || string.IsNullOrEmpty(sdk))
 		{
 			throw new UhtException(

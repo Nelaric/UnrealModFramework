@@ -4,10 +4,12 @@
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
+#include "Common/HostContentContract.h"
 #include "Execution/WorkflowPlan.h"
 #include "SDK/Manifest/JsonDocument.h"
 
 #include <filesystem>
+#include <fstream>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <stdexcept>
@@ -31,6 +33,33 @@ void SDKInputs::AddInput(SDKRequest& Request, const fs::path& File)
 	}
 	Request.Inputs.push_back({{"path", Path}, {"contentHash", Mod::BuildTool::Hash::HashFile(File)}});
 }
+
+std::string SDKInputs::ReadHostContent(const fs::path& File, std::string_view FileHash, std::string_view Digest)
+{
+	using namespace Mod::BuildTool;
+	Hash::RequireDigest(Digest, "hostContentDigest");
+	// Reflection and shader catalogs can exceed the normal SDK JSON limit.
+	// Bound this resource separately and hash exactly the bytes we parse.
+	std::ifstream Input(Path::FileSystemPath(File), std::ios::binary | std::ios::ate);
+	const std::streamoff Size = Input.tellg();
+	if (Size <= 0 || Size > 256 * 1024 * 1024)
+	{
+		throw std::runtime_error("Missing or oversized host content contract: " + Path::PathToUtf8(File));
+	}
+	std::string Bytes(static_cast<std::size_t>(Size), '\0');
+	if (!Input.seekg(0).read(Bytes.data(), Size) || Input.peek() != std::ifstream::traits_type::eof() ||
+	    Hash::HashBytes(Bytes) != FileHash)
+	{
+		throw std::runtime_error("Host content contract changed: " + Path::PathToUtf8(File));
+	}
+	const auto Content = Json::parse(Bytes);
+	if (JsonDocument::Text(Content, "hostContentDigest") != Digest || Tools::HostContentDigest(Content) != Digest)
+	{
+		throw std::runtime_error("The host content contract does not match the selected game.");
+	}
+	return Bytes;
+}
+
 void SDKInputs::SnapshotArtifacts(SDKRequest& Request, const fs::path& Directory)
 {
 	using namespace Mod::BuildTool;
@@ -54,7 +83,8 @@ void SDKInputs::SnapshotArtifacts(SDKRequest& Request, const fs::path& Directory
 	{
 		Add(Header);
 	}
-	for (auto* Artifact : {&Request.ClientSource, &Request.ConnectionArtifact, &Request.LifecycleArtifact})
+	for (auto* Artifact :
+	     {&Request.ClientSource, &Request.ConnectionArtifact, &Request.LifecycleArtifact, &Request.HostContentArtifact})
 	{
 		if (!Artifact->is_null())
 		{
@@ -65,9 +95,17 @@ void SDKInputs::SnapshotArtifacts(SDKRequest& Request, const fs::path& Directory
 	                    [&](std::size_t Index)
 	                    {
 		                    const auto& [Artifact, Destination] = Files[Index];
-		                    const auto Bytes =
-		                        File::ReadFile(Path::PathFromUtf8(JsonDocument::Text(*Artifact, "sourcePath")));
-		                    if (Hash::HashBytes(Bytes) != JsonDocument::Text(*Artifact, "contentHash"))
+		                    const auto Input = Path::PathFromUtf8(JsonDocument::Text(*Artifact, "sourcePath"));
+		                    const auto Digest = JsonDocument::Text(*Artifact, "contentHash");
+		                    if (Artifact == &Request.HostContentArtifact)
+		                    {
+			                    const auto Bytes =
+			                        ReadHostContent(Input, Digest, JsonDocument::Text(*Artifact, "hostContentDigest"));
+			                    File::WriteFileAtomically(Destination, Bytes);
+			                    return true;
+		                    }
+		                    const auto Bytes = File::ReadFile(Input);
+		                    if (Hash::HashBytes(Bytes) != Digest)
 		                    {
 			                    throw std::runtime_error("A generated SDK input changed before the build: " +
 			                                             JsonDocument::Text(*Artifact, "relativePath"));

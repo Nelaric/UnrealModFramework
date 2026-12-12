@@ -8,13 +8,13 @@ English | [简体中文](README.zh-CN.md)
 
 Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the complete author plugin into your standalone Mod project's `Plugins/` directory. If the release contains a `Plugins/` directory, copy its contents together and enable the game SDK and development editor plugins. Keep the supplied resources with the plugin that owns `DevelopmentEditor`.
 
-The C++ implementations in a `.mod` file share one standard WASM module. A WASM-only package runs on any supported target with compatible game and SDK versions. Including a Blueprint, map or other UE asset ties the entire package to the selected platform and architecture.
+Package one file for all compatible game targets. It contains each migrated source asset, a portable object and resource graph and an optional WASM program. Only include assets that permit source distribution. The game builds native containers on first use and can recreate them after cache deletion.
 
 | Project contents | Packaging work |
 | --- | --- |
-| Blueprints or assets only | Cook UE content without invoking the WASM compiler. |
+| Blueprints or assets only | Store migrated sources and portable content. |
 | SDK C++ only | Compile and link one WASM module. No content cook is needed. |
-| SDK C++ and UE content | Compile WASM, cook for one target and publish both payloads in the same file. |
+| SDK C++ and UE content | Include the shared WASM program and both content sections. |
 
 ### Choose an extension parent
 
@@ -30,7 +30,7 @@ For Blueprint lifecycle callbacks, create a concrete Blueprint derived directly 
 
 ## Create a Mod behavior Blueprint
 
-The SDK defines UE behavior classes under `Source/GameExport/Public`. For example, `BP_ThirdPersonCharacter.h` can declare `UBP_ThirdPersonCharacterModBehavior` and include the SDK parent header `ExampleCharacter.h`. Keep using UE's Blueprint compiler and Cook. The generated `ExecuteHook_PostInit()` entry dispatches the **Hook_PostInit** override.
+The SDK defines UE behavior classes under `Source/GameExport/Public`. For example, `BP_ThirdPersonCharacter.h` can declare `UBP_ThirdPersonCharacterModBehavior` and include the SDK parent header `ExampleCharacter.h`. Compile the Blueprint in the author Editor. The generated `ExecuteHook_PostInit()` entry dispatches the **Hook_PostInit** override.
 
 1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the project content.
 2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, call the inherited **Switch Character Gender** member node on **Self**. Use the node's **Failed** execution branch to handle an invocation failure. Read business results from the outputs defined by the API. Blueprint variables belong to the Mod behavior instance for that World.
@@ -186,21 +186,21 @@ When the SDK publishes local-player provider APIs, construct `FGamePlayer` with 
 
 1. Remove native libraries, direct C ABI headers, manual function tables and `UMF_OpenGameInstanceV0`. The new packager has no DLL, SO or Dylib fallback.
 2. Port registration code to SDK classes and generated callbacks. Move common logic out of multi-level extension hierarchies into helpers. Reparent affected Blueprints to a published SDK class.
-3. Replace platform services with supported SDK operations, rebuild from source and cook affected assets with the matching release. Old native binaries cannot be repackaged as WASM.
+3. Replace platform services with supported SDK operations, rebuild from source and repackage affected assets with the matching release. Old native binaries cannot be repackaged as WASM.
 
 ## Package, install and verify
 
 The first build records a persistent GUID in the `[Mod]` section of the author project's `Config/DefaultGame.ini`. Keep this file in version control and share the GUID across builds, platforms and releases. The project name is the display name. Assets mount under `/Mod_<32 lowercase GUID digits>/`. Refer to other Mods by GUID.
 
-1. Click **打包 Mod** in the toolbar. The Editor saves the project and packages a WASM-only Mod immediately. For a project with assets, choose one available target, review the filename and version in the preview and click **打包 Mod**. The local target is selected when available. Install the required UE platform support and SDK if a target is missing. Use a Mac for iOS and iPadOS.
-2. Find your file in `Saved/PackagedMods/`. WASM-only builds use `<project>-<version>.mod`. Builds with assets use `<project>-<version>-<platform>-<architecture>.mod`. Versions start at `1.0.0`. Adding another target to the latest release reuses its version. Rebuilding the same target or a portable package advances the version. Use the notification to cancel a job or open the output directory. On failure, see `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
+1. Click **打包 Mod** in the toolbar. The Editor saves the project and builds a single archive without a target picker.
+2. Find `Saved/PackagedMods/<project>-<version>.mod`. The first version is `1.0.0`. Later builds advance the version. Use the notification to cancel a job or open its output directory. On failure, see `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
 3. Close the game and copy the file into the publisher's installation path. For the default layout, use `Mods/` beside the actual Windows or Linux game executable, or `~/Library/Application Support/Epic/<project>/Mods/` on macOS. Start the matching game release and exercise the extension and its content. If loading fails, check the game's log for a release, dependency, grant or package identity mismatch. Test a new version in a fresh game process.
 
 ## Headless packaging
 
 Automation uses the same author project and release SDK. Set `packageProject` to `true` and use the project name for `pluginName` in the v0 request. Use a fresh output path. Paths are relative to the author project. Set `extensionsFile` to the path of any extension declarations. Use a whole-number timeout from 1 to 1440 minutes.
 
-The `cookTarget` string is required. Set it to `""` for a WASM-only Mod. For assets, use one of `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64` or `Mac/arm64`. Submit a separate request per target with matching `pluginName` and `modVersion` and a distinct `outputFile`.
+Omit `cookTarget`. Older requests with an empty target remain valid. A named target is rejected.
 
 ~~~json
 {
@@ -209,9 +209,8 @@ The `cookTarget` string is required. Set it to `""` for a WASM-only Mod. For ass
   "packageProject": true,
   "pluginName": "MyMod",
   "modVersion": "1.0.0",
-  "cookTarget": "Win64/x64",
   "extensionsFile": "",
-  "outputFile": "Saved/PackagedMods/MyMod-1.0.0-Win64-x64.mod",
+  "outputFile": "Saved/PackagedMods/MyMod-1.0.0.mod",
   "timeoutMinutes": 120
 }
 ~~~

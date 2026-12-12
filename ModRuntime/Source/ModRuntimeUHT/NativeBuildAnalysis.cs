@@ -69,7 +69,14 @@ internal static class NativeBuildAnalysis
 			if (targetPlatform == ToolPlatform.HostPlatform)
 			{
 				options.AddRange(
-					new[] { "-Compiler=", "-CompilerVersion=", "-VCToolchain=", "-VCToolchainVersion=", "-WindowsSDKVersion=" }
+					new[]
+					{
+						"-Compiler=",
+						"-CompilerVersion=",
+						"-VCToolchain=",
+						"-VCToolchainVersion=",
+						"-WindowsSDKVersion=",
+					}
 				);
 			}
 			foreach (string option in options)
@@ -85,7 +92,8 @@ internal static class NativeBuildAnalysis
 				ToolPlatform.HostPlatform,
 				target,
 				"Editor",
-				"Development"
+				"Development",
+				buildsEditor: true
 			);
 			RunStock("BuildMode", "Bootstrap", arguments.ToArray(), logger);
 			return;

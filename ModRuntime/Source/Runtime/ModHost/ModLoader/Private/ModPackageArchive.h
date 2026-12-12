@@ -8,8 +8,15 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "ModLoader.h"
 #include "Templates/Atomic.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+namespace ModContent
+{
+struct FPortablePayload;
+}
+
+/// Private ModLoader admission and platform preparation contracts.
 namespace Mod::Loader::Private
 {
 /// Container backend selected by the installed game release.
@@ -41,13 +48,26 @@ struct FNativeContainer
 	FString TocPath;
 };
 
-/// Carries staging paths consumed by mounting after admission.
+/** @brief Carries admitted data and staging paths to the mount service.
+ * @details For a portable Mod the preparation worker receives owned L0
+ * and L1 snapshots and produces native containers before mounting.
+ */
 struct FPreparedPackage
 {
 	/// Validated Unreal plugin name used to install the mount point.
 	FString PluginName;
 	/// Backend of the release this archive target was validated against.
 	EBackend Backend = EBackend::Pak;
+	/// Owned input for deferred L2 generation. Empty for legacy archives.
+	TSharedPtr<ModContent::FPortablePayload, ESPMode::ThreadSafe> PortableContent;
+	/// True only after the portable worker validates the input and resolves L2.
+	bool bPortable = false;
+	/// Native symbols imported by a portable graph, rechecked before mounting.
+	TSet<FString> ScriptObjects;
+	/// Installed content referenced outside the portable Mod.
+	TSet<FString> HostPackages;
+	/// Non-behavior generated classes present in the validated portable graph.
+	TSet<FString> GeneratedClasses;
 	/// Cache root of the selected platform's staged content.
 	FString StageRoot;
 	/// Relative Unreal content prefix checked when inspecting containers.
@@ -74,6 +94,16 @@ struct FPreparationBudget
 	double Deadline;
 	/// Optional cancellation flag borrowed for the preparation operation.
 	const TAtomic<bool>* Cancellation = nullptr;
+	/** @brief Optional byte allowance shared across a serial load batch.
+	 * @details The caller owns the counter and grants exclusive access to
+	 * the reader. Only admitted, retained L0/L1 snapshots consume it.
+	 */
+	uint64* RemainingPortableBytes = nullptr;
+
+	/** @brief Derives the shared portable input allowance for a batch.
+	 * @return Byte limit accounting for available memory and section caps.
+	 */
+	static uint64 PortableByteLimit();
 
 	/** @brief Whether cancellation was requested or the deadline was reached.
 	 * @return True when the expired condition holds.
@@ -107,13 +137,15 @@ bool IsSafeRelativePath(FStringView Path);
  * failure.
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
-/** @brief Verifies the archive and stages the matching target.
+/** @brief Verifies the archive before staging or queuing its assets.
+ * @details Reads portable inputs into owned memory only after admission.
+ * The supplied handle can be released when this function returns.
  * @param Policy Validated host policy applied to this archive.
  * @param Budget Limits verification and optional extraction.
- * @param Result Supplies the physical path when needed and receives metadata or error.
- * @param OutPackage Receives verified paths, or a skipped marker.
+ * @param Result Input path and destination for metadata or diagnostics.
+ * @param OutPackage Receives verified paths, input bytes or a skip marker.
  * @param MountedIds Optional IDs whose archive needs verification only.
- * @param SuppliedArchive Optional read handle consumed synchronously in place of opening Result.Path.
+ * @param SuppliedArchive Optional read handle replacing the physical path.
  * @return True when the package was verified. Mounting is a separate step.
  */
 bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,

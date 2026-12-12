@@ -9,10 +9,10 @@
 
 namespace Mod::SDKTool
 {
-/** @brief Publishes C++ authoring headers, projected calls and the WASM type registry.
- * @throws std::runtime_error if the contract cannot be encoded.
- * @param Request Inputs already selected for this operation.
- * @param Directory Directory used to resolve the paths for this operation.
+/** @brief Publishes C++ headers, projected calls and the WASM type registry.
+ * @param Request Resolved author SDK inputs and export contract.
+ * @param Directory Output directory for the native author SDK.
+ * @throws std::runtime_error If the contract cannot be encoded.
  */
 void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory);
 } // namespace Mod::SDKTool

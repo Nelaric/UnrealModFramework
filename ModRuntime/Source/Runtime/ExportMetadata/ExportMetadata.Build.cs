@@ -143,16 +143,16 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Link generated hooks to ModEnv, which publicly exposes the ModAPI contracts.</summary>
+	/// <summary>Link generated hooks to both the API registry and the host environment.</summary>
 	/// <param name="owner">The module that owns the host exports.</param>
 	private static void ConfigureHost(ModuleRules owner)
 	{
 		if (
-			!owner.PublicDependencyModuleNames.Contains("ModEnv")
-			&& !owner.PrivateDependencyModuleNames.Contains("ModEnv")
+			!owner.PublicDependencyModuleNames.Contains("ModAPI")
+			&& !owner.PrivateDependencyModuleNames.Contains("ModAPI")
 		)
 		{
-			owner.PrivateDependencyModuleNames.Add("ModEnv");
+			owner.PrivateDependencyModuleNames.Add("ModAPI");
 		}
 	}
 
@@ -184,8 +184,30 @@ public class ExportMetadata : ModuleRules
 		owner.bUseUnity = false;
 		// The target graph reports this definition on the module that called ConfigureExportModule.
 		owner.PublicDefinitions.Add("UMF_CPP_EXPORT_MODULE=1");
-		if (!IsHostTarget(target) || !UsesSourceCopies(target))
+		if (!IsHostTarget(target))
 		{
+			return;
+		}
+
+		// UBT only adds its generated C++ directory for modules with reflected headers. Reserve a
+		// variant-local source root so a plain C++ module can compile the same bindings directly.
+		DirectoryReference projectDirectory = target.ProjectFile!.Directory;
+		string variant = VariantDirectory(
+			Path.Combine(projectDirectory.FullName, "Intermediate", "ModTools", "Sources"),
+			target
+		);
+		string module = Path.Combine(variant, owner.Name);
+		var bindings = new DirectoryReference(Path.Combine(module, "Bindings"));
+		if ((Directory.CreateDirectory(bindings.FullName).Attributes & FileAttributes.ReparsePoint) != 0)
+		{
+			throw new BuildException($"ModRuntime: binding directory {bindings.FullName} is a link.");
+		}
+		if (!UsesSourceCopies(target))
+		{
+			if (!addModuleDirectory(bindings))
+			{
+				throw new BuildException($"ModRuntime: could not register host bindings for {owner.Name}.");
+			}
 			return;
 		}
 
@@ -207,12 +229,6 @@ public class ExportMetadata : ModuleRules
 				$"ModRuntime: {owner.Name} cannot register source copies with this UBT's module rules."
 			);
 		}
-		DirectoryReference projectDirectory = target.ProjectFile!.Directory;
-		string variant = VariantDirectory(
-			Path.Combine(projectDirectory.FullName, "Intermediate", "ModTools", "Sources"),
-			target
-		);
-		string module = Path.Combine(variant, owner.Name);
 		Type rulesType = defaults.Keys.FirstOrDefault(type => type.Name == owner.Name) ?? owner.GetType();
 		string rules =
 			RulesCompiler.GetFileNameFromType(rulesType)
@@ -247,20 +263,34 @@ public class ExportMetadata : ModuleRules
 				// If UBT invalidated a cached makefile, its pre-build step has already run.
 				InitializeSourceCopy(copy.Source.FullName, copy.Copy.FullName, module);
 			}
-			// UBT establishes these include paths during module construction, before it runs the pre-build step.
-			foreach (string directory in new[] { "Public", "Classes", "Internal" })
+			// UBT discovers default includes before it stages new files and ignores empty directories.
+			// Register each source root with the original visibility even on its first incremental build.
+			if (owner.bAddDefaultIncludePaths)
 			{
-				if (Directory.Exists(Path.Combine(copy.Source.FullName, directory)))
+				void RegisterIncludeRoot(string folder, List<string> paths)
 				{
-					Directory.CreateDirectory(Path.Combine(copy.Copy.FullName, directory));
+					string source = Path.Combine(copy.Source.FullName, folder);
+					if (!Directory.Exists(source))
+					{
+						return;
+					}
+					string staged = Path.Combine(copy.Copy.FullName, folder);
+					Directory.CreateDirectory(staged);
+					if (!paths.Contains(staged))
+					{
+						paths.Add(staged);
+					}
 				}
+
+				RegisterIncludeRoot("Public", owner.PublicIncludePaths);
+				RegisterIncludeRoot("Classes", owner.PublicIncludePaths);
+				RegisterIncludeRoot("Internal", owner.InternalIncludePaths);
+				RegisterIncludeRoot("Private", owner.PrivateIncludePaths);
 			}
 		}
-		string empty = Path.Combine(module, "Default");
-		Directory.CreateDirectory(empty);
 		foreach (Type key in defaults.Keys.ToArray())
 		{
-			defaults[key] = new DirectoryReference(empty);
+			defaults[key] = bindings;
 		}
 		additional.Clear();
 		foreach (var copy in copies)
@@ -450,6 +480,21 @@ public class ExportMetadata : ModuleRules
 		target.ProjectFile != null
 		&& target.Type is TargetType.Editor or TargetType.Game or TargetType.Client or TargetType.Server;
 
+	/// <summary>Checks the game and Editor CPU pairs shared by UBT modules.</summary>
+	/// <param name="target">The active UBT target and all its architectures.</param>
+	/// <returns>True for a single supported CPU. Intel Macs may only build the Editor.</returns>
+	internal static bool SupportsHostTarget(ReadOnlyTargetRules target)
+	{
+		string architecture = target.Architectures.ToString();
+		return target.Platform.ToString() switch
+		{
+			"Win64" or "Linux" => architecture == "x64",
+			"Android" or "IOS" => architecture == "arm64",
+			"Mac" => architecture == "arm64" || (target.Type == TargetType.Editor && architecture == "x64"),
+			_ => false,
+		};
+	}
+
 	private static bool UsesSourceCopies(ReadOnlyTargetRules target) =>
 		!IsMBTBuild()
 		&& !(target.Platform == UnrealTargetPlatform.Android && IsNativeAnalysis())
@@ -498,19 +543,17 @@ public class ExportMetadata : ModuleRules
 		string targets = Path.Combine(contextRoot, "HostTargets");
 		bool stockSourceCopies = UsesSourceCopies(target);
 		string architecture = target.Architectures.ToString();
-		bool supported = target.Platform.ToString() switch
-		{
-			"Win64" or "Linux" => architecture == "x64",
-			"Android" or "IOS" => architecture == "arm64",
-			"Mac" => architecture is "x64" or "arm64",
-			_ => false,
-		};
-		if (!supported)
+		if (!SupportsHostTarget(target))
 		{
 			throw new BuildException($"Unsupported ModRuntime host target {target.Platform}/{architecture}.");
 		}
 		ConfigHierarchy GameConfig(UnrealTargetPlatform platform) =>
-			ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, platform, target.CustomConfig);
+			ConfigCache.ReadHierarchy(
+				ConfigHierarchyType.Game,
+				target.ProjectFile.Directory,
+				platform,
+				target.CustomConfig
+			);
 		var game = GameConfig(target.Platform);
 		const string generalSettings = "/Script/EngineSettings.GeneralProjectSettings";
 		game.GetString(generalSettings, "ProjectID", out string projectId);

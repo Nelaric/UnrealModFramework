@@ -8,6 +8,8 @@
 #include "IO/IoChunkId.h"
 #include "ModPackageArchive.h"
 
+class FAssetRegistryState;
+
 namespace Mod::Loader::Private
 {
 /// Provides mounted container support for Mod loading and mounting.
@@ -28,6 +30,8 @@ struct FMountedResources
 	FString ShaderLibrary;
 	/// Collection of containers tracked by the mounted resources.
 	TArray<FMountedContainer> Containers;
+	/// Held locally until the complete dependency batch is ready.
+	TSharedPtr<FAssetRegistryState> PendingRegistry;
 };
 
 #if WITH_EDITOR && PLATFORM_WINDOWS
@@ -41,18 +45,40 @@ struct FMountedResources
  */
 void ConfigureEditorContentBackend();
 #endif
+/** @brief Checks portable import availability in the running host.
+ * @param Package Materialized graph including its external reference sets.
+ * @param Result Receives the first incompatible symbol or package.
+ * @param Budget Deadline and cancellation shared with the build.
+ * @pre Run on the game thread before any mounts in this batch.
+ * @return True when all imports resolve without loading new modules.
+ */
+bool ValidatePortableImports(const FPreparedPackage& Package, FLoadResult& Result, FPreparationBudget Budget);
+
+/** @brief Publishes registries only after all native mounts succeed.
+ * @param Registrations Newly mounted records in dependency order.
+ * @param Error Diagnostic if the registry module is unavailable.
+ * @pre The loader prevents concurrent mount changes on the game thread.
+ * @return True after publishing all staged registries.
+ * @failure No registry is published and the caller rolls back the batch.
+ */
+bool PublishRegistries(TConstArrayView<FMountedResources*> Registrations, FString& Error);
+
 /** @brief Validates and mounts prepared content on the Game Thread.
- * @pre Called after checking the process or PIE session can mount Mods.
+ * @pre Called after session admission and ValidatePortableImports on
+ * every materialized package in the batch.
  * @param Package Prepared archive and its container paths.
  * @param Result Supplies the package root and receives names or an error.
- * @param Resources Receives the mounts and shader library to release later.
+ * @param Resources Receives mount leases and the staged registry.
+ * @param Budget Original preparation deadline and optional cancellation.
  * @validation Checks the engine backend for container archives and
  * verifies the content belongs to the declared Mod package root.
- * @details Failure attempts to roll back the mounts. RestartRequired means
+ * @details PublishRegistries completes successful batches. A failure
+ * attempts to roll back mounts. RestartRequired means
  * the process may still contain registrations from this attempt.
  * @return True on success, or false when the operation cannot complete.
  */
-bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources);
+bool MountPrepared(const FPreparedPackage& Package, FLoadResult& Result, FMountedResources& Resources,
+                   FPreparationBudget Budget);
 /** @brief Drains loading and collects packages before unmount.
  * @pre Call on the Game Thread with live Mod dispatch already stopped.
  * @return True when the named packages are gone and rendering is flushed.

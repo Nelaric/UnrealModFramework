@@ -189,13 +189,35 @@ bool MatchesSource(const FModInstallation& Package, const FString& Archive)
 	       Actual.ItemId.Equals(Package.ItemId, ESearchCase::CaseSensitive);
 }
 
-bool InspectPackage(const FString& Path, FModInstallation& Package, FString& Error)
+const TCHAR* InspectionCategory(Loader::ELoadError Error)
+{
+	using Loader::ELoadError;
+	switch (Error)
+	{
+	case ELoadError::Incompatible:
+		return TEXT("Incompatible");
+	case ELoadError::InvalidArchive:
+		return TEXT("InvalidArchive");
+	case ELoadError::InputUnavailable:
+		return TEXT("InputUnavailable");
+	case ELoadError::IntegrityFailure:
+		return TEXT("IntegrityFailure");
+	case ELoadError::LimitExceeded:
+		return TEXT("LimitExceeded");
+	case ELoadError::TimedOut:
+		return TEXT("TimedOut");
+	default:
+		return TEXT("InspectionFailed");
+	}
+}
+
+Loader::ELoadError InspectPackage(const FString& Path, FModInstallation& Package, FString& Error)
 {
 	const Loader::FLoadResult Result = Loader::InspectArchive(Path);
 	if (!Result.IsSuccess())
 	{
 		Error = Result.Detail.IsEmpty() ? TEXT("The mod archive could not be inspected.") : Result.Detail;
-		return false;
+		return Result.Error;
 	}
 	const Loader::FMountedPackage& Archive = Result.Package;
 	Package.Guid = Archive.Guid;
@@ -208,9 +230,9 @@ bool InspectPackage(const FString& Path, FModInstallation& Package, FString& Err
 	if (Package.Size <= 0)
 	{
 		Error = TEXT("The inspected archive is no longer readable.");
-		return false;
+		return Loader::ELoadError::InputUnavailable;
 	}
-	return true;
+	return Loader::ELoadError::None;
 }
 } // namespace
 
@@ -298,7 +320,8 @@ bool FInstallationStorage::Enumerate(bool bManaged, TArray<FString>& OutPaths) c
 			    if (bDirectory && IsVersionDirectory(FPaths::GetCleanFilename(Path)) && !IsLink(Path))
 			    {
 				    const FString Archive = FPaths::Combine(Path, PackageFile);
-				    if (IsPlainFile(Archive) && IsPlainFile(FPaths::Combine(Path, ReceiptFile)))
+				    // A missing receipt must be diagnosed and must invalidate any previous installation.
+				    if (IsPlainFile(Archive))
 				    {
 					    OutPaths.Add(Archive);
 				    }
@@ -313,20 +336,42 @@ bool FInstallationStorage::Enumerate(bool bManaged, TArray<FString>& OutPaths) c
 	return true;
 }
 
-bool FInstallationStorage::ReadPackage(const FString& Path, bool bManaged, FModInstallation& OutPackage) const
+FFileStatData FInstallationStorage::ReceiptStamp(const FString& Path)
 {
-	FString Error;
-	if (!InspectPackage(Path, OutPackage, Error))
+	const FString Receipt = FPaths::GetPath(Path) / ReceiptFile;
+	return IsPlainFile(Receipt) ? IPlatformFile::GetPlatformPhysical().GetStatData(*Receipt) : FFileStatData();
+}
+
+bool FInstallationStorage::ReadPackage(const FString& Path, bool bManaged, FModInstallation& OutPackage,
+                                       FInspectionFailure& Failure) const
+{
+	FModInstallation Package;
+	FString Detail;
+	const Loader::ELoadError Error = InspectPackage(Path, Package, Detail);
+	if (Error != Loader::ELoadError::None)
 	{
+		Failure.Detail = FString::Printf(TEXT("[%s] %s"), InspectionCategory(Error), *Detail);
+		Failure.bIncompatible = Error == Loader::ELoadError::Incompatible;
 		return false;
 	}
-	if (!bManaged)
+	if (bManaged)
 	{
-		return true;
+		if (!Package.Guid.IsValid() ||
+		    !Path.Equals(VersionDirectory(Installed, Package) / PackageFile, ESearchCase::CaseSensitive))
+		{
+			Failure.Detail =
+			    TEXT("[InvalidInstallation] The managed path does not match the package GUID and version.");
+			return false;
+		}
+		if (!RestoreSource(Package))
+		{
+			Failure.Detail =
+			    TEXT("[InvalidReceipt] Source.json is missing, unreadable or inconsistent with the archive.");
+			return false;
+		}
 	}
-	return OutPackage.Guid.IsValid() &&
-	       Path.Equals(VersionDirectory(Installed, OutPackage) / PackageFile, ESearchCase::CaseSensitive) &&
-	       RestoreSource(OutPackage);
+	OutPackage = MoveTemp(Package);
+	return true;
 }
 
 FPreparedInstallation FInstallationStorage::Prepare(const FInstallRequest& Request) const
@@ -377,7 +422,7 @@ FPreparedInstallation FInstallationStorage::Prepare(const FInstallRequest& Reque
 		return Prepared;
 	}
 	Prepared.Modified = Before.ModificationTime;
-	if (!InspectPackage(Partial, Package, Prepared.Error))
+	if (InspectPackage(Partial, Package, Prepared.Error) != Loader::ELoadError::None)
 	{
 		return Prepared;
 	}

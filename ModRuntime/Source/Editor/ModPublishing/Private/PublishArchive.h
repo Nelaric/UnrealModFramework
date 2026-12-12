@@ -7,12 +7,13 @@
 
 #include "ModProvider.h"
 
+/// Archive metadata extraction for ModPublishing.
 namespace Mod::Publishing
 {
-/** @brief Reads only the archive header, manifest and payload index. No payload is
- * mounted or executed.
- * @validation Checks bounded metadata ranges, declared identity and release
- * targets.
+/** @brief Reads the archive header, manifest and payload index.
+ * @validation Checks manifest digest, identity, wire version and exact
+ * payload ranges. The loader verifies payload bytes on the player host.
+ * @details Portable packages advertise all hosts in one listing.
  * @post On success, Request contains the absolute upload source, operation,
  * listing and game version.
  * @failure Returns false with Error. Discard the partial request.

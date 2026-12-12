@@ -1,14 +1,18 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file GameTarget.h
- * @brief Identifies a cooked Game independently of the machine running ModTool.
+ * @brief Defines game and Editor target identities for ModTool.
  */
 #pragma once
 
 #include <string_view>
 
+/// Matches UBT variants independently of the machine running ModTool.
 namespace Mod::Tools::GameTarget
 {
-/// Normalize names from the native toolchain and Android ABI folders at input boundaries.
+/** @brief Normalizes toolchain and Android ABI architecture names.
+ * @param Name CPU spelling from a native build or receipt.
+ * @return A canonical CPU name or the original view for other values.
+ */
 inline constexpr std::string_view Architecture(std::string_view Name)
 {
 	if (Name == "aarch64" || Name == "arm64-v8a" || Name == "ARM64")
@@ -22,32 +26,92 @@ inline constexpr std::string_view Architecture(std::string_view Name)
 	return Name;
 }
 
-/// @return Whether a single desktop build matches a supported game architecture.
-inline constexpr bool IsDesktopTarget(std::string_view Platform, std::string_view Arch)
+/** @brief Resolves the game CPU independently of the Editor CPU.
+ * @param Platform UBT desktop platform name.
+ * @return A canonical CPU name or an empty view for other platforms.
+ */
+inline constexpr std::string_view DesktopArchitecture(std::string_view Platform)
 {
-	return ((Platform == "Win64" || Platform == "Linux") && Arch == "x64") ||
-	       (Platform == "Mac" && (Arch == "x64" || Arch == "arm64"));
+	if (Platform == "Win64" || Platform == "Linux")
+	{
+		return "x64";
+	}
+	return Platform == "Mac" ? "arm64" : "";
 }
 
-/// @return Whether the platform uses a mobile game image.
+/** @brief Checks a desktop game target.
+ * @param Platform UBT platform name.
+ * @param Arch Canonical CPU name.
+ * @validation Compares the CPU with DesktopArchitecture.
+ * @return True for a supported single-architecture desktop game.
+ */
+inline constexpr bool IsDesktopTarget(std::string_view Platform, std::string_view Arch)
+{
+	return !Arch.empty() && Arch == DesktopArchitecture(Platform);
+}
+
+/** @brief Checks the CPU of the Editor producing metadata.
+ * @param Platform UBT platform name.
+ * @param Arch Canonical CPU name.
+ * @validation Accepts desktop targets and the Intel Mac Editor.
+ * @return True when the pair can produce game metadata.
+ */
+inline constexpr bool IsEditorTarget(std::string_view Platform, std::string_view Arch)
+{
+	return IsDesktopTarget(Platform, Arch) || (Platform == "Mac" && Arch == "x64");
+}
+
+/** @brief Identifies mobile game platforms.
+ * @param Platform UBT platform name.
+ * @return True for Android or iOS.
+ */
 inline constexpr bool IsMobile(std::string_view Platform)
 {
 	return Platform == "Android" || Platform == "IOS";
 }
 
-/// @return Whether this is a supported ARM64 device target.
+/** @brief Checks a mobile game target.
+ * @param Platform UBT platform name.
+ * @param Arch Canonical CPU name.
+ * @validation Requires ARM64 on a platform recognized by IsMobile.
+ * @return True for a supported device target.
+ */
 inline constexpr bool IsMobileTarget(std::string_view Platform, std::string_view Arch)
 {
 	return IsMobile(Platform) && Arch == "arm64";
 }
 
-/// @return Whether the receipt describes exactly the requested game target.
+/** @brief Verifies a game receipt.
+ * @param Platform UBT platform name.
+ * @param Arch Requested canonical CPU name.
+ * @param Receipt CPU name from UBT.
+ * @validation Requires a supported game and a matching normalized CPU.
+ * @return True when the game receipt matches the requested game.
+ */
 inline constexpr bool MatchesReceipt(std::string_view Platform, std::string_view Arch, std::string_view Receipt)
 {
 	return (IsDesktopTarget(Platform, Arch) || IsMobileTarget(Platform, Arch)) && Architecture(Receipt) == Arch;
 }
 
-/// @return UE cook identifier for a game platform.
+/** @brief Verifies a host build receipt for finalization.
+ * @param Platform UBT platform name.
+ * @param Arch Requested canonical CPU name.
+ * @param Receipt CPU name from UBT.
+ * @param Type UBT target type or an empty view for legacy receipts.
+ * @validation Only an explicit Editor receipt can name an Editor-only CPU.
+ * @return True when the receipt matches a supported host variant.
+ */
+inline constexpr bool MatchesHostReceipt(std::string_view Platform, std::string_view Arch, std::string_view Receipt,
+                                         std::string_view Type)
+{
+	return Type == "Editor" ? IsEditorTarget(Platform, Arch) && Architecture(Receipt) == Arch
+	                        : MatchesReceipt(Platform, Arch, Receipt);
+}
+
+/** @brief Maps UBT platform names to cook identifiers.
+ * @param Platform UBT game platform name.
+ * @return UE cook identifier, borrowing the input for unchanged names.
+ */
 inline constexpr std::string_view CookPlatform(std::string_view Platform)
 {
 	if (Platform == "Win64")
@@ -57,7 +121,15 @@ inline constexpr std::string_view CookPlatform(std::string_view Platform)
 	return Platform == "Android" ? "Android_ASTC" : Platform;
 }
 
-/// @return Whether a UBT product identifies the native device image for this architecture.
+/** @brief Identifies a mobile game image among UBT products.
+ * @param Platform UBT device platform name.
+ * @param Arch Canonical CPU name.
+ * @param Product Relative product path from the receipt.
+ * @param Type UBT product type.
+ * @param Launch Launch path from the receipt.
+ * @validation Requires a supported target and a matching image path.
+ * @return True for an Android library or iOS launch executable.
+ */
 inline constexpr bool IsMobileImage(std::string_view Platform, std::string_view Arch, std::string_view Product,
                                     std::string_view Type, std::string_view Launch)
 {
@@ -70,8 +142,7 @@ inline constexpr bool IsMobileImage(std::string_view Platform, std::string_view 
 		return Product.starts_with("$(ProjectDir)/Binaries/IOS/") && Type == "Executable" && Product == Launch &&
 		       !Product.ends_with(".stub") && !Product.ends_with(".ipa");
 	}
-	if (!Product.starts_with("$(ProjectDir)/Binaries/Android/") ||
-	    (Type != "Executable" && Type != "DynamicLibrary"))
+	if (!Product.starts_with("$(ProjectDir)/Binaries/Android/") || (Type != "Executable" && Type != "DynamicLibrary"))
 	{
 		return false;
 	}

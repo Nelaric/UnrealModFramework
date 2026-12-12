@@ -20,7 +20,7 @@ The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain t
 
 Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
-The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
+The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
 
 The authoring SDK compiles C++ to standard wasm32. Windows, macOS, Linux, iOS and Android games all use Wasmtime's `pulley64` target. Custom Wasmtime builds must include Cranelift to translate WASM into interpreter bytecode and Pulley to execute it. The host needs no native JIT for Mods.
 
@@ -89,7 +89,7 @@ The API reference lists available integration entry points and signatures. [API 
 
 ### Publish Blueprint behavior parents
 
-MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Compile the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Build the host
 
@@ -121,28 +121,17 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 1. In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls and choose **生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
 2. Copy the plugin into the standalone Mod project's `Plugins/` directory. Open the Mod project and click **打包 Mod** in the toolbar. Find the result in `Saved/PackagedMods/`.
 
-A WASM-only build skips platform selection and cooking. The same `<project>-<version>.mod` works on all six targets with compatible game and SDK versions.
+Publish one `<project>-<version>.mod` for compatible hosts. The SDK generates the content contract and includes it in the author plugin. The game selects the layout from its actual platform, rendering capabilities and package backend. The target profiles cover Windows and Linux x86_64, macOS ARM64, Android ARM64 and iOS / iPadOS ARM64.
 
-For Blueprints or other UE assets, choose one target per build. The Editor lists targets available through local UE platform support and SDKs, with the Editor's own target selected when available. Cook iOS and iPadOS assets on a Mac.
-
-| Game target | Request `cookTarget` | UE cook platform |
-| --- | --- | --- |
-| Windows PC | `Win64/x64` | Windows |
-| Linux PC | `Linux/x64` | Linux |
-| Android | `Android/arm64` | Android_ASTC |
-| iOS / iPadOS | `IOS/arm64` | IOS |
-| macOS Intel | `Mac/x64` | Mac |
-| macOS Apple Silicon | `Mac/arm64` | Mac |
-
-For example, publish `Example-1.0.0-Win64-x64.mod` and `Example-1.0.0-Android-arm64.mod` for the same release. Distribute the file matching each game target. A platform or architecture mismatch rejects the entire package, including its program. Use the SHA-256 of the corresponding file for each target when pinning archives.
-
-The SDK compiles the packaging code and exported signatures into the Editor module. Cooking uses the Mod project's assets and a temporary workspace. The plugin contains the game's public Unreal and C++ SDK authoring interfaces.
+The archive contains the original migrated assets. Confirm that you may redistribute their source. The game prepares native data locally before mounting it. The cache is disposable and its contents must stay out of the published archive. An unsupported asset or incompatible contract rejects the whole Mod.
 
 ## Install and admit packages
 
-`ModManagement` maintains the installation inventory and active profile and gives the selected paths and versions to `ModLoader`. `ModEnv` pins that selection and activates the executors for the GameInstance. Use the 32 lowercase digits of the author project's `[Mod] Guid` as the Mod ID. Select a release with `+PinnedVersions=<ModId>=<version>`. Packages with UE assets still require approval of the platform file's SHA-256.
+`ModManagement` maintains the installation inventory and active profile and gives the selected paths and versions to `ModLoader`. `ModEnv` pins that selection and activates the executors for the GameInstance. Use the 32 lowercase digits of the author project's `[Mod] Guid` as the Mod ID. Select a release with `+PinnedVersions=<ModId>=<version>`. Packages with UE assets still require approval of the archive's SHA-256.
 
-The `.mod` archive lists each implementation by class ID, direct SDK parent, scope, executor, entry and callbacks. Supply WASM, cooked Blueprint behaviors or both. The host validates the cook target, archive, gameplay contracts and grants. Failure to prepare a required implementation rejects the plan for the whole package.
+WASM-only archives use v7. A v8 archive with UE assets stores migrated source files in `Content/SourceContent.bin` and portable packages and resource inputs in `Content/PortableContent.bin`. A data-only package can omit behavior classes. Archives with behaviors list each implementation by class ID, direct SDK parent, scope, executor, entry and callbacks. The host checks the archive digest, content contract and grants before preparing local content. Failure to prepare a required implementation rejects the whole package.
+
+Startup discovery and automatic loads prepare resources in the background. Mounting and registration run on the Game Thread. The first load builds native resources and containers for the current device. Subsequent loads can reuse verified local cache entries. The UE 5.6 material path can reuse shader programs from the host. Materials that require a new shader permutation currently fail packaging.
 
 The game developer chooses where players can download or import Mods, which Mods to enable and when to load them. Complete the download on the game side, then call `Mod::Loader::IModLoaderModule::Get().LoadPackage(Input, Policy)` on the Game Thread. Choose one input per load. Downloads can run in the background. The load call is synchronous.
 
@@ -152,7 +141,7 @@ The game developer chooses where players can download or import Mods, which Mods
 | `TConstArrayView<uint8>` | Pass the complete archive. Keep the bytes alive and unchanged until the call returns. |
 | `FArchive&` | The loader reads from the current `Tell()` position to `TotalSize()`. Give it exclusive access to a readable, seekable stream during the call. If it cannot restore the original position, mounting fails. |
 
-All three inputs use the same `FLoadPolicy`. Game and SDK compatibility is based on the installed game's versions or configured ranges. Only packages with cooked content require a matching host platform, architecture, UE build and content backend. Keep unencrypted cooked content inside its own package root. Root or path collisions fail admission.
+All three inputs use the same `FLoadPolicy`. Portable UE content requires a matching host contract and supported native serializers. Legacy cooked content must match the platform, architecture, UE build and backend. Root or path collisions fail admission.
 
 Games can also discover local files in the default directories. For explicit loading only, set `bLoadAtStartup=False` in the game's `[ModLoader]` section.
 
@@ -175,10 +164,10 @@ Use the `[ModLoader]` section of `Config/DefaultGameMod.ini` to customize packag
 | Choose a set and require specific Mods | `+EnabledMods=<ModId>` and `+RequiredMods=<ModId>`. Set `bEnableAllMods=False` with an empty enable list to select no Mods. |
 | Pin an exact archive | `+PinnedArchives=<ModId>=<archive SHA-256>`. |
 | Configure the archive allowlist | Add one `+TrustedPackageSha256=<digest>` per approved archive using `sha256` from its build result. A populated list enables enforcement for all packages by default. With `bEnforcePackageAllowlist=True`, an empty list rejects every package. When enforcement is active, even pinned archives must appear on the list. |
-| Require approval only for cooked content | Set `bEnforcePackageAllowlist=False` to let WASM-only packages load without an allowlist entry. Packages with cooked assets, including Blueprint and mixed packages, still need a digest in `TrustedPackageSha256` or an exact `PinnedArchives` match for that Mod. Otherwise the loader returns `Untrusted` before mounting the content. |
+| Require approval only for UE assets | Set `bEnforcePackageAllowlist=False` to let WASM-only packages load without an allowlist entry. Packages with portable or legacy cooked assets, including Blueprint and mixed packages, still need a digest in `TrustedPackageSha256` or an exact `PinnedArchives` match for that Mod. Otherwise the loader returns `Untrusted` before mounting the content. |
 | Admit compatible targets with different registries or approved equivalent archives | Set `NetworkBaseCompatibilitySha256` to the approved common digest on each compatible target. For approved equivalent Mod releases, use `+GameplayReleases=<archive SHA-256>=<ReleaseId>=<compatibility SHA-256>`. |
 
-Rebuild legacy native Mods with the matching SDK. Replace nested Mod extension inheritance with direct SDK subclasses and cook affected Blueprints again. The host no longer opens third-party native libraries or exposes the v0 reflection entry. Retain admission controls for cooked content. Blueprint execution in UE still requires separate consideration of engine libraries, asset loading and resource usage.
+Rebuild legacy native Mods with the matching SDK. Replace nested Mod extension inheritance with direct SDK subclasses and repackage affected Blueprints with the author SDK. The host no longer opens third-party native libraries or exposes the v0 reflection entry. Retain admission controls for UE assets. Blueprint execution in UE still requires separate consideration of engine libraries, asset loading and resource usage.
 
 Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gameplay on the Game Thread and handle the completion result. A watched directory can discover new packages. Use a fresh process when testing a replacement revision.
 
@@ -186,7 +175,7 @@ Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gam
 
 1. Copy the SDK plugin into a dedicated Mod project's `Plugins/` directory. Open the project in the matching Editor and create an asset or map under `Content/`.
 2. To test an Event, create a concrete Blueprint derived from **Mod Instance** in the project content. In **On Mod Register**, use **Register Mod Extension** with an ID from the game SDK and a matching observer. Save `Extensions.json` at the project root with `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` and the actual ID. The SDK reads the declaration and fills in the signature. Publish the Event in the game and confirm that the Mod receives it.
-3. Click **打包 Mod** in the editor toolbar. For a project with assets, select one target and check the platform and architecture suffix on the result in `Saved/PackagedMods/`. WASM-only packages skip cooking and have no target suffix. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
+3. Click **打包 Mod**. Look for `Saved/PackagedMods/<project>-<version>.mod`. For failures, read `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify WASM and Blueprint calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 
 The SDK ships a separate guide for authors who need the full manifest and callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)

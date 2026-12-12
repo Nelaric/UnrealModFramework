@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Owns the engine callbacks and public lifecycle entry points for each World.
 #include "ModExtensionSubsystem.h"
 
@@ -9,6 +9,7 @@
 #include "Misc/ScopeExit.h"
 #include "ModExtensionWorld.h"
 #include "ModInstance.h"
+#include "ModLoader.h"
 
 DEFINE_LOG_CATEGORY(LogModExtensionHost);
 
@@ -59,12 +60,25 @@ void UModExtensionSubsystem::OnWorldTearDown(UWorld* World)
 void UModExtensionSubsystem::OnWorldBeginPlay(UWorld& World)
 {
 	Super::OnWorldBeginPlay(World);
+	TryAutomaticPreparation(World);
+}
+
+void UModExtensionSubsystem::TryAutomaticPreparation(UWorld& World)
+{
 	if (State && State->Phase == EPhase::New && World.GetGameInstance() && World.GetNetMode() == NM_Standalone &&
 	    !World.bIsTearingDown && GConfig &&
 	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, Mod::GameModIni()))
 	{
+		// Wait until the loader has published the selected content. The
+		// next World tick runs outside the loader's multicast notification.
+		bAwaitingStartup = Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending();
+		if (bAwaitingStartup)
+		{
+			return;
+		}
 		FString Error;
-		if (!Prepare({}, Error))
+		const auto WorldState = State;
+		if (!WorldState->Prepare({}, Error))
 		{
 			UE_LOG(LogModExtensionHost, Error, TEXT("Could not automatically prepare World extensions: %s"), *Error);
 		}
@@ -73,7 +87,17 @@ void UModExtensionSubsystem::OnWorldBeginPlay(UWorld& World)
 
 void UModExtensionSubsystem::OnWorldTickStart(UWorld* World, ELevelTick, float)
 {
-	if (World != GetWorld() || !IsReady() || State->DispatchDepth != 0)
+	if (!World || World != GetWorld())
+	{
+		return;
+	}
+	if (bAwaitingStartup && Mod::Loader::IModLoaderModule::Get().HasCompletedStartup() &&
+	    !Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending())
+	{
+		bAwaitingStartup = false;
+		TryAutomaticPreparation(*World);
+	}
+	if (!IsReady() || State->DispatchDepth != 0)
 	{
 		return;
 	}
@@ -129,6 +153,12 @@ bool UModExtensionSubsystem::Prepare(FWorldPolicy Policy, FString& OutError)
 		OutError = TEXT("The World cannot start extension preparation.");
 		return false;
 	}
+	if (Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending())
+	{
+		OutError = TEXT("The selected Mod assets are still being prepared.");
+		return false;
+	}
+	bAwaitingStartup = false;
 	const auto WorldState = State;
 	return WorldState->Prepare(MoveTemp(Policy), OutError);
 }
@@ -178,6 +208,7 @@ void UModExtensionSubsystem::Stop()
 {
 	if (IsInGameThread() && State)
 	{
+		bAwaitingStartup = false;
 		const auto WorldState = State;
 		WorldState->Stop();
 	}

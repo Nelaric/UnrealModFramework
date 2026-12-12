@@ -71,12 +71,14 @@ namespace Mod::SDK
 /// Receives the operation, signature, phase and Execute entry synchronously.
 using FBlueprintCallbackVisitor = TFunctionRef<void(const TCHAR*, const TCHAR*, const TCHAR*, const TCHAR*)>;
 /// Returns true only for a published direct extension parent. Null is rejected.
-)" << APIMacro << R"( bool IsBlueprintParent(const UClass* Parent);
+)" << APIMacro
+	       << R"( bool IsBlueprintParent(const UClass* Parent);
 /** @brief Describes one concrete Blueprint class. No callback is emitted on failure.
  * @details Returns false with empty outputs for an unpublished parent. Copy
  * callback strings if retained. The caller owns the class for this call.
  */
-)" << APIMacro << R"( bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
+)" << APIMacro
+	       << R"( bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
                                             FString& Scope, FBlueprintCallbackVisitor Callback);
 } // namespace Mod::SDK
 )";
@@ -126,7 +128,7 @@ bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
 {
 	ParentTypeId.Reset();
 	Scope.Reset();
-	if (!IsInGameThread() || !IsValid(Implementation) || !Implementation->IsA<UBlueprintGeneratedClass>() ||
+	if (!IsInGameThread() || !IsValid(Implementation) || !Cast<UBlueprintGeneratedClass>(Implementation) ||
 	    Implementation->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Native))
 	{
 		return false;
@@ -148,8 +150,8 @@ bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
 	{
 		Scope = TEXT("GameInstance");
 )";
-	for (const auto* Method : {"OnModLoadCompleted", "OnModBeforeUnload", "OnModRegister", "OnModBind",
-	                           "OnModWorldClosing"})
+	for (const auto* Method :
+	     {"OnModLoadCompleted", "OnModBeforeUnload", "OnModRegister", "OnModBind", "OnModWorldClosing"})
 	{
 		Source << "\t\tAdd(TEXT(\"" << Method << "\"), TEXT(\"umf.lifecycle.v1\"), TEXT(\"Lifecycle\"), TEXT(\"Execute"
 		       << Method << "\"));\n";
@@ -162,14 +164,16 @@ bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
 			continue;
 		}
 		// Only traverse SDK ancestry after checking the implementation's exact direct parent.
-		Source << "\tif (Parent->IsChildOf(" << EditorBehaviorClassName(Behavior.PublicHeader) << "::StaticClass()))\n\t{\n";
+		Source << "\tif (Parent->IsChildOf(" << EditorBehaviorClassName(Behavior.PublicHeader)
+		       << "::StaticClass()))\n\t{\n";
 		for (const auto* Channel : Behavior.Channels)
 		{
 			for (const auto& [Method, Stage] : BehaviorStages(*Channel))
 			{
 				Source << "\t\tAdd(TEXT(" << CppLiteral::Literal(JsonDocument::Text(*Channel, "id")) << "), TEXT("
 				       << CppLiteral::Literal(JsonDocument::Text(*Channel, "signatureHash")) << "), TEXT("
-				       << CppLiteral::Literal(Stage) << "), TEXT(" << CppLiteral::Literal("Execute" + Method) << "));\n";
+				       << CppLiteral::Literal(Stage) << "), TEXT(" << CppLiteral::Literal("Execute" + Method)
+				       << "));\n";
 			}
 		}
 		Source << "\t}\n";
@@ -219,8 +223,8 @@ const Json& PublishedAPIBinding(const Json& API)
 	{
 		throw std::runtime_error("Missing or mismatched wasm.operationId for Blueprint API " + Id);
 	}
-	if (!Binding->contains("scope") || Binding->at("scope") != API.at("scope") ||
-	    !Binding->contains("stage") || Binding->at("stage") != "API")
+	if (!Binding->contains("scope") || Binding->at("scope") != API.at("scope") || !Binding->contains("stage") ||
+	    Binding->at("stage") != "API")
 	{
 		throw std::runtime_error("Missing or mismatched wasm.scope or wasm.stage for Blueprint API " + Id);
 	}
@@ -288,8 +292,8 @@ void WriteBehaviorAPI(std::ostringstream& Header, std::ostringstream& Source, co
 			const auto Id = JsonDocument::Text(Parameter, "typeId");
 			Type = Views.at(Id) + "*";
 			Encode << "\t{\n\t\tuint64 ArgumentContext = 0, ArgumentObject = 0;\n"
-			       << "\t\tif (" << Arg << " && (!IsValid(" << Arg << ") || !ResolveBehaviorArgument(*Owner, *"
-			       << Arg << ", " << Target(Id) << ", ArgumentContext, ArgumentObject))) { return; }\n"
+			       << "\t\tif (" << Arg << " && (!IsValid(" << Arg << ") || !ResolveBehaviorArgument(*Owner, *" << Arg
+			       << ", " << Target(Id) << ", ArgumentContext, ArgumentObject))) { return; }\n"
 			       << "\t\tInput.Add(ArgumentObject);\n\t}\n";
 		}
 		else
@@ -326,8 +330,8 @@ void WriteBehaviorAPI(std::ostringstream& Header, std::ostringstream& Source, co
 	       << "\t" << CppLiteral::LineDoc << " Returns a cleared value and Failed outside a valid binding.\n";
 	if (API.at("blueprint").get<bool>())
 	{
-		Header << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin << "\", meta = (DisplayName = "
-		       << CppLiteral::Literal(JsonDocument::Text(API, "displayName"))
+		Header << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|" << Plugin
+		       << "\", meta = (DisplayName = " << CppLiteral::Literal(JsonDocument::Text(API, "displayName"))
 		       << ", ExpandEnumAsExecs = \"Outcome\", Keywords = " << Id << "))\n";
 	}
 	Header << "\t" << APIMacro << " void " << Entry << "(" << Signature << ");\n\n";
@@ -358,8 +362,8 @@ void WriteBehaviorAPI(std::ostringstream& Header, std::ostringstream& Source, co
 		       << "\tuint64 Context = 0, Object = 0;\n"
 		       << "\tif (!Mod::BP::IsCurrentOwner(Owner) || !ResolveBehaviorTarget(" << Target(TypeId)
 		       << ", Context, Object)) { return; }\n"
-		       << "\tMod::BP::FArguments Input(Object);\n" << Encode.str()
-		       << "\tTArray<uint8> Output;\n\tif (!Input.Call(Owner, TEXT(" << Id << "), TEXT("
+		       << "\tMod::BP::FArguments Input(Object);\n"
+		       << Encode.str() << "\tTArray<uint8> Output;\n\tif (!Input.Call(Owner, TEXT(" << Id << "), TEXT("
 		       << CppLiteral::Literal(JsonDocument::Text(Binding, "signatureId")) << "), Output)) { return; }\n";
 		if (bObject)
 		{
@@ -447,8 +451,8 @@ void WriteEventInput(std::ostringstream& Header, std::ostringstream& Source, con
 		       << "\tif (!Token) { return true; }\n"
 		       << "\tFModPayloadObject Source;\n"
 		       << "\tif (!UModExtensionLibrary::GetModBehaviorSource(*this, FName(TEXT("
-		       << CppLiteral::Literal(Behavior.TypeId) << ")), TEXT("
-		       << CppLiteral::Literal(Behavior.ViewSignature) << "), Source)) { return false; }\n"
+		       << CppLiteral::Literal(Behavior.TypeId) << ")), TEXT(" << CppLiteral::Literal(Behavior.ViewSignature)
+		       << "), Source)) { return false; }\n"
 		       << "\tValue = Cast<" << View << ">(MakeBoundBehavior(" << View
 		       << "::StaticClass(), *this, Source.Context, Token, true));\n\treturn Value != nullptr;\n";
 	}
@@ -467,14 +471,15 @@ void WriteAcquisition(std::ostringstream& Header, std::ostringstream& Source, co
 	if (!Behavior.ViewSignature.empty() || Behavior.bPlayerProvider)
 	{
 		Header << "\t" << CppLiteral::LineDoc << " Finds a game-authorized target in the Mod's World.\n"
-		       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|Behavior\", meta = (DefaultToSelf = \"Owner\", HidePin = \"Owner\"))\n"
+		       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|Behavior\", meta = (DefaultToSelf = \"Owner\", "
+		          "HidePin = \"Owner\"))\n"
 		       << "\tstatic " << APIMacro << " " << Name << "* Find" << DisplayName
 		       << "(UObject* Owner, FName Alias);\n\n";
 		Source << "\n"
 		       << Name << "* " << Name << "::Find" << DisplayName << "(UObject* Owner, FName Alias)\n{\n"
-		       << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(Owner)) { return nullptr; }\n" : "")
-		       << "\treturn Cast<" << Name << ">(FindBoundBehavior(StaticClass(), Owner, Alias, FName(TEXT(" << Id
-		       << ")), " << (Behavior.bPlayerProvider ? "true" : "false") << "));\n}\n";
+		       << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(Owner)) { return nullptr; }\n" : "") << "\treturn Cast<"
+		       << Name << ">(FindBoundBehavior(StaticClass(), Owner, Alias, FName(TEXT(" << Id << ")), "
+		       << (Behavior.bPlayerProvider ? "true" : "false") << "));\n}\n";
 	}
 	for (const bool bService : {false, true})
 	{
@@ -705,8 +710,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			Header << "ModParentTypeId = " << CppLiteral::Literal(Behavior.TypeId) << ", ";
 		}
-		Header << "DisplayName = "
-		       << CppLiteral::Literal(DisplayName + " Mod Behavior") << "))\n"
+		Header << "DisplayName = " << CppLiteral::Literal(DisplayName + " Mod Behavior") << "))\n"
 		       << "class " << Name << " : public "
 		       << (bRoot ? RootClass : EditorBehaviorClassName(Classes.at(Behavior.Base).PublicHeader))
 		       << "\n{\n\tGENERATED_BODY()\n";
@@ -753,7 +757,8 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 						Implementations << "\nint32 " << Name << "::Bind" << Method
 						                << "(const FModBehaviorEvent& Callback, FModExtensionToken& Token)\n{\n"
 						                << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(GetBehaviorOwner())) "
-						                                "{ Token = {}; return -1; }\n" : "")
+						                                "{ Token = {}; return -1; }\n"
+						                              : "")
 						                << "\treturn BindBehaviorEvent(FName(TEXT(" << Id << ")), TEXT(" << Signature
 						                << "), GetModBehaviorSourceType(), Callback, Token);\n}\n";
 					}

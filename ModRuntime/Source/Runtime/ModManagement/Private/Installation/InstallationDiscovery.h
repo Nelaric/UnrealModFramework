@@ -102,6 +102,12 @@ private:
 		FString Path;
 		/// Size and timestamps sampled before inspection.
 		FFileStatData Stamp;
+		/// Managed receipt observed alongside the archive, invalid if absent.
+		FFileStatData Receipt;
+		/// Bounded diagnostic retained until the file changes or succeeds.
+		FString Rejection;
+		/// Distinguishes managed provenance checks from local placement.
+		bool bManaged = false;
 		/// Last stable package, empty for a new or invalid file.
 		FModInstallation Package;
 		/// Remaining inspections for a file that has not settled. Zero means settled.

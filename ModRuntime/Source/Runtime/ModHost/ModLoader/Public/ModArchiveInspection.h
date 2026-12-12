@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveInspection.h
- * @brief Read-only inspection of physical UMFMOD files before installation.
+ * @brief Read-only ModLoader inspection of physical UMFMOD archives.
  */
 #pragma once
 
@@ -17,8 +17,9 @@ namespace Mod::Loader
  * call.
  * @pre The host project's runtime configuration has been initialized.
  * Worker threads are supported.
- * @validation Checks the wire layout, manifest, target payload ranges,
- * WASM framing, payload hashes and the host release.
+ * @validation Checks the layout, manifest, ranges, WASM framing, hashes
+ * and host release. Portable content must match the compiled contract.
+ * @details Content graph decoding and native generation follow admission.
  * @return Package identity and implementation metadata on success.
  * @failure Error and Detail describe why the file could not be read or used
  * on this host.

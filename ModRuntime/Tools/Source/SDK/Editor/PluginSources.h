@@ -21,6 +21,10 @@ public:
 	static constexpr char DevelopmentPluginName[] = "ModDevelopmentSDKEditor";
 	/// Records the development module name selected for the plugin sources.
 	static constexpr char DevelopmentModuleName[] = "DevelopmentEditor";
+	/// Shared format module compiled into the author SDK and the host game.
+	static constexpr char ContentFormatModuleName[] = "ModContentFormat";
+	/// Contract installed beside the editor plugin that owns the packager.
+	static constexpr char HostContentResource[] = "Resources/HostContentContract.json";
 
 	/** @brief Renders the UE plugin source for the selected SDK use case.
 	 * @param Request Inputs already selected for this operation.
@@ -29,11 +33,12 @@ public:
 	 */
 	static void PrepareSDKSource(const SDKRequest& Request, const fs::path& Source, bool bGameHost = false);
 	/** @brief Writes the embedded development editor plugin to Source.
+	 * @param Source Destination for the generated plugin source tree.
+	 * @param Request Borrowed SDK contract or null for standalone tools.
 	 * @pre Source must not exist when called.
-	 * @param Request Borrowed SDK contract for a paired plugin, null for standalone tools.
-	 * @throws std::runtime_error if the catalog dependency or source cannot be staged.
 	 * @return Path to the generated plugin descriptor.
-	 * @param Source Filesystem path supplied as source for the plugin sources.
+	 * @throws std::runtime_error If staging the catalog dependency or
+	 * plugin source fails.
 	 */
 	static fs::path PrepareDevelopmentSource(const fs::path& Source, const SDKRequest* Request);
 };

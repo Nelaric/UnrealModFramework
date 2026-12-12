@@ -64,7 +64,10 @@ bool PrepareChanges(const TArray<Loader::FMountedPackage>& Mounted, const FPlan&
 		const auto& Package = Mounted[Index];
 		const auto* Target = Plan.Find(Package.ModId);
 		const bool bManaged = Runtime().ManagedIds.Contains(Package.ModId);
-		const bool bReplacing = Target && !Package.IsSameRevision(Target->Package);
+		// The same published version can be replaced on disk. Keep the
+		// current mount only while its authenticated archive is unchanged.
+		const bool bReplacing = Target && (!Package.IsSameRevision(Target->Package) ||
+		                                   Package.ArchiveSha256 != Target->Package.ArchiveSha256);
 		if (!bReplacing && (Target || !bManaged) && !UsesWithdrawnProvider(Package, Withdrawn))
 		{
 			Retained.Add(Package.ModId);
@@ -124,37 +127,64 @@ FModManagementResult ReleasePackages(Loader::IModLoaderModule& Module, const TAr
 	return {};
 }
 
-FModManagementResult MountPackages(Loader::IModLoaderModule& Module, const TArray<FString>& Paths,
-                                   const Loader::FLoadPolicy& Policy)
+} // namespace
+
+FModManagementResult FinishActivation(const FProfileActivation& Activation,
+                                      TConstArrayView<Loader::FLoadResult> Results)
 {
-	if (Paths.IsEmpty())
-	{
-		return {};
-	}
-	const auto Results = Module.LoadPackageSet(Paths, Policy);
+	auto& State = Runtime();
+	FModManagementResult Outcome;
 	for (const auto& Result : Results)
 	{
-		if (!Result.IsSuccess())
+		if (Result.IsSuccess())
+		{
+			State.ManagedIds.Add(Result.Package.ModId);
+		}
+		else if (Outcome.Status == EModManagementStatus::Success)
 		{
 			const bool bDeferred =
 			    Result.Error == Loader::ELoadError::Busy || Result.Error == Loader::ELoadError::RestartRequired;
-			return {bDeferred ? EModManagementStatus::PendingRestart : EModManagementStatus::RuntimeError,
-			        Result.Detail};
+			Outcome = {bDeferred ? EModManagementStatus::PendingRestart : EModManagementStatus::RuntimeError,
+			           Result.Detail};
 		}
-		Runtime().ManagedIds.Add(Result.Package.ModId);
 	}
-	if (Results.Num() != Paths.Num())
+	if (Outcome.Status != EModManagementStatus::Success)
+	{
+		return Outcome;
+	}
+	if (Results.Num() != Activation.ExpectedCount)
 	{
 		return {EModManagementStatus::RuntimeError, TEXT("The loader returned an incomplete package set.")};
 	}
+	if (State.bSessionClosed)
+	{
+		// The GameInstance may have closed during a synchronous callback
+		// or while the asynchronous preparation was in flight.
+		auto* Owner = Activation.Owner.Get();
+		auto* Game = Owner ? Owner->GetGameInstance() : nullptr;
+		auto* Host = IsValid(Game) ? Game->GetSubsystem<UModAPIHostSubsystem>() : nullptr;
+		FString Error;
+		if (!IsValid(Host) || Game->GetSubsystem<UModManagementSubsystem>() != Owner ||
+		    !Host->StartExtensionSession(Activation.Policy.Selection, Activation.Policy.Grants, Error))
+		{
+			return {EModManagementStatus::RuntimeError,
+			        Error.IsEmpty() ? TEXT("The GameInstance closed during activation.") : MoveTemp(Error)};
+		}
+		State.bSessionClosed = false;
+	}
 	return {};
 }
-} // namespace
 
-FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Plan)
+FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Plan, EActivationSource Source)
 {
 	auto& Module = Loader::IModLoaderModule::Get();
 	auto& State = Runtime();
+	// Never retire a live session while a different batch still owns the
+	// next dependency order and will publish its own terminal result.
+	if (State.PendingActivation || Module.GetContentPreparationProgress().IsPending())
+	{
+		return {EModManagementStatus::Busy, TEXT("A Mod asset batch is still being prepared.")};
+	}
 	if (Module.IsRestartRequired())
 	{
 		return {EModManagementStatus::PendingRestart, TEXT("ModLoader requires a process restart.")};
@@ -180,6 +210,12 @@ FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Pla
 		return {};
 	}
 
+	FProfileActivation Activation;
+	Activation.Owner = &Owner;
+	Activation.Policy = State.HostPolicy;
+	Plan.Narrow(Activation.Policy);
+	Activation.ExpectedCount = Changes.Paths.Num();
+
 	UGameInstance* Game = Owner.GetGameInstance();
 	UModAPIHostSubsystem* Host = Game ? Game->GetSubsystem<UModAPIHostSubsystem>() : nullptr;
 	const bool bAutomatic = GConfig && GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"),
@@ -203,24 +239,28 @@ FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Pla
 	{
 		return Result;
 	}
-	auto Policy = State.HostPolicy;
-	Plan.Narrow(Policy);
-	Result = MountPackages(Module, Changes.Paths, Policy);
-	if (Result.Status != EModManagementStatus::Success)
+	TArray<Loader::FLoadResult> Results;
+	if (!Changes.Paths.IsEmpty())
 	{
-		return Result;
-	}
-	if (State.bSessionClosed)
-	{
-		// Lifecycle callbacks can tear down the GameInstance while mounting.
-		if (!IsValid(Host) || !IsValid(Game) || Game->GetSubsystem<UModAPIHostSubsystem>() != Host ||
-		    !Host->StartExtensionSession(Policy.Selection, Policy.Grants, Error))
+		if (Source == EActivationSource::Inventory)
 		{
-			return {EModManagementStatus::RuntimeError,
-			        Error.IsEmpty() ? TEXT("The GameInstance closed during activation.") : MoveTemp(Error)};
+			if (Module.BeginProfileLoad(Changes.Paths, Activation.Policy, Results))
+			{
+				if (!Activation.Owner.IsValid() || !IsValid(Game) ||
+				    Game->GetSubsystem<UModManagementSubsystem>() != &Owner)
+				{
+					Module.CancelProfileLoad();
+					return {EModManagementStatus::RuntimeError, TEXT("The GameInstance closed during activation.")};
+				}
+				State.PendingActivation.Emplace(MoveTemp(Activation));
+				return {EModManagementStatus::Busy, TEXT("Preparing the selected Mod assets.")};
+			}
 		}
-		State.bSessionClosed = false;
+		else
+		{
+			Results = Module.LoadPackageSet(Changes.Paths, Activation.Policy);
+		}
 	}
-	return {};
+	return FinishActivation(Activation, Results);
 }
 } // namespace Mod::Management::Profiles

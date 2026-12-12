@@ -32,7 +32,7 @@ struct HookSourceWork
 	bool bValidateOnly;
 	/// Whether the header definitions operation is permitted.
 	bool bAllowHeaderDefinitions;
-	/// Owned friend declarations and definitions for the host's generated header copies.
+	/// Friend declarations and definitions owned by the host's header copies.
 	SourceTool::HookSourceWriter::HeaderInsertions PrivateHeaders;
 };
 

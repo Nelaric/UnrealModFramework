@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ClassExportSelection.cpp
- * @brief Binds direct methods of marked records without retaining translation-unit cursors.
+ * @brief Binds direct methods of marked records without retaining translation-unit
+ * cursors.
  */
 #include "ClassExportSelection.h"
 
@@ -80,8 +81,8 @@ PrivateMemberAccess AccessSites(ClangLibrary& Clang, CXCursor Record, const Sour
 	{
 		CursorSource::Fail(Method, "private API requires a host build that substitutes generated header copies.");
 	}
-	const auto End = CursorSource::ReadExpansionPosition(
-	    Clang, Clang.clang_getRangeEnd(Clang.clang_getCursorExtent(Record)));
+	const auto End =
+	    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeEnd(Clang.clang_getCursorExtent(Record)));
 	if (End.Offset == 0 || End.Offset > File.Text.size() || File.Text[End.Offset - 1] != '}' ||
 	    CursorSource::Key(End.File) != CursorSource::Key(File.Path))
 	{
@@ -103,8 +104,8 @@ void ClassExportSelection::Mark(ClangLibrary& Clang, const Source& File, const s
 	std::size_t Nearest = File.Text.size() + 1;
 	for (const auto Record : Records)
 	{
-		const auto Start = CursorSource::ReadExpansionPosition(
-		    Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Record)));
+		const auto Start =
+		    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Record)));
 		if (Start.Offset >= Marker.Offset + Marker.Length && Start.Offset < Nearest && !Start.File.empty() &&
 		    CursorSource::Key(Start.File) == CursorSource::Key(File.Path))
 		{
@@ -147,8 +148,7 @@ void ClassExportSelection::Mark(ClangLibrary& Clang, const Source& File, const s
 	Selections.emplace(Usr, Selection{std::move(Marker), std::move(Name), bPublic, bPrivate});
 }
 
-bool ClassExportSelection::Reserve(ClangLibrary& Clang, const Source& File, CXCursor Method,
-                                   const ExportMacro& Marker)
+bool ClassExportSelection::Reserve(ClangLibrary& Clang, const Source& File, CXCursor Method, const ExportMacro& Marker)
 {
 	const auto Usr = Identity(Clang, Method);
 	if (Usr.empty())
@@ -170,8 +170,8 @@ bool ClassExportSelection::Reserve(ClangLibrary& Clang, const Source& File, CXCu
 	{
 		return false;
 	}
-	const auto Start = CursorSource::ReadExpansionPosition(
-	    Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Method)));
+	const auto Start =
+	    CursorSource::ReadExpansionPosition(Clang, Clang.clang_getRangeStart(Clang.clang_getCursorExtent(Method)));
 	const bool bReflected = DeclarationBinding::CheckGap(Marker, File, Start.Offset);
 	const auto [It, bNew] = PrivateAPIs.try_emplace(
 	    Usr, PrivateMarker{Marker, Clang.String(Clang.clang_getCursorSpelling(Method)), bReflected});
@@ -287,8 +287,9 @@ void ClassExportSelection::Finish(GenerationModel& Model, ClangLibrary& Clang, c
 	{
 		if (!Explicit.bBound)
 		{
-			CursorSource::Fail(Explicit.Marker, "private method '" + Explicit.Method +
-			                                       "' requires MOD_EXPORT_CLASS(ExportPrivate) on its declaring class.");
+			CursorSource::Fail(Explicit.Marker,
+			                   "private method '" + Explicit.Method +
+			                       "' requires MOD_EXPORT_CLASS(ExportPrivate) on its declaring class.");
 		}
 	}
 }

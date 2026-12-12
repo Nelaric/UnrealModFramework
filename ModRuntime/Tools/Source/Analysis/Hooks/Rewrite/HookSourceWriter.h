@@ -36,12 +36,13 @@ struct HeaderInsertion
 /// Owned edits grouped by owning module and canonical header path.
 using HeaderInsertions = std::map<std::string, std::map<std::filesystem::path, std::vector<HeaderInsertion>>>;
 
-/**
- * @brief Analyzes sources in parallel and merges their results by module.
+/** @brief Analyzes sources in parallel and merges their results by module.
+ * @param Request Selected source inputs and bindings for this run.
  * @param bValidateOnly Check bindings without producing rewritten code.
- * @param Request Inputs already selected for this operation.
- * @param Headers Additional header edits borrowed through the synchronous merge. Ignored for validation.
- * @return Owned source copies. Stale or overlapping insertions throw before any file is published.
+ * @param Headers Additional edits borrowed until the synchronous merge
+ * finishes. Validation ignores these edits.
+ * @return Owned source copies.
+ * @failure Stale or overlapping edits throw before any file is published.
  */
 std::vector<Tools::HookSourceResult> Analyze(const Tools::HookSourceRequest& Request, bool bValidateOnly,
                                              const HeaderInsertions& Headers = {});

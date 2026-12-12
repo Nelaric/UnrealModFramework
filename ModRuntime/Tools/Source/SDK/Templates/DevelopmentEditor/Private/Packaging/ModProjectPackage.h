@@ -18,7 +18,7 @@ struct FProjectModStage
 	FGuid Guid;
 	/// Temporary plugin name derived from the canonical GUID.
 	FString PluginName;
-	/// Staged asset directory, empty for a portable WASM package.
+	/// Staged asset directory, empty for a WASM-only package.
 	FString ContentDirectory;
 	/** @brief Original package names mapped to saved package names under the
 	 * temporary mount.
@@ -43,20 +43,6 @@ struct FProjectModStage
  */
 bool ParseModGuid(const FString& Text, FGuid& OutGuid);
 
-/** @brief Waits for a child packaging process and forwards its log output.
- * @param Deadline Absolute FPlatformTime::Seconds value, shared by stages.
- * @return True on a zero exit before cancellation. Expiry requests
- * termination of the child process tree.
- * @param Executable Executable supplied for the current operation.
- * @param Arguments Arguments supplied to the selected tool or process.
- * @param WorkingDirectory Directory from which relative process paths are
- * resolved.
- */
-bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
-                         const FString& WorkingDirectory = {});
-/// @return Whether the project contains saved assets that would be migrated for cooking.
-bool HasModProjectContent();
-
 /** @brief Resolves the persistent Mod identity and stages saved assets under
  * its plugin mount.
  * @param WorkDirectory Private task directory.
@@ -64,8 +50,8 @@ bool HasModProjectContent();
  * @param OutStage Identity and migrated package names on success.
  * @param OutError Reason for failure.
  * @validation Checks for package inputs, a unique valid project GUID and
- * successful asset migration.
- * @sideeffects Persists a missing GUID once. It survives failed cooks and
+ * migration coverage of saved assets and their external packages.
+ * @sideeffects Persists a missing GUID once. It survives failed builds and
  * retries.
  * @failure The caller owns any partial files in WorkDirectory. Discard
  * OutStage.

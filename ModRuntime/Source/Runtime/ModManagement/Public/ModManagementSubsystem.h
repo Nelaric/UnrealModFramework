@@ -76,8 +76,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Mods")
 	MODMANAGEMENT_API FModRuntimeState GetModState(FGuid Guid) const;
 
+	/** @brief Samples the shared portable asset preparation batch.
+	 * @param Completed Archives built or restored from cache.
+	 * @param Total Selected portable archives. Zero when idle.
+	 * @return True until final validation and mount complete.
+	 * @details Use OnActivationChanged for the terminal profile result.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Mods")
+	MODMANAGEMENT_API bool GetContentPreparationProgress(int32& Completed, int32& Total) const;
+
 	/** @brief Gets the last startup or live application result.
-	 * @return Shared outcome, including any reason for deferral.
+	 * @return Busy during preparation, otherwise the last shared outcome.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Mods")
 	MODMANAGEMENT_API FModManagementResult GetLastActivationResult() const;

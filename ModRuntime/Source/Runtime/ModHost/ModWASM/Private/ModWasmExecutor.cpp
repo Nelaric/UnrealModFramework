@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // One Wasmtime store per prepared program. No engine objects escape this module.
 #include "ModWasmExecutor.h"
 
@@ -94,16 +94,23 @@ struct FFrame
 struct FSubscription
 {
 	Env::FEventRequest Request;
-	/// A persistent guest cannot retain a discarded or closed World's registration.
+	/** @brief A persistent guest cannot retain a discarded or closed World's
+	 * registration.
+	 */
 	TWeakPtr<const Env::FEventSubscription> Receipt;
 };
 
-/// Holds the instance, its checked functions and all copied binding metadata.
-/// C owns the call stack; nested entry temporarily suspends the previous frame.
+/** @brief Holds the instance, its checked functions and all copied binding
+ * metadata. C owns the call stack; nested entry temporarily suspends the
+ * previous frame.
+ */
 class FRuntime
 {
 public:
-	~FRuntime() { Close(); }
+	~FRuntime()
+	{
+		Close();
+	}
 
 	bool Prepare(const Env::FProgramView& Program, FString& Error);
 	bool GetCallbackOrder(const FString& ClassId, const Env::FCallbackDesc& Binding, Env::FCallbackOrder& Out) const;
@@ -126,8 +133,8 @@ private:
 	bool Import(bool bNext, const wasmtime_val_t* Arguments, int32& Written, FString& Error);
 
 	template <bool bNext>
-	static wasm_trap_t* HostCall(void* Data, wasmtime_caller_t* Caller, const wasmtime_val_t* Args,
-	                            size_t Count, wasmtime_val_t* Results, size_t ResultCount);
+	static wasm_trap_t* HostCall(void* Data, wasmtime_caller_t* Caller, const wasmtime_val_t* Args, size_t Count,
+	                             wasmtime_val_t* Results, size_t ResultCount);
 
 	wasm_engine_t* Engine = nullptr;
 	wasmtime_module_t* Module = nullptr;
@@ -174,7 +181,7 @@ bool FRuntime::EngineResult(wasmtime_error_t* Failure, wasm_trap_t* Trap, FStrin
 		wasm_trap_delete(Trap);
 	}
 	const FUTF8ToTCHAR Text(reinterpret_cast<const ANSICHAR*>(Message.data),
-	                       static_cast<int32>(FMath::Min<SIZE_T>(Message.size, 4096)));
+	                        static_cast<int32>(FMath::Min<SIZE_T>(Message.size, 4096)));
 	Error = FString(TEXT("ModWASM: ")) + FString(Text.Length(), Text.Get());
 	wasm_byte_vec_delete(&Message);
 	bFaulted = true;
@@ -279,8 +286,8 @@ bool FRuntime::Link(const Env::FProgramView& Program, FString& Error)
 		Imported.Add(Name);
 		wasmtime_extern_t Function{};
 		Function.kind = WASMTIME_EXTERN_FUNC;
-		wasmtime_func_new(Current, wasm_externtype_as_functype_const(Type),
-		                  bNext ? &HostCall<true> : &HostCall<false>, this, nullptr, &Function.of.func);
+		wasmtime_func_new(Current, wasm_externtype_as_functype_const(Type), bNext ? &HostCall<true> : &HostCall<false>,
+		                  this, nullptr, &Function.of.func);
 		HostFunctions.Add(Function);
 	}
 
@@ -335,7 +342,8 @@ bool FRuntime::Link(const Env::FProgramView& Program, FString& Error)
 
 	wasmtime_instance_t Instance{};
 	wasm_trap_t* Trap = nullptr;
-	auto* Failure = wasmtime_instance_new(Current, Module, HostFunctions.GetData(), HostFunctions.Num(), &Instance, &Trap);
+	auto* Failure =
+	    wasmtime_instance_new(Current, Module, HostFunctions.GetData(), HostFunctions.Num(), &Instance, &Trap);
 	if (!EngineResult(Failure, Trap, Error))
 	{
 		return false;
@@ -431,8 +439,8 @@ bool FRuntime::Prepare(const Env::FProgramView& Program, FString& Error)
 		return Fault(TEXT("ModWASM requires Pulley64. Refusing to compile with a native Wasmtime engine."), Error);
 	}
 	// Deliberately use the standard binary compiler, never deserialize/AOT input.
-	if (!EngineResult(wasmtime_module_new(Engine, Program.WasmCode.GetData(), Program.WasmCode.Num(), &Module),
-	                  nullptr, Error))
+	if (!EngineResult(wasmtime_module_new(Engine, Program.WasmCode.GetData(), Program.WasmCode.Num(), &Module), nullptr,
+	                  Error))
 	{
 		return false;
 	}
@@ -464,8 +472,8 @@ bool FRuntime::GetCallbackOrder(const FString& ClassId, const Env::FCallbackDesc
 		return false;
 	}
 	// Guest indices drive dispatch and can differ from the approved declaration order.
-	const auto* Callback = Implementation->Callbacks.FindByPredicate(
-	    [&](const FCallback& Item) { return Matches(Item.Binding, Binding); });
+	const auto* Callback = Implementation->Callbacks.FindByPredicate([&](const FCallback& Item)
+	                                                                 { return Matches(Item.Binding, Binding); });
 	if (!Callback)
 	{
 		return false;
@@ -522,8 +530,8 @@ void FRuntime::Destroy(uint64 InstanceId)
 		return;
 	}
 	FString Error;
-	if (bReady && !bFaulted && (!Budget(DispatchFuel, Error) ||
-	    !Command(UTF8_TO_TCHAR(Protocol::Destroy.Name), {I64(InstanceId)}, Error)))
+	if (bReady && !bFaulted &&
+	    (!Budget(DispatchFuel, Error) || !Command(UTF8_TO_TCHAR(Protocol::Destroy.Name), {I64(InstanceId)}, Error)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("WASM instance teardown: %s"), *Error);
 	}
@@ -564,8 +572,10 @@ void FRuntime::Close()
 	}
 }
 
-/// The input copy belongs to the host. Length prefixes are decoded without
-/// alignment assumptions. A null handle is just a number, never an address.
+/** @brief The input copy belongs to the host. Length prefixes are decoded
+ * without alignment assumptions. A null handle is just a number, never an
+ * address.
+ */
 struct FArguments
 {
 	TConstArrayView<uint8> Bytes;
@@ -642,16 +652,15 @@ bool CheckResult(TCHAR Type, TConstArrayView<uint8> Bytes)
 }
 
 template <bool bNext>
-wasm_trap_t* FRuntime::HostCall(void* Data, wasmtime_caller_t* Caller, const wasmtime_val_t* Args,
-                               size_t Count, wasmtime_val_t* Results, size_t ResultCount)
+wasm_trap_t* FRuntime::HostCall(void* Data, wasmtime_caller_t* Caller, const wasmtime_val_t* Args, size_t Count,
+                                wasmtime_val_t* Results, size_t ResultCount)
 {
 	auto& Runtime = *static_cast<FRuntime*>(Data);
 	// A reentrant Wasmtime call must use the context lent by this caller.
 	TGuardValue<wasmtime_context_t*> Guard(Runtime.Current, wasmtime_caller_context(Caller));
 	FString Error;
 	int32 Written = -1;
-	if (Count != (bNext ? 4u : 5u) || ResultCount != 1 ||
-	    !Runtime.Import(bNext, Args, Written, Error))
+	if (Count != (bNext ? 4u : 5u) || ResultCount != 1 || !Runtime.Import(bNext, Args, Written, Error))
 	{
 		Runtime.bFaulted = true;
 		if (Error.IsEmpty())
@@ -818,22 +827,22 @@ bool FRuntime::Import(bool bNext, const wasmtime_val_t* Arguments, int32& Writte
 	// may survive the call. The host may grow memory or dispatch a nested Hook.
 	if (!bNext && ResultType != TEXT('v'))
 	{
-		const uint32 Required = ResultType == TEXT('o') ? 8u : (ResultType == TEXT('b') ? 1u : uint32(ResultType - TEXT('0')));
+		const uint32 Required =
+		    ResultType == TEXT('o') ? 8u : (ResultType == TEXT('b') ? 1u : uint32(ResultType - TEXT('0')));
 		if (Capacity < Required)
 		{
 			Error = TEXT("Insufficient WASM reply capacity.");
 			return false;
 		}
 	}
-	const bool bOK = bNext ? Frame.Context.Next(Request, Result, Error)
-	                       : Frame.Context.Invoke(Request, Result, Error);
+	const bool bOK = bNext ? Frame.Context.Next(Request, Result, Error) : Frame.Context.Invoke(Request, Result, Error);
 	if (!bOK || bFaulted)
 	{
 		return false;
 	}
 	const uint32 Length = static_cast<uint32>(Result.Output.Num());
-	if ((bNext ? Length != Size : !CheckResult(ResultType, Result.Output)) || Length > Capacity ||
-	    Length > BytesLeft || !Range(Destination, Length))
+	if ((bNext ? Length != Size : !CheckResult(ResultType, Result.Output)) || Length > Capacity || Length > BytesLeft ||
+	    !Range(Destination, Length))
 	{
 		Error = TEXT("Invalid WASM reply size, projection or destination.");
 		return false;
@@ -901,8 +910,8 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	else
 	{
 		const Env::FCallbackDesc Key{Call.OperationId, Call.SignatureId, Call.Stage};
-		const int32 Match = Implementation->Callbacks.IndexOfByPredicate(
-		    [&](const FCallback& Callback) { return Matches(Callback.Binding, Key); });
+		const int32 Match = Implementation->Callbacks.IndexOfByPredicate([&](const FCallback& Callback)
+		                                                                 { return Matches(Callback.Binding, Key); });
 		if (Match == INDEX_NONE)
 		{
 			Error = TEXT("Unregistered WASM callback: ") + Call.OperationId;
@@ -928,7 +937,10 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	}
 	BytesLeft -= Width;
 	++Depth;
-	ON_SCOPE_EXIT { --Depth; };
+	ON_SCOPE_EXIT
+	{
+		--Depth;
+	};
 	TGuardValue<FFrame*> Suspend(Active, static_cast<FFrame*>(nullptr));
 	uint32 Offset;
 	if (!Buffer(Width + 1, Offset, Error))
@@ -977,13 +989,20 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	return true;
 }
 
-/// The environment owns the instance. The weak store reference cannot extend
-/// its lifetime beyond executor shutdown or resurrect retired game access.
+/** @brief The environment owns the instance. The weak store reference cannot
+ * extend its lifetime beyond executor shutdown or resurrect retired game
+ * access.
+ */
 class FInstance final : public Env::IModInstance
 {
 public:
-	FInstance(const TSharedPtr<FRuntime>& Runtime, uint64 Identity) : Store(Runtime), Id(Identity) {}
-	~FInstance() override { Close(); }
+	FInstance(const TSharedPtr<FRuntime>& Runtime, uint64 Identity) : Store(Runtime), Id(Identity)
+	{
+	}
+	~FInstance() override
+	{
+		Close();
+	}
 
 	bool Dispatch(const Env::FCall& Call, Env::IModCallContext& Context, Env::FReply& Reply, FString& Error) override
 	{
@@ -1027,9 +1046,15 @@ private:
 class FExecutor final : public Env::IModExecutor
 {
 public:
-	~FExecutor() override { Close(); }
+	~FExecutor() override
+	{
+		Close();
+	}
 
-	Env::EExecutorKind GetKind() const override { return Env::EExecutorKind::Wasm; }
+	Env::EExecutorKind GetKind() const override
+	{
+		return Env::EExecutorKind::Wasm;
+	}
 
 	bool Prepare(const Env::FProgramView& Program, FString& Error) override
 	{
@@ -1049,7 +1074,7 @@ public:
 #else
 		Error = TEXT("ModWASM unavailable for ") + Program.ModId +
 		        TEXT(": this build has no WASM backend. Rebuild for the target with UMF_WITH_WASMTIME=1 ")
-		        TEXT("and a Wasmtime C API static library with Pulley and Cranelift enabled.");
+		            TEXT("and a Wasmtime C API static library with Pulley and Cranelift enabled.");
 		return false;
 #endif
 	}

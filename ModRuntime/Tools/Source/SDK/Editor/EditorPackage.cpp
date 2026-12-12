@@ -223,6 +223,7 @@ void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, co
 	}
 	BuildPlugin(Editor, Plugin, Work / "dh");
 	const auto Package = Plugin.parent_path();
+	VerifyEditorModule(Editor, Package, PluginSources::ContentFormatModuleName);
 	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
 	CopyDevelopmentTools(Editor, Package);
 }
@@ -254,6 +255,7 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 	}
 	if (bCurrent)
 	{
+		VerifyEditorModule(Editor, SDKPackage, PluginSources::ContentFormatModuleName);
 		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
 		if (!bAuthor)
 		{

@@ -1,0 +1,367 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModLoaderPreparation.cpp
+ * @brief Builds admitted portable content before mounting a batch.
+ */
+#include "ModLoaderModule.h"
+
+#include "Async/Async.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/Timespan.h"
+#include "ModPlatformProfile.h"
+#include "ModPortableContent.h"
+#include "ModPortablePreparation.h"
+#include "Templates/Atomic.h"
+#include "Templates/UnrealTemplate.h"
+
+namespace Mod::Loader
+{
+namespace
+{
+using Private::Fail;
+using Private::FPackageLoad;
+
+// Preserve the diagnostic on the failing archive. None of the other successful
+// reads may appear to callers as mounted when the transaction is abandoned.
+FString RejectContentBatch(TArrayView<FPackageLoad> Loads, ELoadError Error, FString Detail)
+{
+	for (auto& Load : Loads)
+	{
+		if (Load.Result.IsSuccess())
+		{
+			Fail(Load.Result, Error, Detail);
+		}
+	}
+	return Detail;
+}
+
+/// Immutable observation of a source selected for a deferred mount.
+struct FSourceObservation
+{
+	int32 LoadIndex;
+	FFileStatData Initial;
+
+	bool IsCurrent(const FString& Path) const
+	{
+		IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
+		const auto Current = Files.GetStatData(*Path);
+		return Initial.bIsValid && !Initial.bIsDirectory && Current.bIsValid && !Current.bIsDirectory &&
+		       Files.IsSymlink(*Path) != ESymlinkResult::Symlink && Current.FileSize == Initial.FileSize &&
+		       Current.CreationTime == Initial.CreationTime && Current.ModificationTime == Initial.ModificationTime;
+	}
+};
+
+/// Worker input excludes borrowed readers, WASM and host callbacks.
+struct FPortableBuild
+{
+	int32 LoadIndex;
+	FPackageLoad Input;
+
+	FPortableBuild(int32 Index, FPackageLoad& Load) : LoadIndex(Index)
+	{
+		Input.Prepared = MoveTemp(Load.Prepared);
+		Input.Result.Path = Load.Result.Path;
+		auto& Target = Input.Result.Package;
+		const auto& Source = Load.Result.Package;
+		Target.Guid = Source.Guid;
+		Target.ModId = Source.ModId;
+		Target.Version = Source.Version;
+		Target.DisplayName = Source.DisplayName;
+		Target.PackageRoot = Source.PackageRoot;
+		Target.ArchiveSha256 = Source.ArchiveSha256;
+	}
+};
+
+/** @brief Owns the portable inputs until the future is ready.
+ * @details Only progress and cancellation are shared during generation.
+ */
+struct FContentWork
+{
+	ModContent::FModPlatformProfile Profile;
+	TArray<FPortableBuild> Builds;
+	TAtomic<int32> Completed{0};
+	TAtomic<bool> Cancelled{false};
+
+	void Run(double Deadline)
+	{
+		const Private::FPreparationBudget Budget{Deadline, &Cancelled};
+		// Build in admission order and stop at the first failing dependency.
+		for (auto& Build : Builds)
+		{
+			if (Budget.IsExpired())
+			{
+				return;
+			}
+			auto& [Result, Prepared] = Build.Input;
+			const bool bReady = Private::PreparePortableContent(Prepared, Result, Budget, Profile);
+			// An empty native container list is legal for pure WASM only. Never
+			// let a mixed Mod accidentally reach that shorter mount path.
+			if (!bReady || !Result.IsSuccess() || Prepared.Containers.IsEmpty() || Prepared.StageRoot.IsEmpty() ||
+			    Prepared.ContentRelativePath.IsEmpty())
+			{
+				if (Result.IsSuccess())
+				{
+					Fail(Result, ELoadError::CacheFailure,
+					     TEXT("Portable content did not produce a complete artifact."));
+				}
+				return;
+			}
+			Prepared.bPortable = true;
+			Prepared.PortableContent.Reset();
+			++Completed;
+		}
+	}
+};
+} // namespace
+
+uint64 Private::FPreparationBudget::PortableByteLimit()
+{
+	// Limit the whole batch to one maximum-sized L0/L1 pair and leave
+	// headroom for decoding, native output and the running game.
+	constexpr uint64 MaxBatchBytes = uint64(ModContent::MaxSectionSize) * 2;
+	return FMath::Min(MaxBatchBytes, FPlatformMemory::GetStats().AvailablePhysical / 4);
+}
+
+/** @brief Keeps the game-thread outcomes and dependency order intact.
+ * @details Mixed batches wait for every build before the first mount.
+ */
+struct FModLoaderModule::FContentBatch
+{
+	ELoadOrigin Origin;
+	FString Directory;
+	double Deadline;
+	TArray<FPackageLoad> Loads;
+	TArray<int32> Order;
+	TArray<FSourceObservation> Sources;
+	TSharedRef<FContentWork, ESPMode::ThreadSafe> Work = MakeShared<FContentWork, ESPMode::ThreadSafe>();
+	TFuture<void> Worker;
+
+	void Start()
+	{
+		IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
+		for (const int32 Index : Order)
+		{
+			auto& Load = Loads[Index];
+			if (!Load.Result.Path.IsEmpty())
+			{
+				Sources.Add({Index, Files.GetStatData(*Load.Result.Path)});
+			}
+			if (Load.Prepared.PortableContent)
+			{
+				Work->Builds.Emplace(Index, Load);
+			}
+		}
+		// Release snapshots rejected by selection or superseded by a duplicate.
+		// The selected inputs have already moved into the worker's build list.
+		for (auto& Load : Loads)
+		{
+			Load.Prepared.PortableContent.Reset();
+		}
+		// Never access the module, host callbacks or borrowed archive on a
+		// worker. A cancelled worker can finish after its PIE session ends.
+		Work->Profile = ModContent::CapturePlatformProfile();
+		Worker = Async(EAsyncExecution::ThreadPool, [Job = Work, End = Deadline] { Job->Run(End); });
+	}
+
+	void Cancel(TArray<TFuture<void>>& Retired)
+	{
+		Work->Cancelled.Store(true);
+		if (Worker.IsValid() && !Worker.IsReady())
+		{
+			Retired.Add(MoveTemp(Worker));
+		}
+	}
+
+	bool HasExpired() const
+	{
+		return FPlatformTime::Seconds() >= Deadline;
+	}
+
+	FString Collect()
+	{
+		for (auto& Build : Work->Builds)
+		{
+			auto& Load = Loads[Build.LoadIndex];
+			if (!Build.Input.Result.IsSuccess())
+			{
+				Fail(Load.Result, Build.Input.Result.Error, MoveTemp(Build.Input.Result.Detail));
+				return Load.Result.Package.ModId + TEXT(": ") + Load.Result.Detail;
+			}
+			Load.Prepared = MoveTemp(Build.Input.Prepared);
+		}
+		if (Work->Completed.Load() != Work->Builds.Num())
+		{
+			return TEXT("The portable content batch did not finish.");
+		}
+		// A file can disappear during asynchronous generation. Its authenticated
+		// snapshot is still owned, but it must no longer start a new session.
+		for (const auto& Source : Sources)
+		{
+			auto& Result = Loads[Source.LoadIndex].Result;
+			if (!Source.IsCurrent(Result.Path))
+			{
+				Fail(Result, ELoadError::InputUnavailable, TEXT("The Mod archive changed during asset preparation."));
+				return Result.Package.ModId + TEXT(": ") + Result.Detail;
+			}
+		}
+		return {};
+	}
+};
+
+FContentPreparationProgress FModLoaderModule::GetContentPreparationProgress() const
+{
+	check(IsInGameThread());
+	if (PendingContent)
+	{
+		const auto& Work = *PendingContent->Work;
+		return {PendingContent->Origin, Work.Completed.Load(), Work.Builds.Num()};
+	}
+	return {};
+}
+
+FString FModLoaderModule::PrepareAndMount(TArray<FPackageLoad>& Loads, TArray<int32>&& Order, ELoadOrigin Origin,
+                                          const FString& Directory, double Deadline)
+{
+	if (!Order.ContainsByPredicate([&Loads](int32 Index) { return Loads[Index].Prepared.PortableContent.IsValid(); }))
+	{
+		return MountInDependencyOrder(Order, Loads, {Deadline});
+	}
+	if (!CanMountInCurrentSession() || bNeedsRestart || !FPlatformProcess::SupportsMultithreading() || !GThreadPool)
+	{
+		return RejectContentBatch(Loads, ELoadError::BackendUnavailable,
+		                          TEXT("The current session cannot prepare portable Mod content."));
+	}
+	if (FPlatformTime::Seconds() >= Deadline)
+	{
+		return RejectContentBatch(Loads, ELoadError::TimedOut, TEXT("Mod package preparation timed out."));
+	}
+
+	auto Batch = MakeShared<FContentBatch, ESPMode::ThreadSafe>();
+	Batch->Origin = Origin;
+	Batch->Directory = Directory;
+	Batch->Deadline = Deadline;
+	Batch->Order = MoveTemp(Order);
+	Batch->Loads = MoveTemp(Loads);
+	Batch->Start();
+	if (Origin != ELoadOrigin::Manual)
+	{
+		PendingContent = Batch;
+		return {};
+	}
+
+	// The public manual load API returns a terminal result. Its wait is bounded
+	// by the original archive deadline and never requires a game-thread callback.
+	const double Remaining = Deadline - FPlatformTime::Seconds();
+	if (Remaining > 0.0)
+	{
+		Batch->Worker.WaitFor(FTimespan::FromSeconds(Remaining));
+	}
+	FString Error = FinishPreparation(*Batch);
+	Loads = MoveTemp(Batch->Loads);
+	return Error;
+}
+
+FString FModLoaderModule::FinishPreparation(FContentBatch& Batch)
+{
+	if (bNeedsRestart || !CanMountInCurrentSession())
+	{
+		Batch.Cancel(RetiredWorkers);
+		return RejectContentBatch(Batch.Loads,
+		                          bNeedsRestart ? ELoadError::RestartRequired : ELoadError::BackendUnavailable,
+		                          TEXT("The Mod session ended during asset preparation."));
+	}
+	if (!Batch.Worker.IsReady() || Batch.HasExpired())
+	{
+		Batch.Cancel(RetiredWorkers);
+		return RejectContentBatch(Batch.Loads, ELoadError::TimedOut, TEXT("Portable Mod asset preparation timed out."));
+	}
+	FString Error = Batch.Collect();
+	if (!Error.IsEmpty())
+	{
+		return RejectContentBatch(Batch.Loads, ELoadError::PlanRejected, MoveTemp(Error));
+	}
+	// A caller may have acquired a session lease after host admission.
+	if (!SessionLease.IsUnique() &&
+	    Batch.Order.ContainsByPredicate([&Batch](int32 Index)
+	                                    { return Batch.Loads[Index].Result.Package.Extensions.bDeclared; }))
+	{
+		bRescanWhenSessionEnds = true;
+		return RejectContentBatch(Batch.Loads, ELoadError::Busy, TEXT("The Mod selection is in use by a session."));
+	}
+	const Private::FPreparationBudget Budget{Batch.Deadline, &Batch.Work->Cancelled};
+	for (const int32 Index : Batch.Order)
+	{
+		auto& Load = Batch.Loads[Index];
+		if (Load.Prepared.bPortable && !Private::ValidatePortableImports(Load.Prepared, Load.Result, Budget))
+		{
+			return RejectContentBatch(Batch.Loads, ELoadError::PlanRejected,
+			                          Load.Result.Package.ModId + TEXT(": ") + Load.Result.Detail);
+		}
+	}
+	// Source observations may involve physical I/O. Recheck immediately before
+	// the first mount and retain the existing all-or-rollback mount behavior.
+	if (Batch.HasExpired())
+	{
+		return RejectContentBatch(Batch.Loads, ELoadError::TimedOut, TEXT("Portable Mod asset preparation timed out."));
+	}
+	return MountInDependencyOrder(Batch.Order, Batch.Loads, Budget);
+}
+
+void FModLoaderModule::TickContentPreparation()
+{
+	RetiredWorkers.RemoveAllSwap([](const TFuture<void>& Worker) { return Worker.IsReady(); });
+	if (!PendingContent || (!PendingContent->Worker.IsReady() && !PendingContent->HasExpired() && !bNeedsRestart))
+	{
+		return;
+	}
+	// A callback during the native mount can end PIE. Hold this batch until
+	// the call unwinds, but never deliver it to a subsequent session.
+	auto Batch = PendingContent;
+	FString PlanError;
+	{
+		TGuardValue<bool> Loading(bLoading, true);
+		PlanError = FinishPreparation(*Batch);
+	}
+	if (PendingContent != Batch)
+	{
+		return;
+	}
+	PendingContent.Reset();
+	if (!CanMountInCurrentSession())
+	{
+		return;
+	}
+	if (Batch->Origin == ELoadOrigin::Startup)
+	{
+		CompleteStartup(Batch->Directory, TakeLoadResults(Batch->Loads, Batch->Directory, MoveTemp(PlanError)));
+	}
+	else
+	{
+		const auto Results = TakeLoadResults(Batch->Loads, Batch->Directory,
+		                                     Batch->Origin == ELoadOrigin::Profile ? MoveTemp(PlanError) : FString());
+		LogLoadResults(Results);
+		PublishCompletion(Batch->Origin, Batch->Directory, Results);
+	}
+}
+
+void FModLoaderModule::CancelContentPreparation()
+{
+	if (PendingContent)
+	{
+		PendingContent->Cancel(RetiredWorkers);
+		PendingContent.Reset();
+	}
+}
+
+void FModLoaderModule::ShutdownPreparation()
+{
+	CancelContentPreparation();
+	DirectoryWatch.Shutdown();
+	for (auto& Worker : RetiredWorkers)
+	{
+		Worker.Wait();
+	}
+	RetiredWorkers.Reset();
+}
+} // namespace Mod::Loader

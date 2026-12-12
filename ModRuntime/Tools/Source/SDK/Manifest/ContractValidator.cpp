@@ -73,7 +73,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		}
 		else if (Contract.contains("apis") && Contract.at("apis").empty() && !Contract.contains("extensions"))
 		{
-			Error += " Declare at least one supported API, Hook or Event to build the SDK.";
+			Error += " Export a host content contract or declare a supported API, Hook or Event.";
 		}
 		throw std::runtime_error(Error);
 	}
@@ -198,12 +198,19 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	}
 	const Json& Types = Contract.at("types");
 	const Json& APIs = Contract.at("apis");
-	const bool bExtensionsOnly =
-	    APIs.is_array() && APIs.empty() && Contract.contains("extensions") && !Contract.at("extensions").empty();
-	if (!Types.is_array() || Types.size() > 128 || !APIs.is_array() || APIs.size() > 1024 ||
-	    (!bExtensionsOnly && APIs.empty()))
+	const bool bHasContent = Contract.contains("hostContentDigest");
+	if (bHasContent)
 	{
-		throw std::runtime_error("SDK requires bounded API and type arrays, or a nonempty Hook/Event contract.");
+		Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Contract, "hostContentDigest"), "hostContentDigest");
+	}
+	const bool bWithoutCalls = APIs.is_array() && APIs.empty() && bHasLifecycle &&
+	                           ((Contract.contains("extensions") && !Contract.at("extensions").empty()) ||
+	                            (bHasContent && Contract.at("unsupportedAPIs").empty()));
+	if (!Types.is_array() || Types.size() > 128 || !APIs.is_array() || APIs.size() > 1024 ||
+	    (!bWithoutCalls && APIs.empty()))
+	{
+		throw std::runtime_error(
+		    "SDK requires bounded type and API arrays with a gameplay or portable content contract.");
 	}
 	std::set<std::string> TypeIds;
 	std::set<std::string> Names, ServiceFunctions;
@@ -440,7 +447,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 			throw std::runtime_error("An API name conflicts with a generated SDK binding method.");
 		}
 	}
-	if (!bExtensionsOnly && !bHasTypedMethod && (!bHasGetter || !bHasMethod))
+	if (!bWithoutCalls && !bHasTypedMethod && (!bHasGetter || !bHasMethod))
 	{
 		throw std::runtime_error("This SDK adapter requires an object getter and a float instance method.");
 	}

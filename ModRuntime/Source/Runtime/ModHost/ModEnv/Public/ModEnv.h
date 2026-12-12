@@ -1,9 +1,10 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModEnv.h
  * @brief Defines the host, executor and instance contracts of ModEnv.
  * @details Game Thread only. Program and call views are borrowed for the
  * duration of the receiving call. All payloads use the published signature's
- * value and handle projections. Host addresses and object layouts are invalid.
+ * value and handle projections. Host addresses and object layouts are
+ * invalid.
  */
 #pragma once
 
@@ -20,7 +21,7 @@
  */
 namespace Mod::Env
 {
-/** @brief Selects a factory installed by the game. */
+/// Selects a factory installed by the game.
 enum class EExecutorKind : uint8
 {
 	/// Generated C++ SDK program.
@@ -29,7 +30,7 @@ enum class EExecutorKind : uint8
 	Blueprint
 };
 
-/** @brief Determines the lifetime of an automatic instance. */
+/// Determines the lifetime of an automatic instance.
 enum class EScope : uint8
 {
 	/// Persistent for the game session.
@@ -38,7 +39,9 @@ enum class EScope : uint8
 	World
 };
 
-/** @brief Scheduling request for one automatic callback. The host orders all participating Mods. */
+/** @brief Scheduling request for one automatic callback. The host orders all
+ * participating Mods.
+ */
 struct MODENV_API FCallbackOrder
 {
 	/// Lower values run first when unconstrained.
@@ -49,7 +52,7 @@ struct MODENV_API FCallbackOrder
 	TArray<FString> After;
 };
 
-/** @brief One exact incoming binding, approved by the host before Open. */
+/// One exact incoming binding, approved by the host before Open.
 struct MODENV_API FCallbackDesc
 {
 	/// Published callback channel.
@@ -62,7 +65,7 @@ struct MODENV_API FCallbackDesc
 	FCallbackOrder Order{};
 };
 
-/** @brief One concrete direct implementation of an approved SDK type. */
+/// One concrete direct implementation of an approved SDK type.
 struct MODENV_API FClassDesc
 {
 	/// Stable identity unique within this Mod across both executors.
@@ -79,7 +82,7 @@ struct MODENV_API FClassDesc
 	TArray<FCallbackDesc> Callbacks;
 };
 
-/** @brief Program supplied by the host, with arrays borrowed until return. */
+/// Program supplied by the host, with arrays borrowed until return.
 struct MODENV_API FProgramView
 {
 	/// Package identity fixed by the host.
@@ -90,7 +93,9 @@ struct MODENV_API FProgramView
 	TConstArrayView<uint8> WasmCode;
 };
 
-/// Event request decoded by an executor. No guest addresses or guest buffers cross this boundary.
+/** @brief Event request decoded by an executor. No guest addresses or guest
+ * buffers cross this boundary.
+ */
 struct MODENV_API FEventRequest
 {
 	/// Backend token local to one receiver.
@@ -103,7 +108,7 @@ struct MODENV_API FEventRequest
 	uint32 Width = 0;
 };
 
-/** @brief A synchronous call with a borrowed, signature-encoded payload. */
+/// A synchronous call with a borrowed, signature-encoded payload.
 struct MODENV_API FCall
 {
 	/// Target operation in the active binding.
@@ -119,7 +124,8 @@ struct MODENV_API FCall
 };
 
 /** @brief Host authority for one accepted World event registration.
- * @details The receiver owns this record until withdrawal, snapshot discard or World shutdown.
+ * @details The receiver owns this record until withdrawal, snapshot discard
+ * or World shutdown.
  * A running delivery pins its own copy of the reference through reentry.
  * No part of the record is encoded into guest memory.
  */
@@ -150,18 +156,20 @@ enum class ECallbackAction : uint8
 	Cancel
 };
 
-/** @brief Owns the result of a successful call. */
+/// Owns the result of a successful call.
 struct MODENV_API FReply
 {
 	/// Projected output bytes, empty on failure.
 	TArray<uint8> Output;
-	/// Host-only receipt for Subscribe. Retaining this weak reference keeps no registration alive.
+	/** @brief Host-only receipt for Subscribe. Retaining this weak reference
+	 * keeps no registration alive.
+	 */
 	TWeakPtr<const FEventSubscription> Subscription;
 	/// The projected output never contains an executor's action byte.
 	ECallbackAction Action = ECallbackAction::Continue;
 };
 
-/** @brief Owning snapshot returned after the whole scope activates. */
+/// Owning snapshot returned after the whole scope activates.
 struct MODENV_API FInstanceInfo
 {
 	/// Host-generated identity, revoked on scope deactivation.
@@ -181,9 +189,13 @@ public:
 	/// Destroy only after the last environment call has unwound.
 	virtual ~IModHost() = default;
 
-	/** @brief Confirm the exact receipt against the host's live channel and receiver.
+	/** @brief Confirm the exact receipt against the host's live channel and
+	 * receiver.
 	 * @details Called at delivery after input projection. Hosts that do not
 	 * support dynamic subscriptions admit only declared callbacks.
+	 * @param Subscription Host-issued registration pinned for this delivery.
+	 * @return True only if the original binding is still active. The default
+	 * rejects every manual subscription.
 	 */
 	virtual bool IsSubscriptionActive(const FEventSubscription& Subscription) const
 	{
@@ -191,11 +203,19 @@ public:
 	}
 
 	/** @brief Invoke an operation bound to InstanceId in the current frame.
-	 * @return False for unbound, unauthorized or invalid calls, with no output.
+	 * @param InstanceId Active receiver whose permissions govern the operation.
+	 * @param Call Borrowed operation identity and projected arguments.
+	 * @param Reply Receives the operation result or an empty reply on failure.
+	 * @param OutError Reason for rejection or execution failure.
+	 * @return False for unbound, unauthorized or invalid calls.
 	 */
 	virtual bool Invoke(uint64 InstanceId, const FCall& Call, FReply& Reply, FString& OutError) = 0;
 
 	/** @brief Continue the host's current On chain for InstanceId.
+	 * @param InstanceId Receiver that owns the active wrapping hook.
+	 * @param Call Matching operation and signature with the forwarded input.
+	 * @param Reply Receives the downstream result or an empty reply on failure.
+	 * @param OutError Reason the chain could not be entered or completed.
 	 * @return False on failure. Downstream effects may already be committed.
 	 */
 	virtual bool Next(uint64 InstanceId, const FCall& Call, FReply& Reply, FString& OutError) = 0;
@@ -213,18 +233,26 @@ public:
 	/** @brief Request a projected game operation for the fixed caller.
 	 * @details The environment validates frame lifetime and identity fields.
 	 * IModHost resolves the operation against its actual outbound bindings.
+	 * @param Call Borrowed request identifying the operation and projected
+	 * input.
+	 * @param Reply Receives the host response, empty on failure.
+	 * @param OutError Diagnostic from admission or the host operation.
 	 * @return False for an inactive frame, exhausted budget or host rejection.
 	 */
 	virtual bool Invoke(const FCall& Call, FReply& Reply, FString& OutError) = 0;
 
 	/** @brief Continue the same operation, signature and On stage once.
+	 * @param Call Matching On request with the input for the downstream chain.
+	 * @param Reply Receives downstream output on success, empty on failure.
+	 * @param OutError Reason the request was rejected or downstream execution
+	 * failed.
 	 * @return False for mismatched or repeated requests. Entering the host
 	 * consumes the continuation even if the downstream call fails.
 	 */
 	virtual bool Next(const FCall& Call, FReply& Reply, FString& OutError) = 0;
 };
 
-/** @brief One concrete implementation owned exclusively by its active scope. */
+/// One concrete implementation owned exclusively by its active scope.
 class MODENV_API IModInstance
 {
 public:
@@ -232,13 +260,22 @@ public:
 	virtual ~IModInstance() = default;
 
 	/** @brief Run a bound callback using the supplied frame for game access.
-	 * @return False with an empty reply and a diagnostic on execution failure.
+	 * @param Call Approved callback identity and borrowed projected input.
+	 * @param Context Game access borrowed only for the current dispatch.
+	 * @param Reply Receives the callback action and any projected result.
+	 * @param OutError Diagnostic from callback resolution or execution.
+	 * @return False with an empty reply on execution failure.
 	 */
 	virtual bool Dispatch(const FCall& Call, IModCallContext& Context, FReply& Reply, FString& OutError) = 0;
 
 	/** @brief Deliver one manual event without invoking an automatic override.
 	 * @pre ModEnv has admitted the receiver and pinned the exact registration.
+	 * @param Call Event identity and projected input borrowed for delivery.
+	 * @param Context Game access limited to the current event frame.
 	 * @param Subscription Host-owned receipt borrowed until return.
+	 * @param Reply Receives the result of invoking the registered delegate.
+	 * @param OutError Reason delivery failed or is unsupported by this
+	 * executor.
 	 * @return False with an empty reply for an unsupported or invalid delivery.
 	 */
 	virtual bool DispatchSubscription(const FCall& Call, IModCallContext& Context,
@@ -253,7 +290,7 @@ public:
 	virtual void Close() = 0;
 };
 
-/** @brief Private to one environment. Prepare and Create have no game access. */
+/// Private to one environment. Prepare and Create have no game access.
 class MODENV_API IModExecutor
 {
 public:
@@ -264,13 +301,20 @@ public:
 	virtual EExecutorKind GetKind() const = 0;
 
 	/** @brief Verify actual entries, dependencies and callbacks for this kind.
-	 * @details Program covers both kinds. Copy any data retained after return.
+	 * @param Program Borrowed declarations for both kinds and any WASM code.
+	 * Copy any data retained after return.
+	 * @param OutError Reason validation or backend initialization failed.
 	 * @return False on a mismatch. Close must support partially prepared state.
 	 */
 	virtual bool Prepare(const FProgramView& Program, FString& OutError) = 0;
 
-	/** @brief Copy only the scheduling request for an approved binding after Prepare.
-	 * @return False on a binding mismatch. Backends without ordering use the defaults.
+	/** @brief Copy only the scheduling request for an approved binding after
+	 * Prepare.
+	 * @param ClassId Stable identity of the prepared implementation.
+	 * @param Callback Approved operation, signature and phase to look up.
+	 * @param Out Receives the scheduling request or defaults for an executor
+	 * without ordering.
+	 * @return False on a binding mismatch.
 	 */
 	virtual bool GetCallbackOrder(const FString& ClassId, const FCallbackDesc& Callback, FCallbackOrder& Out) const
 	{
@@ -278,29 +322,42 @@ public:
 		return true;
 	}
 
-	/** @brief Allocate one instance for the approved Class and InstanceId.
-	 * @details Class is borrowed. Initialization needing game access must
-	 * use a bound Dispatch after activation.
-	 * @return True transfers a non-null instance to Out. Failure leaves it null.
+	/** @brief Allocate one instance for an approved implementation.
+	 * @details Initialization needing game access must use a bound Dispatch
+	 * after activation.
+	 * @param Class Borrowed class declaration verified during Prepare.
+	 * @param InstanceId Environment-assigned identity for this instance.
+	 * @param Out Receives exclusive ownership of the new instance on success.
+	 * @param OutError Reason the executor could not create the instance.
+	 * @return True transfers a non-null instance to Out. Failure leaves it
+	 * null.
 	 */
 	virtual bool Create(const FClassDesc& Class, uint64 InstanceId, TUniquePtr<IModInstance>& Out,
 	                    FString& OutError) = 0;
 
-	/// Release backend resources after all instances, including on Prepare failure.
+	/** @brief Release backend resources after all instances, including on Prepare
+	 * failure.
+	 */
 	virtual void Close() = 0;
 };
 
 /** @brief Install a factory during module startup on the Game Thread.
- * @details Each invocation transfers a fresh executor to one environment.
- * Only the successful registrant owns the corresponding unregister operation.
- * @return False for invalid or duplicate registration. The original stays installed.
+ * @details Only the successful registrant owns the corresponding unregister
+ * operation.
+ * @param Kind Backend slot supplied by the registering module.
+ * @param Factory Callable stored on success. Each invocation transfers a
+ * fresh executor to one environment.
+ * @return False for invalid or duplicate registration. The original stays
+ * installed.
  */
 MODENV_API bool RegisterExecutor(EExecutorKind Kind, TFunction<TUniquePtr<IModExecutor>()> Factory);
 
 /** @brief Remove the registering module's factory before unloading its code.
- * @pre The owner must keep its module loaded through the last lease. Removal
- * while in use logs an error and leaves the registration intact. The owner
- * must retry after draining every environment that uses this backend.
+ * @pre The owner must keep its module loaded through the last lease.
+ * Removal while in use logs an error and leaves the registration intact.
+ * The owner must retry after draining every environment that uses this
+ * backend.
+ * @param Kind Backend slot previously installed by this module.
  */
 MODENV_API void UnregisterExecutor(EExecutorKind Kind);
 
@@ -316,33 +373,55 @@ public:
 	FEnvironment();
 	/// Request Close before releasing ownership of the environment.
 	~FEnvironment();
+	/// An environment has unique ownership of its program instances.
 	FEnvironment(const FEnvironment&) = delete;
+	/** @brief Prevent reassignment of uniquely owned program instances.
+	 * @return No reference can be obtained because assignment is deleted.
+	 */
 	FEnvironment& operator=(const FEnvironment&) = delete;
 
-	/** @brief Freeze approved class descriptors and prepare only required executors.
-	 * @pre Host has reconciled SDK parents, signatures and permissions with the package.
+	/** @brief Freeze approved class descriptors and prepare only required
+	 * executors.
+	 * @pre Host has reconciled SDK parents, signatures and permissions with the
+	 * package.
+	 * @param Program Approved declarations and bytecode borrowed until return.
+	 * @param Host Game authority borrowed through shutdown and the outermost
+	 * call.
+	 * @param OutError Diagnostic from state validation or executor preparation.
 	 * @return False on invalid state or preparation failure. A failed new
 	 * opening releases acquired resources in reverse order.
 	 */
 	bool Open(const FProgramView& Program, IModHost& Host, FString& OutError);
 
 	/** @brief Create one instance per matching class for a host scope.
-	 * @details Activate outside dispatch. One GameInstance and multiple distinct
-	 * World IDs can coexist. Even an empty activation reserves its scope.
-	 * @return False with an empty Out on duplicate activation or failure.
-	 * Existing scopes are preserved. Out owns its snapshots on success.
+	 * @details Activate outside dispatch. One GameInstance and multiple
+	 * distinct World IDs can coexist. Even an empty activation reserves its
+	 * scope.
+	 * @param Scope Lifetime of the classes to instantiate.
+	 * @param ScopeId Host identity used to retire this activation.
+	 * @param Out Owns the instance snapshots on success, empty on failure.
+	 * @param OutError Reason for rejecting the scope or failing instance
+	 * creation.
+	 * @return False on duplicate activation or failure. Existing scopes are
+	 * preserved.
 	 */
 	bool Activate(EScope Scope, uint64 ScopeId, TArray<FInstanceInfo>& Out, FString& OutError);
 
 	/** @brief Deliver an exact approved callback to an active instance.
-	 * @pre For a manual event the host supplies the live registration from
-	 * the emitting World and pins it until return. Other calls pass null.
+	 * @pre For a manual event the host pins the live registration from the
+	 * emitting World until return.
 	 * @validation Checks the instance, World scope, event identity and token
 	 * separately from the frozen automatic callback table.
 	 * @details A synchronous tree shares 32 levels, 1024 dispatches, 1024 host
 	 * requests and 16 MiB of identifiers, input and successful output. Each
 	 * environment also admits up to 4096 requests and 64 MiB per engine frame.
 	 * The host bounds the lifetime and size of its pending event queue.
+	 * @param InstanceId Identity returned by the owning scope's activation.
+	 * @param Call Borrowed operation, signature, stage and projected input.
+	 * @param Reply Receives the callback action and owned output on success.
+	 * @param OutError Diagnostic from admission, execution or scope retirement.
+	 * @param Subscription Pinned receipt for a manual event, null for a
+	 * declared callback.
 	 * @return False with empty output for a stale identity, invalid binding,
 	 * resource limit, backend error or retirement during the call. No
 	 * downstream operation is replayed.
@@ -350,7 +429,11 @@ public:
 	bool Dispatch(uint64 InstanceId, const FCall& Call, FReply& Reply, FString& OutError,
 	              const FEventSubscription* Subscription = nullptr);
 
-	/// Retire only the matching scope in reverse creation order. Missing scopes are ignored.
+	/** @brief Retire only the matching scope in reverse creation order. Missing
+	 * scopes are ignored.
+	 * @param Scope Lifetime originally selected for activation.
+	 * @param ScopeId Host identity supplied when activating that scope.
+	 */
 	void Deactivate(EScope Scope, uint64 ScopeId);
 
 	/// Idempotently retire all scopes and then release executors in reverse order.

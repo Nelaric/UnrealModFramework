@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAPIHostSubsystem.h
  * @brief Owns API providers, caller grants, and scope resolution.
  * @details Part of the ModEnv module.
@@ -130,6 +130,8 @@ public:
 	 * @return Whether the selected Mods completed GameInstance startup.
 	 * @details World preparation reuses this set. For explicit package
 	 * selection, call this before opening the first World.
+	 * @failure Pending profile or startup assets leave the session unpinned.
+	 * Retry after the loader publishes completion.
 	 */
 	MODENV_API bool StartExtensionSession(const Mod::Loader::FPackageSelection& Selection,
 	                                      const TMap<FString, TSet<FName>>& Grants, FString& OutError);
@@ -140,8 +142,10 @@ public:
 	MODENV_API bool EndExtensionSession();
 
 public:
-	/** @brief Validates the service offers of a package before a GameInstance is available.
-	 * @return False with a diagnostic if a published service type or signature is missing.
+	/** @brief Validates service offers before a GameInstance is available.
+	 * @param Package Admitted package advertising the services.
+	 * @param OutError Diagnostic for a missing type or signature.
+	 * @return True when every service matches the generated host catalog.
 	 */
 	static bool ValidateServiceOffers(const Mod::Loader::FMountedPackage& Package, FString& OutError);
 
@@ -183,12 +187,19 @@ public:
 private:
 	friend struct FModExtensionWorld;
 
-	/// Issue a scoped caller only while this GameInstance still owns the requesting World's registry.
+	/** @brief Issues a scoped caller for an active World.
+	 * @param World World requesting access to this GameInstance's registry.
+	 * @param ModId Identity whose grant restrictions apply to the caller.
+	 * @return The caller or an error if the registry is unavailable.
+	 */
 	TModResult<Mod::API::FCaller> CreateModCaller(const FModExtensionWorld& World, const FString& ModId);
 
 	/// Single GameInstance session shared by all Worlds in ModEnv.
 	TSharedPtr<FModExtensionSession> ExtensionSession;
+	/// Startup notification retained until GameInstance teardown.
 	FDelegateHandle LoadCompletionHandle;
+	/// This instance joined while a different profile was being prepared.
+	bool bAwaitingProfileSession = false;
 
 	/// Provides player scope support for the generated API and extension runtime.
 	struct FPlayerScope

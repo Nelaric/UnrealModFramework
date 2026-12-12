@@ -49,9 +49,16 @@ class UClass;
 /// Author-facing Hook stages and options keep their published numeric values.
 enum : uint32
 {
-	UMF_ExtensionPre = 0, UMF_ExtensionPost = 1, UMF_ExtensionEvent = 2, UMF_ExtensionOn = 3,
-	UMF_ExtensionObserve = 0, UMF_ExtensionModifyInput = 1, UMF_ExtensionCancel = 2,
-	UMF_ExtensionModifyResult = 4, UMF_ExtensionWrap = 8, UMF_ExtensionReplace = 16
+	UMF_ExtensionPre = 0,
+	UMF_ExtensionPost = 1,
+	UMF_ExtensionEvent = 2,
+	UMF_ExtensionOn = 3,
+	UMF_ExtensionObserve = 0,
+	UMF_ExtensionModifyInput = 1,
+	UMF_ExtensionCancel = 2,
+	UMF_ExtensionModifyResult = 4,
+	UMF_ExtensionWrap = 8,
+	UMF_ExtensionReplace = 16
 };
 
 /// Guest-local values and calls. All addresses below are wasm32 offsets.
@@ -68,7 +75,12 @@ using FBytes = std::vector<uint8>;
 	__builtin_trap();
 }
 
-/// Appends a fixed-width numeric projection, never an enclosing C++ object.
+/** @brief Appends the little-endian bit pattern of one fixed-width scalar.
+ * @tparam T Arithmetic wire type of at most eight bytes.
+ * @param Bytes Bounded payload receiving the field.
+ * @param Value Projected scalar extracted from its enclosing object.
+ * @failure Traps if the resulting payload would exceed Wire::MaxBytes.
+ */
 template <class T> void Put(FBytes& Bytes, T Value)
 {
 	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8 && std::endian::native == std::endian::little);
@@ -80,7 +92,11 @@ template <class T> void Put(FBytes& Bytes, T Value)
 	Bytes.insert(Bytes.end(), Bits.begin(), Bits.end());
 }
 
-/// Copies one bounded UTF-8 string. Text has no trailing NUL on the wire.
+/** @brief Appends a 32-bit byte count and UTF-8 text without a terminator.
+ * @param Bytes Bounded payload receiving the length and text.
+ * @param Text Borrowed UTF-8 string of at most 4096 bytes.
+ * @failure Traps on embedded NUL, excess text length or payload overflow.
+ */
 inline void PutText(FBytes& Bytes, FStringView Text)
 {
 	if (Text.size() > 4096 || Text.find('\0') != FStringView::npos)
@@ -95,7 +111,12 @@ inline void PutText(FBytes& Bytes, FStringView Text)
 	Bytes.insert(Bytes.end(), Text.begin(), Text.end());
 }
 
-/// Consumes exactly one scalar, rejecting short fields and noncanonical bools.
+/** @brief Consumes one fixed-width field from a borrowed payload.
+ * @tparam T Arithmetic wire type of at most eight bytes.
+ * @param Bytes Input view advanced past the decoded field.
+ * @return Scalar reconstructed from the consumed bytes.
+ * @failure Traps on truncated input or a boolean other than zero or one.
+ */
 template <class T> T Take(std::span<const uint8>& Bytes)
 {
 	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8);
@@ -109,24 +130,44 @@ template <class T> T Take(std::span<const uint8>& Bytes)
 	return std::bit_cast<T>(Bits);
 }
 
-/// Struct and multi-argument projections specialize this per generated type.
+/** @brief Maps a projected value to its wire fields.
+ * @tparam T Arithmetic scalar in the primary template. Generated structures
+ * and multi-argument projections supply their own specializations.
+ */
 template <class T> struct TCodec
 {
-	/// Appends the declared scalar.
-	static void Encode(FBytes& Out, T Value) { Put(Out, Value); }
-	/// Consumes one field from the caller's borrowed payload.
-	static T Decode(std::span<const uint8>& Input) { return Take<T>(Input); }
+	/** @brief Appends one scalar through the bounded wire encoder.
+	 * @param Out Payload receiving the field in little-endian order.
+	 * @param Value Scalar of the declared projection type.
+	 * @failure Traps if the field would exceed the wire size limit.
+	 */
+	static void Encode(FBytes& Out, T Value)
+	{
+		Put(Out, Value);
+	}
+	/** @brief Reads one scalar using the declared projection type.
+	 * @param Input Borrowed view advanced past this field.
+	 * @return Decoded scalar value.
+	 * @failure Traps on truncated input or noncanonical boolean encodings.
+	 */
+	static T Decode(std::span<const uint8>& Input)
+	{
+		return Take<T>(Input);
+	}
 };
 
-/// Only the opaque object token travels to the host. Session is local to the guest.
+/// Guest-local session and the opaque object token sent to the host.
 struct FGameHandle
 {
 	uint64 Context = 0;
 	uint64 Object = 0;
-	explicit operator bool() const { return Context && Object; }
+	explicit operator bool() const
+	{
+		return Context && Object;
+	}
 };
 
-/// Identifies the active guest object registry. Never interpreted as authority.
+/// Session-local registry identity with no authority of its own.
 struct FWorldBinding
 {
 	uint64 Session = 0;
@@ -140,11 +181,18 @@ struct FCallFrame
 	{
 		Current = this;
 	}
-	~FCallFrame() { Current = Parent; }
+	~FCallFrame()
+	{
+		Current = Parent;
+	}
 	FCallFrame(const FCallFrame&) = delete;
 	FCallFrame& operator=(const FCallFrame&) = delete;
 
-	/// Nested dispatch cannot borrow a suspended receiver's privileges.
+	/** @brief Checks the receiver of the innermost active dispatch.
+	 * @param Object Guest object requesting frame access.
+	 * @return Borrowed current frame for this receiver or nullptr otherwise.
+	 * @details Nested calls cannot borrow a suspended receiver's privileges.
+	 */
 	static FCallFrame* Find(const UObject& Object)
 	{
 		return Current && Current->Receiver == &Object ? Current : nullptr;
@@ -178,7 +226,10 @@ struct FCallFrame
 	static inline FCallFrame* Current = nullptr;
 };
 
-/// Fails outside a dispatch, including during static initialization and teardown.
+/** @brief Identifies the instance handling the current callback.
+ * @return Copy of the active frame's guest registry binding.
+ * @failure Traps outside dispatch, including initialization and teardown.
+ */
 inline FWorldBinding CurrentWorld()
 {
 	if (const auto* Frame = FCallFrame::Current)
@@ -188,8 +239,16 @@ inline FWorldBinding CurrentWorld()
 	Fail();
 }
 
-/// Invokes one generated slot. The host independently checks the operation,
-/// object and scope. No target address or resolution function is supplied.
+/** @brief Invokes a generated host slot during the current dispatch.
+ * @tparam T Arithmetic reply type of at most eight bytes or void.
+ * @param Slot Wire operation identifier supplied by the SDK.
+ * @param Input Encoded arguments borrowed for the synchronous call.
+ * @return Decoded scalar for T or no value for void.
+ * @details The host checks the operation, object and scope independently.
+ * The guest supplies neither a target address nor a resolver.
+ * @failure Traps outside dispatch, on host refusal or on a reply whose
+ * width or encoding disagrees with T.
+ */
 template <class T = void> T Request(uint32 Slot, const FBytes& Input)
 {
 	CurrentWorld();
@@ -214,7 +273,13 @@ template <class T = void> T Request(uint32 Slot, const FBytes& Input)
 	}
 }
 
-/// Resolves only an alias allowed by the current game policy.
+/** @brief Resolves an alias under the host's current game policy.
+ * @param Operation Wire slot for the requested object operation.
+ * @param Alias Game-defined alias approved for this caller.
+ * @param Type Requested SDK projection type name.
+ * @return Active session paired with the object token returned by the host.
+ * @failure Traps outside dispatch, on invalid wire text or on host refusal.
+ */
 inline FGameHandle Resolve(uint32 Operation, FStringView Alias, FStringView Type)
 {
 	FBytes Bytes;
@@ -223,7 +288,10 @@ inline FGameHandle Resolve(uint32 Operation, FStringView Alias, FStringView Type
 	return {CurrentWorld().Session, Request<uint64>(Operation, Bytes)};
 }
 
-/// Issues a bounded log message during an active dispatch only.
+/** @brief Sends a log message to the host during dispatch.
+ * @param Message UTF-8 text with no embedded NUL and at most 4096 bytes.
+ * @failure Traps outside dispatch, on invalid text or on host refusal.
+ */
 inline void Log(FStringView Message)
 {
 	FBytes Bytes;
@@ -317,7 +385,11 @@ protected:
 		Frame->Next();
 	}
 
-	/// Decodes a projected value, rejecting layout or length mismatches.
+	/** @brief Decodes the entire input of the current hook.
+	 * @tparam T Projection whose codec matches the active payload.
+	 * @return Decoded value. The original frame input remains available.
+	 * @failure Traps on the wrong receiver, malformed input or trailing bytes.
+	 */
 	template <class T> T ReadHookValue() const
 	{
 		const auto* Frame = Mod::Native::FCallFrame::Find(*this);
@@ -334,12 +406,18 @@ protected:
 		return Result;
 	}
 
-	/// Stages a field-wise encoded replacement until dispatch completes.
+	/** @brief Stages a field-wise replacement until dispatch completes.
+	 * @tparam T Projection whose codec matches the active payload.
+	 * @param Value Replacement encoded in the declared field order.
+	 * @param bCancel Selects Stop instead of Write for an authorized cancel.
+	 * @failure Traps on the wrong receiver, missing permission or a replacement
+	 * whose encoded width differs from the input.
+	 */
 	template <class T> void WriteHookValue(const T& Value, bool bCancel = false)
 	{
 		auto* Frame = Mod::Native::FCallFrame::Find(*this);
-		const uint32 Mask = bCancel ? UMF_ExtensionCancel
-		                            : UMF_ExtensionModifyInput | UMF_ExtensionModifyResult | UMF_ExtensionReplace;
+		const uint32 Mask =
+		    bCancel ? UMF_ExtensionCancel : UMF_ExtensionModifyInput | UMF_ExtensionModifyResult | UMF_ExtensionReplace;
 		if (!Frame || !(Frame->Operations & Mask))
 		{
 			Mod::Native::Fail();

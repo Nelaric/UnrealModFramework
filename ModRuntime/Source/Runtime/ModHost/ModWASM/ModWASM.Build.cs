@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
 using System.IO;
 using System.Linq;
@@ -32,11 +32,7 @@ public class ModWASM : ModuleRules
 		bool android = Target.Platform == UnrealTargetPlatform.Android;
 		bool ios = Target.Platform == UnrealTargetPlatform.IOS;
 		string architecture = Target.Architectures.ToString();
-		bool supported =
-			((windows || linux) && architecture == "x64")
-			|| ((android || ios) && architecture == "arm64")
-			|| (mac && architecture is "x64" or "arm64");
-		if (!supported)
+		if (!ExportMetadata.SupportsHostTarget(Target))
 		{
 			throw new BuildException(
 				$"ModWASM has no Wasmtime target for {Target.Platform}/{architecture}. "
@@ -44,14 +40,28 @@ public class ModWASM : ModuleRules
 			);
 		}
 
-		string platform = windows ? "Windows" : linux ? "Linux" : mac ? "Darwin" : android ? "Android" : "IOS";
+		string platform =
+			windows ? "Windows"
+			: linux ? "Linux"
+			: mac ? "Darwin"
+			: android ? "Android"
+			: "IOS";
 		AddWasmtimePackage($"{platform}-{architecture}", Environment.GetEnvironmentVariable("WASMTIME_ROOT"));
 		PrivateDefinitions.Add("UMF_WITH_WASMTIME=1");
 		if (windows)
 		{
-			PublicSystemLibraries.AddRange(new[] {
-				"ws2_32.lib", "advapi32.lib", "userenv.lib", "ntdll.lib", "shell32.lib", "ole32.lib", "bcrypt.lib"
-			});
+			PublicSystemLibraries.AddRange(
+				new[]
+				{
+					"ws2_32.lib",
+					"advapi32.lib",
+					"userenv.lib",
+					"ntdll.lib",
+					"shell32.lib",
+					"ole32.lib",
+					"bcrypt.lib",
+				}
+			);
 		}
 		else if (linux)
 		{
@@ -73,7 +83,8 @@ public class ModWASM : ModuleRules
 	{
 		string directory = Path.Combine(PluginDirectory, "ThirdParty", "Wasmtime");
 		string setup = Path.Combine(directory, "Setup.cmake");
-		string remedy = $"Point WASMTIME_ROOT to an absolute path containing the {target} Wasmtime {WasmtimeVersion} C API.";
+		string remedy =
+			$"Point WASMTIME_ROOT to an absolute path containing the {target} Wasmtime {WasmtimeVersion} C API.";
 		if (string.IsNullOrEmpty(root))
 		{
 			string manifest = Path.Combine(directory, "Packages.txt");
@@ -90,7 +101,8 @@ public class ModWASM : ModuleRules
 				throw new BuildException($"ModWASM has no package for {target} in {manifest}. {remedy}");
 			}
 			root = Path.GetFullPath(Path.Combine(directory, package[1]));
-			remedy = $"Run cmake -DWASMTIME_TARGET={target} -P \"{setup}\" or set WASMTIME_ROOT. "
+			remedy =
+				$"Run cmake -DWASMTIME_TARGET={target} -P \"{setup}\" or set WASMTIME_ROOT. "
 				+ "Set UMF_WITH_WASMTIME=0 only for a build without WASM execution.";
 			string receipt = Path.Combine(root, ".sha256");
 			if (!File.Exists(receipt) || File.ReadLines(receipt).FirstOrDefault() != package[2])
@@ -107,11 +119,22 @@ public class ModWASM : ModuleRules
 		string include = Path.Combine(root, "include");
 		string header = Path.Combine(include, "wasmtime.h");
 		string config = Path.Combine(include, "wasmtime", "conf.h");
-		string library = Path.Combine(root, "lib", Target.Platform == UnrealTargetPlatform.Win64 ? "wasmtime.lib" : "libwasmtime.a");
-		foreach (string file in new[] {
-			Path.Combine(include, "wasm.h"), Path.Combine(include, "wasi.h"), header,
-			Path.Combine(include, "wasmtime", "config.h"), config, library
-		})
+		string library = Path.Combine(
+			root,
+			"lib",
+			Target.Platform == UnrealTargetPlatform.Win64 ? "wasmtime.lib" : "libwasmtime.a"
+		);
+		foreach (
+			string file in new[]
+			{
+				Path.Combine(include, "wasm.h"),
+				Path.Combine(include, "wasi.h"),
+				header,
+				Path.Combine(include, "wasmtime", "config.h"),
+				config,
+				library,
+			}
+		)
 		{
 			if (!File.Exists(file) || new FileInfo(file).Length == 0)
 			{
@@ -137,7 +160,7 @@ public class ModWASM : ModuleRules
 			throw new BuildException($"ModWASM requires a static Wasmtime archive for {target} at {library}. {remedy}");
 		}
 
-		PrivateSystemIncludePaths.Add(include);
+		PrivateIncludePaths.Add(include);
 		PublicAdditionalLibraries.Add(library);
 	}
 }

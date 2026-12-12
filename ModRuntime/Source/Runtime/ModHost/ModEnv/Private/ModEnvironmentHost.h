@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModEnvironmentHost.h
  * @brief Private Game Thread bridge between one pinned Mod and its game.
  */
@@ -13,32 +13,47 @@
 class UGameInstance;
 struct FModExtensionWorld;
 
-/// Per-package host bindings. Instance IDs are local to their owning environment.
+/** @brief Per-package host bindings. Instance IDs are local to their owning
+ * environment.
+ */
 namespace Mod::Extension
 {
 class FModObjectAccess;
 class FModProgram;
 
-/// Exact SDK callback stage. Lifecycle and unknown values do not identify a game channel.
+/** @brief Map an exact SDK callback stage to a game channel phase.
+ * @param Stage Case-sensitive stage name from a callback description.
+ * @return The matching phase, or unset for lifecycle or unknown names.
+ */
 TOptional<EStage> ChannelStage(const FString& Stage);
 
-/// Shared publication check for admission and subsequent registration.
+/** @brief Check a callback phase at admission and registration.
+ * @param Definition Game publication for the requested channel.
+ * @param Stage Phase requested by the implementation.
+ * @return True for the Event phase of an event or an enabled hook phase.
+ */
 bool SupportsStage(const FDefinition& Definition, EStage Stage);
 
-/// One activated implementation. The environment owns execution, the host pins the UE registration owner.
+/** @brief One activated implementation. The environment owns execution, the
+ * host pins the UE registration owner.
+ */
 struct FModReceiver
 {
 	/// Host-supplied identity and approved callbacks, valid until Deactivate.
 	Env::FInstanceInfo Info;
 	/// Actual Blueprint object or an inert host registration owner for WASM.
 	TStrongObjectPtr<UObject> Owner;
-	/// Per-World aliases and handles. Persistent receivers get fresh access in each World.
+	/** @brief Per-World aliases and handles. Persistent receivers get fresh
+	 * access in each World.
+	 */
 	TSharedPtr<FModObjectAccess> Access;
 	/// Only bindings actually accepted by the game channel, in registration order.
 	TArray<Env::FCallbackDesc> Automatic;
 };
 
-/// Synchronous invocation state. Nested dispatch restores the suspended outer frame.
+/** @brief Synchronous invocation state. Nested dispatch restores the
+ * suspended outer frame.
+ */
 struct FModCallFrame
 {
 	/// Borrowed from the activated scope until Dispatch returns.
@@ -49,7 +64,9 @@ struct FModCallFrame
 	TWeakObjectPtr<UObject> Source;
 	/// Exact incoming operation, including the phase that owns a continuation.
 	const Env::FCall& Call;
-	/// Consumed before entering the downstream chain. Empty outside wrapping On callbacks.
+	/** @brief Consumed before entering the downstream chain. Empty outside
+	 * wrapping On callbacks.
+	 */
 	TFunction<bool(TConstArrayView<uint8>, TArray<uint8>&, FString&)> Continue;
 	/// Context for borrowed projection tokens, closed before the callback returns.
 	uint64 Context = 0;
@@ -59,33 +76,98 @@ struct FModCallFrame
 	const Env::FEventSubscription* Subscription = nullptr;
 };
 
-/// One GameInstance/Mod pair. Owns the host, program metadata and environment through the last World.
+/** @brief One GameInstance/Mod pair. Owns the host, program metadata and
+ * environment through the last World.
+ */
 class FModProgram final : public Env::IModHost
 {
 public:
 	/// Closes partially started programs too. No dispatch may outlive the session.
 	~FModProgram() override;
 
-	/// Validate the pinned package against the live registry before preparing either executor.
+	/** @brief Validate a pinned package against the live game registry before
+	 * preparing either executor.
+	 * @param Lease Mounted package pinned until Close, even if opening fails.
+	 * @param Registry Live game API definitions used to resolve package
+	 * imports.
+	 * @param Grants Allowed game capabilities. Unset imposes no extra
+	 * restriction.
+	 * @param Error Reason for admission or executor preparation failure.
+	 * @return True when the program is ready to activate scopes.
+	 */
 	bool Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRegistry& Registry,
 	          const TOptional<TSet<FName>>& Grants, FString& Error);
-	/// Create all implementations for one scope. Failure unwinds the new scope and leaves Out empty.
+	/** @brief Create every implementation declared for one scope.
+	 * @param Scope Lifetime shared by the new receivers.
+	 * @param ScopeId Unique nonzero identity assigned to this activation.
+	 * @param Outer GameInstance or World that owns the registration objects.
+	 * @param Out Receivers with pinned owners on success, empty on failure.
+	 * @param Error Reason for rejecting the activation or a receiver.
+	 * @return True on success. Failure unwinds only the new scope.
+	 */
 	bool Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TArray<FModReceiver>& Out, FString& Error);
-	/// Start the persistent scope once. Rollback belongs to the session.
+	/** @brief Activate the persistent scope once and deliver load notifications.
+	 * @param Game GameInstance that owns the persistent registration objects.
+	 * @param ScopeId Nonzero identity reserved for the persistent scope.
+	 * @param Error Reason for activation or load notification failure.
+	 * @return True after all receivers start. On failure the session must call
+	 * Close to unwind partial startup.
+	 */
 	bool Start(UGameInstance& Game, uint64 ScopeId, FString& Error);
-	/// Deliver a declared lifecycle entry. Absence of an override requires no callback.
+	/** @brief Deliver a lifecycle operation if the receiver declares it.
+	 * @param Receiver Activated implementation to notify synchronously.
+	 * @param State Borrowed World state, null for GameInstance startup and
+	 * shutdown.
+	 * @param Operation Name of the lifecycle entry to look up.
+	 * @param Error Dispatch failure or unexpected lifecycle reply.
+	 * @return True if absent or if the callback continues without a value.
+	 */
 	bool Notify(const FModReceiver& Receiver, FModExtensionWorld* State, const TCHAR* Operation, FString& Error);
-	/// Enter one bound implementation. Failure clears Reply and restores the previous frame.
+	/** @brief Enter one bound implementation and restore the previous frame on
+	 * exit.
+	 * @param Frame Borrowed receiver and call state for this synchronous
+	 * dispatch.
+	 * @param Reply Receives the executor response and is cleared on failure.
+	 * @param Error Reason the call could not be delivered or completed.
+	 * @return True if the environment accepted and completed the call.
+	 */
 	bool Dispatch(FModCallFrame& Frame, Env::FReply& Reply, FString& Error);
-	/// Confirm that the current World and receiver still own this exact channel registration.
+	/** @brief Recheck event authority after projection or nested dispatch.
+	 * @param Subscription Original receipt pinned for the current delivery.
+	 * @return True while the current World, source and receiver remain live and
+	 * the receiver still owns this exact registration.
+	 */
 	bool IsSubscriptionActive(const Env::FEventSubscription& Subscription) const override;
-	/// Resolve only a registered game operation for the active receiver. Failure returns no bytes.
+	/** @brief Resolve a host service or published operation for the active
+	 * receiver.
+	 * @param InstanceId Identity of the receiver at the top of the dispatch
+	 * stack.
+	 * @param Call Borrowed operation, signature, stage and encoded input.
+	 * @param Reply Receives the result with no output bytes on failure.
+	 * @param Error Reason for rejection or failure of the requested operation.
+	 * @return True if the service or game operation completed.
+	 */
 	bool Invoke(uint64 InstanceId, const Env::FCall& Call, Env::FReply& Reply, FString& Error) override;
-	/// Consume the exact active On continuation once. A failed downstream call is never replayed.
+	/** @brief Consume the current On continuation before entering downstream
+	 * code.
+	 * @param InstanceId Active wrapping receiver's identity.
+	 * @param Call Matching On operation and signature with the forwarded input.
+	 * @param Reply Receives downstream bytes on success and is cleared on
+	 * failure.
+	 * @param Error Reason the continuation expired or downstream execution
+	 * failed.
+	 * @return True if downstream execution succeeded. A failed downstream call
+	 * cannot be replayed.
+	 */
 	bool Next(uint64 InstanceId, const Env::FCall& Call, Env::FReply& Reply, FString& Error) override;
-	/// Revoke this World after its subscriptions and borrowed handles have drained.
+	/** @brief Revoke a World scope after subscriptions and borrowed handles
+	 * drain.
+	 * @param ScopeId Identity originally passed to Activate for this World.
+	 */
 	void StopWorld(uint64 ScopeId);
-	/// End persistent callbacks and release the environment before the package lease.
+	/** @brief End persistent callbacks and release the environment before the
+	 * package lease.
+	 */
 	void Close();
 
 	/// Session instances borrowed by individual World plans.

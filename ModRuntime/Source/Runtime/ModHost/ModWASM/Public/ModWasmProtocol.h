@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModWasmProtocol.h
  * @brief Wire constants shared by ModTool and the ModWASM backend.
  * The generator emits the guest declarations from these names. No UE or
@@ -8,9 +8,11 @@
 
 namespace Mod::Wasm::Protocol
 {
-/// All lengths, indices and wasm32 offsets are unsigned little-endian i32.
-/// Instance identities are opaque i64 values chosen by the host. A negative
-/// byte count means failure. Status-only exports return zero on success.
+/** @brief All lengths, indices and wasm32 offsets are unsigned little-endian
+ * i32. Instance identities are opaque i64 values chosen by the host. A
+ * negative byte count means failure. Status-only exports return zero on
+ * success.
+ */
 inline constexpr unsigned Version = 1;
 /// Maximum bytes owned by one transfer, including its framing.
 inline constexpr unsigned MaxBytes = 1024 * 1024;
@@ -18,21 +20,27 @@ inline constexpr unsigned MaxBytes = 1024 * 1024;
 inline constexpr unsigned MaxDepth = 8;
 /// The only import namespace accepted by the runtime.
 inline constexpr char Module[] = "umf.v1";
-/// Compiler-independent description. 'i' denotes i32 and 'l' denotes i64.
-/// Every function returns one i32, except the optional reactor initializer.
+/** @brief Compiler-independent description. 'i' denotes i32 and 'l' denotes
+ * i64. Every function returns one i32, except the optional reactor
+ * initializer.
+ */
 struct FFunction
 {
 	const char* Name;
 	const char* Parameters;
 };
 
-/// Invoke(slot, input, length, output, capacity) and Next(input, length, output, capacity).
+/** @brief Invoke(slot, input, length, output, capacity) and Next(input,
+ * length, output, capacity).
+ */
 inline constexpr FFunction Invoke{"invoke", "iiiii"};
 inline constexpr FFunction Next{"next", "iiii"};
-/// Init returns the wire version. Buffer(depth, size) returns a temporary
-/// offset. Describe writes a counted list of API bindings and class records.
-/// Dispatch(instance, callback, offset, input length, capacity) uses an in/out
-/// buffer. Destroy consumes the object identity. Shutdown releases module state.
+/** @brief Init returns the wire version. Buffer(depth, size) returns a
+ * temporary offset. Describe writes a counted list of API bindings and class
+ * records. Dispatch(instance, callback, offset, input length, capacity) uses
+ * an in/out buffer. Destroy consumes the object identity. Shutdown releases
+ * module state.
+ */
 inline constexpr FFunction Init{"umf_init", ""};
 inline constexpr FFunction Buffer{"umf_buffer", "ii"};
 inline constexpr FFunction Describe{"umf_describe", "ii"};
@@ -45,15 +53,26 @@ inline constexpr char FactoryPrefix[] = "umf_create_";
 /// Explicit SDK lifecycle root and callback identity for zero-argument events.
 inline constexpr char InstanceType[] = "/Script/ModLoader.ModInstance";
 inline constexpr char LifecycleSignature[] = "umf.lifecycle.v1";
-/// Reserved slots go to the current context under Stage=SDK. The remaining
-/// slots are fixed at Prepare from the module's ordered API ID/signature list.
-/// The host still authorizes every request independently of this list.
-inline constexpr const char* Services[]{"Log", "FindObject", "LoadClass", "CreateObject", "FindPlayerProvider",
-                                       "ValidateReference", "RetainReference", "ReleaseReference", "Subscribe",
-                                       "Unsubscribe"};
+/** @brief Reserved slots go to the current context under Stage=SDK. The
+ * remaining slots are fixed at Prepare from the module's ordered API
+ * ID/signature list. The host still authorizes every request independently
+ * of this list.
+ */
+inline constexpr const char* Services[]{"Log",
+                                        "FindObject",
+                                        "LoadClass",
+                                        "CreateObject",
+                                        "FindPlayerProvider",
+                                        "ValidateReference",
+                                        "RetainReference",
+                                        "ReleaseReference",
+                                        "Subscribe",
+                                        "Unsubscribe"};
 inline constexpr unsigned ServiceCount = sizeof(Services) / sizeof(Services[0]);
 inline constexpr char ServiceSignature[] = "umf.sdk.v1";
-/// Callback action codes. The response contains an action byte followed by
-/// the projected replacement only for Write or Stop. Next uses bare values.
+/** @brief Callback action codes. The response contains an action byte
+ * followed by the projected replacement only for Write or Stop. Next uses
+ * bare values.
+ */
 inline constexpr unsigned Continue = 0, Write = 1, Stop = 2;
 } // namespace Mod::Wasm::Protocol

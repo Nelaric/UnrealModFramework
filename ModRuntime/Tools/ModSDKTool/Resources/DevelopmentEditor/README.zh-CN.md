@@ -8,13 +8,13 @@
 
 使用游戏发行方指定的 UE Editor 构建、平台和架构。将发行方提供的完整作者插件目录复制到独立 Mod 工程的 `Plugins/` 下。如果发行包提供 `Plugins/` 目录，将其中的插件一起复制并启用游戏 SDK 和开发编辑器插件。请将打包资源保留在提供 `DevelopmentEditor` 模块的插件中。
 
-一个 `.mod` 文件内的 C++ 实现共用一份标准 WASM。纯 WASM 包可在与游戏和 SDK 兼容的所有支持目标上使用。只要包含蓝图、地图或其他 UE 资产，整个包就只适用于所选平台和架构。
+每次构建为兼容的游戏目标生成同一份文件。文件包含迁移后的源资产、跨平台对象与资源图，以及可选的 WASM 程序。仅打包允许分发源文件的资产。游戏首次使用时生成原生容器，删除缓存后可在本机重建。
 
 | 工程内容 | 打包方式 |
 | --- | --- |
-| 纯蓝图或资产 | 仅 Cook UE 内容，不调用 WASM 编译器 |
+| 纯蓝图或资产 | 打包迁移后的源资产和预编译内容 |
 | 纯 SDK C++ | 编译并链接一份 WASM，无需 Cook 资产 |
-| SDK C++ 与 UE 内容混合 | 编译 WASM，为一个目标 Cook，并将两者写入同一个文件 |
+| SDK C++ 与 UE 内容混合 | 在一份文件中包含共享 WASM 程序和两个资产区段 |
 
 ### 选择扩展父类
 
@@ -30,7 +30,7 @@ Mod 扩展类之间不能继续派生，蓝图也不能继承 Mod 自定义 C++ 
 
 ## 创建 Mod 行为蓝图
 
-SDK 在 `Source/GameExport/Public` 下定义各个 UE 行为类。例如，`BP_ThirdPersonCharacter.h` 可以声明 `UBP_ThirdPersonCharacterModBehavior`，并包含其 SDK 父类头文件 `ExampleCharacter.h`。蓝图沿用 UE 的编译和 Cook 流程。生成的 `ExecuteHook_PostInit()` 入口负责派发 **Hook_PostInit** 覆写。
+SDK 在 `Source/GameExport/Public` 下定义各个 UE 行为类。例如，`BP_ThirdPersonCharacter.h` 可以声明 `UBP_ThirdPersonCharacterModBehavior`，并包含其 SDK 父类头文件 `ExampleCharacter.h`。在作者编辑器中编译蓝图。生成的 `ExecuteHook_PostInit()` 入口负责派发 **Hook_PostInit** 覆写。
 
 1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到工程内容中。
 2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中直接在 **Self** 上调用继承来的 **Switch Character Gender** 成员节点。使用节点的 **Failed** 执行分支处理调用失败，从 API 定义的输出读取业务结果。蓝图变量属于当前 World 的 Mod 行为实例。
@@ -186,21 +186,21 @@ public:
 
 1. 移除原生库、直接 C ABI 头文件、手写函数表与 `UMF_OpenGameInstanceV0`。打包不再回退到 DLL、SO 或 Dylib。
 2. 将注册代码改写为 SDK 扩展类和生成的回调。多层扩展类中的共享逻辑可提取到普通辅助类，受影响的蓝图需重新指定已发布的 SDK 父类。
-3. 用受支持的 SDK 操作替换平台服务，使用匹配的发行 SDK 重新编译源码并 Cook 受影响的资产。现有原生二进制不能直接重新封装成 WASM。
+3. 用受支持的 SDK 操作替换平台服务，使用匹配的发行 SDK 重新编译源码并重新打包受影响的资产。现有原生二进制不能直接重新封装成 WASM。
 
 ## 打包、安装与验证
 
 首次打包会将 Mod 的 GUID 写入独立工程 `Config/DefaultGame.ini` 的 `[Mod]` 节。请将这个文件纳入版本控制，各平台和后续发行版本共用同一 GUID。工程名用于显示，资产挂载根为 `/Mod_<32 位小写 GUID>/`。清单中引用其他 Mod 时使用其 GUID。
 
-1. 点击工具栏的 **打包 Mod**。编辑器先保存工程。纯 WASM 工程直接打包。含资产时，在对话框中选择一个可用目标，确认预览的文件名和版本后点击 **打包 Mod**。编辑器优先选中本机目标。缺少所需平台时，安装对应的 UE 平台支持和 SDK。iOS 与 iPadOS 需要使用 Mac。
-2. 从 `Saved/PackagedMods/` 取得产物。纯 WASM 包名为 `<工程名>-<版本>.mod`，含资产的包名为 `<工程名>-<版本>-<平台>-<架构>.mod`。首次打包从 `1.0.0` 开始。为同一版补充其他目标时沿用最新版本，重新打包同一目标或纯 WASM 时递增版本。通知可用于取消任务或打开输出目录。失败时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+1. 点击工具栏的 **打包 Mod**。编辑器保存工程并生成单个归档，无需选择目标平台。
+2. 从 `Saved/PackagedMods/` 取得 `<工程名>-<版本>.mod`。首次打包从 `1.0.0` 开始，之后递增版本。通知可用于取消任务或打开输出目录。失败时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 3. 关闭游戏，将文件放进发行方指定的位置。默认在 Windows 或 Linux 上放入实际游戏可执行文件旁的 `Mods/`，在 macOS 上放入 `~/Library/Application Support/Epic/<工程名>/Mods/`。启动匹配的游戏发行版本，验证扩展及内容。加载失败时，在游戏日志中检查发行、依赖、授权或包身份冲突。验证新版本时启动新的游戏进程。
 
 ## 无界面打包
 
 自动化任务使用相同的制作工程和发行 SDK。v0 请求中的 `packageProject` 为 `true`，`pluginName` 为工程名。相对路径以制作工程为基准。提供尚未使用的输出路径，`extensionsFile` 可填写扩展清单的路径。超时为 1 至 1440 之间的整数分钟。
 
-`cookTarget` 为必填字符串。纯 WASM 工程填写空字符串 `""`。含资产时填写一个目标，可用值为 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64`。每个目标独立提交一次请求，保持相同的 `pluginName` 和 `modVersion`，为 `outputFile` 指定不同的文件名。
+请求中省略 `cookTarget`。旧请求中的空字符串仍然有效，指定具体目标的请求会被拒绝。
 
 ~~~json
 {
@@ -209,9 +209,8 @@ public:
   "packageProject": true,
   "pluginName": "MyMod",
   "modVersion": "1.0.0",
-  "cookTarget": "Win64/x64",
   "extensionsFile": "",
-  "outputFile": "Saved/PackagedMods/MyMod-1.0.0-Win64-x64.mod",
+  "outputFile": "Saved/PackagedMods/MyMod-1.0.0.mod",
   "timeoutMinutes": 120
 }
 ~~~

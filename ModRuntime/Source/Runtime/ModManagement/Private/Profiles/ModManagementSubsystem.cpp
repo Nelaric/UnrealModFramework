@@ -145,8 +145,20 @@ FModRuntimeState UModManagementSubsystem::GetModState(FGuid Guid) const
 	return State;
 }
 
+bool UModManagementSubsystem::GetContentPreparationProgress(int32& Completed, int32& Total) const
+{
+	const auto Progress = Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress();
+	Completed = Progress.Completed;
+	Total = Progress.Total;
+	return Progress.IsPending();
+}
+
 FModManagementResult UModManagementSubsystem::GetLastActivationResult() const
 {
+	if (Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending())
+	{
+		return {EModManagementStatus::Busy, TEXT("Preparing the selected Mod assets.")};
+	}
 	return Runtime().LastResult;
 }
 

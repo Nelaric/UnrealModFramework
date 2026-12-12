@@ -1,7 +1,9 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModBPHost.h
- * @brief Game-side Blueprint adapter. Nothing in this interface is a guest import.
- * @details Only the game thread may activate, inspect or dispatch implementations.
+ * @brief Game-side Blueprint adapter. Nothing in this interface is a guest
+ * import.
+ * @details Only the game thread may activate, inspect or dispatch
+ * implementations.
  */
 #pragma once
 
@@ -20,14 +22,25 @@ namespace Mod::BP
 class MODBP_API FScopedActivation final : public Env::IBlueprintActivation
 {
 public:
-	/// Borrow a GameInstance or World until this stack object is destroyed.
+	/** @brief Installs this activation above any suspended host frame.
+	 * @param Outer Borrowed GameInstance or World for newly created receivers.
+	 * @pre The game thread keeps Outer live for the scope's lifetime.
+	 */
 	explicit FScopedActivation(UObject& Outer);
 	/// Restore the suspended activation. No instance ownership is transferred.
 	~FScopedActivation() override;
+	/// Activation frames own one position in the host's call stack.
 	FScopedActivation(const FScopedActivation&) = delete;
+	/** @brief Prevents replacement of an active stack frame.
+	 * @return No reference can be obtained because assignment is deleted.
+	 */
 	FScopedActivation& operator=(const FScopedActivation&) = delete;
 
-	/// Borrow the created object for this scope, or null for an unknown ID.
+	/** @brief Looks up a receiver created in the current activation.
+	 * @param InstanceId Host-issued ID assigned during instance creation.
+	 * @return A borrowed receiver, or null for an inactive frame, unknown ID or
+	 * expired receiver.
+	 */
 	UObject* FindInstance(uint64 InstanceId) const override;
 
 private:
@@ -40,9 +53,13 @@ private:
 	TMap<uint64, TWeakObjectPtr<UObject>> Created;
 };
 
-/// Visits the generated native SDK classes and their published IDs synchronously.
+/** @brief Visits the generated native SDK classes and their published IDs
+ * synchronously.
+ */
 using FVisitParents = void (*)(TFunctionRef<void(UClass*, const TCHAR*)>);
-/// Supplies one verified override's operation, signature, stage and Execute name.
+/** @brief Supplies one verified override's operation, signature, stage and
+ * Execute name.
+ */
 using FVisitCallback = TFunctionRef<void(const TCHAR*, const TCHAR*, const TCHAR*, const TCHAR*)>;
 /// Returns false for a class outside the generated SDK's direct parent table.
 using FDescribeClass = bool (*)(const UClass*, FString&, FString&, FVisitCallback);
@@ -55,48 +72,79 @@ using FDescribeClass = bool (*)(const UClass*, FString&, FString&, FVisitCallbac
 class MODBP_API FSDKRegistration final
 {
 public:
-	/// Borrow the native catalog functions until module teardown.
+	/** @brief Installs the generated game's only native parent catalog.
+	 * @param Visit Enumerates live SDK parents with their stable IDs.
+	 * @param Describe Reads the actual overrides of a generated class.
+	 * @pre Both functions remain valid until the registration is destroyed.
+	 * @failure A missing function or duplicate registration is fatal.
+	 */
 	FSDKRegistration(FVisitParents Visit, FDescribeClass Describe);
 	/// Detach the functions before unloading the generated module.
 	~FSDKRegistration();
+	/// Only one registration can own the installed catalog.
 	FSDKRegistration(const FSDKRegistration&) = delete;
+	/** @brief Prevents transfer of the installed callback catalog.
+	 * @return No reference can be obtained because assignment is deleted.
+	 */
 	FSDKRegistration& operator=(const FSDKRegistration&) = delete;
 };
 
-/** @brief Resolve a published native parent without loading a Mod asset.
- * @return A borrowed SDK class, or null for an unknown or ambiguous identity.
+/** @brief Resolves an SDK parent without loading a Mod asset.
+ * @param ParentTypeId Case-sensitive ID from the published native catalog.
+ * @param Scope Lifetime required of the parent class.
+ * @return A borrowed parent, or null outside the game thread or if the
+ * entry is missing, ambiguous or incompatible with the scope.
  */
 MODBP_API UClass* FindParent(const FString& ParentTypeId, Env::EScope Scope);
 
-/// True only for the host-assigned receiver in the innermost live callback.
+/** @brief Tests ownership of the innermost live Blueprint callback.
+ * @param Owner Candidate receiver, possibly null.
+ * @return True only on the game thread for the active, valid receiver.
+ */
 MODBP_API bool IsCurrentOwner(const UObject* Owner);
 
-/** @brief Borrow a matching Event's projected input for synchronous decoding.
- * @return Empty outside this receiver's matching event. The view expires at
- * callback return and must not be stored or exposed as a Blueprint value.
+/** @brief Borrows the active event's projected input for decoding.
+ * @param Owner Receiver of the current event.
+ * @param OperationId Published event ID to match exactly.
+ * @param SignatureId Required event signature.
+ * @return Empty outside a matching event. The borrowed bytes expire on
+ * callback return and must never be exposed as a Blueprint value.
  */
 MODBP_API TConstArrayView<uint8> EventInput(const UObject* Owner, const TCHAR* OperationId, const TCHAR* SignatureId);
 
-/** @brief Run a host-validated manual subscription inside its live ModEnv frame.
+/** @brief Delivers a manual subscription inside its live ModEnv frame.
+ * @param Owner Host-selected receiver in a live World.
+ * @param Call Borrowed event identity and projected input.
+ * @param Context Borrowed call authority for the duration of delivery.
+ * @param Deliver Synchronous host delegate reporting whether it ran.
+ * @param OutError Cleared on entry and populated on failure.
  * @pre ModEnv has checked the subscription, source, receiver and signature.
- * @details Borrow all arguments for this synchronous call. The host chooses
- * and invokes the delegate. Deliver reports whether it actually ran. Failure
- * returns a diagnostic and the previous frame is restored on every exit.
+ * @return True after delivery. The previous frame is restored on every
+ * exit.
  */
 MODBP_API bool DispatchSubscription(UObject& Owner, const Env::FCall& Call, Env::IModCallContext& Context,
-                                   TFunctionRef<bool()> Deliver, FString& OutError);
+                                    TFunctionRef<bool()> Deliver, FString& OutError);
 
-/** @brief Builds a single SDK input using the published little-endian projection.
- * @details Holds copied values only. A failed append invalidates the request.
- * The context and target are resolved by native SDK bindings on the game thread.
+/** @brief Builds a single SDK input using the published little-endian
+ * projection.
+ * @details Holds copied values only. A failed append invalidates the
+ * request.
+ * The context and target are resolved by native SDK bindings on the game
+ * thread.
  */
 class MODBP_API FArguments final
 {
 public:
-	/// Start with the host-issued target token. Only the object token crosses the boundary.
+	/** @brief Begins a request with the target token.
+	 * @param Target Host-issued object token. The context stays on the host.
+	 */
 	explicit FArguments(uint64 Target);
 
-	/// Append a declared scalar in little-endian order, with a canonical boolean.
+	/** @brief Appends a scalar in little-endian order with canonical booleans.
+	 * @tparam T Arithmetic type of at most eight bytes.
+	 * @param Value Declared argument to copy into the owned payload.
+	 * @failure Nonfinite values or a size overflow invalidate this request.
+	 */
 	template <class T> void Add(T Value)
 	{
 		static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8);
@@ -124,14 +172,33 @@ public:
 		}
 	}
 
-	/// Copy bounded UTF-8 text without a terminator. Embedded nulls are rejected.
+	/** @brief Appends length-prefixed UTF-8 without a terminator.
+	 * @param Text Text to encode, limited to 4096 encoded bytes.
+	 * @failure Embedded nulls or a size overflow invalidate this request.
+	 */
 	void AddText(const FString& Text);
-	/// Resolve an engine-object argument by an approved alias in the current owner frame.
+	/** @brief Resolves an object argument in the active receiver's frame.
+	 * @param Owner Receiver authorized to look up this alias.
+	 * @param Alias Game-approved object name.
+	 * @param Type Required published type ID.
+	 * @failure Invalid input or a failed token lookup invalidates this request.
+	 */
 	void AddAlias(const UObject* Owner, const FString& Alias, const TCHAR* Type);
-	/// Submit the current request. Clears Output on encoding, authorization or execution failure.
+	/** @brief Submits the encoded arguments to the current host frame.
+	 * @param Owner Active receiver from the generated wrapper.
+	 * @param OperationId Published API operation to invoke.
+	 * @param SignatureId Expected signature of that operation.
+	 * @param Output Receives result bytes on success and is empty on failure.
+	 * @return False on encoding, authorization or invocation failure.
+	 */
 	bool Call(const UObject* Owner, const TCHAR* OperationId, const TCHAR* SignatureId, TArray<uint8>& Output) const;
 
-	/// Read exactly one scalar result. A type or size mismatch leaves Value zeroed.
+	/** @brief Decodes a result containing exactly one projected scalar.
+	 * @tparam T Arithmetic result type of at most eight bytes.
+	 * @param Output Complete little-endian result buffer.
+	 * @param Value Receives the decoded number or zero on failure.
+	 * @return False for a size mismatch, noncanonical bool or nonfinite value.
+	 */
 	template <class T> static bool Read(TConstArrayView<uint8> Output, T& Value)
 	{
 		static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8);
@@ -168,7 +235,12 @@ public:
 		return true;
 	}
 
-	/// Consume a single scalar from a packed event struct. Failure does not advance Input.
+	/** @brief Consumes one scalar from a packed event struct.
+	 * @tparam T Arithmetic field type of at most eight bytes.
+	 * @param Input Remaining event bytes, advanced only on success.
+	 * @param Value Receives the decoded scalar on success. Discard on failure.
+	 * @return True if the entire field was present and valid.
+	 */
 	template <class T> static bool Take(TConstArrayView<uint8>& Input, T& Value)
 	{
 		constexpr int32 Width = sizeof(T);
@@ -183,7 +255,11 @@ public:
 private:
 	/// SDK alias lookups have no receiver prefix.
 	FArguments() = default;
-	/// Reject a field exceeding the remaining frame budget before appending it.
+	/** @brief Checks capacity before appending to the owned payload.
+	 * @param Size Number of bytes needed for the next field.
+	 * @return False for a previous error, a negative width or a request
+	 * exceeding the 1 MiB limit. Failure remains sticky.
+	 */
 	bool ReserveField(int32 Size);
 	/// Owned input, never retained by the dispatch frame.
 	TArray<uint8> Bytes;
@@ -191,17 +267,24 @@ private:
 	bool bValid = true;
 };
 
-/** @brief Forward one generated API request through the active ModEnv frame.
- * @details Input is borrowed for the call. The owner comes from the bound SDK
- * wrapper. Failure leaves Output empty and never falls back to a native query.
+/** @brief Forwards a generated API request through the active ModEnv frame.
+ * @param Owner Receiver chosen by the bound SDK wrapper.
+ * @param OperationId Nonempty published API identifier.
+ * @param SignatureId Signature required by the generated wrapper.
+ * @param Input Serialized arguments borrowed for this synchronous request.
+ * @param Output Receives result bytes on success and is empty on failure.
+ * @return True if the host accepted and executed the request.
+ * @details Failure never falls back to a native query.
  */
 MODBP_API bool Invoke(const UObject* Owner, const TCHAR* OperationId, const TCHAR* SignatureId,
-                     TConstArrayView<uint8> Input, TArray<uint8>& Output);
+                      TConstArrayView<uint8> Input, TArray<uint8>& Output);
 
-/** @brief Continue the active On callback with its original projected input.
- * @details Called by the host's ContinueBehavior bridge. The guest cannot
- * choose the channel, instance, arguments or continuation. Returns false
- * with a diagnostic outside that owner's frame or on downstream failure.
+/** @brief Continues the active On callback with its original input.
+ * @param Owner Receiver supplied by the host's ContinueBehavior bridge.
+ * @param OutError Cleared on entry and populated on rejection.
+ * @return False outside the owner's On frame or on downstream failure.
+ * @details The host retains the channel, instance, arguments and
+ * continuation.
  */
 MODBP_API bool Next(UObject& Owner, FString& OutError);
 } // namespace Mod::BP

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModWasmProgram.h
  * @brief Checked module limits and owned implementation metadata.
  */
@@ -22,8 +22,10 @@ struct FOperation
 	FString Shape;
 };
 
-/// Compiled override metadata, in guest callback index order. Scheduling
-/// remains with the game. Operations and ordering are requests, never grants.
+/** @brief Compiled override metadata, in guest callback index order.
+ * Scheduling remains with the game. Operations and ordering are requests,
+ * never grants.
+ */
 struct FCallback
 {
 	Env::FCallbackDesc Binding;
@@ -47,18 +49,40 @@ struct FProgram
 	TArray<FOperation> APIs;
 	TArray<FImplementation> Implementations;
 
-	/// Parses a bounded v1 description and matches every WASM class and
-	/// callback one-to-one. Leaves this object empty on failure.
+	/** @brief Parse a bounded v1 description and match every WASM class and
+	 * callback one-to-one.
+	 * @param Bytes Borrowed implementation metadata from guest memory.
+	 * @param Classes Approved package declarations, including non-WASM classes.
+	 * @param OutError Reason for invalid metadata or a declaration mismatch.
+	 * @return True after copying the matched program. Failure leaves this
+	 * object empty.
+	 */
 	bool Decode(TConstArrayView<uint8> Bytes, TConstArrayView<Env::FClassDesc> Classes, FString& OutError);
 };
 
-/// Reject native artifacts, implicit execution and unsupported storage before
-/// compilation. Wasmtime validates the complete module and its function types.
+/** @brief Reject native artifacts, implicit execution and unsupported
+ * storage before compilation.
+ * @details Wasmtime validates the complete module and its function types.
+ * @param Bytes Borrowed raw WASM module.
+ * @param OutError Reason the module failed the format or resource checks.
+ * @return True if the module may proceed to compilation.
+ */
 bool CheckModule(TConstArrayView<uint8> Bytes, FString& OutError);
 
-/// Decode one UTF-8 identifier, refusing truncated, embedded-NUL or lossy text.
+/** @brief Decode one bounded UTF-8 identifier without loss.
+ * @param Data Borrowed start of the encoded name.
+ * @param Length Exact byte count from 1 through 4096, excluding any
+ * terminator.
+ * @param Out Decoded identifier, unchanged on failure.
+ * @return False for missing, oversized, truncated, embedded-NUL or lossy
+ * text.
+ */
 bool ReadName(const uint8* Data, SIZE_T Length, FString& Out);
 
-/// Require exact, case-sensitive runtime operation and projection identity.
+/** @brief Compare the case-sensitive identity of two callback bindings.
+ * @param Left First operation, projection signature and stage.
+ * @param Right Binding to compare against Left.
+ * @return True when all three identifiers match. Scheduling is ignored.
+ */
 bool Matches(const Env::FCallbackDesc& Left, const Env::FCallbackDesc& Right);
 } // namespace Mod::Wasm

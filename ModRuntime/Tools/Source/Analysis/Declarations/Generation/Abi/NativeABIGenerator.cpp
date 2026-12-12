@@ -66,14 +66,10 @@ Json WasmDescriptor(const GenerationModel& Model)
 			Owners[Id] = Extension.ReflectedOwnerPath;
 		}
 	}
-	return {{"version", Wire::Version},
-	        {"target", "wasm32"},
-	        {"module", Wire::Module},
-	        {"imports", {Wire::Invoke.Name, Wire::Next.Name}},
-	        {"exports", Functions},
-	        {"factoryPrefix", Wire::FactoryPrefix},
-	        {"extensionOwners", Owners},
-	        {"encoding", "LittleEndian.LengthPrefixedUTF8.OpaqueU64"}};
+	return {{"version", Wire::Version},  {"target", "wasm32"},
+	        {"module", Wire::Module},    {"imports", {Wire::Invoke.Name, Wire::Next.Name}},
+	        {"exports", Functions},      {"factoryPrefix", Wire::FactoryPrefix},
+	        {"extensionOwners", Owners}, {"encoding", "LittleEndian.LengthPrefixedUTF8.OpaqueU64"}};
 }
 } // namespace
 
@@ -176,7 +172,9 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	Descriptor["projectionHash"] = ProjectionHash;
 
 	std::ostringstream Header, Client;
-	Header << NativeCode::Source(Game + ".modabi.h") << "#pragma once\n\n#if defined(__wasm__)\n#error Host bridge is unavailable to WASM.\n#endif\n#include <stdint.h>\n"
+	Header << NativeCode::Source(Game + ".modabi.h")
+	       << "#pragma once\n\n#if defined(__wasm__)\n#error Host bridge is unavailable to WASM.\n#endif\n#include "
+	          "<stdint.h>\n"
 	       << "#ifdef __cplusplus\n#include <functional>\n#endif\n";
 	Header << "\n#define " << Macro << "_ABI_VERSION 0u\n#define " << Macro << "_ABI_HASH "
 	       << NativeCode::Literal(ABIHash) << "\n\n"
@@ -716,11 +714,13 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		}
 		SDKAPIs.push_back(std::move(Entry));
 	}
-	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null();
+	// A host that publishes portable assets may have no public gameplay operations.
+	const bool bWithoutCalls = Model.APIs.empty() && !Lifecycle.is_null() &&
+	                           (!Model.Extensions.empty() || Model.HostContentContract.is_object());
 	Json SDK{{"format", Tools::ArtifactProtocol::SDKContract.Name},
 	         {"schemaVersion", Tools::ArtifactProtocol::SDKContract.Version},
 	         {"adapterABI", "ContextHandlesV0"},
-	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
+	         {"status", bWithoutCalls || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
 	                        ? "Complete"
 	                        : "Unsupported"},
 	         {"unresolvedTypeCount", 0},

@@ -26,7 +26,7 @@ bool HasArchiveError(const FArchive& Archive)
 	return Archive.IsError() || Archive.IsCriticalError();
 }
 
-/// Exposes only the borrowed range [Start, End) to synchronous package preparation.
+/// Exposes the borrowed range [Start, End) for synchronous verification.
 class FBorrowedArchiveHandle final : public IFileHandle
 {
 public:
@@ -91,7 +91,8 @@ public:
 		const int64 MaxRead = Reader.GetMaxSerializeSize();
 		if (MaxRead > 0 && BytesToRead > MaxRead)
 		{
-			return Reject(TEXT("The package read exceeds the reader's serialization limit."), ELoadError::LimitExceeded);
+			return Reject(TEXT("The package read exceeds the reader's serialization limit."),
+			              ELoadError::LimitExceeded);
 		}
 		Reader.Serialize(Destination, BytesToRead);
 		if (Tell() != Position + BytesToRead || HasArchiveError(Reader))
@@ -185,17 +186,6 @@ bool PrepareBorrowedArchive(FArchive& Archive, const FLoadPolicy& Policy, Privat
 	return bPrepared;
 }
 
-TArray<FLoadResult> TakeLoadResults(TArrayView<FPackageLoad> Loads)
-{
-	TArray<FLoadResult> Results;
-	Results.Reserve(Loads.Num());
-	for (auto& Load : Loads)
-	{
-		Results.Add(MoveTemp(Load.Result));
-	}
-	return Results;
-}
-
 FString FindAdmissionFailure(TConstArrayView<FPackageLoad> Loads, const FPackageSelection& Selection)
 {
 	for (const auto& Load : Loads)
@@ -212,6 +202,24 @@ FString FindAdmissionFailure(TConstArrayView<FPackageLoad> Loads, const FPackage
 	return {};
 }
 } // namespace
+
+TArray<FLoadResult> FModLoaderModule::TakeLoadResults(TArrayView<FPackageLoad> Loads, const FString& Directory,
+                                                      FString PlanError)
+{
+	TArray<FLoadResult> Results;
+	Results.Reserve(Loads.Num() + int32(!PlanError.IsEmpty()));
+	for (auto& Load : Loads)
+	{
+		Results.Add(MoveTemp(Load.Result));
+	}
+	if (!PlanError.IsEmpty())
+	{
+		FLoadResult& Plan = Results.AddDefaulted_GetRef();
+		Plan.Path = Directory;
+		Fail(Plan, ELoadError::PlanRejected, MoveTemp(PlanError));
+	}
+	return Results;
+}
 
 FLoadResult FModLoaderModule::LoadPackage(const FString& Path, const FLoadPolicy& Policy)
 {
@@ -232,9 +240,31 @@ FLoadResult FModLoaderModule::LoadPackage(FArchive& Archive, const FLoadPolicy& 
 TArray<FLoadResult> FModLoaderModule::LoadPackageSet(const TArray<FString>& Paths, const FLoadPolicy& Policy)
 {
 	const FString Source;
-	TArray<FLoadResult> Results = LoadBatch(Source, Policy, &Paths);
+	TArray<FLoadResult> Results = LoadBatch(Source, Policy, &Paths, ELoadOrigin::Manual);
 	PublishCompletion(ELoadOrigin::Manual, Source, Results);
 	return Results;
+}
+
+bool FModLoaderModule::BeginProfileLoad(const TArray<FString>& Paths, const FLoadPolicy& Policy,
+                                        TArray<FLoadResult>& Results)
+{
+	check(IsInGameThread());
+	Results = LoadBatch({}, Policy, &Paths, ELoadOrigin::Profile);
+	if (Results.IsEmpty() && !Paths.IsEmpty() && PendingContent)
+	{
+		return true;
+	}
+	PublishCompletion(ELoadOrigin::Profile, {}, Results);
+	return false;
+}
+
+void FModLoaderModule::CancelProfileLoad()
+{
+	check(IsInGameThread());
+	if (GetContentPreparationProgress().Origin == ELoadOrigin::Profile)
+	{
+		CancelContentPreparation();
+	}
 }
 
 bool FModLoaderModule::RequestUnload(const FString& ModId, FString& Error)
@@ -246,7 +276,7 @@ bool FModLoaderModule::RequestUnload(const FString& ModId, FString& Error)
 		Error = TEXT("Request Mod unload on the game thread.");
 		return false;
 	}
-	if (bLoading || bBroadcasting)
+	if (bLoading || bBroadcasting || PendingContent)
 	{
 		Error = TEXT("A Mod load, unload or completion callback is in progress.");
 		return false;
@@ -285,7 +315,7 @@ bool FModLoaderModule::RequestUnload(const FString& ModId, FString& Error)
 TArray<FLoadResult> FModLoaderModule::LoadDirectory(const FString& Directory, const FLoadPolicy& Policy)
 {
 	const FString Path = FPaths::ConvertRelativePathToFull(Directory);
-	TArray<FLoadResult> Results = LoadBatch(Path, Policy, nullptr);
+	TArray<FLoadResult> Results = LoadBatch(Path, Policy, nullptr, ELoadOrigin::Manual);
 	PublishCompletion(ELoadOrigin::Manual, Path, Results);
 	return Results;
 }
@@ -341,12 +371,15 @@ void FModLoaderModule::RequireRestart(const FString& Reason)
 
 FLoadResult FModLoaderModule::LoadPackageImpl(FString Path, FArchive* Archive, const FLoadPolicy& Policy)
 {
-	FPackageLoad Load;
+	TArray<FPackageLoad> Loads;
+	auto& Load = Loads.AddDefaulted_GetRef();
 	Load.Result.Path = MoveTemp(Path);
 	if (CanLoad(Policy, Load.Result))
 	{
 		TGuardValue<bool> Loading(bLoading, true);
-		const Private::FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds};
+		uint64 RemainingBytes = Private::FPreparationBudget::PortableByteLimit();
+		const Private::FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds, nullptr,
+		                                         &RemainingBytes};
 		const bool bPrepared = Archive ? PrepareBorrowedArchive(*Archive, Policy, Budget, Load)
 		                               : PrepareArchive(Policy, Budget, Load.Result, Load.Prepared);
 		if (bPrepared && Budget.IsExpired())
@@ -355,15 +388,16 @@ FLoadResult FModLoaderModule::LoadPackageImpl(FString Path, FArchive* Archive, c
 		}
 		else if (bPrepared)
 		{
-			CommitPackages(MakeArrayView(&Load, 1), Policy);
+			CommitPackages(Loads, Policy, ELoadOrigin::Manual, {}, Budget.Deadline);
 		}
 	}
-	PublishCompletion(ELoadOrigin::Manual, Load.Result.Path, MakeArrayView(&Load.Result, 1));
-	return MoveTemp(Load.Result);
+	auto& Result = Loads[0].Result;
+	PublishCompletion(ELoadOrigin::Manual, Result.Path, MakeArrayView(&Result, 1));
+	return MoveTemp(Result);
 }
 
 TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const FLoadPolicy& Policy,
-                                                const TArray<FString>* ExplicitPaths, bool bStartup)
+                                                const TArray<FString>* ExplicitPaths, ELoadOrigin Origin)
 {
 	FLoadResult ScanResult;
 	ScanResult.Path = Directory;
@@ -374,6 +408,8 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 	TGuardValue<bool> Loading(bLoading, true);
 	TArray<FString> Paths;
 	const double Deadline = FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds;
+	uint64 RemainingBytes = Private::FPreparationBudget::PortableByteLimit();
+	const Private::FPreparationBudget Budget{Deadline, nullptr, &RemainingBytes};
 	if (ExplicitPaths)
 	{
 		if (ExplicitPaths->Num() > MaxCandidates)
@@ -389,11 +425,11 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 	}
 	else
 	{
-		if (!Private::FindArchives({Deadline}, Paths, ScanResult))
+		if (!Private::FindArchives(Budget, Paths, ScanResult))
 		{
 			return {MoveTemp(ScanResult)};
 		}
-		if (bStartup)
+		if (Origin == ELoadOrigin::Startup)
 		{
 			DirectoryWatch.RecordStartupPaths(Paths);
 		}
@@ -411,7 +447,7 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 		}
 		else
 		{
-			PrepareArchive(Policy, {Deadline}, Load.Result, Load.Prepared);
+			PrepareArchive(Policy, Budget, Load.Result, Load.Prepared);
 		}
 	}
 
@@ -425,18 +461,11 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 				     TEXT("The scan timed out before the package set could be resolved."));
 			}
 		}
-		return TakeLoadResults(Loads);
+		return TakeLoadResults(Loads, Directory, {});
 	}
 
-	FString PlanError = CommitPackages(Loads, Policy);
-	TArray<FLoadResult> Results = TakeLoadResults(Loads);
-	if (!PlanError.IsEmpty())
-	{
-		FLoadResult& Plan = Results.AddDefaulted_GetRef();
-		Plan.Path = Directory;
-		Fail(Plan, ELoadError::PlanRejected, MoveTemp(PlanError));
-	}
-	return Results;
+	FString PlanError = CommitPackages(Loads, Policy, Origin, Directory, Deadline);
+	return TakeLoadResults(Loads, Directory, MoveTemp(PlanError));
 }
 
 bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Result)
@@ -454,6 +483,8 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 		bRescanWhenSessionEnds = true;
 		return Fail(Result, ELoadError::Busy, TEXT("Extension package changes take effect in the next session."));
 	}
+	// Watched archives were filtered against the scan worker's policy
+	// snapshot. Admission must use the game thread's current selection.
 	if (!Package.MatchesSelection(Policy.Selection))
 	{
 		return Fail(Result, ELoadError::NotSelected, TEXT("The host did not select this archive."));
@@ -503,13 +534,14 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 	return true;
 }
 
-FString FModLoaderModule::CommitPackages(TArrayView<FPackageLoad> Loads, const FLoadPolicy& Policy)
+FString FModLoaderModule::CommitPackages(TArray<FPackageLoad>& Loads, const FLoadPolicy& Policy, ELoadOrigin Origin,
+                                         const FString& Directory, double Deadline)
 {
 	// A candidate from an existing mount has no archive to commit.
 	struct FCandidate
 	{
 		const FMountedPackage* Package;
-		FPackageLoad* PendingLoad = nullptr;
+		int32 LoadIndex = INDEX_NONE;
 	};
 	TArray<FCandidate> Candidates;
 	Candidates.Reserve(Mounted.Num() + Loads.Num());
@@ -520,11 +552,12 @@ FString FModLoaderModule::CommitPackages(TArrayView<FPackageLoad> Loads, const F
 			Candidates.Add({&Record.Package});
 		}
 	}
-	for (auto& Load : Loads)
+	for (int32 Index = 0; Index < Loads.Num(); ++Index)
 	{
-		if (Load.Result.IsSuccess() && AdmitPackage(Policy, Load.Result))
+		auto& Result = Loads[Index].Result;
+		if (Result.IsSuccess() && AdmitPackage(Policy, Result))
 		{
-			Candidates.Add({&Load.Result.Package, &Load});
+			Candidates.Add({&Result.Package, Index});
 		}
 	}
 
@@ -553,33 +586,43 @@ FString FModLoaderModule::CommitPackages(TArrayView<FPackageLoad> Loads, const F
 		return PlanError;
 	}
 
-	TArray<FPackageLoad*> MountOrder;
+	// Only indices survive the transfer of a deferred batch to the ticker.
+	TArray<int32> MountOrder;
 	MountOrder.Reserve(Order.Num());
 	for (const int32 Index : Order)
 	{
-		if (auto* Load = Candidates[Index].PendingLoad)
+		const int32 LoadIndex = Candidates[Index].LoadIndex;
+		if (LoadIndex != INDEX_NONE)
 		{
-			MountOrder.Add(Load);
+			MountOrder.Add(LoadIndex);
 		}
 	}
-	return MountInDependencyOrder(MountOrder, Loads);
+	return PrepareAndMount(Loads, MoveTemp(MountOrder), Origin, Directory, Deadline);
 }
 
-FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<FPackageLoad*> MountOrder,
-                                                 TArrayView<FPackageLoad> Loads)
+FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<int32> MountOrder, TArrayView<FPackageLoad> Loads,
+                                                 Private::FPreparationBudget Budget)
 {
 	FString PlanError;
 	TSet<const FPackageLoad*> Committed;
 	TArray<FPackageLoad*> NewMounts;
-	for (auto* Load : MountOrder)
+	for (const int32 Index : MountOrder)
 	{
+		auto* Load = &Loads[Index];
 		FLoadResult& Result = Load->Result;
 		if (!PlanError.IsEmpty())
 		{
 			Fail(Result, ELoadError::PlanRejected, PlanError);
 			continue;
 		}
-		Commit(Load->Prepared, Result);
+		if (Budget.IsExpired())
+		{
+			Fail(Result, ELoadError::TimedOut, TEXT("The Mod batch expired before mounting."));
+		}
+		else
+		{
+			Commit(Load->Prepared, Result, Budget);
+		}
 		if (!Result.IsSuccess())
 		{
 			PlanError = Result.Package.ModId + TEXT(": ") + Result.Detail;
@@ -591,6 +634,24 @@ FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<FPackageLoad*> 
 			NewMounts.Add(Load);
 		}
 	}
+	if (PlanError.IsEmpty() && !NewMounts.IsEmpty())
+	{
+		// Map growth can relocate records during Commit. Take references only
+		// once the complete set is staged and before exposing any new lease.
+		TArray<Private::FMountedResources*> Registrations;
+		for (const auto* Load : NewMounts)
+		{
+			Registrations.Add(&Mounted.FindChecked(Load->Result.Package.ModId).Resources);
+		}
+		if (!CanMountInCurrentSession() || bNeedsRestart || Budget.IsExpired())
+		{
+			PlanError = TEXT("Mod content preparation expired or the session ended before publication.");
+		}
+		else if (!Private::PublishRegistries(Registrations, PlanError) && PlanError.IsEmpty())
+		{
+			PlanError = TEXT("The Mod asset registries could not be published.");
+		}
+	}
 	if (!PlanError.IsEmpty())
 	{
 		RollBackMounts(NewMounts, PlanError);
@@ -599,7 +660,9 @@ FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<FPackageLoad*> 
 	{
 		for (const auto* Load : NewMounts)
 		{
-			WatchExclusions.Remove(Load->Result.Package.ModId);
+			const FString& Id = Load->Result.Package.ModId;
+			Mounted.FindChecked(Id).bPendingCommit = false;
+			WatchExclusions.Remove(Id);
 		}
 	}
 
@@ -695,8 +758,9 @@ void FModLoaderModule::TickWatchedDirectory()
 		}
 		if (!Loads.IsEmpty())
 		{
-			CommitPackages(Loads, WatchPolicy);
-			Results = TakeLoadResults(Loads);
+			const FString Directory = DirectoryWatch.GetDirectory();
+			CommitPackages(Loads, WatchPolicy, ELoadOrigin::DirectoryWatch, Directory, Changes.Deadline);
+			Results = TakeLoadResults(Loads, Directory, {});
 		}
 	}
 	if (!Results.IsEmpty())
@@ -709,7 +773,7 @@ void FModLoaderModule::TickWatchedDirectory()
 
 void FModLoaderModule::NotifyBeforeUnload(FMountedRecord& Record)
 {
-	if (!Record.bUnloadNotified)
+	if (!Record.bPendingCommit && !Record.bUnloadNotified)
 	{
 		Record.bUnloadNotified = true;
 		BroadcastBeforeUnload(Record.Package);
@@ -835,7 +899,7 @@ void FModLoaderModule::ReleaseRemovedPackages()
 
 bool FModLoaderModule::CanMountInCurrentSession() const
 {
-	return !IsRunningCommandlet() && (Private::IsGameProcess() || IsPIEActive());
+	return !IsEngineExitRequested() && !IsRunningCommandlet() && (Private::IsGameProcess() || IsPIEActive());
 }
 
 bool FModLoaderModule::CanLoad(const FLoadPolicy& Policy, FLoadResult& Result) const
@@ -844,7 +908,7 @@ bool FModLoaderModule::CanLoad(const FLoadPolicy& Policy, FLoadResult& Result) c
 	{
 		return Fail(Result, ELoadError::WrongThread, TEXT("Call the mod loader on the game thread."));
 	}
-	if (bLoading)
+	if (bLoading || PendingContent)
 	{
 		return Fail(Result, ELoadError::Busy, TEXT("A mod load is already in progress."));
 	}
@@ -860,7 +924,7 @@ bool FModLoaderModule::CanLoad(const FLoadPolicy& Policy, FLoadResult& Result) c
 	return Private::ValidatePolicy(Policy, Result);
 }
 
-void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Result)
+void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Result, Private::FPreparationBudget Budget)
 {
 	if (bNeedsRestart)
 	{
@@ -891,7 +955,7 @@ void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Res
 		return;
 	}
 	FMountedRecord Record;
-	if (Private::MountPrepared(Prepared, Result, Record.Resources))
+	if (Private::MountPrepared(Prepared, Result, Record.Resources, Budget))
 	{
 		Record.Package = Result.Package;
 		Record.SourcePath = Result.Path;

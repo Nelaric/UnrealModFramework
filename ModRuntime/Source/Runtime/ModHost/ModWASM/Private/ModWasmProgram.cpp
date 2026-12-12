@@ -1,8 +1,10 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Parse only storage boundaries and the guest-owned description here. The
 // engine validates core WASM and supplies authoritative external signatures.
 #include "ModWasmProgram.h"
 #include "Containers/StringConv.h"
+
+#include <cstring>
 
 namespace Mod::Wasm
 {
@@ -132,9 +134,9 @@ bool ReadCallbacks(FReader& Reader, FImplementation& Implementation)
 		auto& Entry = Callback.Binding;
 		uint32 Priority;
 		if (!Reader.Name(Entry.OperationId) || !Reader.Name(Entry.SignatureId) || !Reader.Name(Entry.Stage) ||
-		    !Reader.Word(Callback.Width) || Callback.Width >= Protocol::MaxBytes ||
-		    !Reader.Word(Callback.Operations) || Callback.Operations > 31 || !Reader.Word(Priority) ||
-		    !Reader.Names(Callback.Before) || !Reader.Names(Callback.After))
+		    !Reader.Word(Callback.Width) || Callback.Width >= Protocol::MaxBytes || !Reader.Word(Callback.Operations) ||
+		    Callback.Operations > 31 || !Reader.Word(Priority) || !Reader.Names(Callback.Before) ||
+		    !Reader.Names(Callback.After))
 		{
 			return false;
 		}
@@ -144,7 +146,8 @@ bool ReadCallbacks(FReader& Reader, FImplementation& Implementation)
 		const bool bEvent = Entry.Stage.Equals(TEXT("Event"), ESearchCase::CaseSensitive);
 		const bool bOn = Entry.Stage.Equals(TEXT("On"), ESearchCase::CaseSensitive);
 		if (Match == INDEX_NONE || Used.Contains(Match) || bLifecycle != (Callback.Width == 0) ||
-		    (bLifecycle && !Entry.SignatureId.Equals(UTF8_TO_TCHAR(Protocol::LifecycleSignature), ESearchCase::CaseSensitive)) ||
+		    (bLifecycle &&
+		     !Entry.SignatureId.Equals(UTF8_TO_TCHAR(Protocol::LifecycleSignature), ESearchCase::CaseSensitive)) ||
 		    ((bLifecycle || bEvent) && Callback.Operations != 0) || (bOn && Callback.Operations != 8) ||
 		    (!bOn && (Callback.Operations & 8)) ||
 		    (!bOn && !bLifecycle && !bEvent && !Entry.Stage.Equals(TEXT("Pre"), ESearchCase::CaseSensitive) &&
@@ -160,7 +163,7 @@ bool ReadCallbacks(FReader& Reader, FImplementation& Implementation)
 
 bool ReadName(const uint8* Data, SIZE_T Length, FString& Out)
 {
-	if (!Data || Length == 0 || Length > 4096 || FMemory::Memchr(Data, 0, Length))
+	if (!Data || Length == 0 || Length > 4096 || std::memchr(Data, 0, Length))
 	{
 		return false;
 	}
@@ -215,8 +218,7 @@ bool CheckModule(TConstArrayView<uint8> Bytes, FString& OutError)
 		if (Id == 2 || Id == 3 || Id == 7)
 		{
 			uint32 Count;
-			if (!FReader{Section}.Leb(Count) ||
-			    Count > (Id == 2 ? MaxImports : (Id == 7 ? MaxClasses + 7 : 65536u)))
+			if (!FReader{Section}.Leb(Count) || Count > (Id == 2 ? MaxImports : (Id == 7 ? MaxClasses + 7 : 65536u)))
 			{
 				OutError = TEXT("WASM module exceeds declaration limits.");
 				return false;

@@ -74,7 +74,8 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	if (Batch.at("status") != "Complete" || Batch.at("unresolvedTypeCount") != 0 ||
 	    Batch.at("target") != Target.at("TargetName") || Batch.at("platform") != Target.at("Platform") ||
 	    Batch.at("configuration") != Target.at("Configuration") ||
-	    !Tools::GameTarget::MatchesReceipt(Platform, Architecture, ContextDocument::Text(Target, "Architecture")))
+	    !Tools::GameTarget::MatchesHostReceipt(Platform, Architecture, ContextDocument::Text(Target, "Architecture"),
+	                                           Target.value("TargetType", "")))
 	{
 		throw std::runtime_error("The UBT receipt does not match the completed generation.");
 	}
@@ -111,7 +112,8 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 		    Variant.at("platform") != Platform || Variant.at("architecture") != Architecture ||
 		    Variant.at("configuration") != Batch.at("configuration"))
 		{
-			throw std::runtime_error("Mobile link verification requires a matching monolithic Game or Client generation.");
+			throw std::runtime_error(
+			    "Mobile link verification requires a matching monolithic Game or Client generation.");
 		}
 		MobileGame = Rules.at("game");
 		if (Owners.empty())
@@ -152,7 +154,7 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 			const auto Map = ContextDocument::ReadJson(File);
 			for (const auto& [Name, Image] : Map.at("Modules").items())
 			{
-				if (Owners.contains(Name))
+				if (Owners.contains(Name) || (Name == "ModLoader" && Batch.contains("hostContentDigest")))
 				{
 					const auto Path = Path::ResolvePath(File.parent_path(), Image.get<std::string>());
 					if ((!BuildId.empty() && Map.at("BuildId") != BuildId) || !Modules.emplace(Name, Path).second)
@@ -172,8 +174,9 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	for (const auto& Owner : Owners)
 	{
 		const bool Modular = Modules.contains(Owner);
-		const fs::path Image = bMobile ? MobileImage
-		                              : Modular ? Modules.at(Owner) : ProductPath(ContextDocument::Text(Target, "Launch"));
+		const fs::path Image = bMobile   ? MobileImage
+		                       : Modular ? Modules.at(Owner)
+		                                 : ProductPath(ContextDocument::Text(Target, "Launch"));
 		const std::string Kind = Modular || Platform == "Android" ? "DynamicLibrary" : "Executable";
 		if (!Products.contains(Image) || Products.at(Image) != Kind)
 		{
@@ -232,6 +235,25 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	     {"target", "platform", "architecture", "configuration", "contractHash", "projectionHash", "nativeABIHash"})
 	{
 		Record[Field] = Batch.at(Field);
+	}
+	if (Batch.contains("hostContentDigest"))
+	{
+		const auto Digest = ContextDocument::Text(Batch, "hostContentDigest");
+		Hash::RequireDigest(Digest, "hostContentDigest");
+		// The owner bindings and the runtime may be separate images. Validate
+		// the exact contract compiled into the loader that accepts the archive.
+		const bool ModularLoader = Modules.contains("ModLoader");
+		const fs::path Loader = bMobile         ? MobileImage
+		                        : ModularLoader ? Modules.at("ModLoader")
+		                                        : ProductPath(ContextDocument::Text(Target, "Launch"));
+		const std::string LoaderKind = ModularLoader || Platform == "Android" ? "DynamicLibrary" : "Executable";
+		if (!Products.contains(Loader) || Products.at(Loader) != LoaderKind)
+		{
+			throw std::runtime_error("The UBT products do not identify the runtime ModLoader image.");
+		}
+		BinaryInspector::ValidateHostBinary(Loader, Platform, Architecture, LoaderKind,
+		                                    "UMF_ContentContract_" + Digest);
+		Record["hostContentDigest"] = Digest;
 	}
 	if (bMobile)
 	{

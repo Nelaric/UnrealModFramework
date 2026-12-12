@@ -1,0 +1,861 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPropertyReader.cpp
+ * @brief Interprets UE 5.6 tagged properties without interning names.
+ * @details Tag lengths count the expanded data. The input cursor counts
+ * portable bytes and accepts a resource only at a compatible value.
+ */
+#include "ModPropertyValidator.h"
+
+#include "Algo/BinarySearch.h"
+#include "ModPerPlatformProperty.h"
+#include "UObject/ObjectMacros.h"
+
+namespace ModContent
+{
+namespace PropertyValidation
+{
+constexpr int32 MaxDepth = 32;
+constexpr int32 MaxFields = 65535;
+constexpr int32 MaxTypeNodes = 64;
+constexpr int32 MaxElements = 1024 * 1024;
+constexpr int32 MaxStringUnits = 16 * 1024 * 1024;
+
+/// UE 5.6 binary tag options, independent of the address of FProperty.
+enum ETagFlags : uint8
+{
+	HasIndex = 1,
+	HasGuid = 2,
+	HasExtensions = 4,
+	Native = 8,
+	TrueValue = 16,
+	Skipped = 32
+};
+
+/// Each child occupies a complete contiguous subtree.
+struct FTypeNode
+{
+	FStringView Name;
+	int32 Children = 0;
+	int32 Next = 0;
+};
+
+using FTypeTree = TArray<FTypeNode, TInlineAllocator<8>>;
+
+/// Borrowed names keep the identity comparison independent of the name pool.
+struct FFieldKey
+{
+	FStringView Name;
+	int32 Number;
+	int32 ArrayIndex;
+
+	bool operator<(const FFieldKey& Other) const
+	{
+		const int32 Order = Name.Compare(Other.Name, ESearchCase::IgnoreCase);
+		if (Order != 0)
+		{
+			return Order < 0;
+		}
+		return Number == Other.Number ? ArrayIndex < Other.ArrayIndex : Number < Other.Number;
+	}
+};
+
+int32 ScalarSize(const FTypeNode& Type)
+{
+	const FStringView Name = Type.Name;
+	if (Name == TEXT("Int8Property") || (Name == TEXT("ByteProperty") && !Type.Children))
+	{
+		return 1;
+	}
+	if (Name == TEXT("Int16Property") || Name == TEXT("UInt16Property"))
+	{
+		return 2;
+	}
+	if (Name == TEXT("IntProperty") || Name == TEXT("Int32Property") || Name == TEXT("UInt32Property") ||
+	    Name == TEXT("FloatProperty"))
+	{
+		return 4;
+	}
+	if (Name == TEXT("Int64Property") || Name == TEXT("UInt64Property") || Name == TEXT("DoubleProperty"))
+	{
+		return 8;
+	}
+	return Name == TEXT("LazyObjectProperty") ? 16 : 0;
+}
+
+int32 NativeWidth(FStringView Name)
+{
+	if (Name == TEXT("Color"))
+	{
+		return 4;
+	}
+	if (Name == TEXT("DateTime") || Name == TEXT("Timespan") || Name == TEXT("IntPoint") || Name == TEXT("Vector2f") ||
+	    Name == TEXT("FrameRate"))
+	{
+		return 8;
+	}
+	if (Name == TEXT("Vector3f") || Name == TEXT("IntVector") || Name == TEXT("Rotator3f"))
+	{
+		return 12;
+	}
+	if (Name == TEXT("Guid") || Name == TEXT("LinearColor") || Name == TEXT("Vector2D") || Name == TEXT("Vector2d") ||
+	    Name == TEXT("Vector4f") || Name == TEXT("Quat4f"))
+	{
+		return 16;
+	}
+	if (Name == TEXT("Vector") || Name == TEXT("Vector3d") || Name == TEXT("Rotator") || Name == TEXT("Rotator3d"))
+	{
+		return 24;
+	}
+	if (Name == TEXT("Quat") || Name == TEXT("Quat4d") || Name == TEXT("Vector4") || Name == TEXT("Vector4d") ||
+	    Name == TEXT("Plane"))
+	{
+		return 32;
+	}
+	return 0;
+}
+
+/// The four per-platform structs have a cooked marker plus their value.
+uint8 PlatformType(FStringView Name)
+{
+	using PerPlatform::EType;
+	if (Name == TEXT("PerPlatformInt"))
+	{
+		return static_cast<uint8>(EType::Int);
+	}
+	if (Name == TEXT("PerPlatformFloat"))
+	{
+		return static_cast<uint8>(EType::Float);
+	}
+	if (Name == TEXT("PerPlatformBool"))
+	{
+		return static_cast<uint8>(EType::Bool);
+	}
+	return Name == TEXT("PerPlatformFrameRate") ? static_cast<uint8>(EType::FrameRate) : 0;
+}
+
+/** @brief One bounded cursor is shared by all nested property readers.
+ * Restrict the limit to the current value before following any length or
+ * reference.
+ */
+class FTagReader
+{
+public:
+	FTagReader(const FPortablePackage& Source, const FPortableExport& Object)
+	    : Package(Source), Bytes(Object.Data), Fixups(Object.Relocations), Pos(Object.ScriptStart),
+	      Limit(Object.ScriptEnd), Next(Algo::LowerBoundBy(Fixups, Pos, &FRelocation::Offset))
+	{
+	}
+
+	int32 Tell() const
+	{
+		return Pos;
+	}
+
+	bool Root(TArray<FPropertySpan>& Spans)
+	{
+		uint8 Control, Operation;
+		return Read(Control) && (!Control || (Control == 2 && Read(Operation) && Operation <= 5)) &&
+		       Fields(&Spans, 0) && Pos == Limit;
+	}
+
+	bool NativeTags(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans)
+	{
+		if (Object.Class >= 0 || (Object.ObjectFlags & RF_ClassDefaultObject))
+		{
+			return true;
+		}
+		const auto& Type = Package.Imports[-Object.Class - 1];
+		const FString& Class = Type.ObjectName;
+		if (Package.Imports[-Type.Outer - 1].ObjectName != TEXT("/Script/Engine") ||
+		    (Class != TEXT("DataTable") && Class != TEXT("CurveTable") && Class != TEXT("MaterialInstanceConstant") &&
+		     Class != TEXT("Material")))
+		{
+			return true;
+		}
+		// These classes append secondary tagged regions after their object
+		// GUID. They are outside the primary script property markers.
+		Limit = Bytes.Num();
+		uint32 HasGuid;
+		if (Object.ScriptStart || !Read(HasGuid) || HasGuid > 1 || (HasGuid && !Skip(16)))
+		{
+			return false;
+		}
+		if (Class == TEXT("DataTable") || Class == TEXT("CurveTable"))
+		{
+			return Rows(Class == TEXT("CurveTable")) && Pos == Limit;
+		}
+		return Material(Class == TEXT("MaterialInstanceConstant"), Spans) && Pos == Limit;
+	}
+
+private:
+	bool Rows(bool bCurve)
+	{
+		int32 Count;
+		uint8 Mode;
+		if (!Read(Count) || Count < 0 || Count > MaxElements || Count > (Limit - Pos) / 16 ||
+		    (bCurve && (!Read(Mode) || Mode > 2 || (Count && !Mode))))
+		{
+			return false;
+		}
+		TArray<FFieldKey> RowsSeen;
+		RowsSeen.Reserve(Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const auto* Token = Symbol(ERelocation::Name, 8);
+			if (!Token || (!Token->Number && Package.Names[Token->Index] == TEXT("None")) || !Fields(nullptr, 0))
+			{
+				return false;
+			}
+			RowsSeen.Add({FStringView(Package.Names[Token->Index]), Token->Number, 0});
+		}
+		RowsSeen.Sort();
+		for (int32 I = 1; I < RowsSeen.Num(); ++I)
+		{
+			if (!(RowsSeen[I - 1] < RowsSeen[I]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
+	{
+		uint32 Expressions;
+		if (!Read(Expressions) || Expressions > 1 || (!bInstance && !Expressions) ||
+		    (Expressions && !Fields(nullptr, 0)))
+		{
+			return false;
+		}
+		bool bNeedsProgram = !bInstance;
+		if (bInstance)
+		{
+			uint32 Cache;
+			if (!Read(Cache) || Cache != 1 || !Fields(nullptr, 0))
+			{
+				return false;
+			}
+			for (const FPropertySpan& Span : Spans)
+			{
+				if (!Span.Number && !Span.bSkipped && Span.Name == TEXT("bHasStaticPermutationResource"))
+				{
+					if (Span.ArrayIndex || Span.Type != TEXT("BoolProperty"))
+					{
+						return false;
+					}
+					bNeedsProgram = Span.bBoolValue;
+				}
+			}
+		}
+		if (!bNeedsProgram)
+		{
+			return Pos == Limit;
+		}
+		const auto* Program = Symbol(ERelocation::Resource, 1);
+		return Program && Package.Resources[Program->Index].Kind == TEXT("Material");
+	}
+
+	bool Skip(int32 Count)
+	{
+		if (Count < 0 || Count > Limit - Pos || (Fixups.IsValidIndex(Next) && Fixups[Next].Offset < Pos + Count))
+		{
+			return false;
+		}
+		Pos += Count;
+		return true;
+	}
+
+	template <typename T> bool Read(T& Value)
+	{
+		if (!Skip(sizeof(T)))
+		{
+			return false;
+		}
+		Value = FPlatformMemory::ReadUnaligned<T>(Bytes.GetData() + Pos - sizeof(T));
+		return true;
+	}
+
+	const FRelocation* Symbol(ERelocation Kind, int32 Width)
+	{
+		if (Width > Limit - Pos || !Fixups.IsValidIndex(Next) || Fixups[Next].Offset != Pos ||
+		    Fixups[Next].Kind != Kind)
+		{
+			return nullptr;
+		}
+		Pos += Width;
+		return &Fixups[Next++];
+	}
+
+	bool Name()
+	{
+		return Symbol(ERelocation::Name, 8) != nullptr;
+	}
+
+	bool ObjectRef()
+	{
+		int32 Null;
+		return Symbol(ERelocation::Object, 4) || (Read(Null) && !Null);
+	}
+
+	bool ReadType(FTypeTree& Tree, int32 Depth)
+	{
+		const FRelocation* Token = Symbol(ERelocation::Name, 8);
+		int32 Count;
+		if (!Token || (!Depth && Token->Number) || Depth >= MaxDepth || Tree.Num() == MaxTypeNodes || !Read(Count) ||
+		    Count < 0 || Count > MaxTypeNodes - Tree.Num() - 1)
+		{
+			return false;
+		}
+		const int32 At = Tree.Add(FTypeNode{FStringView(Package.Names[Token->Index]), Count});
+		for (int32 I = 0; I < Count; ++I)
+		{
+			if (!ReadType(Tree, Depth + 1))
+			{
+				return false;
+			}
+		}
+		Tree[At].Next = Tree.Num();
+		return true;
+	}
+
+	bool ReadFlags(uint8 Flags, FPropertySpan& Span, bool& Experimental)
+	{
+		if ((Flags & ~0x3f) || ((Flags & TrueValue) && Span.Type != TEXT("BoolProperty")) ||
+		    ((Flags & HasIndex) && (!Read(Span.ArrayIndex) || Span.ArrayIndex <= 0 || Span.ArrayIndex >= MaxFields)) ||
+		    ((Flags & HasGuid) && !Skip(16)))
+		{
+			return false;
+		}
+		Span.bBoolValue = (Flags & TrueValue) != 0;
+		Span.bSkipped = (Flags & Skipped) != 0;
+		if (Flags & HasExtensions)
+		{
+			uint8 Extension, Operation;
+			uint32 Logic;
+			if (!Read(Extension) || Extension != 2 || !Read(Operation) || Operation > 5 || !Read(Logic) || Logic > 1)
+			{
+				return false;
+			}
+			Experimental = Logic != 0;
+		}
+		return true;
+	}
+
+	// Size was backpatched before replacing per-platform scalars by one-byte
+	// markers. Shrink the expected end as each included marker is visited.
+	bool StoredEnd(int32 Size, int32& End) const
+	{
+		int64 Stop = int64(Pos) + Size;
+		for (int32 I = Next; Fixups.IsValidIndex(I) && Fixups[I].Offset < Stop; ++I)
+		{
+			const auto& Fixup = Fixups[I];
+			if (Fixup.Kind == ERelocation::Resource)
+			{
+				const int32 Width = PerPlatform::NativeSize(Package.Resources[Fixup.Index]);
+				if (!Width || Width > Stop - Fixup.Offset)
+				{
+					return false;
+				}
+				Stop -= Width - 1;
+			}
+			else if ((Fixup.Kind == ERelocation::Name ? 8 : 4) > Stop - Fixup.Offset)
+			{
+				return false;
+			}
+		}
+		if (Stop > Limit)
+		{
+			return false;
+		}
+		End = static_cast<int32>(Stop);
+		return true;
+	}
+
+	bool Tag(FPropertySpan& Span, int32 Depth)
+	{
+		FTypeTree Type;
+		int32 Size, End;
+		uint8 Flags;
+		bool Experimental = false;
+		if (!ReadType(Type, 0) || !Read(Size) || Size < 0 || Size > MaxSectionSize || !Read(Flags))
+		{
+			return false;
+		}
+		Span.Type = Type[0].Name;
+		if (!ReadFlags(Flags, Span, Experimental) || !StoredEnd(Size, End))
+		{
+			return false;
+		}
+
+		const int32 First = Next;
+		Span.Offset = Pos;
+		Span.Size = End - Pos;
+		TGuardValue<int32> Guard(Limit, End);
+		if (Span.bSkipped || Span.Type == TEXT("BoolProperty"))
+		{
+			return !Size && !Type[0].Children;
+		}
+		if (!Value(Type, 0, (Flags & Native) != 0, Experimental, true, Depth) || Pos != Limit)
+		{
+			return false;
+		}
+		Span.Relocations = Fixups.Slice(First, Next - First);
+		return true;
+	}
+
+	bool Fields(TArray<FPropertySpan>* RootSpans, int32 Depth)
+	{
+		TArray<FFieldKey, TInlineAllocator<8>> Keys;
+		for (;;)
+		{
+			const FRelocation* Token = Symbol(ERelocation::Name, 8);
+			if (!Token)
+			{
+				return false;
+			}
+			FPropertySpan Span;
+			Span.Name = Package.Names[Token->Index];
+			Span.Number = Token->Number;
+			if (!Span.Number && Span.Name == TEXT("None"))
+			{
+				break;
+			}
+			if (Keys.Num() >= MaxFields || --RemainingTags < 0 || !Tag(Span, Depth))
+			{
+				return false;
+			}
+			Keys.Add({Span.Name, Span.Number, Span.ArrayIndex});
+			if (RootSpans)
+			{
+				RootSpans->Add(Span);
+			}
+		}
+		// A field may appear once at each static array index. Duplicate tags
+		// would make the validator and UE disagree on which value takes effect.
+		Keys.Sort();
+		for (int32 I = 1; I < Keys.Num(); ++I)
+		{
+			if (!(Keys[I - 1] < Keys[I]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool SoftObject()
+	{
+		const FRelocation* PackageName = Symbol(ERelocation::Name, 8);
+		const FRelocation* Asset = Symbol(ERelocation::Name, 8);
+		if (!PackageName || !Asset)
+		{
+			return false;
+		}
+		FString Path = Package.Names[PackageName->Index];
+		if (PackageName->Number)
+		{
+			Path += TEXT("_") + FString::FromInt(PackageName->Number - 1);
+		}
+		if (Path == TEXT("None"))
+		{
+			int32 Length;
+			return !Asset->Number && Package.Names[Asset->Index] == TEXT("None") && Read(Length) && Length == 0;
+		}
+		if (!Path.Equals(Package.PackageName, ESearchCase::CaseSensitive) &&
+		    Algo::BinarySearch(Package.SoftReferences, Path, [](const FString& A, const FString& B)
+		                       { return A.Compare(B, ESearchCase::CaseSensitive) < 0; }) == INDEX_NONE)
+		{
+			return false;
+		}
+		return String(false);
+	}
+
+	bool String(bool bWide)
+	{
+		int32 Length;
+		if (!Read(Length) || Length > MaxStringUnits || Length < (bWide ? -MaxStringUnits : 0))
+		{
+			return false;
+		}
+		const int32 Width = Length < 0 ? 2 : 1;
+		return Skip(FMath::Abs(Length) * Width) &&
+		       (!bWide || !Length || FMemory::MemIsZero(Bytes.GetData() + Pos - Width, Width));
+	}
+
+	bool TextArgument(int32 Depth, bool bData, bool bNumeric)
+	{
+		uint8 Type;
+		if (!Read(Type) || (bNumeric && Type > 3))
+		{
+			return false;
+		}
+		switch (Type)
+		{
+		case 0: // Signed integer.
+		case 3: // Double.
+			return Skip(8);
+		case 1:
+			return !bData && Skip(8);
+		case 2:
+			return Skip(4);
+		case 4:
+			return Text(Depth + 1);
+		case 5:
+		{
+			if (!bData)
+			{
+				return Skip(8);
+			}
+			uint8 Gender;
+			return Read(Gender) && Gender <= 2;
+		}
+		default:
+			return false;
+		}
+	}
+
+	bool NumberOptions()
+	{
+		int32 HasOptions;
+		if (!Read(HasOptions))
+		{
+			return false;
+		}
+		if (HasOptions)
+		{
+			uint32 Sign, Grouping;
+			uint8 Rounding;
+			if (HasOptions != 1 || !Read(Sign) || Sign > 1 || !Read(Grouping) || Grouping > 1 || !Read(Rounding) ||
+			    Rounding > 6)
+			{
+				return false;
+			}
+			for (int32 I = 0; I < 4; ++I)
+			{
+				int32 Digits;
+				if (!Read(Digits) || Digits < 0 || Digits > 4096)
+				{
+					return false;
+				}
+			}
+		}
+		return String(true);
+	}
+
+	// Text histories can contain other texts. Bound their nesting and
+	// argument counts before a localization implementation sees them.
+	bool Text(int32 Depth)
+	{
+		int8 Kind;
+		if (Depth >= MaxDepth || --RemainingValues < 0 || !Skip(4) || !Read(Kind))
+		{
+			return false;
+		}
+		switch (Kind)
+		{
+		case -1: // Empty or culture-invariant text.
+		{
+			int32 Present;
+			return Read(Present) && (!Present || (Present == 1 && String(true)));
+		}
+		case 0:
+			return String(true) && String(true) && String(true);
+		case 1: // Named arguments.
+		case 2: // Ordered arguments.
+		case 3: // Named Blueprint data.
+		{
+			int32 Count;
+			if (!Text(Depth + 1) || !Read(Count) || Count < 0 || Count > MaxFields)
+			{
+				return false;
+			}
+			for (int32 I = 0; I < Count; ++I)
+			{
+				if ((Kind != 2 && !String(true)) || !TextArgument(Depth, Kind == 3, false))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		case 4: // Decimal number.
+		case 5: // Percent.
+		case 6: // Currency code and amount.
+			return (Kind != 6 || String(true)) && TextArgument(Depth, false, true) && NumberOptions();
+		case 7: // Date.
+		case 8: // Time.
+		case 9: // Date and time.
+		{
+			uint8 Style, Time;
+			return Skip(8) && Read(Style) && Style <= 5 && (Kind != 9 || (Read(Time) && Time <= 5)) &&
+			       (Kind != 9 || Style != 5 || String(true)) && String(true) && String(true);
+		}
+		case 10:
+		{
+			uint8 Transform;
+			return Text(Depth + 1) && Read(Transform) && Transform <= 1;
+		}
+		case 11:
+			return Name() && String(true);
+		default:
+			// Custom text generators require their own trusted protocol.
+			return false;
+		}
+	}
+
+	bool PlatformValue(uint8 Expected)
+	{
+		if (const FRelocation* Marker = Symbol(ERelocation::Resource, 1))
+		{
+			// StoredEnd already validated the scalar frame and its logical size.
+			return Package.Resources[Marker->Index].Input[0] == Expected;
+		}
+		uint32 Cooked;
+		if (!Read(Cooked) || Cooked != 1)
+		{
+			return false;
+		}
+		if (Expected == static_cast<uint8>(PerPlatform::EType::Bool))
+		{
+			uint32 ValueWord;
+			return Read(ValueWord) && ValueWord <= 1;
+		}
+		return Skip(Expected == static_cast<uint8>(PerPlatform::EType::FrameRate) ? 8 : 4);
+	}
+
+	// Some structs supply their own binary protocol. Keep their bytes and
+	// fixups inside this tag. The native adapter owns their internal schema.
+	bool Opaque()
+	{
+		while (Fixups.IsValidIndex(Next) && Fixups[Next].Offset < Limit)
+		{
+			const auto& Fixup = Fixups[Next++];
+			if (Fixup.Kind == ERelocation::Resource)
+			{
+				return false;
+			}
+		}
+		Pos = Limit;
+		return true;
+	}
+
+	bool Structure(const FTypeTree& Type, int32 Index, bool Binary, bool Bounded, int32 Depth)
+	{
+		if (Type[Index].Children < 1 || Type[Index].Children > 2)
+		{
+			return false;
+		}
+		if (!Binary)
+		{
+			return Fields(nullptr, Depth + 1);
+		}
+		const FStringView NameOfStruct = Type[Index + 1].Name;
+		if (const uint8 Scalar = PlatformType(NameOfStruct))
+		{
+			return PlatformValue(Scalar);
+		}
+		if (const int32 Width = NativeWidth(NameOfStruct))
+		{
+			return Skip(Width);
+		}
+		if (NameOfStruct == TEXT("TopLevelAssetPath"))
+		{
+			return Name() && Name();
+		}
+		if (NameOfStruct == TEXT("SoftObjectPath") || NameOfStruct == TEXT("SoftClassPath"))
+		{
+			return SoftObject();
+		}
+		return Bounded && Opaque();
+	}
+
+	bool IsOpaque(const FTypeTree& Type, int32 Index, bool Binary) const
+	{
+		if (!Binary || Type[Index].Name != TEXT("StructProperty") || !Type[Index].Children)
+		{
+			return false;
+		}
+		const FStringView Struct = Type[Index + 1].Name;
+		return !NativeWidth(Struct) && !PlatformType(Struct) && Struct != TEXT("TopLevelAssetPath") &&
+		       Struct != TEXT("SoftObjectPath") && Struct != TEXT("SoftClassPath");
+	}
+
+	bool Group(const FTypeTree& Type, int32 Key, int32 Mapped, bool Binary, bool Bounded, int32 Depth)
+	{
+		int32 Count;
+		if (!Read(Count) || Count < 0 || Count > Limit - Pos)
+		{
+			return false;
+		}
+		if (!Count)
+		{
+			return true;
+		}
+		if (Count > MaxElements)
+		{
+			// Flat scalar arrays need no element loop. Their byte length
+			// still has to fit the enclosing tag exactly.
+			const int32 Width = ScalarSize(Type[Key]);
+			return Width && !Type[Key].Children && Mapped == INDEX_NONE && Count <= (Limit - Pos) / Width &&
+			       Skip(Count * Width);
+		}
+		if (IsOpaque(Type, Key, Binary) || (Mapped != INDEX_NONE && IsOpaque(Type, Mapped, Binary)))
+		{
+			return Bounded && Count <= MaxFields && Opaque();
+		}
+		if (Mapped == INDEX_NONE && !Type[Key].Children)
+		{
+			if (const int32 Width = ScalarSize(Type[Key]))
+			{
+				return Skip(Width * Count);
+			}
+		}
+		for (int32 I = 0; I < Count; ++I)
+		{
+			if (!Value(Type, Key, Binary, false, false, Depth + 1) ||
+			    (Mapped != INDEX_NONE && !Value(Type, Mapped, Binary, false, false, Depth + 1)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool Collection(const FTypeTree& Type, int32 Index, bool Binary, bool Experimental, bool Bounded, int32 Depth)
+	{
+		const bool Map = Type[Index].Name == TEXT("MapProperty");
+		const bool Array = Type[Index].Name == TEXT("ArrayProperty");
+		if (Type[Index].Children != (Map ? 2 : 1))
+		{
+			return false;
+		}
+		const int32 Key = Index + 1;
+		const int32 Mapped = Map ? Type[Key].Next : INDEX_NONE;
+		if (Experimental && (Map || Array))
+		{
+			// Override deltas use a -1 sentinel in place of a replacement array.
+			// A removed/modified/shadowed/added series follows that sentinel.
+			if (Limit - Pos >= 4 && FPlatformMemory::ReadUnaligned<int32>(Bytes.GetData() + Pos) == -1)
+			{
+				return Skip(4) && Group(Type, Key, INDEX_NONE, Binary, false, Depth) &&
+				       Group(Type, Key, Mapped, Binary, false, Depth) &&
+				       Group(Type, Key, Mapped, Binary, false, Depth) &&
+				       Group(Type, Key, Mapped, Binary, Bounded, Depth);
+			}
+		}
+		else if (!Array && !Group(Type, Key, INDEX_NONE, Binary, false, Depth))
+		{
+			return false;
+		}
+		return Group(Type, Key, Mapped, Binary, Bounded, Depth);
+	}
+
+	bool Value(const FTypeTree& Type, int32 Index, bool Binary, bool Experimental, bool Bounded, int32 Depth)
+	{
+		if (Depth >= MaxDepth || --RemainingValues < 0)
+		{
+			return false;
+		}
+		const FTypeNode& Node = Type[Index];
+		const FStringView Kind = Node.Name;
+		if (Kind == TEXT("StructProperty"))
+		{
+			return Structure(Type, Index, Binary, Bounded, Depth);
+		}
+		if (Kind == TEXT("ArrayProperty") || Kind == TEXT("SetProperty") || Kind == TEXT("MapProperty"))
+		{
+			return Collection(Type, Index, Binary, Experimental, Bounded, Depth);
+		}
+		if (Kind == TEXT("OptionalProperty"))
+		{
+			uint32 Present;
+			return Node.Children == 1 && Read(Present) &&
+			       (!Present || (Present == 1 && Value(Type, Index + 1, Binary, false, Bounded, Depth + 1)));
+		}
+		if (Kind == TEXT("EnumProperty") || (Kind == TEXT("ByteProperty") && Node.Children))
+		{
+			return Node.Children == (Kind == TEXT("EnumProperty") ? 2 : 1) && Name();
+		}
+		if (Node.Children)
+		{
+			return false;
+		}
+		if (const int32 Width = ScalarSize(Node))
+		{
+			return Skip(Width);
+		}
+		if (Kind == TEXT("BoolProperty"))
+		{
+			uint8 Bit;
+			return Read(Bit) && Bit <= 1;
+		}
+		if (Kind == TEXT("NameProperty"))
+		{
+			return Name();
+		}
+		if (Kind == TEXT("ObjectProperty") || Kind == TEXT("ClassProperty") || Kind == TEXT("InterfaceProperty") ||
+		    Kind == TEXT("WeakObjectProperty"))
+		{
+			return ObjectRef();
+		}
+		if (Kind == TEXT("SoftObjectProperty") || Kind == TEXT("SoftClassProperty"))
+		{
+			return SoftObject();
+		}
+		if (Kind == TEXT("StrProperty") || Kind == TEXT("AnsiStrProperty") || Kind == TEXT("Utf8StrProperty"))
+		{
+			return String(Kind == TEXT("StrProperty"));
+		}
+		if (Kind == TEXT("TextProperty"))
+		{
+			return Text(Depth);
+		}
+		if (Kind == TEXT("DelegateProperty"))
+		{
+			return ObjectRef() && Name();
+		}
+		if (Kind == TEXT("FieldPathProperty") || Kind == TEXT("MulticastDelegateProperty") ||
+		    Kind == TEXT("MulticastInlineDelegateProperty") || Kind == TEXT("MulticastSparseDelegateProperty"))
+		{
+			const bool bPath = Kind == TEXT("FieldPathProperty");
+			int32 Count;
+			if (!Read(Count) || Count < 0 || Count > (bPath ? MaxDepth : MaxFields))
+			{
+				return false;
+			}
+			for (int32 I = 0; I < Count; ++I)
+			{
+				if ((!bPath && !ObjectRef()) || !Name())
+				{
+					return false;
+				}
+			}
+			return !bPath || ObjectRef();
+		}
+		return false;
+	}
+
+	const FPortablePackage& Package;
+	TConstArrayView<uint8> Bytes;
+	TConstArrayView<FRelocation> Fixups;
+	int32 Pos;
+	int32 Limit;
+	int32 Next;
+	int32 RemainingTags = MaxElements;
+	int32 RemainingValues = MaxElements * 4;
+};
+} // namespace PropertyValidation
+
+bool InspectProperties(const FPortablePackage& Package, const FPortableExport& Object, TArray<FPropertySpan>& Out,
+                       FString& Error)
+{
+	Out.Reset();
+	PropertyValidation::FTagReader Reader(Package, Object);
+	if (!Reader.Root(Out) || !Reader.NativeTags(Object, Out))
+	{
+		Error = FString::Printf(TEXT("Malformed tagged property, size or fixup at export byte %d."), Reader.Tell());
+		return false;
+	}
+	return true;
+}
+} // namespace ModContent

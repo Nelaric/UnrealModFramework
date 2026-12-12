@@ -390,7 +390,8 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	{
 		throw std::runtime_error("The MHT Hook source map changed while the build was running.");
 	}
-	const bool bDesktop = Tools::GameTarget::IsDesktopTarget(Target.Platform, Target.Architecture);
+	// Finalization also covers Editor builds. Receipt validation distinguishes Editor-only CPUs.
+	const bool bDesktop = Tools::GameTarget::IsEditorTarget(Target.Platform, Target.Architecture);
 	const bool bMobile = Tools::GameTarget::IsMobileTarget(Target.Platform, Target.Architecture) &&
 	                     (Target.Platform != "IOS" || std::string_view(Tools::UnrealHost::Platform) == "Mac");
 	if (bDesktop || bMobile)

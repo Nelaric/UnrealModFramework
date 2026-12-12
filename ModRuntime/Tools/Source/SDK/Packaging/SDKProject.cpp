@@ -19,6 +19,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -98,13 +99,14 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		const auto Variant = Directory.lexically_relative(HostTargets);
 		if (!Profiles.is_null())
 		{
-			const auto Profile = [&](const char* Key, const char* Configuration)
-			{
-				return fs::path(JsonDocument::Text(Profiles, Key)) / JsonDocument::Text(Profiles, "platform") /
-				       JsonDocument::Text(Profiles, Configuration) / JsonDocument::Text(Profiles, "architecture");
+			const auto Platform = JsonDocument::Text(Profiles, "platform");
+			const auto Profile = [&](const char* Key, const char* Configuration, std::string_view Cpu) {
+				return fs::path(JsonDocument::Text(Profiles, Key)) / Platform /
+				       JsonDocument::Text(Profiles, Configuration) / Cpu;
 			};
-			if (Variant != Profile("editor", bContractOnly ? "editorConfiguration" : "configuration") &&
-			    Variant != Profile("game", "configuration"))
+			const auto EditorConfig = bContractOnly ? "editorConfiguration" : "configuration";
+			if (Variant != Profile("editor", EditorConfig, JsonDocument::Text(Profiles, "architecture")) &&
+			    Variant != Profile("game", "configuration", Tools::GameTarget::DesktopArchitecture(Platform)))
 			{
 				continue;
 			}
@@ -133,17 +135,23 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		const std::string Platform = JsonDocument::Text(Batch, "platform");
 		const std::string Configuration = JsonDocument::Text(Batch, "configuration");
 		const std::string Architecture = JsonDocument::Text(Batch, "architecture");
-		if (!Tools::GameTarget::IsDesktopTarget(Platform, Architecture) &&
-		    !Tools::GameTarget::IsMobileTarget(Platform, Architecture))
-		{
-			throw std::runtime_error("Unsupported SDK target " + Platform + "/" + Architecture + " in " +
-			                         Path::PathToUtf8(Manifest));
-		}
 		const auto Expected = Generated / Variant / Path::PathFromUtf8(ProjectName + ".generated-artifacts.json");
 		if (!Mod::BuildTool::Path::SamePath(fs::canonical(Path::FileSystemPath(Expected)), Manifest) ||
 		    Path::PathToUtf8(Variant) != Name + "/" + Platform + "/" + Configuration + "/" + Architecture)
 		{
 			throw std::runtime_error("UBT generation does not match its target directory: " +
+			                         Path::PathToUtf8(Manifest));
+		}
+		const auto Descriptor = Directory / "Target.json";
+		const auto Rules = JsonDocument::ReadJson(Descriptor);
+		const auto& Selected = Rules.at("target");
+		const bool bEditor = Selected.at("type") == "Editor";
+		const bool bSupported = bEditor ? Tools::GameTarget::IsEditorTarget(Platform, Architecture)
+		                                : Tools::GameTarget::IsDesktopTarget(Platform, Architecture) ||
+		                                      Tools::GameTarget::IsMobileTarget(Platform, Architecture);
+		if (!bSupported)
+		{
+			throw std::runtime_error("Unsupported SDK target " + Platform + "/" + Architecture + " in " +
 			                         Path::PathToUtf8(Manifest));
 		}
 		Targets.push_back({{"target", Name},
@@ -152,20 +160,17 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		                   {"architecture", Architecture},
 		                   {"generatedManifest", Path::PathToUtf8(Manifest)}});
 		SDKInputs::AddInput(Request, Record);
+		SDKInputs::AddInput(Request, Descriptor);
 
-		const auto Descriptor = Directory / "Target.json";
 		const bool bProfileGame = !Profiles.is_null() && Name == JsonDocument::Text(Profiles, "game");
 		if (bProfileGame || Tools::GameTarget::IsMobile(Platform))
 		{
-			const auto Rules = JsonDocument::ReadJson(Descriptor);
-			const auto& Selected = Rules.at("target");
 			if (Selected.at("name") != Name || Selected.at("platform") != Platform ||
 			    Selected.at("configuration") != Configuration || Selected.at("architecture") != Architecture ||
 			    (Selected.at("type") != "Game" && (bProfileGame || Selected.at("type") != "Client")))
 			{
 				throw std::runtime_error("The SDK Game descriptor does not match its generation.");
 			}
-			SDKInputs::AddInput(Request, Descriptor);
 			const auto& Backends = Rules.at("game").at("modBackends");
 			if (bProfileGame)
 			{
@@ -181,17 +186,11 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 				MobileBackends[Platform] = Backend;
 			}
 		}
-		if (Platform != Tools::UnrealHost::Platform || Architecture != Tools::UnrealHost::Architecture ||
+		if (!bEditor || Platform != Tools::UnrealHost::Platform || Architecture != Tools::UnrealHost::Architecture ||
 		    Configuration != (bContractOnly ? JsonDocument::Text(Profiles, "editorConfiguration") : "Development"))
 		{
 			continue;
 		}
-		const auto Rules = JsonDocument::ReadJson(Descriptor);
-		if (Rules.at("target").at("type") != "Editor")
-		{
-			continue;
-		}
-		SDKInputs::AddInput(Request, Descriptor);
 		const auto Candidate = Path::ResolvePath(Directory, JsonDocument::Text(Watch, "engineDirectory"));
 		if (Engine.empty())
 		{

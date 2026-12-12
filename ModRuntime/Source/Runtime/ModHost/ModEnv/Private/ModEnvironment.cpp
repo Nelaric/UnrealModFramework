@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Owns approved program descriptions, backend leases and independently retired scopes.
 #include "ModEnv.h"
 
@@ -11,7 +11,9 @@ namespace Mod::Env
 {
 namespace Private
 {
-/** @brief Exact incoming callback identity. Views refer to the frozen class or a live call. */
+/** @brief Exact incoming callback identity. Views refer to the frozen class
+ * or a live call.
+ */
 struct FCallbackKey
 {
 	FStringView OperationId;
@@ -59,8 +61,8 @@ static bool IsValidOrder(const FString& ModId, const FString& Stage, const FCall
 		}
 		for (const FString& Id : *List)
 		{
-			if (Id.IsEmpty() || Id.Len() > 64 || Id[0] < TEXT('a') || Id[0] > TEXT('z') ||
-			    Id == TEXT("none") || Id == ModId)
+			if (Id.IsEmpty() || Id.Len() > 64 || Id[0] < TEXT('a') || Id[0] > TEXT('z') || Id == TEXT("none") ||
+			    Id == ModId)
 			{
 				return false;
 			}
@@ -83,7 +85,9 @@ static bool IsValidOrder(const FString& ModId, const FString& Stage, const FCall
 	return true;
 }
 
-/** @brief The host resolves SDK parents. Here only the implementation and its bindings must be unique. */
+/** @brief The host resolves SDK parents. Here only the implementation and its
+ * bindings must be unique.
+ */
 struct FPreparedClass
 {
 	const FClassDesc* Description = nullptr;
@@ -93,8 +97,7 @@ struct FPreparedClass
 	bool Bind(const FClassDesc& Class, FString& OutError)
 	{
 		if (!HasIdentity(Class.ClassId) || !HasIdentity(Class.ParentTypeId) || !HasIdentity(Class.Entry) ||
-		    !IsValidScope(Class.Scope) ||
-		    (Class.Kind != EExecutorKind::Wasm && Class.Kind != EExecutorKind::Blueprint))
+		    !IsValidScope(Class.Scope) || (Class.Kind != EExecutorKind::Wasm && Class.Kind != EExecutorKind::Blueprint))
 		{
 			OutError = Class.ClassId + TEXT(": incomplete class identity, entry, scope or executor kind.");
 			return false;
@@ -102,7 +105,8 @@ struct FPreparedClass
 		Description = &Class;
 		for (const FCallbackDesc& Callback : Class.Callbacks)
 		{
-			if (!HasIdentity(Callback.OperationId) || !HasIdentity(Callback.SignatureId) || !HasIdentity(Callback.Stage))
+			if (!HasIdentity(Callback.OperationId) || !HasIdentity(Callback.SignatureId) ||
+			    !HasIdentity(Callback.Stage))
 			{
 				OutError = Class.ClassId + TEXT(": incomplete callback binding.");
 				return false;
@@ -119,7 +123,7 @@ struct FPreparedClass
 	}
 };
 
-/** @brief A scope keeps creation order even while its IDs are being revoked. */
+/// A scope keeps creation order even while its IDs are being revoked.
 struct FActiveScope
 {
 	EScope Kind;
@@ -128,7 +132,7 @@ struct FActiveScope
 	bool bRetiring = false;
 };
 
-/** @brief Scope and class live through the last dispatch and instance destruction. */
+/// Scope and class live through the last dispatch and instance destruction.
 struct FActiveInstance
 {
 	FActiveScope* Scope = nullptr;
@@ -143,9 +147,11 @@ static uint64 AllocateInstanceId()
 	return NextId == 0 ? 0 : NextId++;
 }
 
-/** @brief Account for every request that can enqueue work and for delivery of queued work.
+/** @brief Account for every request that can enqueue work and for delivery of
+ * queued work.
  * @details The host owns the actual queue and its outstanding item limit.
- * Each environment has a separate admission window for the current engine frame.
+ * Each environment has a separate admission window for the current engine
+ * frame.
  */
 struct FFrameAllowance
 {
@@ -166,7 +172,7 @@ struct FFrameAllowance
 	}
 };
 
-/** @brief Shared by the entire synchronous dispatch tree, even across environments. */
+/// Shared by the entire synchronous dispatch tree, even across environments.
 struct FChainAllowance
 {
 	static constexpr int32 MaxDepth = 32;
@@ -213,7 +219,7 @@ struct FChainAllowance
 	}
 };
 
-/** @brief Only the innermost Game Thread callback may use its borrowed context. */
+/// Only the innermost Game Thread callback may use its borrowed context.
 class FCallFrame final : public IModCallContext
 {
 public:
@@ -262,9 +268,9 @@ public:
 			Current = Parent;
 		};
 		FReply Candidate;
-		const bool bSucceeded = Subscription
-		                            ? Instance.Target->DispatchSubscription(Call, *this, *Subscription, Candidate, OutError)
-		                            : Instance.Target->Dispatch(Call, *this, Candidate, OutError);
+		const bool bSucceeded =
+		    Subscription ? Instance.Target->DispatchSubscription(Call, *this, *Subscription, Candidate, OutError)
+		                 : Instance.Target->Dispatch(Call, *this, Candidate, OutError);
 		return Complete(bSucceeded, Candidate, Reply, OutError);
 	}
 
@@ -384,7 +390,7 @@ private:
 FCallFrame* FCallFrame::Current = nullptr;
 } // namespace Private
 
-/** @brief A pinned state cannot be destroyed by a callback that closes its owner. */
+/// A pinned state cannot be destroyed by a callback that closes its owner.
 struct FEnvironment::FState
 {
 	IModHost* Host = nullptr;

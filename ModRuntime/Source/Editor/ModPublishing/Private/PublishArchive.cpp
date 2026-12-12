@@ -1,19 +1,17 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file PublishArchive.cpp
- * @brief Reads v6 author metadata independently of the game's installed
- * release and host platform.
+ * @brief Checks ModPublishing metadata without a local game installation.
  */
 #include "PublishArchive.h"
 
-#include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "ModPublishing.h"
 #include "ModPackageFormat.h"
+#include "ModPortableContent.h"
 #include "PublishingFiles.h"
 #include "Serialization/Archive.h"
-#include "Serialization/JsonSerializer.h"
 
 namespace Mod::Publishing
 {
@@ -21,33 +19,33 @@ namespace
 {
 using namespace Mod::PackageWire;
 
-bool ReadJsonRange(FArchive& File, uint64 Offset, uint64 Size, TSharedPtr<FJsonObject>& Object)
-{
-	TArray<uint8> Bytes;
-	Bytes.SetNumUninitialized(static_cast<int32>(Size));
-	File.Seek(static_cast<int64>(Offset));
-	File.Serialize(Bytes.GetData(), Bytes.Num());
-	if (File.IsError() || Bytes.Contains(0))
-	{
-		return false;
-	}
-	const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
-	const FString Text(Decoded.Length(), Decoded.Get());
-	return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Object) && Object.IsValid();
-}
-
-bool ReadMetadata(FArchive& File, TSharedPtr<FJsonObject>& Manifest, TSharedPtr<FJsonObject>& Index)
+bool ReadMetadata(FArchive& File, FArchiveLayout& Layout, TSharedPtr<FJsonObject>& Manifest,
+                  TSharedPtr<FJsonObject>& Index)
 {
 	if (File.TotalSize() < HeaderSize)
 	{
 		return false;
 	}
-	uint8 Bytes[HeaderSize];
-	File.Serialize(Bytes, HeaderSize);
-	FArchiveLayout Layout;
-	return !File.IsError() && DecodeHeader(MakeArrayView(Bytes), static_cast<uint64>(File.TotalSize()), Layout) &&
-	       ReadJsonRange(File, HeaderSize, Layout.ManifestSize, Manifest) &&
-	       ReadJsonRange(File, Layout.IndexOffset, Layout.IndexSize, Index);
+	uint8 Header[HeaderSize];
+	File.Serialize(Header, HeaderSize);
+	if (File.IsError() || !DecodeHeader(MakeArrayView(Header), static_cast<uint64>(File.TotalSize()), Layout))
+	{
+		return false;
+	}
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(static_cast<int32>(Layout.ManifestSize));
+	File.Serialize(Bytes.GetData(), Bytes.Num());
+	if (File.IsError() || !ReadMetadataObject(Bytes, Manifest))
+	{
+		return false;
+	}
+	const FString Digest = ModContent::Digest(Bytes);
+	Bytes.SetNumUninitialized(static_cast<int32>(Layout.IndexSize));
+	File.Seek(static_cast<int64>(Layout.IndexOffset));
+	File.Serialize(Bytes.GetData(), Bytes.Num());
+	FString Declared;
+	return !File.IsError() && ReadMetadataObject(Bytes, Index) && ReadToken(*Index, TEXT("manifestSha256"), Declared) &&
+	       Digest.Equals(Declared, ESearchCase::CaseSensitive);
 }
 
 bool ReadReferences(const FJsonObject& Extensions, const TCHAR* Group, const TCHAR* Key, FModListing& Listing)
@@ -63,8 +61,8 @@ bool ReadReferences(const FJsonObject& Extensions, const TCHAR* Group, const TCH
 		FString Id;
 		FGuid Guid;
 		bool bRequired = true;
-		if (!Value->TryGetObject(Dependency) || !(*Dependency)->TryGetStringField(Key, Id) || !FGuid::Parse(Id, Guid) ||
-		    !Guid.IsValid() || Guid == Listing.Guid ||
+		if (!Value || !Value->TryGetObject(Dependency) || !*Dependency || !ReadToken(**Dependency, Key, Id) ||
+		    !FGuid::Parse(Id, Guid) || !Guid.IsValid() || Guid == Listing.Guid ||
 		    ((*Dependency)->HasField(TEXT("required")) && !(*Dependency)->TryGetBoolField(TEXT("required"), bRequired)))
 		{
 			return false;
@@ -81,7 +79,7 @@ bool ReadDependencies(const FJsonObject& Manifest, FModListing& Listing)
 {
 	const TSharedPtr<FJsonObject>* Extensions = nullptr;
 	return !Manifest.HasField(TEXT("extensions")) ||
-	       (Manifest.TryGetObjectField(TEXT("extensions"), Extensions) &&
+	       (Manifest.TryGetObjectField(TEXT("extensions"), Extensions) && *Extensions &&
 	        ReadReferences(**Extensions, TEXT("dependencies"), TEXT("guid"), Listing) &&
 	        ReadReferences(**Extensions, TEXT("services"), TEXT("provider"), Listing));
 }
@@ -113,26 +111,27 @@ bool IsModVersion(const FString& Version)
 
 bool ReadIdentity(const FJsonObject& Manifest, FModListing& Listing)
 {
-	FString Format, Id;
-	double Schema = 0;
-	return Manifest.TryGetStringField(TEXT("format"), Format) && Format == TEXT("UMF.ModPackage") &&
-	       Manifest.TryGetNumberField(TEXT("schemaVersion"), Schema) && Schema == WireVersion &&
-	       Manifest.TryGetStringField(TEXT("guid"), Id) && FGuid::Parse(Id, Listing.Guid) && Listing.Guid.IsValid() &&
+	FString Format, Id, Root, SourceDigest;
+	return ReadToken(Manifest, TEXT("format"), Format) &&
+	       Format.Equals(TEXT("UMF.ModPackage"), ESearchCase::CaseSensitive) && ReadToken(Manifest, TEXT("guid"), Id) &&
+	       FGuid::Parse(Id, Listing.Guid) && Listing.Guid.IsValid() &&
 	       Id.Equals(Listing.Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) &&
-	       Manifest.TryGetStringField(TEXT("name"), Listing.Name) && !Listing.Name.IsEmpty() &&
-	       Manifest.TryGetStringField(TEXT("version"), Listing.Version) && IsModVersion(Listing.Version) &&
-	       !Manifest.HasField(TEXT("native")) && ReadDependencies(Manifest, Listing);
+	       ReadToken(Manifest, TEXT("packageRoot"), Root) &&
+	       Root.Equals(TEXT("/Mod_") + Id + TEXT("/"), ESearchCase::CaseSensitive) &&
+	       ReadToken(Manifest, TEXT("sourceSha256"), SourceDigest) &&
+	       IsArchiveDigest(SourceDigest, Manifest.HasField(TEXT("portableContent"))) &&
+	       ReadToken(Manifest, TEXT("name"), Listing.Name) && ReadToken(Manifest, TEXT("version"), Listing.Version) &&
+	       IsModVersion(Listing.Version) && !Manifest.HasField(TEXT("native")) && ReadDependencies(Manifest, Listing);
 }
 
-bool ReadTarget(const FJsonObject& Manifest, const FJsonObject& Index, FModProviderRequest& Request)
+bool ReadTarget(const FArchiveLayout& Layout, const FJsonObject& Manifest, const FJsonObject& Index,
+                FModProviderRequest& Request)
 {
-	bool bWasm = false, bContent = false;
+	FArchivePrograms Programs;
+	FArchiveIndex Payloads;
 	const TSharedPtr<FJsonObject>* Game = nullptr;
-	if (!ReadGameIdentity(Manifest, Game) || !ReadPrograms(Manifest, bWasm, bContent) ||
-	    Index.Values.Num() != 1 + int32(bWasm) + int32(bContent) ||
-	    !Index.HasTypedField<EJson::String>(TEXT("manifestSha256")) ||
-	    Index.HasTypedField<EJson::Object>(TEXT("wasm")) != bWasm ||
-	    Index.HasTypedField<EJson::Array>(TEXT("entries")) != bContent)
+	if (!ReadGameIdentity(Manifest, Game) || !ReadPrograms(Manifest, Layout.Version, Programs) ||
+	    !ReadPayloadIndex(Index, Layout, Programs, Payloads))
 	{
 		return false;
 	}
@@ -140,16 +139,21 @@ bool ReadTarget(const FJsonObject& Manifest, const FJsonObject& Index, FModProvi
 	Request.Listing.Platforms.Reset();
 	Request.Platform.Reset();
 	Request.GameVersion = (*Game)->GetStringField(TEXT("baseReleaseVersion"));
-	if (!bContent)
+	if (!Programs.bCooked)
 	{
-		// An empty platform filter allows compatible games on every supported host.
+		// Keep the file platform-neutral, but advertise all supported hosts.
+		// Providers may treat an empty target list as author-platform only.
+		for (const auto& Supported : SupportedCookTargets)
+		{
+			Request.Listing.Platforms.AddUnique(Supported.Platform);
+		}
 		return true;
 	}
 	const auto& Target = Manifest.GetObjectField(TEXT("target"));
 	FString Platform, Architecture, Cook;
 	if (!Target->TryGetStringField(TEXT("platform"), Platform) ||
 	    !Target->TryGetStringField(TEXT("architecture"), Architecture) ||
-	    !Target->TryGetStringField(TEXT("cookPlatform"), Cook) || Index.GetArrayField(TEXT("entries")).IsEmpty())
+	    !Target->TryGetStringField(TEXT("cookPlatform"), Cook))
 	{
 		return false;
 	}
@@ -178,9 +182,10 @@ bool ReadArchive(const FString& Path, FModProviderRequest& Request, FString& Err
 		return false;
 	}
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Request.FilePath));
+	FArchiveLayout Layout;
 	TSharedPtr<FJsonObject> Manifest, Index;
-	if (!File || !ReadMetadata(*File, Manifest, Index) || !ReadIdentity(*Manifest, Request.Listing) ||
-	    !ReadTarget(*Manifest, *Index, Request))
+	if (!File || !ReadMetadata(*File, Layout, Manifest, Index) || !ReadIdentity(*Manifest, Request.Listing) ||
+	    !ReadTarget(Layout, *Manifest, *Index, Request))
 	{
 		Error = TEXT("Cannot read Mod identity or target metadata: ") + Request.FilePath;
 		return false;

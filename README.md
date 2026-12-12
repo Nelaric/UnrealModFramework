@@ -14,16 +14,16 @@ UnrealModFramework adds explicit mod support to Unreal Engine games. Game develo
 
 - Export typed APIs, synchronous Hooks and Events from C++ and Blueprints.
 - Load cooked content and apply World-scoped extensions, including content registration, World Patches and shared services.
-- Build a game SDK that compiles C++ to portable WASM and packages Mods with UE assets separately for each target.
+- Build a game SDK that packages optional WASM and portable UE assets in one archive per release.
 - Create Mod behavior Blueprints from game-exported UE parents and override published Hooks and Events.
 - Write standalone C++20 Mods with generated behavior classes, lifecycle overrides and reflection for Mod-owned objects.
 
 ## Requirements and status
 
-UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring SDK for your game's release and exact Editor build. The game targets are Windows and Linux on x86_64, Android and iOS / iPadOS on ARM64, and macOS on x86_64 and ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModRuntime is in pre-release development.
+UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring SDK for your game's release and exact Editor build. The game targets are Windows and Linux on x86_64, macOS, iOS / iPadOS and Android on ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModRuntime is in pre-release development.
 
 > [!WARNING]
-> The code on `main` can be used for game integration and testing, but until isolated loading is ready (expected before **`v1.0.0` or `v1.0.0-rc.0`**), **we recommend against using the current non-isolated dynamic library loading in publicly released or live projects.**
+> Portable asset generation is experimental. Approve only trusted content. Native UE loading and Blueprint execution use the game process. Validate each asset class and game target before release.
 
 ## Guides
 

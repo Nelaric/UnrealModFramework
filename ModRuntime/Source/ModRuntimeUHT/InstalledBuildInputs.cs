@@ -8,14 +8,26 @@ using UnrealBuildBase;
 
 namespace Mod.UHT;
 
-/// <summary>Preserves cached UBT compile inputs across an installed-engine analysis run.</summary>
-/// <remarks>Dispose restores the original bytes and timestamps before the outer build resumes.</remarks>
+/// <summary>Preserves project compile inputs across a nested installed-engine UBT pass.</summary>
+/// <remarks>Analysis restores the original timestamps. A metadata build can replace native outputs
+/// and must invalidate the actions that produced them with bootstrap definitions.</remarks>
 internal sealed class InstalledBuildInputs : IDisposable
 {
-	private readonly Dictionary<string, (byte[] Bytes, DateTime Time)> originals = new();
+	private readonly Dictionary<string, (byte[] Bytes, DateTime Time)> originals = new(ToolPlatform.PathComparer);
+	private readonly Dictionary<string, DateTime> outputTimes = new(ToolPlatform.PathComparer);
+	private readonly HashSet<string> outputRoots = new(ToolPlatform.PathComparer);
+	private readonly bool buildsEditor;
 
-	internal InstalledBuildInputs(string project, string platform, string target, string type, string configuration)
+	internal InstalledBuildInputs(
+		string project,
+		string platform,
+		string target,
+		string type,
+		string configuration,
+		bool buildsEditor
+	)
 	{
+		this.buildsEditor = buildsEditor;
 		var descriptor = new FileReference(project);
 		IEnumerable<FileReference> plugins = PluginsBase.EnumeratePlugins(descriptor);
 		if (JsonObject.Read(descriptor).TryGetStringArrayField("AdditionalPluginDirectories", out var additional))
@@ -31,13 +43,21 @@ internal sealed class InstalledBuildInputs : IDisposable
 		var roots = plugins
 			.Select(file => file.Directory)
 			.Append(descriptor.Directory)
-			.Append(Unreal.EngineDirectory)
+			.Where(directory => !directory.IsUnderDirectory(Unreal.EngineDirectory))
 			.Distinct();
 		foreach (var root in roots)
 		{
+			if (buildsEditor)
+			{
+				outputRoots.Add(Path.Combine(root.FullName, "Binaries", platform));
+			}
 			foreach (string tree in new[] { "Intermediate/Build", "Intermediate/External/Build" })
 			{
 				string platformDir = Path.Combine(root.FullName, tree, platform);
+				if (buildsEditor)
+				{
+					outputRoots.Add(platformDir);
+				}
 				if (!Directory.Exists(platformDir))
 				{
 					continue;
@@ -57,6 +77,17 @@ internal sealed class InstalledBuildInputs : IDisposable
 		}
 	}
 
+	// UBT uses the newer of creation and last write time, including cache restores.
+	private static DateTime OutputTime(string path)
+	{
+		var file = new FileInfo(path);
+		if (!file.Exists)
+		{
+			return DateTime.MinValue;
+		}
+		return file.CreationTimeUtc > file.LastWriteTimeUtc ? file.CreationTimeUtc : file.LastWriteTimeUtc;
+	}
+
 	private void SaveDirectory(string directory)
 	{
 		if (!Directory.Exists(directory))
@@ -68,6 +99,11 @@ internal sealed class InstalledBuildInputs : IDisposable
 			foreach (string file in Directory.EnumerateFiles(directory, pattern, SearchOption.AllDirectories))
 			{
 				originals.TryAdd(file, (File.ReadAllBytes(file), File.GetLastWriteTimeUtc(file)));
+				// MSVC and Clang both name compile response files <output>.rsp.
+				if (buildsEditor && file.EndsWith(".rsp", StringComparison.OrdinalIgnoreCase))
+				{
+					outputTimes[file] = OutputTime(file[..^4]);
+				}
 			}
 		}
 	}
@@ -107,18 +143,42 @@ internal sealed class InstalledBuildInputs : IDisposable
 
 	public void Dispose()
 	{
+		// UBT tolerates a one-second difference between an input and the action's output.
+		// A fresh prerequisite must clear that window even for the last bootstrap action.
+		DateTime afterBuild = DateTime.UtcNow.AddSeconds(2);
 		foreach ((string path, var saved) in originals)
 		{
-			if (
-				!File.Exists(path)
-				|| File.GetLastWriteTimeUtc(path) != saved.Time
-				|| !File.ReadAllBytes(path).AsSpan().SequenceEqual(saved.Bytes)
-			)
+			bool changed = !File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(saved.Bytes);
+			bool rebuilt = outputTimes.TryGetValue(path, out DateTime previous) && OutputTime(path[..^4]) != previous;
+			if (changed)
 			{
 				ModRuntimeExporter.WriteFileIfChanged(path, saved.Bytes);
-				File.SetLastWriteTimeUtc(path, saved.Time);
-				// UBT may still have cached file information from the analysis pass.
-				FileItem.ResetCachedInfo(path);
+			}
+			// The response itself may be byte-identical while its forced includes changed.
+			// Never let the outer build reuse an object produced with MOD_API_BOOTSTRAP=1.
+			DateTime time = buildsEditor && (changed || rebuilt) ? afterBuild : saved.Time;
+			if (File.GetLastWriteTimeUtc(path) != time)
+			{
+				File.SetLastWriteTimeUtc(path, time);
+			}
+			FileItem.ResetCachedInfo(path);
+		}
+		foreach (string root in outputRoots)
+		{
+			// UBT also caches individual files independently of directory enumeration.
+			DirectoryItem.ResetCachedInfo(root);
+			if (!Directory.Exists(root))
+			{
+				continue;
+			}
+			var options = new EnumerationOptions
+			{
+				RecurseSubdirectories = true,
+				AttributesToSkip = FileAttributes.ReparsePoint,
+			};
+			foreach (string file in Directory.EnumerateFiles(root, "*", options))
+			{
+				FileItem.ResetCachedInfo(file);
 			}
 		}
 	}

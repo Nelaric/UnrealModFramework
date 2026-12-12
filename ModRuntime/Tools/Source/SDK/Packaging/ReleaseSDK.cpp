@@ -14,6 +14,7 @@
 #include "SDK/Packaging/Workspace.h"
 #include "SDK/Manifest/JsonDocument.h"
 #include "SDK/Manifest/PortableNames.h"
+#include "SDK/Bundle/SDKBundle.h"
 
 #include <algorithm>
 #include <array>
@@ -77,9 +78,9 @@ void RequireMobileLink(const Json& Manifest, const Json& Link, const Json& Targe
 	const auto& SDKGame = Manifest.at("game");
 	if (Link.at("ueTargetReceipt").at("contentHash") != Hash::HashFile(Receipt) ||
 	    JsonDocument::Text(Link, "cookPlatform") != Tools::GameTarget::CookPlatform(Platform) ||
-	    Game.at("projectName") != Path::PathToUtf8(Project.stem()) || Game.at("projectName") != SDKGame.at("projectName") ||
-	    Game.at("projectId") != SDKGame.at("projectId") || Game.at("modBackends").at(Platform) != Backend ||
-	    SDKGame.at("modBackends").at(Platform) != Backend)
+	    Game.at("projectName") != Path::PathToUtf8(Project.stem()) ||
+	    Game.at("projectName") != SDKGame.at("projectName") || Game.at("projectId") != SDKGame.at("projectId") ||
+	    Game.at("modBackends").at(Platform) != Backend || SDKGame.at("modBackends").at(Platform) != Backend)
 	{
 		throw std::runtime_error("Mobile Game receipt, SDK project or staged cook backend does not match.");
 	}
@@ -95,7 +96,7 @@ void RequireMobileLink(const Json& Manifest, const Json& Link, const Json& Targe
 	{
 		const auto File = JsonDocument::Text(Product, "Path");
 		if (Tools::GameTarget::IsMobileImage(Platform, Architecture, File, JsonDocument::Text(Product, "Type"),
-		                                    Target.value("Launch", "")))
+		                                     Target.value("Launch", "")))
 		{
 			if (!Image.empty())
 			{
@@ -113,6 +114,12 @@ void RequireMobileLink(const Json& Manifest, const Json& Link, const Json& Targe
 	const auto Generation = JsonDocument::Text(Link, "generationId");
 	Hash::RequireDigest(Generation, "generationId");
 	const auto* Kind = Platform == "Android" ? "DynamicLibrary" : "Executable";
+	if (Link.contains("hostContentDigest"))
+	{
+		const auto Content = JsonDocument::Text(Link, "hostContentDigest");
+		Hash::RequireDigest(Content, "hostContentDigest");
+		BinaryInspector::ValidateHostBinary(Image, Platform, Architecture, Kind, "UMF_ContentContract_" + Content);
+	}
 	for (const auto& Owner : Link.at("binaries"))
 	{
 		const auto Witness = "UMF_HostBinding_" + JsonDocument::Text(Owner, "ownerModule") + "_" + Generation;
@@ -143,15 +150,17 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	const auto& Owners = Link.at("binaries");
 	if (Target.at("TargetType") != "Game" || !Owners.is_array() || Owners.empty() ||
 	    Link.at("platform") != Target.at("Platform") || Link.at("configuration") != Configuration ||
-	    !Tools::GameTarget::MatchesReceipt(TargetPlatform, TargetArchitecture, JsonDocument::Text(Target, "Architecture")) ||
+	    !Tools::GameTarget::MatchesReceipt(TargetPlatform, TargetArchitecture,
+	                                       JsonDocument::Text(Target, "Architecture")) ||
 	    Link.at("target") != Target.at("TargetName") || (Configuration != "Development" && Configuration != "Shipping"))
 	{
 		throw std::runtime_error(
 		    "A verified Development or Shipping Game link receipt is required to publish a release.");
 	}
 	const auto SDKPlugin = JsonDocument::Text(Manifest, "pluginName");
-	const auto Plugins = Target.value("BuildPlugins", Json::array());
-	if (!Plugins.is_array() || std::find(Plugins.begin(), Plugins.end(), SDKPlugin) == Plugins.end())
+	const auto BuildPlugins = Target.value("BuildPlugins", Json::array());
+	if (!BuildPlugins.is_array() ||
+	    std::find(BuildPlugins.begin(), BuildPlugins.end(), SDKPlugin) == BuildPlugins.end())
 	{
 		throw std::runtime_error("The verified Game target must include the SDK Runtime plugin " + SDKPlugin + ".");
 	}
@@ -235,6 +244,16 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	                    {"cookPlatform", CookPlatform},
 	                    {"cookConfiguration", Configuration},
 	                    {"sdkVersion", Manifest.at("sdkVersion")}};
+	if (Manifest.contains("hostContentDigest") || Link.contains("hostContentDigest") ||
+	    Manifest.contains("hostContentSha256"))
+	{
+		const auto Digest = JsonDocument::Text(Manifest, "hostContentDigest");
+		if (JsonDocument::Text(Link, "hostContentDigest") != Digest)
+		{
+			throw std::runtime_error("Game and SDK host content contracts do not match.");
+		}
+		ReleaseInfo["hostContentDigest"] = Digest;
+	}
 	if (Inputs.contains("compatibility"))
 	{
 		ReleaseInfo["compatibility"] = Inputs.at("compatibility");
@@ -276,6 +295,9 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	const fs::path Plugins = SDK / "Plugins";
 	const fs::path Author = Plugins / PluginSources::DevelopmentPluginName;
 	StageFiles::CopyTree(Bundle / "Plugins", Plugins);
+	// The source bundle can change between its build and release. Verify
+	// the copy the author will actually install before publishing either side.
+	SDKBundle::VerifyHostContent(SDK, Manifest);
 	if (!Manifest.at("wasmProgram").is_null())
 	{
 		const auto& Editor = Manifest.at("editor");

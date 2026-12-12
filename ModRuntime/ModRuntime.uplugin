@@ -53,12 +53,32 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "ModContentFormat",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "ModContentBuilder",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "ModContentWriter",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "ModContentCache",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
 			"Name": "ModLoader",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault"
 		},
 		{
-			"Name": "ModAPI",
+			"Name": "ModAPICore",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault"
 		},

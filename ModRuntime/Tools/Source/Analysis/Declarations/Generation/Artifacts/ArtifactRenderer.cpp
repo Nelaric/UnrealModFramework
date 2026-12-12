@@ -13,12 +13,14 @@
 #include "Analysis/Declarations/Generation/Artifacts/SDKViewWriter.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Common/Hash/Hash.h"
+#include "Common/HostContentContract.h"
 #include "Analysis/Declarations/Metadata/MetadataName.h"
 
 #include <algorithm>
 #include <cctype>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -28,6 +30,40 @@ namespace Mod::HeaderTool
 {
 namespace
 {
+void WriteHostContentContract(GenerationModel& Model, GeneratedBatch& Batch, const std::string& ApiContractHash)
+{
+	if (Model.HostContentContract.is_null())
+	{
+		return;
+	}
+	auto Content = std::move(Model.HostContentContract);
+	Content["projectName"] = Model.Input.ProjectName;
+	Content["apiContractHash"] = ApiContractHash;
+	Batch.HostContentDigest = Tools::HostContentDigest(Content);
+	Content["hostContentDigest"] = Batch.HostContentDigest;
+	auto& Contract = Batch.Files.at("Contract/" + Model.Input.ProjectName + ".sdkcontract.json");
+	auto SDK = Json::parse(Contract);
+	SDK["hostContentDigest"] = Batch.HostContentDigest;
+	Contract = SDK.dump(2) + '\n';
+	auto& Encoded = Batch.Files["Contract/HostContentContract.json"];
+	Encoded = Content.dump() + '\n';
+	if (Encoded.size() > 256u * 1024u * 1024u)
+	{
+		throw std::runtime_error("The host content contract exceeds the SDK limit of 256 MiB.");
+	}
+	Batch.Files["Contract/ModHostContent.h"] = GeneratedSource::Prologue("ModHostContent.h") +
+	                                           "#include \"CoreTypes.h\"\n\n"
+	                                           "#define UMF_CONTENT_LINK_WITNESS UMF_ContentContract_" +
+	                                           Batch.HostContentDigest +
+	                                           "\n\n"
+	                                           "/// Content identity compiled into this host target.\n"
+	                                           "namespace ModContent\n{\n"
+	                                           "/// Lowercase SHA-256 of the platform-independent host contract.\n"
+	                                           "inline constexpr const TCHAR HostContentDigest[] = " +
+	                                           GeneratedSource::Wide(Batch.HostContentDigest) +
+	                                           ";\n} // namespace ModContent\n";
+}
+
 std::string NativeIdentifier(std::string_view Source)
 {
 	std::string Result;
@@ -293,6 +329,7 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	Batch.Files.merge(Views.Take());
 	Batch.Files.merge(Bridge.Take());
 	WriteNativeAuthoringContract(Model, Projection, Batch.Files);
+	WriteHostContentContract(Model, Batch, Projection.ContractHash);
 	for (auto& [Path, Text] : Batch.Files)
 	{
 		if (Path.ends_with(".h") || Path.ends_with(".cpp"))

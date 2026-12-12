@@ -235,8 +235,8 @@ bool CollectOptions(const TArray<FModInstallation>& Installed, const FModProfile
 			const auto* Entry = FindEntry(Profile, Guid);
 			const auto* Lock = Search.Selection.Archives.Find(ModKey(Guid));
 			const bool bVersionPin = Lock && Lock->Contains(TEXT("."));
-			const bool bProfilePin = Entry && Distribution::GetSettings().bEnableVersionManagement &&
-			                         !Entry->PinnedVersion.IsEmpty();
+			const bool bProfilePin =
+			    Entry && Distribution::GetSettings().bEnableVersionManagement && !Entry->PinnedVersion.IsEmpty();
 			if (!(Entry ? Entry->bEnabled : Profile.bEnableByDefault) ||
 			    (bVersionPin && *Lock != Installation.Version) ||
 			    (bProfilePin && Entry->PinnedVersion != Installation.Version))

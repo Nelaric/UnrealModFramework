@@ -36,11 +36,12 @@ public:
 	 */
 	static void BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package);
 	/** @brief Builds the embedded DevelopmentEditor staged for the SDK.
-	 * @param GamePlugin Borrowed GameExport descriptor when the editor is paired with a game.
-	 * Empty for standalone tools. Staging or UBT failure aborts publication.
-	 * @param Editor Editor supplied for the current operation.
-	 * @param Work Work supplied for the current operation.
-	 * @param Plugin Plugin supplied for the current operation.
+	 * @param Editor Selected engine installation and Editor build target.
+	 * @param Work Workspace for staging the build host.
+	 * @param Plugin Prepared development plugin descriptor.
+	 * @param GamePlugin Paired GameExport descriptor or an empty path for
+	 * standalone tools.
+	 * @failure Staging or UBT failure aborts publication.
 	 */
 	static void BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Plugin,
 	                                           const fs::path& GamePlugin);

@@ -7,7 +7,7 @@ public class ModEnv : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModAPI", "ModLoader" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModAPICore", "ModLoader" });
 		PrivateDependencyModuleNames.AddRange(new[] { "HAL", "Json" });
 	}
 }

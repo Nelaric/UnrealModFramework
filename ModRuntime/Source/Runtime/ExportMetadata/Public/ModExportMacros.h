@@ -32,9 +32,12 @@ decltype(auto) CallOriginal(Object&, Original&& Callable, Arguments&&... Args)
 #define UMF_SOURCE_HOOK_CALL(Dispatcher) Dispatcher
 #endif
 
-/** @brief Exports direct instance methods of the following class or forward declaration.
- * @param ... ExportPublic (default), ExportPrivate, or both. Fields are never exported.
- * @details The declaration tools merge equivalent markers and diagnose conflicts
+/** @brief Exports direct instance methods of the following class or forward
+ * declaration.
+ * @param ... ExportPublic (default), ExportPrivate, or both. Fields are
+ * never exported.
+ * @details The declaration tools merge equivalent markers and diagnose
+ * conflicts
  * and missing definitions. Explicit method metadata takes precedence.
  */
 #define MOD_EXPORT_CLASS(...)

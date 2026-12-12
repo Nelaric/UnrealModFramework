@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModGameInstanceSession.h
  * @brief Owns admitted packages and persistent Mod instances in ModAPI.
  */
@@ -23,7 +23,8 @@ struct FModExtensionSession
 	~FModExtensionSession();
 	/** @brief Admits packages and starts their persistent extension instances.
 	 * @param Game GameInstance that owns the session.
-	 * @param Registry The owning host's live catalog, including during subsystem initialization.
+	 * @param Registry The owning host's live catalog, including during subsystem
+	 * initialization.
 	 * @param Selection Package constraints used to resolve the startup order.
 	 * @param Grants Capability overrides indexed by Mod ID.
 	 * @param Error Receives the startup diagnostic on failure.

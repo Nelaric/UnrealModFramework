@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModEnv.h"
 #include "ModExecutorModules.h"
 #include "ModAPIHostSubsystem.h"
@@ -29,12 +29,17 @@ UModAPIHostSubsystem* FindHost(const UModInstance& Mod)
 }
 } // namespace
 
-/// Installs the host's admission and gameplay bridges for all active environments.
+/** @brief Installs the host's admission and gameplay bridges for all active
+ * environments.
+ */
 class FModEnvModule final : public IModuleInterface
 {
 public:
 	// Live sessions retain callbacks and receiver tables in this module.
-	bool SupportsDynamicReloading() override { return false; }
+	bool SupportsDynamicReloading() override
+	{
+		return false;
+	}
 
 	virtual void StartupModule() override
 	{

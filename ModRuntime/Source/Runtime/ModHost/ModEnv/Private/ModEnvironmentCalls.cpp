@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Forward synchronous calls only within the active, game-owned receiver frame.
 #include "ModEnvironmentObjects.h"
 
@@ -16,8 +16,7 @@ bool FModProgram::Invoke(uint64 InstanceId, const Env::FCall& Call, Env::FReply&
 		Error = TEXT("No matching Mod invocation.");
 		return false;
 	}
-	if (Call.Stage == TEXT("SDK") && Call.OperationId == TEXT("Log") &&
-	    Call.SignatureId == TEXT("umf.sdk.v1"))
+	if (Call.Stage == TEXT("SDK") && Call.OperationId == TEXT("Log") && Call.SignatureId == TEXT("umf.sdk.v1"))
 	{
 		if (Call.Input.Num() > 4096 || Call.Input.Contains(0))
 		{

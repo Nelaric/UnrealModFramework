@@ -78,13 +78,18 @@ foreach(resource IN LISTS development_editor_files)
 endforeach()
 
 set(development_editor_cpp "${CMAKE_CURRENT_BINARY_DIR}/SDK/generated/$<CONFIG>/DevelopmentEditorResources.cpp")
+# When a source is removed, the remaining inputs may all predate the embedded
+# translation unit. Keep the resource names in the dependency graph as well.
+set(development_editor_inventory "${CMAKE_CURRENT_BINARY_DIR}/SDK/DevelopmentEditorFiles.txt")
+file(CONFIGURE OUTPUT "${development_editor_inventory}" CONTENT "@development_editor_files@\n" @ONLY)
 add_custom_command(
     OUTPUT "${development_editor_cpp}"
     COMMAND "${CMAKE_COMMAND}"
         "-DRESOURCE_DIRECTORY=${development_editor_resources}"
         "-DOUTPUT_FILE=${development_editor_cpp}"
         -P "${embed_development_editor}"
-    DEPENDS "${embed_development_editor}" "${development_editor_file_list}" ${development_editor_inputs}
+    DEPENDS "${embed_development_editor}" "${development_editor_file_list}"
+        "${development_editor_inventory}" ${development_editor_inputs}
     VERBATIM
 )
 target_sources(ModSDKToolCore PRIVATE "${development_editor_cpp}")

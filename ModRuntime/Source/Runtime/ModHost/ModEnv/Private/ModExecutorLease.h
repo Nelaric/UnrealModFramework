@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExecutorLease.h
  * @brief Pins a registered ModEnv factory while its backend can run code.
  */
@@ -12,24 +12,33 @@ namespace Mod::Env::Private
 {
 struct FFactorySlot;
 
-/** @brief Single-use Game Thread lease held in backend preparation order. */
+/// Single-use Game Thread lease held in backend preparation order.
 class FExecutorLease final
 {
 public:
 	/// Start without an acquired registration.
 	FExecutorLease() = default;
-	/// Close and destroy even a partially prepared backend before unpinning its factory.
+	/** @brief Close and destroy even a partially prepared backend before
+	 * unpinning its factory.
+	 */
 	~FExecutorLease();
 	FExecutorLease(const FExecutorLease&) = delete;
 	FExecutorLease& operator=(const FExecutorLease&) = delete;
 
-	/** @brief Acquire the requested kind and prepare its program.
-	 * @return False on missing or inconsistent registration or backend failure.
-	 * The caller must discard failed leases with the rest of the opening.
+	/** @brief Pin the registered factory and prepare its executor on the Game
+	 * Thread.
+	 * @param Kind Backend required by the package.
+	 * @param Program Borrowed package view for backend preparation.
+	 * @param OutError Reason for missing or inconsistent registration or
+	 * backend failure.
+	 * @return True if the executor is ready. Discard failed leases with the
+	 * rest of the opening.
 	 */
 	bool Prepare(EExecutorKind Kind, const FProgramView& Program, FString& OutError);
 
-	/// Borrow the prepared executor until the owning environment closes.
+	/** @brief Access the executor after successful preparation.
+	 * @return Borrowed executor valid until the owning environment closes.
+	 */
 	IModExecutor& Get() const
 	{
 		return *Executor;

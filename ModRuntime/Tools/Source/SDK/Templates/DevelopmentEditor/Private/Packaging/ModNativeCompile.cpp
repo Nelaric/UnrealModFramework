@@ -8,6 +8,7 @@
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MonitoredProcess.h"
 #include "Misc/Paths.h"
@@ -41,8 +42,8 @@ struct FWasmTools
 		ResourceDir = Root / TEXT("lib/clang");
 		Sysroot = Root / TEXT("share/wasi-sysroot");
 		const FString Lib = Sysroot / TEXT("lib/wasm32-wasip1");
-		Libraries = {Root / TEXT("lib/ModWasmAbort.o"), Lib / TEXT("noeh/libc++.a"),
-		             Lib / TEXT("noeh/libc++abi.a"), Lib / TEXT("libc.a"), ResourceDir / TEXT("libclang_rt.builtins.a")};
+		Libraries = {Root / TEXT("lib/ModWasmAbort.o"), Lib / TEXT("noeh/libc++.a"), Lib / TEXT("noeh/libc++abi.a"),
+		             Lib / TEXT("libc.a"), ResourceDir / TEXT("libclang_rt.builtins.a")};
 		TArray<FString> Required = {Compiler, Linker, ResourceDir / TEXT("include/stddef.h"),
 		                            Sysroot / TEXT("include/wasm32-wasip1/stdlib.h")};
 		Required.Append(Libraries);
@@ -78,10 +79,9 @@ struct FWasmInterface
 		FString FactoryPrefix;
 		TArray<FString> Names;
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings) || !Settings.IsValid() ||
-		    !Settings->TryGetObjectField(TEXT("wasm"), Wasm) ||
-		    !(*Wasm)->TryGetStringField(TEXT("module"), Module) || Module.IsEmpty() ||
-		    !(*Wasm)->TryGetStringField(TEXT("factoryPrefix"), FactoryPrefix) || FactoryPrefix.IsEmpty() ||
-		    !(*Wasm)->TryGetStringArrayField(TEXT("imports"), Names) ||
+		    !Settings->TryGetObjectField(TEXT("wasm"), Wasm) || !(*Wasm)->TryGetStringField(TEXT("module"), Module) ||
+		    Module.IsEmpty() || !(*Wasm)->TryGetStringField(TEXT("factoryPrefix"), FactoryPrefix) ||
+		    FactoryPrefix.IsEmpty() || !(*Wasm)->TryGetStringArrayField(TEXT("imports"), Names) ||
 		    !(*Wasm)->TryGetArrayField(TEXT("exports"), Functions) || Functions->IsEmpty())
 		{
 			return false;
@@ -268,8 +268,8 @@ bool CheckLinkedModule(const FString& File, const FWasmInterface& Interface, FSt
 	return bExports;
 }
 
-bool RunWasmTool(const FString& Tool, const FString& Directory, const TArray<FString>& Arguments,
-                 const FString& Action, double Deadline, FString& OutError)
+bool RunWasmTool(const FString& Tool, const FString& Directory, const TArray<FString>& Arguments, const FString& Action,
+                 double Deadline, FString& OutError)
 {
 	if (FPlatformTime::Seconds() >= Deadline)
 	{
@@ -349,9 +349,15 @@ TArray<FString> CompileOptions(const FModNativeSources& Sources, const FWasmTool
 {
 	// Keep RTTI for SDK object projections. The single-threaded runtime uses
 	// trap-based error handling and its matching no-exceptions libc++ headers.
-	TArray<FString> Options = {TEXT("--no-default-config"), TEXT("--target=wasm32-wasip1"), TEXT("-O2"),
-	                           TEXT("-ffunction-sections"), TEXT("-fdata-sections"), TEXT("-fvisibility=hidden"),
-	                           TEXT("-resource-dir"), Tools.ResourceDir, TEXT("--sysroot=") + Tools.Sysroot,
+	TArray<FString> Options = {TEXT("--no-default-config"),
+	                           TEXT("--target=wasm32-wasip1"),
+	                           TEXT("-O2"),
+	                           TEXT("-ffunction-sections"),
+	                           TEXT("-fdata-sections"),
+	                           TEXT("-fvisibility=hidden"),
+	                           TEXT("-resource-dir"),
+	                           Tools.ResourceDir,
+	                           TEXT("--sysroot=") + Tools.Sysroot,
 	                           TEXT("-nostdinc")};
 	for (const FString& Directory : {Sources.SDKHeaders, Sources.Root, Sources.Generated})
 	{

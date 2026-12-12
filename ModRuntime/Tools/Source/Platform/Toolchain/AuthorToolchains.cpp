@@ -6,7 +6,7 @@
 
 #include "Common/Hash/Hash.h"
 #include "Host/Files/BuildLock.h"
-#include "Host/Files/File.h"
+#include "Host/Files/Executable.h"
 #include "Host/Files/Path.h"
 #include "Host/Files/TemporaryName.h"
 #include "Host/ProcessRunner.h"
@@ -33,6 +33,11 @@ struct CompilerArchive
 {
 	const char* Host;
 	const char* Sha256;
+
+	std::string FileName() const
+	{
+		return std::string("wasi-sdk-33.0-") + Host + ".tar.gz";
+	}
 };
 
 CompilerArchive SelectArchive()
@@ -54,7 +59,7 @@ CompilerArchive SelectArchive()
 	return {"x86_64-linux", "0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce"};
 #endif
 #endif
-	throw std::runtime_error("No bundled WASI SDK for this author host. Set WASI_SDK_PATH to a compatible SDK.");
+	throw std::runtime_error("No pinned WASI SDK archive is available for this author host.");
 }
 
 #ifdef _WIN32
@@ -110,24 +115,25 @@ fs::path ToolchainCache()
 	return Cache;
 }
 
-// Owns only this download attempt. The published compiler directory outlives it.
-class DownloadWorkspace
+// A temporary sibling keeps cache publication atomic across volumes.
+class ArchivePublication
 {
 public:
-	explicit DownloadWorkspace(const fs::path& Cache) : Root(Cache / ("umf-toolchain-" + TemporaryName::UniqueSuffix()))
+	explicit ArchivePublication(const fs::path& Cache)
+	    : Root(Cache / ("umf-toolchain-" + TemporaryName::UniqueSuffix()))
 	{
 		if (!fs::create_directory(Root))
 		{
-			throw std::runtime_error("Cannot create a toolchain download directory.");
+			throw std::runtime_error("Cannot create the WASI SDK archive publication directory.");
 		}
 	}
-	~DownloadWorkspace()
+	~ArchivePublication()
 	{
 		std::error_code Error;
 		fs::remove_all(Root, Error);
 	}
-	DownloadWorkspace(const DownloadWorkspace&) = delete;
-	DownloadWorkspace& operator=(const DownloadWorkspace&) = delete;
+	ArchivePublication(const ArchivePublication&) = delete;
+	ArchivePublication& operator=(const ArchivePublication&) = delete;
 
 	const fs::path Root;
 };
@@ -145,81 +151,132 @@ void RunTool(const fs::path& Program, std::vector<std::string> Arguments, const 
 	{
 		throw std::runtime_error("WASI SDK preparation was cancelled.");
 	}
-	if (Result.Reason == ProcessExit::TimedOut || Result.ExitCode != 0)
+	if (Result.Reason == ProcessExit::TimedOut)
 	{
-		throw std::runtime_error("Cannot prepare the WASI SDK with " + Path::PathToUtf8(Program) +
-		                         ". Set WASI_SDK_PATH to an extracted WASI SDK 33 to provision it offline.");
+		throw std::runtime_error("WASI SDK preparation timed out running " + Path::PathToUtf8(Program));
+	}
+	if (Result.ExitCode != 0)
+	{
+		throw std::runtime_error("WASI SDK preparation failed running " + Path::PathToUtf8(Program) + " (exit " +
+		                         std::to_string(Result.ExitCode) + ").");
 	}
 }
 
-fs::path ProvisionCompiler(const AuthorToolchainProgress& Report)
+// Hash the private copy that tar will read. An extracted directory and
+// its digest marker alone cannot authenticate tools, headers or libraries.
+bool UseArchive(const fs::path& Candidate, const fs::path& PrivateCopy, const CompilerArchive& Archive,
+                const AuthorToolchainProgress& Report)
 {
-	const auto Archive = SelectArchive();
-	const std::string Name = std::string("wasi-sdk-33.0-") + Archive.Host;
-	const auto Cache = ToolchainCache();
-	const auto Destination = Cache / Name;
-	const BuildLock Lock(Cache / (Name + ".lock"));
-	if (fs::exists(Destination))
+	std::error_code Error;
+	const auto File = Path::FileSystemPath(Candidate);
+	if (!fs::is_regular_file(fs::symlink_status(File, Error)))
 	{
-		if (!fs::is_regular_file(Destination / ".archive-sha256") ||
-		    File::ReadFile(Destination / ".archive-sha256") != Archive.Sha256)
-		{
-			throw std::runtime_error("Unrecognized WASI SDK cache entry: " + Path::PathToUtf8(Destination));
-		}
-		return Destination;
+		return false;
 	}
+	const auto Copy = Path::FileSystemPath(PrivateCopy);
+	if (fs::copy_file(File, Copy, fs::copy_options::none, Error) && Hash::HashFile(Copy) == Archive.Sha256)
+	{
+		Report("Using verified WASI SDK archive " + Path::PathToUtf8(Candidate));
+		return true;
+	}
+	fs::remove(Copy);
+	Report("Ignoring unreadable or damaged WASI SDK archive " + Path::PathToUtf8(Candidate));
+	return false;
+}
 
+void PrepareArchive(const AuthorToolchainRequest& Request, const CompilerArchive& Archive,
+                    const AuthorToolchainProgress& Report)
+{
+	const auto FileName = Archive.FileName();
+	const auto Local = Request.Workspace / FileName;
+	const auto Cache = ToolchainCache();
+	const BuildLock Lock(Cache / (std::string("wasi-sdk-33.0-") + Archive.Host + ".lock"));
+
+	// Keep a valid download usable offline. A failed checksum leaves the
+	// original entry untouched, including old unpacked installations.
+	const auto Shared = Cache / FileName;
+	if (UseArchive(Shared, Local, Archive, Report))
+	{
+		return;
+	}
+	const auto Repairs = Cache / Archive.Sha256;
+	if (fs::is_directory(Repairs) && !Path::IsDirectoryLink(Repairs))
+	{
+		for (const auto& Entry : fs::directory_iterator(Repairs))
+		{
+			if (Entry.path().extension() == ".gz" && UseArchive(Entry.path(), Local, Archive, Report))
+			{
+				return;
+			}
+		}
+	}
+	for (const auto& Directory : {Executable::ExecutablePath().parent_path() / "Toolchains",
+	                              Request.WorkingDirectory / "Plugins/ModRuntime/Tools/Toolchains"})
+	{
+		if (UseArchive(Directory / FileName, Local, Archive, Report))
+		{
+			return;
+		}
+	}
 #ifdef _WIN32
 	const auto Curl = SystemDirectory() / "curl.exe";
-	const auto Tar = SystemDirectory() / "tar.exe";
 #else
 	const fs::path Curl = "/usr/bin/curl";
-	const fs::path Tar = "/usr/bin/tar";
 #endif
-	Report("Preparing " + Name + " for wasm32 C++ authoring.");
-	const DownloadWorkspace Work(Cache);
-	const auto FileName = Name + ".tar.gz";
 	const auto Url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/" + FileName;
-	RunTool(Curl, {"--disable", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
-	               "--connect-timeout", "20", "--retry", "2", "--silent", "--show-error", "--output", FileName, Url},
-	        Work.Root, 1800);
-	if (Hash::HashFile(Work.Root / FileName) != Archive.Sha256)
+	Report("Downloading " + Url);
+	RunTool(Curl,
+	        {"--disable", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout",
+	         "20", "--retry", "2", "--silent", "--show-error", "--output", FileName, Url},
+	        Request.Workspace, 1800);
+	if (Hash::HashFile(Local) != Archive.Sha256)
 	{
 		throw std::runtime_error("WASI SDK archive SHA-256 mismatch: " + Url);
 	}
-	const auto Extracted = Work.Root / "sdk";
-	fs::create_directory(Extracted);
-	RunTool(Tar, {"-xzf", FileName, "-C", "sdk", "--strip-components=1"}, Work.Root, 900);
-	if (!fs::is_directory(Extracted / "share/wasi-sysroot"))
+
+	// Publish only complete archives under the per-host build lock.
+	auto Destination = Shared;
+	if (fs::exists(fs::symlink_status(Shared)))
 	{
-		throw std::runtime_error("The WASI SDK archive has no target sysroot: " + FileName);
+		if (Path::IsDirectoryLink(Repairs))
+		{
+			throw std::runtime_error("Unexpected link in WASI SDK cache: " + Path::PathToUtf8(Repairs));
+		}
+		fs::create_directories(Repairs);
+		Destination = Repairs / (TemporaryName::UniqueSuffix() + ".tar.gz");
 	}
-	File::WriteFileAtomically(Extracted / ".archive-sha256", Archive.Sha256);
-	fs::rename(Extracted, Destination);
-	return Destination;
+	const ArchivePublication Publish(Cache);
+	const auto Pending = Publish.Root / FileName;
+	fs::copy_file(Local, Pending);
+	fs::rename(Pending, Destination);
 }
 } // namespace
 
 std::vector<AuthorToolchain> DiscoverAuthorToolchains(const AuthorToolchainRequest& Request,
                                                       const AuthorToolchainProgress& Report)
 {
+	const auto Archive = SelectArchive();
+	const auto FileName = Archive.FileName();
+	const auto Extracted = Request.Workspace / "sdk";
+	if (!fs::create_directory(Extracted))
+	{
+		throw std::runtime_error("Cannot create an exclusive WASI SDK extraction directory.");
+	}
+	PrepareArchive(Request, Archive, Report);
 #ifdef _WIN32
-	auto Root = EnvironmentPath(L"WASI_SDK_PATH");
+	const auto Tar = SystemDirectory() / "tar.exe";
 #else
-	auto Root = EnvironmentPath("WASI_SDK_PATH");
+	const fs::path Tar = "/usr/bin/tar";
 #endif
-	if (Root.empty())
+	// Use relative ASCII names even when Windows uses a long, non-ASCII
+	// profile path. Both bsdtar and GNU tar support this argument order.
+	Report("Extracting " + FileName + " for wasm32 C++ authoring.");
+	RunTool(Tar, {"-xzf", FileName, "--strip-components=1", "-C", "sdk"}, Request.Workspace, 900);
+	const auto Root = fs::canonical(BuildTool::Path::FileSystemPath(Extracted));
+	if (!fs::is_directory(Root / "share/wasi-sysroot"))
 	{
-		Root = ProvisionCompiler(Report);
+		throw std::runtime_error("The WASI SDK archive has no target sysroot: " + FileName);
 	}
-	else if (Root.is_relative())
-	{
-		Root = Request.WorkingDirectory / Root;
-	}
-	if (!fs::is_directory(Root))
-	{
-		throw std::runtime_error("Missing WASI SDK directory: " + BuildTool::Path::PathToUtf8(Root));
-	}
-	return {{"Wasm", fs::canonical(Root)}};
+	return {{"Wasm", Root}};
 }
 } // namespace Mod::Platform

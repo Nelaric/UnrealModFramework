@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Per-environment Blueprint preparation and per-scope receiver construction.
 #include "ModBPInternal.h"
 
@@ -13,7 +13,7 @@ namespace
 {
 // Game Thread only. An activation can re-enter the host for a different scope.
 FScopedActivation* Activation = nullptr;
-}
+} // namespace
 
 FScopedActivation::FScopedActivation(UObject& Outer) : Previous(nullptr)
 {
@@ -74,7 +74,8 @@ public:
 				continue;
 			}
 			if (Description.ClassId.IsEmpty() || Ids.Contains(Description.ClassId) ||
-			    Paths.Contains(Description.Entry) || !Lease->Implementations.ContainsByPredicate(
+			    Paths.Contains(Description.Entry) ||
+			    !Lease->Implementations.ContainsByPredicate(
 			        [&](const Loader::FModImplementation& Record)
 			        {
 				        return Record.ExecutorKind == TEXT("Blueprint") &&
@@ -173,7 +174,9 @@ private:
 };
 } // namespace Mod::BP
 
-/// Registers a factory, never shared execution state. ModEnv owns the factory lease.
+/** @brief Registers a factory, never shared execution state. ModEnv owns the
+ * factory lease.
+ */
 class FModBPModule final : public Mod::Env::IBlueprintRuntime
 {
 public:
@@ -187,14 +190,20 @@ public:
 		return MakeUnique<Mod::BP::FScopedActivation>(Outer);
 	}
 
-	bool IsCurrentOwner(const UObject* Owner) const override { return Mod::BP::IsCurrentOwner(Owner); }
-	bool Next(UObject& Owner, FString& OutError) const override { return Mod::BP::Next(Owner, OutError); }
+	bool IsCurrentOwner(const UObject* Owner) const override
+	{
+		return Mod::BP::IsCurrentOwner(Owner);
+	}
+	bool Next(UObject& Owner, FString& OutError) const override
+	{
+		return Mod::BP::Next(Owner, OutError);
+	}
 
 	void StartupModule() override
 	{
 		using namespace Mod;
-		if (!Env::RegisterExecutor(Env::EExecutorKind::Blueprint,
-		                           []() -> TUniquePtr<Env::IModExecutor> { return MakeUnique<BP::FBlueprintExecutor>(); }))
+		if (!Env::RegisterExecutor(Env::EExecutorKind::Blueprint, []() -> TUniquePtr<Env::IModExecutor>
+		                           { return MakeUnique<BP::FBlueprintExecutor>(); }))
 		{
 			UE_LOG(LogTemp, Fatal, TEXT("Cannot register the ModBP executor factory."));
 		}

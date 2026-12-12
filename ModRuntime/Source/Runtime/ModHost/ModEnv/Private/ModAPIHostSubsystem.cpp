@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModAPIHostSubsystem.h"
 
 #include "Engine/GameInstance.h"
@@ -12,6 +12,7 @@
 #include "ModExtensionWorld.h"
 #include "ModGameInstanceSession.h"
 #include "ModInstance.h"
+#include "ModLoader.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -75,7 +76,9 @@ void UModAPIHostSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		auto& Loader = Mod::Loader::IModLoaderModule::Get();
 		LoadCompletionHandle = Loader.OnLoadCompleted().AddUObject(this, &UModAPIHostSubsystem::OnModLoadCompleted);
-		if (Loader.HasCompletedStartup())
+		const auto Progress = Loader.GetContentPreparationProgress();
+		bAwaitingProfileSession = Progress.IsPending() && Progress.Origin == Mod::Loader::ELoadOrigin::Profile;
+		if (Loader.HasCompletedStartup() && !Progress.IsSessionPending())
 		{
 			StartDefaultExtensionSession();
 		}
@@ -443,6 +446,13 @@ bool UModAPIHostSubsystem::StartExtensionSession(const Mod::Loader::FPackageSele
 		                                                    : ExtensionSession->StartupError;
 		return false;
 	}
+	// Pinning the package set before its portable assets are ready would
+	// freeze an empty selection and exclude the actual startup batch.
+	if (Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending())
+	{
+		OutError = TEXT("The selected Mod assets are still being prepared.");
+		return false;
+	}
 	const auto Session = MakeShared<FModExtensionSession>();
 	ExtensionSession = Session;
 	if (!Session->Start(*GetGameInstance(), *Registry, Selection, Grants, Session->StartupError))
@@ -458,11 +468,22 @@ bool UModAPIHostSubsystem::StartExtensionSession(const Mod::Loader::FPackageSele
 }
 
 void UModAPIHostSubsystem::OnModLoadCompleted(Mod::Loader::ELoadOrigin Origin, const FString&,
-                                              TConstArrayView<Mod::Loader::FLoadResult>)
+                                              TConstArrayView<Mod::Loader::FLoadResult> Results)
 {
 	if (Origin == Mod::Loader::ELoadOrigin::Startup)
 	{
 		StartDefaultExtensionSession();
+	}
+	else if (Origin == Mod::Loader::ELoadOrigin::Profile && bAwaitingProfileSession &&
+	         !Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending())
+	{
+		// Existing sessions are resumed by the profile coordinator with
+		// their original grants. Only a newly attached instance starts here.
+		bAwaitingProfileSession = false;
+		if (!Results.ContainsByPredicate([](const auto& Result) { return !Result.IsSuccess(); }))
+		{
+			StartDefaultExtensionSession();
+		}
 	}
 }
 

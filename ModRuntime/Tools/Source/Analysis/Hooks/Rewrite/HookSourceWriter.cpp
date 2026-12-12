@@ -549,10 +549,9 @@ std::vector<Tools::HookSourceResult> HookSourceWriter::Analyze(const Tools::Hook
 		// Merge the complete module before rewriting shared headers. Multiple
 		// translation units can see the same Hook definition.
 		const bool bScanHeaderDefinitions = Request.bStockSourceCopies || (bValidateOnly && Module.Root);
-		Modules.push_back(
-		    Plan.Add([Owner = &Module, Units = std::move(Units), bScanHeaderDefinitions, bValidateOnly, &Headers]() mutable
-		             { return MergeModule(*Owner, Units, bScanHeaderDefinitions, bValidateOnly, Headers); },
-		             std::move(Inputs)));
+		Modules.push_back(Plan.Add(
+		    [Owner = &Module, Units = std::move(Units), bScanHeaderDefinitions, bValidateOnly, &Headers]() mutable
+		    { return MergeModule(*Owner, Units, bScanHeaderDefinitions, bValidateOnly, Headers); }, std::move(Inputs)));
 	}
 	Plan.Run();
 	std::vector<Tools::HookSourceResult> Output;

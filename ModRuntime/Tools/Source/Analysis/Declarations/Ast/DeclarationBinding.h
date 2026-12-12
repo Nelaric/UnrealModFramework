@@ -23,22 +23,22 @@ namespace Mod::HeaderTool
 class DeclarationBinding
 {
 public:
-	/** @brief Resolves the method signature into the exported ABI value types.
-	 * @param Model Model supplied for the current operation.
-	 * @param Clang Loaded libclang interface for the current analysis.
-	 * @param Method Method supplied for the current operation.
-	 * @param API Export under construction. Only class-selected private methods carry access sites.
-	 * @throws std::runtime_error If the access level or calling projection is unsupported.
+	/** @brief Resolves a method's signature into exported ABI value types.
+	 * @param Model Generation model holding the target's type identities.
+	 * @param Clang Library owning the current translation unit.
+	 * @param Method Cursor of the selected C++ method.
+	 * @param API Export under construction. Only class-selected private
+	 * methods carry insertion sites for host access.
+	 * @throws std::runtime_error On unsupported access or call projections.
 	 */
 	static void BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, APIExport& API);
-	/** @brief Binds a marker to its following declaration and resolves export
-	 * fields.
-	 * @param Model Model supplied for the current operation.
-	 * @param Clang Loaded libclang interface for the current analysis.
-	 * @param Macro Macro supplied for the current operation.
-	 * @param Source Source supplied for the current operation.
-	 * @param Method Method supplied for the current operation.
-	 * @return Source and type information for the bound export.
+	/** @brief Binds a marker to the immediately following method.
+	 * @param Model Generation model for resolving projected types.
+	 * @param Clang Library owning the live method cursor.
+	 * @param Macro Export options and source location of the marker.
+	 * @param Source File used to validate placement and reflection metadata.
+	 * @param Method Declaration following the marker in this translation unit.
+	 * @return Owned source and type information for the bound export.
 	 */
 	static APIExport Bind(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, const Source& Source,
 	                      CXCursor Method);
@@ -49,9 +49,10 @@ public:
 	 * @param Macro Validated API metadata, moved into the result.
 	 * @param Method Direct member in the current translation unit.
 	 * @param bReflected Whether the source declares a UFUNCTION.
-	 * @param Access Host insertion sites, only for a class-selected private member.
-	 * @param ClassScope Scope established by an explicit API of the same class, if available.
-	 * @return An owned export without AST references. Invalid signatures throw at the declaration.
+	 * @param Access Host insertion sites for a class-selected private member.
+	 * @param ClassScope Scope of an explicit API in the same class, if known.
+	 * @return Owned export independent of the AST.
+	 * @throws std::runtime_error At the declaration for invalid signatures.
 	 */
 	static APIExport BindMethod(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, CXCursor Method,
 	                            bool bReflected, std::optional<PrivateMemberAccess> Access,
