@@ -4,6 +4,7 @@
  */
 #include "ModPackageMount.h"
 #include "ModPackageFormat.h"
+#include "ModHostObjectImports.h"
 
 #include "Algo/AllOf.h"
 #include "AssetRegistry/AssetData.h"
@@ -786,6 +787,13 @@ bool ValidatePortableImports(const FPreparedPackage& Package, FLoadResult& Resul
 		if (!bFound)
 		{
 			return Fail(Result, ELoadError::Incompatible, TEXT("Missing installed package dependency: ") + Path);
+		}
+		if (const auto* Imports = Package.HostObjectImports.Find(Path))
+		{
+			if (!ValidateHostObjectImports(Path, *Imports, Package.Backend, Result, Budget))
+			{
+				return false;
+			}
 		}
 	}
 	return true;

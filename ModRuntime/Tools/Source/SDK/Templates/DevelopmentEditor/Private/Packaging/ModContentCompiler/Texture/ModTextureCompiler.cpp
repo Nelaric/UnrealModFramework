@@ -11,6 +11,10 @@
 #include "Engine/TextureCube.h"
 #include "Engine/TextureCubeArray.h"
 #include "Engine/TextureLODSettings.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/TextureRenderTarget2DArray.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "Engine/TextureRenderTargetVolume.h"
 #include "Engine/VolumeTexture.h"
 #include "EngineUtils.h"
 #include "ImageCore.h"
@@ -356,9 +360,31 @@ bool CompileTexture(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mod
 {
 	using namespace ModContent::Texture;
 	UTexture* Asset = Cast<UTexture>(&Object);
+	if (!Asset || !Properties.IsCooking() || !Properties.IsFilterEditorOnly() || !Properties.CookingTarget() ||
+	    Properties.CookingTarget()->HasEditorOnlyData())
+	{
+		Error = TEXT("Missing game serialization context for ") + Object.GetPathName();
+		return false;
+	}
+
+	// Render targets allocate their surfaces during PostLoad. The
+	// native serializer emits the tagged description and texture strip
+	// flags, including the 2D rendering version, without any pixels.
+	const UClass* Type = Asset->GetClass();
+	if (Type == UTextureRenderTarget2D::StaticClass() || Type == UTextureRenderTargetCube::StaticClass() ||
+	    Type == UTextureRenderTarget2DArray::StaticClass() || Type == UTextureRenderTargetVolume::StaticClass())
+	{
+		Object.Serialize(Properties);
+		if (Properties.IsError())
+		{
+			Error = TEXT("Cannot serialize the render target description for ") + Object.GetPathName();
+			return false;
+		}
+		return true;
+	}
+
 	FDescription Desc;
-	if (!Asset || !TextureCompiler::ReadShape(*Asset, Desc.Shape) || !Properties.IsCooking() ||
-	    !Properties.IsFilterEditorOnly() || Properties.CookingTarget()->HasEditorOnlyData())
+	if (!TextureCompiler::ReadShape(*Asset, Desc.Shape))
 	{
 		Error = TEXT("Incompatible texture object or property schema for ") + Object.GetPathName();
 		return false;

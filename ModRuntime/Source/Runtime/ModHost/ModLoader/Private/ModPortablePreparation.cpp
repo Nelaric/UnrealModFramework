@@ -5,6 +5,8 @@
  */
 #include "ModPortablePreparation.h"
 
+#include "ModHostObjectImports.h"
+
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "ModContentWriter.h"
@@ -23,6 +25,7 @@ using namespace ModContent;
 constexpr TCHAR WriterRevision[] = TEXT("UMF.UE5.6.Native.1");
 // The container index has a separate lifetime from the serialized
 // packages. Rebuild old IoStore tables without rebuilding their inputs.
+constexpr TCHAR LegacyRevision[] = TEXT("UMF.UE5.6.Legacy.2");
 constexpr TCHAR IoStoreRevision[] = TEXT("UMF.UE5.6.IoStore.2");
 constexpr int32 MaxHostReferences = 262144;
 constexpr int64 MaxPathCharacters = 16 * 1024 * 1024;
@@ -55,62 +58,88 @@ FString ClassPath(const FPortablePackage& Package, int32 Ref)
  * checked again on a cache hit.
  */
 bool CollectHostImports(const FPortablePackage& Package, const FString& Root, FPreparedPackage& Out, int64& PathBudget,
-                        FString& Error)
+                        int32& ObjectCount, FPreparationBudget Budget, FString& Error)
 {
-	TArray<FString> Scripts;
-	Scripts.Reserve(Package.Imports.Num());
+	TArray<FString> Paths;
+	Paths.Reserve(Package.Imports.Num());
 	for (const FPortableImport& Import : Package.Imports)
 	{
+		if (Budget.IsExpired())
+		{
+			Error = TEXT("The portable host import lookup timed out.");
+			return false;
+		}
 		FString Path;
 		if (!Import.Outer)
 		{
-			if (Import.ObjectName.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+			if (!Import.ObjectName.StartsWith(Root, ESearchCase::CaseSensitive))
 			{
 				Path = Import.ObjectName;
-			}
-			else if (!Import.ObjectName.StartsWith(Root, ESearchCase::CaseSensitive))
-			{
-				Out.HostPackages.Add(Import.ObjectName);
 			}
 		}
 		else
 		{
-			// DecodeContent has already verified every outer and its topological order.
-			const FString& Parent = Scripts[-Import.Outer - 1];
+			// DecodeContent checked the outer order. An empty parent
+			// belongs to this graph and never enters the host lookup.
+			const FString& Parent = Paths[-Import.Outer - 1];
 			if (!Parent.IsEmpty())
 			{
 				const bool bSubobject = Parent.Contains(TEXT(".")) && !Parent.Contains(TEXT(":"));
 				Path = Parent + (bSubobject ? TEXT(":") : TEXT(".")) + Import.ObjectName;
 			}
 		}
-		PathBudget -= Path.Len() + (Import.Outer == 0 ? Import.ObjectName.Len() : 0);
+		PathBudget -= Path.Len();
 		if (PathBudget < 0 || Path.Len() > 4096 ||
-		    Out.ScriptObjects.Num() + Out.HostPackages.Num() >= MaxHostReferences)
+		    Out.ScriptObjects.Num() + Out.HostPackages.Num() + ObjectCount > MaxHostReferences)
 		{
 			Error = TEXT("The portable host reference table is too large.");
 			return false;
 		}
 		if (!Path.IsEmpty())
 		{
-			FString Type = Import.ClassPackage + TEXT(".") + Import.ClassName;
-			const FString* Existing = Out.ScriptObjects.Find(Path);
-			if (Existing && !Existing->Equals(Type, ESearchCase::CaseSensitive))
+			const bool bScript = Path.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive);
+			if (!bScript && !Import.Outer)
 			{
-				Error = TEXT("Conflicting imported script types for ") + Path;
-				return false;
+				Out.HostPackages.Add(Path);
 			}
-			if (!Existing)
+			else
 			{
-				PathBudget -= Type.Len();
-				if (PathBudget < 0)
+				FString Type = Import.ClassPackage + TEXT(".") + Import.ClassName;
+				FString* Expected = nullptr;
+				if (bScript)
 				{
-					Error = TEXT("The script type names exceed the preparation limit.");
+					Expected = &Out.ScriptObjects.FindOrAdd(Path);
+				}
+				else
+				{
+					int32 Dot = INDEX_NONE;
+					if (!Path.FindChar(TEXT('.'), Dot))
+					{
+						Error = TEXT("Missing package owner for ") + Path;
+						return false;
+					}
+					auto& Objects = Out.HostObjectImports.FindOrAdd(Path.Left(Dot)).Objects;
+					Expected = &Objects.FindOrAdd(Path.Mid(Dot + 1)).ClassPath;
+					ObjectCount += Expected->IsEmpty() ? 1 : 0;
+				}
+				if (!Expected->IsEmpty() && !Expected->Equals(Type, ESearchCase::CaseSensitive))
+				{
+					Error = TEXT("Conflicting imported object types for ") + Path;
 					return false;
 				}
-				Out.ScriptObjects.Add(Path, MoveTemp(Type));
+				if (Expected->IsEmpty())
+				{
+					PathBudget -= Type.Len();
+					if (PathBudget < 0)
+					{
+						Error = TEXT("The host type names exceed the preparation limit.");
+						return false;
+					}
+					*Expected = MoveTemp(Type);
+				}
 			}
 		}
-		Scripts.Add(MoveTemp(Path));
+		Paths.Add(MoveTemp(Path));
 	}
 	for (const FString& Reference : Package.SoftReferences)
 	{
@@ -155,7 +184,7 @@ bool CollectHostImports(const FPortablePackage& Package, const FString& Root, FP
 		}
 		Out.GeneratedClasses.Add(Package.PackageName + TEXT(".") + Export.ObjectName, MoveTemp(Binding));
 	}
-	if (Out.GeneratedClasses.Num() + Out.ScriptObjects.Num() + Out.HostPackages.Num() > MaxHostReferences)
+	if (Out.GeneratedClasses.Num() + Out.ScriptObjects.Num() + Out.HostPackages.Num() + ObjectCount > MaxHostReferences)
 	{
 		Error = TEXT("The portable host dependency closure exceeds the loader limit.");
 		return false;
@@ -171,7 +200,7 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 	const auto Registered = FCurrentCustomVersions::GetAll();
 	const FString Layout =
 	    CacheKey({WriterRevision, Graph.ContractDigest, FEngineVersion::Current().ToString(), Profile.Platform,
-	              Profile.Architecture, Profile.bIoStore ? TEXT("Zen") : TEXT("Legacy")});
+	              Profile.Architecture, Profile.bIoStore ? TEXT("Zen") : LegacyRevision});
 	if (Layout.IsEmpty())
 	{
 		Error = TEXT("Cannot compute the native serialization identity.");
@@ -181,9 +210,11 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 	Key.TargetKey = CacheKey({Layout, Profile.RHI, Profile.ShaderFormat, Profile.ShaderPlatform, Profile.FeatureLevel,
 	                          LexToString(Profile.bSharedShaderCode)});
 	Key.bIoStore = Profile.bIoStore;
-	Key.BuilderVersion = Profile.bIoStore ? IoStoreRevision : WriterRevision;
+	Key.BuilderVersion = Profile.bIoStore ? IoStoreRevision : LegacyRevision;
 	Packages.Reserve(Graph.Packages.Num());
 	int64 PathBudget = MaxPathCharacters;
+	int32 ObjectCount = 0;
+	uint64 SurfaceBytes = 0;
 	for (const FPortablePackage& Source : Graph.Packages)
 	{
 		if (Budget.IsExpired())
@@ -201,11 +232,11 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 				return false;
 			}
 		}
-		if (!CollectHostImports(Source, Root, Package, PathBudget, Error))
+		if (!CollectHostImports(Source, Root, Package, PathBudget, ObjectCount, Budget, Error))
 		{
 			return false;
 		}
-		const FString Resources = ComputePackageResourceKey(Source, Profile, Error);
+		const FString Resources = ComputePackageResourceKey(Source, Profile, SurfaceBytes, Error);
 		if (Resources.IsEmpty())
 		{
 			return false;
@@ -221,7 +252,7 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 	}
 	// The graph validator enforces package name order. Each digest covers all of its dependency edges.
 	Key.PackageKey = CacheKey(Packages);
-	return true;
+	return PrepareHostObjectImports(Package, Budget, Error);
 }
 } // namespace PortablePreparation
 

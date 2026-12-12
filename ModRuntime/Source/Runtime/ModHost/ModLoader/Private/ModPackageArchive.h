@@ -57,6 +57,22 @@ struct FGeneratedClassBinding
 	FString Metaclass;
 };
 
+/// The required class and optional proof for an unregistered export.
+struct FHostObjectImport
+{
+	/// Fully qualified object class expected by the portable linker.
+	FString ClassPath;
+	/// A worker resolved this exact import from the installed header.
+	bool bVerifiedExport = false;
+};
+
+/// Host hard imports keyed by their path relative to one package.
+struct FHostPackageImports
+{
+	/// Top-level assets, generated classes, defaults and nested objects.
+	TMap<FString, FHostObjectImport> Objects;
+};
+
 /** @brief Carries admitted data and staging paths to the mount service.
  * @details For a portable Mod the preparation worker receives owned L0
  * and L1 snapshots and produces native containers before mounting.
@@ -75,6 +91,8 @@ struct FPreparedPackage
 	TMap<FString, FString> ScriptObjects;
 	/// Installed content referenced outside the portable Mod.
 	TSet<FString> HostPackages;
+	/// Typed hard imports only. Soft dependencies remain package names.
+	TMap<FString, FHostPackageImports> HostObjectImports;
 	/// Generated class paths and their graph-defined parent bindings.
 	TMap<FString, FGeneratedClassBinding> GeneratedClasses;
 	/// Cache root of the selected platform's staged content.

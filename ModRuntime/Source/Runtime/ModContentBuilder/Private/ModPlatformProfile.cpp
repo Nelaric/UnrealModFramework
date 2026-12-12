@@ -18,6 +18,7 @@
 #include "RHIStrings.h"
 #include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
+#include "Texture/ModRenderTargetBuilder.h"
 
 namespace ModContent
 {
@@ -86,6 +87,7 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 	{
 		return;
 	}
+	CaptureRenderTargetLimits(Profile);
 	Profile.bRayTracing = IsRayTracingEnabled(ShaderPlatform);
 	Profile.bDistanceFields = FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(ShaderPlatform);
 	Profile.bLumen = DoesPlatformSupportLumenGI(ShaderPlatform);

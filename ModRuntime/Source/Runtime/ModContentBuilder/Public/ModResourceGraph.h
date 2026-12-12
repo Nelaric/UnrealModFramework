@@ -12,6 +12,8 @@ namespace ModContent
 /** @brief Hashes all resource inputs and builder revisions in slot order.
  * @param Package Validated, unmodified portable package.
  * @param Profile Immutable snapshot of the target game.
+ * @param SurfaceBytes Accumulated render target bytes for the Mod.
+ * Start at zero and retain the updated count across all packages.
  * @param Error Receives the first planning error.
  * @pre DecodeContent validated the package and all graph references.
  * @return A lowercase SHA-256 key, or an empty string on failure.
@@ -19,7 +21,8 @@ namespace ModContent
  * the package cache. No resources are built or read from the cache.
  */
 MODCONTENTBUILDER_API FString ComputePackageResourceKey(const FPortablePackage& Package,
-                                                        const FModPlatformProfile& Profile, FString& Error);
+                                                        const FModPlatformProfile& Profile, uint64& SurfaceBytes,
+                                                        FString& Error);
 
 /** @brief Builds and inlines each resource before native package linking.
  * @param Package Validated package owned exclusively by this worker.

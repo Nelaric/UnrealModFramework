@@ -13,6 +13,7 @@
 #include "Physics/ModPhysicsBuilder.h"
 #include "SkeletalMesh/ModSkeletalMeshBuilder.h"
 #include "StaticMesh/ModStaticMeshBuilder.h"
+#include "Texture/ModRenderTargetBuilder.h"
 #include "Texture/ModTextureBuilder.h"
 
 #include "Algo/Reverse.h"
@@ -515,10 +516,14 @@ bool ReplaceMarkers(FPortablePackage& Package, TArray<FResourceArtifact>& Resour
 }
 } // namespace ResourceGraph
 
-FString ComputePackageResourceKey(const FPortablePackage& Package, const FModPlatformProfile& Profile, FString& Error)
+FString ComputePackageResourceKey(const FPortablePackage& Package, const FModPlatformProfile& Profile,
+                                  uint64& SurfaceBytes, FString& Error)
 {
 	ResourceGraph::FResourcePlan Plan;
-	if (!Plan.Prepare(Package.Resources, Profile, [] { return false; }, Error))
+	// Render targets have no pixel slot. Validate their descriptions before
+	// looking up any cached native package or complete artifact.
+	if (!CheckRenderTargets(Package, Profile, SurfaceBytes, Error) ||
+	    !Plan.Prepare(Package.Resources, Profile, [] { return false; }, Error))
 	{
 		return {};
 	}
@@ -539,6 +544,11 @@ bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Pr
 	if (IsCancelled())
 	{
 		return ResourceGraph::Cancel(Error);
+	}
+	uint64 SurfaceBytes = 0;
+	if (!CheckRenderTargets(Package, Profile, SurfaceBytes, Error))
+	{
+		return false;
 	}
 	if (Package.Resources.IsEmpty())
 	{

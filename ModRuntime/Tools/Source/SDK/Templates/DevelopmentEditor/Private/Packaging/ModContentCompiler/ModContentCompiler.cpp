@@ -152,6 +152,49 @@ struct FHostImports
 		return false;
 	}
 
+	// A Blueprint's generated class and default object are exports of
+	// its package. Neither requires an independent registry entry.
+	// Inspect only objects already referenced by the author serializer.
+	bool HasGeneratedImport(const FPortableImport& Import, const FString& Path, const FString& Asset) const
+	{
+		FString ClassPath = Asset;
+		const bool bDefault = !ContainsPath(GeneratedClasses, ClassPath);
+		if (bDefault)
+		{
+			FString Package;
+			FString ObjectName;
+			if (!Asset.Split(TEXT("."), &Package, &ObjectName) ||
+			    !ObjectName.RemoveFromStart(TEXT("Default__"), ESearchCase::CaseSensitive) || ObjectName.IsEmpty())
+			{
+				return false;
+			}
+			ClassPath = Package + TEXT(".") + ObjectName;
+			if (!ContainsPath(GeneratedClasses, ClassPath))
+			{
+				return false;
+			}
+		}
+		const UClass* Type = FindObject<UClass>(nullptr, *ClassPath);
+		if (!IsValid(Type) || Type->GetOuter() != Type->GetOutermost() ||
+		    !Type->GetPathName().Equals(ClassPath, ESearchCase::CaseSensitive) ||
+		    Type->HasAnyClassFlags(CLASS_Native | CLASS_NewerVersionExists | CLASS_Deprecated) ||
+		    !Type->HasAnyFlags(RF_Public))
+		{
+			return false;
+		}
+		const UObject* Owner = bDefault ? Type->GetDefaultObject(false) : static_cast<const UObject*>(Type);
+		if (!IsValid(Owner) || !Owner->GetPathName().Equals(Asset, ESearchCase::CaseSensitive) ||
+		    (bDefault && (!Owner->HasAnyFlags(RF_ClassDefaultObject) || Owner->GetClass() != Type)))
+		{
+			return false;
+		}
+		const UObject* Object = Path.Len() == Asset.Len() ? Owner : FindObject<UObject>(nullptr, *Path);
+		return IsValid(Object) && (Object == Owner || Object->IsIn(Owner)) &&
+		       Object->GetPathName().Equals(Path, ESearchCase::CaseSensitive) &&
+		       Object->GetClass()->GetPathName().Equals(Import.ClassPackage + TEXT(".") + Import.ClassName,
+		                                                ESearchCase::CaseSensitive);
+	}
+
 	bool HasImport(const FPortableImport& Import, const FString& Path) const
 	{
 		if (Path.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
@@ -169,7 +212,7 @@ struct FHostImports
 		const auto Index = AssetClasses.FindId(Asset);
 		if (!AssetClasses.IsValidId(Index))
 		{
-			return ContainsPath(GeneratedClasses, Asset);
+			return HasGeneratedImport(Import, Path, Asset);
 		}
 		const auto& Record = AssetClasses.Get(Index);
 		if (!Record.Key.Equals(Asset, ESearchCase::CaseSensitive) || Record.Value.IsEmpty())

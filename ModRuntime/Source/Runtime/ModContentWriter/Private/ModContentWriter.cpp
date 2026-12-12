@@ -10,6 +10,7 @@
 #include "Containers/ModPakWriter.h"
 #include "HAL/PlatformMemory.h"
 #include "ModPortableContent.h"
+#include "ModPortableDependencies.h"
 #include "ModResourceGraph.h"
 #include "Package/ModLegacyWriter.h"
 #include "Package/ModPackageCache.h"
@@ -72,6 +73,124 @@ bool ContinueBuild(TFunctionRef<bool()> IsCancelled, FString& Error)
 	return true;
 }
 
+// UE 5.6's split-package linker preloads the export map in index
+// order. Assembly must therefore honor serialize-before-serialize
+// even when the loader does not schedule the EDL dependency table.
+// Creation is a separate event: a codec can require an existing outer
+// while that outer still needs the codec to deserialize its payload.
+bool OrderLegacyExports(FPortablePackage& Source, TFunctionRef<bool()> IsCancelled, FString& Error)
+{
+	const int32 Count = Source.Exports.Num();
+	if (Count < 2)
+	{
+		return true;
+	}
+	struct FEvent
+	{
+		int32 Remaining = 0;
+		TArray<int32> Users;
+	};
+	TArray<FEvent> Events;
+	Events.SetNum(2 * Count);
+	auto Require = [&](int32 Node, int32 Prerequisite)
+	{
+		Events[Prerequisite].Users.Add(Node);
+		++Events[Node].Remaining;
+	};
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		if (!ContinueBuild(IsCancelled, Error))
+		{
+			return false;
+		}
+		const int32 Create = Index * 2;
+		Require(Create + 1, Create);
+		TSet<int32> Groups[4];
+		GatherDependencies(Source, Index, Groups);
+		for (int32 Group = 0; Group != 4; ++Group)
+		{
+			for (const int32 Ref : Groups[Group])
+			{
+				if (Ref > 0)
+				{
+					Require(Create + (Group < 2), (Ref - 1) * 2 + (Group % 2 == 0));
+				}
+			}
+		}
+	}
+
+	TArray<int32> Ready;
+	for (int32 Index = 0; Index < Events.Num(); ++Index)
+	{
+		if (!Events[Index].Remaining)
+		{
+			Ready.HeapPush(Index);
+		}
+	}
+	TArray<int32> Order;
+	Order.Reserve(Count);
+	TArray<int32> Indices;
+	Indices.SetNumUninitialized(Count);
+	while (!Ready.IsEmpty())
+	{
+		int32 Next;
+		Ready.HeapPop(Next, EAllowShrinking::No);
+		if (Next & 1)
+		{
+			Indices[Next / 2] = Order.Add(Next / 2) + 1;
+		}
+		for (const int32 User : Events[Next].Users)
+		{
+			if (!--Events[User].Remaining)
+			{
+				Ready.HeapPush(User);
+			}
+		}
+	}
+	if (Order.Num() != Count)
+	{
+		Error = TEXT("Cannot establish the export preload order in ") + Source.PackageName;
+		return false;
+	}
+	Events.Empty();
+
+	// Every local reference uses the same one-based remapping. Import
+	// references are negative and have their own unchanged outer table.
+	auto Remap = [&Indices](int32& Ref)
+	{
+		if (Ref > 0)
+		{
+			Ref = Indices[Ref - 1];
+		}
+	};
+	TArray<FPortableExport> Sorted;
+	Sorted.Reserve(Count);
+	for (const int32 Index : Order)
+	{
+		FPortableExport& Object = Sorted.Add_GetRef(MoveTemp(Source.Exports[Index]));
+		Remap(Object.Class);
+		Remap(Object.Outer);
+		Remap(Object.Super);
+		Remap(Object.Template);
+		for (TArray<int32>& Group : Object.Dependencies)
+		{
+			for (int32& Ref : Group)
+			{
+				Remap(Ref);
+			}
+		}
+		for (FRelocation& Fixup : Object.Relocations)
+		{
+			if (Fixup.Kind == ERelocation::Object)
+			{
+				Remap(Fixup.Index);
+			}
+		}
+	}
+	Source.Exports = MoveTemp(Sorted);
+	return true;
+}
+
 // Release consumed streams before encoding a second copy of the export
 // payload. Cache hits still own the original portable resources.
 void ReleaseStreams(FPortablePackage& Source)
@@ -89,7 +208,8 @@ bool BuildPackage(FPortablePackage& Source, const FModPlatformProfile& Profile, 
 {
 	FLinkedPackage Linked;
 	if (!MaterializePackage(Source, Profile, IsCancelled, Error) || !ContinueBuild(IsCancelled, Error) ||
-	    !LinkPackage(Source, Linked, Error) || !ContinueBuild(IsCancelled, Error))
+	    (!Profile.bIoStore && !OrderLegacyExports(Source, IsCancelled, Error)) || !LinkPackage(Source, Linked, Error) ||
+	    !ContinueBuild(IsCancelled, Error))
 	{
 		return false;
 	}

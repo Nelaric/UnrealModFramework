@@ -16,6 +16,7 @@
 #include "Properties/ModRigValidation.h"
 #include "Serialization/MemoryReader.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
+#include "Texture/ModRenderTargetFormat.h"
 #include "Texture/ModTextureFormat.h"
 #include "UObject/ObjectMacros.h"
 
@@ -510,6 +511,11 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		return Resource == INDEX_NONE;
 	}
 	Texture::EShape Shape;
+	if (Texture::RenderTargetShape(Name, Shape))
+	{
+		// Only UTexture's strip flags follow the optional UObject GUID.
+		return Object.ScriptStart == 0 && Resource == INDEX_NONE && StripFlags(Reader) && Reader.Peek() == INDEX_NONE;
+	}
 	if (TextureShape(Name, Shape))
 	{
 		return Object.ScriptStart == 0 && CheckTexture(Package, Reader, Shape, Resource, bTemplate) &&
@@ -608,8 +614,16 @@ namespace ModContent
 {
 bool ValidateSlots(const FPortableContent& Content, FString& Error)
 {
+	// A small description can request a large resident surface. Apply
+	// the limit across all packages even before a device is selected.
+	uint64 Remaining = MaxSectionSize;
 	for (const FPortablePackage& Package : Content.Packages)
 	{
+		if (!Texture::ValidateRenderTargets(
+		        Package, Remaining, [](const Texture::FRenderTarget&, FString&) { return true; }, Error))
+		{
+			return false;
+		}
 		for (const FPortableExport& Object : Package.Exports)
 		{
 			if (!SlotValidation::ValidateOwner(Package, Object))
