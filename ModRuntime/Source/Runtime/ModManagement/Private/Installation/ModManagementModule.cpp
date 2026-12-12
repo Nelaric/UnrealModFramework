@@ -453,7 +453,9 @@ private:
 static FModManagementModule& InstallationService()
 {
 	check(IsInGameThread());
-	return FModuleManager::GetModuleChecked<FModManagementModule>(TEXT("ModManagement"));
+	// A monolithic host can construct a reflected subsystem before the plugin's normal load phase.
+	// Resolve the inventory on first use so StartupModule binds its loader delegates before returning.
+	return FModuleManager::LoadModuleChecked<FModManagementModule>(TEXT("ModManagement"));
 }
 
 void StartLocalImport(FInstallRequest Request)

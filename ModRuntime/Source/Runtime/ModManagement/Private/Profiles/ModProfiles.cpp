@@ -110,7 +110,11 @@ void FRuntime::Detach(UModManagementSubsystem& Owner)
 	Instances.RemoveAll([&Owner](const auto& Instance) { return !Instance.IsValid() || Instance.Get() == &Owner; });
 	if (Instances.IsEmpty())
 	{
-		OnInstallationsChanged().Remove(InventoryHandle);
+		// During shutdown the inventory may already have cleared its delegates. Do not reload it.
+		if (FModuleManager::Get().IsModuleLoaded(TEXT("ModManagement")))
+		{
+			OnInstallationsChanged().Remove(InventoryHandle);
+		}
 		if (auto* Module = FModuleManager::GetModulePtr<Loader::IModLoaderModule>(TEXT("ModLoader")))
 		{
 			Module->OnLoadCompleted().Remove(StartupHandle);
