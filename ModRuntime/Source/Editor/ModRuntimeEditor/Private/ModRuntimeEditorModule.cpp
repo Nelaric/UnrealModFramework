@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintMetadataExporter.h"
+#include "Brushes/SlateImageBrush.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
@@ -11,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
@@ -19,6 +21,8 @@
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Interfaces/IPluginManager.h"
+#include "ISettingsModule.h"
+#include "ISettingsSection.h"
 #include "MetadataOptionsExporter.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -27,11 +31,15 @@
 #include "Misc/MonitoredProcess.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "ModProjectSettings.h"
 #include "Modules/ModuleManager.h"
 #include "OutputLogModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -167,6 +175,7 @@ public:
 		{
 			return;
 		}
+		RegisterProjectSettings();
 		ReloadHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddLambda([this](EReloadCompleteReason)
 		                                                                       { bReloaded = true; });
 		UToolMenus::RegisterStartupCallback(
@@ -196,6 +205,15 @@ public:
 	{
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
+		if (ToolbarStyle)
+		{
+			FSlateStyleRegistry::UnRegisterSlateStyle(*ToolbarStyle);
+			ToolbarStyle.Reset();
+		}
+		if (auto* Settings = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
+		{
+			Settings->UnregisterSettings(TEXT("Project"), TEXT("Plugins"), TEXT("Mod"));
+		}
 		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(ReloadHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(AuthorTickHandle);
@@ -208,25 +226,86 @@ public:
 	}
 
 private:
+	void RegisterProjectSettings()
+	{
+		SettingsObject.Reset(NewObject<UModProjectSettings>());
+		UModProjectSettings* ProjectSettings = SettingsObject.Get();
+		ProjectSettings->LoadSettings();
+		auto& Settings = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
+		if (const auto Section = Settings.RegisterSettings(
+		        TEXT("Project"), TEXT("Plugins"), TEXT("Mod"), LOCTEXT("Mod", "Mod"),
+		        LOCTEXT("ModSettingsTip",
+		                "配置 Mod SDK、加载、分发、管理和导出选项。修改保存到 Config/DefaultGameMod.ini。"),
+		        ProjectSettings))
+		{
+			Section->OnSelect().BindUObject(ProjectSettings, &UModProjectSettings::LoadSettings);
+			Section->OnSave().BindUObject(ProjectSettings, &UModProjectSettings::SaveSettings);
+		}
+	}
+
 	void RegisterMenus()
 	{
 		FToolMenuOwnerScoped Owner(this);
-		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools"));
-		FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("ModRuntime"), LOCTEXT("Section", "Mod Runtime"));
-		Section.AddMenuEntry(
-		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "生成 Mod SDK"),
-		    LOCTEXT("GenerateTip", "从当前游戏工程生成可直接复制给 Mod 作者的 SDK。"),
-		    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Build")),
-		    FToolUIAction(FToolMenuExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
-		                  FToolMenuCanExecuteAction::CreateLambda(
-		                      [this](const FToolMenuContext&)
-		                      { return TaskFile.IsEmpty() && !AuthorProcess && GEditor && !GEditor->PlayWorld; }),
-		                  FToolMenuGetActionCheckState()));
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("ModRuntime"));
+		if (!Plugin)
+		{
+			ReportError(LOCTEXT("MissingPlugin", "找不到 ModRuntime 插件目录。"));
+			return;
+		}
+
+		ToolbarStyle = MakeUnique<FSlateStyleSet>(TEXT("ModRuntimeEditor"));
+		const FString Logo = Plugin->GetBaseDir() / TEXT("Resources/Icon128.png");
+		ToolbarStyle->Set(TEXT("Mod.Logo"), new FSlateImageBrush(Logo, FVector2D(20.0, 20.0)));
+		FSlateStyleRegistry::RegisterSlateStyle(*ToolbarStyle);
+
+		UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.LevelEditorToolBar.User"));
+		FToolMenuSection& Section = Toolbar->FindOrAddSection(TEXT("ModRuntime"), FText::GetEmpty(),
+		                                                      FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
+		FToolMenuEntry Entry = FToolMenuEntry::InitComboButton(
+		    TEXT("ModRuntime"), FUIAction(),
+		    FNewToolMenuDelegate::CreateRaw(this, &FModRuntimeEditorModule::BuildModMenu), LOCTEXT("Mod", "Mod"),
+		    LOCTEXT("ToolbarTip", "Mod 工具和项目设置"), FSlateIcon(ToolbarStyle->GetStyleSetName(), TEXT("Mod.Logo")));
+		Entry.StyleNameOverride = TEXT("AssetEditorToolbar");
+		Section.AddEntry(Entry);
 	}
 
-	void StartBuild(const FToolMenuContext&)
+	void BuildModMenu(UToolMenu* Menu)
 	{
-		if (!TaskFile.IsEmpty() || AuthorProcess || !GEditor || GEditor->PlayWorld)
+		FToolMenuSection& Section = Menu->AddSection(TEXT("ModRuntime"));
+		Section.AddMenuEntry(TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "生成 Mod SDK"),
+		                     LOCTEXT("GenerateTip", "从当前游戏工程生成可直接复制给 Mod 作者的 SDK。"),
+		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Package")),
+		                     FUIAction(FExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::StartBuild),
+		                               FCanExecuteAction::CreateRaw(this, &FModRuntimeEditorModule::CanStartBuild)));
+		Section.AddMenuEntry(TEXT("ModProjectSettings"), LOCTEXT("Settings", "Mod 相关设置"),
+		                     LOCTEXT("SettingsTip", "打开项目设置中的插件 → Mod。"),
+		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Settings")),
+		                     FExecuteAction::CreateLambda(
+		                         []
+		                         {
+			                         FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"))
+			                             .ShowViewer(TEXT("Project"), TEXT("Plugins"), TEXT("Mod"));
+		                         }));
+		Section.AddMenuEntry(TEXT("ModFeedback"), LOCTEXT("Feedback", "问题反馈"),
+		                     LOCTEXT("FeedbackTip", "在浏览器中打开 UnrealModFramework 的 GitHub Issues 页面。"),
+		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.OpenInBrowser")),
+		                     FExecuteAction::CreateLambda(
+		                         [] {
+			                         FPlatformProcess::LaunchURL(
+			                             TEXT("https://github.com/Nelaric/UnrealModFramework/issues"), nullptr,
+			                             nullptr);
+		                         }));
+	}
+
+	bool CanStartBuild() const
+	{
+		return TaskFile.IsEmpty() && !AuthorProcess && GEditor && !GEditor->PlayWorld;
+	}
+
+	void StartBuild()
+	{
+		// PIE or another build can start while the menu is open.
+		if (!CanStartBuild())
 		{
 			return;
 		}
@@ -624,6 +703,8 @@ private:
 		}
 	}
 
+	TStrongObjectPtr<UModProjectSettings> SettingsObject;
+	TUniquePtr<FSlateStyleSet> ToolbarStyle;
 	FProcHandle Process;
 	TUniquePtr<FMonitoredProcess> AuthorProcess;
 	FTSTicker::FDelegateHandle AuthorTickHandle;

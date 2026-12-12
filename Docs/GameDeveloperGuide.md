@@ -24,7 +24,11 @@ The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../Mod
 
 ## Configure Mods for the game
 
-The game reads Mod settings from `Config/DefaultGameMod.ini`. When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The framework no longer reads Mod settings from the old locations.
+In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls. Choose **Mod 相关设置** to open **Project Settings → Plugins → Mod**, or **问题反馈** to open [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues).
+
+The settings page saves changes to `Config/DefaultGameMod.ini`. Add an instance name under **启用的分发平台** and expand **平台实例设置** to configure it. Removing the name leaves its configuration section intact.
+
+When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The framework no longer reads Mod settings from the old locations.
 
 ~~~ini
 [ModSDK]
@@ -97,7 +101,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## Generate the author SDK
 
-1. In the game's Editor, click **Tools → 生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
+1. In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls and choose **生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
 2. Copy that plugin into the standalone Mod project's `Plugins/` directory, then open the Mod project and click **打包 Mod** in the toolbar. The SDK cooks the Mod project's content locally, assigns the version, and writes `Saved/PackagedMods/<project>-<version>.mod`.
 
 The SDK uses the game's current exports and Unreal packaging backend. A Windows Editor targets Win64/x64, Win64/ARM64, Linux/x64, and LinuxArm64/ARM64. A macOS Editor targets Mac/x64 and Mac/ARM64. Use the matching Unreal Editor with support for those platforms. MDT prepares the Windows native compilers. On macOS the SDK uses the local Apple tools required by Unreal.
