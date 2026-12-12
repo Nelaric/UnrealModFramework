@@ -8,7 +8,6 @@
 #include "Interfaces/IHttpResponse.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 #include "Misc/Base64.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "OnlineSubsystem.h"
 #include "PlatformHttp.h"
@@ -45,12 +44,11 @@ bool FOperation::Configure(const FProviderContext& Context)
 {
 	Provider = Context.Provider;
 	AccessToken = Context.AccessToken;
-	const TCHAR* Section = *Context.Section;
-	GConfig->GetString(Section, TEXT("GameId"), GameId, GGameIni);
-	GConfig->GetString(Section, TEXT("BaseUrl"), BaseUrl, GGameIni);
-	GConfig->GetString(Section, TEXT("ApiKey"), ApiKey, GGameIni);
-	GConfig->GetString(Section, TEXT("Portal"), Portal, GGameIni);
-	GConfig->GetString(Section, TEXT("LogoPath"), LogoPath, GGameIni);
+	GameId = Context.GetSetting(TEXT("GameId"));
+	BaseUrl = Context.GetSetting(TEXT("BaseUrl"));
+	ApiKey = Context.GetSetting(TEXT("ApiKey"));
+	Portal = Context.GetSetting(TEXT("Portal"));
+	LogoPath = Context.GetSetting(TEXT("LogoPath"));
 	Portal.ToLowerInline();
 	if (!IsServiceId(GameId) || !ValidHeaderValue(Portal))
 	{
@@ -114,7 +112,7 @@ void FOperation::Start(const FProviderContext& Context)
 	if (AccessToken.IsEmpty() && NeedsAccount(Request.Operation))
 	{
 		FString LoginMode;
-		GConfig->GetString(*Context.Section, TEXT("LoginMode"), LoginMode, GGameIni);
+		LoginMode = Context.GetSetting(TEXT("LoginMode"));
 		if ((LoginMode.IsEmpty() || LoginMode == TEXT("Auto")) && Portal == TEXT("steam") && !ApiKey.IsEmpty())
 		{
 			TrySteam(Context.LocalUserIndex);

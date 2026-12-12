@@ -6,6 +6,7 @@
 
 #include "Engine/GameInstance.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModManagementSubsystem.h"
 
@@ -181,8 +182,8 @@ FModManagementResult Transition(UModManagementSubsystem& Owner, const FPlan& Pla
 
 	UGameInstance* Game = Owner.GetGameInstance();
 	UModAPIHostSubsystem* Host = Game ? Game->GetSubsystem<UModAPIHostSubsystem>() : nullptr;
-	const bool bAutomatic =
-	    GConfig && GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, GGameIni);
+	const bool bAutomatic = GConfig && GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"),
+	                                                             true, Mod::GameModIni());
 	if (Changes.bChangesExtensions || !Changes.Unload.IsEmpty() || State.bSessionClosed)
 	{
 		// One reference belongs to the loader and one to this temporary.

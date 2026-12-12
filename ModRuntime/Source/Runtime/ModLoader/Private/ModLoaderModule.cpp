@@ -6,6 +6,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformProperties.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "ModLoaderSession.h"
@@ -30,10 +31,10 @@ constexpr int32 MaxCompletionsPerTick = 128;
 FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 {
 	FLoadPolicy Policy;
-	Config.GetArray(ConfigSection, TEXT("TrustedPackageSha256"), Policy.TrustedPackageSha256, GGameIni);
+	Config.GetArray(ConfigSection, TEXT("TrustedPackageSha256"), Policy.TrustedPackageSha256, Mod::GameModIni());
 	TArray<FString> Settings;
-	if (Config.GetArray(ConfigSection, TEXT("EnabledMods"), Settings, GGameIni) > 0 ||
-	    !Config.GetBoolOrDefault(ConfigSection, TEXT("bEnableAllMods"), true, GGameIni))
+	if (Config.GetArray(ConfigSection, TEXT("EnabledMods"), Settings, Mod::GameModIni()) > 0 ||
+	    !Config.GetBoolOrDefault(ConfigSection, TEXT("bEnableAllMods"), true, Mod::GameModIni()))
 	{
 		auto& Enabled = Policy.Selection.Enabled.Emplace();
 		for (const FString& Id : Settings)
@@ -41,14 +42,14 @@ FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 			Enabled.Add(Private::CanonicalModId(Id));
 		}
 	}
-	Config.GetArray(ConfigSection, TEXT("RequiredMods"), Settings, GGameIni);
+	Config.GetArray(ConfigSection, TEXT("RequiredMods"), Settings, Mod::GameModIni());
 	for (const FString& Id : Settings)
 	{
 		Policy.Selection.Required.Add(Private::CanonicalModId(Id));
 	}
-	Config.GetArray(ConfigSection, TEXT("PinnedArchives"), Settings, GGameIni);
+	Config.GetArray(ConfigSection, TEXT("PinnedArchives"), Settings, Mod::GameModIni());
 	TArray<FString> VersionPins;
-	Config.GetArray(ConfigSection, TEXT("PinnedVersions"), VersionPins, GGameIni);
+	Config.GetArray(ConfigSection, TEXT("PinnedVersions"), VersionPins, Mod::GameModIni());
 	Settings.Append(VersionPins);
 	for (const FString& Setting : Settings)
 	{
@@ -58,7 +59,7 @@ FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 			Policy.Selection.Archives.Add(Private::CanonicalModId(ModId), Digest.ToLower());
 		}
 	}
-	Config.GetArray(ConfigSection, TEXT("GameplayReleases"), Settings, GGameIni);
+	Config.GetArray(ConfigSection, TEXT("GameplayReleases"), Settings, Mod::GameModIni());
 	for (const FString& Setting : Settings)
 	{
 		TArray<FString> Fields;
@@ -73,11 +74,12 @@ FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 		}
 	}
 	bool bEnforcePackageAllowlist = false;
-	if (Config.GetBool(ConfigSection, TEXT("bEnforcePackageAllowlist"), bEnforcePackageAllowlist, GGameIni))
+	if (Config.GetBool(ConfigSection, TEXT("bEnforcePackageAllowlist"), bEnforcePackageAllowlist, Mod::GameModIni()))
 	{
 		Policy.bEnforcePackageAllowlist = bEnforcePackageAllowlist;
 	}
-	Config.GetFloat(ConfigSection, TEXT("PreparationTimeoutSeconds"), Policy.PreparationTimeoutSeconds, GGameIni);
+	Config.GetFloat(ConfigSection, TEXT("PreparationTimeoutSeconds"), Policy.PreparationTimeoutSeconds,
+	                Mod::GameModIni());
 	return Policy;
 }
 } // namespace
@@ -269,7 +271,7 @@ TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Di
 			return Results;
 		}
 	}
-	if (GConfig->GetBoolOrDefault(ConfigSection, TEXT("bWatchForChanges"), true, GGameIni))
+	if (GConfig->GetBoolOrDefault(ConfigSection, TEXT("bWatchForChanges"), true, Mod::GameModIni()))
 	{
 		FLoadResult WatchResult;
 		if (CanLoad(Policy, WatchResult))
@@ -284,15 +286,17 @@ TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Di
 void FModLoaderModule::LoadAtStartup()
 {
 	const bool bHasSource = StartupPackageSource().IsBound();
-	if (!bHasSource && (!GConfig || !GConfig->GetBoolOrDefault(ConfigSection, TEXT("bLoadAtStartup"), true, GGameIni)))
+	if (!bHasSource &&
+	    (!GConfig || !GConfig->GetBoolOrDefault(ConfigSection, TEXT("bLoadAtStartup"), true, Mod::GameModIni())))
 	{
 		return;
 	}
 	DirectoryWatch.Stop();
 	WatchExclusions.Reset();
 	FLoadPolicy Policy = GConfig ? ReadStartupPolicy(*GConfig) : FLoadPolicy();
-	const bool bScanLocal = !bHasSource && GConfig->GetBoolOrDefault(TEXT("ModDistribution"),
-	                                                                 TEXT("bEnableLocalModPlacement"), true, GGameIni);
+	const bool bScanLocal =
+	    !bHasSource &&
+	    GConfig->GetBoolOrDefault(TEXT("ModDistribution"), TEXT("bEnableLocalModPlacement"), true, Mod::GameModIni());
 	TArray<FString> Paths;
 	if (bHasSource)
 	{

@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Nelaric Contributors
 
 add_library(ModToolSupport STATIC
+    Source/Common/Files/GameModConfig.cpp
+    Source/Common/Files/GameModConfig.h
     Source/Common/Files/PathName.cpp
     Source/Common/Files/PathName.h
     Source/Common/Files/ProjectDescriptor.cpp

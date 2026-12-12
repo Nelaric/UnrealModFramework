@@ -8,6 +8,7 @@
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "ModSessionState.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -225,7 +226,8 @@ TSharedPtr<Mod::Distribution::IProvider> UModDistributionProvider::CreateAdapter
 	FModProviderSettings Settings;
 	FString ClassPath;
 	if (!Mod::Distribution::GetProviderSettings(Instance, Settings) ||
-	    !GConfig->GetString(*Settings.Section, TEXT("ProviderClass"), ClassPath, GGameIni) || ClassPath.IsEmpty())
+	    !GConfig->GetString(*Settings.Section, TEXT("ProviderClass"), ClassPath, Mod::GameModIni()) ||
+	    ClassPath.IsEmpty())
 	{
 		return {};
 	}

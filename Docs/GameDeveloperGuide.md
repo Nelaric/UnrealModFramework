@@ -22,6 +22,19 @@ Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in
 
 The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
 
+## Configure Mods for the game
+
+The game reads Mod settings from `Config/DefaultGameMod.ini`. When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The framework no longer reads Mod settings from the old locations.
+
+~~~ini
+[ModSDK]
+PluginName=ExampleModSDK
+SDKVersion=1.0.0
+NativeNamespace=Example
+~~~
+
+All three fields are optional. The tools infer the plugin name and native C++ namespace. The SDK version defaults to `0.0.0` and must have three numeric components when specified. Rebuild the host targets and regenerate the SDK after changing these settings. Keep the UE project ID, project version and packaging settings in their standard engine locations.
+
 ## Expose capabilities and connect gameplay
 
 Set project-specific choices in the `[ModExportMetadata]` section of `Config/DefaultGameMod.ini`. For example, `+APIPermissions=ScoreWrite` adds a permission choice. Publish stable IDs, permissions and supported signatures for the capabilities the game will expose. The C++ export markers are in `ExportMetadata`. Declare `ModAPI` or `ModLoader` dependencies in the game modules that directly use those subsystem or loader interfaces.
@@ -107,7 +120,7 @@ For Windows PIE, enable **Allow Cooked Content in the Editor**. Start IoStore Ed
 
 The GameInstance load callback can initialize Mod state. The World plan binds the available Hooks, Events, APIs, content slots, Patch anchors and services. The host checks signatures, stages and permitted operations. Supply per-Mod grants through `FLoadPolicy::Grants` when loading a package or through `StartExtensionSession` when selecting the session. Explicit first-World preparation also accepts `FWorldPolicy::Grants` when it opens the session. An empty set restricts a Mod to operations that require no grant.
 
-Use the `[ModLoader]` section of `Config/DefaultGame.ini` to customize package discovery, admission or network compatibility.
+Use the `[ModLoader]` section of `Config/DefaultGameMod.ini` to customize package discovery, admission or network compatibility.
 
 | Intent | Setting |
 | --- | --- |

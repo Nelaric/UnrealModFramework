@@ -11,6 +11,7 @@
 #include "HAL/PlatformProperties.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -388,7 +389,7 @@ bool Mod::Loader::IModLoaderModule::ReadGameplayRelease(FGameplayRelease& OutRel
 	FString Digest;
 	if (GConfig)
 	{
-		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), Digest, GGameIni);
+		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), Digest, Mod::GameModIni());
 	}
 	if (Digest.IsEmpty())
 	{

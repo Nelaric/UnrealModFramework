@@ -11,6 +11,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Logging/LogMacros.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "ModAcquisitionSubsystem.h"
 #include "ModDistributionSettings.h"
 #include "ModManagementSubsystem.h"
@@ -353,8 +354,8 @@ void UModMultiplayerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	FString Path;
 	TArray<FString> Lines;
-	GConfig->GetString(TEXT("ModManagement"), TEXT("ServerManifest"), Path, GGameIni);
-	GConfig->GetArray(TEXT("ModManagement"), TEXT("ServerMods"), Lines, GGameIni);
+	GConfig->GetString(TEXT("ModManagement"), TEXT("ServerManifest"), Path, Mod::GameModIni());
+	GConfig->GetArray(TEXT("ModManagement"), TEXT("ServerMods"), Lines, Mod::GameModIni());
 	if (Path.IsEmpty() && Lines.IsEmpty())
 	{
 		return;

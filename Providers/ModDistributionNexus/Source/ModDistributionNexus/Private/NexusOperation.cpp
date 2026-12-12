@@ -140,10 +140,9 @@ FOperation::FOperation(FRuntime& InRuntime, const FProviderContext& InContext, c
 
 void FOperation::Start()
 {
-	FString Base;
-	GConfig->GetString(*Context.Section, TEXT("BaseUrl"), Base, GGameIni);
+	FString Base = Context.GetSetting(TEXT("BaseUrl"));
 	Base.RemoveFromEnd(TEXT("/"));
-	GConfig->GetString(*Context.Section, TEXT("GameDomain"), Domain, GGameIni);
+	Domain = Context.GetSetting(TEXT("GameDomain"));
 	Domain.ToLowerInline();
 	if (!IsSlug(Domain) || (!Base.IsEmpty() && !Base.Equals(ApiOrigin, ESearchCase::IgnoreCase)))
 	{
