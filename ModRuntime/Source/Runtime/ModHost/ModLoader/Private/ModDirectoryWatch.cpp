@@ -294,6 +294,10 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 			continue;
 		}
 		Current.AttemptsLeft = 0;
+		if (Item.Result.IsSuccess())
+		{
+			MountedIds.Add(Item.Result.Package.ModId);
+		}
 		Result.Changes.Packages.Add(MoveTemp(Item));
 	}
 	return Result;

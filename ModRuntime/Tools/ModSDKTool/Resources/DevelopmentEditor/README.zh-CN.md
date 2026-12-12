@@ -24,7 +24,7 @@ Mod 扩展类之间不能继续派生，蓝图也不能继承 Mod 自定义 C++ 
 
 ## 制作内容
 
-用一个独立的 UE 工程制作一个 Mod。将资产和地图保存在工程的 `Content/` 下。工程名用作 Mod 名称，须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。打包器将 `/Game/` 下的工程内容映射到以工程名命名的 Mod 包根。
+用一个独立的 UE 工程制作一个 Mod。将资产和地图保存在工程的 `Content/` 下。工程名用作 Mod 显示名称，须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。首次打包时，SDK 自动生成稳定的 GUID，保存在 `Config/DefaultGame.ini` 的 `[Mod]` 节中。打包器使用该 GUID 的 32 位小写十六进制值，将 `/Game/` 映射到 `/Mod_<guid>/`。发布更新时请随工程保留此文件。
 
 蓝图生命周期回调可写在直接继承 **Mod Instance** 的具体蓝图类中。把蓝图保存在工程内容中，打包器会自动收集这些类。
 
@@ -74,7 +74,7 @@ void Hook_PostInit() override
 
 将 C++20 Mod 行为写在独立工程的 `Source/<模块>/` 下，包含游戏 SDK 的行为头文件。`.generated.h` 应排在其他头文件之后。SDK 收集源单元并生成注册代码和各实现的创建入口。打包器将它们共同编译到 wasm32 目标。宿主对每个回调校验通道、签名、阶段和授权。
 
-支持 C++ 的作者 SDK 包含 `Native/Include/SDK/Public/` 下的 `GameNativeSDK.h`、`ModWasmABI.h`、`ModWasmTypes.json`，以及 `Resources/Toolchains/Wasm/` 下匹配作者主机的编译工具。发行方组装时可以通过 `WASI_SDK_PATH` 指定解压好的兼容工具链，否则发行工具使用固定的 WASI SDK 33 归档。Mod 作者直接使用随包分发的 Clang、wasm-ld、头文件和静态运行库。
+支持 C++ 的作者 SDK 包含 `Native/Include/SDK/Public/` 下的 `GameNativeSDK.h`、`ModWasmABI.h`、`ModWasmTypes.json`，以及 `Resources/Toolchains/Wasm/` 下匹配作者主机的编译工具。SDK 生成器自动查找或下载固定版本的 WASI SDK 33 归档，并在解压前核验 SHA-256。Mod 作者直接使用随包分发的 Clang、wasm-ld、头文件和静态运行库。
 
 使用保留 RTTI、关闭 C++ 异常的单线程 C++20 子集。模块使用 SDK 生成的显式初始化与导出入口。宿主不提供 WASI 系统环境。避免依赖文件系统、网络、线程或原生 UE 库。若链接时出现不支持的导入或未定义符号，应移除对应依赖，或改用已发布的游戏函数。
 

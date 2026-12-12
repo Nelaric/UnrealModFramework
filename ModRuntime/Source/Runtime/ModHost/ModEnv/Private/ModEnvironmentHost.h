@@ -39,6 +39,14 @@ bool SupportsStage(const FDefinition& Definition, EStage Stage);
  */
 struct FModReceiver
 {
+	/** @brief Pins an owner for the lifetime of a World registration.
+	 * @param InOwner Registration owner in the host. An owner without a
+	 * live instance ID has no executor or guest callback authority.
+	 */
+	explicit FModReceiver(UObject* InOwner) : Owner(InOwner)
+	{
+	}
+
 	/// Host-supplied identity and approved callbacks, valid until Deactivate.
 	Env::FInstanceInfo Info;
 	/// Actual Blueprint object or an inert host registration owner for WASM.

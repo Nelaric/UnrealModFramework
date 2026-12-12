@@ -44,9 +44,12 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		auto& Node = Nodes.FindOrAdd(Package.ModId);
 		if (Node.Candidate != INDEX_NONE)
 		{
-			if (!Candidates[Node.Candidate]->IsSameRevision(Package))
+			const auto& First = *Candidates[Node.Candidate];
+			if (!First.IsSameRevision(Package))
 			{
-				OutError = Package.ModId + TEXT(": multiple eligible revisions. Select an exact version.");
+				OutError = Package.ModId + (First.Version == Package.Version
+				                                ? TEXT(": multiple eligible archives. Select an exact archive digest.")
+				                                : TEXT(": multiple eligible revisions. Select an exact version."));
 				return false;
 			}
 			continue;
@@ -54,11 +57,14 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		Node.Candidate = Index;
 	}
 	TArray<FString> Required = Selection.Required.Array();
-	for (const auto& Archive : Selection.Archives)
+	for (const auto* Pins : {&Selection.Archives, &Selection.ExpectedArchives})
 	{
-		if (!Selection.Enabled || Selection.Enabled->Contains(Archive.Key))
+		for (const auto& Archive : *Pins)
 		{
-			Required.AddUnique(Archive.Key);
+			if (!Selection.Enabled || Selection.Enabled->Contains(Archive.Key))
+			{
+				Required.AddUnique(Archive.Key);
+			}
 		}
 	}
 	Required.Sort();

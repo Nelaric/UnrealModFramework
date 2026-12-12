@@ -124,6 +124,7 @@ bool WriteReceipt(const FString& Directory, const FModInstallation& Package)
 	TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
 	Json->SetStringField(TEXT("guid"), GuidDirectory(Package.Guid));
 	Json->SetStringField(TEXT("version"), Package.Version);
+	Json->SetStringField(TEXT("archiveSha256"), Package.ArchiveSha256);
 	Json->SetStringField(TEXT("provider"), Package.Provider.IsNone() ? FString() : Package.Provider.ToString());
 	Json->SetStringField(TEXT("itemId"), Package.ItemId);
 	FString Text;
@@ -166,10 +167,12 @@ bool RestoreSource(FModInstallation& Package)
 	}
 	const FUTF8ToTCHAR Text(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
 	TSharedPtr<FJsonObject> Json;
-	FString Guid, Version, Provider, ItemId;
+	FString Guid, Version, Provider, ItemId, Digest;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FString(Text.Length(), Text.Get())), Json) ||
 	    !Json || !Json->TryGetStringField(TEXT("guid"), Guid) || Guid != GuidDirectory(Package.Guid) ||
 	    !Json->TryGetStringField(TEXT("version"), Version) || Version != Package.Version ||
+	    (Json->HasField(TEXT("archiveSha256")) &&
+	     (!Json->TryGetStringField(TEXT("archiveSha256"), Digest) || Digest != Package.ArchiveSha256)) ||
 	    !Json->TryGetStringField(TEXT("provider"), Provider) || Provider.Len() >= NAME_SIZE ||
 	    !Json->TryGetStringField(TEXT("itemId"), ItemId) || Provider.IsEmpty() != ItemId.IsEmpty())
 	{
@@ -221,6 +224,7 @@ Loader::ELoadError InspectPackage(const FString& Path, FModInstallation& Package
 	}
 	const Loader::FMountedPackage& Archive = Result.Package;
 	Package.Guid = Archive.Guid;
+	Package.ArchiveSha256 = Archive.ArchiveSha256;
 	Package.ModId = Archive.ModId;
 	Package.Name = Archive.DisplayName.IsEmpty() ? Archive.ModId : Archive.DisplayName;
 	Package.Version = Archive.Version;

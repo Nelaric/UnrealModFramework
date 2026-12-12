@@ -149,7 +149,7 @@ bool FModExtensionSession::Matches(const FPackageSelection& Selection, const TMa
                                    FString& Error) const
 {
 	if (Selection.Enabled || !Selection.Required.IsEmpty() || !Selection.Archives.IsEmpty() ||
-	    !Selection.PreferredOrder.IsEmpty())
+	    !Selection.ExpectedArchives.IsEmpty() || !Selection.PreferredOrder.IsEmpty())
 	{
 		TArray<const FMountedPackage*> Candidates;
 		for (const auto& Package : Packages)

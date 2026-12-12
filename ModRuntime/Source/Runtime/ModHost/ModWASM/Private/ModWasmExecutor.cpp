@@ -4,6 +4,7 @@
 
 #include "ModWasmProgram.h"
 #include "Misc/ScopeExit.h"
+#include <bit>
 #include <initializer_list>
 
 #if UMF_WITH_WASMTIME
@@ -70,7 +71,7 @@ wasmtime_val_t I32(uint32 Value)
 {
 	wasmtime_val_t Result{};
 	Result.kind = WASMTIME_I32;
-	Result.of.i32 = static_cast<int32>(Value);
+	Result.of.i32 = std::bit_cast<int32>(Value);
 	return Result;
 }
 
@@ -78,7 +79,7 @@ wasmtime_val_t I64(uint64 Value)
 {
 	wasmtime_val_t Result{};
 	Result.kind = WASMTIME_I64;
-	Result.of.i64 = static_cast<int64>(Value);
+	Result.of.i64 = std::bit_cast<int64>(Value);
 	return Result;
 }
 
@@ -592,12 +593,7 @@ struct FArguments
 
 	bool Word(uint32& Value)
 	{
-		if (Bytes.Num() < 4)
-		{
-			return false;
-		}
-		Value = uint32(Bytes[0]) | uint32(Bytes[1]) << 8 | uint32(Bytes[2]) << 16 | uint32(Bytes[3]) << 24;
-		return Skip(4);
+		return ReadWord(Bytes, Value);
 	}
 
 	bool String(FString& Value, bool bAllowEmpty = false)

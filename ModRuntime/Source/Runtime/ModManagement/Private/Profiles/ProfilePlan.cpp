@@ -4,6 +4,7 @@
  */
 #include "ProfilePlan.h"
 
+#include "Algo/Unique.h"
 #include "ModArchiveInspection.h"
 
 namespace Mod::Management::Profiles
@@ -73,6 +74,8 @@ void FPlan::Narrow(Loader::FLoadPolicy& Policy) const
 	{
 		Policy.Selection.PreferredOrder.Add(Item.Package.ModId, Enabled.Num());
 		Enabled.Add(Item.Package.ModId);
+		// The host supplied any trusted pin. Our observation can only restrict the next read.
+		Policy.Selection.ExpectedArchives.Add(Item.Package.ModId, Item.Package.ArchiveSha256);
 		if (Item.Package.Guid.IsValid())
 		{
 			// Recheck the selected version when the loader opens the path.
@@ -249,7 +252,8 @@ bool CollectOptions(const TArray<FModInstallation>& Installed, const FModProfile
 		// from a different installation under the user's saved choice.
 		auto Inspected = Loader::InspectArchive(Installation.Path);
 		if (!Inspected.IsSuccess() || Inspected.Package.Guid != Guid ||
-		    Inspected.Package.Version != Installation.Version || Inspected.Package.ModId != Installation.ModId)
+		    Inspected.Package.Version != Installation.Version || Inspected.Package.ModId != Installation.ModId ||
+		    Inspected.Package.ArchiveSha256 != Installation.ArchiveSha256)
 		{
 			Search.Error = Installation.Name + TEXT(": archive unavailable or changed. ") + Inspected.Detail;
 			return false;
@@ -295,6 +299,21 @@ FModManagementResult Resolve(const TArray<FModInstallation>& Installed, const FM
 	for (auto& Group : Search.Groups)
 	{
 		Group.Options.Sort(PreferRelease);
+		// Keep the preferred path to identical bytes. A version number cannot
+		// disambiguate different archives, even for a managed installation.
+		for (int32 Index = Group.Options.Num() - 1; Index > 0; --Index)
+		{
+			const auto& Current = Group.Options[Index].Package;
+			const auto& Other = Group.Options[Index - 1].Package;
+			if (Current.Version == Other.Version && !Current.IsSameRevision(Other))
+			{
+				return {EModManagementStatus::InvalidPlan,
+				        Current.ModId + TEXT(": multiple eligible archives. Select an exact archive digest.")};
+			}
+		}
+		Group.Options.SetNum(
+		    Algo::UniqueBy(Group.Options, [](const FPlanItem& Item) -> const FString& { return Item.Package.Version; }),
+		    EAllowShrinking::No);
 	}
 	// Fix single-version packages first so their constraints prune later
 	// branches. Canonical ID breaks ties independently of discovery order.

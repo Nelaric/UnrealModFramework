@@ -377,7 +377,14 @@ private:
 				if (Existing.bManaged && Existing.Guid == Prepared.Package.Guid &&
 				    Existing.Version == Prepared.Package.Version)
 				{
+					const bool bSameArchive = Existing.ArchiveSha256 == Prepared.Package.ArchiveSha256;
 					Storage.Discard(Prepared);
+					if (!bSameArchive)
+					{
+						Request.Done(false, {},
+						             TEXT("Another archive is already installed with this GUID and version."));
+						return;
+					}
 					Request.Done(true, Existing, {});
 					return;
 				}

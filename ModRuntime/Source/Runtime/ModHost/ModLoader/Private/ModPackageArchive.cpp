@@ -830,8 +830,9 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 		return Fail(Result, ELoadError::InvalidPolicy,
 		            TEXT("The preparation timeout must be between 1 and 3600 seconds."));
 	}
-	if (Policy.Selection.Archives.Num() > 128 || (Policy.Selection.Enabled && Policy.Selection.Enabled->Num() > 128) ||
-	    Policy.Selection.Required.Num() > 128 || Policy.Selection.PreferredOrder.Num() > 128)
+	if (Policy.Selection.Archives.Num() > 128 || Policy.Selection.ExpectedArchives.Num() > 128 ||
+	    (Policy.Selection.Enabled && Policy.Selection.Enabled->Num() > 128) || Policy.Selection.Required.Num() > 128 ||
+	    Policy.Selection.PreferredOrder.Num() > 128)
 	{
 		return Fail(Result, ELoadError::InvalidPolicy, TEXT("The package selection exceeds the configured limit."));
 	}
@@ -844,6 +845,15 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 		{
 			return Fail(Result, ELoadError::InvalidPolicy,
 			            TEXT("A package pin has an invalid Mod ID, version or digest."));
+		}
+	}
+	for (const auto& [Id, Digest] : Policy.Selection.ExpectedArchives)
+	{
+		FGuid Guid;
+		if (!ParseModGuid(Id, Guid) ||
+		    !Id.Equals(Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) || !IsDigest(Digest))
+		{
+			return Fail(Result, ELoadError::InvalidPolicy, TEXT("Invalid selected Mod ID or expected archive digest."));
 		}
 	}
 	if (Policy.GameplayReleases.Num() > MaxTrustedDigests)
@@ -866,6 +876,20 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 		            TEXT("TrustedPackageSha256 exceeds the digest limit or contains an invalid SHA-256."));
 	}
 	return true;
+}
+
+bool VerifyDeferredSource(const FString& Path, const FString& Expected, FPreparationBudget Budget)
+{
+	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
+	if (Budget.IsExpired() || IsLink(Files, Path))
+	{
+		return false;
+	}
+	TUniquePtr<IFileHandle> Source(Files.OpenRead(*Path));
+	const int64 Size = Source ? Source->Size() : -1;
+	FSha256 Hash;
+	return Size > 0 && Size <= MaxArchiveSize && Transfer(*Source, Size, Hash, Budget) &&
+	       Hash.Finish().Equals(Expected, ESearchCase::IgnoreCase);
 }
 
 bool IsSafeRelativePath(FStringView Path)
@@ -935,17 +959,19 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 		return Fail(Result, ELoadError::Untrusted,
 		            TEXT("UE content requires an approved package digest or an exact host archive pin."));
 	}
-	if (MountedIds && MountedIds->Contains(Result.Package.ModId))
-	{
-		OutPackage->bSkipped = true;
-		return true;
-	}
 	// The game thread checks the current policy again at admission. Filter
 	// against the scan snapshot here so disabled revisions cannot reserve
 	// the batch's memory allowance or stage unnecessary containers.
 	if (!Result.Package.MatchesSelection(Policy->Selection))
 	{
 		return Fail(Result, ELoadError::NotSelected, TEXT("The host did not select this archive."));
+	}
+	// The resident or earlier candidate owns the only mountable payload.
+	// Keep this identity for conflict resolution even if its bytes differ.
+	if (MountedIds && MountedIds->Contains(Result.Package.ModId))
+	{
+		OutPackage->bSkipped = true;
+		return true;
 	}
 	if (Metadata.Programs.HasContent() && !PrepareContent(*Archive, Metadata, Budget, Result, Prepared))
 	{

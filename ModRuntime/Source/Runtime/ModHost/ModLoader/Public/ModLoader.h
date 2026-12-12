@@ -125,6 +125,10 @@ struct FPackageSelection
 	 * ties use the stable ID.
 	 */
 	TMap<FString, int32> PreferredOrder;
+	/** @brief Archive hashes observed when the host selected local files.
+	 * @details Reject replacements without granting trust or changing pins.
+	 */
+	TMap<FString, FString> ExpectedArchives;
 };
 
 /// Shared gameplay identity across compatible targets for a release.
@@ -253,24 +257,27 @@ struct FMountedPackage
 		return Version;
 	}
 
-	/** @brief Applies the host's enabled set and exact pin to this candidate.
+	/** @brief Applies the enabled set, pin and observed archive identity.
 	 * @param Selection Host filters keyed by canonical Mod ID.
-	 * @return True if neither filter excludes this revision.
+	 * @return True if all supplied filters accept this revision.
 	 */
 	bool MatchesSelection(const FPackageSelection& Selection) const
 	{
 		const FString* Pin = Selection.Archives.Find(ModId);
+		const FString* Expected = Selection.ExpectedArchives.Find(ModId);
 		return (!Selection.Enabled || Selection.Enabled->Contains(ModId)) &&
-		       (!Pin || Version == *Pin || ArchiveSha256.Equals(*Pin, ESearchCase::IgnoreCase));
+		       (!Pin || Version == *Pin || ArchiveSha256.Equals(*Pin, ESearchCase::IgnoreCase)) &&
+		       (!Expected || (!ArchiveSha256.IsEmpty() && ArchiveSha256.Equals(*Expected, ESearchCase::IgnoreCase)));
 	}
 
 	/** @brief Compares two prepared packages for duplicate admission.
 	 * @param Other Candidate or mounted package to compare.
-	 * @return True for the same GUID and published version.
+	 * @return True only for the same identity, version and verified bytes.
 	 */
 	bool IsSameRevision(const FMountedPackage& Other) const
 	{
-		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision();
+		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision() &&
+		       !ArchiveSha256.IsEmpty() && ArchiveSha256.Equals(Other.ArchiveSha256, ESearchCase::IgnoreCase);
 	}
 };
 

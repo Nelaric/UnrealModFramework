@@ -75,6 +75,69 @@ using FBytes = std::vector<uint8>;
 	__builtin_trap();
 }
 
+namespace Wire
+{
+/** @brief Encodes archive and ABI scalars with the same wasm32 layout.
+ * @tparam T Arithmetic or enum type represented by 1, 2, 4 or 8 bytes.
+ */
+template <class T> struct TScalar
+{
+	static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
+	static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+	static_assert(std::endian::native == std::endian::little && sizeof(bool) == 1);
+	static_assert(!std::is_floating_point_v<T> || std::numeric_limits<T>::is_iec559);
+
+	/// Exact wire width, with no padding between consecutive fields.
+	using FBits = std::array<uint8, sizeof(T)>;
+
+	/** @brief Copies the bit pattern without promoting signed or narrow values.
+	 * @param Value Scalar to encode.
+	 * @return Little-endian bytes, with booleans normalized to zero or one.
+	 */
+	static FBits Encode(T Value)
+	{
+		if constexpr (std::is_same_v<std::remove_cv_t<T>, bool>)
+		{
+			return {static_cast<uint8>(Value)};
+		}
+		else
+		{
+			return std::bit_cast<FBits>(Value);
+		}
+	}
+
+	/** @brief Reads one scalar without requiring aligned input.
+	 * @param Input Byte view advanced past the field on success.
+	 * @return Scalar reconstructed from its encoded bits.
+	 * @failure Traps on truncated input or a noncanonical boolean.
+	 */
+	static T Decode(std::span<const uint8>& Input)
+	{
+		if (Input.size() < sizeof(T))
+		{
+			Fail();
+		}
+		if constexpr (std::is_same_v<std::remove_cv_t<T>, bool>)
+		{
+			const uint8 Byte = Input.front();
+			if (Byte > 1)
+			{
+				Fail();
+			}
+			Input = Input.subspan(1);
+			return Byte != 0;
+		}
+		else
+		{
+			FBits Bits{};
+			std::memcpy(Bits.data(), Input.data(), sizeof(T));
+			Input = Input.subspan(sizeof(T));
+			return std::bit_cast<T>(Bits);
+		}
+	}
+};
+} // namespace Wire
+
 /** @brief Appends the little-endian bit pattern of one fixed-width scalar.
  * @tparam T Arithmetic wire type of at most eight bytes.
  * @param Bytes Bounded payload receiving the field.
@@ -83,12 +146,12 @@ using FBytes = std::vector<uint8>;
  */
 template <class T> void Put(FBytes& Bytes, T Value)
 {
-	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8 && std::endian::native == std::endian::little);
+	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= Wire::MaxBytes);
 	if (Bytes.size() > Wire::MaxBytes - sizeof(T))
 	{
 		Fail();
 	}
-	const auto Bits = std::bit_cast<std::array<uint8, sizeof(T)>>(Value);
+	const auto Bits = Wire::TScalar<T>::Encode(Value);
 	Bytes.insert(Bytes.end(), Bits.begin(), Bits.end());
 }
 
@@ -119,15 +182,8 @@ inline void PutText(FBytes& Bytes, FStringView Text)
  */
 template <class T> T Take(std::span<const uint8>& Bytes)
 {
-	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8);
-	if (Bytes.size() < sizeof(T) || (std::is_same_v<T, bool> && Bytes.front() > 1))
-	{
-		Fail();
-	}
-	std::array<uint8, sizeof(T)> Bits{};
-	std::memcpy(Bits.data(), Bytes.data(), sizeof(T));
-	Bytes = Bytes.subspan(sizeof(T));
-	return std::bit_cast<T>(Bits);
+	static_assert(std::is_arithmetic_v<T>);
+	return Wire::TScalar<T>::Decode(Bytes);
 }
 
 /** @brief Maps a projected value to its wire fields.

@@ -24,7 +24,7 @@ Do not derive an extension from another Mod extension, including a Blueprint fro
 
 ## Create the content
 
-Use one UE project per Mod. Save assets and maps under the project's `Content/` directory. The project name identifies the Mod. It must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores. The packager maps project content from `/Game/` to a package root named after the project.
+Use one UE project per Mod. Save assets and maps under the project's `Content/` directory. The project name is the display name. It must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores. On first packaging, the SDK generates a stable GUID in the `[Mod]` section of `Config/DefaultGame.ini`. It maps `/Game/` to `/Mod_<guid>/` using the 32 lowercase hexadecimal digits of that GUID. Keep the file with the project when publishing updates.
 
 For Blueprint lifecycle callbacks, create a concrete Blueprint derived directly from **Mod Instance** in the project content. The packager collects eligible classes automatically.
 
@@ -74,7 +74,7 @@ Provide a declared World service in **On Mod Register** with **Provide Mod Servi
 
 Write your C++20 Mod under `Source/<Module>/` in the standalone project and include the generated SDK behavior headers. Include each `.generated.h` header last. The SDK collects the selected units and generates the registration unit and factories. The packager compiles those units together for wasm32. The host checks each callback's channel, signature, stage and grants.
 
-The C++ author SDK includes `Native/Include/SDK/Public/GameNativeSDK.h`, `ModWasmABI.h`, `ModWasmTypes.json` and a host-matched compiler under `Resources/Toolchains/Wasm/`. The publisher can set `WASI_SDK_PATH` to a compatible extracted WASI SDK when assembling the release. Otherwise the publisher tool provisions the pinned WASI SDK 33 archive. Mod authors use the packaged Clang, wasm-ld, headers and static libraries directly.
+The C++ author SDK includes `Native/Include/SDK/Public/GameNativeSDK.h`, `ModWasmABI.h`, `ModWasmTypes.json` and a host-matched compiler under `Resources/Toolchains/Wasm/`. The SDK generator automatically locates or downloads the pinned WASI SDK 33 archive and verifies its SHA-256 before extraction. Mod authors use the packaged Clang, wasm-ld, headers and static libraries directly.
 
 Use the single-threaded C++20 subset with RTTI and without C++ exceptions. The module uses the SDK's explicit initialization and exports. The host does not provide a WASI system environment. Avoid filesystem, network, thread and native UE library dependencies. If linking reports an unsupported import or an undefined symbol, remove the dependency or use a published game function.
 

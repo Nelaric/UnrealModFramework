@@ -275,7 +275,8 @@ void FModLoaderModule::BeginGameShutdown(UWorld* World)
 TArray<FLoadResult> FModLoaderModule::LoadLocalStartupPackages(const FString& Directory, const FLoadPolicy& Policy)
 {
 	IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
-	if ((!Policy.Selection.Required.IsEmpty() || !Policy.Selection.Archives.IsEmpty()) &&
+	if ((!Policy.Selection.Required.IsEmpty() || !Policy.Selection.Archives.IsEmpty() ||
+	     !Policy.Selection.ExpectedArchives.IsEmpty()) &&
 	    !Files.DirectoryExists(*Directory))
 	{
 		const TArray<FString> EmptyPaths;

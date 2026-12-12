@@ -146,7 +146,7 @@ private:
 };
 
 bool PrepareBorrowedArchive(FArchive& Archive, const FLoadPolicy& Policy, Private::FPreparationBudget Budget,
-                            FPackageLoad& Load)
+                            FPackageLoad& Load, const TSet<FString>& MountedIds)
 {
 	if (!Archive.IsLoading() || Archive.IsSaving() || HasArchiveError(Archive))
 	{
@@ -167,7 +167,7 @@ bool PrepareBorrowedArchive(FArchive& Archive, const FLoadPolicy& Policy, Privat
 	auto Handle = MakeUnique<FBorrowedArchiveHandle>(Archive, Start, End, Failure);
 	// FArchive's default Seek does nothing. Test a real displacement before reading any bytes.
 	const bool bPrepared = Handle->Seek(1) && Handle->Seek(0) &&
-	                       PrepareArchive(Policy, Budget, Load.Result, Load.Prepared, nullptr, MoveTemp(Handle));
+	                       PrepareArchive(Policy, Budget, Load.Result, Load.Prepared, &MountedIds, MoveTemp(Handle));
 
 	// Restore on parser and I/O failures too. Never clear an error owned by the caller's archive.
 	Archive.Seek(Start);
@@ -380,8 +380,13 @@ FLoadResult FModLoaderModule::LoadPackageImpl(FString Path, FArchive* Archive, c
 		uint64 RemainingBytes = Private::FPreparationBudget::PortableByteLimit();
 		const Private::FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds, nullptr,
 		                                         &RemainingBytes};
-		const bool bPrepared = Archive ? PrepareBorrowedArchive(*Archive, Policy, Budget, Load)
-		                               : PrepareArchive(Policy, Budget, Load.Result, Load.Prepared);
+		TSet<FString> KnownIds;
+		for (const auto& Entry : Mounted)
+		{
+			KnownIds.Add(Entry.Key);
+		}
+		const bool bPrepared = Archive ? PrepareBorrowedArchive(*Archive, Policy, Budget, Load, KnownIds)
+		                               : PrepareArchive(Policy, Budget, Load.Result, Load.Prepared, &KnownIds);
 		if (bPrepared && Budget.IsExpired())
 		{
 			Fail(Load.Result, ELoadError::TimedOut, TEXT("Mod package preparation timed out."));
@@ -435,6 +440,13 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 		}
 	}
 
+	// Hash and authorize every path, retaining at most one content
+	// snapshot per ID until dependency resolution can select or reject it.
+	TSet<FString> KnownIds;
+	for (const auto& Entry : Mounted)
+	{
+		KnownIds.Add(Entry.Key);
+	}
 	TArray<FPackageLoad> Loads;
 	Loads.Reserve(Paths.Num());
 	for (FString& Path : Paths)
@@ -445,9 +457,9 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 		{
 			Fail(Load.Result, ELoadError::TimedOut, TEXT("Mod package preparation timed out."));
 		}
-		else
+		else if (PrepareArchive(Policy, Budget, Load.Result, Load.Prepared, &KnownIds))
 		{
-			PrepareArchive(Policy, Budget, Load.Result, Load.Prepared);
+			KnownIds.Add(Load.Result.Package.ModId);
 		}
 	}
 
@@ -573,6 +585,35 @@ FString FModLoaderModule::CommitPackages(TArray<FPackageLoad>& Loads, const FLoa
 			Packages.Add(Candidate.Package);
 		}
 		bPlanAccepted = ResolvePackageOrder(Packages, Policy.Selection, Order, PlanError);
+		if (bPlanAccepted)
+		{
+			// A pin may have excluded the resident revision, or the first
+			// prepared candidate may have failed admission. A verification-only
+			// duplicate must never become a mountable package in its place.
+			for (const int32 Selected : Order)
+			{
+				const auto& Candidate = Candidates[Selected];
+				if (Candidate.LoadIndex == INDEX_NONE)
+				{
+					continue;
+				}
+				const FString& Id = Candidate.Package->ModId;
+				const auto* Existing = Mounted.Find(Id);
+				if (Existing || Loads[Candidate.LoadIndex].Prepared.bSkipped)
+				{
+					ELoadError Reason = ELoadError::Conflict;
+					PlanError = Id + TEXT(": the selected archive conflicts with an existing revision.");
+					if (Existing && !Existing->IsAvailableForSessions())
+					{
+						Reason = ELoadError::Busy;
+						PlanError = Id + TEXT(": this mod is awaiting unload.");
+					}
+					Fail(Loads[Candidate.LoadIndex].Result, Reason, PlanError);
+					bPlanAccepted = false;
+					break;
+				}
+			}
+		}
 	}
 	if (!bPlanAccepted)
 	{
@@ -747,11 +788,21 @@ void FModLoaderModule::TickWatchedDirectory()
 				break;
 			}
 			const FLoadResult& Result = Load.Result;
-			if (Load.Prepared.bSkipped || Mounted.Contains(Result.Package.ModId) ||
-			    WatchExclusions.Contains(Result.Package.ModId))
+			const auto* Existing = Mounted.Find(Result.Package.ModId);
+			if (WatchExclusions.Contains(Result.Package.ModId) ||
+			    (Result.IsSuccess() && Existing && Existing->IsAvailableForSessions() &&
+			     Existing->Package.IsSameRevision(Result.Package)))
 			{
-				UE_LOG(LogModLoader, Verbose, TEXT("Skipped watched package '%s' for mounted mod %s."),
-				       *FPaths::GetCleanFilename(Result.Path), *Result.Package.ModId);
+				continue;
+			}
+			if (Load.Prepared.bSkipped && !Existing &&
+			    !Loads.ContainsByPredicate(
+			        [&Result](const FPackageLoad& Previous)
+			        { return Previous.Result.IsSuccess() && Previous.Result.Package.ModId == Result.Package.ModId; }))
+			{
+				// The source that owned the snapshot was removed or changed
+				// during the scan. Rescan before choosing another path.
+				DirectoryWatch.RequestRescan();
 				continue;
 			}
 			Loads.Add(MoveTemp(Load));

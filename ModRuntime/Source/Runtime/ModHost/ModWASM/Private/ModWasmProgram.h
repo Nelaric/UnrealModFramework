@@ -14,6 +14,23 @@ inline constexpr uint32 MaxPages = 1024;
 inline constexpr uint32 MaxElements = 16384;
 inline constexpr uint32 MaxImports = 2;
 
+/** @brief Decodes one little-endian word from a WASM v1 byte stream.
+ * @param Bytes Unaligned input advanced by four bytes on success.
+ * @param Value Receives the unsigned bit pattern.
+ * @return False without consuming input if the word is truncated.
+ */
+inline bool ReadWord(TConstArrayView<uint8>& Bytes, uint32& Value)
+{
+	if (Bytes.Num() < 4)
+	{
+		return false;
+	}
+	// Widen before shifting so the high bit never enters a signed int.
+	Value = uint32(Bytes[0]) | uint32(Bytes[1]) << 8 | uint32(Bytes[2]) << 16 | uint32(Bytes[3]) << 24;
+	Bytes = Bytes.RightChop(4);
+	return true;
+}
+
 /// Identifies an outbound operation. Only the active host grants access.
 struct FOperation
 {

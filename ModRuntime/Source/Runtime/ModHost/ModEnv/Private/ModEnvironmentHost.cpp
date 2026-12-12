@@ -334,9 +334,7 @@ bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TA
 			Environment.Deactivate(Scope, ScopeId);
 			return false;
 		}
-		auto& Entry = Out.AddDefaulted_GetRef();
-		Entry.Owner.Reset(Owner);
-		Entry.Info = MoveTemp(Info);
+		Out.Emplace_GetRef(Owner).Info = MoveTemp(Info);
 	}
 	return true;
 }

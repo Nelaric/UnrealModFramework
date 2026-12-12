@@ -40,9 +40,11 @@ FString RejectContentBatch(TArrayView<FPackageLoad> Loads, ELoadError Error, FSt
 struct FSourceObservation
 {
 	int32 LoadIndex;
+	FString Path;
+	FString ArchiveSha256;
 	FFileStatData Initial;
 
-	bool IsCurrent(const FString& Path) const
+	bool IsCurrent() const
 	{
 		IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
 		const auto Current = Files.GetStatData(*Path);
@@ -80,6 +82,8 @@ struct FContentWork
 {
 	ModContent::FModPlatformProfile Profile;
 	TArray<FPortableBuild> Builds;
+	TArray<FSourceObservation> Sources;
+	int32 ChangedSource = INDEX_NONE;
 	TAtomic<int32> Completed{0};
 	TAtomic<bool> Cancelled{false};
 
@@ -111,6 +115,16 @@ struct FContentWork
 			Prepared.PortableContent.Reset();
 			++Completed;
 		}
+		// A replacement can preserve file size and timestamps. Check the
+		// actual bytes on the worker, then check the stamp again on commit.
+		for (const auto& Source : Sources)
+		{
+			if (!Source.IsCurrent() || !Private::VerifyDeferredSource(Source.Path, Source.ArchiveSha256, Budget))
+			{
+				ChangedSource = Source.LoadIndex;
+				return;
+			}
+		}
 	}
 };
 } // namespace
@@ -133,7 +147,6 @@ struct FModLoaderModule::FContentBatch
 	double Deadline;
 	TArray<FPackageLoad> Loads;
 	TArray<int32> Order;
-	TArray<FSourceObservation> Sources;
 	TSharedRef<FContentWork, ESPMode::ThreadSafe> Work = MakeShared<FContentWork, ESPMode::ThreadSafe>();
 	TFuture<void> Worker;
 
@@ -145,7 +158,8 @@ struct FModLoaderModule::FContentBatch
 			auto& Load = Loads[Index];
 			if (!Load.Result.Path.IsEmpty())
 			{
-				Sources.Add({Index, Files.GetStatData(*Load.Result.Path)});
+				Work->Sources.Add(
+				    {Index, Load.Result.Path, Load.Result.Package.ArchiveSha256, Files.GetStatData(*Load.Result.Path)});
 			}
 			if (Load.Prepared.PortableContent)
 			{
@@ -196,10 +210,10 @@ struct FModLoaderModule::FContentBatch
 		}
 		// A file can disappear during asynchronous generation. Its authenticated
 		// snapshot is still owned, but it must no longer start a new session.
-		for (const auto& Source : Sources)
+		for (const auto& Source : Work->Sources)
 		{
 			auto& Result = Loads[Source.LoadIndex].Result;
-			if (!Source.IsCurrent(Result.Path))
+			if (Work->ChangedSource == Source.LoadIndex || !Source.IsCurrent())
 			{
 				Fail(Result, ELoadError::InputUnavailable, TEXT("The Mod archive changed during asset preparation."));
 				return Result.Package.ModId + TEXT(": ") + Result.Detail;

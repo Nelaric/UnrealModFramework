@@ -266,7 +266,7 @@ bool FModExtensionWorld::Prepare(FWorldPolicy&& InPolicy, FString& OutError)
 	Phase = EPhase::Ready;
 	for (const auto& Mod : Mods)
 	{
-		for (const auto& Receiver : Mod.Receivers)
+		for (const auto& Receiver : Mod.Instances)
 		{
 			if (!Mod.Program->Notify(Receiver, this, TEXT("OnModWorldReady"), OutError))
 			{
@@ -419,8 +419,9 @@ bool FModExtensionWorld::CheckPackageContracts(FString& Error) const
 const FModReceiver* FModExtensionWorld::FindReceiver(const UObject& Owner) const
 {
 	const auto* Index = Instances.Find(FObjectKey(&Owner));
-	return Index ? Mods[*Index].Receivers.FindByPredicate([&Owner](const auto& Receiver)
-	                                                      { return Receiver.Owner.Get() == &Owner; })
+	return Index ? Mods[*Index].Instances.FindByPredicate(
+	                   [&Owner](const auto& Receiver)
+	                   { return Receiver.Info.InstanceId != 0 && Receiver.Owner.Get() == &Owner; })
 	             : nullptr;
 }
 
@@ -466,9 +467,9 @@ bool FModExtensionWorld::InstantiateExtensions(UWorld& Current, FString& Error)
 			return false;
 		}
 		Mod.bActivated = true;
-		Mod.Receivers = Mod.Program->Persistent;
-		Mod.Receivers.Append(MoveTemp(Behaviors));
-		for (auto& Receiver : Mod.Receivers)
+		Mod.Instances = Mod.Program->Persistent;
+		Mod.Instances.Append(MoveTemp(Behaviors));
+		for (auto& Receiver : Mod.Instances)
 		{
 			auto* Object = Receiver.Owner.Get();
 			if (!IsValid(Object) || Phase != EPhase::Preparing || Instances.Contains(FObjectKey(Object)))
@@ -487,7 +488,7 @@ bool FModExtensionWorld::RegisterInstances(UWorld& Current, FString& Error)
 {
 	for (auto& Mod : Mods)
 	{
-		for (auto& Receiver : Mod.Receivers)
+		for (auto& Receiver : Mod.Instances)
 		{
 			const Mod::FScopedModWorld Scope(Receiver.Owner.Get(), &Current);
 			++Mod.RegisteredInstances;
@@ -523,7 +524,7 @@ bool FModExtensionWorld::BindInstances(UWorld& Current, FString& Error)
 	const TGuardValue Binding(bBindingServices, true);
 	for (const auto& Mod : Mods)
 	{
-		for (const auto& Receiver : Mod.Receivers)
+		for (const auto& Receiver : Mod.Instances)
 		{
 			if (Current.bIsTearingDown || Phase != EPhase::Preparing)
 			{
@@ -571,7 +572,7 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 		Writer->WriteValue(TEXT("release"), ReleaseId);
 		Writer->WriteValue(TEXT("compatibility"), Package.GameplayRelease.CompatibilityDigest);
 		Writer->WriteArrayStart(TEXT("implementations"));
-		for (const auto& Receiver : Mod.Receivers)
+		for (const auto& Receiver : Mod.Instances)
 		{
 			const auto& Class = Receiver.Info.Class;
 			Writer->WriteObjectStart();
@@ -731,9 +732,9 @@ void FModExtensionWorld::ReleaseOwnerBinding(UObject* Instance)
 
 void FModExtensionWorld::CloseMod(FMod& Mod)
 {
-	for (int32 Entry = Mod.Receivers.Num() - 1; Entry >= 0; --Entry)
+	for (int32 Entry = Mod.Instances.Num() - 1; Entry >= 0; --Entry)
 	{
-		auto& Receiver = Mod.Receivers[Entry];
+		auto& Receiver = Mod.Instances[Entry];
 		UObject* Owner = Receiver.Owner.Get();
 		if (IsValid(Owner) && Entry < Mod.RegisteredInstances && World.IsValid())
 		{
@@ -827,7 +828,7 @@ void FModExtensionWorld::Drain()
 			Mod.Program->StopWorld(WorldId);
 			Mod.bActivated = false;
 		}
-		Mod.Receivers.Reset();
+		Mod.Instances.Reset();
 	}
 	Instances.Reset();
 	Mods.Reset();

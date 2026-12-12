@@ -42,17 +42,7 @@ inline void Append(FBytes& Out, std::span<const uint8> Bytes)
  */
 template <class T> void WriteNumber(FBytes& Out, T Value)
 {
-	using Bits = std::conditional_t<
-	    sizeof(T) == 1, uint8,
-	    std::conditional_t<sizeof(T) == 2, uint16, std::conditional_t<sizeof(T) == 4, uint32, uint64>>>;
-	Bits Wire = std::bit_cast<Bits>(Value);
-	std::array<uint8, sizeof(T)> Bytes{};
-	for (auto& Byte : Bytes)
-	{
-		Byte = static_cast<uint8>(Wire);
-		Wire >>= 8;
-	}
-	Append(Out, Bytes);
+	Append(Out, Wire::TScalar<T>::Encode(Value));
 }
 
 /// Reads bounded values from a borrowed versioned archive buffer.
@@ -90,21 +80,11 @@ public:
 	/** @brief Reads a scalar encoded in little-endian order.
 	 * @tparam T Scalar with a supported representation of 1, 2, 4, or 8 bytes.
 	 * @return The scalar reconstructed from its encoded bits.
-	 * @details Traps when the remaining input is too short.
+	 * @details Traps on truncated input or a noncanonical boolean.
 	 */
 	template <class T> T Number()
 	{
-		using Bits = std::conditional_t<
-		    sizeof(T) == 1, uint8,
-		    std::conditional_t<sizeof(T) == 2, uint16, std::conditional_t<sizeof(T) == 4, uint32, uint64>>>;
-		uint64 Wire = 0;
-		std::size_t Shift = 0;
-		for (const uint8 Byte : Read(sizeof(T)))
-		{
-			Wire |= uint64(Byte) << Shift;
-			Shift += 8;
-		}
-		return std::bit_cast<T>(static_cast<Bits>(Wire));
+		return Wire::TScalar<T>::Decode(Bytes);
 	}
 
 	/** @brief Consumes one length-prefixed string.
@@ -159,10 +139,6 @@ inline FBytes WriteValue(const FModValue& Value)
 		    {
 			    WriteString(Out, Field);
 		    }
-		    else if constexpr (std::is_same_v<T, bool>)
-		    {
-			    WriteNumber(Out, static_cast<uint8>(Field));
-		    }
 		    else if constexpr (std::is_arithmetic_v<T>)
 		    {
 			    WriteNumber(Out, Field);
@@ -186,15 +162,6 @@ template <std::size_t I = 1> FModValue ReadValue(uint8 Kind, FReader& In)
 		if constexpr (std::is_same_v<T, FString>)
 		{
 			return FString(In.String());
-		}
-		else if constexpr (std::is_same_v<T, bool>)
-		{
-			const auto Value = In.Number<uint8>();
-			if (Value > 1)
-			{
-				::Mod::Native::Fail();
-			}
-			return Value != 0;
 		}
 		else
 		{

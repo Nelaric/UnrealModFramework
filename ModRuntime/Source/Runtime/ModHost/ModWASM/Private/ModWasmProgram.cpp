@@ -4,6 +4,7 @@
 #include "ModWasmProgram.h"
 #include "Containers/StringConv.h"
 
+#include <bit>
 #include <cstring>
 
 namespace Mod::Wasm
@@ -62,13 +63,7 @@ struct FReader
 
 	bool Word(uint32& Value)
 	{
-		TConstArrayView<uint8> Data;
-		if (!Read(4, Data))
-		{
-			return false;
-		}
-		Value = uint32(Data[0]) | uint32(Data[1]) << 8 | uint32(Data[2]) << 16 | uint32(Data[3]) << 24;
-		return true;
+		return ReadWord(Bytes, Value);
 	}
 
 	bool Name(FString& Value)
@@ -140,7 +135,7 @@ bool ReadCallbacks(FReader& Reader, FImplementation& Implementation)
 		{
 			return false;
 		}
-		Callback.Priority = static_cast<int32>(Priority);
+		Callback.Priority = std::bit_cast<int32>(Priority);
 		const int32 Match = Published.IndexOfByPredicate([&](const auto& Item) { return Matches(Entry, Item); });
 		const bool bLifecycle = Entry.Stage.Equals(TEXT("Lifecycle"), ESearchCase::CaseSensitive);
 		const bool bEvent = Entry.Stage.Equals(TEXT("Event"), ESearchCase::CaseSensitive);

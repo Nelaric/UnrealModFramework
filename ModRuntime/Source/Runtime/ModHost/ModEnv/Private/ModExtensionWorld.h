@@ -62,7 +62,7 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>, Mod::API::IServ
 		/// Program retained by the GameInstance for all Worlds.
 		TSharedPtr<Mod::Extension::FModProgram> Program;
 		/// One receiver per concrete implementation, including persistent owners.
-		TArray<Mod::Extension::FModReceiver> Receivers;
+		TArray<Mod::Extension::FModReceiver> Instances;
 		/// Number owed closing callbacks, including a partly registered instance.
 		int32 RegisteredInstances = 0;
 		/// Only successfully activated scopes are retired during rollback.

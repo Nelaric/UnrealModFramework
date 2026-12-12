@@ -146,6 +146,14 @@ bool IsSafeRelativePath(FStringView Path);
  * failure.
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
+/** @brief Rechecks a deferred physical source against its admitted bytes.
+ * @param Path Physical archive selected for mounting.
+ * @param Expected SHA-256 captured by the archive reader.
+ * @param Budget Shared worker cancellation flag and deadline.
+ * @return True when the complete file still matches the selected archive.
+ */
+bool VerifyDeferredSource(const FString& Path, const FString& Expected, FPreparationBudget Budget);
+
 /** @brief Verifies the archive before staging or queuing its assets.
  * @details Reads portable inputs into owned memory only after admission.
  * The supplied handle can be released when this function returns.
@@ -153,7 +161,7 @@ bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult
  * @param Budget Limits verification and optional extraction.
  * @param Result Input path and destination for metadata or diagnostics.
  * @param OutPackage Receives verified paths, input bytes or a skip marker.
- * @param MountedIds Optional IDs whose archive needs verification only.
+ * @param MountedIds IDs already resident or staged for this batch.
  * @param SuppliedArchive Optional read handle replacing the physical path.
  * @return True when the package was verified. Mounting is a separate step.
  */

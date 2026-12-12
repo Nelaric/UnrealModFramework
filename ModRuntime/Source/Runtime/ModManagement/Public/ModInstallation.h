@@ -68,6 +68,12 @@ struct MODMANAGEMENT_API FModInstallation
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mod")
 	FString ModId;
+
+	/** @brief Digest observed during inspection. It identifies the bytes of
+	 * this snapshot and does not confer host approval.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mod")
+	FString ArchiveSha256;
 };
 
 /** @brief Process-wide installation operations. All entry points and
