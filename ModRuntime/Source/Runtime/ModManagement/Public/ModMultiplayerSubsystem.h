@@ -160,7 +160,7 @@ public:
 	                                   FString& Error);
 
 	/** @brief Reads [ModManagement] ServerManifest and repeated ServerMods from
-	 * GGameIni.
+	 * the GameMod configuration hierarchy.
 	 * @details ServerManifest is a local JSON file, relative to the project or
 	 * absolute. Each ServerMods value is Guid[,Version[,Requirement]]. Empty
 	 * versions follow compatible releases. MultiplayerAllowedProviders

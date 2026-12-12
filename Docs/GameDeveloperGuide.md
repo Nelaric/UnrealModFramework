@@ -10,17 +10,34 @@ Enable ModRuntime, expose gameplay capabilities, build a game SDK and publish a 
 
 Obtain the distribution for the build computer's operating system and architecture. To export it from the framework checkout, run these commands from its root.
 
-| Build host | C++20 toolchain | Prepare tools | Export distribution |
+| Build host | C++20 toolchain | Build ModTool | Export distribution |
 | --- | --- | --- | --- |
-| Windows | MSVC and Windows SDK | `.\Setup.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux | GNU C++ | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS | AppleClang from Xcode or Command Line Tools | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-Setup uses CMake 3.20 or later and prepares libclang and its matching resource headers. The initial dependency download requires network access. Release tool executables appear under `ModRuntime/Tools/build/<tool>/`. The export command writes the distributable plugin to `ModRuntime/Intermediate/Dist/ModRuntime/`.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline. The export command writes the plugin to `ModRuntime/Intermediate/Dist/ModRuntime/` and includes only the host packages for CMake and libclang. The game target can differ from the build host.
 
 Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
 The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
+
+## Configure Mods for the game
+
+In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls. Choose **Mod 相关设置** to open **Project Settings → Plugins → Mod**, or **问题反馈** to open [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues).
+
+The settings page saves changes to `Config/DefaultGameMod.ini`. Add an instance name under **启用的分发平台** and expand **平台实例设置** to configure it. Removing the name leaves its configuration section intact.
+
+When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The framework no longer reads Mod settings from the old locations.
+
+~~~ini
+[ModSDK]
+PluginName=ExampleModSDK
+SDKVersion=1.0.0
+NativeNamespace=Example
+~~~
+
+All three fields are optional. The tools infer the plugin name and native C++ namespace. The SDK version defaults to `0.0.0` and must have three numeric components when specified. Rebuild the host targets and regenerate the SDK after changing these settings. Keep the UE project ID, project version and packaging settings in their standard engine locations.
 
 ## Expose capabilities and connect gameplay
 
@@ -84,7 +101,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 ## Generate the author SDK
 
-1. In the game's Editor, click **Tools → 生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
+1. In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls and choose **生成 Mod SDK** and wait for the completion notification. The Editor saves the project and calls one `ModTool sdk build-author-sdk` command, which uses the open project's source, assets, and plugins. The notification opens the copy-ready plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
 2. Copy that plugin into the standalone Mod project's `Plugins/` directory, then open the Mod project and click **打包 Mod** in the toolbar. The SDK cooks the Mod project's content locally, assigns the version, and writes `Saved/PackagedMods/<project>-<version>.mod`.
 
 The SDK uses the game's current exports and Unreal packaging backend. A Windows Editor targets Win64/x64, Win64/ARM64, Linux/x64, and LinuxArm64/ARM64. A macOS Editor targets Mac/x64 and Mac/ARM64. Use the matching Unreal Editor with support for those platforms. MDT prepares the Windows native compilers. On macOS the SDK uses the local Apple tools required by Unreal.
@@ -107,7 +124,7 @@ For Windows PIE, enable **Allow Cooked Content in the Editor**. Start IoStore Ed
 
 The GameInstance load callback can initialize Mod state. The World plan binds the available Hooks, Events, APIs, content slots, Patch anchors and services. The host checks signatures, stages and permitted operations. Supply per-Mod grants through `FLoadPolicy::Grants` when loading a package or through `StartExtensionSession` when selecting the session. Explicit first-World preparation also accepts `FWorldPolicy::Grants` when it opens the session. An empty set restricts a Mod to operations that require no grant.
 
-Use the `[ModLoader]` section of `Config/DefaultGame.ini` to customize package discovery, admission or network compatibility.
+Use the `[ModLoader]` section of `Config/DefaultGameMod.ini` to customize package discovery, admission or network compatibility.
 
 | Intent | Setting |
 | --- | --- |

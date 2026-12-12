@@ -12,6 +12,7 @@
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ModPackageExtensions.h"
@@ -292,8 +293,8 @@ bool UModMultiplayerSubsystem::ReadServerManifest(FModMultiplayerManifest& Manif
 	FModMultiplayerManifest Parsed;
 	FString Path;
 	TArray<FString> Lines;
-	GConfig->GetString(TEXT("ModManagement"), TEXT("ServerManifest"), Path, GGameIni);
-	GConfig->GetArray(TEXT("ModManagement"), TEXT("ServerMods"), Lines, GGameIni);
+	GConfig->GetString(TEXT("ModManagement"), TEXT("ServerManifest"), Path, Mod::GameModIni());
+	GConfig->GetArray(TEXT("ModManagement"), TEXT("ServerMods"), Lines, Mod::GameModIni());
 	if (!Path.IsEmpty())
 	{
 		if (Path.Contains(TEXT("://")))

@@ -957,9 +957,9 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         verify_hook_marker(header, source, flags, args, project, options, request)
         verify_hook_stages(header, source, flags, args, project, options, request, generated)
         header.write_text(declaration.replace("MOD_EXPORT_HOOK()", "MOD_EXPORT_HOOK(NoOn)"), encoding="utf-8")
-        settings = Path(project).parent / "Config/ModSDK.json"
+        settings = Path(project).parent / "Config/DefaultGameMod.ini"
         settings.parent.mkdir(exist_ok=True)
-        write_json(settings, {"nativeNamespace": "PublishedNative"})
+        settings.write_text("[ModSDK]\nNativeNamespace=PublishedNative\n", encoding="utf-8")
         run(generate)
         sdk = json.loads(contract_file.read_bytes())
         assert sdk["connectionDescriptor"] == "Contract/PublishedNative.clientabi.json", sdk

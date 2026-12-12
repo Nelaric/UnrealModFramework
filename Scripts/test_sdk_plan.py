@@ -142,8 +142,12 @@ def fixture(root):
                 "contexts": {},
             },
         )
-    settings = root / "Config/ModSDK.json"
-    write_json(settings, {"pluginName": "ExampleSdk", "sdkVersion": "1.0.0"})
+    settings = root / "Config/DefaultGameMod.ini"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text(
+        "[ModExportMetadata]\n+APIPermissions=ScoreWrite\n\n[ModSDK]\nPluginName=ExampleSdk\nSDKVersion=1.0.0\n",
+        encoding="utf-8",
+    )
     return settings, source, header
 
 
@@ -334,10 +338,10 @@ def main():
             Path(first["outputDirectory"]).resolve() == output.resolve(),
             "The SDK output must follow the project convention",
         )
-        original = read_json(settings)
-        write_json(settings, original | {"timeoutSeconds": 1})
-        command(modtool, *plan, error="Config/ModSDK.json accepts pluginName")
-        write_json(settings, original | {"nativeNamespace": "Changed"})
+        original = settings.read_text(encoding="utf-8")
+        settings.write_text(original + "TimeoutSeconds=1\n", encoding="utf-8")
+        command(modtool, *plan, error="Config/DefaultGameMod.ini [ModSDK] accepts PluginName")
+        settings.write_text(original + "NativeNamespace=Changed\n", encoding="utf-8")
         command(modtool, *plan, error="changed the native namespace")
         settings.unlink()
         editor_record = (
@@ -363,13 +367,13 @@ def main():
             and Path(defaults["outputDirectory"]).name == defaults["inputFingerprint"],
             "A missing SDK config must yield a stable plugin name and fingerprint-addressed output",
         )
-        write_json(settings, {"pluginName": "CustomSdk"})
+        settings.write_text("[ModSDK]\nPluginName=CustomSdk\n", encoding="utf-8")
         override = command(modtool, *plan)
         require(
             override["pluginName"] == "CustomSdk" and override["development"],
             "The explicit name should override the default without requiring a release version",
         )
-        write_json(settings, original)
+        settings.write_text(original, encoding="utf-8")
         contract_file = source / "Contract/Example.sdkcontract.json"
         contract_text = contract_file.read_bytes()
         write_json(contract_file, read_json(contract_file) | {"schemaVersion": 2})

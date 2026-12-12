@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Nelaric Contributors
+# Preserve the exact upstream module sources, headers and licenses.
+CMake/** -text
+libclang/** -text
+CMake/*/bin/* binary
+libclang/bin/*.dll binary
+libclang/lib/*.so binary
+libclang/lib/*.dylib binary

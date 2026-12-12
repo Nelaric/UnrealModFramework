@@ -148,10 +148,9 @@ internal static class ModRuntimeExporter
 			1,
 			FileOptions.DeleteOnClose
 		);
-		string? configuredClang =
-			Environment.GetEnvironmentVariable("UMF_MHT_LIBCLANG")
-			?? UBTPreparation.FindHostLibClang(pluginRoot, factory);
-		string? clang = configuredClang == null ? null : Resolve(projectRoot, configuredClang);
+		string? configuredClang = Environment.GetEnvironmentVariable("UMF_MHT_LIBCLANG");
+		string clang =
+			configuredClang == null ? ToolPlatform.BundledLibClang(pluginRoot) : Resolve(projectRoot, configuredClang);
 		var runtime = manifest.Modules.Single(module => module.Name == "ModAPI");
 		var modules = UBTPreparation.ReadExportModules(
 			factory.Session.Logger,
@@ -209,7 +208,7 @@ internal static class ModRuntimeExporter
 			["buildInput"] = buildInput,
 			["outputDirectory"] = output,
 			["metadataOptions"] = options,
-			["libclang"] = clang ?? "",
+			["libclang"] = clang,
 			["lifecycleSource"] = exportLifecycle ? lifecycleSource : "",
 			["blueprintSnapshot"] = blueprintSnapshot,
 			["purpose"] = contractRoot != null ? "SdkContract" : "Host",
@@ -222,10 +221,7 @@ internal static class ModRuntimeExporter
 			string databasePath = Resolve(projectRoot, compilationDatabase);
 			AddDependency(factory, databasePath);
 		}
-		if (clang != null)
-		{
-			AddDependency(factory, clang);
-		}
+		AddDependency(factory, clang);
 		factory.Session.Logger.LogInformation(
 			"ModRuntime MHT: generate for {Target}; output {Output}",
 			targetName,
@@ -457,7 +453,7 @@ internal static class ModRuntimeExporter
 		string path = ToolPlatform.LocalExecutable(pluginRoot);
 		return File.Exists(path)
 			? path
-			: throw new UhtException($"ModRuntime MHT: ModTool was not found at \"{path}\". Run Setup.");
+			: throw new UhtException($"ModRuntime MHT: ModTool was not found at \"{path}\". Build ModTool first.");
 	}
 
 	private static JsonDocument ReadJson(string path) => JsonDocument.Parse(File.ReadAllText(path));

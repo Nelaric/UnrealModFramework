@@ -88,7 +88,7 @@ public class ExportMetadata : ModuleRules
 			// COMPAT: cmd.exe CALL expands percent escapes a second time.
 			string command = OperatingSystem.IsWindows()
 				? $"call {QuoteCommandPath(buildScript.Replace("%", "%%"))} --target ModTool || exit /b 1"
-				: GetUnixToolsBuildCommand(tools, buildScript);
+				: $"sh {QuotePosixPath(buildScript)} --target ModTool || exit $?";
 			target.PreBuildSteps.Add(command);
 		}
 		string configured = Environment.GetEnvironmentVariable("UMF_MOD_TOOL_EXECUTABLE");
@@ -468,7 +468,7 @@ public class ExportMetadata : ModuleRules
 	/** @brief <summary>Passes the resolved target and toolchain from a reflected
 	 * framework module to UHT.</summary>
 	 */
-	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target)
+	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target, ConfigHierarchy gameMod)
 	{
 		if (!IsHostTarget(target))
 		{
@@ -507,7 +507,7 @@ public class ExportMetadata : ModuleRules
 		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
 		// Mobile DLC builds require the matching game cook flavor and target SDK.
 		// A desktop SDK keeps its existing targets unless the game opts into them.
-		game.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
+		gameMod.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
 		var modCookTargets = (cookTargets ?? new List<string>()).Distinct(StringComparer.Ordinal).ToArray();
 		var modBackends = new Dictionary<string, string>();
 		foreach (
@@ -603,14 +603,6 @@ public class ExportMetadata : ModuleRules
 		Environment.GetCommandLineArgs().Contains(argument, StringComparer.OrdinalIgnoreCase);
 
 	private static string QuoteCommandPath(string path) => "\"" + path.Replace("%", "%%") + "\"";
-
-	private static string GetUnixToolsBuildCommand(string toolsDirectory, string buildScript)
-	{
-		string finder = Path.Combine(toolsDirectory, "FindCMake.sh");
-		return $"if [ -n \"$UMF_CMAKE_EXECUTABLE\" ] || [ -f {QuotePosixPath(finder)} ] || command -v cmake >/dev/null 2>&1; then "
-			+ $"sh {QuotePosixPath(buildScript)} --target ModTool || exit $?; "
-			+ "else echo 'ModRuntime: skipping native tool build because CMake is unavailable.'; fi";
-	}
 
 	// Split literal $(...) so UBT leaves it alone when it expands build-step variables.
 	private static string QuotePosixPath(string path) => "'" + path.Replace("'", "'\\''").Replace("$(", "$''(") + "'";

@@ -8,15 +8,15 @@ Build the framework tools and TestSuite, run checks for the affected targets, an
 
 ## Set up and build
 
-Use Python 3.12 and a native C++20 toolchain. From the repository root, run Setup for the build computer.
+Use Python 3.12 and a native C++20 toolchain. Build ModTool from the repository root on the computer that runs the Editor.
 
 | Host | Toolchain | Command |
 | --- | --- | --- |
-| Windows | MSVC and Windows SDK | `.\Setup.bat` |
-| Linux | GNU C++ | `sh Setup.sh` |
-| macOS | AppleClang from Xcode or Command Line Tools | `sh Setup.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\ModRuntime\Tools\Build.bat` |
+| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh ModRuntime/Tools/Build.sh` |
 
-Setup uses CMake 3.20 or later. Its first dependency download requires network access. It verifies the dependency packages, prepares libclang with its matching resource headers and builds the Release `ModTool` executable under `ModRuntime/Tools/build/ModTool/`.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline.
 
 Use `ModTool --help` to find a command group and `ModTool <group> --help` to list its public commands. Run `ModTool <group> <command> --help` for that command's named options. Command-line syntax errors return status 64. Diagnostics go to standard error so callers can read results from standard output.
 

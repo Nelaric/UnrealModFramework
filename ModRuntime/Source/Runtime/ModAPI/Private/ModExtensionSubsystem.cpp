@@ -5,6 +5,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "Misc/ScopeExit.h"
 #include "ModExtensionWorld.h"
 #include "ModInstance.h"
@@ -61,7 +62,7 @@ void UModExtensionSubsystem::OnWorldBeginPlay(UWorld& World)
 	Super::OnWorldBeginPlay(World);
 	if (State && State->Phase == EPhase::New && World.GetGameInstance() && World.GetNetMode() == NM_Standalone &&
 	    !World.bIsTearingDown && GConfig &&
-	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, GGameIni))
+	    GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bPrepareWorldAtStartup"), true, Mod::GameModIni()))
 	{
 		FString Error;
 		if (!Prepare({}, Error))

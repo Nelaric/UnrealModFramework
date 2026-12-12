@@ -22,18 +22,6 @@ LF_NAMES = {
     "Doxyfile",
     "CNAME",
 }
-VENDORED_ROOTS: set[Path] = {
-    Path("ModRuntime/Tools/ThirdParty/nlohmann"),
-    Path("ModRuntime/Tools/ThirdParty/clang"),
-    Path("ModRuntime/Tools/ThirdParty/taskflow"),
-    # Wasmtime receipts cover the original header and license bytes.
-    Path("ModRuntime/ThirdParty/Wasmtime/Win64"),
-    Path("ModRuntime/ThirdParty/Wasmtime/Linux"),
-    Path("ModRuntime/ThirdParty/Wasmtime/Mac-x64"),
-    Path("ModRuntime/ThirdParty/Wasmtime/Mac-arm64"),
-    Path("ModRuntime/ThirdParty/Wasmtime/Android/arm64-v8a"),
-    Path("ModRuntime/ThirdParty/Wasmtime/IOS-arm64"),
-}
 
 
 def repository_files() -> list[Path]:
@@ -48,7 +36,7 @@ def repository_files() -> list[Path]:
         for name in result.stdout.split(b"\0")
         if name
         for relative in [Path(name.decode("utf-8"))]
-        if not any(relative.is_relative_to(vendor) for vendor in VENDORED_ROOTS)
+        if "ThirdParty" not in relative.parent.parts
     ]
 
 

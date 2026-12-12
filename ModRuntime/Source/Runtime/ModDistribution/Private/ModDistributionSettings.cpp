@@ -6,6 +6,7 @@
 #include "ModDistributionSettings.h"
 
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "ModProvider.h"
 
 namespace Mod::Distribution
@@ -18,19 +19,26 @@ constexpr TCHAR ManagementSection[] = TEXT("ModManagement");
 FString ReadString(const TCHAR* Section, const TCHAR* Key)
 {
 	FString Value;
-	GConfig->GetString(Section, Key, Value, GGameIni);
+	GConfig->GetString(Section, Key, Value, Mod::GameModIni());
 	return Value.TrimStartAndEnd();
 }
 
 void ReadSwitch(const TCHAR* Section, const TCHAR* Key, bool& Setting)
 {
 	bool Value;
-	if (GConfig->GetBool(Section, Key, Value, GGameIni))
+	if (GConfig->GetBool(Section, Key, Value, Mod::GameModIni()))
 	{
 		Setting = Value;
 	}
 }
 } // namespace
+
+FString FProviderContext::GetSetting(const TCHAR* Key) const
+{
+	FString Value;
+	GConfig->GetString(*Section, Key, Value, Mod::GameModIni());
+	return Value;
+}
 
 FModDistributionSettings GetSettings()
 {
@@ -41,7 +49,7 @@ FModDistributionSettings GetSettings()
 	}
 
 	TArray<FString> Instances;
-	GConfig->GetArray(DistributionSection, TEXT("EnabledProviders"), Instances, GGameIni);
+	GConfig->GetArray(DistributionSection, TEXT("EnabledProviders"), Instances, Mod::GameModIni());
 	for (const FString& Instance : Instances)
 	{
 		const FName Name(*Instance.TrimStartAndEnd());

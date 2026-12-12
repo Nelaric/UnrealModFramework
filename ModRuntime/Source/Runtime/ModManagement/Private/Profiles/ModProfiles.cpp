@@ -5,6 +5,7 @@
 #include "ModProfiles.h"
 
 #include "Misc/ConfigCacheIni.h"
+#include "ModGameConfig.h"
 #include "ModManagementSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "ProfileRuntime.h"
@@ -20,7 +21,7 @@ namespace
 {
 bool LoadAtStartup()
 {
-	return !GConfig || GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bLoadAtStartup"), true, GGameIni);
+	return !GConfig || GConfig->GetBoolOrDefault(TEXT("ModLoader"), TEXT("bLoadAtStartup"), true, Mod::GameModIni());
 }
 
 FModManagementResult Busy()

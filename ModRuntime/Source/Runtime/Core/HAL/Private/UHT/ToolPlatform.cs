@@ -1,8 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Mod.UHT;
@@ -25,12 +23,6 @@ internal static class ToolPlatform
 		: ArchitectureName == "arm64" ? "LinuxArm64"
 		: "Linux";
 
-	// Receipt identity uses toolchain platform names. HostPlatform uses UBT names.
-	internal static string ReceiptPlatform =>
-		OperatingSystem.IsWindows() ? "Windows"
-		: OperatingSystem.IsMacOS() ? "Darwin"
-		: "Linux";
-
 	internal static string EditorProgram =>
 		OperatingSystem.IsWindows() ? "UnrealEditor-Cmd.exe"
 		: OperatingSystem.IsMacOS() ? "UnrealEditor.app/Contents/MacOS/UnrealEditor"
@@ -44,37 +36,22 @@ internal static class ToolPlatform
 	internal static string Launcher(string assembly) =>
 		Path.ChangeExtension(assembly, OperatingSystem.IsWindows() ? ".exe" : null);
 
-	internal static IEnumerable<string> LibClangCandidates()
+	internal static string BundledLibClang(string plugin)
 	{
-		if (OperatingSystem.IsWindows())
+		string root = Path.Combine(plugin, "Tools", "ThirdParty", "libclang");
+		if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
 		{
-			return new[]
-			{
-				Path.Combine(
-					Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-					"LLVM",
-					"bin",
-					"libclang.dll"
-				),
-			};
+			return Path.Combine(root, "bin", "libclang.dll");
+		}
+		if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+		{
+			return Path.Combine(root, "lib", "libclang.so");
 		}
 		if (OperatingSystem.IsMacOS())
 		{
-			return new[]
-			{
-				"/opt/homebrew/opt/llvm/lib/libclang.dylib",
-				"/usr/local/opt/llvm/lib/libclang.dylib",
-				"/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib",
-			};
+			return Path.Combine(root, "lib", $"libclang-{ArchitectureName}.dylib");
 		}
-		return Directory.Exists("/usr/lib")
-			? Directory
-				.EnumerateDirectories("/usr/lib", "llvm-*")
-				.OrderByDescending(path => int.TryParse(Path.GetFileName(path)[5..], out int major) ? major : 0)
-				.SelectMany(path =>
-					new[] { Path.Combine(path, "lib/libclang.so.1"), Path.Combine(path, "lib/libclang.so") }
-				)
-			: Array.Empty<string>();
+		throw new PlatformNotSupportedException("No bundled libclang for this host. Set UMF_MHT_LIBCLANG.");
 	}
 
 	internal static string ExecutableName(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
