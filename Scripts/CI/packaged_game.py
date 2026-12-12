@@ -161,7 +161,12 @@ class GamePipeline:
         (root / "Config/DefaultGame.ini").write_text(f"[Mod]\nGuid={guid}\n", encoding="ascii")
         write_json(
             project,
-            {"FileVersion": 3, "EngineAssociation": "5.6", "Plugins": [{"Name": sdk.name, "Enabled": True}]},
+            {
+                "FileVersion": 3,
+                "EngineAssociation": "5.6",
+                "DisableEnginePluginsByDefault": True,
+                "Plugins": [{"Name": sdk.name, "Enabled": True}],
+            },
         )
         shutil.copytree(sdk, root / "Plugins" / sdk.name, symlinks=True)
         materialize(
