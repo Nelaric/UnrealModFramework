@@ -204,19 +204,16 @@ jobs:
         working-directory: source
         run: |
           cmake -S ModRuntime/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/umf-native" --target ModRuntimeUhtTools ModSDKTool ModToolSupport --parallel 2
-      - name: Verify Native Tool Executables
+          cmake --build "$RUNNER_TEMP/umf-native" --target ModTool --parallel 2
+      - name: Verify ModTool CLI
+        if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
+        working-directory: source
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
-          result=0
-          "$bin/ModHeaderTool" --help || result=1
-          "$bin/ModBuildTool" --version || result=1
-          "$bin/ModSourceTool" --version || result=1
-          "$bin/ModSDKTool" --version || result=1
-          exit "$result"
+          python Scripts/test_modtool_cli.py "$bin/ModTool"
       - name: Prepare LibClang
         id: libclang
-        if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
+        if: *builttools
         working-directory: source
         run: |
           tools=ModRuntime/Tools
@@ -232,19 +229,19 @@ jobs:
           bin="$RUNNER_TEMP/umf-native/bin/Release"
           python Scripts/test_hook_targets.py --clang /usr/lib/llvm-19/bin/clang \
             --resource-dir "$(dirname "$FIXTURE_LIBCLANG")/clang/21" --libclang "$FIXTURE_LIBCLANG" \
-            --mbt "$bin/ModBuildTool" --mht "$bin/ModHeaderTool" --mst "$bin/ModSourceTool"
+            --modtool "$bin/ModTool"
       - name: Validate Native Metadata Bundle
         if: *builttools
         working-directory: source
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
-          python Scripts/test_metadata_bundle.py "$bin/ModBuildTool"
+          python Scripts/test_metadata_bundle.py "$bin/ModTool"
       - name: Validate SDK Plan
         if: *builttools
         working-directory: source
         run: |
           bin="$RUNNER_TEMP/umf-native/bin/Release"
-          python Scripts/test_sdk_plan.py "$bin/ModSDKTool" "$bin/ModBuildTool"
+          python Scripts/test_sdk_plan.py "$bin/ModTool"
       - name: Validate Development Handoff
         if: *builttools
         working-directory: source

@@ -15,9 +15,7 @@ def main():
     watch["generatedManifest"] = str(host.output / "TestSuite.generated-artifacts.json")
     local = Path.cwd() / "watch.json"
     local.write_text(json.dumps(watch), encoding="utf-8")
-    process = run(
-        context.tool_command("ModBuildTool", "finalize-ue-target", "--contexts", local, "--ue-target-receipt", target)
-    )
+    process = run(context.tool_command("build", "finalize-target", "--contexts", local, "--target-receipt", target))
     witness = f"UMF_HostBinding_Common_{host.manifest['generationId']}"
     require(
         process.returncode != 0 and witness in process.stdout,

@@ -79,7 +79,7 @@ endforeach()
         compiler = sdk / "Resources/Toolchains/Windows/bin/x86_64-w64-mingw32-clang++.exe"
         compiler.parent.mkdir(parents=True)
         # The packager runs this executable, which rejects compiler arguments with a recognizable message.
-        shutil.copy2(context.tool("ModBuildTool"), compiler)
+        shutil.copy2(context.modtool(), compiler)
     return sdk
 
 
@@ -87,7 +87,7 @@ def prepare_author_sdk(context):
     host = context.built_host()
     process = run(
         context.tool_command(
-            "ModSDKTool",
+            "sdk",
             "build-author-sdk",
             "--engine",
             context.engine(),
@@ -222,7 +222,7 @@ def compile_with_sdk():
     if editor_only:
         require_failure(process, result, archive, "Native compiler failed for")
         require(
-            any(message in process.stdout for message in ("Unknown command '-x'", "unknown command group -x")),
+            "unknown global option '-x'" in process.stdout,
             "The packager did not run the supplied SDK compiler probe",
         )
         return
