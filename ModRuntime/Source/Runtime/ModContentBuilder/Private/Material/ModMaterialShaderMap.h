@@ -10,6 +10,40 @@
 /// Trusted shader objects from the running engine.
 namespace ModContent::MaterialMaps
 {
+/** @brief Script name in the verified material parameter table.
+ * @details Group and member offsets are relative to the end of the
+ * frozen image so appending private defaults cannot invalidate them.
+ */
+struct FSurfaceNamePatch
+{
+	/// Index of the associated field in the surface program.
+	enum ERole : int32
+	{
+		/// Base or emissive color.
+		Vector,
+		/// Perceptual roughness.
+		Scalar,
+		/// Direct 2D sample.
+		Sample,
+		/// Number of recognized shader inputs.
+		RoleCount
+	};
+
+	/// Offset of the native FScriptName within the image.
+	int32 Field = INDEX_NONE;
+	/// Start of this script name group in the relocation stream.
+	int32 Group = INDEX_NONE;
+	/// Offset of the member that patches the captured field.
+	int32 Member = INDEX_NONE;
+	/// Original template name table index.
+	int32 NameIndex = INDEX_NONE;
+	/// Original number of members sharing this name.
+	int32 Count = 0;
+};
+
+/// Largest supported number of entries in a material's name table.
+inline constexpr int32 MaxShaderNames = 1024 * 1024;
+
 /** @brief Binding layout of one authenticated native shader image.
  * @details Workers receive offsets and copies of the original values.
  */
@@ -53,6 +87,14 @@ struct FSurfaceLayout
 	int32 TextureIndexOffset = INDEX_NONE;
 	/// Location of the corresponding native sampler source.
 	int32 SamplerOffset = INDEX_NONE;
+	/// Shader input fields and the groups that populate their names.
+	FSurfaceNamePatch Names[FSurfaceNamePatch::RoleCount];
+	/// Position of the group count relative to the end of the image.
+	int32 ScriptCountOffset = INDEX_NONE;
+	/// Original script name group count.
+	int32 ScriptCount = 0;
+	/// False for ambiguous name relocations on a shared shader.
+	bool bCanRename = true;
 	/// Four original float components in UE memory image order.
 	FLinearColor Color = FLinearColor::Black;
 	/// Original scalar default.
@@ -98,6 +140,8 @@ struct FProgram
 	FName AssetName;
 	/// Base materials serialize a trailing Nanite usage flag.
 	bool bBaseMaterial = false;
+	/// Number of preserved entries preceding any custom names.
+	int32 NameCount = 0;
 	/// End of the shared native name table in the selected stream.
 	int32 NameEnd = 0;
 	/// Resource bytes selected on a worker before any cache lookup.

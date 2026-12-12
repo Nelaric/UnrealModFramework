@@ -16,6 +16,78 @@ namespace
 constexpr int32 MaxTemplateBytes = 1024;
 constexpr int32 MaxPathBytes = 4 * NAME_SIZE;
 constexpr int32 MaxProgramBytes = MaxTemplateBytes + 18 + MaxNodes * 21;
+constexpr int32 MaxNamedBytes = MaxProgramBytes + 3 * (4 + MaxPathBytes);
+
+// Parameter names are assertions about the source material. The
+// matching tagged fields are checked before creating any native names.
+bool ValidParameter(const FString& Name)
+{
+	if (Name.IsEmpty())
+	{
+		return true;
+	}
+	if (Name.Len() >= NAME_SIZE || Name.Equals(TEXT("None"), ESearchCase::IgnoreCase) ||
+	    Name.Equals(TEXT("SelectionColor"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+	for (TCHAR C : Name)
+	{
+		if (C < 32 || (C >= 127 && C < 160))
+		{
+			return false;
+		}
+	}
+	// UE would shorten a bare numbered token such as "_7" to None.
+	// A nonempty prefix is required for a numbered parameter.
+	if (Name[0] == '_' && Name.Len() > 1 && Name.Len() <= 11 && (Name.Len() == 2 || Name[1] != '0'))
+	{
+		int64 Number = 0;
+		for (int32 I = 1; I < Name.Len(); ++I)
+		{
+			if (Name[I] < '0' || Name[I] > '9')
+			{
+				return true;
+			}
+			Number = Number * 10 + Name[I] - '0';
+		}
+		return Number >= MAX_int32;
+	}
+	return true;
+}
+
+bool HasCustomNames(const FProgram& Program)
+{
+	return (!Program.ColorParameter.IsEmpty() &&
+	        !Program.ColorParameter.Equals(TEXT("Color"), ESearchCase::IgnoreCase)) ||
+	       (!Program.RoughnessParameter.IsEmpty() &&
+	        !Program.RoughnessParameter.Equals(TEXT("Roughness"), ESearchCase::IgnoreCase)) ||
+	       (!Program.TextureParameter.IsEmpty() &&
+	        !Program.TextureParameter.Equals(TEXT("Texture"), ESearchCase::IgnoreCase));
+}
+
+bool ValidBindings(const FProgram& Program)
+{
+	if (!ValidParameter(Program.ColorParameter) || !ValidParameter(Program.RoughnessParameter) ||
+	    !ValidParameter(Program.TextureParameter))
+	{
+		return false;
+	}
+	if (Program.Kind == EKind::UnlitTexture)
+	{
+		return Program.ColorParameter.IsEmpty() && Program.RoughnessParameter.IsEmpty();
+	}
+	if (!Program.TextureParameter.IsEmpty() ||
+	    (!Program.ColorParameter.IsEmpty() &&
+	     (!Program.Nodes.IsValidIndex(Program.Color) || Program.Nodes[Program.Color].Op != EOperation::RGBA)))
+	{
+		return false;
+	}
+	return Program.RoughnessParameter.IsEmpty() ||
+	       (Program.Kind == EKind::Lit && Program.Nodes.IsValidIndex(Program.Roughness) &&
+	        Program.Nodes[Program.Roughness].Op == EOperation::Scalar &&
+	        !Program.RoughnessParameter.Equals(Program.ColorParameter, ESearchCase::IgnoreCase));
+}
 
 bool ValidTexturePath(const FString& Path)
 {
@@ -39,15 +111,20 @@ bool ValidTexturePath(const FString& Path)
 	return true;
 }
 
-// The path is a binding assertion. Only the export's validated object
-// relocation can select a texture. Never intern or load this string.
-bool ReadTexturePath(FMemoryReader& Reader, FString& Out)
+// All symbolic strings are length-prefixed UTF-8. An empty field in
+// the three named slots means that input has no runtime parameter.
+bool ReadSymbol(FMemoryReader& Reader, FString& Out, bool bTexturePath = false)
 {
 	int32 Length = 0;
 	Reader << Length;
-	if (Reader.IsError() || Length <= 0 || Length > MaxPathBytes || Length != Reader.TotalSize() - Reader.Tell())
+	if (Reader.IsError() || Length < 0 || Length > MaxPathBytes || Length > Reader.TotalSize() - Reader.Tell())
 	{
 		return false;
+	}
+	if (!Length)
+	{
+		Out.Reset();
+		return !bTexturePath;
 	}
 	TArray<ANSICHAR> Bytes;
 	Bytes.SetNumUninitialized(Length);
@@ -58,12 +135,33 @@ bool ReadTexturePath(FMemoryReader& Reader, FString& Out)
 	}
 	const FUTF8ToTCHAR Input(Bytes.GetData(), Length);
 	Out = FString(Input.Length(), Input.Get());
-	if (!ValidTexturePath(Out))
+	if (bTexturePath ? !ValidTexturePath(Out) : !ValidParameter(Out))
 	{
 		return false;
 	}
 	const FTCHARToUTF8 Encoded(*Out);
 	return Encoded.Length() == Length && FMemory::Memcmp(Bytes.GetData(), Encoded.Get(), Length) == 0;
+}
+
+bool WriteSymbol(FMemoryWriter& Writer, const FString& Value)
+{
+	const FTCHARToUTF8 Encoded(*Value, Value.Len());
+	int32 Length = Encoded.Length();
+	if (Length > MaxPathBytes)
+	{
+		return false;
+	}
+	Writer << Length;
+	if (Length)
+	{
+		const FUTF8ToTCHAR RoundTrip(Encoded.Get(), Length);
+		if (RoundTrip.Length() != Value.Len() || FMemory::Memcmp(RoundTrip.Get(), *Value, Value.Len() * sizeof(TCHAR)))
+		{
+			return false;
+		}
+		Writer.Serialize(const_cast<void*>(static_cast<const void*>(Encoded.Get())), Length);
+	}
+	return !Writer.IsError();
 }
 
 // The only variable part of this UE 5.6 selector is the host revision.
@@ -330,7 +428,7 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out)
 
 bool Validate(const FProgram& Program, FString& Error)
 {
-	if (!ValidTemplate(Program.Template, Program.Kind))
+	if (!ValidTemplate(Program.Template, Program.Kind) || !ValidBindings(Program))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -375,24 +473,32 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
-	Slot.Version = Program.Kind == EKind::Lit ? Version : UnlitVersion;
+	Slot.Version = HasCustomNames(Program) ? NamedVersion : Program.Kind == EKind::Lit ? Version : UnlitVersion;
 	FMemoryWriter Writer(Slot.Input, true);
 	uint8 Base = 0;
 	int32 Size = Program.Template.Num();
 	Writer << Base;
-	if (Slot.Version == UnlitVersion)
+	if (Slot.Version != Version)
 	{
 		uint8 Kind = static_cast<uint8>(Program.Kind);
 		Writer << Kind;
 	}
 	Writer << Size;
 	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
+	if (Slot.Version == NamedVersion &&
+	    (!WriteSymbol(Writer, Program.ColorParameter) || !WriteSymbol(Writer, Program.RoughnessParameter) ||
+	     !WriteSymbol(Writer, Program.TextureParameter)))
+	{
+		Error = TEXT("Cannot encode material parameter names.");
+		return false;
+	}
 	if (Program.Kind == EKind::UnlitTexture)
 	{
-		const FTCHARToUTF8 Path(*Program.TexturePath);
-		int32 Length = Path.Length();
-		Writer << Length;
-		Writer.Serialize(const_cast<void*>(static_cast<const void*>(Path.Get())), Length);
+		if (!WriteSymbol(Writer, Program.TexturePath))
+		{
+			Error = TEXT("Cannot encode the material texture path.");
+			return false;
+		}
 	}
 	else
 	{
@@ -419,8 +525,9 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
 	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
-	    (Slot.Version != Version && Slot.Version != UnlitVersion) || !Slot.Dependencies.IsEmpty() ||
-	    Slot.Input.Num() < 17 || Slot.Input.Num() > MaxProgramBytes)
+	    (Slot.Version != Version && Slot.Version != UnlitVersion && Slot.Version != NamedVersion) ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 ||
+	    Slot.Input.Num() > (Slot.Version == NamedVersion ? MaxNamedBytes : MaxProgramBytes))
 	{
 		Error = TEXT("Invalid portable surface envelope.");
 		return false;
@@ -430,14 +537,15 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	int32 Size = 0, Count = 0;
 	FProgram Program;
 	Reader << Base;
-	if (Slot.Version == UnlitVersion)
+	if (Slot.Version != Version)
 	{
 		uint8 Kind = 0;
 		Reader << Kind;
 		Program.Kind = static_cast<EKind>(Kind);
-		if (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture)
+		if (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
+		    !(Slot.Version == NamedVersion && Program.Kind == EKind::Lit))
 		{
-			Error = TEXT("Unknown unlit surface kind.");
+			Error = TEXT("Unknown surface kind for this protocol revision.");
 			return false;
 		}
 	}
@@ -449,9 +557,16 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	}
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
+	if (Slot.Version == NamedVersion &&
+	    (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
+	     !ReadSymbol(Reader, Program.TextureParameter) || !HasCustomNames(Program)))
+	{
+		Error = TEXT("Invalid or redundant named surface bindings.");
+		return false;
+	}
 	if (Program.Kind == EKind::UnlitTexture)
 	{
-		if (!ReadTexturePath(Reader, Program.TexturePath))
+		if (!ReadSymbol(Reader, Program.TexturePath, true))
 		{
 			Error = TEXT("Invalid portable surface texture path.");
 			return false;

@@ -18,6 +18,9 @@ inline constexpr uint32 Version = 3;
 /// Protocol revision for unlit colors and direct 2D texture samples.
 inline constexpr uint32 UnlitVersion = 4;
 
+/// Revision preserving the global names of direct material parameters.
+inline constexpr uint32 NamedVersion = 5;
+
 /// Exact UE 5.6 asset providing the two lit surface bindings.
 inline constexpr TCHAR TemplatePath[] = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 
@@ -94,6 +97,12 @@ struct FProgram
 	EKind Kind = EKind::Lit;
 	/// Lowercase logical object path at texture index zero, if present.
 	FString TexturePath;
+	/// Global vector input name including its number, empty for a literal.
+	FString ColorParameter;
+	/// Global scalar input name including its number, empty for a literal.
+	FString RoughnessParameter;
+	/// Global texture input name, empty for a non-parameter sample.
+	FString TextureParameter;
 };
 
 /// Results for a single device and quality level.

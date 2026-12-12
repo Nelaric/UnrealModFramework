@@ -167,7 +167,7 @@ bool TextureObject(const FPortablePackage& Package, int32 Ref, const FString& Pa
 	       (Package.PackageName + TEXT(".") + Texture.ObjectName).ToLower().Equals(Path, ESearchCase::CaseSensitive);
 }
 
-FString TextureName(const FPortablePackage& Package, const FRelocation& Symbol)
+FString SymbolName(const FPortablePackage& Package, const FRelocation& Symbol)
 {
 	const FString& Name = Package.Names[Symbol.Index];
 	return Symbol.Number ? Name + TEXT("_") + FString::FromInt(Symbol.Number - 1) : Name;
@@ -175,11 +175,12 @@ FString TextureName(const FPortablePackage& Package, const FRelocation& Symbol)
 
 // The uniform texture index addresses ReferencedTextures[0]. A parameter
 // expression also carries the same asset in the soft default value array.
-bool UnlitBindings(const FPortablePackage& Package, TConstArrayView<uint8> Bytes, TConstArrayView<FPropertySpan> Fields,
-                   const SurfaceIR::FProgram& Surface)
+bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Bytes,
+                     TConstArrayView<FPropertySpan> Fields, const SurfaceIR::FProgram& Surface)
 {
 	const bool bTexture = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
 	bool bBound = false;
+	bool bHasDefault = false;
 	for (const FPropertySpan& Field : Fields)
 	{
 		const auto Is = [&Field](FStringView Name) { return Field.Name.Equals(Name, ESearchCase::IgnoreCase); };
@@ -230,14 +231,104 @@ bool UnlitBindings(const FPortablePackage& Package, TConstArrayView<uint8> Bytes
 			{
 				return false;
 			}
-			const FString Path = TextureName(Package, Symbols[0]) + TEXT(".") + TextureName(Package, Symbols[1]);
+			bHasDefault = true;
+			const FString Path = SymbolName(Package, Symbols[0]) + TEXT(".") + SymbolName(Package, Symbols[1]);
 			if (!Path.ToLower().Equals(Surface.TexturePath, ESearchCase::CaseSensitive))
 			{
 				return false;
 			}
 		}
 	}
-	return bBound == bTexture;
+	return bBound == bTexture && (Surface.TextureParameter.IsEmpty() || bHasDefault);
+}
+
+// An FName's number is stored separately from its comparison string.
+// Reject a packed suffix disguised as part of an unnumbered string.
+bool ParameterSymbol(const FPortablePackage& Package, const FRelocation& Symbol, FStringView Expected)
+{
+	if (Symbol.Kind != ERelocation::Name || !Expected.Equals(SymbolName(Package, Symbol), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+	int32 Start = Expected.Len();
+	while (Start && Expected[Start - 1] >= '0' && Expected[Start - 1] <= '9')
+	{
+		--Start;
+	}
+	const int32 Digits = Expected.Len() - Start;
+	if (Start && Digits && Digits <= 10 && Expected[Start - 1] == '_' && (Digits == 1 || Expected[Start] != '0'))
+	{
+		int64 Value = 0;
+		for (int32 I = Start; I < Expected.Len(); ++I)
+		{
+			Value = Value * 10 + Expected[I] - '0';
+		}
+		if (Value < MAX_int32)
+		{
+			return Symbol.Number == Value + 1;
+		}
+	}
+	return !Symbol.Number;
+}
+
+bool GlobalParameter(const FPortablePackage& Package, TConstArrayView<uint8> Bytes,
+                     TConstArrayView<FPropertySpan> Fields, FStringView Expected)
+{
+	if (Fields.Num() != 3)
+	{
+		return false;
+	}
+	for (const FPropertySpan& Field : Fields)
+	{
+		if (Field.Number || Field.ArrayIndex || Field.bSkipped)
+		{
+			return false;
+		}
+		if (Field.Name.Equals(TEXT("Index"), ESearchCase::IgnoreCase))
+		{
+			if (Field.Type != TEXT("IntProperty") || Field.Size != 4 || !Field.Relocations.IsEmpty() ||
+			    FPlatformMemory::ReadUnaligned<int32>(Bytes.GetData() + Field.Offset) != INDEX_NONE)
+			{
+				return false;
+			}
+			continue;
+		}
+		if (Field.Size != 8 || Field.Relocations.Num() != 1 || Field.Relocations[0].Offset != Field.Offset)
+		{
+			return false;
+		}
+		const FRelocation& Symbol = Field.Relocations[0];
+		if (Field.Name.Equals(TEXT("Name"), ESearchCase::IgnoreCase))
+		{
+			if (Field.Type != TEXT("NameProperty") || !ParameterSymbol(Package, Symbol, Expected))
+			{
+				return false;
+			}
+		}
+		else if (!Field.Name.Equals(TEXT("Association"), ESearchCase::IgnoreCase) ||
+		         Field.Type != TEXT("ByteProperty") || Field.Parameter != TEXT("EMaterialParameterAssociation") ||
+		         Symbol.Kind != ERelocation::Name || Symbol.Number ||
+		         Package.Names[Symbol.Index] != TEXT("GlobalParameter"))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Numeric defaults in the shader and material cache must agree. A
+// custom primitive data binding would bypass the named uniform.
+bool NumericValues(TConstArrayView<uint8> Bytes, const FPropertySpan& Field, FStringView Type, const void* Value,
+                   int32 Width)
+{
+	if (Field.bSkipped || Field.Number || Field.ArrayIndex || Field.Type != TEXT("ArrayProperty") ||
+	    Field.Parameter != Type || !Field.Relocations.IsEmpty() || Field.Size != 4 + (Value ? Width : 0))
+	{
+		return false;
+	}
+	const uint8* Data = Bytes.GetData() + Field.Offset;
+	return FPlatformMemory::ReadUnaligned<int32>(Data) == (Value ? 1 : 0) &&
+	       (!Value || FMemory::Memcmp(Data + 4, Value, Width) == 0);
 }
 
 /** @brief One bounded cursor is shared by all nested property readers.
@@ -334,14 +425,111 @@ private:
 		return true;
 	}
 
+	// RuntimeEntries is a fixed array of tagged FMaterialCachedParameterEntry
+	// structs. Each contains exactly one full ParameterInfoSet, with no
+	// removals and at most one global parameter in this surface protocol.
+	bool ParameterSet(const FPropertySpan& Entry, FStringView Expected)
+	{
+		if (Entry.Type != TEXT("StructProperty") || Entry.Parameter != TEXT("MaterialCachedParameterEntry") ||
+		    Entry.Number || Entry.bSkipped)
+		{
+			return false;
+		}
+		Pos = Entry.Offset;
+		Limit = Entry.Offset + Entry.Size;
+		Next = Algo::LowerBoundBy(Fixups, Pos, &FRelocation::Offset);
+		const FRelocation* Name = Symbol(ERelocation::Name, 8);
+		FTypeTree Type;
+		int32 Size, Removed, Count;
+		uint8 Flags;
+		if (!Name || Name->Number || Package.Names[Name->Index] != TEXT("ParameterInfoSet") || !ReadType(Type, 0) ||
+		    Type.Num() != 4 || Type[0].Name != TEXT("SetProperty") || Type[1].Name != TEXT("StructProperty") ||
+		    Type[2].Name != TEXT("MaterialParameterInfo") || Type[3].Name != TEXT("/Script/Engine") ||
+		    Type[0].Children != 1 || Type[1].Children != 1 || Type[2].Children != 1 || Type[1].Number ||
+		    Type[2].Number || Type[3].Number || !Read(Size) || !Read(Flags) || Flags || Size != Limit - Pos - 8 ||
+		    !Read(Removed) || Removed || !Read(Count) || Count != (Expected.IsEmpty() ? 0 : 1))
+		{
+			return false;
+		}
+		if (Count)
+		{
+			TArray<FPropertySpan> Info;
+			if (!Fields(&Info, 2) || !GlobalParameter(Package, Bytes, Info, Expected))
+			{
+				return false;
+			}
+		}
+		const FRelocation* End = Symbol(ERelocation::Name, 8);
+		return End && !End->Number && Package.Names[End->Index] == TEXT("None") && Pos == Limit;
+	}
+
+	bool NamedBindings(TConstArrayView<FPropertySpan> Expressions, const SurfaceIR::FProgram& Surface) const
+	{
+		constexpr int32 NumRuntime = 9;
+		const int32 NoPrimitive = INDEX_NONE;
+		const bool bColor = !Surface.ColorParameter.IsEmpty();
+		const bool bScalar = !Surface.RoughnessParameter.IsEmpty();
+		const FLinearColor* Color = bColor ? &Surface.Nodes[Surface.Color].Literal : nullptr;
+		const float* Scalar = bScalar ? &Surface.Nodes[Surface.Roughness].Literal.R : nullptr;
+		int32 Entries = 0;
+		bool bFoundColor = false, bFoundScalar = false;
+		FTagReader Nested(*this);
+		for (const FPropertySpan& Field : Expressions)
+		{
+			const auto Is = [&Field](FStringView Name) { return Field.Name.Equals(Name, ESearchCase::IgnoreCase); };
+			if (Is(TEXT("RuntimeEntries")))
+			{
+				const int32 Index = Field.ArrayIndex;
+				const FStringView Expected = Index == 0   ? FStringView(Surface.RoughnessParameter)
+				                             : Index == 1 ? FStringView(Surface.ColorParameter)
+				                             : Index == 3 ? FStringView(Surface.TextureParameter)
+				                                          : FStringView();
+				if (Index < 0 || Index >= NumRuntime || !Nested.ParameterSet(Field, Expected))
+				{
+					return false;
+				}
+				++Entries;
+			}
+			else if (Is(TEXT("VectorValues")))
+			{
+				if (!NumericValues(Bytes, Field, TEXT("StructProperty"), Color, sizeof(FLinearColor)))
+				{
+					return false;
+				}
+				bFoundColor = true;
+			}
+			else if (Is(TEXT("ScalarValues")))
+			{
+				if (!NumericValues(Bytes, Field, TEXT("FloatProperty"), Scalar, sizeof(float)))
+				{
+					return false;
+				}
+				bFoundScalar = true;
+			}
+			else if (Is(TEXT("VectorPrimitiveDataIndexValues")) || Is(TEXT("ScalarPrimitiveDataIndexValues")))
+			{
+				const bool bBound = Is(TEXT("VectorPrimitiveDataIndexValues")) ? bColor : bScalar;
+				if (!NumericValues(Bytes, Field, TEXT("IntProperty"), bBound ? &NoPrimitive : nullptr, sizeof(int32)))
+				{
+					return false;
+				}
+			}
+		}
+		// Fields already rejected duplicate names at the same index.
+		return Entries == NumRuntime && (!bColor || bFoundColor) && (!bScalar || bFoundScalar);
+	}
+
 	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
 	{
-		const bool bUnlit = !bInstance && !Fixups.IsEmpty() && Fixups.Last().Kind == ERelocation::Resource &&
-		                    Package.Resources[Fixups.Last().Index].Version == SurfaceIR::UnlitVersion;
+		const auto* Last = !Fixups.IsEmpty() && Fixups.Last().Kind == ERelocation::Resource
+		                       ? &Package.Resources[Fixups.Last().Index]
+		                       : nullptr;
+		const bool bCheckCache = !bInstance && Last &&
+		                         (Last->Version == SurfaceIR::UnlitVersion || Last->Version == SurfaceIR::NamedVersion);
 		TArray<FPropertySpan> ExpressionFields;
 		uint32 Expressions;
 		if (!Read(Expressions) || Expressions > 1 || (!bInstance && !Expressions) ||
-		    (Expressions && !Fields(bUnlit ? &ExpressionFields : nullptr, 0)))
+		    (Expressions && !Fields(bCheckCache ? &ExpressionFields : nullptr, 0)))
 		{
 			return false;
 		}
@@ -375,14 +563,15 @@ private:
 			return false;
 		}
 		const FResourceSlot& Slot = Package.Resources[Program->Index];
-		if (Slot.Version != SurfaceIR::UnlitVersion)
+		if (Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion)
 		{
 			return true;
 		}
 		SurfaceIR::FProgram Surface;
 		FString Error;
-		return bUnlit && SurfaceIR::Decode(Slot, Surface, Error) &&
-		       UnlitBindings(Package, Bytes, ExpressionFields, Surface);
+		return bCheckCache && SurfaceIR::Decode(Slot, Surface, Error) &&
+		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
+		       (Slot.Version != SurfaceIR::NamedVersion || NamedBindings(ExpressionFields, Surface));
 	}
 
 	bool Skip(int32 Count)

@@ -55,17 +55,20 @@ const FSurfaceOwner* SurfaceOwner(const FString& Path)
 	return nullptr;
 }
 
-// Deduplicate by the exact v2 selector. In particular a mod texture
-// path is never an instruction to load a host shader owner.
+// Only the exact v2 template selector identifies the installed asset.
+// Surface textures and authored parameter names belong to individual
+// resources, even when several versions share the same host shader.
 struct FSelection
 {
 	SurfaceIR::FProgram Surface;
 	FString Owner;
 	FString Key;
+	bool bSurface = false;
 
 	bool Read(const FResourceSlot& Slot, FString& Error)
 	{
-		const bool bSurface = Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
+		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion;
+		bSurface = bNamed || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
 		    Slot.Input.Num() > MaterialIR::MaxProgramSize)
@@ -95,7 +98,7 @@ struct FSelection
 			Reader << Base;
 			const FSurfaceOwner* Expected = SurfaceOwner(Owner);
 			if (Reader.IsError() || StaticInstance || !Expected || Expected->Kind != Surface.Kind ||
-			    Expected->Version != Slot.Version || !Base.Equals(Owner, ESearchCase::CaseSensitive))
+			    (!bNamed && Expected->Version != Slot.Version) || !Base.Equals(Owner, ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("A portable surface must select the installed base material.");
 				return false;
@@ -198,7 +201,7 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 	Keys.Sort();
 	// The active runtime quality can affect which native maps the
 	// host retains. Bind that choice before cache lookup.
-	TArray<FString> Fields{TEXT("UMF.MaterialMaps.7"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel)};
+	TArray<FString> Fields{TEXT("UMF.MaterialMaps.8"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel)};
 	for (const FString& Key : Keys)
 	{
 		const FProgram& Program = Catalog.Programs.FindChecked(Key);
@@ -344,7 +347,7 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		return false;
 	}
 	const FMaterialMapCatalog& Catalog = *Profile.MaterialMaps;
-	const bool bSurface = Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
+	const bool bSurface = Selection.bSurface;
 	const auto* Program = Catalog.Programs.Find(Selection.Key);
 	const TArray<uint8>& Binding = bSurface ? Selection.Surface.Template : Slot.Input;
 	if (!Program || Program->Bindings != Binding || (bSurface && !Program->bBaseMaterial))

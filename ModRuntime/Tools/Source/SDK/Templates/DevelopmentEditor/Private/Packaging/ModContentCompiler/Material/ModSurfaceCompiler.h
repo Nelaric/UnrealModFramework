@@ -17,7 +17,8 @@ namespace Mod::Editor
  * @param Error Receives a diagnostic on failure.
  * @pre Called on the editor game thread.
  * @validation Checks shader settings, all graph connections, masks,
- * parameter identities and every platform and quality branch.
+ * global parameter names and cached defaults, plus every platform
+ * and quality branch.
  * @return True if the template can represent the complete material.
  */
 bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FString& Error);

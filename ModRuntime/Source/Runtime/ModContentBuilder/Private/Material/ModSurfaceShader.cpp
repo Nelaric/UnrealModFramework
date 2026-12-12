@@ -2,7 +2,7 @@
 /** @file ModSurfaceShader.cpp
  * @brief Specializes native surface maps using verified host bindings.
  * @details Only validated target offsets are used. The executable shader,
- * resource table and frozen image relocations remain those of the host.
+ * resource table and non-parameter relocations remain those of the host.
  */
 #include "ModMaterialShaderMap.h"
 
@@ -116,9 +116,25 @@ bool ValidBindings(const FSurfaceLayout& Layout)
 	        Layout.RoughnessOffset + ScalarBytes <= Layout.ColorOffset);
 }
 
+// Only a name physically belonging to a verified global parameter may
+// act as an anchor. Its serialized bytes are placeholders, so use the
+// address of the live field solely to calculate a checked image offset.
+void CaptureName(const FScriptName& Name, FSurfaceNamePatch::ERole Role, const uint8* Image, FSurfaceLayout& Layout)
+{
+	const UPTRINT Base = reinterpret_cast<UPTRINT>(Image);
+	const UPTRINT Field = reinterpret_cast<UPTRINT>(&Name);
+	if (Layout.ImageSize < int32(sizeof(Name)) || Field < Base ||
+	    Field - Base > UPTRINT(Layout.ImageSize - int32(sizeof(Name))))
+	{
+		Layout.bCanRename = false;
+		return;
+	}
+	Layout.Names[Role].Field = int32(Field - Base);
+}
+
 // Only this shader interface reads a texture. UE supplies its value
 // from the owning material's cached references at index zero. The
-// host sampler and name must survive unmodified in every permutation.
+// host sampler and texture index must survive every permutation.
 bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image, FSurfaceLayout& Layout)
 {
 	constexpr auto Type = EMaterialTextureParameterType::Standard2D;
@@ -137,6 +153,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 	{
 		return false;
 	}
+	CaptureName(Binding.ParameterInfo.Name, FSurfaceNamePatch::Sample, Image, Layout);
 	Layout.TextureIndexOffset = int32(Index - Base);
 	Layout.SamplerOffset = int32(Sampler - Base);
 	return ValidBindings(Layout);
@@ -271,6 +288,7 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 			{
 				return;
 			}
+			CaptureName(Parameter.ParameterInfo.Name, FSurfaceNamePatch::Vector, Image, Layout);
 			Layout.ColorIndex = int32(Address - Base);
 			Layout.ColorOffset = At;
 		}
@@ -281,6 +299,7 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 			{
 				return;
 			}
+			CaptureName(Parameter.ParameterInfo.Name, FSurfaceNamePatch::Scalar, Image, Layout);
 			Layout.RoughnessIndex = int32(Address - Base);
 			Layout.RoughnessOffset = At;
 		}
@@ -307,6 +326,186 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 
 namespace
 {
+// Serialized material names have separate table indices and internal
+// numbers. A new display string never replaces a host pool entry.
+struct FSurfaceNames
+{
+	struct FToken
+	{
+		int32 Index = INDEX_NONE;
+		int32 Number = 0;
+	};
+
+	FToken Tokens[FSurfaceNamePatch::RoleCount];
+	TArray<FNameEntryId, TInlineAllocator<FSurfaceNamePatch::RoleCount>> Added;
+
+	bool Prepare(const FProgram& Host, const SurfaceIR::FProgram& Surface, bool bNamed)
+	{
+		if (Host.NameCount <= 0 || Host.NameCount > MaxShaderNames || Host.NameEnd < 8 ||
+		    FPlatformMemory::ReadUnaligned<int32>(Host.Stream.GetData() + 4) != Host.NameCount)
+		{
+			return false;
+		}
+		const FString* const Requested[] = {&Surface.ColorParameter, &Surface.RoughnessParameter,
+		                                    &Surface.TextureParameter};
+		const TCHAR* const Original[] = {TEXT("Color"), TEXT("Roughness"), TEXT("Texture")};
+		for (int32 Role = 0; Role < FSurfaceNamePatch::RoleCount; ++Role)
+		{
+			const FString& Spelling = *Requested[Role];
+			if (Spelling.IsEmpty() || Spelling.Equals(Original[Role], ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+			// The portable reader has already bound this spelling to
+			// the matching cached parameter field in the material.
+			if (!bNamed || Spelling.Len() >= NAME_SIZE || FCString::Strlen(*Spelling) != Spelling.Len())
+			{
+				return false;
+			}
+			const FName Name(*Spelling);
+			if (Name.IsNone() || Name == NAME_SelectionColor || Name.GetNumber() < 0 ||
+			    !Name.ToString().Equals(Spelling, ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+			Tokens[Role].Index = Host.NameCount + Added.AddUnique(Name.GetDisplayIndex());
+			Tokens[Role].Number = Name.GetNumber();
+		}
+		return bNamed == !Added.IsEmpty() && Host.NameCount + Added.Num() <= MaxShaderNames;
+	}
+
+	void Write(FMemoryWriter& Writer, const FProgram& Host) const
+	{
+		int32 Count = Host.NameCount + Added.Num();
+		Writer << Count;
+		Writer.Serialize(const_cast<uint8*>(Host.Stream.GetData()) + 8, Host.NameEnd - 8);
+		for (const FNameEntryId Entry : Added)
+		{
+			FName::GetEntry(Entry)->Write(Writer);
+		}
+	}
+};
+
+// Changes to a resource are ordered by original group position. All
+// offsets here are relative to the original end of the frozen image.
+struct FSurfaceEdits
+{
+	static constexpr int32 Header = 3 * sizeof(int32);
+	int32 Roles[FSurfaceNamePatch::RoleCount]{};
+	int32 Num = 0;
+	int32 Splits = 0;
+
+	int32 Growth() const
+	{
+		return Header * Splits;
+	}
+
+	bool Prepare(const FSurfaceLayout& Layout, const FSurfaceNames& Names, const FProgram& Host)
+	{
+		if (Names.Added.IsEmpty())
+		{
+			return true;
+		}
+		const int32 End = Layout.ImageOffset + Layout.ImageSize;
+		const int32 Length = Layout.Start + Layout.Length - End;
+		const uint8* Tail = Host.Stream.GetData() + End;
+		const int32 CountAt = Layout.ScriptCountOffset;
+		if (!Layout.bCanRename || CountAt < 0 || CountAt > Length - 8 || Layout.ScriptCount <= 0 ||
+		    FPlatformMemory::ReadUnaligned<int32>(Tail + CountAt) != Layout.ScriptCount)
+		{
+			return false;
+		}
+		for (int32 Role = 0; Role < FSurfaceNamePatch::RoleCount; ++Role)
+		{
+			if (Names.Tokens[Role].Index == INDEX_NONE)
+			{
+				continue;
+			}
+			const FSurfaceNamePatch& Input = Layout.Names[Role];
+			if (Input.Field < 0 || Input.Field > Layout.ImageSize - int32(sizeof(FScriptName)) ||
+			    Input.Group < CountAt + 8 || Input.Group > Length - Header || Input.Count <= 0 ||
+			    Input.Count > (Length - Input.Group - Header) / 4 || Input.NameIndex < 0 ||
+			    Input.NameIndex >= Host.NameCount || Input.Member < Input.Group + Header ||
+			    Input.Member >= Input.Group + Header + 4 * Input.Count || (Input.Member - Input.Group) % 4 != 0)
+			{
+				return false;
+			}
+			const uint8* Group = Tail + Input.Group;
+			if (FPlatformMemory::ReadUnaligned<int32>(Group) != Input.NameIndex ||
+			    FPlatformMemory::ReadUnaligned<int32>(Group + 4) != 0 ||
+			    FPlatformMemory::ReadUnaligned<int32>(Group + 8) != Input.Count ||
+			    FPlatformMemory::ReadUnaligned<int32>(Tail + Input.Member) != Input.Field)
+			{
+				return false;
+			}
+			int32 Position = Num++;
+			while (Position && Layout.Names[Roles[Position - 1]].Group > Input.Group)
+			{
+				Roles[Position] = Roles[Position - 1];
+				--Position;
+			}
+			Roles[Position] = Role;
+			Splits += Input.Count > 1 ? 1 : 0;
+		}
+		// A pair of distinct template parameters cannot own the same
+		// name group. Never apply two edits to overlapping bytes.
+		int32 Previous = CountAt + 8;
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			const auto& Input = Layout.Names[Roles[Index]];
+			if (Input.Group < Previous)
+			{
+				return false;
+			}
+			Previous = Input.Group + Header + 4 * Input.Count;
+		}
+		return Num > 0 && Num <= Layout.ScriptCount && Layout.ScriptCount <= MAX_int32 - Splits;
+	}
+
+	void WriteTail(FMemoryWriter& Writer, const FSurfaceLayout& Layout, const FSurfaceNames& Names,
+	               TConstArrayView<uint8> Source) const
+	{
+		auto Copy = [&](int32 Start, int32 End)
+		{
+			if (Start < End)
+			{
+				Writer.Serialize(const_cast<uint8*>(Source.GetData()) + Start, End - Start);
+			}
+		};
+		int32 Cursor = 0;
+		if (Splits)
+		{
+			Copy(0, Layout.ScriptCountOffset);
+			int32 NewCount = Layout.ScriptCount + Splits;
+			Writer << NewCount;
+			Cursor = Layout.ScriptCountOffset + 4;
+		}
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			const int32 Role = Roles[Index];
+			const FSurfaceNamePatch& Input = Layout.Names[Role];
+			const int32 End = Input.Group + Header + 4 * Input.Count;
+			Copy(Cursor, Input.Group);
+			if (Input.Count > 1)
+			{
+				// Keep every unrelated field in its original group and
+				// emit a new single-member group for this binding.
+				Copy(Input.Group, Input.Group + 8);
+				int32 Remaining = Input.Count - 1;
+				Writer << Remaining;
+				Copy(Input.Group + Header, Input.Member);
+				Copy(Input.Member + 4, End);
+			}
+			FSurfaceNames::FToken Name = Names.Tokens[Role];
+			int32 One = 1;
+			Writer << Name.Index << Name.Number << One;
+			Copy(Input.Member, Input.Member + 4);
+			Cursor = End;
+		}
+		Copy(Cursor, Source.Num());
+	}
+};
+
 int64 ExtraBytes(const FSurfaceLayout& Layout)
 {
 	if (Layout.Kind == SurfaceIR::EKind::UnlitTexture)
@@ -321,7 +520,8 @@ int64 ExtraBytes(const FSurfaceLayout& Layout)
 // inside the copied frozen image. Only the fields supplied by UE's
 // native layout and its numeric parameter table are redirected.
 bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8> Source, const FSurfaceLayout& Layout,
-              int32 Quality, const FSHAHash& Id, const SurfaceIR::FValues& Values)
+              int32 Quality, const FSHAHash& Id, const SurfaceIR::FValues& Values, const FSurfaceNames& Names,
+              const FSurfaceEdits& Edits)
 {
 	const int32 At = int32(Writer.Tell());
 	const int32 End = Layout.ImageOffset + Layout.ImageSize;
@@ -342,8 +542,8 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 			Writer << Roughness;
 		}
 	}
-	Writer.Serialize(const_cast<uint8*>(Source.GetData()) + End, Layout.Start + Layout.Length - End);
-	if (Writer.IsError() || Bytes.Num() != At + Layout.Length + Added)
+	Edits.WriteTail(Writer, Layout, Names, Source.Slice(End, Layout.Start + Layout.Length - End));
+	if (Writer.IsError() || Bytes.Num() != At + Layout.Length + Added + Edits.Growth())
 	{
 		return false;
 	}
@@ -379,11 +579,12 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
                        FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error)
 {
 	const bool bTexture = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
+	const bool bNamed = Slot.Version == SurfaceIR::NamedVersion;
 	const uint32 RequiredVersion = Surface.Kind == SurfaceIR::EKind::Lit ? SurfaceIR::Version : SurfaceIR::UnlitVersion;
 	if (!TemplateProgram.bBaseMaterial || TemplateProgram.Variants.IsEmpty() || TemplateProgram.Stream.IsEmpty() ||
 	    TemplateProgram.Bindings.IsEmpty() || TemplateProgram.Bindings != Surface.Template ||
-	    !Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || Slot.Version != RequiredVersion ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
+	    !Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
+	    (!bNamed && Slot.Version != RequiredVersion) || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
 	    (bTexture && (Surface.TexturePath.IsEmpty() || !Surface.Nodes.IsEmpty())) ||
 	    (!bTexture && !Surface.TexturePath.IsEmpty()))
 	{
@@ -397,7 +598,9 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	constexpr int32 Universal = EMaterialQualityLevel::Num;
 	const auto& Source = TemplateProgram.Stream;
 	const FSurfaceLayout* Maps[Universal + 1]{};
-	if (TemplateProgram.NameEnd < 4 || TemplateProgram.NameEnd > Source.Num() - 4)
+	FSurfaceNames Names;
+	if (TemplateProgram.NameEnd < 8 || TemplateProgram.NameEnd > Source.Num() - 4 ||
+	    !Names.Prepare(TemplateProgram, Surface, bNamed))
 	{
 		Error = TEXT("Invalid surface material name table.");
 		return false;
@@ -445,13 +648,19 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 			}
 		}
 	}
+	FSurfaceEdits Edits[Universal + 1];
 	TArray<FMaterialResourceLocOnDisk> Locations;
 	int32 BodySize = 0;
 	for (int32 Level = 0; Level <= Universal; ++Level)
 	{
 		if (const FSurfaceLayout* Layout = Maps[Level])
 		{
-			const int64 Length = Layout->Length + ExtraBytes(*Layout);
+			if (!Edits[Level].Prepare(*Layout, Names, TemplateProgram))
+			{
+				Error = TEXT("The installed shader lacks an unambiguous parameter name relocation.");
+				return false;
+			}
+			const int64 Length = Layout->Length + ExtraBytes(*Layout) + Edits[Level].Growth();
 			if (Length > MaxSectionSize - BodySize)
 			{
 				Error = TEXT("Surface permutations exceed the material stream budget.");
@@ -465,7 +674,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	FMemoryWriter Writer(Bytes, true);
 	int32 Count = Locations.Num();
 	Writer << Count;
-	Writer.Serialize(const_cast<uint8*>(Source.GetData()) + 4, TemplateProgram.NameEnd - 4);
+	Names.Write(Writer, TemplateProgram);
 	Writer << Locations << BodySize;
 	if (Writer.IsError() || Writer.Tell() > MaxSectionSize - BodySize - 4)
 	{
@@ -495,7 +704,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 			Error = TEXT("The specialized material map has no distinct cooked identity.");
 			return false;
 		}
-		if (!WriteMap(Writer, Bytes, Source, Layout, Quality, Id, Values))
+		if (!WriteMap(Writer, Bytes, Source, Layout, Quality, Id, Values, Names, Edits[Quality]))
 		{
 			Error = TEXT("Unable to copy the native surface resource.");
 			return false;

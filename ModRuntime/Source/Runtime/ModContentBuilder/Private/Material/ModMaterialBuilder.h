@@ -13,7 +13,8 @@ namespace ModContent
 /** @brief Resolves one shader request without loading an object.
  * @param Slot Exact template import or portable surface program.
  * @param Owner Receives the canonical template object name.
- * @param Key Receives the digest of the template binding alone.
+ * @param Key Receives the shared template digest. Parameter names
+ * remain part of the per-resource identity.
  * @param Error Receives the first malformed input.
  * @validation The template must match the surface binding type.
  * @return True when the request is ready for registry lookup.
@@ -45,7 +46,8 @@ bool PrepareMaterialStreams(FModPlatformProfile& Profile, TFunctionRef<bool()> I
 void MaterialSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields);
 
 /** @brief Writes target-native material resources for a program import.
- * @param Slot Exact binding or portable surface from the author SDK.
+ * @param Slot Exact binding or portable surface with optional authored
+ * parameter names from the SDK.
  * @param Profile Frozen target settings captured on the game thread.
  * @param Out Receives a complete inline resource span on success.
  * @param Error Receives the first selection or serialization failure.

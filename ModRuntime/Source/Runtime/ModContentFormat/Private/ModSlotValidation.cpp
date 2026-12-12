@@ -543,7 +543,8 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		{
 			return false;
 		}
-		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion)
+		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion ||
+		    Material.Version == SurfaceIR::NamedVersion)
 		{
 			SurfaceIR::FProgram Surface;
 			FString Error;

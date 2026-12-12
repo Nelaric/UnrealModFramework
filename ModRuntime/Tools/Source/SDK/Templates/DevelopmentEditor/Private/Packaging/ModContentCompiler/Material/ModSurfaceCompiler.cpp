@@ -9,6 +9,7 @@
 
 #include "Engine/EngineTypes.h"
 #include "Engine/Texture2D.h"
+#include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -145,7 +146,7 @@ const UTexture* DirectTexture(const UMaterial& Material, bool bTemplate)
 	const UMaterialExpressionTextureSample* Sample = Parameter;
 	if (Parameter)
 	{
-		if (Parameter->ParameterName != TEXT("Texture"))
+		if (bTemplate && Parameter->ParameterName != TEXT("Texture"))
 		{
 			return nullptr;
 		}
@@ -201,6 +202,52 @@ bool IsTemplateGraph(const UMaterial& Template, EKind Kind)
 	return Expressions.Num() == 2 && !Data.Roughness.UseConstant && Roughness &&
 	       Roughness->ParameterName == TEXT("Roughness") && !Roughness->bUseCustomPrimitiveData &&
 	       FullOutput(Data.Roughness);
+}
+
+// Instance overrides address global parameters by type and FName.
+// The source expression and the serialized material cache must describe
+// the same single binding before the shader writer can project its name.
+bool CaptureParameter(const FMaterialCachedExpressionData& Cache, EMaterialParameterType Type,
+                      const UMaterialExpression* Parameter, FString& Name)
+{
+	const int32 Count = Cache.GetNumParameters(Type);
+	if (!Parameter)
+	{
+		return Count == 0;
+	}
+	const FName Symbol = Parameter->GetParameterName();
+	if (Count != 1 || Symbol.IsNone() || Symbol == TEXT("SelectionColor"))
+	{
+		return false;
+	}
+
+	FMaterialParameterMetadata Authored;
+	FMaterialParameterMetadata Cached;
+	if (!Parameter->GetParameterValue(Authored) ||
+	    !Cache.GetParameterValue(Type, FHashedMaterialParameterInfo(Symbol), Cached) ||
+	    Authored.PrimitiveDataIndex != INDEX_NONE || Cached.PrimitiveDataIndex != INDEX_NONE ||
+	    Authored.Value != Cached.Value ||
+	    (Cached.ExpressionGuid.IsValid() && Cached.ExpressionGuid != Authored.ExpressionGuid))
+	{
+		return false;
+	}
+	Name = Symbol.ToString();
+	return true;
+}
+
+bool CaptureParameters(const UMaterial& Material, FProgram& Program)
+{
+	const auto& Cache = Material.GetCachedExpressionData();
+	const auto& Inputs = *Material.GetEditorOnlyData();
+	const auto& Color = Program.Kind == EKind::Lit ? Inputs.BaseColor : Inputs.EmissiveColor;
+	return CaptureParameter(Cache, EMaterialParameterType::Vector,
+	                        Exact<UMaterialExpressionVectorParameter>(Color.Expression), Program.ColorParameter) &&
+	       CaptureParameter(Cache, EMaterialParameterType::Scalar,
+	                        Exact<UMaterialExpressionScalarParameter>(Inputs.Roughness.Expression),
+	                        Program.RoughnessParameter) &&
+	       CaptureParameter(Cache, EMaterialParameterType::Texture,
+	                        Exact<UMaterialExpressionTextureSampleParameter2D>(Inputs.EmissiveColor.Expression),
+	                        Program.TextureParameter);
 }
 
 enum class EPin
@@ -427,15 +474,14 @@ private:
 		// instance overrides it. Only direct global outputs qualify.
 		if (const auto* Color = Exact<UMaterialExpressionVectorParameter>(Expression))
 		{
-			if (Role != EPin::Color || Color->bUseCustomPrimitiveData || Color->ParameterName != TEXT("Color"))
+			if (Role != EPin::Color || Color->bUseCustomPrimitiveData)
 			{
 				return INDEX_NONE;
 			}
 		}
 		if (const auto* ScalarValue = Exact<UMaterialExpressionScalarParameter>(Expression))
 		{
-			if (Role != EPin::Roughness || ScalarValue->bUseCustomPrimitiveData ||
-			    ScalarValue->ParameterName != TEXT("Roughness"))
+			if (Role != EPin::Roughness || ScalarValue->bUseCustomPrimitiveData)
 			{
 				return INDEX_NONE;
 			}
@@ -497,6 +543,12 @@ bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FStrin
 			Error = TEXT("Unsupported surface expression, component mask, parameter binding or graph topology.");
 			return false;
 		}
+	}
+
+	if (!CaptureParameters(Material, Program))
+	{
+		Error = TEXT("The direct surface parameters do not match the material's cached global bindings.");
+		return false;
 	}
 
 	auto* Template = LoadObject<UMaterial>(nullptr, Path);

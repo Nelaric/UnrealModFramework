@@ -20,7 +20,6 @@ namespace ModContent::MaterialMaps
 {
 namespace
 {
-constexpr int32 MaxShaderNames = 1024 * 1024;
 constexpr int32 MaxShaderCount = 1024 * 1024;
 constexpr int32 MaxLocations = 1024;
 
@@ -82,6 +81,7 @@ struct FMaterialBlock
 	int32 NameEnd = 0;
 	int32 NameCount = 0;
 	int32 PlatformIndex = INDEX_NONE;
+	int32 Inputs[FSurfaceNamePatch::RoleCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
 	int32 BodyStart = 0;
 	int32 BodySize = 0;
 	TArray<FMaterialResourceLocOnDisk> Locations;
@@ -89,7 +89,7 @@ struct FMaterialBlock
 
 // FNameEntrySerialized stores an ANSI or UTF-16 FString followed by two
 // historical uint16 hashes. Avoid interning names during candidate scans.
-bool ReadName(FCursor& Reader, const FString& Platform, bool& bPlatform)
+bool ReadName(FCursor& Reader, FStringView Platform, bool& bPlatform)
 {
 	int32 Length;
 	if (!Reader.Read(Length) || Length == 0 || Length < -NAME_SIZE || Length > NAME_SIZE)
@@ -119,6 +119,35 @@ bool ReadName(FCursor& Reader, const FString& Platform, bool& bPlatform)
 		Reader.At += Width;
 	}
 	return Reader.Skip(4);
+}
+
+// Resolve template spellings only after locating a unique native block.
+// Avoid interning strings from the export during discovery.
+void FindInputNames(TConstArrayView<uint8> Bytes, FMaterialBlock& Block)
+{
+	const FStringView Expected[] = {TEXT("Color"), TEXT("Roughness"), TEXT("Texture")};
+	static_assert(UE_ARRAY_COUNT(Expected) == FSurfaceNamePatch::RoleCount);
+	FCursor Reader{Bytes, Block.NameStart + int32(sizeof(int32))};
+	for (int32 Index = 0; Index < Block.NameCount; ++Index)
+	{
+		const int32 Start = Reader.At;
+		for (int32 Role = 0; Role < FSurfaceNamePatch::RoleCount; ++Role)
+		{
+			Reader.At = Start;
+			bool bMatches;
+			if (!ReadName(Reader, Expected[Role], bMatches))
+			{
+				return;
+			}
+			if (bMatches)
+			{
+				// Ambiguous spellings cannot select a unique input.
+				int32& Found = Block.Inputs[Role];
+				Found = Found == INDEX_NONE ? Index : INDEX_NONE - 1;
+				break;
+			}
+		}
+	}
 }
 
 bool ReadBlock(FCursor Reader, const FString& Platform, FMaterialBlock& Block, int64& Work)
@@ -210,8 +239,41 @@ bool FindBlock(TConstArrayView<uint8> Bytes, const FString& Platform, TFunctionR
 	return Block.BodySize != 0 && Work >= 0;
 }
 
-bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCount, bool bVTable, int32 PatchSize,
-                 FSurfaceLayout& Surface)
+enum class EImagePatch
+{
+	VTable,
+	Script,
+	Frozen
+};
+
+void BindInputPatch(FSurfaceLayout& Surface, const FMaterialBlock& Block, EImagePatch Kind, int32 At, int32 Width,
+                    int32 NameIndex, int32 Number, int32 Group, int32 Member, int32 Count)
+{
+	for (int32 Role = 0; Role < FSurfaceNamePatch::RoleCount; ++Role)
+	{
+		FSurfaceNamePatch& Input = Surface.Names[Role];
+		if (Input.Field == INDEX_NONE || At >= Input.Field + int32(sizeof(FScriptName)) || At + Width <= Input.Field)
+		{
+			continue;
+		}
+		if (Kind != EImagePatch::Script || At != Input.Field || Input.Group != INDEX_NONE ||
+		    NameIndex != Block.Inputs[Role] || Number != 0)
+		{
+			// Keep exact imports and default specialization independent
+			// of whether this platform permits renaming the field.
+			Surface.bCanRename = false;
+			return;
+		}
+		const int32 End = Surface.ImageOffset + Surface.ImageSize;
+		Input.Group = Group - End;
+		Input.Member = Member - End;
+		Input.NameIndex = NameIndex;
+		Input.Count = Count;
+	}
+}
+
+bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, const FMaterialBlock& Block, EImagePatch Kind,
+                 int32 PatchSize, FSurfaceLayout& Surface)
 {
 	if (Groups > uint32(Reader.Remaining() / 12))
 	{
@@ -219,16 +281,29 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCo
 	}
 	for (uint32 Index = 0; Index < Groups; ++Index)
 	{
+		const int32 Group = Reader.At;
+		int32 NameIndex = INDEX_NONE, Number = 0;
+		if (Kind == EImagePatch::VTable)
+		{
+			if (!Reader.Skip(8))
+			{
+				return false;
+			}
+		}
+		else if (!Reader.Read(NameIndex) || NameIndex < 0 || NameIndex >= Block.NameCount || !Reader.Read(Number) ||
+		         Number < 0)
+		{
+			return false;
+		}
 		uint32 Count;
-		if (!(bVTable ? Reader.Skip(8) : Reader.Name(NameCount)) || !Reader.Read(Count) || Count == 0 ||
-		    Count > uint32(Reader.Remaining() / 4))
+		if (!Reader.Read(Count) || Count == 0 || Count > uint32(Reader.Remaining() / 4))
 		{
 			return false;
 		}
 		for (uint32 Patch = 0; Patch < Count; ++Patch)
 		{
 			uint32 Offset;
-			if ((bVTable && !Reader.Skip(4)) || !Reader.Read(Offset) || Offset > FrozenSize - 8)
+			if ((Kind == EImagePatch::VTable && !Reader.Skip(4)) || !Reader.Read(Offset) || Offset > FrozenSize - 8)
 			{
 				return false;
 			}
@@ -239,6 +314,11 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCo
 				// import can still use the original unmodified stream.
 				Surface = {};
 			}
+			if (Surface.ImageSize && Surface.bCanRename)
+			{
+				BindInputPatch(Surface, Block, Kind, int32(Offset), PatchSize, NameIndex, Number, Group,
+				               Reader.At - int32(sizeof(Offset)), int32(Count));
+			}
 		}
 	}
 	return true;
@@ -248,7 +328,7 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, int32 NameCo
 // identity and one before its frozen object. Walk the pointer tables and
 // patches by their wire sizes. None of these records can be reconstructed
 // by using a live object's vtable or pointer values.
-bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, int32 NameCount, FSurfaceLayout& Surface)
+bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, const FMaterialBlock& Block, FSurfaceLayout& Surface)
 {
 	const auto& Id = Map.GetShaderMapId();
 	const auto& Layout = Id.LayoutParams;
@@ -287,18 +367,32 @@ bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, int32 NameCount, 
 	}
 	for (int32 Index = 0; Index < Dependencies; ++Index)
 	{
-		if (!Reader.Name(NameCount) || !Reader.Skip(24))
+		if (!Reader.Name(Block.NameCount) || !Reader.Skip(24))
 		{
 			return false;
 		}
 	}
 	int32 Types, Factories;
 	uint32 VTables, ScriptNames, FrozenNames;
-	return Reader.Read(Types) && Reader.Read(Factories) && Types >= 0 && Factories >= 0 &&
-	       Reader.Skip((int64(Types) + Factories) * 8) && Reader.Read(VTables) && Reader.Read(ScriptNames) &&
-	       Reader.Read(FrozenNames) && ReadPatches(Reader, VTables, Size, NameCount, true, sizeof(void*), Surface) &&
-	       ReadPatches(Reader, ScriptNames, Size, NameCount, false, sizeof(FScriptName), Surface) &&
-	       ReadPatches(Reader, FrozenNames, Size, NameCount, false, sizeof(FMemoryImageName), Surface);
+	if (!Reader.Read(Types) || !Reader.Read(Factories) || Types < 0 || Factories < 0 ||
+	    !Reader.Skip((int64(Types) + Factories) * 8) || !Reader.Read(VTables))
+	{
+		return false;
+	}
+	const int32 ScriptCountPosition = Reader.At;
+	if (!Reader.Read(ScriptNames) || !Reader.Read(FrozenNames) ||
+	    !ReadPatches(Reader, VTables, Size, Block, EImagePatch::VTable, sizeof(void*), Surface) ||
+	    !ReadPatches(Reader, ScriptNames, Size, Block, EImagePatch::Script, sizeof(FScriptName), Surface) ||
+	    !ReadPatches(Reader, FrozenNames, Size, Block, EImagePatch::Frozen, sizeof(FMemoryImageName), Surface))
+	{
+		return false;
+	}
+	if (Surface.ImageSize)
+	{
+		Surface.ScriptCountOffset = ScriptCountPosition - (Surface.ImageOffset + Surface.ImageSize);
+		Surface.ScriptCount = int32(ScriptNames);
+	}
+	return true;
 }
 
 /// Compares the inline archive directly with retained native resources.
@@ -416,7 +510,7 @@ bool SelectVariants(FProgram& Program, const FMaterialBlock& Block, FName Platfo
 			    Export.Slice(Block.BodyStart + int32(Loc.Offset), int32(End - Loc.Offset));
 			FCursor Reader{Span};
 			FSurfaceLayout Candidate = Variant.Surface;
-			if (ReadImage(Reader, *Variant.Map, Block.NameCount, Candidate) &&
+			if (ReadImage(Reader, *Variant.Map, Block, Candidate) &&
 			    MatchCode(Reader, Variant, Block.PlatformIndex, Platform))
 			{
 				if (!Match.IsEmpty())
@@ -446,6 +540,7 @@ bool SelectVariants(FProgram& Program, const FMaterialBlock& Block, FName Platfo
 	int32 Count = Selected.Num();
 	Writer << Count;
 	Writer.Serialize(const_cast<uint8*>(Export.GetData()) + Block.NameStart, Block.NameEnd - Block.NameStart);
+	Program.NameCount = Block.NameCount;
 	Program.NameEnd = int32(Writer.Tell());
 	Writer << Selected << ByteCount;
 	for (int32 Index = 0; Index < Streams.Num(); ++Index)
@@ -518,6 +613,10 @@ bool SelectCookedShaderMaps(FProgram& Program, FName Platform, TFunctionRef<bool
 	{
 		Error = TEXT("No unique native shader resource table in ") + Program.PackageName.ToString();
 		return false;
+	}
+	if (Program.Variants.ContainsByPredicate([](const FVariant& Item) { return Item.Surface.ImageSize != 0; }))
+	{
+		FindInputNames(Bytes, Block);
 	}
 	TArray<uint8> Selected;
 	if (IsCancelled() || !SelectVariants(Program, Block, Platform, Bytes, Selected))
