@@ -13,6 +13,8 @@ class UWorldPartition;
 /// Maps migrated World Partition sources to runtime streaming cells.
 namespace Mod::Editor::WorldCompilation
 {
+struct FPersistentCellPlan;
+
 /// One generated streaming package and the actor sources assigned to it.
 struct FCellWorld
 {
@@ -27,6 +29,7 @@ struct FCellWorld
  * @param Root GUID-derived mount root including both slashes.
  * @param Sources External source files owned by the world.
  * @param Cells Receives the generated worlds.
+ * @param Persistent Receives cells whose actors stay in the map.
  * @param Deadline Absolute platform clock deadline in seconds.
  * @param Error Receives the first diagnostic on failure.
  * @pre The caller must flush the generated streaming state on exit.
@@ -34,5 +37,5 @@ struct FCellWorld
  * @failure Discard all temporary package instances on failure.
  */
 bool GenerateCells(UWorldPartition& Partition, const FString& Root, TConstArrayView<FString> Sources,
-                   TArray<FCellWorld>& Cells, double Deadline, FString& Error);
+                   TArray<FCellWorld>& Cells, FPersistentCellPlan& Persistent, double Deadline, FString& Error);
 } // namespace Mod::Editor::WorldCompilation

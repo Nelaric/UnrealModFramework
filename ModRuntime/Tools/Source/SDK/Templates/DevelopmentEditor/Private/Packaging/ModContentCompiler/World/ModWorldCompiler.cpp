@@ -4,6 +4,7 @@
  */
 #include "ModWorldCompiler.h"
 
+#include "ModPersistentCells.h"
 #include "ModWorldPartition.h"
 #include "Packaging/ModContentCompiler/ModPortableArchive.h"
 
@@ -212,12 +213,13 @@ bool AttachObjects(UWorld& World, UPackage& Source, bool bActors, TArray<AActor*
 			// A missing descriptor must not silently turn a streamed actor
 			// into an always-loaded actor in the persistent level.
 			const UWorldPartition* Partition = World.GetWorldPartition();
-			if (Partition && Partition->IsStreamingEnabled() && Actor->IsMainPackageActor() &&
-			    !Actor->ShouldLevelKeepRefIfExternal() && !IsEditorOnlyObject(Actor) && Actor->GetIsSpatiallyLoaded())
+			if (Partition && Actor->IsMainPackageActor() && !Actor->ShouldLevelKeepRefIfExternal() &&
+			    !IsEditorOnlyObject(Actor))
 			{
 				const auto* Container = Partition->GetActorDescContainerInstance();
 				const auto* Desc = Container ? Container->GetActorDescInstance(Actor->GetActorGuid()) : nullptr;
-				if (!Desc || Desc->GetActorPackage() != Source.GetFName() || Desc->GetActorName() != Actor->GetFName())
+				if (!Desc || Desc->GetActorPackage() != Source.GetFName() ||
+				    Desc->GetActorName() != Actor->GetFName() || Desc->GetActorSoftPath() != FSoftObjectPath(Actor))
 				{
 					Error = TEXT("Missing or stale world partition descriptor for ") + Actor->GetPathName();
 					return false;
@@ -250,8 +252,8 @@ bool AttachObjects(UWorld& World, UPackage& Source, bool bActors, TArray<AActor*
 }
 
 bool CollectPersistentSources(UWorld& World, TConstArrayView<FString> Sources, const FString& Root,
-                              const TArray<FCellWorld>& Cells, TArray<FString>& Persistent, double Deadline,
-                              FString& Error)
+                              const TArray<FCellWorld>& Cells, TArray<FString>& Persistent, FPersistentCellPlan& Plan,
+                              double Deadline, FString& Error)
 {
 	TArray<AActor*> Loaded;
 	FLinkerInstancingContext Instancing(false);
@@ -295,6 +297,29 @@ bool CollectPersistentSources(UWorld& World, TConstArrayView<FString> Sources, c
 		// runs construction scripts for actors added to an initialized level.
 		World.PersistentLevel->AddLoadedActors(Loaded);
 	}
+	// A file present on disk is insufficient. Each actor assigned to a
+	// persistent cell must now belong to the actual persistent level.
+	for (const AActor* Actor : World.PersistentLevel->Actors)
+	{
+		if (!IsValid(Actor) || !Actor->IsMainPackageActor() || !Actor->GetExternalPackage())
+		{
+			continue;
+		}
+		FGuid Expected;
+		if (Plan.PendingActors.RemoveAndCopyValue(Actor->GetExternalPackage()->GetFName(), Expected) &&
+		    (Expected != Actor->GetActorGuid() || Actor->GetOuter() != World.PersistentLevel ||
+		     IsEditorOnlyObject(Actor)))
+		{
+			Error = TEXT("Unexpected actor in a persistent cell: ") + Actor->GetPathName();
+			return false;
+		}
+	}
+	if (!Plan.PendingActors.IsEmpty())
+	{
+		Error = TEXT("Missing actor for persistent cell source ") +
+		        Plan.PendingActors.CreateConstIterator().Key().ToString();
+		return false;
+	}
 	return true;
 }
 
@@ -319,7 +344,7 @@ bool CaptureActors(const ULevel& Level, TSet<FString>& Required, FString& Error)
 }
 
 bool CaptureWorld(UWorld& World, TArray<FString>&& Sources, const ITargetPlatform& Target, FPortablePackage& Graph,
-                  FString& Error)
+                  const FPersistentCellPlan& Plan, FString& Error)
 {
 	// Run the public world save hooks before discovering symbols. UE
 	// temporarily detaches external actors during this interval. Otherwise
@@ -344,7 +369,8 @@ bool CaptureWorld(UWorld& World, TArray<FString>&& Sources, const ITargetPlatfor
 	// virtual entry point, including for modules exporting minimal types.
 	static_cast<UObject&>(Level).PreSave(FObjectPreSaveContext(Save));
 	TSet<FString> Actors;
-	if (!CaptureActors(Level, Actors, Error) || !CompilePackage(*World.GetPackage(), Graph, Error))
+	auto Capture = [&]() { return CompilePackage(*World.GetPackage(), Graph, Error); };
+	if (!CaptureActors(Level, Actors, Error) || !CapturePartitionTable(World, Plan, Capture, Error))
 	{
 		return false;
 	}
@@ -385,7 +411,7 @@ bool CaptureCell(FCellWorld& Cell, const ITargetPlatform& Target, FPortableConte
 			GEditor->CleanupPhysicsSceneThatWasInitializedForSave(World, bForcedInitialization);
 		}
 	};
-	return CaptureWorld(*World, MoveTemp(Cell.Sources), Target, Content.Packages.AddDefaulted_GetRef(), Error);
+	return CaptureWorld(*World, MoveTemp(Cell.Sources), Target, Content.Packages.AddDefaulted_GetRef(), {}, Error);
 }
 } // namespace WorldCompilation
 
@@ -484,6 +510,7 @@ bool FWorldSources::Compile(UPackage& Package, ModContent::FPortableContent& Con
 	};
 
 	TArray<FCellWorld> Cells;
+	FPersistentCellPlan Plan;
 	if (Partition)
 	{
 		if (!Partition->IsInitialized())
@@ -507,13 +534,13 @@ bool FWorldSources::Compile(UPackage& Package, ModContent::FPortableContent& Con
 			return false;
 		}
 		bStreamingStarted = true;
-		if (!GenerateCells(*Partition, Root, *Sources, Cells, Deadline, Error))
+		if (!GenerateCells(*Partition, Root, *Sources, Cells, Plan, Deadline, Error))
 		{
 			return false;
 		}
 	}
 	TArray<FString> Persistent;
-	if (!CollectPersistentSources(*World, *Sources, Root, Cells, Persistent, Deadline, Error))
+	if (!CollectPersistentSources(*World, *Sources, Root, Cells, Persistent, Plan, Deadline, Error))
 	{
 		return false;
 	}
@@ -530,7 +557,7 @@ bool FWorldSources::Compile(UPackage& Package, ModContent::FPortableContent& Con
 		Remap.Fixup(World->PersistentLevel);
 	}
 	const int32 OwnerIndex = Content.Packages.Num();
-	if (!CaptureWorld(*World, MoveTemp(Persistent), *Target, Content.Packages.AddDefaulted_GetRef(), Error))
+	if (!CaptureWorld(*World, MoveTemp(Persistent), *Target, Content.Packages.AddDefaulted_GetRef(), Plan, Error))
 	{
 		return false;
 	}

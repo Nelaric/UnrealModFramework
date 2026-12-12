@@ -6,6 +6,8 @@
  */
 #include "ModWorldPartition.h"
 
+#include "ModPersistentCells.h"
+
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -301,10 +303,30 @@ bool MoveActorPackage(UPackage& Source, ULevel& Original, ULevel& Destination, T
 } // namespace
 
 bool GenerateCells(UWorldPartition& Partition, const FString& Root, TConstArrayView<FString> Sources,
-                   TArray<FCellWorld>& Cells, double Deadline, FString& Error)
+                   TArray<FCellWorld>& Cells, FPersistentCellPlan& Persistent, double Deadline, FString& Error)
 {
 	TArray<FCellPlan> Plans;
 	if (!PlanCells(Partition, Root, Sources, Plans, Error))
+	{
+		return false;
+	}
+	// Validate the planned ownership while all descriptors still refer
+	// to their original packages. Moving an actor changes its outer.
+	TMap<FName, FGuid> Streamed;
+	for (const FCellPlan& Plan : Plans)
+	{
+		for (const auto& Source : Plan.Actors)
+		{
+			const FName PackageName(*(Root + FPaths::ChangeExtension(Source.Key, TEXT(""))));
+			if (Source.Value.Num() != 1 || Streamed.Contains(PackageName))
+			{
+				Error = TEXT("Ambiguous actor descriptor in generated package ") + Source.Key;
+				return false;
+			}
+			Streamed.Add(PackageName, Source.Value.CreateConstIterator().Value());
+		}
+	}
+	if (!PlanPersistentCells(Partition, Streamed, Persistent, Deadline, Error))
 	{
 		return false;
 	}
