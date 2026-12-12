@@ -468,7 +468,7 @@ public class ExportMetadata : ModuleRules
 	/** @brief <summary>Passes the resolved target and toolchain from a reflected
 	 * framework module to UHT.</summary>
 	 */
-	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target)
+	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target, ConfigHierarchy gameMod)
 	{
 		if (!IsHostTarget(target))
 		{
@@ -507,7 +507,7 @@ public class ExportMetadata : ModuleRules
 		game.GetString(generalSettings, "ProjectVersion", out string gameVersion);
 		// Mobile DLC builds require the matching game cook flavor and target SDK.
 		// A desktop SDK keeps its existing targets unless the game opts into them.
-		game.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
+		gameMod.GetArray("ModDistribution", "ModCookTargets", out var cookTargets);
 		var modCookTargets = (cookTargets ?? new List<string>()).Distinct(StringComparer.Ordinal).ToArray();
 		var modBackends = new Dictionary<string, string>();
 		foreach (

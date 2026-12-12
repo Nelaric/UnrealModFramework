@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "GenerationInputReader.h"
 
+#include "Common/Files/GameModConfig.h"
 #include "Host/Files/Path.h"
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Files/TextFile.h"
@@ -27,19 +28,15 @@ namespace
 {
 std::string ResolveNativeNamespace(const GenerationInput& Input)
 {
-	const auto SettingsPath = Input.Project.Root / "Config/ModSDK.json";
-	if (fs::is_regular_file(SettingsPath))
+	const auto Settings = Tools::GameModConfig::ReadSDK(Tools::GameModConfig::FileFor(Input.Project.File));
+	if (Settings.contains("nativeNamespace"))
 	{
-		const auto Settings = Json::parse(TextFile::ReadTextFile(SettingsPath));
-		if (Settings.contains("nativeNamespace"))
-		{
-			return GenerationFields::Required(Settings, "nativeNamespace");
-		}
-		if (Settings.contains("pluginName") && Settings.contains("sdkVersion"))
-		{
-			// Existing published SDKs used the project filename for public symbols.
-			return Input.ProjectName;
-		}
+		return GenerationFields::Required(Settings, "nativeNamespace");
+	}
+	if (Settings.contains("pluginName") && Settings.contains("sdkVersion"))
+	{
+		// Existing published SDKs used the project filename for public symbols.
+		return Input.ProjectName;
 	}
 	const auto Descriptor = Json::parse(TextFile::ReadTextFile(Input.Project.File));
 	for (const auto& Module : Descriptor.value("Modules", Json::array()))

@@ -24,7 +24,7 @@ enum class EModProviderLoginMode : uint8
 };
 
 /** @brief Feature switches from the ModDistribution and ModManagement
- * sections of GGameIni.
+ * sections of the GameMod configuration hierarchy.
  */
 USTRUCT(BlueprintType)
 struct MODDISTRIBUTION_API FModDistributionSettings
@@ -118,7 +118,7 @@ struct MODDISTRIBUTION_API FModProviderSettings
 	UPROPERTY(BlueprintReadOnly, Category = "Mod Distribution")
 	FName Type;
 
-	/// Complete GGameIni section name, including the instance suffix.
+	/// Complete GameMod section name, including the instance suffix.
 	UPROPERTY(BlueprintReadOnly, Category = "Mod Distribution")
 	FString Section;
 

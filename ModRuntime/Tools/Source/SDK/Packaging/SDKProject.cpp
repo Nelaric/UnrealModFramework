@@ -2,6 +2,7 @@
 #include "SDKProject.h"
 
 #include "Contracts/ArtifactProtocol.h"
+#include "Common/Files/GameModConfig.h"
 #include "Common/Files/ProjectDescriptor.h"
 #include "Host/Files/Path.h"
 #include "Host/Process/ProcessEnvironment.h"
@@ -218,16 +219,8 @@ std::string DefaultPluginName(SDKRequest& Request)
 void SDKProject::Resolve(const fs::path& Directory, const Json& Profiles, SDKRequest& Request)
 {
 	Request.Project = Directory.extension() == ".uproject" ? fs::canonical(Directory) : FindProject(Directory);
-	Request.File = Request.Project.parent_path() / "Config" / "ModSDK.json";
-	Request.Document =
-	    fs::exists(Path::FileSystemPath(Request.File)) ? JsonDocument::ReadJson(Request.File) : Json::object();
-	if (!Request.Document.is_object() ||
-	    std::ranges::any_of(
-	        Request.Document.items(), [](const auto& Entry)
-	        { return Entry.key() != "pluginName" && Entry.key() != "sdkVersion" && Entry.key() != "nativeNamespace"; }))
-	{
-		throw std::runtime_error("Config/ModSDK.json accepts pluginName, sdkVersion and nativeNamespace.");
-	}
+	Request.File = Tools::GameModConfig::FileFor(Request.Project);
+	Request.Document = Tools::GameModConfig::ReadSDK(Request.File);
 	ReadTargetRecords(Request, Profiles);
 	auto& Game = Request.Document.at("game");
 	std::string ProjectId = Game.value("projectId", "");

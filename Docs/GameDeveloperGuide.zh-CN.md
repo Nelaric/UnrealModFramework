@@ -22,6 +22,19 @@
 
 插件已包含 [Wasmtime 48.0.11 头文件和静态库](../ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
 
+## 配置游戏的 Mod 设置
+
+游戏工程统一从 `Config/DefaultGameMod.ini` 读取 Mod 配置。升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。框架不再读取旧位置的 Mod 设置。
+
+~~~ini
+[ModSDK]
+PluginName=ExampleModSDK
+SDKVersion=1.0.0
+NativeNamespace=Example
+~~~
+
+这三个字段均可省略。插件名和原生 C++ 命名空间会自动推导，SDK 版本默认为 `0.0.0`。显式版本号须由三段数字组成。修改 SDK 配置后重新构建宿主目标并生成 SDK。UE 的工程 ID、工程版本和打包设置保留在引擎原有配置中。
+
 ## 开放能力并接入玩法
 
 在 `Config/DefaultGameMod.ini` 的 `[ModExportMetadata]` 节设置游戏专属选项。例如 `+APIPermissions=ScoreWrite` 添加权限选项。为公开能力发布稳定 ID、权限及受支持的签名。C++ 导出标记位于 `ExportMetadata`。直接调用子系统或加载器接口的游戏模块须声明对应的 `ModAPI` 或 `ModLoader` 依赖。
@@ -107,7 +120,7 @@ Windows PIE 须启用 **Allow Cooked Content in the Editor**。IoStore Editor �
 
 GameInstance 的加载完成回调可以初始化 Mod 自有状态。World 计划负责绑定已发布的 Hook、Event、API、内容槽、Patch 锚点和服务，宿主校验签名、阶段和允许的操作。可在显式加载时设置 `FLoadPolicy::Grants`，也可调用 `StartExtensionSession` 设置会话授权。由首个 World 的显式 `Prepare` 启动会话时，可以同时通过 `FWorldPolicy::Grants` 设置授权。空授权集合只允许无需授权的操作。
 
-在 `Config/DefaultGame.ini` 的 `[ModLoader]` 节可以调整包发现、准入和网络兼容性策略。
+在 `Config/DefaultGameMod.ini` 的 `[ModLoader]` 节可以调整包发现、准入和网络兼容性策略。
 
 | 目的 | 设置 |
 | --- | --- |
