@@ -107,10 +107,10 @@ struct FGameHandle
 struct FWorldBinding
 {
 	/// Address of the host accessed through the world binding.
-	const UMF_ExtensionHostV2* Host = nullptr;
+	const UMF_ExtensionHostV0* Host = nullptr;
 	/// Session token identifying the caller's current scope.
 	uint64 Session = 0;
-	const UMF_GameInstanceHostV1* GameInstanceHost = nullptr;
+	const UMF_GameInstanceHostV0* GameInstanceHost = nullptr;
 };
 
 /** @brief Binds borrowed ABI arguments to one synchronous invocation.
@@ -126,8 +126,8 @@ struct FCallFrame
 	 * @param InReply In reply supplied for the current operation.
 	 * @param InOperations In operations supplied for the current operation.
 	 */
-	FCallFrame(const UObject& InReceiver, FWorldBinding InWorld, const UMF_ExtensionCallV2* InCall = nullptr,
-	           UMF_ExtensionReplyV1* InReply = nullptr, uint32 InOperations = UMF_ExtensionObserve)
+	FCallFrame(const UObject& InReceiver, FWorldBinding InWorld, const UMF_ExtensionCallV0* InCall = nullptr,
+	           UMF_ExtensionReplyV0* InReply = nullptr, uint32 InOperations = UMF_ExtensionObserve)
 	    : Receiver(&InReceiver), World(InWorld), Call(InCall), Reply(InReply), Operations(InOperations), Parent(Current)
 	{
 		Current = this;
@@ -178,9 +178,9 @@ struct FCallFrame
 	/// World whose extension or API state is being accessed.
 	FWorldBinding World;
 	/// Address of the call accessed through the call frame.
-	const UMF_ExtensionCallV2* Call;
+	const UMF_ExtensionCallV0* Call;
 	/// Address of the reply accessed through the call frame.
-	UMF_ExtensionReplyV1* Reply;
+	UMF_ExtensionReplyV0* Reply;
 	/// Records the operations selected for the call frame.
 	uint32 Operations;
 	/// Records the failure selected for the call frame.

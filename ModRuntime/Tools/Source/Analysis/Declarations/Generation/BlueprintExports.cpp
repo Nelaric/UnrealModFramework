@@ -5,7 +5,7 @@
 #include "Analysis/Declarations/Files/TextFile.h"
 #include "Analysis/Declarations/Generation/ExportNameRules.h"
 #include "Analysis/Declarations/Generation/GenerationFields.h"
-#include "Analysis/Declarations/Hash/Hash.h"
+#include "Common/Hash/Hash.h"
 #include "Analysis/Declarations/Metadata/MetadataName.h"
 #include "Analysis/Declarations/Metadata/Validator.h"
 
@@ -44,10 +44,10 @@ bool IsGuid(const std::string& Text)
 	       Text.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 
-API ReadAPI(const Json& Record, const ResolvedType& Type, const std::string& Source, const fs::path& Asset,
-            std::size_t Index, std::set<std::string>& Guids)
+APIExport ReadAPI(const Json& Record, const ResolvedType& Type, const std::string& Source, const fs::path& Asset,
+                  std::size_t Index, std::set<std::string>& Guids)
 {
-	API Result;
+	APIExport Result;
 	Result.Module = Type.Module;
 	Result.Owner = Type.Identity.CppName;
 	Result.Name = GenerationFields::Required(Record, "function");
@@ -68,7 +68,7 @@ API ReadAPI(const Json& Record, const ResolvedType& Type, const std::string& Sou
 		throw std::runtime_error(Result.NameLocation + ": invalid Blueprint API identity or public name.");
 	}
 	Result.Id = "api/" + Type.Identity.Id + "/" + Guid;
-	Result.Symbol = "A_" + Hash::HashBytes(Result.Id).substr(0, 16);
+	Result.Symbol = "A_" + BuildTool::Hash::HashBytes(Result.Id).substr(0, 16);
 	Result.Blueprint.emplace();
 	Result.Blueprint->Index = Index;
 	std::set<std::string> ParameterNames;
@@ -116,10 +116,11 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 	}
 	const auto File = fs::canonical(Snapshot);
 	const auto Document = Json::parse(TextFile::ReadTextFile(File));
-	if (Document.value("format", "") != "UMF.BlueprintExports" || Document.value("schemaVersion", 0) != 1 ||
-	    !Document.at("types").is_array() || !Document.at("inputs").is_array())
+	if (!Document.is_object() || Document.value("format", "") != "UMF.BlueprintExports" ||
+	    !Document.contains("schemaVersion") || !Document.at("schemaVersion").is_number_integer() ||
+	    Document.at("schemaVersion") != 0 || !Document.at("types").is_array() || !Document.at("inputs").is_array())
 	{
-		throw std::runtime_error("Expected a UMF.BlueprintExports v1 snapshot.");
+		throw std::runtime_error("Expected a UMF.BlueprintExports v0 snapshot.");
 	}
 	Model.Dependencies.insert(File);
 	for (const auto& Input : Document.at("inputs"))
@@ -168,7 +169,7 @@ void Merge(GenerationModel& Model, const fs::path& Snapshot)
 		}
 		const auto Asset = fs::canonical(Path::PathFromUtf8(GenerationFields::Required(Record, "file")));
 		Model.Dependencies.insert(Asset);
-		Type.Symbol = "T_" + Hash::HashBytes(Type.Identity.Id).substr(0, 16);
+		Type.Symbol = "T_" + BuildTool::Hash::HashBytes(Type.Identity.Id).substr(0, 16);
 		Type.Identity.CppName = "Mod::Generated::FBlueprint_" + Type.Symbol;
 		if (!Record.at("apis").is_array() || (Record.contains("extensions") && !Record.at("extensions").is_array()))
 		{

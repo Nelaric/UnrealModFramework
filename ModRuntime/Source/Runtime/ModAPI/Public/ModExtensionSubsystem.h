@@ -350,12 +350,12 @@ public:
 	                                                     const TCHAR* Signature);
 	/** @brief Inspects one active native Mod's own objects on the Game Thread.
 	 * @param ModId The admitted Mod owning the object and reflection code.
-	 * @param Request A V2 request with bounded caller-owned input.
+	 * @param Request A v0 request with bounded caller-owned input.
 	 * @param Reply The destination buffer and number of bytes returned.
 	 * @return A native extension status.
 	 */
-	MODAPI_API uint32 ReflectNativeMod(const FString& ModId, const UMF_NativeReflectionRequestV2& Request,
-	                                   UMF_NativeReflectionReplyV2& Reply);
+	MODAPI_API uint32 ReflectNativeMod(const FString& ModId, const UMF_NativeReflectionRequestV0& Request,
+	                                   UMF_NativeReflectionReplyV0& Reply);
 	/// Stops entry and releases resources once in-flight callbacks return.
 	MODAPI_API void Stop();
 
@@ -371,31 +371,6 @@ public:
 	 * @details Requires a GameInstance and automatic startup preparation.
 	 */
 	virtual void OnWorldBeginPlay(UWorld& World) override;
-	/** @brief Dispatches a float Hook through the generated endpoint.
-	 * @param Source Source supplied for the current operation.
-	 * @param Id Identifier used to select the ID.
-	 * @param Endpoint Generated Hook endpoint bound to this World's dispatch
-	 * state.
-	 * @param Value Input supplied for the generated API and extension runtime.
-	 * @param Core Borrowed callable for the original operation.
-	 * @param ValidateInput Predicate applied to input supplied by a handler.
-	 * @param ValidateResult Predicate applied before accepting a handler result.
-	 * @return Hook result containing the final value or its error.
-	 */
-	static MODAPI_API Mod::Extension::FHookResult Invoke(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint,
-	                                                     float Value,
-	                                                     TFunctionRef<Mod::Extension::FCoreResult(float)> Core,
-	                                                     TFunctionRef<bool(float)> ValidateInput,
-	                                                     TFunctionRef<bool(float)> ValidateResult);
-	/** @brief Publishes a float Event through the generated endpoint.
-	 * @param Source Source supplied for the current operation.
-	 * @param Id Identifier used to select the ID.
-	 * @param Endpoint Endpoint supplied for the current operation.
-	 * @param Value Input supplied for the generated API and extension runtime.
-	 * @return API status indicating success or the reported failure.
-	 */
-	static MODAPI_API Mod::API::EError Emit(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint,
-	                                        float Value);
 	/** @brief Runs the typed Hook in the source's World.
 	 * @tparam T Generated scalar or payload type.
 	 * @param Source Live object defining the dispatch scope.
@@ -427,13 +402,6 @@ public:
 	template <class T>
 	static MODAPI_API Mod::API::EError EmitScalar(UObject& Source, FName Id, Mod::Extension::FEndpoint& Endpoint,
 	                                              T Value);
-	/** @brief Runs a float Hook for a Blueprint caller and declared point.
-	 * @param Source Source supplied for the current operation.
-	 * @param Id Identifier used to select the ID.
-	 * @param Value Input supplied for the generated API and extension runtime.
-	 * @return Hook result result for invoke blueprint.
-	 */
-	MODAPI_API Mod::Extension::FHookResult InvokeBlueprint(UObject& Source, FName Id, float Value);
 	/** @brief Dispatches the selected scalar Hook from Blueprint code.
 	 * @param Source Source supplied for the current operation.
 	 * @param Id Identifier used to select the ID.
@@ -450,13 +418,6 @@ public:
 	 * @return Status from the generated event dispatch.
 	 */
 	template <class T> Mod::API::EError PublishBlueprintScalar(UObject& Source, FName Id, T Value);
-	/** @brief Publishes a float event from a Blueprint source.
-	 * @param Source Object used to resolve the publishing scope.
-	 * @param Id Published event identifier from the generated contract.
-	 * @param Value Float copied into the event payload.
-	 * @return Status from the generated event dispatch.
-	 */
-	MODAPI_API Mod::API::EError PublishBlueprint(UObject& Source, FName Id, float Value);
 	/** @brief Routes a reflected Blueprint payload through a Hook point.
 	 * @param Source Source supplied for the current operation.
 	 * @param Id Identifier used to select the ID.

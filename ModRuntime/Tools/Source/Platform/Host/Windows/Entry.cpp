@@ -6,13 +6,14 @@
 #include <string>
 #include <vector>
 
-int wmain(int Count, wchar_t* Arguments[])
+int wmain(int Count, wchar_t* NativeArgv[])
 {
-	std::vector<std::string> Utf8;
-	Utf8.reserve(Count);
+	std::vector<std::string> Utf8Argv;
+	Utf8Argv.reserve(Count);
 	for (int Index = 0; Index < Count; ++Index)
 	{
-		Utf8.push_back(Mod::BuildTool::Path::PathToUtf8(std::filesystem::path(Arguments[Index])));
+		const std::filesystem::path NativeArgument(NativeArgv[Index]);
+		Utf8Argv.push_back(Mod::BuildTool::Path::PathToUtf8(NativeArgument));
 	}
-	return Mod::Tools::Application::Run(Utf8);
+	return Mod::Tools::Application::Run(Utf8Argv);
 }

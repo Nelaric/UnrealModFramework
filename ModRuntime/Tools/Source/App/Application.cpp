@@ -1,128 +1,242 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file Application.cpp
+ * @brief Selects the validated operation and dispatches to the corresponding workflow.
+ */
 #include "Application.h"
 
-#include "App/Header/CommandLine.h"
-#include "App/HostBuild/CommandLine.h"
-#include "App/SDK/CommandLine.h"
+#include "Analysis/Declarations/Generation/TargetGeneration.h"
+#include "Analysis/Hooks/Rewrite/HookSourceWriter.h"
+#include "App/CommandLineParser.h"
+#include "App/Header/OptionsCheck.h"
+#include "App/Header/ScanCommand.h"
+#include "App/HostBuild/InspectionCommands.h"
+#include "App/HostBuild/UECommands.h"
 #include "App/SDK/ResultOutput.h"
-#include "App/Source/CommandLine.h"
-#include "Command.h"
+#include "Common/Hash/Hash.h"
 #include "Host/Files/Path.h"
+#include "HostBuild/Unreal/EditorBuildState.h"
+#include "SDK/Bundle/SDKBundle.h"
+#include "SDK/Editor/EditorPlugin.h"
+#include "SDK/Manifest/JsonDocument.h"
+#include "SDK/Packaging/ReleaseSDK.h"
+#include "SDK/Packaging/SDKBuild.h"
+#include "Unreal/UnrealHost.h"
+#include "Workflows/DevelopmentSDK.h"
 
-#include <algorithm>
-#include <array>
-#include <cctype>
 #include <exception>
+#include <filesystem>
 #include <iostream>
-#include <string_view>
+#include <stdexcept>
 
 namespace Mod::Tools
 {
+namespace fs = std::filesystem;
+
 namespace
 {
-/// Writes the unified tool's usage and command groups to stdout.
-class HelpCommand final : public ICommand
-{
-public:
-	int Invoke(const std::vector<std::string>&) const override
-	{
-		std::cout << "Usage: ModTool <header|source|build|sdk> <command>\n"
-		             "       ModTool --help | --version\n"
-		             "Use ModTool <group> --help for group commands.\n";
-		return 0;
-	}
-};
+constexpr std::string_view Version = "0.1.0";
+constexpr int SyntaxErrorStatus = 64;
+} // namespace
 
-/// Writes the unified tool's version to stdout.
-class VersionCommand final : public ICommand
+int Application::Run(std::span<const std::string> Argv)
 {
-public:
-	int Invoke(const std::vector<std::string>&) const override
-	{
-		std::cout << "ModTool 0.1.0\n";
-		return 0;
-	}
-};
-
-struct ToolGroup
-{
-	std::string_view Group;
-	std::string_view Name;
-	std::string_view Executable;
-	std::string_view ShortExecutable;
-	const ICommand& Command;
-};
-
-const auto& ToolGroups()
-{
-	static const HeaderTool::CommandLine Header{};
-	static const SourceTool::CommandLine Source{};
-	static const BuildTool::CommandLine Build{};
-	static const SDKTool::CommandLine SDK{};
-	static const std::array Groups{ToolGroup{"header", "ModHeaderTool", "modheadertool", "mht", Header},
-	                               ToolGroup{"source", "ModSourceTool", "modsourcetool", "mst", Source},
-	                               ToolGroup{"build", "ModBuildTool", "modbuildtool", "mbt", Build},
-	                               ToolGroup{"sdk", "ModSDKTool", "modsdktool", "mdt", SDK}};
-	return Groups;
-}
-
-int Invoke(const ToolGroup& Group, const std::vector<std::string>& Arguments)
-{
+	Invocation Selected{Invocation::Action::Help};
 	try
 	{
-		return Group.Command.Invoke(Arguments);
+		Selected = CommandLineParser::Parse(Argv.empty() ? Argv : Argv.subspan(1));
+		switch (Selected.RequestedAction)
+		{
+		case Invocation::Action::Help:
+			return ShowHelp(Selected.Group, Selected.Command);
+		case Invocation::Action::Version:
+			return ShowVersion();
+		case Invocation::Action::Execute:
+			break;
+		}
+
+		const auto Command = Selected.Command->Id;
+		const auto& Arguments = Selected.Options;
+		switch (Selected.Group->Id)
+		{
+		case CommandGroup::Header:
+			return RunHeader(Command, Arguments);
+		case CommandGroup::Source:
+			return RunSource(Arguments);
+		case CommandGroup::Build:
+			return RunBuild(Command, Arguments);
+		case CommandGroup::SDK:
+			return RunSDK(Command, Arguments);
+		}
+	}
+	catch (const CommandLineError& Error)
+	{
+		std::cerr << Error.what() << '\n';
+		return SyntaxErrorStatus;
 	}
 	catch (const std::exception& Error)
 	{
-		if (Group.Group == "sdk")
+		if (Selected.Group && Selected.Group->Id == CommandGroup::SDK)
 		{
 			return SDKTool::ResultOutput::ReportFailure(Error);
 		}
-		std::cerr << Group.Name << ": error: " << Error.what() << '\n';
+		std::cerr << "ModTool";
+		if (Selected.Command)
+		{
+			std::cerr << ' ' << Selected.Group->Name << ' ' << Selected.Command->Name;
+		}
+		std::cerr << ": error: " << Error.what() << '\n';
 		return 1;
+	}
+	return 1;
+}
+
+int Application::ShowHelp(const GroupDefinition* Group, const CommandDefinition* Command)
+{
+	WriteCommandHelp(std::cout, Group, Command);
+	return std::cout ? 0 : 1;
+}
+
+int Application::ShowVersion()
+{
+	std::cout << "ModTool " << Version << '\n';
+	return std::cout ? 0 : 1;
+}
+
+int Application::RunHeader(CommandId Command, const ParsedOptions& Arguments)
+{
+	switch (Command)
+	{
+	case CommandId::Generate:
+		HeaderTool::GenerateTargetArtifacts(Arguments.Path(Options::Request));
+		return 0;
+	case CommandId::Scan:
+		return HeaderTool::ScanCommand::RunScan(Arguments.Path(Options::Project),
+		                                        Arguments.Path(Options::MetadataOptions));
+	case CommandId::CheckMetadataOptions:
+		return HeaderTool::OptionsCheck::CheckOptions(Arguments.Path(Options::Project),
+		                                              Arguments.Path(Options::MetadataOptions));
+	default:
+		throw std::logic_error("Invalid command in the header group.");
 	}
 }
-} // namespace
 
-int Application::Run(const std::vector<std::string>& Arguments)
+int Application::RunSource(const ParsedOptions& Arguments)
 {
-	const HelpCommand Help{};
-	const VersionCommand Version{};
-	if (Arguments.empty())
+	const bool bValidateOnly = Arguments.Text(Options::HookMode) == "validate";
+	SourceTool::HookSourceWriter::Rewrite(Arguments.Path(Options::Request), bValidateOnly);
+	return std::cout ? 0 : 1;
+}
+
+int Application::RunBuild(CommandId Command, const ParsedOptions& Arguments)
+{
+	using BuildTool::EditorBuildState;
+	using BuildTool::InspectionCommands;
+	using BuildTool::UECommands;
+	switch (Command)
 	{
-		return Help.Invoke(Arguments);
+	case CommandId::BuildProjectHost:
+		return UECommands::BuildProject(Arguments);
+	case CommandId::BuildDevelopmentHost:
+		return UECommands::BuildDevelopmentHost(Arguments);
+	case CommandId::PrepareMetadata:
+		return UECommands::PrepareMetadata(Arguments);
+	case CommandId::ValidateMetadata:
+		return UECommands::ValidateMetadata(Arguments);
+	case CommandId::ImportMetadata:
+		return UECommands::ImportMetadata(Arguments);
+	case CommandId::BuildTargetFromMetadata:
+		return UECommands::BuildTarget(Arguments);
+	case CommandId::HashFile:
+		std::cout << BuildTool::Hash::HashFile(Arguments.Path(Options::File)) << '\n';
+		return std::cout ? 0 : 1;
+	case CommandId::InspectArchive:
+		return InspectionCommands::InspectArchive(Arguments);
+	case CommandId::InspectExtension:
+		return InspectionCommands::InspectExtension(Arguments);
+	case CommandId::InspectBinary:
+		return InspectionCommands::InspectBinary(Arguments);
+	case CommandId::ProcessNativeMetadata:
+		return UECommands::ProcessNativeBuildMetadata(Arguments);
+	case CommandId::RewriteCompileActions:
+		return UECommands::RewriteNativeCompileActions(Arguments);
+	case CommandId::StageHostSources:
+		return UECommands::StageHostSources(Arguments);
+	case CommandId::RefreshGenerationWatches:
+		return UECommands::RefreshWatches(Arguments);
+	case CommandId::FinalizeTarget:
+		return UECommands::FinalizeTarget(Arguments);
+	case CommandId::CaptureEditorInputs:
+		return UECommands::WriteEditorBuildEvidence(Arguments, EditorBuildState::Capture);
+	case CommandId::RecordEditorBuild:
+		return UECommands::WriteEditorBuildEvidence(Arguments, EditorBuildState::Record);
+	default:
+		throw std::logic_error("Invalid command in the build group.");
 	}
-	auto Executable = BuildTool::Path::PathToUtf8(BuildTool::Path::PathFromUtf8(Arguments.front()).stem());
-	std::ranges::transform(Executable, Executable.begin(),
-	                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
-	const auto& Groups = ToolGroups();
-	// Legacy filenames already specify the group. Pass their command line through
-	// so UBT can invoke the unified implementation without an extra argument.
-	const auto Legacy =
-	    std::ranges::find_if(Groups, [&](const ToolGroup& Group)
-	                         { return Group.Executable == Executable || Group.ShortExecutable == Executable; });
-	if (Legacy != Groups.end())
+}
+
+int Application::RunSDK(CommandId Command, const ParsedOptions& Arguments)
+{
+	using namespace SDKTool;
+	using BuildTool::Path;
+	switch (Command)
 	{
-		return Invoke(*Legacy, Arguments);
-	}
-	if (Arguments.size() == 1 || Arguments[1] == "--help")
+	case CommandId::PlanBundle:
+		return ResultOutput::ExecuteWithResult({}, [&] { return SDKBuild(Arguments.Path(Options::Project)).Plan(); });
+	case CommandId::BuildBundle:
+		return ResultOutput::ExecuteWithResult(
+		    {}, [&] { return DevelopmentSDK::BuildExisting(Arguments.Path(Options::Project)); });
+	case CommandId::BuildDevelopmentSDK:
+		return ResultOutput::ExecuteWithResult(
+		    {},
+		    [&] { return DevelopmentSDK::Build(Arguments.Path(Options::Project), Arguments.Path(Options::Engine)); });
+	case CommandId::BuildAuthorSDK:
+		return ResultOutput::ExecuteWithResult(
+		    {}, [&]
+		    { return DevelopmentSDK::BuildAuthor(Arguments.Path(Options::Project), Arguments.Path(Options::Engine)); });
+	case CommandId::PublishGameRelease:
+		return ResultOutput::ExecuteWithResult(
+		    {},
+		    [&]
+		    {
+			    return ReleaseSDK::Publish(Arguments.Path(Options::Bundle), Arguments.Path(Options::HostLinkReceipt),
+			                               Arguments.Path(Options::AssetRegistry),
+			                               Arguments.Path(Options::StagedProject), Arguments.Path(Options::Support),
+			                               Arguments.Path(Options::ReleaseOutput));
+		    });
+	case CommandId::BuildEditorPlugin:
 	{
-		return Help.Invoke(Arguments);
+		const auto Architecture = Arguments.Text(Options::Architecture);
+		if (Architecture != "x64" && Architecture != "arm64")
+		{
+			throw std::runtime_error("The installed Editor plugin supports x64 and arm64 architectures.");
+		}
+		const EditorBuild Editor{
+		    .Dotnet = fs::canonical(Arguments.Path(Options::Dotnet)),
+		    .AutomationTool = fs::canonical(Arguments.Path(Options::AutomationTool)),
+		    .Platform = UnrealHost::Platform,
+		    .Architecture = std::string(Architecture),
+		    .BuildId = JsonDocument::Text(JsonDocument::ReadJson(Arguments.Path(Options::EditorModules)), "BuildId"),
+		    .CancellationFile = {},
+		};
+		EditorPlugin::BuildEditorPlugin(Editor, Arguments.Path(Options::Package));
+		return 0;
 	}
-	if (Arguments[1] == "--version")
+	case CommandId::InspectBundle:
 	{
-		return Version.Invoke(Arguments);
+		const auto Bundle = fs::canonical(Arguments.Path(Options::Bundle));
+		fs::path Output;
+		if (const auto* Destination = Arguments.FindPath(Options::InspectionOutput))
+		{
+			Output = fs::weakly_canonical(fs::absolute(*Destination));
+			if (Path::IsInside(Output, Bundle))
+			{
+				throw std::runtime_error("Inspection output must be outside the inspected bundle.");
+			}
+		}
+		return ResultOutput::ExecuteWithResult(Output, [&] { return SDKBundle::InspectSDK(Bundle); });
 	}
-	const auto Group = std::ranges::find(Groups, Arguments[1], &ToolGroup::Group);
-	if (Group == Groups.end())
-	{
-		std::cerr << "ModTool: error: unknown command group " << Arguments[1] << '\n';
-		return 1;
+	default:
+		throw std::logic_error("Invalid command in the sdk group.");
 	}
-	// COMPAT: Group parsers retain their original argv contract. Replace
-	// argv[0] with the legacy name and remove the group selector.
-	std::vector<std::string> Forwarded{std::string(Group->Name)};
-	Forwarded.insert(Forwarded.end(), Arguments.begin() + 2, Arguments.end());
-	return Invoke(*Group, Forwarded);
 }
 } // namespace Mod::Tools

@@ -19,10 +19,11 @@ std::string CursorSource::Key(const fs::path& Path)
 	return BuildTool::Path::ComparisonKey(Path);
 }
 
-Location CursorSource::ReadLocation(const ClangLibrary& Clang, CXSourceLocation Source, bool bResolvePath)
+CursorPosition CursorSource::ReadExpansionPosition(const ClangLibrary& Clang, CXSourceLocation Source,
+                                                   bool bResolvePath)
 {
 	CXFile File = nullptr;
-	Location Result;
+	CursorPosition Result;
 	Clang.clang_getExpansionLocation(Source, &File, nullptr, nullptr, &Result.Offset);
 	if (File)
 	{

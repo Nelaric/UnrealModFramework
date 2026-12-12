@@ -152,18 +152,20 @@ FDirectoryChanges FDirectoryWatcher::FNativeWatch::ReadChanges()
 			Changes.bRescan = true;
 			break;
 		}
-		AddChange(Changes, FString(static_cast<int32>(Entry.FileNameLength / sizeof(WCHAR)), Entry.FileName));
-		if (Entry.NextEntryOffset == 0)
+		const auto FileNameCharacters = static_cast<int32>(Entry.FileNameLength / sizeof(WCHAR));
+		AddChange(Changes, FString(FileNameCharacters, Entry.FileName));
+		const DWORD NextRecordOffset = Entry.NextEntryOffset;
+		if (NextRecordOffset == 0)
 		{
 			break;
 		}
-		if (Entry.NextEntryOffset < PrefixSize + Entry.FileNameLength || Entry.NextEntryOffset > Remaining ||
-		    Entry.NextEntryOffset % alignof(DWORD) != 0)
+		const DWORD RecordSize = PrefixSize + Entry.FileNameLength;
+		if (NextRecordOffset < RecordSize || NextRecordOffset > Remaining || NextRecordOffset % alignof(DWORD) != 0)
 		{
 			Changes.bRescan = true;
 			break;
 		}
-		Offset += Entry.NextEntryOffset;
+		Offset += NextRecordOffset;
 	}
 	Changes.bRescan |= !Arm();
 	return Changes;

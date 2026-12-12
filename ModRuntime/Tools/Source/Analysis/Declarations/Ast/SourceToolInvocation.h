@@ -27,10 +27,6 @@ struct HookSourceWork
 	Tools::HookSourceRequest Request;
 	/// Collection of modules tracked by the hook source work.
 	std::vector<ModuleInput> Modules;
-	/// Filesystem location for external tool used by the hook source work.
-	fs::path ExternalTool;
-	/// Filesystem location for scratch used by the hook source work.
-	fs::path ScratchDirectory;
 	/// Flag consulted when handling validate only in the hook source work.
 	bool bValidateOnly;
 	/// Whether the header definitions operation is permitted.
@@ -54,11 +50,10 @@ public:
 	 * @param Model Model supplied for the current operation.
 	 * @param Database Database supplied for the current operation.
 	 * @param ClangLibrary Clang library supplied for the current operation.
-	 * @param SourceTool Source tool supplied for the current operation.
 	 * @return The prepare, if available.
 	 */
 	static std::optional<HookSourceWork> Prepare(const GenerationModel& Model, const fs::path& Database,
-	                                             const fs::path& ClangLibrary, const fs::path& SourceTool);
+	                                             const fs::path& ClangLibrary);
 	/** @brief Converts source-tool results to files for MHT's publication batch.
 	 * @param Work Work supplied for the current operation.
 	 * @return Hook source artifacts result for rewrite.

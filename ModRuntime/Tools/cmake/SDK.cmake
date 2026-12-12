@@ -7,7 +7,6 @@ add_library(ModSDKToolCore STATIC
     Source/SDK/Packaging/ReleaseSDK.cpp
     Source/SDK/Packaging/ReleaseSDK.h
     Source/SDK/Packaging/SDKBuild.h
-    Source/SDK/Packaging/SDKRequest.cpp
     Source/SDK/Packaging/SDKRequest.h
     Source/SDK/Packaging/SDKProject.cpp
     Source/SDK/Packaging/SDKProject.h
@@ -25,24 +24,11 @@ add_library(ModSDKToolCore STATIC
     Source/SDK/Bundle/BundleReuse.h
     Source/SDK/Bundle/SDKBundle.cpp
     Source/SDK/Bundle/SDKBundle.h
-    Source/App/SDK/CommandLine.cpp
-    Source/App/SDK/CommandLine.h
-    Source/App/SDK/CommandOptions.cpp
-    Source/App/SDK/CommandOptions.h
-    Source/App/SDK/EditorBuildCommand.cpp
-    Source/App/SDK/EditorBuildCommand.h
-    Source/App/SDK/EditorBuildOptions.cpp
-    Source/App/SDK/EditorBuildOptions.h
     Source/App/SDK/ResultOutput.cpp
     Source/App/SDK/ResultOutput.h
-    Source/App/SDK/SDKBuildCommands.cpp
-    Source/App/SDK/SDKBuildCommands.h
-    Source/App/SDK/SDKInspectCommand.cpp
-    Source/App/SDK/SDKInspectCommand.h
     Source/SDK/Editor/AuthorToolchains.cpp
     Source/SDK/Editor/AuthorToolchains.h
     Source/SDK/Editor/DevelopmentEditorResources.h
-    Source/SDK/Editor/EditorBuild.cpp
     Source/SDK/Editor/EditorBuild.h
     Source/SDK/Editor/EditorPackage.cpp
     Source/SDK/Editor/EditorPackage.h
@@ -65,10 +51,6 @@ add_library(ModSDKToolCore STATIC
     Source/SDK/Generation/SDKPluginGenerator.h
     Source/SDK/Generation/TypedMethodWriter.cpp
     Source/SDK/Generation/TypedMethodWriter.h
-    Source/SDK/Manifest/ContractFields.cpp
-    Source/SDK/Manifest/ContractFields.h
-    Source/SDK/Manifest/ContractSchema.cpp
-    Source/SDK/Manifest/ContractSchema.h
     Source/SDK/Manifest/ContractValidator.cpp
     Source/SDK/Manifest/ContractValidator.h
     Source/SDK/Manifest/JsonDocument.cpp

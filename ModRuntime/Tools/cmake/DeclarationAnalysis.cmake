@@ -11,28 +11,20 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Ast/DeclarationAnalyzer.h
     Source/Analysis/Declarations/Ast/DeclarationBinding.cpp
     Source/Analysis/Declarations/Ast/DeclarationBinding.h
-    Source/Analysis/Declarations/Ast/EngineHeader.cpp
     Source/Analysis/Declarations/Ast/EngineHeader.h
     Source/Analysis/Declarations/Ast/ExtensionBinding.cpp
     Source/Analysis/Declarations/Ast/ExtensionBinding.h
-    Source/Analysis/Declarations/Ast/FullView.cpp
     Source/Analysis/Declarations/Ast/FullView.h
     Source/Analysis/Declarations/Ast/FullViewSelection.cpp
     Source/Analysis/Declarations/Ast/FullViewSelection.h
-    Source/Analysis/Declarations/Ast/Location.cpp
-    Source/Analysis/Declarations/Ast/Location.h
     Source/Analysis/Declarations/Ast/Source.cpp
     Source/Analysis/Declarations/Ast/Source.h
-    Source/Analysis/Declarations/Ast/SourceReport.cpp
-    Source/Analysis/Declarations/Ast/SourceReport.h
     Source/Analysis/Declarations/Ast/SourceToolInvocation.cpp
     Source/Analysis/Declarations/Ast/SourceToolInvocation.h
     Source/Analysis/Declarations/Ast/Traversal.cpp
     Source/Analysis/Declarations/Ast/Traversal.h
     Source/Analysis/Declarations/Ast/TypeResolution.cpp
     Source/Analysis/Declarations/Ast/TypeResolution.h
-    Source/App/Header/CommandLine.cpp
-    Source/App/Header/CommandLine.h
     Source/App/Header/OptionsCheck.cpp
     Source/App/Header/OptionsCheck.h
     Source/App/Header/ScanCommand.cpp
@@ -49,16 +41,9 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Generation/Abi/NativeCode.h
     Source/Analysis/Declarations/Generation/Abi/NativeSignature.cpp
     Source/Analysis/Declarations/Generation/Abi/NativeSignature.h
-    Source/Analysis/Declarations/Generation/API.cpp
-    Source/Analysis/Declarations/Generation/API.h
+    Source/Analysis/Declarations/Generation/APIExport.h
     Source/Analysis/Declarations/Generation/BlueprintExports.cpp
     Source/Analysis/Declarations/Generation/BlueprintExports.h
-    Source/Analysis/Declarations/Generation/APIGenerator.cpp
-    Source/Analysis/Declarations/Generation/APIGenerator.h
-    Source/Analysis/Declarations/Generation/APIParameter.cpp
-    Source/Analysis/Declarations/Generation/APIParameter.h
-    Source/Analysis/Declarations/Generation/APIType.cpp
-    Source/Analysis/Declarations/Generation/APIType.h
     Source/Analysis/Declarations/Generation/Artifacts/ArtifactEmitter.cpp
     Source/Analysis/Declarations/Generation/Artifacts/ArtifactEmitter.h
     Source/Analysis/Declarations/Generation/Artifacts/ArtifactRenderer.cpp
@@ -67,7 +52,6 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Generation/Artifacts/CppSignature.h
     Source/Analysis/Declarations/Generation/Artifacts/ExtensionWriter.cpp
     Source/Analysis/Declarations/Generation/Artifacts/ExtensionWriter.h
-    Source/Analysis/Declarations/Generation/Artifacts/GeneratedBatch.cpp
     Source/Analysis/Declarations/Generation/Artifacts/GeneratedBatch.h
     Source/Analysis/Declarations/Generation/Artifacts/GeneratedSource.cpp
     Source/Analysis/Declarations/Generation/Artifacts/GeneratedSource.h
@@ -81,18 +65,12 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Generation/Artifacts/GenerationPaths.h
     Source/Analysis/Declarations/Generation/Artifacts/HostBridgeWriter.cpp
     Source/Analysis/Declarations/Generation/Artifacts/HostBridgeWriter.h
-    Source/Analysis/Declarations/Generation/Artifacts/InputIndex.cpp
-    Source/Analysis/Declarations/Generation/Artifacts/InputIndex.h
     Source/Analysis/Declarations/Generation/Artifacts/LifecycleExport.cpp
     Source/Analysis/Declarations/Generation/Artifacts/LifecycleExport.h
     Source/Analysis/Declarations/Generation/Artifacts/OutputFiles.cpp
     Source/Analysis/Declarations/Generation/Artifacts/OutputFiles.h
-    Source/Analysis/Declarations/Generation/Artifacts/OutputIndex.cpp
-    Source/Analysis/Declarations/Generation/Artifacts/OutputIndex.h
     Source/Analysis/Declarations/Generation/Artifacts/OutputPaths.cpp
     Source/Analysis/Declarations/Generation/Artifacts/OutputPaths.h
-    Source/Analysis/Declarations/Generation/Artifacts/Projection.cpp
-    Source/Analysis/Declarations/Generation/Artifacts/Projection.h
     Source/Analysis/Declarations/Generation/Artifacts/ProjectionWriter.cpp
     Source/Analysis/Declarations/Generation/Artifacts/ProjectionWriter.h
     Source/Analysis/Declarations/Generation/Artifacts/SDKViewWriter.cpp
@@ -105,33 +83,22 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Generation/ExportNames.h
     Source/Analysis/Declarations/Generation/ExportRedirects.cpp
     Source/Analysis/Declarations/Generation/ExportRedirects.h
-    Source/Analysis/Declarations/Generation/Generation.cpp
-    Source/Analysis/Declarations/Generation/Generation.h
+    Source/Analysis/Declarations/Generation/TargetGeneration.cpp
+    Source/Analysis/Declarations/Generation/TargetGeneration.h
     Source/Analysis/Declarations/Generation/GenerationFields.cpp
     Source/Analysis/Declarations/Generation/GenerationFields.h
-    Source/Analysis/Declarations/Generation/GenerationInput.cpp
     Source/Analysis/Declarations/Generation/GenerationInput.h
     Source/Analysis/Declarations/Generation/GenerationInputReader.cpp
     Source/Analysis/Declarations/Generation/GenerationInputReader.h
-    Source/Analysis/Declarations/Generation/GenerationModel.cpp
     Source/Analysis/Declarations/Generation/GenerationModel.h
     Source/Analysis/Declarations/Generation/ModuleInput.cpp
     Source/Analysis/Declarations/Generation/ModuleInput.h
-    Source/Analysis/Declarations/Generation/ResolvedType.cpp
     Source/Analysis/Declarations/Generation/ResolvedType.h
-    Source/Analysis/Declarations/Generation/TypeIdentity.cpp
     Source/Analysis/Declarations/Generation/TypeIdentity.h
-    Source/Analysis/Declarations/Hash/Hash.cpp
-    Source/Analysis/Declarations/Hash/Hash.h
-    Source/Analysis/Declarations/Hash/Sha256.cpp
-    Source/Analysis/Declarations/Hash/Sha256.h
-    Source/Analysis/Declarations/Metadata/FunctionRedirect.cpp
     Source/Analysis/Declarations/Metadata/FunctionRedirect.h
-    Source/Analysis/Declarations/Metadata/MetadataField.cpp
     Source/Analysis/Declarations/Metadata/MetadataField.h
     Source/Analysis/Declarations/Metadata/MetadataName.cpp
     Source/Analysis/Declarations/Metadata/MetadataName.h
-    Source/Analysis/Declarations/Metadata/MetadataOptions.cpp
     Source/Analysis/Declarations/Metadata/MetadataOptions.h
     Source/Analysis/Declarations/Metadata/MetadataOptionsReader.cpp
     Source/Analysis/Declarations/Metadata/MetadataOptionsReader.h
@@ -139,23 +106,19 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Metadata/MetadataOptionsRefreshRequired.h
     Source/Analysis/Declarations/Metadata/MetadataParser.h
     Source/Analysis/Declarations/Metadata/MetadataValidator.h
-    Source/Analysis/Declarations/Metadata/MetadataValue.cpp
     Source/Analysis/Declarations/Metadata/MetadataValue.h
     Source/Analysis/Declarations/Metadata/Parser.cpp
     Source/Analysis/Declarations/Metadata/Parser.h
-    Source/Analysis/Declarations/Metadata/RedirectFunctionName.cpp
     Source/Analysis/Declarations/Metadata/RedirectFunctionName.h
     Source/Analysis/Declarations/Metadata/RedirectReader.cpp
     Source/Analysis/Declarations/Metadata/RedirectReader.h
     Source/Analysis/Declarations/Metadata/Validator.cpp
     Source/Analysis/Declarations/Metadata/Validator.h
-    Source/Analysis/Declarations/Project/Project.cpp
     Source/Analysis/Declarations/Project/Project.h
     Source/Analysis/Declarations/Project/ProjectReader.cpp
     Source/Analysis/Declarations/Project/ProjectReader.h
     Source/Analysis/Declarations/Project/ProjectSources.cpp
     Source/Analysis/Declarations/Project/ProjectSources.h
-    Source/Analysis/Declarations/Scan/ExportMacro.cpp
     Source/Analysis/Declarations/Scan/ExportMacro.h
     Source/Analysis/Declarations/Scan/Lexer.cpp
     Source/Analysis/Declarations/Scan/Lexer.h
@@ -163,18 +126,15 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Scan/MacroNames.h
     Source/Analysis/Declarations/Scan/MacroScanner.cpp
     Source/Analysis/Declarations/Scan/MacroScanner.h
-    Source/Analysis/Declarations/Scan/PendingMacro.cpp
     Source/Analysis/Declarations/Scan/PendingMacro.h
     Source/Analysis/Declarations/Scan/ProjectScan.h
     Source/Analysis/Declarations/Scan/ProjectScanner.cpp
     Source/Analysis/Declarations/Scan/ProjectScanner.h
     Source/Analysis/Declarations/Scan/ScanReport.cpp
     Source/Analysis/Declarations/Scan/ScanReport.h
-    Source/Analysis/Declarations/Scan/ScanResult.cpp
     Source/Analysis/Declarations/Scan/ScanResult.h
     Source/Analysis/Declarations/Scan/SourceCharacter.cpp
     Source/Analysis/Declarations/Scan/SourceCharacter.h
-    Source/Analysis/Declarations/Scan/Token.cpp
     Source/Analysis/Declarations/Scan/Token.h
 )
 

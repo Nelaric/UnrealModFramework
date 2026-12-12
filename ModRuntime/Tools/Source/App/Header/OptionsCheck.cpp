@@ -22,7 +22,7 @@ int OptionsCheck::CheckOptions(const fs::path& ProjectFile, const fs::path& Snap
 	}
 	catch (const MetadataOptionsRefreshRequired& Error)
 	{
-		std::clog << "ModHeaderTool: " << Error.Reason << '\n';
+		std::cerr << "ModTool header check-metadata-options: " << Error.Reason << '\n';
 		return 2;
 	}
 	return 0;

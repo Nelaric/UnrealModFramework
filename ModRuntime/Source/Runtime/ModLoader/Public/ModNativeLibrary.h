@@ -12,20 +12,6 @@ namespace Mod::Loader
 {
 struct FMountedPackage;
 
-/** @brief Borrowed registration entries in one verified image.
- * @par Lifetime
- * The addresses are callable only while the owning library is open.
- */
-struct FNativeEntries
-{
-	/// V1 registration export, or nullptr when the image omits it.
-	UMF_ExtensionEntryV1 V1 = nullptr;
-	/// V2 registration export, or nullptr when the image omits it.
-	UMF_ExtensionEntryV2 V2 = nullptr;
-	/// GameInstance lifecycle export, or nullptr for a World-only image.
-	UMF_GameInstanceEntryV1 GameInstance = nullptr;
-};
-
 /** @brief Owns one verified native extension image.
  * @par Lifecycle
  * The session owner drains callbacks and calls its teardown entry before
@@ -48,11 +34,11 @@ public:
 	/** @brief Revalidates and opens the native image for a package.
 	 * @param Package Admitted package supplied by the loader.
 	 * @param Error Diagnostic set when opening fails.
-	 * @return Available borrowed registration entries, all null on failure.
+	 * @return Borrowed game-instance entry, or null on failure.
 	 * @details An already open image causes the call to fail. Registration
 	 * is the responsibility of the caller.
 	 */
-	FNativeEntries Open(const FMountedPackage& Package, FString& Error);
+	UMF_GameInstanceEntryV0 Open(const FMountedPackage& Package, FString& Error);
 	/** @brief Whether this instance owns a loaded image.
 	 * @return True when the library is available.
 	 */

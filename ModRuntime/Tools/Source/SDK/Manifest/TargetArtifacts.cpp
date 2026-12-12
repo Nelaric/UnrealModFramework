@@ -4,7 +4,6 @@
 #include "Contracts/ArtifactProtocol.h"
 #include "Host/Files/Path.h"
 #include "Common/Hash/Hash.h"
-#include "SDK/Manifest/ContractSchema.h"
 #include "SDK/Manifest/ContractValidator.h"
 #include "SDK/Manifest/JsonDocument.h"
 #include "SDK/Manifest/PortableNames.h"
@@ -192,8 +191,8 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 		}
 		const Json Batch = JsonDocument::ReadJson(Manifest);
 		JsonDocument::RequireFormat(Batch, Tools::ArtifactProtocol::GeneratedArtifacts.Name,
-		                            {Tools::ArtifactProtocol::GeneratedArtifacts.Version});
-		if (Batch.value("purpose", "Host") != (Request.bContractOnly ? "SdkContract" : "Host"))
+		                            Tools::ArtifactProtocol::GeneratedArtifacts.Version);
+		if (Batch.at("purpose") != (Request.bContractOnly ? "SdkContract" : "Host"))
 		{
 			throw std::runtime_error("The generation purpose differs from the requested SDK workflow.");
 		}
@@ -217,7 +216,7 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 		}
 		for (const char* Field : {"contractHash", "projectionHash", "nativeABIHash"})
 		{
-			if (Batch.at(Field) != Request.Contract.at(ContractSchema::ContractIdentityKey(Request.Contract, Field)))
+			if (Batch.at(Field) != Request.Contract.at(Field))
 			{
 				throw std::runtime_error(std::string("Mixed SDK target generations: ") + Field);
 			}

@@ -89,8 +89,9 @@ RedirectsByTarget ExportRedirects::CollectRedirects(const ResolvedType& Type, co
 	return Targets;
 }
 
-void ExportRedirects::AddRedirectAliases(std::vector<API>& Aliases, const API& API, const ResolvedType& Type,
-                                         const RedirectFunctionName& Owner, const RedirectsByTarget& Targets)
+void ExportRedirects::AddRedirectAliases(std::vector<APIExport>& Aliases, const APIExport& API,
+                                         const ResolvedType& Type, const RedirectFunctionName& Owner,
+                                         const RedirectsByTarget& Targets)
 {
 	std::vector<std::string> Pending{ExportNameRules::Fold(API.Name)};
 	std::set<std::string> Seen{Pending.front()};

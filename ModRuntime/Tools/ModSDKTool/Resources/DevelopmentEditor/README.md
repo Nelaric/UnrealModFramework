@@ -42,17 +42,17 @@ Bind a delegate using the behavior's `BindEvent_*()` member and remove it using 
 
 ## Declare and bind extensions
 
-Store declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots or patches in `Extensions.json` at the project root. The packager reads it automatically. Use `schemaVersion` 2 for new declarations. The editor accepts versions 1 and 2. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The native registration entry supplies the Hook and Event signatures directly to the host.
+Store declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots or patches in `Extensions.json` at the project root. The packager reads it automatically. Set `schemaVersion` to 0. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The native registration entry supplies the Hook and Event signatures directly to the host.
 
 | Manifest entry | What to declare |
 | --- | --- |
 | `contracts` | The SDK Hook or Event `id`. If supplied, `signature` matches the SDK `signatureHash`. |
 | `dependencies` | A required or optional `modId`. `minimum` is inclusive, `before` exclusive, and `required` defaults to true. |
 | `services` | Service `id`, provider Mod ID in `provider`, and the SDK `typeId`. The signature is its `serviceSignature`. The same version range and requirement fields apply. |
-| `provides` | In version 2, the offered service `id`, `typeId` and `version`. An offer can specify `permission` or a backing `patch`. |
+| `provides` | The offered service `id`, `typeId` and `version`. An offer can specify `permission` or a backing `patch`. |
 | `content` | Game `slot`, logical `id` and `action` (`provide`, `replace` or `disable`). Set `asset` to a Mod soft object path for provide or replace. An optional `priority` participates in the slot's rules. |
-| `patches` | Patch `id`, authorized `anchor` and one effect. Use `actorClass` for spawning. Version 2 also supports `componentClass` for an attachment or `dataId` and `dataAsset` for a cooked data registration. Use `conflictKey` and `required` for the conflict and failure policy, and `after` for ordering on the same anchor. Version 2 can require declared services with `requiresServices` or set `waitSeconds` above zero and at most 3600 for an optional Patch's first anchor. |
-| `incompatible`, `requiredGrants` | In version 2, list conflicting `modId` entries and permission `id` entries required under a game's grant policy. |
+| `patches` | Patch `id`, authorized `anchor` and one effect. Use `actorClass` for spawning. Use `componentClass` for an attachment or `dataId` and `dataAsset` for a cooked data registration. Use `conflictKey` and `required` for the conflict and failure policy, and `after` for ordering on the same anchor. A patch can require declared services with `requiresServices` or set `waitSeconds` above zero and at most 3600 for an optional Patch's first anchor. |
+| `incompatible`, `requiredGrants` | List conflicting `modId` entries and permission `id` entries required under a game's grant policy. |
 
 During **On Mod Register**, bind authorized Hook or Event handlers using **Register Mod Extension** and the SDK's callback type. Use the returned token to unsubscribe. An observer reads the payload. A modifier returns the matching value and a cancellation handler supplies a valid result when cancellation is granted. A projected World object is read-only and expires when the callback returns. Use the generated projection node to read it.
 
@@ -166,11 +166,11 @@ public:
 
 When the SDK publishes local-player provider APIs, construct `FGamePlayer` with the alias offered for that provider and call the generated method. Calls resolve the alias in the current World and use that player's authorized scope.
 
-## Use the V1 C ABI directly
+## Use the v0 C ABI directly
 
 For direct C ABI authoring, put C17 or C++20 sources and headers in `Native/` beside `Content/`. Supply the published ID and signature in each registration. The SDK builds each library locally using the published C ABI.
 
-Include `ModExtensionABI.h` and `<ProjectName>.modextensionsabi.h`. Export `UMF_RegisterExtensionsV1` with the header's export and calling convention macros. Check the host table's version and size before registering the exact IDs and signatures. Use generated host function tables for game APIs. Keep C++ exceptions and object layouts inside their owning library. The game owns UE objects.
+Include `ModExtensionABI.h` and `<ProjectName>.modextensionsabi.h`. Export `UMF_OpenGameInstanceV0` with the header's export and calling convention macros. Return a `UMF_GameInstanceSessionV0` with an `OpenWorld` callback. In that callback, check the `UMF_ExtensionHostV0` table's version and size before using `Register` with the published IDs and signatures. Use generated host function tables for game APIs. Keep C++ exceptions and object layouts inside their owning library. The game owns UE objects.
 
 Registration and callbacks run on the Game Thread per World. Treat callback buffers and object and continuation handles as borrowed for that call. When wrapping a Hook, call `Next` exactly once. A wrapper or replacement returns `UMF_ExtensionWrite` with the complete result in the generated layout. When permitted, a `Pre` callback can return `UMF_ExtensionStop` with a valid cancellation result. A registered close callback runs after dispatch drains. Quiesce work started by the native extension before that callback returns.
 
@@ -182,12 +182,12 @@ Registration and callbacks run on the Game Thread per World. Treat callback buff
 
 ## Headless packaging
 
-Automation uses the same author project and release SDK. Set `packageProject` to `true` and use the project name for `pluginName` in the version 5 request. Use a fresh output path. Paths are relative to the author project. Set `extensionsFile` to the path of any extension declarations. Use a whole-number timeout from 1 to 1440 minutes.
+Automation uses the same author project and release SDK. Set `packageProject` to `true` and use the project name for `pluginName` in the v0 request. Use a fresh output path. Paths are relative to the author project. Set `extensionsFile` to the path of any extension declarations. Use a whole-number timeout from 1 to 1440 minutes.
 
 ~~~json
 {
   "format": "UMF.ModPackageBuildRequest",
-  "schemaVersion": 5,
+  "schemaVersion": 0,
   "packageProject": true,
   "pluginName": "MyMod",
   "modVersion": "1.0.0",

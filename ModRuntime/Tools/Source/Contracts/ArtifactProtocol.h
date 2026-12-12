@@ -18,15 +18,9 @@ struct ArtifactFormat
 };
 
 /// Records the generated artifacts selected for the artifact protocol.
-inline constexpr ArtifactFormat GeneratedArtifacts{"UMF.GeneratedArtifacts", 5};
-/// Records the host context selected for the artifact protocol.
-inline constexpr ArtifactFormat HostContext{"UMF.ModHostContext", 2};
-/// Records the host link receipt selected for the artifact protocol.
-inline constexpr ArtifactFormat HostLinkReceipt{"UMF.ModHostLinkReceipt", 1};
-/// Records the linked artifacts selected for the artifact protocol.
-inline constexpr ArtifactFormat LinkedArtifacts{"UMF.ModHostLinkedArtifacts", 2};
+inline constexpr ArtifactFormat GeneratedArtifacts{"UMF.GeneratedArtifacts", 0};
 /// Records the SDK contract selected for the artifact protocol.
-inline constexpr ArtifactFormat SDKContract{"UMF.SdkContract", 4};
+inline constexpr ArtifactFormat SDKContract{"UMF.SdkContract", 0};
 /// Records the client ABI selected for the artifact protocol.
-inline constexpr ArtifactFormat ClientABI{"UMF.ClientABI", 4};
+inline constexpr ArtifactFormat ClientABI{"UMF.ClientABI", 0};
 } // namespace Mod::Tools::ArtifactProtocol

@@ -41,7 +41,7 @@ public:
 	 * @param Package Mounted package whose native library is loaded.
 	 * @param Error Receives the failure diagnostic.
 	 * @pre Call on the Game Thread.
-	 * @return True when a GameInstance or legacy entry is available.
+	 * @return True when the v0 game-instance session opens.
 	 */
 	bool Open(const Mod::Loader::FMountedPackage& Package, FString& Error);
 
@@ -55,10 +55,8 @@ private:
 	static uint32_t UMF_EXTENSION_CALL Log(uint64_t Session, UMF_NativeString Message);
 	/// Keeps the native entries resident through session teardown.
 	Mod::Loader::FNativeLibrary Library;
-	/// Contains the GameInstance entry and supported legacy entries.
-	Mod::Loader::FNativeEntries Entries;
 	/// Stores the callbacks returned by the GameInstance entry.
-	UMF_GameInstanceSessionV1 Session{};
+	UMF_GameInstanceSessionV0 Session{};
 	/// Identifies the native GameInstance to host callbacks.
 	uint64 SessionId = 0;
 };
@@ -67,7 +65,7 @@ private:
 class FNativeExtension final : public TSharedFromThis<FNativeExtension>
 {
 public:
-	/// Releases resources owned by the native extension.
+	/// Closes the World session before releasing the native image.
 	~FNativeExtension();
 	/** @brief Opens a World session in the native Mod library.
 	 * @param Package Mounted package identifying the extension.
@@ -79,18 +77,17 @@ public:
 	 */
 	bool Open(const Mod::Loader::FMountedPackage& Package, TSharedRef<FNativeGameInstance> InImage,
 	          UModNativeExtensionInstance& Instance, TSharedRef<FModExtensionWorld> World, FString& Error);
-	/** @brief Delivers a World lifecycle phase to the optional native callback.
-	 * @param Phase Lifecycle phase being entered.
+	/** @brief Notifies the native Mod after this World plan is published.
 	 * @param Error Receives the diagnostic when the callback fails.
 	 * @return True on success or when the extension has no lifecycle callback.
 	 */
-	bool Notify(UMF_NativeLifecycle Phase, FString& Error);
+	bool NotifyWorldReady(FString& Error);
 	/** @brief Returns the reflect associated with the native extension.
 	 * @param Request Inputs already selected for this operation.
 	 * @param Reply Reply supplied for the current operation.
 	 * @return Reflect value produced by the operation.
 	 */
-	uint32 Reflect(const UMF_NativeReflectionRequestV2& Request, UMF_NativeReflectionReplyV2& Reply) const;
+	uint32 Reflect(const UMF_NativeReflectionRequestV0& Request, UMF_NativeReflectionReplyV0& Reply) const;
 	/// Releases the native extension for the generated API and extension runtime.
 	void Close();
 
@@ -99,12 +96,9 @@ private:
 	/** @brief Adds the registration in the native extension.
 	 * @param Registration Registration supplied for the current operation.
 	 * @param Token Token supplied for the current operation.
-	 * @param SDK SDK supplied for the current operation.
-	 * @param SourceTypeId Identifier used to select the source type.
 	 * @return Add value produced by the operation.
 	 */
-	uint32 Add(const UMF_ExtensionRegistrationV1& Registration, uint64& Token,
-	           const UMF_ExtensionRegistrationV2* SDK = nullptr, const char* SourceTypeId = nullptr);
+	uint32 Add(const UMF_ExtensionRegistrationV0& Registration, uint64& Token);
 	/** @brief Removes the token in the native extension.
 	 * @param Token Token supplied for the current operation.
 	 * @return Remove value produced by the operation.
@@ -116,16 +110,8 @@ private:
 	 * @param Token Token supplied for the current operation.
 	 * @return Uint 32 t UMF extension call result for register.
 	 */
-	static uint32_t UMF_EXTENSION_CALL Register(uint64_t Session, const UMF_ExtensionRegistrationV1* Registration,
+	static uint32_t UMF_EXTENSION_CALL Register(uint64_t Session, const UMF_ExtensionRegistrationV0* Registration,
 	                                            uint64_t* Token);
-	/** @brief Registers the SDK in the native extension.
-	 * @param Session Session token identifying the caller's current scope.
-	 * @param Registration Registration supplied for the current operation.
-	 * @param Token Token supplied for the current operation.
-	 * @return Uint 32 t UMF extension call result for register SDK.
-	 */
-	static uint32_t UMF_EXTENSION_CALL RegisterSDK(uint64_t Session, const UMF_ExtensionRegistrationV2* Registration,
-	                                               uint64_t* Token);
 	/** @brief Unregisters the session in the native extension.
 	 * @param Session Session token identifying the caller's current scope.
 	 * @param Token Token supplied for the current operation.
@@ -182,68 +168,88 @@ private:
 	 */
 	static uint32_t UMF_EXTENSION_CALL ObjectPath(uint64_t Session, UMF_NativeObjectHandle Object, uint32_t Writable,
 	                                              char* Buffer, uint32_t Capacity, uint32_t* OutSize);
-	/** @brief Resolves the object alias for the native extension.
-	 * @param Operation Operation requested for this call or registration.
-	 * @param Alias Alias supplied for the current operation.
-	 * @param Type Text supplied to the native extension.
-	 * @param Out Destination for the UMF native object handle.
-	 * @return Object alias value produced by the operation.
+	// Both session levels issue identities from the same sequence.
+	friend class FNativeGameInstance;
+	/// Issues a process-unique token, or zero when the sequence is exhausted.
+	static uint64 AllocateToken();
+	/** @brief Looks up a live World session on the Game Thread.
+	 * @param Session Token issued for the World session.
+	 * @return Pinned session, or an empty pointer if it is unavailable.
+	 */
+	static TSharedPtr<FNativeExtension> FindSession(uint64 Session);
+	/** @brief Maps a host API result to its versioned ABI status.
+	 * @param Error Host API result to encode.
+	 * @return The corresponding ABI status code.
+	 */
+	static uint32 EncodeStatus(Mod::API::EError Error);
+	/// Retires the session's object contexts, player callers and leases.
+	void ReleaseObjectAccess();
+	/** @brief Resolves an authorized local player alias in the current World.
+	 * @param WorldState Admitted plan holding the player rule and grants.
+	 * @param Instance Registered owner requesting the binding.
+	 * @param Current Live World used to check the player returned by the rule.
+	 * @param Alias Host-defined name of the player rule.
+	 * @param Type Expected published API type of the provider.
+	 * @param Out Receives the native context and scope token on success.
+	 * @pre WorldState, Instance and the API registry are live for this frame.
+	 * @return Versioned ABI status for the binding and access checks.
+	 */
+	uint32 FindPlayerProvider(FModExtensionWorld& WorldState, const UModNativeExtensionInstance& Instance,
+	                          UWorld& Current, FName Alias, FName Type, UMF_NativeObjectHandle& Out);
+	/** @brief Resolves a host-authorized object or player alias.
+	 * @param Operation ABI operation validated by the caller.
+	 * @param Alias Host-defined alias to look up, load or create.
+	 * @param Type Published API type expected by the native caller.
+	 * @param Out Receives the context-bound handle on success.
+	 * @return ABI status. A callback may expire the World during resolution.
 	 */
 	uint32 ResolveObjectAlias(uint32 Operation, FName Alias, FName Type, UMF_NativeObjectHandle& Out);
-	/** @brief Returns the manage reference associated with the native extension.
-	 * @param Operation Operation requested for this call or registration.
-	 * @param Object Object supplied for the current operation.
-	 * @return Manage reference value produced by the operation.
+	/** @brief Validates an object handle or adjusts its strong lease.
+	 * @param Operation Validate, retain or release from the native ABI.
+	 * @param Object Handle whose context identifies the owning caller.
+	 * @return ABI status. Retention requires an eligible published token.
 	 */
 	uint32 ManageReference(uint32 Operation, UMF_NativeObjectHandle Object);
-	/** @brief Reports whether the native extension owns context.
-	 * @param Context Context supplied for the current operation.
-	 * @return True when the context condition holds.
+	/** @brief Verifies that a native context belongs to this extension.
+	 * @param Context Token issued to the World caller or a player caller.
+	 * @return True when the registry still recognizes the context owner.
 	 */
 	bool OwnsContext(uint64 Context) const;
 
-	/// Provides object lease support for the generated API and extension runtime.
+	/// Pins one Unreal object across native retain and release calls.
 	struct FObjectLease
 	{
-		/// Keeps the object alive while the object lease owns this record.
+		/// Keeps the UE target alive until the last retain is released.
 		TStrongObjectPtr<UObject> Object;
-		/// Number of count entries tracked by the object lease.
+		/// Outstanding retains for one published handle.
 		uint32 Count = 0;
 	};
-	/** @brief Provides player provider support for the generated API and extension
-	 * runtime.
-	 */
+	/// Owns the caller and context for one authorized player alias.
 	struct FPlayerProvider
 	{
-		/// Records the caller selected for the player provider.
+		/// Revocable caller restricted to the resolved local player's scope.
 		Mod::API::FCaller Caller;
-		/// Records the context selected for the player provider.
+		/// Context exposes the provider scope token to this native session.
 		Mod::API::FNativeContext Context;
 	};
 	/// World whose extension or API state is being accessed.
 	TWeakPtr<FModExtensionWorld> World;
-	/// Weak Unreal object reference for the owner in the native extension.
+	/// Host instance whose package grants govern callbacks and object queries.
 	TWeakObjectPtr<UModNativeExtensionInstance> Owner;
-	/// Lookup table for tokens maintained by the native extension.
+	/// Native registration tokens mapped to World subscriptions.
 	TMap<uint64, FSubscription> Tokens;
-	/// Records the shutdown selected for the native extension.
-	UMF_ExtensionSessionV1 Shutdown{};
-	/// Records the lifecycle selected for the native extension.
-	UMF_NativeNotifyV2 Lifecycle = nullptr;
-	/// Records the reflection selected for the native extension.
-	UMF_NativeReflectV2 Reflection = nullptr;
-	/// Records the persistent context selected for the native extension.
+	/// Callbacks returned when the native World session opens.
+	UMF_ExtensionSessionV0 Session{};
+	/// Lazily opened context for object aliases, owned through World close.
 	Mod::API::FNativeContext PersistentContext;
-	/// Collection of retainable objects tracked by the native extension.
+	/// Tokens issued by rules that permit the SDK to retain targets.
 	TSet<uint64> RetainableObjects;
-	/// Lookup table for object leases maintained by the native extension.
+	/// Host references held on behalf of the SDK, keyed by object token.
 	TMap<uint64, FObjectLease> ObjectLeases;
-	/// Lookup table for player providers maintained by the native extension.
+	/// Per-alias player contexts kept through World close.
 	TMap<FName, FPlayerProvider> PlayerProviders;
-	/// Identifier used by the native extension to match the session.
+	/// World registration token. Zero means there is no session to close.
 	uint64 SessionId = 0;
-	/// Records the ABI version selected for the native extension.
-	uint32 ABIVersion = 0;
 	/// Keeps the library and GameInstance alive through World teardown.
 	TSharedPtr<FNativeGameInstance> Image;
 };

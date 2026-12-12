@@ -7,7 +7,7 @@
 
 #include "Analysis/Declarations/Ast/ClangLibrary.h"
 #include "Analysis/Declarations/Ast/Source.h"
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/GenerationModel.h"
 #include "Analysis/Declarations/Scan/ExportMacro.h"
 
@@ -28,7 +28,7 @@ public:
 	 * @param Method Method supplied for the current operation.
 	 * @param API API supplied for the current operation.
 	 */
-	static void BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, API& API);
+	static void BindSignature(GenerationModel& Model, ClangLibrary& Clang, CXCursor Method, APIExport& API);
 	/** @brief Binds a marker to its following declaration and resolves export
 	 * fields.
 	 * @param Model Model supplied for the current operation.
@@ -38,8 +38,8 @@ public:
 	 * @param Method Method supplied for the current operation.
 	 * @return Source and type information for the bound export.
 	 */
-	static API Bind(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, const Source& Source,
-	                CXCursor Method);
+	static APIExport Bind(GenerationModel& Model, ClangLibrary& Clang, ExportMacro Macro, const Source& Source,
+	                      CXCursor Method);
 
 	/** @brief Checks the gap for the declaration binding.
 	 * @param Macro Macro supplied for the current operation.

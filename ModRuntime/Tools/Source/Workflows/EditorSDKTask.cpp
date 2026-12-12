@@ -4,7 +4,6 @@
 #include "Host/Files/BuildLock.h"
 #include "Common/Files/EditorSDKPaths.h"
 #include "Common/Hash/Hash.h"
-#include "Host/Files/Executable.h"
 #include "Host/Files/File.h"
 #include "Host/Files/Path.h"
 #include "Common/Process/BuildProgress.h"
@@ -66,13 +65,9 @@ public:
 			throw std::runtime_error("Invalid Editor SDK task ID.");
 		}
 		const auto Relative = fs::path("Tasks") / Id / "Task.json";
-		const auto LegacyOutput = Tools::EditorSDKPaths::LegacyOutputDirectory(Target.Project);
-		const bool bCurrentTask = File == Canonical(Tools::EditorSDKPaths::StateDirectory(Target.Project) / Relative);
-		const bool bLegacyTask =
-		    File == Canonical(LegacyOutput / Relative) ||
-		    File == Canonical(Tools::EditorSDKPaths::LegacyStateDirectory(Target.Project) / Relative);
-		const auto Output = bCurrentTask ? Tools::EditorSDKPaths::OutputDirectory(Target.Project) : LegacyOutput;
-		if ((!bCurrentTask && !bLegacyTask) || Canonical(Output) != Canonical(FieldPath(State, "outputDirectory")) ||
+		const auto Output = Tools::EditorSDKPaths::OutputDirectory(Target.Project);
+		if (File != Canonical(Tools::EditorSDKPaths::StateDirectory(Target.Project) / Relative) ||
+		    Canonical(Output) != Canonical(FieldPath(State, "outputDirectory")) ||
 		    (Target.Architecture != "x64" && Target.Architecture != "arm64") ||
 		    (Target.Platform != "Win64" && Target.Platform != "Mac" && Target.Platform != "Linux" &&
 		     Target.Platform != "LinuxArm64") ||
@@ -138,7 +133,7 @@ public:
 	fs::path Directory;
 	Json State;
 	UEHookTarget Target;
-	Tools::BuildProgress Progress{"ModBuildTool", 4};
+	Tools::BuildProgress Progress{"ModTool sdk", 4};
 };
 
 Json ReadSDKSettings(const UEHookTarget& Target)
@@ -153,7 +148,7 @@ void Restart(Task& Build, const EditorProcess& Previous, const fs::path& Executa
 	{
 		throw std::runtime_error("The SDK task has already used its one Editor restart.");
 	}
-	Tools::BuildProgress Progress("ModBuildTool", bUpdate ? 3 : 2);
+	Tools::BuildProgress Progress("ModTool sdk", bUpdate ? 3 : 2);
 	Progress.Advance("Wait for confirmation and close the Editor");
 	const auto Consent = Build.Await("Consent.json", Previous, 30min);
 	if (Consent.at("accepted") != true)
@@ -336,27 +331,8 @@ void GenerateAndBuild(Task& Build, const EditorProcess& Editor)
 	Build.Progress.Advance("Build and verify the SDK and its authoring plugins");
 	Build.Stage("BuildingSDK");
 	const auto ResultFile = Build.Directory / "SDKResult.json";
-	const auto Tool = Build.State.contains("sdkTool") ? FieldPath(Build.State, "sdkTool") : fs::path{};
-	const auto Self = Executable::ExecutablePath();
-	const bool bExternal =
-	    !Tool.empty() &&
-	    (!fs::is_regular_file(Tool) || (!fs::equivalent(Tool, Self) && Hash::HashFile(Tool) != Hash::HashFile(Self)));
-	if (bExternal)
-	{
-		const auto Arguments = Executable::ToolArguments(
-		    Tool, "sdk", {"build-development-from-contract", "--task", Path::PathToUtf8(Build.File)});
-		if (Process::RunProcess(Tool, Arguments, Build.Target.Project.parent_path(),
-		                        ProcessEnvironment::CaptureEnvironment(), ResultFile) != 0)
-		{
-			throw std::runtime_error("The external SDK tool failed. See the task log.");
-		}
-		Build.State["result"] = ContextDocument::ReadJson(ResultFile);
-	}
-	else
-	{
-		Build.State["result"] = Mod::SDKTool::DevelopmentSDK::BuildFromEditor(Build.File);
-		File::WriteFileAtomically(ResultFile, Build.State.at("result").dump(2) + '\n');
-	}
+	Build.State["result"] = Mod::SDKTool::DevelopmentSDK::BuildFromEditor(Build.File);
+	File::WriteFileAtomically(ResultFile, Build.State.at("result").dump(2) + '\n');
 	Build.Stage("Completed");
 }
 } // namespace

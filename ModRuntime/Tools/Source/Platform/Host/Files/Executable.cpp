@@ -54,30 +54,4 @@ std::string Executable::FileName(std::string_view Name)
 #endif
 }
 
-bool Executable::IsModTool(const fs::path& Program)
-{
-	auto Name = Path::PathToUtf8(Program.filename());
-#ifdef _WIN32
-	for (char& Character : Name)
-	{
-		if (Character >= 'A' && Character <= 'Z')
-		{
-			Character = static_cast<char>(Character - 'A' + 'a');
-		}
-	}
-	return Name == "modtool.exe";
-#else
-	return Name == "ModTool";
-#endif
-}
-
-std::vector<std::string> Executable::ToolArguments(const fs::path& Program, std::string_view Group,
-                                                   std::vector<std::string> Arguments)
-{
-	if (IsModTool(Program))
-	{
-		Arguments.emplace(Arguments.begin(), Group);
-	}
-	return Arguments;
-}
 } // namespace Mod::BuildTool

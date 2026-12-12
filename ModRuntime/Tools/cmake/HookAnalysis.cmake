@@ -3,20 +3,14 @@
 add_library(ModSourceToolCore STATIC
     Source/Analysis/Hooks/Rewrite/HookSourceWriter.cpp
     Source/Analysis/Hooks/Rewrite/HookSourceWriter.h
-    Source/Analysis/Hooks/Rewrite/SourceRequest.cpp
     Source/Analysis/Hooks/Rewrite/SourceRequest.h
     Source/Analysis/Hooks/Clang/Clang.cpp
     Source/Analysis/Hooks/Clang/Clang.h
     Source/Analysis/Hooks/Clang/CompilationDatabase.cpp
     Source/Analysis/Hooks/Clang/CompilationDatabase.h
-    Source/Analysis/Hooks/Clang/CompileCommand.cpp
     Source/Analysis/Hooks/Clang/CompileCommand.h
     Source/Analysis/Hooks/Clang/TranslationUnitParser.cpp
     Source/Analysis/Hooks/Clang/TranslationUnitParser.h
-    Source/App/Source/CommandLine.cpp
-    Source/App/Source/CommandLine.h
-    Source/App/Source/HostLinkHeader.cpp
-    Source/App/Source/HostLinkHeader.h
 )
 
 target_include_directories(ModSourceToolCore SYSTEM PRIVATE

@@ -5,8 +5,7 @@
  */
 #pragma once
 
-#include "Analysis/Declarations/Generation/API.h"
-#include "Analysis/Declarations/Generation/APIType.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 
 #include <string>
 
@@ -31,17 +30,17 @@ public:
 	 * @param bNames Whether to apply the names behavior.
 	 * @return Text result for parameters.
 	 */
-	static std::string Parameters(const API& API, bool bNames);
+	static std::string Parameters(const APIExport& API, bool bNames);
 	/** @brief Handles arguments for the native signature.
 	 * @param API API supplied for the current operation.
 	 * @param bSource Whether to apply the source behavior.
 	 * @return Text result for arguments.
 	 */
-	static std::string Arguments(const API& API, bool bSource);
+	static std::string Arguments(const APIExport& API, bool bSource);
 	/** @brief Handles member for the native signature.
 	 * @param API API supplied for the current operation.
 	 * @return Text result for member.
 	 */
-	static std::string Member(const API& API);
+	static std::string Member(const APIExport& API);
 };
 } // namespace Mod::HeaderTool

@@ -42,15 +42,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 		            FString::Printf(TEXT("sdk build-author-sdk --engine \"%s\" --project \"%s\""), *Engine, *Project)};
 		return true;
 	}
-	const FString MDT = Tools / (TEXT("build/ModSDKTool/ModSDKTool") + Suffix);
-	const FString MBT = Tools / (TEXT("build/ModBuildTool/ModBuildTool") + Suffix);
-	const FString MHT = Tools / (TEXT("build/ModHeaderTool/ModHeaderTool") + Suffix);
-	const FString MST = Tools / (TEXT("build/ModSourceTool/ModSourceTool") + Suffix);
-	if (FPaths::FileExists(MDT) && FPaths::FileExists(MBT) && FPaths::FileExists(MHT) && FPaths::FileExists(MST))
-	{
-		OutBuild = {MDT, FString::Printf(TEXT("build-author-sdk --engine \"%s\" --project \"%s\""), *Engine, *Project)};
-		return true;
-	}
+
 #if PLATFORM_WINDOWS
 	const FString Script = Tools / TEXT("RunHostTool.bat");
 #else
@@ -81,11 +73,12 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 		OutError = LOCTEXT("CmdPath", "自动准备 Windows 工具时，构建路径不能包含百分号。");
 		return false;
 	}
-	OutBuild = {Shell, FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" build-author-sdk \"%s\" \"%s\"\""), *NativeScript,
-	                                   *NativeProject, *NativeEngine)};
+	OutBuild = {
+	    Shell, FString::Printf(TEXT("/d /v:off /s /c \"\"%s\" sdk build-author-sdk --project \"%s\" --engine \"%s\"\""),
+	                           *NativeScript, *NativeProject, *NativeEngine)};
 #else
-	OutBuild = {TEXT("/bin/sh"),
-	            FString::Printf(TEXT("\"%s\" build-author-sdk \"%s\" \"%s\""), *Script, *Project, *Engine)};
+	OutBuild = {TEXT("/bin/sh"), FString::Printf(TEXT("\"%s\" sdk build-author-sdk --project \"%s\" --engine \"%s\""),
+	                                             *Script, *Project, *Engine)};
 #endif
 	return true;
 }

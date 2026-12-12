@@ -6,7 +6,6 @@
 #pragma once
 
 #include "Analysis/Declarations/Ast/ClangLibrary.h"
-#include "Analysis/Declarations/Ast/Location.h"
 #include "Analysis/Declarations/Scan/ExportMacro.h"
 
 #include <clang-c/Index.h>
@@ -16,6 +15,15 @@
 namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
+
+/// Expansion position used to match an AST declaration to its source.
+struct CursorPosition
+{
+	/// Normalized source path. Empty if libclang reports no file.
+	fs::path File;
+	/// Byte offset from the start of File, as reported by libclang.
+	unsigned Offset = 0;
+};
 
 /// Resolves libclang cursor identities and authored locations.
 class CursorSource
@@ -28,11 +36,12 @@ public:
 	static std::string Key(const fs::path& Path);
 	/** @brief Converts an expansion location to a source path and byte offset.
 	 * @param Clang Loaded libclang interface for the current analysis.
-	 * @param Source Source supplied for the current operation.
-	 * @param bResolvePath Location used for the resolve.
-	 * @return Location result for location.
+	 * @param Source libclang location whose macro expansion is examined.
+	 * @param bResolvePath Whether to resolve symlinks in the source path.
+	 * @return Source path and offset, with an empty path if no file exists.
 	 */
-	static Location ReadLocation(const ClangLibrary& Clang, CXSourceLocation Source, bool bResolvePath = false);
+	static CursorPosition ReadExpansionPosition(const ClangLibrary& Clang, CXSourceLocation Source,
+	                                            bool bResolvePath = false);
 	/** @brief Returns the qualified name associated with the cursor source.
 	 * @param Clang Loaded libclang interface for the current analysis.
 	 * @param Cursor Cursor from the translation unit being examined.

@@ -64,7 +64,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	BuildLock Lock(LockFile);
 	if (!bCurrent && fs::exists(Path::FileSystemPath(BuildRequest.Output)))
 	{
-		Tools::BuildProgress Progress("ModSDKTool", 1 + (VerifyGame ? 1 : 0) + (BeforePublish ? 1 : 0));
+		Tools::BuildProgress Progress("ModTool sdk", 1 + (VerifyGame ? 1 : 0) + (BeforePublish ? 1 : 0));
 		Progress.Advance("Validate the existing SDK bundle");
 		auto Result = BundleReuse::ReuseBundle(BuildRequest);
 		if (VerifyGame)
@@ -80,7 +80,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		return Result;
 	}
 	const fs::path& Bundle = BuildRequest.Output;
-	Tools::BuildProgress Progress("ModSDKTool", VerifyGame ? 4 : 3);
+	Tools::BuildProgress Progress("ModTool sdk", VerifyGame ? 4 : 3);
 	const Workspace Work(bCurrent ? BuildRequest.Project.parent_path() / "Intermediate/ModTools/SDK"
 	                              : fs::temp_directory_path(),
 	                     bCurrent ? Workspace::Layout::Fixed : Workspace::Layout::Temporary);
@@ -157,7 +157,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		const auto Capabilities = BundleAssembly::WriteBundleManifest(BuildRequest, Bundle, Plugin,
 		                                                              Game ? Game->Take() : Json(), BeforePublish);
 		return {{"format", "UMF.SdkResult"},
-		        {"schemaVersion", 1},
+		        {"schemaVersion", 0},
 		        {"status", "Built"},
 		        {"bundle", Mod::BuildTool::Path::PathToUtf8(BuildRequest.Output)},
 		        {"inputFingerprint", BuildRequest.Fingerprint},

@@ -45,18 +45,17 @@ std::string JsonDocument::Text(const Json& Document, const char* Key)
 	return Value;
 }
 
-void JsonDocument::RequireFormat(const Json& Document, std::string_view Format, std::initializer_list<int> Versions)
+void JsonDocument::RequireFormat(const Json& Document, std::string_view Format, int Version)
 {
 	if (Format == Tools::ArtifactProtocol::SDKContract.Name && Document.contains("projectionVersion") &&
 	    Document.contains("exports"))
 	{
 		throw std::runtime_error(
-		    "UnsupportedProjection: native UE view contracts are not ContextHandlesV1 client contracts. "
+		    "UnsupportedProjection: native UE view contracts are not ContextHandlesV0 client contracts. "
 		    "A matching export producer must supply UMF.SdkContract and checked client endpoints.");
 	}
 	if (!Document.is_object() || Document.value("format", "") != Format || !Document.contains("schemaVersion") ||
-	    std::none_of(Versions.begin(), Versions.end(),
-	                 [&](int Version) { return Document.at("schemaVersion") == Version; }))
+	    !Document.at("schemaVersion").is_number_integer() || Document.at("schemaVersion") != Version)
 	{
 		throw std::runtime_error("Unsupported format or schemaVersion for " + std::string(Format) + ".");
 	}

@@ -42,7 +42,8 @@ fs::path UEInvocation::Editor(const fs::path& Engine)
 	if (!fs::is_regular_file(Path::FileSystemPath(EditorPath)))
 	{
 		throw std::runtime_error("Metadata export requires " + Path::PathToUtf8(EditorPath) +
-		                         ". For a Game-only SDK, use build-ue-target with a bundle from prepare-metadata.");
+		                         ". For a Game-only SDK, use 'ModTool build build-target-from-metadata' with a bundle "
+		                         "from 'ModTool build prepare-metadata'.");
 	}
 	return EditorPath;
 }

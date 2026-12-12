@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "Analysis/Declarations/Generation/API.h"
+#include "Analysis/Declarations/Generation/APIExport.h"
 #include "Analysis/Declarations/Generation/ResolvedType.h"
 
 #include <string>
@@ -27,7 +27,7 @@ public:
 	 * @param Type Resolved type supplied to the export name rules.
 	 * @param Name Name supplied for the current operation.
 	 */
-	static void SetName(API& API, const ResolvedType& Type, const std::string& Name);
+	static void SetName(APIExport& API, const ResolvedType& Type, const std::string& Name);
 	/** @brief Adds the alias in the export name rules.
 	 * @param Aliases Aliases supplied for the current operation.
 	 * @param Original Original supplied for the current operation.
@@ -35,7 +35,7 @@ public:
 	 * @param Name Name supplied for the current operation.
 	 * @param Source Source supplied for the current operation.
 	 */
-	static void AddAlias(std::vector<API>& Aliases, const API& Original, const ResolvedType& Type,
+	static void AddAlias(std::vector<APIExport>& Aliases, const APIExport& Original, const ResolvedType& Type,
 	                     const std::string& Name, const std::string& Source);
 };
 } // namespace Mod::HeaderTool

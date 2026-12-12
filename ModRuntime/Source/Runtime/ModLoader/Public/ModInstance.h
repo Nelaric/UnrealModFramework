@@ -79,7 +79,7 @@ struct MODLOADER_API FModLoadNotification
 };
 
 /** @brief Host-created entry point for one Mod lifecycle instance.
- * @details World-scoped instances use their assigned World. Legacy
+ * @details World-scoped instances use their assigned World. Package-scoped
  * instances use the World of their owning GameInstance.
  *
  * @par Threading
@@ -139,13 +139,9 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Load Completed"))
 	MODLOADER_API void ExecuteOnModLoadCompleted(const FModLoadNotification& Result);
-	/** @brief Executes the on mod load completed implementation for the mod
-	 * instance.
-	 * @param Result Result record associated with the operation.
-	 */
-	virtual void ExecuteOnModLoadCompleted_Implementation(const FModLoadNotification& Result)
+	/// Default handler for a completed startup or manual load attempt.
+	virtual void ExecuteOnModLoadCompleted_Implementation(const FModLoadNotification& /*Result*/)
 	{
-		OnModLoadCompleted(Result);
 	}
 
 	/// Notifies the instance while its package content is still mounted.
@@ -155,7 +151,6 @@ public:
 	/// Executes the on mod before unload implementation for the mod instance.
 	virtual void ExecuteOnModBeforeUnload_Implementation()
 	{
-		OnModBeforeUnload();
 	}
 
 	/// Dispatches registration while the World plan is preparing.
@@ -165,7 +160,6 @@ public:
 	/// Executes the on mod register implementation for the mod instance.
 	virtual void ExecuteOnModRegister_Implementation()
 	{
-		OnModRegister();
 	}
 
 	/// Dispatches binding after the World's providers have registered.
@@ -174,7 +168,6 @@ public:
 	/// Executes the on mod bind implementation for the mod instance.
 	virtual void ExecuteOnModBind_Implementation()
 	{
-		OnModBind();
 	}
 
 	/// Releases resources specific to a World while its cleanup context is active.
@@ -236,59 +229,6 @@ public:
 	 * @pre Call on the Game Thread.
 	 */
 	MODLOADER_API void ReleaseExtensions(bool bNotify = true);
-
-protected:
-	/** @brief Receives the result of a load operation on the game thread.
-	 * @param Result The completed startup or manual mount result.
-	 * @details Call Super::OnModLoadCompleted to dispatch the Blueprint event.
-	 */
-	virtual void OnModLoadCompleted(const FModLoadNotification& Result)
-	{
-		ReceiveModLoadCompleted(Result);
-	}
-
-	/** @brief Blueprint event for a completed Mod load.
-	 * @param Result The mount result passed to the C++ entry point.
-	 */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle",
-	          meta = (DisplayName = "On Mod Load Completed (Legacy)"))
-	MODLOADER_API void ReceiveModLoadCompleted(const FModLoadNotification& Result);
-
-	/** @brief Releases game state and references before this Mod is unloaded.
-	 * @details The framework calls this on the Game Thread while the Mod's
-	 * content is still mounted. Call Super::OnModBeforeUnload to dispatch
-	 * the legacy Blueprint event.
-	 */
-	virtual void OnModBeforeUnload()
-	{
-		ReceiveModBeforeUnload();
-	}
-
-	/// Blueprint event dispatched before this Mod's content is unloaded.
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle",
-	          meta = (DisplayName = "On Mod Before Unload (Legacy)"))
-	MODLOADER_API void ReceiveModBeforeUnload();
-
-	/// Registers this mod's extensions while its World is preparing.
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle",
-	          meta = (DisplayName = "On Mod Register (Legacy)"))
-	MODLOADER_API void ReceiveModRegister();
-
-	/// Registers compiled C++ extensions before the World is ready.
-	virtual void OnModRegister()
-	{
-		ReceiveModRegister();
-	}
-
-	/// Acquires declared services after all providers register.
-	UFUNCTION(BlueprintImplementableEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Bind (Legacy)"))
-	MODLOADER_API void ReceiveModBind();
-
-	/// Binds compiled C++ consumers after all providers are registered.
-	virtual void OnModBind()
-	{
-		ReceiveModBind();
-	}
 
 private:
 	friend class UModLifecycleSubsystem;

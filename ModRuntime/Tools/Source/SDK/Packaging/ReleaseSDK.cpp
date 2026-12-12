@@ -7,7 +7,6 @@
 #include "Common/Hash/Hash.h"
 #include "SDK/Packaging/StageFiles.h"
 #include "SDK/Packaging/Workspace.h"
-#include "SDK/Bundle/SDKBundle.h"
 #include "SDK/Manifest/JsonDocument.h"
 
 #include <algorithm>
@@ -66,9 +65,9 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
                          const fs::path& StagedProject, const fs::path& Support, const fs::path& Output)
 {
 	const auto Manifest = JsonDocument::ReadJson(Bundle / "Manifest.json");
-	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle", {1, 2, 3, 4, 5});
+	JsonDocument::RequireFormat(Manifest, "UMF.ModSdkBundle");
 	const auto Link = JsonDocument::ReadJson(LinkFile);
-	JsonDocument::RequireFormat(Link, "UMF.UbtHostLinkReceipt", {1});
+	JsonDocument::RequireFormat(Link, "UMF.UbtHostLinkReceipt");
 	const auto& Receipt = Link.at("ueTargetReceipt");
 	const auto ReceiptPath = Path::PathFromUtf8(JsonDocument::Text(Receipt, "path"));
 	const auto Target = JsonDocument::ReadJson(ReceiptPath);
@@ -134,7 +133,7 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 		throw std::runtime_error(
 		    "Supply the real Releases/<version>/<cook platform>/AssetRegistry.bin from the Game cook.");
 	}
-	const auto Contract = SDKBundle::ContractFile(Bundle);
+	const auto Contract = Bundle / "Contract" / "SDKContract.json";
 	if (Executable.empty())
 	{
 		throw std::runtime_error("The Game release requires a verified monolithic executable.");
@@ -146,8 +145,9 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	                           Version.at("PatchVersion").dump() + "-" + Version.at("Changelist").dump() +
 	                           (Branch.empty() ? "" : "+" + Branch);
 	Json ReleaseInfo = {{"format", "UMF.GameRelease"},
-	                    {"schemaVersion", 2},
+	                    {"schemaVersion", 0},
 	                    {"engineVersion", EngineVersion},
+	                    {"gameProjectId", JsonDocument::Text(Manifest, "gameProjectId")},
 	                    {"macTeamId", Inputs.value("macTeamId", std::string())},
 	                    {"baseReleaseVersion", Release},
 	                    {"backend", ReadBackend(Stage)},

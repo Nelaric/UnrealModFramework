@@ -32,7 +32,7 @@ class FModAPIModule final : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		FNativeAccess::RegisterHostQuery("ModAPI", "UMF_ReadSdkObjectPathV1", &FNativeAccess::ReadSDKObjectPath);
+		FNativeAccess::RegisterHostQuery("ModAPI", "UMF_ReadSdkObjectPathV0", &FNativeAccess::ReadSDKObjectPath);
 		Mod::Loader::IModLoaderModule::Get().ValidateExtensions().BindLambda(
 		    [](const Mod::Loader::FMountedPackage& Package, FString& OutError)
 		    {

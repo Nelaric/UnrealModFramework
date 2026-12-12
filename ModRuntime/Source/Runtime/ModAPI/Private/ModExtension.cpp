@@ -52,13 +52,6 @@ bool IsLive(const FHandler& Handler, const UObject& Source)
 template <class T> THookDecision<T> CallHook(const FHandler& Handler, UObject& Source, T Value)
 {
 	const FScopedModWorld Scope(Handler.Owner.Get(), Source.GetWorld());
-	if constexpr (std::is_same_v<T, float>)
-	{
-		if (Handler.Hook)
-		{
-			return Handler.Hook(Value);
-		}
-	}
 	if constexpr (std::is_same_v<T, FPayload>)
 	{
 		if (Handler.Project)
@@ -78,13 +71,6 @@ template <class T> THookDecision<T> CallHook(const FHandler& Handler, UObject& S
 template <class T> EError CallEvent(const FHandler& Handler, UObject& Source, T Value)
 {
 	const FScopedModWorld Scope(Handler.Owner.Get(), Source.GetWorld());
-	if constexpr (std::is_same_v<T, float>)
-	{
-		if (Handler.Event)
-		{
-			return Handler.Event(Value);
-		}
-	}
 	if constexpr (std::is_same_v<T, FPayload>)
 	{
 		if (Handler.Project)

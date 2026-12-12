@@ -23,11 +23,5 @@ public:
 	 * @return JSON result for inspect SDK.
 	 */
 	static Json InspectSDK(const fs::path& Directory);
-	/** @brief Prefers SDKContract.json and falls back to the legacy
-	 * SdkContract.json.
-	 * @param Directory Directory used to resolve the paths for this operation.
-	 * @return Path to the contract file.
-	 */
-	static fs::path ContractFile(const fs::path& Directory);
 };
 } // namespace Mod::SDKTool
