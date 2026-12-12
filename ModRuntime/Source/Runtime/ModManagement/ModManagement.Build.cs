@@ -11,6 +11,6 @@ public class ModManagement : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new[] { "Core", "CoreUObject", "Engine", "ModLoader", "ModAPI", "ModDistribution" }
 		);
-		PrivateDependencyModuleNames.AddRange(new[] { "HAL", "HTTP", "Json", "JsonUtilities" });
+		PrivateDependencyModuleNames.AddRange(new[] { "CoreOnline", "HAL", "HTTP", "Json", "JsonUtilities" });
 	}
 }
