@@ -10,13 +10,13 @@ Enable ModRuntime, expose gameplay capabilities, build a game SDK and publish a 
 
 Obtain the distribution for the build computer's operating system and architecture. To export it from the framework checkout, run these commands from its root.
 
-| Build host | C++20 toolchain | Prepare tools | Export distribution |
+| Build host | C++20 toolchain | Build ModTool | Export distribution |
 | --- | --- | --- | --- |
-| Windows | MSVC and Windows SDK | `.\Setup.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux | GNU C++ | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS | AppleClang from Xcode or Command Line Tools | `sh Setup.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-Setup uses CMake 3.20 or later and prepares libclang and its matching resource headers. The initial dependency download requires network access. Release tool executables appear under `ModRuntime/Tools/build/<tool>/`. The export command writes the distributable plugin to `ModRuntime/Intermediate/Dist/ModRuntime/`.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline. The export command writes the plugin to `ModRuntime/Intermediate/Dist/ModRuntime/` and includes only the host packages for CMake and libclang. The game target can differ from the build host.
 
 Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
