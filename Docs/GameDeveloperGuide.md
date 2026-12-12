@@ -20,6 +20,8 @@ Setup uses CMake 3.20 or later and prepares libclang and its matching resource h
 
 Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
+The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
+
 ## Expose capabilities and connect gameplay
 
 Set project-specific choices in the `[ModExportMetadata]` section of `Config/DefaultGameMod.ini`. For example, `+APIPermissions=ScoreWrite` adds a permission choice. Publish stable IDs, permissions and supported signatures for the capabilities the game will expose. The C++ export markers are in `ExportMetadata`. Declare `ModAPI` or `ModLoader` dependencies in the game modules that directly use those subsystem or loader interfaces.
