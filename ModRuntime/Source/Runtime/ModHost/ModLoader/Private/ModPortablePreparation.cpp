@@ -225,8 +225,8 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 }
 } // namespace PortablePreparation
 
-bool PreparePortableContent(FPreparedPackage& Package, FLoadResult& Result, FPreparationBudget Budget,
-                            const ModContent::FModPlatformProfile& Host)
+bool DecodePortableContent(FPreparedPackage& Package, FLoadResult& Result, FPreparationBudget Budget,
+                           ModContent::FPortableContent& Content)
 {
 	using namespace PortablePreparation;
 	auto Reject = [&](ELoadError Code, FString Reason)
@@ -240,7 +240,6 @@ bool PreparePortableContent(FPreparedPackage& Package, FLoadResult& Result, FPre
 		return Reject(ELoadError::Incompatible, TEXT("Missing portable input or unsupported host target."));
 	}
 	FString Error;
-	FPortableContent Content;
 	if (!DecodeContent(*Package.PortableContent, Package.PluginName, Content, Error))
 	{
 		return Reject(ELoadError::InvalidArchive, MoveTemp(Error));
@@ -251,6 +250,24 @@ bool PreparePortableContent(FPreparedPackage& Package, FLoadResult& Result, FPre
 	{
 		return Reject(ELoadError::Incompatible, TEXT("No matching native writer for this package protocol."));
 	}
+	return true;
+}
+
+bool PreparePortableContent(FPreparedPackage& Package, ModContent::FPortableContent& Content, FLoadResult& Result,
+                            FPreparationBudget Budget, const ModContent::FModPlatformProfile& Host)
+{
+	using namespace PortablePreparation;
+	auto Reject = [&](ELoadError Code, FString Reason)
+	{
+		return Budget.IsExpired() ? Fail(Result, ELoadError::TimedOut, TEXT("Portable content preparation expired."))
+		                          : Fail(Result, Code, MoveTemp(Reason));
+	};
+	const auto* Target = PackageWire::FindHostTarget();
+	if (!Target || Budget.IsExpired())
+	{
+		return Reject(ELoadError::Incompatible, TEXT("Unsupported portable host target."));
+	}
+	FString Error;
 	FModPlatformProfile Profile = Host;
 	Profile.Platform = Target->Platform;
 	Profile.Architecture = Target->Architecture;

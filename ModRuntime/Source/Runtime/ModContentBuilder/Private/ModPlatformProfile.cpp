@@ -5,7 +5,6 @@
 #include "ModPlatformProfile.h"
 
 #include "Audio/ModAudioBuilder.h"
-#include "Material/ModMaterialBuilder.h"
 #include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
@@ -105,7 +104,6 @@ FModPlatformProfile CapturePlatformProfile()
 	Profile.bSupportUVFromHitResults = Physics->bSupportUVFromHitResults;
 	CaptureMeshSettings(Profile);
 	CaptureRenderSettings(Profile);
-	CaptureMaterialMaps(Profile);
 	CaptureAudioProfile(Profile);
 	return Profile;
 }

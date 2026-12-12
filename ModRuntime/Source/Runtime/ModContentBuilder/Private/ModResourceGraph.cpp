@@ -105,7 +105,7 @@ struct FResourceBuilder
 
 constexpr FResourceBuilder Builders[] = {
     {TEXT("Texture"), 1, BuildTexture, TextureSettings},
-    {TEXT("Material"), 1, BuildMaterial, MaterialSettings},
+    {TEXT("Material"), 3, BuildMaterial, MaterialSettings},
     {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 1, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 1, BuildAudio, AudioSettings},

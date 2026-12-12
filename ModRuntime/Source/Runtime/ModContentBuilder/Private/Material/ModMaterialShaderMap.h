@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModMaterialShaderMap.h
- * @brief Native shader map inputs retained across resource preparation.
+ * @brief Host shader identities and the target's cooked resource stream.
  */
 #pragma once
 
@@ -20,15 +20,21 @@ struct FVariant
 	FSHAHash CodeHash;
 };
 
-/// One host template and all quality permutations available on this RHI.
+/// One host template and its validated shader data for the active RHI.
 struct FProgram
 {
 	/// Canonical runtime binding sequence exported by the same SDK.
 	TArray<uint8> Bindings;
 	/// Ordered by quality, with the universal map last when present.
 	TArray<FVariant> Variants;
+	/// Package and export names captured from the loaded host object.
+	FName PackageName;
+	/// Top-level material export within PackageName.
+	FName AssetName;
 	/// Base materials serialize a trailing Nanite usage flag.
 	bool bBaseMaterial = false;
+	/// Resource bytes selected on a worker before any cache lookup.
+	TArray<uint8> Stream;
 };
 
 /** @brief Computes the native resource hash, including shader order.
@@ -38,17 +44,16 @@ struct FProgram
  */
 FSHAHash OrderedCodeHash(FShaderMapResource& Resource);
 
-/** @brief Freezes the target's material resources into package format.
- * @param Program Host-owned bindings and shader maps.
- * @param Platform Shader platform name for all these maps.
- * @param bForceNanite Target override for base material mesh use.
- * @param Out Destination with no preexisting data.
- * @param Error Diagnostic on failure.
- * @pre The selected host maps are cooked, immutable and retained.
- * @validation Confirms the layout, code hashes, shared library and
- * native data limits before publishing the resource span.
- * @return False when any quality permutation cannot be written.
- * @failure Discard all partially written output.
+/** @brief Copies matching cooked variants without refreezing shaders.
+ * @param Program Identity captured from an approved host material.
+ * @param Platform Name of the target shader platform.
+ * @param IsCancelled Reports cancellation or deadline expiry.
+ * @param Error Receives the first reason the host bytes cannot be used.
+ * @pre A worker owns Program and its captured maps are still retained.
+ * @validation Checks the export, native name table, resource offsets,
+ * frozen layout, shader identity, code and platform before publication.
+ * @return True when Program.Stream contains the complete native block.
+ * @failure No partial stream can be published.
  */
-bool WriteShaderMaps(const FProgram& Program, FName Platform, bool bForceNanite, TArray<uint8>& Out, FString& Error);
+bool SelectCookedShaderMaps(FProgram& Program, FName Platform, TFunctionRef<bool()> IsCancelled, FString& Error);
 } // namespace ModContent::MaterialMaps

@@ -352,7 +352,8 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		}
 		const FResourceSlot& Material = Package.Resources[Resource];
 		const FRelocation& Marker = Object.Relocations.Last();
-		return Material.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) && Material.Version == 1 &&
+		return Material.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) && Material.Version == 2 &&
+		       !Material.Input.IsEmpty() && Material.Input[0] == (Name == TEXT("Material") ? 0 : 1) &&
 		       Material.Input.Num() <= 1024 * 1024 && Marker.Kind == ERelocation::Resource &&
 		       Marker.Index == Resource && Marker.Offset == Object.Data.Num() - 1 && Marker.Offset >= Reader.Tell();
 	}

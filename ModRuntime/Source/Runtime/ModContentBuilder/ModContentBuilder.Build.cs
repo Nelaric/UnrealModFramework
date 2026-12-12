@@ -13,6 +13,8 @@ public class ModContentBuilder : ModuleRules
 			new[]
 			{
 				"Engine",
+				"AssetRegistry",
+				"Projects",
 				"RHI",
 				"RenderCore",
 				"ImageCore",

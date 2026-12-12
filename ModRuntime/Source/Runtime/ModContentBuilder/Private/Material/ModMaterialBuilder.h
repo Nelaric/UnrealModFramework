@@ -9,14 +9,6 @@
 /// Platform specialization for exact material template imports.
 namespace ModContent
 {
-/** @brief Retains frozen shader maps for eligible host templates.
- * @param Profile Host snapshot containing the active render platform.
- * @pre The game thread has captured the RHI and library settings.
- * @post The profile owns references to maps for available templates.
- * No material UObjects are retained or accessed from worker threads.
- */
-void CaptureMaterialMaps(FModPlatformProfile& Profile);
-
 /** @brief Adds shader selection and native layout to a cache identity.
  * @param Profile Captured output of CaptureMaterialMaps.
  * @param Fields Receives the settings that affect material resources.

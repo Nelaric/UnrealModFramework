@@ -5,11 +5,15 @@
 #include "ModMaterialTemplate.h"
 
 #include "Material/ModMaterialProgram.h"
+#include "Material/ModMaterialRoots.h"
 
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -21,6 +25,7 @@ using namespace ModContent;
 
 constexpr int32 MaxGraphBytes = 32 * 1024 * 1024;
 constexpr int32 MaxExpressions = 32768;
+constexpr int32 MaxCandidateLoads = 32;
 
 /// Bounded archive for comparing two authoring graphs in the same engine.
 class FGraphWriter final : public FMemoryWriter
@@ -59,6 +64,8 @@ public:
 		{
 			return false;
 		}
+		OwnerPath = Material.GetPathName();
+		PackagePath = Material.GetOutermost()->GetName();
 		TArray<UObject*> Nodes{&Material, Material.GetEditorOnlyData()};
 		if (UMaterial* Base = Cast<UMaterial>(&Material))
 		{
@@ -101,24 +108,42 @@ public:
 	bool ShouldSkipProperty(const FProperty* Property) const override
 	{
 		const FName Field = Property->GetFName();
-		// Duplicating a material may renew these revision markers. The
-		// expression inputs themselves are compared, including defaults.
-		if ((Field == TEXT("StateId") && Property->GetOwnerClass() == UMaterial::StaticClass()) ||
-		    (Field == TEXT("ParameterStateId") &&
-		     Property->GetOwnerClass() == UMaterialInstanceConstant::StaticClass()) ||
-		    (Field == TEXT("bIncludedInBaseGame") && Property->GetOwnerClass() == UMaterialInterface::StaticClass()))
+		const UClass* Class = Property->GetOwnerClass();
+		// A duplicate gets fresh lighting and shader cache identities.
+		// Preserve every input to compilation, even editor-only pins and
+		// switches, while excluding state specific to editing the asset.
+		if (Class == UMaterialInterface::StaticClass() &&
+		    (Field == TEXT("LightingGuid") || Field == TEXT("bIncludedInBaseGame") ||
+		     Field == TEXT("AssetImportData") || Field == TEXT("ThumbnailInfo") ||
+		     Field == TEXT("LayerParameterExpansion") || Field == TEXT("ParameterOverviewExpansion") ||
+		     Field == TEXT("PreviewMesh") || Field == TEXT("TextureStreamingDataVersion") ||
+		     Field == TEXT("TextureStreamingData")))
 		{
 			return true;
 		}
-		if (Property->GetOwnerClass() == UMaterialExpression::StaticClass() &&
+		if (Class == UMaterial::StaticClass() &&
+		    (Field == TEXT("StateId") || Field == TEXT("EditorX") || Field == TEXT("EditorY") ||
+		     Field == TEXT("EditorPitch") || Field == TEXT("EditorYaw")))
+		{
+			return true;
+		}
+		if ((Class == UMaterialInstanceConstant::StaticClass() && Field == TEXT("ParameterStateId")) ||
+		    (Field == TEXT("EditorComments") && Property->GetOwnerStruct() &&
+		     Property->GetOwnerStruct()->GetFName() == TEXT("MaterialExpressionCollection")))
+		{
+			return true;
+		}
+		if (Class == UMaterialExpression::StaticClass() &&
 		    (Field == TEXT("MaterialExpressionEditorX") || Field == TEXT("MaterialExpressionEditorY") ||
-		     Field == TEXT("MaterialExpressionGuid")))
+		     Field == TEXT("MaterialExpressionGuid") || Field == TEXT("Desc") || Field == TEXT("MenuCategories") ||
+		     Field == TEXT("bRealtimePreview") || Field == TEXT("bCommentBubbleVisible") ||
+		     Field == TEXT("bCollapsed") || Field == TEXT("bHidePreviewWindow")))
 		{
 			return true;
 		}
 		// A constant instance owns these uniform values. They never
 		// select a permutation, even when it overrides static inputs too.
-		if (Property->GetOwnerClass() == UMaterialInstance::StaticClass() &&
+		if (Class == UMaterialInstance::StaticClass() &&
 		    (Field == TEXT("ScalarParameterValues") || Field == TEXT("VectorParameterValues") ||
 		     Field == TEXT("DoubleVectorParameterValues")))
 		{
@@ -136,7 +161,7 @@ public:
 		InnerArchive << Index;
 		if (!Id)
 		{
-			FString Path = Value ? Value->GetPathName() : FString();
+			FString Path = Value ? LocalPath(Value->GetPathName()) : FString();
 			InnerArchive << Path;
 		}
 		return *this;
@@ -148,7 +173,39 @@ public:
 		return *this << Object;
 	}
 
+	FArchive& operator<<(FWeakObjectPtr& Value) override
+	{
+		UObject* Object = Value.Get();
+		return *this << Object;
+	}
+
+	FArchive& operator<<(FSoftObjectPtr& Value) override
+	{
+		FSoftObjectPath Path = Value.ToSoftObjectPath();
+		return *this << Path;
+	}
+
+	FArchive& operator<<(FSoftObjectPath& Value) override
+	{
+		FString Path = LocalPath(Value.ToString());
+		InnerArchive << Path;
+		return *this;
+	}
+
 private:
+	FString LocalPath(const FString& Path) const
+	{
+		// A moved package can retain private subobjects and soft links.
+		// Only the exact owner prefix changes. External paths are literal.
+		if (Path == OwnerPath || Path.StartsWith(OwnerPath + TEXT(":")))
+		{
+			return TEXT("$Owner") + Path.Mid(OwnerPath.Len());
+		}
+		return Path == PackagePath ? TEXT("$Package") : Path;
+	}
+
+	FString OwnerPath;
+	FString PackagePath;
 	TMap<const UObject*, int32> Ids;
 };
 
@@ -159,30 +216,46 @@ bool EncodeGraph(UMaterialInterface& Material, TArray<uint8>& Graph)
 	return Archive.Record(Material);
 }
 
-TArray<UMaterialInterface*> TemplateCandidates(UMaterialInterface& Source)
+// Headless commandlets may never perform the Editor's initial scan.
+TArray<FAssetData> LookupTemplates(const UMaterialInterface& Source, const TArray<FString>& Roots)
 {
-	TArray<UMaterialInterface*> Candidates;
-	// Asset registry enumeration also covers matching engine assets
-	// that have not yet been loaded in a headless authoring commandlet.
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	Registry.ScanPathsSynchronous(Roots, false);
 	FARFilter Filter;
 	Filter.ClassPaths.Add(Source.GetClass()->GetClassPathName());
-	Filter.PackagePaths.Add(TEXT("/Engine"));
+	for (const FString& Root : Roots)
+	{
+		Filter.PackagePaths.Add(FName(*Root));
+	}
 	Filter.bRecursivePaths = true;
 	Filter.bIncludeOnlyOnDiskAssets = true;
+	Filter.WithoutPackageFlags = PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer | PKG_NotExternallyReferenceable |
+	                             PKG_TransientFlags | PKG_PlayInEditor;
 	TArray<FAssetData> Assets;
 	Registry.GetAssets(Filter, Assets);
-	for (const FAssetData& Asset : Assets)
-	{
-		if (Asset.AssetName == Source.GetFName() && !Asset.PackageName.ToString().StartsWith(TEXT("/Engine/Editor")))
-		{
-			Asset.GetAsset();
-		}
-	}
+	Assets.RemoveAll(
+	    [&](const FAssetData& Asset)
+	    {
+		    return Asset.AssetName != Source.GetFName() || !Asset.IsTopLevelAsset() || Asset.IsRedirector() ||
+		           !MaterialIR::IsTemplatePackage(Asset.PackageName.ToString(), Roots);
+	    });
+	Assets.Sort([](const FAssetData& Left, const FAssetData& Right)
+	            { return Left.PackageName.LexicalLess(Right.PackageName); });
+	return Assets;
+}
 
+bool Eligible(const UMaterialInterface& Source, const UMaterialInterface& Other, const TArray<FString>& Roots)
+{
+	return Other.GetClass() == Source.GetClass() && MaterialIR::IsTemplate(Other) && Other.IsEditorOnlyDataValid() &&
+	       MaterialIR::IsTemplatePackage(Other.GetOutermost()->GetName(), Roots);
+}
+
+TArray<UMaterialInterface*> ResidentTemplates(UMaterialInterface& Source, const TArray<FString>& Roots)
+{
+	TArray<UMaterialInterface*> Candidates;
 	for (TObjectIterator<UMaterialInterface> It; It; ++It)
 	{
-		if (It->GetClass() != Source.GetClass() || !MaterialIR::IsTemplate(**It) || !It->IsEditorOnlyDataValid())
+		if (!Eligible(Source, **It, Roots))
 		{
 			continue;
 		}
@@ -201,28 +274,40 @@ TArray<UMaterialInterface*> TemplateCandidates(UMaterialInterface& Source)
 		}
 		Candidates.Add(*It);
 	}
-	Candidates.Sort([](const UMaterialInterface& A, const UMaterialInterface& B)
-	                { return A.GetPathName().Compare(B.GetPathName(), ESearchCase::CaseSensitive) < 0; });
+	Candidates.Sort(
+	    [&](const UMaterialInterface& A, const UMaterialInterface& B)
+	    {
+		    const bool bSameA = A.GetFName() == Source.GetFName();
+		    const bool bSameB = B.GetFName() == Source.GetFName();
+		    return bSameA != bSameB ? bSameA : A.GetPathName().Compare(B.GetPathName(), ESearchCase::CaseSensitive) < 0;
+	    });
 	return Candidates;
 }
 
-bool MatchesProgram(UMaterialInterface& Source, const TArray<uint8>& Graph, UMaterialInterface& Candidate)
+bool MatchProgram(UMaterialInterface& Candidate, const TArray<uint8>& Graph, const TArray<uint8>& Bindings,
+                  FResourceSlot& Slot, bool& bMatchedGraph)
 {
-	const auto SourceTextures = Source.GetReferencedTextures();
-	const auto CandidateTextures = Candidate.GetReferencedTextures();
-	if (SourceTextures.Num() != CandidateTextures.Num())
+	TArray<uint8> OtherGraph;
+	if (!EncodeGraph(Candidate, OtherGraph) || OtherGraph != Graph)
 	{
 		return false;
 	}
-	for (int32 Index = 0; Index < SourceTextures.Num(); ++Index)
+	bMatchedGraph = true;
+	TArray<uint8> OtherBindings;
+	FMemoryWriter Writer(OtherBindings, true);
+	if (!MaterialIR::WriteProgramInputs(Candidate, Writer) || OtherBindings != Bindings)
 	{
-		if (SourceTextures[Index] != CandidateTextures[Index])
-		{
-			return false;
-		}
+		return false;
 	}
-	TArray<uint8> CandidateGraph;
-	return EncodeGraph(Candidate, CandidateGraph) && Graph == CandidateGraph;
+	FResourceSlot Result;
+	Result.Kind = TEXT("Material");
+	Result.Version = MaterialIR::ProgramVersion;
+	if (!MaterialIR::EncodeProgram(Candidate, Result.Input))
+	{
+		return false;
+	}
+	Slot = MoveTemp(Result);
+	return true;
 }
 } // namespace MaterialGraph
 
@@ -235,23 +320,58 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, ModContent::FResource
 		Error = TEXT("Cannot capture material expressions and bindings for ") + Material.GetPathName();
 		return false;
 	}
-	for (UMaterialInterface* Candidate : TemplateCandidates(Material))
+	TArray<uint8> Bindings;
+	FMemoryWriter Writer(Bindings, true);
+	if (!MaterialIR::WriteProgramInputs(Material, Writer))
 	{
-		if (!MatchesProgram(Material, Graph, *Candidate))
+		Error = TEXT("Cannot capture the material parameter and texture layout for ") + Material.GetPathName();
+		return false;
+	}
+
+	const TArray<FString> Roots = MaterialIR::TemplateRoots();
+	bool bMatchedGraph = false;
+	const auto Resident = ResidentTemplates(Material, Roots);
+	for (UMaterialInterface* Candidate : Resident)
+	{
+		if (MatchProgram(*Candidate, Graph, Bindings, Slot, bMatchedGraph))
 		{
-			continue;
-		}
-		FResourceSlot Result;
-		Result.Kind = TEXT("Material");
-		Result.Version = MaterialIR::ProgramVersion;
-		if (MaterialIR::EncodeProgram(*Candidate, Result.Input))
-		{
-			Slot = MoveTemp(Result);
 			return true;
 		}
 	}
-	Error = TEXT("No equivalent host shader program for ") + Material.GetPathName() +
-	        TEXT(". This graph or static permutation needs new platform shaders.");
+
+	const auto Assets = LookupTemplates(Material, Roots);
+	int32 Loads = 0;
+	for (const FAssetData& Asset : Assets)
+	{
+		if (Asset.IsAssetLoaded())
+		{
+			continue;
+		}
+		if (++Loads > MaxCandidateLoads)
+		{
+			Error = TEXT("Too many same-name material candidates for ") + Material.GetPathName();
+			return false;
+		}
+		auto* Candidate = Cast<UMaterialInterface>(Asset.GetAsset());
+		if (Candidate && Candidate->GetPathName() == Asset.GetObjectPathString() &&
+		    Eligible(Material, *Candidate, Roots) && MatchProgram(*Candidate, Graph, Bindings, Slot, bMatchedGraph))
+		{
+			return true;
+		}
+	}
+	if (bMatchedGraph)
+	{
+		Error = TEXT("Host material revision, parameter bindings or ordered textures differ for ");
+	}
+	else if (Assets.IsEmpty() && Resident.IsEmpty())
+	{
+		Error = TEXT("No eligible engine or runtime plugin material candidate for ");
+	}
+	else
+	{
+		Error = TEXT("No equivalent host expression graph or static permutation for ");
+	}
+	Error += Material.GetPathName();
 	return false;
 }
 } // namespace Mod::Editor

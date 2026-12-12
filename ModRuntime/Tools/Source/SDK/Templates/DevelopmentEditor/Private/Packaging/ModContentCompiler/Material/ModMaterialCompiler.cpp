@@ -112,11 +112,10 @@ bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceCon
 	Properties.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	Properties.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Properties.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
-	if (Instance)
-	{
-		Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
-		Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
-	}
+	// Both base materials and static instances own an inline shader
+	// stream. Its version context is also needed by the instance cache.
+	Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
+	Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Material.UMaterialInterface::Serialize(Properties);
 	if (Properties.IsError() || (Instance && !SerializeInstanceCache(*Instance, Properties, Error)))
 	{

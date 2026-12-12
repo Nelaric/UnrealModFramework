@@ -5,15 +5,20 @@
 #include "ModMaterialBuilder.h"
 
 #include "ModMaterialShaderMap.h"
+#include "ModPlatformProfile.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "HAL/IConsoleManager.h"
+#include "DynamicRHI.h"
+#include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProperties.h"
 #include "Material/ModMaterialProgram.h"
+#include "Material/ModMaterialRoots.h"
 #include "Misc/App.h"
 #include "ModDerivedData.h"
 #include "RHI.h"
-#include "UObject/UObjectIterator.h"
+#include "Serialization/MemoryReader.h"
+#include "UObject/Package.h"
 
 namespace ModContent
 {
@@ -23,7 +28,6 @@ struct FMaterialMapCatalog
 	TMap<FString, MaterialMaps::FProgram> Programs;
 	FString Identity;
 	FName Platform;
-	bool bForceNanite = false;
 };
 
 namespace MaterialMaps
@@ -96,6 +100,8 @@ bool CaptureProgram(UMaterialInterface& Material, FProgram& Program)
 	}
 	Program.Variants.Sort([](const FVariant& A, const FVariant& B)
 	                      { return A.Map->GetShaderMapId().QualityLevel < B.Map->GetShaderMapId().QualityLevel; });
+	Program.PackageName = Material.GetOutermost()->GetFName();
+	Program.AssetName = Material.GetFName();
 	Program.bBaseMaterial = Material.IsA<UMaterial>();
 	return MaterialIR::EncodeProgram(Material, Program.Bindings);
 }
@@ -105,11 +111,18 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 	TArray<FString> Keys;
 	Catalog.Programs.GetKeys(Keys);
 	Keys.Sort();
-	TArray<FString> Fields{TEXT("UMF.MaterialMaps.1"), LexToString(Catalog.bForceNanite)};
+	TArray<FString> Fields{TEXT("UMF.MaterialMaps.3"), Catalog.Platform.ToString()};
 	for (const FString& Key : Keys)
 	{
+		const FProgram& Program = Catalog.Programs.FindChecked(Key);
+		const FString Hash = Digest(Program.Stream);
+		if (Hash.IsEmpty())
+		{
+			return {};
+		}
 		Fields.Add(Key);
-		for (const FVariant& Variant : Catalog.Programs.FindChecked(Key).Variants)
+		Fields.Add(Hash);
+		for (const FVariant& Variant : Program.Variants)
 		{
 			const FMaterialShaderMapId& Id = Variant.Map->GetShaderMapId();
 			Fields.Add(LexToString(int32(Id.QualityLevel)));
@@ -123,42 +136,187 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 }
 } // namespace MaterialMaps
 
-void CaptureMaterialMaps(FModPlatformProfile& Profile)
+bool CollectMaterialRequests(const FPortableContent& Content, int32& Remaining, TMap<FString, FString>& Requests,
+                             FString& Error)
 {
-	Profile.MaterialMaps.Reset();
-	if (!FPlatformProperties::RequiresCookedData() || !FApp::CanEverRender() || Profile.ShaderPlatform.IsEmpty() ||
-	    GUsingNullRHI)
+	Requests.Reset();
+	for (const auto& Package : Content.Packages)
 	{
-		return;
-	}
-
-	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>();
-	Catalog->Platform = FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform);
-	const auto* ForceNanite = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.ForceEnableMeshes"));
-	Catalog->bForceNanite = ForceNanite && ForceNanite->GetInt() != 0;
-	// Never load a path suggested by a Mod. Hold references to the native
-	// maps while their material owners are still live on the game thread.
-	for (TObjectIterator<UMaterialInterface> It; It; ++It)
-	{
-		if (!MaterialIR::IsTemplate(**It))
+		for (const auto& Slot : Package.Resources)
 		{
-			continue;
-		}
-		MaterialMaps::FProgram Program;
-		if (MaterialMaps::CaptureProgram(**It, Program))
-		{
-			const FString Key = Digest(Program.Bindings);
-			if (!Key.IsEmpty())
+			if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive))
 			{
-				Catalog->Programs.Add(Key, MoveTemp(Program));
+				continue;
+			}
+			// The only parsed part of a program is its bounded selector.
+			// Retain the full digest for comparison against local bindings.
+			FMemoryReader Reader(Slot.Input, true);
+			Reader.ArMaxSerializeSize = NAME_SIZE;
+			uint8 StaticInstance = 0;
+			FString Owner;
+			Reader << StaticInstance << Owner;
+			if (Reader.IsError() || StaticInstance > 1 || Owner.IsEmpty() || FCString::Strlen(*Owner) != Owner.Len() ||
+			    Owner.Len() >= NAME_SIZE || Owner.Contains(TEXT(":")) || !Owner.Contains(TEXT(".")) ||
+			    !Owner.ToLower().Equals(Owner, ESearchCase::CaseSensitive) ||
+			    Slot.Version != MaterialIR::ProgramVersion || Slot.Input.Num() > MaterialIR::MaxProgramSize ||
+			    !Slot.Dependencies.IsEmpty())
+			{
+				Error = TEXT("Invalid host material selector in ") + Package.PackageName;
+				return false;
+			}
+			const FString Key = Digest(Slot.Input);
+			const FString* Previous = Requests.Find(Owner);
+			if (Key.IsEmpty() || (Previous && *Previous != Key))
+			{
+				Error = TEXT("Conflicting host material program bindings for ") + Owner;
+				return false;
+			}
+			if (!Previous)
+			{
+				if (Requests.Num() >= Remaining)
+				{
+					Error = TEXT("The batch exceeds the host material request budget.");
+					return false;
+				}
+				Requests.Add(MoveTemp(Owner), Key);
 			}
 		}
 	}
-	Catalog->Identity = MaterialMaps::CatalogIdentity(*Catalog);
-	if (!Catalog->Identity.IsEmpty())
+	Remaining -= Requests.Num();
+	return true;
+}
+
+bool ResolveMaterialPaths(const TMap<FString, FString>& Requests, TArray<FSoftObjectPath>& Paths, FString& Error)
+{
+	check(IsInGameThread());
+	Paths.Reset();
+	if (!FPlatformProperties::RequiresCookedData() || !FApp::CanEverRender() || GUsingNullRHI || !GIsRHIInitialized)
 	{
-		Profile.MaterialMaps = MoveTemp(Catalog);
+		Error = TEXT("Material imports require an active cooked renderer.");
+		return false;
 	}
+	const TArray<FString> Roots = MaterialIR::TemplateRoots();
+	const IAssetRegistry* Registry = IAssetRegistry::Get();
+	if (!Registry)
+	{
+		Error = TEXT("The host asset registry is unavailable for shader template lookup.");
+		return false;
+	}
+	for (const auto& Request : Requests)
+	{
+		const FString& Name = Request.Key;
+		if (!MaterialIR::IsTemplatePackage(FPackageName::ObjectPathToPackageName(Name), Roots))
+		{
+			Error = TEXT("The requested material is outside the installed template roots.");
+			return false;
+		}
+		// Canonical lowercase names can cross platforms with different
+		// display case rules. Validate the installed mount spelling.
+		FString Lookup = Name;
+		for (const FString& Root : Roots)
+		{
+			if (Name.StartsWith(Root + TEXT("/"), ESearchCase::IgnoreCase))
+			{
+				Lookup = Root + Name.Mid(Root.Len());
+				break;
+			}
+		}
+		if (!FPackageName::IsValidObjectPath(Lookup))
+		{
+			Error = TEXT("Invalid host shader template name.");
+			return false;
+		}
+		const FAssetData Asset = Registry->GetAssetByObjectPath(FSoftObjectPath(Lookup), true);
+		if (!Asset.IsValid() || !Asset.IsTopLevelAsset() || Asset.IsRedirector() ||
+		    (Asset.PackageFlags &
+		     (PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer | PKG_NotExternallyReferenceable)) ||
+		    (Asset.AssetClassPath != UMaterial::StaticClass()->GetClassPathName() &&
+		     Asset.AssetClassPath != UMaterialInstanceConstant::StaticClass()->GetClassPathName()) ||
+		    !Asset.GetObjectPathString().ToLower().Equals(Name, ESearchCase::CaseSensitive))
+		{
+			Error = TEXT("No matching cooked material in the host registry for ") + Name;
+			return false;
+		}
+		// Only registry-owned paths can enter the native streamable manager.
+		Paths.Add(Asset.GetSoftObjectPath());
+	}
+	return true;
+}
+
+bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FString>& Requests,
+                         TConstArrayView<FSoftObjectPath> Paths, FString& Error)
+{
+	check(IsInGameThread());
+	if (Paths.Num() != Requests.Num() || !GIsRHIInitialized || GUsingNullRHI || !GDynamicRHI ||
+	    Profile.RHI != GDynamicRHI->GetName() || Profile.ShaderPlatform.IsEmpty() ||
+	    FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform).ToString() != Profile.ShaderPlatform)
+	{
+		Error = TEXT("The active renderer changed during host material preparation.");
+		return false;
+	}
+	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>();
+	Catalog->Platform = FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform);
+	for (const auto& Path : Paths)
+	{
+		auto* Material = Cast<UMaterialInterface>(Path.ResolveObject());
+		if (!IsValid(Material) || !MaterialIR::IsTemplate(*Material) || FSoftObjectPath(Material) != Path ||
+		    Material->GetOuter() != Material->GetOutermost() ||
+		    Material->GetOutermost()->GetFName() != Path.GetLongPackageFName())
+		{
+			Error = TEXT("The cooked host material is missing or redirected: ") + Path.ToString();
+			return false;
+		}
+		MaterialMaps::FProgram Program;
+		if (!MaterialMaps::CaptureProgram(*Material, Program))
+		{
+			Error = TEXT("No complete native shader map for the selected renderer on ") + Path.ToString();
+			return false;
+		}
+		const FString Key = Digest(Program.Bindings);
+		const auto* Expected = Requests.Find(Path.ToString().ToLower());
+		if (!Expected || Key != *Expected || Catalog->Programs.Contains(Key))
+		{
+			Error = TEXT("Host shader revision, parameter bindings or texture indices differ on ") + Path.ToString();
+			return false;
+		}
+		Catalog->Programs.Add(Key, MoveTemp(Program));
+	}
+	Profile.MaterialMaps = MoveTemp(Catalog);
+	return true;
+}
+
+bool PrepareMaterialStreams(FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled, FString& Error)
+{
+	if (!Profile.MaterialMaps)
+	{
+		return true;
+	}
+	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>(*Profile.MaterialMaps);
+	// The input catalog contains only the host maps and their bindings.
+	// Include selected disk bytes in all cache keys, even on a warm load.
+	const uint64 Limit = FMath::Min<uint64>(128ull * 1024 * 1024, FPlatformMemory::GetStats().AvailablePhysical / 8);
+	uint64 Total = 0;
+	for (auto& Item : Catalog->Programs)
+	{
+		if (IsCancelled() || !MaterialMaps::SelectCookedShaderMaps(Item.Value, Catalog->Platform, IsCancelled, Error))
+		{
+			return false;
+		}
+		Total += Item.Value.Stream.Num();
+		if (Total > Limit)
+		{
+			Error = TEXT("The requested native material data exceeds the device memory budget.");
+			return false;
+		}
+	}
+	Catalog->Identity = MaterialMaps::CatalogIdentity(*Catalog);
+	if (Catalog->Identity.IsEmpty())
+	{
+		Error = TEXT("Cannot compute the host shader program identity.");
+		return false;
+	}
+	Profile.MaterialMaps = MoveTemp(Catalog);
+	return true;
 }
 
 void MaterialSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
@@ -193,11 +351,13 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		Error = TEXT("No resident host material has the requested graph revision, bindings and target permutations.");
 		return false;
 	}
-	FResourceArtifact Result;
-	if (!MaterialMaps::WriteShaderMaps(*Program, Catalog.Platform, Catalog.bForceNanite, Result.Bytes, Error))
+	if (Catalog.Identity.IsEmpty() || Program->Stream.IsEmpty())
 	{
+		Error = TEXT("The selected host shader stream has not been authenticated.");
 		return false;
 	}
+	FResourceArtifact Result;
+	Result.Bytes = Program->Stream;
 	Out = MoveTemp(Result);
 	return true;
 }
