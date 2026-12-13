@@ -480,12 +480,12 @@ jobs:
     needs: code-quality
     if: *authorized
     outputs:
-      mod-load: ${{ steps.target.outputs.mod-load }}
+      ios-build: ${{ steps.target.outputs.ios-build }}
     environment:
       name: development-engine
       deployment: false
     runs-on: macos-15
-    timeout-minutes: 150
+    timeout-minutes: 355
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -495,23 +495,18 @@ jobs:
           sparse-checkout: |
             .github/actions
             Scripts/CI
-      - name: Build Editor, Package Game And Load Mods
+      - name: Compile, Link, Cook And Verify Unsigned iOS Game
         id: target
         uses: ./.github/actions/development-target
         env:
           CI_TARGET: ios-arm64-game
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-          UMF_IOS_TEAM: ${{ vars.UMF_IOS_TEAM }}
-          UMF_IOS_BUNDLE_ID: ${{ vars.UMF_IOS_BUNDLE_ID }}
         with:
           phase: game
           repository: ${{ needs.code-quality.outputs.source }}
           commit: ${{ needs.code-quality.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-          ios-certificate: ${{ secrets.UMF_IOS_CERTIFICATE }}
-          ios-certificate-password: ${{ secrets.UMF_IOS_CERTIFICATE_PASSWORD }}
-          ios-profile: ${{ secrets.UMF_IOS_PROFILE }}
 
   development-result:
     name: Development Result

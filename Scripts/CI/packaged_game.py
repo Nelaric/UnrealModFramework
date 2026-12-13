@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Build a complete game locally in one job and admit only this job's fresh SDK output."""
+"""Build a Game and cook device content or exercise freshly packaged Mods."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from development import json_object, output, require, sha256, write_json
 
 TEMPLATES = Path(__file__).with_name("Game")
 PROJECT = "ModProbe"
-MOBILE_BUNDLE = "com.nelaric.modprobe"
 MAC_HEADLESS_ARGS = ("-skipminspeccheck", "-buildmachine", "-notracethreading")
 MODS = {
     "portable": ("PortableProbe", "c1f82a7642fe4255bf73634957678dd8"),
@@ -36,15 +35,8 @@ def stage_game_project(job):
     """Create a normal game with no TestSuite modules or automation entry points."""
     root = job.work / PROJECT
     root.mkdir()
-    bundle = MOBILE_BUNDLE
-    team = ""
-    if job.game.platform == "IOS":
-        bundle = os.environ["UMF_IOS_BUNDLE_ID"]
-        team = os.environ["UMF_IOS_TEAM"]
-        require(re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", bundle), "Configure UMF_IOS_BUNDLE_ID")
-        require(re.fullmatch(r"[A-Z0-9]{10}", team), "Configure UMF_IOS_TEAM")
     materialize("ModProbe.uproject.in", root / "ModProbe.uproject")
-    materialize("DefaultEngine.ini.in", root / "Config/DefaultEngine.ini", BUNDLE=bundle, TEAM=team)
+    materialize("DefaultEngine.ini.in", root / "Config/DefaultEngine.ini")
     materialize("DefaultGame.ini.in", root / "Config/DefaultGame.ini")
     for kind, name in (("Game", PROJECT), ("Editor", PROJECT + "Editor")):
         materialize("Probe.Target.cs.in", root / f"Source/{name}.Target.cs", NAME=name, KIND=kind)
@@ -102,12 +94,12 @@ class GamePipeline:
         self.game.build()
         self.game.verify()
 
-    def commandlet(self, project, task, argument, label):
+    def commandlet(self, project, task, *arguments, label, timeout=1800):
         command = [
             self.job.editor_executable,
             project,
             f"-run={task}",
-            argument,
+            *arguments,
             "-unattended",
             "-NullRHI",
             "-NoSound",
@@ -118,7 +110,31 @@ class GamePipeline:
         ]
         if self.job.host.platform == "Mac":
             command.extend(MAC_HEADLESS_ARGS)
-        execute(command, project.parent, self.editor.environment, self.logs / f"{label}.log")
+        execute(command, project.parent, self.editor.environment, self.logs / f"{label}.log", timeout=timeout)
+
+    def cook_ios(self):
+        """Cook the entry map with the Mac Editor without packaging or deploying an IPA."""
+        self.commandlet(
+            self.project,
+            "Cook",
+            f"-TargetPlatform={self.target.cook}",
+            "-Map=/Engine/Maps/Entry",
+            label="cook-ios",
+            timeout=290 * 60,
+        )
+
+    def verify_ios(self):
+        from ios_build import verify_products
+
+        evidence = verify_products(self.game)
+        evidence.update(
+            commit=self.job.candidate["commit"],
+            run=os.environ["GITHUB_RUN_ID"],
+            target=self.target.cook_target,
+            cook=self.target.cook,
+        )
+        write_json(self.job.work / "ios-build.json", evidence)
+        output("ios-build", json.dumps(evidence))
 
     def author_plugin(self):
         execute(
@@ -178,7 +194,7 @@ class GamePipeline:
         )
         if key == "mixed":
             asset = root / "Content/BP_Probe.uasset"
-            self.commandlet(self.project, "MakeProbeAsset", f"-AssetOutput={asset}", "create-blueprint")
+            self.commandlet(self.project, "MakeProbeAsset", f"-AssetOutput={asset}", label="create-blueprint")
             require(asset.is_file() and asset.stat().st_size, "Editor did not save the Blueprint")
 
         request = root / "Saved/ModPackaging/CI/Request.json"
@@ -196,7 +212,7 @@ class GamePipeline:
                 "timeoutMinutes": 25,
             },
         )
-        self.commandlet(project, "ModPackage", f"-Request={request}", f"package-{key}")
+        self.commandlet(project, "ModPackage", f"-Request={request}", label=f"package-{key}")
         result = json_object(request.with_name("Result.json"))
         require(result["status"] == "Packaged", result.get("error", "Mod packaging failed"))
         require(Path(result["artifact"]).resolve(strict=True) == destination, "Unexpected packaged Mod path")
@@ -279,10 +295,6 @@ class GamePipeline:
             import android_device
 
             android_device.launch(self.archive, token, self.logs)
-        elif self.target.platform == "IOS":
-            import ios_device
-
-            ios_device.launch(self.archive, token, self.logs)
         else:
             self.launch_desktop(token)
         evidence = {

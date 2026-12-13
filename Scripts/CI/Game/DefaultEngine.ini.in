@@ -20,11 +20,10 @@ MinSDKVersion=26
 bSupportsIPad=True
 bSupportsIPhone=True
 bAutomaticSigning=False
-BundleIdentifier=@BUNDLE@
+BundleIdentifier=com.nelaric.modprobe
 
 [/Script/MacTargetPlatform.XcodeProjectSettings]
 bUseModernXcode=True
 bUseAutomaticCodeSigning=False
 bMacSignToRunLocally=True
-BundleIdentifier=@BUNDLE@
-CodeSigningTeam=@TEAM@
+BundleIdentifier=com.nelaric.modprobe
