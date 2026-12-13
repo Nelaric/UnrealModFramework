@@ -1,4 +1,7 @@
 ; Copyright (c) 2026 Nelaric Contributors
+[ModSDK]
+PluginName=ModProbeModSDK
+
 [ModLoader]
 bLoadAtStartup=False
 bWatchForChanges=False
