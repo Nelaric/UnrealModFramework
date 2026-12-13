@@ -274,9 +274,9 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	}
 	// Versioned bundles keep the Editor and GameExport plugins separate. The
 	// packager resolves resources from the plugin that owns DevelopmentEditor.
-	const fs::path Plugins = SDK / "Plugins";
-	const fs::path Author = Plugins / PluginSources::DevelopmentPluginName;
-	StageFiles::CopyTree(Bundle / "Plugins", Plugins);
+	const fs::path PluginDirectory = SDK / "Plugins";
+	const fs::path Author = PluginDirectory / PluginSources::DevelopmentPluginName;
+	StageFiles::CopyTree(Bundle / "Plugins", PluginDirectory);
 	if (!Manifest.at("wasmProgram").is_null())
 	{
 		const auto& Editor = Manifest.at("editor");
