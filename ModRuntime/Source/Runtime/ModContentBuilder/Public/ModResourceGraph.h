@@ -24,17 +24,18 @@ MODCONTENTBUILDER_API FString ComputePackageResourceKey(const FPortablePackage& 
                                                         const FModPlatformProfile& Profile, uint64& SurfaceBytes,
                                                         FString& Error);
 
-/** @brief Builds and inlines each resource before native package linking.
+/** @brief Builds resources and combines their external payloads.
  * @param Package Validated package owned exclusively by this worker.
  * @param Profile Immutable snapshot used for the package cache key.
+ * @param Bulk Receives the package's external payload on success.
  * @param IsCancelled Reports deadline expiration or caller cancellation.
  * @param Error Receives the first planning, build or relocation error.
  * @pre DecodeContent validated the package and all graph references.
  * @post Success consumes the resource slots, rebases script boundaries
  * and leaves only package-local name and object fixups.
- * @return False leaves Package unchanged. Completed resources may be
+ * @return False leaves Package and Bulk unchanged. Resources may be
  * reused from authenticated local cache on a later attempt.
  */
 MODCONTENTBUILDER_API bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Profile,
-                                              TFunctionRef<bool()> IsCancelled, FString& Error);
+                                              TArray<uint8>& Bulk, TFunctionRef<bool()> IsCancelled, FString& Error);
 } // namespace ModContent

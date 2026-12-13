@@ -207,12 +207,16 @@ bool BuildPackage(FPortablePackage& Source, const FModPlatformProfile& Profile, 
                   TFunctionRef<bool()> IsCancelled, FNativePackage& Native, FString& Error)
 {
 	FLinkedPackage Linked;
-	if (!MaterializePackage(Source, Profile, IsCancelled, Error) || !ContinueBuild(IsCancelled, Error) ||
+	TArray<uint8> Bulk;
+	if (!MaterializePackage(Source, Profile, Bulk, IsCancelled, Error) || !ContinueBuild(IsCancelled, Error) ||
 	    (!Profile.bIoStore && !OrderLegacyExports(Source, IsCancelled, Error)) || !LinkPackage(Source, Linked, Error) ||
 	    !ContinueBuild(IsCancelled, Error))
 	{
 		return false;
 	}
+	// LinkPackage replaces the complete output. Compact bulk headers
+	// already contain offsets into this separate package stream.
+	Linked.Bulk = MoveTemp(Bulk);
 	ReleaseStreams(Source);
 	if (Profile.bIoStore)
 	{

@@ -81,6 +81,10 @@ struct FModPlatformProfile
 	bool bDxt5Normals = false;
 	/// The current target supports virtual texture page streaming.
 	bool bVirtualTexturing = false;
+	/// Whether the host streams high resolution texture mips.
+	bool bTextureStreaming = false;
+	/// Minimum number of texture mips kept resident by the host.
+	int32 MinResidentTextureMips = 0;
 };
 
 /** @brief One fully built data span. Name references are still local to this
@@ -94,5 +98,9 @@ struct FResourceArtifact
 	TArray<FString> Names;
 	/// Name fixups with byte offsets relative to Bytes.
 	TArray<FRelocation> Relocations;
+	/// Contiguous external payloads in local offset order.
+	TArray<uint8> Bulk;
+	/// Positions in Bytes of int64 offsets relative to Bulk.
+	TArray<int32> BulkOffsets;
 };
 } // namespace ModContent

@@ -13,8 +13,8 @@ namespace ModContent
  * bulk serialization.
  * @param Slot Texture resource slot containing uncompressed pixel planes.
  * @param Profile Capabilities of the running renderer.
- * @param Out Receives the platform payload with local pixel format name
- * relocation.
+ * @param Out Receives the platform payload, optional streaming pixels
+ * and resource-local name and bulk offset fixups.
  * @param Error Receives a diagnostic if a descriptor or device is
  * incompatible.
  * @validation Checks the full mip layout, precision, sizes and active RHI

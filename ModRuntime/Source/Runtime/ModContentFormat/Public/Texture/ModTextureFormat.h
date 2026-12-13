@@ -14,6 +14,12 @@
 /// Platform-independent texture inputs for the Texture resource slot.
 namespace ModContent::Texture
 {
+/** @brief Version two allows the target to stream ordinary 2D mips.
+ * @details Both versions store the same complete pyramid. Version one
+ * keeps ordinary mips resident and retains its virtual texture protocol.
+ */
+inline constexpr uint32 StreamableVersion = 2;
+
 /// Shapes with distinct slice and mip rules.
 enum class EShape : uint8
 {
@@ -158,4 +164,16 @@ struct FDescription
 		return Shape == EShape::Volume ? FMath::Max(Slices >> Level, 1) : Slices;
 	}
 };
+
+/** @brief Checks whether the pyramid can have a streamed mip prefix.
+ * @param Desc Portable texture metadata before target mip limits.
+ * @return True for an ordinary power-of-two GPU plane with at least
+ * two mip levels remaining after the authored LOD bias.
+ */
+inline bool IsStreamable(const FDescription& Desc)
+{
+	return Desc.HasValidDimensions() && Desc.Shape == EShape::Plane && Desc.Usage < EUsage::CPU && !Desc.TileSize &&
+	       Desc.Levels - Desc.LodBias >= 2 && FMath::IsPowerOfTwo(static_cast<uint32>(Desc.Width)) &&
+	       FMath::IsPowerOfTwo(static_cast<uint32>(Desc.Height));
+}
 } // namespace ModContent::Texture

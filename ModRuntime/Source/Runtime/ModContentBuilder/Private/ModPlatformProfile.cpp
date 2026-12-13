@@ -5,9 +5,11 @@
 #include "ModPlatformProfile.h"
 
 #include "Audio/ModAudioBuilder.h"
+#include "ContentStreaming.h"
 #include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
+#include "Engine/Texture.h"
 #include "GPUSkinPublicDefs.h"
 #include "GPUSkinVertexFactory.h"
 #include "HAL/IConsoleManager.h"
@@ -86,6 +88,14 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 	if (GUsingNullRHI || IsRunningCookCommandlet())
 	{
 		return;
+	}
+	// Capture the manager's decision after platform and command-line
+	// overrides. A worker must not create or query the streaming manager.
+	const FStreamingManagerCollection* Streaming = IStreamingManager::Get_Concurrent();
+	Profile.bTextureStreaming = GRHISupportsTextureStreaming && Streaming && Streaming->IsTextureStreamingEnabled();
+	if (Profile.bTextureStreaming)
+	{
+		Profile.MinResidentTextureMips = UTexture::GetStaticMinTextureResidentMipCount();
 	}
 	CaptureRenderTargetLimits(Profile);
 	Profile.bRayTracing = IsRayTracingEnabled(ShaderPlatform);

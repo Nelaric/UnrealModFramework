@@ -438,6 +438,14 @@ bool CompileTexture(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mod
 		Error = TEXT("Unsupported or invalid texture source and mip settings for ") + Asset->GetPathName();
 		return false;
 	}
+	// Only encode author intent here. The player's device determines
+	// the resident mip count and whether streaming is available.
+	if (IsStreamable(Desc) && !Asset->NeverStream && Asset->LODGroup != TEXTUREGROUP_UI &&
+	    Asset->MipGenSettings != TMGS_NoMipmaps && Asset->MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
+	    Asset->GetArchetype() == UTexture2D::StaticClass()->GetDefaultObject())
+	{
+		Slot.Version = StreamableVersion;
+	}
 	if (!AddResource(MoveTemp(Slot)))
 	{
 		return false;

@@ -238,18 +238,82 @@ bool CheckCollisionMode(const FPortablePackage& Package, const FResourceSlot& Sl
 	return Mode == 0;
 }
 
-bool CheckVirtualTexture(const FResourceSlot& Slot, TConstArrayView<FPropertySpan> Spans)
+// A byte backed by a texture group and a scoped enum both serialize
+// their enumerator as one FName in a tagged property stream.
+FStringView TextureEnum(const FPortablePackage& Package, const FPropertySpan& Span, FStringView Type, FStringView Enum)
 {
+	if (Span.Type != Type || Span.Parameter != Enum || Span.ArrayIndex || Span.Size != 8 ||
+	    Span.Relocations.Num() != 1 || Span.Relocations[0].Kind != ERelocation::Name || Span.Relocations[0].Number)
+	{
+		return {};
+	}
+	return Package.Names[Span.Relocations[0].Index];
+}
+
+bool AllowsMipStreaming(const FPortablePackage& Package, const FPropertySpan& Span)
+{
+	if (Span.Name.Equals(TEXT("NeverStream"), ESearchCase::IgnoreCase))
+	{
+		return Span.Type == TEXT("BoolProperty") && !Span.ArrayIndex && !Span.bBoolValue;
+	}
+	if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase))
+	{
+		const FStringView Group = TextureEnum(Package, Span, TEXT("ByteProperty"), TEXT("TextureGroup"));
+		return Group.StartsWith(TEXT("TEXTUREGROUP_")) &&
+		       !Group.Equals(TEXT("TEXTUREGROUP_UI"), ESearchCase::IgnoreCase) &&
+		       !Group.Equals(TEXT("TEXTUREGROUP_MAX"), ESearchCase::IgnoreCase);
+	}
+	if (Span.Name.Equals(TEXT("MipLoadOptions"), ESearchCase::IgnoreCase))
+	{
+		const FStringView Mode = TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
+		return Mode == TEXT("ETextureMipLoadOptions::Default") || Mode == TEXT("ETextureMipLoadOptions::AllMips");
+	}
+	if (Span.Name.Equals(TEXT("Availability"), ESearchCase::IgnoreCase))
+	{
+		return TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureAvailability")) ==
+		       TEXT("ETextureAvailability::GPU");
+	}
+	return true;
+}
+
+bool CheckTextureStreaming(const FPortablePackage& Package, const FPortableExport& Object, const FResourceSlot& Slot,
+                           TConstArrayView<FPropertySpan> Spans)
+{
+	const bool bStreamable = Slot.Version == Texture::StreamableVersion;
+	if (bStreamable)
+	{
+		// Delta properties can omit NeverStream and LODGroup. Their
+		// defaults are known only for the native texture archetype.
+		if (Object.Template >= 0 || Object.Class >= 0)
+		{
+			return false;
+		}
+		const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
+		if (Defaults.Outer != Package.Imports[-Object.Class - 1].Outer ||
+		    Defaults.ClassPackage != TEXT("/Script/Engine") || Defaults.ClassName != TEXT("Texture2D") ||
+		    Defaults.ObjectName != TEXT("Default__Texture2D"))
+		{
+			return false;
+		}
+	}
 	bool bVirtual = false;
 	for (const FPropertySpan& Span : Spans)
 	{
-		if (!Span.Number && !Span.bSkipped && Span.Name == TEXT("VirtualTextureStreaming"))
+		if (Span.Number || Span.bSkipped)
+		{
+			continue;
+		}
+		if (Span.Name.Equals(TEXT("VirtualTextureStreaming"), ESearchCase::IgnoreCase))
 		{
 			if (Span.Type != TEXT("BoolProperty") || Span.ArrayIndex)
 			{
 				return false;
 			}
 			bVirtual = Span.bBoolValue;
+		}
+		else if (bStreamable && !AllowsMipStreaming(Package, Span))
+		{
+			return false;
 		}
 	}
 	FMemoryReader Reader(Slot.Input, true);
@@ -327,9 +391,9 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 			Error = TEXT("The body collision rule disagrees with its geometry.");
 			return false;
 		}
-		if (Slot.Kind == TEXT("Texture") && !CheckVirtualTexture(Slot, Spans))
+		if (Slot.Kind == TEXT("Texture") && !CheckTextureStreaming(Package, Object, Slot, Spans))
 		{
-			Error = TEXT("Virtual texture streaming and the tile layout disagree.");
+			Error = TEXT("Texture streaming properties disagree with the mip layout.");
 			return false;
 		}
 		if (Slot.Kind == Sound::SourceBusKind && !CheckSourceBus(Package, Object, Spans, Slot))

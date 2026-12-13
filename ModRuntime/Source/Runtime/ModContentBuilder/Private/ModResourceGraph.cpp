@@ -18,8 +18,10 @@
 #include "Texture/ModTextureBuilder.h"
 
 #include "Algo/Reverse.h"
+#include "HAL/PlatformMemory.h"
 #include "Misc/EngineVersion.h"
 #include "ModDerivedData.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -44,6 +46,8 @@ void TextureSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields
 	Fields.Add(LexToString(Profile.MaxTextureDimension));
 	Fields.Add(LexToString(Profile.bDxt5Normals));
 	Fields.Add(LexToString(Profile.bVirtualTexturing));
+	Fields.Add(LexToString(Profile.bTextureStreaming));
+	Fields.Add(LexToString(Profile.MinResidentTextureMips));
 	Fields.Append(Profile.PixelFormats);
 }
 
@@ -112,7 +116,7 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), 2, BuildTexture, TextureSettings},
+    {TEXT("Texture"), 3, BuildTexture, TextureSettings},
     {TEXT("Material"), 8, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},
@@ -221,9 +225,12 @@ struct FResourcePlan
 	}
 };
 
-// The cached stream is local to the engine and platform. Put the variable
-// metadata and then a fixed-size payload length at the end to reuse the
-// allocation for large resources on both cache hits and misses.
+// Existing resident records end in the inline byte count. The high bit
+// marks an additional bulk prefix, a fixup count after the two original
+// counts, and a bulk byte count immediately before the final word. Both
+// payloads and the local fixups are authenticated as one cache record.
+constexpr uint32 HasBulk = 1u << 31;
+
 bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 {
 	TArray<uint8> Record;
@@ -233,19 +240,39 @@ bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 	}
 	FMemoryReader Reader(Record, true);
 	Reader.ArMaxSerializeSize = NAME_SIZE;
-	const int32 Trailer = Record.Num() - 4;
+	int32 Trailer = Record.Num() - 4;
 	Reader.Seek(Trailer);
-	int32 Size = 0;
-	Reader << Size;
-	if (Size <= 0 || Size > Trailer - 8 || Trailer - Size > MaxResourceMetadata)
+	uint32 SizeWord = 0;
+	Reader << SizeWord;
+	const int32 Size = static_cast<int32>(SizeWord & ~HasBulk);
+	int32 BulkSize = 0;
+	if (SizeWord & HasBulk)
+	{
+		Trailer -= 4;
+		Reader.Seek(Trailer);
+		Reader << BulkSize;
+		if (BulkSize <= 0 || BulkSize > Trailer - 12)
+		{
+			return false;
+		}
+	}
+	if (Size <= 0 || Size > Trailer - BulkSize - (BulkSize ? 12 : 8) || Trailer - BulkSize - Size > MaxResourceMetadata)
 	{
 		return false;
 	}
-	Reader.Seek(Size);
-	int32 Names = 0, Fixups = 0;
+	Reader.Seek(BulkSize + Size);
+	int32 Names = 0, Fixups = 0, BulkFixups = 0;
 	Reader << Names << Fixups;
-	if (Names < 0 || Names > MaxResourceNames || Fixups < 0 || Fixups > MaxResourceFixups ||
-	    Names * 4 + Fixups * 12 > Trailer - Reader.Tell())
+	if (BulkSize)
+	{
+		Reader << BulkFixups;
+		if (BulkFixups <= 0 || BulkFixups > MaxResourceFixups)
+		{
+			return false;
+		}
+	}
+	if (Names < 0 || Names > MaxResourceNames || Fixups < 0 || Fixups > MaxResourceFixups - BulkFixups ||
+	    Names * 4 + Fixups * 12 + BulkFixups * 4 > Trailer - Reader.Tell())
 	{
 		return false;
 	}
@@ -259,7 +286,7 @@ bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 			return false;
 		}
 	}
-	if (Reader.Tell() + Fixups * 12 != Trailer)
+	if (Reader.Tell() + Fixups * 12 + BulkFixups * 4 != Trailer)
 	{
 		return false;
 	}
@@ -269,23 +296,49 @@ bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 		Fixup.Kind = ERelocation::Name;
 		Reader << Fixup.Offset << Fixup.Index << Fixup.Number;
 	}
-	if (Reader.IsError())
+	Cached.BulkOffsets.SetNumUninitialized(BulkFixups);
+	for (int32& Position : Cached.BulkOffsets)
+	{
+		Reader << Position;
+	}
+	if (Reader.IsError() || Reader.Tell() != Trailer)
 	{
 		return false;
 	}
-	Record.SetNum(Size, EAllowShrinking::No);
-	Cached.Bytes = MoveTemp(Record);
+	if (BulkSize)
+	{
+		Cached.Bytes.Append(Record.GetData() + BulkSize, Size);
+		Record.SetNum(BulkSize);
+		Cached.Bulk = MoveTemp(Record);
+	}
+	else
+	{
+		Record.SetNum(Size, EAllowShrinking::No);
+		Cached.Bytes = MoveTemp(Record);
+	}
 	Out = MoveTemp(Cached);
 	return true;
 }
 
 void StoreResource(const FString& Key, FResourceArtifact& Resource)
 {
-	int32 Size = Resource.Bytes.Num();
+	const int32 Size = Resource.Bytes.Num();
+	int32 BulkSize = Resource.Bulk.Num();
 	int32 Names = Resource.Names.Num();
 	int32 Fixups = Resource.Relocations.Num();
-	FMemoryWriter Writer(Resource.Bytes, true, true);
+	int32 BulkFixups = Resource.BulkOffsets.Num();
+	// Keep the large payload at the beginning so a cache hit can reuse it.
+	TArray<uint8>& Record = BulkSize ? Resource.Bulk : Resource.Bytes;
+	FMemoryWriter Writer(Record, true, true);
+	if (BulkSize)
+	{
+		Writer.Serialize(Resource.Bytes.GetData(), Size);
+	}
 	Writer << Names << Fixups;
+	if (BulkSize)
+	{
+		Writer << BulkFixups;
+	}
 	for (FString& Name : Resource.Names)
 	{
 		Writer << Name;
@@ -294,25 +347,78 @@ void StoreResource(const FString& Key, FResourceArtifact& Resource)
 	{
 		Writer << Fixup.Offset << Fixup.Index << Fixup.Number;
 	}
-	Writer << Size;
+	if (BulkSize)
+	{
+		for (int32& Position : Resource.BulkOffsets)
+		{
+			Writer << Position;
+		}
+		Writer << BulkSize;
+	}
+	uint32 SizeWord = static_cast<uint32>(Size) | (BulkSize ? HasBulk : 0u);
+	Writer << SizeWord;
 	if (!Writer.IsError())
 	{
 		// Unwritable derived data must not make the freshly built resource unusable.
-		WriteDerivedData(ECacheLayer::Resource, Key, Resource.Bytes);
+		WriteDerivedData(ECacheLayer::Resource, Key, Record);
 	}
-	Resource.Bytes.SetNum(Size, EAllowShrinking::No);
+	Record.SetNum(BulkSize ? BulkSize : Size, EAllowShrinking::No);
+}
+
+// Compact headers contain flags, element count, stored size and an
+// int64 offset. Both sizes describe the same uncompressed byte span.
+// Scan the sorted name fixups once to protect all four fields.
+bool ValidBulk(const FResourceArtifact& Resource)
+{
+	constexpr uint32 Flags = BULKDATA_PayloadAtEndOfFile | BULKDATA_PayloadInSeperateFile |
+	                         BULKDATA_Force_NOT_InlinePayload | BULKDATA_NoOffsetFixUp;
+	int32 Name = 0;
+	int32 End = 0;
+	int32 Consumed = 0;
+	for (const int32 Position : Resource.BulkOffsets)
+	{
+		if (Position < End + 12 || Position > Resource.Bytes.Num() - 8)
+		{
+			return false;
+		}
+		const int32 Start = Position - 12;
+		End = Position + 8;
+		while (Name < Resource.Relocations.Num() && Resource.Relocations[Name].Offset + 8 <= Start)
+		{
+			++Name;
+		}
+		if (Name < Resource.Relocations.Num() && Resource.Relocations[Name].Offset < End)
+		{
+			return false;
+		}
+		const uint8* Header = Resource.Bytes.GetData() + Start;
+		const int32 Size = FPlatformMemory::ReadUnaligned<int32>(Header + 4);
+		if (FPlatformMemory::ReadUnaligned<uint32>(Header) != Flags || Size <= 0 ||
+		    Size > Resource.Bulk.Num() - Consumed || FPlatformMemory::ReadUnaligned<int32>(Header + 8) != Size ||
+		    FPlatformMemory::ReadUnaligned<int64>(Header + 12) != Consumed)
+		{
+			return false;
+		}
+		Consumed += Size;
+	}
+	return Consumed == Resource.Bulk.Num();
 }
 
 // Check the producer's output protocol before saving it or relocating
 // it, including when authenticated records originated in a prior process.
 bool ValidResource(const FResourceArtifact& Resource, int64& MetadataBytes)
 {
-	if (Resource.Bytes.IsEmpty() || Resource.Bytes.Num() > MaxSectionSize || Resource.Names.Num() > MaxResourceNames ||
-	    Resource.Relocations.Num() > MaxResourceFixups)
+	if (Resource.Bytes.IsEmpty() || Resource.Bytes.Num() > MaxSectionSize - Resource.Bulk.Num() ||
+	    Resource.Names.Num() > MaxResourceNames ||
+	    Resource.Relocations.Num() > MaxResourceFixups - Resource.BulkOffsets.Num())
 	{
 		return false;
 	}
 	MetadataBytes = 12 + int64(Resource.Relocations.Num()) * sizeof(FRelocation);
+	if (!Resource.Bulk.IsEmpty())
+	{
+		MetadataBytes += 8 + int64(Resource.BulkOffsets.Num()) * sizeof(int32);
+	}
 	for (const FString& Name : Resource.Names)
 	{
 		int32 NullIndex;
@@ -333,7 +439,7 @@ bool ValidResource(const FResourceArtifact& Resource, int64& MetadataBytes)
 		}
 		Start = Fixup.Offset + 8;
 	}
-	return MetadataBytes <= MaxResourceMetadata;
+	return MetadataBytes <= MaxResourceMetadata && ValidBulk(Resource);
 }
 
 bool BuildResources(const FResourcePlan& Plan, const FPortablePackage& Package, const FModPlatformProfile& Profile,
@@ -368,13 +474,13 @@ bool BuildResources(const FResourcePlan& Plan, const FPortablePackage& Package, 
 			}
 			if (!ValidResource(Resource, MetadataBytes))
 			{
-				Error = TEXT("Invalid native resource or name fixup produced by ") + Slot.Kind;
+				Error = TEXT("Invalid native resource or fixup produced by ") + Slot.Kind;
 				return false;
 			}
 		}
 		MetadataLeft -= MetadataBytes;
 		NamesLeft -= Resource.Names.Num();
-		BytesLeft -= Resource.Bytes.Num();
+		BytesLeft -= Resource.Bytes.Num() + Resource.Bulk.Num();
 		if (MetadataLeft < 0 || NamesLeft < 0 || BytesLeft < 0)
 		{
 			Error = TEXT("Materialized package exceeds the resource budget.");
@@ -384,7 +490,7 @@ bool BuildResources(const FResourcePlan& Plan, const FPortablePackage& Package, 
 		{
 			return Cancel(Error);
 		}
-		if (bCache && !bHit && MetadataBytes <= MaxSectionSize - Resource.Bytes.Num())
+		if (bCache && !bHit && MetadataBytes <= MaxSectionSize - Resource.Bytes.Num() - Resource.Bulk.Num())
 		{
 			StoreResource(Key, Resource);
 		}
@@ -452,15 +558,48 @@ struct FReplacement
 	}
 };
 
-bool ReplaceMarkers(FPortablePackage& Package, TArray<FResourceArtifact>& Resources, TFunctionRef<bool()> IsCancelled,
-                    FString& Error)
+bool ReplaceMarkers(FPortablePackage& Package, TArray<FResourceArtifact>& Resources, TArray<uint8>& Bulk,
+                    TFunctionRef<bool()> IsCancelled, FString& Error)
 {
+	// BuildResources bounded the sum of both streams. Use declaration
+	// order so all references to a shared slot address the same bytes.
+	int32 BulkSize = 0;
+	for (const FResourceArtifact& Resource : Resources)
+	{
+		BulkSize += Resource.Bulk.Num();
+	}
+	TArray<uint8> Combined;
+
 	// Each slot owns one immutable block of local names. After rebasing
 	// these indices, the native linker interns duplicate display names
 	// across the package while preserving numbered names and display case.
 	int32 NameCount = Package.Names.Num();
 	for (FResourceArtifact& Resource : Resources)
 	{
+		if (IsCancelled())
+		{
+			return Cancel(Error);
+		}
+		if (!Resource.Bulk.IsEmpty())
+		{
+			const int64 Base = Combined.Num();
+			for (const int32 Position : Resource.BulkOffsets)
+			{
+				uint8* Field = Resource.Bytes.GetData() + Position;
+				const int64 Offset = Base + FPlatformMemory::ReadUnaligned<int64>(Field);
+				FMemory::Memcpy(Field, &Offset, sizeof(Offset));
+			}
+			if (Resource.Bulk.Num() == BulkSize)
+			{
+				Combined = MoveTemp(Resource.Bulk);
+			}
+			else
+			{
+				Combined.Reserve(BulkSize);
+				Combined.Append(Resource.Bulk);
+				Resource.Bulk.Empty();
+			}
+		}
 		for (FRelocation& Name : Resource.Relocations)
 		{
 			Name.Index += NameCount;
@@ -468,7 +607,7 @@ bool ReplaceMarkers(FPortablePackage& Package, TArray<FResourceArtifact>& Resour
 		NameCount += Resource.Names.Num();
 	}
 
-	int64 BytesLeft = MaxSectionSize;
+	int64 BytesLeft = MaxSectionSize - BulkSize;
 	int64 FixupsLeft = MaxResourceMetadata / sizeof(FRelocation);
 	TArray<FReplacement> Replacements;
 	for (FPortableExport& Object : Package.Exports)
@@ -519,6 +658,7 @@ bool ReplaceMarkers(FPortablePackage& Package, TArray<FResourceArtifact>& Resour
 		Replacement.Commit();
 	}
 	Package.Resources.Empty();
+	Bulk = MoveTemp(Combined);
 	return true;
 }
 } // namespace ResourceGraph
@@ -545,8 +685,8 @@ FString ComputePackageResourceKey(const FPortablePackage& Package, const FModPla
 	return Key;
 }
 
-bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled,
-                        FString& Error)
+bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Profile, TArray<uint8>& Bulk,
+                        TFunctionRef<bool()> IsCancelled, FString& Error)
 {
 	if (IsCancelled())
 	{
@@ -559,12 +699,13 @@ bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Pr
 	}
 	if (Package.Resources.IsEmpty())
 	{
+		Bulk.Empty();
 		return true;
 	}
 	ResourceGraph::FResourcePlan Plan;
 	TArray<FResourceArtifact> Resources;
 	return Plan.Prepare(Package.Resources, Profile, IsCancelled, Error) &&
 	       ResourceGraph::BuildResources(Plan, Package, Profile, IsCancelled, Resources, Error) &&
-	       ResourceGraph::ReplaceMarkers(Package, Resources, IsCancelled, Error);
+	       ResourceGraph::ReplaceMarkers(Package, Resources, Bulk, IsCancelled, Error);
 }
 } // namespace ModContent

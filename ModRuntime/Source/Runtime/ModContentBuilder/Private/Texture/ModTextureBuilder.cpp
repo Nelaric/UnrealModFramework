@@ -2,10 +2,9 @@
 /** @file ModTextureBuilder.cpp
  * @brief Encodes a UE 5.6 texture platform stream from a portable pyramid on
  * the preparation worker.
- * @details Pixel formats come from the captured RHI capabilities. All
- * address fixups are local
- * to this image or resolved by the native loader when it encounters inline
- * bulk bytes.
+ * @details Pixel formats and mip residency use captured host capabilities.
+ * The package writer rebases external mip offsets. The native loader
+ * resolves the positions of inline pixels.
  */
 #include "ModTextureBuilder.h"
 
@@ -56,13 +55,14 @@ bool IsPixelLayoutValid(const FDescription& Desc)
 
 bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 {
-	if (Slot.Version != 1 || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > MaxSectionSize)
+	if ((Slot.Version != 1 && Slot.Version != StreamableVersion) || !Slot.Dependencies.IsEmpty() ||
+	    Slot.Input.IsEmpty() || Slot.Input.Num() > MaxSectionSize)
 	{
 		return false;
 	}
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
 	Desc.Serialize(Reader);
-	if (Reader.IsError() || !IsPixelLayoutValid(Desc))
+	if (Reader.IsError() || !IsPixelLayoutValid(Desc) || (Slot.Version == StreamableVersion && !IsStreamable(Desc)))
 	{
 		return false;
 	}
@@ -218,20 +218,62 @@ void WritePixels(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, con
 	}
 }
 
-void WriteInlineMip(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, const FDescription& Desc,
-                    bool bDxt5Normals)
+int32 FirstResidentMip(const FMips& Mips, int32 First, EPixelFormat Format, int32 MinResidentMips)
 {
-	// Both package loaders read this compact bulk metadata when the package has no resource table.
-	// Inline offsets are rebound by the loader to its actual export stream position.
-	uint32 Flags = BULKDATA_ForceInlinePayload | BULKDATA_SingleUse;
+	// Work in source mip indices. A bias or device limit can strip the
+	// whole streaming prefix, but cannot reduce the required inline tail.
+	const int32 LastStart = Mips.Num() - FMath::Max(1, MinResidentMips);
+	const FPixelFormatInfo& Info = GPixelFormats[Format];
+	int32 Level = First;
+	while (Level < LastStart)
+	{
+		// Each possible top mip must be a whole number of device blocks.
+		// The selected format already meets this condition at First.
+		const FMipView& Next = Mips[Level + 1];
+		if (Next.Width % Info.BlockSizeX || Next.Height % Info.BlockSizeY)
+		{
+			break;
+		}
+		++Level;
+	}
+	return Level;
+}
+
+bool WriteMip(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, const FDescription& Desc, bool bDxt5Normals,
+              FResourceArtifact* External)
+{
+	// Both package readers accept explicit compact bulk metadata when
+	// the package has no bulk resource table.
+	uint32 Flags = External ? BULKDATA_PayloadAtEndOfFile | BULKDATA_PayloadInSeperateFile |
+	                              BULKDATA_Force_NOT_InlinePayload | BULKDATA_NoOffsetFixUp
+	                        : BULKDATA_ForceInlinePayload | BULKDATA_SingleUse;
 	int32 Size = static_cast<int32>(EncodedSize(Format, Mip));
-	int64 InlineOffset = 0;
-	Writer << Flags << Size << Size << InlineOffset;
-	WritePixels(Writer, Mip, Format, Desc, bDxt5Normals);
+	Writer << Flags << Size << Size;
+	if (External)
+	{
+		// External offsets are relative to this resource until package
+		// assembly. Only the metadata contributes to the format skip size.
+		int64 Offset = External->Bulk.Num();
+		External->BulkOffsets.Add(static_cast<int32>(Writer.Tell()));
+		Writer << Offset;
+		FMemoryWriter BulkWriter(External->Bulk, true, true);
+		WritePixels(BulkWriter, Mip, Format, Desc, bDxt5Normals);
+		if (BulkWriter.IsError() || BulkWriter.Tell() != Offset + Size)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		int64 InlineOffset = 0;
+		Writer << InlineOffset;
+		WritePixels(Writer, Mip, Format, Desc, bDxt5Normals);
+	}
 	int32 Width = Mip.Width;
 	int32 Height = Mip.Height;
 	int32 Depth = Desc.Shape == EShape::Cube ? 1 : Mip.Planes;
 	Writer << Width << Height << Depth;
+	return !Writer.IsError();
 }
 
 void WriteCpuCopy(FArchive& Writer, const FDescription& Desc, const FMipView& Source)
@@ -247,7 +289,7 @@ void WriteCpuCopy(FArchive& Writer, const FDescription& Desc, const FMipView& So
 }
 
 bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescription& Desc, const FMips& Mips,
-                  int32 First, bool bDxt5Normals)
+                  int32 First, int32 FirstInline, bool bDxt5Normals)
 {
 	FMemoryWriter Writer(Output.Bytes, true);
 	FString Name(GetPixelFormatString(Format));
@@ -283,13 +325,19 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 		{
 			Placeholder[Alpha] = 255;
 		}
-		WriteInlineMip(Writer, {4, 4, 1, Placeholder}, Format, Desc, bDxt5Normals);
+		if (!WriteMip(Writer, {4, 4, 1, Placeholder}, Format, Desc, bDxt5Normals, nullptr))
+		{
+			return false;
+		}
 	}
 	else
 	{
 		for (int32 Level = First; Level < First + Count; ++Level)
 		{
-			WriteInlineMip(Writer, Mips[Level], Format, Desc, bDxt5Normals);
+			if (!WriteMip(Writer, Mips[Level], Format, Desc, bDxt5Normals, Level < FirstInline ? &Output : nullptr))
+			{
+				return false;
+			}
 		}
 	}
 	Writer << bVirtual;
@@ -355,9 +403,14 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 		return false;
 	}
 
+	const int32 FirstInline = Slot.Version == StreamableVersion && Profile.bTextureStreaming
+	                              ? FirstResidentMip(Mips, First, Format, Profile.MinResidentTextureMips)
+	                              : First;
+
 	// Reserve a conservative bound for fixed metadata, per-level headers and the CPU placeholder
 	// before converting any expanded block tail to a 32-bit memory archive.
 	int64 Bound = 4096;
+	int64 BulkBytes = 0;
 	if (Desc.TileSize)
 	{
 		Bound += VirtualTextureBound(Desc, MakeArrayView(Mips).RightChop(First), Format);
@@ -366,7 +419,12 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 	{
 		for (int32 Level = First; Level < Mips.Num(); ++Level)
 		{
-			Bound += Desc.Usage == EUsage::CPU ? Mips[Level].Bytes.Num() : EncodedSize(Format, Mips[Level]);
+			const int64 Size = Desc.Usage == EUsage::CPU ? Mips[Level].Bytes.Num() : EncodedSize(Format, Mips[Level]);
+			Bound += Size;
+			if (Level < FirstInline)
+			{
+				BulkBytes += Size;
+			}
 		}
 	}
 	if (Bound > MaxSectionSize)
@@ -375,8 +433,11 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 		return false;
 	}
 	FResourceArtifact Output;
-	Output.Bytes.Reserve(static_cast<int32>(Bound));
-	if (!WriteTexture(Output, Format, Desc, Mips, First, Profile.bDxt5Normals))
+	Output.Bytes.Reserve(static_cast<int32>(Bound - BulkBytes));
+	Output.Bulk.Reserve(static_cast<int32>(BulkBytes));
+	Output.BulkOffsets.Reserve(FirstInline - First);
+	if (!WriteTexture(Output, Format, Desc, Mips, First, FirstInline, Profile.bDxt5Normals) ||
+	    Output.Bulk.Num() != BulkBytes)
 	{
 		Error = TEXT("Texture data could not be encoded for the active platform.");
 		return false;
