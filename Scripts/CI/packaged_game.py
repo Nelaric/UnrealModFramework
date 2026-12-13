@@ -238,7 +238,9 @@ class GamePipeline:
             command.append("-cookflavor=ASTC")
         if os.name != "nt":
             command.insert(0, "bash")
-        execute(command, self.root, self.game.environment, self.logs / "cook-game.log", timeout=3600)
+        # Match the UMFCI mac-package job's budget for a cold Metal shader build.
+        cook_minutes = 290 if self.target.platform == "Mac" else 60
+        execute(command, self.root, self.game.environment, self.logs / "cook-game.log", timeout=cook_minutes * 60)
 
     def launch_desktop(self, token):
         relative = {
