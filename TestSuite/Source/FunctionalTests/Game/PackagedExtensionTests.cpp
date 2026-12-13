@@ -24,7 +24,12 @@ bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FN
 	    FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_ARCHIVE")), Policy);
 	return Test.TestTrue(*FString::Printf(TEXT("Mount %s (%s)"), *ModId, *Loaded.Detail), Loaded.IsSuccess()) &&
 	       Test.TestEqual(TEXT("Mounted fixture identity"), Loaded.Package.ModId, ModId) &&
-	       Test.TestTrue(TEXT("Mounted package contains a native extension"), Loaded.Package.HasNativeExtension());
+	       Test.TestTrue(TEXT("Mounted package contains the SDK WASM program"), !Loaded.Package.WasmCode.IsEmpty()) &&
+	       Test.TestTrue(TEXT("Mounted package declares a WASM implementation"),
+	                     Loaded.Package.Implementations.ContainsByPredicate(
+	                         [](const Loader::FModImplementation& Implementation) {
+		                         return Implementation.ExecutorKind == TEXT("Wasm") && !Implementation.Entry.IsEmpty();
+	                         }));
 }
 
 Extension::FWorldPolicy SelectFixture(const FString& ModId, const TSet<FName>& Grants)

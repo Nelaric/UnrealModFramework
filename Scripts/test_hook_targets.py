@@ -1155,7 +1155,7 @@ struct UModExtensionSubsystem {
         rejected = subprocess.run(build, env=env, capture_output=True, text=True)
         assert rejected.returncode == 1 and "does not cover" in rejected.stderr, rejected.stderr
         # These triples still exercise instrumentation and the negative stale-link check below.
-        staged_source = generated / "Diagnostics/HookSources" / unit["generated"]
+        staged_source = generated / unit["generated"]
         inputs = [staged_source if token == source.as_posix() else token for token in args_to_compile]
         run([args.clang, *inputs])
     if platform == "Linux":
