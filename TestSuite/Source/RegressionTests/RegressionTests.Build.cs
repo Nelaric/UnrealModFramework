@@ -10,7 +10,9 @@ public class RegressionTests : ModuleRules
 		PrivateDependencyModuleNames.Add("Core");
 		if (Target.Type == TargetType.Editor)
 		{
-			PrivateDependencyModuleNames.AddRange(new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI" });
+			PrivateDependencyModuleNames.AddRange(
+				new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModEnv" }
+			);
 		}
 	}
 }

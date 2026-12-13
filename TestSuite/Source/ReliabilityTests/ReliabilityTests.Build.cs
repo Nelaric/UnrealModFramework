@@ -11,13 +11,33 @@ public class ReliabilityTests : ModuleRules
 		if (Target.Type == TargetType.Game)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common", "ExportMetadata" }
+				new[]
+				{
+					"CoreUObject",
+					"Engine",
+					"Infrastructure",
+					"ModAPI",
+					"ModEnv",
+					"ModLoader",
+					"Common",
+					"ExportMetadata",
+				}
 			);
 		}
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common", "ExportMetadata" }
+				new[]
+				{
+					"CoreUObject",
+					"Engine",
+					"Infrastructure",
+					"ModAPI",
+					"ModEnv",
+					"ModLoader",
+					"Common",
+					"ExportMetadata",
+				}
 			);
 		}
 	}
