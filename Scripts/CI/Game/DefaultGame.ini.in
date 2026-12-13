@@ -10,7 +10,5 @@ bShareMaterialShaderCode=False
 +MapsToCook=(FilePath="/Engine/Maps/Entry")
 +DirectoriesToAlwaysStageAsUFS=(Path="cimods")
 
-[ModLoader]
-bLoadAtStartup=False
-bWatchForChanges=False
-bPrepareWorldAtStartup=False
+[Staging]
++AllowedConfigFiles=ModProbe/Config/DefaultGameMod.ini
