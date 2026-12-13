@@ -484,6 +484,8 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		                "\tconst auto* Game = GetTypedOuter<UGameInstance>();\n"
 		                "\treturn Game ? Game->GetWorld() : nullptr;\n}\n";
 		ModuleSource += "\nFString UModInstance::GetModId() const\n{\n\treturn {};\n}\n";
+		// An authoring instance has no mounted package identity.
+		ModuleSource += "\nFGuid UModInstance::GetModGuid() const\n{\n\treturn {};\n}\n";
 		ModuleSource += "\nbool UModInstance::AcquireWorldAPI(FName, const TCHAR*, uint64& Context, uint64& Object)\n"
 		                "{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
 		ModuleSource +=
