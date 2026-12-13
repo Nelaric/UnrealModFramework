@@ -331,8 +331,12 @@ class GamePipeline:
         ]
         if self.target.platform == "Mac":
             command.extend(MAC_HEADLESS_ARGS)
-        execute(command, executable.parent, self.game.environment, self.logs / "process.log", timeout=180)
-        report = log.read_text(encoding="utf-8-sig", errors="replace")
+        process_log = self.logs / "process.log"
+        execute(command, executable.parent, self.game.environment, process_log, timeout=180)
+        # Packaged Mac apps emit the probe result to stdout without creating the requested absolute log.
+        report_path = process_log if self.target.platform == "Mac" else log
+        report = report_path.read_text(encoding="utf-8-sig", errors="replace")
+        require(f"UMF_LOAD_FAILED {token}" not in report, "The packaged game rejected a Mod")
         require(f"UMF_LOAD_OK {token}" in report, "The packaged game did not confirm both Mod loads")
 
     def launch_game(self):
