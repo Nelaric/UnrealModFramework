@@ -96,7 +96,8 @@ public class ModWASM : ModuleRules
 			OperatingSystem.IsWindows() ? "windows-x86_64"
 			: OperatingSystem.IsMacOS() ? "darwin-x86_64"
 			: "linux-x86_64";
-		string clang = Path.Combine(ndk, "toolchains", "llvm", "prebuilt", host, "lib", "clang");
+		string toolchain = Path.Combine(ndk, "toolchains", "llvm", "prebuilt", host);
+		string clang = Path.Combine(toolchain, "lib", "clang");
 		string[] archives = Directory
 			.EnumerateDirectories(clang)
 			.Select(version => Path.Combine(version, "lib", "linux", "aarch64", "libunwind.a"))
@@ -107,17 +108,51 @@ public class ModWASM : ModuleRules
 			throw new BuildException($"Expected one Android ARM64 libunwind.a under {clang}, found {archives.Length}.");
 		}
 
-		ExternalDependencies.Add(archives[0]);
+		string objcopy = Path.Combine(
+			toolchain,
+			"bin",
+			OperatingSystem.IsWindows() ? "llvm-objcopy.exe" : "llvm-objcopy"
+		);
+		if (!File.Exists(objcopy))
+		{
+			throw new BuildException($"Missing Android NDK tool: {objcopy}");
+		}
+		string source = archives[0];
+		ExternalDependencies.Add(source);
+		ExternalDependencies.Add(objcopy);
 		string root = target.ProjectFile?.Directory.FullName ?? PluginDirectory;
 		string directory = Path.Combine(root, "Intermediate", "ModTools", "ModWASM", "Android", "arm64-v8a");
-		string library = Path.Combine(directory, "libumf_wasmtime_unwind.a");
-		byte[] data = File.ReadAllBytes(archives[0]);
-		if (!File.Exists(library) || !File.ReadAllBytes(library).SequenceEqual(data))
+		string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(source)));
+		string library = Path.Combine(directory, $"libumf_ndk_frames_{digest[..16]}.a");
+		if (!File.Exists(library) || new FileInfo(library).Length == 0)
 		{
 			Directory.CreateDirectory(directory);
 			string temporary = library + "." + Guid.NewGuid().ToString("N");
-			File.WriteAllBytes(temporary, data);
-			File.Move(temporary, library, overwrite: true);
+			// The same LLVM object defines the frame hooks and _Unwind_* routines already owned by
+			// UE's libunwindbacktrace. Keep __register_frame and __deregister_frame externally visible.
+			var start = new System.Diagnostics.ProcessStartInfo(objcopy)
+			{
+				UseShellExecute = false,
+				CreateNoWindow = true,
+				ArgumentList = { "--wildcard", "--localize-symbol=_Unwind_*", source, temporary },
+			};
+			try
+			{
+				using var process =
+					System.Diagnostics.Process.Start(start) ?? throw new BuildException($"Cannot start {objcopy}");
+				process.WaitForExit();
+				if (process.ExitCode != 0)
+				{
+					throw new BuildException(
+						$"Could not isolate Android frame registration in {source} (exit {process.ExitCode})."
+					);
+				}
+				File.Move(temporary, library, overwrite: true);
+			}
+			finally
+			{
+				File.Delete(temporary);
+			}
 		}
 		PublicAdditionalLibraries.Add(library);
 	}
