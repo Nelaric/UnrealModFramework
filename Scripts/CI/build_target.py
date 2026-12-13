@@ -289,13 +289,12 @@ class Target:
         require(phase == "game" or self.key in EDITORS, "Mobile targets cannot host an Editor")
         self.game = GAMES[self.key] if phase == "game" else None
         self.host = GAMES[self.key].host
-        self.installer_tag = engine_release_tag()
         if self.key == "ios-arm64":
             self.archive_key = self.key
             self.release_tag = engine_release_tag("UMFCI_IOS_RELEASE_TAG")
         else:
             self.archive_key = self.host.key
-            self.release_tag = self.installer_tag
+            self.release_tag = engine_release_tag()
         self.source = Path("source").resolve()
         self.installer = Path("umfci").resolve()
         self.work = Path(os.environ["RUNNER_TEMP"]).resolve() / "umf-development"
@@ -315,14 +314,11 @@ class Target:
         )
         output("verified", "true")
         output("host", self.host.key)
-        token = os.environ.get("GH_TOKEN", "")
-        if self.installer_tag != self.release_tag:
-            release_record(self.installer_tag, token)
-        release = release_record(self.release_tag, token)
+        release = release_record(self.release_tag, os.environ.get("GH_TOKEN", ""))
         (self.work / "logs").mkdir(parents=True)
         write_json(self.release_record, release)
         print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
-        output("installer-ref", f"refs/tags/{self.installer_tag}")
+        output("installer-ref", f"refs/tags/{self.release_tag}")
 
     def install(self):
         token = os.environ.pop("GH_TOKEN")
