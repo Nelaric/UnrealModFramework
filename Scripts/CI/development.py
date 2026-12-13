@@ -223,11 +223,11 @@ def verify_checkout(source, candidate):
         )
 
 
-def engine_release_tag():
-    tag = os.environ.get("UMFCI_RELEASE_TAG", "")
+def engine_release_tag(variable="UMFCI_RELEASE_TAG"):
+    tag = os.environ.get(variable, "")
     require(
         re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag) and tag.lower() != "latest",
-        "Set UMFCI_RELEASE_TAG to an explicit UMFCI release tag",
+        f"Set {variable} to an explicit UMFCI release tag",
     )
     return tag
 
@@ -406,6 +406,7 @@ def aggregate():
         f"- Base Commit `{candidate.get('base') or 'Unavailable'}`",
         f"- Engine Version `{ENGINE_VERSION}`",
         f"- UMFCI Release `{os.environ.get('UMFCI_RELEASE_TAG', 'Unavailable')}`",
+        f"- iOS Engine Release `{os.environ.get('UMFCI_IOS_RELEASE_TAG', 'Unavailable')}`",
     ]
     lines.extend(["", "| Job | Result | Job Duration (s) |", "| --- | --- | ---: |"])
     issues = []
@@ -468,7 +469,9 @@ def main():
     actions = {
         "resolve": resolve_candidate,
         "verify": lambda: verify_checkout(Path("source"), json.loads(os.environ["CI_IDENTITY"])),
-        "validate-config": lambda: print(f"UMFCI Release {engine_release_tag()}"),
+        "validate-config": lambda: print(
+            f"UMFCI {engine_release_tag()}, iOS {engine_release_tag('UMFCI_IOS_RELEASE_TAG')}"
+        ),
         "aggregate": aggregate,
         "report-tests": report_tests,
     }
