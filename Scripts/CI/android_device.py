@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -66,6 +67,9 @@ def prepare():
         (avds / f"{AVD}.ini").is_file() and (avds / f"{AVD}.avd/config.ini").is_file(),
         f"avdmanager did not create {AVD} under {avds}",
     )
+    gradle_home = user_home / "gradle"
+    gradle_home.mkdir(exist_ok=True)
+    shutil.copyfile(Path(__file__).with_name("android.init.gradle"), gradle_home / "init.gradle")
     with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
         for key, value in {
             "ANDROID_HOME": root,
@@ -73,6 +77,7 @@ def prepare():
             "NDKROOT": ndk,
             "NDK_ROOT": ndk,
             "ANDROID_NDK_ROOT": ndk,
+            "GRADLE_USER_HOME": gradle_home,
             **android,
         }.items():
             stream.write(f"{key}={value}\n")

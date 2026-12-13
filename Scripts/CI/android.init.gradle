@@ -1,0 +1,12 @@
+// Copyright (c) 2026 Nelaric Contributors
+
+// Resolve the Android plugin and its transitive dependencies before the generated build adds Maven Central.
+gradle.allprojects { project ->
+    [project.buildscript.repositories, project.repositories].each { repositories ->
+        repositories.google()
+        repositories.maven {
+            name = "GoogleCloudMavenCentral"
+            url = "https://maven-central.storage-download.googleapis.com/maven2/"
+        }
+    }
+}
