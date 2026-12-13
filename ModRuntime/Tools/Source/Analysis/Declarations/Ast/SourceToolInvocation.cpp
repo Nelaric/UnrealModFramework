@@ -5,6 +5,7 @@
 #include "Host/Files/Executable.h"
 #include "Analysis/Declarations/Files/DiagnosticLocation.h"
 #include "Analysis/Declarations/Files/Path.h"
+#include "Analysis/Declarations/Generation/Artifacts/CppSignature.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Common/Hash/Hash.h"
 #include "Analysis/Declarations/Project/Project.h"
@@ -27,6 +28,50 @@
 namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
+
+namespace
+{
+SourceTool::HookSourceWriter::HeaderInsertions PrivateAccessors(const GenerationModel& Model)
+{
+	SourceTool::HookSourceWriter::HeaderInsertions Headers;
+	if (Model.bSDKContract)
+	{
+		return Headers;
+	}
+	for (const auto& [Name, Type] : Model.Types)
+	{
+		std::set<std::string> Methods;
+		std::string Body;
+		const APIExport* First = nullptr;
+		for (const auto Index : Type.APIs)
+		{
+			const auto& API = Model.APIs[Index];
+			if (!API.PrivateAccess || !Methods.insert(API.DeclarationUsr).second)
+			{
+				continue;
+			}
+			if (!First)
+			{
+				First = &API;
+			}
+			Body += CppSignature::AccessorMethod(API);
+		}
+		if (!First)
+		{
+			continue;
+		}
+		const auto& Site = *First->PrivateAccess;
+		const auto Accessor = CppSignature::AccessorName(*First);
+		const auto Origin = First->NameLocation + ": error: " + Name + "::" + First->Name;
+		auto& Edits = Headers[Type.Module][Type.DeclarationFile];
+		// Keep UHT line numbers and the original access labels intact. The friend lives in
+		// the class's own namespace and exposes only the selected, fully typed addresses.
+		Edits.push_back({Site.CloseBrace, '}', " friend struct " + Accessor + "; ", Origin, false});
+		Edits.push_back({Site.AfterDeclaration - 1, ';', " struct " + Accessor + " {" + Body + " };", Origin, true});
+	}
+	return Headers;
+}
+} // namespace
 
 Tools::HookSourceRequest SourceToolInvocation::SourceRequest(const GenerationModel& Model, const fs::path& Database,
                                                              const fs::path& ClangLibrary)
@@ -73,6 +118,7 @@ std::optional<HookSourceWork> SourceToolInvocation::Prepare(const GenerationMode
                                                             const fs::path& ClangLibrary)
 {
 	std::vector<Tools::HookModuleRequest> Modules;
+	auto Headers = PrivateAccessors(Model);
 	for (const auto& Module : Model.Input.Modules)
 	{
 		std::map<std::string, std::string> Dispatchers;
@@ -86,7 +132,7 @@ std::optional<HookSourceWork> SourceToolInvocation::Prepare(const GenerationMode
 				                                    : Entry.CppHelperName() + "::Dispatch");
 			}
 		}
-		if (Dispatchers.empty())
+		if (Dispatchers.empty() && !Headers.contains(Module.Name))
 		{
 			continue;
 		}
@@ -125,7 +171,7 @@ std::optional<HookSourceWork> SourceToolInvocation::Prepare(const GenerationMode
 	auto Request = SourceRequest(Model, Database, ClangLibrary);
 	Request.Modules = std::move(Modules);
 	return HookSourceWork{std::move(Request), Model.Input.Modules, Model.bSDKContract,
-	                      Model.AllowsHeaderHookDefinitions()};
+	                      Model.AllowsHeaderHookDefinitions(), std::move(Headers)};
 }
 
 HookSourceArtifacts SourceToolInvocation::Rewrite(const HookSourceWork& Work)
@@ -134,7 +180,8 @@ HookSourceArtifacts SourceToolInvocation::Rewrite(const HookSourceWork& Work)
 	HookSourceArtifacts Result;
 	const auto Started = std::chrono::steady_clock::now();
 	Result.Tool = Mod::BuildTool::Executable::ExecutablePath();
-	const auto Sources = Mod::SourceTool::HookSourceWriter::Analyze(Work.Request, Work.bValidateOnly);
+	const auto Sources =
+	    Mod::SourceTool::HookSourceWriter::Analyze(Work.Request, Work.bValidateOnly, Work.PrivateHeaders);
 	const auto Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count();
 	std::cerr << "UMF timing MST Hook " << (Work.bValidateOnly ? "validation " : "rewrite ") << Seconds << " s\n";
 	struct SourceCopy

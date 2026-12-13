@@ -99,7 +99,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 			    PluginSources::PrepareSDKSource(BuildRequest, EditorSource);
 			    return EditorSource / (Plugin + ".uplugin");
 		    });
-		Tasks.Add(
+		const auto BuiltEditor = Tasks.Add(
 		    [&, EditorPlugin]
 		    {
 			    EditorPackage::BuildPreparedSDKPlugin(BuildRequest, Editor, Work.Root, EditorPlugin.Get());
@@ -109,17 +109,21 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		if (!bCurrent)
 		{
 			const auto DevelopmentPlugin = Tasks.Add(
-			    [&] {
-				    return PluginSources::PrepareDevelopmentSource(Bundle / "Plugins" /
-				                                                   PluginSources::DevelopmentPluginName);
+			    [&]
+			    {
+				    return PluginSources::PrepareDevelopmentSource(
+				        Bundle / "Plugins" / PluginSources::DevelopmentPluginName, &BuildRequest);
 			    });
 			Tasks.Add(
 			    [&, DevelopmentPlugin]
 			    {
-				    EditorPackage::BuildPreparedDevelopmentPlugin(Editor, Work.Root, DevelopmentPlugin.Get());
+				    const auto Dependency =
+				        BuildRequest.LifecycleArtifact.is_null() ? fs::path{} : EditorSource / (Plugin + ".uplugin");
+				    EditorPackage::BuildPreparedDevelopmentPlugin(Editor, Work.Root, DevelopmentPlugin.Get(),
+				                                                  Dependency);
 				    return true;
 			    },
-			    {DevelopmentPlugin.Producer()}, Tools::TaskResource::UnrealBuild);
+			    {DevelopmentPlugin.Producer(), BuiltEditor.Producer()}, Tools::TaskResource::UnrealBuild);
 		}
 		std::optional<Tools::ArtifactRef<Json>> Game;
 		if (!bCurrent || VerifyGame)

@@ -4,6 +4,7 @@
 #include "Host/Files/Path.h"
 #include "SDK/Packaging/BuildProgress.h"
 #include "SDK/Manifest/JsonDocument.h"
+#include "SDK/Manifest/SDKPlan.h"
 
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -20,6 +21,12 @@ Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 	    Existing.at("pluginName") != Request.Document.at("pluginName"))
 	{
 		throw std::runtime_error("Refusing to replace an unrelated output directory.");
+	}
+	if (!Existing.contains("wasmProgram") || Existing.at("wasmProgram") != SDKPlan::WasmProgram(Request) ||
+	    Existing.at("inputFingerprint") != Request.Fingerprint)
+	{
+		throw std::runtime_error("The published SDK uses different inputs or a different WASM contract. "
+		                         "Publish a new SDK version.");
 	}
 	BuildProgress::ReportStage("UpToDate", "The published SDK version is available.");
 	return {{"format", "UMF.SdkResult"},

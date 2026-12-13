@@ -98,6 +98,7 @@ CXChildVisitResult Traversal::Visit(CXCursor Cursor, CXCursor, CXClientData Data
 			Context.Methods[Source->first].push_back(Cursor);
 			return CXChildVisit_Continue;
 		}
+		Context.Records[Source->first].push_back(Cursor);
 		return CXChildVisit_Recurse;
 	}
 	catch (...)

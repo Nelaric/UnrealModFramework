@@ -57,6 +57,16 @@ struct FViewFactory
 	 * @return The corresponding generated view.
 	 */
 	template <class T> static auto Make(FObjectBinding Binding);
+	/** @brief Copy only the opaque result binding. The issuing registry remains
+	 * its authority.
+	 * @tparam T Source object type represented by the generated view.
+	 * @param View Projected result returned by the game.
+	 * @return A copy of the view's revocable binding.
+	 */
+	template <class T> static FObjectBinding GetBinding(const T& View)
+	{
+		return View.Binding;
+	}
 };
 } // namespace Mod::API
 

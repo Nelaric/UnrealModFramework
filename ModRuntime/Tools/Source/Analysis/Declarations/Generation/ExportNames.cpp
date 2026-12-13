@@ -16,6 +16,7 @@
 #include <iterator>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Mod::HeaderTool
@@ -24,6 +25,21 @@ using RedirectsByTarget = std::multimap<std::string, const FunctionRedirect*>;
 
 void ExportNames::AssignExportNames(GenerationModel& Model, const MetadataOptions& Options)
 {
+	struct OverloadSet
+	{
+		std::size_t Count = 0;
+		std::size_t Explicit = 0;
+	};
+	std::map<std::pair<std::string, std::string>, OverloadSet> Overloads;
+	for (const auto& API : Model.APIs)
+	{
+		if (!API.bFullViewMember)
+		{
+			auto& Group = Overloads[{API.Owner, API.Name}];
+			++Group.Count;
+			Group.Explicit += !API.bClassMember;
+		}
+	}
 	std::map<std::string, RedirectsByTarget> TargetsByOwner;
 	std::vector<APIExport> Aliases;
 	for (auto& API : Model.APIs)
@@ -36,7 +52,10 @@ void ExportNames::AssignExportNames(GenerationModel& Model, const MetadataOption
 			continue;
 		}
 		const auto& Type = Model.Types.at(API.Owner);
-		ExportNameRules::SetName(API, Type, API.Name);
+		// A previously published method keeps its ID when a class marker adds sibling overloads.
+		const auto& Group = Overloads.at({API.Owner, API.Name});
+		const bool bOverloaded = Group.Count > 1 && (API.bClassMember || Group.Explicit > 1);
+		ExportNameRules::SetName(API, Type, API.Name, bOverloaded);
 		const auto Names = std::find_if(API.Macro.Fields.begin(), API.Macro.Fields.end(),
 		                                [](const auto& Field) { return Field.Name == "CompatibleNames"; });
 		if (Names != API.Macro.Fields.end())

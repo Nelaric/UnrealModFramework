@@ -4,6 +4,7 @@
 #include "ImageReader.h"
 
 #include "Host/Files/Path.h"
+#include "Target/GameTarget.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -35,6 +36,7 @@ struct ImageSpecification
 	ImageArchitecture Architecture;
 	ImageKind Kind;
 	std::string_view LinkWitness;
+	std::string_view Platform;
 };
 
 class IBinaryImageValidator
@@ -85,9 +87,10 @@ public:
 		}
 		if (!Image.LinkWitness.empty())
 		{
-			ImageReader::RequireElfSymbol(Stream, Header, Image.Size, Image.LinkWitness);
+			ImageReader::RequireElfSymbol(Stream, Header, Image.Size, Image.LinkWitness, Image.Platform == "Android");
 		}
-		if (ImageReader::IsElfExecutable(Stream, Header, Image.Size) != (Image.Kind == ImageKind::Executable))
+		if (ImageReader::IsElfExecutable(Stream, Header, Image.Size, Image.Platform == "Android") !=
+		    (Image.Kind == ImageKind::Executable))
 		{
 			throw std::runtime_error("Linked ELF image is not the requested executable/shared-library kind.");
 		}
@@ -108,9 +111,13 @@ public:
 		{
 			throw std::runtime_error("Linked Mach-O image kind or architecture mismatch; fat images are unsupported.");
 		}
+		if (Image.Platform == "IOS")
+		{
+			ImageReader::RequireIOSDevice(Stream, Header, Image.Size);
+		}
 		if (!Image.LinkWitness.empty())
 		{
-			ImageReader::RequireMachSymbol(Stream, Header, Image.Size, Image.LinkWitness);
+			ImageReader::RequireMachSymbol(Stream, Header, Image.Size, Image.LinkWitness, Image.Platform == "IOS");
 		}
 	}
 };
@@ -124,11 +131,11 @@ const IBinaryImageValidator& ValidatorFor(std::string_view Platform)
 	{
 		return PE;
 	}
-	if (Platform == "Linux" || Platform == "LinuxArm64")
+	if (Platform == "Linux" || Platform == "LinuxArm64" || Platform == "Android")
 	{
 		return ELF;
 	}
-	if (Platform == "Mac")
+	if (Platform == "Mac" || Platform == "IOS")
 	{
 		return MachO;
 	}
@@ -138,13 +145,15 @@ const IBinaryImageValidator& ValidatorFor(std::string_view Platform)
 void ValidateImage(std::ifstream& Stream, std::uint64_t Size, std::string_view Platform, std::string_view Architecture,
                    std::string_view Kind, std::string_view LinkWitness)
 {
-	if ((Architecture != "x64" && Architecture != "arm64") || (Kind != "Executable" && Kind != "DynamicLibrary"))
+	if ((Architecture != "x64" && Architecture != "arm64") || (Kind != "Executable" && Kind != "DynamicLibrary") ||
+	    (Tools::GameTarget::IsMobile(Platform) && !Tools::GameTarget::IsMobileTarget(Platform, Architecture)) ||
+	    (Platform == "Android" && Kind != "DynamicLibrary") || (Platform == "IOS" && Kind != "Executable"))
 	{
 		throw std::runtime_error("Unsupported linked binary target or kind.");
 	}
 	const ImageSpecification Image{Size, Architecture == "x64" ? ImageArchitecture::X64 : ImageArchitecture::Arm64,
 	                               Kind == "Executable" ? ImageKind::Executable : ImageKind::DynamicLibrary,
-	                               LinkWitness};
+	                               LinkWitness, Platform};
 	ValidatorFor(Platform).Validate(Stream, Image);
 }
 } // namespace

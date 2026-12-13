@@ -9,8 +9,8 @@
 
 namespace Mod::Publishing
 {
-/** @brief Reads only the v6 header, manifest and target index. No payload is
- * mounted or executed.
+/** @brief Reads only the archive header, manifest and payload index. No
+ * payload is mounted or executed.
  * @validation Checks bounded metadata ranges, declared identity and release
  * targets.
  * @post On success, Request contains the absolute upload source, operation,

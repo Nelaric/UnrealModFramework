@@ -206,13 +206,21 @@ void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
 
 void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
 {
-	BuildPreparedDevelopmentPlugin(Editor, Work, PluginSources::PrepareDevelopmentSource(Package));
+	BuildPreparedDevelopmentPlugin(Editor, Work, PluginSources::PrepareDevelopmentSource(Package, nullptr), {});
 }
 
 void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work,
-                                                   const fs::path& Plugin)
+                                                   const fs::path& Plugin, const fs::path& GamePlugin)
 {
 	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the SDK development editor plugin.");
+	if (!GamePlugin.empty())
+	{
+		const auto Dependency = Work / "dh/Plugins" / GamePlugin.stem();
+		auto Descriptor = JsonDocument::ReadJson(GamePlugin);
+		Descriptor["Installed"] = false;
+		Mod::BuildTool::File::WriteFileAtomically(Dependency / GamePlugin.filename(), Descriptor.dump(2) + '\n');
+		StageFiles::CopyTree(GamePlugin.parent_path() / "Source", Dependency / "Source");
+	}
 	BuildPlugin(Editor, Plugin, Work / "dh");
 	const auto Package = Plugin.parent_path();
 	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
@@ -251,9 +259,9 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 		{
 			CopyDevelopmentTools(Editor, SDKPackage);
 		}
-		else
+		else if (Request.HasWasmAuthoring())
 		{
-			StageAuthorToolchains(Request, SDKPackage);
+			StageAuthorToolchains(Request.Project.parent_path(), SDKPackage);
 		}
 	}
 }

@@ -406,7 +406,8 @@ HookUnitAnalysis AnalyzeUnit(const Clang& Compiler, const Tools::HookSourceReque
 
 std::vector<Tools::HookSourceResult> MergeModule(const Tools::HookModuleRequest& Module,
                                                  std::vector<Tools::ArtifactRef<HookUnitAnalysis>>& Units,
-                                                 bool bScanHeaderDefinitions, bool bValidateOnly)
+                                                 bool bScanHeaderDefinitions, bool bValidateOnly,
+                                                 const HookSourceWriter::HeaderInsertions& Headers)
 {
 	std::set<fs::path> TranslationUnits;
 	std::set<std::string> Found;
@@ -469,6 +470,33 @@ std::vector<Tools::HookSourceResult> MergeModule(const Tools::HookModuleRequest&
 			                         Dispatcher + " in " + Module.Owner + " analysis translation units.");
 		}
 	}
+	// Merge host accessors in original byte coordinates. A header can contain both an
+	// inline Hook and multiple marked classes, and must have just one source-map entry.
+	if (const auto Owner = Headers.find(Module.Owner); !bValidateOnly && Owner != Headers.end())
+	{
+		for (const auto& [Source, Insertions] : Owner->second)
+		{
+			auto [It, bNew] = Copies.try_emplace(Source);
+			auto& Copy = It->second;
+			if (bNew)
+			{
+				Copy.Original = File::ReadFile(Source);
+			}
+			for (const auto& Insertion : Insertions)
+			{
+				const auto Anchor = Insertion.Offset;
+				const auto At = Anchor + (Insertion.bAfter ? 1 : 0);
+				if (Anchor >= Copy.Original.size() || Copy.Original[Anchor] != Insertion.Anchor ||
+				    std::ranges::any_of(Copy.Edits, [At](const Edit& Existing)
+				                        { return Existing.Begin == At || (Existing.Begin < At && At < Existing.End); }))
+				{
+					throw std::runtime_error(Insertion.Origin + ": cannot place private accessor in " +
+					                         Path::PathToUtf8(Source));
+				}
+				Copy.Edits.push_back({At, At, Insertion.Text});
+			}
+		}
+	}
 	for (auto& [Source, Copy] : Copies)
 	{
 		if (Copy.Original != File::ReadFile(Source))
@@ -488,7 +516,7 @@ std::vector<Tools::HookSourceResult> MergeModule(const Tools::HookModuleRequest&
 } // namespace
 
 std::vector<Tools::HookSourceResult> HookSourceWriter::Analyze(const Tools::HookSourceRequest& Request,
-                                                               bool bValidateOnly)
+                                                               bool bValidateOnly, const HeaderInsertions& Headers)
 {
 	const Clang Compiler(Request.ClangLibrary);
 	std::size_t Total = 0;
@@ -521,9 +549,9 @@ std::vector<Tools::HookSourceResult> HookSourceWriter::Analyze(const Tools::Hook
 		// Merge the complete module before rewriting shared headers. Multiple
 		// translation units can see the same Hook definition.
 		const bool bScanHeaderDefinitions = Request.bStockSourceCopies || (bValidateOnly && Module.Root);
-		Modules.push_back(
-		    Plan.Add([Owner = &Module, Units = std::move(Units), bScanHeaderDefinitions, bValidateOnly]() mutable
-		             { return MergeModule(*Owner, Units, bScanHeaderDefinitions, bValidateOnly); }, std::move(Inputs)));
+		Modules.push_back(Plan.Add(
+		    [Owner = &Module, Units = std::move(Units), bScanHeaderDefinitions, bValidateOnly, &Headers]() mutable
+		    { return MergeModule(*Owner, Units, bScanHeaderDefinitions, bValidateOnly, Headers); }, std::move(Inputs)));
 	}
 	Plan.Run();
 	std::vector<Tools::HookSourceResult> Output;

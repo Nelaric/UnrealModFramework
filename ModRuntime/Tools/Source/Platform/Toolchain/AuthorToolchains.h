@@ -13,18 +13,10 @@
 
 namespace Mod::Platform
 {
-/// Resolved Unreal and .NET paths used to provision host toolchains.
+/// Publisher context used to resolve a relative WASI_SDK_PATH.
 struct AuthorToolchainRequest
 {
-	/// Unreal Engine installation used by the selected build.
-	std::filesystem::path Engine;
-	/// Filesystem location for dotnet used by the author toolchain request.
-	std::filesystem::path Dotnet;
-	/** @brief Filesystem location for automation tool used by the author toolchain
-	 * request.
-	 */
-	std::filesystem::path AutomationTool;
-	/// Filesystem location for working used by the author toolchain request.
+	/// Absolute path to the game project directory.
 	std::filesystem::path WorkingDirectory;
 };
 
@@ -39,15 +31,14 @@ struct AuthorToolchain
 
 /// Callback type used for author toolchain progress in the native host tools.
 using AuthorToolchainProgress = std::function<void(std::string_view)>;
-/** @brief Resolves compiler roots for a copy-ready author SDK.
- * @details On Windows resolves both Windows and engine-matched Linux
- * toolchains, preparing SDK dependencies when needed. On macOS verifies
- * xcrun can find the SDK compiler and returns no roots to copy.
+/** @brief Resolves the host's WASI SDK for all Mod C++ content targets.
+ * @details Uses WASI_SDK_PATH or a digest-pinned package in the shared
+ * toolchain cache. The caller stages the runtime subset before publishing.
  * @throws std::runtime_error if required tools cannot be prepared or the
  * build host is unsupported.
  * @param Request Inputs already selected for this operation.
  * @param Report Report supplied for the current operation.
- * @return The discover author toolchains selected for the native host tools.
+ * @return A borrowed installation path. The caller must not modify it.
  */
 std::vector<AuthorToolchain> DiscoverAuthorToolchains(const AuthorToolchainRequest& Request,
                                                       const AuthorToolchainProgress& Report);

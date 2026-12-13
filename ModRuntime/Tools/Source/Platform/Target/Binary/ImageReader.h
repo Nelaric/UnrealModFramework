@@ -43,26 +43,38 @@ public:
 	 * @param Stream Stream supplied for the current operation.
 	 * @param Header Header supplied for the current operation.
 	 * @param FileSize File size supplied for the current operation.
+	 * @param RequireAndroid Whether the NDK identification note must be present.
 	 * @return True when the ELF executable condition holds.
 	 */
-	static bool IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize);
+	static bool IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize,
+	                            bool RequireAndroid);
+
+	/** @brief Requires an iPhoneOS device load command, excluding Simulator and
+	 * macOS images.
+	 * @param Stream Open Mach-O image used to read the load commands.
+	 * @param Header Header bytes already read from the image.
+	 * @param Size File length used to bound each command.
+	 */
+	static void RequireIOSDevice(std::ifstream& Stream, std::string_view Header, std::uint64_t Size);
 
 	/** @brief Verifies that the required symbol is present in the ELF image.
 	 * @param Stream Stream supplied for the current operation.
 	 * @param Header Header supplied for the current operation.
 	 * @param Size Size supplied for the current operation.
 	 * @param Name Name supplied for the current operation.
+	 * @param AllowLocal Whether UE may have localized a mobile link witness.
 	 */
 	static void RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-	                             std::string_view Name);
+	                             std::string_view Name, bool AllowLocal);
 	/** @brief Handles require mach symbol for the image reader.
 	 * @param Stream Stream supplied for the current operation.
 	 * @param Header Header supplied for the current operation.
 	 * @param Size Size supplied for the current operation.
 	 * @param Name Name supplied for the current operation.
+	 * @param AllowLocal Whether UE may have localized a mobile link witness.
 	 */
 	static void RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-	                              std::string_view Name);
+	                              std::string_view Name, bool AllowLocal);
 
 private:
 	/** @brief Handles wide integer for the image reader.
