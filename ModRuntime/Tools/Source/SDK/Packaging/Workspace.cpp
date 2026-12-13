@@ -93,8 +93,10 @@ Workspace::Workspace(const fs::path& Base, Layout InLayout) : Kind(InLayout)
 		return;
 	}
 
-	fs::create_directories(Path::FileSystemPath(Base));
-	Root = Base / Mod::BuildTool::Path::PathFromUtf8("umf-mst-" + Mod::BuildTool::TemporaryName::UniqueSuffix());
+	const auto Parent = Path::FileSystemPath(Base);
+	fs::create_directories(Parent);
+	// Windows TEMP can contain short names. Snapshot destinations are checked against the physical root.
+	Root = fs::canonical(Parent) / Path::PathFromUtf8("umf-mst-" + Mod::BuildTool::TemporaryName::UniqueSuffix());
 	if (!fs::create_directory(Path::FileSystemPath(Root)))
 	{
 		throw std::runtime_error("Cannot create an exclusive MST workspace.");
