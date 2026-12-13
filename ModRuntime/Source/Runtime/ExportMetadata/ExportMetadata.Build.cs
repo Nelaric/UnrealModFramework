@@ -143,16 +143,19 @@ public class ExportMetadata : ModuleRules
 		}
 	}
 
-	/// <summary>Link generated hooks to ModEnv, which publicly exposes the ModAPI contracts.</summary>
+	/// <summary>Link the generated API bindings and lifecycle hooks to their owning modules.</summary>
 	/// <param name="owner">The module that owns the host exports.</param>
 	private static void ConfigureHost(ModuleRules owner)
 	{
-		if (
-			!owner.PublicDependencyModuleNames.Contains("ModEnv")
-			&& !owner.PrivateDependencyModuleNames.Contains("ModEnv")
-		)
+		foreach (string dependency in new[] { "ModAPI", "ModEnv" })
 		{
-			owner.PrivateDependencyModuleNames.Add("ModEnv");
+			if (
+				!owner.PublicDependencyModuleNames.Contains(dependency)
+				&& !owner.PrivateDependencyModuleNames.Contains(dependency)
+			)
+			{
+				owner.PrivateDependencyModuleNames.Add(dependency);
+			}
 		}
 	}
 
