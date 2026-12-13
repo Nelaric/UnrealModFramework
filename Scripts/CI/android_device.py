@@ -122,16 +122,30 @@ def run_on_device(process, apk, token, logs):
     activity = device("shell", "cmd", "package", "resolve-activity", "--brief", APP).splitlines()
     require(activity and activity[-1].startswith(APP + "/"), f"Missing launch activity for {APP}")
     device("logcat", "-c")
-    started = device("shell", "am", "start", "-W", "-n", activity[-1], timeout=90)
-    require("Status: ok" in started, f"Activity start failed: {started}")
+    path = logs / "logcat.log"
+    with (
+        path.open("wb") as stream,
+        subprocess.Popen(
+            [adb, "-s", SERIAL, "logcat", "-v", "threadtime"], stdout=stream, stderr=subprocess.STDOUT
+        ) as logger,
+    ):
+        try:
+            started = device("shell", "am", "start", "-W", "-n", activity[-1], timeout=90)
+            require("Status: ok" in started, f"Activity start failed: {started}")
+            wait_for_load(process, logger, path, token)
+        finally:
+            logger.kill()
+
+
+def wait_for_load(process, logger, path, token):
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         require(process.poll() is None, "Emulator stopped before the game reported its result")
-        log = device("logcat", "-d", "-v", "threadtime")
-        (logs / "logcat.log").write_text(log, encoding="utf-8")
+        log = path.read_text(encoding="utf-8", errors="replace")
         require(f"UMF_LOAD_FAILED {token}" not in log, "Game rejected a Mod on Android")
         if f"UMF_LOAD_OK {token}" in log:
             return
+        require(logger.poll() is None, f"Android logcat stopped before the game reported its result\n{log[-1500:]}")
         lines = log.splitlines()
         if any(f"Process {APP} (pid " in line and "has died" in line for line in lines):
             details = "\n".join(

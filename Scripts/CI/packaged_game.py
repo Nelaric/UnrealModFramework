@@ -297,7 +297,8 @@ class GamePipeline:
             cooker.append(WINDOWS_DDC)
         command.append("-AdditionalCookerOptions=" + " ".join(cooker))
         if self.target.platform == "Android":
-            command.append("-cookflavor=ASTC")
+            # Stage the runtime flags in the APK. Cooker flags do not reach the installed game.
+            command.extend(["-cookflavor=ASTC", "-cmdline=-NullRHI -Unattended -NoSound -NoSplash"])
         if os.name != "nt":
             command.insert(0, "bash")
         # Match the UMFCI mac-package job's budget for a cold Metal shader build.
