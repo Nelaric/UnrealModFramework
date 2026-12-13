@@ -22,6 +22,12 @@ public class ExportMetadata : ModuleRules
 		PublicDependencyModuleNames.Add("Core");
 		if (IsHostTarget(Target))
 		{
+			AddHostDefinitions(this, Target);
+			// During analysis a previous SDK can shadow ModLoader's source ModExtensionABI.h.
+			if (IsNativeAnalysis() || HasArgument("-Mode=GenerateClangDatabase"))
+			{
+				return;
+			}
 			string generated = VariantDirectory(
 				Path.Combine(
 					Target.ProjectFile!.Directory.FullName,
@@ -36,7 +42,6 @@ public class ExportMetadata : ModuleRules
 			Directory.CreateDirectory(sdk);
 			PublicIncludePaths.Add(sdk);
 			PublicIncludePaths.Add(generated);
-			AddHostDefinitions(this, Target);
 		}
 	}
 
