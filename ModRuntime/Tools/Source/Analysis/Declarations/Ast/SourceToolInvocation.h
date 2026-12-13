@@ -9,6 +9,7 @@
 #include "Analysis/Declarations/Generation/GenerationModel.h"
 
 #include "Analysis/Declarations/Generation/ModuleInput.h"
+#include "Analysis/Hooks/Rewrite/HookSourceWriter.h"
 
 #include <filesystem>
 #include <map>
@@ -31,6 +32,8 @@ struct HookSourceWork
 	bool bValidateOnly;
 	/// Whether the header definitions operation is permitted.
 	bool bAllowHeaderDefinitions;
+	/// Owned friend declarations and definitions for the host's generated header copies.
+	SourceTool::HookSourceWriter::HeaderInsertions PrivateHeaders;
 };
 
 /// Original source identities and generated Hook replacement files.

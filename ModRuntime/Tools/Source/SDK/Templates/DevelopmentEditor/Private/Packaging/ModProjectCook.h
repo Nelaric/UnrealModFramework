@@ -6,58 +6,40 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModPackageFormat.h"
 
-class FJsonObject;
-
-/// Target selection and content cooking for the installed author SDK.
 namespace Mod::Editor
 {
-struct FModCookTarget;
+using PackageWire::FModCookTarget;
 
-/** @brief Selects the host desktop targets and available SDK-declared mobile
- * flavors in wire order.
- * @param Game Game project settings embedded in the SDK.
- * @param bHasNative Whether this package requires a native library on every
- * target.
- * @param OutTargets Receives the ordered subset of the catalog.
- * @param OutError Reason for failure.
- * @validation Checks the cook target list and skips mobile cookers
- * unavailable on this host.
- * @return True if the build has a nonempty target set.
+/** @brief Checks the Editor's local UE platform and SDK registration.
+ * @param Target Supported game target to offer in the picker.
+ * @return True when this host can offer the target. The cook process checks mobile toolchains with UBT.
  */
-bool SelectModCookTargets(const FJsonObject& Game, bool bHasNative, TArray<FModCookTarget>& OutTargets,
-                          FString& OutError);
+bool IsModCookTargetAvailable(const FModCookTarget& Target);
 
-/** @brief Copies the SDK and enables the staged plugin in a private copy of
- * the author project.
- * @param WorkDirectory Workspace containing the migrated plugin.
- * @param PluginName GUID-derived name of the staged plugin.
- * @param SDKDirectory Directory of the installed SDK.
- * @param OutProject Path to the staged descriptor, retaining the original
- * project filename.
- * @validation Reads the source descriptor and checks the staged file
- * operations.
- * @failure The caller owns any partial workspace.
- * @return True if the descriptor was saved.
+/** @brief Stages the SDK and a project descriptor for the Mod cook.
+ * @param WorkDirectory Staging root that owns the temporary project files.
+ * @param OutProject Path to the staged descriptor on success.
+ * @return True if the descriptor was saved. Failure can leave partial files
+ * in WorkDirectory, which the caller owns.
+ * @param ModName Mod name supplied for the current operation.
+ * @param SDKDirectory SDK directory supplied for the current operation.
  */
-bool PrepareModCookProject(const FString& WorkDirectory, const FString& PluginName, const FString& SDKDirectory,
+bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName, const FString& SDKDirectory,
                            FString& OutProject);
-/** @brief Cooks one target as isolated DLC and stages its Pak or IoStore
- * containers.
- * @pre PrepareModCookProject succeeded and Release describes Target.
- * @param Project Staged project descriptor.
- * @param PluginName GUID-derived plugin name used for the DLC mount and
- * container names.
- * @param Target Selected platform, architecture and cook flavor.
- * @param Release Game metadata specifying the target backend.
- * @param TargetWork Private workspace for this target including its cook
- * flavor.
- * @param Deadline Absolute FPlatformTime::Seconds deadline for child
- * processes.
- * @param OutStage Stage root containing the cook platform directory.
- * @failure The caller owns any partial workspace.
- * @return True when the cook and container tools succeeded.
+/** @brief Cooks one target and stages its Pak or IoStore payloads.
+ * @param Deadline Absolute FPlatformTime::Seconds deadline for the tools.
+ * @param OutStage Root containing the staged Mod plugin.
+ * @details Uses DLC cooking to select the isolated Mod mount against an
+ * empty cooked base. The caller owns any partially staged files on failure.
+ * @param Project Unreal project used as the input scope for the operation.
+ * @param ModName Mod name supplied for the current operation.
+ * @param Target Target supplied for the current operation.
+ * @param bIoStore Whether the game uses IoStore containers.
+ * @param TargetWork Target work supplied for the current operation.
+ * @return Whether author SDK generation accepted the requested operation.
  */
-bool CookModTarget(const FString& Project, const FString& PluginName, const FModCookTarget& Target,
-                   const FJsonObject& Release, const FString& TargetWork, double Deadline, FString& OutStage);
+bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target,
+                   bool bIoStore, const FString& TargetWork, double Deadline, FString& OutStage);
 } // namespace Mod::Editor

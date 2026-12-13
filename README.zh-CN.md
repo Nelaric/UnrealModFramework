@@ -14,13 +14,13 @@ UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开�
 
 - 从 C++ 和蓝图导出类型化 API、同步 Hook 和 Event。
 - 加载 Cooked 内容并应用 World 作用域扩展，包括内容注册、World Patch 和共享服务。
-- 构建游戏 SDK，让 Mod 作者在本机 Cook 资产、编译原生扩展并封包。
+- 构建游戏 SDK，让作者把 C++ 编译为通用 WASM，含 UE 资产的 Mod 每个目标单独打包。
 - 从游戏导出的 UE 父类创建 Mod 行为蓝图，覆写公开的 Hook 和 Event。
 - 使用生成的行为类、生命周期覆盖和 Mod 自有对象反射编写独立 C++20 Mod。
 
 ## 环境与项目状态
 
-UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.1。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。桌面发行目标覆盖 Windows、Linux 和 macOS 的 x64 与 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModRuntime 处于预发行开发阶段。
+UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.1。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。目标包括 Windows 和 Linux 的 x86_64、Android 和 iOS / iPadOS 的 ARM64，以及 macOS 的 x86_64 与 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModRuntime 处于预发行开发阶段。
 
 > [!WARNING]
 > 当前 `main` 分支的代码已可用于游戏端集成与测试，但在隔离加载机制就绪前（预计在 **`v1.0.0` or `v1.0.0-rc.0`** 前实现），**不建议在公开发布或已上线的项目中使用当前的非隔离动态库加载方式。**

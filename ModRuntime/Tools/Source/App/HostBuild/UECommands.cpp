@@ -13,6 +13,7 @@
 #include "HostBuild/Unreal/UEHostRules.h"
 #include "HostBuild/Unreal/UEInvocation.h"
 #include "HostBuild/Unreal/UEProjectBuild.h"
+#include "Target/GameTarget.h"
 
 #include <exception>
 #include <iostream>
@@ -33,7 +34,7 @@ UEHookTarget ReadTarget(const ParsedOptions& Arguments, std::string_view Configu
 	Target.Target = Arguments.Text(Options::Target);
 	Target.Platform = Arguments.Text(Options::Platform);
 	Target.Configuration = Configuration;
-	Target.Architecture = Arguments.Text(Options::Architecture);
+	Target.Architecture = Tools::GameTarget::Architecture(Arguments.Text(Options::Architecture));
 	return Target;
 }
 

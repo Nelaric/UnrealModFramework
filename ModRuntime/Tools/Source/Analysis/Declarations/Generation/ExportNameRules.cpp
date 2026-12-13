@@ -20,10 +20,14 @@ std::string ExportNameRules::Fold(std::string Text)
 	return Text;
 }
 
-void ExportNameRules::SetName(APIExport& API, const ResolvedType& Type, const std::string& Name)
+void ExportNameRules::SetName(APIExport& API, const ResolvedType& Type, const std::string& Name, bool bOverloaded)
 {
 	API.ExportName = Name;
 	API.Id = Fold("api/" + Type.Identity.Id + "/" + Name);
+	if (bOverloaded)
+	{
+		API.Id += "_" + BuildTool::Hash::HashBytes(API.SourceSignature).substr(0, 16);
+	}
 	API.Symbol = "A_" + BuildTool::Hash::HashBytes(API.Id).substr(0, 16);
 }
 

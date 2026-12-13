@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeSDK.h
- * @brief Defines helpers shared by native author SDK clients.
+ * @brief Defines guest-owned objects, callbacks and WASM module exports.
  * @details Part of ModTool's author SDK templates.
  */
 #pragma once
@@ -26,86 +26,73 @@ struct FExtensionOptions
 	std::span<const char* const> After;
 };
 
-/// Holds the native Mod object registry for a World or GameInstance session.
+struct FWorld;
+
+/// A binding is module-local. Only its strings, sizes and options are serialized.
+struct FCallback
+{
+	FStringView Id;
+	FStringView Signature;
+	FStringView Stage;
+	FExtensionOptions Options;
+	uint32 Width;
+	void (*Invoke)(UObject&);
+};
+
+/// An implementation owns no UE state and never selects the dispatch order.
+struct FClass
+{
+	FStringView Id;
+	FStringView Parent;
+	FStringView Entry;
+	bool bPersistent;
+	std::vector<FCallback> Callbacks;
+};
+
+/// One object registry per host-issued implementation instance.
 struct FWorld
 {
-	/** @brief Initializes the SDK registry for an active session.
-	 * @param InBinding Host callbacks and the token issued to this session.
-	 * @param InGameInstance Borrowed parent session, or nullptr for a root.
-	 */
-	explicit FWorld(FWorldBinding InBinding, FWorld* InGameInstance = nullptr)
-	    : Binding(InBinding), GameInstance(InGameInstance)
+	explicit FWorld(uint64 Id, const FClass& Class) : Binding{Id}, Implementation(Class) {}
+
+	/// Stores own all guest roots until Destroy or store disposal.
+	static auto& Sessions()
 	{
+		static std::map<uint64, std::unique_ptr<FWorld>> Value;
+		return Value;
 	}
 
-	/// Owned sessions released with the world.
-	static inline thread_local std::map<uint64, std::unique_ptr<FWorld>> Sessions;
-
-	/** @brief Looks up the session used by the world.
-	 * @param Session Session token identifying the caller's current scope.
-	 * @return World result for find.
-	 */
+	/// Returns a borrowed registry for a live instance.
 	static FWorld* Find(uint64 Session)
 	{
-		const auto Found = Sessions.find(Session);
-		return Found == Sessions.end() ? nullptr : Found->second.get();
+		const auto Found = Sessions().find(Session);
+		return Found == Sessions().end() ? nullptr : Found->second.get();
 	}
 
-	/** @brief Returns the new associated with the world.
-	 * @tparam T Value type carried or operated on by this template.
-	 * @return Computed result for new.
-	 */
+	/// Creates one Mod object, never a game view or a native handle.
 	template <class T> TStrongObjectPtr<T> New()
 	{
 		static_assert(std::derived_from<T, UObject> && std::default_initializable<T>);
-		if (T::StaticClass().IsGameView())
+		std::erase_if(Objects, [](const auto& Item) { return Item.second.expired(); });
+		if (bClosing || T::StaticClass().IsGameView() || NextId == UINT64_MAX || Objects.size() >= 4096)
 		{
-			throw FError{UMF_ExtensionDenied};
-		}
-		auto& Id = GameInstance ? GameInstance->NextId : NextId;
-		if (bClosing || Id == std::numeric_limits<uint64>::max())
-		{
-			throw FError{UMF_ExtensionExpired};
-		}
-		std::erase_if(Objects, [](const auto& Entry) { return Entry.second.expired(); });
-		if (GameInstance)
-		{
-			std::erase_if(GameInstance->Objects, [](const auto& Entry) { return Entry.second.expired(); });
-		}
-		if (Objects.size() + (GameInstance ? GameInstance->Objects.size() : 0) >= 4096)
-		{
-			throw FError{UMF_ExtensionConflict};
+			Fail();
 		}
 		auto Object = std::make_shared<T>();
-		Object->ObjectId = ++Id;
-		Objects.emplace(Object->GetObjectId(), Object);
+		Object->ObjectId = ++NextId;
+		Objects.emplace(NextId, Object);
 		return Object;
 	}
 
-	/** @brief Returns the ID used by the world.
-	 * @param Id Identifier used to select the ID.
-	 * @return Object result for get.
-	 */
+	/// Only Mod-owned objects from this instance can be addressed.
 	TStrongObjectPtr<UObject> Get(uint64 Id) const
 	{
 		const auto Found = Objects.find(Id);
-		if (Found != Objects.end())
-		{
-			return Found->second.lock();
-		}
-		return GameInstance ? GameInstance->Get(Id) : nullptr;
+		return Found == Objects.end() ? nullptr : Found->second.lock();
 	}
 
-	/** @brief Visits live objects in the game instance and this world.
-	 * @param Visit Callable that receives the object ID and an owning reference.
-	 * @pre Visit contains a callable.
-	 */
+	/// Invokes a synchronous visitor on each live Mod object.
 	void VisitObjects(std::function<void(uint64, TStrongObjectPtr<UObject>)> Visit) const
 	{
-		if (GameInstance)
-		{
-			GameInstance->VisitObjects(Visit);
-		}
 		for (const auto& [Id, Reference] : Objects)
 		{
 			if (auto Object = Reference.lock())
@@ -115,98 +102,37 @@ struct FWorld
 		}
 	}
 
-	/** @brief Flag consulted when handling is concrete extension in the world.
-	 * @tparam T Value type carried or operated on by this template.
-	 */
-	template <class T>
-	static constexpr bool IsConcreteExtension =
-	    !T::UMFAbstract && std::default_initializable<T> &&
-	    (std::derived_from<T, UModInstance> || requires { typename T::UMFInterface; });
-
-	/** @brief Adds the class in the world.
-	 * @tparam T Value type carried or operated on by this template.
-	 * @tparam TModClasses Mod classes type or value selected by the caller.
-	 */
-	template <class T, class... TModClasses> void AddClass()
+	/// Class metadata belongs to this store, including auxiliary reflected types.
+	static auto& Classes()
 	{
-		const auto& Class = T::StaticClass();
-		if (!Classes.emplace(Class.GetName(), &Class).second)
-		{
-			throw FError{UMF_ExtensionConflict};
-		}
-		constexpr bool bHasConcreteDescendant =
-		    ((!std::same_as<TModClasses, T> && std::derived_from<TModClasses, T> && IsConcreteExtension<TModClasses>) ||
-		     ...);
-		if constexpr (IsConcreteExtension<T> && !bHasConcreteDescendant)
-		{
-			if constexpr (std::derived_from<T, UModInstance>)
-			{
-				if (GameInstance)
-				{
-					if constexpr (requires { typename T::UMFInterface; })
-					{
-						for (const auto& Root : GameInstance->Roots)
-						{
-							if (&Root->GetClass() == &Class)
-							{
-								T::UMFInterface::template UMFRegister<T>(*this, static_cast<T&>(*Root));
-								break;
-							}
-						}
-					}
-					return;
-				}
-			}
-			else if (Binding.GameInstanceHost)
-			{
-				return;
-			}
-			auto Object = New<T>();
-			Roots.push_back(Object);
-			if constexpr (requires { typename T::UMFInterface; })
-			{
-				if (Binding.Host)
-				{
-					T::UMFInterface::template UMFRegister<T>(*this, *Object);
-				}
-			}
-		}
+		static std::map<FStringView, const UClass*> Value;
+		return Value;
 	}
 
-	/// Records the binding selected for the world.
+	/// A manual subscription borrows its receiver by local object ID.
+	struct FDelegate
+	{
+		uint64 Receiver;
+		FCallback Callback;
+	};
+
 	FWorldBinding Binding;
-	/// Borrowed parent session, valid until this World closes.
-	FWorld* GameInstance;
-	/// Lookup table for classes maintained by the session.
-	std::map<FStringView, const UClass*> Classes;
-	/// Weak Unreal object reference for the objects in the world.
+	const FClass& Implementation;
 	std::map<uint64, TWeakObjectPtr<UObject>> Objects;
-	/// Keeps the roots alive while the world owns this record.
-	std::vector<TStrongObjectPtr<UObject>> Roots;
-	/// Identifier used by the world to match the next.
+	TStrongObjectPtr<UObject> Root;
+	std::map<uint32, FDelegate> Delegates;
 	uint64 NextId = 0;
-	/// Identifier used by the world to match the delegate.
-	uint64 DelegateId = 0;
-	/// Flag consulted when handling loaded in the world.
-	bool bLoaded = false;
-	/// Records whether the world is ready.
-	bool bReady = false;
-	/// Flag consulted when handling closing in the world.
+	uint32 DelegateId = 0;
 	bool bClosing = false;
 };
 
-/** @brief Constructs a Mod-owned object in the active session.
- * @tparam T Mod object type to construct.
- * @return A strong reference to the object.
- * @throws FError If the session is unavailable or rejects the allocation.
- */
 template <class T> TStrongObjectPtr<T> NewObject()
 {
 	auto* Frame = FCallFrame::Current;
 	auto* World = Frame ? FWorld::Find(Frame->World.Session) : nullptr;
 	if (!World)
 	{
-		throw FError{UMF_ExtensionNotReady};
+		::Mod::Native::Fail();
 	}
 	return World->New<T>();
 }
@@ -230,246 +156,94 @@ inline TStrongObjectPtr<UObject> FindModObject(uint64 Id)
  */
 inline const UClass* FindModClass(FStringView Name)
 {
-	const auto* Frame = FCallFrame::Current;
-	const auto* World = Frame ? FWorld::Find(Frame->World.Session) : nullptr;
-	if (World)
-	{
-		const auto Found = World->Classes.find(Name);
-		if (Found != World->Classes.end())
-		{
-			return Found->second;
-		}
-	}
-	return nullptr;
+	const auto& Types = FWorld::Classes();
+	const auto Found = Types.find(Name);
+	return Found == Types.end() ? nullptr : Found->second;
 }
 
-/** @brief Invokes the extension for the native author SDK.
- * @param Id Identifier used to select the ID.
- * @param Call Call supplied for the current operation.
- * @param Reply Reply supplied for the current operation.
- * @tparam T Value type carried or operated on by this template.
- * @tparam Method Method type or value selected by the caller.
- * @tparam Channel Channel type or value selected by the caller.
- * @tparam Stage Stage type or value selected by the caller.
- * @return Uint 32 UMF extension call result for invoke extension.
- */
-template <class T, auto Method, class Channel, uint32 Stage>
-uint32 UMF_EXTENSION_CALL InvokeExtension(uint64 Id, const UMF_ExtensionCallV0* Call, UMF_ExtensionReplyV0* Reply)
-{
-	if (!Call || Call->StructSize != sizeof(*Call) || !Reply || Reply->StructSize != sizeof(*Reply) ||
-	    Call->ValueSize != sizeof(typename Channel::FValue) || Reply->ValueSize != Call->ValueSize || !Reply->Value ||
-	    !Call->Value)
-	{
-		return UMF_ExtensionSignature;
-	}
-	auto* World = FWorld::Find(Call->Session);
-	if (!World || !World->bLoaded || World->bClosing)
-	{
-		return UMF_ExtensionExpired;
-	}
-	const auto Target = World->Get(Id);
-	auto* Object = dynamic_cast<T*>(Target.get());
-	if (!Object)
-	{
-		return Stage == UMF_ExtensionEvent ? UMF_ExtensionOk : UMF_ExtensionUnavailable;
-	}
-	constexpr auto Options = Channel::template Options<T, Stage>();
-	FCallFrame Frame(*Object, World->Binding, Call, Reply, Options.Operations);
-	try
-	{
-		(Object->*Method)();
-		return Frame.Failure;
-	}
-	catch (const FError& Error)
-	{
-		return Error.Code <= UMF_ExtensionCallbackFailed ? Error.Code : UMF_ExtensionCallbackFailed;
-	}
-	catch (...)
-	{
-		return UMF_ExtensionCallbackFailed;
-	}
-}
+/// Hook stage numbers are kept compatible with ConfigureExtension.
+inline constexpr FStringView Stages[]{"Pre", "Post", "Event", "On"};
 
-/** @brief Registers the override in the native author SDK.
- * @param World World whose extension or API state is being accessed.
- * @param Object Object supplied for the current operation.
- * @tparam T Value type carried or operated on by this template.
- * @tparam Owner Owning class of the member being described.
- * @tparam Method Method type or value selected by the caller.
- * @tparam Channel Channel type or value selected by the caller.
- * @tparam Stage Stage type or value selected by the caller.
- */
+/// Record real compiler-resolved overrides. No host operations run during discovery.
 template <class T, class Owner, auto Method, class Channel, uint32 Stage>
-void RegisterOverride(FWorld& World, const T& Object)
+void RegisterOverride(FClass& Class)
 {
 	constexpr auto Options = Channel::template Options<T, Stage>();
-	if (Options.Before.size() > 32 || Options.After.size() > 32)
-	{
-		throw FError{UMF_ExtensionInvalid};
-	}
-	const auto Key = Object.GetClass().GetName();
-	using Interface = typename T::UMFInterface;
-	constexpr bool bInherited = !std::is_same_v<Interface, Owner>;
-	const UMF_ExtensionRegistrationV0 Registration{sizeof(UMF_ExtensionRegistrationV0),
-	                                               Stage,
-	                                               Options.Operations,
-	                                               Options.Priority,
-	                                               Channel::Id,
-	                                               Channel::Signature,
-	                                               Key.data(),
-	                                               Object.GetObjectId(),
-	                                               &InvokeExtension<T, Method, Channel, Stage>,
-	                                               Options.Before.data(),
-	                                               Options.After.data(),
-	                                               static_cast<uint32>(Options.Before.size()),
-	                                               static_cast<uint32>(Options.After.size()),
-	                                               bInherited ? Interface::GameTypeId.data() : nullptr};
-	uint64 Token = 0;
-	Check(World.Binding.Host->Register(World.Binding.Session, &Registration, &Token));
+	static_assert(Options.Before.size() <= 32 && Options.After.size() <= 32);
+	Class.Callbacks.push_back({Channel::Id, Channel::Signature, Stages[Stage], Options, Channel::Width,
+	                           [](UObject& Object) { (static_cast<T&>(Object).*Method)(); }});
 }
 
-/** @brief Owns one native Event subscription token.
- * @pre Reset, move assignment and destruction run on the Game Thread.
- * @details Moving transfers the token. Unsubscription uses the host's
- * retirement policy for any dispatch already in progress.
- */
+/// A move-only subscription. Releasing outside the root's frame drops the
+/// local receiver immediately. The game revokes outstanding tokens on Close.
 class FDelegateHandle
 {
 public:
-	/// Represents a disconnected subscription.
 	FDelegateHandle() = default;
-	/// Requests unsubscription if this handle still owns a token.
-	~FDelegateHandle()
-	{
-		Reset();
-	}
-	/// Initializes a delegate handle for the native author SDK.
+	FDelegateHandle(uint64 InSession, uint32 InToken) : Session(InSession), Token(InToken) {}
+	~FDelegateHandle() { Reset(); }
 	FDelegateHandle(const FDelegateHandle&) = delete;
-	/** @brief Assigns the state of another delegate handle.
-	 * @return Reference to the operator.
-	 */
 	FDelegateHandle& operator=(const FDelegateHandle&) = delete;
-	/** @brief Initializes a delegate handle for the native author SDK.
-	 * @param Other Other supplied for the current operation.
-	 */
-	FDelegateHandle(FDelegateHandle&& Other) noexcept : World(Other.World), Token(std::exchange(Other.Token, 0))
-	{
-	}
-	/** @brief Assigns the state of another delegate handle.
-	 * @param Other Other supplied for the current operation.
-	 * @return Reference to the operator.
-	 */
+	FDelegateHandle(FDelegateHandle&& Other) noexcept
+	    : Session(Other.Session), Token(std::exchange(Other.Token, 0)) {}
 	FDelegateHandle& operator=(FDelegateHandle&& Other) noexcept
 	{
 		if (this != &Other)
 		{
 			Reset();
-			World = Other.World;
+			Session = Other.Session;
 			Token = std::exchange(Other.Token, 0);
 		}
 		return *this;
 	}
 
-	/// Requests removal using the host's dispatch-safe rules.
+	/// Disarms locally before calling the host, so reentry cannot reuse the binding.
 	void Reset() noexcept
 	{
-		if (Token)
+		if (const uint32 Id = std::exchange(Token, 0))
 		{
-			World.Host->Unregister(World.Session, std::exchange(Token, 0));
+			if (auto* World = FWorld::Find(Session); World && !World->bClosing)
+			{
+				World->Delegates.erase(Id);
+				if (FCallFrame::Current && CurrentWorld().Session == Session)
+				{
+					FBytes Input;
+					Put(Input, Id);
+					Request(Wire::Unsubscribe, Input);
+				}
+			}
 		}
-	}
-
-public:
-	/** @brief Initializes a delegate handle for the native author SDK.
-	 * @param InWorld In world supplied for the current operation.
-	 * @param InToken In token supplied for the current operation.
-	 */
-	FDelegateHandle(FWorldBinding InWorld, uint64 InToken) : World(InWorld), Token(InToken)
-	{
 	}
 
 private:
-	/// World whose extension or API state is being accessed.
-	FWorldBinding World;
-	/// Records the token selected for the delegate handle.
-	uint64 Token = 0;
+	uint64 Session = 0;
+	uint32 Token = 0;
 };
 
-/** @brief Subscribes a Mod-owned receiver to the generated Event channel.
- * @pre Receiver belongs to the active, open World.
- * @return A move-only handle that controls the subscription lifetime.
- * @param Receiver Receiver supplied for the current operation.
- * @tparam T Value type carried or operated on by this template.
- * @tparam Method Method type or value selected by the caller.
- * @tparam Channel Channel type or value selected by the caller.
- */
+/// Registers an event with the current caller scope, never with a local scheduler.
 template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& Receiver)
 {
 	static_assert(std::is_invocable_r_v<void, decltype(Method), T&>);
-	const auto Binding = CurrentWorld();
-	auto* World = FWorld::Find(Binding.Session);
+	const auto Session = CurrentWorld().Session;
+	auto* World = FWorld::Find(Session);
 	if (!World || World->bClosing || World->Get(Receiver.GetObjectId()).get() != &Receiver ||
-	    World->DelegateId == std::numeric_limits<uint64>::max())
+	    World->Delegates.size() >= 4096 || World->DelegateId >= 0x7fffffff)
 	{
-		throw FError{UMF_ExtensionScope};
+		Fail();
 	}
-	const auto Key = "Delegate_" + std::to_string(++World->DelegateId);
-	const UMF_ExtensionRegistrationV0 Registration{sizeof(UMF_ExtensionRegistrationV0),
-	                                               UMF_ExtensionEvent,
-	                                               UMF_ExtensionObserve,
-	                                               0,
-	                                               Channel::Id,
-	                                               Channel::Signature,
-	                                               Key.c_str(),
-	                                               Receiver.GetObjectId(),
-	                                               &InvokeExtension<T, Method, Channel, UMF_ExtensionEvent>,
-	                                               nullptr,
-	                                               nullptr,
-	                                               0,
-	                                               0,
-	                                               nullptr};
-	uint64 Token = 0;
-	Check(Binding.Host->Register(Binding.Session, &Registration, &Token));
-	return FDelegateHandle(Binding, Token);
+	const uint32 Id = ++World->DelegateId;
+	FCallback Callback{Channel::Id, Channel::Signature, "Event", {}, Channel::Width,
+	                   [](UObject& Object) { (static_cast<T&>(Object).*Method)(); }};
+	World->Delegates.emplace(Id, FWorld::FDelegate{Receiver.GetObjectId(), Callback});
+	FBytes Input;
+	Put(Input, Id);
+	PutText(Input, Channel::Id);
+	PutText(Input, Channel::Signature);
+	Put(Input, Channel::Width);
+	Request(Wire::Subscribe, Input);
+	return FDelegateHandle(Session, Id);
 }
 
-/** @brief Notifies persistent Mod instances that this World plan is ready.
- * @param Id Session token for the ready World.
- * @return Native status for the notification.
- */
-inline uint32 UMF_EXTENSION_CALL NotifyWorldReady(uint64 Id)
-{
-	auto* World = FWorld::Find(Id);
-	if (!World || !World->GameInstance || !World->bLoaded || World->bClosing)
-	{
-		return UMF_ExtensionExpired;
-	}
-	if (World->bReady)
-	{
-		return UMF_ExtensionInvalid;
-	}
-	World->bReady = true;
-	try
-	{
-		for (const auto& Object : World->GameInstance->Roots)
-		{
-			if (auto* Instance = dynamic_cast<UModInstance*>(Object.get()))
-			{
-				const FCallFrame Frame(*Instance, World->Binding);
-				Instance->OnModWorldReady();
-			}
-		}
-		return UMF_ExtensionOk;
-	}
-	catch (...)
-	{
-		return UMF_ExtensionCallbackFailed;
-	}
-}
-
-/** @brief Clears the strong references in the native author SDK.
- * @param Object Object supplied for the current operation.
- */
 inline void ClearStrongReferences(UObject& Object)
 {
 	for (const UStruct* Type = &Object.GetClass(); Type; Type = Type->GetSuperStruct())
@@ -491,7 +265,7 @@ inline void CollectModGarbage()
 	const auto* World = Frame ? FWorld::Find(Frame->World.Session) : nullptr;
 	if (!World || World->bClosing)
 	{
-		throw FError{UMF_ExtensionExpired};
+		::Mod::Native::Fail();
 	}
 	struct FEntry
 	{
@@ -548,407 +322,241 @@ inline void CollectModGarbage()
 	}
 }
 
-/** @brief Releases the world for the native author SDK.
- * @param Id Identifier used to select the ID.
- * @return Void UMF extension call result for close world.
- */
-inline void UMF_EXTENSION_CALL CloseWorld(uint64 Id)
+/// Per-store registry. Entries become immutable when explicit Init completes.
+struct FProgram
 {
-	auto* World = FWorld::Find(Id);
-	if (!World || World->bClosing)
+	struct FOperation
 	{
-		return;
-	}
-	World->bClosing = true;
-	if (World->bLoaded)
-	{
-		const auto& Roots = World->GameInstance ? World->GameInstance->Roots : World->Roots;
-		for (auto Entry = Roots.rbegin(); Entry != Roots.rend(); ++Entry)
-		{
-			if (auto* Instance = dynamic_cast<UModInstance*>(Entry->get()))
-			{
-				const FCallFrame Frame(*Instance, World->Binding);
-				try
-				{
-					if (World->GameInstance)
-					{
-						Instance->OnModWorldClosing();
-					}
-					else
-					{
-						Instance->OnModBeforeUnload();
-					}
-				}
-				catch (...)
-				{
-				}
-			}
-		}
-	}
-	for (const auto& [ObjectId, Reference] : World->Objects)
-	{
-		if (const auto Object = Reference.lock())
-		{
-			ClearStrongReferences(*Object);
-		}
-	}
-	FWorld::Sessions.erase(Id);
-}
+		FStringView Id;
+		FStringView Signature;
+		FStringView Shape;
+	};
+	std::vector<FOperation> APIs;
+	std::vector<FClass> Classes;
+	std::array<FBytes, Wire::MaxDepth + 1> Buffers;
+	bool bReady = false;
 
-/** @brief Writes the reflection value used by the native author SDK.
- * @param World World whose extension or API state is being accessed.
- * @param Out Destination for the bytes.
- * @param Value Mod value supplied to the native author SDK.
- */
-inline void WriteReflectionValue(const FWorld& World, Archive::FBytes& Out, const FModValue& Value)
-{
-	using namespace Archive;
-	WriteNumber(Out, static_cast<uint8>(Value.index()));
-	if (Value.index() <= ValueKind<FString>())
+	static FProgram& Get()
 	{
-		Append(Out, WriteValue(Value));
-		return;
+		static FProgram Program;
+		return Program;
 	}
-	const auto Target = std::holds_alternative<TStrongObjectPtr<UObject>>(Value)
-	                        ? std::get<TStrongObjectPtr<UObject>>(Value)
-	                        : std::get<TWeakObjectPtr<UObject>>(Value).lock();
-	const auto Id = Target ? Target->GetObjectId() : 0;
-	if (Target && (!Id || World.Get(Id) != Target))
-	{
-		throw FError{UMF_ExtensionScope};
-	}
-	WriteNumber(Out, Id);
-}
 
-/** @brief Reads the reflection value used by the native author SDK.
- * @param World World whose extension or API state is being accessed.
- * @param Input Reader supplied to the native author SDK.
- * @return Mod value result for reflection value.
- */
-inline FModValue ReadReflectionValue(const FWorld& World, Archive::FReader& Input)
-{
-	const uint8 Kind = Input.Number<uint8>();
-	if (Kind == 0)
+	/// Reject the wrong class or a reused identity without running game logic.
+	template <class T> int32 Create(uint64 Instance, FStringView Entry)
 	{
-		return {};
-	}
-	if (Kind <= ValueKind<FString>())
-	{
-		return Archive::ReadValue(Kind, Input);
-	}
-	if (Kind == ValueKind<TStrongObjectPtr<UObject>>() || Kind == ValueKind<TWeakObjectPtr<UObject>>())
-	{
-		const auto Id = Input.Number<uint64>();
-		auto Target = Id ? World.Get(Id) : nullptr;
-		if (Id && !Target)
+		static_assert(!T::UMFAbstract && std::default_initializable<T>);
+		if constexpr (!std::derived_from<T, UModInstance>)
 		{
-			throw FError{UMF_ExtensionUnavailable};
-		}
-		if (Kind == ValueKind<TStrongObjectPtr<UObject>>())
-		{
-			return Target;
-		}
-		return TWeakObjectPtr<UObject>(Target);
-	}
-	throw FError{UMF_ExtensionInvalid};
-}
-
-/** @brief Describes the type for the native author SDK.
- * @param Class Class supplied for the current operation.
- * @param Output Destination for the bytes.
- */
-inline void DescribeType(const UClass& Class, Archive::FBytes& Output)
-{
-	using namespace Archive;
-	WriteString(Output, Class.GetName());
-	const auto* Super = Class.GetSuperStruct();
-	WriteString(Output, Super ? Super->GetName() : FStringView{});
-	WriteNumber(Output, static_cast<uint32>(Class.GetProperties().size()));
-	for (const auto& Field : Class.GetProperties())
-	{
-		WriteString(Output, Field.Name);
-		WriteNumber(Output, static_cast<uint8>(Field.Flags));
-		WriteNumber(Output, Field.ValueKind);
-	}
-	WriteNumber(Output, static_cast<uint32>(Class.GetFunctions().size()));
-	for (const auto& Function : Class.GetFunctions())
-	{
-		WriteString(Output, Function.Name);
-		WriteNumber(Output, static_cast<uint32>(Function.Parameters.size()));
-		Append(Output, Function.Parameters);
-		WriteNumber(Output, Function.ResultKind);
-	}
-}
-
-/** @brief Returns the reflect world associated with the native author SDK.
- * @param Id Identifier used to select the ID.
- * @param Request Inputs already selected for this operation.
- * @param Reply Reply supplied for the current operation.
- * @return Uint 32 UMF extension call result for reflect world.
- */
-inline uint32 UMF_EXTENSION_CALL ReflectWorld(uint64 Id, const UMF_NativeReflectionRequestV0* Request,
-                                              UMF_NativeReflectionReplyV0* Reply)
-{
-	using namespace Archive;
-	if (!Request || !Reply || Request->StructSize != sizeof(*Request) || Reply->StructSize != sizeof(*Reply) ||
-	    Request->Operation > UMF_NativeRestoreObject || Request->Name.Size > 128 ||
-	    (Request->Name.Size && !Request->Name.Data) || Request->DataSize > Limit ||
-	    (Request->DataSize && !Request->Data) || Reply->Capacity > Limit || (Reply->Capacity && !Reply->Data) ||
-	    Reply->Reserved || Request->Flags > static_cast<uint32>(EModArchive::SaveGame))
-	{
-		return UMF_ExtensionInvalid;
-	}
-	Reply->Size = 0;
-	auto* World = FWorld::Find(Id);
-	if (!World || !World->bLoaded || World->bClosing)
-	{
-		return UMF_ExtensionExpired;
-	}
-	try
-	{
-		FBytes Output;
-		const FStringView Name(Request->Name.Data ? Request->Name.Data : "", Request->Name.Size);
-		const std::span<const uint8> Data(Request->Data, Request->DataSize);
-		const auto Operation = Request->Operation;
-		const auto Object = World->Get(Request->Object);
-		if (Operation == UMF_NativeListObjects)
-		{
-			std::vector<TStrongObjectPtr<UObject>> Live;
-			World->VisitObjects([&Live](uint64, TStrongObjectPtr<UObject> Object)
-			                    { Live.push_back(std::move(Object)); });
-			WriteNumber(Output, static_cast<uint32>(Live.size()));
-			for (const auto& Entry : Live)
-			{
-				WriteNumber(Output, Entry->GetObjectId());
-				WriteString(Output, Entry->GetClass().GetName());
-			}
-		}
-		else if (Operation == UMF_NativeDescribeType)
-		{
-			const UClass* Class = Object ? &Object->GetClass() : nullptr;
-			if (!Request->Object)
-			{
-				const auto Found = World->Classes.find(Name);
-				Class = Found == World->Classes.end() ? nullptr : Found->second;
-			}
-			if (!Class || Class->IsGameView())
-			{
-				return UMF_ExtensionUnknown;
-			}
-			DescribeType(*Class, Output);
+			static_assert(std::same_as<typename T::UMFSuper, typename T::UMFInterface>);
 		}
 		else
 		{
-			if (!Object || Object->GetClass().IsGameView())
+			static_assert(std::same_as<typename T::UMFSuper, UModInstance>);
+		}
+		if (!bReady || !Instance || FWorld::Find(Instance) || FCallFrame::Current)
+		{
+			return -1;
+		}
+		for (const auto& Class : Classes)
+		{
+			if (Class.Entry == Entry)
 			{
-				return UMF_ExtensionUnavailable;
+				auto World = std::make_unique<FWorld>(Instance, Class);
+				World->Root = World->New<T>();
+				FWorld::Sessions().emplace(Instance, std::move(World));
+				return 0;
 			}
-			const FCallFrame Frame(*Object, World->Binding);
-			const auto& Class = Object->GetClass();
-			FReader Input(Data);
-			switch (Operation)
+		}
+		return -1;
+	}
+
+	/// Serializes declaration identities, never function or object addresses.
+	int32 Describe(uint8* Output, uint32 Capacity) const
+	{
+		if (!bReady || !Output)
+		{
+			return -1;
+		}
+		FBytes Data;
+		Put(Data, Wire::Version);
+		Put(Data, static_cast<uint32>(APIs.size()));
+		for (const auto& API : APIs)
+		{
+			PutText(Data, API.Id);
+			PutText(Data, API.Signature);
+			PutText(Data, API.Shape);
+		}
+		Put(Data, static_cast<uint32>(Classes.size()));
+		for (const auto& Class : Classes)
+		{
+			PutText(Data, Class.Id);
+			PutText(Data, Class.Parent);
+			PutText(Data, Class.Entry);
+			Put(Data, uint8(Class.bPersistent));
+			Put(Data, static_cast<uint32>(Class.Callbacks.size()));
+			for (const auto& Callback : Class.Callbacks)
 			{
-			case UMF_NativeReadProperty:
-			case UMF_NativeWriteProperty:
-			{
-				const auto* Field = Class.FindProperty(Name);
-				if (!Field)
+				PutText(Data, Callback.Id);
+				PutText(Data, Callback.Signature);
+				PutText(Data, Callback.Stage);
+				Put(Data, Callback.Width);
+				Put(Data, Callback.Options.Operations);
+				Put(Data, Callback.Options.Priority);
+				for (const auto Names : {Callback.Options.Before, Callback.Options.After})
 				{
-					return UMF_ExtensionUnknown;
-				}
-				if (Operation == UMF_NativeReadProperty)
-				{
-					WriteReflectionValue(*World, Output, Field->Read(*Object));
-				}
-				else
-				{
-					auto Value = ReadReflectionValue(*World, Input);
-					if (!Input.Empty() || !Field->Write(*Object, std::move(Value)))
+					Put(Data, static_cast<uint32>(Names.size()));
+					for (const auto* Name : Names)
 					{
-						return UMF_ExtensionInvalid;
+						PutText(Data, Name);
 					}
 				}
-				break;
 			}
-			case UMF_NativeInvokeFunction:
+		}
+		if (Data.size() > Capacity)
+		{
+			return -1;
+		}
+		std::memcpy(Output, Data.data(), Data.size());
+		return static_cast<int32>(Data.size());
+	}
+
+	/// A callback may synchronously enter another instance. Copy its descriptor
+	/// and pin the receiver before user code can change a manual subscription.
+	int32 Dispatch(uint64 Instance, uint32 Index, uint8* Data, uint32 Length, uint32 Capacity)
+	{
+		auto* World = FWorld::Find(Instance);
+		if (!bReady || !World || World->bClosing || !Data || Length >= Capacity || Capacity > Wire::MaxBytes)
+		{
+			return -1;
+		}
+		auto Receiver = World->Root;
+		FCallback Callback{};
+		if (Index & 0x80000000u)
+		{
+			const auto Found = World->Delegates.find(Index & 0x7fffffffu);
+			if (Found == World->Delegates.end())
 			{
-				const auto* Function = Class.FindFunction(Name);
-				if (!Function)
-				{
-					return UMF_ExtensionUnknown;
-				}
-				const auto Count = Input.Number<uint32>();
-				if (Count != Function->Parameters.size() || Count > 64)
-				{
-					return UMF_ExtensionInvalid;
-				}
-				std::vector<FModValue> Values;
-				for (uint32 Index = 0; Index < Count; ++Index)
-				{
-					Values.push_back(ReadReflectionValue(*World, Input));
-				}
-				if (!Input.Empty())
-				{
-					return UMF_ExtensionInvalid;
-				}
-				WriteReflectionValue(*World, Output, Function->Invoke(*Object, Values));
-				break;
+				return -1;
 			}
-			case UMF_NativeSaveObject:
-				Output = Serialize(*Object, static_cast<EModArchive>(Request->Flags));
-				break;
-			case UMF_NativeRestoreObject:
-				Deserialize(*Object, Data, static_cast<EModArchive>(Request->Flags));
-				break;
-			default:
-				return UMF_ExtensionInvalid;
-			}
-		}
-		if (Output.size() > Reply->Capacity)
-		{
-			return UMF_ExtensionInvalid;
-		}
-		if (!Output.empty())
-		{
-			std::memcpy(Reply->Data, Output.data(), Output.size());
-		}
-		Reply->Size = static_cast<uint32>(Output.size());
-		return UMF_ExtensionOk;
-	}
-	catch (const FError& Error)
-	{
-		return Error.Code <= UMF_ExtensionCallbackFailed ? Error.Code : UMF_ExtensionCallbackFailed;
-	}
-	catch (...)
-	{
-		return UMF_ExtensionCallbackFailed;
-	}
-}
-
-/// Resolves a native host query symbol by module and symbol name.
-using FHostQueryResolver = decltype(UMF_ExtensionHostV0::FindHostQuery);
-
-/// Connects the Mod's generated client tables to native host queries.
-using FConnectHost = uint32 (*)(FHostQueryResolver);
-
-/** @brief Registers a World session with the native SDK host.
- * @param Host Host callbacks and negotiated ABI layout.
- * @param Session Host token allocated for this World session.
- * @param Out Receives the World session and its callbacks.
- * @param Connect Connects the Mod to the host's query resolver.
- * @param GameInstance Borrowed parent GameInstance session.
- * @tparam T Mod classes to register in this World.
- * @validation Checks the ABI layout, session token, and required callbacks.
- * @return Native status for the registration.
- */
-template <class... T>
-uint32 RegisterWorld(const UMF_ExtensionHostV0* Host, uint64 Session, UMF_ExtensionSessionV0* Out, FConnectHost Connect,
-                     FWorld& GameInstance)
-{
-	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_NATIVE_SDK_ABI_VERSION || !Host->Register ||
-	    !Host->Unregister || !Host->Next || !Host->FindHostQuery || !Host->Log || !Host->ResolveObject ||
-	    !Host->Reference || !Host->ObjectPath || !Connect || !Session || !Out || Out->StructSize != sizeof(*Out) ||
-	    Out->Version != UMF_NATIVE_SDK_ABI_VERSION)
-	{
-		return UMF_ExtensionSignature;
-	}
-	try
-	{
-		if (Connect(Host->FindHostQuery) != 0)
-		{
-			return UMF_ExtensionSignature;
-		}
-		auto World = std::make_unique<FWorld>(FWorldBinding{Host, Session}, &GameInstance);
-		const auto [Entry, Added] = FWorld::Sessions.try_emplace(Session, std::move(World));
-		if (!Added)
-		{
-			return UMF_ExtensionConflict;
-		}
-		*Out = {sizeof(*Out), UMF_NATIVE_SDK_ABI_VERSION, Session, &CloseWorld, &NotifyWorldReady, &ReflectWorld};
-		(Entry->second->AddClass<T, T...>(), ...);
-		Entry->second->bLoaded = true;
-		return UMF_ExtensionOk;
-	}
-	catch (const FError& Error)
-	{
-		return Error.Code <= UMF_ExtensionCallbackFailed ? Error.Code : UMF_ExtensionCallbackFailed;
-	}
-	catch (...)
-	{
-		return UMF_ExtensionCallbackFailed;
-	}
-}
-
-/** @brief Registers a World under an active game-instance session.
- * @param User Host token that identifies the parent game instance.
- * @param Host Host callbacks and negotiated ABI layout for the World.
- * @param Session Host token allocated for the World.
- * @param Out Receives the World session and its callbacks.
- * @tparam Connect Function that connects the Mod to the host query resolver.
- * @tparam T Mod classes to register in the World.
- * @validation Checks the parent session and delegates World validation
- * to RegisterWorld.
- * @return Native status for the registration.
- */
-template <FConnectHost Connect, class... T>
-uint32_t UMF_EXTENSION_CALL RegisterGameInstanceWorld(uint64_t User, const UMF_ExtensionHostV0* Host, uint64_t Session,
-                                                      UMF_ExtensionSessionV0* Out)
-{
-	auto* GameInstance = FWorld::Find(User);
-	if (!GameInstance || !GameInstance->Binding.GameInstanceHost || !GameInstance->bLoaded || GameInstance->bClosing)
-	{
-		return UMF_ExtensionExpired;
-	}
-	return RegisterWorld<T...>(Host, Session, Out, Connect, *GameInstance);
-}
-
-/** @brief Opens a game-instance session and publishes its callbacks.
- * @param Host Host callbacks and negotiated ABI layout for the game instance.
- * @param Session Host token allocated for the game instance.
- * @param Out Receives the game-instance session and its callbacks.
- * @tparam Connect Function used to connect the Mod to host queries.
- * @tparam T Mod classes that may register in the game instance or its Worlds.
- * @validation Checks the ABI layout, session token, and log callback.
- * @return Native status for the game-instance session.
- */
-template <FConnectHost Connect, class... T>
-uint32 OpenGameInstance(const UMF_GameInstanceHostV0* Host, uint64 Session, UMF_GameInstanceSessionV0* Out)
-{
-	if (!Host || Host->StructSize != sizeof(*Host) || Host->Version != UMF_GAME_INSTANCE_ABI_VERSION || !Host->Log ||
-	    !Session || !Out || Out->StructSize != sizeof(*Out) || Out->Version != UMF_GAME_INSTANCE_ABI_VERSION)
-	{
-		return UMF_ExtensionSignature;
-	}
-	try
-	{
-		auto Instance = std::make_unique<FWorld>(FWorldBinding{nullptr, Session, Host});
-		const auto [Entry, Added] = FWorld::Sessions.try_emplace(Session, std::move(Instance));
-		if (!Added)
-		{
-			return UMF_ExtensionConflict;
-		}
-		*Out = {sizeof(*Out), UMF_GAME_INSTANCE_ABI_VERSION, Session, &RegisterGameInstanceWorld<Connect, T...>,
-		        &CloseWorld};
-		auto& GameInstance = *Entry->second;
-		(GameInstance.AddClass<T, T...>(), ...);
-		GameInstance.bLoaded = true;
-		for (const auto& Object : GameInstance.Roots)
-		{
-			if (auto* Mod = dynamic_cast<UModInstance*>(Object.get()))
+			Callback = Found->second.Callback;
+			Receiver = World->Get(Found->second.Receiver);
+			if (!Receiver)
 			{
-				const FCallFrame Frame(*Mod, GameInstance.Binding);
-				Mod->OnModLoadCompleted();
+				Data[0] = Wire::Continue;
+				return 1;
 			}
 		}
-		return UMF_ExtensionOk;
+		else
+		{
+			if (Index >= World->Implementation.Callbacks.size())
+			{
+				return -1;
+			}
+			Callback = World->Implementation.Callbacks[Index];
+		}
+		if (Callback.Width != Length)
+		{
+			return -1;
+		}
+		FCallFrame Frame(*Receiver, World->Binding, {Data, Length}, Callback.Options.Operations);
+		Callback.Invoke(*Receiver);
+		if (Frame.Output.size() >= Capacity)
+		{
+			return -1;
+		}
+		Data[0] = Frame.Action;
+		if (!Frame.Output.empty())
+		{
+			std::memcpy(Data + 1, Frame.Output.data(), Frame.Output.size());
+		}
+		return static_cast<int32>(Frame.Output.size() + 1);
 	}
-	catch (const FError& Error)
+
+	/// Explicit teardown cannot perform game calls. A trapped store is discarded
+	/// by the host without entering any of these guest destructors.
+	int32 Destroy(uint64 Instance)
 	{
-		return Error.Code <= UMF_ExtensionCallbackFailed ? Error.Code : UMF_ExtensionCallbackFailed;
+		auto* World = FWorld::Find(Instance);
+		if (!World || FCallFrame::Current)
+		{
+			return -1;
+		}
+		World->bClosing = true;
+		World->VisitObjects([](uint64, const auto& Object) { ClearStrongReferences(*Object); });
+		World->Delegates.clear();
+		World->Root.reset();
+		FWorld::Sessions().erase(Instance);
+		return 0;
 	}
-	catch (...)
+};
+
+#if defined(UMF_WASM_REGISTRATION)
+/// These bodies occur exactly once, in the generated registration unit.
+void RegisterCompiledTypes(FProgram&);
+void RegisterGameAPIs(FProgram&);
+
+// wasm-ld --no-entry supplies no CRT. Call constructors exactly once,
+// before touching the registry and while the host forbids all imports.
+extern "C" void __wasm_call_ctors();
+extern "C" UMF_WASM_INIT int32 InitializeModule()
+{
+	static bool bInitialized = false;
+	if (std::exchange(bInitialized, true))
 	{
-		return UMF_ExtensionCallbackFailed;
+		return -1;
 	}
+	__wasm_call_ctors();
+	auto& Program = FProgram::Get();
+	if (Program.bReady)
+	{
+		return -1;
+	}
+	RegisterGameAPIs(Program);
+	RegisterCompiledTypes(Program);
+	Program.bReady = true;
+	return Wire::Version;
 }
+
+extern "C" UMF_WASM_BUFFER uint8* TransferBuffer(uint32 Depth, uint32 Capacity)
+{
+	auto& Program = FProgram::Get();
+	if (!Program.bReady || !Capacity || Capacity > Wire::MaxBytes || Depth > Wire::MaxDepth)
+	{
+		return nullptr;
+	}
+	auto& Bytes = Program.Buffers[Depth];
+	Bytes.resize(Capacity);
+	return Bytes.data();
+}
+
+extern "C" UMF_WASM_DESCRIBE int32 DescribeModule(uint8* Output, uint32 Capacity)
+{
+	return FProgram::Get().Describe(Output, Capacity);
+}
+
+extern "C" UMF_WASM_DISPATCH int32 DispatchObject(uint64 Id, uint32 Index, uint8* Data, uint32 Length, uint32 Capacity)
+{
+	return FProgram::Get().Dispatch(Id, Index, Data, Length, Capacity);
+}
+
+extern "C" UMF_WASM_DESTROY int32 DestroyObject(uint64 Id)
+{
+	return FProgram::Get().Destroy(Id);
+}
+
+extern "C" UMF_WASM_SHUTDOWN int32 ShutdownModule()
+{
+	auto& Program = FProgram::Get();
+	if (!Program.bReady || FCallFrame::Current || !FWorld::Sessions().empty())
+	{
+		return -1;
+	}
+	Program.bReady = false;
+	Program.Classes.clear();
+	Program.APIs.clear();
+	FWorld::Classes().clear();
+	return 0;
+}
+#endif
 } // namespace Mod::Native

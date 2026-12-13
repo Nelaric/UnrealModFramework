@@ -26,19 +26,15 @@ public static class NativeCompileActions
 		{
 			return;
 		}
-		string hooks = Path.Combine(
-			root,
-			"Intermediate",
-			"ModTools",
-			"ModHeaderTool",
-			"Generated",
+		string mht = Path.Combine(root, "Intermediate", "ModTools", "ModHeaderTool");
+		string platform = target.GetProperty("Platform").GetString()!;
+		string variant = Path.Combine(
 			target.GetProperty("Name").GetString()!,
-			target.GetProperty("Platform").GetString()!,
+			platform,
 			target.GetProperty("Configuration").GetString()!,
-			target.GetProperty("Architecture").GetString()!,
-			"Diagnostics",
-			"HookSources.json"
+			UBTPreparation.ArchitectureName(target.GetProperty("Architecture").GetString()!)
 		);
+		string hooks = Path.Combine(mht, "Generated", variant, "Diagnostics", "HookSources.json");
 		if (!File.Exists(hooks))
 		{
 			return;

@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNativeCompile.h
- * @brief Compiles the native code included in a Mod package.
- * @details Part of ModTool's author SDK templates.
+ * @brief Links the prepared SDK implementations into one portable Mod program.
  */
 #pragma once
 
@@ -9,21 +8,18 @@
 
 namespace Mod::Editor
 {
-struct FModCookTarget;
 struct FModNativeSources;
 
-/** @brief Builds the staged native Mod sources for one cook target.
- * @param Deadline Absolute FPlatformTime::Seconds deadline for compilation.
- * @param OutLibrary Path to the native library on success.
- * @return True on success; OutError describes failures.
- * @param Sources Sources supplied for the current operation.
- * @param Target Target supplied for the current operation.
- * @param SDK SDK supplied for the current operation.
- * @param MacMinimum Mac minimum supplied for the current operation.
- * @param TargetWork Target work supplied for the current operation.
- * @param OutError Destination for the error.
+/** @brief Compiles all C++ implementations once, independently of UE Cook targets.
+ * @param Sources Borrowed snapshot including the SDK-generated registration unit.
+ * @param SDK Root of the installed author SDK containing its compiler and contract.
+ * @param Work Caller-owned private workspace, retained until the archive is written.
+ * @param Deadline Absolute FPlatformTime::Seconds deadline shared with packaging.
+ * @param OutWasm Receives the module path under Work only on success.
+ * @param OutError Receives the source, dependency or process failure on error.
+ * @return False with OutWasm empty on missing units, timeout or invalid output.
+ * Blueprint-only callers skip this operation.
  */
-bool CompileModNative(const FModNativeSources& Sources, const FModCookTarget& Target, const FString& SDK,
-                      const FString& MacMinimum, const FString& TargetWork, double Deadline, FString& OutLibrary,
-                      FString& OutError);
+bool CompileModWasm(const FModNativeSources& Sources, const FString& SDK, const FString& Work, double Deadline,
+                    FString& OutWasm, FString& OutError);
 } // namespace Mod::Editor

@@ -24,7 +24,7 @@ using Json = nlohmann::json;
 
 namespace
 {
-void WriteDevelopmentEditorResources(const fs::path& Source)
+void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCatalog)
 {
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
@@ -36,6 +36,21 @@ void WriteDevelopmentEditorResources(const fs::path& Source)
 		}
 		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
 		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
+		if (bHasBehaviorCatalog && Relative == "Source/DevelopmentEditor/DevelopmentEditor.Build.cs" &&
+		    Contents.find("\"GameExport\"") == std::string_view::npos)
+		{
+			// The generated package collector uses the release's compiled parent
+			// catalog. Only SDK-backed editor builds have this UE module.
+			std::string Rules(Contents);
+			const auto Dependencies = Rules.find("PrivateDependencyModuleNames.AddRange(");
+			if (Dependencies == std::string::npos)
+			{
+				throw std::runtime_error("Cannot bind the author editor to the generated GameExport catalog.");
+			}
+			Rules.insert(Dependencies, "PrivateDependencyModuleNames.Add(\"GameExport\");\n\t\t");
+			File::WriteFileAtomically(Destination, Rules);
+			continue;
+		}
 		File::WriteFileAtomically(Destination, Contents);
 	}
 }
@@ -44,14 +59,19 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 {
 	Json Data = {{"sdkVersion", Request.Document.at("sdkVersion")},
 	             {"gameProject", Request.Document.at("game")},
+	             {"contractHash", Request.Contract.at("contractHash")},
+	             {"projectionHash", Request.Contract.at("projectionHash")},
+	             {"nativeABIHash", Request.Contract.at("nativeABIHash")},
 	             {"extensions", Json::array()},
 	             {"types", Json::array()},
 	             {"editorBehaviorAliases", EditorBehaviorAliases(Request.Contract)}};
-	if (Request.Document.at("editor").value("platform", "") == "Mac")
+	if (Request.HasWasmAuthoring())
 	{
-		const auto Engine = Request.AutomationTool.parent_path().parent_path().parent_path().parent_path();
-		Data["macMinimum"] =
-		    JsonDocument::Text(JsonDocument::ReadJson(Engine / "Config/Mac/Mac_SDK.json"), "DeploymentTarget");
+		Data["wasm"] = Request.Contract.at("wasm");
+	}
+	if (Request.Contract.contains("blueprintBehaviorVersion"))
+	{
+		Data["blueprintBehaviorVersion"] = Request.Contract.at("blueprintBehaviorVersion");
 	}
 	for (const auto& Extension : Request.Contract.value("extensions", Json::array()))
 	{
@@ -112,7 +132,7 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
-		WriteDevelopmentEditorResources(Source);
+		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null());
 		if (Request.Publication == SDKPublication::AuthorRelease)
 		{
 			WriteAuthorSettings(Request, Source);
@@ -124,7 +144,7 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	}
 }
 
-fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source)
+fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const SDKRequest* Request)
 {
 	using namespace Mod::BuildTool;
 	fs::create_directories(Path::FileSystemPath(Source.parent_path()));
@@ -132,9 +152,14 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source)
 	{
 		throw std::runtime_error("Development editor source directory already exists: " + Path::PathToUtf8(Source));
 	}
-	WriteDevelopmentEditorResources(Source);
+	const bool bHasCatalog = Request && !Request->LifecycleArtifact.is_null();
+	WriteDevelopmentEditorResources(Source, bHasCatalog);
+	if (Request)
+	{
+		WriteAuthorSettings(*Request, Source);
+	}
 
-	const Json Descriptor = {{"FileVersion", 3},
+	Json Descriptor = {{"FileVersion", 3},
 	                         {"Version", 10},
 	                         {"VersionName", "1.0.0-beta.0.dev.5"},
 	                         {"FriendlyName", "模组开发 SDK 编辑器"},
@@ -145,6 +170,10 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source)
 	                         {"Installed", false},
 	                         {"EnabledByDefault", false},
 	                         {"Modules", Json::array({DevelopmentEditorModule()})}};
+	if (bHasCatalog)
+	{
+		Descriptor["Plugins"] = Json::array({{{"Name", Request->Document.at("pluginName")}, {"Enabled", true}}});
+	}
 	const fs::path Plugin = Source / (std::string(DevelopmentPluginName) + ".uplugin");
 	File::WriteFileAtomically(Plugin, Descriptor.dump(2) + "\n");
 	return Plugin;

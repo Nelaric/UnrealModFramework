@@ -2,6 +2,7 @@
 // Tracks native context and object tokens, and resolves them to scoped views.
 #include "ModAPINative.h"
 
+#include "Containers/StringConv.h"
 #include "ModAPIRegistryState.h"
 #include "UObject/Class.h"
 
@@ -70,6 +71,128 @@ const TSharedPtr<FTypeState>* FindBlueprintBaseView(const FRegistryState& Regist
 }
 
 } // namespace
+
+bool FProjectedCall::ReadText(TConstArrayView<uint8>& Bytes, FString& Out)
+{
+	Out.Reset();
+	uint32 Length = 0;
+	if (!ReadNumber(Bytes, Length) || Length > 4096 || Length > static_cast<uint32>(Bytes.Num()))
+	{
+		return false;
+	}
+	if (!Length)
+	{
+		return true;
+	}
+	const auto* Data = reinterpret_cast<const ANSICHAR*>(Bytes.GetData());
+	const FUTF8ToTCHAR Text(Data, static_cast<int32>(Length));
+	const FTCHARToUTF8 Canonical(Text.Get(), Text.Length());
+	if (Canonical.Length() != static_cast<int32>(Length) || FMemory::Memcmp(Data, Canonical.Get(), Length) ||
+	    Bytes.Left(Length).Contains(0))
+	{
+		return false;
+	}
+	Out = FString(Text.Length(), Text.Get());
+	Bytes = Bytes.RightChop(Length);
+	return true;
+}
+
+UObject* FNativeAccess::RetainableObject(uint64 Context, uint64 Object)
+{
+	const auto Result = ResolveAnyObject(Context, Object);
+	if (!Result.IsSuccess() || Result.GetValue().State->bBorrowed)
+	{
+		return nullptr;
+	}
+	return Result.GetValue().State->Object.Get();
+}
+
+EError FNativeAccess::InvokeProjected(uint64 Context, uint64 Object, const FString& Id, const FString& Signature,
+                                      TConstArrayView<uint8> Input, TFunctionRef<uint64(uint64)> ContextFor,
+                                      TArray<uint8>& Out)
+{
+	Out.Reset();
+	const auto* Access = IsInGameThread() ? FindNativeContext(Context) : nullptr;
+	if (!Access || !Object || Id.IsEmpty() || Id.Len() >= NAME_SIZE || Signature.IsEmpty())
+	{
+		return EError::BindingExpired;
+	}
+
+	// IDs are globally unique in this registry. Select a typed, published slot,
+	// never a function or object path supplied by a guest.
+	const FName Export(*Id, FNAME_Find);
+	TSharedPtr<FTypeState> Owner;
+	for (const auto& Entry : Access->Registry->Types)
+	{
+		if (Entry.Value->bActive && Entry.Value->ExportIds.Contains(Export))
+		{
+			Owner = Entry.Value;
+			break;
+		}
+	}
+	if (!Owner)
+	{
+		return EError::NotRegistered;
+	}
+	const auto& Type = Owner->Descriptor;
+	const int32 Index = Type.APIs.IndexOfByPredicate([&](const FAPIDescriptor& API)
+	{
+		return API.ExportId && API.Signature && Id.Equals(API.ExportId, ESearchCase::CaseSensitive) &&
+		       Signature.Equals(API.Signature, ESearchCase::CaseSensitive);
+	});
+	if (Index == INDEX_NONE)
+	{
+		return EError::SignatureMismatch;
+	}
+	const auto Target = Resolve(Context, Object, Type.TypeId, *Type.Signature);
+	if (!Target.IsSuccess())
+	{
+		return Target.GetError();
+	}
+	const auto& Binding = Target.GetValue();
+	auto ReadArgument = [&](uint64 Token, UClass* Class, bool bWritable) -> UObject*
+	{
+		const uint64 InputContext = ContextFor(Token);
+		auto Argument = ResolveAnyObject(InputContext, Token);
+		if (!Argument.IsSuccess())
+		{
+			return nullptr;
+		}
+		const auto& Source = Argument.GetValue().State;
+		auto* Value = Source->Object.Get();
+		if (!IsValid(Value) || !Class || !Value->IsA(Class) || (bWritable && Source->bReadOnly) ||
+		    Source->Registry != Binding.State->Registry || Source->Scope->World != Binding.State->Scope->World ||
+		    (Source->Scope->Kind == EScope::Player && Source->Scope != Binding.State->Scope))
+		{
+			return nullptr;
+		}
+		return Value;
+	};
+	auto PublishResult = [&](FObjectBinding Result) -> uint64
+	{
+		if (!Result.State || CheckBinding(Binding.State) != EError::None)
+		{
+			return 0;
+		}
+		// Reentry may have revoked the target. A nested projection must never
+		// turn a borrowed or read-only receiver into a stronger capability.
+		if (Binding.State->bReadOnly && !Result.State->bReadOnly)
+		{
+			Result.State = MakeShared<FBindingState>(*Result.State);
+			Result.State->bReadOnly = true;
+		}
+		const auto Token = Publish(Context, MoveTemp(Result));
+		return Token.IsSuccess() ? Token.GetValue() : 0;
+	};
+	TArray<uint8> ResultBytes;
+	FProjectedCall Call{Binding, Input, ResultBytes, ReadArgument, PublishResult};
+	const auto Status = Type.Calls.Invoke(Index, Type.APIs.Num(), Call);
+	if (Status == EError::None)
+	{
+		Out = MoveTemp(ResultBytes);
+	}
+	return Status;
+}
 
 void Private::PruneNativeContexts()
 {

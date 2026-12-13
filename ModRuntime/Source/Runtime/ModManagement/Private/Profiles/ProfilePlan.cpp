@@ -42,12 +42,10 @@ bool CanSelect(const FModInstallation& Installation, const Loader::FPackageSelec
 	{
 		return false;
 	}
-#if PLATFORM_ANDROID || PLATFORM_IOS
 	if (Installation.bNative)
 	{
 		return false;
 	}
-#endif
 	const FString Id = Installation.Guid.IsValid() ? ModKey(Installation.Guid) : Installation.ModId;
 	return !Selection.Enabled || Selection.Enabled->Contains(Id);
 }
@@ -78,7 +76,10 @@ void FPlan::Narrow(Loader::FLoadPolicy& Policy) const
 		if (Item.Package.Guid.IsValid())
 		{
 			// Recheck the selected version when the loader opens the path.
-			Policy.Selection.Archives.Add(Item.Package.ModId, Item.Package.Version);
+			if (!Policy.Selection.Archives.Contains(Item.Package.ModId))
+			{
+				Policy.Selection.Archives.Add(Item.Package.ModId, Item.Package.Version);
+			}
 		}
 	}
 }
@@ -201,6 +202,12 @@ bool ApplyLocks(const FModProfile& Profile, Loader::FPackageSelection& Selection
 		}
 		const FString Id = ModKey(Entry.Guid);
 		const FString* HostLock = Selection.Archives.Find(Id);
+		// Exact host SHA-256 pins stay in force. The profile version is checked against the inspected file.
+		if (HostLock && !HostLock->Contains(TEXT(".")))
+		{
+			Selection.Required.Add(Id);
+			continue;
+		}
 		if (HostLock && *HostLock != Entry.PinnedVersion)
 		{
 			Error = Id + TEXT(": profile version conflicts with the host lock.");
@@ -227,7 +234,12 @@ bool CollectOptions(const TArray<FModInstallation>& Installed, const FModProfile
 		{
 			const auto* Entry = FindEntry(Profile, Guid);
 			const auto* Lock = Search.Selection.Archives.Find(ModKey(Guid));
-			if (!(Entry ? Entry->bEnabled : Profile.bEnableByDefault) || (Lock && *Lock != Installation.Version))
+			const bool bVersionPin = Lock && Lock->Contains(TEXT("."));
+			const bool bProfilePin = Entry && Distribution::GetSettings().bEnableVersionManagement &&
+			                         !Entry->PinnedVersion.IsEmpty();
+			if (!(Entry ? Entry->bEnabled : Profile.bEnableByDefault) ||
+			    (bVersionPin && *Lock != Installation.Version) ||
+			    (bProfilePin && Entry->PinnedVersion != Installation.Version))
 			{
 				continue;
 			}
@@ -237,8 +249,7 @@ bool CollectOptions(const TArray<FModInstallation>& Installed, const FModProfile
 		// from a different installation under the user's saved choice.
 		auto Inspected = Loader::InspectArchive(Installation.Path);
 		if (!Inspected.IsSuccess() || Inspected.Package.Guid != Guid ||
-		    Inspected.Package.Version != Installation.Version || Inspected.Package.ModId != Installation.ModId ||
-		    Inspected.Package.bDeclaresNative != Installation.bNative)
+		    Inspected.Package.Version != Installation.Version || Inspected.Package.ModId != Installation.ModId)
 		{
 			Search.Error = Installation.Name + TEXT(": archive unavailable or changed. ") + Inspected.Detail;
 			return false;

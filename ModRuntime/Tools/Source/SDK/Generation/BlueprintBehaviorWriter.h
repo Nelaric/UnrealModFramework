@@ -12,12 +12,13 @@
 
 namespace Mod::SDKTool
 {
-/** @brief Writes reflected behavior types for both host and authoring SDKs.
- * @param Contract Contract supplied for the current operation.
- * @param Plugin Plugin supplied for the current operation.
- * @param APIMacro API macro supplied for the current operation.
- * @param Module Module whose inputs or declarations are being processed.
- * @param bGameHost Whether to apply the game host behavior.
+/** @brief Writes reflected behavior types and the GameExportBlueprintSDK catalog.
+ * @param Contract Borrowed, resolved SDK view with stable type and operation identities.
+ * @param Plugin Published plugin name used for headers and outcome types.
+ * @param APIMacro Export macro of the generated GameExport module.
+ * @param Module Module root receiving the Public and Private sources.
+ * @param bGameHost Only host output registers the catalog and calls ModBP.
+ * @throws std::runtime_error For conflicting identities, invalid inheritance or unsupported projections.
  */
 void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, const std::string& APIMacro,
                              const std::filesystem::path& Module, bool bGameHost);

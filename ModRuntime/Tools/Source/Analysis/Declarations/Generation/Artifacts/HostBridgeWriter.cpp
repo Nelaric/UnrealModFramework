@@ -170,8 +170,8 @@ void HostBridgeWriter::WriteHost(const GenerationModel& Model, const std::string
 			if (!API.Blueprint)
 			{
 				Verify << "using " << API.Symbol << "Member = " << CppSignature::PointerType(API) << ";\n"
-				       << "static_assert(std::is_same_v<decltype(static_cast<" << API.Symbol << "Member>(&"
-				       << API.DeclaringType << "::" << API.Name << ")), " << API.Symbol << "Member>);\n";
+				       << "static_assert(std::is_same_v<decltype(static_cast<" << API.Symbol << "Member>("
+				       << CppSignature::MemberPointer(API) << ")), " << API.Symbol << "Member>);\n";
 			}
 			Host << "static " << CppSignature::ResultType(API) << " " << API.Symbol
 			     << "(const Mod::API::FObjectBinding& Binding" << (API.Parameters.empty() ? "" : ", ")
@@ -207,7 +207,7 @@ void HostBridgeWriter::WriteHost(const GenerationModel& Model, const std::string
 				}
 			}
 			Host << "    using FMember = " << CppSignature::PointerType(API) << ";\n"
-			     << "    constexpr FMember Member = static_cast<FMember>(&" << API.DeclaringType << "::" << API.Name
+			     << "    constexpr FMember Member = static_cast<FMember>(" << CppSignature::MemberPointer(API)
 			     << ");\n"
 			     << "    " << (API.Return.Kind == APIType::EKind::Void ? "" : "auto Value = ") << "(CastChecked<"
 			     << API.Owner << ">(Target.GetValue())->*Member)(" << CppSignature::Arguments(API, true) << ");\n";
@@ -255,7 +255,12 @@ void HostBridgeWriter::WriteHost(const GenerationModel& Model, const std::string
 			     << "    Descriptor.TypeId = Mod::API::TBindingTraits<" << Name << ">::TypeId();\n"
 			     << "    Descriptor.Scope = Mod::API::EScope::" << Type.Identity.Scope << ";\n"
 			     << "    Descriptor.Signature = Mod::API::TBindingTraits<" << Name << ">::Signature;\n"
-			     << "    Descriptor.Calls = &" << Type.Symbol << "Table;\n";
+			     << "    Descriptor.Calls = Mod::API::FPublishedCalls::FromMethods(&" << Type.Symbol << "Table";
+			for (auto Index : Type.APIs)
+			{
+				Host << ",\n        " << Type.Symbol << "Table." << Model.APIs[Index].Symbol;
+			}
+			Host << ");\n";
 			if (Type.BlueprintClass.empty())
 			{
 				Host << "    Descriptor.Class = " << Name << "::StaticClass();\n";

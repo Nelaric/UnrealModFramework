@@ -7,13 +7,13 @@
 
 #include "ModAPIBlueprint.h"
 #include "ModAPIObject.h"
+#include "ModAPIProjectedCalls.h"
 #include "Misc/Optional.h"
 #include "UObject/SoftObjectPath.h"
 
 class ULocalPlayer;
 class UModAPIHostSubsystem;
 class UWorld;
-struct FModExtensionWorld;
 
 namespace Mod::API
 {
@@ -54,7 +54,7 @@ struct FTypeDescriptor
 	/// Generated calling table signature.
 	FString Signature;
 	/// Module-owned table; valid until registration is revoked.
-	const void* Calls = nullptr;
+	FPublishedCalls Calls;
 	/// Definitions owned by this type.
 	TArray<FAPIDescriptor> APIs;
 	/// Permits non-actor objects with no world in a world-bound view.
@@ -119,12 +119,34 @@ private:
 /// A host-issued caller identity and permission grant.
 class FCaller
 {
+public:
+	/// @return Whether both handles refer to the same issued caller, including during cleanup.
+	bool IsSameCaller(const FCaller& Other) const { return State.IsValid() && State == Other.State; }
+
 private:
 	friend class FRegistry;
 	friend struct FHostAccess;
 	friend struct FNativeAccess;
 	/// Shared state state used by the caller.
 	TSharedPtr<FCallerState> State;
+};
+
+/** @brief Host lifetime policy for one registered service.
+ * @details ModAPI checks the binding and permissions before entering. A successful entry
+ * stays live until the generated call's guard releases it on the Game Thread.
+ */
+class MODAPI_API IServiceScope
+{
+public:
+	/// Releases the host's scope after its last live invocation.
+	virtual ~IServiceScope() = default;
+	/** @brief Admits a caller and pins one synchronous dispatch.
+	 * @param Caller Validated caller of the bound service.
+	 * @return False without acquiring a dispatch when the host cannot accept the call.
+	 */
+	virtual bool TryEnterService(const FCaller& Caller) = 0;
+	/// Release one successful entry and complete any deferred shutdown.
+	virtual void FinishDispatch() = 0;
 };
 
 /** @brief Owns the generated types, scopes and callers for a host session.
@@ -200,7 +222,7 @@ public:
 	 * @return A revocation token or a thread, type or scope error.
 	 */
 	TModResult<FRegistration> RegisterService(FName Service, FName TypeId, const TCHAR* Signature, const FScope& Scope,
-	                                          UObject* Instance, TWeakPtr<FModExtensionWorld> World = {});
+	                                          UObject* Instance, TWeakPtr<IServiceScope> World = {});
 	/** @brief Registers a provider while its staged World is preparing.
 	 * @param Service Published service ID.
 	 * @param TypeId Published World interface type.
@@ -212,7 +234,7 @@ public:
 	 */
 	TModResult<FRegistration> RegisterStagedService(FName Service, FName TypeId, const TCHAR* Signature,
 	                                                const FScope& Scope, UObject* Instance,
-	                                                TWeakPtr<FModExtensionWorld> World);
+	                                                TWeakPtr<IServiceScope> World);
 	/** @brief Whether an active World type matches this generated signature.
 	 * @param TypeId Published type identifier used to select the matching
 	 * contract.
@@ -287,7 +309,7 @@ private:
 	 */
 	TModResult<FRegistration> RegisterProvider(FName Service, FName TypeId, const TCHAR* Signature, const FScope& Scope,
 	                                           UObject* Instance, bool bAllowBeforeBeginPlay = false,
-	                                           TWeakPtr<FModExtensionWorld> World = {});
+	                                           TWeakPtr<IServiceScope> World = {});
 	/** @brief Resolves a service for a caller that satisfies its access rules.
 	 * @param Service Service supplied for the current operation.
 	 * @param TypeId Published type identifier used to select the matching
@@ -306,7 +328,6 @@ private:
 
 	friend struct FNativeAccess;
 	friend class ::UModAPIHostSubsystem;
-	friend struct ::FModExtensionWorld;
 	/** @brief Creates a caller limited to the specified scope and permissions.
 	 * @param Scope Scope supplied for the current operation.
 	 * @param Permissions Permissions supplied for the current operation.

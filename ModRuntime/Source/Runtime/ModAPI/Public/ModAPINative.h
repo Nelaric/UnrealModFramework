@@ -129,6 +129,14 @@ public:
 	 */
 	static TModResult<const UObject*> ReadPayloadObject(const FObjectBinding& Binding);
 
+	/// Synchronously decode a published operation on a host-owned binding. ContextFor
+	/// maps only this receiver's input tokens. On failure no result bytes survive.
+	static EError InvokeProjected(uint64 Context, uint64 Object, const FString& Id, const FString& Signature,
+	                              TConstArrayView<uint8> Input, TFunctionRef<uint64(uint64)> ContextFor,
+	                              TArray<uint8>& Out);
+	/// Resolve a non-borrowed alias for an authorized strong lease. Caller checks retain policy.
+	static UObject* RetainableObject(uint64 Context, uint64 Object);
+
 private:
 	/** @brief Stores an exported query address under its module and symbol.
 	 * @param Module Module whose inputs or declarations are being processed.
