@@ -75,11 +75,51 @@ public class ModWASM : ModuleRules
 		{
 			// Bionic supplies pthread and rt. UBT aligns the final ELF segments to 16 KiB at link time.
 			PublicSystemLibraries.AddRange(new[] { "android", "log", "dl", "m", "atomic" });
+			AddAndroidUnwinder(Target);
 		}
 		else if (mac || ios)
 		{
 			PublicFrameworks.AddRange(new[] { "Security", "CoreFoundation" });
 		}
+	}
+
+	// AndroidToolChain converts archive paths to -L and -l. UE Core already supplies a different
+	// libunwind.a, so keep LLVM's frame registration functions addressable under a distinct name.
+	private void AddAndroidUnwinder(ReadOnlyTargetRules target)
+	{
+		string ndk = Environment.GetEnvironmentVariable("NDKROOT")?.Trim('"');
+		if (string.IsNullOrEmpty(ndk))
+		{
+			throw new BuildException("ModWASM requires the Android NDK selected by UnrealBuildTool (NDKROOT).");
+		}
+		string host =
+			OperatingSystem.IsWindows() ? "windows-x86_64"
+			: OperatingSystem.IsMacOS() ? "darwin-x86_64"
+			: "linux-x86_64";
+		string clang = Path.Combine(ndk, "toolchains", "llvm", "prebuilt", host, "lib", "clang");
+		string[] archives = Directory
+			.EnumerateDirectories(clang)
+			.Select(version => Path.Combine(version, "lib", "linux", "aarch64", "libunwind.a"))
+			.Where(File.Exists)
+			.ToArray();
+		if (archives.Length != 1)
+		{
+			throw new BuildException($"Expected one Android ARM64 libunwind.a under {clang}, found {archives.Length}.");
+		}
+
+		ExternalDependencies.Add(archives[0]);
+		string root = target.ProjectFile?.Directory.FullName ?? PluginDirectory;
+		string directory = Path.Combine(root, "Intermediate", "ModTools", "ModWASM", "Android", "arm64-v8a");
+		string library = Path.Combine(directory, "libumf_wasmtime_unwind.a");
+		byte[] data = File.ReadAllBytes(archives[0]);
+		if (!File.Exists(library) || !File.ReadAllBytes(library).SequenceEqual(data))
+		{
+			Directory.CreateDirectory(directory);
+			string temporary = library + "." + Guid.NewGuid().ToString("N");
+			File.WriteAllBytes(temporary, data);
+			File.Move(temporary, library, overwrite: true);
+		}
+		PublicAdditionalLibraries.Add(library);
 	}
 
 	// Validate an override against the same C API contract as a prepared package.
