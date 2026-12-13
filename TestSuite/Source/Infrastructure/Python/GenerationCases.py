@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .Automation import editor_command
+from .Automation import editor_command, headless_editor_args
 from .BuildEvidence import HostArtifacts, sha256
 from .TestContext import expect_equal, output_of, read_json, require, run
 
@@ -127,8 +127,7 @@ class GenerationInputs:
             f"-abslog={self.root / 'MetadataExport.log'}",
             f"-UserDir={self.root / 'User'}",
         ]
-        if self.host.context.platform == "Mac":
-            args.extend(["-skipminspeccheck", "-buildmachine", "-notracethreading"])
+        args.extend(headless_editor_args(self.host.context))
         options.unlink()
         # An Editor helper can inherit stdout on Linux and keep a pipe open after the commandlet exits.
         transcript = self.root / "MetadataProcess.log"

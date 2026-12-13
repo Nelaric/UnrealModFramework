@@ -7,7 +7,7 @@ import shutil
 import struct
 from pathlib import Path
 
-from .Automation import editor_command
+from .Automation import editor_command, headless_editor_args
 from .PackagingArchive import digest, encode
 from .TestContext import TestContext, cancel_test, expect_equal, output_of, read_json, require, run
 
@@ -265,6 +265,7 @@ def package(context, project, *, extensions=None, env=None):
             "-stdout",
             "-FullStdOutLogOutput",
             "-ddc=InstalledNoZenLocalFallback",
+            *headless_editor_args(context),
         ],
         cwd=project.parent,
         env=env,

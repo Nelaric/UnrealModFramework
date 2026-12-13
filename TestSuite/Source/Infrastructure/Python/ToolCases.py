@@ -57,11 +57,14 @@ def compile_probe(host, source, public_only=False, include=None, c=False):
                 != Path(entry["file"]).as_posix().replace("\\", "/").lower()
             ):
                 args.append(x)
-    args += (
-        ["/nologo", "/Zs", "/TC" if c else "/TP", "/I" + str(root)]
-        if msvc
-        else ["-fsyntax-only", "-x", "c" if c else "c++", "-I", str(root)]
-    )
+    if msvc:
+        args.extend(["/nologo", "/Zs", "/TC" if c else "/TP", "/I" + str(root)])
+    else:
+        language = "c" if c else "c++"
+        if host.context.platform == "Mac" and not public_only and not c:
+            # The game view includes UE headers that import Foundation.
+            language = "objective-c++"
+        args.extend(["-fsyntax-only", "-x", language, "-I", str(root)])
     args.append(str(source))
     if msvc:
         response = source.with_suffix(".rsp")
