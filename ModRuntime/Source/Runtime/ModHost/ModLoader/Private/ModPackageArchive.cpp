@@ -402,7 +402,10 @@ bool MatchesReleaseVersions(const FJsonObject& Host, const FJsonObject& Game, FL
 // Installed mods and the extraction cache must be writable by the application.
 FString StorageDirectory(bool bCache)
 {
-#if PLATFORM_IOS || PLATFORM_ANDROID
+#if PLATFORM_ANDROID
+	// ProjectSavedDir can resolve to shared storage in Development builds.
+	return FPaths::ProjectPersistentDownloadDir();
+#elif PLATFORM_IOS
 	return FPaths::ProjectSavedDir();
 #else
 #if PLATFORM_MAC
