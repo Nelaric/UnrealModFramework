@@ -37,6 +37,10 @@ STAGE_TIMEOUTS = {
     "BlueprintAutomation": 600,
     "IncrementalHost": 1800,
 }
+if sys.platform == "darwin":
+    # A cold Apple host build takes longer than 20 minutes. BlueprintHost builds two independent projects.
+    STAGE_TIMEOUTS["HostBuild"] = 2100
+    STAGE_TIMEOUTS["BlueprintHost"] = 2 * STAGE_TIMEOUTS["HostBuild"] + STAGE_TIMEOUTS["BlueprintAutomation"]
 DIAGNOSTIC_BYTES = 8192
 SEPARATOR = "-" * 64
 

@@ -7,6 +7,13 @@ from pathlib import Path
 from .TestContext import TestContext, not_run, read_json, require
 
 
+def headless_editor_args(context):
+    # Match the metadata exporter on Mac runners without a window server.
+    if context.platform == "Mac":
+        return ("-skipminspeccheck", "-buildmachine", "-notracethreading")
+    return ()
+
+
 def editor_command(context, engine=None):
     binaries = (engine if engine is not None else context.engine()) / "Binaries" / context.platform
     executable = (
@@ -38,6 +45,7 @@ def run_automation(context, project, category, env=None):
         "-stdout",
         "-FullStdOutLogOutput",
         "-ddc=InstalledNoZenLocalFallback",
+        *headless_editor_args(context),
         f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category},Automation SoftQuit",
         f"-ReportExportPath={report.parent}",
         f"-abslog={log}",
