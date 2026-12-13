@@ -47,6 +47,8 @@ def prepare():
     subprocess.run(
         [tools / "sdkmanager", *packages], check=True, env=environment, stdin=subprocess.DEVNULL, timeout=1200
     )
+    ndk = root / "ndk" / NDK
+    require((ndk / "source.properties").is_file(), f"Missing Android NDK version metadata in {ndk}")
     subprocess.run(
         [tools / "avdmanager", "create", "avd", "--name", AVD, "--package", IMAGE],
         input="no\n",
@@ -59,8 +61,9 @@ def prepare():
         for key, value in {
             "ANDROID_HOME": root,
             "ANDROID_SDK_ROOT": root,
-            "NDK_ROOT": root / "ndk" / NDK,
-            "ANDROID_NDK_ROOT": root / "ndk" / NDK,
+            "NDKROOT": ndk,
+            "NDK_ROOT": ndk,
+            "ANDROID_NDK_ROOT": ndk,
             "JAVA_HOME": java,
         }.items():
             stream.write(f"{key}={value}\n")

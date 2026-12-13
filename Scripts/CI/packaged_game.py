@@ -38,6 +38,7 @@ def stage_game_project(job):
     materialize("ModProbe.uproject.in", root / "ModProbe.uproject")
     materialize("DefaultEngine.ini.in", root / "Config/DefaultEngine.ini")
     materialize("DefaultGame.ini.in", root / "Config/DefaultGame.ini")
+    materialize("DefaultGameMod.ini.in", root / "Config/DefaultGameMod.ini")
     for kind, name in (("Game", PROJECT), ("Editor", PROJECT + "Editor")):
         materialize("Probe.Target.cs.in", root / f"Source/{name}.Target.cs", NAME=name, KIND=kind)
     for template in (TEMPLATES / "Source").rglob("*.in"):
