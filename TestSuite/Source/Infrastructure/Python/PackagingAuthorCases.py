@@ -319,9 +319,16 @@ def compile_with_sdk():
     process, result, archive = package(context, project, env=environment)
     if editor_only:
         require_failure(process, result, archive, "Failed to compile ")
+        response = project.parent / "Saved/ModPackaging/Probe/Wasm/arguments.rsp"
         require(
-            "unknown command group '@arguments.rsp'" in process.stdout,
-            "The packager did not run the supplied SDK compiler probe",
+            f"unknown command group '@{response.as_posix()}'" in process.stdout,
+            f"The SDK compiler probe did not receive the current response file {response}",
+        )
+        object_file = response.with_name("unit-0.o")
+        expect_equal(
+            response.read_text(encoding="utf-8").splitlines()[-2:],
+            ['"-o"', f'"{object_file.as_posix()}"'],
+            "The first object belongs to the current WASM packaging directory",
         )
         return
     output_of(process, "Package the Mod with the copied author SDK")
