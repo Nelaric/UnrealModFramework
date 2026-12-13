@@ -17,6 +17,7 @@ from development import json_object, output, require, sha256, write_json
 TEMPLATES = Path(__file__).with_name("Game")
 PROJECT = "ModProbe"
 MAC_HEADLESS_ARGS = ("-skipminspeccheck", "-buildmachine", "-notracethreading")
+WINDOWS_DDC = "-ddc=InstalledNoZenLocalFallback"
 MODS = {
     "portable": ("PortableProbe", "c1f82a7642fe4255bf73634957678dd8"),
     "mixed": ("MixedProbe", "972f49ea83d541c0a184e3f6f4b288ac"),
@@ -114,6 +115,8 @@ class GamePipeline:
         ]
         if self.job.host.platform == "Mac":
             command.extend(MAC_HEADLESS_ARGS)
+        elif self.job.host.platform == "Win64":
+            command.append(WINDOWS_DDC)
         execute(command, project.parent, self.editor.environment, self.logs / f"{label}.log", timeout=timeout)
 
     def cook_ios(self):
@@ -290,6 +293,8 @@ class GamePipeline:
             # Use the app executable validated by the Mac Cook distribution.
             command.append(f"-unrealexe={self.job.editor_executable}")
             cooker.extend(["-NoSplash", *MAC_HEADLESS_ARGS])
+        elif self.job.host.platform == "Win64":
+            cooker.append(WINDOWS_DDC)
         command.append("-AdditionalCookerOptions=" + " ".join(cooker))
         if self.target.platform == "Android":
             command.append("-cookflavor=ASTC")
