@@ -4,6 +4,7 @@
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 from .Automation import editor_command
@@ -114,7 +115,10 @@ class GenerationInputs:
             "-run=ModExportOptions",
             "-Unattended",
             "-NullRHI",
+            "-NoSound",
             "-NoSplash",
+            "-NoP4",
+            "-SkipCompile",
             "-NoLiveCoding",
             "-stdout",
             "-FullStdOutLogOutput",
@@ -123,8 +127,18 @@ class GenerationInputs:
             f"-abslog={self.root / 'MetadataExport.log'}",
             f"-UserDir={self.root / 'User'}",
         ]
+        if self.host.context.platform == "Mac":
+            args.extend(["-skipminspeccheck", "-buildmachine", "-notracethreading"])
         options.unlink()
-        output_of(run(args, cwd=self.root), "Refresh metadata for the edited source fixture")
+        # An Editor helper can inherit stdout on Linux and keep a pipe open after the commandlet exits.
+        transcript = self.root / "MetadataProcess.log"
+        with transcript.open("wb") as stream:
+            result = subprocess.run(args, cwd=self.root, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        if result.returncode:
+            diagnostic = transcript.read_text(encoding="utf-8", errors="replace")[-6000:]
+            raise AssertionError(
+                f"Refresh metadata for the edited source fixture exited with {result.returncode}\n{diagnostic}"
+            )
         catalog = read_json(options)
         expect_equal(Path(catalog["Project"]).resolve(), self.project.resolve(), "Refreshed catalog project")
         # The commandlet exports the choices. Keep the imported replay inventory and rebind the edited test files.
@@ -279,6 +293,15 @@ def negative_source(case):
             "int32 ApplyPositive(int32 Delta);\n\n",
             "int32 ApplyPositive(int32 Delta);\n\tMOD_EXPORT_API() int32 ApplyPositive(double Other);\n",
         )
+        output_of(f.generate(), "Distinct scalar overloads must produce separate SDK calls")
+        # Reuse a blank line to preserve UHT's line-numbered macros for the next reflected class.
+        # The two native string forms both project to const FString& in the SDK.
+        replace_once(
+            f.header,
+            "void ResetValue(int32 Value);\n\n",
+            "void ResetValue(int32 Value);\n\tMOD_EXPORT_API() int32 ApplyPositive(FString Text);\n",
+        )
+        replace_once(f.header, "int32 ApplyPositive(double Other);", "int32 ApplyPositive(const FString& Text);")
         diagnostic = r"(ambiguous|overload|duplicate|conflict).*applypositive|applypositive.*(ambiguous|overload|duplicate|conflict)"
     elif case == "UnsupportedType":
         replace_once(f.header, "int32 ApplyPositive(int32 Delta);", "int32 ApplyPositive(TArray<int32> Delta);")
