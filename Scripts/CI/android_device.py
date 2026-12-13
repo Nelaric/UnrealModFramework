@@ -43,7 +43,11 @@ def prepare():
         "emulator",
         IMAGE,
     ]
-    environment = {**os.environ, "JAVA_HOME": java}
+    user_home = Path(os.environ["RUNNER_TEMP"]) / "umf-android"
+    avds = user_home / "avd"
+    avds.mkdir(parents=True, exist_ok=True)
+    android = {"ANDROID_USER_HOME": str(user_home), "ANDROID_AVD_HOME": str(avds), "JAVA_HOME": java}
+    environment = {**os.environ, **android}
     subprocess.run(
         [tools / "sdkmanager", *packages], check=True, env=environment, stdin=subprocess.DEVNULL, timeout=1200
     )
@@ -57,6 +61,10 @@ def prepare():
         timeout=120,
         check=True,
     )
+    require(
+        (avds / f"{AVD}.ini").is_file() and (avds / f"{AVD}.avd/config.ini").is_file(),
+        f"avdmanager did not create {AVD} under {avds}",
+    )
     with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
         for key, value in {
             "ANDROID_HOME": root,
@@ -64,7 +72,7 @@ def prepare():
             "NDKROOT": ndk,
             "NDK_ROOT": ndk,
             "ANDROID_NDK_ROOT": ndk,
-            "JAVA_HOME": java,
+            **android,
         }.items():
             stream.write(f"{key}={value}\n")
 
@@ -96,7 +104,9 @@ def run_on_device(process, apk, token, logs):
 
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
-        require(process.poll() is None, "Android Emulator terminated during startup")
+        if process.poll() is not None:
+            tail = (logs / "emulator.log").read_text(encoding="utf-8", errors="replace")[-3000:]
+            raise RuntimeError(f"Android Emulator terminated during startup\n{tail}")
         if device("shell", "getprop", "sys.boot_completed", check=False) == "1":
             break
         time.sleep(2)
