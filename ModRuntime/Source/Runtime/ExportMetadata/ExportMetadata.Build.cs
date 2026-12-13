@@ -510,7 +510,12 @@ public class ExportMetadata : ModuleRules
 			throw new BuildException($"Unsupported ModRuntime host target {target.Platform}/{architecture}.");
 		}
 		ConfigHierarchy GameConfig(UnrealTargetPlatform platform) =>
-			ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, target.ProjectFile.Directory, platform, target.CustomConfig);
+			ConfigCache.ReadHierarchy(
+				ConfigHierarchyType.Game,
+				target.ProjectFile.Directory,
+				platform,
+				target.CustomConfig
+			);
 		var game = GameConfig(target.Platform);
 		const string generalSettings = "/Script/EngineSettings.GeneralProjectSettings";
 		game.GetString(generalSettings, "ProjectID", out string projectId);

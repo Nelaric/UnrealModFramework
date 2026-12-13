@@ -265,7 +265,8 @@ void CopyImplementations(const FJsonObject& Manifest, FMountedPackage& Package)
 		{
 			const auto& Fields = Callback->AsObject();
 			Implementation.Callbacks.Add({Fields->GetStringField(TEXT("operationId")),
-			                               Fields->GetStringField(TEXT("signatureId")), Fields->GetStringField(TEXT("stage"))});
+			                              Fields->GetStringField(TEXT("signatureId")),
+			                              Fields->GetStringField(TEXT("stage"))});
 		}
 	}
 }
@@ -279,8 +280,7 @@ bool ReadFileBytes(IPlatformFile& Files, const FString& Path, int64 Limit, TArra
 bool CheckGameRelease(const FJsonObject& Release)
 {
 	FString Version, SDKVersion, ProjectId, Registry;
-	return IsSchema(Release, TEXT("UMF.GameRelease"), 0) &&
-	       ReadToken(Release, TEXT("gameProjectId"), ProjectId) &&
+	return IsSchema(Release, TEXT("UMF.GameRelease"), 0) && ReadToken(Release, TEXT("gameProjectId"), ProjectId) &&
 	       ReadToken(Release, TEXT("baseReleaseVersion"), Version) && IsIdentifier(Version) &&
 	       ReadToken(Release, TEXT("sdkVersion"), SDKVersion) &&
 	       (!Release.HasField(TEXT("baseRegistrySha256")) ||
@@ -291,7 +291,8 @@ bool CheckRelease(const FJsonObject& Release, const FModCookTarget& Target)
 {
 	FString EngineBuild, Team;
 	if (!CheckGameRelease(Release) || !ReadToken(Release, TEXT("engineVersion"), EngineBuild) ||
-	    !Release.HasTypedField<EJson::String>(TEXT("macTeamId")) || !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
+	    !Release.HasTypedField<EJson::String>(TEXT("macTeamId")) ||
+	    !Release.TryGetStringField(TEXT("macTeamId"), Team) ||
 	    (!Team.IsEmpty() &&
 	     (FCString::Strcmp(Target.Platform, TEXT("Mac")) != 0 || Team.Len() != 10 ||
 	      !Algo::AllOf(Team, [](TCHAR Ch) { return IsAsciiDigit(Ch) || (Ch >= 'A' && Ch <= 'Z'); }))))
@@ -512,7 +513,8 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 			    });
 			if (!bDeclared)
 			{
-				return Fail(Result, ELoadError::InvalidArchive, TEXT("Undeclared automatic channel: ") + Callback.OperationId);
+				return Fail(Result, ELoadError::InvalidArchive,
+				            TEXT("Undeclared automatic channel: ") + Callback.OperationId);
 			}
 		}
 	}
@@ -537,8 +539,8 @@ bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, cons
 	    !Cook.Equals(Host.CookPlatform, ESearchCase::CaseSensitive))
 	{
 		return Fail(Result, ELoadError::Incompatible,
-		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."),
-		                            *Platform, *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
+		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."), *Platform,
+		                            *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
 	}
 	if (Engine != FEngineVersion::Current().ToString(EVersionComponent::Patch) ||
 	    !HasText(Release, TEXT("backend"), Backend))
@@ -551,10 +553,10 @@ bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, cons
 
 bool ReadEntry(const FJsonObject& Object, uint64 Limit, uint64& Offset, FEntry& Entry)
 {
-	if (Object.Values.Num() != 3 || !ReadToken(Object, TEXT("path"), Entry.Path) ||
-	    !IsSafeRelativePath(Entry.Path) || !ReadToken(Object, TEXT("sha256"), Entry.Digest) ||
-	    !IsDigest(Entry.Digest) || !Object.HasTypedField<EJson::Number>(TEXT("size")) ||
-	    !ReadSize(Object, TEXT("size"), Entry.Size) || !Entry.Size || Offset > Limit || Entry.Size > Limit - Offset)
+	if (Object.Values.Num() != 3 || !ReadToken(Object, TEXT("path"), Entry.Path) || !IsSafeRelativePath(Entry.Path) ||
+	    !ReadToken(Object, TEXT("sha256"), Entry.Digest) || !IsDigest(Entry.Digest) ||
+	    !Object.HasTypedField<EJson::Number>(TEXT("size")) || !ReadSize(Object, TEXT("size"), Entry.Size) ||
+	    !Entry.Size || Offset > Limit || Entry.Size > Limit - Offset)
 	{
 		return false;
 	}
@@ -563,8 +565,8 @@ bool ReadEntry(const FJsonObject& Object, uint64 Limit, uint64& Offset, FEntry& 
 	return true;
 }
 
-bool ReadIndex(const FJsonObject& Index, uint64 Limit, uint64& Offset, FLoadResult& Result,
-               TArray<FEntry>& Entries, FPreparedPackage& OutPackage)
+bool ReadIndex(const FJsonObject& Index, uint64 Limit, uint64& Offset, FLoadResult& Result, TArray<FEntry>& Entries,
+               FPreparedPackage& OutPackage)
 {
 	const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
 	if (!Index.TryGetArrayField(TEXT("entries"), Values) || Values->IsEmpty() || Values->Num() > MaxEntries)
@@ -791,7 +793,8 @@ bool ReadWasm(IFileHandle& Archive, const FJsonObject& Index, uint64 Limit, uint
 	}
 	FSha256 Digest;
 	if (Budget.IsExpired() || !ReadBytes(Archive, Entry.Offset, Entry.Size, Bytes) ||
-	    !Digest.Update(Bytes.GetData(), Bytes.Num()) || !Digest.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase) ||
+	    !Digest.Update(Bytes.GetData(), Bytes.Num()) ||
+	    !Digest.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase) ||
 	    !ArchiveHash.Update(Bytes.GetData(), Bytes.Num()))
 	{
 		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Shared WASM payload digest mismatch."));
@@ -832,10 +835,12 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 	for (const auto& [Id, Digest] : Policy.Selection.Archives)
 	{
 		FGuid Guid;
-		if (!ParseModGuid(Id, Guid) || !Id.Equals(Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) ||
+		if (!ParseModGuid(Id, Guid) ||
+		    !Id.Equals(Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) ||
 		    (!IsDigest(Digest) && !IsVersion(Digest)))
 		{
-			return Fail(Result, ELoadError::InvalidPolicy, TEXT("A package pin has an invalid Mod ID, version or digest."));
+			return Fail(Result, ELoadError::InvalidPolicy,
+			            TEXT("A package pin has an invalid Mod ID, version or digest."));
 		}
 	}
 	if (Policy.GameplayReleases.Num() > MaxTrustedDigests)
@@ -938,8 +943,8 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	FPreparedPackage Prepared;
 	Prepared.PluginName = MoveTemp(PluginName);
 	if (!MatchesReleaseVersions(*HostRelease, **Game, Result) ||
-	    (bHasContent && !MatchCookTarget(*Manifest->GetObjectField(TEXT("target")), *HostSpec, *HostRelease,
-	                                     Prepared, Result)))
+	    (bHasContent &&
+	     !MatchCookTarget(*Manifest->GetObjectField(TEXT("target")), *HostSpec, *HostRelease, Prepared, Result)))
 	{
 		return false;
 	}

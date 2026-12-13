@@ -26,7 +26,8 @@ inline bool ParseModGuid(const FString& Text, FGuid& OutGuid)
 
 /** @brief Converts a host-supplied identifier into a lookup key.
  * @param Text A GUID from configuration or an explicit request.
- * @return Lowercase GUID digits, or the original invalid input lowercased for diagnostics.
+ * @return Lowercase GUID digits, or the original invalid input lowercased
+ * for diagnostics.
  */
 inline FString CanonicalModId(const FString& Text)
 {

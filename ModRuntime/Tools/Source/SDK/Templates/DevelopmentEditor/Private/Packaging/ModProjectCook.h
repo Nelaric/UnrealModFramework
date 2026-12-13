@@ -14,7 +14,8 @@ using PackageWire::FModCookTarget;
 
 /** @brief Checks the Editor's local UE platform and SDK registration.
  * @param Target Supported game target to offer in the picker.
- * @return True when this host can offer the target. The cook process checks mobile toolchains with UBT.
+ * @return True when this host can offer the target. The cook process checks
+ * mobile toolchains with UBT.
  */
 bool IsModCookTargetAvailable(const FModCookTarget& Target);
 
@@ -40,6 +41,6 @@ bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName,
  * @param TargetWork Target work supplied for the current operation.
  * @return Whether author SDK generation accepted the requested operation.
  */
-bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target,
-                   bool bIoStore, const FString& TargetWork, double Deadline, FString& OutStage);
+bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target, bool bIoStore,
+                   const FString& TargetWork, double Deadline, FString& OutStage);
 } // namespace Mod::Editor

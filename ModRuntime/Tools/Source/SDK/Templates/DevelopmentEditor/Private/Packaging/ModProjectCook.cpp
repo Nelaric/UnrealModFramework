@@ -118,8 +118,9 @@ bool PrepareCookPlatform(const FString& Project, const FModCookTarget& Target, c
 	}
 	if (!HasMobileSDK(Project, Target, TargetWork, Deadline))
 	{
-		UE_LOG(LogModProjectCook, Error, TEXT("UnrealBuildTool could not confirm a compatible %s SDK for %s. ")
-		                                 TEXT("Check the installed SDK and toolchain in Unreal Engine."),
+		UE_LOG(LogModProjectCook, Error,
+		       TEXT("UnrealBuildTool could not confirm a compatible %s SDK for %s. ")
+		           TEXT("Check the installed SDK and toolchain in Unreal Engine."),
 		       Target.Platform, Target.CookPlatform);
 		return false;
 	}
@@ -193,8 +194,8 @@ bool WriteContainers(const FString& Project, const FString& Plugin, const FStrin
 	}
 	const FString Pak = Output / (ContainerName + TEXT(".pak"));
 	const FString PakResponse = TargetWork / TEXT("PakFiles.txt");
-	const FString PakCommand = FString::Printf(TEXT("\"%s\" -Create=\"%s\" -unattended%s"), *Pak, *PakResponse,
-	                                           *ContainerFlags);
+	const FString PakCommand =
+	    FString::Printf(TEXT("\"%s\" -Create=\"%s\" -unattended%s"), *Pak, *PakResponse, *ContainerFlags);
 	if (Content.IsEmpty() || !SaveResponse(PakResponse, PakList) ||
 	    !RunPackagingProcess(UnrealPak, PakCommand, Deadline, TargetWork))
 	{
@@ -296,8 +297,8 @@ bool PrepareModCookProject(const FString& WorkDirectory, const FString& ModName,
 	                                     FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target,
-                   bool bIoStore, const FString& TargetWork, double Deadline, FString& OutStage)
+bool CookModTarget(const FString& Project, const FString& ModName, const FModCookTarget& Target, bool bIoStore,
+                   const FString& TargetWork, double Deadline, FString& OutStage)
 {
 	FString ContainerFlags;
 	if (!IFileManager::Get().MakeDirectory(*TargetWork, true) ||
@@ -322,7 +323,6 @@ bool CookModTarget(const FString& Project, const FString& ModName, const FModCoo
 	    *Project, Target.CookPlatform, *Cooked, *ModName, *EmptyRelease, *CookerFlags);
 	const FString ModPath = FPaths::GetBaseFilename(Project) / TEXT("Plugins") / ModName;
 	return RunPackagingProcess(Editor, Arguments, Deadline, ProjectRoot) &&
-	       WriteContainers(Project, Plugin, ModPath, TargetWork, Cooked, OutStage, ContainerFlags, bIoStore,
-	                       Deadline);
+	       WriteContainers(Project, Plugin, ModPath, TargetWork, Cooked, OutStage, ContainerFlags, bIoStore, Deadline);
 }
 } // namespace Mod::Editor

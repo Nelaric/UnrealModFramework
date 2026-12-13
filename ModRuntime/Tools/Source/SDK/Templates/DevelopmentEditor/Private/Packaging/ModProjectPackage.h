@@ -54,7 +54,10 @@ bool ParseModGuid(const FString& Text, FGuid& OutGuid);
  */
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
                          const FString& WorkingDirectory = {});
-/// @return Whether the project contains saved assets that would be migrated for cooking.
+/** @brief Determine whether packaging requires an asset cook.
+ * @return Whether the project contains saved assets that would be migrated
+ * for cooking.
+ */
 bool HasModProjectContent();
 
 /** @brief Resolves the persistent Mod identity and stages saved assets under

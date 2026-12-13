@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Execute only SDK-approved overrides. All authority is borrowed from Dispatch.
 #include "ModBPInternal.h"
 
@@ -54,9 +54,12 @@ FModLoadNotification DescribeLoad(const Loader::FMountedPackage& Package)
 	// whether the package was already present during the startup scan.
 	Notice.bSucceeded = true;
 	const auto Results = Loader::IModLoaderModule::Get().GetStartupResults();
-	if (const auto* Found = Results.FindByPredicate([&](const Loader::FLoadResult& Result)
-	    { return Result.IsSuccess() && Result.Package.ModId == Package.ModId &&
-	             Result.Package.ArchiveSha256 == Package.ArchiveSha256; }))
+	if (const auto* Found = Results.FindByPredicate(
+	        [&](const Loader::FLoadResult& Result)
+	        {
+		        return Result.IsSuccess() && Result.Package.ModId == Package.ModId &&
+		               Result.Package.ArchiveSha256 == Package.ArchiveSha256;
+	        }))
 	{
 		Notice.InputName = FPaths::GetCleanFilename(Found->Path);
 		Notice.bAlreadyMounted = Found->bAlreadyMounted;
@@ -65,8 +68,10 @@ FModLoadNotification DescribeLoad(const Loader::FMountedPackage& Package)
 	return Notice;
 }
 
-/// One concrete class per host-assigned scope. The environment drains all
-/// dispatch frames before Close releases the GC pin and callback references.
+/** @brief One concrete class per host-assigned scope. The environment drains
+ * all dispatch frames before Close releases the GC pin and callback
+ * references.
+ */
 class FBlueprintInstance final : public Env::IModInstance
 {
 public:
@@ -77,14 +82,14 @@ public:
 		{
 			Notification.ModId = Package.ModId;
 			if (Overrides.ContainsByPredicate([](const FOverride& Entry)
-			    { return Entry.Callback.OperationId == TEXT("OnModLoadCompleted"); }))
+			                                  { return Entry.Callback.OperationId == TEXT("OnModLoadCompleted"); }))
 			{
 				Notification = DescribeLoad(Package);
 			}
 			// The current ModLoader root always notifies on release. Delay
 			// attaching a scripted unload handler until activation has committed.
 			if (!Overrides.ContainsByPredicate([](const FOverride& Entry)
-			    { return Entry.Callback.OperationId == TEXT("OnModBeforeUnload"); }))
+			                                   { return Entry.Callback.OperationId == TEXT("OnModBeforeUnload"); }))
 			{
 				CastChecked<UModInstance>(&Object)->SetExtensionGameInstance(Package.ModId);
 				bAttached = true;
@@ -97,8 +102,7 @@ public:
 		Close();
 	}
 
-	bool Dispatch(const Env::FCall& Call, Env::IModCallContext& Context, Env::FReply& Reply,
-	              FString& OutError) override
+	bool Dispatch(const Env::FCall& Call, Env::IModCallContext& Context, Env::FReply& Reply, FString& OutError) override
 	{
 		Reply = {};
 		OutError.Reset();
@@ -108,8 +112,9 @@ public:
 			return false;
 		}
 		UObject* Owner = Receiver.Get();
-		const FOverride* Binding = Overrides.FindByPredicate([&](const FOverride& Item)
-		{ return Matches(Item.Callback, Call.OperationId, Call.SignatureId, Call.Stage); });
+		const FOverride* Binding = Overrides.FindByPredicate(
+		    [&](const FOverride& Item)
+		    { return Matches(Item.Callback, Call.OperationId, Call.SignatureId, Call.Stage); });
 		UFunction* Function = Binding ? Binding->Function.Get() : nullptr;
 		if (!Function || Function->GetOuter() != Owner->GetClass() ||
 		    Owner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists) ||
@@ -169,7 +174,8 @@ public:
 	}
 
 	bool DispatchSubscription(const Env::FCall& Call, Env::IModCallContext& Context,
-	                          const Env::FEventSubscription& Subscription, Env::FReply& Reply, FString& OutError) override
+	                          const Env::FEventSubscription& Subscription, Env::FReply& Reply,
+	                          FString& OutError) override
 	{
 		Reply = {};
 		UObject* Owner = Receiver.Get();
@@ -221,7 +227,7 @@ private:
 } // namespace
 
 TUniquePtr<Env::IModInstance> MakeInstance(UObject& Object, const FPreparedClass& Prepared,
-                                         const Loader::FMountedPackage& Package)
+                                           const Loader::FMountedPackage& Package)
 {
 	return MakeUnique<FBlueprintInstance>(Object, Prepared, Package);
 }
@@ -347,7 +353,8 @@ void FArguments::AddAlias(const UObject* Owner, const FString& Alias, const TCHA
 	Lookup.AddText(Type);
 	TArray<uint8> Output;
 	uint64 Token = 0;
-	if (!Lookup.bValid || !Request(Owner, {TEXT("FindObject"), TEXT("umf.sdk.v1"), TEXT("SDK"), Lookup.Bytes}, Output) ||
+	if (!Lookup.bValid ||
+	    !Request(Owner, {TEXT("FindObject"), TEXT("umf.sdk.v1"), TEXT("SDK"), Lookup.Bytes}, Output) ||
 	    !Read(Output, Token) || !Token)
 	{
 		bValid = false;

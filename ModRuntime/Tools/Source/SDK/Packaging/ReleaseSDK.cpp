@@ -77,9 +77,9 @@ void RequireMobileLink(const Json& Manifest, const Json& Link, const Json& Targe
 	const auto& SDKGame = Manifest.at("game");
 	if (Link.at("ueTargetReceipt").at("contentHash") != Hash::HashFile(Receipt) ||
 	    JsonDocument::Text(Link, "cookPlatform") != Tools::GameTarget::CookPlatform(Platform) ||
-	    Game.at("projectName") != Path::PathToUtf8(Project.stem()) || Game.at("projectName") != SDKGame.at("projectName") ||
-	    Game.at("projectId") != SDKGame.at("projectId") || Game.at("modBackends").at(Platform) != Backend ||
-	    SDKGame.at("modBackends").at(Platform) != Backend)
+	    Game.at("projectName") != Path::PathToUtf8(Project.stem()) ||
+	    Game.at("projectName") != SDKGame.at("projectName") || Game.at("projectId") != SDKGame.at("projectId") ||
+	    Game.at("modBackends").at(Platform) != Backend || SDKGame.at("modBackends").at(Platform) != Backend)
 	{
 		throw std::runtime_error("Mobile Game receipt, SDK project or staged cook backend does not match.");
 	}
@@ -95,7 +95,7 @@ void RequireMobileLink(const Json& Manifest, const Json& Link, const Json& Targe
 	{
 		const auto File = JsonDocument::Text(Product, "Path");
 		if (Tools::GameTarget::IsMobileImage(Platform, Architecture, File, JsonDocument::Text(Product, "Type"),
-		                                    Target.value("Launch", "")))
+		                                     Target.value("Launch", "")))
 		{
 			if (!Image.empty())
 			{
@@ -143,7 +143,8 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	const auto& Owners = Link.at("binaries");
 	if (Target.at("TargetType") != "Game" || !Owners.is_array() || Owners.empty() ||
 	    Link.at("platform") != Target.at("Platform") || Link.at("configuration") != Configuration ||
-	    !Tools::GameTarget::MatchesReceipt(TargetPlatform, TargetArchitecture, JsonDocument::Text(Target, "Architecture")) ||
+	    !Tools::GameTarget::MatchesReceipt(TargetPlatform, TargetArchitecture,
+	                                       JsonDocument::Text(Target, "Architecture")) ||
 	    Link.at("target") != Target.at("TargetName") || (Configuration != "Development" && Configuration != "Shipping"))
 	{
 		throw std::runtime_error(

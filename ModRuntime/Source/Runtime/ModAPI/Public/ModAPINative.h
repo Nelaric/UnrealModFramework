@@ -129,12 +129,29 @@ public:
 	 */
 	static TModResult<const UObject*> ReadPayloadObject(const FObjectBinding& Binding);
 
-	/// Synchronously decode a published operation on a host-owned binding. ContextFor
-	/// maps only this receiver's input tokens. On failure no result bytes survive.
+	/// Maps a receiver-owned token to its authorized call context.
+	using FContextResolver = TFunctionRef<uint64(uint64)>;
+
+	/** @brief Synchronously decode a published operation on a host-owned
+	 * binding. ContextFor maps only this receiver's input tokens. On failure no
+	 * result bytes survive.
+	 * @param Context Calling scope that issued the target binding.
+	 * @param Object Target token owned by this receiver.
+	 * @param Id Published operation identifier.
+	 * @param Signature Expected wire signature of the operation.
+	 * @param Input Borrowed bytes containing the projected parameters.
+	 * @param ContextFor Maps input tokens to the receiver's authorized scopes.
+	 * @param Out Receives the encoded result only on success.
+	 * @return The operation status, including any projection error.
+	 */
 	static EError InvokeProjected(uint64 Context, uint64 Object, const FString& Id, const FString& Signature,
-	                              TConstArrayView<uint8> Input, TFunctionRef<uint64(uint64)> ContextFor,
-	                              TArray<uint8>& Out);
-	/// Resolve a non-borrowed alias for an authorized strong lease. Caller checks retain policy.
+	                              TConstArrayView<uint8> Input, FContextResolver ContextFor, TArray<uint8>& Out);
+	/** @brief Resolve a non-borrowed alias for an authorized strong lease.
+	 * Caller checks retain policy.
+	 * @param Context Authorized scope that issued the alias.
+	 * @param Object Alias token to look up in that scope.
+	 * @return The live object, or null if the alias cannot be retained.
+	 */
 	static UObject* RetainableObject(uint64 Context, uint64 Object);
 
 private:

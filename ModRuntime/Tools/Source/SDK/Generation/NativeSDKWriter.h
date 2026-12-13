@@ -9,7 +9,8 @@
 
 namespace Mod::SDKTool
 {
-/** @brief Publishes C++ authoring headers, projected calls and the WASM type registry.
+/** @brief Publishes C++ authoring headers, projected calls and the WASM type
+ * registry.
  * @throws std::runtime_error if the contract cannot be encoded.
  * @param Request Inputs already selected for this operation.
  * @param Directory Directory used to resolve the paths for this operation.

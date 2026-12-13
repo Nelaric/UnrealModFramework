@@ -104,9 +104,8 @@ std::string WireHeader()
 	    << ", Stop = " << Wire::Stop << ";\n";
 	for (const auto& Import : {Wire::Invoke, Wire::Next})
 	{
-		Out << "extern \"C\" __attribute__((import_module(\"" << Wire::Module << "\"), import_name(\""
-		    << Import.Name << "\"))) int32_t "
-		    << (std::string_view(Import.Name) == Wire::Invoke.Name ? "Invoke(uint32_t, " : "Next(")
+		Out << "extern \"C\" __attribute__((import_module(\"" << Wire::Module << "\"), import_name(\"" << Import.Name
+		    << "\"))) int32_t " << (std::string_view(Import.Name) == Wire::Invoke.Name ? "Invoke(uint32_t, " : "Next(")
 		    << "const uint8_t*, uint32_t, uint8_t*, uint32_t);\n";
 	}
 	Out << "}\n";
@@ -208,8 +207,8 @@ void WritePayload(std::ostream& Out, const Json& Channel)
 	const auto Name = Symbol + "_Value";
 	const auto Kind = Channel.contains("payload") ? Channel.at("payload").value("kind", "") : "";
 	Out << "inline constexpr char " << Symbol << "_ID[] = " << CppLiteral::Literal(JsonDocument::Text(Channel, "id"))
-	    << ";\ninline constexpr char " << Symbol << "_SIGNATURE[] = "
-	    << CppLiteral::Literal(JsonDocument::Text(Channel, "signatureHash")) << ";\n";
+	    << ";\ninline constexpr char " << Symbol
+	    << "_SIGNATURE[] = " << CppLiteral::Literal(JsonDocument::Text(Channel, "signatureHash")) << ";\n";
 	std::size_t Width = 0;
 	if (Kind == "Struct" || Kind == "NativeCall")
 	{
@@ -291,16 +290,16 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 			}
 			else if (Kind == "ObjectReference")
 			{
-				Parameters += "const Mod::Native::TGameObject<" + Classes.at(JsonDocument::Text(Param, "typeId")) +
-				              ">& " + Arg;
+				Parameters +=
+				    "const Mod::Native::TGameObject<" + Classes.at(JsonDocument::Text(Param, "typeId")) + ">& " + Arg;
 				Encode += "\tMod::Native::Put(Input, " + Arg + ".GetHandle().Object);\n";
 			}
 			else if (Kind == "ObjectInput")
 			{
 				// A non-projected engine type can only be selected by an authorized alias.
 				Parameters += "FStringView " + Arg;
-				Encode += "\tMod::Native::Put(Input, Mod::Native::Resolve(Mod::Native::Wire::FindObject, " +
-				          Arg + ", " + CppLiteral::Literal(JsonDocument::Text(Param, "class")) + ").Object);\n";
+				Encode += "\tMod::Native::Put(Input, Mod::Native::Resolve(Mod::Native::Wire::FindObject, " + Arg +
+				          ", " + CppLiteral::Literal(JsonDocument::Text(Param, "class")) + ").Object);\n";
 			}
 			else if (Kind == "Scalar")
 			{
@@ -336,8 +335,11 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 	      << "\t" << ResultType << " " << Name << "(" << Parameters << ")" << Qualifier << ";\n";
 	Bodies << "inline " << ResultType << " " << Owner << "::" << Name << "(" << Parameters << ")" << Qualifier
 	       << "\n{\n\tconst auto Target = GetGameTarget("
-	       << (API.contains("nativeProviderTypeId") ? CppLiteral::Literal(JsonDocument::Text(API, "nativeProviderTypeId")) : "")
-	       << ");\n\tMod::Native::FBytes Input;\n\tMod::Native::Put(Input, Target.Object);\n" << Encode;
+	       << (API.contains("nativeProviderTypeId")
+	               ? CppLiteral::Literal(JsonDocument::Text(API, "nativeProviderTypeId"))
+	               : "")
+	       << ");\n\tMod::Native::FBytes Input;\n\tMod::Native::Put(Input, Target.Object);\n"
+	       << Encode;
 	const auto Call = "Mod::Native::Request<" + std::string(bObject ? "uint64" : ResultType) + ">(" +
 	                  std::to_string(Slot) + "u, Input)";
 	if (bObject)
@@ -368,7 +370,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 	const fs::path Include = Directory / "Include" / "SDK" / "Public";
 	std::map<std::string, std::string> Classes;
 	std::map<std::string, FBehavior> Behaviors;
-	std::set<std::string> Filenames{"uobject.h",    "modinstance.h",  "gamenativesdk.h",  "modreflection.h",
+	std::set<std::string> Filenames{"uobject.h",    "modinstance.h",  "gamenativesdk.h",   "modreflection.h",
 	                                "modarchive.h", "modnativesdk.h", "modextensionabi.h", "modwasmabi.h"};
 	for (const auto& Type : Contract.at("types"))
 	{
@@ -396,7 +398,8 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			auto& Behavior = Behaviors[Name];
 			if (Behavior.TypeId.empty())
 			{
-				Behavior.TypeId = JsonDocument::Text(Description.at("extensionOwners"), JsonDocument::Text(Channel, "id").c_str());
+				Behavior.TypeId =
+				    JsonDocument::Text(Description.at("extensionOwners"), JsonDocument::Text(Channel, "id").c_str());
 			}
 			Behavior.Channels.push_back(&Channel);
 		}
@@ -434,17 +437,23 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 	{
 		WritePayload(Header, Channel);
 	}
-	Json Registry{{"version", Wire::Version}, {"factoryPrefix", Wire::FactoryPrefix},
-	              {"lifecycleSignature", Wire::LifecycleSignature}, {"types", Json::array()}};
+	Json Registry{{"version", Wire::Version},
+	              {"factoryPrefix", Wire::FactoryPrefix},
+	              {"lifecycleSignature", Wire::LifecycleSignature},
+	              {"types", Json::array()}};
 	Registry["aliases"] = EditorBehaviorAliases(Contract);
 	Json LifecycleMethods = Json::array();
-	for (const auto* Name : {"OnModLoadCompleted", "OnModRegister", "OnModBind", "OnModWorldReady",
-	                         "OnModWorldClosing", "OnModBeforeUnload"})
+	for (const auto* Name : {"OnModLoadCompleted", "OnModRegister", "OnModBind", "OnModWorldReady", "OnModWorldClosing",
+	                         "OnModBeforeUnload"})
 	{
-		LifecycleMethods.push_back({{"method", Name}, {"operationId", Name}, {"signatureId", Wire::LifecycleSignature},
+		LifecycleMethods.push_back({{"method", Name},
+		                            {"operationId", Name},
+		                            {"signatureId", Wire::LifecycleSignature},
 		                            {"stage", "Lifecycle"}});
 	}
-	Registry["types"].push_back({{"class", "UModInstance"}, {"id", Wire::InstanceType}, {"scope", "GameInstance"},
+	Registry["types"].push_back({{"class", "UModInstance"},
+	                             {"id", Wire::InstanceType},
+	                             {"scope", "GameInstance"},
 	                             {"callbacks", LifecycleMethods}});
 	for (const auto& [Name, Behavior] : Behaviors)
 	{
@@ -453,13 +462,18 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		{
 			for (const auto& [Method, Stage] : BehaviorStages(*Channel))
 			{
-				Methods.push_back({{"method", Method}, {"operationId", Channel->at("id")},
-				                   {"signatureId", Channel->at("signatureHash")}, {"stage", Stage},
+				Methods.push_back({{"method", Method},
+				                   {"operationId", Channel->at("id")},
+				                   {"signatureId", Channel->at("signatureHash")},
+				                   {"stage", Stage},
 				                   {"checker", ExtensionIdentifier(JsonDocument::Text(*Channel, "id")) + "Channel"}});
 			}
 		}
-		Registry["types"].push_back({{"class", Name}, {"id", Behavior.TypeId}, {"base", Behavior.Base},
-		                             {"scope", "World"}, {"callbacks", Methods}});
+		Registry["types"].push_back({{"class", Name},
+		                             {"id", Behavior.TypeId},
+		                             {"base", Behavior.Base},
+		                             {"scope", "World"},
+		                             {"callbacks", Methods}});
 	}
 	Mod::BuildTool::File::WriteFileAtomically(Include / "ModWasmTypes.json", Registry.dump(2) + "\n");
 	Header << "\n";
@@ -598,8 +612,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			    }
 			    Header << "\npublic:\n\ttemplate <class T> static void UMFRegister(Mod::Native::FClass& Class);\n"
 			           << "};\n\n";
-			    Bodies << "template <class T> void " << Name
-			           << "::UMFRegister(Mod::Native::FClass& Class)\n{\n";
+			    Bodies << "template <class T> void " << Name << "::UMFRegister(Mod::Native::FClass& Class)\n{\n";
 			    if (Behavior.Base != "UObject")
 			    {
 				    Bodies << "\t" << Behavior.Base << "::UMFRegister<T>(Class);\n";
@@ -636,8 +649,8 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 	{
 		const auto Method = JsonDocument::Text(Lifecycle, "method");
 		Adapters << "\ttemplate <class T> static consteval bool Overrides_" << Method << "()\n\t{\n"
-		         << "\t\treturn !std::is_same_v<decltype(&T::" << Method << "), decltype(&UModInstance::"
-		         << Method << ")>;\n\t}\n";
+		         << "\t\treturn !std::is_same_v<decltype(&T::" << Method << "), decltype(&UModInstance::" << Method
+		         << ")>;\n\t}\n";
 	}
 	Adapters << "\ttemplate <class T> static void Lifecycle(FClass& Class)\n\t{\n";
 	for (const auto& Lifecycle : LifecycleMethods)
@@ -645,8 +658,8 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 		const auto Method = JsonDocument::Text(Lifecycle, "method");
 		Adapters << "\t\tif constexpr (Overrides_" << Method << "<T>())\n\t\t{\n"
 		         << "\t\t\tClass.Callbacks.push_back({\"" << Method << "\", \"" << Wire::LifecycleSignature
-		         << "\", \"Lifecycle\", {}, 0, [](UObject& Object) { static_cast<UModInstance&>(Object)."
-		         << Method << "(); }});\n\t\t}\n";
+		         << "\", \"Lifecycle\", {}, 0, [](UObject& Object) { static_cast<UModInstance&>(Object)." << Method
+		         << "(); }});\n\t\t}\n";
 	}
 	Adapters << "\t}\n};\n} // namespace Mod::Native\n\n";
 	Header << Adapters.str() << Bodies.str() << Operations.str();

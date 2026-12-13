@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Admits packages once per GameInstance and owns their persistent Mod objects.
 #include "ModGameInstanceSession.h"
 
@@ -21,7 +21,8 @@ bool SameModIdentity(const FMountedPackage& Left, const FMountedPackage& Right)
 bool FModExtensionSession::SupportsPackage(const FMountedPackage& Package)
 {
 	// Grant lookup, lifecycle callbacks and persistent references share this canonical key.
-	return Package.Guid.IsValid() && Package.ModId.Equals(Package.Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) &&
+	return Package.Guid.IsValid() &&
+	       Package.ModId.Equals(Package.Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) &&
 	       !Package.Version.IsEmpty() && !Package.GameplayRelease.ReleaseId.IsEmpty() &&
 	       !Package.GameplayRelease.CompatibilityDigest.IsEmpty();
 }

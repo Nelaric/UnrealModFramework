@@ -110,10 +110,12 @@ bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult
 /** @brief Verifies the archive and stages the matching target.
  * @param Policy Validated host policy applied to this archive.
  * @param Budget Limits verification and optional extraction.
- * @param Result Supplies the physical path when needed and receives metadata or error.
+ * @param Result Supplies the physical path when needed and receives
+ * metadata or error.
  * @param OutPackage Receives verified paths, or a skipped marker.
  * @param MountedIds Optional IDs whose archive needs verification only.
- * @param SuppliedArchive Optional read handle consumed synchronously in place of opening Result.Path.
+ * @param SuppliedArchive Optional read handle consumed synchronously in
+ * place of opening Result.Path.
  * @return True when the package was verified. Mounting is a separate step.
  */
 bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,

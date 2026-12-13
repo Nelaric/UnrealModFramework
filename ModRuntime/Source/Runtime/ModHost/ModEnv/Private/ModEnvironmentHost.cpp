@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // ModEnv coordinates the game contract, executor lifetime and per-scope receivers for a pinned Mod.
 #include "ModEnvironmentHost.h"
 
@@ -74,17 +74,19 @@ bool IsPublishedParent(const Env::FClassDesc& Class, const API::FRegistry& Regis
 	}
 	// A channel-only SDK parent has no API table. Its identity is the
 	// published source path and cannot be used to acquire an object view.
-	return Definitions.ContainsByPredicate([&](const FDefinition& Definition)
-	{
-		return Definition.SourceTypeId.IsNone() && !Definition.NativeSourceClass.IsNull() &&
-		       Definition.NativeSourceClass.ToString().Equals(Class.ParentTypeId, ESearchCase::CaseSensitive);
-	});
+	return Definitions.ContainsByPredicate(
+	    [&](const FDefinition& Definition)
+	    {
+		    return Definition.SourceTypeId.IsNone() && !Definition.NativeSourceClass.IsNull() &&
+		           Definition.NativeSourceClass.ToString().Equals(Class.ParentTypeId, ESearchCase::CaseSensitive);
+	    });
 }
 
 bool HasPublishedSource(const API::FRegistry& Registry, const FDefinition& Definition, FName Parent)
 {
-	if (Definition.SourceTypeId == Parent || (Definition.SourceTypeId.IsNone() &&
-	    !Definition.NativeSourceClass.IsNull() && FName(*Definition.NativeSourceClass.ToString()) == Parent))
+	if (Definition.SourceTypeId == Parent ||
+	    (Definition.SourceTypeId.IsNone() && !Definition.NativeSourceClass.IsNull() &&
+	     FName(*Definition.NativeSourceClass.ToString()) == Parent))
 	{
 		return true;
 	}
@@ -123,8 +125,9 @@ bool ValidateCallbacks(Env::FClassDesc& Class, const Loader::FModImplementation&
 			if (!Stage || Class.Scope != Env::EScope::World || !Definition ||
 			    !Definition->Signature.Equals(Entry.SignatureId, ESearchCase::CaseSensitive) ||
 			    !SupportsStage(*Definition, *Stage) || !Granted(Definition->Permission) ||
-			    !Package.Extensions.Contracts.ContainsByPredicate([&](const auto& Contract)
-			    { return Contract.Id == Definition->Id && Contract.Signature == Entry.SignatureId; }) ||
+			    !Package.Extensions.Contracts.ContainsByPredicate(
+			        [&](const auto& Contract)
+			        { return Contract.Id == Definition->Id && Contract.Signature == Entry.SignatureId; }) ||
 			    !HasPublishedSource(Registry, *Definition, FName(*Class.ParentTypeId)))
 			{
 				Error = Class.ClassId + TEXT(": undeclared or incompatible callback ") + Entry.OperationId +
@@ -188,8 +191,8 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 		Class.ParentTypeId = Implementation.ParentTypeId;
 		Class.Entry = Implementation.Entry;
 		Class.Scope = Implementation.Scope == TEXT("World") ? Env::EScope::World : Env::EScope::GameInstance;
-		Class.Kind = Implementation.ExecutorKind == TEXT("Wasm") ? Env::EExecutorKind::Wasm
-		                                                          : Env::EExecutorKind::Blueprint;
+		Class.Kind =
+		    Implementation.ExecutorKind == TEXT("Wasm") ? Env::EExecutorKind::Wasm : Env::EExecutorKind::Blueprint;
 		bHasWasm |= Class.Kind == Env::EExecutorKind::Wasm;
 		if (!IsPublishedParent(Class, Registry, Definitions) ||
 		    (Class.Kind == Env::EExecutorKind::Blueprint && !IsPackageClass(*Lease, Class.Entry)))
@@ -247,7 +250,8 @@ bool FModProgram::Dispatch(FModCallFrame& Frame, Env::FReply& Reply, FString& Er
 	return true;
 }
 
-bool FModProgram::Notify(const FModReceiver& Receiver, FModExtensionWorld* State, const TCHAR* Operation, FString& Error)
+bool FModProgram::Notify(const FModReceiver& Receiver, FModExtensionWorld* State, const TCHAR* Operation,
+                         FString& Error)
 {
 	const auto* Callback = Receiver.Info.Class.Callbacks.FindByPredicate(
 	    [Operation](const auto& Item) { return Item.Stage == TEXT("Lifecycle") && Item.OperationId == Operation; });
@@ -270,14 +274,14 @@ bool FModProgram::Notify(const FModReceiver& Receiver, FModExtensionWorld* State
 	return true;
 }
 
-bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TArray<FModReceiver>& Out,
-                           FString& Error)
+bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TArray<FModReceiver>& Out, FString& Error)
 {
 	Out.Reset();
 	const auto* Blueprint = Env::IBlueprintRuntime::Find();
 	TUniquePtr<Env::IBlueprintActivation> Binding;
-	if (Blueprint && Classes.ContainsByPredicate([Scope](const Env::FClassDesc& Class)
-	    { return Class.Kind == Env::EExecutorKind::Blueprint && Class.Scope == Scope; }))
+	if (Blueprint &&
+	    Classes.ContainsByPredicate([Scope](const Env::FClassDesc& Class)
+	                                { return Class.Kind == Env::EExecutorKind::Blueprint && Class.Scope == Scope; }))
 	{
 		Binding = Blueprint->BeginActivation(Outer);
 	}

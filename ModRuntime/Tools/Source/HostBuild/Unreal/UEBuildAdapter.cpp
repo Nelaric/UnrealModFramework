@@ -111,7 +111,8 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 		    Variant.at("platform") != Platform || Variant.at("architecture") != Architecture ||
 		    Variant.at("configuration") != Batch.at("configuration"))
 		{
-			throw std::runtime_error("Mobile link verification requires a matching monolithic Game or Client generation.");
+			throw std::runtime_error(
+			    "Mobile link verification requires a matching monolithic Game or Client generation.");
 		}
 		MobileGame = Rules.at("game");
 		if (Owners.empty())
@@ -172,8 +173,9 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	for (const auto& Owner : Owners)
 	{
 		const bool Modular = Modules.contains(Owner);
-		const fs::path Image = bMobile ? MobileImage
-		                              : Modular ? Modules.at(Owner) : ProductPath(ContextDocument::Text(Target, "Launch"));
+		const fs::path Image = bMobile   ? MobileImage
+		                       : Modular ? Modules.at(Owner)
+		                                 : ProductPath(ContextDocument::Text(Target, "Launch"));
 		const std::string Kind = Modular || Platform == "Android" ? "DynamicLibrary" : "Executable";
 		if (!Products.contains(Image) || Products.at(Image) != Kind)
 		{

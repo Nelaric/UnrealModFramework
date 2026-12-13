@@ -12,7 +12,9 @@ class FJsonValue;
 
 namespace Mod::Editor
 {
-/// Owns frozen C++ sources, generated registration unit and WASM implementation records.
+/** @brief Owns frozen C++ sources, generated registration unit and WASM
+ * implementation records.
+ */
 struct FModNativeSources
 {
 	/// Records the SDK headers selected for the mod native sources.
@@ -40,7 +42,8 @@ struct FModNativeSources
 };
 
 /** @brief Freezes SDK sources and emits a single WASM registration unit.
- * @failure Clears prepared output and rolls back this call's inventory entries.
+ * @failure Clears prepared output and rolls back this call's inventory
+ * entries.
  * @param SDK SDK supplied for the current operation.
  * @param Work Work supplied for the current operation.
  * @param OutSources Destination for the sources.

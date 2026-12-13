@@ -49,9 +49,16 @@ class UClass;
 /// Author-facing Hook stages and options keep their published numeric values.
 enum : uint32
 {
-	UMF_ExtensionPre = 0, UMF_ExtensionPost = 1, UMF_ExtensionEvent = 2, UMF_ExtensionOn = 3,
-	UMF_ExtensionObserve = 0, UMF_ExtensionModifyInput = 1, UMF_ExtensionCancel = 2,
-	UMF_ExtensionModifyResult = 4, UMF_ExtensionWrap = 8, UMF_ExtensionReplace = 16
+	UMF_ExtensionPre = 0,
+	UMF_ExtensionPost = 1,
+	UMF_ExtensionEvent = 2,
+	UMF_ExtensionOn = 3,
+	UMF_ExtensionObserve = 0,
+	UMF_ExtensionModifyInput = 1,
+	UMF_ExtensionCancel = 2,
+	UMF_ExtensionModifyResult = 4,
+	UMF_ExtensionWrap = 8,
+	UMF_ExtensionReplace = 16
 };
 
 /// Guest-local values and calls. All addresses below are wasm32 offsets.
@@ -68,7 +75,12 @@ using FBytes = std::vector<uint8>;
 	__builtin_trap();
 }
 
-/// Appends a fixed-width numeric projection, never an enclosing C++ object.
+/** @brief Appends a fixed-width numeric projection, never an enclosing C++
+ * object.
+ * @tparam T Arithmetic type that determines the field width.
+ * @param Bytes Output buffer for the projected scalar.
+ * @param Value Value to encode using the SDK wire representation.
+ */
 template <class T> void Put(FBytes& Bytes, T Value)
 {
 	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8 && std::endian::native == std::endian::little);
@@ -80,7 +92,11 @@ template <class T> void Put(FBytes& Bytes, T Value)
 	Bytes.insert(Bytes.end(), Bits.begin(), Bits.end());
 }
 
-/// Copies one bounded UTF-8 string. Text has no trailing NUL on the wire.
+/** @brief Copies one bounded UTF-8 string. Text has no trailing NUL on the
+ * wire.
+ * @param Bytes Destination for the length prefix and UTF-8 bytes.
+ * @param Text Borrowed string to copy into the request.
+ */
 inline void PutText(FBytes& Bytes, FStringView Text)
 {
 	if (Text.size() > 4096 || Text.find('\0') != FStringView::npos)
@@ -95,7 +111,12 @@ inline void PutText(FBytes& Bytes, FStringView Text)
 	Bytes.insert(Bytes.end(), Text.begin(), Text.end());
 }
 
-/// Consumes exactly one scalar, rejecting short fields and noncanonical bools.
+/** @brief Consumes exactly one scalar, rejecting short fields and
+ * noncanonical bools.
+ * @tparam T Expected arithmetic type of the next field.
+ * @param Bytes Input span advanced past the decoded value.
+ * @return The decoded scalar.
+ */
 template <class T> T Take(std::span<const uint8>& Bytes)
 {
 	static_assert(std::is_arithmetic_v<T> && sizeof(T) <= 8);
@@ -109,24 +130,46 @@ template <class T> T Take(std::span<const uint8>& Bytes)
 	return std::bit_cast<T>(Bits);
 }
 
-/// Struct and multi-argument projections specialize this per generated type.
+/** @brief Struct and multi-argument projections specialize this per
+ * generated type.
+ * @tparam T Declared wire type encoded and decoded by this specialization.
+ */
 template <class T> struct TCodec
 {
-	/// Appends the declared scalar.
-	static void Encode(FBytes& Out, T Value) { Put(Out, Value); }
-	/// Consumes one field from the caller's borrowed payload.
-	static T Decode(std::span<const uint8>& Input) { return Take<T>(Input); }
+	/** @brief Appends the declared scalar.
+	 * @param Out Buffer receiving the next field.
+	 * @param Value Scalar to encode with the selected codec.
+	 */
+	static void Encode(FBytes& Out, T Value)
+	{
+		Put(Out, Value);
+	}
+	/** @brief Consumes one field from the caller's borrowed payload.
+	 * @param Input Remaining bytes, advanced by the encoded field width.
+	 * @return The next value of the codec's declared type.
+	 */
+	static T Decode(std::span<const uint8>& Input)
+	{
+		return Take<T>(Input);
+	}
 };
 
-/// Only the opaque object token travels to the host. Session is local to the guest.
+/** @brief Only the opaque object token travels to the host. Session is local
+ * to the guest.
+ */
 struct FGameHandle
 {
 	uint64 Context = 0;
 	uint64 Object = 0;
-	explicit operator bool() const { return Context && Object; }
+	explicit operator bool() const
+	{
+		return Context && Object;
+	}
 };
 
-/// Identifies the active guest object registry. Never interpreted as authority.
+/** @brief Identifies the active guest object registry. Never interpreted as
+ * authority.
+ */
 struct FWorldBinding
 {
 	uint64 Session = 0;
@@ -140,11 +183,17 @@ struct FCallFrame
 	{
 		Current = this;
 	}
-	~FCallFrame() { Current = Parent; }
+	~FCallFrame()
+	{
+		Current = Parent;
+	}
 	FCallFrame(const FCallFrame&) = delete;
 	FCallFrame& operator=(const FCallFrame&) = delete;
 
-	/// Nested dispatch cannot borrow a suspended receiver's privileges.
+	/** @brief Nested dispatch cannot borrow a suspended receiver's privileges.
+	 * @param Object Receiver requesting access to the current callback.
+	 * @return The active frame, or null when another receiver owns it.
+	 */
 	static FCallFrame* Find(const UObject& Object)
 	{
 		return Current && Current->Receiver == &Object ? Current : nullptr;
@@ -178,7 +227,10 @@ struct FCallFrame
 	static inline FCallFrame* Current = nullptr;
 };
 
-/// Fails outside a dispatch, including during static initialization and teardown.
+/** @brief Fails outside a dispatch, including during static initialization
+ * and teardown.
+ * @return The World binding of the current callback frame.
+ */
 inline FWorldBinding CurrentWorld()
 {
 	if (const auto* Frame = FCallFrame::Current)
@@ -188,8 +240,14 @@ inline FWorldBinding CurrentWorld()
 	Fail();
 }
 
-/// Invokes one generated slot. The host independently checks the operation,
-/// object and scope. No target address or resolution function is supplied.
+/** @brief Invokes one generated slot. The host independently checks the
+ * operation, object and scope. No target address or resolution function is
+ * supplied.
+ * @tparam T Expected scalar reply type, or void for an empty response.
+ * @param Slot Generated index of the published host operation.
+ * @param Input Encoded target and arguments borrowed for this request.
+ * @return The decoded reply for operations with a return value.
+ */
 template <class T = void> T Request(uint32 Slot, const FBytes& Input)
 {
 	CurrentWorld();
@@ -214,7 +272,12 @@ template <class T = void> T Request(uint32 Slot, const FBytes& Input)
 	}
 }
 
-/// Resolves only an alias allowed by the current game policy.
+/** @brief Resolves only an alias allowed by the current game policy.
+ * @param Operation Host slot for the permitted alias lookup.
+ * @param Alias Game-published alias to resolve.
+ * @param Type SDK type required for the returned handle.
+ * @return The resolved object token paired with the current session.
+ */
 inline FGameHandle Resolve(uint32 Operation, FStringView Alias, FStringView Type)
 {
 	FBytes Bytes;
@@ -223,7 +286,9 @@ inline FGameHandle Resolve(uint32 Operation, FStringView Alias, FStringView Type
 	return {CurrentWorld().Session, Request<uint64>(Operation, Bytes)};
 }
 
-/// Issues a bounded log message during an active dispatch only.
+/** @brief Issues a bounded log message during an active dispatch only.
+ * @param Message Text to send to the host's logging operation.
+ */
 inline void Log(FStringView Message)
 {
 	FBytes Bytes;
@@ -317,7 +382,10 @@ protected:
 		Frame->Next();
 	}
 
-	/// Decodes a projected value, rejecting layout or length mismatches.
+	/** @brief Decodes a projected value, rejecting layout or length mismatches.
+	 * @tparam T Declared type of the complete hook input.
+	 * @return The value decoded from the active frame.
+	 */
 	template <class T> T ReadHookValue() const
 	{
 		const auto* Frame = Mod::Native::FCallFrame::Find(*this);
@@ -334,12 +402,16 @@ protected:
 		return Result;
 	}
 
-	/// Stages a field-wise encoded replacement until dispatch completes.
+	/** @brief Stages a field-wise encoded replacement until dispatch completes.
+	 * @tparam T Projected type required by the hook signature.
+	 * @param Value Replacement data to encode into the current frame.
+	 * @param bCancel Select cancellation instead of a value replacement.
+	 */
 	template <class T> void WriteHookValue(const T& Value, bool bCancel = false)
 	{
 		auto* Frame = Mod::Native::FCallFrame::Find(*this);
-		const uint32 Mask = bCancel ? UMF_ExtensionCancel
-		                            : UMF_ExtensionModifyInput | UMF_ExtensionModifyResult | UMF_ExtensionReplace;
+		const uint32 Mask =
+		    bCancel ? UMF_ExtensionCancel : UMF_ExtensionModifyInput | UMF_ExtensionModifyResult | UMF_ExtensionReplace;
 		if (!Frame || !(Frame->Operations & Mask))
 		{
 			Mod::Native::Fail();

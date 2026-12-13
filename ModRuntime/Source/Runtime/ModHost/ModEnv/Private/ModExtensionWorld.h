@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionWorld.h
  * @brief Holds World plans and dispatch state for ModAPI.
  * @details Part of the ModEnv module.
@@ -68,15 +68,36 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>, Mod::API::IServ
 		/// Only successfully activated scopes are retired during rollback.
 		bool bActivated = false;
 
-		/// Published revision of this session's pinned package.
-		const FString& GetRevision() const { return Package->GetRevision(); }
+		/** @brief Published revision of this session's pinned package.
+		 * @return The revision identifier held by the package lease.
+		 */
+		const FString& GetRevision() const
+		{
+			return Package->GetRevision();
+		}
 	};
 
-	/// Look up a live receiver only within its own package and World.
+	/** @brief Look up a live receiver only within its own package and World.
+	 * @param Owner Object whose active receiver is required.
+	 * @return The matching receiver, or null outside this World and package.
+	 */
 	const Mod::Extension::FModReceiver* FindReceiver(const UObject& Owner) const;
-	/// Resolve a token only in the current lifecycle receiver's authorized provider set.
+	/** @brief Resolve a token only in the current lifecycle receiver's
+	 * authorized provider set.
+	 * @param Owner Lifecycle receiver requesting access to a provider.
+	 * @param Token Object token supplied to that receiver.
+	 * @return The authorized provider context, or zero for an unknown token.
+	 */
 	uint64 FindProviderContext(UObject& Owner, uint64 Token) const;
-	/// Stage a declared callback or commit a manual event only after RegisterOwned succeeds.
+	/** @brief Stage a declared callback or commit a manual event only after
+	 * RegisterOwned succeeds.
+	 * @param Mod Active package that will own the registration.
+	 * @param Receiver Bound implementation that will receive the callback.
+	 * @param Callback Declared operation, stage and signature.
+	 * @param Event Optional manual subscription request and delivery state.
+	 * @param Error Receives a diagnostic if the operation fails.
+	 * @return True once the registration is staged or committed.
+	 */
 	bool RegisterCallback(FMod& Mod, const Mod::Extension::FModReceiver& Receiver,
 	                      const Mod::Env::FCallbackDesc& Callback, FString& Error,
 	                      Mod::Extension::FModEventRequest* Event = nullptr);
@@ -214,7 +235,11 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>, Mod::API::IServ
 	 * @return Stable digest, or empty if a package has no gameplay release ID.
 	 */
 	FString CalculateGameplayDigest() const;
-	/// Admit live service callers, staged bindings and the exact caller whose cleanup is running.
+	/** @brief Admit live service callers, staged bindings and the exact caller
+	 * whose cleanup is running.
+	 * @param Caller Issued identity requesting entry into the service frame.
+	 * @return True when this caller may enter the current service scope.
+	 */
 	bool TryEnterService(const Mod::API::FCaller& Caller) override;
 	/// On leaving the outermost frame, applies queued changes or drains.
 	void FinishDispatch() override;

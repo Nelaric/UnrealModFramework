@@ -26,7 +26,9 @@ bool HasArchiveError(const FArchive& Archive)
 	return Archive.IsError() || Archive.IsCriticalError();
 }
 
-/// Exposes only the borrowed range [Start, End) to synchronous package preparation.
+/** @brief Exposes only the borrowed range [Start, End) to synchronous
+ * package preparation.
+ */
 class FBorrowedArchiveHandle final : public IFileHandle
 {
 public:
@@ -91,7 +93,8 @@ public:
 		const int64 MaxRead = Reader.GetMaxSerializeSize();
 		if (MaxRead > 0 && BytesToRead > MaxRead)
 		{
-			return Reject(TEXT("The package read exceeds the reader's serialization limit."), ELoadError::LimitExceeded);
+			return Reject(TEXT("The package read exceeds the reader's serialization limit."),
+			              ELoadError::LimitExceeded);
 		}
 		Reader.Serialize(Destination, BytesToRead);
 		if (Tell() != Position + BytesToRead || HasArchiveError(Reader))

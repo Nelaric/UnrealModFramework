@@ -109,17 +109,18 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		if (!bCurrent)
 		{
 			const auto DevelopmentPlugin = Tasks.Add(
-			    [&] {
+			    [&]
+			    {
 				    return PluginSources::PrepareDevelopmentSource(
 				        Bundle / "Plugins" / PluginSources::DevelopmentPluginName, &BuildRequest);
 			    });
 			Tasks.Add(
 			    [&, DevelopmentPlugin]
 			    {
-				    const auto Dependency = BuildRequest.LifecycleArtifact.is_null()
-				                                ? fs::path{}
-				                                : EditorSource / (Plugin + ".uplugin");
-				    EditorPackage::BuildPreparedDevelopmentPlugin(Editor, Work.Root, DevelopmentPlugin.Get(), Dependency);
+				    const auto Dependency =
+				        BuildRequest.LifecycleArtifact.is_null() ? fs::path{} : EditorSource / (Plugin + ".uplugin");
+				    EditorPackage::BuildPreparedDevelopmentPlugin(Editor, Work.Root, DevelopmentPlugin.Get(),
+				                                                  Dependency);
 				    return true;
 			    },
 			    {DevelopmentPlugin.Producer(), BuiltEditor.Producer()}, Tools::TaskResource::UnrealBuild);

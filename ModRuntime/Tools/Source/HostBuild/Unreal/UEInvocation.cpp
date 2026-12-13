@@ -53,7 +53,8 @@ fs::path UEInvocation::Receipt(const fs::path& Project, const UEHookTarget& Targ
 {
 	const auto Directory = Project.parent_path() / "Binaries" / Target.Platform;
 	const std::string Stem = Target.Target + "-" + Target.Platform + "-" + Target.Configuration;
-	const std::vector<std::string> Names{Target.Target, Stem + "-" + Target.Architecture, Stem + Target.Architecture, Stem};
+	const std::vector<std::string> Names{Target.Target, Stem + "-" + Target.Architecture, Stem + Target.Architecture,
+	                                     Stem};
 	for (const auto& Name : Names)
 	{
 		const auto Receipt = Directory / (Name + ".target");

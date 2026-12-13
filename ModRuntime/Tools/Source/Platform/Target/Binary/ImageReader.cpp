@@ -252,8 +252,7 @@ void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Heade
 			const auto Info = Integer(Symbols, Pos + 4, 1);
 			// Android's linker version script localizes non-JNI functions in .symtab.
 			if (((Info >> 4) != 0 || (AllowLocal && Type == 2)) && (Info & 15) == 2 &&
-			    Integer(Symbols, Pos + 6, 2) != 0 &&
-			    HasName(Strings, Integer(Symbols, Pos, 4), Name))
+			    Integer(Symbols, Pos + 6, 2) != 0 && HasName(Strings, Integer(Symbols, Pos, 4), Name))
 			{
 				return;
 			}

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 using UnrealBuildTool;
 
 public class ModBP : ModuleRules

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageImplementations.cpp
- * @brief Binds author-side reflected overrides to the same SDK identities used by the host.
+ * @brief Binds author-side reflected overrides to the same SDK identities used
+ * by the host.
  */
 #include "ModPackageImplementations.h"
 
@@ -53,8 +54,7 @@ bool MergeChannel(FJsonEntries& Contracts, const FString& Id, const FString& Sig
 }
 } // namespace
 
-bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations,
-                          FString& OutError)
+bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations, FString& OutError)
 {
 	if (Migrated.IsEmpty())
 	{

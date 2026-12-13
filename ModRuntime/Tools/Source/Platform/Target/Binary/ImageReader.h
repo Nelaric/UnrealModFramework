@@ -49,7 +49,12 @@ public:
 	static bool IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize,
 	                            bool RequireAndroid);
 
-	/// Requires an iPhoneOS device load command, excluding Simulator and macOS images.
+	/** @brief Requires an iPhoneOS device load command, excluding Simulator and
+	 * macOS images.
+	 * @param Stream Open Mach-O image used to read the load commands.
+	 * @param Header Header bytes already read from the image.
+	 * @param Size File length used to bound each command.
+	 */
 	static void RequireIOSDevice(std::ifstream& Stream, std::string_view Header, std::uint64_t Size);
 
 	/** @brief Verifies that the required symbol is present in the ELF image.

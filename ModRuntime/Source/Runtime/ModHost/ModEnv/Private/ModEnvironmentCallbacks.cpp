@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Bind one approved receiver to the existing typed channel. Only projected values cross ModEnv.
 #include "ModEnvironmentObjects.h"
 
@@ -90,14 +90,20 @@ template <class T> bool ReadScalar(const uint8* In, T& Value)
 }
 } // namespace
 
-/// Owns marshaling state for one subscription across dispatch frames.
-/// Stable channel registration. The World and the instance can be retired before a stale snapshot dies.
+/** @brief Owns marshaling state for one subscription across dispatch frames.
+ * Stable channel registration. The World and the instance can be retired
+ * before a stale snapshot dies.
+ */
 struct FEnvironmentCallback
 {
 	Env::FCallbackDesc Incoming;
-	/// Nonzero for a manually subscribed WASM event. Never supplied to automatic receivers.
+	/** @brief Nonzero for a manually subscribed WASM event. Never supplied to
+	 * automatic receivers.
+	 */
 	uint32 DelegateId = 0;
-	/// A manual registration is owned by its channel, including while publication is pending.
+	/** @brief A manual registration is owned by its channel, including while
+	 * publication is pending.
+	 */
 	FSubscription Registration;
 	TWeakPtr<FModObjectAccess> Access;
 	TWeakPtr<const Env::FEventSubscription> Receipt;
@@ -336,9 +342,10 @@ struct FEnvironmentCallback
 			if (!SourceTypeId.IsNone())
 			{
 				// Preserve a bound alias's read-only and caller restrictions in the borrowed view.
-				auto View = BoundContext
-				                ? FNativeAccess::ResolveObject(BoundContext, BoundObject, SourceTypeId, *SourceTypeSignature)
-				                : State->APIRegistry->BindWorldObject(*Caller, Source, SourceTypeId, *SourceTypeSignature, false);
+				auto View = BoundContext ? FNativeAccess::ResolveObject(BoundContext, BoundObject, SourceTypeId,
+				                                                        *SourceTypeSignature)
+				                         : State->APIRegistry->BindWorldObject(*Caller, Source, SourceTypeId,
+				                                                               *SourceTypeSignature, false);
 				if (!View.IsSuccess())
 				{
 					return View.GetError();
@@ -516,8 +523,8 @@ bool FModExtensionWorld::RegisterCallback(FMod& Mod, const Mod::Extension::FModR
 	if (!Event || DelegateId)
 	{
 		const FString& ClassId = Receiver.Info.Class.ClassId;
-		const FString Key = DelegateId ? FString::Printf(TEXT("delegate/%u/%s"), DelegateId, *ClassId)
-		                               : TEXT("auto/") + ClassId;
+		const FString Key =
+		    DelegateId ? FString::Printf(TEXT("delegate/%u/%s"), DelegateId, *ClassId) : TEXT("auto/") + ClassId;
 		Handler.Key = FName(*(Key.Len() < NAME_SIZE ? Key : Mod::Loader::HashPackagePlan(Key)));
 		Handler.Target = Owner;
 	}
@@ -576,8 +583,7 @@ bool FModExtensionWorld::RegisterCallback(FMod& Mod, const Mod::Extension::FModR
 		}
 		Adapter->SourceTypeId = Parent;
 	}
-	if (!Adapter->SourceTypeId.IsNone() &&
-	    !FindOrCreateAPICaller(Adapter->OwnerKey, Mod.Package->ModId).IsSuccess())
+	if (!Adapter->SourceTypeId.IsNone() && !FindOrCreateAPICaller(Adapter->OwnerKey, Mod.Package->ModId).IsSuccess())
 	{
 		return false;
 	}

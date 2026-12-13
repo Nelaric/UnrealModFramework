@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // The Game Thread owns all executor registrations and their module lifetimes.
 #include "ModEnv.h"
 
@@ -10,7 +10,7 @@ namespace Mod::Env
 {
 namespace Private
 {
-/** @brief Slots never move, even when a factory registers another kind. */
+/// Slots never move, even when a factory registers another kind.
 struct FFactorySlot
 {
 	TFunction<TUniquePtr<IModExecutor>()> Factory;

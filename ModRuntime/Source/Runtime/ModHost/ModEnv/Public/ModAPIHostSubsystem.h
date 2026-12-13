@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAPIHostSubsystem.h
  * @brief Owns API providers, caller grants, and scope resolution.
  * @details Part of the ModEnv module.
@@ -140,8 +140,12 @@ public:
 	MODENV_API bool EndExtensionSession();
 
 public:
-	/** @brief Validates the service offers of a package before a GameInstance is available.
-	 * @return False with a diagnostic if a published service type or signature is missing.
+	/** @brief Validates the service offers of a package before a GameInstance is
+	 * available.
+	 * @param Package Mounted package whose service offers must be validated.
+	 * @param OutError Receives a diagnostic if the operation fails.
+	 * @return False with a diagnostic if a published service type or signature
+	 * is missing.
 	 */
 	static bool ValidateServiceOffers(const Mod::Loader::FMountedPackage& Package, FString& OutError);
 
@@ -183,7 +187,12 @@ public:
 private:
 	friend struct FModExtensionWorld;
 
-	/// Issue a scoped caller only while this GameInstance still owns the requesting World's registry.
+	/** @brief Issue a scoped caller only while this GameInstance still owns the
+	 * requesting World's registry.
+	 * @param World World session that owns the caller's permissions.
+	 * @param ModId Identity of the registered package requesting access.
+	 * @return The issued caller or the registry error preventing creation.
+	 */
 	TModResult<Mod::API::FCaller> CreateModCaller(const FModExtensionWorld& World, const FString& ModId);
 
 	/// Single GameInstance session shared by all Worlds in ModEnv.

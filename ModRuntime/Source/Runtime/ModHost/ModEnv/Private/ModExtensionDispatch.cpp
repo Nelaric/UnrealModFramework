@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Routes hooks and events through stable World subscription snapshots.
 #include "ModExtensionSubsystem.h"
 

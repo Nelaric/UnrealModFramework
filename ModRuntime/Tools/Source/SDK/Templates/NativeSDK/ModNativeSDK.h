@@ -28,7 +28,9 @@ struct FExtensionOptions
 
 struct FWorld;
 
-/// A binding is module-local. Only its strings, sizes and options are serialized.
+/** @brief A binding is module-local. Only its strings, sizes and options are
+ * serialized.
+ */
 struct FCallback
 {
 	FStringView Id;
@@ -52,23 +54,33 @@ struct FClass
 /// One object registry per host-issued implementation instance.
 struct FWorld
 {
-	explicit FWorld(uint64 Id, const FClass& Class) : Binding{Id}, Implementation(Class) {}
+	explicit FWorld(uint64 Id, const FClass& Class) : Binding{Id}, Implementation(Class)
+	{
+	}
 
-	/// Stores own all guest roots until Destroy or store disposal.
+	/** @brief Stores own all guest roots until Destroy or store disposal.
+	 * @return The store's registry of active Mod instances.
+	 */
 	static auto& Sessions()
 	{
 		static std::map<uint64, std::unique_ptr<FWorld>> Value;
 		return Value;
 	}
 
-	/// Returns a borrowed registry for a live instance.
+	/** @brief Returns a borrowed registry for a live instance.
+	 * @param Session Identifier issued for the instance by the host.
+	 * @return The live instance registry, or null after teardown.
+	 */
 	static FWorld* Find(uint64 Session)
 	{
 		const auto Found = Sessions().find(Session);
 		return Found == Sessions().end() ? nullptr : Found->second.get();
 	}
 
-	/// Creates one Mod object, never a game view or a native handle.
+	/** @brief Creates one Mod object, never a game view or a native handle.
+	 * @tparam T Concrete guest object type to construct.
+	 * @return A strong reference to the newly registered object.
+	 */
 	template <class T> TStrongObjectPtr<T> New()
 	{
 		static_assert(std::derived_from<T, UObject> && std::default_initializable<T>);
@@ -83,14 +95,20 @@ struct FWorld
 		return Object;
 	}
 
-	/// Only Mod-owned objects from this instance can be addressed.
+	/** @brief Only Mod-owned objects from this instance can be addressed.
+	 * @param Id Instance-local identity assigned at object creation.
+	 * @return A live object reference, or null for unknown or expired IDs.
+	 */
 	TStrongObjectPtr<UObject> Get(uint64 Id) const
 	{
 		const auto Found = Objects.find(Id);
 		return Found == Objects.end() ? nullptr : Found->second.lock();
 	}
 
-	/// Invokes a synchronous visitor on each live Mod object.
+	/** @brief Invokes a synchronous visitor on each live Mod object.
+	 * @param Visit Receives each object's identifier and a temporary strong
+	 * reference.
+	 */
 	void VisitObjects(std::function<void(uint64, TStrongObjectPtr<UObject>)> Visit) const
 	{
 		for (const auto& [Id, Reference] : Objects)
@@ -102,7 +120,10 @@ struct FWorld
 		}
 	}
 
-	/// Class metadata belongs to this store, including auxiliary reflected types.
+	/** @brief Class metadata belongs to this store, including auxiliary
+	 * reflected types.
+	 * @return The mapping of class names to descriptors for this store.
+	 */
 	static auto& Classes()
 	{
 		static std::map<FStringView, const UClass*> Value;
@@ -164,9 +185,16 @@ inline const UClass* FindModClass(FStringView Name)
 /// Hook stage numbers are kept compatible with ConfigureExtension.
 inline constexpr FStringView Stages[]{"Pre", "Post", "Event", "On"};
 
-/// Record real compiler-resolved overrides. No host operations run during discovery.
-template <class T, class Owner, auto Method, class Channel, uint32 Stage>
-void RegisterOverride(FClass& Class)
+/** @brief Record real compiler-resolved overrides. No host operations run
+ * during discovery.
+ * @tparam T Concrete implementation type that receives the callback.
+ * @tparam Owner Class declaring the selected override.
+ * @tparam Method Member function selected by the generated binding.
+ * @tparam Channel SDK declaration of the operation and its signature.
+ * @tparam Stage Index of the callback stage in the SDK stage table.
+ * @param Class Implementation descriptor that receives the new callback.
+ */
+template <class T, class Owner, auto Method, class Channel, uint32 Stage> void RegisterOverride(FClass& Class)
 {
 	constexpr auto Options = Channel::template Options<T, Stage>();
 	static_assert(Options.Before.size() <= 32 && Options.After.size() <= 32);
@@ -174,18 +202,26 @@ void RegisterOverride(FClass& Class)
 	                           [](UObject& Object) { (static_cast<T&>(Object).*Method)(); }});
 }
 
-/// A move-only subscription. Releasing outside the root's frame drops the
-/// local receiver immediately. The game revokes outstanding tokens on Close.
+/** @brief A move-only subscription. Releasing outside the root's frame drops
+ * the local receiver immediately. The game revokes outstanding tokens on
+ * Close.
+ */
 class FDelegateHandle
 {
 public:
 	FDelegateHandle() = default;
-	FDelegateHandle(uint64 InSession, uint32 InToken) : Session(InSession), Token(InToken) {}
-	~FDelegateHandle() { Reset(); }
+	FDelegateHandle(uint64 InSession, uint32 InToken) : Session(InSession), Token(InToken)
+	{
+	}
+	~FDelegateHandle()
+	{
+		Reset();
+	}
 	FDelegateHandle(const FDelegateHandle&) = delete;
 	FDelegateHandle& operator=(const FDelegateHandle&) = delete;
-	FDelegateHandle(FDelegateHandle&& Other) noexcept
-	    : Session(Other.Session), Token(std::exchange(Other.Token, 0)) {}
+	FDelegateHandle(FDelegateHandle&& Other) noexcept : Session(Other.Session), Token(std::exchange(Other.Token, 0))
+	{
+	}
 	FDelegateHandle& operator=(FDelegateHandle&& Other) noexcept
 	{
 		if (this != &Other)
@@ -197,7 +233,9 @@ public:
 		return *this;
 	}
 
-	/// Disarms locally before calling the host, so reentry cannot reuse the binding.
+	/** @brief Disarms locally before calling the host, so reentry cannot reuse
+	 * the binding.
+	 */
 	void Reset() noexcept
 	{
 		if (const uint32 Id = std::exchange(Token, 0))
@@ -220,7 +258,15 @@ private:
 	uint32 Token = 0;
 };
 
-/// Registers an event with the current caller scope, never with a local scheduler.
+/** @brief Registers an event with the current caller scope, never with a
+ * local scheduler.
+ * @tparam T Registered guest type of the receiving object.
+ * @tparam Method Member function to invoke for each event.
+ * @tparam Channel Published event identity and input projection.
+ * @param Receiver Live object in the current instance that owns the
+ * handler.
+ * @return A handle that controls the lifetime of the subscription.
+ */
 template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& Receiver)
 {
 	static_assert(std::is_invocable_r_v<void, decltype(Method), T&>);
@@ -232,8 +278,8 @@ template <class T, auto Method, class Channel> FDelegateHandle BindDelegate(T& R
 		Fail();
 	}
 	const uint32 Id = ++World->DelegateId;
-	FCallback Callback{Channel::Id, Channel::Signature, "Event", {}, Channel::Width,
-	                   [](UObject& Object) { (static_cast<T&>(Object).*Method)(); }};
+	FCallback Callback{Channel::Id, Channel::Signature, "Event",
+	                   {},          Channel::Width,     [](UObject& Object) { (static_cast<T&>(Object).*Method)(); }};
 	World->Delegates.emplace(Id, FWorld::FDelegate{Receiver.GetObjectId(), Callback});
 	FBytes Input;
 	Put(Input, Id);
@@ -342,7 +388,13 @@ struct FProgram
 		return Program;
 	}
 
-	/// Reject the wrong class or a reused identity without running game logic.
+	/** @brief Reject the wrong class or a reused identity without running game
+	 * logic.
+	 * @tparam T Concrete Mod type selected by the generated entry point.
+	 * @param Instance Nonzero host identity for the new instance.
+	 * @param Entry Published class entry that the host requested.
+	 * @return Zero on creation, or minus one if admission failed.
+	 */
 	template <class T> int32 Create(uint64 Instance, FStringView Entry)
 	{
 		static_assert(!T::UMFAbstract && std::default_initializable<T>);
@@ -371,7 +423,12 @@ struct FProgram
 		return -1;
 	}
 
-	/// Serializes declaration identities, never function or object addresses.
+	/** @brief Serializes declaration identities, never function or object
+	 * addresses.
+	 * @param Output Guest buffer for the serialized program description.
+	 * @param Capacity Maximum number of writable bytes at Output.
+	 * @return The byte count written, or minus one if serialization failed.
+	 */
 	int32 Describe(uint8* Output, uint32 Capacity) const
 	{
 		if (!bReady || !Output)
@@ -421,8 +478,16 @@ struct FProgram
 		return static_cast<int32>(Data.size());
 	}
 
-	/// A callback may synchronously enter another instance. Copy its descriptor
-	/// and pin the receiver before user code can change a manual subscription.
+	/** @brief A callback may synchronously enter another instance. Copy its
+	 * descriptor and pin the receiver before user code can change a manual
+	 * subscription.
+	 * @param Instance Active instance selected by the host.
+	 * @param Index Callback slot or high-bit-tagged manual delegate identifier.
+	 * @param Data Input buffer reused for the action and encoded result.
+	 * @param Length Number of input bytes available before invocation.
+	 * @param Capacity Size of the buffer shared by input and reply.
+	 * @return Reply length including the action byte, or minus one on failure.
+	 */
 	int32 Dispatch(uint64 Instance, uint32 Index, uint8* Data, uint32 Length, uint32 Capacity)
 	{
 		auto* World = FWorld::Find(Instance);
@@ -473,8 +538,12 @@ struct FProgram
 		return static_cast<int32>(Frame.Output.size() + 1);
 	}
 
-	/// Explicit teardown cannot perform game calls. A trapped store is discarded
-	/// by the host without entering any of these guest destructors.
+	/** @brief Explicit teardown cannot perform game calls. A trapped store is
+	 * discarded by the host without entering any of these guest destructors.
+	 * @param Instance Live guest instance whose object graph should be
+	 * released.
+	 * @return Zero on teardown, or minus one for a missing or active instance.
+	 */
 	int32 Destroy(uint64 Instance)
 	{
 		auto* World = FWorld::Find(Instance);

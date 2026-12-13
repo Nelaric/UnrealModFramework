@@ -85,8 +85,8 @@ bool ResolveMobileContainer(const FNativeContainer& Staged, FNativeContainer& Co
 		const FString ExpectedToc = FPaths::ChangeExtension(Container.PakPath, TEXT("utoc"));
 		const FString ExpectedData = FPaths::ChangeExtension(Container.PakPath, TEXT("ucas"));
 		if (!Container.TocPath.Equals(ExpectedToc, ESearchCase::CaseSensitive) ||
-		    !DataPath.Equals(ExpectedData, ESearchCase::CaseSensitive) ||
-		    !Files.FileExists(*Container.TocPath) || !Files.FileExists(*DataPath))
+		    !DataPath.Equals(ExpectedData, ESearchCase::CaseSensitive) || !Files.FileExists(*Container.TocPath) ||
+		    !Files.FileExists(*DataPath))
 		{
 			return Fail(Result, ELoadError::CacheFailure, TEXT("The staged IoStore files must be beside their Pak."));
 		}

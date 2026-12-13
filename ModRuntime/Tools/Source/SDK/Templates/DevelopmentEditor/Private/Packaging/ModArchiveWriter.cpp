@@ -140,8 +140,7 @@ bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, const FSt
 	bool bHasWasm = false, bHasContent = false;
 	const TSharedPtr<FJsonObject>* Game = nullptr;
 	if (Writer || !ReadGameIdentity(*Manifest, Game) || !ReadPrograms(*Manifest, bHasWasm, bHasContent) ||
-	    bHasWasm != !WasmFile.IsEmpty() ||
-	    Manifest->GetNumberField(TEXT("schemaVersion")) != WireVersion)
+	    bHasWasm != !WasmFile.IsEmpty() || Manifest->GetNumberField(TEXT("schemaVersion")) != WireVersion)
 	{
 		return Fail(OutError, TEXT("Invalid game identity, Mod implementations or payload declarations."));
 	}
@@ -204,7 +203,7 @@ bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, const FSt
 }
 
 bool FModArchiveWriter::AddContent(const FString& Stage, const FString& ProjectName, const FString& PluginName,
-	                FString& OutError)
+                                   FString& OutError)
 {
 	if (!Writer || Backend.IsEmpty() || !ContentEntries.IsEmpty() || Stage.IsEmpty())
 	{
@@ -298,8 +297,7 @@ bool FModArchiveWriter::Commit(TSharedRef<FJsonObject> Result, FString& OutError
 	const int64 IndexOffset = Writer->Tell();
 	const int64 Size = IndexOffset + Bytes.Length();
 	if ((!WasmEntry && ContentEntries.IsEmpty()) || Backend.IsEmpty() != ContentEntries.IsEmpty() ||
-	    Bytes.Length() > MaxIndexSize ||
-	    IndexOffset < HeaderSize + ManifestSize || Size > MaxArchiveSize)
+	    Bytes.Length() > MaxIndexSize || IndexOffset < HeaderSize + ManifestSize || Size > MaxArchiveSize)
 	{
 		return Fail(OutError, TEXT("The Mod archive is incomplete or exceeds the package limits."));
 	}

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Owns the engine callbacks and public lifecycle entry points for each World.
 #include "ModExtensionSubsystem.h"
 

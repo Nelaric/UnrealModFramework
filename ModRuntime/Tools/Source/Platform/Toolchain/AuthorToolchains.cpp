@@ -180,8 +180,9 @@ fs::path ProvisionCompiler(const AuthorToolchainProgress& Report)
 	const DownloadWorkspace Work(Cache);
 	const auto FileName = Name + ".tar.gz";
 	const auto Url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/" + FileName;
-	RunTool(Curl, {"--disable", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https",
-	               "--connect-timeout", "20", "--retry", "2", "--silent", "--show-error", "--output", FileName, Url},
+	RunTool(Curl,
+	        {"--disable", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout",
+	         "20", "--retry", "2", "--silent", "--show-error", "--output", FileName, Url},
 	        Work.Root, 1800);
 	if (Hash::HashFile(Work.Root / FileName) != Archive.Sha256)
 	{

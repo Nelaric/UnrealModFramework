@@ -33,7 +33,9 @@ struct Traversal
 	const std::string& UnitName;
 	/// Lookup table for methods maintained by the traversal.
 	std::map<std::string, std::vector<CXCursor>> Methods;
-	/// Class declarations, including forwards. Cursors borrow this unit until binding finishes.
+	/** @brief Class declarations, including forwards. Cursors borrow this unit
+	 * until binding finishes.
+	 */
 	std::map<std::string, std::vector<CXCursor>> Records;
 	/// Lookup table for export expansions maintained by the traversal.
 	std::map<std::string, std::vector<CXCursor>> ExportExpansions;

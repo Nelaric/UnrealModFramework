@@ -132,29 +132,25 @@ bool ChoosePackageRequest(FModPackageRequest& OutRequest)
 		                        : Choice->Error);
 	};
 	Select(Initial, ESelectInfo::Direct);
-	const auto Picker = SNew(SComboBox<FChoice>)
-	                        .OptionsSource(&Options)
-	                        .InitiallySelectedItem(Initial)
-	                        .OnGenerateWidget_Lambda([](FChoice Choice) { return SNew(STextBlock).Text(Choice->Label); })
-	                        .OnSelectionChanged_Lambda(Select)[Label];
+	const auto Picker =
+	    SNew(SComboBox<FChoice>)
+	        .OptionsSource(&Options)
+	        .InitiallySelectedItem(Initial)
+	        .OnGenerateWidget_Lambda([](FChoice Choice) { return SNew(STextBlock).Text(Choice->Label); })
+	        .OnSelectionChanged_Lambda(Select)[Label];
 	SCustomDialog::FButton Package(LOCTEXT("BuildForTarget", "打包 Mod"));
-	Package.SetPrimary(true).SetIsEnabled(TAttribute<bool>::CreateLambda([Picker]
-	{
-		const auto Choice = Picker->GetSelectedItem();
-		return Choice && Choice->Error.IsEmpty() && !Choice->Request.OutputFile.IsEmpty();
-	}));
+	Package.SetPrimary(true).SetIsEnabled(TAttribute<bool>::CreateLambda(
+	    [Picker]
+	    {
+		    const auto Choice = Picker->GetSelectedItem();
+		    return Choice && Choice->Error.IsEmpty() && !Choice->Request.OutputFile.IsEmpty();
+	    }));
 	const auto Dialog = SNew(SCustomDialog)
 	                        .Title(LOCTEXT("CookTargetTitle", "选择 Mod 资源的目标平台"))
 	                        .ContentAreaPadding(FMargin(12))
-	                        .Content()
-	                        [
-		                        SNew(SVerticalBox)
-		                        + SVerticalBox::Slot().AutoHeight()
-		                        [
-			                        SNew(SBox).WidthOverride(360.0f)[Picker]
-		                        ]
-		                        + SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Preview]
-	                        ]
+	                        .Content()[SNew(SVerticalBox) +
+	                                   SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(360.0f)[Picker]] +
+	                                   SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Preview]]
 	                        .Buttons({Package, SCustomDialog::FButton(LOCTEXT("CancelTarget", "取消"))});
 	if (Dialog->ShowModal() != 0)
 	{
@@ -270,9 +266,9 @@ void FModPackageEditor::StartPackaging()
 	}
 	PendingLog.Reset();
 	Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	FNotificationInfo Info(Request.CookTarget
-	                           ? FText::Format(LOCTEXT("Cooking", "正在为 {0} 打包 Mod…"), CookTargetLabel(*Request.CookTarget))
-	                           : LOCTEXT("WasmPackaging", "正在打包通用 WASM Mod…"));
+	FNotificationInfo Info(Request.CookTarget ? FText::Format(LOCTEXT("Cooking", "正在为 {0} 打包 Mod…"),
+	                                                          CookTargetLabel(*Request.CookTarget))
+	                                          : LOCTEXT("WasmPackaging", "正在打包通用 WASM Mod…"));
 	Info.bFireAndForget = false;
 	Info.bUseThrobber = true;
 	Info.bUseSuccessFailIcons = true;

@@ -79,7 +79,9 @@ struct BlueprintFunction
 	std::size_t Index = 0;
 };
 
-/// Physical offsets in the declaring header, used only for the host compilation copy.
+/** @brief Physical offsets in the declaring header, used only for the host
+ * compilation copy.
+ */
 struct PrivateMemberAccess
 {
 	/// Position immediately before the closing brace of the owning class.
@@ -133,9 +135,13 @@ struct APIExport
 	bool bFullViewMember = false;
 	/// Host C++ declaration participates in Unreal reflection.
 	bool bReflected = false;
-	/// True when the API has no explicit method marker and was selected by its class.
+	/** @brief True when the API has no explicit method marker and was selected
+	 * by its class.
+	 */
 	bool bClassMember = false;
-	/// Only populated for a private method selected by an explicit ExportPrivate policy.
+	/** @brief Only populated for a private method selected by an explicit
+	 * ExportPrivate policy.
+	 */
 	std::optional<PrivateMemberAccess> PrivateAccess;
 };
 } // namespace Mod::HeaderTool

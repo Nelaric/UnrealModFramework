@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveRelease.cpp
- * @brief Verifies the single cook declared by an asset package against the running game.
+ * @brief Verifies the single cook declared by an asset package against the
+ * running game.
  */
 #include "ModArchiveReader.h"
 
@@ -28,8 +29,8 @@ bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, cons
 	    !Cook.Equals(Host.CookPlatform, ESearchCase::CaseSensitive))
 	{
 		return Fail(Result, ELoadError::Incompatible,
-		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."),
-		                            *Platform, *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
+		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."), *Platform,
+		                            *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
 	}
 	if (Engine != FEngineVersion::Current().ToString(EVersionComponent::Patch) ||
 	    !Backend.Equals(Release.GetStringField(TEXT("backend")), ESearchCase::CaseSensitive))

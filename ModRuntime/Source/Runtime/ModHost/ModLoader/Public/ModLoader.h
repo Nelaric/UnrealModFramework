@@ -107,12 +107,16 @@ struct FGameplayRelease
 /// Admission and trust settings supplied by the game.
 struct FLoadPolicy
 {
-	/// Exact SHA-256 values approved by the host. Cooked UE assets require explicit approval here
-	/// or a matching host Selection.Archives pin before container inspection and mounting.
+	/** @brief Exact SHA-256 values approved by the host. Cooked UE assets
+	 * require explicit approval here or a matching host Selection.Archives pin
+	 * before container inspection and mounting.
+	 */
 	TArray<FString> TrustedPackageSha256;
 	/// Time budget in seconds for archive and cache preparation.
 	float PreparationTimeoutSeconds = 120.0f;
-	/// Overrides the general allowlist default. UE container admission still requires an approved digest or pin.
+	/** @brief Overrides the general allowlist default. UE container admission
+	 * still requires an approved digest or pin.
+	 */
 	TOptional<bool> bEnforcePackageAllowlist;
 	/// Selection for this load and its directory watcher.
 	FPackageSelection Selection;
@@ -122,7 +126,9 @@ struct FLoadPolicy
 	TMap<FString, FGameplayRelease> GameplayReleases;
 };
 
-/// One automatic callback requested by an implementation. The host verifies the published contract at binding.
+/** @brief One automatic callback requested by an implementation. The host
+ * verifies the published contract at binding.
+ */
 struct FModCallbackDesc
 {
 	/// Stable channel or lifecycle operation from the SDK.
@@ -133,7 +139,9 @@ struct FModCallbackDesc
 	FString Stage;
 };
 
-/// Owned description of one concrete SDK subclass. ClassId is unique within this Mod across both executors.
+/** @brief Owned description of one concrete SDK subclass. ClassId is unique
+ * within this Mod across both executors.
+ */
 struct FModImplementation
 {
 	/// Stable implementation identity, never the identity of its parent.
@@ -146,7 +154,9 @@ struct FModImplementation
 	FString ExecutorKind;
 	/// Module-local creation entry or canonical Blueprint generated class path.
 	FString Entry;
-	/// Automatic registrations in declaration order. Manual subscriptions remain separate.
+	/** @brief Automatic registrations in declaration order. Manual subscriptions
+	 * remain separate.
+	 */
 	TArray<FModCallbackDesc> Callbacks;
 };
 
@@ -163,13 +173,21 @@ struct FMountedPackage
 	FString ArchiveSha256;
 	/// Sorted cooked package names in this namespace.
 	TArray<FName> PackageNames;
-	/// Immutable while mounted. PinMountedPackage keeps borrowed implementation views alive.
+	/** @brief Immutable while mounted. PinMountedPackage keeps borrowed
+	 * implementation views alive.
+	 */
 	TArray<FModImplementation> Implementations;
-	/// Declared SDK ABI, interpreted by ModWASM during admission. Zero for packages without a program.
+	/** @brief Declared SDK ABI, interpreted by ModWASM during admission. Zero
+	 * for packages without a program.
+	 */
 	uint32 WasmAbiVersion = 0;
-	/// Declared import namespace. The loader does not select or initialize an execution backend.
+	/** @brief Declared import namespace. The loader does not select or
+	 * initialize an execution backend.
+	 */
 	FString WasmImportModule;
-	/// Verified archive bytes, empty without Wasm implementations. Borrow only for the package lease lifetime.
+	/** @brief Verified archive bytes, empty without Wasm implementations. Borrow
+	 * only for the package lease lifetime.
+	 */
 	TArray<uint8> WasmCode;
 	/// Verified extension requirements and content declarations.
 	FPackageExtensions Extensions;
@@ -295,22 +313,30 @@ public:
 	 */
 	virtual FLoadResult LoadPackage(const FString& Path, const FLoadPolicy& Policy) = 0;
 
-	/** @brief Verifies and mounts one complete .mod archive from memory on the Game Thread.
-	 * @param Data Bytes borrowed for this call. Keep the storage valid and unchanged until return.
+	/** @brief Verifies and mounts one complete .mod archive from memory on the
+	 * Game Thread.
+	 * @param Data Bytes borrowed for this call. Keep the storage valid and
+	 * unchanged until return.
 	 * @param Policy Host policy applied as for a physical package.
 	 * @return Mounted content or a diagnostic for a rejected input.
-	 * @details The result and the single completion event have an empty path. No bytes are borrowed after return.
+	 * @details The result and the single completion event have an empty path.
+	 * No bytes are borrowed after return.
 	 */
 	virtual FLoadResult LoadPackage(TConstArrayView<uint8> Data, const FLoadPolicy& Policy) = 0;
 
-	/** @brief Verifies and mounts one .mod archive from a seekable reader on the Game Thread.
-	 * @param Archive Borrows the range from the initial Tell() to TotalSize() for this call.
+	/** @brief Verifies and mounts one .mod archive from a seekable reader on the
+	 * Game Thread.
+	 * @param Archive Borrows the range from the initial Tell() to TotalSize()
+	 * for this call.
 	 * @param Policy Host policy applied as for a physical package.
-	 * @pre Keep the bytes stable and give the loader exclusive use of Archive until return.
+	 * @pre Keep the bytes stable and give the loader exclusive use of Archive
+	 * until return.
 	 * @return Mounted content or a diagnostic for a rejected input.
-	 * @details The loader attempts to restore the original position even on failure, before mounting or
-	 * reporting completion. Read or restoration errors prevent mounting and leave archive error flags intact.
-	 * The result and the single completion event have an empty path. No reference to Archive is retained.
+	 * @details The loader attempts to restore the original position even on
+	 * failure, before mounting or reporting completion. Read or restoration
+	 * errors prevent mounting and leave archive error flags intact. The result
+	 * and the single completion event have an empty path. No reference to
+	 * Archive is retained.
 	 */
 	virtual FLoadResult LoadPackage(FArchive& Archive, const FLoadPolicy& Policy) = 0;
 	/** @brief Resolves explicit archive paths together and mounts them in

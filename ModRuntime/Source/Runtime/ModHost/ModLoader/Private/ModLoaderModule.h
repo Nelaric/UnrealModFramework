@@ -39,7 +39,9 @@ public:
 	/// @copydoc IModLoaderModule::LoadPackage(const FString&,const FLoadPolicy&)
 	FLoadResult LoadPackage(const FString& Path, const FLoadPolicy& Policy) override;
 
-	/// @copydoc IModLoaderModule::LoadPackage(TConstArrayView<uint8>,const FLoadPolicy&)
+	/** @copydoc IModLoaderModule::LoadPackage(TConstArrayView<uint8>,const
+	 * FLoadPolicy&)
+	 */
 	FLoadResult LoadPackage(TConstArrayView<uint8> Data, const FLoadPolicy& Policy) override;
 
 	/// @copydoc IModLoaderModule::LoadPackage(FArchive&,const FLoadPolicy&)
@@ -128,7 +130,8 @@ private:
 		}
 	};
 
-	/** @brief Guards one manual load and publishes its completion after leaving the guard.
+	/** @brief Guards one manual load and publishes its completion after leaving
+	 * the guard.
 	 * @param Path Absolute physical path, empty for borrowed input.
 	 * @param Archive Borrowed reader for this call, null for a physical file.
 	 * @param Policy Host selection, grants and compatibility requirements.

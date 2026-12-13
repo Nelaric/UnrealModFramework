@@ -1,6 +1,7 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModWasmExecutor.h
- * @brief Factory boundary between ModEnv and the private Wasmtime implementation.
+ * @brief Factory boundary between ModEnv and the private Wasmtime
+ * implementation.
  */
 #pragma once
 
@@ -8,7 +9,10 @@
 
 namespace Mod::Wasm
 {
-/// Returns an unprepared executor exclusively owned by one environment.
-/// An unsupported build reports the missing runtime from Prepare.
+/** @brief Returns an unprepared executor exclusively owned by one
+ * environment. An unsupported build reports the missing runtime from
+ * Prepare.
+ * @return A new executor whose lifetime is managed by ModEnv.
+ */
 TUniquePtr<Env::IModExecutor> MakeExecutor();
 } // namespace Mod::Wasm

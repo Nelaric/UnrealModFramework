@@ -120,8 +120,15 @@ private:
 class FCaller
 {
 public:
-	/// @return Whether both handles refer to the same issued caller, including during cleanup.
-	bool IsSameCaller(const FCaller& Other) const { return State.IsValid() && State == Other.State; }
+	/** @brief Compare the identities behind two issued caller handles.
+	 * @param Other Caller handle to compare with this one.
+	 * @return Whether both handles refer to the same issued caller, including
+	 * during cleanup.
+	 */
+	bool IsSameCaller(const FCaller& Other) const
+	{
+		return State.IsValid() && State == Other.State;
+	}
 
 private:
 	friend class FRegistry;
@@ -132,8 +139,9 @@ private:
 };
 
 /** @brief Host lifetime policy for one registered service.
- * @details ModAPI checks the binding and permissions before entering. A successful entry
- * stays live until the generated call's guard releases it on the Game Thread.
+ * @details ModAPI checks the binding and permissions before entering. A
+ * successful entry stays live until the generated call's guard releases it
+ * on the Game Thread.
  */
 class MODAPI_API IServiceScope
 {
@@ -142,7 +150,8 @@ public:
 	virtual ~IServiceScope() = default;
 	/** @brief Admits a caller and pins one synchronous dispatch.
 	 * @param Caller Validated caller of the bound service.
-	 * @return False without acquiring a dispatch when the host cannot accept the call.
+	 * @return False without acquiring a dispatch when the host cannot accept
+	 * the call.
 	 */
 	virtual bool TryEnterService(const FCaller& Caller) = 0;
 	/// Release one successful entry and complete any deferred shutdown.

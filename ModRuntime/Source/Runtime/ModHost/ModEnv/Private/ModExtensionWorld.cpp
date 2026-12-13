@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Prepares and drains each World plan while retaining its GameInstance session.
 #include "ModExtensionWorld.h"
 #include "ModGameInstanceSession.h"
@@ -419,8 +419,8 @@ bool FModExtensionWorld::CheckPackageContracts(FString& Error) const
 const FModReceiver* FModExtensionWorld::FindReceiver(const UObject& Owner) const
 {
 	const auto* Index = Instances.Find(FObjectKey(&Owner));
-	return Index ? Mods[*Index].Receivers.FindByPredicate(
-	                   [&Owner](const auto& Receiver) { return Receiver.Owner.Get() == &Owner; })
+	return Index ? Mods[*Index].Receivers.FindByPredicate([&Owner](const auto& Receiver)
+	                                                      { return Receiver.Owner.Get() == &Owner; })
 	             : nullptr;
 }
 

@@ -477,9 +477,11 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 	Plan.Run();
 	Progress.Advance("Resolve and validate exported IDs for " + Model.Input.Target);
 	Classes.Finish(Model, Clang, Options, FullViews);
-	std::erase_if(Model.APIs, [&](const APIExport& API)
-	              { return API.bClassMember && (ExplicitByUsr.contains(API.DeclarationUsr) ||
-	                                           Classes.IsCallback(API.DeclarationUsr)); });
+	std::erase_if(Model.APIs,
+	              [&](const APIExport& API) {
+		              return API.bClassMember &&
+		                     (ExplicitByUsr.contains(API.DeclarationUsr) || Classes.IsCallback(API.DeclarationUsr));
+	              });
 	std::set<std::pair<std::string, std::string>> DeclaredMembers;
 	for (const auto& API : Model.APIs)
 	{

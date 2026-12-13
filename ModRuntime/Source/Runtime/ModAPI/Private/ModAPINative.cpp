@@ -135,11 +135,12 @@ EError FNativeAccess::InvokeProjected(uint64 Context, uint64 Object, const FStri
 		return EError::NotRegistered;
 	}
 	const auto& Type = Owner->Descriptor;
-	const int32 Index = Type.APIs.IndexOfByPredicate([&](const FAPIDescriptor& API)
-	{
-		return API.ExportId && API.Signature && Id.Equals(API.ExportId, ESearchCase::CaseSensitive) &&
-		       Signature.Equals(API.Signature, ESearchCase::CaseSensitive);
-	});
+	const int32 Index = Type.APIs.IndexOfByPredicate(
+	    [&](const FAPIDescriptor& API)
+	    {
+		    return API.ExportId && API.Signature && Id.Equals(API.ExportId, ESearchCase::CaseSensitive) &&
+		           Signature.Equals(API.Signature, ESearchCase::CaseSensitive);
+	    });
 	if (Index == INDEX_NONE)
 	{
 		return EError::SignatureMismatch;

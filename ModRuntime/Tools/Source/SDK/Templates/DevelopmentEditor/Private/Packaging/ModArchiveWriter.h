@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveWriter.h
- * @brief Writes a portable program, one cooked payload, or both into a Mod archive.
+ * @brief Writes a portable program, one cooked payload, or both into a Mod
+ * archive.
  * @details Part of ModTool's author SDK templates.
  */
 #pragma once
@@ -55,8 +56,10 @@ public:
 
 	/** @brief Opens the partial archive and writes the versioned manifest.
 	 * @param Manifest Owned by the builder. Consumed synchronously.
-	 * @param WasmFile One compiler output path, empty when there are no Wasm classes.
-	 * @failure Abandon this writer. Its destructor removes only its own unpublished partial file.
+	 * @param WasmFile One compiler output path, empty when there are no Wasm
+	 * classes.
+	 * @failure Abandon this writer. Its destructor removes only its own
+	 * unpublished partial file.
 	 * @param OutError Destination for the error.
 	 * @return Whether the mod archive writer accepted the requested operation.
 	 */
@@ -67,10 +70,10 @@ public:
 	 * @param PluginName GUID-derived staged plugin mount.
 	 * @param OutError Failure explanation.
 	 * @pre Begin succeeded and the manifest declares a target.
-	 * @return False on a missing or invalid container set. Abandon the writer on failure.
+	 * @return False on a missing or invalid container set. Abandon the writer
+	 * on failure.
 	 */
-	bool AddContent(const FString& Stage, const FString& ProjectName, const FString& PluginName,
-	                FString& OutError);
+	bool AddContent(const FString& Stage, const FString& ProjectName, const FString& PluginName, FString& OutError);
 	/** @brief Finishes the archive and publishes the result at the requested path.
 	 * @param Result Result record associated with the operation.
 	 * @param OutError Destination for the error.
@@ -89,7 +92,9 @@ private:
 	TUniquePtr<FArchive> Writer;
 	/// Descriptor of the program written before the cooked containers.
 	TSharedPtr<FJsonObject> WasmEntry;
-	/// Empty for a portable program. Otherwise identifies the declared container format.
+	/** @brief Empty for a portable program. Otherwise identifies the declared
+	 * container format.
+	 */
 	FString Backend;
 	/// Flat container index, populated once after a successful cook.
 	TArray<TSharedPtr<FJsonValue>> ContentEntries;

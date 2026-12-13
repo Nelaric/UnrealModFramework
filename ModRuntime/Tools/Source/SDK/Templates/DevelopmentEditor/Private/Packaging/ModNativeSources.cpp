@@ -333,15 +333,14 @@ private:
 	// unrelated identifiers and methods belonging to siblings do not register.
 	void CollectMethod(FNativeClass& Class, int32 Index) const
 	{
-		if (Token(Index - 2) != TEXT("void") || !IsIdentifier(Token(Index - 1)) ||
-		    Token(Index - 3) == TEXT("static"))
+		if (Token(Index - 2) != TEXT("void") || !IsIdentifier(Token(Index - 1)) || Token(Index - 3) == TEXT("static"))
 		{
 			return;
 		}
 		int32 End = Index + 1;
 		End += Token(End) == TEXT("void");
-		if (Token(End) == TEXT(")") && Token(End + 1) != TEXT("const") &&
-		    Token(End + 1) != TEXT("&") && Token(End + 1) != TEXT("volatile"))
+		if (Token(End) == TEXT(")") && Token(End + 1) != TEXT("const") && Token(End + 1) != TEXT("&") &&
+		    Token(End + 1) != TEXT("volatile"))
 		{
 			Class.NullaryMethods.Add(Token(Index - 1));
 		}
@@ -497,7 +496,8 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		const FSourceTokens Lexed = Tokenize(ReadSource(File));
 		for (const FToken& Token : Lexed.Tokens)
 		{
-			Require(Token.Value != TEXT("UMF_OpenGameInstanceV0"), File + TEXT(": native Mod entry points are unsupported."));
+			Require(Token.Value != TEXT("UMF_OpenGameInstanceV0"),
+			        File + TEXT(": native Mod entry points are unsupported."));
 			if (IsIdentifier(Token.Value))
 			{
 				Sources.Identifiers.Add(Token.Value);
@@ -507,7 +507,8 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 				Sources.StringLiterals.Add(Token.Value.Mid(1, Token.Value.Len() - 2));
 			}
 		}
-		Require(!Lexed.Includes.Contains(TEXT("ModExtensionABI.h")), File + TEXT(": direct C ABI Mods are unsupported."));
+		Require(!Lexed.Includes.Contains(TEXT("ModExtensionABI.h")),
+		        File + TEXT(": direct C ABI Mods are unsupported."));
 		const auto Reflected = FReflectionReader(File, Lexed.Tokens, Sources.ModuleAPIMacros).Read();
 		if (Reflected.IsEmpty())
 		{
@@ -582,13 +583,14 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		Parents.Add(Class.Name, Canonical);
 	}
 
-	FString Definitions = TEXT("\nnamespace Mod::Native\n{\ntemplate <class T> concept IsBehavior = requires { typename T::UMFInterface; };\nvoid RegisterCompiledTypes(FProgram& Program)\n{\n");
+	FString Definitions = TEXT("\nnamespace Mod::Native\n{\ntemplate <class T> concept IsBehavior = requires { "
+	                           "typename T::UMFInterface; };\nvoid RegisterCompiledTypes(FProgram& Program)\n{\n");
 	FString Factories;
 	for (const FNativeClass& Class : Classes)
 	{
-		Definitions += FString::Printf(
-		    TEXT("\tFWorld::Classes().emplace(%s::StaticClass().GetName(), &%s::StaticClass());\n"),
-		    *Class.Name, *Class.Name);
+		Definitions +=
+		    FString::Printf(TEXT("\tFWorld::Classes().emplace(%s::StaticClass().GetName(), &%s::StaticClass());\n"),
+		                    *Class.Name, *Class.Name);
 		const FString& Base = Parents.FindChecked(Class.Name);
 		if (!SDKTypes.Contains(Base))
 		{
@@ -601,9 +603,10 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 				Ancestor = *Parent;
 				Require(!SDKTypes.Contains(Ancestor), Class.Name + TEXT(": inherit the SDK type directly."));
 			}
-			Definitions += FString::Printf(
-			    TEXT("\tstatic_assert(!std::derived_from<%s, UModInstance> && !IsBehavior<%s>, ")
-			    TEXT("\"An extension must directly inherit a published SDK class\");\n"), *Class.Name, *Class.Name);
+			Definitions +=
+			    FString::Printf(TEXT("\tstatic_assert(!std::derived_from<%s, UModInstance> && !IsBehavior<%s>, ")
+			                        TEXT("\"An extension must directly inherit a published SDK class\");\n"),
+			                    *Class.Name, *Class.Name);
 			continue;
 		}
 		if (Class.bAbstract)
@@ -640,11 +643,10 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 				const bool bOverrides = Class.NullaryMethods.Contains(MethodName);
 				// The lexical snapshot is needed before the compiler runs. Fail
 				// the generated unit if preprocessing changed the actual override.
-				Definitions += FString::Printf(
-				    TEXT("\tstatic_assert(FExtensionChannels::%sOverrides_%s<%s>() == %s, ")
-				    TEXT("\"WASM callback declaration mismatch: %s::%s\");\n"),
-				    *Checker, *MethodName, *Class.Name, bOverrides ? TEXT("true") : TEXT("false"),
-				    *Class.Name, *MethodName);
+				Definitions += FString::Printf(TEXT("\tstatic_assert(FExtensionChannels::%sOverrides_%s<%s>() == %s, ")
+				                                   TEXT("\"WASM callback declaration mismatch: %s::%s\");\n"),
+				                               *Checker, *MethodName, *Class.Name,
+				                               bOverrides ? TEXT("true") : TEXT("false"), *Class.Name, *MethodName);
 				if (!bOverrides)
 				{
 					continue;
@@ -671,18 +673,17 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		Implementation->SetArrayField(TEXT("callbacks"), MoveTemp(Callbacks));
 		Sources.Implementations.Add(MakeShared<FJsonValueObject>(Implementation));
 
-		Definitions += FString::Printf(
-		    TEXT("\t{\n\t\tFClass Descriptor{\"%s\", %s, \"%s\", %s, {}};\n"), *Id,
-		    bPersistent ? TEXT("Wire::InstanceType") : *(Class.Name + TEXT("::UMFSuper::GameTypeId")),
-		    *Entry, bPersistent ? TEXT("true") : TEXT("false"));
+		Definitions +=
+		    FString::Printf(TEXT("\t{\n\t\tFClass Descriptor{\"%s\", %s, \"%s\", %s, {}};\n"), *Id,
+		                    bPersistent ? TEXT("Wire::InstanceType") : *(Class.Name + TEXT("::UMFSuper::GameTypeId")),
+		                    *Entry, bPersistent ? TEXT("true") : TEXT("false"));
 		Definitions += bPersistent
 		                   ? FString::Printf(TEXT("\t\tFExtensionChannels::Lifecycle<%s>(Descriptor);\n"), *Class.Name)
 		                   : FString::Printf(TEXT("\t\t%s::UMFRegister<%s>(Descriptor);\n"), *Base, *Class.Name);
 		Definitions += TEXT("\t\tProgram.Classes.push_back(std::move(Descriptor));\n\t}\n");
-		Factories += FString::Printf(
-		    TEXT("extern \"C\" __attribute__((export_name(\"%s\"))) int32 %s(uint64 Id)\n")
-		    TEXT("{\n\treturn FProgram::Get().Create<%s>(Id, \"%s\");\n}\n"),
-		    *Entry, *Entry, *Class.Name, *Entry);
+		Factories += FString::Printf(TEXT("extern \"C\" __attribute__((export_name(\"%s\"))) int32 %s(uint64 Id)\n")
+		                                 TEXT("{\n\treturn FProgram::Get().Create<%s>(Id, \"%s\");\n}\n"),
+		                             *Entry, *Entry, *Class.Name, *Entry);
 	}
 	Sources.bReflected = !Sources.Implementations.IsEmpty();
 	if (Sources.bReflected)

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Resolve SDK handles inside one receiver and World. Guests cannot supply host contexts or class paths.
 #include "ModEnvironmentObjects.h"
 
@@ -49,7 +49,8 @@ FModObjectAccess::FEventKey FModObjectAccess::EventKey(const FSubscription& Toke
 	return DelegateId ? FEventKey(NAME_None, DelegateId) : FEventKey(Token.Id, Token.Serial);
 }
 
-const FModObjectAccess::FRegisteredEvent* FModObjectAccess::FindEvent(const FSubscription& Token, uint32 DelegateId) const
+const FModObjectAccess::FRegisteredEvent* FModObjectAccess::FindEvent(const FSubscription& Token,
+                                                                      uint32 DelegateId) const
 {
 	const auto* Event = Subscriptions.Find(EventKey(Token, DelegateId));
 	return Event && Event->Token.Id == Token.Id && Event->Token.Generation == Token.Generation &&
@@ -154,7 +155,8 @@ EError FModObjectAccess::ResolveAlias(const FString& Operation, FName Alias, FNa
 		if (const auto* Provider = PlayerProviders.Find(Alias))
 		{
 			if (FNativeAccess::OwnsContext(Provider->Context.Context, Provider->Caller) &&
-			    FNativeAccess::ResolveObject(Provider->Context.Context, Provider->Object, Type, **Signature).IsSuccess())
+			    FNativeAccess::ResolveObject(Provider->Context.Context, Provider->Object, Type, **Signature)
+			        .IsSuccess())
 			{
 				Token = Provider->Object;
 				return EError::None;
@@ -247,7 +249,7 @@ EError FModObjectAccess::ResolveAlias(const FString& Operation, FName Alias, FNa
 		PersistentContext = Open.GetValue();
 	}
 	auto View = State->APIRegistry->BindWorldObject(*Caller.GetValue(), *Object, Type, *Signature, Rule.bReadOnly,
-	                                                 Operation == TEXT("CreateObject"));
+	                                                Operation == TEXT("CreateObject"));
 	if (!View.IsSuccess())
 	{
 		return View.GetError();
@@ -336,7 +338,7 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 		const uint64 Context = Token ? ContextFor(Token) : Frame.Context;
 		const uint64 Target = Token ? Token : Frame.Target;
 		const auto Status = FNativeAccess::InvokeProjected(Context, Target, Operation, Call.SignatureId, Bytes,
-		                                                  ContextFor, Reply.Output);
+		                                                   ContextFor, Reply.Output);
 		return Status == EError::None || Fail(Status);
 	}
 	if (Call.Stage != TEXT("SDK") || Call.SignatureId != TEXT("umf.sdk.v1"))
@@ -347,8 +349,8 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 	{
 		auto* Instance = Cast<UModEnvironmentOwner>(Owner.Get());
 		auto* Extensions = State->World->GetSubsystem<UModExtensionSubsystem>();
-		if (!Instance || !Extensions || State->Phase != FModExtensionWorld::EPhase::Ready ||
-		    !Call.Event || !Bytes.IsEmpty() || !Call.Event->DelegateId)
+		if (!Instance || !Extensions || State->Phase != FModExtensionWorld::EPhase::Ready || !Call.Event ||
+		    !Bytes.IsEmpty() || !Call.Event->DelegateId)
 		{
 			return Fail(EError::InvalidArgument);
 		}
@@ -379,8 +381,9 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 		if (!Event || Event->Kind != EKind::Event ||
 		    !Event->Signature.Equals(Binding.SignatureId, ESearchCase::CaseSensitive) ||
 		    !Event->Id.ToString().Equals(Binding.OperationId, ESearchCase::CaseSensitive) ||
-		    !Mod.Package->Extensions.Contracts.ContainsByPredicate([Event](const auto& Contract)
-		    { return Contract.Id == Event->Id && Contract.Signature == Event->Signature; }))
+		    !Mod.Package->Extensions.Contracts.ContainsByPredicate(
+		        [Event](const auto& Contract)
+		        { return Contract.Id == Event->Id && Contract.Signature == Event->Signature; }))
 		{
 			return Fail(EError::PermissionDenied);
 		}
@@ -391,12 +394,12 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 		Reply.Subscription = Request.Receipt;
 		return true;
 	}
-	if (Operation == TEXT("FindObject") || Operation == TEXT("LoadClass") ||
-	    Operation == TEXT("CreateObject") || Operation == TEXT("FindPlayerProvider"))
+	if (Operation == TEXT("FindObject") || Operation == TEXT("LoadClass") || Operation == TEXT("CreateObject") ||
+	    Operation == TEXT("FindPlayerProvider"))
 	{
 		FString Alias, Type;
-		if (!FProjectedCall::ReadText(Bytes, Alias) || !FProjectedCall::ReadText(Bytes, Type) ||
-		    !Bytes.IsEmpty() || Alias.IsEmpty() || Alias.Len() >= NAME_SIZE || Type.IsEmpty() || Type.Len() >= NAME_SIZE)
+		if (!FProjectedCall::ReadText(Bytes, Alias) || !FProjectedCall::ReadText(Bytes, Type) || !Bytes.IsEmpty() ||
+		    Alias.IsEmpty() || Alias.Len() >= NAME_SIZE || Type.IsEmpty() || Type.Len() >= NAME_SIZE)
 		{
 			return Fail(EError::InvalidArgument);
 		}

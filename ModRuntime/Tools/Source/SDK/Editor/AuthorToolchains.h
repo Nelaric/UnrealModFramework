@@ -9,8 +9,10 @@
 
 namespace Mod::SDKTool
 {
-/** @brief Stages the relocatable wasm32 compiler and its single-threaded C++ runtime.
- * @param ProjectDirectory Game project directory used for relative SDK locations.
+/** @brief Stages the relocatable wasm32 compiler and its single-threaded C++
+ * runtime.
+ * @param ProjectDirectory Game project directory used for relative SDK
+ * locations.
  * @param Plugin Unpublished author SDK root, owned by the caller.
  * @throws std::runtime_error for missing headers, tools or libraries. The
  * caller discards the incomplete workspace on failure.

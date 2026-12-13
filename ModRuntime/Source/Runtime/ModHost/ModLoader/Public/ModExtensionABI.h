@@ -1,8 +1,11 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionABI.h
- * @brief Shared status codes and data records for the generated host and game adapters.
- * @details These records remain local to the host. Their pointers never cross a WASM boundary.
- * @warning Keep data layouts and the calling convention in sync with generated game bindings.
+ * @brief Shared status codes and data records for the generated host and
+ * game adapters.
+ * @details These records remain local to the host. Their pointers never
+ * cross a WASM boundary.
+ * @warning Keep data layouts and the calling convention in sync with
+ * generated game bindings.
  * @details Part of the ModLoader module.
  */
 #ifndef UMF_MOD_EXTENSION_ABI_H

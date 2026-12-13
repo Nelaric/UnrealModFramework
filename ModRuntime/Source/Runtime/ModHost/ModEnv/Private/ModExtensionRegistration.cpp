@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Validates and publishes subscriptions owned by Mods in a World.
 #include "ModExtensionSubsystem.h"
 

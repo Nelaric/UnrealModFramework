@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionSubsystem.h
  * @brief Dispatches World extension points and manages subscriptions.
  * @details Part of the ModEnv module.
@@ -131,7 +131,8 @@ struct FWorldPolicy
 	Mod::Loader::FPackageSelection Selection;
 	/// Optional authoritative fingerprint to match before opening gameplay.
 	FString ExpectedGameplayDigest;
-	/** @brief Resolves a selected package to a gameplay release ID. Platform-specific archives may share a release identity.
+	/** @brief Resolves a selected package to a gameplay release ID.
+	 * Platform-specific archives may share a release identity.
 	 */
 	TFunction<FString(const Mod::Loader::FMountedPackage&)> GameplayReleaseId;
 	/// Optional host admission check before loading extension resources.
@@ -276,7 +277,8 @@ public:
 	 */
 	MODENV_API FString GetGameplayDigest() const;
 	/** @brief Copies the selected package revisions for game save metadata.
-	 * @return Lowercase GUID digits mapped to published versions. Empty when the World is unavailable.
+	 * @return Lowercase GUID digits mapped to published versions. Empty when
+	 * the World is unavailable.
 	 */
 	MODENV_API TMap<FString, FString> GetPackageRevisions() const;
 	/** @brief Returns the terminal extension failure on the game thread, if any.

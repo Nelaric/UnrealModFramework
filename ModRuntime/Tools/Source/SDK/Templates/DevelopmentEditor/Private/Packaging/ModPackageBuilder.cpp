@@ -179,8 +179,10 @@ bool SetWasmProgram(const FJsonObject& Settings, FJsonObject& Manifest)
 	FString Target, Module;
 	double Version = 0;
 	if (!Settings.TryGetObjectField(TEXT("wasm"), Wasm) || !*Wasm ||
-	    !PackageWire::ReadToken(**Wasm, TEXT("target"), Target) || !PackageWire::ReadToken(**Wasm, TEXT("module"), Module) ||
-	    !(*Wasm)->HasTypedField<EJson::Number>(TEXT("version")) || !(*Wasm)->TryGetNumberField(TEXT("version"), Version))
+	    !PackageWire::ReadToken(**Wasm, TEXT("target"), Target) ||
+	    !PackageWire::ReadToken(**Wasm, TEXT("module"), Module) ||
+	    !(*Wasm)->HasTypedField<EJson::Number>(TEXT("version")) ||
+	    !(*Wasm)->TryGetNumberField(TEXT("version"), Version))
 	{
 		return false;
 	}
@@ -198,11 +200,10 @@ TSharedPtr<FJsonObject> MakeCookTarget(const FJsonObject& Settings, const FModCo
 	const auto& Game = *Settings.GetObjectField(TEXT("gameProject"));
 	const TSharedPtr<FJsonObject>* Backends = nullptr;
 	FString Backend = TEXT("IoStore");
-	if (Game.HasField(TEXT("modBackends")) &&
-	    (!Game.TryGetObjectField(TEXT("modBackends"), Backends) || !*Backends ||
-	     !PackageWire::ReadToken(**Backends, Target.Platform, Backend) ||
-	     (!Backend.Equals(TEXT("IoStore"), ESearchCase::CaseSensitive) &&
-	      !Backend.Equals(TEXT("Pak"), ESearchCase::CaseSensitive))))
+	if (Game.HasField(TEXT("modBackends")) && (!Game.TryGetObjectField(TEXT("modBackends"), Backends) || !*Backends ||
+	                                           !PackageWire::ReadToken(**Backends, Target.Platform, Backend) ||
+	                                           (!Backend.Equals(TEXT("IoStore"), ESearchCase::CaseSensitive) &&
+	                                            !Backend.Equals(TEXT("Pak"), ESearchCase::CaseSensitive))))
 	{
 		return {};
 	}
@@ -334,8 +335,7 @@ bool RemapExtensionAsset(FJsonObject& Entry, const FProjectModStage& Stage, bool
 	return true;
 }
 
-bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stage,
-                           TSharedPtr<FJsonObject>& Extensions)
+bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stage, TSharedPtr<FJsonObject>& Extensions)
 {
 	if (Filename.IsEmpty())
 	{
@@ -345,8 +345,7 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Filename));
 	if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxManifestSize ||
 	    !ReadJson(*File, File->TotalSize(), Extensions) ||
-	    !Extensions->TryGetNumberField(TEXT("schemaVersion"), Version) ||
-	    Version != 3)
+	    !Extensions->TryGetNumberField(TEXT("schemaVersion"), Version) || Version != 3)
 	{
 		return false;
 	}
@@ -361,10 +360,9 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 		const bool bContent = Field.Key == TEXT("content");
 		const bool bPatch = Field.Key == TEXT("patches");
 		const bool bService = Field.Key == TEXT("services");
-		const bool bReference =
-		    Field.Key == TEXT("dependencies") || Field.Key == TEXT("incompatible");
-		const bool bOther = Field.Key == TEXT("contracts") ||
-		                    Field.Key == TEXT("provides") || Field.Key == TEXT("requiredGrants");
+		const bool bReference = Field.Key == TEXT("dependencies") || Field.Key == TEXT("incompatible");
+		const bool bOther =
+		    Field.Key == TEXT("contracts") || Field.Key == TEXT("provides") || Field.Key == TEXT("requiredGrants");
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
 		if ((!bContent && !bPatch && !bService && !bReference && !bOther) || !Field.Value->TryGetArray(Entries) ||
 		    Entries->Num() > 256)
@@ -380,8 +378,7 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 			{
 				return false;
 			}
-			if ((bReference || bService) &&
-			    !NormalizeModReference(**Entry, Stage.Guid, bService, References))
+			if ((bReference || bService) && !NormalizeModReference(**Entry, Stage.Guid, bService, References))
 			{
 				UE_LOG(LogModPackaging, Error,
 				       TEXT("Expected a distinct Mod GUID for a dependency, conflict or service provider."));
@@ -510,7 +507,8 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 		}
 		if (!OutRequest.CookTarget)
 		{
-			OutError = FText::Format(LOCTEXT("BadTarget", "不支持的 Mod 资源目标 {0}。"), FText::FromString(TargetName));
+			OutError =
+			    FText::Format(LOCTEXT("BadTarget", "不支持的 Mod 资源目标 {0}。"), FText::FromString(TargetName));
 			return false;
 		}
 	}
@@ -701,7 +699,8 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		UE_LOG(LogModPackaging, Display, TEXT("Packaging %s for %s."), *Request.ProjectName, *Target.Name());
 		FString Stage;
 		const bool bIoStore = Cook->GetStringField(TEXT("backend")) == TEXT("IoStore");
-		if (!CookModTarget(Project, ProjectStage.PluginName, Target, bIoStore, WorkDirectory / TEXT("Cook"), Deadline, Stage))
+		if (!CookModTarget(Project, ProjectStage.PluginName, Target, bIoStore, WorkDirectory / TEXT("Cook"), Deadline,
+		                   Stage))
 		{
 			return Fail(TEXT("Cook or container creation failed for ") + Target.Name() + TEXT(". See the Unreal log."));
 		}

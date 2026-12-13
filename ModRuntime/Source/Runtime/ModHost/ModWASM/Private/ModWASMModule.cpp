@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Only the factory is module-scoped. ModEnv owns every execution store.
 #include "ModWasmExecutor.h"
 #include "ModExecutorModules.h"
@@ -30,7 +30,10 @@ public:
 	}
 
 	// An active factory lease may hold function addresses in this module.
-	bool SupportsDynamicReloading() override { return false; }
+	bool SupportsDynamicReloading() override
+	{
+		return false;
+	}
 
 	void ShutdownModule() override
 	{

@@ -92,7 +92,8 @@ fs::path CompilerResources(const fs::path& Root)
 void BuildAbortRuntime(const fs::path& Output)
 {
 	const Workspace Work(fs::temp_directory_path());
-	Mod::BuildTool::File::WriteFileAtomically(Work.Root / "ModWasmAbort.cpp", R"(// Copyright (c) 2026 Nelaric Contributors
+	Mod::BuildTool::File::WriteFileAtomically(Work.Root / "ModWasmAbort.cpp",
+	                                          R"(// Copyright (c) 2026 Nelaric Contributors
 #include <__verbose_abort>
 
 _LIBCPP_BEGIN_NAMESPACE_STD
@@ -111,12 +112,29 @@ extern "C" [[noreturn]] void __abort_message(const char*, ...)
 	const auto Object = Output / "lib/ModWasmAbort.o";
 	const auto Include = Output / "share/wasi-sysroot/include";
 	const auto Target = Include / "wasm32-wasip1";
-	const std::vector<std::string> Arguments{
-	    "--no-default-config", "--target=wasm32-wasip1", "-std=c++20", "-fno-exceptions", "-fvisibility=hidden",
-	    "-O2", "-nostdinc", "-isystem", Path::PathToUtf8(Target / "noeh/c++/v1"),
-	    "-isystem", Path::PathToUtf8(Target / "c++/v1"), "-isystem", Path::PathToUtf8(Include / "c++/v1"),
-	    "-isystem", Path::PathToUtf8(Output / "lib/clang/include"), "-isystem", Path::PathToUtf8(Target),
-	    "-isystem", Path::PathToUtf8(Include), "-c", "ModWasmAbort.cpp", "-o", Path::PathToUtf8(Object)};
+	const std::vector<std::string> Arguments{"--no-default-config",
+	                                         "--target=wasm32-wasip1",
+	                                         "-std=c++20",
+	                                         "-fno-exceptions",
+	                                         "-fvisibility=hidden",
+	                                         "-O2",
+	                                         "-nostdinc",
+	                                         "-isystem",
+	                                         Path::PathToUtf8(Target / "noeh/c++/v1"),
+	                                         "-isystem",
+	                                         Path::PathToUtf8(Target / "c++/v1"),
+	                                         "-isystem",
+	                                         Path::PathToUtf8(Include / "c++/v1"),
+	                                         "-isystem",
+	                                         Path::PathToUtf8(Output / "lib/clang/include"),
+	                                         "-isystem",
+	                                         Path::PathToUtf8(Target),
+	                                         "-isystem",
+	                                         Path::PathToUtf8(Include),
+	                                         "-c",
+	                                         "ModWasmAbort.cpp",
+	                                         "-o",
+	                                         Path::PathToUtf8(Object)};
 	if (ToolProcess::RunTool(Compiler, Arguments, Work.Root, 120) != 0)
 	{
 		throw std::runtime_error("Cannot compile the wasm32 libc++ abort runtime with " + Path::PathToUtf8(Compiler));
@@ -198,9 +216,9 @@ void StageWasmCompiler(const fs::path& Root, const fs::path& Output)
 
 void StageAuthorToolchains(const fs::path& ProjectDirectory, const fs::path& Plugin)
 {
-	const auto Toolchains = Platform::DiscoverAuthorToolchains(
-	    {ProjectDirectory},
-	    [](std::string_view Message) { BuildProgress::ReportStage("PrepareWasmTools", std::string(Message)); });
+	const auto Toolchains =
+	    Platform::DiscoverAuthorToolchains({ProjectDirectory}, [](std::string_view Message)
+	                                       { BuildProgress::ReportStage("PrepareWasmTools", std::string(Message)); });
 	if (Toolchains.size() != 1 || Toolchains.front().Name != "Wasm")
 	{
 		throw std::runtime_error("The author SDK requires a single wasm32 toolchain.");
