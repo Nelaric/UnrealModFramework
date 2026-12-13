@@ -13,7 +13,8 @@ from zipfile import ZipFile
 from development import require
 
 AVD = "ModProbe"
-IMAGE = "system-images;android-30;google_apis;x86_64"
+# The API 30 translator traps on an ARM64 SIMD instruction during Unreal startup.
+IMAGE = "system-images;android-36;google_apis;x86_64"
 APP = "com.nelaric.modprobe"
 NDK = "27.2.12479018"
 SERIAL = "emulator-5554"
@@ -131,6 +132,12 @@ def run_on_device(process, apk, token, logs):
         require(f"UMF_LOAD_FAILED {token}" not in log, "Game rejected a Mod on Android")
         if f"UMF_LOAD_OK {token}" in log:
             return
+        lines = log.splitlines()
+        if any(f"Process {APP} (pid " in line and "has died" in line for line in lines):
+            details = "\n".join(
+                line for line in lines if any(word in line for word in (APP, "ndk_translation", "Fatal signal", " UE "))
+            )
+            raise RuntimeError(f"Android game exited before confirming Mod loads\n{details[-3000:]}")
         time.sleep(2)
     raise TimeoutError("No matching Android Mod load result in logcat")
 
