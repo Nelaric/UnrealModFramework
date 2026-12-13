@@ -20,6 +20,9 @@ constexpr int32 MaxNamedBytes = MaxProgramBytes + 3 * (4 + MaxPathBytes);
 constexpr int32 MaxExpressionBytes = MaxNamedBytes + 2 * sizeof(int32);
 constexpr int32 MaxMultiInputBytes = MaxProgramBytes + 4 + MaxNumericInputs * (8 + MaxPathBytes);
 
+// Header, template, four symbol lengths, three nonempty symbols at most and RGBA.
+constexpr int32 MaxAdditiveBytes = 6 + MaxTemplateBytes + 4 * sizeof(int32) + 3 * MaxPathBytes + 4 * sizeof(float);
+
 bool HasInputs(const FProgram& Program)
 {
 	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE || !Program.NumericInputs.IsEmpty();
@@ -124,14 +127,23 @@ bool ValidNumericInputs(const FProgram& Program)
 
 bool ValidBindings(const FProgram& Program)
 {
-	if (!Program.NumericInputs.IsEmpty())
-	{
-		return ValidNumericInputs(Program);
-	}
 	if (!ValidParameter(Program.ColorParameter) || !ValidParameter(Program.RoughnessParameter) ||
 	    !ValidParameter(Program.TextureParameter))
 	{
 		return false;
+	}
+	if (Program.Kind == EKind::AdditiveTexture)
+	{
+		// Literal bindings retain the installed shader's parameter names.
+		const FStringView Color = Program.ColorParameter.IsEmpty() ? TEXT("Color") : *Program.ColorParameter;
+		const FStringView Texture =
+		    Program.TextureParameter.IsEmpty() ? TEXT("LinearColor") : *Program.TextureParameter;
+		return !HasInputs(Program) && Program.RoughnessParameter.IsEmpty() &&
+		       !Color.Equals(Texture, ESearchCase::IgnoreCase);
+	}
+	if (!Program.NumericInputs.IsEmpty())
+	{
+		return ValidNumericInputs(Program);
 	}
 	if (Program.Kind == EKind::UnlitTexture)
 	{
@@ -240,14 +252,19 @@ bool WriteSymbol(FMemoryWriter& Writer, const FString& Value)
 bool ValidTemplate(const TArray<uint8>& Bytes, EKind Model)
 {
 	const bool bLit = Model == EKind::Lit;
-	const bool bTexture = Model == EKind::UnlitTexture;
+	const bool bAdditive = Model == EKind::AdditiveTexture;
+	const bool bTexture = Model == EKind::UnlitTexture || bAdditive;
 	if (!bLit && !bTexture && Model != EKind::UnlitColor)
 	{
 		return false;
 	}
 	TArray<uint8> Expected;
 	FMemoryWriter Writer(Expected, true);
-	FString Path = FString(bLit ? TemplatePath : bTexture ? TextureTemplatePath : ColorTemplatePath).ToLower();
+	const TCHAR* Asset = bLit        ? TemplatePath
+	                     : bAdditive ? AdditiveTemplatePath
+	                     : bTexture  ? TextureTemplatePath
+	                                 : ColorTemplatePath;
+	FString Path = FString(Asset).ToLower();
 	uint8 Instance = 0;
 	Writer << Instance << Path << Path;
 	if (Bytes.Num() < Writer.Tell() + int64(sizeof(FGuid)))
@@ -261,18 +278,21 @@ bool ValidTemplate(const TArray<uint8>& Bytes, EKind Model)
 		return false;
 	}
 
-	// Surface, opaque and single sided. The shading model and parameter
-	// kinds are the UE 5.6 values in the canonical v2 binding protocol.
-	uint8 Domain = 0, Blend = 0, TwoSided = 0;
+	// UE 5.6 v2 bindings use the surface domain. Only the additive
+	// template selects BLEND_Additive and renders both sides.
+	uint8 Domain = 0, Blend = bAdditive ? 3 : 0, TwoSided = bAdditive ? 1 : 0;
 	uint16 Shading = bLit ? 2 : 1;
 	Writer << Revision << Domain << Blend << Shading << TwoSided;
 	for (uint8 Kind = 0; Kind < 9; ++Kind)
 	{
-		int32 Count = bTexture ? (Kind == 3) : (Kind == 1 || (bLit && Kind == 0));
+		int32 Count = (Kind == 0 && bLit) || (Kind == 1 && Model != EKind::UnlitTexture) || (Kind == 3 && bTexture);
 		Writer << Kind << Count;
 		if (Count)
 		{
-			FString Name = bTexture ? TEXT("texture") : Kind == 0 ? TEXT("roughness") : TEXT("color");
+			FString Name = Kind == 0   ? TEXT("roughness")
+			               : Kind == 1 ? TEXT("color")
+			               : bAdditive ? TEXT("linearcolor")
+			                           : TEXT("texture");
 			uint8 Global = 2;
 			int32 Index = INDEX_NONE;
 			Writer << Name << Global << Index;
@@ -282,7 +302,8 @@ bool ValidTemplate(const TArray<uint8>& Bytes, EKind Model)
 	Writer << Textures;
 	if (bTexture)
 	{
-		FString DefaultTexture = TEXT("/engine/enginematerials/defaultdiffuse.defaultdiffuse");
+		FString DefaultTexture = bAdditive ? TEXT("/engine/enginematerials/defaultwhitegrid_low.defaultwhitegrid_low")
+		                                   : TEXT("/engine/enginematerials/defaultdiffuse.defaultdiffuse");
 		Writer << DefaultTexture;
 	}
 	Writer << Collections;
@@ -345,6 +366,23 @@ bool TransferNode(FArchive& Ar, FNode& Node)
 bool ValidGraph(const FProgram& Program)
 {
 	const auto& Nodes = Program.Nodes;
+	if (Program.Kind == EKind::AdditiveTexture)
+	{
+		// The v8 stream contains exactly one literal and no graph edges.
+		if (Program.Color != 0 || Program.Roughness != INDEX_NONE || Nodes.Num() != 1 ||
+		    Nodes[0].Op != EOperation::RGBA || !ValidTexturePath(Program.TexturePath))
+		{
+			return false;
+		}
+		for (int32 Input : Nodes[0].Inputs)
+		{
+			if (Input != INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 	const bool bLit = Program.Kind == EKind::Lit;
 	if ((!bLit && Program.Kind != EKind::UnlitColor) || !Program.TexturePath.IsEmpty() || Nodes.Num() > MaxNodes ||
 	    !Nodes.IsValidIndex(Program.Color) ||
@@ -575,8 +613,13 @@ bool Validate(const FProgram& Program, FString& Error)
 		Error = TEXT("Invalid surface output or expression dependency.");
 		return false;
 	}
-	// Inactive branches must also be valid on the receiving device.
 	FValues Values;
+	if (Program.Kind == EKind::AdditiveTexture)
+	{
+		// The single tint has no quality or feature-level branches.
+		return Run(Program, 0, 0, Values, Error);
+	}
+	// Inactive branches must also be valid on the receiving device.
 	for (int32 Feature = 0; Feature <= 3; ++Feature)
 	{
 		for (int32 Quality = 0; Quality <= 4; ++Quality)
@@ -599,11 +642,12 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
-	Slot.Version = !Program.NumericInputs.IsEmpty() ? MultiInputVersion
-	               : HasInputs(Program)             ? ExpressionVersion
-	               : HasCustomNames(Program)        ? NamedVersion
-	               : Program.Kind == EKind::Lit     ? Version
-	                                                : UnlitVersion;
+	Slot.Version = Program.Kind == EKind::AdditiveTexture ? AdditiveVersion
+	               : !Program.NumericInputs.IsEmpty()     ? MultiInputVersion
+	               : HasInputs(Program)                   ? ExpressionVersion
+	               : HasCustomNames(Program)              ? NamedVersion
+	               : Program.Kind == EKind::Lit           ? Version
+	                                                      : UnlitVersion;
 	FMemoryWriter Writer(Slot.Input, true);
 	uint8 Base = 0;
 	int32 Size = Program.Template.Num();
@@ -615,7 +659,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	Writer << Size;
 	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
-	if ((Slot.Version == NamedVersion || Slot.Version == ExpressionVersion) &&
+	if ((Slot.Version == NamedVersion || Slot.Version == ExpressionVersion || Slot.Version == AdditiveVersion) &&
 	    (!WriteSymbol(Writer, Program.ColorParameter) || !WriteSymbol(Writer, Program.RoughnessParameter) ||
 	     !WriteSymbol(Writer, Program.TextureParameter)))
 	{
@@ -642,12 +686,17 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		int32 Vector = Program.VectorInput, Scalar = Program.ScalarInput;
 		Writer << Vector << Scalar;
 	}
-	if (Program.Kind == EKind::UnlitTexture)
+	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
 		if (!WriteSymbol(Writer, Program.TexturePath))
 		{
 			Error = TEXT("Cannot encode the material texture path.");
 			return false;
+		}
+		if (Program.Kind == EKind::AdditiveTexture)
+		{
+			FLinearColor Tint = Program.Nodes[0].Literal;
+			Writer << Tint.R << Tint.G << Tint.B << Tint.A;
 		}
 	}
 	else
@@ -676,8 +725,10 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
 	const bool bMulti = Slot.Version == MultiInputVersion;
 	const bool bExpression = Slot.Version == ExpressionVersion;
-	const bool bNamed = Slot.Version == NamedVersion || bExpression;
-	const int32 Limit = bMulti        ? MaxMultiInputBytes
+	const bool bAdditive = Slot.Version == AdditiveVersion;
+	const bool bNamed = Slot.Version == NamedVersion || bExpression || bAdditive;
+	const int32 Limit = bAdditive     ? MaxAdditiveBytes
+	                    : bMulti      ? MaxMultiInputBytes
 	                    : bExpression ? MaxExpressionBytes
 	                    : bNamed      ? MaxNamedBytes
 	                                  : MaxProgramBytes;
@@ -698,8 +749,9 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		uint8 Kind = 0;
 		Reader << Kind;
 		Program.Kind = static_cast<EKind>(Kind);
-		if (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
-		    !((bNamed || bMulti) && Program.Kind == EKind::Lit))
+		if (bAdditive ? Program.Kind != EKind::AdditiveTexture
+		              : (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
+		                 !((bNamed || bMulti) && Program.Kind == EKind::Lit)))
 		{
 			Error = TEXT("Unknown surface kind for this protocol revision.");
 			return false;
@@ -713,8 +765,9 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	}
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
-	if (bNamed && (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
-	               !ReadSymbol(Reader, Program.TextureParameter) || (!bExpression && !HasCustomNames(Program))))
+	if (bNamed &&
+	    (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
+	     !ReadSymbol(Reader, Program.TextureParameter) || (Slot.Version == NamedVersion && !HasCustomNames(Program))))
 	{
 		Error = TEXT("Invalid or redundant named surface bindings.");
 		return false;
@@ -750,12 +803,20 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 			return false;
 		}
 	}
-	if (Program.Kind == EKind::UnlitTexture)
+	if (Program.Kind == EKind::UnlitTexture || bAdditive)
 	{
 		if (!ReadSymbol(Reader, Program.TexturePath, true))
 		{
 			Error = TEXT("Invalid portable surface texture path.");
 			return false;
+		}
+		if (bAdditive)
+		{
+			Program.Color = 0;
+			FNode& Node = Program.Nodes.AddDefaulted_GetRef();
+			Node.Op = EOperation::RGBA;
+			FLinearColor& Tint = Node.Literal;
+			Reader << Tint.R << Tint.G << Tint.B << Tint.A;
 		}
 	}
 	else
@@ -776,9 +837,9 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 			}
 		}
 	}
-	if (Reader.Tell() != Reader.TotalSize())
+	if (Reader.IsError() || Reader.Tell() != Reader.TotalSize())
 	{
-		Error = TEXT("Unexpected data after surface expression stream.");
+		Error = TEXT("Truncated or trailing data in surface expression stream.");
 		return false;
 	}
 	if (!Validate(Program, Error))

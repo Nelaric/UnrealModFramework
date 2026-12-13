@@ -20,15 +20,24 @@ struct FSurfaceNamePatch
 	/// Index of the associated field in the surface program.
 	enum ERole : int32
 	{
-		/// Base or emissive color.
+		/// Base or emissive color, including the additive tint's opacity.
 		Vector,
 		/// Perceptual roughness.
 		Scalar,
-		/// Direct 2D sample.
+		/// Direct or tinted 2D sample.
 		Sample,
 		/// Number of recognized shader inputs.
 		RoleCount
 	};
+
+	/** @brief Identifies the texture field in the installed shader.
+	 * @param Kind Interface of the authenticated host material.
+	 * @return Global sample name before any portable renaming.
+	 */
+	static constexpr const TCHAR* SampleName(SurfaceIR::EKind Kind)
+	{
+		return Kind == SurfaceIR::EKind::AdditiveTexture ? TEXT("LinearColor") : TEXT("Texture");
+	}
 
 	/// Offset of the native FScriptName within the image.
 	int32 Field = INDEX_NONE;
@@ -105,7 +114,7 @@ struct FSurfaceLayout
 	/// Original scalar default.
 	float Roughness = 0;
 
-	/** @brief Checks the native ID and both defaults against the host.
+	/** @brief Checks the native ID, defaults and sampler against the host.
 	 * @param Bytes Stream containing this selected variant.
 	 * @return True if every write fits and matches the captured layout.
 	 */

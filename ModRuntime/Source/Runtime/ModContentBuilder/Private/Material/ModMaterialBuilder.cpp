@@ -44,7 +44,8 @@ const FSurfaceOwner* SurfaceOwner(const FString& Path)
 	static constexpr FSurfaceOwner Owners[] = {
 	    {SurfaceIR::TemplatePath, SurfaceIR::EKind::Lit, SurfaceIR::Version},
 	    {SurfaceIR::ColorTemplatePath, SurfaceIR::EKind::UnlitColor, SurfaceIR::UnlitVersion},
-	    {SurfaceIR::TextureTemplatePath, SurfaceIR::EKind::UnlitTexture, SurfaceIR::UnlitVersion}};
+	    {SurfaceIR::TextureTemplatePath, SurfaceIR::EKind::UnlitTexture, SurfaceIR::UnlitVersion},
+	    {SurfaceIR::AdditiveTemplatePath, SurfaceIR::EKind::AdditiveTexture, SurfaceIR::AdditiveVersion}};
 	for (const FSurfaceOwner& Owner : Owners)
 	{
 		if (Path.Equals(Owner.Path, ESearchCase::IgnoreCase))
@@ -70,7 +71,8 @@ struct FSelection
 		const bool bNumeric =
 		    Slot.Version == SurfaceIR::ExpressionVersion || Slot.Version == SurfaceIR::MultiInputVersion;
 		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumeric;
-		bSurface = bNamed || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
+		const bool bAdditive = Slot.Version == SurfaceIR::AdditiveVersion;
+		bSurface = bNamed || bAdditive || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
 		    Slot.Input.Num() > MaterialIR::MaxProgramSize)
@@ -101,6 +103,7 @@ struct FSelection
 			const FSurfaceOwner* Expected = SurfaceOwner(Owner);
 			if (Reader.IsError() || StaticInstance || !Expected || Expected->Kind != Surface.Kind ||
 			    (bNumeric && Expected->Kind == SurfaceIR::EKind::UnlitTexture) ||
+			    (bAdditive != (Expected->Kind == SurfaceIR::EKind::AdditiveTexture)) ||
 			    (!bNamed && Expected->Version != Slot.Version) || !Base.Equals(Owner, ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("A portable surface must select the installed base material.");

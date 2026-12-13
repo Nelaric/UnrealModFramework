@@ -31,7 +31,8 @@ private:
 		// A host may use none of these shader owners in its own maps.
 		// Cook them as normal assets for the selected target platforms.
 		const TCHAR* const Surfaces[] = {ModContent::SurfaceIR::TemplatePath, ModContent::SurfaceIR::ColorTemplatePath,
-		                                 ModContent::SurfaceIR::TextureTemplatePath};
+		                                 ModContent::SurfaceIR::TextureTemplatePath,
+		                                 ModContent::SurfaceIR::AdditiveTemplatePath};
 		for (const TCHAR* Path : Surfaces)
 		{
 			const FString Package = FPackageName::ObjectPathToPackageName(FString(Path));

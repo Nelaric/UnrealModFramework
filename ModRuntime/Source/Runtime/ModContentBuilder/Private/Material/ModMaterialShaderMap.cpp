@@ -123,9 +123,9 @@ bool ReadName(FCursor& Reader, FStringView Platform, bool& bPlatform)
 
 // Resolve template spellings only after locating a unique native block.
 // Avoid interning strings from the export during discovery.
-void FindInputNames(TConstArrayView<uint8> Bytes, FMaterialBlock& Block)
+void FindInputNames(TConstArrayView<uint8> Bytes, FMaterialBlock& Block, SurfaceIR::EKind Kind)
 {
-	const FStringView Expected[] = {TEXT("Color"), TEXT("Roughness"), TEXT("Texture")};
+	const FStringView Expected[] = {TEXT("Color"), TEXT("Roughness"), FSurfaceNamePatch::SampleName(Kind)};
 	static_assert(UE_ARRAY_COUNT(Expected) == FSurfaceNamePatch::RoleCount);
 	FCursor Reader{Bytes, Block.NameStart + int32(sizeof(int32))};
 	for (int32 Index = 0; Index < Block.NameCount; ++Index)
@@ -657,9 +657,11 @@ bool SelectCookedShaderMaps(FProgram& Program, FName Platform, TFunctionRef<bool
 		Error = TEXT("No unique native shader resource table in ") + Program.PackageName.ToString();
 		return false;
 	}
-	if (Program.Variants.ContainsByPredicate([](const FVariant& Item) { return Item.Surface.ImageSize != 0; }))
+	// All permutations in this block belong to one authenticated template.
+	if (const FVariant* Host =
+	        Program.Variants.FindByPredicate([](const FVariant& Item) { return Item.Surface.ImageSize != 0; }))
 	{
-		FindInputNames(Bytes, Block);
+		FindInputNames(Bytes, Block, Host->Surface.Kind);
 	}
 	TArray<uint8> Selected;
 	if (IsCancelled() || !SelectVariants(Program, Block, Platform, Bytes, Selected))

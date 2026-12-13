@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSurfaceCompiler.h
- * @brief Extracts portable expressions from opaque surface materials.
+ * @brief Extracts expressions from opaque and additive materials.
  */
 #pragma once
 

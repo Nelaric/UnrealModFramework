@@ -548,8 +548,22 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		}
 		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion ||
 		    Material.Version == SurfaceIR::NamedVersion || Material.Version == SurfaceIR::ExpressionVersion ||
-		    Material.Version == SurfaceIR::MultiInputVersion)
+		    Material.Version == SurfaceIR::MultiInputVersion || Material.Version == SurfaceIR::AdditiveVersion)
 		{
+			if (Material.Version == SurfaceIR::AdditiveVersion)
+			{
+				// Omitted tagged fields must inherit the engine material defaults.
+				if (Object.Template >= 0 || Object.Super)
+				{
+					return false;
+				}
+				const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
+				if (Defaults.Outer != Type.Outer || Defaults.ClassPackage != TEXT("/Script/Engine") ||
+				    Defaults.ClassName != TEXT("Material") || Defaults.ObjectName != TEXT("Default__Material"))
+				{
+					return false;
+				}
+			}
 			SurfaceIR::FProgram Surface;
 			FString Error;
 			return Name == TEXT("Material") && !bTemplate && !Object.ScriptStart &&
