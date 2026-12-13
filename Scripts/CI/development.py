@@ -345,35 +345,52 @@ def test_summary(needs, issues):
 
 
 def game_summary(needs, candidate, issues):
-    """An exit code or a successful cook alone is not evidence of a loaded Mod."""
+    """Track unsigned iOS artifacts independently of runtime Mod loading."""
     lines = [
         "",
-        "### Packaged Game",
+        "### Game validation",
         "",
-        "| Target | Cook | Runtime | Mod load |",
-        "| --- | --- | --- | --- |",
+        "| Target | Cook | Runtime | Build + Cook | Mod load |",
+        "| --- | --- | --- | --- | --- |",
     ]
     for key, game in GAMES.items():
         job = f"game-{key}"
+        build_only = game.runtime is None
         try:
-            evidence = json.loads(needs[job]["outputs"]["mod-load"])
+            evidence = json.loads(needs[job]["outputs"]["ios-build" if build_only else "mod-load"])
             valid = (
-                isinstance(evidence, dict)
+                needs[job]["result"] == "success"
+                and isinstance(evidence, dict)
                 and evidence.get("commit") == candidate["commit"]
                 and evidence.get("run") == os.environ["GITHUB_RUN_ID"]
                 and evidence.get("target") == game.cook_target
-                and evidence.get("runtime") == game.runtime
                 and evidence.get("cook") == game.cook
-                and evidence.get("loaded") is True
-                and is_digest(evidence.get("wasm"))
-                and is_digest(evidence.get("mixed"))
-                and evidence["wasm"] != evidence["mixed"]
             )
+            if valid and build_only:
+                hashes = evidence.get("sha256")
+                valid = (
+                    evidence.get("unsigned") is True
+                    and evidence.get("configuration") == ENGINE_CONFIGURATION
+                    and isinstance(hashes, dict)
+                    and all(is_digest(hashes.get(k)) for k in ("linked", "executable", "entryMap", "assetRegistry"))
+                )
+            elif valid:
+                valid = (
+                    evidence.get("runtime") == game.runtime
+                    and evidence.get("loaded") is True
+                    and is_digest(evidence.get("wasm"))
+                    and is_digest(evidence.get("mixed"))
+                    and evidence["wasm"] != evidence["mixed"]
+                )
         except (KeyError, TypeError, ValueError):
             valid = False
         if not valid:
-            issues.append(f"{JOBS[job]}: missing or invalid Mod load report")
-        lines.append(f"| {game.label} | {game.cook} | {game.runtime} | {'passed' if valid else 'unconfirmed'} |")
+            report = "unsigned iOS build" if build_only else "Mod load"
+            issues.append(f"{JOBS[job]}: missing or invalid {report} report")
+        status = "passed" if valid else "unconfirmed"
+        runtime = game.runtime or "unsigned build only"
+        load = "not run" if build_only else status
+        lines.append(f"| {game.label} | {game.cook} | {runtime} | {status} | {load} |")
     return lines
 
 

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 name: Development Target
-description: Build and test one Editor, or cook and launch one independent packaged Game.
+description: Run an Editor suite, verify an unsigned iOS build or test a packaged Game.
 inputs:
   phase:
     description: editor or game
@@ -14,15 +14,6 @@ inputs:
   sdk-token:
     description: Read-only access to the private UMFCI installer and release
     required: true
-  ios-certificate:
-    description: Base64 Apple Development P12 for the iOS job
-    required: false
-  ios-certificate-password:
-    description: Password for the temporary iOS signing identity
-    required: false
-  ios-profile:
-    description: Base64 development provisioning profile for the iOS app
-    required: false
 outputs:
   tests:
     description: Editor TestSuite counts
@@ -30,6 +21,9 @@ outputs:
   mod-load:
     description: Target and archive digests observed by the packaged Game
     value: ${{ steps.launch.outputs.mod-load }}
+  ios-build:
+    description: Verified unsigned iOS executable and cooked content digests
+    value: ${{ steps.ios.outputs.ios-build }}
 runs:
   using: composite
   steps:
@@ -117,43 +111,40 @@ runs:
       if: env.CI_TARGET == 'android-arm64-game'
       shell: bash
       run: python Scripts/CI/android_device.py prepare
-    - name: Install Temporary iOS Signing Identity
-      if: env.CI_TARGET == 'ios-arm64-game'
-      env:
-        UMF_P12: ${{ inputs.ios-certificate }}
-        UMF_P12_PASSWORD: ${{ inputs.ios-certificate-password }}
-        UMF_MOBILEPROVISION: ${{ inputs.ios-profile }}
-      shell: bash
-      run: python Scripts/CI/ios_device.py prepare
     - name: Build And Verify Development Game
       if: inputs.phase == 'game'
       shell: bash
       run: python Scripts/CI/build_target.py build-game
+    - name: Cook iOS Device Content
+      if: env.CI_TARGET == 'ios-arm64-game'
+      shell: bash
+      run: python Scripts/CI/build_target.py cook-ios
+    - name: Verify Unsigned iOS ARM64 App And Cooked Files
+      if: env.CI_TARGET == 'ios-arm64-game'
+      id: ios
+      shell: bash
+      run: python Scripts/CI/build_target.py verify-ios
     - name: Generate ModSDK And Package Mods
-      if: inputs.phase == 'game'
+      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       shell: bash
       run: python Scripts/CI/build_target.py package-mods
     - name: Cook And Package Game
-      if: inputs.phase == 'game'
+      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       shell: bash
       run: python Scripts/CI/build_target.py package-game
     - name: Launch Packaged Game And Confirm Mod Loading
-      if: inputs.phase == 'game'
+      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       id: launch
       shell: bash
       run: python Scripts/CI/build_target.py launch-game
-    - name: Remove Temporary iOS Signing Identity
-      if: ${{ always() && env.CI_TARGET == 'ios-arm64-game' }}
-      shell: bash
-      run: python Scripts/CI/ios_device.py cleanup
     - name: Collect Game Diagnostics
       if: ${{ always() && inputs.phase == 'game' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
-        name: mod-load-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
+        name: ${{ env.CI_TARGET == 'ios-arm64-game' && 'unsigned-build' || 'mod-load' }}-${{ env.CI_TARGET }}-${{ inputs.commit }}-${{ github.run_attempt }}
         path: |
           ${{ runner.temp }}/umf-development/logs/
-          ${{ runner.temp }}/umf-development/mod-load.json
+          ${{ runner.temp }}/umf-development/${{ env.CI_TARGET == 'ios-arm64-game' && 'ios-build.json' || 'mod-load.json' }}
         if-no-files-found: warn
         retention-days: 3
     # Collect coverage while the AST rules are being evaluated for a future gate.

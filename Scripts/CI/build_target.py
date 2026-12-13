@@ -95,7 +95,13 @@ class UnrealBuild:
         subprocess.run([dotnet, ubt, *arguments, *options], cwd=self.engine / "Source", env=environment, check=True)
 
     def build(self):
-        self.run_ubt(f"-Log={self.work / 'logs' / (self.target + '.log')}")
+        log = f"-Log={self.work / 'logs' / (self.target + '.log')}"
+        if self.ubt_platform == "IOS":
+            # UE's post-link step invokes xcodebuild to produce the device app.
+            settings = Path(__file__).resolve().parent / "Game/UnsignedIOS.xcconfig"
+            self.run_ubt(log, "-SkipDeploy", environment={"XCODE_XCCONFIG_FILE": str(settings.resolve(strict=True))})
+        else:
+            self.run_ubt(log)
 
     def header_doc_report(self):
         variant = Path("Intermediate/ModTools/ModHeaderTool/HostTargets") / self.variant / "GenerationRequest.json"
@@ -209,7 +215,12 @@ class UnrealBuild:
                 and any(item["Path"] == launch and item["Type"] == "Executable" for item in receipt["BuildProducts"]),
                 "UBT did not record the native Game executable as a project build product",
             )
-            self.inspect_binary(self.product(launch), "executable")
+            if self.ubt_platform == "IOS":
+                from ios_build import verify_device_executable
+
+                verify_device_executable(self.product(launch))
+            else:
+                self.inspect_binary(self.product(launch), "executable")
 
         graph_path = self.work / "game-modules.json"
         self.run_ubt("-Mode=JsonExport", f"-OutputFile={graph_path}", f"-Log={self.work / 'game-target.log'}")
@@ -220,7 +231,11 @@ class UnrealBuild:
             for module in descriptor["Modules"]
             if module["Type"] in {"Editor", "EditorNoCommandlet", "UncookedOnly"}
         }
-        required = {self.project.stem, "ModLoader", "ModEnv", "ModWASM", "ModBP"}
+        required = {self.project.stem, "ModLoader"}
+        if self.ubt_platform == "IOS":
+            required.update(module["Name"] for module in descriptor["Modules"] if module["Type"] == "Runtime")
+        else:
+            required.update({"ModEnv", "ModWASM", "ModBP"})
         require(required <= modules.keys(), f"Missing Game modules: {sorted(required - modules.keys())}")
         unexpected = sorted(editor_modules.intersection(modules))
         require(not unexpected, f"Editor-only modules in Game: {', '.join(unexpected)}")
@@ -421,13 +436,21 @@ class Target:
             from packaged_game import GamePipeline
 
             pipeline = GamePipeline(self, UnrealBuild)
-            {
+            actions = {
                 "build-editor": pipeline.build_editor,
                 "build-game": pipeline.build_game,
-                "package-mods": pipeline.package_mods,
-                "package-game": pipeline.package_game,
-                "launch-game": pipeline.launch_game,
-            }[name]()
+            }
+            if self.game.platform == "IOS":
+                actions.update({"cook-ios": pipeline.cook_ios, "verify-ios": pipeline.verify_ios})
+            else:
+                actions.update(
+                    {
+                        "package-mods": pipeline.package_mods,
+                        "package-game": pipeline.package_game,
+                        "launch-game": pipeline.launch_game,
+                    }
+                )
+            actions[name]()
             return
 
         project = self.source / "TestSuite/TestSuite.uproject"

@@ -22,7 +22,7 @@ class Game:
     platform: str
     arch: str
     cook: str
-    runtime: str = "desktop"
+    runtime: str | None = "desktop"
 
     @property
     def cook_target(self):
@@ -39,5 +39,5 @@ GAMES = {
     LINUX.key: Game("Linux x86_64", LINUX, "Linux", "x64", "Linux"),
     APPLE.key: Game("macOS Apple Silicon ARM64", APPLE, "Mac", "arm64", "Mac"),
     "android-arm64": Game("Android ARM64", LINUX, "Android", "arm64", "Android_ASTC", "android-emulator"),
-    "ios-arm64": Game("iOS ARM64", APPLE, "IOS", "arm64", "IOS", "designed-for-ipad"),
+    "ios-arm64": Game("iOS ARM64", APPLE, "IOS", "arm64", "IOS", runtime=None),
 }

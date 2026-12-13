@@ -7,10 +7,14 @@ public class ModProbe : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModLoader", "ModEnv" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModLoader" });
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+		else if (Target.Platform != UnrealTargetPlatform.IOS)
+		{
+			PrivateDependencyModuleNames.Add("ModEnv");
 		}
 		ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
 	}
