@@ -10,6 +10,8 @@
 #include "ModLoader.h"
 #include "TimerManager.h"
 
+#include <cstring>
+
 namespace Mod::BP
 {
 namespace
@@ -329,7 +331,7 @@ void FArguments::AddText(const FString& Text)
 		return;
 	}
 	const FTCHARToUTF8 UTF8(*Text, Text.Len());
-	if (UTF8.Length() > MaxTextBytes || (UTF8.Length() && FMemory::Memchr(UTF8.Get(), 0, UTF8.Length())))
+	if (UTF8.Length() > MaxTextBytes || (UTF8.Length() && std::memchr(UTF8.Get(), 0, UTF8.Length())))
 	{
 		bValid = false;
 		return;

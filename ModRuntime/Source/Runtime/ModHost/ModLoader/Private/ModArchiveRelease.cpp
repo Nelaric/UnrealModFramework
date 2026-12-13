@@ -32,8 +32,11 @@ bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, cons
 		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."), *Platform,
 		                            *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
 	}
+	FString ExpectedBackend;
 	if (Engine != FEngineVersion::Current().ToString(EVersionComponent::Patch) ||
-	    !Backend.Equals(Release.GetStringField(TEXT("backend")), ESearchCase::CaseSensitive))
+	    !Release.HasTypedField<EJson::String>(TEXT("backend")) ||
+	    !Release.TryGetStringField(TEXT("backend"), ExpectedBackend) ||
+	    !Backend.Equals(ExpectedBackend, ESearchCase::CaseSensitive))
 	{
 		return Fail(Result, ELoadError::Incompatible, TEXT("Mod assets require a different UE version or backend."));
 	}

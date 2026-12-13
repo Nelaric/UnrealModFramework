@@ -31,8 +31,7 @@ bool OwnsBehaviorDelegate(const FModExtensionWorld& World, const UObject& Owner,
 {
 	const auto* Target = Delegate.GetUObject();
 	const auto* Function = Target ? Target->FindFunction(Delegate.GetFunctionName()) : nullptr;
-	if (!World.Owns(Owner) || Behavior.GetBehaviorOwner() != &Owner || !Function || Function->NumParms != 0 ||
-	    Function->ParmsSize != 0)
+	if (!World.Owns(Owner) || !Function || Function->NumParms != 0 || Function->ParmsSize != 0)
 	{
 		return false;
 	}
@@ -279,7 +278,7 @@ EError UModExtensionSubsystem::BindBlueprintBehaviorEvent(UModBehavior& Behavior
 		const auto* Frame = World ? World->EnvironmentFrame : nullptr;
 		auto* Instance = Target.Get();
 		auto* CurrentOwner = Frame ? Frame->Receiver.Owner.Get() : nullptr;
-		if (!CurrentOwner || !Instance || !Delegate.IsBound() ||
+		if (!CurrentOwner || !Instance || Instance->GetBehaviorOwner() != CurrentOwner || !Delegate.IsBound() ||
 		    !OwnsBehaviorDelegate(*World, *CurrentOwner, *Instance, Delegate))
 		{
 			return false;

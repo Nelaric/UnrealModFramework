@@ -263,7 +263,7 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	// discover whether it belongs to the published SDK.
 	TStrongObjectPtr<UClass> Class(LoadClass<UObject>(nullptr, *Description.Entry, nullptr, LOAD_NoRedirects));
 	if (!IsValid(Class.Get()) || !Equal(Class->GetPathName(), Description.Entry) || Class->GetSuperClass() != Parent ||
-	    !Class->IsA<UBlueprintGeneratedClass>())
+	    !Cast<UBlueprintGeneratedClass>(Class.Get()))
 	{
 		OutError = TEXT("Blueprint does not directly extend its declared SDK parent: ") + Description.Entry;
 		return false;

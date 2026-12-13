@@ -4,6 +4,8 @@
 #include "ModWasmProgram.h"
 #include "Containers/StringConv.h"
 
+#include <cstring>
+
 namespace Mod::Wasm
 {
 namespace
@@ -161,7 +163,7 @@ bool ReadCallbacks(FReader& Reader, FImplementation& Implementation)
 
 bool ReadName(const uint8* Data, SIZE_T Length, FString& Out)
 {
-	if (!Data || Length == 0 || Length > 4096 || FMemory::Memchr(Data, 0, Length))
+	if (!Data || Length == 0 || Length > 4096 || std::memchr(Data, 0, Length))
 	{
 		return false;
 	}

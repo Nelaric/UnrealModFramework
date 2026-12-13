@@ -128,7 +128,7 @@ bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
 {
 	ParentTypeId.Reset();
 	Scope.Reset();
-	if (!IsInGameThread() || !IsValid(Implementation) || !Implementation->IsA<UBlueprintGeneratedClass>() ||
+	if (!IsInGameThread() || !IsValid(Implementation) || !Cast<UBlueprintGeneratedClass>(Implementation) ||
 	    Implementation->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Native))
 	{
 		return false;
