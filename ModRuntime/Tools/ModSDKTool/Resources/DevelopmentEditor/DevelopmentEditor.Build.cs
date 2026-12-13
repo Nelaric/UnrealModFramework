@@ -19,6 +19,7 @@ public class DevelopmentEditor : ModuleRules
 				"CoreUObject",
 				"DesktopPlatform",
 				"Engine",
+				"InputCore",
 				"Json",
 				"Projects",
 				"Slate",
