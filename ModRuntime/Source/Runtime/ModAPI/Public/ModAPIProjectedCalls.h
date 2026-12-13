@@ -159,7 +159,10 @@ struct MODAPI_API FProjectedCall
 			Out = static_cast<T>(Resolve(Token, FObject::StaticClass(), !std::is_const_v<std::remove_pointer_t<T>>));
 			return Out != nullptr;
 		}
-		return false;
+		else
+		{
+			return false;
+		}
 	}
 
 	/** @brief Invoke the original compiler-typed thunk only after validating the
