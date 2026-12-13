@@ -6,6 +6,7 @@
 
 #include "Material/ModSurfaceProgram.h"
 #include "MaterialShared.h"
+#include "ModPreshaderImage.h"
 
 /// Trusted shader objects from the running engine.
 namespace ModContent::MaterialMaps
@@ -87,6 +88,8 @@ struct FSurfaceLayout
 	int32 TextureIndexOffset = INDEX_NONE;
 	/// Location of the corresponding native sampler source.
 	int32 SamplerOffset = INDEX_NONE;
+	/// Optional uniform program locations for indirect parameters.
+	FPreshaderLayout Preshaders;
 	/// Shader input fields and the groups that populate their names.
 	FSurfaceNamePatch Names[FSurfaceNamePatch::RoleCount];
 	/// Position of the group count relative to the end of the image.

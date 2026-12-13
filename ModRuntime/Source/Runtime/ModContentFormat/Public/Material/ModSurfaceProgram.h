@@ -3,7 +3,7 @@
  * @brief Describes portable inputs to opaque lit and unlit surfaces.
  * @details The host supplies the complete shader program. The archive
  * contains a symbolic template identity and bounded arithmetic on
- * constants or a single symbolic texture binding.
+ * constants and global parameters or a symbolic texture binding.
  */
 #pragma once
 
@@ -20,6 +20,9 @@ inline constexpr uint32 UnlitVersion = 4;
 
 /// Revision preserving the global names of direct material parameters.
 inline constexpr uint32 NamedVersion = 5;
+
+/// Revision binding numeric parameters to operands within the graph.
+inline constexpr uint32 ExpressionVersion = 6;
 
 /// Exact UE 5.6 asset providing the two lit surface bindings.
 inline constexpr TCHAR TemplatePath[] = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
@@ -45,6 +48,9 @@ enum class EKind : uint8
 
 /// Maximum number of expressions, including implicit constants.
 inline constexpr int32 MaxNodes = 256;
+
+/// Maximum node visits and operations per expanded numeric output.
+inline constexpr int32 MaxExpressionSteps = 16 * MaxNodes;
 
 /// Supported operations on scalar and color values.
 enum class EOperation : uint8
@@ -103,9 +109,13 @@ struct FProgram
 	FString RoughnessParameter;
 	/// Global texture input name, empty for a non-parameter sample.
 	FString TextureParameter;
+	/// RGBA default node for an expression's RGB parameter, if present.
+	int32 VectorInput = INDEX_NONE;
+	/// Scalar default node for an expression parameter, if present.
+	int32 ScalarInput = INDEX_NONE;
 };
 
-/// Results for a single device and quality level.
+/// Results using the parameter defaults for one device and quality.
 struct FValues
 {
 	/// Linear base color or emissive color.

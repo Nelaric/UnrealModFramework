@@ -314,6 +314,12 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, const FMater
 				// import can still use the original unmodified stream.
 				Surface = {};
 			}
+			if (Surface.ImageSize && Surface.Preshaders.Overlaps(int32(Offset), PatchSize))
+			{
+				// Preserve the ordinary host map. This variant cannot
+				// safely receive a replacement preshader array.
+				Surface.Preshaders = {};
+			}
 			if (Surface.ImageSize && Surface.bCanRename)
 			{
 				BindInputPatch(Surface, Block, Kind, int32(Offset), PatchSize, NameIndex, Number, Group,

@@ -321,6 +321,7 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
+	Layout.Preshaders.Capture(Expressions, Parameters, Image, Layout);
 	Variant.Surface = Layout;
 }
 
@@ -339,7 +340,7 @@ struct FSurfaceNames
 	FToken Tokens[FSurfaceNamePatch::RoleCount];
 	TArray<FNameEntryId, TInlineAllocator<FSurfaceNamePatch::RoleCount>> Added;
 
-	bool Prepare(const FProgram& Host, const SurfaceIR::FProgram& Surface, bool bNamed)
+	bool Prepare(const FProgram& Host, const SurfaceIR::FProgram& Surface, bool bNamed, bool bExpression)
 	{
 		if (Host.NameCount <= 0 || Host.NameCount > MaxShaderNames || Host.NameEnd < 8 ||
 		    FPlatformMemory::ReadUnaligned<int32>(Host.Stream.GetData() + 4) != Host.NameCount)
@@ -371,7 +372,7 @@ struct FSurfaceNames
 			Tokens[Role].Index = Host.NameCount + Added.AddUnique(Name.GetDisplayIndex());
 			Tokens[Role].Number = Name.GetNumber();
 		}
-		return bNamed == !Added.IsEmpty() && Host.NameCount + Added.Num() <= MaxShaderNames;
+		return (bExpression || bNamed == !Added.IsEmpty()) && Host.NameCount + Added.Num() <= MaxShaderNames;
 	}
 
 	void Write(FMemoryWriter& Writer, const FProgram& Host) const
@@ -394,6 +395,7 @@ struct FSurfaceEdits
 	int32 Roles[FSurfaceNamePatch::RoleCount]{};
 	int32 Num = 0;
 	int32 Splits = 0;
+	FPreshaderImage Preshaders;
 
 	int32 Growth() const
 	{
@@ -525,7 +527,10 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 {
 	const int32 At = int32(Writer.Tell());
 	const int32 End = Layout.ImageOffset + Layout.ImageSize;
-	const int32 Added = int32(ExtraBytes(Layout));
+	const int32 Defaults = int32(ExtraBytes(Layout));
+	const int32 UniformEnd = Layout.ImageSize + Defaults;
+	const int32 ProgramBytes = int32(Edits.Preshaders.Growth(UniformEnd));
+	const int32 Added = Defaults + ProgramBytes;
 	Writer.Serialize(const_cast<uint8*>(Source.GetData()) + Layout.Start, End - Layout.Start);
 	if (Added)
 	{
@@ -542,6 +547,11 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 			Writer << Roughness;
 		}
 	}
+	if (ProgramBytes)
+	{
+		Bytes.AddZeroed(ProgramBytes);
+		Writer.Seek(Bytes.Num());
+	}
 	Edits.WriteTail(Writer, Layout, Names, Source.Slice(End, Layout.Start + Layout.Length - End));
 	if (Writer.IsError() || Bytes.Num() != At + Layout.Length + Added + Edits.Growth())
 	{
@@ -554,7 +564,8 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 		uint8* Header = Image + Layout.DefaultsHeader;
 		const int32 NewSize = Layout.ImageSize + Added;
 		const int32 NewStart = Align(Layout.ImageSize, 16);
-		const int32 NewCount = NewSize - NewStart;
+		const int32 NewCount = UniformEnd - NewStart;
+		Edits.Preshaders.Write(Image, UniformEnd, Layout.Preshaders);
 		FFrozenMemoryImagePtr Pointer;
 		FMemory::Memcpy(&Pointer, Header, sizeof(Pointer));
 		Pointer.SetOffsetFromThis(int64(NewStart) - Layout.DefaultsHeader);
@@ -579,13 +590,14 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
                        FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error)
 {
 	const bool bTexture = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
-	const bool bNamed = Slot.Version == SurfaceIR::NamedVersion;
+	const bool bExpression = Slot.Version == SurfaceIR::ExpressionVersion;
+	const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bExpression;
 	const uint32 RequiredVersion = Surface.Kind == SurfaceIR::EKind::Lit ? SurfaceIR::Version : SurfaceIR::UnlitVersion;
 	if (!TemplateProgram.bBaseMaterial || TemplateProgram.Variants.IsEmpty() || TemplateProgram.Stream.IsEmpty() ||
 	    TemplateProgram.Bindings.IsEmpty() || TemplateProgram.Bindings != Surface.Template ||
 	    !Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
-	    (!bNamed && Slot.Version != RequiredVersion) || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
-	    (bTexture && (Surface.TexturePath.IsEmpty() || !Surface.Nodes.IsEmpty())) ||
+	    (!bNamed && Slot.Version != RequiredVersion) || (bExpression && bTexture) || !Slot.Dependencies.IsEmpty() ||
+	    Slot.Input.IsEmpty() || (bTexture && (Surface.TexturePath.IsEmpty() || !Surface.Nodes.IsEmpty())) ||
 	    (!bTexture && !Surface.TexturePath.IsEmpty()))
 	{
 		Error = TEXT("Missing authenticated surface template or incompatible material bindings.");
@@ -600,7 +612,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	const FSurfaceLayout* Maps[Universal + 1]{};
 	FSurfaceNames Names;
 	if (TemplateProgram.NameEnd < 8 || TemplateProgram.NameEnd > Source.Num() - 4 ||
-	    !Names.Prepare(TemplateProgram, Surface, bNamed))
+	    !Names.Prepare(TemplateProgram, Surface, bNamed, bExpression))
 	{
 		Error = TEXT("Invalid surface material name table.");
 		return false;
@@ -660,7 +672,15 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 				Error = TEXT("The installed shader lacks an unambiguous parameter name relocation.");
 				return false;
 			}
-			const int64 Length = Layout->Length + ExtraBytes(*Layout) + Edits[Level].Growth();
+			FPreshaderImage& Preshaders = Edits[Level].Preshaders;
+			if (bExpression && !Preshaders.Prepare(Surface, FeatureLevel, Level, *Layout,
+			                                       Source.GetData() + Layout->ImageOffset, Error))
+			{
+				return false;
+			}
+			const int64 Defaults = ExtraBytes(*Layout);
+			const int64 Length =
+			    Layout->Length + Defaults + Edits[Level].Growth() + Preshaders.Growth(Layout->ImageSize + Defaults);
 			if (Length > MaxSectionSize - BodySize)
 			{
 				Error = TEXT("Surface permutations exceed the material stream budget.");
@@ -691,6 +711,19 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 			if (!SurfaceIR::Evaluate(Surface, FeatureLevel, Quality, Values, Error))
 			{
 				return false;
+			}
+			if (bExpression)
+			{
+				// A preshader resolves parameter overrides before applying
+				// arithmetic. Its defaults must be the original inputs.
+				if (Surface.VectorInput != INDEX_NONE)
+				{
+					Values.Color = Surface.Nodes[Surface.VectorInput].Literal;
+				}
+				if (Surface.ScalarInput != INDEX_NONE)
+				{
+					Values.Roughness = Surface.Nodes[Surface.ScalarInput].Literal.R;
+				}
 			}
 			if (!FiniteComponents(Values.Color) || !FMath::IsFinite(Values.Roughness))
 			{

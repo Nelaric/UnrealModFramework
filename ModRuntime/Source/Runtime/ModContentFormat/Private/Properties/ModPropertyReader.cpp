@@ -469,10 +469,16 @@ private:
 		const int32 NoPrimitive = INDEX_NONE;
 		const bool bColor = !Surface.ColorParameter.IsEmpty();
 		const bool bScalar = !Surface.RoughnessParameter.IsEmpty();
-		const FLinearColor* Color = bColor ? &Surface.Nodes[Surface.Color].Literal : nullptr;
-		const float* Scalar = bScalar ? &Surface.Nodes[Surface.Roughness].Literal.R : nullptr;
+		// The material cache stores each parameter's original literal.
+		// A computed output may have a completely different value.
+		const bool bExpression = Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE;
+		const int32 VectorNode = bExpression ? Surface.VectorInput : Surface.Color;
+		const int32 ScalarNode = bExpression ? Surface.ScalarInput : Surface.Roughness;
+		const FLinearColor* Color = bColor ? &Surface.Nodes[VectorNode].Literal : nullptr;
+		const float* Scalar = bScalar ? &Surface.Nodes[ScalarNode].Literal.R : nullptr;
 		int32 Entries = 0;
 		bool bFoundColor = false, bFoundScalar = false;
+		bool bColorIndex = false, bScalarIndex = false;
 		FTagReader Nested(*this);
 		for (const FPropertySpan& Field : Expressions)
 		{
@@ -492,7 +498,8 @@ private:
 			}
 			else if (Is(TEXT("VectorValues")))
 			{
-				if (!NumericValues(Bytes, Field, TEXT("StructProperty"), Color, sizeof(FLinearColor)))
+				if ((bExpression && Field.ElementStruct != TEXT("LinearColor")) ||
+				    !NumericValues(Bytes, Field, TEXT("StructProperty"), Color, sizeof(FLinearColor)))
 				{
 					return false;
 				}
@@ -508,15 +515,30 @@ private:
 			}
 			else if (Is(TEXT("VectorPrimitiveDataIndexValues")) || Is(TEXT("ScalarPrimitiveDataIndexValues")))
 			{
-				const bool bBound = Is(TEXT("VectorPrimitiveDataIndexValues")) ? bColor : bScalar;
+				const bool bVector = Is(TEXT("VectorPrimitiveDataIndexValues"));
+				bColorIndex |= bVector;
+				bScalarIndex |= !bVector;
+				const bool bBound = bVector ? bColor : bScalar;
 				if (!NumericValues(Bytes, Field, TEXT("IntProperty"), bBound ? &NoPrimitive : nullptr, sizeof(int32)))
+				{
+					return false;
+				}
+			}
+			else if (bExpression && (Is(TEXT("DoubleVectorValues")) || Is(TEXT("StaticSwitchValues")) ||
+			                         Is(TEXT("DynamicSwitchValues")) || Is(TEXT("FontPageValues"))))
+			{
+				const FStringView Type = Is(TEXT("DoubleVectorValues")) ? TEXT("StructProperty")
+				                         : Is(TEXT("FontPageValues"))   ? TEXT("IntProperty")
+				                                                        : TEXT("BoolProperty");
+				if (!NumericValues(Bytes, Field, Type, nullptr, 0))
 				{
 					return false;
 				}
 			}
 		}
 		// Fields already rejected duplicate names at the same index.
-		return Entries == NumRuntime && (!bColor || bFoundColor) && (!bScalar || bFoundScalar);
+		return Entries == NumRuntime && (!bColor || (bFoundColor && (!bExpression || bColorIndex))) &&
+		       (!bScalar || (bFoundScalar && (!bExpression || bScalarIndex)));
 	}
 
 	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
@@ -524,8 +546,9 @@ private:
 		const auto* Last = !Fixups.IsEmpty() && Fixups.Last().Kind == ERelocation::Resource
 		                       ? &Package.Resources[Fixups.Last().Index]
 		                       : nullptr;
-		const bool bCheckCache = !bInstance && Last &&
-		                         (Last->Version == SurfaceIR::UnlitVersion || Last->Version == SurfaceIR::NamedVersion);
+		const bool bCheckNames =
+		    Last && (Last->Version == SurfaceIR::NamedVersion || Last->Version == SurfaceIR::ExpressionVersion);
+		const bool bCheckCache = !bInstance && Last && (Last->Version == SurfaceIR::UnlitVersion || bCheckNames);
 		TArray<FPropertySpan> ExpressionFields;
 		uint32 Expressions;
 		if (!Read(Expressions) || Expressions > 1 || (!bInstance && !Expressions) ||
@@ -563,15 +586,16 @@ private:
 			return false;
 		}
 		const FResourceSlot& Slot = Package.Resources[Program->Index];
-		if (Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion)
+		if (Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion &&
+		    Slot.Version != SurfaceIR::ExpressionVersion)
 		{
 			return true;
 		}
 		SurfaceIR::FProgram Surface;
 		FString Error;
-		return bCheckCache && SurfaceIR::Decode(Slot, Surface, Error) &&
+		return bCheckCache && Last == &Slot && SurfaceIR::Decode(Slot, Surface, Error) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
-		       (Slot.Version != SurfaceIR::NamedVersion || NamedBindings(ExpressionFields, Surface));
+		       (!bCheckNames || NamedBindings(ExpressionFields, Surface));
 	}
 
 	bool Skip(int32 Count)
@@ -704,6 +728,11 @@ private:
 		if (Type[0].Children && !Type[1].Number)
 		{
 			Span.Parameter = Type[1].Name;
+			if (Span.Type == TEXT("ArrayProperty") && Span.Parameter == TEXT("StructProperty") &&
+			    Type[1].Children == 1 && !Type[2].Number)
+			{
+				Span.ElementStruct = Type[2].Name;
+			}
 		}
 		if (!ReadFlags(Flags, Span, Experimental) || !StoredEnd(Size, End))
 		{

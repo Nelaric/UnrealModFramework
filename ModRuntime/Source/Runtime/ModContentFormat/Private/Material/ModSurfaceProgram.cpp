@@ -17,6 +17,12 @@ constexpr int32 MaxTemplateBytes = 1024;
 constexpr int32 MaxPathBytes = 4 * NAME_SIZE;
 constexpr int32 MaxProgramBytes = MaxTemplateBytes + 18 + MaxNodes * 21;
 constexpr int32 MaxNamedBytes = MaxProgramBytes + 3 * (4 + MaxPathBytes);
+constexpr int32 MaxExpressionBytes = MaxNamedBytes + 2 * sizeof(int32);
+
+bool HasInputs(const FProgram& Program)
+{
+	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE;
+}
 
 // Parameter names are assertions about the source material. The
 // matching tagged fields are checked before creating any native names.
@@ -75,17 +81,26 @@ bool ValidBindings(const FProgram& Program)
 	}
 	if (Program.Kind == EKind::UnlitTexture)
 	{
-		return Program.ColorParameter.IsEmpty() && Program.RoughnessParameter.IsEmpty();
+		return !HasInputs(Program) && Program.ColorParameter.IsEmpty() && Program.RoughnessParameter.IsEmpty();
 	}
+	const bool bInputs = HasInputs(Program);
 	if (!Program.TextureParameter.IsEmpty() ||
-	    (!Program.ColorParameter.IsEmpty() &&
-	     (!Program.Nodes.IsValidIndex(Program.Color) || Program.Nodes[Program.Color].Op != EOperation::RGBA)))
+	    (bInputs && (Program.ColorParameter.IsEmpty() != (Program.VectorInput == INDEX_NONE) ||
+	                 Program.RoughnessParameter.IsEmpty() != (Program.ScalarInput == INDEX_NONE))))
+	{
+		return false;
+	}
+	const int32 Vector = bInputs ? Program.VectorInput : Program.Color;
+	const int32 Scalar = bInputs ? Program.ScalarInput : Program.Roughness;
+	if (!Program.ColorParameter.IsEmpty() &&
+	    (!Program.Nodes.IsValidIndex(Vector) || Program.Nodes[Vector].Op != EOperation::RGBA ||
+	     !FMath::IsFinite(Program.Nodes[Vector].Literal.A)))
 	{
 		return false;
 	}
 	return Program.RoughnessParameter.IsEmpty() ||
-	       (Program.Kind == EKind::Lit && Program.Nodes.IsValidIndex(Program.Roughness) &&
-	        Program.Nodes[Program.Roughness].Op == EOperation::Scalar &&
+	       (Program.Kind == EKind::Lit && Program.Nodes.IsValidIndex(Scalar) &&
+	        Program.Nodes[Scalar].Op == EOperation::Scalar &&
 	        !Program.RoughnessParameter.Equals(Program.ColorParameter, ESearchCase::IgnoreCase));
 }
 
@@ -312,6 +327,34 @@ bool ValidGraph(const FProgram& Program)
 			Used[Input] = true;
 		}
 	}
+	if (HasInputs(Program))
+	{
+		// Each branch participates in this dependency check, including
+		// overrides not selected on the current authoring machine.
+		bool Dynamic[MaxNodes]{};
+		bool bIndirect = Program.Color == Program.ScalarInput;
+		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+		{
+			const FNode& Node = Nodes[Index];
+			Dynamic[Index] = Index == Program.VectorInput || Index == Program.ScalarInput;
+			for (int32 I = 0; I < Arity(Node.Op); ++I)
+			{
+				const int32 Input = Node.Inputs[I];
+				if (Input != INDEX_NONE && Dynamic[Input])
+				{
+					// An instance may override the divisor with zero.
+					if (Node.Op == EOperation::Divide && I == 1)
+					{
+						return false;
+					}
+					Dynamic[Index] = true;
+					bIndirect = true;
+				}
+			}
+		}
+		// Direct global outputs already have canonical v3-v5 encodings.
+		return bIndirect;
+	}
 	return true;
 }
 
@@ -319,6 +362,7 @@ struct FSample
 {
 	FLinearColor Value = FLinearColor::Black;
 	int32 Width = 1;
+	int32 Steps = 1;
 
 	float Channel(int32 Index) const
 	{
@@ -340,6 +384,11 @@ struct FSample
 
 bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample* Alpha, FSample& Out)
 {
+	// The target executes a postorder program. A lerp expands to
+	// A + (B - A) * Alpha, with a second visit to the first input.
+	// Saturate the cost so unused branches cannot overflow the count.
+	const int32 Steps = A.Steps + B.Steps + 2 + (Alpha ? A.Steps + Alpha->Steps + 2 : 0);
+	Out.Steps = FMath::Min(Steps, MaxExpressionSteps + 1);
 	Out.Width = FMath::Max(A.Width, B.Width);
 	if ((A.Width != 1 && B.Width != 1 && A.Width != B.Width) ||
 	    (Alpha && Alpha->Width != 1 && Alpha->Width != Out.Width))
@@ -381,7 +430,7 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 
 // The preceding graph pass proved all operand indices. Work is linear
 // even when many branches share the same expression.
-bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out)
+bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FString& Error)
 {
 	TArray<FSample, TInlineAllocator<16>> Values;
 	Values.Reserve(Program.Nodes.Num());
@@ -393,30 +442,43 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out)
 		{
 			const int32 Choice = Inputs[Node.Op == EOperation::Feature ? Feature : Quality];
 			Result = Values[Choice == INDEX_NONE ? Inputs[0] : Choice];
+			++Result.Steps;
 		}
 		else if (Arity(Node.Op) == 0)
 		{
 			Result.Value = Node.Literal;
-			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB ? 3 : 4;
+			// UE stores all four components but output zero of a vector
+			// parameter supplies RGB to the connected expression.
+			const bool bVector = Values.Num() == Program.VectorInput;
+			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB || bVector ? 3 : 4;
 		}
 		else if (!Arithmetic(Node.Op, Values[Inputs[0]], Values[Inputs[1]],
 		                     Node.Op == EOperation::Lerp ? &Values[Inputs[2]] : nullptr, Result))
 		{
+			Error = TEXT("Incompatible surface value widths or undefined arithmetic.");
 			return false;
 		}
 		if (!Result.Valid())
 		{
+			Error = TEXT("A surface expression has a non-finite result.");
 			return false;
 		}
 		Values.Add(Result);
 	}
 	const FSample& Color = Values[Program.Color];
+	if (HasInputs(Program) && (Color.Steps > MaxExpressionSteps ||
+	                           (Program.Kind == EKind::Lit && Values[Program.Roughness].Steps > MaxExpressionSteps)))
+	{
+		Error = TEXT("Surface parameters expand to more than the supported number of preshader steps.");
+		return false;
+	}
 	Out.Roughness = 0.5f;
 	if (Program.Kind == EKind::Lit)
 	{
 		const FSample& Roughness = Values[Program.Roughness];
 		if (Roughness.Width != 1)
 		{
+			Error = TEXT("Surface roughness must have a scalar value.");
 			return false;
 		}
 		Out.Roughness = Roughness.Value.R;
@@ -454,9 +516,8 @@ bool Validate(const FProgram& Program, FString& Error)
 	{
 		for (int32 Quality = 0; Quality <= 4; ++Quality)
 		{
-			if (!Run(Program, Feature, Quality, Values))
+			if (!Run(Program, Feature, Quality, Values, Error))
 			{
-				Error = TEXT("Incompatible surface value widths or undefined arithmetic.");
 				return false;
 			}
 		}
@@ -473,7 +534,10 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
-	Slot.Version = HasCustomNames(Program) ? NamedVersion : Program.Kind == EKind::Lit ? Version : UnlitVersion;
+	Slot.Version = HasInputs(Program)           ? ExpressionVersion
+	               : HasCustomNames(Program)    ? NamedVersion
+	               : Program.Kind == EKind::Lit ? Version
+	                                            : UnlitVersion;
 	FMemoryWriter Writer(Slot.Input, true);
 	uint8 Base = 0;
 	int32 Size = Program.Template.Num();
@@ -485,12 +549,17 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	Writer << Size;
 	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
-	if (Slot.Version == NamedVersion &&
+	if ((Slot.Version == NamedVersion || Slot.Version == ExpressionVersion) &&
 	    (!WriteSymbol(Writer, Program.ColorParameter) || !WriteSymbol(Writer, Program.RoughnessParameter) ||
 	     !WriteSymbol(Writer, Program.TextureParameter)))
 	{
 		Error = TEXT("Cannot encode material parameter names.");
 		return false;
+	}
+	if (Slot.Version == ExpressionVersion)
+	{
+		int32 Vector = Program.VectorInput, Scalar = Program.ScalarInput;
+		Writer << Vector << Scalar;
 	}
 	if (Program.Kind == EKind::UnlitTexture)
 	{
@@ -524,10 +593,12 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
+	const bool bExpression = Slot.Version == ExpressionVersion;
+	const bool bNamed = Slot.Version == NamedVersion || bExpression;
+	const int32 Limit = bExpression ? MaxExpressionBytes : bNamed ? MaxNamedBytes : MaxProgramBytes;
 	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
-	    (Slot.Version != Version && Slot.Version != UnlitVersion && Slot.Version != NamedVersion) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 ||
-	    Slot.Input.Num() > (Slot.Version == NamedVersion ? MaxNamedBytes : MaxProgramBytes))
+	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed) || !Slot.Dependencies.IsEmpty() ||
+	    Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
 	{
 		Error = TEXT("Invalid portable surface envelope.");
 		return false;
@@ -543,7 +614,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		Reader << Kind;
 		Program.Kind = static_cast<EKind>(Kind);
 		if (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
-		    !(Slot.Version == NamedVersion && Program.Kind == EKind::Lit))
+		    !(bNamed && Program.Kind == EKind::Lit))
 		{
 			Error = TEXT("Unknown surface kind for this protocol revision.");
 			return false;
@@ -557,12 +628,20 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	}
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
-	if (Slot.Version == NamedVersion &&
-	    (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
-	     !ReadSymbol(Reader, Program.TextureParameter) || !HasCustomNames(Program)))
+	if (bNamed && (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
+	               !ReadSymbol(Reader, Program.TextureParameter) || (!bExpression && !HasCustomNames(Program))))
 	{
 		Error = TEXT("Invalid or redundant named surface bindings.");
 		return false;
+	}
+	if (bExpression)
+	{
+		Reader << Program.VectorInput << Program.ScalarInput;
+		if (Reader.IsError() || !HasInputs(Program) || Program.Kind == EKind::UnlitTexture)
+		{
+			Error = TEXT("Missing or invalid numeric surface inputs.");
+			return false;
+		}
 	}
 	if (Program.Kind == EKind::UnlitTexture)
 	{
@@ -609,12 +688,11 @@ bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLe
 	                      : FeatureLevel == TEXT("SM5") ? 2
 	                      : FeatureLevel == TEXT("SM6") ? 3
 	                                                    : 0;
-	if (!Feature || QualityLevel < 0 || QualityLevel > 4 || !ValidGraph(Program) ||
-	    !Run(Program, Feature, (QualityLevel + 1) % 5, Out))
+	if (!Feature || QualityLevel < 0 || QualityLevel > 4 || !ValidBindings(Program) || !ValidGraph(Program))
 	{
 		Error = TEXT("The requested surface permutation cannot be evaluated.");
 		return false;
 	}
-	return true;
+	return Run(Program, Feature, (QualityLevel + 1) % 5, Out, Error);
 }
 } // namespace ModContent::SurfaceIR

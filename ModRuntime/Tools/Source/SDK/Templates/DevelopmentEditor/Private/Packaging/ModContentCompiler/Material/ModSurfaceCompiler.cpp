@@ -235,16 +235,14 @@ bool CaptureParameter(const FMaterialCachedExpressionData& Cache, EMaterialParam
 	return true;
 }
 
-bool CaptureParameters(const UMaterial& Material, FProgram& Program)
+bool CaptureParameters(const UMaterial& Material, FProgram& Program,
+                       const UMaterialExpressionVectorParameter* VectorInput,
+                       const UMaterialExpressionScalarParameter* ScalarInput)
 {
 	const auto& Cache = Material.GetCachedExpressionData();
 	const auto& Inputs = *Material.GetEditorOnlyData();
-	const auto& Color = Program.Kind == EKind::Lit ? Inputs.BaseColor : Inputs.EmissiveColor;
-	return CaptureParameter(Cache, EMaterialParameterType::Vector,
-	                        Exact<UMaterialExpressionVectorParameter>(Color.Expression), Program.ColorParameter) &&
-	       CaptureParameter(Cache, EMaterialParameterType::Scalar,
-	                        Exact<UMaterialExpressionScalarParameter>(Inputs.Roughness.Expression),
-	                        Program.RoughnessParameter) &&
+	return CaptureParameter(Cache, EMaterialParameterType::Vector, VectorInput, Program.ColorParameter) &&
+	       CaptureParameter(Cache, EMaterialParameterType::Scalar, ScalarInput, Program.RoughnessParameter) &&
 	       CaptureParameter(Cache, EMaterialParameterType::Texture,
 	                        Exact<UMaterialExpressionTextureSampleParameter2D>(Inputs.EmissiveColor.Expression),
 	                        Program.TextureParameter);
@@ -312,8 +310,15 @@ public:
 		{
 			return false;
 		}
+		if (bIndirect)
+		{
+			// Preserve the original default and its node identity even
+			// when only one of the two inputs is nested in an expression.
+			Out.VectorInput = VectorInput ? Indices.FindChecked(VectorInput) : INDEX_NONE;
+			Out.ScalarInput = ScalarInput ? Indices.FindChecked(ScalarInput) : INDEX_NONE;
+		}
 		Out.Nodes = MoveTemp(Nodes);
-		return true;
+		return CaptureParameters(Material, Out, VectorInput, ScalarInput);
 	}
 
 private:
@@ -470,21 +475,25 @@ private:
 		{
 			return INDEX_NONE;
 		}
-		// A runtime parameter must retain its exact meaning when an
-		// instance overrides it. Only direct global outputs qualify.
+		// Visit each edge before looking up the node. A direct output
+		// can also be an operand of another expression.
 		if (const auto* Color = Exact<UMaterialExpressionVectorParameter>(Expression))
 		{
-			if (Role != EPin::Color || Color->bUseCustomPrimitiveData)
+			if ((VectorInput && VectorInput != Color) || Color->bUseCustomPrimitiveData)
 			{
 				return INDEX_NONE;
 			}
+			VectorInput = Color;
+			bIndirect |= Role != EPin::Color;
 		}
 		if (const auto* ScalarValue = Exact<UMaterialExpressionScalarParameter>(Expression))
 		{
-			if (Role != EPin::Roughness || ScalarValue->bUseCustomPrimitiveData)
+			if ((ScalarInput && ScalarInput != ScalarValue) || ScalarValue->bUseCustomPrimitiveData)
 			{
 				return INDEX_NONE;
 			}
+			ScalarInput = ScalarValue;
+			bIndirect |= Role != EPin::Roughness;
 		}
 		if (const int32* Existing = Indices.Find(Expression))
 		{
@@ -498,6 +507,9 @@ private:
 		return Result;
 	}
 
+	const UMaterialExpressionVectorParameter* VectorInput = nullptr;
+	const UMaterialExpressionScalarParameter* ScalarInput = nullptr;
+	bool bIndirect = false;
 	int32 Depth = 0;
 	TSet<const UMaterialExpression*> Expressions;
 	TMap<const UMaterialExpression*, int32> Indices;
@@ -530,6 +542,11 @@ bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FStrin
 		Path = TextureTemplatePath;
 		Program.Kind = EKind::UnlitTexture;
 		Program.TexturePath = Texture->GetPathName().ToLower();
+		if (!CaptureParameters(Material, Program, nullptr, nullptr))
+		{
+			Error = TEXT("The surface texture disagrees with the material's cached global bindings.");
+			return false;
+		}
 	}
 	else
 	{
@@ -543,12 +560,6 @@ bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FStrin
 			Error = TEXT("Unsupported surface expression, component mask, parameter binding or graph topology.");
 			return false;
 		}
-	}
-
-	if (!CaptureParameters(Material, Program))
-	{
-		Error = TEXT("The direct surface parameters do not match the material's cached global bindings.");
-		return false;
 	}
 
 	auto* Template = LoadObject<UMaterial>(nullptr, Path);

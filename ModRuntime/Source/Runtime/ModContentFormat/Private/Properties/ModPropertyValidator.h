@@ -32,6 +32,8 @@ struct FPropertySpan
 	bool bSkipped = false;
 	/// Value fixups, with offsets relative to the start of the export.
 	TConstArrayView<FRelocation> Relocations;
+	/// Struct type of an array element, empty for other property types.
+	FStringView ElementStruct;
 };
 
 /** @brief Inspects the tagged region of a single export.
