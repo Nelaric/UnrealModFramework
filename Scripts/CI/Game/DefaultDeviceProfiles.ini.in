@@ -1,0 +1,5 @@
+; Copyright (c) 2026 Nelaric Contributors
+[Android DeviceProfile]
+; The emulator selects the base profile, which disables Vulkan by default.
+-CVars=r.Android.DisableVulkanSupport=1
++CVars=r.Android.DisableVulkanSupport=0
