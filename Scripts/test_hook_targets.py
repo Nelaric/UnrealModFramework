@@ -23,6 +23,7 @@ from test_metadata_bundle import (  # noqa: E402
     SOURCE_COMMIT,
     digest,
     encoded,
+    game_consumers,
     metadata_generator_version,
     variant,
 )
@@ -175,7 +176,7 @@ def verify_in_process_hooks(root, args):
         "outputDirectory": str(output),
         "libclang": str(args.libclang),
         "metadataOptions": options,
-        "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModLoader/Public"),
+        "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModHost/ModLoader/Public"),
     }
     request = write_json(root / "Generation.json", document)
     generate = generate_command(args.modtool, request)
@@ -472,6 +473,10 @@ def verify_direct_host_finalization(root, args):
             },
         )
         command = [args.modtool, "build", "finalize-target", "--contexts", contexts, "--target-receipt", receipt]
+        if (platform, arch) in {("Win64", "arm64"), ("LinuxArm64", "arm64")}:
+            rejected = subprocess.run(command, capture_output=True, text=True)
+            assert rejected.returncode == 1 and "receipt does not match" in rejected.stderr, rejected.stderr
+            continue
         result = json.loads(run(command, capture_output=True).stdout)
         assert result["binaries"][0]["linkWitness"] == prefix + generation
         batch["generationId"] = stale
@@ -490,18 +495,7 @@ def write_build_bundle(project, platform, arch):
         producer_platform = platform
     producer_arch = (arch if platform == "Mac" else "arm64") if producer_platform == "Mac" else "x64"
     producer = {**variant("GameEditor", producer_arch), "platform": producer_platform}
-    consumers = [producer, {**variant("Game", producer_arch), "platform": producer_platform}]
-    if producer_platform == "Win64":
-        pairs = [("Win64", "arm64"), ("Win64", "arm64ec")]
-    elif producer_platform == "Linux":
-        pairs = [("LinuxArm64", "arm64"), ("Android", "x64"), ("Android", "arm64")]
-    else:
-        pairs = [
-            (target, cpu)
-            for target, simulator in (("IOS", "iossimulator"), ("TVOS", "tvossimulator"), ("VisionOS", "iossimulator"))
-            for cpu in ("arm64", simulator)
-        ]
-    consumers.extend({**variant("Game", cpu), "platform": target} for target, cpu in pairs)
+    consumers = [producer, *game_consumers("Game", producer_platform, producer_arch)]
     sources = {"Project/Game.uproject": digest(Path(project).read_bytes())}
     for folder in ("Config", "Source", "Plugins", "Platforms"):
         for path in (root / folder).rglob("*"):
@@ -553,8 +547,12 @@ def write_build_bundle(project, platform, arch):
     return ["--source-commit", SOURCE_COMMIT, "--engine-commit", ENGINE_COMMIT, "--metadata-bundle", bundle]
 
 
+DESKTOP_TARGETS = {("Win64", "x64"), ("Linux", "x64"), ("Mac", "x64"), ("Mac", "arm64")}
+DEVICE_TARGETS = {("IOS", "arm64"), ("Android", "arm64")}
+
+
 def write_build_receipt(project, generated, platform, arch, clang, triple, short_root):
-    if platform not in {"Win64", "Linux", "LinuxArm64", "Mac"} or arch not in {"x64", "arm64"}:
+    if (platform, arch) not in DESKTOP_TARGETS | DEVICE_TARGETS:
         return
     root = Path(project).parent
     batch_file = generated / "Game.generated-artifacts.json"
@@ -565,29 +563,69 @@ def write_build_receipt(project, generated, platform, arch, clang, triple, short
         '#ifdef _WIN32\n#define API __declspec(dllexport)\n#else\n#define API __attribute__((visibility("default")))\n#endif\n'
         f"API int UMF_HostBinding_Game_{generation}(void) {{ return 1; }}\n"
     )
-    flags = {"Win64": ["-Wl,/noentry"], "Mac": ["-Wl,-platform_version,macos,13.0,13.0"]}.get(platform, ["-fPIC"])
-    run([clang, "-target", triple, "-fuse-ld=lld", "-shared", "-nostdlib", *flags, source, "-o", image])
     binaries = root / "Binaries" / platform
-    binaries.mkdir(parents=True)
-    shutil.copy2(image, binaries / image.name)
-    write_json(binaries / "Game.modules", {"BuildId": "1", "Modules": {"Game": image.name}})
-    write_json(
-        binaries / "Game.target",
-        {
-            "Project": project,
-            "TargetName": "Game",
-            "Platform": platform,
-            "Configuration": "Development",
-            "Architecture": arch,
-            "Version": {"BuildId": "1"},
-            "BuildProducts": [
-                {"Path": f"$(ProjectDir)/Binaries/{platform}/Game.modules", "Type": "RequiredResource"},
-                {"Path": f"$(ProjectDir)/Binaries/{platform}/{image.name}", "Type": "DynamicLibrary"},
-            ],
-        },
-    )
+    binaries.mkdir(parents=True, exist_ok=True)
     variants = root / "Intermediate/ModTools/ModHeaderTool/HostTargets/Game" / platform / "Development" / arch
-    variants.mkdir(parents=True)
+    variants.mkdir(parents=True, exist_ok=True)
+    if (platform, arch) in DEVICE_TARGETS:
+        # Build a monolithic device product with a real exported generation witness.
+        if platform == "Android":
+            image = short_root / "Game-arm64.so"
+            note = short_root / "android-note.S"
+            note.write_text(
+                '.section .note.android.ident,"a",%note\n.balign 4\n.long 8, 4, 1\n.asciz "Android"\n.long 26\n',
+                encoding="ascii",
+            )
+            flags = ["-shared", "-fPIC", note]
+            kind = "DynamicLibrary"
+        else:
+            image = short_root / "Game"
+            flags = ["-Wl,-platform_version,ios,16.0,16.0", f"-Wl,-e,_UMF_HostBinding_Game_{generation}"]
+            kind = "Executable"
+        run([clang, "-target", triple, "-fuse-ld=lld", "-nostdlib", *flags, source, "-o", image])
+        shutil.copy2(image, binaries / image.name)
+        product = f"$(ProjectDir)/Binaries/{platform}/{image.name}"
+        write_json(
+            variants / "Target.json",
+            {
+                "target": variant("Game", arch, platform) | {"type": "Game", "linkType": "Monolithic"},
+                "game": {"projectName": "Game"},
+            },
+        )
+        write_json(
+            binaries / "Game.target",
+            {
+                "Project": project,
+                "TargetName": "Game",
+                "TargetType": "Game",
+                "Platform": platform,
+                "Configuration": "Development",
+                "Architecture": arch,
+                "Launch": product,
+                "Version": {"BuildId": "1"},
+                "BuildProducts": [{"Path": product, "Type": kind}],
+            },
+        )
+    else:
+        flags = {"Win64": ["-Wl,/noentry"], "Mac": ["-Wl,-platform_version,macos,13.0,13.0"]}.get(platform, ["-fPIC"])
+        run([clang, "-target", triple, "-fuse-ld=lld", "-shared", "-nostdlib", *flags, source, "-o", image])
+        shutil.copy2(image, binaries / image.name)
+        write_json(binaries / "Game.modules", {"BuildId": "1", "Modules": {"Game": image.name}})
+        write_json(
+            binaries / "Game.target",
+            {
+                "Project": project,
+                "TargetName": "Game",
+                "Platform": platform,
+                "Configuration": "Development",
+                "Architecture": arch,
+                "Version": {"BuildId": "1"},
+                "BuildProducts": [
+                    {"Path": f"$(ProjectDir)/Binaries/{platform}/Game.modules", "Type": "RequiredResource"},
+                    {"Path": f"$(ProjectDir)/Binaries/{platform}/{image.name}", "Type": "DynamicLibrary"},
+                ],
+            },
+        )
     write_json(
         variants / "watch.json",
         {
@@ -935,7 +973,7 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
             "outputDirectory": str(generated),
             "libclang": str(args.libclang),
             "metadataOptions": options,
-            "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModLoader/Public"),
+            "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModHost/ModLoader/Public"),
         },
     )
     generate = generate_command(args.modtool, request)
@@ -1111,7 +1149,15 @@ struct UModExtensionSubsystem {
         *bundle,
     ]
     env = {**os.environ, "PYTHONHOME": sys.base_prefix}
-    run(build, env=env)
+    if (platform, arch) in DESKTOP_TARGETS | DEVICE_TARGETS:
+        run(build, env=env)
+    else:
+        rejected = subprocess.run(build, env=env, capture_output=True, text=True)
+        assert rejected.returncode == 1 and "does not cover" in rejected.stderr, rejected.stderr
+        # These triples still exercise instrumentation and the negative stale-link check below.
+        staged_source = generated / "Diagnostics/HookSources" / unit["generated"]
+        inputs = [staged_source if token == source.as_posix() else token for token in args_to_compile]
+        run([args.clang, *inputs])
     if platform == "Linux":
         write_json(graph, {"Actions": []})
         run(build, env=env)
