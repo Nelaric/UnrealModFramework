@@ -71,18 +71,24 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReliabilityDuplicateModIdentityTest,
 bool FReliabilityDuplicateModIdentityTest::RunTest(const FString&)
 {
 	Loader::FMountedPackage A;
-	A.ModId = TEXT("same");
+	A.Guid = FGuid(1, 2, 3, 4);
+	A.ModId = A.Guid.ToString(EGuidFormats::Digits).ToLower();
+	A.Version = TEXT("1.0.0");
 	A.ArchiveSha256 = TEXT("first");
 	Loader::FMountedPackage B = A;
 	B.ArchiveSha256 = TEXT("second");
 	const Loader::FMountedPackage* Candidates[] = {&A, &B};
 	TArray<int32> Order;
 	FString Error;
-	TestFalse(TEXT("Distinct archives cannot implicitly share one ID"),
+	TestTrue(TEXT("Two platform archives of one revision are admitted once"),
+	         Loader::ResolvePackageOrder(Candidates, {}, Order, Error));
+	TestTrue(TEXT("The first copy represents the revision"), Order == TArray<int32>({0}));
+	B.Version = TEXT("2.0.0");
+	TestFalse(TEXT("Distinct revisions cannot implicitly share one ID"),
 	          Loader::ResolvePackageOrder(Candidates, {}, Order, Error));
 	TestTrue(TEXT("No candidate admitted without conflict resolution"), Order.IsEmpty());
-	return TestEqual(TEXT("Archive conflict diagnostic"), Error,
-	                 FString(TEXT("same: multiple eligible archives. Select an exact archive digest.")));
+	return TestEqual(TEXT("Revision conflict diagnostic"), Error,
+	                 A.ModId + TEXT(": multiple eligible revisions. Select an exact version."));
 }
 
 } // namespace Mod::Tests

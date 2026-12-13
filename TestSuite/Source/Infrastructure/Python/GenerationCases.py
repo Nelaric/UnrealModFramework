@@ -279,6 +279,15 @@ def negative_source(case):
             "int32 ApplyPositive(int32 Delta);\n\n",
             "int32 ApplyPositive(int32 Delta);\n\tMOD_EXPORT_API() int32 ApplyPositive(double Other);\n",
         )
+        output_of(f.generate(), "Distinct scalar overloads must produce separate SDK calls")
+        # Both native string forms project to const FString& in the generated SDK.
+        replace_once(
+            f.header,
+            "int32 ApplyPositive(double Other);",
+            "int32 ApplyPositive(double Other);\n"
+            "\tMOD_EXPORT_API() int32 ApplyPositive(FString Text);\n"
+            "\tMOD_EXPORT_API() int32 ApplyPositive(const FString& Text);",
+        )
         diagnostic = r"(ambiguous|overload|duplicate|conflict).*applypositive|applypositive.*(ambiguous|overload|duplicate|conflict)"
     elif case == "UnsupportedType":
         replace_once(f.header, "int32 ApplyPositive(int32 Delta);", "int32 ApplyPositive(TArray<int32> Delta);")
