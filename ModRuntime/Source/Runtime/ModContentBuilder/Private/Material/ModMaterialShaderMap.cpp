@@ -272,6 +272,37 @@ void BindInputPatch(FSurfaceLayout& Surface, const FMaterialBlock& Block, EImage
 	}
 }
 
+// A relocated numeric table must receive the same script tokens
+// as its original copy. Preserve the internal number independently
+// of the display name table. Unknown overlaps disable expansion only.
+void BindNumericPatch(FPreshaderLayout& Layout, EImagePatch Kind, int32 At, int32 Width, int32 NameIndex, int32 Number)
+{
+	if (Layout.NumericHeader == INDEX_NONE)
+	{
+		return;
+	}
+	constexpr int32 Stride = sizeof(FMaterialNumericParameterInfo);
+	constexpr int32 ArrayBytes = sizeof(TMemoryImageArray<FMaterialNumericParameterInfo>);
+	if (At < Layout.NumericHeader + ArrayBytes && At + Width > Layout.NumericHeader)
+	{
+		Layout.NumericHeader = INDEX_NONE;
+		return;
+	}
+	const int32 Relative = At - Layout.NumericStart;
+	if (Relative >= Layout.Parameters * Stride || Relative + Width <= 0)
+	{
+		return;
+	}
+	const int32 Index = Relative / Stride;
+	if (Kind != EImagePatch::Script || Relative < 0 || Relative % Stride != Layout.NameField ||
+	    !Layout.InputNames.IsValidIndex(Index) || Layout.InputNames[Index].Index != INDEX_NONE)
+	{
+		Layout.NumericHeader = INDEX_NONE;
+		return;
+	}
+	Layout.InputNames[Index] = {NameIndex, Number};
+}
+
 bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, const FMaterialBlock& Block, EImagePatch Kind,
                  int32 PatchSize, FSurfaceLayout& Surface)
 {
@@ -320,6 +351,7 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, const FMater
 				// safely receive a replacement preshader array.
 				Surface.Preshaders = {};
 			}
+			BindNumericPatch(Surface.Preshaders, Kind, int32(Offset), PatchSize, NameIndex, Number);
 			if (Surface.ImageSize && Surface.bCanRename)
 			{
 				BindInputPatch(Surface, Block, Kind, int32(Offset), PatchSize, NameIndex, Number, Group,
@@ -388,14 +420,19 @@ bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, const FMaterialBl
 	const int32 ScriptCountPosition = Reader.At;
 	if (!Reader.Read(ScriptNames) || !Reader.Read(FrozenNames) ||
 	    !ReadPatches(Reader, VTables, Size, Block, EImagePatch::VTable, sizeof(void*), Surface) ||
-	    !ReadPatches(Reader, ScriptNames, Size, Block, EImagePatch::Script, sizeof(FScriptName), Surface) ||
-	    !ReadPatches(Reader, FrozenNames, Size, Block, EImagePatch::Frozen, sizeof(FMemoryImageName), Surface))
+	    !ReadPatches(Reader, ScriptNames, Size, Block, EImagePatch::Script, sizeof(FScriptName), Surface))
+	{
+		return false;
+	}
+	const int32 ScriptEnd = Reader.At;
+	if (!ReadPatches(Reader, FrozenNames, Size, Block, EImagePatch::Frozen, sizeof(FMemoryImageName), Surface))
 	{
 		return false;
 	}
 	if (Surface.ImageSize)
 	{
 		Surface.ScriptCountOffset = ScriptCountPosition - (Surface.ImageOffset + Surface.ImageSize);
+		Surface.ScriptEndOffset = ScriptEnd - (Surface.ImageOffset + Surface.ImageSize);
 		Surface.ScriptCount = int32(ScriptNames);
 	}
 	return true;

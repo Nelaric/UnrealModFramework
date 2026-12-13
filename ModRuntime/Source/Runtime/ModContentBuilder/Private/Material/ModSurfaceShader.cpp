@@ -331,14 +331,28 @@ namespace
 // numbers. A new display string never replaces a host pool entry.
 struct FSurfaceNames
 {
-	struct FToken
-	{
-		int32 Index = INDEX_NONE;
-		int32 Number = 0;
-	};
-
-	FToken Tokens[FSurfaceNamePatch::RoleCount];
+	FShaderNameToken Tokens[FSurfaceNamePatch::RoleCount];
+	TArray<FShaderNameToken> Numeric;
 	TArray<FNameEntryId, TInlineAllocator<FSurfaceNamePatch::RoleCount>> Added;
+
+	bool Add(const FString& Spelling, int32 OriginalCount, FShaderNameToken& Token)
+	{
+		// The portable reader has already matched this spelling to
+		// its global entry in the material's expression cache.
+		if (Spelling.IsEmpty() || Spelling.Len() >= NAME_SIZE || FCString::Strlen(*Spelling) != Spelling.Len())
+		{
+			return false;
+		}
+		const FName Name(*Spelling);
+		if (Name.IsNone() || Name == NAME_SelectionColor || Name.GetNumber() < 0 ||
+		    !Name.ToString().Equals(Spelling, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		Token.Index = OriginalCount + Added.AddUnique(Name.GetDisplayIndex());
+		Token.Number = Name.GetNumber();
+		return OriginalCount + Added.Num() <= MaxShaderNames;
+	}
 
 	bool Prepare(const FProgram& Host, const SurfaceIR::FProgram& Surface, bool bNamed, bool bExpression)
 	{
@@ -346,6 +360,23 @@ struct FSurfaceNames
 		    FPlatformMemory::ReadUnaligned<int32>(Host.Stream.GetData() + 4) != Host.NameCount)
 		{
 			return false;
+		}
+		if (!Surface.NumericInputs.IsEmpty())
+		{
+			if (Surface.NumericInputs.Num() > SurfaceIR::MaxNumericInputs || !Surface.ColorParameter.IsEmpty() ||
+			    !Surface.RoughnessParameter.IsEmpty() || !Surface.TextureParameter.IsEmpty() ||
+			    Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE)
+			{
+				return false;
+			}
+			for (const auto& Input : Surface.NumericInputs)
+			{
+				if (!Add(Input.Name, Host.NameCount, Numeric.AddDefaulted_GetRef()))
+				{
+					return false;
+				}
+			}
+			return true;
 		}
 		const FString* const Requested[] = {&Surface.ColorParameter, &Surface.RoughnessParameter,
 		                                    &Surface.TextureParameter};
@@ -357,20 +388,10 @@ struct FSurfaceNames
 			{
 				continue;
 			}
-			// The portable reader has already bound this spelling to
-			// the matching cached parameter field in the material.
-			if (!bNamed || Spelling.Len() >= NAME_SIZE || FCString::Strlen(*Spelling) != Spelling.Len())
+			if (!bNamed || !Add(Spelling, Host.NameCount, Tokens[Role]))
 			{
 				return false;
 			}
-			const FName Name(*Spelling);
-			if (Name.IsNone() || Name == NAME_SelectionColor || Name.GetNumber() < 0 ||
-			    !Name.ToString().Equals(Spelling, ESearchCase::IgnoreCase))
-			{
-				return false;
-			}
-			Tokens[Role].Index = Host.NameCount + Added.AddUnique(Name.GetDisplayIndex());
-			Tokens[Role].Number = Name.GetNumber();
 		}
 		return (bExpression || bNamed == !Added.IsEmpty()) && Host.NameCount + Added.Num() <= MaxShaderNames;
 	}
@@ -399,7 +420,7 @@ struct FSurfaceEdits
 
 	int32 Growth() const
 	{
-		return Header * Splits;
+		return Header * Splits + (Header + 4) * Preshaders.Numeric.Num();
 	}
 
 	bool Prepare(const FSurfaceLayout& Layout, const FSurfaceNames& Names, const FProgram& Host)
@@ -412,8 +433,31 @@ struct FSurfaceEdits
 		const int32 Length = Layout.Start + Layout.Length - End;
 		const uint8* Tail = Host.Stream.GetData() + End;
 		const int32 CountAt = Layout.ScriptCountOffset;
-		if (!Layout.bCanRename || CountAt < 0 || CountAt > Length - 8 || Layout.ScriptCount <= 0 ||
+		if (CountAt < 0 || CountAt > Length - 8 || Layout.ScriptCount <= 0 ||
 		    FPlatformMemory::ReadUnaligned<int32>(Tail + CountAt) != Layout.ScriptCount)
+		{
+			return false;
+		}
+		if (!Names.Numeric.IsEmpty())
+		{
+			const auto& Original = Layout.Preshaders.InputNames;
+			if (Layout.ScriptEndOffset < CountAt + 8 || Layout.ScriptEndOffset > Length ||
+			    Original.Num() != Layout.Preshaders.Parameters ||
+			    Preshaders.Numeric.Num() != Original.Num() + Names.Numeric.Num() ||
+			    Layout.ScriptCount > MAX_int32 - Preshaders.Numeric.Num())
+			{
+				return false;
+			}
+			for (const FShaderNameToken& Name : Original)
+			{
+				if (Name.Index < 0 || Name.Index >= Host.NameCount || Name.Number < 0)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		if (!Layout.bCanRename)
 		{
 			return false;
 		}
@@ -465,7 +509,7 @@ struct FSurfaceEdits
 	}
 
 	void WriteTail(FMemoryWriter& Writer, const FSurfaceLayout& Layout, const FSurfaceNames& Names,
-	               TConstArrayView<uint8> Source) const
+	               TConstArrayView<uint8> Source, int32 UniformEnd) const
 	{
 		auto Copy = [&](int32 Start, int32 End)
 		{
@@ -475,10 +519,10 @@ struct FSurfaceEdits
 			}
 		};
 		int32 Cursor = 0;
-		if (Splits)
+		if (Splits || !Preshaders.Numeric.IsEmpty())
 		{
 			Copy(0, Layout.ScriptCountOffset);
-			int32 NewCount = Layout.ScriptCount + Splits;
+			int32 NewCount = Layout.ScriptCount + Splits + Preshaders.Numeric.Num();
 			Writer << NewCount;
 			Cursor = Layout.ScriptCountOffset + 4;
 		}
@@ -498,23 +542,42 @@ struct FSurfaceEdits
 				Copy(Input.Group + Header, Input.Member);
 				Copy(Input.Member + 4, End);
 			}
-			FSurfaceNames::FToken Name = Names.Tokens[Role];
+			FShaderNameToken Name = Names.Tokens[Role];
 			int32 One = 1;
 			Writer << Name.Index << Name.Number << One;
 			Copy(Input.Member, Input.Member + 4);
 			Cursor = End;
 		}
+		if (!Preshaders.Numeric.IsEmpty())
+		{
+			// Keep all old patch sites intact. The second table has
+			// separate name fields after the relocated default values.
+			Copy(Cursor, Layout.ScriptEndOffset);
+			const auto& Original = Layout.Preshaders.InputNames;
+			const int32 Base = Align(UniformEnd, 16) + Layout.Preshaders.NameField;
+			for (int32 Index = 0; Index < Preshaders.Numeric.Num(); ++Index)
+			{
+				FShaderNameToken Name =
+				    Index < Original.Num() ? Original[Index] : Names.Numeric[Index - Original.Num()];
+				int32 One = 1;
+				int32 Offset = Base + Index * int32(sizeof(FMaterialNumericParameterInfo));
+				Writer << Name.Index << Name.Number << One << Offset;
+			}
+			Cursor = Layout.ScriptEndOffset;
+		}
 		Copy(Cursor, Source.Num());
 	}
 };
 
-int64 ExtraBytes(const FSurfaceLayout& Layout)
+int64 ExtraBytes(const FSurfaceLayout& Layout, const FPreshaderImage& Preshaders)
 {
 	if (Layout.Kind == SurfaceIR::EKind::UnlitTexture)
 	{
 		return 0;
 	}
-	const int32 Extra = ColorBytes + (Layout.Kind == SurfaceIR::EKind::Lit ? ScalarBytes : 0);
+	const int32 Extra = Preshaders.Numeric.IsEmpty()
+	                        ? ColorBytes + (Layout.Kind == SurfaceIR::EKind::Lit ? ScalarBytes : 0)
+	                        : Preshaders.Defaults.Num();
 	return Align(int64(Layout.ImageSize), 16) - Layout.ImageSize + Layout.DefaultsSize + Extra;
 }
 
@@ -527,7 +590,7 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 {
 	const int32 At = int32(Writer.Tell());
 	const int32 End = Layout.ImageOffset + Layout.ImageSize;
-	const int32 Defaults = int32(ExtraBytes(Layout));
+	const int32 Defaults = int32(ExtraBytes(Layout, Edits.Preshaders));
 	const int32 UniformEnd = Layout.ImageSize + Defaults;
 	const int32 ProgramBytes = int32(Edits.Preshaders.Growth(UniformEnd));
 	const int32 Added = Defaults + ProgramBytes;
@@ -539,12 +602,20 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 		Writer.Serialize(Padding, Pad);
 		Writer.Serialize(const_cast<uint8*>(Source.GetData()) + Layout.ImageOffset + Layout.DefaultsStart,
 		                 Layout.DefaultsSize);
-		FLinearColor Color = Values.Color;
-		Writer.Serialize(&Color, ColorBytes);
-		if (Layout.Kind == SurfaceIR::EKind::Lit)
+		const auto& Inputs = Edits.Preshaders.Defaults;
+		if (!Inputs.IsEmpty())
 		{
-			float Roughness = Values.Roughness;
-			Writer << Roughness;
+			Writer.Serialize(const_cast<uint8*>(Inputs.GetData()), Inputs.Num());
+		}
+		else
+		{
+			FLinearColor Color = Values.Color;
+			Writer.Serialize(&Color, ColorBytes);
+			if (Layout.Kind == SurfaceIR::EKind::Lit)
+			{
+				float Roughness = Values.Roughness;
+				Writer << Roughness;
+			}
 		}
 	}
 	if (ProgramBytes)
@@ -552,7 +623,7 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 		Bytes.AddZeroed(ProgramBytes);
 		Writer.Seek(Bytes.Num());
 	}
-	Edits.WriteTail(Writer, Layout, Names, Source.Slice(End, Layout.Start + Layout.Length - End));
+	Edits.WriteTail(Writer, Layout, Names, Source.Slice(End, Layout.Start + Layout.Length - End), UniformEnd);
 	if (Writer.IsError() || Bytes.Num() != At + Layout.Length + Added + Edits.Growth())
 	{
 		return false;
@@ -573,11 +644,14 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 		FMemory::Memcpy(Header + sizeof(Pointer), &NewCount, sizeof(NewCount));
 		FMemory::Memcpy(Header + sizeof(Pointer) + sizeof(NewCount), &NewCount, sizeof(NewCount));
 		FMemory::Memcpy(Image - sizeof(NewSize), &NewSize, sizeof(NewSize));
-		FMemory::Memcpy(Image + Layout.ColorIndex, &Layout.DefaultsSize, sizeof(int32));
-		if (Layout.Kind == SurfaceIR::EKind::Lit)
+		if (Edits.Preshaders.Numeric.IsEmpty())
 		{
-			const int32 Roughness = Layout.DefaultsSize + ColorBytes;
-			FMemory::Memcpy(Image + Layout.RoughnessIndex, &Roughness, sizeof(Roughness));
+			FMemory::Memcpy(Image + Layout.ColorIndex, &Layout.DefaultsSize, sizeof(int32));
+			if (Layout.Kind == SurfaceIR::EKind::Lit)
+			{
+				const int32 Roughness = Layout.DefaultsSize + ColorBytes;
+				FMemory::Memcpy(Image + Layout.RoughnessIndex, &Roughness, sizeof(Roughness));
+			}
 		}
 		Stream[Layout.QualityOffset - Layout.Start] = uint8(Quality);
 	}
@@ -590,14 +664,16 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
                        FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error)
 {
 	const bool bTexture = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
-	const bool bExpression = Slot.Version == SurfaceIR::ExpressionVersion;
+	const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion;
+	const bool bExpression = Slot.Version == SurfaceIR::ExpressionVersion || bMulti;
 	const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bExpression;
 	const uint32 RequiredVersion = Surface.Kind == SurfaceIR::EKind::Lit ? SurfaceIR::Version : SurfaceIR::UnlitVersion;
 	if (!TemplateProgram.bBaseMaterial || TemplateProgram.Variants.IsEmpty() || TemplateProgram.Stream.IsEmpty() ||
 	    TemplateProgram.Bindings.IsEmpty() || TemplateProgram.Bindings != Surface.Template ||
 	    !Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
-	    (!bNamed && Slot.Version != RequiredVersion) || (bExpression && bTexture) || !Slot.Dependencies.IsEmpty() ||
-	    Slot.Input.IsEmpty() || (bTexture && (Surface.TexturePath.IsEmpty() || !Surface.Nodes.IsEmpty())) ||
+	    (!bNamed && Slot.Version != RequiredVersion) || (bExpression && bTexture) ||
+	    bMulti != !Surface.NumericInputs.IsEmpty() || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
+	    (bTexture && (Surface.TexturePath.IsEmpty() || !Surface.Nodes.IsEmpty())) ||
 	    (!bTexture && !Surface.TexturePath.IsEmpty()))
 	{
 		Error = TEXT("Missing authenticated surface template or incompatible material bindings.");
@@ -667,18 +743,18 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	{
 		if (const FSurfaceLayout* Layout = Maps[Level])
 		{
-			if (!Edits[Level].Prepare(*Layout, Names, TemplateProgram))
-			{
-				Error = TEXT("The installed shader lacks an unambiguous parameter name relocation.");
-				return false;
-			}
 			FPreshaderImage& Preshaders = Edits[Level].Preshaders;
 			if (bExpression && !Preshaders.Prepare(Surface, FeatureLevel, Level, *Layout,
 			                                       Source.GetData() + Layout->ImageOffset, Error))
 			{
 				return false;
 			}
-			const int64 Defaults = ExtraBytes(*Layout);
+			if (!Edits[Level].Prepare(*Layout, Names, TemplateProgram))
+			{
+				Error = TEXT("The installed shader lacks an unambiguous parameter name relocation.");
+				return false;
+			}
+			const int64 Defaults = ExtraBytes(*Layout, Preshaders);
 			const int64 Length =
 			    Layout->Length + Defaults + Edits[Level].Growth() + Preshaders.Growth(Layout->ImageSize + Defaults);
 			if (Length > MaxSectionSize - BodySize)

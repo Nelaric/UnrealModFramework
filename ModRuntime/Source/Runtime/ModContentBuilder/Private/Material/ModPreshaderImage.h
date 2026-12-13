@@ -12,6 +12,15 @@ namespace ModContent::MaterialMaps
 {
 struct FSurfaceLayout;
 
+/// Name table index and UE internal number for an FScriptName patch.
+struct FShaderNameToken
+{
+	/// Name pool index, shared by numbered forms of the same display name.
+	int32 Index = INDEX_NONE;
+	/// Internal UE number, zero for an unnumbered symbol.
+	int32 Number = 0;
+};
+
 /// Positions in the installed shader's immutable memory image.
 struct FPreshaderLayout
 {
@@ -23,6 +32,14 @@ struct FPreshaderLayout
 	int32 Fields = INDEX_NONE;
 	/// Byte array nested in the uniform expression set's preshader data.
 	int32 Code = INDEX_NONE;
+	/// Header for the template's numeric input table.
+	int32 NumericHeader = INDEX_NONE;
+	/// Start of the original numeric table within the image.
+	int32 NumericStart = INDEX_NONE;
+	/// Position of the script name within each numeric input record.
+	int32 NameField = INDEX_NONE;
+	/// Original script relocations, in numeric parameter order.
+	TArray<FShaderNameToken> InputNames;
 	/// Number of float4 registers in the preshader buffer.
 	uint32 Registers = 0;
 	/// Count of numeric parameters accessible to the program.
@@ -53,6 +70,10 @@ struct FPreshaderLayout
 /// Trusted UE preshader records for a single quality permutation.
 struct FPreshaderImage
 {
+	/// Original host inputs followed by the authored numeric parameters.
+	TArray<FMaterialNumericParameterInfo> Numeric;
+	/// Additional bytes at the end of the host's default value array.
+	TArray<uint8> Defaults;
 	/// New program headers in target memory image layout.
 	TArray<FMaterialUniformPreshaderHeader> Headers;
 	/// Native uniform field descriptors, including preserved host outputs.

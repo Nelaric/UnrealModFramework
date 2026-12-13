@@ -94,6 +94,8 @@ struct FSurfaceLayout
 	FSurfaceNamePatch Names[FSurfaceNamePatch::RoleCount];
 	/// Position of the group count relative to the end of the image.
 	int32 ScriptCountOffset = INDEX_NONE;
+	/// End of script name patches relative to the end of the image.
+	int32 ScriptEndOffset = INDEX_NONE;
 	/// Original script name group count.
 	int32 ScriptCount = 0;
 	/// False for ambiguous name relocations on a shared shader.

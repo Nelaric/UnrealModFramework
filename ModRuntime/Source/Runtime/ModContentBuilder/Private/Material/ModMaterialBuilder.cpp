@@ -67,7 +67,9 @@ struct FSelection
 
 	bool Read(const FResourceSlot& Slot, FString& Error)
 	{
-		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || Slot.Version == SurfaceIR::ExpressionVersion;
+		const bool bNumeric =
+		    Slot.Version == SurfaceIR::ExpressionVersion || Slot.Version == SurfaceIR::MultiInputVersion;
+		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumeric;
 		bSurface = bNamed || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
@@ -98,7 +100,7 @@ struct FSelection
 			Reader << Base;
 			const FSurfaceOwner* Expected = SurfaceOwner(Owner);
 			if (Reader.IsError() || StaticInstance || !Expected || Expected->Kind != Surface.Kind ||
-			    (Slot.Version == SurfaceIR::ExpressionVersion && Expected->Kind == SurfaceIR::EKind::UnlitTexture) ||
+			    (bNumeric && Expected->Kind == SurfaceIR::EKind::UnlitTexture) ||
 			    (!bNamed && Expected->Version != Slot.Version) || !Base.Equals(Owner, ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("A portable surface must select the installed base material.");

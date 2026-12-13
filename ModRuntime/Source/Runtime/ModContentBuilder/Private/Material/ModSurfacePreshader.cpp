@@ -6,6 +6,7 @@
  */
 #include "ModSurfacePreshader.h"
 
+#include "Algo/BinarySearch.h"
 #include "Shader/Preshader.h"
 
 namespace ModContent::MaterialMaps
@@ -42,8 +43,10 @@ struct FOperand
 class FCompiler
 {
 public:
-	FCompiler(const SurfaceIR::FProgram& InSurface, int32 InFeature, int32 InQuality, int32 InVector, int32 InScalar)
-	    : Surface(InSurface), Feature(InFeature), Quality(InQuality), VectorIndex(InVector), ScalarIndex(InScalar)
+	FCompiler(const SurfaceIR::FProgram& InSurface, int32 InFeature, int32 InQuality, int32 InVector, int32 InScalar,
+	          int32 InFirstInput)
+	    : Surface(InSurface), Feature(InFeature), Quality(InQuality), VectorIndex(InVector), ScalarIndex(InScalar),
+	      FirstInput(InFirstInput)
 	{
 	}
 
@@ -153,6 +156,17 @@ private:
 			return false;
 		}
 		const FNode& Node = Surface.Nodes[Index];
+		// The portable table is in node order. Its position, independent
+		// of the material cache's set order, selects the appended entry.
+		if (!Surface.NumericInputs.IsEmpty())
+		{
+			const int32 Position = Algo::LowerBoundBy(Surface.NumericInputs, Index, &SurfaceIR::FNumericInput::Node);
+			if (Surface.NumericInputs.IsValidIndex(Position) && Surface.NumericInputs[Position].Node == Index)
+			{
+				return (Node.Op == EOperation::Scalar || Node.Op == EOperation::RGBA) &&
+				       ReadParameter(FirstInput + Position, Node.Op == EOperation::RGBA);
+			}
+		}
 		if (Index == Surface.VectorInput)
 		{
 			return Node.Op == EOperation::RGBA && ReadParameter(VectorIndex, true);
@@ -213,6 +227,7 @@ private:
 	const int32 Quality;
 	const int32 VectorIndex;
 	const int32 ScalarIndex;
+	const int32 FirstInput;
 	TArray<FStep, TInlineAllocator<32>> Pending;
 	TArray<FOperand, TInlineAllocator<16>> Stack;
 	TArray<uint8> Code;
@@ -220,13 +235,16 @@ private:
 } // namespace SurfacePreshader
 
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView FeatureLevel, int32 QualityLevel,
-                              int32 VectorParameterIndex, int32 ScalarParameterIndex, TArray<uint8>& ColorCode,
-                              TArray<uint8>& RoughnessCode, FString& Error)
+                              int32 VectorParameterIndex, int32 ScalarParameterIndex, int32 FirstInputIndex,
+                              TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
 	const bool bVector = Surface.VectorInput != INDEX_NONE;
 	const bool bScalar = Surface.ScalarInput != INDEX_NONE;
-	if ((!bLit && Surface.Kind != SurfaceIR::EKind::UnlitColor) || (!bScalar && !bVector) ||
+	const int32 Count = Surface.NumericInputs.Num();
+	if ((!bLit && Surface.Kind != SurfaceIR::EKind::UnlitColor) || (!Count && !bScalar && !bVector) ||
+	    (Count && (bVector || bScalar || Count > SurfaceIR::MaxNumericInputs || FirstInputIndex < 0 ||
+	               FirstInputIndex > int32(MAX_uint16) - (Count - 1))) ||
 	    (bScalar && (!bLit || !Surface.Nodes.IsValidIndex(Surface.ScalarInput))) ||
 	    (bVector && !Surface.Nodes.IsValidIndex(Surface.VectorInput)) ||
 	    (bScalar && bVector &&
@@ -245,7 +263,7 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView Fe
 	}
 	const int32 Feature = FeatureLevel == TEXT("ES3_1") ? 1 : FeatureLevel == TEXT("SM5") ? 2 : 3;
 	SurfacePreshader::FCompiler Compiler(Surface, Feature, (QualityLevel + 1) % 5, VectorParameterIndex,
-	                                     ScalarParameterIndex);
+	                                     ScalarParameterIndex, FirstInputIndex);
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
 	if (!Compiler.Compile(Surface.Color, true, Color) ||

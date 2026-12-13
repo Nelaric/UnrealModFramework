@@ -46,7 +46,8 @@ const FFieldLayoutDesc* FindField(const FTypeLayoutDesc& Type, const TCHAR* Name
 
 // Read the copied image without ever dereferencing an address stored
 // in it. Empty arrays have no allocation and can have a null pointer.
-template <typename T> bool ReadArray(const uint8* Image, int32 Size, int32 At, TArray<T>& Out)
+template <typename T>
+bool ReadArray(const uint8* Image, int32 Size, int32 At, TArray<T>& Out, int32 ExpectedStart = INDEX_NONE)
 {
 	if (At < 0 || At > Size - ArrayBytes)
 	{
@@ -67,7 +68,8 @@ template <typename T> bool ReadArray(const uint8* Image, int32 Size, int32 At, T
 	}
 	const int64 Address = int64(At) + Pointer.GetOffsetFromThis();
 	const int32 Bytes = Count * int32(sizeof(T));
-	if (!Pointer.IsFrozen() || Pointer.GetTypeIndex() != INDEX_NONE || Address < 0 || Address > Size - Bytes)
+	if (!Pointer.IsFrozen() || Pointer.GetTypeIndex() != INDEX_NONE || Address < 0 || Address > Size - Bytes ||
+	    (ExpectedStart != INDEX_NONE && Address != ExpectedStart))
 	{
 		return false;
 	}
@@ -89,6 +91,55 @@ template <typename T> void WriteArray(uint8* Image, int32& Start, int32 At, cons
 	FMemory::Memcpy(Image + At + 12, &Count, sizeof(Count));
 	FMemory::Memcpy(Image + Start, Values.GetData(), Bytes);
 	Start += Bytes;
+}
+
+// The numeric table is relocated as a whole. Preshaders and the
+// template's direct evaluations still need the original indices.
+bool PrepareNumericInputs(const SurfaceIR::FProgram& Surface, const FSurfaceLayout& Layout, const uint8* Image,
+                          FPreshaderImage& Out)
+{
+	const FPreshaderLayout& Host = Layout.Preshaders;
+	if (Surface.NumericInputs.IsEmpty() || Surface.NumericInputs.Num() > SurfaceIR::MaxNumericInputs ||
+	    Host.Parameters > MaxEntries - Surface.NumericInputs.Num() || Host.NumericHeader < 0 || Host.NumericStart < 0 ||
+	    Host.NameField < 0 || Host.InputNames.Num() != Host.Parameters ||
+	    !ReadArray(Image, Layout.ImageSize, Host.NumericHeader, Out.Numeric, Host.NumericStart) ||
+	    Out.Numeric.Num() != Host.Parameters)
+	{
+		return false;
+	}
+
+	// Keep the host's original defaults and write new values in their
+	// own storage, even when an authored name matches a template name.
+	Out.Numeric.Reserve(Host.Parameters + Surface.NumericInputs.Num());
+	for (const auto& Input : Surface.NumericInputs)
+	{
+		if (!Surface.Nodes.IsValidIndex(Input.Node))
+		{
+			return false;
+		}
+		const SurfaceIR::FNode& Leaf = Surface.Nodes[Input.Node];
+		const bool bVector = Leaf.Op == SurfaceIR::EOperation::RGBA;
+		if (!bVector && Leaf.Op != SurfaceIR::EOperation::Scalar)
+		{
+			return false;
+		}
+		const int32 WidthBytes = bVector ? sizeof(FLinearColor) : sizeof(float);
+		const int64 Start = Align(int64(Layout.DefaultsSize) + Out.Defaults.Num(), WidthBytes);
+		if (Start > MaxSectionSize - WidthBytes)
+		{
+			return false;
+		}
+		Out.Defaults.SetNumZeroed(int32(Start) + WidthBytes - Layout.DefaultsSize);
+		FMemory::Memcpy(Out.Defaults.GetData() + (int32(Start) - Layout.DefaultsSize), &Leaf.Literal, WidthBytes);
+
+		// The loader supplies the name from the script patch stream.
+		FMaterialNumericParameterInfo& Entry = Out.Numeric.AddZeroed_GetRef();
+		Entry.ParameterInfo.Index = INDEX_NONE;
+		Entry.ParameterInfo.Association = EMaterialParameterAssociation::GlobalParameter;
+		Entry.ParameterType = bVector ? EMaterialParameterType::Vector : EMaterialParameterType::Scalar;
+		Entry.DefaultValueOffset = uint32(Start);
+	}
+	return true;
 }
 
 int32 Width(EValueType Type)
@@ -236,6 +287,17 @@ void FPreshaderLayout::Capture(const FUniformExpressionSet& Expressions,
 	Target.Code = Start + Stream->Offset + Data->Offset;
 	Target.Registers = FPlatformMemory::ReadUnaligned<uint32>(Image + Start + Count->Offset);
 	Target.Parameters = Numeric.Num();
+	const auto* Inputs = FindField(*Type, TEXT("UniformNumericParameters"), ArrayBytes);
+	const UPTRINT Table = reinterpret_cast<UPTRINT>(Numeric.GetData());
+	const int64 TableBytes = int64(Numeric.Num()) * sizeof(FMaterialNumericParameterInfo);
+	if (Inputs && !Numeric.IsEmpty() && Table >= Base && TableBytes <= Layout.ImageSize &&
+	    Table - Base <= UPTRINT(Layout.ImageSize - TableBytes))
+	{
+		Target.NumericHeader = Start + Inputs->Offset;
+		Target.NumericStart = int32(Table - Base);
+		Target.NameField = int32(reinterpret_cast<UPTRINT>(&Numeric[0].ParameterInfo.Name) - Table);
+		Target.InputNames.SetNum(Numeric.Num());
+	}
 	for (int32 Index = 0; Index < Numeric.Num(); ++Index)
 	{
 		const UPTRINT Address = reinterpret_cast<UPTRINT>(&Numeric[Index].DefaultValueOffset);
@@ -283,9 +345,15 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, FStringView Fe
 		return false;
 	}
 
+	if (!Surface.NumericInputs.IsEmpty() && !PrepareNumericInputs(Surface, Layout, Image, *this))
+	{
+		Error = TEXT("The installed material has no compatible numeric parameter table.");
+		return false;
+	}
+
 	FOperations Ops{Host, {}, {}};
-	if (!CompileSurfacePreshaders(Surface, FeatureLevel, Quality, Host.Vector, Host.Scalar, Ops.Color, Ops.Roughness,
-	                              Error))
+	if (!CompileSurfacePreshaders(Surface, FeatureLevel, Quality, Host.Vector, Host.Scalar, Host.Parameters, Ops.Color,
+	                              Ops.Roughness, Error))
 	{
 		return false;
 	}
@@ -382,7 +450,8 @@ int64 FPreshaderImage::Growth(int64 Start) const
 	{
 		return 0;
 	}
-	return Align(Start, 16) - Start + int64(Headers.Num()) * sizeof(FMaterialUniformPreshaderHeader) +
+	return Align(Start, 16) - Start + int64(Numeric.Num()) * sizeof(FMaterialNumericParameterInfo) +
+	       int64(Headers.Num()) * sizeof(FMaterialUniformPreshaderHeader) +
 	       int64(Fields.Num()) * sizeof(FMaterialUniformPreshaderField) + Code.Num();
 }
 
@@ -391,6 +460,10 @@ void FPreshaderImage::Write(uint8* Image, int32 Start, const FPreshaderLayout& L
 	if (!Code.IsEmpty())
 	{
 		int32 Cursor = Align(Start, 16);
+		if (!Numeric.IsEmpty())
+		{
+			PreshaderImage::WriteArray(Image, Cursor, Layout.NumericHeader, Numeric);
+		}
 		PreshaderImage::WriteArray(Image, Cursor, Layout.Headers, Headers);
 		PreshaderImage::WriteArray(Image, Cursor, Layout.Fields, Fields);
 		PreshaderImage::WriteArray(Image, Cursor, Layout.Code, Code);

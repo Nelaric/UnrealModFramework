@@ -18,10 +18,11 @@ constexpr int32 MaxPathBytes = 4 * NAME_SIZE;
 constexpr int32 MaxProgramBytes = MaxTemplateBytes + 18 + MaxNodes * 21;
 constexpr int32 MaxNamedBytes = MaxProgramBytes + 3 * (4 + MaxPathBytes);
 constexpr int32 MaxExpressionBytes = MaxNamedBytes + 2 * sizeof(int32);
+constexpr int32 MaxMultiInputBytes = MaxProgramBytes + 4 + MaxNumericInputs * (8 + MaxPathBytes);
 
 bool HasInputs(const FProgram& Program)
 {
-	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE;
+	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE || !Program.NumericInputs.IsEmpty();
 }
 
 // Parameter names are assertions about the source material. The
@@ -72,8 +73,61 @@ bool HasCustomNames(const FProgram& Program)
 	        !Program.TextureParameter.Equals(TEXT("Texture"), ESearchCase::IgnoreCase));
 }
 
+bool ValidNumericInputs(const FProgram& Program)
+{
+	if (Program.NumericInputs.Num() > MaxNumericInputs || Program.Kind == EKind::UnlitTexture ||
+	    !Program.TexturePath.IsEmpty() || !Program.ColorParameter.IsEmpty() || !Program.RoughnessParameter.IsEmpty() ||
+	    !Program.TextureParameter.IsEmpty() || Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE)
+	{
+		return false;
+	}
+	int32 Previous = INDEX_NONE;
+	int32 Vectors = 0;
+	int32 Scalars = 0;
+	for (const FNumericInput& Input : Program.NumericInputs)
+	{
+		if (Input.Node <= Previous || !Program.Nodes.IsValidIndex(Input.Node) || Input.Name.IsEmpty() ||
+		    !ValidParameter(Input.Name))
+		{
+			return false;
+		}
+		// Match UE parameter identity without interning untrusted text.
+		for (const FNumericInput& Other : Program.NumericInputs)
+		{
+			if (Other.Node >= Input.Node)
+			{
+				break;
+			}
+			if (Input.Name.Equals(Other.Name, ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
+		Previous = Input.Node;
+		const FNode& Node = Program.Nodes[Input.Node];
+		if (Node.Op == EOperation::Scalar)
+		{
+			++Scalars;
+		}
+		else if (Node.Op == EOperation::RGBA && FMath::IsFinite(Node.Literal.A))
+		{
+			++Vectors;
+		}
+		else
+		{
+			return false;
+		}
+	}
+	// Smaller tables already have a canonical representation in v3-v6.
+	return Scalars > 1 || Vectors > 1 || (Program.Kind == EKind::UnlitColor && Scalars > 0);
+}
+
 bool ValidBindings(const FProgram& Program)
 {
+	if (!Program.NumericInputs.IsEmpty())
+	{
+		return ValidNumericInputs(Program);
+	}
 	if (!ValidParameter(Program.ColorParameter) || !ValidParameter(Program.RoughnessParameter) ||
 	    !ValidParameter(Program.TextureParameter))
 	{
@@ -332,11 +386,15 @@ bool ValidGraph(const FProgram& Program)
 		// Each branch participates in this dependency check, including
 		// overrides not selected on the current authoring machine.
 		bool Dynamic[MaxNodes]{};
+		for (const FNumericInput& Input : Program.NumericInputs)
+		{
+			Dynamic[Input.Node] = true;
+		}
 		bool bIndirect = Program.Color == Program.ScalarInput;
 		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
 		{
 			const FNode& Node = Nodes[Index];
-			Dynamic[Index] = Index == Program.VectorInput || Index == Program.ScalarInput;
+			Dynamic[Index] |= Index == Program.VectorInput || Index == Program.ScalarInput;
 			for (int32 I = 0; I < Arity(Node.Op); ++I)
 			{
 				const int32 Input = Node.Inputs[I];
@@ -353,7 +411,7 @@ bool ValidGraph(const FProgram& Program)
 			}
 		}
 		// Direct global outputs already have canonical v3-v5 encodings.
-		return bIndirect;
+		return bIndirect || !Program.NumericInputs.IsEmpty();
 	}
 	return true;
 }
@@ -434,6 +492,7 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 {
 	TArray<FSample, TInlineAllocator<16>> Values;
 	Values.Reserve(Program.Nodes.Num());
+	int32 NextInput = 0;
 	for (const FNode& Node : Program.Nodes)
 	{
 		FSample Result;
@@ -449,7 +508,13 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 			Result.Value = Node.Literal;
 			// UE stores all four components but output zero of a vector
 			// parameter supplies RGB to the connected expression.
-			const bool bVector = Values.Num() == Program.VectorInput;
+			const bool bBound =
+			    Program.NumericInputs.IsValidIndex(NextInput) && Program.NumericInputs[NextInput].Node == Values.Num();
+			if (bBound)
+			{
+				++NextInput;
+			}
+			const bool bVector = Values.Num() == Program.VectorInput || bBound;
 			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB || bVector ? 3 : 4;
 		}
 		else if (!Arithmetic(Node.Op, Values[Inputs[0]], Values[Inputs[1]],
@@ -534,10 +599,11 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
-	Slot.Version = HasInputs(Program)           ? ExpressionVersion
-	               : HasCustomNames(Program)    ? NamedVersion
-	               : Program.Kind == EKind::Lit ? Version
-	                                            : UnlitVersion;
+	Slot.Version = !Program.NumericInputs.IsEmpty() ? MultiInputVersion
+	               : HasInputs(Program)             ? ExpressionVersion
+	               : HasCustomNames(Program)        ? NamedVersion
+	               : Program.Kind == EKind::Lit     ? Version
+	                                                : UnlitVersion;
 	FMemoryWriter Writer(Slot.Input, true);
 	uint8 Base = 0;
 	int32 Size = Program.Template.Num();
@@ -556,7 +622,22 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		Error = TEXT("Cannot encode material parameter names.");
 		return false;
 	}
-	if (Slot.Version == ExpressionVersion)
+	if (Slot.Version == MultiInputVersion)
+	{
+		int32 InputCount = Program.NumericInputs.Num();
+		Writer << InputCount;
+		for (const FNumericInput& Input : Program.NumericInputs)
+		{
+			int32 Node = Input.Node;
+			Writer << Node;
+			if (!WriteSymbol(Writer, Input.Name))
+			{
+				Error = TEXT("Cannot encode a numeric surface input.");
+				return false;
+			}
+		}
+	}
+	else if (Slot.Version == ExpressionVersion)
 	{
 		int32 Vector = Program.VectorInput, Scalar = Program.ScalarInput;
 		Writer << Vector << Scalar;
@@ -593,12 +674,16 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
+	const bool bMulti = Slot.Version == MultiInputVersion;
 	const bool bExpression = Slot.Version == ExpressionVersion;
 	const bool bNamed = Slot.Version == NamedVersion || bExpression;
-	const int32 Limit = bExpression ? MaxExpressionBytes : bNamed ? MaxNamedBytes : MaxProgramBytes;
+	const int32 Limit = bMulti        ? MaxMultiInputBytes
+	                    : bExpression ? MaxExpressionBytes
+	                    : bNamed      ? MaxNamedBytes
+	                                  : MaxProgramBytes;
 	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
-	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed) || !Slot.Dependencies.IsEmpty() ||
-	    Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
+	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed && !bMulti) ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
 	{
 		Error = TEXT("Invalid portable surface envelope.");
 		return false;
@@ -614,7 +699,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		Reader << Kind;
 		Program.Kind = static_cast<EKind>(Kind);
 		if (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
-		    !(bNamed && Program.Kind == EKind::Lit))
+		    !((bNamed || bMulti) && Program.Kind == EKind::Lit))
 		{
 			Error = TEXT("Unknown surface kind for this protocol revision.");
 			return false;
@@ -634,7 +719,29 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		Error = TEXT("Invalid or redundant named surface bindings.");
 		return false;
 	}
-	if (bExpression)
+	if (bMulti)
+	{
+		int32 InputCount = 0;
+		Reader << InputCount;
+		if (Reader.IsError() || Program.Kind == EKind::UnlitTexture || InputCount <= 0 ||
+		    InputCount > MaxNumericInputs || InputCount * 9 + 12 > Reader.TotalSize() - Reader.Tell())
+		{
+			Error = TEXT("Invalid numeric surface input count.");
+			return false;
+		}
+		Program.NumericInputs.Reserve(InputCount);
+		for (int32 I = 0; I < InputCount; ++I)
+		{
+			FNumericInput& Input = Program.NumericInputs.AddDefaulted_GetRef();
+			Reader << Input.Node;
+			if (Reader.IsError() || !ReadSymbol(Reader, Input.Name) || Input.Name.IsEmpty())
+			{
+				Error = TEXT("Invalid numeric surface input name.");
+				return false;
+			}
+		}
+	}
+	else if (bExpression)
 	{
 		Reader << Program.VectorInput << Program.ScalarInput;
 		if (Reader.IsError() || !HasInputs(Program) || Program.Kind == EKind::UnlitTexture)

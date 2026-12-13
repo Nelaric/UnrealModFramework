@@ -24,6 +24,12 @@ inline constexpr uint32 NamedVersion = 5;
 /// Revision binding numeric parameters to operands within the graph.
 inline constexpr uint32 ExpressionVersion = 6;
 
+/// Revision with an ordered table of global numeric inputs.
+inline constexpr uint32 MultiInputVersion = 7;
+
+/// Maximum number of scalar and vector bindings in one surface.
+inline constexpr int32 MaxNumericInputs = 32;
+
 /// Exact UE 5.6 asset providing the two lit surface bindings.
 inline constexpr TCHAR TemplatePath[] = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 
@@ -88,6 +94,15 @@ struct FNode
 	int32 Inputs[5] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
 };
 
+/// An overridable literal. Its node determines the parameter type.
+struct FNumericInput
+{
+	/// Node holding the original scalar or four-channel default.
+	int32 Node = INDEX_NONE;
+	/// Global material parameter including its numeric suffix.
+	FString Name;
+};
+
 /// A base material with one fixed shader interface.
 struct FProgram
 {
@@ -113,6 +128,8 @@ struct FProgram
 	int32 VectorInput = INDEX_NONE;
 	/// Scalar default node for an expression parameter, if present.
 	int32 ScalarInput = INDEX_NONE;
+	/// Multi-input bindings in increasing node order, empty before v7.
+	TArray<FNumericInput> NumericInputs;
 };
 
 /// Results using the parameter defaults for one device and quality.

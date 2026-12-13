@@ -15,6 +15,7 @@ namespace ModContent::MaterialMaps
  * @param QualityLevel UE material quality index, or four for Default.
  * @param VectorParameterIndex Captured host index for the color parameter.
  * @param ScalarParameterIndex Captured host index for the scalar parameter.
+ * @param FirstInputIndex Start of the appended numeric parameter table.
  * @param ColorCode Receives a program returning three float components.
  * @param RoughnessCode Receives a scalar program or no bytes for unlit.
  * @param Error Describes the first unsupported binding or expression.
@@ -23,6 +24,6 @@ namespace ModContent::MaterialMaps
  * bounded numeric instructions are generated from the portable nodes.
  */
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView FeatureLevel, int32 QualityLevel,
-                              int32 VectorParameterIndex, int32 ScalarParameterIndex, TArray<uint8>& ColorCode,
-                              TArray<uint8>& RoughnessCode, FString& Error);
+                              int32 VectorParameterIndex, int32 ScalarParameterIndex, int32 FirstInputIndex,
+                              TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error);
 } // namespace ModContent::MaterialMaps

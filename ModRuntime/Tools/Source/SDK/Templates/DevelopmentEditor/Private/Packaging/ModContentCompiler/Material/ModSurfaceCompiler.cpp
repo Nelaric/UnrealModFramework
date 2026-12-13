@@ -204,26 +204,20 @@ bool IsTemplateGraph(const UMaterial& Template, EKind Kind)
 	       FullOutput(Data.Roughness);
 }
 
-// Instance overrides address global parameters by type and FName.
-// The source expression and the serialized material cache must describe
-// the same single binding before the shader writer can project its name.
+// Each numeric leaf must correspond to a global material binding. Check
+// the actual value and primitive source in addition to the name.
 bool CaptureParameter(const FMaterialCachedExpressionData& Cache, EMaterialParameterType Type,
-                      const UMaterialExpression* Parameter, FString& Name)
+                      const UMaterialExpression& Parameter, FString& Name)
 {
-	const int32 Count = Cache.GetNumParameters(Type);
-	if (!Parameter)
-	{
-		return Count == 0;
-	}
-	const FName Symbol = Parameter->GetParameterName();
-	if (Count != 1 || Symbol.IsNone() || Symbol == TEXT("SelectionColor"))
+	const FName Symbol = Parameter.GetParameterName();
+	if (Symbol.IsNone() || Symbol == TEXT("SelectionColor"))
 	{
 		return false;
 	}
 
 	FMaterialParameterMetadata Authored;
 	FMaterialParameterMetadata Cached;
-	if (!Parameter->GetParameterValue(Authored) ||
+	if (!Parameter.GetParameterValue(Authored) ||
 	    !Cache.GetParameterValue(Type, FHashedMaterialParameterInfo(Symbol), Cached) ||
 	    Authored.PrimitiveDataIndex != INDEX_NONE || Cached.PrimitiveDataIndex != INDEX_NONE ||
 	    Authored.Value != Cached.Value ||
@@ -235,17 +229,16 @@ bool CaptureParameter(const FMaterialCachedExpressionData& Cache, EMaterialParam
 	return true;
 }
 
-bool CaptureParameters(const UMaterial& Material, FProgram& Program,
-                       const UMaterialExpressionVectorParameter* VectorInput,
-                       const UMaterialExpressionScalarParameter* ScalarInput)
+bool CaptureTextureParameter(const UMaterial& Material, FProgram& Program)
 {
 	const auto& Cache = Material.GetCachedExpressionData();
-	const auto& Inputs = *Material.GetEditorOnlyData();
-	return CaptureParameter(Cache, EMaterialParameterType::Vector, VectorInput, Program.ColorParameter) &&
-	       CaptureParameter(Cache, EMaterialParameterType::Scalar, ScalarInput, Program.RoughnessParameter) &&
-	       CaptureParameter(Cache, EMaterialParameterType::Texture,
-	                        Exact<UMaterialExpressionTextureSampleParameter2D>(Inputs.EmissiveColor.Expression),
-	                        Program.TextureParameter);
+	const auto* Parameter =
+	    Exact<UMaterialExpressionTextureSampleParameter2D>(Material.GetEditorOnlyData()->EmissiveColor.Expression);
+	return Cache.GetNumParameters(EMaterialParameterType::Vector) == 0 &&
+	       Cache.GetNumParameters(EMaterialParameterType::Scalar) == 0 &&
+	       Cache.GetNumParameters(EMaterialParameterType::Texture) == (Parameter ? 1 : 0) &&
+	       (!Parameter ||
+	        CaptureParameter(Cache, EMaterialParameterType::Texture, *Parameter, Program.TextureParameter));
 }
 
 enum class EPin
@@ -310,18 +303,63 @@ public:
 		{
 			return false;
 		}
-		if (bIndirect)
-		{
-			// Preserve the original default and its node identity even
-			// when only one of the two inputs is nested in an expression.
-			Out.VectorInput = VectorInput ? Indices.FindChecked(VectorInput) : INDEX_NONE;
-			Out.ScalarInput = ScalarInput ? Indices.FindChecked(ScalarInput) : INDEX_NONE;
-		}
 		Out.Nodes = MoveTemp(Nodes);
-		return CaptureParameters(Material, Out, VectorInput, ScalarInput);
+		return CaptureNumericInputs(Material.GetCachedExpressionData(), Out);
 	}
 
 private:
+	bool CaptureNumericInputs(const FMaterialCachedExpressionData& Cache, FProgram& Program) const
+	{
+		const int32 Vectors = Cache.GetNumParameters(EMaterialParameterType::Vector);
+		const int32 Scalars = Cache.GetNumParameters(EMaterialParameterType::Scalar);
+		if (Cache.GetNumParameters(EMaterialParameterType::Texture) != 0 || Vectors + Scalars != Parameters.Num())
+		{
+			return false;
+		}
+
+		const bool bMulti = Vectors > 1 || Scalars > 1 || (Scalars && Program.Kind == EKind::UnlitColor);
+		TSet<FName> Seen;
+		int32 VectorCount = 0;
+		for (const UMaterialExpression* Parameter : Parameters)
+		{
+			const FName Symbol = Parameter->GetParameterName();
+			if (Seen.Contains(Symbol))
+			{
+				return false;
+			}
+			Seen.Add(Symbol);
+			const int32 Node = Indices.FindChecked(Parameter);
+			if (!Program.Nodes.IsValidIndex(Node))
+			{
+				return false;
+			}
+			const bool bVector = Program.Nodes[Node].Op == EOperation::RGBA;
+			const auto Type = bVector ? EMaterialParameterType::Vector : EMaterialParameterType::Scalar;
+			VectorCount += bVector ? 1 : 0;
+			FString Name;
+			if (!CaptureParameter(Cache, Type, *Parameter, Name))
+			{
+				return false;
+			}
+			if (bMulti)
+			{
+				// Parameters were collected in the graph's emission order.
+				Program.NumericInputs.Add(FNumericInput{Node, MoveTemp(Name)});
+			}
+			else
+			{
+				FString& LegacyName = bVector ? Program.ColorParameter : Program.RoughnessParameter;
+				LegacyName = MoveTemp(Name);
+				if (bIndirect)
+				{
+					int32& Input = bVector ? Program.VectorInput : Program.ScalarInput;
+					Input = Node;
+				}
+			}
+		}
+		return VectorCount == Vectors;
+	}
+
 	int32 Append(const FNode& Node)
 	{
 		return Nodes.Num() < MaxNodes ? Nodes.Add(Node) : INDEX_NONE;
@@ -475,30 +513,24 @@ private:
 		{
 			return INDEX_NONE;
 		}
-		// Visit each edge before looking up the node. A direct output
-		// can also be an operand of another expression.
-		if (const auto* Color = Exact<UMaterialExpressionVectorParameter>(Expression))
-		{
-			if ((VectorInput && VectorInput != Color) || Color->bUseCustomPrimitiveData)
-			{
-				return INDEX_NONE;
-			}
-			VectorInput = Color;
-			bIndirect |= Role != EPin::Color;
-		}
-		if (const auto* ScalarValue = Exact<UMaterialExpressionScalarParameter>(Expression))
-		{
-			if ((ScalarInput && ScalarInput != ScalarValue) || ScalarValue->bUseCustomPrimitiveData)
-			{
-				return INDEX_NONE;
-			}
-			ScalarInput = ScalarValue;
-			bIndirect |= Role != EPin::Roughness;
-		}
+		// Classify every edge, including references to a previously
+		// emitted leaf that is also connected directly to an output.
+		const auto* Vector = Exact<UMaterialExpressionVectorParameter>(Expression);
+		const auto* ScalarValue = Exact<UMaterialExpressionScalarParameter>(Expression);
+		bIndirect |= (Vector && Role != EPin::Color) || (ScalarValue && Role != EPin::Roughness);
 		if (const int32* Existing = Indices.Find(Expression))
 		{
 			// An unfinished expression denotes a cycle.
 			return *Existing;
+		}
+		if (Vector || ScalarValue)
+		{
+			if (Parameters.Num() >= MaxNumericInputs || (Vector && Vector->bUseCustomPrimitiveData) ||
+			    (ScalarValue && ScalarValue->bUseCustomPrimitiveData))
+			{
+				return INDEX_NONE;
+			}
+			Parameters.Add(Expression);
 		}
 		TGuardValue<int32> Guard(Depth, Depth + 1);
 		Indices.Add(Expression, INDEX_NONE);
@@ -507,8 +539,7 @@ private:
 		return Result;
 	}
 
-	const UMaterialExpressionVectorParameter* VectorInput = nullptr;
-	const UMaterialExpressionScalarParameter* ScalarInput = nullptr;
+	TArray<const UMaterialExpression*, TInlineAllocator<4>> Parameters;
 	bool bIndirect = false;
 	int32 Depth = 0;
 	TSet<const UMaterialExpression*> Expressions;
@@ -542,7 +573,7 @@ bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FStrin
 		Path = TextureTemplatePath;
 		Program.Kind = EKind::UnlitTexture;
 		Program.TexturePath = Texture->GetPathName().ToLower();
-		if (!CaptureParameters(Material, Program, nullptr, nullptr))
+		if (!CaptureTextureParameter(Material, Program))
 		{
 			Error = TEXT("The surface texture disagrees with the material's cached global bindings.");
 			return false;
@@ -554,6 +585,16 @@ bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FStrin
 		{
 			Path = ColorTemplatePath;
 			Program.Kind = EKind::UnlitColor;
+		}
+		const auto& Cache = Material.GetCachedExpressionData();
+		const int32 Inputs = Cache.GetNumParameters(EMaterialParameterType::Vector) +
+		                     Cache.GetNumParameters(EMaterialParameterType::Scalar);
+		if (Inputs > MaxNumericInputs)
+		{
+			Error =
+			    FString::Printf(TEXT("The surface has %d numeric parameters. The material protocol supports up to %d."),
+			                    Inputs, MaxNumericInputs);
+			return false;
 		}
 		if (!FCompiler().Compile(Material, Program))
 		{
