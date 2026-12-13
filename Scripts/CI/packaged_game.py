@@ -299,8 +299,8 @@ class GamePipeline:
             cooker.append(WINDOWS_DDC)
         command.append("-AdditionalCookerOptions=" + " ".join(cooker))
         if self.target.platform == "Android":
-            # Stage the runtime flags in the APK. Cooker flags do not reach the installed game.
-            command.extend(["-cookflavor=ASTC", "-cmdline=-Unattended -NoSound -NoSplash"])
+            # The emulator's only Vulkan device is the SwiftShader CPU adapter.
+            command.extend(["-cookflavor=ASTC", "-cmdline=-AllowCPUDevices -Unattended -NoSound -NoSplash"])
         if os.name != "nt":
             command.insert(0, "bash")
         # Match the UMFCI mac-package job's budget for a cold Metal shader build.
