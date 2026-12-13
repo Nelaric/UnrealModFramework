@@ -207,6 +207,7 @@ class GamePipeline:
                 "packageProject": True,
                 "pluginName": name,
                 "modVersion": "1.0.0",
+                "cookTarget": self.target.cook_target if key == "mixed" else "",
                 "extensionsFile": "",
                 "outputFile": str(destination),
                 "timeoutMinutes": 25,
