@@ -11,7 +11,17 @@ public class PerformanceTests : ModuleRules
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new[] { "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common", "ExportMetadata" }
+				new[]
+				{
+					"CoreUObject",
+					"Engine",
+					"Infrastructure",
+					"ModAPI",
+					"ModEnv",
+					"ModLoader",
+					"Common",
+					"ExportMetadata",
+				}
 			);
 		}
 	}
