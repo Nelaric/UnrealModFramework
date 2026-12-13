@@ -21,7 +21,7 @@ def verify_exporter(context, project):
     manifest = read_json(manifests[0])
     expect_equal(manifest["TargetName"], context.target, "UHT target")
     modules = {module["Name"] for module in manifest["Modules"]}
-    require({"ModLoader", "ModAPI"} <= modules, "UHT is missing reflection modules for ModRuntime")
+    require({"ModLoader", "ModAPI", "ModEnv"} <= modules, "UHT is missing reflection modules for ModRuntime")
     adapters = [
         Path(entry).resolve(strict=True) for entry in manifest["UhtPlugins"] if Path(entry).name == "ModRuntime.Uht.dll"
     ]

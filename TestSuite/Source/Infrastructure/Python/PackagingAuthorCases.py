@@ -4,10 +4,11 @@
 import json
 import os
 import shutil
+import struct
 from pathlib import Path
 
 from .Automation import editor_command
-from .PackagingArchive import PUBLISHED_TARGETS, Archive, encode
+from .PackagingArchive import digest, encode
 from .TestContext import TestContext, cancel_test, expect_equal, output_of, read_json, require, run
 
 PROJECT = "AuthorProbe"
@@ -39,8 +40,39 @@ endforeach()
         run(["cmake", f"-Dresources={resources}", f"-Dsdk={sdk}", "-P", stage], cwd=root), "Stage packager sources"
     )
 
+    operation = "hook/ue.common.modtestactor/change-value"
+    signature = digest(operation.encode("ascii"))
+    prefix = "umf_create_"
     settings = json.dumps(
-        {"sdkVersion": "1.0.0", "gameProject": {"projectName": "TestSuite"}, "extensions": [], "types": []}
+        {
+            "sdkVersion": "1.0.0",
+            "gameProject": {"projectName": "TestSuite"},
+            "extensions": [{"id": operation, "signatureHash": signature}],
+            "types": [],
+            "wasm": {
+                "version": 1,
+                "target": "wasm32",
+                "module": "umf.v1",
+                "factoryPrefix": prefix,
+                "imports": ["invoke", "next"],
+                "exports": [
+                    {"name": "umf_" + name}
+                    for name in ("init", "buffer", "describe", "dispatch", "destroy", "shutdown")
+                ],
+            },
+        }
+    )
+    # No generated Blueprint parents exist in this C++-only fixture.
+    blueprint = sdk / "Source/DevelopmentEditor/Private/GameExportBlueprintSDK.h"
+    blueprint.write_text(
+        """#pragma once
+namespace Mod::SDK
+{
+inline bool IsBlueprintParent(const UClass*) { return false; }
+template<class F> bool DescribeBlueprintClass(const UClass*, FString&, FString&, F&&) { return false; }
+}
+""",
+        encoding="utf-8",
     )
     header = sdk / "Source/DevelopmentEditor/Private/Packaging/ModSdkPackageData.h"
     header.write_text(
@@ -71,15 +103,48 @@ endforeach()
     includes.mkdir(parents=True)
     (includes / "ModTestActor.h").write_text('#pragma once\n#include "GameNativeSDK.h"\n', encoding="utf-8")
     (includes / "GameNativeSDK.h").write_text('#pragma once\n#include "ModExtensionABI.h"\n', encoding="utf-8")
-    shutil.copy2(runtime / "Source/Runtime/ModLoader/Public/ModExtensionABI.h", includes)
-    client = sdk / "Native/Source/ModClient.cpp"
-    client.parent.mkdir(parents=True)
-    client.write_text('#include "GameNativeSDK.h"\n', encoding="utf-8")
-    if context.platform == "Win64":
-        compiler = sdk / "Resources/Toolchains/Windows/bin/x86_64-w64-mingw32-clang++.exe"
-        compiler.parent.mkdir(parents=True)
-        # The packager runs this executable, which rejects compiler arguments with a recognizable message.
-        shutil.copy2(context.modtool(), compiler)
+    shutil.copy2(runtime / "Source/Runtime/ModHost/ModLoader/Public/ModExtensionABI.h", includes)
+    (includes / "ModWasmTypes.json").write_bytes(
+        encode(
+            {
+                "factoryPrefix": prefix,
+                "types": [
+                    {
+                        "class": "UModTestActorModBehavior",
+                        "id": "/Script/Common.ModTestActor",
+                        "scope": "World",
+                        "callbacks": [
+                            {
+                                "method": "Hook_PostChangeValue",
+                                "operationId": operation,
+                                "signatureId": signature,
+                                "stage": "Post",
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+    )
+    # Stop at compiler invocation on Editor-only machines. ModTool rejects the response-file argument.
+    tools = sdk / "Resources/Toolchains/Wasm"
+    suffix = ".exe" if context.platform == "Win64" else ""
+    compiler = tools / f"bin/clang++{suffix}"
+    compiler.parent.mkdir(parents=True)
+    shutil.copy2(context.modtool(), compiler)
+    for dependency in (
+        f"bin/wasm-ld{suffix}",
+        "lib/ModWasmAbort.o",
+        "lib/clang/include/stddef.h",
+        "lib/clang/libclang_rt.builtins.a",
+        "share/wasi-sysroot/include/wasm32-wasip1/stdlib.h",
+        "share/wasi-sysroot/lib/wasm32-wasip1/noeh/libc++.a",
+        "share/wasi-sysroot/lib/wasm32-wasip1/noeh/libc++abi.a",
+        "share/wasi-sysroot/lib/wasm32-wasip1/libc.a",
+    ):
+        path = tools / dependency
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"Compiler probe only")
     return sdk
 
 
@@ -179,6 +244,7 @@ def package(context, project, *, extensions=None, env=None):
                 "packageProject": True,
                 "pluginName": PROJECT,
                 "modVersion": "1.0.0",
+                "cookTarget": "",
                 "extensionsFile": str(extensions) if extensions else "",
                 "outputFile": str(archive),
                 "timeoutMinutes": 5,
@@ -210,31 +276,58 @@ def package(context, project, *, extensions=None, env=None):
     return process, read_json(result), archive
 
 
+def read_wasm_package(archive):
+    """Verify the v7 shared program and its hashes independently of the package writer."""
+    header = struct.Struct("<8sHHI5Q")
+    with archive.open("rb") as stream:
+        magic, version, flags, size, start, length, offset, index_size, total = header.unpack(stream.read(header.size))
+        expect_equal(
+            (magic, version, flags, size, start), (b"UMFMOD\0\0", 7, 0, header.size, header.size), "Mod header"
+        )
+        expect_equal(total, archive.stat().st_size, "Archive byte count")
+        expect_equal(offset + index_size, total, "Final archive index")
+        require(0 < length <= 1024 * 1024 and 0 < index_size <= 64 * 1024 * 1024, "Invalid JSON section size")
+        require(8 <= offset - start - length <= 64 * 1024 * 1024, "Invalid WASM section size")
+        raw = stream.read(length)
+        program = stream.read(offset - start - length)
+        index = json.loads(stream.read(index_size))
+    expect_equal(program[:8], b"\0asm\1\0\0\0", "Core WASM binary")
+    expect_equal(
+        index,
+        {
+            "manifestSha256": digest(raw),
+            "wasm": {"path": "Code/Main.wasm", "size": len(program), "sha256": digest(program)},
+        },
+        "Exactly one portable WASM payload with no native images or cooked content",
+    )
+    manifest = json.loads(raw)
+    require("target" not in manifest, "A code-only Mod must not declare a cook target")
+    expect_equal((manifest["format"], manifest["schemaVersion"]), ("UMF.ModPackage", 7), "Manifest identity")
+    expect_equal(manifest["wasmProgram"], {"target": "wasm32", "module": "umf.v1", "abiVersion": 1}, "WASM ABI")
+    (implementation,) = manifest["implementations"]
+    expect_equal(implementation["executorKind"], "Wasm", "C++ implementation backend")
+    expect_equal(implementation["entry"], "umf_create_UAuthorProbeHook", "Generated WASM factory")
+    return manifest
+
+
 def compile_with_sdk():
     context = author_context()
     project = create_mod(context, with_toolchains=True)
     editor_only = read_json(context.run_dir / "AuthorSDK.json").get("editorOnly", False)
-    if editor_only and context.platform != "Win64":
-        cancel_test("This Editor SDK omits Game targets, and the compiler probe is available on Windows.")
     missing = str(project.parent / "UnusableExternalToolchain")
     environment = {**os.environ, "LINUX_MULTIARCH_ROOT": missing, "UE_SDKS_ROOT": missing}
     process, result, archive = package(context, project, env=environment)
     if editor_only:
-        require_failure(process, result, archive, "Native compiler failed for")
+        require_failure(process, result, archive, "Failed to compile ")
         require(
-            "unknown global option '-x'" in process.stdout,
+            "unknown command group '@arguments.rsp'" in process.stdout,
             "The packager did not run the supplied SDK compiler probe",
         )
         return
     output_of(process, "Package the Mod with the copied author SDK")
     expect_equal((result["status"], Path(result["artifact"])), ("Packaged", archive), "Mod packaging result")
-    published = Archive.read(archive)
-    expect_equal(published.kind, 2 if context.platform == "Win64" else 1, "Author SDK target group")
-    published.verify_targets()
-    published.verify_payloads()
-    for target, group in zip(PUBLISHED_TARGETS[published.kind], published.groups, strict=True):
-        expect_equal([entry["path"] for entry in group["entries"]], [f"Native/Extension{target.library}"], target.name)
-    contracts = json.loads(published.manifest)["extensions"]["contracts"]
+    manifest = read_wasm_package(archive)
+    contracts = manifest["extensions"]["contracts"]
     require(
         any(
             contract["id"] == "hook/ue.common.modtestactor/change-value" and contract["signature"]
@@ -256,10 +349,8 @@ def expect_rejection(context, project, diagnostic, *, extensions=None):
 
 def damaged_sdk():
     context = author_context()
-    if context.platform != "Win64":
-        cancel_test("This case removes the compiler shipped in the Windows author SDK.")
     project = create_mod(context, with_toolchains=False)
-    expect_rejection(context, project, "Missing SDK native compiler or ABI headers for Win64")
+    expect_rejection(context, project, "Missing SDK wasm32 compiler or runtime dependency:")
 
 
 def invalid_source(case):

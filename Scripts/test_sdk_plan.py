@@ -125,12 +125,13 @@ def fixture(root):
         item.parent.mkdir(parents=True)
         item.write_bytes(b"SDK plan checks this fixture's file identity.")
     game = intermediate / "Generated/Example" / variant
+    backends = {name: "Pak" for name in ("Win64", "Linux", "Mac", "IOS", "Android")}
     shutil.copytree(source, game)
     for name, target_type, directory in (("Example", "Game", game), ("ExampleEditor", "Editor", source)):
         manifest = directory / "Example.generated-artifacts.json"
         write_json(manifest, generation | {"target": name})
         record = intermediate / "HostTargets" / name / variant
-        write_json(record / "Target.json", {"target": {"type": target_type}})
+        write_json(record / "Target.json", {"target": {"type": target_type}, "game": {"modBackends": backends}})
         write_json(
             record / "watch.json",
             {
@@ -355,7 +356,10 @@ def main():
         write_json(
             editor_record,
             read_json(editor_record)
-            | {"game": {"projectId": "{9DF3B053-91E5-4F56-89DF-2C7A161ED326}", "version": "3.4.5"}},
+            | {
+                "game": read_json(editor_record)["game"]
+                | {"projectId": "{9DF3B053-91E5-4F56-89DF-2C7A161ED326}", "version": "3.4.5"}
+            },
         )
         defaults = command(modtool, *plan)
         require(

@@ -97,7 +97,9 @@ bool FDispatch::Open(FAutomationTestBase& Test, FName AdditionalHook)
 		int32 Index = State->Mods.AddDefaulted();
 		auto& Slot = State->Mods[Index];
 		Slot.Package = Descriptor;
-		Slot.Instances.Emplace(Owner);
+		auto& Receiver = Slot.Receivers.AddDefaulted_GetRef();
+		Receiver.Owner.Reset(Owner);
+		Receiver.Info.InstanceId = static_cast<uint64>(Index) + 1;
 		State->Instances.Add(FObjectKey(Owner), Index);
 		return Owner;
 	};

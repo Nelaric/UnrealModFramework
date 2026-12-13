@@ -43,6 +43,15 @@ def metadata_generator_version():
     return match.group(1)
 
 
+def game_consumers(name, platform, arch):
+    """Desktop builds use the producer architecture. Device builds use ARM64."""
+    consumers = [variant(name, arch, platform)]
+    for device in ("IOS", "Android"):
+        for config in ("Development", "Shipping"):
+            consumers.append(variant(name, "arm64", device) | {"configuration": config})
+    return consumers
+
+
 def make_bundle(project, bundle, platform, config):
     project.mkdir()
     (project / "Config").mkdir()
@@ -80,17 +89,7 @@ def make_bundle(project, bundle, platform, config):
             "config": config,
         },
     }
-    targets = [variant("TestEditor", "x64", platform), variant("Test", "x64", platform)]
-    if platform == "Linux":
-        targets.extend(
-            [
-                variant("Test", "arm64", "LinuxArm64"),
-                variant("Test", "x64", "Android"),
-                variant("Test", "arm64", "Android"),
-            ]
-        )
-    else:
-        targets.extend([variant("Test", "arm64"), variant("Test", "arm64ec")])
+    targets = [variant("TestEditor", "x64", platform), *game_consumers("Test", platform, "x64")]
     hashes = {}
     bundle.mkdir()
     for name, payload in payloads.items():
@@ -140,7 +139,7 @@ def exercise(modtool, root, platform):
     )
     consumer = root / "GameProject"
     shutil.copytree(producer, consumer)
-    consumer_platform = "LinuxArm64" if platform == "Linux" else platform
+    consumer_platform = "Android" if platform == "Linux" else "IOS"
     args = [
         "--engine",
         engine,
@@ -175,7 +174,13 @@ def exercise(modtool, root, platform):
 
     editor = {"target": "TestEditor", "platform": platform, "architecture": "x64"}
     verify(**editor)
-    verify()
+    verify(platform=platform, architecture="x64")
+    for device in ("Android", "IOS"):
+        verify(platform=device)
+        verify(platform=device, configuration="Shipping")
+    verify("does not cover", platform="Android", architecture="x64")
+    verify("does not cover", platform="LinuxArm64")
+    verify("does not cover", platform="Win64")
     imported = subprocess.run([modtool, "build", "import-metadata", *args], capture_output=True, text=True)
     assert imported.returncode == 0 and not imported.stdout, imported.stderr
     local = consumer / "Intermediate/ModTools/ModHeaderTool/HostTargets/Test" / consumer_platform
