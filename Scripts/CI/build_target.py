@@ -289,7 +289,13 @@ class Target:
         require(phase == "game" or self.key in EDITORS, "Mobile targets cannot host an Editor")
         self.game = GAMES[self.key] if phase == "game" else None
         self.host = GAMES[self.key].host
-        self.release_tag = engine_release_tag()
+        self.installer_tag = engine_release_tag()
+        if self.key == "ios-arm64":
+            self.archive_key = self.key
+            self.release_tag = engine_release_tag("UMFCI_IOS_RELEASE_TAG")
+        else:
+            self.archive_key = self.host.key
+            self.release_tag = self.installer_tag
         self.source = Path("source").resolve()
         self.installer = Path("umfci").resolve()
         self.work = Path(os.environ["RUNNER_TEMP"]).resolve() / "umf-development"
@@ -309,16 +315,19 @@ class Target:
         )
         output("verified", "true")
         output("host", self.host.key)
-        release = release_record(self.release_tag, os.environ.get("GH_TOKEN", ""))
+        token = os.environ.get("GH_TOKEN", "")
+        if self.installer_tag != self.release_tag:
+            release_record(self.installer_tag, token)
+        release = release_record(self.release_tag, token)
         (self.work / "logs").mkdir(parents=True)
         write_json(self.release_record, release)
         print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
-        output("installer-ref", f"refs/tags/{self.release_tag}")
+        output("installer-ref", f"refs/tags/{self.installer_tag}")
 
     def install(self):
         token = os.environ.pop("GH_TOKEN")
         os.environ.pop("GITHUB_TOKEN", None)
-        install_engine(self.source, self.host, json_object(self.release_record), self.sdk, token)
+        install_engine(self.source, self.archive_key, json_object(self.release_record), self.sdk, token)
         self.verify_sdk(self.sdk)
 
     def verify_sdk(self, sdk):
@@ -326,6 +335,15 @@ class Target:
         actual = ".".join(str(version[field]) for field in ("MajorVersion", "MinorVersion", "PatchVersion"))
         require(actual == ENGINE_VERSION, "Installed SDK reports a different Unreal version")
         require(self.editor_executable.is_file(), f"Cook engine is missing {self.editor_executable}")
+        if self.archive_key == "ios-arm64":
+            receipt = sdk / "Engine/Binaries/IOS/UnrealGame.target"
+            require(receipt.is_file(), "The Mac SDK is missing iOS Development Game support")
+            target = json_object(receipt)
+            require(
+                target.get("Platform") == "IOS" and target.get("Configuration") == ENGINE_CONFIGURATION,
+                "Expected an iOS Development engine receipt",
+            )
+            require((sdk / "Engine/Binaries/Mac/IOS/UnrealEditor.modules").is_file(), "Missing iOS Cook modules")
         if self.game:
             require(self.uat.is_file(), f"Cook engine is missing {self.uat}")
             pak = sdk / "Engine/Binaries" / self.host.platform / ("UnrealPak" + EXE)
