@@ -20,8 +20,19 @@ def verify_exporter(context, project):
     require(len(manifests) == 1, f"Expected one UHT manifest for {context.target} under {directory}: {manifests}")
     manifest = read_json(manifests[0])
     expect_equal(manifest["TargetName"], context.target, "UHT target")
-    modules = {module["Name"] for module in manifest["Modules"]}
-    require({"ModLoader", "ModAPI", "ModEnv"} <= modules, "UHT is missing reflection modules for ModRuntime")
+    modules = {module["Name"]: module for module in manifest["Modules"]}
+    for name, headers in {
+        "ModLoader": {"ModInstance.h"},
+        "ModEnv": {"ModAPIHostSubsystem.h", "ModExtensionSubsystem.h"},
+    }.items():
+        require(name in modules, f"UHT is missing reflection module {name}")
+        public = {Path(header).name for header in modules[name]["PublicHeaders"]}
+        require(headers <= public, f"UHT is missing reflected headers in {name}: {sorted(headers - public)}")
+    # ModAPI supplies the C++ registry. Its reflected host subsystem belongs to ModEnv.
+    if context.target_type == "Editor":
+        _, receipt = context.target_receipt(project)
+        libraries = {Path(item["Path"]).stem for item in receipt["BuildProducts"] if item["Type"] == "DynamicLibrary"}
+        require(any(name.endswith("-ModAPI") for name in libraries), "Editor receipt is missing the ModAPI module")
     adapters = [
         Path(entry).resolve(strict=True) for entry in manifest["UhtPlugins"] if Path(entry).name == "ModRuntime.Uht.dll"
     ]

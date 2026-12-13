@@ -108,7 +108,8 @@ def full_view(script):
 def measure_build(ctx):
     project = ctx.stage_host(ctx.run_dir / "IncrementalHost")
     metadata = ctx.import_game_metadata(project)
-    log = f"-Log={ctx.run_dir / 'incremental-build.ubt.log'}"
+    build_log = ctx.run_dir / "incremental-build.ubt.log"
+    log = f"-Log={build_log}"
     output_of(ctx.ubt(project, log, metadata=metadata), "Build isolated incremental benchmark host")
     out = project.parent / "Intermediate/ModTools/ModHeaderTool/Generated" / ctx.variant
     manifest = read_json(out / "TestSuite.generated-artifacts.json")
@@ -134,7 +135,16 @@ def measure_build(ctx):
             elapsed = time.perf_counter() - start
             current = evidence()
             changed = [p for p in before if before[p] != current[p]]
-            require(not changed, f"Unchanged host rewrote or relinked {changed}")
+            if changed:
+                reasons = []
+                if build_log.is_file():
+                    for line in build_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                        if any(
+                            token in line
+                            for token in ("newer than", "outdated attributes", "doesn't exist", "Missing dependency")
+                        ):
+                            reasons.append(line)
+                raise AssertionError(f"Unchanged host rewrote or relinked {changed}\n" + "\n".join(reasons)[:3600])
             if i:
                 timings.append(elapsed)
     except (OSError, AssertionError) as e:

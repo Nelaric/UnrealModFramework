@@ -279,10 +279,13 @@ class TestContext:
 
     def host_failure(self):
         log = self.run_dir / "host-build.log"
-        return (
-            f"UBT did not build {self.target} with the real Common exports.\n"
-            f"{log.read_text(encoding='utf-8', errors='replace')[-5000:] if log.exists() else log}"
-        )
+        transcript = log.read_text(encoding="utf-8", errors="replace") if log.exists() else str(log)
+        # Parallel compile actions can push the first compiler or linker error far above the log tail.
+        failures = [
+            line for line in transcript.splitlines() if ": error" in line.lower() or "fatal error" in line.lower()
+        ]
+        first = "\n".join(failures[:6])[:2500]
+        return f"UBT did not build {self.target} with the real Common exports.\n{first}\n{transcript[-5000:]}"
 
     def built_host(self):
         self.require_stage("HostBuild")

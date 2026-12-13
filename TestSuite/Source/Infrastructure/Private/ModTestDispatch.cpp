@@ -94,6 +94,11 @@ bool FDispatch::Open(FAutomationTestBase& Test, FName AdditionalHook)
 		UModInstance::SetExtensionWorld(*Owner, World.Get(), Name);
 		auto Descriptor = MakeShared<Loader::FMountedPackage>();
 		Descriptor->ModId = Name;
+		Descriptor->Extensions.bDeclared = true;
+		for (const auto& Definition : Definitions)
+		{
+			Descriptor->Extensions.Contracts.Add({Definition.Id, Definition.Signature});
+		}
 		int32 Index = State->Mods.AddDefaulted();
 		auto& Slot = State->Mods[Index];
 		Slot.Package = Descriptor;
