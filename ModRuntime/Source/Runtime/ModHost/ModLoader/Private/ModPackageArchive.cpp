@@ -521,36 +521,6 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 	return true;
 }
 
-// A mixed package is usable only as a whole. Reject a foreign target before reading its program.
-bool MatchCookTarget(const FJsonObject& Target, const FModCookTarget& Host, const FJsonObject& Release,
-                     FPreparedPackage& Package, FLoadResult& Result)
-{
-	FString Platform, Architecture, Cook, Engine, Backend;
-	if (Target.Values.Num() != 5 || !ReadToken(Target, TEXT("platform"), Platform) ||
-	    !ReadToken(Target, TEXT("architecture"), Architecture) || !ReadToken(Target, TEXT("cookPlatform"), Cook) ||
-	    !ReadToken(Target, TEXT("engineVersion"), Engine) || !ReadToken(Target, TEXT("backend"), Backend) ||
-	    !(Backend.Equals(TEXT("Pak"), ESearchCase::CaseSensitive) ||
-	      Backend.Equals(TEXT("IoStore"), ESearchCase::CaseSensitive)))
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Malformed Mod cook target."));
-	}
-	if (!Platform.Equals(Host.Platform, ESearchCase::CaseSensitive) ||
-	    !Architecture.Equals(Host.Architecture, ESearchCase::CaseSensitive) ||
-	    !Cook.Equals(Host.CookPlatform, ESearchCase::CaseSensitive))
-	{
-		return Fail(Result, ELoadError::Incompatible,
-		            FString::Printf(TEXT("Mod assets require %s/%s (%s). This game uses %s/%s (%s)."), *Platform,
-		                            *Architecture, *Cook, Host.Platform, Host.Architecture, Host.CookPlatform));
-	}
-	if (Engine != FEngineVersion::Current().ToString(EVersionComponent::Patch) ||
-	    !HasText(Release, TEXT("backend"), Backend))
-	{
-		return Fail(Result, ELoadError::Incompatible, TEXT("Mod assets require a different UE version or backend."));
-	}
-	Package.Backend = Backend == TEXT("Pak") ? EBackend::Pak : EBackend::IoStore;
-	return true;
-}
-
 bool ReadEntry(const FJsonObject& Object, uint64 Limit, uint64& Offset, FEntry& Entry)
 {
 	if (Object.Values.Num() != 3 || !ReadToken(Object, TEXT("path"), Entry.Path) || !IsSafeRelativePath(Entry.Path) ||
