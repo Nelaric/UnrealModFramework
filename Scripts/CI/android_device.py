@@ -149,7 +149,9 @@ def wait_for_load(process, logger, path, token):
         lines = log.splitlines()
         if any(f"Process {APP} (pid " in line and "has died" in line for line in lines):
             details = "\n".join(
-                line for line in lines if any(word in line for word in (APP, "ndk_translation", "Fatal signal", " UE "))
+                line
+                for line in lines
+                if any(word in line for word in ("AndroidRuntime:", "ndk_translation", "Fatal signal", " UE "))
             )
             raise RuntimeError(f"Android game exited before confirming Mod loads\n{details[-3000:]}")
         time.sleep(2)

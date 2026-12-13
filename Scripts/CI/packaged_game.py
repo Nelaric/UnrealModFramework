@@ -38,6 +38,8 @@ def stage_game_project(job):
     root.mkdir()
     materialize("ModProbe.uproject.in", root / "ModProbe.uproject")
     materialize("DefaultEngine.ini.in", root / "Config/DefaultEngine.ini")
+    if job.game.platform == "Android":
+        materialize("DefaultDeviceProfiles.ini.in", root / "Config/DefaultDeviceProfiles.ini")
     materialize("DefaultGame.ini.in", root / "Config/DefaultGame.ini")
     materialize("DefaultGameMod.ini.in", root / "Config/DefaultGameMod.ini")
     for kind, name in (("Game", PROJECT), ("Editor", PROJECT + "Editor")):
@@ -298,7 +300,7 @@ class GamePipeline:
         command.append("-AdditionalCookerOptions=" + " ".join(cooker))
         if self.target.platform == "Android":
             # Stage the runtime flags in the APK. Cooker flags do not reach the installed game.
-            command.extend(["-cookflavor=ASTC", "-cmdline=-NullRHI -Unattended -NoSound -NoSplash"])
+            command.extend(["-cookflavor=ASTC", "-cmdline=-Unattended -NoSound -NoSplash"])
         if os.name != "nt":
             command.insert(0, "bash")
         # Match the UMFCI mac-package job's budget for a cold Metal shader build.
