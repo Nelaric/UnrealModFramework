@@ -164,7 +164,7 @@ public class ModWASM : ModuleRules
 			throw new BuildException($"ModWASM requires a static Wasmtime archive for {target} at {library}. {remedy}");
 		}
 
-		PrivateSystemIncludePaths.Add(include);
+		PrivateIncludePaths.Add(include);
 		PublicAdditionalLibraries.Add(library);
 	}
 }
