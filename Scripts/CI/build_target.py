@@ -235,7 +235,7 @@ class UnrealBuild:
         if self.ubt_platform == "IOS":
             required.update(module["Name"] for module in descriptor["Modules"] if module["Type"] == "Runtime")
         else:
-            required.update({"ModEnv", "ModWASM", "ModBP"})
+            required.update({"ModEnv", "ModWASM", "ModBP", "GameExport"})
         require(required <= modules.keys(), f"Missing Game modules: {sorted(required - modules.keys())}")
         unexpected = sorted(editor_modules.intersection(modules))
         require(not unexpected, f"Editor-only modules in Game: {', '.join(unexpected)}")

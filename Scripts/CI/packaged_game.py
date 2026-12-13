@@ -92,6 +92,9 @@ class GamePipeline:
         self.editor.verify()
 
     def build_game(self):
+        if self.target.platform != "IOS":
+            self.build_author_plugin()
+            self.install_host_plugin(self.author_plugin())
         self.game.build()
         self.game.verify()
 
@@ -137,7 +140,7 @@ class GamePipeline:
         write_json(self.job.work / "ios-build.json", evidence)
         output("ios-build", json.dumps(evidence))
 
-    def author_plugin(self):
+    def build_author_plugin(self):
         execute(
             [
                 self.editor.modtool,
@@ -152,6 +155,8 @@ class GamePipeline:
             self.editor.environment,
             self.logs / "author-sdk.log",
         )
+
+    def author_plugin(self):
         result = json_object(self.root / "Intermediate/ModTools/DevelopmentSDK/AuthorResult.json")
         sdk = Path(result["authorPlugin"]).resolve(strict=True)
         require(
@@ -161,6 +166,40 @@ class GamePipeline:
             "Missing author plugin from the current Game project",
         )
         return sdk
+
+    def install_host_plugin(self, author):
+        # Only the game-side GameExport module registers the generated parent catalog with ModBP.
+        log = self.logs / "host-sdk.log"
+        with log.open("wb") as stream:
+            result = subprocess.run(
+                [self.editor.modtool, "sdk", "build-bundle", "--project", self.project],
+                cwd=self.root,
+                env=self.editor.environment,
+                stdout=subprocess.PIPE,
+                stderr=stream,
+                timeout=1800,
+                check=False,
+            )
+        require(result.returncode == 0, log.read_text(encoding="utf-8", errors="replace")[-6000:])
+        receipt = json.loads(result.stdout)
+        bundle = Path(receipt["bundle"]).resolve(strict=True)
+        require(
+            receipt["status"] == "Built" and bundle.is_relative_to(self.root / "Saved/ModTools/DevelopmentSDK"),
+            "Missing versioned SDK for the current Game project",
+        )
+        manifest = json_object(bundle / "Manifest.json")
+        require(
+            manifest["pluginName"] == author.name
+            and manifest["contractHash"] == json_object(author / "Manifest.json")["contractHash"],
+            "The author and host SDKs must describe the same export contract",
+        )
+        host = bundle / "Host/Plugins" / author.name
+        descriptor = json_object(host / f"{author.name}.uplugin")
+        require(descriptor["UMFSharedRuntimeModule"] == "GameExport", "Missing generated GameExport host module")
+        shutil.copytree(host, self.root / "Plugins" / author.name, symlinks=True)
+        project = json_object(self.project)
+        project["Plugins"].append({"Name": author.name, "Enabled": True, "TargetAllowList": ["Game"]})
+        write_json(self.project, project)
 
     def package_mods(self):
         sdk = self.author_plugin()
