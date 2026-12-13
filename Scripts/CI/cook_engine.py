@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import stat
@@ -16,20 +15,16 @@ from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError
 from zipfile import ZipFile
 
-from development import ENGINE_VERSION, UMFCI_REPOSITORY, api, is_digest, open_api, require
+from development import UMFCI_REPOSITORY, api, is_digest, open_api, require
 from native_ubt import UBT_PATCH, UBT_PROJECT, UBT_SOURCE_ASSET, install_ubt_sources
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
 CHUNK = 4 * 1024 * 1024
-# The publisher splits the two ZIPs by byte count, without additional archive headers.
+# Complete archive name, number of consecutive byte volumes and SHA-256 after reassembly.
 ARCHIVES = {
-    "windows-x64": ("UE_Windows_x86_64.zip", "162bd413899385854937628c629394b427e8c4554e30ceba8390a1a04e69bfaa"),
-    "linux-x64": ("UE_Linux_x86_64.zip", "37dac4d37fb3a09b8c928a7d58cfbe823d7246eea026ea06e8510a17a540c534"),
-    "macos-arm64": ("UE_Mac_arm64.tar.zst", "a32d172bb55b727916a2028a1dec9a31523e0af836eefcded7b1b8881dcb048e"),
-    "ios-arm64": (
-        "UE_Mac_arm64_iOS_Development_r4.tar.zst",
-        "444dd7d897d3303d9a13c7f82d34d79673507af3c8151e29e7a48afc1d3636d7",
-    ),
+    "windows-x64": ("UE_Windows_x86_64.zip", 2, "162bd413899385854937628c629394b427e8c4554e30ceba8390a1a04e69bfaa"),
+    "linux-x64": ("UE_Linux_x86_64.zip", 3, "f05aaf588a710556d2aab2c6d1d48c370a9bdafd3091b1cd3c0b84f6293f4c27"),
+    "macos-arm64": ("UE_Mac_arm64.tar.zst", 1, "444dd7d897d3303d9a13c7f82d34d79673507af3c8151e29e7a48afc1d3636d7"),
 }
 
 
@@ -69,17 +64,13 @@ def open_asset(asset, token):
     )
 
 
-def read_metadata(asset, token):
+def read_checksums(asset, token):
     with open_asset(asset, token) as response:
         raw = response.read(65537)
     require(len(raw) == asset["size"] <= 65536, "Invalid engine metadata length")
     require(asset["digest"] == "sha256:" + hashlib.sha256(raw).hexdigest(), "Invalid engine metadata digest")
-    return raw.decode("utf-8-sig")
-
-
-def read_checksums(asset, token):
     sums = {}
-    for line in read_metadata(asset, token).splitlines():
+    for line in raw.decode("utf-8-sig").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         digest, name = line.split(maxsplit=1)
@@ -87,23 +78,6 @@ def read_checksums(asset, token):
         require(is_digest(digest.lower()) and name not in sums, "Invalid SHA256SUMS entry")
         sums[name] = digest.lower()
     return sums
-
-
-def ios_checksums(assets, token):
-    """The iOS release describes the complete Mac SDK in a per-archive manifest."""
-    name, expected = ARCHIVES["ios-arm64"]
-    manifest_name = name.removesuffix(".tar.zst") + ".json"
-    require(manifest_name in assets, f"Missing iOS engine manifest {manifest_name}")
-    manifest = json.loads(read_metadata(assets[manifest_name], token))
-    require(
-        manifest["ue_version"] == ENGINE_VERSION
-        and manifest["base_sdk_sha256"] == ARCHIVES["macos-arm64"][1]
-        and manifest["archive_sha256"] == expected
-        and manifest["bytes"] == assets[name]["size"]
-        and manifest["game"]["receipt"] == "Engine/Binaries/IOS/UnrealGame.target",
-        f"Unexpected iPhoneOS Development SDK metadata in {manifest_name}",
-    )
-    return {name: expected}
 
 
 def append_part(stream, name, asset, digest, token):
@@ -159,15 +133,14 @@ def install_engine(source, archive_key, release, destination, token):
     import zstandard
 
     assets = release["assets"]
-    name, expected = ARCHIVES[archive_key]
-    parts = [name + ".001", name + ".002"] if name.endswith(".zip") else [name]
+    name, count, expected = ARCHIVES[archive_key]
+    parts = [name] if count == 1 else [f"{name}.{i:03d}" for i in range(1, count + 1)]
+    require("SHA256SUMS" in assets, "Missing UMFCI Cook engine asset SHA256SUMS")
+    sums = read_checksums(assets["SHA256SUMS"], token)
+    require(sums.get(name) == expected, f"Unexpected complete archive digest for {name}")
     for part in parts:
         require(part in assets, f"Missing UMFCI Cook engine asset {part}")
-    if archive_key == "ios-arm64":
-        sums = ios_checksums(assets, token)
-    else:
-        require("SHA256SUMS" in assets, "Missing UMFCI Cook engine asset SHA256SUMS")
-        sums = read_checksums(assets["SHA256SUMS"], token)
+        require(part in sums, f"Missing checksum for {part}")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
         root = Path(temporary)
         with (root / name).open("x+b") as stream:
