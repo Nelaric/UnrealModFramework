@@ -8,7 +8,7 @@ public class FunctionalTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(
-			new[] { "Core", "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModLoader", "Common" }
+			new[] { "Core", "CoreUObject", "Engine", "Infrastructure", "ModAPI", "ModEnv", "ModLoader", "Common" }
 		);
 		if (Target.Type == TargetType.Editor)
 		{
