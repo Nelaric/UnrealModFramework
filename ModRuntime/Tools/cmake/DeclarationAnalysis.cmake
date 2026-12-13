@@ -5,6 +5,8 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Ast/AnalysisArguments.h
     Source/Analysis/Declarations/Ast/ClangLibrary.cpp
     Source/Analysis/Declarations/Ast/ClangLibrary.h
+    Source/Analysis/Declarations/Ast/ClassExportSelection.cpp
+    Source/Analysis/Declarations/Ast/ClassExportSelection.h
     Source/Analysis/Declarations/Ast/CursorSource.cpp
     Source/Analysis/Declarations/Ast/CursorSource.h
     Source/Analysis/Declarations/Ast/DeclarationAnalyzer.cpp

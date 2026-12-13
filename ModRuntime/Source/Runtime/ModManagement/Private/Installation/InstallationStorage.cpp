@@ -198,18 +198,11 @@ bool InspectPackage(const FString& Path, FModInstallation& Package, FString& Err
 		return false;
 	}
 	const Loader::FMountedPackage& Archive = Result.Package;
-#if PLATFORM_ANDROID || PLATFORM_IOS
-	if (Archive.bDeclaresNative)
-	{
-		Error = TEXT("Mobile platforms only support content packages without external native code.");
-		return false;
-	}
-#endif
 	Package.Guid = Archive.Guid;
 	Package.ModId = Archive.ModId;
 	Package.Name = Archive.DisplayName.IsEmpty() ? Archive.ModId : Archive.DisplayName;
 	Package.Version = Archive.Version;
-	Package.bNative = Archive.bDeclaresNative;
+	Package.bNative = false;
 	Package.Path = Path;
 	Package.Size = IPlatformFile::GetPlatformPhysical().FileSize(*Path);
 	if (Package.Size <= 0)

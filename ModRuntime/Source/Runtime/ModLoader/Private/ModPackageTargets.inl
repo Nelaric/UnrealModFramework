@@ -1,8 +1,0 @@
-﻿// Copyright (c) 2026 Nelaric Contributors
-// Required desktop builds with native image support, in archive order.
-MOD_TARGET(Win64, x64, Windows, Pe)
-MOD_TARGET(Win64, arm64, Windows, Pe)
-MOD_TARGET(Linux, x64, Linux, Elf)
-MOD_TARGET(LinuxArm64, arm64, LinuxArm64, Elf)
-MOD_TARGET(Mac, x64, Mac, MachO)
-MOD_TARGET(Mac, arm64, Mac, MachO)

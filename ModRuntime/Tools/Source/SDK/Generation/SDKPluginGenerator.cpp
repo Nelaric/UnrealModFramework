@@ -398,8 +398,13 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	{
 		Build << ", \"ModLoader\"";
 	}
-	Build << " });\n"
-	      << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", \"ModClient\", "
+	Build << " });\n";
+	if (bGameHost && bMemberAPIs)
+	{
+		// Only the game-side catalog registers its published parents with ModBP.
+		Build << "\t\tPrivateDependencyModuleNames.Add(\"ModBP\");\n";
+	}
+	Build << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", \"ModClient\", "
 	         "\"Include\"));\n";
 	Build << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", "
 	         "\"ModClient\", \"Include\", \"SDK\", \"Public\"));\n\t}\n}\n";

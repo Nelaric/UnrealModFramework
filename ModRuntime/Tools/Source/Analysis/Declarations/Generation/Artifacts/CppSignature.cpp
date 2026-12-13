@@ -2,6 +2,7 @@
 #include "CppSignature.h"
 
 #include "Analysis/Declarations/Generation/APIExport.h"
+#include "Common/Hash/Hash.h"
 
 #include <cstddef>
 #include <string>
@@ -56,5 +57,35 @@ std::string CppSignature::PointerType(const APIExport& API)
 		Result += API.Parameters[I].Type.Cpp;
 	}
 	return Result + ")" + (API.bConst ? " const" : "") + (API.bNoexcept ? " noexcept" : "");
+}
+
+namespace
+{
+std::string AccessorMember(const APIExport& API)
+{
+	return "Member_" + BuildTool::Hash::HashBytes(API.SourceSignature).substr(0, 16);
+}
+} // namespace
+
+std::string CppSignature::AccessorName(const APIExport& API)
+{
+	return "FUMFPrivateAccess_" + BuildTool::Hash::HashBytes(API.DeclaringType).substr(0, 16);
+}
+
+std::string CppSignature::AccessorMethod(const APIExport& API)
+{
+	return " static constexpr auto " + AccessorMember(API) + "() noexcept { return static_cast<" + PointerType(API) +
+	       ">(&" + API.DeclaringType + "::" + API.Name + "); }";
+}
+
+std::string CppSignature::MemberPointer(const APIExport& API)
+{
+	if (!API.PrivateAccess)
+	{
+		return "&" + API.DeclaringType + "::" + API.Name;
+	}
+	const auto End = API.DeclaringType.rfind("::");
+	const auto Prefix = End == std::string::npos ? "::" : "::" + API.DeclaringType.substr(0, End + 2);
+	return Prefix + AccessorName(API) + "::" + AccessorMember(API) + "()";
 }
 } // namespace Mod::HeaderTool

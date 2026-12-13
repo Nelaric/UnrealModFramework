@@ -120,7 +120,8 @@ void ImageReader::RequirePeExport(std::ifstream& Stream, std::uint64_t PeOffset,
 	throw std::runtime_error("The linked PE image does not retain the expected link witness: " + std::string(Name));
 }
 
-bool ImageReader::IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize)
+bool ImageReader::IsElfExecutable(std::ifstream& Stream, std::string_view Header, std::uint64_t FileSize,
+                                  bool RequireAndroid)
 {
 	const std::uint64_t Table = WideInteger(Header, 32);
 	const std::uint32_t EntrySize = Integer(Header, 54, 2);
@@ -130,6 +131,7 @@ bool ImageReader::IsElfExecutable(std::ifstream& Stream, std::string_view Header
 		throw std::runtime_error("Invalid or unsupported ELF program header table.");
 	}
 	bool bExecutable = Integer(Header, 16, 2) == 2;
+	bool bAndroid = false;
 	for (std::uint32_t Index = 0; Index < Count; ++Index)
 	{
 		const std::string Segment = ReadHeader(Stream, Table + std::uint64_t(Index) * EntrySize, 56);
@@ -137,6 +139,33 @@ bool ImageReader::IsElfExecutable(std::ifstream& Stream, std::string_view Header
 		if (Type == 3)
 		{
 			bExecutable = true;
+		}
+		else if (Type == 4 && RequireAndroid) // PT_NOTE
+		{
+			const auto Offset = WideInteger(Segment, 8);
+			const auto Size = WideInteger(Segment, 32);
+			if (Offset > FileSize || Size > FileSize - Offset)
+			{
+				throw std::runtime_error("Invalid ELF note segment.");
+			}
+			for (std::uint64_t Position = 0; Size - Position >= 12;)
+			{
+				const auto Note = ReadHeader(Stream, Offset + Position, 12);
+				const std::uint64_t Name = Integer(Note, 0, 4);
+				const std::uint64_t Description = Integer(Note, 4, 4);
+				const auto Bytes = 12 + ((Name + 3) & ~3ULL) + ((Description + 3) & ~3ULL);
+				if (Bytes > Size - Position)
+				{
+					throw std::runtime_error("Invalid ELF note length.");
+				}
+				if (Name == 8 && Description >= 4 && Integer(Note, 8, 4) == 1 &&
+				    ReadHeader(Stream, Offset + Position + 12, 8) == std::string("Android\0", 8))
+				{
+					bAndroid = true;
+					break;
+				}
+				Position += Bytes;
+			}
 		}
 		else if (Type == 2)
 		{
@@ -161,6 +190,10 @@ bool ImageReader::IsElfExecutable(std::ifstream& Stream, std::string_view Header
 			}
 		}
 	}
+	if (RequireAndroid && !bAndroid)
+	{
+		throw std::runtime_error("The Game library has no Android NDK identification note.");
+	}
 	return bExecutable;
 }
 
@@ -182,7 +215,7 @@ bool HasName(std::string_view Strings, std::size_t Offset, std::string_view Name
 } // namespace
 
 void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-                                   std::string_view Name)
+                                   std::string_view Name, bool AllowLocal)
 {
 	const auto Offset = WideInteger(Header, 40);
 	const auto Stride = Integer(Header, 58, 2);
@@ -217,8 +250,9 @@ void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Heade
 		for (std::size_t Pos = 0; Pos < Symbols.size(); Pos += 24)
 		{
 			const auto Info = Integer(Symbols, Pos + 4, 1);
-			if ((Info >> 4) != 0 && (Info & 15) == 2 && Integer(Symbols, Pos + 6, 2) != 0 &&
-			    HasName(Strings, Integer(Symbols, Pos, 4), Name))
+			// Android's linker version script localizes non-JNI functions in .symtab.
+			if (((Info >> 4) != 0 || (AllowLocal && Type == 2)) && (Info & 15) == 2 &&
+			    Integer(Symbols, Pos + 6, 2) != 0 && HasName(Strings, Integer(Symbols, Pos, 4), Name))
 			{
 				return;
 			}
@@ -227,8 +261,35 @@ void ImageReader::RequireElfSymbol(std::ifstream& Stream, std::string_view Heade
 	throw std::runtime_error("Missing defined ELF host binding: " + std::string(Name));
 }
 
+void ImageReader::RequireIOSDevice(std::ifstream& Stream, std::string_view Header, std::uint64_t Size)
+{
+	std::uint64_t Offset = 32;
+	const auto End = Offset + Integer(Header, 20, 4);
+	RequireRange(Offset, End - Offset, Size);
+	for (unsigned Index = 0; Index < Integer(Header, 16, 4); ++Index)
+	{
+		RequireRange(Offset, 8, End);
+		const auto Command = ReadHeader(Stream, Offset, 8);
+		const auto Type = Integer(Command, 0, 4);
+		const auto Length = Integer(Command, 4, 4);
+		if (Length < 8)
+		{
+			throw std::runtime_error("Invalid Mach-O load command.");
+		}
+		RequireRange(Offset, Length, End);
+		// LC_BUILD_VERSION with PLATFORM_IOS, or the older LC_VERSION_MIN_IPHONEOS.
+		if ((Type == 0x32 && Length >= 24 && Integer(ReadHeader(Stream, Offset + 8, 4), 0, 4) == 2) ||
+		    (Type == 0x25 && Length >= 16))
+		{
+			return;
+		}
+		Offset += Length;
+	}
+	throw std::runtime_error("The Game image does not target an iOS device.");
+}
+
 void ImageReader::RequireMachSymbol(std::ifstream& Stream, std::string_view Header, std::uint64_t Size,
-                                    std::string_view Name)
+                                    std::string_view Name, bool AllowLocal)
 {
 	const std::string Decorated = "_" + std::string(Name);
 	std::uint64_t Offset = 32;
@@ -255,8 +316,9 @@ void ImageReader::RequireMachSymbol(std::ifstream& Stream, std::string_view Head
 			const auto Strings = ReadHeader(Stream, Integer(Table, 16, 4), StringSize);
 			for (std::size_t Pos = 0; Pos < Symbols.size(); Pos += 16)
 			{
-				// N_EXT | N_SECT is a defined external symbol, excluding debugger entries.
-				if ((Integer(Symbols, Pos + 4, 1) & 0xef) == 0x0f && Integer(Symbols, Pos + 5, 1) != 0 &&
+				// Require N_SECT and exclude debug entries. A device link may clear N_EXT.
+				const auto Type = Integer(Symbols, Pos + 4, 1) & 0xef;
+				if ((Type == 0x0f || (AllowLocal && Type == 0x0e)) && Integer(Symbols, Pos + 5, 1) != 0 &&
 				    HasName(Strings, Integer(Symbols, Pos, 4), Decorated))
 				{
 					return;

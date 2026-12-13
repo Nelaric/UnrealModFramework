@@ -33,12 +33,11 @@ public:
 	 */
 	SDKBuild(const fs::path& Directory, fs::path PublicationRoot, Json Profiles, SDKPublication Publication);
 
-	/** @brief Resolves native plans and public headers without compiling
-	 * libraries.
+	/** @brief Resolves UE targets and the shared Mod program contract.
 	 * @return JSON result for plan.
 	 */
 	Json Plan();
-	/** @brief Builds native libraries and plugins and publishes the SDK bundle.
+	/** @brief Builds the UE plugins and publishes the author SDK resources.
 	 * @param VerifyGame Callback used to handle verify game during the operation.
 	 * @param BeforePublish Callback used to handle before publish during the
 	 * operation.

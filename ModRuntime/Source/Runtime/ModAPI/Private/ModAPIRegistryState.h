@@ -66,8 +66,8 @@ struct FProviderState : FRegistrationState
 	/// Allows staged services to bind before World BeginPlay.
 	bool bAllowBeforeBeginPlay = false;
 	/// Owning extension World when invocation is managed by a service.
-	TWeakPtr<FModExtensionWorld> ExtensionWorld;
-	/// Keeps managed invocation rules after ExtensionWorld expires.
+	TWeakPtr<IServiceScope> ServiceScope;
+	/// Keeps managed invocation rules after the service scope expires.
 	bool bManagedService = false;
 	/// Exact scope in which this registration can be found.
 	TSharedPtr<FScopeState> Scope;

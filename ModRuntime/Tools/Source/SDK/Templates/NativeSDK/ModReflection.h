@@ -221,7 +221,7 @@ FModValue Invoke(T& Object, std::span<const FModValue> Values, std::index_sequen
 	typename Traits::Arguments Args;
 	if (Values.size() != sizeof...(I) || !(FromValue(Values[I], std::get<I>(Args)) && ...))
 	{
-		throw FError{UMF_ExtensionInvalid};
+		::Mod::Native::Fail();
 	}
 	if constexpr (std::is_void_v<typename Traits::Result>)
 	{
@@ -414,7 +414,7 @@ public:
 		    (Flags == EPropertyFlags::SaveGame &&
 		     (Mod::Native::TReference<T>::Strong || Mod::Native::TReference<T>::Weak)))
 		{
-			throw Mod::Native::FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 		Properties.push_back({Name, Flags, Mod::Native::ValueKind<T>(),
 		                      [](const UObject& Object) -> FModValue
@@ -422,7 +422,7 @@ public:
 			                      const auto* Typed = dynamic_cast<const Owner*>(&Object);
 			                      if (!Typed)
 			                      {
-				                      throw Mod::Native::FError{UMF_ExtensionScope};
+				                      ::Mod::Native::Fail();
 			                      }
 			                      return Mod::Native::ToValue(Typed->*Member);
 		                      },
@@ -454,7 +454,7 @@ public:
 		using Args = typename Traits::Arguments;
 		if (IsGameView() || std::ranges::any_of(Functions, [Name](const auto& Entry) { return Entry.Name == Name; }))
 		{
-			throw Mod::Native::FError{UMF_ExtensionInvalid};
+			::Mod::Native::Fail();
 		}
 		const auto Indices = std::make_index_sequence<std::tuple_size_v<Args>>();
 		auto Types = []<std::size_t... I>(std::index_sequence<I...>)
@@ -476,7 +476,7 @@ public:
 			                     auto* Typed = dynamic_cast<Owner*>(&Object);
 			                     if (!Typed)
 			                     {
-				                     throw Mod::Native::FError{UMF_ExtensionScope};
+				                     ::Mod::Native::Fail();
 			                     }
 			                     return Mod::Native::Invoke<Method>(
 			                         *Typed, Values, std::make_index_sequence<std::tuple_size_v<Args>>{});
