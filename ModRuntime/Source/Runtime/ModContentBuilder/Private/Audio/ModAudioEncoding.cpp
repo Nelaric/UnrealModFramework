@@ -81,7 +81,7 @@ void EncodeAdpcm(const FWaveHeader& Wave, TConstArrayView<int16> Samples, FEncod
 {
 	const int32 Blocks = FMath::DivideAndRoundUp(Wave.Frames, BlockFrames);
 	Out.Alignment = BlockBytes * Wave.Channels;
-	Out.Samples.SetNumZeroed(Blocks * Out.Alignment);
+	Out.Blocks.SetNumZeroed(Blocks * Out.Alignment);
 	for (int32 Block = 0; Block < Blocks; ++Block)
 	{
 		const int32 Base = Block * BlockFrames;
@@ -92,17 +92,16 @@ void EncodeAdpcm(const FWaveHeader& Wave, TConstArrayView<int16> Samples, FEncod
 			// decoder walks a complete mono channel before advancing to the next.
 			const int32 Position = Wave.ForceInline ? Channel * Blocks + Block : Block * Wave.Channels + Channel;
 			EncodeBlock(Samples.GetData() + Base * Wave.Channels + Channel, Wave.Channels, Count,
-			            Out.Samples.GetData() + Position * BlockBytes);
+			            Out.Blocks.GetData() + Position * BlockBytes);
 		}
 	}
 }
 
-void WriteRiffHeader(const FWaveHeader& Wave, FEncodedWave& Out)
+void WriteRiffHeader(const FWaveHeader& Wave, FEncodedWave& Out, int32 DataSize)
 {
 	const bool bAdpcm = Wave.Coding == ECoding::Adpcm;
 	constexpr int32 ExtraBytes = 4 + 4 * UE_ARRAY_COUNT(Coefficients) + 4;
 	int32 FormatSize = 18 + (bAdpcm ? ExtraBytes : 0);
-	int32 DataSize = Out.Samples.Num();
 	int32 RiffSize = 20 + FormatSize + DataSize;
 	uint16 Codec = bAdpcm ? 2 : 1;
 	uint16 Channels = Wave.Channels;
@@ -139,17 +138,20 @@ void WriteRiffHeader(const FWaveHeader& Wave, FEncodedWave& Out)
 }
 } // namespace
 
-void EncodeWave(const FWaveHeader& Wave, TConstArrayView<int16> Samples, FEncodedWave& Out)
+TArrayView<uint8> EncodeWave(const FWaveHeader& Wave, TArrayView<int16> Samples, FEncodedWave& Out)
 {
 	if (Wave.Coding == ECoding::Adpcm)
 	{
 		EncodeAdpcm(Wave, Samples, Out);
+		WriteRiffHeader(Wave, Out, Out.Blocks.Num());
+		return MakeArrayView(Out.Blocks);
 	}
-	else
-	{
-		Out.Alignment = sizeof(int16) * Wave.Channels;
-		Out.Samples.Append(reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16));
-	}
-	WriteRiffHeader(Wave, Out);
+
+	// PCM16 is already interleaved in the native decoder's byte order.
+	// Keep one source buffer even when a wave spans many stream chunks.
+	Out.Alignment = sizeof(int16) * Wave.Channels;
+	const int32 Bytes = Samples.Num() * sizeof(int16);
+	WriteRiffHeader(Wave, Out, Bytes);
+	return MakeArrayView(reinterpret_cast<uint8*>(Samples.GetData()), Bytes);
 }
 } // namespace ModContent::Sound

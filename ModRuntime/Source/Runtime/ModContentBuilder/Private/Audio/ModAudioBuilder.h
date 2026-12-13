@@ -31,7 +31,8 @@ bool BuildSourceBus(const FResourceSlot& Slot, const FModPlatformProfile& Profil
  * properties.
  * @param Slot SoundWave resource from a validated package.
  * @param Profile Immutable runtime capability snapshot.
- * @param Out Receives the native bytes and name fixups on success.
+ * @param Out Receives native metadata, inline data, external samples and
+ * resource-local name and bulk offsets on success.
  * @param Error Receives a diagnostic on failure.
  * @return False for unsupported layouts, malformed samples or failed
  * conversion. Out is unchanged on failure.

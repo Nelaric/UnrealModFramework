@@ -6,6 +6,7 @@
 #include "ModAudioBuilder.h"
 
 #include "ModAudioEncoding.h"
+#include "ModExternalBulk.h"
 
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
@@ -202,19 +203,56 @@ void WriteInlineMetadata(FArchive& Writer, int32 Bytes, bool bSingleUse)
 	Writer << Flags << Bytes << Bytes << Offset;
 }
 
-void WriteAudioChunk(FArchive& Writer, uint8* Data, int32 Bytes)
+bool WriteAudioChunk(FArchive& Writer, TArrayView<uint8> Data, FResourceArtifact* External)
 {
-	uint32 ChunkFlags = 1u | 4u; // Cooked, inline, no codec seek table.
+	// FStreamedAudioChunk uses bit zero for cooked bytes and bit two
+	// for inline data. Neither native wave decoder uses a seek table.
+	uint32 ChunkFlags = External ? 1u : 5u;
+	int32 Bytes = Data.Num();
 	Writer << ChunkFlags;
-	WriteInlineMetadata(Writer, Bytes, false);
-	Writer.Serialize(Data, Bytes);
-	// No padding between frames, so physical and useful audio bytes are equal.
+	if (External)
+	{
+		auto WriteSamples = [Data](FArchive& Bulk)
+		{
+			Bulk.Serialize(Data.GetData(), Data.Num());
+			return !Bulk.IsError();
+		};
+		if (!WriteExternalBulk(Writer, *External, Bytes, WriteSamples))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		WriteInlineMetadata(Writer, Bytes, false);
+		Writer.Serialize(Data.GetData(), Bytes);
+	}
+	// DataSize and AudioDataSize coincide. Even the last ADPCM block
+	// is encoded in full, with the exact frame count in the RIFF header.
 	Writer << Bytes << Bytes;
+	return !Writer.IsError();
 }
 
-bool SerializeSoundWave(FAudioSource& Source, FEncodedWave& Encoded, const FModPlatformProfile& Profile,
-                        FResourceArtifact& Artifact)
+bool SerializeSoundWave(FAudioSource& Source, const FModPlatformProfile& Profile, FResourceArtifact& Artifact)
 {
+	// UE reads a format container when the host disables streaming.
+	// Choose this before encoding since ADPCM block order also changes.
+	if (!Profile.bAudioStreaming)
+	{
+		Source.Wave.ForceInline = 1;
+	}
+	FEncodedWave Encoded;
+	const TArrayView<uint8> Payload = EncodeWave(Source.Wave, Source.Samples, Encoded);
+	if (Source.Wave.Coding == ECoding::Adpcm)
+	{
+		Source.Samples.Empty();
+	}
+	if (Encoded.Header.IsEmpty() || Encoded.Alignment <= 0 || Payload.IsEmpty() || Payload.Num() > MaxSampleBytes ||
+	    Payload.Num() % Encoded.Alignment)
+	{
+		return false;
+	}
+
 	FSoundResourceWriter Writer(Artifact);
 	uint32 Cooked = 1;
 	Writer << Cooked << Source.Wave.CueCount;
@@ -223,6 +261,10 @@ bool SerializeSoundWave(FAudioSource& Source, FEncodedWave& Encoded, const FModP
 		// This native struct contains only primitives and strings. Its registered schema
 		// was initialized on the game thread during platform capture.
 		FSoundWaveCuePoint::StaticStruct()->SerializeItem(Writer, &Cue, nullptr);
+	}
+	if (Writer.IsError())
+	{
+		return false;
 	}
 
 	FString Format = Source.Wave.Coding == ECoding::Adpcm ? TEXT("ADPCM") : TEXT("PCM");
@@ -233,9 +275,16 @@ bool SerializeSoundWave(FAudioSource& Source, FEncodedWave& Encoded, const FModP
 		FName FormatName(*Format);
 		int32 FormatCount = 1;
 		Writer << FormatCount << FormatName;
-		WriteInlineMetadata(Writer, Encoded.Header.Num() + Encoded.Samples.Num(), true);
+		const int32 Bytes = Encoded.Header.Num() + Payload.Num();
+		const int64 Total = Writer.Tell() + 20 + Bytes + 16;
+		if (Total > MaxSectionSize)
+		{
+			return false;
+		}
+		Artifact.Bytes.Reserve(static_cast<int32>(Total));
+		WriteInlineMetadata(Writer, Bytes, true);
 		Writer.Serialize(Encoded.Header.GetData(), Encoded.Header.Num());
-		Writer.Serialize(Encoded.Samples.GetData(), Encoded.Samples.Num());
+		Writer.Serialize(Payload.GetData(), Payload.Num());
 		Writer << Source.Wave.SourceId;
 	}
 	else
@@ -245,16 +294,35 @@ bool SerializeSoundWave(FAudioSource& Source, FEncodedWave& Encoded, const FModP
 		{
 			return false;
 		}
-		// The zeroth chunk carries only the decoder header. Later chunks never split a
-		// PCM frame or a set of simultaneous ADPCM channel blocks.
-		int32 Chunks = 1 + FMath::DivideAndRoundUp(Encoded.Samples.Num(), ChunkSize);
+		// Chunk zero is the resident RIFF header. Each external chunk
+		// starts at a PCM frame or a complete set of ADPCM channel blocks.
+		int32 Chunks = 1 + FMath::DivideAndRoundUp(Payload.Num(), ChunkSize);
 		FName FormatName(*Format);
 		Writer << Source.Wave.SourceId << Chunks << FormatName;
-		WriteAudioChunk(Writer, Encoded.Header.GetData(), Encoded.Header.Num());
-		for (int32 Offset = 0; Offset < Encoded.Samples.Num(); Offset += ChunkSize)
+		// Each chunk stores flags, a compact bulk header and two sizes.
+		const int64 InlineBytes = Writer.Tell() + Encoded.Header.Num() + 32ll * Chunks;
+		if (InlineBytes > MaxSectionSize - Payload.Num())
 		{
-			WriteAudioChunk(Writer, Encoded.Samples.GetData() + Offset,
-			                FMath::Min(Encoded.Samples.Num() - Offset, ChunkSize));
+			return false;
+		}
+		Artifact.Bytes.Reserve(static_cast<int32>(InlineBytes));
+		Artifact.Bulk.Reserve(Payload.Num());
+		Artifact.BulkOffsets.Reserve(Chunks - 1);
+		if (!WriteAudioChunk(Writer, Encoded.Header, nullptr))
+		{
+			return false;
+		}
+		for (int32 Offset = 0; Offset < Payload.Num(); Offset += ChunkSize)
+		{
+			const int32 Bytes = FMath::Min(Payload.Num() - Offset, ChunkSize);
+			if (!WriteAudioChunk(Writer, Payload.Slice(Offset, Bytes), &Artifact))
+			{
+				return false;
+			}
+		}
+		if (Artifact.Bulk.Num() != Payload.Num() || Artifact.BulkOffsets.Num() != Chunks - 1)
+		{
+			return false;
 		}
 	}
 	return !Writer.IsError() && Writer.Tell() == Writer.TotalSize();
@@ -279,7 +347,7 @@ void CaptureAudioProfile(FModPlatformProfile& Profile)
 	}
 #endif
 	const FPlatformAudioCookOverrides* Settings = FPlatformCompressionUtilities::GetCookOverrides();
-	if (!Settings || !Profile.bAudioStreaming || FPlatformProperties::IsServerOnly())
+	if (!Settings || FPlatformProperties::IsServerOnly())
 	{
 		return;
 	}
@@ -359,10 +427,8 @@ bool BuildAudio(const FResourceSlot& Slot, const FModPlatformProfile& Profile, F
 		Error = TEXT("Failed to resample the SoundWave to the host's sample rate.");
 		return false;
 	}
-	FEncodedWave Encoded;
-	EncodeWave(Source.Wave, Source.Samples, Encoded);
 	FResourceArtifact Artifact;
-	if (!SerializeSoundWave(Source, Encoded, Profile, Artifact))
+	if (!SerializeSoundWave(Source, Profile, Artifact))
 	{
 		Error = TEXT("Could not write the native SoundWave format or streaming chunks.");
 		return false;

@@ -21,7 +21,7 @@
 #include "HAL/PlatformMemory.h"
 #include "Misc/EngineVersion.h"
 #include "ModDerivedData.h"
-#include "Serialization/BulkData.h"
+#include "ModExternalBulk.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -30,7 +30,6 @@ namespace ModContent
 namespace ResourceGraph
 {
 constexpr int32 MaxResourceNames = 1024 * 1024;
-constexpr int32 MaxResourceFixups = 4 * 1024 * 1024;
 constexpr int64 MaxResourceMetadata = 256 * 1024 * 1024;
 
 bool Cancel(FString& Error)
@@ -85,6 +84,7 @@ void SourceBusSettings(const FModPlatformProfile& Profile, TArray<FString>& Fiel
 
 void AudioSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
 {
+	Fields.Add(LexToString(Profile.bAudioStreaming));
 	Fields.Add(Profile.AudioFormatSuffix);
 	Fields.Add(LexToString(Profile.AudioChunkSize));
 	for (int32 Rate : Profile.AudioSampleRates)
@@ -116,12 +116,12 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), 3, BuildTexture, TextureSettings},
+    {TEXT("Texture"), 5, BuildTexture, TextureSettings},
     {TEXT("Material"), 8, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 1, BuildSkeletalMesh, SkeletalMeshSettings},
-    {TEXT("Audio"), 1, BuildAudio, AudioSettings},
+    {TEXT("Audio"), 2, BuildAudio, AudioSettings},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
     {TEXT("Animation"), 2, BuildAnimation, nullptr},
     {TEXT("Physics"), 2, BuildPhysics, PhysicsSettings},
@@ -266,12 +266,16 @@ bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 	if (BulkSize)
 	{
 		Reader << BulkFixups;
-		if (BulkFixups <= 0 || BulkFixups > MaxResourceFixups)
+		if (BulkFixups <= 0 || BulkFixups > BulkSize || BulkFixups > MaxResourceFixups)
 		{
 			return false;
 		}
 	}
+	// Every name reference occupies eight native bytes. Every nonempty
+	// external span needs a separate header in the same stream. Reject
+	// impossible counts before allocating either fixup array.
 	if (Names < 0 || Names > MaxResourceNames || Fixups < 0 || Fixups > MaxResourceFixups - BulkFixups ||
+	    Fixups * 8 + BulkFixups * ExternalBulkHeaderSize > Size ||
 	    Names * 4 + Fixups * 12 + BulkFixups * 4 > Trailer - Reader.Tell())
 	{
 		return false;
@@ -320,7 +324,7 @@ bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 	return true;
 }
 
-void StoreResource(const FString& Key, FResourceArtifact& Resource)
+void StoreResource(const FString& Key, FResourceArtifact& Resource, int64 MetadataBytes)
 {
 	const int32 Size = Resource.Bytes.Num();
 	int32 BulkSize = Resource.Bulk.Num();
@@ -329,6 +333,12 @@ void StoreResource(const FString& Key, FResourceArtifact& Resource)
 	int32 BulkFixups = Resource.BulkOffsets.Num();
 	// Keep the large payload at the beginning so a cache hit can reuse it.
 	TArray<uint8>& Record = BulkSize ? Resource.Bulk : Resource.Bytes;
+	if (BulkSize)
+	{
+		// The caller already bounded this sum. Reserve the metadata once
+		// to avoid geometric growth of a potentially large sample buffer.
+		Record.Reserve(BulkSize + Size + static_cast<int32>(MetadataBytes));
+	}
 	FMemoryWriter Writer(Record, true, true);
 	if (BulkSize)
 	{
@@ -363,45 +373,6 @@ void StoreResource(const FString& Key, FResourceArtifact& Resource)
 		WriteDerivedData(ECacheLayer::Resource, Key, Record);
 	}
 	Record.SetNum(BulkSize ? BulkSize : Size, EAllowShrinking::No);
-}
-
-// Compact headers contain flags, element count, stored size and an
-// int64 offset. Both sizes describe the same uncompressed byte span.
-// Scan the sorted name fixups once to protect all four fields.
-bool ValidBulk(const FResourceArtifact& Resource)
-{
-	constexpr uint32 Flags = BULKDATA_PayloadAtEndOfFile | BULKDATA_PayloadInSeperateFile |
-	                         BULKDATA_Force_NOT_InlinePayload | BULKDATA_NoOffsetFixUp;
-	int32 Name = 0;
-	int32 End = 0;
-	int32 Consumed = 0;
-	for (const int32 Position : Resource.BulkOffsets)
-	{
-		if (Position < End + 12 || Position > Resource.Bytes.Num() - 8)
-		{
-			return false;
-		}
-		const int32 Start = Position - 12;
-		End = Position + 8;
-		while (Name < Resource.Relocations.Num() && Resource.Relocations[Name].Offset + 8 <= Start)
-		{
-			++Name;
-		}
-		if (Name < Resource.Relocations.Num() && Resource.Relocations[Name].Offset < End)
-		{
-			return false;
-		}
-		const uint8* Header = Resource.Bytes.GetData() + Start;
-		const int32 Size = FPlatformMemory::ReadUnaligned<int32>(Header + 4);
-		if (FPlatformMemory::ReadUnaligned<uint32>(Header) != Flags || Size <= 0 ||
-		    Size > Resource.Bulk.Num() - Consumed || FPlatformMemory::ReadUnaligned<int32>(Header + 8) != Size ||
-		    FPlatformMemory::ReadUnaligned<int64>(Header + 12) != Consumed)
-		{
-			return false;
-		}
-		Consumed += Size;
-	}
-	return Consumed == Resource.Bulk.Num();
 }
 
 // Check the producer's output protocol before saving it or relocating
@@ -439,7 +410,7 @@ bool ValidResource(const FResourceArtifact& Resource, int64& MetadataBytes)
 		}
 		Start = Fixup.Offset + 8;
 	}
-	return MetadataBytes <= MaxResourceMetadata && ValidBulk(Resource);
+	return MetadataBytes <= MaxResourceMetadata && ValidateExternalBulk(Resource);
 }
 
 bool BuildResources(const FResourcePlan& Plan, const FPortablePackage& Package, const FModPlatformProfile& Profile,
@@ -492,7 +463,7 @@ bool BuildResources(const FResourcePlan& Plan, const FPortablePackage& Package, 
 		}
 		if (bCache && !bHit && MetadataBytes <= MaxSectionSize - Resource.Bytes.Num() - Resource.Bulk.Num())
 		{
-			StoreResource(Key, Resource);
+			StoreResource(Key, Resource, MetadataBytes);
 		}
 	}
 	return true;

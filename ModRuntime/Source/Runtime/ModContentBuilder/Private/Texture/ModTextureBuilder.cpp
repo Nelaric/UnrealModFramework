@@ -9,6 +9,7 @@
 #include "ModTextureBuilder.h"
 
 #include "ImageCore.h"
+#include "ModExternalBulk.h"
 #include "ModTextureBlocks.h"
 #include "ModTexturePixels.h"
 #include "ModVirtualTexture.h"
@@ -97,8 +98,8 @@ EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const F
 		switch (Desc.Format)
 		{
 		case ERawImageFormat::G8:
-			if (Desc.Usage == EUsage::Scalar && Desc.Shape != EShape::Volume && ((Top.Width | Top.Height) & 3) == 0 &&
-			    Supports(Profile, PF_BC4))
+			if (Desc.Usage == EUsage::Scalar && Desc.Shape != EShape::Volume &&
+			    (Desc.TileSize || ((Top.Width | Top.Height) & 3) == 0) && Supports(Profile, PF_BC4))
 			{
 				return PF_BC4;
 			}
@@ -242,31 +243,24 @@ int32 FirstResidentMip(const FMips& Mips, int32 First, EPixelFormat Format, int3
 bool WriteMip(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, const FDescription& Desc, bool bDxt5Normals,
               FResourceArtifact* External)
 {
-	// Both package readers accept explicit compact bulk metadata when
-	// the package has no bulk resource table.
-	uint32 Flags = External ? BULKDATA_PayloadAtEndOfFile | BULKDATA_PayloadInSeperateFile |
-	                              BULKDATA_Force_NOT_InlinePayload | BULKDATA_NoOffsetFixUp
-	                        : BULKDATA_ForceInlinePayload | BULKDATA_SingleUse;
 	int32 Size = static_cast<int32>(EncodedSize(Format, Mip));
-	Writer << Flags << Size << Size;
 	if (External)
 	{
-		// External offsets are relative to this resource until package
-		// assembly. Only the metadata contributes to the format skip size.
-		int64 Offset = External->Bulk.Num();
-		External->BulkOffsets.Add(static_cast<int32>(Writer.Tell()));
-		Writer << Offset;
-		FMemoryWriter BulkWriter(External->Bulk, true, true);
-		WritePixels(BulkWriter, Mip, Format, Desc, bDxt5Normals);
-		if (BulkWriter.IsError() || BulkWriter.Tell() != Offset + Size)
+		auto WriteData = [&](FArchive& Bulk)
+		{
+			WritePixels(Bulk, Mip, Format, Desc, bDxt5Normals);
+			return !Bulk.IsError();
+		};
+		if (!WriteExternalBulk(Writer, *External, Size, WriteData))
 		{
 			return false;
 		}
 	}
 	else
 	{
+		uint32 Flags = BULKDATA_ForceInlinePayload | BULKDATA_SingleUse;
 		int64 InlineOffset = 0;
-		Writer << InlineOffset;
+		Writer << Flags << Size << Size << InlineOffset;
 		WritePixels(Writer, Mip, Format, Desc, bDxt5Normals);
 	}
 	int32 Width = Mip.Width;
@@ -342,7 +336,7 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 	}
 	Writer << bVirtual;
 	if (bVirtual &&
-	    !WriteVirtualTexture(Writer, Output.Bytes, Desc, MakeArrayView(Mips).RightChop(First), Format, bDxt5Normals))
+	    !WriteVirtualTexture(Writer, Output, Desc, MakeArrayView(Mips).RightChop(First), Format, bDxt5Normals))
 	{
 		return false;
 	}
@@ -409,35 +403,42 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 
 	// Reserve a conservative bound for fixed metadata, per-level headers and the CPU placeholder
 	// before converting any expanded block tail to a 32-bit memory archive.
-	int64 Bound = 4096;
+	int64 InlineBytes = 4096;
 	int64 BulkBytes = 0;
+	int32 BulkCount = FirstInline - First;
 	if (Desc.TileSize)
 	{
-		Bound += VirtualTextureBound(Desc, MakeArrayView(Mips).RightChop(First), Format);
+		const FVirtualTextureSize Size = VirtualTextureBound(Desc, MakeArrayView(Mips).RightChop(First), Format);
+		InlineBytes += Size.Metadata;
+		BulkBytes = Size.Bulk;
+		BulkCount = Size.Chunks;
 	}
 	else
 	{
 		for (int32 Level = First; Level < Mips.Num(); ++Level)
 		{
 			const int64 Size = Desc.Usage == EUsage::CPU ? Mips[Level].Bytes.Num() : EncodedSize(Format, Mips[Level]);
-			Bound += Size;
 			if (Level < FirstInline)
 			{
 				BulkBytes += Size;
 			}
+			else
+			{
+				InlineBytes += Size;
+			}
 		}
 	}
-	if (Bound > MaxSectionSize)
+	if (InlineBytes + BulkBytes > MaxSectionSize)
 	{
 		Error = TEXT("Texture platform output exceeds the package limit.");
 		return false;
 	}
 	FResourceArtifact Output;
-	Output.Bytes.Reserve(static_cast<int32>(Bound - BulkBytes));
+	Output.Bytes.Reserve(static_cast<int32>(InlineBytes));
 	Output.Bulk.Reserve(static_cast<int32>(BulkBytes));
-	Output.BulkOffsets.Reserve(FirstInline - First);
+	Output.BulkOffsets.Reserve(BulkCount);
 	if (!WriteTexture(Output, Format, Desc, Mips, First, FirstInline, Profile.bDxt5Normals) ||
-	    Output.Bulk.Num() != BulkBytes)
+	    Output.Bytes.Num() > InlineBytes || Output.Bulk.Num() != BulkBytes || Output.BulkOffsets.Num() != BulkCount)
 	{
 		Error = TEXT("Texture data could not be encoded for the active platform.");
 		return false;

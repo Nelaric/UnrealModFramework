@@ -14,8 +14,8 @@ struct FEncodedWave
 {
 	/// RIFF metadata and length of the complete encoded payload.
 	TArray<uint8> Header;
-	/// Frame-interleaved PCM or blocks in the selected decoder's channel order.
-	TArray<uint8> Samples;
+	/// Encoded ADPCM blocks. PCM uses the original interleaved samples.
+	TArray<uint8> Blocks;
 	/// Smallest independent unit that must not cross a chunk boundary, in bytes.
 	int32 Alignment = 0;
 };
@@ -25,8 +25,10 @@ struct FEncodedWave
  * @param Wave Validated channel, frame and rate values after resampling.
  * @param Samples Interleaved PCM16, with exactly Wave.Frames * Wave.Channels
  * elements.
- * @param Out Empty destination for the encoded header and sample payload.
+ * @param Out Empty destination for the header and any ADPCM blocks.
+ * @return Byte view backed by Samples for PCM or Out.Blocks for ADPCM.
+ * The backing array must remain valid until serialization ends.
  * @pre Wave passed FWaveHeader::IsValid and Samples match the header.
  */
-void EncodeWave(const FWaveHeader& Wave, TConstArrayView<int16> Samples, FEncodedWave& Out);
+TArrayView<uint8> EncodeWave(const FWaveHeader& Wave, TArrayView<int16> Samples, FEncodedWave& Out);
 } // namespace ModContent::Sound

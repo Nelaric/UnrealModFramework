@@ -2,17 +2,16 @@
 /** @file ModVirtualTexture.cpp
  * @brief Builds single-layer virtual texture chunks using Morton-ordered GPU
  * tiles.
- * @details Each mip is independently readable through its bulk handle.
- * Compact run tables exclude
- * the unused portions of rectangular Morton grids without allocating a
- * padded texture.
+ * @details Large mips are independently readable. Small mips share a chunk.
+ * Compact run tables exclude unused Morton addresses in rectangular
+ * grids without allocating a padded texture.
  */
 #include "ModVirtualTexture.h"
 
 #include "Engine/TextureDefines.h"
 #include "ImageCore.h"
 #include "Misc/SecureHash.h"
-#include "Serialization/BulkData.h"
+#include "ModExternalBulk.h"
 
 namespace ModContent::Texture
 {
@@ -30,10 +29,14 @@ struct FGrid
 	uint32 End;
 };
 
-FGrid GridFor(const FMipView& Mip, int32 TileSize)
+FGrid GridFor(const FMipView& Top, int32 TileSize, int32 Level)
 {
-	const uint32 Width = FMath::DivideAndRoundUp(Mip.Width, TileSize);
-	const uint32 Height = FMath::DivideAndRoundUp(Mip.Height, TileSize);
+	// Halve the virtual grid with upward rounding at each level.
+	// An odd surface can still need a final tile after its source
+	// pixels have rounded down to an exact tile multiple.
+	const int32 Span = TileSize << Level;
+	const uint32 Width = FMath::DivideAndRoundUp(Top.Width, Span);
+	const uint32 Height = FMath::DivideAndRoundUp(Top.Height, Span);
 	const uint32 Edge = FMath::RoundUpToPowerOfTwo(FMath::Max(Width, Height));
 	return {Width, Height, Edge * Edge};
 }
@@ -44,10 +47,19 @@ int32 PageBytes(const FDescription& Desc, EPixelFormat Format)
 	return static_cast<int32>(EncodedSize(Format, {Edge, Edge, 1, {}}));
 }
 
-void WriteGrid(FArchive& Ar, FGrid Grid)
+void WriteGrid(FArchive& Ar, FGrid Grid, bool bPopulated)
 {
 	TArray<uint32> Starts;
 	TArray<uint32> Offsets;
+	if (!bPopulated)
+	{
+		// The virtual address space continues after the source block
+		// runs out of physical mips along its shorter axis.
+		Starts.Add(0);
+		Offsets.Add(MAX_uint32);
+		Ar << Grid.Width << Grid.Height << Grid.End << Starts << Offsets;
+		return;
+	}
 	uint32 Pages = 0;
 	bool bInBounds = false;
 	for (uint32 Id = 0; Id < Grid.End; ++Id)
@@ -99,7 +111,8 @@ void CopyPage(TArray<uint8>& Tile, const FMipView& Mip, const FDescription& Desc
 	}
 }
 
-void WriteDirectory(FArchive& Ar, const FDescription& Desc, TConstArrayView<FMipView> Levels, uint32 TileBytes)
+void WriteDirectory(FArchive& Ar, const FDescription& Desc, TConstArrayView<FMipView> Levels, uint32 TileBytes,
+                    const FVirtualTextureSize& Size, TArray<uint32>& ChunkSizes)
 {
 	bool bCooked = true;
 	uint32 One = 1;
@@ -111,41 +124,36 @@ void WriteDirectory(FArchive& Ar, const FDescription& Desc, TConstArrayView<FMip
 	TArray<uint32> LayerOffsets{TileBytes};
 	TArray<uint32> ChunkIndices;
 	TArray<uint32> ChunkBases;
+	ChunkSizes.Init(ChunkHeaderBytes, Size.Chunks);
 	for (int32 Level = 0; Level < Levels.Num(); ++Level)
 	{
-		ChunkIndices.Add(Level);
-		ChunkBases.Add(ChunkHeaderBytes);
+		const int32 Chunk = FMath::Min(Level, Size.Chunks - 1);
+		ChunkIndices.Add(Chunk);
+		if (Level < Size.TiledLevels)
+		{
+			const FGrid Grid = GridFor(Levels[0], Desc.TileSize, Level);
+			ChunkBases.Add(ChunkSizes[Chunk]);
+			ChunkSizes[Chunk] += TileBytes * Grid.Width * Grid.Height;
+		}
+		else
+		{
+			ChunkBases.Add(MAX_uint32);
+		}
 	}
 	Ar << bCooked << One << One << One << TileSize << Border << LayerOffsets;
 	Ar << Count << Width << Height << ChunkIndices << ChunkBases << Count;
-	for (const FMipView& Level : Levels)
+	for (int32 Level = 0; Level < Levels.Num(); ++Level)
 	{
-		WriteGrid(Ar, GridFor(Level, TileSize));
+		WriteGrid(Ar, GridFor(Levels[0], Desc.TileSize, Level), Level < Size.TiledLevels);
 	}
 	// The explicit per-tile offset arrays are empty for fixed-size hardware blocks.
 	int32 Empty = 0;
 	Ar << Empty << Empty << Empty;
 }
 
-bool WriteChunk(FArchive& Ar, TArray<uint8>& Bytes, const FDescription& Desc, const FMipView& Level,
-                EPixelFormat Format, bool bDxt5Normals)
+bool WritePages(FArchive& Ar, const FDescription& Desc, const FMipView& Level, FGrid Grid, EPixelFormat Format,
+                bool bDxt5Normals)
 {
-	const FGrid Grid = GridFor(Level, Desc.TileSize);
-	uint32 Total = ChunkHeaderBytes + PageBytes(Desc, Format) * Grid.Width * Grid.Height;
-	uint32 FirstPage = ChunkHeaderBytes;
-	uint8 RawGpu = 4;
-	FSHAHash Hash;
-	const int64 HashPosition = Ar.Tell();
-	Ar << Hash << Total << FirstPage << RawGpu << FirstPage;
-
-	// UE binds the inline bulk offset to the owning package chunk on load. The VT uploader can
-	// therefore reopen the backing .uexp or Zen export bundle independently on a page request.
-	uint32 Flags = BULKDATA_ForceInlinePayload;
-	int64 Offset = 0;
-	Ar << Flags << Total << Total << Offset;
-	const int64 Start = Ar.Tell();
-	uint32 Header = 0;
-	Ar << Header;
 	const int32 Edge = Desc.TileSize + Desc.Border * 2;
 	const int32 Stride =
 	    static_cast<int32>(ERawImageFormat::GetBytesPerPixel(static_cast<ERawImageFormat::Type>(Desc.Format)));
@@ -161,12 +169,44 @@ bool WriteChunk(FArchive& Ar, TArray<uint8>& Bytes, const FDescription& Desc, co
 			WritePixels(Ar, {Edge, Edge, 1, Tile}, Format, Desc, bDxt5Normals);
 		}
 	}
-	const int64 End = Ar.Tell();
-	if (Ar.IsError() || End - Start != Total)
+	return !Ar.IsError();
+}
+
+bool WriteChunk(FArchive& Ar, FResourceArtifact& Artifact, const FDescription& Desc, TConstArrayView<FMipView> Levels,
+                int32 First, int32 EndLevel, uint32 Total, EPixelFormat Format, bool bDxt5Normals)
+{
+	// A raw GPU chunk has a reserved word and no codec payload.
+	// Page offsets in the directory are relative to this word.
+	uint32 FirstPage = ChunkHeaderBytes;
+	uint8 RawGpu = 4;
+	FSHAHash Hash{};
+	const int64 HashPosition = Ar.Tell();
+	Ar << Hash << Total << FirstPage << RawGpu << FirstPage;
+
+	const int32 Start = Artifact.Bulk.Num();
+	auto WriteData = [&](FArchive& Bulk)
+	{
+		uint32 Header = 0;
+		Bulk << Header;
+		for (int32 Level = First; Level < EndLevel; ++Level)
+		{
+			const FGrid Grid = GridFor(Levels[0], Desc.TileSize, Level);
+			if (!WritePages(Bulk, Desc, Levels[Level], Grid, Format, bDxt5Normals))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!WriteExternalBulk(Ar, Artifact, static_cast<int32>(Total), WriteData))
 	{
 		return false;
 	}
-	FSHA1::HashBuffer(Bytes.GetData() + Start, Total, Hash.Hash);
+
+	// The digest covers the complete chunk including its reserved word.
+	// Only the compact descriptor contributes to the export skip length.
+	FSHA1::HashBuffer(Artifact.Bulk.GetData() + Start, Total, Hash.Hash);
+	const int64 End = Ar.Tell();
 	Ar.Seek(HashPosition);
 	Ar << Hash;
 	Ar.Seek(End);
@@ -174,48 +214,81 @@ bool WriteChunk(FArchive& Ar, TArray<uint8>& Bytes, const FDescription& Desc, co
 }
 } // namespace VirtualPages
 
-int64 VirtualTextureBound(const FDescription& Desc, TConstArrayView<FMipView> Levels, EPixelFormat Format)
+FVirtualTextureSize VirtualTextureBound(const FDescription& Desc, TConstArrayView<FMipView> Levels, EPixelFormat Format)
 {
-	const int64 TileBytes = VirtualPages::PageBytes(Desc, Format);
-	int64 Bytes = 0;
-	for (const FMipView& Mip : Levels)
+	const int32 TileBytes = VirtualPages::PageBytes(Desc, Format);
+	FVirtualTextureSize Size;
+	const uint32 ShortEdge = FMath::Min(Levels[0].Width, Levels[0].Height);
+	Size.TiledLevels = FMath::Min(Levels.Num(), 1 + static_cast<int32>(FMath::CeilLogTwo(ShortEdge)));
+	// UE 5.6 collects the remaining levels into one chunk when a
+	// resolution first falls below the area of a 1024-square image.
+	const uint32 Span = FMath::DivideAndRoundUp(1024, int32(Desc.TileSize));
+	bool bTail = false;
+	for (int32 Level = 0; Level < Levels.Num(); ++Level)
 	{
-		const auto Grid = VirtualPages::GridFor(Mip, Desc.TileSize);
-		Bytes += 256 + int64(Grid.End) * 8 + TileBytes * Grid.Width * Grid.Height;
+		const auto Grid = VirtualPages::GridFor(Levels[0], Desc.TileSize, Level);
+		// Each occupied run can be followed by at most one empty run.
+		// A run holds a Morton start address and an offset into the pages.
+		const uint32 Runs = FMath::Min(Grid.End, 2u * Grid.Width * Grid.Height);
+		Size.Metadata += 256 + int64(Runs) * 8;
+		if (Level < Size.TiledLevels)
+		{
+			const uint32 Tiles = Grid.Width * Grid.Height;
+			if (!bTail)
+			{
+				Size.Bulk += VirtualPages::ChunkHeaderBytes;
+				++Size.Chunks;
+				bTail = Tiles < Span * Span;
+			}
+			Size.Bulk += int64(TileBytes) * Tiles;
+		}
 	}
-	return Bytes;
+	return Size;
 }
 
-bool WriteVirtualTexture(FArchive& Output, TArray<uint8>& Bytes, const FDescription& Desc,
+bool WriteVirtualTexture(FArchive& Output, FResourceArtifact& Artifact, const FDescription& Desc,
                          TConstArrayView<FMipView> Levels, EPixelFormat Format, bool bDxt5Normals)
 {
-	// The final 1x1 mip supplies a linear fallback before the coarsest tile has been streamed.
-	alignas(16) uint8 Sample[16]{};
-	const FMipView& Smallest = Levels.Last();
-	if (Smallest.Bytes.Num() > static_cast<int32>(sizeof(Sample)))
+	// The shortest edge determines the last populated level. A
+	// rectangular texture can still have several pixels on that level.
+	const FVirtualTextureSize Size = VirtualTextureBound(Desc, Levels, Format);
+	const FMipView& LastPage = Levels[Size.TiledLevels - 1];
+	const auto Raw = static_cast<ERawImageFormat::Type>(Desc.Format);
+	if (FMath::Min(LastPage.Width, LastPage.Height) != 1 || LastPage.Planes != 1)
 	{
 		return false;
 	}
-	FMemory::Memcpy(Sample, Smallest.Bytes.GetData(), Smallest.Bytes.Num());
-	FLinearColor Fallback = ERawImageFormat::GetOnePixelLinear(Sample, static_cast<ERawImageFormat::Type>(Desc.Format),
-	                                                           static_cast<EGammaSpace>(Desc.Gamma));
+	// The portable byte stream can be unaligned for half and float
+	// formats. Keep the conversion in aligned ImageCore storage.
+	FImage Source(LastPage.Width, LastPage.Height, Raw, static_cast<EGammaSpace>(Desc.Gamma));
+	if (Source.RawData.Num() != LastPage.Bytes.Num())
+	{
+		return false;
+	}
+	FMemory::Memcpy(Source.RawData.GetData(), LastPage.Bytes.GetData(), LastPage.Bytes.Num());
+	FImage Sample;
+	FImageCore::ResizeImageAllocDest(Source, Sample, 1, 1, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+	FLinearColor Fallback = Sample.AsRGBA32F()[0];
 	if (!FMath::IsFinite(Fallback.R) || !FMath::IsFinite(Fallback.G) || !FMath::IsFinite(Fallback.B) ||
 	    !FMath::IsFinite(Fallback.A))
 	{
 		return false;
 	}
 
-	if (Desc.Usage == EUsage::Normal)
+	if (Desc.Usage == EUsage::Normal && Format != PF_BC5)
 	{
 		Fallback.A = bDxt5Normals ? Fallback.R : Fallback.G;
 	}
-	VirtualPages::WriteDirectory(Output, Desc, Levels, VirtualPages::PageBytes(Desc, Format));
+	TArray<uint32> ChunkSizes;
+	VirtualPages::WriteDirectory(Output, Desc, Levels, VirtualPages::PageBytes(Desc, Format), Size, ChunkSizes);
 	FString Name(GetPixelFormatString(Format));
-	int32 Count = Levels.Num();
+	int32 Count = ChunkSizes.Num();
 	Output << Name << Fallback << Count;
-	for (const FMipView& Level : Levels)
+	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		if (!VirtualPages::WriteChunk(Output, Bytes, Desc, Level, Format, bDxt5Normals))
+		const int32 EndLevel = Index + 1 == Count ? Size.TiledLevels : Index + 1;
+		if (!VirtualPages::WriteChunk(Output, Artifact, Desc, Levels, Index, EndLevel, ChunkSizes[Index], Format,
+		                              bDxt5Normals))
 		{
 			return false;
 		}
