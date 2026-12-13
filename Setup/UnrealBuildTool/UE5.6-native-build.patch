@@ -82,6 +82,18 @@ diff --git a/Engine/Source/Programs/UnrealBuildTool/Modes/BuildMode.cs b/Engine/
 +
  				// Build the target
  				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Build()").StartActive())
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Platform/Linux/LinuxToolChain.cs b/Engine/Source/Programs/UnrealBuildTool/Platform/Linux/LinuxToolChain.cs
+--- a/Engine/Source/Programs/UnrealBuildTool/Platform/Linux/LinuxToolChain.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Platform/Linux/LinuxToolChain.cs
+@@ -1562,6 +1562,7 @@
+ 				foreach (UEBuildBinary binary in Binaries)
+ 				{
+-					if (binary.bCreateImportLibrarySeparately)
++					// Installed binaries have no prelink action. Track the real shared object instead.
++					if (binary.bCreateImportLibrarySeparately && !binary.bUsePrecompiled)
+ 					{
+ 						FileItem output = FileItem.GetItemByFileReference(binary.OutputFilePath);
+ 						LinkToPrelinkFileList.Add(output, GetPrelinkOutput(binary.IntermediateDirectory, output));
 diff --git a/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs b/Engine/Source/Programs/UnrealBuildTool/System/CompileActionModifiers.cs
 new file mode 100644
 --- /dev/null
