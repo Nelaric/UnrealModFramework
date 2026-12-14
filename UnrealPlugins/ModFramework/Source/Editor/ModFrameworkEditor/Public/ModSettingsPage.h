@@ -43,21 +43,21 @@ public:
 
 protected:
 	/** @brief Checks this page before committing its edits.
-	 * @return An empty message on success, otherwise the reason to reject the edit.
+	 * @return An empty message on success or a reason to reject the edit.
 	 */
 	virtual FText ValidateSettings() const
 	{
 		return FText::GetEmpty();
 	}
 
-	/** @brief Resolves inherited values and builds any nested records after reading the page.
+	/** @brief Resolves inherited values and prepares the nested records.
 	 */
 	virtual void OnSettingsLoaded()
 	{
 	}
 
 	/** @brief Enumerates additional INI sections represented by editable records.
-	 * @param Visit Receives the section name, record type and borrowed record address.
+	 * @param Visit Receives the section, type and borrowed record address.
 	 */
 	virtual void VisitSections(TFunctionRef<void(const FString&, const UStruct&, void*)> Visit)
 	{

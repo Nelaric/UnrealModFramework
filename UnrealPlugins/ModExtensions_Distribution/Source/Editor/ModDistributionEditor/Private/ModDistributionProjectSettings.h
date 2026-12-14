@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModDistributionProjectSettings.h
- * @brief Project settings for distribution providers and managed installations.
+ * @brief Project settings for providers and managed installations.
  */
 #pragma once
 
