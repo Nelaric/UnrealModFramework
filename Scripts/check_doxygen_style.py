@@ -137,7 +137,9 @@ def project_cpp_files():
     for path in repository_files():
         if not path.is_file() or path.suffix.lower() not in CXX_SUFFIXES:
             continue
-        if path.is_relative_to(ROOT / "ModRuntime/Source") or path.is_relative_to(ROOT / "TestSuite/Source"):
+        if path.is_relative_to(ROOT / "UnrealPlugins/ModRuntime/Source") or path.is_relative_to(
+            ROOT / "TestSuite/Source"
+        ):
             yield path
 
 

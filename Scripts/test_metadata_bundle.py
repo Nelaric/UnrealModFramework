@@ -31,7 +31,7 @@ def variant(name, architecture, platform="Win64"):
 
 def metadata_generator_version():
     # Synthetic bundles use the same generator identity as the ModTool build.
-    tools = Path(__file__).resolve().parents[1] / "ModRuntime/Tools"
+    tools = Path(__file__).resolve().parents[1] / "UnrealPlugins/ModRuntime/Tools"
     source = tools / "Source/HostBuild/Unreal/MetadataBundle.cpp"
     match = re.search(
         r'^constexpr const char\* Generator = "([^"]+)";',

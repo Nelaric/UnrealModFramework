@@ -50,7 +50,14 @@
 			"LoadingPhase": "Default"
 		}
 	],
+	"AdditionalPluginDirectories": [
+		"../UnrealPlugins"
+	],
 	"Plugins": [
+		{
+			"Name": "TestSuiteUHT",
+			"Enabled": true
+		},
 		{
 			"Name": "ModRuntime",
 			"Enabled": true

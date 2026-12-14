@@ -12,12 +12,7 @@ public class Infrastructure : ModuleRules
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.AddRange(new[] { "Common", "ModLoader", "ExportMetadata" });
-			PrivateIncludePaths.Add(
-				System.IO.Path.Combine(
-					ModuleDirectory,
-					"../../Plugins/ModRuntime/Source/Runtime/ModHost/ModEnv/Private"
-				)
-			);
+			PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("ModEnv"), "Private"));
 		}
 	}
 }
