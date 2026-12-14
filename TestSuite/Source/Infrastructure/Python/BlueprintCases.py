@@ -19,23 +19,23 @@ def authoring_plugins(ctx, root):
     plugin = root / "ModRuntime"
     plugin.mkdir()
     (plugin / "ModRuntime.uplugin").hardlink_to(ctx.plugin / "ModRuntime.uplugin")
-    for name in ("Config", "Resources", "ThirdParty", "Tools"):
-        if os.name == "nt":
-            import _winapi
+    if os.name == "nt":
+        import _winapi
 
-            _winapi.CreateJunction(str(ctx.plugin / name), str(plugin / name))
-        else:
-            (plugin / name).symlink_to(ctx.plugin / name, target_is_directory=True)
+        _winapi.CreateJunction(str(ctx.plugin / "Tools"), str(plugin / "Tools"))
+    else:
+        (plugin / "Tools").symlink_to(ctx.plugin / "Tools", target_is_directory=True)
 
-    # Private Blueprint types are not exported. Compile the extra translation unit in
-    # the module's own directory without ever adding it to the repository plugin.
-    for source, directories, files in (ctx.plugin / "Source").walk():
-        directories[:] = [name for name in directories if name not in {"obj", "Intermediate", "Binaries"}]
-        destination = plugin / source.relative_to(ctx.plugin)
-        destination.mkdir()
-        for name in files:
-            if not name.endswith(".ubtplugin.csproj.props"):
-                (destination / name).hardlink_to(source / name)
+    # Metadata validation resolves directory links. Hard links keep inputs under the
+    # declared plugin root while the extra private translation unit stays isolated.
+    for tree in ("Config", "Resources", "ThirdParty", "Source"):
+        for source, directories, files in (ctx.plugin / tree).walk():
+            directories[:] = [name for name in directories if name not in {"obj", "Intermediate", "Binaries", ".cache"}]
+            destination = plugin / source.relative_to(ctx.plugin)
+            destination.mkdir()
+            for name in files:
+                if not name.endswith(".ubtplugin.csproj.props"):
+                    (destination / name).hardlink_to(source / name)
     fixture = plugin / "Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp"
     fixture.hardlink_to(ctx.root / "Source/Infrastructure/Fixtures/BlueprintAsset.cpp.in")
 
