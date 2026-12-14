@@ -30,7 +30,7 @@ UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. 
 | Reader | Guide |
 | --- | --- |
 | Game developer or publisher | Install the plugin, connect gameplay and publish an SDK with local Mod packaging tools. [Game developer guide](Docs/GameDeveloperGuide.md) |
-| Mod author | Install the game SDK, create a Mod and package and test it. [Mod author guide](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) |
+| Mod author | Install the game SDK, create a Mod and package and test it. [Mod author guide](UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) |
 | Framework contributor or maintainer | Build the tools and TestSuite, run checks, follow coding standards and publish API documentation. [Framework development](Docs/Development.md) |
 | Reader of framework behavior | Review component responsibilities and runtime, multiplayer, save and trust contracts. [Framework design](Docs/Design.md) · [API reference](Docs/API/README.md) |
 

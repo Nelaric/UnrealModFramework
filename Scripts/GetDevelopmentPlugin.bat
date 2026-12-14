@@ -3,7 +3,7 @@
 setlocal DisableDelayedExpansion
 
 for %%D in ("%~dp0..") do set "root=%%~fD"
-set "source=%root%\ModRuntime"
+set "source=%root%\UnrealPlugins\ModRuntime"
 set "tools=%source%\Tools\build"
 set "arch=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "arch=%PROCESSOR_ARCHITEW6432%"
@@ -19,7 +19,7 @@ if not exist "%source%\ModRuntime.uplugin" (
     exit /b 1
 )
 if not exist "%tools%\ModTool\ModTool.exe" (
-    echo Build ModTool with ModRuntime\Tools\Build.bat first. 1>&2
+    echo Build ModTool with UnrealPlugins\ModRuntime\Tools\Build.bat first. 1>&2
     exit /b 1
 )
 if not exist "%vendor%\libclang\bin\libclang.dll" goto missing_dependency

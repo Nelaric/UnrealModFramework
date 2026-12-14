@@ -30,7 +30,7 @@ UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.
 | 读者 | 指南 |
 | --- | --- |
 | 游戏开发者或发行方 | 安装插件、接入玩法并发布带本机打包工具的游戏 SDK。 [游戏开发者指南](Docs/GameDeveloperGuide.zh-CN.md) |
-| Mod 作者 | 安装游戏 SDK、制作 Mod、打包并验证。 [Mod 作者指南](ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) |
+| Mod 作者 | 安装游戏 SDK、制作 Mod、打包并验证。 [Mod 作者指南](UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) |
 | 框架贡献者或维护者 | 构建工具和 TestSuite、执行检查、遵循编码规范并发布 API 文档。 [框架开发指南](Docs/Development.zh-CN.md) |
 | 查阅框架行为的读者 | 了解组件职责及运行时、多人、存档和信任契约。 [框架设计](Docs/Design.zh-CN.md) · [API 参考](Docs/API/README.zh-CN.md) |
 
