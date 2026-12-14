@@ -1,6 +1,6 @@
 <!-- Copyright (c) 2026 Nelaric Contributors -->
-<Project Sdk="Microsoft.NET.Sdk">
-	<Import Project="ModRuntime.ubtplugin.csproj.props" Condition="Exists('ModRuntime.ubtplugin.csproj.props')" />
+<Project>
+	<Import Project="$(MSBuildProjectFullPath).props" Condition="Exists('$(MSBuildProjectFullPath).props')" />
 	<Import
 		Project="$(EngineDir)/Source/Programs/Shared/UnrealEngine.csproj.props"
 		Condition="Exists('$(EngineDir)/Source/Programs/Shared/UnrealEngine.csproj.props')"
@@ -13,15 +13,17 @@
 		<!-- Preserve the exporter name recorded in UBT manifests. -->
 		<AssemblyName>ModRuntime.Uht</AssemblyName>
 		<RootNamespace>Mod.UHT</RootNamespace>
-		<OutputPath>../../Binaries/DotNET/UnrealBuildTool/Plugins/ModRuntime/</OutputPath>
+		<OutputPath>$(MSBuildThisFileDirectory)../../Binaries/DotNET/UnrealBuildTool/Plugins/ModRuntime/</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
 		<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
 		<GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
 		<Nullable>enable</Nullable>
 		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 	</PropertyGroup>
 	<ItemGroup>
-		<Compile Include="../Runtime/Core/HAL/Private/UHT/ToolPlatform.cs" Link="Platform/ToolPlatform.cs" />
+		<Compile Include="$(MSBuildThisFileDirectory)*.cs" />
+		<Compile Include="$(MSBuildThisFileDirectory)../Runtime/Core/HAL/Private/UHT/ToolPlatform.cs" Link="Platform/ToolPlatform.cs" />
 		<Reference Include="EpicGames.Build">
 			<HintPath>$(EngineDir)/Binaries/DotNET/UnrealBuildTool/EpicGames.Build.dll</HintPath>
 			<Private>false</Private>

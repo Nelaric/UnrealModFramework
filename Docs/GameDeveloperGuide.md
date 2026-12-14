@@ -12,15 +12,15 @@ Obtain the distribution for the build computer's operating system and architectu
 
 | Build host | C++20 toolchain | Build ModTool | Export distribution |
 | --- | --- | --- | --- |
-| Windows x64 | MSVC and Windows SDK | `.\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline. The export command writes the plugin to `ModRuntime/Intermediate/Dist/ModRuntime/` and includes only the host packages for CMake and libclang. The game target can differ from the build host.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline. The export command writes the plugin to `UnrealPlugins/ModRuntime/Intermediate/Dist/ModRuntime/` and includes only the host packages for CMake and libclang. The game target can differ from the build host.
 
 Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
-The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
+The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../UnrealPlugins/ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
 
 The authoring SDK compiles C++ to standard wasm32. Windows, macOS, Linux, iOS and Android games all use Wasmtime's `pulley64` target. Custom Wasmtime builds must include Cranelift to translate WASM into interpreter bytecode and Pulley to execute it. The host needs no native JIT for Mods.
 
@@ -89,7 +89,7 @@ The API reference lists available integration entry points and signatures. [API 
 
 ### Publish Blueprint behavior parents
 
-MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Build the host
 
@@ -189,4 +189,4 @@ Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gam
 3. Click **打包 Mod** in the editor toolbar. For a project with assets, select one target and check the platform and architecture suffix on the result in `Saved/PackagedMods/`. WASM-only packages skip cooking and have no target suffix. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify WASM and Blueprint calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 
-The SDK ships a separate guide for authors who need the full manifest and callback workflow. [Mod author guide](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
+The SDK ships a separate guide for authors who need the full manifest and callback workflow. [Mod author guide](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)

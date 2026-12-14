@@ -12,11 +12,11 @@ Use Python 3.12 and a native C++20 toolchain. Build ModTool from the repository 
 
 | Host | Toolchain | Command |
 | --- | --- | --- |
-| Windows x64 | MSVC and Windows SDK | `.\ModRuntime\Tools\Build.bat` |
-| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` |
-| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh ModRuntime/Tools/Build.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` |
 
-The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline.
 
 Use `ModTool --help` to find a command group and `ModTool <group> --help` to list its public commands. Run `ModTool <group> <command> --help` for that command's named options. Command-line syntax errors return status 64. Diagnostics go to standard error so callers can read results from standard output.
 

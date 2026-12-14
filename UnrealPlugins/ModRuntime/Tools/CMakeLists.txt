@@ -69,7 +69,7 @@ endif()
 
 set(license_root "${CMAKE_CURRENT_SOURCE_DIR}/..")
 if(NOT EXISTS "${license_root}/LICENSE")
-    set(license_root "${license_root}/..")
+    set(license_root "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
 endif()
 add_custom_command(TARGET ModTool POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:ModTool>/Licenses"

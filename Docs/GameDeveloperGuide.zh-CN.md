@@ -12,15 +12,15 @@
 
 | 构建平台 | C++20 工具链 | 构建 ModTool | 导出发行物 |
 | --- | --- | --- | --- |
-| Windows x64 | MSVC 和 Windows SDK | `.\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux x64 | GNU C++ | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC 和 Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。导出命令将插件写入 `ModRuntime/Intermediate/Dist/ModRuntime/`，仅携带当前宿主所需的 CMake 和 libclang。游戏目标平台可以与构建宿主不同。
+构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `UnrealPlugins/ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。导出命令将插件写入 `UnrealPlugins/ModRuntime/Intermediate/Dist/ModRuntime/`，仅携带当前宿主所需的 CMake 和 libclang。游戏目标平台可以与构建宿主不同。
 
 将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
 
-插件已包含 [Wasmtime 48.0.11 头文件和静态库](../ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
+插件已包含 [Wasmtime 48.0.11 头文件和静态库](../UnrealPlugins/ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
 
 作者 SDK 将 C++ 编译为标准 wasm32。Windows、macOS、Linux、iOS 和 Android 游戏都使用 Wasmtime 的 `pulley64` 目标。自备的 Wasmtime 必须包含 Cranelift 和 Pulley。前者把 WASM 转成解释器字节码，后者执行字节码。开发者无需为 Mod 开启原生 JIT。
 
@@ -89,7 +89,7 @@ World 计划和服务绑定就绪后，宿主向声明了 `OnModWorldReady` 的�
 
 ### 发布蓝图行为父类
 
-MDT 使用与 C++ SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+MDT 使用与 C++ SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## 构建宿主
 
@@ -189,4 +189,4 @@ GameInstance 的加载完成回调可以初始化 Mod 自有状态。World 计�
 3. 点击编辑器工具栏的 **打包 Mod**。含资源时选择一个目标，确认 `Saved/PackagedMods/` 中的文件带有对应平台和架构后缀。纯 WASM 包跳过 Cook，文件名不带平台后缀。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用 WASM 和蓝图回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 
-作者 SDK 随附独立指南，供编写完整扩展清单及使用回调。 [Mod 作者指南](../ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
+作者 SDK 随附独立指南，供编写完整扩展清单及使用回调。 [Mod 作者指南](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)

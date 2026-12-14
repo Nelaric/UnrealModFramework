@@ -4,7 +4,7 @@
 set -eu
 
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
-source="$root/ModRuntime"
+source="$root/UnrealPlugins/ModRuntime"
 tools="$source/Tools/build"
 case "$(uname -s):$(uname -m)" in
     Linux:x86_64|Linux:amd64) package=Linux-x64; library=libclang.so ;;
@@ -21,7 +21,7 @@ if [ ! -f "$source/ModRuntime.uplugin" ]; then
 fi
 
 if [ ! -x "$tools/ModTool/ModTool" ]; then
-    echo "Build ModTool with sh ModRuntime/Tools/Build.sh first." >&2
+    echo "Build ModTool with sh UnrealPlugins/ModRuntime/Tools/Build.sh first." >&2
     exit 1
 fi
 for file in "$clang_root/lib/$library" "$clang_root/lib/clang/21/include/stddef.h" "$vendor/CMake/$package/bin/cmake"; do
