@@ -59,7 +59,11 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ModRuntime",
+			"Name": "ModFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "ModExtensions_Distribution",
 			"Enabled": true
 		}
 	],

@@ -85,7 +85,7 @@ def build_report(scan: dict, headers: dict[str, Path]) -> dict:
         if unit["status"] != "parsed":
             continue
         for header in unit["headers"]:
-            path = "UnrealPlugins/ModRuntime/" + header["file"]
+            path = "UnrealPlugins/" + header["file"]
             if path in headers:
                 skipped = {line for first, last in header["skipped"] for line in range(first, last + 1)}
                 if path not in covered:
@@ -94,7 +94,7 @@ def build_report(scan: dict, headers: dict[str, Path]) -> dict:
                     # A branch is unseen only when every unit that reaches this header skips it.
                     covered[path].intersection_update(skipped)
         for facts in unit["declarations"]:
-            path = "UnrealPlugins/ModRuntime/" + facts["file"]
+            path = "UnrealPlugins/" + facts["file"]
             if path not in headers:
                 continue
             declaration = {**facts, "file": path}
@@ -194,7 +194,7 @@ def main() -> int:
             raise ValueError("The target did not publish a UHT generation request")
         # Keep parser failures and timeouts outside the process writing the report.
         result = subprocess.run(
-            [sys.executable, Path(__file__).with_name("header_doc_ast.py"), request, plugin],
+            [sys.executable, Path(__file__).with_name("header_doc_ast.py"), request, plugin.parent],
             capture_output=True,
             encoding="utf-8",
             timeout=180,

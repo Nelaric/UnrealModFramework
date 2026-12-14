@@ -34,11 +34,13 @@ def verify_exporter(context, project):
         libraries = {Path(item["Path"]).stem for item in receipt["BuildProducts"] if item["Type"] == "DynamicLibrary"}
         require(any(name.endswith("-ModAPI") for name in libraries), "Editor receipt is missing the ModAPI module")
     adapters = [
-        Path(entry).resolve(strict=True) for entry in manifest["UhtPlugins"] if Path(entry).name == "ModRuntime.Uht.dll"
+        Path(entry).resolve(strict=True)
+        for entry in manifest["UhtPlugins"]
+        if Path(entry).name == "ModFramework.Uht.dll"
     ]
     require(
         len(adapters) == 1 and adapters[0].is_relative_to(context.plugin.resolve(strict=True)),
-        f"Expected the repository ModRuntime UHT exporter, got {adapters}",
+        f"Expected the repository ModFramework UHT exporter, got {adapters}",
     )
     return manifest
 
@@ -93,9 +95,11 @@ def module_graph(context, project):
 
 
 def editor_modules(context):
-    project = read_json(context.plugin / "ModRuntime.uplugin")
     return {"UnrealEd"} | {
-        item["Name"] for item in project["Modules"] if item["Type"] in {"Editor", "EditorNoCommandlet", "UncookedOnly"}
+        item["Name"]
+        for name in ("ModFramework", "ModExtensions_Distribution")
+        for item in read_json(context.plugin.parent / name / f"{name}.uplugin")["Modules"]
+        if item["Type"] in {"Editor", "EditorNoCommandlet", "UncookedOnly"}
     }
 
 
