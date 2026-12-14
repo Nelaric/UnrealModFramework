@@ -13,7 +13,8 @@
 		<!-- Preserve the exporter name recorded in UBT manifests. -->
 		<AssemblyName>ModRuntime.Uht</AssemblyName>
 		<RootNamespace>Mod.UHT</RootNamespace>
-		<OutputPath>$(MSBuildThisFileDirectory)../../Binaries/DotNET/UnrealBuildTool/Plugins/ModRuntime/</OutputPath>
+		<!-- UBT's incremental glob matcher rejects parent segments inside an absolute exclusion. -->
+		<OutputPath>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../../Binaries/DotNET/UnrealBuildTool/Plugins/ModRuntime'))</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
 		<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
