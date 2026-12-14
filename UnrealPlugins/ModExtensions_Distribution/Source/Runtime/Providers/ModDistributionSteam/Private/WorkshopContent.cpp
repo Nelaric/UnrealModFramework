@@ -3,6 +3,7 @@
  * @brief Owns Workshop content transfers and the two-stage publish process.
  * @details The host retains authority over client downloads and login.
  */
+#if UMF_WITH_STEAM_WORKSHOP
 #include "WorkshopRequest.h"
 
 #include "HAL/PlatformTime.h"
@@ -164,3 +165,4 @@ void FWorkshopRequest::ReportProgress()
 	}
 }
 } // namespace Mod::Distribution::Steam
+#endif

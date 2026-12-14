@@ -16,7 +16,8 @@
 		},
 		{
 			"Name": "OnlineSubsystem",
-			"Enabled": true
+			"Enabled": true,
+			"Optional": true
 		},
 		{
 			"Name": "SteamShared",
@@ -30,7 +31,8 @@
 				"Game",
 				"Client",
 				"Editor"
-			]
+			],
+			"Optional": true
 		}
 	],
 	"Modules": [

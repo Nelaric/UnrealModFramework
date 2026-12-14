@@ -43,7 +43,7 @@ Type=Steam
 LoginMode=Auto
 ~~~
 
-Steam Workshop supports Win64, Linux and Mac clients. The host initializes Steam and dispatches callbacks. Other options include `Modio`, `Nexus`, HTTP and custom providers. Custom plugins depend on `ModExtensions_Distribution`, link `ModDistribution` and register a factory with `Mod::Distribution::RegisterProviderFactory`. Use `Auto` to reuse platform sessions or `Explicit` with `SetSession` or `SetSessionService` to supply the game's login. Keep user credentials out of the INI.
+The extension registers Workshop when SteamShared and the Steamworks SDK are available. Without OnlineSubsystem, mod.io can still use sessions supplied by the game. Steam Workshop supports Win64, Linux and Mac clients. The host initializes Steam and dispatches callbacks. Other options include `Modio`, `Nexus`, HTTP and custom providers. Custom plugins depend on `ModExtensions_Distribution`, link `ModDistribution` and register a factory with `Mod::Distribution::RegisterProviderFactory`. Use `Auto` to reuse platform sessions or `Explicit` with `SetSession` or `SetSessionService` to supply the game's login. Keep user credentials out of the INI.
 
 Link `ModManagement` for installation, profiles, `UModImportTask::ImportMod(ModPath)` and file picker bridges. Pass a readable path, an authorized Android content URI or a retained Apple picker reference. The extension refreshes the inventory after manual additions and removals and supplies the selected startup paths to the framework. Online publishing in the Editor uses `ModPublishing`.
 

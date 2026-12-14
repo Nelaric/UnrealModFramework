@@ -3,6 +3,7 @@
  * @brief Stages single-file Workshop uploads and delivers downloads without
  * replacing existing files or following a remote filename.
  */
+#if UMF_WITH_STEAM_WORKSHOP
 #include "WorkshopTransfer.h"
 
 #include "Async/Async.h"
@@ -159,3 +160,4 @@ int64 FWorkshopTransfer::GetSize() const
 	return Size.load();
 }
 } // namespace Mod::Distribution::Steam
+#endif

@@ -43,7 +43,7 @@ Type=Steam
 LoginMode=Auto
 ~~~
 
-Steam Workshop 适用于 Win64、Linux 和 macOS 客户端，宿主负责初始化 Steam 并分发回调。还可选择 `Modio`、`Nexus`、HTTP 或自定义平台。自定义插件依赖 `ModExtensions_Distribution`，在模块中依赖 `ModDistribution` 并通过 `Mod::Distribution::RegisterProviderFactory` 注册平台。使用 `Auto` 复用平台会话，或使用 `Explicit` 并通过 `SetSession` 或 `SetSessionService` 接入游戏的登录服务。请勿把用户凭据写入配置。
+构建时检测可选的引擎组件。缺少 SteamShared 或 Steamworks SDK 时，扩展不注册 Workshop。没有 OnlineSubsystem 时，mod.io 仍可使用游戏传入的会话。Steam Workshop 适用于 Win64、Linux 和 macOS 客户端，宿主负责初始化 Steam 并分发回调。还可选择 `Modio`、`Nexus`、HTTP 或自定义平台。自定义插件依赖 `ModExtensions_Distribution`，在模块中依赖 `ModDistribution` 并通过 `Mod::Distribution::RegisterProviderFactory` 注册平台。使用 `Auto` 复用平台会话，或使用 `Explicit` 并通过 `SetSession` 或 `SetSessionService` 接入游戏的登录服务。请勿把用户凭据写入配置。
 
 安装、配置方案、`UModImportTask::ImportMod(ModPath)` 和文件选择器桥接接口由 `ModManagement` 提供。传入可读路径、Android 授权的内容 URI 或 Apple 选择器保留的引用。扩展负责刷新手动放入或移出的 Mod，并根据策略向核心提供启动列表。编辑器在线发布使用 `ModPublishing`。
 

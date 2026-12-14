@@ -3,11 +3,13 @@
  * @brief Registers the Steam provider and drains game-thread work before
  * the host tears down its Steam client.
  */
+#include "Modules/ModuleManager.h"
+
+#if UMF_WITH_STEAM_WORKSHOP
 #include "WorkshopRequest.h"
 
 #include "Containers/Ticker.h"
 #include "Misc/CoreDelegates.h"
-#include "Modules/ModuleManager.h"
 
 namespace Mod::Distribution::Steam
 {
@@ -154,3 +156,7 @@ private:
 } // namespace Mod::Distribution::Steam
 
 IMPLEMENT_MODULE(Mod::Distribution::Steam::FSteamDistributionModule, ModDistributionSteam)
+#else
+// Leave the factory unregistered when the host engine omits Steamworks.
+IMPLEMENT_MODULE(FDefaultModuleImpl, ModDistributionSteam)
+#endif

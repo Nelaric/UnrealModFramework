@@ -3,6 +3,7 @@
  * @brief Runs Workshop operations on the game thread while the host owns
  * the Steam login, API lifetime and callback pump.
  */
+#if UMF_WITH_STEAM_WORKSHOP
 #include "WorkshopRequest.h"
 
 #include "HAL/PlatformTime.h"
@@ -571,3 +572,4 @@ void FWorkshopRequest::Finish(FModProviderResult Result)
 	}
 }
 } // namespace Mod::Distribution::Steam
+#endif

@@ -6,11 +6,14 @@
 #include "HAL/PlatformProperties.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
-#include "Interfaces/OnlineIdentityInterface.h"
 #include "Misc/Base64.h"
 #include "Misc/Paths.h"
-#include "OnlineSubsystem.h"
 #include "PlatformHttp.h"
+
+#if UMF_MODIO_WITH_OSS
+#include "Interfaces/OnlineIdentityInterface.h"
+#include "OnlineSubsystem.h"
+#endif
 
 namespace Mod::Distribution::Modio
 {
@@ -132,6 +135,7 @@ void FOperation::Start(const FProviderContext& Context)
 
 void FOperation::TrySteam(int32 LocalUserIndex)
 {
+#if UMF_MODIO_WITH_OSS
 	// Steam has one local account. Never substitute it for another split-screen player or a server session.
 	const FName SteamName(TEXT("STEAM"));
 	IOnlineSubsystem* Steam = LocalUserIndex == 0 && IOnlineSubsystem::DoesInstanceExist(SteamName)
@@ -171,6 +175,10 @@ void FOperation::TrySteam(int32 LocalUserIndex)
 		              });
 	    });
 	Identity->GetLinkedAccountAuthToken(LocalUserIndex, TEXT("App"), Callback);
+#else
+	Fail(TEXT("LoginRequired"), TEXT("Provide a mod.io session. This build has no platform identity service."),
+	     Website + TEXT("/me/access"));
+#endif
 }
 
 void FOperation::ExchangeSteam(const TArray<uint8>& Ticket)

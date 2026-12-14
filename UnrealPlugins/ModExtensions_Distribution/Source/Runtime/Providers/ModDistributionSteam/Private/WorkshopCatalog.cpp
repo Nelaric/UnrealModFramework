@@ -4,6 +4,7 @@
  * @details Developer metadata carries the actual GUID. Search keys index
  * that metadata, and the UMF tag selects items on user-list queries.
  */
+#if UMF_WITH_STEAM_WORKSHOP
 #include "WorkshopCatalog.h"
 
 #include "Dom/JsonObject.h"
@@ -384,3 +385,4 @@ bool ApplyPublication(ISteamUGC& UGC, UGCUpdateHandle_t Update, const FModProvid
 	       UGC.SetItemContent(Update, TCHAR_TO_UTF8(*Folder));
 }
 } // namespace Mod::Distribution::Steam
+#endif
