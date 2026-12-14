@@ -1,0 +1,4 @@
+<!-- Copyright (c) 2026 Nelaric Contributors -->
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="ModFramework.Uht.props" />
+</Project>

@@ -4,31 +4,54 @@
 
 # 游戏开发者指南
 
-启用 ModRuntime、开放玩法能力、生成游戏 SDK，并发布版本匹配的游戏和 Mod 作者 SDK。UnrealModFramework 面向 UE 5.6.1 及更高版本。使用游戏构建所需的 UE 安装、平台 SDK 和工具链。按作者采用的 Editor 平台、架构和 BuildId 构建作者 SDK。
+启用 ModFramework、开放玩法能力、生成游戏 SDK，并发布版本匹配的游戏和 Mod 作者 SDK。UnrealModFramework 面向 UE 5.6.1 及更高版本。使用游戏构建所需的 UE 安装、平台 SDK 和工具链。按作者采用的 Editor 平台、架构和 BuildId 构建作者 SDK。
 
-## 安装 ModRuntime
+## 安装 ModFramework
 
 获取与构建机器操作系统和架构匹配的发行物。从框架仓库导出时，在仓库根目录运行以下命令。
 
 | 构建平台 | C++20 工具链 | 构建 ModTool | 导出发行物 |
 | --- | --- | --- | --- |
-| Windows x64 | MSVC 和 Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC 和 Windows SDK | `.\UnrealPlugins\ModFramework\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModFramework/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh UnrealPlugins/ModFramework/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `UnrealPlugins/ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。导出命令将插件写入 `UnrealPlugins/ModRuntime/Intermediate/Dist/ModRuntime/`，仅携带当前宿主所需的 CMake 和 libclang。游戏目标平台可以与构建宿主不同。
+构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `UnrealPlugins/ModFramework/Tools/build/ModTool/`。UHT 直接使用 `UnrealPlugins/ModFramework/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。导出命令将插件写入 `UnrealPlugins/ModFramework/Intermediate/Dist/ModFramework/`，仅携带当前宿主所需的 CMake 和 libclang。游戏目标平台可以与构建宿主不同。
 
-将发行物复制到 `<游戏>/Plugins/ModRuntime/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModRuntime`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
+将发行物复制到 `<游戏>/Plugins/ModFramework/`，在 UE C++ 工程的插件设置或 `.uproject` 中启用 `ModFramework`。打开 Editor 前按[宿主构建流程](#构建宿主)编译。安装后的原生工具位于插件的 `Tools/build/<tool>/`。
 
-插件已包含 [Wasmtime 48.0.11 头文件和静态库](../UnrealPlugins/ModRuntime/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
+插件已包含 [Wasmtime 48.0.11 头文件和静态库](../UnrealPlugins/ModFramework/ThirdParty/Wasmtime/README.md)，支持 Windows 和 Linux x64、macOS x64 和 ARM64、Android ARM64 以及 iOS/iPadOS ARM64 真机。常规构建直接使用目标平台对应的依赖，无需单独下载或编译 Wasmtime。
 
 作者 SDK 将 C++ 编译为标准 wasm32。Windows、macOS、Linux、iOS 和 Android 游戏都使用 Wasmtime 的 `pulley64` 目标。自备的 Wasmtime 必须包含 Cranelift 和 Pulley。前者把 WASM 转成解释器字节码，后者执行字节码。开发者无需为 Mod 开启原生 JIT。
 
+## 可选的发行扩展
+
+将同一次导出生成的 `Dist/ModExtensions_Distribution/` 复制到游戏的 `Plugins/ModExtensions_Distribution/`，在工程中启用 `ModExtensions_Distribution`。两个插件目录平级。仅需基础加载的游戏可以只安装核心。
+
+升级时，使用 `ModFramework` 替换 `.uproject`、其他插件和宿主 SDK 中的旧插件名 `ModRuntime`，重新生成宿主 SDK，移出旧插件副本。把对独立插件 `ModDistributionSteam`、`ModDistributionModio`、`ModDistributionNexus` 的引用改为 `ModExtensions_Distribution`。这三个适配器保留原模块名。将旧的 `ModCookTargets` 数组从 `[ModDistribution]` 移至 `[ModSDK]`。若停用扩展且游戏原先禁止手动放置，请将 `[ModLoader]` 下的 `bLoadAtStartup` 设为 `False`，或由游戏绑定自己的启动来源。
+
+~~~ini
+[ModDistribution]
+bEnablePlatformDownloads=True
+bEnableLocalModPlacement=True
+bEnableModImport=True
++EnabledProviders=Workshop
+DefaultProvider=Workshop
+
+[ModDistribution.Provider.Workshop]
+Type=Steam
+LoginMode=Auto
+~~~
+
+Steam Workshop 适用于 Win64、Linux 和 macOS 客户端，宿主负责初始化 Steam 并分发回调。还可选择 `Modio`、`Nexus`、HTTP 或自定义平台。自定义插件依赖 `ModExtensions_Distribution`，在模块中依赖 `ModDistribution` 并通过 `Mod::Distribution::RegisterProviderFactory` 注册平台。使用 `Auto` 复用平台会话，或使用 `Explicit` 并通过 `SetSession` 或 `SetSessionService` 接入游戏的登录服务。请勿把用户凭据写入配置。
+
+安装、配置方案、`UModImportTask::ImportMod(ModPath)` 和文件选择器桥接接口由 `ModManagement` 提供。传入可读路径、Android 授权的内容 URI 或 Apple 选择器保留的引用。扩展负责刷新手动放入或移出的 Mod，并根据策略向核心提供启动列表。编辑器在线发布使用 `ModPublishing`。
+
 ## 配置游戏的 Mod 设置
 
-在游戏编辑器的关卡工具栏中，点击 PIE 播放控件右侧的 **Mod Logo**。选择 **Mod 相关设置** 进入 **项目设置 → 插件 → Mod**，或选择 **问题反馈** 打开 [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues)。
+在游戏编辑器的关卡工具栏中，点击 PIE 播放控件右侧的 **Mod Logo**。选择 **Mod 相关设置** 进入 **项目设置 → 插件 → Mod Framework**，或选择 **问题反馈** 打开 [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues)。
 
-设置页将改动保存到 `Config/DefaultGameMod.ini`。在 **启用的分发平台** 中添加实例名后，可展开 **平台实例设置** 配置对应平台。移除实例会保留它的配置节。
+两个页面将改动保存到 `Config/DefaultGameMod.ini`。启用发行扩展后，在 **项目设置 → 插件 → Mod Distribution** 的 **启用的分发平台** 中添加实例名后，可展开 **平台实例设置** 配置对应平台。移除实例会保留它的配置节。
 
 升级已有工程时，将 `DefaultGame.ini` 中的 `[ModLoader]`、`[ModDistribution]`、`[ModDistribution.Provider.<实例名>]` 和 `[ModManagement]` 原样移入新文件，保留数组操作符。`[ModExportMetadata]` 保持原位。把 `Config/ModSDK.json` 中的三个字段改写到同一文件的 `[ModSDK]` 节。框架不再读取旧位置的 Mod 设置。
 
@@ -49,7 +72,7 @@ NativeNamespace=Example
 | --- | --- |
 | `UModAPIHostSubsystem`、`UModExtensionSubsystem`、Hook、事件、服务、存档和网络握手 | `ModEnv` |
 | 游戏 API 注册表、导出类型、对象绑定和权限 | `ModAPI` |
-| `IModLoaderModule` 和归档安装 | `ModLoader` |
+| `IModLoaderModule` 和归档挂载 | `ModLoader` |
 
 `UModAPIHostSubsystem` 和 `UModExtensionSubsystem` 的 C++ 名称保持不变，反射路径分别为 `/Script/ModEnv.ModAPIHostSubsystem` 和 `/Script/ModEnv.ModExtensionSubsystem`。使用 `ExportMetadata.ConfigureExportModule` 的模块会自动获得 `ModEnv` 依赖。游戏代码无需直接初始化 Wasmtime 或两种执行器。
 
@@ -89,7 +112,7 @@ World 计划和服务绑定就绪后，宿主向声明了 `OnModWorldReady` 的�
 
 ### 发布蓝图行为父类
 
-MDT 使用与 C++ SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
+MDT 使用与 C++ SDK 相同的显式导出契约，在 `GameExport` 中生成具有 UE 反射的 `UModBehavior` 子类。发布匹配的作者 SDK，并在游戏发行版中安装其宿主版本。例如，公开投影 `BP_ThirdPersonCharacter` 在蓝图父类选择器中显示为 **BP_ThirdPersonCharacter Mod Behavior**，在 C++ 中使用 `UBP_ThirdPersonCharacterModBehavior`。继承的覆写作用于兼容的现有游戏角色。打包前，用匹配的作者 SDK Cook Mod 蓝图。 [Mod 作者指南](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图)
 
 ## 构建宿主
 
@@ -140,7 +163,7 @@ SDK 的打包程序与导出签名编入编辑器模块。Cook 使用 Mod 自己
 
 ## 安装与准入 Mod 包
 
-`ModManagement` 负责安装清单和启用配置，将选中的路径和版本交给 `ModLoader`。`ModEnv` 在 GameInstance 中固定选择并启动执行器。Mod ID 采用作者工程 `[Mod] Guid` 的 32 位小写数字格式。可用 `+PinnedVersions=<ModId>=<版本>` 选择一个发行版。版本号只用于选择，含 UE 资产时还需批准所选平台文件的 SHA-256。
+启用发行扩展时，`ModManagement` 负责安装清单和启用配置，将选中的路径和版本交给 `ModLoader`。`ModEnv` 在 GameInstance 中固定选择并启动执行器。Mod ID 采用作者工程 `[Mod] Guid` 的 32 位小写数字格式。可用 `+PinnedVersions=<ModId>=<版本>` 选择一个发行版。版本号只用于选择，含 UE 资产时还需批准所选平台文件的 SHA-256。
 
 `.mod` 归档逐项列出实现类 ID、直接 SDK 父类、作用域、执行器、入口和回调。包可以包含 WASM、Cooked 蓝图行为或两者。宿主核对资源目标、归档、玩法契约和授权。任何必需实现准备失败都会拒绝整包计划。
 
@@ -189,4 +212,4 @@ GameInstance 的加载完成回调可以初始化 Mod 自有状态。World 计�
 3. 点击编辑器工具栏的 **打包 Mod**。含资源时选择一个目标，确认 `Saved/PackagedMods/` 中的文件带有对应平台和架构后缀。纯 WASM 包跳过 Cook，文件名不带平台后缀。出错时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 将完整包安装到匹配的暂存游戏。检查准入、资产发现和加载、材质、World 行为、一个未授权或不兼容的场景，以及关闭行为。使用 WASM 和蓝图回调、多人或存档时分别验收。按实际引擎、架构、配置、内容后端及渲染环境记录已验证的发行组合。链接、Cook 和归档检查分别覆盖各自阶段。
 
-作者 SDK 随附独立指南，供编写完整扩展清单及使用回调。 [Mod 作者指南](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)
+作者 SDK 随附独立指南，供编写完整扩展清单及使用回调。 [Mod 作者指南](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)

@@ -20,7 +20,9 @@ UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 支持。游戏开�
 
 ## 环境与项目状态
 
-UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.1。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。目标包括 Windows 和 Linux 的 x86_64、Android 和 iOS / iPadOS 的 ARM64，以及 macOS 的 x86_64 与 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModRuntime 处于预发行开发阶段。
+UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.1。使用与游戏发行版本及实际 Editor 构建匹配的作者 SDK。目标包括 Windows 和 Linux 的 x86_64、Android 和 iOS / iPadOS 的 ARM64，以及 macOS 的 x86_64 与 ARM64。具体游戏已验证的平台、配置和内容后端由发行方说明。ModFramework 处于预发行开发阶段。
+
+游戏只需安装 **ModFramework** 即可开发、构建和加载 Mod。需要平台账号、下载、导入、管理或在线发布时，再安装同级插件 **ModExtensions_Distribution**。
 
 > [!WARNING]
 > 当前 `main` 分支的代码已可用于游戏端集成与测试，但在隔离加载机制就绪前（预计在 **`v1.0.0` or `v1.0.0-rc.0`** 前实现），**不建议在公开发布或已上线的项目中使用当前的非隔离动态库加载方式。**
@@ -30,7 +32,7 @@ UnrealModFramework 面向 UE 5.6.1 及更高版本。开发和 CI 使用 UE 5.6.
 | 读者 | 指南 |
 | --- | --- |
 | 游戏开发者或发行方 | 安装插件、接入玩法并发布带本机打包工具的游戏 SDK。 [游戏开发者指南](Docs/GameDeveloperGuide.zh-CN.md) |
-| Mod 作者 | 安装游戏 SDK、制作 Mod、打包并验证。 [Mod 作者指南](UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) |
+| Mod 作者 | 安装游戏 SDK、制作 Mod、打包并验证。 [Mod 作者指南](UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) |
 | 框架贡献者或维护者 | 构建工具和 TestSuite、执行检查、遵循编码规范并发布 API 文档。 [框架开发指南](Docs/Development.zh-CN.md) |
 | 查阅框架行为的读者 | 了解组件职责及运行时、多人、存档和信任契约。 [框架设计](Docs/Design.zh-CN.md) · [API 参考](Docs/API/README.zh-CN.md) |
 

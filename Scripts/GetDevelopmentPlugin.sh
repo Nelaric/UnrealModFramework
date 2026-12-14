@@ -4,7 +4,7 @@
 set -eu
 
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
-source="$root/UnrealPlugins/ModRuntime"
+source="$root/UnrealPlugins/ModFramework"
 tools="$source/Tools/build"
 case "$(uname -s):$(uname -m)" in
     Linux:x86_64|Linux:amd64) package=Linux-x64; library=libclang.so ;;
@@ -15,13 +15,13 @@ esac
 vendor="$source/Tools/ThirdParty"
 clang_root="$vendor/libclang"
 
-if [ ! -f "$source/ModRuntime.uplugin" ]; then
-    echo 'ModRuntime.uplugin is missing from this checkout.' >&2
+if [ ! -f "$source/ModFramework.uplugin" ]; then
+    echo 'ModFramework.uplugin is missing from this checkout.' >&2
     exit 1
 fi
 
 if [ ! -x "$tools/ModTool/ModTool" ]; then
-    echo "Build ModTool with sh UnrealPlugins/ModRuntime/Tools/Build.sh first." >&2
+    echo "Build ModTool with sh UnrealPlugins/ModFramework/Tools/Build.sh first." >&2
     exit 1
 fi
 for file in "$clang_root/lib/$library" "$clang_root/lib/clang/21/include/stddef.h" "$vendor/CMake/$package/bin/cmake"; do
@@ -34,14 +34,14 @@ done
 dist="$source/Intermediate/Dist"
 mkdir -p "$dist"
 dist=$(CDPATH= cd -P "$dist" && pwd)
-stage=$(mktemp -d "$dist/.ModRuntime-XXXXXXXX")
-plugin="$stage/ModRuntime"
+stage=$(mktemp -d "$dist/.ModFramework-XXXXXXXX")
+plugin="$stage/ModFramework"
 output_tools="$plugin/Tools/build"
 mkdir "$plugin"
 
-# Copy the plugin tree without existing build caches.
-(
-    cd "$source"
+# Both plugins are exported from source, without build caches or host-specific intermediates.
+copy_plugin() (
+    cd "$1"
     find . \( -path './Tools/build' -o -path './Tools/.tool' -o -path './ThirdParty/Wasmtime/.cache' \
         -o -path './Tools/ThirdParty/CMake' -o -path './Tools/ThirdParty/libclang' \
         -o -name Binaries -o -name Intermediate -o -name Saved \
@@ -54,10 +54,11 @@ mkdir "$plugin"
                 mkdir -p "$plugin/${file%/*}"
                 cp -p "$file" "$plugin/$file"
             done
-        ' sh "$plugin" {} +
+        ' sh "$2" {} +
+    cp -p "$root/LICENSE" "$root/NOTICE.md" "$2/"
 )
-cp -p "$root/LICENSE" "$root/NOTICE.md" "$plugin/"
 
+copy_plugin "$source" "$plugin"
 mkdir -p "$output_tools/ModTool"
 cp -p "$tools/ModTool/ModTool" "$output_tools/ModTool/"
 cp -pR "$tools/ModTool/Licenses" "$output_tools/ModTool/"
@@ -69,40 +70,34 @@ cp -pR "$clang_root/licenses" "$output_vendor/libclang/"
 cp -pR "$clang_root/lib/clang" "$output_vendor/libclang/lib/"
 cp -p "$clang_root/lib/$library" "$output_vendor/libclang/lib/"
 
-# Providers are sibling plugins, so a game only copies the adapters it ships.
-for provider in "$root"/Providers/ModDistribution*; do
-    [ -d "$provider" ] || continue
-    name=${provider##*/}
-    [ -f "$provider/$name.uplugin" ] || continue
-    destination="$dist/Providers/$name"
-    mkdir -p "$destination"
-    cp -p "$provider/$name.uplugin" "$destination/"
-    (
-        cd "$provider"
-        find Source -type f ! -name '*.modsource-lock' -exec sh -ec '
-            destination=$1
-            shift
-            for file; do
-                mkdir -p "$destination/${file%/*}"
-                cp -p "$file" "$destination/$file"
-            done
-        ' sh "$destination" {} +
-    )
-done
+extension=ModExtensions_Distribution
+mkdir "$stage/$extension"
+copy_plugin "$root/UnrealPlugins/$extension" "$stage/$extension"
 
-output="$dist/ModRuntime"
-if [ -e "$output" ] || [ -L "$output" ]; then
-    if [ ! -f "$output/ModRuntime.uplugin" ]; then
-        echo "Cannot replace '$output' because it is missing ModRuntime.uplugin." >&2
+for name in ModFramework "$extension"; do
+    if [ ! -f "$stage/$name/$name.uplugin" ]; then
+        echo "Missing $name.uplugin in the staged plugin." >&2
         exit 1
     fi
-    mv "$output" "$stage/previous"
-fi
-if ! mv "$plugin" "$dist"; then
-    if [ -e "$stage/previous" ] && [ ! -e "$output" ]; then
-        mv "$stage/previous" "$output"
+    if [ -e "$dist/$name" ] || [ -L "$dist/$name" ]; then
+        if [ ! -f "$dist/$name/$name.uplugin" ]; then
+            echo "Cannot replace '$dist/$name' because it is missing $name.uplugin." >&2
+            exit 1
+        fi
     fi
-    exit 1
-fi
+done
+
+for name in ModFramework "$extension"; do
+    output="$dist/$name"
+    if [ -e "$output" ]; then
+        mv "$output" "$stage/previous-$name"
+    fi
+    if ! mv "$stage/$name" "$dist"; then
+        if [ -e "$stage/previous-$name" ] && [ ! -e "$output" ]; then
+            mv "$stage/previous-$name" "$output"
+        fi
+        exit 1
+    fi
+    printf '%s\n' "$output"
+done
 rm -rf "$stage"
-printf '%s\n' "$output"
