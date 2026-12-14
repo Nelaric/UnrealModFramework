@@ -203,7 +203,7 @@ jobs:
         id: native
         working-directory: source
         run: |
-          cmake -S ModRuntime/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake -S UnrealPlugins/ModRuntime/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/umf-native" --target ModTool --parallel 2
       - name: Verify ModTool CLI
         if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
@@ -216,7 +216,7 @@ jobs:
         if: *builttools
         working-directory: source
         run: |
-          tools=ModRuntime/Tools
+          tools=UnrealPlugins/ModRuntime/Tools
           libclang="$PWD/$tools/ThirdParty/libclang/lib/libclang.so"
           test -f "$libclang"
           echo "FIXTURE_LIBCLANG=$libclang" >> "$GITHUB_ENV"

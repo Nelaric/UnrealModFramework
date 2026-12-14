@@ -37,8 +37,8 @@ def verify_exporter(context, project):
         Path(entry).resolve(strict=True) for entry in manifest["UhtPlugins"] if Path(entry).name == "ModRuntime.Uht.dll"
     ]
     require(
-        len(adapters) == 1 and adapters[0].is_relative_to(project / "Plugins/ModRuntime"),
-        f"Expected the installed ModRuntime UHT exporter, got {adapters}",
+        len(adapters) == 1 and adapters[0].is_relative_to(context.plugin.resolve(strict=True)),
+        f"Expected the repository ModRuntime UHT exporter, got {adapters}",
     )
     return manifest
 

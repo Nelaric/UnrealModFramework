@@ -14,8 +14,8 @@ from itertools import combinations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# The checkout root is needed when this script is run directly from Scripts/.
-sys.path.insert(0, str(ROOT))
+# Import the plugin's verification helper when invoked directly from Scripts/.
+sys.path.insert(0, str(ROOT / "UnrealPlugins"))
 from CI.native_cases import run_cases  # noqa: E402
 from ModRuntime.Tools.verify_macho_hooks import verify_target  # noqa: E402
 from test_metadata_bundle import (  # noqa: E402
@@ -28,7 +28,7 @@ from test_metadata_bundle import (  # noqa: E402
     variant,
 )
 
-EXPORT_HEADERS = ROOT / "ModRuntime/Source/Runtime/ExportMetadata/Public"
+EXPORT_HEADERS = ROOT / "UnrealPlugins/ModRuntime/Source/Runtime/ExportMetadata/Public"
 
 
 def write_json(path, document):
