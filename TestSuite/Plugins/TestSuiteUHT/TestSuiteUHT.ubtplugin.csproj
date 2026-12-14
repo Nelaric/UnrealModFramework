@@ -1,0 +1,9 @@
+<!-- Copyright (c) 2026 Nelaric Contributors -->
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- UE 5.6 discovers managed build plugins under the project but skips external plugin roots. -->
+	<PropertyGroup>
+		<TestSuiteRoot Condition="'$(UMF_TESTSUITE_ROOT)' == ''">$(MSBuildThisFileDirectory)../..</TestSuiteRoot>
+		<TestSuiteRoot Condition="'$(UMF_TESTSUITE_ROOT)' != ''">$(UMF_TESTSUITE_ROOT)</TestSuiteRoot>
+	</PropertyGroup>
+	<Import Project="$(TestSuiteRoot)/../UnrealPlugins/ModRuntime/Source/ModRuntimeUHT/ModRuntime.Uht.props" />
+</Project>

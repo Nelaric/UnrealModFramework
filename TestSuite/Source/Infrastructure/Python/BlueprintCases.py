@@ -3,6 +3,7 @@
 
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 from .Automation import check_case, run_automation
@@ -13,15 +14,42 @@ ASSET = "/Game/UMFTests/BP_ContractProbe"
 IDS = [f"api/{TYPE}/{i:032x}" for i in range(1, 5)]
 
 
+def authoring_plugins(ctx, root):
+    """Expose the private Blueprint fixture only in the authoring build."""
+    plugin = root / "ModRuntime"
+    plugin.mkdir()
+    (plugin / "ModRuntime.uplugin").hardlink_to(ctx.plugin / "ModRuntime.uplugin")
+    for name in ("Config", "Resources", "ThirdParty", "Tools"):
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(ctx.plugin / name), str(plugin / name))
+        else:
+            (plugin / name).symlink_to(ctx.plugin / name, target_is_directory=True)
+
+    # Private Blueprint types are not exported. Compile the extra translation unit in
+    # the module's own directory without ever adding it to the repository plugin.
+    for source, directories, files in (ctx.plugin / "Source").walk():
+        directories[:] = [name for name in directories if name not in {"obj", "Intermediate", "Binaries"}]
+        destination = plugin / source.relative_to(ctx.plugin)
+        destination.mkdir()
+        for name in files:
+            if not name.endswith(".ubtplugin.csproj.props"):
+                (destination / name).hardlink_to(source / name)
+    fixture = plugin / "Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp"
+    fixture.hardlink_to(ctx.root / "Source/Infrastructure/Fixtures/BlueprintAsset.cpp.in")
+
+
 def prepare_blueprint(ctx):
-    authoring = ctx.stage_host(ctx.run_dir / "BlueprintAuthoring", exports=False)
-    shutil.copy2(
-        ctx.root / "Source/Infrastructure/Fixtures/BlueprintAsset.cpp.in",
-        authoring.parent / "Plugins/ModRuntime/Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp",
-    )
-    output_of(ctx.ubt(authoring), "Build the isolated Blueprint authoring Editor")
-    content = authoring.parent / "Content"
-    run_automation(ctx, authoring, "Authoring", {**os.environ, "UMF_TEST_BP_DEST": str(content)})
+    # Keep the hard links on the repository volume even if the system temp folder is elsewhere.
+    intermediate = ctx.root / "Intermediate"
+    intermediate.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=intermediate, prefix="bp-") as plugins:
+        authoring_plugins(ctx, Path(plugins))
+        authoring = ctx.stage_host(ctx.run_dir / "BlueprintAuthoring", exports=False, plugin_root=Path(plugins))
+        output_of(ctx.ubt(authoring), "Build the isolated Blueprint authoring Editor")
+        content = authoring.parent / "Content"
+        run_automation(ctx, authoring, "Authoring", {**os.environ, "UMF_TEST_BP_DEST": str(content)})
     results = read_json(ctx.run_dir / "Automation-Authoring/Report/index.json")["tests"]
     case = "Nelaric.TestSuite.Authoring.BlueprintAsset"
     check_case(case, [r for r in results if r["fullTestPath"] == case])

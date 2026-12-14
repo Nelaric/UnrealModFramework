@@ -20,7 +20,7 @@ The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain t
 
 Use `ModTool --help` to find a command group and `ModTool <group> --help` to list its public commands. Run `ModTool <group> <command> --help` for that command's named options. Command-line syntax errors return status 64. Diagnostics go to standard error so callers can read results from standard output.
 
-Run `python Setup/ConfigureTestSuite.py` from the repository root. This installs the current distribution as `TestSuite/Plugins/ModRuntime`. Rerun it after changing the plugin or tools. If it reports a manually installed copy, move that copy before staging the repository distribution.
+TestSuite searches `../UnrealPlugins` through `AdditionalPluginDirectories` and builds the repository's ModRuntime sources directly. Remove any old generated installation at `TestSuite/Plugins/ModRuntime` before building. Preserve local edits in a manual installation first. The small `TestSuiteUHT` project registers the same exporter with UE 5.6, whose build tool only discovers managed build plugins in its standard search locations.
 
 Build TestSuite with the matching UE installation. This example is for Windows x64.
 

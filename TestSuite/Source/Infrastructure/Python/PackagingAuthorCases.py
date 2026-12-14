@@ -20,7 +20,7 @@ def build_editor_fixture(context):
     root = context.run_dir / "AuthorFixture"
     sdk = root / "Plugins/AuthorFixtureSDK"
     sdk.mkdir(parents=True)
-    runtime = context.root.parent / "ModRuntime"
+    runtime = context.plugin
     resources = runtime / "Tools/ModSDKTool/Resources/DevelopmentEditor"
     stage = root / "Stage.cmake"
     stage.write_text(

@@ -20,7 +20,7 @@
 
 用 `ModTool --help` 查看命令组，用 `ModTool <group> --help` 查看组内的公开命令。运行 `ModTool <group> <command> --help` 可查看对应命令的具名参数。命令行语法错误返回状态码 64。诊断写入标准错误，调用方可从标准输出读取结果。
 
-在仓库根目录运行 `python Setup/ConfigureTestSuite.py`，将当前发行物安装为 `TestSuite/Plugins/ModRuntime`。修改插件或工具后重新运行。若它报告已有手工安装，先移走该副本再安装仓库发行物。
+TestSuite 通过 `AdditionalPluginDirectories` 搜索 `../UnrealPlugins`，直接编译仓库中的 ModRuntime 源码。构建前请移除 `TestSuite/Plugins/ModRuntime` 中的旧安装副本。如有手工修改，请先保留自己的改动。UE 5.6 的构建工具仅在标准路径发现托管构建插件，因此工程通过 `TestSuiteUHT` 注册同一份导出器。
 
 使用匹配的 UE 安装构建 TestSuite。以下示例使用 Windows x64。
 

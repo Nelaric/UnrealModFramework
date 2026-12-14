@@ -80,10 +80,10 @@ runs:
       id: tools
       shell: bash
       run: python Scripts/CI/build_target.py setup
-    - name: Install ModRuntime
+    - name: Prepare Project And ModRuntime
       id: plugin
       shell: bash
-      run: python Scripts/CI/build_target.py install-plugin
+      run: python Scripts/CI/build_target.py prepare-project
     - name: Compile Project Editor
       id: build
       shell: bash

@@ -78,18 +78,17 @@ class TestContext:
     @property
     def plugin(self):
         if os.environ.get("UMF_TEST_PLUGIN", "success") != "success":
-            not_run("The TestSuite plugin installation did not complete.")
-        return self.root / "Plugins/ModRuntime"
+            not_run("The TestSuite project setup did not complete.")
+        return self.root.parent / "UnrealPlugins/ModRuntime"
 
     def modtool(self):
         filename = "ModTool.exe" if os.name == "nt" else "ModTool"
-        for root in (self.root / "Plugins/ModRuntime", self.root.parent / "ModRuntime"):
-            path = root / "Tools/build/ModTool" / filename
-            if path.is_file():
-                return path
+        path = self.plugin / "Tools/build/ModTool" / filename
+        if path.is_file():
+            return path
         if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
             not_run("The native tools build did not provide ModTool.")
-        raise FileNotFoundError("ModTool is missing. Run the repository Setup and ConfigureTestSuite scripts.")
+        raise FileNotFoundError(f"Missing {path}. Build ModTool in UnrealPlugins/ModRuntime/Tools first.")
 
     def tool_command(self, group, command, *options):
         return [self.modtool(), group, command, *options]
@@ -111,9 +110,17 @@ class TestContext:
                 return (Path(install) / "Engine").resolve(strict=True)
         raise FileNotFoundError("UMF_SDK does not identify an installed Unreal Engine SDK.")
 
-    def stage_host(self, destination, exports=True):
+    def stage_host(self, destination, exports=True, *, plugin_root=None):
         destination.mkdir(parents=True, exist_ok=False)
-        shutil.copy2(self.project, destination / self.project.name)
+        descriptor = read_json(self.project)
+        search = self.plugin.parent if plugin_root is None else plugin_root
+        descriptor["AdditionalPluginDirectories"] = [search.resolve(strict=True).as_posix()]
+        (destination / self.project.name).write_text(json.dumps(descriptor), encoding="utf-8")
+        # Only stage the build registration. All hosts use the repository exporter sources.
+        registration = Path("Plugins/TestSuiteUHT")
+        (destination / registration).mkdir(parents=True)
+        for file in ("TestSuiteUHT.uplugin", "TestSuiteUHT.ubtplugin.csproj"):
+            shutil.copy2(self.root / registration / file, destination / registration / file)
         shutil.copytree(self.root / "Config", destination / "Config")
         shutil.copytree(
             self.root / "Source",
@@ -122,11 +129,6 @@ class TestContext:
         )
         if exports:
             self.stage_exports(destination)
-        shutil.copytree(
-            self.plugin,
-            destination / "Plugins/ModRuntime",
-            ignore=shutil.ignore_patterns("Binaries", "Intermediate", "Saved", "*.ubtplugin.csproj.props"),
-        )
         return destination / self.project.name
 
     def ubt_command(self, project, *options):

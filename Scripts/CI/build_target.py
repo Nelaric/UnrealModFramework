@@ -42,7 +42,7 @@ class UnrealBuild:
         self.configuration = ENGINE_CONFIGURATION
         self.suite = project.parent
         self.project = project
-        self.plugin = self.suite / "Plugins/ModRuntime"
+        self.plugin = self.suite / "Plugins/ModRuntime" if job.game else self.source / "UnrealPlugins/ModRuntime"
         self.environment = {
             **job.environment(for_tests=for_tests),
             "UMF_SDK": str(job.sdk),
@@ -65,7 +65,7 @@ class UnrealBuild:
 
     def run_ubt(self, *options, project=None, environment=None):
         project = self.project if project is None else project
-        require(project.is_file() and self.modtool.is_file(), "Install the TestSuite ModRuntime distribution first")
+        require(project.is_file() and self.modtool.is_file(), "Prepare the host project and build ModTool first")
         environment = {**self.environment, **(environment or {})}
         ubt = self.engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
         dotnet = Path(environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
@@ -106,7 +106,6 @@ class UnrealBuild:
     def header_doc_report(self):
         variant = Path("Intermediate/ModTools/ModHeaderTool/HostTargets") / self.variant / "GenerationRequest.json"
         staged_host = self.work / "test-run/Host"
-        # The staged request names the staged plugin, so keep the two roots paired.
         project = staged_host if (staged_host / variant).is_file() else self.suite
         report = self.work / "header-docs.json"
         subprocess.run(
@@ -114,7 +113,7 @@ class UnrealBuild:
                 sys.executable,
                 self.source / "Scripts/report_header_docs.py",
                 project / variant,
-                project / "Plugins/ModRuntime",
+                self.plugin,
                 report,
             ],
             cwd=self.source,
@@ -175,7 +174,7 @@ class UnrealBuild:
         ]
         require(
             len(exporters) == 1 and exporters[0].is_relative_to(self.plugin) and exporters[0].is_file(),
-            "UHT did not register the exporter from the installed ModRuntime plugin",
+            "UHT did not register the exporter from the expected ModRuntime plugin",
         )
 
     def inspect_binary(self, path, kind):
@@ -410,7 +409,7 @@ class Target:
         return environment
 
     def setup(self):
-        tools = self.source / "ModRuntime" / "Tools"
+        tools = self.source / "UnrealPlugins/ModRuntime/Tools"
         arguments = [tools / ("Build.bat" if os.name == "nt" else "Build.sh"), "--jobs", "4"]
         if os.name != "nt":
             arguments.insert(0, "sh")
@@ -426,18 +425,20 @@ class Target:
         dotnet = Path(environment["DOTNET_ROOT"]) / f"dotnet{EXE}"
         build_ubt(self.source, self.sdk, self.installer, dotnet, environment)
 
-    def install_plugin(self):
+    def prepare_project(self):
         if self.game:
             from packaged_game import stage_game_project
 
             stage_game_project(self)
             return
-        subprocess.run(
-            [sys.executable, self.source / "Setup/ConfigureTestSuite.py"],
-            cwd=self.source,
-            env=self.environment(),
-            check=True,
+        project = self.source / "TestSuite/TestSuite.uproject"
+        runtime = self.source / "UnrealPlugins/ModRuntime"
+        roots = [(project.parent / root).resolve() for root in json_object(project)["AdditionalPluginDirectories"]]
+        require(
+            roots == [runtime.parent] and (runtime / "ModRuntime.uplugin").is_file(),
+            "TestSuite must discover the repository ModRuntime via UnrealPlugins",
         )
+        require(not (project.parent / "Plugins/ModRuntime").exists(), "Detected a stale TestSuite plugin installation")
 
     def step(self, name):
         steps = {
@@ -446,7 +447,7 @@ class Target:
             "toolchain": self.toolchain,
             "prepare-ubt": self.prepare_ubt,
             "setup": self.setup,
-            "install-plugin": self.install_plugin,
+            "prepare-project": self.prepare_project,
         }
         if name in steps:
             steps[name]()

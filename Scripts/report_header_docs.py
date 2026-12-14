@@ -85,7 +85,7 @@ def build_report(scan: dict, headers: dict[str, Path]) -> dict:
         if unit["status"] != "parsed":
             continue
         for header in unit["headers"]:
-            path = "ModRuntime/" + header["file"]
+            path = "UnrealPlugins/ModRuntime/" + header["file"]
             if path in headers:
                 skipped = {line for first, last in header["skipped"] for line in range(first, last + 1)}
                 if path not in covered:
@@ -94,7 +94,7 @@ def build_report(scan: dict, headers: dict[str, Path]) -> dict:
                     # A branch is unseen only when every unit that reaches this header skips it.
                     covered[path].intersection_update(skipped)
         for facts in unit["declarations"]:
-            path = "ModRuntime/" + facts["file"]
+            path = "UnrealPlugins/ModRuntime/" + facts["file"]
             if path not in headers:
                 continue
             declaration = {**facts, "file": path}
