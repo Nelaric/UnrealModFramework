@@ -4,12 +4,14 @@
 set(development_editor_files
     README.md
     README.zh-CN.md
+    Resources/Icon128.png
     Source/DevelopmentEditor/DevelopmentEditor.Build.cs
     Source/DevelopmentEditor/Private/DevelopmentEditorModule.cpp
     Source/DevelopmentEditor/Private/ModPackageCommandlet.cpp
     Source/DevelopmentEditor/Private/ModPackageCommandlet.h
     Source/DevelopmentEditor/Private/ModPackageEditor.cpp
     Source/DevelopmentEditor/Private/ModPackageEditor.h
+    Source/DevelopmentEditor/Private/ModToolbarMenu.h
     NativeSDK/UObject.h
     NativeSDK/ModReflection.h
     NativeSDK/ModArchive.h
@@ -36,7 +38,11 @@ set(development_editor_files
 )
 
 function(development_editor_source_path resource output)
-    if(resource MATCHES "/ModPackageTargets[.]inl$")
+    if(resource STREQUAL "Resources/Icon128.png")
+        set(resource "../../../../Resources/Icon128.png")
+    elseif(resource STREQUAL "Source/DevelopmentEditor/Private/ModToolbarMenu.h")
+        set(resource "../../../../Source/Editor/ModFrameworkEditor/Private/ModToolbarMenu.h")
+    elseif(resource MATCHES "/ModPackageTargets[.]inl$")
         set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModPackageTargets.inl")
     elseif(resource MATCHES "/ModContentTargets[.]inl$")
         set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModContentTargets.inl")
