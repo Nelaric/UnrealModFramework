@@ -13,18 +13,18 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from build_matrix import EDITORS, GAMES
-from cook_engine import install_engine, release_record
-from development import (
+from check import engine_run
+from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
     engine_release_tag,
-    engine_run,
     json_object,
     output,
     require,
     verify_checkout,
     write_json,
 )
+from cook_engine import install_engine, release_record
 from native_ubt import build_ubt
 
 EXE = ".exe" if os.name == "nt" else ""
@@ -284,7 +284,7 @@ class UnrealBuild:
 
 class Target:
     def __init__(self):
-        require(engine_run(), "Engine SDK operations require an authorized Development run")
+        require(engine_run(), "Engine SDK operations require an authorized Check run")
         self.candidate = json.loads(os.environ["CI_IDENTITY"])
         require(
             self.candidate["engine"] and self.candidate["commit"] == os.environ["GITHUB_SHA"],

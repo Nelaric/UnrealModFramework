@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError
 from zipfile import ZipFile
 
-from development import UMFCI_REPOSITORY, api, is_digest, open_api, require
+from common import UMFCI_REPOSITORY, api, is_digest, open_api, require
 from native_ubt import UBT_PATCH, UBT_PROJECT, UBT_SOURCE_ASSET, install_ubt_sources
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"

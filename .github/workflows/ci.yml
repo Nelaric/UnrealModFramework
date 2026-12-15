@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Nelaric Contributors
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  deployment:
+  workflow_dispatch:
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number)
+        || github.event_name == 'deployment' && github.event.deployment.task == 'umf-development-ci'
+        && github.event.deployment.environment == 'development-ci-approval'
+        && github.event.deployment.payload.pull_request
+        && format('ci-pr-{0}', github.event.deployment.payload.pull_request)
+        || github.event_name == 'deployment' && format('ci-deployment-{0}', github.run_id)
+        || format('ci-manual-{0}', github.ref) }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  quality:
+    name: Quality
+    if: >-
+      github.event_name != 'deployment' ||
+      (github.event.deployment.task == 'umf-development-ci' &&
+      github.event.deployment.environment == 'development-ci-approval')
+    uses: ./.github/workflows/quality.yml
+
+  check:
+    name: Check
+    needs: quality
+    # PRs to other branches keep the existing quality-only coverage.
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      github.event_name == 'deployment' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    uses: ./.github/workflows/check.yml
+    secrets:
+      UMFCI_READ_TOKEN: ${{ secrets.UMFCI_READ_TOKEN }}
+
+  result:
+    name: CI Result
+    needs: [quality, check]
+    if: >-
+      always() && (
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'deployment' && github.event.deployment.task == 'umf-development-ci' &&
+      github.event.deployment.environment == 'development-ci-approval') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: Scripts/CI
+          persist-credentials: false
+      - name: Require Quality and Check for the current candidate
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
+        run: python3 Scripts/CI/quality.py result

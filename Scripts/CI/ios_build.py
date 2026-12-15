@@ -7,7 +7,7 @@ import plistlib
 import re
 import subprocess
 
-from development import require, sha256
+from common import require, sha256
 
 
 def verify_device_executable(path):

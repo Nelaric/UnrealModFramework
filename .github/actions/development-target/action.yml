@@ -106,7 +106,7 @@ runs:
       id: report
       if: ${{ always() && inputs.phase == 'editor' }}
       shell: bash
-      run: python Scripts/CI/development.py report-tests
+      run: python Scripts/CI/check.py report-tests
     - name: Prepare Android SDK And Emulator
       if: env.CI_TARGET == 'android-arm64-game'
       shell: bash
