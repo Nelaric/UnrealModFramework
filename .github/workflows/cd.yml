@@ -17,6 +17,8 @@ jobs:
     name: Check
     if: github.repository == 'Nelaric/UnrealModFramework' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/check.yml
+    secrets:
+      UMFCI_READ_TOKEN: ${{ secrets.UMFCI_READ_TOKEN }}
 
   package:
     name: Package / ${{ matrix.name }}
