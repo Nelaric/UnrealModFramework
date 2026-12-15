@@ -16,9 +16,9 @@ IDS = [f"api/{TYPE}/{i:032x}" for i in range(1, 5)]
 
 def authoring_plugins(ctx, root):
     """Expose the private Blueprint fixture only in the authoring build."""
-    plugin = root / "ModRuntime"
+    plugin = root / "ModFramework"
     plugin.mkdir()
-    (plugin / "ModRuntime.uplugin").hardlink_to(ctx.plugin / "ModRuntime.uplugin")
+    (plugin / "ModFramework.uplugin").hardlink_to(ctx.plugin / "ModFramework.uplugin")
     if os.name == "nt":
         import _winapi
 

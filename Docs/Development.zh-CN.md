@@ -12,15 +12,15 @@
 
 | 构建平台 | 工具链 | 命令 |
 | --- | --- | --- |
-| Windows x64 | MSVC 和 Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` |
-| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` |
-| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` |
+| Windows x64 | MSVC 和 Windows SDK | `.\UnrealPlugins\ModFramework\Tools\Build.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModFramework/Tools/Build.sh` |
+| macOS x64 / ARM64 | Xcode 或命令行工具中的 AppleClang | `sh UnrealPlugins/ModFramework/Tools/Build.sh` |
 
-构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `UnrealPlugins/ModRuntime/Tools/build/ModTool/`。UHT 直接使用 `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。
+构建脚本使用仓库内的 CMake 4.4.5 命令行程序和宿主机的 C++20 工具链，将 ModTool 构建到 `UnrealPlugins/ModFramework/Tools/build/ModTool/`。UHT 直接使用 `UnrealPlugins/ModFramework/Tools/ThirdParty/libclang/` 下的 libclang 21.1.8 和共用资源头。两项依赖均可离线使用。
 
 用 `ModTool --help` 查看命令组，用 `ModTool <group> --help` 查看组内的公开命令。运行 `ModTool <group> <command> --help` 可查看对应命令的具名参数。命令行语法错误返回状态码 64。诊断写入标准错误，调用方可从标准输出读取结果。
 
-TestSuite 通过 `AdditionalPluginDirectories` 搜索 `../UnrealPlugins`，直接编译仓库中的 ModRuntime 源码。构建前请移除 `TestSuite/Plugins/ModRuntime` 中的旧安装副本。如有手工修改，请先保留自己的改动。UE 5.6 的构建工具仅在标准路径发现托管构建插件，因此工程通过 `TestSuiteUHT` 注册同一份导出器。
+TestSuite 通过 `AdditionalPluginDirectories` 搜索 `../UnrealPlugins`，直接编译仓库中的 ModFramework 和 ModExtensions_Distribution。构建前请移除 `TestSuite/Plugins/` 下两个插件的旧安装副本。如有手工修改，请先保留自己的改动。UE 5.6 的构建工具仅在标准路径发现托管构建插件，因此工程通过 `TestSuiteUHT` 注册同一份导出器。
 
 使用匹配的 UE 安装构建 TestSuite。以下示例使用 Windows x64。
 

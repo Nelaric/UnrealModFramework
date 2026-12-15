@@ -17,7 +17,7 @@ from header_doc_ast import prepare_command
 from header_doc_rules import is_project_header
 from report_header_docs import build_report, main
 
-HEADER = "UnrealPlugins/ModRuntime/Source/Test/Public/Lookup.h"
+HEADER = "UnrealPlugins/ModFramework/Source/Test/Public/Lookup.h"
 FILE_DOC = """/** @file Lookup.h
  * @brief Declares lookup interfaces for the test module.
  */
@@ -60,10 +60,10 @@ constexpr const char* Other = "///< Example";
         self.assertEqual(changed_source_findings(Header(HEADER, None, "", header)), [])
 
     def test_manual_templates_are_in_scope(self):
-        self.assertTrue(is_project_header("UnrealPlugins/ModRuntime/Tools/SDK/Templates/Native.hpp"))
-        self.assertTrue(is_project_header("UnrealPlugins/ModRuntime/Source/Test/Private/Lookup.hxx"))
-        self.assertFalse(is_project_header("UnrealPlugins/ModRuntime/Tools/ThirdParty/clang/Index.h"))
-        self.assertFalse(is_project_header("UnrealPlugins/ModRuntime/Source/Test/Public/Lookup.generated.h"))
+        self.assertTrue(is_project_header("UnrealPlugins/ModFramework/Tools/SDK/Templates/Native.hpp"))
+        self.assertTrue(is_project_header("UnrealPlugins/ModFramework/Source/Test/Private/Lookup.hxx"))
+        self.assertFalse(is_project_header("UnrealPlugins/ModFramework/Tools/ThirdParty/clang/Index.h"))
+        self.assertFalse(is_project_header("UnrealPlugins/ModFramework/Source/Test/Public/Lookup.generated.h"))
 
     def test_xml_reports_fields_for_the_documented_signature(self):
         xml = f"""<doxygen>
@@ -105,14 +105,14 @@ def parsed(unit, skipped, declarations=()):
     return {
         "unit": unit,
         "status": "parsed",
-        "headers": [{"file": HEADER.removeprefix("UnrealPlugins/ModRuntime/"), "skipped": skipped}],
+        "headers": [{"file": HEADER.removeprefix("UnrealPlugins/"), "skipped": skipped}],
         "declarations": declarations,
     }
 
 
 def declaration(name, comment, line, *, returns=True):
     return {
-        "file": HEADER.removeprefix("UnrealPlugins/ModRuntime/"),
+        "file": HEADER.removeprefix("UnrealPlugins/"),
         "name": name,
         "display": f"{name.rsplit('::', 1)[-1]}(int)",
         "usr": name,
@@ -177,7 +177,7 @@ class HeaderReportTests(unittest.TestCase):
         )
 
     def test_partial_coverage_intersects_skipped_ranges_across_units(self):
-        unseen = "UnrealPlugins/ModRuntime/Source/Test/Private/Hidden.h"
+        unseen = "UnrealPlugins/ModFramework/Source/Test/Private/Hidden.h"
         evidence = scan(
             parsed("First.cpp", [[6, 10]]),
             parsed("Second.cpp", [[8, 12]]),

@@ -23,7 +23,7 @@ STYLE = {
     ";": {".ini"},
 }
 NAMES = {"CMakeLists.txt", "Doxyfile", ".editorconfig", ".gitattributes", ".gitignore", ".clang-format", ".csharpierrc"}
-VENDORED = ("UnrealPlugins/ModRuntime/Tools/ThirdParty/",)
+VENDORED = ("UnrealPlugins/ModFramework/Tools/ThirdParty/",)
 PYTHON_ROOTS = {"Scripts", "Setup", "TestSuite"}
 GENERATED_DIRECTORIES = {"Binaries", "DerivedDataCache", "Intermediate", "Plugins", "Saved", "__pycache__"}
 

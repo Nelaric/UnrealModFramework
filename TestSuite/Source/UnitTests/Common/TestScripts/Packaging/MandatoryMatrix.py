@@ -4,7 +4,7 @@ import re
 from Source.Infrastructure.Python.TestContext import TestContext, expect_equal
 
 root = TestContext().root.parent
-public = root / "UnrealPlugins/ModRuntime/Source/Runtime/ModHost/ModLoader/Public"
+public = root / "UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public"
 table = (public / "ModPackageTargets.inl").read_text(encoding="utf-8-sig")
 include = '#include "ModContentTargets.inl"'
 expect_equal(table.count(include), 1, "The common cook table includes mobile targets once")

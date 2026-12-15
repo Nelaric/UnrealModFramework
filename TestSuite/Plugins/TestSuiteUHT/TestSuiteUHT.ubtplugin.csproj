@@ -5,5 +5,5 @@
 		<TestSuiteRoot Condition="'$(UMF_TESTSUITE_ROOT)' == ''">$(MSBuildThisFileDirectory)../..</TestSuiteRoot>
 		<TestSuiteRoot Condition="'$(UMF_TESTSUITE_ROOT)' != ''">$(UMF_TESTSUITE_ROOT)</TestSuiteRoot>
 	</PropertyGroup>
-	<Import Project="$(TestSuiteRoot)/../UnrealPlugins/ModRuntime/Source/ModRuntimeUHT/ModRuntime.Uht.props" />
+	<Import Project="$(TestSuiteRoot)/../UnrealPlugins/ModFramework/Source/ModFrameworkUHT/ModFramework.Uht.props" />
 </Project>
