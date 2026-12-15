@@ -80,7 +80,7 @@ runs:
       id: tools
       shell: bash
       run: python Scripts/CI/build_target.py setup
-    - name: Prepare Project And ModRuntime
+    - name: Prepare Project And ModFramework
       id: plugin
       shell: bash
       run: python Scripts/CI/build_target.py prepare-project

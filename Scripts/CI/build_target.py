@@ -28,6 +28,7 @@ from development import (
 from native_ubt import build_ubt
 
 EXE = ".exe" if os.name == "nt" else ""
+PLUGINS = ("ModFramework", "ModExtensions_Distribution")
 
 
 class UnrealBuild:
@@ -42,7 +43,7 @@ class UnrealBuild:
         self.configuration = ENGINE_CONFIGURATION
         self.suite = project.parent
         self.project = project
-        self.plugin = self.suite / "Plugins/ModRuntime" if job.game else self.source / "UnrealPlugins/ModRuntime"
+        self.plugin = self.suite / "Plugins/ModFramework" if job.game else self.source / "UnrealPlugins/ModFramework"
         self.environment = {
             **job.environment(for_tests=for_tests),
             "UMF_SDK": str(job.sdk),
@@ -146,7 +147,8 @@ class UnrealBuild:
                     (path.parent / document["Project"]).resolve() == self.project,
                     "UBT target receipt belongs to a different project",
                 )
-                require("ModRuntime" in document["BuildPlugins"], "UBT receipt is missing the ModRuntime plugin")
+                for name in PLUGINS:
+                    require(name in document["BuildPlugins"], f"UBT receipt is missing the {name} plugin")
                 return path, document
         raise ValueError(
             f"Missing the UBT receipt for {self.target}/{self.ubt_platform}/{self.architecture}/{self.configuration}"
@@ -170,11 +172,11 @@ class UnrealBuild:
         manifest = json_object(manifests[0])
         require(manifest["TargetName"] == self.target, "UHT manifest belongs to a different target")
         exporters = [
-            Path(entry).resolve() for entry in manifest["UhtPlugins"] if Path(entry).name == "ModRuntime.Uht.dll"
+            Path(entry).resolve() for entry in manifest["UhtPlugins"] if Path(entry).name == "ModFramework.Uht.dll"
         ]
         require(
             len(exporters) == 1 and exporters[0].is_relative_to(self.plugin) and exporters[0].is_file(),
-            "UHT did not register the exporter from the expected ModRuntime plugin",
+            "UHT did not register the exporter from the expected ModFramework plugin",
         )
 
     def inspect_binary(self, path, kind):
@@ -224,15 +226,21 @@ class UnrealBuild:
         graph_path = self.work / "game-modules.json"
         self.run_ubt("-Mode=JsonExport", f"-OutputFile={graph_path}", f"-Log={self.work / 'game-target.log'}")
         modules = json_object(graph_path)["Modules"]
-        descriptor = json_object(self.plugin / "ModRuntime.uplugin")
+        descriptors = [json_object(self.plugin.parent / name / f"{name}.uplugin") for name in PLUGINS]
         editor_modules = {"UnrealEd"} | {
             module["Name"]
+            for descriptor in descriptors
             for module in descriptor["Modules"]
             if module["Type"] in {"Editor", "EditorNoCommandlet", "UncookedOnly"}
         }
-        required = {self.project.stem, "ModLoader"}
+        required = {self.project.stem, "ModLoader", "ModDistribution", "ModManagement"}
         if self.ubt_platform == "IOS":
-            required.update(module["Name"] for module in descriptor["Modules"] if module["Type"] == "Runtime")
+            required.update(
+                module["Name"]
+                for descriptor in descriptors
+                for module in descriptor["Modules"]
+                if module["Type"] == "Runtime"
+            )
         else:
             required.update({"ModEnv", "ModWASM", "ModBP", "GameExport"})
         require(required <= modules.keys(), f"Missing Game modules: {sorted(required - modules.keys())}")
@@ -409,7 +417,7 @@ class Target:
         return environment
 
     def setup(self):
-        tools = self.source / "UnrealPlugins/ModRuntime/Tools"
+        tools = self.source / "UnrealPlugins/ModFramework/Tools"
         arguments = [tools / ("Build.bat" if os.name == "nt" else "Build.sh"), "--jobs", "4"]
         if os.name != "nt":
             arguments.insert(0, "sh")
@@ -432,13 +440,12 @@ class Target:
             stage_game_project(self)
             return
         project = self.source / "TestSuite/TestSuite.uproject"
-        runtime = self.source / "UnrealPlugins/ModRuntime"
+        plugins = self.source / "UnrealPlugins"
         roots = [(project.parent / root).resolve() for root in json_object(project)["AdditionalPluginDirectories"]]
-        require(
-            roots == [runtime.parent] and (runtime / "ModRuntime.uplugin").is_file(),
-            "TestSuite must discover the repository ModRuntime via UnrealPlugins",
-        )
-        require(not (project.parent / "Plugins/ModRuntime").exists(), "Detected a stale TestSuite plugin installation")
+        require(roots == [plugins], "TestSuite must discover the repository plugins via UnrealPlugins")
+        for name in PLUGINS:
+            require((plugins / name / f"{name}.uplugin").is_file(), f"Missing repository plugin {name}")
+            require(not (project.parent / "Plugins" / name).exists(), f"Detected a stale TestSuite copy of {name}")
 
     def step(self, name):
         steps = {

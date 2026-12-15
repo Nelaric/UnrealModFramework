@@ -20,7 +20,9 @@ UnrealModFramework adds explicit mod support to Unreal Engine games. Game develo
 
 ## Requirements and status
 
-UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring SDK for your game's release and exact Editor build. The game targets are Windows and Linux on x86_64, Android and iOS / iPadOS on ARM64, and macOS on x86_64 and ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModRuntime is in pre-release development.
+UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. Use the authoring SDK for your game's release and exact Editor build. The game targets are Windows and Linux on x86_64, Android and iOS / iPadOS on ARM64, and macOS on x86_64 and ARM64. For a specific game, the publisher identifies the tested platform, configuration and content backend. ModFramework is in pre-release development.
+
+Install **ModFramework** to develop, build and load Mods. Add **ModExtensions_Distribution** alongside it for platform accounts, downloads, imports, installation management and online publishing.
 
 > [!WARNING]
 > The code on `main` can be used for game integration and testing, but until isolated loading is ready (expected before **`v1.0.0` or `v1.0.0-rc.0`**), **we recommend against using the current non-isolated dynamic library loading in publicly released or live projects.**
@@ -30,7 +32,7 @@ UnrealModFramework targets UE 5.6.1 and later. Development and CI use UE 5.6.1. 
 | Reader | Guide |
 | --- | --- |
 | Game developer or publisher | Install the plugin, connect gameplay and publish an SDK with local Mod packaging tools. [Game developer guide](Docs/GameDeveloperGuide.md) |
-| Mod author | Install the game SDK, create a Mod and package and test it. [Mod author guide](UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) |
+| Mod author | Install the game SDK, create a Mod and package and test it. [Mod author guide](UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) |
 | Framework contributor or maintainer | Build the tools and TestSuite, run checks, follow coding standards and publish API documentation. [Framework development](Docs/Development.md) |
 | Reader of framework behavior | Review component responsibilities and runtime, multiplayer, save and trust contracts. [Framework design](Docs/Design.md) · [API reference](Docs/API/README.md) |
 

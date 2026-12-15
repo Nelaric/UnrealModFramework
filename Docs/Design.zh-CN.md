@@ -10,13 +10,16 @@ UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 能力。框架负�
 
 | 组件 | 职责 |
 | --- | --- |
-| ModRuntime | `ModLoader` 持有归档与挂载。`ModEnv` 统一管理会话、World 计划、执行器和回调顺序。`ModWASM` 和 `ModBP` 执行各自的 SDK 实现。`ModAPI` 管理游戏导出、对象绑定和调用授权。`ExportMetadata` 定义导出契约，`HAL` 提供目录通知。 |
-| 宿主 Editor 与工具 | `BlueprintIntegration` 提供蓝图导出流程，`ExportCodeGenerator` 为构建提供已保存的导出，`ModRuntimeEditor` 构建宿主 SDK。MHT 校验并生成导出契约。MST 支持宿主源码构建。MBT 构建并校验 UE 目标。MDT 生成游戏 SDK 和制作编辑器。 |
+| ModFramework | `ModLoader` 持有归档与挂载。`ModEnv` 统一管理会话、World 计划、执行器和回调顺序。`ModWASM` 和 `ModBP` 执行各自的 SDK 实现。`ModAPI` 管理游戏导出、对象绑定和调用授权。`ExportMetadata` 定义导出契约，`HAL` 提供目录通知。 |
+| ModExtensions_Distribution（可选） | `ModDistribution` 提供账号会话、平台接口和 HTTP 适配。Steam、mod.io、Nexus 由各自模块接入。`ModManagement` 负责安装、导入、更新、配置方案和联机补齐，`ModPublishing` 负责在线发布。`ModDistributionEditor` 注册独立设置页。 |
+| 宿主 Editor 与工具 | `BlueprintIntegration` 提供蓝图导出流程，`ExportCodeGenerator` 为构建提供已保存的导出，`ModFrameworkEditor` 构建宿主 SDK。MHT 校验并生成导出契约。MST 支持宿主源码构建。MBT 构建并校验 UE 目标。MDT 生成游戏 SDK 和制作编辑器。 |
 | 游戏 SDK | 携带公共声明、受支持的投影、ABI 和反射身份。宿主版和作者版共享这些身份，分别按各自目标构建。 |
 | ModDevelopmentSDKEditor | 在具备游戏 SDK 和匹配 UE Editor 的独立制作工程中运行。作者通过它提交资产、声明和SDK C++ 源码。 |
 | 本机 Mod 打包 | 游戏 SDK 将 C++ 编译为一份 `Code/Main.wasm`。含蓝图或其他 UE 资产的工程每次只为一个目标 Cook。资产和源码保留在作者机器。 |
 
-游戏依赖 ModRuntime。游戏专属行为和私有类型留在游戏内，导出由所属模块编译。运行时模块依赖兼容 Runtime 的组件。制作环境通过公开 SDK 和版本化协议交互，可独立于游戏源码运行。
+扩展仅单向依赖核心。没有扩展时，`ModLoader` 使用自己的启动和目录监听设置。扩展通过 `StartupPackageSource()` 提供已选路径和加载策略。游戏已绑定启动来源时，扩展保留该绑定。启动来源返回空列表也会取代本地扫描，避免重复加载。
+
+游戏依赖 ModFramework。游戏专属行为和私有类型留在游戏内，导出由所属模块编译。运行时模块依赖兼容 Runtime 的组件。制作环境通过公开 SDK 和版本化协议交互，可独立于游戏源码运行。
 
 在构建期确定投影、受支持的签名、所有权及宿主连接，拒绝歧义或不受支持的导出。运行时按已发布契约检查当前对象、作用域和授权。保留声明的 UE 反射与蓝图覆盖语义。已发布的模块名、`/Script` 身份、Mod ID 和包根应保持稳定或显式迁移。将匹配的 SDK 作为一个单元交付。调整打包或内容后端时须兼容公共声明及回调。
 

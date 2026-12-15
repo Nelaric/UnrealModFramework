@@ -4,31 +4,54 @@ English | [简体中文](GameDeveloperGuide.zh-CN.md)
 
 # Game developer guide
 
-Enable ModRuntime, expose gameplay capabilities, build a game SDK and publish a matching game release and Mod authoring SDK. UnrealModFramework targets UE 5.6.1 and later. Use the UE installation, platform SDK and toolchain for the game build. Build the authoring SDK for the Editor platform, architecture and BuildId its recipients use.
+Enable ModFramework, expose gameplay capabilities, build a game SDK and publish a matching game release and Mod authoring SDK. UnrealModFramework targets UE 5.6.1 and later. Use the UE installation, platform SDK and toolchain for the game build. Build the authoring SDK for the Editor platform, architecture and BuildId its recipients use.
 
-## Install ModRuntime
+## Install ModFramework
 
 Obtain the distribution for the build computer's operating system and architecture. To export it from the framework checkout, run these commands from its root.
 
 | Build host | C++20 toolchain | Build ModTool | Export distribution |
 | --- | --- | --- | --- |
-| Windows x64 | MSVC and Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
-| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
-| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\UnrealPlugins\ModFramework\Tools\Build.bat` | `.\Scripts\GetDevelopmentPlugin.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModFramework/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModFramework/Tools/Build.sh` | `sh Scripts/GetDevelopmentPlugin.sh` |
 
-The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline. The export command writes the plugin to `UnrealPlugins/ModRuntime/Intermediate/Dist/ModRuntime/` and includes only the host packages for CMake and libclang. The game target can differ from the build host.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModFramework/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModFramework/Tools/ThirdParty/libclang/`. Both dependencies are available offline. The export command writes the plugin to `UnrealPlugins/ModFramework/Intermediate/Dist/ModFramework/` and includes only the host packages for CMake and libclang. The game target can differ from the build host.
 
-Copy the distribution to `<game>/Plugins/ModRuntime/` and enable `ModRuntime` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
+Copy the distribution to `<game>/Plugins/ModFramework/` and enable `ModFramework` in the UE C++ project's plugin settings or `.uproject`. Follow the [host build workflow](#build-the-host) before opening the Editor. The installed plugin includes native tools under `Tools/build/<tool>/`.
 
-The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../UnrealPlugins/ModRuntime/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
+The plugin ships with the [Wasmtime 48.0.11 headers and static libraries](../UnrealPlugins/ModFramework/ThirdParty/Wasmtime/README.md) for Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. A normal build uses the bundled package for its target without a separate Wasmtime download or compilation.
 
 The authoring SDK compiles C++ to standard wasm32. Windows, macOS, Linux, iOS and Android games all use Wasmtime's `pulley64` target. Custom Wasmtime builds must include Cranelift to translate WASM into interpreter bytecode and Pulley to execute it. The host needs no native JIT for Mods.
 
+## Optional distribution extension
+
+Copy `Dist/ModExtensions_Distribution/` from the same export into the game's `Plugins/ModExtensions_Distribution/` and enable `ModExtensions_Distribution`. The two plugins are siblings. Games that only load Mods can install the framework alone.
+
+When upgrading, replace the old plugin name `ModRuntime` with `ModFramework` in project and plugin descriptors, regenerate the host SDK and move old installations out of the plugin search path. Replace references to the individual `ModDistributionSteam`, `ModDistributionModio` and `ModDistributionNexus` plugins with `ModExtensions_Distribution`. Their module names are unchanged. Move any existing `ModCookTargets` array from `[ModDistribution]` to `[ModSDK]`. When disabling the extension in a game that disallows manual placement, set `bLoadAtStartup=False` under `[ModLoader]` or supply a game-owned startup source.
+
+~~~ini
+[ModDistribution]
+bEnablePlatformDownloads=True
+bEnableLocalModPlacement=True
+bEnableModImport=True
++EnabledProviders=Workshop
+DefaultProvider=Workshop
+
+[ModDistribution.Provider.Workshop]
+Type=Steam
+LoginMode=Auto
+~~~
+
+The extension registers Workshop when SteamShared and the Steamworks SDK are available. Without OnlineSubsystem, mod.io can still use sessions supplied by the game. Steam Workshop supports Win64, Linux and Mac clients. The host initializes Steam and dispatches callbacks. Other options include `Modio`, `Nexus`, HTTP and custom providers. Custom plugins depend on `ModExtensions_Distribution`, link `ModDistribution` and register a factory with `Mod::Distribution::RegisterProviderFactory`. Use `Auto` to reuse platform sessions or `Explicit` with `SetSession` or `SetSessionService` to supply the game's login. Keep user credentials out of the INI.
+
+Link `ModManagement` for installation, profiles, `UModImportTask::ImportMod(ModPath)` and file picker bridges. Pass a readable path, an authorized Android content URI or a retained Apple picker reference. The extension refreshes the inventory after manual additions and removals and supplies the selected startup paths to the framework. Online publishing in the Editor uses `ModPublishing`.
+
 ## Configure Mods for the game
 
-In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls. Choose **Mod 相关设置** to open **Project Settings → Plugins → Mod**, or **问题反馈** to open [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues).
+In the game project's Level Editor toolbar, click the **Mod logo** to the right of the PIE controls. Choose **Mod 相关设置** to open **Project Settings → Plugins → Mod Framework**, or **问题反馈** to open [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues).
 
-The settings page saves changes to `Config/DefaultGameMod.ini`. Add an instance name under **启用的分发平台** and expand **平台实例设置** to configure it. Removing the name leaves its configuration section intact.
+Both pages save changes to `Config/DefaultGameMod.ini`. With the extension enabled, open **Project Settings → Plugins → Mod Distribution**, add an instance name under **启用的分发平台** and expand **平台实例设置** to configure it. Removing the name leaves its configuration section intact.
 
 When upgrading, move `[ModLoader]`, `[ModDistribution]`, `[ModDistribution.Provider.<instance>]` and `[ModManagement]` from `DefaultGame.ini` into this file, preserving array operators. Leave `[ModExportMetadata]` in place. Convert the three fields from `Config/ModSDK.json` to a `[ModSDK]` section in the same file. The framework no longer reads Mod settings from the old locations.
 
@@ -49,7 +72,7 @@ Set project-specific choices in the `[ModExportMetadata]` section of `Config/Def
 | --- | --- |
 | `UModAPIHostSubsystem`, `UModExtensionSubsystem`, hooks, events, services, saves and network handshakes | `ModEnv` |
 | Game API registry, exported types, object bindings and permissions | `ModAPI` |
-| `IModLoaderModule` and archive installation | `ModLoader` |
+| `IModLoaderModule` and archive mounting | `ModLoader` |
 
 The C++ names `UModAPIHostSubsystem` and `UModExtensionSubsystem` are unchanged. Their reflection paths are `/Script/ModEnv.ModAPIHostSubsystem` and `/Script/ModEnv.ModExtensionSubsystem`. Modules calling `ExportMetadata.ConfigureExportModule` receive the `ModEnv` dependency automatically. The game does not need to initialize Wasmtime or either executor directly.
 
@@ -89,7 +112,7 @@ The API reference lists available integration entry points and signatures. [API 
 
 ### Publish Blueprint behavior parents
 
-MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+MDT generates reflected `UModBehavior` descendants in `GameExport` from the same explicit export contract used by the C++ SDK. Publish the matching author SDK and install its host variant in the game release. A public projection named `BP_ThirdPersonCharacter` appears as **BP_ThirdPersonCharacter Mod Behavior** in the Blueprint parent picker and as `UBP_ThirdPersonCharacterModBehavior` in C++. Its inherited overrides run on compatible existing game characters. Cook the Mod's Blueprints with the matching author SDK before packaging them. [Mod author guide](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
 
 ## Build the host
 
@@ -140,7 +163,7 @@ The SDK compiles the packaging code and exported signatures into the Editor modu
 
 ## Install and admit packages
 
-`ModManagement` maintains the installation inventory and active profile and gives the selected paths and versions to `ModLoader`. `ModEnv` pins that selection and activates the executors for the GameInstance. Use the 32 lowercase digits of the author project's `[Mod] Guid` as the Mod ID. Select a release with `+PinnedVersions=<ModId>=<version>`. Packages with UE assets still require approval of the platform file's SHA-256.
+With the extension enabled, `ModManagement` maintains the installation inventory and active profile and gives the selected paths and versions to `ModLoader`. `ModEnv` pins that selection and activates the executors for the GameInstance. Use the 32 lowercase digits of the author project's `[Mod] Guid` as the Mod ID. Select a release with `+PinnedVersions=<ModId>=<version>`. Packages with UE assets still require approval of the platform file's SHA-256.
 
 The `.mod` archive lists each implementation by class ID, direct SDK parent, scope, executor, entry and callbacks. Supply WASM, cooked Blueprint behaviors or both. The host validates the cook target, archive, gameplay contracts and grants. Failure to prepare a required implementation rejects the plan for the whole package.
 
@@ -189,4 +212,4 @@ Host code can call `IModLoaderModule::LoadPackage` or `LoadDirectory` before gam
 3. Click **打包 Mod** in the editor toolbar. For a project with assets, select one target and check the platform and architecture suffix on the result in `Saved/PackagedMods/`. WASM-only packages skip cooking and have no target suffix. Use `Saved/ModPackaging/<task>/Editor.log` and `Result.json` to diagnose failures.
 4. Install the finished file into the matching staged game. Verify admission, asset discovery and loading, materials, World behavior, an unauthorized or incompatible case and shutdown. Qualify WASM and Blueprint calls, multiplayer and saves separately when used. Record the exact engine, architecture, configuration, content backend and renderer for the verified release. Link, Cook and archive checks cover their respective stages.
 
-The SDK ships a separate guide for authors who need the full manifest and callback workflow. [Mod author guide](../UnrealPlugins/ModRuntime/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
+The SDK ships a separate guide for authors who need the full manifest and callback workflow. [Mod author guide](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)

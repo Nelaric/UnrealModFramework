@@ -79,7 +79,7 @@ class TestContext:
     def plugin(self):
         if os.environ.get("UMF_TEST_PLUGIN", "success") != "success":
             not_run("The TestSuite project setup did not complete.")
-        return self.root.parent / "UnrealPlugins/ModRuntime"
+        return self.root.parent / "UnrealPlugins/ModFramework"
 
     def modtool(self):
         filename = "ModTool.exe" if os.name == "nt" else "ModTool"
@@ -88,7 +88,7 @@ class TestContext:
             return path
         if os.environ.get("UMF_TEST_TOOLS", "success") != "success":
             not_run("The native tools build did not provide ModTool.")
-        raise FileNotFoundError(f"Missing {path}. Build ModTool in UnrealPlugins/ModRuntime/Tools first.")
+        raise FileNotFoundError(f"Missing {path}. Build ModTool in UnrealPlugins/ModFramework/Tools first.")
 
     def tool_command(self, group, command, *options):
         return [self.modtool(), group, command, *options]
@@ -114,6 +114,11 @@ class TestContext:
         destination.mkdir(parents=True, exist_ok=False)
         descriptor = read_json(self.project)
         search = self.plugin.parent if plugin_root is None else plugin_root
+        if plugin_root is not None:
+            # The isolated Blueprint authoring fixture installs the core plugin alone.
+            descriptor["Plugins"] = [
+                item for item in descriptor["Plugins"] if item["Name"] != "ModExtensions_Distribution"
+            ]
         descriptor["AdditionalPluginDirectories"] = [search.resolve(strict=True).as_posix()]
         (destination / self.project.name).write_text(json.dumps(descriptor), encoding="utf-8")
         # Only stage the build registration. All hosts use the repository exporter sources.

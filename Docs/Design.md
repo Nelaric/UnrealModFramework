@@ -10,13 +10,16 @@ UnrealModFramework gives Unreal Engine games explicit mod capabilities. The fram
 
 | Component | Responsibility |
 | --- | --- |
-| ModRuntime | `ModLoader` holds archives and mounts. `ModEnv` manages sessions, World plans, executors and callback order. `ModWASM` and `ModBP` execute their SDK implementations. `ModAPI` owns game exports, object bindings and call authorization. `ExportMetadata` defines the export contract. `HAL` supplies directory notifications. |
-| Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModRuntimeEditor` builds the host SDK. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
+| ModFramework | `ModLoader` holds archives and mounts. `ModEnv` manages sessions, World plans, executors and callback order. `ModWASM` and `ModBP` execute their SDK implementations. `ModAPI` owns game exports, object bindings and call authorization. `ExportMetadata` defines the export contract. `HAL` supplies directory notifications. |
+| ModExtensions_Distribution (optional) | `ModDistribution` owns sessions, provider registration and HTTP access. Separate modules integrate Steam, mod.io and Nexus. `ModManagement` handles installation, import, updates, profiles and multiplayer acquisition. `ModPublishing` handles online publication. `ModDistributionEditor` registers the settings page. |
+| Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModFrameworkEditor` builds the host SDK. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
 | Game SDK | Carries public declarations, supported projections, ABI and reflection identities. The host and author variants share those identities and build for their own targets. |
 | ModDevelopmentSDKEditor | Runs in an independent author project with the game's SDK and matching UE Editor. Authors use it to submit assets, declarations and SDK C++ source. |
 | Local Mod packaging | The game SDK compiles C++ into one `Code/Main.wasm`. Each build cooks Blueprints and other UE assets for a single target. Mod assets and sources stay on the author's machine. |
 
-The game depends on ModRuntime. Game-specific behavior and private types stay in the game and exports compile with their owning modules. Runtime modules depend on Runtime-compatible components. The authoring environment uses the public SDK and versioned protocols and runs independently of the game's source.
+The extension depends on the framework. Without it, `ModLoader` uses its own startup and directory watch settings. The extension supplies selected paths and policy through `StartupPackageSource()` and respects an existing game binding. Even an empty result replaces the local scan, avoiding a second discovery pass.
+
+The game depends on ModFramework. Game-specific behavior and private types stay in the game and exports compile with their owning modules. Runtime modules depend on Runtime-compatible components. The authoring environment uses the public SDK and versioned protocols and runs independently of the game's source.
 
 Define projections, supported signatures, ownership and host connections at build time. Reject ambiguous or unsupported exports in the build. Runtime checks apply the published contract to live objects, scopes and grants. Preserve the declared UE reflection and Blueprint override semantics. Keep published module names, `/Script` identities, Mod IDs and package roots stable or migrate them explicitly. Distribute the matching SDK as a unit. Keep packaging and content backend changes compatible with the public declarations and callbacks.
 

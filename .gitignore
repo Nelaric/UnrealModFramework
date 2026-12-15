@@ -80,4 +80,5 @@ Desktop.ini
 # Local Unreal Engine user configuration
 /TestSuite/Config/User*.ini
 /TestSuite/Config/DefaultEditorPerProjectUserSettings.ini
-/TestSuite/Plugins/ModRuntime/
+/TestSuite/Plugins/ModFramework/
+/TestSuite/Plugins/ModExtensions_Distribution/

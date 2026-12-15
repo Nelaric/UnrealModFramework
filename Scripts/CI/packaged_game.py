@@ -51,8 +51,9 @@ def stage_game_project(job):
     script = job.source / "Scripts" / ("GetDevelopmentPlugin.bat" if os.name == "nt" else "GetDevelopmentPlugin.sh")
     command = [script] if os.name == "nt" else ["sh", script]
     subprocess.run(command, cwd=job.source, env=job.environment(), check=True)
-    distribution = job.source / "UnrealPlugins/ModRuntime/Intermediate/Dist/ModRuntime"
-    shutil.copytree(distribution, root / "Plugins/ModRuntime", symlinks=True)
+    distribution = job.source / "UnrealPlugins/ModFramework/Intermediate/Dist"
+    for name in ("ModFramework", "ModExtensions_Distribution"):
+        shutil.copytree(distribution / name, root / "Plugins" / name, symlinks=True)
 
 
 def execute(command, work, environment, log, timeout=1800):

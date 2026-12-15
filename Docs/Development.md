@@ -12,15 +12,15 @@ Use Python 3.12 and a native C++20 toolchain. Build ModTool from the repository 
 
 | Host | Toolchain | Command |
 | --- | --- | --- |
-| Windows x64 | MSVC and Windows SDK | `.\UnrealPlugins\ModRuntime\Tools\Build.bat` |
-| Linux x64 | GNU C++ | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` |
-| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModRuntime/Tools/Build.sh` |
+| Windows x64 | MSVC and Windows SDK | `.\UnrealPlugins\ModFramework\Tools\Build.bat` |
+| Linux x64 | GNU C++ | `sh UnrealPlugins/ModFramework/Tools/Build.sh` |
+| macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModFramework/Tools/Build.sh` |
 
-The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModRuntime/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModRuntime/Tools/ThirdParty/libclang/`. Both dependencies are available offline.
+The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModFramework/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModFramework/Tools/ThirdParty/libclang/`. Both dependencies are available offline.
 
 Use `ModTool --help` to find a command group and `ModTool <group> --help` to list its public commands. Run `ModTool <group> <command> --help` for that command's named options. Command-line syntax errors return status 64. Diagnostics go to standard error so callers can read results from standard output.
 
-TestSuite searches `../UnrealPlugins` through `AdditionalPluginDirectories` and builds the repository's ModRuntime sources directly. Remove any old generated installation at `TestSuite/Plugins/ModRuntime` before building. Preserve local edits in a manual installation first. The small `TestSuiteUHT` project registers the same exporter with UE 5.6, whose build tool only discovers managed build plugins in its standard search locations.
+TestSuite searches `../UnrealPlugins` through `AdditionalPluginDirectories` and builds ModFramework and ModExtensions_Distribution directly from the repository. Remove old generated copies of either plugin under `TestSuite/Plugins/` before building. Preserve local edits in a manual installation first. The small `TestSuiteUHT` project registers the same exporter with UE 5.6, whose build tool only discovers managed build plugins in its standard search locations.
 
 Build TestSuite with the matching UE installation. This example is for Windows x64.
 
