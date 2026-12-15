@@ -23,12 +23,19 @@ install_archive() {
   return 1
 }
 
-install_archive doxygen 14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90 \
-  https://www.doxygen.nl/files/doxygen-1.18.0.linux.bin.tar.gz \
-  https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz
-install_archive actionlint 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 \
-  https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-
-doxygen_bin=$(find "$RUNNER_TEMP/doxygen" -type f -name doxygen -print -quit)
-test -n "$doxygen_bin"
-printf '%s\n' "$(dirname "$doxygen_bin")" "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+case "$1" in
+  doxygen)
+    install_archive doxygen 14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90 \
+      https://www.doxygen.nl/files/doxygen-1.18.0.linux.bin.tar.gz \
+      https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz
+    doxygen_bin=$(find "$RUNNER_TEMP/doxygen" -type f -name doxygen -print -quit)
+    test -n "$doxygen_bin"
+    dirname "$doxygen_bin" >> "$GITHUB_PATH"
+    ;;
+  actionlint)
+    install_archive actionlint 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 \
+      https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+    echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+    ;;
+  *) exit 1 ;;
+esac

@@ -3,544 +3,67 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened, edited]
   deployment:
   workflow_dispatch:
 
 concurrency:
   group: >-
-    ${{ github.event_name == 'pull_request' && format('development-ci-{0}', github.event.pull_request.number)
+    ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number)
         || github.event_name == 'deployment' && github.event.deployment.task == 'umf-development-ci'
         && github.event.deployment.environment == 'development-ci-approval'
         && github.event.deployment.payload.pull_request
-        && format('development-ci-{0}', github.event.deployment.payload.pull_request)
-        || github.event_name == 'deployment' && format('development-ci-deployment-{0}', github.run_id)
-        || format('development-ci-{0}', github.ref || github.run_id) }}
+        && format('ci-pr-{0}', github.event.deployment.payload.pull_request)
+        || github.event_name == 'deployment' && format('ci-deployment-{0}', github.run_id)
+        || format('ci-manual-{0}', github.ref) }}
   cancel-in-progress: true
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-
-env:
-  PYTHONUTF8: '1'
-  PYTHONDONTWRITEBYTECODE: '1'
-  UMFCI_RELEASE_TAG: v1.3.0
-  UMF_WITH_WASMTIME: '1'
+  pull-requests: read
+  actions: read
 
 jobs:
-  code-quality:
-    name: Code Quality
+  quality:
+    name: Quality
     if: >-
       github.event_name != 'deployment' ||
       (github.event.deployment.task == 'umf-development-ci' &&
       github.event.deployment.environment == 'development-ci-approval')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      engine: ${{ steps.candidate.outputs.engine }}
-      identity: ${{ steps.candidate.outputs.identity }}
-      source: ${{ steps.candidate.outputs.source }}
-      commit: ${{ steps.candidate.outputs.commit }}
-      verified: ${{ steps.verify.outputs.verified }}
-      test-plan: ${{ steps.plan.outputs.tests }}
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Set Up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b # v5.6.0
-        with:
-          python-version: '3.12'
-      - name: Resolve Candidate
-        id: candidate
-        env:
-          PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
-        run: python Scripts/CI/development.py resolve
-      - name: Checkout Source
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: ${{ steps.candidate.outputs.source }}
-          ref: ${{ steps.candidate.outputs.commit }}
-          path: source
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Verify Candidate Commit
-        id: verify
-        env:
-          CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
-        run: |
-          python Scripts/CI/development.py verify
-          echo "verified=true" >> "$GITHUB_OUTPUT"
-      - name: Discover Editor TestSuite Counts
-        id: plan
-        working-directory: source
-        run: python ../Scripts/CI/check_repository.py plan-tests
-      - name: Validate PR Title, Branch, And Commits
-        if: ${{ !cancelled() && steps.verify.outcome == 'success' && steps.candidate.outputs.pr != '0' }}
-        env:
-          CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
-          PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
-        run: python Scripts/CI/check_repository.py naming
-      - name: Set Up .NET
-        if: &reviewed ${{ !cancelled() && steps.verify.outcome == 'success' }}
-        id: dotnet
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: '10.0.x'
-      - name: Install Pinned Formatters
-        if: ${{ !cancelled() && steps.dotnet.outcome == 'success' }}
-        id: formatters
-        working-directory: source
-        run: |
-          python -m pip install clang-format==18.1.8 ruff==0.11.13
-          dotnet tool restore
-      - name: Validate Source Format
-        if: ${{ !cancelled() && steps.formatters.outcome == 'success' }}
-        working-directory: source
-        run: python Scripts/check_format.py
-      - name: Lint Python Source
-        if: ${{ !cancelled() && steps.formatters.outcome == 'success' }}
-        working-directory: source
-        run: ruff check --config ruff.toml .
-      - name: Validate Text Encoding
-        if: *reviewed
-        working-directory: source
-        run: python Scripts/check_text.py
-      - name: Validate Copyright Notices
-        if: *reviewed
-        working-directory: source
-        env:
-          CI_IDENTITY: ${{ steps.candidate.outputs.identity }}
-        run: python ../Scripts/CI/check_repository.py copyright
-      - name: Validate Public API Documentation
-        if: *reviewed
-        working-directory: source
-        run: python Scripts/check_public_docs.py
-      - name: Validate Doxygen Comments
-        if: *reviewed
-        working-directory: source
-        run: python Scripts/check_doxygen_style.py
-      - name: Install Doxygen And Actionlint
-        if: *reviewed
-        id: quality_tools
-        run: bash Scripts/CI/setup_quality.sh
-      - name: Build Doxygen Documentation
-        if: &qualitytools ${{ !cancelled() && steps.quality_tools.outcome == 'success' }}
-        working-directory: source
-        run: python Scripts/run_doxygen.py
-      # Use the verified candidate's first parent as the documentation baseline.
-      - name: Validate Changed Header Documentation
-        if: *qualitytools
-        working-directory: source
-        run: python Scripts/check_header_docs.py HEAD^1
-      - name: Validate Python
-        if: *reviewed
-        working-directory: source
-        run: python ../Scripts/CI/check_repository.py python
-      - name: Validate TestSuite Infrastructure
-        if: *reviewed
-        working-directory: source
-        run: python ../Scripts/CI/check_repository.py testsuite
-      - name: Run Python Unit Tests
-        if: *reviewed
-        working-directory: source
-        run: python -m unittest discover -s Scripts -p 'test_*.py'
-      - name: Validate Workflow Syntax
-        if: *qualitytools
-        working-directory: source
-        run: actionlint -shellcheck= -pyflakes=
-      - name: Validate Repository Configuration
-        if: *reviewed
-        working-directory: source
-        run: python ../Scripts/CI/check_repository.py configuration
-      - name: Validate Engine Release Configuration
-        if: *reviewed
-        run: python Scripts/CI/development.py validate-config
+    uses: ./.github/workflows/quality.yml
 
-  native-tools:
-    name: Native Tools
-    needs: code-quality
-    if: ${{ !cancelled() && needs.code-quality.outputs.verified == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Set Up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b # v5.6.0
-        with:
-          python-version: '3.12'
-      - name: Checkout Source
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: ${{ needs.code-quality.outputs.source }}
-          ref: ${{ needs.code-quality.outputs.commit }}
-          path: source
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Verify Candidate Commit
-        env:
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        run: python Scripts/CI/development.py verify
-      - name: Prepare Native Toolchain
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libclang-19-dev
-      - name: Build Native Tools
-        id: native
-        working-directory: source
-        run: |
-          cmake -S UnrealPlugins/ModFramework/Tools -B "$RUNNER_TEMP/umf-native" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/umf-native" --target ModTool --parallel 2
-      - name: Verify ModTool CLI
-        if: &builttools ${{ !cancelled() && steps.native.outcome == 'success' }}
-        working-directory: source
-        run: |
-          bin="$RUNNER_TEMP/umf-native/bin/Release"
-          python Scripts/test_modtool_cli.py "$bin/ModTool"
-      - name: Prepare LibClang
-        id: libclang
-        if: *builttools
-        working-directory: source
-        run: |
-          tools=UnrealPlugins/ModFramework/Tools
-          libclang="$PWD/$tools/ThirdParty/libclang/lib/libclang.so"
-          test -f "$libclang"
-          echo "FIXTURE_LIBCLANG=$libclang" >> "$GITHUB_ENV"
-      - name: Verify COFF, ELF, And Mach-O Hooks
-        if: ${{ !cancelled() && steps.libclang.outcome == 'success' }}
-        working-directory: source
-        run: |
-          bin="$RUNNER_TEMP/umf-native/bin/Release"
-          python Scripts/test_hook_targets.py --clang /usr/lib/llvm-19/bin/clang \
-            --resource-dir "$(dirname "$FIXTURE_LIBCLANG")/clang/21" --libclang "$FIXTURE_LIBCLANG" \
-            --modtool "$bin/ModTool"
-      - name: Validate Native Metadata Bundle
-        if: *builttools
-        working-directory: source
-        run: |
-          bin="$RUNNER_TEMP/umf-native/bin/Release"
-          python Scripts/test_metadata_bundle.py "$bin/ModTool"
-      - name: Validate SDK Plan
-        if: *builttools
-        working-directory: source
-        run: |
-          bin="$RUNNER_TEMP/umf-native/bin/Release"
-          python Scripts/test_sdk_plan.py "$bin/ModTool"
-
-  editor-windows-x64:
-    name: Editor / Windows x86_64
-    needs: code-quality
-    if: &authorized ${{ !cancelled() && needs.code-quality.outputs.verified == 'true' && needs.code-quality.outputs.engine == 'true' }}
-    outputs:
-      tests: ${{ steps.target.outputs.tests }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: windows-2022
-    timeout-minutes: 90
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build And Test Editor
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
-          CI_TARGET: windows-x64-editor
-          CI_RUNNER: windows-2022
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: editor
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  editor-linux-x64:
-    name: Editor / Linux x86_64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      tests: ${{ steps.target.outputs.tests }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build And Test Editor
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
-          CI_TARGET: linux-x64-editor
-          CI_RUNNER: ubuntu-24.04
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: editor
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  editor-macos-arm64:
-    name: Editor / macOS Apple Silicon ARM64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      tests: ${{ steps.target.outputs.tests }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: macos-15
-    timeout-minutes: 180
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build And Test Editor
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TEST_PLAN: ${{ needs.code-quality.outputs.test-plan }}
-          CI_TARGET: macos-arm64-editor
-          CI_RUNNER: macos-15
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: editor
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  game-windows-x64:
-    name: Game / Windows x86_64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      mod-load: ${{ steps.target.outputs.mod-load }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: windows-2022
-    timeout-minutes: 150
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build Editor, Package Game And Load Mods
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: windows-x64-game
-          CI_RUNNER: windows-2022
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: game
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  game-linux-x64:
-    name: Game / Linux x86_64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      mod-load: ${{ steps.target.outputs.mod-load }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build Editor, Package Game And Load Mods
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: linux-x64-game
-          CI_RUNNER: ubuntu-24.04
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: game
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  game-macos-arm64:
-    name: Game / macOS Apple Silicon ARM64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      mod-load: ${{ steps.target.outputs.mod-load }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: macos-15
-    timeout-minutes: 355
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build Editor, Package Game And Load Mods
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: macos-arm64-game
-          CI_RUNNER: macos-15
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: game
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  game-android-arm64:
-    name: Game / Android ARM64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      mod-load: ${{ steps.target.outputs.mod-load }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Build Editor, Package Game And Load Mods
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: android-arm64-game
-          CI_RUNNER: ubuntu-24.04
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: game
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  game-ios-arm64:
-    name: Game / iOS ARM64
-    needs: code-quality
-    if: *authorized
-    outputs:
-      ios-build: ${{ steps.target.outputs.ios-build }}
-    environment:
-      name: development-engine
-      deployment: false
-    runs-on: macos-15
-    timeout-minutes: 355
-    steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions
-            Scripts/CI
-      - name: Compile, Link, Cook And Verify Unsigned iOS Game
-        id: target
-        uses: ./.github/actions/development-target
-        env:
-          CI_TARGET: ios-arm64-game
-          CI_RUNNER: macos-15
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-        with:
-          phase: game
-          repository: ${{ needs.code-quality.outputs.source }}
-          commit: ${{ needs.code-quality.outputs.commit }}
-          sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
-
-  development-result:
-    name: Development Result
-    needs:
-      - code-quality
-      - native-tools
-      - editor-windows-x64
-      - editor-linux-x64
-      - editor-macos-arm64
-      - game-windows-x64
-      - game-linux-x64
-      - game-macos-arm64
-      - game-android-arm64
-      - game-ios-arm64
+  check:
+    name: Check
+    needs: quality
+    # PRs to other branches keep the existing quality-only coverage.
     if: >-
-      always() && (github.event_name != 'deployment' ||
-      (github.event.deployment.task == 'umf-development-ci' &&
-      github.event.deployment.environment == 'development-ci-approval'))
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      github.event_name == 'deployment' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    uses: ./.github/workflows/check.yml
+
+  result:
+    name: CI Result
+    needs: [quality, check]
+    if: >-
+      always() && (
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'deployment' && github.event.deployment.task == 'umf-development-ci' &&
+      github.event.deployment.environment == 'development-ci-approval') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
       pull-requests: read
     steps:
-      - name: Checkout Workflow
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
+          sparse-checkout: Scripts/CI
           persist-credentials: false
-      - name: Aggregate Development Results
+      - name: Require Quality and Check for the current candidate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          CI_IDENTITY: ${{ needs.code-quality.outputs.identity }}
-          ACTIONS_READ_TOKEN: ${{ github.token }}
           PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
-        run: python3 Scripts/CI/development.py aggregate
+        run: python3 Scripts/CI/quality.py result

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from zipfile import ZipFile
 
-from development import require
+from common import require
 
 AVD = "ModProbe"
 # The API 30 translator traps on an ARM64 SIMD instruction during Unreal startup.

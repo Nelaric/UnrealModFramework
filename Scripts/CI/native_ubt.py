@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
-from development import ENGINE_VERSION, is_digest, json_object, require
+from common import ENGINE_VERSION, is_digest, json_object, require
 
 UBT_PATCH = "Setup/UnrealBuildTool/UE5.6-native-build.patch"
 UBT_SOURCE_ASSET = f"ue-{ENGINE_VERSION}-umfci-source.tar.zst"

@@ -12,7 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from development import CONTROL, api, json_object, output, require, validate_live_pr
+from common import CONTROL, api, json_object, output, require
+from quality import validate_live_pr
 
 SOURCE = Path.cwd()
 STYLE = {

@@ -1,12 +1,12 @@
 # Copyright (c) 2026 Nelaric Contributors
-"""Request Development CI for the exact fork PR test merge a maintainer reviewed."""
+"""Request CI for the exact fork PR test merge a maintainer reviewed."""
 
 import argparse
 import json
 import subprocess
 import sys
 
-from development import APPROVAL_ENVIRONMENT, APPROVAL_TASK, MAINTAINER_ROLES, REPOSITORY, is_digest, require
+from common import APPROVAL_ENVIRONMENT, APPROVAL_TASK, MAINTAINER_ROLES, REPOSITORY, is_digest, require
 
 
 def github(path, request=None):
@@ -61,7 +61,7 @@ def approve(number, commit):
         },
     )
     require(deployment["sha"] == deployment["ref"] == commit, "GitHub returned a different deployment commit")
-    print(f"Requested Development CI for PR #{number} at {commit}. Approval record: {deployment['id']}")
+    print(f"Requested CI for PR #{number} at {commit}. Approval record: {deployment['id']}")
 
 
 if __name__ == "__main__":

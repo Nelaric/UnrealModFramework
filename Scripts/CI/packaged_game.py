@@ -12,7 +12,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from development import json_object, output, require, sha256, write_json
+from common import json_object, output, require, sha256, write_json
 
 TEMPLATES = Path(__file__).with_name("Game")
 PROJECT = "ModProbe"
