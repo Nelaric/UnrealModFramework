@@ -4,7 +4,6 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintMetadataExporter.h"
-#include "Brushes/SlateImageBrush.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
@@ -32,12 +31,11 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "ModProjectSettings.h"
+#include "ModToolbarMenu.h"
 #include "Modules/ModuleManager.h"
 #include "OutputLogModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
-#include "Styling/SlateStyle.h"
-#include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -205,11 +203,6 @@ public:
 	{
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
-		if (ToolbarStyle)
-		{
-			FSlateStyleRegistry::UnRegisterSlateStyle(*ToolbarStyle);
-			ToolbarStyle.Reset();
-		}
 		if (auto* Settings = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
 		{
 			Settings->UnregisterSettings(TEXT("Project"), TEXT("Plugins"), TEXT("ModFramework"));
@@ -252,25 +245,9 @@ private:
 			return;
 		}
 
-		ToolbarStyle = MakeUnique<FSlateStyleSet>(TEXT("ModFrameworkEditor"));
-		const FString Logo = Plugin->GetBaseDir() / TEXT("Resources/Icon128.png");
-		ToolbarStyle->Set(TEXT("Mod.Logo"), new FSlateImageBrush(Logo, FVector2D(20.0, 20.0)));
-		FSlateStyleRegistry::RegisterSlateStyle(*ToolbarStyle);
-
-		UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.LevelEditorToolBar.User"));
-		FToolMenuSection& Section = Toolbar->FindOrAddSection(TEXT("ModFramework"), FText::GetEmpty(),
-		                                                      FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
-		FToolMenuEntry Entry = FToolMenuEntry::InitComboButton(
-		    TEXT("ModFramework"), FUIAction(),
-		    FNewToolMenuDelegate::CreateRaw(this, &FModFrameworkEditorModule::BuildModMenu), LOCTEXT("Mod", "Mod"),
-		    LOCTEXT("ToolbarTip", "Mod 工具和项目设置"), FSlateIcon(ToolbarStyle->GetStyleSetName(), TEXT("Mod.Logo")));
-		Entry.StyleNameOverride = TEXT("AssetEditorToolbar");
-		Section.AddEntry(Entry);
-	}
-
-	void BuildModMenu(UToolMenu* Menu)
-	{
-		FToolMenuSection& Section = Menu->AddSection(TEXT("ModFramework"));
+		FToolMenuSection& Section =
+		    Mod::Editor::RegisterModToolbarMenu(TEXT("ModFramework"), Plugin->GetBaseDir(), LOCTEXT("Mod", "Mod"),
+		                                        LOCTEXT("ToolbarTip", "Mod 工具和项目设置"));
 		Section.AddMenuEntry(TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "生成 Mod SDK"),
 		                     LOCTEXT("GenerateTip", "从当前游戏工程生成可直接复制给 Mod 作者的 SDK。"),
 		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Package")),
@@ -703,7 +680,6 @@ private:
 	}
 
 	TStrongObjectPtr<UModProjectSettings> SettingsObject;
-	TUniquePtr<FSlateStyleSet> ToolbarStyle;
 	FProcHandle Process;
 	TUniquePtr<FMonitoredProcess> AuthorProcess;
 	FTSTicker::FDelegateHandle AuthorTickHandle;

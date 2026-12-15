@@ -8,9 +8,11 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "ModToolbarMenu.h"
 #include "Packaging/ModPackageBuilder.h"
 #include "Packaging/ModProjectCook.h"
 #include "Packaging/ModProjectPackage.h"
@@ -199,16 +201,20 @@ void FModPackageEditor::Startup()
 void FModPackageEditor::RegisterMenus()
 {
 	FToolMenuOwnerScoped Owner(this);
-	UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.LevelEditorToolBar.User"));
-	FToolMenuSection& Section = Toolbar->FindOrAddSection(TEXT("ModPackaging"));
-	FToolMenuEntry Entry = FToolMenuEntry::InitToolBarButton(
-	    TEXT("ModPackaging"),
+	const auto Plugin = IPluginManager::Get().GetModuleOwnerPlugin(TEXT("DevelopmentEditor"));
+	if (!Plugin)
+	{
+		ReportFailure(LOCTEXT("MissingSDKPlugin", "找不到 Mod SDK 插件目录。"));
+		return;
+	}
+
+	const FText Label = LOCTEXT("PackageMod", "打包Mod");
+	FToolMenuSection& Section = RegisterModToolbarMenu(TEXT("ModPackaging"), Plugin->GetBaseDir(), Label, Label);
+	Section.AddMenuEntry(
+	    TEXT("ModPackaging"), Label, LOCTEXT("PackageModTip", "将当前 Mod 工程打包为 .mod 文件。"),
+	    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")),
 	    FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::StartPackaging),
-	              FCanExecuteAction::CreateLambda([this] { return !bStarting && !Process.IsValid(); })),
-	    LOCTEXT("PackageMod", "打包 Mod"), LOCTEXT("PackageModTip", "将当前 Mod 工程打包为 .mod 文件。"),
-	    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")));
-	Entry.StyleNameOverride = TEXT("AssetEditorToolbar");
-	Section.AddEntry(Entry);
+	              FCanExecuteAction::CreateLambda([this] { return !bStarting && !Process.IsValid(); })));
 }
 
 void FModPackageEditor::StartPackaging()
