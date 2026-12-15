@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModToolbarMenu.h
- * @brief Shares the ModFrameworkEditor toolbar button with the generated DevelopmentEditor
- * module.
+ * @brief ModFrameworkEditor toolbar shared with the SDK editor.
  */
 #pragma once
 
@@ -14,17 +13,13 @@
 
 namespace Mod::Editor
 {
-/** @brief Registers an icon-only menu button next to the level editor play controls.
- * @param EntryName Unique toolbar
- * entry and menu section name.
- * @param PluginDirectory Root of the plugin that owns Resources/Icon128.png.
- * @param
- * Label Accessible name of the toolbar entry.
- * @param ToolTip Text shown while hovering over the logo.
- * @pre The
- * caller has resolved the plugin directory and scoped the current ToolMenus owner.
- * @return The registered menu
- * section for the caller to populate with actions.
+/** @brief Adds a logo menu beside the level editor play controls.
+ * @param EntryName Unique name for the button and menu section.
+ * @param PluginDirectory Plugin root containing Resources/Icon128.png.
+ * @param Label Display name of the toolbar entry.
+ * @param ToolTip Hover text for the logo.
+ * @pre The caller has resolved the plugin and scoped the menu owner.
+ * @return The section where the caller registers its actions.
  */
 inline FToolMenuSection& RegisterModToolbarMenu(FName EntryName, const FString& PluginDirectory, const FText& Label,
                                                 const FText& ToolTip)
