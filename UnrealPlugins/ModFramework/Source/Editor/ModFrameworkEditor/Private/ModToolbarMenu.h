@@ -6,7 +6,7 @@
 
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Styling/AppStyle.h"
-#include "Styling/SlateTypes.h"
+#include "Styling/ToolBarStyle.h"
 #include "ToolMenus.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
