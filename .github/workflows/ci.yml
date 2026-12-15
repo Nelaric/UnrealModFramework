@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Nelaric Contributors
-name: Development CI
+name: CI
 
 on:
   pull_request:
