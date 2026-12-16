@@ -118,7 +118,7 @@ def report_tests():
     require(os.environ["CI_TARGET"].endswith("-editor"), "Only Editor jobs run TestSuite")
     kind = "Editor"
     try:
-        total = json.loads(os.environ["CI_TEST_PLAN"])[kind]
+        total = json.loads(os.environ["CI_TEST_PLAN"])[os.environ["CI_TARGET"]]
         require(type(total) is int and total >= 0, "Invalid planned test count")
     except (KeyError, TypeError, ValueError) as error:
         message = f"{kind} TestSuite: Total: ?, Passed: ?, Errors: ? (test discovery unavailable)"
@@ -159,11 +159,10 @@ def test_summary(needs, issues):
         plan = {}
     totals = [0] * 6
     known = True
-    for job, name in JOBS.items():
-        kind = job.split("-", 1)[0].title()
-        if kind != "Editor":
-            continue
-        total = plan.get(kind) if isinstance(plan, dict) else None
+    for key in EDITORS:
+        job = f"editor-{key}"
+        name = JOBS[job]
+        total = plan.get(f"{key}-editor") if isinstance(plan, dict) else None
         if type(total) is not int or total < 0:
             known = False
             issues.append(f"{name}: planned test count unavailable")

@@ -45,6 +45,8 @@ python TestSuite/RunGameTest.py
 
 The scripts take zero arguments and prepare inputs required by the selected cases. Use the reported case ID and diagnostics to distinguish a failed assertion from discovery or prerequisite failures. Any of those produces a nonzero exit.
 
+Mac and iOS select applicable `RegressionTests` and platform-specific cases only. Directories immediately under `TestScripts/` named `Apple/`, `Mac/` or `IOS/` restrict a case to both Apple targets, macOS or iOS respectively, including regressions. Use them only for behavior that requires that platform. Guard the corresponding Unreal Automation registrations for the same platforms.
+
 ### Prepare packaged Game fixtures
 
 Game package cases run against a matching Cooked Game Stage and signed ModA, ModB and ModC packages. The release pin in `.github/test-mod-release.json` specifies the public `Nelaric/UMFCITestMod` fixture release. It supplies Windows and Linux Development Pak fixtures. For example, the command below checks the pinned manifest, target and digests and installs the Windows x64 fixture into a fresh directory. Choose `windows-arm64`, `linux-x64` or `linux-arm64` for the other available targets.

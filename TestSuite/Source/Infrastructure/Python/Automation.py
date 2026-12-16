@@ -1,10 +1,12 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Match one discovered Python identity to its actual Unreal Automation result."""
 
+import re
 import subprocess
 from pathlib import Path
 
 from .TestContext import TestContext, not_run, read_json, require
+from .TestRunner import APPLE_PLATFORMS, discover_tests
 
 
 def headless_editor_args(context):
@@ -29,6 +31,20 @@ def editor_command(context, engine=None):
     return executable
 
 
+def automation_filter(context: TestContext, category: str) -> str:
+    """Limit Apple automation to the selected Editor IDs, including when a case needs a shared host."""
+    prefix = f"Nelaric.TestSuite.{category}"
+    # Authoring creates the asset for a selected Blueprint case in a separate fixture project.
+    if context.platform not in APPLE_PLATFORMS or category == "Authoring":
+        return prefix
+    cases = discover_tests(context.root, "Editor", context.platform)
+    names = [name for name, _ in cases if name.split(".", 2)[1] == "Editor"]
+    require(names, "Cannot run Apple automation without selected Editor cases")
+    require(all(re.fullmatch(r"[A-Za-z0-9_.]+", name) for name in names), "Unsafe automation case ID")
+    # RunTests normally uses substring matching. Anchor both ends to avoid running similarly named cases.
+    return "+".join(f"^{prefix}.{name}$" for name in names)
+
+
 def run_automation(context, project, category, env=None):
     directory = context.run_dir / f"Automation-{category}"
     report = directory / "Report/index.json"
@@ -46,7 +62,7 @@ def run_automation(context, project, category, env=None):
         "-FullStdOutLogOutput",
         "-ddc=InstalledNoZenLocalFallback",
         *headless_editor_args(context),
-        f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category},Automation SoftQuit",
+        f"-ExecCmds=Automation RunTests {automation_filter(context, category)},Automation SoftQuit",
         f"-ReportExportPath={report.parent}",
         f"-abslog={log}",
         f"-UserDir={directory / 'User'}",

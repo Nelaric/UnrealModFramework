@@ -45,6 +45,8 @@ python TestSuite/RunGameTest.py
 
 两个脚本均接受零参数，并准备所选用例的输入。根据报告的用例 ID 和诊断区分断言失败、发现错误或前置条件错误。任一情况都会产生非零退出状态。
 
+macOS 和 iOS 仅执行适用的 `RegressionTests` 及平台专属用例。在 `TestScripts/` 下直接使用 `Apple/`、`Mac/` 或 `IOS/` 子目录，分别限定为两个 Apple 平台、仅 macOS 或仅 iOS，回归用例也遵循此约定。只有必须在对应平台验证的行为才使用这些目录，并为对应的 Unreal Automation 注册设置相同的平台条件。
+
 ### 准备打包后的 Game 夹具
 
 Game 包用例使用匹配的 Cooked Game Stage，以及真实签名的 ModA、ModB 和 ModC 包。`.github/test-mod-release.json` 锁定公开的 `Nelaric/UMFCITestMod` 夹具发行。该发行提供 Windows 和 Linux 的 Development Pak 夹具。以下示例校验锁定清单、目标和摘要，并将 Windows x64 夹具安装到新目录。其他可用目标为 `windows-arm64`、`linux-x64` 和 `linux-arm64`。
