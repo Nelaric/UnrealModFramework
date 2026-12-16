@@ -389,8 +389,12 @@ def main(root, target):
         print(SEPARATOR)
         return 1
 
+    # UE reads this in editor processes, including those spawned indirectly by build tools.
+    # Unix and Apple replace hyphens with underscores when reading UE environment variables.
+    editor_args = "UE-CmdLineArgs" if os.name == "nt" else "UE_CmdLineArgs"
     environment = {
         **os.environ,
+        editor_args: f"{os.environ.get(editor_args, '')} -NullRHI -NoShaderCompile".strip(),
         "UMF_TEST_TARGET": target,
         "UMF_TESTSUITE_ROOT": str(root),
         "PYTHONPATH": os.pathsep.join(filter(None, (str(root), os.environ.get("PYTHONPATH")))),

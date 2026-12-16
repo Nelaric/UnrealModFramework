@@ -16,6 +16,7 @@ from common import json_object, output, require, sha256, write_json
 
 TEMPLATES = Path(__file__).with_name("Game")
 PROJECT = "ModProbe"
+HEADLESS_ARGS = ("-NullRHI", "-NoShaderCompile")
 MAC_HEADLESS_ARGS = ("-skipminspeccheck", "-buildmachine", "-notracethreading")
 WINDOWS_DDC = "-ddc=InstalledNoZenLocalFallback"
 MODS = {
@@ -109,7 +110,7 @@ class GamePipeline:
             f"-run={task}",
             *arguments,
             "-unattended",
-            "-NullRHI",
+            *HEADLESS_ARGS,
             "-NoSound",
             "-NoSplash",
             "-NoP4",
@@ -129,6 +130,7 @@ class GamePipeline:
             "Cook",
             f"-TargetPlatform={self.target.cook}",
             "-Map=/Engine/Maps/Entry",
+            "-CookSinglePackage",
             label="cook-ios",
             timeout=290 * 60,
         )
@@ -291,7 +293,8 @@ class GamePipeline:
             "-archive",
             f"-archivedirectory={self.archive}",
         ]
-        cooker = ["-NullRHI", "-NoSound"]
+        # Cook the explicit entry map and its hard references without generating a global shader map.
+        cooker = [*HEADLESS_ARGS, "-CookSinglePackage", "-NoSound"]
         if self.job.host.platform == "Mac":
             # Use the app executable validated by the Mac Cook distribution.
             command.append(f"-unrealexe={self.job.editor_executable}")
@@ -300,11 +303,11 @@ class GamePipeline:
             cooker.append(WINDOWS_DDC)
         command.append("-AdditionalCookerOptions=" + " ".join(cooker))
         if self.target.platform == "Android":
-            # The emulator's only Vulkan device is the SwiftShader CPU adapter.
-            command.extend(["-cookflavor=ASTC", "-cmdline=-AllowCPUDevices -Unattended -NoSound -NoSplash"])
+            # The emulator starts the packaged activity, so stage the headless flags inside the APK.
+            runtime = [*HEADLESS_ARGS, "-AllowCPUDevices", "-Unattended", "-NoSound", "-NoSplash"]
+            command.extend(["-cookflavor=ASTC", "-cmdline=" + " ".join(runtime)])
         if os.name != "nt":
             command.insert(0, "bash")
-        # Match the UMFCI mac-package job's budget for a cold Metal shader build.
         cook_minutes = 290 if self.target.platform == "Mac" else 60
         execute(command, self.root, self.game.environment, self.logs / "cook-game.log", timeout=cook_minutes * 60)
 
@@ -322,7 +325,7 @@ class GamePipeline:
         command = [
             executable,
             "-Unattended",
-            "-NullRHI",
+            *HEADLESS_ARGS,
             "-NoSound",
             "-NoSplash",
             "-NoPause",

@@ -53,6 +53,10 @@ class UnrealBuild:
             "UMF_CONFIGURATION": self.configuration,
             "UMF_NATIVE_TOOLS_READY": "1",
         }
+        # UBT metadata exports and the Mod packager's nested DLC cook launch their own editors.
+        if not for_tests:
+            editor_args = "UE-CmdLineArgs" if os.name == "nt" else "UE_CmdLineArgs"
+            self.environment[editor_args] = f"{self.environment.get(editor_args, '')} -NullRHI -NoShaderCompile".strip()
 
     @property
     def variant(self):
