@@ -49,6 +49,15 @@ def run_automation(context, project, category, env=None):
     directory = context.run_dir / f"Automation-{category}"
     report = directory / "Report/index.json"
     log = directory / "Editor.log"
+    directory.mkdir()
+    commands = f"Automation RunTests {automation_filter(context, category)},Automation SoftQuit"
+    exec_argument = f"-ExecCmds={commands}"
+    if context.platform == "Mac" and "$" in commands:
+        # LaunchMac converts dollar signs to quotes before parsing ExecCmds, cutting off SoftQuit.
+        # UE expands command line files later, preserving the exact test filters and the quit command.
+        command_file = directory / "Automation.txt"
+        command_file.write_text(f'-ExecCmds="{commands}"\n', encoding="utf-8")
+        exec_argument = f"-CmdLineFile={command_file}"
     command = [
         editor_command(context),
         project,
@@ -62,12 +71,11 @@ def run_automation(context, project, category, env=None):
         "-FullStdOutLogOutput",
         "-ddc=InstalledNoZenLocalFallback",
         *headless_editor_args(context),
-        f"-ExecCmds=Automation RunTests {automation_filter(context, category)},Automation SoftQuit",
+        exec_argument,
         f"-ReportExportPath={report.parent}",
         f"-abslog={log}",
         f"-UserDir={directory / 'User'}",
     ]
-    directory.mkdir()
     with (directory / "Process.log").open("wb") as stream:
         result = subprocess.run(
             command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False, env=env

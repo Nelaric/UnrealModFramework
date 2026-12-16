@@ -351,14 +351,18 @@ def prepare(stage, environment, ancestors):
         if contents:
             print(contents)
     if reason.startswith("Timed out"):
-        logs = {
-            "HostBuild": "host-build.log",
-            "RuntimeAutomation": "Automation-Runtime/Editor.log",
-            "HostAutomation": "Automation-Host/Editor.log",
-        }
-        if stage in logs and (log := run_dir / logs[stage]).is_file():
-            with log.open("rb") as stream:
-                print(diagnostic(stream))
+        logs = [run_dir / "host-build.log"] if stage == "HostBuild" else []
+        if stage in {"RuntimeAutomation", "HostAutomation", "BlueprintAutomation"}:
+            directory = run_dir / f"Automation-{stage.removesuffix('Automation')}"
+            report = directory / "Report/index.json"
+            print(f"{stage} wrote an automation report: {report.is_file()}")
+            # A timed-out editor never returns to run_automation to print its captured output.
+            logs = [directory / "Process.log", directory / "Editor.log"]
+        for log in logs:
+            if log.is_file() and log.stat().st_size:
+                with log.open("rb") as stream:
+                    print(f"{log.name}\n{diagnostic(stream)}")
+                break
     state = {"passed": "ready", "cancelled": "cancelled"}.get(result, "failed")
     (run_dir / f"{stage}.{state}").write_text(reason, encoding="utf-8")
 
