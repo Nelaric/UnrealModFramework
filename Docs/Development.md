@@ -482,11 +482,11 @@ Project Markdown, C++ source and headers, UE C# and the root license use UTF-8 w
 
 ## Run CI and qualify a release
 
-CI checks the naming, formatting, Python code, workflow configuration, API documentation and native tools for each PR targeting `main`. Internal PRs and manual runs on `main` continue to the engine jobs automatically. The main ruleset requires **CI Result** on the current candidate.
+CI checks naming, formatting, Python code, workflow configuration, API documentation and native tools for pull requests targeting `main`. Configure **Settings → Actions → General → Require approval for all external contributors**. GitHub decides which runs require approval based on the PR author and the user who triggered the event. Repository and organization members can be exempt.
 
-For a fork or Dependabot PR, wait for **Fork Preflight** to pass. Open **CI Result** on the PR and follow **Open Fork CI**. Review the linked test merge, including its workflow and build scripts. Click **Review deployments**, select `development-ci-approval` and choose **Approve and deploy** to start all engine jobs. Choose **Reject** to block the run. If GitHub separately requires **Approve workflows to run**, review the changes and approve the initial workflow first.
+When a PR shows **Awaiting approval**, review the current changes in **Files changed**, including workflows, build scripts and tests. Open **Merge status** and click **Approve workflows to run**. GitHub holds the entire PR workflow until approval. Review new commits before approving their runs. Code review for merging remains separate.
 
-Configure `development-ci-approval` on `main` with required maintainer reviewers and disable administrator bypass. Keep `UMFCI_READ_TOKEN` in `development-engine` with read access to the private SDK release. Fork CI uses the workflow from `main` and publishes **CI Result** on the reviewed test merge. A new head or base requires a new preflight and review. If `main` has moved, update the PR branch to generate a fresh candidate.
+Internal PRs and manual runs on `main` run the engine jobs directly. Fork and Dependabot builds continue automatically in **Fork CI** after **Fork Preflight** passes. Follow the **Fork CI** status on the PR to view the engine jobs. The workflow from `main` verifies the source and publishes the required **CI Result** on the exact test merge. If `main` moves, update the PR branch to generate a new candidate. Keep `UMFCI_READ_TOKEN` in `development-engine` with read access to the private SDK release.
 
 Record the tested engine, platform, configuration and results for a release. Use actual staged game and authoring SDK runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
 

@@ -13,8 +13,10 @@ on:
   workflow_dispatch:
 
 concurrency:
+  # A new PR run also cancels its previous engine build once GitHub admits the new run.
   group: >-
-    ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number)
+    ${{ github.event_name == 'pull_request' &&
+        format('ci-{0}-{1}-{2}', github.base_ref, github.event.pull_request.head.repo.id, github.head_ref)
         || format('ci-manual-{0}', github.ref) }}
   cancel-in-progress: true
 
@@ -40,12 +42,8 @@ jobs:
       UMFCI_READ_TOKEN: ${{ secrets.UMFCI_READ_TOKEN }}
 
   result:
-    # A skipped required check would allow merging before engine approval.
-    name: >-
-      ${{ github.event_name == 'pull_request' &&
-          (github.event.pull_request.head.repo.full_name != github.repository ||
-           github.event.pull_request.user.login == 'dependabot[bot]' || github.actor == 'dependabot[bot]') &&
-          'Fork Preflight' || 'CI Result' }}
+    # Only the stage that runs the engine checks may pass the required CI Result.
+    name: ${{ needs.check.outputs.summary || 'CI Result' }}
     needs: [quality, check]
     if: >-
       always() && (

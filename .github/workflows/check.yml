@@ -4,9 +4,13 @@ name: Check
 on:
   workflow_call:
     inputs:
-      reviewed-commit:
-        description: Exact test merge approved by the main branch Fork CI workflow
+      merge-commit:
+        description: Exact test merge from the originating fork CI run
         type: string
+    outputs:
+      summary:
+        description: Name of the check that summarizes this stage
+        value: ${{ jobs.prepare.outputs.engine == 'false' && 'Fork Preflight' || 'CI Result' }}
     secrets:
       UMFCI_READ_TOKEN:
         description: Read access to the pinned UMFCI release for authorized engine jobs
@@ -47,7 +51,7 @@ jobs:
       - name: Checkout Source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: &source-commit ${{ inputs.reviewed-commit || github.sha }}
+          ref: &source-commit ${{ inputs.merge-commit || github.sha }}
           path: source
           fetch-depth: 2
           persist-credentials: false
@@ -64,7 +68,7 @@ jobs:
 
   native-tools:
     name: Native Tools
-    # Fork CI checks the originating run's Native Tools result before requesting review.
+    # Fork CI requires Native Tools to have passed in the originating run.
     if: github.event_name != 'workflow_run'
     needs: prepare
     runs-on: ubuntu-24.04

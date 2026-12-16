@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 name: Fork CI
-run-name: Review ${{ github.event.workflow_run.display_title }}
+run-name: Engine checks for ${{ github.event.workflow_run.display_title }}
 
 on:
   workflow_run:
@@ -12,12 +12,18 @@ permissions:
   actions: read
 
 concurrency:
-  group: fork-ci-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
+  # Only a new PR run may cancel this group. Late completion events must not cancel newer CI.
+  group: >-
+    ${{ github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        startsWith(github.event.workflow_run.display_title, 'Fork PR ') &&
+        format('ci-main-{0}-{1}', github.event.workflow_run.head_repository.id, github.event.workflow_run.head_branch)
+        || format('fork-ci-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
-  request:
-    name: Request Engine Review
+  resolve:
+    name: Resolve Candidate
     if: >-
       github.repository == 'Nelaric/UnrealModFramework' &&
       github.event.workflow_run.event == 'pull_request' &&
@@ -31,9 +37,10 @@ jobs:
       actions: read
       pull-requests: read
       checks: write
+      statuses: write
     outputs:
-      check-id: ${{ steps.request.outputs.check-id }}
-      pr: ${{ steps.request.outputs.pr }}
+      check-id: ${{ steps.candidate.outputs.check-id }}
+      commit: ${{ steps.candidate.outputs.commit }}
     steps:
       # Jobs with write permission only use the pinned main branch scripts.
       - &control
@@ -42,53 +49,33 @@ jobs:
           ref: ${{ github.workflow_sha }}
           sparse-checkout: Scripts/CI
           persist-credentials: false
-      - name: Link the merge candidate to this review
-        id: request
-        env: &token
+      - name: Verify the preflight and link the PR to this run
+        id: candidate
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 Scripts/CI/fork_ci.py request
-
-  approve:
-    name: Approve Engine CI for PR ${{ needs.request.outputs.pr }}
-    needs: request
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: development-ci-approval
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-    outputs:
-      commit: ${{ steps.approve.outputs.commit }}
-    steps:
-      - *control
-      - name: Verify approval and recheck the PR and main
-        id: approve
-        env: *token
-        run: python3 Scripts/CI/fork_ci.py approve
+        run: python3 Scripts/CI/fork_ci.py resolve
 
   check:
     name: Check
-    needs: approve
+    needs: resolve
     uses: ./.github/workflows/check.yml
     with:
-      reviewed-commit: ${{ needs.approve.outputs.commit }}
+      merge-commit: ${{ needs.resolve.outputs.commit }}
     secrets:
       UMFCI_READ_TOKEN: ${{ secrets.UMFCI_READ_TOKEN }}
 
   publish:
     name: Report Fork CI
-    needs: [request, approve, check]
-    if: always() && needs.request.outputs.check-id != ''
+    needs: [resolve, check]
+    if: always() && needs.resolve.outputs.check-id != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: *report
     steps:
       - *control
-      - name: Complete CI Result on the reviewed merge commit
+      - name: Complete CI Result on the tested merge commit
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECK_ID: ${{ needs.request.outputs.check-id }}
-          APPROVAL_RESULT: ${{ needs.approve.result }}
+          CHECK_ID: ${{ needs.resolve.outputs.check-id }}
           ENGINE_RESULT: ${{ needs.check.result }}
         run: python3 Scripts/CI/fork_ci.py publish

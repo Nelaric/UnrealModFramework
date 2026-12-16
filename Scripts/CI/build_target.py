@@ -289,7 +289,7 @@ class Target:
         self.candidate = json.loads(os.environ["CI_IDENTITY"])
         require(
             self.candidate == {**candidate_from_event(), "engine": True},
-            "Candidate does not match the approved engine build",
+            "Candidate does not match the engine build source",
         )
         self.slug = os.environ["CI_TARGET"]
         self.key, phase = self.slug.rsplit("-", 1)

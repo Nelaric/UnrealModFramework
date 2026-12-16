@@ -14,7 +14,6 @@ from urllib.request import Request, urlopen
 CONTROL = Path(__file__).resolve().parents[2]
 REPOSITORY = "Nelaric/UnrealModFramework"
 UMFCI_REPOSITORY = "Nelaric/UMFCI"
-APPROVAL_ENVIRONMENT = "development-ci-approval"
 FORK_WORKFLOW = f"{REPOSITORY}/.github/workflows/fork-ci.yml@refs/heads/main"
 ENGINE_VERSION = "5.6.1"
 ENGINE_CONFIGURATION = "Development"
@@ -78,7 +77,7 @@ def event():
 
 
 def fork_candidate(payload: dict) -> dict:
-    """Parse the untrusted preflight title. The approval workflow must verify it against the live PR."""
+    """Parse the preflight title for comparison with the live PR in Fork CI."""
     run = payload["workflow_run"]
     require(
         payload["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"] == REPOSITORY

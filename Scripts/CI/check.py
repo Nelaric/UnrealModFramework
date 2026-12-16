@@ -244,7 +244,7 @@ def aggregate():
         for job in ("prepare", "native-tools"):
             require(needs[job]["result"] == "success", f"Fork preflight failed at {job}")
         require(candidate["commit"] == os.environ["GITHUB_SHA"], "Unexpected fork preflight commit")
-        summary(["## Fork preflight passed", "", "Open **CI Result** on the PR to review the engine run."])
+        summary(["## Fork preflight passed", "", "Engine checks continue automatically in **Fork CI**."])
         return 0
     lines = [
         "## Check Result",
