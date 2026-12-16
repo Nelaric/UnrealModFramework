@@ -15,12 +15,12 @@ from build_matrix import EDITORS, GAMES
 from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
+    FORK_WORKFLOW,
     REPOSITORY,
     api,
     candidate_from_event,
     engine_release_tag,
     event,
-    event_pr_number,
     is_digest,
     json_object,
     output,
@@ -29,13 +29,16 @@ from common import (
     verify_checkout,
 )
 
-JOBS = {"prepare": "Prepare", "native-tools": "Native Tools"}
+JOBS = {"prepare": "Prepare"}
+if os.environ.get("GITHUB_EVENT_NAME") != "workflow_run":
+    JOBS["native-tools"] = "Native Tools"
 JOBS.update({f"editor-{key}": f"Editor / {GAMES[key].label}" for key in EDITORS})
 JOBS.update({f"game-{key}": f"Game / {target.label}" for key, target in GAMES.items()})
 
 
-def engine_run(payload=None):
-    payload = event() if payload is None else payload
+def engine_run() -> bool:
+    """Allow internal PRs, manual main builds and the trusted workflow after a successful fork preflight."""
+    payload = event()
     if payload["repository"]["full_name"] != REPOSITORY or os.environ["GITHUB_REPOSITORY"] != REPOSITORY:
         return False
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
@@ -45,10 +48,10 @@ def engine_run(payload=None):
             f"{REPOSITORY}/.github/workflows/ci.yml@{ref}",
             f"{REPOSITORY}/.github/workflows/cd.yml@{ref}",
         }
-    if not event_pr_number(payload):
+    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+        return os.environ["GITHUB_WORKFLOW_REF"] == FORK_WORKFLOW and payload["workflow_run"]["conclusion"] == "success"
+    if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
         return False
-    if os.environ["GITHUB_EVENT_NAME"] == "deployment":
-        return True
     pr = payload["pull_request"]
     head_repository = pr["head"]["repo"] or {}
     return (
@@ -237,6 +240,12 @@ def aggregate():
     started = time.monotonic()
     needs = json.loads(os.environ["NEEDS_JSON"])
     candidate = json.loads(os.environ.get("CI_IDENTITY") or "{}")
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request" and not engine_run():
+        for job in ("prepare", "native-tools"):
+            require(needs[job]["result"] == "success", f"Fork preflight failed at {job}")
+        require(candidate["commit"] == os.environ["GITHUB_SHA"], "Unexpected fork preflight commit")
+        summary(["## Fork preflight passed", "", "Open **CI Result** on the PR to review the engine run."])
+        return 0
     lines = [
         "## Check Result",
         "",
@@ -260,7 +269,7 @@ def aggregate():
     tests = test_summary(needs, issues) + game_summary(needs, candidate, issues)
     if not candidate.get("engine") or not engine_run():
         issues.append("Authorized engine validation is required for this candidate")
-    if candidate.get("repository") != REPOSITORY or candidate.get("commit") != os.environ["GITHUB_SHA"]:
+    if candidate.get("repository") != REPOSITORY or candidate.get("commit") != candidate_from_event()["commit"]:
         issues.append("The build identity differs from the caller commit")
 
     elapsed = time.monotonic() - started

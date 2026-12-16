@@ -3,6 +3,10 @@ name: Check
 
 on:
   workflow_call:
+    inputs:
+      reviewed-commit:
+        description: Exact test merge approved by the main branch Fork CI workflow
+        type: string
     secrets:
       UMFCI_READ_TOKEN:
         description: Read access to the pinned UMFCI release for authorized engine jobs
@@ -43,7 +47,7 @@ jobs:
       - name: Checkout Source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ github.sha }}
+          ref: &source-commit ${{ inputs.reviewed-commit || github.sha }}
           path: source
           fetch-depth: 2
           persist-credentials: false
@@ -53,12 +57,15 @@ jobs:
           PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
         run: python Scripts/CI/check.py prepare
       - name: Discover Editor TestSuite Counts
+        if: steps.candidate.outputs.engine == 'true'
         id: plan
         working-directory: source
         run: python ../Scripts/CI/check_repository.py plan-tests
 
   native-tools:
     name: Native Tools
+    # Fork CI checks the originating run's Native Tools result before requesting review.
+    if: github.event_name != 'workflow_run'
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -161,7 +168,7 @@ jobs:
         with:
           phase: editor
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   editor-linux-x64:
@@ -195,7 +202,7 @@ jobs:
         with:
           phase: editor
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   editor-macos-arm64:
@@ -229,7 +236,7 @@ jobs:
         with:
           phase: editor
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-windows-x64:
@@ -262,7 +269,7 @@ jobs:
         with:
           phase: game
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-linux-x64:
@@ -295,7 +302,7 @@ jobs:
         with:
           phase: game
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-macos-arm64:
@@ -328,7 +335,7 @@ jobs:
         with:
           phase: game
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-android-arm64:
@@ -361,7 +368,7 @@ jobs:
         with:
           phase: game
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   game-ios-arm64:
@@ -394,7 +401,7 @@ jobs:
         with:
           phase: game
           repository: ${{ github.repository }}
-          commit: ${{ github.sha }}
+          commit: *source-commit
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   check-result:

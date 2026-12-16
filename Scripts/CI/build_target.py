@@ -17,6 +17,7 @@ from check import engine_run
 from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
+    candidate_from_event,
     engine_release_tag,
     json_object,
     output,
@@ -287,7 +288,7 @@ class Target:
         require(engine_run(), "Engine SDK operations require an authorized Check run")
         self.candidate = json.loads(os.environ["CI_IDENTITY"])
         require(
-            self.candidate["engine"] and self.candidate["commit"] == os.environ["GITHUB_SHA"],
+            self.candidate == {**candidate_from_event(), "engine": True},
             "Candidate does not match the approved engine build",
         )
         self.slug = os.environ["CI_TARGET"]

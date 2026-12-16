@@ -14,9 +14,8 @@ from urllib.request import Request, urlopen
 CONTROL = Path(__file__).resolve().parents[2]
 REPOSITORY = "Nelaric/UnrealModFramework"
 UMFCI_REPOSITORY = "Nelaric/UMFCI"
-APPROVAL_TASK = "umf-development-ci"
 APPROVAL_ENVIRONMENT = "development-ci-approval"
-MAINTAINER_ROLES = {"admin", "maintain"}
+FORK_WORKFLOW = f"{REPOSITORY}/.github/workflows/fork-ci.yml@refs/heads/main"
 ENGINE_VERSION = "5.6.1"
 ENGINE_CONFIGURATION = "Development"
 
@@ -78,64 +77,45 @@ def event():
     return json_object(os.environ["GITHUB_EVENT_PATH"])
 
 
-def deployment_approval(payload):
-    record = payload["deployment"]
+def fork_candidate(payload: dict) -> dict:
+    """Parse the untrusted preflight title. The approval workflow must verify it against the live PR."""
+    run = payload["workflow_run"]
     require(
-        payload["repository"]["full_name"] == REPOSITORY
-        and record["task"] == APPROVAL_TASK
-        and record["environment"] == APPROVAL_ENVIRONMENT,
-        "Expected a CI validation request",
+        payload["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"] == REPOSITORY
+        and os.environ["GITHUB_REF"] == "refs/heads/main"
+        and os.environ["GITHUB_WORKFLOW_REF"] == FORK_WORKFLOW
+        and run["event"] == "pull_request"
+        and run["path"] == ".github/workflows/ci.yml",
+        "Expected the main branch Fork CI workflow following a PR run of CI",
     )
-    commit = os.environ["GITHUB_SHA"]
-    require(
-        is_digest(commit, 40) and record["ref"] == record["sha"] == commit,
-        "The approval must target the exact reviewed test merge SHA",
-    )
-    creator = record["creator"]
-    require(
-        creator["type"] == "User" and creator["id"] == payload["sender"]["id"], "A maintainer must submit the approval"
-    )
-    approval = record["payload"]
-    number = approval.get("pull_request") if isinstance(approval, dict) else None
-    require(
-        type(number) is int and number > 0 and all(is_digest(approval.get(key), 40) for key in ("head", "base")),
-        "Invalid fork PR approval",
-    )
-    return approval
-
-
-def event_pr_number(payload):
-    name = os.environ["GITHUB_EVENT_NAME"]
-    if name == "deployment":
-        return deployment_approval(payload)["pull_request"]
-    if name != "pull_request":
-        return 0
-    number = payload["number"]
-    require(
-        type(number) is int and number > 0 and os.environ["GITHUB_REF"] == f"refs/pull/{number}/merge",
-        "Expected a PR test merge ref",
-    )
-    return number
-
-
-def validate_approval_author(payload):
-    creator = payload["deployment"]["creator"]["login"]
-    require(
-        isinstance(creator, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", creator),
-        "Invalid GitHub approval author",
-    )
-    token = os.environ.get("PUBLIC_READ_TOKEN", "")
-    permission = api(f"/repos/{REPOSITORY}/collaborators/{creator}/permission", token)
-    require(permission["role_name"] in MAINTAINER_ROLES, "The fork PR approval requires repository maintain access")
+    # GitHub can omit pull_requests for forks. Never substitute the latest merge SHA on a rerun.
+    match = re.fullmatch(r"Fork PR ([1-9][0-9]*) at ([0-9a-f]{40})", run["display_title"])
+    require(match and is_digest(run["head_sha"], 40), "Invalid fork preflight identity")
+    return {
+        "repository": REPOSITORY,
+        "commit": match[2],
+        "pr": int(match[1]),
+        "base": os.environ["GITHUB_SHA"],
+        "head": run["head_sha"],
+        "branch": "main",
+    }
 
 
 def candidate_from_event() -> dict:
-    """Bind source and merge parents to the caller event, including approved fork deployments."""
+    """Bind the source and merge parents to the caller event."""
     payload = event()
+    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+        return fork_candidate(payload)
     repo = os.environ["GITHUB_REPOSITORY"]
     commit = os.environ["GITHUB_SHA"]
     require(is_digest(commit, 40), "Expected an exact candidate commit SHA")
-    number = event_pr_number(payload)
+    number = 0
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+        number = payload["number"]
+        require(
+            type(number) is int and number > 0 and os.environ["GITHUB_REF"] == f"refs/pull/{number}/merge",
+            "Expected a PR test merge ref",
+        )
     candidate = {
         "repository": repo,
         "commit": commit,
@@ -144,14 +124,9 @@ def candidate_from_event() -> dict:
         "head": "",
         "branch": "main",
     }
-    if os.environ["GITHUB_EVENT_NAME"] == "deployment":
-        approval = deployment_approval(payload)
-        validate_approval_author(payload)
-        candidate.update(base=approval["base"], head=approval["head"])
-    elif number:
+    if number:
         pr = payload["pull_request"]
         candidate.update(base=pr["base"]["sha"], head=pr["head"]["sha"], branch=pr["base"]["ref"])
-    if number:
         require(is_digest(candidate["head"], 40) and is_digest(candidate["base"], 40), "Invalid PR head or base SHA")
     return candidate
 
@@ -163,7 +138,7 @@ def verify_checkout(source, candidate):
         return subprocess.check_output(["git", "-C", str(source), *args], text=True).strip()
 
     require(candidate["repository"] == os.environ["GITHUB_REPOSITORY"], "Unexpected source repository")
-    require(candidate["commit"] == os.environ["GITHUB_SHA"], "Unexpected source commit")
+    require(candidate["commit"] == candidate_from_event()["commit"], "Unexpected source commit")
     require(git("rev-parse", "HEAD") == candidate["commit"], "The checkout differs from the selected candidate")
     if candidate["pr"]:
         parents = git("show", "-s", "--format=%P", "HEAD").split()
