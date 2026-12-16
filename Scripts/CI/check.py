@@ -49,7 +49,8 @@ def engine_run() -> bool:
             f"{REPOSITORY}/.github/workflows/cd.yml@{ref}",
         }
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        return os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW and payload["workflow_run"]["conclusion"] == "success"
+        run = payload["workflow_run"]
+        return os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW and run["conclusion"] == "success"
     if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
         return False
     pr = payload["pull_request"]
