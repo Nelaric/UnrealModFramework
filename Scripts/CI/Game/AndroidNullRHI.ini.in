@@ -1,0 +1,8 @@
+; Copyright (c) 2026 Nelaric Contributors
+; Android inherits UE 5.6's generic PCD3D_SM6 identifier for NullRHI. The packaged
+; probe needs mobile feature-level metadata for that identifier even without a GPU.
+[ShaderPlatform PCD3D_SM6]
+Language=D3D
+ShaderFormat=PCD3D_SM6
+MaxFeatureLevel=ES3_1
+bIsMobile=true

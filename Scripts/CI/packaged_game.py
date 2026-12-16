@@ -40,7 +40,9 @@ def stage_game_project(job):
     materialize("ModProbe.uproject.in", root / "ModProbe.uproject")
     materialize("DefaultEngine.ini.in", root / "Config/DefaultEngine.ini")
     if job.game.platform == "Android":
-        materialize("DefaultDeviceProfiles.ini.in", root / "Config/DefaultDeviceProfiles.ini")
+        # UE 5.6 discovers project platform extensions by walking the platform folders under Config.
+        materialize("DefaultDeviceProfiles.ini.in", root / "Config/Android/AndroidDeviceProfiles.ini")
+        materialize("AndroidNullRHI.ini.in", root / "Platforms/Android/Config/DataDrivenPlatformInfo.ini")
     materialize("DefaultGame.ini.in", root / "Config/DefaultGame.ini")
     materialize("DefaultGameMod.ini.in", root / "Config/DefaultGameMod.ini")
     for kind, name in (("Game", PROJECT), ("Editor", PROJECT + "Editor")):
