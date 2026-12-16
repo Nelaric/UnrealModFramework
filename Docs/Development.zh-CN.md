@@ -484,15 +484,13 @@ Mod 文件、配置和远端数据均视为不受信任。在对应边界校验�
 
 ## 执行 CI 并验收发行
 
-Development CI 对目标为 `main` 的 PR 候选运行。Code Quality 检查命名、文本、版权、格式、Python、工作流配置及 API 文档。Native Tools 构建并检查 C++ 工具。获授权的引擎作业构建并测试 Windows 和 Linux x64 Editor，以及 Windows 和 Linux x64、ARM64 Game。Game 作业完成前，匹配的 Editor 作业先发布已校验的前置产物。macOS 作业暂停。main 规则集对确切候选要求 **Code Quality** 和 **Development Result**。
+CI 对目标为 `main` 的 PR 检查命名、格式、Python 代码、工作流配置、API 文档和原生工具。仓库内部 PR 和在 `main` 上手动启动的检查会自动运行引擎作业。`main` 规则集要求当前合并候选的 **CI Result** 通过。
 
-配置 `development-engine` 环境以允许已授权的 PR 合并引用与部署。`UMFCI_READ_TOKEN` 仅有私有引擎 SDK 发行的读权限。验证 fork 时先审查确切的合并候选及其工作流和构建脚本。在可信签出中使用已登录且有 Maintain 或 Admin 权限的 GitHub CLI。
+对于 fork 或 Dependabot PR，等待 **Fork Preflight** 通过，再从 PR 的 **CI Result** 点击 **Open Fork CI**。审查链接指向的合并候选，尤其是工作流和构建脚本。点击 **Review deployments**，选中 `development-ci-approval`，选择 **Approve and deploy** 即可批准全部引擎作业。选择 **Reject** 可拒绝本次运行。如果 GitHub 还提示 **Approve workflows to run**，先审查改动并批准第一阶段的工作流。
 
-~~~text
-python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
-~~~
+将 `development-ci-approval` 限制在 `main` 分支，指定维护者为必需审批人并禁止管理员绕过审批。在 `development-engine` 中保留 `UMFCI_READ_TOKEN`，仅授予私有 SDK 发行的读权限。Fork CI 使用 `main` 上的工作流，将 **CI Result** 写回已审查的合并候选。源分支或基准提交变化后，需要重新运行前置检查并审查。若 `main` 已更新，请同步 PR 分支以生成新的合并候选。
 
-候选 SHA 变化时重新审查。发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者 SDK 验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
+发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者 SDK 验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
 
 ## API 文档
 

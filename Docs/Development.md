@@ -482,15 +482,13 @@ Project Markdown, C++ source and headers, UE C# and the root license use UTF-8 w
 
 ## Run CI and qualify a release
 
-Development CI starts on PR candidates targeting `main`. Code Quality checks naming, text, copyright, formatting, Python, workflow configuration and API docs. Native Tools builds and checks the C++ tools. Authorized engine jobs build and test Windows and Linux x64 Editors and Windows and Linux x64 and ARM64 Game targets. Matching Editor jobs publish verified prerequisites before Game jobs finish. macOS jobs are paused. The main ruleset requires **Code Quality** and **Development Result** for the exact candidate.
+CI checks the naming, formatting, Python code, workflow configuration, API documentation and native tools for each PR targeting `main`. Internal PRs and manual runs on `main` continue to the engine jobs automatically. The main ruleset requires **CI Result** on the current candidate.
 
-Configure the `development-engine` environment for authorized PR merge refs and deployments, and limit `UMFCI_READ_TOKEN` to read access to the private engine SDK release. To validate a fork, review the exact merge candidate and its workflow and build scripts first. Use an authenticated GitHub CLI with Maintain or Admin permission from a trusted checkout.
+For a fork or Dependabot PR, wait for **Fork Preflight** to pass. Open **CI Result** on the PR and follow **Open Fork CI**. Review the linked test merge, including its workflow and build scripts. Click **Review deployments**, select `development-ci-approval` and choose **Approve and deploy** to start all engine jobs. Choose **Reject** to block the run. If GitHub separately requires **Approve workflows to run**, review the changes and approve the initial workflow first.
 
-~~~text
-python Scripts/CI/approve_development.py <PR-number> <reviewed-merge-SHA>
-~~~
+Configure `development-ci-approval` on `main` with required maintainer reviewers and disable administrator bypass. Keep `UMFCI_READ_TOKEN` in `development-engine` with read access to the private SDK release. Fork CI uses the workflow from `main` and publishes **CI Result** on the reviewed test merge. A new head or base requires a new preflight and review. If `main` has moved, update the PR branch to generate a fresh candidate.
 
-Review the new candidate if its SHA changes. Record the tested engine, platform, configuration and results for a release. Use actual staged game and authoring SDK runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
+Record the tested engine, platform, configuration and results for a release. Use actual staged game and authoring SDK runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
 
 ## API documentation
 
