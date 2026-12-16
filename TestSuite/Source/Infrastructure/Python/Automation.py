@@ -70,6 +70,8 @@ def run_automation(context, project, category, env=None):
         "-stdout",
         "-FullStdOutLogOutput",
         "-ddc=InstalledNoZenLocalFallback",
+        # UE 5.6 editor analytics reads GShaderCompilerStats even when NoShaderCompile leaves it null.
+        "-ini:EditorSettings:[/Script/UnrealEd.AnalyticsPrivacySettings]:bSendUsageData=False",
         *headless_editor_args(context),
         exec_argument,
         f"-ReportExportPath={report.parent}",
