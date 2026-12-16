@@ -13,9 +13,9 @@ from pathlib import Path
 
 from build_matrix import EDITORS, GAMES
 from common import (
+    CHECK_WORKFLOW,
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
-    FORK_WORKFLOW,
     REPOSITORY,
     api,
     candidate_from_event,
@@ -49,7 +49,8 @@ def engine_run() -> bool:
             f"{REPOSITORY}/.github/workflows/cd.yml@{ref}",
         }
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        return os.environ["GITHUB_WORKFLOW_REF"] == FORK_WORKFLOW and payload["workflow_run"]["conclusion"] == "success"
+        run = payload["workflow_run"]
+        return os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW and run["conclusion"] == "success"
     if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
         return False
     pr = payload["pull_request"]
@@ -69,6 +70,7 @@ def prepare() -> None:
     candidate["engine"] = engine_run()
     print(f"UE {ENGINE_VERSION}, UMFCI {engine_release_tag()}, commit {candidate['commit']}")
     output("identity", json.dumps(candidate, separators=(",", ":")))
+    output("commit", candidate["commit"])
     output("engine", str(candidate["engine"]).lower())
 
 
@@ -116,7 +118,7 @@ def report_tests():
     require(os.environ["CI_TARGET"].endswith("-editor"), "Only Editor jobs run TestSuite")
     kind = "Editor"
     try:
-        total = json.loads(os.environ["CI_TEST_PLAN"])[kind]
+        total = json.loads(os.environ["CI_TEST_PLAN"])[os.environ["CI_TARGET"]]
         require(type(total) is int and total >= 0, "Invalid planned test count")
     except (KeyError, TypeError, ValueError) as error:
         message = f"{kind} TestSuite: Total: ?, Passed: ?, Errors: ? (test discovery unavailable)"
@@ -157,11 +159,10 @@ def test_summary(needs, issues):
         plan = {}
     totals = [0] * 6
     known = True
-    for job, name in JOBS.items():
-        kind = job.split("-", 1)[0].title()
-        if kind != "Editor":
-            continue
-        total = plan.get(kind) if isinstance(plan, dict) else None
+    for key in EDITORS:
+        job = f"editor-{key}"
+        name = JOBS[job]
+        total = plan.get(f"{key}-editor") if isinstance(plan, dict) else None
         if type(total) is not int or total < 0:
             known = False
             issues.append(f"{name}: planned test count unavailable")
@@ -244,7 +245,7 @@ def aggregate():
         for job in ("prepare", "native-tools"):
             require(needs[job]["result"] == "success", f"Fork preflight failed at {job}")
         require(candidate["commit"] == os.environ["GITHUB_SHA"], "Unexpected fork preflight commit")
-        summary(["## Fork preflight passed", "", "Open **CI Result** on the PR to review the engine run."])
+        summary(["## Fork preflight passed", "", "Engine checks continue automatically in **Check**."])
         return 0
     lines = [
         "## Check Result",

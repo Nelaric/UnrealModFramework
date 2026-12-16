@@ -1,10 +1,12 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Match one discovered Python identity to its actual Unreal Automation result."""
 
+import re
 import subprocess
 from pathlib import Path
 
 from .TestContext import TestContext, not_run, read_json, require
+from .TestRunner import APPLE_PLATFORMS, discover_tests
 
 
 def headless_editor_args(context):
@@ -29,10 +31,33 @@ def editor_command(context, engine=None):
     return executable
 
 
+def automation_filter(context: TestContext, category: str) -> str:
+    """Limit Apple automation to the selected Editor IDs, including when a case needs a shared host."""
+    prefix = f"Nelaric.TestSuite.{category}"
+    # Authoring creates the asset for a selected Blueprint case in a separate fixture project.
+    if context.platform not in APPLE_PLATFORMS or category == "Authoring":
+        return prefix
+    cases = discover_tests(context.root, "Editor", context.platform)
+    names = [name for name, _ in cases if name.split(".", 2)[1] == "Editor"]
+    require(names, "Cannot run Apple automation without selected Editor cases")
+    require(all(re.fullmatch(r"[A-Za-z0-9_.]+", name) for name in names), "Unsafe automation case ID")
+    # RunTests normally uses substring matching. Anchor both ends to avoid running similarly named cases.
+    return "+".join(f"^{prefix}.{name}$" for name in names)
+
+
 def run_automation(context, project, category, env=None):
     directory = context.run_dir / f"Automation-{category}"
     report = directory / "Report/index.json"
     log = directory / "Editor.log"
+    directory.mkdir()
+    commands = f"Automation RunTests {automation_filter(context, category)},Automation SoftQuit"
+    exec_argument = f"-ExecCmds={commands}"
+    if context.platform == "Mac" and "$" in commands:
+        # LaunchMac converts dollar signs to quotes before parsing ExecCmds, cutting off SoftQuit.
+        # UE expands command line files later, preserving the exact test filters and the quit command.
+        command_file = directory / "Automation.txt"
+        command_file.write_text(f'-ExecCmds="{commands}"\n', encoding="utf-8")
+        exec_argument = f"-CmdLineFile={command_file}"
     command = [
         editor_command(context),
         project,
@@ -45,13 +70,14 @@ def run_automation(context, project, category, env=None):
         "-stdout",
         "-FullStdOutLogOutput",
         "-ddc=InstalledNoZenLocalFallback",
+        # UE 5.6 editor analytics reads GShaderCompilerStats even when NoShaderCompile leaves it null.
+        "-ini:EditorSettings:[/Script/UnrealEd.AnalyticsPrivacySettings]:bSendUsageData=False",
         *headless_editor_args(context),
-        f"-ExecCmds=Automation RunTests Nelaric.TestSuite.{category},Automation SoftQuit",
+        exec_argument,
         f"-ReportExportPath={report.parent}",
         f"-abslog={log}",
         f"-UserDir={directory / 'User'}",
     ]
-    directory.mkdir()
     with (directory / "Process.log").open("wb") as stream:
         result = subprocess.run(
             command, cwd=project.parent, stdout=stream, stderr=subprocess.STDOUT, check=False, env=env

@@ -12,6 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from build_matrix import EDITORS
 from common import CONTROL, api, json_object, output, require
 from quality import validate_live_pr
 
@@ -96,7 +97,9 @@ def plan_tests():
     sys.path.insert(0, str(suite))
     from Source.Infrastructure.Python.TestRunner import discover_tests
 
-    output("tests", json.dumps({"Editor": len(discover_tests(suite, "Editor"))}))
+    # Discovery runs on Linux even when the downstream Editor runs on an Apple host.
+    plan = {f"{key}-editor": len(discover_tests(suite, "Editor", host.platform)) for key, host in EDITORS.items()}
+    output("tests", json.dumps(plan))
 
 
 def validate_testsuite():

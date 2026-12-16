@@ -35,7 +35,7 @@ def validate_live_pr(candidate: dict, *, allow_closed: bool = False, token: str 
 
 
 def resolve() -> None:
-    """Authorize the candidate and record the exact source inspected by Quality."""
+    """Record the exact source inspected by Quality after verifying the checkout and PR."""
     candidate = candidate_from_event()
     verify_checkout(Path("source"), candidate)
     if candidate["pr"]:

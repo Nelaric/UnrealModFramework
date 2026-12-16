@@ -71,6 +71,7 @@ def execute_game(context, script, executable, env, watch=False, *, automation=No
         executable,
         "-Unattended",
         "-NullRHI",
+        "-NoShaderCompile",
         "-NoSound",
         "-NoSplash",
         "-NoPause",
