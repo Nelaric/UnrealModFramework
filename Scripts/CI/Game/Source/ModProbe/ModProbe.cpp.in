@@ -13,6 +13,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ModInstance.h"
+#include "ShaderCompiler.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "UObject/SavePackage.h"
 #elif !PLATFORM_IOS
@@ -33,6 +34,13 @@ public:
 		if (!IsRunningCookCommandlet() || !FParse::Param(FCommandLine::Get(), TEXT("NoShaderCompile")))
 		{
 			return;
+		}
+
+		// UE 5.6 skips this allocation with NoShaderCompile, but UMaterialInterface::PreSave still
+		// increments the material counter. The engine loop owns and deletes it at shutdown.
+		if (!GShaderCompilerStats)
+		{
+			GShaderCompilerStats = new FShaderCompilerStats();
 		}
 
 		// Keep the engine's startup materials, but omit their render resources from the headless cook.
