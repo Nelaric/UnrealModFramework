@@ -33,21 +33,21 @@ def validate_candidate(candidate: dict) -> None:
 
 def link_run(head: str, url: str, title: str, state: str) -> None:
     """Show the run on the PR head. Only the merge commit carries the required check."""
-    status = {"context": "Fork CI", "target_url": url, "description": title, "state": state}
+    status = {"context": "Engine Checks", "target_url": url, "description": title, "state": state}
     result = subprocess.run(
         ["gh", "api", "--silent", "--method", "POST", f"{REPO_API}/statuses/{head}", "--input", "-"],
         input=json.dumps(status),
         text=True,
     )
     if result.returncode:
-        print("::warning::Could not link Fork CI on the PR head. See CI Result on the test merge.")
+        print("::warning::Could not link the engine checks on the PR head. See CI Result on the test merge.")
 
 
 def report(candidate: dict, title: str, conclusion: str = "", check_id: str = "") -> int:
     """Create or complete the required check and link the PR to this run."""
     url = f"{REPO_URL}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     description = (
-        f"[Open Fork CI]({url}) for [PR #{candidate['pr']}]({REPO_URL}/pull/{candidate['pr']}). "
+        f"[Open engine checks]({url}) for [PR #{candidate['pr']}]({REPO_URL}/pull/{candidate['pr']}). "
         f"Test merge [`{candidate['commit']}`]({REPO_URL}/commit/{candidate['commit']})."
     )
     data = {
@@ -99,9 +99,9 @@ def publish(candidate: dict) -> None:
         require(os.environ["ENGINE_RESULT"] == "success", "Engine validation did not pass")
         validate_candidate(candidate)
     except (KeyError, OSError, TypeError, ValueError):
-        report(candidate, "Fork CI failed or the candidate changed", "failure", check_id)
+        report(candidate, "Engine checks failed or the candidate changed", "failure", check_id)
         raise
-    report(candidate, "Fork CI passed", "success", check_id)
+    report(candidate, "Engine checks passed", "success", check_id)
 
 
 def main() -> None:

@@ -1,12 +1,12 @@
 # Copyright (c) 2026 Nelaric Contributors
 name: Check
+run-name: Engine checks for ${{ github.event.workflow_run.display_title || github.ref_name }}
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   workflow_call:
-    inputs:
-      merge-commit:
-        description: Exact test merge from the originating fork CI run
-        type: string
     outputs:
       summary:
         description: Name of the check that summarizes this stage
@@ -19,6 +19,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A new PR run can cancel its previous engine build. A late completion must not cancel newer CI.
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        startsWith(github.event.workflow_run.display_title, 'Fork PR ') &&
+        format('ci-main-{0}-{1}', github.event.workflow_run.head_repository.id, github.event.workflow_run.head_branch)
+        || format('check-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: bash
@@ -30,12 +41,50 @@ env:
   UMF_WITH_WASMTIME: '1'
 
 jobs:
+  resolve:
+    name: Resolve Fork Candidate
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'Nelaric/UnrealModFramework' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      startsWith(github.event.workflow_run.display_title, 'Fork PR ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: &report
+      contents: read
+      actions: read
+      pull-requests: read
+      checks: write
+      statuses: write
+    outputs:
+      check-id: ${{ steps.candidate.outputs.check-id }}
+      commit: ${{ steps.candidate.outputs.commit }}
+    steps:
+      # Only the two workflow_run reporting jobs have write access. Both use main's scripts.
+      - &control
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: Scripts/CI
+          persist-credentials: false
+      - name: Verify the preflight and link the PR to this run
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Scripts/CI/report_check.py resolve
+
   prepare:
     name: Prepare
+    needs: resolve
+    if: >-
+      !cancelled() && (github.event_name != 'workflow_run' || needs.resolve.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       engine: ${{ steps.candidate.outputs.engine }}
+      commit: ${{ steps.candidate.outputs.commit }}
       identity: ${{ steps.candidate.outputs.identity }}
       test-plan: ${{ steps.plan.outputs.tests }}
     steps:
@@ -51,7 +100,7 @@ jobs:
       - name: Checkout Source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: &source-commit ${{ inputs.merge-commit || github.sha }}
+          ref: ${{ needs.resolve.outputs.commit || github.sha }}
           path: source
           fetch-depth: 2
           persist-credentials: false
@@ -68,8 +117,8 @@ jobs:
 
   native-tools:
     name: Native Tools
-    # Fork CI requires Native Tools to have passed in the originating run.
-    if: github.event_name != 'workflow_run'
+    # The follow-up run requires Native Tools to have passed in the originating run.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && github.event_name != 'workflow_run' }}
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -144,7 +193,7 @@ jobs:
   editor-windows-x64:
     name: Editor / Windows x86_64
     needs: prepare
-    if: &authorized ${{ needs.prepare.outputs.engine == 'true' }}
+    if: &authorized ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.engine == 'true' }}
     outputs:
       tests: ${{ steps.target.outputs.tests }}
     environment:
@@ -172,7 +221,7 @@ jobs:
         with:
           phase: editor
           repository: ${{ github.repository }}
-          commit: *source-commit
+          commit: &source-commit ${{ needs.prepare.outputs.commit }}
           sdk-token: ${{ secrets.UMFCI_READ_TOKEN }}
 
   editor-linux-x64:
@@ -411,6 +460,7 @@ jobs:
   check-result:
     name: Check Result
     needs:
+      - resolve
       - prepare
       - native-tools
       - editor-windows-x64
@@ -421,7 +471,7 @@ jobs:
       - game-macos-arm64
       - game-android-arm64
       - game-ios-arm64
-    if: always()
+    if: always() && (github.event_name != 'workflow_run' || needs.resolve.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -439,3 +489,19 @@ jobs:
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
         run: python3 Scripts/CI/check.py aggregate
+
+  publish:
+    name: Report Engine Checks
+    needs: [resolve, check-result]
+    if: always() && github.event_name == 'workflow_run' && needs.resolve.outputs.check-id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: *report
+    steps:
+      - *control
+      - name: Complete CI Result on the tested merge commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_ID: ${{ needs.resolve.outputs.check-id }}
+          ENGINE_RESULT: ${{ needs.check-result.result }}
+        run: python3 Scripts/CI/report_check.py publish

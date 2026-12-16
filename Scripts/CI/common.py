@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 CONTROL = Path(__file__).resolve().parents[2]
 REPOSITORY = "Nelaric/UnrealModFramework"
 UMFCI_REPOSITORY = "Nelaric/UMFCI"
-FORK_WORKFLOW = f"{REPOSITORY}/.github/workflows/fork-ci.yml@refs/heads/main"
+CHECK_WORKFLOW = f"{REPOSITORY}/.github/workflows/check.yml@refs/heads/main"
 ENGINE_VERSION = "5.6.1"
 ENGINE_CONFIGURATION = "Development"
 
@@ -77,15 +77,15 @@ def event():
 
 
 def fork_candidate(payload: dict) -> dict:
-    """Parse the preflight title for comparison with the live PR in Fork CI."""
+    """Parse the preflight title for comparison with the live PR in Check."""
     run = payload["workflow_run"]
     require(
         payload["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"] == REPOSITORY
         and os.environ["GITHUB_REF"] == "refs/heads/main"
-        and os.environ["GITHUB_WORKFLOW_REF"] == FORK_WORKFLOW
+        and os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW
         and run["event"] == "pull_request"
         and run["path"] == ".github/workflows/ci.yml",
-        "Expected the main branch Fork CI workflow following a PR run of CI",
+        "Expected the main branch Check workflow following a PR run of CI",
     )
     # GitHub can omit pull_requests for forks. Never substitute the latest merge SHA on a rerun.
     match = re.fullmatch(r"Fork PR ([1-9][0-9]*) at ([0-9a-f]{40})", run["display_title"])

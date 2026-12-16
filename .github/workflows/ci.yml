@@ -33,6 +33,13 @@ jobs:
   check:
     name: Check
     needs: quality
+    # Permission ceiling for the reusable workflow. Only its workflow_run jobs request writes.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      checks: write
+      statuses: write
     # PRs to other branches keep the existing quality-only coverage.
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'main') ||

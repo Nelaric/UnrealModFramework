@@ -13,9 +13,9 @@ from pathlib import Path
 
 from build_matrix import EDITORS, GAMES
 from common import (
+    CHECK_WORKFLOW,
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
-    FORK_WORKFLOW,
     REPOSITORY,
     api,
     candidate_from_event,
@@ -49,7 +49,7 @@ def engine_run() -> bool:
             f"{REPOSITORY}/.github/workflows/cd.yml@{ref}",
         }
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        return os.environ["GITHUB_WORKFLOW_REF"] == FORK_WORKFLOW and payload["workflow_run"]["conclusion"] == "success"
+        return os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW and payload["workflow_run"]["conclusion"] == "success"
     if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
         return False
     pr = payload["pull_request"]
@@ -69,6 +69,7 @@ def prepare() -> None:
     candidate["engine"] = engine_run()
     print(f"UE {ENGINE_VERSION}, UMFCI {engine_release_tag()}, commit {candidate['commit']}")
     output("identity", json.dumps(candidate, separators=(",", ":")))
+    output("commit", candidate["commit"])
     output("engine", str(candidate["engine"]).lower())
 
 
@@ -244,7 +245,7 @@ def aggregate():
         for job in ("prepare", "native-tools"):
             require(needs[job]["result"] == "success", f"Fork preflight failed at {job}")
         require(candidate["commit"] == os.environ["GITHUB_SHA"], "Unexpected fork preflight commit")
-        summary(["## Fork preflight passed", "", "Engine checks continue automatically in **Fork CI**."])
+        summary(["## Fork preflight passed", "", "Engine checks continue automatically in **Check**."])
         return 0
     lines = [
         "## Check Result",

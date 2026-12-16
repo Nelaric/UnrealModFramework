@@ -488,7 +488,7 @@ CI 对目标为 `main` 的 PR 检查命名、格式、Python 代码、工作流�
 
 当 PR 显示 **Awaiting approval** 时，先在 **Files changed** 中审查本次变更，包括工作流、构建脚本和测试。打开 **Merge status**，点击 **Approve workflows to run**。获批前，GitHub 会暂停整个 PR 工作流。出现新提交后，先审查新改动，再批准对应的运行。合并所需的代码审查仍单独进行。
 
-内部 PR 和在 `main` 上手动启动的检查会直接运行引擎作业。fork 和 Dependabot PR 的 **Fork Preflight** 通过后，**Fork CI** 自动继续执行。点击 PR 上的 **Fork CI** 状态即可查看引擎作业。`main` 上的工作流核对构建来源，并将必需的 **CI Result** 写回实际测试的合并提交。若 `main` 已更新，请同步 PR 分支以生成新的合并候选。在 `development-engine` 中保留 `UMFCI_READ_TOKEN`，仅授予私有 SDK 发行的读权限。
+内部 PR 和在 `main` 上手动启动的检查会直接运行引擎作业。fork 和 Dependabot PR 的 **Fork Preflight** 通过后，**Check** 自动继续执行。点击 PR 上的 **Engine Checks** 状态即可查看引擎作业。`main` 上的工作流核对构建来源，并将必需的 **CI Result** 写回实际测试的合并提交。若 `main` 已更新，请同步 PR 分支以生成新的合并候选。在 `development-engine` 中保留 `UMFCI_READ_TOKEN`，仅授予私有 SDK 发行的读权限。
 
 发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者 SDK 验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
 
