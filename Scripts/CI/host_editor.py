@@ -19,11 +19,22 @@ def main() -> None:
     from Source.Infrastructure.Python.TestContext import TestContext
 
     # Use the same staging routine and paths as the HostBuild test prerequisite.
-    # The checkout stays pristine for independent Blueprint authoring projects.
     os.environ.update(UMF_TESTSUITE_ROOT=str(suite), UMF_TEST_TARGET="Editor", _UMF_TEST_RUN=str(workspace))
-    project = TestContext().stage_host(workspace / "Host")
+    context = TestContext()
+    project = context.stage_host(workspace / "Host")
     editor = UnrealBuild(job, project, job.host.platform, job.host.arch, "Editor")
-    editor.build()
+    if job.host.platform == "Linux":
+        # The authoring test uses private BlueprintIntegration types. Compile it
+        # into this CI host only, before the independent saved-asset build.
+        from Source.Infrastructure.Python.BlueprintCases import link_authoring_fixture
+
+        fixture = link_authoring_fixture(context, context.plugin)
+        try:
+            editor.build()
+        finally:
+            fixture.unlink()
+    else:
+        editor.build()
     editor.verify()
     with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as stream:
         stream.write(f"UMF_TEST_EDITOR_WORKSPACE={workspace}\n")

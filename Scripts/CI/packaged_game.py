@@ -95,6 +95,12 @@ class GamePipeline:
         self.inputs = self.root / "Content/cimods"
         self.editor = build(job, self.project, job.host.platform, job.host.arch, "Editor")
         self.game = build(job, self.project, self.target.platform, self.target.arch, "Game")
+        if self.target.platform == "Win64":
+            # The SDK builds child targets outside ModProbe.Target.cs. These
+            # probes consume the PE images, never the separate debug files.
+            for target in (self.editor, self.game):
+                target.environment["UnrealBuildTool_BuildConfiguration__DebugInfo"] = "None"
+                target.environment["UnrealBuildTool_BuildConfiguration__MinGameModuleSourceFilesForUnityBuild"] = "2"
 
     def build_editor(self):
         if self.target.platform == "IOS":

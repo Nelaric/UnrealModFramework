@@ -14,6 +14,12 @@ ASSET = "/Game/UMFTests/BP_ContractProbe"
 IDS = [f"api/{TYPE}/{i:032x}" for i in range(1, 5)]
 
 
+def link_authoring_fixture(ctx, plugin):
+    fixture = plugin / "Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp"
+    fixture.hardlink_to(ctx.root / "Source/Infrastructure/Fixtures/BlueprintAsset.cpp.in")
+    return fixture
+
+
 def authoring_plugins(ctx, root):
     """Expose the private Blueprint fixture only in the authoring build."""
     plugin = root / "ModFramework"
@@ -36,20 +42,29 @@ def authoring_plugins(ctx, root):
             for name in files:
                 if not name.endswith(".ubtplugin.csproj.props"):
                     (destination / name).hardlink_to(source / name)
-    fixture = plugin / "Source/Editor/BlueprintIntegration/Private/TestSuiteAsset.cpp"
-    fixture.hardlink_to(ctx.root / "Source/Infrastructure/Fixtures/BlueprintAsset.cpp.in")
+    link_authoring_fixture(ctx, plugin)
 
 
-def prepare_blueprint(ctx):
+def author_blueprint(ctx, content):
+    env = {**os.environ, "UMF_TEST_BP_DEST": str(content)}
+    if os.environ.get("CI_SHARED_EDITOR") == "true" and ctx.platform == "Linux":
+        run_automation(ctx, ctx.built_host() / ctx.project.name, "Authoring", env)
+        return
+
     # Keep the hard links on the repository volume even if the system temp folder is elsewhere.
     intermediate = ctx.root / "Intermediate"
     intermediate.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=intermediate, prefix="bp-") as plugins:
         authoring_plugins(ctx, Path(plugins))
-        authoring = ctx.stage_host(ctx.run_dir / "BlueprintAuthoring", exports=False, plugin_root=Path(plugins))
+        authoring = ctx.stage_host(content.parent, exports=False, plugin_root=Path(plugins))
         output_of(ctx.ubt(authoring), "Build the isolated Blueprint authoring Editor")
-        content = authoring.parent / "Content"
-        run_automation(ctx, authoring, "Authoring", {**os.environ, "UMF_TEST_BP_DEST": str(content)})
+        run_automation(ctx, authoring, "Authoring", env)
+
+
+def prepare_blueprint(ctx):
+    # Keep saved assets outside the shared host's metadata inputs.
+    content = ctx.run_dir / "BlueprintAuthoring/Content"
+    author_blueprint(ctx, content)
     results = read_json(ctx.run_dir / "Automation-Authoring/Report/index.json")["tests"]
     case = "Nelaric.TestSuite.Authoring.BlueprintAsset"
     check_case(case, [r for r in results if r["fullTestPath"] == case])

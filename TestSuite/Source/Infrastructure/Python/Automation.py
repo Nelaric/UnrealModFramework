@@ -36,7 +36,7 @@ def editor_command(context, engine=None):
 def automation_filter(context: TestContext, category: str) -> str:
     """Run only the current job's selected Editor IDs in each shared automation process."""
     prefix = f"Nelaric.TestSuite.{category}"
-    # Authoring creates the asset for a selected Blueprint case in a separate fixture project.
+    # Authoring creates the saved asset for the selected Blueprint cases.
     if category == "Authoring":
         return prefix
     if os.environ.get("CI_TARGET", "").endswith("-editor"):
