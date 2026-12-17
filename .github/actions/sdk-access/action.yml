@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Nelaric Contributors
+name: SDK Access
+description: Publish an encrypted SDK manifest for each requesting CI job as it starts
+runs:
+  using: node24
+  main: index.js
