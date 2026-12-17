@@ -209,6 +209,7 @@ jobs:
         uses: ./.github/actions/development-target
         env:
           CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-windows-x64']) }}
+          CI_SHARED_EDITOR: ${{ needs.prepare.outputs.split-editors != 'true' }}
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
@@ -272,6 +273,7 @@ jobs:
         uses: ./.github/actions/development-target
         env:
           CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-linux-x64']) }}
+          CI_SHARED_EDITOR: 'true'
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:

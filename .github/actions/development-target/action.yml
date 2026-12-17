@@ -83,9 +83,14 @@ runs:
       id: build
       if: github.job != 'editor-windows-host' && github.job != 'editor-linux-blueprint'
       shell: bash
-      run: python Scripts/CI/build_target.py build-editor
+      run: |
+        if [[ "$CI_SHARED_EDITOR" == "true" ]]; then
+          python Scripts/CI/host_editor.py
+        else
+          python Scripts/CI/build_target.py build-editor
+        fi
     - name: Verify Editor
-      if: inputs.phase == 'editor' && steps.build.outcome == 'success'
+      if: inputs.phase == 'editor' && steps.build.outcome == 'success' && env.CI_SHARED_EDITOR != 'true'
       shell: bash
       run: python Scripts/CI/build_target.py verify-editor
     - name: Run Editor TestSuite

@@ -77,7 +77,7 @@ HOST_CASES = {
     "ReliabilityTests.Editor.API.CrossPlayerAccess",
     "ReliabilityTests.Editor.API.PermissionRevocation",
 }
-# FullView needs both the unmodified Editor and the generated host.
+# FullView needs both Runtime automation and the generated host.
 LINUX_CASES = {
     "FunctionalTests.Editor.API.APIFullView",
     "IntegrationTests.Common.Generation.IncrementalGeneration",

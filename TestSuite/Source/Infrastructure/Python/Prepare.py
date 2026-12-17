@@ -19,8 +19,7 @@ if __name__ == "__main__":
 
         prepare_author_sdk(context)
     elif stage == "RuntimeAutomation":
-        context.require_base_build(context.root)
-        run_automation(context, context.project, "Runtime")
+        run_automation(context, context.base_project_root() / context.project.name, "Runtime")
     elif stage == "HostAutomation":
         run_automation(
             context,
