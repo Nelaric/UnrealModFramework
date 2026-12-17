@@ -30,6 +30,7 @@
 #include "Analysis/Declarations/Project/Project.h"
 #include "Analysis/Declarations/Project/ProjectSources.h"
 #include "Analysis/Declarations/Scan/ExportMacro.h"
+#include "Host/Files/Path.h"
 
 #include "ModExportMetadataSchema.h"
 
@@ -42,6 +43,8 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <stdexcept>
@@ -53,6 +56,41 @@ namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
 
+namespace
+{
+	/// Reports whether a diagnostic is owned by an engine header, which is outside
+	/// the game's source contract and must not fail the host build.
+	bool IsEngineDiagnostic(ClangLibrary& Clang, CXDiagnostic Diagnostic, const fs::path* Engine,
+	                        const fs::path& Directory, std::size_t& Tolerated)
+	{
+		if (Engine == nullptr)
+		{
+			return false;
+		}
+		CXString File{};
+		unsigned Line = 0;
+		unsigned Column = 0;
+		Clang.clang_getPresumedLocation(Clang.clang_getDiagnosticLocation(Diagnostic), &File, &Line, &Column);
+		const std::string Name = Clang.String(File);
+		if (Name.empty())
+		{
+			// Location-less summaries such as the ferror-limit notice follow the
+			// engine diagnostics already tolerated for this unit.
+			return Tolerated != 0;
+		}
+		auto Input = Path::PathFromUtf8(Name);
+		if (Input.is_relative())
+		{
+			Input = Directory / Input;
+		}
+		if (!Mod::BuildTool::Path::IsInside(Input.lexically_normal(), *Engine))
+		{
+			return false;
+		}
+		++Tolerated;
+		return true;
+	}
+} // namespace
 std::size_t DeclarationAnalyzer::PlannedSteps(const GenerationInput& Input)
 {
 	std::size_t Steps = 6; // Five preparation steps and final export validation.
@@ -164,7 +202,9 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		return PreparedUnit{&Module, Unit, Directory, std::move(Name),
 		                    AnalysisArguments::AnalysisCommand(Arguments, Directory, Unit, Inputs)};
 	};
-	const auto Analyze = [&](const PreparedUnit& Prepared)
+	std::mutex ErrorMutex;
+	std::vector<std::string> UnitErrors;
+	const auto Analyze = [&](const PreparedUnit& Prepared) -> std::optional<AnalyzedUnit>
 	{
 		const auto& Module = *Prepared.Module;
 		const auto& Unit = Prepared.Unit;
@@ -183,18 +223,28 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		const auto DiagnosticCount = Clang.clang_getNumDiagnostics(Tu);
 		Progress.Advance("Parsed " + Name + " with " + std::to_string(DiagnosticCount) + " compiler diagnostics");
 		std::string Errors;
+		std::size_t Tolerated = 0;
+		const auto Engine = Inputs.PathRoots.find("Engine");
+		const fs::path* EnginePath = Engine == Inputs.PathRoots.end() ? nullptr : &Engine->second;
 		for (unsigned I = 0; I < DiagnosticCount; ++I)
 		{
 			const auto Diagnostic = Clang.clang_getDiagnostic(Tu, I);
-			if (Clang.clang_getDiagnosticSeverity(Diagnostic) >= CXDiagnostic_Error)
+			if (Clang.clang_getDiagnosticSeverity(Diagnostic) >= CXDiagnostic_Error &&
+			    !IsEngineDiagnostic(Clang, Diagnostic, EnginePath, Prepared.Directory, Tolerated))
 			{
 				Errors += Clang.FormatDiagnostic(Diagnostic) + '\n';
 			}
 			Clang.clang_disposeDiagnostic(Diagnostic);
 		}
+		if (Tolerated != 0)
+		{
+			Progress.AdvanceAdditional("Tolerated " + std::to_string(Tolerated) + " engine header diagnostics in " + Name);
+		}
 		if (!Errors.empty())
 		{
-			throw std::runtime_error(Errors);
+			std::lock_guard Lock(ErrorMutex);
+			UnitErrors.push_back(std::move(Errors));
+			return std::nullopt;
 		}
 		Progress.Advance("Collect include dependencies for " + Name);
 		struct InclusionContext
@@ -467,7 +517,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 			Bindings.push_back(Plan.Add(
 			                           [&, Command, Facts]() mutable
 			                           {
-				                           Bind(Command.Get(), Facts.Take());
+				                           if (auto Analyzed = Facts.Take()) Bind(Command.Get(), std::move(*Analyzed));
 				                           return true;
 			                           },
 			                           std::move(BindInputs))
@@ -475,6 +525,15 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		}
 	}
 	Plan.Run();
+	if (!UnitErrors.empty())
+	{
+		std::string Message;
+		for (const auto& Error : UnitErrors)
+		{
+			Message += Error;
+		}
+		throw std::runtime_error(Message);
+	}
 	Progress.Advance("Resolve and validate exported IDs for " + Model.Input.Target);
 	Classes.Finish(Model, Clang, Options, FullViews);
 	std::erase_if(Model.APIs,
