@@ -359,7 +359,9 @@ Json ConfigInputs(const Roots& Files, const Json& ConfigRoots, std::string_view 
 				     return;
 			     }
 			     const auto Key = Lower(Logical);
-			     const bool bEditorConfig = Key.find("editor.ini") != Key.npos || Key.find("editor/") != Key.npos;
+			     const bool bEditorConfig = Key == "editor.ini" || Key.ends_with("/editor.ini") ||
+			                                Key.ends_with("/defaulteditor.ini") || Key.starts_with("editor/") ||
+			                                Key.find("/editor/") != Key.npos;
 			     // Keep engine editor plugin asset redirects in the fingerprint for Blueprint loading.
 			     const bool bEngineEditorAssetRedirects =
 			         Key.starts_with("engine/plugins/editor/") && !Projection.bAffectsExportOptions;
