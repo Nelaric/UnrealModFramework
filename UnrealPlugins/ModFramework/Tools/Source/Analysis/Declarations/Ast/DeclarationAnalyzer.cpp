@@ -30,6 +30,8 @@
 #include "Analysis/Declarations/Project/Project.h"
 #include "Analysis/Declarations/Project/ProjectSources.h"
 #include "Analysis/Declarations/Scan/ExportMacro.h"
+#include "Host/Files/Path.h"
+#include "Host/Files/File.h"
 
 #include "ModExportMetadataSchema.h"
 
@@ -42,6 +44,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <stdexcept>
@@ -52,6 +55,151 @@
 namespace Mod::HeaderTool
 {
 namespace fs = std::filesystem;
+
+/// Returns a lowercase file extension for host-independent comparisons.
+std::string LowerExtension(const fs::path& File)
+{
+	auto Extension = Path::PathToUtf8(File.extension());
+	std::ranges::transform(Extension, Extension.begin(),
+	                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+	return Extension;
+}
+
+/// Appends the quoted include names found in a source text.
+void CollectIncludes(std::string_view Text, std::vector<std::string>& Out)
+{
+	constexpr std::string_view Directive = "#include";
+	constexpr char Quote = '"';
+	for (auto At = Text.find(Directive); At != std::string_view::npos; At = Text.find(Directive, At + 1))
+	{
+		const auto Open = Text.find(Quote, At);
+		if (Open == std::string_view::npos)
+		{
+			break;
+		}
+		const auto Close = Text.find(Quote, Open + 1);
+		if (Close == std::string_view::npos)
+		{
+			break;
+		}
+		Out.emplace_back(Text.substr(Open + 1, Close - Open - 1));
+	}
+}
+
+/// Resolves a quoted include against the including directory and the known roots.
+std::optional<fs::path> ResolveInclude(const fs::path& From, const std::string& Name,
+                                       const std::vector<fs::path>& Roots)
+{
+	std::vector<fs::path> Candidates{From.parent_path() / Name};
+	for (const auto& Root : Roots)
+	{
+		Candidates.push_back(Root / Name);
+	}
+	for (const auto& Candidate : Candidates)
+	{
+		std::error_code Error;
+		if (fs::is_regular_file(Candidate, Error))
+		{
+			return fs::weakly_canonical(Candidate);
+		}
+	}
+	return std::nullopt;
+}
+
+/// Selects the translation units whose include closure reaches an export marker.
+std::set<fs::path> UnitsReachingExports(const GenerationInput& Input)
+{
+	std::vector<fs::path> Roots;
+	for (const auto& [Name, Root] : Input.PathRoots)
+	{
+		for (const auto& Directory : {Root, Root / "Public", Root / "Private", Root / "Classes"})
+		{
+			Roots.push_back(Directory);
+		}
+	}
+	std::map<fs::path, std::vector<fs::path>> Edges;
+	std::set<fs::path> Marked;
+	for (const auto& Module : Input.Modules)
+	{
+		std::error_code Error;
+		if (!fs::is_directory(Module.Root, Error))
+		{
+			continue;
+		}
+		for (auto It = fs::recursive_directory_iterator(Module.Root); It != fs::recursive_directory_iterator(); ++It)
+		{
+			if (!It->is_regular_file())
+			{
+				continue;
+			}
+			const auto Extension = LowerExtension(It->path());
+			if (Extension != ".h" && Extension != ".hpp" && Extension != ".inl" && Extension != ".cpp")
+			{
+				continue;
+			}
+			const auto File = fs::weakly_canonical(It->path());
+			std::string Text;
+			try
+			{
+				Text = Mod::BuildTool::File::ReadFile(File);
+			}
+			catch (const std::exception&)
+			{
+				// Unreadable inputs must not be skipped silently.
+				Marked.insert(File);
+				continue;
+			}
+			if (Text.find("MOD_EXPORT_") != std::string::npos)
+			{
+				Marked.insert(File);
+			}
+			auto& Targets = Edges[File];
+			std::vector<std::string> Names;
+			CollectIncludes(Text, Names);
+			for (const auto& Name : Names)
+			{
+				if (const auto Resolved = ResolveInclude(File, Name, Roots))
+				{
+					Targets.push_back(*Resolved);
+				}
+			}
+		}
+	}
+	std::map<fs::path, std::vector<fs::path>> Includers;
+	for (const auto& [From, Targets] : Edges)
+	{
+		for (const auto& Target : Targets)
+		{
+			Includers[Target].push_back(From);
+		}
+	}
+	std::set<fs::path> Reached = Marked;
+	std::vector<fs::path> Pending(Marked.begin(), Marked.end());
+	while (!Pending.empty())
+	{
+		const auto Current = Pending.back();
+		Pending.pop_back();
+		for (const auto& Includer : Includers[Current])
+		{
+			if (Reached.insert(Includer).second)
+			{
+				Pending.push_back(Includer);
+			}
+		}
+	}
+	std::set<fs::path> Needed;
+	for (const auto& Module : Input.Modules)
+	{
+		for (const auto& Unit : Module.TranslationUnits)
+		{
+			if (Reached.contains(fs::weakly_canonical(Unit)))
+			{
+				Needed.insert(Unit);
+			}
+		}
+	}
+	return Needed;
+}
 
 std::size_t DeclarationAnalyzer::PlannedSteps(const GenerationInput& Input)
 {
@@ -164,7 +312,7 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		return PreparedUnit{&Module, Unit, Directory, std::move(Name),
 		                    AnalysisArguments::AnalysisCommand(Arguments, Directory, Unit, Inputs)};
 	};
-	const auto Analyze = [&](const PreparedUnit& Prepared)
+	const auto Analyze = [&](const PreparedUnit& Prepared) -> AnalyzedUnit
 	{
 		const auto& Module = *Prepared.Module;
 		const auto& Unit = Prepared.Unit;
@@ -440,6 +588,10 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		Classes.BindDefinitions(Model, Traversal, Module, Unit, Prepared.Command.Arguments, Options, FullViews);
 	};
 
+	// Only units that can see an export marker produce artifacts; parsing the
+	// rest would cost minutes for an empty result.
+	Progress.Advance("Select the units that reach an export marker");
+	const auto Units = UnitsReachingExports(Model.Input);
 	Tools::WorkflowPlan Plan;
 	std::vector<Tools::TaskId> Bindings;
 	const auto Capacity = Tools::TranslationUnitCapacity();
@@ -447,6 +599,10 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 	{
 		for (const auto& Unit : Module.TranslationUnits)
 		{
+			if (!Units.contains(Unit))
+			{
+				continue;
+			}
 			auto Command = Plan.Add([&, Owner = &Module, File = &Unit] { return Prepare(*Owner, *File); });
 			std::vector<Tools::TaskId> ScanInputs{Command.Producer()};
 			// A scan retains its AST until binding consumes it. Admit the next
@@ -475,6 +631,11 @@ GenerationModel DeclarationAnalyzer::Analyze(GenerationInput Input, const fs::pa
 		}
 	}
 	Plan.Run();
+	// Modules without analyzed units still need a context entry for the writers.
+	for (const auto& Module : Model.Input.Modules)
+	{
+		Model.ContextMacros.try_emplace(Module.Name);
+	}
 	Progress.Advance("Resolve and validate exported IDs for " + Model.Input.Target);
 	Classes.Finish(Model, Clang, Options, FullViews);
 	std::erase_if(Model.APIs,
