@@ -49,7 +49,7 @@ tf::Semaphore* Permits(TaskResource Resource)
 
 std::size_t TranslationUnitCapacity()
 {
-	constexpr std::uint64_t BytesPerTranslationUnit = 2ull * 1024 * 1024 * 1024;
+	constexpr std::uint64_t BytesPerTranslationUnit = 1ull * 1024 * 1024 * 1024;
 	const auto ResidentUnits = std::max<std::uint64_t>(1, Platform::AvailableMemory() / BytesPerTranslationUnit);
 	return static_cast<std::size_t>(std::min<std::uint64_t>(ResidentUnits, Platform::AvailableProcessors()));
 }
