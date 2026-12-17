@@ -185,7 +185,7 @@ def publish(directory, run, candidate, job, request, recipient, resources):
 def done(job):
     """A runner needs no further links after installation, including while tests continue."""
     return job["status"] == "completed" or any(
-        step["name"].startswith("Receive SDK ") and step["conclusion"] == "success" for step in job.get("steps", [])
+        step["name"] == "Close SDK session" and step["status"] == "completed" for step in job.get("steps", [])
     )
 
 

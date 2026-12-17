@@ -14,7 +14,6 @@ from urllib.request import Request, urlopen
 CONTROL = Path(__file__).resolve().parents[2]
 REPOSITORY = "Nelaric/UnrealModFramework"
 UMFCI_REPOSITORY = "Nelaric/UMFCI"
-CHECK_WORKFLOW = f"{REPOSITORY}/.github/workflows/check.yml@refs/heads/main"
 ENGINE_VERSION = "5.6.1"
 ENGINE_CONFIGURATION = "Development"
 
@@ -76,35 +75,9 @@ def event():
     return json_object(os.environ["GITHUB_EVENT_PATH"])
 
 
-def fork_candidate(payload: dict) -> dict:
-    """Parse the preflight title for comparison with the live PR in Check."""
-    run = payload["workflow_run"]
-    require(
-        payload["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"] == REPOSITORY
-        and os.environ["GITHUB_REF"] == "refs/heads/main"
-        and os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW
-        and run["event"] == "pull_request"
-        and run["path"] == ".github/workflows/ci.yml",
-        "Expected the main branch Check workflow following a PR run of CI",
-    )
-    # GitHub can omit pull_requests for forks. Never substitute the latest merge SHA on a rerun.
-    match = re.fullmatch(r"Fork PR ([1-9][0-9]*) at ([0-9a-f]{40})", run["display_title"])
-    require(match and is_digest(run["head_sha"], 40), "Invalid fork preflight identity")
-    return {
-        "repository": REPOSITORY,
-        "commit": match[2],
-        "pr": int(match[1]),
-        "base": os.environ["GITHUB_SHA"],
-        "head": run["head_sha"],
-        "branch": "main",
-    }
-
-
 def candidate_from_event() -> dict:
     """Bind the source and merge parents to the caller event."""
     payload = event()
-    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        return fork_candidate(payload)
     repo = os.environ["GITHUB_REPOSITORY"]
     commit = os.environ["GITHUB_SHA"]
     require(is_digest(commit, 40), "Expected an exact candidate commit SHA")

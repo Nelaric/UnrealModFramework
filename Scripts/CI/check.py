@@ -13,7 +13,6 @@ from pathlib import Path
 
 from build_matrix import EDITORS, GAMES
 from common import (
-    CHECK_WORKFLOW,
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
     REPOSITORY,
@@ -29,15 +28,13 @@ from common import (
     verify_checkout,
 )
 
-JOBS = {"prepare": "Prepare"}
-if os.environ.get("GITHUB_EVENT_NAME") != "workflow_run":
-    JOBS["native-tools"] = "Native Tools"
+JOBS = {"prepare": "Prepare", "native-tools": "Native Tools"}
 JOBS.update({f"editor-{key}": f"Editor / {GAMES[key].label}" for key in EDITORS})
 JOBS.update({f"game-{key}": f"Game / {target.label}" for key, target in GAMES.items()})
 
 
 def engine_run() -> bool:
-    """Allow internal PRs, manual main builds and the trusted workflow after a successful fork preflight."""
+    """Run the full matrix for each admitted main PR and for manual main builds."""
     payload = event()
     if payload["repository"]["full_name"] != REPOSITORY or os.environ["GITHUB_REPOSITORY"] != REPOSITORY:
         return False
@@ -48,30 +45,17 @@ def engine_run() -> bool:
             f"{REPOSITORY}/.github/workflows/ci.yml@{ref}",
             f"{REPOSITORY}/.github/workflows/cd.yml@{ref}",
         }
-    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
-        run = payload["workflow_run"]
-        return os.environ["GITHUB_WORKFLOW_REF"] == CHECK_WORKFLOW and run["conclusion"] == "success"
-    if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
-        return False
-    pr = payload["pull_request"]
-    head_repository = pr["head"]["repo"] or {}
-    return (
-        pr["base"]["ref"] == "main"
-        and head_repository.get("full_name") == REPOSITORY
-        and pr["user"]["login"] != "dependabot[bot]"
-        and os.environ.get("GITHUB_ACTOR") != "dependabot[bot]"
-    )
+    return os.environ["GITHUB_EVENT_NAME"] == "pull_request" and payload["pull_request"]["base"]["ref"] == "main"
 
 
 def prepare() -> None:
     """Resolve the caller commit without relying on a preceding Quality run."""
     candidate = candidate_from_event()
     verify_checkout(Path("source"), candidate)
-    candidate["engine"] = engine_run()
+    require(engine_run(), "Expected a main PR or a manual main build")
     print(f"UE {ENGINE_VERSION}, UMFCI {engine_release_tag()}, commit {candidate['commit']}")
     output("identity", json.dumps(candidate, separators=(",", ":")))
     output("commit", candidate["commit"])
-    output("engine", str(candidate["engine"]).lower())
 
 
 def timestamp(value):
@@ -241,12 +225,6 @@ def aggregate():
     started = time.monotonic()
     needs = json.loads(os.environ["NEEDS_JSON"])
     candidate = json.loads(os.environ.get("CI_IDENTITY") or "{}")
-    if os.environ["GITHUB_EVENT_NAME"] == "pull_request" and not engine_run():
-        for job in ("prepare", "native-tools"):
-            require(needs[job]["result"] == "success", f"Fork preflight failed at {job}")
-        require(candidate["commit"] == os.environ["GITHUB_SHA"], "Unexpected fork preflight commit")
-        summary(["## Fork preflight passed", "", "Engine checks continue automatically in **Check**."])
-        return 0
     lines = [
         "## Check Result",
         "",
@@ -268,9 +246,9 @@ def aggregate():
         duration = f"{durations[name]:.2f}" if name in durations else "Unavailable"
         lines.append(f"| {name} | {state} | {duration} |")
     tests = test_summary(needs, issues) + game_summary(needs, candidate, issues)
-    if not candidate.get("engine") or not engine_run():
+    if not engine_run():
         issues.append("Authorized engine validation is required for this candidate")
-    if candidate.get("repository") != REPOSITORY or candidate.get("commit") != candidate_from_event()["commit"]:
+    if candidate != candidate_from_event():
         issues.append("The build identity differs from the caller commit")
 
     elapsed = time.monotonic() - started
