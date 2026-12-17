@@ -23,6 +23,7 @@ TEST_MODULES = (
     "ReliabilityTests",
     "RegressionTests",
 )
+APPLE_PLATFORMS = {"Mac", "IOS"}
 GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved", "__pycache__"}
 TIMEOUT_SECONDS = 300
 STAGE_TIMEOUTS = {
@@ -67,14 +68,26 @@ def raise_walk_error(error):
     raise error
 
 
-def discover_tests(root, target):
-    """Return sorted case IDs for Common and the selected target.
+def applies_to_platform(module: str, relative: Path, ubt_platform: str) -> bool:
+    """Reserve top-level Apple, Mac and IOS directories for cases requiring those targets."""
+    scope = relative.parts[0]
+    if scope == "Apple":
+        return ubt_platform in APPLE_PLATFORMS
+    if scope in APPLE_PLATFORMS:
+        return scope == ubt_platform
+    return ubt_platform not in APPLE_PLATFORMS or module == "RegressionTests"
+
+
+def discover_tests(root, target, ubt_platform=None):
+    """Return sorted Common and target cases for the selected Unreal platform.
 
     IDs come from relative paths. Case-folded collisions and links are
-    rejected to keep case identities portable.
+    rejected even for cases outside the platform's execution plan.
     """
     if target not in ("Editor", "Game"):
         raise ValueError(f"Unknown TestSuite target: {target}")
+    if ubt_platform is None:
+        ubt_platform = os.environ.get("UMF_UBT_PLATFORM", "Mac" if sys.platform == "darwin" else "")
     root = root.resolve(strict=True)
     tests = []
     seen = {}
@@ -105,7 +118,8 @@ def discover_tests(root, target):
                     if key in seen:
                         raise ValueError(f"Duplicate Test ID {test_id!r}: {seen[key]} and {script}")
                     seen[key] = script
-                    tests.append((test_id, script))
+                    if applies_to_platform(module, relative, ubt_platform):
+                        tests.append((test_id, script))
     return sorted(tests)
 
 
@@ -337,14 +351,18 @@ def prepare(stage, environment, ancestors):
         if contents:
             print(contents)
     if reason.startswith("Timed out"):
-        logs = {
-            "HostBuild": "host-build.log",
-            "RuntimeAutomation": "Automation-Runtime/Editor.log",
-            "HostAutomation": "Automation-Host/Editor.log",
-        }
-        if stage in logs and (log := run_dir / logs[stage]).is_file():
-            with log.open("rb") as stream:
-                print(diagnostic(stream))
+        logs = [run_dir / "host-build.log"] if stage == "HostBuild" else []
+        if stage in {"RuntimeAutomation", "HostAutomation", "BlueprintAutomation"}:
+            directory = run_dir / f"Automation-{stage.removesuffix('Automation')}"
+            report = directory / "Report/index.json"
+            print(f"{stage} wrote an automation report: {report.is_file()}")
+            # A timed-out editor never returns to run_automation to print its captured output.
+            logs = [directory / "Process.log", directory / "Editor.log"]
+        for log in logs:
+            if log.is_file() and log.stat().st_size:
+                with log.open("rb") as stream:
+                    print(f"{log.name}\n{diagnostic(stream)}")
+                break
     state = {"passed": "ready", "cancelled": "cancelled"}.get(result, "failed")
     (run_dir / f"{stage}.{state}").write_text(reason, encoding="utf-8")
 
@@ -371,8 +389,12 @@ def main(root, target):
         print(SEPARATOR)
         return 1
 
+    # UE reads this in editor processes, including those spawned indirectly by build tools.
+    # Unix and Apple replace hyphens with underscores when reading UE environment variables.
+    editor_args = "UE-CmdLineArgs" if os.name == "nt" else "UE_CmdLineArgs"
     environment = {
         **os.environ,
+        editor_args: f"{os.environ.get(editor_args, '')} -NullRHI -NoShaderCompile".strip(),
         "UMF_TEST_TARGET": target,
         "UMF_TESTSUITE_ROOT": str(root),
         "PYTHONPATH": os.pathsep.join(filter(None, (str(root), os.environ.get("PYTHONPATH")))),

@@ -45,6 +45,8 @@ python TestSuite/RunGameTest.py
 
 两个脚本均接受零参数，并准备所选用例的输入。根据报告的用例 ID 和诊断区分断言失败、发现错误或前置条件错误。任一情况都会产生非零退出状态。
 
+macOS 和 iOS 仅执行适用的 `RegressionTests` 及平台专属用例。在 `TestScripts/` 下直接使用 `Apple/`、`Mac/` 或 `IOS/` 子目录，分别限定为两个 Apple 平台、仅 macOS 或仅 iOS，回归用例也遵循此约定。只有必须在对应平台验证的行为才使用这些目录，并为对应的 Unreal Automation 注册设置相同的平台条件。
+
 ### 准备打包后的 Game 夹具
 
 Game 包用例使用匹配的 Cooked Game Stage，以及真实签名的 ModA、ModB 和 ModC 包。`.github/test-mod-release.json` 锁定公开的 `Nelaric/UMFCITestMod` 夹具发行。该发行提供 Windows 和 Linux 的 Development Pak 夹具。以下示例校验锁定清单、目标和摘要，并将 Windows x64 夹具安装到新目录。其他可用目标为 `windows-arm64`、`linux-x64` 和 `linux-arm64`。
@@ -484,11 +486,11 @@ Mod 文件、配置和远端数据均视为不受信任。在对应边界校验�
 
 ## 执行 CI 并验收发行
 
-CI 对目标为 `main` 的 PR 检查命名、格式、Python 代码、工作流配置、API 文档和原生工具。仓库内部 PR 和在 `main` 上手动启动的检查会自动运行引擎作业。`main` 规则集要求当前合并候选的 **CI Result** 通过。
+CI 对目标为 `main` 的 PR 检查命名、格式、Python 代码、工作流配置、API 文档和原生工具。在 **Settings → Actions → General** 中选择 **Require approval for all external contributors**。GitHub 根据 PR 作者和事件触发者的身份决定哪些运行需要审批。仓库成员和组织成员可能获得豁免。
 
-对于 fork 或 Dependabot PR，等待 **Fork Preflight** 通过，再从 PR 的 **CI Result** 点击 **Open Fork CI**。审查链接指向的合并候选，尤其是工作流和构建脚本。点击 **Review deployments**，选中 `development-ci-approval`，选择 **Approve and deploy** 即可批准全部引擎作业。选择 **Reject** 可拒绝本次运行。如果 GitHub 还提示 **Approve workflows to run**，先审查改动并批准第一阶段的工作流。
+当 PR 显示 **Awaiting approval** 时，先在 **Files changed** 中审查本次变更，包括工作流、构建脚本和测试。打开 **Merge status**，点击 **Approve workflows to run**。获批前，GitHub 会暂停整个 PR 工作流。出现新提交后，先审查新改动，再批准对应的运行。合并所需的代码审查仍单独进行。
 
-将 `development-ci-approval` 限制在 `main` 分支，指定维护者为必需审批人并禁止管理员绕过审批。在 `development-engine` 中保留 `UMFCI_READ_TOKEN`，仅授予私有 SDK 发行的读权限。Fork CI 使用 `main` 上的工作流，将 **CI Result** 写回已审查的合并候选。源分支或基准提交变化后，需要重新运行前置检查并审查。若 `main` 已更新，请同步 PR 分支以生成新的合并候选。
+内部 PR 和在 `main` 上手动启动的检查会直接运行引擎作业。fork 和 Dependabot PR 的 **Fork Preflight** 通过后，**Check** 自动继续执行。点击 PR 上的 **Engine Checks** 状态即可查看引擎作业。`main` 上的工作流核对构建来源，并将必需的 **CI Result** 写回实际测试的合并提交。若 `main` 已更新，请同步 PR 分支以生成新的合并候选。在 `development-engine` 中保留 `UMFCI_READ_TOKEN`，仅授予私有 SDK 发行的读权限。
 
 发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者 SDK 验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
 

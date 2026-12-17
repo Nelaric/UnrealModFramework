@@ -10,7 +10,9 @@ public class ModProbe : ModuleRules
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModLoader" });
 		if (Target.Type == TargetType.Editor)
 		{
-			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.AddRange(
+				new[] { "MaterialShaderQualitySettings", "RenderCore", "RHI", "TargetPlatform", "UnrealEd" }
+			);
 		}
 		else if (Target.Platform != UnrealTargetPlatform.IOS)
 		{
