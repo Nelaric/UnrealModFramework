@@ -28,7 +28,14 @@ TARGETS = {
 
 
 def public(path):
-    return api(REPO_API + path, os.environ["GH_TOKEN"])
+    """Allow transient Actions API errors without abandoning every waiting platform."""
+    for attempt in range(3):
+        try:
+            return api(REPO_API + path, os.environ["GH_TOKEN"])
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
 
 
 def candidate_for(run):
@@ -60,7 +67,7 @@ def validate_source(run, candidate):
     current = public(f"/actions/runs/{run['id']}")
     require(
         current["run_attempt"] == run["run_attempt"]
-        and current["status"] == "in_progress"
+        and current["status"] in {"queued", "in_progress"}
         and current["workflow_id"] == run["workflow_id"]
         and current["event"] == run["event"]
         and current["path"] == run["path"]
@@ -148,6 +155,7 @@ def recipient_for(run, job, request):
         and origin["repository_id"] == run["repository"]["id"]
         and origin["head_repository_id"] == run["head_repository"]["id"]
         and origin["head_sha"] == run["head_sha"]
+        and artifact["created_at"] >= job["started_at"]
         and job["run_attempt"] == run["run_attempt"]
         and job["run_id"] == run["id"]
         and GAMES[TARGETS[job["name"]].rsplit("-", 1)[0]].host.runner in job["labels"],
@@ -185,7 +193,7 @@ def publish(directory, run, candidate, job, request, recipient, resources):
 def done(job):
     """A runner needs no further links after installation, including while tests continue."""
     return job["status"] == "completed" or any(
-        step["name"].startswith("Receive SDK ") and step["conclusion"] == "success" for step in job.get("steps", [])
+        step["name"] == "Close SDK session" and step["status"] == "completed" for step in job.get("steps", [])
     )
 
 
@@ -198,8 +206,10 @@ def serve(directory, source, token):
     candidate = None
     while True:
         run = public(f"/actions/runs/{run_id}")
-        if run["status"] != "in_progress" or run["run_attempt"] != attempt:
+        if run["status"] == "completed" or run["run_attempt"] != attempt:
             return
+        # A queued Apple job can put the whole run back into queued while other jobs are running.
+        # Only an in-progress job with a live SDK request is eligible to receive a response.
         jobs = public(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
         targets = [job for job in jobs if job["name"] in TARGETS]
         if targets and (len(targets) == len(TARGETS) or attempt > 1) and all(done(job) for job in targets):
@@ -208,6 +218,7 @@ def serve(directory, source, token):
             request = live_request(job)
             if job["status"] != "in_progress" or not request or request in served:
                 continue
+            print(f"Serving {TARGETS[job['name']]} for job {job['id']}, request {request}")
             candidate = candidate or candidate_for(run)
             validate_source(run, candidate)
             key = recipient_for(run, job, request)
