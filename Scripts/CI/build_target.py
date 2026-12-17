@@ -18,14 +18,12 @@ from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
     candidate_from_event,
-    engine_release_tag,
     json_object,
     output,
     require,
     verify_checkout,
     write_json,
 )
-from cook_engine import install_engine, release_record
 from native_ubt import build_ubt
 
 EXE = ".exe" if os.name == "nt" else ""
@@ -292,7 +290,7 @@ class Target:
         require(engine_run(), "Engine SDK operations require an authorized Check run")
         self.candidate = json.loads(os.environ["CI_IDENTITY"])
         require(
-            self.candidate == {**candidate_from_event(), "engine": True},
+            self.candidate == candidate_from_event(),
             "Candidate does not match the engine build source",
         )
         self.slug = os.environ["CI_TARGET"]
@@ -301,12 +299,10 @@ class Target:
         require(phase == "game" or self.key in EDITORS, "Mobile targets cannot host an Editor")
         self.game = GAMES[self.key] if phase == "game" else None
         self.host = GAMES[self.key].host
-        self.release_tag = engine_release_tag()
         self.source = Path("source").resolve()
         self.installer = Path("umfci").resolve()
         self.work = Path(os.environ["RUNNER_TEMP"]).resolve() / "umf-development"
         self.sdk = self.work / "sdk"
-        self.release_record = self.work / "sdk-release.json"
 
     def configure(self):
         require(os.environ["CI_PHASE"] == ("game" if self.game else "editor"), "Inconsistent build phase")
@@ -321,19 +317,10 @@ class Target:
         )
         output("verified", "true")
         output("host", self.host.key)
-        release = release_record(self.release_tag, os.environ.get("GH_TOKEN", ""))
-        (self.work / "logs").mkdir(parents=True)
-        write_json(self.release_record, release)
-        print(f"Resolved UMFCI {self.release_tag} (release {release['id']}) for {self.slug}.")
-        output("installer-ref", f"refs/tags/{self.release_tag}")
+        (self.work / "logs").mkdir(parents=True, exist_ok=True)
 
-    def install(self):
-        token = os.environ.pop("GH_TOKEN")
-        os.environ.pop("GITHUB_TOKEN", None)
-        install_engine(self.source, self.host.key, json_object(self.release_record), self.sdk, token)
-        self.verify_sdk(self.sdk)
-
-    def verify_sdk(self, sdk):
+    def verify_sdk(self):
+        sdk = self.sdk
         version = json_object(sdk / "Engine/Build/Build.version")
         actual = ".".join(str(version[field]) for field in ("MajorVersion", "MinorVersion", "PatchVersion"))
         require(actual == ENGINE_VERSION, "Installed SDK reports a different Unreal version")
@@ -455,7 +442,7 @@ class Target:
     def step(self, name):
         steps = {
             "configure": self.configure,
-            "install": self.install,
+            "verify-sdk": self.verify_sdk,
             "toolchain": self.toolchain,
             "prepare-ubt": self.prepare_ubt,
             "setup": self.setup,

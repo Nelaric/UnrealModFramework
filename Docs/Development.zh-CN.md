@@ -490,7 +490,11 @@ CI 对目标为 `main` 的 PR 检查命名、格式、Python 代码、工作流�
 
 当 PR 显示 **Awaiting approval** 时，先在 **Files changed** 中审查本次变更，包括工作流、构建脚本和测试。打开 **Merge status**，点击 **Approve workflows to run**。获批前，GitHub 会暂停整个 PR 工作流。出现新提交后，先审查新改动，再批准对应的运行。合并所需的代码审查仍单独进行。
 
-内部 PR 和在 `main` 上手动启动的检查会直接运行引擎作业。fork 和 Dependabot PR 的 **Fork Preflight** 通过后，**Check** 自动继续执行。点击 PR 上的 **Engine Checks** 状态即可查看引擎作业。`main` 上的工作流核对构建来源，并将必需的 **CI Result** 写回实际测试的合并提交。若 `main` 已更新，请同步 PR 分支以生成新的合并候选。在 `development-engine` 中保留 `UMFCI_READ_TOKEN`，仅授予私有 SDK 发行的读权限。
+打开 PR 的 **Checks** 标签页，即可在同一次 **CI** 运行里查看 Quality、Native Tools、三个 Editor 和五个 Game 作业。内部、fork 和 Dependabot PR 共用这套流程。必需检查 **CI Result** 要求当前合并候选的全部目标均通过。若 `main` 已更新，请同步 PR 分支以生成新的候选。
+
+**SDK Access** 在 `main` 上独立运行，只提供加密的 SDK 资源。各平台分配到运行器后分别请求资源。辅助工作流核对运行、重跑次数、作业和合并候选，再用对应作业的公钥加密安装文件和临时下载链接。客户端校验来源与文件摘要，在构建前清理临时私钥。重跑时会重新申请资源。若 SDK 安装失败，可在对应作业的 **Receive SDK** 步骤和 Actions 中的 **SDK Access** 运行记录里定位问题。
+
+将 `development-engine` 环境限制为仅允许 `main` 分支访问，在该环境中保存只对私有 SDK 仓库有读取权限的 `UMFCI_READ_TOKEN`。辅助工作流不得执行 PR 代码。获批构建可以读取已安装的 SDK，审查时应关注改动如何使用 SDK 以及上传哪些文件。禁止记录签名链接或上传 SDK、私钥和解密后的清单。
 
 发行时记录已测试的引擎、平台、配置和结果。用实际暂存游戏和作者 SDK 验证目标的包加载、World 行为和清理。分别验证每种已发布组合的后端和渲染环境。Development CI 的 Development 目标和预构建的 Pak 夹具覆盖各自组合。
 

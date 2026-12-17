@@ -488,7 +488,11 @@ CI checks naming, formatting, Python code, workflow configuration, API documenta
 
 When a PR shows **Awaiting approval**, review the current changes in **Files changed**, including workflows, build scripts and tests. Open **Merge status** and click **Approve workflows to run**. GitHub holds the entire PR workflow until approval. Review new commits before approving their runs. Code review for merging remains separate.
 
-Internal PRs and manual runs on `main` run the engine jobs directly. Fork and Dependabot builds continue automatically in **Check** after **Fork Preflight** passes. Follow the **Engine Checks** status on the PR to view the engine jobs. The workflow from `main` verifies the source and publishes the required **CI Result** on the exact test merge. If `main` moves, update the PR branch to generate a new candidate. Keep `UMFCI_READ_TOKEN` in `development-engine` with read access to the private SDK release.
+Open the PR's **Checks** tab to see the three Editor and five Game jobs in the same **CI** run as Quality and Native Tools. This applies to internal, fork and Dependabot PRs. **CI Result** requires the full matrix for the current test merge. If `main` moves, update the PR branch to generate a new candidate.
+
+**SDK Access** runs separately on `main` and supplies only encrypted SDK resources. Each platform requests its own files when its runner starts. The helper checks the current run, attempt, job and candidate, then encrypts the installer files and temporary download URLs to that job's public key. The client checks the issuer and digests and discards the private key before the build. A re-run creates fresh requests. If SDK setup fails, inspect **Receive SDK** on the affected job and the corresponding **SDK Access** run in Actions.
+
+Restrict the `development-engine` environment to the `main` branch and keep `UMFCI_READ_TOKEN` there with read access to the private SDK repository. The helper must never execute PR code. Approved builds can read the installed SDK, so review how the changes use it and what they publish. Do not log signed URLs or upload the SDK, keys or decrypted manifests.
 
 Record the tested engine, platform, configuration and results for a release. Use actual staged game and authoring SDK runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
 

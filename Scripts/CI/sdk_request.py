@@ -101,7 +101,7 @@ def receive(revision):
     work.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as scratch:
         sdk = Path(scratch) / "sdk"
-        install_engine(CONTROL, host, manifest, sdk, "")
+        install_engine(CONTROL, host, manifest, sdk)
         for filename in TOOL_FILES:
             path = Path("umfci") / filename
             path.parent.mkdir(exist_ok=True, parents=True)
