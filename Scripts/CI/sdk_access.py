@@ -60,7 +60,7 @@ def validate_source(run, candidate):
     current = public(f"/actions/runs/{run['id']}")
     require(
         current["run_attempt"] == run["run_attempt"]
-        and current["status"] == "in_progress"
+        and current["status"] in {"queued", "in_progress"}
         and current["workflow_id"] == run["workflow_id"]
         and current["event"] == run["event"]
         and current["path"] == run["path"]
@@ -198,8 +198,10 @@ def serve(directory, source, token):
     candidate = None
     while True:
         run = public(f"/actions/runs/{run_id}")
-        if run["status"] != "in_progress" or run["run_attempt"] != attempt:
+        if run["status"] == "completed" or run["run_attempt"] != attempt:
             return
+        # A queued Apple job can put the whole run back into queued while other jobs are running.
+        # Only an in-progress job with a live SDK request is eligible to receive a response.
         jobs = public(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
         targets = [job for job in jobs if job["name"] in TARGETS]
         if targets and (len(targets) == len(TARGETS) or attempt > 1) and all(done(job) for job in targets):
