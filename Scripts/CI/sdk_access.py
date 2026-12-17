@@ -28,7 +28,14 @@ TARGETS = {
 
 
 def public(path):
-    return api(REPO_API + path, os.environ["GH_TOKEN"])
+    """Allow transient Actions API errors without abandoning every waiting platform."""
+    for attempt in range(3):
+        try:
+            return api(REPO_API + path, os.environ["GH_TOKEN"])
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
 
 
 def candidate_for(run):
@@ -148,6 +155,7 @@ def recipient_for(run, job, request):
         and origin["repository_id"] == run["repository"]["id"]
         and origin["head_repository_id"] == run["head_repository"]["id"]
         and origin["head_sha"] == run["head_sha"]
+        and artifact["created_at"] >= job["started_at"]
         and job["run_attempt"] == run["run_attempt"]
         and job["run_id"] == run["id"]
         and GAMES[TARGETS[job["name"]].rsplit("-", 1)[0]].host.runner in job["labels"],
@@ -210,6 +218,7 @@ def serve(directory, source, token):
             request = live_request(job)
             if job["status"] != "in_progress" or not request or request in served:
                 continue
+            print(f"Serving {TARGETS[job['name']]} for job {job['id']}, request {request}")
             candidate = candidate or candidate_for(run)
             validate_source(run, candidate)
             key = recipient_for(run, job, request)
