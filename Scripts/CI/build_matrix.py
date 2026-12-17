@@ -41,3 +41,10 @@ GAMES = {
     "android-arm64": Game("Android ARM64", LINUX, "Android", "arm64", "Android_ASTC", "android-emulator"),
     "ios-arm64": Game("iOS ARM64", APPLE, "IOS", "arm64", "IOS", runtime=None),
 }
+
+# Each job gets its own SDK session for its existing host and toolchain.
+EDITOR_JOBS = {
+    **{f"editor-{key}": (host, f"Editor / {GAMES[key].label}") for key, host in EDITORS.items()},
+    "editor-windows-host": (WINDOWS, "Editor / Windows x86_64 Host"),
+    "editor-linux-blueprint": (LINUX, "Editor / Linux x86_64 Blueprint"),
+}
