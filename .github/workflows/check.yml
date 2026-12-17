@@ -27,6 +27,7 @@ jobs:
       commit: ${{ steps.candidate.outputs.commit }}
       identity: ${{ steps.candidate.outputs.identity }}
       test-plan: ${{ steps.plan.outputs.tests }}
+      split-editors: ${{ steps.plan.outputs.split-editors }}
     steps:
       - name: Checkout Workflow
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -49,7 +50,7 @@ jobs:
         env:
           PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
         run: python Scripts/CI/check.py prepare
-      - name: Discover Editor TestSuite Counts
+      - name: Assign Editor TestSuite Cases
         id: plan
         working-directory: source
         run: python ../Scripts/CI/check_repository.py plan-tests
@@ -207,13 +208,45 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.prepare.outputs.test-plan }}
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-windows-x64']) }}
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
           phase: editor
           repository: ${{ github.repository }}
           commit: &source-commit ${{ needs.prepare.outputs.commit }}
+
+  editor-windows-host:
+    name: Editor / Windows x86_64 Host
+    needs: prepare
+    if: needs.prepare.outputs.split-editors == 'true'
+    env:
+      CI_TARGET: windows-x64-editor
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - *control
+      - *client
+      - *python
+      - *key
+      - *request
+      - *receive
+      - *retry
+      - *last
+      - *cleanup
+      - name: Test Generated Host And Author SDK
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-windows-host']) }}
+          CI_RUNNER: windows-2022
+          CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
+        with:
+          phase: editor
+          repository: ${{ github.repository }}
+          commit: *source-commit
 
   editor-linux-x64:
     name: Editor / Linux x86_64
@@ -238,7 +271,39 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.prepare.outputs.test-plan }}
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-linux-x64']) }}
+          CI_RUNNER: ubuntu-24.04
+          CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
+        with:
+          phase: editor
+          repository: ${{ github.repository }}
+          commit: *source-commit
+
+  editor-linux-blueprint:
+    name: Editor / Linux x86_64 Blueprint
+    needs: prepare
+    if: needs.prepare.outputs.split-editors == 'true'
+    env:
+      CI_TARGET: linux-x64-editor
+    outputs:
+      tests: ${{ steps.target.outputs.tests }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - *control
+      - *client
+      - *python
+      - *key
+      - *request
+      - *receive
+      - *retry
+      - *last
+      - *cleanup
+      - name: Test Blueprint Authoring And Host
+        id: target
+        uses: ./.github/actions/development-target
+        env:
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-linux-blueprint']) }}
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
@@ -269,7 +334,7 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.prepare.outputs.test-plan }}
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)['editor-macos-arm64']) }}
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
@@ -433,7 +498,9 @@ jobs:
       - prepare
       - native-tools
       - editor-windows-x64
+      - editor-windows-host
       - editor-linux-x64
+      - editor-linux-blueprint
       - editor-macos-arm64
       - game-windows-x64
       - game-linux-x64

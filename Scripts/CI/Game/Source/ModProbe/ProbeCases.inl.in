@@ -1,0 +1,150 @@
+// Copyright (c) 2026 Nelaric Contributors
+// All groups use the two actual packaged Mods in one GameInstance.
+struct FProbeCases
+{
+	explicit FProbeCases(const FString& InGroup) : Group(InGroup) {}
+
+	const FString& Group;
+	TArray<FString> Passed;
+	TArray<FString> Events;
+	bool bManual = true;
+	bool bMemory = true;
+
+	bool Expect(const TCHAR* Id, bool bPassed)
+	{
+		if (bPassed)
+		{
+			Passed.Add(Id);
+			return true;
+		}
+		UE_LOG(LogTemp, Error, TEXT("Game case failed: %s"), Id);
+		return false;
+	}
+
+	bool CheckArchive(const TArray<uint8>& Data, const Mod::Loader::FLoadPolicy& Policy)
+	{
+		using namespace Mod::Loader;
+		if (Group != TEXT("archive"))
+		{
+			return true;
+		}
+		if (Data.Num() < 2)
+		{
+			return false;
+		}
+		auto& Loader = IModLoaderModule::Get();
+		TArray<uint8> Corrupt = Data;
+		Corrupt[0] ^= 0xff;
+		FLoadPolicy Invalid = Policy;
+		Invalid.PreparationTimeoutSeconds = 0;
+		FLoadPolicy Other = Policy;
+		Other.TrustedPackageSha256.RemoveAt(0);
+		return Expect(TEXT("Empty"), Loader.LoadPackage(TConstArrayView<uint8>{}, Policy).Error == ELoadError::InvalidArchive) &&
+		       Expect(TEXT("Truncated"), Loader.LoadPackage(MakeArrayView(Data.GetData(), 1), Policy).Error == ELoadError::InvalidArchive) &&
+		       Expect(TEXT("Magic"), Loader.LoadPackage(MakeArrayView(Corrupt), Policy).Error == ELoadError::InvalidArchive) &&
+		       Expect(TEXT("InvalidPolicy"), Loader.LoadPackage(MakeArrayView(Data), Invalid).Error == ELoadError::InvalidPolicy) &&
+		       Expect(TEXT("Untrusted"), Loader.LoadPackage(MakeArrayView(Data), Other).Error == ELoadError::Untrusted);
+	}
+
+	Mod::Loader::FLoadResult Load(const TArray<uint8>& Data, const Mod::Loader::FLoadPolicy& Policy)
+	{
+		using namespace Mod::Loader;
+		auto& Loader = IModLoaderModule::Get();
+		if (Group != TEXT("events"))
+		{
+			return Loader.LoadPackage(MakeArrayView(Data), Policy);
+		}
+		const auto Handle = Loader.OnLoadCompleted().AddLambda(
+		    [this](ELoadOrigin Origin, const FString& Path, TConstArrayView<FLoadResult> Results)
+		    {
+			    bManual &= Origin == ELoadOrigin::Manual;
+			    bMemory &= Path.IsEmpty();
+			    for (const auto& Result : Results)
+			    {
+				    bMemory &= Result.Path.IsEmpty();
+				    Events.Add(Result.Package.ArchiveSha256);
+			    }
+		    });
+		auto Result = Loader.LoadPackage(MakeArrayView(Data), Policy);
+		Loader.OnLoadCompleted().Remove(Handle);
+		return Result;
+	}
+
+	bool CheckSelection(const Mod::Loader::FMountedPackage& First, const Mod::Loader::FMountedPackage& Second)
+	{
+		using namespace Mod::Loader;
+		FPackageSelection Selection;
+		Selection.Archives.Add(First.ModId, First.GetRevision());
+		if (!Expect(TEXT("VersionPin"), First.MatchesSelection(Selection)))
+		{
+			return false;
+		}
+		Selection.Archives.Add(First.ModId, First.ArchiveSha256.ToUpper());
+		if (!Expect(TEXT("DigestPin"), First.MatchesSelection(Selection)))
+		{
+			return false;
+		}
+		Selection.Archives.Add(First.ModId, Second.ArchiveSha256);
+		if (!Expect(TEXT("WrongPin"), !First.MatchesSelection(Selection)))
+		{
+			return false;
+		}
+		Selection.Archives.Reset();
+		Selection.Enabled.Emplace().Add(Second.ModId);
+		if (!Expect(TEXT("Disabled"), !First.MatchesSelection(Selection) && Second.MatchesSelection(Selection)))
+		{
+			return false;
+		}
+		Selection.Enabled.Reset();
+		Selection.PreferredOrder.Add(Second.ModId, 0);
+		Selection.PreferredOrder.Add(First.ModId, 1);
+		const TArray<const FMountedPackage*> Candidates{&First, &Second};
+		TArray<int32> Order;
+		FString Error;
+		if (!Expect(TEXT("PreferredOrder"), ResolvePackageOrder(Candidates, Selection, Order, Error) &&
+		                                         Order.Num() == 2 && Order[0] == 1 && Order[1] == 0))
+		{
+			return false;
+		}
+		Selection.Required.Add(First.ModId);
+		return Expect(TEXT("MissingRequired"), !ResolvePackageOrder({}, Selection, Order, Error) &&
+		                                         Error.Contains(First.ModId));
+	}
+
+	bool CheckSession(UModAPIHostSubsystem& Host, const TArray<FString>& Plan)
+	{
+		using namespace Mod::Loader;
+		auto& Loader = IModLoaderModule::Get();
+		const auto Packages = Loader.GetMountedPackages();
+		if (Packages.Num() != 2)
+		{
+			return false;
+		}
+		const auto& First = Packages[0];
+		const auto& Second = Packages[1];
+		if (Group == TEXT("selection"))
+		{
+			return CheckSelection(First, Second);
+		}
+		if (Group == TEXT("identity"))
+		{
+			return Expect(TEXT("PackageRoot"), First.PackageRoot == TEXT("/Mod_") + First.ModId + TEXT("/") &&
+			                                       Second.PackageRoot == TEXT("/Mod_") + Second.ModId + TEXT("/")) &&
+			       Expect(TEXT("DistinctRevisions"), !First.IsSameRevision(Second) && First.IsSameRevision(First));
+		}
+		if (Group == TEXT("events"))
+		{
+			const auto A = Loader.PinMountedPackage(First.ModId);
+			const auto B = Loader.PinMountedPackage(Second.ModId);
+			TMap<FString, TSet<FName>> Grants;
+			Grants.FindOrAdd(First.ModId).Add(FName(TEXT("ProbeGrant")));
+			FString Error;
+			return Expect(TEXT("ManualOrigin"), bManual) && Expect(TEXT("MemoryInput"), bMemory) &&
+			       Expect(TEXT("LoadEvents"), Events.Num() == 2 && Events[0] == Plan[1] && Events[1] == Plan[2]) &&
+			       Expect(TEXT("IndependentLeases"), A && B && A->ModId == First.ModId && B->ModId == Second.ModId) &&
+			       Expect(TEXT("SessionGrants"), !Host.StartExtensionSession({}, Grants, Error) &&
+			                                         Error.Contains(TEXT("changing capability overrides")));
+		}
+		return Group == TEXT("archive");
+	}
+};

@@ -54,6 +54,12 @@ def result() -> None:
     require(candidate == candidate_from_event(), "The candidate does not match the CI event")
     if candidate["pr"]:
         validate_live_pr(candidate, allow_closed=True)
+    from check import report_ci_budget
+
+    try:
+        report_ci_budget(os.environ["PUBLIC_READ_TOKEN"])
+    except (KeyError, ValueError, OSError) as error:
+        print(f"CI timing unavailable: {error}")
     print(f"CI passed for {candidate['commit']}")
 
 

@@ -12,8 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from build_matrix import EDITORS
-from common import CONTROL, api, json_object, output, require
+from common import CONTROL, api, candidate_from_event, json_object, output, require
+from editor_plan import editor_plan
 from quality import validate_live_pr
 
 SOURCE = Path.cwd()
@@ -92,14 +92,27 @@ def validate_python():
     print(f"Validated Python syntax in {checked} source files.")
 
 
+def supports_editor_jobs() -> bool:
+    """Read the SDK issuer's job support from the target commit without executing its code."""
+    base = candidate_from_event()["base"]
+    if not base:
+        return True
+    matrix = subprocess.check_output(["git", "show", f"{base}:Scripts/CI/build_matrix.py"], text=True)
+    issuer = subprocess.check_output(["git", "show", f"{base}:Scripts/CI/sdk_access.py"], text=True)
+    return "EDITOR_JOBS" in issuer and "editor-windows-host" in matrix and "editor-linux-blueprint" in matrix
+
+
 def plan_tests():
     suite = SOURCE / "TestSuite"
     sys.path.insert(0, str(suite))
-    from Source.Infrastructure.Python.TestRunner import discover_ci_editor_tests
+    from Source.Infrastructure.Python.TestRunner import editor_catalog
 
-    # Prepare runs on Linux, so select cases for each downstream Editor's UBT platform.
-    plan = {f"{key}-editor": len(discover_ci_editor_tests(suite, host.platform)) for key, host in EDITORS.items()}
-    output("tests", json.dumps(plan))
+    separate = supports_editor_jobs()
+    plan = editor_plan(editor_catalog(suite), separate_jobs=separate)
+    output("split-editors", str(separate).lower())
+    for job, cases in plan.items():
+        print(f"{job}: {len(cases)} Editor cases")
+    output("tests", json.dumps(plan, separators=(",", ":")))
 
 
 def validate_testsuite():

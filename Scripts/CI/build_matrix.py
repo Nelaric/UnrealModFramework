@@ -48,3 +48,12 @@ EDITOR_JOBS = {
     "editor-windows-host": (WINDOWS, "Editor / Windows x86_64 Host"),
     "editor-linux-blueprint": (LINUX, "Editor / Linux x86_64 Blueprint"),
 }
+
+# The packaged probe runs each group in one session. Native link, Cook, both
+# package loads and the WASM callbacks remain mandatory on every runtime.
+GAME_PROBES = {
+    "Win64": ("selection", ("VersionPin", "DigestPin", "WrongPin", "Disabled", "PreferredOrder", "MissingRequired")),
+    "Linux": ("archive", ("Empty", "Truncated", "Magic", "InvalidPolicy", "Untrusted")),
+    "Android": ("events", ("ManualOrigin", "MemoryInput", "LoadEvents", "IndependentLeases", "SessionGrants")),
+    "Mac": ("identity", ("PackageRoot", "DistinctRevisions")),
+}

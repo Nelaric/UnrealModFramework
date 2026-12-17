@@ -104,6 +104,8 @@ int32 UMakeProbeAssetCommandlet::Main(const FString& Params)
 #if !WITH_EDITOR && !PLATFORM_IOS
 namespace
 {
+#include "ProbeCases.inl"
+
 /// Observe the log import called by each WASM lifecycle instance during session activation.
 class FLoadMessages final : public FOutputDevice
 {
@@ -122,8 +124,9 @@ public:
 	}
 };
 
-bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FString>& Plan)
+bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FString>& Plan, FString& Completed)
 {
+	FProbeCases Cases(Plan[3]);
 	Mod::Loader::FLoadPolicy Policy;
 	Policy.TrustedPackageSha256 = {Plan[1], Plan[2]};
 	FLoadMessages Messages;
@@ -137,7 +140,11 @@ bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FStrin
 			UE_LOG(LogTemp, Error, TEXT("Missing packaged Mod %s"), *Name);
 			return false;
 		}
-		const auto Result = Mod::Loader::IModLoaderModule::Get().LoadPackage(MakeArrayView(Data), Policy);
+		if (Index == 1 && !Cases.CheckArchive(Data, Policy))
+		{
+			return false;
+		}
+		const auto Result = Cases.Load(Data, Policy);
 		if (!Result.IsSuccess() || Result.Package.ArchiveSha256 != Plan[Index] ||
 		    Result.Package.PackageNames.IsEmpty() == bMixed || Result.Package.WasmCode.IsEmpty())
 		{
@@ -162,6 +169,11 @@ bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FStrin
 		UE_LOG(LogTemp, Error, TEXT("Mod session failed or missing %d callbacks: %s"), Messages.Expected.Num(), *Error);
 		return false;
 	}
+	if (!Cases.CheckSession(*Host, Plan))
+	{
+		return false;
+	}
+	Completed = FString::Join(Cases.Passed, TEXT(","));
 	return true;
 }
 } // namespace
@@ -173,10 +185,12 @@ void UProbeGameInstance::OnStart()
 #if !WITH_EDITOR && !PLATFORM_IOS
 	const FString Directory = FPaths::ProjectContentDir() / TEXT("cimods");
 	TArray<FString> Plan;
+	FString Completed;
 	const bool bReady = FFileHelper::LoadFileToStringArray(Plan, *(Directory / TEXT("plan.txt"))) &&
-	                    Plan.Num() == 3 && LoadMods(*this, Directory, Plan);
+	                    Plan.Num() == 4 && LoadMods(*this, Directory, Plan, Completed);
 	const FString Token = Plan.IsEmpty() ? TEXT("missing") : Plan[0];
-	const FString Message = FString::Printf(TEXT("UMF_LOAD_%s %s"), bReady ? TEXT("OK") : TEXT("FAILED"), *Token);
+	const FString Message = FString::Printf(TEXT("UMF_LOAD_%s %s %s"), bReady ? TEXT("OK") : TEXT("FAILED"),
+	                                        *Token, *Completed);
 	UE_LOG(LogTemp, Display, TEXT("%s"), *Message);
 	const FString Report = FPaths::ProjectSavedDir() / (TEXT("umf-") + Token + TEXT(".txt"));
 	FFileHelper::SaveStringToFile(Message, *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);

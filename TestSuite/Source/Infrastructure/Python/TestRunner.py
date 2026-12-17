@@ -23,35 +23,6 @@ TEST_MODULES = (
     "ReliabilityTests",
     "RegressionTests",
 )
-# Keep repeated generation and isolated incremental build measurements available locally.
-CI_EXCLUDED_TESTS = frozenset(
-    {
-        "PerformanceTests.Common.Generation.HeaderGeneration",
-        "PerformanceTests.Common.Generation.IncrementalBuild",
-    }
-)
-# These cases share the Blueprint authoring and host builds. BlueprintCompilation uses Runtime automation.
-CI_LINUX_ONLY_TESTS = frozenset(
-    {
-        "FunctionalTests.Editor.Blueprint.BlueprintAPICall",
-        "FunctionalTests.Editor.Blueprint.BlueprintAPIOverride",
-        "FunctionalTests.Editor.Blueprint.BlueprintError",
-        "FunctionalTests.Editor.Blueprint.BlueprintEvent",
-        "FunctionalTests.Editor.Blueprint.BlueprintHook",
-        "FunctionalTests.Editor.Blueprint.BlueprintNativeAPI",
-        "FunctionalTests.Editor.Blueprint.BlueprintNativeConsistency",
-        "FunctionalTests.Editor.Blueprint.BlueprintObjectView",
-        "FunctionalTests.Editor.Blueprint.NativeBlueprintAPI",
-        "IntegrationTests.Editor.Blueprint.BlueprintAPIExport",
-        "IntegrationTests.Editor.Blueprint.BlueprintDiscovery",
-        "IntegrationTests.Editor.Blueprint.BlueprintEventExport",
-        "IntegrationTests.Editor.Blueprint.BlueprintHookExport",
-        "IntegrationTests.Editor.Blueprint.BlueprintIdentity",
-        "IntegrationTests.Editor.Blueprint.BlueprintNativeProjection",
-        "IntegrationTests.Editor.Blueprint.BlueprintSnapshot",
-        "PerformanceTests.Editor.API.BlueprintAPIOverhead",
-    }
-)
 APPLE_PLATFORMS = {"Mac", "IOS"}
 GENERATED_DIRECTORIES = {"binaries", "deriveddatacache", "intermediate", "saved", "__pycache__"}
 TIMEOUT_SECONDS = 300
@@ -152,11 +123,24 @@ def discover_tests(root, target, ubt_platform=None):
     return sorted(tests)
 
 
-def discover_ci_editor_tests(root: Path, ubt_platform: str) -> list[tuple[str, Path]]:
-    """Select the same Editor cases for CI planning and execution on the given target platform."""
-    tests = discover_tests(root, "Editor", ubt_platform)
-    excluded = CI_EXCLUDED_TESTS if ubt_platform == "Linux" else CI_EXCLUDED_TESTS | CI_LINUX_ONLY_TESTS
-    return [(test_id, script) for test_id, script in tests if test_id not in excluded]
+def editor_catalog(root: Path) -> dict[str, Path]:
+    """Include portable and Apple-only Editor cases without changing local platform discovery."""
+    return {
+        name: script
+        for platform in ("Win64", "Linux", "Mac")
+        for name, script in discover_tests(root, "Editor", platform)
+    }
+
+
+def ci_editor_tests(root: Path) -> list[tuple[str, Path]]:
+    """Resolve planned IDs only through the validated checkout's catalog."""
+    cases = json.loads(os.environ["CI_EDITOR_CASES"])
+    if not isinstance(cases, list) or not cases or not all(isinstance(case, str) for case in cases):
+        raise ValueError("Missing or invalid Editor case list")
+    if len(cases) != len(set(cases)):
+        raise ValueError("Duplicate Editor case in CI plan")
+    catalog = editor_catalog(root)
+    return [(case, catalog[case]) for case in cases]
 
 
 def checked_win32(result):
@@ -420,7 +404,7 @@ def main(root, target):
     print(SEPARATOR, flush=True)
     try:
         if target == "Editor" and os.environ.get("CI_TARGET", "").endswith("-editor"):
-            tests = discover_ci_editor_tests(root, os.environ["UMF_UBT_PLATFORM"])
+            tests = ci_editor_tests(root)
         else:
             tests = discover_tests(root, target)
     except (KeyError, OSError, ValueError, RuntimeError) as error:

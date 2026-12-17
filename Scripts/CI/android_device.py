@@ -6,8 +6,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -95,7 +95,7 @@ def select_apk(archive):
     return images[0]
 
 
-def run_on_device(process, apk, token, logs):
+def run_on_device(process, apk, token, expected, logs):
     adb = sdk() / "platform-tools/adb"
 
     def device(*args, check=True, timeout=30):
@@ -137,18 +137,18 @@ def run_on_device(process, apk, token, logs):
         try:
             started = device("shell", "am", "start", "-W", "-n", activity[-1], timeout=90)
             require("Status: ok" in started, f"Activity start failed: {started}")
-            wait_for_load(process, logger, path, token)
+            wait_for_load(process, logger, path, token, expected)
         finally:
             logger.kill()
 
 
-def wait_for_load(process, logger, path, token):
+def wait_for_load(process, logger, path, token, expected):
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         require(process.poll() is None, "Emulator stopped before the game reported its result")
         log = path.read_text(encoding="utf-8", errors="replace")
         require(f"UMF_LOAD_FAILED {token}" not in log, "Game rejected a Mod on Android")
-        if f"UMF_LOAD_OK {token}" in log:
+        if f"UMF_LOAD_OK {token} {expected}" in log:
             return
         require(logger.poll() is None, f"Android logcat stopped before the game reported its result\n{log[-1500:]}")
         lines = log.splitlines()
@@ -163,8 +163,9 @@ def wait_for_load(process, logger, path, token):
     raise TimeoutError("No matching Android Mod load result in logcat")
 
 
-def launch(archive, token, logs):
-    apk = select_apk(archive)
+@contextmanager
+def emulator(logs: Path):
+    """Boot during cooking and always stop the emulator, including on a packaging failure."""
     command = [
         sdk() / "emulator/emulator",
         "-avd",
@@ -185,7 +186,7 @@ def launch(archive, token, logs):
     with (logs / "emulator.log").open("wb") as stream:
         process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
         try:
-            run_on_device(process, apk, token, logs)
+            yield process
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -194,9 +195,3 @@ def launch(archive, token, logs):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
-
-
-if __name__ == "__main__":
-    if sys.argv[1:] != ["prepare"]:
-        sys.exit("Expected prepare")
-    prepare()

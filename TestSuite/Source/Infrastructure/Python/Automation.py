@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Nelaric Contributors
 """Match one discovered Python identity to its actual Unreal Automation result."""
 
+import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -32,14 +34,19 @@ def editor_command(context, engine=None):
 
 
 def automation_filter(context: TestContext, category: str) -> str:
-    """Limit Apple automation to the selected Editor IDs, including when a case needs a shared host."""
+    """Run only the current job's selected Editor IDs in each shared automation process."""
     prefix = f"Nelaric.TestSuite.{category}"
     # Authoring creates the asset for a selected Blueprint case in a separate fixture project.
-    if context.platform not in APPLE_PLATFORMS or category == "Authoring":
+    if category == "Authoring":
         return prefix
-    cases = discover_tests(context.root, "Editor", context.platform)
-    names = [name for name, _ in cases if name.split(".", 2)[1] == "Editor"]
-    require(names, "Cannot run Apple automation without selected Editor cases")
+    if os.environ.get("CI_TARGET", "").endswith("-editor"):
+        cases = json.loads(os.environ["CI_EDITOR_CASES"])
+    elif context.platform in APPLE_PLATFORMS:
+        cases = [name for name, _ in discover_tests(context.root, "Editor", context.platform)]
+    else:
+        return prefix
+    names = [name for name in cases if name.split(".", 2)[1] == "Editor"]
+    require(names, "Cannot run automation without selected Editor cases")
     require(all(re.fullmatch(r"[A-Za-z0-9_.]+", name) for name in names), "Unsafe automation case ID")
     # RunTests normally uses substring matching. Anchor both ends to avoid running similarly named cases.
     return "+".join(f"^{prefix}.{name}$" for name in names)
