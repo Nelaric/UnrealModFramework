@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 from zipfile import ZipFile
 
 from common import UMFCI_REPOSITORY, api, is_digest, open_api, require
-from native_ubt import UBT_PATCH, UBT_PROJECT, UBT_SOURCE_ASSET, install_ubt_sources
+from native_ubt import UBT_PATCH, UBT_PROJECT, install_ubt_sources
 from sdk_protocol import check_link
 
 UMFCI_API = f"/repos/{UMFCI_REPOSITORY}"
@@ -64,20 +64,18 @@ class DirectDownload(HTTPRedirectHandler):
         return None
 
 
-def open_asset(asset, token):
-    if not token:
-        check_link(asset["url"], 30)
-        return build_opener(DirectDownload()).open(asset["url"], timeout=180)
-    return open_api(
+def open_asset(asset):
+    check_link(asset["url"], 30)
+    return build_opener(DirectDownload()).open(asset["url"], timeout=180)
+
+
+def read_checksums(asset, token):
+    with open_api(
         f"{UMFCI_API}/releases/assets/{asset['id']}",
         token,
         accept="application/octet-stream",
         timeout=180,
-    )
-
-
-def read_checksums(asset, token):
-    with open_asset(asset, token) as response:
+    ) as response:
         raw = response.read(65537)
     require(len(raw) == asset["size"] <= 65536, "Invalid engine metadata length")
     require(asset["digest"] == "sha256:" + hashlib.sha256(raw).hexdigest(), "Invalid engine metadata digest")
@@ -92,7 +90,7 @@ def read_checksums(asset, token):
     return sums
 
 
-def append_part(stream, name, asset, digest, token):
+def append_part(stream, name, asset, digest):
     require(asset["size"] > 0 and asset["digest"] == f"sha256:{digest}", f"Release digest mismatch for {name}")
     offset = stream.tell()
     for attempt in range(3):
@@ -101,7 +99,7 @@ def append_part(stream, name, asset, digest, token):
         checksum = hashlib.sha256()
         print(f"Downloading {name} ({asset['size']} bytes)", flush=True)
         try:
-            with open_asset(asset, token) as response:
+            with open_asset(asset) as response:
                 while block := response.read(CHUNK):
                     stream.write(block)
                     checksum.update(block)
@@ -141,13 +139,13 @@ def unpack_zip(source, root):
         path.symlink_to(link)
 
 
-def install_engine(source, archive_key, release, destination, token):
+def install_engine(source, archive_key, release, destination):
     import zstandard
 
     assets = release["assets"]
     name, count, expected = ARCHIVES[archive_key]
     parts = [name] if count == 1 else [f"{name}.{i:03d}" for i in range(1, count + 1)]
-    sums = read_checksums(assets["SHA256SUMS"], token) if token else release["sums"]
+    sums = release["sums"]
     require(sums.get(name) == expected, f"Unexpected complete archive digest for {name}")
     for part in parts:
         require(part in assets, f"Missing UMFCI Cook engine asset {part}")
@@ -156,7 +154,7 @@ def install_engine(source, archive_key, release, destination, token):
         root = Path(temporary)
         with (root / name).open("x+b") as stream:
             for part in parts:
-                append_part(stream, part, assets[part], sums[part], token)
+                append_part(stream, part, assets[part], sums[part])
             stream.seek(0)
             require(hashlib.file_digest(stream, "sha256").hexdigest() == expected, f"Invalid complete archive {name}")
             stream.seek(0)
@@ -175,6 +173,6 @@ def install_engine(source, archive_key, release, destination, token):
 
     if (source / UBT_PATCH).is_file() and not (destination / UBT_PROJECT).is_file():
         # The Cook release carries engine binaries. The same UE 5.6.1 source archive supplies the UBT extension.
-        asset = release_record("v1.0.1", token)["assets"][UBT_SOURCE_ASSET] if token else release["source"]
-        with open_asset(asset, token) as archive:
+        asset = release["source"]
+        with open_asset(asset) as archive:
             install_ubt_sources(destination, archive, asset)

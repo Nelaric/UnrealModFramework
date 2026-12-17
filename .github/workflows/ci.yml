@@ -1,11 +1,6 @@
 # Copyright (c) 2026 Nelaric Contributors
 name: CI
-run-name: >-
-  ${{ github.base_ref == 'main' &&
-      (github.event.pull_request.head.repo.full_name != github.repository ||
-       github.event.pull_request.user.login == 'dependabot[bot]' || github.actor == 'dependabot[bot]') &&
-      format('Fork PR {0} at {1}', github.event.number, github.sha) ||
-      github.event.pull_request.title || 'Manual CI' }}
+run-name: ${{ github.event.pull_request.title || 'Manual CI' }}
 
 on:
   pull_request:
@@ -13,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # A new PR run also cancels its previous engine build once GitHub admits the new run.
+  # Supersede a previous run when GitHub admits its replacement.
   group: >-
     ${{ github.event_name == 'pull_request' &&
         format('ci-{0}-{1}-{2}', github.base_ref, github.event.pull_request.head.repo.id, github.head_ref)
@@ -33,24 +28,14 @@ jobs:
   check:
     name: Check
     needs: quality
-    # Permission ceiling for the reusable workflow. Only its workflow_run jobs request writes.
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-      checks: write
-      statuses: write
     # PRs to other branches keep the existing quality-only coverage.
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'main') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     uses: ./.github/workflows/check.yml
-    secrets:
-      UMFCI_READ_TOKEN: ${{ secrets.UMFCI_READ_TOKEN }}
 
   result:
-    # Only the stage that runs the engine checks may pass the required CI Result.
-    name: ${{ needs.check.outputs.summary || 'CI Result' }}
+    name: CI Result
     needs: [quality, check]
     if: >-
       always() && (
