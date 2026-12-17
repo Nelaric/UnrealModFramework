@@ -95,10 +95,10 @@ def validate_python():
 def plan_tests():
     suite = SOURCE / "TestSuite"
     sys.path.insert(0, str(suite))
-    from Source.Infrastructure.Python.TestRunner import discover_tests
+    from Source.Infrastructure.Python.TestRunner import discover_ci_editor_tests
 
-    # Discovery runs on Linux even when the downstream Editor runs on an Apple host.
-    plan = {f"{key}-editor": len(discover_tests(suite, "Editor", host.platform)) for key, host in EDITORS.items()}
+    # Prepare runs on Linux, so select cases for each downstream Editor's UBT platform.
+    plan = {f"{key}-editor": len(discover_ci_editor_tests(suite, host.platform)) for key, host in EDITORS.items()}
     output("tests", json.dumps(plan))
 
 
