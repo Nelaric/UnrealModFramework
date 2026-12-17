@@ -10,11 +10,14 @@
 #include "Analysis/Declarations/Generation/Artifacts/LifecycleExport.h"
 #include "Analysis/Declarations/Generation/BlueprintExports.h"
 #include "Analysis/Declarations/Generation/GenerationFields.h"
+#include "Analysis/Declarations/Generation/GenerationCache.h"
 #include "Analysis/Declarations/Generation/GenerationInputReader.h"
 #include "Analysis/Declarations/Generation/GenerationModel.h"
 #include "Common/Process/BuildProgress.h"
 #include "Execution/WorkflowPlan.h"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -36,6 +39,62 @@ struct GenerationRequest
 	fs::path BlueprintSnapshot;
 	bool bSDKContract;
 };
+
+/// Collects every file whose contents can change the generated artifacts.
+std::set<fs::path> GenerationInputs(const GenerationInput& Input, const GenerationRequest& Request,
+                                   const fs::path& RequestFile)
+{
+	std::set<fs::path> Inputs;
+	const auto Collect = [&](const fs::path& File)
+	{
+		std::error_code Error;
+		if (!File.empty() && fs::is_regular_file(File, Error))
+		{
+			Inputs.insert(File);
+		}
+	};
+	const auto CollectDirectory = [&](const fs::path& Root)
+	{
+		if (Root.empty() || !fs::is_directory(Root))
+		{
+			return;
+		}
+		for (auto It = fs::recursive_directory_iterator(Root);
+		     It != fs::recursive_directory_iterator(); ++It)
+		{
+			if (It->is_directory())
+			{
+				std::string Name = Path::PathToUtf8(It->path().filename());
+				std::ranges::transform(Name, Name.begin(),
+				                       [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+				if (Name == "binaries" || Name == "intermediate" || Name == "saved" || Name == "content" ||
+				    Name == "deriveddatacache" || Name == "obj" || Name == "bin" || Name == ".git")
+				{
+					It.disable_recursion_pending();
+				}
+			}
+			else if (It->is_regular_file())
+			{
+				Collect(It->path());
+			}
+		}
+	};
+	Collect(RequestFile);
+	Collect(Input.File);
+	Collect(Input.Database);
+	Collect(Input.Project.File);
+	Collect(Request.MetadataOptions);
+	Collect(Request.ClangLibrary);
+	Collect(Request.BlueprintSnapshot);
+	CollectDirectory(Request.LifecycleSource);
+	CollectDirectory(Input.Project.Root / "Config");
+	CollectDirectory(Input.Project.Root / "Intermediate/Build" / Input.Platform / Input.Target / "Inc");
+	for (const auto& Module : Input.Modules)
+	{
+		CollectDirectory(Module.Root);
+	}
+	return Inputs;
+}
 
 void BuildTargetArtifacts(GenerationInput Input, const GenerationRequest& Request)
 {
@@ -139,6 +198,13 @@ void GenerateTargetArtifacts(const fs::path& RequestFile)
 	const auto Request =
 	    CollectPaths(ReadPath("outputDirectory", true), ReadPath("metadataOptions", false), ReadPath("libclang", false),
 	                 ReadPath("lifecycleSource", false), ReadPath("blueprintSnapshot", false));
+	GenerationCache Cache(Request.OutputDirectory / ".generation-cache.json");
+	if (Cache.Matches(GenerationInputs(Input, Request, File)))
+	{
+		std::cout << "ModTool header: generated artifacts are up to date; skipping analysis.\n";
+		return;
+	}
 	BuildTargetArtifacts(std::move(Input), Request);
+	Cache.Save();
 }
 } // namespace Mod::HeaderTool

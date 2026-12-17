@@ -85,6 +85,7 @@ add_library(ModHeaderToolCore STATIC
     Source/Analysis/Declarations/Generation/ExportNames.h
     Source/Analysis/Declarations/Generation/ExportRedirects.cpp
     Source/Analysis/Declarations/Generation/ExportRedirects.h
+    Source/Analysis/Declarations/Generation/GenerationCache.cpp
     Source/Analysis/Declarations/Generation/TargetGeneration.cpp
     Source/Analysis/Declarations/Generation/TargetGeneration.h
     Source/Analysis/Declarations/Generation/GenerationFields.cpp
