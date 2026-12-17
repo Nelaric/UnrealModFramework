@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -28,6 +29,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace Mod::BuildTool
 {
@@ -208,11 +210,144 @@ void Walk(const fs::path& Root, const auto& Visit, bool bIncludeContent = false)
 	}
 }
 
+/// Caches input digests by file identity so repeated metadata passes read only changed files.
+class InputHashCache
+{
+public:
+	explicit InputHashCache(fs::path Location) : Store(std::move(Location))
+	{
+		try
+		{
+			if (!fs::is_regular_file(Path::FileSystemPath(Store)))
+			{
+				return;
+			}
+			const Json Document = Json::parse(File::ReadFile(Store));
+			if (Document.at("format").get<std::string>() != CacheFormat || Document.at("schemaVersion").get<int>() != 0)
+			{
+				return;
+			}
+			for (const auto& [Key, Value] : Document.at("entries").items())
+			{
+				Entries.emplace(Key, Entry{Value.at("size").get<std::int64_t>(), Value.at("mtime").get<std::int64_t>(),
+				                           Value.at("hash").get<std::string>()});
+			}
+			// Entries must predate the cache file, so an edit inside the same
+			// timestamp tick as the previous save still forces a rehash.
+			const auto Margin =
+			    std::chrono::duration_cast<fs::file_time_type::duration>(std::chrono::seconds(2)).count();
+			TrustedBefore = fs::last_write_time(Path::FileSystemPath(Store)).time_since_epoch().count() - Margin;
+		}
+		catch (const std::exception&)
+		{
+			Entries.clear();
+			TrustedBefore = 0;
+		}
+	}
+
+	/// Returns the digest of exact file bytes, reusing an unchanged entry.
+	std::string HashFile(std::string_view Logical, const fs::path& Input)
+	{
+		return Lookup(Logical, Input, "file", [&] { return Hash::HashFile(Input); });
+	}
+
+	/// Returns the digest of normalized text, reusing an unchanged entry.
+	std::string HashText(std::string_view Logical, const fs::path& Input)
+	{
+		return Lookup(Logical, Input, "text", [&] { return Hash::HashBytes(NormalizedText(Input)); });
+	}
+
+	/// Writes changed entries for the next process.
+	void Save()
+	{
+		if (!bDirty)
+		{
+			return;
+		}
+		Json Document = {{"format", CacheFormat}, {"schemaVersion", 0}, {"entries", Json::object()}};
+		for (const auto& [Key, Value] : Entries)
+		{
+			Document["entries"][Key] = {{"size", Value.Size}, {"mtime", Value.Mtime}, {"hash", Value.Hash}};
+		}
+		fs::create_directories(Path::FileSystemPath(Store.parent_path()));
+		File::WriteFileAtomically(Store, Document.dump() + '\n');
+		bDirty = false;
+	}
+
+private:
+	struct Entry
+	{
+		std::int64_t Size = 0;
+		std::int64_t Mtime = 0;
+		std::string Hash;
+	};
+
+	static constexpr const char* CacheFormat = "UMF.MetadataInputHashCache";
+
+	template <typename Compute>
+	std::string Lookup(std::string_view Logical, const fs::path& Input, std::string_view Kind, Compute&& ComputeHash)
+	{
+		const auto File = Path::FileSystemPath(Input);
+		std::error_code Error;
+		const auto Bytes = fs::file_size(File, Error);
+		if (Error)
+		{
+			return ComputeHash();
+		}
+		const auto Size = static_cast<std::int64_t>(Bytes);
+		const auto Mtime = fs::last_write_time(File).time_since_epoch().count();
+		const auto Key = std::string(Kind) + ':' + std::string(Logical);
+		if (const auto It = Entries.find(Key);
+		    It != Entries.end() && It->second.Size == Size && It->second.Mtime == Mtime && Mtime < TrustedBefore)
+		{
+			return It->second.Hash;
+		}
+		const auto Digest = ComputeHash();
+		Entries.insert_or_assign(Key, Entry{Size, static_cast<std::int64_t>(Mtime), Digest});
+		bDirty = true;
+		return Digest;
+	}
+
+	fs::path Store;
+	std::map<std::string, Entry, std::less<>> Entries;
+	std::int64_t TrustedBefore = 0;
+	bool bDirty = false;
+};
+
+std::map<std::string, InputHashCache, std::less<>>& InputHashCaches()
+{
+	static std::map<std::string, InputHashCache, std::less<>> Caches;
+	return Caches;
+}
+
+InputHashCache& CacheFor(const Roots& Files)
+{
+	const auto Key = Path::PathToUtf8(Files.Project);
+	if (const auto It = InputHashCaches().find(Key); It != InputHashCaches().end())
+	{
+		return It->second;
+	}
+	return InputHashCaches()
+	    .emplace(Key, InputHashCache(Files.Project.parent_path() / "Intermediate/ModTools/MetadataInputHashCache.json"))
+	    .first->second;
+}
+
+void SaveInputHashCaches()
+{
+	for (auto& Cached : InputHashCaches())
+	{
+		Cached.second.Save();
+	}
+}
+
 Json SourceInputs(const Roots& Files)
 {
 	Json Result = Json::object();
 	const auto Record = [&](const fs::path& Input)
-	{ Result[Files.Encode(Input)] = Hash::HashBytes(NormalizedText(Input)); };
+	{
+		const auto Logical = Files.Encode(Input);
+		Result[Logical] = CacheFor(Files).HashText(Logical, Input);
+	};
 	Record(Files.Project);
 	const auto RecordSource = [&](const fs::path& Input)
 	{
@@ -247,7 +382,8 @@ Json AssetInventory(const Roots& Files)
 		const auto Extension = Lower(Path::PathToUtf8(Asset.extension()));
 		if (Extension == ".uasset" || Extension == ".umap")
 		{
-			Result[Files.Encode(Asset)] = Hash::HashFile(Asset);
+			const auto Logical = Files.Encode(Asset);
+			Result[Logical] = CacheFor(Files).HashFile(Logical, Asset);
 		}
 	};
 	for (const auto* Directory : {"Content", "Plugins"})
@@ -840,29 +976,34 @@ Json MetadataBundle::ProcessNativeBuild(const Json& Request)
 	                  Editor.Architecture;
 	Target.Metadata = Editor.Metadata;
 	const auto Destination = UEHookBuild::MetadataInputs(Target);
+	const auto Finish = [](Json Result)
+	{
+		SaveInputHashCaches();
+		return Result;
+	};
 	if (Phase == "reuse")
 	{
 		try
 		{
 			Consume(Target, Destination);
-			return {{"ready", true}};
+			return Finish({{"ready", true}});
 		}
 		catch (const std::exception& Error)
 		{
 			std::cerr << "UMF: native build is refreshing metadata: " << Error.what() << '\n';
-			return {{"ready", false}};
+			return Finish({{"ready", false}});
 		}
 	}
 	const auto Snapshot = Path::PathFromUtf8(ContextDocument::Text(Request, "snapshot"));
 	if (Phase == "capture")
 	{
-		return EditorInputs(Editor);
+		return Finish(EditorInputs(Editor));
 	}
 	if (Phase == "import")
 	{
 		ImportEditorExports(Editor, Snapshot, Request.at("types"), Request.at("before"));
 		Consume(Target, Destination);
-		return {{"ready", true}};
+		return Finish({{"ready", true}});
 	}
 	throw std::runtime_error("Unknown native build metadata phase: " + Phase);
 }
