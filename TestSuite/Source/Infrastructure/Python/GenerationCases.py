@@ -282,7 +282,8 @@ def rejected(process, pattern):
 
 def negative_source(case):
     f = GenerationInputs()
-    output_of(f.generate(), "Positive control before invalid source")
+    # CleanGeneration checks the unmodified input once. Only the overload
+    # case needs a distinct valid declaration before the rejection.
     if case == "DuplicateExportID":
         replace_once(f.header, '("AddValue")', '("AddValue", "GetValue")')
         diagnostic = r"duplicate|collid|conflict"

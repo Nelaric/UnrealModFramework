@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from build_matrix import EDITOR_JOBS, EDITORS, GAME_PROBES, GAMES
+from build_matrix import EDITORS, GAME_PROBES, GAMES
 from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
@@ -29,7 +29,7 @@ from common import (
 )
 
 JOBS = {"prepare": "Prepare", "native-tools": "Native Tools"}
-JOBS.update({job: name for job, (_, name) in EDITOR_JOBS.items()})
+JOBS.update({f"editor-{key}": f"Editor / {GAMES[key].label}" for key in EDITORS})
 JOBS.update({f"game-{key}": f"Game / {target.label}" for key, target in GAMES.items()})
 
 
@@ -163,7 +163,7 @@ def report_tests():
     return int(not complete or errors != 0 or counts["cancelled"] != 0)
 
 
-def test_summary(needs, issues, editor_jobs):
+def test_summary(needs, issues):
     lines = [
         "",
         "### Editor TestSuite",
@@ -177,10 +177,11 @@ def test_summary(needs, issues, editor_jobs):
         plan = {}
     totals = [0] * 6
     known = True
-    for job in editor_jobs:
+    for key in EDITORS:
+        job = f"editor-{key}"
         name = JOBS[job]
         try:
-            total = planned_count(plan[job])
+            total = planned_count(plan[f"{key}-editor"])
         except (KeyError, TypeError, ValueError):
             known = False
             issues.append(f"{name}: planned test count unavailable")
@@ -272,23 +273,18 @@ def aggregate():
     ]
     lines.extend(["", "| Job | Result | Job Duration (s) |", "| --- | --- | ---: |"])
     issues = []
-    split = needs["prepare"]["outputs"].get("split-editors")
-    require(split in {"true", "false"}, "Missing Editor job layout")
-    editor_jobs = list(EDITOR_JOBS) if split == "true" else [f"editor-{key}" for key in EDITORS]
-    jobs = [job for job in JOBS if job not in EDITOR_JOBS or job in editor_jobs]
     try:
         durations, result_start = job_durations(os.environ["ACTIONS_READ_TOKEN"], "Check Result")
     except (OSError, KeyError, ValueError) as error:
         durations, result_start = {}, None
         print(f"Could not read job durations: {error}", file=sys.stderr)
-    for job in jobs:
-        name = JOBS[job]
+    for job, name in JOBS.items():
         state = needs.get(job, {}).get("result", "missing")
         if state != "success":
             issues.append(f"{name}: {state}")
         duration = f"{durations[name]:.2f}" if name in durations else "Unavailable"
         lines.append(f"| {name} | {state} | {duration} |")
-    tests = test_summary(needs, issues, editor_jobs) + game_summary(needs, candidate, issues)
+    tests = test_summary(needs, issues) + game_summary(needs, candidate, issues)
     if not engine_run():
         issues.append("Authorized engine validation is required for this candidate")
     if candidate != candidate_from_event():
@@ -299,13 +295,13 @@ def aggregate():
         elapsed = max(elapsed, (datetime.now(timezone.utc) - result_start).total_seconds())
     result = "Failure" if issues else "Success"
     lines.extend([f"| Check Result | {result.lower()} | {elapsed:.2f} |", ""])
-    passed_jobs = sum(needs.get(job, {}).get("result") == "success" for job in jobs)
-    job_counts = f"Upstream jobs: Total: {len(jobs)}, Passed: {passed_jobs}, Errors: {len(jobs) - passed_jobs}"
+    passed_jobs = sum(needs.get(job, {}).get("result") == "success" for job in JOBS)
+    job_counts = f"Upstream jobs: Total: {len(JOBS)}, Passed: {passed_jobs}, Errors: {len(JOBS) - passed_jobs}"
     lines.append(job_counts)
     lines.extend(tests)
     print("\n".join([job_counts, *tests]))
-    if all(JOBS[job] in durations for job in jobs):
-        parallel_duration = max(durations[JOBS[job]] for job in jobs if job != "prepare")
+    if all(name in durations for name in JOBS.values()):
+        parallel_duration = max(durations[name] for job, name in JOBS.items() if job != "prepare")
         total = durations["Prepare"] + parallel_duration + elapsed
         lines.extend([f"**Check phase excluding queue time** {total:.2f} seconds", ""])
     lines.extend(f"- {issue.replace(chr(10), ' ')}" for issue in issues)

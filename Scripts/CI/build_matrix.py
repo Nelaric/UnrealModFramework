@@ -42,13 +42,6 @@ GAMES = {
     "ios-arm64": Game("iOS ARM64", APPLE, "IOS", "arm64", "IOS", runtime=None),
 }
 
-# Each job gets its own SDK session for its existing host and toolchain.
-EDITOR_JOBS = {
-    **{f"editor-{key}": (host, f"Editor / {GAMES[key].label}") for key, host in EDITORS.items()},
-    "editor-windows-host": (WINDOWS, "Editor / Windows x86_64 Host"),
-    "editor-linux-blueprint": (LINUX, "Editor / Linux x86_64 Blueprint"),
-}
-
 # The packaged probe runs each group in one session. Native link, Cook, both
 # package loads and the WASM callbacks remain mandatory on every runtime.
 GAME_PROBES = {

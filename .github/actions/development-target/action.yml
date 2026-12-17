@@ -81,7 +81,6 @@ runs:
       run: python Scripts/CI/build_target.py prepare-project
     - name: Compile Project Editor
       id: build
-      if: github.job != 'editor-windows-host' && github.job != 'editor-linux-blueprint'
       shell: bash
       run: |
         if [[ "$CI_SHARED_EDITOR" == "true" ]]; then

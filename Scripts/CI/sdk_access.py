@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
 
-from build_matrix import EDITOR_JOBS, GAMES
+from build_matrix import EDITORS, GAMES
 from common import REPOSITORY, UMFCI_REPOSITORY, api, event, is_digest, require
 from cook_engine import ARCHIVES, UMFCI_API, DirectDownload, read_checksums, release_record
 from native_ubt import UBT_SOURCE_ASSET
@@ -22,10 +22,9 @@ from sdk_protocol import ACCESS_PATH, REPO_API, SDK_TAG, TOOL_FILES, check_link,
 # Immutable commit behind the SDK release tag. Tool files are read as data, never imported here.
 TOOL_REF = "4dbfba4731139ffaf67f1fff6fb4002274341bd8"
 TARGETS = {
-    **{f"Check / {name}": f"{host.key}-editor" for host, name in EDITOR_JOBS.values()},
+    **{f"Check / Editor / {GAMES[key].label}": f"{key}-editor" for key in EDITORS},
     **{f"Check / Game / {game.label}": f"{key}-game" for key, game in GAMES.items()},
 }
-REQUIRED_TARGETS = set(TARGETS.values())
 
 
 def public(path):
@@ -213,10 +212,7 @@ def serve(directory, source, token):
         # Only an in-progress job with a live SDK request is eligible to receive a response.
         jobs = public(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
         targets = [job for job in jobs if job["name"] in TARGETS]
-        # Older workflows have one job per target. Wait for every listed job, including
-        # queued jobs sharing a host, even when another job has already installed that SDK.
-        scheduled = {TARGETS[job["name"]] for job in targets}
-        if targets and (scheduled == REQUIRED_TARGETS or attempt > 1) and all(done(job) for job in targets):
+        if targets and (len(targets) == len(TARGETS) or attempt > 1) and all(done(job) for job in targets):
             return
         for job in targets:
             request = live_request(job)

@@ -118,6 +118,14 @@ class GamePipeline:
         if self.target.platform != "IOS":
             self.build_author_plugin()
             self.install_host_plugin(self.author_plugin())
+        if self.target.platform == "Win64":
+            # The author step already exported this precise Game variant. The
+            # newly installed Game-only plugin cannot change the Editor catalog.
+            # Keep the Game UHT, native link and final binding verification.
+            inputs = self.root / "Intermediate/ModTools/SDKContracts/HostTargets" / self.game.variant / "Metadata"
+            options = json_object(inputs / "MetadataOptions.json")
+            require(Path(options["Project"]).resolve(strict=True) == self.project, "Wrong Game metadata producer")
+            self.game.environment["UMF_METADATA_INPUTS"] = str(inputs)
         self.game.build()
         self.game.verify()
 
