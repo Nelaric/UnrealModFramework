@@ -121,11 +121,11 @@ runs:
       shell: bash
       run: python Scripts/CI/build_target.py verify-ios
     - name: Generate ModSDK And Package Mods
-      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game' && env.CI_TARGET != 'android-arm64-game'
+      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       shell: bash
       run: python Scripts/CI/build_target.py package-mods
     - name: Cook And Package Game
-      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game' && env.CI_TARGET != 'android-arm64-game'
+      if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       shell: bash
       run: python Scripts/CI/build_target.py package-game
     - name: Launch Game And Verify Assigned Probes

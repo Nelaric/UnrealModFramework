@@ -383,8 +383,6 @@ class GamePipeline:
             import android_device
 
             with android_device.emulator(self.logs) as process:
-                self.package_mods()
-                self.package_game()
                 self.confirm_load(process)
         else:
             self.confirm_load(None)

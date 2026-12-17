@@ -6,10 +6,16 @@ install_archive() {
   shift 2
   local archive="$RUNNER_TEMP/$name.tar.gz"
   local directory="$RUNNER_TEMP/$name"
+  local retries=3 timeout=180
+  # With mirrored releases, change sources instead of retrying a stalled download.
+  if (( $# > 1 )); then
+    retries=0
+    timeout=60
+  fi
   mkdir -p "$directory"
   for url in "$@"; do
-    if ! curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors \
-      --connect-timeout 15 --max-time 180 "$url" -o "$archive"; then
+    if ! curl -fsSL --retry "$retries" --retry-delay 2 --retry-all-errors \
+      --connect-timeout 15 --max-time "$timeout" "$url" -o "$archive"; then
       continue
     fi
     if ! printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status; then
@@ -26,8 +32,8 @@ install_archive() {
 case "$1" in
   doxygen)
     install_archive doxygen 14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90 \
-      https://www.doxygen.nl/files/doxygen-1.18.0.linux.bin.tar.gz \
-      https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz
+      https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz \
+      https://www.doxygen.nl/files/doxygen-1.18.0.linux.bin.tar.gz
     doxygen_bin=$(find "$RUNNER_TEMP/doxygen" -type f -name doxygen -print -quit)
     test -n "$doxygen_bin"
     dirname "$doxygen_bin" >> "$GITHUB_PATH"

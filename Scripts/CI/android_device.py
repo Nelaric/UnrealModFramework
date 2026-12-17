@@ -165,7 +165,7 @@ def wait_for_load(process, logger, path, token, expected):
 
 @contextmanager
 def emulator(logs: Path):
-    """Boot during cooking and always stop the emulator, including on a packaging failure."""
+    """Keep the emulator's lifetime confined to the packaged APK checks."""
     command = [
         sdk() / "emulator/emulator",
         "-avd",
