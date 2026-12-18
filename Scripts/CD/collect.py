@@ -31,9 +31,7 @@ def artifacts(names: list[str]) -> dict[str, dict]:
     path = f"actions/runs/{os.environ['GITHUB_RUN_ID']}/artifacts"
     for delay in (0, 5, 10, 20):
         time.sleep(delay)
-        available = {
-            item["name"]: item for page in pages(path) for item in page["artifacts"] if not item["expired"]
-        }
+        available = {item["name"]: item for page in pages(path) for item in page["artifacts"] if not item["expired"]}
         missing = set(names) - available.keys()
         if not missing:
             return {name: available[name] for name in names}
