@@ -22,13 +22,14 @@ EXTENSION = PurePosixPath("ModExtensions_Distribution")
 TOOLS = CORE / "Tools"
 VENDOR = CORE / "ThirdParty"
 OUTPUT = ROOT / "dist"
+VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?"
 
 
 def release_prefix() -> str:
     """Derive all archive names from the core plugin at the pinned commit."""
     descriptor = PLUGINS / CORE / "ModFramework.uplugin"
     version = json.loads(descriptor.read_text(encoding="utf-8-sig"))["VersionName"]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?", version):
+    if not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError(f"Invalid plugin version: {version!r}")
     return f"UnrealModFramework-v{version}"
 

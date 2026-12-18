@@ -88,11 +88,15 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  collect:
-    name: Collect Packages
+  release:
+    name: Update Draft Release
     needs: [package, source]
+    if: github.repository == 'Nelaric/UnrealModFramework' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -103,7 +107,7 @@ jobs:
             /UnrealPlugins/ModFramework/ModFramework.uplugin
           persist-credentials: false
       - *python
-      - name: Collect all seven archives
+      - name: Upload all seven archives to the matching draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: python Scripts/CD/collect.py
