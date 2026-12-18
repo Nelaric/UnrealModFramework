@@ -6,6 +6,20 @@
 
 构建框架工具和 TestSuite，执行受影响目标的检查，并遵循下列项目规则。框架面向 UE 5.6.1 及更高版本。本地开发与 Development CI 以 UE 5.6.1 为基线。
 
+[构建](#准备环境并构建) · [TestSuite](#运行-testsuite) · [本地检查](#运行本地检查) · [编码规范](#编码规范) · [CI](#执行-ci-并验收发行) · [API 发布](#api-文档)
+
+## 仓库结构
+
+| 位置 | 职责 |
+| --- | --- |
+| [ModFramework](../UnrealPlugins/ModFramework/) | `Source/Runtime/` 包括 `ExportMetadata`、`Core/HAL`、`ModAPI` 和 `ModHost/`。后者分开管理归档准入、环境及执行器。`Source/Editor/` 负责导出和界面，`Source/ModFrameworkUHT/` 接入 UHT。 |
+| [ModTool](../UnrealPlugins/ModFramework/Tools/Source/README.zh-CN.md) | 声明分析、宿主构建、SDK 生成与打包模板。[命令和产物](Reference/Tools.zh-CN.md) |
+| [发行扩展](../UnrealPlugins/ModExtensions_Distribution/) | 可选平台适配、安装管理、配置方案、设置与发布。核心可独立运行。 |
+| [TestSuite](../TestSuite/) · [Scripts](../Scripts/) | UE 集成宿主与用例、仓库检查和发行工具。 |
+| [Docs](README.zh-CN.md) · [贡献指南](../CONTRIBUTING.zh-CN.md) | 读者指南、[设计契约](Design.zh-CN.md)、分支和审阅流程。 |
+
+优先采用可复用机制和一致约定。游戏专属行为留在宿主。导出变化可能影响生成产物、作者插件、运行时及已有包。沿完整调用链确认影响，保持公开 ID、反射名称和版本化边界兼容，或提供迁移路径。
+
 ## 准备环境并构建
 
 使用 Python 3.12 和原生 C++20 工具链。在运行编辑器的计算机上，从仓库根目录构建 ModTool。
@@ -32,7 +46,7 @@ $build = Join-Path $engine "Engine/Build/BatchFiles/Build.bat"
 & $build TestSuite Win64 Development "-Project=$project" -Architecture=x64
 ~~~
 
-Linux 或 Mac 上运行引擎对应的 `Engine/Build/BatchFiles/Linux/Build.sh` 或 `Engine/Build/BatchFiles/Mac/Build.sh`。传入 `TestSuiteEditor` 或 `TestSuite`、平台、`Development`、`-Project=<TestSuite.uproject 的绝对路径>`，以及 `-Architecture=x64` 或 `-Architecture=arm64`。Linux x64 使用平台 `Linux`，Linux ARM64 使用 `LinuxArm64`，Mac 的两种架构均使用 `Mac`。
+Linux x64 运行 `Engine/Build/BatchFiles/Linux/Build.sh`，Mac x64 或 ARM64 运行 `Engine/Build/BatchFiles/Mac/Build.sh`。传入 `TestSuiteEditor` 或 `TestSuite`、平台 `Linux` 或 `Mac`、`Development`、`-Project=<TestSuite.uproject 的绝对路径>` 及对应的 `-Architecture=x64` 或 `-Architecture=arm64`。[目标组合](Compatibility.zh-CN.md)
 
 ## 运行 TestSuite
 
@@ -49,21 +63,21 @@ macOS 和 iOS 仅执行适用的 `RegressionTests` 及平台专属用例。在 `
 
 ### 准备打包后的 Game 夹具
 
-Game 包用例使用匹配的 Cooked Game Stage，以及真实签名的 ModA、ModB 和 ModC 包。`.github/test-mod-release.json` 锁定公开的 `Nelaric/UMFCITestMod` 夹具发行。该发行提供 Windows 和 Linux 的 Development Pak 夹具。以下示例校验锁定清单、目标和摘要，并将 Windows x64 夹具安装到新目录。其他可用目标为 `windows-arm64`、`linux-x64` 和 `linux-arm64`。
+Game 包用例使用匹配的 Cooked Game Stage，以及ModA、ModB 和 ModC 包。`.github/test-mod-release.json` 锁定公开的 `Nelaric/UMFCITestMod` 夹具发行。该发行提供 Windows 和 Linux 的 Development Pak 夹具。以下示例校验锁定清单、目标和摘要，并将 Windows x64 夹具安装到新目录。Linux x64 夹具使用 `linux-x64`。安装工具还识别 `windows-arm64` 和 `linux-arm64` 两个夹具名称，它们不在当前 UMF 游戏目标表内。
 
 ~~~text
 python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Path('Scripts/CI').resolve())); from test_mod_release import install_release; install_release(json.loads(Path('.github/test-mod-release.json').read_text(encoding='utf-8')), 'windows-x64', Path('TestSuite/TestMods/Packages/Pak'))"
 ~~~
 
-默认夹具根目录为 `TestSuite/TestMods/Packages`。已有不同夹具时，指定新的上级目录安装，并将 `UMF_TEST_PACKAGING_ROOT` 设为该上级目录。在 `Pak/` 下，运行器需要 `Hosts/<UBT 平台>/<架构>/Stage/` 及其同级的 `AssetRegistry.bin`，以及 `PrebuiltMods/` 内的签名包和 `Assets.json`。夹具源码位于 `TestSuite/TestMods/Source/`。生成替代夹具发行时，使用匹配的暂存游戏及发行方的打包格式和签名流程。
+默认夹具根目录为 `TestSuite/TestMods/Packages`。已有不同夹具时，指定新的上级目录安装，并将 `UMF_TEST_PACKAGING_ROOT` 设为该上级目录。在 `Pak/` 下，运行器需要 `Hosts/<UBT 平台>/<架构>/Stage/` 及其同级的 `AssetRegistry.bin`，以及 `PrebuiltMods/` 内的夹具包和 `Assets.json`。夹具源码位于 `TestSuite/TestMods/Source/`。生成替代夹具发行时，使用匹配的暂存游戏及发行方的打包格式和签名流程。
 
 ### 新增或修改用例
 
 将 Python 入口放在测试模块的 `Common/TestScripts/`、`Editor/TestScripts/` 或 `Game/TestScripts/` 中。`Common` 在两个目标上运行。用例 ID 由模块、分类和相对路径组成。共享 C++ 和 Python 辅助代码放到 TestSuite 的 `Common` 或 `Infrastructure`。断言可观察行为，并按需断言准确的拒绝原因。TestSuite 以外的 Python 单元测试使用 `unittest` 和 `test_*.py`。引入新测试框架需要维护者批准。
 
-### 验证 Native SDK 变更
+### 验证 WASM SDK 变更
 
-先构建 TestSuite 宿主，再发布匹配的 SDK。使用该宿主的构建回执执行生成与原生宿主用例。检查 SDK 的 `Native/Include/SDK/Public/`，用 SDK 管理的编译器编译 Mod 源码。执行封包集成验证时，使用匹配发行版重建已过期的 Mod 夹具，在 Game 目标上运行已加载的 Mod。记录独立编译、Editor 和 Game 的结果以及实际验证的 Cook、加载和关闭组合。
+先构建宿主，再生成匹配 Editor 的 SDK。用该构建的回执执行相关生成、打包和宿主用例。查看 `Native/Include/SDK/Public/`、公开别名及 `ModWasmTypes.json`。使用随包编译器编译客体代码，在匹配的 Game 目标中验证纯 WASM 包及受影响的混合包。使用该 SDK 重建过期夹具。分别记录编译器、Editor、Game、Cook、准入及清理的覆盖情况。
 
 ### 验证蓝图行为父类
 
@@ -95,7 +109,7 @@ python -m unittest discover -s Scripts -p 'test_*.py'
 - 项目自有的非反射接口和类型使用 `Mod::`。反射类型在全局作用域声明，保留 UE 类型前缀。全局名称可使用 `Nelaric` 前缀，`Mod::` 内省略。检查名称冲突。
 - 所有项目自有 `UCLASS` 都显式使用 `MinimalAPI`，包括私有、Editor 和测试类。反射类声明禁止使用类级 `*_API` 宏。仅导出跨模块所需的单个非内联成员。向蓝图开放受支持的操作。
 - 公共头文件可独立包含。实现头文件、具体集成及供应商 SDK 放在私有或可选模块。仅当公共头文件需要时，才在 `.Build.cs` 中公开依赖。Runtime 独立于 Editor 和游戏专属模块，禁止循环依赖。新增模块记录职责、依赖及支持目标。
-- 面向 UE 的接口使用 UE 类型，独立原生扩展使用已发布的 C ABI 类型。优先用类型化常量及窄接口。新增宏须说明理由并符合 Epic 命名规则。C++ 使用 clang-format，UE C# 使用 CSharpier。
+- 面向 UE 的接口使用 UE 类型。已有二进制边界保留发布的 C ABI 类型、布局和所有权。WASM 边界使用 [ModWasmProtocol.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h) 中的版本化传输类型、有界缓冲区及不透明句柄。优先用类型化常量及窄接口。新增宏须说明理由并符合 Epic 命名规则。C++ 使用 clang-format，UE C# 使用 CSharpier。
 
 ### 可读性
 
@@ -111,360 +125,13 @@ python -m unittest discover -s Scripts -p 'test_*.py'
 
 ### 源代码注释规范
 
-**Source Code Commenting Standard**
+[完整建议稿](Development/SourceComments.zh-CN.md)保留 L0–L5 分层、强制契约、语义标签、ABI 与并发示例、例外和审阅要求。权威契约放在声明处，非显而易见的实现原因就近说明。
 
-**文档状态：** 建议稿
+### 文档约定
 
-**适用范围：** 项目自有源代码、公共接口、可执行程序、共享库、插件及其配套技术文档。
-
----
-
-#### 1. 目的与规范等级
-
-本规范旨在降低大型代码库的理解、修改、审查和协作成本，使开发者无需阅读全部实现即可理解模块职责、接口契约、设计原因及潜在风险，并减少因错误假设导致的缺陷、兼容性破坏和安全问题。
-
-| 等级 | 定义 |
-| --- | --- |
-| MUST（必须） | 原则上不得违反。确需例外时，须说明原因并经相关模块维护者批准。 |
-| SHOULD（应当） | 默认遵守。存在合理技术原因时允许调整。 |
-| MAY（可以） | 根据实际需要选择使用。 |
-
-C 和 C++ 头文件遵循子规范的声明文档覆盖率要求。实现文件按需注释，质量以准确性、必要性、可维护性及对正确使用和修改代码的帮助为准。 [头文件注释规范](CodingStandards/HeaderDocumentation.zh-CN.md)
-
-#### 2. 通用原则
-
-##### 2.1 准确性
-
-注释必须准确反映代码的实际行为、有效契约或明确标识的设计意图，不得误导读者。
-
-##### 2.2 信息价值
-
-注释应当优先解释读者仅凭代码难以判断的信息。
-
-- Why（为什么采用当前实现）。
-- Contract（接口提供何种保证）。
-- Constraints（存在哪些隐含约束）。
-- Invariants（哪些条件必须始终成立）。
-- Risks（修改代码可能产生哪些风险）。
-
-注释不应机械复述代码已经明确表达的行为。
-
-##### 2.3 代码优先
-
-可通过清晰命名、合理抽象、类型系统、断言、静态检查或测试表达的内容，应当优先通过这些机制表达。
-
-注释不能替代必要的安全检查或测试。
-
-##### 2.4 就近维护
-
-注释必须放置在与其描述对象直接相关的位置。
-
-跨文件或跨模块的设计说明应当集中维护，并在相关代码处引用。
-
-##### 2.5 同步更新
-
-修改代码导致原有注释、接口文档、架构说明或示例失效时，必须在同一变更中同步更新或删除相关内容。
-
-##### 2.6 避免冗余
-
-已废弃、错误、重复、无法提供有效信息的注释应当及时清理。
-
-不得长期保留已注释掉的无用代码。
-
-#### 3. 语言与书写格式
-
-- 面向国际开源社区，项目自有源码中的注释、公共 API 文档及主要开发者文档统一采用英文。确需引用原始文本或维护本地化文档时可以保留其他语言。
-- 必须遵循对应编程语言和模块的既有注释语法、格式化及文档生成约定。
-- 使用准确、简洁、客观的技术表达，统一术语，明确行为主体。
-- 避免含糊措辞、无意义分隔线及装饰性注释。
-- 单行注释适用于简短说明。多行或文档注释适用于复杂契约。
-- 注释长度应遵守项目格式化规范。链接、命令等必要内容可在对应格式允许时例外。
-- 不得在注释中存放密钥、密码、访问令牌、个人敏感信息或其他不应公开的内容。
-- 不得使用真实秘密作为示例值。
-
-#### 4. 分层注释与文档要求
-
-项目采用六级分层注释与文档体系。C 和 C++ 头文件在 L2–L4 的强制覆盖范围由头文件注释规范规定。
-
-| 层级 | 对象 | 要求 |
-| --- | --- | --- |
-| L0 | 项目架构 | 必须说明可执行程序、核心库、插件、进程及其相互关系，并记录关键架构决策。 |
-| L1 | 子系统与模块 | 重要模块必须说明职责、非职责、入口、依赖、生命周期及关键约束。 |
-| L2 | 源文件 | 头文件按子规范提供文件级文档。职责不明显、涉及特殊平台、协议或复杂机制的实现文件必须说明定位。简单实现文件按需注释。 |
-| L3 | 类、接口、数据结构 | 公共类型、插件 SDK 类型及关键内部抽象必须说明职责和适用契约。 |
-| L4 | 函数、方法 | 公共 API、跨边界接口及具有非显而易见行为的内部函数必须具备相应契约说明。 |
-| L5 | 局部实现 | 复杂算法、特殊处理及重要约束无法由代码直接表达时，必须在相关实现附近说明。 |
-
-##### 4.1 架构与模块文档（L0–L1）
-
-项目必须维护架构总览。重要子系统必须具有可发现的模块文档，例如模块目录中的 `README.md`。 [框架设计](Design.zh-CN.md)
-
-模块文档按实际情况说明相关信息。
-
-- Responsibilities（模块职责）。
-- Non-Responsibilities（非职责范围）。
-- Entry Points（主要入口）。
-- Dependencies（依赖关系及依赖方向）。
-- Data Flow（数据流向）。
-- Lifecycle（生命周期）。
-- Threading Model（并发与线程模型）。
-- Ownership（资源所有权）。
-- Invariants（关键不变量）。
-- Failure Handling（错误处理与恢复机制）。
-- Related Documents（相关技术文档）。
-
-重要架构决策应以 ADR 记录，包括背景、决策、原因及影响。
-
-跨进程、跨语言、跨动态库及插件共享的规范应以一处权威文档或接口声明为准。其他位置应引用该来源，不应重复维护完整契约。
-
-##### 4.2 文件级注释（L2）
-
-必要的文件头应概述文件职责、重要限制及相关模块或设计文档。
-
-C 和 C++ 头文件遵守子规范规定的 Doxygen 文件头格式。 [头文件注释规范](CodingStandards/HeaderDocumentation.zh-CN.md)
-
-许可证声明必须遵守项目的实际许可证与版权政策。如项目采用 SPDX，应填写真实标识。
-
-不得自行套用示例许可证。
-
-作者列表、修改历史和最后修改日期不应在普通文件头重复维护，依法或许可证要求保留的信息除外。 [版权及文件格式](#版权及文件格式)
-
-##### 4.3 类型、函数与接口注释（L3–L4）
-
-公共接口文档必须让调用者在不阅读实现的情况下理解可观察行为及正确使用方式。
-
-文档应置于调用者可见的权威声明处。实现处仅补充实现原因和局部约束。对消费者入口、蓝图入口、类型、值以及消费者或派生类型依赖的声明，在声明处用英文记录。
-
-以下内容在适用时必须明确。不适用或已由类型系统和公开契约充分表达的内容不必机械重复。
-
-| 契约 | 必须说明的内容（适用时） |
-| --- | --- |
-| 行为与参数 | 功能、输入范围、单位、编码、空值及特殊值语义。 |
-| 返回与错误 | 返回值语义、异常或错误码、部分成功、失败后的状态及恢复方式。 |
-| 前置与后置条件 | 调用前必须满足的条件、调用完成后保证的状态。 |
-| 所有权与生命周期 | 分配与释放责任、借用关系、有效期、句柄失效条件。 |
-| 并发与重入 | 线程安全性、线程亲和性、锁要求、回调线程、阻塞及重入限制。 |
-| 副作用与状态 | 外部 I/O、全局状态、事件、资源消耗及状态转换。 |
-| 复杂度与时序 | 对调用者有实质影响的复杂度、超时、取消、顺序或性能保证。 |
-| 兼容性与安全 | API、ABI 或协议稳定性、废弃迁移、信任边界和安全前置条件。 |
-
-文档格式应使用语言原生工具或项目选定的工具，例如 C/C++ 的 Doxygen 或 Python 的 PEP 257 文档字符串。
-
-C 和 C++ 声明的 Doxygen 格式及必填字段遵循头文件注释规范。 [头文件注释规范](CodingStandards/HeaderDocumentation.zh-CN.md)
-
-仅在实现文件中定义、含义明确的简单内部访问器可由名称表达。
-
-##### 4.4 局部实现注释（L5）
-
-下列场景中的非显而易见信息必须记录在相关代码附近。头文件中的内联函数和模板实现也适用。
-
-- 复杂算法的关键推理。
-- 特殊分支和边界条件。
-- 同步机制与锁顺序。
-- 内存或资源安全依据。
-- 平台兼容处理。
-- 临时规避方案。
-- 有实质影响的性能优化。
-
-若解释较长，可以在代码中简述并引用更完整的设计文档、测试或基准测试。
-
-#### 5. 跨边界与插件接口的特殊要求
-
-多个可执行程序和独立发布的插件之间存在更高的兼容性与生命周期风险。
-
-相关权威接口文档必须覆盖下列适用内容。
-
-| 边界 | 必须明确的内容 |
-| --- | --- |
-| 插件生命周期 | 加载、初始化、运行、停止及卸载顺序，以及活动调用、回调、后台任务与卸载之间的约束。 |
-| API / ABI | 版本、稳定性承诺、调用约定、数据布局、扩展规则及兼容性策略。 |
-| 跨模块资源 | 分配与释放方、释放函数、句柄有效期、错误传播规则及异常在所属模块的处理规则。 |
-| IPC / 网络协议 | 消息格式、版本协商、编码、顺序、超时、重试、幂等性及未知消息处理。 |
-| CLI 与配置 | 参数和配置含义、配置默认值及优先级、退出码、输出约定及迁移规则。 |
-| 事件与异步任务 | 调用线程、事件顺序、重入、取消、完成通知与失败处理。 |
-| 安全边界 | 输入信任级别、权限要求、验证位置、隔离假设及安全失败行为。 |
-
-影响上述契约的变更必须同步修改权威文档，并按项目兼容性政策执行审查、测试及必要的迁移或版本管理。
-
-注释本身不能作为兼容性或安全性的唯一保证。
-
-#### 6. 语义化注释标签
-
-对重要实现约束、临时变更和技术债务，应使用统一的大写标签。
-
-标签为项目内部约定，不要求所有语言的文档工具原生识别。
-
-| 标签 | 用途 |
-| --- | --- |
-| `NOTE:` | 非显而易见的补充信息。 |
-| `RATIONALE:` | 设计决策及取舍原因。 |
-| `TODO:` | 尚未完成的明确工作。 |
-| `FIXME:` | 已知缺陷或错误行为。 |
-| `HACK:` | 临时采用的不理想实现。 |
-| `WORKAROUND:` | 外部缺陷的规避方案。 |
-| `WARNING:` | 调用或修改时的重要风险。 |
-| `INVARIANT:` | 必须保持成立的不变量。 |
-| `SAFETY:` | 安全前置条件及正确性依据。 |
-| `SECURITY:` | 安全约束及信任边界。 |
-| `LOCKING:` | 同步约束、锁保护范围与锁顺序。 |
-| `LIFETIME:` | 对象生命周期及有效期。 |
-| `OWNERSHIP:` | 资源所有权。 |
-| `PERF:` | 非显而易见的性能设计或优化依据。 |
-| `COMPAT:` | 兼容性约束。 |
-| `ABI:` | 二进制接口限制。 |
-| `DEPRECATED:` | 废弃原因与迁移途径。 |
-| `SEE:` | 相关代码、测试或设计文档。 |
-
-##### 6.1 标签管理
-
-标签应按实际语义选用，不得用标签替代说明。
-
-长期保留的 `TODO`、`FIXME`、`HACK` 和 `WORKAROUND` 必须关联可追踪的 Issue 或等效任务记录。
-
-临时规避还须说明原因及可移除条件。如果尚不确定，应记录待确认事项。
-
-`DEPRECATED` 应与语言原生废弃机制配合使用，并说明替代接口或迁移方案（若存在）。
-
-安全问题应使用项目规定的安全报告与受限追踪流程。
-
-##### 6.2 标签格式
-
-~~~text
-TAG: explanation
-
-TAG(issue-reference): explanation
-~~~
-
-Issue 编号、文档路径等必须指向实际存在的记录。
-
-以下示例中的名称和编号均为演示占位。
-
-#### 7. 注释示例
-
-以下使用 C/C++ 语法说明规范，其他语言采用其对应的文档及注释形式。
-
-##### 7.1 公共插件接口
-
-~~~cpp
-/**
- * @brief Creates a plugin instance for the current host.
- *
- * @return A new instance, or nullptr if initialization fails.
- * @pre The host runtime has been initialized.
- *
- * @par Ownership
- * The caller must release the instance using DestroyPlugin().
- *
- * @par Lifetime
- * Destroy the instance before unloading its defining module.
- *
- * @par Threading
- * Call only from the Game Thread.
- *
- * @par Failure
- * No instance is transferred to the caller on failure.
- */
-PLUGIN_API PluginInstance* CreatePlugin();
-~~~
-
-##### 7.2 并发约束与设计原因
-
-~~~cpp
-// LOCKING:
-// Do not hold the registry mutex across plugin callbacks.
-// Callbacks may re-enter the registry and deadlock.
-
-InvokePluginCallback(Plugin);
-~~~
-
-##### 7.3 ABI 布局
-
-~~~cpp
-// ABI:
-// Check the v0 version and exact descriptor size before reading any fields after struct_size.
-
-struct PluginDescriptor
-{
-	uint32_t abi_version;
-	uint32_t struct_size;
-	const char* name;
-};
-~~~
-
-##### 7.4 临时规避
-
-~~~cpp
-// WORKAROUND(#1234):
-// Runtime 2.x may emit duplicate shutdown events.
-// Remove when support for Runtime 2.x is dropped.
-
-if (bShutdownStarted)
-{
-	return;
-}
-~~~
-
-##### 7.5 避免复述代码
-
-**不推荐**
-
-~~~cpp
-// Check whether the plugin is null.
-if (Plugin == nullptr)
-{
-	return Error::InvalidPlugin;
-}
-~~~
-
-**推荐（仅在所述行为确实符合系统设计时）**
-
-~~~cpp
-// A plugin may become unavailable during shutdown.
-// Report a recoverable error so the host can continue shutting down.
-
-if (Plugin == nullptr)
-{
-	return Error::InvalidPlugin;
-}
-~~~
-
-#### 8. 禁止与例外
-
-##### 8.1 禁止事项
-
-以下类型的注释不得提交。
-
-- 已知错误或与代码实际行为不一致的注释。
-- 单纯为了提高注释覆盖率而添加的重复注释。
-- 没有上下文的长期技术债务标记。
-- 与实际行为不一致的安全或兼容性承诺。
-- 掩盖未修复安全缺陷的注释。
-- 为绕过审查而标注的未经验证的安全性、线程安全性等结论。
-
-##### 8.2 第三方及自动生成代码
-
-第三方依赖和自动生成代码原则上不适用本规范的手工补注释要求。
-
-不得仅为符合本规范而修改上游源码。
-
-生成代码的文档应优先在生成模板、协议定义或其他源文件中维护。
-
-法定、许可证及上游要求优先适用。
-
-#### 9. 代码审查与自动化检查
-
-##### 9.1 代码审查
-
-提交者必须对新增、修改代码涉及的注释和文档负责。
-
-审查者必须按变更影响检查相关条目。 [本地检查](#运行本地检查)
-
-- [ ] 新增或变更的公共接口是否具备准确、完整的适用契约？
-- [ ] 新增或变更的 C 和 C++ 头文件及声明是否符合子规范的适用文档要求？
-- [ ] 重要线程、生命周期、安全与兼容性约束是否明确且可验证？
-- [ ] 注释、代码、测试、示例及相关架构文档是否一致？
-- [ ] 技术债务及临时规避是否可追踪，是否明确移除条件或待确认事项？
-- [ ] 是否存在过期、重复、误导性注释或不应公开的信息？
+- 从[文档首页](README.zh-CN.md)进入。指南说明操作，参考页集中维护共用字段，[设计文档](Design.zh-CN.md)解释内部机制。描述操作时明确归属、前提、输入、结果及失败路径。
+- 英文 `.md` 与简体中文 `.zh-CN.md` 成对维护。保留公开标识符、代码和文件名。优先使用同语言相对链接。示例须注明所依赖的游戏导出并标明示意内容。
+- `Docs/API` 和 `Docs/CodingStandards` 是 Doxygen 输入。在这些页面中使用 GitHub 绝对地址指向输入之外的文档。两份 SDK README 应可独立使用，本地链接在分发插件中也应可用。
 
 ### 运行性能与安全
 

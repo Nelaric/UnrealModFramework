@@ -6,16 +6,33 @@
 
 UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 能力。框架负责导出、制作、包准入和扩展机制。游戏决定 Mod 可改变什么，以及这些改变何时影响玩法。优先使用统一约定，只有约定无法表达策略时才添加游戏专属配置。任意拦截游戏函数和依赖文件路径优先级的玩法替换超出框架范围。
 
+[文档首页](README.zh-CN.md) · [术语表](Glossary.zh-CN.md) · [安全](Security.zh-CN.md) · [框架开发](Development.zh-CN.md)
+
+[组件](#组件与公共边界) · [生命周期](#准备-world-并管理生命周期) · [分发](#分发-hook-与-event) · [内容](#决议内容服务与-world-patch) · [执行](#程序准入与混合调度) · [联机与存档](#多人准入与存档恢复)
+
+```mermaid
+flowchart LR
+  Game[游戏导出] --> Tool[UHT 与 ModTool]
+  Tool --> Host[游戏绑定]
+  Tool --> SDK[作者 SDK]
+  SDK --> Project[Mod 工程] --> Archive[.mod]
+  Archive --> Loader[ModLoader]
+  Loader --> Env[ModEnv]
+  Env --> BP[ModBP]
+  Env --> WASM[ModWASM]
+  Env --> API[ModAPI] --> Host
+```
+
 ## 组件与公共边界
 
 | 组件 | 职责 |
 | --- | --- |
 | ModFramework | `ModLoader` 持有归档与挂载。`ModEnv` 统一管理会话、World 计划、执行器和回调顺序。`ModWASM` 和 `ModBP` 执行各自的 SDK 实现。`ModAPI` 管理游戏导出、对象绑定和调用授权。`ExportMetadata` 定义导出契约，`HAL` 提供目录通知。 |
 | ModExtensions_Distribution（可选） | `ModDistribution` 提供账号会话、平台接口和 HTTP 适配。Steam、mod.io、Nexus 由各自模块接入。`ModManagement` 负责安装、导入、更新、配置方案和联机补齐，`ModPublishing` 负责在线发布。`ModDistributionEditor` 注册独立设置页。 |
-| 宿主 Editor 与工具 | `BlueprintIntegration` 提供蓝图导出流程，`ExportCodeGenerator` 为构建提供已保存的导出，`ModFrameworkEditor` 构建宿主 SDK。MHT 校验并生成导出契约。MST 支持宿主源码构建。MBT 构建并校验 UE 目标。MDT 生成游戏 SDK 和制作编辑器。 |
-| 游戏 SDK | 携带公共声明、受支持的投影、ABI 和反射身份。宿主版和作者版共享这些身份，分别按各自目标构建。 |
-| ModDevelopmentSDKEditor | 在具备游戏 SDK 和匹配 UE Editor 的独立制作工程中运行。作者通过它提交资产、声明和SDK C++ 源码。 |
-| 本机 Mod 打包 | 游戏 SDK 将 C++ 编译为一份 `Code/Main.wasm`。含蓝图或其他 UE 资产的工程每次只为一个目标 Cook。资产和源码保留在作者机器。 |
+| 宿主 Editor 与工具 | `BlueprintIntegration` 提供导出界面，`ExportCodeGenerator` 提供已保存的元数据，`ModFrameworkEditor` 调用 ModTool。其 `header`、`source`、`build` 和 `sdk` 组分别解析声明、处理 Hook、验证宿主构建并生成 SDK。 |
+| 游戏 SDK | 宿主和作者变体共享契约身份。`GameExport` 提供 UE 投影。独立的 wasm32 投影提供客体头文件和注册元数据。 |
+| `DevelopmentEditor` | 在作者工程中运行打包。工具栏生成的合并插件自带此模块，版本化发行包则通过独立 `ModDevelopmentSDKEditor` 插件提供。 |
+| 本地打包 | SDK C++ 生成一份 `Code/Main.wasm`，蓝图和其他资产为一个目标 Cook。两类载荷可放在同一归档内。 |
 
 扩展仅单向依赖核心。没有扩展时，`ModLoader` 使用自己的启动和目录监听设置。扩展通过 `StartupPackageSource()` 提供已选路径和加载策略。游戏已绑定启动来源时，扩展保留该绑定。启动来源返回空列表也会取代本地扫描，避免重复加载。
 
@@ -23,11 +40,45 @@ UnrealModFramework 为 Unreal Engine 游戏提供显式 Mod 能力。框架负�
 
 在构建期确定投影、受支持的签名、所有权及宿主连接，拒绝歧义或不受支持的导出。运行时按已发布契约检查当前对象、作用域和授权。保留声明的 UE 反射与蓝图覆盖语义。已发布的模块名、`/Script` 身份、Mod ID 和包根应保持稳定或显式迁移。将匹配的 SDK 作为一个单元交付。调整打包或内容后端时须兼容公共声明及回调。
 
+### SDK 生成
+
+```mermaid
+sequenceDiagram
+    participant E as 游戏编辑器
+    participant T as ModTool
+    participant U as UBT / UHT
+    participant A as 作者 SDK
+    E->>T: build-author-sdk
+    T->>U: 准备目标契约
+    U-->>T: 声明与生成产物
+    T->>T: 校验输入并建立快照
+    T->>U: 构建作者插件
+    U-->>T: 编辑器二进制文件
+    T->>A: 发布资源与 Manifest.json
+    T-->>E: AuthorResult.json
+```
+
+工具栏组装作者插件。版本化包另外提供宿主变体。链接验证可确认构建身份，无法证明运行中的游戏回调表现。[SDK 与发行产物](Reference/Tools.zh-CN.md)
+
 Editor 使用已校验的公开产物快照，直接在 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>` 构建游戏 SDK。规定的编译、契约与 ABI 检查通过并确认任务仍可继续后，工具以原子方式写入 SDK 的 `Manifest.json`。构建失败时，在原插件目录恢复上一版 SDK 文件。构建进程中断后，下次构建会完成恢复。
 
 生成的游戏 SDK 定义特定发行版本的 ID、类型、签名与能力。框架 API 参考描述公共接入入口。 [API 参考](API/README.zh-CN.md)
 
 ## 准备 World 并管理生命周期
+
+```mermaid
+stateDiagram-v2
+    [*] --> New
+    New --> Preparing: Prepare
+    Preparing --> Ready: 发布计划
+    Preparing --> Draining: 失败或 Stop
+    Ready --> Draining: 失败或 Stop
+    New --> Draining: Stop
+    Draining --> Closed: 分发排空
+    Closed --> [*]
+```
+
+图中是 **World** 的阶段。挂载由进程持有，各 GameInstance 有各自的会话。清理后仍可取得失败详情。若就绪通知失败，已发布的计划也会转入排空。
 
 | 生命周期 | 所有权 |
 | --- | --- |
@@ -36,7 +87,11 @@ Editor 使用已校验的公开产物快照，直接在 `Saved/ModTools/Developm
 | World | 持有计划、回调、内容决议、服务和 Patch 效果。各 World 的就绪状态、授权和句柄独立。 |
 | 本地玩家或对象 | 玩家绑定随本地玩家及其 World 生效。对象绑定限于所属作用域及有效目标。其余玩家策略由游戏负责。 |
 
-准备 World 前声明内容槽和 Patch 锚点，按需设置准入、授权、存档及玩法校验。Mod 通过准入后，默认可以使用宿主已发布的能力。游戏可通过加载或 World 策略指定各 Mod 的权限集合以限制访问。依赖位于消费者之前，同级按 Mod ID 排序。缺少必需依赖、选择冲突或循环依赖会导致准备失败。准备阶段注册扩展及服务、应用合格的 Patch 并执行绑定回调，游戏在计划就绪后开放玩法。挂载通知单独报告包加载结果。单机玩法 World 可在首次玩法 Tick 时准备。设有自身准入屏障的游戏应显式准备，并在屏障内处理失败。
+单机默认路径在 `OnWorldBeginPlay` 中调用 `Prepare`，条件包括 World 尚未准备、GameInstance 存在并启用自动准备。`OnWorldTickStart` 检查就绪服务并分发排队 Event。联机或自定义准入流程应显式准备。内容槽、初始提供者和必需锚点应提前注册。
+
+1. 选择包并开启或复用 GameInstance 会话。依赖先于消费者，在依赖已满足的候选中按偏好排序，同级用稳定 ID 决定顺序。必需依赖缺失、冲突和循环会拒绝计划。
+2. 打开 API 作用域、安装定义、检查契约并执行 `ValidatePreparation`。决议内容、规划 Patch，执行 `StageSavedState`，再实例化及注册 World 实现。
+3. 验证服务提供、准备回调快照、应用符合条件的 Patch、校验服务并绑定消费者。核对预期玩法摘要，发布计划，再向声明了 `OnModWorldReady` 的 WASM 生命周期实现投递通知。放行玩法前确认最终结果。
 
 在 Game Thread 上调用玩法 API、执行扩展操作及回调。游戏持有提供者对象，并在需要访问的期间保留注册。授权撤销、对象失效或作用域清理时访问失效。切换 World 或玩家上下文后重新获取绑定。
 
@@ -44,7 +99,27 @@ World 关闭时停止接收新调用，排空在途分发并释放框架持有�
 
 ## 调用导出 API
 
-API 开放显式提供者的能力。生成的调用在 Game Thread 同步执行。World API 使用已注册的有效对象。受支持的 Player 示例使用本地玩家子系统。蓝图实例导出支持标量输入及标量或空返回值。C++ 导出还支持 SDK 定义的公开对象输入与返回值。
+```mermaid
+sequenceDiagram
+    participant G as 游戏
+    participant E as ModEnv
+    participant W as ModWASM
+    participant A as ModAPI
+    G->>E: ChangeScore 已提交
+    E->>W: Hook_PostChangeScore
+    W->>E: 调用 GetScore
+    E->>A: 检查作用域与绑定
+    A->>G: GetScore
+    G-->>A: 分数
+    A-->>E: 投影结果
+    E-->>W: 响应字节
+    W-->>E: 回调结束
+    E-->>G: Post 结束
+```
+
+图示为[首次接入](GettingStarted/GameDeveloper.zh-CN.md)的成功调用路径。引擎 Actor 留在游戏侧，客体只获得当前帧的源对象绑定。
+
+API 开放显式提供者的能力。生成的调用在 Game Thread 同步执行。World API 使用已注册的有效对象或回调的获准源对象。受支持的 Player 示例使用本地玩家子系统。蓝图实例导出支持标量输入及标量或空返回值。C++ 导出还支持 SDK 定义的公开对象输入与返回值。
 
 调用须匹配作用域、签名、类型及适用的权限限制。绑定开放已发布的视图。宿主可以显式导出范围更广的 `FullView` 视图。按生成的投影规则处理值和对象引用。确认调用成功后再使用输出。线程不匹配、授权拒绝、对象不可用、绑定过期和签名不匹配均报告调用失败。各 API 通过其支持的参数和返回值定义业务失败。调用失败前可能已经产生副作用。
 
@@ -68,7 +143,7 @@ C++ 自动 Hook 默认开放全部三个阶段，可授权修改输入、取消�
 
 ### 蓝图行为类
 
-MDT 在 `GameExport` 中保留以 `UModBehavior` 为根的 SDK 行为类继承体系。注册的 Mod 类只能直接继承一个获准的 SDK 父类。同一个 Mod 可以为同一父类提供多个并列的 C++ 类和蓝图类。每个具体类拥有独立身份、状态和注册。此限制只作用于参与注册的扩展类，Mod 内部辅助类和自有变量保持原有语义。
+ModTool 在 `GameExport` 中保留以 `UModBehavior` 为根的 SDK 行为类继承体系。注册的 Mod 类只能直接继承一个获准的 SDK 父类。同一个 Mod 可以为同一父类提供多个并列的 C++ 类和蓝图类。每个具体类拥有独立身份、状态和注册。此限制只作用于参与注册的扩展类，Mod 内部辅助类和自有变量保持原有语义。
 
 蓝图保留 UE 编译、Cook 和反射入口 `ExecuteX()`。游戏通过 SDK 类型表核对真实直接父类。成员调用借用当前来源或使用宿主签发的绑定。绑定到对象的委托只观察相应来源。**Next Mod Hook** 用原始输入继续当前 On 包装。游戏蓝图投影继承的回调仅作用于兼容的源对象。
 
@@ -82,9 +157,24 @@ MDT 在 `GameExport` 中保留以 `UModBehavior` 为根的 SDK 行为类继承�
 
 ## 程序准入与混合调度
 
+```mermaid
+flowchart TD
+  D[发现或显式输入] --> I[解析并匹配游戏与目标]
+  I --> H[校验摘要及归档审批]
+  H --> C[校验选择、授权和契约]
+  C --> A{含 Cooked 内容?}
+  A -->|是| M[校验后端并挂载]
+  A -->|否| P[已准入包]
+  M --> P
+  P --> S[固定会话并准备执行器]
+  S --> W[准备 World]
+```
+
+各步骤都可能拒绝输入。归档审批、逐 Mod 授权和 WASM 边界处理不同风险，参见[信任规则](Security.zh-CN.md)。打包时，工程 `/Game/` 路径会迁移至名为 `Mod_<guid>` 的临时插件。加载器检查命名空间、容器与注册表，再将包提供给玩法。[资产身份](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#资产与身份)
+
 游戏决定向玩家开放哪些下载和导入渠道，以及何时启用 Mod。下载完成后，游戏将本地文件路径、只读字节或可定位的输入流交给 `ModLoader`。三种入口共用归档解析、完整性检查、兼容性判定和加载策略。下载器运行在游戏一侧。Mod 的导入表中没有对应的网络或文件系统权限。
 
-纯 WASM 包在游戏和 SDK 兼容的六个目标上通用。清单省略 `target`，索引只记录清单摘要和 `Code/Main.wasm`。含蓝图或其他 UE 资产的包必须声明一个 `target`，其中包含平台、架构、Cook 平台、UE 版本和容器后端。索引的 `entries` 直接列出 `Content/` 下的容器文件。
+游戏、SDK 和执行器均兼容时，纯 WASM 包可跨六种目标组合使用。清单省略 `target`，索引只记录清单摘要和 `Code/Main.wasm`。含蓝图或其他 UE 资产的包必须声明一个 `target`，其中包含平台、架构、Cook 平台、UE 版本和容器后端。索引的 `entries` 直接列出 `Content/` 下的容器文件。
 
 每个目标单独发行一个文件，使用相同的 Mod ID 和版本号。游戏按平台和架构分发文件。加载器读取清单并匹配宿主目标，目标不符时拒绝整包，混合包中的 WASM 也不会执行。兼容性通过后，加载器核对文件摘要和准入策略，再将容器映射到 UE 插件的内容根。
 
@@ -110,6 +200,8 @@ MDT 在 `GameExport` 中保留以 `UModBehavior` 为根的 SDK 行为类继承�
 
 Windows、macOS、Linux、iOS 和 Android 宿主使用同一条执行路径。作者交付标准 wasm32 程序，游戏链接目标架构的 Wasmtime 静态库。`ModWASM` 将编译目标固定为 `pulley64`，由 Cranelift 生成 Pulley 字节码，再由 Pulley 解释执行。引擎未启用 Pulley 时准备失败，禁止回退到原生 JIT、包内预编译代码或第三方动态库。执行期间保留燃料、栈、内存和调用额度限制。
 
+[ModWasmProtocol.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h) 定义 v1 传输契约。客体导入为 `umf.v1.invoke` 和 `umf.v1.next`。帧采用小端偏移及长度、不透明的 64 位实例身份，单次传输含帧开销最多 1 MiB。宿主校验模块结构与声明的操作表。非共享 wasm32 内存上限为 1024 页（64 MiB）。审阅 ABI 变更时应考虑这些实现限制。
+
 旧原生包需重新构建，原有多层扩展类需改为直接继承 SDK 父类。蓝图仍由 UE 执行。生成接口的访问控制无法证明所有引擎入口、Cooked 资产加载和资源消耗均已隔离，游戏仍需根据这些风险制定包准入策略。
 
 Mod 自有类描述通过成员指针绑定原始 C++ 字段和方法。每个反射属性只有一处存储。归档编解码器遍历已声明的 Mod 字段，跳过临时值，以稳定的字段名保存标量和 UTF-8 字符串。Mod 强引用和弱引用拥有本地生命周期，循环收集遍历已反射的强引用。游戏对象查询返回 SDK 描述或策略许可的句柄。获准的游戏对象可以通过宿主强引用保持存活，直到释放引用或关闭 World。
@@ -118,12 +210,12 @@ World 注册、服务绑定和玩法计划发布完成后，宿主派发就绪�
 
 ## 多人准入与存档恢复
 
-游戏在连接流程中接入 Game Thread 握手。登录时服务器校验已准入的 Mod 发行物、生成契约和基础发行。进入玩法前，客户端通过待处理连接核对地图和服务器玩法计划，再确认本地就绪计划。服务端收到确认后才允许加入。默认比较精确归档身份。兼容目标的注册表不同时，使用发行方批准的共同基础兼容摘要。可通过显式的玩法发行映射标识等价产物。游戏负责身份、复制、旅行、重连和其他准入策略。
+游戏在连接流程中接入 Game Thread 握手。登录时服务器校验已准入的 Mod 发行物、生成契约和基础发行。进入玩法前，客户端通过待处理连接核对地图和服务器玩法计划，再确认本地就绪计划。服务端收到确认后才允许加入。登录摘要包含基础发行版及其兼容摘要、生成的契约，以及各选中 Mod 的 GUID、版本、发行 ID 和兼容值。未配置玩法发行映射时，加载器使用 `<ModId>-<版本>` 作为两个发行字段的值。若需限定确切归档，应另行使用加载器策略。兼容目标的注册表不同时，使用发行方批准的共同基础兼容摘要。可通过显式的玩法发行映射标识等价产物。游戏负责身份、复制、旅行、重连和其他准入策略。
 
 存档记录发行版本和 Schema 身份、Mod 持有的数据块以及稳定的逻辑或持久引用。游戏的存档策略批准旧发行版本、校验或重写引用，并提供逐版本迁移。在应用 World 效果前执行存档准入。缺少必需 Mod 或数据不兼容时拒绝加载。按需保留缺失的可选 Mod 数据块。在副本上迁移，验证后发布到新存档槽。
 
 ## 未来设计与发行验收
 
-本地预览覆盖游戏制作宿主提供的行为。未来的跨进程预览需要版本化传输协议和 Cooked 资产交付。通用预览、更广泛的类型投影、工作线程玩法调用、动态 UE 反射或 Global Shader 注册及原生热替换暂无兼容性承诺。未来 Global 服务作用域仍限定于 GameInstance。服务端玩家绑定若支持切图，应根据稳定玩家身份和可序列化状态在目标 World 重新建立。
+跨进程预览需要版本化传输协议和 Cooked 资产交付。通用预览、更广泛的类型投影、工作线程玩法调用、动态 UE 反射或 Global Shader 注册及原生热替换暂无兼容性承诺。未来的 Global 服务仍限定于 GameInstance。跨地图的服务端玩家绑定需要在目标 World 根据稳定身份和可序列化状态重建。
 
 在真实打包游戏中验收每项声明支持的引擎构建、游戏版本、架构、构建配置、内容后端及渲染环境。验证挂载、资产发现和加载、材质显示及清理。分别验收 WASM 和蓝图回调、多人和存档行为。

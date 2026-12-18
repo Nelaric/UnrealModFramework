@@ -4,17 +4,58 @@
 
 # Mod 作者指南
 
+本指南可直接在游戏 SDK 中使用。游戏方负责提供匹配的游戏构建、编辑器构建、公开操作、下载渠道和安装规则。ScoreEcho 示例中的名称均为教学约定，实际开发请以**手中的 SDK** 为准。
+
+[准备](#安装游戏-sdk) · [第一个 Mod](#第一个-mod) · [蓝图](#创建-mod-行为蓝图) · [WASM](#wasm) · [声明](#声明并绑定扩展) · [安装](#安装与分发) · [诊断](#诊断) · [自动化](#无界面打包)
+
 ## 安装游戏 SDK
 
-使用游戏发行方指定的 UE Editor 构建、平台和架构。将发行方提供的完整作者插件目录复制到独立 Mod 工程的 `Plugins/` 下。如果发行包提供 `Plugins/` 目录，将其中的插件一起复制并启用游戏 SDK 和开发编辑器插件。请将打包资源保留在提供 `DevelopmentEditor` 模块的插件中。
+1. 按发行方要求匹配游戏版本、UE Editor **BuildId**、操作系统及架构。需要 Cook 资产时，安装对应的 UE 平台组件和平台 SDK。iOS/iPadOS 使用 Mac。
+2. 每个 Mod 使用一个独立的 UE 工程。本例选择**游戏 → 空白 → 蓝图**，命名为 `ScoreEcho`，不添加初学者内容，关闭编辑器。工程名以 ASCII 字母开头，后面最多接 63 个 ASCII 字母、数字或下划线。避免与已安装插件重名。
+3. 将收到的插件目录复制到 `.uproject` 同级的 `Plugins/`。若发行包有 `Plugins/` 目录，一并复制里面的全部插件。在**编辑 → 插件**中启用，重启后在关卡编辑器工具栏查找 **打包Mod**。编译器、库和资源应随提供 `DevelopmentEditor` 的插件存放。
 
-一个 `.mod` 文件内的 C++ 实现共用一份标准 WASM。纯 WASM 包可在与游戏和 SDK 兼容的所有支持目标上使用。只要包含蓝图、地图或其他 UE 资产，整个包就只适用于所选平台和架构。
+~~~text
+ScoreEcho/
+  ScoreEcho.uproject
+  Config/DefaultGame.ini
+  Plugins/
+  Content/
+  Source/ScoreEcho/Public/
+  Extensions.json
+  Saved/PackagedMods/
+~~~
 
-| 工程内容 | 打包方式 |
+`Source/` 放代码，`Content/` 放资产，`Extensions.json` 放额外声明，按需创建即可。打包器将 GUID 写入配置文件并创建输出目录。作者 SDK 与游戏宿主插件分开使用。
+
+| 作者提供 | SDK 执行 |
 | --- | --- |
-| 纯蓝图或资产 | 仅 Cook UE 内容，不调用 WASM 编译器 |
-| 纯 SDK C++ | 编译并链接一份 WASM，无需 Cook 资产 |
-| SDK C++ 与 UE 内容混合 | 编译 WASM，为一个目标 Cook，并将两者写入同一个文件 |
+| 蓝图或其他 UE 内容 | 为一个目标 Cook，无需调用 WASM 编译器。 |
+| 仅 SDK C++ | 编译成 Mod 内各类共用的一个 wasm32 程序，跳过 Cook。 |
+| 二者混合 | 两种载荷写入同一个特定目标归档。 |
+
+## 第一个 Mod
+
+如果游戏开放了计分板的 `ChangeScore` Post Hook 和 `GetScore()` API，可创建以下 `Source/ScoreEcho/Public/ScoreEchoBehavior.h`。这条路线需要游戏提供 WASM 制作工具。仅有蓝图 SDK 时可按下一节操作。
+
+~~~cpp
+#pragma once
+#include "ScoreBoard.h"
+#include "ScoreEchoBehavior.generated.h"
+
+UCLASS()
+class UScoreEchoBehavior : public UScoreBoardModBehavior
+{
+    GENERATED_BODY()
+
+public:
+    void Hook_PostChangeScore() override
+    {
+        UE_LOG(LogTemp, Log, TEXT("ScoreEcho score=%d"), GetScore());
+    }
+};
+~~~
+
+保持 `Content/` 为空，点击 **打包Mod**，按下文说明安装 `Saved/PackagedMods/` 下的文件。在游戏中触发改分，查找游戏日志中的 `ScoreEcho score=` 和新分数。若游戏没有该 Hook，请使用 `ModWasmTypes.json` 列出的回调。下文的生命周期类不依赖游戏 Actor 即可输出日志。
 
 ### 选择扩展父类
 
@@ -22,55 +63,19 @@ GameInstance 生命周期类直接继承 **Mod Instance**（`UModInstance`），
 
 Mod 扩展类之间不能继续派生，蓝图也不能继承 Mod 自定义 C++ 扩展类。通用逻辑可放在普通辅助类中。游戏访问限于已发布的函数及宿主提供的对象。游戏对象属性不导出，Mod 自有变量、显式值参数和事件载荷仍然保留。
 
-## 制作内容
-
-用一个独立的 UE 工程制作一个 Mod。将资产和地图保存在工程的 `Content/` 下。工程名用作 Mod 名称，须以 ASCII 字母开头，并且最多包含 64 个 ASCII 字母、数字或下划线。打包器将 `/Game/` 下的工程内容映射到以工程名命名的 Mod 包根。
-
-蓝图生命周期回调可写在直接继承 **Mod Instance** 的具体蓝图类中。把蓝图保存在工程内容中，打包器会自动收集这些类。
-
 ## 创建 Mod 行为蓝图
 
-SDK 在 `Source/GameExport/Public` 下定义各个 UE 行为类。例如，`BP_ThirdPersonCharacter.h` 可以声明 `UBP_ThirdPersonCharacterModBehavior`，并包含其 SDK 父类头文件 `ExampleCharacter.h`。蓝图沿用 UE 的编译和 Cook 流程。生成的 `ExecuteHook_PostInit()` 入口负责派发 **Hook_PostInit** 覆写。
+生成的 `GameExport` 模块在 `Source/GameExport/Public/` 下提供反射行为父类，游戏须包含匹配的宿主定义。本例中游戏 Actor `AScoreBoard` 对应 `ScoreBoard.h`、`UScoreBoardModBehavior` 及选择器中的 **ScoreBoard Mod Behavior**。若发布的是名为 `BP_ScoreBoard` 的蓝图投影，对应 `BP_ScoreBoard.h` 和 `UBP_ScoreBoardModBehavior`。
 
-1. 在内容浏览器中新建 **蓝图类**。在 **所有类** 中搜索导出的行为父类，例如 **BP_ThirdPersonCharacter Mod Behavior**。把新蓝图保存到工程内容中。
-2. 在 **我的蓝图 → 函数 → 覆写** 中选择公开事件，例如 `Hook_PostInit`。在覆写图表中直接在 **Self** 上调用继承来的 **Switch Character Gender** 成员节点。使用节点的 **Failed** 执行分支处理调用失败，从 API 定义的输出读取业务结果。蓝图变量属于当前 World 的 Mod 行为实例。
+1. 在**内容浏览器 → 蓝图类 → 所有类**中选择 **ScoreBoard Mod Behavior**，将具体蓝图类保存到工程 `Content/`。
+2. 选择**我的蓝图 → 函数 → 覆写 → Hook_PostChangeScore**。在 **Self** 上搜索并调用继承的 `GetScore` 成员。成功时把结果传给开发版游戏的 **Print String**，单独处理 **Failed** 分支。编译并保存。
+3. 为游戏的目标平台打包。安装前请游戏方批准归档摘要。触发相同的玩法操作。若同时保留两种示例，各自会作为独立监听者运行。
 
-SDK 生成的覆写会随回调注册提交已发布的 Hook 或 Event ID 和签名。
+生成的覆写自动注册 ID 和签名，`ExecuteHook_PostChangeScore()` 负责派发。回调没有载荷引脚。在同步分发期间，成员 API 使用当前源对象。先处理调用失败，再解释业务结果。On **包装**回调须在分发期间调用一次且仅一次 **Next Mod Hook**。观察回调无需续调。
 
-宿主在准备 World 时独立激活每个具体行为实现。在同步回调内，行为实例的成员 API 使用当前回调的源对象。`Hook_On*` 覆写须调用一次 **Next Mod Hook**。宿主会校验 Hook 是否支持 Wrap，并应用针对当前 Mod 的权限限制。生成的覆写事件无载荷引脚。需要读取已声明的载荷或申请其他受支持的操作时，可使用下文的显式绑定。
+回调外可用已授权的别名、提供者、服务或返回的对象。借用绑定在回调结束时失效。使用 World 绑定的 `BindEvent_*()` 订阅指定来源，通过返回的令牌调用 `UnbindEvent()` 退订。委托接收者可为 Mod 实例、行为或其拥有的对象。旧图表需用成员调用替换源对象获取节点和静态调用节点，重新编译。
 
-在 C++ 覆写中，调用语法和普通成员函数一样。
-
-```cpp
-void Hook_PostInit() override
-{
-	SwitchCharacterGender(true);
-}
-```
-
-在回调外，可以通过游戏授权的别名查找行为对象，获取带类型的 World 提供者或服务，或使用已发布函数返回的对象。处理失败分支后再使用结果。源对象、Mod 或 World 失效时绑定到期，借用对象随回调结束失效。
-
-使用行为类的 `BindEvent_*()` 成员绑定委托，再把订阅令牌传给 `UnbindEvent()` 退订。绑定到对象的行为只接收该对象的事件。委托的接收者应是 Mod 实例、它的行为或它们拥有的对象。订阅某个游戏对象的事件需要该对象的 World 绑定。旧 SDK 图表使用的源对象节点和静态调用节点需替换为新的成员节点，再重新编译。
-
-## 声明并绑定扩展
-
-用 **Register Mod Extension** 手动订阅回调，或为 Mod 声明依赖、服务、内容槽、补丁时，将声明保存到工程根目录的 `Extensions.json`。打包器自动读取该文件。将 `schemaVersion` 设为 3。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。打包器从各个 C++ 与蓝图实现收集自动回调声明。
-
-| 清单条目 | 声明内容 |
-| --- | --- |
-| `contracts` | SDK 中的 Hook 或 Event `id`。若提供 `signature`，它须匹配 SDK 的 `signatureHash`。 |
-| `dependencies` | 必需或可选的 `guid`。`minimum` 包含下界，`before` 不含上界，`required` 默认为 true。 |
-| `services` | 服务 `id`、`provider` 中的提供者 Mod GUID 和 SDK 的 `typeId`。签名使用 `serviceSignature`。版本范围和必需标记与依赖项相同。 |
-| `provides` | 声明提供的服务 `id`、`typeId` 和 `version`。可指定 `permission` 或作为提供者的 `patch`。 |
-| `content` | 游戏定义的 `slot`、逻辑 `id` 和 `action`（`provide`、`replace` 或 `disable`）。提供或替换时，`asset` 须为 Mod 内的软对象路径。可选的 `priority` 参与内容槽决议。 |
-| `patches` | Patch `id`、获准的 `anchor` 及一个效果。生成 Actor 使用 `actorClass`。`componentClass` 用于挂接组件，`dataId` 和 `dataAsset` 用于注册 Cooked 数据。`conflictKey` 和 `required` 指定冲突及失败策略，`after` 指定同锚点的顺序。可用 `requiresServices` 要求已声明服务，或为可选 Patch 的首个锚点设置大于 0 且不超过 3600 的 `waitSeconds`。 |
-| `incompatible`、`requiredGrants` | 分别列出冲突的 `guid` 条目和游戏授权策略下的必需权限 `id` 条目。 |
-
-在 **On Mod Register** 中，使用 **Register Mod Extension** 和 SDK 的回调类型绑定获授权的 Hook 或 Event 处理器。使用返回的凭证退订。观察者读取载荷，修改器返回匹配的值，取消处理器在获准时提供合法结果。World 对象投影只读，回调返回时失效。使用生成的投影节点读取它。
-
-在 **On Mod Register** 中使用 **Provide Mod Service** 提供已声明的 World 服务，或声明兼容的 Patch Actor 作为提供者。消费者在 **On Mod Bind** 中使用 SDK 的 **Acquire Service** 节点获取匹配的类型化绑定。绑定只在该 World 使用。在 **On Mod Before Unload** 中释放玩法及资产引用。
-
-## 编写面向 WASM 的 C++20 Mod
+## WASM
 
 将 C++20 Mod 行为写在独立工程的 `Source/<模块>/` 下，包含游戏 SDK 的行为头文件。`.generated.h` 应排在其他头文件之后。SDK 收集源单元并生成注册代码和各实现的创建入口。打包器将它们共同编译到 wasm32 目标。宿主对每个回调校验通道、签名、阶段和授权。
 
@@ -78,15 +83,15 @@ void Hook_PostInit() override
 
 使用保留 RTTI、关闭 C++ 异常的单线程 C++20 子集。模块使用 SDK 生成的显式初始化与导出入口。宿主不提供 WASI 系统环境。避免依赖文件系统、网络、线程或原生 UE 库。若链接时出现不支持的导入或未定义符号，应移除对应依赖，或改用已发布的游戏函数。
 
-将以下生命周期类保存为 `Source/MyMod/Public/Instances/MyMod.h`。GameInstance 实例激活后执行一次 `OnModLoadCompleted()`，可以在其中初始化 Mod 状态或写日志。`OnModWorldReady()` 和 `OnModWorldClosing()` 使用各自的 World 绑定。依赖 Actor 的操作可以在相应的玩法 Hook 中执行。所有 World 排空后调用 `OnModBeforeUnload()`。
+将以下生命周期类保存为 `Source/ScoreEcho/Public/Instances/ScoreEcho.h`。GameInstance 实例激活后执行一次 `OnModLoadCompleted()`，可以在其中初始化 Mod 状态或写日志。`OnModWorldReady()` 和 `OnModWorldClosing()` 使用各自的 World 绑定。依赖 Actor 的操作可以在相应的玩法 Hook 中执行。所有 World 排空后调用 `OnModBeforeUnload()`。
 
 ```cpp
 #pragma once
 #include "ModInstance.h"
-#include "MyMod.generated.h"
+#include "ScoreEcho.generated.h"
 
 UCLASS()
-class UMyMod : public UModInstance
+class UScoreEcho : public UModInstance
 {
     GENERATED_BODY()
 
@@ -97,57 +102,15 @@ public:
 };
 ```
 
-如果游戏发布了 `ExampleCharacter.h` 和 `ExampleHook` 的 Post 阶段，将以下类保存为 `Source/MyMod/Public/Characters/ModCharacter.h`。`Counter` 属于当前 Mod 实例。生成的 `SetHealth` 和 `GiveItem` 调用绑定到 Hook 获准使用的源对象。
+SDK 会收集 `Source/<模块>/` 下包含 SDK 头文件的文件及其关联源码。客体代码避免直接包含 `Engine/`、`GameFramework/`、`UObject/` 或 `Modules/` 下的头文件，扫描器会跳过这些源文件。兼容头 `CoreMinimal.h` 提供 SDK 类型。反射需要与文件名一致且放在最后的 `.generated.h`，类须在全局作用域，只有一个公开基类。
 
-```cpp
-#pragma once
-#include "ExampleCharacter.h"
-#include "ModCharacter.generated.h"
+`GameNativeSDK.h` 提供行为接口的 WASM 实现。本例中 `UScoreBoardModBehavior` 是 SDK 中 `AScoreBoard` 表示类型的别名。成员调用返回声明的值或 `void`，宿主拒绝或响应无效可导致回调陷阱。只调用当前接收者获准使用的函数。SDK 字符串使用 UTF-8，文本写入拒绝内嵌空字符及超过 4096 字节的字符串。
 
-UCLASS()
-class UModCharacter : public UExampleCharacterModBehavior
-{
-    GENERATED_BODY()
+只使用公开的阶段。`Hook_PreChangeScore` 与 `Hook_OnChangeScore` 仅在启用时存在。On 覆写默认采用 Wrap，须调用一次 `Next()`。可用 `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` 指定操作、优先级和顺序，宿主逐项校验。若游戏发布 `ScoreChanged` Event，可覆写 `Event_ScoreChanged()`，或用 `Bind_Event_ScoreChanged<&UReceiver::Method>(Receiver)` 绑定 World 内 Mod 自有对象并保存可移动的订阅句柄。
 
-public:
-    void Hook_PostExampleHook() override
-    {
-        ++Counter;
-        SetHealth(1000);
-        GiveItem(TEXT("Diamond"), 64);
-    }
+### Mod 数据与游戏对象
 
-private:
-    UPROPERTY(Transient)
-    int32 Counter = 0;
-};
-```
-
-如果游戏为 `BP_ThirdPersonCharacter` 公开了 `Hook_PostInit` 和 `SwitchCharacterGender`，将下面的覆写保存到 `Source/TestMod/Public/Characters/UTestModCharacter.h`。打包器在 WASM 编译时解析 SDK 父类和模块 API 宏。
-
-```cpp
-#pragma once
-
-#include "CoreMinimal.h"
-#include "BP_ThirdPersonCharacter.h"
-#include "UTestModCharacter.generated.h"
-
-UCLASS()
-class TESTMOD_API UTestModCharacter : public UBP_ThirdPersonCharacterModBehavior
-{
-    GENERATED_BODY()
-
-public:
-    void Hook_PostInit() override
-    {
-        SwitchCharacterGender(true);
-    }
-};
-```
-
-按游戏发布的声明使用 `Hook_PreExampleHook`、`Hook_OnExampleHook`、`Hook_PostExampleHook` 等阶段方法和 `Event_OnDeath` 等 Event 方法。每个实现独立注册自己的覆写，包括对 SDK 祖先类所声明回调的覆写。On 覆写默认包裹原操作，必须调用一次 `Next()`。需要调整时，类可以提供 `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` 显式指定操作、优先级和顺序。包中声明的契约及宿主授权决定请求是否生效。`Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` 将 World 内 Mod 自有对象的成员绑定到已发布的 Event，并返回可移动的订阅句柄。
-
-将以下 Mod 自有数据类保存为 `Source/MyMod/Public/Data/PlayerData.h`。在 WASM 回调中通过 `Mod::Native::NewObject<UPlayerData>()` 创建实例。通过 `GetClass().FindProperty()` 或 `FindFunction()` 访问自己声明的成员。直接 C++ 操作和反射访问同一份字段数据。
+将以下 Mod 自有数据类保存为 `Source/ScoreEcho/Public/Data/PlayerData.h`。在 WASM 回调中通过 `Mod::Native::NewObject<UPlayerData>()` 创建实例。通过 `GetClass().FindProperty()` 或 `FindFunction()` 访问自己声明的成员。直接 C++ 操作和反射访问同一份字段数据。
 
 ```cpp
 #pragma once
@@ -176,11 +139,66 @@ public:
 
 `UCLASS()` 声明拥有一个公开基类的全局作用域类。可以用 `UCLASS(Abstract)` 标记抽象辅助类。所有注册的扩展仍需直接继承获准的 SDK 父类。前端支持标记了反射的实例字段及无歧义实例方法。字段支持布尔值、定宽整数、浮点、UTF-8 `FString` 以及 Mod 对象的强引用和弱引用。反射函数接收受支持的值或常量引用，返回值或 `void`。这些宏与生成的成员属于独立 SDK 类型系统。
 
-`Serialize` 默认保存 `SaveGame` 字段。使用 `EModArchive::AllPersistent` 可同时保存其他可序列化字段。恢复数据时，`Transient` 字段保留当前值。归档存储已声明的标量和字符串值。运行时对象身份和订阅保留在 World 内。`CollectModGarbage()` 可在活动 World 中回收由反射强引用形成的循环。
+包含 `ModArchive.h` 后可使用 `Mod::Native::Serialize` 和 `Mod::Native::Deserialize`，对象创建与回收需包含 `ModNativeSDK.h`。默认仅序列化 `SaveGame` 字段。使用 `EModArchive::AllPersistent` 可同时保存其他可序列化字段。恢复数据时，`Transient` 字段保留当前值。归档存储已声明的标量和字符串值。运行时对象身份和订阅保留在 World 内。`Mod::Native::CollectModGarbage()` 可在活动 World 中回收由反射强引用形成的循环。
 
-`FindGameObject<T>()` 和 `TGameClass<T>` 使用游戏提供的别名。`TGameClass<T>` 可加载获准的蓝图类，并在游戏授予创建权限时构造实例。游戏视图提供对应的 SDK 描述。使用 `IsValid()` 校验借用的游戏视图，使用 `TStrongGameObject<T>` 请求获准的强引用租约。在游戏线程的回调期间执行绑定到 World 的操作。
+`Mod::Native::FindGameObject<T>(Alias)` 和 `Mod::Native::TGameClass<T>` 使用游戏提供的别名。`Mod::Native::TGameClass<T>` 可加载获准的蓝图类，并在游戏授予创建权限时构造实例。游戏视图提供对应的 SDK 描述。使用 `IsValid()` 校验借用的游戏视图，使用 `Mod::Native::TStrongGameObject<T>` 请求获准的强引用租约。在游戏线程的回调期间执行绑定到 World 的操作。
 
 如果 SDK 发布了本地玩家提供者 API，用游戏为该提供者开放的别名构造 `FGamePlayer`，再调用生成的方法。调用会在当前 World 解析别名，并使用该玩家获准的作用域。
+
+## 生命周期与授权
+
+| 时机 | 适合的操作 |
+| --- | --- |
+| GameInstance 会话打开 | 在 `OnModLoadCompleted` 初始化持久状态。蓝图收到加载通知，WASM 覆写无参数。 |
+| 每个 World | 在 `OnModRegister` 注册订阅和服务，在 `OnModBind` 获取服务。计划发布后，WASM 生命周期实现还可接收 `OnModWorldReady`。 |
+| 换图或退出 | 在 `OnModWorldClosing` 释放 World 句柄，换图后重新获取绑定。会话结束时在 `OnModBeforeUnload` 释放其余引用。 |
+
+公开函数仍可能要求权限、匹配的玩家、可写视图或权威端。清单用于声明需求，授权由游戏决定。请向发行方确认可用 ID、别名和可选依赖缺失时的处理方式。
+
+## 声明并绑定扩展
+
+用 **Register Mod Extension** 手动订阅回调，或为 Mod 声明依赖、服务、内容槽、补丁时，将声明保存到工程根目录的 `Extensions.json`。打包器自动读取该文件。将 `schemaVersion` 设为 3。发行 SDK 会补齐省略的签名，并拒绝不匹配的显式签名。打包器从各个 C++ 与蓝图实现收集自动回调声明。
+
+| 清单条目 | 声明内容 |
+| --- | --- |
+| `contracts` | SDK 中的 Hook 或 Event `id`。若提供 `signature`，它须匹配 SDK 的 `signatureHash`。 |
+| `dependencies` | 必需或可选的 `guid`。`minimum` 包含下界，`before` 不含上界，`required` 默认为 true。 |
+| `services` | 服务 `id`、`provider` 中的提供者 Mod GUID 和 SDK 的 `typeId`。签名使用 `serviceSignature`。版本范围和必需标记与依赖项相同。 |
+| `provides` | 声明提供的服务 `id`、`typeId` 和 `version`。可指定 `permission` 或作为提供者的 `patch`。 |
+| `content` | 游戏定义的 `slot`、逻辑 `id` 和 `action`（`provide`、`replace` 或 `disable`）。提供或替换时，`asset` 须为 Mod 内的软对象路径。可选的 `priority` 参与内容槽决议。 |
+| `patches` | Patch `id`、获准的 `anchor` 及一个效果。生成 Actor 使用 `actorClass`。`componentClass` 用于挂接组件，`dataId` 和 `dataAsset` 用于注册 Cooked 数据。`conflictKey` 和 `required` 指定冲突及失败策略，`after` 指定同锚点的顺序。可用 `requiresServices` 要求已声明服务，或为可选 Patch 的首个锚点设置大于 0 且不超过 3600 的 `waitSeconds`。 |
+| `incompatible`、`requiredGrants` | 分别列出冲突的 `guid` 条目和游戏授权策略下的必需权限 `id` 条目。 |
+
+在 **On Mod Register** 中，使用 **Register Mod Extension** 和 SDK 的回调类型绑定获授权的 Hook 或 Event 处理器。使用返回的凭证退订。观察者读取载荷，修改器返回匹配的值，取消处理器在获准时提供合法结果。World 对象投影只读，回调返回时失效。使用生成的投影节点读取它。
+
+在 **On Mod Register** 中使用 **Provide Mod Service** 提供已声明的 World 服务，或声明兼容的 Patch Actor 作为提供者。消费者在 **On Mod Bind** 中使用 SDK 的 **Acquire Service** 节点获取匹配的类型化绑定。绑定只在该 World 使用。在 **On Mod Before Unload** 中释放玩法及资产引用。
+
+例如，假设游戏定义了接受该资产类型的 `Badges` 槽位，另一个 Mod 提供可选功能，可参考下列声明。将示例 GUID 换成对方 Mod 的持久 GUID，不能与自己相同。该槽位使用 `Content.Badges` 权限。如果游戏限制了此 Mod 且未授予该权限，在 `requiredGrants` 声明它可使宿主提前拒绝。每个受支持的数组最多接受 256 个对象。
+
+~~~json
+{
+  "schemaVersion": 3,
+  "requiredGrants": [{ "id": "Content.Badges" }],
+  "dependencies": [
+    { "guid": "0123456789abcdef0123456789abcdef", "minimum": "1.0.0", "before": "2.0.0", "required": false }
+  ],
+  "content": [
+    { "slot": "Badges", "id": "HighScore", "action": "provide", "asset": "/Game/UI/T_Badge.T_Badge" }
+  ]
+}
+~~~
+
+## 资产与身份
+
+| 名称 | 示例与含义 |
+| --- | --- |
+| SDK 插件 | 由游戏方提供，插件名标识安装的 SDK。 |
+| 作者工程 | `ScoreEcho.uproject` 决定显示名、文件名前缀及打包请求的 `pluginName`。 |
+| 源资产 | `Content/UI/T_Badge.uasset` 在作者工程中为 `/Game/UI/T_Badge.T_Badge`，保存后使用软对象路径。 |
+| 持久身份 | 首次打包时若缺少 `[Mod] Guid`，打包器会写入 `Config/DefaultGame.ini`。将此文件纳入版本控制，跨平台、跨版本沿用同一个非零 GUID。 |
+| 运行时 | 打包器把已保存的包迁移到临时内容插件，插件名为 `Mod_<32 位小写十六进制 GUID>`。典型路径为 `/Mod_<guid>/UI/T_Badge.T_Badge`，准确后缀以迁移映射为准。 |
+
+纯内容 Mod 可省略 `Source/`。打包后的资产需要使用者，例如获准的内容槽或 Patch。仅挂载不会自动更换纹理、生成 Actor 或打开地图。请使用本工程的路径，清单重映射会拒绝含 `:` 的子对象路径。
 
 ## 迁移旧原生 Mod
 
@@ -188,13 +206,25 @@ public:
 2. 将注册代码改写为 SDK 扩展类和生成的回调。多层扩展类中的共享逻辑可提取到普通辅助类，受影响的蓝图需重新指定已发布的 SDK 父类。
 3. 用受支持的 SDK 操作替换平台服务，使用匹配的发行 SDK 重新编译源码并 Cook 受影响的资产。现有原生二进制不能直接重新封装成 WASM。
 
-## 打包、安装与验证
+## 安装与分发
 
-首次打包会将 Mod 的 GUID 写入独立工程 `Config/DefaultGame.ini` 的 `[Mod]` 节。请将这个文件纳入版本控制，各平台和后续发行版本共用同一 GUID。工程名用于显示，资产挂载根为 `/Mod_<32 位小写 GUID>/`。清单中引用其他 Mod 时使用其 GUID。
-
-1. 点击工具栏的 **打包 Mod**。编辑器先保存工程。纯 WASM 工程直接打包。含资产时，在对话框中选择一个可用目标，确认预览的文件名和版本后点击 **打包 Mod**。编辑器优先选中本机目标。缺少所需平台时，安装对应的 UE 平台支持和 SDK。iOS 与 iPadOS 需要使用 Mac。
+1. 点击工具栏的 **打包Mod**。编辑器先保存工程。纯 WASM 工程直接打包。含资产时，在对话框中选择一个可用目标，确认预览的文件名和版本后点击 **打包 Mod**。编辑器优先选中本机目标。缺少所需平台时，安装对应的 UE 平台支持和 SDK。iOS 与 iPadOS 需要使用 Mac。
 2. 从 `Saved/PackagedMods/` 取得产物。纯 WASM 包名为 `<工程名>-<版本>.mod`，含资产的包名为 `<工程名>-<版本>-<平台>-<架构>.mod`。首次打包从 `1.0.0` 开始。为同一版补充其他目标时沿用最新版本，重新打包同一目标或纯 WASM 时递增版本。通知可用于取消任务或打开输出目录。失败时查看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
-3. 关闭游戏，将文件放进发行方指定的位置。默认在 Windows 或 Linux 上放入实际游戏可执行文件旁的 `Mods/`，在 macOS 上放入 `~/Library/Application Support/Epic/<工程名>/Mods/`。启动匹配的游戏发行版本，验证扩展及内容。加载失败时，在游戏日志中检查发行、依赖、授权或包身份冲突。验证新版本时启动新的游戏进程。
+3. 查看任务 `Result.json` 中的 `artifact` 和 `sha256`。将原始归档和摘要交给游戏方审查。仅固定版本无法批准 Cooked 内容，纯 WASM 也可能受许可名单约束。
+4. 关闭游戏，使用游戏提供的导入器或安装路径。Windows 和 Linux 默认使用实际游戏可执行文件旁的 `Mods/`。macOS 打包游戏使用 `<UserSettingsDir>/<游戏工程名>/Mods/`。移动端使用游戏认可的导入流程。验证替换版本时重启游戏进程。
+5. 各目标分别分发匹配归档，纯 WASM 仅需一份。列出游戏及 SDK 版本、Mod GUID 和版本、依赖、必需权限、目标和摘要。同版跨平台包使用相同 Mod 版本。工具栏根据现有输出文件名推算下一版，请另行保留发行记录。
+
+## 诊断
+
+| 现象 | 排查与处理 |
+| --- | --- |
+| 缺少工具、父类或 API | 核对 Editor BuildId、启用的插件、`DevelopmentEditor` 和公开的 `GameExport` 类型。若游戏尚未导出，请游戏方提供新 SDK。 |
+| 编译失败 | 从 `Saved/ModPackaging/<任务>/Editor.log` 中的首个编译错误入手。核对 SDK 包含、直接父类、生成头文件名、禁止的导入和编译器。 |
+| Cook 失败 | 检查目标、UE 平台 SDK、已保存资产、缺失引用和输出目录写权限。`Result.json` 提供任务结果。 |
+| `Untrusted` 或 `BackendUnavailable` | 游戏需要已批准的归档及授权，或匹配的 Pak/IoStore 环境。向发行方提供确切摘要、目标和诊断信息。 |
+| 已加载但无效果 | 在游戏提供的日志中查找 `LogModLoader` 和 `LogModExtensionHost`，核对启用方案、必需 Mod、World 就绪、源对象、阶段及权威端，触发实际玩法操作。 |
+
+安装方式和可获取的日志以游戏支持说明为准。在线[常见问题](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/FAQ.zh-CN.md)和[故障排查](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Troubleshooting.zh-CN.md)描述开发分支，请按发行方构建选择匹配的框架标签。
 
 ## 无界面打包
 
@@ -207,15 +237,17 @@ public:
   "format": "UMF.ModPackageBuildRequest",
   "schemaVersion": 0,
   "packageProject": true,
-  "pluginName": "MyMod",
+  "pluginName": "ScoreEcho",
   "modVersion": "1.0.0",
   "cookTarget": "Win64/x64",
   "extensionsFile": "",
-  "outputFile": "Saved/PackagedMods/MyMod-1.0.0-Win64-x64.mod",
+  "outputFile": "Saved/PackagedMods/ScoreEcho-1.0.0-Win64-x64.mod",
   "timeoutMinutes": 120
 }
 ~~~
 
 ~~~text
-UnrealEditor-Cmd "<AuthorProject.uproject>" -run=ModPackage -Request="<Request.json>" -unattended -NullRHI
+UnrealEditor-Cmd "<path-to-ScoreEcho.uproject>" -run=ModPackage -Request="<Request.json>" -unattended -NullRHI
 ~~~
+
+请求示例假定有已保存内容。制作本教程第一个 Mod 时改用 `"cookTarget": ""`，输出文件名去掉目标后缀。命令行工具在请求文件旁写入 `Result.json`。查看 `status`（`Packaged` 或 `Failed`），失败时查看 `error`，成功时查看 `artifact` 和 `sha256`。需要扩展声明时显式填写 `extensionsFile`。

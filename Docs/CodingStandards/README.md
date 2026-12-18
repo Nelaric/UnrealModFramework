@@ -1,9 +1,15 @@
 ﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
-# Coding standards | 编码规范
+English | [简体中文](README.zh-CN.md)
 
-The coding rules are part of the framework development guide. 编码规范收录于框架开发指南。 [English](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.md#coding-standards) · [简体中文](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.zh-CN.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)
+# Coding standards
 
-Header file documentation standard | 头文件注释规范. [English](HeaderDocumentation.md) · [简体中文](HeaderDocumentation.zh-CN.md)
+Use the [framework development guide](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.md#coding-standards) for module boundaries, C++, Python, formatting and the review workflow. The following standards explain how to document an interface and its constraints.
 
-Interface contracts and validation responsibility | 接口契约与检查责任规范. [English](ValidationResponsibility.md) · [简体中文](ValidationResponsibility.zh-CN.md)
+| When you need to… | Standard |
+| --- | --- |
+| Choose a documentation level, explain an ABI or mark a workaround | [Source code commenting standard](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development/SourceComments.md) |
+| Document a C or C++ declaration and choose Doxygen fields | [Header file documentation standard](HeaderDocumentation.md) |
+| Assign responsibility for input checks, guarantees and failures | [Interface contracts and validation responsibility](ValidationResponsibility.md) |
+
+[Contributing](https://github.com/Nelaric/UnrealModFramework/blob/main/CONTRIBUTING.md) · [Documentation](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/README.md)

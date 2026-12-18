@@ -6,6 +6,20 @@ English | [简体中文](Development.zh-CN.md)
 
 Build the framework tools and TestSuite, run checks for the affected targets, and follow the project rules below. The framework targets UE 5.6.1 and later. Local development and Development CI use UE 5.6.1 as the baseline.
 
+[Setup](#set-up-and-build) · [TestSuite](#run-testsuite) · [Local checks](#run-the-local-checks) · [Coding](#coding-standards) · [CI](#run-ci-and-qualify-a-release) · [API publishing](#api-documentation)
+
+## Repository map
+
+| Location | Responsibility |
+| --- | --- |
+| [ModFramework](../UnrealPlugins/ModFramework/) | `Source/Runtime/` contains `ExportMetadata`, `Core/HAL`, `ModAPI` and `ModHost/`. The latter separates archive admission, environment and executors. `Source/Editor/` owns exports and UI. `Source/ModFrameworkUHT/` connects UHT. |
+| [ModTool](../UnrealPlugins/ModFramework/Tools/Source/README.md) | Analysis, host builds, SDK generation and packaging templates. [CLI and artifacts](Reference/Tools.md) |
+| [Distribution](../UnrealPlugins/ModExtensions_Distribution/) | Optional provider adapters, installation management, profiles, settings and publishing. The core runs independently. |
+| [TestSuite](../TestSuite/) · [Scripts](../Scripts/) | UE integration host and test cases, repository checks and release tooling. |
+| [Docs](README.md) · [Contributing](../CONTRIBUTING.md) | Audience guides, [design contracts](Design.md), branch and review policy. |
+
+Favor reusable mechanisms and predictable conventions. Keep game-specific behavior with the host. Changes to an export can affect generated artifacts, the author plugin, the runtime and existing packages. Trace the full path and keep public IDs, reflection names and versioned boundaries compatible or provide a migration.
+
 ## Set up and build
 
 Use Python 3.12 and a native C++20 toolchain. Build ModTool from the repository root on the computer that runs the Editor.
@@ -32,7 +46,7 @@ $build = Join-Path $engine "Engine/Build/BatchFiles/Build.bat"
 & $build TestSuite Win64 Development "-Project=$project" -Architecture=x64
 ~~~
 
-On Linux or Mac run the corresponding engine build script at `Engine/Build/BatchFiles/Linux/Build.sh` or `Engine/Build/BatchFiles/Mac/Build.sh`. Pass `TestSuiteEditor` or `TestSuite`, the platform, `Development`, `-Project=<absolute TestSuite.uproject>` and `-Architecture=x64` or `-Architecture=arm64`. Use platform `Linux` for Linux x64, `LinuxArm64` for Linux ARM64, and `Mac` for either Mac architecture.
+Use `Engine/Build/BatchFiles/Linux/Build.sh` for Linux x64 or `Engine/Build/BatchFiles/Mac/Build.sh` for Mac x64 or ARM64. Pass `TestSuiteEditor` or `TestSuite`, platform `Linux` or `Mac`, `Development`, `-Project=<absolute TestSuite.uproject>` and the matching `-Architecture=x64` or `-Architecture=arm64`. See [supported target tuples](Compatibility.md).
 
 ## Run TestSuite
 
@@ -49,21 +63,21 @@ Mac and iOS select applicable `RegressionTests` and platform-specific cases only
 
 ### Prepare packaged Game fixtures
 
-Game package cases run against a matching Cooked Game Stage and signed ModA, ModB and ModC packages. The release pin in `.github/test-mod-release.json` specifies the public `Nelaric/UMFCITestMod` fixture release. It supplies Windows and Linux Development Pak fixtures. For example, the command below checks the pinned manifest, target and digests and installs the Windows x64 fixture into a fresh directory. Choose `windows-arm64`, `linux-x64` or `linux-arm64` for the other available targets.
+Game package cases run against a matching Cooked Game Stage and ModA, ModB and ModC packages. The release pin in `.github/test-mod-release.json` specifies the public `Nelaric/UMFCITestMod` fixture release. It supplies Windows and Linux Development Pak fixtures. For example, the command below checks the pinned manifest, target and digests and installs the Windows x64 fixture into a fresh directory. Use `linux-x64` for the Linux x64 fixture. The installer also recognizes `windows-arm64` and `linux-arm64` as fixture names. These are outside the current UMF Game target table.
 
 ~~~text
 python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Path('Scripts/CI').resolve())); from test_mod_release import install_release; install_release(json.loads(Path('.github/test-mod-release.json').read_text(encoding='utf-8')), 'windows-x64', Path('TestSuite/TestMods/Packages/Pak'))"
 ~~~
 
-The default fixture root is `TestSuite/TestMods/Packages`. If it already contains a different fixture, install into a fresh parent and set `UMF_TEST_PACKAGING_ROOT` to that parent. Under `Pak/`, the runner expects `Hosts/<UBT-platform>/<architecture>/Stage/` and its sibling `AssetRegistry.bin`, plus `PrebuiltMods/` with the signed archives and `Assets.json`. Keep source fixtures in `TestSuite/TestMods/Source/`. Use a matching staged game and the publisher's format and signing pipeline when producing a replacement fixture release.
+The default fixture root is `TestSuite/TestMods/Packages`. If it already contains a different fixture, install into a fresh parent and set `UMF_TEST_PACKAGING_ROOT` to that parent. Under `Pak/`, the runner expects `Hosts/<UBT-platform>/<architecture>/Stage/` and its sibling `AssetRegistry.bin`, plus `PrebuiltMods/` with the fixture archives and `Assets.json`. Keep source fixtures in `TestSuite/TestMods/Source/`. Use a matching staged game and the publisher's format and signing pipeline when producing a replacement fixture release.
 
 ### Add or update a case
 
 Put the Python entry point in the test module's `Common/TestScripts/`, `Editor/TestScripts/` or `Game/TestScripts/` directory. `Common` runs in both targets. The case ID is derived from the module, classification and relative path. Put shared C++ and Python utilities in TestSuite's `Common` or `Infrastructure`. Assert the observable behavior and exact rejection reason where relevant. Python unit tests outside TestSuite use `unittest` and `test_*.py`. Adding a test framework requires maintainer approval.
 
-### Verify Native SDK changes
+### Verify WASM SDK changes
 
-Build TestSuite's host first, then publish the matching SDK. Run the generation and native host cases against that host's receipts. Inspect the SDK's `Native/Include/SDK/Public/` and compile the source Mod with its SDK-managed compiler. For a packaged integration run, rebuild out-of-date Mod fixtures against the matching release and exercise the loaded Mods through the Game target. Record standalone compiler runs, Editor and Game results, and the exact Cook, load and teardown combinations exercised.
+Build the host first, then generate the SDK for the matching Editor. Run relevant generation, package and host cases using that build's receipts. Review `Native/Include/SDK/Public/`, the published aliases and `ModWasmTypes.json`. Compile guest source with the packaged compiler. Exercise one WASM-only package and affected mixed packages in a matching Game. Rebuild stale fixtures with that SDK. Record compiler, Editor, Game, Cook, admission and teardown coverage separately.
 
 ### Verify Blueprint behavior parents
 
@@ -95,7 +109,7 @@ Use the project rules and Epic's C++ standard together. Report conflicts with th
 - Use `Mod::` for project-owned non-reflected interfaces and types. Declare reflected types at global scope and retain UE type prefixes. `Nelaric` is optional for global names and omitted within `Mod::`. Check for name collisions.
 - Every project-authored `UCLASS`, including private, Editor and test classes, explicitly uses `MinimalAPI`. Keep class-level `*_API` macros off reflected class declarations. Export only individual non-inline members required across modules. Expose supported workflows to Blueprint.
 - Keep public headers self-contained. Put implementation headers, concrete integrations and vendor SDKs in private or optional modules. Mark dependencies public in `.Build.cs` only if public headers require them. Runtime stays independent of Editor and game-specific modules. Prohibit cycles. Record a new module's responsibility, dependencies and supported targets.
-- Use UE types for UE-facing interfaces and released C ABI types for independent native extensions. Prefer typed constants and narrow interfaces. Justify new project macros and use Epic naming. Use clang-format for C++ and CSharpier for UE C#.
+- Use UE types for engine interfaces. Preserve released C ABI types, layout and ownership at existing binary boundaries. Across WASM use the versioned wire types, bounded buffers and opaque handles in [ModWasmProtocol.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h). Prefer typed constants and narrow interfaces. Justify new project macros and use Epic naming. Use clang-format for C++ and CSharpier for UE C#.
 
 ### Readability
 
@@ -111,358 +125,13 @@ Document public declarations using the applicable contract and Doxygen rules. [H
 
 ### Source code commenting standard
 
-**Document status** Proposed draft
+The [complete proposed standard](Development/SourceComments.md) covers L0–L5 documentation, mandatory contracts, semantic tags, ABI and concurrency examples, exceptions and review. Keep the authoritative contract on the declaration. Document non-obvious implementation reasons near the relevant code.
 
-**Scope** Project-authored source code, public interfaces, executables, shared libraries, plugins and their technical documentation.
+### Documentation conventions
 
----
-
-#### 1. Purpose and requirement levels
-
-This standard reduces the cost of understanding, modifying, reviewing and collaborating on a large codebase. It helps developers understand responsibilities, interface contracts, design decisions and risks without reading the entire implementation, and reduces defects, compatibility breaks and security issues caused by wrong assumptions.
-
-| Level | Meaning |
-| --- | --- |
-| MUST | Required. An exception requires a reason and approval from the responsible module maintainer. |
-| SHOULD | Follow by default. A reasonable technical reason can justify an adjustment. |
-| MAY | Use as needed. |
-
-C and C++ headers follow the declaration coverage requirements in the header standard. Implementation files use comments as needed, with quality measured by accuracy, necessity, maintainability and usefulness to people who use or modify the code. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
-
-#### 2. General principles
-
-##### 2.1 Accuracy
-
-Comments MUST accurately reflect actual behavior, a valid contract or clearly identified design intent. They must give readers a reliable account of the code.
-
-##### 2.2 Informational value
-
-Comments SHOULD prioritize information that readers need to make decisions about the code.
-
-- Why (the reason for the implementation).
-- Contract (the guarantees the interface provides).
-- Constraints (conditions that are implicit in the code).
-- Invariants (conditions that must always hold).
-- Risks (possible consequences of changing the code).
-
-Avoid repeating behavior the code already expresses clearly.
-
-##### 2.3 Code first
-
-Prefer to express behavior through clear names, sound abstractions, the type system, assertions, static checks or tests when they can do so directly.
-
-Comments cannot replace necessary safety or security checks or tests.
-
-##### 2.4 Maintain comments near the code
-
-Comments MUST appear next to the code or declaration they describe.
-
-Maintain design explanations shared by files or modules in a central location and reference them from the relevant code.
-
-##### 2.5 Update documentation with the code
-
-When a change makes an existing comment, interface document, architecture description or example obsolete, update or remove the affected material in the same change.
-
-##### 2.6 Avoid redundancy
-
-Remove obsolete, incorrect, duplicated or uninformative comments promptly.
-
-Remove unused commented-out code.
-
-#### 3. Language and format
-
-- For an international open-source audience, use English in project-authored source comments, public API documentation and primary developer documentation. Quotations and localized documentation MAY use other languages.
-- Follow the existing comment syntax, formatting and documentation generation conventions for the language and module.
-- Use precise, concise and objective technical language, consistent terms and clear subjects.
-- Avoid vague wording, unnecessary separators and decorative comments.
-- Use single-line comments for short notes. Use multiline or documentation comments for complex contracts.
-- Follow project limits on comment length. Links and commands MAY exceed them where the applicable format permits an exception.
-- Keep keys, passwords, tokens, sensitive personal information and other confidential material out of comments.
-- Use placeholders for secrets in examples.
-
-#### 4. Documentation and comment levels
-
-The project uses six levels of documentation and comments. The header standard defines the required coverage for C and C++ headers at L2–L4.
-
-| Level | Subject | Requirement |
-| --- | --- | --- |
-| L0 | Project architecture | Describe executables, core libraries, plugins, processes and their relationships. Record key architecture decisions. |
-| L1 | Subsystems and modules | For major modules, describe responsibilities, scope exclusions, entry points, dependencies, lifecycle and key constraints. |
-| L2 | Source files | Document headers as required by the header standard. Explain an implementation file whose role is unclear or that involves a special platform, protocol or complex mechanism. Comment simple implementation files as needed. |
-| L3 | Classes, interfaces and data structures | Document responsibilities and applicable contracts for public types, plugin SDK types and key internal abstractions. |
-| L4 | Functions and methods | Document applicable contracts for public APIs, cross-boundary interfaces and internal functions with non-obvious behavior. |
-| L5 | Local implementation | Explain complex algorithms, special handling and important constraints next to the implementation where the code cannot express them directly. |
-
-##### 4.1 Architecture and module documentation (L0–L1)
-
-Maintain a project architecture overview. Major subsystems MUST have discoverable module documentation, such as a `README.md` in the module directory. [Framework design](Design.md)
-
-Module documentation covers the relevant topics.
-
-- Responsibilities (what the module owns).
-- Non-Responsibilities (what lies outside its scope).
-- Entry Points (primary entry points).
-- Dependencies (relationships and their direction).
-- Data Flow (where data flows).
-- Lifecycle (relevant stages and transitions).
-- Threading Model (concurrency and thread requirements).
-- Ownership (resource ownership).
-- Invariants (conditions that must hold).
-- Failure Handling (error handling and recovery).
-- Related Documents (associated technical documentation).
-
-Significant architecture decisions SHOULD have an architecture decision record (ADR) describing the context, decision, rationale and consequences.
-
-Keep specifications shared across processes, languages, dynamic libraries or plugins in one authoritative document or interface declaration. Reference that source from other locations where the contract applies.
-
-##### 4.2 File comments (L2)
-
-Where a file header is needed, summarize its responsibility, important limits and relevant modules or design documents.
-
-Follow the required Doxygen file header format for C and C++ headers. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
-
-License declarations MUST follow the project's actual licensing and copyright policies. Use the actual applicable identifier where the project uses SPDX.
-
-Preserve the license applicable to the file when adapting an example.
-
-Maintain authorship and revision history outside ordinary file headers. Retain information required by law or license terms. [Copyright and file format](#copyright-and-file-format)
-
-##### 4.3 Type, function and interface comments (L3–L4)
-
-Public interface documentation MUST let callers understand observable behavior and correct usage without reading the implementation.
-
-Place the documentation on the authoritative declaration visible to callers. Use implementation comments for implementation rationale and local constraints. Document consumer methods, Blueprint entry points, types, values and declarations used by consumers or derived types in English, on the declaration.
-
-State each applicable contract. Details that types or the published contract already express fully can be left to those sources.
-
-| Contract | Required information where applicable |
-| --- | --- |
-| Behavior and parameters | Behavior, input ranges, units, encoding, and the meaning of null and special values. |
-| Results and errors | Return values, exceptions or error codes, partial success, state after failure and recovery. |
-| Preconditions and postconditions | Conditions that callers must satisfy and guarantees after the call completes. |
-| Ownership and lifetime | Allocation and release responsibilities, borrowing, validity and handle invalidation. |
-| Concurrency and reentrancy | Thread safety, thread affinity, lock requirements, callback threads, blocking and reentrancy restrictions. |
-| Side effects and state | External I/O, global state, events, resource consumption and state transitions. |
-| Complexity and timing | Complexity, timeouts, cancellation, ordering or performance guarantees that materially affect callers. |
-| Compatibility and security | API, ABI or protocol stability, deprecation and migration, trust boundaries and security preconditions. |
-
-Use native or project-selected documentation tools and formats, such as Doxygen for C/C++ or PEP 257 docstrings for Python.
-
-Use the header standard's required Doxygen forms and fields for C and C++ declaration documentation. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
-
-Simple, unambiguous internal accessors defined only in implementation files can rely on their names.
-
-##### 4.4 Local implementation comments (L5)
-
-Record necessary non-obvious information next to the relevant implementation in these cases, including in inline and template bodies defined in headers.
-
-- Key reasoning in complex algorithms.
-- Special branches and edge cases.
-- Synchronization mechanisms and lock order.
-- Memory or resource safety reasoning.
-- Platform compatibility handling.
-- Temporary workarounds.
-- Performance optimizations with a material impact.
-
-For a long explanation, summarize it in the code and reference the fuller design document, test or benchmark.
-
-#### 5. Additional requirements for cross-boundary and plugin interfaces
-
-Multiple executables and independently released plugins have greater compatibility and lifecycle risks at their boundaries.
-
-Authoritative interface documentation MUST cover the applicable information below.
-
-| Boundary | Required information |
-| --- | --- |
-| Plugin lifecycle | Loading, initialization, operation, shutdown and unload order. Constraints involving active calls, callbacks and background tasks during unload. |
-| API / ABI | Versions, stability commitments, calling conventions, data layout, extension rules and compatibility strategy. |
-| Cross-module resources | Allocation and release responsibilities, release functions, handle validity, error propagation and exception handling within the owning module. |
-| IPC / network protocols | Message formats, version negotiation, encoding, ordering, timeouts, retries, idempotency and unknown message handling. |
-| CLI and configuration | Argument and configuration semantics, configuration defaults and precedence, exit codes, output conventions and migration. |
-| Events and asynchronous work | Calling threads, event order, reentrancy, cancellation, completion notifications and failure handling. |
-| Security boundaries | Input trust levels, permission requirements, validation location, isolation assumptions and safe failure behavior. |
-
-Changes that affect these contracts MUST update the authoritative documentation and follow project compatibility rules for review, testing and any necessary migration or version management.
-
-Compatibility and security guarantees require safeguards beyond comments.
-
-#### 6. Semantic comment tags
-
-Use consistent uppercase tags for important implementation constraints, temporary changes and technical debt.
-
-Tags are project conventions. A language's documentation tool MAY treat them as ordinary comment text.
-
-| Tag | Use |
-| --- | --- |
-| `NOTE:` | Non-obvious additional information. |
-| `RATIONALE:` | Reasons and trade-offs behind a design decision. |
-| `TODO:` | Specific work yet to be completed. |
-| `FIXME:` | A known defect or incorrect behavior. |
-| `HACK:` | A temporary implementation compromise. |
-| `WORKAROUND:` | A measure that works around an external defect. |
-| `WARNING:` | An important risk when calling or modifying code. |
-| `INVARIANT:` | A condition that must remain true. |
-| `SAFETY:` | Safety preconditions and reasoning about correctness. |
-| `SECURITY:` | Security constraints and trust boundaries. |
-| `LOCKING:` | Synchronization, lock coverage and lock order. |
-| `LIFETIME:` | Object lifecycle and validity. |
-| `OWNERSHIP:` | Resource ownership. |
-| `PERF:` | A non-obvious performance design or reason for an optimization. |
-| `COMPAT:` | A compatibility constraint. |
-| `ABI:` | A binary interface restriction. |
-| `DEPRECATED:` | Deprecation rationale and migration path. |
-| `SEE:` | Related code, tests or design documentation. |
-
-##### 6.1 Tag management
-
-Choose a tag that matches the meaning and include the explanation.
-
-Long-lived `TODO`, `FIXME`, `HACK` and `WORKAROUND` comments MUST reference a trackable issue or equivalent task record.
-
-For a temporary workaround, describe the cause and removal condition. If the condition is unknown, record what needs confirmation.
-
-Use `DEPRECATED` with the language's deprecation mechanism and describe the replacement interface or migration path when one exists.
-
-Follow the project's security reporting and restricted tracking process for security issues.
-
-##### 6.2 Tag format
-
-~~~text
-TAG: explanation
-
-TAG(issue-reference): explanation
-~~~
-
-Issue numbers, documentation paths and other references MUST identify existing records.
-
-Names and issue numbers in the following examples are placeholders.
-
-#### 7. Comment examples
-
-These examples use C/C++ syntax. Use the documentation and comment forms appropriate to other languages.
-
-##### 7.1 Public plugin interface
-
-~~~cpp
-/**
- * @brief Creates a plugin instance for the current host.
- *
- * @return A new instance, or nullptr if initialization fails.
- * @pre The host runtime has been initialized.
- *
- * @par Ownership
- * The caller must release the instance using DestroyPlugin().
- *
- * @par Lifetime
- * Destroy the instance before unloading its defining module.
- *
- * @par Threading
- * Call only from the Game Thread.
- *
- * @par Failure
- * No instance is transferred to the caller on failure.
- */
-PLUGIN_API PluginInstance* CreatePlugin();
-~~~
-
-##### 7.2 Concurrency constraints and rationale
-
-~~~cpp
-// LOCKING:
-// Do not hold the registry mutex across plugin callbacks.
-// Callbacks may re-enter the registry and deadlock.
-
-InvokePluginCallback(Plugin);
-~~~
-
-##### 7.3 ABI layout
-
-~~~cpp
-// ABI:
-// Check the v0 version and exact descriptor size before reading any fields after struct_size.
-
-struct PluginDescriptor
-{
-	uint32_t abi_version;
-	uint32_t struct_size;
-	const char* name;
-};
-~~~
-
-##### 7.4 Temporary workaround
-
-~~~cpp
-// WORKAROUND(#1234):
-// Runtime 2.x may emit duplicate shutdown events.
-// Remove when support for Runtime 2.x is dropped.
-
-if (bShutdownStarted)
-{
-	return;
-}
-~~~
-
-##### 7.5 Avoid repeating the code
-
-**Redundant comment**
-
-~~~cpp
-// Check whether the plugin is null.
-if (Plugin == nullptr)
-{
-	return Error::InvalidPlugin;
-}
-~~~
-
-**Rationale to record when it reflects the design**
-
-~~~cpp
-// A plugin may become unavailable during shutdown.
-// Report a recoverable error so the host can continue shutting down.
-
-if (Plugin == nullptr)
-{
-	return Error::InvalidPlugin;
-}
-~~~
-
-#### 8. Prohibitions and exceptions
-
-##### 8.1 Prohibited comments
-
-Exclude the following from submissions.
-
-- Comments that are known to be wrong or that disagree with actual behavior.
-- Redundant comments added just to increase comment coverage.
-- Long-lived technical debt tags without context.
-- Security or compatibility commitments that disagree with actual behavior.
-- Comments that conceal unresolved security defects.
-- Unverified claims about safety, security or thread safety used to bypass review.
-
-##### 8.2 Third-party and generated code
-
-Third-party dependencies and generated code are generally exempt from manual commenting requirements.
-
-Preserve upstream source when the only purpose of an edit would be to meet this standard.
-
-Maintain generated code documentation in the generator template, protocol definition or other source file that owns it.
-
-Legal, license and upstream requirements take precedence.
-
-#### 9. Code review and automated checks
-
-##### 9.1 Code review
-
-Authors MUST take responsibility for comments and documentation affected by new or changed code.
-
-Reviewers MUST check the relevant items based on the impact of the change. [Local checks](#run-the-local-checks)
-
-- [ ] Do new or changed public interfaces have accurate, complete documentation of their applicable contracts?
-- [ ] Do new or changed C and C++ headers and declarations meet the header standard's applicable documentation requirements?
-- [ ] Are important threading, lifetime, security and compatibility constraints explicit and verifiable?
-- [ ] Do the comments, code, tests, examples and related architecture documents agree?
-- [ ] Are debt and workarounds traceable, with clear removal conditions or items to confirm?
-- [ ] Are there obsolete, duplicated or misleading comments, or information that should stay private?
+- Start at [Docs](README.md). Keep task instructions in the guides, shared values in the reference and internal mechanisms in [Design](Design.md). State the owner, prerequisites, input, outcome and failure path for an operation.
+- Pair English `.md` with Simplified Chinese `.zh-CN.md`. Preserve public identifiers, code and filenames. Prefer relative links in the same language. Keep examples conditional on actual game exports and label illustrative content.
+- `Docs/API` and `Docs/CodingStandards` are Doxygen inputs. Link to other repository pages with absolute GitHub URLs in those inputs. Keep both SDK README files self-contained. Their only local links should work in the distributed plugin.
 
 ### Runtime performance and security
 

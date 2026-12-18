@@ -1,9 +1,11 @@
 ﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
+English | [简体中文](README.zh-CN.md)
+
 # Wasmtime for ModWASM
 
 The game statically links the [Wasmtime 48.0.11 C API](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11).
-The mod author's WASI SDK produces a standard wasm32 module. On every supported
+The mod author's WASI SDK produces a standard wasm32 module. On each configured
 target ModWASM uses Cranelift to compile that module to Pulley bytecode and
 executes it with the Pulley interpreter. Preparing the game dependency grants
 no WASI imports.
@@ -11,7 +13,7 @@ no WASI imports.
 ## Bundled packages
 
 Git tracks the headers, static library, license and `.sha256` receipt for each
-target. The plugin distribution includes all six packages. Game and Editor builds
+target. The checkout and Full distribution include all six packages. A single-platform distribution includes its matching target only. Game and Editor builds
 use the package for the target architecture directly. No separate Wasmtime
 download, Rust toolchain or Git LFS client is needed.
 
@@ -31,7 +33,7 @@ Maintainers can restore missing files from Git. To regenerate a package, run
 Select the target from the table, for example
 
 ```sh
-cmake -DWASMTIME_TARGET=Linux-x64 -P ModFramework/ThirdParty/Wasmtime/Setup.cmake
+cmake -DWASMTIME_TARGET=Linux-x64 -P UnrealPlugins/ModFramework/ThirdParty/Wasmtime/Setup.cmake
 ```
 
 [Packages.txt](Packages.txt) pins the URL and SHA-256 from the
@@ -61,7 +63,7 @@ with [`aarch64-apple-ios`](https://doc.rust-lang.org/rustc/platform-support/appl
 already available through rustup.
 
 ```sh
-cmake -DWASMTIME_TARGET=IOS-arm64 -P ModFramework/ThirdParty/Wasmtime/Setup.cmake
+cmake -DWASMTIME_TARGET=IOS-arm64 -P UnrealPlugins/ModFramework/ThirdParty/Wasmtime/Setup.cmake
 ```
 
 [BuildIOS.cmake](BuildIOS.cmake) uses the release's
