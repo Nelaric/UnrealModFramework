@@ -1,8 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackagePlan.cpp
- * @brief Selects unique package revisions and resolves the service and
- * package
- * dependency graph.
+ * @brief Order selected revisions while allowing mutual service bindings.
  */
 #include "ModLoader.h"
 
@@ -16,6 +14,9 @@ struct FPackageNode
 	int32 Candidate = INDEX_NONE;
 	int32 Incoming = 0;
 	TArray<FString> Dependents;
+	// A preference within a host rank. These edges never contribute to Incoming.
+	int32 PendingServices = 0;
+	TArray<FString> ServiceConsumers;
 };
 
 bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Need)
@@ -130,9 +131,12 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		for (const FServiceDependency& Need : Package.Extensions.Services)
 		{
 			const auto* Provider = FindReference(Need.Provider);
-			// Service bindings are resolved after all providers register. Only package dependencies
-			// constrain startup order, so mutual service calls do not form a package cycle.
-			if (Need.bRequired && (!Provider || !MeetsService(*Provider, Need)))
+			if (Provider && MeetsService(*Provider, Need))
+			{
+				++Node.PendingServices;
+				Nodes.FindChecked(Need.Provider).ServiceConsumers.Add(ModId);
+			}
+			else if (Need.bRequired)
 			{
 				OutError = ModId + TEXT(": missing or incompatible service ") + Need.Id.ToString() + TEXT(" from ") +
 				           Need.Provider;
@@ -150,8 +154,30 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 	Order.Reserve(Ids.Num());
 	while (Order.Num() < Ids.Num())
 	{
-		const FString* Next =
-		    Ids.FindByPredicate([&Nodes](const FString& Id) { return Nodes.FindChecked(Id).Incoming == 0; });
+		// Preserve the host's preferred rank and choose an available provider first within that rank.
+		// A service cycle falls back to the first package-ready candidate. No service can be called
+		// until the host has registered the entire scope.
+		const FString* Next = nullptr;
+		for (const FString& Id : Ids)
+		{
+			const auto& Candidate = Nodes.FindChecked(Id);
+			if (Candidate.Incoming != 0)
+			{
+				continue;
+			}
+			if (Next && Rank(Id) != Rank(*Next))
+			{
+				break;
+			}
+			if (!Next || Candidate.PendingServices == 0)
+			{
+				Next = &Id;
+			}
+			if (Candidate.PendingServices == 0)
+			{
+				break;
+			}
+		}
 		if (!Next)
 		{
 			TArray<FString> Unresolved;
@@ -168,6 +194,10 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		auto& Node = Nodes.FindChecked(*Next);
 		Order.Add(Node.Candidate);
 		Node.Incoming = -1;
+		for (const FString& Consumer : Node.ServiceConsumers)
+		{
+			--Nodes.FindChecked(Consumer).PendingServices;
+		}
 		for (const FString& Dependent : Node.Dependents)
 		{
 			--Nodes.FindChecked(Dependent).Incoming;

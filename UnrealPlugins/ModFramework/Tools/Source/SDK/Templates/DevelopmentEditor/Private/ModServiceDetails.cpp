@@ -9,6 +9,7 @@
 #include "DetailWidgetRow.h"
 #include "DirectoryWatcherModule.h"
 #include "Engine/Blueprint.h"
+#include "HAL/FileManager.h"
 #include "IDetailCustomization.h"
 #include "IDirectoryWatcher.h"
 #include "K2Node_FunctionEntry.h"
