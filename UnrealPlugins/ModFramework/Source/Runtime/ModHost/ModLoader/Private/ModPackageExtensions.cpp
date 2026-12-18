@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageExtensions.cpp
  * @brief Validates versioned declarations and normalizes references before
- *
  * dependency resolution.
  */
 #include "ModPackageExtensions.h"

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModService.h
  * @brief v1 service values and continuations. No guest address outlives
  * the active import.

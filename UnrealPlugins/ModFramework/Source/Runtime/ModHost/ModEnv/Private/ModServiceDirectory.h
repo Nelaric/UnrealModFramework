@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModServiceDirectory.h
  * @brief Registration, authorized cross-runtime delivery and deferred
  * results for one game session.

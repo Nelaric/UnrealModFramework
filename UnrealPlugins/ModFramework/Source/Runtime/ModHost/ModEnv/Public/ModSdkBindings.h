@@ -41,7 +41,9 @@ public:
 	~FCatalogRegistration();
 	/// A compiled game catalog has one registration owner.
 	FCatalogRegistration(const FCatalogRegistration&) = delete;
-	/// Disallow replacing the active registration by assignment.
+	/** @brief Disallow replacing the active registration by assignment.
+	 * @return Assignment is unavailable.
+	 */
 	FCatalogRegistration& operator=(const FCatalogRegistration&) = delete;
 };
 

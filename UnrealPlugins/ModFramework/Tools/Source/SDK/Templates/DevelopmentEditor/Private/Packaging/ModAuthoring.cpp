@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModAuthoring.h"
 
 #include "ModPackageImplementations.h"

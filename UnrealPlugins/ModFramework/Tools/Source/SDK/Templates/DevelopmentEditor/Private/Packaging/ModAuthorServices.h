@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAuthorServices.h
  * @brief Collect language-independent service declarations before
  * compiling the Mod.

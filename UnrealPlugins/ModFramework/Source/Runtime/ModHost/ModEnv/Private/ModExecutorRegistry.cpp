@@ -11,7 +11,7 @@ namespace Mod::Env
 {
 namespace Private
 {
-/// Heap storage keeps all borrowed addresses stable through nested registration.
+/// Heap storage keeps leases stable during nested registration.
 struct FFactorySlot
 {
 	FExecutorDescriptor Descriptor;

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Convert values field by field. Never marshal a native address, struct layout or Unreal object reference.
 #include "ModSdkBindings.h"
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModServiceNode.h
  * @brief Editor-only service calls expand to stable ModEnv functions
  * before cooking.

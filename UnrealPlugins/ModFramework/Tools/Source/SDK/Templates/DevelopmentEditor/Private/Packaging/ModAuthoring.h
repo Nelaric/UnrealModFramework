@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAuthoring.h
  * @brief Author SDK v1 adapters for an enabled executor. No game runtime
  * is linked into this module.

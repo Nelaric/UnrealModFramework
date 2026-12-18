@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Resolve declarations before activation. The registry never owns a program, receiver or World.
 #include "ModServiceDirectory.h"
 

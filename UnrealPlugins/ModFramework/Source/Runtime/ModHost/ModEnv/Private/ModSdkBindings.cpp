@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Generated SDK wrappers borrow the current executor frame. Only approved operations may leave it.
 #include "ModSdkBindings.h"
 

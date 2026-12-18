@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Canonical service declarations and bounded value projections shared with DevelopmentEditor.
 #include "ModServiceContract.h"
 

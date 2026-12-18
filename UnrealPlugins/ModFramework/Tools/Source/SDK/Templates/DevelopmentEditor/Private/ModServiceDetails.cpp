@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Service declarations are author-only metadata. Runtime lookup uses the signed projection embedded in the package.
 #include "ModServiceNode.h"
 

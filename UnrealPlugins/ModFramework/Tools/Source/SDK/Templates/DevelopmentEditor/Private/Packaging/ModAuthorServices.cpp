@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Public exchange files contain declarations only. The consumer's archive embeds the used contracts.
 #include "ModAuthorServices.h"
 

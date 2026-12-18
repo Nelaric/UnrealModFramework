@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file Adapter.h
  * @brief C++ to Wasm authoring projection. Compiled only in the generated
  * author editor.

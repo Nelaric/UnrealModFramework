@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // The Blueprint graph sees typed pins. Only compiled ModEnv calls remain in the cooked graph.
 #include "ModServiceNode.h"
 

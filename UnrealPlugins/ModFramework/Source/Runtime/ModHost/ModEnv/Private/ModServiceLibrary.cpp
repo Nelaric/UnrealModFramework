@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Generated Blueprint nodes expand to these stable entry points. Only ModEnv can open a request.
 #include "ModServiceLibrary.h"
 

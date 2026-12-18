@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Synchronous call frames never survive a service request. Async replies carry only copied values and a ticket.
 #include "ModServiceDirectory.h"
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModContract.h
  * @brief Language-neutral v1 value and method descriptions used by the
  * host and the author SDK.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModReflectedService.h
  * @brief Shared reflection rules for authoring and admitting a service
  * method.

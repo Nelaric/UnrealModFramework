@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file Adapter.h
  * @brief Reflected SDK classes use the same authoring contract with
  * asset-backed entries.

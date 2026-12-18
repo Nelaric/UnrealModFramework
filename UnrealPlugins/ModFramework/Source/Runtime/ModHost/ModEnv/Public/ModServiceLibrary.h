@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModServiceLibrary.h
  * @brief Reflected operations used by generated service nodes in cooked
  * Blueprints.

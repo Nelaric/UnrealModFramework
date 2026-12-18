@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModServiceContract.h
  * @brief The authoring editor and runtime compile the same schema and
  * canonical signature rules.

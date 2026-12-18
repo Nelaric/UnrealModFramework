@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 // Generate C++ caller projections from data-only service declarations.
 #include "ModAuthorServices.h"
 

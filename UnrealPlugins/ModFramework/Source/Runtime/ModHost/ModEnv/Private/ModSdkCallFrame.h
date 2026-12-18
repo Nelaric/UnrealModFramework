@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSdkCallFrame.h
  * @brief Scope the reflected SDK entry points to an active executor call.
  */
