@@ -10,8 +10,10 @@ import shutil
 import subprocess
 import sys
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from build_matrix import GAME_PROBES
 from common import json_object, output, require, sha256, write_json
 
 TEMPLATES = Path(__file__).with_name("Game")
@@ -93,15 +95,43 @@ class GamePipeline:
         self.inputs = self.root / "Content/cimods"
         self.editor = build(job, self.project, job.host.platform, job.host.arch, "Editor")
         self.game = build(job, self.project, self.target.platform, self.target.arch, "Game")
+        if self.target.platform == "Win64":
+            # The SDK builds child targets outside ModProbe.Target.cs. These
+            # probes consume the PE images, never the separate debug files.
+            for target in (self.editor, self.game):
+                target.environment["UnrealBuildTool_BuildConfiguration__DebugInfo"] = "None"
+                target.environment["UnrealBuildTool_BuildConfiguration__MinGameModuleSourceFilesForUnityBuild"] = "2"
 
     def build_editor(self):
-        self.editor.build()
+        if self.target.platform == "IOS":
+            # iOS needs the native reflection producer and Cook commandlet only.
+            # The actual iPhoneOS Game still builds all linked bindings.
+            self.editor.run_ubt("-MHTBootstrap", f"-Log={self.logs / 'ModProbeEditor.log'}")
+        elif self.target.platform == "Android":
+            import android_device
+
+            # The Linux Editor uses its host toolchain. Android SDK variables
+            # written to GITHUB_ENV are needed only in the next Game step.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                setup = pool.submit(android_device.prepare)
+                self.editor.build()
+                setup.result()
+        else:
+            self.editor.build()
         self.editor.verify()
 
     def build_game(self):
         if self.target.platform != "IOS":
             self.build_author_plugin()
             self.install_host_plugin(self.author_plugin())
+        if self.target.platform == "Win64":
+            # The author step already exported this precise Game variant. The
+            # newly installed Game-only plugin cannot change the Editor catalog.
+            # Keep the Game UHT, native link and final binding verification.
+            inputs = self.root / "Intermediate/ModTools/SDKContracts/HostTargets" / self.game.variant / "Metadata"
+            options = json_object(inputs / "MetadataOptions.json")
+            require(Path(options["Project"]).resolve(strict=True) == self.project, "Wrong Game metadata producer")
+            self.game.environment["UMF_METADATA_INPUTS"] = str(inputs)
         self.game.build()
         self.game.verify()
 
@@ -217,7 +247,8 @@ class GamePipeline:
         token = uuid.uuid4().hex
         hashes = [self.package_mod(key, sdk, token) for key in MODS]
         # Shipping these files as UFS data also works in mobile application sandboxes.
-        (self.inputs / "plan.txt").write_text("\n".join([token, *hashes]) + "\n", encoding="ascii")
+        group, _ = GAME_PROBES[self.target.platform]
+        (self.inputs / "plan.txt").write_text("\n".join([token, *hashes, group]) + "\n", encoding="ascii")
 
     def package_mod(self, key, sdk, token):
         name, guid = MODS[key]
@@ -313,7 +344,7 @@ class GamePipeline:
         cook_minutes = 290 if self.target.platform == "Mac" else 60
         execute(command, self.root, self.game.environment, self.logs / "cook-game.log", timeout=cook_minutes * 60)
 
-    def launch_desktop(self, token):
+    def launch_desktop(self, token, expected):
         relative = {
             "Win64": "ModProbe/Binaries/Win64/ModProbe.exe",
             "Linux": "ModProbe/Binaries/Linux/ModProbe",
@@ -345,17 +376,30 @@ class GamePipeline:
         report_path = process_log if self.target.platform == "Mac" else log
         report = report_path.read_text(encoding="utf-8-sig", errors="replace")
         require(f"UMF_LOAD_FAILED {token}" not in report, "The packaged game rejected a Mod")
-        require(f"UMF_LOAD_OK {token}" in report, "The packaged game did not confirm both Mod loads")
+        require(f"UMF_LOAD_OK {token} {expected}" in report, "Missing Mod loads or assigned Game cases")
 
     def launch_game(self):
-        token, portable, mixed = (self.inputs / "plan.txt").read_text(encoding="ascii").splitlines()
-        require(re.fullmatch("[a-f0-9]{32}", token), "Expected a unique package run ID")
         if self.target.platform == "Android":
             import android_device
 
-            android_device.launch(self.archive, token, self.logs)
+            with android_device.emulator(self.logs) as process:
+                self.confirm_load(process)
         else:
-            self.launch_desktop(token)
+            self.confirm_load(None)
+
+    def confirm_load(self, emulator):
+        token, portable, mixed, group = (self.inputs / "plan.txt").read_text(encoding="ascii").splitlines()
+        require(re.fullmatch("[a-f0-9]{32}", token), "Expected a unique package run ID")
+        suite, cases = GAME_PROBES[self.target.platform]
+        require(group == suite, "Game test group differs from the target plan")
+        expected = ",".join(cases)
+        if self.target.platform == "Android":
+            import android_device
+
+            android_device.run_on_device(emulator, android_device.select_apk(self.archive), token, expected, self.logs)
+        else:
+            self.launch_desktop(token, expected)
+        print(f"{group} passed: {expected}")
         evidence = {
             "commit": self.job.candidate["commit"],
             "run": os.environ["GITHUB_RUN_ID"],
@@ -365,6 +409,7 @@ class GamePipeline:
             "wasm": portable,
             "mixed": mixed,
             "loaded": True,
+            "cases": cases,
         }
         write_json(self.job.work / "mod-load.json", evidence)
         output("mod-load", json.dumps(evidence))

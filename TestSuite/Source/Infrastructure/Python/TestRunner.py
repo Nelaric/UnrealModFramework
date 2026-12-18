@@ -123,6 +123,26 @@ def discover_tests(root, target, ubt_platform=None):
     return sorted(tests)
 
 
+def editor_catalog(root: Path) -> dict[str, Path]:
+    """Include portable and Apple-only Editor cases without changing local platform discovery."""
+    return {
+        name: script
+        for platform in ("Win64", "Linux", "Mac")
+        for name, script in discover_tests(root, "Editor", platform)
+    }
+
+
+def ci_editor_tests(root: Path) -> list[tuple[str, Path]]:
+    """Resolve planned IDs only through the validated checkout's catalog."""
+    cases = json.loads(os.environ["CI_EDITOR_CASES"])
+    if not isinstance(cases, list) or not cases or not all(isinstance(case, str) for case in cases):
+        raise ValueError("Missing or invalid Editor case list")
+    if len(cases) != len(set(cases)):
+        raise ValueError("Duplicate Editor case in CI plan")
+    catalog = editor_catalog(root)
+    return [(case, catalog[case]) for case in cases]
+
+
 def checked_win32(result):
     if not result:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -383,8 +403,11 @@ def main(root, target):
 
     print(SEPARATOR, flush=True)
     try:
-        tests = discover_tests(root, target)
-    except (OSError, ValueError, RuntimeError) as error:
+        if target == "Editor" and os.environ.get("CI_TARGET", "").endswith("-editor"):
+            tests = ci_editor_tests(root)
+        else:
+            tests = discover_tests(root, target)
+    except (KeyError, OSError, ValueError, RuntimeError) as error:
         print(f"{target} TestSuite: Discovery failed: {error}")
         print(SEPARATOR)
         return 1

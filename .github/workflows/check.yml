@@ -32,6 +32,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
+          sparse-checkout: Scripts/CI
           persist-credentials: false
       - name: Set Up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b # v5.6.0
@@ -42,6 +43,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: source
+          sparse-checkout: TestSuite/Source
           fetch-depth: 2
           persist-credentials: false
       - name: Resolve Build and Engine Access
@@ -49,7 +51,7 @@ jobs:
         env:
           PUBLIC_READ_TOKEN: ${{ github.repository == 'Nelaric/UnrealModFramework' && github.token || '' }}
         run: python Scripts/CI/check.py prepare
-      - name: Discover Editor TestSuite Counts
+      - name: Assign Editor TestSuite Cases
         id: plan
         working-directory: source
         run: python ../Scripts/CI/check_repository.py plan-tests
@@ -207,7 +209,8 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.prepare.outputs.test-plan }}
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)[env.CI_TARGET]) }}
+          CI_SHARED_EDITOR: 'true'
           CI_RUNNER: windows-2022
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
@@ -238,7 +241,8 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.prepare.outputs.test-plan }}
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)[env.CI_TARGET]) }}
+          CI_SHARED_EDITOR: 'true'
           CI_RUNNER: ubuntu-24.04
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
@@ -269,7 +273,7 @@ jobs:
         id: target
         uses: ./.github/actions/development-target
         env:
-          CI_TEST_PLAN: ${{ needs.prepare.outputs.test-plan }}
+          CI_EDITOR_CASES: ${{ toJSON(fromJSON(needs.prepare.outputs.test-plan)[env.CI_TARGET]) }}
           CI_RUNNER: macos-15
           CI_IDENTITY: ${{ needs.prepare.outputs.identity }}
         with:
@@ -451,6 +455,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.workflow_sha }}
+          sparse-checkout: Scripts/CI
           persist-credentials: false
       - name: Aggregate Check Results
         env:

@@ -9,6 +9,11 @@ public class @NAME@Target : TargetRules
 		Type = TargetType.@KIND@;
 		DefaultBuildSettings = BuildSettingsVersion.V5;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_6;
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			// The packaged probe validates the linked PE and runtime behavior without consuming PDBs.
+			DebugInfo = DebugInfoMode.None;
+		}
 		LinuxPlatform.bDisableDumpSyms = true;
 		ExtraModuleNames.Add("ModProbe");
 	}

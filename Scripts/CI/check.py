@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from build_matrix import EDITORS, GAMES
+from build_matrix import EDITORS, GAME_PROBES, GAMES
 from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
@@ -62,7 +62,7 @@ def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def job_durations(token):
+def job_durations(token, current_job):
     repo = os.environ["GITHUB_REPOSITORY"]
     run_id = os.environ["GITHUB_RUN_ID"]
     latest = {}
@@ -80,8 +80,43 @@ def job_durations(token):
         for name, job in latest.items()
         if job["started_at"] and job["completed_at"]
     }
-    result_start = latest.get("Check Result", {}).get("started_at")
+    result_start = latest.get(current_job, {}).get("started_at")
     return durations, timestamp(result_start) if result_start else None
+
+
+def report_ci_budget(token: str) -> None:
+    """Time the longest dependency path through CI, excluding runner queues and duplicate attempts."""
+    durations, started = job_durations(token, "CI Result")
+    resolve = "Quality / Resolve Candidate"
+    quality_result = "Quality / Quality Result"
+    parallel = [
+        seconds
+        for name, seconds in durations.items()
+        if name.startswith("Quality / ") and name not in {resolve, quality_result}
+    ]
+    require(started and parallel, "Missing CI or Quality timestamps")
+    quality = durations[resolve] + max(parallel) + durations[quality_result]
+    worker = max((name for name in JOBS.values() if name != "Prepare"), key=lambda name: durations.get(name, 0))
+    finish = (datetime.now(timezone.utc) - started).total_seconds()
+    elapsed = quality + durations["Prepare"] + durations[worker] + durations["Check Result"] + finish
+    seconds = round(elapsed)
+    status = "within budget" if elapsed < 1200 else "over budget"
+    lines = [
+        "### CI critical path excluding runner queues",
+        "",
+        f"**{seconds // 60}m {seconds % 60:02d}s** through the final gate ({status}, target under 20m).",
+        "",
+        f"Longest parallel job is {worker} at {durations[worker]:.0f}s (target 1050s).",
+    ]
+    print("\n".join(lines))
+    summary(lines)
+
+
+def planned_count(cases: list[str]) -> int:
+    """Reject missing, empty and duplicate Editor manifests before accepting a job report."""
+    require(isinstance(cases, list) and cases and all(isinstance(case, str) for case in cases), "Invalid case list")
+    require(len(set(cases)) == len(cases), "Duplicate case in an Editor job")
+    return len(cases)
 
 
 def checked_counts(counts, total):
@@ -102,8 +137,7 @@ def report_tests():
     require(os.environ["CI_TARGET"].endswith("-editor"), "Only Editor jobs run TestSuite")
     kind = "Editor"
     try:
-        total = json.loads(os.environ["CI_TEST_PLAN"])[os.environ["CI_TARGET"]]
-        require(type(total) is int and total >= 0, "Invalid planned test count")
+        total = planned_count(json.loads(os.environ["CI_EDITOR_CASES"]))
     except (KeyError, TypeError, ValueError) as error:
         message = f"{kind} TestSuite: Total: ?, Passed: ?, Errors: ? (test discovery unavailable)"
         print(f"{message}: {error}", file=sys.stderr)
@@ -126,7 +160,7 @@ def report_tests():
     )
     print(message)
     summary([message])
-    return int(not complete or errors != 0)
+    return int(not complete or errors != 0 or counts["cancelled"] != 0)
 
 
 def test_summary(needs, issues):
@@ -146,8 +180,9 @@ def test_summary(needs, issues):
     for key in EDITORS:
         job = f"editor-{key}"
         name = JOBS[job]
-        total = plan.get(f"{key}-editor") if isinstance(plan, dict) else None
-        if type(total) is not int or total < 0:
+        try:
+            total = planned_count(plan[f"{key}-editor"])
+        except (KeyError, TypeError, ValueError):
             known = False
             issues.append(f"{name}: planned test count unavailable")
             lines.append(f"| {name} | ? | ? | ? | ? | ? | ? |")
@@ -161,6 +196,8 @@ def test_summary(needs, issues):
         errors = failed + not_run
         if errors:
             issues.append(f"{name}: {failed} failed, {not_run} not run")
+        if cancelled:
+            issues.append(f"{name}: {cancelled} planned cases cancelled")
         row = [total, passed, errors, failed, not_run, cancelled]
         totals = [left + right for left, right in zip(totals, row)]
         lines.append(f"| {name} | " + " | ".join(map(str, row)) + " |")
@@ -177,12 +214,13 @@ def game_summary(needs, candidate, issues):
         "",
         "### Game validation",
         "",
-        "| Target | Cook | Runtime | Build + Cook | Mod load |",
-        "| --- | --- | --- | --- | --- |",
+        "| Target | Cook | Runtime | Build + Cook | Mod load | Assigned cases |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for key, game in GAMES.items():
         job = f"game-{key}"
         build_only = game.runtime is None
+        cases = () if build_only else GAME_PROBES[game.platform][1]
         try:
             evidence = json.loads(needs[job]["outputs"]["ios-build" if build_only else "mod-load"])
             valid = (
@@ -205,6 +243,7 @@ def game_summary(needs, candidate, issues):
                 valid = (
                     evidence.get("runtime") == game.runtime
                     and evidence.get("loaded") is True
+                    and evidence.get("cases") == list(cases)
                     and is_digest(evidence.get("wasm"))
                     and is_digest(evidence.get("mixed"))
                     and evidence["wasm"] != evidence["mixed"]
@@ -217,7 +256,7 @@ def game_summary(needs, candidate, issues):
         status = "passed" if valid else "unconfirmed"
         runtime = game.runtime or "unsigned build only"
         load = "not run" if build_only else status
-        lines.append(f"| {game.label} | {game.cook} | {runtime} | {status} | {load} |")
+        lines.append(f"| {game.label} | {game.cook} | {runtime} | {status} | {load} | {', '.join(cases) or '—'} |")
     return lines
 
 
@@ -235,7 +274,7 @@ def aggregate():
     lines.extend(["", "| Job | Result | Job Duration (s) |", "| --- | --- | ---: |"])
     issues = []
     try:
-        durations, result_start = job_durations(os.environ["ACTIONS_READ_TOKEN"])
+        durations, result_start = job_durations(os.environ["ACTIONS_READ_TOKEN"], "Check Result")
     except (OSError, KeyError, ValueError) as error:
         durations, result_start = {}, None
         print(f"Could not read job durations: {error}", file=sys.stderr)
@@ -264,7 +303,7 @@ def aggregate():
     if all(name in durations for name in JOBS.values()):
         parallel_duration = max(durations[name] for job, name in JOBS.items() if job != "prepare")
         total = durations["Prepare"] + parallel_duration + elapsed
-        lines.extend([f"**Critical Path Excluding Queue Time** {total:.2f} seconds", ""])
+        lines.extend([f"**Check phase excluding queue time** {total:.2f} seconds", ""])
     lines.extend(f"- {issue.replace(chr(10), ' ')}" for issue in issues)
     lines.extend(["", f"**Overall Result** {result}"])
     summary(lines)

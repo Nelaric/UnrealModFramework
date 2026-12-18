@@ -57,10 +57,24 @@ runs:
       id: ubt
       shell: bash
       run: python Scripts/CI/build_target.py prepare-ubt
+    - name: Restore Host ModTool
+      id: tools-cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: source/UnrealPlugins/ModFramework/Tools/build/ModTool
+        key: ${{ steps.toolchain.outputs.tools-key }}
     - name: Build ModTool With Bundled Dependencies
       id: tools
+      env:
+        CI_TOOLS_HIT: ${{ steps.tools-cache.outputs.cache-hit }}
       shell: bash
       run: python Scripts/CI/build_target.py setup
+    - name: Cache Host ModTool
+      if: steps.tools-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: source/UnrealPlugins/ModFramework/Tools/build/ModTool
+        key: ${{ steps.toolchain.outputs.tools-key }}
     - name: Prepare Project And ModFramework
       id: plugin
       shell: bash
@@ -68,9 +82,14 @@ runs:
     - name: Compile Project Editor
       id: build
       shell: bash
-      run: python Scripts/CI/build_target.py build-editor
+      run: |
+        if [[ "$CI_SHARED_EDITOR" == "true" ]]; then
+          python Scripts/CI/host_editor.py
+        else
+          python Scripts/CI/build_target.py build-editor
+        fi
     - name: Verify Editor
-      if: inputs.phase == 'editor'
+      if: inputs.phase == 'editor' && steps.build.outcome == 'success' && env.CI_SHARED_EDITOR != 'true'
       shell: bash
       run: python Scripts/CI/build_target.py verify-editor
     - name: Run Editor TestSuite
@@ -88,10 +107,6 @@ runs:
       if: ${{ always() && inputs.phase == 'editor' }}
       shell: bash
       run: python Scripts/CI/check.py report-tests
-    - name: Prepare Android SDK And Emulator
-      if: env.CI_TARGET == 'android-arm64-game'
-      shell: bash
-      run: python Scripts/CI/android_device.py prepare
     - name: Build And Verify Development Game
       if: inputs.phase == 'game'
       shell: bash
@@ -113,7 +128,7 @@ runs:
       if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       shell: bash
       run: python Scripts/CI/build_target.py package-game
-    - name: Launch Packaged Game And Confirm Mod Loading
+    - name: Launch Game And Verify Assigned Probes
       if: inputs.phase == 'game' && env.CI_TARGET != 'ios-arm64-game'
       id: launch
       shell: bash

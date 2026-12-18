@@ -5,7 +5,7 @@ from Source.Infrastructure.Python.TestContext import TestContext, require
 
 def main():
     context = TestContext()
-    outputs = module_outputs(context, context.root, "Common")
+    outputs = module_outputs(context, context.base_project_root(), "Common")
     require(outputs, "No compiled Common module for this target")
     for name in ("ModTestRuntimeHeader.cpp", "ModTestExtensionHeader.cpp"):
         require(

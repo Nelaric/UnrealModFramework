@@ -172,6 +172,13 @@ def changed_generation(removed=False):
     initial = read_json(manifest)
     before = fixture.exports()
     expect_equal(key in before, removed, "Original public alias")
+    if not removed:
+        # The first pass already populated an empty directory with these inputs.
+        files = [fixture.output / entry["path"] for entry in initial["generatedFiles"]]
+        times = [path.stat().st_mtime_ns for path in files]
+        output_of(fixture.generate(), "Repeat generation without changing its inputs")
+        expect_equal(read_json(manifest), initial, "Up-to-date generation preserves the manifest")
+        expect_equal([path.stat().st_mtime_ns for path in files], times, "Unchanged files were rewritten")
     replace_once(fixture.header, new if removed else old, old if removed else new)
     output_of(fixture.generate(), "Regenerate into the same directory after editing the declaration")
     after = fixture.exports()
@@ -282,7 +289,8 @@ def rejected(process, pattern):
 
 def negative_source(case):
     f = GenerationInputs()
-    output_of(f.generate(), "Positive control before invalid source")
+    # CleanGeneration checks the unmodified input once. Only the overload
+    # case needs a distinct valid declaration before the rejection.
     if case == "DuplicateExportID":
         replace_once(f.header, '("AddValue")', '("AddValue", "GetValue")')
         diagnostic = r"duplicate|collid|conflict"

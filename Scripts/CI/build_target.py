@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -18,6 +19,7 @@ from common import (
     ENGINE_CONFIGURATION,
     ENGINE_VERSION,
     candidate_from_event,
+    engine_release_tag,
     json_object,
     output,
     require,
@@ -397,6 +399,14 @@ class Target:
             environment.update(UMF_MSVC_VERSION=toolchain["compiler"], UMF_WINDOWS_SDK_VERSION=toolchain["sdk"])
         environment.update(DOTNET_ROOT=str(dotnet.parent), UE_USE_SYSTEM_DOTNET="1")
         write_json(self.work / "toolchain-env.json", environment)
+        # The executable embeds plugin resources and public headers outside Tools.
+        # Never cache the installed SDK, the patched UBT or their download credentials.
+        paths = ("UnrealPlugins/ModFramework", "LICENSE", "NOTICE.md", "Scripts/CI/build_target.py")
+        inputs = subprocess.check_output(["git", "ls-tree", "HEAD", "--", *paths], cwd=self.source)
+        key = hashlib.sha256(inputs)
+        key.update(json.dumps(environment, sort_keys=True).encode())
+        key.update(os.environ.get("ImageVersion", "").encode())
+        output("tools-key", f"modtool-{self.host.key}-{engine_release_tag()}-{key.hexdigest()}")
 
     def environment(self, for_tests=False):
         path = self.work / "toolchain-env.json"
@@ -406,10 +416,20 @@ class Target:
         environment = {**os.environ, **toolchain, "UMF_WITH_WASMTIME": "1"}
         for token in ("GH_TOKEN", "GITHUB_TOKEN", "PUBLIC_READ_TOKEN", "SDK_TOKEN", "ACTIONS_READ_TOKEN"):
             environment.pop(token, None)
+        # Staged plugins are writable outside Git. Without this setting UBT treats
+        # every copied file as edited and breaks up the metadata build's unity units.
+        environment["UnrealBuildTool_BuildConfiguration__bUseAdaptiveUnityBuild"] = "false"
+        if self.host.platform == "Mac":
+            environment["UnrealBuildTool_BuildConfiguration__MinGameModuleSourceFilesForUnityBuild"] = "2"
+            environment["UnrealBuildTool_BuildConfiguration__DebugInfo"] = "None"
         return environment
 
     def setup(self):
         tools = self.source / "UnrealPlugins/ModFramework/Tools"
+        binary = tools / "build" / "ModTool" / f"ModTool{EXE}"
+        if os.environ.get("CI_TOOLS_HIT") == "true" and binary.is_file() and os.access(binary, os.X_OK):
+            print(f"Reusing ModTool for {self.host.key}")
+            return
         arguments = [tools / ("Build.bat" if os.name == "nt" else "Build.sh"), "--jobs", "4"]
         if os.name != "nt":
             arguments.insert(0, "sh")

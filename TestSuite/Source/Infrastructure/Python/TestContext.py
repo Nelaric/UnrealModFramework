@@ -233,6 +233,10 @@ class TestContext:
     def build_host(self):
         if os.environ.get("UMF_TEST_TOOLCHAIN", "success") != "success":
             not_run("The native toolchain required for the generated host did not complete.")
+        if self.target_type == "Editor" and os.environ.get("CI_SHARED_EDITOR") == "true":
+            self.require_base_build(self.root)
+            self.target_receipt(self.run_dir / "Host")
+            return
         if self.target_type == "Game" and os.environ.get("UMF_TEST_GAME_HANDOFF", "success") != "success":
             not_run("The CI Game host did not complete its Editor metadata handoff and link.")
         if self.target_type == "Game" and (workspace := os.environ.get("UMF_TEST_GAME_WORKSPACE")):
@@ -297,6 +301,13 @@ class TestContext:
     def built_host(self):
         self.require_stage("HostBuild")
         return self.run_dir / "Host"
+
+    def base_project_root(self) -> Path:
+        """Use the verified host's real build products when it also supplies the Editor tests."""
+        if self.target_type == "Editor" and os.environ.get("CI_SHARED_EDITOR") == "true":
+            return self.built_host()
+        self.require_base_build(self.root)
+        return self.root
 
     def require_stage(self, stage):
         if (self.run_dir / f"{stage}.ready").is_file():

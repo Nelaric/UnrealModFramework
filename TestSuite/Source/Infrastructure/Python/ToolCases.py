@@ -97,7 +97,6 @@ def full_view(script):
     f = GenerationInputs()
     from .GenerationCases import replace_once
 
-    output_of(f.generate(), "Ordinary explicit Actor projection is supported")
     replace_once(
         f.header,
         "MOD_EXPORT_API()\n\tint32 ReadOther",

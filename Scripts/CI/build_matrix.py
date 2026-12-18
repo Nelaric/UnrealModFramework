@@ -41,3 +41,12 @@ GAMES = {
     "android-arm64": Game("Android ARM64", LINUX, "Android", "arm64", "Android_ASTC", "android-emulator"),
     "ios-arm64": Game("iOS ARM64", APPLE, "IOS", "arm64", "IOS", runtime=None),
 }
+
+# The packaged probe runs each group in one session. Native link, Cook, both
+# package loads and the WASM callbacks remain mandatory on every runtime.
+GAME_PROBES = {
+    "Win64": ("selection", ("VersionPin", "DigestPin", "WrongPin", "Disabled", "PreferredOrder", "MissingRequired")),
+    "Linux": ("archive", ("Empty", "Truncated", "Magic", "InvalidPolicy", "Untrusted")),
+    "Android": ("events", ("ManualOrigin", "MemoryInput", "LoadEvents", "IndependentLeases", "SessionGrants")),
+    "Mac": ("identity", ("PackageRoot", "DistinctRevisions")),
+}
