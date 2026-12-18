@@ -1,0 +1,63 @@
+﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
+
+English | [简体中文](Compatibility.zh-CN.md)
+
+# Compatibility and limitations
+
+[Documentation](README.md) · [Migration](Migration.md) · [Game release](Reference/Tools.md) · [Troubleshooting](Troubleshooting.md)
+
+The [plugin descriptor](../UnrealPlugins/ModFramework/ModFramework.uplugin) marks this checkout as **1.0.0-beta.1**. If you are using a released build, switch to its [Git tag](https://github.com/Nelaric/UnrealModFramework/tags) in GitHub's branch selector and read that tag's README, docs, and SDK—both `main` and the online API site may reflect newer changes. Note that a version number in the descriptor alone does not mean a public release has been published.
+
+## How to read the matrix
+
+- **Official support** means an explicit commitment from the release or game publisher.
+- **Targeted** means the codebase defines a build path for it.
+- **Verified** requires recorded test results for that exact combination.
+- **Experimental** applies only where labeled so by the publisher.
+- **Unverified** covers combinations without recorded evidence.
+- **Unsupported** means a known implementation limit.
+
+CI entries below only indicate configured workflows.
+
+## Engine and build hosts
+
+| Environment | Status and requirements |
+| --- | --- |
+| UE 5.6.1 | Development and [CI baseline](../Scripts/CI/common.py). Match the author plugin's Editor platform, architecture, and BuildId. |
+| Later UE versions | Planned project targets; rebuild and qualify each upgrade. Earlier engine versions are not supported here. |
+| Windows x64, Linux x64, macOS ARM64 | Have both [host packaging definitions](../Scripts/CD/dependencies.py) and Editor CI jobs. Pick the matching host archive when published. |
+| macOS x64 | Source toolchain and game target exist, with no dedicated prebuilt host in the current release packaging matrix. |
+| Android and iOS/iPadOS | Game targets only—author on a matching desktop Editor, and cook iOS on a Mac. |
+
+## Game targets
+
+The exact `cookTarget` strings below come from the [target table](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageTargets.inl) and [mobile entries](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModContentTargets.inl). The final column reflects [check.yml](../.github/workflows/check.yml); listing a row does not imply a passing build or device verification.
+
+| Game | `cookTarget` | UE cook platform | Configured CI scope |
+| --- | --- | --- | --- |
+| Windows x64 | `Win64/x64` | `Windows` | Editor, Game |
+| Linux x64 | `Linux/x64` | `Linux` | Editor, Game |
+| macOS Intel | `Mac/x64` | `Mac` | No dedicated job |
+| macOS Apple Silicon | `Mac/arm64` | `Mac` | Editor, Game |
+| Android ARM64 | `Android/arm64` | `Android_ASTC` | Game |
+| iOS / iPadOS ARM64 | `IOS/arm64` | `IOS` | Unsigned iOS build and cook |
+
+Architectures outside this table—including Windows/Linux ARM64 game targets and iOS simulators—do not have a supported game package path. Compiler archive names or test fixture names do not widen this runtime matrix.
+
+## Execution and content
+
+| Combination | Contract or limitation |
+| --- | --- |
+| Editor / PIE | Mounting cooked Mods in an uncooked Editor requires Windows with **Allow Cooked Content in the Editor** turned on and a matching container backend. This restriction applies only to cooked content. |
+| Development / Shipping | Release publication accepts verified Game link receipts for both configs. Qualify each staged game separately, including renderer, shutdown, platform rules, and logging. |
+| Pure WASM | Ships one wasm32 payload with no `target` and no cooking. Needs a compatible game, API, and WASM backend; never falls back to guest native libraries. |
+| Assets / Blueprint | One cook target per archive, requiring approved bytes and matching UE content. Blueprint behaviors also require matching host classes in the game. |
+| Mixed | Both rule sets apply—a wrong cook target rejects the whole archive before any WASM runs. |
+| Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
+
+## Version relationships
+
+1. **Framework** — Keep host tools, runtime, generator templates, and SDK on compatible revisions. Format versions evolve independently (currently UMFMOD v7, WASM protocol v1, extension declarations v3, and packaging requests v0).
+2. **Game** — The installed project, host metadata, and Mod package must agree on `gameProjectId`. Set a persistent `ProjectID` (otherwise it falls back to the lowercased project name; a missing or invalid project version can fall back to the SDK version). Published release metadata takes its version from the release registry directory.
+3. **SDK** — By default, `baseReleaseVersion` and `sdkVersion` must match exactly. Publishers can configure version ranges for those two checks, though game ID and operation signatures still have to match. Cooked packages also match platform, architecture, cook platform, UE version down to patch, and content backend. See [ModArchiveRelease.cpp](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModArchiveRelease.cpp).
+4. **Mod** — Keep the GUID stable and bump the version on every changed release. Dependency ranges use an inclusive minimum and exclusive upper bound. Platform builds for the same Mod version can have different SHA-256 hashes, so multiplayer equivalence and save migrations require explicit game policy.

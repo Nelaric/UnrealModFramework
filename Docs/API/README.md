@@ -4,20 +4,71 @@ English | [简体中文](README.zh-CN.md)
 
 # UnrealModFramework API
 
-The published reference is generated from the public headers on `main`. Use the released game SDK for game-specific declarations. [Published API](https://docs.nelaric.com/UnrealModFramework/API/)
+The [published API reference](https://docs.nelaric.com/UnrealModFramework/API/) is generated from framework headers on `main`. Check the game publisher's SDK for the actual classes, permissions, and callbacks exposed by a given game release. Links out of the generated site open repository pages on `main`; switch to the matching Git tag for older versions.
 
-To read the reference for a particular revision, check out that revision, put Doxygen 1.18.0 on `PATH`, then run `python Scripts/run_doxygen.py` from the repository root. Open `.tools/api-docs/html/index.html`. [API development and publishing](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.md#api-documentation)
+[Documentation](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/README.md) · [Integration](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/GameDeveloperGuide.md) · [Author SDK](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) · [Configuration](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Reference/Configuration.md) · [Tools](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Reference/Tools.md) · [Troubleshooting](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Troubleshooting.md)
 
-## Blueprint behavior SDK
+## Game integration
 
-Each exported type header in `GameExport/Public` defines its reflected `UModBehavior` descendant. `<GameSDK>ModBehaviors.h` includes all generated behavior headers. Each published `Hook_Pre*`, `Hook_On*`, `Hook_Post*` and `Event_*` callback has a zero-argument Blueprint native event `ExecuteX()` and a C++ virtual `X()`. The default implementation forwards to `X()`. Call published APIs as members of the behavior. Blueprint member nodes branch on the invocation outcome. A C++ member returns `TOptional<T>` for a value-returning API or `bool` to report invocation success for a void API. Read business results according to the API's signature. An authorized alias, provider, service, or API result supplies a typed behavior reference. `BindEvent_*()` and `UnbindEvent()` use the World dispatcher. Call **Next Mod Hook** once during an authorized On override. It returns zero on success or the host continuation error. Use the regular Blueprint extension library for explicit payload and operation selection. [Mod author guide](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint)
+Search the API site by class or header name. Unless an interface says otherwise, call runtime APIs on the Game Thread.
 
-## Native SDK
+| Task | Public entry point | Contract |
+| --- | --- | --- |
+| Export a capability | `ExportMetadata`, `ModExportMacros.h` | Annotate C++ methods with `MOD_EXPORT_API`, `MOD_EXPORT_HOOK`, or `MOD_EXPORT_EVENT`. For Blueprints, use the **蓝图Mod导出** panel. |
+| Inspect a download | `Mod::Loader::InspectArchive` in `ModArchiveInspection.h` | Reads a stable file on disk once runtime config is initialized (safe on worker threads). Checks metadata and hashes without admitting or mounting. |
+| Admit packages | `Mod::Loader::IModLoaderModule::Get()` in `ModLoader.h` | `LoadPackage` accepts a path, byte span, or seekable archive; use `LoadPackageSet` or `LoadDirectory` for groups, and check `FLoadResult::Error` and `Detail`. |
+| Provide game access | `UModAPIHostSubsystem` in `ModEnv` | Register live providers, hold their registrations, and open callers in the right World or local player context. `ModAPI` enforces scope and permissions. |
+| Control a World | `UModExtensionSubsystem` in `ModEnv` | Define content slots and Patch anchors before `Prepare`. Check the return value and `IsReady`, inspect `GetFailure` or `SetFailureHandler` on failure, and call `Stop` before ending the session. |
+| Save or connect | `Mod::Extension::FModExtensionSave` and `FModNetworkHandshake` | The game provides save migrations, hooks up the pending connection handshake, and gates gameplay entry. |
 
-The SDK uses `UObject.h` and `ModInstance.h` for its native type and lifecycle interfaces. `ModReflection.h` describes the Mod's own fields and callable methods. `ModArchive.h` exposes the save and restore functions. The generated game behavior headers and `GameNativeSDK.h` contain the published game operations and Event adapters.
+When selecting packages explicitly, turn off automatic preparation. Once packages are admitted and you have a valid `Host`, `WorldExtensions`, and matching policies, the startup sequence looks like this (make sure to surface errors from both steps and clean up on failure):
 
-`UMF_OpenGameInstanceV0` starts persistent native Mod state through `UMF_GameInstanceHostV0` and `UMF_GameInstanceSessionV0`. Registering a World uses `UMF_ExtensionHostV0`, `UMF_ExtensionCallV0` and `UMF_ExtensionSessionV0`. These records are defined in `ModExtensionABI.h`. The API slot tables and their ABI fingerprint are generated independently. `UModExtensionSubsystem::ReflectNativeMod` addresses objects visible to the selected Mod's World session and writes to bounded caller-owned buffers.
+~~~cpp
+FString Error;
+if (!Host.StartExtensionSession(Selection, Grants, Error))
+{
+    return false;
+}
+if (!WorldExtensions.Prepare(MoveTemp(Policy), Error))
+{
+    WorldExtensions.Stop();
+    return false;
+}
+return WorldExtensions.IsReady();
+~~~
 
-Reflection records use little-endian integers and length-prefixed UTF-8 strings. For a list request, the reply contains a `uint32` count followed by `uint64` object IDs and type names. Type descriptions contain the type and base names, then counted property and function descriptors. Each property descriptor contains its name, flags and value tag. Each function descriptor contains its name, counted argument tags and result tag. Property reads return a tagged value. Property writes read one tagged value. Function invocation reads a `uint32` argument count followed by tagged values and returns one tagged result. The value tag order is `void`, `bool`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float`, `double`, UTF-8 string, strong Mod object ID and weak Mod object ID. Save and restore use the same versioned field archive as `Serialize` and `Deserialize`.
+## Generated SDK interfaces
 
-Game object operations use the configured World aliases and existing generated API tables. SDK type descriptors for game objects describe the public behavior type. Game properties and unexported functions have no SDK reflection entries. [Mod author guide](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#write-a-native-c20-mod)
+For an exported `AScoreBoard` Actor, a Mod includes `ScoreBoard.h` and derives its concrete extension straight from `UScoreBoardModBehavior`. Both type systems share the same class name, and the SDK only generates the operations the game actually published.
+
+| Interface | Calling `GetScore` during `Hook_PostChangeScore` |
+| --- | --- |
+| Blueprint | Override the published callback, call the inherited node on **Self**, and check the execution pin before reading the output (**Failed** signals invocation failure). |
+| Reflected UE C++ in `GameExport` | `GetScore()` returns `TOptional<int32>`, and void operations return a success `bool`—separating invocation success from the business return value. |
+| WASM C++20 | `GetScore()` returns `int32` directly and void operations return `void`. An expired binding or denied call can trap; the host tracks the active source and validates every call. |
+
+### Blueprint behavior SDK
+
+`Source/GameExport/Public/` holds the reflected `UModBehavior` subclasses, collected under `<plugin>ModBehaviors.h`. Each generated `ExecuteX()` `BlueprintNativeEvent` forwards to virtual `X()` by default. Automatic Hook and Event overrides take no parameters; when you need payload arguments, use **Register Mod Extension** with a declared contract and compatible function (`0` means success, `-1` indicates an invalid owner, thread, or bridge—keep the returned subscription token).
+
+Borrowed callback views expire as soon as the callback returns; for an independent binding, use an authorized typed Find node, provider, service, or API return value. Manage event listeners with `BindEvent_*` and `UnbindEvent`. An `On` wrapper must call **Next Mod Hook** exactly once, and must never replay a downstream operation that already committed.
+
+### WASM SDK
+
+Under `Native/Include/SDK/Public/`, include the published behavior headers along with `ModInstance.h` (lifecycle), `ModReflection.h` (Mod-owned members), and `ModArchive.h` (field archives). `GameNativeSDK.h` collects generated operations and aliases, and `ModWasmTypes.json` lists recognized parents and callbacks. The `Native` name remains in SDK paths and namespaces even though the build produces `Code/Main.wasm`.
+
+In WASM, an `On` wrapper calls `Next()` exactly once, and Event overrides are named `Event_<member>()`. Reflect only your Mod's own objects—game interaction goes through published typed calls and opaque bindings. See [WASM examples](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#wasm).
+
+## Lifecycle and failures
+
+1. `OnModLoadCompleted` initializes session-wide state; a mount notification alone does not mean any World is ready.
+2. `OnModRegister` registers subscriptions and services, and `OnModBind` resolves consumers. Only WASM lifecycle classes can declare `OnModWorldReady`. Each World gets its own instance per concrete behavior class.
+3. Drop World references in `OnModWorldClosing`. The GameInstance survives map travel, and `OnModBeforeUnload` runs before final teardown. End the session only after every World has drained.
+
+On `TModResult`, check `IsSuccess()` before calling `GetValue()`, and use `GetError()` for `Mod::API::EError`. Reacquire expired bindings, sort out `PermissionDenied` or `ReadOnly` against host policy, and regenerate on signature mismatch. Package admission errors use a separate enum, `Mod::Loader::ELoadError`.
+
+## Framework internals and migration
+
+Executor factories, generated bridges, slot tables, `ModWasmABI.h`, and wire records are framework internals—stick to the SDK's generated methods. The old native library entry point and host reflection workflow are legacy only. See [Migration](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Migration.md), [Architecture](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Design.md), and [Security](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Security.md).
+
+To build the API reference for another revision, check out that commit or tag, make sure Doxygen 1.18.0 is on `PATH`, run `python Scripts/run_doxygen.py` from the repository root, and open `.tools/api-docs/html/index.html`. See [API documentation](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Development.md#api-documentation).

@@ -4,11 +4,25 @@ English | [简体中文](Development.zh-CN.md)
 
 # Framework development
 
-Build the framework tools and TestSuite, run checks for the affected targets, and follow the project rules below. The framework targets UE 5.6.1 and later. Local development and Development CI use UE 5.6.1 as the baseline.
+This guide covers building the framework tools and TestSuite, running checks for affected targets, and following repo conventions. UMF targets UE 5.6.1 and later, with UE 5.6.1 as the local development and Development CI baseline.
+
+[Setup](#set-up-and-build) · [TestSuite](#run-testsuite) · [Local checks](#run-the-local-checks) · [Coding](#coding-standards) · [CI](#run-ci-and-qualify-a-release) · [API publishing](#api-documentation)
+
+## Repository map
+
+| Location | Responsibility |
+| --- | --- |
+| [ModFramework](../UnrealPlugins/ModFramework/) | `Source/Runtime/` holds `ExportMetadata`, `Core/HAL`, `ModAPI`, and `ModHost/` (split into archive admission, environment, and executors). `Source/Editor/` owns export tooling and UI; `Source/ModFrameworkUHT/` hooks into UHT. |
+| [ModTool](../UnrealPlugins/ModFramework/Tools/Source/README.md) | Declaration analysis, host builds, SDK generation, and packaging templates. [CLI and artifacts](Reference/Tools.md) |
+| [Distribution](../UnrealPlugins/ModExtensions_Distribution/) | Optional provider adapters, install management, profiles, settings, and publishing—independent from core. |
+| [TestSuite](../TestSuite/) · [Scripts](../Scripts/) | UE integration host and test cases, repository checks, and release tooling. |
+| [Docs](README.md) · [Contributing](../CONTRIBUTING.md) | Audience guides, [design contracts](Design.md), and branch/review rules. |
+
+Prefer general mechanisms and clear conventions, leaving game-specific policy on the host side. Keep in mind that changing an export can ripple through generated artifacts, the author plugin, runtime execution, and existing `.mod` packages—trace the full chain and either keep public IDs, reflection names, and versioned boundaries compatible or supply a migration path.
 
 ## Set up and build
 
-Use Python 3.12 and a native C++20 toolchain. Build ModTool from the repository root on the computer that runs the Editor.
+Install Python 3.12 and a native C++20 toolchain, then build `ModTool` from the repository root on the machine that runs the Unreal Editor:
 
 | Host | Toolchain | Command |
 | --- | --- | --- |
@@ -16,13 +30,13 @@ Use Python 3.12 and a native C++20 toolchain. Build ModTool from the repository 
 | Linux x64 | GNU C++ | `sh UnrealPlugins/ModFramework/Tools/Build.sh` |
 | macOS x64 / ARM64 | AppleClang from Xcode or Command Line Tools | `sh UnrealPlugins/ModFramework/Tools/Build.sh` |
 
-The build script uses the bundled CMake 4.4.5 CLI and the host C++20 toolchain to build `UnrealPlugins/ModFramework/Tools/build/ModTool/`. UHT reads libclang 21.1.8 and its shared resource headers directly from `UnrealPlugins/ModFramework/Tools/ThirdParty/libclang/`. Both dependencies are available offline.
+The build script compiles `UnrealPlugins/ModFramework/Tools/build/ModTool/` using the bundled CMake 4.4.5 CLI and your host C++20 toolchain, while UHT loads libclang 21.1.8 and its shared resource headers straight from `UnrealPlugins/ModFramework/Tools/ThirdParty/libclang/`. Both work offline.
 
-Use `ModTool --help` to find a command group and `ModTool <group> --help` to list its public commands. Run `ModTool <group> <command> --help` for that command's named options. Command-line syntax errors return status 64. Diagnostics go to standard error so callers can read results from standard output.
+Run `ModTool --help` to list command groups, `ModTool <group> --help` for commands in a group, and `ModTool <group> <command> --help` for named options. Syntax errors exit with code 64, and diagnostics go to stderr so callers can parse stdout cleanly.
 
-TestSuite searches `../UnrealPlugins` through `AdditionalPluginDirectories` and builds ModFramework and ModExtensions_Distribution directly from the repository. Remove old generated copies of either plugin under `TestSuite/Plugins/` before building. Preserve local edits in a manual installation first. The small `TestSuiteUHT` project registers the same exporter with UE 5.6, whose build tool only discovers managed build plugins in its standard search locations.
+`TestSuite` picks up `../UnrealPlugins` via `AdditionalPluginDirectories` and builds `ModFramework` and `ModExtensions_Distribution` straight from the repo. Delete any old generated copies of either plugin under `TestSuite/Plugins/` before building (back up local edits first if you installed them manually). Because UE 5.6's build tool only discovers managed build plugins in standard locations, the small `TestSuiteUHT` project registers the same exporter there.
 
-Build TestSuite with the matching UE installation. This example is for Windows x64.
+Build `TestSuite` with your matching UE install (Windows x64 example):
 
 ~~~powershell
 $engine = "C:/Program Files/Epic Games/UE_5.6"
@@ -32,46 +46,46 @@ $build = Join-Path $engine "Engine/Build/BatchFiles/Build.bat"
 & $build TestSuite Win64 Development "-Project=$project" -Architecture=x64
 ~~~
 
-On Linux or Mac run the corresponding engine build script at `Engine/Build/BatchFiles/Linux/Build.sh` or `Engine/Build/BatchFiles/Mac/Build.sh`. Pass `TestSuiteEditor` or `TestSuite`, the platform, `Development`, `-Project=<absolute TestSuite.uproject>` and `-Architecture=x64` or `-Architecture=arm64`. Use platform `Linux` for Linux x64, `LinuxArm64` for Linux ARM64, and `Mac` for either Mac architecture.
+On Linux x64 use `Engine/Build/BatchFiles/Linux/Build.sh`, and on Mac x64/ARM64 use `Engine/Build/BatchFiles/Mac/Build.sh`, passing `TestSuiteEditor` or `TestSuite`, `Linux` or `Mac`, `Development`, `-Project=<absolute TestSuite.uproject>`, and `-Architecture=x64` or `-Architecture=arm64`. See [Compatibility](Compatibility.md).
 
 ## Run TestSuite
 
-Set `UMF_SDK` to the UE installation root containing `Engine/`. Windows can also discover the engine from the project's Engine association. Set `UMF_UBT_PLATFORM`, `UMF_UBT_ARCHITECTURE` and `UMF_CONFIGURATION` when selecting a build tuple other than the native Development default. Use the entry point for the target under test from the repository root.
+Point `UMF_SDK` at the UE install root containing `Engine/` (on Windows, the runner can also detect the engine from the project's Engine association). Set `UMF_UBT_PLATFORM`, `UMF_UBT_ARCHITECTURE`, and `UMF_CONFIGURATION` if you want a build tuple other than the native Development default. Run the appropriate script from the repository root:
 
 ~~~sh
 python TestSuite/RunEditorTest.py
 python TestSuite/RunGameTest.py
 ~~~
 
-The scripts take zero arguments and prepare inputs required by the selected cases. Use the reported case ID and diagnostics to distinguish a failed assertion from discovery or prerequisite failures. Any of those produces a nonzero exit.
+Both scripts take no arguments and stage whatever inputs the selected cases need. Any assertion failure, discovery error, or missing prerequisite returns a nonzero exit code—use the reported case ID and diagnostics to tell them apart.
 
-Mac and iOS select applicable `RegressionTests` and platform-specific cases only. Directories immediately under `TestScripts/` named `Apple/`, `Mac/` or `IOS/` restrict a case to both Apple targets, macOS or iOS respectively, including regressions. Use them only for behavior that requires that platform. Guard the corresponding Unreal Automation registrations for the same platforms.
+On Mac and iOS, the runner only picks up applicable `RegressionTests` and platform-specific cases. Placing cases directly under `TestScripts/Apple/`, `TestScripts/Mac/`, or `TestScripts/IOS/` restricts them (regressions included) to both Apple targets, macOS, or iOS respectively. Only use those directories for platform-specific behavior, and guard matching Unreal Automation registrations the same way.
 
 ### Prepare packaged Game fixtures
 
-Game package cases run against a matching Cooked Game Stage and signed ModA, ModB and ModC packages. The release pin in `.github/test-mod-release.json` specifies the public `Nelaric/UMFCITestMod` fixture release. It supplies Windows and Linux Development Pak fixtures. For example, the command below checks the pinned manifest, target and digests and installs the Windows x64 fixture into a fresh directory. Choose `windows-arm64`, `linux-x64` or `linux-arm64` for the other available targets.
+Game package tests run against a matching Cooked Game Stage plus `ModA`, `ModB`, and `ModC` packages. `.github/test-mod-release.json` pins the public `Nelaric/UMFCITestMod` fixture release (Windows and Linux Development Pak fixtures). The snippet below verifies the pinned manifest, target, and hashes and installs the Windows x64 fixture into a clean folder (swap `windows-x64` for `linux-x64` on Linux; the installer also recognizes `windows-arm64` and `linux-arm64`, though those aren't in UMF's Game target table):
 
 ~~~text
 python -c "import json, sys; from pathlib import Path; sys.path.insert(0, str(Path('Scripts/CI').resolve())); from test_mod_release import install_release; install_release(json.loads(Path('.github/test-mod-release.json').read_text(encoding='utf-8')), 'windows-x64', Path('TestSuite/TestMods/Packages/Pak'))"
 ~~~
 
-The default fixture root is `TestSuite/TestMods/Packages`. If it already contains a different fixture, install into a fresh parent and set `UMF_TEST_PACKAGING_ROOT` to that parent. Under `Pak/`, the runner expects `Hosts/<UBT-platform>/<architecture>/Stage/` and its sibling `AssetRegistry.bin`, plus `PrebuiltMods/` with the signed archives and `Assets.json`. Keep source fixtures in `TestSuite/TestMods/Source/`. Use a matching staged game and the publisher's format and signing pipeline when producing a replacement fixture release.
+By default fixtures live under `TestSuite/TestMods/Packages`. If you already have another fixture there, install into a fresh parent directory and point `UMF_TEST_PACKAGING_ROOT` at it. Under `Pak/`, the runner expects `Hosts/<UBT-platform>/<architecture>/Stage/` with a sibling `AssetRegistry.bin`, plus `PrebuiltMods/` holding the fixture archives and `Assets.json`. Source fixtures live in `TestSuite/TestMods/Source/`. To build a replacement fixture release, use a matching staged game along with the publisher's packaging and signing flow.
 
 ### Add or update a case
 
-Put the Python entry point in the test module's `Common/TestScripts/`, `Editor/TestScripts/` or `Game/TestScripts/` directory. `Common` runs in both targets. The case ID is derived from the module, classification and relative path. Put shared C++ and Python utilities in TestSuite's `Common` or `Infrastructure`. Assert the observable behavior and exact rejection reason where relevant. Python unit tests outside TestSuite use `unittest` and `test_*.py`. Adding a test framework requires maintainer approval.
+Put Python test entry points under a test module's `Common/TestScripts/`, `Editor/TestScripts/`, or `Game/TestScripts/` (`Common` runs in both targets); case IDs come from the module, classification, and relative path. Shared C++ and Python helpers go in `TestSuite`'s `Common` or `Infrastructure`. Assert observable behavior and, where relevant, the exact rejection reason. Python unit tests outside TestSuite use `unittest` with `test_*.py` filenames—introducing another test framework requires maintainer approval.
 
-### Verify Native SDK changes
+### Verify WASM SDK changes
 
-Build TestSuite's host first, then publish the matching SDK. Run the generation and native host cases against that host's receipts. Inspect the SDK's `Native/Include/SDK/Public/` and compile the source Mod with its SDK-managed compiler. For a packaged integration run, rebuild out-of-date Mod fixtures against the matching release and exercise the loaded Mods through the Game target. Record standalone compiler runs, Editor and Game results, and the exact Cook, load and teardown combinations exercised.
+Build the host first, then generate the SDK for the matching Editor and run the relevant generation, packaging, and host tests with that build's receipts. Inspect `Native/Include/SDK/Public/`, the generated aliases, and `ModWasmTypes.json`. Compile guest code with the bundled compiler, test at least one WASM-only package plus affected mixed packages in a matching Game, and rebuild stale fixtures against the new SDK. Record compiler, Editor, Game, Cook, admission, and teardown coverage separately.
 
 ### Verify Blueprint behavior parents
 
-Build both the host and author SDK variants from the same exports and open the author project with the matching UE Editor. Pick the exported behavior parent, compile a Blueprint with an implemented Hook or Event that calls an exported API on Self, and package the Blueprint with its extension manifest. Verify that each author SDK type header defines its own class and includes its projected parent. Compile the host variant with the game headers present. Exercise the corresponding operation on a matching source in the game and confirm that nonmatching sources skip inherited overrides. For an On override, verify one **Next Mod Hook** call and check missing or repeated calls against the existing continuation rules. Record which projects, UE targets and Cook and load paths were exercised.
+Generate both the host and author SDK variants from the same exports and open the author project in the matching UE Editor. Subclass an exported behavior parent, compile a Blueprint with a Hook or Event override calling an exported API on **Self**, and package it with its extension manifest. Check that each author SDK type header defines its own class and includes its projected parent, and compile the host variant with the game headers present. Trigger the operation in game on a matching source, confirm nonmatching sources skip inherited overrides, and for `On` overrides verify a single **Next Mod Hook** call as well as missing/repeated continuation errors. Note which projects, UE targets, Cook paths, and load paths you ran.
 
 ## Run the local checks
 
-Run commands related to the change from the repository root. Formatting checks use Python 3.12, clang-format 18.1.8, Ruff 0.11.13 and .NET SDK 10. `dotnet tool restore` installs CSharpier 1.3.0 from the repository manifest. The two API checks below can run without building UE.
+Run the relevant checks from the repository root. Formatting relies on Python 3.12, clang-format 18.1.8, Ruff 0.11.13, and .NET SDK 10 (`dotnet tool restore` pulls CSharpier 1.3.0 from the repo manifest). Both public API checks run without building UE:
 
 ~~~sh
 python -m pip install clang-format==18.1.8 ruff==0.11.13
@@ -84,426 +98,81 @@ python Scripts/check_doxygen_style.py
 python -m unittest discover -s Scripts -p 'test_*.py'
 ~~~
 
-`check_text.py` checks encoding and line endings. `check_format.py` checks C++, UE C# and Python formatting. Ruff checks Python imports and lint rules. The public API checks validate header coverage, consumer sections and Doxygen style. Regenerate the reference when its inputs change using the [generation command](#api-documentation). Report the checks actually run and their results in the PR.
+`check_text.py` checks file encodings and line endings; `check_format.py` checks C++, UE C#, and Python formatting; Ruff checks Python imports and lint rules; and the two API checks verify header coverage, consumer sections, and Doxygen style. Whenever API doc inputs change, regenerate the reference using the [command below](#api-documentation), and list the checks you ran and their results in your PR.
 
 ## Coding standards
 
-Use the project rules and Epic's C++ standard together. Report conflicts with the exact requirements. An exception requires maintainer approval and a description of its reason, scope and alternatives. Epic requirements still apply. [Epic C++ coding standard](https://dev.epicgames.com/documentation/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine)
+Follow both these project rules and Epic's C++ coding standard. If they conflict, flag the exact rule—project exceptions need maintainer approval along with the reason, scope, and alternatives, while Epic's requirements still stand. [Epic C++ coding standard](https://dev.epicgames.com/documentation/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine)
 
 ### C++ and module boundaries
 
-- Use `Mod::` for project-owned non-reflected interfaces and types. Declare reflected types at global scope and retain UE type prefixes. `Nelaric` is optional for global names and omitted within `Mod::`. Check for name collisions.
-- Every project-authored `UCLASS`, including private, Editor and test classes, explicitly uses `MinimalAPI`. Keep class-level `*_API` macros off reflected class declarations. Export only individual non-inline members required across modules. Expose supported workflows to Blueprint.
-- Keep public headers self-contained. Put implementation headers, concrete integrations and vendor SDKs in private or optional modules. Mark dependencies public in `.Build.cs` only if public headers require them. Runtime stays independent of Editor and game-specific modules. Prohibit cycles. Record a new module's responsibility, dependencies and supported targets.
-- Use UE types for UE-facing interfaces and released C ABI types for independent native extensions. Prefer typed constants and narrow interfaces. Justify new project macros and use Epic naming. Use clang-format for C++ and CSharpier for UE C#.
+- Put project-owned non-reflected types and interfaces under `Mod::`. Declare reflected UE types at global scope with standard UE prefixes (`Nelaric` is optional globally and omitted inside `Mod::`), and watch for name collisions.
+- Mark every project-authored `UCLASS`—including private, Editor, and test classes—with `MinimalAPI`. Never put class-level `*_API` macros on reflected class declarations; export only individual non-inline members needed across modules, and expose supported workflows to Blueprint.
+- Keep public headers self-contained, and move implementation headers, concrete adapters, and vendor SDKs into private or optional modules. Only list a dependency as public in `.Build.cs` when public headers actually include it. Runtime must stay independent of Editor and game-specific modules, with no cyclic dependencies. Document each new module's role, dependencies, and supported targets.
+- Use UE types on engine-facing boundaries, preserve C ABI types/layout/ownership on existing binary boundaries, and use the versioned wire types, bounded buffers, and opaque handles from [ModWasmProtocol.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h) across WASM. Favor typed constants and narrow interfaces; justify any new macro and follow Epic naming. Format C++ with clang-format and UE C# with CSharpier.
 
 ### Readability
 
-Name values for their role and present business steps in execution order. Use named intermediate values when nested expressions would make readers reconstruct that order. Keep compatibility rules explicit and use language features where they make the intent easier to see.
+Name variables for what they represent and lay out logic in execution order. Break up nested expressions with named intermediates when readers would otherwise have to unwind them mentally. Make compatibility rules explicit, and use language features where they make intent clearer.
 
 ### Public APIs, failures and Doxygen
 
-Design ownership, calling and callback threads, scope and shutdown explicitly. Public asynchronous operations default to Game Thread callbacks. Give callers a cancellation handle, bounded work and one applicable terminal callback if supplied. State what cancellation means once work commits. Keep object lifetimes safe across asynchronous work and teardown. Return structured, stable errors for invalid external input, incompatibility and failed I/O. Assertions protect internal invariants. Report public API, package and ABI version changes and observable side effects.
+Spell out ownership, calling/callback threads, scope, and teardown rules explicitly. Public async APIs call back on the Game Thread by default; give callers a cancellation handle, bounded work, a single terminal callback when supplied, and clear semantics for canceling after work has committed, keeping object lifetimes safe across async work and teardown. Return structured, stable errors for bad external input, version mismatches, and I/O failures, reserving assertions for internal invariants. Call out any public API, package, or ABI version change and observable side effects.
 
-Place consumer operations in the first `public:` section after the class opening and reflection macro. Put any framework integration and Unreal lifecycle methods in the next `public:` section without an intervening access specifier. Keep implementation details private or protected. Framework integration conventions do not grant authorization.
+Put consumer-facing methods in the first `public:` section right after the class declaration and reflection macro, and place framework integration or Unreal lifecycle methods in the immediately following `public:` section with no other access specifier in between. Keep implementation details `private` or `protected`. Remember that framework integration hooks do not imply authorization.
 
-Document public declarations using the applicable contract and Doxygen rules. [Header file documentation standard](CodingStandards/HeaderDocumentation.md) · [Interface contracts and validation responsibility](CodingStandards/ValidationResponsibility.md) · [Source code commenting standard](#source-code-commenting-standard)
+Document public declarations per the contract and Doxygen guides: [Header file documentation standard](CodingStandards/HeaderDocumentation.md) · [Interface contracts and validation responsibility](CodingStandards/ValidationResponsibility.md) · [Source code commenting standard](#source-code-commenting-standard).
 
 ### Source code commenting standard
 
-**Document status** Proposed draft
+The [full standard](Development/SourceComments.md) details L0–L5 documentation levels, required contracts, semantic tags, ABI/concurrency examples, exceptions, and review rules. Put the authoritative contract on the declaration and explain non-obvious implementation decisions right next to the code.
 
-**Scope** Project-authored source code, public interfaces, executables, shared libraries, plugins and their technical documentation.
+### Documentation conventions
 
----
-
-#### 1. Purpose and requirement levels
-
-This standard reduces the cost of understanding, modifying, reviewing and collaborating on a large codebase. It helps developers understand responsibilities, interface contracts, design decisions and risks without reading the entire implementation, and reduces defects, compatibility breaks and security issues caused by wrong assumptions.
-
-| Level | Meaning |
-| --- | --- |
-| MUST | Required. An exception requires a reason and approval from the responsible module maintainer. |
-| SHOULD | Follow by default. A reasonable technical reason can justify an adjustment. |
-| MAY | Use as needed. |
-
-C and C++ headers follow the declaration coverage requirements in the header standard. Implementation files use comments as needed, with quality measured by accuracy, necessity, maintainability and usefulness to people who use or modify the code. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
-
-#### 2. General principles
-
-##### 2.1 Accuracy
-
-Comments MUST accurately reflect actual behavior, a valid contract or clearly identified design intent. They must give readers a reliable account of the code.
-
-##### 2.2 Informational value
-
-Comments SHOULD prioritize information that readers need to make decisions about the code.
-
-- Why (the reason for the implementation).
-- Contract (the guarantees the interface provides).
-- Constraints (conditions that are implicit in the code).
-- Invariants (conditions that must always hold).
-- Risks (possible consequences of changing the code).
-
-Avoid repeating behavior the code already expresses clearly.
-
-##### 2.3 Code first
-
-Prefer to express behavior through clear names, sound abstractions, the type system, assertions, static checks or tests when they can do so directly.
-
-Comments cannot replace necessary safety or security checks or tests.
-
-##### 2.4 Maintain comments near the code
-
-Comments MUST appear next to the code or declaration they describe.
-
-Maintain design explanations shared by files or modules in a central location and reference them from the relevant code.
-
-##### 2.5 Update documentation with the code
-
-When a change makes an existing comment, interface document, architecture description or example obsolete, update or remove the affected material in the same change.
-
-##### 2.6 Avoid redundancy
-
-Remove obsolete, incorrect, duplicated or uninformative comments promptly.
-
-Remove unused commented-out code.
-
-#### 3. Language and format
-
-- For an international open-source audience, use English in project-authored source comments, public API documentation and primary developer documentation. Quotations and localized documentation MAY use other languages.
-- Follow the existing comment syntax, formatting and documentation generation conventions for the language and module.
-- Use precise, concise and objective technical language, consistent terms and clear subjects.
-- Avoid vague wording, unnecessary separators and decorative comments.
-- Use single-line comments for short notes. Use multiline or documentation comments for complex contracts.
-- Follow project limits on comment length. Links and commands MAY exceed them where the applicable format permits an exception.
-- Keep keys, passwords, tokens, sensitive personal information and other confidential material out of comments.
-- Use placeholders for secrets in examples.
-
-#### 4. Documentation and comment levels
-
-The project uses six levels of documentation and comments. The header standard defines the required coverage for C and C++ headers at L2–L4.
-
-| Level | Subject | Requirement |
-| --- | --- | --- |
-| L0 | Project architecture | Describe executables, core libraries, plugins, processes and their relationships. Record key architecture decisions. |
-| L1 | Subsystems and modules | For major modules, describe responsibilities, scope exclusions, entry points, dependencies, lifecycle and key constraints. |
-| L2 | Source files | Document headers as required by the header standard. Explain an implementation file whose role is unclear or that involves a special platform, protocol or complex mechanism. Comment simple implementation files as needed. |
-| L3 | Classes, interfaces and data structures | Document responsibilities and applicable contracts for public types, plugin SDK types and key internal abstractions. |
-| L4 | Functions and methods | Document applicable contracts for public APIs, cross-boundary interfaces and internal functions with non-obvious behavior. |
-| L5 | Local implementation | Explain complex algorithms, special handling and important constraints next to the implementation where the code cannot express them directly. |
-
-##### 4.1 Architecture and module documentation (L0–L1)
-
-Maintain a project architecture overview. Major subsystems MUST have discoverable module documentation, such as a `README.md` in the module directory. [Framework design](Design.md)
-
-Module documentation covers the relevant topics.
-
-- Responsibilities (what the module owns).
-- Non-Responsibilities (what lies outside its scope).
-- Entry Points (primary entry points).
-- Dependencies (relationships and their direction).
-- Data Flow (where data flows).
-- Lifecycle (relevant stages and transitions).
-- Threading Model (concurrency and thread requirements).
-- Ownership (resource ownership).
-- Invariants (conditions that must hold).
-- Failure Handling (error handling and recovery).
-- Related Documents (associated technical documentation).
-
-Significant architecture decisions SHOULD have an architecture decision record (ADR) describing the context, decision, rationale and consequences.
-
-Keep specifications shared across processes, languages, dynamic libraries or plugins in one authoritative document or interface declaration. Reference that source from other locations where the contract applies.
-
-##### 4.2 File comments (L2)
-
-Where a file header is needed, summarize its responsibility, important limits and relevant modules or design documents.
-
-Follow the required Doxygen file header format for C and C++ headers. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
-
-License declarations MUST follow the project's actual licensing and copyright policies. Use the actual applicable identifier where the project uses SPDX.
-
-Preserve the license applicable to the file when adapting an example.
-
-Maintain authorship and revision history outside ordinary file headers. Retain information required by law or license terms. [Copyright and file format](#copyright-and-file-format)
-
-##### 4.3 Type, function and interface comments (L3–L4)
-
-Public interface documentation MUST let callers understand observable behavior and correct usage without reading the implementation.
-
-Place the documentation on the authoritative declaration visible to callers. Use implementation comments for implementation rationale and local constraints. Document consumer methods, Blueprint entry points, types, values and declarations used by consumers or derived types in English, on the declaration.
-
-State each applicable contract. Details that types or the published contract already express fully can be left to those sources.
-
-| Contract | Required information where applicable |
-| --- | --- |
-| Behavior and parameters | Behavior, input ranges, units, encoding, and the meaning of null and special values. |
-| Results and errors | Return values, exceptions or error codes, partial success, state after failure and recovery. |
-| Preconditions and postconditions | Conditions that callers must satisfy and guarantees after the call completes. |
-| Ownership and lifetime | Allocation and release responsibilities, borrowing, validity and handle invalidation. |
-| Concurrency and reentrancy | Thread safety, thread affinity, lock requirements, callback threads, blocking and reentrancy restrictions. |
-| Side effects and state | External I/O, global state, events, resource consumption and state transitions. |
-| Complexity and timing | Complexity, timeouts, cancellation, ordering or performance guarantees that materially affect callers. |
-| Compatibility and security | API, ABI or protocol stability, deprecation and migration, trust boundaries and security preconditions. |
-
-Use native or project-selected documentation tools and formats, such as Doxygen for C/C++ or PEP 257 docstrings for Python.
-
-Use the header standard's required Doxygen forms and fields for C and C++ declaration documentation. [Header file documentation standard](CodingStandards/HeaderDocumentation.md)
-
-Simple, unambiguous internal accessors defined only in implementation files can rely on their names.
-
-##### 4.4 Local implementation comments (L5)
-
-Record necessary non-obvious information next to the relevant implementation in these cases, including in inline and template bodies defined in headers.
-
-- Key reasoning in complex algorithms.
-- Special branches and edge cases.
-- Synchronization mechanisms and lock order.
-- Memory or resource safety reasoning.
-- Platform compatibility handling.
-- Temporary workarounds.
-- Performance optimizations with a material impact.
-
-For a long explanation, summarize it in the code and reference the fuller design document, test or benchmark.
-
-#### 5. Additional requirements for cross-boundary and plugin interfaces
-
-Multiple executables and independently released plugins have greater compatibility and lifecycle risks at their boundaries.
-
-Authoritative interface documentation MUST cover the applicable information below.
-
-| Boundary | Required information |
-| --- | --- |
-| Plugin lifecycle | Loading, initialization, operation, shutdown and unload order. Constraints involving active calls, callbacks and background tasks during unload. |
-| API / ABI | Versions, stability commitments, calling conventions, data layout, extension rules and compatibility strategy. |
-| Cross-module resources | Allocation and release responsibilities, release functions, handle validity, error propagation and exception handling within the owning module. |
-| IPC / network protocols | Message formats, version negotiation, encoding, ordering, timeouts, retries, idempotency and unknown message handling. |
-| CLI and configuration | Argument and configuration semantics, configuration defaults and precedence, exit codes, output conventions and migration. |
-| Events and asynchronous work | Calling threads, event order, reentrancy, cancellation, completion notifications and failure handling. |
-| Security boundaries | Input trust levels, permission requirements, validation location, isolation assumptions and safe failure behavior. |
-
-Changes that affect these contracts MUST update the authoritative documentation and follow project compatibility rules for review, testing and any necessary migration or version management.
-
-Compatibility and security guarantees require safeguards beyond comments.
-
-#### 6. Semantic comment tags
-
-Use consistent uppercase tags for important implementation constraints, temporary changes and technical debt.
-
-Tags are project conventions. A language's documentation tool MAY treat them as ordinary comment text.
-
-| Tag | Use |
-| --- | --- |
-| `NOTE:` | Non-obvious additional information. |
-| `RATIONALE:` | Reasons and trade-offs behind a design decision. |
-| `TODO:` | Specific work yet to be completed. |
-| `FIXME:` | A known defect or incorrect behavior. |
-| `HACK:` | A temporary implementation compromise. |
-| `WORKAROUND:` | A measure that works around an external defect. |
-| `WARNING:` | An important risk when calling or modifying code. |
-| `INVARIANT:` | A condition that must remain true. |
-| `SAFETY:` | Safety preconditions and reasoning about correctness. |
-| `SECURITY:` | Security constraints and trust boundaries. |
-| `LOCKING:` | Synchronization, lock coverage and lock order. |
-| `LIFETIME:` | Object lifecycle and validity. |
-| `OWNERSHIP:` | Resource ownership. |
-| `PERF:` | A non-obvious performance design or reason for an optimization. |
-| `COMPAT:` | A compatibility constraint. |
-| `ABI:` | A binary interface restriction. |
-| `DEPRECATED:` | Deprecation rationale and migration path. |
-| `SEE:` | Related code, tests or design documentation. |
-
-##### 6.1 Tag management
-
-Choose a tag that matches the meaning and include the explanation.
-
-Long-lived `TODO`, `FIXME`, `HACK` and `WORKAROUND` comments MUST reference a trackable issue or equivalent task record.
-
-For a temporary workaround, describe the cause and removal condition. If the condition is unknown, record what needs confirmation.
-
-Use `DEPRECATED` with the language's deprecation mechanism and describe the replacement interface or migration path when one exists.
-
-Follow the project's security reporting and restricted tracking process for security issues.
-
-##### 6.2 Tag format
-
-~~~text
-TAG: explanation
-
-TAG(issue-reference): explanation
-~~~
-
-Issue numbers, documentation paths and other references MUST identify existing records.
-
-Names and issue numbers in the following examples are placeholders.
-
-#### 7. Comment examples
-
-These examples use C/C++ syntax. Use the documentation and comment forms appropriate to other languages.
-
-##### 7.1 Public plugin interface
-
-~~~cpp
-/**
- * @brief Creates a plugin instance for the current host.
- *
- * @return A new instance, or nullptr if initialization fails.
- * @pre The host runtime has been initialized.
- *
- * @par Ownership
- * The caller must release the instance using DestroyPlugin().
- *
- * @par Lifetime
- * Destroy the instance before unloading its defining module.
- *
- * @par Threading
- * Call only from the Game Thread.
- *
- * @par Failure
- * No instance is transferred to the caller on failure.
- */
-PLUGIN_API PluginInstance* CreatePlugin();
-~~~
-
-##### 7.2 Concurrency constraints and rationale
-
-~~~cpp
-// LOCKING:
-// Do not hold the registry mutex across plugin callbacks.
-// Callbacks may re-enter the registry and deadlock.
-
-InvokePluginCallback(Plugin);
-~~~
-
-##### 7.3 ABI layout
-
-~~~cpp
-// ABI:
-// Check the v0 version and exact descriptor size before reading any fields after struct_size.
-
-struct PluginDescriptor
-{
-	uint32_t abi_version;
-	uint32_t struct_size;
-	const char* name;
-};
-~~~
-
-##### 7.4 Temporary workaround
-
-~~~cpp
-// WORKAROUND(#1234):
-// Runtime 2.x may emit duplicate shutdown events.
-// Remove when support for Runtime 2.x is dropped.
-
-if (bShutdownStarted)
-{
-	return;
-}
-~~~
-
-##### 7.5 Avoid repeating the code
-
-**Redundant comment**
-
-~~~cpp
-// Check whether the plugin is null.
-if (Plugin == nullptr)
-{
-	return Error::InvalidPlugin;
-}
-~~~
-
-**Rationale to record when it reflects the design**
-
-~~~cpp
-// A plugin may become unavailable during shutdown.
-// Report a recoverable error so the host can continue shutting down.
-
-if (Plugin == nullptr)
-{
-	return Error::InvalidPlugin;
-}
-~~~
-
-#### 8. Prohibitions and exceptions
-
-##### 8.1 Prohibited comments
-
-Exclude the following from submissions.
-
-- Comments that are known to be wrong or that disagree with actual behavior.
-- Redundant comments added just to increase comment coverage.
-- Long-lived technical debt tags without context.
-- Security or compatibility commitments that disagree with actual behavior.
-- Comments that conceal unresolved security defects.
-- Unverified claims about safety, security or thread safety used to bypass review.
-
-##### 8.2 Third-party and generated code
-
-Third-party dependencies and generated code are generally exempt from manual commenting requirements.
-
-Preserve upstream source when the only purpose of an edit would be to meet this standard.
-
-Maintain generated code documentation in the generator template, protocol definition or other source file that owns it.
-
-Legal, license and upstream requirements take precedence.
-
-#### 9. Code review and automated checks
-
-##### 9.1 Code review
-
-Authors MUST take responsibility for comments and documentation affected by new or changed code.
-
-Reviewers MUST check the relevant items based on the impact of the change. [Local checks](#run-the-local-checks)
-
-- [ ] Do new or changed public interfaces have accurate, complete documentation of their applicable contracts?
-- [ ] Do new or changed C and C++ headers and declarations meet the header standard's applicable documentation requirements?
-- [ ] Are important threading, lifetime, security and compatibility constraints explicit and verifiable?
-- [ ] Do the comments, code, tests, examples and related architecture documents agree?
-- [ ] Are debt and workarounds traceable, with clear removal conditions or items to confirm?
-- [ ] Are there obsolete, duplicated or misleading comments, or information that should stay private?
+- Use [Docs/README.md](README.md) as the entry point: keep step-by-step workflows in the guides, shared keys/CLI reference under `Reference/`, and internals in [Design](Design.md). For every operation, state who owns it, its prerequisites, inputs, outcomes, and failure paths.
+- Keep English `.md` and Simplified Chinese `.zh-CN.md` files paired. Leave public identifiers, code, and filenames untouched, prefer relative links within the same language, and clearly mark tutorial examples as depending on real game exports.
+- Because `Docs/API` and `Docs/CodingStandards` feed into Doxygen, link outside those folders using absolute GitHub URLs. Keep both SDK READMEs self-contained so every local link works inside the distributed plugin.
 
 ### Runtime performance and security
 
-Keep blocking I/O off Tick, network callbacks and other hot paths. Bound allocations, work, queues, timeouts and retries. Retry only safe-to-repeat operations and propagate cancellation where supported. Preserve UE replication and stop callbacks before their owner shuts down. Document cost and bounds for hot-path exceptions.
+Never run blocking I/O on Tick, network callbacks, or other hot paths. Put hard bounds on allocations, work, queues, timeouts, and retries—only retry idempotent operations and propagate cancellation where supported. Respect UE replication, stop callbacks before their owner tears down, and document costs and bounds for any hot-path exception.
 
-Treat Mod files, configurations and remote data as untrusted. Validate limits, paths, identities and grants at their boundary. Keep credentials and personal data out of artifacts and logs. Authorize and audit sensitive operations without recording secret material. Use the `ng.` prefix for project console commands.
+Treat all Mod files, configs, and remote data as untrusted: validate limits, paths, identities, and grants at the boundary. Keep credentials and personal data out of artifacts and logs, authorize and audit sensitive operations without logging secrets, and prefix project console commands with `ng.`.
 
 ### Python
 
-Use four-space indentation, the pinned Ruff formatter and import sorting. CI uses Python 3.12. Packaging scripts and `TestSuite/TestMods/Source/AuthorAssets.py` also target Python 3.11. Keep existing entry points and test IDs stable.
+Use 4-space indentation with the pinned Ruff formatter and import sorting. CI runs Python 3.12, while packaging scripts and `TestSuite/TestMods/Source/AuthorAssets.py` also target Python 3.11. Keep existing entry points and test IDs stable.
 
-Provide accurate input and result annotations for new or changed public interfaces. Use `Any` for genuinely arbitrary values. Write clear English contract documentation using PEP 257 docstrings. Use explicit imports, justify a wildcard or Ruff suppression and prefer the standard library. Use a `main()` entry point under the module entry guard, specify text encoding, close resources with context managers, and report command failures through a nonzero exit and stderr diagnostics. Pass argument sequences to child processes and use a shell only when shell semantics are needed. [PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/)
+Annotate inputs and return types accurately on new or modified public interfaces (reserving `Any` for genuinely arbitrary values) and write clear English PEP 257 docstrings. Prefer explicit imports and the standard library, justifying any wildcard import or Ruff suppression. Structure CLI scripts with a `main()` guard, explicit text encodings, context managers for resources, nonzero exit codes with stderr diagnostics on failure, and argument lists for subprocesses (only using a shell when shell semantics are genuinely needed). [PEP 8](https://peps.python.org/pep-0008/) · [PEP 257](https://peps.python.org/pep-0257/)
 
 ### Copyright and file format
 
-Use `Copyright (c) <first-publication year> Nelaric Contributors` in the first legal comment position. Keep a required shebang or directive first. Use the repository notice for formats that forbid comments. Preserve license text and third-party attribution.
+Put `Copyright (c) <first-publication year> Nelaric Contributors` in the first legal comment slot (keeping required shebangs or directives on line 1; formats without comments rely on the repo notice). Keep license text and third-party attribution intact.
 
-Project Markdown, C++ source and headers, UE C# and the root license use UTF-8 with BOM and CRLF. C++ and UE C# use tabs with a width of four. Python, JSON, YAML, INI and tool configuration use UTF-8 without BOM and LF. Use a final newline and omit trailing whitespace.
+Markdown, C++ source/headers, UE C#, and the root `LICENSE` use UTF-8 with BOM and CRLF (C++ and UE C# use 4-column tabs). Python, JSON, YAML, INI, and tool configs use UTF-8 without BOM and LF. End every file with a newline and strip trailing whitespace.
 
 ## Run CI and qualify a release
 
-CI checks naming, formatting, Python code, workflow configuration, API documentation and native tools for pull requests targeting `main`. Configure **Settings → Actions → General → Require approval for all external contributors**. GitHub decides which runs require approval based on the PR author and the user who triggered the event. Repository and organization members can be exempt.
+CI checks naming, formatting, Python lint/tests, workflow configs, API docs, and native tools on pull requests to `main`. Under **Settings → Actions → General**, enable **Require approval for all external contributors**—GitHub decides when approval is needed based on the PR author and event trigger (repo/org members may be exempt).
 
-When a PR shows **Awaiting approval**, review the current changes in **Files changed**, including workflows, build scripts and tests. Open **Merge status** and click **Approve workflows to run**. GitHub holds the entire PR workflow until approval. Review new commits before approving their runs. Code review for merging remains separate.
+When a PR shows **Awaiting approval**, inspect **Files changed** (especially workflows, build scripts, and tests), then open **Merge status** and click **Approve workflows to run**. GitHub holds the whole workflow until approved, and new pushes require fresh review before re-approval; normal merge review remains separate.
 
-Open the PR's **Checks** tab to see the three Editor and five Game jobs in the same **CI** run as Quality and Native Tools. This applies to internal, fork and Dependabot PRs. **CI Result** requires the full matrix for the current test merge. If `main` moves, update the PR branch to generate a new candidate.
+In the PR's **Checks** tab, the three Editor jobs and five Game jobs run under the same **CI** workflow alongside Quality and Native Tools for internal, fork, and Dependabot PRs alike. The required **CI Result** check needs the full matrix to pass for the current merge commit—if `main` advances, update the PR branch to refresh it.
 
-**SDK Access** runs separately on `main` and supplies only encrypted SDK resources. Each platform requests its own files when its runner starts. The helper checks the current run, attempt, job and candidate, then encrypts the installer files and temporary download URLs to that job's public key. The client checks the issuer and digests and discards the private key before the build. A re-run creates fresh requests. If SDK setup fails, inspect **Receive SDK** on the affected job and the corresponding **SDK Access** run in Actions.
+**SDK Access** runs separately on `main` and serves only encrypted SDK assets. As each platform runner starts, it requests its own files; the helper checks the run, attempt, job, and candidate, then encrypts the installer files and short-lived download URLs to that job's public key. The client checks the issuer and digests and wipes the private key before building, and re-runs generate fresh requests. If SDK setup fails, check **Receive SDK** on the failing job alongside the matching **SDK Access** run in Actions.
 
-Restrict the `development-engine` environment to the `main` branch and keep `UMFCI_READ_TOKEN` there with read access to the private SDK repository. The helper must never execute PR code. Approved builds can read the installed SDK, so review how the changes use it and what they publish. Do not log signed URLs or upload the SDK, keys or decrypted manifests.
+Keep the `development-engine` environment restricted to `main`, storing `UMFCI_READ_TOKEN` there with read-only access to the private SDK repo. The helper must never run PR code. Because approved builds can read the installed SDK, review how changes interact with it and what artifacts they upload—never log signed URLs or upload the SDK, keys, or decrypted manifests.
 
-Record the tested engine, platform, configuration and results for a release. Use actual staged game and authoring SDK runs to qualify the target's package loading, World behavior and teardown. Test the selected backend and renderer on each published combination. Development CI's Development targets and the prebuilt Pak fixtures cover their own combinations.
+For any release, record the exact engine build, platform, configuration, and test outcomes. Qualify package loading, World behavior, and teardown against actual staged games and author SDK builds, testing each shipped backend and renderer. Development CI's Development targets and prebuilt Pak fixtures only cover their own combinations.
 
 ## API documentation
 
-Put Doxygen 1.18.0 on `PATH` and run the following from the repository root with Python 3.12. Open `.tools/api-docs/html/index.html`. The default build treats Doxygen warnings as errors. Regenerate from the exact commit or tag when consulting a different framework revision.
+Put Doxygen 1.18.0 on `PATH`, run the command below from the repository root with Python 3.12, and open `.tools/api-docs/html/index.html`. By default, Doxygen warnings fail the build. Check out the exact commit or tag if you want docs for a different revision:
 
 ~~~sh
 python Scripts/run_doxygen.py
 ~~~
 
-API Pages uses publishing mode (`python Scripts/run_doxygen.py --publish`). GitHub Actions builds and deploys the reference from `main` pushes or manual workflow runs when `API_PAGES_ENABLED=true`. The project uses GitHub Actions as its Pages source. The organization site `Nelaric/nelaric.github.io` owns `docs.nelaric.com` and the project inherits its domain with its repository path. Leave the project's own custom domain unset.
+GitHub Pages builds in publish mode (`python Scripts/run_doxygen.py --publish`) from `main` pushes or manual runs whenever `API_PAGES_ENABLED=true`, using GitHub Actions as the Pages source. `Nelaric/nelaric.github.io` owns `docs.nelaric.com`, and this repo inherits it under its repository path—leave the repository's own custom domain unset.
 
-For initial organization setup, publish the files in `Setup/OrganizationPages/` from the organization site repository's default branch root. Preserve unrelated routes on an existing site. Point the `docs` CNAME record to `nelaric.github.io` and enable HTTPS after domain validation. The framework's project root redirects to `API/`. [Published API](https://docs.nelaric.com/UnrealModFramework/API/)
+For initial org-site setup, publish `Setup/OrganizationPages/` at the root of the organization site repo's default branch (preserving unrelated routes), point the `docs` CNAME at `nelaric.github.io`, and turn on HTTPS once verified. The project root redirects to `API/`. [Published API](https://docs.nelaric.com/UnrealModFramework/API/)

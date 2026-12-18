@@ -4,89 +4,94 @@ English | [简体中文](README.zh-CN.md)
 
 # Mod author guide
 
+This guide ships directly inside each game SDK. The game publisher provides the supported game build, Editor build, exported operations, download channel, and installation rules. The names in the `ScoreEcho` examples below are illustrative—replace them with the actual declarations from **your** SDK.
+
+[Setup](#install-the-game-sdk) · [First Mod](#first-mod) · [Blueprint](#create-a-mod-behavior-blueprint) · [WASM](#wasm) · [Declarations](#declare-and-bind-extensions) · [Install](#install) · [Diagnostics](#diagnostics) · [Automation](#headless-packaging)
+
 ## Install the game SDK
 
-Use the UE Editor build, platform and architecture specified by the game's publisher. Copy the complete author plugin into your standalone Mod project's `Plugins/` directory. If the release contains a `Plugins/` directory, copy its contents together and enable the game SDK and development editor plugins. Keep the supplied resources with the plugin that owns `DevelopmentEditor`.
+1. Match the game release, UE Editor **BuildId**, OS, and architecture specified by the publisher. If you plan to cook assets, install the matching UE platform components and SDK (iOS/iPadOS requires a Mac).
+2. Create a dedicated UE project for each Mod. For the example below, pick **Games → Blank → Blueprint**, name it `ScoreEcho`, leave Starter Content unchecked, and close the Editor. Project names must start with an ASCII letter followed by up to 63 ASCII letters, digits, or underscores, and must not collide with any installed plugin name.
+3. Copy the SDK plugin folder into `Plugins/` next to your `.uproject` (if the release ships a `Plugins/` directory with multiple plugins, copy all of them together). Enable them under **Edit → Plugins**, restart, and verify that **打包Mod** appears on the Level Editor toolbar. Keep the bundled compiler, libraries, and resources inside the plugin that provides `DevelopmentEditor`.
 
-The C++ implementations in a `.mod` file share one standard WASM module. A WASM-only package runs on any supported target with compatible game and SDK versions. Including a Blueprint, map or other UE asset ties the entire package to the selected platform and architecture.
+~~~text
+ScoreEcho/
+  ScoreEcho.uproject
+  Config/DefaultGame.ini
+  Plugins/
+  Content/
+  Source/ScoreEcho/Public/
+  Extensions.json
+  Saved/PackagedMods/
+~~~
 
-| Project contents | Packaging work |
+`Source/` holds C++ code, `Content/` holds UE assets, and `Extensions.json` holds extra manifest declarations—only create the ones you need. Packaging automatically writes your Mod GUID into `Config/DefaultGame.ini` and creates `Saved/PackagedMods/`. Keep the author SDK separate from the game's host plugin.
+
+| What you supply | What the SDK does |
 | --- | --- |
-| Blueprints or assets only | Cook UE content without invoking the WASM compiler. |
-| SDK C++ only | Compile and link one WASM module. No content cook is needed. |
-| SDK C++ and UE content | Compile WASM, cook for one target and publish both payloads in the same file. |
+| Blueprint or other UE content | Cooks for one target platform without invoking the WASM compiler. |
+| SDK C++ only | Compiles a single wasm32 module shared by all classes in the Mod, skipping Cook. |
+| Both | Packs both payloads into one target-specific `.mod` archive. |
+
+## First Mod
+
+If the game exposes a scoreboard with a `ChangeScore` Post Hook and a `GetScore()` API, save the header below as `Source/ScoreEcho/Public/ScoreEchoBehavior.h` (requires WASM authoring tools in the SDK; for a Blueprint-only SDK, skip ahead to the next section):
+
+~~~cpp
+#pragma once
+#include "ScoreBoard.h"
+#include "ScoreEchoBehavior.generated.h"
+
+UCLASS()
+class UScoreEchoBehavior : public UScoreBoardModBehavior
+{
+    GENERATED_BODY()
+
+public:
+    void Hook_PostChangeScore() override
+    {
+        UE_LOG(LogTemp, Log, TEXT("ScoreEcho score=%d"), GetScore());
+    }
+};
+~~~
+
+Leave `Content/` empty, click **打包Mod**, and install the `.mod` from `Saved/PackagedMods/` as shown under [Install](#install). Trigger a score change in game and check the log for `ScoreEcho score=` with the updated value. If your game doesn't expose that Hook, pick a callback from `ModWasmTypes.json`—or use the `UModInstance` lifecycle class below to log without needing any game Actor.
 
 ### Choose an extension parent
 
-Use **Mod Instance** (`UModInstance`) for GameInstance state or a published SDK behavior class for World behavior. Each concrete Mod extension must derive directly from an approved SDK class. The SDK's own inheritance chain remains available. Multiple C++ classes and multiple Blueprints in one Mod may share the same SDK parent. Each has its own instance and registered overrides. For example, a C++ counter and a Blueprint display can both receive the same event. Existing Hook and Event ordering applies across both languages.
+Subclass **Mod Instance** (`UModInstance`) for GameInstance-scoped state, or a published SDK behavior class for World behavior. Every concrete Mod extension must inherit directly from an approved SDK parent (the SDK's own inheritance chain still works). A single Mod can define multiple C++ and Blueprint subclasses under the same SDK parent, each getting its own instance and callbacks—for instance, a C++ counter and a Blueprint display can listen to the same event, sharing the same cross-language Hook and Event ordering.
 
-Do not derive an extension from another Mod extension, including a Blueprint from a Mod C++ class. Use ordinary helpers for shared implementation. Game access goes through published functions and the objects supplied by the host. Game object properties are not exported. Mod variables, declared value arguments and event payloads remain available.
-
-## Create the content
-
-Use one UE project per Mod. Save assets and maps under the project's `Content/` directory. The project name identifies the Mod. It must start with an ASCII letter and contain at most 64 ASCII letters, digits or underscores. The packager maps project content from `/Game/` to a package root named after the project.
-
-For Blueprint lifecycle callbacks, create a concrete Blueprint derived directly from **Mod Instance** in the project content. The packager collects eligible classes automatically.
+Never inherit one Mod extension from another (including deriving a Blueprint from a Mod C++ class); put shared logic in plain helper classes instead. All game interaction goes through published functions and host-provided objects—raw game object properties aren't exported, while your Mod's own variables, value arguments, and event payloads work normally.
 
 ## Create a Mod behavior Blueprint
 
-The SDK defines UE behavior classes under `Source/GameExport/Public`. For example, `BP_ThirdPersonCharacter.h` can declare `UBP_ThirdPersonCharacterModBehavior` and include the SDK parent header `ExampleCharacter.h`. Keep using UE's Blueprint compiler and Cook. The generated `ExecuteHook_PostInit()` entry dispatches the **Hook_PostInit** override.
+The generated `GameExport` module exposes reflected behavior parents under `Source/GameExport/Public/` (the game build must include their matching host definitions). In our example, `AScoreBoard` produces `ScoreBoard.h`, `UScoreBoardModBehavior`, and the Blueprint picker label **ScoreBoard Mod Behavior**; a published Blueprint projection named `BP_ScoreBoard` produces `BP_ScoreBoard.h` and `UBP_ScoreBoardModBehavior`.
 
-1. In the Content Browser, create a **Blueprint Class**. Under **All Classes**, search for an exported behavior parent such as **BP_ThirdPersonCharacter Mod Behavior**. Save the new Blueprint in the project content.
-2. In **My Blueprint → Functions → Override**, choose a published event such as `Hook_PostInit`. Inside the override, call the inherited **Switch Character Gender** member node on **Self**. Use the node's **Failed** execution branch to handle an invocation failure. Read business results from the outputs defined by the API. Blueprint variables belong to the Mod behavior instance for that World.
+1. In **Content Browser → Blueprint Class → All Classes**, pick **ScoreBoard Mod Behavior** and save a concrete Blueprint under `Content/`.
+2. Open **My Blueprint → Functions → Override → Hook_PostChangeScore**, search for the inherited `GetScore` node on **Self**, pass its output to **Print String** on success (in a development build), and handle the **Failed** branch separately. Compile and save.
+3. Package for the game's target, have the publisher approve the archive hash before installing, and trigger the score change. If both the C++ and Blueprint examples are loaded, both fire independently.
 
-SDK-generated overrides supply the published Hook or Event ID and signature when registering the callback.
+Generated overrides wire up their ID and signature automatically and dispatch via `ExecuteHook_PostChangeScore()` (with no payload pins). Member APIs run against the active callback source during synchronous dispatch—always handle invocation failure before reading business results. Inside an `On` **wrapper**, call **Next Mod Hook** exactly once; plain observers don't call it.
 
-During World preparation, the host activates each concrete implementation independently. Member APIs on the active behavior use the source of that synchronous callback. Call **Next Mod Hook** exactly once in a `Hook_On*` override. The host checks that the Hook supports Wrap and applies any per-Mod grant restriction. The generated overrides carry no payload pins. To consume a declared payload or request a different supported operation, use the explicit binding below.
+Outside a callback, acquire objects through an authorized alias, provider, service, or API return value (borrowed bindings expire as soon as the callback returns). A World binding can listen to one source with `BindEvent_*()` and unsubscribe via `UnbindEvent()` using the returned token. Bind delegates on your Mod instance, behaviors, or objects they own. When upgrading older graphs, swap old source-getter and static-call nodes for member calls and recompile.
 
-In a C++ override the same call uses the ordinary member syntax.
+## WASM
 
-```cpp
-void Hook_PostInit() override
-{
-	SwitchCharacterGender(true);
-}
-```
+Put your C++20 Mod code under `Source/<Module>/` in the standalone project, include the generated SDK behavior headers, and keep each `.generated.h` include last. The SDK gathers those units, generates registration and factory code, and compiles everything into wasm32; at runtime, the host checks every callback's channel, signature, stage, and grants.
 
-Outside a callback, use a game-authorized alias, a typed World provider or service, or an object returned by a published function. Check the failure branch before using a result. The binding expires with its source, Mod or World. Borrowed objects expire when the callback returns.
+A C++-capable SDK ships `Native/Include/SDK/Public/GameNativeSDK.h`, `ModWasmABI.h`, `ModWasmTypes.json`, and a host-matched compiler under `Resources/Toolchains/Wasm/`. When assembling the SDK, the publisher can point `WASI_SDK_PATH` at an extracted compatible WASI SDK or let the tool provision the pinned WASI SDK 33 archive. As an author, you just use the bundled Clang, wasm-ld, headers, and static libs directly.
 
-Bind a delegate using the behavior's `BindEvent_*()` member and remove it using `UnbindEvent()` with the returned subscription token. A bound object receives only its own events. Bind delegates on the Mod instance, its behaviors, or their owned objects. Retain a World binding to subscribe to a particular game object. Recompile graphs using the previous SDK's source getter and static call nodes with the new member nodes.
+Code runs in a single-threaded C++20 subset with RTTI enabled and C++ exceptions disabled, using the SDK's explicit initialization and exports. Because the host exposes no WASI OS environment, avoid filesystem, network, threading, and native UE library dependencies—if linking complains about an unsupported import or undefined symbol, drop the dependency or switch to a published game API.
 
-## Declare and bind extensions
-
-Store declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots or patches in `Extensions.json` at the project root. The packager reads it automatically. Set `schemaVersion` to 3. The publisher's SDK supplies omitted signatures and rejects conflicting supplied signatures. The packager collects automatic callback declarations from the C++ and Blueprint implementations.
-
-| Manifest entry | What to declare |
-| --- | --- |
-| `contracts` | The SDK Hook or Event `id`. If supplied, `signature` matches the SDK `signatureHash`. |
-| `dependencies` | A required or optional `guid`. `minimum` is inclusive, `before` exclusive, and `required` defaults to true. |
-| `services` | Service `id`, provider Mod GUID in `provider`, and the SDK `typeId`. The signature is its `serviceSignature`. The same version range and requirement fields apply. |
-| `provides` | The offered service `id`, `typeId` and `version`. An offer can specify `permission` or a backing `patch`. |
-| `content` | Game `slot`, logical `id` and `action` (`provide`, `replace` or `disable`). Set `asset` to a Mod soft object path for provide or replace. An optional `priority` participates in the slot's rules. |
-| `patches` | Patch `id`, authorized `anchor` and one effect. Use `actorClass` for spawning. Use `componentClass` for an attachment or `dataId` and `dataAsset` for a cooked data registration. Use `conflictKey` and `required` for the conflict and failure policy, and `after` for ordering on the same anchor. A patch can require declared services with `requiresServices` or set `waitSeconds` above zero and at most 3600 for an optional Patch's first anchor. |
-| `incompatible`, `requiredGrants` | List conflicting `guid` entries and permission `id` entries required under a game's grant policy. |
-
-During **On Mod Register**, bind authorized Hook or Event handlers using **Register Mod Extension** and the SDK's callback type. Use the returned token to unsubscribe. An observer reads the payload. A modifier returns the matching value and a cancellation handler supplies a valid result when cancellation is granted. A projected World object is read-only and expires when the callback returns. Use the generated projection node to read it.
-
-Provide a declared World service in **On Mod Register** with **Provide Mod Service**, or declare a compatible Patch Actor as its provider. Acquire a matching typed service with the SDK's **Acquire Service** node during **On Mod Bind**. Use the binding only in that World. Release gameplay and asset references in **On Mod Before Unload**.
-
-## Write a C++20 Mod for WASM
-
-Write your C++20 Mod under `Source/<Module>/` in the standalone project and include the generated SDK behavior headers. Include each `.generated.h` header last. The SDK collects the selected units and generates the registration unit and factories. The packager compiles those units together for wasm32. The host checks each callback's channel, signature, stage and grants.
-
-The C++ author SDK includes `Native/Include/SDK/Public/GameNativeSDK.h`, `ModWasmABI.h`, `ModWasmTypes.json` and a host-matched compiler under `Resources/Toolchains/Wasm/`. The publisher can set `WASI_SDK_PATH` to a compatible extracted WASI SDK when assembling the release. Otherwise the publisher tool provisions the pinned WASI SDK 33 archive. Mod authors use the packaged Clang, wasm-ld, headers and static libraries directly.
-
-Use the single-threaded C++20 subset with RTTI and without C++ exceptions. The module uses the SDK's explicit initialization and exports. The host does not provide a WASI system environment. Avoid filesystem, network, thread and native UE library dependencies. If linking reports an unsupported import or an undefined symbol, remove the dependency or use a published game function.
-
-Save this lifecycle class as `Source/MyMod/Public/Instances/MyMod.h`. The GameInstance instance runs `OnModLoadCompleted()` once after activation. Use it for Mod state and logging. `OnModWorldReady()` and `OnModWorldClosing()` receive the binding for the individual World. Actor-dependent work can run in an appropriate gameplay Hook. `OnModBeforeUnload()` runs after the Worlds have drained.
+Here is a minimal lifecycle class saved at `Source/ScoreEcho/Public/Instances/ScoreEcho.h`. The persistent instance runs `OnModLoadCompleted()` once after activation (good for Mod-wide state and logging), receives per-World bindings in `OnModWorldReady()` and `OnModWorldClosing()`, and runs `OnModBeforeUnload()` once all Worlds have drained (leave Actor-specific logic in gameplay Hooks):
 
 ```cpp
 #pragma once
 #include "ModInstance.h"
-#include "MyMod.generated.h"
+#include "ScoreEcho.generated.h"
 
 UCLASS()
-class UMyMod : public UModInstance
+class UScoreEcho : public UModInstance
 {
     GENERATED_BODY()
 
@@ -97,57 +102,15 @@ public:
 };
 ```
 
-If the game publishes `ExampleCharacter.h` and the `ExampleHook` Post stage, save the following class as `Source/MyMod/Public/Characters/ModCharacter.h`. `Counter` is local to the Mod instance. The generated `SetHealth` and `GiveItem` calls bind to the Hook's authorized source object.
+The scanner collects files under `Source/<module>/` that include SDK headers along with their referenced sources, and skips any guest file that directly includes `Engine/`, `GameFramework/`, `UObject/`, or `Modules/` headers (use the bundled `CoreMinimal.h` shim for SDK types). Reflection requires a matching filename, a global-scope class with a single public base, and the `.generated.h` include last.
 
-```cpp
-#pragma once
-#include "ExampleCharacter.h"
-#include "ModCharacter.generated.h"
+`GameNativeSDK.h` supplies the WASM side of the behavior interface—aliasing `UScoreBoardModBehavior` to the SDK view of `AScoreBoard` in our example. Calls return the declared value or `void`; a denied host call or invalid response can trap, so only call functions authorized for the current receiver. SDK strings are UTF-8, and the text writer rejects embedded NUL bytes and strings longer than 4096 bytes.
 
-UCLASS()
-class UModCharacter : public UExampleCharacterModBehavior
-{
-    GENERATED_BODY()
+Only override stages the game actually enabled (`Hook_PreChangeScore` and `Hook_OnChangeScore` exist only if enabled). `On` overrides default to Wrap and must call `Next()` exactly once. To specify explicit operations, priority, or ordering, define `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` (checked by the host). For an exported `ScoreChanged` Event, override `Event_ScoreChanged()` or call `Bind_Event_ScoreChanged<&UReceiver::Method>(Receiver)` on a World-owned Mod object and store the movable subscription handle.
 
-public:
-    void Hook_PostExampleHook() override
-    {
-        ++Counter;
-        SetHealth(1000);
-        GiveItem(TEXT("Diamond"), 64);
-    }
+### Mod data and game objects
 
-private:
-    UPROPERTY(Transient)
-    int32 Counter = 0;
-};
-```
-
-When the game publishes `BP_ThirdPersonCharacter` with `Hook_PostInit` and `SwitchCharacterGender`, save this override as `Source/TestMod/Public/Characters/UTestModCharacter.h`. The packager resolves the SDK parent and the module API macro during WASM compilation.
-
-```cpp
-#pragma once
-
-#include "CoreMinimal.h"
-#include "BP_ThirdPersonCharacter.h"
-#include "UTestModCharacter.generated.h"
-
-UCLASS()
-class TESTMOD_API UTestModCharacter : public UBP_ThirdPersonCharacterModBehavior
-{
-    GENERATED_BODY()
-
-public:
-    void Hook_PostInit() override
-    {
-        SwitchCharacterGender(true);
-    }
-};
-```
-
-Use the generated stage methods (`Hook_PreExampleHook`, `Hook_OnExampleHook` and `Hook_PostExampleHook`) and Event methods such as `Event_OnDeath` as published by the game. Each implementation registers its own overrides, including overrides of callbacks declared higher in the SDK hierarchy. An On override wraps the operation by default and must call `Next()` once. If needed, a class can provide `static constexpr Mod::Native::FExtensionOptions ConfigureExtension(FStringView Id, uint32 Stage)` with explicit operations, priority and order. The package's declared contract and the host's grants govern those requests. `Bind_Event_OnDeath<&UReceiver::Method>(Receiver)` binds a member of a World-owned Mod object to the published Event and returns a movable subscription handle.
-
-Save this Mod-owned data class as `Source/MyMod/Public/Data/PlayerData.h`. Create it in a WASM callback with `Mod::Native::NewObject<UPlayerData>()`. Use `GetClass().FindProperty()` or `FindFunction()` to access your own declared members. C++ operations on the fields and reflection use the same storage.
+Save this Mod-owned data class as `Source/ScoreEcho/Public/Data/PlayerData.h`. Instantiate it inside a WASM callback with `Mod::Native::NewObject<UPlayerData>()`, and look up your own declared members with `GetClass().FindProperty()` or `FindFunction()`—direct C++ field access and reflection share the same storage:
 
 ```cpp
 #pragma once
@@ -174,48 +137,117 @@ public:
 };
 ```
 
-`UCLASS()` describes a globally scoped class with one public base. `UCLASS(Abstract)` can mark an abstract helper. The direct SDK parent rule still applies to every registered extension. The frontend accepts annotated instance fields and unambiguous instance methods. Supported field values include booleans, fixed-width integers, floats, UTF-8 `FString`, and strong and weak pointers to Mod objects. Reflected functions accept supported values or const references and return values or `void`. Macros and generated members belong to the standalone SDK type system.
+`UCLASS()` marks a global-scope class with one public base (`UCLASS(Abstract)` marks an abstract helper, though registered extensions still must inherit directly from an approved SDK parent). Reflected instance fields support booleans, fixed-width integers, floats, UTF-8 `FString`, and strong/weak pointers to Mod objects; unambiguous reflected instance methods accept supported values or `const` references and return a supported value or `void`. All of these macros and generated members belong to the standalone SDK type system.
 
-`Serialize` defaults to `SaveGame` fields. `EModArchive::AllPersistent` also includes other serializable fields. `Transient` fields retain their current state when restoring. Archives store declared scalar and string values. Runtime object identities and subscriptions stay in the World. `CollectModGarbage()` can release cycles of reflected strong references in an active World.
+Include `ModArchive.h` for `Mod::Native::Serialize` and `Mod::Native::Deserialize`, and `ModNativeSDK.h` for object allocation and GC. Serialization writes `SaveGame` fields by default (use `EModArchive::AllPersistent` to include other persistent fields); `Transient` fields keep their current value on restore. Archives store declared scalars and strings only, while runtime identities and subscriptions stay in the World. Call `Mod::Native::CollectModGarbage()` to break cycles of reflected strong references in an active World.
 
-`FindGameObject<T>()` and `TGameClass<T>` take aliases offered by the game. `TGameClass<T>` can load an approved Blueprint class and construct an instance when the game grants creation. Game views expose their SDK descriptors. Use `IsValid()` to validate a borrowed game view and `TStrongGameObject<T>` to request an approved strong lease. Call World-bound operations during a Game Thread callback.
+`Mod::Native::FindGameObject<T>(Alias)` and `Mod::Native::TGameClass<T>` accept game-provided aliases—`TGameClass<T>` can load an approved Blueprint class and construct instances when the game grants creation. Game views expose their SDK descriptors: check borrowed views with `IsValid()`, request an approved strong lease with `Mod::Native::TStrongGameObject<T>`, and run World-bound operations during Game Thread callbacks.
 
-When the SDK publishes local-player provider APIs, construct `FGamePlayer` with the alias offered for that provider and call the generated method. Calls resolve the alias in the current World and use that player's authorized scope.
+When the SDK exposes local-player provider APIs, construct `FGamePlayer` with that provider's alias and invoke the generated method—calls resolve the alias in the current World under that player's authorized scope.
+
+## Lifecycle and grants
+
+| When | Use |
+| --- | --- |
+| GameInstance opens | Initialize persistent state in `OnModLoadCompleted` (Blueprints receive a load notification; the WASM override takes no arguments). |
+| Each World | Register subscriptions and service offers in `OnModRegister`, then acquire services in `OnModBind`. WASM lifecycle classes can also implement `OnModWorldReady` for post-publication setup. |
+| Travel or shutdown | Drop World handles in `OnModWorldClosing` and reacquire bindings after travel; release remaining references in `OnModBeforeUnload` as the session ends. |
+
+Even if a function is exported, calling it may still require a grant, matching player, writable view, or server authority. Your manifest only declares what the Mod expects—only the game grants access. Check the publisher's docs for available IDs, aliases, and how missing optional dependencies should behave.
+
+## Declare and bind extensions
+
+Put declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots, or Patches in `Extensions.json` at the project root (read automatically by the packager). Set `schemaVersion` to `3`. The publisher's SDK fills in omitted signatures and rejects mismatched ones; automatic C++ and Blueprint callbacks are collected by the packager on its own.
+
+| Manifest entry | What to declare |
+| --- | --- |
+| `contracts` | The SDK Hook or Event `id` (if you include `signature`, it must match the SDK's `signatureHash`). |
+| `dependencies` | A required or optional `guid`, with inclusive `minimum`, exclusive `before`, and `required` (default `true`). |
+| `services` | Service `id`, provider Mod GUID (`provider`), SDK `typeId`, `serviceSignature`, plus the same version range and `required` fields. |
+| `provides` | Offered service `id`, `typeId`, and `version`, optionally with `permission` or a backing `patch`. |
+| `content` | Game `slot`, logical `id`, and `action` (`provide`, `replace`, or `disable`). For `provide` or `replace`, set `asset` to a Mod soft object path; optional `priority` participates in slot resolution. |
+| `patches` | Patch `id`, authorized `anchor`, and one effect (`actorClass` to spawn, `componentClass` to attach, or `dataId` + `dataAsset` to register cooked data). Supports `conflictKey`, `required`, same-anchor `after` ordering, `requiresServices`, and `waitSeconds` (`> 0` and `<= 3600`) for waiting on an optional Patch's first anchor. |
+| `incompatible`, `requiredGrants` | Conflicting `guid` entries and required permission `id` entries under the game's grant policy. |
+
+In **On Mod Register**, bind authorized Hook or Event handlers via **Register Mod Extension** with the SDK callback type, keeping the returned token to unsubscribe later. Observers inspect payloads, modifiers return a matching value, and cancellation handlers return a valid result when cancellation is permitted. Projected World objects are read-only and expire when the callback returns—read them through the generated projection nodes.
+
+Register declared World services during **On Mod Register** with **Provide Mod Service** (or back them with a compatible Patch Actor), and fetch typed bindings during **On Mod Bind** with **Acquire Service**. Keep service bindings strictly within that World, and release gameplay and asset references in **On Mod Before Unload**.
+
+Here is an example for a game with a `Badges` texture slot and an optional dependency on another Mod (swap in the other Mod's real persistent GUID—never your own). Listing `Content.Badges` under `requiredGrants` makes the host reject early if this Mod is restricted and lacks that permission. Each supported array holds up to 256 entries:
+
+~~~json
+{
+  "schemaVersion": 3,
+  "requiredGrants": [{ "id": "Content.Badges" }],
+  "dependencies": [
+    { "guid": "0123456789abcdef0123456789abcdef", "minimum": "1.0.0", "before": "2.0.0", "required": false }
+  ],
+  "content": [
+    { "slot": "Badges", "id": "HighScore", "action": "provide", "asset": "/Game/UI/T_Badge.T_Badge" }
+  ]
+}
+~~~
+
+## Assets and identity
+
+| Name | Example and meaning |
+| --- | --- |
+| SDK plugin | Supplied by the game; its name identifies the SDK install. |
+| Author project | `ScoreEcho.uproject` supplies the display name, archive prefix, and packaging request `pluginName`. |
+| Source asset | `Content/UI/T_Badge.uasset` resolves to `/Game/UI/T_Badge.T_Badge` in your project—save it and reference its soft object path. |
+| Persistent ID | First packaging creates `[Mod] Guid` in `Config/DefaultGame.ini` if missing. Commit this file and keep the same nonzero GUID across platforms and releases. |
+| Runtime | Packaging migrates saved assets into a temporary content plugin named `Mod_<32 lowercase GUID digits>`, turning paths into `/Mod_<guid>/UI/T_Badge.T_Badge` (exact suffix per migration map). |
+
+Content-only Mods don't need a `Source/` folder. Packaged assets still need a consumer such as a content slot or World Patch—mounting alone won't swap a texture, spawn an Actor, or open a map. Stick to paths owned by your project; the manifest remapper rejects subobject paths containing `:`.
 
 ## Migrate a native Mod
 
-1. Remove native libraries, direct C ABI headers, manual function tables and `UMF_OpenGameInstanceV0`. The new packager has no DLL, SO or Dylib fallback.
-2. Port registration code to SDK classes and generated callbacks. Move common logic out of multi-level extension hierarchies into helpers. Reparent affected Blueprints to a published SDK class.
-3. Replace platform services with supported SDK operations, rebuild from source and cook affected assets with the matching release. Old native binaries cannot be repackaged as WASM.
+1. Strip out native libraries, direct C ABI headers, hand-written function tables, and `UMF_OpenGameInstanceV0`—packaging has no DLL, SO, or Dylib fallback.
+2. Port registration code to SDK classes and generated callbacks, pull shared logic out of deep extension hierarchies into plain helpers, and reparent Blueprints directly to published SDK classes.
+3. Replace platform calls with supported SDK operations, rebuild from source, and recook assets against the matching release—old native binaries cannot be repacked as WASM.
 
-## Package, install and verify
+## Install
 
-The first build records a persistent GUID in the `[Mod]` section of the author project's `Config/DefaultGame.ini`. Keep this file in version control and share the GUID across builds, platforms and releases. The project name is the display name. Assets mount under `/Mod_<32 lowercase GUID digits>/`. Refer to other Mods by GUID.
+1. Click **打包Mod** on the toolbar. The Editor saves the project and builds WASM-only Mods right away; if assets are present, pick a target, check the preview filename and version, and click **打包 Mod** (the local target is preselected when available). Missing a target means installing its UE platform support and SDK (macOS is required for iOS/iPadOS).
+2. Grab the finished archive from `Saved/PackagedMods/`: WASM-only files are named `<project>-<version>.mod`, while asset builds are `<project>-<version>-<platform>-<architecture>.mod`. Versions start at `1.0.0`—adding another target to the latest release reuses that version, while rebuilding the same target or a portable WASM build bumps it. Use the toast notification to cancel or open the output folder; on failure, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
+3. Read `artifact` and `sha256` from `Result.json` and send the original archive and digest to the publisher for review. Pinning a version never approves cooked content, and even pure WASM builds may be allowlisted.
+4. Close the game and install through the game's importer or Mods directory (by default: `Mods/` next to the game binary on Windows/Linux, `<UserSettingsDir>/<game project>/Mods/` on packaged macOS, or the game's import flow on mobile). Restart the game process when testing a replacement build.
+5. Publish one archive per target (or one portable archive for WASM-only), listing the game and SDK versions, Mod GUID and version, dependencies, required permissions, target, and SHA-256. Keep equivalent platform builds on the same Mod version—because the toolbar infers the next version from existing filenames in `Saved/PackagedMods/`, track your release history separately.
 
-1. Click **打包 Mod** in the toolbar. The Editor saves the project and packages a WASM-only Mod immediately. For a project with assets, choose one available target, review the filename and version in the preview and click **打包 Mod**. The local target is selected when available. Install the required UE platform support and SDK if a target is missing. Use a Mac for iOS and iPadOS.
-2. Find your file in `Saved/PackagedMods/`. WASM-only builds use `<project>-<version>.mod`. Builds with assets use `<project>-<version>-<platform>-<architecture>.mod`. Versions start at `1.0.0`. Adding another target to the latest release reuses its version. Rebuilding the same target or a portable package advances the version. Use the notification to cancel a job or open the output directory. On failure, see `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
-3. Close the game and copy the file into the publisher's installation path. For the default layout, use `Mods/` beside the actual Windows or Linux game executable, or `~/Library/Application Support/Epic/<project>/Mods/` on macOS. Start the matching game release and exercise the extension and its content. If loading fails, check the game's log for a release, dependency, grant or package identity mismatch. Test a new version in a fresh game process.
+## Diagnostics
+
+| Symptom | Where to look and what to change |
+| --- | --- |
+| Missing tool, parent, or API | Verify Editor BuildId, enabled plugins, `DevelopmentEditor`, and published `GameExport` types. Ask the game team for an updated SDK if an export is missing. |
+| Compilation fails | Check the first compiler error in `Saved/ModPackaging/<task>/Editor.log`, verifying SDK includes, direct parent class, generated header name, disallowed imports, and compiler version. |
+| Cook fails | Check the chosen target, UE platform SDK, saved assets, broken references, and write permissions; `Result.json` summarizes the job. |
+| `Untrusted` or `BackendUnavailable` | The game needs approved archive bytes and grants, or a matching Pak/IoStore setup. Send the publisher the exact digest, target, and error detail. |
+| Loaded without effect | Check `LogModLoader` and `LogModExtensionHost` in the game's logs, verify the active profile, required Mods, World readiness, source object, Hook stage, and authority, and make sure the gameplay action actually runs. |
+
+Always defer to the game's own support docs for install steps and log locations. The online [FAQ](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/FAQ.md) and [Troubleshooting guide](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Troubleshooting.md) track `main`, so switch to the Git tag matching your publisher's build.
 
 ## Headless packaging
 
-Automation uses the same author project and release SDK. Set `packageProject` to `true` and use the project name for `pluginName` in the v0 request. Use a fresh output path. Paths are relative to the author project. Set `extensionsFile` to the path of any extension declarations. Use a whole-number timeout from 1 to 1440 minutes.
+CI and automation use the same author project and release SDK. In the v0 JSON request, set `packageProject` to `true`, set `pluginName` to the project name, choose an unused `outputFile` (paths are relative to the author project), optionally point `extensionsFile` at your manifest, and set an integer `timeoutMinutes` between 1 and 1440.
 
-The `cookTarget` string is required. Set it to `""` for a WASM-only Mod. For assets, use one of `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64` or `Mac/arm64`. Submit a separate request per target with matching `pluginName` and `modVersion` and a distinct `outputFile`.
+`cookTarget` is required: pass `""` for a WASM-only Mod, or one of `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64`, or `Mac/arm64` when assets are present. Run one request per target, reusing `pluginName` and `modVersion` with a unique `outputFile` for each:
 
 ~~~json
 {
   "format": "UMF.ModPackageBuildRequest",
   "schemaVersion": 0,
   "packageProject": true,
-  "pluginName": "MyMod",
+  "pluginName": "ScoreEcho",
   "modVersion": "1.0.0",
   "cookTarget": "Win64/x64",
   "extensionsFile": "",
-  "outputFile": "Saved/PackagedMods/MyMod-1.0.0-Win64-x64.mod",
+  "outputFile": "Saved/PackagedMods/ScoreEcho-1.0.0-Win64-x64.mod",
   "timeoutMinutes": 120
 }
 ~~~
 
 ~~~text
-UnrealEditor-Cmd "<AuthorProject.uproject>" -run=ModPackage -Request="<Request.json>" -unattended -NullRHI
+UnrealEditor-Cmd "<path-to-ScoreEcho.uproject>" -run=ModPackage -Request="<Request.json>" -unattended -NullRHI
 ~~~
+
+The sample above assumes saved assets; for the pure WASM `ScoreEcho` tutorial, set `"cookTarget": ""` and drop the platform suffix from `outputFile`. The commandlet writes `Result.json` next to the request—check `status` (`Packaged` or `Failed`), `error` on failure, and `artifact` + `sha256` on success. Set `extensionsFile` explicitly whenever you want `Extensions.json` included.

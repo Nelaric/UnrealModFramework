@@ -4,126 +4,218 @@ English | [简体中文](Design.zh-CN.md)
 
 # Framework design
 
-UnrealModFramework gives Unreal Engine games explicit mod capabilities. The framework supplies export, authoring, package admission and extension mechanisms. The game defines what a mod may change and decides when that change affects gameplay. Use shared conventions first and add game-specific configuration where a convention cannot express the policy. Arbitrary interception of game functions and gameplay replacement by file-path priority are outside the framework's scope.
+UnrealModFramework gives Unreal Engine games an explicit modding layer. The framework handles exports, authoring, package admission, and extension dispatch, while the game decides what a Mod is allowed to change and when those changes take effect. Shared conventions handle the common cases; game-specific config fills in only when a convention isn't enough. Arbitrary function detouring and path-priority asset overrides are explicitly out of scope.
+
+[Documentation](README.md) · [Glossary](Glossary.md) · [Security](Security.md) · [Development](Development.md)
+
+[Components](#components-and-public-boundaries) · [Lifetime](#prepare-a-world-and-manage-its-lifetime) · [Dispatch](#dispatch-hooks-and-events) · [Content](#resolve-content-services-and-world-patches) · [Execution](#program-admission-and-mixed-dispatch) · [Networking and saves](#admit-multiplayer-peers-and-restore-saves)
+
+```mermaid
+flowchart LR
+  Game[Game exports] --> Tool[UHT and ModTool]
+  Tool --> Host[Game bindings]
+  Tool --> SDK[Author SDK]
+  SDK --> Project[Mod project] --> Archive[.mod]
+  Archive --> Loader[ModLoader]
+  Loader --> Env[ModEnv]
+  Env --> BP[ModBP]
+  Env --> WASM[ModWASM]
+  Env --> API[ModAPI] --> Host
+```
 
 ## Components and public boundaries
 
 | Component | Responsibility |
 | --- | --- |
-| ModFramework | `ModLoader` holds archives and mounts. `ModEnv` manages sessions, World plans, executors and callback order. `ModWASM` and `ModBP` execute their SDK implementations. `ModAPI` owns game exports, object bindings and call authorization. `ExportMetadata` defines the export contract. `HAL` supplies directory notifications. |
-| ModExtensions_Distribution (optional) | `ModDistribution` owns sessions, provider registration and HTTP access. Separate modules integrate Steam, mod.io and Nexus. `ModManagement` handles installation, import, updates, profiles and multiplayer acquisition. `ModPublishing` handles online publication. `ModDistributionEditor` registers the settings page. |
-| Host Editor and tools | `BlueprintIntegration` provides the Blueprint export workflow, `ExportCodeGenerator` supplies saved exports for builds, and `ModFrameworkEditor` builds the host SDK. MHT validates and produces the exported contract. MST supports the host source build. MBT builds and verifies UE targets. MDT produces the game SDK and authoring editor. |
-| Game SDK | Carries public declarations, supported projections, ABI and reflection identities. The host and author variants share those identities and build for their own targets. |
-| ModDevelopmentSDKEditor | Runs in an independent author project with the game's SDK and matching UE Editor. Authors use it to submit assets, declarations and SDK C++ source. |
-| Local Mod packaging | The game SDK compiles C++ into one `Code/Main.wasm`. Each build cooks Blueprints and other UE assets for a single target. Mod assets and sources stay on the author's machine. |
+| ModFramework | `ModLoader` parses archives and manages mounts. `ModEnv` owns sessions, World plans, executors, and callback ordering. `ModWASM` and `ModBP` run their respective SDK implementations. `ModAPI` manages game exports, object bindings, and call authorization. `ExportMetadata` defines the export contract, and `HAL` provides directory change notifications. |
+| ModExtensions_Distribution (optional) | `ModDistribution` handles sessions, provider registration, and HTTP access, while separate modules integrate Steam, mod.io, and Nexus. `ModManagement` covers installation, import, updates, profiles, and multiplayer acquisition. `ModPublishing` handles online publishing, and `ModDistributionEditor` registers the settings UI. |
+| Host Editor and tools | `BlueprintIntegration` provides the export UI, `ExportCodeGenerator` supplies saved metadata, and `ModFrameworkEditor` invokes `ModTool`. Its `header`, `source`, `build`, and `sdk` command groups resolve declarations, transform Hooks, verify host builds, and assemble SDKs. |
+| Game SDK | Host and author variants share the same contract identities. `GameExport` supplies UE projections, while a separate wasm32 projection provides guest headers and registration metadata. |
+| `DevelopmentEditor` | Drives packaging inside the author project. It ships inside the toolbar's combined plugin or as a separate `ModDevelopmentSDKEditor` plugin in a versioned release. |
+| Local packaging | Compiles SDK C++ into a single `Code/Main.wasm` and cooks Blueprints/assets for one target platform. Both payloads can live in the same `.mod` archive. |
 
-The extension depends on the framework. Without it, `ModLoader` uses its own startup and directory watch settings. The extension supplies selected paths and policy through `StartupPackageSource()` and respects an existing game binding. Even an empty result replaces the local scan, avoiding a second discovery pass.
+The distribution extension depends one-way on `ModFramework`. Without it, `ModLoader` falls back to its own startup scan and directory watcher. When the extension is present, it supplies selected paths and load policy through `StartupPackageSource()` without overwriting an existing game-bound source; even an empty return value replaces the local scan so discovery doesn't run twice.
 
-The game depends on ModFramework. Game-specific behavior and private types stay in the game and exports compile with their owning modules. Runtime modules depend on Runtime-compatible components. The authoring environment uses the public SDK and versioned protocols and runs independently of the game's source.
+The game depends on `ModFramework`, keeping game-specific behavior and private types inside the game while compiling exports in their owning modules. Runtime modules depend only on Runtime-compatible pieces. On the authoring side, everything works through the public SDK and versioned protocols, completely independent of the game's source code.
 
-Define projections, supported signatures, ownership and host connections at build time. Reject ambiguous or unsupported exports in the build. Runtime checks apply the published contract to live objects, scopes and grants. Preserve the declared UE reflection and Blueprint override semantics. Keep published module names, `/Script` identities, Mod IDs and package roots stable or migrate them explicitly. Distribute the matching SDK as a unit. Keep packaging and content backend changes compatible with the public declarations and callbacks.
+Projections, supported signatures, ownership, and host wiring are nailed down at build time—ambiguous or unsupported exports fail the build rather than slipping through. At runtime, UMF enforces the published contract against live objects, scopes, and grants while preserving UE reflection and Blueprint override behavior. Keep published module names, `/Script` identities, Mod IDs, and package roots stable (or migrate them explicitly), distribute each matching SDK as a single unit, and make sure packaging or content-backend updates stay compatible with published declarations and callbacks.
 
-The Editor builds the game SDK at `Saved/ModTools/DevelopmentSDK/<platform>/<plugin-name>` from a snapshot of the validated public artifacts. The required compiler, contract and ABI checks and the final cancellation check precede the atomic write of the SDK's `Manifest.json`. A failed rebuild restores the preceding SDK files in the same plugin directory. If the process was interrupted, the next build completes recovery.
+### SDK generation
 
-The generated game SDK defines the IDs, types, signatures and capabilities of a specific game release. The framework's API reference describes the public integration entry points. [API reference](API/README.md)
+```mermaid
+sequenceDiagram
+    participant E as Game Editor
+    participant T as ModTool
+    participant U as UBT / UHT
+    participant A as Author SDK
+    E->>T: build-author-sdk
+    T->>U: Prepare target contracts
+    U-->>T: Declarations and generated artifacts
+    T->>T: Validate and snapshot inputs
+    T->>U: Build author plugin
+    U-->>T: Editor binaries
+    T->>A: Publish resources and Manifest.json
+    T-->>E: AuthorResult.json
+```
+
+The Editor toolbar builds an authoring plugin, whereas a versioned release bundle also emits a separate host variant. A verified link proves build identity, though it doesn't verify runtime callback behavior in a live game. See [SDK and release artifacts](Reference/Tools.md).
+
+The Editor generates the game SDK under `Saved/ModTools/DevelopmentSDK/<platform>/<plugin-name>` from a snapshot of validated public artifacts. Compiler, contract, ABI, and final cancellation checks all run before `Manifest.json` is written atomically. If a rebuild fails, UMF restores the previous SDK files in that directory; if the process was killed mid-build, the next build finishes recovery.
+
+Each generated SDK defines the IDs, types, signatures, and capabilities for one game release, while the framework API reference covers the public host integration points. See [API reference](API/README.md).
 
 ## Prepare a World and manage its lifetime
 
+```mermaid
+stateDiagram-v2
+    [*] --> New
+    New --> Preparing: Prepare
+    Preparing --> Ready: Publish
+    Preparing --> Draining: Failure or Stop
+    Ready --> Draining: Failure or Stop
+    New --> Draining: Stop
+    Draining --> Closed: Dispatch drained
+    Closed --> [*]
+```
+
+The diagram above tracks **World** states. Package mounts live at the process level, and each GameInstance maintains its own session. Failure details remain readable after teardown, and a failing ready-notification can also send an already-published plan into draining.
+
 | Lifetime | Owns |
 | --- | --- |
-| Process | Admitted archives and mount identities. Only one revision may claim a mounted Mod ID or cooked package root. PIE sessions in the same process share mounts. |
-| GameInstance session | The selected package set, capability restrictions and persistent Mod instances. Load callbacks run after admission and host initialization. Each World borrows the session until its callbacks drain. |
-| World | The plan, callbacks, content decisions, services and Patch effects. Each World has its own readiness, permissions and handles. |
-| Local player or object | Player bindings follow the local player and World. Object bindings are valid for their owning scope and live target. Additional player policy belongs to the game. |
+| Process | Admitted archives and mount identities. Only one revision can claim a given Mod ID or cooked package root at a time, and PIE sessions in the same process share mounts. |
+| GameInstance session | The selected package set, capability restrictions, and persistent Mod instances. Load callbacks fire once admission and host init finish, and each World borrows the session until its callbacks drain. |
+| World | The prepared plan, callbacks, content resolutions, services, and Patch effects—each World tracks its own readiness, permissions, and handles. |
+| Local player or object | Player bindings follow their local player and World; object bindings stay valid for their owning scope while the target is alive. Any extra player policy stays in the game. |
 
-Declare content slots and Patch anchors and set any admission, permission, save or gameplay checks before preparing the World. Once admitted, Mods can use the host's published capabilities by default. The game can supply exact per-Mod grants in its load or World policy to limit that access. Dependencies precede consumers, with Mod ID breaking ties. Missing required dependencies, conflicting selections and cycles fail preparation. Preparation registers extensions and service offers, applies eligible Patches and runs binding callbacks before the game can open gameplay on the ready plan. Mount notifications report package results separately. A standalone gameplay World can prepare on its first gameplay tick. A game with its own admission gate prepares explicitly and handles failure at that gate.
+In standalone play, `OnWorldBeginPlay` calls `Prepare` automatically when the World is new, a GameInstance exists, and automatic preparation is turned on. `OnWorldTickStart` checks ready services and dispatches queued Events. Multiplayer or custom admission flows should call `Prepare` explicitly, registering content slots, initial providers, and required anchors beforehand.
 
-Perform gameplay API calls, extension operations and callbacks on the Game Thread. The game owns provider objects and retains their registrations for as long as they are needed. Revocation, invalid objects or scope teardown invalidate access. Reacquire bindings after a change of World or player context.
+1. Pick packages and open (or reuse) the GameInstance session. Dependencies load ahead of consumers, preferred ordering ranks ready candidates, and stable IDs break ties. Missing required dependencies, conflicts, or cycles reject the plan.
+2. Open the API scope, install definitions, verify contracts, and run `ValidatePreparation`. Resolve content, plan Patches, and run `StageSavedState` before constructing and registering World implementations.
+3. Validate service offers, build callback snapshots, apply eligible Patches, verify services, and bind consumers. Check any expected gameplay digest, publish the plan, and fire `OnModWorldReady` for WASM lifecycle implementations that declare it. Check the outcome before letting gameplay proceed.
 
-On World shutdown, stop admitting calls, drain active dispatch and release framework-owned effects and bindings. The game compensates for gameplay side effects. A departing Mod receives its before-unload notification while its content remains mounted and must release held references. Active leases and UE references can delay unmounting. Start a new session to change the selected set. Resolve incompatible process-level mount identities in a new process.
+All gameplay API calls, extension operations, and callbacks run on the Game Thread. The game owns provider objects and holds their registrations for as long as Mods may call them; revocation, object destruction, or scope teardown invalidates access, and bindings must be reacquired after changing Worlds or player context.
+
+When a World shuts down, UMF stops admitting new calls, drains active dispatches, and cleans up framework-owned effects and bindings—any gameplay side effects have to be undone by the game. Unloading Mods receive a before-unload callback while their content is still mounted so they can drop held references; lingering leases or UE references can delay unmounting. Start a new session to change the selected Mod set, or a fresh process if process-level mount identities collide.
 
 ## Call exported APIs
 
-An API exposes an explicit provider. Generated calls run synchronously on the game thread. World APIs use registered live objects. The supported Player example uses local player subsystems. Blueprint instance exports support scalar inputs and scalar or void results. C++ exports can also use the public object inputs and results defined by the SDK.
+```mermaid
+sequenceDiagram
+    participant G as Game
+    participant E as ModEnv
+    participant W as ModWASM
+    participant A as ModAPI
+    G->>E: ChangeScore committed
+    E->>W: Hook_PostChangeScore
+    W->>E: invoke GetScore
+    E->>A: Check scope and binding
+    A->>G: GetScore
+    G-->>A: Value
+    A-->>E: Projected result
+    E-->>W: Reply bytes
+    W-->>E: Callback complete
+    E-->>G: Post complete
+```
 
-Match the scope, signature, type and any applicable grant restrictions. A binding exposes its published view. A host export can explicitly publish the wider `FullView` surface. Treat values and object references according to their generated projection. Check invocation success before consuming outputs. Wrong thread, denied grants, unavailable objects, expired bindings and mismatched signatures report invocation failure. Each API defines any business failure through its supported parameters and return value. Side effects may already have taken place when a call fails.
+This trace shows the happy path from the [first integration](GettingStarted/GameDeveloper.md): the engine Actor never leaves the game process, and the WASM guest only sees a scoped source binding for the duration of the callback frame.
 
-Keep a former name only if signature and policy remain compatible. A breaking change to signature, projection, ownership, permissions, thread or behavior needs a new major contract version, a new ID or an explicit compatible adapter. Rebuild the SDK and host together. Verify Cook, networking and save compatibility separately.
+An API exposes operations on an explicit provider, running synchronously on the Game Thread. World APIs act on registered live objects or the authorized source of the current callback, while the supported Player path uses local player subsystems. Blueprint instance exports accept scalar inputs and scalar or void outputs; C++ exports can also accept and return SDK-defined public object projections.
+
+Every call must match the expected scope, signature, type, and grant rules. Bindings expose their published view by default, though a host export can opt into exposing the broader `FullView`. Always check invocation status before reading outputs—wrong thread, denied grants, dead objects, expired bindings, and signature mismatches all report failure. Domain-level errors belong in the API's own parameters or return value, and keep in mind that side effects may already have happened before a call reports failure.
+
+Only reuse an old symbol name if its signature and policy remain compatible. Breaking changes to signatures, projections, ownership, permissions, threading, or semantics require bumping the major contract version, assigning a new ID, or adding a compatible adapter. Rebuild the host and SDK together, and verify Cook, networking, and save compatibility separately.
 
 ## Dispatch Hooks and Events
 
-A Hook extends a real operation. In the absence of an override, the original operation runs. An Event explicitly publishes a fact. Both are World-scoped. On a client, an authority-only Hook calls the original operation without dispatching Mod callbacks, and an authority-only Event rejects publication. An Event must declare a publish permission to accept Mod publishers. A custom grant policy can restrict which Mods publish it.
+A **Hook** wraps a real game operation (when nothing overrides it, the original code runs normally), while an **Event** broadcasts a fact explicitly. Both are World-scoped. On clients, authority-only Hooks run the original operation without firing Mod callbacks, and authority-only Events reject publication. Mods can only publish an Event if it declares a publish permission, and custom grant policies can further limit which Mods get it.
 
 | Hook stage | Guarantee and requirement |
 | --- | --- |
-| `Pre` | Observe inputs. Enabled operations can modify inputs or cancel with a valid result, subject to applicable grant restrictions. Cancellation skips `On` and `Post`. |
-| `On` | Run the original operation or the approved replacement. Each permitted wrapper must invoke its continuation exactly once within the callback. |
-| `Post` | Observe a successful result. Modification requires a declared operation and is subject to applicable grant restrictions. A failure can occur after the core operation commits. Check both status and commit state. |
+| `Pre` | Inspect inputs. When enabled and permitted by grants, handlers can rewrite inputs or cancel the call with a valid return value, skipping `On` and `Post`. |
+| `On` | Execute the original operation or an approved replacement. Every permitted wrapper must invoke its continuation exactly once during the callback. |
+| `Post` | Observe a successful result. Modifying the result requires an enabled operation and matching grants. Because a failure can still happen after the core operation commits, always check both status and commit state. |
 
-C++ automatic Hooks open all three stages by default and can grant input modification, cancellation and replacement. The host can disable each stage. A Blueprint Hook defaults to `Post` observation. Unsupported operation or payload combinations fail validation. Same-source, same-channel Hook re-entry is rejected. Each dispatch uses a stable subscription snapshot. Within a stage, declared before/after constraints take priority, followed by ascending priority and stable Mod and handler IDs. Cycles and competing replacements fail validation.
+Automatic C++ Hooks open all three stages by default (with support for input edits, cancellation, and replacement), and the host can turn off any stage. Blueprint Hooks default to `Post` observation only. Unsupported operation or payload combinations fail validation, and re-entering the same Hook channel on the same source object is rejected. Each dispatch works off an immutable subscription snapshot: within a stage, explicit before/after constraints run first, followed by ascending priority, then stable Mod and handler IDs. Cycles or competing replacements fail validation.
 
-`Immediate` Events dispatch synchronously. `NextTick` Events queue a delivery for a World tick and return an error when the queue is full. Use a ready World and live source. A queued delivery may be discarded if the source or payload expires or the World shuts down. Delivery order is deterministic. Unsubscription normally applies after the current dispatch. An immediate-unsubscription policy can skip the removed listener during the dispatch. A listener error is reported and delivery continues to other valid listeners. Recursive publication in one channel is rejected.
+`Immediate` Events dispatch synchronously, whereas `NextTick` Events enqueue for a World tick and return an error if the queue is full. Both need a ready World and live source; queued deliveries may be dropped if the source or payload expires or the World tears down. Delivery order is deterministic. Unsubscribing normally takes effect after the current dispatch unless an immediate-unsubscription policy skips the removed listener right away. If a listener errors out, UMF reports it and keeps delivering to the remaining listeners. Recursive publishing on the same channel is rejected.
 
-Extensions accept supported scalars, reflected value projections and World object projections. Value projections expose declared fields. Object views are read-only and expire when the callback returns. Use the SDK's compatible payload and operation combination.
+Extensions accept supported scalars, reflected value projections, and World object projections. Value projections expose declared fields, while object views are read-only and expire as soon as the callback returns. Stick to the payload and operation combinations supported by your SDK.
 
 ### Blueprint behavior classes
 
-MDT keeps the SDK parent hierarchy in `GameExport`, rooted at `UModBehavior`. A registered Mod class directly extends one published SDK parent. The same Mod can supply several C++ and Blueprint siblings for one parent. Each concrete class has its own identity, state and registrations. This restriction applies only to registered extensions. Mod helper classes and private variables keep their usual semantics.
+ModTool builds the SDK parent hierarchy inside `GameExport` rooted at `UModBehavior`. Every registered Mod class must inherit directly from one published SDK parent—a single Mod can define multiple sibling C++ and Blueprint subclasses under the same parent, each with its own identity, state, and registrations. This rule only applies to registered extensions; internal Mod helper classes and private variables behave normally.
 
-Blueprints use UE compilation, Cook and reflected `ExecuteX()` entries. The game checks the actual direct parent against the SDK catalog. Member calls borrow the active source or use a host-issued binding. Bound delegates observe their designated source. **Next Mod Hook** continues the current On wrapper with its original input. A projected Blueprint parent restricts inherited game callbacks to compatible sources.
+Blueprints go through standard UE compilation, cooking, and reflected `ExecuteX()` entry points. At load time, the game verifies each class's actual direct parent against the SDK catalog. Member calls borrow the active callback source or use a host-issued binding, bound delegates only watch their assigned source, and **Next Mod Hook** resumes the current `On` wrapper with its original input. Callbacks inherited from a projected Blueprint parent only fire for compatible source objects.
 
 ## Resolve content, services and World Patches
 
-- **Content.** The game defines slots, logical IDs, accepted asset types and allowed actions. A Mod may provide, replace or disable an entry. A valid explicit winner takes precedence. Otherwise the highest priority wins and the base game is the fallback. Tied top Mod candidates fail resolution. A winning disable suppresses the entry. Resolve at the gameplay decision point and observe UE asset ownership when loading it.
-- **Services.** World services match the declared provider, type, signature, version range and grant. Provide them during **On Mod Register** or from the configured Patch Actor. Consumers acquire typed bindings during **On Mod Bind**. Missing, ambiguous or incompatible required services fail preparation. Owner, target or World invalidation expires the binding.
-- **World Patches.** A Patch requires a game-defined anchor and grants. It spawns an Actor, attaches a scene component at an approved point or registers a cooked data asset. Plans validate conflicts, dependencies and service requirements. Actor and component effects run on authority. A required unavailable effect fails preparation. A declared wait can defer an eligible optional Patch until the anchor appears. World shutdown removes framework-owned effects.
+- **Content.** The game defines slots, logical IDs, allowed asset classes, and permitted actions, and Mods can provide, replace, or disable entries. A valid explicit winner always takes precedence; otherwise the highest-priority candidate wins, with the base game as fallback. Ties at the top among Mod candidates fail resolution, and a winning disable hides the entry. Resolve slots right where gameplay needs the asset and follow normal UE ownership rules once loaded.
+- **Services.** World services match by declared provider, type, signature, version range, and grant. Providers register during **On Mod Register** or via a configured Patch Actor, and consumers acquire typed bindings during **On Mod Bind**. Missing, ambiguous, or incompatible required services fail World preparation; bindings expire if the owner, target, or World becomes invalid.
+- **World Patches.** Patches rely on game-defined anchors and grants to spawn Actors, attach scene components at approved points, or register cooked data assets. Planning checks conflicts, dependencies, and service requirements, and Actor/component effects execute on authority. Unavailable required effects fail preparation, while an eligible optional Patch configured to wait can defer until its anchor shows up. World teardown cleans up framework-owned effects.
 
-Block gameplay when the plan fails. Recover from rejected packages, dependencies, missing grants or invalid plans by correcting the input or policy and preparing a new session or World as appropriate. Game side effects require game-specific compensation.
+If preparation fails, hold back gameplay. Recover from rejected packages, missing grants, broken dependencies, or invalid plans by fixing the inputs or policy and preparing a fresh session or World. Any game-side side effects require game-specific rollback.
 
 ## Program admission and mixed dispatch
 
-The game decides which download and import channels players can use and when to enable each Mod. After a download, the game passes a local file path, read-only bytes or a seekable input stream to `ModLoader`. All three inputs share archive parsing, integrity checks, compatibility rules and loading policy. The downloader runs on the game side. The Mod receives no network or file system imports from it.
+```mermaid
+flowchart TD
+  D[Discovery or explicit input] --> I[Parse and match game and target]
+  I --> H[Check hashes and archive approval]
+  H --> C[Check selection, grants and contracts]
+  C --> A{Cooked content?}
+  A -->|Yes| M[Check backend and mount]
+  A -->|No| P[Admitted package]
+  M --> P
+  P --> S[Pin session and prepare executors]
+  S --> W[Prepare World]
+```
 
-A WASM-only package works across all six targets with compatible game and SDK versions. Its manifest omits `target` and its index contains only the manifest digest and `Code/Main.wasm` descriptor. A package with Blueprints or other UE assets declares one `target` with the platform, architecture, cook platform, UE version and container backend. Its index lists the containers directly under `Content/` in `entries`.
+Any stage can reject the package—archive approval, per-Mod grants, and the WASM sandbox each address a different risk (see [Trust and permissions](Security.md)). When packaging content, UMF relocates `/Game/` paths into a temporary plugin named `Mod_<guid>`, and the loader validates the namespace, containers, and asset registry before exposing anything to gameplay. See [Asset identity](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#assets-and-identity).
 
-Publish each target as a separate file with the same Mod ID and version. The game selects the download for the player's platform and architecture. The loader rejects an incompatible package before reading its WASM payload. It checks the digests and admission policy before mapping the containers to the UE plugin's content root.
+The game controls which download and import channels are open to players and when each Mod is enabled. Once downloaded, the game hands `ModLoader` a file path, read-only byte span, or seekable `FArchive`—all three go through the exact same archive parser, integrity checks, compatibility rules, and load policy. Downloading stays strictly on the game side; Mods never get network or filesystem imports from it.
 
-`UMFMOD v7` identifies Mods by persistent GUID. Inventory inspection and loading use the same parser. Inspection reads metadata and hashes the file without mounting containers, writing the content cache or activating executors. A game can select installed revisions through `ModManagement` or supply package data itself.
+Pure WASM packages can run across all six target tuples whenever the game, SDK, and executor match: their manifest omits `target`, and their index lists only the manifest digest and `Code/Main.wasm`. Packages with Blueprints or other UE assets declare a single `target` (platform, architecture, cook platform, UE version, and container backend) and list their containers directly under `Content/` in `entries`.
+
+Publish each target build as its own file sharing the same Mod ID and version, and let the game fetch the one matching the player's platform and architecture. The loader rejects a mismatched target before touching its WASM payload, and verifies digests and admission policy before mounting containers to the UE plugin root.
+
+`UMFMOD v7` identifies Mods by persistent GUID, and both read-only inventory inspection and full loading share the same parser. Inspection reads metadata and hashes the file without mounting containers, writing caches, or starting executors. Games can pick installed revisions via `ModManagement` or supply package data directly.
 
 ### ModEnv and executors
 
-`ModEnv` installs the package admission callback and game bridges at startup. Each GameInstance pins its selected packages before opening an environment for each Mod with executable entries. The host checks each implementation's SDK parent, scope, channel, signature, stage and grants. The executors reconcile their actual entries with the admitted declarations. A missing backend or failed activation rejects the plan. Teardown unwinds activated scopes in reverse order while the package is still pinned.
+At startup, `ModEnv` registers its admission callback and game bridges. Each GameInstance pins its chosen packages before spinning up environments for Mods with executable code. The host validates every implementation's SDK parent, scope, channel, signature, stage, and grants, and executors verify that actual entries line up with those admitted declarations. A missing executor or failed activation aborts the plan, unwinding activated scopes in reverse order while the packages stay pinned.
 
 | Stage | Owner and responsibilities |
 | --- | --- |
-| Admission | `ModLoader` parses the archive and records its declarations. `ModEnv` checks game contracts and asks `ModWASM` about the ABI and import namespace before mounting. |
-| Sessions and dispatch | `ModEnv` owns GameInstance sessions, World instances and service registration. It orders callbacks and manages subscriptions, nested calls and teardown. |
-| WASM execution | `ModWASM` owns the Wasmtime engine, Pulley configuration, linear memory, imports and byte protocol. It decodes the action byte into continue, replace or cancel and returns the projected value separately. |
-| Blueprint execution | `ModBP` resolves SDK parents, creates receivers and invokes registered callbacks through UE. The host uses the executor interface to access the active receiver and continuation. |
-| Game access | `ModEnv` verifies the active instance and scope. `ModAPI` checks export signatures, object bindings, permissions and mutability. A service call enters and leaves the host dispatch scope through `IServiceScope`. |
+| Admission | `ModLoader` parses the archive and records declarations; `ModEnv` checks game contracts and queries `ModWASM` on ABI and import namespace before mounting. |
+| Sessions and dispatch | `ModEnv` manages GameInstance sessions, World instances, and service registrations, ordering callbacks and handling subscriptions, nested calls, and teardown. |
+| WASM execution | `ModWASM` runs the Wasmtime engine, Pulley config, linear memory, imports, and wire protocol—translating return action bytes into continue/replace/cancel and passing projected values separately. |
+| Blueprint execution | `ModBP` resolves SDK parents, instantiates receivers, and invokes callbacks through UE, exposing the active receiver and continuation to the host via the executor interface. |
+| Game access | `ModEnv` validates the active instance and scope, while `ModAPI` checks export signatures, object bindings, permissions, and mutability. Service calls enter and exit host dispatch scope via `IServiceScope`. |
 
-Both executors register a factory with `ModEnv`. The host uses the interfaces in `ModExecutorModules.h`. `ModAPI` can authorize calls without linking an executor or reading internal World state.
+Both executors register factories with `ModEnv` using the interfaces in `ModExecutorModules.h`, allowing `ModAPI` to authorize calls without linking an executor or reaching into World internals.
 
-The implementation key is `(ModId, ClassId)`. Each session creates one instance per lifecycle implementation. Each World creates one instance per behavior implementation. Both backends register into the same game channels. One matching Event with two subscribed WASM implementations and two subscribed Blueprints reaches four receivers. Unsubscribed classes receive no automatic delivery. Explicit ordering, priority and stable registration keys apply across languages. Each wrapping On frame owns a single continuation. A downstream operation that already ran is never replayed after a wrapper fails.
+Implementations are keyed by `(ModId, ClassId)`: each session spawns one instance per lifecycle class, and each World spawns one per behavior class. Both executors share the same game channels—if two WASM classes and two Blueprints subscribe to the same Event, a single fire delivers to all four, while unsubscribed classes receive nothing. Explicit ordering, priorities, and stable keys work uniformly across languages. Each `On` wrapper frame gets one single-use continuation, and a downstream operation that already ran is never replayed if a wrapper later fails.
 
-The game exposes functions and callbacks only. Payloads contain signature-defined values and opaque handles. The host checks the active source, caller, object type, World, player and read-only restrictions on every operation. The package cannot increase those grants. Borrowed references expire with the frame. World references expire on travel. Nested calls restore the outer frame.
+The game exposes functions and callbacks only, passing signature-defined values and opaque handles. On every call, the host checks the active source, caller, object type, World, player, and read-only rules—a package cannot escalate its grants. Borrowed references expire with the frame, World references expire on map travel, and nested calls restore the outer frame when they return.
 
-Windows, macOS, Linux, iOS and Android hosts share one execution path. Authors distribute standard wasm32 code. The game links the Wasmtime static library for its target architecture. `ModWASM` fixes the compiler target to `pulley64`. Cranelift translates the module to Pulley bytecode and Pulley interprets it. Preparation fails if the engine cannot use Pulley. The host never falls back to native JIT, precompiled code from the package or third-party dynamic libraries. Fuel, stack, memory and call limits apply throughout execution.
+Windows, macOS, Linux, iOS, and Android hosts all share one WASM execution model: authors ship standard wasm32 code, and the game links Wasmtime statically for its target architecture. `ModWASM` locks the compiler target to `pulley64`, compiling modules with Cranelift to Pulley bytecode and interpreting them in Pulley. Preparation fails if Pulley isn't available—UMF never falls back to native JIT, package-supplied precompiled code, or third-party dynamic libraries. Fuel, stack, memory, and call limits stay enforced throughout execution.
 
-Rebuild legacy native packages and move formerly nested extension implementations directly onto their SDK parents. Blueprint code still runs in UE. Restricting generated calls does not establish isolation of all engine entry points, cooked asset loading or resource consumption. Apply the game's package admission policy to those risks.
+[ModWasmProtocol.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h) specifies the v1 wire protocol. Guests import `umf.v1.invoke` and `umf.v1.next`; frames use little-endian offsets and lengths, opaque 64-bit instance IDs, and a 1 MiB cap per transfer (framing included). The host checks module shape and the declared operation table, and caps unshared wasm32 linear memory at 1024 pages (64 MiB). Keep these limits in mind when reviewing ABI changes.
 
-Mod-local class descriptors bind member pointers to the original C++ fields and methods. Reflected fields have one store. The archive codec traverses declared Mod fields, skips transient values, and writes scalar and UTF-8 string values under stable field names. Strong and weak Mod references have local lifetimes, and cycle collection visits reflected strong links. Game object queries resolve SDK descriptors and policy-approved handles. A separate host lease can keep an approved game object alive until release or World shutdown.
+Legacy native Mod packages have to be rebuilt, with previously nested extension classes moved directly under their SDK parents. Remember that Blueprint code still runs natively in UE—restricting generated calls does not isolate arbitrary engine entry points, cooked asset loading, or resource usage, so rely on the game's admission policy for those risks.
 
-World readiness follows successful registration, service binding and publication of the gameplay plan. Stop admission, drain calls and revoke subscriptions and handles before destroying World instances. End the GameInstance session after all Worlds have drained, then release the package leases.
+Mod-local class descriptors map member pointers straight to the original C++ fields and methods, keeping a single store per reflected field. The archive codec walks declared Mod fields, skips transient ones, and serializes scalars and UTF-8 strings under stable field names. Strong and weak Mod references stay local, with cycle collection traversing reflected strong links. Game object lookups resolve SDK descriptors and policy-approved handles, and a separate host lease can pin an approved game object alive until released or until World shutdown.
+
+A World becomes ready once registration, service binding, and gameplay-plan publication succeed. On shutdown, stop admitting calls, drain in-flight work, and revoke subscriptions and handles before tearing down World instances; end the GameInstance session only after every World has drained, then release package leases.
 
 ## Admit multiplayer peers and restore saves
 
-The game integrates the Game Thread handshake into its connection flow. At login the server checks admitted Mod releases, generated contracts and base release. Before entering gameplay, the client verifies the map and server gameplay plan on the pending connection, then acknowledges its local ready plan. The server gates join on that acknowledgment. Compare exact archive identities by default. Compatible targets with different registries use a publisher-approved common base compatibility digest. An explicit gameplay release mapping can identify equivalent artifacts. The game owns identity, replication, travel, reconnection and additional admission policy.
+Multiplayer integrates the Game Thread handshake directly into connection admission. At login, the server checks admitted Mod releases, generated contracts, and the base release. Before entering play, the client verifies the map and server gameplay plan on the pending connection, then sends back an acknowledgment once its local plan is ready—which the server waits for before permitting Join. The login digest covers the base release and compatibility digest, generated contracts, and each selected Mod's GUID, version, release ID, and compatibility value (when no gameplay release mapping is configured, the loader uses `<ModId>-<version>` for both release fields). Exact archive identity is enforced separately via loader policy. Compatible targets with differing asset registries can share a publisher-approved base compatibility digest, and explicit gameplay release mappings can declare equivalent artifacts. Identity, replication, map travel, reconnection, and extra admission rules remain under game control.
 
-Store release and schema identities, Mod-owned data blocks and stable logical or persistent references. The game's save policy approves old releases, validates or rewrites references and supplies sequential migrations. Admit the save before applying World effects. Missing required Mods or incompatible data block loading. Carry forward missing optional Mod blocks when applicable. Migrate a copy, validate it and publish to a new slot.
+Saves record release and schema identities, Mod-owned data blocks, and stable logical or persistent references. The game's save policy decides which older releases are accepted, validates or rewrites references, and supplies step-by-step migrations. Validate saves before World effects run: reject missing required Mods or incompatible data, preserve optional Mod blocks when appropriate, and always migrate on a copy and validate it before writing to a new slot.
 
 ## Future design and release gates
 
-Local preview covers behavior supplied by the game's authoring host. A future cross-process preview needs a versioned transport and cooked asset handoff. General-purpose preview, wider type projections, worker-thread gameplay calls, dynamic UE reflection or Global Shader registration and native hot replacement carry no current compatibility commitment. A future Global service scope remains GameInstance-local. A future server-player binding crossing a map change should be rebuilt in the destination World from stable player identity and serializable state.
+Cross-process preview would require a versioned transport and cooked-asset handoff. General preview, broader type projections, worker-thread gameplay calls, dynamic UE reflection or Global Shader registration, and native hot replacement carry no compatibility guarantee today. Any future Global service would remain scoped to GameInstance, and carrying server-player bindings across travel would require reconstructing them in the destination World from stable identity and serializable state.
 
-Qualify each claimed engine build, game version, architecture, build configuration, content backend and renderer with an actual packaged game. Verify mount, asset discovery and loading, material rendering and teardown. Qualify WASM and Blueprint callbacks, multiplayer and save behavior separately.
+Before claiming support for any engine build, game version, architecture, build configuration, content backend, or renderer, qualify it in an actual packaged game—verifying mounting, asset discovery and loading, material rendering, and clean teardown, plus WASM/Blueprint callbacks, multiplayer, and saves wherever used.

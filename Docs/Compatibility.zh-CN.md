@@ -1,0 +1,63 @@
+﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
+
+[English](Compatibility.md) | 简体中文
+
+# 兼容性与限制
+
+[文档首页](README.zh-CN.md) · [迁移](Migration.zh-CN.md) · [游戏发行](Reference/Tools.zh-CN.md) · [故障排查](Troubleshooting.zh-CN.md)
+
+[插件描述文件](../UnrealPlugins/ModFramework/ModFramework.uplugin)把当前代码标为 **1.0.0-beta.1**。如果用的是已发布版本，请在 GitHub 分支选择器里切到对应发行版的 [Git 标签](https://github.com/Nelaric/UnrealModFramework/tags)，查阅该标签下的 README、文档和 SDK——在线 API 站点和 `main` 分支可能包含更新的改动。另外，描述文件里的版本号本身不代表已经公开发布。
+
+## 如何理解矩阵
+
+- **官方支持**：以对应发行版或游戏方的明确承诺为准。
+- **目标支持**：实现里已经定义了该构建路径。
+- **已验证**：对应确切组合已有实际测试结果记录。
+- **实验性**：仅在发布方明确标注时适用。
+- **未验证**：缺少结果记录的组合。
+- **不支持**：已知的实现限制。
+
+表中列出的 CI 作业仅反映当前工作流配置。
+
+## 引擎与开发宿主
+
+| 环境 | 状态与要求 |
+| --- | --- |
+| UE 5.6.1 | 当前开发与 [CI 基线](../Scripts/CI/common.py)。作者插件必须匹配 Editor 的平台、架构和 BuildId。 |
+| 更高 UE 版本 | 属于后续支持目标，升级后需逐版重编并验收；这里不承诺更早引擎版本的支持。 |
+| Windows x64、Linux x64、macOS ARM64 | 已有[宿主打包定义](../Scripts/CD/dependencies.py)和 Editor CI 作业；发布时按宿主机选对应压缩包。 |
+| macOS x64 | 有源码工具链和游戏目标，但当前发行打包矩阵里没有单独预构建宿主包。 |
+| Android 与 iOS/iPadOS | 仅作游戏运行目标——在匹配的桌面编辑器里制作，iOS 必须在 Mac 上 Cook。 |
+
+## 游戏目标
+
+下表中的 `cookTarget` 字面值取自[目标表](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageTargets.inl)与[移动端条目](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModContentTargets.inl)，最后一列对应 [check.yml](../.github/workflows/check.yml)。列出某一行并不代表已经通过构建或真机验收。
+
+| 游戏目标 | `cookTarget` | UE Cook 平台 | CI 已配置范围 |
+| --- | --- | --- | --- |
+| Windows x64 | `Win64/x64` | `Windows` | Editor, Game |
+| Linux x64 | `Linux/x64` | `Linux` | Editor, Game |
+| macOS Intel | `Mac/x64` | `Mac` | 无独立作业 |
+| macOS Apple Silicon | `Mac/arm64` | `Mac` | Editor, Game |
+| Android ARM64 | `Android/arm64` | `Android_ASTC` | Game |
+| iOS / iPadOS ARM64 | `IOS/arm64` | `IOS` | iOS 未签名构建和 Cook |
+
+表外的架构（包括 Windows/Linux ARM64 游戏目标以及 iOS 模拟器）目前不在游戏包支持路径内。编译器压缩包名或测试夹具名不会扩大这份运行时矩阵。
+
+## 执行与内容
+
+| 组合 | 契约或限制 |
+| --- | --- |
+| Editor / PIE | 在未 Cook 的 Editor 里挂载 Cooked Mod，需要 Windows 环境、开启 **Allow Cooked Content in the Editor** 并匹配容器后端；此限制只针对 Cooked 内容。 |
+| Development / Shipping | 发行工具接受这两种配置下通过验证的 Game 链接回执。每个暂存游戏都要单独验收渲染、退出、平台规则和日志可用性。 |
+| 纯 WASM | 一份 wasm32 载荷，无 `target`、无需 Cook；要求兼容的游戏、API 和 WASM 后端，不会回退到客体原生库。 |
+| 资产 / 蓝图 | 每个归档对应一个 Cook 目标，需要批准确切归档并匹配 UE 内容；蓝图行为还要求游戏里有对应的宿主类。 |
+| 混合 | 两套条件同时生效；Cook 目标不符时，整包会在执行 WASM 之前直接被拒。 |
+| Pak / IoStore | 两种模式都需要 Pak 支持，IoStore 还必须开启实际 IoStore 后端（仅靠 Editor 松散文件不够）。Mod 容器不可加密。 |
+
+## 版本之间的关系
+
+1. **框架**：宿主工具、运行时、生成模板和 SDK 须保持在兼容修订上。各协议版本号独立演进，当前为 UMFMOD v7、WASM 协议 v1、扩展声明 v3、打包请求 v0。
+2. **游戏**：已安装工程、宿主元数据和 Mod 包的 `gameProjectId` 必须一致。请设置持久 `ProjectID`（无效时会回退为小写工程名，工程版本缺失或无效时可能回退为 SDK 版本）。已发布的发行元数据以发行注册表的版本目录为准。
+3. **SDK**：默认要求 `baseReleaseVersion` 和 `sdkVersion` 精确一致；发行方可以改用版本范围，但游戏 ID 和操作签名仍须匹配。Cooked 包还要额外核对平台、架构、Cook 平台、精确到补丁号的 UE 版本以及后端。见[加载器判定](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModArchiveRelease.cpp)。
+4. **Mod**：GUID 保持不变，有改动就升版本号。依赖区间采用左闭右开（含下界、不含上界）。同一 Mod 版本在不同平台打出的包 SHA-256 往往不同，联机等价判定和存档迁移仍需游戏显式配置策略。
