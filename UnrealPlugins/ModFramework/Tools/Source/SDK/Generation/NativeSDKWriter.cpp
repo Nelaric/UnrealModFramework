@@ -69,8 +69,8 @@ void WriteChannel(std::ostream& Out, const std::string& Owner, const Json& Chann
 		    << "\t\ttemplate <class T> static consteval bool Overrides_" << Method << "()\n\t\t{\n"
 		    << "\t\t\tif constexpr (requires { Owner_" << Method << "(&T::" << Method << "); })\n"
 		    << "\t\t\t{\n\t\t\t\treturn decltype(Owner_" << Method << "(&T::" << Method << "))::value;\n\t\t\t}\n"
-		    << "\t\t\telse if constexpr (requires { typename T::UMFSuper; } && !std::is_same_v<T, " << Owner
-		    << ">)\n\t\t\t{\n\t\t\t\treturn Overrides_" << Method << "<typename T::UMFSuper>();\n\t\t\t}\n"
+		    << "\t\t\telse if constexpr (requires { typename T::Super; } && !std::is_same_v<T, " << Owner
+		    << ">)\n\t\t\t{\n\t\t\t\treturn Overrides_" << Method << "<typename T::Super>();\n\t\t\t}\n"
 		    << "\t\t\treturn false;\n\t\t}\n";
 	}
 	Out << "\n\t\ttemplate <class T> static void Register(FClass& Class)\n\t\t{\n";
@@ -564,11 +564,11 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			    Header << "/// Public game behavior from the SDK contract.\nclass " << Name << " : public "
 			           << Behavior.Base << "\n{\npublic:\n"
 			           << "\tusing UMFInterface = " << Name << ";\n"
-			           << "\tusing UMFSuper = " << Behavior.Base << ";\n"
+			           << "\tusing Super = " << Behavior.Base << ";\n"
 			           << "\tstatic constexpr FStringView GameTypeId = " << CppLiteral::Literal(Behavior.TypeId)
 			           << ";\n"
 			           << "\tstatic const UClass& StaticClass()\n\t{\n\t\tstatic const UClass Type("
-			           << CppLiteral::Literal(Name) << ", &UMFSuper::StaticClass(), true);\n\t\treturn Type;\n\t}\n"
+			           << CppLiteral::Literal(Name) << ", &Super::StaticClass(), true);\n\t\treturn Type;\n\t}\n"
 			           << "\tconst UClass& GetClass() const override { return StaticClass(); }\n";
 			    for (const auto* API : Behavior.APIs)
 			    {

@@ -446,22 +446,22 @@ FString EmitClass(const FNativeClass& Class, const FString& Prefix)
 	TArray<FString> Lines{
 	    FString::Printf(TEXT("#define %s_%d_BODY"), *Prefix, Class.BodyLine),
 	    TEXT("public:"),
-	    TEXT("using UMFThis = ") + Class.Name + TEXT(";"),
-	    TEXT("using UMFSuper = ") + Class.Base + TEXT(";"),
+	    TEXT("using ThisClass = ") + Class.Name + TEXT(";"),
+	    TEXT("using Super = ") + Class.Base + TEXT(";"),
 	    FString(Class.bAbstract ? TEXT("static constexpr bool UMFAbstract = true;")
 	                            : TEXT("static constexpr bool UMFAbstract = false;")),
 	    TEXT("static const UClass& StaticClass() {"),
 	    TEXT("static const UClass Type = [] {"),
-	    FString::Printf(TEXT("UClass Data(\"%s\", &UMFSuper::StaticClass());"), *Class.Name),
+	    FString::Printf(TEXT("UClass Data(\"%s\", &Super::StaticClass());"), *Class.Name),
 	};
 	for (const auto& Property : Class.Properties)
 	{
-		Lines.Add(FString::Printf(TEXT("Data.AddProperty<&UMFThis::%s>(\"%s\", EPropertyFlags::%s);"), *Property.Key,
+		Lines.Add(FString::Printf(TEXT("Data.AddProperty<&ThisClass::%s>(\"%s\", EPropertyFlags::%s);"), *Property.Key,
 		                          *Property.Key, *Property.Value));
 	}
 	for (const FString& Name : Class.Functions)
 	{
-		Lines.Add(FString::Printf(TEXT("Data.AddFunction<&UMFThis::%s>(\"%s\");"), *Name, *Name));
+		Lines.Add(FString::Printf(TEXT("Data.AddFunction<&ThisClass::%s>(\"%s\");"), *Name, *Name));
 	}
 	Lines.Append({TEXT("return Data;"), TEXT("}();"), TEXT("return Type;"), TEXT("}"),
 	              TEXT("const UClass& GetClass() const override { return StaticClass(); }"), TEXT("private:"),
@@ -675,7 +675,7 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 
 		Definitions +=
 		    FString::Printf(TEXT("\t{\n\t\tFClass Descriptor{\"%s\", %s, \"%s\", %s, {}};\n"), *Id,
-		                    bPersistent ? TEXT("Wire::InstanceType") : *(Class.Name + TEXT("::UMFSuper::GameTypeId")),
+		                    bPersistent ? TEXT("Wire::InstanceType") : *(Class.Name + TEXT("::Super::GameTypeId")),
 		                    *Entry, bPersistent ? TEXT("true") : TEXT("false"));
 		Definitions += bPersistent
 		                   ? FString::Printf(TEXT("\t\tFExtensionChannels::Lifecycle<%s>(Descriptor);\n"), *Class.Name)

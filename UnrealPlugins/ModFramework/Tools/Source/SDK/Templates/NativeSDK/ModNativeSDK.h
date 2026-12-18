@@ -400,11 +400,11 @@ struct FProgram
 		static_assert(!T::UMFAbstract && std::default_initializable<T>);
 		if constexpr (!std::derived_from<T, UModInstance>)
 		{
-			static_assert(std::same_as<typename T::UMFSuper, typename T::UMFInterface>);
+			static_assert(std::same_as<typename T::Super, typename T::UMFInterface>);
 		}
 		else
 		{
-			static_assert(std::same_as<typename T::UMFSuper, UModInstance>);
+			static_assert(std::same_as<typename T::Super, UModInstance>);
 		}
 		if (!bReady || !Instance || FWorld::Find(Instance) || FCallFrame::Current)
 		{
