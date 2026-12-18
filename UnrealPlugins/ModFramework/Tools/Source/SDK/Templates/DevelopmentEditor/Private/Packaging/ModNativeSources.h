@@ -12,6 +12,8 @@ class FJsonValue;
 
 namespace Mod::Editor
 {
+struct FAuthorServices;
+
 /** @brief Owns frozen C++ sources, generated registration unit and WASM
  * implementation records.
  */
@@ -46,13 +48,15 @@ struct FModNativeSources
  * entries.
  * @param SDK SDK supplied for the current operation.
  * @param Work Work supplied for the current operation.
+ * @param Services Collect public functions and actual imported dependencies.
  * @param OutSources Destination for the sources.
  * @param OutInventory Destination for the inventory.
  * @param OutError Destination for the error.
  * @return True on success, or false when the operation cannot complete.
  */
-bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources,
-                             TArray<TSharedPtr<FJsonValue>>& OutInventory, FString& OutError);
+bool PrepareModNativeSources(const FString& SDK, const FString& Work, FAuthorServices& Services,
+                             FModNativeSources& OutSources, TArray<TSharedPtr<FJsonValue>>& OutInventory,
+                             FString& OutError);
 /** @brief Returns the staged implementations and their extension dependencies.
  * @param Sources Sources supplied for the current operation.
  * @param Settings Settings supplied for the current operation.

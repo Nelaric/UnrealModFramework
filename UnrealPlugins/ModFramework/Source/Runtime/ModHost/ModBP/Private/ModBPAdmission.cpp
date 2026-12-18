@@ -1,13 +1,14 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Compare package claims to the compiled GameExport catalog and the actual UE class.
 #include "ModBPInternal.h"
+#include "ModServiceLibrary.h"
+#include "ModReflectedService.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Misc/PackageName.h"
 #include "ModBehavior.h"
-#include "ModLoader.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -16,29 +17,9 @@ namespace Mod::BP
 {
 namespace
 {
-// Registration runs at module load. Resolve UClasses lazily, after UE has
-// finished native type registration. Never retain reflection data in globals.
-FVisitParents VisitParents = nullptr;
-FDescribeClass DescribeClass = nullptr;
-
 bool Equal(const FString& Left, const FString& Right)
 {
 	return Left.Equals(Right, ESearchCase::CaseSensitive);
-}
-
-bool IsPublishedParent(const UClass* Parent, Env::EScope Scope)
-{
-	if (!IsValid(Parent) || !Parent->HasAnyClassFlags(CLASS_Native) ||
-	    Parent->HasAnyClassFlags(CLASS_Deprecated | CLASS_NewerVersionExists))
-	{
-		return false;
-	}
-	if (Scope == Env::EScope::GameInstance)
-	{
-		return Parent == UModInstance::StaticClass();
-	}
-	return Scope == Env::EScope::World && Parent->IsChildOf(UModBehavior::StaticClass()) &&
-	       Parent->GetOutermost()->GetFName() == TEXT("/Script/GameExport");
 }
 
 bool RegistryMatches(IAssetRegistry& Registry, FName Package, const FString& Entry, const UClass& Parent)
@@ -79,7 +60,7 @@ bool RegistryMatches(IAssetRegistry& Registry, FName Package, const FString& Ent
 
 // Registry dependencies are an early rejection filter. Some cooked registries
 // omit dependency edges, so an empty list cannot prove isolation.
-bool CheckDependencies(IAssetRegistry& Registry, const Loader::FMountedPackage& Package, FName Root, FString& Error)
+bool CheckDependencies(IAssetRegistry& Registry, const Env::FProgramAssets& Package, FName Root, FString& Error)
 {
 	TSet<FName> Seen;
 	TArray<FName> Pending{Root};
@@ -91,7 +72,7 @@ bool CheckDependencies(IAssetRegistry& Registry, const Loader::FMountedPackage& 
 		for (const FName Name : Dependencies)
 		{
 			if (Name == TEXT("/Script/CoreUObject") || Name == TEXT("/Script/Engine") ||
-			    Name == TEXT("/Script/ModLoader") || Name == TEXT("/Script/GameExport") || Seen.Contains(Name))
+			    Name == TEXT("/Script/ModEnv") || Name == TEXT("/Script/GameExport") || Seen.Contains(Name))
 			{
 				continue;
 			}
@@ -128,9 +109,17 @@ bool AllowFunction(const UFunction& Function, const UClass& Implementation)
 		       Function.HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintPure) &&
 		       !Function.HasAnyFunctionFlags(FUNC_Event);
 	}
-	if (Owner == UModExtensionLibrary::StaticClass() || Owner == UModBehavior::StaticClass())
+	if (Owner == UModExtensionLibrary::StaticClass() || Owner == UModBehavior::StaticClass() ||
+	    Owner == UModServiceLibrary::StaticClass() || Owner == UModServiceRequest::StaticClass() ||
+	    Owner == UModServiceCompletion::StaticClass())
 	{
 		return Function.HasAnyFunctionFlags(FUNC_BlueprintCallable);
+	}
+	// Blueprint's generated async task checks the request proxy before binding its delegates.
+	if (Owner->GetPathName() == TEXT("/Script/Engine.KismetSystemLibrary") && Function.GetFName() == TEXT("IsValid") &&
+	    Function.HasAllFunctionFlags(FUNC_Static | FUNC_BlueprintPure))
+	{
+		return true;
 	}
 	// Local arithmetic and string expressions need no game capabilities.
 	const FString Path = Owner->GetPathName();
@@ -163,42 +152,6 @@ bool CheckScriptReferences(UClass& Implementation, FString& Error)
 }
 } // namespace
 
-FSDKRegistration::FSDKRegistration(FVisitParents Visit, FDescribeClass Describe)
-{
-	if (!Visit || !Describe || VisitParents || DescribeClass)
-	{
-		UE_LOG(LogTemp, Fatal, TEXT("ModBP requires exactly one compiled GameExport catalog."));
-	}
-	VisitParents = Visit;
-	DescribeClass = Describe;
-}
-
-FSDKRegistration::~FSDKRegistration()
-{
-	DescribeClass = nullptr;
-	VisitParents = nullptr;
-}
-
-UClass* FindParent(const FString& ParentTypeId, Env::EScope Scope)
-{
-	if (!IsInGameThread() || !VisitParents || ParentTypeId.IsEmpty())
-	{
-		return nullptr;
-	}
-	UClass* Result = nullptr;
-	int32 Count = 0;
-	VisitParents(
-	    [&](UClass* Class, const TCHAR* Id)
-	    {
-		    if (ParentTypeId.Equals(Id, ESearchCase::CaseSensitive))
-		    {
-			    ++Count;
-			    Result = Class;
-		    }
-	    });
-	return Count == 1 && IsPublishedParent(Result, Scope) ? Result : nullptr;
-}
-
 bool Matches(const Env::FCallbackDesc& Binding, const FString& Operation, const FString& Signature,
              const FString& Stage)
 {
@@ -228,9 +181,9 @@ bool MatchesOverrides(TConstArrayView<FOverride> Overrides, TConstArrayView<Env:
 	return true;
 }
 
-bool AdmitEntry(const Loader::FMountedPackage& Package, const Env::FClassDesc& Description, FString& OutError)
+bool AdmitEntry(const Env::FProgramAssets& Package, const Env::FClassDesc& Description, FString& OutError)
 {
-	const UClass* Parent = FindParent(Description.ParentTypeId, Description.Scope);
+	const UClass* Parent = Env::FindParent(Description.ParentTypeId, Description.Scope);
 	const FString& Entry = Description.Entry;
 	FString Asset, ClassName;
 	if (!Parent || Package.PackageRoot.IsEmpty() ||
@@ -253,8 +206,8 @@ bool AdmitEntry(const Loader::FMountedPackage& Package, const Env::FClassDesc& D
 
 bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FString& OutError)
 {
-	const auto* Parent = FindParent(Description.ParentTypeId, Description.Scope);
-	if (!Parent || !DescribeClass)
+	const auto* Parent = Env::FindParent(Description.ParentTypeId, Description.Scope);
+	if (!Parent)
 	{
 		OutError = TEXT("Blueprint SDK parent is unavailable: ") + Description.ParentTypeId;
 		return false;
@@ -274,7 +227,7 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	}
 	FString Id, Scope;
 	TArray<FOverride> Bindings;
-	const bool bDescribed = DescribeClass(
+	const bool bDescribed = Env::DescribeImplementation(
 	    Class.Get(), Id, Scope,
 	    [&](const TCHAR* Operation, const TCHAR* Signature, const TCHAR* Stage, const TCHAR* Entry)
 	    {
@@ -285,8 +238,7 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 		    const UFunction* Published = Parent->FindFunctionByName(Name);
 		    if (Function && Published && Function->GetOuter() == Class.Get() &&
 		        Function->GetSuperFunction() == Published && Function->IsSignatureCompatibleWith(Published) &&
-		        (Name == GET_FUNCTION_NAME_CHECKED(UModInstance, ExecuteOnModLoadCompleted) ||
-		         (Function->NumParms == 0 && Function->ParmsSize == 0)))
+		        Function->NumParms == Published->NumParms && Function->ParmsSize == Published->ParmsSize)
 		    {
 			    Override.Function = Function;
 		    }
@@ -297,6 +249,51 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 	{
 		OutError = TEXT("Blueprint overrides disagree with the published SDK or package: ") + Description.ClassId;
 		return false;
+	}
+	for (const auto& Service : Description.Services)
+	{
+		Env::FServiceDesc Actual;
+		FString Namespace, Local;
+		Service->TypeId.Split(TEXT("."), &Namespace, &Local);
+		for (const auto& Expected : Service->Methods)
+		{
+			const UFunction* Function =
+			    Class->FindFunctionByName(FName(*Expected.Name), EIncludeSuperFlag::ExcludeSuper);
+			Env::FOperationDesc Method;
+			if (!Function || !Env::Reflection::DescribeFunction(*Function, Namespace, Actual, Method, &Env::ViewType) ||
+			    !Method.Name.Equals(Expected.Name, ESearchCase::CaseSensitive) || Method.Result != Expected.Result ||
+			    Method.Inputs.Num() != Expected.Inputs.Num())
+			{
+				OutError = TEXT("Invalid Blueprint service implementation: ") + Expected.Name;
+				return false;
+			}
+			for (int32 Index = 0; Index < Method.Inputs.Num(); ++Index)
+			{
+				if (!Method.Inputs[Index].Type.Equals(Expected.Inputs[Index].Type, ESearchCase::CaseSensitive))
+				{
+					OutError = TEXT("Invalid Blueprint service input: ") + Expected.Name;
+					return false;
+				}
+			}
+		}
+		for (const auto& Type : Actual.Types)
+		{
+			const auto* Expected = Service->FindType(Type.Id);
+			if (!Expected || Type.Fields.Num() != Expected->Fields.Num() ||
+			    !Type.Enumerators.OrderIndependentCompareEqual(Expected->Enumerators))
+			{
+				OutError = TEXT("Invalid Blueprint service record: ") + Type.Id;
+				return false;
+			}
+			for (int32 Index = 0; Index < Type.Fields.Num(); ++Index)
+			{
+				if (Expected->Fields[Index].Type != Type.Fields[Index].Type)
+				{
+					OutError = TEXT("Invalid Blueprint service field: ") + Type.Id;
+					return false;
+				}
+			}
+		}
 	}
 	Out.Description = Description;
 	Out.Class = MoveTemp(Class);

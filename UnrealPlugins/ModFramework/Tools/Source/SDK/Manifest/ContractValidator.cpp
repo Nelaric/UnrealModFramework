@@ -32,7 +32,7 @@ void ValidateWasmContract(const Json& Wasm)
 {
 	if (!Wasm.is_object() || Wasm.value("target", "") != "wasm32" || !Wasm.at("version").is_number_unsigned() ||
 	    !Wasm.at("imports").is_array() || !Wasm.at("exports").is_array() || Wasm.at("exports").empty() ||
-	    !Wasm.at("extensionOwners").is_object())
+	    Wasm.at("version") != 1 || Wasm.value("module", "") != "umf.v1")
 	{
 		throw std::runtime_error("Incomplete wasm32 authoring contract. Regenerate the SDK producer targets.");
 	}
@@ -94,7 +94,9 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	{
 		ValidateWasmContract(Contract.at("wasm"));
 	}
-	if (Contract.contains("nativeAuthoringVersion") && !Request.HasWasmAuthoring())
+	if (Contract.value("sdkCallVersion", 0) != 1 ||
+	    (Contract.contains("nativeAuthoringVersion") &&
+	     (!Contract.contains("wasm") || Contract.value("nativeAuthoringVersion", 0) != 1)))
 	{
 		throw std::runtime_error("This C++ authoring projection has no supported WASM interface. "
 		                         "Regenerate the game and Editor contracts together.");
@@ -105,7 +107,7 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		const Json& Lifecycle = Contract.at("modLifecycle");
 		if (!Lifecycle.is_object() || !Lifecycle.contains("schemaVersion") ||
 		    !Lifecycle.at("schemaVersion").is_number_integer() || Lifecycle.at("schemaVersion") != 0 ||
-		    JsonDocument::Text(Lifecycle, "module") != "ModLoader" ||
+		    JsonDocument::Text(Lifecycle, "module") != "ModEnv" ||
 		    JsonDocument::Text(Lifecycle, "resource") != "Contract/ModLifecycle.json")
 		{
 			throw std::runtime_error("Unsupported global Mod lifecycle projection.");
@@ -273,15 +275,15 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 	{
 		const std::string Id = JsonDocument::Text(API, "id");
 		const std::string Name = JsonDocument::Text(API, "name");
-		if (Request.HasWasmAuthoring())
 		{
-			const auto& Binding = API.at("wasm");
+			const auto& Binding = API.at("operation");
 			if (JsonDocument::Text(Binding, "operationId") != Id || Binding.at("scope") != API.at("scope") ||
-			    Binding.value("stage", "") != "API")
+			    Binding.value("stage", "") != "API" || !Binding.at("signature").is_object() ||
+			    Mod::BuildTool::Hash::HashBytes(Binding.at("signature").dump()) != Binding.at("signatureId"))
 			{
-				throw std::runtime_error("Mismatched WASM binding for " + Id);
+				throw std::runtime_error("Mismatched SDK operation for " + Id);
 			}
-			Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Binding, "signatureId"), "WASM signatureId");
+			Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Binding, "signatureId"), "SDK signatureId");
 		}
 		PortableNames::Identifier(Name);
 		if (!APIIds.insert(Id).second || !Functions.insert(PortableNames::Fold(Name)).second ||
@@ -482,9 +484,9 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 	{
 		throw std::runtime_error("WASM interface differs between the SDK and the host descriptor.");
 	}
-	if (Connection.value("status", "") != "Complete" || !Connection.contains("abiVersion") ||
-	    !Connection.at("abiVersion").is_number_integer() || Connection.at("abiVersion") != 0 ||
-	    Connection.value("adapterABI", "") != "ContextHandlesV0")
+	if (Connection.value("sdkCallVersion", 0) != 1 || Connection.value("status", "") != "Complete" ||
+	    !Connection.contains("abiVersion") || !Connection.at("abiVersion").is_number_integer() ||
+	    Connection.at("abiVersion") != 0 || Connection.value("adapterABI", "") != "ContextHandlesV0")
 	{
 		throw std::runtime_error("Native connection descriptor does not match the SDK contract.");
 	}
@@ -500,9 +502,7 @@ void ContractValidator::ValidateConnectionDescriptor(const SDKRequest& Request)
 		if (!std::any_of(Connection.at("apis").begin(), Connection.at("apis").end(),
 		                 [&](const Json& Entry)
 		                 {
-			                 return Entry.at("id") == API.at("id") &&
-			                        (!Request.HasWasmAuthoring() ||
-			                         (Entry.contains("wasm") && Entry.at("wasm") == API.at("wasm"))) &&
+			                 return Entry.at("id") == API.at("id") && Entry.at("operation") == API.at("operation") &&
 			                        Entry.at("symbol") == API.at("native").at("symbol") &&
 			                        Entry.at("signatureHash") == API.at("signatureHash") &&
 			                        Entry.at("projectionHash") == API.at("projectionHash");

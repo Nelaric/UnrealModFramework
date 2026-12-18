@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModInstance.h
  * @brief Defines the runtime identity and state of a mounted Mod.
- * @details Part of the ModLoader module.
+ * @details Part of the ModEnv module.
  */
 #pragma once
 
@@ -17,7 +17,7 @@ namespace Mod
  * @details A null World scopes the callback to GameInstance-only operations.
  * The previous context is restored when the call exits on the Game Thread.
  */
-class MODLOADER_API FScopedModWorld final
+class MODENV_API FScopedModWorld final
 {
 public:
 	/** @brief Scopes a persistent instance to the callback World.
@@ -42,7 +42,7 @@ private:
 
 /// Blueprint payload describing the outcome of one Mod mount attempt.
 USTRUCT(BlueprintType)
-struct MODLOADER_API FModLoadNotification
+struct MODENV_API FModLoadNotification
 {
 	GENERATED_BODY()
 
@@ -95,14 +95,14 @@ public:
 	/** @brief Assigned World or the owning GameInstance World, when available.
 	 * @return World result for world.
 	 */
-	MODLOADER_API UWorld* GetWorld() const override;
+	MODENV_API UWorld* GetWorld() const override;
 
 	/** @brief Returns this instance's canonical package key.
 	 * @pre Call on the Game Thread.
 	 * @return Lowercase GUID digits, a legacy ID, or an empty string outside
 	 * the active lifetime.
 	 */
-	MODLOADER_API FString GetModId() const;
+	MODENV_API FString GetModId() const;
 
 	/** @brief Gets the GUID of the package bound to this instance.
 	 * @pre Call on the Game Thread.
@@ -110,7 +110,7 @@ public:
 	 * instances.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Mod|Lifecycle")
-	MODLOADER_API FGuid GetModGuid() const;
+	MODENV_API FGuid GetModGuid() const;
 
 	/** @brief Acquires a host-approved world provider on the game thread.
 	 * @param TypeId Stable identity of the requested provider.
@@ -120,7 +120,7 @@ public:
 	 * @return True when the host authorized and issued both tokens.
 	 * @details Use the tokens within the issuing World and active binding.
 	 */
-	MODLOADER_API bool AcquireWorldAPI(FName TypeId, const TCHAR* Signature, uint64& OutContext, uint64& OutObject);
+	MODENV_API bool AcquireWorldAPI(FName TypeId, const TCHAR* Signature, uint64& OutContext, uint64& OutObject);
 
 	/** @brief Resolves a host API table query on the game thread.
 	 * @param Module Owning module in the generated SDK contract.
@@ -128,7 +128,7 @@ public:
 	 * @return A borrowed address valid while the host publishes the query,
 	 * or null off the Game Thread or when the query is unavailable.
 	 */
-	static MODLOADER_API void* ResolveHostAPI(const char* Module, const char* Symbol);
+	static MODENV_API void* ResolveHostAPI(const char* Module, const char* Symbol);
 
 	/** @brief Acquires a declared cross-Mod service on the game thread.
 	 * @param ServiceId A service required by the owning package.
@@ -140,8 +140,8 @@ public:
 	 * @details Use the tokens only for this caller and World. Revocation or
 	 * teardown can invalidate the binding before the provider is destroyed.
 	 */
-	MODLOADER_API bool AcquireModService(FName ServiceId, FName TypeId, const TCHAR* Signature, uint64& OutContext,
-	                                     uint64& OutObject);
+	MODENV_API bool AcquireModService(FName ServiceId, FName TypeId, const TCHAR* Signature, uint64& OutContext,
+	                                  uint64& OutObject);
 
 public:
 	/** @brief Reports a mount result on the Game Thread.
@@ -149,7 +149,7 @@ public:
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Load Completed"))
-	MODLOADER_API void ExecuteOnModLoadCompleted(const FModLoadNotification& Result);
+	MODENV_API void ExecuteOnModLoadCompleted(const FModLoadNotification& Result);
 	/// Default handler for a completed startup or manual load attempt.
 	virtual void ExecuteOnModLoadCompleted_Implementation(const FModLoadNotification& /*Result*/)
 	{
@@ -158,7 +158,7 @@ public:
 	/// Notifies the instance while its package content is still mounted.
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Before Unload"))
-	MODLOADER_API void ExecuteOnModBeforeUnload();
+	MODENV_API void ExecuteOnModBeforeUnload();
 	/// Executes the on mod before unload implementation for the mod instance.
 	virtual void ExecuteOnModBeforeUnload_Implementation()
 	{
@@ -167,7 +167,7 @@ public:
 	/// Dispatches registration while the World plan is preparing.
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle",
 	          meta = (DisplayName = "On Mod Register"))
-	MODLOADER_API void ExecuteOnModRegister();
+	MODENV_API void ExecuteOnModRegister();
 	/// Executes the on mod register implementation for the mod instance.
 	virtual void ExecuteOnModRegister_Implementation()
 	{
@@ -175,15 +175,22 @@ public:
 
 	/// Dispatches binding after the World's providers have registered.
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod Bind"))
-	MODLOADER_API void ExecuteOnModBind();
+	MODENV_API void ExecuteOnModBind();
 	/// Executes the on mod bind implementation for the mod instance.
 	virtual void ExecuteOnModBind_Implementation()
 	{
 	}
 
+	/// Called after the World plan and its service bindings have been published.
+	UFUNCTION(BlueprintNativeEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod World Ready"))
+	MODENV_API void ExecuteOnModWorldReady();
+	virtual void ExecuteOnModWorldReady_Implementation()
+	{
+	}
+
 	/// Releases resources specific to a World while its cleanup context is active.
 	UFUNCTION(BlueprintNativeEvent, Category = "Mod|Lifecycle", meta = (DisplayName = "On Mod World Closing"))
-	MODLOADER_API void ExecuteOnModWorldClosing();
+	MODENV_API void ExecuteOnModWorldClosing();
 	virtual void ExecuteOnModWorldClosing_Implementation()
 	{
 	}
@@ -193,7 +200,7 @@ public:
 	/** @brief Installs the Game Thread service resolver. Null clears the bridge.
 	 * @param Acquire Acquire supplied for the current operation.
 	 */
-	static MODLOADER_API void SetServiceBridge(FAcquireModService Acquire);
+	static MODENV_API void SetServiceBridge(FAcquireModService Acquire);
 	/// Issues API bindings within the authorized caller's World.
 	using FAcquireWorldAPI = bool (*)(UModInstance&, FName, const TCHAR*, uint64&, uint64&);
 	/// Looks up a published host query by module and symbol.
@@ -205,8 +212,7 @@ public:
 	 * @param Resolve Host query lookup, or null to clear it.
 	 * @param Revoke Binding revocation callback, or null to clear it.
 	 */
-	static MODLOADER_API void SetHostAPIBridge(FAcquireWorldAPI Acquire, FResolveHostAPI Resolve,
-	                                           FRevokeWorldAPIs Revoke);
+	static MODENV_API void SetHostAPIBridge(FAcquireWorldAPI Acquire, FResolveHostAPI Resolve, FRevokeWorldAPIs Revoke);
 
 	/** @brief Assigns the World identity used during extension preparation.
 	 * @pre Call on the Game Thread before dispatching lifecycle callbacks.
@@ -214,32 +220,32 @@ public:
 	 * @param World World owning the plan and issued bindings.
 	 * @param ModId Package identity for registration and authorization.
 	 */
-	static MODLOADER_API void SetExtensionWorld(UModInstance& Instance, UWorld& World, FString ModId);
+	static MODENV_API void SetExtensionWorld(UModInstance& Instance, UWorld& World, FString ModId);
 	/** @brief Associates the package ID for this GameInstance session.
 	 * @param ModId Active package identity.
 	 */
-	MODLOADER_API void SetExtensionGameInstance(FString ModId);
+	MODENV_API void SetExtensionGameInstance(FString ModId);
 	/// Releases a persistent instance after its Worlds have drained.
-	MODLOADER_API void ReleaseExtensionGameInstance();
+	MODENV_API void ReleaseExtensionGameInstance();
 	/** @brief Clears this instance's timers and latent actions.
 	 * @param World World owning the timers and latent actions.
 	 */
-	MODLOADER_API void ClearExtensionWorldActions(UWorld& World);
+	MODENV_API void ClearExtensionWorldActions(UWorld& World);
 	/** @brief Calls registration before the World plan becomes ready.
 	 * @pre Call on the Game Thread.
 	 */
-	MODLOADER_API void RegisterExtensions();
+	MODENV_API void RegisterExtensions();
 	/** @brief Calls binding once provider registration has finished.
 	 * @pre Call on the Game Thread.
 	 */
-	MODLOADER_API void BindExtensions();
+	MODENV_API void BindExtensions();
 	/** @brief Clears timers, latent actions and bindings for this World.
 	 * @param bNotify Whether to notify a registered instance before cleanup.
 	 * @details For a live identity, notification precedes cleanup. Releasing
 	 * an instance without a World identity has no effect.
 	 * @pre Call on the Game Thread.
 	 */
-	MODLOADER_API void ReleaseExtensions(bool bNotify = true);
+	MODENV_API void ReleaseExtensions(bool bNotify = true);
 
 private:
 	/// Handles revoke world ap is for the mod instance.

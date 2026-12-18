@@ -269,15 +269,12 @@ bool FProgram::Decode(TConstArrayView<uint8> Bytes, TConstArrayView<Env::FClassD
 	TMap<FString, const Env::FClassDesc*> Expected;
 	for (const auto& Class : Classes)
 	{
-		if (Class.Kind == Env::EExecutorKind::Wasm)
+		if (Expected.Contains(Class.ClassId))
 		{
-			if (Expected.Contains(Class.ClassId))
-			{
-				OutError = TEXT("Duplicate WASM class identity: ") + Class.ClassId;
-				return false;
-			}
-			Expected.Add(Class.ClassId, &Class);
+			OutError = TEXT("Duplicate WASM class identity: ") + Class.ClassId;
+			return false;
 		}
+		Expected.Add(Class.ClassId, &Class);
 	}
 	OutError = TEXT("WASM implementation count does not match the package.");
 	if (!Reader.Word(Count) || !Count || Count > MaxClasses || Count != static_cast<uint32>(Expected.Num()))
@@ -305,6 +302,38 @@ bool FProgram::Decode(TConstArrayView<uint8> Bytes, TConstArrayView<Env::FClassD
 		Expected.Remove(Id);
 		auto& Implementation = Pending.Implementations.AddDefaulted_GetRef();
 		Implementation.Class = *Approved;
+		// Match every guest method to the admitted class before the first factory may run.
+		uint32 MethodCount = 0;
+		for (const auto& Service : Approved->Services)
+		{
+			MethodCount += Service->Methods.Num();
+		}
+		uint32 Declared = 0;
+		if (!Reader.Word(Declared) || Declared != MethodCount)
+		{
+			OutError = TEXT("Wasm service method count mismatch: ") + Id;
+			return false;
+		}
+		TSet<FString> SeenMethods;
+		for (uint32 MethodIndex = 0; MethodIndex < Declared; ++MethodIndex)
+		{
+			FString Name, Method, Signature;
+			if (!Reader.Name(Name) || !Reader.Name(Method) || !Reader.Name(Signature))
+			{
+				return false;
+			}
+			const auto* Service = Approved->Services.FindByPredicate(
+			    [&](const auto& Item) { return Item->Name.Equals(Name, ESearchCase::CaseSensitive); });
+			const auto* Function = Service ? (*Service)->FindMethod(Method) : nullptr;
+			const FString Key = Name + TEXT("/") + Method;
+			if (!Function || !Function->Signature.Equals(Signature, ESearchCase::CaseSensitive) ||
+			    SeenMethods.Contains(Key))
+			{
+				OutError = TEXT("Unapproved Wasm service method: ") + Key;
+				return false;
+			}
+			SeenMethods.Add(Key);
+		}
 		if (!ReadCallbacks(Reader, Implementation))
 		{
 			OutError = TEXT("WASM callbacks do not match the published implementation: ") + Id;

@@ -268,26 +268,16 @@ Json ReleaseSDK::Publish(const fs::path& Bundle, const fs::path& LinkFile, const
 	{
 		throw std::runtime_error("Use a fresh game stage for a different release.");
 	}
-	if (!Manifest.contains("wasmProgram"))
+	if (!Manifest.contains("authoring") || !Manifest.at("authoring").is_object())
 	{
-		throw std::runtime_error("Regenerate this SDK bundle with the WASM authoring toolchain before release.");
+		throw std::runtime_error("Regenerate this SDK bundle with the registered authoring tools before release.");
 	}
 	// Versioned bundles keep the Editor and GameExport plugins separate. The
 	// packager resolves resources from the plugin that owns DevelopmentEditor.
 	const fs::path PluginDirectory = SDK / "Plugins";
 	const fs::path Author = PluginDirectory / PluginSources::DevelopmentPluginName;
 	StageFiles::CopyTree(Bundle / "Plugins", PluginDirectory);
-	if (!Manifest.at("wasmProgram").is_null())
-	{
-		const auto& Editor = Manifest.at("editor");
-		if (Editor.at("platform") != Tools::UnrealHost::Platform ||
-		    Editor.at("architecture") != Tools::UnrealHost::Architecture)
-		{
-			throw std::runtime_error("Publish the WASM author toolchain on the matching SDK Editor host.");
-		}
-		StageFiles::CopyTree(Bundle / "Native", Author / "Native");
-		StageAuthorToolchains(Project.parent_path(), Author);
-	}
+	InstallAuthorToolchains(Manifest, Project.parent_path(), Bundle, Author);
 	StageFiles::CopyFile(Contract, SDK / "SDKContract.json");
 	File::WriteFileAtomically(SDK / "GameRelease.json", Bytes);
 	File::WriteFileAtomically(Sidecar, Bytes);

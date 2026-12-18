@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModEnv.h"
-#include "ModExecutorModules.h"
+#include "ModEnvironmentHost.h"
 #include "ModAPIHostSubsystem.h"
 #include "Engine/World.h"
 #include "ModBehavior.h"
@@ -46,14 +46,9 @@ public:
 		Mod::Loader::IModLoaderModule::Get().ValidateExtensions().BindLambda(
 		    [](const Mod::Loader::FMountedPackage& Package, FString& OutError)
 		    {
-			    if (!Package.WasmCode.IsEmpty())
+			    if (!Mod::Extension::AdmitExecutors(Package, OutError))
 			    {
-				    const auto* Wasm = IWasmRuntime::Find();
-				    if (!Wasm || !Wasm->SupportsProgram(Package.WasmAbiVersion, Package.WasmImportModule))
-				    {
-					    OutError = Package.ModId + TEXT(": unavailable WASM executor or unsupported SDK protocol.");
-					    return false;
-				    }
+				    return false;
 			    }
 			    TArray<Mod::Extension::FDefinition> Definitions;
 			    Mod::Extension::FGeneratedRegistration::DescribeAll(Definitions);

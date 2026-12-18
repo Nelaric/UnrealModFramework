@@ -91,12 +91,14 @@ template <class T> bool ReadScalar(const uint8* In, T& Value)
 } // namespace
 
 /** @brief Owns marshaling state for one subscription across dispatch frames.
- * Stable channel registration. The World and the instance can be retired
+ * Stable channel registration. The World
+ * and the instance can be retired
  * before a stale snapshot dies.
  */
 struct FEnvironmentCallback
 {
 	Env::FCallbackDesc Incoming;
+	EOperation Allowed = EOperation::None;
 	/** @brief Nonzero for a manually subscribed WASM event. Never supplied to
 	 * automatic receivers.
 	 */
@@ -319,13 +321,6 @@ struct FEnvironmentCallback
 		FModCallFrame Frame{*Receiver, State.Get(), &Source, Call, {}};
 		Frame.Subscription = Subscription.Get();
 		const TSharedRef<const uint8> Lifetime = MakeShared<uint8>(0);
-		ON_SCOPE_EXIT
-		{
-			if (Frame.Context)
-			{
-				FNativeAccess::Close(Frame.Context);
-			}
-		};
 		if (Type.IsObject() || !SourceTypeId.IsNone())
 		{
 			const auto* Caller = State->Callers.Find(OwnerKey);
@@ -370,16 +365,11 @@ struct FEnvironmentCallback
 
 		if (NextCall)
 		{
-			// Only the channel owns traversal and the committed result. A Blueprint
-			// without payload pins continues with the original projected value.
+			// Every backend forwards the projected input it wants the next handler to see.
 			Frame.Continue = [&](TConstArrayView<uint8> Bytes, TArray<uint8>& Output, FString& Error)
 			{
 				T Argument{};
-				if (Bytes.IsEmpty() && Receiver->Info.Class.Kind == Env::EExecutorKind::Blueprint)
-				{
-					Argument = Value;
-				}
-				else if (Bytes.Num() != static_cast<int32>(Size) || !Unpack(Bytes.GetData(), Frame.Context, Argument))
+				if (Bytes.Num() != static_cast<int32>(Size) || !Unpack(Bytes.GetData(), Frame.Context, Argument))
 				{
 					Error = TEXT("Invalid projected Next input.");
 					return false;
@@ -415,8 +405,11 @@ struct FEnvironmentCallback
 		{
 			return Reply.Output.IsEmpty() ? EError::None : EError::InvalidArgument;
 		}
-		if (Receiver->Info.Class.Kind == Env::EExecutorKind::Blueprint ||
-		    Reply.Output.Num() != static_cast<int32>(Size))
+		const bool bAuthorized =
+		    (Reply.Action == Env::ECallbackAction::Cancel && EnumHasAnyFlags(Allowed, EOperation::Cancel)) ||
+		    (Reply.Action == Env::ECallbackAction::Replace &&
+		     EnumHasAnyFlags(Allowed, EOperation::ModifyInputs | EOperation::ModifyResult | EOperation::Wrap));
+		if (!bAuthorized || Reply.Output.Num() != static_cast<int32>(Size))
 		{
 			return EError::InvalidArgument;
 		}
@@ -430,7 +423,7 @@ struct FEnvironmentCallback
 		return EError::None;
 	}
 
-	/// Install the same typed channel wrappers for both execution kinds.
+	/// Install the same typed channel wrappers for all registered executors.
 	template <class T> void Install(FHandler& Handler, const TSharedRef<FEnvironmentCallback>& Self)
 	{
 		if constexpr (!std::is_same_v<T, FPayload>)
@@ -503,9 +496,8 @@ bool FModExtensionWorld::RegisterCallback(FMod& Mod, const Mod::Extension::FModR
 
 	if (Event)
 	{
-		const bool bWasm = Receiver.Info.Class.Kind == Mod::Env::EExecutorKind::Wasm;
-		const TCHAR* DeliveryStage = bWasm ? TEXT("Delegate") : TEXT("Event");
-		const bool bValidDelivery = bWasm ? DelegateId && !Event->Deliver : !DelegateId && Event->Deliver;
+		const TCHAR* DeliveryStage = DelegateId ? TEXT("Delegate") : TEXT("Event");
+		const bool bValidDelivery = (DelegateId != 0) != bool(Event->Deliver);
 		if (!Receiver.Access || !EnvironmentFrame || &EnvironmentFrame->Receiver != &Receiver ||
 		    Definition->Kind != EKind::Event || !Callback.Stage.Equals(DeliveryStage, ESearchCase::CaseSensitive) ||
 		    !bValidDelivery)
@@ -530,7 +522,7 @@ bool FModExtensionWorld::RegisterCallback(FMod& Mod, const Mod::Extension::FModR
 	}
 	Handler.Stage = *Stage;
 	Handler.Operations = *Stage == EStage::On ? EOperation::Wrap : EOperation::None;
-	if (Receiver.Info.Class.Kind == Mod::Env::EExecutorKind::Wasm)
+	if (!Event)
 	{
 		// The executor checks the actual SDK options. The host independently
 		// limits every requested action to the published and granted subset.
@@ -554,6 +546,7 @@ bool FModExtensionWorld::RegisterCallback(FMod& Mod, const Mod::Extension::FModR
 
 	const auto Adapter = MakeShared<FEnvironmentCallback>();
 	Adapter->Incoming = Callback;
+	Adapter->Allowed = Handler.Operations;
 	Adapter->DelegateId = DelegateId;
 	Adapter->Host = Mod.Program;
 	Adapter->InstanceId = Receiver.Info.InstanceId;

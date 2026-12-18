@@ -10,7 +10,7 @@ public class ModLoader : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		// Track the file that controls the compiled SDK version and the author SDK cook targets.
+		// Track the file that controls the compiled SDK version.
 		var files = new List<ConfigFile>();
 		if (Target.ProjectFile != null)
 		{
@@ -22,7 +22,6 @@ public class ModLoader : ModuleRules
 			}
 		}
 		var gameMod = new ConfigHierarchy(files);
-		ExportMetadata.ConfigureRuntime(this, Target, gameMod);
 
 		string sdkVersion = "0.0.0";
 		if (gameMod.GetString("ModSDK", "SDKVersion", out string configured))

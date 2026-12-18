@@ -1,7 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file PublishArchive.cpp
  * @brief Reads v6 author metadata independently of the game's installed
- * release and host platform.
+ * release and
+ * host platform.
  */
 #include "PublishArchive.h"
 
@@ -126,13 +127,11 @@ bool ReadIdentity(const FJsonObject& Manifest, FModListing& Listing)
 
 bool ReadTarget(const FJsonObject& Manifest, const FJsonObject& Index, FModProviderRequest& Request)
 {
-	bool bWasm = false, bContent = false;
+	FProgramLayout Programs;
+	TArray<FProgramFileDesc> Files;
 	const TSharedPtr<FJsonObject>* Game = nullptr;
-	if (!ReadGameIdentity(Manifest, Game) || !ReadPrograms(Manifest, bWasm, bContent) ||
-	    Index.Values.Num() != 1 + int32(bWasm) + int32(bContent) ||
-	    !Index.HasTypedField<EJson::String>(TEXT("manifestSha256")) ||
-	    Index.HasTypedField<EJson::Object>(TEXT("wasm")) != bWasm ||
-	    Index.HasTypedField<EJson::Array>(TEXT("entries")) != bContent)
+	if (!ReadGameIdentity(Manifest, Game) || !ReadPrograms(Manifest, Programs) ||
+	    !ReadProgramIndex(Programs, Index, Files))
 	{
 		return false;
 	}
@@ -140,7 +139,7 @@ bool ReadTarget(const FJsonObject& Manifest, const FJsonObject& Index, FModProvi
 	Request.Listing.Platforms.Reset();
 	Request.Platform.Reset();
 	Request.GameVersion = (*Game)->GetStringField(TEXT("baseReleaseVersion"));
-	if (!bContent)
+	if (!Programs.bContent)
 	{
 		// An empty platform filter allows compatible games on every supported host.
 		return true;

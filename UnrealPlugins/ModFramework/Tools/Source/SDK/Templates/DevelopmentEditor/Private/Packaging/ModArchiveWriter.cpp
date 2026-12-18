@@ -89,6 +89,11 @@ FString PackageJson(const TSharedRef<FJsonObject>& Object)
 	return Text;
 }
 
+FString PackageTextDigest(const FString& Text)
+{
+	return DigestText(Text);
+}
+
 FString PackageFileDigest(const FString& Filename)
 {
 	return TransferFile(Filename, IFileManager::Get().FileSize(*Filename));
@@ -135,16 +140,16 @@ FModArchiveWriter::~FModArchiveWriter()
 	}
 }
 
-bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, const FString& WasmFile, FString& OutError)
+bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, TConstArrayView<FProgramOutput> Programs,
+                              FString& OutError)
 {
-	bool bHasWasm = false, bHasContent = false;
 	const TSharedPtr<FJsonObject>* Game = nullptr;
-	if (Writer || !ReadGameIdentity(*Manifest, Game) || !ReadPrograms(*Manifest, bHasWasm, bHasContent) ||
-	    bHasWasm != !WasmFile.IsEmpty() || Manifest->GetNumberField(TEXT("schemaVersion")) != WireVersion)
+	if (Writer || !ReadGameIdentity(*Manifest, Game) || !ReadPrograms(*Manifest, ProgramLayout) ||
+	    Programs.Num() > MaxEntries || Manifest->GetNumberField(TEXT("schemaVersion")) != WireVersion)
 	{
 		return Fail(OutError, TEXT("Invalid game identity, Mod implementations or payload declarations."));
 	}
-	if (bHasContent)
+	if (ProgramLayout.bContent)
 	{
 		const auto& Target = Manifest->GetObjectField(TEXT("target"));
 		if (!Target->TryGetStringField(TEXT("backend"), Backend) ||
@@ -171,32 +176,27 @@ bool FModArchiveWriter::Begin(const TSharedRef<FJsonObject>& Manifest, const FSt
 	uint8 Header[HeaderSize]{};
 	Writer->Serialize(Header, sizeof(Header));
 	WriteBytes(*Writer, Bytes);
-	if (bHasWasm)
+	int64 Remaining = MaxProgramBytes;
+	for (const FProgramOutput& Program : Programs)
 	{
-		// Use one snapshot for both the program descriptor and the serialized bytes.
-		TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*WasmFile));
-		const int64 Size = File ? File->TotalSize() : 0;
-		if (Size < 8 || Size > MaxWasmSize)
+		const int32 Size = Program.Bytes.Num();
+		if (Size <= 0 || Size > Remaining)
 		{
-			return Fail(OutError, TEXT("Missing or oversized compiler output."));
+			return Fail(OutError, TEXT("Empty program file or shared program budget exceeded: ") + Program.Path);
 		}
-		TArray<uint8> Code;
-		Code.SetNumUninitialized(static_cast<int32>(Size));
-		File->Serialize(Code.GetData(), Size);
-		if (File->IsError() || !IsWasm(Code))
-		{
-			return Fail(OutError, TEXT("The compiler output is not a standard WASM module."));
-		}
-		const FString Digest = HexDigest(Code.GetData(), Size);
+		Remaining -= Size;
+		const FString Digest = HexDigest(Program.Bytes.GetData(), Size);
 		if (Digest.IsEmpty())
 		{
-			return Fail(OutError, TEXT("Could not hash the compiled WASM module."));
+			return Fail(OutError, TEXT("Cannot hash program file: ") + Program.Path);
 		}
-		WasmEntry = MakeShared<FJsonObject>();
-		WasmEntry->SetStringField(TEXT("path"), WasmPath);
-		WasmEntry->SetNumberField(TEXT("size"), Size);
-		WasmEntry->SetStringField(TEXT("sha256"), Digest);
-		Writer->Serialize(Code.GetData(), Size);
+		auto Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("executorId"), Program.ExecutorId);
+		Entry->SetStringField(TEXT("path"), Program.Path);
+		Entry->SetNumberField(TEXT("size"), Size);
+		Entry->SetStringField(TEXT("sha256"), Digest);
+		ProgramEntries.Add(MakeShared<FJsonValueObject>(Entry));
+		Writer->Serialize(const_cast<uint8*>(Program.Bytes.GetData()), Size);
 		++EntryCount;
 	}
 	return !Writer->IsError() || Fail(OutError, TEXT("Could not write the shared Mod payload."));
@@ -284,10 +284,7 @@ bool FModArchiveWriter::Commit(TSharedRef<FJsonObject> Result, FString& OutError
 {
 	const auto Index = MakeShared<FJsonObject>();
 	Index->SetStringField(TEXT("manifestSha256"), ManifestDigest);
-	if (WasmEntry)
-	{
-		Index->SetObjectField(TEXT("wasm"), WasmEntry);
-	}
+	Index->SetArrayField(TEXT("programs"), ProgramEntries);
 	if (!ContentEntries.IsEmpty())
 	{
 		Index->SetArrayField(TEXT("entries"), ContentEntries);
@@ -296,7 +293,8 @@ bool FModArchiveWriter::Commit(TSharedRef<FJsonObject> Result, FString& OutError
 	const FTCHARToUTF8 Bytes(*IndexText);
 	const int64 IndexOffset = Writer->Tell();
 	const int64 Size = IndexOffset + Bytes.Length();
-	if ((!WasmEntry && ContentEntries.IsEmpty()) || Backend.IsEmpty() != ContentEntries.IsEmpty() ||
+	TArray<FProgramFileDesc> Files;
+	if (!ReadProgramIndex(ProgramLayout, *Index, Files) || Backend.IsEmpty() != ContentEntries.IsEmpty() ||
 	    Bytes.Length() > MaxIndexSize || IndexOffset < HeaderSize + ManifestSize || Size > MaxArchiveSize)
 	{
 		return Fail(OutError, TEXT("The Mod archive is incomplete or exceeds the package limits."));

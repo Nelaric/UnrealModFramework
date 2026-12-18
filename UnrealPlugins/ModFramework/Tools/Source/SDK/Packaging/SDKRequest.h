@@ -17,7 +17,8 @@ using Json = nlohmann::json;
 /**
  * @note
  * If you want to change the module name that Mod developers reference
- * when creating Mods for your game, please make this change based on
+ * when creating Mods for your game,
+ * please make this change based on
  * the source version of this plugin and recompile it.
  */
 inline constexpr char RuntimeModuleName[] = "GameExport";
@@ -60,6 +61,10 @@ struct SDKRequest
 	fs::path Dotnet;
 	/// Actual UE AutomationTool assembly.
 	fs::path AutomationTool;
+	/// Author-only module registrations for this exact target set.
+	Json Authoring = Json::object();
+	/// Input snapshots for the registered adapter headers and resources.
+	Json AuthorFiles = Json::array();
 	/// Producer targets and immutable generation identities.
 	Json Targets = Json::array();
 	/// Standalone Client source compiled in the shared UE module only.
@@ -81,7 +86,8 @@ struct SDKRequest
 	 */
 	bool HasWasmAuthoring() const
 	{
-		return Contract.contains("wasm") && Contract.value("nativeAuthoringVersion", -1) == 0;
+		return Authoring.contains("Wasm") && Contract.contains("wasm") &&
+		       Contract.value("nativeAuthoringVersion", -1) == 1;
 	}
 };
 } // namespace Mod::SDKTool

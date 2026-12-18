@@ -181,7 +181,7 @@ SDKContractProjection ProjectionWriter::BuildProjection(GenerationModel& Model)
 	{
 		Projection.LifecycleExport = LifecycleExport::ExportLifecycleDeclarations(Model.LifecycleSource);
 		Projection.Lifecycle = {{"schemaVersion", 0},
-		                        {"module", "ModLoader"},
+		                        {"module", "ModEnv"},
 		                        {"resource", LifecycleExport::LifecyclePath},
 		                        {"resourceHash", BuildTool::Hash::HashBytes(Projection.LifecycleExport)}};
 		Projection.Contract["modLifecycle"] = Projection.Lifecycle;

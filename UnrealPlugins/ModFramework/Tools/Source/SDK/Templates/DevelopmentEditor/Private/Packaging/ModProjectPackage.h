@@ -35,6 +35,15 @@ struct FProjectModStage
 	bool RemapObjectPath(FString& Path) const;
 };
 
+/** @brief Resolve the persistent Mod GUID before extracting public service
+ * declarations.
+ * @param OutGuid Project identity, created once under a cross-process
+ * lock.
+ * @param OutError Receives the failure reason.
+ * @return False if the project configuration is unavailable or invalid.
+ */
+bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError);
+
 /** @brief Parses a project or extension GUID.
  * @param Text Authored GUID, with or without standard hyphens.
  * @param OutGuid Parsed value on success.
@@ -63,7 +72,7 @@ bool HasModProjectContent();
 /** @brief Resolves the persistent Mod identity and stages saved assets under
  * its plugin mount.
  * @param WorkDirectory Private task directory.
- * @param bHasWasm True when an empty content set is allowed.
+ * @param bHasPrograms True when an empty content set is allowed.
  * @param OutStage Identity and migrated package names on success.
  * @param OutError Reason for failure.
  * @validation Checks for package inputs, a unique valid project GUID and
@@ -74,5 +83,6 @@ bool HasModProjectContent();
  * OutStage.
  * @return Whether the selected inputs are ready for packaging.
  */
-bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectModStage& OutStage, FString& OutError);
+bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, FProjectModStage& OutStage,
+                         FString& OutError);
 } // namespace Mod::Editor

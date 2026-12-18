@@ -1,5 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModPackageEditor.h"
+#include "ModServiceNode.h"
 #include "Modules/ModuleManager.h"
 
 namespace Mod::Editor
@@ -11,10 +12,15 @@ public:
 	{
 		PackageEditor = MakeUnique<FModPackageEditor>();
 		PackageEditor->Startup();
+		if (!IsRunningCommandlet())
+		{
+			RegisterServiceEditor();
+		}
 	}
 
 	void ShutdownModule() override
 	{
+		UnregisterServiceEditor();
 		PackageEditor.Reset();
 	}
 

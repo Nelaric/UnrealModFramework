@@ -15,6 +15,11 @@ public class DevelopmentEditor : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
+				"BlueprintGraph",
+				"DirectoryWatcher",
+				"Kismet",
+				"KismetCompiler",
+				"PropertyEditor",
 				"Core",
 				"CoreUObject",
 				"DesktopPlatform",

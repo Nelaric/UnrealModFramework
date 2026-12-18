@@ -50,8 +50,12 @@ inline constexpr FFunction Shutdown{"umf_shutdown", ""};
 inline constexpr FFunction Exports[]{Init, Buffer, Describe, Dispatch, Destroy, Shutdown};
 /// Each concrete class additionally exports a factory taking its instance ID.
 inline constexpr char FactoryPrefix[] = "umf_create_";
+/** @brief Dedicated callback index outside ordinary bindings and high-bit
+ * delegate IDs.
+ */
+inline constexpr unsigned ServiceDispatch = 0x40000000u;
 /// Explicit SDK lifecycle root and callback identity for zero-argument events.
-inline constexpr char InstanceType[] = "/Script/ModLoader.ModInstance";
+inline constexpr char InstanceType[] = "/Script/ModEnv.ModInstance";
 inline constexpr char LifecycleSignature[] = "umf.lifecycle.v1";
 /** @brief Reserved slots go to the current context under Stage=SDK. The
  * remaining slots are fixed at Prepare from the module's ordered API
@@ -67,7 +71,8 @@ inline constexpr const char* Services[]{"Log",
                                         "RetainReference",
                                         "ReleaseReference",
                                         "Subscribe",
-                                        "Unsubscribe"};
+                                        "Unsubscribe",
+                                        "ServiceCall"};
 inline constexpr unsigned ServiceCount = sizeof(Services) / sizeof(Services[0]);
 inline constexpr char ServiceSignature[] = "umf.sdk.v1";
 /** @brief Callback action codes. The response contains an action byte

@@ -1,133 +1,122 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Per-environment Blueprint preparation and per-scope receiver construction.
 #include "ModBPInternal.h"
+#include "ModBehavior.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "ModLoader.h"
 #include "Modules/ModuleManager.h"
 
 namespace Mod::BP
 {
-namespace
+bool ValidateProgram(const Env::FProgramView& Program, FString& Error)
 {
-// Game Thread only. An activation can re-enter the host for a different scope.
-FScopedActivation* Activation = nullptr;
-} // namespace
-
-FScopedActivation::FScopedActivation(UObject& Outer) : Previous(nullptr)
-{
-	check(IsInGameThread());
-	Owner = &Outer;
-	Previous = Activation;
-	Activation = this;
-}
-
-FScopedActivation::~FScopedActivation()
-{
-	check(IsInGameThread() && Activation == this);
-	Activation = Previous;
-}
-
-UObject* FScopedActivation::FindInstance(uint64 InstanceId) const
-{
-	if (!IsInGameThread() || Activation != this)
+	if (!Program.Files.IsEmpty() || Program.Assets.PackageRoot.IsEmpty() || Program.Classes.IsEmpty())
 	{
-		return nullptr;
+		Error = TEXT("Blueprint requires cooked classes and no standalone program files.");
+		return false;
 	}
-	const auto* Object = Created.Find(InstanceId);
-	return Object ? Object->Get() : nullptr;
+	for (const auto& Class : Program.Classes)
+	{
+		if (!Class.Entry.StartsWith(Program.Assets.PackageRoot, ESearchCase::CaseSensitive) ||
+		    !Env::FindParent(Class.ParentTypeId, Class.Scope))
+		{
+			Error = Class.ClassId + TEXT(": unrecognized Blueprint entry or SDK parent.");
+			return false;
+		}
+	}
+	return true;
 }
 
-/// Owns verified classes and a content lease. Only ModEnv owns the instances.
+/// Own verified classes. ModEnv keeps the package pinned until after Close.
 class FBlueprintExecutor final : public Env::IModExecutor
 {
 public:
-	Env::EExecutorKind GetKind() const override
+	Env::FExecutorId GetId() const override
 	{
-		return Env::EExecutorKind::Blueprint;
+		return ExecutorId;
 	}
 
 	bool Prepare(const Env::FProgramView& Program, FString& OutError) override
 	{
-		OutError.Reset();
-		if (!IsInGameThread() || bClosed || Package || Program.ModId.IsEmpty())
+		if (!IsInGameThread() || bClosed || !Classes.IsEmpty() || !Program.Notification ||
+		    !Program.Notification->ModId.Equals(Program.ModId, ESearchCase::CaseSensitive))
 		{
-			OutError = TEXT("Blueprint preparation requires a new executor on the Game Thread.");
+			OutError = TEXT("Missing or invalid mounted package context during Blueprint preparation.");
 			return false;
 		}
-		auto Lease = Loader::IModLoaderModule::Get().PinMountedPackage(Program.ModId);
-		if (!Lease || !Lease->ModId.Equals(Program.ModId, ESearchCase::CaseSensitive))
-		{
-			OutError = TEXT("Cannot pin mounted Blueprint package: ") + Program.ModId;
-			return false;
-		}
-
-		// Reject the entire set before loading any class. Distinct implementations
-		// of one SDK parent are independent and are never indexed by that parent.
-		TSet<FString> Ids;
-		TSet<FString> Paths;
+		// Reject the entire set against the mounted registry before loading any generated class.
 		for (const auto& Description : Program.Classes)
 		{
-			if (Description.Kind != GetKind())
-			{
-				continue;
-			}
-			if (Description.ClassId.IsEmpty() || Ids.Contains(Description.ClassId) ||
-			    Paths.Contains(Description.Entry) ||
-			    !Lease->Implementations.ContainsByPredicate(
-			        [&](const Loader::FModImplementation& Record)
-			        {
-				        return Record.ExecutorKind == TEXT("Blueprint") &&
-				               Record.ClassId.Equals(Description.ClassId, ESearchCase::CaseSensitive) &&
-				               Record.Entry.Equals(Description.Entry, ESearchCase::CaseSensitive) &&
-				               Record.ParentTypeId.Equals(Description.ParentTypeId, ESearchCase::CaseSensitive);
-			        }))
-			{
-				OutError = TEXT("Duplicate or undeclared Blueprint implementation: ") + Description.ClassId;
-				return false;
-			}
-			if (!AdmitEntry(*Lease, Description, OutError))
+			if (!AdmitEntry(Program.Assets, Description, OutError))
 			{
 				return false;
 			}
-			Ids.Add(Description.ClassId);
-			Paths.Add(Description.Entry);
 		}
-		if (Ids.IsEmpty())
-		{
-			OutError = TEXT("The program contains no Blueprint implementations.");
-			return false;
-		}
-
 		TMap<FString, FPreparedClass> Prepared;
 		for (const auto& Description : Program.Classes)
 		{
-			if (Description.Kind == GetKind() &&
-			    !PrepareClass(Description, Prepared.Add(Description.ClassId), OutError))
+			if (!PrepareClass(Description, Prepared.Add(Description.ClassId), OutError))
 			{
 				return false;
 			}
 		}
-		Package = MoveTemp(Lease);
+		Notification = *Program.Notification;
 		Classes = MoveTemp(Prepared);
 		return true;
 	}
 
-	bool Create(const Env::FClassDesc& Description, uint64 InstanceId, TUniquePtr<Env::IModInstance>& Out,
-	            FString& OutError) override
+	bool GetCallbackOrder(const FString& ClassId, const Env::FCallbackDesc& Callback,
+	                      Env::FCallbackOrder& Out) const override
+	{
+		Out = {};
+		const auto* Prepared = Classes.Find(ClassId);
+		if (!Prepared || !Prepared->Class.IsValid())
+		{
+			return false;
+		}
+		if (Prepared->Description.Scope == Env::EScope::GameInstance)
+		{
+			return true;
+		}
+		const auto* Override = Prepared->Overrides.FindByPredicate(
+		    [&](const FOverride& Item)
+		    { return Matches(Item.Callback, Callback.OperationId, Callback.SignatureId, Callback.Stage); });
+		const auto* Defaults = Prepared->Class->GetDefaultObject<UModBehavior>();
+		if (!Defaults || !Override || !Override->Function.IsValid())
+		{
+			return false;
+		}
+		FString Entry = Override->Function->GetName();
+		Entry.RemoveFromStart(TEXT("Execute"), ESearchCase::CaseSensitive);
+		if (const auto* Order = Defaults->CallbackOrder.Find(FName(*Entry)))
+		{
+			Out.Priority = Order->Priority;
+			for (const FGuid& Id : Order->Before)
+			{
+				Out.Before.Add(Id.ToString(EGuidFormats::DigitsLower));
+			}
+			for (const FGuid& Id : Order->After)
+			{
+				Out.After.Add(Id.ToString(EGuidFormats::DigitsLower));
+			}
+		}
+		return true;
+	}
+
+	bool Create(const Env::FClassDesc& Description, uint64 InstanceId, UObject& InOuter,
+	            TUniquePtr<Env::IModInstance>& Out, FString& OutError) override
 	{
 		Out.Reset();
 		OutError.Reset();
-		if (!IsInGameThread() || !Package || !Activation || !InstanceId || Activation->Created.Contains(InstanceId))
+		UObject* Outer = &InOuter;
+		if (!IsInGameThread() || bClosed || !InstanceId || !IsValid(Outer))
 		{
-			OutError = TEXT("Missing Blueprint activation or invalid instance ID.");
+			OutError = TEXT("Invalid Blueprint activation.");
 			return false;
 		}
-		FScopedActivation& Scope = *Activation;
-		UObject* Outer = Scope.Owner.Get();
 		const auto* Prepared = Classes.Find(Description.ClassId);
-		if (!Prepared || Description.Kind != GetKind() || Description.Scope != Prepared->Description.Scope ||
+		if (!Prepared || Description.ExecutorId != GetId() || Description.Scope != Prepared->Description.Scope ||
 		    !Description.Entry.Equals(Prepared->Description.Entry, ESearchCase::CaseSensitive) ||
 		    !Description.ParentTypeId.Equals(Prepared->Description.ParentTypeId, ESearchCase::CaseSensitive) ||
 		    !MatchesOverrides(Prepared->Overrides, Description.Callbacks))
@@ -142,7 +131,7 @@ public:
 		// activations. Never switch to a replacement class via a soft-path lookup.
 		if (!IsValid(Class) || Class->HasAnyClassFlags(CLASS_NewerVersionExists | CLASS_Abstract | CLASS_Deprecated) ||
 		    !Class->GetPathName().Equals(Description.Entry, ESearchCase::CaseSensitive) ||
-		    Class->GetSuperClass() != FindParent(Description.ParentTypeId, Description.Scope) ||
+		    Class->GetSuperClass() != Env::FindParent(Description.ParentTypeId, Description.Scope) ||
 		    (bWorld ? !World || World->bIsTearingDown : !Cast<UGameInstance>(Outer)))
 		{
 			OutError = TEXT("Expired Blueprint class or mismatched host Outer: ") + Description.Entry;
@@ -154,8 +143,7 @@ public:
 			OutError = TEXT("Could not create Blueprint instance: ") + Description.Entry;
 			return false;
 		}
-		Out = MakeInstance(*Object, *Prepared, *Package);
-		Scope.Created.Add(InstanceId, Object);
+		Out = MakeInstance(*Object, *Prepared, Notification);
 		return true;
 	}
 
@@ -164,11 +152,11 @@ public:
 		check(IsInGameThread());
 		bClosed = true;
 		Classes.Reset();
-		Package.Reset();
+		Notification = {};
 	}
 
 private:
-	TSharedPtr<const Loader::FMountedPackage> Package;
+	FModLoadNotification Notification;
 	TMap<FString, FPreparedClass> Classes;
 	bool bClosed = false;
 };
@@ -177,35 +165,17 @@ private:
 /** @brief Registers a factory, never shared execution state. ModEnv owns the
  * factory lease.
  */
-class FModBPModule final : public Mod::Env::IBlueprintRuntime
+class FModBPModule final : public IModuleInterface
 {
 public:
-	UClass* FindParent(const FString& ParentTypeId, Mod::Env::EScope Scope) const override
-	{
-		return Mod::BP::FindParent(ParentTypeId, Scope);
-	}
-
-	TUniquePtr<Mod::Env::IBlueprintActivation> BeginActivation(UObject& Outer) const override
-	{
-		return MakeUnique<Mod::BP::FScopedActivation>(Outer);
-	}
-
-	bool IsCurrentOwner(const UObject* Owner) const override
-	{
-		return Mod::BP::IsCurrentOwner(Owner);
-	}
-	bool Next(UObject& Owner, FString& OutError) const override
-	{
-		return Mod::BP::Next(Owner, OutError);
-	}
-
 	void StartupModule() override
 	{
 		using namespace Mod;
-		if (!Env::RegisterExecutor(Env::EExecutorKind::Blueprint, []() -> TUniquePtr<Env::IModExecutor>
-		                           { return MakeUnique<BP::FBlueprintExecutor>(); }))
+		bRegistered = Env::RegisterExecutor({BP::ExecutorId, &BP::ValidateProgram, []() -> TUniquePtr<Env::IModExecutor>
+		                                     { return MakeUnique<BP::FBlueprintExecutor>(); }});
+		if (!bRegistered)
 		{
-			UE_LOG(LogTemp, Fatal, TEXT("Cannot register the ModBP executor factory."));
+			UE_LOG(LogTemp, Error, TEXT("Cannot register the ModBP executor factory."));
 		}
 	}
 
@@ -216,8 +186,15 @@ public:
 
 	void ShutdownModule() override
 	{
-		Mod::Env::UnregisterExecutor(Mod::Env::EExecutorKind::Blueprint);
+		if (bRegistered && !Mod::Env::UnregisterExecutor(Mod::BP::ExecutorId))
+		{
+			UE_LOG(LogTemp, Fatal, TEXT("ModBP cannot unload with active leases."));
+		}
+		bRegistered = false;
 	}
+
+private:
+	bool bRegistered = false;
 };
 
 IMPLEMENT_MODULE(FModBPModule, ModBP)

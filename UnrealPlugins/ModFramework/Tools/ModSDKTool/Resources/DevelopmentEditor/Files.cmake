@@ -7,6 +7,10 @@ set(development_editor_files
     Resources/Icon128.png
     Source/DevelopmentEditor/DevelopmentEditor.Build.cs
     Source/DevelopmentEditor/Private/DevelopmentEditorModule.cpp
+    Source/DevelopmentEditor/Private/ModServiceNode.h
+    Source/DevelopmentEditor/Private/ModServiceNode.cpp
+    Source/DevelopmentEditor/Private/ModServiceDetails.cpp
+    Source/DevelopmentEditor/Private/Packaging/ModReflectedService.h
     Source/DevelopmentEditor/Private/ModPackageCommandlet.cpp
     Source/DevelopmentEditor/Private/ModPackageCommandlet.h
     Source/DevelopmentEditor/Private/ModPackageEditor.cpp
@@ -17,6 +21,7 @@ set(development_editor_files
     NativeSDK/ModArchive.h
     NativeSDK/ModInstance.h
     NativeSDK/ModNativeSDK.h
+    NativeSDK/ModService.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.cpp
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageImplementations.cpp
@@ -27,6 +32,15 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/Packaging/ModProjectCook.cpp
     Source/DevelopmentEditor/Private/Packaging/ModProjectCook.h
     Source/DevelopmentEditor/Private/Packaging/ModArchiveWriter.cpp
+    Source/DevelopmentEditor/Private/Packaging/ModContract.h
+    Source/DevelopmentEditor/Private/Packaging/ModServiceContract.h
+    Source/DevelopmentEditor/Private/Packaging/ModServiceContract.cpp
+    Source/DevelopmentEditor/Private/Packaging/ModAuthoring.h
+    Source/DevelopmentEditor/Private/Packaging/ModAuthoring.cpp
+    Source/DevelopmentEditor/Private/Packaging/ModAuthoringRegistry.inl
+    Source/DevelopmentEditor/Private/Packaging/ModAuthorServices.h
+    Source/DevelopmentEditor/Private/Packaging/ModAuthorServices.cpp
+    Source/DevelopmentEditor/Private/Packaging/ModNativeServices.cpp
     Source/DevelopmentEditor/Private/Packaging/ModArchiveWriter.h
     Source/DevelopmentEditor/Private/Packaging/ModNativeCompile.cpp
     Source/DevelopmentEditor/Private/Packaging/ModNativeCompile.h
@@ -46,6 +60,12 @@ function(development_editor_source_path resource output)
         set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModPackageTargets.inl")
     elseif(resource MATCHES "/ModContentTargets[.]inl$")
         set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModContentTargets.inl")
+    elseif(resource MATCHES "/ModReflectedService[.]h$")
+        set(resource "../../../../Source/Runtime/ModHost/ModEnv/Public/ModReflectedService.h")
+    elseif(resource MATCHES "/ModContract[.]h$")
+        set(resource "../../../../Source/Runtime/ModHost/ModEnv/Public/ModContract.h")
+    elseif(resource MATCHES "/(ModServiceContract[.](h|cpp))$")
+        set(resource "../../../../Source/Runtime/ModHost/ModEnv/Private/${CMAKE_MATCH_1}")
     elseif(resource MATCHES "/ModPackageFormat[.]h$")
         set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h")
     elseif(resource STREQUAL "Source/DevelopmentEditor/DevelopmentEditor.Build.cs")

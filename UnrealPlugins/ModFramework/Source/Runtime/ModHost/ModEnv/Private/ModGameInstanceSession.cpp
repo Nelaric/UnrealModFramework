@@ -4,6 +4,7 @@
 
 #include "Engine/GameInstance.h"
 #include "ModEnvironmentHost.h"
+#include "ModServiceDirectory.h"
 
 using namespace Mod::Loader;
 
@@ -57,7 +58,7 @@ bool FModExtensionSession::Start(UGameInstance& Game, Mod::API::FRegistry& Regis
 		}
 		if (!Result.IsSuccess() && Result.Error != ELoadError::NotSelected &&
 		    (Result.Package.Extensions.bDeclared || !Result.Package.Implementations.IsEmpty() ||
-		     !Result.Package.WasmCode.IsEmpty() || Result.Package.bRequiredByHost) &&
+		     !Result.Package.ProgramFiles.IsEmpty() || Result.Package.bRequiredByHost) &&
 		    (!Selection.Enabled || Selection.Enabled->Contains(Result.Package.ModId)) &&
 		    !Mounted.ContainsByPredicate([&Result](const auto& Package)
 		                                 { return SameModIdentity(Package, Result.Package); }))
@@ -120,12 +121,14 @@ bool FModExtensionSession::StartPersistentMods(UGameInstance& Game, Mod::API::FR
 		return false;
 	}
 	const uint64 ScopeId = ++LastSessionScope;
+	Services = MakeShared<Mod::Extension::FServiceDirectory>();
 	Mods.SetNum(Packages.Num());
 	for (int32 Index = 0; Index < Packages.Num(); ++Index)
 	{
 		const auto& Package = Packages[Index];
 		auto& Program = Mods[Index];
 		Program = MakeShared<Mod::Extension::FModProgram>();
+		Program->Directory = Services;
 		if (!Program->Open(Package.ToSharedRef(), Registry, GrantRestrictions.FindChecked(Package->ModId), Error))
 		{
 			Error = Package->ModId + TEXT(": ") + Error;
@@ -137,6 +140,18 @@ bool FModExtensionSession::StartPersistentMods(UGameInstance& Game, Mod::API::FR
 	for (int32 Index = 0; Index < Mods.Num(); ++Index)
 	{
 		if (Mods[Index] && !Mods[Index]->Start(Game, ScopeId, Error))
+		{
+			Error = Packages[Index]->ModId + TEXT(": ") + Error;
+			return false;
+		}
+	}
+	if (!Services->Start(*this, Error))
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Mods.Num(); ++Index)
+	{
+		if (!Mods[Index]->NotifyStarted(Error))
 		{
 			Error = Packages[Index]->ModId + TEXT(": ") + Error;
 			return false;
@@ -182,6 +197,7 @@ bool FModExtensionSession::Matches(const FPackageSelection& Selection, const TMa
 
 void FModExtensionSession::ReleaseInstances()
 {
+	Services.Reset();
 	for (int32 Index = Mods.Num() - 1; Index >= 0; --Index)
 	{
 		if (Mods[Index])

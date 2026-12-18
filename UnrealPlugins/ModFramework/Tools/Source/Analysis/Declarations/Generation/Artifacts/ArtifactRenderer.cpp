@@ -120,6 +120,90 @@ std::map<std::string, std::string> NativeClassNames(const GenerationModel& Model
 	return Names;
 }
 
+// Publish one value vocabulary for scripting bindings, reflected calls and implementable service types.
+std::string CatalogValue(const Json& Value)
+{
+	const auto Kind = Value.at("kind").get<std::string>();
+	if (Kind == "Void")
+		return "void";
+	if (Kind == "StringInput")
+		return "string";
+	if (Kind == "ObjectReference")
+		return "object:" + Value.at("typeId").get<std::string>();
+	if (Kind == "ObjectInput")
+		return "object:" + Value.at("class").get<std::string>();
+	if (Kind == "Scalar")
+		return Value.at("cppType").get<std::string>();
+	throw std::runtime_error("Unknown published value projection: " + Kind);
+}
+
+Json MakeCatalog(const Json& SDK)
+{
+	Json Operations = Json::array(), Interfaces = Json::array();
+	for (const auto& Entry : SDK.at("apis"))
+	{
+		const auto Target = Entry.value("targetTypeId", Entry.value("nativeProviderTypeId", ""));
+		Json Inputs = Json::array();
+		std::string Result;
+		if (Entry.at("shape") == "ObjectGetter")
+		{
+			Result = "object:" + Entry.at("resultTypeId").get<std::string>();
+		}
+		else if (Entry.at("shape") == "FloatMethod")
+		{
+			Inputs.push_back({{"name", "Arg0"}, {"type", "float"}});
+			Result = "float";
+		}
+		else
+		{
+			for (const auto& Param : Entry.at("parameters"))
+			{
+				Inputs.push_back({{"name", "Arg" + std::to_string(Inputs.size())}, {"type", CatalogValue(Param)}});
+			}
+			Result = CatalogValue(Entry.at("result"));
+		}
+		Json Method = {{"name", Entry.at("name")},
+		               {"id", Entry.at("id")},
+		               {"signature", Entry.at("operation").at("signatureId")},
+		               {"async", false},
+		               {"inputs", std::move(Inputs)},
+		               {"result", Result}};
+		Operations.push_back({{"target", Target},
+		                      {"scope", Entry.at("scope")},
+		                      {"stage", "API"},
+		                      {"permissions", Entry.at("permissions")},
+		                      {"method", std::move(Method)}});
+	}
+	for (const auto& Type : SDK.at("types"))
+	{
+		if (!Type.contains("serviceSignature"))
+		{
+			continue;
+		}
+		Json Methods = Json::array();
+		for (const auto& Operation : Operations)
+		{
+			if (Operation.at("target") == Type.at("id") && Operation.at("scope") == "World")
+			{
+				Methods.push_back(Operation.at("method"));
+			}
+		}
+		if (!Methods.empty())
+		{
+			Interfaces.push_back({{"id", Type.at("nativeClass")},
+			                      {"typeId", Type.at("id")},
+			                      {"scope", "World"},
+			                      {"signature", Type.at("serviceSignature")},
+			                      {"interface", {{"game", true}, {"types", Json::array()}, {"methods", Methods}}}});
+		}
+	}
+	return {{"version", 1},
+	        {"types", SDK.at("types")},
+	        {"operations", Operations},
+	        {"channels", SDK.value("extensions", Json::array())},
+	        {"services", Interfaces}};
+}
+
 void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContractProjection& Projection, Files& Output)
 {
 	const auto ContractPath = "Contract/" + Model.Input.ProjectName + ".sdkcontract.json";
@@ -132,7 +216,7 @@ void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContrac
 	std::map<std::string, std::string> NativeClassesByPath;
 	if (!Projection.Lifecycle.is_null())
 	{
-		SDK["nativeAuthoringVersion"] = 0;
+		SDK["nativeAuthoringVersion"] = 1;
 		SDK["blueprintBehaviorVersion"] = Projection.Contract.at("blueprintBehaviorVersion");
 		std::map<std::string, std::string> PlayerProviders;
 		for (const auto& [Name, Type] : Model.Types)
@@ -169,6 +253,9 @@ void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContrac
 				{
 					Member += "_" + BuildTool::Hash::HashBytes(Extension.Id).substr(0, 8);
 				}
+				const auto Type = Model.Types.find(Extension.Owner);
+				Public["sourceTypeId"] =
+				    Type == Model.Types.end() ? Extension.ReflectedOwnerPath : Type->second.Identity.Id;
 				Public["nativeClass"] = NativeNames.at(Extension.Owner);
 				Public["nativeMember"] = std::move(Member);
 				if (!Extension.ReflectedOwnerPath.empty())
@@ -250,6 +337,21 @@ void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContrac
 				Member += "_" + BuildTool::Hash::HashBytes(Channel.at("id").get_ref<const std::string&>()).substr(0, 8);
 			}
 		}
+	}
+	SDK["catalog"] = MakeCatalog(SDK);
+	// Attach the common game catalog to a compiled host binding, including games with no reflected Mod assets.
+	if (!Model.bSDKContract && !Model.Input.Modules.empty())
+	{
+		const auto& Owner = Model.Input.Modules.front().Name;
+		auto& Host = Output.at("Host/" + Owner + "/" + Owner + ".modhost.cpp");
+		const auto Text = SDK.at("catalog").dump(-1, ' ', true);
+		Host += "\n#include \"ModSdkBindings.h\"\nnamespace Mod::Generated::GameCatalog\n{\n"
+		        "static FString Read()\n{\n\tFString Text;\n";
+		for (std::size_t Offset = 0; Offset < Text.size(); Offset += 2048)
+		{
+			Host += "\tText += " + GeneratedSource::Wide(Text.substr(Offset, 2048)) + ";\n";
+		}
+		Host += "\treturn Text;\n}\nstatic const Mod::Env::FCatalogRegistration Catalog(&Read);\n}\n";
 	}
 	Output[ContractPath] = SDK.dump(2) + '\n';
 }

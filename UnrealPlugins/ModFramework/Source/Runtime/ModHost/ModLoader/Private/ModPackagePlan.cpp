@@ -1,7 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackagePlan.cpp
  * @brief Selects unique package revisions and resolves the service and
- * package dependency graph.
+ * package
+ * dependency graph.
  */
 #include "ModLoader.h"
 
@@ -23,7 +24,7 @@ bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Nee
 	    [&Need](const FServiceOffer& Offer)
 	    {
 		    return Offer.Id == Need.Id && Offer.TypeId == Need.TypeId && Offer.Signature == Need.Signature &&
-		           Need.Versions.Contains(Offer.Version);
+		           Offer.bGameInstance == Need.bGameInstance && Need.Versions.Contains(Offer.Version);
 	    });
 }
 } // namespace
@@ -129,11 +130,9 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		for (const FServiceDependency& Need : Package.Extensions.Services)
 		{
 			const auto* Provider = FindReference(Need.Provider);
-			if (Provider && MeetsService(*Provider, Need))
-			{
-				Dependencies.Add(Need.Provider);
-			}
-			else if (Need.bRequired)
+			// Service bindings are resolved after all providers register. Only package dependencies
+			// constrain startup order, so mutual service calls do not form a package cycle.
+			if (Need.bRequired && (!Provider || !MeetsService(*Provider, Need)))
 			{
 				OutError = ModId + TEXT(": missing or incompatible service ") + Need.Id.ToString() + TEXT(" from ") +
 				           Need.Provider;

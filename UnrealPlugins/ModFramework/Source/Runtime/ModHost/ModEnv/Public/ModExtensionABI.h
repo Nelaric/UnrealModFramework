@@ -6,7 +6,7 @@
  * cross a WASM boundary.
  * @warning Keep data layouts and the calling convention in sync with
  * generated game bindings.
- * @details Part of the ModLoader module.
+ * @details Part of the ModEnv module.
  */
 #ifndef UMF_MOD_EXTENSION_ABI_H
 #define UMF_MOD_EXTENSION_ABI_H

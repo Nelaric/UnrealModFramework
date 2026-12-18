@@ -13,6 +13,7 @@
 class FProperty;
 class UClass;
 class UFunction;
+class UScriptStruct;
 class UObject;
 
 namespace Mod::API
@@ -67,9 +68,12 @@ public:
 	/** @brief Describes a synchronous Blueprint function on the game thread.
 	 * @param Function The compiled Blueprint function.
 	 * @param bProjected Whether to allow supported struct and object views.
+	 * @param ObjectView Optional host-owned opaque object projection allowed
+	 * for this binding.
 	 * @return Ordered parameters or a thread or signature error.
 	 */
-	static TModResult<TArray<FBlueprintParameter>> Describe(const UFunction& Function, bool bProjected = false);
+	static TModResult<TArray<FBlueprintParameter>> Describe(const UFunction& Function, bool bProjected = false,
+	                                                        const UScriptStruct* ObjectView = nullptr);
 
 public:
 	/** @brief Matches a compiled function and override to the export shape.
@@ -77,10 +81,14 @@ public:
 	 * @param ActualClass Live target class or a subclass with an override.
 	 * @param Expected Published function name and ordered parameter shapes.
 	 * @param bProjected Whether to allow supported struct and object views.
+	 * @param ObjectView Optional host-owned opaque object projection allowed
+	 * for this binding.
 	 * @return A checked call or a thread, lifetime or signature error.
 	 */
-	static TModResult<TSharedPtr<const FBlueprintCall>>
-	Bind(UClass& DeclaringClass, UClass& ActualClass, const FBlueprintFunction& Expected, bool bProjected = false);
+	static TModResult<TSharedPtr<const FBlueprintCall>> Bind(UClass& DeclaringClass, UClass& ActualClass,
+	                                                         const FBlueprintFunction& Expected,
+	                                                         bool bProjected = false,
+	                                                         const UScriptStruct* ObjectView = nullptr);
 	/** @brief Invalidates cached reflected calls for the current generation.
 	 * @pre Call on the Game Thread.
 	 */
