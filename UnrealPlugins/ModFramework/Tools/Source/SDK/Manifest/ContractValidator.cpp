@@ -277,13 +277,14 @@ void ContractValidator::ValidateContract(SDKRequest& Request)
 		const std::string Name = JsonDocument::Text(API, "name");
 		{
 			const auto& Binding = API.at("operation");
+			const auto SignatureId = JsonDocument::Text(Binding, "signatureId");
 			if (JsonDocument::Text(Binding, "operationId") != Id || Binding.at("scope") != API.at("scope") ||
 			    Binding.value("stage", "") != "API" || !Binding.at("signature").is_object() ||
-			    Mod::BuildTool::Hash::HashBytes(Binding.at("signature").dump()) != Binding.at("signatureId"))
+			    Mod::BuildTool::Hash::HashBytes(Binding.at("signature").dump()) != SignatureId)
 			{
 				throw std::runtime_error("Mismatched SDK operation for " + Id);
 			}
-			Mod::BuildTool::Hash::RequireDigest(JsonDocument::Text(Binding, "signatureId"), "SDK signatureId");
+			Mod::BuildTool::Hash::RequireDigest(SignatureId, "SDK signatureId");
 		}
 		PortableNames::Identifier(Name);
 		if (!APIIds.insert(Id).second || !Functions.insert(PortableNames::Fold(Name)).second ||
