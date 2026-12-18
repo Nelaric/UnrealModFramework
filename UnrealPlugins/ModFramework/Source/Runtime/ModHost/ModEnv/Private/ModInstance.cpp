@@ -6,7 +6,6 @@
 #include "ModInstance.h"
 
 #include "Engine/GameInstance.h"
-#include "ModPackageIdentity.h"
 
 #include "Engine/LatentActionManager.h"
 #include "Engine/World.h"
@@ -97,7 +96,7 @@ void UModInstance::ReleaseExtensionGameInstance()
 	if (GameInstanceIdentities.Contains(Key))
 	{
 		const Mod::FScopedModWorld Scope(this, nullptr);
-		ExecuteOnModBeforeUnload();
+		// The environment sends the approved unload callback exactly once, before identity release.
 		RevokeWorldAPIs();
 		GameInstanceIdentities.Remove(Key);
 	}
@@ -158,7 +157,9 @@ FString UModInstance::GetModId() const
 FGuid UModInstance::GetModGuid() const
 {
 	const FString ModId = GetModId();
-	return ModId.IsEmpty() ? FGuid() : Mod::Loader::Private::FindMountedGuid(ModId);
+	// The bound ID is the canonical GUID of the pinned package, including during teardown.
+	FGuid Guid;
+	return FGuid::ParseExact(ModId, EGuidFormats::Digits, Guid) ? Guid : FGuid();
 }
 
 bool UModInstance::AcquireModService(FName ServiceId, FName TypeId, const TCHAR* Signature, uint64& OutContext,

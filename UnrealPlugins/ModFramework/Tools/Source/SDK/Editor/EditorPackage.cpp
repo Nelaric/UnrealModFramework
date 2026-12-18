@@ -250,7 +250,7 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 	VerifyEditorModule(Editor, SDKPackage, RuntimeModuleName);
 	if (!Request.LifecycleArtifact.is_null())
 	{
-		VerifyEditorModule(Editor, SDKPackage, "ModLoader");
+		VerifyEditorModule(Editor, SDKPackage, "ModEnv");
 	}
 	if (bCurrent)
 	{
@@ -259,9 +259,9 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 		{
 			CopyDevelopmentTools(Editor, SDKPackage);
 		}
-		else if (Request.HasWasmAuthoring())
+		else
 		{
-			StageAuthorToolchains(Request.Project.parent_path(), SDKPackage);
+			StageAuthorToolchains(Request.Authoring, Request.Project.parent_path(), SDKPackage);
 		}
 	}
 }

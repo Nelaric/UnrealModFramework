@@ -50,6 +50,10 @@ void SDKInputs::SnapshotArtifacts(SDKRequest& Request, const fs::path& Directory
 		}
 		Files.push_back({&Artifact, std::move(Destination)});
 	};
+	for (auto& Tool : Request.AuthorFiles)
+	{
+		Add(Tool);
+	}
 	for (auto& Header : Request.Headers)
 	{
 		Add(Header);

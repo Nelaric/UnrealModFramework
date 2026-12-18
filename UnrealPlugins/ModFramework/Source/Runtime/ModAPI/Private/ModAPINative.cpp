@@ -245,6 +245,32 @@ TModResult<FObjectBinding> FNativeAccess::ResolveAnyObject(uint64 Context, uint6
 	return FResult::Success(*Binding);
 }
 
+TModResult<uint64> FNativeAccess::BorrowForService(uint64 From, uint64 Object, uint64 To, const FString& TypeId,
+                                                  TWeakPtr<const uint8> Lifetime)
+{
+	using FResult = TModResult<uint64>;
+	auto View = ResolveAnyObject(From, Object);
+	if (!View.IsSuccess())
+	{
+		return FResult::Failure(View.GetError());
+	}
+	const auto* Destination = FindNativeContext(To);
+	const auto& Original = View.GetValue().State;
+	if (!Destination || !Lifetime.IsValid() || Original->Registry != Destination->Registry ||
+	    Original->Scope->Kind != EScope::World || Destination->Caller->Scope != Original->Scope ||
+	    !Original->Type->Descriptor.TypeId.ToString().Equals(TypeId, ESearchCase::CaseSensitive))
+	{
+		return FResult::Failure(EError::ScopeMismatch);
+	}
+	// No source caller, player context or persistent lease crosses the service boundary.
+	FObjectBinding Borrow;
+	Borrow.State = MakeShared<FBindingState>(*Original);
+	Borrow.State->Caller = Destination->Caller;
+	Borrow.State->bBorrowed = true;
+	Borrow.State->BorrowLifetime = MoveTemp(Lifetime);
+	return Publish(To, MoveTemp(Borrow));
+}
+
 bool FNativeAccess::OwnsContext(uint64 Context, const FCaller& Caller)
 {
 	const auto* ContextState = IsInGameThread() ? FindNativeContext(Context) : nullptr;

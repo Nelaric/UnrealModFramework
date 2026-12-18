@@ -509,9 +509,18 @@ TModResult<FRegistration> FRegistry::RegisterStagedService(FName Service, FName 
 
 bool FRegistry::HasServiceType(FName TypeId, const TCHAR* Signature) const
 {
+	return FindServiceType(TypeId, Signature) != nullptr;
+}
+
+const FTypeDescriptor* FRegistry::FindServiceType(FName TypeId, const TCHAR* Signature) const
+{
 	const auto* Type = State->Types.Find(TypeId);
-	return Type && (*Type)->bActive && (*Type)->Descriptor.Scope == EScope::World &&
-	       (*Type)->Descriptor.Signature == Signature;
+	if (!Signature || !Type || !(*Type)->bActive || (*Type)->Descriptor.Scope != EScope::World ||
+	    !(*Type)->Descriptor.Signature.Equals(Signature, ESearchCase::CaseSensitive))
+	{
+		return nullptr;
+	}
+	return &(*Type)->Descriptor;
 }
 
 TModResult<FRegistration> FRegistry::RegisterProvider(FName Service, FName TypeId, const TCHAR* Signature,

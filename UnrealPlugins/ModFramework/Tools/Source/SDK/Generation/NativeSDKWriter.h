@@ -16,4 +16,10 @@ namespace Mod::SDKTool
  * @param Directory Directory used to resolve the paths for this operation.
  */
 void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory);
+/// Contribute relocatable metadata for the bundled C++ toolchain when its executor is registered.
+void DescribeNativeSDK(const SDKRequest& Request, Json& Result);
+/// Write and require the complete C++ include tree for that toolchain.
+void WriteNativeAuthoringFiles(const SDKRequest& Request, const fs::path& Bundle);
+/// Include compiler-specific input in the generated author plugin only.
+void WriteNativeSettings(const SDKRequest& Request, Json& Data);
 } // namespace Mod::SDKTool

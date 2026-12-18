@@ -18,6 +18,14 @@ struct FModExtensionWorld;
  */
 namespace Mod::Extension
 {
+/** @brief Validate declarations and file layout before UE mounts any Mod content.
+ * @param Package Verified archive with unmounted assets.
+ * @param Error Receives a diagnostic on rejection.
+ * @return True when each required executor accepts its program.
+ */
+bool AdmitExecutors(const Loader::FMountedPackage& Package, FString& Error);
+
+class FServiceDirectory;
 class FModObjectAccess;
 class FModProgram;
 
@@ -43,7 +51,7 @@ struct FModReceiver
 {
 	/// Host-supplied identity and approved callbacks, valid until Deactivate.
 	Env::FInstanceInfo Info;
-	/// Actual Blueprint object or an inert host registration owner for WASM.
+	/// Reflected receiver or an inert host-issued owner for a virtual instance.
 	TStrongObjectPtr<UObject> Owner;
 	/** @brief Per-World aliases and handles. Persistent receivers get fresh
 	 * access in each World.
@@ -76,6 +84,12 @@ struct FModCallFrame
 	uint64 Target = 0;
 	/// Pinned by the channel for this delivery only. Null for automatic callbacks.
 	const Env::FEventSubscription* Subscription = nullptr;
+	/// Lifetime of game object views reissued specifically for this synchronous invocation.
+	TSharedPtr<const uint8> BorrowLifetime;
+	/// Set only by the service directory after checking the exact endpoints.
+	bool bServiceDelivery = false;
+	/// Release any transient native context after all returned tokens have been projected.
+	~FModCallFrame();
 };
 
 /** @brief One GameInstance/Mod pair. Owns the host, program metadata and
@@ -164,6 +178,19 @@ public:
 	 * package lease.
 	 */
 	void Close();
+
+	/// @copydoc Env::IModHost::IsServiceDelivery
+	bool IsServiceDelivery(uint64 InstanceId, const Env::FCall& Call) const override
+	{
+		return Active && &Active->Call == &Call && Active->Receiver.Info.InstanceId == InstanceId &&
+		       Active->bServiceDelivery;
+	}
+
+	/// Fire load notifications only after the session has registered all persistent services.
+	bool NotifyStarted(FString& Error);
+
+	/// Weak to avoid extending the lifetime of a draining session.
+	TWeakPtr<FServiceDirectory> Directory;
 
 	/// Session instances borrowed by individual World plans.
 	TArray<FModReceiver> Persistent;

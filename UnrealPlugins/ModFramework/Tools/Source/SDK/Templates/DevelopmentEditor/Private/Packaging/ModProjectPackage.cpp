@@ -26,8 +26,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogModProjectPackaging, Log, All);
 
 namespace Mod::Editor
 {
-namespace
-{
 bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError)
 {
 	// Only this short read-modify-write step is serialized across commandlets. Never read a
@@ -74,6 +72,8 @@ bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError)
 	return true;
 }
 
+namespace
+{
 TArray<FName> CollectProjectPackages()
 {
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -199,15 +199,15 @@ bool HasModProjectContent()
 	return !CollectProjectPackages().IsEmpty();
 }
 
-bool StageProjectContent(const FString& WorkDirectory, bool bHasWasm, FProjectModStage& OutStage, FString& OutError)
+bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, FProjectModStage& OutStage, FString& OutError)
 {
 	const TArray<FName> Packages = CollectProjectPackages();
-	if (Packages.IsEmpty() && !bHasWasm)
+	if (Packages.IsEmpty() && !bHasPrograms)
 	{
 		OutError = TEXT("The author project contains no assets, maps or SDK implementations to package.");
 		return false;
 	}
-	if (!ResolveProjectGuid(OutStage.Guid, OutError))
+	if (!OutStage.Guid.IsValid() && !ResolveProjectGuid(OutStage.Guid, OutError))
 	{
 		return false;
 	}

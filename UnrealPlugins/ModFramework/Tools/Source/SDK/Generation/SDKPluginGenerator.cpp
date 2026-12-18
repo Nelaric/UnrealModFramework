@@ -6,6 +6,7 @@
 #include "Common/ValueLayout.h"
 #include "SDK/Packaging/StageFiles.h"
 #include "SDK/Generation/BlueprintBehaviorWriter.h"
+#include "SDK/Generation/BehaviorStages.h"
 #include "SDK/Generation/CppLiteral.h"
 #include "SDK/Generation/GeneratedFile.h"
 #include "SDK/Generation/ReferenceWriter.h"
@@ -149,10 +150,10 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			}
 		}
 	}
-	const bool bUsesModLoader =
+	const bool bUsesModEnv =
 	    !Request.LifecycleArtifact.is_null() &&
 	    (bUsesObjectReference || !WorldProviders.empty() || !ServiceTypes.empty() || !PayloadViews.empty());
-	if (bUsesModLoader)
+	if (bUsesModEnv)
 	{
 		Header << "#include \"ModInstance.h\"\n";
 	}
@@ -179,6 +180,19 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	}
 	for (const auto& Extension : Request.Contract.value("extensions", Json::array()))
 	{
+		if (Extension.value("inputType", "") == "NativeCall")
+		{
+			Header << "USTRUCT(BlueprintType)\nstruct " << NativeHookPayload(Extension) << "\n{\n\tGENERATED_BODY()\n";
+			for (const auto& [Field, Wire] : NativeHookFields(Extension))
+			{
+				if (Field != "Reserved")
+				{
+					Header << "\tUPROPERTY(BlueprintReadWrite, Category = \"Mod|Hook\")\n\t"
+					       << BlueprintScalar(Wire) << " " << Field << "{};\n";
+				}
+			}
+			Header << "};\n\n";
+		}
 		if (Extension.value("inputType", "") == "Struct")
 		{
 			const auto& Payload = Extension.at("payload");
@@ -396,14 +410,9 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 	}
 	if (!Request.LifecycleArtifact.is_null())
 	{
-		Build << ", \"ModLoader\"";
+		Build << ", \"ModEnv\"";
 	}
 	Build << " });\n";
-	if (bGameHost && bMemberAPIs)
-	{
-		// Only the game-side catalog registers its published parents with ModBP.
-		Build << "\t\tPrivateDependencyModuleNames.Add(\"ModBP\");\n";
-	}
 	Build << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", \"ModClient\", "
 	         "\"Include\"));\n";
 	Build << "\t\tPublicIncludePaths.Add(Path.Combine(PluginDirectory, \"Source\", \"ThirdParty\", "
@@ -420,15 +429,16 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		const Json& Declarations = Projection.at("declarations");
 		const auto& Lifecycle = Request.Contract.at("modLifecycle");
 		if (Projection.at("schemaVersion") != Lifecycle.at("schemaVersion") || !Declarations.is_object() ||
-		    Declarations.size() != 4)
+		    Declarations.size() != 5)
 		{
 			throw std::runtime_error("The Mod lifecycle export does not match its SDK contract.");
 		}
-		// Match the game's /Script/ModLoader package for Blueprint DLC imports.
-		const fs::path LifecycleModule = Directory / "Source" / "ModLoader";
+		// Match the game's /Script/ModEnv package for Blueprint DLC imports.
+		const fs::path LifecycleModule = Directory / "Source" / "ModEnv";
 		std::map<std::string, std::string> LifecycleIncludes{
 		    {"ModInstance", "#include \"Engine/GameInstance.h\"\n#include \"UObject/Object.h\"\n"},
 		    {"ModInstanceSubSystem", "#include \"ModInstance.h\"\n"}};
+		LifecycleIncludes.emplace("ModServiceLibrary", "#include \"Kismet/BlueprintFunctionLibrary.h\"\n");
 		LifecycleIncludes.emplace("ModExtensionLibrary", "#include \"Kismet/BlueprintFunctionLibrary.h\"\n");
 		LifecycleIncludes.emplace("ModBehavior", "#include \"ModExtensionLibrary.h\"\n#include \"UObject/Object.h\"\n");
 		for (const auto& [Name, LifecycleHeaders] : LifecycleIncludes)
@@ -453,15 +463,35 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 			    Export);
 		}
 		GeneratedFile::WriteSource(
-		    LifecycleModule / "ModLoader.Build.cs",
+		    LifecycleModule / "ModEnv.Build.cs",
 		    "// Copyright (c) 2026 Nelaric Contributors\nusing UnrealBuildTool;\n\n"
-		    "public class ModLoader : ModuleRules\n{\n\tpublic ModLoader(ReadOnlyTargetRules Target) : "
+		    "public class ModEnv : ModuleRules\n{\n\tpublic ModEnv(ReadOnlyTargetRules Target) : "
 		    "base(Target)\n\t{\n\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n"
 		    "\t\tPublicDependencyModuleNames.AddRange(new[] { \"Core\", \"CoreUObject\", \"Engine\" });\n"
 		    "\t}\n}\n");
 		std::string ModuleSource = "// Copyright (c) 2026 Nelaric Contributors\n#include \"ModInstance.h\"\n"
 		                           "#include \"Modules/ModuleManager.h\"\n\n"
-		                           "IMPLEMENT_MODULE(FDefaultModuleImpl, ModLoader);\n";
+		                           "IMPLEMENT_MODULE(FDefaultModuleImpl, ModEnv);\n";
+		ModuleSource += R"UMF(
+#include "ModServiceLibrary.h"
+DEFINE_FUNCTION(UModServiceCompletion::execComplete) { P_FINISH; }
+DEFINE_FUNCTION(UModServiceLibrary::execAppendValue) { P_FINISH; }
+DEFINE_FUNCTION(UModServiceLibrary::execReadValue) { P_FINISH; }
+bool UModServiceCompletion::Complete(const int32&) { return false; }
+bool UModServiceCompletion::CompleteWithoutValue() { return false; }
+bool UModServiceCompletion::Fail() { return false; }
+UModServiceRequest* UModServiceRequest::BeginService(const FString&, const FString&, const FString&,
+                                                   const FModServiceBuffer&) { return nullptr; }
+void UModServiceRequest::Activate() {}
+bool UModServiceRequest::Cancel() { return false; }
+bool UModServiceLibrary::WithdrawService(const FString&) { return false; }
+UModServiceCompletion* UModServiceLibrary::GetServiceCompletion() { return nullptr; }
+FModServiceBuffer UModServiceLibrary::BeginArguments() { return {}; }
+FModServiceBuffer UModServiceLibrary::AppendValue(const FModServiceBuffer&, const FString&, const int32&) { return {}; }
+void UModServiceLibrary::ReadValue(const FModServiceBuffer&, const FString&, int32, int32&) {}
+bool UModServiceLibrary::InvokeService(const FString&, const FString&, const FString&,
+                                      const FModServiceBuffer&, FModServiceBuffer&) { return false; }
+)UMF";
 		ModuleSource += "\n#include \"ModBehavior.h\"\n#include \"Engine/World.h\"\n"
 		                "UWorld* UModBehavior::GetWorld() const\n{\n"
 		                "\treturn bReleased ? nullptr : Cast<UWorld>(GetOuter());\n}\n"
@@ -509,8 +539,8 @@ void SDKPluginGenerator::GenerateSDKPlugin(const SDKRequest& Request, const fs::
 		                "void UModExtensionLibrary::WithdrawModService(UModInstance*, FName) {}\n";
 		ModuleSource += "bool UModExtensionLibrary::AcquireModService(UModInstance*, FName, FName, const FString&, "
 		                "int64& Context, int64& Object)\n{\n\tContext = 0;\n\tObject = 0;\n\treturn false;\n}\n";
-		GeneratedFile::WriteSource(LifecycleModule / "Private" / "ModLoaderModule.cpp", ModuleSource);
-		Modules.push_back({{"Name", "ModLoader"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+		GeneratedFile::WriteSource(LifecycleModule / "Private" / "ModEnvModule.cpp", ModuleSource);
+		Modules.push_back({{"Name", "ModEnv"}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
 	}
 	Json Descriptor = {{"FileVersion", 3},
 	                   {"Version", 1},

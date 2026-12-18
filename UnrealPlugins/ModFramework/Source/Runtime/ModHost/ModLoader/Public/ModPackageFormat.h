@@ -1,8 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageFormat.h
- * @brief UMFMOD v7 envelope shared verbatim by the host and the installed
+ * @brief UMFMOD v1 envelope shared verbatim by the host and the installed
  * author Editor.
- * @details Payload order is manifest, optional WASM, optional single-target
+ * @details Payload order is manifest, program files, optional single-target
  * containers, then index. The index declares lengths and digests. Offsets
  * are implicit and cannot alias another entry.
  */
@@ -23,7 +23,7 @@ namespace Mod::PackageWire
 /** @brief Header and manifest advance together. Nested game releases and
  * extension contracts keep their own schemas.
  */
-inline constexpr uint8 WireVersion = 7;
+inline constexpr uint8 WireVersion = 1;
 /// Fixed little-endian header including the eight-byte magic.
 inline constexpr int32 HeaderSize = 56;
 /// Maximum archive length in bytes, including both JSON sections.
@@ -32,8 +32,8 @@ inline constexpr int64 MaxArchiveSize = 64ll * 1024 * 1024 * 1024;
 inline constexpr int32 MaxManifestSize = 1024 * 1024;
 /// Maximum UTF-8 length of the payload index.
 inline constexpr int32 MaxIndexSize = 64 * 1024 * 1024;
-/// Maximum shared program length in bytes.
-inline constexpr int32 MaxWasmSize = 64 * 1024 * 1024;
+/// Aggregate program byte budget, shared across all executors.
+inline constexpr int32 MaxProgramBytes = 64 * 1024 * 1024;
 /// Maximum number of payloads across the whole archive.
 inline constexpr int32 MaxEntries = 65536;
 /// Maximum number of container sets in one package.
@@ -42,8 +42,6 @@ inline constexpr int32 MaxContainers = 128;
 inline constexpr int32 MaxImplementations = 1024;
 /// Limit per implementation, independent of the number of siblings.
 inline constexpr int32 MaxCallbacks = 1024;
-/// Canonical code entry, independent of the optional cook.
-inline constexpr TCHAR WasmPath[] = TEXT("Code/Main.wasm");
 /// Platform-independent game identity required for every package.
 inline constexpr const TCHAR* GameIdentityFields[] = {TEXT("gameProjectId"), TEXT("baseReleaseVersion"),
                                                       TEXT("sdkVersion")};
@@ -216,17 +214,6 @@ inline bool DecodeHeader(TConstArrayView<uint8> Bytes, uint64 FileSize, FArchive
 	       Out.IndexOffset <= FileSize && Out.IndexSize == FileSize - Out.IndexOffset;
 }
 
-/** @brief Recognize a core WebAssembly binary prefix.
- * @param Bytes Payload to inspect before passing it to ModWASM.
- * @return Whether a bounded payload has the standard core WASM magic and
- * binary version. ABI checks belong to ModWASM.
- */
-inline bool IsWasm(TConstArrayView<uint8> Bytes)
-{
-	constexpr uint8 Prefix[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
-	return Bytes.Num() >= 8 && Bytes.Num() <= MaxWasmSize && FMemory::Memcmp(Bytes.GetData(), Prefix, 8) == 0;
-}
-
 /** @brief Validate a path relative to the package's extraction root.
  * @param Path Slash-separated path from the archive index.
  * @return Whether a slash-delimited path is safe to materialize under the
@@ -289,13 +276,13 @@ inline bool IsExecutableOrContainer(const FString& Path)
 	return FPaths::GetCleanFilename(Path).Contains(TEXT(".so."));
 }
 
-/** @brief Validate the generated class path for a Blueprint entry.
+/** @brief Validate the generated class path of an asset-backed implementation.
  * @param Path Cooked class reference supplied by the manifest.
  * @param Root Package root that must contain the generated class.
  * @return Whether Path is a canonical cooked generated class under this
  * package's own root.
  */
-inline bool IsBlueprintEntry(const FString& Path, const FString& Root)
+inline bool IsCookedClassEntry(const FString& Path, const FString& Root)
 {
 	FString Package, Class;
 	return Path.Len() <= 512 && Path.StartsWith(Root, ESearchCase::CaseSensitive) &&
@@ -350,24 +337,6 @@ inline bool ReadGameIdentity(const FJsonObject& Manifest, const TSharedPtr<FJson
 		}
 	}
 	return true;
-}
-
-/** @brief Validate the shape of the WASM program descriptor.
- * @param Manifest Package metadata containing the program declaration.
- * @return Whether the program declares a well-formed SDK wire protocol. The
- * runtime checks the supported ABI.
- */
-inline bool ValidWasmProgram(const FJsonObject& Manifest)
-{
-	const TSharedPtr<FJsonObject>* Program = nullptr;
-	FString Target, Module;
-	double Version = 0;
-	return Manifest.TryGetObjectField(TEXT("wasmProgram"), Program) && *Program && (*Program)->Values.Num() == 3 &&
-	       ReadToken(**Program, TEXT("target"), Target) && Target.Equals(TEXT("wasm32"), ESearchCase::CaseSensitive) &&
-	       ReadToken(**Program, TEXT("module"), Module) &&
-	       (*Program)->HasTypedField<EJson::Number>(TEXT("abiVersion")) &&
-	       (*Program)->TryGetNumberField(TEXT("abiVersion"), Version) && Version > 0 && Version <= MAX_uint32 &&
-	       Version == static_cast<uint32>(Version);
 }
 
 /** @brief Check whether the extension declarations need cooked content.
@@ -449,56 +418,140 @@ inline bool ValidCallbacks(const FJsonObject& Implementation)
 	return true;
 }
 
-/** @brief Validates the common class schema before publishing or consuming
- * any records.
- * @param OutWasm Set on success iff at least one implementation requires
- * the shared WASM entry.
- * @param OutContent Set on success iff the package needs a single cooked
- * container set.
- * @param Manifest Parsed package metadata shared by the writer and reader.
- * @return False on inconsistent payload declarations, duplicate class
- * identities or malformed callbacks.
- */
-inline bool ReadPrograms(const FJsonObject& Manifest, bool& OutWasm, bool& OutContent)
+/// Links a manifest to the file index without looking up or starting a backend.
+struct FProgramLayout
 {
+	/// Canonical spelling by ID. Folded collisions are rejected before indexing.
+	TMap<FString, FString> FileExecutors;
+	/// True for a package with a single cooked target.
+	bool bContent = false;
+};
+
+/// A validated, in-memory program entry. Its path is local to the executor.
+struct FProgramFileDesc
+{
+	/// Exact execution backend declared by the owning class.
+	FString ExecutorId;
+	/// Portable relative path, never passed to the native module loader.
+	FString Path;
+	/// Bytes in the archive, bounded by MaxProgramBytes.
+	uint32 Size = 0;
+	/// Lowercase SHA-256 digest of this file.
+	FString Digest;
+};
+
+/** @brief Check the class schema shared by readers, publishers and writers.
+ * @param Manifest Package manifest, independent of installed executors.
+ * @param Layout Receives the required file owners and content flag on success.
+ * @return False for malformed or conflicting identities and unowned content.
+ */
+inline bool ReadPrograms(const FJsonObject& Manifest, FProgramLayout& Layout)
+{
+	Layout = {};
 	const TArray<TSharedPtr<FJsonValue>>* Classes = nullptr;
 	FString Root;
-	OutContent = Manifest.HasField(TEXT("target"));
-	if (!Manifest.TryGetStringField(TEXT("packageRoot"), Root) || Root.IsEmpty() ||
-	    (OutContent && !Manifest.HasTypedField<EJson::Object>(TEXT("target"))) ||
+	Layout.bContent = Manifest.HasField(TEXT("target"));
+	if (!ReadToken(Manifest, TEXT("packageRoot"), Root) ||
+	    (Layout.bContent && !Manifest.HasTypedField<EJson::Object>(TEXT("target"))) ||
 	    !Manifest.TryGetArrayField(TEXT("implementations"), Classes) || Classes->Num() > MaxImplementations ||
 	    (!Classes->IsEmpty() && !Manifest.HasTypedField<EJson::Object>(TEXT("extensions"))))
 	{
 		return false;
 	}
-	OutWasm = false;
-	TSet<FString> Ids;
+	TSet<FString> Ids, Entries;
 	for (const auto& Value : *Classes)
 	{
 		const TSharedPtr<FJsonObject>* Item = nullptr;
-		FString Id, Parent, Scope, Kind, Entry;
+		FString Id, Parent, Scope, Executor, Entry;
 		if (!Value || !Value->TryGetObject(Item) || !*Item || (*Item)->Values.Num() != 6 ||
 		    !ReadToken(**Item, TEXT("classId"), Id) || !ReadToken(**Item, TEXT("parentTypeId"), Parent) ||
 		    Parent.Len() >= NAME_SIZE || !ReadToken(**Item, TEXT("scope"), Scope) ||
-		    !ReadToken(**Item, TEXT("executorKind"), Kind) || !ReadToken(**Item, TEXT("entry"), Entry) ||
-		    !ValidCallbacks(**Item) || Ids.Contains(Id) ||
+		    !ReadToken(**Item, TEXT("executorId"), Executor) || Executor.Len() >= NAME_SIZE ||
+		    !ReadToken(**Item, TEXT("entry"), Entry) || !ValidCallbacks(**Item) || Ids.Contains(Id) ||
 		    (!Scope.Equals(TEXT("GameInstance"), ESearchCase::CaseSensitive) &&
 		     !Scope.Equals(TEXT("World"), ESearchCase::CaseSensitive)))
 		{
 			return false;
 		}
 		Ids.Add(Id);
-		if (Kind.Equals(TEXT("Wasm"), ESearchCase::CaseSensitive))
-		{
-			OutWasm = true;
-		}
-		else if (!Kind.Equals(TEXT("Blueprint"), ESearchCase::CaseSensitive) || !OutContent ||
-		         !IsBlueprintEntry(Entry, Root))
+		const FString Key = Executor + TEXT("\n") + Entry;
+		if (Entries.Contains(Key))
 		{
 			return false;
 		}
+		Entries.Add(Key);
+		// Absolute paths name cooked classes. All other entries are local to an executor's files.
+		if (Entry.StartsWith(TEXT("/")))
+		{
+			if (!Layout.bContent || !IsCookedClassEntry(Entry, Root))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			const FString& Exact = Layout.FileExecutors.FindOrAdd(Executor, Executor);
+			if (!Exact.Equals(Executor, ESearchCase::CaseSensitive))
+			{
+				return false;
+			}
+		}
 	}
-	return (OutWasm || OutContent) && (OutContent || HasOnlyLogicalExtensions(Manifest)) &&
-	       (OutWasm ? ValidWasmProgram(Manifest) : !Manifest.HasField(TEXT("wasmProgram")));
+	return Layout.bContent || (!Layout.FileExecutors.IsEmpty() && HasOnlyLogicalExtensions(Manifest));
+}
+
+/** @brief Validate file ownership, lengths, hashes and paths before consuming bytes.
+ * @param Layout Validated declaration layout from ReadPrograms.
+ * @param Index Payload index containing a programs array even for pure content.
+ * @param Out Receives files in physical order. Discard on failure.
+ * @return True when the manifest and index agree and all files fit the shared budget.
+ */
+inline bool ReadProgramIndex(const FProgramLayout& Layout, const FJsonObject& Index, TArray<FProgramFileDesc>& Out)
+{
+	Out.Reset();
+	const TArray<TSharedPtr<FJsonValue>>* Files = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Content = nullptr;
+	if (Index.Values.Num() != 2 + int32(Layout.bContent) || !Index.HasTypedField<EJson::String>(TEXT("manifestSha256")) ||
+	    !Index.TryGetArrayField(TEXT("programs"), Files) || Files->Num() > MaxEntries ||
+	    (Layout.bContent && (!Index.TryGetArrayField(TEXT("entries"), Content) || Content->IsEmpty() ||
+	                         Content->Num() > MaxEntries - Files->Num())))
+	{
+		return false;
+	}
+	TSet<FString> Seen, Owners;
+	uint32 Remaining = MaxProgramBytes;
+	for (const auto& Value : *Files)
+	{
+		const TSharedPtr<FJsonObject>* Item = nullptr;
+		FProgramFileDesc File;
+		double Size = 0;
+		if (!Value || !Value->TryGetObject(Item) || !*Item || (*Item)->Values.Num() != 4 ||
+		    !ReadToken(**Item, TEXT("executorId"), File.ExecutorId) || !ReadToken(**Item, TEXT("path"), File.Path) ||
+		    !ValidRelativePath(File.Path) || !ReadToken(**Item, TEXT("sha256"), File.Digest) ||
+		    File.Digest.Len() != 64 || !(*Item)->HasTypedField<EJson::Number>(TEXT("size")) ||
+		    !(*Item)->TryGetNumberField(TEXT("size"), Size) || !(Size > 0 && Size <= Remaining) || uint32(Size) != Size)
+		{
+			return false;
+		}
+		const FString* Owner = Layout.FileExecutors.Find(File.ExecutorId);
+		const FString Key = File.ExecutorId + TEXT("\n") + File.Path.ToLower();
+		if (!Owner || !Owner->Equals(File.ExecutorId, ESearchCase::CaseSensitive) || Seen.Contains(Key))
+		{
+			return false;
+		}
+		for (const TCHAR Ch : File.Digest)
+		{
+			if (!(Ch >= '0' && Ch <= '9') && !(Ch >= 'a' && Ch <= 'f'))
+			{
+				return false;
+			}
+		}
+		Seen.Add(Key);
+		Owners.Add(File.ExecutorId);
+		File.Size = uint32(Size);
+		Remaining -= File.Size;
+		Out.Add(MoveTemp(File));
+	}
+	return Owners.Num() == Layout.FileExecutors.Num();
 }
 } // namespace Mod::PackageWire

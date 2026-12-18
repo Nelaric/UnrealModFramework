@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Resolve SDK handles inside one receiver and World. Guests cannot supply host contexts or class paths.
 #include "ModEnvironmentObjects.h"
+#include "ModSdkBindings.h"
 
 #include "Components/ActorComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -335,11 +336,23 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 		{
 			return Fail(EError::InvalidArgument);
 		}
+		const auto* Catalog = Env::GetGameCatalog();
+		const auto* Published = Catalog ? Catalog->Operations.Find(Operation) : nullptr;
+		if (!Published || !Published->Method.Id.Equals(Operation, ESearchCase::CaseSensitive) ||
+		    !Published->Method.Signature.Equals(Call.SignatureId, ESearchCase::CaseSensitive) ||
+		    !Env::ValidateGameValues(Published->Method, false, Bytes))
+		{
+			return Fail(EError::SignatureMismatch);
+		}
 		const uint64 Context = Token ? ContextFor(Token) : Frame.Context;
 		const uint64 Target = Token ? Token : Frame.Target;
 		const auto Status = FNativeAccess::InvokeProjected(Context, Target, Operation, Call.SignatureId, Bytes,
 		                                                   ContextFor, Reply.Output);
-		return Status == EError::None || Fail(Status);
+		if (Status != EError::None)
+		{
+			return Fail(Status);
+		}
+		return Env::ValidateGameValues(Published->Method, true, Reply.Output) || Fail(EError::SignatureMismatch);
 	}
 	if (Call.Stage != TEXT("SDK") || Call.SignatureId != TEXT("umf.sdk.v1"))
 	{

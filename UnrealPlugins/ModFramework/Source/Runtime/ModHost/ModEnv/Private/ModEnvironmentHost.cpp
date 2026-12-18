@@ -1,11 +1,15 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // ModEnv coordinates the game contract, executor lifetime and per-scope receivers for a pinned Mod.
 #include "ModEnvironmentHost.h"
+#include "ModSdkCallFrame.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Misc/PackageName.h"
-#include "ModExecutorModules.h"
+#include "ModSdkBindings.h"
+#include "ModServiceDirectory.h"
+#include "ModExecutorLease.h"
+#include "Misc/Paths.h"
 #include "ModBehavior.h"
 #include "ModExtensionWorld.h"
 #include "ModInstance.h"
@@ -36,6 +40,29 @@ TOptional<EStage> ChannelStage(const FString& Stage)
 
 namespace
 {
+FModLoadNotification DescribeLoad(const Loader::FMountedPackage& Package)
+{
+	FModLoadNotification Notice;
+	Notice.ModId = Package.ModId;
+	Notice.Version = Package.Version;
+	// A pinned mounted package is a successful load. Only the loader knows
+	// whether the package was already present during the startup scan.
+	Notice.bSucceeded = true;
+	const auto Results = Loader::IModLoaderModule::Get().GetStartupResults();
+	if (const auto* Found = Results.FindByPredicate(
+	        [&](const Loader::FLoadResult& Result)
+	        {
+		        return Result.IsSuccess() && Result.Package.ModId == Package.ModId &&
+		               Result.Package.ArchiveSha256 == Package.ArchiveSha256;
+	        }))
+	{
+		Notice.InputName = FPaths::GetCleanFilename(Found->Path);
+		Notice.bAlreadyMounted = Found->bAlreadyMounted;
+		Notice.bStartup = true;
+	}
+	return Notice;
+}
+
 bool IsLifecycle(const Env::FCallbackDesc& Callback, const Env::FClassDesc& Class)
 {
 	if (Class.Scope != Env::EScope::GameInstance ||
@@ -50,16 +77,15 @@ bool IsLifecycle(const Env::FCallbackDesc& Callback, const Env::FClassDesc& Clas
 	       Id.Equals(TEXT("OnModBind"), ESearchCase::CaseSensitive) ||
 	       Id.Equals(TEXT("OnModWorldClosing"), ESearchCase::CaseSensitive) ||
 	       Id.Equals(TEXT("OnModBeforeUnload"), ESearchCase::CaseSensitive) ||
-	       (Class.Kind == Env::EExecutorKind::Wasm && Id.Equals(TEXT("OnModWorldReady"), ESearchCase::CaseSensitive));
+	       Id.Equals(TEXT("OnModWorldReady"), ESearchCase::CaseSensitive);
 }
 
 bool IsPublishedParent(const Env::FClassDesc& Class, const API::FRegistry& Registry,
                        TConstArrayView<FDefinition> Definitions)
 {
-	if (Class.Kind == Env::EExecutorKind::Blueprint)
+	if (Class.Entry.StartsWith(TEXT("/")))
 	{
-		const auto* Blueprint = Env::IBlueprintRuntime::Find();
-		return Blueprint && Blueprint->FindParent(Class.ParentTypeId, Class.Scope);
+		return Env::FindParent(Class.ParentTypeId, Class.Scope) != nullptr;
 	}
 	if (Class.Scope == Env::EScope::GameInstance)
 	{
@@ -150,6 +176,28 @@ bool ValidateCallbacks(Env::FClassDesc& Class, const Loader::FModImplementation&
 	return true;
 }
 
+Env::FClassDesc DescribeImplementation(const Loader::FModImplementation& Implementation)
+{
+	Env::FClassDesc Class;
+	Class.ClassId = Implementation.ClassId;
+	Class.ParentTypeId = Implementation.ParentTypeId;
+	Class.Entry = Implementation.Entry;
+	Class.Scope = Implementation.Scope == TEXT("World") ? Env::EScope::World : Env::EScope::GameInstance;
+	Class.ExecutorId = Env::FExecutorId(Implementation.ExecutorId);
+	return Class;
+}
+
+TArray<Env::FProgramFileView> BorrowFiles(const Loader::FMountedPackage& Package)
+{
+	TArray<Env::FProgramFileView> Files;
+	Files.Reserve(Package.ProgramFiles.Num());
+	for (const auto& File : Package.ProgramFiles)
+	{
+		Files.Add({Env::FExecutorId(File.ExecutorId), File.Path, File.Bytes});
+	}
+	return Files;
+}
+
 bool IsPackageClass(const Loader::FMountedPackage& Package, const FString& Path)
 {
 	FString Asset, Name;
@@ -158,6 +206,22 @@ bool IsPackageClass(const Loader::FMountedPackage& Package, const FString& Path)
 	       Name == FPackageName::GetShortName(Asset) + TEXT("_C") && Package.PackageNames.Contains(FName(*Asset));
 }
 } // namespace
+
+bool AdmitExecutors(const Loader::FMountedPackage& Package, FString& Error)
+{
+	TArray<Env::FClassDesc> Classes;
+	for (const auto& Implementation : Package.Implementations)
+	{
+		auto& Class = Classes.Add_GetRef(DescribeImplementation(Implementation));
+		for (const auto& Callback : Implementation.Callbacks)
+		{
+			Class.Callbacks.Add({Callback.OperationId, Callback.SignatureId, Callback.Stage});
+		}
+	}
+	const auto Files = BorrowFiles(Package);
+	const Env::FProgramView Program{Package.ModId, Classes, Files, {Package.PackageRoot, {}}};
+	return Env::Private::ValidatePrograms(Program, Error);
+}
 
 FModProgram::~FModProgram()
 {
@@ -170,34 +234,13 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 	Package = Lease;
 	TArray<FDefinition> Definitions;
 	FGeneratedRegistration::DescribeAll(Definitions);
-	TSet<FString> Ids;
-	TSet<FString> Entries;
-	bool bHasWasm = false;
 	for (const auto& Implementation : Lease->Implementations)
 	{
-		if (Implementation.ClassId.IsEmpty() || Ids.Contains(Implementation.ClassId) ||
-		    Implementation.ParentTypeId.IsEmpty() || Implementation.ParentTypeId.Len() >= NAME_SIZE ||
-		    Implementation.Entry.IsEmpty() || Entries.Contains(Implementation.Entry) ||
-		    (Implementation.Scope != TEXT("World") && Implementation.Scope != TEXT("GameInstance")) ||
-		    (Implementation.ExecutorKind != TEXT("Wasm") && Implementation.ExecutorKind != TEXT("Blueprint")))
-		{
-			Error = TEXT("Invalid or duplicate Mod implementation: ") + Implementation.ClassId;
-			return false;
-		}
-		Ids.Add(Implementation.ClassId);
-		Entries.Add(Implementation.Entry);
-		auto& Class = Classes.AddDefaulted_GetRef();
-		Class.ClassId = Implementation.ClassId;
-		Class.ParentTypeId = Implementation.ParentTypeId;
-		Class.Entry = Implementation.Entry;
-		Class.Scope = Implementation.Scope == TEXT("World") ? Env::EScope::World : Env::EScope::GameInstance;
-		Class.Kind =
-		    Implementation.ExecutorKind == TEXT("Wasm") ? Env::EExecutorKind::Wasm : Env::EExecutorKind::Blueprint;
-		bHasWasm |= Class.Kind == Env::EExecutorKind::Wasm;
+		auto& Class = Classes.Add_GetRef(DescribeImplementation(Implementation));
 		if (!IsPublishedParent(Class, Registry, Definitions) ||
-		    (Class.Kind == Env::EExecutorKind::Blueprint && !IsPackageClass(*Lease, Class.Entry)))
+		    (Class.Entry.StartsWith(TEXT("/")) && !IsPackageClass(*Lease, Class.Entry)))
 		{
-			Error = Class.ClassId + TEXT(": invalid SDK parent, scope or Blueprint entry ") + Class.ParentTypeId;
+			Error = Class.ClassId + TEXT(": invalid SDK parent, scope or asset entry ") + Class.ParentTypeId;
 			return false;
 		}
 		if (!ValidateCallbacks(Class, Implementation, *Lease, Registry, Definitions, Grants, Error))
@@ -205,12 +248,14 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 			return false;
 		}
 	}
-	if (bHasWasm != !Lease->WasmCode.IsEmpty())
+	if (!ReadServiceContracts(*Lease, Registry, Classes, Error))
 	{
-		Error = TEXT("WASM bytes and implementation declarations disagree.");
 		return false;
 	}
-	return Environment.Open({Lease->ModId, Classes, Lease->WasmCode}, *this, Error);
+	const auto Files = BorrowFiles(*Lease);
+	const auto Notice = DescribeLoad(*Lease);
+	return Environment.Open({Lease->ModId, Classes, Files, {Lease->PackageRoot, Lease->PackageNames}, &Notice},
+	                        *this, Error);
 }
 
 bool FModProgram::IsSubscriptionActive(const Env::FEventSubscription& Subscription) const
@@ -240,6 +285,7 @@ bool FModProgram::Dispatch(FModCallFrame& Frame, Env::FReply& Reply, FString& Er
 	}
 	const FScopedModWorld WorldScope(Receiver.Owner.Get(), Frame.State ? Frame.State->World.Get() : nullptr);
 	const TGuardValue Guard(Active, &Frame);
+	const TGuardValue<const uint64*> ObjectContext(Env::Private::ActiveObjectContext, &Frame.Context);
 	FModCallFrame* NoWorld = nullptr;
 	const TGuardValue Current(Frame.State ? Frame.State->EnvironmentFrame : NoWorld, &Frame);
 	if (!Environment.Dispatch(Receiver.Info.InstanceId, Frame.Call, Reply, Error, Frame.Subscription))
@@ -277,26 +323,18 @@ bool FModProgram::Notify(const FModReceiver& Receiver, FModExtensionWorld* State
 bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TArray<FModReceiver>& Out, FString& Error)
 {
 	Out.Reset();
-	const auto* Blueprint = Env::IBlueprintRuntime::Find();
-	TUniquePtr<Env::IBlueprintActivation> Binding;
-	if (Blueprint &&
-	    Classes.ContainsByPredicate([Scope](const Env::FClassDesc& Class)
-	                                { return Class.Kind == Env::EExecutorKind::Blueprint && Class.Scope == Scope; }))
-	{
-		Binding = Blueprint->BeginActivation(Outer);
-	}
 	TArray<Env::FInstanceInfo> Activated;
-	if (!Environment.Activate(Scope, ScopeId, Activated, Error))
+	if (!Environment.Activate(Scope, ScopeId, Outer, Activated, Error))
 	{
 		return false;
 	}
 	for (auto& Info : Activated)
 	{
 		UObject* Owner = nullptr;
-		if (Info.Class.Kind == Env::EExecutorKind::Blueprint)
+		if (Info.Class.Entry.StartsWith(TEXT("/")))
 		{
-			Owner = Binding ? Binding->FindInstance(Info.InstanceId) : nullptr;
-			const UClass* Parent = Blueprint ? Blueprint->FindParent(Info.Class.ParentTypeId, Scope) : nullptr;
+			Owner = Info.Receiver.Get();
+			const UClass* Parent = Env::FindParent(Info.Class.ParentTypeId, Scope);
 			if (!IsValid(Owner) || Owner->GetOuter() != &Outer || !Parent ||
 			    Owner->GetClass()->GetSuperClass() != Parent ||
 			    !Owner->GetClass()->GetPathName().Equals(Info.Class.Entry, ESearchCase::CaseSensitive))
@@ -306,25 +344,26 @@ bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TA
 		}
 		else
 		{
-			// The owner is an inert game-side identity for existing caller and
-			// subscription tables. WASM never receives the UObject.
-			auto* Identity = NewObject<UModEnvironmentOwner>(&Outer);
+			// A VM only sees an opaque instance ID. UE registration tables still require an owner.
+			Owner = NewObject<UModEnvironmentOwner>(&Outer);
+		}
+		if (auto* Instance = Cast<UModInstance>(Owner))
+		{
 			if (Scope == Env::EScope::World)
 			{
-				UModInstance::SetExtensionWorld(*Identity, *CastChecked<UWorld>(&Outer), Package->ModId);
+				UModInstance::SetExtensionWorld(*Instance, *CastChecked<UWorld>(&Outer), Package->ModId);
 			}
 			else
 			{
-				Identity->SetExtensionGameInstance(Package->ModId);
+				Instance->SetExtensionGameInstance(Package->ModId);
 			}
-			Owner = Identity;
 		}
 		if (!Owner)
 		{
-			Error = Info.Class.ClassId + TEXT(": missing or ambiguous activated Blueprint owner.");
+			Error = Info.Class.ClassId + TEXT(": missing or ambiguous activated receiver.");
 			for (auto& Entry : Out)
 			{
-				if (auto* Identity = Cast<UModEnvironmentOwner>(Entry.Owner.Get()))
+				if (auto* Identity = Cast<UModInstance>(Entry.Owner.Get()))
 				{
 					Identity->ReleaseExtensions(false);
 					Identity->ReleaseExtensionGameInstance();
@@ -348,6 +387,11 @@ bool FModProgram::Start(UGameInstance& Game, uint64 ScopeId, FString& Error)
 		return false;
 	}
 	SessionId = ScopeId;
+	return true;
+}
+
+bool FModProgram::NotifyStarted(FString& Error)
+{
 	for (const auto& Receiver : Persistent)
 	{
 		++Started;
@@ -385,7 +429,7 @@ void FModProgram::Close()
 	}
 	for (auto& Entry : Persistent)
 	{
-		if (auto* Identity = Cast<UModEnvironmentOwner>(Entry.Owner.Get()))
+		if (auto* Identity = Cast<UModInstance>(Entry.Owner.Get()))
 		{
 			Identity->ReleaseExtensionGameInstance();
 		}

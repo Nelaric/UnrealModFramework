@@ -4,6 +4,7 @@
  * by the host.
  */
 #include "ModPackageImplementations.h"
+#include "../ModServiceNode.h"
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
@@ -54,7 +55,8 @@ bool MergeChannel(FJsonEntries& Contracts, const FString& Id, const FString& Sig
 }
 } // namespace
 
-bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations, FString& OutError)
+bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations,
+                          FAuthorServices& Services, FString& OutError)
 {
 	if (Migrated.IsEmpty())
 	{
@@ -73,8 +75,8 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 	}
 	Assets.Sort([](const FAssetData& Left, const FAssetData& Right)
 	            { return Left.PackageName.LexicalLess(Right.PackageName); });
-	const UClass* Lifecycle = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModInstance"));
-	const UClass* Behavior = FindObject<UClass>(nullptr, TEXT("/Script/ModLoader.ModBehavior"));
+	const UClass* Lifecycle = FindObject<UClass>(nullptr, TEXT("/Script/ModEnv.ModInstance"));
+	const UClass* Behavior = FindObject<UClass>(nullptr, TEXT("/Script/ModEnv.ModBehavior"));
 	for (const FAssetData& Asset : Assets)
 	{
 		// Inspect compiled author assets only. Never invoke an override or create an implementation here.
@@ -102,6 +104,10 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 		}
 		const FString& Moved = Migrated.FindChecked(Asset.PackageName);
 		const FString Path = Moved + TEXT(".") + Class->GetName();
+		if (!CollectBlueprintServices(*Blueprint, TEXT("bp:") + Path, bLifecycle, Services, OutError))
+		{
+			return false;
+		}
 		FJsonEntries Callbacks;
 		FString Scope;
 		// Use the generated SDK table for both the exact parent and the effective ExecuteX overrides.
@@ -118,7 +124,7 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 		Item->SetStringField(TEXT("classId"), TEXT("bp:") + Path);
 		Item->SetStringField(TEXT("parentTypeId"), ParentId);
 		Item->SetStringField(TEXT("scope"), Scope);
-		Item->SetStringField(TEXT("executorKind"), TEXT("Blueprint"));
+		Item->SetStringField(TEXT("executorId"), TEXT("Blueprint"));
 		Item->SetStringField(TEXT("entry"), Path);
 		Item->SetArrayField(TEXT("callbacks"), MoveTemp(Callbacks));
 		Implementations.Add(MakeShared<FJsonValueObject>(Item));

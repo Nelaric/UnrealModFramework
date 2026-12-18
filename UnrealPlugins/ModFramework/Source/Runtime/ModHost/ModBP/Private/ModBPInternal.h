@@ -5,18 +5,15 @@
  */
 #pragma once
 
-#include "ModBPHost.h"
+#include "ModSdkBindings.h"
 #include "ModInstance.h"
 #include "UObject/StrongObjectPtr.h"
-
-namespace Mod::Loader
-{
-struct FMountedPackage;
-}
 
 /// Private, game-thread-only Blueprint admission state.
 namespace Mod::BP
 {
+/// Stable ID of the reflected class executor.
+inline const Env::FExecutorId ExecutorId(TEXT("Blueprint"));
 /// Exact published binding. The entry comes only from the native SDK catalog.
 struct FOverride
 {
@@ -44,7 +41,7 @@ struct FPreparedClass
  * @param OutError Receives a diagnostic if the operation fails.
  * @return True if the entry is eligible for class preparation.
  */
-bool AdmitEntry(const Loader::FMountedPackage& Package, const Env::FClassDesc& Description, FString& OutError);
+bool AdmitEntry(const Env::FProgramAssets& Package, const Env::FClassDesc& Description, FString& OutError);
 /** @brief Load an admitted class without creating an instance. Only writes
  * Out on success.
  * @param Description Admitted class and its declared overrides.
@@ -73,9 +70,9 @@ bool MatchesOverrides(TConstArrayView<FOverride> Overrides, TConstArrayView<Env:
  * pins its own UObject until Close.
  * @param Object Live Blueprint receiver created by the host.
  * @param Prepared Verified class and dispatch metadata for the receiver.
- * @param Package Mounted package that owns the generated class.
+ * @param Notification Load status copied from the host.
  * @return An executor instance bound to the supplied receiver.
  */
 TUniquePtr<Env::IModInstance> MakeInstance(UObject& Object, const FPreparedClass& Prepared,
-                                           const Loader::FMountedPackage& Package);
+                                           const FModLoadNotification& Notification);
 } // namespace Mod::BP

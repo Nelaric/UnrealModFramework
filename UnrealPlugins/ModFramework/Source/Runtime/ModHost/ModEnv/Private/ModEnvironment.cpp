@@ -3,6 +3,7 @@
 #include "ModEnv.h"
 
 #include "ModExecutorLease.h"
+#include "ModSdkCallFrame.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
 #include "Misc/ScopeExit.h"
@@ -61,18 +62,11 @@ static bool IsValidOrder(const FString& ModId, const FString& Stage, const FCall
 		}
 		for (const FString& Id : *List)
 		{
-			if (Id.IsEmpty() || Id.Len() > 64 || Id[0] < TEXT('a') || Id[0] > TEXT('z') || Id == TEXT("none") ||
-			    Id == ModId)
+			FGuid Guid;
+			if (!FGuid::ParseExact(Id, EGuidFormats::Digits, Guid) || !Guid.IsValid() ||
+			    !Id.Equals(Guid.ToString(EGuidFormats::DigitsLower), ESearchCase::CaseSensitive) || Id == ModId)
 			{
 				return false;
-			}
-			for (const TCHAR Char : Id)
-			{
-				if (!(Char >= TEXT('a') && Char <= TEXT('z')) && !(Char >= TEXT('0') && Char <= TEXT('9')) &&
-				    Char != TEXT('_'))
-				{
-					return false;
-				}
 			}
 			bool bDuplicate = false;
 			Seen.Add(FStringView(Id), &bDuplicate);
@@ -97,9 +91,9 @@ struct FPreparedClass
 	bool Bind(const FClassDesc& Class, FString& OutError)
 	{
 		if (!HasIdentity(Class.ClassId) || !HasIdentity(Class.ParentTypeId) || !HasIdentity(Class.Entry) ||
-		    !IsValidScope(Class.Scope) || (Class.Kind != EExecutorKind::Wasm && Class.Kind != EExecutorKind::Blueprint))
+		    !IsValidScope(Class.Scope) || !Class.ExecutorId.IsValid())
 		{
-			OutError = Class.ClassId + TEXT(": incomplete class identity, entry, scope or executor kind.");
+			OutError = Class.ClassId + TEXT(": incomplete class identity, entry, scope or executor ID.");
 			return false;
 		}
 		Description = &Class;
@@ -210,6 +204,11 @@ struct FChainAllowance
 		}
 		int64 Characters = int64(Call.OperationId.Len()) + Call.SignatureId.Len() + Call.Stage.Len();
 		int64 DataBytes = Call.Input.Num();
+		if (Call.Service)
+		{
+			Characters += Call.Service->Method.Len();
+			DataBytes += sizeof(Call.Service->Operation) + sizeof(Call.Service->Ticket);
+		}
 		if (Call.Event)
 		{
 			Characters += int64(Call.Event->OperationId.Len()) + Call.Event->SignatureId.Len();
@@ -242,7 +241,16 @@ public:
 			return false;
 		}
 		const FCallbackKey Requested{Call.OperationId, Call.SignatureId, Call.Stage};
-		if (Subscription)
+		if (Call.Service)
+		{
+			if (Subscription || Call.Event || !Call.Stage.Equals(TEXT("Service"), ESearchCase::CaseSensitive) ||
+			    !Host.IsServiceDelivery(InstanceId, Call))
+			{
+				OutError = TEXT("Unauthorized service dispatch.");
+				return false;
+			}
+		}
+		else if (Subscription)
 		{
 			if (!World || World->bRetiring || !MatchesSubscription(*Subscription, Requested) ||
 			    !Host.IsSubscriptionActive(*Subscription))
@@ -267,10 +275,22 @@ public:
 		{
 			Current = Parent;
 		};
+		FSdkCallFrame SdkFrame{Instance.Target->GetReceiver(), *this, Call, {}};
+		const TGuardValue SdkGuard(ActiveSdkCall, &SdkFrame);
 		FReply Candidate;
 		const bool bSucceeded =
 		    Subscription ? Instance.Target->DispatchSubscription(Call, *this, *Subscription, Candidate, OutError)
 		                 : Instance.Target->Dispatch(Call, *this, Candidate, OutError);
+		if (!SdkFrame.NextError.IsEmpty())
+		{
+			OutError = MoveTemp(SdkFrame.NextError);
+			return false;
+		}
+		if (bSucceeded && Call.Stage.Equals(TEXT("On"), ESearchCase::CaseSensitive) && !bConsumed)
+		{
+			OutError = TEXT("An On override must call Next exactly once.");
+			return false;
+		}
 		return Complete(bSucceeded, Candidate, Reply, OutError);
 	}
 
@@ -293,10 +313,9 @@ private:
 		{
 			return false;
 		}
-		if (Instance.Class->Description->Kind == EExecutorKind::Blueprint)
+		if (Subscription.Deliver)
 		{
-			return Subscription.Deliver && !Subscription.DelegateId &&
-			       Event.Stage.Equals(TEXT("Event"), ESearchCase::CaseSensitive);
+			return !Subscription.DelegateId && Event.Stage.Equals(TEXT("Event"), ESearchCase::CaseSensitive);
 		}
 		return !Subscription.Deliver && Subscription.DelegateId != 0 &&
 		       Event.Stage.Equals(TEXT("Delegate"), ESearchCase::CaseSensitive);
@@ -340,6 +359,7 @@ private:
 
 		// Outgoing API bindings belong to the host. Incoming callbacks confer no API access.
 		bInHost = true;
+		const TGuardValue<FSdkCallFrame*> Suspend(ActiveSdkCall, nullptr);
 		FReply Candidate;
 		const bool bSucceeded = bNext ? Host.Next(InstanceId, Call, Candidate, OutError)
 		                              : Host.Invoke(InstanceId, Call, Candidate, OutError);
@@ -408,9 +428,9 @@ struct FEnvironment::FState
 
 	bool Freeze(const FProgramView& Program, FString& OutError)
 	{
-		if (!Private::HasIdentity(Program.ModId) || Program.Classes.Num() < 0 || Program.WasmCode.Num() < 0 ||
+		if (!Private::HasIdentity(Program.ModId) || Program.Classes.Num() < 0 || Program.Files.Num() < 0 ||
 		    (Program.Classes.Num() && !Program.Classes.GetData()) ||
-		    (Program.WasmCode.Num() && !Program.WasmCode.GetData()))
+		    (Program.Files.Num() && !Program.Files.GetData()))
 		{
 			OutError = TEXT("Invalid Mod program identity or borrowed storage.");
 			return false;
@@ -418,7 +438,6 @@ struct FEnvironment::FState
 		ModId = Program.ModId;
 		Classes.Append(Program.Classes.GetData(), Program.Classes.Num());
 		TSet<FString> ClassIds;
-		bool bNeedsWasm = false;
 		for (const FClassDesc& Class : Classes)
 		{
 			bool bDuplicate = false;
@@ -432,44 +451,42 @@ struct FEnvironment::FState
 			{
 				return false;
 			}
-			bNeedsWasm |= Class.Kind == EExecutorKind::Wasm;
-		}
-		if (bNeedsWasm != (Program.WasmCode.Num() != 0))
-		{
-			OutError = ModId + TEXT(": WASM program and implementation list disagree.");
-			return false;
 		}
 		return true;
 	}
 
-	bool Prepare(TConstArrayView<uint8> WasmCode, FString& OutError)
+	bool Prepare(const FProgramView& Program, FString& OutError)
 	{
-		const FProgramView Frozen{ModId, Classes, WasmCode};
-		TMap<EExecutorKind, IModExecutor*> Prepared;
-		for (Private::FPreparedClass& Binding : Bindings)
+		FProgramView Frozen = Program;
+		Frozen.Classes = Classes;
+		TArray<Private::FExecutorInput> Inputs;
+		if (!Private::GroupPrograms(Frozen, Inputs, OutError))
 		{
-			const EExecutorKind Kind = Binding.Description->Kind;
-			IModExecutor*& Executor = Prepared.FindOrAdd(Kind);
-			if (!Executor)
-			{
-				auto& Lease = Executors.Add_GetRef(MakeUnique<Private::FExecutorLease>());
-				if (!Lease->Prepare(Kind, Frozen, OutError))
-				{
-					return false;
-				}
-				if (bClosing)
-				{
-					OutError = ModId + TEXT(": environment closed during preparation.");
-					return false;
-				}
-				Executor = &Lease->Get();
-			}
-			Binding.Executor = Executor;
+			return false;
 		}
-		// All executors saw the same frozen declarations. Only attach ordering to existing bindings.
+		TMap<FExecutorId, IModExecutor*> Prepared;
+		for (const auto& Input : Inputs)
+		{
+			auto& Lease = Executors.Add_GetRef(MakeUnique<Private::FExecutorLease>());
+			if (!Lease->Prepare(Input.Id, Input.View(Frozen), OutError))
+			{
+				return false;
+			}
+			if (bClosing)
+			{
+				OutError = ModId + TEXT(": environment closed during preparation.");
+				return false;
+			}
+			Prepared.Add(Input.Id, &Lease->Get());
+		}
+		for (auto& Binding : Bindings)
+		{
+			Binding.Executor = Prepared.FindChecked(Binding.Description->ExecutorId);
+		}
+		// Only approved bindings may supply relative scheduling constraints.
 		for (FClassDesc& Class : Classes)
 		{
-			const IModExecutor& Executor = *Prepared.FindChecked(Class.Kind);
+			const IModExecutor& Executor = *Prepared.FindChecked(Class.ExecutorId);
 			for (FCallbackDesc& Callback : Class.Callbacks)
 			{
 				FCallbackOrder Order;
@@ -486,7 +503,7 @@ struct FEnvironment::FState
 		return true;
 	}
 
-	bool CreateInstances(Private::FActiveScope& Scope, FString& OutError)
+	bool CreateInstances(Private::FActiveScope& Scope, UObject& Outer, FString& OutError)
 	{
 		for (const Private::FPreparedClass& Binding : Bindings)
 		{
@@ -506,7 +523,7 @@ struct FEnvironment::FState
 			auto& Instance = Instances.Add(Id);
 			Instance.Class = &Binding;
 			Instance.Scope = &Scope;
-			if (!Binding.Executor->Create(Class, Id, Instance.Target, OutError) || !Instance.Target)
+			if (!Binding.Executor->Create(Class, Id, Outer, Instance.Target, OutError) || !Instance.Target)
 			{
 				if (OutError.IsEmpty())
 				{
@@ -557,7 +574,7 @@ bool FEnvironment::Open(const FProgramView& Program, IModHost& Host, FString& Ou
 		Pinned->Drain();
 	};
 	Pinned->Host = &Host;
-	if (!Pinned->Freeze(Program, OutError) || !Pinned->Prepare(Program.WasmCode, OutError))
+	if (!Pinned->Freeze(Program, OutError) || !Pinned->Prepare(Program, OutError))
 	{
 		Pinned->bClosing = true;
 		Pinned->bDrainPending = true;
@@ -613,7 +630,7 @@ bool FEnvironment::Dispatch(uint64 InstanceId, const FCall& Call, FReply& Reply,
 	return Frame.Run(Call, Reply, OutError, Subscription, World);
 }
 
-bool FEnvironment::Activate(EScope Scope, uint64 ScopeId, TArray<FInstanceInfo>& Out, FString& OutError)
+bool FEnvironment::Activate(EScope Scope, uint64 ScopeId, UObject& Outer, TArray<FInstanceInfo>& Out, FString& OutError)
 {
 	Out.Reset();
 	OutError.Reset();
@@ -645,7 +662,7 @@ bool FEnvironment::Activate(EScope Scope, uint64 ScopeId, TArray<FInstanceInfo>&
 	auto& Group = *Pinned->Scopes.Add_GetRef(MakeUnique<Private::FActiveScope>());
 	Group.Kind = Scope;
 	Group.ScopeId = ScopeId;
-	if (!Pinned->CreateInstances(Group, OutError))
+	if (!Pinned->CreateInstances(Group, Outer, OutError))
 	{
 		Group.bRetiring = true;
 		Pinned->bDrainPending = true;
@@ -654,7 +671,8 @@ bool FEnvironment::Activate(EScope Scope, uint64 ScopeId, TArray<FInstanceInfo>&
 	Out.Reserve(Group.InstanceIds.Num());
 	for (const uint64 Id : Group.InstanceIds)
 	{
-		Out.Add(FInstanceInfo{Id, *Pinned->Instances.FindChecked(Id).Class->Description});
+		const auto& Instance = Pinned->Instances.FindChecked(Id);
+		Out.Add(FInstanceInfo{Id, *Instance.Class->Description, Instance.Target->GetReceiver()});
 	}
 	return true;
 }

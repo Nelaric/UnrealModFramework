@@ -88,6 +88,7 @@ public:
 private:
 	friend struct ::FModExtensionWorld;
 	friend struct FEnvironmentCallback;
+	friend class FServiceDirectory;
 	/** @brief WASM identifies a guest token. Blueprint identifies a channel and
 	 * host serial.
 	 */

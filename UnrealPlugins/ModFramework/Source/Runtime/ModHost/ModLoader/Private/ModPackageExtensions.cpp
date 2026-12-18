@@ -9,6 +9,7 @@
 #include "Misc/PackageName.h"
 #include "ModPackageArchive.h"
 #include "ModPackageIdentity.h"
+#include "ModPackageFormat.h"
 #include "Templates/Function.h"
 
 namespace Mod::Loader
@@ -126,6 +127,31 @@ bool Name(const FJsonObject& Json, const TCHAR* Field, FName& Out)
 	}
 	Out = FName(Value);
 	return true;
+}
+
+// Validate structural facts needed for dependency planning. ModEnv owns the executable contract.
+bool ReadServiceBinding(const FJsonObject& Json, bool& bGameInstance, TSharedPtr<const FJsonObject>& Interface)
+{
+	FString Scope = TEXT("World");
+	if (Json.HasField(TEXT("scope")) && !PackageWire::ReadToken(Json, TEXT("scope"), Scope))
+	{
+		return false;
+	}
+	bGameInstance = Scope.Equals(TEXT("GameInstance"), ESearchCase::CaseSensitive);
+	if (!bGameInstance && !Scope.Equals(TEXT("World"), ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+	if (Json.HasField(TEXT("interface")))
+	{
+		const TSharedPtr<FJsonObject>* Declaration = nullptr;
+		if (!Json.TryGetObjectField(TEXT("interface"), Declaration) || !*Declaration)
+		{
+			return false;
+		}
+		Interface = *Declaration;
+	}
+	return !bGameInstance || Interface.IsValid();
 }
 
 bool Required(const FJsonObject& Json, bool& Value)
@@ -247,6 +273,10 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		        if (!Name(Json, TEXT("id"), Entry.Id) || !Name(Json, TEXT("typeId"), Entry.TypeId) ||
 		            !ReadSignature(Json, Entry.Signature) || !Json.TryGetStringField(TEXT("version"), Entry.Version) ||
 		            !FVersionRange{}.Contains(Entry.Version) ||
+		            !ReadServiceBinding(Json, Entry.bGameInstance, Entry.Interface) ||
+		            (Json.HasField(TEXT("classId")) && !PackageWire::ReadToken(Json, TEXT("classId"), Entry.ClassId)) ||
+		            (Entry.ClassId.IsEmpty() == Entry.Interface.IsValid()) ||
+		            (!Entry.ClassId.IsEmpty() && Json.HasField(TEXT("patch"))) ||
 		            (Json.HasField(TEXT("permission")) && !Name(Json, TEXT("permission"), Entry.Permission)) ||
 		            (Json.HasField(TEXT("patch")) && !Name(Json, TEXT("patch"), Entry.Patch)) ||
 		            Out.Provides.ContainsByPredicate([&Entry](const auto& Offer) { return Offer.Id == Entry.Id; }))
@@ -303,6 +333,7 @@ bool Private::ReadExtensions(const FJsonObject& Manifest, FLoadResult& Result)
 		               if (!Name(Json, TEXT("id"), Entry.Id) || Services.Contains(Entry.Id) ||
 		                   !ReadModReference(Json, TEXT("provider"), Package, Entry.Provider) ||
 		                   !Name(Json, TEXT("typeId"), Entry.TypeId) || !ReadSignature(Json, Entry.Signature) ||
+		                   !ReadServiceBinding(Json, Entry.bGameInstance, Entry.Interface) ||
 		                   !ReadVersionRange(Json, Entry.Versions) || !Required(Json, Entry.bRequired))
 		               {
 			               return false;

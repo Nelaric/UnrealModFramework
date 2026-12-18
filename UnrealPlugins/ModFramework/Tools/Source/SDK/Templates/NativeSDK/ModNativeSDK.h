@@ -7,6 +7,7 @@
 
 #include "ModArchive.h"
 #include "ModInstance.h"
+#include "ModService.h"
 
 #include <functional>
 #include <map>
@@ -49,6 +50,7 @@ struct FClass
 	FStringView Entry;
 	bool bPersistent;
 	std::vector<FCallback> Callbacks;
+	std::vector<FServiceMethod> Services;
 };
 
 /// One object registry per host-issued implementation instance.
@@ -142,10 +144,21 @@ struct FWorld
 	std::map<uint64, TWeakObjectPtr<UObject>> Objects;
 	TStrongObjectPtr<UObject> Root;
 	std::map<uint32, FDelegate> Delegates;
+	FServiceContinuations ServiceRequests;
 	uint64 NextId = 0;
 	uint32 DelegateId = 0;
 	bool bClosing = false;
 };
+
+inline FServiceContinuations& Service::Continuations()
+{
+	auto* World = FWorld::Find(CurrentWorld().Session);
+	if (!World || World->bClosing)
+	{
+		Fail();
+	}
+	return World->ServiceRequests;
+}
 
 template <class T> TStrongObjectPtr<T> NewObject()
 {
@@ -451,6 +464,13 @@ struct FProgram
 			PutText(Data, Class.Parent);
 			PutText(Data, Class.Entry);
 			Put(Data, uint8(Class.bPersistent));
+			Put(Data, static_cast<uint32>(Class.Services.size()));
+			for (const auto& Method : Class.Services)
+			{
+				PutText(Data, Method.Service);
+				PutText(Data, Method.Method);
+				PutText(Data, Method.Signature);
+			}
 			Put(Data, static_cast<uint32>(Class.Callbacks.size()));
 			for (const auto& Callback : Class.Callbacks)
 			{
@@ -496,6 +516,22 @@ struct FProgram
 			return -1;
 		}
 		auto Receiver = World->Root;
+		if (Index == Wire::ServiceDispatch)
+		{
+			FCallFrame Frame(*Receiver, World->Binding, {Data, Length}, 0);
+			FBytes Output;
+			if (!Service::Dispatch(*Receiver, World->Implementation.Services, World->ServiceRequests, {Data, Length},
+			                       Output) || Output.size() >= Capacity)
+			{
+				return -1;
+			}
+			Data[0] = Wire::Continue;
+			if (!Output.empty())
+			{
+				std::memcpy(Data + 1, Output.data(), Output.size());
+			}
+			return int32(Output.size() + 1);
+		}
 		FCallback Callback{};
 		if (Index & 0x80000000u)
 		{
@@ -554,6 +590,7 @@ struct FProgram
 		World->bClosing = true;
 		World->VisitObjects([](uint64, const auto& Object) { ClearStrongReferences(*Object); });
 		World->Delegates.clear();
+		World->ServiceRequests.clear();
 		World->Root.reset();
 		FWorld::Sessions().erase(Instance);
 		return 0;

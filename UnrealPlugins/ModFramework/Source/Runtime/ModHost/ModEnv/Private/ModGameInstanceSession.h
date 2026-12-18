@@ -14,10 +14,11 @@ class FRegistry;
 namespace Mod::Extension
 {
 class FModProgram;
+class FServiceDirectory;
 } // namespace Mod::Extension
 
 /// Owns admitted packages and extension instances for a GameInstance.
-struct FModExtensionSession
+struct FModExtensionSession : TSharedFromThis<FModExtensionSession>
 {
 	/// Releases extension instances before dropping the package lease.
 	~FModExtensionSession();
@@ -59,6 +60,8 @@ struct FModExtensionSession
 	TArray<TSharedPtr<const Mod::Loader::FMountedPackage>> Packages;
 	/// Persistent extension instances in package startup order.
 	TArray<TSharedPtr<Mod::Extension::FModProgram>> Mods;
+	/// Per-session directory and completion queue, indexed by World ID for map-local offers.
+	TSharedPtr<Mod::Extension::FServiceDirectory> Services;
 	/// Retains the first startup failure for later Worlds in this GameInstance.
 	FString StartupError;
 	/// Set by the host once all persistent startup callbacks have returned.

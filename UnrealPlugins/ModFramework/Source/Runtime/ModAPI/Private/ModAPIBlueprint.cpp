@@ -5,7 +5,6 @@
 #include "CoreGlobals.h"
 #include "Misc/ScopeExit.h"
 #include "ModExtensionPayload.h"
-#include "ModExtensionLibrary.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -35,7 +34,8 @@ bool IsSupportedScalar(const FProperty& Property)
 }
 } // namespace
 
-TModResult<TArray<FBlueprintParameter>> FBlueprintCall::Describe(const UFunction& Function, bool bProjected)
+TModResult<TArray<FBlueprintParameter>> FBlueprintCall::Describe(const UFunction& Function, bool bProjected,
+                                                                  const UScriptStruct* ObjectView)
 {
 	using FResult = TModResult<TArray<FBlueprintParameter>>;
 	if (!IsInGameThread())
@@ -65,7 +65,7 @@ TModResult<TArray<FBlueprintParameter>> FBlueprintCall::Describe(const UFunction
 		if (bProjected)
 		{
 			if (const auto* Struct = CastField<FStructProperty>(&Property);
-			    Struct && (Struct->Struct == FModPayloadObject::StaticStruct() ||
+			    Struct && ((ObjectView && Struct->Struct == ObjectView) ||
 			               !Mod::Extension::DescribePayloadStruct(*Struct->Struct).IsEmpty()))
 			{
 				TypePath = FName(Struct->Struct->GetPathName());
@@ -100,7 +100,8 @@ TModResult<TArray<FBlueprintParameter>> FBlueprintCall::Describe(const UFunction
 }
 
 TModResult<TSharedPtr<const FBlueprintCall>> FBlueprintCall::Bind(UClass& DeclaringClass, UClass& ActualClass,
-                                                                  const FBlueprintFunction& Expected, bool bProjected)
+                                                                  const FBlueprintFunction& Expected, bool bProjected,
+                                                                  const UScriptStruct* ObjectView)
 {
 	using FResult = TModResult<TSharedPtr<const FBlueprintCall>>;
 	if (!IsInGameThread())
@@ -126,8 +127,8 @@ TModResult<TSharedPtr<const FBlueprintCall>> FBlueprintCall::Bind(UClass& Declar
 	{
 		return FResult::Failure(EError::SignatureMismatch);
 	}
-	const auto Shape = Describe(*Actual, bProjected);
-	const auto DeclaredShape = Actual == Declared ? Shape : Describe(*Declared, bProjected);
+	const auto Shape = Describe(*Actual, bProjected, ObjectView);
+	const auto DeclaredShape = Actual == Declared ? Shape : Describe(*Declared, bProjected, ObjectView);
 	if (!Shape.IsSuccess() || !DeclaredShape.IsSuccess() || !Algo::Compare(Shape.GetValue(), Expected.Parameters) ||
 	    !Algo::Compare(DeclaredShape.GetValue(), Expected.Parameters))
 	{

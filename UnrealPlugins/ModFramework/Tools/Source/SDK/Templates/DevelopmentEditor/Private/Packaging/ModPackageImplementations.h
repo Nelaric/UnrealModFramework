@@ -12,19 +12,21 @@ class FJsonValue;
 
 namespace Mod::Editor
 {
+struct FAuthorServices;
 /** @brief Appends migrated concrete SDK Blueprints to the prepared C++
  * declarations on the game thread.
  * @param Migrated Original asset packages mapped to the staged plugin
  * namespace.
  * @param Implementations Owned by the builder. Existing Wasm entries retain
  * their declaration order.
+ * @param Services Receives public methods and used dependencies.
  * @param OutError Identifies an invalid parent, missing SDK mapping or
  * unusable class.
  * @return False on inconsistent declarations. Discard the partial
  * collection on failure.
  */
 bool CollectModBlueprints(const TMap<FName, FString>& Migrated, TArray<TSharedPtr<FJsonValue>>& Implementations,
-                          FString& OutError);
+                          FAuthorServices& Services, FString& OutError);
 
 /** @brief Merges generated requirements and automatic channels into the
  * optional author manifest.

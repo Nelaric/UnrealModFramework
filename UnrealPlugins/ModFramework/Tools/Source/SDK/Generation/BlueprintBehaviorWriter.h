@@ -19,7 +19,7 @@ namespace Mod::SDKTool
  * @param Plugin Published plugin name used for headers and outcome types.
  * @param APIMacro Export macro of the generated GameExport module.
  * @param Module Module root receiving the Public and Private sources.
- * @param bGameHost Only host output registers the catalog and calls ModBP.
+ * @param bGameHost Only host output registers the catalog and calls ModEnv.
  * @throws std::runtime_error For conflicting identities, invalid
  * inheritance or unsupported projections.
  */

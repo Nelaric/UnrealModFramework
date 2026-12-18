@@ -12,6 +12,7 @@
 #include "SDK/Packaging/Workspace.h"
 #include "SDK/Process/ToolProcess.h"
 #include "Toolchain/AuthorToolchains.h"
+#include "Unreal/UnrealHost.h"
 
 #include <set>
 #include <stdexcept>
@@ -214,15 +215,37 @@ void StageWasmCompiler(const fs::path& Root, const fs::path& Output)
 }
 } // namespace
 
-void StageAuthorToolchains(const fs::path& ProjectDirectory, const fs::path& Plugin)
+void StageAuthorToolchains(const Json& Providers, const fs::path& ProjectDirectory, const fs::path& Plugin)
 {
+	// Other adapters bring their tools in their resource directory. Only the built-in C++ compiler
+	// needs a separate host-specific toolchain installation.
+	if (!Providers.contains("Wasm"))
+	{
+		return;
+	}
 	const auto Toolchains =
 	    Platform::DiscoverAuthorToolchains({ProjectDirectory}, [](std::string_view Message)
-	                                       { BuildProgress::ReportStage("PrepareWasmTools", std::string(Message)); });
+	                                       { BuildProgress::ReportStage("PrepareAuthorTools", std::string(Message)); });
 	if (Toolchains.size() != 1 || Toolchains.front().Name != "Wasm")
 	{
 		throw std::runtime_error("The author SDK requires a single wasm32 toolchain.");
 	}
 	StageWasmCompiler(Toolchains.front().Root, Plugin / "Resources/Toolchains/Wasm");
+}
+
+void InstallAuthorToolchains(const Json& Manifest, const fs::path& ProjectDirectory, const fs::path& Bundle,
+                             const fs::path& Author)
+{
+	if (Manifest.at("authoring").contains("Wasm"))
+	{
+		const auto& Editor = Manifest.at("editor");
+		if (Editor.at("platform") != Tools::UnrealHost::Platform ||
+		    Editor.at("architecture") != Tools::UnrealHost::Architecture)
+		{
+			throw std::runtime_error("Publish the WASM author toolchain on the matching SDK Editor host.");
+		}
+		StageFiles::CopyTree(Bundle / "Native", Author / "Native");
+		StageAuthorToolchains(Manifest.at("authoring"), ProjectDirectory, Author);
+	}
 }
 } // namespace Mod::SDKTool

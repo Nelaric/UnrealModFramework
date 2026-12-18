@@ -60,6 +60,10 @@ struct SDKRequest
 	fs::path Dotnet;
 	/// Actual UE AutomationTool assembly.
 	fs::path AutomationTool;
+	/// Author-only module registrations for this exact target set.
+	Json Authoring = Json::object();
+	/// Input snapshots for the registered adapter headers and resources.
+	Json AuthorFiles = Json::array();
 	/// Producer targets and immutable generation identities.
 	Json Targets = Json::array();
 	/// Standalone Client source compiled in the shared UE module only.
@@ -81,7 +85,7 @@ struct SDKRequest
 	 */
 	bool HasWasmAuthoring() const
 	{
-		return Contract.contains("wasm") && Contract.value("nativeAuthoringVersion", -1) == 0;
+		return Authoring.contains("Wasm") && Contract.contains("wasm") && Contract.value("nativeAuthoringVersion", -1) == 1;
 	}
 };
 } // namespace Mod::SDKTool

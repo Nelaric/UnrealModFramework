@@ -246,7 +246,8 @@ internal static class UBTPreparation
 		JsonElement target,
 		JsonElement toolchain,
 		int timeout,
-		bool stock
+		bool stock,
+		out SortedDictionary<string, object> authoring
 	)
 	{
 		var args = TargetArguments(
@@ -280,6 +281,31 @@ internal static class UBTPreparation
 			.SelectMany(binary => binary.GetProperty("Modules").EnumerateArray())
 			.Select(module => module.GetString()!)
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		authoring = new(StringComparer.Ordinal);
+		const string prefix = "UMF_AUTHORING_";
+		foreach (var module in graph.GetProperty("Modules").EnumerateObject())
+		{
+			if (!activeModules.Contains(module.Name) || !module.Value.TryGetProperty("PublicDefinitions", out var defines))
+			{
+				continue;
+			}
+			foreach (var definition in defines.EnumerateArray())
+			{
+				string value = definition.GetString()!;
+				if (!value.StartsWith(prefix, StringComparison.Ordinal) || !value.EndsWith("=1", StringComparison.Ordinal))
+				{
+					continue;
+				}
+				string[] fields = Encoding.UTF8.GetString(Convert.FromHexString(value[prefix.Length..^2])).Split('|');
+				if (fields.Length != 3 || authoring.ContainsKey(fields[0]))
+				{
+					throw new UhtException($"Invalid or duplicate ModEnv authoring registration in {module.Name}.");
+				}
+				string rules = module.Value.GetProperty("Rules").GetString()!;
+				string directory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(rules)!, fields[1]));
+				authoring.Add(fields[0], new { directory, adapter = fields[2] });
+			}
+		}
 		return graph
 			.GetProperty("Modules")
 			.EnumerateObject()

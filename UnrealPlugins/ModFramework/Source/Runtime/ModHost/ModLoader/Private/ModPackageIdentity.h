@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageIdentity.h
- * @brief Shares package identity conversion between manifest, policy and
- * lifecycle code.
+ * @brief Shares package identity conversion between manifest and policy code.
  */
 #pragma once
 
@@ -34,12 +33,4 @@ inline FString CanonicalModId(const FString& Text)
 	FGuid Guid;
 	return ParseModGuid(Text, Guid) ? Guid.ToString(EGuidFormats::Digits).ToLower() : Text.ToLower();
 }
-
-/** @brief Reads the identity of a bound instance, including while its lease
- * drains.
- * @pre Call on the Game Thread with the instance's canonical Mod ID.
- * @param ModId Lookup key from the instance binding.
- * @return The mounted GUID, or an invalid GUID for a missing record.
- */
-FGuid FindMountedGuid(const FString& ModId);
 } // namespace Mod::Loader::Private

@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionLibrary.h
  * @brief Exposes registration and dispatch operations to Mod Blueprints.
- * @details Part of the ModLoader module.
+ * @details Part of the ModEnv module.
  */
 #pragma once
 
@@ -14,6 +14,18 @@ class UModInstance;
 
 /// Receives a published event on its Mod behavior.
 DECLARE_DYNAMIC_DELEGATE(FModBehaviorEvent);
+
+/// Selects the effect of a typed Blueprint Hook override.
+UENUM(BlueprintType)
+enum class EModHookAction : uint8
+{
+	/// Preserve the input or the result returned by Next.
+	Continue,
+	/// Use the output pin according to the current Hook stage.
+	Replace,
+	/// End an authorized Pre Hook with the supplied output.
+	Cancel
+};
 
 /// A game-thread callback stage in the World extension bus.
 UENUM(BlueprintType)
@@ -102,7 +114,7 @@ public:
 	 * valid owner, Game Thread context or installed bridge.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Extension")
-	static MODLOADER_API int32 RegisterModExtension(UModInstance* Owner, FName Id, FName Key, FName Function,
+	static MODENV_API int32 RegisterModExtension(UModInstance* Owner, FName Id, FName Key, FName Function,
 	                                                EModExtensionStage Stage, EModExtensionOperation Operation,
 	                                                int32 Priority, const TArray<FString>& Before,
 	                                                const TArray<FString>& After, float CancelValue,
@@ -113,7 +125,7 @@ public:
 	 * @param Token The token returned by registration.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Extension")
-	static MODLOADER_API void UnregisterModExtension(UModInstance* Owner, const FModExtensionToken& Token);
+	static MODENV_API void UnregisterModExtension(UModInstance* Owner, const FModExtensionToken& Token);
 
 	/** @brief Provides a named World service during On Mod Register.
 	 * @param Owner The host-created instance that owns the provider.
@@ -127,7 +139,7 @@ public:
 	 * valid owner, Game Thread context or installed bridge.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Service")
-	static MODLOADER_API int32 ProvideModService(UModInstance* Owner, FName Id, FName TypeId, const FString& Signature,
+	static MODENV_API int32 ProvideModService(UModInstance* Owner, FName Id, FName TypeId, const FString& Signature,
 	                                             const FString& Version, FName Permission, UObject* Instance);
 
 	/** @brief Withdraws a service owned by the current Mod.
@@ -137,7 +149,7 @@ public:
 	 * when the host revokes access to the named service.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Service")
-	static MODLOADER_API void WithdrawModService(UModInstance* Owner, FName Id);
+	static MODENV_API void WithdrawModService(UModInstance* Owner, FName Id);
 
 	/** @brief Acquires a declared service for generated SDK calls.
 	 * @param Owner The current Mod instance.
@@ -151,7 +163,7 @@ public:
 	 * @details Use the tokens within the issuing World until revocation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Extension")
-	static MODLOADER_API bool AcquireModService(UModInstance* Owner, FName Id, FName TypeId, const FString& Signature,
+	static MODENV_API bool AcquireModService(UModInstance* Owner, FName Id, FName TypeId, const FString& Signature,
 	                                            int64& Context, int64& Object);
 
 	/** @brief Continues the current wrapping Hook with its existing input.
@@ -160,7 +172,7 @@ public:
 	 * @pre Call exactly once, on the Game Thread in the active On wrapper.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Mod|Behavior", meta = (DefaultToSelf = "Owner"))
-	static MODLOADER_API int32 NextModHook(UObject* Owner);
+	static MODENV_API int32 NextModHook(UObject* Owner);
 
 public:
 	/** @brief Registers an override against its published behavior contract.
@@ -172,7 +184,7 @@ public:
 	 * @param SourceType Source type supplied for the current operation.
 	 * @return Register mod behavior value produced by the operation.
 	 */
-	static MODLOADER_API int32 RegisterModBehavior(UObject& Owner, FName Id, const TCHAR* Signature, FName Function,
+	static MODENV_API int32 RegisterModBehavior(UObject& Owner, FName Id, const TCHAR* Signature, FName Function,
 	                                               EModExtensionStage Stage, FName SourceType);
 
 	/** @brief Borrows the current callback's source through a published World
@@ -184,7 +196,7 @@ public:
 	 * @param OutSource Destination for the source.
 	 * @return Whether the mod extension library accepted the requested operation.
 	 */
-	static MODLOADER_API bool GetModBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,
+	static MODENV_API bool GetModBehaviorSource(UObject& Owner, FName TypeId, const TCHAR* Signature,
 	                                               FModPayloadObject& OutSource);
 
 	/** @brief Finds an object or player provider allowed by the World policy.
@@ -244,5 +256,5 @@ public:
 	/** @brief Installs Game Thread callbacks. Null entries clear them.
 	 * @param Bridge Bridge supplied for the current operation.
 	 */
-	static MODLOADER_API void SetBridge(FBridge Bridge);
+	static MODENV_API void SetBridge(FBridge Bridge);
 };

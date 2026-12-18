@@ -13,11 +13,12 @@
 #include "Internationalization/Regex.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Guid.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ModArchiveWriter.h"
-#include "ModNativeCompile.h"
-#include "ModNativeSources.h"
+#include "ModAuthorServices.h"
+#include "ModAuthoring.h"
 #include "ModProjectCook.h"
 #include "ModProjectPackage.h"
 #include "ModSdkPackageData.h"
@@ -172,28 +173,6 @@ TSharedRef<FJsonObject> MakeGameIdentity(const FJsonObject& Settings)
 	Identity->SetStringField(TEXT("baseReleaseVersion"), BaseVersion);
 	Identity->SetStringField(TEXT("sdkVersion"), SDKVersion);
 	return Identity;
-}
-
-bool SetWasmProgram(const FJsonObject& Settings, FJsonObject& Manifest)
-{
-	const TSharedPtr<FJsonObject>* Wasm = nullptr;
-	FString Target, Module;
-	double Version = 0;
-	if (!Settings.TryGetObjectField(TEXT("wasm"), Wasm) || !*Wasm ||
-	    !PackageWire::ReadToken(**Wasm, TEXT("target"), Target) ||
-	    !PackageWire::ReadToken(**Wasm, TEXT("module"), Module) ||
-	    !(*Wasm)->HasTypedField<EJson::Number>(TEXT("version")) ||
-	    !(*Wasm)->TryGetNumberField(TEXT("version"), Version))
-	{
-		return false;
-	}
-	// Use the SDK's wasmProgram descriptor without its author-only toolchain and header paths.
-	const auto Program = MakeShared<FJsonObject>();
-	Program->SetStringField(TEXT("target"), Target);
-	Program->SetNumberField(TEXT("abiVersion"), Version);
-	Program->SetStringField(TEXT("module"), Module);
-	Manifest.SetObjectField(TEXT("wasmProgram"), Program);
-	return PackageWire::ValidWasmProgram(Manifest);
 }
 
 TSharedPtr<FJsonObject> MakeCookTarget(const FJsonObject& Settings, const FModCookTarget& Target)
@@ -402,31 +381,19 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 }
 
 // Implementations belong to the shared manifest. Extensions keeps its existing independently versioned schema.
-bool TakeWasmImplementations(FJsonObject& Generated, TArray<TSharedPtr<FJsonValue>>& Out)
+} // namespace
+
+bool ReadAuthorCatalog(Env::FGameCatalog& Out, FString& Error)
 {
-	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
-	if (!Generated.TryGetArrayField(TEXT("implementations"), Entries) ||
-	    Entries->Num() > PackageWire::MaxImplementations)
+	const auto Settings = ReadAuthorSettings();
+	const TSharedPtr<FJsonObject>* Catalog = nullptr;
+	if (!Settings || !Settings->TryGetObjectField(TEXT("catalog"), Catalog) || !*Catalog)
 	{
+		Error = TEXT("Missing compiled SDK operation catalog.");
 		return false;
 	}
-	for (const auto& Entry : *Entries)
-	{
-		const TSharedPtr<FJsonObject>* Item = nullptr;
-		FString Kind;
-		if (!Entry || !Entry->TryGetObject(Item) || !*Item ||
-		    !PackageWire::ReadToken(**Item, TEXT("executorKind"), Kind) ||
-		    !Kind.Equals(TEXT("Wasm"), ESearchCase::CaseSensitive))
-		{
-			return false;
-		}
-	}
-	Out = *Entries;
-	Generated.RemoveField(TEXT("implementations"));
-	return true;
+	return Env::Contract::ReadCatalog(**Catalog, Out, Error);
 }
-
-} // namespace
 
 TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 {
@@ -587,30 +554,28 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	const double Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
 	TArray<TSharedPtr<FJsonValue>> Sources;
 	FString Failure;
-	FModNativeSources Native;
-	const FString SDK = SDKPluginDirectory();
-	if (!PrepareModNativeSources(SDK, WorkDirectory, Native, Sources, Failure))
+	FProjectModStage ProjectStage;
+	if (!ResolveProjectGuid(ProjectStage.Guid, Failure))
 	{
 		return Fail(Failure);
 	}
+	FAuthorServices Services;
+	Services.ModId = ProjectStage.Guid.ToString(EGuidFormats::DigitsLower);
+	if (!Services.Discover(Failure))
+	{
+		return Fail(Failure);
+	}
+	const FString SDK = SDKPluginDirectory();
 	const auto Settings = ReadAuthorSettings();
 	if (!Settings)
 	{
 		return Fail(TEXT("Missing published SDK settings."));
 	}
 	TArray<TSharedPtr<FJsonValue>> Implementations;
-	TSharedRef<FJsonObject> Generated = MakeShared<FJsonObject>();
-	if (!Native.Implementations.IsEmpty())
-	{
-		Generated = DeclareNativeContracts(Native, *Settings);
-		if (!TakeWasmImplementations(*Generated, Implementations))
-		{
-			return Fail(TEXT("The SDK did not provide valid WASM implementation declarations."));
-		}
-	}
-	const bool bHasWasm = !Implementations.IsEmpty();
-	FProjectModStage ProjectStage;
-	if (!StageProjectContent(WorkDirectory, bHasWasm, ProjectStage, Failure))
+	FModAuthoring Adapters({SDK, WorkDirectory, Deadline, *Settings, Services, Sources, {}, {}, {}});
+	bool bHasPrograms = false;
+	if (!Adapters.Collect(bHasPrograms, Failure) ||
+	    !StageProjectContent(WorkDirectory, bHasPrograms, ProjectStage, Failure))
 	{
 		return Fail(Failure);
 	}
@@ -619,18 +584,22 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	if (bHasContent != (Request.CookTarget != nullptr))
 	{
 		return Fail(bHasContent ? TEXT("A Mod with assets requires one cookTarget.")
-		                        : TEXT("A WASM-only Mod requires an empty cookTarget."));
+		                        : TEXT("A program-only Mod requires an empty cookTarget."));
 	}
 	TSharedPtr<FJsonObject> Extensions;
-	if (!CollectModBlueprints(ProjectStage.MigratedPackages, Implementations, Failure))
-	{
-		return Fail(Failure);
-	}
 	if (!ReadExtensionManifest(Request.ExtensionsFile, ProjectStage, Extensions) ||
-	    !MergeModContracts(*Generated, Implementations, Extensions) ||
+	    !Adapters.Bind(ProjectStage.MigratedPackages, Implementations, Extensions, Failure) ||
 	    (Extensions && !ValidateExtensionContracts(*Extensions)))
 	{
-		return Fail(TEXT("Invalid extension manifest, SDK contract, or asset path."));
+		return Fail(Failure.IsEmpty() ? TEXT("Invalid extension manifest, SDK contract, or asset path.") : Failure);
+	}
+	// Publish declarations before resolving imports. Mutually dependent authors can exchange contracts
+	// before either side has produced a complete executable.
+	const FString ServiceFile = FPaths::GetPath(Request.OutputFile) / (Request.ProjectName + TEXT(".modservice"));
+	if (!Services.WriteDeclarations(ServiceFile, Failure) ||
+	    !Services.Merge(Request.ModVersion, Extensions, Failure))
+	{
+		return Fail(Failure);
 	}
 	const auto Logical = MakeShared<FJsonObject>();
 	Logical->SetStringField(TEXT("name"), Request.ProjectName);
@@ -670,10 +639,6 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	Logical->SetStringField(TEXT("guid"), ProjectStage.Guid.ToString(EGuidFormats::DigitsLower));
 	Logical->SetStringField(TEXT("packageRoot"), TEXT("/") + ProjectStage.PluginName + TEXT("/"));
 	Logical->SetObjectField(TEXT("game"), MakeGameIdentity(*Settings));
-	if (bHasWasm && !SetWasmProgram(*Settings, *Logical))
-	{
-		return Fail(TEXT("Missing or invalid wasm32 protocol in the published SDK."));
-	}
 	const FString SourceDigest = PackageSourceDigest(Sources);
 	if (SourceDigest.IsEmpty())
 	{
@@ -684,13 +649,13 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		Logical->SetObjectField(TEXT("extensions"), Extensions);
 	}
-	FString WasmFile;
-	if (bHasWasm && !CompileModWasm(Native, SDK, WorkDirectory, Deadline, WasmFile, Failure))
+	TArray<FProgramOutput> Programs;
+	if (!Adapters.Compile(Programs, Failure))
 	{
 		return Fail(Failure);
 	}
 	FModArchiveWriter Writer(Request.OutputFile, WorkDirectory);
-	if (!Writer.Begin(Logical, WasmFile, Failure))
+	if (!Writer.Begin(Logical, Programs, Failure))
 	{
 		return Fail(Failure);
 	}
@@ -713,6 +678,10 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	if (!Writer.Commit(OutResult, Failure))
 	{
 		return Fail(Failure);
+	}
+	if (!Services.Exports.IsEmpty())
+	{
+		OutResult->SetStringField(TEXT("serviceDeclarations"), ServiceFile);
 	}
 	OutResult->SetBoolField(TEXT("shippingValidated"), false);
 	return true;

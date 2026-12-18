@@ -91,7 +91,6 @@ public:
 	bool RequestUnload(const FString& ModId, FString& Error) override;
 
 private:
-	friend FGuid Private::FindMountedGuid(const FString& ModId);
 	/// Owns the results of a load until its Game Thread callback is delivered.
 	struct FDeferredCompletion
 	{

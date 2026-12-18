@@ -18,7 +18,7 @@ namespace Mod::Loader
  * @pre The host project's runtime configuration has been initialized.
  * Worker threads are supported.
  * @validation Checks the wire layout, manifest, target payload ranges,
- * WASM framing, payload hashes and the host release.
+ * program file layout, payload hashes and the host release.
  * @return Package identity and implementation metadata on success.
  * @failure Error and Detail describe why the file could not be read or used
  * on this host.

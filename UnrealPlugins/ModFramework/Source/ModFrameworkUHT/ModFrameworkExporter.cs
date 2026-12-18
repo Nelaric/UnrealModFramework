@@ -23,7 +23,7 @@ internal static class ModFrameworkExporter
 		Description = "Generate Mod APIs and register host sources with UBT",
 		Options = UhtExporterOptions.Default | UhtExporterOptions.CompileOutput,
 		CppFilters = new[] { "*.umfhost.cpp" },
-		ModuleName = "ModLoader"
+		ModuleName = "ModEnv"
 	)]
 	private static void Export(IUhtExportFactory factory)
 	{
@@ -160,7 +160,8 @@ internal static class ModFrameworkExporter
 			targetRules,
 			rules.RootElement.GetProperty("toolchain"),
 			timeout,
-			stock
+			stock,
+			out var authoring
 		);
 		var sources = stock ? new StockSourceLayout(projectRoot, targetVariant, manifest, modules) : null;
 		sources?.TrackInputs(factory);
@@ -195,7 +196,7 @@ internal static class ModFrameworkExporter
 				$"ModFramework MHT: build input does not match {targetName}/{platform}/{configuration}/{architecture}: \"{buildInput}\""
 			);
 		}
-		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModHost", "ModLoader", "Public");
+		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModHost", "ModEnv", "Public");
 		string lifecycleHeader = Path.Combine(lifecycleSource, "ModInstance.h");
 		bool exportLifecycle = manifest.Modules.Any(module =>
 			module.PublicHeaders.Any(header => SamePath(header, lifecycleHeader))
@@ -210,6 +211,7 @@ internal static class ModFrameworkExporter
 			["outputDirectory"] = output,
 			["metadataOptions"] = options,
 			["libclang"] = clang,
+			["authoring"] = authoring,
 			["lifecycleSource"] = exportLifecycle ? lifecycleSource : "",
 			["blueprintSnapshot"] = blueprintSnapshot,
 			["purpose"] = contractRoot != null ? "SdkContract" : "Host",

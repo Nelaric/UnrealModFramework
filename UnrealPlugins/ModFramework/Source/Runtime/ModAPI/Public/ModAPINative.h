@@ -101,6 +101,17 @@ public:
 	 * @return Result containing the object binding or an API error.
 	 */
 	static TModResult<FObjectBinding> ResolveAnyObject(uint64 Context, uint64 Object);
+
+	/** @brief Reissue a World token for a different, authorized caller in the same World.
+	 * @param From Context that supplied the token.
+	 * @param Object Opaque token in From.
+	 * @param To Short-lived destination context.
+	 * @param TypeId Exact published type from the method signature.
+	 * @param Lifetime Expires when the receiving call frame unwinds.
+	 * @return A new borrow with the receiver's permissions, or a binding error.
+	 */
+	static TModResult<uint64> BorrowForService(uint64 From, uint64 Object, uint64 To, const FString& TypeId,
+	                                          TWeakPtr<const uint8> Lifetime);
 	/** @brief Checks whether the given context was issued to this host caller.
 	 * @param Context Context supplied for the current operation.
 	 * @param Caller Caller supplied for the current operation.

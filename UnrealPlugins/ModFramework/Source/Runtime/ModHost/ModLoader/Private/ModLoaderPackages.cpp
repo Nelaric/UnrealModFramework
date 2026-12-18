@@ -484,7 +484,7 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 	}
 	// Check even implementations without automatic channels against the host SDK before mounting UE content.
 	if (!Package.Implementations.IsEmpty() || !Package.Extensions.Contracts.IsEmpty() ||
-	    !Package.Extensions.Provides.IsEmpty())
+	    !Package.Extensions.Provides.IsEmpty() || !Package.Extensions.Services.IsEmpty())
 	{
 		FString Error;
 		if (!ValidateExtensions().IsBound() || !ValidateExtensions().Execute(Package, Error))
@@ -904,12 +904,5 @@ void FModLoaderModule::Commit(const FPreparedPackage& Prepared, FLoadResult& Res
 	{
 		bNeedsRestart = true;
 	}
-}
-
-FGuid Private::FindMountedGuid(const FString& ModId)
-{
-	const auto& Loader = static_cast<const FModLoaderModule&>(IModLoaderModule::Get());
-	const auto* Record = Loader.Mounted.Find(ModId);
-	return Record ? Record->Package.Guid : FGuid();
 }
 } // namespace Mod::Loader

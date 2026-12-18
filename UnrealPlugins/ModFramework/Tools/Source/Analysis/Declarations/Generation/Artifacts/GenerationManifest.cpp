@@ -231,6 +231,7 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	                 {"dependencies", Inputs.Dependencies},
 	                 {"inputFiles", Inputs.Files},
 	                 {"watchedDirectories", WatchTask.Get()}};
+	Manifest["authoring"] = Model.Authoring;
 	Manifest["purpose"] = Model.bSDKContract ? "SdkContract" : "Host";
 	return Manifest;
 }

@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <string>
 #include <vector>
@@ -30,6 +31,8 @@ struct GenerationModel
 	bool bSDKContract = false;
 	/// Filesystem location for lifecycle source used by the generation model.
 	fs::path LifecycleSource;
+	/// Active target's trusted authoring registrations, excluded from the public game API.
+	nlohmann::json Authoring = nlohmann::json::object();
 	/// Collection of ap is tracked by the generation model.
 	std::vector<APIExport> APIs;
 	/// Lookup table for extensions maintained by the generation model.

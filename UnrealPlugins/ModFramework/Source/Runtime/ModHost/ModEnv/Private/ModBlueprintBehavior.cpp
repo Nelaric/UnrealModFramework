@@ -5,7 +5,7 @@
 #include "Engine/World.h"
 #include "ModAPIHostSubsystem.h"
 #include "ModAPINative.h"
-#include "ModExecutorModules.h"
+#include "ModSdkBindings.h"
 #include "ModBehavior.h"
 #include "ModExtensionLibrary.h"
 #include "ModExtensionWorld.h"
@@ -22,8 +22,7 @@ namespace
 {
 bool IsCurrentBlueprintOwner(const UObject* Owner)
 {
-	const auto* Runtime = Mod::Env::IBlueprintRuntime::Find();
-	return Runtime && Runtime->IsCurrentOwner(Owner);
+	return Mod::Env::IsCurrentOwner(Owner);
 }
 
 bool OwnsBehaviorDelegate(const FModExtensionWorld& World, const UObject& Owner, const UModBehavior& Behavior,
@@ -78,7 +77,7 @@ EError UModExtensionSubsystem::RegisterBlueprintBehavior(UObject& Owner, FName I
 	// A generated registration may acknowledge that exact binding, never add a
 	// second route to ProcessEvent or choose a function on another receiver.
 	const auto* Receiver = State->FindReceiver(Owner);
-	if (!Receiver || Receiver->Info.Class.Kind != Mod::Env::EExecutorKind::Blueprint ||
+	if (!Receiver || !Receiver->Info.Receiver.IsValid() ||
 	    !IsCurrentBlueprintOwner(&Owner) || !Signature || Function.IsNone() ||
 	    !Owner.GetClass()->IsFunctionImplementedInScript(Function) ||
 	    (!SourceType.IsNone() && SourceType != FName(*Receiver->Info.Class.ParentTypeId)))
@@ -236,7 +235,7 @@ EError UModExtensionSubsystem::BindBlueprintBehaviorEvent(UModBehavior& Behavior
 		return EError::InvalidArgument;
 	}
 	const auto* Receiver = State->FindReceiver(*Owner);
-	if (!Receiver || Receiver->Info.Class.Kind != Mod::Env::EExecutorKind::Blueprint ||
+	if (!Receiver || !Receiver->Info.Receiver.IsValid() ||
 	    !IsCurrentBlueprintOwner(Owner) || !OwnsBehaviorDelegate(*State, *Owner, Behavior, Delegate))
 	{
 		return EError::PermissionDenied;
@@ -317,11 +316,10 @@ void UModExtensionSubsystem::UnbindBlueprintBehaviorEvent(UModBehavior& Behavior
 EError UModExtensionSubsystem::ContinueBlueprintBehavior(UObject& Owner)
 {
 	auto* Frame = IsInGameThread() && State ? State->EnvironmentFrame : nullptr;
-	const auto* Runtime = Frame ? Mod::Env::IBlueprintRuntime::Find() : nullptr;
-	if (!Runtime || Frame->Receiver.Owner.Get() != &Owner || !Runtime->IsCurrentOwner(&Owner))
+	if (!Frame || Frame->Receiver.Owner.Get() != &Owner || !Mod::Env::IsCurrentOwner(&Owner))
 	{
 		return EError::BindingExpired;
 	}
 	FString Error;
-	return Runtime->Next(Owner, Error) ? EError::None : EError::CallbackFailed;
+	return Mod::Env::Next(Owner, Error) ? EError::None : EError::CallbackFailed;
 }

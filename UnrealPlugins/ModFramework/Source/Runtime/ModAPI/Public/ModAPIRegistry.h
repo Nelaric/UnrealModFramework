@@ -251,6 +251,13 @@ public:
 	 * @return True when the service type condition holds.
 	 */
 	bool HasServiceType(FName TypeId, const TCHAR* Signature) const;
+
+	/** @brief Look up the exact World service table approved by the game.
+	 * @param TypeId Published object type.
+	 * @param Signature Host table identity.
+	 * @return Borrowed descriptor until the next registry mutation, null for a mismatch.
+	 */
+	const FTypeDescriptor* FindServiceType(FName TypeId, const TCHAR* Signature) const;
 	/** @brief Projects a payload object as a read-only World binding.
 	 * @param Caller Host-issued identity receiving the view.
 	 * @param Object Live World object supplied in the payload.
