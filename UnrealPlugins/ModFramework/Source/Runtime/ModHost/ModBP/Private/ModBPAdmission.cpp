@@ -243,9 +243,9 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 			    Override.Function = Function;
 		    }
 	    });
-	const TCHAR* Expected = Description.Scope == Env::EScope::GameInstance ? TEXT("GameInstance") : TEXT("World");
-	if (!bDescribed || !Equal(Id, Description.ParentTypeId) || !Scope.Equals(Expected, ESearchCase::CaseSensitive) ||
-	    !MatchesOverrides(Bindings, Description.Callbacks))
+	const TCHAR* ExpectedScope = Description.Scope == Env::EScope::GameInstance ? TEXT("GameInstance") : TEXT("World");
+	if (!bDescribed || !Equal(Id, Description.ParentTypeId) ||
+	    !Scope.Equals(ExpectedScope, ESearchCase::CaseSensitive) || !MatchesOverrides(Bindings, Description.Callbacks))
 	{
 		OutError = TEXT("Blueprint overrides disagree with the published SDK or package: ") + Description.ClassId;
 		return false;

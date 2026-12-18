@@ -145,7 +145,7 @@ bool UModServiceRequest::Cancel()
 		return false;
 	}
 	const FServiceMessage Message{EServiceOperation::Cancel, {}, Ticket};
-	FReply Result;
+	Mod::Env::FReply Result;
 	FString Error;
 	return Mod::Env::Private::ActiveSdkCall->Context.Invoke(
 	    {TEXT("Service"), TEXT("umf.sdk.v1"), TEXT("Service"), {}, nullptr, &Message}, Result, Error);
@@ -159,7 +159,7 @@ bool UModServiceLibrary::WithdrawService(const FString& Service)
 		return false;
 	}
 	const FServiceMessage Message{EServiceOperation::Withdraw, {}, 0};
-	FReply Result;
+	Mod::Env::FReply Result;
 	FString Error;
 	return Mod::Env::Private::ActiveSdkCall->Context.Invoke(
 	    {Service, TEXT("umf.sdk.v1"), TEXT("Service"), {}, nullptr, &Message}, Result, Error);
