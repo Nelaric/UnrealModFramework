@@ -477,7 +477,17 @@ static bool CheckBackend(EBackend Backend, const FPakPlatformFile* Platform, FLo
 		            bCookedHost ? TEXT("Mod loading requires a cooked host with Pak support.")
 		                        : TEXT("Launch with -UsePaks for Pak or -UsePaks -UseIoStore for IoStore."));
 	}
-	const bool bUsesIoStore = FIoDispatcher::IsInitialized() && FPackageStore::Get().HasAnyBackendsMounted();
+	bool bUsesIoStore = FIoDispatcher::IsInitialized() && FPackageStore::Get().HasAnyBackendsMounted();
+#if WITH_EDITOR && PLATFORM_WINDOWS && !UE_FORCE_USE_IOSTORE
+	if (!bCookedHost && bUsesIoStore)
+	{
+		// The editor also mounts the loose-file LinkerLoad backend. Match the
+		// conditions that initialize the IoStore file backend in FPakPlatformFile.
+		const FString GlobalToc = FPaths::ProjectContentDir() / TEXT("Paks/global.utoc");
+		bUsesIoStore = FParse::Param(FCommandLine::Get(), TEXT("UseIoStore")) ||
+		               FPlatformFileManager::Get().GetPlatformFile().FileExists(*GlobalToc);
+	}
+#endif
 	if (bUsesIoStore != (Backend == EBackend::IoStore))
 	{
 		return Fail(Result, ELoadError::BackendUnavailable,
