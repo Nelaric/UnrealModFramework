@@ -88,6 +88,7 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		    return Left != Right ? Left < Right : A < B;
 	    });
 	TMap<FName, FString> Providers;
+	TMap<FName, FString> InterfaceSignatures;
 	for (const FString& ModId : Ids)
 	{
 		auto& Node = Nodes.FindChecked(ModId);
@@ -110,6 +111,11 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 			if (const FString* Previous = Providers.Find(Offer.Id))
 			{
 				OutError = Offer.Id.ToString() + TEXT(": multiple providers: ") + *Previous + TEXT(", ") + ModId;
+				return false;
+			}
+			if (Offer.Interface && InterfaceSignatures.FindOrAdd(Offer.TypeId, Offer.Signature) != Offer.Signature)
+			{
+				OutError = ModId + TEXT(": conflicting declarations for interface ") + Offer.TypeId.ToString();
 				return false;
 			}
 			Providers.Add(Offer.Id, ModId);

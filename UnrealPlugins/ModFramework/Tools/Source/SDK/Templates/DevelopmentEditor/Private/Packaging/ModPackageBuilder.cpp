@@ -596,7 +596,8 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	// Publish declarations before resolving imports. Mutually dependent authors can exchange contracts
 	// before either side has produced a complete executable.
 	const FString ServiceFile = FPaths::GetPath(Request.OutputFile) / (Request.ProjectName + TEXT(".modservice"));
-	if (!Services.WriteDeclarations(ServiceFile, Failure) || !Services.Merge(Request.ModVersion, Extensions, Failure))
+	if ((Extensions && !Services.CollectObjectOffers(*Extensions, Failure)) ||
+	    !Services.WriteDeclarations(ServiceFile, Failure) || !Services.Merge(Request.ModVersion, Extensions, Failure))
 	{
 		return Fail(Failure);
 	}

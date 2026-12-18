@@ -86,6 +86,10 @@ bool ResolvePins(const UModServiceNode& Node, TArray<FServicePin>& Input, TArray
 		return false;
 	}
 	const auto* Found = Catalog.Imports.Find(Node.Service);
+	if (Node.Method.IsEmpty())
+	{
+		return Found && !Node.bAsync && Node.Signature == Found->Contract.Signature;
+	}
 	const auto* Method = Found ? Found->Contract.FindMethod(Node.Method) : nullptr;
 	if (!Method || Method->Signature != Node.Signature || Method->bAsync != Node.bAsync)
 	{
@@ -112,7 +116,7 @@ UModAsyncServiceNode::UModAsyncServiceNode(const FObjectInitializer& Initializer
 
 FText UModServiceNode::GetNodeTitle(ENodeTitleType::Type) const
 {
-	return FText::FromString(Service + TEXT(".") + Method);
+	return FText::FromString(Method.IsEmpty() ? TEXT("Acquire ") + Service : Service + TEXT(".") + Method);
 }
 
 FText UModServiceNode::GetMenuCategory() const
@@ -150,20 +154,24 @@ void UModServiceNode::GetMenuActions(FBlueprintActionDatabaseRegistrar& Registra
 	}
 	for (const auto& Pair : Catalog.Imports)
 	{
-		for (const auto& Entry : Pair.Value.Contract.Methods)
+		const auto Add = [&](const FString& LocalMethod, const FString& Hash, bool bDeferred)
 		{
 			auto* Spawner = UBlueprintNodeSpawner::Create(GetClass());
 			Spawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateLambda(
-			    [Id = Pair.Key, Name = Entry.Name, Hash = Entry.Signature, bDeferred = Entry.bAsync](UEdGraphNode* Node,
-			                                                                                         bool)
+			    [Id = Pair.Key, LocalMethod, Hash, bDeferred](UEdGraphNode* Node, bool)
 			    {
 				    auto* Call = CastChecked<UModServiceNode>(Node);
 				    Call->Service = Id;
-				    Call->Method = Name;
+				    Call->Method = LocalMethod;
 				    Call->Signature = Hash;
 				    Call->bAsync = bDeferred;
 			    });
 			Registrar.AddBlueprintAction(GetClass(), Spawner);
+		};
+		Add({}, Pair.Value.Contract.Signature, false);
+		for (const auto& Entry : Pair.Value.Contract.Methods)
+		{
+			Add(Entry.Name, Entry.Signature, Entry.bAsync);
 		}
 	}
 }
@@ -173,6 +181,12 @@ void UModServiceNode::AllocateDefaultPins()
 	CreatePin(EGPD_Input, FSchema::PC_Exec, FSchema::PN_Execute);
 	CreatePin(EGPD_Output, FSchema::PC_Exec, TEXT("Completed"));
 	CreatePin(EGPD_Output, FSchema::PC_Exec, TEXT("Failed"));
+	CreatePin(Method.IsEmpty() ? EGPD_Output : EGPD_Input, FSchema::PC_Struct, FModServiceHandle::StaticStruct(),
+	          TEXT("Handle"));
+	if (Method.IsEmpty())
+	{
+		return;
+	}
 	if (bAsync)
 	{
 		CreatePin(EGPD_Output, FSchema::PC_Exec, FSchema::PN_Then);
@@ -210,7 +224,40 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 		Node->AllocateDefaultPins();
 		return Node;
 	};
-	auto* Arguments = Function(GET_FUNCTION_NAME_CHECKED(UModServiceLibrary, BeginArguments))->GetReturnValuePin();
+	auto* Handle = FindPin(TEXT("Handle"));
+	if (!Handle)
+	{
+		Compiler.MessageLog.Error(TEXT("Refresh the service handle pin on @@."), this);
+		BreakAllNodeLinks();
+		return;
+	}
+	const auto ConnectOutcome = [&](UK2Node_CallFunction* Call)
+	{
+		auto* Branch = Compiler.SpawnIntermediateNode<UK2Node_IfThenElse>(this, Graph);
+		Branch->AllocateDefaultPins();
+		Call->GetThenPin()->MakeLinkTo(Branch->GetExecPin());
+		Call->GetReturnValuePin()->MakeLinkTo(Branch->GetConditionPin());
+		Compiler.MovePinLinksToIntermediate(*FindPinChecked(TEXT("Completed")), *Branch->GetThenPin());
+		Compiler.MovePinLinksToIntermediate(*FindPinChecked(TEXT("Failed")), *Branch->GetElsePin());
+	};
+	if (Method.IsEmpty())
+	{
+		auto* Lookup = Function(GET_FUNCTION_NAME_CHECKED(UModServiceLibrary, ResolveService));
+		Lookup->FindPinChecked(TEXT("Service"))->DefaultValue = Service;
+		Lookup->FindPinChecked(TEXT("Signature"))->DefaultValue = Signature;
+		Compiler.MovePinLinksToIntermediate(*GetExecPin(), *Lookup->GetExecPin());
+		Compiler.MovePinLinksToIntermediate(*Handle, *Lookup->FindPinChecked(TEXT("Handle")));
+		ConnectOutcome(Lookup);
+		BreakAllNodeLinks();
+		return;
+	}
+	auto* Begin = Function(GET_FUNCTION_NAME_CHECKED(UModServiceLibrary, BeginArguments));
+	if (!Handle->LinkedTo.IsEmpty())
+	{
+		Begin->FindPinChecked(TEXT("bBound"))->DefaultValue = TEXT("true");
+		Compiler.MovePinLinksToIntermediate(*Handle, *Begin->FindPinChecked(TEXT("Handle")));
+	}
+	auto* Arguments = Begin->GetReturnValuePin();
 	for (const auto& Field : Input)
 	{
 		auto* Pin = FindPin(Field.Name);
@@ -245,12 +292,7 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 	{
 		auto* Call = Function(GET_FUNCTION_NAME_CHECKED(UModServiceLibrary, InvokeService));
 		Invoke = Call;
-		auto* Branch = Compiler.SpawnIntermediateNode<UK2Node_IfThenElse>(this, Graph);
-		Branch->AllocateDefaultPins();
-		Call->GetThenPin()->MakeLinkTo(Branch->GetExecPin());
-		Call->GetReturnValuePin()->MakeLinkTo(Branch->GetConditionPin());
-		Compiler.MovePinLinksToIntermediate(*FindPinChecked(TEXT("Completed")), *Branch->GetThenPin());
-		Compiler.MovePinLinksToIntermediate(*FindPinChecked(TEXT("Failed")), *Branch->GetElsePin());
+		ConnectOutcome(Call);
 	}
 	Compiler.MovePinLinksToIntermediate(*GetExecPin(), *Invoke->GetExecPin());
 	Invoke->FindPinChecked(TEXT("Service"))->DefaultValue = Service;

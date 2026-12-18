@@ -112,6 +112,14 @@ bool ReadServiceContracts(const Loader::FMountedPackage& Package, const API::FRe
 	return true;
 }
 
+Env::FServiceHandle FServiceDirectory::NewHandle()
+{
+	check(IsInGameThread());
+	// A retained handle cannot accidentally identify a replacement in a later session or World.
+	static uint64 NextRegistration = 1;
+	return {NextRegistration ? NextRegistration++ : 0};
+}
+
 bool FServiceDirectory::Register(const Loader::FMountedPackage& Package, const TSharedPtr<FModProgram>& Program,
                                  TConstArrayView<FModReceiver> Receivers, uint64 WorldId, FString& Error)
 {
@@ -144,8 +152,14 @@ bool FServiceDirectory::Register(const Loader::FMountedPackage& Package, const T
 			Error = Package.ModId + TEXT(": missing service implementation for ") + Offer.Id.ToString();
 			return false;
 		}
+		const auto Handle = NewHandle();
+		if (!Handle.Value)
+		{
+			Error = TEXT("Service registration ID space exhausted.");
+			return false;
+		}
 		Providers.Add(Key, FEndpoint{Package.ModId, Program, Receiver->Owner.Get(), Receiver->Info.InstanceId,
-		                             *Interface, Offer.Permission, Offer.Version});
+		                             *Interface, Offer.Permission, Offer.Version, Handle});
 	}
 	return true;
 }

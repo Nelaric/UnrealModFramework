@@ -71,6 +71,42 @@ struct FServiceDesc
 	/// Published operation signatures.
 	TArray<FOperationDesc> Methods;
 
+	/** @brief Compare local record layouts to their public declarations.
+	 * @param Local Types materialized by the language adapter. Types
+	 * imported directly from this contract need no second definition.
+	 * @return False on a changed identifier, field order or enum value.
+	 */
+	bool MatchesTypes(TConstArrayView<FTypeDesc> Local) const
+	{
+		for (const auto& Actual : Local)
+		{
+			const auto* Declared = FindType(Actual.Id);
+			if (!Declared || Declared->Fields.Num() != Actual.Fields.Num() ||
+			    Declared->Enumerators.Num() != Actual.Enumerators.Num())
+			{
+				return false;
+			}
+			for (int32 Index = 0; Index < Actual.Fields.Num(); ++Index)
+			{
+				const auto& Field = Declared->Fields[Index];
+				if (!Field.Name.Equals(Actual.Fields[Index].Name, ESearchCase::CaseSensitive) ||
+				    !Field.Type.Equals(Actual.Fields[Index].Type, ESearchCase::CaseSensitive))
+				{
+					return false;
+				}
+			}
+			for (const auto& Pair : Actual.Enumerators)
+			{
+				const auto* Value = Declared->Enumerators.Find(Pair.Key);
+				if (!Value || *Value != Pair.Value)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** @brief Look up a method in the pinned contract.
 	 * @param Method Exact author-facing method name.
 	 * @return Borrowed definition, null for unknown or differently cased names.

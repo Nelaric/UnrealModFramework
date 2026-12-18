@@ -31,6 +31,11 @@ bool ReadServiceContracts(const Loader::FMountedPackage& Package, const API::FRe
 class FServiceDirectory
 {
 public:
+	/** @brief Allocate a Game Thread identity shared by both provider kinds.
+	 * @return A new identity, or zero if the process exhausted its IDs.
+	 */
+	static Env::FServiceHandle NewHandle();
+
 	/** @brief Install a weak game-thread ticker independent of map changes.
 	 * @param Session Owning session with prepared and activated persistent
 	 * instances.
@@ -84,6 +89,7 @@ private:
 		TSharedPtr<const Env::FServiceDesc> Interface;
 		FName Permission;
 		FString Version;
+		Env::FServiceHandle Handle = {};
 	};
 
 	/** @brief One live request or terminal response. No stack or VM pointer

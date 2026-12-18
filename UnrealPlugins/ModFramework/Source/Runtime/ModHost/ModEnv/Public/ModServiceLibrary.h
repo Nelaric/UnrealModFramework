@@ -9,6 +9,17 @@
 
 #include "ModServiceLibrary.generated.h"
 
+/// A non-owning service registration. Copies expire with the provider.
+USTRUCT(BlueprintType)
+struct MODENV_API FModServiceHandle
+{
+	GENERATED_BODY()
+
+	/// Scoped registration identity, never restored from a saved asset.
+	UPROPERTY(Transient)
+	uint64 Registration = 0;
+};
+
 /** @brief Data-only SDK value. No callback, receiver or object pointer is
  * serialized into a buffer.
  */
@@ -16,6 +27,10 @@ USTRUCT(BlueprintType)
 struct FModServiceBuffer
 {
 	GENERATED_BODY()
+
+	/// Bound registration for this invocation only.
+	UPROPERTY(Transient)
+	FModServiceHandle Target;
 
 	/// Ordered v1 fields.
 	UPROPERTY()
@@ -132,11 +147,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mod|Service")
 	static MODENV_API UModServiceCompletion* GetServiceCompletion();
 
+	/** @brief Acquire a checked, non-owning service handle.
+	 * @param Service Binding name of the declared dependency.
+	 * @param Signature Hash of the entire interface.
+	 * @param Handle Receives the current registration, empty on failure.
+	 * @return True if the registered provider can serve this caller.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Mod|Service", meta = (BlueprintInternalUseOnly = "true"))
+	static MODENV_API bool ResolveService(const FString& Service, const FString& Signature, FModServiceHandle& Handle);
+
 	/** @brief Create the empty argument list for a generated node.
-	 * @return An empty valid argument buffer.
+	 * @param Handle Registration retained by the consumer.
+	 * @param bBound True when the author connected the handle pin.
+	 * @return An empty buffer, invalid if a connected handle is empty.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Mod|Service", meta = (BlueprintInternalUseOnly = "true"))
-	static MODENV_API FModServiceBuffer BeginArguments();
+	static MODENV_API FModServiceBuffer BeginArguments(FModServiceHandle Handle, bool bBound);
 
 	/** @brief Append one pin in the declared wire format.
 	 * @param Arguments Arguments in declared parameter order.

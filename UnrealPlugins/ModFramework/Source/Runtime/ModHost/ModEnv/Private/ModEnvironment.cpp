@@ -209,7 +209,7 @@ struct FChainAllowance
 		if (Call.Service)
 		{
 			Characters += Call.Service->Method.Len();
-			DataBytes += sizeof(Call.Service->Operation) + sizeof(Call.Service->Ticket);
+			DataBytes += sizeof(Call.Service->Operation) + sizeof(Call.Service->Ticket) + sizeof(Call.Service->Target);
 		}
 		if (Call.Event)
 		{

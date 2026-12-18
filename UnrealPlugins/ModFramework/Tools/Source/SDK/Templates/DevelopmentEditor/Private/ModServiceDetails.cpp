@@ -199,7 +199,11 @@ bool CollectBlueprintServices(const UBlueprint& Blueprint, const FString& ClassI
 			}
 			const auto* Source = Services.Imports.Find(Call->Service);
 			const auto* Method = Source ? Source->Contract.FindMethod(Call->Method) : nullptr;
-			if (!Method || Call->Signature != Method->Signature || Call->bAsync != Method->bAsync)
+			const bool bMatching =
+			    Call->Method.IsEmpty()
+			        ? Source && !Call->bAsync && Call->Signature == Source->Contract.Signature
+			        : Method && Call->Signature == Method->Signature && Call->bAsync == Method->bAsync;
+			if (!bMatching)
 			{
 				Error = TEXT("Missing or changed .modservice declaration: ") + Call->Service + TEXT(".") + Call->Method;
 				return false;

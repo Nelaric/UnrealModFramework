@@ -261,7 +261,8 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 			    Class->FindFunctionByName(FName(*Expected.Name), EIncludeSuperFlag::ExcludeSuper);
 			Env::FOperationDesc Method;
 			if (!Function || !Env::Reflection::DescribeFunction(*Function, Namespace, Actual, Method, &Env::ViewType) ||
-			    !Method.Name.Equals(Expected.Name, ESearchCase::CaseSensitive) || Method.Result != Expected.Result ||
+			    !Method.Name.Equals(Expected.Name, ESearchCase::CaseSensitive) ||
+			    !Method.Result.Equals(Expected.Result, ESearchCase::CaseSensitive) ||
 			    Method.Inputs.Num() != Expected.Inputs.Num())
 			{
 				OutError = TEXT("Invalid Blueprint service implementation: ") + Expected.Name;
@@ -276,23 +277,10 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 				}
 			}
 		}
-		for (const auto& Type : Actual.Types)
+		if (!Service->MatchesTypes(Actual.Types))
 		{
-			const auto* Expected = Service->FindType(Type.Id);
-			if (!Expected || Type.Fields.Num() != Expected->Fields.Num() ||
-			    !Type.Enumerators.OrderIndependentCompareEqual(Expected->Enumerators))
-			{
-				OutError = TEXT("Invalid Blueprint service record: ") + Type.Id;
-				return false;
-			}
-			for (int32 Index = 0; Index < Type.Fields.Num(); ++Index)
-			{
-				if (Expected->Fields[Index].Type != Type.Fields[Index].Type)
-				{
-					OutError = TEXT("Invalid Blueprint service field: ") + Type.Id;
-					return false;
-				}
-			}
+			OutError = TEXT("Blueprint value type disagrees with its service contract: ") + Service->Name;
+			return false;
 		}
 	}
 	Out.Description = Description;

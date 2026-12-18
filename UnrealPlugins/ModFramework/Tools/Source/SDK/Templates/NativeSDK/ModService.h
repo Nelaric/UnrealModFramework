@@ -21,7 +21,8 @@ enum class EServiceCommand : uint32
 	Cancel,
 	Result,
 	Failure,
-	Withdraw
+	Withdraw,
+	Acquire
 };
 
 /** @brief Opaque synchronous borrow. The host checks its context and type
@@ -175,12 +176,12 @@ namespace Service
  */
 FServiceContinuations& Continuations();
 
-inline FBytes Header(EServiceCommand Command, uint64 Ticket, FStringView ServiceName, FStringView Method,
+inline FBytes Header(EServiceCommand Command, uint64 Identity, FStringView ServiceName, FStringView Method,
                      FStringView Signature)
 {
 	FBytes Input;
 	Put(Input, static_cast<uint32>(Command));
-	Put(Input, Ticket);
+	Put(Input, Identity);
 	PutText(Input, ServiceName);
 	PutText(Input, Method);
 	PutText(Input, Signature);
@@ -227,9 +228,26 @@ template <class T> TServiceResult<T> Decode(bool bSucceeded, Archive::FReader& R
 	return Result;
 }
 
+/** @brief Pin a registration identity without retaining the provider.
+ * @param Name Service name in the declared dependency.
+ * @param Signature Hash of the complete published interface.
+ * @return A live registration ID, or zero when lookup failed.
+ */
+inline uint64 Resolve(FStringView Name, FStringView Signature)
+{
+	auto Input = Header(EServiceCommand::Acquire, 0, Name, {}, Signature);
+	FBytes Output;
+	if (!Send(Input, Output, sizeof(uint64)) || Output.size() != sizeof(uint64))
+	{
+		return 0;
+	}
+	return Archive::FReader(Output).Number<uint64>();
+}
+
 /** @brief Called by a generated typed wrapper, only from a live callback.
  * @tparam A Input types in their published order.
  * @tparam R Declared method result, including void.
+ * @param Binding Retained identity, or zero for direct name lookup.
  * @param Arguments Arguments in declared parameter order.
  * @param Method Name of the published service method.
  * @param Name Published service name.
@@ -237,9 +255,10 @@ template <class T> TServiceResult<T> Decode(bool bSucceeded, Archive::FReader& R
  * @return The typed response or an explicit failure.
  */
 template <class R, class... A>
-TServiceResult<R> Call(FStringView Name, FStringView Method, FStringView Signature, const A&... Arguments)
+TServiceResult<R> Call(uint64 Binding, FStringView Name, FStringView Method, FStringView Signature,
+                       const A&... Arguments)
 {
-	auto Input = Header(EServiceCommand::Invoke, 0, Name, Method, Signature);
+	auto Input = Header(EServiceCommand::Invoke, Binding, Name, Method, Signature);
 	(TServiceCodec<A>::Write(Input, Arguments), ...);
 	FBytes Output;
 	const bool bSucceeded = Send(Input, Output, Wire::MaxBytes);
@@ -250,6 +269,7 @@ TServiceResult<R> Call(FStringView Name, FStringView Method, FStringView Signatu
 /** @brief Submit an asynchronous call from the current receiver.
  * @tparam A Input types in their published order.
  * @tparam R Declared method result, including void.
+ * @param Binding Retained identity, or zero for direct name lookup.
  * @param Arguments Arguments in declared parameter order.
  * @param Callback Invoked once in a live receiver on terminal delivery.
  * @param Method Name of the published service method.
@@ -258,7 +278,7 @@ TServiceResult<R> Call(FStringView Name, FStringView Method, FStringView Signatu
  * @return A cancellable ticket, or zero if submission failed.
  */
 template <class R, class... A>
-uint64 RequestAsync(FStringView Name, FStringView Method, FStringView Signature,
+uint64 RequestAsync(uint64 Binding, FStringView Name, FStringView Method, FStringView Signature,
                     std::function<void(TServiceResult<R>)> Callback, const A&... Arguments)
 {
 	auto& Pending = Continuations();
@@ -266,7 +286,7 @@ uint64 RequestAsync(FStringView Name, FStringView Method, FStringView Signature,
 	{
 		return 0;
 	}
-	auto Input = Header(EServiceCommand::Invoke, 0, Name, Method, Signature);
+	auto Input = Header(EServiceCommand::Invoke, Binding, Name, Method, Signature);
 	(TServiceCodec<A>::Write(Input, Arguments), ...);
 	FBytes Output;
 	if (!Send(Input, Output, sizeof(uint64)) || Output.size() != sizeof(uint64))

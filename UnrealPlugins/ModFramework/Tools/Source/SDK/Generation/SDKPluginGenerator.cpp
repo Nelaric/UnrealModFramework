@@ -485,7 +485,8 @@ void UModServiceRequest::Activate() {}
 bool UModServiceRequest::Cancel() { return false; }
 bool UModServiceLibrary::WithdrawService(const FString&) { return false; }
 UModServiceCompletion* UModServiceLibrary::GetServiceCompletion() { return nullptr; }
-FModServiceBuffer UModServiceLibrary::BeginArguments() { return {}; }
+bool UModServiceLibrary::ResolveService(const FString&, const FString&, FModServiceHandle&) { return false; }
+FModServiceBuffer UModServiceLibrary::BeginArguments(FModServiceHandle, bool) { return {}; }
 FModServiceBuffer UModServiceLibrary::AppendValue(const FModServiceBuffer&, const FString&, const int32&) { return {}; }
 void UModServiceLibrary::ReadValue(const FModServiceBuffer&, const FString&, int32, int32&) {}
 bool UModServiceLibrary::InvokeService(const FString&, const FString&, const FString&,

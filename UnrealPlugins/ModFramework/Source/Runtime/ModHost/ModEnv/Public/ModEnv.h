@@ -217,6 +217,13 @@ struct MODENV_API FEventRequest
 	uint32 Width = 0;
 };
 
+/// Non-owning identity of a single registration, never a native address.
+struct FServiceHandle
+{
+	/// Zero selects the current binding for a direct call by name.
+	uint64 Value = 0;
+};
+
 /// Service commands share the current invocation budget and receiver identity.
 enum class EServiceOperation : uint8
 {
@@ -233,7 +240,9 @@ enum class EServiceOperation : uint8
 	/// Host delivers the failed or cancelled terminal response.
 	Failure,
 	/// Provider withdraws its registration from the owning scope.
-	Withdraw
+	Withdraw,
+	/// Resolve the current registration of a declared service by interface hash.
+	Acquire
 };
 
 /** @brief The service name is FCall::OperationId. SignatureId denotes the
@@ -255,6 +264,8 @@ struct FServiceMessage
 	TFunction<bool(bool, TConstArrayView<uint8>)> Respond = {};
 	/// Trusted provider projection, never taken from an outgoing request.
 	TSharedPtr<const FServiceDesc> Interface = {};
+	/// A retained registration must match the live target on every call.
+	FServiceHandle Target = {};
 };
 
 /// A synchronous call with a borrowed, signature-encoded payload.

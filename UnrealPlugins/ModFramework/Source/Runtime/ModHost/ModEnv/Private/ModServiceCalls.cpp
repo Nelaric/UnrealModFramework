@@ -167,7 +167,7 @@ bool FServiceDirectory::Invoke(const Loader::FMountedPackage& Package, FModCallF
 		Error.Reset();
 		return true;
 	}
-	if (Message.Operation != EServiceOperation::Invoke)
+	if (Message.Operation != EServiceOperation::Invoke && Message.Operation != EServiceOperation::Acquire)
 	{
 		return false;
 	}
@@ -178,13 +178,39 @@ bool FServiceDirectory::Invoke(const Loader::FMountedPackage& Package, FModCallF
 		Error = Package.ModId + TEXT(": undeclared service dependency: ") + Call.OperationId;
 		return false;
 	}
-	if (!Available(*Need, Package.ModId, WorldId))
-	{
-		return !Need->bGameInstance && InvokeObject(*Need, Frame, Call, Reply, Error);
-	}
 	const FKey Key(Need->bGameInstance ? 0 : WorldId, Name);
+	const auto* Script = Providers.Find(Key);
+	const auto* Object = World && !Need->bGameInstance ? World->Services.Find(Name) : nullptr;
+	// A stored registration never bypasses a dependency, grant, scope or version check.
+	if (Script ? !Available(*Need, Package.ModId, WorldId)
+	           : !Object || !World->IsServiceAvailable(*Need, Package.ModId))
+	{
+		Error = TEXT("Unavailable or unauthorized service: ") + Call.OperationId;
+		return false;
+	}
+	const auto Handle = Script ? Script->Handle : Object->Handle;
+	if (!Handle.Value || (Message.Target.Value && Message.Target.Value != Handle.Value))
+	{
+		Error = TEXT("Expired service handle: ") + Call.OperationId;
+		return false;
+	}
+	if (Message.Operation == EServiceOperation::Acquire)
+	{
+		if (!Call.SignatureId.Equals(Need->Signature, ESearchCase::CaseSensitive) || !Message.Method.IsEmpty() ||
+		    !Call.Input.IsEmpty() || Message.Target.Value)
+		{
+			return false;
+		}
+		Reply.Output.Append(reinterpret_cast<const uint8*>(&Handle.Value), sizeof(Handle.Value));
+		Error.Reset();
+		return true;
+	}
+	if (!Script)
+	{
+		return InvokeObject(*Need, Frame, Call, Reply, Error);
+	}
 	// A reentrant service can revoke its own registration. Do not keep a pointer into the directory.
-	const FEndpoint Endpoint = Providers.FindChecked(Key);
+	const FEndpoint Endpoint = *Script;
 	const auto Program = Endpoint.Program.Pin();
 	const auto& Interface = *Endpoint.Interface;
 	const auto* Method = Interface.FindMethod(Message.Method);

@@ -72,7 +72,13 @@ TModResult<void> UModExtensionSubsystem::Provide(UModInstance& Owner, const FSer
 	{
 		return Fail(Registration.GetError());
 	}
+	const auto Handle = FServiceDirectory::NewHandle();
+	if (!Handle.Value)
+	{
+		return Fail(EError::NotReady);
+	}
 	auto& Provider = State->Services.Add(Service.Id);
+	Provider.Handle = Handle;
 	Provider.Owner = &Owner;
 	Provider.ModId = ModId;
 	Provider.Definition = Service;

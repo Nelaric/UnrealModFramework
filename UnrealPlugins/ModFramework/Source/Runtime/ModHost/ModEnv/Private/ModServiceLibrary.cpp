@@ -29,7 +29,8 @@ bool SubmitService(const FString& Service, const FString& Method, const FString&
 	}
 	FReply Reply;
 	FString Error;
-	const FServiceMessage Message{EServiceOperation::Invoke, Method, 0};
+	FServiceMessage Message{EServiceOperation::Invoke, Method, 0};
+	Message.Target.Value = Arguments.Target.Registration;
 	auto& Context = Private::ActiveSdkCall->Context;
 	const TGuardValue<Private::FSdkCallFrame*> Suspend(Private::ActiveSdkCall, nullptr);
 	if (!Context.Invoke({Service, Signature, TEXT("Service"), Arguments.Bytes, nullptr, &Message}, Reply, Error))
@@ -221,9 +222,31 @@ DEFINE_FUNCTION(UModServiceCompletion::execComplete)
 	P_NATIVE_END;
 }
 
-FModServiceBuffer UModServiceLibrary::BeginArguments()
+bool UModServiceLibrary::ResolveService(const FString& Service, const FString& Signature, FModServiceHandle& Handle)
 {
-	return {};
+	using namespace Mod::Env;
+	Handle = {};
+	if (!IsCurrentOwner(CurrentServiceOwner()))
+	{
+		return false;
+	}
+	const FServiceMessage Message{EServiceOperation::Acquire, {}, 0};
+	Mod::Env::FReply Result;
+	FString Error;
+	return Mod::Env::Private::ActiveSdkCall->Context.Invoke(
+	           {Service, Signature, TEXT("Service"), {}, nullptr, &Message}, Result, Error) &&
+	       FArguments::Read(Result.Output, Handle.Registration) && Handle.Registration != 0;
+}
+
+FModServiceBuffer UModServiceLibrary::BeginArguments(FModServiceHandle Handle, bool bBound)
+{
+	FModServiceBuffer Result;
+	if (bBound)
+	{
+		Result.Target = Handle;
+		Result.bValid = Handle.Registration != 0;
+	}
+	return Result;
 }
 
 DEFINE_FUNCTION(UModServiceLibrary::execAppendValue)

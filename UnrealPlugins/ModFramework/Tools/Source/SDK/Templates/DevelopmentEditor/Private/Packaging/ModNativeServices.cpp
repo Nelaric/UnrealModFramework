@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Generate C++ caller projections from data-only service declarations.
 #include "ModAuthorServices.h"
+#include "ModArchiveWriter.h"
 
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -57,7 +58,7 @@ bool OrderTypes(const Env::FServiceDesc& Contract, TArray<Env::FTypeDesc>& Order
 	return true;
 }
 
-FString Caller(const Env::FServiceDesc& Service, const Env::FOperationDesc& Method)
+FString Caller(const Env::FServiceDesc& Service, const Env::FOperationDesc& Method, bool bBound)
 {
 	const FString Result = NativeValue(Method.Result, {});
 	TArray<FString> Parameters, Arguments;
@@ -75,12 +76,26 @@ FString Caller(const Env::FServiceDesc& Service, const Env::FOperationDesc& Meth
 	const FString Function = Method.bAsync ? TEXT("RequestAsync") : TEXT("Call");
 	const FString Params = FString::Join(Parameters, TEXT(", "));
 	const FString Args = Arguments.IsEmpty() ? FString() : TEXT(", ") + FString::Join(Arguments, TEXT(", "));
-	return FString::Printf(TEXT("inline %s %s(%s)\n{\n\treturn ::Mod::Native::Service::%s<%s>(\"%s\", \"%s\", ")
+	const FString Start = bBound ? TEXT(" const\n{\n\tif (!this->Registration) { return {}; }\n") : TEXT("\n{\n");
+	const TCHAR* Binding = bBound ? TEXT("this->Registration") : TEXT("0");
+	return FString::Printf(TEXT("inline %s %s(%s)%s\treturn ::Mod::Native::Service::%s<%s>(%s, \"%s\", \"%s\", ")
 	                           TEXT("\"%s\"%s);\n}\n"),
-	                       Method.bAsync ? TEXT("uint64") : *Return, *Method.Name, *Params, *Function, *Result,
-	                       *Service.Name, *Method.Name, *Method.Signature, *Args);
+	                       Method.bAsync ? TEXT("uint64") : *Return, *Method.Name, *Params, *Start, *Function, *Result,
+	                       Binding, *Service.Name, *Method.Name, *Method.Signature, *Args);
 }
 } // namespace
+
+FString NativeServiceName(const FString& Name)
+{
+	if (FChar::IsDigit(Name[0]) || Name.Contains(TEXT(".")) || Name.Contains(TEXT("-")) ||
+	    Name.StartsWith(TEXT("UMF_Binding_")))
+	{
+		// Keep the runtime name untouched and disambiguate names such as shop.ui and shop-ui.
+		return TEXT("UMF_Binding_") + Name.Replace(TEXT("."), TEXT("_")).Replace(TEXT("-"), TEXT("_")) + TEXT("_") +
+		       PackageTextDigest(Name).Left(12);
+	}
+	return Name;
+}
 
 FString ServiceCodecs(TConstArrayView<Env::FTypeDesc> Types, const FString& Prefix)
 {
@@ -122,7 +137,8 @@ bool WriteServiceHeaders(const FAuthorServices& Services, const FString& Root, F
 			Error = TEXT("Conflicting or cyclic service value names in ") + Contract.Name;
 			return false;
 		}
-		const FString Namespace = TEXT("Mod::Services::") + Contract.Name;
+		const FString Symbol = NativeServiceName(Contract.Name);
+		const FString Namespace = TEXT("Mod::Services::") + Symbol;
 		FString Code = TEXT("#pragma once\n#include \"ModNativeSDK.h\"\nnamespace ") + Namespace + TEXT("\n{\n");
 		for (const auto& Type : Types)
 		{
@@ -147,12 +163,21 @@ bool WriteServiceHeaders(const FAuthorServices& Services, const FString& Root, F
 		}
 		Code += TEXT("}\n") + ServiceCodecs(Types, TEXT("::") + Namespace + TEXT("::"));
 		Code += TEXT("\nnamespace ") + Namespace + TEXT("\n{\n");
+		// The typed handle retains one provider identity. Direct functions resolve the current provider.
+		Code += TEXT("struct FServiceBinding\n{\n\tuint64 Registration = 0;\n")
+		    TEXT("\texplicit operator bool() const { return Registration != 0; }\n");
 		for (const auto& Method : Contract.Methods)
 		{
-			Code += Caller(Contract, Method);
+			Code += Caller(Contract, Method, true);
+		}
+		Code += TEXT("};\ninline FServiceBinding AcquireService()\n{\n\treturn {::Mod::Native::Service::Resolve(\"") +
+		        Contract.Name + TEXT("\", \"") + Contract.Signature + TEXT("\")};\n}\n");
+		for (const auto& Method : Contract.Methods)
+		{
+			Code += Caller(Contract, Method, false);
 		}
 		Code += TEXT("}\n");
-		const FString Path = Root / TEXT("Services") / (Contract.Name + TEXT(".h"));
+		const FString Path = Root / TEXT("Services") / (Symbol + TEXT(".h"));
 		if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true) ||
 		    !FFileHelper::SaveStringToFile(Code, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{

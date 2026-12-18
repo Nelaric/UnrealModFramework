@@ -14,14 +14,19 @@ namespace
 {
 using FServiceEntries = TArray<TSharedPtr<FJsonValue>>;
 
-bool ServiceName(const FString& Name)
+bool ServiceName(const FString& Name, bool bObject)
 {
-	if (Name.IsEmpty() || Name.Len() > 95 || Name == TEXT("None") || FChar::IsDigit(Name[0]))
+	if (Name.IsEmpty() || Name.Len() > (bObject ? 128 : 95) || Name == TEXT("None") ||
+	    (!bObject && FChar::IsDigit(Name[0])))
 	{
 		return false;
 	}
 	for (const TCHAR Ch : Name)
 	{
+		if (bObject && (Ch == '.' || Ch == '-'))
+		{
+			continue;
+		}
 		if (Ch != '_' && !(Ch >= 'a' && Ch <= 'z') && !(Ch >= 'A' && Ch <= 'Z') && !(Ch >= '0' && Ch <= '9'))
 		{
 			return false;
@@ -45,9 +50,9 @@ bool ReadDeclaration(const FJsonObject& Record, Env::FServiceDesc& Service, FStr
 {
 	const TSharedPtr<FJsonObject>* Interface = nullptr;
 	FString Scope;
-	if (Record.Values.Num() != 5 || !Record.TryGetStringField(TEXT("id"), Service.Name) || !ServiceName(Service.Name) ||
-	    !Record.TryGetStringField(TEXT("typeId"), Service.TypeId) || !Record.TryGetStringField(TEXT("scope"), Scope) ||
-	    (Scope != TEXT("GameInstance") && Scope != TEXT("World")) ||
+	if (Record.Values.Num() != 5 || !Record.TryGetStringField(TEXT("id"), Service.Name) ||
+	    !ServiceName(Service.Name, true) || !Record.TryGetStringField(TEXT("typeId"), Service.TypeId) ||
+	    !Record.TryGetStringField(TEXT("scope"), Scope) || (Scope != TEXT("GameInstance") && Scope != TEXT("World")) ||
 	    !Record.TryGetStringField(TEXT("signature"), Service.Signature) || Service.Signature.Len() != 64 ||
 	    !Record.TryGetObjectField(TEXT("interface"), Interface) || !*Interface)
 	{
@@ -153,7 +158,7 @@ bool FAuthorServices::Discover(FString& Error)
 bool FAuthorServices::Publish(FServiceExport Item, const FString& Implements, FString& Error)
 {
 	auto& Service = Item.Contract;
-	if (!ServiceName(Service.Name) || Item.ClassId.IsEmpty() ||
+	if (!ServiceName(Service.Name, false) || Item.ClassId.IsEmpty() ||
 	    Exports.ContainsByPredicate([&](const auto& Entry) { return Entry.Contract.Name == Service.Name; }))
 	{
 		Error = TEXT("Invalid or duplicate service name: ") + Service.Name;
@@ -168,6 +173,11 @@ bool FAuthorServices::Publish(FServiceExport Item, const FString& Implements, FS
 	Service.TypeId = Imported ? Imported->Contract.TypeId : ModId + TEXT(".") + Service.Name;
 	if (Imported)
 	{
+		if (!Imported->Contract.MatchesTypes(Service.Types))
+		{
+			Error = TEXT("Local record or enum differs from the published contract: ") + Implements;
+			return false;
+		}
 		Service.bGameInterface = Imported->Contract.bGameInterface;
 		Service.Signature = Imported->Contract.Signature;
 		// The actual language binding must implement every method, including completion mode.
@@ -181,14 +191,14 @@ bool FAuthorServices::Publish(FServiceExport Item, const FString& Implements, FS
 		{
 			const auto* Expected = Imported->Contract.FindMethod(Method.Name);
 			if (!Expected || Expected->bAsync != Method.bAsync || Expected->Inputs.Num() != Method.Inputs.Num() ||
-			    Expected->Result != Method.Result)
+			    !Expected->Result.Equals(Method.Result, ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("Incompatible method ") + Method.Name + TEXT(" on ") + Implements;
 				return false;
 			}
 			for (int32 Index = 0; Index < Method.Inputs.Num(); ++Index)
 			{
-				if (Method.Inputs[Index].Type != Expected->Inputs[Index].Type)
+				if (!Method.Inputs[Index].Type.Equals(Expected->Inputs[Index].Type, ESearchCase::CaseSensitive))
 				{
 					Error = TEXT("Incompatible service parameter: ") + Method.Name;
 					return false;
@@ -203,6 +213,46 @@ bool FAuthorServices::Publish(FServiceExport Item, const FString& Implements, FS
 		return false;
 	}
 	Exports.Add(MoveTemp(Item));
+	return true;
+}
+
+bool FAuthorServices::CollectObjectOffers(const FJsonObject& Extensions, FString& Error)
+{
+	const FServiceEntries* Offers = nullptr;
+	if (!Extensions.TryGetArrayField(TEXT("provides"), Offers))
+	{
+		return true;
+	}
+	for (const auto& Value : *Offers)
+	{
+		const auto& Entry = Value->AsObject();
+		if (!Entry || Entry->HasField(TEXT("classId")))
+		{
+			continue;
+		}
+		const FString Id = Entry->GetStringField(TEXT("id"));
+		const FString TypeId = Entry->GetStringField(TEXT("typeId"));
+		const FString Signature = Entry->GetStringField(TEXT("signature"));
+		for (const auto& Pair : GameInterfaces)
+		{
+			const auto& Interface = Pair.Value.Contract;
+			if (TypeId != Interface.TypeId || Signature != Interface.Signature)
+			{
+				continue;
+			}
+			if (!ServiceName(Id, true) ||
+			    Exports.ContainsByPredicate([&](const auto& Item) { return Item.Contract.Name == Id; }))
+			{
+				Error = TEXT("Invalid or duplicate object service name: ") + Id;
+				return false;
+			}
+			// The existing manifest retains the object or patch binding. Only declarations are exchanged.
+			auto& Offer = Exports.AddDefaulted_GetRef();
+			Offer.Contract = Interface;
+			Offer.Contract.Name = Id;
+			break;
+		}
+	}
 	return true;
 }
 
@@ -250,6 +300,10 @@ bool FAuthorServices::Merge(const FString& Version, TSharedPtr<FJsonObject>& Ext
 	}
 	for (const auto& Export : Exports)
 	{
+		if (Export.ClassId.IsEmpty())
+		{
+			continue;
+		}
 		auto Offer = Declaration(Export.Contract);
 		Offer->SetStringField(TEXT("classId"), Export.ClassId);
 		Offer->SetStringField(TEXT("version"), Version);

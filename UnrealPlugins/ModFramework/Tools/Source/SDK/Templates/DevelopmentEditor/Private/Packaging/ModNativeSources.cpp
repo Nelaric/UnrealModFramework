@@ -584,7 +584,7 @@ void Snapshot(const FString& File, const FString& Relative, FModNativeSources& S
 
 // Resolve only records and enums reachable from explicitly marked service methods.
 void ResolveValueTypes(Env::FServiceDesc& Service, const FString& Namespace,
-                       const TMap<FString, TArray<FToken>>& Declarations)
+                       const TMap<FString, TArray<FToken>>& Declarations, const FServiceImport* Imported)
 {
 	TSet<FString> Visiting;
 	TSet<FString> Resolved;
@@ -593,6 +593,12 @@ void ResolveValueTypes(Env::FServiceDesc& Service, const FString& Namespace,
 		const auto* Declaration = Declarations.Find(Name);
 		if (!Declaration)
 		{
+			// A type from the generated Services header already supplies its codec.
+			const FString Qualified = Namespace + TEXT(".") + Name;
+			if (Imported && Imported->Contract.FindType(Qualified))
+			{
+				Name = Qualified;
+			}
 			return;
 		}
 		const FString Local = Name;
@@ -796,23 +802,29 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		WriteSource(Sources.Generated / GeneratedName, Content);
 		Includes += FString::Printf(TEXT("#include \"%s\"\n"), *Relative);
 	}
+	TMap<FString, const FServiceImport*> SourcesByHeader;
+	for (const auto& Pair : Services.Imports)
+	{
+		SourcesByHeader.Add(NativeServiceName(Pair.Key), &Pair.Value);
+	}
 	for (const auto& Name : UsedHeaders)
 	{
-		if (const auto* Service = Services.Imports.Find(Name))
+		const auto* Service = SourcesByHeader.FindRef(Name);
+		if (!Service)
 		{
-			if (Service->Contract.Methods.ContainsByPredicate(
-			        [&](const auto& Method)
-			        {
-				        return ReferencedMethods.Contains(Name + TEXT("::") + Method.Name) ||
-				               (ImportedNamespaces.Contains(Name) && Calls.Contains(Method.Name));
-			        }))
-			{
-				Services.Used.Add(Name);
-			}
-		}
-		else
-		{
+			// Publish our own declarations before reporting a missing peer in a mutual dependency.
 			Services.Used.Add(Name);
+			continue;
+		}
+		const auto IsUsed = [&](const FString& Method)
+		{
+			return ReferencedMethods.Contains(Name + TEXT("::") + Method) ||
+			       (ImportedNamespaces.Contains(Name) && Calls.Contains(Method));
+		};
+		if (IsUsed(TEXT("AcquireService")) ||
+		    Service->Contract.Methods.ContainsByPredicate([&](const auto& Method) { return IsUsed(Method.Name); }))
+		{
+			Services.Used.Add(Service->Contract.Name);
 		}
 	}
 	if (Classes.IsEmpty())
@@ -987,7 +999,7 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 					ResolveView(Field.Type);
 				}
 			}
-			ResolveValueTypes(Service, Namespace, ValueTypes);
+			ResolveValueTypes(Service, Namespace, ValueTypes, Imported);
 			TArray<Env::FTypeDesc> Unique;
 			for (const auto& TypeDesc : Service.Types)
 			{

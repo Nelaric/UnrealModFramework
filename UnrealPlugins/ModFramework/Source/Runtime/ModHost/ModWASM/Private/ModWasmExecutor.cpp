@@ -797,14 +797,23 @@ bool FRuntime::Import(bool bNext, const wasmtime_val_t* Arguments, int32& Writte
 		case 10: // ServiceCall. The host owns operation lookup, authorization and value validation.
 		{
 			uint32 Op, Low, High;
-			if (!ArgumentsView.Word(Op) || Op > uint32(Env::EServiceOperation::Withdraw) || !ArgumentsView.Word(Low) ||
+			if (!ArgumentsView.Word(Op) || Op > uint32(Env::EServiceOperation::Acquire) || !ArgumentsView.Word(Low) ||
 			    !ArgumentsView.Word(High) || !ArgumentsView.String(Request.OperationId) ||
 			    !ArgumentsView.String(Service.Method, true) || !ArgumentsView.String(Request.SignatureId))
 			{
 				return false;
 			}
 			Service.Operation = static_cast<Env::EServiceOperation>(Op);
-			Service.Ticket = uint64(Low) | (uint64(High) << 32);
+			// The v1 command identity is a registration for Invoke and a request for terminal commands.
+			const uint64 Identity = uint64(Low) | (uint64(High) << 32);
+			if (Service.Operation == Env::EServiceOperation::Invoke)
+			{
+				Service.Target.Value = Identity;
+			}
+			else
+			{
+				Service.Ticket = Identity;
+			}
 			Request.Stage = TEXT("Service");
 			Request.Service = &Service;
 			Request.Input = ArgumentsView.Bytes;

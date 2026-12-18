@@ -83,6 +83,13 @@ struct FAuthorServices
 	 */
 	bool Publish(FServiceExport Item, const FString& Implements, FString& Error);
 
+	/** @brief Include existing object-backed offers in the exchange file.
+	 * @param Extensions Validated game service bindings in the author project.
+	 * @param Error Receives a diagnostic for conflicting service names.
+	 * @return True when the published contracts have been collected.
+	 */
+	bool CollectObjectOffers(const FJsonObject& Extensions, FString& Error);
+
 	/** @brief Export public declarations independently of compilation and
 	 * dependency resolution.
 	 * @param Filename Destination adjacent to the future .mod.
@@ -99,6 +106,12 @@ struct FAuthorServices
 	 */
 	bool Merge(const FString& Version, TSharedPtr<FJsonObject>& Extensions, FString& Error) const;
 };
+
+/** @brief Derive the C++ namespace of a published binding.
+ * @param Name Original service name, including any dots or hyphens.
+ * @return A portable namespace and header stem.
+ */
+FString NativeServiceName(const FString& Name);
 
 /** @brief Emit field-wise native codecs without copying object layouts.
  * @param Types Checked value types in the provider or imported projection.
