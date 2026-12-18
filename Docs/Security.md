@@ -6,38 +6,38 @@ English | [简体中文](Security.zh-CN.md)
 
 [Documentation](README.md) · [Loader settings](Reference/Configuration.md#modloader) · [Framework design](Design.md) · [Troubleshooting](Troubleshooting.md)
 
-Treat the author SDK, the downloaded archive and the capabilities available to a running Mod as separate trust decisions. The author plugin runs in your Editor and includes host tools. Install it from the game's trusted distribution channel. The limits on a packaged WASM program do not protect an Editor running a plugin.
+Treat the author SDK, downloaded `.mod` archives, and runtime Mod permissions as three separate trust decisions. The author SDK plugin runs natively inside your Unreal Editor and bundles host tools, so only install it from the game's trusted channel—the sandbox around packaged WASM code does nothing to protect an Editor running an untrusted plugin.
 
 ## Before the game accepts a package
 
-1. **Establish origin.** The game decides which platform, session, import or local channel to trust. Verify the publisher through that channel. A GUID and version identify a revision. Neither authenticates a publisher.
-2. **Check integrity.** `InspectArchive` can check file structure, payload digests and release compatibility without mounting. Compare the whole-file SHA-256 with an independently approved value. A matching digest from the same untrusted download only establishes consistency.
-3. **Apply policy.** Supply the approved bytes and grants to the loader, then check the load result and World readiness. Review every new revision and every target separately.
+1. **Verify where it came from.** Your game controls which download platforms, sessions, imports, or local folders it trusts—authenticate publishers through those channels. A GUID and version only identify a revision; they don't prove who published it.
+2. **Check integrity.** `InspectArchive` validates archive structure, payload hashes, and release compatibility without mounting anything. Compare the whole-file SHA-256 against an independently approved digest (a hash shipped alongside the same untrusted download only proves the bytes weren't corrupted in transit).
+3. **Enforce policy.** Pass the approved bytes and grants to `ModLoader`, then check both the load result and World readiness. Review every new revision and every target platform separately.
 
 ## Archive approval
 
-`TrustedPackageSha256` is a list of entire archive digests. `PinnedArchives` can bind one Mod ID to an exact digest. The general check runs first. The cooked check applies even to a package declaring only data. [Admission implementation](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModPackageArchive.cpp)
+`TrustedPackageSha256` lists approved whole-archive digests, while `PinnedArchives` ties a single Mod ID to an exact digest. The general allowlist check runs first, and the cooked-content check applies even when a package only declares data assets. See [ModPackageArchive.cpp](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModPackageArchive.cpp).
 
-| `bEnforcePackageAllowlist` | Pure WASM | Cooked assets, Blueprint or mixed |
+| `bEnforcePackageAllowlist` | Pure WASM | Cooked assets, Blueprint, or mixed |
 | --- | --- | --- |
 | Unset, empty list | No digest approval required | Exact archive pin required |
 | Unset, populated list | Must be listed | Must be listed |
 | `True` | Must be listed | Must be listed, even when pinned |
 | `False` | No general digest requirement | Listed digest or exact archive pin |
 
-All other selection and compatibility checks still apply. Version pins cannot approve cooked bytes. `Untrusted` can also indicate a missing required permission. Read `FLoadResult::Detail` before changing any settings.
+All other selection and compatibility checks still apply, and version pins never approve cooked bytes. Remember that `Untrusted` can also mean a missing required permission—read `FLoadResult::Detail` before tweaking settings.
 
 ## Who grants access?
 
-- `APIPermissions` supplies names for export declarations. `requiredGrants` in a Mod manifest lists prerequisites. Neither grants anything. Keep sensitive decisions and validation in the game. A read-only view limits mutations through that binding.
-- At load time an empty `FLoadPolicy::Grants` map uses the published capabilities. With a populated map an absent Mod ID receives no grants. An explicit empty set limits a Mod to operations with no grant requirement. A missing required grant or service-offer permission can reject the archive.
-- `StartExtensionSession` can override the admitted restrictions per Mod. Unspecified IDs inherit their load policy. An explicit first `Prepare` can supply `FWorldPolicy::Grants` when it opens the session. Later Worlds reuse the session. Keep overrides consistent with admission. [Session selection](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModEnv/Private/ModGameInstanceSession.cpp)
-- For example, to deny permission-bearing operations for one particular Mod, put its canonical ID in the grant map with an empty set. To permit `ScoreWrite`, include that name for the selected ID and ensure the API declaration requires it. Validate the requested score change in gameplay code too.
+- `APIPermissions` simply registers permission names for export declarations, and `requiredGrants` in a Mod manifest lists what the Mod expects—neither one actually grants anything. Keep sensitive decisions and validation in game code; a read-only view only prevents mutations through that binding.
+- At load time, an empty `FLoadPolicy::Grants` map permits all published capabilities. As soon as the map has entries, any Mod ID left out gets no grants at all, and mapping an ID to an empty set restricts that Mod to operations requiring no grants. Missing a required grant or service-offer permission can reject the archive outright.
+- `StartExtensionSession` can override admitted restrictions per Mod, with unlisted IDs inheriting their load policy. An explicit first `Prepare` can supply `FWorldPolicy::Grants` when opening the session, which subsequent Worlds then reuse. Keep session overrides consistent with admission rules. See [ModGameInstanceSession.cpp](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModEnv/Private/ModGameInstanceSession.cpp).
+- For example, to block all permission-gated operations for one Mod, map its canonical ID to an empty set. To allow `ScoreWrite`, include `ScoreWrite` under that ID and mark the API declaration as requiring it—and still validate the requested score change in gameplay code.
 
 ## Execution boundaries
 
-**WASM** runs in Wasmtime with Pulley, unshared linear memory, bounded transfers, fuel and call limits. The host accepts the `umf.v1` imports `invoke` and `next` and checks caller, frame and operation. It supplies no general WASI file, process or network interfaces. Review host operations for indirect access, excessive work and side effects. A trap cannot roll back committed gameplay.
+**WASM** executes inside Wasmtime with Pulley, unshared linear memory, transfer size caps, and fuel/call limits. The host only exposes `umf.v1.invoke` and `umf.v1.next`, validating the caller, frame, and operation on every call, with no general WASI filesystem, process, or network APIs. Even so, audit your exported host operations for indirect access, heavy CPU work, and side effects—a WASM trap cannot roll back gameplay state that already committed.
 
-**Blueprints and assets** run or load through UE. An engine library reachable from a graph, object creation during loading, malformed content or expensive asset work lies outside the WASM sandbox. Restrict allowed sources and asset types, review exact archives and qualify the cooked backend. A mixed archive has both risk profiles.
+**Blueprints and assets** run or load directly inside Unreal Engine. Any engine library reachable from a Blueprint graph, object construction during asset loading, malformed content, or expensive asset work sits outside the WASM sandbox. Restrict allowed sources and asset classes, review exact archives, and qualify the cooked backend. Mixed packages carry both risk profiles.
 
-For network play, compare approved gameplay identities and require the ready-plan acknowledgment. Keep authentication, authority, replication and save validation under game control. Exclude credentials, private download URLs and personal information from shared logs.
+In multiplayer, verify approved gameplay identities and require the client's ready-plan acknowledgment—keeping auth, authority, replication, and save validation firmly in game code. Strip credentials, private download URLs, and personal data from any shared logs.

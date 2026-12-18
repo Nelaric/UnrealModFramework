@@ -6,31 +6,31 @@
 
 [文档首页](README.zh-CN.md) · [兼容性](Compatibility.zh-CN.md) · [配置](Reference/Configuration.zh-CN.md) · [故障排查](Troubleshooting.zh-CN.md)
 
-只执行与旧工程布局对应的步骤。先查阅安装版本对应 Git 标签的文档，完整保留可用游戏、SDK、Mod 源码、GUID 和存档。以下历史名称用于识别迁移情形，不对应推定的版本时间线。
+按旧工程的实际情况挑对应条目处理即可。动手前先切到安装版本对应的 Git 标签看文档，并留一份当前能正常跑的游戏、SDK、Mod 源码、GUID 和存档备份。下面提到的历史名称只用来定位迁移场景，不代表版本演进时间线。
 
 ## 游戏工程
 
 | 旧接入方式 | 当前操作 |
 | --- | --- |
-| `ModRuntime` 插件 | 将描述文件中的插件引用改为 `ModFramework`。旧副本移出插件搜索路径，安装一套匹配工具。 |
-| 独立 `ModDistributionSteam`、`ModDistributionModio` 或 `ModDistributionNexus` 插件 | 按需启用同级 `ModExtensions_Distribution`，保留相应模块依赖。停用扩展前先检查本地放置和启动发现策略。 |
-| `DefaultGame.ini` 内的 Mod 配置 | 将 `[ModLoader]`、`[ModExportMetadata]`、`[ModDistribution]`、平台实例节和 `[ModManagement]` 移到 `Config/DefaultGameMod.ini`。保留数组操作符。UE 工程身份及打包设置继续放在 `DefaultGame.ini`。 |
-| `Config/ModSDK.json` 或旧 Cook 列表 | `[ModSDK]` 只使用 `PluginName`、`SDKVersion` 和 `NativeNamespace`。省略 `ModCookTargets`，作者打包时逐个选择目标。 |
-| 旧宿主子系统模块路径 | `UModAPIHostSubsystem` 和 `UModExtensionSubsystem` 由 `ModEnv` 提供。按需将序列化引用更新为 `/Script/ModEnv.ModAPIHostSubsystem` 和 `/Script/ModEnv.ModExtensionSubsystem`。 |
-| 独立旧工具入口 | 使用 [ModTool 命令组](Reference/Tools.zh-CN.md)，同步重新生成目标输入与 SDK 产物。中间目录仍可能沿用旧名称。 |
+| `ModRuntime` 插件 | 把描述文件里的引用改成 `ModFramework`，旧目录移出 UE 插件搜索路径，并装上一套匹配的工具发行物。 |
+| 独立的 `ModDistributionSteam`、`ModDistributionModio` 或 `ModDistributionNexus` 插件 | 还需要的话就启用同级的 `ModExtensions_Distribution` 并保留对应模块依赖；如果打算停用，先核对本地放置目录和启动发现策略。 |
+| `DefaultGame.ini` 里的 Mod 配置 | 把 `[ModLoader]`、`[ModExportMetadata]`、`[ModDistribution]`、平台实例节和 `[ModManagement]` 迁到 `Config/DefaultGameMod.ini`（保留数组操作符），UE 工程身份和打包配置仍留在 `DefaultGame.ini`。 |
+| `Config/ModSDK.json` 或旧 Cook 列表 | `[ModSDK]` 只留 `PluginName`、`SDKVersion` 和 `NativeNamespace`，去掉 `ModCookTargets`——现在由作者打包时逐个选目标。 |
+| 旧宿主子系统模块路径 | `UModAPIHostSubsystem` 和 `UModExtensionSubsystem` 现归 `ModEnv` 提供；若有序列化引用，更新为 `/Script/ModEnv.ModAPIHostSubsystem` 和 `/Script/ModEnv.ModExtensionSubsystem`。 |
+| 分散的旧工具入口 | 统一改用 [ModTool 命令组](Reference/Tools.zh-CN.md)，把目标输入和 SDK 产物一起重生成（部分中间目录可能仍沿用旧名字）。 |
 
-API 与 Hook 方法改名时，只对签名及语义等价的旧名使用 `CompatibleNames`。破坏性变更应引入新契约身份或提供兼容适配。重建 Editor 和 Game，发布 SDK 并通知作者权限及发行范围的变化。
+API 或 Hook 方法改名时，只有在签名和语义完全等价的情况下才用 `CompatibleNames`；一旦有破坏性改动，就分配新契约 ID 或补兼容适配层，重建 Editor 和 Game、发布新 SDK，并把权限和发行范围变动通知到作者。
 
 ## 从原生库迁移到 WASM
 
-[执行器变更](https://github.com/Nelaric/UnrealModFramework/commit/d0854a8760de38c5ebe595d2c3ef23b5c8a27f87)替换了原生 Mod 加载流程。当前[源文件收集器](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModNativeSources.cpp)会拒绝旧入口和 ABI 头文件引用。仓库仍可能保留原生映像检查代码和宿主共用 ABI 定义。
+[这次执行器变更](https://github.com/Nelaric/UnrealModFramework/commit/d0854a8760de38c5ebe595d2c3ef23b5c8a27f87)替代了原来的原生动态库加载路线，目前的[源文件收集器](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModNativeSources.cpp)会直接拒掉旧入口和 ABI 头文件包含（仓库里仍可能留着部分原生映像检查代码和宿主共用 ABI 定义）。
 
-1. 从源码开始，移除 Mod 内的 `UMF_OpenGameInstanceV0`、手动管理的宿主与会话表以及对 `ModExtensionABI.h` 的直接包含。重命名或重新封装无法转换 DLL、SO 及 Dylib 载荷。
-2. 持久状态放入 `UModInstance` 的直接子类。World 实现直接继承公开的 SDK 父类。用生成的覆写取代手动回调，将共用逻辑抽为辅助类。旧 `ReflectNativeMod` 流程改用 SDK 反射访问 Mod 自有对象，通过导出调用访问游戏。
-3. 替换操作系统访问、UE 指针和依赖异常的控制流。当前生成的类体使用 `ThisClass` 与 `Super`，旧名称为 `UMFThis` 与 `UMFSuper`。重新生成头文件，用 SDK 随附的编译器重建。[WASM 示例](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#wasm)
+1. 回到源码改：删掉 Mod 里的 `UMF_OpenGameInstanceV0`、手写的宿主/会话表以及 `#include "ModExtensionABI.h"`——旧的 DLL、SO 或 Dylib 没法靠改名或重新打包迁移。
+2. 持久状态放进 `UModInstance` 的直接子类，World 实现改为直接继承公开 SDK 父类，用自动生成的覆写替代手动回调，公共逻辑抽进辅助类。旧的 `ReflectNativeMod` 改成用 SDK 反射访问 Mod 自有对象、用导出接口访问游戏。
+3. 替换掉系统 API 调用、原生 UE 指针和异常控制流。现在生成的类体用的是 `ThisClass` 和 `Super`（不再是 `UMFThis` 和 `UMFSuper`）。重生成头文件后，用 SDK 自带的编译器重编即可。见[WASM 示例](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#wasm)。
 
 ## 蓝图与内容升级
 
-将每个扩展的直接父类改为获准的 SDK 类。用行为成员节点替代源对象获取和静态调用。重新编译图表并 Cook 内容。保留**作者工程** `DefaultGame.ini` 中的 `[Mod] Guid`。按名称引用的依赖改用 GUID，内容声明使用作者工程的 `/Game/` 软路径。使用更新后的 SDK 重建每个目标。
+把每个扩展蓝图的直接父类改成获准的 SDK 类，用行为成员节点换掉原来的源对象获取和静态调用，重新编译蓝图并 Cook 资产。保留**作者工程** `DefaultGame.ini` 里的 `[Mod] Guid` 不变，把按名称写的依赖换成 GUID，内容声明里改用作者工程的 `/Game/` 软路径，然后用新 SDK 重打所有目标平台。
 
-游戏团队应审查新归档摘要、更新固定规则并在新进程中验证玩法触发点。在存档和联机身份具备迁移路径前保留旧版。[安全](Security.zh-CN.md) · [游戏接入](GameDeveloperGuide.zh-CN.md)
+更新完成后，让游戏团队审查新归档摘要、更新固定规则，并在全新进程里验证玩法触发点。在存档和联机身份具备明确迁移方案前，先保留上一版。参见[安全](Security.zh-CN.md)和[游戏接入](GameDeveloperGuide.zh-CN.md)。

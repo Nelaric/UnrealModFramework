@@ -6,17 +6,17 @@
 
 [文档首页](README.zh-CN.md) · [加载器设置](Reference/Configuration.zh-CN.md#modloader) · [框架设计](Design.zh-CN.md) · [故障排查](Troubleshooting.zh-CN.md)
 
-作者 SDK、下载的归档和运行中 Mod 可使用的能力需要分别判断。作者插件运行在编辑器中，包含宿主工具，请从游戏方可信渠道获取。针对已打包 WASM 程序的限制无法保护运行插件的编辑器。
+作者 SDK、下载来的 `.mod` 归档，以及运行中 Mod 能调用的能力，这三件事的信任边界要分开看。作者插件直接跑在编辑器里而且带宿主工具，务必只从游戏方官方渠道获取——打包后 WASM 程序的沙箱限制，管不了编辑器里运行的插件。
 
 ## 游戏接收包之前
 
-1. **核实来源**。游戏决定信任哪些平台、会话、导入或本地渠道。通过相应渠道确认发行方。GUID 和版本用于识别修订，不能认证发行方。
-2. **检查完整性**。`InspectArchive` 可在挂载前检查文件结构、载荷摘要与发行兼容性。应将整包 SHA-256 与独立批准的值比较。同一不可信下载提供的摘要即使匹配也只能说明内容一致。
-3. **应用策略**。将已批准的归档和授权策略交给加载器，随后检查加载结果与 World 就绪状态。每次修订及各目标都应分别审查。
+1. **核实来源**：信任哪些下载平台、会话、导入入口或本地目录，由游戏自己决定，发布者身份也应通过对应渠道确认。GUID 和版本号只标识修订，不能用来证明谁发布的。
+2. **检查完整性**：`InspectArchive` 可以在不挂载的情况下校验文件结构、载荷摘要和发行兼容性。核对整包 SHA-256 时要拿独立批准过的摘要比——跟不可信下载文件一起给过来的摘要，就算对得上也只能说明文件没传坏。
+3. **应用策略**：把批准过的归档和授权策略交给加载器，接着检查加载结果和 World 就绪状态。每次更新和每个目标平台都要单独审过。
 
 ## 归档审批
 
-`TrustedPackageSha256` 是整包摘要列表。`PinnedArchives` 可将某个 Mod ID 固定到确切摘要。先执行通用检查。即使包只声明数据，仍会执行 Cooked 内容检查。[准入实现](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModPackageArchive.cpp)
+`TrustedPackageSha256` 是允许的整包摘要白名单，`PinnedArchives` 则把单个 Mod ID 固定到确切摘要。通用白名单检查先跑；只要包里含 Cooked 内容，就算只声明了数据资产也会触发 Cooked 检查。详见[准入实现](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModPackageArchive.cpp)。
 
 | `bEnforcePackageAllowlist` | 纯 WASM | Cooked 资产、蓝图或混合包 |
 | --- | --- | --- |
@@ -25,19 +25,19 @@
 | `True` | 必须在名单内 | 即使已固定也必须在名单内 |
 | `False` | 无通用摘要要求 | 名单内摘要或精确归档固定 |
 
-其他选择与兼容性检查仍有效。固定版本不能批准 Cooked 归档。`Untrusted` 也可能表示缺少必需权限。修改配置前先读取 `FLoadResult::Detail`。
+其他选包和兼容性检查依然照常生效，版本号固定也不能代替 Cooked 归档审批。遇到 `Untrusted` 也有可能是缺必需权限，改配置前先看 `FLoadResult::Detail`。
 
 ## 谁授予权限
 
-- `APIPermissions` 提供导出声明可用的名称，Mod 清单的 `requiredGrants` 列出前置条件。两者均不授予权限。敏感决策和校验留在游戏端。只读视图限制通过该绑定进行修改。
-- 加载时，`FLoadPolicy::Grants` 空映射使用已发布能力。映射非空时，缺少条目的 Mod 没有授权。显式空集合将该 Mod 限制为无需授权的操作。缺少必需权限或服务提供权限可能导致归档被拒绝。
-- `StartExtensionSession` 可以按 Mod 覆盖准入时的限制，未列出的 ID 继承加载策略。首次显式 `Prepare` 若负责打开会话，可传入 `FWorldPolicy::Grants`。后续 World 复用会话。让覆盖策略与准入决策一致。[会话选择](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModEnv/Private/ModGameInstanceSession.cpp)
-- 例如，要禁止某个 Mod 执行需要权限的操作，可将其规范 ID 映射到空集合。需要允许 `ScoreWrite` 时，将该名称加入相应 ID 的集合，并确保 API 声明要求该权限。玩法代码仍须校验具体改分请求。
+- `APIPermissions` 只是给导出声明注册权限名，Mod 清单里的 `requiredGrants` 只是列出前置条件，两者本身都不会授出任何权限。敏感决策和业务校验必须留在游戏代码里；只读视图只能防止通过该绑定修改状态。
+- 加载时，如果 `FLoadPolicy::Grants` 留空，默认放行所有已公开能力；一旦里面填了条目，没列出来的 Mod 就会拿到空权限集，而显式映射到空集合的 Mod 只能调用不需要权限的操作。缺必需权限或服务提供权限可能导致整个归档被拒。
+- `StartExtensionSession` 可以按 Mod 覆盖准入时的限制，未列出的 ID 继续沿用加载策略；首次显式调用 `Prepare` 打开会话时，也可以传入 `FWorldPolicy::Grants`，后续 World 会复用同一会话。注意让覆盖策略与准入决策保持一致。详见[会话选择](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModEnv/Private/ModGameInstanceSession.cpp)。
+- 举个例子：想禁止某个 Mod 调用任何带权限的操作，把它的规范 ID 映射到空集合即可；想放开 `ScoreWrite`，就把这个名字加进对应 ID 的集合并确保 API 声明要求了该权限，同时玩法代码里依然要校验改分请求是否合法。
 
 ## 执行边界
 
-**WASM** 使用 Wasmtime 的 Pulley 执行，具有非共享线性内存、传输上限、燃料与调用额度。宿主接受 `umf.v1` 中的 `invoke` 和 `next` 导入，检查调用方、回调帧和操作。没有通用 WASI 文件、进程或网络接口。仍需审查宿主操作的间接访问、资源开销和副作用。陷阱无法撤销已提交的玩法效果。
+**WASM** 跑在 Wasmtime 的 Pulley 解释器里，受非共享线性内存、单次传输上限、燃料和调用额度约束。宿主只暴露 `umf.v1.invoke` 和 `umf.v1.next`，每次调用都校验调用方、回调帧和操作，不提供通用的 WASI 文件、进程或网络接口。即便如此，也要审查自己开放出去的宿主操作有没有间接越权、过重计算或副作用——WASM 触发陷阱后，已经提交的玩法改动是滚不回去的。
 
-**蓝图和资产**由 UE 执行或加载。图表可达的引擎函数库、加载过程中的对象创建、异常内容和高开销资产处理均处于 WASM 沙箱之外。应限制来源与资产类型，审查确切归档并验收 Cooked 后端。混合包同时具备两类风险。
+**蓝图和资产**直接由 UE 执行或加载。蓝图里能调到的引擎函数库、加载资产时的对象构造、畸形内容或高开销资源处理都不在 WASM 沙箱管辖之内，只能靠限制来源与资产类型、审查确切归档以及验收 Cooked 后端来控制风险。混合包同时承担两类风险。
 
-联机时比较获准的玩法身份，并要求就绪计划确认。身份认证、权威判定、复制及存档校验由游戏掌控。分享日志时去除凭据、私有下载链接及个人信息。
+联机场景要核对获准的玩法身份并要求客户端确认就绪计划，鉴权、权威判定、网络同步和存档校验全部留在游戏侧。对外分享日志前，记得把凭据、私有下载链接和个人信息抹掉。

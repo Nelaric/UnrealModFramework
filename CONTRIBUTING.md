@@ -4,30 +4,36 @@ English | [简体中文](CONTRIBUTING.zh-CN.md)
 
 # Contributing
 
-Thanks for helping improve UnrealModFramework. Start with the workflow affected by the change.
+Thanks for helping out with UnrealModFramework. Pick the docs below that match the area you are changing.
 
 | Changing | Read first |
 | --- | --- |
-| Game integration, runtime or public interfaces | [Repository map](Docs/Development.md#repository-map) · [Design](Docs/Design.md) · [API](Docs/API/README.md) · [Security](Docs/Security.md) |
+| Game integration, runtime, or public interfaces | [Repository map](Docs/Development.md#repository-map) · [Design](Docs/Design.md) · [API](Docs/API/README.md) · [Security](Docs/Security.md) |
 | SDK or build tools | [ModTool source](UnrealPlugins/ModFramework/Tools/Source/README.md) · [Files and commands](Docs/Reference/Tools.md) · [Author workflow](Docs/GettingStarted/ModAuthor.md) |
 | Documentation | [Reader paths](Docs/README.md) · [Documentation conventions](Docs/Development.md#documentation-conventions) · [Commenting standards](Docs/CodingStandards/README.md) |
 
-Prefer reusable conventions. Keep game-specific policy in the game. For an interface change describe how existing SDKs, archives, saves and multiplayer peers are affected. Preserve attribution and update the relevant language pair together.
+Favor general conventions over game-specific rules—keep game policy on the game side. When changing an interface, note how it affects existing SDKs, archives, saves, and multiplayer peers. Keep attribution intact, and update both English and Chinese docs together.
 
 ## Report or propose a change
 
-Search existing reports. Include expected and actual behavior, reproduction, UE version, platform and target when reporting a bug. For a capability proposal, describe the game or author workflow and its owning component. Small fixes and documentation corrections can go directly to review. [Issues](https://github.com/Nelaric/UnrealModFramework/issues) · [Issue forms](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)
+Check existing issues before opening a new one. For bug reports, include expected vs. actual behavior, reproduction steps, UE version, platform, and build target. For feature proposals, outline the game or author workflow along with the component that would own it. Small fixes and doc typos can go straight to a PR. [Issues](https://github.com/Nelaric/UnrealModFramework/issues) · [Issue forms](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)
 
 ## Branches and naming
 
-Work in a focused branch. External contributors fork the repository and open a PR from their fork to `main`. Use `<prefix>/<lowercase-kebab-case>` for branches and `<prefix>: <English summary>` or `<prefix>(<scope>): <English summary>` for commits and PR titles. Use a lowercase scope and start the summary with a lowercase English verb. The prefixes are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. For example, use branch `docs/clarify-sdk-installation` and title `docs: clarify SDK installation`. A GitHub synchronization commit with two parents may use `Merge branch 'main' into <current PR source branch>`.
+Keep each branch focused on one change. External contributors should fork the repo and open a PR against `main`.
+
+- **Branch names**: `<prefix>/<lowercase-kebab-case>` (for example, `docs/clarify-sdk-installation`)
+- **Commit and PR titles**: `<prefix>: <English summary>` or `<prefix>(<scope>): <English summary>` (for example, `docs: clarify SDK installation`), with a lowercase scope and a summary starting with a lowercase English verb
+- **Allowed prefixes**: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
+
+GitHub two-parent sync commits may use `Merge branch 'main' into <current PR source branch>`.
 
 ## Submit for review
 
 [Set up a build](Docs/Development.md#set-up-and-build) · [Run TestSuite](Docs/Development.md#run-testsuite) · [Local checks](Docs/Development.md#run-the-local-checks) · [Coding standards](Docs/Development.md#coding-standards)
 
-Explain the change, related issue, public-contract or release impact, risks and exceptions in the PR template. Report executed checks and relevant limits. Run `python Scripts/check_text.py` for text changes. For changes affecting generated API docs, install Doxygen 1.18.0 and run `python Scripts/run_doxygen.py`. Report the engine, target and result for runtime or build changes. [Build and coding details](Docs/Development.md)
+Fill out the PR template with what changed, any related issue, impact on public contracts or releases, known risks, and exceptions, plus which checks you ran and any gaps. Run `python Scripts/check_text.py` after editing text files. If your change touches generated API docs, install Doxygen 1.18.0 and run `python Scripts/run_doxygen.py`. For runtime or build changes, note the engine version, target, and test outcome. See [Development](Docs/Development.md) for details.
 
-Pass the required **CI Result** check. If GitHub requests approval, a maintainer must [review the changes and approve the workflow on the PR](Docs/Development.md#run-ci-and-qualify-a-release) before checks begin. Resolve review threads, obtain maintainer approval from someone other than the last pusher, and use squash merge.
+The required **CI Result** check must pass. If GitHub asks for workflow approval, a maintainer has to [review the diff and approve the run on the PR](Docs/Development.md#run-ci-and-qualify-a-release) before checks start. Resolve review comments, get approval from a maintainer other than the last pusher, and squash-merge.
 
-Keep local configuration, generated output, caches and credentials out of commits. Coordinate storage, access and licensing with a maintainer before adding large binaries or introducing Git LFS tracking. Preserve license text and attribution. [Notices](NOTICE.md)
+Do not commit local configs, build artifacts, caches, or credentials. Check with a maintainer about storage, access, and licensing before adding large binaries or enabling Git LFS, and leave license headers and attribution intact. [Notices](NOTICE.md)

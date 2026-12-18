@@ -4,7 +4,7 @@
 
 # 贡献指南
 
-感谢参与 UnrealModFramework 开发。可从受改动影响的流程开始阅读。
+感谢参与 UnrealModFramework 的开发。开始前，可以先按改动范围翻一下对应的文档：
 
 | 改动方向 | 建议先读 |
 | --- | --- |
@@ -12,22 +12,28 @@
 | SDK 或构建工具 | [ModTool 源码](UnrealPlugins/ModFramework/Tools/Source/README.zh-CN.md) · [文件与命令](Docs/Reference/Tools.zh-CN.md) · [作者流程](Docs/GettingStarted/ModAuthor.zh-CN.md) |
 | 文档 | [阅读路线](Docs/README.zh-CN.md) · [文档约定](Docs/Development.zh-CN.md#文档约定) · [注释规范](Docs/CodingStandards/README.zh-CN.md) |
 
-优先选择可复用的约定。将游戏专属策略留在游戏侧。修改接口时说明对已有 SDK、归档、存档及联机双方的影响。保留归属声明并同步更新中英文文档。
+设计上优先使用通用约定，把游戏特有的策略留在游戏侧。改动公开接口时，要写明对现有 SDK、归档、存档和联机双方的影响。改动文档时保留原有署名声明，并同步更新中英文两边。
 
 ## 反馈问题或提出改动
 
-先搜索已有报告。报告缺陷时，提供预期和实际行为、复现步骤、UE 版本、平台及目标。提出新能力时，说明游戏方或作者的流程及负责组件。小型修复和文档纠错可直接提交审阅。 [Issue 列表](https://github.com/Nelaric/UnrealModFramework/issues) · [Issue 模板](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)
+提新 Issue 前先搜一下是否已有重复记录。报 Bug 请附上预期与实际行为、复现步骤、UE 版本、平台和构建目标；提新功能建议时，说明对应的游戏侧或作者侧使用流程，以及打算放在哪个组件里。小修复或文档勘误可以直接提 PR。[Issue 列表](https://github.com/Nelaric/UnrealModFramework/issues) · [Issue 模板](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)
 
 ## 分支与命名
 
-使用职责单一的分支。外部贡献者先 fork 仓库，再从 fork 向 `main` 提交 PR。分支用 `<前缀>/<小写短横线名称>`，提交和 PR 标题用 `<前缀>: <英文摘要>` 或 `<前缀>(<范围>): <英文摘要>`。范围使用小写，摘要以小写英文动词开头。允许的前缀为 `feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore` 和 `revert`。示例分支为 `docs/clarify-sdk-installation`，标题为 `docs: clarify SDK installation`。有两个父提交的 GitHub 同步合并可使用 `Merge branch 'main' into <current PR source branch>`。
+每个分支只做一件事。外部贡献者先 fork 仓库，再从 fork 向 `main` 提 PR。
+
+- **分支名**：`<前缀>/<小写短横线名称>`，例如 `docs/clarify-sdk-installation`
+- **提交与 PR 标题**：`<前缀>: <英文摘要>` 或 `<前缀>(<范围>): <英文摘要>`，例如 `docs: clarify SDK installation`；范围小写，摘要以小写英文动词开头
+- **可用前缀**：`feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`
+
+GitHub 上同步上游产生的双父提交，沿用 `Merge branch 'main' into <current PR source branch>` 即可。
 
 ## 提交审阅
 
 [构建环境](Docs/Development.zh-CN.md#准备环境并构建) · [运行 TestSuite](Docs/Development.zh-CN.md#运行-testsuite) · [本地检查](Docs/Development.zh-CN.md#运行本地检查) · [编码规范](Docs/Development.zh-CN.md#编码规范)
 
-使用 PR 模板说明改动、相关 Issue、对公共契约或发行的影响、风险和例外。记录实际执行的检查及相关限制。文本变更运行 `python Scripts/check_text.py`。影响生成 API 文档时，安装 Doxygen 1.18.0 并运行 `python Scripts/run_doxygen.py`。变更运行时或构建时，记录引擎、目标和验证结果。 [构建及编码细则](Docs/Development.zh-CN.md)
+按 PR 模板写清改动内容、关联 Issue、对公共契约或发行的影响、风险与例外情况，并列出跑过的检查及覆盖范围。改了文本文件请跑一遍 `python Scripts/check_text.py`；如果影响到自动生成的 API 文档，安装 Doxygen 1.18.0 并运行 `python Scripts/run_doxygen.py`；改动运行时或构建逻辑时，附上测试用的引擎版本、构建目标和结果。细节见[构建及编码细则](Docs/Development.zh-CN.md)。
 
-通过必需的 **CI Result** 检查。若 GitHub 要求审批，维护者须在检查开始前[审查变更并在 PR 页面批准工作流](Docs/Development.zh-CN.md#执行-ci-并验收发行)。解决审阅讨论，并由最后推送者之外的维护者批准，使用 Squash Merge 合并。
+PR 必须通过 **CI Result** 检查。若 GitHub 提示需要工作流审批，维护者需在检查开始前[审查改动并在 PR 页面批准运行](Docs/Development.zh-CN.md#执行-ci-并验收发行)。所有评审意见处理完毕、获得最后一次推送者以外的维护者批准后，采用 Squash Merge 合并。
 
-提交中不得包含本地配置、生成产物、缓存或凭据。加入大型二进制文件或引入 Git LFS 跟踪前，与维护者确认存储、访问和许可。保留许可证及归属信息。 [版权声明](NOTICE.md)
+不要把本地配置、生成产物、缓存或凭据提交进仓库。新增大型二进制文件或引入 Git LFS 前，请先和维护者确认存储、访问方式与许可要求，同时保留原有许可证和署名信息。[版权声明](NOTICE.md)

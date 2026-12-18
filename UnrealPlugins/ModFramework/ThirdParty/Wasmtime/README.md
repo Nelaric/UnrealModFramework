@@ -4,18 +4,11 @@ English | [简体中文](README.zh-CN.md)
 
 # Wasmtime for ModWASM
 
-The game statically links the [Wasmtime 48.0.11 C API](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11).
-The mod author's WASI SDK produces a standard wasm32 module. On each configured
-target ModWASM uses Cranelift to compile that module to Pulley bytecode and
-executes it with the Pulley interpreter. Preparing the game dependency grants
-no WASI imports.
+The game statically links the [Wasmtime 48.0.11 C API](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11). The mod author's WASI SDK outputs a standard wasm32 module; on every configured target, `ModWASM` compiles it to Pulley bytecode with Cranelift and runs it through the Pulley interpreter. Linking this dependency does not expose WASI imports to Mods.
 
 ## Bundled packages
 
-Git tracks the headers, static library, license and `.sha256` receipt for each
-target. The checkout and Full distribution include all six packages. A single-platform distribution includes its matching target only. Game and Editor builds
-use the package for the target architecture directly. No separate Wasmtime
-download, Rust toolchain or Git LFS client is needed.
+Git tracks the headers, static library, license, and `.sha256` receipt for every target. A repo checkout and the Full distribution include all six packages, while single-platform distributions ship only their own target. Both Game and Editor builds link the matching target package directly—no separate Wasmtime download, Rust toolchain, or Git LFS client needed.
 
 | UE platform | Architecture | WASMTIME_TARGET | Installation under this directory |
 | --- | --- | --- | --- |
@@ -28,65 +21,31 @@ download, Rust toolchain or Git LFS client is needed.
 
 ## Refresh a package
 
-Maintainers can restore missing files from Git. To regenerate a package, run
-[Setup.cmake](Setup.cmake) from the repository root with CMake 3.20 or later.
-Select the target from the table, for example
+If files go missing, maintainers can restore them from Git. To regenerate a package from scratch, run [Setup.cmake](Setup.cmake) from the repository root with CMake 3.20+, picking a target from the table above (for example, Linux x64):
 
 ```sh
 cmake -DWASMTIME_TARGET=Linux-x64 -P UnrealPlugins/ModFramework/ThirdParty/Wasmtime/Setup.cmake
 ```
 
-[Packages.txt](Packages.txt) pins the URL and SHA-256 from the
-[official release assets](https://github.com/bytecodealliance/wasmtime/releases/expanded_assets/v48.0.11).
-For offline setup, place the original archive under `.cache/` beside this file with its
-release filename. Setup verifies the archive before extraction. It publishes the
-complete include tree, static library and license together and records the source
-archive and installed file hashes in `.sha256`. An intact package is reused.
-Commit each refreshed package together with its receipt. The `.cache/` directory
-stays out of Git and the plugin distribution.
+[Packages.txt](Packages.txt) pins each download URL and SHA-256 from the [official release assets](https://github.com/bytecodealliance/wasmtime/releases/expanded_assets/v48.0.11). For offline runs, drop the original release archive under `.cache/` next to this README using its original filename. Setup verifies the archive hash before unpacking, installs the full include tree, static library, and license together, and writes source and installed file hashes into `.sha256` (skipping work if an intact package is already in place). Commit each refreshed package alongside its receipt, and keep `.cache/` out of Git and plugin distributions.
 
 ### Android
 
-The package uses the official Android ARM64 C API. Only `libwasmtime.a`
-is linked into the game. ELF load segment alignment applies at the final UE
-shared library link. UE's Android toolchain sets `-z max-page-size=16384`.
-For custom toolchains, follow the [Android 16 KB page size guide](https://developer.android.com/guide/practices/page-sizes).
-NDK r28 and newer default to 16 KB alignment. With older NDKs, use
-`-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` at the final link
-and preserve 16 KB alignment when packaging uncompressed native libraries.
+Android uses the official Android ARM64 C API, linking only `libwasmtime.a` into the game. ELF load-segment alignment happens at the final UE shared-library link, where UE's Android toolchain passes `-z max-page-size=16384`. If you use a custom toolchain, follow the [Android 16 KB page size guide](https://developer.android.com/guide/practices/page-sizes): NDK r28+ defaults to 16 KB alignment, whereas older NDKs need `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` at final link time, and uncompressed native libraries must keep 16 KB alignment when packaged.
 
 ### iOS device
 
-The bundled device archive was built on a [GitHub-hosted macOS runner](https://github.com/Nelaric/UnrealModFramework/actions/runs/48949417082).
-To regenerate it, use a macOS runner with Xcode's iPhoneOS SDK, CMake on `PATH`, and Rust 1.95.0
-with [`aarch64-apple-ios`](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
-already available through rustup.
+The bundled device package was built on a [GitHub-hosted macOS runner](https://github.com/Nelaric/UnrealModFramework/actions/runs/48949417082). To rebuild it, you need a macOS machine with Xcode's iPhoneOS SDK, CMake on `PATH`, and Rust 1.95.0 with the [`aarch64-apple-ios`](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html) target installed via rustup:
 
 ```sh
 cmake -DWASMTIME_TARGET=IOS-arm64 -P UnrealPlugins/ModFramework/ThirdParty/Wasmtime/Setup.cmake
 ```
 
-[BuildIOS.cmake](BuildIOS.cmake) uses the release's
-[vendored source archive](https://github.com/bytecodealliance/wasmtime/blob/v48.0.11/ci/build-src-tarball.sh)
-and Cargo's frozen mode. It builds only the device static library with
-`cranelift,pulley`, uses the [C API build script's generated headers](https://github.com/bytecodealliance/wasmtime/blob/v48.0.11/crates/c-api/build.rs)
-and copies the release license. The deployment target is iOS 15.0. Cargo's
-build scripts run on the Mac. The device tool settings apply only during
-preparation. Simulator targets are unsupported.
+[BuildIOS.cmake](BuildIOS.cmake) builds from the release's [vendored source tarball](https://github.com/bytecodealliance/wasmtime/blob/v48.0.11/ci/build-src-tarball.sh) in Cargo `--frozen` mode, compiling only the device static library with `cranelift,pulley`, keeping the [headers generated by the C API build script](https://github.com/bytecodealliance/wasmtime/blob/v48.0.11/crates/c-api/build.rs), and copying the release license. The deployment target is iOS 15.0; Cargo build scripts run on the Mac host, and device tool settings apply only during preparation. Simulators are not supported.
 
 ## Build behavior
 
-UBT selects the package for each target architecture. It never downloads dependencies,
-searches installed mods or stages a Wasmtime dynamic library. A missing or stale
-package stops the build. Restore the target directory from Git or reinstall
-the plugin if its files are missing. Both bundled packages and
-overrides require Wasmtime 48.0.11 with `WASMTIME_FEATURE_CRANELIFT` and
-`WASMTIME_FEATURE_PULLEY`. There is no fallback to native JIT or AOT execution.
+UBT picks the package for the active target architecture without downloading anything, scanning installed Mods, or staging a Wasmtime shared library. Missing or stale files fail the build—restore the target folder from Git or reinstall the plugin to fix them. Both bundled and custom packages must be Wasmtime 48.0.11 built with `WASMTIME_FEATURE_CRANELIFT` and `WASMTIME_FEATURE_PULLEY`; there is no fallback to native JIT or AOT.
 
-- To use an existing C API for the target, set `WASMTIME_ROOT` in the build process
-  to its absolute directory containing `include/wasmtime.h` and `lib/wasmtime.lib`
-  (MSVC) or `lib/libwasmtime.a` (other targets). Supply matching headers and
-  library for the single game target selected for the build.
-- To deliberately build without WASM execution, set `UMF_WITH_WASMTIME=0` in the build
-  process. Wasm programs then fail preparation. Leaving the variable unset or
-  setting it to `1` requires a supported target and a usable dependency.
+- To point at your own C API build, set `WASMTIME_ROOT` in the build environment to an absolute directory containing `include/wasmtime.h` and `lib/wasmtime.lib` (MSVC) or `lib/libwasmtime.a` (all other targets), matching the single game target being built.
+- To build without WASM execution on purpose, set `UMF_WITH_WASMTIME=0`—WASM programs will then fail preparation. Leaving it unset or setting `1` requires a supported target with a valid Wasmtime package.

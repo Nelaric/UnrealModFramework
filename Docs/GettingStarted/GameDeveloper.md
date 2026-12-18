@@ -6,7 +6,7 @@ English | [简体中文](GameDeveloper.zh-CN.md)
 
 [Documentation](../README.md) · [Game developer guide](../GameDeveloperGuide.md) · [Troubleshooting](../Troubleshooting.md) · [FAQ](../FAQ.md)
 
-**Goal** — Start a standalone game with a scoreboard. A Mod logs the score after the game changes it. You create the Actor and the Mod in these two tutorials. Neither is a bundled asset.
+**Goal** — Run a standalone game with a scoreboard Actor and have a Mod log the new score whenever the game changes it. You will create both the Actor and the Mod across these two tutorials; neither is bundled with the repository.
 
 ```mermaid
 flowchart LR
@@ -16,28 +16,28 @@ flowchart LR
 
 ## 1. Prepare a game project
 
-Use a Windows x64 development machine with UE 5.6.1, its MSVC C++ toolchain and Windows SDK. Start with a working UE **Games → Blank → C++** project, for example `ScoreGame`, or use your own C++ module. Save a playable level, close the Editor and keep the original project settings. This route uses Windows PIE in **Standalone** net mode, the core plugin and WASM only.
+Start on a Windows x64 machine with UE 5.6.1, its MSVC C++ toolchain, and the Windows SDK installed. Create a working **Games → Blank → C++** project (say, `ScoreGame`), or use an existing C++ module. Save a playable level, close the Editor, and leave the default project settings as they are. This walkthrough sticks to Windows PIE in **Standalone** net mode, the core plugin, and pure WASM.
 
 ## 2. Install the plugin
 
-1. If a [release](https://github.com/Nelaric/UnrealModFramework/releases) provides a `Windows-x86_64` archive, use it with the documentation at the same tag. For a checkout, [build ModTool and export the development plugins](../GameDeveloperGuide.md#install-modframework) from that revision. Keep each distribution intact.
-2. Copy `ModFramework/` into `ScoreGame/Plugins/`. You should have `Plugins/ModFramework/ModFramework.uplugin`. Add the following object to the `Plugins` array of `ScoreGame.uproject`, creating the array if absent. Keep other entries.
+1. If a [release](https://github.com/Nelaric/UnrealModFramework/releases) ships a `Windows-x86_64` archive, use it alongside the docs from that same tag. If you are working from a repository checkout, [build ModTool and export the development plugins](../GameDeveloperGuide.md#install-modframework) from that revision. Keep the exported directory intact.
+2. Copy `ModFramework/` into `ScoreGame/Plugins/` so that `Plugins/ModFramework/ModFramework.uplugin` exists. Then add the entry below to the `Plugins` array in `ScoreGame.uproject` (create the array if it isn't there yet, and leave existing entries alone):
 
 ~~~json
 { "Name": "ModFramework", "Enabled": true }
 ~~~
 
-3. At the end of the constructor in `Source/ScoreGame/ScoreGame.Build.cs`, register the module that owns the exports. Keep the normal `Core`, `CoreUObject` and `Engine` dependencies.
+3. At the end of the constructor in `Source/ScoreGame/ScoreGame.Build.cs`, register the module that owns your exports while keeping the usual `Core`, `CoreUObject`, and `Engine` dependencies:
 
 ~~~csharp
 ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory);
 ~~~
 
-4. In the game’s `Config/DefaultGame.ini` under `[/Script/EngineSettings.GeneralProjectSettings]`, keep `ProjectID` and `ProjectVersion` stable. You can set the version, for example `1.0.0`, in **Project Settings → Project → Description**. For this exercise the defaults in `Config/DefaultGameMod.ini` suffice. Leave startup loading, selection of all eligible Mods, World preparation and Wasmtime enabled. A blank project needs no new INI entries.
+4. In `Config/DefaultGame.ini`, keep `ProjectID` and `ProjectVersion` stable under `[/Script/EngineSettings.GeneralProjectSettings]`. You can set the version (for example `1.0.0`) under **Project Settings → Project → Description**. For this tutorial, the defaults in `Config/DefaultGameMod.ini` work out of the box—startup loading, selecting all eligible Mods, World preparation, and Wasmtime are already on—so a blank project needs no extra INI entries.
 
 ## 3. Expose the scoreboard
 
-Add `Source/ScoreGame/Public/ScoreBoard.h`. The API reads a value. The Hook allows a response after the game changes it.
+Create `Source/ScoreGame/Public/ScoreBoard.h`. The API lets Mods read the current score, and the Hook lets them react right after the game updates it.
 
 ~~~cpp
 #pragma once
@@ -65,7 +65,7 @@ private:
 };
 ~~~
 
-In `Source/ScoreGame/Private/ScoreBoard.cpp`, call the operation once after the Actor has begun play. The marker alone never changes a score.
+In `Source/ScoreGame/Private/ScoreBoard.cpp`, call `ChangeScore` once after `Super::BeginPlay()`—the export macro only wires up the hook point; gameplay still has to call the function.
 
 ~~~cpp
 #include "ScoreBoard.h"
@@ -90,15 +90,15 @@ int32 AScoreBoard::GetScore() const
 
 ## 4. Build and hand off the SDK
 
-1. Regenerate IDE project files as needed. Build `ScoreGameEditor` for **Win64 / Development Editor**, then open the game. If generation reports an export error, fix the first declaration or module diagnostic before opening the Editor.
-2. Place **one** `ScoreBoard` Actor in the saved level. Save it. In the Level Editor toolbar by PIE, open **Mod → 生成 Mod SDK**. Wait for completion and open the directory from the notification.
-3. Under `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>/`, check `Manifest.json` and `Native/Include/SDK/Public/`. Look for `ScoreBoard.h` in the include directory. Find the `UScoreBoardModBehavior` alias and `Hook_PostChangeScore` in `GameNativeSDK.h`. SDK assembly needs a compatible WASI SDK 33, provisioned by the tool or supplied through `WASI_SDK_PATH`.
-4. Give the entire generated plugin, Editor build and game version to the author. Follow [Create ScoreEcho](ModAuthor.md) in a **second** project or ask the author for the resulting `.mod`.
+1. Regenerate IDE project files if needed, build `ScoreGameEditor` for **Win64 / Development Editor**, and open the project. If export generation reports an error, fix the first declaration or module diagnostic before launching the Editor.
+2. Drop **one** `ScoreBoard` Actor into your saved level and save it. In the Level Editor toolbar next to PIE, click **Mod → 生成 Mod SDK**, wait for it to finish, and open the output folder from the notification.
+3. Under `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>/`, verify that `Manifest.json` and `Native/Include/SDK/Public/` were generated. You should see `ScoreBoard.h` in the include directory, and both the `UScoreBoardModBehavior` alias and `Hook_PostChangeScore` inside `GameNativeSDK.h`. Assembling the SDK requires a compatible WASI SDK 33, which the tool can provision automatically or read from `WASI_SDK_PATH`.
+4. Hand off the entire generated plugin along with your Editor build info and game version to the mod author. Now walk through [Make your first Mod](ModAuthor.md) in a **second** project, or get the resulting `.mod` back from the author.
 
 ## 5. See the result
 
-Close the game Editor. Put one copy of the pure WASM file directly in `ScoreGame/Binaries/Win64/Mods/`, creating that directory if needed. Reopen the level and play in Standalone net mode. In **Output Log**, filter for `LogModLoader` and then `ScoreEcho`. Expect the Mod's message to contain `ScoreEcho score=10` for the Actor. Stop PIE after the observation.
+Close the game Editor, then drop a copy of the pure WASM `.mod` file directly into `ScoreGame/Binaries/Win64/Mods/` (creating the folder if it doesn't exist). Reopen the level and run PIE in **Standalone** net mode. Open the **Output Log**, filter for `LogModLoader` to verify it loaded, then filter for `ScoreEcho`—you should see `ScoreEcho score=10` logged for the Actor. Stop PIE once you've confirmed it.
 
-If the package mounts but nothing appears, check that you played the level containing the Actor, the World became ready and the SDK matches this build. A target picker during packaging means the author project contains assets. Those need [additional approval and a matching backend](../Security.md).
+If the package mounts without logging anything, double-check that you launched the level containing the `ScoreBoard` Actor, that the World finished preparing, and that the SDK was generated from this exact build. If the packager popped up a target picker earlier, the author project has assets in it, which require [explicit approval and a matching content backend](../Security.md).
 
-Next, [integrate providers, saves and multiplayer](../GameDeveloperGuide.md) and [choose the release workflow](../Reference/Tools.md).
+From here, move on to [providers, saves, and multiplayer](../GameDeveloperGuide.md) or review the [release workflow](../Reference/Tools.md).

@@ -10,25 +10,25 @@
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.zh-CN.md)
 [![发行版本](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 
-UnrealModFramework（UMF）由 Unreal Engine 插件和构建工具组成。游戏团队选择开放哪些扩展点，作者在独立 UE 工程中使用游戏专属 SDK，玩家安装匹配的 `.mod` 文件。
+UnrealModFramework（UMF）是一套面向 Unreal Engine 的插件与构建工具，用于给游戏接入 Mod 支持。游戏团队决定开放哪些扩展点，Mod 作者在独立 UE 工程里使用游戏专属 SDK 进行开发，玩家直接安装对应的 `.mod` 文件即可。
 
 [游戏接入入门](Docs/GettingStarted/GameDeveloper.zh-CN.md) · [制作第一个 Mod](Docs/GettingStarted/ModAuthor.zh-CN.md) · [文档首页](Docs/README.zh-CN.md) · [常见问题](Docs/FAQ.zh-CN.md)
 
 ## 适合谁用
 
-- **游戏团队**在 UE C++ 工程中接入 `ModFramework`。同一套 C++ 和蓝图声明用于生成宿主绑定和 SDK。游戏决定从哪里发现 Mod、授予哪些权限，以及扩展何时参与玩法。
-- **Mod 作者**需要游戏方发布的 SDK 和匹配的编辑器。可以继承公开的蓝图行为父类、编写编译到 WebAssembly（WASM）的 C++20 代码、提供 Cooked 内容，也可以混合使用，无需游戏私有源码。
-- **玩家**按游戏的安装说明操作。游戏必须先接入 UMF，无法通过把仓库复制到任意已发行的 UE 游戏里来增加 Mod 支持。
+- **游戏团队**：在 UE C++ 工程中接入 `ModFramework`。同一份 C++ 和蓝图声明会同时生成宿主绑定与作者 SDK；从哪里发现 Mod、授予什么权限、何时参与玩法，都由游戏方自己控制。
+- **Mod 作者**：拿到游戏方提供的 SDK 和对应版本的编辑器就能开发，无需游戏私有源码。可以继承公开的蓝图行为父类、编写编译到 WebAssembly（WASM）的 C++20 代码、制作 Cooked 内容，也可以混合使用。
+- **玩家**：按对应游戏的说明安装即可。前提是游戏本身已经接入 UMF——直接把这个仓库复制到任意已发行的 UE 游戏里并不会生效。
 
 ### 框架提供哪些能力
 
-- 调用类型化游戏 API，通过同步 Hook 扩展操作，或订阅 Event。
-- 在内容槽登记资产，在获准的锚点应用 World Patch，并在 World 内共享服务。
-- 在本机打包，选择版本并校验归档。按需安装同级插件 `ModExtensions_Distribution`，接入账号、下载、导入、配置方案和发布。
+- 调用带类型的游戏 API，通过同步 Hook 介入游戏操作，或订阅 Event。
+- 往内容槽里登记资产，在允许的锚点应用 World Patch，并在同一个 World 内共享服务。
+- 支持本地打包、选择版本和校验归档。如果需要账号、下载、导入、配置方案和发布功能，可以按需装上同级插件 `ModExtensions_Distribution`。
 
 ## 同一项操作，两个工程
 
-示例中的游戏 Actor `AScoreBoard` 公开读分接口，并且仅开放改分操作的 Post 阶段。
+下面用一个小例子说明：游戏里的 Actor `AScoreBoard` 开放了读分接口，并只放开了改分操作的 Post 阶段。
 
 ~~~cpp
 MOD_EXPORT_API()
@@ -38,7 +38,7 @@ MOD_EXPORT_HOOK(NoPre, NoOn)
 int32 ChangeScore(int32 Delta);
 ~~~
 
-WASM Mod 直接继承生成的 SDK 类 `UScoreBoardModBehavior`。玩法调用 `ChangeScore` 后，以下覆写从同一个 Actor 读取更新后的分数。
+WASM Mod 直接继承 SDK 生成的 `UScoreBoardModBehavior`。玩法调用 `ChangeScore` 后，这段覆写会从同一个 Actor 上读取更新后的分数：
 
 ~~~cpp
 void Hook_PostChangeScore() override
@@ -49,15 +49,15 @@ void Hook_PostChangeScore() override
 
 ## 快速开始
 
-1. **游戏侧**按[接入教程](Docs/GettingStarted/GameDeveloper.zh-CN.md)安装插件、开放计分板并构建 Editor 目标，在关卡编辑器选择 **Mod → 生成 Mod SDK**。
-2. **作者侧**在空工程中[创建 ScoreEcho](Docs/GettingStarted/ModAuthor.zh-CN.md)，安装游戏 SDK，选择 **打包Mod**。C++ Mod 需要 SDK 的 WASM 头文件及编译器。蓝图需要 SDK 与游戏两端匹配的行为类型，还要为目标平台 Cook。
-3. **回到游戏**，安装 `Saved/PackagedMods/` 下的成品，重新启动游戏并触发分数变化。[故障排查](Docs/Troubleshooting.zh-CN.md)
+1. **游戏侧**：按[接入教程](Docs/GettingStarted/GameDeveloper.zh-CN.md)装好插件、开放计分板并构建 Editor 目标，然后在关卡编辑器里点击 **Mod → 生成 Mod SDK**。
+2. **作者侧**：建一个空工程，按教程[制作 ScoreEcho](Docs/GettingStarted/ModAuthor.zh-CN.md)，装上游戏 SDK 后点击 **打包Mod**。写 C++ Mod 需要 SDK 自带的 WASM 头文件和编译器；做蓝图 Mod 则要求 SDK 与游戏两边的行为类型匹配，并且为目标平台做好 Cook。
+3. **回到游戏**：安装 `Saved/PackagedMods/` 下生成的包，重启游戏并触发分数变化。遇到问题可查[故障排查](Docs/Troubleshooting.zh-CN.md)。
 
 ## 环境与项目状态
 
-UMF 处于 Beta 阶段，开发基线为 UE 5.6.1。更高版本属于目标范围，需单独验收。SDK 须匹配游戏发行版及具体 Editor 构建。已发布版本请查阅 [Releases](https://github.com/Nelaric/UnrealModFramework/releases) 和对应 Git 标签。分支文档描述该分支的代码。
+UMF 目前处于 Beta 阶段，以 UE 5.6.1 作为开发基线；更高版本的引擎属于后续支持目标，需要单独验收。SDK 必须和游戏发行版及具体的 Editor 构建严格对应。如果使用已发布版本，请到 [Releases](https://github.com/Nelaric/UnrealModFramework/releases) 找到对应的 Git 标签查看文档；分支上的文档只反映当前分支的代码。
 
-游戏目标包括 Windows、Linux x64，macOS x64 和 ARM64，以及 Android 和 iOS/iPadOS ARM64 真机。纯 WASM 包可以跨兼容目标使用，含 UE 资产时整包绑定到一个目标和内容后端。[兼容性与限制](Docs/Compatibility.zh-CN.md) · [迁移](Docs/Migration.zh-CN.md)
+支持的游戏目标平台包括 Windows、Linux x64，macOS x64 和 ARM64，以及 Android、iOS/iPadOS ARM64 真机。纯 WASM 包可以在兼容目标间通用，一旦包含 UE 资产，整个包就会绑定到单一目标平台和内容后端。详见[兼容性与限制](Docs/Compatibility.zh-CN.md)和[迁移](Docs/Migration.zh-CN.md)。
 
 ## 文档导航
 
@@ -71,10 +71,10 @@ UMF 处于 Beta 阶段，开发基线为 UE 5.6.1。更高版本属于目标范�
 
 ## 安全性
 
-宿主通过 Wasmtime/Pulley 解释执行 WASM 并限制导入。蓝图执行和 Cooked 资产加载在 UE 中进行，处于该沙箱之外。请核实包的来源，批准确切的 Cooked 归档，并限制开放的操作。[信任与权限](Docs/Security.zh-CN.md)
+宿主通过 Wasmtime/Pulley 解释执行 WASM 并限制可导入的接口；蓝图执行和 Cooked 资产加载仍直接运行在 UE 中，不在这层沙箱内。请务必核实包的来源、只放行确认过的 Cooked 归档，并尽量收紧开放的操作。详见[信任与权限](Docs/Security.zh-CN.md)。
 
 ## 社区与许可
 
-在 [Issues](https://github.com/Nelaric/UnrealModFramework/issues) 中查找已知问题或[提交报告](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)。提交改动及审阅流程见[贡献指南](CONTRIBUTING.zh-CN.md)。
+遇到问题可以先在 [Issues](https://github.com/Nelaric/UnrealModFramework/issues) 里搜索，或直接[提交报告](https://github.com/Nelaric/UnrealModFramework/issues/new/choose)。提交改动与审阅流程见[贡献指南](CONTRIBUTING.zh-CN.md)。
 
-除另有说明外，项目自有材料采用 MIT 许可证。Unreal Engine 和第三方材料沿用各自的条款。 [许可证](LICENSE) · [版权与第三方声明](NOTICE.md)
+除另有说明外，本仓库原创内容采用 MIT 许可证；Unreal Engine 及第三方组件沿用各自的条款。[许可证](LICENSE) · [版权与第三方声明](NOTICE.md)

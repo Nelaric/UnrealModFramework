@@ -6,66 +6,66 @@ English | [简体中文](Troubleshooting.zh-CN.md)
 
 [Documentation](README.md) · [FAQ](FAQ.md) · [Game integration](GameDeveloperGuide.md) · [Mod author guide](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md)
 
-Start at the first failed step. Packaging, loading, preparing a World and reaching the gameplay operation each have separate diagnostics.
+Always start with the first step that failed—packaging, archive loading, World preparation, and gameplay execution each emit their own diagnostics.
 
 [Logs](#logs) · [Editor and SDK](#editor-and-sdk) · [Packaging](#packaging) · [Loading](#loading) · [Gameplay](#gameplay) · [Multiplayer](#multiplayer)
 
 ## Logs
 
-| Step | Evidence |
+| Step | Where to look |
 | --- | --- |
-| Generate SDK | Use **打开构建日志** or the game's Editor Output Log. Filter on `LogModFrameworkEditor`. After success read `Intermediate/ModTools/DevelopmentSDK/AuthorResult.json` and the output `Manifest.json`. |
-| Package Mod | In the author project's `Saved/ModPackaging/<task>/`, compare `Request.json` with `Result.json`. Look in `Editor.log` for the first compiler, Cook or `LogModPackaging` error. The Editor reports jobs via `LogModPackageEditor`. |
-| Load archive | Filter the game log or PIE Output Log on `LogModLoader`. Warnings can include a numeric code and detail. Inspect `GetStartupResults()` or the returned `FLoadResult`. |
-| Start gameplay | Check `LogModAPIHost`, `LogModExtensionWorld`, `LogModExtensionHost` and `UModExtensionSubsystem::GetFailure()`. Available logs and their locations depend on the game, especially in Shipping. |
+| Generate SDK | Click **打开构建日志** or open the game Editor's Output Log and filter on `LogModFrameworkEditor`. After a successful run, check `Intermediate/ModTools/DevelopmentSDK/AuthorResult.json` and the output `Manifest.json`. |
+| Package Mod | Under `<author project>/Saved/ModPackaging/<task>/`, compare `Request.json` with `Result.json`, and search `Editor.log` for the first compiler, Cook, or `LogModPackaging` error. The Editor logs jobs under `LogModPackageEditor`. |
+| Load archive | Filter the game log or PIE Output Log on `LogModLoader`—warnings often include a numeric error code and detail string. You can also inspect `GetStartupResults()` or the returned `FLoadResult`. |
+| Start gameplay | Check `LogModAPIHost`, `LogModExtensionWorld`, `LogModExtensionHost`, and `UModExtensionSubsystem::GetFailure()`. Whether logs exist and where they live depends on the game (especially in Shipping builds). |
 
 ## Editor and SDK
 
 | Symptom | Check and resolve |
 | --- | --- |
-| Game plugin cannot start | Check `Plugins/ModFramework/ModFramework.uplugin`, one visible installation, matching tool, libclang and target Wasmtime library. Build the C++ Editor target. A single-platform archive can lack other targets' dependencies. |
-| Missing toolbar | Use the correct Level Editor. The game uses `ModFrameworkEditor` for **生成 Mod SDK**. Authors need `DevelopmentEditor` for **打包Mod**. Enable the owning plugin and restart. |
-| SDK generation fails | Save assets and check the first UBT or UHT error. Verify module registration, Editor target, write access and the three supported `[ModSDK]` keys. Omit legacy cook lists. Supply WASI SDK 33 via `WASI_SDK_PATH` if provisioning fails. |
-| Author project fails to open or package | Match the exact Editor build and companion plugins. Use a standalone project. Match the `.uproject` stem, start with an ASCII letter, use at most 64 ASCII letters, digits or underscores and avoid plugin names. |
-| Missing Blueprint parent or node | In **All Classes** search the exported **Mod Behavior** label. Check `Source/GameExport/Public/` for a Blueprintable parent. Use inherited nodes on **Self**. Check for a Blueprint projection. Recompile after SDK changes. |
-| API missing from SDK | Register the exporting game module, check `ModExportMacros.h`, signature and choices. Connect graph Hook/Event nodes, compile and save. Rebuild, regenerate and compare with the installed SDK. |
+| Game plugin won't load | Verify `Plugins/ModFramework/ModFramework.uplugin`, make sure only one copy is visible to UE, and confirm the matching ModTool, libclang, and target Wasmtime library are present. Build the C++ Editor target. A single-platform archive may omit dependencies for other targets. |
+| Missing toolbar | Check you're in the right project's Level Editor: the game needs `ModFrameworkEditor` for **生成 Mod SDK**, while authors need `DevelopmentEditor` for **打包Mod**. Enable the plugin and restart. |
+| SDK generation fails | Save all assets and fix the first UBT or UHT error. Check module registration, Editor target, write permissions, and the three valid `[ModSDK]` keys (drop legacy cook lists). If WASI SDK 33 provisioning fails, point `WASI_SDK_PATH` to a local install. |
+| Author project fails to open or package | Use the exact matching Editor build and companion plugins in a standalone project. The project name must match the `.uproject` stem, start with an ASCII letter, stay within 64 ASCII letters/digits/underscores, and avoid colliding with plugin names. |
+| Missing Blueprint parent or node | Search **All Classes** for the exported **Mod Behavior** label, and check `Source/GameExport/Public/` for a Blueprintable parent. Call inherited nodes on **Self**, check for a Blueprint projection, and recompile after updating the SDK. |
+| API missing from SDK | Confirm the exporting module is registered and check `ModExportMacros.h`, signatures, and options. For Blueprints, wire up the Hook/Event nodes, compile, and save. Rebuild, regenerate, and compare against the installed SDK. |
 
 [Installation](GameDeveloperGuide.md#install-modframework) · [Tool paths](Reference/Tools.md) · [Configuration](Reference/Configuration.md)
 
 ## Packaging
 
-- **No content or implementations found** — Save assets or include a published SDK header under `Source/<module>/`. Make extensions concrete and derive directly from an SDK parent. UE-only includes can exclude a file.
-- **WASM compile or link error** — Match `Native/Include/SDK/Public/ModWasmTypes.json` and `Resources/Toolchains/Wasm/`. Include the matching `.generated.h` last. Check nullary overrides, forbidden OS imports, exceptions and native UE dependencies. [Port native code](Migration.md)
-- **Unexpected target picker or Cook failure** — Even a saved template map makes a content package. Check the [target matrix](Compatibility.md), local UE support and platform SDK. Resolve missing references. Use a writable workspace and a fresh output outside `Content/` and SDK resources.
-- **Manifest rejected** — Use schema 3, published IDs, distinct GUIDs and matching signatures. Reference saved `/Game/` objects included in this migration. Manual subscriptions need matching `contracts`.
+- **No content or implementations found** — Save your assets or include a published SDK header under `Source/<module>/`. Extension classes must be concrete and inherit directly from an SDK parent; UE-only includes can cause a file to be skipped.
+- **WASM compile or link error** — Check that `Native/Include/SDK/Public/ModWasmTypes.json` matches `Resources/Toolchains/Wasm/`, and keep `.generated.h` as the last include. Look out for nullary overrides, forbidden OS imports, C++ exceptions, and native UE dependencies. See [Migration](Migration.md).
+- **Unexpected target picker or Cook failure** — Even a single saved template map turns the project into a content package. Verify the [compatibility matrix](Compatibility.md), local UE platform support, and platform SDK; fix broken references; use a writable workspace and a clean output path outside `Content/` and SDK resources.
+- **Manifest rejected** — Use schema version 3, published IDs, unique GUIDs, and matching signatures. Only reference saved `/Game/` assets included in this migration, and make sure manual subscriptions have matching `contracts`.
 
 ## Loading
 
-**No discovery** — Check the [game directory](GameDeveloperGuide.md#install-and-admit-packages), top-level `.mod` files, active profile and `bLoadAtStartup`. A bound startup source overrides local scanning even when empty. Use a fresh process for replacements.
+**No discovery** — Check the [game's Mods directory](GameDeveloperGuide.md#install-and-admit-packages), verify `.mod` files sit at the top level, and check the active profile and `bLoadAtStartup`. Remember that a bound startup source overrides local scanning even when empty. Restart the process when testing replacement builds.
 
-Check [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModLoader.h) together with `Detail`.
+Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModLoader.h) with `FLoadResult::Detail`:
 
 | Result | Action |
 | --- | --- |
-| `Untrusted` | Check the archive `sha256`, general allowlist, exact digest pin and required grants. Pinning a version or disabling the general list cannot approve cooked content. [Approval matrix](Security.md) |
-| `BackendUnavailable` | Confirm Pak support. In Windows Editor allow cooked content, avoid `-NoPak` and use `-UsePaks` for Pak or `-UsePaks -UseIoStore` for IoStore. Check PIE is still active. A loose-file backend alone cannot mount IoStore. |
-| `Incompatible` | Compare project ID, base release, SDK, signatures and WASM protocol. For content compare UE patch, cook platform, architecture and backend. Rebuild with the matching SDK. |
-| `InvalidPolicy`, `NotSelected` | Check timeout, digest syntax, selection, required IDs and pins. A version pin can supersede a digest pin on the same ID. |
-| `InputUnavailable`, `InvalidArchive`, `IntegrityFailure` | Check readability, transfer completion, format and digest. Obtain the original file again through a trusted channel. |
-| `LimitExceeded`, `TimedOut`, `CacheFailure` | Check the reported bound, preparation time, storage and cache permissions. Reduce package size or count if necessary. |
-| `Conflict`, `PlanRejected` | Resolve duplicate roots, conflicting revisions, missing dependencies, version ranges, incompatible pairs and cycles. Submit the set together. |
-| `InvalidContainer`, `MountFailed` | Recook with the asset registry. Check namespace, unencrypted containers and package visibility. For streams check seeking and position restoration. |
-| `WrongThread`, `Busy`, `RestartRequired` | Run on the Game Thread outside another load. Wait for the pinned session to end when indicated. Restart the game if required. |
+| `Untrusted` | Check the archive `sha256`, general allowlist, exact digest pin, and required grants. Pinning a version or disabling the general list will not approve cooked content. See [Approval matrix](Security.md). |
+| `BackendUnavailable` | Verify Pak support. In Windows Editor, turn on **Allow Cooked Content in the Editor**, avoid `-NoPak`, and pass `-UsePaks` (Pak) or `-UsePaks -UseIoStore` (IoStore). Make sure PIE is still running—a loose-file backend alone cannot mount IoStore. |
+| `Incompatible` | Compare project ID, base release, SDK, signatures, and WASM protocol; for cooked content, also check UE patch version, cook platform, architecture, and backend. Rebuild with the matching SDK. |
+| `InvalidPolicy`, `NotSelected` | Check timeout values, digest formatting, selection lists, required IDs, and pins (a version pin can supersede a digest pin on the same ID). |
+| `InputUnavailable`, `InvalidArchive`, `IntegrityFailure` | Check file readability, download completeness, archive format, and digest, then re-download from a trusted source. |
+| `LimitExceeded`, `TimedOut`, `CacheFailure` | Check the reported limit, preparation time, disk space, and cache permissions; shrink package size or count if needed. |
+| `Conflict`, `PlanRejected` | Fix duplicate package roots, conflicting revisions, missing dependencies, out-of-range versions, incompatible pairs, or dependency cycles, and submit the set together. |
+| `InvalidContainer`, `MountFailed` | Recook with the asset registry included, and verify namespace, unencrypted containers, and package visibility. For stream inputs, check seeking and position restore. |
+| `WrongThread`, `Busy`, `RestartRequired` | Call on the Game Thread when no other load is running, wait for the pinned session to end when requested, or restart the game if required. |
 
 ## Gameplay
 
-- **Missing asset** — Compare `packageRoot` with the GUID. Check `ResolveContent` status, candidates, action permissions, fallback and asset class. The game must consume the winning entry.
-- **Mounted but inactive** — Check session selection and `Prepare`. For `NotReady` read the World failure. Check for the WASM backend or matching `GameExport` host classes as appropriate.
-- **Missing Hook or Event** — Trigger the marked method or connected node after readiness. Check source type, authority, stage, override name and signature. Keep queued Event sources alive through the tick. Continue exactly once in a wrapper. Never replay a committed operation.
-- **Failed call** — For `BindingExpired` or `ObjectUnavailable` reacquire a valid binding. For `ReadOnly`, `ScopeMismatch` or `PermissionDenied` check the receiver and policy. `QueueFull` means the event was not queued. Reduce publication rate.
+- **Missing asset** — Check `packageRoot` against the Mod GUID, then inspect `ResolveContent`'s status, candidates, action permissions, fallback, and asset class. Make sure the game actually consumes the winning entry.
+- **Mounted but inactive** — Check session selection and `Prepare`. If status is `NotReady`, read the World failure detail, and confirm the WASM backend or matching `GameExport` host classes are present.
+- **Missing Hook or Event** — Make sure gameplay triggers the marked method or wired node *after* World readiness. Check source type, authority, stage, override name, and signature. Keep queued Event sources alive through the tick, invoke continuations exactly once in wrappers, and never replay an already-committed operation.
+- **Failed call** — For `BindingExpired` or `ObjectUnavailable`, reacquire a fresh binding. For `ReadOnly`, `ScopeMismatch`, or `PermissionDenied`, check the receiver and grant policy. `QueueFull` means the event was dropped—throttle publication rate.
 
 ## Multiplayer
 
-Compare the base registry digest or approved common digest, contracts and gameplay releases on both peers. An empty `MakeLoginOption` result can indicate missing release identity. Check login verification, pending connection, map, client `ExpectedGameplayDigest`, readiness and acknowledgment before Join. Reset stale handshake state before retrying. [Integration order](GameDeveloperGuide.md#persistence-and-multiplayer)
+Compare the base registry digest (or approved common digest), contracts, and gameplay releases across both peers. An empty `MakeLoginOption` usually means missing release identity. Walk through login verification, pending connection, map, client `ExpectedGameplayDigest`, readiness, and pre-Join acknowledgment in order, and reset stale handshake state before retrying. See [Integration order](GameDeveloperGuide.md#persistence-and-multiplayer).
 
-When [reporting an issue](https://github.com/Nelaric/UnrealModFramework/issues/new/choose), include the first error with context, reproduction, framework revision, game and SDK versions, UE build, platform, configuration, backend and Mod ID. Redact credentials and personal information.
+When [filing an issue](https://github.com/Nelaric/UnrealModFramework/issues/new/choose), attach the first error with surrounding log lines, repro steps, framework revision, game and SDK versions, UE build, platform, configuration, content backend, and Mod ID—with credentials and personal info removed.

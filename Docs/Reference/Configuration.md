@@ -10,13 +10,13 @@ English | [简体中文](Configuration.zh-CN.md)
 
 | Owner and file | Entries |
 | --- | --- |
-| Game — `Config/DefaultGameMod.ini` | `[ModSDK]`, `[ModExportMetadata]`, `[ModLoader]` and distribution settings. Use **Project Settings → Plugins → Mod Framework** or **Mod Distribution**. |
-| Game — `Config/DefaultGame.ini` | `[/Script/EngineSettings.GeneralProjectSettings]` for `ProjectID` and `ProjectVersion`. `[/Script/UnrealEd.ProjectPackagingSettings]` for `bUseIoStore`. |
-| Game — `Config/DefaultEngine.ini` | `[ConsoleVariables]` can enable `s.AllowUnversionedContentInEditor=1` for unversioned cooked assets in Windows Editor. |
-| Author — `Config/DefaultGame.ini` | `[Mod] Guid` is a persistent nonzero GUID. Packaging creates it when absent. Keep exactly one. |
-| Author — `Extensions.json` | Optional declarations at the project root. The toolbar detects this file. Set `extensionsFile` in a commandlet request. |
+| Game — `Config/DefaultGameMod.ini` | `[ModSDK]`, `[ModExportMetadata]`, `[ModLoader]`, and distribution settings. Editable via **Project Settings → Plugins → Mod Framework** or **Mod Distribution**. |
+| Game — `Config/DefaultGame.ini` | `ProjectID` and `ProjectVersion` under `[/Script/EngineSettings.GeneralProjectSettings]`, plus `bUseIoStore` under `[/Script/UnrealEd.ProjectPackagingSettings]`. |
+| Game — `Config/DefaultEngine.ini` | Set `s.AllowUnversionedContentInEditor=1` under `[ConsoleVariables]` to load unversioned cooked assets in Windows Editor. |
+| Author — `Config/DefaultGame.ini` | `[Mod] Guid`, a persistent nonzero GUID generated on first package if missing. Keep exactly one. |
+| Author — `Extensions.json` | Optional extension manifest at the project root. The toolbar picks it up automatically; headless commandlet runs specify `extensionsFile` in the request. |
 
-The UE settings readers use the `GameMod` hierarchy. The standalone SDK reader reads the project's `DefaultGameMod.ini` directly. Use `+Key=value` for an array entry and `Key=value` for a scalar. For example, the following game offers a permission **choice** and keeps automatic standalone preparation.
+UE's settings UI reads the `GameMod` config hierarchy, whereas the standalone SDK reader opens the project's `DefaultGameMod.ini` directly. Use `+Key=value` for array items and `Key=value` for scalars. Below is a minimal example that adds a permission **choice** while leaving automatic standalone preparation on:
 
 ~~~ini
 [ModSDK]
@@ -31,63 +31,63 @@ bPrepareWorldAtStartup=True
 
 ## ModSDK
 
-Rebuild the host and regenerate the SDK together after changes. Omit unused keys entirely.
+Whenever you change these keys, rebuild the host and regenerate the SDK together. Leave unused keys out completely.
 
 | Key | Type and default | Effect |
 | --- | --- | --- |
-| `PluginName` | Identifier, inferred | Versioned bundles prefer `GameModSDK_<projectId>` for a valid project GUID. Otherwise the first Runtime module name or project name gets the `ModSDK` suffix. |
-| `SDKVersion` | Three numeric components, `0.0.0` when absent | Omission selects development mode. The game compiles the version into ModLoader. A blank value can fail validation. |
-| `NativeNamespace` | Identifier, inferred | Generated C++ namespace. Keep it consistent with the host artifacts. |
+| `PluginName` | Identifier, inferred | Versioned bundles default to `GameModSDK_<projectId>` when the project has a valid GUID; otherwise the first Runtime module name or project name plus `ModSDK`. |
+| `SDKVersion` | Three numeric parts, `0.0.0` if omitted | Leaving it out selects development mode. When set, it is compiled into ModLoader; a blank string can fail validation. |
+| `NativeNamespace` | Identifier, inferred | Generated C++ namespace. Keep it aligned with the host artifacts. |
 
-The editor accepts ASCII letters, digits and underscores, starting with a letter, up to 80 characters. `ModDevelopmentSDKEditor` is reserved as a plugin name. The [standalone reader](../../UnrealPlugins/ModFramework/Tools/Source/Common/Files/GameModConfig.cpp) accepts **only these three keys**. The settings UI also exposes `ModCookTargets`. Leave that array unset. An entry in this section can stop SDK generation. Choose the cook target when packaging.
+The Editor accepts up to 80 ASCII letters, digits, or underscores, starting with a letter (`ModDevelopmentSDKEditor` is reserved as a plugin name). The [standalone reader](../../UnrealPlugins/ModFramework/Tools/Source/Common/Files/GameModConfig.cpp) accepts **only these three keys**. Although the settings UI also displays `ModCookTargets`, leave it unset—putting entries in `[ModSDK]` can block SDK generation, since cook targets are picked during Mod packaging.
 
 ## ModExportMetadata
 
-All fields are string arrays. The [options reader](../../UnrealPlugins/ModFramework/Source/Runtime/ExportMetadata/Private/ModExportMetadataOptions.cpp) supplies defaults only for absent choices. Explicitly clearing a list keeps it empty. Each value is trimmed. Empty, duplicate and comma-containing entries are ignored.
+Every key here is a string array. The [options reader](../../UnrealPlugins/ModFramework/Source/Runtime/ExportMetadata/Private/ModExportMetadataOptions.cpp) fills in defaults only when a key is omitted; clearing a list explicitly keeps it empty. Values are trimmed, and blank, duplicate, or comma-containing entries are ignored.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `APIScopes` | `World`, `Player` | Provider scopes available to API declarations. |
-| `APIThreads` | `GameThread` | Supported invocation thread. Adding a label cannot create worker-thread support. |
-| `APIPermissions` | Empty | Names accepted in `Permissions`. The game separately grants them. |
+| `APIThreads` | `GameThread` | Allowed call threads (adding another label does not enable worker-thread calls). |
+| `APIPermissions` | Empty | Permission names available in `Permissions`; the game still issues actual grants separately. |
 | `EventSourceScopes` | `World` | Event source scope. |
-| `EventPublishRules` | `Immediate`, `NextTick` | Synchronous or queued event delivery. |
+| `EventPublishRules` | `Immediate`, `NextTick` | Synchronous or queued event dispatch. |
 
 ## ModLoader
 
-These defaults apply to the built-in startup flow. A bound package source supplies its own paths and can change the policy. Explicit `LoadPackage` calls use their supplied `FLoadPolicy`. Array examples use `<id>` for the Mod GUID in 32 lowercase hexadecimal digits and `<sha>` for a 64-digit SHA-256 hex digest.
+These defaults apply to the built-in startup scan. A bound package source provides its own paths and can customize policy, while explicit `LoadPackage` calls use whichever `FLoadPolicy` you pass in. In the table below, `<id>` is the Mod GUID as 32 lowercase hex digits and `<sha>` is a 64-digit SHA-256 hex digest.
 
 | Key | Type and default | Effect |
 | --- | --- | --- |
-| `bLoadAtStartup` | bool, true | Scan local files when no source is bound. |
-| `bWatchForChanges` | bool, true | Start a local watch with discovery. On mobile the directory must exist. Session changes can be deferred. |
-| `bPrepareWorldAtStartup` | bool, true | Start the default GameInstance session on startup completion and prepare standalone Worlds at `OnWorldBeginPlay`. |
-| `bEnableAllMods` | bool, true | Select eligible packages when `EnabledMods` is empty. False with an empty list selects none. |
-| `EnabledMods` | ID array, empty | Explicit selection overrides the all-Mod default. |
-| `RequiredMods` | ID array, empty | Missing entries block preparation. Include them in your selection. |
-| `PinnedArchives` | String array, empty | `<id>=<sha>` selects exact bytes. |
-| `PinnedVersions` | String array, empty | `<id>=<version>` selects a version. Both pin arrays share a map. Version pins are processed last. Choose one pin per ID. |
-| `TrustedPackageSha256` | String array, empty | One approved archive digest per entry. Use the result's `sha256` after review. |
-| `bEnforcePackageAllowlist` | Optional bool, automatic | Omitted means enforce for all if the list has entries. True with no entries rejects all. False retains the separate cooked-content check. |
-| `PreparationTimeoutSeconds` | float, 120 | Archive and cache budget, finite, 1–3600 seconds. |
-| `NetworkBaseCompatibilitySha256` | Digest, unset | Approved common digest. When omitted, multiplayer uses `baseRegistrySha256` from release metadata. If neither supplies a valid digest, the base gameplay identity is unavailable. |
-| `GameplayReleases` | String array, empty | `<sha>=<releaseId>=<compatibility digest>` maps an archive to a gameplay release. Without a mapping both fields default to `<ModId>-<version>`. |
+| `bLoadAtStartup` | bool, true | Scan local files when no startup source is bound. |
+| `bWatchForChanges` | bool, true | Watch the local directory alongside discovery (on mobile, the directory must already exist). Session updates may wait for a new session. |
+| `bPrepareWorldAtStartup` | bool, true | Start the default GameInstance session once startup loads finish and prepare standalone Worlds during `OnWorldBeginPlay`. |
+| `bEnableAllMods` | bool, true | Select all eligible packages when `EnabledMods` is empty. Setting this false with an empty list selects nothing. |
+| `EnabledMods` | ID array, empty | Explicit Mod selection, overriding `bEnableAllMods`. |
+| `RequiredMods` | ID array, empty | Missing entries block World preparation; make sure they are also selected. |
+| `PinnedArchives` | String array, empty | `<id>=<sha>` pins a Mod ID to exact archive bytes. |
+| `PinnedVersions` | String array, empty | `<id>=<version>` pins a Mod ID to a version. Both pin lists share one map and version pins are applied last, so only use one pin per ID. |
+| `TrustedPackageSha256` | String array, empty | One approved archive digest per entry, copied from the packaging result's `sha256` after review. |
+| `bEnforcePackageAllowlist` | Optional bool, automatic | If omitted, enforced whenever the allowlist is non-empty. `True` with an empty list rejects everything; `False` still enforces the separate cooked-content check. |
+| `PreparationTimeoutSeconds` | float, 120 | Finite archive and cache time budget, 1–3600 seconds. |
+| `NetworkBaseCompatibilitySha256` | Digest, unset | Approved common base digest. When omitted, multiplayer falls back to `baseRegistrySha256` from release metadata; if neither yields a valid digest, base gameplay identity is unavailable. |
+| `GameplayReleases` | String array, empty | `<sha>=<releaseId>=<compatibility digest>` maps an archive to a gameplay release. Unmapped archives default both fields to `<ModId>-<version>`. |
 
 ## Distribution extension
 
-These settings apply to `ModExtensions_Distribution`. The [provider example](../GameDeveloperGuide.md#optional-distribution-extension) uses the instance name `Workshop`. Keep credentials in the session service.
+These keys belong to `ModExtensions_Distribution` (see the `Workshop` example in [Optional distribution extension](../GameDeveloperGuide.md#optional-distribution-extension)). Keep credentials in the session service rather than INI files.
 
-| Section | Keys | Type, default and meaning |
+| Section | Keys | Type, default, and meaning |
 | --- | --- | --- |
-| `ModDistribution` | `EnabledProviders`, `DefaultProvider` | Name array, empty. Default name falls back to the first enabled instance. |
-| `ModDistribution` | `bEnablePlatformDownloads`, `bEnableLocalModPlacement`, `bEnableModImport` | bool. Downloads default off, local placement on. Import defaults to the local placement value. |
-| `ModDistribution` | `bEnableCrossProviderSearch`, `bEnableSubscriptions`, `bEnableSubscriptionSync` | bool, true. Search and subscription features depend on provider capabilities. |
-| `ModDistribution.Provider.<instance>` | `Type`, `LoginMode`, `BaseUrl`, `GameId` | Type defaults to the instance name. Login defaults to `Auto`, with `Explicit` and `Anonymous` policies. URL and game ID are provider-specific strings, empty by default. |
-| `ModManagement` | `bAutoInstallAfterDownload`, `bAutoDownloadDependencies`, `bEnableUpdateCheck`, `bEnableAutoUpdate` | bool. Installation, dependencies and checks default on. Automatic update defaults off. |
-| `ModManagement` | `bEnableVersionManagement`, `bEnableProfiles`, `bEnableModPacks`, `bEnableMultiplayerSync` | bool, true. Enable version management, profiles, packs and multiplayer synchronization. |
+| `ModDistribution` | `EnabledProviders`, `DefaultProvider` | String array (empty by default); `DefaultProvider` falls back to the first enabled instance. |
+| `ModDistribution` | `bEnablePlatformDownloads`, `bEnableLocalModPlacement`, `bEnableModImport` | Booleans. Platform downloads default off, local placement defaults on, and import mirrors local placement by default. |
+| `ModDistribution` | `bEnableCrossProviderSearch`, `bEnableSubscriptions`, `bEnableSubscriptionSync` | Booleans, all default true. Search and subscription behavior also depends on what each provider supports. |
+| `ModDistribution.Provider.<instance>` | `Type`, `LoginMode`, `BaseUrl`, `GameId` | `Type` defaults to `<instance>`. `LoginMode` defaults to `Auto` (`Explicit` and `Anonymous` are also supported). `BaseUrl` and `GameId` are provider-specific strings, empty by default. |
+| `ModManagement` | `bAutoInstallAfterDownload`, `bAutoDownloadDependencies`, `bEnableUpdateCheck`, `bEnableAutoUpdate` | Booleans. Auto-install, dependency download, and update checks default on; auto-update defaults off. |
+| `ModManagement` | `bEnableVersionManagement`, `bEnableProfiles`, `bEnableModPacks`, `bEnableMultiplayerSync` | Booleans, all default true—toggle version management, profiles, mod packs, and multiplayer sync. |
 
 ## Mod metadata
 
-Packaging writes `UMF.ModPackage` schema 7. Keep its `guid` stable, change the three-component `version` for new revisions and use the author project name as `name`. The SDK derives `game`, `packageRoot` and `implementations`. A WASM payload adds `wasmProgram`. Cooked content adds `target`. The source digest `sourceSha256` and the archive digest `sha256` identify different inputs. Use the latter for approval.
+Packaging emits `UMF.ModPackage` schema 7: keep `guid` constant across releases, bump the three-part `version` for new builds, and use the author project name as `name`. The SDK fills in `game`, `packageRoot`, and `implementations`; WASM payloads add `wasmProgram`, and cooked content adds `target`. Note that `sourceSha256` hashes the source input whereas `sha256` hashes the archive itself—always use `sha256` for allowlist approval.
 
-Use [the author guide's declaration table](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions) for `Extensions.json` schema 3, dependencies, conflicting GUIDs, grants, contracts, services, content and Patches. The [commandlet request](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#headless-packaging) has its own schema 0.
+For `Extensions.json` schema 3 (dependencies, conflicting GUIDs, grants, contracts, services, content slots, and Patches), see the [author guide's declaration table](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions). The [commandlet packaging request](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#headless-packaging) uses its own schema 0.

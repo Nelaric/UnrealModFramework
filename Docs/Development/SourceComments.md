@@ -14,211 +14,182 @@ English | [简体中文](SourceComments.zh-CN.md)
 
 ## 1. Purpose and requirement levels
 
-This standard reduces the cost of understanding, modifying, reviewing and collaborating on a large codebase. It helps developers understand responsibilities, interface contracts, design decisions and risks without reading the entire implementation, and reduces defects, compatibility breaks and security issues caused by wrong assumptions.
+Good comments cut down the time spent reading, modifying, and reviewing a large codebase. They let developers understand module responsibilities, interface contracts, design trade-offs, and risks without reading every implementation file—and prevent bugs, compatibility breaks, and security issues caused by wrong assumptions.
 
 | Level | Meaning |
 | --- | --- |
-| MUST | Required. An exception requires a reason and approval from the responsible module maintainer. |
-| SHOULD | Follow by default. A reasonable technical reason can justify an adjustment. |
-| MAY | Use as needed. |
+| MUST | Mandatory. Exceptions need a documented reason and approval from the module maintainer. |
+| SHOULD | Default rule; deviate only with a solid technical reason. |
+| MAY | Optional. |
 
-C and C++ headers follow the declaration coverage requirements in the header standard. Implementation files use comments as needed, with quality measured by accuracy, necessity, maintainability and usefulness to people who use or modify the code. [Header file documentation standard](../CodingStandards/HeaderDocumentation.md)
+C and C++ headers follow the declaration coverage rules in the [Header file documentation standard](../CodingStandards/HeaderDocumentation.md). Implementation files are commented as needed, judged on accuracy, necessity, maintainability, and usefulness to anyone reading or modifying the code.
 
 ## 2. General principles
 
 ### 2.1 Accuracy
 
-Comments MUST accurately reflect actual behavior, a valid contract or clearly identified design intent. They must give readers a reliable account of the code.
+Comments MUST accurately reflect real behavior, active contracts, or explicit design intent so readers can trust what they read.
 
 ### 2.2 Informational value
 
-Comments SHOULD prioritize information that readers need to make decisions about the code.
+Comments SHOULD focus on information that isn't obvious from reading the code alone:
 
-- Why (the reason for the implementation).
-- Contract (the guarantees the interface provides).
-- Constraints (conditions that are implicit in the code).
-- Invariants (conditions that must always hold).
-- Risks (possible consequences of changing the code).
+- **Why** — why this approach was chosen.
+- **Contract** — what guarantees the interface makes.
+- **Constraints** — implicit conditions callers or maintainers must respect.
+- **Invariants** — conditions that always hold.
+- **Risks** — what can break if the code changes.
 
-Avoid repeating behavior the code already expresses clearly.
+Don't restate what the code already says clearly.
 
 ### 2.3 Code first
 
-Prefer to express behavior through clear names, sound abstractions, the type system, assertions, static checks or tests when they can do so directly.
-
-Comments cannot replace necessary safety or security checks or tests.
+Whenever clear naming, clean abstractions, the type system, assertions, static checks, or tests can express a requirement directly, prefer them over comments. Comments never substitute for real safety checks, security validation, or tests.
 
 ### 2.4 Maintain comments near the code
 
-Comments MUST appear next to the code or declaration they describe.
-
-Maintain design explanations shared by files or modules in a central location and reference them from the relevant code.
+Keep comments right next to the code or declaration they describe. Put design explanations shared across files or modules in one central document and link to it from the code.
 
 ### 2.5 Update documentation with the code
 
-When a change makes an existing comment, interface document, architecture description or example obsolete, update or remove the affected material in the same change.
+If a change invalidates an existing comment, interface doc, architecture note, or example, update or remove it in the same change.
 
 ### 2.6 Avoid redundancy
 
-Remove obsolete, incorrect, duplicated or uninformative comments promptly.
-
-Remove unused commented-out code.
+Clean up stale, wrong, duplicate, or low-value comments promptly, and delete dead commented-out code.
 
 ## 3. Language and format
 
-- For an international open-source audience, use English in project-authored source comments, public API documentation and primary developer documentation. Quotations and localized documentation MAY use other languages.
-- Follow the existing comment syntax, formatting and documentation generation conventions for the language and module.
-- Use precise, concise and objective technical language, consistent terms and clear subjects.
-- Avoid vague wording, unnecessary separators and decorative comments.
-- Use single-line comments for short notes. Use multiline or documentation comments for complex contracts.
-- Follow project limits on comment length. Links and commands MAY exceed them where the applicable format permits an exception.
-- Keep keys, passwords, tokens, sensitive personal information and other confidential material out of comments.
-- Use placeholders for secrets in examples.
+- Write project-authored source comments, public API docs, and primary developer docs in English for an international audience (quotations and localized docs MAY use other languages).
+- Follow each language and module's existing comment syntax, formatting, and doc-generation style.
+- Keep technical writing concrete, concise, and consistent, with clear subjects and terminology; skip vague wording, filler dividers, and decorative banners.
+- Use single-line comments for brief notes and block/doc comments for detailed contracts.
+- Respect project line-length rules (links and commands MAY exceed them where allowed by the formatter).
+- Never put keys, passwords, tokens, personal data, or other secrets in comments; always use placeholders in examples.
 
 ## 4. Documentation and comment levels
 
-The project uses six levels of documentation and comments. The header standard defines the required coverage for C and C++ headers at L2–L4.
+The project organizes documentation across six levels, with the header standard defining required C/C++ header coverage for L2–L4.
 
 | Level | Subject | Requirement |
 | --- | --- | --- |
-| L0 | Project architecture | Describe executables, core libraries, plugins, processes and their relationships. Record key architecture decisions. |
-| L1 | Subsystems and modules | For major modules, describe responsibilities, scope exclusions, entry points, dependencies, lifecycle and key constraints. |
-| L2 | Source files | Document headers as required by the header standard. Explain an implementation file whose role is unclear or that involves a special platform, protocol or complex mechanism. Comment simple implementation files as needed. |
-| L3 | Classes, interfaces and data structures | Document responsibilities and applicable contracts for public types, plugin SDK types and key internal abstractions. |
-| L4 | Functions and methods | Document applicable contracts for public APIs, cross-boundary interfaces and internal functions with non-obvious behavior. |
-| L5 | Local implementation | Explain complex algorithms, special handling and important constraints next to the implementation where the code cannot express them directly. |
+| L0 | Project architecture | Describe executables, core libraries, plugins, processes, how they fit together, and major architecture decisions. |
+| L1 | Subsystems and modules | For major modules, cover responsibilities, non-goals, entry points, dependencies, lifecycle, and main constraints. |
+| L2 | Source files | Document headers per the header standard. Add file-level notes to implementation files whose role isn't obvious or that deal with special platforms, protocols, or tricky mechanisms; comment straightforward `.cpp` files only as needed. |
+| L3 | Classes, interfaces, and data structures | Document responsibilities and contracts for public types, plugin SDK types, and major internal abstractions. |
+| L4 | Functions and methods | Document contracts for public APIs, cross-boundary interfaces, and internal functions with non-obvious behavior. |
+| L5 | Local implementation | Explain tricky algorithms, special cases, and hidden constraints inline whenever the code can't speak for itself. |
 
 ### 4.1 Architecture and module documentation (L0–L1)
 
-Maintain a project architecture overview. Major subsystems MUST have discoverable module documentation, such as a `README.md` in the module directory. [Framework design](../Design.md)
+Keep a top-level architecture overview ([Framework design](../Design.md)), and give major subsystems discoverable module docs such as a local `README.md`. Cover whichever topics apply:
 
-Module documentation covers the relevant topics.
+- **Responsibilities** — what the module owns.
+- **Non-Responsibilities** — what is out of scope.
+- **Entry Points** — main entry points.
+- **Dependencies** — what it depends on and in which direction.
+- **Data Flow** — how data moves through it.
+- **Lifecycle** — stages and transitions.
+- **Threading Model** — concurrency and thread affinity.
+- **Ownership** — who owns which resources.
+- **Invariants** — conditions that must always hold.
+- **Failure Handling** — error reporting and recovery.
+- **Related Documents** — linked specs or design notes.
 
-- Responsibilities (what the module owns).
-- Non-Responsibilities (what lies outside its scope).
-- Entry Points (primary entry points).
-- Dependencies (relationships and their direction).
-- Data Flow (where data flows).
-- Lifecycle (relevant stages and transitions).
-- Threading Model (concurrency and thread requirements).
-- Ownership (resource ownership).
-- Invariants (conditions that must hold).
-- Failure Handling (error handling and recovery).
-- Related Documents (associated technical documentation).
+Significant architecture decisions SHOULD have an architecture decision record (ADR) covering context, decision, rationale, and consequences.
 
-Significant architecture decisions SHOULD have an architecture decision record (ADR) describing the context, decision, rationale and consequences.
-
-Keep specifications shared across processes, languages, dynamic libraries or plugins in one authoritative document or interface declaration. Reference that source from other locations where the contract applies.
+Keep specs shared across processes, languages, dynamic libraries, or plugins in a single authoritative doc or interface header, and point to it from everywhere else instead of duplicating the contract.
 
 ### 4.2 File comments (L2)
 
-Where a file header is needed, summarize its responsibility, important limits and relevant modules or design documents.
+When a file needs a header comment, briefly summarize its role, key limits, and related modules or design docs. C and C++ headers follow the Doxygen file header format in the [Header file documentation standard](../CodingStandards/HeaderDocumentation.md).
 
-Follow the required Doxygen file header format for C and C++ headers. [Header file documentation standard](../CodingStandards/HeaderDocumentation.md)
-
-License declarations MUST follow the project's actual licensing and copyright policies. Use the actual applicable identifier where the project uses SPDX.
-
-Preserve the license applicable to the file when adapting an example.
-
-Maintain authorship and revision history outside ordinary file headers. Retain information required by law or license terms. [Copyright and file format](../Development.md#copyright-and-file-format)
+License headers MUST follow the project's actual copyright and licensing rules (using the real SPDX identifier where applicable, and preserving the file's actual license when adapting examples). Don't maintain author lists or revision logs inside regular file headers—leave only what law or license terms require. See [Copyright and file format](../Development.md#copyright-and-file-format).
 
 ### 4.3 Type, function and interface comments (L3–L4)
 
-Public interface documentation MUST let callers understand observable behavior and correct usage without reading the implementation.
+Public interface docs MUST give callers enough to understand observable behavior and correct usage without reading the implementation.
 
-Place the documentation on the authoritative declaration visible to callers. Use implementation comments for implementation rationale and local constraints. Document consumer methods, Blueprint entry points, types, values and declarations used by consumers or derived types in English, on the declaration.
+Put contract documentation on the authoritative declaration callers see, reserving implementation comments for internal rationale and local constraints. Write English declaration docs for consumer methods, Blueprint entry points, types, values, and anything callers or subclasses rely on.
 
-State each applicable contract. Details that types or the published contract already express fully can be left to those sources.
+Cover every applicable row below, skipping anything already stated unambiguously by the types or published contract:
 
 | Contract | Required information where applicable |
 | --- | --- |
-| Behavior and parameters | Behavior, input ranges, units, encoding, and the meaning of null and special values. |
-| Results and errors | Return values, exceptions or error codes, partial success, state after failure and recovery. |
-| Preconditions and postconditions | Conditions that callers must satisfy and guarantees after the call completes. |
-| Ownership and lifetime | Allocation and release responsibilities, borrowing, validity and handle invalidation. |
-| Concurrency and reentrancy | Thread safety, thread affinity, lock requirements, callback threads, blocking and reentrancy restrictions. |
-| Side effects and state | External I/O, global state, events, resource consumption and state transitions. |
-| Complexity and timing | Complexity, timeouts, cancellation, ordering or performance guarantees that materially affect callers. |
-| Compatibility and security | API, ABI or protocol stability, deprecation and migration, trust boundaries and security preconditions. |
+| Behavior and parameters | What it does, valid ranges, units, encoding, and meaning of null or special values. |
+| Results and errors | Return values, exceptions or error codes, partial success, post-failure state, and recovery. |
+| Preconditions and postconditions | What callers must guarantee beforehand and what holds once the call finishes. |
+| Ownership and lifetime | Allocation/release responsibility, borrowing rules, validity, and handle invalidation. |
+| Concurrency and reentrancy | Thread safety, thread affinity, locking rules, callback threads, blocking, and reentrancy limits. |
+| Side effects and state | External I/O, global state, events, resource usage, and state transitions. |
+| Complexity and timing | Algorithmic cost, timeouts, cancellation, ordering, or performance guarantees that matter to callers. |
+| Compatibility and security | API/ABI/protocol stability, deprecation and migration, trust boundaries, and security preconditions. |
 
-Use native or project-selected documentation tools and formats, such as Doxygen for C/C++ or PEP 257 docstrings for Python.
-
-Use the header standard's required Doxygen forms and fields for C and C++ declaration documentation. [Header file documentation standard](../CodingStandards/HeaderDocumentation.md)
-
-Simple, unambiguous internal accessors defined only in implementation files can rely on their names.
+Use the project's standard doc format for each language (Doxygen for C/C++, PEP 257 docstrings for Python), following the required Doxygen forms in the [Header file documentation standard](../CodingStandards/HeaderDocumentation.md). Trivial, self-explanatory internal accessors defined solely in `.cpp` files don't need comments.
 
 ### 4.4 Local implementation comments (L5)
 
-Record necessary non-obvious information next to the relevant implementation in these cases, including in inline and template bodies defined in headers.
+Add brief inline notes next to non-obvious implementation code (including inline and template definitions in headers) when dealing with:
 
-- Key reasoning in complex algorithms.
+- Non-trivial reasoning in complex algorithms.
 - Special branches and edge cases.
-- Synchronization mechanisms and lock order.
-- Memory or resource safety reasoning.
-- Platform compatibility handling.
+- Synchronization rules and lock ordering.
+- Memory or resource safety assumptions.
+- Platform-specific quirks.
 - Temporary workarounds.
-- Performance optimizations with a material impact.
+- Performance optimizations with real impact.
 
-For a long explanation, summarize it in the code and reference the fuller design document, test or benchmark.
+If an explanation gets long, summarize the gist inline and link to the design doc, test, or benchmark.
 
 ## 5. Additional requirements for cross-boundary and plugin interfaces
 
-Multiple executables and independently released plugins have greater compatibility and lifecycle risks at their boundaries.
-
-Authoritative interface documentation MUST cover the applicable information below.
+Boundaries between separate executables and independently released plugins carry much higher compatibility and lifetime risk, so authoritative interface docs MUST cover whichever areas apply:
 
 | Boundary | Required information |
 | --- | --- |
-| Plugin lifecycle | Loading, initialization, operation, shutdown and unload order. Constraints involving active calls, callbacks and background tasks during unload. |
-| API / ABI | Versions, stability commitments, calling conventions, data layout, extension rules and compatibility strategy. |
-| Cross-module resources | Allocation and release responsibilities, release functions, handle validity, error propagation and exception handling within the owning module. |
-| IPC / network protocols | Message formats, version negotiation, encoding, ordering, timeouts, retries, idempotency and unknown message handling. |
-| CLI and configuration | Argument and configuration semantics, configuration defaults and precedence, exit codes, output conventions and migration. |
-| Events and asynchronous work | Calling threads, event order, reentrancy, cancellation, completion notifications and failure handling. |
-| Security boundaries | Input trust levels, permission requirements, validation location, isolation assumptions and safe failure behavior. |
+| Plugin lifecycle | Load, init, run, stop, and unload ordering, plus rules for in-flight calls, callbacks, and background work during unload. |
+| API / ABI | Versions, stability guarantees, calling conventions, data layout, extension rules, and compatibility policy. |
+| Cross-module resources | Who allocates and frees, release functions, handle lifetimes, error propagation, and exception handling inside the owning module. |
+| IPC / network protocols | Message formats, version negotiation, encoding, ordering, timeouts, retries, idempotency, and unknown-message handling. |
+| CLI and configuration | Flags, config keys, defaults and precedence, exit codes, output format, and migration. |
+| Events and asynchronous work | Calling threads, event ordering, reentrancy, cancellation, completion callbacks, and failure handling. |
+| Security boundaries | Input trust levels, required permissions, validation points, isolation assumptions, and fail-safe behavior. |
 
-Changes that affect these contracts MUST update the authoritative documentation and follow project compatibility rules for review, testing and any necessary migration or version management.
-
-Compatibility and security guarantees require safeguards beyond comments.
+Any change affecting these contracts MUST update the authoritative docs and follow project rules for review, testing, versioning, and migration. Comments alone never guarantee compatibility or security.
 
 ## 6. Semantic comment tags
 
-Use consistent uppercase tags for important implementation constraints, temporary changes and technical debt.
-
-Tags are project conventions. A language's documentation tool MAY treat them as ordinary comment text.
+Use consistent uppercase tags to call out important constraints, workarounds, and technical debt. These are project conventions; doc generators MAY treat them as plain text.
 
 | Tag | Use |
 | --- | --- |
-| `NOTE:` | Non-obvious additional information. |
-| `RATIONALE:` | Reasons and trade-offs behind a design decision. |
-| `TODO:` | Specific work yet to be completed. |
-| `FIXME:` | A known defect or incorrect behavior. |
-| `HACK:` | A temporary implementation compromise. |
-| `WORKAROUND:` | A measure that works around an external defect. |
-| `WARNING:` | An important risk when calling or modifying code. |
-| `INVARIANT:` | A condition that must remain true. |
-| `SAFETY:` | Safety preconditions and reasoning about correctness. |
-| `SECURITY:` | Security constraints and trust boundaries. |
-| `LOCKING:` | Synchronization, lock coverage and lock order. |
-| `LIFETIME:` | Object lifecycle and validity. |
-| `OWNERSHIP:` | Resource ownership. |
-| `PERF:` | A non-obvious performance design or reason for an optimization. |
-| `COMPAT:` | A compatibility constraint. |
-| `ABI:` | A binary interface restriction. |
-| `DEPRECATED:` | Deprecation rationale and migration path. |
-| `SEE:` | Related code, tests or design documentation. |
+| `NOTE:` | Non-obvious context worth knowing. |
+| `RATIONALE:` | Why a design choice or trade-off was made. |
+| `TODO:` | Concrete remaining work. |
+| `FIXME:` | Known bug or broken behavior. |
+| `HACK:` | Temporary compromise in the implementation. |
+| `WORKAROUND:` | Code working around an external bug. |
+| `WARNING:` | Real hazard when calling or changing this code. |
+| `INVARIANT:` | Condition that must always remain true. |
+| `SAFETY:` | Safety preconditions and correctness reasoning. |
+| `SECURITY:` | Security constraint or trust boundary. |
+| `LOCKING:` | Synchronization rules, lock coverage, and lock order. |
+| `LIFETIME:` | Object lifetime and validity rules. |
+| `OWNERSHIP:` | Resource ownership rules. |
+| `PERF:` | Non-obvious performance constraint or optimization reason. |
+| `COMPAT:` | Compatibility constraint. |
+| `ABI:` | Binary interface restriction. |
+| `DEPRECATED:` | Why something is deprecated and how to migrate. |
+| `SEE:` | Pointer to related code, tests, or design docs. |
 
 ### 6.1 Tag management
 
-Choose a tag that matches the meaning and include the explanation.
+Pick the tag that matches the situation and explain it clearly:
 
-Long-lived `TODO`, `FIXME`, `HACK` and `WORKAROUND` comments MUST reference a trackable issue or equivalent task record.
-
-For a temporary workaround, describe the cause and removal condition. If the condition is unknown, record what needs confirmation.
-
-Use `DEPRECATED` with the language's deprecation mechanism and describe the replacement interface or migration path when one exists.
-
-Follow the project's security reporting and restricted tracking process for security issues.
+- Long-lived `TODO`, `FIXME`, `HACK`, and `WORKAROUND` comments MUST reference a tracked issue or equivalent task ID.
+- Workarounds must state what caused them and when they can be removed (or what still needs confirming if the removal condition isn't known yet).
+- Pair `DEPRECATED` with the language's deprecation attribute and point to the replacement or migration path if one exists.
+- Report and track security bugs through the project's restricted security process rather than public comments.
 
 ### 6.2 Tag format
 
@@ -228,9 +199,7 @@ TAG: explanation
 TAG(issue-reference): explanation
 ~~~
 
-Issue numbers, documentation paths and other references MUST identify existing records.
-
-Names and issue numbers in the following examples are placeholders.
+Issue numbers, file paths, and other references MUST point to real records (names and numbers in the examples below are placeholders).
 
 ## 7. Comment examples
 
@@ -325,36 +294,28 @@ if (Plugin == nullptr)
 
 ### 8.1 Prohibited comments
 
-Exclude the following from submissions.
+Keep the following out of submissions:
 
-- Comments that are known to be wrong or that disagree with actual behavior.
-- Redundant comments added just to increase comment coverage.
-- Long-lived technical debt tags without context.
-- Security or compatibility commitments that disagree with actual behavior.
-- Comments that conceal unresolved security defects.
-- Unverified claims about safety, security or thread safety used to bypass review.
+- Comments known to be wrong or out of sync with actual behavior.
+- Boilerplate comments added only to pad comment coverage.
+- Long-lived tech-debt tags with no context.
+- Security or compatibility claims that don't match what the code actually does.
+- Comments that gloss over unresolved security bugs.
+- Unverified safety, security, or thread-safety claims used to wave off review.
 
 ### 8.2 Third-party and generated code
 
-Third-party dependencies and generated code are generally exempt from manual commenting requirements.
-
-Preserve upstream source when the only purpose of an edit would be to meet this standard.
-
-Maintain generated code documentation in the generator template, protocol definition or other source file that owns it.
-
-Legal, license and upstream requirements take precedence.
+Third-party code and generated files are generally exempt from manual commenting rules. Don't modify upstream source solely to satisfy this standard—keep generated-code docs in the template, protocol definition, or source that produces them. Legal, license, and upstream terms always take precedence.
 
 ## 9. Code review and automated checks
 
 ### 9.1 Code review
 
-Authors MUST take responsibility for comments and documentation affected by new or changed code.
+Authors MUST keep comments and docs in sync with any code they add or change, and reviewers MUST verify the applicable items below based on scope (see [Local checks](../Development.md#run-the-local-checks)):
 
-Reviewers MUST check the relevant items based on the impact of the change. [Local checks](../Development.md#run-the-local-checks)
-
-- [ ] Do new or changed public interfaces have accurate, complete documentation of their applicable contracts?
-- [ ] Do new or changed C and C++ headers and declarations meet the header standard's applicable documentation requirements?
-- [ ] Are important threading, lifetime, security and compatibility constraints explicit and verifiable?
-- [ ] Do the comments, code, tests, examples and related architecture documents agree?
-- [ ] Are debt and workarounds traceable, with clear removal conditions or items to confirm?
-- [ ] Are there obsolete, duplicated or misleading comments, or information that should stay private?
+- [ ] Do new or changed public interfaces accurately document all applicable contracts?
+- [ ] Do new or changed C/C++ headers and declarations satisfy the header documentation standard?
+- [ ] Are key threading, lifetime, security, and compatibility constraints clear and verifiable?
+- [ ] Do comments, code, tests, examples, and architecture docs all agree?
+- [ ] Are tech debt and workarounds tracked, with clear removal conditions or open questions?
+- [ ] Are stale, duplicate, misleading, or sensitive comments removed?

@@ -10,25 +10,25 @@ English | [简体中文](README.zh-CN.md) <img src="Docs/Assets/Logo.png" alt="U
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Release](https://img.shields.io/github/v/release/Nelaric/UnrealModFramework?include_prereleases&display_name=tag)](https://github.com/Nelaric/UnrealModFramework/releases)
 
-UnrealModFramework (UMF) is a set of Unreal Engine plugins and build tools for games that opt into modding. The game team chooses the extension points. Authors work in a separate UE project with a game-specific SDK. Players install a compatible `.mod` file.
+UnrealModFramework (UMF) is a collection of Unreal Engine plugins and build tools for games that want built-in mod support. Game teams decide which extension points to expose, mod authors build in a separate UE project using a game-specific SDK, and players install compatible `.mod` archives.
 
 [Game quick start](Docs/GettingStarted/GameDeveloper.md) · [First Mod](Docs/GettingStarted/ModAuthor.md) · [Documentation](Docs/README.md) · [FAQ](Docs/FAQ.md)
 
 ## Who can use it?
 
-- **Game teams** integrate `ModFramework` into a UE C++ project. One set of C++ and Blueprint declarations drives host bindings and SDK generation. The game controls discovery, permissions and when extensions can affect play.
-- **Mod authors** need the game's SDK and matching Editor. Use published behavior parents in Blueprints, write C++20 compiled to WebAssembly (WASM), contribute cooked content, or combine them. Private game source is unnecessary.
-- **Players** follow the game's installation policy. A game must integrate UMF first. Copying this repository into an arbitrary released UE game cannot add support.
+- **Game teams** add `ModFramework` to a UE C++ project. A single set of C++ and Blueprint declarations generates both host bindings and the author SDK, while the game keeps control over mod discovery, permissions, and when extensions take effect.
+- **Mod authors** only need the game's SDK and a matching Unreal Editor—no private game source required. You can subclass published Blueprint behaviors, write C++20 compiled to WebAssembly (WASM), ship cooked assets, or mix all three.
+- **Players** follow each game's installation policy. A game has to integrate UMF first; dropping this repository into an arbitrary shipped UE game will not add mod support.
 
 ### What the framework connects
 
-- Call typed game APIs, extend an operation with a synchronous Hook or subscribe to an Event.
-- Register content in slots, apply World Patches at approved anchors and share services in a World.
-- Package locally, select versions and validate archives. Add the sibling `ModExtensions_Distribution` plugin for accounts, downloads, imports, profiles and publishing.
+- Call typed game APIs, hook into operations synchronously, or subscribe to events.
+- Register assets in content slots, apply World Patches at approved anchors, and share services within a World.
+- Package mods locally, pick active versions, and verify archives. Add the sibling `ModExtensions_Distribution` plugin if you also want accounts, downloads, imports, profiles, and publishing.
 
 ## One operation, two projects
 
-In this illustrative example a game Actor `AScoreBoard` publishes a read operation and opens only the Post stage of a score change.
+Here is a quick example: a game Actor `AScoreBoard` exposes a read operation and opens only the `Post` stage of a score change.
 
 ~~~cpp
 MOD_EXPORT_API()
@@ -38,7 +38,7 @@ MOD_EXPORT_HOOK(NoPre, NoOn)
 int32 ChangeScore(int32 Delta);
 ~~~
 
-A WASM Mod derives directly from `UScoreBoardModBehavior` in the generated SDK. When gameplay calls `ChangeScore`, this override reads the updated score from the same Actor.
+A WASM Mod inherits straight from `UScoreBoardModBehavior` in the generated SDK. Whenever gameplay calls `ChangeScore`, this override reads the updated score from that same Actor.
 
 ~~~cpp
 void Hook_PostChangeScore() override
@@ -49,15 +49,15 @@ void Hook_PostChangeScore() override
 
 ## Quick start
 
-1. **Game** — [Install the plugin and expose the scoreboard](Docs/GettingStarted/GameDeveloper.md). Build the Editor target and choose **Mod → 生成 Mod SDK** in the Level Editor.
-2. **Author** — [Create ScoreEcho](Docs/GettingStarted/ModAuthor.md) in an empty project. Install the supplied SDK and choose **打包Mod**. A C++ Mod needs the SDK's WASM headers and compiler. Blueprints need matching behavior types in the SDK and game, plus a target cook.
-3. **In game** — Install the file from `Saved/PackagedMods/`, start a fresh game session and trigger the score change. [Troubleshooting](Docs/Troubleshooting.md)
+1. **Game** — [Install the plugin and expose the scoreboard](Docs/GettingStarted/GameDeveloper.md). Build the Editor target, then choose **Mod → 生成 Mod SDK** in the Level Editor.
+2. **Author** — [Create ScoreEcho](Docs/GettingStarted/ModAuthor.md) in a blank project, install the supplied SDK, and choose **打包Mod**. C++ Mods rely on the SDK's WASM headers and compiler; Blueprints need matching behavior types in both the SDK and the game, plus a target cook.
+3. **In game** — Install the file from `Saved/PackagedMods/`, start a fresh game session, and trigger the score change. If something goes wrong, check [Troubleshooting](Docs/Troubleshooting.md).
 
 ## Requirements and status
 
-UMF is in beta. UE 5.6.1 is the development baseline. Later UE builds are targets that need separate qualification. Match the SDK to the game release and exact Editor build. Use [Releases](https://github.com/Nelaric/UnrealModFramework/releases) and the corresponding Git tag for a published version. Branch docs describe that checkout.
+UMF is in beta, with UE 5.6.1 as the development baseline. Newer UE builds are planned targets that still need separate qualification. Match the SDK to both the game release and the exact Editor build. For a published version, grab the matching Git tag from [Releases](https://github.com/Nelaric/UnrealModFramework/releases); docs on a branch describe that checkout.
 
-Game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64 and iOS/iPadOS ARM64 devices. Pure WASM packages can span compatible targets. Including UE assets ties the whole package to a single target and backend. [Compatibility and limitations](Docs/Compatibility.md) · [Migration](Docs/Migration.md)
+Supported game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. Pure WASM packages work across compatible targets, while including UE assets ties the whole package to one target and backend. See [Compatibility and limitations](Docs/Compatibility.md) and [Migration](Docs/Migration.md).
 
 ## Documentation
 
@@ -71,10 +71,10 @@ Game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64 a
 
 ## Security
 
-The host interprets WASM through Wasmtime/Pulley with restricted imports. Blueprint execution and cooked asset loading run in UE, outside that sandbox. Review the source of each package, approve exact cooked archives and limit exported operations. [Trust and permissions](Docs/Security.md)
+The host interprets WASM through Wasmtime/Pulley with restricted imports. Blueprint execution and cooked asset loading still run in UE outside that sandbox, so verify where each package comes from, approve specific cooked archives, and keep exported operations limited. See [Trust and permissions](Docs/Security.md).
 
 ## Community and license
 
-Search [Issues](https://github.com/Nelaric/UnrealModFramework/issues) for known problems or [file a report](https://github.com/Nelaric/UnrealModFramework/issues/new/choose). See the [contribution guide](CONTRIBUTING.md) for changes and review.
+Check [Issues](https://github.com/Nelaric/UnrealModFramework/issues) for known problems or [file a report](https://github.com/Nelaric/UnrealModFramework/issues/new/choose). See the [contribution guide](CONTRIBUTING.md) for patch submission and review guidelines.
 
-Project-authored material uses the MIT License unless stated otherwise. Unreal Engine and third-party material retain their own terms. [License](LICENSE) · [Copyright and third-party notices](NOTICE.md)
+Code and docs written for this project are under the MIT License unless noted otherwise. Unreal Engine and third-party components keep their own terms. [License](LICENSE) · [Copyright and third-party notices](NOTICE.md)
