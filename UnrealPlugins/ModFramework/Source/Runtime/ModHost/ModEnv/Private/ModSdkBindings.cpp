@@ -26,7 +26,7 @@ namespace
 FVisitParents VisitParents = nullptr;
 FDescribeClass DescribeClass = nullptr;
 FReadCatalog CatalogSource = nullptr;
-TUniquePtr<FGameCatalog> Catalog;
+TUniquePtr<FGameCatalog> CompiledGameCatalog;
 
 bool IsPublishedParent(const UClass* Parent, Env::EScope Scope)
 {
@@ -71,7 +71,7 @@ const FGameCatalog* GetGameCatalog()
 	{
 		return nullptr;
 	}
-	if (!Catalog)
+	if (!CompiledGameCatalog)
 	{
 		TSharedPtr<FJsonObject> Document;
 		auto Parsed = MakeUnique<FGameCatalog>();
@@ -82,9 +82,9 @@ const FGameCatalog* GetGameCatalog()
 			UE_LOG(LogTemp, Error, TEXT("Invalid compiled SDK catalog: %s"), *Error);
 			return nullptr;
 		}
-		Catalog = MoveTemp(Parsed);
+		CompiledGameCatalog = MoveTemp(Parsed);
 	}
-	return Catalog.Get();
+	return CompiledGameCatalog.Get();
 }
 
 FCatalogRegistration::FCatalogRegistration(FReadCatalog Read)
@@ -98,7 +98,7 @@ FCatalogRegistration::FCatalogRegistration(FReadCatalog Read)
 
 FCatalogRegistration::~FCatalogRegistration()
 {
-	Catalog.Reset();
+	CompiledGameCatalog.Reset();
 	CatalogSource = nullptr;
 }
 
@@ -261,14 +261,14 @@ bool FArguments::ReserveField(int32 Size)
 
 void FArguments::AddText(const FString& Text)
 {
-	constexpr int32 MaxTextBytes = 4096;
-	if (!bValid || Text.Len() > MaxTextBytes)
+	constexpr int32 MaxSdkTextBytes = 4096;
+	if (!bValid || Text.Len() > MaxSdkTextBytes)
 	{
 		bValid = false;
 		return;
 	}
 	const FTCHARToUTF8 UTF8(*Text, Text.Len());
-	if (UTF8.Length() > MaxTextBytes || (UTF8.Length() && std::memchr(UTF8.Get(), 0, UTF8.Length())))
+	if (UTF8.Length() > MaxSdkTextBytes || (UTF8.Length() && std::memchr(UTF8.Get(), 0, UTF8.Length())))
 	{
 		bValid = false;
 		return;
