@@ -9,6 +9,7 @@
 #include "ModStaticMeshFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Serialization/MemoryReader.h"
+#include "SkeletalMesh/ModSkeletalMeshFormat.h"
 #include "Texture/ModMediaValidation.h"
 #include "Texture/ModTextureFormat.h"
 #include "UObject/FrameworkObjectVersion.h"
@@ -338,8 +339,8 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 	return !Reader.IsError() && bVirtual == (Description.TileSize != 0) && (!bHighQuality || bHasHighQualitySetting);
 }
 
-bool AllowsStaticMeshStreaming(const FPortablePackage& Package, const FPortableExport& Object,
-                               TConstArrayView<FPropertySpan> Spans)
+bool AllowsMeshStreaming(const FPortablePackage& Package, const FPortableExport& Object,
+                         TConstArrayView<FPropertySpan> Spans, bool bSkeletal)
 {
 	// Omitted residency flags must inherit the native mesh defaults.
 	if (Object.Class >= 0 || Object.Template >= 0 || Object.Super || Object.ScriptStart)
@@ -347,8 +348,10 @@ bool AllowsStaticMeshStreaming(const FPortablePackage& Package, const FPortableE
 		return false;
 	}
 	const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
+	const TCHAR* MeshClass = bSkeletal ? TEXT("SkeletalMesh") : TEXT("StaticMesh");
+	const TCHAR* DefaultName = bSkeletal ? TEXT("Default__SkeletalMesh") : TEXT("Default__StaticMesh");
 	if (Defaults.Outer != Package.Imports[-Object.Class - 1].Outer || Defaults.ClassPackage != TEXT("/Script/Engine") ||
-	    Defaults.ClassName != TEXT("StaticMesh") || Defaults.ObjectName != TEXT("Default__StaticMesh"))
+	    Defaults.ClassName != MeshClass || Defaults.ObjectName != DefaultName)
 	{
 		return false;
 	}
@@ -358,15 +361,27 @@ bool AllowsStaticMeshStreaming(const FPortablePackage& Package, const FPortableE
 		{
 			continue;
 		}
-		// Both source settings are editor-only. The resource carries
-		// their sole runtime representation.
-		if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase) ||
-		    Span.Name.Equals(TEXT("NumStreamedLODs"), ESearchCase::IgnoreCase))
+		// The resource is the sole runtime representation of editor
+		// streaming settings.
+		if (bSkeletal)
+		{
+			if (Span.Name.Equals(TEXT("LODSettings"), ESearchCase::IgnoreCase) ||
+			    Span.Name.Equals(TEXT("bOverrideLODStreamingSettings"), ESearchCase::IgnoreCase) ||
+			    Span.Name.Equals(TEXT("bSupportLODStreaming"), ESearchCase::IgnoreCase) ||
+			    Span.Name.Equals(TEXT("MaxNumStreamedLODs"), ESearchCase::IgnoreCase) ||
+			    Span.Name.Equals(TEXT("MaxNumOptionalLODs"), ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
+		else if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase) ||
+		         Span.Name.Equals(TEXT("NumStreamedLODs"), ESearchCase::IgnoreCase))
 		{
 			return false;
 		}
 		if (Span.Name.Equals(TEXT("NeverStream"), ESearchCase::IgnoreCase) ||
-		    Span.Name.Equals(TEXT("bAllowCPUAccess"), ESearchCase::IgnoreCase) ||
+		    Span.Name.Equals(bSkeletal ? TEXT("bEnablePerPolyCollision") : TEXT("bAllowCPUAccess"),
+		                     ESearchCase::IgnoreCase) ||
 		    Span.Name.Equals(TEXT("bGlobalForceMipLevelsToBeResident"), ESearchCase::IgnoreCase))
 		{
 			if (Span.Type != TEXT("BoolProperty") || Span.ArrayIndex || Span.bBoolValue)
@@ -448,7 +463,7 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 			return false;
 		}
 		if (Slot.Kind == TEXT("StaticMesh") && Slot.Version == StaticMeshIR::StreamableVersion &&
-		    !AllowsStaticMeshStreaming(Package, Object, Spans))
+		    !AllowsMeshStreaming(Package, Object, Spans, false))
 		{
 			Error = TEXT("Static mesh properties require resident LODs.");
 			return false;
@@ -477,10 +492,18 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 		{
 			return AnimWire::ValidateAnimationLayout(Package, Object, Slot, Spans, Error);
 		}
-		if (Slot.Kind == TEXT("SkeletalMesh") && !CheckCollisionTail(Object, Spans, I))
+		if (Slot.Kind == TEXT("SkeletalMesh"))
 		{
-			Error = TEXT("The skeletal mesh collision flag and object references disagree.");
-			return false;
+			if (Slot.Version == SkeletalMeshIR::StreamableVersion && !AllowsMeshStreaming(Package, Object, Spans, true))
+			{
+				Error = TEXT("Skeletal mesh properties require resident LODs.");
+				return false;
+			}
+			if (!CheckCollisionTail(Object, Spans, I))
+			{
+				Error = TEXT("The skeletal mesh collision flag and object references disagree.");
+				return false;
+			}
 		}
 	}
 	return true;

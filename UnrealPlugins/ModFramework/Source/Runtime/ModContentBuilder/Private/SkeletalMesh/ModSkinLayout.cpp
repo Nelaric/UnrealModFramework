@@ -68,6 +68,7 @@ struct FLayoutPass
 			{
 				continue;
 			}
+			// The first copy retains the header, streaming limits and parents.
 			Writer.Serialize(const_cast<uint8*>(Input.GetData()) + Copied, Start - Copied);
 			FLayout Layout;
 			if (!PlanLod(Lod, Limit, Layout, IsCancelled, Error) ||
@@ -100,8 +101,11 @@ bool FitSlot(FPortablePackage& Package, int32 Owner, FResourceSlot& Slot, FLayou
 {
 	FMemoryReaderView Reader(MakeArrayView(Slot.Input), true);
 	SkeletalMeshIR::FHeader Header;
-	if (Slot.Version != SkeletalMeshIR::Version || Slot.Input.Num() > SkeletalMeshIR::MaxBytes ||
-	    !Header.Serialize(Reader) || Pass.Limit <= 0 || Header.BoneCount * 4 > Reader.TotalSize() - Reader.Tell())
+	SkeletalMeshIR::FStreaming Streaming;
+	const bool bStreamable = Slot.Version == SkeletalMeshIR::StreamableVersion;
+	if ((Slot.Version != SkeletalMeshIR::Version && !bStreamable) || Slot.Input.Num() > SkeletalMeshIR::MaxBytes ||
+	    !Header.Serialize(Reader) || (bStreamable && !Streaming.Serialize(Reader, Header)) || Pass.Limit <= 0 ||
+	    Header.BoneCount * 4 > Reader.TotalSize() - Reader.Tell())
 	{
 		Error = TEXT("Invalid skeletal mesh descriptor or device bone limit.");
 		return false;

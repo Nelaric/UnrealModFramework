@@ -64,6 +64,8 @@ Revision 1 resources still load fully resident. Single-LOD assets and meshes tha
 
 ## Portable skeletal meshes
 
+Revision 2 resources retain every LOD. When UE mesh streaming is enabled, the game uses the mesh's per-platform overrides, then the assigned LOD settings asset, then the game's renderer default. Detailed LODs can stream from Pak or IoStore. The coarsest LOD always stays resident. With streaming disabled, all LODs stay resident. Single-LOD meshes and meshes with explicit residency or per-poly collision keep the fully resident revision 1 format.
+
 The game fits each LOD to the renderer's bone limit per draw. Sections within that limit keep their layout. For larger sections the game removes unused bones, then splits draws in triangle order when necessary. Vertices shared by multiple draws retain their skin weights, alternate weight profiles, attributes, cloth mappings, morph deltas and material overrides. Existing revision 1 mesh resources use this path automatically.
 
 Each draw must fit the bones referenced by the base weights and all alternate profiles. If even one triangle exceeds the limit, the game rejects the package with a diagnostic. Splitting can increase draw calls and vertex counts. The game preserves the number of bone influences per vertex.

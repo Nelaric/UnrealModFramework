@@ -28,8 +28,12 @@ namespace ModContent::SkeletalMeshIR
 MODCONTENTFORMAT_API bool RemapMaterials(const FPortablePackage& Package, FPortableExport& Object,
                                          TConstArrayView<TArray<int32>> Sections);
 
-/// Slot version accepted by both the compiler and the runtime.
+/// Resident geometry without a streaming descriptor.
 inline constexpr uint32 Version = 1;
+/// Geometry with per-platform limits between the header and bone parents.
+inline constexpr uint32 StreamableVersion = 2;
+/// Inherit the host game's skeletal mesh LOD streaming policy.
+inline constexpr uint8 HostDefault = 255;
 /// Input and output limits for a single mesh, in bytes.
 inline constexpr int32 MaxBytes = 256 * 1024 * 1024;
 /// Total number of vertices admitted per LOD, before any buffer allocations.
@@ -40,7 +44,7 @@ inline constexpr int32 MaxIndices = 6 * 1024 * 1024;
 inline constexpr int32 MaxSections = 8192;
 /// Upper bound on imported levels of detail.
 inline constexpr int32 MaxLods = 8;
-/// Platform order for authored vertex attribute masks.
+/// Wire order for vertex attribute masks and LOD streaming limits.
 inline constexpr const TCHAR* Platforms[] = {TEXT("Windows"), TEXT("Linux"), TEXT("Mac"), TEXT("IOS"), TEXT("Android")};
 
 /// Author-specified LOD build properties.
@@ -99,6 +103,51 @@ struct FHeader
 		return !Ar.IsError() && LodCount > 0 && LodCount <= MaxLods && BoneCount > 0 && BoneCount <= MAX_uint16 &&
 		       MaterialCount > 0 && MaterialCount <= MAX_uint16 && MorphCount >= 0 && MorphCount <= 4096 &&
 		       ClothCount >= 0 && ClothCount <= MAX_int16 && MobileBias >= 0 && MobileBias <= 255 && HasColors <= 1;
+	}
+};
+
+/// Optional LOD streaming policy for version two.
+struct FStreaming
+{
+	/// Each platform stores zero, a streamed LOD count or HostDefault.
+	uint8 Limits[UE_ARRAY_COUNT(Platforms)]{};
+
+	/** @brief Checks for a streaming request on any target.
+	 * @return True for an explicit count or an inherited policy.
+	 */
+	bool IsRequested() const
+	{
+		for (uint8 Limit : Limits)
+		{
+			if (Limit)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @brief Transfers one limit per platform in wire order.
+	 * @param Ar Archive positioned immediately after the header.
+	 * @param Header Validated mesh counts.
+	 * @return False on truncation or a noncanonical streaming policy.
+	 * @post The coarsest LOD always remains resident on success.
+	 */
+	bool Serialize(FArchive& Ar, const FHeader& Header)
+	{
+		if (Header.LodCount < 2 || Header.LodCount > MaxLods)
+		{
+			return false;
+		}
+		for (uint8& Limit : Limits)
+		{
+			Ar << Limit;
+			if (Ar.IsError() || (Limit != HostDefault && Limit >= Header.LodCount))
+			{
+				return false;
+			}
+		}
+		return IsRequested();
 	}
 };
 

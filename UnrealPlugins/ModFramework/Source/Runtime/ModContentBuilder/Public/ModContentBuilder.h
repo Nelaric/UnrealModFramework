@@ -57,6 +57,10 @@ struct FModPlatformProfile
 	bool bNanite = false;
 	/// Desktop skeletal meshes include the mobile minimum LOD field.
 	bool bKeepSkeletalMobileMinLOD = false;
+	/// The host manager allows skeletal mesh LOD streaming.
+	bool bSkeletalMeshStreaming = false;
+	/// Renderer default for skeletal meshes without an authored override.
+	bool bStreamSkeletalMeshLodsByDefault = false;
 	/// Maximum size of a skin section bone map.
 	int32 MaxSkinBones = 0;
 	/// Whether the GPU skin vertex factory supports variable influence counts.

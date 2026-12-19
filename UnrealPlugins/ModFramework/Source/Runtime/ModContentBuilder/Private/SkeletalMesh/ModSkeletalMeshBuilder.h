@@ -9,7 +9,7 @@
 /// Native game-side resource builders.
 namespace ModContent
 {
-/** @brief Builds inline LOD streams without loading source UObjects.
+/** @brief Builds resident and streamable LODs without source UObjects.
  * @param Slot Vertex, section and deformation input.
  * @param Profile Captured GPU skin and rendering capabilities.
  * @param Out Receives cooked data when every LOD succeeds.

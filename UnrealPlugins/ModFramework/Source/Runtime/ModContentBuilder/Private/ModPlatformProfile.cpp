@@ -9,11 +9,13 @@
 #include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
+#include "Engine/RendererSettings.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/Texture.h"
 #include "GPUSkinPublicDefs.h"
 #include "GPUSkinVertexFactory.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProperties.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/Parse.h"
@@ -54,10 +56,54 @@ void CaptureMeshSettings(FModPlatformProfile& Profile)
 	Profile.RecomputeTangents = ReadProfileSetting(TEXT("r.SkinCache.RecomputeTangents"), 2);
 }
 
-void CaptureStaticMeshStreaming(FModPlatformProfile& Profile, const FStreamingManagerCollection* Streaming)
+bool StreamSkeletalMeshLodsByDefault()
 {
-	if (!Streaming || !ReadProfileSetting(TEXT("r.MeshStreaming"), 0) ||
-	    !Streaming->IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::StaticMesh) || !GConfig ||
+	const FPerPlatformBool& Setting = GetDefault<URendererSettings>()->bStreamSkeletalMeshLODs;
+	const FString Platform(FPlatformProperties::IniPlatformName());
+#if WITH_EDITOR
+	return Setting.GetValueForPlatform(FName(*Platform));
+#else
+	// FPerPlatformBool drops its override map in a cooked game. Recover
+	// the host's exact platform and group from the merged engine config.
+	bool bDefault = Setting.GetValue();
+	FString Config;
+	if (!GConfig || GEngineIni.IsEmpty() ||
+	    !GConfig->GetString(TEXT("/Script/Engine.RendererSettings"), TEXT("bStreamSkeletalMeshLODs"), Config,
+	                        GEngineIni))
+	{
+		return bDefault;
+	}
+
+	const TCHAR* Group = PLATFORM_DESKTOP ? TEXT("Desktop") : TEXT("Mobile");
+	TArray<FString> Entries;
+	Config.ParseIntoArray(Entries, TEXT("("), true);
+	for (const FString& Entry : Entries)
+	{
+		// UE writes map entries as ("Platform", True).
+		FString Pair;
+		FString Key;
+		FString Value;
+		if (!Entry.Split(TEXT(")"), &Pair, nullptr) || !Pair.Split(TEXT(","), &Key, &Value))
+		{
+			continue;
+		}
+		Key = Key.TrimStartAndEnd().TrimQuotes();
+		if (Key.Equals(Platform, ESearchCase::IgnoreCase))
+		{
+			return Value.TrimStartAndEnd().ToBool();
+		}
+		if (Key.Equals(Group, ESearchCase::IgnoreCase))
+		{
+			bDefault = Value.TrimStartAndEnd().ToBool();
+		}
+	}
+	return bDefault;
+#endif
+}
+
+void CaptureStaticMeshStreaming(FModPlatformProfile& Profile, const FStreamingManagerCollection& Streaming)
+{
+	if (!Streaming.IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::StaticMesh) || !GConfig ||
 	    GEngineIni.IsEmpty())
 	{
 		return;
@@ -127,7 +173,16 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 	// Capture the manager's decision after platform and command-line
 	// overrides. A worker must not create or query the streaming manager.
 	const FStreamingManagerCollection* Streaming = IStreamingManager::Get_Concurrent();
-	CaptureStaticMeshStreaming(Profile, Streaming);
+	if (Streaming && ReadProfileSetting(TEXT("r.MeshStreaming"), 0))
+	{
+		CaptureStaticMeshStreaming(Profile, *Streaming);
+		Profile.bSkeletalMeshStreaming =
+		    Streaming->IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh);
+		if (Profile.bSkeletalMeshStreaming)
+		{
+			Profile.bStreamSkeletalMeshLodsByDefault = StreamSkeletalMeshLodsByDefault();
+		}
+	}
 	Profile.bTextureStreaming = GRHISupportsTextureStreaming && Streaming && Streaming->IsTextureStreamingEnabled();
 	if (Profile.bTextureStreaming)
 	{

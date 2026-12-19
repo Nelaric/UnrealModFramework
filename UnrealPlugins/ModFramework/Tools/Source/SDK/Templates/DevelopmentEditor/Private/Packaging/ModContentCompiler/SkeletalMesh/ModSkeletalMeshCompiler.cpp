@@ -8,6 +8,7 @@
 #include "Animation/SkinWeightProfile.h"
 #include "AssetCompilingManager.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshLODSettings.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -27,6 +28,7 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/UE5SpecialProjectStreamObjectVersion.h"
+#include "UObject/UnrealType.h"
 
 namespace Mod::Editor
 {
@@ -327,7 +329,63 @@ bool WriteMorphs(FSkinSourceWriter& Stream, USkeletalMesh& Mesh, int32 LodIndex)
 	return !Stream.IsError();
 }
 
-bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourceWriter& Stream, FString& Error)
+// Keep the author's platform overrides independent of the active editor
+// platform, renderer settings and streaming manager.
+bool GatherSkinStreaming(const USkeletalMesh& Mesh, const SkinIR::FHeader& Header, SkinIR::FStreaming& Streaming)
+{
+	if (Header.LodCount < 2 || Mesh.NeverStream || Mesh.bGlobalForceMipLevelsToBeResident ||
+	    Mesh.GetEnablePerPolyCollision() || Mesh.GetArchetype() != USkeletalMesh::StaticClass()->GetDefaultObject())
+	{
+		return false;
+	}
+	const FPerPlatformBool* Support = nullptr;
+	const FPerPlatformInt* Maximum = nullptr;
+	if (Mesh.GetOverrideLODStreamingSettings())
+	{
+		Support = &Mesh.GetSupportLODStreaming();
+		Maximum = &Mesh.GetMaxNumStreamedLODs();
+	}
+	else if (const USkeletalMeshLODSettings* Settings = Mesh.GetLODSettings())
+	{
+		// UE exposes the assigned group's protected properties through
+		// reflection. Keep the mesh resident if that schema changes.
+		const UClass* Type = Settings->GetClass();
+		const FBoolProperty* Override = FindFProperty<FBoolProperty>(Type, TEXT("bOverrideLODStreamingSettings"));
+		if (!Override)
+		{
+			return false;
+		}
+		if (Override->GetPropertyValue_InContainer(Settings))
+		{
+			const FStructProperty* Enabled = FindFProperty<FStructProperty>(Type, TEXT("bSupportLODStreaming"));
+			const FStructProperty* Count = FindFProperty<FStructProperty>(Type, TEXT("MaxNumStreamedLODs"));
+			if (!Enabled || Enabled->Struct != FPerPlatformBool::StaticStruct() || !Count ||
+			    Count->Struct != FPerPlatformInt::StaticStruct())
+			{
+				return false;
+			}
+			Support = Enabled->ContainerPtrToValuePtr<FPerPlatformBool>(Settings);
+			Maximum = Count->ContainerPtrToValuePtr<FPerPlatformInt>(Settings);
+		}
+	}
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(SkinIR::Platforms); ++Index)
+	{
+		const FName Target(SkinIR::Platforms[Index]);
+		if (!Support)
+		{
+			Streaming.Limits[Index] = SkinIR::HostDefault;
+		}
+		else if (Support->GetValueForPlatform(Target))
+		{
+			Streaming.Limits[Index] =
+			    static_cast<uint8>(FMath::Clamp(Maximum->GetValueForPlatform(Target), 0, Header.LodCount - 1));
+		}
+	}
+	return Streaming.IsRequested();
+}
+
+bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourceWriter& Stream, uint32& SlotVersion,
+                FString& Error)
 {
 	SkinIR::FHeader Header;
 	Header.LodCount = Model.LODModels.Num();
@@ -345,6 +403,14 @@ bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourc
 	if (!Header.Serialize(Stream) || Header.LodCount != Mesh.GetLODNum())
 	{
 		Error = TEXT("Skeletal mesh has invalid source LODs, skeleton or material slots.");
+		return false;
+	}
+	SkinIR::FStreaming Streaming;
+	const bool bStreamable = GatherSkinStreaming(Mesh, Header, Streaming);
+	SlotVersion = bStreamable ? SkinIR::StreamableVersion : SkinIR::Version;
+	if (bStreamable && !Streaming.Serialize(Stream, Header))
+	{
+		Error = TEXT("Invalid skeletal mesh LOD streaming limits.");
 		return false;
 	}
 	for (const FMeshBoneInfo& Bone : Mesh.GetRefSkeleton().GetRefBoneInfo())
@@ -416,9 +482,8 @@ bool CompileSkeletalMesh(UObject& Object, FArchive& Properties,
 		}
 		ModContent::FResourceSlot Slot;
 		Slot.Kind = TEXT("SkeletalMesh");
-		Slot.Version = SkinIR::Version;
 		FSkinSourceWriter Stream(Slot.Input);
-		if (!WriteModel(*Mesh, *Model, Stream, Error))
+		if (!WriteModel(*Mesh, *Model, Stream, Slot.Version, Error))
 		{
 			return false;
 		}

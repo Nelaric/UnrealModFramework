@@ -6,6 +6,11 @@
 #include "ModSkeletalMeshBuilder.h"
 
 #include "Animation/MorphTarget.h"
+#include "Animation/SkinWeightProfile.h"
+#include "Misc/Crc.h"
+#include "ModExternalBulk.h"
+#include "ModSkeletalMeshAvailability.h"
+#include "ModSkeletalMeshStreaming.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
@@ -73,11 +78,12 @@ public:
 	}
 };
 
-/// Replaces the memory archive's name strings with native two-word fixups.
-class FOutput final : public FMemoryWriter
+/// Bounds resident and streamed data together. Bulk names stay strings.
+class FBufferWriter : public FMemoryWriter
 {
 public:
-	explicit FOutput(FResourceArtifact& Artifact) : FMemoryWriter(Artifact.Bytes, true), Result(Artifact)
+	FBufferWriter(TArray<uint8>& Storage, const TArray<uint8>& InBulk, int64 Reserved)
+	    : FMemoryWriter(Storage, true), Bulk(InBulk), Limit(MaxBytes - Reserved)
 	{
 		SetFilterEditorOnly(true);
 		SetCustomVersions(FCurrentCustomVersions::GetAll());
@@ -85,7 +91,7 @@ public:
 
 	void Serialize(void* Source, int64 Length) override
 	{
-		if (IsError() || Length < 0 || Length > MaxBytes - Tell())
+		if (IsError() || Length < 0 || Length > Limit - Bulk.Num() - Tell())
 		{
 			SetError();
 			return;
@@ -93,21 +99,58 @@ public:
 		FMemoryWriter::Serialize(Source, Length);
 	}
 
-	using FMemoryWriter::operator<<;
+	void Strip(uint8 ClassBits = 0, bool bHasRenderData = true)
+	{
+		// Omit editor and cook-only fields. Child resources can independently omit visual data.
+		uint8 Global = bHasRenderData ? 5 : 7;
+		*this << Global << ClassBits;
+	}
+
+private:
+	const TArray<uint8>& Bulk;
+	const int64 Limit;
+};
+
+/// Replaces resident name strings with native two-word fixups.
+class FOutput final : public FBufferWriter
+{
+public:
+	explicit FOutput(FResourceArtifact& Artifact) : FBufferWriter(Artifact.Bytes, Artifact.Bulk, 0), Result(Artifact)
+	{
+	}
+
+	using FBufferWriter::operator<<;
 
 	FArchive& operator<<(FName& Name) override
 	{
+		if (IsError() || Result.Relocations.Num() >= MaxResourceFixups - Result.BulkOffsets.Num())
+		{
+			SetError();
+			return *this;
+		}
 		const int32 Index = Result.Names.AddUnique(Name.GetPlainNameString());
 		Result.Relocations.Add({static_cast<int32>(Tell()), ERelocation::Name, Index, Name.GetNumber()});
 		uint64 Empty = 0;
 		return *this << Empty;
 	}
 
-	void Strip(uint8 ClassBits = 0, bool bHasRenderData = true)
+	/// Encode one LOD once to measure its target-specific byte count.
+	bool WriteExternalLod(TFunctionRef<bool(FBufferWriter&)> Encode)
 	{
-		// Omit editor and cook-only fields. Child resources can independently omit visual data.
-		uint8 Global = bHasRenderData ? 5 : 7;
-		*this << Global << ClassBits;
+		TArray<uint8> Payload;
+		FBufferWriter Writer(Payload, Result.Bulk, Tell() + sizeof(uint32) + ExternalBulkHeaderSize);
+		if (!Encode(Writer) || Writer.IsError() || Writer.Tell() != Payload.Num())
+		{
+			return false;
+		}
+		uint32 Size = static_cast<uint32>(Payload.Num());
+		*this << Size;
+		auto Append = [&](FArchive& Destination)
+		{
+			Destination.Serialize(Payload.GetData(), Payload.Num());
+			return !Destination.IsError();
+		};
+		return WriteExternalBulk(*this, Result, Payload.Num(), Append);
 	}
 
 private:
@@ -457,8 +500,15 @@ void WriteCloth(FArchive& Ar, FSkeletalMeshLODRenderData& Render)
 	Ar << Render.ClothVertexBuffer;
 }
 
-bool WriteProfiles(FSource& Source, FArchive& Ar, const FSkeletalMeshLODRenderData& Render)
+struct FProfileEntry
 {
+	FSkinWeightInfo Row{};
+	uint32 Offset = MAX_uint32;
+};
+
+bool WriteProfiles(FSource& Source, FArchive& Ar, FLevel& Level, bool bStreamed)
+{
+	auto& Render = Level.Render;
 	const auto& Skin = Render.SkinWeightVertexBuffer;
 	int32 Count = 0;
 	if (!Source.Count(Count, 128, 5) || (Count && Skin.GetVariableBonesPerVertex()))
@@ -477,8 +527,14 @@ bool WriteProfiles(FSource& Source, FArchive& Ar, const FSkeletalMeshLODRenderDa
 		}
 		Used.Add(Name);
 		TArray<uint8> Bones, Weights;
-		uint8 Stride = static_cast<uint8>(Skin.GetMaxBoneInfluences());
+		// The profile uses the authored width, not the padded GPU vertex stride.
+		uint8 Stride = static_cast<uint8>(Level.MaxInfluences);
 		TMap<uint32, uint32> Offsets;
+		// Bound the row lookup independently of input size. A collision only
+		// evicts a reuse candidate and never aliases two different weights.
+		TArray<FProfileEntry> Recent;
+		Recent.SetNum(FMath::Min(Level.Weights.Num(), 4096));
+		uint32 NumRows = 0;
 		for (const auto& Section : Render.RenderSections)
 		{
 			for (uint32 Index = 0; Index < Section.NumVertices; ++Index)
@@ -488,6 +544,20 @@ bool WriteProfiles(FSource& Source, FArchive& Ar, const FSkeletalMeshLODRenderDa
 				{
 					return false;
 				}
+				const uint32 Vertex = Section.BaseVertexIndex + Index;
+				if (FMemory::Memcmp(&Row, &Level.Weights[Vertex], sizeof(Row)) == 0)
+				{
+					continue;
+				}
+				FProfileEntry& Entry = Recent[FCrc::MemCrc32(&Row, sizeof(Row)) % Recent.Num()];
+				if (Entry.Offset != MAX_uint32 && FMemory::Memcmp(&Row, &Entry.Row, sizeof(Row)) == 0)
+				{
+					Offsets.Add(Vertex, Entry.Offset);
+					continue;
+				}
+				Entry.Row = Row;
+				Entry.Offset = NumRows++;
+				Offsets.Add(Vertex, Entry.Offset);
 				for (int32 I = 0; I < Stride; ++I)
 				{
 					Bones.Add(static_cast<uint8>(Row.InfluenceBones[I]));
@@ -501,14 +571,19 @@ bool WriteProfiles(FSource& Source, FArchive& Ar, const FSkeletalMeshLODRenderDa
 					}
 					Weights.Add(static_cast<uint8>(Row.InfluenceWeights[I] >> 8));
 				}
-				const uint32 Vertex = Section.BaseVertexIndex + Index;
-				Offsets.Add(Vertex, Vertex);
 			}
 		}
 		Ar << Name << Bones << Weights << Stride << Offsets;
 		if (Ar.IsError())
 		{
 			return false;
+		}
+		if (bStreamed)
+		{
+			// Keep only the profile descriptor for the resident availability record.
+			auto& Data = Render.SkinWeightProfilesData.AddOverrideData(Name);
+			Data.NumWeightsPerVertex = Stride;
+			Data.b16BitBoneIndices = Skin.Use16BitBoneIndex();
 		}
 	}
 	return true;
@@ -600,12 +675,12 @@ bool WriteMorphs(FSource& Source, FArchive& Ar, const FHeader& Mesh, const FLod&
 	return !Ar.IsError();
 }
 
-bool WriteEdges(FOutput& Ar, const FLod& Lod, const FLevel& Level)
+bool WriteEdges(FBufferWriter& Ar, const FLod& Lod, const FLevel& Level)
 {
 	if (!(Lod.Layout & HalfEdges))
 	{
 		Ar.Strip(1);
-		return true;
+		return !Ar.IsError();
 	}
 	// UE's adjacency routine walks the incident-edge list for every vertex. Do not pass isolated
 	// vertices or an adversarial fan with quadratic traversal cost to the native implementation.
@@ -629,18 +704,11 @@ bool WriteEdges(FOutput& Ar, const FLod& Lod, const FLevel& Level)
 	return !Ar.IsError();
 }
 
-bool WriteLod(FSource& Source, FOutput& Ar, const FHeader& Mesh, const FLod& Lod, const FModPlatformProfile& Profile,
-              FLevel& Level)
+/// Write the native buffer sequence shared by both storage modes.
+bool WriteBuffers(FSource& Source, FBufferWriter& Ar, const FHeader& Mesh, const FLod& Lod,
+                  const FModPlatformProfile& Profile, FLevel& Level, bool bStreamed)
 {
 	auto& Render = Level.Render;
-	bool bCookedOut = false;
-	bool bInline = true;
-	Ar.Strip();
-	Ar << bCookedOut << bInline << Render.RequiredBones << Render.RenderSections << Render.ActiveBoneIndices;
-	uint32 Size = 0;
-	const int64 SizePosition = Ar.Tell();
-	Ar << Size;
-	const int64 Start = Ar.Tell();
 	Ar.Strip();
 	Render.MultiSizeIndexContainer.Serialize(Ar, true);
 	Render.StaticVertexBuffers.PositionVertexBuffer.Serialize(Ar, true);
@@ -654,7 +722,7 @@ bool WriteLod(FSource& Source, FOutput& Ar, const FHeader& Mesh, const FLod& Lod
 	{
 		WriteCloth(Ar, Render);
 	}
-	if (!WriteProfiles(Source, Ar, Render))
+	if (Ar.IsError() || !WriteProfiles(Source, Ar, Level, bStreamed))
 	{
 		return false;
 	}
@@ -664,13 +732,47 @@ bool WriteLod(FSource& Source, FOutput& Ar, const FHeader& Mesh, const FLod& Lod
 	const FString Platform = Profile.Platform == TEXT("Win64") ? TEXT("Windows") : Profile.Platform;
 	const int32 Bit = MakeArrayView(Platforms).IndexOfByPredicate(
 	    [&Platform](const TCHAR* Value) { return Platform.Equals(Value, ESearchCase::CaseSensitive); });
-	if (Bit == INDEX_NONE || !ReadAttributes(Source, Level, Bit) ||
+	if (Ar.IsError() || Bit == INDEX_NONE || !ReadAttributes(Source, Level, Bit) ||
 	    !WriteMorphs(Source, Ar, Mesh, Lod, Profile, Render))
 	{
 		return false;
 	}
 	Ar << Render.VertexAttributeBuffers;
-	if (!WriteEdges(Ar, Lod, Level) || Ar.IsError())
+	return !Ar.IsError() && WriteEdges(Ar, Lod, Level);
+}
+
+bool WriteLod(FSource& Source, FOutput& Ar, const FHeader& Mesh, const FLod& Lod, const FModPlatformProfile& Profile,
+              FLevel& Level, bool bInline)
+{
+	auto& Render = Level.Render;
+	bool bCookedOut = false;
+	Ar.Strip();
+	Ar << bCookedOut << bInline << Render.RequiredBones << Render.RenderSections << Render.ActiveBoneIndices;
+	if (Ar.IsError())
+	{
+		return false;
+	}
+	auto Encode = [&](FBufferWriter& Writer)
+	{
+		if (!WriteBuffers(Source, Writer, Mesh, Lod, Profile, Level, !bInline))
+		{
+			return false;
+		}
+		// Only the render data is needed while appending the encoded payload.
+		Level.Weights.Empty();
+		Level.Indices.Empty();
+		Level.Colors.Empty();
+		return true;
+	};
+	if (!bInline)
+	{
+		return Ar.WriteExternalLod(Encode) && WriteAvailability(Ar, Render) && !Ar.IsError();
+	}
+	uint32 Size = 0;
+	const int64 SizePosition = Ar.Tell();
+	Ar << Size;
+	const int64 Start = Ar.Tell();
+	if (Ar.IsError() || !Encode(Ar))
 	{
 		return false;
 	}
@@ -682,12 +784,22 @@ bool WriteLod(FSource& Source, FOutput& Ar, const FHeader& Mesh, const FLod& Lod
 	return !Ar.IsError();
 }
 
-bool BuildRenderData(FSource& Source, FOutput& Ar, const FModPlatformProfile& Profile, FString& Error)
+bool BuildRenderData(FSource& Source, FOutput& Ar, uint32 SlotVersion, const FModPlatformProfile& Profile,
+                     FString& Error)
 {
 	FHeader Header;
-	if (!Header.Serialize(Source) || !Source.Available(Header.BoneCount * sizeof(int32)))
+	FStreaming Streaming;
+	const bool bStreamable = SlotVersion == StreamableVersion;
+	if (!Header.Serialize(Source) || (bStreamable && !Streaming.Serialize(Source, Header)) ||
+	    !Source.Available(Header.BoneCount * sizeof(int32)))
 	{
 		Error = TEXT("Invalid skeletal mesh input header.");
+		return false;
+	}
+	const int32 Streamed = bStreamable ? StreamedLodCount(Header, Streaming, Profile) : 0;
+	if (Streamed < 0 || Streamed >= Header.LodCount)
+	{
+		Error = TEXT("Invalid skeletal mesh streamed LOD count.");
 		return false;
 	}
 	TArray<int32> Parents;
@@ -718,9 +830,9 @@ bool BuildRenderData(FSource& Source, FOutput& Ar, const FModPlatformProfile& Pr
 			    FString::Printf(TEXT("Invalid skeletal mesh geometry or unsupported bone palette at LOD %d."), Index);
 			return false;
 		}
-		if (!WriteLod(Source, Ar, Header, Lod, Profile, Level))
+		if (!WriteLod(Source, Ar, Header, Lod, Profile, Level, Index >= Streamed))
 		{
-			Error = FString::Printf(TEXT("Invalid or unsupported skeletal mesh deformation data at LOD %d."), Index);
+			Error = FString::Printf(TEXT("Failed to encode skeletal mesh buffers or metadata at LOD %d."), Index);
 			return false;
 		}
 	}
@@ -728,8 +840,9 @@ bool BuildRenderData(FSource& Source, FOutput& Ar, const FModPlatformProfile& Pr
 	{
 		return false;
 	}
-	uint8 Count = static_cast<uint8>(Header.LodCount);
-	Ar << Count << Count;
+	uint8 InlinedLODs = static_cast<uint8>(Header.LodCount - Streamed);
+	uint8 NonOptionalLODs = static_cast<uint8>(Header.LodCount);
+	Ar << InlinedLODs << NonOptionalLODs;
 	return !Ar.IsError() && !Source.IsError() && Source.AtEnd();
 }
 } // namespace SkinBuilder
@@ -738,8 +851,8 @@ bool BuildSkeletalMesh(const FResourceSlot& Slot, const FModPlatformProfile& Pro
                        FString& Error)
 {
 	if (!Slot.Kind.Equals(TEXT("SkeletalMesh"), ESearchCase::CaseSensitive) ||
-	    Slot.Version != SkeletalMeshIR::Version || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
-	    Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
+	    (Slot.Version != SkeletalMeshIR::Version && Slot.Version != SkeletalMeshIR::StreamableVersion) ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
 	{
 		Error = TEXT("Unexpected skeletal mesh resource kind, size, version or dependency.");
 		return false;
@@ -747,7 +860,7 @@ bool BuildSkeletalMesh(const FResourceSlot& Slot, const FModPlatformProfile& Pro
 	SkinBuilder::FSource Source(MakeArrayView(Slot.Input));
 	FResourceArtifact Result;
 	SkinBuilder::FOutput Native(Result);
-	if (!SkinBuilder::BuildRenderData(Source, Native, Profile, Error))
+	if (!SkinBuilder::BuildRenderData(Source, Native, Slot.Version, Profile, Error))
 	{
 		if (Error.IsEmpty())
 		{

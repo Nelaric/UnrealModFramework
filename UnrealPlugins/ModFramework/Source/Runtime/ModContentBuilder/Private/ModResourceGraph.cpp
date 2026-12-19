@@ -77,6 +77,8 @@ void SkeletalMeshSettings(const FModPlatformProfile& Profile, TArray<FString>& F
 {
 	Fields.Add(Profile.FeatureLevel);
 	Fields.Add(LexToString(Profile.bKeepSkeletalMobileMinLOD));
+	Fields.Add(LexToString(Profile.bSkeletalMeshStreaming));
+	Fields.Add(LexToString(Profile.bStreamSkeletalMeshLodsByDefault));
 	Fields.Add(LexToString(Profile.bNanite));
 	Fields.Add(LexToString(Profile.bRayTracing));
 	Fields.Add(LexToString(Profile.MaxSkinBones));
@@ -134,7 +136,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
-    {TEXT("SkeletalMesh"), 2, BuildSkeletalMesh, SkeletalMeshSettings},
+    {TEXT("SkeletalMesh"), 3, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 2, BuildAudio, AudioSettings},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
     {TEXT("Animation"), 2, BuildAnimation, nullptr},

@@ -209,22 +209,25 @@ bool Skeleton(FReader& Reader, int32 TotalBones, const FPortablePackage& Package
 
 bool CheckSkinnedMesh(const FPortablePackage& Package, FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 {
-	if (Slot.Kind != TEXT("SkeletalMesh") || Slot.Version != SkeletalMeshIR::Version ||
-	    Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
+	const bool bStreamable = Slot.Version == SkeletalMeshIR::StreamableVersion;
+	if (Slot.Kind != TEXT("SkeletalMesh") || (Slot.Version != SkeletalMeshIR::Version && !bStreamable) ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
 	{
 		return false;
 	}
 	FMemoryReader Source(Slot.Input, true);
 	SkeletalMeshIR::FHeader Header;
-	if (!Header.Serialize(Source) || !StripFlags(Reader) || !Reader.Skip(56) ||
-	    !Materials(Reader, Header.MaterialCount, true) || !Skeleton(Reader, Header.BoneCount, Package) ||
-	    !Word(Reader, 1) || !Reader.Resource(Resource) || !Word(Reader, 0))
+	SkeletalMeshIR::FStreaming Streaming;
+	if (!Header.Serialize(Source) || (bStreamable && !Streaming.Serialize(Source, Header)) || !StripFlags(Reader) ||
+	    !Reader.Skip(56) || !Materials(Reader, Header.MaterialCount, true) ||
+	    !Skeleton(Reader, Header.BoneCount, Package) || !Word(Reader, 1) || !Reader.Resource(Resource) ||
+	    !Word(Reader, 0))
 	{
 		return false;
 	}
-	// Property validation confirms which of the two tails is required.
+	// Per-poly collision requires resident geometry.
 	int32 Collision;
-	return Reader.Peek() == INDEX_NONE || Reader.Object(Collision);
+	return Reader.Peek() == INDEX_NONE || (!bStreamable && Reader.Object(Collision));
 }
 
 bool CollisionMarker(const FPortablePackage& Package, FReader& Reader, int32 Resource, Collision::EShape Shape)
