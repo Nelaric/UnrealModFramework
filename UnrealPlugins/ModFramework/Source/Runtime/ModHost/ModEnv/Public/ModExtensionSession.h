@@ -15,7 +15,8 @@ namespace Mod::Extension
 {
 /** @brief Game Thread handshake on UE's pending connection.
  *
- * @details Login compares the base game, generated contracts and ordered Mod GUIDs before Welcome.
+ * @details Login compares the base game, generated contracts and ordered
+ * Mod GUIDs before Welcome.
  * The client checks the map and confirms its ready plan before Join.
  */
 class MODENV_API FModNetworkHandshake
@@ -27,14 +28,14 @@ public:
 	static FString GetContractDigest();
 	/** @brief Builds the UMF option sent in the client's login request.
 	 * @param Extensions Ready World plan, or null to resolve mounted packages.
-	 * @return A versioned login option, or empty if the local identity is unavailable.
+	 * @return A versioned login option, or empty without a local identity.
 	 */
 	static FString MakeLoginOption(const UModExtensionSubsystem* Extensions);
 	/** @brief Compares the client's login identity with the ready World.
 	 * @param Extensions Ready server World plan.
 	 * @param Options UE login options carrying the UMF option.
 	 * @param Error Receives the admission diagnostic on rejection.
-	 * @return True when the protocol, network version and login identity are compatible.
+	 * @return True when protocol, network version and login identity match.
 	 */
 	static bool VerifyLogin(const UModExtensionSubsystem& Extensions, const FString& Options, FString& Error);
 	/** @brief Sends the server's plan before UE sends Welcome.

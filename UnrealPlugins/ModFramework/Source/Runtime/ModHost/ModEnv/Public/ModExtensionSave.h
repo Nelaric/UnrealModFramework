@@ -148,7 +148,8 @@ public:
 	 * @param Policy Current host identities and compatibility decisions.
 	 * @param Original Snapshot to check.
 	 * @param Error Receives a diagnostic when admission fails.
-	 * @return True when the host is accepted and required Mods are present with matching GUIDs.
+	 * @return True when the host is accepted and all required Mod GUIDs
+	 * are present.
 	 */
 	static bool Admit(const UModExtensionSubsystem& Extensions, const FModSavePolicy& Policy,
 	                  const FModSaveSnapshot& Original, FString& Error);
@@ -158,7 +159,8 @@ public:
 	 * @param Missing Receives all missing GUID records on success, including
 	 * optional ones.
 	 * @param Error Receives the diagnostic on failure.
-	 * @validation Checks snapshot bounds and identities. Migrate handles data block versions.
+	 * @validation Checks snapshot bounds and identities. Migrate handles
+	 * data block versions.
 	 * @return True on success. Failure leaves Missing unchanged.
 	 */
 	static bool GetMissingMods(const FModSaveSnapshot& Snapshot, const TSet<FGuid>& AvailableGuids,
