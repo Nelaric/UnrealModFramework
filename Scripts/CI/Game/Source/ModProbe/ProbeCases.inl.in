@@ -37,13 +37,13 @@ struct FProbeCases
 		Corrupt[0] ^= 0xff;
 		FLoadPolicy Invalid = Policy;
 		Invalid.PreparationTimeoutSeconds = 0;
-		FLoadPolicy Other = Policy;
-		Other.TrustedPackageSha256.RemoveAt(0);
+		FLoadPolicy Disabled = Policy;
+		Disabled.Selection.Enabled.Emplace();
 		return Expect(TEXT("Empty"), Loader.LoadPackage(TConstArrayView<uint8>{}, Policy).Error == ELoadError::InvalidArchive) &&
 		       Expect(TEXT("Truncated"), Loader.LoadPackage(MakeArrayView(Data.GetData(), 1), Policy).Error == ELoadError::InvalidArchive) &&
 		       Expect(TEXT("Magic"), Loader.LoadPackage(MakeArrayView(Corrupt), Policy).Error == ELoadError::InvalidArchive) &&
 		       Expect(TEXT("InvalidPolicy"), Loader.LoadPackage(MakeArrayView(Data), Invalid).Error == ELoadError::InvalidPolicy) &&
-		       Expect(TEXT("Untrusted"), Loader.LoadPackage(MakeArrayView(Data), Other).Error == ELoadError::Untrusted);
+		       Expect(TEXT("NotSelected"), Loader.LoadPackage(MakeArrayView(Data), Disabled).Error == ELoadError::NotSelected);
 	}
 
 	Mod::Loader::FLoadResult Load(const TArray<uint8>& Data, const Mod::Loader::FLoadPolicy& Policy)

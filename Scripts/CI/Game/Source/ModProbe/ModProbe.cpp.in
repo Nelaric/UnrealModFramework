@@ -127,8 +127,7 @@ public:
 bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FString>& Plan, FString& Completed)
 {
 	FProbeCases Cases(Plan[3]);
-	Mod::Loader::FLoadPolicy Policy;
-	Policy.TrustedPackageSha256 = {Plan[1], Plan[2]};
+	const Mod::Loader::FLoadPolicy Policy{};
 	FLoadMessages Messages;
 	for (int32 Index = 1; Index <= 2; ++Index)
 	{

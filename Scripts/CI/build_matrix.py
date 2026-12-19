@@ -46,7 +46,7 @@ GAMES = {
 # package loads and the WASM callbacks remain mandatory on every runtime.
 GAME_PROBES = {
     "Win64": ("selection", ("VersionPin", "DigestPin", "WrongPin", "Disabled", "PreferredOrder", "MissingRequired")),
-    "Linux": ("archive", ("Empty", "Truncated", "Magic", "InvalidPolicy", "Untrusted")),
+    "Linux": ("archive", ("Empty", "Truncated", "Magic", "InvalidPolicy", "NotSelected")),
     "Android": ("events", ("ManualOrigin", "MemoryInput", "LoadEvents", "IndependentLeases", "SessionGrants")),
     "Mac": ("identity", ("PackageRoot", "DistinctRevisions")),
 }
