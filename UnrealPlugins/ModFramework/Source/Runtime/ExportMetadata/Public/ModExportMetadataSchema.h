@@ -152,11 +152,13 @@ inline constexpr auto APIFields = std::to_array<FFieldSpec>({
     CompatibleNames,
 });
 /// Fields belonging to Hook declarations.
-inline constexpr std::array<FFieldSpec, 4> HookFields = {{
+inline constexpr std::array<FFieldSpec, 6> HookFields = {{
     CompatibleNames,
     {"NoPre", EFieldType::Flag, nullptr, false},
     {"NoOn", EFieldType::Flag, nullptr, false},
     {"NoPost", EFieldType::Flag, nullptr, false},
+    {"AllowWrap", EFieldType::Flag, nullptr, false},
+    {"AllowModifyResult", EFieldType::Flag, nullptr, false},
 }};
 /// Fields belonging to Event declarations.
 inline constexpr std::array<FFieldSpec, 10> EventFields = {{

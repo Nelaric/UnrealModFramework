@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModAuthoring.h"
 
+#include "HAL/FileManager.h"
 #include "ModPackageImplementations.h"
 #include "ModAuthoringRegistry.inl"
 
@@ -11,6 +12,25 @@ void FModAuthoring::Register(const TCHAR* Id, const TCHAR* Resources, TUniquePtr
 	FModAuthoringJob Job{
 	    Base.SDK, Base.Work, Base.Deadline, Base.Settings, Base.Services, Base.Inventory, Id, Base.SDK / Resources, {}};
 	Providers.Add(FProvider{MoveTemp(Job), MoveTemp(Tool)});
+}
+
+bool FModAuthoring::GenerateSDK(FString& Error)
+{
+	Env::FGameCatalog Game;
+	if (!ReadAuthorCatalog(Game, Error))
+	{
+		return false;
+	}
+	for (auto& Provider : Providers)
+	{
+		const FString Output = Provider.Job.Resources / TEXT("Generated");
+		if (!IFileManager::Get().MakeDirectory(*Output, true) || !Provider.Tool->GenerateSDK(Game, Output, Error))
+		{
+			Error = Provider.Job.ExecutorId + TEXT(": could not generate SDK resources. ") + Error;
+			return false;
+		}
+	}
+	return true;
 }
 
 bool FModAuthoring::Collect(bool& bHasPrograms, FString& Error)
