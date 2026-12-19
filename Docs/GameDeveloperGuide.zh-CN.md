@@ -115,6 +115,12 @@ Mod::Extension::FEndpoint ScoreEndpoint;
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 ~~~
 
+## 为游戏启用 Lua（可选）
+
+要支持 Lua Mod，请从同一修订的源码中复制 [`ModExtensions_Lua`](../UnrealPlugins/ModExtensions_Lua/README.zh-CN.md) 到 `<游戏>/Plugins/ModExtensions_Lua/`，与 `ModFramework/` 并列。在游戏工程里启用该插件，重新构建宿主并生成作者 SDK。同一份 SDK 覆盖的所有目标都应启用相同的执行器。只使用内置 WASM 和蓝图执行器的游戏可跳过这一步。
+
+插件自带 Lua。作者安装游戏 SDK，把脚本放到 `Scripts/Lua/`，通过生成的 `Resources/Authoring/<key>/Generated/Game.lua` 获取编辑器提示。给玩家分发打包好的 `.mod` 即可。
+
 ## 一键生成作者 SDK
 
 1. 在游戏编辑器的关卡工具栏点击 **Mod Logo → 生成 Mod SDK**，等待跑完。编辑器会先保存工程，再执行一次 `ModTool sdk build-author-sdk`，直接基于当前打开工程的源码、资产和插件生成 SDK。点完成通知打开 `Saved/ModTools/DevelopmentSDK/<平台>/<插件名>`，这个目录可以直接拷贝。
@@ -138,13 +144,13 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 | Android | `FPaths::ProjectPersistentDownloadDir() / TEXT("Mods")` |
 | Windows PIE | `<游戏>/Binaries/Win64/Mods/` |
 
-要在 Windows PIE 里测 **Cooked 内容**，先打开 **Allow Cooked Content in the Editor**，启动参数加上 `-UsePaks`（Pak 模式）或 `-UsePaks -UseIoStore`（IoStore 模式）；如果要加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 下加一行 `s.AllowUnversionedContentInEditor=1`。纯 WASM 包不涉及容器挂载。
+要在 Windows PIE 里测 **Cooked 内容**，先打开 **Allow Cooked Content in the Editor**，启动参数加上 `-UsePaks`（Pak 模式）或 `-UsePaks -UseIoStore`（IoStore 模式）；如果要加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 下加一行 `s.AllowUnversionedContentInEditor=1`。纯程序包不涉及容器挂载。
 
 启用发行扩展后，`ModManagement` 负责维护安装列表和当前配置方案，把选中的路径与版本交给 `ModLoader`；`ModEnv` 再在 GameInstance 里锁定这份选择并拉起执行器。Mod ID 取作者工程 `[Mod] Guid` 的 32 位小写十六进制格式，可以用 `+PinnedVersions=<ModId>=<版本>` 固定某个版本。需要精确到文件时，改用 `+PinnedArchives=<ModId>=<sha256>`。两种固定方式都是可选项。
 
-本地文件、手动导入和平台下载共用同一套加载逻辑。默认情况下，选中的社区 Mod 可以直接加载和更新，包括 Cooked 资产和蓝图。游戏若限制来源，应[在加载前自行处理](Security.zh-CN.md#游戏需要审批时)。
+**默认开放社区 Mod 无需填写 `[ModLoader]` 配置。** 本地扫描会选择顶层目录下符合条件的 `.mod`。手动导入和平台下载的包由游戏或当前配置方案选中后，交给同一个加载器。下载和更新由可选的发行扩展管理。参见[玩家安装指南](GettingStarted/Player.zh-CN.md)。
 
-`.mod` 归档里逐项记着实现类 ID、直接 SDK 父类、作用域、执行器、入口和回调，可以只含 WASM、只含 Cooked 蓝图行为，或者两者都有。宿主在准入时会校验 Cook 目标、归档完整性、玩法契约和授权，只要有任何一个必需实现准备失败，整包的运行计划都会被拒。
+每个实现都声明类 ID、直接 SDK 父类、作用域、执行器、入口和回调。宿主检查归档完整性、适用的 Cook 目标、玩法契约和授权。如果游戏缺少混合包需要的某个执行器，整套计划都可能无法启动。游戏若限制来源，应[在加载前自行处理](Security.zh-CN.md#游戏需要审批时)。
 
 玩家从哪下载或导入 Mod、启用哪些、何时加载，全都由游戏侧掌控。下载过程可以放后台，下完之后在 Game Thread 上同步调用 `Mod::Loader::IModLoaderModule::Get().LoadPackage(Input, Policy)`，按需选下面三种输入之一：
 
@@ -266,13 +272,13 @@ LoginMode=Auto
 - **Android** 使用原始 ARM64 `.so` 的链接回执，生成 `ModRuntimeRelease.json`。
 - **iOS / iPadOS** 使用执行真机链接的 Mac 产出的链接回执，生成 `modruntimerelease.json`。
 
-纯 WASM 包没有 Cook 目标。带有蓝图等资产的包需要按目标平台分别 Cook 和打包。详见[目标矩阵](Compatibility.zh-CN.md)。
+纯程序包没有 Cook 目标。带有蓝图等资产的包需要按目标平台分别 Cook 和打包。详见[目标矩阵](Compatibility.zh-CN.md)。
 
 ## 验证完整发行
 
 1. 把生成的 SDK 插件拷进独立 Mod 工程的 `Plugins/`，用匹配的 Editor 打开，在 `Content/` 下建一个资产或地图。
 2. 验证 Event 时，在 `Content/` 下新建继承 **Mod Instance** 的具体蓝图类，在 **On Mod Register** 里用 **Register Mod Extension** 注册游戏 SDK 的事件 ID 和匹配回调。接着在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` 并填入真实 ID，SDK 会自动读取声明并补全签名。最后在游戏里触发 Event，确认 Mod 正常收到。
-3. 点工具栏上的 **打包Mod**。工程含资源时选定一个目标，检查 `Saved/PackagedMods/` 里生成的文件是否带着对应的平台和架构后缀（纯 WASM 包不走 Cook，没有后缀）。出错就看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+3. 点工具栏上的 **打包Mod**。工程含资源时选定一个目标，检查 `Saved/PackagedMods/` 里生成的文件是否带着对应的平台和架构后缀（纯程序包不走 Cook，没有后缀）。出错就看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 4. 把打好的包放进匹配的暂存游戏里过一遍全流程：准入、资产发现与加载、材质表现、World 行为、至少一个未授权或不兼容的拒绝用例，以及退出清理。用到 WASM 回调、蓝图回调、多人联机或存档时，每一项都要单独验收，并记下本次测过的引擎版本、架构、构建配置、内容后端和渲染环境——链接、Cook 和归档检查只各自保证自己的环节。
 
 关于作者端完整的清单与回调写法，另见随 SDK 附带的[Mod 作者指南](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)。

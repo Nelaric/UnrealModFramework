@@ -51,13 +51,14 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Editor / PIE | Mounting cooked Mods in an uncooked Editor requires Windows with **Allow Cooked Content in the Editor** turned on and a matching container backend. This restriction applies only to cooked content. |
 | Development / Shipping | Release publication accepts verified Game link receipts for both configs. Qualify each staged game separately, including renderer, shutdown, platform rules, and logging. |
 | Pure WASM | Ships one wasm32 payload with no `target` and no cooking. Needs a compatible game, API, and WASM backend; never falls back to guest native libraries. |
+| Lua | Requires the optional `ModExtensions_Lua` plugin in the game and an SDK generated with that executor. Lua and WASM can share a package without a cook target when there are no UE assets. |
 | Assets / Blueprint | Each archive targets one cook and must match the UE content backend. Blueprint behaviors also require matching host classes in the game. |
-| Mixed | Both rule sets apply—a wrong cook target rejects the whole archive before any WASM runs. |
+| Mixed | Every declared executor must be available. If a package includes UE assets, a mismatched cook target rejects the whole package before any program runs. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 
 ## Version relationships
 
-1. **Framework** — Keep host tools, runtime, generator templates, and SDK on compatible revisions. Format versions evolve independently (currently UMFMOD v7, WASM protocol v1, extension declarations v3, and packaging requests v0).
+1. **Framework** — Keep host tools, runtime, generator templates, and SDK on compatible revisions. Format versions evolve independently (currently [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h), WASM protocol v1, extension declarations v3, and packaging requests v0).
 2. **Game** — The installed project, host metadata, and Mod package must agree on `gameProjectId`. Set a persistent `ProjectID` (otherwise it falls back to the lowercased project name; a missing or invalid project version can fall back to the SDK version). Published release metadata takes its version from the release registry directory.
 3. **SDK** — By default, `baseReleaseVersion` and `sdkVersion` must match exactly. Publishers can configure version ranges for those two checks, though game ID and operation signatures still have to match. Cooked packages also match platform, architecture, cook platform, UE version down to patch, and content backend. See [ModArchiveRelease.cpp](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModArchiveRelease.cpp).
 4. **Mod** — Keep the GUID stable and bump the version on every changed release. Dependency ranges use an inclusive minimum and exclusive upper bound. Platform builds for the same Mod version can have different SHA-256 hashes, so multiplayer equivalence and save migrations require explicit game policy.

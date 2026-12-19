@@ -6,7 +6,7 @@
 
 这份指南直接随游戏 SDK 分发。配套的游戏构建、编辑器构建、公开接口、下载渠道和安装规则由游戏发行方提供。下面 `ScoreEcho` 示例里的类名和函数名仅供演示，实际开发请换成**你手里 SDK** 的真实声明。
 
-[准备](#安装游戏-sdk) · [第一个 Mod](#第一个-mod) · [蓝图](#创建-mod-行为蓝图) · [WASM](#wasm) · [声明](#声明并绑定扩展) · [安装](#安装与分发) · [诊断](#诊断) · [自动化](#无界面打包)
+[准备](#安装游戏-sdk) · [第一个 Mod](#第一个-mod) · [蓝图](#创建-mod-行为蓝图) · [WASM](#wasm) · [Lua](#lua) · [声明](#声明并绑定扩展) · [安装](#安装与分发) · [诊断](#诊断) · [自动化](#无界面打包)
 
 ## 安装游戏 SDK
 
@@ -21,17 +21,20 @@ ScoreEcho/
   Plugins/
   Content/
   Source/ScoreEcho/Public/
+  Scripts/Lua/Main.lua
+  Services/
   Extensions.json
   Saved/PackagedMods/
 ~~~
 
-`Source/` 放 C++ 代码，`Content/` 放 UE 资产，`Extensions.json` 放额外声明，用到哪个再建哪个。打包器会自动把 GUID 写进 `Config/DefaultGame.ini` 并创建 `Saved/PackagedMods/`。作者 SDK 要和游戏的宿主插件分开使用。
+`Source/` 放 C++ 代码，`Scripts/Lua/` 放 Lua 脚本，`Services/` 放导入的服务声明，`Content/` 放 UE 资产。只需创建用到的目录。额外声明写进 `Extensions.json`。打包器会自动把 GUID 写进 `Config/DefaultGame.ini` 并创建 `Saved/PackagedMods/`。作者 SDK 要和游戏的宿主插件分开使用。
 
 | 你提供的内容 | SDK 的处理方式 |
 | --- | --- |
-| 蓝图或其他 UE 内容 | 针对单个目标平台 Cook，不调 WASM 编译器。 |
-| 纯 SDK C++ | 编译成一份 Mod 内所有类共用的 wasm32 程序，跳过 Cook。 |
-| 二者混合 | 两类载荷一起打进同一个目标专属归档。 |
+| 蓝图或其他 UE 内容 | 针对单个目标平台 Cook。 |
+| SDK C++ | 把 C++ 类编译为一份 wasm32 程序。 |
+| Lua（需要配套 SDK） | 打包 UTF-8 源文件，保留相对于 `Scripts/Lua/` 的路径。 |
+| 多种内容混合 | 将所有实现放进同一个归档。只有包含蓝图等 UE 资产时才需要选 Cook 目标。 |
 
 ## 第一个 Mod
 
@@ -145,19 +148,35 @@ public:
 
 如果 SDK 公开了本地玩家提供者 API，拿对应别名构造 `FGamePlayer` 再调生成方法即可，调用会自动在当前 World 解析别名并使用该玩家的获准作用域。
 
+## Lua
+
+先在 SDK 中找到 `Resources/Authoring/<key>/Generated/Game.lua`。游戏本身也要包含 Lua 执行器。可以把生成的声明目录添加到 LuaLS 的工作区库中获取补全提示，声明文件应留在 Mod 脚本目录之外。
+
+把下面的示例保存到作者工程的 `Scripts/Lua/Main.lua`，保持 `Content/` 为空。打包并安装生成的 `.mod` 后启动游戏，在会话开启时的日志里查找 `ScoreEcho loaded`。
+
+~~~lua
+function ModInstance:OnModLoadCompleted()
+    Mod.Log("ScoreEcho loaded")
+end
+~~~
+
+源文件使用 UTF-8 编码和小写 `.lua` 扩展名。打包器会识别直接写出的 `function ModInstance:OnModLoadCompleted()` 这类声明。在文件顶层定义函数、加载包内模块，在回调中访问游戏对象。例如 `require("Utils.Counter")` 会读取同一 Mod 的 `Scripts/Lua/Utils/Counter.lua`。归档包含可读源码，请勿在脚本中存放凭据。
+
+如果 Mod 导出了服务，打包器会在归档旁生成 `<工程名>.modservice`。把它分享给其他作者。使用方将该文件放到自己工程根目录的 `Services/` 下，在合适的回调里用 `Mod.Service("Inventory")` 这样的字面量名称获取服务。玩家运行时需要安装提供服务的 `.mod`。
+
 ## 生命周期与授权
 
 | 时机 | 适合做什么 |
 | --- | --- |
 | GameInstance 会话开启 | 在 `OnModLoadCompleted` 初始化持久状态（蓝图收到加载通知，WASM 覆写无参）。 |
-| 每个 World | 在 `OnModRegister` 注册订阅和服务提供，在 `OnModBind` 获取服务；计划发布后 WASM 生命周期类还会收到 `OnModWorldReady`。 |
+| 每个 World | 在 `OnModRegister` 注册订阅并提供服务，在 `OnModBind` 获取服务。依赖 World 计划就绪的初始化放在 `OnModWorldReady`。 |
 | 换图或退出 | 在 `OnModWorldClosing` 释放 World 句柄，切图后再重新拿绑定；会话结束时在 `OnModBeforeUnload` 释放剩余引用。 |
 
 公开出来的函数依然可能受权限、玩家上下文、可写视图或权威端限制。清单只负责声明需求，真正放行的是游戏方——可用 ID、别名以及缺少可选依赖时的约定，请以发行方说明为准。
 
 ## 声明并绑定扩展
 
-需要手动调用 **Register Mod Extension** 订阅回调，或者声明依赖、服务、内容槽、World Patch 时，把声明写进工程根目录的 `Extensions.json`（打包器会自动读取），`schemaVersion` 设为 `3`。省略的签名由发行 SDK 自动补齐，手动填错的签名会被拦下；自动 C++ 和蓝图回调由打包器自己收集。
+需要手动调用 **Register Mod Extension** 订阅回调，或者声明依赖、服务、内容槽、World Patch 时，把声明写进工程根目录的 `Extensions.json`（打包器会自动读取），`schemaVersion` 设为 `3`。省略的签名由发行 SDK 自动补齐，手动填错的签名会被拦下。打包器会收集 C++、蓝图和 Lua 的自动回调。
 
 | 清单条目 | 声明内容 |
 | --- | --- |
@@ -208,17 +227,18 @@ public:
 
 ## 安装与分发
 
-1. 点工具栏的 **打包Mod**。编辑器先保存工程：纯 WASM 工程立刻开始打；含资产时弹出目标对话框，选好可用目标、核对预览文件名和版本号后再点 **打包 Mod**（本机目标可用时会默认选中）。列表里缺平台就补装对应 UE 平台支持与 SDK，iOS/iPadOS 必须在 Mac 上打。
-2. 到 `Saved/PackagedMods/` 取成品：纯 WASM 包叫 `<工程名>-<版本>.mod`，含资产的包叫 `<工程名>-<版本>-<平台>-<架构>.mod`。版本号从 `1.0.0` 起算——给当前最新版补打其他平台会沿用这个版本，重打同一平台或纯 WASM 包会自动升版本。弹窗通知可取消任务或打开输出目录；失败时查 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
-3. 从 `Result.json` 的 `artifact` 路径找到 `.mod`，通过游戏支持的渠道分享。`sha256` 标识确切归档。UMF 对含 Cooked 内容的包也无需逐版审批。
+1. 点工具栏上的 **打包Mod**。编辑器先保存工程。纯程序包会立即打包，含资产时会弹出目标对话框。选好目标，核对文件名和版本号后再点 **打包 Mod**。列表里缺平台就补装对应 UE 平台支持与 SDK，iOS/iPadOS 必须在 Mac 上打包。
+2. 到 `Saved/PackagedMods/` 取成品。纯程序包叫 `<工程名>-<版本>.mod`，含资产的包叫 `<工程名>-<版本>-<平台>-<架构>.mod`。版本号从 `1.0.0` 起算。给当前最新版补打其他平台会沿用这个版本，重打同一平台或纯程序包会自动升版本。失败时查 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+3. 从 `Result.json` 的 `artifact` 路径找到 `.mod`，通过游戏支持的渠道分享。`sha256` 标识确切归档。即使包中含有 Cooked 内容，UMF 也不要求逐版审批。
 4. 关掉游戏，走游戏提供的导入器或放进 Mod 目录（Windows/Linux 默认在实际游戏可执行文件同级的 `Mods/`，macOS 打包游戏在 `<UserSettingsDir>/<游戏工程名>/Mods/`，移动端走游戏认可的导入流程）。测试替换版本时直接重启游戏进程。
-5. 每个目标平台各发一份归档（纯 WASM 只需一份），附上游戏和 SDK 版本、Mod GUID 与版本、依赖、所需权限、目标平台和 SHA-256。同版本不同平台的包保持相同 Mod 版本号；由于工具栏是靠扫描 `Saved/PackagedMods/` 里已有文件名来推下一版本号的，建议单独留一份发行记录。
+5. 每个目标平台各发一份归档（纯程序包在兼容目标间只需一份），附上游戏和 SDK 版本、Mod GUID 与版本、依赖、所需权限、目标平台和 SHA-256。同版本不同平台的包保持相同 Mod 版本号；由于工具栏是靠扫描 `Saved/PackagedMods/` 里已有文件名来推下一版本号的，建议单独留一份发行记录。
 
 ## 诊断
 
 | 现象 | 排查与处理 |
 | --- | --- |
 | 缺工具、父类或 API | 核对 Editor BuildId、已启用插件、`DevelopmentEditor` 和公开的 `GameExport` 类型；游戏确实没导出就找游戏方要新 SDK。 |
+| 找不到 Lua 脚本 | 确认 SDK 支持 Lua，`Scripts/Lua/` 下的 `.lua` 文件使用 UTF-8，且至少包含一个 SDK 回调或服务提供者。只有辅助函数时不会生成实现。 |
 | 编译失败 | 看 `Saved/ModPackaging/<任务>/Editor.log` 的第一条编译错误，排查 SDK 头文件包含、直接父类、生成头文件名、禁用导入和编译器版本。 |
 | Cook 失败 | 检查所选目标、UE 平台 SDK、已保存资产、缺失引用和输出目录写权限，`Result.json` 里有任务摘要。 |
 | `Untrusted` | 游戏没有授予所需权限，具体权限名见错误详情。 |
@@ -231,7 +251,7 @@ public:
 
 自动化打包用同一套作者工程和发行 SDK。v0 请求里 `packageProject` 设为 `true`，`pluginName` 填工程名，相对路径以作者工程为基准，`outputFile` 指定一个尚未使用的输出路径，按需填 `extensionsFile`，`timeoutMinutes` 填 1 到 1440 之间的整数分钟。
 
-`cookTarget` 必填：纯 WASM 工程填 `""`；含资产时填 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64` 之一。每个目标单独提交一次请求，共用相同的 `pluginName` 和 `modVersion`，各自指定不同的 `outputFile`：
+纯程序包将 `cookTarget` 填为 `""`。含资产时填 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64` 之一。每个目标单独提交一次请求，共用相同的 `pluginName` 和 `modVersion`，各自指定不同的 `outputFile`。
 
 ~~~json
 {

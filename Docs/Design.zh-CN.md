@@ -20,6 +20,7 @@ flowchart LR
   Loader --> Env[ModEnv]
   Env --> BP[ModBP]
   Env --> WASM[ModWASM]
+  Env -. 可选 .-> Lua[ModLua]
   Env --> API[ModAPI] --> Host
 ```
 
@@ -29,10 +30,11 @@ flowchart LR
 | --- | --- |
 | ModFramework | `ModLoader` 管归档解析与挂载；`ModEnv` 统一管会话、World 计划、执行器和回调顺序；`ModWASM` 和 `ModBP` 分别执行两类 SDK 实现；`ModAPI` 负责游戏导出、对象绑定和调用授权；`ExportMetadata` 定义导出契约，`HAL` 提供目录变更通知。 |
 | ModExtensions_Distribution（可选） | `ModDistribution` 管账号会话、平台注册和 HTTP 访问，Steam、mod.io、Nexus 放在各自模块里；`ModManagement` 负责安装、导入、更新、配置方案和联机补齐；`ModPublishing` 负责在线发布，`ModDistributionEditor` 注册独立设置页。 |
+| ModExtensions_Lua（可选） | 提供 Lua 执行器，收集脚本并为游戏 SDK 生成 LuaLS 声明。 |
 | 宿主 Editor 与工具 | `BlueprintIntegration` 提供蓝图导出界面，`ExportCodeGenerator` 提供已保存元数据，`ModFrameworkEditor` 调起 ModTool。ModTool 的 `header`、`source`、`build`、`sdk` 四个命令组分别处理声明解析、Hook 源码变换、宿主构建校验和 SDK 生成。 |
 | 游戏 SDK | 宿主与作者两个变体共享同一套契约身份。`GameExport` 提供 UE 侧投影，单独的 wasm32 投影提供客体头文件和注册元数据。 |
 | `DevelopmentEditor` | 负责作者工程内的打包流程。工具栏导出的合并插件直接自带该模块，版本化发行包则以独立的 `ModDevelopmentSDKEditor` 插件交付。 |
-| 本地打包 | 把 SDK C++ 编译成一份 `Code/Main.wasm`，蓝图和其他资产按单个目标 Cook；两类载荷可以打进同一个 `.mod` 归档。 |
+| 本地打包 | 按执行器收集程序文件，有 UE 资产时再针对一个目标 Cook。生成的 `.mod` 可以同时包含 WASM、Lua 和蓝图。 |
 
 发行扩展单向依赖核心插件。没装扩展时，`ModLoader` 走自己的启动扫描和目录监听配置；装了扩展后，它通过 `StartupPackageSource()` 把选中的路径和加载策略交给 `ModLoader`，但不会覆盖游戏已经绑定的启动来源。即便它返回空列表，也会替代本地扫描，避免重复扫一遍目录。
 
@@ -91,7 +93,7 @@ stateDiagram-v2
 
 1. 选好包并开启或复用 GameInstance 会话。依赖项排在消费方之前，满足依赖的候选按偏好顺序排，同级用稳定 ID 决出先后；缺必需依赖、存在冲突或环路都会直接拒掉整个计划。
 2. 打开 API 作用域、装入定义、核对契约并跑 `ValidatePreparation`；完成内容决议、规划 Patch 并执行 `StageSavedState`，然后再实例化并注册 World 实现。
-3. 校验服务提供声明、生成回调快照、应用符合条件的 Patch、校验服务并绑定消费方；比对预期玩法摘要、发布计划，再向声明了 `OnModWorldReady` 的 WASM 生命周期实现发送通知。放行玩法前务必确认最终状态。
+3. 校验服务提供声明、生成回调快照、应用符合条件的 Patch、校验服务并绑定消费方；比对预期玩法摘要、发布计划，再向声明了 `OnModWorldReady` 的生命周期实现发送通知。放行玩法前务必确认最终状态。
 
 所有玩法 API 调用、扩展操作和回调都必须在 Game Thread 上跑。提供者对象由游戏自己管生命周期，在还需要对外服务期间保持注册有效；授权撤销、对象销毁或作用域清理都会让访问失效，切 World 或换玩家上下文后需要重新拿绑定。
 
@@ -174,11 +176,11 @@ UMF 默认开放社区归档，游戏可以在加载前自行筛选输入。逐 
 
 玩家从哪下、怎么导入、什么时候启用 Mod，全由游戏决定。下载完成后，游戏把本地文件路径、只读字节切片或可定位输入流交给 `ModLoader`，三种输入走同一套解析、完整性校验、兼容性检查和加载策略。下载逻辑完全跑在游戏侧，Mod 导入表里拿不到任何网络或文件系统权限。
 
-只要游戏、SDK 和执行器都兼容，纯 WASM 包可以通吃六种目标组合：清单里省略 `target`，索引里只放清单摘要和 `Code/Main.wasm`。一旦包含蓝图或其他 UE 资产，就必须声明唯一的 `target`（平台、架构、Cook 平台、UE 版本和容器后端），索引的 `entries` 直接列出 `Content/` 下的容器文件。
+纯程序包省略 `target`，索引包含 `manifestSha256` 和 `programs` 数组。每个文件都归属于指定执行器。例如，`Wasm` 使用 `Main.wasm` 和 `Program.json`，`Lua` 使用相对于 `Scripts/Lua/` 的源码路径。包含蓝图等 UE 资产的包还要在清单里声明单个 `target`（平台、架构、Cook 平台、UE 版本和容器后端），并在索引的 `entries` 中列出容器文件。
 
-每个目标平台单独打一个包，沿用同一个 Mod ID 和版本号，由游戏按玩家的平台和架构去拉对应文件。加载器读完清单发现目标不匹配就直接拒掉整包，混合包里的 WASM 也不会跑；通过兼容性检查后，再核对摘要和准入策略，最后把容器映射到 UE 插件内容根。
+每个目标平台单独打一个包，沿用同一个 Mod ID 和版本号，由游戏按玩家的平台和架构去拉对应文件。加载器读完清单发现目标不匹配就直接拒掉整包，不会继续读取程序文件。通过兼容性检查后，再核对摘要和准入策略，最后把容器映射到 UE 插件内容根。
 
-`UMFMOD v7` 用持久 GUID 标识 Mod，只读清单检查和正式加载共用同一个解析器。只读检查只算摘要、读元数据，不挂载容器、不写缓存、也不起执行器。游戏可以通过 `ModManagement` 选已装版本，也可以自己喂包数据。
+[UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) 用持久 GUID 标识 Mod，只读清单检查和正式加载共用同一个解析器。只读检查只算摘要、读元数据，不挂载容器、不写缓存、也不起执行器。游戏可以通过 `ModManagement` 选已装版本，也可以自己喂包数据。
 
 ### ModEnv 与执行器
 
@@ -186,15 +188,16 @@ UMF 默认开放社区归档，游戏可以在加载前自行筛选输入。逐 
 
 | 调用阶段 | 所属模块与职责 |
 | --- | --- |
-| 加载与准入 | `ModLoader` 负责解析归档、记录声明；`ModEnv` 对照游戏契约，并在挂载前向 `ModWASM` 确认 ABI 和导入命名空间。 |
+| 加载与准入 | `ModLoader` 校验归档。`ModEnv` 核对公开契约，按执行器分组实现和文件，在挂载前调用各执行器注册的校验函数。 |
 | 会话与派发 | `ModEnv` 持有 GameInstance 会话、World 实例和服务注册，安排回调顺序并管事件订阅、嵌套调用与清理。 |
 | WASM 接入 | `ModWASM` 管 Wasmtime 引擎、Pulley 配置、线性内存、导入桥接和字节协议，把返回的动作字节译成继续、替换或取消，并单独回传投影值。 |
+| Lua 接入 | 可选的 `ModLua` 模块在挂载前校验 UTF-8 文件和入口，会话启动时为每个 Mod 在当前 GameInstance 中建立独立解释器环境。 |
 | 蓝图接入 | `ModBP` 解析 SDK 父类、创建蓝图接收对象并通过 UE 调已注册回调，同时通过执行器接口向宿主暴露当前接收者和续调句柄。 |
 | 游戏访问 | `ModEnv` 验当前实例和作用域，`ModAPI` 验导出签名、对象绑定、权限和可变性；服务调用通过 `IServiceScope` 进出宿主派发作用域。 |
 
-两个执行器都通过 `ModExecutorModules.h` 里的接口向 `ModEnv` 注册工厂，这样 `ModAPI` 就能在不链接执行器、不碰 World 内部状态的前提下完成调用授权。
+各执行器向 `ModEnv` 注册工厂。[执行器注册表](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModEnv/Private/ModExecutorRegistry.cpp)按 `executorId` 对类和文件分组，并确认每个必需的执行器都已就位。`ModAPI` 独立负责调用授权。
 
-每个实现由 `(ModId, ClassId)` 唯一标识：每个会话为每个生命周期类建一个持久实例，每个 World 为每个行为类建一个独立实例。两个后端共用同一套游戏通道——比如两个 WASM 类和两个蓝图类都订阅了同一个 Event，事件一发就会到达全部四个接收者，没订阅的类不会收到。显式顺序、优先级和稳定注册键跨语言通用。每个 `On` 包装帧只持有一个一次性续调句柄，下游操作一旦跑过了，就算包装层后面报错也不会重放。
+每个实现由 `(ModId, ClassId)` 唯一标识：每个会话为每个生命周期类建一个持久实例，每个 World 为每个行为类建一个独立实例。各执行器共用同一套游戏通道——比如两个 WASM 类和两个蓝图类都订阅了同一个 Event，事件一发就会到达全部四个接收者，没订阅的类不会收到。显式顺序、优先级和稳定注册键跨语言通用。每个 `On` 包装帧只持有一个一次性续调句柄，下游操作一旦跑过了，就算包装层后面报错也不会重放。
 
 游戏只暴露函数和回调，载荷里只有签名约定的值和不透明句柄。宿主每次调用都会核对当前源对象、调用方、对象类型、World、玩家和只读限制，包声明无法给自己提权。借用引用随回调帧过期，World 引用切图即撤销，嵌套调用返回时会恢复外层帧。
 

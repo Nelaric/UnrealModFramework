@@ -18,6 +18,7 @@
 | API | 游戏向 Mod 开放的可调用操作。 |
 | ABI | 应用二进制接口，约定独立编译的组件之间如何传递调用与数据。 |
 | WASM | WebAssembly。SDK 会把 C++20 编译成 wasm32 程序，由宿主解释执行。 |
+| Lua | 可选的脚本语言。游戏通过 `ModExtensions_Lua` 运行 Mod 包中的 Lua 源文件。 |
 | UBT / UHT | Unreal Build Tool 负责调度目标构建；Unreal Header Tool 处理反射头文件并运行导出集成。 |
 
 ## 玩法
@@ -42,4 +43,5 @@
 | Cook | UE 把资产转换成特定游戏目标格式的过程。 |
 | Pak / IoStore | UE 的资源容器格式。Pak 用 `.pak` 文件；这套流程下的 IoStore 会同时用到 `.utoc`、`.ucas` 和配套的 Pak 数据。 |
 | Mount Point（挂载点） | 让 UE 在 `/Mod_<guid>/` 这类逻辑根路径下解析资产包的路径映射。 |
-| `.mod` | UMF 打包产出的归档文件，包含元数据以及 WASM 程序、Cooked 容器或两者。 |
+| `.mod` | 玩家安装的归档，包含 Mod 清单以及程序文件、Cooked 内容或两者。 |
+| `.modservice` | 作者之间共享的服务声明。消费方从 `Services/` 导入声明，运行时需要提供服务的 Mod。 |

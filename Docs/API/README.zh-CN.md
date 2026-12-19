@@ -46,6 +46,7 @@ return WorldExtensions.IsReady();
 | 蓝图 | 覆写公开回调，在 **Self** 上调继承的节点，先看执行分支再读返回值（**Failed** 表示调用失败）。 |
 | `GameExport` 的 UE 反射 C++ | `GetScore()` 返回 `TOptional<int32>`，无返回值操作返回 `bool`，把调用成败和业务值分开。 |
 | WASM C++20 | `GetScore()` 直接返回 `int32`，无返回值操作返回 `void`；绑定失效或被拒时可能触发陷阱，宿主跟踪当前源对象并逐次校验。 |
+| Lua（可选） | 在 `ScoreBoard:Hook_PostChangeScore` 里用 `self:GetScore()` 或 `GetScore()` 读取当前源对象。实际名称以 `Generated/Game.lua` 为准。 |
 
 ### 蓝图行为 SDK
 
@@ -55,14 +56,18 @@ return WorldExtensions.IsReady();
 
 ### WASM SDK
 
-`Native/Include/SDK/Public/` 下有公开行为头文件，以及生命周期头 `ModInstance.h`、Mod 自有成员反射头 `ModReflection.h` 和字段归档头 `ModArchive.h`。`GameNativeSDK.h` 汇总生成的操作与别名，`ModWasmTypes.json` 列出可识别的父类和回调。虽然编译产物是 `Code/Main.wasm`，SDK 路径和命名空间里仍保留了 `Native` 命名。
+`Native/Include/SDK/Public/` 下有公开行为头文件，以及生命周期头 `ModInstance.h`、Mod 自有成员反射头 `ModReflection.h` 和字段归档头 `ModArchive.h`。`GameNativeSDK.h` 汇总生成的操作与别名，`ModWasmTypes.json` 列出可识别的父类和回调。SDK 路径保留了 `Native` 命名。`Wasm` 执行器按归档索引读取 `Main.wasm` 和描述文件 `Program.json`。
 
 WASM 侧的 `On` 包装者调用 `Next()` 恰好一次，Event 覆写写作 `Event_<成员名>()`。只对 Mod 自己的对象做反射，访问游戏统一走公开的类型化接口和不透明绑定。见[完整示例](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#wasm)。
+
+### Lua SDK
+
+作者 SDK 在 `Resources/Authoring/<key>/Generated/Game.lua` 中提供 LuaLS 声明。在 `Scripts/Lua/` 下使用公开别名编写脚本，游戏操作要在有效回调内执行。包装回调应调用一次 `Mod.Next(...)`。详见 [Lua 回调、对象引用与服务](../../UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)。
 
 ## 生命周期与失败
 
 1. `OnModLoadCompleted` 用来初始化会话级状态；只收到挂载通知并不代表 World 已经就绪。
-2. `OnModRegister` 注册订阅与服务，`OnModBind` 绑定消费方；只有 WASM 生命周期类能声明 `OnModWorldReady`。每个 World 会为每个具体行为类各建一个实例。
+2. `OnModRegister` 注册订阅与服务，`OnModBind` 绑定消费方。宿主发布计划后调用已声明的 `OnModWorldReady` 回调。每个 World 都会为每个具体行为类创建独立实例。
 3. 在 `OnModWorldClosing` 里释放 World 引用。GameInstance 会跨地图存活，最终释放前会调 `OnModBeforeUnload`，等所有 World 都排空后再结束会话。
 
 处理 `TModResult` 时先判 `IsSuccess()` 再取 `GetValue()`，`GetError()` 返回 `Mod::API::EError`。绑定过期就重拿，遇到 `PermissionDenied` 或 `ReadOnly` 查宿主策略，签名不匹配就重生成。包准入错误另用枚举 `Mod::Loader::ELoadError`。

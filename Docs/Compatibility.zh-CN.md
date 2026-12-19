@@ -51,13 +51,14 @@
 | Editor / PIE | 在未 Cook 的 Editor 里挂载 Cooked Mod，需要 Windows 环境、开启 **Allow Cooked Content in the Editor** 并匹配容器后端；此限制只针对 Cooked 内容。 |
 | Development / Shipping | 发行工具接受这两种配置下通过验证的 Game 链接回执。每个暂存游戏都要单独验收渲染、退出、平台规则和日志可用性。 |
 | 纯 WASM | 一份 wasm32 载荷，无 `target`、无需 Cook；要求兼容的游戏、API 和 WASM 后端，不会回退到客体原生库。 |
+| Lua | 游戏须启用可选插件 `ModExtensions_Lua`，且生成 SDK 时也启用该执行器。Lua 和 WASM 可以同包发布，没有 UE 资产就无需 Cook。 |
 | 资产 / 蓝图 | 每个归档对应一个 Cook 目标，需要匹配 UE 内容后端。蓝图行为还要求游戏里有对应的宿主类。 |
-| 混合 | 两套条件同时生效；Cook 目标不符时，整包会在执行 WASM 之前直接被拒。 |
+| 混合 | 游戏必须具备所有声明的执行器。含 UE 资产的包如果 Cook 目标不符，整包会在任何程序运行前被拒。 |
 | Pak / IoStore | 两种模式都需要 Pak 支持，IoStore 还必须开启实际 IoStore 后端（仅靠 Editor 松散文件不够）。Mod 容器不可加密。 |
 
 ## 版本之间的关系
 
-1. **框架**：宿主工具、运行时、生成模板和 SDK 须保持在兼容修订上。各协议版本号独立演进，当前为 UMFMOD v7、WASM 协议 v1、扩展声明 v3、打包请求 v0。
+1. **框架**：宿主工具、运行时、生成模板和 SDK 须保持在兼容修订上。各协议版本号独立演进，当前为 [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h)、WASM 协议 v1、扩展声明 v3、打包请求 v0。
 2. **游戏**：已安装工程、宿主元数据和 Mod 包的 `gameProjectId` 必须一致。请设置持久 `ProjectID`（无效时会回退为小写工程名，工程版本缺失或无效时可能回退为 SDK 版本）。已发布的发行元数据以发行注册表的版本目录为准。
 3. **SDK**：默认要求 `baseReleaseVersion` 和 `sdkVersion` 精确一致；发行方可以改用版本范围，但游戏 ID 和操作签名仍须匹配。Cooked 包还要额外核对平台、架构、Cook 平台、精确到补丁号的 UE 版本以及后端。见[加载器判定](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModArchiveRelease.cpp)。
 4. **Mod**：GUID 保持不变，有改动就升版本号。依赖区间采用左闭右开（含下界、不含上界）。同一 Mod 版本在不同平台打出的包 SHA-256 往往不同，联机等价判定和存档迁移仍需游戏显式配置策略。

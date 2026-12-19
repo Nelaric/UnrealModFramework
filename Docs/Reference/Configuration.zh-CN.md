@@ -88,6 +88,13 @@ bPrepareWorldAtStartup=True
 
 ## Mod 元数据
 
-打包写出的是 `UMF.ModPackage` 版本 7：`guid` 跨版本保持不变，发新版时更新三段式 `version`，`name` 取作者工程名；`game`、`packageRoot` 和 `implementations` 由 SDK 推导。含 WASM 载荷时会多出 `wasmProgram`，含 Cooked 内容时会多出 `target`。需要固定确切归档时，使用打包结果里的 `sha256`。`sourceSha256` 标识源输入。
+[UMFMOD 文件头和 `UMF.ModPackage` 清单](../../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h)均使用版本 **1**。跨版本保留 `guid`，发布改动时递增三段式 `version`，`name` 取作者工程名。
+
+| 位置 | 内容 |
+| --- | --- |
+| 清单 | `game` 标识游戏与 SDK，`packageRoot` 为 `/Mod_<guid>/`。`implementations` 的每一项记录类、SDK 父类、作用域、执行器、入口和回调。 |
+| 载荷索引 | `manifestSha256` 对应清单。`programs` 按 `executorId`、相对路径 `path`、大小 `size` 和 `sha256` 记录程序文件。纯资产包的这个数组为空。 |
+| Cooked 内容 | 只有带 UE 资产的包才在清单里声明单个 `target`，并在索引的 `entries` 中列出容器文件。 |
+| 打包结果 | 通过 `artifact` 定位归档，需要固定确切文件时使用 `sha256`。清单里的 `sourceSha256` 标识源输入。 |
 
 关于 `Extensions.json` 版本 3（依赖、冲突 GUID、授权、契约、服务、内容槽与 Patch），见[作者指南的声明表](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#声明并绑定扩展)。[无界面打包请求](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#无界面打包)单独采用版本 0。

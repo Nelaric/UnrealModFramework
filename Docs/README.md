@@ -12,19 +12,19 @@ UMF lets a game expose selected operations and load compatible Mods. **The game 
 
 | I have… | First step | Continue with |
 | --- | --- | --- |
-| A game I want to play | [Check whether it supports UMF](FAQ.md) | Follow the publisher's installation rules. [Discovery and loading](Troubleshooting.md#loading) |
+| A game with Mod support | [Install and update community Mods](GettingStarted/Player.md) | [Discovery and loading](Troubleshooting.md#loading) · [Compatibility](Compatibility.md) |
 | A UE game project | [Expose a scoreboard](GettingStarted/GameDeveloper.md) | [Game developer guide](GameDeveloperGuide.md) |
 | An author SDK | [Make ScoreEcho](GettingStarted/ModAuthor.md) | [Mod author guide shipped in the SDK](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) |
 | An API or setting to look up | [API overview](API/README.md) · [Generated reference](https://docs.nelaric.com/UnrealModFramework/API/) | [Configuration and metadata](Reference/Configuration.md) · [Files and tools](Reference/Tools.md) |
 | A framework change | [Contributing](../CONTRIBUTING.md) | [Development and TestSuite](Development.md) · [Coding standards](CodingStandards/README.md) |
 
-Both tutorials build around the same example operation. You can walk through both sides using two projects, or jump straight to the author side if the publisher already provides the matching SDK and a game build that fires the Hook.
+The game and author tutorials build around the same example operation. You can walk through both sides using two projects, or jump straight to the author side if the publisher already provides the matching SDK and a game build that fires the Hook.
 
 ## Find a task
 
 - **Choose a version** — [Targets and limitations](Compatibility.md) · [Upgrade old integrations or native Mods](Migration.md)
 - **Design gameplay** — [APIs, Hooks, and Events](GameDeveloperGuide.md#expose-capabilities-and-connect-gameplay) · [World ownership](Design.md#prepare-a-world-and-manage-its-lifetime) · [Saves and multiplayer](GameDeveloperGuide.md#persistence-and-multiplayer)
-- **Create content** — [Blueprint behavior](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint) · [WASM C++](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#wasm) · [Assets and mount roots](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#assets-and-identity) · [Dependencies and services](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions)
+- **Create content** — [Blueprint behavior](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#create-a-mod-behavior-blueprint) · [WASM C++](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#wasm) · [Lua scripts](../UnrealPlugins/ModExtensions_Lua/README.md) · [Assets and mount roots](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#assets-and-identity) · [Dependencies and services](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions)
 - **Release a game** — [Choose sources and grant access](Security.md) · [Configure distribution](GameDeveloperGuide.md#optional-distribution-extension) · [Publish a staged game](Reference/Tools.md#publish-a-staged-game)
 - **Understand the implementation** — [Architecture and execution](Design.md) · [ModTool source](../UnrealPlugins/ModFramework/Tools/Source/README.md) · [Wasmtime packages](../UnrealPlugins/ModFramework/ThirdParty/Wasmtime/README.md) · [Commenting standard](Development/SourceComments.md)
 

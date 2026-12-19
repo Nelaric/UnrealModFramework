@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 This guide ships directly inside each game SDK. The game publisher provides the supported game build, Editor build, exported operations, download channel, and installation rules. The names in the `ScoreEcho` examples below are illustrative—replace them with the actual declarations from **your** SDK.
 
-[Setup](#install-the-game-sdk) · [First Mod](#first-mod) · [Blueprint](#create-a-mod-behavior-blueprint) · [WASM](#wasm) · [Declarations](#declare-and-bind-extensions) · [Install](#install) · [Diagnostics](#diagnostics) · [Automation](#headless-packaging)
+[Setup](#install-the-game-sdk) · [First Mod](#first-mod) · [Blueprint](#create-a-mod-behavior-blueprint) · [WASM](#wasm) · [Lua](#lua) · [Declarations](#declare-and-bind-extensions) · [Install](#install) · [Diagnostics](#diagnostics) · [Automation](#headless-packaging)
 
 ## Install the game SDK
 
@@ -21,17 +21,20 @@ ScoreEcho/
   Plugins/
   Content/
   Source/ScoreEcho/Public/
+  Scripts/Lua/Main.lua
+  Services/
   Extensions.json
   Saved/PackagedMods/
 ~~~
 
-`Source/` holds C++ code, `Content/` holds UE assets, and `Extensions.json` holds extra manifest declarations—only create the ones you need. Packaging automatically writes your Mod GUID into `Config/DefaultGame.ini` and creates `Saved/PackagedMods/`. Keep the author SDK separate from the game's host plugin.
+Use `Source/` for C++, `Scripts/Lua/` for Lua, `Services/` for imported service declarations and `Content/` for UE assets. Create only the folders you need. Add extra declarations in `Extensions.json`. Packaging writes your Mod GUID to `Config/DefaultGame.ini` and creates `Saved/PackagedMods/`. Keep the author SDK separate from the game host plugin.
 
 | What you supply | What the SDK does |
 | --- | --- |
-| Blueprint or other UE content | Cooks for one target platform without invoking the WASM compiler. |
-| SDK C++ only | Compiles a single wasm32 module shared by all classes in the Mod, skipping Cook. |
-| Both | Packs both payloads into one target-specific `.mod` archive. |
+| Blueprint or other UE content | Cooks for a single target platform. |
+| SDK C++ | Compiles the C++ classes into one wasm32 module. |
+| Lua with a compatible SDK | Packages UTF-8 source files with their paths relative to `Scripts/Lua/`. |
+| Multiple types | Packages all implementations together. Only UE assets, including Blueprints, require a cook target. |
 
 ## First Mod
 
@@ -145,19 +148,35 @@ Include `ModArchive.h` for `Mod::Native::Serialize` and `Mod::Native::Deserializ
 
 When the SDK exposes local-player provider APIs, construct `FGamePlayer` with that provider's alias and invoke the generated method—calls resolve the alias in the current World under that player's authorized scope.
 
+## Lua
+
+Check for `Resources/Authoring/<key>/Generated/Game.lua` in the SDK. The game must include the Lua executor. Add the generated declarations to your LuaLS workspace library for completions and keep them outside your Mod's script folder.
+
+Save the following example as `Scripts/Lua/Main.lua` in the author project. Leave `Content/` empty, package the Mod and start the game with the resulting `.mod`. Look for `ScoreEcho loaded` when the session starts.
+
+~~~lua
+function ModInstance:OnModLoadCompleted()
+    Mod.Log("ScoreEcho loaded")
+end
+~~~
+
+Use UTF-8 and lowercase `.lua` extensions. The packager recognizes direct declarations such as `function ModInstance:OnModLoadCompleted()`. Define functions and load bundled modules at file scope. Access game objects inside a callback. For example, `require("Utils.Counter")` loads `Scripts/Lua/Utils/Counter.lua` from the same Mod. The archive contains readable source, so keep credentials out of scripts.
+
+If the Mod exports services, the packager writes `<project>.modservice` next to the archive. Share this file with other authors. Consumers put it under `Services/` at the root of their project and use a literal name such as `Mod.Service("Inventory")` in a suitable callback. Players need the provider's `.mod` at runtime.
+
 ## Lifecycle and grants
 
 | When | Use |
 | --- | --- |
 | GameInstance opens | Initialize persistent state in `OnModLoadCompleted` (Blueprints receive a load notification; the WASM override takes no arguments). |
-| Each World | Register subscriptions and service offers in `OnModRegister`, then acquire services in `OnModBind`. WASM lifecycle classes can also implement `OnModWorldReady` for post-publication setup. |
+| Each World | Register subscriptions and service offers in `OnModRegister`, then acquire services in `OnModBind`. Use `OnModWorldReady` for initialization that needs the published World plan. |
 | Travel or shutdown | Drop World handles in `OnModWorldClosing` and reacquire bindings after travel; release remaining references in `OnModBeforeUnload` as the session ends. |
 
 Even if a function is exported, calling it may still require a grant, matching player, writable view, or server authority. Your manifest only declares what the Mod expects—only the game grants access. Check the publisher's docs for available IDs, aliases, and how missing optional dependencies should behave.
 
 ## Declare and bind extensions
 
-Put declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots, or Patches in `Extensions.json` at the project root (read automatically by the packager). Set `schemaVersion` to `3`. The publisher's SDK fills in omitted signatures and rejects mismatched ones; automatic C++ and Blueprint callbacks are collected by the packager on its own.
+Put declarations for manual **Register Mod Extension** subscriptions, dependencies, services, content slots, or Patches in `Extensions.json` at the project root (read automatically by the packager). Set `schemaVersion` to `3`. The publisher's SDK fills in omitted signatures and rejects mismatched ones. The packager collects automatic C++, Blueprint and Lua callbacks.
 
 | Manifest entry | What to declare |
 | --- | --- |
@@ -208,17 +227,18 @@ Content-only Mods don't need a `Source/` folder. Packaged assets still need a co
 
 ## Install
 
-1. Click **打包Mod** on the toolbar. The Editor saves the project and builds WASM-only Mods right away; if assets are present, pick a target, check the preview filename and version, and click **打包 Mod** (the local target is preselected when available). Missing a target means installing its UE platform support and SDK (macOS is required for iOS/iPadOS).
-2. Grab the finished archive from `Saved/PackagedMods/`: WASM-only files are named `<project>-<version>.mod`, while asset builds are `<project>-<version>-<platform>-<architecture>.mod`. Versions start at `1.0.0`—adding another target to the latest release reuses that version, while rebuilding the same target or a portable WASM build bumps it. Use the toast notification to cancel or open the output folder; on failure, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
+1. Choose **打包Mod** on the toolbar. The Editor saves the project. A program-only Mod packages immediately. If you have UE assets, choose a target, check the filename and version, and click **打包 Mod**. Install platform support and the platform SDK for any missing target. iOS and iPadOS require a Mac.
+2. Open `Saved/PackagedMods/`. Program-only packages use `<project>-<version>.mod`. Cooked packages use `<project>-<version>-<platform>-<architecture>.mod`. The first version is `1.0.0`. Adding a target to the latest release reuses that version. Rebuilding the same target or a program-only Mod bumps it. For failures, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
 3. Find the `.mod` at the `artifact` path in `Result.json`. Share the file via a channel the game supports. `sha256` identifies the exact archive. UMF requires no per-release approval, including for cooked content.
 4. Close the game and install through the game's importer or Mods directory (by default: `Mods/` next to the game binary on Windows/Linux, `<UserSettingsDir>/<game project>/Mods/` on packaged macOS, or the game's import flow on mobile). Restart the game process when testing a replacement build.
-5. Publish one archive per target (or one portable archive for WASM-only), listing the game and SDK versions, Mod GUID and version, dependencies, required permissions, target, and SHA-256. Keep equivalent platform builds on the same Mod version—because the toolbar infers the next version from existing filenames in `Saved/PackagedMods/`, track your release history separately.
+5. Publish one archive per target (or one archive for all compatible targets if the Mod has no UE assets), listing the game and SDK versions, Mod GUID and version, dependencies, required permissions, target, and SHA-256. Keep equivalent platform builds on the same Mod version—because the toolbar infers the next version from existing filenames in `Saved/PackagedMods/`, track your release history separately.
 
 ## Diagnostics
 
 | Symptom | Where to look and what to change |
 | --- | --- |
 | Missing tool, parent, or API | Verify Editor BuildId, enabled plugins, `DevelopmentEditor`, and published `GameExport` types. Ask the game team for an updated SDK if an export is missing. |
+| Lua scripts missing | Check for a Lua-enabled SDK, UTF-8 `.lua` files in `Scripts/Lua/` and at least one SDK callback or service provider. A collection of helper functions alone does not define an implementation. |
 | Compilation fails | Check the first compiler error in `Saved/ModPackaging/<task>/Editor.log`, verifying SDK includes, direct parent class, generated header name, disallowed imports, and compiler version. |
 | Cook fails | Check the chosen target, UE platform SDK, saved assets, broken references, and write permissions; `Result.json` summarizes the job. |
 | `Untrusted` | The game has not granted a required capability. Check the error detail for the permission name. |
@@ -231,7 +251,7 @@ Always defer to the game's own support docs for install steps and log locations.
 
 CI and automation use the same author project and release SDK. In the v0 JSON request, set `packageProject` to `true`, set `pluginName` to the project name, choose an unused `outputFile` (paths are relative to the author project), optionally point `extensionsFile` at your manifest, and set an integer `timeoutMinutes` between 1 and 1440.
 
-`cookTarget` is required: pass `""` for a WASM-only Mod, or one of `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64`, or `Mac/arm64` when assets are present. Run one request per target, reusing `pluginName` and `modVersion` with a unique `outputFile` for each:
+Set `cookTarget` to `""` for a program-only Mod. Choose one of `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64`, or `Mac/arm64` when assets are present. Run one request per target, reusing `pluginName` and `modVersion` with a unique `outputFile` for each.
 
 ~~~json
 {

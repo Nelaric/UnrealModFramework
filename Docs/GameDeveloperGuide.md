@@ -115,6 +115,12 @@ To run lexical checks on declarations and options manually, use `ModTool header 
 UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 ~~~
 
+## Enable Lua for the game (optional)
+
+To support Lua Mods, copy [`ModExtensions_Lua`](../UnrealPlugins/ModExtensions_Lua/README.md) from the matching source revision into `<Game>/Plugins/ModExtensions_Lua/`, next to `ModFramework/`. Enable it in the game project, rebuild the host and generate a new author SDK. Use the same executors on every target covered by that SDK. A game that only supports the built-in WASM and Blueprint executors can skip this step.
+
+The plugin bundles Lua. Authors use the game SDK and put their scripts in `Scripts/Lua/`. The generated `Resources/Authoring/<key>/Generated/Game.lua` file supplies editor hints. Distribute the resulting `.mod` to players.
+
 ## Generate the author SDK
 
 1. In the game's Level Editor toolbar, click the **Mod logo** and select **生成 Mod SDK**. The Editor saves the project and invokes a single `ModTool sdk build-author-sdk` command using the open project's source, assets, and plugins. When the completion notification pops up, open the ready-to-copy plugin in `Saved/ModTools/DevelopmentSDK/<platform>/<plugin>`.
@@ -138,13 +144,13 @@ By default, the loader scans for top-level `.mod` files. If you bind `StartupPac
 | Android | `FPaths::ProjectPersistentDownloadDir() / TEXT("Mods")` |
 | Windows PIE | `<game>/Binaries/Win64/Mods/` |
 
-To test **cooked** content in Windows PIE, turn on **Allow Cooked Content in the Editor**, and launch with `-UsePaks` (for Pak) or `-UsePaks -UseIoStore` (for IoStore). If you need to load unversioned cooked assets in the Editor, add `s.AllowUnversionedContentInEditor=1` under `[ConsoleVariables]` in `Config/DefaultEngine.ini`. Pure WASM packages skip container mounting altogether.
+To test **cooked** content in Windows PIE, turn on **Allow Cooked Content in the Editor**, and launch with `-UsePaks` (for Pak) or `-UsePaks -UseIoStore` (for IoStore). If you need to load unversioned cooked assets in the Editor, add `s.AllowUnversionedContentInEditor=1` under `[ConsoleVariables]` in `Config/DefaultEngine.ini`. Program-only packages skip container mounting altogether.
 
 When the distribution extension is enabled, `ModManagement` tracks installed Mods and the active profile, then passes the selected paths and versions to `ModLoader`. `ModEnv` locks in that selection and starts the executors for the GameInstance. A Mod ID is the 32 lowercase hex digits of the author project's `[Mod] Guid`. Pin a specific release with `+PinnedVersions=<ModId>=<version>`. Use `+PinnedArchives=<ModId>=<sha256>` to select exact bytes instead. Both pins are optional.
 
-Local files, imports and platform downloads share the same loader. By default, selected community Mods can load and update without per-file approval, including cooked assets and Blueprints. Games with source restrictions must [apply them before loading](Security.md#when-a-game-requires-approval).
+**Default community loading requires no `[ModLoader]` settings.** The local scan selects eligible top-level `.mod` files. Imports and platform downloads use the same loader after the game or an active profile selects the files. The optional distribution plugin controls acquisition and updates. See [player installation](GettingStarted/Player.md).
 
-Each `.mod` archive declares its implementations by class ID, direct SDK parent, scope, executor, entry point, and callbacks, covering WASM, cooked Blueprint behaviors, or both. At admission time, the host checks the cook target, archive integrity, gameplay contracts, and grants; if any required implementation fails to prepare, the entire package's plan is rejected.
+Every implementation declares its class ID, direct SDK parent, scope, executor, entry point and callbacks. The host checks archive integrity, the cook target when present, gameplay contracts and grants. If the game lacks an executor required by a mixed Mod, the entire plan can fail. Games with source restrictions must [apply them before loading](Security.md#when-a-game-requires-approval).
 
 The game controls where players download or import Mods, which ones are enabled, and when they load. Finish downloading on the game side, then call `Mod::Loader::IModLoaderModule::Get().LoadPackage(Input, Policy)` on the Game Thread using one of the three input forms below. Downloads can happen asynchronously, while `LoadPackage` itself is synchronous:
 
@@ -266,13 +272,13 @@ Mobile builds target ARM64 devices only. Run the SDK release tool against the st
 - **Android** uses the link receipt from the original ARM64 `.so` and writes `ModRuntimeRelease.json`.
 - **iOS / iPadOS** uses the link receipt from the Mac that linked the device executable and writes `modruntimerelease.json`.
 
-Pure WASM packages have no cook target. Cook and package assets, including Blueprints, separately for each target. See the [compatibility matrix](Compatibility.md).
+Program-only packages have no cook target. Cook and package assets, including Blueprints, separately for each target. See the [compatibility matrix](Compatibility.md).
 
 ## Check the end-to-end release
 
 1. Copy the generated SDK plugin into a clean Mod project's `Plugins/` folder, open it in the matching Editor, and add an asset or map under `Content/`.
 2. To verify an Event, create a concrete Blueprint subclassing **Mod Instance** in `Content/`. Inside **On Mod Register**, call **Register Mod Extension** with an Event ID from the SDK and a matching observer. At the project root, save `Extensions.json` containing `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` (with the real ID)—the SDK reads it and fills in the signature. Fire the Event in game and verify the Mod receives it.
-3. Click **打包Mod** on the toolbar. When assets are present, choose a target and check that the file in `Saved/PackagedMods/` carries the matching platform and architecture suffix (pure WASM packages skip cooking and have no suffix). If packaging fails, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
+3. Click **打包Mod** on the toolbar. When assets are present, choose a target and check that the file in `Saved/PackagedMods/` carries the matching platform and architecture suffix (program-only packages skip cooking and have no suffix). If packaging fails, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
 4. Install the `.mod` into the matching staged game and test the full loop: admission, asset discovery and loading, materials, World behavior, at least one unauthorized or incompatible rejection case, and clean shutdown. Verify WASM calls, Blueprint calls, multiplayer, and saves separately if you use them. Record the exact engine build, architecture, configuration, content backend, and renderer you tested—link, Cook, and archive checks each only cover their own stage.
 
 For the full manifest and callback workflow on the author side, see the [Mod author guide shipped with the SDK](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md).

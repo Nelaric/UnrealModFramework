@@ -88,6 +88,13 @@ These keys belong to `ModExtensions_Distribution` (see the `Workshop` example in
 
 ## Mod metadata
 
-Packaging emits `UMF.ModPackage` schema 7: keep `guid` constant across releases, bump the three-part `version` for new builds, and use the author project name as `name`. The SDK fills in `game`, `packageRoot`, and `implementations`; WASM payloads add `wasmProgram`, and cooked content adds `target`. Use `sha256` from the packaging result for an exact archive pin. `sourceSha256` identifies the source input.
+The [UMFMOD header and `UMF.ModPackage` manifest](../../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) both use version **1**. Keep `guid` stable across releases. Bump the three-part `version` when publishing changes. The author project name supplies `name`.
+
+| Location | What it describes |
+| --- | --- |
+| Manifest | `game` identifies the game and SDK. `packageRoot` is `/Mod_<guid>/`. Each record in `implementations` identifies the class, SDK parent, scope, executor, entry point and callbacks. |
+| Payload index | `manifestSha256` covers the manifest. `programs` lists files by `executorId`, relative `path`, `size` and `sha256`. This array is empty for a content-only package. |
+| Cooked content | Only packages containing UE assets declare a single `target` in the manifest and include container `entries` in the index. |
+| Packaging result | Use `artifact` to locate the archive and `sha256` for an optional exact file pin. The manifest's `sourceSha256` identifies the source inputs. |
 
 For `Extensions.json` schema 3 (dependencies, conflicting GUIDs, grants, contracts, services, content slots, and Patches), see the [author guide's declaration table](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions). The [commandlet packaging request](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#headless-packaging) uses its own schema 0.

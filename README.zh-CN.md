@@ -12,13 +12,13 @@
 
 UnrealModFramework（UMF）是一套面向 Unreal Engine 的插件与构建工具，用于给游戏接入 Mod 支持。游戏团队决定开放哪些扩展点，Mod 作者在独立 UE 工程里使用游戏专属 SDK 进行开发，玩家直接安装对应的 `.mod` 文件即可。
 
-[游戏接入入门](Docs/GettingStarted/GameDeveloper.zh-CN.md) · [制作第一个 Mod](Docs/GettingStarted/ModAuthor.zh-CN.md) · [文档首页](Docs/README.zh-CN.md) · [常见问题](Docs/FAQ.zh-CN.md)
+[游戏接入入门](Docs/GettingStarted/GameDeveloper.zh-CN.md) · [制作第一个 Mod](Docs/GettingStarted/ModAuthor.zh-CN.md) · [安装社区 Mod](Docs/GettingStarted/Player.zh-CN.md) · [文档首页](Docs/README.zh-CN.md) · [常见问题](Docs/FAQ.zh-CN.md)
 
 ## 适合谁用
 
 - **游戏团队**：在 UE C++ 工程中接入 `ModFramework`。同一份 C++ 和蓝图声明会同时生成宿主绑定与作者 SDK；从哪里发现 Mod、授予什么权限、何时参与玩法，都由游戏方自己控制。
-- **Mod 作者**：拿到游戏方提供的 SDK 和对应版本的编辑器就能开发，无需游戏私有源码。可以继承公开的蓝图行为父类、编写编译到 WebAssembly（WASM）的 C++20 代码、制作 Cooked 内容，也可以混合使用。
-- **玩家**：按对应游戏的说明安装即可。前提是游戏本身已经接入 UMF——直接把这个仓库复制到任意已发行的 UE 游戏里并不会生效。
+- **Mod 作者**使用游戏方提供的 SDK 和对应的编辑器即可开发。可以组合使用蓝图行为、Cooked 资产和编译到 WebAssembly（WASM）的 C++20 代码。游戏开启 [Lua 支持](UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)后，还可以编写 Lua 脚本。
+- **玩家**可以在已接入 UMF 的游戏中[安装和更新社区 Mod](Docs/GettingStarted/Player.zh-CN.md)。本地安装只需兼容的 `.mod` 文件。
 
 ### 框架提供哪些能力
 
@@ -57,7 +57,7 @@ void Hook_PostChangeScore() override
 
 UMF 目前处于 Beta 阶段，以 UE 5.6.1 作为开发基线；更高版本的引擎属于后续支持目标，需要单独验收。SDK 必须和游戏发行版及具体的 Editor 构建严格对应。如果使用已发布版本，请到 [Releases](https://github.com/Nelaric/UnrealModFramework/releases) 找到对应的 Git 标签查看文档；分支上的文档只反映当前分支的代码。
 
-支持的游戏目标平台包括 Windows、Linux x64，macOS x64 和 ARM64，以及 Android、iOS/iPadOS ARM64 真机。纯 WASM 包可以在兼容目标间通用，一旦包含 UE 资产，整个包就会绑定到单一目标平台和内容后端。详见[兼容性与限制](Docs/Compatibility.zh-CN.md)和[迁移](Docs/Migration.zh-CN.md)。
+支持的游戏目标平台包括 Windows、Linux x64，macOS x64 和 ARM64，以及 Android、iOS/iPadOS ARM64 真机。纯程序包可以在具备相应执行器的兼容目标间通用，一旦包含 UE 资产，整个包就会绑定到单一目标平台和内容后端。详见[兼容性与限制](Docs/Compatibility.zh-CN.md)和[迁移](Docs/Migration.zh-CN.md)。
 
 ## 文档导航
 

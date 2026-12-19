@@ -17,8 +17,10 @@
 | `<游戏>/Plugins/ModFramework/Tools/` | 预构建发行包里的 `ModTool.exe` 或 `ModTool`；仓库检出或开发导出包则在 `Tools/build/ModTool/`。 |
 | `<游戏>/Intermediate/ModTools/` | 生成源码（`Sources/`）、目标输入（`ModHeaderTool/`）、作者契约工作目录（`SDKContracts/`）和任务状态（`DevelopmentSDK/`）。 |
 | `<游戏>/Saved/ModTools/DevelopmentSDK/<平台>/<插件>/` | 工具栏生成的完整可拷贝插件（平台名如 `Windows_x86_64`），`Manifest.json` 记录了构建与能力信息。 |
+| `<作者工程>/Scripts/Lua/` | [支持 Lua 的游戏](../../UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)使用的脚本目录。编辑器提示文件位于 SDK 的 `Resources/Authoring/<key>/Generated/Game.lua`。 |
+| `<作者工程>/Services/` | 从其他作者处导入的 `.modservice` 服务声明。 |
 | `<作者工程>/Saved/ModPackaging/<任务>/` | 工具栏打包产出的 `Request.json`、`Editor.log` 和 `Result.json`；直接跑命令行工具时，结果写在请求文件同目录。 |
-| `<作者工程>/Saved/PackagedMods/` | 打好的 `.mod` 归档。游戏端放哪见[安装路径](../GameDeveloperGuide.zh-CN.md#安装与准入-mod-包)。 |
+| `<作者工程>/Saved/PackagedMods/` | 玩家[安装 `.mod`](../GettingStarted/Player.zh-CN.md)。如果导出了服务，打包器还会在归档旁写出 `<工程名>.modservice`，并在结果的 `serviceDeclarations` 中给出路径。 |
 
 ## 构建与诊断宿主
 
