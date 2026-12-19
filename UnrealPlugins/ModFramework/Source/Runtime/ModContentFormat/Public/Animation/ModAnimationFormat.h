@@ -11,11 +11,29 @@
 #include "Misc/FrameRate.h"
 #include "ModPerPlatformProperty.h"
 
+#include <numeric>
+
 /// Versioned semantic animation stream shared with the author editor.
 namespace ModContent::AnimWire
 {
 /// Revision including the sampling grid and five target frame rates.
 inline constexpr uint32 Version = 2;
+/// Revision with a compact track block per distinct target sampling rate.
+inline constexpr uint32 RateVersion = 3;
+
+/// Each set bit selects a full key array in place of a constant sample.
+enum EChannelMask : uint8
+{
+	/// Position XYZ triples.
+	DenseTranslation = 1,
+	/// Normalized XYZW quaternions.
+	DenseRotation = 2,
+	/// Scale XYZ triples.
+	DenseScale = 4,
+	/// Only these channel flags are part of the revision three protocol.
+	DenseChannels = DenseTranslation | DenseRotation | DenseScale
+};
+
 /// Number of rates in the same wire order used by tagged scalar properties.
 inline constexpr int32 TargetCount = static_cast<int32>(UE_ARRAY_COUNT(PerPlatform::Targets));
 /// Maximum bytes in one input, including rich curves and names.
@@ -54,10 +72,9 @@ enum ESequenceFlags : uint8
 
 /** @brief Sample timing, skeleton and playback metadata preceding tracks and
  * curves.
- * @details Every target interval is an exact multiple of a shared sampling
- * interval.
- * Relative timing never depends on the clock or floating-point precision of
- * the authoring host.
+ * @details Revision two stores all keys on a common grid. Revision three
+ * retains the source timing and stores the exact samples at each distinct
+ * rate. Both representations preserve the duration on every target.
  */
 struct FSequenceHeader
 {
@@ -69,7 +86,7 @@ struct FSequenceHeader
 	int32 Tracks = 0;
 	/// Number of independently timed curves.
 	int32 Curves = 0;
-	/// Sampling grid shared by all outputs including the source model.
+	/// Common sampling grid in revision two, source rate in revision three.
 	FFrameRate Grid;
 	/// Frame rates selected by UE platform and group overrides, in wire order.
 	FFrameRate Rates[TargetCount];
@@ -124,7 +141,75 @@ struct FSequenceHeader
 		return true;
 	}
 
-	/** @brief Computes the track bytes, excluding the header and curves.
+	/** @brief Finds the first target using the same rational sample rate.
+	 * @param Target Index in the fixed platform table.
+	 * @return Index of the shared rate block or INDEX_NONE for invalid input.
+	 */
+	int32 RateOwner(int32 Target) const
+	{
+		if (Target < 0 || Target >= TargetCount || Rates[Target].Numerator <= 0 || Rates[Target].Denominator <= 0)
+		{
+			return INDEX_NONE;
+		}
+		const FFrameRate& Rate = Rates[Target];
+		for (int32 Index = 0; Index < Target; ++Index)
+		{
+			if (static_cast<int64>(Rate.Numerator) * Rates[Index].Denominator ==
+			    static_cast<int64>(Rates[Index].Numerator) * Rate.Denominator)
+			{
+				return Index;
+			}
+		}
+		return Target;
+	}
+
+	/** @brief Converts source intervals to one target rate exactly.
+	 * @param Target Index in the fixed platform table.
+	 * @return Number of keys including both ends, or zero for a fractional
+	 * frame, invalid rate or oversized result.
+	 * @details Reduce the ratio before multiplying by the frame count.
+	 * Large independent denominators need no shared tick frequency.
+	 */
+	int32 KeysForTarget(int32 Target) const
+	{
+		if (Target < 0 || Target >= TargetCount || Keys < 2 || Keys > MaxSamples || Grid.Numerator <= 0 ||
+		    Grid.Denominator <= 0 || Rates[Target].Numerator <= 0 || Rates[Target].Denominator <= 0)
+		{
+			return 0;
+		}
+		const FFrameRate& Rate = Rates[Target];
+		const int64 Top = static_cast<int64>(Rate.Numerator) * Grid.Denominator;
+		const int64 Bottom = static_cast<int64>(Rate.Denominator) * Grid.Numerator;
+		const int64 Divisor = std::gcd(Top, Bottom);
+		const int64 Denominator = Bottom / Divisor;
+		if ((Keys - 1) % Denominator)
+		{
+			return 0;
+		}
+		const int64 Groups = (Keys - 1) / Denominator;
+		const int64 Numerator = Top / Divisor;
+		return Numerator > (MaxSamples - 1) / Groups ? 0 : static_cast<int32>(Groups * Numerator + 1);
+	}
+
+	/** @brief Checks the maximum expansion of each independent rate block.
+	 * @pre Bone and curve counts have passed their individual limits.
+	 * @return True if every host can build its own bounded set of samples.
+	 */
+	bool ValidRates() const
+	{
+		for (int32 Target = 0; Target < TargetCount; ++Target)
+		{
+			const int32 Count = KeysForTarget(Target);
+			if (Count < 2 || static_cast<int64>(Tracks) * (4 + 40 * Count) > MaxBytes ||
+			    (Additive && static_cast<int64>(Curves) * Count * 32 > MaxBytes))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** @brief Computes dense revision two track bytes without curves.
 	 * @pre Keys and Tracks have passed their individual bounds.
 	 * @return Bytes for a bone index and ten binary32 components per sample in
 	 * each track.
@@ -136,31 +221,38 @@ struct FSequenceHeader
 
 	/** @brief Transfers and validates the versioned sampling description.
 	 * @param Archive Persistent reader or writer owned by the caller.
+	 * @param Revision Version from the enclosing animation slot.
 	 * @return False for truncation, invalid modes or an excessive resource
 	 * budget.
 	 */
-	bool Serialize(FArchive& Archive)
+	bool Serialize(FArchive& Archive, uint32 Revision)
 	{
+		if (Revision != Version && Revision != RateVersion)
+		{
+			return false;
+		}
 		Archive << Keys << Bones << Tracks << Curves << Grid;
 		for (FFrameRate& Rate : Rates)
 		{
 			Archive << Rate;
 		}
 		Archive << SkeletonGuid << Flags << Additive << BasePose << RootLock << BaseFrame;
-		if (Archive.IsError() || !ValidGrid() || !SkeletonGuid.IsValid() || Bones < 1 || Bones > MaxChannels ||
-		    Tracks < 0 || Tracks > Bones || Curves < 0 || Curves > MaxChannels || TrackBytes() > MaxBytes ||
-		    (Flags & ~31u) || RootLock > 2 || Additive > 2 || BasePose > 4 || (BasePose == 0) != (Additive == 0) ||
-		    (BasePose < 3 && BaseFrame != 0))
+		if (Archive.IsError() || !SkeletonGuid.IsValid() || Bones < 1 || Bones > MaxChannels || Tracks < 0 ||
+		    Tracks > Bones || Curves < 0 || Curves > MaxChannels || (Flags & ~31u) || RootLock > 2 || Additive > 2 ||
+		    BasePose > 4 || (BasePose == 0) != (Additive == 0) || (BasePose < 3 && BaseFrame != 0))
 		{
 			return false;
 		}
-		// Additive tracks are baked for every bone and their curves may need
-		// resampling at every frame. Bound that work before allocating anything.
-		if (Additive && (Tracks != Bones || !(Flags & RootTrack) || static_cast<int64>(Curves) * Keys * 32 > MaxBytes))
+		if ((Additive && (Tracks != Bones || !(Flags & RootTrack))) || ((Flags & RootTrack) && !Tracks))
 		{
 			return false;
 		}
-		return !(Flags & RootTrack) || Tracks > 0;
+		if (Revision == RateVersion)
+		{
+			return ValidRates();
+		}
+		return ValidGrid() && TrackBytes() <= MaxBytes &&
+		       (!Additive || static_cast<int64>(Curves) * Keys * 32 <= MaxBytes);
 	}
 };
 

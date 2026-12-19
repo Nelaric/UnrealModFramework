@@ -139,7 +139,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("SkeletalMesh"), 3, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 2, BuildAudio, AudioSettings},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
-    {TEXT("Animation"), 2, BuildAnimation, nullptr},
+    {TEXT("Animation"), 3, BuildAnimation, nullptr},
     {TEXT("Physics"), 2, BuildPhysics, PhysicsSettings},
     {TEXT("PerPlatform"), 1, BuildPerPlatform, nullptr},
 };

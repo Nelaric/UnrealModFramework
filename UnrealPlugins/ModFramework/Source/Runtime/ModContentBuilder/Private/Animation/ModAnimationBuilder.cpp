@@ -7,8 +7,10 @@
  */
 #include "ModAnimationBuilder.h"
 
-#include "Animation/ModAnimationFormat.h"
 #include "Animation/AnimCompressionTypes.h"
+#include "Animation/ModAnimationFormat.h"
+#include "Animation/ModAnimationStreams.h"
+#include "AnimationCompression.h"
 #include "Containers/StringConv.h"
 #include "Curves/RichCurve.h"
 #include "Serialization/MemoryReader.h"
@@ -18,35 +20,59 @@ namespace ModContent
 {
 namespace
 {
-/** @brief A native sample corresponds to one source-grid key. Selecting by
- * integer index keeps the first and last root samples identical on all
- * targets.
+/** @brief Selects a native timeline and the exact input ranges that feed it.
+ * Legacy grids use a stride. Direct samples are already at the target rate.
  */
 struct FTargetSampling
 {
 	FFrameRate Rate;
-	int32 Stride = 0;
+	AnimWire::FRateStream Stream;
+	int32 Stride = 1;
 	int32 SourceKeys = 0;
 	int32 Keys = 0;
+	bool bDirect = false;
 
-	bool Select(const AnimWire::FSequenceHeader& Header, const FString& Platform)
+	bool Select(FArchive& Source, const AnimWire::FSequenceHeader& Header, uint32 Version, const FString& Platform)
 	{
-		for (int32 I = 0; I < AnimWire::TargetCount; ++I)
+		const int32 Target =
+		    MakeArrayView(PerPlatform::Targets)
+		        .IndexOfByPredicate([&Platform](const auto& Entry)
+		                            { return Platform.Equals(Entry.Platform, ESearchCase::CaseSensitive); });
+		if (Target == INDEX_NONE)
 		{
-			if (Platform.Equals(PerPlatform::Targets[I].Platform, ESearchCase::CaseSensitive))
-			{
-				Rate = Header.Rates[I];
-				Stride = Header.Stride(Rate);
-				if (!Stride)
-				{
-					return false;
-				}
-				SourceKeys = Header.Keys;
-				Keys = (SourceKeys - 1) / Stride + 1;
-				return true;
-			}
+			return false;
 		}
-		return false;
+		Rate = Header.Rates[Target];
+		bDirect = Version == AnimWire::RateVersion;
+		if (bDirect)
+		{
+			// Admission includes unselected rates. Never let a corrupt block
+			// become valid just because this game uses a different timeline.
+			AnimWire::FRateStream Streams[AnimWire::TargetCount];
+			if (!AnimWire::ReadRateStreams(Source, Header, Streams))
+			{
+				return false;
+			}
+			SourceKeys = Keys = Header.KeysForTarget(Target);
+			Stream = Streams[Target];
+		}
+		else
+		{
+			Stride = Header.Stride(Rate);
+			if (!Stride)
+			{
+				return false;
+			}
+			SourceKeys = Header.Keys;
+			Keys = (SourceKeys - 1) / Stride + 1;
+			Stream.TrackStart = Source.Tell();
+			Stream.TrackEnd = Stream.TrackStart + Header.TrackBytes();
+			Stream.CurveStart = Stream.TrackEnd;
+			Stream.CurveEnd = Source.TotalSize();
+		}
+		return !Source.IsError() && Keys >= 2 && int64(Header.Tracks) * Keys * 40 <= AnimWire::MaxBytes &&
+		       Stream.TrackStart >= 0 && Stream.TrackStart <= Stream.TrackEnd && Stream.TrackEnd <= Stream.CurveStart &&
+		       Stream.CurveStart <= Stream.CurveEnd && Stream.CurveEnd <= Source.TotalSize();
 	}
 };
 
@@ -83,14 +109,26 @@ bool ReadSample(FArchive& Source, bool bRotation, FVector4f& Value)
 	return true;
 }
 
-bool CompressChannel(FArchive& Source, const FTargetSampling& Sampling, bool bRotation, TArray<int32>& Offsets,
-                     TArray<uint8>& Bytes)
+// UE always reconstructs W for a single key, even with ACF_None. Near
+// half turns cancellation in 1 - X² - Y² - Z² can change the rotation.
+// Two identical endpoints select the full XYZW decoder at every time.
+bool NeedsFullRotation(const FVector4f& Value)
 {
+	FQuat4f Decoded;
+	FQuatFloat96NoW(Value.X, Value.Y, Value.Z).ToQuat(Decoded);
+	return FMath::Abs(Decoded.W - Value.W) > 1.e-6f;
+}
+
+bool CompressChannel(FArchive& Source, const FTargetSampling& Sampling, uint8 Mask, uint8 Channel,
+                     TArray<int32>& Offsets, TArray<uint8>& Bytes)
+{
+	const bool bRotation = Channel == AnimWire::DenseRotation;
+	const int32 InputKeys = (Mask & Channel) ? Sampling.SourceKeys : 1;
 	const int32 Start = Bytes.Num();
 	FVector4f First(0, 0, 0, 0);
 	bool bConstant = true;
 	FMemoryWriter Writer(Bytes, true, true);
-	for (int32 Key = 0; Key < Sampling.SourceKeys; ++Key)
+	for (int32 Key = 0; Key < InputKeys; ++Key)
 	{
 		// Validate even samples omitted by this target. Otherwise a malformed
 		// input could pass admission only on platforms with a lower frame rate.
@@ -117,22 +155,32 @@ bool CompressChannel(FArchive& Source, const FTargetSampling& Sampling, bool bRo
 			Writer << Value.W;
 		}
 	}
+	int32 OutputKeys = Sampling.Keys;
 	if (bConstant)
 	{
-		Bytes.SetNum(Start + 3 * sizeof(float), EAllowShrinking::No);
+		if (bRotation && NeedsFullRotation(First))
+		{
+			OutputKeys = 2;
+			if (InputKeys == 1)
+			{
+				Writer << First.X << First.Y << First.Z << First.W;
+			}
+			Bytes.SetNum(Start + 8 * sizeof(float), EAllowShrinking::No);
+		}
+		else
+		{
+			OutputKeys = 1;
+			Bytes.SetNum(Start + 3 * sizeof(float), EAllowShrinking::No);
+		}
 	}
 	Offsets.Add(Start);
-	Offsets.Add(bConstant ? 1 : Sampling.Keys);
+	Offsets.Add(OutputKeys);
 	return !Writer.IsError();
 }
 
 bool BuildTracks(FArchive& Source, const AnimWire::FSequenceHeader& Header, const FTargetSampling& Sampling,
                  FUECompressedAnimDataMutable& Bones, TArray<FTrackToSkeletonMap>& Map)
 {
-	if (Header.TrackBytes() > Source.TotalSize() - Source.Tell())
-	{
-		return false;
-	}
 	Bones.CompressedNumberOfKeys = Sampling.Keys;
 	Bones.KeyEncodingFormat = AKF_ConstantKeyLerp;
 	Bones.TranslationCompressionFormat = ACF_None;
@@ -146,11 +194,18 @@ bool BuildTracks(FArchive& Source, const AnimWire::FSequenceHeader& Header, cons
 	{
 		int32 Bone = INDEX_NONE;
 		Source << Bone;
-		if (Bone <= Previous || Bone >= Header.Bones ||
+		uint8 Mask = AnimWire::DenseChannels;
+		if (Sampling.bDirect)
+		{
+			Source << Mask;
+		}
+		if (Source.IsError() || (Mask & ~AnimWire::DenseChannels) || Bone <= Previous || Bone >= Header.Bones ||
 		    (Track == 0 && (Bone == 0) != ((Header.Flags & AnimWire::RootTrack) != 0)) ||
-		    !CompressChannel(Source, Sampling, false, Bones.CompressedTrackOffsets, Bones.CompressedByteStream) ||
-		    !CompressChannel(Source, Sampling, true, Bones.CompressedTrackOffsets, Bones.CompressedByteStream) ||
-		    !CompressChannel(Source, Sampling, false, Bones.CompressedScaleOffsets.OffsetData,
+		    !CompressChannel(Source, Sampling, Mask, AnimWire::DenseTranslation, Bones.CompressedTrackOffsets,
+		                     Bones.CompressedByteStream) ||
+		    !CompressChannel(Source, Sampling, Mask, AnimWire::DenseRotation, Bones.CompressedTrackOffsets,
+		                     Bones.CompressedByteStream) ||
+		    !CompressChannel(Source, Sampling, Mask, AnimWire::DenseScale, Bones.CompressedScaleOffsets.OffsetData,
 		                     Bones.CompressedByteStream))
 		{
 			return false;
@@ -323,7 +378,8 @@ bool WriteCurveRecords(FArchive& Source, const AnimWire::FSequenceHeader& Header
 		}
 		Seen.Add(Identity);
 		FRichCurve Curve;
-		if (!ReadCurve(Source, Curve) || (Header.Additive && !ResampleAdditiveCurve(Curve, Sampling)) ||
+		if (!ReadCurve(Source, Curve) ||
+		    (!Sampling.bDirect && Header.Additive && !ResampleAdditiveCurve(Curve, Sampling)) ||
 		    !CompressCurve(Directory, Keys, Curve, SampleRate))
 		{
 			return false;
@@ -364,7 +420,8 @@ bool WriteCodecPayload(FArchive& Writer, FUECompressedAnimDataMutable& Bones, FS
 bool BuildAnimation(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
                     FString& Error)
 {
-	if (Slot.Kind != TEXT("Animation") || Slot.Version != AnimWire::Version || !Slot.Dependencies.IsEmpty() ||
+	if (Slot.Kind != TEXT("Animation") ||
+	    (Slot.Version != AnimWire::Version && Slot.Version != AnimWire::RateVersion) || !Slot.Dependencies.IsEmpty() ||
 	    Slot.Input.Num() > AnimWire::MaxBytes)
 	{
 		Error = TEXT("Unsupported animation resource protocol or size.");
@@ -376,14 +433,26 @@ bool BuildAnimation(const FResourceSlot& Slot, const FModPlatformProfile& Profil
 	FString CurvePath;
 	FUECompressedAnimDataMutable Bones;
 	TArray<FTrackToSkeletonMap> Map;
-	if (!Header.Serialize(Source) || !Sampling.Select(Header, Profile.Platform) || !ReadText(Source, CurvePath) ||
+	if (!Header.Serialize(Source, Slot.Version) || !ReadText(Source, CurvePath) ||
 	    !CurvePath.StartsWith(TEXT("/Mod_"), ESearchCase::CaseSensitive) ||
 	    !CurvePath.EndsWith(AnimWire::CurveCodecName, ESearchCase::CaseSensitive) ||
-	    !BuildTracks(Source, Header, Sampling, Bones, Map))
+	    !Sampling.Select(Source, Header, Slot.Version, Profile.Platform))
 	{
-		Error = TEXT("Invalid animation timing, target, codec identity or skeletal samples.");
+		Error = TEXT("Invalid animation timing, target, codec identity or sample ranges.");
 		return false;
 	}
+
+	// Bound each decoder to its own range. Ordinary rich curves may be
+	// shared by several rates and need not follow the selected track block.
+	Source.SetLimitSize(Sampling.Stream.TrackEnd);
+	Source.Seek(Sampling.Stream.TrackStart);
+	if (!BuildTracks(Source, Header, Sampling, Bones, Map) || Source.Tell() != Sampling.Stream.TrackEnd)
+	{
+		Error = TEXT("Corrupt skeletal animation samples for ") + Profile.Platform;
+		return false;
+	}
+	Source.SetLimitSize(Sampling.Stream.CurveEnd);
+	Source.Seek(Sampling.Stream.CurveStart);
 
 	FResourceArtifact Result;
 	FMemoryWriter Writer(Result.Bytes, true);
@@ -391,8 +460,8 @@ bool BuildAnimation(const FResourceSlot& Slot, const FModPlatformProfile& Profil
 	int32 RawSize = Slot.Input.Num();
 	Writer << RawSize << Map;
 	TArray<uint8> Curves;
-	if (!WriteCurveRecords(Source, Header, Sampling, Writer, Result, Curves) || !Source.AtEnd() || Source.IsError() ||
-	    !WriteCodecPayload(Writer, Bones, CurvePath, Curves))
+	if (!WriteCurveRecords(Source, Header, Sampling, Writer, Result, Curves) || Source.IsError() ||
+	    Source.Tell() != Sampling.Stream.CurveEnd || !WriteCodecPayload(Writer, Bones, CurvePath, Curves))
 	{
 		Error = TEXT("Corrupt animation curves or native animation data for ") + Profile.Platform;
 		return false;

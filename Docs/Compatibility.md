@@ -62,6 +62,12 @@ Revision 2 static mesh resources retain all LOD geometry, the asset's LOD group 
 
 Revision 1 resources still load fully resident. Single-LOD assets and meshes that require CPU access or explicit residency continue to use revision 1. Mod authors do not need to select a container or target device.
 
+## Portable animation sequences
+
+Revision 3 samples animation tracks at the existing target rates of each platform. Equivalent rates share a block. Constant translation, rotation and scale channels each need only one value. Ordinary curves retain their original keys and tangents. Additive sequences store their relative poses and curves at each rate. The game converts only the samples for its platform into native UE animation data.
+
+The last sample must fall on a whole frame at every target rate. For example, a one-second clip can use 24, 30 and 60 fps together. If a rate cannot represent the endpoint, packaging identifies the platform and frame rate. Revision 2 shared grids remain readable. The compiler can still use that format when it better fits a clip's size or layout. Mod authors do not need to choose a platform.
+
 ## Portable skeletal meshes
 
 Revision 2 resources retain every LOD. When UE mesh streaming is enabled, the game uses the mesh's per-platform overrides, then the assigned LOD settings asset, then the game's renderer default. Detailed LODs can stream from Pak or IoStore. The coarsest LOD always stays resident. With streaming disabled, all LODs stay resident. Single-LOD meshes and meshes with explicit residency or per-poly collision keep the fully resident revision 1 format.

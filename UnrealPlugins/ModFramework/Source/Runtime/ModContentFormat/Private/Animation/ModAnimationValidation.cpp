@@ -5,7 +5,7 @@
  */
 #include "ModAnimationValidation.h"
 
-#include "Animation/ModAnimationFormat.h"
+#include "Animation/ModAnimationStreams.h"
 #include "Containers/StringConv.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/ObjectMacros.h"
@@ -128,7 +128,8 @@ bool CheckRates(const FPortablePackage& Package, const FPortableExport& Export, 
 			}
 			Values = Scalar + 4;
 		}
-		else if (Span->Size == 1 && Span->Relocations.Num() == 1 && Span->Relocations[0].Kind == ERelocation::Resource)
+		else if (Span->Size == 1 && Span->Relocations.Num() == 1 &&
+		         Span->Relocations[0].Kind == ERelocation::Resource && Span->Relocations[0].Offset == Span->Offset)
 		{
 			const auto& FrameRate = Package.Resources[Span->Relocations[0].Index];
 			if (PerPlatform::NativeSize(FrameRate) != 12)
@@ -191,11 +192,13 @@ bool CheckPlayback(const FPortablePackage& Package, const FPortableExport& Expor
 	{
 		return false;
 	}
-	for (const FFrameRate& Rate : Header.Rates)
+	for (int32 Target = 0; Target < TargetCount; ++Target)
 	{
-		// UE derives the decompression clock from SequenceLength, not the codec table.
-		const int32 TargetFrames = (Header.Keys - 1) / Header.Stride(Rate);
-		if (FMath::RoundToDouble(static_cast<double>(Seconds) * Rate.AsDecimal()) != TargetFrames)
+		// The duration represents the same interval on a common or a source
+		// grid. UE derives its decompression clock from SequenceLength.
+		const int32 TargetFrames = Header.KeysForTarget(Target) - 1;
+		if (TargetFrames < 1 ||
+		    FMath::RoundToDouble(static_cast<double>(Seconds) * Header.Rates[Target].AsDecimal()) != TargetFrames)
 		{
 			return false;
 		}
@@ -252,7 +255,7 @@ bool CheckAdditive(const FPortablePackage& Package, const FPortableExport& Expor
 }
 
 bool CheckTracks(const FPortablePackage& Package, const FPortableExport& Export, const FSequenceHeader& Header,
-                 FArchive& Reader)
+                 FArchive& Reader, uint32 Revision)
 {
 	FString Path = Export.ObjectName;
 	const FPortableExport* Parent = &Export;
@@ -270,14 +273,23 @@ bool CheckTracks(const FPortablePackage& Package, const FPortableExport& Export,
 	const FTCHARToUTF8 Expected(*Path);
 	int32 PathBytes = 0;
 	Reader << PathBytes;
-	if (PathBytes != Expected.Length() || PathBytes > 4096 ||
-	    Header.TrackBytes() + PathBytes > Reader.TotalSize() - Reader.Tell())
+	if (Reader.IsError() || PathBytes != Expected.Length() || PathBytes > 4096 ||
+	    PathBytes > Reader.TotalSize() - Reader.Tell())
 	{
 		return false;
 	}
 	ANSICHAR Actual[4096];
 	Reader.Serialize(Actual, PathBytes);
 	if (Reader.IsError() || FMemory::Memcmp(Actual, Expected.Get(), PathBytes) != 0)
+	{
+		return false;
+	}
+	if (Revision == RateVersion)
+	{
+		FRateStream Streams[TargetCount];
+		return ReadRateStreams(Reader, Header, Streams);
+	}
+	if (Header.TrackBytes() > Reader.TotalSize() - Reader.Tell())
 	{
 		return false;
 	}
@@ -331,9 +343,9 @@ bool ValidateAnimationLayout(const FPortablePackage& Package, const FPortableExp
 {
 	FMemoryReader Reader(Slot.Input, true);
 	FSequenceHeader Header;
-	if (Slot.Version != Version || !Slot.Dependencies.IsEmpty() || Slot.Input.Num() > MaxBytes ||
-	    !Header.Serialize(Reader) || !ValidTail(Export, Header) || !CheckPlayback(Package, Export, Spans, Header) ||
-	    !CheckAdditive(Package, Export, Spans, Header) || !CheckTracks(Package, Export, Header, Reader) ||
+	if (!Slot.Dependencies.IsEmpty() || Slot.Input.Num() > MaxBytes || !Header.Serialize(Reader, Slot.Version) ||
+	    !ValidTail(Export, Header) || !CheckPlayback(Package, Export, Spans, Header) ||
+	    !CheckAdditive(Package, Export, Spans, Header) || !CheckTracks(Package, Export, Header, Reader, Slot.Version) ||
 	    !CheckCodec(Package, Export, Spans, true, Error) || !CheckCodec(Package, Export, Spans, false, Error))
 	{
 		if (Error.IsEmpty())

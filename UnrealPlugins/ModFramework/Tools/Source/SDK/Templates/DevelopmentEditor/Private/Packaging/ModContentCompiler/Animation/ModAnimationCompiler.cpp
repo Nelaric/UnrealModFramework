@@ -58,8 +58,7 @@ public:
 	{
 	}
 
-	void Sample(UAnimSequence& Sequence, const IAnimationDataModel& Model, const FFrameRate& Rate,
-	            TArray<FBoneAnimationTrack>& Tracks)
+	void Sample(UAnimSequence& Sequence, const FFrameRate& Rate, TArray<FBoneAnimationTrack>& Tracks)
 	{
 		// Bake motion before runtime root extraction. In particular an additive pose evaluation
 		// must not replace the source root with a locked reference transform.
@@ -73,38 +72,56 @@ public:
 		else
 		{
 			ResampleAnimationTrackData(Rate, Tracks);
-			RawFloatCurves = Model.GetFloatCurves();
 		}
 		Tracks.Sort([](const FBoneAnimationTrack& A, const FBoneAnimationTrack& B)
 		            { return A.BoneTreeIndex < B.BoneTreeIndex; });
-		RawFloatCurves.Sort([](const FFloatCurve& A, const FFloatCurve& B)
-		                    { return A.GetName().LexicalLess(B.GetName()); });
 	}
 };
 
-// A common rational rate retains each original and requested sample exactly. For instance,
-// 24 and 30 fps need a 120 fps grid. Never round the end of a clip to a different duration.
-bool BuildTiming(const IAnimationDataModel& Model, const FPerPlatformFrameRate& Rates, Wire::FSequenceHeader& Header)
+// Check every requested endpoint before passing a rate to the engine sampler.
+// A fractional last frame would make UE drop part of the clip during resampling.
+bool CaptureTiming(const IAnimationDataModel& Model, const FPerPlatformFrameRate& Rates, Wire::FSequenceHeader& Header,
+                   FString& Error)
 {
-	const FFrameRate Source = Model.GetFrameRate();
+	Header.Grid = Model.GetFrameRate();
 	const int32 Frames = Model.GetNumberOfFrames();
-	if (Source.Numerator <= 0 || Source.Denominator <= 0 || Frames < 1 || Frames >= Wire::MaxSamples ||
+	if (Header.Grid.Numerator <= 0 || Header.Grid.Denominator <= 0 || Frames < 1 || Frames >= Wire::MaxSamples ||
 	    Model.GetNumberOfKeys() != Frames + 1 || Rates.Default.Numerator <= 0 || Rates.Default.Denominator <= 0)
 	{
 		return false;
 	}
-
-	int64 Multiple = 1;
-	const int64 Limit = (Wire::MaxSamples - 1) / Frames;
+	Header.Keys = Frames + 1;
 	for (int32 I = 0; I < Wire::TargetCount; ++I)
 	{
 		const auto& Target = ModContent::PerPlatform::Targets[I];
-		const FFrameRate Rate = Rates.GetValueForPlatform(FName(Target.IniName));
-		if (Rate.Numerator <= 0 || Rate.Denominator <= 0)
+		Header.Rates[I] = Rates.GetValueForPlatform(FName(Target.IniName));
+	}
+	for (int32 I = 0; I < Wire::TargetCount; ++I)
+	{
+		const FFrameRate& Rate = Header.Rates[I];
+		if (!Header.KeysForTarget(I))
 		{
+			Error =
+			    FString::Printf(TEXT("Animation must end on a whole frame and fit the key limit for %s at %d/%d fps ")
+			                        TEXT("(%d source frames at %d/%d fps): "),
+			                    ModContent::PerPlatform::Targets[I].Platform, Rate.Numerator, Rate.Denominator, Frames,
+			                    Header.Grid.Numerator, Header.Grid.Denominator);
 			return false;
 		}
-		Header.Rates[I] = Rate;
+	}
+	return true;
+}
+
+// A shared grid can still fit an older sequence whose separate dense rate
+// streams would exceed the archive budget. Compute it only on that path.
+bool BuildSharedGrid(Wire::FSequenceHeader& Header)
+{
+	const FFrameRate Source = Header.Grid;
+	const int32 Frames = Header.Keys - 1;
+	int64 Multiple = 1;
+	const int64 Limit = (Wire::MaxSamples - 1) / Frames;
+	for (const FFrameRate& Rate : Header.Rates)
+	{
 		const int64 Top = static_cast<int64>(Rate.Numerator) * Source.Denominator;
 		const int64 Bottom = static_cast<int64>(Rate.Denominator) * Source.Numerator;
 		const int64 Required = Top / std::gcd(Top, Bottom);
@@ -115,12 +132,10 @@ bool BuildTiming(const IAnimationDataModel& Model, const FPerPlatformFrameRate& 
 		}
 		Multiple *= Factor;
 	}
-
 	const int64 Numerator = Source.Numerator * Multiple;
 	const int64 Divisor = std::gcd(Numerator, static_cast<int64>(Source.Denominator));
 	const int64 Reduced = Numerator / Divisor;
-	// FFrameRate::TransformTime internally multiplies the source frame by a cross product.
-	if (Reduced > MAX_int32 || Reduced * Source.Denominator > MAX_int64 / Frames)
+	if (Reduced > MAX_int32)
 	{
 		return false;
 	}
@@ -129,7 +144,30 @@ bool BuildTiming(const IAnimationDataModel& Model, const FPerPlatformFrameRate& 
 	return Header.ValidGrid();
 }
 
-bool CaptureAdditive(const UAnimSequence& Sequence, const IAnimationDataModel& Model, Wire::FSequenceHeader& Header)
+// UE converts the source frame by multiplying it by a cross product in int64.
+// Use a reduced sampling fraction without changing the tagged platform rates.
+bool PrepareSampling(const IAnimationDataModel& Model, const Wire::FSequenceHeader& Header, int64 AdditiveCurves,
+                     int32 Keys, FFrameRate& Rate)
+{
+	if (Keys < 2 || Keys > Wire::MaxSamples || static_cast<int64>(Header.Bones) * Keys * 40 > Wire::MaxBytes ||
+	    AdditiveCurves * Keys * 32 > Wire::MaxBytes)
+	{
+		return false;
+	}
+	const FFrameRate Source = Model.GetFrameRate();
+	const int32 Frames = Model.GetNumberOfFrames();
+	const int32 Divisor = std::gcd(Rate.Numerator, Rate.Denominator);
+	Rate = FFrameRate(Rate.Numerator / Divisor, Rate.Denominator / Divisor);
+	if (static_cast<int64>(Rate.Numerator) * Source.Denominator > MAX_int64 / Frames)
+	{
+		return false;
+	}
+	const FFrameTime End = FFrameRate::TransformTime(FFrameTime(Frames), Source, Rate);
+	return End.GetFrame().Value == Keys - 1 && FMath::IsNearlyZero(End.GetSubFrame());
+}
+
+bool CaptureAdditive(const UAnimSequence& Sequence, const IAnimationDataModel& Model, Wire::FSequenceHeader& Header,
+                     int64& Curves)
 {
 	const EAdditiveAnimationType Mode = Sequence.GetAdditiveAnimType();
 	if (Mode == AAT_None)
@@ -148,7 +186,7 @@ bool CaptureAdditive(const UAnimSequence& Sequence, const IAnimationDataModel& M
 		Header.BaseFrame = Sequence.RefFrameIndex;
 	}
 
-	int64 Curves = Model.GetNumberOfFloatCurves();
+	Curves = Model.GetNumberOfFloatCurves();
 	if (Sequence.RefPoseType == ABPT_AnimFrame || Sequence.RefPoseType == ABPT_AnimScaled)
 	{
 		const UAnimSequence* Base = Sequence.RefPoseSeq.Get();
@@ -160,19 +198,18 @@ bool CaptureAdditive(const UAnimSequence& Sequence, const IAnimationDataModel& M
 		}
 		Curves += Base->GetDataModelInterface()->GetNumberOfFloatCurves();
 	}
-	return Curves * Header.Keys * 32 <= Wire::MaxBytes;
+	return true;
 }
 
 bool PrepareHeader(UAnimSequence& Sequence, const IAnimationDataModel& Model, const FPerPlatformFrameRate& Rates,
-                   Wire::FSequenceHeader& Header)
+                   Wire::FSequenceHeader& Header, int64& AdditiveCurves, FString& Error)
 {
 	const FReferenceSkeleton& Skeleton = Sequence.GetSkeleton()->GetReferenceSkeleton();
 	Header.Bones = Skeleton.GetNum();
 	Header.SkeletonGuid = Sequence.GetSkeleton()->GetGuid();
 	if (Header.Bones < 1 || Header.Bones > Wire::MaxChannels || !Header.SkeletonGuid.IsValid() ||
 	    Model.GetNumBoneTracks() > Header.Bones || Model.GetNumberOfFloatCurves() > Wire::MaxChannels ||
-	    !BuildTiming(Model, Rates, Header) || static_cast<int64>(Header.Bones) * Header.Keys * 40 > Wire::MaxBytes ||
-	    !CaptureAdditive(Sequence, Model, Header))
+	    !CaptureTiming(Model, Rates, Header, Error) || !CaptureAdditive(Sequence, Model, Header, AdditiveCurves))
 	{
 		return false;
 	}
@@ -195,11 +232,23 @@ bool PrepareHeader(UAnimSequence& Sequence, const IAnimationDataModel& Model, co
 	       Sequence.Interpolation == EAnimInterpolationType::Step;
 }
 
+// Every write is preceded by its exact byte budget. Only a size failure
+// marks this memory archive as full, so bad input never retries a different codec.
+bool FitsAnimationSlot(FArchive& Writer, int64 Bytes)
+{
+	if (Writer.IsError() || Bytes > Wire::MaxBytes - Writer.Tell())
+	{
+		Writer.SetError();
+		return false;
+	}
+	return true;
+}
+
 bool WriteText(FArchive& Writer, const FString& Text)
 {
 	const FTCHARToUTF8 Utf8(*Text);
 	int32 Length = Utf8.Length();
-	if (Length <= 0 || Length > 4096 || Writer.Tell() + 4 + Length > Wire::MaxBytes)
+	if (Length <= 0 || Length > 4096 || !FitsAnimationSlot(Writer, 4 + Length))
 	{
 		return false;
 	}
@@ -208,33 +257,60 @@ bool WriteText(FArchive& Writer, const FString& Text)
 	return !Writer.IsError();
 }
 
-bool WriteTrack(FArchive& Writer, const Wire::FSequenceHeader& Header, FBoneAnimationTrack& Track)
+// UE's component-wise equality includes quaternion W. Rotations with
+// opposite signs remain distinct samples even when their poses match.
+template <typename Array> bool IsVarying(const Array& Values)
+{
+	return Values.ContainsByPredicate([&Values](const auto& Value) { return Value != Values[0]; });
+}
+
+bool WriteTrack(FArchive& Writer, FBoneAnimationTrack& Track, int32 Keys, bool bCompact)
 {
 	FRawAnimSequenceTrack& Samples = Track.InternalTrackData;
-	if (Track.BoneTreeIndex < 0 || Track.BoneTreeIndex >= Header.Bones || Samples.PosKeys.Num() != Header.Keys ||
-	    Samples.RotKeys.Num() != Header.Keys || Samples.ScaleKeys.Num() != Header.Keys)
+	if (Samples.PosKeys.Num() != Keys || Samples.RotKeys.Num() != Keys || Samples.ScaleKeys.Num() != Keys)
+	{
+		return false;
+	}
+	uint8 Mask = Wire::DenseChannels;
+	if (bCompact)
+	{
+		Mask = (IsVarying(Samples.PosKeys) ? Wire::DenseTranslation : 0) |
+		       (IsVarying(Samples.RotKeys) ? Wire::DenseRotation : 0) |
+		       (IsVarying(Samples.ScaleKeys) ? Wire::DenseScale : 0);
+	}
+	const int32 Positions = (Mask & Wire::DenseTranslation) ? Keys : 1;
+	const int32 Rotations = (Mask & Wire::DenseRotation) ? Keys : 1;
+	const int32 Scales = (Mask & Wire::DenseScale) ? Keys : 1;
+	if (!FitsAnimationSlot(Writer, (bCompact ? 5 : 4) + 12LL * (Positions + Scales) + 16LL * Rotations))
 	{
 		return false;
 	}
 	Writer << Track.BoneTreeIndex;
-	for (FVector3f& Position : Samples.PosKeys)
+	if (bCompact)
 	{
+		Writer << Mask;
+	}
+	for (int32 Key = 0; Key < Positions; ++Key)
+	{
+		FVector3f& Position = Samples.PosKeys[Key];
 		if (Position.ContainsNaN())
 		{
 			return false;
 		}
 		Writer << Position.X << Position.Y << Position.Z;
 	}
-	for (FQuat4f& Rotation : Samples.RotKeys)
+	for (int32 Key = 0; Key < Rotations; ++Key)
 	{
+		FQuat4f& Rotation = Samples.RotKeys[Key];
 		if (Rotation.ContainsNaN() || !Rotation.IsNormalized())
 		{
 			return false;
 		}
 		Writer << Rotation.X << Rotation.Y << Rotation.Z << Rotation.W;
 	}
-	for (FVector3f& Scale : Samples.ScaleKeys)
+	for (int32 Key = 0; Key < Scales; ++Key)
 	{
+		FVector3f& Scale = Samples.ScaleKeys[Key];
 		if (Scale.ContainsNaN())
 		{
 			return false;
@@ -251,7 +327,7 @@ bool WriteCurve(FArchive& Writer, const FFloatCurve& Source)
 	const FName Name = Source.GetName();
 	if (Name.IsNone() || Count > Wire::MaxSamples || !FMath::IsFinite(Curve.DefaultValue) ||
 	    Curve.PreInfinityExtrap > RCCE_None || Curve.PostInfinityExtrap > RCCE_None ||
-	    !WriteText(Writer, Name.GetPlainNameString()) || Writer.Tell() + 14 + Count * 26LL > Wire::MaxBytes)
+	    !WriteText(Writer, Name.GetPlainNameString()) || !FitsAnimationSlot(Writer, 14 + Count * 26LL))
 	{
 		return false;
 	}
@@ -282,43 +358,149 @@ bool WriteCurve(FArchive& Writer, const FFloatCurve& Source)
 	return !Writer.IsError();
 }
 
-bool WriteAnimation(UAnimSequence& Sequence, const IAnimationDataModel& Model, Wire::FSequenceHeader& Header,
-                    TArray<uint8>& Bytes)
+enum class EAnimationCapture
 {
-	FAnimationSampler Sampler(Sequence);
-	TArray<FBoneAnimationTrack> Tracks;
-	Sampler.Sample(Sequence, Model, Header.Grid, Tracks);
-	Header.Tracks = Tracks.Num();
-	Header.Curves = Sampler.RawFloatCurves.Num();
-	if (Tracks.Num() && Tracks[0].BoneTreeIndex == 0)
-	{
-		Header.Flags |= Wire::RootTrack;
-	}
-	FMemoryWriter Writer(Bytes, true);
-	if (!Header.Serialize(Writer) || !WriteText(Writer, Sequence.CurveCompressionSettings->Codec->GetPathName()) ||
-	    Writer.Tell() + Header.TrackBytes() > Wire::MaxBytes)
-	{
-		return false;
-	}
-	int32 Previous = INDEX_NONE;
-	for (FBoneAnimationTrack& Track : Tracks)
-	{
-		if (Track.BoneTreeIndex <= Previous || !WriteTrack(Writer, Header, Track))
-		{
-			return false;
-		}
-		Previous = Track.BoneTreeIndex;
-	}
+	Complete,
+	RetrySharedGrid,
+	Invalid
+};
+
+EAnimationCapture WriteCurves(FArchive& Writer, TArray<FFloatCurve>& Curves, TArray<FName>& Names, bool bFirst)
+{
+	Curves.Sort([](const FFloatCurve& A, const FFloatCurve& B) { return A.GetName().LexicalLess(B.GetName()); });
 	FName LastName = NAME_None;
-	for (const FFloatCurve& Curve : Sampler.RawFloatCurves)
+	for (int32 Index = 0; Index < Curves.Num(); ++Index)
 	{
-		if (LastName == Curve.GetName() || !WriteCurve(Writer, Curve))
+		const FName Name = Curves[Index].GetName();
+		if (Name == LastName)
 		{
-			return false;
+			return EAnimationCapture::Invalid;
 		}
-		LastName = Curve.GetName();
+		if (bFirst)
+		{
+			Names.Add(Name);
+		}
+		else if (Name != Names[Index])
+		{
+			return EAnimationCapture::RetrySharedGrid;
+		}
+		if (!WriteCurve(Writer, Curves[Index]))
+		{
+			return Writer.IsError() ? EAnimationCapture::RetrySharedGrid : EAnimationCapture::Invalid;
+		}
+		LastName = Name;
 	}
-	return !Writer.IsError();
+	return EAnimationCapture::Complete;
+}
+
+EAnimationCapture WriteTracks(FArchive& Writer, TArray<FBoneAnimationTrack>& Tracks, TArray<int32>& BoneIndices,
+                              int32 Bones, int32 Keys, bool bCompact, bool bFirst)
+{
+	int32 Previous = INDEX_NONE;
+	for (int32 Track = 0; Track < Tracks.Num(); ++Track)
+	{
+		const int32 Bone = Tracks[Track].BoneTreeIndex;
+		if (Bone <= Previous || Bone >= Bones)
+		{
+			return EAnimationCapture::Invalid;
+		}
+		if (bFirst)
+		{
+			BoneIndices.Add(Bone);
+		}
+		else if (Bone != BoneIndices[Track])
+		{
+			return EAnimationCapture::RetrySharedGrid;
+		}
+		if (!WriteTrack(Writer, Tracks[Track], Keys, bCompact))
+		{
+			return Writer.IsError() ? EAnimationCapture::RetrySharedGrid : EAnimationCapture::Invalid;
+		}
+		Previous = Bone;
+	}
+	return EAnimationCapture::Complete;
+}
+
+EAnimationCapture WriteAnimation(UAnimSequence& Sequence, const IAnimationDataModel& Model,
+                                 Wire::FSequenceHeader Header, int64 AdditiveCurves, ModContent::FResourceSlot& Slot)
+{
+	const bool bCompact = Slot.Version == Wire::RateVersion;
+	FMemoryWriter Writer(Slot.Input, true);
+	TArray<int32> BoneIndices;
+	TArray<FName> CurveNames;
+	for (int32 I = 0; I < (bCompact ? Wire::TargetCount : 1); ++I)
+	{
+		if (bCompact && Header.RateOwner(I) != I)
+		{
+			continue;
+		}
+		FFrameRate Rate = bCompact ? Header.Rates[I] : Header.Grid;
+		const int32 Keys = bCompact ? Header.KeysForTarget(I) : Header.Keys;
+		if (!PrepareSampling(Model, Header, AdditiveCurves, Keys, Rate))
+		{
+			return EAnimationCapture::RetrySharedGrid;
+		}
+
+		// Release all raw pose data before allocating the next rate.
+		FAnimationSampler Sampler(Sequence);
+		TArray<FBoneAnimationTrack> Tracks;
+		Sampler.Sample(Sequence, Rate, Tracks);
+		const int32 CurveCount = Header.Additive ? Sampler.RawFloatCurves.Num() : Model.GetNumberOfFloatCurves();
+		if (I == 0)
+		{
+			Header.Tracks = Tracks.Num();
+			Header.Curves = CurveCount;
+			if (!Tracks.IsEmpty() && Tracks[0].BoneTreeIndex == 0)
+			{
+				Header.Flags |= Wire::RootTrack;
+			}
+			if (!Header.Serialize(Writer, Slot.Version) ||
+			    !WriteText(Writer, Sequence.CurveCompressionSettings->Codec->GetPathName()))
+			{
+				return EAnimationCapture::Invalid;
+			}
+		}
+		else if (Tracks.Num() != Header.Tracks || CurveCount != Header.Curves)
+		{
+			return EAnimationCapture::RetrySharedGrid;
+		}
+
+		int32 Length = 0;
+		const int64 Block = Writer.Tell();
+		if (bCompact)
+		{
+			if (!FitsAnimationSlot(Writer, sizeof(Length)))
+			{
+				return EAnimationCapture::RetrySharedGrid;
+			}
+			Writer << Length;
+		}
+		EAnimationCapture Result = WriteTracks(Writer, Tracks, BoneIndices, Header.Bones, Keys, bCompact, I == 0);
+		if (Result == EAnimationCapture::Complete && Header.Additive)
+		{
+			Result = WriteCurves(Writer, Sampler.RawFloatCurves, CurveNames, I == 0);
+		}
+		if (Result != EAnimationCapture::Complete)
+		{
+			return Result;
+		}
+		if (bCompact)
+		{
+			const int64 End = Writer.Tell();
+			Length = static_cast<int32>(End - Block - sizeof(Length));
+			Writer.Seek(Block);
+			Writer << Length;
+			Writer.Seek(End);
+		}
+	}
+	// Absolute curves have their own time domain and are shared by all rates.
+	if (!Header.Additive)
+	{
+		TArray<FFloatCurve> Curves = Model.GetFloatCurves();
+		return Curves.Num() == Header.Curves ? WriteCurves(Writer, Curves, CurveNames, true)
+		                                     : EAnimationCapture::Invalid;
+	}
+	return Writer.IsError() ? EAnimationCapture::Invalid : EAnimationCapture::Complete;
 }
 } // namespace
 
@@ -369,18 +551,30 @@ bool CompileAnimation(UObject& Object, FArchive& Properties,
 	const FPerPlatformFrameRate* Rates =
 	    SequenceField<FPerPlatformFrameRate>(Sequence, TEXT("PlatformTargetFrameRate"));
 	Wire::FSequenceHeader Header;
+	int64 AdditiveCurves = 0;
+	FString Reason;
 	if (!Sequence.GetSkeleton() || !Model || !Raw || !Rates || !HasPortableCodecs(Sequence) ||
-	    !PrepareHeader(Sequence, *Model, *Rates, Header))
+	    !PrepareHeader(Sequence, *Model, *Rates, Header, AdditiveCurves, Reason))
 	{
-		Error = TEXT("Animation requires a valid skeleton, additive base and representable target frame grid: ") +
-		        Object.GetPathName();
+		if (Reason.IsEmpty())
+		{
+			Reason = TEXT("Animation requires a valid skeleton, additive base and target frame rates: ");
+		}
+		Error = Reason + Object.GetPathName();
 		return false;
 	}
 
 	ModContent::FResourceSlot Slot;
 	Slot.Kind = TEXT("Animation");
-	Slot.Version = Wire::Version;
-	if (!WriteAnimation(Sequence, *Model, Header, Slot.Input))
+	Slot.Version = Wire::RateVersion;
+	EAnimationCapture Result = WriteAnimation(Sequence, *Model, Header, AdditiveCurves, Slot);
+	if (Result == EAnimationCapture::RetrySharedGrid && BuildSharedGrid(Header))
+	{
+		Slot.Input.Reset();
+		Slot.Version = Wire::Version;
+		Result = WriteAnimation(Sequence, *Model, Header, AdditiveCurves, Slot);
+	}
+	if (Result != EAnimationCapture::Complete)
 	{
 		Error = TEXT("Invalid or oversized animation tracks or curves in ") + Object.GetPathName();
 		return false;
