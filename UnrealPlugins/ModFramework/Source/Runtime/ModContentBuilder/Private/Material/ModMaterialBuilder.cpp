@@ -68,12 +68,12 @@ struct FSelection
 
 	bool Read(const FResourceSlot& Slot, FString& Error)
 	{
-		const bool bNumeric = Slot.Version == SurfaceIR::ExpressionVersion ||
-		                      Slot.Version == SurfaceIR::MultiInputVersion ||
-		                      SurfaceIR::IsExtendedVersion(Slot.Version);
-		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumeric;
-		const bool bAdditive = Slot.Version == SurfaceIR::AdditiveVersion;
-		bSurface = bNamed || bAdditive || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
+		const bool bNumericOnly = Slot.Version == SurfaceIR::ExpressionVersion ||
+		                          Slot.Version == SurfaceIR::MultiInputVersion ||
+		                          SurfaceIR::IsExtendedVersion(Slot.Version);
+		const bool bAdditive = SurfaceIR::IsAdditiveVersion(Slot.Version);
+		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumericOnly || bAdditive;
+		bSurface = bNamed || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
 		    Slot.Input.Num() > MaterialIR::MaxProgramSize)
@@ -103,7 +103,7 @@ struct FSelection
 			Reader << Base;
 			const FSurfaceOwner* Expected = SurfaceOwner(Owner);
 			if (Reader.IsError() || StaticInstance || !Expected || Expected->Kind != Surface.Kind ||
-			    (bNumeric && Expected->Kind != SurfaceIR::EKind::Lit &&
+			    (bNumericOnly && Expected->Kind != SurfaceIR::EKind::Lit &&
 			     Expected->Kind != SurfaceIR::EKind::UnlitColor) ||
 			    (bAdditive != (Expected->Kind == SurfaceIR::EKind::AdditiveTexture)) ||
 			    (!bNamed && Expected->Version != Slot.Version) || !Base.Equals(Owner, ESearchCase::CaseSensitive))

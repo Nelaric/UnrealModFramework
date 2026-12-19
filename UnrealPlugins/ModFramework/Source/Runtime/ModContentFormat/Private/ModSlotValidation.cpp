@@ -548,10 +548,10 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		}
 		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion ||
 		    Material.Version == SurfaceIR::NamedVersion || Material.Version == SurfaceIR::ExpressionVersion ||
-		    Material.Version == SurfaceIR::MultiInputVersion || Material.Version == SurfaceIR::AdditiveVersion ||
+		    Material.Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsAdditiveVersion(Material.Version) ||
 		    SurfaceIR::IsExtendedVersion(Material.Version))
 		{
-			if (Material.Version == SurfaceIR::AdditiveVersion)
+			if (SurfaceIR::IsAdditiveVersion(Material.Version))
 			{
 				// Omitted tagged fields must inherit the engine material defaults.
 				if (Object.Template >= 0 || Object.Super)

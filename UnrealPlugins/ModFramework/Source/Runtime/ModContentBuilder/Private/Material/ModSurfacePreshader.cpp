@@ -57,8 +57,34 @@ public:
 	bool Compile(int32 Root, bool bColor, TArray<uint8>& Out)
 	{
 		Stack.Reset();
-		Pending.Add({Root});
 		int32 Remaining = MaxSteps;
+		if (!EmitRoot(Root, Remaining) || (bColor ? Stack.Last().Width == 2 : Stack.Last().Width != 1))
+		{
+			return false;
+		}
+		if (bColor && Stack.Last().Width != 3)
+		{
+			Stack.Last().Width = WriteSwizzle(RgbMask, Stack.Last().Width == 1);
+		}
+		if (bColor && Surface.Kind == SurfaceIR::EKind::AdditiveTexture)
+		{
+			// The template reads RGB and alpha from one vector. Keep RGB on
+			// the stack and reserve one step to append the opacity result.
+			--Remaining;
+			if (!EmitRoot(Surface.Opacity, Remaining) || Stack.Last().Width != 1 || !Binary(EOpcode::AppendVector))
+			{
+				return false;
+			}
+		}
+		Out = MoveTemp(Code);
+		return true;
+	}
+
+private:
+	bool EmitRoot(int32 Root, int32& Remaining)
+	{
+		const int32 Depth = Stack.Num();
+		Pending.Add({Root});
 		while (!Pending.IsEmpty())
 		{
 			if (--Remaining < 0 || Stack.Num() > MaxStack || Pending.Num() > 6 * SurfaceIR::MaxNodes)
@@ -71,19 +97,9 @@ public:
 				return false;
 			}
 		}
-		if (Stack.Num() != 1 || (bColor ? Stack[0].Width == 2 : Stack[0].Width != 1))
-		{
-			return false;
-		}
-		if (bColor && Stack[0].Width != 3)
-		{
-			WriteSwizzle(RgbMask, Stack[0].Width == 1);
-		}
-		Out = MoveTemp(Code);
-		return true;
+		return Stack.Num() == Depth + 1;
 	}
 
-private:
 	int32 WriteSwizzle(uint8 Mask, bool bBroadcast = false)
 	{
 		// UE always consumes four indices, even for a scalar result.
@@ -388,10 +404,11 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView Fe
                               TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
+	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture && Surface.Opacity != INDEX_NONE;
 	const bool bVector = Surface.VectorInput != INDEX_NONE;
 	const bool bScalar = Surface.ScalarInput != INDEX_NONE;
 	const int32 Count = Surface.NumericInputs.Num();
-	if ((!bLit && Surface.Kind != SurfaceIR::EKind::UnlitColor) || (!Count && !bScalar && !bVector) ||
+	if ((!bLit && !bAdditive && Surface.Kind != SurfaceIR::EKind::UnlitColor) || (!Count && !bScalar && !bVector) ||
 	    (Count && (bVector || bScalar || Count > SurfaceIR::MaxNumericInputs || FirstInputIndex < 0 ||
 	               FirstInputIndex > int32(MAX_uint16) - (Count - 1))) ||
 	    (bScalar && (!bLit || !Surface.Nodes.IsValidIndex(Surface.ScalarInput))) ||

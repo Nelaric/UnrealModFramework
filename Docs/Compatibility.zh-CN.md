@@ -58,9 +58,11 @@
 
 ## 跨平台材质表达式
 
-实验性 SDK 使用游戏已 Cook 的着色器，支持部分表面材质图。单面不透明材质可用数值表达式控制默认光照材质的基础颜色和粗糙度，或无光照材质的自发光颜色。材质实例可覆盖标量和向量参数。无光照材质的 UV0 直接采样和双面叠加着色分别使用独立的采样规则。
+实验性 SDK 使用游戏已 Cook 的着色器，支持部分表面材质图。单面不透明材质可用数值表达式控制默认光照材质的基础颜色和粗糙度，或无光照材质的自发光颜色。材质实例可覆盖标量和向量参数。不透明的无光照材质还可以直接用 UV0 采样颜色贴图。
 
-[表面材质编译器](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp)支持长度、距离、归一化、三分量叉积、取整、标量正弦、余弦、反正切、取余和平方根。取余的除数必须固定，绝对值至少为 0.0001。实例覆盖参数后，平方根的输入仍须保证非负。例如，`SquareRoot(Abs(x))` 在 `x` 为负时也满足这一条件。使用这些运算的材质需要游戏能读取第 10 版材质资源，外层归档仍为 UMFMOD v1。
+双面无光照材质若使用叠加混合并在景深前渲染，可将一张颜色贴图的 UV0 采样结果直接连接到自发光颜色，也可以先乘以数值表达式来调色。不透明度可以使用独立的标量表达式。例如，一个材质实例可以更换贴图、颜色和亮度，另一个只改变不透明度。这类新表达式需要第 11 版材质资源，原有的简单调色仍沿用第 8 版。
+
+[表面材质编译器](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp)支持长度、距离、归一化、三分量叉积、取整、标量正弦、余弦、反正切、取余和平方根。取余的除数必须固定，绝对值至少为 0.0001。实例覆盖参数后，平方根的输入仍须保证非负。例如，`SquareRoot(Abs(x))` 在 `x` 为负时也满足这一条件。不透明材质使用这些运算时，游戏需要能读取第 10 版材质资源，外层归档仍为 UMFMOD v1。
 
 ## 版本之间的关系
 

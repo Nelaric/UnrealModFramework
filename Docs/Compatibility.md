@@ -58,9 +58,11 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 
 ## Portable material expressions
 
-The experimental SDK supports a subset of surface graphs backed by shaders cooked into the game. For single-sided opaque surfaces, numeric graphs can drive Base Color and Roughness on Default Lit materials or Emissive Color on Unlit materials. Material instances keep their scalar and vector parameter overrides. Unlit texture sampling has separate rules for direct UV0 samples and two-sided additive tint.
+The experimental SDK supports a subset of surface graphs backed by shaders cooked into the game. For single-sided opaque surfaces, numeric graphs can drive Base Color and Roughness on Default Lit materials or Emissive Color on Unlit materials. Material instances keep their scalar and vector parameter overrides. An opaque Unlit material may also sample a color texture directly at UV0.
 
-The [surface compiler](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp) supports length, distance, normalization, three-component cross products, rounding, scalar sine, cosine and arctangent, remainder and square root. Remainder requires a fixed divisor with magnitude at least 0.0001. A square root must stay in the nonnegative domain after parameter overrides. For example, `SquareRoot(Abs(x))` meets this condition even when `x` can be negative. Graphs using these operations require a game that reads material resource version 10. The archive remains UMFMOD v1.
+For two-sided Unlit materials using Additive blending before depth of field, connect a single UV0 color sample to Emissive Color, optionally multiplied by a numeric tint. Opacity can use a separate scalar expression. For example, one material instance can change the texture, tint and brightness while another changes only opacity. The new expression graphs require material resource version 11. Simple tints that fit the earlier version 8 continue to use it.
+
+The [surface compiler](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp) supports length, distance, normalization, three-component cross products, rounding, scalar sine, cosine and arctangent, remainder and square root. Remainder requires a fixed divisor with magnitude at least 0.0001. A square root must stay in the nonnegative domain after parameter overrides. For example, `SquareRoot(Abs(x))` meets this condition even when `x` can be negative. Opaque surfaces using these operations require a game that reads material resource version 10. The archive remains UMFMOD v1.
 
 ## Version relationships
 

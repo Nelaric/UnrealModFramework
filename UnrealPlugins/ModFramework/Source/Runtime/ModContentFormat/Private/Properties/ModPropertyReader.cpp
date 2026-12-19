@@ -293,7 +293,7 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 			}
 		}
 	}
-	// A literal sample has no entry in the v8 parameter default array.
+	// A literal additive sample has no parameter default entry.
 	return bBound == bTexture && (bAdditive ? bHasDefault == !Surface.TextureParameter.IsEmpty()
 	                                        : Surface.TextureParameter.IsEmpty() || bHasDefault);
 }
@@ -571,10 +571,12 @@ private:
 				const int32 Node = bExpression ? Surface.ScalarInput : Surface.Roughness;
 				Scalars.Add({FStringView(Surface.RoughnessParameter), &Surface.Nodes[Node].Literal.R});
 			}
-			if (!Surface.TextureParameter.IsEmpty())
-			{
-				Lists[3].Add({FStringView(Surface.TextureParameter), nullptr});
-			}
+		}
+		// Additive graphs can override the texture alongside any set
+		// of numeric inputs. The sampler is still one global binding.
+		if (!Surface.TextureParameter.IsEmpty())
+		{
+			Lists[3].Add({FStringView(Surface.TextureParameter), nullptr});
 		}
 
 		// Tags need not place the sets ahead of the value arrays. Resolve
@@ -783,7 +785,7 @@ private:
 		                       : nullptr;
 		const bool bCheckNames =
 		    Last && (Last->Version == SurfaceIR::NamedVersion || Last->Version == SurfaceIR::ExpressionVersion ||
-		             Last->Version == SurfaceIR::MultiInputVersion || Last->Version == SurfaceIR::AdditiveVersion ||
+		             Last->Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsAdditiveVersion(Last->Version) ||
 		             SurfaceIR::IsExtendedVersion(Last->Version));
 		const bool bCheckCache = !bInstance && Last && (Last->Version == SurfaceIR::UnlitVersion || bCheckNames);
 		TArray<FPropertySpan> ExpressionFields;
@@ -824,16 +826,18 @@ private:
 		}
 		const FResourceSlot& Slot = Package.Resources[Program->Index];
 		// Extended literal graphs still require an empty parameter cache.
-		const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsExtendedVersion(Slot.Version);
+		const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion ||
+		                    SurfaceIR::IsExtendedVersion(Slot.Version) ||
+		                    Slot.Version == SurfaceIR::AdditiveGraphVersion;
 		if (!bMulti && Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion &&
-		    Slot.Version != SurfaceIR::ExpressionVersion && Slot.Version != SurfaceIR::AdditiveVersion)
+		    Slot.Version != SurfaceIR::ExpressionVersion && !SurfaceIR::IsAdditiveVersion(Slot.Version))
 		{
 			return true;
 		}
 		SurfaceIR::FProgram Surface;
 		FString Error;
 		return bCheckCache && Last == &Slot && SurfaceIR::Decode(Slot, Surface, Error) &&
-		       (Slot.Version != SurfaceIR::AdditiveVersion || AdditiveProperties(Spans)) &&
+		       (!SurfaceIR::IsAdditiveVersion(Slot.Version) || AdditiveProperties(Spans)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
 		       (!bCheckNames || NamedBindings(ExpressionFields, Surface, bMulti));
 	}

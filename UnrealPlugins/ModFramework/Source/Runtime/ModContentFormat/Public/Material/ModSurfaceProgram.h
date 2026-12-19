@@ -3,7 +3,7 @@
  * @brief Describes portable inputs to lit and unlit surfaces.
  * @details The host supplies the complete shader program. The archive
  * contains a symbolic template identity and bounded arithmetic on
- * constants and global parameters or a symbolic texture binding.
+ * constants and global parameters with an optional texture binding.
  */
 #pragma once
 
@@ -35,6 +35,18 @@ inline constexpr uint32 ExtendedVersion = 9;
 
 /// Revision with vector geometry and scalar trigonometry.
 inline constexpr uint32 MathVersion = 10;
+
+/// Revision for a texture with separate tint and opacity graphs.
+inline constexpr uint32 AdditiveGraphVersion = 11;
+
+/** @brief Identifies the two-sided additive texture protocols.
+ * @param SlotVersion Material resource revision from the archive.
+ * @return True for a direct RGBA tint or a pair of numeric outputs.
+ */
+inline constexpr bool IsAdditiveVersion(uint32 SlotVersion)
+{
+	return SlotVersion == AdditiveVersion || SlotVersion == AdditiveGraphVersion;
+}
 
 /** @brief Identifies graphs using the extended numeric input table.
  * @param SlotVersion Material resource revision from the archive.
@@ -72,14 +84,14 @@ enum class EKind : uint8
 	UnlitColor,
 	/// RGB from a single 2D texture with default sampling.
 	UnlitTexture,
-	/// Multiply the sampled RGB by the tint and use tint alpha for opacity.
+	/// Multiply sampled RGB by the tint and output its resolved opacity.
 	AdditiveTexture
 };
 
 /// Maximum number of expressions, including implicit constants.
 inline constexpr int32 MaxNodes = 256;
 
-/// Maximum node visits and operations per expanded numeric output.
+/// Step limit per output. Tint and opacity share one RGBA budget.
 inline constexpr int32 MaxExpressionSteps = 16 * MaxNodes;
 
 /// Supported operations on scalar and color values.
@@ -182,6 +194,8 @@ struct FProgram
 	int32 Color = INDEX_NONE;
 	/// Perceptual roughness node for a lit surface only.
 	int32 Roughness = INDEX_NONE;
+	/// Scalar opacity root for v11. A v8 tint supplies its own alpha.
+	int32 Opacity = INDEX_NONE;
 	/// Selects the permitted host template and output schema.
 	EKind Kind = EKind::Lit;
 	/// Lowercase logical object path at texture index zero, if present.
@@ -196,7 +210,7 @@ struct FProgram
 	int32 VectorInput = INDEX_NONE;
 	/// Scalar default node for an expression parameter, if present.
 	int32 ScalarInput = INDEX_NONE;
-	/// Bindings in node order. Extended graphs allow an empty table.
+	/// Bindings in node order. Versions 9 through 11 allow an empty table.
 	TArray<FNumericInput> NumericInputs;
 };
 
@@ -231,7 +245,7 @@ MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FStri
  * @param Program Decoded expression sequence.
  * @param FeatureLevel Active feature level name.
  * @param QualityLevel UE quality index or four for the default branch.
- * @param Out Receives the selected linear color and roughness.
+ * @param Out Receives color, additive opacity in alpha, and roughness.
  * @param Error Receives a diagnostic on failure.
  * @return False for untinted samples, invalid graphs or unknown targets.
  */

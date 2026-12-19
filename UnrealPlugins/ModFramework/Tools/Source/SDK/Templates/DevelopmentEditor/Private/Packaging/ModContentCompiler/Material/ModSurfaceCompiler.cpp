@@ -287,19 +287,23 @@ bool IsTintAlpha(const FExpressionInput& Pin, const UMaterialExpressionVectorPar
 }
 
 /// Reject unused bindings and dependencies before reading the cache.
-bool HasAdditiveBindings(const FMaterialCachedExpressionData& Cache, bool bVector, bool bTexture)
+bool HasAdditiveBindings(const FMaterialCachedExpressionData& Cache, bool bTexture)
 {
 	if (!Cache.EditorOnlyData || Cache.bHasMaterialLayers || !Cache.FunctionInfos.IsEmpty() ||
 	    !Cache.ParameterCollectionInfos.IsEmpty() || !Cache.ReferencedExternalCodeExpressionClasses.IsEmpty() ||
-	    !Cache.DuplicateParameterErrors.IsEmpty())
+	    !Cache.DynamicParameterNames.IsEmpty() || !Cache.DuplicateParameterErrors.IsEmpty())
 	{
 		return false;
 	}
 	for (int32 I = 0; I < NumMaterialParameterTypes; ++I)
 	{
 		const auto Type = static_cast<EMaterialParameterType>(I);
-		const bool bExpected = (Type == EMaterialParameterType::Vector && bVector) ||
-		                       (Type == EMaterialParameterType::Texture && bTexture);
+		// The tint and opacity compiler checks the numeric leaves.
+		if (Type == EMaterialParameterType::Vector || Type == EMaterialParameterType::Scalar)
+		{
+			continue;
+		}
+		const bool bExpected = Type == EMaterialParameterType::Texture && bTexture;
 		if (Cache.GetNumParameters(Type) != (bExpected ? 1 : 0))
 		{
 			return false;
@@ -344,7 +348,9 @@ bool CaptureAdditive(const UMaterial& Material, FProgram& Program)
 	const auto* TextureParameter = Exact<UMaterialExpressionTextureSampleParameter2D>(Sample.Expression);
 	const auto* Vector = Exact<UMaterialExpressionVectorParameter>(Tint.Expression);
 	const auto& Cache = Material.GetCachedExpressionData();
-	if (!HasAdditiveBindings(Cache, Vector != nullptr, TextureParameter != nullptr) ||
+	if (!HasAdditiveBindings(Cache, TextureParameter != nullptr) ||
+	    Cache.GetNumParameters(EMaterialParameterType::Vector) != (Vector ? 1 : 0) ||
+	    Cache.GetNumParameters(EMaterialParameterType::Scalar) != 0 ||
 	    (TextureParameter &&
 	     !CaptureParameter(Cache, EMaterialParameterType::Texture, *TextureParameter, Program.TextureParameter)))
 	{
@@ -501,7 +507,82 @@ public:
 			Expressions.Add(Expression);
 		}
 
+		const bool bAdditive = Out.Kind == EKind::AdditiveTexture;
+		const bool bCompiled =
+		    bAdditive ? CompileAdditive(Material, Out) : CompileOpaque(*Material.GetEditorOnlyData(), Out);
+		// An unvisited expression may be a custom shader output.
+		if (!bCompiled || Indices.Num() != Expressions.Num())
+		{
+			return false;
+		}
+		Out.Nodes = MoveTemp(Nodes);
+		return CaptureNumericInputs(Material.GetCachedExpressionData(), Out);
+	}
+
+private:
+	/** @brief Split one RGB sample from the uniform tint and opacity.
+	 * @param Material Two-sided additive surface with registered nodes.
+	 * @param Out Receives the texture binding and two numeric roots.
+	 * @return False for a hidden dependency or unsupported connection.
+	 * @validation SampleTexture checks UV, sampler and texture identity.
+	 * The surface encoder checks output widths for every permutation.
+	 */
+	bool CompileAdditive(const UMaterial& Material, FProgram& Out)
+	{
 		const auto& Data = *Material.GetEditorOnlyData();
+		const auto& Emissive = Data.EmissiveColor;
+		const auto& Opacity = Data.Opacity;
+		if (Emissive.UseConstant || !Expressions.Contains(Emissive.Expression) ||
+		    (Opacity.Expression && Opacity.UseConstant))
+		{
+			return false;
+		}
+
+		// The installed shader evaluates the sample and its multiply.
+		// Removing them from the local set prevents either numeric root
+		// from reading a per-pixel value, including through a shared node.
+		const auto* Product = Exact<UMaterialExpressionMultiply>(Emissive.Expression);
+		const FExpressionInput* Sample = &Emissive;
+		const FExpressionInput* Tint = nullptr;
+		float ConstantTint = 1.0f;
+		if (Product)
+		{
+			if (!FullOutput(Emissive))
+			{
+				return false;
+			}
+			Expressions.Remove(Product);
+			const bool bSampleFirst = Expressions.Contains(Product->A.Expression) &&
+			                          Product->A.Expression->IsA<UMaterialExpressionTextureSample>();
+			Sample = bSampleFirst ? &Product->A : &Product->B;
+			Tint = bSampleFirst ? &Product->B : &Product->A;
+			ConstantTint = bSampleFirst ? Product->ConstB : Product->ConstA;
+		}
+		if (!Expressions.Remove(Sample->Expression))
+		{
+			return false;
+		}
+		const UTexture* Texture = SampleTexture(Material, *Sample);
+		const auto* Parameter = Exact<UMaterialExpressionTextureSampleParameter2D>(Sample->Expression);
+		const auto& Cache = Material.GetCachedExpressionData();
+		if (!Texture || !HasAdditiveBindings(Cache, Parameter != nullptr) ||
+		    (Parameter && !CaptureParameter(Cache, EMaterialParameterType::Texture, *Parameter, Out.TextureParameter)))
+		{
+			return false;
+		}
+		Out.TexturePath = Texture->GetPathName().ToLower();
+
+		// A direct sample uses a unit tint. Both numeric roots share
+		// the same indices so a common override keeps one binding.
+		Out.Color = Tint ? Operand(*Tint, ConstantTint) : Scalar(ConstantTint);
+		const float DefaultOpacity =
+		    Opacity.UseConstant ? Opacity.Constant : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
+		Out.Opacity = Operand(Opacity, DefaultOpacity);
+		return Out.Color != INDEX_NONE && Out.Opacity != INDEX_NONE;
+	}
+
+	bool CompileOpaque(const UMaterialEditorOnlyData& Data, FProgram& Out)
+	{
 		const bool bLit = Out.Kind == EKind::Lit;
 		const auto& Color = bLit ? Data.BaseColor : Data.EmissiveColor;
 		if ((Color.Expression && Color.UseConstant) || (Data.Roughness.Expression && Data.Roughness.UseConstant))
@@ -532,31 +613,32 @@ public:
 				                           : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X);
 			}
 		}
-		// Unvisited expressions may represent custom outputs outside the
-		// regular input list. This compiler cannot discard them.
-		if (Out.Color == INDEX_NONE || (bLit && Out.Roughness == INDEX_NONE) || Indices.Num() != Expressions.Num())
-		{
-			return false;
-		}
-		Out.Nodes = MoveTemp(Nodes);
-		return CaptureNumericInputs(Material.GetCachedExpressionData(), Out);
+		return Out.Color != INDEX_NONE && (!bLit || Out.Roughness != INDEX_NONE);
 	}
 
-private:
 	bool CaptureNumericInputs(const FMaterialCachedExpressionData& Cache, FProgram& Program) const
 	{
 		const int32 Vectors = Cache.GetNumParameters(EMaterialParameterType::Vector);
 		const int32 Scalars = Cache.GetNumParameters(EMaterialParameterType::Scalar);
-		if (Cache.GetNumParameters(EMaterialParameterType::Texture) != 0 || Vectors + Scalars != Parameters.Num() ||
-		    !Cache.DuplicateParameterErrors.IsEmpty())
+		const bool bAdditive = Program.Kind == EKind::AdditiveTexture;
+		if (Vectors + Scalars != Parameters.Num() ||
+		    (!bAdditive && (Cache.GetNumParameters(EMaterialParameterType::Texture) != 0 ||
+		                    !Cache.DuplicateParameterErrors.IsEmpty())))
 		{
 			return false;
 		}
 
 		const bool bExtended =
 		    Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op > EOperation::Quality; });
-		const bool bMulti = bExtended || Vectors > 1 || Scalars > 1 || (Scalars && Program.Kind == EKind::UnlitColor);
+		const bool bMulti =
+		    bAdditive || bExtended || Vectors > 1 || Scalars > 1 || (Scalars && Program.Kind == EKind::UnlitColor);
 		TSet<FName> Seen;
+		if (bAdditive)
+		{
+			// An unnamed sample keeps the installed texture binding.
+			Seen.Add(Program.TextureParameter.IsEmpty() ? FName(TEXT("LinearColor"))
+			                                            : FName(*Program.TextureParameter));
+		}
 		int32 VectorCount = 0;
 		for (const UMaterialExpression* Parameter : Parameters)
 		{
@@ -1014,9 +1096,15 @@ bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FStrin
 		Path = AdditiveTemplatePath;
 		if (!CaptureAdditive(Material, Program))
 		{
-			Error = TEXT("Expected a UV0 sRGB Texture2D multiplied by a constant RGB tint and constant opacity, ")
-			    TEXT("or by a global vector with its alpha connected to opacity.");
-			return false;
+			// Prefer the compact legacy form. A failed match may already
+			// have captured a parameter name before rejecting the graph.
+			Program = FProgram{};
+			Program.Kind = EKind::AdditiveTexture;
+			if (!FCompiler().Compile(Material, Program))
+			{
+				Error = TEXT("Expected one UV0 sRGB Texture2D sample with optional numeric tint and scalar opacity.");
+				return false;
+			}
 		}
 	}
 	else if (!Material.GetReferencedTextures().IsEmpty())

@@ -346,11 +346,9 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
-	// The additive shader already consumes the complete RGBA vector.
-	if (Kind != SurfaceIR::EKind::AdditiveTexture)
-	{
-		Layout.Preshaders.Capture(Expressions, Parameters, Image, Layout);
-	}
+	// The same additive template can serve a direct tint and a
+	// preshader that computes tint and opacity independently.
+	Layout.Preshaders.Capture(Expressions, Parameters, Image, Layout);
 	Variant.Surface = Layout;
 }
 
@@ -390,10 +388,11 @@ struct FSurfaceNames
 		{
 			return false;
 		}
-		if (SlotVersion == SurfaceIR::MultiInputVersion || SurfaceIR::IsExtendedVersion(SlotVersion))
+		const bool bAdditiveGraph = SlotVersion == SurfaceIR::AdditiveGraphVersion;
+		if (SlotVersion == SurfaceIR::MultiInputVersion || SurfaceIR::IsExtendedVersion(SlotVersion) || bAdditiveGraph)
 		{
 			if (Surface.NumericInputs.Num() > SurfaceIR::MaxNumericInputs || !Surface.ColorParameter.IsEmpty() ||
-			    !Surface.RoughnessParameter.IsEmpty() || !Surface.TextureParameter.IsEmpty() ||
+			    !Surface.RoughnessParameter.IsEmpty() || (!bAdditiveGraph && !Surface.TextureParameter.IsEmpty()) ||
 			    Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE)
 			{
 				return false;
@@ -405,7 +404,12 @@ struct FSurfaceNames
 					return false;
 				}
 			}
-			return true;
+			// A sample still uses its original field, independently of
+			// the appended parameters used to compute its tint.
+			if (!bAdditiveGraph)
+			{
+				return true;
+			}
 		}
 		const FString* const Requested[] = {&Surface.ColorParameter, &Surface.RoughnessParameter,
 		                                    &Surface.TextureParameter};
@@ -419,7 +423,10 @@ struct FSurfaceNames
 			                                                        : *Surface.ColorParameter);
 			const FStringView Sample(Surface.TextureParameter.IsEmpty() ? Original[FSurfaceNamePatch::Sample]
 			                                                            : *Surface.TextureParameter);
-			if (Tint.Equals(Sample, ESearchCase::IgnoreCase))
+			if (Tint.Equals(Sample, ESearchCase::IgnoreCase) ||
+			    Surface.NumericInputs.ContainsByPredicate(
+			        [Sample](const SurfaceIR::FNumericInput& Input)
+			        { return Sample.Equals(FStringView(Input.Name), ESearchCase::IgnoreCase); }))
 			{
 				return false;
 			}
@@ -467,6 +474,35 @@ struct FSurfaceEdits
 		return Header * Splits + (Header + 4) * Preshaders.Numeric.Num();
 	}
 
+	// The additive program replaces the complete color read with RGBA
+	// arithmetic. Its ordinal must still refer to the captured vector.
+	// The texture remains in the original image at its own patch site.
+	static bool ValidAdditiveTable(const FSurfaceLayout& Layout)
+	{
+		const auto& Table = Layout.Preshaders;
+		const auto& Tint = Layout.Names[FSurfaceNamePatch::Vector];
+		const int32 Sample = Layout.Names[FSurfaceNamePatch::Sample].Field;
+		constexpr int32 Stride = sizeof(FMaterialNumericParameterInfo);
+		if (!Table.InputNames.IsValidIndex(Table.Vector) || Table.Scalar != INDEX_NONE || Table.NumericStart < 0 ||
+		    Table.NumericHeader < 0 || Table.NameField < 0 || Table.NameField > Stride - int32(sizeof(FScriptName)) ||
+		    Table.NumericStart + Table.Vector * Stride + Table.NameField != Tint.Field ||
+		    Table.InputNames[Table.Vector].Index != Tint.NameIndex || Table.InputNames[Table.Vector].Number != 0)
+		{
+			return false;
+		}
+		// PrepareNumericInputs validated the original table bounds.
+		// No redirected array may absorb a sample field or its index.
+		const int32 TableEnd = Table.NumericStart + Table.Parameters * Stride;
+		const auto Independent = [&](int32 Offset, int32 Size)
+		{
+			return (Offset >= TableEnd || Offset + Size <= Table.NumericStart) &&
+			       (Offset >= Table.NumericHeader + ArrayHeader || Offset + Size <= Table.NumericHeader) &&
+			       !Table.Overlaps(Offset, Size);
+		};
+		return Independent(Sample, sizeof(FScriptName)) &&
+		       Independent(Layout.TextureIndexOffset, Layout.SamplerOffset - Layout.TextureIndexOffset + 1);
+	}
+
 	bool Prepare(const FSurfaceLayout& Layout, const FSurfaceNames& Names, const FProgram& Host)
 	{
 		if (Layout.Kind == SurfaceIR::EKind::AdditiveTexture &&
@@ -485,7 +521,9 @@ struct FSurfaceEdits
 		const int32 Length = Layout.Start + Layout.Length - End;
 		const uint8* Tail = Host.Stream.GetData() + End;
 		const int32 CountAt = Layout.ScriptCountOffset;
-		if (CountAt < 0 || CountAt > Length - 8 || Layout.ScriptCount <= 0 ||
+		const int32 ScriptEnd = Layout.ScriptEndOffset;
+		if (CountAt < 0 || CountAt > Length - 8 || ScriptEnd < CountAt + 8 || ScriptEnd > Length ||
+		    Layout.ScriptCount <= 0 || Layout.ScriptCount > (ScriptEnd - CountAt - 8) / (Header + 4) ||
 		    FPlatformMemory::ReadUnaligned<int32>(Tail + CountAt) != Layout.ScriptCount)
 		{
 			return false;
@@ -493,10 +531,9 @@ struct FSurfaceEdits
 		if (!Names.Numeric.IsEmpty())
 		{
 			const auto& Original = Layout.Preshaders.InputNames;
-			if (Layout.ScriptEndOffset < CountAt + 8 || Layout.ScriptEndOffset > Length ||
-			    Original.Num() != Layout.Preshaders.Parameters ||
+			if (Original.Num() != Layout.Preshaders.Parameters ||
 			    Preshaders.Numeric.Num() != Original.Num() + Names.Numeric.Num() ||
-			    Layout.ScriptCount > MAX_int32 - Preshaders.Numeric.Num())
+			    (Layout.Kind == SurfaceIR::EKind::AdditiveTexture && !ValidAdditiveTable(Layout)))
 			{
 				return false;
 			}
@@ -507,12 +544,9 @@ struct FSurfaceEdits
 					return false;
 				}
 			}
-			return true;
 		}
-		if (!Layout.bCanRename)
-		{
-			return false;
-		}
+		// Apply any renames in the original script groups first. Extra
+		// patch groups for the relocated table follow the last group.
 		for (int32 Role = 0; Role < FSurfaceNamePatch::RoleCount; ++Role)
 		{
 			if (Names.Tokens[Role].Index == INDEX_NONE)
@@ -520,9 +554,9 @@ struct FSurfaceEdits
 				continue;
 			}
 			const FSurfaceNamePatch& Input = Layout.Names[Role];
-			if (Input.Field < 0 || Input.Field > Layout.ImageSize - int32(sizeof(FScriptName)) ||
-			    Input.Group < CountAt + 8 || Input.Group > Length - Header || Input.Count <= 0 ||
-			    Input.Count > (Length - Input.Group - Header) / 4 || Input.NameIndex < 0 ||
+			if (!Layout.bCanRename || Input.Field < 0 || Input.Field > Layout.ImageSize - int32(sizeof(FScriptName)) ||
+			    Input.Group < CountAt + 8 || Input.Group > ScriptEnd - Header || Input.Count <= 0 ||
+			    Input.Count > (ScriptEnd - Input.Group - Header) / 4 || Input.NameIndex < 0 ||
 			    Input.NameIndex >= Host.NameCount || Input.Member < Input.Group + Header ||
 			    Input.Member >= Input.Group + Header + 4 * Input.Count || (Input.Member - Input.Group) % 4 != 0)
 			{
@@ -557,7 +591,8 @@ struct FSurfaceEdits
 			}
 			Previous = Input.Group + Header + 4 * Input.Count;
 		}
-		return Num > 0 && Num <= Layout.ScriptCount && Layout.ScriptCount <= MAX_int32 - Splits;
+		return (Num > 0 || !Preshaders.Numeric.IsEmpty()) && Num <= Layout.ScriptCount &&
+		       int64(Layout.ScriptCount) + Splits + Preshaders.Numeric.Num() <= MAX_int32;
 	}
 
 	void WriteTail(FMemoryWriter& Writer, const FSurfaceLayout& Layout, const FSurfaceNames& Names,
@@ -718,11 +753,13 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	const bool bTextureOnly = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
 	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 	const bool bExtended = SurfaceIR::IsExtendedVersion(Slot.Version);
+	const bool bAdditiveGraph = Slot.Version == SurfaceIR::AdditiveGraphVersion;
+	const bool bOptionalInputs = bExtended || bAdditiveGraph;
 	const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion;
-	// A literal-only extended graph specializes the template defaults.
-	// Only graphs with live inputs need a new native uniform program.
+	// Literal graphs, including separate tint and opacity outputs, can
+	// specialize the template defaults without a new uniform program.
 	const bool bExpression =
-	    Slot.Version == SurfaceIR::ExpressionVersion || bMulti || (bExtended && !Surface.NumericInputs.IsEmpty());
+	    Slot.Version == SurfaceIR::ExpressionVersion || bMulti || (bOptionalInputs && !Surface.NumericInputs.IsEmpty());
 	const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bExpression || bAdditive || bExtended;
 	const uint32 RequiredVersion = Surface.Kind == SurfaceIR::EKind::Lit ? SurfaceIR::Version : SurfaceIR::UnlitVersion;
 	if (!TemplateProgram.bBaseMaterial || TemplateProgram.Variants.IsEmpty() || TemplateProgram.Stream.IsEmpty() ||
@@ -730,12 +767,14 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	    !Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
 	    (!bNamed && Slot.Version != RequiredVersion) || (bExpression && bTextureOnly) ||
 	    (bExtended && Surface.Kind != SurfaceIR::EKind::Lit && Surface.Kind != SurfaceIR::EKind::UnlitColor) ||
-	    (!bExtended && bMulti != !Surface.NumericInputs.IsEmpty()) || !Slot.Dependencies.IsEmpty() ||
+	    (!bOptionalInputs && bMulti != !Surface.NumericInputs.IsEmpty()) || !Slot.Dependencies.IsEmpty() ||
 	    Slot.Input.IsEmpty() || SamplesTexture(Surface.Kind) != !Surface.TexturePath.IsEmpty() ||
-	    (bTextureOnly && !Surface.Nodes.IsEmpty()) || bAdditive != (Slot.Version == SurfaceIR::AdditiveVersion) ||
-	    (bAdditive && (Surface.Color != 0 || Surface.Roughness != INDEX_NONE || Surface.Nodes.Num() != 1 ||
-	                   Surface.Nodes[0].Op != SurfaceIR::EOperation::RGBA || !Surface.RoughnessParameter.IsEmpty() ||
-	                   Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE)))
+	    (bTextureOnly && !Surface.Nodes.IsEmpty()) || bAdditive != SurfaceIR::IsAdditiveVersion(Slot.Version) ||
+	    bAdditiveGraph != (Surface.Opacity != INDEX_NONE) ||
+	    (bAdditive && (Surface.Roughness != INDEX_NONE || !Surface.RoughnessParameter.IsEmpty() ||
+	                   Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE)) ||
+	    (Slot.Version == SurfaceIR::AdditiveVersion &&
+	     (Surface.Color != 0 || Surface.Nodes.Num() != 1 || Surface.Nodes[0].Op != SurfaceIR::EOperation::RGBA)))
 	{
 		Error = TEXT("Missing authenticated surface template or incompatible material bindings.");
 		return false;

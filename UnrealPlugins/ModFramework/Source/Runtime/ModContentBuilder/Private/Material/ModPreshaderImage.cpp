@@ -186,6 +186,7 @@ int32 OperandSize(EPreshaderOpcode Op, TConstArrayView<uint8> Remaining)
 struct FOperations
 {
 	const FPreshaderLayout& Host;
+	EValueType ColorType;
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
 	bool bColorUsed = false;
@@ -230,18 +231,20 @@ struct FOperations
 			}
 			if (Replacement)
 			{
-				if (Replacement->Num() > MaxCodeSize - Out.Num() - 10)
+				// A parameter pushes RGBA even when a later swizzle only
+				// uses alpha. Additive programs already supply all four lanes.
+				constexpr uint8 AppendAlpha[] = {uint8(EPreshaderOpcode::ComponentSwizzle), 1, 3, 0, 0, 0,
+				                                 uint8(EPreshaderOpcode::AppendVector)};
+				const bool bRestoreAlpha = Replacement == &Color && ColorType == EValueType::Float3;
+				const int32 Extra = bRestoreAlpha ? 1 + WidthBytes + int32(sizeof(AppendAlpha)) : 0;
+				if (Replacement->Num() > MaxCodeSize - Out.Num() - Extra)
 				{
 					return false;
 				}
 				Out.Append(*Replacement);
-				if (Replacement == &Color)
+				if (bRestoreAlpha)
 				{
-					// A vector parameter normally pushes RGBA. Restore
-					// its original alpha after the three computed lanes.
-					Out.Append(Source.GetData(), 3);
-					constexpr uint8 AppendAlpha[] = {uint8(EPreshaderOpcode::ComponentSwizzle), 1, 3, 0, 0, 0,
-					                                 uint8(EPreshaderOpcode::AppendVector)};
+					Out.Append(Source.GetData(), 1 + WidthBytes);
 					Out.Append(AppendAlpha, UE_ARRAY_COUNT(AppendAlpha));
 				}
 			}
@@ -351,7 +354,8 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, FStringView Fe
 		return false;
 	}
 
-	FOperations Ops{Host, {}, {}};
+	const bool bAdditive = Layout.Kind == SurfaceIR::EKind::AdditiveTexture;
+	FOperations Ops{Host, bAdditive ? EValueType::Float4 : EValueType::Float3, {}, {}};
 	if (!CompileSurfacePreshaders(Surface, FeatureLevel, Quality, Host.Vector, Host.Scalar, Host.Parameters, Ops.Color,
 	                              Ops.Roughness, Error))
 	{
@@ -433,7 +437,7 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, FStringView Fe
 		Header.OpcodeSize = Replacement->Num();
 		auto& Field = Fields.AddZeroed_GetRef();
 		Field.BufferOffset = Evaluation.BufferOffset;
-		Field.Type = bColor ? EValueType::Float3 : EValueType::Float1;
+		Field.Type = bColor ? Ops.ColorType : EValueType::Float1;
 		Code.Append(*Replacement);
 	}
 	if (!Ops.bColorUsed || Ops.bRoughnessUsed != bLit)
