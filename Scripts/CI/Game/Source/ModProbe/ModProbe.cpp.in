@@ -124,15 +124,29 @@ public:
 	}
 };
 
+// Run against the pre-migration loader as well. Only that API requires a pin for the cooked fixture.
+template <typename PolicyType>
+void PinMixedFixtureForLegacyLoader(PolicyType& Policy, const FString& Digest)
+{
+	if constexpr (requires { Policy.bEnforcePackageAllowlist; })
+	{
+		Policy.Selection.Archives.Add(TEXT("972f49ea83d541c0a184e3f6f4b288ac"), Digest);
+	}
+}
+
 bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FString>& Plan, FString& Completed)
 {
 	FProbeCases Cases(Plan[3]);
-	const Mod::Loader::FLoadPolicy Policy{};
 	FLoadMessages Messages;
 	for (int32 Index = 1; Index <= 2; ++Index)
 	{
 		const bool bMixed = Index == 2;
 		const FString Name = bMixed ? TEXT("mixed") : TEXT("portable");
+		Mod::Loader::FLoadPolicy Policy;
+		if (bMixed)
+		{
+			PinMixedFixtureForLegacyLoader(Policy, Plan[Index]);
+		}
 		TArray<uint8> Data;
 		if (!FFileHelper::LoadFileToArray(Data, *(Directory / (Name + TEXT(".mod")))))
 		{
