@@ -62,7 +62,7 @@ In WASM, an `On` wrapper calls `Next()` exactly once, and Event overrides are na
 
 ### Lua SDK
 
-The author SDK supplies LuaLS declarations in `Resources/Authoring/<key>/Generated/Game.lua`. Use the published aliases in `Scripts/Lua/`. Game calls require an active callback. A wrapper calls `Mod.Next(...)` once. See [Lua callbacks, object references and services](../../UnrealPlugins/ModExtensions_Lua/README.md).
+The author SDK supplies LuaLS declarations in `Resources/Authoring/<key>/Generated/Game.lua`. Use the published aliases in `Scripts/Lua/`. Game calls require an active callback. A wrapper calls `Mod.Next(...)` once. See [Lua callbacks, object references and services](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModExtensions_Lua/README.md).
 
 ## Lifecycle and failures
 

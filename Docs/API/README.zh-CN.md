@@ -62,7 +62,7 @@ WASM 侧的 `On` 包装者调用 `Next()` 恰好一次，Event 覆写写作 `Eve
 
 ### Lua SDK
 
-作者 SDK 在 `Resources/Authoring/<key>/Generated/Game.lua` 中提供 LuaLS 声明。在 `Scripts/Lua/` 下使用公开别名编写脚本，游戏操作要在有效回调内执行。包装回调应调用一次 `Mod.Next(...)`。详见 [Lua 回调、对象引用与服务](../../UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)。
+作者 SDK 在 `Resources/Authoring/<key>/Generated/Game.lua` 中提供 LuaLS 声明。在 `Scripts/Lua/` 下使用公开别名编写脚本，游戏操作要在有效回调内执行。包装回调应调用一次 `Mod.Next(...)`。详见 [Lua 回调、对象引用与服务](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)。
 
 ## 生命周期与失败
 
