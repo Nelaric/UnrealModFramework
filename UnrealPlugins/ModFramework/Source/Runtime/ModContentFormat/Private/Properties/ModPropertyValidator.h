@@ -34,6 +34,9 @@ struct FPropertySpan
 	TConstArrayView<FRelocation> Relocations;
 	/// Struct type of an array element, empty for other property types.
 	FStringView ElementStruct;
+
+	/// Position of the tag's expanded byte count in the portable export.
+	int32 SizeOffset = 0;
 };
 
 /** @brief Inspects the tagged region of a single export.

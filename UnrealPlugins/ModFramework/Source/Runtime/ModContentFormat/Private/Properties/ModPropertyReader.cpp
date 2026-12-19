@@ -10,6 +10,7 @@
 #include "Material/ModSurfaceProgram.h"
 #include "ModPerPlatformProperty.h"
 #include "ModRigValidation.h"
+#include "SkeletalMesh/ModSkeletalMeshFormat.h"
 #include "UObject/ObjectMacros.h"
 
 namespace ModContent
@@ -413,6 +414,41 @@ public:
 		uint8 Control, Operation;
 		return Read(Control) && (!Control || (Control == 2 && Read(Operation) && Operation <= 5)) &&
 		       Fields(&Spans, 0) && Pos == Limit;
+	}
+
+	bool LodMaterialMaps(const FPropertySpan& Field, int32 NumLods, TArray<FPropertySpan>& Maps)
+	{
+		if (Field.Type != TEXT("ArrayProperty") || Field.Parameter != TEXT("StructProperty") || Field.ArrayIndex ||
+		    Field.Size < 4)
+		{
+			return false;
+		}
+		Pos = Field.Offset;
+		Limit = Field.Offset + Field.Size;
+		Next = Algo::LowerBoundBy(Fixups, Pos, &FRelocation::Offset);
+		int32 Count;
+		if (!Read(Count) || Count != NumLods)
+		{
+			return false;
+		}
+		Maps.SetNum(Count);
+		for (FPropertySpan& Map : Maps)
+		{
+			TArray<FPropertySpan> Members;
+			if (!Fields(&Members, 0))
+			{
+				return false;
+			}
+			for (const FPropertySpan& Member : Members)
+			{
+				if (!Member.Number && !Member.bSkipped && !Member.ArrayIndex &&
+				    Member.Name.Equals(TEXT("LODMaterialMap"), ESearchCase::IgnoreCase))
+				{
+					Map = Member;
+				}
+			}
+		}
+		return Pos == Limit;
 	}
 
 	bool NativeTags(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans)
@@ -964,7 +1000,12 @@ private:
 		int32 Size, End;
 		uint8 Flags;
 		bool Experimental = false;
-		if (!ReadType(Type, 0) || !Read(Size) || Size < 0 || Size > MaxSectionSize || !Read(Flags))
+		if (!ReadType(Type, 0))
+		{
+			return false;
+		}
+		Span.SizeOffset = Pos;
+		if (!Read(Size) || Size < 0 || Size > MaxSectionSize || !Read(Flags))
 		{
 			return false;
 		}
@@ -1441,6 +1482,114 @@ private:
 	int32 RemainingValues = MaxElements * 4;
 };
 } // namespace PropertyValidation
+
+namespace SkeletalMeshIR
+{
+namespace
+{
+// A material override is indexed by draw section. Work backwards so
+// pending tag locations remain valid after each insert.
+bool ExpandOverrides(FPortableExport& Object, const FPropertySpan& Span, TConstArrayView<int32> Sections, int32& Growth)
+{
+	if (Sections.IsEmpty() || !Span.Size)
+	{
+		return true;
+	}
+	if (Span.Type != TEXT("ArrayProperty") || Span.Parameter != TEXT("IntProperty") || !Span.Relocations.IsEmpty() ||
+	    Span.Size < 4 || Span.Size > 4 * (MaxSections + 1))
+	{
+		return false;
+	}
+
+	const uint8* Values = Object.Data.GetData() + Span.Offset;
+	const int32 Count = FPlatformMemory::ReadUnaligned<int32>(Values);
+	if (Count < 0 || Count > MaxSections || Span.Size != (Count + 1) * 4)
+	{
+		return false;
+	}
+	TArray<int32> Expanded;
+	for (const int32 Source : Sections)
+	{
+		if (Source < 0)
+		{
+			return false;
+		}
+		if (Source < Count)
+		{
+			Expanded.Add(FPlatformMemory::ReadUnaligned<int32>(Values + (1 + Source) * 4));
+		}
+	}
+	const int32 Added = 4 * (Expanded.Num() - Count);
+	if (Added < 0 || Added > MaxSectionSize - Object.Data.Num())
+	{
+		return false;
+	}
+	if (!Added)
+	{
+		return true;
+	}
+	const int32 NewCount = Expanded.Num();
+	const int32 Size = Span.Size + Added;
+	const int32 End = Span.Offset + Span.Size;
+	Object.Data.InsertUninitialized(End, Added);
+	FMemory::Memcpy(Object.Data.GetData() + Span.SizeOffset, &Size, 4);
+	FMemory::Memcpy(Object.Data.GetData() + Span.Offset, &NewCount, 4);
+	FMemory::Memcpy(Object.Data.GetData() + Span.Offset + 4, Expanded.GetData(), Size - 4);
+	for (FRelocation& Fixup : Object.Relocations)
+	{
+		if (Fixup.Offset >= End)
+		{
+			Fixup.Offset += Added;
+		}
+	}
+	Object.ScriptEnd += Added;
+	Growth += Added;
+	return true;
+}
+} // namespace
+
+bool RemapMaterials(const FPortablePackage& Package, FPortableExport& Object, TConstArrayView<TArray<int32>> Sections)
+{
+	TArray<FPropertySpan> Fields;
+	PropertyValidation::FTagReader Reader(Package, Object);
+	if (!Reader.Root(Fields))
+	{
+		return false;
+	}
+	for (const FPropertySpan& Field : Fields)
+	{
+		if (Field.Number || Field.bSkipped || !Field.Name.Equals(TEXT("LODInfo"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		TArray<FPropertySpan> Overrides;
+		if (!Reader.LodMaterialMaps(Field, Sections.Num(), Overrides))
+		{
+			return false;
+		}
+		int32 Growth = 0;
+		for (int32 Lod = Overrides.Num() - 1; Lod >= 0; --Lod)
+		{
+			if (!ExpandOverrides(Object, Overrides[Lod], Sections[Lod], Growth))
+			{
+				return false;
+			}
+		}
+		// The outer tag length includes the expanded per-platform fields.
+		// Preserve that distinction from the portable byte count.
+		uint8* Location = Object.Data.GetData() + Field.SizeOffset;
+		const int32 Old = FPlatformMemory::ReadUnaligned<int32>(Location);
+		if (Old > MaxSectionSize - Growth)
+		{
+			return false;
+		}
+		const int32 Size = Old + Growth;
+		FMemory::Memcpy(Location, &Size, 4);
+		break;
+	}
+	return true;
+}
+} // namespace SkeletalMeshIR
 
 bool InspectProperties(const FPortablePackage& Package, const FPortableExport& Object, TArray<FPropertySpan>& Out,
                        FString& Error)

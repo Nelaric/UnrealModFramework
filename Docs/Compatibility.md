@@ -56,6 +56,12 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Mixed | All declared executors must be present. A mismatched cook target, incompatible portable contract or failed native build rejects the entire package before execution. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 
+## Portable skeletal meshes
+
+The game fits each LOD to the renderer's bone limit per draw. Sections within that limit keep their layout. For larger sections the game removes unused bones, then splits draws in triangle order when necessary. Vertices shared by multiple draws retain their skin weights, alternate weight profiles, attributes, cloth mappings, morph deltas and material overrides. Existing revision 1 mesh resources use this path automatically.
+
+Each draw must fit the bones referenced by the base weights and all alternate profiles. If even one triangle exceeds the limit, the game rejects the package with a diagnostic. Splitting can increase draw calls and vertex counts. The game preserves the number of bone influences per vertex.
+
 ## Portable textures
 
 The archive carries the original mip pixels and the texture's compression intent. The game chooses a format supported by the active renderer. A high-quality color texture authored with UE's BC7 setting uses BC7 on compatible targets. For other targets the game chooses a supported alternative such as ASTC or ETC2, or keeps the pixels uncompressed when the block layout is unsuitable. No platform selection is needed in the author project.

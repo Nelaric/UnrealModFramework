@@ -14,6 +14,7 @@
 #include "Algo/BinarySearch.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetBundleData.h"
+#include "Engine/AssetUserData.h"
 #include "HAL/PlatformProperties.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -89,6 +90,14 @@ private:
 		}
 		if ((!Object.IsNative() && Object.HasAnyFlags(RF_Transient)) || Object.HasAnyFlags(RF_NewerVersionExists) ||
 		    IsEditorOnlyObject(&Object, false))
+		{
+			return EObjectRealm::Stripped;
+		}
+		// Runtime assets can carry editor extensions in their ordinary
+		// AssetUserData array. Only the attachment belongs to the editor.
+		// Keep game-side user data and reject other broken class links.
+		if (Object.IsA<UAssetUserData>() &&
+		    Class->GetPackage()->HasAnyPackageFlags(PKG_EditorOnly | PKG_Developer | PKG_UncookedOnly))
 		{
 			return EObjectRealm::Stripped;
 		}

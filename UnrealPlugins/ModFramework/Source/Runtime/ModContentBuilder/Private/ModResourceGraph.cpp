@@ -13,6 +13,7 @@
 #include "PerPlatform/ModPerPlatformBuilder.h"
 #include "Physics/ModPhysicsBuilder.h"
 #include "SkeletalMesh/ModSkeletalMeshBuilder.h"
+#include "SkeletalMesh/ModSkinLayout.h"
 #include "StaticMesh/ModStaticMeshBuilder.h"
 #include "Texture/ModRenderTargetBuilder.h"
 #include "Texture/ModTextureBuilder.h"
@@ -120,7 +121,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},
-    {TEXT("SkeletalMesh"), 1, BuildSkeletalMesh, SkeletalMeshSettings},
+    {TEXT("SkeletalMesh"), 2, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 2, BuildAudio, AudioSettings},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
     {TEXT("Animation"), 2, BuildAnimation, nullptr},
@@ -675,7 +676,10 @@ bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Pr
 	}
 	ResourceGraph::FResourcePlan Plan;
 	TArray<FResourceArtifact> Resources;
-	return Plan.Prepare(Package.Resources, Profile, IsCancelled, Error) &&
+	// Package keys describe the original graph and the target. Specialize
+	// only this materialization copy, before hashing native resource inputs.
+	return SkinLayout::FitBonePalettes(Package, Profile, IsCancelled, Error) &&
+	       Plan.Prepare(Package.Resources, Profile, IsCancelled, Error) &&
 	       ResourceGraph::BuildResources(Plan, Package, Profile, IsCancelled, Resources, Error) &&
 	       ResourceGraph::ReplaceMarkers(Package, Resources, Bulk, IsCancelled, Error);
 }

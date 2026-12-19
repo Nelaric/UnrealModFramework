@@ -8,9 +8,26 @@
 
 #include "CoreMinimal.h"
 
+namespace ModContent
+{
+struct FPortablePackage;
+struct FPortableExport;
+} // namespace ModContent
+
 /// Field-wise records shared between editing and runtime.
 namespace ModContent::SkeletalMeshIR
 {
+/** @brief Propagates LOD material overrides to new draw sections.
+ * @param Package Validated package supplying the property name table.
+ * @param[in,out] Object Materialization copy of the skeletal mesh export.
+ * @param Sections Source section indices per output LOD, empty for identity.
+ * @return True when all affected tagged arrays and offsets were updated.
+ * @pre Each new section maps to one source section in original draw order.
+ * @post Discard the materialization copy on failure.
+ */
+MODCONTENTFORMAT_API bool RemapMaterials(const FPortablePackage& Package, FPortableExport& Object,
+                                         TConstArrayView<TArray<int32>> Sections);
+
 /// Slot version accepted by both the compiler and the runtime.
 inline constexpr uint32 Version = 1;
 /// Input and output limits for a single mesh, in bytes.
