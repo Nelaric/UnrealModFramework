@@ -162,7 +162,10 @@ public:
 	void QueueRoots()
 	{
 		TArray<UObject*> Roots;
-		GetObjectsWithPackage(&Root, Roots, true, RF_Transient);
+		// Blueprint compilation can leave public, discarded script structs in
+		// the package until GC. They are not roots. A live serialized field
+		// that still points to one must pass the usual reference checks.
+		GetObjectsWithPackage(&Root, Roots, true, RF_Transient, EInternalObjectFlags::Garbage);
 		// Nested default subobjects can independently carry RF_Public.
 		// RF_Standalone only identifies a root at the package boundary.
 		Roots.RemoveAll(
