@@ -26,5 +26,7 @@ struct GeneratedBatch
 	std::string ContractHash;
 	/// Digest of the projection input.
 	std::string ProjectionHash;
+	/// Shared host and SDK content identity, empty without a snapshot.
+	std::string HostContentDigest;
 };
 } // namespace Mod::HeaderTool

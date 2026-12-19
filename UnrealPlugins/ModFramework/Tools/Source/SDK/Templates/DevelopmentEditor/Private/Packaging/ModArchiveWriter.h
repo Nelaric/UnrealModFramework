@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModArchiveWriter.h
- * @brief Writes a portable program, one cooked payload, or both into a Mod
- * archive.
+ * @brief Archive programs and optional portable or cooked Mod content.
  * @details Part of ModTool's author SDK templates.
  */
 #pragma once
@@ -12,6 +11,11 @@
 class FArchive;
 class FJsonObject;
 class FJsonValue;
+
+namespace ModContent
+{
+struct FPortablePayload;
+}
 
 namespace Mod::Editor
 {
@@ -37,6 +41,14 @@ FString PackageTextDigest(const FString& Text);
  * @return True on success, or false when the operation cannot complete.
  */
 bool RecordPackageSource(const FString& Filename, const FString& Relative, TArray<TSharedPtr<FJsonValue>>& OutFiles);
+/** @brief Record a frozen section without reopening source files.
+ * @param Bytes Immutable section that will be written to the archive.
+ * @param Relative Section path in the archive.
+ * @param OutFiles Inventory receiving the path, length and digest.
+ * @return False for an invalid section or exhausted inventory.
+ */
+bool RecordPackageSource(TConstArrayView<uint8> Bytes, const FString& Relative,
+                         TArray<TSharedPtr<FJsonValue>>& OutFiles);
 /** @brief Handles package source digest for author SDK generation.
  * @param Files Files supplied for the current operation.
  * @return Text result for package source digest.
@@ -55,8 +67,8 @@ struct FProgramOutput
 };
 
 /** @brief Owns one unfinished UMFMOD archive beside its destination.
- * @details Begin writes the manifest and program files. AddContent appends
- * the single declared cook. Commit validates the payload index before
+ * @details Begin writes the manifest and programs. Append the declared
+ * content once. Commit validates the payload index before
  * moving the completed archive to its destination. The destructor attempts
  * to remove an unpublished temporary file it owns.
  */
@@ -81,6 +93,13 @@ public:
 	 * @return Whether the mod archive writer accepted the requested operation.
 	 */
 	bool Begin(const TSharedRef<FJsonObject>& Manifest, TConstArrayView<FProgramOutput> Programs, FString& OutError);
+	/** @brief Append the source and portable graph after the programs.
+	 * @param Payload Immutable output of the portable content compiler.
+	 * @param OutError Failure explanation.
+	 * @pre Begin succeeded with a portable manifest.
+	 * @return False on a contract mismatch or incomplete write.
+	 */
+	bool AddPortableContent(const ModContent::FPortablePayload& Payload, FString& OutError);
 	/** @brief Appends the containers from the declared cook once.
 	 * @param Stage Root of the isolated UE staging directory.
 	 * @param ProjectName Display name of the author project.
@@ -111,11 +130,9 @@ private:
 	PackageWire::FProgramLayout ProgramLayout;
 	/// File descriptors in the same order as the serialized program bytes.
 	TArray<TSharedPtr<FJsonValue>> ProgramEntries;
-	/** @brief Empty for a portable program. Otherwise identifies the declared
-	 * container format.
-	 */
+	/// Container format for an explicit native cook, empty otherwise.
 	FString Backend;
-	/// Flat container index, populated once after a successful cook.
+	/// Index of the content pair or the native containers in file order.
 	TArray<TSharedPtr<FJsonValue>> ContentEntries;
 	/// Records the manifest size selected for the mod archive writer.
 	int64 ManifestSize = 0;

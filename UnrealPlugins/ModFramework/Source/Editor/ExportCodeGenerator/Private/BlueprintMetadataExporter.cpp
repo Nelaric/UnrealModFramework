@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file BlueprintMetadataExporter.cpp
+ * @brief Publishes Blueprint declarations and host content together.
+ */
 #include "BlueprintMetadataExporter.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -6,6 +9,7 @@
 #include "Dom/JsonObject.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "HostContentExporter.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/FileHelper.h"
@@ -361,6 +365,11 @@ bool FBlueprintMetadataExporter::Export(const FString& Output, FString& OutError
 		Inputs.Add(MakeShared<FJsonValueString>(File));
 	}
 	Document->SetArrayField(TEXT("inputs"), MoveTemp(Inputs));
+	// Commandlets and live builds publish the same snapshot.
+	if (HostContent::IsEnabled() && !HostContent::Export(Registry, Roots, *Document, OutError))
+	{
+		return false;
+	}
 	if (!FJsonSerializer::Serialize(Document, TJsonWriterFactory<>::Create(&Text)) ||
 	    !FFileHelper::SaveStringToFile(Text, *Output, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{

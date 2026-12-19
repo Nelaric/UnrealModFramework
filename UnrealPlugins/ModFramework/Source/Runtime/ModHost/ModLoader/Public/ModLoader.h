@@ -19,6 +19,7 @@
 #include "UObject/NameTypes.h"
 
 class FArchive;
+class UClass;
 
 /** @brief Runtime package selection, mounting and lifecycle notifications on
  * the Game Thread.
@@ -34,6 +35,36 @@ enum class ELoadOrigin : uint8
 	Manual,
 	/// A package found by the mod directory watch.
 	DirectoryWatch,
+};
+
+/** @brief Game-thread snapshot of one admitted batch of portable Mods.
+ * @details Counts include cache hits. No pending work is reported after a
+ * terminal result, including a failed build.
+ */
+struct FContentPreparationProgress
+{
+	/// Operation awaiting materialization. Ignore when idle.
+	ELoadOrigin Origin = ELoadOrigin::Manual;
+	/// Portable archives already built or restored from cache.
+	int32 Completed = 0;
+	/// Number of selected portable archives, or zero when idle.
+	int32 Total = 0;
+
+	/** @brief Reports whether the batch still awaits a game-thread decision.
+	 * @return True until validation and mounting finish.
+	 */
+	bool IsPending() const
+	{
+		return Total > 0;
+	}
+
+	/** @brief Reports whether a session must wait for its selected packages.
+	 * @return True while startup is awaiting its mounts.
+	 */
+	bool IsSessionPending() const
+	{
+		return IsPending() && Origin == ELoadOrigin::Startup;
+	}
 };
 
 /// Stable results for package preparation and mounting.
@@ -93,6 +124,10 @@ struct FPackageSelection
 	 * ties use the stable ID.
 	 */
 	TMap<FString, int32> PreferredOrder;
+	/** @brief Archive hashes observed when the host selected local files.
+	 * @details Reject replacements without granting trust or changing pins.
+	 */
+	TMap<FString, FString> ExpectedArchives;
 };
 
 /// Shared gameplay identity across compatible targets for a release.
@@ -174,7 +209,7 @@ struct FMountedPackage
 	FString ModId;
 	/// Published mod version.
 	FString Version;
-	/// The package namespace fixed at cook time.
+	/// Namespace preserved through native content preparation.
 	FString PackageRoot;
 	/// SHA-256 of this complete archive, independent of the published version.
 	FString ArchiveSha256;
@@ -213,24 +248,27 @@ struct FMountedPackage
 		return Version;
 	}
 
-	/** @brief Applies the host's enabled set and exact pin to this candidate.
+	/** @brief Applies the enabled set, pin and observed archive identity.
 	 * @param Selection Host filters keyed by canonical Mod ID.
-	 * @return True if neither filter excludes this revision.
+	 * @return True if all supplied filters accept this revision.
 	 */
 	bool MatchesSelection(const FPackageSelection& Selection) const
 	{
 		const FString* Pin = Selection.Archives.Find(ModId);
+		const FString* Expected = Selection.ExpectedArchives.Find(ModId);
 		return (!Selection.Enabled || Selection.Enabled->Contains(ModId)) &&
-		       (!Pin || Version == *Pin || ArchiveSha256.Equals(*Pin, ESearchCase::IgnoreCase));
+		       (!Pin || Version == *Pin || ArchiveSha256.Equals(*Pin, ESearchCase::IgnoreCase)) &&
+		       (!Expected || (!ArchiveSha256.IsEmpty() && ArchiveSha256.Equals(*Expected, ESearchCase::IgnoreCase)));
 	}
 
 	/** @brief Compares two prepared packages for duplicate admission.
 	 * @param Other Candidate or mounted package to compare.
-	 * @return True for the same GUID and published version.
+	 * @return True only for the same identity, version and verified bytes.
 	 */
 	bool IsSameRevision(const FMountedPackage& Other) const
 	{
-		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision();
+		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision() &&
+		       !ArchiveSha256.IsEmpty() && ArchiveSha256.Equals(Other.ArchiveSha256, ESearchCase::IgnoreCase);
 	}
 };
 
@@ -279,8 +317,9 @@ struct FLoadResult
 };
 
 /** @brief Loads selected Mod packages for a game or PIE session.
- * @details Loading performs synchronous I/O and engine mounts. Use a
- * Game Thread startup gate. Removing a watched source begins unload.
+ * @details Manual calls return a terminal result. Startup and watched
+ * archives may complete later while portable content is prepared.
+ * Wait for startup completion before starting a session.
  * Active leases and engine references can delay the release of mounts.
  */
 class MODLOADER_API IModLoaderModule : public IModuleInterface
@@ -431,6 +470,14 @@ public:
 	 * @return Whether the scan finished, including with an empty selection.
 	 */
 	virtual bool HasCompletedStartup() const = 0;
+	/** @brief Samples portable asset preparation on the game thread.
+	 * @return An idle snapshot when no automatic build is pending.
+	 * @details Consume the batch after OnLoadCompleted.
+	 */
+	virtual FContentPreparationProgress GetContentPreparationProgress() const
+	{
+		return {};
+	}
 	/** @brief Pins the selected package session on the Game Thread.
 	 * @return An owning reference to the current package session lease.
 	 */
@@ -451,6 +498,20 @@ public:
 	FValidateExtensions& ValidateExtensions()
 	{
 		return ExtensionValidator;
+	}
+
+	/** @brief Checks a portable class against the host's SDK parents.
+	 * @details An ordinary asset has no implementation. The native parent
+	 * is the compiled class resolved from the portable graph or registry.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FValidateGeneratedClass, const FModImplementation*, const UClass*);
+
+	/** @brief Gets the host's generated class validator.
+	 * @return The module-owned delegate, invoked before native mounting.
+	 */
+	FValidateGeneratedClass& ValidateGeneratedClass()
+	{
+		return GeneratedClassValidator;
 	}
 
 protected:
@@ -481,5 +542,7 @@ private:
 	FOnBeforeUnload BeforeUnload;
 	/// Records the extension validator selected for the mod loader module.
 	FValidateExtensions ExtensionValidator;
+	/// Maps portable classes to the host SDK on the game thread.
+	FValidateGeneratedClass GeneratedClassValidator;
 };
 } // namespace Mod::Loader

@@ -1,5 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-// Renders independent host outputs and assembles the final authoring contract.
+/** @file ArtifactRenderer.cpp
+ * @brief Renders host outputs and binds the SDK to the host content.
+ */
 #include "ArtifactRenderer.h"
 
 #include "Execution/WorkflowPlan.h"
@@ -13,12 +15,14 @@
 #include "Analysis/Declarations/Generation/Artifacts/SDKViewWriter.h"
 #include "Analysis/Declarations/Generation/GenerationInput.h"
 #include "Common/Hash/Hash.h"
+#include "Common/HostContentContract.h"
 #include "Analysis/Declarations/Metadata/MetadataName.h"
 
 #include <algorithm>
 #include <cctype>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -28,6 +32,41 @@ namespace Mod::HeaderTool
 {
 namespace
 {
+// Move the potentially large snapshot only after all render tasks have
+// consumed the model. Bind it to the existing API hash without changing
+// the API projection or its platform-independent lifecycle.
+void WriteHostContentContract(GenerationModel& Model, GeneratedBatch& Batch, const std::string& ApiContractHash)
+{
+	if (Model.HostContentContract.is_null())
+	{
+		return;
+	}
+	auto Content = std::move(Model.HostContentContract);
+	Content["projectName"] = Model.Input.ProjectName;
+	Content["apiContractHash"] = ApiContractHash;
+	Batch.HostContentDigest = Tools::HostContentDigest(Content);
+	Content["hostContentDigest"] = Batch.HostContentDigest;
+
+	auto& Encoded = Batch.Files["Contract/HostContentContract.json"];
+	Encoded = Content.dump();
+	Encoded.push_back('\n');
+	if (Encoded.size() > 256u * 1024u * 1024u)
+	{
+		throw std::runtime_error("The host content contract exceeds the SDK limit of 256 MiB.");
+	}
+	auto& Header = Batch.Files["Contract/ModHostContent.h"];
+	Header = GeneratedSource::Prologue("ModHostContent.h");
+	Header += "#include \"CoreTypes.h\"\n\n"
+	          "#define UMF_CONTENT_LINK_WITNESS UMF_ContentContract_";
+	Header += Batch.HostContentDigest;
+	Header += "\n\n/// Content identity compiled into this host target.\n"
+	          "namespace ModContent\n{\n"
+	          "/// Lowercase SHA-256 of the shared host contract.\n"
+	          "inline constexpr const TCHAR HostContentDigest[] = ";
+	Header += GeneratedSource::Wide(Batch.HostContentDigest);
+	Header += ";\n} // namespace ModContent\n";
+}
+
 std::string NativeIdentifier(std::string_view Source)
 {
 	std::string Result;
@@ -204,14 +243,26 @@ Json MakeCatalog(const Json& SDK)
 	        {"services", Interfaces}};
 }
 
-void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContractProjection& Projection, Files& Output)
+void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContractProjection& Projection,
+                                  GeneratedBatch& Batch)
 {
-	const auto ContractPath = "Contract/" + Model.Input.ProjectName + ".sdkcontract.json";
-	if (!Projection.Contract.contains("extensions") && Projection.Lifecycle.is_null())
+	const bool bAuthoring = Projection.Contract.contains("extensions") || !Projection.Lifecycle.is_null();
+	if (!bAuthoring && Batch.HostContentDigest.empty())
 	{
 		return;
 	}
-	auto SDK = Json::parse(Output.at(ContractPath));
+	auto& Output = Batch.Files;
+	auto& Contract = Output.at("Contract/" + Model.Input.ProjectName + ".sdkcontract.json");
+	auto SDK = Json::parse(Contract);
+	if (!Batch.HostContentDigest.empty())
+	{
+		SDK["hostContentDigest"] = Batch.HostContentDigest;
+	}
+	if (!bAuthoring)
+	{
+		Contract = SDK.dump(2) + '\n';
+		return;
+	}
 	const auto NativeNames = NativeClassNames(Model);
 	std::map<std::string, std::string> NativeClassesByPath;
 	if (!Projection.Lifecycle.is_null())
@@ -353,7 +404,7 @@ void WriteNativeAuthoringContract(const GenerationModel& Model, const SDKContrac
 		}
 		Host += "\treturn Text;\n}\nstatic const Mod::Env::FCatalogRegistration Catalog(&Read);\n}\n";
 	}
-	Output[ContractPath] = SDK.dump(2) + '\n';
+	Contract = SDK.dump(2) + '\n';
 }
 } // namespace
 
@@ -394,7 +445,8 @@ GeneratedBatch ArtifactRenderer::RenderArtifacts(GenerationModel& Model)
 	auto Batch = ABI.Take();
 	Batch.Files.merge(Views.Take());
 	Batch.Files.merge(Bridge.Take());
-	WriteNativeAuthoringContract(Model, Projection, Batch.Files);
+	WriteHostContentContract(Model, Batch, Projection.ContractHash);
+	WriteNativeAuthoringContract(Model, Projection, Batch);
 	for (auto& [Path, Text] : Batch.Files)
 	{
 		if (Path.ends_with(".h") || Path.ends_with(".cpp"))

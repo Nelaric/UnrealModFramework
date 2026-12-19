@@ -21,7 +21,8 @@ enum class EModSettingOverride : uint8
 
 /** @brief Edits the named sections of a single GameMod settings page.
  * @details Editable scalar fields and string arrays use their category as
- * the INI section. Nested records supply their own section names.
+ * the INI section unless ModConfigSection supplies a stable key.
+ * Nested records supply their own section names.
  */
 UCLASS(Abstract, Transient)
 class MODFRAMEWORKEDITOR_API UModSettingsPage : public UObject

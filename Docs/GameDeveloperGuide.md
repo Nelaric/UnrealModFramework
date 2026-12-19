@@ -272,13 +272,13 @@ Mobile builds target ARM64 devices only. Run the SDK release tool against the st
 - **Android** uses the link receipt from the original ARM64 `.so` and writes `ModRuntimeRelease.json`.
 - **iOS / iPadOS** uses the link receipt from the Mac that linked the device executable and writes `modruntimerelease.json`.
 
-Program-only packages have no cook target. Cook and package assets, including Blueprints, separately for each target. See the [compatibility matrix](Compatibility.md).
+Before generating the SDK, the game developer can turn on **Project Settings → Plugins → Mod Framework → 实验性 → 启用跨平台Mod**. By default, authors cook assets for each target. Enabling the option builds an SDK that packages portable assets automatically, including their complete migrated sources. Regenerate the SDK and rebuild the matching game after a change. Program-only packages work the same way in both modes. See the [compatibility matrix](Compatibility.md).
 
 ## Check the end-to-end release
 
 1. Copy the generated SDK plugin into a clean Mod project's `Plugins/` folder, open it in the matching Editor, and add an asset or map under `Content/`.
 2. To verify an Event, create a concrete Blueprint subclassing **Mod Instance** in `Content/`. Inside **On Mod Register**, call **Register Mod Extension** with an Event ID from the SDK and a matching observer. At the project root, save `Extensions.json` containing `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` (with the real ID)—the SDK reads it and fills in the signature. Fire the Event in game and verify the Mod receives it.
-3. Click **打包Mod** on the toolbar. When assets are present, choose a target and check that the file in `Saved/PackagedMods/` carries the matching platform and architecture suffix (program-only packages skip cooking and have no suffix). If packaging fails, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
+3. Click **打包Mod**. A fixed cook prompts for the asset target and adds its platform and architecture to the filename. Portable and program-only Mods have no target suffix. Check `Saved/PackagedMods/` for the artifact and `Saved/ModPackaging/<task>/` for the log and result.
 4. Install the `.mod` into the matching staged game and test the full loop: admission, asset discovery and loading, materials, World behavior, at least one unauthorized or incompatible rejection case, and clean shutdown. Verify WASM calls, Blueprint calls, multiplayer, and saves separately if you use them. Record the exact engine build, architecture, configuration, content backend, and renderer you tested—link, Cook, and archive checks each only cover their own stage.
 
 For the full manifest and callback workflow on the author side, see the [Mod author guide shipped with the SDK](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md).

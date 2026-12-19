@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file BinaryInspector.cpp
+ * @brief Checks native image identity and target-specific link symbols.
+ */
 #include "BinaryInspector.h"
 
 #include "ImageReader.h"
@@ -111,10 +114,7 @@ public:
 		{
 			throw std::runtime_error("Linked Mach-O image kind or architecture mismatch; fat images are unsupported.");
 		}
-		if (Image.Platform == "IOS")
-		{
-			ImageReader::RequireIOSDevice(Stream, Header, Image.Size);
-		}
+		ImageReader::RequireApplePlatform(Stream, Header, Image.Size, Image.Platform == "IOS");
 		if (!Image.LinkWitness.empty())
 		{
 			ImageReader::RequireMachSymbol(Stream, Header, Image.Size, Image.LinkWitness, Image.Platform == "IOS");
@@ -157,6 +157,24 @@ void ValidateImage(std::ifstream& Stream, std::uint64_t Size, std::string_view P
 	ValidatorFor(Platform).Validate(Stream, Image);
 }
 } // namespace
+
+fs::path BinaryInspector::LaunchImage(const fs::path& Product, std::string_view Platform)
+{
+	if ((Platform != "Mac" && Platform != "IOS") || Product.extension() != ".app" ||
+	    !fs::is_directory(Path::FileSystemPath(Product)))
+	{
+		return Product;
+	}
+	// UBT can publish the application bundle or its inner executable.
+	// Do not accept an arbitrary sibling executable from the bundle.
+	const auto Name = Path::PathToUtf8(Product.stem());
+	const auto File = Path::ResolveGeneratedPath(Product, Platform == "Mac" ? "Contents/MacOS/" + Name : Name);
+	if (!fs::is_regular_file(Path::FileSystemPath(File)))
+	{
+		throw std::runtime_error("Missing Apple application executable in " + Path::PathToUtf8(Product));
+	}
+	return File;
+}
 
 void BinaryInspector::ValidateHostBinary(const fs::path& Path, std::string_view Platform, std::string_view Architecture,
                                          std::string_view Kind, std::string_view LinkWitness)

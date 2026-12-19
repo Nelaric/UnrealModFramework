@@ -1,18 +1,18 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackageImplementations.cpp
- * @brief Binds author-side reflected overrides to the same SDK identities used
-
- * * by the host.
+ * @brief Bind migrated Blueprint classes to published SDK identities.
  */
 #include "ModPackageImplementations.h"
-#include "../ModServiceNode.h"
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Blueprint.h"
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
+#include "../ModServiceNode.h"
 #include "GameExportBlueprintSDK.h"
+#endif
 #include "UObject/UObjectGlobals.h"
 #include "Misc/PackageName.h"
 #include "ModPackageFormat.h"
@@ -25,6 +25,7 @@ namespace
 {
 using FJsonEntries = TArray<TSharedPtr<FJsonValue>>;
 
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
 void AddCallback(FJsonEntries& Out, const FString& Operation, const FString& Signature, const FString& Stage)
 {
 	auto Entry = MakeShared<FJsonObject>();
@@ -33,6 +34,7 @@ void AddCallback(FJsonEntries& Out, const FString& Operation, const FString& Sig
 	Entry->SetStringField(TEXT("stage"), Stage);
 	Out.Add(MakeShared<FJsonValueObject>(Entry));
 }
+#endif
 
 bool MergeChannel(FJsonEntries& Contracts, const FString& Id, const FString& Signature)
 {
@@ -67,9 +69,11 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
+	// Portable builds select saved Blueprints via the migration map.
+	Filter.bIncludeOnlyOnDiskAssets = UMF_WITH_PORTABLE_CONTENT != 0;
 	Migrated.GetKeys(Filter.PackageNames);
 	TArray<FAssetData> Assets;
-	if (!Registry.GetAssets(Filter, Assets))
+	if (!Registry.GetAssets(Filter, Assets, /*bSkipARFilteredAssets=*/UMF_WITH_PORTABLE_CONTENT == 0))
 	{
 		OutError = TEXT("Cannot enumerate migrated Blueprint assets.");
 		return false;
@@ -93,6 +97,7 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 		{
 			continue;
 		}
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
 		FString ParentId;
 		if (!::Mod::SDK::IsBlueprintParent(Class->GetSuperClass()))
 		{
@@ -129,6 +134,10 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 		Item->SetStringField(TEXT("entry"), Path);
 		Item->SetArrayField(TEXT("callbacks"), MoveTemp(Callbacks));
 		Implementations.Add(MakeShared<FJsonValueObject>(Item));
+#else
+		OutError = TEXT("SDK behavior Blueprint requires a published game catalog: ") + Class->GetPathName();
+		return false;
+#endif
 	}
 	return true;
 }

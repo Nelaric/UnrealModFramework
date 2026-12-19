@@ -2,9 +2,9 @@
 /** @file ModPackageFormat.h
  * @brief UMFMOD v1 envelope shared verbatim by the host and the installed
  * author Editor.
- * @details Payload order is manifest, program files, optional single-target
- * containers, then index. The index declares lengths and digests. Offsets
- * are implicit and cannot alias another entry.
+ * @details The manifest and program files precede optional content and
+ * the index. Content is a pair of portable sections or a single target's
+ * cooked containers. Offsets are implicit and entries cannot overlap.
  */
 #pragma once
 
@@ -36,6 +36,14 @@ inline constexpr int32 MaxIndexSize = 64 * 1024 * 1024;
 inline constexpr int32 MaxProgramBytes = 64 * 1024 * 1024;
 /// Maximum number of payloads across the whole archive.
 inline constexpr int32 MaxEntries = 65536;
+/// Section schema carried by portable asset archives.
+inline constexpr uint32 PortableVersion = 1;
+/// Maximum byte count for either portable section.
+inline constexpr int32 MaxPortableSectionBytes = 1024 * 1024 * 1024;
+/// Fixed path to the migrated source inventory.
+inline constexpr TCHAR SourcePath[] = TEXT("Content/SourceContent.bin");
+/// Fixed path to the relocatable asset graph.
+inline constexpr TCHAR PortablePath[] = TEXT("Content/PortableContent.bin");
 /// Maximum number of container sets in one package.
 inline constexpr int32 MaxContainers = 128;
 /// Bound on concrete class records, shared across executors.
@@ -72,6 +80,19 @@ struct FModCookTarget
 inline constexpr FModCookTarget SupportedCookTargets[] = {
 #include "ModPackageTargets.inl"
 };
+
+/** @brief Check whether the game has a native content writer.
+ * @param Target Platform and CPU selected by the running host.
+ * @return True if the game can build its own portable resources.
+ */
+inline bool SupportsPortableTarget(const FModCookTarget& Target)
+{
+	const FStringView Platform(Target.Platform);
+	const FStringView Arch(Target.Architecture);
+	return ((Platform == TEXT("Win64") || Platform == TEXT("Linux")) && Arch == TEXT("x64")) ||
+	       ((Platform == TEXT("Mac") || Platform == TEXT("Android") || Platform == TEXT("IOS")) &&
+	        Arch == TEXT("arm64"));
+}
 
 /** @brief Map the current build architecture to its package identifier.
  * @return The architecture of the current process, or an empty string for
@@ -425,8 +446,18 @@ struct FProgramLayout
 {
 	/// Canonical spelling by ID. Folded collisions are rejected before indexing.
 	TMap<FString, FString> FileExecutors;
-	/// True for a package with a single cooked target.
+	/// True for either type of asset payload, including data-only Mods.
 	bool bContent = false;
+	/// Host content contract bound to both portable sections.
+	FString ContractDigest;
+
+	/** @brief Distinguish portable content from a fixed cook.
+	 * @return True for a validated portable content declaration.
+	 */
+	bool IsPortable() const
+	{
+		return !ContractDigest.IsEmpty();
+	}
 };
 
 /// A validated, in-memory program entry. Its path is local to the executor.
@@ -442,6 +473,49 @@ struct FProgramFileDesc
 	FString Digest;
 };
 
+/** @brief Validate canonical SHA-256 text in the shared wire format.
+ * @param Value Text from a manifest or payload descriptor.
+ * @return True for exactly 64 lowercase hexadecimal digits.
+ */
+inline bool IsPayloadDigest(FStringView Value)
+{
+	if (Value.Len() != 64)
+	{
+		return false;
+	}
+	for (const TCHAR Ch : Value)
+	{
+		if (!(Ch >= '0' && Ch <= '9') && !(Ch >= 'a' && Ch <= 'f'))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/** @brief Read the optional asset declaration in a v1 manifest.
+ * @param Manifest Package manifest shared by all executors.
+ * @param Layout Program layout initialized by ReadPrograms.
+ * @return False for mixed formats or an unknown content contract.
+ */
+inline bool ReadContentDeclaration(const FJsonObject& Manifest, FProgramLayout& Layout)
+{
+	const bool bTarget = Manifest.HasField(TEXT("target"));
+	const bool bPortable = Manifest.HasField(TEXT("portableContent"));
+	Layout.bContent = bTarget || bPortable;
+	if (!bPortable)
+	{
+		return !bTarget || Manifest.HasTypedField<EJson::Object>(TEXT("target"));
+	}
+	const TSharedPtr<FJsonObject>* Content = nullptr;
+	double Revision = 0;
+	return !bTarget && Manifest.TryGetObjectField(TEXT("portableContent"), Content) && *Content &&
+	       (*Content)->Values.Num() == 2 && (*Content)->HasTypedField<EJson::Number>(TEXT("version")) &&
+	       (*Content)->TryGetNumberField(TEXT("version"), Revision) && Revision == PortableVersion &&
+	       ReadToken(**Content, TEXT("contractSha256"), Layout.ContractDigest) &&
+	       IsPayloadDigest(Layout.ContractDigest);
+}
+
 /** @brief Check the class schema shared by readers, publishers and writers.
  * @param Manifest Package manifest, independent of installed executors.
  * @param Layout Receives the required file owners and content flag on
@@ -454,9 +528,7 @@ inline bool ReadPrograms(const FJsonObject& Manifest, FProgramLayout& Layout)
 	Layout = {};
 	const TArray<TSharedPtr<FJsonValue>>* Classes = nullptr;
 	FString Root;
-	Layout.bContent = Manifest.HasField(TEXT("target"));
-	if (!ReadToken(Manifest, TEXT("packageRoot"), Root) ||
-	    (Layout.bContent && !Manifest.HasTypedField<EJson::Object>(TEXT("target"))) ||
+	if (!ReadToken(Manifest, TEXT("packageRoot"), Root) || !ReadContentDeclaration(Manifest, Layout) ||
 	    !Manifest.TryGetArrayField(TEXT("implementations"), Classes) || Classes->Num() > MaxImplementations ||
 	    (!Classes->IsEmpty() && !Manifest.HasTypedField<EJson::Object>(TEXT("extensions"))))
 	{
@@ -504,6 +576,23 @@ inline bool ReadPrograms(const FJsonObject& Manifest, FProgramLayout& Layout)
 	return Layout.bContent || (!Layout.FileExecutors.IsEmpty() && HasOnlyLogicalExtensions(Manifest));
 }
 
+/** @brief Check a portable content entry before reading its bytes.
+ * @param Value One descriptor from the ordered payload index.
+ * @param ExpectedPath Fixed path for this position in the archive.
+ * @return True for a complete and bounded descriptor at the given path.
+ */
+inline bool ValidPortableEntry(const TSharedPtr<FJsonValue>& Value, const TCHAR* ExpectedPath)
+{
+	const TSharedPtr<FJsonObject>* Entry = nullptr;
+	FString Path, Digest;
+	double Size = 0;
+	return Value && Value->TryGetObject(Entry) && *Entry && (*Entry)->Values.Num() == 3 &&
+	       ReadToken(**Entry, TEXT("path"), Path) && Path.Equals(ExpectedPath, ESearchCase::CaseSensitive) &&
+	       ReadToken(**Entry, TEXT("sha256"), Digest) && IsPayloadDigest(Digest) &&
+	       (*Entry)->HasTypedField<EJson::Number>(TEXT("size")) && (*Entry)->TryGetNumberField(TEXT("size"), Size) &&
+	       Size > 0 && Size <= MaxPortableSectionBytes && int32(Size) == Size;
+}
+
 /** @brief Validate file ownership, lengths, hashes and paths before
  * consuming bytes.
  * @param Layout Validated declaration layout from ReadPrograms.
@@ -526,6 +615,11 @@ inline bool ReadProgramIndex(const FProgramLayout& Layout, const FJsonObject& In
 	{
 		return false;
 	}
+	if (Layout.IsPortable() && (!Content || Content->Num() != 2 || !ValidPortableEntry((*Content)[0], SourcePath) ||
+	                            !ValidPortableEntry((*Content)[1], PortablePath)))
+	{
+		return false;
+	}
 	TSet<FString> Seen, Owners;
 	uint32 Remaining = MaxProgramBytes;
 	for (const auto& Value : *Files)
@@ -536,7 +630,7 @@ inline bool ReadProgramIndex(const FProgramLayout& Layout, const FJsonObject& In
 		if (!Value || !Value->TryGetObject(Item) || !*Item || (*Item)->Values.Num() != 4 ||
 		    !ReadToken(**Item, TEXT("executorId"), File.ExecutorId) || !ReadToken(**Item, TEXT("path"), File.Path) ||
 		    !ValidRelativePath(File.Path) || !ReadToken(**Item, TEXT("sha256"), File.Digest) ||
-		    File.Digest.Len() != 64 || !(*Item)->HasTypedField<EJson::Number>(TEXT("size")) ||
+		    !IsPayloadDigest(File.Digest) || !(*Item)->HasTypedField<EJson::Number>(TEXT("size")) ||
 		    !(*Item)->TryGetNumberField(TEXT("size"), Size) || !(Size > 0 && Size <= Remaining) || uint32(Size) != Size)
 		{
 			return false;
@@ -546,13 +640,6 @@ inline bool ReadProgramIndex(const FProgramLayout& Layout, const FJsonObject& In
 		if (!Owner || !Owner->Equals(File.ExecutorId, ESearchCase::CaseSensitive) || Seen.Contains(Key))
 		{
 			return false;
-		}
-		for (const TCHAR Ch : File.Digest)
-		{
-			if (!(Ch >= '0' && Ch <= '9') && !(Ch >= 'a' && Ch <= 'f'))
-			{
-				return false;
-			}
 		}
 		Seen.Add(Key);
 		Owners.Add(File.ExecutorId);

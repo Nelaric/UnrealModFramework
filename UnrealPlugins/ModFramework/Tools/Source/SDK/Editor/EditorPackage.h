@@ -36,6 +36,7 @@ public:
 	 */
 	static void BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package);
 	/** @brief Builds the embedded DevelopmentEditor staged for the SDK.
+	 * @param bPortable Whether the SDK includes the portable compiler.
 	 * @param GamePlugin Borrowed GameExport descriptor when the editor is
 	 * paired with a game. Empty for standalone tools. Staging or UBT failure
 	 * aborts publication.
@@ -44,7 +45,7 @@ public:
 	 * @param Plugin Plugin supplied for the current operation.
 	 */
 	static void BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Plugin,
-	                                           const fs::path& GamePlugin);
+	                                           const fs::path& GamePlugin, bool bPortable);
 	/** @brief Builds the generated SDK module for the authoring Editor target.
 	 * @param Request Inputs already selected for this operation.
 	 * @param Editor Editor supplied for the current operation.

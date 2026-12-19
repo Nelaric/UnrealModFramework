@@ -25,7 +25,7 @@ using Json = nlohmann::json;
 
 namespace
 {
-void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCatalog)
+void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCatalog, bool bPortable)
 {
 	using namespace Mod::BuildTool;
 	for (const EmbeddedResource& Resource : GetDevelopmentEditorResources())
@@ -35,21 +35,44 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 		{
 			continue;
 		}
-		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
-		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
-		if (bHasBehaviorCatalog && Relative == "Source/DevelopmentEditor/DevelopmentEditor.Build.cs" &&
-		    Contents.find("\"GameExport\"") == std::string_view::npos)
+		// Service graph nodes require the lifecycle's generated ModEnv module.
+		if (!bHasBehaviorCatalog &&
+		    (Relative.ends_with("/ModServiceNode.h") || Relative.ends_with("/ModServiceNode.cpp") ||
+		     Relative.ends_with("/ModServiceDetails.cpp")))
 		{
-			// The generated package collector uses the release's compiled parent
-			// catalog. Only SDK-backed editor builds have this UE module.
+			continue;
+		}
+		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
+		// Only a game with a verified content contract can ship the
+		// portable compiler. The author project never supplies this flag.
+		if (!bPortable && (Relative.starts_with("Source/ModContentFormat/") ||
+		                   Relative.starts_with("Source/DevelopmentEditor/Private/Packaging/ModContentCompiler/")))
+		{
+			continue;
+		}
+		const fs::path Destination = Path::ResolveGeneratedPath(Source, Resource.RelativePath);
+		if (Relative == "Source/DevelopmentEditor/DevelopmentEditor.Build.cs")
+		{
 			std::string Rules(Contents);
 			const auto Dependencies = Rules.find("PrivateDependencyModuleNames.AddRange(");
 			if (Dependencies == std::string::npos)
 			{
-				throw std::runtime_error("Cannot bind the author editor to the generated GameExport catalog.");
+				throw std::runtime_error("Cannot bind the author editor to its SDK modules.");
 			}
-			Rules.insert(Dependencies,
-			             "PrivateDependencyModuleNames.AddRange(new[] { \"GameExport\", \"ModEnv\" });\n\t\t");
+			std::string Bindings = bPortable ? "PrivateDefinitions.Add(\"UMF_WITH_PORTABLE_CONTENT=1\");\r\n\t\t"
+			                                 : "PrivateDefinitions.Add(\"UMF_WITH_PORTABLE_CONTENT=0\");\r\n\t\t";
+			if (bPortable)
+			{
+				Bindings += "PrivateDependencyModuleNames.AddRange(new[] { \"ModContentFormat\", \"AudioExtensions\", "
+				            "\"AudioPlatformConfiguration\", \"ImageCore\", \"NavigationSystem\", \"PhysicsCore\", "
+				            "\"RenderCore\", \"RHI\", \"TextureCompressor\" });\r\n\t\t";
+			}
+			if (bHasBehaviorCatalog)
+			{
+				Bindings += "PrivateDependencyModuleNames.AddRange(new[] { \"GameExport\", \"ModEnv\" });\r\n\t\t"
+				            "PrivateDefinitions.Add(\"UMF_WITH_GAME_EXPORT=1\");\r\n\t\t";
+			}
+			Rules.insert(Dependencies, Bindings);
 			File::WriteFileAtomically(Destination, Rules);
 			continue;
 		}
@@ -87,6 +110,16 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	             {"extensions", Json::array()},
 	             {"types", Json::array()},
 	             {"editorBehaviorAliases", EditorBehaviorAliases(Request.Contract)}};
+	if (!Request.HostContentArtifact.is_null())
+	{
+		// Keep the potentially large reflection and shader catalogs out of
+		// generated C++ while binding their exact bytes to this editor build.
+		const Json& Content = Request.HostContentArtifact;
+		Data["hostContentDigest"] = Content.at("hostContentDigest");
+		Data["hostContentSha256"] = Content.at("contentHash");
+		StageFiles::CopyFile(Path::PathFromUtf8(JsonDocument::Text(Content, "sourcePath")),
+		                     Source / PluginSources::HostContentResource);
+	}
 	WriteNativeSettings(Request, Data);
 	if (Request.Contract.contains("blueprintBehaviorVersion"))
 	{
@@ -137,9 +170,16 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	                                          Header);
 }
 
-Json DevelopmentEditorModule()
+void AddDevelopmentModules(Json& Descriptor, bool bPortable)
 {
-	return {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}};
+	auto& Modules = Descriptor.at("Modules");
+	if (bPortable)
+	{
+		Modules.push_back(
+		    {{"Name", PluginSources::ContentFormatModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+	}
+	Modules.push_back(
+	    {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}});
 }
 } // namespace
 
@@ -151,11 +191,12 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	StageFiles::CopyFile(Client, Source / "Source" / RuntimeModuleName / "Private" / Client.filename());
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
-		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null());
+		const bool bPortable = !Request.HostContentArtifact.is_null();
+		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null(), bPortable);
 		WriteAuthorSettings(Request, Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
-		Descriptor.at("Modules").push_back(DevelopmentEditorModule());
+		AddDevelopmentModules(Descriptor, bPortable);
 		Mod::BuildTool::File::WriteFileAtomically(DescriptorPath, Descriptor.dump(2) + '\n');
 	}
 }
@@ -169,7 +210,8 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 		throw std::runtime_error("Development editor source directory already exists: " + Path::PathToUtf8(Source));
 	}
 	const bool bHasCatalog = Request && !Request->LifecycleArtifact.is_null();
-	WriteDevelopmentEditorResources(Source, bHasCatalog);
+	const bool bPortable = Request && !Request->HostContentArtifact.is_null();
+	WriteDevelopmentEditorResources(Source, bHasCatalog, bPortable);
 	if (Request)
 	{
 		WriteAuthorSettings(*Request, Source);
@@ -185,7 +227,8 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 	                   {"IsBetaVersion", true},
 	                   {"Installed", false},
 	                   {"EnabledByDefault", false},
-	                   {"Modules", Json::array({DevelopmentEditorModule()})}};
+	                   {"Modules", Json::array()}};
+	AddDevelopmentModules(Descriptor, bPortable);
 	if (bHasCatalog)
 	{
 		Descriptor["Plugins"] = Json::array({{{"Name", Request->Document.at("pluginName")}, {"Enabled", true}}});

@@ -52,8 +52,8 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Development / Shipping | Release publication accepts verified Game link receipts for both configs. Qualify each staged game separately, including renderer, shutdown, platform rules, and logging. |
 | Pure WASM | Ships one wasm32 payload with no `target` and no cooking. Needs a compatible game, API, and WASM backend; never falls back to guest native libraries. |
 | Lua | Requires the optional `ModExtensions_Lua` plugin in the game and an SDK generated with that executor. Lua and WASM can share a package without a cook target when there are no UE assets. |
-| Assets / Blueprint | Each archive targets one cook and must match the UE content backend. Blueprint behaviors also require matching host classes in the game. |
-| Mixed | Every declared executor must be available. If a package includes UE assets, a mismatched cook target rejects the whole package before any program runs. |
+| Assets / Blueprint | Default SDKs cook for one platform and backend. An experimental portable SDK targets Windows and Linux x64 and macOS, Android and iOS ARM64 with compatible UE 5.6.1 hosts. Mac x64 retains fixed cooking. Both modes require the game’s SDK parent classes. |
+| Mixed | All declared executors must be present. A mismatched cook target, incompatible portable contract or failed native build rejects the entire package before execution. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 
 ## Version relationships

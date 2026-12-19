@@ -211,7 +211,10 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
                                                             const TAtomic<bool>& Canceled)
 {
 	FScan Result;
-	const FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds, &Canceled};
+	uint64 RemainingBytes = FPreparationBudget::PortableByteLimit();
+	const FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds, &Canceled,
+	                                &RemainingBytes};
+	Result.Changes.Deadline = Budget.Deadline;
 	TArray<FString> Paths;
 	FLoadResult ScanResult;
 	ScanResult.Path = Path;
@@ -227,7 +230,7 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 	for (const auto& [ModId, ArchivePath] : MountedSources)
 	{
 		const FString ArchiveDirectory = FPaths::GetPath(ArchivePath);
-		if (FPaths::IsSamePath(Path, ArchiveDirectory) && !Files.FileExists(*ArchivePath))
+		if (!ArchivePath.IsEmpty() && FPaths::IsSamePath(Path, ArchiveDirectory) && !Files.FileExists(*ArchivePath))
 		{
 			Result.Changes.RemovedSources.Add(ModId, ArchivePath);
 		}
@@ -261,15 +264,18 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		{
 			continue;
 		}
+		const uint64 BeforePreparation = RemainingBytes;
 		FPackageLoad Item;
 		Item.Result.Path = Current.Path;
 		if (Budget.IsExpired())
 		{
 			Fail(Item.Result, ELoadError::TimedOut, TEXT("Mod package preparation timed out."));
 		}
-		else
+		else if (!PrepareArchive(Budget, Item.Result, Item.Prepared, &MountedIds) ||
+		         !Item.Result.Package.MatchesSelection(Policy.Selection))
 		{
-			PrepareArchive(Budget, Item.Result, Item.Prepared, &MountedIds);
+			RemainingBytes = BeforePreparation;
+			Item.Prepared.PortableContent.Reset();
 		}
 
 		// INVARIANT: Discard the preparation if the source changed while
@@ -277,6 +283,7 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		const FFileStatData AfterPreparation = Files.GetStatData(*Current.Path);
 		if (!SameFileState(Stat, AfterPreparation))
 		{
+			RemainingBytes = BeforePreparation;
 			Result.bNeedsAnotherScan = true;
 			continue;
 		}
@@ -289,6 +296,10 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 			continue;
 		}
 		Current.AttemptsLeft = 0;
+		if (Item.Result.IsSuccess() && Item.Result.Package.MatchesSelection(Policy.Selection))
+		{
+			MountedIds.Add(Item.Result.Package.ModId);
+		}
 		Result.Changes.Packages.Add(MoveTemp(Item));
 	}
 	return Result;

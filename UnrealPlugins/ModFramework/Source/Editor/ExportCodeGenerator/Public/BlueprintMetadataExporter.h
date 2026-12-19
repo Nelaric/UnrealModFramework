@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file BlueprintMetadataExporter.h
- * @brief Exports the saved Blueprint interface inventory.
+ * @brief Exports Blueprint interfaces and the host content inventory.
  * @details Part of the ExportCodeGenerator module.
  */
 #pragma once
@@ -14,12 +14,14 @@ namespace Mod::ExportCodeGenerator
 class FBlueprintMetadataExporter
 {
 public:
-	/** @brief Writes a deterministic snapshot of saved Blueprint exports.
+	/** @brief Writes saved Blueprint exports and host content catalogs.
 	 * @pre Run on the Game Thread after saving the export content roots.
 	 * @param Output Destination JSON file.
 	 * @param OutError Receives a validation or write diagnostic.
-	 * @return True when the snapshot and its input list have been written.
-	 * @details May load assets and rejects dirty packages in export roots.
+	 * @validation Rejects dirty packages and invalid Blueprint exports.
+	 * HostContent::Export validates the host catalogs before writing.
+	 * @return True when both inventories were written to the snapshot.
+	 * @sideeffects Scans the asset registry and may load Blueprints.
 	 */
 	static EXPORTCODEGENERATOR_API bool Export(const FString& Output, FString& OutError);
 };

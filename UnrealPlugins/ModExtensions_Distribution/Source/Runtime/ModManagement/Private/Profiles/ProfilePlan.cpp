@@ -75,7 +75,12 @@ void FPlan::Narrow(Loader::FLoadPolicy& Policy) const
 		Enabled.Add(Item.Package.ModId);
 		if (Item.Package.Guid.IsValid())
 		{
-			// Recheck the selected version when the loader opens the path.
+			// Reopening a selected path must yield the same bytes, even
+			// when several archives share a version. Keep the host pin.
+			if (!Item.Package.ArchiveSha256.IsEmpty())
+			{
+				Policy.Selection.ExpectedArchives.FindOrAdd(Item.Package.ModId, Item.Package.ArchiveSha256);
+			}
 			if (!Policy.Selection.Archives.Contains(Item.Package.ModId))
 			{
 				Policy.Selection.Archives.Add(Item.Package.ModId, Item.Package.Version);

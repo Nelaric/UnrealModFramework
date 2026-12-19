@@ -272,13 +272,13 @@ LoginMode=Auto
 - **Android** 使用原始 ARM64 `.so` 的链接回执，生成 `ModRuntimeRelease.json`。
 - **iOS / iPadOS** 使用执行真机链接的 Mac 产出的链接回执，生成 `modruntimerelease.json`。
 
-纯程序包没有 Cook 目标。带有蓝图等资产的包需要按目标平台分别 Cook 和打包。详见[目标矩阵](Compatibility.zh-CN.md)。
+生成 SDK 前，游戏开发者可以在 **项目设置 → 插件 → Mod Framework → 实验性** 勾选 **启用跨平台Mod**。默认关闭，作者照常为各目标 Cook 资产。启用后，SDK 自动生成可移植包并包含迁移后的完整源资产。修改后请重新生成 SDK 并构建匹配的游戏。两种方式下，纯程序包都无需 Cook。详见[目标矩阵](Compatibility.zh-CN.md)。
 
 ## 验证完整发行
 
 1. 把生成的 SDK 插件拷进独立 Mod 工程的 `Plugins/`，用匹配的 Editor 打开，在 `Content/` 下建一个资产或地图。
 2. 验证 Event 时，在 `Content/` 下新建继承 **Mod Instance** 的具体蓝图类，在 **On Mod Register** 里用 **Register Mod Extension** 注册游戏 SDK 的事件 ID 和匹配回调。接着在工程根目录保存 `Extensions.json`，写入 `{"schemaVersion":3,"contracts":[{"id":"<published-event-id>"}]}` 并填入真实 ID，SDK 会自动读取声明并补全签名。最后在游戏里触发 Event，确认 Mod 正常收到。
-3. 点工具栏上的 **打包Mod**。工程含资源时选定一个目标，检查 `Saved/PackagedMods/` 里生成的文件是否带着对应的平台和架构后缀（纯程序包不走 Cook，没有后缀）。出错就看 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+3. 点工具栏上的 **打包Mod**。固定目标 SDK 会让作者选择资产平台，并把平台和架构附在文件名后。可移植包和纯程序包没有目标后缀。成品在 `Saved/PackagedMods/`，日志和结果在 `Saved/ModPackaging/<任务>/`。
 4. 把打好的包放进匹配的暂存游戏里过一遍全流程：准入、资产发现与加载、材质表现、World 行为、至少一个未授权或不兼容的拒绝用例，以及退出清理。用到 WASM 回调、蓝图回调、多人联机或存档时，每一项都要单独验收，并记下本次测过的引擎版本、架构、构建配置、内容后端和渲染环境——链接、Cook 和归档检查只各自保证自己的环节。
 
 关于作者端完整的清单与回调写法，另见随 SDK 附带的[Mod 作者指南](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md)。

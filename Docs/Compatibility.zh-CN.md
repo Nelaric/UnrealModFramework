@@ -52,8 +52,8 @@
 | Development / Shipping | 发行工具接受这两种配置下通过验证的 Game 链接回执。每个暂存游戏都要单独验收渲染、退出、平台规则和日志可用性。 |
 | 纯 WASM | 一份 wasm32 载荷，无 `target`、无需 Cook；要求兼容的游戏、API 和 WASM 后端，不会回退到客体原生库。 |
 | Lua | 游戏须启用可选插件 `ModExtensions_Lua`，且生成 SDK 时也启用该执行器。Lua 和 WASM 可以同包发布，没有 UE 资产就无需 Cook。 |
-| 资产 / 蓝图 | 每个归档对应一个 Cook 目标，需要匹配 UE 内容后端。蓝图行为还要求游戏里有对应的宿主类。 |
-| 混合 | 游戏必须具备所有声明的执行器。含 UE 资产的包如果 Cook 目标不符，整包会在任何程序运行前被拒。 |
+| 资产 / 蓝图 | 默认 SDK 使用单平台 Cook。实验性的可移植包面向兼容 UE 5.6.1 宿主的 Windows 和 Linux x64，以及 macOS、Android、iOS ARM64。Mac x64 保留固定 Cook。两种方式都要求游戏具备蓝图需要的 SDK 父类。 |
+| 混合 | 游戏必须具备全部声明的执行器。Cook 目标不符、可移植契约不兼容或本地资源构建失败都会在程序执行前拒绝整包。 |
 | Pak / IoStore | 两种模式都需要 Pak 支持，IoStore 还必须开启实际 IoStore 后端（仅靠 Editor 松散文件不够）。Mod 容器不可加密。 |
 
 ## 版本之间的关系

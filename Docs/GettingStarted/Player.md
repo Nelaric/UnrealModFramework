@@ -14,7 +14,7 @@ Check the game version, required Mods, and target platform on the author's relea
 
 | Example file | When to use it |
 | --- | --- |
-| `ScoreEcho-1.0.0.mod` | A program-only package can work across compatible targets. The game must support every executor the Mod uses, including Lua if present. |
+| `ScoreEcho-1.0.0.mod` | A program-only or portable package. The game must support its content and every required executor, including Lua if present. |
 | `ScoreEcho-1.0.0-Win64-x64.mod` | A Windows x64 build with Blueprints or other UE assets. Other targets need their own files. |
 | `ScoreEcho.modservice` | A service declaration for other authors. Players install the provider's `.mod` file. |
 

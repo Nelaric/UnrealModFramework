@@ -24,7 +24,10 @@ public:
 	/** @brief Verifies and records the owning images after UE 5.6's link actions.
 	 * @param ContextSet Context set supplied for the current operation.
 	 * @param TargetReceipt Target receipt supplied for the current operation.
-	 * @return JSON result for finalize Unreal target.
+	 * @return Link receipt with per-owner API witnesses and an independent
+	 * loader proof for any generation with a content identity.
+	 * @throws std::runtime_error If the generated target, receipt or
+	 * native images disagree. No new receipt is published on failure.
 	 */
 	static Json FinalizeUETarget(const fs::path& ContextSet, const fs::path& TargetReceipt);
 };

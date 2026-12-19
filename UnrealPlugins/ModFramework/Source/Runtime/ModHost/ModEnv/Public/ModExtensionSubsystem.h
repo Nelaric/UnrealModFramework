@@ -532,6 +532,10 @@ private:
 	 * @param World World whose extension or API state is being accessed.
 	 */
 	void OnWorldTearDown(UWorld* World);
+	/** @brief Starts a standalone World after its Mod assets are ready.
+	 * @param World Owning World at begin play or a later tick.
+	 */
+	void TryAutomaticPreparation(UWorld& World);
 	/** @brief Advances pending World extension work at the start of a tick.
 	 * @param World World whose extension or API state is being accessed.
 	 * @param TickType Tick type supplied for the current operation.
@@ -560,6 +564,8 @@ private:
 	bool GetCallerGrants(const UModInstance& Owner, TOptional<TSet<FName>>& Grants) const;
 	/// Shared extension state kept alive by active World operations.
 	TSharedPtr<FModExtensionWorld> State;
+	/// Resume automatic preparation on the first tick after startup.
+	bool bAwaitingStartup = false;
 	/// Delegate handle used to detach World teardown notifications.
 	FDelegateHandle TearDownHandle;
 	/// Delegate handle used to detach World tick notifications.
