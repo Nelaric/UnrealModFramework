@@ -61,7 +61,14 @@ struct Roots
 
 	std::string Encode(const fs::path& Path) const
 	{
-		const auto File = BuildTool::Path::ResolvePath({}, BuildTool::Path::PathToUtf8(Path));
+		std::error_code Error;
+		const fs::path Native = BuildTool::Path::FileSystemPath(Path);
+		fs::path File = fs::weakly_canonical(Native, Error);
+		if (Error)
+		{
+			// Optional inputs may be absent or unreadable; keep their lexical identity.
+			File = Native.lexically_normal();
+		}
 		for (const auto& [Name, Root] : {std::pair{"Project/", Project.parent_path()}, std::pair{"Engine/", Engine}})
 		{
 			auto Relative = File.lexically_relative(Root);
@@ -752,7 +759,14 @@ void WriteBundle(const UEHookTarget& Producer, const Roots& Files, const fs::pat
 	Json ConfigRoots = Json::array();
 	for (const auto& Item : Options.at("ConfigRoots"))
 	{
-		ConfigRoots.push_back(Files.Encode(Path::PathFromUtf8(Item.get<std::string>())));
+		const fs::path Root = Path::PathFromUtf8(Item.get<std::string>());
+		std::error_code Error;
+		// Missing or unreadable config directories have nothing to watch.
+		if (!fs::is_directory(Root, Error))
+		{
+			continue;
+		}
+		ConfigRoots.push_back(Files.Encode(Root));
 	}
 	auto SourceAfter = SourceInputs(Files);
 	if (SourceBefore != SourceAfter || AssetsBefore != AssetInventory(Files))
