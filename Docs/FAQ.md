@@ -10,7 +10,7 @@ English | [简体中文](FAQ.zh-CN.md)
 
 ### Can I add Mods to any shipped UE game?
 
-No. The game itself has to integrate host bindings, expose extension points, and define a loading policy. Check with the game's developers to see which builds support Mods and where to download the SDK. As a player, you only need the game and compatible `.mod` packages.
+No. The game itself has to integrate host bindings, expose extension points, and define a loading policy. Check with the game's developers to see which builds support Mods and where to download the SDK. As a player, you only need the game and [compatible `.mod` packages](GettingStarted/Player.md).
 
 ### How does UMF relate to a UE plugin?
 
@@ -26,6 +26,10 @@ Pick the framework archive for your build machine, the author SDK for your Edito
 
 ## Making a Mod
 
+### Can I install a Lua script directly?
+
+Install the author's `.mod` file. For development, use a game SDK with [Lua support](../UnrealPlugins/ModExtensions_Lua/README.md) and put your UTF-8 sources under `Scripts/Lua/` in the author project. The game must include the Lua executor. Installing Lua on your computer cannot add it to the game.
+
 ### Do I need game source, Visual Studio, or a separate WASI SDK?
 
 Not for the tutorial—the public game SDK has what you need, including the WASM compiler that builds guest code locally. Extra UE builds or target cooks may still need platform toolchains. Whoever assembles the SDK is responsible for bundling or provisioning the right compiler.
@@ -40,7 +44,7 @@ In WASM mods, those are just SDK types, header paths, and namespaces kept to giv
 
 ### Do I need Extensions.json?
 
-Not for basic generated overrides, which supply their callback contracts automatically. You only need `Extensions.json` when adding manual subscriptions, dependencies, services, content slots, Patches, incompatibilities, or grant requirements. See [Declaration examples](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions).
+Generated overrides supply their own callback contracts. The Lua adapter also collects literal `Mod.Subscribe` declarations and service imports from `Services/`. Use `Extensions.json` for additional dependencies, manual registrations, content slots, Patches, conflicts and required grants. See [declaration examples](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions).
 
 ### Can one package contain both C++ and Blueprints?
 

@@ -17,8 +17,10 @@ For game builds and CI/release automation, use **ModTool**. The examples below a
 | `<game>/Plugins/ModFramework/Tools/` | Prebuilt release executable (`ModTool.exe` or `ModTool`). In a repo checkout or development export, look under `Tools/build/ModTool/`. |
 | `<game>/Intermediate/ModTools/` | Generated sources (`Sources/`), target inputs (`ModHeaderTool/`), author contract work (`SDKContracts/`), and task state (`DevelopmentSDK/`). |
 | `<game>/Saved/ModTools/DevelopmentSDK/<platform>/<plugin>/` | Copy-ready toolbar output (e.g., `Windows_x86_64`), with `Manifest.json` recording the build and capabilities. |
+| `<author>/Scripts/Lua/` | Lua sources for [games with Lua support](../../UnrealPlugins/ModExtensions_Lua/README.md). The SDK keeps generated editor hints in `Resources/Authoring/<key>/Generated/Game.lua`. |
+| `<author>/Services/` | `.modservice` declarations imported from other authors. |
 | `<author>/Saved/ModPackaging/<task>/` | Toolbar run artifacts: `Request.json`, `Editor.log`, and `Result.json`. Direct commandlet runs write `Result.json` next to the request file. |
-| `<author>/Saved/PackagedMods/` | Built `.mod` archives. See [installation paths](../GameDeveloperGuide.md#install-and-admit-packages) for where the game loads them. |
+| `<author>/Saved/PackagedMods/` | Players [install the `.mod`](../GettingStarted/Player.md). For exported services the packager also writes `<project>.modservice` next to the archive and reports its path in `serviceDeclarations`. |
 
 ## Build and diagnose the host
 

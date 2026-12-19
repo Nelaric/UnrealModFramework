@@ -6,7 +6,7 @@ English | [简体中文](ModAuthor.zh-CN.md)
 
 [Documentation](../README.md) · [SDK guide](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md) · [Troubleshooting](../Troubleshooting.md) · [FAQ](../FAQ.md)
 
-**ScoreEcho** logs the scoreboard's value whenever the score changes. This walkthrough sticks to C++20 compiled to WASM, so you won't need to cook assets or build the game from source.
+**ScoreEcho** logs the scoreboard's value whenever the score changes. This walkthrough sticks to C++20 compiled to WASM, so you won't need to cook assets or build the game from source. If your game supports Lua, you can also start with [a minimal Lua Mod](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#lua).
 
 ```mermaid
 flowchart LR

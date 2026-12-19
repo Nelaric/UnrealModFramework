@@ -46,6 +46,7 @@ For an exported `AScoreBoard` Actor, a Mod includes `ScoreBoard.h` and derives i
 | Blueprint | Override the published callback, call the inherited node on **Self**, and check the execution pin before reading the output (**Failed** signals invocation failure). |
 | Reflected UE C++ in `GameExport` | `GetScore()` returns `TOptional<int32>`, and void operations return a success `bool`—separating invocation success from the business return value. |
 | WASM C++20 | `GetScore()` returns `int32` directly and void operations return `void`. An expired binding or denied call can trap; the host tracks the active source and validates every call. |
+| Lua (optional) | In `ScoreBoard:Hook_PostChangeScore`, use `self:GetScore()` or `GetScore()` to read the active source. Check the names in `Generated/Game.lua`. |
 
 ### Blueprint behavior SDK
 
@@ -55,14 +56,18 @@ Borrowed callback views expire as soon as the callback returns; for an independe
 
 ### WASM SDK
 
-Under `Native/Include/SDK/Public/`, include the published behavior headers along with `ModInstance.h` (lifecycle), `ModReflection.h` (Mod-owned members), and `ModArchive.h` (field archives). `GameNativeSDK.h` collects generated operations and aliases, and `ModWasmTypes.json` lists recognized parents and callbacks. The `Native` name remains in SDK paths and namespaces even though the build produces `Code/Main.wasm`.
+Under `Native/Include/SDK/Public/`, include the published behavior headers along with `ModInstance.h` (lifecycle), `ModReflection.h` (Mod-owned members), and `ModArchive.h` (field archives). `GameNativeSDK.h` collects generated operations and aliases, and `ModWasmTypes.json` lists recognized parents and callbacks. SDK paths retain the `Native` name. The `Wasm` executor reads `Main.wasm` and its `Program.json` descriptor from the package index.
 
 In WASM, an `On` wrapper calls `Next()` exactly once, and Event overrides are named `Event_<member>()`. Reflect only your Mod's own objects—game interaction goes through published typed calls and opaque bindings. See [WASM examples](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#wasm).
+
+### Lua SDK
+
+The author SDK supplies LuaLS declarations in `Resources/Authoring/<key>/Generated/Game.lua`. Use the published aliases in `Scripts/Lua/`. Game calls require an active callback. A wrapper calls `Mod.Next(...)` once. See [Lua callbacks, object references and services](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModExtensions_Lua/README.md).
 
 ## Lifecycle and failures
 
 1. `OnModLoadCompleted` initializes session-wide state; a mount notification alone does not mean any World is ready.
-2. `OnModRegister` registers subscriptions and services, and `OnModBind` resolves consumers. Only WASM lifecycle classes can declare `OnModWorldReady`. Each World gets its own instance per concrete behavior class.
+2. Register subscriptions and service offers in `OnModRegister` and bind consumers in `OnModBind`. After publishing the plan, the host invokes declared `OnModWorldReady` callbacks. Each World gets its own instance per concrete behavior class.
 3. Drop World references in `OnModWorldClosing`. The GameInstance survives map travel, and `OnModBeforeUnload` runs before final teardown. End the session only after every World has drained.
 
 On `TModResult`, check `IsSuccess()` before calling `GetValue()`, and use `GetError()` for `Mod::API::EError`. Reacquire expired bindings, sort out `PermissionDenied` or `ReadOnly` against host policy, and regenerate on signature mismatch. Package admission errors use a separate enum, `Mod::Loader::ELoadError`.

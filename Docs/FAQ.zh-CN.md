@@ -10,7 +10,7 @@
 
 ### 能为任意已发行的 UE 游戏制作 Mod 吗？
 
-不行。游戏本身必须接入宿主绑定、开放扩展点并定义加载策略。你可以向游戏方确认哪些版本支持 Mod 以及在哪下载 SDK。对玩家来说，只要有游戏本体和兼容的 `.mod` 包就行。
+不行。游戏本身必须接入宿主绑定、开放扩展点并定义加载策略。你可以向游戏方确认哪些版本支持 Mod 以及在哪下载 SDK。对玩家来说，只要有游戏本体和[兼容的 `.mod` 包](GettingStarted/Player.zh-CN.md)就行。
 
 ### UMF 与 UE 插件有什么关系？
 
@@ -26,6 +26,10 @@ Mod 作者可以——前提是工程使用匹配的预构建 SDK、游戏公开
 
 ## 制作 Mod
 
+### 可以直接安装 Lua 源文件吗？
+
+玩家安装作者打包的 `.mod` 文件。作者使用[支持 Lua 的游戏 SDK](../UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)，把 UTF-8 源文件放在作者工程的 `Scripts/Lua/` 下。游戏本身必须包含 Lua 执行器，单独在电脑上安装 Lua 无法给游戏添加支持。
+
 ### 需要游戏源码、Visual Studio 或单独的 WASI SDK 吗？
 
 跑通入门教程只需要游戏方公开的 SDK，里面自带 WASM 编译器，可以直接在本地编译 Mod 代码。但如果涉及额外的 UE 构建或跨平台 Cook，可能还是需要对应的平台工具链。SDK 里的编译器由组装 SDK 的游戏发行方负责提供或配置好。
@@ -40,7 +44,7 @@ Mod 作者可以——前提是工程使用匹配的预构建 SDK、游戏公开
 
 ### 必须编写 Extensions.json 吗？
 
-基础用法不用写，自动生成的覆写会自动带上回调契约。只有在需要手动订阅、声明依赖、注册服务、配置内容槽、使用 Patch、声明互斥或申请权限时，才需要补上 `Extensions.json`。示例见[声明并绑定扩展](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#声明并绑定扩展)。
+自动覆写会带上回调契约。Lua 打包器还能收集使用字面量的 `Mod.Subscribe` 声明和从 `Services/` 导入的服务。需要额外声明依赖、手动注册、内容槽、Patch、冲突或必需权限时，再使用 `Extensions.json`。见[声明示例](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#声明并绑定扩展)。
 
 ### 一个包能同时包含 C++ 和蓝图吗？
 

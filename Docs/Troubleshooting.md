@@ -36,6 +36,7 @@ Always start with the first step that failed—packaging, archive loading, World
 
 - **No content or implementations found** — Save your assets or include a published SDK header under `Source/<module>/`. Extension classes must be concrete and inherit directly from an SDK parent; UE-only includes can cause a file to be skipped.
 - **WASM compile or link error** — Check that `Native/Include/SDK/Public/ModWasmTypes.json` matches `Resources/Toolchains/Wasm/`, and keep `.generated.h` as the last include. Look out for nullary overrides, forbidden OS imports, C++ exceptions, and native UE dependencies. See [Migration](Migration.md).
+- **Lua file ignored or no SDK overrides found** — Use an SDK with `Resources/Authoring/<key>/Generated/Game.lua`. Save UTF-8 source in `Scripts/Lua/` with a lowercase `.lua` extension. Declare at least one SDK method such as `function ModInstance:OnModLoadCompleted()` or a service provider. Check for a local variable shadowing the SDK table name.
 - **Unexpected target picker or Cook failure** — Even a single saved template map turns the project into a content package. Verify the [compatibility matrix](Compatibility.md), local UE platform support, and platform SDK; fix broken references; use a writable workspace and a clean output path outside `Content/` and SDK resources.
 - **Manifest rejected** — Use schema version 3, published IDs, unique GUIDs, and matching signatures. Only reference saved `/Game/` assets included in this migration, and make sure manual subscriptions have matching `contracts`.
 
@@ -49,8 +50,9 @@ Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source
 | --- | --- |
 | `Untrusted` | Read `FLoadResult::Detail` for the missing capability. Compare required grants and service permissions with the entry for this Mod ID in `FLoadPolicy::Grants`. See [Permissions](Security.md). |
 | `BackendUnavailable` | Verify Pak support. In Windows Editor, turn on **Allow Cooked Content in the Editor**, avoid `-NoPak`, and pass `-UsePaks` (Pak) or `-UsePaks -UseIoStore` (IoStore). Make sure PIE is still running—a loose-file backend alone cannot mount IoStore. |
-| `Incompatible` | Compare project ID, base release, SDK, signatures, and WASM protocol; for cooked content, also check UE patch version, cook platform, architecture, and backend. Rebuild with the matching SDK. |
-| `InvalidPolicy`, `NotSelected` | Check timeout values, digest formatting, selection lists, required IDs, and pins (a version pin can supersede a digest pin on the same ID). |
+| `Incompatible` | Compare the game ID, base release, SDK and signatures. Confirm that the game includes every required executor. Cooked packages also require matching UE patch version, cook platform, architecture and backend. |
+| `InvalidPolicy` | Check the timeout, ID, version and digest syntax in the game's selection and release settings. |
+| `NotSelected` | Check the enabled set and any pins for this Mod ID. A version pin can supersede a digest pin for the same ID. |
 | `InputUnavailable`, `InvalidArchive`, `IntegrityFailure` | Check file readability, download completeness, archive format, and digest, then re-download from a trusted source. |
 | `LimitExceeded`, `TimedOut`, `CacheFailure` | Check the reported limit, preparation time, disk space, and cache permissions; shrink package size or count if needed. |
 | `Conflict`, `PlanRejected` | Fix duplicate package roots, conflicting revisions, missing dependencies, out-of-range versions, incompatible pairs, or dependency cycles, and submit the set together. |
@@ -60,7 +62,7 @@ Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source
 ## Gameplay
 
 - **Missing asset** — Check `packageRoot` against the Mod GUID, then inspect `ResolveContent`'s status, candidates, action permissions, fallback, and asset class. Make sure the game actually consumes the winning entry.
-- **Mounted but inactive** — Check session selection and `Prepare`. If status is `NotReady`, read the World failure detail, and confirm the WASM backend or matching `GameExport` host classes are present.
+- **Mounted but inactive** — Check session selection and `Prepare`. If status is `NotReady`, read the World failure detail, and confirm that the game includes the required executors and any matching `GameExport` host classes.
 - **Missing Hook or Event** — Make sure gameplay triggers the marked method or wired node *after* World readiness. Check source type, authority, stage, override name, and signature. Keep queued Event sources alive through the tick, invoke continuations exactly once in wrappers, and never replay an already-committed operation.
 - **Failed call** — For `BindingExpired` or `ObjectUnavailable`, reacquire a fresh binding. For `ReadOnly`, `ScopeMismatch`, or `PermissionDenied`, check the receiver and grant policy. `QueueFull` means the event was dropped—throttle publication rate.
 

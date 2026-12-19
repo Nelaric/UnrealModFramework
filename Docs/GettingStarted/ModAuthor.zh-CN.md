@@ -6,7 +6,7 @@
 
 [文档首页](../README.zh-CN.md) · [SDK 指南](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md) · [故障排查](../Troubleshooting.zh-CN.md) · [常见问题](../FAQ.zh-CN.md)
 
-**ScoreEcho** 会在游戏改分后把新分数打到日志里。整篇教程只写编译成 WASM 的 C++20 代码，不需要 Cook 资产，也不需要编译游戏源码。
+**ScoreEcho** 会在游戏改分后把新分数打到日志里。整篇教程只写编译成 WASM 的 C++20 代码，不需要 Cook 资产，也不需要编译游戏源码。 如果游戏支持 Lua，也可以从[最小 Lua 示例](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#lua)入手。
 
 ```mermaid
 flowchart LR

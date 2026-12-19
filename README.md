@@ -12,13 +12,13 @@ English | [简体中文](README.zh-CN.md) <img src="Docs/Assets/Logo.png" alt="U
 
 UnrealModFramework (UMF) is a collection of Unreal Engine plugins and build tools for games that want built-in mod support. Game teams decide which extension points to expose, mod authors build in a separate UE project using a game-specific SDK, and players install compatible `.mod` archives.
 
-[Game quick start](Docs/GettingStarted/GameDeveloper.md) · [First Mod](Docs/GettingStarted/ModAuthor.md) · [Documentation](Docs/README.md) · [FAQ](Docs/FAQ.md)
+[Game quick start](Docs/GettingStarted/GameDeveloper.md) · [First Mod](Docs/GettingStarted/ModAuthor.md) · [Install Mods](Docs/GettingStarted/Player.md) · [Documentation](Docs/README.md) · [FAQ](Docs/FAQ.md)
 
 ## Who can use it?
 
 - **Game teams** add `ModFramework` to a UE C++ project. A single set of C++ and Blueprint declarations generates both host bindings and the author SDK, while the game keeps control over mod discovery, permissions, and when extensions take effect.
-- **Mod authors** only need the game's SDK and a matching Unreal Editor—no private game source required. You can subclass published Blueprint behaviors, write C++20 compiled to WebAssembly (WASM), ship cooked assets, or mix all three.
-- **Players** follow each game's installation policy. A game has to integrate UMF first; dropping this repository into an arbitrary shipped UE game will not add mod support.
+- **Mod authors** use the game's SDK and a matching Unreal Editor. Combine cooked assets, Blueprint behaviors and C++20 compiled to WebAssembly (WASM). Games with [Lua support](UnrealPlugins/ModExtensions_Lua/README.md) also accept Lua scripts.
+- **Players** can [install and update community Mods](Docs/GettingStarted/Player.md) in games that have integrated UMF. A compatible `.mod` file is enough for a local installation.
 
 ### What the framework connects
 
@@ -57,7 +57,7 @@ void Hook_PostChangeScore() override
 
 UMF is in beta, with UE 5.6.1 as the development baseline. Newer UE builds are planned targets that still need separate qualification. Match the SDK to both the game release and the exact Editor build. For a published version, grab the matching Git tag from [Releases](https://github.com/Nelaric/UnrealModFramework/releases); docs on a branch describe that checkout.
 
-Supported game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. Pure WASM packages work across compatible targets, while including UE assets ties the whole package to one target and backend. See [Compatibility and limitations](Docs/Compatibility.md) and [Migration](Docs/Migration.md).
+Supported game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. Program-only packages work across targets with the required executors, while including UE assets ties the whole package to one target and backend. See [Compatibility and limitations](Docs/Compatibility.md) and [Migration](Docs/Migration.md).
 
 ## Documentation
 

@@ -36,6 +36,7 @@
 
 - **找不到内容或实现**：先保存资产，或在 `Source/<模块>/` 下包含公开 SDK 头文件。扩展类必须是直接继承 SDK 父类的具体类；包含仅限 UE 侧的头文件可能导致源文件被跳过。
 - **WASM 编译或链接报错**：确认 `Native/Include/SDK/Public/ModWasmTypes.json` 与 `Resources/Toolchains/Wasm/` 配套，并把 `.generated.h` 放在最后包含。排查无参覆写、被禁的系统导入、C++ 异常以及原生 UE 依赖。见[原生代码迁移](Migration.zh-CN.md)。
+- **Lua 脚本未被识别或提示找不到 SDK 覆写**。确认 SDK 含有 `Resources/Authoring/<key>/Generated/Game.lua`。把 UTF-8 源文件保存在 `Scripts/Lua/`，扩展名使用小写 `.lua`。至少声明一个 SDK 回调，例如 `function ModInstance:OnModLoadCompleted()`，或提供一个服务。检查是否有局部变量遮蔽了 SDK 表名。
 - **意外弹出目标选择器或 Cook 失败**：哪怕只存了一张模板地图，工程也会变成内容包。核对[目标矩阵](Compatibility.zh-CN.md)、本地 UE 平台支持和平台 SDK，修掉断引用，并确保工作目录可写、输出路径位于 `Content/` 和 SDK 资源之外。
 - **清单被拒**：使用 schema 版本 3、已发布 ID、互不重复的 GUID 和匹配签名；引用的 `/Game/` 对象必须是本次迁移里已保存的资产；手动订阅需要补全对应的 `contracts`。
 
@@ -49,8 +50,9 @@
 | --- | --- |
 | `Untrusted` | 从 `FLoadResult::Detail` 读取缺少的权限名。把 Mod 声明的必需权限、提供服务所需的权限与 `FLoadPolicy::Grants` 中该 ID 的授权对照。见[权限说明](Security.zh-CN.md)。 |
 | `BackendUnavailable` | 确认开启了 Pak 支持；Windows Editor 里打开 **Allow Cooked Content in the Editor**，去掉 `-NoPak`，按需加 `-UsePaks`（Pak）或 `-UsePaks -UseIoStore`（IoStore），并确认 PIE 还在运行。只有松散文件后端挂不了 IoStore。 |
-| `Incompatible` | 比对工程 ID、基础发行版、SDK、签名和 WASM 协议；含 Cooked 内容时再核对 UE 补丁号、Cook 平台、架构和后端，用匹配 SDK 重打。 |
-| `InvalidPolicy`、`NotSelected` | 检查超时设置、摘要格式、选择范围、必需 ID 和固定项（同一 ID 上版本固定可能盖过摘要固定）。 |
+| `Incompatible` | 核对游戏 ID、基础发行版、SDK 和签名，确认游戏包含所有必需的执行器。含 Cooked 内容时再核对 UE 补丁号、Cook 平台、架构和后端。 |
+| `InvalidPolicy` | 检查超时设置、选包和发行映射中的 ID、版本及摘要格式。 |
+| `NotSelected` | 核对该 Mod ID 是否在启用范围内，有无固定版本或归档。同一 ID 的版本固定可能覆盖摘要固定。 |
 | `InputUnavailable`、`InvalidArchive`、`IntegrityFailure` | 检查文件可读性、下载是否完整、格式和摘要，从可信渠道重新下载原文件。 |
 | `LimitExceeded`、`TimedOut`、`CacheFailure` | 对照报出的上限、准备耗时、磁盘空间和缓存权限，必要时减小包体积或数量。 |
 | `Conflict`、`PlanRejected` | 解决包根冲突、修订冲突、缺依赖、版本范围不符、互斥声明或循环依赖，并把整组包一起提交。 |
@@ -60,7 +62,7 @@
 ## 玩法
 
 - **资产不可用**：核对 `packageRoot` 与 GUID，查 `ResolveContent` 的状态、候选项、动作权限、回退项和资产类，同时确认游戏侧确实消费了胜出条目。
-- **已挂载但没生效**：检查会话选包和 `Prepare`。状态是 `NotReady` 就去读 World 失败详情，并确认 WASM 后端或游戏里的 `GameExport` 宿主类都在。
+- **已挂载但没生效**：检查会话选包和 `Prepare`。状态是 `NotReady` 就去读 World 失败详情，并确认游戏包含所需执行器和对应的 `GameExport` 宿主类。
 - **Hook 或 Event 没触发**：确保是在 World 就绪之后才触发标记方法或接通节点。核对源类型、权威端、阶段、覆写名和签名；排队 Event 的源对象要活到投递 Tick；包装者续调恰好一次，绝不重放已提交的操作。
 - **调用失败**：`BindingExpired` 或 `ObjectUnavailable` 说明需要重拿绑定；`ReadOnly`、`ScopeMismatch`、`PermissionDenied` 查接收者和授权策略；`QueueFull` 说明队列满了没入队，需要降频。
 

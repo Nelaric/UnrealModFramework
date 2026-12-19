@@ -20,6 +20,7 @@ flowchart LR
   Loader --> Env[ModEnv]
   Env --> BP[ModBP]
   Env --> WASM[ModWASM]
+  Env -. optional .-> Lua[ModLua]
   Env --> API[ModAPI] --> Host
 ```
 
@@ -29,10 +30,11 @@ flowchart LR
 | --- | --- |
 | ModFramework | `ModLoader` parses archives and manages mounts. `ModEnv` owns sessions, World plans, executors, and callback ordering. `ModWASM` and `ModBP` run their respective SDK implementations. `ModAPI` manages game exports, object bindings, and call authorization. `ExportMetadata` defines the export contract, and `HAL` provides directory change notifications. |
 | ModExtensions_Distribution (optional) | `ModDistribution` handles sessions, provider registration, and HTTP access, while separate modules integrate Steam, mod.io, and Nexus. `ModManagement` covers installation, import, updates, profiles, and multiplayer acquisition. `ModPublishing` handles online publishing, and `ModDistributionEditor` registers the settings UI. |
+| ModExtensions_Lua (optional) | Provides the Lua executor, script collection and LuaLS declarations for the game SDK. |
 | Host Editor and tools | `BlueprintIntegration` provides the export UI, `ExportCodeGenerator` supplies saved metadata, and `ModFrameworkEditor` invokes `ModTool`. Its `header`, `source`, `build`, and `sdk` command groups resolve declarations, transform Hooks, verify host builds, and assemble SDKs. |
 | Game SDK | Host and author variants share the same contract identities. `GameExport` supplies UE projections, while a separate wasm32 projection provides guest headers and registration metadata. |
 | `DevelopmentEditor` | Drives packaging inside the author project. It ships inside the toolbar's combined plugin or as a separate `ModDevelopmentSDKEditor` plugin in a versioned release. |
-| Local packaging | Compiles SDK C++ into a single `Code/Main.wasm` and cooks Blueprints/assets for one target platform. Both payloads can live in the same `.mod` archive. |
+| Local packaging | Collects program files for each executor and cooks UE assets for a single target when present. The resulting `.mod` can combine WASM, Lua and Blueprints. |
 
 The distribution extension depends one-way on `ModFramework`. Without it, `ModLoader` falls back to its own startup scan and directory watcher. When the extension is present, it supplies selected paths and load policy through `StartupPackageSource()` without overwriting an existing game-bound source; even an empty return value replaces the local scan so discovery doesn't run twice.
 
@@ -91,7 +93,7 @@ In standalone play, `OnWorldBeginPlay` calls `Prepare` automatically when the Wo
 
 1. Pick packages and open (or reuse) the GameInstance session. Dependencies load ahead of consumers, preferred ordering ranks ready candidates, and stable IDs break ties. Missing required dependencies, conflicts, or cycles reject the plan.
 2. Open the API scope, install definitions, verify contracts, and run `ValidatePreparation`. Resolve content, plan Patches, and run `StageSavedState` before constructing and registering World implementations.
-3. Validate service offers, build callback snapshots, apply eligible Patches, verify services, and bind consumers. Check any expected gameplay digest, publish the plan, and fire `OnModWorldReady` for WASM lifecycle implementations that declare it. Check the outcome before letting gameplay proceed.
+3. Validate service offers, build callback snapshots, apply eligible Patches, verify services, and bind consumers. Check any expected gameplay digest, publish the plan, and fire `OnModWorldReady` for lifecycle implementations that declare it. Check the outcome before letting gameplay proceed.
 
 All gameplay API calls, extension operations, and callbacks run on the Game Thread. The game owns provider objects and holds their registrations for as long as Mods may call them; revocation, object destruction, or scope teardown invalidates access, and bindings must be reacquired after changing Worlds or player context.
 
@@ -174,11 +176,11 @@ UMF accepts community archives by default. Games can filter inputs before loadin
 
 The game controls which download and import channels are open to players and when each Mod is enabled. Once downloaded, the game hands `ModLoader` a file path, read-only byte span, or seekable `FArchive`—all three go through the exact same archive parser, integrity checks, compatibility rules, and load policy. Downloading stays strictly on the game side; Mods never get network or filesystem imports from it.
 
-Pure WASM packages can run across all six target tuples whenever the game, SDK, and executor match: their manifest omits `target`, and their index lists only the manifest digest and `Code/Main.wasm`. Packages with Blueprints or other UE assets declare a single `target` (platform, architecture, cook platform, UE version, and container backend) and list their containers directly under `Content/` in `entries`.
+A program-only archive omits `target`. Its index contains `manifestSha256` and a `programs` array. Each file belongs to an executor. For example, `Wasm` uses `Main.wasm` and `Program.json`, while `Lua` uses source paths relative to `Scripts/Lua/`. A package with Blueprints or other UE assets adds a single `target` (platform, architecture, cook platform, UE version and container backend) to the manifest and lists its containers in `entries`.
 
-Publish each target build as its own file sharing the same Mod ID and version, and let the game fetch the one matching the player's platform and architecture. The loader rejects a mismatched target before touching its WASM payload, and verifies digests and admission policy before mounting containers to the UE plugin root.
+Publish each target build as its own file sharing the same Mod ID and version, and let the game fetch the one matching the player's platform and architecture. The loader rejects a mismatched target before reading program files, and verifies digests and admission policy before mounting containers to the UE plugin root.
 
-`UMFMOD v7` identifies Mods by persistent GUID, and both read-only inventory inspection and full loading share the same parser. Inspection reads metadata and hashes the file without mounting containers, writing caches, or starting executors. Games can pick installed revisions via `ModManagement` or supply package data directly.
+[UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) identifies Mods by persistent GUID, and both read-only inventory inspection and full loading share the same parser. Inspection reads metadata and hashes the file without mounting containers, writing caches, or starting executors. Games can pick installed revisions via `ModManagement` or supply package data directly.
 
 ### ModEnv and executors
 
@@ -186,15 +188,16 @@ At startup, `ModEnv` registers its admission callback and game bridges. Each Gam
 
 | Stage | Owner and responsibilities |
 | --- | --- |
-| Admission | `ModLoader` parses the archive and records declarations; `ModEnv` checks game contracts and queries `ModWASM` on ABI and import namespace before mounting. |
+| Admission | `ModLoader` verifies the archive. `ModEnv` checks the published contracts, groups implementations and files by executor and runs the registered validators before mounting. |
 | Sessions and dispatch | `ModEnv` manages GameInstance sessions, World instances, and service registrations, ordering callbacks and handling subscriptions, nested calls, and teardown. |
 | WASM execution | `ModWASM` runs the Wasmtime engine, Pulley config, linear memory, imports, and wire protocol—translating return action bytes into continue/replace/cancel and passing projected values separately. |
+| Lua execution | The optional `ModLua` module validates UTF-8 files and entry points before mounting. It creates an interpreter per Mod and GameInstance when the session starts. |
 | Blueprint execution | `ModBP` resolves SDK parents, instantiates receivers, and invokes callbacks through UE, exposing the active receiver and continuation to the host via the executor interface. |
 | Game access | `ModEnv` validates the active instance and scope, while `ModAPI` checks export signatures, object bindings, permissions, and mutability. Service calls enter and exit host dispatch scope via `IServiceScope`. |
 
-Both executors register factories with `ModEnv` using the interfaces in `ModExecutorModules.h`, allowing `ModAPI` to authorize calls without linking an executor or reaching into World internals.
+Each executor registers a factory with `ModEnv`. The [executor registry](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModEnv/Private/ModExecutorRegistry.cpp) groups classes and files by `executorId` and checks that every required executor is present. `ModAPI` handles call authorization independently of the executor.
 
-Implementations are keyed by `(ModId, ClassId)`: each session spawns one instance per lifecycle class, and each World spawns one per behavior class. Both executors share the same game channels—if two WASM classes and two Blueprints subscribe to the same Event, a single fire delivers to all four, while unsubscribed classes receive nothing. Explicit ordering, priorities, and stable keys work uniformly across languages. Each `On` wrapper frame gets one single-use continuation, and a downstream operation that already ran is never replayed if a wrapper later fails.
+Implementations are keyed by `(ModId, ClassId)`: each session spawns one instance per lifecycle class, and each World spawns one per behavior class. All executors share the same game channels—if two WASM classes and two Blueprints subscribe to the same Event, a single fire delivers to all four, while unsubscribed classes receive nothing. Explicit ordering, priorities, and stable keys work uniformly across languages. Each `On` wrapper frame gets one single-use continuation, and a downstream operation that already ran is never replayed if a wrapper later fails.
 
 The game exposes functions and callbacks only, passing signature-defined values and opaque handles. On every call, the host checks the active source, caller, object type, World, player, and read-only rules—a package cannot escalate its grants. Borrowed references expire with the frame, World references expire on map travel, and nested calls restore the outer frame when they return.
 

@@ -18,6 +18,7 @@ English | [简体中文](Glossary.zh-CN.md)
 | API | A callable operation the game exposes to Mods. |
 | ABI | Application binary interface—how separately built components pass calls and data across their boundary. |
 | WASM | WebAssembly. The SDK compiles C++20 into a wasm32 module executed by the host's interpreter. |
+| Lua | Optional scripting language. `ModExtensions_Lua` runs the Lua source bundled in a Mod. |
 | UBT / UHT | Unreal Build Tool schedules target builds; Unreal Header Tool parses reflected headers and runs the export integration. |
 
 ## Gameplay
@@ -42,4 +43,5 @@ English | [简体中文](Glossary.zh-CN.md)
 | Cook | UE's step that converts assets for a specific game target. |
 | Pak / IoStore | UE asset container formats. Pak uses `.pak` files; in this workflow, IoStore pairs `.utoc` and `.ucas` with accompanying Pak data. |
 | Mount point | A path mapping that lets UE resolve packages under a logical root such as `/Mod_<guid>/`. |
-| `.mod` | A UMF archive bundling metadata with a WASM module, cooked containers, or both. |
+| `.mod` | The archive players install. It carries the Mod manifest, program files, cooked content, or a combination of these payloads. |
+| `.modservice` | Service declarations shared between authors. Consumers import them from `Services/` and need the provider Mod at runtime. |
