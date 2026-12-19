@@ -234,7 +234,7 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>, Mod::API::IServ
 	 */
 	void Fail(Mod::API::EError Error, FString Detail, bool bRestartRequired = false);
 	/** @brief Hashes the gameplay plan for compatibility across peers.
-	 * @return Stable digest, or empty if a package has no gameplay release ID.
+	 * @return Digest of the ordered Mod GUIDs and resolved World plan, or empty on failure.
 	 */
 	FString CalculateGameplayDigest() const;
 	/** @brief Admit live service callers, staged bindings and the exact caller

@@ -34,14 +34,14 @@ struct FModSaveReference
 	FString Id;
 };
 
-/// A Mod's data and persisted release identity.
+/// A Mod's data and persistent identity.
 struct FModSaveRecord
 {
 	/// Canonical lowercase GUID digits for v6 or the original v5 Mod ID.
 	FString ModId;
-	/// Shared gameplay release identity.
+	/// Release field retained for older save readers. GUID admission ignores it.
 	FString ReleaseId;
-	/// Opaque gameplay compatibility value for v6 or the v5 compatibility digest.
+	/// Legacy compatibility metadata retained in the serialized record.
 	FString CompatibilityDigest;
 	/// Original v5 artifact digest. Always empty for a GUID record.
 	FString ArchiveDigest;
@@ -107,8 +107,6 @@ struct FModSavePolicy
 	FString ExportContract;
 	/// Explicitly approves an obsolete base or export contract.
 	TFunction<bool(const FModSaveSnapshot&)> AcceptOlderHost;
-	/// Explicitly approves a prior gameplay release for an installed Mod.
-	TFunction<bool(const FModSaveRecord&, FStringView, FStringView)> AcceptOlderMod;
 	/// Returns the current version for a known Mod block. Zero rejects it.
 	TFunction<uint32(FStringView, FStringView)> BlockVersion;
 	/// Resolves each version step to a migration registered by the game.
@@ -150,7 +148,7 @@ public:
 	 * @param Policy Current host identities and compatibility decisions.
 	 * @param Original Snapshot to check.
 	 * @param Error Receives a diagnostic when admission fails.
-	 * @return True when required Mods and supported identities match.
+	 * @return True when the host is accepted and required Mods are present with matching GUIDs.
 	 */
 	static bool Admit(const UModExtensionSubsystem& Extensions, const FModSavePolicy& Policy,
 	                  const FModSaveSnapshot& Original, FString& Error);
@@ -160,8 +158,7 @@ public:
 	 * @param Missing Receives all missing GUID records on success, including
 	 * optional ones.
 	 * @param Error Receives the diagnostic on failure.
-	 * @validation Checks snapshot bounds and identities. Version compatibility
-	 * remains the responsibility of Admit after the game selects its packages.
+	 * @validation Checks snapshot bounds and identities. Migrate handles data block versions.
 	 * @return True on success. Failure leaves Missing unchanged.
 	 */
 	static bool GetMissingMods(const FModSaveSnapshot& Snapshot, const TSet<FGuid>& AvailableGuids,

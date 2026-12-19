@@ -551,7 +551,7 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	FString Canonical;
 	const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Canonical);
 	Writer->WriteObjectStart();
-	Writer->WriteValue(TEXT("policyVersion"), 1);
+	Writer->WriteValue(TEXT("policyVersion"), 2);
 	if (const auto* Current = World.Get())
 	{
 		Writer->WriteValue(TEXT("world"), UWorld::RemovePIEPrefix(Current->GetOutermost()->GetName()));
@@ -561,17 +561,7 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	{
 		const auto& Package = *Mod.Package;
 		Writer->WriteObjectStart();
-		// Keep legacy plans byte-compatible and distinguish GUIDs from equally spelled legacy IDs.
 		Writer->WriteValue(TEXT("guid"), Package.ModId);
-		Writer->WriteValue(TEXT("version"), Package.Version);
-		const FString ReleaseId =
-		    Policy.GameplayReleaseId ? Policy.GameplayReleaseId(Package) : Package.GameplayRelease.ReleaseId;
-		if (ReleaseId.IsEmpty())
-		{
-			return {};
-		}
-		Writer->WriteValue(TEXT("release"), ReleaseId);
-		Writer->WriteValue(TEXT("compatibility"), Package.GameplayRelease.CompatibilityDigest);
 		Writer->WriteArrayStart(TEXT("implementations"));
 		for (const auto& Receiver : Mod.Receivers)
 		{

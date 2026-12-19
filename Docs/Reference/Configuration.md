@@ -55,23 +55,15 @@ Every key here is a string array. The [options reader](../../UnrealPlugins/ModFr
 
 ## ModLoader
 
-All supported Mod types load without archive approval by default. Version and digest pins are optional and apply only to the specified Mod ID. See [Migration](../Migration.md) for changes to the old settings.
-
-These defaults apply to the built-in startup scan. A bound package source provides its own paths and can customize policy, while explicit `LoadPackage` calls use whichever `FLoadPolicy` you pass in. In the table below, `<id>` is the Mod GUID as 32 lowercase hex digits and `<sha>` is a 64-digit SHA-256 hex digest.
+These settings control built-in startup. All supported Mod types load without archive approval by default. A bound package source can supply paths and selection policy. Explicit `LoadPackage` calls use the supplied `FLoadPolicy`. See [Migration](../Migration.md) for changes to the old settings.
 
 | Key | Type and default | Effect |
 | --- | --- | --- |
 | `bLoadAtStartup` | bool, true | Scan local files when no startup source is bound. |
 | `bWatchForChanges` | bool, true | Watch the local directory alongside discovery (on mobile, the directory must already exist). Session updates may wait for a new session. |
 | `bPrepareWorldAtStartup` | bool, true | Start the default GameInstance session once startup loads finish and prepare standalone Worlds during `OnWorldBeginPlay`. |
-| `bEnableAllMods` | bool, true | Select all eligible packages when `EnabledMods` is empty. Setting this false with an empty list selects nothing. |
-| `EnabledMods` | ID array, empty | Explicit Mod selection, overriding `bEnableAllMods`. |
-| `RequiredMods` | ID array, empty | Missing entries block World preparation; make sure they are also selected. |
-| `PinnedArchives` | String array, empty | `<id>=<sha>` pins a Mod ID to exact archive bytes. |
-| `PinnedVersions` | String array, empty | `<id>=<version>` pins a Mod ID to a version. Both pin lists share one map and version pins are applied last, so only use one pin per ID. |
+| `bEnableAllMods` | bool, true | The built-in scan selects all eligible packages by default. Set to false to select none. |
 | `PreparationTimeoutSeconds` | float, 120 | Finite archive and cache time budget, 1–3600 seconds. |
-| `NetworkBaseCompatibilitySha256` | Digest, unset | Approved common base digest. When omitted, multiplayer falls back to `baseRegistrySha256` from release metadata; if neither yields a valid digest, base gameplay identity is unavailable. |
-| `GameplayReleases` | String array, empty | `<sha>=<releaseId>=<compatibility digest>` maps an archive to a gameplay release. Unmapped archives default both fields to `<ModId>-<version>`. |
 
 ## Distribution extension
 

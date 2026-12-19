@@ -15,7 +15,6 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
-#include "ModGameConfig.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -36,8 +35,6 @@ namespace Mod::Loader::Private
 namespace
 {
 using namespace Mod::PackageWire;
-constexpr int32 MaxGameplayReleases = 4096;
-
 /// Non-payload sections in file order with header-verified bounds.
 struct FArchiveSections
 {
@@ -806,18 +803,6 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 			            TEXT("A package pin has an invalid Mod ID, version or digest."));
 		}
 	}
-	if (Policy.GameplayReleases.Num() > MaxGameplayReleases)
-	{
-		return Fail(Result, ELoadError::InvalidPolicy, TEXT("The gameplay release catalog is too large."));
-	}
-	for (const auto& [Digest, Release] : Policy.GameplayReleases)
-	{
-		if (Digest != Digest.ToLower() || !IsDigest(Digest) || !IsIdentifier(Release.ReleaseId) ||
-		    !IsDigest(Release.CompatibilityDigest))
-		{
-			return Fail(Result, ELoadError::InvalidPolicy, TEXT("The gameplay release catalog has an invalid entry."));
-		}
-	}
 	return true;
 }
 
@@ -994,20 +979,11 @@ bool Mod::Loader::IModLoaderModule::ReadGameplayRelease(FGameplayRelease& OutRel
 		return false;
 	}
 	FString Digest;
-	if (GConfig)
-	{
-		GConfig->GetString(TEXT("ModLoader"), TEXT("NetworkBaseCompatibilitySha256"), Digest, Mod::GameModIni());
-	}
-	if (Digest.IsEmpty())
-	{
-		Release->TryGetStringField(TEXT("baseRegistrySha256"), Digest);
-	}
-	Digest.ToLowerInline();
-	if (!IsDigest(Digest))
+	if (!Release->TryGetStringField(TEXT("baseRegistrySha256"), Digest))
 	{
 		return false;
 	}
-	OutRelease = {Release->GetStringField(TEXT("baseReleaseVersion")), MoveTemp(Digest)};
+	OutRelease = {Release->GetStringField(TEXT("baseReleaseVersion")), Digest.ToLower()};
 	return true;
 }
 
