@@ -59,9 +59,8 @@ ERRORS = {
     "ExcessiveTargetEntries": ("InvalidArchive", "invalid entry count"),
     "UnindexedPayload": ("InvalidArchive", "target index does not cover all payload bytes"),
     "InvalidPayloadDigest": ("IntegrityFailure", "Invalid payload for"),
-    "InvalidNonHostPayload": ("Untrusted", "package digest was not approved"),
+    "InvalidNonHostPayload": ("NotSelected", "The host did not select this archive"),
     "InvalidHostContainer": ("InvalidContainer", "A Pak is invalid, encrypted, or uses a patch mount"),
-    "UntrustedArchive": ("Untrusted", "package digest was not approved"),
     "CorruptedCache": ("CacheFailure", "existing mod cache differs"),
     "CacheExtractionFailure": ("CacheFailure", "mod cache root could not be prepared"),
 }
@@ -246,9 +245,13 @@ def expect_archive_case(script, *, case=None, missing=()):
     else:
         create_mutation(name, control, variant, selected, missing)
     _, env = candidates(work, {"ModA": variant})
-    if name == "MissingTargets" and target.name not in missing:
+    # The original archive now loads without a pin, including its cooked content.
+    if name == "UntrustedArchive" or (name == "MissingTargets" and target.name not in missing):
         record = work / "cache-root.txt"
-        env.update(UMF_TEST_CACHE_ROOT_FILE=str(record), UMF_TEST_EXERCISE_HOOK="1")
+        env.update(
+            UMF_TEST_CACHE_ROOT_FILE=str(record),
+            UMF_TEST_EXERCISE_HOOK="0" if name == "UntrustedArchive" else "1",
+        )
         execute_game(context, script, exe, env, automation=PROBE + "PackageProbe")
         verify_host_cache(work, record, variant, target, archive.groups[selected], False)
         return
@@ -261,14 +264,11 @@ def expect_archive_case(script, *, case=None, missing=()):
         error, detail = ERRORS[name]
     if name == "InvalidPayloadDigest":
         detail = f"Invalid payload for {target.platform}/{target.architecture}"
-    if name == "InvalidNonHostPayload":
-        env["UMF_TEST_HASH_MODA"] = sha256(control)
     env.update(
         UMF_TEST_CONTROL=str(control),
         UMF_TEST_CONTROL_SHA=sha256(control),
         UMF_TEST_LOAD_ERROR=error,
         UMF_TEST_LOAD_DETAIL=detail,
-        UMF_TEST_DENY_DIGEST="1" if name == "UntrustedArchive" else "0",
         UMF_TEST_CACHE_FAULT={"CorruptedCache": "WrongTarget", "CacheExtractionFailure": "Blocked"}.get(name, ""),
         UMF_TEST_CACHE_LEAF=f"{env['UMF_TEST_HASH_MODA']}-{target.architecture}-{target.cook}",
     )

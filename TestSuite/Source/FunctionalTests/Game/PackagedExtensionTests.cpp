@@ -17,8 +17,6 @@ const FName ChangeId(TEXT("hook/ue.common.modtestactor/change-value"));
 bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FName>& Grants)
 {
 	Loader::FLoadPolicy Policy;
-	Policy.bEnforcePackageAllowlist = true;
-	Policy.TrustedPackageSha256.Add(FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_SHA256")));
 	Policy.Grants.Add(ModId, Grants);
 	const auto Loaded = Loader::IModLoaderModule::Get().LoadPackage(
 	    FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_ARCHIVE")), Policy);
@@ -33,6 +31,8 @@ bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FN
 	};
 	return Test.TestTrue(*FString::Printf(TEXT("Mount %s (%s)"), *ModId, *Loaded.Detail), Loaded.IsSuccess()) &&
 	       Test.TestEqual(TEXT("Mounted fixture identity"), Loaded.Package.ModId, ModId) &&
+	       Test.TestEqual(TEXT("Mounted fixture digest"), Loaded.Package.ArchiveSha256,
+	                      FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_SHA256"))) &&
 	       Test.TestTrue(TEXT("Mounted package contains the WASM module"), HasWasmFile(TEXT("Main.wasm"))) &&
 	       Test.TestTrue(TEXT("Mounted package contains the WASM descriptor"), HasWasmFile(TEXT("Program.json"))) &&
 	       Test.TestTrue(TEXT("Mounted package declares a WASM implementation"),

@@ -76,14 +76,9 @@ struct FCandidates
 	{
 		IFileManager::Get().FindFiles(Names, *(Directory / TEXT("*.mod")), true, false);
 		Names.Sort();
-		Policy.bEnforcePackageAllowlist = true;
 		for (const auto& File : Names)
 		{
-			FString Name = FPaths::GetBaseFilename(File);
-			auto Hash = Env(*(TEXT("UMF_TEST_HASH_") + Name.ToUpper()));
-			if (!Hash.IsEmpty())
-				Policy.TrustedPackageSha256.Add(Hash);
-			Policy.Grants.Add(Name.ToLower(), Grants());
+			Policy.Grants.Add(FPaths::GetBaseFilename(File).ToLower(), Grants());
 		}
 		return T.TestTrue(TEXT("Real archive directory has input"), Names.Num() > 0);
 	}
@@ -100,7 +95,7 @@ struct FCandidates
 		{
 			if (!T.TestTrue(*FString::Printf(TEXT("Mount %s (%s)"), *R.Path, *R.Detail), R.IsSuccess()))
 				return false;
-			if (!T.TestEqual(TEXT("Mounted exact approved digest"), R.Package.ArchiveSha256,
+			if (!T.TestEqual(TEXT("Mounted archive matches the fixture digest"), R.Package.ArchiveSha256,
 			                 Env(*(TEXT("UMF_TEST_HASH_") + R.Package.ModId.ToUpper()))))
 				return false;
 		}
