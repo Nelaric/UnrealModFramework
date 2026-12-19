@@ -30,6 +30,7 @@ FFrame& FRuntime::Frame()
 {
 	if (!Active || Loading || Fault)
 		luaL_error(L, "game access requires a live Mod callback");
+	Charge(0);
 	return *Active;
 }
 
@@ -81,6 +82,8 @@ void FRuntime::Load(const FString& File)
 
 void FRuntime::Bind(FImplementation& Impl)
 {
+	if (Impl.Prototype == LUA_NOREF)
+		luaL_error(L, "missing SDK parent for %s", TCHAR_TO_UTF8(*Impl.Class.Entry));
 	lua_rawgeti(L, LUA_REGISTRYINDEX, Impl.Prototype);
 	const auto BindFunction = [&](const FString& Key, const FString& Name)
 	{

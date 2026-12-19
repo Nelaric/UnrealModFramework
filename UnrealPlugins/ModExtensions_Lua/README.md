@@ -10,7 +10,7 @@ Add the SDK folder containing `Resources/Authoring/<key>/Generated/Game.lua` to 
 
 ## First script
 
-Create `Scripts/Lua/Main.lua` under the Mod project, save as UTF-8, and package with the author editor. A code-only Mod needs no cook. Source files ship with their relative paths intact. Keep secrets, native modules and bytecode out of the directory.
+Create `Scripts/Lua/Main.lua` under the Mod project, save as UTF-8, and package with the author editor. A code-only Mod needs no cook. Source files ship with their relative paths intact. Use ASCII letters, digits and underscores for each directory and file stem, starting with a letter or underscore. Use the lowercase `.lua` extension. Keep secrets, native modules and bytecode out of the directory.
 
 ```lua
 function ModInstance:OnModLoadCompleted()
@@ -75,3 +75,5 @@ The third argument can also name an imported interface. Share the generated `.mo
 ## Community scripts
 
 The available libraries are a restricted base, math, table, UTF-8, selected string operations and package-local require. System IO, debug, native modules, dynamic code loading and guest-managed coroutines are unavailable. ModEnv checks all game access. Nested calls share VM heap, instruction and time limits. Resource exhaustion disables the affected interpreter. Ordinary callback failures use the host's error handling. The interpreter runs in process, so game authors must also bound the cost of native operations.
+
+The starting limits are 32 MiB of Lua allocations, 5 million work units and 2 seconds at startup, and 1 million work units and 50 ms for an outer callback. Nested callbacks share the remaining budget. The interpreter charges for instructions and estimates the work of native operations such as plain substring searches and table moves before running them. Sequence operations that infer the length require a table without a custom `__len`. Deadlines are checked at execution checkpoints and cannot preempt a native game call.

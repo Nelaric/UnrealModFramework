@@ -128,15 +128,16 @@ private:
 			return false;
 		}
 		TMap<FString, Lua::FDeclaration> Classes;
-		TSet<FString> Locals;
+		Lua::FLocalNames Locals;
 		for (int32 I = 0; I < Tokens.Num() - 5; ++I)
 		{
 			const auto& Word = Tokens[I];
-			if (Word.Is(TEXT("local")))
-				Locals.Add(Tokens[I + 1].Text);
-			const bool bMethod =
-			    Word.Is(TEXT("function")) && Tokens[I + 2].Is(TEXT(":")) && Tokens[I + 4].Is(TEXT("("));
-			const bool bMod = Word.Is(TEXT("Mod")) && Tokens[I + 1].Is(TEXT(".")) && Tokens[I + 3].Is(TEXT("("));
+			const bool bMethod = Word.Is(TEXT("function")) && Tokens[I + 2].Is(TEXT(":")) &&
+			                     Tokens[I + 4].Is(TEXT("(")) && !Locals.Contains(Tokens[I + 1].Text);
+			const bool bMod = Word.Is(TEXT("Mod")) && Tokens[I + 1].Is(TEXT(".")) && Tokens[I + 3].Is(TEXT("(")) &&
+			                  !Locals.Contains(Word.Text) &&
+			                  (!I || (!Tokens[I - 1].Is(TEXT(".")) && !Tokens[I - 1].Is(TEXT(":"))));
+			Locals.Visit(Tokens, I);
 			if (!bMethod && !bMod)
 				continue;
 			const auto& Id = Tokens[I + 4];
@@ -168,7 +169,7 @@ private:
 				continue;
 			const auto& Alias = bMethod ? Tokens[I + 1].Text : Id.Text;
 			const FString Parent = Lua::ParentId(Game, Alias);
-			if (Parent.IsEmpty() || Locals.Contains(Alias))
+			if (Parent.IsEmpty() || (bMod && Locals.Contains(Alias)))
 			{
 				if (bMethod)
 					continue; // Ordinary user tables have no SDK lifecycle.

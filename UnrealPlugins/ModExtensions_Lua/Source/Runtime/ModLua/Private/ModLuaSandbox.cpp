@@ -24,6 +24,7 @@ local function readonly(t)
     return setmetatable({}, {__index=t, __metatable=false,
         __newindex=function() error("read-only SDK table", 2) end})
 end
+local customLength = {}
 local function safeMeta(t,mt)
     if mt == nil then return setmetatable(t,nil) end
     assert(type(mt)=="table")
@@ -31,7 +32,7 @@ local function safeMeta(t,mt)
     for k,v in next,mt do
         if k ~= "__gc" and k ~= "__close" and k ~= "__mode" then copy[k]=v end
     end
-    copy.__metatable=false
+    copy.__metatable=copy.__len~=nil and customLength or false
     return setmetatable(t,copy)
 end
 local strings = {}
@@ -42,7 +43,59 @@ strings.rep=function(s,n,sep)
     assert((#s+#(sep or ""))*math.max(n,0)<=1048576)
     return string.rep(s,n,sep)
 end
-strings.find=function(s,sub,i) return string.find(s,sub,i,true) end
+strings.find=function(s,sub,i)
+    assert(type(s)=="string" and type(sub)=="string")
+    if #sub>#s then return nil end
+    Charge(1+(#s*#sub)//16)
+    return string.find(s,sub,i,true)
+end
+-- A second call to an arbitrary __len could change a checked range inside a native loop.
+local function length(t)
+    assert(type(t)=="table" and getmetatable(t)~=customLength, "expected a sequence without __len")
+    return rawlen(t)
+end
+local function range(first,last)
+    assert(math.type(first)=="integer" and math.type(last)=="integer")
+    if first<=last then
+        local distance=last-first
+        Charge(distance<0 and -1 or distance+1)
+    end
+end
+local tables={create=table.create,pack=table.pack}
+tables.move=function(t,first,last,dest,out)
+    range(first,last)
+    return table.move(t,first,last,dest,out)
+end
+tables.insert=function(t,...)
+    local n=length(t)
+    if select("#",...)==2 then Charge(n) end
+    return table.insert(t,...)
+end
+tables.remove=function(t,pos)
+    local n=length(t)
+    if pos~=nil then Charge(n) end
+    return table.remove(t,pos)
+end
+tables.concat=function(t,sep,first,last)
+    first=first or 1
+    last=last or length(t)
+    range(first,last)
+    return table.concat(t,sep,first,last)
+end
+tables.unpack=function(t,first,last)
+    first=first or 1
+    last=last or length(t)
+    range(first,last)
+    return table.unpack(t,first,last)
+end
+local function less(a,b)
+    if type(a)=="string" and type(b)=="string" then Charge(1+math.min(#a,#b)//16) end
+    return a<b
+end
+tables.sort=function(t,cmp)
+    Charge(length(t))
+    return table.sort(t,cmp or less)
+end
 getmetatable("").__index=readonly(strings)
 local function asText(x)
     local t=type(x)
@@ -52,7 +105,7 @@ end
 local base={assert=assert, error=error, pairs=pairs, ipairs=ipairs, next=next, type=type,
     tonumber=tonumber, tostring=asText, select=select, rawequal=rawequal, rawget=rawget,
     setmetatable=safeMeta, math=readonly(math), string=readonly(strings),
-    table=readonly(table), utf8=readonly(utf8), Mod=readonly(Host), require=Import,
+    table=readonly(tables), utf8=readonly(utf8), Mod=readonly(Host), require=Import,
     _VERSION=_VERSION}
 return function(classes)
     return setmetatable(classes,{__index=function(t,k)
@@ -106,13 +159,18 @@ void* FRuntime::Allocate(void* User, void* Data, size_t Old, size_t Size)
 
 void FRuntime::Count(lua_State* State, lua_Debug*)
 {
-	auto& VM = Get(State);
-	VM.Fuel -= Interval;
-	if (VM.Fault || VM.Fuel <= 0 || FPlatformTime::Seconds() > VM.Deadline)
+	Get(State).Charge(Interval);
+}
+
+void FRuntime::Charge(int64 Work)
+{
+	if (Fault || Work < 0 || Work >= Fuel || FPlatformTime::Seconds() > Deadline)
 	{
-		VM.Fault = TEXT("Lua execution budget exhausted.");
-		luaL_error(State, "Lua execution budget exhausted");
+		if (!Fault)
+			Fault = TEXT("Lua execution budget exhausted.");
+		luaL_error(L, "Lua execution budget exhausted");
 	}
+	Fuel -= Work;
 }
 
 bool FRuntime::Run(TFunctionRef<void()> Body, FString& Error)
@@ -190,6 +248,13 @@ void FRuntime::Open()
 		                  return 1;
 	                  });
 	lua_setglobal(L, "Import");
+	lua_pushcfunction(L,
+	                  [](lua_State* State) -> int
+	                  {
+		                  Get(State).Charge(luaL_checkinteger(State, 1));
+		                  return 0;
+	                  });
+	lua_setglobal(L, "Charge");
 	lua_pushinteger(L, 0);
 	lua_pushcclosure(L, [](lua_State* State) { return Get(State).Lookup(); }, 1);
 	lua_setglobal(L, "Implicit");

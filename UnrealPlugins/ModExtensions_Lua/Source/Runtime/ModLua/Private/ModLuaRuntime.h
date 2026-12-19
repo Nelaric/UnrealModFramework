@@ -193,6 +193,10 @@ private:
 	 * @param State Interpreter with a live execution budget.
 	 */
 	static void Count(lua_State* State, lua_Debug*);
+	/** @brief Charge for instructions and native loop iterations.
+	 * @param Work Estimated cost. Negative values signal overflow.
+	 */
+	void Charge(int64 Work);
 	/** @brief Protect marshalling and execution together.
 	 * @param Body Operation to run under a protected call.
 	 * @param Error Receives a diagnostic on failure.

@@ -143,6 +143,90 @@ inline bool Lex(const FString& Source, TArray<FToken>& Out, int32& Line)
 	return true;
 }
 
+/** @brief Track lexical shadowing of SDK names without executing author code.
+ * @details Locals and parameters hide a published class only within their
+ * declaring block.
+ */
+class FLocalNames
+{
+public:
+	/** @brief Look up a Lua name at the current declaration.
+	 * @param Name Unqualified class or helper identifier.
+	 * @return True if a visible local hides the SDK name.
+	 */
+	bool Contains(const FString& Name) const
+	{
+		return Blocks.ContainsByPredicate([&](const auto& Names) { return Names.Contains(Name); });
+	}
+
+	/** @brief Enter and leave lexical blocks in token order.
+	 * @param Tokens Source tokens including lookahead sentinels.
+	 * @param I Current token index.
+	 */
+	void Visit(const TArray<FToken>& Tokens, int32 I)
+	{
+		const auto& Token = Tokens[I];
+		if (Token.Is(TEXT("end")) || Token.Is(TEXT("until")) || Token.Is(TEXT("else")) || Token.Is(TEXT("elseif")))
+		{
+			if (Blocks.Num() > 1)
+				Blocks.Pop(EAllowShrinking::No);
+		}
+		if (Token.Is(TEXT("then")) || Token.Is(TEXT("else")) || Token.Is(TEXT("repeat")))
+			Blocks.AddDefaulted();
+		else if (Token.Is(TEXT("do")))
+		{
+			Blocks.Add(MoveTemp(LoopNames));
+			LoopNames.Reset();
+		}
+		else if (Token.Is(TEXT("function")))
+		{
+			Blocks.AddDefaulted();
+			++I;
+			if (!Tokens[I].Is(TEXT("(")))
+			{
+				++I;
+				while (Tokens[I].Is(TEXT(".")) || Tokens[I].Is(TEXT(":")))
+					I += 2;
+			}
+			if (Tokens[I].Is(TEXT("(")))
+				Names(Tokens, I + 1, Blocks.Last());
+		}
+		else if (Token.Is(TEXT("for")))
+			Names(Tokens, I + 1, LoopNames);
+		else if (Token.Is(TEXT("local")))
+		{
+			if (Tokens[I + 1].Is(TEXT("function")))
+				Blocks.Last().Add(Tokens[I + 2].Text);
+			else
+				Names(Tokens, I + 1, Blocks.Last());
+		}
+	}
+
+private:
+	/// Source block followed by the current function and statement blocks.
+	TArray<TSet<FString>> Blocks{TSet<FString>{}};
+	/// Names become visible only inside the loop body.
+	TSet<FString> LoopNames;
+
+	/** @brief Collect comma-separated bindings, including attributed locals.
+	 * @param Tokens Source tokens including lookahead sentinels.
+	 * @param I First binding.
+	 * @param Out Destination lexical block.
+	 */
+	static void Names(const TArray<FToken>& Tokens, int32 I, TSet<FString>& Out)
+	{
+		while (I < Tokens.Num() - 5 && !Tokens[I].Literal && !Tokens[I].Text.IsEmpty() &&
+		       (FChar::IsAlpha(Tokens[I].Text[0]) || Tokens[I].Text[0] == '_'))
+		{
+			Out.Add(Tokens[I++].Text);
+			if (Tokens[I].Is(TEXT("<")) && Tokens[I + 2].Is(TEXT(">")))
+				I += 3;
+			if (!Tokens[I++].Is(TEXT(",")))
+				break;
+		}
+	}
+};
+
 /** @brief A Lua implementation may have only service methods and no automatic
  * callbacks.
  */
