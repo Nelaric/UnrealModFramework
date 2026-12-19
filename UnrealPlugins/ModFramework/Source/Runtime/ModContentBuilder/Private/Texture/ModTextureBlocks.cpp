@@ -7,6 +7,7 @@
 #include "ModTextureBlocks.h"
 
 #include "ModASTCEncoder.h"
+#include "ModBC7Encoder.h"
 #include "ModBCEncoder.h"
 #include "ModETCEncoder.h"
 #include "ModNormalBlocks.h"
@@ -28,8 +29,11 @@ void EncodeBlock(EPixelFormat Format, const FColor* Colors, EUsage Usage, bool b
 		EncodeChannel(Colors, &FColor::R, Block);
 		EncodeChannel(Colors, &FColor::G, Block + 8);
 		break;
+	case PF_BC7:
+		EncodeBC7(Colors, Usage == EUsage::RGBA, Block);
+		break;
 	case PF_DXT1:
-		EncodeColor(Colors, Block);
+		EncodeColor(Colors, /*bAllowMidpoint=*/true, Block);
 		break;
 	case PF_DXT5:
 		EncodeChannel(Colors, &FColor::A, Block);
@@ -42,11 +46,11 @@ void EncodeBlock(EPixelFormat Format, const FColor* Colors, EUsage Usage, bool b
 			{
 				Green[I] = FColor(255, Colors[I].G, 255);
 			}
-			EncodeColor(Green, Block + 8);
+			EncodeColor(Green, /*bAllowMidpoint=*/false, Block + 8);
 		}
 		else
 		{
-			EncodeColor(Colors, Block + 8);
+			EncodeColor(Colors, /*bAllowMidpoint=*/false, Block + 8);
 		}
 		break;
 	case PF_ETC2_RGB:

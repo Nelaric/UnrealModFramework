@@ -279,6 +279,12 @@ bool WriteVirtualTexture(FArchive& Output, FResourceArtifact& Artifact, const FD
 	{
 		Fallback.A = bDxt5Normals ? Fallback.R : Fallback.G;
 	}
+	else if (Desc.Usage == EUsage::RGB && GPixelFormats[Format].BlockSizeX == 4)
+	{
+		// Compressed RGB tiles sample as opaque, including a source
+		// whose alpha was discarded by the texture's build settings.
+		Fallback.A = 1.0f;
+	}
 	TArray<uint32> ChunkSizes;
 	VirtualPages::WriteDirectory(Output, Desc, Levels, VirtualPages::PageBytes(Desc, Format), Size, ChunkSizes);
 	FString Name(GetPixelFormatString(Format));

@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModETCEncoder.cpp
- * @brief Bounded integer fitting for ETC2 individual color and EAC alpha.
+ * @brief Fits ETC2 individual and differential colors and EAC alpha.
  */
 #include "ModETCEncoder.h"
 
@@ -39,17 +39,35 @@ struct FColorFit
 	int32 Error = MAX_int32;
 };
 
-/// Round the mean of eight samples to the nearest replicated nibble.
-int32 Quantize(int32 Sum)
+/// Expand a differential base using the decoder's bit replication.
+int32 ExpandFive(int32 Code)
 {
-	return 17 * ((FMath::Clamp(Sum, 0, 8 * 255) + 68) / 136);
+	return (Code << 3) | (Code >> 2);
+}
+
+/// Round the eight-texel mean on the selected mode's endpoint grid.
+template <int32 Bits> int32 Quantize(int32 Sum)
+{
+	if constexpr (Bits == 4)
+	{
+		return 17 * ((FMath::Clamp(Sum, 0, 8 * 255) + 68) / 136);
+	}
+	else
+	{
+		// Five-bit expansion uses steps of eight or nine.
+		// Compare the sum against eight times the actual midpoint.
+		const int32 Lower = FMath::Clamp(Sum * 31 / (8 * 255), 0, 30);
+		const int32 A = ExpandFive(Lower);
+		const int32 B = ExpandFive(Lower + 1);
+		return Sum < 4 * (A + B) ? A : B;
+	}
 }
 
 /// Fit the base after removing a common modifier from the samples.
-FRgb QuantizedBase(FRgb Sum, int32 Modifier)
+template <int32 Bits> FRgb QuantizedBase(FRgb Sum, int32 Modifier)
 {
 	const int32 Offset = 8 * Modifier;
-	return {Quantize(Sum.R - Offset), Quantize(Sum.G - Offset), Quantize(Sum.B - Offset)};
+	return {Quantize<Bits>(Sum.R - Offset), Quantize<Bits>(Sum.G - Offset), Quantize<Bits>(Sum.B - Offset)};
 }
 
 /// Reconstruct an ETC2 palette entry with byte saturation.
@@ -95,6 +113,24 @@ struct FPalette
 struct FSamples
 {
 	int32 R[8], G[8], B[8];
+	FRgb Sum{};
+	bool bUniform = true;
+
+	/// Gather once for both individual and differential fitting.
+	FSamples(const FColor* Colors, const int32* Offsets)
+	{
+		for (int32 Index = 0; Index < 8; ++Index)
+		{
+			const FColor& C = Colors[Offsets[Index]];
+			R[Index] = C.R;
+			G[Index] = C.G;
+			B[Index] = C.B;
+			Sum.R += C.R;
+			Sum.G += C.G;
+			Sum.B += C.B;
+			bUniform = bUniform && C.R == R[0] && C.G == G[0] && C.B == B[0];
+		}
+	}
 
 	/// Read the signed RGB triple at a subblock position.
 	FRgb Get(int32 Index) const
@@ -125,14 +161,14 @@ void TryColor(const FSamples& Samples, FRgb Base, int32 Table, FColorFit& Best)
 
 // Removing each possible modifier before rounding gives the closest
 // representable color for a uniform subblock, even at saturated edges.
-FColorFit FitUniform(FRgb Source, FRgb Sum)
+template <int32 Bits> FColorFit FitUniform(FRgb Source, FRgb Sum)
 {
 	FColorFit Best;
 	for (int32 Table = 0; Table < 8; ++Table)
 	{
 		for (const int32 Modifier : Modifiers[Table])
 		{
-			const FRgb Base = QuantizedBase(Sum, Modifier);
+			const FRgb Base = QuantizedBase<Bits>(Sum, Modifier);
 			const int32 Error = 8 * Distance(Source, Decode(Base, Modifier));
 			if (Error < Best.Error)
 			{
@@ -147,34 +183,28 @@ FColorFit FitUniform(FRgb Source, FRgb Sum)
 	return Best;
 }
 
-/// Fit one endpoint and table, keeping the rounded mean as a baseline.
-FColorFit FitColor(const FColor* Colors, const int32* Offsets)
+/// Pick the best modifier table for an expanded endpoint.
+FColorFit FitTables(const FSamples& Samples, FRgb Base)
 {
-	FSamples Samples;
-	FRgb Sum{};
-	bool bUniform = true;
-	for (int32 Index = 0; Index < 8; ++Index)
-	{
-		const FColor& C = Colors[Offsets[Index]];
-		Samples.R[Index] = C.R;
-		Samples.G[Index] = C.G;
-		Samples.B[Index] = C.B;
-		Sum.R += C.R;
-		Sum.G += C.G;
-		Sum.B += C.B;
-		bUniform = bUniform && C.R == Samples.R[0] && C.G == Samples.G[0] && C.B == Samples.B[0];
-	}
-	if (bUniform)
-	{
-		return FitUniform(Samples.Get(0), Sum);
-	}
-
 	FColorFit Best;
-	const FRgb Base = QuantizedBase(Sum, 0);
 	for (int32 Table = 0; Table < 8; ++Table)
 	{
 		TryColor(Samples, Base, Table, Best);
 	}
+	return Best;
+}
+
+/// Fit one endpoint and table, keeping the rounded mean as a baseline.
+template <int32 Bits> FColorFit FitColor(const FSamples& Samples)
+{
+	const FRgb Sum = Samples.Sum;
+	if (Samples.bUniform)
+	{
+		return FitUniform<Bits>(Samples.Get(0), Sum);
+	}
+
+	const FRgb Base = QuantizedBase<Bits>(Sum, 0);
+	FColorFit Best = FitTables(Samples, Base);
 	if (Best.Error == 0)
 	{
 		return Best;
@@ -192,7 +222,7 @@ FColorFit FitColor(const FColor* Colors, const int32* Offsets)
 		Adjusted.G += Base.G - Decoded.G;
 		Adjusted.B += Base.B - Decoded.B;
 	}
-	const FRgb Refit = QuantizedBase(Adjusted, 0);
+	const FRgb Refit = QuantizedBase<Bits>(Adjusted, 0);
 	if (Refit.R != Base.R || Refit.G != Base.G || Refit.B != Base.B)
 	{
 		TryColor(Samples, Refit, Table, Best);
@@ -200,16 +230,90 @@ FColorFit FitColor(const FColor* Colors, const int32* Offsets)
 
 	// Probe both sides of nearby quantization boundaries. Each offset can
 	// cross a different subset of the three channel boundaries.
-	constexpr int32 Shifts[] = {-5, 5};
+	constexpr int32 Step = Bits == 4 ? 5 : 3;
+	constexpr int32 Shifts[] = {-Step, Step};
 	for (const int32 Shift : Shifts)
 	{
-		const FRgb Probe = QuantizedBase(Sum, Shift);
+		const FRgb Probe = QuantizedBase<Bits>(Sum, Shift);
 		if (Probe.R != Base.R || Probe.G != Base.G || Probe.B != Base.B)
 		{
 			TryColor(Samples, Probe, Table, Best);
 		}
 	}
 	return Best;
+}
+
+/// Fits for the two halves of one vertical or horizontal split.
+struct FColorPair
+{
+	FColorFit First;
+	FColorFit Second;
+	bool bDifferential;
+
+	/// Each fit has eight samples with at most three byte residuals.
+	int32 Error() const
+	{
+		return First.Error + Second.Error;
+	}
+};
+
+// The second five-bit code must equal the first plus a signed three-bit
+// delta. An overflowing sum would select a different ETC2 mode. Share
+// the correction between the endpoints to minimize their squared shift.
+// A clipped delta moves both endpoints inward, keeping each in 0..31.
+void ConstrainChannel(int32& First, int32& Second)
+{
+	const int32 A = First >> 3;
+	const int32 B = Second >> 3;
+	const int32 Delta = FMath::Clamp(B - A, -4, 3);
+	const int32 Start = (A + B - Delta) / 2;
+	First = ExpandFive(Start);
+	Second = ExpandFive(Start + Delta);
+}
+
+/// A projected endpoint may need a different table and selectors.
+void ConstrainBases(const FSamples& Left, const FSamples& Right, FColorPair& Pair)
+{
+	FRgb A = Pair.First.Base;
+	FRgb B = Pair.Second.Base;
+	ConstrainChannel(A.R, B.R);
+	ConstrainChannel(A.G, B.G);
+	ConstrainChannel(A.B, B.B);
+	if (Distance(A, Pair.First.Base) != 0)
+	{
+		Pair.First = FitTables(Left, A);
+	}
+	if (Distance(B, Pair.Second.Base) != 0)
+	{
+		Pair.Second = FitTables(Right, B);
+	}
+}
+
+/// Compare both modes on their decoded colors, retaining individual ties.
+FColorPair FitPair(const FColor* Colors, int32 Flip)
+{
+	const FSamples First(Colors, Footprints[2 * Flip]);
+	const FSamples Second(Colors, Footprints[2 * Flip + 1]);
+	const FColorPair Individual{FitColor<4>(First), FitColor<4>(Second), false};
+	if (Individual.Error() == 0)
+	{
+		return Individual;
+	}
+
+	FColorPair Differential{FitColor<5>(First), FitColor<5>(Second), true};
+	ConstrainBases(First, Second, Differential);
+	return Differential.Error() < Individual.Error() ? Differential : Individual;
+}
+
+/// Store the base plus delta or two independently replicated nibbles.
+uint8 PackChannel(int32 First, int32 Second, bool bDifferential)
+{
+	if (bDifferential)
+	{
+		const int32 Delta = (Second >> 3) - (First >> 3);
+		return static_cast<uint8>((First & 0xf8) | (Delta & 7));
+	}
+	return static_cast<uint8>((First & 0xf0) | (Second & 0x0f));
 }
 
 /// ETC uses column-major bits in separate magnitude and sign planes.
@@ -299,32 +403,27 @@ int32 AlphaCenter(int32 Low, int32 High, int32 Multiplier)
 void EncodeEtcColor(const FColor* Colors, uint8* Block)
 {
 	using namespace ETC;
-	FColorFit First = FitColor(Colors, Footprints[0]);
-	FColorFit Second = FitColor(Colors, Footprints[1]);
-	const int32 VerticalError = First.Error + Second.Error;
 	int32 Flip = 0;
-	if (VerticalError > 0)
+	FColorPair Best = FitPair(Colors, Flip);
+	if (Best.Error() > 0)
 	{
-		const FColorFit Top = FitColor(Colors, Footprints[2]);
-		if (Top.Error < VerticalError)
+		const FColorPair Horizontal = FitPair(Colors, 1);
+		if (Horizontal.Error() < Best.Error())
 		{
-			const FColorFit Bottom = FitColor(Colors, Footprints[3]);
-			if (Top.Error + Bottom.Error < VerticalError)
-			{
-				First = Top;
-				Second = Bottom;
-				Flip = 1;
-			}
+			Best = Horizontal;
+			Flip = 1;
 		}
 	}
 
-	// Each expanded base has identical high and low nibbles.
-	Block[0] = static_cast<uint8>((First.Base.R & 0xf0) | (Second.Base.R & 0x0f));
-	Block[1] = static_cast<uint8>((First.Base.G & 0xf0) | (Second.Base.G & 0x0f));
-	Block[2] = static_cast<uint8>((First.Base.B & 0xf0) | (Second.Base.B & 0x0f));
-	Block[3] = static_cast<uint8>((First.Table << 5) | (Second.Table << 2) | Flip);
-	const uint32 Selectors =
-	    ColorSelectors(Colors, Footprints[2 * Flip], First) | ColorSelectors(Colors, Footprints[2 * Flip + 1], Second);
+	const FRgb A = Best.First.Base;
+	const FRgb B = Best.Second.Base;
+	Block[0] = PackChannel(A.R, B.R, Best.bDifferential);
+	Block[1] = PackChannel(A.G, B.G, Best.bDifferential);
+	Block[2] = PackChannel(A.B, B.B, Best.bDifferential);
+	Block[3] =
+	    static_cast<uint8>((Best.First.Table << 5) | (Best.Second.Table << 2) | (Best.bDifferential ? 2 : 0) | Flip);
+	const uint32 Selectors = ColorSelectors(Colors, Footprints[2 * Flip], Best.First) |
+	                         ColorSelectors(Colors, Footprints[2 * Flip + 1], Best.Second);
 	for (int32 Byte = 0; Byte < 4; ++Byte)
 	{
 		Block[4 + Byte] = static_cast<uint8>(Selectors >> (24 - Byte * 8));

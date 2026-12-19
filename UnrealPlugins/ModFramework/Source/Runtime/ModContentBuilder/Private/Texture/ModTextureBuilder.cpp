@@ -23,6 +23,8 @@ namespace ModContent
 {
 namespace Texture
 {
+static_assert(ERawImageFormat::BGRA8 == BGRA8Format);
+
 bool IsPixelLayoutValid(const FDescription& Desc)
 {
 	if (!Desc.HasValidDimensions() || Desc.Format >= ERawImageFormat::MAX ||
@@ -56,14 +58,16 @@ bool IsPixelLayoutValid(const FDescription& Desc)
 
 bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 {
-	if ((Slot.Version != 1 && Slot.Version != StreamableVersion) || !Slot.Dependencies.IsEmpty() ||
-	    Slot.Input.IsEmpty() || Slot.Input.Num() > MaxSectionSize)
+	if (!IsSupportedVersion(Slot.Version) || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
+	    Slot.Input.Num() > MaxSectionSize)
 	{
 		return false;
 	}
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
 	Desc.Serialize(Reader);
-	if (Reader.IsError() || !IsPixelLayoutValid(Desc) || (Slot.Version == StreamableVersion && !IsStreamable(Desc)))
+	if (Reader.IsError() || !IsPixelLayoutValid(Desc) ||
+	    (IsHighQualityVersion(Slot.Version) && !IsHighQualityColor(Desc)) ||
+	    (IsStreamableVersion(Slot.Version) && !IsStreamable(Desc)))
 	{
 		return false;
 	}
@@ -91,7 +95,8 @@ bool Supports(const FModPlatformProfile& Profile, EPixelFormat Format)
 	return Profile.PixelFormats.Contains(GPixelFormats[Format].Name);
 }
 
-EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const FModPlatformProfile& Profile)
+EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const FModPlatformProfile& Profile,
+                          bool bHighQuality)
 {
 	if (Desc.Usage != EUsage::CPU)
 	{
@@ -144,19 +149,20 @@ EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const F
 		}
 		if (Desc.Usage == EUsage::RGB || Desc.Usage == EUsage::RGBA)
 		{
-			const EPixelFormat Blocks = Desc.Usage == EUsage::RGBA ? PF_DXT5 : PF_DXT1;
-			if (Supports(Profile, Blocks))
+			// Prefer high precision blocks where the running RHI supports
+			// them. All other devices consume the same original pixels.
+			if (bHighQuality && Supports(Profile, PF_BC7))
 			{
-				return Blocks;
+				return PF_BC7;
 			}
-			if (Supports(Profile, PF_ASTC_4x4))
+			const EPixelFormat Dxt = Desc.Usage == EUsage::RGBA ? PF_DXT5 : PF_DXT1;
+			const EPixelFormat Etc = Desc.Usage == EUsage::RGBA ? PF_ETC2_RGBA : PF_ETC2_RGB;
+			for (EPixelFormat Candidate : {bHighQuality ? PF_ASTC_4x4 : Dxt, bHighQuality ? Dxt : PF_ASTC_4x4, Etc})
 			{
-				return PF_ASTC_4x4;
-			}
-			const EPixelFormat Mobile = Desc.Usage == EUsage::RGBA ? PF_ETC2_RGBA : PF_ETC2_RGB;
-			if (Supports(Profile, Mobile))
-			{
-				return Mobile;
+				if (Supports(Profile, Candidate))
+				{
+					return Candidate;
+				}
 			}
 		}
 	}
@@ -390,14 +396,14 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 		Error = TEXT("No mip fits the running device's texture limit.");
 		return false;
 	}
-	const EPixelFormat Format = SelectFormat(Desc, Mips[First], Profile);
+	const EPixelFormat Format = SelectFormat(Desc, Mips[First], Profile, IsHighQualityVersion(Slot.Version));
 	if (!Supports(Profile, Format))
 	{
 		Error = FString::Printf(TEXT("Required texture format %s is unavailable."), GetPixelFormatString(Format));
 		return false;
 	}
 
-	const int32 FirstInline = Slot.Version == StreamableVersion && Profile.bTextureStreaming
+	const int32 FirstInline = IsStreamableVersion(Slot.Version) && Profile.bTextureStreaming
 	                              ? FirstResidentMip(Mips, First, Format, Profile.MinResidentTextureMips)
 	                              : First;
 

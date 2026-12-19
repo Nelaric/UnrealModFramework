@@ -32,6 +32,8 @@ namespace TextureCompiler
 {
 using namespace ModContent::Texture;
 
+static_assert(ERawImageFormat::BGRA8 == BGRA8Format);
+
 bool ReadShape(UTexture& Asset, EShape& Shape)
 {
 	// Derived classes can append custom fields, so restrict this adapter to the native layouts it emits.
@@ -438,13 +440,19 @@ bool CompileTexture(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mod
 		Error = TEXT("Unsupported or invalid texture source and mip settings for ") + Asset->GetPathName();
 		return false;
 	}
-	// Only encode author intent here. The player's device determines
-	// the resident mip count and whether streaming is available.
-	if (IsStreamable(Desc) && !Asset->NeverStream && Asset->LODGroup != TEXTUREGROUP_UI &&
-	    Asset->MipGenSettings != TMGS_NoMipmaps && Asset->MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
-	    Asset->GetArchetype() == UTexture2D::StaticClass()->GetDefaultObject())
+	// Compression quality and mip streaming are independent requests.
+	// The target chooses its own codec and resident mip count.
+	const bool bStreamable = IsStreamable(Desc) && !Asset->NeverStream && Asset->LODGroup != TEXTUREGROUP_UI &&
+	                         Asset->MipGenSettings != TMGS_NoMipmaps &&
+	                         Asset->MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
+	                         Asset->GetArchetype() == UTexture2D::StaticClass()->GetDefaultObject();
+	if (Asset->CompressionSettings == TC_BC7 && IsHighQualityColor(Desc))
 	{
-		Slot.Version = StreamableVersion;
+		Slot.Version = bStreamable ? HighQualityStreamableVersion : HighQualityVersion;
+	}
+	else
+	{
+		Slot.Version = bStreamable ? StreamableVersion : ResidentVersion;
 	}
 	if (!AddResource(MoveTemp(Slot)))
 	{

@@ -116,7 +116,7 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), 5, BuildTexture, TextureSettings},
+    {TEXT("Texture"), 6, BuildTexture, TextureSettings},
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},

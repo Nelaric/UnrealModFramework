@@ -9,13 +9,15 @@
 /// Independent encoders for row-major 4x4 texture blocks.
 namespace ModContent::Texture::Blocks
 {
-/** @brief Encodes the four-color RGB portion of BC1 or BC3.
+/** @brief Encodes the RGB portion of an opaque BC1 or BC3 block.
  * @param Colors Sixteen input texels. Alpha is ignored.
+ * @param bAllowMidpoint True for BC1, false for BC3.
  * @param[out] Output Eight bytes of little-endian block storage.
  * @pre The caller supplies a complete block and writable output.
- * @post The first RGB565 endpoint exceeds the second.
+ * @post BC3 endpoints are strictly descending. A BC1 block with
+ * ascending or equal endpoints never uses the transparent selector.
  */
-void EncodeColor(const FColor* Colors, uint8* Output);
+void EncodeColor(const FColor* Colors, bool bAllowMidpoint, uint8* Output);
 
 /** @brief Encodes a BC3 alpha block or one BC4 or BC5 component.
  * @param Colors Sixteen input texels.

@@ -3,7 +3,8 @@
  * @brief Fits BC endpoints and selects indices in decoded byte space.
  * @details Each worker keeps its candidates and fit statistics on the
  * stack. Integer arithmetic gives equal scores the same tie break on
- * every target.
+ * every target. Projected clusters supply additional RGB palettes.
+ * Channel fits use an explicit search around the fitted endpoints.
  */
 #include "ModBCEncoder.h"
 
@@ -91,9 +92,14 @@ FColor Unpack565(int32 Code)
 	return FColor(Expand<5>(Code >> 11), Expand<6>((Code >> 5) & 63), Expand<5>(Code & 31));
 }
 
-FColor Interpolate(FColor A, FColor B)
+template <bool bMidpoint> int32 Interpolate(int32 A, int32 B)
 {
-	return FColor((2 * A.R + B.R) / 3, (2 * A.G + B.G) / 3, (2 * A.B + B.B) / 3);
+	return bMidpoint ? (A + B) / 2 : (2 * A + B) / 3;
+}
+
+template <bool bMidpoint> FColor Interpolate(FColor A, FColor B)
+{
+	return FColor(Interpolate<bMidpoint>(A.R, B.R), Interpolate<bMidpoint>(A.G, B.G), Interpolate<bMidpoint>(A.B, B.B));
 }
 
 FEndpoints FourColorOrder(int32 First, int32 Last)
@@ -115,12 +121,12 @@ FEndpoints FourColorOrder(int32 First, int32 Last)
 	return {A, B};
 }
 
-FBlock ScoreColor(const FColor* Colors, FEndpoints Codes, bool bSolid)
+template <bool bMidpoint> FBlock ScoreColor(const FColor* Colors, FEndpoints Codes, bool bSolid)
 {
 	const FColor A = Unpack565(Codes.A);
 	const FColor B = Unpack565(Codes.B);
-	const FColor C = Interpolate(A, B);
-	const FColor D = Interpolate(B, A);
+	const FColor C = Interpolate<bMidpoint>(A, B);
+	const FColor D = Interpolate<bMidpoint>(B, A);
 	const int32 Count = bSolid ? 1 : 16;
 	uint32 Indices = 0;
 	int32 Error = 0;
@@ -129,7 +135,12 @@ FBlock ScoreColor(const FColor* Colors, FEndpoints Codes, bool bSolid)
 		// A selector in the low two bits makes ties favor earlier entries.
 		const FColor Pixel = Colors[I];
 		const int32 End = FMath::Min(Distance(Pixel, A) * 4, Distance(Pixel, B) * 4 + 1);
-		const int32 Mid = FMath::Min(Distance(Pixel, C) * 4 + 2, Distance(Pixel, D) * 4 + 3);
+		// Selector three would be transparent in BC1 midpoint mode.
+		int32 Mid = Distance(Pixel, C) * 4 + 2;
+		if (!bMidpoint)
+		{
+			Mid = FMath::Min(Mid, Distance(Pixel, D) * 4 + 3);
+		}
 		const int32 Best = FMath::Min(End, Mid);
 		Error += Best >> 2;
 		Indices |= static_cast<uint32>(Best & 3) << (2 * I);
@@ -150,6 +161,14 @@ struct FCluster
 	int32 R;
 	int32 G;
 	int32 B;
+
+	void Add(FColor Pixel)
+	{
+		++Count;
+		R += Pixel.R;
+		G += Pixel.G;
+		B += Pixel.B;
+	}
 };
 
 // The sum of squared samples cancels between candidates.
@@ -158,7 +177,8 @@ int32 Residual(int32 Count, int32 Sum, int32 Decoded)
 	return (Count * Decoded - 2 * Sum) * Decoded;
 }
 
-template <int32 Bits> FEndpoints FitComponent(const FCluster* Groups, int32 FCluster::*Component, FNormalMatrix Matrix)
+template <int32 Bits, bool bMidpoint>
+FEndpoints FitComponent(const FCluster* Groups, int32 FCluster::*Component, FNormalMatrix Matrix)
 {
 	const int32 S0 = Groups[0].*Component;
 	const int32 S1 = Groups[1].*Component;
@@ -168,9 +188,12 @@ template <int32 Bits> FEndpoints FitComponent(const FCluster* Groups, int32 FClu
 	const int32 Determinant = Matrix.Determinant();
 	const bool bSingleGroup = Determinant == 0;
 	// A singular fit has one occupied entry. Bracket its mean and
-	// target selector two across all components to allow thirds.
-	const FEndpoints Targets =
-	    bSingleGroup ? FEndpoints{Sum, Sum} : Matrix.Numerators(3 * (3 * S0 + 2 * S2 + S3), 3 * (3 * S1 + S2 + 2 * S3));
+	// target selector two across all components. In midpoint mode
+	// group three is always empty.
+	constexpr int32 Steps = bMidpoint ? 2 : 3;
+	const FEndpoints Targets = bSingleGroup ? FEndpoints{Sum, Sum}
+	                                        : Matrix.Numerators(Steps * (Steps * S0 + (Steps - 1) * S2 + S3),
+	                                                            Steps * (Steps * S1 + S2 + (Steps - 1) * S3));
 	const int32 Scale = (bSingleGroup ? 16 : Determinant) * 255;
 	constexpr int32 Mask = (1 << Bits) - 1;
 	const int32 LowerA = FMath::Clamp(Targets.A * Mask / Scale, 0, Mask - 1);
@@ -186,8 +209,8 @@ template <int32 Bits> FEndpoints FitComponent(const FCluster* Groups, int32 FClu
 		const int32 CodeB = LowerB + (Pair >> 1);
 		const int32 A = Expand<Bits>(CodeA);
 		const int32 B = Expand<Bits>(CodeB);
-		const int32 C = (2 * A + B) / 3;
-		const int32 D = (A + 2 * B) / 3;
+		const int32 C = Interpolate<bMidpoint>(A, B);
+		const int32 D = Interpolate<bMidpoint>(B, A);
 		const int32 Error = bSingleGroup ? Residual(16, Sum, C)
 		                                 : Residual(Groups[0].Count, S0, A) + Residual(Groups[1].Count, S1, B) +
 		                                       Residual(Groups[2].Count, S2, C) + Residual(Groups[3].Count, S3, D);
@@ -200,33 +223,141 @@ template <int32 Bits> FEndpoints FitComponent(const FCluster* Groups, int32 FClu
 	return Best;
 }
 
-FEndpoints FitColor(const FColor* Colors, uint32 Indices, bool bSolid)
+template <bool bMidpoint> FEndpoints FitGroups(const FCluster* Groups)
+{
+	// Thirds use (3,0), (0,3), (2,1), (1,2). Halves use
+	// (2,0), (0,2), (1,1), leaving the last group empty.
+	constexpr int32 Steps = bMidpoint ? 2 : 3;
+	constexpr int32 Mix = Steps - 1;
+	const FNormalMatrix Matrix = {Steps * Steps * Groups[0].Count + Mix * Mix * Groups[2].Count + Groups[3].Count,
+	                              Mix * (Groups[2].Count + Groups[3].Count),
+	                              Steps * Steps * Groups[1].Count + Groups[2].Count + Mix * Mix * Groups[3].Count};
+	const FEndpoints R = FitComponent<5, bMidpoint>(Groups, &FCluster::R, Matrix);
+	const FEndpoints G = FitComponent<6, bMidpoint>(Groups, &FCluster::G, Matrix);
+	const FEndpoints B = FitComponent<5, bMidpoint>(Groups, &FCluster::B, Matrix);
+	const int32 ACode = (R.A << 11) | (G.A << 5) | B.A;
+	const int32 BCode = (R.B << 11) | (G.B << 5) | B.B;
+	if (bMidpoint)
+	{
+		return {FMath::Min(ACode, BCode), FMath::Max(ACode, BCode)};
+	}
+	return FourColorOrder(ACode, BCode);
+}
+
+template <bool bMidpoint> bool TryGroups(const FColor* Colors, const FCluster* Groups, bool bSolid, FBlock& Best)
+{
+	const FEndpoints Fit = FitGroups<bMidpoint>(Groups);
+	const uint32 Pair = static_cast<uint32>(Fit.A) | (static_cast<uint32>(Fit.B) << 16);
+	if (Pair == static_cast<uint32>(Best.Bits))
+	{
+		return false;
+	}
+	const FBlock Candidate = ScoreColor<bMidpoint>(Colors, Fit, bSolid);
+	if (Candidate.Error >= Best.Error)
+	{
+		return false;
+	}
+	Best = Candidate;
+	return true;
+}
+
+template <bool bMidpoint> bool RefineColor(const FColor* Colors, FBlock& Best)
 {
 	FCluster Groups[4] = {};
-	if (bSolid)
+	const uint32 Indices = static_cast<uint32>(Best.Bits >> 32);
+	for (int32 I = 0; I < 16; ++I)
 	{
-		Groups[0] = {16, 16 * Colors[0].R, 16 * Colors[0].G, 16 * Colors[0].B};
+		Groups[(Indices >> (2 * I)) & 3].Add(Colors[I]);
 	}
-	else
+	return TryGroups<bMidpoint>(Colors, Groups, false, Best);
+}
+
+/// Integer direction through the block's RGB samples.
+struct FAxis
+{
+	int32 R, G, B;
+
+	int32 Project(FColor Color) const
 	{
-		for (int32 I = 0; I < 16; ++I)
-		{
-			FCluster& Group = Groups[(Indices >> (2 * I)) & 3];
-			++Group.Count;
-			Group.R += Colors[I].R;
-			Group.G += Colors[I].G;
-			Group.B += Colors[I].B;
-		}
+		return Color.R * R + Color.G * G + Color.B * B;
+	}
+};
+
+// One covariance power iteration reduces the influence of isolated
+// extrema. Center after summing, using 64 bits for the product of sums.
+FAxis PrincipalAxis(const FColor* Colors, FColor First, FColor Last)
+{
+	const FAxis Chord{First.R - Last.R, First.G - Last.G, First.B - Last.B};
+	FAxis Axis{};
+	FCluster Sum{};
+	int32 Total = 0;
+	for (int32 I = 0; I < 16; ++I)
+	{
+		const FColor Color = Colors[I];
+		const int32 Projection = Chord.Project(Color);
+		Sum.Add(Color);
+		Total += Projection;
+		// Each component is bounded by 16 * 3 * 255^3.
+		Axis.R += Color.R * Projection;
+		Axis.G += Color.G * Projection;
+		Axis.B += Color.B * Projection;
+	}
+	Axis.R -= static_cast<int32>(int64(Sum.R) * Total / 16);
+	Axis.G -= static_cast<int32>(int64(Sum.G) * Total / 16);
+	Axis.B -= static_cast<int32>(int64(Sum.B) * Total / 16);
+
+	// Bound the next projections by using at most eight bits per axis.
+	const int32 Peak = FMath::Max(FMath::Abs(Axis.R), FMath::Max(FMath::Abs(Axis.G), FMath::Abs(Axis.B)));
+	const int32 Scale = 1 + Peak / 256;
+	return {Axis.R / Scale, Axis.G / Scale, Axis.B / Scale};
+}
+
+void FitProjected(const FColor* Colors, FColor First, FColor Last, bool bAllowMidpoint, FBlock& Best)
+{
+	const FAxis Axis = PrincipalAxis(Colors, First, Last);
+	int32 Positions[16];
+	int32 Low = Axis.Project(First);
+	int32 High = Low;
+	for (int32 I = 0; I < 16; ++I)
+	{
+		Positions[I] = Axis.Project(Colors[I]);
+		Low = FMath::Min(Low, Positions[I]);
+		High = FMath::Max(High, Positions[I]);
+	}
+	const int32 Span = High - Low;
+	if (!Span)
+	{
+		return;
 	}
 
-	// Selector weights in thirds are (3,0), (0,3), (2,1), (1,2).
-	const FNormalMatrix Matrix = {9 * Groups[0].Count + 4 * Groups[2].Count + Groups[3].Count,
-	                              2 * (Groups[2].Count + Groups[3].Count),
-	                              9 * Groups[1].Count + Groups[2].Count + 4 * Groups[3].Count};
-	const FEndpoints R = FitComponent<5>(Groups, &FCluster::R, Matrix);
-	const FEndpoints G = FitComponent<6>(Groups, &FCluster::G, Matrix);
-	const FEndpoints B = FitComponent<5>(Groups, &FCluster::B, Matrix);
-	return FourColorOrder((R.A << 11) | (G.A << 5) | B.A, (R.B << 11) | (G.B << 5) | B.B);
+	// Uniform bins seed inset endpoints. Unlike nearest-palette
+	// assignment, each end bin gets a full share of a smooth ramp.
+	FCluster Thirds[4]{};
+	FCluster Halves[4]{};
+	constexpr int32 FourSelectors[] = {0, 2, 3, 1};
+	constexpr int32 ThreeSelectors[] = {0, 2, 1};
+	for (int32 I = 0; I < 16; ++I)
+	{
+		const int32 X = Positions[I] - Low;
+		const int32 Bin = (4 * X > Span) + (2 * X > Span) + (4 * X > 3 * Span);
+		Thirds[FourSelectors[Bin]].Add(Colors[I]);
+		if (bAllowMidpoint)
+		{
+			const int32 Group = (3 * X > Span) + (3 * X > 2 * Span);
+			Halves[ThreeSelectors[Group]].Add(Colors[I]);
+		}
+	}
+	if (TryGroups<false>(Colors, Thirds, false, Best) && Best.Error)
+	{
+		RefineColor<false>(Colors, Best);
+	}
+	if (bAllowMidpoint && Best.Error)
+	{
+		if (TryGroups<true>(Colors, Halves, false, Best) && Best.Error)
+		{
+			RefineColor<true>(Colors, Best);
+		}
+	}
 }
 
 template <bool bSixValues> FBlock ScoreChannel(const int32* Samples, FEndpoints Codes)
@@ -311,32 +442,65 @@ template <bool bSixValues> FBlock FitChannel(const int32* Samples, FEndpoints Co
 	}
 	return Best;
 }
+
+// Moving one endpoint by one unit can change several truncated palette
+// entries at once. Score both neighbors of each fitted endpoint.
+template <bool bSixValues> void RefineChannel(const int32* Samples, FBlock& Best)
+{
+	for (int32 Coordinate = 0; Coordinate < 2 && Best.Error; ++Coordinate)
+	{
+		const FEndpoints Base{static_cast<uint8>(Best.Bits), static_cast<uint8>(Best.Bits >> 8)};
+		for (int32 Delta : {-1, 1})
+		{
+			FEndpoints Codes = Base;
+			int32& Value = Coordinate ? Codes.B : Codes.A;
+			Value += Delta;
+			if (Value < 0 || Value > 255 || (Codes.A <= Codes.B) != bSixValues)
+			{
+				continue;
+			}
+			const FBlock Candidate = ScoreChannel<bSixValues>(Samples, Codes);
+			if (Candidate.Error < Best.Error)
+			{
+				Best = Candidate;
+			}
+		}
+	}
+}
 } // namespace BC
 
-void EncodeColor(const FColor* Colors, uint8* Output)
+void EncodeColor(const FColor* Colors, bool bAllowMidpoint, uint8* Output)
 {
-	// Preserve the farthest pair as the baseline, including gradients
-	// whose components vary in opposite directions.
+	// Keep the original farthest-pair fit as a baseline. A projected
+	// fit can only replace it after reducing the decoded error.
 	const FColor First = BC::Farthest(Colors, Colors[0]);
 	const bool bSolid = BC::Distance(First, Colors[0]) == 0;
 	const FColor Last = bSolid ? First : BC::Farthest(Colors, First);
-	BC::FEndpoints Codes = BC::FourColorOrder(BC::Pack565(First), BC::Pack565(Last));
-	BC::FBlock Best = BC::ScoreColor(Colors, Codes, bSolid);
-	const int32 Passes = bSolid ? 1 : 2;
-	for (int32 Pass = 0; Pass < Passes && Best.Error != 0; ++Pass)
+	const BC::FEndpoints Codes = BC::FourColorOrder(BC::Pack565(First), BC::Pack565(Last));
+	BC::FBlock Best = BC::ScoreColor<false>(Colors, Codes, bSolid);
+	if (bSolid && Best.Error)
 	{
-		const BC::FEndpoints Fit = BC::FitColor(Colors, static_cast<uint32>(Best.Bits >> 32), bSolid);
-		if (Fit.A == Codes.A && Fit.B == Codes.B)
+		BC::FCluster Groups[4]{};
+		Groups[0] = {16, 16 * First.R, 16 * First.G, 16 * First.B};
+		BC::TryGroups<false>(Colors, Groups, true, Best);
+		if (bAllowMidpoint && Best.Error)
 		{
-			break;
+			BC::TryGroups<true>(Colors, Groups, true, Best);
 		}
-		const BC::FBlock Candidate = BC::ScoreColor(Colors, Fit, bSolid);
-		if (Candidate.Error >= Best.Error)
+	}
+	else if (Best.Error)
+	{
+		for (int32 Pass = 0; Pass < 2 && Best.Error; ++Pass)
 		{
-			break;
+			if (!BC::RefineColor<false>(Colors, Best))
+			{
+				break;
+			}
 		}
-		Best = Candidate;
-		Codes = Fit;
+		if (Best.Error)
+		{
+			BC::FitProjected(Colors, First, Last, bAllowMidpoint, Best);
+		}
 	}
 	BC::StoreBlock(Best.Bits, Output);
 }
@@ -375,6 +539,29 @@ void EncodeChannel(const FColor* Colors, uint8 FColor::*Channel, uint8* Output)
 		if (Six.Error < Best.Error)
 		{
 			Best = Six;
+		}
+	}
+
+	// Eight equal-width intervals place the endpoints half a bin
+	// inside the range. This also changes the selector partition.
+	const int32 Inset = (High - Low + 8) / 16;
+	if (Best.Error && Inset > 0)
+	{
+		const BC::FBlock Interior = BC::FitChannel<false>(Samples, {High - Inset, Low + Inset});
+		if (Interior.Error < Best.Error)
+		{
+			Best = Interior;
+		}
+	}
+	if (Best.Error)
+	{
+		if (static_cast<uint8>(Best.Bits) <= static_cast<uint8>(Best.Bits >> 8))
+		{
+			BC::RefineChannel<true>(Samples, Best);
+		}
+		else
+		{
+			BC::RefineChannel<false>(Samples, Best);
 		}
 	}
 	BC::StoreBlock(Best.Bits, Output);

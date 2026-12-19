@@ -3,7 +3,8 @@
  * @brief Fits direct LDR endpoints and texel weights to ASTC 4x4 blocks.
  * @details A second weight plane can preserve an independent mask or
  * normal component. Each candidate is scored after endpoint quantization
- * and weight interpolation.
+ * and weight interpolation. Discrete refinements must also preserve
+ * the error bound when interpolating sRGB texels.
  */
 #include "ModASTCEncoder.h"
 
@@ -263,6 +264,83 @@ template <int32 Channels, bool bSplit> struct TFitter
 		return Plane;
 	}
 
+	// The continuous fit rounds each endpoint independently. For a fixed
+	// selector the endpoint pair controls one decoded value. Score nearby
+	// pairs jointly, grouping texels to score each palette entry once.
+	static FPlane Polish(const FBlock& Block, const FPlane& Plane)
+	{
+		if (!Plane.Error)
+		{
+			return Plane;
+		}
+
+		int32 Counts[Count]{};
+		FPixel Sums[Count]{};
+		for (int32 I = 0; I < 16; ++I)
+		{
+			const int32 J = Plane.Index[I];
+			++Counts[J];
+			for (int32 C = Begin; C < End; ++C)
+			{
+				Sums[J].V[C] += Block.Pixels[I].V[C];
+			}
+		}
+		FEndpoints Ends = Plane.Ends;
+		bool bChanged = false;
+		for (int32 C = Begin; C < End; ++C)
+		{
+			if (Block.Sum.V[C] == 0 || Block.Sum.V[C] == 16 * 255)
+			{
+				continue;
+			}
+			const int32 Low = Plane.Ends.Low.V[C];
+			const int32 High = Plane.Ends.High.V[C];
+			const auto Residual = [&](int32 A, int32 B)
+			{
+				// The source sum of squares cancels between pairs.
+				int32 Error = 0;
+				for (int32 J = 0; J < Count; ++J)
+				{
+					const int32 Value = Interpolate(A, B, Weight(J));
+					Error += Value * (Counts[J] * Value - 2 * Sums[J].V[C]);
+				}
+				return Error;
+			};
+
+			int32 Best = Residual(Low, High);
+			// QUANT_48 levels are five to seven bytes apart. A step of
+			// five reaches the adjacent level after quantization.
+			constexpr int32 Step = bSplit ? 5 : 1;
+			const auto Neighbor = [](int32 Value)
+			{
+				const int32 Byte = FMath::Clamp(Value, 0, 255);
+				return bSplit ? Quantize(Byte).Value : Byte;
+			};
+			const int32 Lows[] = {Low, Neighbor(Low - Step), Neighbor(Low + Step)};
+			const int32 Highs[] = {High, Neighbor(High - Step), Neighbor(High + Step)};
+			for (int32 X : Lows)
+			{
+				for (int32 Y : Highs)
+				{
+					if (X == Low && Y == High)
+					{
+						continue;
+					}
+					const int32 Candidate = Residual(X, Y);
+					if (Candidate < Best)
+					{
+						Best = Candidate;
+						Ends.Low.V[C] = X;
+						Ends.High.V[C] = Y;
+						bChanged = true;
+					}
+				}
+			}
+		}
+		// Reassign selectors after all components have moved.
+		return bChanged ? Score(Block, Ends) : Plane;
+	}
+
 	static FPlane Fit(const FBlock& Block)
 	{
 		const FPixel First = Farthest(Block, Block.Pixels[0]);
@@ -439,8 +517,8 @@ void WriteSplit(const FPlane& Color, const FPlane& Scalar, int32 Component, uint
 	WriteWeights(Weights, 8, bReverse, Output);
 }
 
-// For opaque normals and colors, try a second plane for the component
-// with the largest residual. No particular normal channel is assumed.
+// The most poorly represented color channel is a candidate for
+// interpolation with its own weights.
 int32 LargestResidual(const FBlock& Block, const FPlane& Plane, bool bAlpha)
 {
 	int32 Error[3] = {};
@@ -455,6 +533,83 @@ int32 LargestResidual(const FBlock& Block, const FPlane& Plane, bool bAlpha)
 	}
 	const int32 Larger = Error[0] >= Error[1] ? 0 : 1;
 	return Error[Larger] >= Error[2] ? Larger : 2;
+}
+
+/** @brief A complete encoding with one or two weight planes.
+ * @details In a split block the selected component travels in lane
+ * three and its original lane carries alpha in the first plane.
+ */
+struct FEncoding
+{
+	FPlane Color;
+	bool bAlpha;
+	FPlane Scalar{};
+	static constexpr int32 Single = 4;
+	int32 Component = Single;
+
+	int32 Error() const
+	{
+		return Color.Error + Scalar.Error;
+	}
+
+	// sRGB uses the upper byte after interpolation with a fixed low
+	// byte of 128. Midpoint ties can differ from replicated UNorm.
+	int32 SrgbError(const FBlock& Block) const
+	{
+		int32 Sum = 0;
+		for (int32 I = 0; I < 16; ++I)
+		{
+			for (int32 C = 0; C < (bAlpha ? 4 : 3); ++C)
+			{
+				const FPlane& Plane = C == Component ? Scalar : Color;
+				const int32 Lane = C == Component ? 3 : C == 3 && Component < 3 ? Component : C;
+				const int32 Index = Plane.Index[I];
+				const int32 W = bAlpha ? FourWeights[Index] : EightWeights[Index];
+				const int32 Predicted = (Plane.Ends.Low.V[Lane] * (64 - W) + Plane.Ends.High.V[Lane] * W + 32) >> 6;
+				Sum += FMath::Square(Block.Pixels[I].V[C] - Predicted);
+			}
+		}
+		return Sum;
+	}
+
+	void Consider(const FBlock& Block, const FEncoding& Other)
+	{
+		if (Other.Error() < Error() && Other.SrgbError(Block) <= SrgbError(Block))
+		{
+			*this = Other;
+		}
+	}
+};
+
+// Swapping the sums with the texel lanes keeps the least-squares
+// targets valid. Restore the original order before comparing encodings.
+void FitSplit(FBlock& Block, int32 Component, bool bBaseline, FEncoding& Best)
+{
+	const auto SwapLanes = [&]()
+	{
+		if (Component != 3)
+		{
+			for (FPixel& Pixel : Block.Pixels)
+			{
+				Swap(Pixel.V[Component], Pixel.V[3]);
+			}
+			Swap(Block.Sum.V[Component], Block.Sum.V[3]);
+		}
+	};
+	using FColorFit = TFitter<3, true>;
+	using FScalarFit = TFitter<1, true>;
+	SwapLanes();
+	const FEncoding Original{FColorFit::Fit(Block), true, FScalarFit::Fit(Block), Component};
+	const FEncoding Improved{FColorFit::Polish(Block, Original.Color), true, FScalarFit::Polish(Block, Original.Scalar),
+	                         Component};
+	SwapLanes();
+	// Reproduce the original UNorm mode choice before adding any
+	// candidates. All further changes must also preserve sRGB error.
+	if (bBaseline && Original.Error() < Best.Error())
+	{
+		Best = Original;
+	}
+	Best.Consider(Block, Improved);
 }
 } // namespace ASTC
 
@@ -516,31 +671,43 @@ void EncodeAstc(const FColor* Colors, bool bAlpha, uint8* Output)
 			bUseAlpha = false;
 		}
 	}
-	if (bBinary && !bConstantAlpha && Best.Error > 0)
+	const bool bMask = bBinary && !bConstantAlpha;
+	if (bMask && Best.Error > 0)
 	{
 		Best = ASTC::FitMask(Block);
 	}
-	// Preserve exact constant alpha and avoid spending a second plane on
-	// opaque blocks already within two byte values RMS per component.
-	if ((!bConstantAlpha && Best.Error > 0) || (bOpaque && Best.Error > 16 * 3 * 4))
+
+	ASTC::FEncoding Selected{Best, bUseAlpha};
+	// A two-byte RMS error per RGB component triggers a search
+	// for decorrelated color channels.
+	constexpr int32 SplitThreshold = 16 * 3 * 4;
+	if ((!bConstantAlpha && Best.Error > 0) || (bOpaque && Best.Error > SplitThreshold))
 	{
 		const int32 Component = bOpaque ? ASTC::LargestResidual(Block, Best, bUseAlpha) : 3;
-		if (Component != 3)
+		ASTC::FitSplit(Block, Component, /*bBaseline=*/true, Selected);
+	}
+	if (Selected.Error() && !bMask)
+	{
+		const ASTC::FPlane Improved =
+		    bUseAlpha ? ASTC::TFitter<4, false>::Polish(Block, Best) : ASTC::TFitter<3, false>::Polish(Block, Best);
+		Selected.Consider(Block, {Improved, bUseAlpha});
+
+		// When alpha follows the color line it can share that plane.
+		// Only move constant alpha if a split endpoint holds it exactly.
+		const int32 Alpha = Block.Pixels[0].V[3];
+		if (!bOpaque && Selected.Error() > SplitThreshold && (!bConstantAlpha || ASTC::Quantize(Alpha).Value == Alpha))
 		{
-			for (ASTC::FPixel& Pixel : Block.Pixels)
-			{
-				Swap(Pixel.V[Component], Pixel.V[3]);
-			}
-			Swap(Block.Sum.V[Component], Block.Sum.V[3]);
-		}
-		const ASTC::FPlane RGB = ASTC::TFitter<3, true>::Fit(Block);
-		const ASTC::FPlane Scalar = ASTC::TFitter<1, true>::Fit(Block);
-		if (RGB.Error + Scalar.Error < Best.Error)
-		{
-			ASTC::WriteSplit(RGB, Scalar, Component, Output);
-			return;
+			const int32 Component = ASTC::LargestResidual(Block, Improved, bUseAlpha);
+			ASTC::FitSplit(Block, Component, /*bBaseline=*/false, Selected);
 		}
 	}
-	ASTC::WriteSingle(Best, bUseAlpha, Output);
+	if (Selected.Component == ASTC::FEncoding::Single)
+	{
+		ASTC::WriteSingle(Selected.Color, Selected.bAlpha, Output);
+	}
+	else
+	{
+		ASTC::WriteSplit(Selected.Color, Selected.Scalar, Selected.Component, Output);
+	}
 }
 } // namespace ModContent::Texture::Blocks

@@ -14,11 +14,45 @@
 /// Platform-independent texture inputs for the Texture resource slot.
 namespace ModContent::Texture
 {
-/** @brief Version two allows the target to stream ordinary 2D mips.
- * @details Both versions store the same complete pyramid. Version one
- * keeps ordinary mips resident and retains its virtual texture protocol.
- */
+/// Original complete pyramid with resident mip or virtual tile storage.
+inline constexpr uint32 ResidentVersion = 1;
+
+/// Ordinary 2D mips that the target may stream.
 inline constexpr uint32 StreamableVersion = 2;
+
+/// High-quality color request for resident mips or virtual tiles.
+inline constexpr uint32 HighQualityVersion = 3;
+
+/// High-quality color request for a streamable 2D pyramid.
+inline constexpr uint32 HighQualityStreamableVersion = 4;
+
+/** @brief Checks the version before decoding the fixed-width layout.
+ * @param SlotVersion Texture resource revision from the archive.
+ * @return True for revisions using the shared raw mip protocol.
+ */
+inline constexpr bool IsSupportedVersion(uint32 SlotVersion)
+{
+	return SlotVersion == ResidentVersion || SlotVersion == StreamableVersion || SlotVersion == HighQualityVersion ||
+	       SlotVersion == HighQualityStreamableVersion;
+}
+
+/** @brief Identifies ordinary mip chains eligible for streaming.
+ * @param SlotVersion Texture resource revision from the archive.
+ * @return True when streaming was allowed by the author asset.
+ */
+inline constexpr bool IsStreamableVersion(uint32 SlotVersion)
+{
+	return SlotVersion == StreamableVersion || SlotVersion == HighQualityStreamableVersion;
+}
+
+/** @brief Identifies high-quality color compression requests.
+ * @param SlotVersion Texture resource revision from the archive.
+ * @return True when the target should prefer a higher precision codec.
+ */
+inline constexpr bool IsHighQualityVersion(uint32 SlotVersion)
+{
+	return SlotVersion == HighQualityVersion || SlotVersion == HighQualityStreamableVersion;
+}
 
 /// Shapes with distinct slice and mip rules.
 enum class EShape : uint8
@@ -164,6 +198,21 @@ struct FDescription
 		return Shape == EShape::Volume ? FMath::Max(Slices >> Level, 1) : Slices;
 	}
 };
+
+/// UE 5.6 ImageCore BGRA8 ordinal used by the portable wire format.
+inline constexpr uint8 BGRA8Format = 1;
+
+/** @brief Checks the pixel layout required by high-quality slots.
+ * @param Desc Raw mip description decoded or prepared by the SDK.
+ * @return True for GPU color planes stored as linear or sRGB BGRA8.
+ * @details RGB omits alpha when compressing. RGBA retains it.
+ */
+inline bool IsHighQualityColor(const FDescription& Desc)
+{
+	return Desc.Format == BGRA8Format && (Desc.Usage == EUsage::RGB || Desc.Usage == EUsage::RGBA) &&
+	       (Desc.Gamma == static_cast<uint8>(EGammaSpace::Linear) ||
+	        Desc.Gamma == static_cast<uint8>(EGammaSpace::sRGB));
+}
 
 /** @brief Checks whether the pyramid can have a streamed mip prefix.
  * @param Desc Portable texture metadata before target mip limits.

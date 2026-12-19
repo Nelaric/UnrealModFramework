@@ -268,18 +268,14 @@ bool AllowsMipStreaming(const FPortablePackage& Package, const FPropertySpan& Sp
 		const FStringView Mode = TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
 		return Mode == TEXT("ETextureMipLoadOptions::Default") || Mode == TEXT("ETextureMipLoadOptions::AllMips");
 	}
-	if (Span.Name.Equals(TEXT("Availability"), ESearchCase::IgnoreCase))
-	{
-		return TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureAvailability")) ==
-		       TEXT("ETextureAvailability::GPU");
-	}
 	return true;
 }
 
-bool CheckTextureStreaming(const FPortablePackage& Package, const FPortableExport& Object, const FResourceSlot& Slot,
-                           TConstArrayView<FPropertySpan> Spans)
+bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExport& Object, const FResourceSlot& Slot,
+                            TConstArrayView<FPropertySpan> Spans)
 {
-	const bool bStreamable = Slot.Version == Texture::StreamableVersion;
+	const bool bStreamable = Texture::IsStreamableVersion(Slot.Version);
+	const bool bHighQuality = Texture::IsHighQualityVersion(Slot.Version);
 	if (bStreamable)
 	{
 		// Delta properties can omit NeverStream and LODGroup. Their
@@ -297,6 +293,7 @@ bool CheckTextureStreaming(const FPortablePackage& Package, const FPortableExpor
 		}
 	}
 	bool bVirtual = false;
+	bool bHasHighQualitySetting = false;
 	for (const FPropertySpan& Span : Spans)
 	{
 		if (Span.Number || Span.bSkipped)
@@ -311,6 +308,24 @@ bool CheckTextureStreaming(const FPortablePackage& Package, const FPortableExpor
 			}
 			bVirtual = Span.bBoolValue;
 		}
+		else if (bHighQuality && Span.Name.Equals(TEXT("CompressionSettings"), ESearchCase::IgnoreCase))
+		{
+			const FStringView Setting =
+			    TextureEnum(Package, Span, TEXT("ByteProperty"), TEXT("TextureCompressionSettings"));
+			if (Setting != TEXT("TC_BC7") && Setting != TEXT("TextureCompressionSettings::TC_BC7"))
+			{
+				return false;
+			}
+			bHasHighQualitySetting = true;
+		}
+		else if ((bStreamable || bHighQuality) && Span.Name.Equals(TEXT("Availability"), ESearchCase::IgnoreCase))
+		{
+			if (TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureAvailability")) !=
+			    TEXT("ETextureAvailability::GPU"))
+			{
+				return false;
+			}
+		}
 		else if (bStreamable && !AllowsMipStreaming(Package, Span))
 		{
 			return false;
@@ -319,7 +334,7 @@ bool CheckTextureStreaming(const FPortablePackage& Package, const FPortableExpor
 	FMemoryReader Reader(Slot.Input, true);
 	Texture::FDescription Description;
 	Description.Serialize(Reader);
-	return !Reader.IsError() && bVirtual == (Description.TileSize != 0);
+	return !Reader.IsError() && bVirtual == (Description.TileSize != 0) && (!bHighQuality || bHasHighQualitySetting);
 }
 
 bool CheckNavigation(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans)
@@ -391,9 +406,9 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 			Error = TEXT("The body collision rule disagrees with its geometry.");
 			return false;
 		}
-		if (Slot.Kind == TEXT("Texture") && !CheckTextureStreaming(Package, Object, Slot, Spans))
+		if (Slot.Kind == TEXT("Texture") && !CheckTextureProperties(Package, Object, Slot, Spans))
 		{
-			Error = TEXT("Texture streaming properties disagree with the mip layout.");
+			Error = TEXT("Texture compression or streaming properties disagree with the mip layout.");
 			return false;
 		}
 		if (Slot.Kind == Sound::SourceBusKind && !CheckSourceBus(Package, Object, Spans, Slot))

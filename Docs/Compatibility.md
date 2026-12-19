@@ -56,6 +56,12 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Mixed | All declared executors must be present. A mismatched cook target, incompatible portable contract or failed native build rejects the entire package before execution. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 
+## Portable textures
+
+The archive carries the original mip pixels and the texture's compression intent. The game chooses a format supported by the active renderer. A high-quality color texture authored with UE's BC7 setting uses BC7 on compatible targets. For other targets the game chooses a supported alternative such as ASTC or ETC2, or keeps the pixels uncompressed when the block layout is unsuitable. No platform selection is needed in the author project.
+
+High-quality color textures use texture resource revision 3 for resident mips or virtual tiles and revision 4 for streamable mips. Existing revisions 1 and 2 remain readable. Lossy encoders can produce slightly different colors from the native UE cook.
+
 ## Portable material expressions
 
 The experimental SDK supports a subset of surface graphs backed by shaders cooked into the game. For single-sided opaque surfaces, numeric graphs can drive Base Color and Roughness on Default Lit materials or Emissive Color on Unlit materials. Material instances keep their scalar and vector parameter overrides. An opaque Unlit material may also sample a color texture directly at UV0.
