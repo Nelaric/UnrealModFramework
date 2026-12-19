@@ -130,12 +130,12 @@ struct FPackageSelection
 	TMap<FString, FString> ExpectedArchives;
 };
 
-/// Shared gameplay identity across compatible targets for a release.
+/// Base game release metadata used by the network handshake.
 struct FGameplayRelease
 {
-	/// Stable ID shared by compatible target artifacts.
+	/// Published base game version.
 	FString ReleaseId;
-	/// Stable gameplay identity across per-platform builds.
+	/// Base asset registry SHA-256 from the installed game release.
 	FString CompatibilityDigest;
 };
 
@@ -151,8 +151,6 @@ struct FLoadPolicy
 	FPackageSelection Selection;
 	/// Per-Mod grant limits. An empty map allows published capabilities.
 	TMap<FString, TSet<FName>> Grants;
-	/// Host-published gameplay release identities keyed by archive SHA-256.
-	TMap<FString, FGameplayRelease> GameplayReleases;
 };
 
 /** @brief One automatic callback requested by an implementation. The host
@@ -225,9 +223,6 @@ struct FMountedPackage
 	FPackageExtensions Extensions;
 	/// Capabilities granted by the policy that admitted this archive.
 	TSet<FName> GrantedCapabilities;
-	/** @brief Stable identity across target-specific files of the same release.
-	 */
-	FGameplayRelease GameplayRelease;
 	/// Whether the admission policy requires this package to be present.
 	bool bRequiredByHost = false;
 	/// Whether the admission policy permits published capabilities by default.

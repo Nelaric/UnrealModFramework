@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModExtensionSession.cpp
- * @brief Checks host contracts and ordered gameplay releases before
+ * @brief Checks the base game, host contracts and ordered Mod GUIDs before
  * accepting a World plan.
  */
 #include "ModExtensionSession.h"
@@ -16,8 +16,6 @@
 #include "Net/DataChannel.h"
 #include "Misc/NetworkVersion.h"
 #include "Misc/PackageName.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
-#include "Serialization/JsonWriter.h"
 
 namespace Mod::Extension
 {
@@ -25,28 +23,9 @@ namespace
 {
 constexpr uint8 PlanMessage = 0xB6;
 constexpr uint8 AcknowledgmentMessage = 0xB7;
-constexpr int32 Protocol = 0;
+constexpr int32 Protocol = 1;
 constexpr int32 DigestLength = 64;
 constexpr TCHAR LoginKey[] = TEXT("UMF");
-
-// Keep GUID, release and version boundaries unambiguous in the shared gameplay identity.
-bool AppendGuidRelease(const Mod::Loader::FMountedPackage& Package, FString& Identity)
-{
-	FString Row;
-	const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Row);
-	Writer->WriteObjectStart();
-	Writer->WriteValue(TEXT("guid"), Package.ModId);
-	Writer->WriteValue(TEXT("version"), Package.Version);
-	Writer->WriteValue(TEXT("release"), Package.GameplayRelease.ReleaseId);
-	Writer->WriteValue(TEXT("compatibility"), Package.GameplayRelease.CompatibilityDigest);
-	Writer->WriteObjectEnd();
-	if (!Writer->Close())
-	{
-		return false;
-	}
-	Identity += Row + TEXT("\n");
-	return true;
-}
 
 bool IsDigest(const FString& Value)
 {
@@ -90,7 +69,7 @@ FString FModNetworkHandshake::GetContractDigest()
 	return Mod::Loader::HashPackagePlan(Data);
 }
 
-static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPackage*> Packages)
+static FString GetLoginDigest(TConstArrayView<const Mod::Loader::FMountedPackage*> Packages)
 {
 	Mod::Loader::FGameplayRelease Release;
 	if (!Mod::Loader::IModLoaderModule::ReadGameplayRelease(Release))
@@ -99,15 +78,12 @@ static FString GetReleaseDigest(TConstArrayView<const Mod::Loader::FMountedPacka
 	}
 	const FString Contract = FModNetworkHandshake::GetContractDigest();
 	FString Identity = Release.ReleaseId + TEXT("|") + Release.CompatibilityDigest + TEXT("|") + Contract + TEXT("\n");
-	for (const auto* Item : Packages)
+	for (const auto* Package : Packages)
 	{
-		const auto& Package = *Item;
-		if (!Package.Guid.IsValid() || !AppendGuidRelease(Package, Identity))
-		{
-			return {};
-		}
+		// Session admission and pending login both validate ModId as canonical GUID digits.
+		Identity += Package->ModId;
+		Identity += TEXT("\n");
 	}
-	// Platform archives have different SHA-256 values. The login plan uses the published release identity.
 	return Mod::Loader::HashPackagePlan(Identity);
 }
 
@@ -156,7 +132,7 @@ FString FModNetworkHandshake::MakeLoginOption(const UModExtensionSubsystem* Exte
 			Selected.Add(Candidates[Index]);
 		}
 	}
-	const FString Digest = GetReleaseDigest(Selected);
+	const FString Digest = GetLoginDigest(Selected);
 	return Digest.IsEmpty() ? FString()
 	                        : FString::Printf(TEXT("%s=%d.%u.%s"), LoginKey, Protocol,
 	                                          FNetworkVersion::GetLocalNetworkVersion(), *Digest);
@@ -189,7 +165,7 @@ bool FModNetworkHandshake::VerifyLogin(const UModExtensionSubsystem& Extensions,
 	{
 		Selected.Add(Mod.Package.Get());
 	}
-	const FString ServerDigest = GetReleaseDigest(Selected);
+	const FString ServerDigest = GetLoginDigest(Selected);
 	if (ServerDigest.IsEmpty())
 	{
 		Error = TEXT("UMF_INVALID_SERVER_BASE_IDENTITY");

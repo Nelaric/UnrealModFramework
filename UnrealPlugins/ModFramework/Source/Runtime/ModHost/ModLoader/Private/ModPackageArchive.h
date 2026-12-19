@@ -146,7 +146,7 @@ struct FPreparationBudget
  */
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail);
 /** @brief Checks host policy bounds and archive identity syntax.
- * @param Policy Preparation timeout, package selection and gameplay releases.
+ * @param Policy Preparation timeout and package selection.
  * @param Result Receives InvalidPolicy and the first diagnostic on failure.
  * @return True when preparation can use the policy.
  */

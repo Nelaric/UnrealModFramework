@@ -10,9 +10,15 @@
 
 ## 游戏工程
 
+**项目设置只控制通用加载行为。** `[ModLoader]` 下的 `EnabledMods`、`RequiredMods`、`PinnedArchives` 和 `PinnedVersions` 已停止生效。如果旧配置用这些键限制了加载范围，升级前请把选择移到玩家配置方案或运行时的 `FLoadPolicy::Selection`。内置扫描默认会选中所有合格包。
+
+**联机和读档按 GUID 识别 Mod。** 删除旧的 `GameplayReleases` 和 `NetworkBaseCompatibilitySha256` 配置。握手协议已升级到 1，客户端与服务端需一起升级，游戏发行元数据中的 `baseRegistrySha256` 必须有效且两端一致。版本号不同的同一 Mod 仍可能通过握手，需要精确版本时请通过运行时选包策略限制。旧存档的发行字段仍可读取，数据块迁移规则保持不变。
+
+如果使用了 `FLoadPolicy::GameplayReleases`、`FMountedPackage::GameplayRelease`、`FWorldPolicy::GameplayReleaseId` 或 `FModSavePolicy::AcceptOlderMod`，移除对这些成员的引用并重新编译相关宿主模块。此次变更无需重新生成作者 SDK 或重打 Mod。
+
 **归档审批改由游戏自行实现。** 加载器不再读取 `[ModLoader]` 下的 `TrustedPackageSha256` 和 `bEnforcePackageAllowlist`。即使以前两个键都没设置，升级后选中的 Cooked 包也无需固定摘要即可加载。依赖审批的游戏请在部署新版前[为所有加载入口实施自己的规则](Security.zh-CN.md#游戏需要审批时)。
 
-移除这两个配置键和对 `FLoadPolicy` 同名成员的引用，重新编译使用该结构的模块。`PinnedArchives` 和 `PinnedVersions` 仍可用于选择确切归档或版本。仅此变更无需重打已有 Mod。
+移除这两个配置键和对 `FLoadPolicy` 同名成员的引用，重新编译使用该结构的模块。仅此变更无需重打已有 Mod。
 
 | 旧接入方式 | 当前操作 |
 | --- | --- |

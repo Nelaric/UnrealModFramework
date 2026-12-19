@@ -56,41 +56,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "自动准备 World"))
 	bool bPrepareWorldAtStartup = true;
 
-	/// Select every eligible package when the enabled list is empty.
+	/// Select every eligible package during the built-in startup scan.
 	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "默认启用全部 Mod"))
 	bool bEnableAllMods = true;
-
-	/// Explicit Mod IDs that take precedence over the default selection.
-	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "启用的 Mod"))
-	TArray<FString> EnabledMods;
-
-	/// Mod IDs whose absence blocks preparation.
-	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "必需的 Mod"))
-	TArray<FString> RequiredMods;
-
-	/// Legacy Mod ID and archive digest pairs.
-	UPROPERTY(EditAnywhere, Category = ModLoader,
-	          meta = (DisplayName = "固定归档", ToolTip = "每项格式为 ModId=归档 SHA-256。"))
-	TArray<FString> PinnedArchives;
-
-	/// Mod GUID and exact version pairs.
-	UPROPERTY(EditAnywhere, Category = ModLoader,
-	          meta = (DisplayName = "固定版本", ToolTip = "每项格式为 ModId=版本号。"))
-	TArray<FString> PinnedVersions;
 
 	/// Archive and cache preparation budget in seconds.
 	UPROPERTY(EditAnywhere, Category = ModLoader,
 	          meta = (DisplayName = "加载准备超时（秒）", ClampMin = "1", ClampMax = "3600"))
 	float PreparationTimeoutSeconds = 120.0f;
-
-	/// Optional shared base compatibility digest.
-	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "联机基础兼容性 SHA-256"))
-	FString NetworkBaseCompatibilitySha256;
-
-	/// Legacy package, release ID and gameplay compatibility digest.
-	UPROPERTY(EditAnywhere, Category = ModLoader,
-	          meta = (DisplayName = "玩法发行映射", ToolTip = "每项格式为归档 SHA-256=发行 ID=兼容性 SHA-256。"))
-	TArray<FString> GameplayReleases;
 
 	/// Available scope identifiers for API exports.
 	UPROPERTY(EditAnywhere, Category = ModExportMetadata, meta = (DisplayName = "API 作用域"))

@@ -10,9 +10,15 @@ Only apply the items that match your older setup. Start from the docs at your in
 
 ## Game projects
 
+**Project settings control general loader behavior.** The loader ignores `EnabledMods`, `RequiredMods`, `PinnedArchives` and `PinnedVersions` under `[ModLoader]`. If any of these keys restricted loading, move those selections to player profiles or the runtime `FLoadPolicy::Selection` before upgrading. The built-in scan selects all eligible packages by default.
+
+**Multiplayer and saves identify Mods by GUID.** Remove the old `GameplayReleases` and `NetworkBaseCompatibilitySha256` settings. Upgrade clients and servers together to handshake protocol 1. Both sides need the same valid `baseRegistrySha256` in the game release metadata. Different versions of the same Mod can pass the handshake, so enforce any exact version requirements through runtime package selection. Existing save metadata remains readable and block migrations still apply.
+
+Remove any references to `FLoadPolicy::GameplayReleases`, `FMountedPackage::GameplayRelease`, `FWorldPolicy::GameplayReleaseId` and `FModSavePolicy::AcceptOlderMod` and rebuild affected host modules. This change alone requires no author SDK regeneration or Mod repackaging.
+
 **Archive approval has moved to game code.** The loader ignores the former `[ModLoader]` keys `TrustedPackageSha256` and `bEnforcePackageAllowlist`. Even games that left both unset now accept selected cooked packages without a digest pin. If you rely on approval, [implement it for every load path](Security.md#when-a-game-requires-approval) before deploying this update.
 
-Remove those keys and any references to the two deleted `FLoadPolicy` members, then rebuild modules that use the structure. Existing `PinnedArchives` and `PinnedVersions` still select specific revisions. This change alone requires no Mod repackaging.
+Remove those keys and any references to the two deleted `FLoadPolicy` members, then rebuild modules that use the structure. This change alone requires no Mod repackaging.
 
 | Earlier integration | Current action |
 | --- | --- |

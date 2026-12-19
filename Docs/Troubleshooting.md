@@ -51,8 +51,8 @@ Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source
 | `Untrusted` | Read `FLoadResult::Detail` for the missing capability. Compare required grants and service permissions with the entry for this Mod ID in `FLoadPolicy::Grants`. See [Permissions](Security.md). |
 | `BackendUnavailable` | Verify Pak support. In Windows Editor, turn on **Allow Cooked Content in the Editor**, avoid `-NoPak`, and pass `-UsePaks` (Pak) or `-UsePaks -UseIoStore` (IoStore). Make sure PIE is still running—a loose-file backend alone cannot mount IoStore. |
 | `Incompatible` | Compare the game ID, base release, SDK and signatures. Confirm that the game includes every required executor. Cooked packages also require matching UE patch version, cook platform, architecture and backend. |
-| `InvalidPolicy` | Check the timeout, ID, version and digest syntax in the game's selection and release settings. |
-| `NotSelected` | Check the enabled set and any pins for this Mod ID. A version pin can supersede a digest pin for the same ID. |
+| `InvalidPolicy` | Check the preparation timeout and the GUIDs, versions and digests in the runtime selection policy. |
+| `NotSelected` | Check `bEnableAllMods` for the built-in scan or review the active profile and runtime package selection. |
 | `InputUnavailable`, `InvalidArchive`, `IntegrityFailure` | Check file readability, download completeness, archive format, and digest, then re-download from a trusted source. |
 | `LimitExceeded`, `TimedOut`, `CacheFailure` | Check the reported limit, preparation time, disk space, and cache permissions; shrink package size or count if needed. |
 | `Conflict`, `PlanRejected` | Fix duplicate package roots, conflicting revisions, missing dependencies, out-of-range versions, incompatible pairs, or dependency cycles, and submit the set together. |
@@ -68,6 +68,6 @@ Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source
 
 ## Multiplayer
 
-Compare the base registry digest (or approved common digest), contracts, and gameplay releases across both peers. An empty `MakeLoginOption` usually means missing release identity. Walk through login verification, pending connection, map, client `ExpectedGameplayDigest`, readiness, and pre-Join acknowledgment in order, and reset stale handshake state before retrying. See [Integration order](GameDeveloperGuide.md#persistence-and-multiplayer).
+Compare the handshake protocol, base game version, base registry digest, generated contracts and ordered Mod GUIDs across both peers. If `MakeLoginOption` returns empty, check for a valid `baseRegistrySha256` in the game release metadata. Walk through login verification, pending connection, map, client `ExpectedGameplayDigest`, readiness and pre-Join acknowledgment in order. Reset stale handshake state before retrying. See [Integration order](GameDeveloperGuide.md#persistence-and-multiplayer).
 
 When [filing an issue](https://github.com/Nelaric/UnrealModFramework/issues/new/choose), attach the first error with surrounding log lines, repro steps, framework revision, game and SDK versions, UE build, platform, configuration, content backend, and Mod ID—with credentials and personal info removed.

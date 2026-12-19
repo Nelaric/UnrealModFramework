@@ -146,7 +146,7 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 要在 Windows PIE 里测 **Cooked 内容**，先打开 **Allow Cooked Content in the Editor**，启动参数加上 `-UsePaks`（Pak 模式）或 `-UsePaks -UseIoStore`（IoStore 模式）；如果要加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 下加一行 `s.AllowUnversionedContentInEditor=1`。纯程序包不涉及容器挂载。
 
-启用发行扩展后，`ModManagement` 负责维护安装列表和当前配置方案，把选中的路径与版本交给 `ModLoader`；`ModEnv` 再在 GameInstance 里锁定这份选择并拉起执行器。Mod ID 取作者工程 `[Mod] Guid` 的 32 位小写十六进制格式，可以用 `+PinnedVersions=<ModId>=<版本>` 固定某个版本。需要精确到文件时，改用 `+PinnedArchives=<ModId>=<sha256>`。两种固定方式都是可选项。
+启用发行扩展后，`ModManagement` 负责维护安装列表和当前配置方案，把选中的路径与版本交给 `ModLoader`。`ModEnv` 在 GameInstance 里锁定这份选择并启动执行器。Mod ID 是作者工程 `[Mod] Guid` 的 32 位小写十六进制表示。自定义加载流程可以在运行时通过 `FLoadPolicy::Selection` 指定要启用的 Mod、必需的 Mod 和具体版本或归档。
 
 **默认开放社区 Mod 无需填写 `[ModLoader]` 配置。** 本地扫描会选择顶层目录下符合条件的 `.mod`。手动导入和平台下载的包由游戏或当前配置方案选中后，交给同一个加载器。下载和更新由可选的发行扩展管理。参见[玩家安装指南](GettingStarted/Player.zh-CN.md)。
 
@@ -188,7 +188,7 @@ bool LoadSelectedMod(const FString& Path, const Mod::Loader::FLoadPolicy& Policy
 
 1. 启动扫描选中的包通过准入、API 宿主就绪后，框架会自动拉起默认的 GameInstance Mod 会话。如果游戏要自行控制包集合或授权，先把 `bPrepareWorldAtStartup=False` 关掉，在准备第一个 World 前调用 `UModAPIHostSubsystem::StartExtensionSession` 传入自己的选择。持久化 Mod 实例每个会话只会收到一次加载完成回调。
 2. 在 Game Thread 提前注册好当前 World 的提供者、启动内容槽和必需的 Patch 锚点。单机默认路径下，World 子系统的 `OnWorldBeginPlay` 会在 GameMode 启动 Actor 之前自动调用 `UModExtensionSubsystem::Prepare`。如果你要自定义 World 策略，就在第一个受 Mod 影响的玩法逻辑之前手动调 `Prepare`。对于要求 Mod 计划就绪才能开局的游戏，在 `Super::StartPlay` 之前检查 `IsReady`，并通过 `SetFailureHandler` 或 `GetFailure` 上报失败。C++ Actor 里那些需要绑定自身的初始化 Hook，放到 `Super::BeginPlay()` 返回后再调。
-3. 联机场景把握手接进连接准入：登录阶段核对发行与契约身份，等客户端确认就绪计划后再放行 Join。读档场景则在应用 World 效果前校验发行版本和必需 Mod，并为 Mod 数据和持久引用准备好迁移逻辑。
+3. 联机登录时核对游戏基础发行版、生成契约和按加载顺序排列的 Mod GUID，等客户端确认玩法计划就绪后再放行 Join。读档时先检查游戏基础发行版和必需 Mod 的 GUID，并在应用 World 效果前完成数据和引用迁移。
 4. 关闭时调用 `Stop` 停掉新回调并等在途回调排空，同时清掉游戏侧持有的引用。GameInstance 上的 Mod 状态会跨地图保留，切图后要在新 World 里重新拿绑定。等所有 World 都排空后再调 `EndExtensionSession`，运行时会先释放 Mod 实例，再释放包租约。
 
 ### 提供者与权限

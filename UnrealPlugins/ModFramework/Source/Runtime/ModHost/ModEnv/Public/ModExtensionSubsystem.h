@@ -131,10 +131,6 @@ struct FWorldPolicy
 	Mod::Loader::FPackageSelection Selection;
 	/// Optional authoritative fingerprint to match before opening gameplay.
 	FString ExpectedGameplayDigest;
-	/** @brief Resolves a selected package to a gameplay release ID.
-	 * Platform-specific archives may share a release identity.
-	 */
-	TFunction<FString(const Mod::Loader::FMountedPackage&)> GameplayReleaseId;
 	/// Optional host admission check before loading extension resources.
 	TFunction<bool(FString&)> ValidatePreparation;
 	/// Stages validated save data against resolved logical content.

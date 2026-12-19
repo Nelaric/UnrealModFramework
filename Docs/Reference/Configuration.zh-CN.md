@@ -56,23 +56,15 @@ bPrepareWorldAtStartup=True
 
 ## ModLoader
 
-默认情况下，各类 Mod 均无需归档审批。版本和摘要固定都是可选项，只约束指定的 Mod ID。旧配置的变化见[迁移说明](../Migration.zh-CN.md)。
-
-下列默认值适用于内置启动流程。绑定了启动包来源后，路径和策略由来源决定；手动调 `LoadPackage` 则按传入的 `FLoadPolicy` 走。表里的 `<id>` 是 32 位小写十六进制 Mod GUID，`<sha>` 是 64 位十六进制 SHA-256 摘要。
+下列设置控制内置启动流程。默认情况下，各类 Mod 均无需归档审批。绑定的启动包来源可以提供路径和选择策略，手动调用 `LoadPackage` 时使用传入的 `FLoadPolicy`。旧配置的变化见[迁移说明](../Migration.zh-CN.md)。
 
 | 键 | 类型与默认值 | 行为 |
 | --- | --- | --- |
 | `bLoadAtStartup` | bool，true | 未绑定启动来源时扫描本地目录。 |
 | `bWatchForChanges` | bool，true | 随本地发现一起开目录监听（移动端要求目录已存在）；会话变动可能延后到下次会话生效。 |
 | `bPrepareWorldAtStartup` | bool，true | 启动加载完后开启默认 GameInstance 会话，并在 `OnWorldBeginPlay` 自动准备单机 World。 |
-| `bEnableAllMods` | bool，true | `EnabledMods` 为空时选中所有合格包；设为 false 且列表为空时不选任何包。 |
-| `EnabledMods` | ID 数组，空 | 显式选择要启用的 Mod，会覆盖默认全选。 |
-| `RequiredMods` | ID 数组，空 | 缺其中任何一项都会阻止准备，记得把它们加进选择范围。 |
-| `PinnedArchives` | 字符串数组，空 | `<id>=<sha>`，把指定 Mod 锁死到确切归档字节。 |
-| `PinnedVersions` | 字符串数组，空 | `<id>=<版本>`，按版本锁定。两种固定规则共用同一张表且版本后生效，每个 ID 只选其一。 |
+| `bEnableAllMods` | bool，true | 内置扫描默认选中所有合格包，设为 false 时不选任何包。 |
 | `PreparationTimeoutSeconds` | float，120 | 归档和缓存准备的时间上限，1–3600 秒内的有限值。 |
-| `NetworkBaseCompatibilitySha256` | 摘要，未设置 | 获准的共同基础摘要。省略时联机退回用发行元数据里的 `baseRegistrySha256`；两边都拿不到有效摘要就无法建立基础玩法身份。 |
-| `GameplayReleases` | 字符串数组，空 | `<sha>=<发行 ID>=<兼容摘要>`，把归档映射到玩法发行版；未映射时两个字段默认都是 `<ModId>-<版本>`。 |
 
 ## 发行扩展
 

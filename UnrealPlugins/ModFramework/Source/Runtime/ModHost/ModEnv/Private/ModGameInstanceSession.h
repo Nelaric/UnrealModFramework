@@ -44,11 +44,9 @@ struct FModExtensionSession : TSharedFromThis<FModExtensionSession>
 	/// Tears down persistent extension instances in reverse startup order.
 	void ReleaseInstances();
 
-	/** @brief Checks the GUID binding and published release
-	 * before activation or login.
+	/** @brief Checks the GUID and version before activation or login.
 	 * @param Package Archive already admitted by ModLoader.
-	 * @return True when the package and its gameplay release are valid for this
-	 * host.
+	 * @return True when ModId is the canonical GUID and the version is present.
 	 */
 	static bool SupportsPackage(const Mod::Loader::FMountedPackage& Package);
 
