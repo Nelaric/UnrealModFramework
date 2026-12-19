@@ -13,8 +13,9 @@ public class ModWASM : ModuleRules
 	public ModWASM(ReadOnlyTargetRules Target)
 		: base(Target)
 	{
+		ModEnv.RegisterAuthoring(this, "Wasm", "Authoring", "Mod::Editor::FWasmAuthoring");
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.AddRange(new[] { "Core", "ModEnv" });
+		PrivateDependencyModuleNames.AddRange(new[] { "Core", "ModEnv", "Json" });
 		string mode = Environment.GetEnvironmentVariable("UMF_WITH_WASMTIME");
 		if (mode is not (null or "" or "0" or "1"))
 		{

@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "Common/Hash/Hash.h"
 #include "SDK/Manifest/JsonDocument.h"
 #include "SDK/Manifest/PortableNames.h"
 
@@ -17,6 +18,47 @@
 
 namespace Mod::SDKTool
 {
+/** @brief Name shared by the reflected payload and its typed Hook adapters.
+ * @param Channel Published Hook signature including its payload layout.
+ * @return Stable struct name shared by both SDK projections.
+ */
+inline std::string NativeHookPayload(const nlohmann::json& Channel)
+{
+	return "FModHookPayload_" + Mod::BuildTool::Hash::HashBytes(JsonDocument::Text(Channel, "id")).substr(0, 16);
+}
+
+/** @brief Project integer widths without a Blueprint pin onto a wider
+ * integer. Preserve uint64 bits in int64.
+ * @param Type Scalar type published by the native Hook.
+ * @return The Blueprint pin type used for the supplied scalar.
+ */
+inline std::string BlueprintScalar(const std::string& Type)
+{
+	if (Type == "int8" || Type == "int16" || Type == "uint16")
+	{
+		return "int32";
+	}
+	return Type == "uint32" || Type == "uint64" ? "int64" : Type;
+}
+
+/** @brief Enumerate the exact wire layout including the reserved byte for a
+ * void return.
+ * @param Channel Published Hook signature including its payload layout.
+ * @return Ordered argument fields and the result slot.
+ */
+inline std::vector<std::pair<std::string, std::string>> NativeHookFields(const nlohmann::json& Channel)
+{
+	const auto& Payload = Channel.at("payload");
+	std::vector<std::pair<std::string, std::string>> Fields;
+	for (const auto& Arg : Payload.at("arguments"))
+	{
+		Fields.emplace_back("Arg" + std::to_string(Fields.size()), Arg.get<std::string>());
+	}
+	const auto Result = JsonDocument::Text(Payload, "result");
+	Fields.emplace_back(Result == "void" ? "Reserved" : "Result", Result == "void" ? "uint8" : Result);
+	return Fields;
+}
+
 /** @brief Returns the public include name for an exported behavior.
  * @param NativeName Native name supplied for the current operation.
  * @param bBlueprintProjection Whether to apply the blueprint projection
@@ -44,7 +86,7 @@ inline std::string EditorBehaviorClassName(std::string_view PublicHeader)
  */
 inline std::map<std::string, std::string> EditorBehaviorAliases(const nlohmann::json& Contract)
 {
-	if (Contract.value("nativeAuthoringVersion", -1) != 0)
+	if (Contract.value("nativeAuthoringVersion", -1) != 1)
 	{
 		return {};
 	}

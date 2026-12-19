@@ -9,6 +9,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ModArchiveWriter.h"
+#include "ModAuthorServices.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -183,7 +184,8 @@ TArray<FString> FindModuleSources(const FString& Root, const FString& SDKHeaders
 					continue;
 				}
 				const FString SDKFile = FPaths::ConvertRelativePathToFull(SDKHeaders, Include);
-				if (FPaths::IsUnderDirectory(SDKFile, SDKHeaders) && FPaths::FileExists(SDKFile))
+				if ((Include.StartsWith(TEXT("Services/")) && Include.EndsWith(TEXT(".h"))) ||
+				    (FPaths::IsUnderDirectory(SDKFile, SDKHeaders) && FPaths::FileExists(SDKFile)))
 				{
 					Selected.Add(File);
 					continue;
@@ -229,6 +231,9 @@ struct FNativeClass
 	bool bAbstract = false;
 	TMap<FString, FString> Properties;
 	TArray<FString> Functions;
+	FString ServiceName;
+	FString Implements;
+	TArray<Env::FOperationDesc> Services;
 	// Candidates are filtered against the direct SDK parent's published methods.
 	TSet<FString> NullaryMethods;
 };
@@ -329,6 +334,92 @@ private:
 		return Value;
 	}
 
+	FString ServiceType(int32& Index) const
+	{
+		const FString Name = Identifier(Index++);
+		if (Name == TEXT("TModServiceObject"))
+		{
+			Consume(Index, TEXT("<"));
+			const auto Class = Identifier(Index++);
+			Consume(Index, TEXT(">"));
+			return TEXT("view:") + Class;
+		}
+		return Name == TEXT("FString") ? TEXT("string") : Name;
+	}
+
+	void ReadService(FNativeClass& Class, int32& Index) const
+	{
+		const int32 Start = Index;
+		Index += 3; // UFUNCTION ( ModService
+		bool bAsync = false;
+		while (Token(Index) == TEXT(","))
+		{
+			++Index;
+			const FString Key = Identifier(Index++);
+			if (Key == TEXT("Async"))
+			{
+				Check(!bAsync, Index, TEXT("Duplicate async service marker."));
+				bAsync = true;
+				continue;
+			}
+			Check(Key == TEXT("Name") || Key == TEXT("Implements"), Index, TEXT("Invalid service specifier."));
+			Consume(Index, TEXT("="));
+			FString& Value = Key == TEXT("Name") ? Class.ServiceName : Class.Implements;
+			FString Current = Token(Index++);
+			if (Current.StartsWith(TEXT("\"")) && Current.EndsWith(TEXT("\"")) && Current.Len() > 2)
+			{
+				Current = Current.Mid(1, Current.Len() - 2);
+			}
+			Check(IsIdentifier(Current) && (Value.IsEmpty() || Value == Current), Index,
+			      TEXT("Expected one stable identifier per service class."));
+			Value = Current;
+		}
+		Consume(Index, TEXT(")"));
+		if (Token(Index) == TEXT("virtual"))
+		{
+			++Index;
+		}
+		auto& Method = Class.Services.AddDefaulted_GetRef();
+		Method.bAsync = bAsync;
+		Method.Result = ServiceType(Index);
+		Method.Name = Identifier(Index++);
+		Consume(Index, TEXT("("));
+		bool bCompletion = false;
+		while (Token(Index) != TEXT(")"))
+		{
+			Check(!bCompletion, Index, TEXT("The completion must be the last parameter."));
+			if (Token(Index) == TEXT("TModServiceCompletion"))
+			{
+				Check(bAsync && Method.Result == TEXT("void"), Index,
+				      TEXT("Async service methods must return void and accept a typed completion."));
+				++Index;
+				Consume(Index, TEXT("<"));
+				Method.Result = ServiceType(Index);
+				Consume(Index, TEXT(">"));
+				Identifier(Index++);
+				bCompletion = true;
+			}
+			else
+			{
+				const bool bConst = Token(Index) == TEXT("const");
+				Index += int32(bConst);
+				auto& Parameter = Method.Inputs.AddDefaulted_GetRef();
+				Parameter.Type = ServiceType(Index);
+				if (bConst)
+				{
+					Consume(Index, TEXT("&"));
+				}
+				Parameter.Name = Identifier(Index++);
+			}
+			if (Token(Index) != TEXT(")"))
+			{
+				Consume(Index, TEXT(","));
+			}
+		}
+		++Index;
+		Check(bCompletion == bAsync, Start, TEXT("An async service requires TModServiceCompletion<T>."));
+	}
+
 	// Only class-scope void declarations are candidates. Calls in function bodies,
 	// unrelated identifiers and methods belonging to siblings do not register.
 	void CollectMethod(FNativeClass& Class, int32 Index) const
@@ -373,6 +464,11 @@ private:
 			}
 			else if (Value == TEXT("UFUNCTION"))
 			{
+				if (Token(Index + 1) == TEXT("(") && Token(Index + 2) == TEXT("ModService"))
+				{
+					ReadService(Class, Index);
+					continue;
+				}
 				Specifier(Index);
 				const int32 Start = Index;
 				while (Index < End && Token(Index) != TEXT("(") && Token(Index) != TEXT(";") &&
@@ -486,16 +582,181 @@ void Snapshot(const FString& File, const FString& Relative, FModNativeSources& S
 	OutFiles.Add(Destination);
 }
 
-void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources)
+// Resolve only records and enums reachable from explicitly marked service methods.
+void ResolveValueTypes(Env::FServiceDesc& Service, const FString& Namespace,
+                       const TMap<FString, TArray<FToken>>& Declarations, const FServiceImport* Imported)
+{
+	TSet<FString> Visiting;
+	TSet<FString> Resolved;
+	auto Resolve = [&](auto& Self, FString& Name) -> void
+	{
+		const auto* Declaration = Declarations.Find(Name);
+		if (!Declaration)
+		{
+			// A type from the generated Services header already supplies its codec.
+			const FString Qualified = Namespace + TEXT(".") + Name;
+			if (Imported && Imported->Contract.FindType(Qualified))
+			{
+				Name = Qualified;
+			}
+			return;
+		}
+		const FString Local = Name;
+		Name = Namespace + TEXT(".") + Local;
+		if (Resolved.Contains(Name))
+		{
+			return;
+		}
+		Require(Visiting.Num() < 16 && !Visiting.Contains(Name), TEXT("Recursive service type: ") + Local);
+		Visiting.Add(Name);
+		Env::FTypeDesc Type;
+		Type.Id = Name;
+		const auto& Tokens = *Declaration;
+		int32 Index = 1;
+		auto Next = [&]() -> FString
+		{
+			Require(Tokens.IsValidIndex(Index), TEXT("Incomplete public value type: ") + Local);
+			return Tokens[Index++].Value;
+		};
+		if (Tokens[0].Value == TEXT("enum"))
+		{
+			int64 Value = 0;
+			while (Index < Tokens.Num())
+			{
+				const auto Symbol = Next();
+				Require(IsIdentifier(Symbol) && !Type.Enumerators.Contains(Symbol),
+				        TEXT("Invalid service enum member: ") + Symbol);
+				if (Index < Tokens.Num() && Tokens[Index].Value == TEXT("="))
+				{
+					++Index;
+					FString Literal;
+					while (Index < Tokens.Num() && Tokens[Index].Value != TEXT(","))
+					{
+						Literal += Next();
+					}
+					Require(LexTryParseString(Value, *Literal) && Literal == LexToString(Value),
+					        TEXT("Expected an integer enum literal on ") + Symbol);
+				}
+				Require(Value < MAX_int64, TEXT("Service enum value out of range."));
+				Type.Enumerators.Add(Symbol, Value++);
+				++Index;
+			}
+		}
+		else
+		{
+			while (Index < Tokens.Num())
+			{
+				Env::FFieldDesc Field;
+				Field.Type = Next();
+				if (Field.Type == TEXT("FString"))
+				{
+					Field.Type = TEXT("string");
+				}
+				Field.Name = Next();
+				Require(IsIdentifier(Field.Name), TEXT("Expected a data field on ") + Local);
+				if (Index < Tokens.Num() && (Tokens[Index].Value == TEXT("=") || Tokens[Index].Value == TEXT("{")))
+				{
+					while (Index < Tokens.Num() && Tokens[Index].Value != TEXT(";"))
+					{
+						++Index;
+					}
+				}
+				Require(Next() == TEXT(";"), TEXT("Expected a simple public service value: ") + Local);
+				Self(Self, Field.Type);
+				Type.Fields.Add(MoveTemp(Field));
+			}
+		}
+		Visiting.Remove(Name);
+		Resolved.Add(Name);
+		Service.Types.Add(MoveTemp(Type));
+	};
+	for (auto& Method : Service.Methods)
+	{
+		for (auto& Input : Method.Inputs)
+		{
+			Resolve(Resolve, Input.Type);
+		}
+		Resolve(Resolve, Method.Result);
+	}
+}
+
+void CollectValueDeclarations(const TArray<FToken>& Tokens, TMap<FString, TArray<FToken>>& Out)
+{
+	for (int32 I = 0; I + 2 < Tokens.Num(); ++I)
+	{
+		const bool bEnum = Tokens[I].Value == TEXT("enum");
+		if (!bEnum && Tokens[I].Value != TEXT("struct"))
+		{
+			continue;
+		}
+		int32 Begin = I + 1;
+		if (bEnum && Tokens[Begin].Value == TEXT("class"))
+		{
+			++Begin;
+		}
+		const FString Name = Tokens[Begin++].Value;
+		if (bEnum && Tokens.IsValidIndex(Begin) && Tokens[Begin].Value == TEXT(":"))
+		{
+			Begin += 2;
+		}
+		if (!Tokens.IsValidIndex(Begin) || !IsIdentifier(Name) || Tokens[Begin++].Value != TEXT("{"))
+		{
+			continue;
+		}
+		int32 Depth = 1;
+		int32 End = Begin;
+		while (End < Tokens.Num() && Depth)
+		{
+			Depth += (Tokens[End].Value == TEXT("{")) - (Tokens[End].Value == TEXT("}"));
+			++End;
+		}
+		if (Depth == 0)
+		{
+			auto& Body = Out.Add(Name);
+			Body.Add(Tokens[I]);
+			Body.Append(Tokens.GetData() + Begin, End - Begin - 1);
+			I = End - 1;
+		}
+	}
+}
+
+void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources, FAuthorServices& Services)
 {
 	TSet<FString> Names, Headers;
 	TArray<FNativeClass> Classes;
+	TMap<FString, TArray<FToken>> ValueTypes;
+	TSet<FString> UsedHeaders, ReferencedMethods, ImportedNamespaces, Calls;
 	FString Includes = TEXT("#define UMF_WASM_REGISTRATION 1\n#include \"GameNativeSDK.h\"\n");
 	for (const FString& File : Files)
 	{
 		const FSourceTokens Lexed = Tokenize(ReadSource(File));
-		for (const FToken& Token : Lexed.Tokens)
+		CollectValueDeclarations(Lexed.Tokens, ValueTypes);
+		for (const auto& Header : Lexed.Includes)
 		{
+			if (Header.StartsWith(TEXT("Services/")) && Header.EndsWith(TEXT(".h")))
+			{
+				UsedHeaders.Add(FPaths::GetBaseFilename(Header));
+			}
+		}
+		// A header can be included solely for its data types. Do not add a runtime dependency until
+		// code actually references a method, qualified or imported by a using declaration.
+		for (int32 Index = 0; Index < Lexed.Tokens.Num(); ++Index)
+		{
+			const auto& Token = Lexed.Tokens[Index];
+			const auto& Tokens = Lexed.Tokens;
+			if (Index >= 2 && Tokens[Index - 1].Value == TEXT("::") && IsIdentifier(Token.Value))
+			{
+				ReferencedMethods.Add(Tokens[Index - 2].Value + TEXT("::") + Token.Value);
+			}
+			if (Index >= 2 && Tokens[Index - 1].Value == TEXT("::") && Tokens[Index - 2].Value == TEXT("Services") &&
+			    Index + 1 < Tokens.Num() && Tokens[Index + 1].Value == TEXT(";"))
+			{
+				ImportedNamespaces.Add(Token.Value);
+			}
+			if (Index + 1 < Tokens.Num() && Tokens[Index + 1].Value == TEXT("(") && IsIdentifier(Token.Value))
+			{
+				Calls.Add(Token.Value);
+			}
 			Require(Token.Value != TEXT("UMF_OpenGameInstanceV0"),
 			        File + TEXT(": native Mod entry points are unsupported."));
 			if (IsIdentifier(Token.Value))
@@ -540,6 +801,31 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		}
 		WriteSource(Sources.Generated / GeneratedName, Content);
 		Includes += FString::Printf(TEXT("#include \"%s\"\n"), *Relative);
+	}
+	TMap<FString, const FServiceImport*> SourcesByHeader;
+	for (const auto& Pair : Services.Imports)
+	{
+		SourcesByHeader.Add(NativeServiceName(Pair.Key), &Pair.Value);
+	}
+	for (const auto& Name : UsedHeaders)
+	{
+		const auto* Service = SourcesByHeader.FindRef(Name);
+		if (!Service)
+		{
+			// Publish our own declarations before reporting a missing peer in a mutual dependency.
+			Services.Used.Add(Name);
+			continue;
+		}
+		const auto IsUsed = [&](const FString& Method)
+		{
+			return ReferencedMethods.Contains(Name + TEXT("::") + Method) ||
+			       (ImportedNamespaces.Contains(Name) && Calls.Contains(Method));
+		};
+		if (IsUsed(TEXT("AcquireService")) ||
+		    Service->Contract.Methods.ContainsByPredicate([&](const auto& Method) { return IsUsed(Method.Name); }))
+		{
+			Services.Used.Add(Service->Contract.Name);
+		}
 	}
 	if (Classes.IsEmpty())
 	{
@@ -586,6 +872,7 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 	FString Definitions = TEXT("\nnamespace Mod::Native\n{\ntemplate <class T> concept IsBehavior = requires { "
 	                           "typename T::UMFInterface; };\nvoid RegisterCompiledTypes(FProgram& Program)\n{\n");
 	FString Factories;
+	TSet<FString> EmittedTypes;
 	for (const FNativeClass& Class : Classes)
 	{
 		Definitions +=
@@ -594,6 +881,7 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		const FString& Base = Parents.FindChecked(Class.Name);
 		if (!SDKTypes.Contains(Base))
 		{
+			Require(Class.Services.IsEmpty(), Class.Name + TEXT(": services require a concrete SDK receiver."));
 			// A reflected helper may inherit other helpers. It must not hide
 			// a second extension layer behind an alias or an abstract class.
 			FString Ancestor = Base;
@@ -668,18 +956,74 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 		Implementation->SetStringField(TEXT("classId"), Id);
 		Implementation->SetStringField(TEXT("parentTypeId"), ParentId);
 		Implementation->SetStringField(TEXT("scope"), Scope);
-		Implementation->SetStringField(TEXT("executorKind"), TEXT("Wasm"));
+		Implementation->SetStringField(TEXT("executorId"), TEXT("Wasm"));
 		Implementation->SetStringField(TEXT("entry"), Entry);
 		Implementation->SetArrayField(TEXT("callbacks"), MoveTemp(Callbacks));
 		Sources.Implementations.Add(MakeShared<FJsonValueObject>(Implementation));
 
 		Definitions +=
-		    FString::Printf(TEXT("\t{\n\t\tFClass Descriptor{\"%s\", %s, \"%s\", %s, {}};\n"), *Id,
+		    FString::Printf(TEXT("\t{\n\t\tFClass Descriptor{\"%s\", %s, \"%s\", %s, {}, {}};\n"), *Id,
 		                    bPersistent ? TEXT("Wire::InstanceType") : *(Class.Name + TEXT("::Super::GameTypeId")),
 		                    *Entry, bPersistent ? TEXT("true") : TEXT("false"));
 		Definitions += bPersistent
 		                   ? FString::Printf(TEXT("\t\tFExtensionChannels::Lifecycle<%s>(Descriptor);\n"), *Class.Name)
 		                   : FString::Printf(TEXT("\t\t%s::UMFRegister<%s>(Descriptor);\n"), *Base, *Class.Name);
+		if (!Class.Services.IsEmpty())
+		{
+			FServiceExport Export;
+			Export.ClassId = Id;
+			auto& Service = Export.Contract;
+			Service.Name = Class.ServiceName.IsEmpty() ? Class.Name.RightChop(1) : Class.ServiceName;
+			Service.bGameInstance = bPersistent;
+			Service.Methods = Class.Services;
+			const auto* Imported = Services.FindInterface(Class.Implements);
+			FString Namespace = Services.ModId;
+			if (Imported)
+			{
+				Namespace = Imported->Contract.TypeId.Left(32);
+			}
+			const auto ResolveView = [&](FString& Type)
+			{
+				if (Type.StartsWith(TEXT("view:")))
+				{
+					const auto* View = SDKTypes.Find(Type.RightChop(5));
+					Require(View != nullptr, TEXT("Unknown service object projection: ") + Type);
+					Type = TEXT("object:") + (*View)->GetStringField(TEXT("id"));
+				}
+			};
+			for (auto& Method : Service.Methods)
+			{
+				ResolveView(Method.Result);
+				for (auto& Field : Method.Inputs)
+				{
+					ResolveView(Field.Type);
+				}
+			}
+			ResolveValueTypes(Service, Namespace, ValueTypes, Imported);
+			TArray<Env::FTypeDesc> Unique;
+			for (const auto& TypeDesc : Service.Types)
+			{
+				if (!EmittedTypes.Contains(TypeDesc.Id))
+				{
+					EmittedTypes.Add(TypeDesc.Id);
+					Unique.Add(TypeDesc);
+				}
+			}
+			FString Error;
+			if (!Services.Publish(MoveTemp(Export), Class.Implements, Error))
+			{
+				Require(false, Error);
+			}
+			Includes += ServiceCodecs(Unique, TEXT("::"));
+			const auto& PublishedService = Services.Exports.Last().Contract;
+			for (const auto& Method : PublishedService.Methods)
+			{
+				Definitions += FString::Printf(
+				    TEXT("\t\tDescriptor.Services.push_back(Service::Bind<&%s::%s, %s>(\"%s\", \"%s\", \"%s\"));\n"),
+				    *Class.Name, *Method.Name, Method.bAsync ? TEXT("true") : TEXT("false"), *PublishedService.Name,
+				    *Method.Name, *Method.Signature);
+			}
+		}
 		Definitions += TEXT("\t\tProgram.Classes.push_back(std::move(Descriptor));\n\t}\n");
 		Factories += FString::Printf(TEXT("extern \"C\" __attribute__((export_name(\"%s\"))) int32 %s(uint64 Id)\n")
 		                                 TEXT("{\n\treturn FProgram::Get().Create<%s>(Id, \"%s\");\n}\n"),
@@ -700,8 +1044,9 @@ void GenerateReflection(const TArray<FString>& Files, FModNativeSources& Sources
 }
 } // namespace
 
-bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNativeSources& OutSources,
-                             TArray<TSharedPtr<FJsonValue>>& OutInventory, FString& OutError)
+bool PrepareModNativeSources(const FString& SDK, const FString& Work, FAuthorServices& Services,
+                             FModNativeSources& OutSources, TArray<TSharedPtr<FJsonValue>>& OutInventory,
+                             FString& OutError)
 {
 	OutSources = {};
 	OutError.Reset();
@@ -753,7 +1098,7 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FModNative
 		OutSources.IncludeDirectories.AddUnique(OutSources.Root);
 		OutSources.IncludeDirectories.AddUnique(OutSources.Generated);
 		OutSources.IncludeDirectories.AddUnique(OutSources.SDKHeaders);
-		GenerateReflection(Selected, OutSources);
+		GenerateReflection(Selected, OutSources, Services);
 		return true;
 	}
 	catch (const std::exception& Error)

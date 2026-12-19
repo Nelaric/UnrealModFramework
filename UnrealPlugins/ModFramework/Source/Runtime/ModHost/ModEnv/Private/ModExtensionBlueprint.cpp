@@ -323,15 +323,15 @@ TModResult<FSubscription> UModExtensionSubsystem::RegisterBlueprint(UModInstance
 		{
 			return Fail(EError::InvalidArgument);
 		}
-		const auto Shape = FBlueprintCall::Describe(*FunctionObject, true);
+		const auto Shape = FBlueprintCall::Describe(*FunctionObject, true, FModPayloadObject::StaticStruct());
 		if (!Shape.IsSuccess() || Shape.GetValue().Num() != 1 ||
 		    Shape.GetValue()[0].TypePath != FName(FModPayloadObject::StaticStruct()->GetPathName()) ||
 		    Shape.GetValue()[0].Role != EBlueprintParameter::Input)
 		{
 			return Fail(EError::SignatureMismatch);
 		}
-		const auto Bound =
-		    FBlueprintCall::Bind(*FunctionObject->GetOuterUClass(), *Class, {Function, Shape.GetValue()}, true);
+		const auto Bound = FBlueprintCall::Bind(*FunctionObject->GetOuterUClass(), *Class, {Function, Shape.GetValue()},
+		                                        true, FModPayloadObject::StaticStruct());
 		if (!Bound.IsSuccess())
 		{
 			return Fail(Bound.GetError());

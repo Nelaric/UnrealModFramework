@@ -2,6 +2,7 @@
 // Prepares and drains each World plan while retaining its GameInstance session.
 #include "ModExtensionWorld.h"
 #include "ModGameInstanceSession.h"
+#include "ModServiceDirectory.h"
 
 #include "Serialization/JsonWriter.h"
 
@@ -345,7 +346,8 @@ bool FModExtensionWorld::BuildPlan(FString& Error)
 			return false;
 		}
 	}
-	if (!InstantiateExtensions(*Current, Error) || !RegisterInstances(*Current, Error))
+	if (!InstantiateExtensions(*Current, Error) || !Session->Services->RegisterWorld(*this, Error) ||
+	    !RegisterInstances(*Current, Error))
 	{
 		return false;
 	}
@@ -396,7 +398,7 @@ bool FModExtensionWorld::CheckPackageContracts(FString& Error) const
 		const auto& Package = Mod.Package;
 		for (const FServiceOffer& Offer : Package->Extensions.Provides)
 		{
-			if (!APIRegistry || !APIRegistry->HasServiceType(Offer.TypeId, *Offer.Signature) ||
+			if ((!Offer.Interface && (!APIRegistry || !APIRegistry->HasServiceType(Offer.TypeId, *Offer.Signature))) ||
 			    !HasGrant(Package->ModId, Offer.Permission))
 			{
 				Error = Package->ModId + TEXT(": unavailable service interface or grant ") + Offer.Id.ToString();
@@ -638,6 +640,8 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 	{
 		FString ProviderModId;
 		FService Contract;
+		bool bGameInstance = false;
+		FString ClassId;
 	};
 	TMap<FName, FGameplayService> ChosenServices;
 	for (const FMod& Mod : Mods)
@@ -645,12 +649,13 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 		for (const FServiceOffer& Offer : Mod.Package->Extensions.Provides)
 		{
 			const FService Contract{Offer.Id, Offer.TypeId, Offer.Version, Offer.Signature, Offer.Permission};
-			ChosenServices.Emplace(Offer.Id, FGameplayService{Mod.Package->ModId, Contract});
+			ChosenServices.Emplace(Offer.Id,
+			                       FGameplayService{Mod.Package->ModId, Contract, Offer.bGameInstance, Offer.ClassId});
 		}
 	}
 	for (const auto& [Id, Provider] : Services)
 	{
-		ChosenServices.FindOrAdd(Id, FGameplayService{Provider.ModId, Provider.Definition});
+		ChosenServices.FindOrAdd(Id, FGameplayService{Provider.ModId, Provider.Definition, false, {}});
 	}
 	TArray<FName> ServiceIds;
 	ChosenServices.GetKeys(ServiceIds);
@@ -663,6 +668,9 @@ FString FModExtensionWorld::CalculateGameplayDigest() const
 		Writer->WriteObjectStart();
 		Writer->WriteValue(TEXT("id"), Id.ToString().ToLower());
 		Writer->WriteValue(TEXT("mod"), Service.ProviderModId);
+		Writer->WriteValue(TEXT("scope"), Service.bGameInstance ? TEXT("GameInstance") : TEXT("World"));
+		Writer->WriteValue(TEXT("type"), Contract.TypeId.ToString());
+		Writer->WriteValue(TEXT("implementation"), Service.ClassId);
 		Writer->WriteValue(TEXT("version"), Contract.Version);
 		Writer->WriteValue(TEXT("signature"), Contract.Signature);
 		Writer->WriteValue(TEXT("permission"),
@@ -787,6 +795,10 @@ void FModExtensionWorld::Drain()
 	TGuardValue<bool> Guard(bReleasingWorldResources, true);
 	Phase = EPhase::Draining;
 	bBindingServices = false;
+	if (Session && Session->Services)
+	{
+		Session->Services->CloseWorld(WorldId);
+	}
 	QueuedEvents.Reset();
 	Channels.Reset();
 	CompatibleHooks.Reset();

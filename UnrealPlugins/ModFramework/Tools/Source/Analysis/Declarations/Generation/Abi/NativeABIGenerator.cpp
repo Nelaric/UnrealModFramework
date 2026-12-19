@@ -35,7 +35,7 @@ namespace
 {
 // Preserve the in-process descriptor for reflected game adapters. The guest
 // uses the published operation signature, never the address of a C function.
-Json WasmBinding(const GenerationModel& Model, const APIExport& API)
+Json OperationBinding(const GenerationModel& Model, const APIExport& API)
 {
 	const Json Projection = ProjectionWriter::APIJson(Model, API);
 	return {{"operationId", API.Id},
@@ -45,7 +45,7 @@ Json WasmBinding(const GenerationModel& Model, const APIExport& API)
 	        {"stage", "API"}};
 }
 
-Json WasmDescriptor(const GenerationModel& Model)
+Json WasmDescriptor()
 {
 	namespace Wire = Mod::Wasm::Protocol;
 	Json Functions = Json::array();
@@ -53,23 +53,13 @@ Json WasmDescriptor(const GenerationModel& Model)
 	{
 		Functions.push_back({{"name", Function.Name}, {"parameters", Function.Parameters}, {"result", "i32"}});
 	}
-	Json Owners = Json::object();
-	for (const auto& [Id, Extension] : Model.Extensions)
-	{
-		const auto Type = Model.Types.find(Extension.Owner);
-		if (Type != Model.Types.end())
-		{
-			Owners[Id] = Type->second.Identity.Id;
-		}
-		else if (!Extension.ReflectedOwnerPath.empty())
-		{
-			Owners[Id] = Extension.ReflectedOwnerPath;
-		}
-	}
-	return {{"version", Wire::Version},  {"target", "wasm32"},
-	        {"module", Wire::Module},    {"imports", {Wire::Invoke.Name, Wire::Next.Name}},
-	        {"exports", Functions},      {"factoryPrefix", Wire::FactoryPrefix},
-	        {"extensionOwners", Owners}, {"encoding", "LittleEndian.LengthPrefixedUTF8.OpaqueU64"}};
+	return {{"version", Wire::Version},
+	        {"target", "wasm32"},
+	        {"module", Wire::Module},
+	        {"imports", {Wire::Invoke.Name, Wire::Next.Name}},
+	        {"exports", Functions},
+	        {"factoryPrefix", Wire::FactoryPrefix},
+	        {"encoding", "LittleEndian.LengthPrefixedUTF8.OpaqueU64"}};
 }
 } // namespace
 
@@ -119,7 +109,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		                {"symbol", Symbol},
 		                {"hostSymbol", Symbol + "_Host"},
 		                {"slot", API.Symbol},
-		                {"wasm", WasmBinding(Model, API)},
+		                {"operation", OperationBinding(Model, API)},
 		                {"signature", Signature},
 		                {"signatureHash", SignatureHash},
 		                {"projectionHash", APIProjection}});
@@ -159,7 +149,8 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	                {"clientAnchor", "UMF_ModClient_" + Game},
 	                {"connections", Connections},
 	                {"apis", APIs}};
-	Descriptor["wasm"] = WasmDescriptor(Model);
+	Descriptor["wasm"] = WasmDescriptor();
+	Descriptor["sdkCallVersion"] = 1;
 	Descriptor["contextDelivery"] = {{"issuer", "Mod::API::FNativeAccess::Open"},
 	                                 {"scopeToken", "HostIssuedCallerScope"},
 	                                 {"objectToken", "ContextOwnedNonOwning"},
@@ -621,7 +612,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		           {"scope", API.Scope},
 		           {"thread", "GameThread"},
 		           {"permissions", API.Permissions},
-		           {"wasm", APIs[I].at("wasm")},
+		           {"operation", APIs[I].at("operation")},
 		           {"signatureHash", APIs[I].at("signatureHash")},
 		           {"projectionHash", APIs[I].at("projectionHash")},
 		           {"native", {{"header", HeaderPath}, {"symbol", APIs[I].at("symbol")}}}};
@@ -726,6 +717,7 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 	         {"projectionHash", ProjectionHash},
 	         {"nativeABIHash", ABIHash},
 	         {"wasm", Descriptor.at("wasm")},
+	         {"sdkCallVersion", 1},
 	         {"types", SDKTypes},
 	         {"apis", SDKAPIs},
 	         {"unsupportedAPIs", Unsupported},

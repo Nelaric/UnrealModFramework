@@ -23,7 +23,7 @@ public class ExportMetadata : ModuleRules
 		if (IsHostTarget(Target))
 		{
 			AddHostDefinitions(this, Target);
-			// During analysis a previous SDK can shadow ModLoader's source ModExtensionABI.h.
+			// During analysis a previous SDK can shadow ModEnv's source ModExtensionABI.h.
 			if (IsNativeAnalysis() || HasArgument("-Mode=GenerateClangDatabase"))
 			{
 				return;
@@ -484,7 +484,7 @@ public class ExportMetadata : ModuleRules
 	/** @brief <summary>Passes the resolved target and toolchain from a reflected
 	 * framework module to UHT.</summary>
 	 */
-	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target, ConfigHierarchy gameMod)
+	internal static void ConfigureRuntime(ModuleRules runtime, ReadOnlyTargetRules target)
 	{
 		if (!IsHostTarget(target))
 		{

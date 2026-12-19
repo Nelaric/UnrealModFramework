@@ -1,12 +1,22 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Forward synchronous calls only within the active, game-owned receiver frame.
 #include "ModEnvironmentObjects.h"
+#include "ModAPINative.h"
+#include "ModServiceDirectory.h"
 
 #include "Containers/StringConv.h"
 #include "ModExtensionWorld.h"
 
 namespace Mod::Extension
 {
+FModCallFrame::~FModCallFrame()
+{
+	if (Context)
+	{
+		API::FNativeAccess::Close(Context);
+	}
+}
+
 bool FModProgram::Invoke(uint64 InstanceId, const Env::FCall& Call, Env::FReply& Reply, FString& Error)
 {
 	Reply = {};
@@ -15,6 +25,16 @@ bool FModProgram::Invoke(uint64 InstanceId, const Env::FCall& Call, Env::FReply&
 	{
 		Error = TEXT("No matching Mod invocation.");
 		return false;
+	}
+	if (Call.Service)
+	{
+		auto Services = Directory.Pin();
+		if (!Services || Call.Event || !Call.Stage.Equals(TEXT("Service"), ESearchCase::CaseSensitive))
+		{
+			Error = TEXT("Service session is unavailable.");
+			return false;
+		}
+		return Services->Invoke(*Package, *Active, Call, Reply, Error);
 	}
 	if (Call.Stage == TEXT("SDK") && Call.OperationId == TEXT("Log") && Call.SignatureId == TEXT("umf.sdk.v1"))
 	{

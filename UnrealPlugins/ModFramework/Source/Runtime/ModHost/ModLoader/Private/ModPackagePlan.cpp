@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModPackagePlan.cpp
- * @brief Selects unique package revisions and resolves the service and
- * package dependency graph.
+ * @brief Order selected revisions while allowing mutual service bindings.
  */
 #include "ModLoader.h"
 
@@ -15,6 +14,9 @@ struct FPackageNode
 	int32 Candidate = INDEX_NONE;
 	int32 Incoming = 0;
 	TArray<FString> Dependents;
+	// A preference within a host rank. These edges never contribute to Incoming.
+	int32 PendingServices = 0;
+	TArray<FString> ServiceConsumers;
 };
 
 bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Need)
@@ -23,7 +25,7 @@ bool MeetsService(const FMountedPackage& Provider, const FServiceDependency& Nee
 	    [&Need](const FServiceOffer& Offer)
 	    {
 		    return Offer.Id == Need.Id && Offer.TypeId == Need.TypeId && Offer.Signature == Need.Signature &&
-		           Need.Versions.Contains(Offer.Version);
+		           Offer.bGameInstance == Need.bGameInstance && Need.Versions.Contains(Offer.Version);
 	    });
 }
 } // namespace
@@ -86,6 +88,7 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		    return Left != Right ? Left < Right : A < B;
 	    });
 	TMap<FName, FString> Providers;
+	TMap<FName, FString> InterfaceSignatures;
 	for (const FString& ModId : Ids)
 	{
 		auto& Node = Nodes.FindChecked(ModId);
@@ -110,6 +113,11 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 				OutError = Offer.Id.ToString() + TEXT(": multiple providers: ") + *Previous + TEXT(", ") + ModId;
 				return false;
 			}
+			if (Offer.Interface && InterfaceSignatures.FindOrAdd(Offer.TypeId, Offer.Signature) != Offer.Signature)
+			{
+				OutError = ModId + TEXT(": conflicting declarations for interface ") + Offer.TypeId.ToString();
+				return false;
+			}
 			Providers.Add(Offer.Id, ModId);
 		}
 		TSet<FString> Dependencies;
@@ -131,7 +139,8 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 			const auto* Provider = FindReference(Need.Provider);
 			if (Provider && MeetsService(*Provider, Need))
 			{
-				Dependencies.Add(Need.Provider);
+				++Node.PendingServices;
+				Nodes.FindChecked(Need.Provider).ServiceConsumers.Add(ModId);
 			}
 			else if (Need.bRequired)
 			{
@@ -151,8 +160,30 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 	Order.Reserve(Ids.Num());
 	while (Order.Num() < Ids.Num())
 	{
-		const FString* Next =
-		    Ids.FindByPredicate([&Nodes](const FString& Id) { return Nodes.FindChecked(Id).Incoming == 0; });
+		// Preserve the host's preferred rank and choose an available provider first within that rank.
+		// A service cycle falls back to the first package-ready candidate. No service can be called
+		// until the host has registered the entire scope.
+		const FString* Next = nullptr;
+		for (const FString& Id : Ids)
+		{
+			const auto& Candidate = Nodes.FindChecked(Id);
+			if (Candidate.Incoming != 0)
+			{
+				continue;
+			}
+			if (Next && Rank(Id) != Rank(*Next))
+			{
+				break;
+			}
+			if (!Next || Candidate.PendingServices == 0)
+			{
+				Next = &Id;
+			}
+			if (Candidate.PendingServices == 0)
+			{
+				break;
+			}
+		}
 		if (!Next)
 		{
 			TArray<FString> Unresolved;
@@ -169,6 +200,10 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		auto& Node = Nodes.FindChecked(*Next);
 		Order.Add(Node.Candidate);
 		Node.Incoming = -1;
+		for (const FString& Consumer : Node.ServiceConsumers)
+		{
+			--Nodes.FindChecked(Consumer).PendingServices;
+		}
 		for (const FString& Dependent : Node.Dependents)
 		{
 			--Nodes.FindChecked(Dependent).Incoming;

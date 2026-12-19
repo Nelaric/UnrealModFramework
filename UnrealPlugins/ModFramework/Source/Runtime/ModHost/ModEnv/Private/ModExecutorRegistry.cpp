@@ -3,6 +3,7 @@
 #include "ModEnv.h"
 
 #include "ModExecutorLease.h"
+#include "Misc/ScopeExit.h"
 
 DEFINE_LOG_CATEGORY(LogModEnv);
 
@@ -10,52 +11,119 @@ namespace Mod::Env
 {
 namespace Private
 {
-/// Slots never move, even when a factory registers another kind.
+/// Heap storage keeps leases stable during nested registration.
 struct FFactorySlot
 {
-	TFunction<TUniquePtr<IModExecutor>()> Factory;
+	FExecutorDescriptor Descriptor;
 	uint64 Users = 0;
 };
 
-static FFactorySlot* FindFactory(EExecutorKind Kind)
+static TMap<FExecutorId, TUniquePtr<FFactorySlot>>& Registrations()
 {
-	static FFactorySlot Wasm;
-	static FFactorySlot Blueprint;
-	switch (Kind)
-	{
-	case EExecutorKind::Wasm:
-		return &Wasm;
-	case EExecutorKind::Blueprint:
-		return &Blueprint;
-	default:
-		return nullptr;
-	}
+	static TMap<FExecutorId, TUniquePtr<FFactorySlot>> Slots;
+	return Slots;
 }
 
-bool FExecutorLease::Prepare(EExecutorKind Kind, const FProgramView& Program, FString& OutError)
+static FFactorySlot* FindFactory(const FExecutorId& Id, const FString& ModId, FString& Error)
 {
-	FFactorySlot* Found = FindFactory(Kind);
-	if (!Found || !Found->Factory)
+	if (auto* Found = Registrations().Find(Id))
 	{
-		OutError = FString::Printf(TEXT("%s: missing %s executor."), *Program.ModId,
-		                           Kind == EExecutorKind::Wasm ? TEXT("WASM") : TEXT("Blueprint"));
+		return Found->Get();
+	}
+	Error = ModId + TEXT(": missing executor '") + Id.ToString() + TEXT("'.");
+	return nullptr;
+}
+
+bool GroupPrograms(const FProgramView& Program, TArray<FExecutorInput>& Out, FString& Error)
+{
+	Out.Reset();
+	TMap<FExecutorId, int32> Groups;
+	for (const FClassDesc& Class : Program.Classes)
+	{
+		if (!Class.ExecutorId.IsValid())
+		{
+			Error = Class.ClassId + TEXT(": invalid executor ID.");
+			return false;
+		}
+		int32& Index = Groups.FindOrAdd(Class.ExecutorId, INDEX_NONE);
+		if (Index == INDEX_NONE)
+		{
+			Index = Out.AddDefaulted();
+			Out[Index].Id = Class.ExecutorId;
+		}
+		Out[Index].Classes.Add(Class);
+	}
+	TSet<TPair<int32, FString>> Paths;
+	for (const FProgramFileView& File : Program.Files)
+	{
+		const int32* Owner = Groups.Find(File.ExecutorId);
+		if (!Owner || File.Path.IsEmpty() || File.Bytes.Num() <= 0 || !File.Bytes.GetData())
+		{
+			Error = Program.ModId + TEXT(": empty or unowned program file ") + File.Path;
+			return false;
+		}
+		bool bDuplicate = false;
+		Paths.Add(TPair<int32, FString>(*Owner, File.Path.ToLower()), &bDuplicate);
+		if (bDuplicate)
+		{
+			Error = Program.ModId + TEXT(": duplicate program file ") + File.Path;
+			return false;
+		}
+		Out[*Owner].Files.Add(File);
+	}
+	return true;
+}
+
+bool ValidatePrograms(const FProgramView& Program, FString& Error)
+{
+	TArray<FExecutorInput> Inputs;
+	if (!GroupPrograms(Program, Inputs, Error))
+	{
 		return false;
 	}
-
-	// The factory itself may reenter the registry, even before it returns a product.
-	Slot = Found;
-	++Slot->Users;
-	Executor = Slot->Factory();
-	if (!Executor || Executor->GetKind() != Kind)
+	for (const FExecutorInput& Input : Inputs)
 	{
-		OutError = Program.ModId + TEXT(": executor factory returned no executor or the wrong kind.");
+		auto* Slot = FindFactory(Input.Id, Program.ModId, Error);
+		if (!Slot)
+		{
+			return false;
+		}
+		// A validator can re-enter the registry before it returns.
+		++Slot->Users;
+		ON_SCOPE_EXIT
+		{
+			--Slot->Users;
+		};
+		Error.Reset();
+		if (!Slot->Descriptor.Validate(Input.View(Program), Error))
+		{
+			Error = Program.ModId + TEXT(": ") + Input.Id.ToString() + TEXT(" rejected the program. ") + Error;
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FExecutorLease::Prepare(const FExecutorId& Id, const FProgramView& Program, FString& OutError)
+{
+	Slot = FindFactory(Id, Program.ModId, OutError);
+	if (!Slot)
+	{
+		return false;
+	}
+	// The lease covers all module code, including a failing factory and partial destruction.
+	++Slot->Users;
+	Executor = Slot->Descriptor.Factory();
+	if (!Executor || Executor->GetId() != Id)
+	{
+		OutError = Program.ModId + TEXT(": invalid executor returned by factory ") + Id.ToString();
 		return false;
 	}
 	if (!Executor->Prepare(Program, OutError))
 	{
 		if (OutError.IsEmpty())
 		{
-			OutError = Program.ModId + TEXT(": executor preparation failed.");
+			OutError = Program.ModId + TEXT(": executor preparation failed for ") + Id.ToString();
 		}
 		return false;
 	}
@@ -77,39 +145,41 @@ FExecutorLease::~FExecutorLease()
 }
 } // namespace Private
 
-bool RegisterExecutor(EExecutorKind Kind, TFunction<TUniquePtr<IModExecutor>()> Factory)
+bool RegisterExecutor(FExecutorDescriptor Descriptor)
 {
-	if (!IsInGameThread() || !Factory)
+	if (!IsInGameThread() || !Descriptor.Id.IsValid() || Descriptor.Version != ExecutorVersion ||
+	    !Descriptor.Validate || !Descriptor.Factory)
 	{
 		return false;
 	}
-	Private::FFactorySlot* Slot = Private::FindFactory(Kind);
-	if (!Slot || Slot->Factory)
+	auto& Slots = Private::Registrations();
+	if (Slots.Contains(Descriptor.Id))
 	{
+		UE_LOG(LogModEnv, Error, TEXT("Duplicate executor '%s'."), *Descriptor.Id.ToString());
 		return false;
 	}
-	Slot->Factory = MoveTemp(Factory);
+	auto Slot = MakeUnique<Private::FFactorySlot>();
+	Slot->Descriptor = MoveTemp(Descriptor);
+	const FExecutorId Key = Slot->Descriptor.Id;
+	Slots.Add(Key, MoveTemp(Slot));
 	return true;
 }
 
-void UnregisterExecutor(EExecutorKind Kind)
+bool UnregisterExecutor(const FExecutorId& Id)
 {
 	if (!IsInGameThread())
 	{
-		UE_LOG(LogModEnv, Error, TEXT("Mod executor removal requires the Game Thread."));
-		return;
+		return false;
 	}
-	Private::FFactorySlot* Slot = Private::FindFactory(Kind);
-	if (!Slot || !Slot->Factory)
+	auto& Slots = Private::Registrations();
+	const auto* Slot = Slots.Find(Id);
+	if (!Slot || (*Slot)->Users)
 	{
-		return;
+		UE_LOG(LogModEnv, Error, TEXT("Cannot remove missing or active executor '%s'."), *Id.ToString());
+		return false;
 	}
-	if (Slot->Users != 0)
-	{
-		UE_LOG(LogModEnv, Error, TEXT("Cannot unregister Mod executor kind %d while it is in use. Drain hosts first."),
-		       static_cast<int>(Kind));
-		return;
-	}
-	Slot->Factory = nullptr;
+	// Destroy plugin-owned functions outside the map in case their destructors register other factories.
+	auto Removed = Slots.FindAndRemoveChecked(Id);
+	return Removed.IsValid();
 }
 } // namespace Mod::Env

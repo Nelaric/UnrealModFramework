@@ -101,7 +101,8 @@ struct FSubscription
 };
 
 /** @brief Holds the instance, its checked functions and all copied binding
- * metadata. C owns the call stack; nested entry temporarily suspends the
+ * metadata. C owns the call stack; nested
+ * entry temporarily suspends the
  * previous frame.
  */
 class FRuntime
@@ -299,10 +300,6 @@ bool FRuntime::Link(const Env::FProgramView& Program, FString& Error)
 	}
 	for (const auto& Class : Program.Classes)
 	{
-		if (Class.Kind != Env::EExecutorKind::Wasm)
-		{
-			continue;
-		}
 		const FString Prefix = UTF8_TO_TCHAR(Protocol::FactoryPrefix);
 		if (!Class.Entry.StartsWith(Prefix, ESearchCase::CaseSensitive) || Class.Entry.Len() <= Prefix.Len() ||
 		    Expected.Contains(Class.Entry))
@@ -401,10 +398,12 @@ bool FRuntime::Prepare(const Env::FProgramView& Program, FString& Error)
 		Error = TEXT("WASM engine is already initialized.");
 		return false;
 	}
-	if (!CheckModule(Program.WasmCode, Error))
+	// Revalidate on activation. Admission and store creation can occur in different sessions.
+	if (!ValidateProgram(Program, Error))
 	{
 		return false;
 	}
+	const auto Code = Program.FindFile(TEXT("Main.wasm"));
 	auto* Config = wasm_config_new();
 	if (!Config)
 	{
@@ -439,8 +438,7 @@ bool FRuntime::Prepare(const Env::FProgramView& Program, FString& Error)
 		return Fault(TEXT("ModWASM requires Pulley64. Refusing to compile with a native Wasmtime engine."), Error);
 	}
 	// Deliberately use the standard binary compiler, never deserialize/AOT input.
-	if (!EngineResult(wasmtime_module_new(Engine, Program.WasmCode.GetData(), Program.WasmCode.Num(), &Module), nullptr,
-	                  Error))
+	if (!EngineResult(wasmtime_module_new(Engine, Code.GetData(), Code.Num(), &Module), nullptr, Error))
 	{
 		return false;
 	}
@@ -491,7 +489,7 @@ bool FRuntime::Create(const Env::FClassDesc& Class, uint64 InstanceId, FString& 
 		    return Approved.ClassId.Equals(Class.ClassId, ESearchCase::CaseSensitive) &&
 		           Approved.Entry.Equals(Class.Entry, ESearchCase::CaseSensitive) &&
 		           Approved.ParentTypeId.Equals(Class.ParentTypeId, ESearchCase::CaseSensitive) &&
-		           Approved.Kind == Class.Kind && Approved.Scope == Class.Scope &&
+		           Approved.ExecutorId == Class.ExecutorId && Approved.Scope == Class.Scope &&
 		           Approved.Callbacks.Num() == Class.Callbacks.Num();
 	    });
 	if (!bReady || Active || !InstanceId || Instances.Contains(InstanceId) || !Implementation ||
@@ -573,7 +571,8 @@ void FRuntime::Close()
 }
 
 /** @brief The input copy belongs to the host. Length prefixes are decoded
- * without alignment assumptions. A null handle is just a number, never an
+ * without alignment assumptions. A null
+ * handle is just a number, never an
  * address.
  */
 struct FArguments
@@ -699,6 +698,7 @@ bool FRuntime::Import(bool bNext, const wasmtime_val_t* Arguments, int32& Writte
 		Copy.Append(wasmtime_memory_data(Current, &Memory) + Offset, static_cast<int32>(Size));
 	}
 	Env::FCall Request;
+	Env::FServiceMessage Service;
 	Request.Input = Copy;
 	FArguments ArgumentsView{Copy};
 	TCHAR ResultType = TEXT('v');
@@ -794,6 +794,32 @@ bool FRuntime::Import(bool bNext, const wasmtime_val_t* Arguments, int32& Writte
 			Request.Input = {};
 			break;
 		}
+		case 10: // ServiceCall. The host owns operation lookup, authorization and value validation.
+		{
+			uint32 Op, Low, High;
+			if (!ArgumentsView.Word(Op) || Op > uint32(Env::EServiceOperation::Acquire) || !ArgumentsView.Word(Low) ||
+			    !ArgumentsView.Word(High) || !ArgumentsView.String(Request.OperationId) ||
+			    !ArgumentsView.String(Service.Method, true) || !ArgumentsView.String(Request.SignatureId))
+			{
+				return false;
+			}
+			Service.Operation = static_cast<Env::EServiceOperation>(Op);
+			// The v1 command identity is a registration for Invoke and a request for terminal commands.
+			const uint64 Identity = uint64(Low) | (uint64(High) << 32);
+			if (Service.Operation == Env::EServiceOperation::Invoke)
+			{
+				Service.Target.Value = Identity;
+			}
+			else
+			{
+				Service.Ticket = Identity;
+			}
+			Request.Stage = TEXT("Service");
+			Request.Service = &Service;
+			Request.Input = ArgumentsView.Bytes;
+			ArgumentsView.Bytes = {};
+			break;
+		}
 		default:
 			return false;
 		}
@@ -836,13 +862,19 @@ bool FRuntime::Import(bool bNext, const wasmtime_val_t* Arguments, int32& Writte
 		}
 	}
 	const bool bOK = bNext ? Frame.Context.Next(Request, Result, Error) : Frame.Context.Invoke(Request, Result, Error);
+	if (!bOK && Request.Service && !bFaulted)
+	{
+		// A revoked service or late ticket is a recoverable SDK failure.
+		Written = -1;
+		return true;
+	}
 	if (!bOK || bFaulted)
 	{
 		return false;
 	}
 	const uint32 Length = static_cast<uint32>(Result.Output.Num());
-	if ((bNext ? Length != Size : !CheckResult(ResultType, Result.Output)) || Length > Capacity || Length > BytesLeft ||
-	    !Range(Destination, Length))
+	if ((bNext ? Length != Size : !Request.Service && !CheckResult(ResultType, Result.Output)) || Length > Capacity ||
+	    Length > BytesLeft || !Range(Destination, Length))
 	{
 		Error = TEXT("Invalid WASM reply size, projection or destination.");
 		return false;
@@ -890,8 +922,30 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	uint32 Index;
 	uint32 Width;
 	uint32 Operations = 0;
-	const TConstArrayView<uint8> Payload = Call.Input;
-	if (Event)
+	TConstArrayView<uint8> Payload = Call.Input;
+	TArray<uint8> ServiceBytes;
+	if (Call.Service)
+	{
+		// Copy the envelope before entering a VM that may reenter this store.
+		const auto Write = [&ServiceBytes](auto Value)
+		{ ServiceBytes.Append(reinterpret_cast<const uint8*>(&Value), sizeof(Value)); };
+		const auto Text = [&](const FString& Value)
+		{
+			const FTCHARToUTF8 Bytes(*Value);
+			Write(uint32(Bytes.Length()));
+			ServiceBytes.Append(reinterpret_cast<const uint8*>(Bytes.Get()), Bytes.Length());
+		};
+		Write(static_cast<uint32>(Call.Service->Operation));
+		Write(Call.Service->Ticket);
+		Text(Call.OperationId);
+		Text(Call.Service->Method);
+		Text(Call.SignatureId);
+		ServiceBytes.Append(Call.Input.GetData(), Call.Input.Num());
+		Payload = ServiceBytes;
+		Width = uint32(Payload.Num());
+		Index = Protocol::ServiceDispatch;
+	}
+	else if (Event)
 	{
 		// A token reused in another World cannot stand in for the host's pinned registration.
 		const uint32 Token = Event->DelegateId;
@@ -943,7 +997,8 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	};
 	TGuardValue<FFrame*> Suspend(Active, static_cast<FFrame*>(nullptr));
 	uint32 Offset;
-	if (!Buffer(Width + 1, Offset, Error))
+	const uint32 Capacity = Call.Service ? Protocol::MaxBytes : Width + 1;
+	if (!Buffer(Capacity, Offset, Error))
 	{
 		return false;
 	}
@@ -957,7 +1012,7 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	{
 		TGuardValue<FFrame*> Enter(Active, &Frame);
 		if (!Run(UTF8_TO_TCHAR(Protocol::Dispatch.Name),
-		         {I64(InstanceId), I32(Index), I32(Offset), I32(Width), I32(Width + 1)}, Size, Error))
+		         {I64(InstanceId), I32(Index), I32(Offset), I32(Width), I32(Capacity)}, Size, Error))
 		{
 			return false;
 		}
@@ -966,13 +1021,23 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 	{
 		return Fault(TEXT("WASM On callback did not consume Next."), Error);
 	}
-	if (Size < 1 || static_cast<uint32>(Size) > Width + 1 || static_cast<uint32>(Size) > BytesLeft ||
+	if (Size < 1 || static_cast<uint32>(Size) > Capacity || static_cast<uint32>(Size) > BytesLeft ||
 	    !Range(Offset, static_cast<uint32>(Size)))
 	{
 		return Fault(TEXT("Invalid WASM dispatch reply length."), Error);
 	}
 	const auto* Bytes = wasmtime_memory_data(Current, &Memory) + Offset;
 	const uint8 Action = Bytes[0];
+	if (Call.Service)
+	{
+		if (Action != Protocol::Continue)
+		{
+			return Fault(TEXT("A service cannot issue a Hook action."), Error);
+		}
+		BytesLeft -= static_cast<uint32>(Size);
+		Reply.Output.Append(Bytes + 1, Size - 1);
+		return true;
+	}
 	const bool bContinue = Action == Protocol::Continue && Size == 1;
 	const bool bWrite = Action == Protocol::Write && (Operations & (1 | 4 | 8 | 16));
 	const bool bStop = Action == Protocol::Stop && (Operations & 2);
@@ -990,7 +1055,8 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 }
 
 /** @brief The environment owns the instance. The weak store reference cannot
- * extend its lifetime beyond executor shutdown or resurrect retired game
+ * extend its lifetime beyond executor
+ * shutdown or resurrect retired game
  * access.
  */
 class FInstance final : public Env::IModInstance
@@ -1051,9 +1117,9 @@ public:
 		Close();
 	}
 
-	Env::EExecutorKind GetKind() const override
+	Env::FExecutorId GetId() const override
 	{
-		return Env::EExecutorKind::Wasm;
+		return ExecutorId;
 	}
 
 	bool Prepare(const Env::FProgramView& Program, FString& Error) override
@@ -1089,7 +1155,7 @@ public:
 #endif
 	}
 
-	bool Create(const Env::FClassDesc& Class, uint64 InstanceId, TUniquePtr<Env::IModInstance>& Out,
+	bool Create(const Env::FClassDesc& Class, uint64 InstanceId, UObject&, TUniquePtr<Env::IModInstance>& Out,
 	            FString& Error) override
 	{
 		Out.Reset();

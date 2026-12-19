@@ -119,17 +119,18 @@ internal static class UBTPreparation
 				arguments,
 				timeout,
 				"ModFramework MHT compile database",
-				path => CaptureDatabase(
-					path,
-					database,
-					owners,
-					units,
-					liveInputs != null,
-					sources,
-					variant.Platform,
-					variant.Architecture,
-					roots
-				),
+				path =>
+					CaptureDatabase(
+						path,
+						database,
+						owners,
+						units,
+						liveInputs != null,
+						sources,
+						variant.Platform,
+						variant.Architecture,
+						roots
+					),
 				stock: sources != null
 			);
 		}
@@ -246,7 +247,8 @@ internal static class UBTPreparation
 		JsonElement target,
 		JsonElement toolchain,
 		int timeout,
-		bool stock
+		bool stock,
+		out SortedDictionary<string, object> authoring
 	)
 	{
 		var args = TargetArguments(
@@ -280,6 +282,37 @@ internal static class UBTPreparation
 			.SelectMany(binary => binary.GetProperty("Modules").EnumerateArray())
 			.Select(module => module.GetString()!)
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		authoring = new(StringComparer.Ordinal);
+		const string prefix = "UMF_AUTHORING_";
+		foreach (var module in graph.GetProperty("Modules").EnumerateObject())
+		{
+			if (
+				!activeModules.Contains(module.Name)
+				|| !module.Value.TryGetProperty("PublicDefinitions", out var defines)
+			)
+			{
+				continue;
+			}
+			foreach (var definition in defines.EnumerateArray())
+			{
+				string value = definition.GetString()!;
+				if (
+					!value.StartsWith(prefix, StringComparison.Ordinal)
+					|| !value.EndsWith("=1", StringComparison.Ordinal)
+				)
+				{
+					continue;
+				}
+				string[] fields = Encoding.UTF8.GetString(Convert.FromHexString(value[prefix.Length..^2])).Split('|');
+				if (fields.Length != 3 || authoring.ContainsKey(fields[0]))
+				{
+					throw new UhtException($"Invalid or duplicate ModEnv authoring registration in {module.Name}.");
+				}
+				string rules = module.Value.GetProperty("Rules").GetString()!;
+				string directory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(rules)!, fields[1]));
+				authoring.Add(fields[0], new { directory, adapter = fields[2] });
+			}
+		}
 		return graph
 			.GetProperty("Modules")
 			.EnumerateObject()
@@ -494,9 +527,11 @@ internal static class UBTPreparation
 		bool matches =
 			triple != null
 			&& ArchitectureName(triple.Split('-')[0]) == architecture
-			&& (platform == "Android"
-				? Regex.IsMatch(triple, @"-linux-android[0-9]*\z")
-				: Regex.IsMatch(triple, @"-apple-ios[0-9.]*\z") && architecture == "arm64");
+			&& (
+				platform == "Android"
+					? Regex.IsMatch(triple, @"-linux-android[0-9]*\z")
+					: Regex.IsMatch(triple, @"-apple-ios[0-9.]*\z") && architecture == "arm64"
+			);
 		if (!matches || string.IsNullOrEmpty(sdk))
 		{
 			throw new UhtException(

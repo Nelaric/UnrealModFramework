@@ -33,6 +33,7 @@ struct GenerationRequest
 	fs::path MetadataOptions;
 	fs::path ClangLibrary;
 	fs::path LifecycleSource;
+	nlohmann::json Authoring;
 	fs::path BlueprintSnapshot;
 	bool bSDKContract;
 };
@@ -88,6 +89,7 @@ void BuildTargetArtifacts(GenerationInput Input, const GenerationRequest& Reques
 	}
 	Model.HookSources = std::move(HookArtifacts.Files);
 	auto LifecycleArtifacts = Lifecycle.Take();
+	Model.Authoring = Request.Authoring;
 	Model.LifecycleSource = std::move(LifecycleArtifacts.Source);
 	Model.Dependencies.merge(LifecycleArtifacts.Dependencies);
 	Progress.Advance(Request.bSDKContract ? "Write the SDK contract" : "Write generated host and SDK artifacts");
@@ -132,6 +134,7 @@ void GenerateTargetArtifacts(const fs::path& RequestFile)
 		    .MetadataOptions = std::move(MetadataOptions),
 		    .ClangLibrary = std::move(ClangLibrary),
 		    .LifecycleSource = std::move(LifecycleSource),
+		    .Authoring = Document.at("authoring"),
 		    .BlueprintSnapshot = std::move(BlueprintSnapshot),
 		    .bSDKContract = Purpose == "SdkContract",
 		};

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Registers and resolves World services against each Mod's declared dependencies.
 #include "ModExtensionSubsystem.h"
+#include "ModGameInstanceSession.h"
+#include "ModServiceDirectory.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -49,7 +51,8 @@ TModResult<void> UModExtensionSubsystem::Provide(UModInstance& Owner, const FSer
 	    [&Service](const FServiceOffer& Offer)
 	    {
 		    return Offer.Id == Service.Id && Offer.TypeId == Service.TypeId && Offer.Signature == Service.Signature &&
-		           Offer.Version == Service.Version && Offer.Permission == Service.Permission && Offer.Patch.IsNone();
+		           Offer.Version == Service.Version && Offer.Permission == Service.Permission && Offer.Patch.IsNone() &&
+		           !Offer.Interface;
 	    });
 	if (!bDeclaredInstanceService)
 	{
@@ -69,7 +72,13 @@ TModResult<void> UModExtensionSubsystem::Provide(UModInstance& Owner, const FSer
 	{
 		return Fail(Registration.GetError());
 	}
+	const auto Handle = FServiceDirectory::NewHandle();
+	if (!Handle.Value)
+	{
+		return Fail(EError::NotReady);
+	}
 	auto& Provider = State->Services.Add(Service.Id);
+	Provider.Handle = Handle;
 	Provider.Owner = &Owner;
 	Provider.ModId = ModId;
 	Provider.Definition = Service;
@@ -200,6 +209,15 @@ bool FModExtensionWorld::ValidateServices(FString& Error, EServiceCheck Check) c
 
 bool FModExtensionWorld::IsServiceAvailable(const FServiceDependency& Dependency, const FString& Consumer) const
 {
+	// The provider selects its implementation, independently of how the consumer imported the type.
+	if (Session && Session->Services && Session->Services->Available(Dependency, Consumer, WorldId))
+	{
+		return true;
+	}
+	if (Dependency.bGameInstance)
+	{
+		return false;
+	}
 	const auto* Provider = Services.Find(Dependency.Id);
 	if (!Provider || !Provider->HasRegistrationOwner() || !IsValid(Provider->Target.Get()))
 	{

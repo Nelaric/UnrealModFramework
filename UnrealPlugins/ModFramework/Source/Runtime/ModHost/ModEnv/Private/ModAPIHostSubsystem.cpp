@@ -1,5 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 #include "ModAPIHostSubsystem.h"
+#include "ModServiceDirectory.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -21,7 +22,7 @@ using namespace Mod::API;
 
 bool UModAPIHostSubsystem::ValidateServiceOffers(const Mod::Loader::FMountedPackage& Package, FString& OutError)
 {
-	if (Package.Extensions.Provides.IsEmpty())
+	if (Package.Extensions.Provides.IsEmpty() && Package.Extensions.Services.IsEmpty())
 	{
 		return true;
 	}
@@ -32,15 +33,7 @@ bool UModAPIHostSubsystem::ValidateServiceOffers(const Mod::Loader::FMountedPack
 		OutError = TEXT("Could not register the host service catalog.");
 		return false;
 	}
-	for (const auto& Offer : Package.Extensions.Provides)
-	{
-		if (!Catalog.HasServiceType(Offer.TypeId, *Offer.Signature))
-		{
-			OutError = Package.ModId + TEXT(": incompatible World service type ") + Offer.TypeId.ToString();
-			return false;
-		}
-	}
-	return true;
+	return Mod::Extension::ReadServiceContracts(Package, Catalog, {}, OutError);
 }
 
 TModResult<FCaller> UModAPIHostSubsystem::CreateModCaller(const FModExtensionWorld& World, const FString& ModId)

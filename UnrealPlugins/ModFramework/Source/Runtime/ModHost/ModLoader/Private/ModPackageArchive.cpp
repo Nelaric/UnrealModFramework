@@ -259,7 +259,7 @@ void CopyImplementations(const FJsonObject& Manifest, FMountedPackage& Package)
 		Implementation.ClassId = Item->GetStringField(TEXT("classId"));
 		Implementation.ParentTypeId = Item->GetStringField(TEXT("parentTypeId"));
 		Implementation.Scope = Item->GetStringField(TEXT("scope"));
-		Implementation.ExecutorKind = Item->GetStringField(TEXT("executorKind"));
+		Implementation.ExecutorId = Item->GetStringField(TEXT("executorId"));
 		Implementation.Entry = Item->GetStringField(TEXT("entry"));
 		for (const auto& Callback : Item->GetArrayField(TEXT("callbacks")))
 		{
@@ -466,7 +466,7 @@ bool ReadHostRelease(const FModCookTarget* Target, TSharedPtr<FJsonObject>& Out)
 	        HasText(*Out, TEXT("cookConfiguration"), UE_BUILD_SHIPPING ? TEXT("Shipping") : TEXT("Development")));
 }
 
-bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plugin, bool& bWasm, bool& bContent,
+bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plugin, FProgramLayout& Programs,
                   const TSharedPtr<FJsonObject>*& Game)
 {
 	FMountedPackage& Package = Result.Package;
@@ -481,19 +481,12 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 	    !ReadToken(Manifest, TEXT("packageRoot"), Package.PackageRoot) ||
 	    !Package.PackageRoot.Equals(TEXT("/Mod_") + Package.ModId + TEXT("/"), ESearchCase::CaseSensitive) ||
 	    !ReadToken(Manifest, TEXT("sourceSha256"), SourceDigest) || !IsDigest(SourceDigest) ||
-	    !ReadPrograms(Manifest, bWasm, bContent) ||
-	    Manifest.Values.Num() != 9 + int32(Package.Extensions.bDeclared) + int32(bWasm) + int32(bContent))
+	    !ReadPrograms(Manifest, Programs) ||
+	    Manifest.Values.Num() != 9 + int32(Package.Extensions.bDeclared) + int32(Programs.bContent))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid Mod identity, implementations or callbacks."));
 	}
 	Plugin = TEXT("Mod_") + Package.ModId;
-	if (bWasm)
-	{
-		const auto& Program = *Manifest.GetObjectField(TEXT("wasmProgram"));
-		// ReadPrograms has checked the shape and integer range. ModWASM owns the supported ABI.
-		Package.WasmAbiVersion = static_cast<uint32>(Program.GetNumberField(TEXT("abiVersion")));
-		Package.WasmImportModule = Program.GetStringField(TEXT("module"));
-	}
 	if (Package.Extensions.bDeclared && !ReadExtensions(Manifest, Result))
 	{
 		return false;
@@ -754,27 +747,29 @@ bool PrepareCache(IFileHandle& Input, const TArray<FEntry>& Entries, const FModC
 }
 
 // The shared program never enters the filesystem cache. Check and retain the same bounded snapshot.
-bool ReadWasm(IFileHandle& Archive, const FJsonObject& Index, uint64 Limit, uint64& Offset, FSha256& ArchiveHash,
-              FPreparationBudget Budget, FLoadResult& Result, TArray<uint8>& Bytes)
+bool ReadProgramFiles(IFileHandle& Archive, TConstArrayView<FProgramFileDesc> Files, uint64 Limit, uint64& Offset,
+                      FSha256& ArchiveHash, FPreparationBudget Budget, FLoadResult& Result,
+                      TArray<FModProgramFile>& Out)
 {
-	const TSharedPtr<FJsonObject>* Object = nullptr;
-	FEntry Entry;
-	if (!Index.TryGetObjectField(TEXT("wasm"), Object) || !*Object || !ReadEntry(**Object, Limit, Offset, Entry) ||
-	    !Entry.Path.Equals(WasmPath, ESearchCase::CaseSensitive) || Entry.Size > MaxWasmSize)
+	for (const auto& File : Files)
 	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Missing or malformed shared WASM entry."));
-	}
-	FSha256 Digest;
-	if (Budget.IsExpired() || !ReadBytes(Archive, Entry.Offset, Entry.Size, Bytes) ||
-	    !Digest.Update(Bytes.GetData(), Bytes.Num()) ||
-	    !Digest.Finish().Equals(Entry.Digest, ESearchCase::IgnoreCase) ||
-	    !ArchiveHash.Update(Bytes.GetData(), Bytes.Num()))
-	{
-		return FailTransfer(Result, Budget, ELoadError::IntegrityFailure, TEXT("Shared WASM payload digest mismatch."));
-	}
-	if (!IsWasm(Bytes))
-	{
-		return Fail(Result, ELoadError::InvalidArchive, TEXT("Expected a standard WASM module at Code/Main.wasm."));
+		if (Offset > Limit || File.Size > Limit - Offset)
+		{
+			return Fail(Result, ELoadError::InvalidArchive, TEXT("Program file exceeds the payload: ") + File.Path);
+		}
+		auto& Program = Out.AddDefaulted_GetRef();
+		Program.ExecutorId = File.ExecutorId;
+		Program.Path = File.Path;
+		FSha256 Digest;
+		if (Budget.IsExpired() || !ReadBytes(Archive, Offset, File.Size, Program.Bytes) ||
+		    !Digest.Update(Program.Bytes.GetData(), File.Size) ||
+		    !Digest.Finish().Equals(File.Digest, ESearchCase::CaseSensitive) ||
+		    !ArchiveHash.Update(Program.Bytes.GetData(), File.Size))
+		{
+			return FailTransfer(Result, Budget, ELoadError::IntegrityFailure,
+			                    TEXT("Invalid program file digest: ") + File.ExecutorId + TEXT("/") + File.Path);
+		}
+		Offset += File.Size;
 	}
 	return true;
 }
@@ -885,18 +880,19 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	TSharedPtr<FJsonObject> PayloadIndex;
 	const TSharedPtr<FJsonObject>* Game = nullptr;
 	const auto& Layout = Sections.Layout;
-	bool bHasWasm = false, bHasContent = false;
+	FProgramLayout Programs;
 	FString PluginName;
 	if (!ReadObject(Sections.Manifest, Manifest) || !ReadObject(Sections.Index, PayloadIndex))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid JSON manifest or payload index."));
 	}
-	if (!ReadManifest(*Manifest, Result, PluginName, bHasWasm, bHasContent, Game))
+	if (!ReadManifest(*Manifest, Result, PluginName, Programs, Game))
 	{
 		return false;
 	}
-	if (PayloadIndex->Values.Num() != 1 + int32(bHasWasm) + int32(bHasContent) ||
-	    PayloadIndex->HasField(TEXT("wasm")) != bHasWasm || PayloadIndex->HasField(TEXT("entries")) != bHasContent)
+	const bool bHasContent = Programs.bContent;
+	TArray<FProgramFileDesc> ProgramIndex;
+	if (!ReadProgramIndex(Programs, *PayloadIndex, ProgramIndex))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("The payload index and manifest disagree."));
 	}
@@ -926,9 +922,9 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	{
 		return Fail(Result, ELoadError::IntegrityFailure, TEXT("Cannot read the shared payload."));
 	}
-	TArray<uint8> WasmCode;
-	if (bHasWasm && !ReadWasm(*Archive, *PayloadIndex, Layout.IndexOffset, NextPayloadOffset, ArchiveHash, Budget,
-	                          Result, WasmCode))
+	TArray<FModProgramFile> ProgramFiles;
+	if (!ReadProgramFiles(*Archive, ProgramIndex, Layout.IndexOffset, NextPayloadOffset, ArchiveHash, Budget, Result,
+	                      ProgramFiles))
 	{
 		return false;
 	}
@@ -936,10 +932,6 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	if (bHasContent && !ReadIndex(*PayloadIndex, Layout.IndexOffset, NextPayloadOffset, Result, Entries, Prepared))
 	{
 		return false;
-	}
-	if (Entries.Num() + int32(bHasWasm) > MaxEntries)
-	{
-		return Fail(Result, ELoadError::LimitExceeded, TEXT("Too many package entries."));
 	}
 	if (NextPayloadOffset != Layout.IndexOffset)
 	{
@@ -976,7 +968,7 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	}
 	// Cooked UE packages may execute on load, even when the manifest claims to contain data only.
 	// The loader cannot prove their imports safe from self-reported metadata. Require host-approved
-	// bytes before handing any container to UE. Pure WASM uses the ordinary archive policy above.
+	// bytes before handing any container to UE. Program-only content uses the ordinary archive policy above.
 	const FString* Pin = Policy->Selection.Archives.Find(Result.Package.ModId);
 	if (bHasContent && !bApproved && (!Pin || !Pin->Equals(ArchiveDigest, ESearchCase::IgnoreCase)))
 	{
@@ -998,7 +990,7 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 		ResolvePaths(CacheDirectory, Prepared);
 	}
 	*OutPackage = MoveTemp(Prepared);
-	Result.Package.WasmCode = MoveTemp(WasmCode);
+	Result.Package.ProgramFiles = MoveTemp(ProgramFiles);
 	return true;
 }
 } // namespace Mod::Loader::Private

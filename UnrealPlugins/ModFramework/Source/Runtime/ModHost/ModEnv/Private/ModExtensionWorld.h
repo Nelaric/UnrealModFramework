@@ -154,6 +154,8 @@ struct FModExtensionWorld : TSharedFromThis<FModExtensionWorld>, Mod::API::IServ
 	/// Owns a registered service and its provider while the entry is active.
 	struct FServiceProvider
 	{
+		/// Identifies this registration even if its name is reused later.
+		Mod::Env::FServiceHandle Handle;
 		/// Owner of a Mod-supplied service, required to stay live.
 		TWeakObjectPtr<UModInstance> Owner;
 		/// Provider Mod checked against a consumer's declared dependency.

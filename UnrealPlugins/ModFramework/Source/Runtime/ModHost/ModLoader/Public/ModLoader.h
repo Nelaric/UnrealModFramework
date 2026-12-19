@@ -140,7 +140,7 @@ struct FModCallbackDesc
 };
 
 /** @brief Owned description of one concrete SDK subclass. ClassId is unique
- * within this Mod across both executors.
+ * within this Mod across all executors.
  */
 struct FModImplementation
 {
@@ -150,14 +150,27 @@ struct FModImplementation
 	FString ParentTypeId;
 	/// GameInstance or World.
 	FString Scope;
-	/// Wasm or Blueprint.
-	FString ExecutorKind;
+	/// Stable, case-sensitive ID of the host-installed executor.
+	FString ExecutorId;
 	/// Module-local creation entry or canonical Blueprint generated class path.
 	FString Entry;
 	/** @brief Automatic registrations in declaration order. Manual subscriptions
 	 * remain separate.
 	 */
 	TArray<FModCallbackDesc> Callbacks;
+};
+
+/** @brief Verified code or metadata. The path belongs to the executor's
+ * private namespace.
+ */
+struct FModProgramFile
+{
+	/// Exact ID from the file index.
+	FString ExecutorId;
+	/// Relative path local to this executor, never a native library search path.
+	FString Path;
+	/// Owned bytes. Consumers borrow them while the package remains pinned.
+	TArray<uint8> Bytes;
 };
 
 /// Content described by a mounted mod package.
@@ -177,18 +190,8 @@ struct FMountedPackage
 	 * implementation views alive.
 	 */
 	TArray<FModImplementation> Implementations;
-	/** @brief Declared SDK ABI, interpreted by ModWASM during admission. Zero
-	 * for packages without a program.
-	 */
-	uint32 WasmAbiVersion = 0;
-	/** @brief Declared import namespace. The loader does not select or
-	 * initialize an execution backend.
-	 */
-	FString WasmImportModule;
-	/** @brief Verified archive bytes, empty without Wasm implementations. Borrow
-	 * only for the package lease lifetime.
-	 */
-	TArray<uint8> WasmCode;
+	/// Program files in archive order, including any backend-specific descriptors.
+	TArray<FModProgramFile> ProgramFiles;
 	/// Verified extension requirements and content declarations.
 	FPackageExtensions Extensions;
 	/// Capabilities granted by the policy that admitted this archive.

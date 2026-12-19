@@ -16,7 +16,7 @@ using Json = nlohmann::json;
 
 std::vector<std::string> LifecycleExport::ExportedClasses()
 {
-	return {"ModInstance", "ModInstanceSubSystem", "ModExtensionLibrary", "ModBehavior"};
+	return {"ModInstance", "ModInstanceSubSystem", "ModExtensionLibrary", "ModBehavior", "ModServiceLibrary"};
 }
 
 std::string LifecycleExport::ExportLifecycleDeclarations(const fs::path& Source)

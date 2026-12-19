@@ -319,7 +319,7 @@ bool PrepareRegistry(const FMountPlan& Plan, FLoadResult& Result, FAssetRegistry
 	TSet<FString> Implementations, AllowedClasses;
 	for (const auto& Implementation : Result.Package.Implementations)
 	{
-		if (Implementation.ExecutorKind == TEXT("Blueprint"))
+		if (Implementation.Entry.StartsWith(TEXT("/")))
 		{
 			Implementations.Add(Implementation.Entry);
 		}
@@ -504,7 +504,7 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("A cooked target requires its asset registry."));
 	}
-	if (Plan.Packages.IsEmpty() && (!Package.Containers.IsEmpty() || Result.Package.WasmCode.IsEmpty()))
+	if (Plan.Packages.IsEmpty() && (!Package.Containers.IsEmpty() || Result.Package.ProgramFiles.IsEmpty()))
 	{
 		return Fail(Result, ELoadError::InvalidContainer, TEXT("The mod contains no cooked packages."));
 	}
@@ -538,7 +538,7 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 	}
 	for (const FModImplementation& Implementation : Result.Package.Implementations)
 	{
-		if (Implementation.ExecutorKind == TEXT("Blueprint") &&
+		if (Implementation.Entry.StartsWith(TEXT("/")) &&
 		    !Plan.Packages.Contains(FName(*FPackageName::ObjectPathToPackageName(Implementation.Entry))))
 		{
 			return Fail(Result, ELoadError::InvalidContainer,

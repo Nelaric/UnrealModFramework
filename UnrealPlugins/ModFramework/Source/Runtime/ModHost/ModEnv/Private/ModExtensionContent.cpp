@@ -2,6 +2,7 @@
 #include "ModExtensionWorld.h"
 
 #include "ModAPIHostSubsystem.h"
+#include "ModServiceDirectory.h"
 
 #include "HAL/PlatformTime.h"
 
@@ -706,7 +707,14 @@ bool FModExtensionWorld::RegisterPatchServices(int32 PatchIndex, uint64 AnchorGe
 			Error = TEXT("FailedCommitted: incompatible Patch service ") + Offer.Id.ToString();
 			return false;
 		}
+		const auto Handle = FServiceDirectory::NewHandle();
+		if (!Handle.Value)
+		{
+			Error = TEXT("Service registration ID space exhausted.");
+			return false;
+		}
 		auto& Service = Services.Add(Offer.Id);
+		Service.Handle = Handle;
 		Service.ModId = Patch.ModId;
 		Service.Definition = {Offer.Id, Offer.TypeId, Offer.Version, Offer.Signature, Offer.Permission};
 		Service.Registration = MoveTemp(Registered.GetValue());

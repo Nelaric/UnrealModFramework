@@ -7,8 +7,11 @@
 
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Templates/SharedPointer.h"
 #include "Containers/UnrealString.h"
 #include "UObject/SoftObjectPath.h"
+
+class FJsonObject;
 
 /** @brief Parsed extension references use the same canonical lookup keys as
  * mounted packages.
@@ -57,6 +60,10 @@ struct FServiceDependency
 	FVersionRange Versions;
 	/// Whether resolution requires a compatible service provider.
 	bool bRequired = true;
+	/// A session binding survives World changes within the same GameInstance.
+	bool bGameInstance = false;
+	/// Imported declaration data, interpreted by ModEnv before executing any Mod.
+	TSharedPtr<const FJsonObject> Interface;
 };
 
 /// A service advertised before the package contributes any executable code.
@@ -74,6 +81,14 @@ struct FServiceOffer
 	FName Permission;
 	/// ID of the Actor-spawning Patch that supplies this service, if any.
 	FName Patch;
+	/// A session service has no dependency on World objects.
+	bool bGameInstance = false;
+	/// Concrete implementation within this package. Empty for a host object.
+	FString ClassId;
+	/** @brief Contract data for a service implemented by the executor. No code
+	 * is loaded from this field.
+	 */
+	TSharedPtr<const FJsonObject> Interface;
 };
 
 /// The operations supported by a game-defined content slot.

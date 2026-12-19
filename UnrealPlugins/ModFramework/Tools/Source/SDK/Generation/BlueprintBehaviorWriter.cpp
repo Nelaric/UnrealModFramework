@@ -36,20 +36,6 @@ struct FBehavior
 
 // Hook-only classes need not occur in the API object projection. Use the
 // published owner of the channel, never the display name of a generated class.
-std::string PublishedOwner(const Json& Contract, const Json& Channel)
-{
-	if (Channel.contains("sourceTypeId"))
-	{
-		return JsonDocument::Text(Channel, "sourceTypeId");
-	}
-	const auto Wire = Contract.find("wasm");
-	if (Wire != Contract.end() && Wire->contains("extensionOwners"))
-	{
-		return Wire->at("extensionOwners").value(JsonDocument::Text(Channel, "id"), "");
-	}
-	return {};
-}
-
 // The editor and the cooked host compile the same table. UHT metadata alone
 // is insufficient because cooked builds can strip it.
 void WriteBlueprintCatalog(const std::filesystem::path& Module, const std::string& APIMacro,
@@ -87,7 +73,7 @@ using FBlueprintCallbackVisitor = TFunctionRef<void(const TCHAR*, const TCHAR*, 
 	       << "#include " << CppLiteral::Literal(Aggregate) << "\n";
 	if (bGameHost)
 	{
-		Source << "#include \"ModBPHost.h\"\n";
+		Source << "#include \"ModSdkBindings.h\"\n";
 	}
 	Source << R"(
 namespace Mod::SDK
@@ -96,7 +82,7 @@ namespace
 {
 void VisitParents(TFunctionRef<void(UClass*, const TCHAR*)> Visit)
 {
-	Visit(UModInstance::StaticClass(), TEXT("/Script/ModLoader.ModInstance"));
+	Visit(UModInstance::StaticClass(), TEXT("/Script/ModEnv.ModInstance"));
 )";
 	std::set<std::string> Parents;
 	for (const auto& [NativeName, Behavior] : Classes)
@@ -150,8 +136,8 @@ bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
 	{
 		Scope = TEXT("GameInstance");
 )";
-	for (const auto* Method :
-	     {"OnModLoadCompleted", "OnModBeforeUnload", "OnModRegister", "OnModBind", "OnModWorldClosing"})
+	for (const auto* Method : {"OnModLoadCompleted", "OnModBeforeUnload", "OnModRegister", "OnModBind",
+	                           "OnModWorldReady", "OnModWorldClosing"})
 	{
 		Source << "\t\tAdd(TEXT(\"" << Method << "\"), TEXT(\"umf.lifecycle.v1\"), TEXT(\"Lifecycle\"), TEXT(\"Execute"
 		       << Method << "\"));\n";
@@ -181,7 +167,7 @@ bool DescribeBlueprintClass(const UClass* Implementation, FString& ParentTypeId,
 	Source << "\treturn true;\n}\n";
 	if (bGameHost)
 	{
-		Source << "\nstatic BP::FSDKRegistration PublishedParents(&VisitParents, &DescribeBlueprintClass);\n";
+		Source << "\nstatic Env::FSDKRegistration PublishedParents(&VisitParents, &DescribeBlueprintClass);\n";
 	}
 	Source << "} // namespace Mod::SDK\n";
 	GeneratedFile::WriteSource(Module / "Public" / "GameExportBlueprintSDK.h", Header.str());
@@ -214,25 +200,26 @@ Json AsTypedMethod(const Json& API)
 const Json& PublishedAPIBinding(const Json& API)
 {
 	const auto Id = JsonDocument::Text(API, "id");
-	const auto Binding = API.find("wasm");
+	const auto Binding = API.find("operation");
 	if (Binding == API.end() || !Binding->is_object())
 	{
-		throw std::runtime_error("Missing or invalid wasm binding for Blueprint API " + Id);
+		throw std::runtime_error("Missing or invalid operation binding for Blueprint API " + Id);
 	}
 	if (!Binding->contains("operationId") || Binding->at("operationId") != Id)
 	{
-		throw std::runtime_error("Missing or mismatched wasm.operationId for Blueprint API " + Id);
+		throw std::runtime_error("Missing or mismatched operation.operationId for Blueprint API " + Id);
 	}
 	if (!Binding->contains("scope") || Binding->at("scope") != API.at("scope") || !Binding->contains("stage") ||
 	    Binding->at("stage") != "API")
 	{
-		throw std::runtime_error("Missing or mismatched wasm.scope or wasm.stage for Blueprint API " + Id);
+		throw std::runtime_error("Missing or mismatched operation.scope or operation.stage for Blueprint API " + Id);
 	}
 	const auto Signature = Binding->find("signature");
 	if (Signature == Binding->end() || !Signature->is_object() || !Binding->contains("signatureId") ||
 	    Binding->at("signatureId") != Mod::BuildTool::Hash::HashBytes(Signature->dump()))
 	{
-		throw std::runtime_error("Missing or inconsistent wasm.signature and wasm.signatureId for Blueprint API " + Id);
+		throw std::runtime_error(
+		    "Missing or inconsistent operation.signature and operation.signatureId for Blueprint API " + Id);
 	}
 	return *Binding;
 }
@@ -360,21 +347,21 @@ void WriteBehaviorAPI(std::ostringstream& Header, std::ostringstream& Source, co
 		const auto TypeId = JsonDocument::Text(API, API.contains("provider") ? "nativeProviderTypeId" : "targetTypeId");
 		Source << "\tif (!IsInGameThread()) { return; }\n\tUObject* Owner = GetBehaviorOwner();\n"
 		       << "\tuint64 Context = 0, Object = 0;\n"
-		       << "\tif (!Mod::BP::IsCurrentOwner(Owner) || !ResolveBehaviorTarget(" << Target(TypeId)
+		       << "\tif (!Mod::Env::IsCurrentOwner(Owner) || !ResolveBehaviorTarget(" << Target(TypeId)
 		       << ", Context, Object)) { return; }\n"
-		       << "\tMod::BP::FArguments Input(Object);\n"
+		       << "\tMod::Env::FArguments Input(Object);\n"
 		       << Encode.str() << "\tTArray<uint8> Output;\n\tif (!Input.Call(Owner, TEXT(" << Id << "), TEXT("
 		       << CppLiteral::Literal(JsonDocument::Text(Binding, "signatureId")) << "), Output)) { return; }\n";
 		if (bObject)
 		{
 			Source << "\tuint64 Token = 0;\n"
-			       << "\tif (!Mod::BP::FArguments::Read(Output, Token) || !Token) { return; }\n"
+			       << "\tif (!Mod::Env::FArguments::Read(Output, Token) || !Token) { return; }\n"
 			       << "\tValue = Cast<" << ResultClass << ">(WrapBehaviorResult(" << ResultClass
 			       << "::StaticClass(), Context, Token));\n\tif (!Value) { return; }\n";
 		}
 		else if (bValue)
 		{
-			Source << "\tif (!Mod::BP::FArguments::Read(Output, Value)) { return; }\n";
+			Source << "\tif (!Mod::Env::FArguments::Read(Output, Value)) { return; }\n";
 		}
 		else
 		{
@@ -395,11 +382,142 @@ void WriteValueFields(std::ostringstream& Source, const std::vector<Mod::Tools::
 		const auto Member = Target + ".Field" + std::to_string(Index);
 		if (Fields[Index].Children.empty())
 		{
-			Source << "\tif (!Mod::BP::FArguments::Take(Input, " << Member << ")) { return false; }\n";
+			Source << "\tif (!Mod::Env::FArguments::Take(Input, " << Member << ")) { return false; }\n";
 		}
 		else
 		{
 			WriteValueFields(Source, Fields[Index].Children, Member);
+		}
+	}
+}
+
+void EncodeFields(std::ostream& Source, const std::vector<Mod::Tools::ValueField>& Fields, const std::string& Value)
+{
+	for (std::size_t Index = 0; Index < Fields.size(); ++Index)
+	{
+		const auto Member = Value + ".Field" + std::to_string(Index);
+		if (Fields[Index].Children.empty())
+		{
+			Source << "\tWriter.Add(" << Member << ");\n";
+		}
+		else
+		{
+			EncodeFields(Source, Fields[Index].Children, Member);
+		}
+	}
+}
+
+// Generate the same reflected signature in the author project and game. Only the game
+// compiles codecs and dispatch, so no host capabilities enter an author SDK.
+void WriteHook(std::ostringstream& Header, std::ostringstream& Source, std::ostringstream& Dispatch,
+               const Json& Channel, const FBehavior& Behavior, const std::map<std::string, std::string>& Views,
+               const std::string& Name, const std::string& APIMacro, bool bGameHost)
+{
+	const auto Kind = JsonDocument::Text(Channel, "inputType");
+	const auto Member = JsonDocument::Text(Channel, "nativeMember");
+	const auto Type = Kind == "Struct"       ? "F" + JsonDocument::Text(Channel.at("payload"), "blueprintType")
+	                  : Kind == "Object"     ? Views.at(JsonDocument::Text(Channel.at("payload"), "viewId")) + "*"
+	                  : Kind == "NativeCall" ? NativeHookPayload(Channel)
+	                                         : Kind;
+	const auto Decode = "ReadHook_" + Member;
+	const auto Encode = "WriteHook_" + Member;
+	const auto Params = "(" + Type + " Value, " + Type + "& Output)";
+	if (bGameHost)
+	{
+		Header << "\tbool " << Decode << "(TConstArrayView<uint8> Input, " << Type << "& Value);\n"
+		       << "\tbool " << Encode << "(" << Type << " Value, TArray<uint8>& Bytes);\n";
+		std::ostringstream Read, Write;
+		if (Kind == "Struct")
+		{
+			const auto Fields = Mod::Tools::ValueLayout::Parse(JsonDocument::Text(Channel.at("payload"), "layout"));
+			WriteValueFields(Read, Fields, "Value");
+			EncodeFields(Write, Fields, "Value");
+		}
+		else if (Kind == "NativeCall")
+		{
+			for (const auto& [Field, Wire] : NativeHookFields(Channel))
+			{
+				Read << "\t" << Wire << " " << Field << "{};\n\tif (!Mod::Env::FArguments::Take(Input, " << Field
+				     << ")) { return false; }\n";
+				if (Field == "Reserved")
+				{
+					Write << "\tWriter.Add(uint8(0));\n";
+					continue;
+				}
+				const auto Pin = BlueprintScalar(Wire);
+				Read << "\tValue." << Field << " = static_cast<" << Pin << ">(" << Field << ");\n";
+				Write << "\tconst auto " << Field << " = static_cast<" << Wire << ">(Value." << Field << ");\n";
+				if (Pin != Wire)
+				{
+					Write << "\tif (static_cast<" << Pin << ">(" << Field << ") != Value." << Field
+					      << ") { return false; }\n";
+				}
+				Write << "\tWriter.Add(" << Field << ");\n";
+			}
+		}
+		else if (Kind == "Object")
+		{
+			const auto& Payload = Channel.at("payload");
+			const auto& View = Views.at(JsonDocument::Text(Payload, "viewId"));
+			Read << "\tuint64 Token = 0;\n\tif (!Mod::Env::FArguments::Take(Input, Token)) { return false; }\n"
+			     << "\tValue = nullptr;\n\tif (Token)\n\t{\n\t\tFModPayloadObject Target;\n"
+			     << "\t\tif (!UModExtensionLibrary::GetModBehaviorSource(*this, FName(TEXT("
+			     << CppLiteral::Literal(Behavior.TypeId) << ")), TEXT(" << CppLiteral::Literal(Behavior.ViewSignature)
+			     << "), Target)) { return false; }\n\t\tValue = Cast<" << View << ">(MakeBoundBehavior(" << View
+			     << "::StaticClass(), *this, Target.Context, Token, true));\n\t\tif (!Value) { return false; }\n\t}\n";
+			Write << "\tuint64 Context = 0, Token = 0;\n"
+			      << "\tif (Value && (!IsValid(Value) || !ResolveBehaviorArgument(*this, *Value, FName(TEXT("
+			      << CppLiteral::Literal(JsonDocument::Text(Payload, "viewId")) << ")), TEXT("
+			      << CppLiteral::Literal(JsonDocument::Text(Payload, "viewSignature"))
+			      << "), Context, Token))) { return false; }\n\tWriter.Add(Token);\n";
+		}
+		else
+		{
+			Read << "\tif (!Mod::Env::FArguments::Take(Input, Value)) { return false; }\n";
+			Write << "\tWriter.Add(Value);\n";
+		}
+		Source << "\nbool " << Name << "::" << Decode << "(TConstArrayView<uint8> Input, " << Type << "& Value)\n{\n"
+		       << Read.str() << "\treturn Input.IsEmpty();\n}\n"
+		       << "\nbool " << Name << "::" << Encode << "(" << Type << " Value, TArray<uint8>& Bytes)\n{\n"
+		       << "\tMod::Env::FArguments Writer;\n"
+		       << Write.str() << "\treturn Writer.Finish(Bytes);\n}\n";
+	}
+	for (const auto& [Method, Stage] : BehaviorStages(Channel))
+	{
+		Header << "\n\t" << CppLiteral::LineDoc << " Select an action and supply the projected output when replacing.\n"
+		       << "\tUFUNCTION(BlueprintNativeEvent, Category = \"Mod|Hook\", meta = (DisplayName = "
+		       << CppLiteral::Literal(Method) << "))\n\t" << APIMacro << " EModHookAction Execute" << Method << Params
+		       << ";\n\tvirtual " << APIMacro << " EModHookAction Execute" << Method << "_Implementation" << Params
+		       << ";\n";
+		Source << "\nEModHookAction " << Name << "::Execute" << Method << "_Implementation" << Params << "\n{\n"
+		       << "\tOutput = Value;\n\treturn EModHookAction::Continue;\n}\n";
+		if (bGameHost)
+		{
+			Dispatch << "\tif (Entry == FName(TEXT(\"Execute" << Method << "\")))\n\t{\n\t\t" << Type
+			         << " Value{};\n\t\tif (!" << Decode << "(Input, Value)) { return false; }\n"
+			         << "\t\tauto Result = Value;\n\t\tAction = Execute" << Method << "(Value, Result);\n"
+			         << "\t\treturn Action == EModHookAction::Continue || " << Encode << "(Result, Output);\n\t}\n";
+		}
+		if (Stage == "On")
+		{
+			const auto Next = "Next_" + Member;
+			Header << "\t" << CppLiteral::LineDoc << " Call downstream once and read its result.\n"
+			       << "\tUFUNCTION(BlueprintCallable, Category = \"Mod|Hook\")\n\t" << APIMacro << " bool " << Next
+			       << Params << ";\n";
+			Source << "\nbool " << Name << "::" << Next << Params << "\n{\n\tOutput = {};\n";
+			if (bGameHost)
+			{
+				Source << "\tTArray<uint8> Input, Result;\n\treturn " << Encode
+				       << "(Value, Input) && Mod::Env::Next(*this, TEXT("
+				       << CppLiteral::Literal(JsonDocument::Text(Channel, "id")) << "), TEXT("
+				       << CppLiteral::Literal(JsonDocument::Text(Channel, "signatureHash")) << "), Input, Result) && "
+				       << Decode << "(Result, Output);\n";
+			}
+			else
+			{
+				Source << "\treturn false;\n";
+			}
+			Source << "}\n";
 		}
 	}
 }
@@ -435,8 +553,9 @@ void WriteEventInput(std::ostringstream& Header, std::ostringstream& Source, con
 		Source << "\treturn false;\n}\n";
 		return;
 	}
-	Source << "\tauto Input = Mod::BP::EventInput(this, TEXT(" << CppLiteral::Literal(JsonDocument::Text(Channel, "id"))
-	       << "), TEXT(" << CppLiteral::Literal(JsonDocument::Text(Channel, "signatureHash")) << "));\n";
+	Source << "\tauto Input = Mod::Env::EventInput(this, TEXT("
+	       << CppLiteral::Literal(JsonDocument::Text(Channel, "id")) << "), TEXT("
+	       << CppLiteral::Literal(JsonDocument::Text(Channel, "signatureHash")) << "));\n";
 	if (Kind == "Struct")
 	{
 		const auto Layout = JsonDocument::Text(Channel.at("payload"), "layout");
@@ -447,7 +566,7 @@ void WriteEventInput(std::ostringstream& Header, std::ostringstream& Source, con
 	else if (Kind == "Object")
 	{
 		const auto& View = Views.at(JsonDocument::Text(Channel.at("payload"), "viewId"));
-		Source << "\tuint64 Token = 0;\n\tif (!Mod::BP::FArguments::Read(Input, Token)) { return false; }\n"
+		Source << "\tuint64 Token = 0;\n\tif (!Mod::Env::FArguments::Read(Input, Token)) { return false; }\n"
 		       << "\tif (!Token) { return true; }\n"
 		       << "\tFModPayloadObject Source;\n"
 		       << "\tif (!UModExtensionLibrary::GetModBehaviorSource(*this, FName(TEXT("
@@ -458,7 +577,7 @@ void WriteEventInput(std::ostringstream& Header, std::ostringstream& Source, con
 	}
 	else
 	{
-		Source << "\treturn Mod::BP::FArguments::Read(Input, Value);\n";
+		Source << "\treturn Mod::Env::FArguments::Read(Input, Value);\n";
 	}
 	Source << "}\n";
 }
@@ -477,7 +596,7 @@ void WriteAcquisition(std::ostringstream& Header, std::ostringstream& Source, co
 		       << "(UObject* Owner, FName Alias);\n\n";
 		Source << "\n"
 		       << Name << "* " << Name << "::Find" << DisplayName << "(UObject* Owner, FName Alias)\n{\n"
-		       << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(Owner)) { return nullptr; }\n" : "") << "\treturn Cast<"
+		       << (bGameHost ? "\tif (!Mod::Env::IsCurrentOwner(Owner)) { return nullptr; }\n" : "") << "\treturn Cast<"
 		       << Name << ">(FindBoundBehavior(StaticClass(), Owner, Alias, FName(TEXT(" << Id << ")), "
 		       << (Behavior.bPlayerProvider ? "true" : "false") << "));\n}\n";
 	}
@@ -496,7 +615,7 @@ void WriteAcquisition(std::ostringstream& Header, std::ostringstream& Source, co
 		       << "\tstatic " << APIMacro << " " << Name << "* " << Method << "(" << Params << ");\n\n";
 		Source << "\n"
 		       << Name << "* " << Name << "::" << Method << "(" << Params << ")\n{\n"
-		       << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(Mod)) { return nullptr; }\n" : "")
+		       << (bGameHost ? "\tif (!Mod::Env::IsCurrentOwner(Mod)) { return nullptr; }\n" : "")
 		       << "\tuint64 Context = 0;\n\tuint64 Object = 0;\n"
 		       << "\tif (!IsInGameThread() || !IsValid(Mod) || !Mod->"
 		       << (bService ? "AcquireModService(ServiceId, " : "AcquireWorldAPI(") << "FName(TEXT(" << Id
@@ -512,7 +631,7 @@ void WriteAcquisition(std::ostringstream& Header, std::ostringstream& Source, co
 		       << "(UModInstance* Mod, const FModPayloadObject& Payload);\n\n";
 		Source << "\n"
 		       << Name << "* " << Name << "::" << Method << "(UModInstance* Mod, const FModPayloadObject& Payload)\n{\n"
-		       << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(Mod)) { return nullptr; }\n" : "")
+		       << (bGameHost ? "\tif (!Mod::Env::IsCurrentOwner(Mod)) { return nullptr; }\n" : "")
 		       << "\tif (!IsInGameThread() || !IsValid(Mod) || Payload.ViewId != FName(TEXT(" << Id
 		       << "))) { return nullptr; }\n"
 		       << "\treturn Cast<" << Name
@@ -549,7 +668,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			const auto NativeName = JsonDocument::Text(Channel, "nativeClass");
 			auto& Behavior = Classes[NativeName];
-			const auto Owner = PublishedOwner(Contract, Channel);
+			const auto Owner = Channel.value("sourceTypeId", "");
 			if (!Owner.empty())
 			{
 				if (!Behavior.TypeId.empty() && Owner != Behavior.TypeId)
@@ -619,7 +738,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 	Source << "#include \"ModInstance.h\"\n";
 	if (bGameHost)
 	{
-		Source << "#include \"ModBPHost.h\"\n";
+		Source << "#include \"ModSdkBindings.h\"\n";
 	}
 	std::map<std::string, bool> Visited;
 	std::set<std::string> Names;
@@ -658,7 +777,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		{
 			throw std::runtime_error("Colliding Blueprint behavior header: " + PublicHeader);
 		}
-		std::ostringstream Header, Framework;
+		std::ostringstream Header, Framework, DispatchHooks;
 		Aggregate << "#include " << CppLiteral::Literal(PublicHeader) << "\n";
 		Header << License << "/** @file " << PublicHeader << " */\n#pragma once\n\n"
 		       << "#include " << CppLiteral::Literal(bRoot ? "ModBehavior.h" : HeaderName(Classes.at(Behavior.Base)))
@@ -676,7 +795,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 		std::set<std::string> References;
 		for (const auto* Channel : Behavior.Channels)
 		{
-			if (Channel->at("kind") == "Event" && Channel->value("inputType", "") == "Object")
+			if (Channel->value("inputType", "") == "Object")
 			{
 				References.insert(ViewNames.at(JsonDocument::Text(Channel->at("payload"), "viewId")));
 			}
@@ -731,6 +850,12 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 			// catalog. Explicit event subscriptions keep their existing bridge.
 			for (const Json* Channel : Behavior.Channels)
 			{
+				if (Channel->at("kind") == "Hook")
+				{
+					WriteHook(Header, Implementations, DispatchHooks, *Channel, Behavior, ViewNames, Name, APIMacro,
+					          bGameHost);
+					continue;
+				}
 				const auto Id = CppLiteral::Literal(JsonDocument::Text(*Channel, "id"));
 				const auto Signature = CppLiteral::Literal(JsonDocument::Text(*Channel, "signatureHash"));
 				for (const auto& [Method, Stage] : BehaviorStages(*Channel))
@@ -756,7 +881,7 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 						       << "(const FModBehaviorEvent& Callback, FModExtensionToken& Token);\n";
 						Implementations << "\nint32 " << Name << "::Bind" << Method
 						                << "(const FModBehaviorEvent& Callback, FModExtensionToken& Token)\n{\n"
-						                << (bGameHost ? "\tif (!Mod::BP::IsCurrentOwner(GetBehaviorOwner())) "
+						                << (bGameHost ? "\tif (!Mod::Env::IsCurrentOwner(GetBehaviorOwner())) "
 						                                "{ Token = {}; return -1; }\n"
 						                              : "")
 						                << "\treturn BindBehaviorEvent(FName(TEXT(" << Id << ")), TEXT(" << Signature
@@ -764,6 +889,15 @@ void WriteBlueprintBehaviors(const Json& Contract, const std::string& Plugin, co
 					}
 				}
 			}
+		}
+		if (!DispatchHooks.str().empty())
+		{
+			const std::string Params =
+			    "(FName Entry, TConstArrayView<uint8> Input, EModHookAction& Action, TArray<uint8>& Output)";
+			Header << "\tbool DispatchHook" << Params << " override;\n";
+			Implementations << "\nbool " << Name << "::DispatchHook" << Params << "\n{\n"
+			                << DispatchHooks.str()
+			                << "\treturn Super::DispatchHook(Entry, Input, Action, Output);\n}\n";
 		}
 		Header << Framework.str() << "};\n\n";
 		GeneratedFile::WriteSource(Module / "Public" / PublicHeader, Header.str());

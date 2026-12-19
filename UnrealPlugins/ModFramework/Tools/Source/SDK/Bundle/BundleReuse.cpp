@@ -22,10 +22,10 @@ Json BundleReuse::ReuseBundle(const SDKRequest& Request)
 	{
 		throw std::runtime_error("Refusing to replace an unrelated output directory.");
 	}
-	if (!Existing.contains("wasmProgram") || Existing.at("wasmProgram") != SDKPlan::WasmProgram(Request) ||
+	if (!Existing.contains("authoring") || Existing.at("authoring") != SDKPlan::Authoring(Request) ||
 	    Existing.at("inputFingerprint") != Request.Fingerprint)
 	{
-		throw std::runtime_error("The published SDK uses different inputs or a different WASM contract. "
+		throw std::runtime_error("The published SDK uses different inputs or different authoring adapters. "
 		                         "Publish a new SDK version.");
 	}
 	BuildProgress::ReportStage("UpToDate", "The published SDK version is available.");

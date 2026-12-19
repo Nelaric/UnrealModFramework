@@ -248,7 +248,7 @@ bool UEHookBuild::UsesModFramework(const UEHookTarget& Target)
 	const UBTTarget UBT(Target);
 	const BuildLock Lock(UBT.Work / ".build", ".lock");
 	const auto Graph = UBT.ReadTargetGraph(UBT.Work / "TargetGraph.json", "query ModFramework target modules");
-	return Graph.at("Modules").contains("ModLoader");
+	return Graph.at("Modules").contains("ModEnv");
 }
 
 void UEHookBuild::BuildWithoutExports(const UEHookTarget& Target)

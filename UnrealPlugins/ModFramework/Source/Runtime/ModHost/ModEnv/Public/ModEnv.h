@@ -9,10 +9,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModContract.h"
 #include "Containers/ArrayView.h"
+#include "Misc/Crc.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+
+struct FModLoadNotification;
+class UObject;
 
 /** @brief One environment binds a Mod to one GameInstance host.
  * @details Fallible operations return false with a diagnostic in OutError
@@ -21,13 +26,71 @@
  */
 namespace Mod::Env
 {
-/// Selects a factory installed by the game.
-enum class EExecutorKind : uint8
+/** @brief One execution protocol. Reject incompatible factories before
+ * invoking plugin code.
+ */
+inline constexpr uint32 ExecutorVersion = 1;
+
+/** @brief Executor IDs are case sensitive. No process-global name is
+ * interned from a package.
+ */
+class MODENV_API FExecutorId final
 {
-	/// Generated C++ SDK program.
-	Wasm,
-	/// Cooked SDK behavior class.
-	Blueprint
+public:
+	/// An empty ID cannot be registered or resolved.
+	FExecutorId() = default;
+	/** @brief Preserve the original spelling for matching and diagnostics.
+	 * @param Name Stable protocol ID supplied by a module or a manifest.
+	 */
+	explicit FExecutorId(FString Name) : Value(MoveTemp(Name))
+	{
+	}
+
+	/** @brief Check that an identifier can be round-tripped through the manifest.
+	 * @return True for a nonempty bounded token without whitespace or controls.
+	 */
+	bool IsValid() const
+	{
+		if (Value.IsEmpty() || Value.Len() >= NAME_SIZE)
+		{
+			return false;
+		}
+		for (TCHAR Ch : Value)
+		{
+			if (Ch <= 32 || Ch == 127 || FChar::IsWhitespace(Ch))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** @brief Read the registered spelling of this executor ID.
+	 * @return The exact key borrowed from this identifier.
+	 */
+	const FString& ToString() const
+	{
+		return Value;
+	}
+
+	/** @brief Compare two stable executor IDs.
+	 * @param Other Identifier to compare against this one.
+	 * @return True when all code units match, including case.
+	 */
+	bool operator==(const FExecutorId& Other) const
+	{
+		return Value.Equals(Other.Value, ESearchCase::CaseSensitive);
+	}
+
+	/// @return Hash consistent with case-sensitive equality.
+	friend uint32 GetTypeHash(const FExecutorId& Id)
+	{
+		return FCrc::MemCrc32(*Id.Value, Id.Value.Len() * sizeof(TCHAR));
+	}
+
+private:
+	/// An empty value denotes the invalid ID.
+	FString Value;
 };
 
 /// Determines the lifetime of an automatic instance.
@@ -68,18 +131,44 @@ struct MODENV_API FCallbackDesc
 /// One concrete direct implementation of an approved SDK type.
 struct MODENV_API FClassDesc
 {
-	/// Stable identity unique within this Mod across both executors.
+	/// Stable identity unique within this Mod across all executors.
 	FString ClassId;
 	/// Direct SDK parent, shared by any number of implementations.
 	FString ParentTypeId;
 	/// Backend creation entry or generated Blueprint class path.
 	FString Entry;
 	/// Executor that must resolve Entry.
-	EExecutorKind Kind = EExecutorKind::Wasm;
+	FExecutorId ExecutorId;
 	/// Lifetime selected by the published contract.
 	EScope Scope = EScope::World;
 	/// Incoming bindings only. The host owns outbound API authorization.
 	TArray<FCallbackDesc> Callbacks;
+	/// Published service interfaces implemented by this class.
+	TArray<TSharedPtr<const FServiceDesc>> Services;
+};
+
+/** @brief A file is borrowed only for admission or Prepare, never retained
+ * by the backend.
+ */
+struct FProgramFileView
+{
+	/// Only the owner receives this file.
+	FExecutorId ExecutorId;
+	/// Logical path relative to the selected executor.
+	FString Path;
+	/// Integrity-checked contents.
+	TConstArrayView<uint8> Bytes;
+};
+
+/** @brief Asset facts provided by the host. The package list is available
+ * only after mounting.
+ */
+struct FProgramAssets
+{
+	/// Canonical root assigned by the loader.
+	FString PackageRoot;
+	/// All cooked package names from this pinned package.
+	TConstArrayView<FName> PackageNames;
 };
 
 /// Program supplied by the host, with arrays borrowed until return.
@@ -89,8 +178,28 @@ struct MODENV_API FProgramView
 	FString ModId;
 	/// All approved implementations in declaration order.
 	TConstArrayView<FClassDesc> Classes;
-	/// Standard WASM bytes, empty for a program without WASM.
-	TConstArrayView<uint8> WasmCode;
+	/// Program files, filtered by ID before each executor callback.
+	TConstArrayView<FProgramFileView> Files;
+	/// Cooked identity and assets supplied by the host.
+	FProgramAssets Assets;
+	/// Optional load status during preparation. Absent at pre-mount admission.
+	const FModLoadNotification* Notification = nullptr;
+
+	/** @brief Look up one file in this executor's view.
+	 * @param Path Exact path local to the executor.
+	 * @return Borrowed bytes, empty for a missing file.
+	 */
+	TConstArrayView<uint8> FindFile(const TCHAR* Path) const
+	{
+		for (const auto& File : Files)
+		{
+			if (File.Path.Equals(Path, ESearchCase::CaseSensitive))
+			{
+				return File.Bytes;
+			}
+		}
+		return {};
+	}
 };
 
 /** @brief Event request decoded by an executor. No guest addresses or guest
@@ -108,6 +217,57 @@ struct MODENV_API FEventRequest
 	uint32 Width = 0;
 };
 
+/// Non-owning identity of a single registration, never a native address.
+struct FServiceHandle
+{
+	/// Zero selects the current binding for a direct call by name.
+	uint64 Value = 0;
+};
+
+/// Service commands share the current invocation budget and receiver identity.
+enum class EServiceOperation : uint8
+{
+	/// Request a method on a declared dependency or dispatch it on the provider.
+	Invoke,
+	/// Provider submits a successful result.
+	Complete,
+	/// Provider rejects an asynchronous request.
+	Fail,
+	/// Caller withdraws an outstanding request.
+	Cancel,
+	/// Host delivers the successful terminal response.
+	Result,
+	/// Host delivers the failed or cancelled terminal response.
+	Failure,
+	/// Provider withdraws its registration from the owning scope.
+	Withdraw,
+	/// Resolve the current registration of a declared service by interface hash.
+	Acquire
+};
+
+/** @brief The service name is FCall::OperationId. SignatureId denotes the
+ * method projection.
+ */
+struct FServiceMessage
+{
+	/// Operation allowed for this side of the call.
+	EServiceOperation Operation = EServiceOperation::Invoke;
+	/// Exact published method name.
+	FString Method;
+	/** @brief Host-allocated request identity. Zero for synchronous calls or an
+	 * initial request.
+	 */
+	uint64 Ticket = 0;
+	/** @brief Single-use capability supplied only to the provider. The host
+	 * checks scope again on completion.
+	 */
+	TFunction<bool(bool, TConstArrayView<uint8>)> Respond = {};
+	/// Trusted provider projection, never taken from an outgoing request.
+	TSharedPtr<const FServiceDesc> Interface = {};
+	/// A retained registration must match the live target on every call.
+	FServiceHandle Target = {};
+};
+
 /// A synchronous call with a borrowed, signature-encoded payload.
 struct MODENV_API FCall
 {
@@ -121,6 +281,8 @@ struct MODENV_API FCall
 	TConstArrayView<uint8> Input;
 	/// Decoded event data borrowed for Subscribe and Unsubscribe only.
 	const FEventRequest* Event = nullptr;
+	/// Present only during a checked service invocation or completion.
+	const FServiceMessage* Service = nullptr;
 };
 
 /** @brief Host authority for one accepted World event registration.
@@ -175,6 +337,10 @@ struct MODENV_API FInstanceInfo
 	uint64 InstanceId = 0;
 	/// Copy of the approved class and its callback bindings.
 	FClassDesc Class;
+	/** @brief Bound UE receiver for asset-backed classes. Other instances use a
+	 * host-issued identity.
+	 */
+	TWeakObjectPtr<UObject> Receiver;
 };
 
 /** @brief Game-side authority for one environment, borrowed through shutdown.
@@ -187,6 +353,17 @@ class MODENV_API IModHost
 public:
 	/// Destroy only after the last environment call has unwound.
 	virtual ~IModHost() = default;
+
+	/** @brief Confirm a host-issued service dispatch after the directory
+	 * matched its contract.
+	 * @param InstanceId Approved receiver of this delivery.
+	 * @param Call Exact borrowed call frame, including the service command.
+	 * @return True only while the corresponding service frame is active.
+	 */
+	virtual bool IsServiceDelivery(uint64 InstanceId, const FCall& Call) const
+	{
+		return false;
+	}
 
 	/** @brief Confirm the exact receipt against the host's live channel and
 	 * receiver.
@@ -255,6 +432,14 @@ public:
 	/// Destruction follows Close, including activation rollback.
 	virtual ~IModInstance() = default;
 
+	/** @brief Resolve the receiver bound to this instance.
+	 * @return The pinned object, or null for a host-supplied owner.
+	 */
+	virtual UObject* GetReceiver() const
+	{
+		return nullptr;
+	}
+
 	/** @brief Run a bound callback using the supplied frame for game access.
 	 * @param Call Bound operation and input for this implementation.
 	 * @param Context Borrowed access to the host until the callback returns.
@@ -292,15 +477,20 @@ public:
 	/// Destruction precedes release of the factory lease.
 	virtual ~IModExecutor() = default;
 
-	/// Return the fixed backend identity used to validate the factory result.
-	virtual EExecutorKind GetKind() const = 0;
+	/** @brief Return the fixed backend identity used to validate the factory
+	 * result.
+	 * @return The registered identity of this executor.
+	 */
+	virtual FExecutorId GetId() const = 0;
 
 	/** @brief Verify actual entries, dependencies and callbacks for this kind.
-	 * @details Program covers both kinds. Copy any data retained after return.
+	 * @details The host provides only this executor's files and
+	 * implementations. Copy any data retained after return.
 	 * @param Program Admitted package entries and approved callback
 	 * descriptors.
 	 * @param OutError Receives a diagnostic if the operation fails.
-	 * @return False on a mismatch. Close must support partially prepared state.
+	 * @return False on a mismatch. Close must support partially prepared
+	 * state.
 	 */
 	virtual bool Prepare(const FProgramView& Program, FString& OutError) = 0;
 
@@ -319,16 +509,18 @@ public:
 	}
 
 	/** @brief Allocate one instance for the approved Class and InstanceId.
-	 * @details Class is borrowed. Initialization needing game access must use a
-	 * bound Dispatch after activation.
+	 * @details Class is borrowed. Initialization needing game access must use
+	 * a bound Dispatch after activation.
 	 * @param Class Prepared class descriptor for the new implementation.
 	 * @param InstanceId Environment-issued identity of the new receiver.
+	 * @param Outer Owning GameInstance or World, used only for receiver
+	 * construction.
 	 * @param Out Receives exclusive ownership of the created instance.
 	 * @param OutError Receives a diagnostic if the operation fails.
 	 * @return True transfers a non-null instance to Out. Failure leaves it
 	 * null.
 	 */
-	virtual bool Create(const FClassDesc& Class, uint64 InstanceId, TUniquePtr<IModInstance>& Out,
+	virtual bool Create(const FClassDesc& Class, uint64 InstanceId, UObject& Outer, TUniquePtr<IModInstance>& Out,
 	                    FString& OutError) = 0;
 
 	/** @brief Release backend resources after all instances, including on
@@ -337,25 +529,36 @@ public:
 	virtual void Close() = 0;
 };
 
-/** @brief Install a factory during module startup on the Game Thread.
- * @details Each invocation transfers a fresh executor to one environment.
- * Only the successful registrant owns the corresponding unregister
- * operation.
- * @param Kind Backend identity reserved by this registration.
- * @param Factory Creates a fresh executor for each environment.
- * @return False for invalid or duplicate registration. The original stays
- * installed.
- */
-MODENV_API bool RegisterExecutor(EExecutorKind Kind, TFunction<TUniquePtr<IModExecutor>()> Factory);
+/// Startup declaration owned by the module until all leases have drained.
+struct FExecutorDescriptor
+{
+	/// Stable ID independent of the UE plugin or module name.
+	FExecutorId Id;
+	/** @brief Pure preflight. Check file layout and program declarations
+	 * without starting a VM or loading assets.
+	 */
+	TFunction<bool(const FProgramView&, FString&)> Validate;
+	/// Creates one fresh executor per Mod and GameInstance.
+	TFunction<TUniquePtr<IModExecutor>()> Factory;
+	/// Interface version compiled into the registering module.
+	uint32 Version = ExecutorVersion;
+};
 
-/** @brief Remove the registering module's factory before unloading its code.
- * @pre The owner must keep its module loaded through the last lease.
- * Removal while in use logs an error and leaves the registration intact.
- * The owner must retry after draining every environment that uses this
- * backend.
- * @param Kind Backend identity owned by the unloading module.
+/** @brief Register a backend at module startup on the Game Thread.
+ * @param Descriptor Module-owned functions and exact ID.
+ * @return False for invalid, incompatible or duplicate registrations. The
+ * original stays installed.
  */
-MODENV_API void UnregisterExecutor(EExecutorKind Kind);
+MODENV_API bool RegisterExecutor(FExecutorDescriptor Descriptor);
+
+/** @brief Remove an owned factory before unloading its code.
+ * @pre The successful registrant must keep its module loaded through the
+ * last lease.
+ * @param Id Identity owned by the unloading module.
+ * @return False while admission, preparation, dispatch or cleanup still
+ * uses the registration.
+ */
+MODENV_API bool UnregisterExecutor(const FExecutorId& Id);
 
 /** @brief Game Thread owner of one Mod's executors and scoped instances.
  * @details Close and Deactivate revoke access immediately. Reentrant requests
@@ -391,12 +594,13 @@ public:
 	 * scope.
 	 * @param Scope Lifetime category of the receivers to create.
 	 * @param ScopeId Unique host identifier within that lifetime.
+	 * @param Outer Actual GameInstance or World owning the new scope.
 	 * @param Out Receives snapshots of every instance created in this scope.
 	 * @param OutError Receives a diagnostic if the operation fails.
 	 * @return False with an empty Out on duplicate activation or failure.
 	 * Existing scopes are preserved. Out owns its snapshots on success.
 	 */
-	bool Activate(EScope Scope, uint64 ScopeId, TArray<FInstanceInfo>& Out, FString& OutError);
+	bool Activate(EScope Scope, uint64 ScopeId, UObject& Outer, TArray<FInstanceInfo>& Out, FString& OutError);
 
 	/** @brief Deliver an exact approved callback to an active instance.
 	 * @pre For a manual event the host supplies the live registration from the

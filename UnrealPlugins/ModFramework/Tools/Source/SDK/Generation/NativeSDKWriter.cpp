@@ -94,6 +94,7 @@ std::string WireHeader()
 	    << "namespace Mod::Native::Wire\n{\n"
 	    << "inline constexpr char InstanceType[] = " << CppLiteral::Literal(Wire::InstanceType) << ";\n"
 	    << "inline constexpr uint32_t Version = " << Wire::Version << "u;\n"
+	    << "inline constexpr uint32_t ServiceDispatch = " << Wire::ServiceDispatch << "u;\n"
 	    << "inline constexpr uint32_t MaxDepth = " << Wire::MaxDepth << "u;\n"
 	    << "inline constexpr uint32_t MaxBytes = " << Wire::MaxBytes << "u;\n";
 	for (unsigned I = 0; I < Wire::ServiceCount; ++I)
@@ -357,7 +358,7 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 {
 	const Json& Contract = Request.Contract;
-	if (Contract.value("nativeAuthoringVersion", -1) != 0)
+	if (Contract.value("nativeAuthoringVersion", -1) != 1)
 	{
 		return;
 	}
@@ -398,8 +399,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			auto& Behavior = Behaviors[Name];
 			if (Behavior.TypeId.empty())
 			{
-				Behavior.TypeId =
-				    JsonDocument::Text(Description.at("extensionOwners"), JsonDocument::Text(Channel, "id").c_str());
+				Behavior.TypeId = JsonDocument::Text(Channel, "sourceTypeId");
 			}
 			Behavior.Channels.push_back(&Channel);
 		}
@@ -410,7 +410,7 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 	Operations << "namespace Mod::Native\n{\ninline void RegisterGameAPIs(FProgram& Program)\n{\n\t(void)Program;\n";
 	for (const auto& API : Contract.at("apis"))
 	{
-		const auto& Binding = API.at("wasm");
+		const auto& Binding = API.at("operation");
 		if (Binding.at("operationId") != API.at("id"))
 		{
 			throw std::runtime_error("Mismatched SDK operation identity.");
@@ -671,6 +671,50 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 			Mod::BuildTool::File::WriteFileAtomically(Include / Resource.RelativePath.substr(ResourcePrefix.size()),
 			                                          {reinterpret_cast<const char*>(Resource.Bytes), Resource.Size});
 		}
+	}
+}
+void DescribeNativeSDK(const SDKRequest& Request, Json& Result)
+{
+	if (Request.HasWasmAuthoring())
+	{
+		const auto& Protocol = Request.Contract.at("wasm");
+		Result["Wasm"]["protocol"] = {{"target", Protocol.at("target")},
+		                              {"abiVersion", Protocol.at("version")},
+		                              {"module", Protocol.at("module")}};
+		Result["Wasm"]["headers"] = "Native/Include/SDK/Public";
+		if (Request.Publication == SDKPublication::AuthorRelease)
+		{
+			Result["Wasm"]["toolchain"] = "Resources/Toolchains/Wasm";
+		}
+	}
+}
+
+void WriteNativeAuthoringFiles(const SDKRequest& Request, const fs::path& Bundle)
+{
+	using Mod::BuildTool::Path;
+	// Host bridge headers belong to GameExport's UE include tree. Only the
+	// generated guest projection is visible on the WASM compiler include path.
+	if (Request.HasWasmAuthoring())
+	{
+		WriteNativeSDK(Request, Bundle / "Native");
+		const auto Include = Bundle / "Native/Include/SDK/Public";
+		for (const auto* File : {"GameNativeSDK.h", "ModWasmABI.h", "ModWasmTypes.json", "ModNativeSDK.h",
+		                         "ModArchive.h", "ModService.h", "ModInstance.h", "ModReflection.h", "UObject.h"})
+		{
+			const auto Output = Path::FileSystemPath(Include / File);
+			if (!fs::is_regular_file(Output) || !fs::file_size(Output))
+			{
+				throw std::runtime_error("Missing generated WASM SDK resource: " + Path::PathToUtf8(Output));
+			}
+		}
+	}
+}
+
+void WriteNativeSettings(const SDKRequest& Request, Json& Data)
+{
+	if (Request.HasWasmAuthoring())
+	{
+		Data["wasm"] = Request.Contract.at("wasm");
 	}
 }
 } // namespace Mod::SDKTool

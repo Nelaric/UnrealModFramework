@@ -7,6 +7,7 @@
 #include "SDK/Packaging/StageFiles.h"
 #include "SDK/Editor/DevelopmentEditorResources.h"
 #include "SDK/Generation/BehaviorStages.h"
+#include "SDK/Generation/NativeSDKWriter.h"
 #include "SDK/Generation/CppLiteral.h"
 #include "SDK/Generation/SDKPluginGenerator.h"
 #include "SDK/Manifest/JsonDocument.h"
@@ -47,7 +48,8 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 			{
 				throw std::runtime_error("Cannot bind the author editor to the generated GameExport catalog.");
 			}
-			Rules.insert(Dependencies, "PrivateDependencyModuleNames.Add(\"GameExport\");\n\t\t");
+			Rules.insert(Dependencies,
+			             "PrivateDependencyModuleNames.AddRange(new[] { \"GameExport\", \"ModEnv\" });\n\t\t");
 			File::WriteFileAtomically(Destination, Rules);
 			continue;
 		}
@@ -57,7 +59,27 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 
 void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 {
-	Json Data = {{"sdkVersion", Request.Document.at("sdkVersion")},
+	using namespace Mod::BuildTool;
+	std::string Includes = "// Copyright (c) 2026 Nelaric Contributors\n#pragma once\n";
+	std::string Constructors;
+	for (const auto& FileEntry : Request.AuthorFiles)
+	{
+		StageFiles::CopyFile(Path::PathFromUtf8(JsonDocument::Text(FileEntry, "sourcePath")),
+		                     Path::ResolveGeneratedPath(Source, JsonDocument::Text(FileEntry, "relativePath")));
+	}
+	for (const auto& [Id, Entry] : Request.Authoring.items())
+	{
+		const auto Key = JsonDocument::Text(Entry, "key");
+		Includes += "#include \"Adapters/" + Key + "/Adapter.h\"\n";
+		Constructors += "\tRegister(TEXT(" + CppLiteral::Literal(Id) + "), TEXT(\"Resources/Authoring/" + Key +
+		                "\"), MakeUnique<" + JsonDocument::Text(Entry, "adapter") + ">());\n";
+	}
+	File::WriteFileAtomically(Source / "Source/DevelopmentEditor/Private/Packaging/ModAuthoringRegistry.inl",
+	                          Includes + "\nnamespace Mod::Editor\n{\nvoid FModAuthoring::Load()\n{\n" + Constructors +
+	                              "}\n}\n");
+	Json Data = {{"sdkCallVersion", 1},
+	             {"catalog", Request.Contract.at("catalog")},
+	             {"sdkVersion", Request.Document.at("sdkVersion")},
 	             {"gameProject", Request.Document.at("game")},
 	             {"contractHash", Request.Contract.at("contractHash")},
 	             {"projectionHash", Request.Contract.at("projectionHash")},
@@ -65,10 +87,7 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	             {"extensions", Json::array()},
 	             {"types", Json::array()},
 	             {"editorBehaviorAliases", EditorBehaviorAliases(Request.Contract)}};
-	if (Request.HasWasmAuthoring())
-	{
-		Data["wasm"] = Request.Contract.at("wasm");
-	}
+	WriteNativeSettings(Request, Data);
 	if (Request.Contract.contains("blueprintBehaviorVersion"))
 	{
 		Data["blueprintBehaviorVersion"] = Request.Contract.at("blueprintBehaviorVersion");
@@ -133,10 +152,7 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
 		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null());
-		if (Request.Publication == SDKPublication::AuthorRelease)
-		{
-			WriteAuthorSettings(Request, Source);
-		}
+		WriteAuthorSettings(Request, Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
 		Descriptor.at("Modules").push_back(DevelopmentEditorModule());

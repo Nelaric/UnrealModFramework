@@ -23,7 +23,7 @@ internal static class ModFrameworkExporter
 		Description = "Generate Mod APIs and register host sources with UBT",
 		Options = UhtExporterOptions.Default | UhtExporterOptions.CompileOutput,
 		CppFilters = new[] { "*.umfhost.cpp" },
-		ModuleName = "ModLoader"
+		ModuleName = "ModEnv"
 	)]
 	private static void Export(IUhtExportFactory factory)
 	{
@@ -118,7 +118,9 @@ internal static class ModFrameworkExporter
 		}
 		if (factory.Session.FailIfGeneratedCodeChanges)
 		{
-			throw new UhtException("ModFramework MHT: a normal host build requires writable project-generated outputs.");
+			throw new UhtException(
+				"ModFramework MHT: a normal host build requires writable project-generated outputs."
+			);
 		}
 		string executable = FindExecutable(pluginRoot, projectRoot);
 		string options = Path.Combine(metadata, "MetadataOptions.json");
@@ -160,7 +162,8 @@ internal static class ModFrameworkExporter
 			targetRules,
 			rules.RootElement.GetProperty("toolchain"),
 			timeout,
-			stock
+			stock,
+			out var authoring
 		);
 		var sources = stock ? new StockSourceLayout(projectRoot, targetVariant, manifest, modules) : null;
 		sources?.TrackInputs(factory);
@@ -195,7 +198,7 @@ internal static class ModFrameworkExporter
 				$"ModFramework MHT: build input does not match {targetName}/{platform}/{configuration}/{architecture}: \"{buildInput}\""
 			);
 		}
-		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModHost", "ModLoader", "Public");
+		string lifecycleSource = Path.Combine(pluginRoot, "Source", "Runtime", "ModHost", "ModEnv", "Public");
 		string lifecycleHeader = Path.Combine(lifecycleSource, "ModInstance.h");
 		bool exportLifecycle = manifest.Modules.Any(module =>
 			module.PublicHeaders.Any(header => SamePath(header, lifecycleHeader))
@@ -210,6 +213,7 @@ internal static class ModFrameworkExporter
 			["outputDirectory"] = output,
 			["metadataOptions"] = options,
 			["libclang"] = clang,
+			["authoring"] = authoring,
 			["lifecycleSource"] = exportLifecycle ? lifecycleSource : "",
 			["blueprintSnapshot"] = blueprintSnapshot,
 			["purpose"] = contractRoot != null ? "SdkContract" : "Host",
@@ -354,18 +358,20 @@ internal static class ModFrameworkExporter
 			{
 				wrappers.Add(module.Name, sources = new());
 			}
-			string source = RequiredText(batch, "platform") != "Android"
-				? relative
-				: Path.GetRelativePath(Path.Combine(output, "UHT", module.Name), Path.Combine(output, relative))
-					.Replace('\\', '/');
+			string source =
+				RequiredText(batch, "platform") != "Android"
+					? relative
+					: Path.GetRelativePath(Path.Combine(output, "UHT", module.Name), Path.Combine(output, relative))
+						.Replace('\\', '/');
 			string implementation = $"#include \"{source}\"\n";
 			if (relative.EndsWith(".modhost.cpp", StringComparison.Ordinal))
 			{
 				string witness = $"UMF_HostBinding_{owner}_{RequiredText(batch, "generationId")}";
 				// Android localizes non-JNI symbols and garbage-collects unused sections.
-				string retain = RequiredText(batch, "platform") == "Android"
-					? $"static auto* const Retain_{witness} __attribute__((used, retain)) = &UMF_MOD_HOST_LINK_WITNESS;\n"
-					: "";
+				string retain =
+					RequiredText(batch, "platform") == "Android"
+						? $"static auto* const Retain_{witness} __attribute__((used, retain)) = &UMF_MOD_HOST_LINK_WITNESS;\n"
+						: "";
 				implementation =
 					$"#define UMF_MOD_HOST_LINK_WITNESS {witness}\n{implementation}{retain}#undef UMF_MOD_HOST_LINK_WITNESS\n";
 			}

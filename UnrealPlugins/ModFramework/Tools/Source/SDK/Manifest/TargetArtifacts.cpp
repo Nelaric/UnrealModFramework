@@ -9,7 +9,9 @@
 #include "SDK/Manifest/PortableNames.h"
 #include "SDK/Manifest/SDKInputs.h"
 
+#include <algorithm>
 #include <map>
+#include <regex>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -172,6 +174,66 @@ PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json
 	              JsonDocument::ReadJson(Path::PathFromUtf8(JsonDocument::Text(Public.Connection, "sourcePath"))));
 	return Public;
 }
+
+void CollectAuthoring(SDKRequest& Request, const Json& Providers)
+{
+	if (!Providers.is_object())
+	{
+		throw std::runtime_error("Missing active ModEnv authoring registrations.");
+	}
+	std::map<std::string, Json> Files;
+	std::set<std::string> Unique;
+	const std::regex Name("[A-Za-z][A-Za-z0-9_.-]{0,94}");
+	const std::regex Class("[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*");
+	for (const auto& [Id, Registration] : Providers.items())
+	{
+		const auto Adapter = JsonDocument::Text(Registration, "adapter");
+		const auto Root = fs::canonical(Path::PathFromUtf8(JsonDocument::Text(Registration, "directory")));
+		if (!std::regex_match(Id, Name) || !std::regex_match(Adapter, Class) ||
+		    !fs::is_regular_file(Root / "Adapter.h") || Path::IsInside(Request.Output, Root) ||
+		    Path::IsInside(Root, Request.Output))
+		{
+			throw std::runtime_error("Invalid authoring adapter in target: " + Id);
+		}
+		const std::string Directory = Hash::HashBytes(Id).substr(0, 24);
+		Request.Authoring[Id] = {{"adapter", Adapter}, {"key", Directory}};
+		for (const auto& Item : fs::recursive_directory_iterator(Root))
+		{
+			if (Item.is_symlink() || (!Item.is_directory() && !Item.is_regular_file()))
+			{
+				throw std::runtime_error("Authoring tools must contain regular files: " +
+				                         Path::PathToUtf8(Item.path()));
+			}
+			if (Item.is_directory())
+			{
+				continue;
+			}
+			auto Relative = Path::PathToUtf8(Item.path().lexically_relative(Root));
+			std::replace(Relative.begin(), Relative.end(), '\\', '/');
+			PortableNames::PortablePath(Relative);
+			const bool Resource = Relative.starts_with("Resources/");
+			if (!Resource && !Relative.ends_with(".h") && !Relative.ends_with(".inl"))
+			{
+				throw std::runtime_error("Place non-header authoring assets in Resources/: " + Relative);
+			}
+			const auto Target =
+			    Resource ? "Resources/Authoring/" + Directory + "/" + Relative.substr(10)
+			             : "Source/DevelopmentEditor/Private/Packaging/Adapters/" + Directory + "/" + Relative;
+			if (!Unique.insert(PortableNames::Fold(Target)).second)
+			{
+				throw std::runtime_error("Duplicate authoring asset: " + Target);
+			}
+			Files.emplace(Target, Json{{"relativePath", Target},
+			                           {"sourcePath", Path::PathToUtf8(Item.path())},
+			                           {"contentHash", Hash::HashFile(Item.path())}});
+		}
+	}
+	for (auto& [NameKey, File] : Files)
+	{
+		SDKInputs::AddInput(Request, Path::PathFromUtf8(JsonDocument::Text(File, "sourcePath")));
+		Request.AuthorFiles.push_back(std::move(File));
+	}
+}
 } // namespace
 
 void TargetArtifacts::ReadTargets(SDKRequest& Request)
@@ -182,7 +244,7 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 		throw std::runtime_error("targets requires 1 to 256 UBT generations.");
 	}
 	std::set<std::string> Profiles;
-	Json Identity;
+	Json Identity, Providers;
 	for (const Json& Target : Targets)
 	{
 		const auto Manifest = fs::canonical(
@@ -227,6 +289,8 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 		if (Identity.is_null())
 		{
 			Identity = Public.Identity;
+			Providers = Batch.at("authoring");
+			CollectAuthoring(Request, Providers);
 			for (const auto& [Name, Header] : Public.Files)
 			{
 				Request.Headers.push_back(Header);
@@ -250,7 +314,7 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 			}
 			Request.Document["nativeNamespace"] = NativeNamespace;
 		}
-		else if (Identity != Public.Identity)
+		else if (Identity != Public.Identity || Providers != Batch.at("authoring"))
 		{
 			throw std::runtime_error("Conflicting public SDK artifacts across targets.");
 		}
