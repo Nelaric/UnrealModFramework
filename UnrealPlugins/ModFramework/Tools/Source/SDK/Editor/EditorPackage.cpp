@@ -85,12 +85,17 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	    "// Copyright (c) 2026 Nelaric Contributors\n#include \"Modules/ModuleManager.h\"\n"
 	    "IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, AuthoringSDK, \"AuthoringSDK\");\n");
 
+	// Generators are compiled into the trusted author editor. Run them once, before
+	// the build host disappears, never from a Mod project or during game startup.
+	const auto Adapters = BuiltPlugin / "Source/DevelopmentEditor/Private/Packaging/Adapters";
+	const bool GenerateResources = fs::is_directory(Adapters) &&
+	                               std::ranges::any_of(fs::directory_iterator(Adapters), [](const auto& Entry)
+	                                                   { return fs::is_regular_file(Entry.path() / "GenerateSDK.h"); });
 	std::vector<std::string> Arguments{Path::PathToUtf8(UBT),
 	                                   "AuthoringSDKEditor",
 	                                   Editor.Platform,
 	                                   "Development",
 	                                   "-Project=" + Path::PathToUtf8(Project),
-	                                   "-Plugin=" + Path::PathToUtf8(BuiltPlugin / Plugin.filename()),
 	                                   "-Architecture=" + Editor.Architecture,
 	                                   "-NoEngineChanges",
 	                                   "-NoHotReload",
@@ -101,6 +106,12 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	                                   "-NoSharedPCH",
 	                                   "-DisableUnity",
 	                                   "-Log=" + Path::PathToUtf8(Host / "Build.log")};
+	// -Plugin limits UBT to that plugin's products. The commandlet also needs the project module
+	// and, for separate editor plugins, its GameExport dependency.
+	if (!GenerateResources)
+	{
+		Arguments.emplace_back("-Plugin=" + Path::PathToUtf8(BuiltPlugin / Plugin.filename()));
+	}
 	if ((Editor.Platform == "Linux" || Editor.Platform == "LinuxArm64") &&
 	    (!fs::is_regular_file(Engine / "Binaries/Linux/dump_syms") ||
 	     !fs::is_regular_file(Engine / "Binaries/Linux/BreakpadSymbolEncoder")))
@@ -115,6 +126,44 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 		                         Path::PathToUtf8(Plugin));
 	}
 
+	if (GenerateResources)
+	{
+		const auto Binaries = Engine / "Binaries" / Editor.Platform;
+		const auto Command = Editor.Platform == "Win64" ? Binaries / "UnrealEditor-Cmd.exe"
+		                     : Editor.Platform == "Mac" ? Binaries / "UnrealEditor.app/Contents/MacOS/UnrealEditor"
+		                                                : Binaries / "UnrealEditor";
+		std::vector<std::string> Generate{
+		    Path::PathToUtf8(Project),
+		    "-run=ModAuthorResources",
+		    "-unattended",
+		    "-nullrhi",
+		    "-nosound",
+		    "-nop4",
+		    "-nosplash",
+		    "-stdout",
+		    "-FullStdOutLogOutput",
+		    "-ddc=InstalledNoZenLocalFallback",
+		    "-abslog=" + Path::PathToUtf8(Host.parent_path().parent_path() / "author-resources.log")};
+		if (Editor.Platform == "Mac")
+		{
+			Generate.insert(Generate.end(), {"-skipminspeccheck", "-buildmachine", "-notracethreading"});
+		}
+		const int ExitCode =
+		    ToolProcess::RunTool(Command, Generate, Host, Editor.TimeoutSeconds, {}, Editor.CancellationFile);
+		if (ExitCode != 0)
+		{
+			throw std::runtime_error("Could not generate author SDK resources (exit " + std::to_string(ExitCode) +
+			                         ") for " + Path::PathToUtf8(Plugin));
+		}
+		for (const auto& Adapter : fs::directory_iterator(Adapters))
+		{
+			const auto Relative = fs::path("Resources/Authoring") / Adapter.path().filename() / "Generated";
+			if (fs::is_directory(BuiltPlugin / Relative))
+			{
+				StageFiles::CopyTree(BuiltPlugin / Relative, Package / Relative);
+			}
+		}
+	}
 	StageFiles::CopyTree(BuiltPlugin / "Binaries", Package / "Binaries");
 	for (const fs::directory_entry& Entry : fs::recursive_directory_iterator(BuiltPlugin / "Intermediate"))
 	{

@@ -103,10 +103,17 @@ bool ReadServiceContracts(const Loader::FMountedPackage& Package, const API::FRe
 	}
 	for (const auto& Need : Package.Extensions.Services)
 	{
-		Env::FServiceDesc Interface;
-		if (!ResolveInterface(Need, Registry, Interface, Error))
+		auto Interface = MakeShared<Env::FServiceDesc>();
+		if (!ResolveInterface(Need, Registry, *Interface, Error))
 		{
 			return false;
+		}
+		if (Need.Interface)
+		{
+			for (auto& Class : Classes)
+			{
+				Class.Imports.Add(Interface);
+			}
 		}
 	}
 	return true;

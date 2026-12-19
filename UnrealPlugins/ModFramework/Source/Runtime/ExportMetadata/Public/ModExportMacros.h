@@ -115,7 +115,7 @@ constexpr bool HasValidHookFields(const char* Text)
 		}
 		else
 		{
-			constexpr const char* Flags[]{"NoPre", "NoOn", "NoPost"};
+			constexpr const char* Flags[]{"NoPre", "NoOn", "NoPost", "AllowWrap", "AllowModifyResult"};
 			unsigned Bit = 2;
 			for (const char* Flag : Flags)
 			{
@@ -144,8 +144,10 @@ constexpr bool HasValidHookFields(const char* Text)
 /** @brief Marks a method for generated Pre, On and Post dispatch.
  *
  * @param ... NoPre, NoOn and NoPost disable their respective stages.
- * CompatibleNames lists former names. Supply each field at most once.
+ * AllowWrap permits an On continuation. AllowModifyResult permits Post
+ * replacement. CompatibleNames lists former names. Each field is unique.
  */
 #define MOD_EXPORT_HOOK(...)                                                                                           \
 	static_assert(::Mod::ExportMetadata::Private::HasValidHookFields("" #__VA_ARGS__),                                 \
-	              "MOD_EXPORT_HOOK accepts NoPre, NoOn, NoPost and CompatibleNames = (...) once each");
+	              "MOD_EXPORT_HOOK accepts NoPre, NoOn, NoPost, AllowWrap, AllowModifyResult and CompatibleNames = "   \
+	              "(...) once each");

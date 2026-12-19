@@ -359,6 +359,15 @@ bool ReadCatalog(const FJsonObject& Source, FGameCatalog& Out, FString& Error)
 		{
 			return false;
 		}
+		FString Name, Base;
+		if (Type->TryGetStringField(TEXT("nativeClass"), Name))
+		{
+			Out.ClassNames.Add(Out.Types.Last(), Name);
+			if (Type->TryGetStringField(TEXT("nativeBaseClass"), Base))
+			{
+				Out.BaseNames.Add(Name, Base);
+			}
+		}
 	}
 	for (const auto& Value : *Operations)
 	{
@@ -393,6 +402,17 @@ bool ReadCatalog(const FJsonObject& Source, FGameCatalog& Out, FString& Error)
 			return false;
 		}
 		Entry->TryGetStringField(TEXT("sourceTypeId"), Item.SourceType);
+		Entry->TryGetStringField(TEXT("nativeMember"), Item.Member);
+		// Public operation mask, shared by the standalone editor and the game (EOperation).
+		uint32 Actions = 0;
+		Entry->TryGetNumberField(TEXT("operations"), Actions);
+		Item.bWrap = (Actions & (1u << 3)) != 0;
+		Item.bModifyResult = (Actions & (1u << 2)) != 0;
+		FString Owner;
+		if (!Item.SourceType.IsEmpty() && Entry->TryGetStringField(TEXT("nativeClass"), Owner))
+		{
+			Out.ClassNames.FindOrAdd(Item.SourceType, Owner);
+		}
 		const TSharedPtr<FJsonObject>* Layout = nullptr;
 		if (Entry->TryGetObjectField(TEXT("payload"), Layout) && *Layout)
 		{

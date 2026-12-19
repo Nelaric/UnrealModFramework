@@ -6,9 +6,33 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Packaging/ModPackageBuilder.h"
+#include "Packaging/ModAuthoring.h"
+#include "Interfaces/IPluginManager.h"
 #include "Serialization/JsonSerializer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModPackageCommandlet, Log, All);
+
+int32 UModAuthorResourcesCommandlet::Main(const FString& Params)
+{
+	const auto Plugin = IPluginManager::Get().GetModuleOwnerPlugin(TEXT("DevelopmentEditor"));
+	if (!Plugin)
+	{
+		return 1;
+	}
+	const FString Root = FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir());
+	FString Message;
+	const FJsonObject Settings;
+	Mod::Editor::FAuthorServices Services;
+	TArray<TSharedPtr<FJsonValue>> Sources;
+	Mod::Editor::FModAuthoring Tools(
+	    {Root, FPaths::ProjectIntermediateDir(), 0, Settings, Services, Sources, {}, {}, {}});
+	if (!Tools.GenerateSDK(Message))
+	{
+		UE_LOG(LogModPackageCommandlet, Error, TEXT("%s"), *Message);
+		return 1;
+	}
+	return 0;
+}
 
 UModPackageCommandlet::UModPackageCommandlet()
 {

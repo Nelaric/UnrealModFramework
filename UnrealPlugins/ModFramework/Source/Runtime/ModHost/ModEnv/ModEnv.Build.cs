@@ -10,6 +10,7 @@ public class ModEnv : ModuleRules
 	/// <summary>
 	/// Export an author-only adapter from an enabled executor module. Its dedicated directory contains
 	/// Adapter.h, private helper headers and optionally Resources/. The adapter implements IModAuthoring.
+	/// Include GenerateSDK.h for adapters that produce resources at SDK export, before the first Mod build.
 	/// UBT supplies the owning module path; a Mod package cannot register a tool or choose an executable.
 	/// </summary>
 	public static void RegisterAuthoring(ModuleRules module, string executorId, string directory, string adapterType)

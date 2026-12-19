@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0-beta.1",
+	"FriendlyName": "Mod Extensions - Lua",
+	"Description": "Standard Lua source Mods, sandboxed gameplay bindings and author SDK tools.",
+	"Category": "Mod Framework",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Plugins": [
+		{
+			"Name": "ModFramework",
+			"Enabled": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "ModLua",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

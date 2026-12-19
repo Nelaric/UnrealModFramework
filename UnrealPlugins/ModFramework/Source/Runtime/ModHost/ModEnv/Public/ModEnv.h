@@ -145,6 +145,10 @@ struct MODENV_API FClassDesc
 	TArray<FCallbackDesc> Callbacks;
 	/// Published service interfaces implemented by this class.
 	TArray<TSharedPtr<const FServiceDesc>> Services;
+	/** @brief Checked import schemas shared by all implementations in this
+	 * package. Resolution still requires a live frame.
+	 */
+	TArray<TSharedPtr<const FServiceDesc>> Imports{};
 };
 
 /** @brief A file is borrowed only for admission or Prepare, never retained

@@ -150,6 +150,12 @@ struct FChannelDesc
 	FString InputType;
 	FString Payload;
 	TArray<FString> Stages;
+	/// Published SDK spelling for adapters that bind callbacks by name.
+	FString Member;
+	/// Whether the game author explicitly allows an On continuation.
+	bool bWrap = false;
+	/// Whether Post can produce a replacement result.
+	bool bModifyResult = false;
 };
 
 /** @brief Immutable game-side binding data for all enabled executors. A Mod
@@ -165,5 +171,11 @@ struct FGameCatalog
 	TMap<FString, FChannelDesc> Channels;
 	/// Game-authorized interfaces indexed by type ID.
 	TMap<FString, FServiceDesc> Services;
+	/** @brief Public SDK class names keyed by stable type ID, including channel-
+	 * only sources.
+	 */
+	TMap<FString, FString> ClassNames;
+	/// Published parent names for inherited SDK views.
+	TMap<FString, FString> BaseNames;
 };
 } // namespace Mod::Env

@@ -9,6 +9,22 @@
 
 #include "ModPackageCommandlet.generated.h"
 
+/** @brief Generate author resources from the SDK in the temporary editor
+ * build project.
+ */
+UCLASS(MinimalAPI)
+class UModAuthorResourcesCommandlet : public UCommandlet
+{
+	GENERATED_BODY()
+
+public:
+	/** @brief Generate resources using only the adapters compiled into this SDK.
+	 * @param Params Unused commandlet arguments.
+	 * @return Zero on success and nonzero on failure.
+	 */
+	int32 Main(const FString& Params) override;
+};
+
 /// Headless Mod packaging.
 UCLASS(MinimalAPI)
 class UModPackageCommandlet : public UCommandlet

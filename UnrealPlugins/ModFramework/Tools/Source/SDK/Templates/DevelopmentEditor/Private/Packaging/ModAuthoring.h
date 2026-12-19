@@ -66,6 +66,16 @@ class IModAuthoring
 {
 public:
 	virtual ~IModAuthoring() = default;
+	/** @brief Generate editor resources from the compiled SDK before distribution.
+	 * @param Game Trusted public catalog for this SDK.
+	 * @param Directory Empty output directory private to this adapter.
+	 * @param Error Receives a diagnostic on failure.
+	 * @return True if all resources were generated, or none are needed.
+	 */
+	virtual bool GenerateSDK(const Env::FGameCatalog& Game, const FString& Directory, FString& Error)
+	{
+		return true;
+	}
 	/** @brief Freeze sources, report public services and collect program-backed
 	 * implementations.
 	 * @param Error Receives a diagnostic on failure.
@@ -119,6 +129,12 @@ public:
 	 * @return True if all enabled adapters accepted the inputs.
 	 */
 	bool Collect(bool& bHasPrograms, FString& Error);
+	/** @brief Run SDK generators in the build workspace without scanning Mod
+	 * sources.
+	 * @param Error Receives an adapter or catalog diagnostic.
+	 * @return True only after all enabled adapters finish.
+	 */
+	bool GenerateSDK(FString& Error);
 	/** @brief Validate and merge the independent declarations before starting
 	 * any compiler.
 	 * @param Classes Receives validated implementation records.

@@ -188,7 +188,20 @@ void Validator::ResolveHookPolicy(const std::set<std::string>& Names)
 		}
 		Add({Name, Schema::EFieldType::ChoiceList, Choices, false}, std::move(List));
 	};
-	constexpr std::string_view Operations[]{"ModifyInputs", "Cancel", "Replace"};
+	// Existing games retain their exact published capabilities until the owner opts in.
+	std::vector<std::string_view> Operations{"ModifyInputs", "Cancel", "Replace"};
+	for (const auto& Spec : Schema::HookOperations)
+	{
+		if (Names.contains("Allow" + std::string(Spec.Name)))
+		{
+			if (Names.contains("No" + std::string(Spec.Stage)))
+			{
+				Error(Macro.Offset, "Cannot allow " + std::string(Spec.Name) + " on a disabled stage.");
+				return;
+			}
+			Operations.emplace_back(Spec.Name);
+		}
+	}
 	const auto StageEnabled = [&](std::string_view Stage) { return !Names.contains("No" + std::string(Stage)); };
 	AddList("AllowedStages", "HookStages", Schema::HookStages, StageEnabled);
 	AddList("AllowedOperations", "HookOperations", Operations,
