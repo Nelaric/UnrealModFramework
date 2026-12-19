@@ -70,7 +70,7 @@ struct FSelection
 	{
 		const bool bNumeric = Slot.Version == SurfaceIR::ExpressionVersion ||
 		                      Slot.Version == SurfaceIR::MultiInputVersion ||
-		                      Slot.Version == SurfaceIR::ExtendedVersion;
+		                      SurfaceIR::IsExtendedVersion(Slot.Version);
 		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumeric;
 		const bool bAdditive = Slot.Version == SurfaceIR::AdditiveVersion;
 		bSurface = bNamed || bAdditive || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;

@@ -56,6 +56,12 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Mixed | All declared executors must be present. A mismatched cook target, incompatible portable contract or failed native build rejects the entire package before execution. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 
+## Portable material expressions
+
+The experimental SDK supports a subset of surface graphs backed by shaders cooked into the game. For single-sided opaque surfaces, numeric graphs can drive Base Color and Roughness on Default Lit materials or Emissive Color on Unlit materials. Material instances keep their scalar and vector parameter overrides. Unlit texture sampling has separate rules for direct UV0 samples and two-sided additive tint.
+
+The [surface compiler](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp) supports length, distance, normalization, three-component cross products, rounding, scalar sine, cosine and arctangent, remainder and square root. Remainder requires a fixed divisor with magnitude at least 0.0001. A square root must stay in the nonnegative domain after parameter overrides. For example, `SquareRoot(Abs(x))` meets this condition even when `x` can be negative. Graphs using these operations require a game that reads material resource version 10. The archive remains UMFMOD v1.
+
 ## Version relationships
 
 1. **Framework** — Keep host tools, runtime, generator templates, and SDK on compatible revisions. Format versions evolve independently (currently [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h), WASM protocol v1, extension declarations v3, and packaging requests v0).

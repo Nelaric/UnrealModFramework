@@ -390,7 +390,7 @@ struct FSurfaceNames
 		{
 			return false;
 		}
-		if (SlotVersion == SurfaceIR::MultiInputVersion || SlotVersion == SurfaceIR::ExtendedVersion)
+		if (SlotVersion == SurfaceIR::MultiInputVersion || SurfaceIR::IsExtendedVersion(SlotVersion))
 		{
 			if (Surface.NumericInputs.Num() > SurfaceIR::MaxNumericInputs || !Surface.ColorParameter.IsEmpty() ||
 			    !Surface.RoughnessParameter.IsEmpty() || !Surface.TextureParameter.IsEmpty() ||
@@ -717,7 +717,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 {
 	const bool bTextureOnly = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
 	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
-	const bool bExtended = Slot.Version == SurfaceIR::ExtendedVersion;
+	const bool bExtended = SurfaceIR::IsExtendedVersion(Slot.Version);
 	const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion;
 	// A literal-only extended graph specializes the template defaults.
 	// Only graphs with live inputs need a new native uniform program.

@@ -116,20 +116,38 @@ private:
 		{
 			return false;
 		}
-		if (Step.Opcode == EOpcode::ComponentSwizzle)
+		FOperand& Input = Stack.Last();
+		switch (Step.Opcode)
+		{
+		case EOpcode::ComponentSwizzle:
 		{
 			const uint8 Mask = Surface.Nodes[Step.Node].Channels;
-			FOperand& Input = Stack.Last();
 			if (!Mask || Mask >= (1u << Input.Width))
 			{
 				return false;
 			}
 			Input.Width = WriteSwizzle(Mask);
+			return true;
 		}
-		else
-		{
-			Code.Add(uint8(Step.Opcode));
+		case EOpcode::Length:
+			// UE lowers scalar length and distance directly to Abs,
+			// avoiding precision loss from squaring before taking a root.
+			Code.Add(uint8(Input.Width == 1 ? EOpcode::Abs : EOpcode::Length));
+			Input.Width = 1;
+			return true;
+		case EOpcode::Sin:
+		case EOpcode::Cos:
+		case EOpcode::Atan:
+			if (Input.Width != 1)
+			{
+				return false;
+			}
+			break;
+		default:
+			// Other unary operations preserve the input width.
+			break;
 		}
+		Code.Add(uint8(Step.Opcode));
 		return true;
 	}
 
@@ -192,6 +210,21 @@ private:
 				return false;
 			}
 			A.Width = 1;
+		}
+		else if (Op == EOpcode::Cross)
+		{
+			if (A.Width != 3 || B.Width != 3)
+			{
+				return false;
+			}
+		}
+		else if (Op == EOpcode::Fmod)
+		{
+			// UE gives Fmod the width of its dividend.
+			if (B.bDynamic || (B.Width != 1 && B.Width != A.Width))
+			{
+				return false;
+			}
 		}
 		else
 		{
@@ -283,6 +316,12 @@ private:
 		case EOperation::Dot:
 			Op = EOpcode::Dot;
 			break;
+		case EOperation::Cross:
+			Op = EOpcode::Cross;
+			break;
+		case EOperation::Fmod:
+			Op = EOpcode::Fmod;
+			break;
 		case EOperation::Channels:
 			return QueueUnary(Index, EOpcode::ComponentSwizzle);
 		case EOperation::Abs:
@@ -299,6 +338,20 @@ private:
 			return QueueUnary(Index, EOpcode::Sign);
 		case EOperation::Trunc:
 			return QueueUnary(Index, EOpcode::Trunc);
+		case EOperation::Length:
+			return QueueUnary(Index, EOpcode::Length);
+		case EOperation::Normalize:
+			return QueueUnary(Index, EOpcode::Normalize);
+		case EOperation::Round:
+			return QueueUnary(Index, EOpcode::Round);
+		case EOperation::Sin:
+			return QueueUnary(Index, EOpcode::Sin);
+		case EOperation::Cos:
+			return QueueUnary(Index, EOpcode::Cos);
+		case EOperation::Atan:
+			return QueueUnary(Index, EOpcode::Atan);
+		case EOperation::Sqrt:
+			return QueueUnary(Index, EOpcode::Sqrt);
 		case EOperation::Lerp:
 			// Schedule A + (B - A) * Alpha in reverse execution order.
 			Pending.Add({INDEX_NONE, EOpcode::Add});
@@ -350,8 +403,8 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView Fe
 		return false;
 	}
 
-	// Reuse the IR's typed evaluator for graph order, literal division
-	// and finite defaults. Its output must never replace parameter reads.
+	// The IR validates graph order, divisors, square root domains
+	// and finite defaults. Keep parameter reads live in the program.
 	SurfaceIR::FValues Defaults;
 	if (!SurfaceIR::Evaluate(Surface, FeatureLevel, QualityLevel, Defaults, Error))
 	{

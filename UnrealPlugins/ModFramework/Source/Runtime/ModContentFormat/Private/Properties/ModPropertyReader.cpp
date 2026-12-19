@@ -784,7 +784,7 @@ private:
 		const bool bCheckNames =
 		    Last && (Last->Version == SurfaceIR::NamedVersion || Last->Version == SurfaceIR::ExpressionVersion ||
 		             Last->Version == SurfaceIR::MultiInputVersion || Last->Version == SurfaceIR::AdditiveVersion ||
-		             Last->Version == SurfaceIR::ExtendedVersion);
+		             SurfaceIR::IsExtendedVersion(Last->Version));
 		const bool bCheckCache = !bInstance && Last && (Last->Version == SurfaceIR::UnlitVersion || bCheckNames);
 		TArray<FPropertySpan> ExpressionFields;
 		uint32 Expressions;
@@ -823,8 +823,8 @@ private:
 			return false;
 		}
 		const FResourceSlot& Slot = Package.Resources[Program->Index];
-		// Even a v9 graph with only literals requires an empty parameter cache.
-		const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion || Slot.Version == SurfaceIR::ExtendedVersion;
+		// Extended literal graphs still require an empty parameter cache.
+		const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsExtendedVersion(Slot.Version);
 		if (!bMulti && Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion &&
 		    Slot.Version != SurfaceIR::ExpressionVersion && Slot.Version != SurfaceIR::AdditiveVersion)
 		{

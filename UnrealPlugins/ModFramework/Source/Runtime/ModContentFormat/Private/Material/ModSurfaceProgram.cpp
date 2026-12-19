@@ -28,10 +28,26 @@ bool HasInputs(const FProgram& Program)
 	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE || !Program.NumericInputs.IsEmpty();
 }
 
-bool HasExtendedOperations(const FProgram& Program)
+// Select the earliest extended wire revision covering every operation.
+// Graph validation rejects oversized programs and unknown opcodes.
+uint32 RequiredExtendedVersion(const FProgram& Program)
 {
-	return Program.Nodes.Num() <= MaxNodes &&
-	       Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op > EOperation::Quality; });
+	uint32 Required = 0;
+	if (Program.Nodes.Num() <= MaxNodes)
+	{
+		for (const FNode& Node : Program.Nodes)
+		{
+			if (Node.Op > EOperation::Dot)
+			{
+				return MathVersion;
+			}
+			if (Node.Op > EOperation::Quality)
+			{
+				Required = ExtendedVersion;
+			}
+		}
+	}
+	return Required;
 }
 
 // Parameter names are assertions about the source material. The
@@ -333,6 +349,13 @@ int32 Arity(EOperation Op)
 	case EOperation::Frac:
 	case EOperation::Sign:
 	case EOperation::Trunc:
+	case EOperation::Length:
+	case EOperation::Normalize:
+	case EOperation::Round:
+	case EOperation::Sin:
+	case EOperation::Cos:
+	case EOperation::Atan:
+	case EOperation::Sqrt:
 		return 1;
 	case EOperation::Append:
 	case EOperation::Min:
@@ -342,6 +365,8 @@ int32 Arity(EOperation Op)
 	case EOperation::Subtract:
 	case EOperation::Multiply:
 	case EOperation::Divide:
+	case EOperation::Cross:
+	case EOperation::Fmod:
 		return 2;
 	case EOperation::Lerp:
 		return 3;
@@ -463,7 +488,7 @@ bool ValidGraph(const FProgram& Program)
 				if (Input != INDEX_NONE && Dynamic[Input])
 				{
 					// An instance may override the divisor with zero.
-					if (Node.Op == EOperation::Divide && I == 1)
+					if ((Node.Op == EOperation::Divide || Node.Op == EOperation::Fmod) && I == 1)
 					{
 						return false;
 					}
@@ -478,15 +503,35 @@ bool ValidGraph(const FProgram& Program)
 	return true;
 }
 
+/// One typed default and its sign guarantee across instance overrides.
 struct FSample
 {
 	FLinearColor Value = FLinearColor::Black;
 	int32 Width = 1;
 	int32 Steps = 1;
+	bool bDynamic = false;
+	bool bNonNegative = false;
 
 	float Channel(int32 Index) const
 	{
 		return Value.Component(Width == 1 ? 0 : Index);
+	}
+
+	// Only constant expressions can use their current value as proof.
+	bool IsNonNegative() const
+	{
+		if (bDynamic)
+		{
+			return bNonNegative;
+		}
+		for (int32 I = 0; I < Width; ++I)
+		{
+			if (Value.Component(I) < 0.f)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool Valid() const
@@ -502,9 +547,60 @@ struct FSample
 	}
 };
 
+bool VectorMagnitude(const FSample& Input, bool bNormalize, FSample& Out)
+{
+	if (!bNormalize && Input.Width == 1)
+	{
+		// UE compiles scalar length as abs, avoiding overflow in x*x.
+		Out.Value.R = FMath::Abs(Input.Value.R);
+		return true;
+	}
+	float Squared = 0.f;
+	for (int32 I = 0; I < Input.Width; ++I)
+	{
+		Squared += FMath::Square(Input.Channel(I));
+	}
+	if (!FMath::IsFinite(Squared))
+	{
+		return false;
+	}
+	if (!bNormalize)
+	{
+		Out.Value.R = FMath::Sqrt(Squared);
+		return true;
+	}
+	// UE 5.6 preshaders bound the magnitude before taking its reciprocal.
+	const float Inverse = FMath::InvSqrt(FMath::Max(Squared, UE_DELTA * UE_DELTA));
+	Out.Width = Input.Width;
+	for (int32 I = 0; I < Out.Width; ++I)
+	{
+		Out.Value.Component(I) = Input.Channel(I) * Inverse;
+	}
+	return true;
+}
+
 bool Unary(const FNode& Node, const FSample& Input, bool bVectorLeaf, FSample& Out)
 {
 	Out.Steps = FMath::Min(Input.Steps + 2, MaxExpressionSteps + 1);
+	Out.bDynamic = Input.bDynamic;
+	// Every unary operation here preserves a nonnegative input except
+	// sine and cosine. A positive parameter default alone cannot prove
+	// a square root is defined after an instance overrides that value.
+	const bool bPeriodic = Node.Op == EOperation::Sin || Node.Op == EOperation::Cos;
+	if ((bPeriodic || Node.Op == EOperation::Atan) && Input.Width != 1)
+	{
+		return false;
+	}
+	if (Node.Op == EOperation::Sqrt && !Input.IsNonNegative())
+	{
+		return false;
+	}
+	Out.bNonNegative = Node.Op == EOperation::Abs || Node.Op == EOperation::Saturate || Node.Op == EOperation::Frac ||
+	                   Node.Op == EOperation::Length || (!bPeriodic && Input.bNonNegative);
+	if (Node.Op == EOperation::Length || Node.Op == EOperation::Normalize)
+	{
+		return VectorMagnitude(Input, Node.Op == EOperation::Normalize, Out);
+	}
 	if (Node.Op == EOperation::Channels)
 	{
 		// Only a direct edge to an RGBA leaf can read the alpha of a
@@ -552,11 +648,49 @@ bool Unary(const FNode& Node, const FSample& Input, bool bVectorLeaf, FSample& O
 		case EOperation::Trunc:
 			Result = FMath::TruncToFloat(X);
 			break;
+		case EOperation::Round:
+			Result = FMath::RoundToFloat(X);
+			break;
+		case EOperation::Sin:
+			Result = FMath::Sin(X);
+			break;
+		case EOperation::Cos:
+			Result = FMath::Cos(X);
+			break;
+		case EOperation::Atan:
+			Result = FMath::Atan(X);
+			break;
+		case EOperation::Sqrt:
+			Result = FMath::Sqrt(X);
+			break;
 		default:
 			return false;
 		}
 	}
 	return true;
+}
+
+// References into the sample table compare equal only for the same node.
+// Equal parameter defaults can change independently.
+bool NonNegativeResult(EOperation Op, const FSample& A, const FSample& B)
+{
+	switch (Op)
+	{
+	case EOperation::Max:
+		return A.IsNonNegative() || B.IsNonNegative();
+	case EOperation::Dot:
+	case EOperation::Multiply:
+		return &A == &B || (A.IsNonNegative() && B.IsNonNegative());
+	case EOperation::Append:
+	case EOperation::Min:
+	case EOperation::Add:
+	case EOperation::Divide:
+		return A.IsNonNegative() && B.IsNonNegative();
+	case EOperation::Fmod:
+		return A.IsNonNegative();
+	default:
+		return false;
+	}
 }
 
 bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample* Alpha, FSample& Out)
@@ -566,6 +700,20 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 	// Saturate the cost so unused branches cannot overflow the count.
 	const int32 Steps = A.Steps + B.Steps + 2 + (Alpha ? A.Steps + Alpha->Steps + 2 : 0);
 	Out.Steps = FMath::Min(Steps, MaxExpressionSteps + 1);
+	Out.bDynamic = A.bDynamic || B.bDynamic || (Alpha && Alpha->bDynamic);
+	Out.bNonNegative = Out.bDynamic && NonNegativeResult(Op, A, B);
+	if (Op == EOperation::Cross)
+	{
+		if (A.Width != 3 || B.Width != 3)
+		{
+			return false;
+		}
+		Out.Width = 3;
+		Out.Value.R = A.Value.G * B.Value.B - A.Value.B * B.Value.G;
+		Out.Value.G = A.Value.B * B.Value.R - A.Value.R * B.Value.B;
+		Out.Value.B = A.Value.R * B.Value.G - A.Value.G * B.Value.R;
+		return true;
+	}
 	if (Op == EOperation::Append)
 	{
 		Out.Width = A.Width + B.Width;
@@ -595,7 +743,7 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 		return true;
 	}
 	Out.Width = FMath::Max(A.Width, B.Width);
-	if ((A.Width != 1 && B.Width != 1 && A.Width != B.Width) ||
+	if ((A.Width != 1 && B.Width != 1 && A.Width != B.Width) || (Op == EOperation::Fmod && A.Width != Out.Width) ||
 	    (Alpha && Alpha->Width != 1 && Alpha->Width != Out.Width))
 	{
 		return false;
@@ -616,12 +764,13 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 			Result = X * Y;
 			break;
 		case EOperation::Divide:
+		case EOperation::Fmod:
 			// Do not rely on a shader backend's near-zero divisor rule.
 			if (FMath::Abs(Y) < 1.e-4f)
 			{
 				return false;
 			}
-			Result = X / Y;
+			Result = Op == EOperation::Fmod ? FMath::Fmod(X, Y) : X / Y;
 			break;
 		case EOperation::Min:
 			Result = FMath::Min(X, Y);
@@ -669,6 +818,7 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 				++NextInput;
 			}
 			const bool bVector = Values.Num() == Program.VectorInput || bBound;
+			Result.bDynamic = bVector || Values.Num() == Program.ScalarInput;
 			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB || bVector ? 3 : 4;
 		}
 		else if (Count == 1)
@@ -701,7 +851,7 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 	}
 	if ((Color.Steps > MaxExpressionSteps ||
 	     (Program.Kind == EKind::Lit && Values[Program.Roughness].Steps > MaxExpressionSteps)) &&
-	    (HasInputs(Program) || HasExtendedOperations(Program)))
+	    (HasInputs(Program) || RequiredExtendedVersion(Program) != 0))
 	{
 		Error = TEXT("Surface expressions exceed the supported number of preshader steps.");
 		return false;
@@ -767,7 +917,8 @@ bool Validate(const FProgram& Program, bool bExtended, FString& Error)
 
 bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 {
-	const bool bExtended = HasExtendedOperations(Program);
+	const uint32 Extended = RequiredExtendedVersion(Program);
+	const bool bExtended = Extended != 0;
 	if (!Validate(Program, bExtended, Error))
 	{
 		return false;
@@ -775,7 +926,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
 	Slot.Version = Program.Kind == EKind::AdditiveTexture ? AdditiveVersion
-	               : bExtended                            ? ExtendedVersion
+	               : bExtended                            ? Extended
 	               : !Program.NumericInputs.IsEmpty()     ? MultiInputVersion
 	               : HasInputs(Program)                   ? ExpressionVersion
 	               : HasCustomNames(Program)              ? NamedVersion
@@ -856,7 +1007,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
-	const bool bExtended = Slot.Version == ExtendedVersion;
+	const bool bExtended = IsExtendedVersion(Slot.Version);
 	const bool bMulti = Slot.Version == MultiInputVersion || bExtended;
 	const bool bExpression = Slot.Version == ExpressionVersion;
 	const bool bAdditive = Slot.Version == AdditiveVersion;
@@ -976,7 +1127,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		Error = TEXT("Truncated or trailing data in surface expression stream.");
 		return false;
 	}
-	if (bExtended != HasExtendedOperations(Program))
+	if ((bExtended ? Slot.Version : 0) != RequiredExtendedVersion(Program))
 	{
 		Error = TEXT("Surface operations do not match the protocol revision.");
 		return false;
@@ -995,8 +1146,8 @@ bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLe
 	                      : FeatureLevel == TEXT("SM5") ? 2
 	                      : FeatureLevel == TEXT("SM6") ? 3
 	                                                    : 0;
-	if (!Feature || QualityLevel < 0 || QualityLevel > 4 || !ValidBindings(Program, HasExtendedOperations(Program)) ||
-	    !ValidGraph(Program))
+	if (!Feature || QualityLevel < 0 || QualityLevel > 4 ||
+	    !ValidBindings(Program, RequiredExtendedVersion(Program) != 0) || !ValidGraph(Program))
 	{
 		Error = TEXT("The requested surface permutation cannot be evaluated.");
 		return false;

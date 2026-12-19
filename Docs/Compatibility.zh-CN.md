@@ -56,6 +56,12 @@
 | 混合 | 游戏必须具备全部声明的执行器。Cook 目标不符、可移植契约不兼容或本地资源构建失败都会在程序执行前拒绝整包。 |
 | Pak / IoStore | 两种模式都需要 Pak 支持，IoStore 还必须开启实际 IoStore 后端（仅靠 Editor 松散文件不够）。Mod 容器不可加密。 |
 
+## 跨平台材质表达式
+
+实验性 SDK 使用游戏已 Cook 的着色器，支持部分表面材质图。单面不透明材质可用数值表达式控制默认光照材质的基础颜色和粗糙度，或无光照材质的自发光颜色。材质实例可覆盖标量和向量参数。无光照材质的 UV0 直接采样和双面叠加着色分别使用独立的采样规则。
+
+[表面材质编译器](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp)支持长度、距离、归一化、三分量叉积、取整、标量正弦、余弦、反正切、取余和平方根。取余的除数必须固定，绝对值至少为 0.0001。实例覆盖参数后，平方根的输入仍须保证非负。例如，`SquareRoot(Abs(x))` 在 `x` 为负时也满足这一条件。使用这些运算的材质需要游戏能读取第 10 版材质资源，外层归档仍为 UMFMOD v1。
+
 ## 版本之间的关系
 
 1. **框架**：宿主工具、运行时、生成模板和 SDK 须保持在兼容修订上。各协议版本号独立演进，当前为 [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h)、WASM 协议 v1、扩展声明 v3、打包请求 v0。

@@ -33,6 +33,18 @@ inline constexpr uint32 AdditiveVersion = 8;
 /// Revision with channel selection and extended arithmetic.
 inline constexpr uint32 ExtendedVersion = 9;
 
+/// Revision with vector geometry and scalar trigonometry.
+inline constexpr uint32 MathVersion = 10;
+
+/** @brief Identifies graphs using the extended numeric input table.
+ * @param SlotVersion Material resource revision from the archive.
+ * @return True for the supported extended graph revisions.
+ */
+inline constexpr bool IsExtendedVersion(uint32 SlotVersion)
+{
+	return SlotVersion == ExtendedVersion || SlotVersion == MathVersion;
+}
+
 /// Maximum number of scalar and vector bindings in one surface.
 inline constexpr int32 MaxNumericInputs = 32;
 
@@ -116,7 +128,25 @@ enum class EOperation : uint8
 	/// Round each component toward zero.
 	Trunc,
 	/// Compute the scalar dot product of two equal-width values.
-	Dot
+	Dot,
+	/// Return the Euclidean magnitude as a scalar.
+	Length,
+	/// Normalize with the UE preshader's minimum divisor.
+	Normalize,
+	/// Compute the cross product of two three-component vectors.
+	Cross,
+	/// Round each component to the nearest integer using UE rules.
+	Round,
+	/// Take the sine of a scalar angle in radians.
+	Sin,
+	/// Take the cosine of a scalar angle in radians.
+	Cos,
+	/// Return the scalar arctangent in radians.
+	Atan,
+	/// Signed remainder with a fixed scalar or equal-width divisor.
+	Fmod,
+	/// Componentwise square root of a nonnegative input.
+	Sqrt
 };
 
 /// A single node in evaluation order. Edges only point backwards.
@@ -166,7 +196,7 @@ struct FProgram
 	int32 VectorInput = INDEX_NONE;
 	/// Scalar default node for an expression parameter, if present.
 	int32 ScalarInput = INDEX_NONE;
-	/// Bindings in node order for v7 and v9. May be empty in v9.
+	/// Bindings in node order. Extended graphs allow an empty table.
 	TArray<FNumericInput> NumericInputs;
 };
 

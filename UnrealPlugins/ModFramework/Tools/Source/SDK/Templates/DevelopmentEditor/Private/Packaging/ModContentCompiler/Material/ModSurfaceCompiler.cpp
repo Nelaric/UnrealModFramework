@@ -15,6 +15,7 @@
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionArctangent.h"
 #include "Materials/MaterialExpressionCeil.h"
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -22,20 +23,29 @@
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionCosine.h"
+#include "Materials/MaterialExpressionCrossProduct.h"
+#include "Materials/MaterialExpressionDistance.h"
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionFeatureLevelSwitch.h"
 #include "Materials/MaterialExpressionFloor.h"
+#include "Materials/MaterialExpressionFmod.h"
 #include "Materials/MaterialExpressionFrac.h"
+#include "Materials/MaterialExpressionLength.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMax.h"
 #include "Materials/MaterialExpressionMin.h"
 #include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
+#include "Materials/MaterialExpressionRound.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSign.h"
+#include "Materials/MaterialExpressionSine.h"
+#include "Materials/MaterialExpressionSquareRoot.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
@@ -629,12 +639,17 @@ private:
 		return ChannelIndices.Add(Key, Append(Node));
 	}
 
-	int32 Unary(const FExpressionInput& Pin, EOperation Op)
+	int32 Unary(EOperation Op, int32 Input)
 	{
 		FNode Node;
 		Node.Op = Op;
-		Node.Inputs[0] = ExpressionIndex(Pin, EPin::Operand);
-		return Node.Inputs[0] == INDEX_NONE ? INDEX_NONE : Append(Node);
+		Node.Inputs[0] = Input;
+		return Input == INDEX_NONE ? INDEX_NONE : Append(Node);
+	}
+
+	int32 Unary(const FExpressionInput& Pin, EOperation Op)
+	{
+		return Unary(Op, ExpressionIndex(Pin, EPin::Operand));
 	}
 
 	int32 Binary(EOperation Op, int32 A, int32 B)
@@ -658,6 +673,28 @@ private:
 		const int32 A = ExpressionIndex(Left, EPin::Operand);
 		const int32 B = ExpressionIndex(Right, EPin::Operand);
 		return Binary(Op, A, B);
+	}
+
+	// UE 5.6 treats sine with a nonpositive period as radians. Its
+	// cosine compiler instead passes a code index with no stable value.
+	int32 Periodic(EOperation Op, const FExpressionInput& Pin, float Period)
+	{
+		if (!FMath::IsFinite(Period))
+		{
+			return INDEX_NONE;
+		}
+		if (Period <= 0.0f)
+		{
+			return Op == EOperation::Sin ? Unary(Pin, Op) : INDEX_NONE;
+		}
+		const float Scale = 2.0f * static_cast<float>(UE_PI) / Period;
+		if (!FMath::IsFinite(Scale))
+		{
+			return INDEX_NONE;
+		}
+		// Keep the multiply in the graph for instance overrides.
+		const int32 Input = ExpressionIndex(Pin, EPin::Operand);
+		return Unary(Op, Binary(EOperation::Multiply, Input, Scalar(Scale)));
 	}
 
 	int32 Clamp(const UMaterialExpressionClamp& Expression)
@@ -785,6 +822,10 @@ private:
 		{
 			return Binary(*Value, EOperation::Divide);
 		}
+		if (const auto* Value = Exact<UMaterialExpressionFmod>(Expression))
+		{
+			return Binary(EOperation::Fmod, Value->A, Value->B);
+		}
 		if (const auto* Value = Exact<UMaterialExpressionComponentMask>(Expression))
 		{
 			// UE applies the source pin before this second mask. A vector
@@ -842,6 +883,38 @@ private:
 		{
 			return Unary(Value->Input, EOperation::Sign);
 		}
+		if (const auto* Value = Exact<UMaterialExpressionSquareRoot>(Expression))
+		{
+			return Unary(Value->Input, EOperation::Sqrt);
+		}
+		if (const auto* Value = Exact<UMaterialExpressionSine>(Expression))
+		{
+			return Periodic(EOperation::Sin, Value->Input, Value->Period);
+		}
+		if (const auto* Value = Exact<UMaterialExpressionCosine>(Expression))
+		{
+			return Periodic(EOperation::Cos, Value->Input, Value->Period);
+		}
+		if (const auto* Value = Exact<UMaterialExpressionArctangent>(Expression))
+		{
+			return Unary(Value->Input, EOperation::Atan);
+		}
+		if (const auto* Value = Exact<UMaterialExpressionLength>(Expression))
+		{
+			return Unary(Value->Input, EOperation::Length);
+		}
+		if (const auto* Value = Exact<UMaterialExpressionDistance>(Expression))
+		{
+			return Unary(EOperation::Length, Binary(EOperation::Subtract, Value->A, Value->B));
+		}
+		if (const auto* Value = Exact<UMaterialExpressionNormalize>(Expression))
+		{
+			return Unary(Value->VectorInput, EOperation::Normalize);
+		}
+		if (const auto* Value = Exact<UMaterialExpressionCrossProduct>(Expression))
+		{
+			return Binary(EOperation::Cross, Value->A, Value->B);
+		}
 		if (const auto* Value = Exact<UMaterialExpressionDotProduct>(Expression))
 		{
 			return Binary(EOperation::Dot, Value->A, Value->B);
@@ -858,8 +931,14 @@ private:
 		{
 			return QualitySwitch(*Value);
 		}
-		// UE 5.6 does not export this expression's StaticClass.
-		if (Expression->GetClass()->GetPathName() == TEXT("/Script/Engine.MaterialExpressionTruncate"))
+		// UE 5.6 does not export StaticClass for Round or Truncate.
+		const FString ClassPath = Expression->GetClass()->GetPathName();
+		if (ClassPath == TEXT("/Script/Engine.MaterialExpressionRound"))
+		{
+			const auto* Value = static_cast<const UMaterialExpressionRound*>(Expression);
+			return Unary(Value->Input, EOperation::Round);
+		}
+		if (ClassPath == TEXT("/Script/Engine.MaterialExpressionTruncate"))
 		{
 			const auto* Value = static_cast<const UMaterialExpressionTruncate*>(Expression);
 			return Unary(Value->Input, EOperation::Trunc);

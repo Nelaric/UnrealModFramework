@@ -549,7 +549,7 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion ||
 		    Material.Version == SurfaceIR::NamedVersion || Material.Version == SurfaceIR::ExpressionVersion ||
 		    Material.Version == SurfaceIR::MultiInputVersion || Material.Version == SurfaceIR::AdditiveVersion ||
-		    Material.Version == SurfaceIR::ExtendedVersion)
+		    SurfaceIR::IsExtendedVersion(Material.Version))
 		{
 			if (Material.Version == SurfaceIR::AdditiveVersion)
 			{
