@@ -88,10 +88,9 @@ static bool ReadGeometry(FArchive& Source, const FHeader& Header, const FLod& Lo
 	return true;
 }
 
-static uint32 BuildVertices(FArchive& Ar, const FLod& Lod, const FGeometry& Geometry)
+static uint32 BuildVertices(FArchive& Ar, const FLod& Lod, const FGeometry& Geometry, FPositionVertexBuffer& Positions)
 {
 	// These resources are populated on the CPU. No command list, vertex factory or renderer is created here.
-	FPositionVertexBuffer Positions;
 	Positions.Init(Geometry.Vertices);
 	Positions.Serialize(Ar, true);
 	FStaticMeshVertexBuffer Attributes;
@@ -154,63 +153,48 @@ static TArray<uint32> BuildDepthIndices(const FGeometry& Geometry)
 	return Result;
 }
 
-static double WriteDistribution(FArchive& Native, TArray<double>& Weights)
+// Use the installed runtime's triangle order, floating-point accumulation
+// and alias construction. Similar distributions alone do not guarantee
+// that the same pair of random inputs selects the same surface point.
+static void BuildSamplers(FArchive& Native, FStaticMeshLODResources& Lod, bool bWeighted)
 {
-	// Build a Walker alias table. Double precision avoids overflow during rescaling of skewed triangle areas.
-	double Total = 0;
-	for (double Weight : Weights)
+	if (!bWeighted)
 	{
-		Total += Weight;
+		// One empty triangle sampler per section, then the section sampler.
+		int32 Empty = 0;
+		float Area = 0.f;
+		for (int32 Id = 0; Id <= Lod.Sections.Num(); ++Id)
+		{
+			Native << Empty << Empty << Area;
+		}
+		return;
 	}
-	const int32 Count = Weights.Num();
-	TArray<int32> Aliases, Under, Over;
-	TArray<float> Probability;
-	Aliases.Reserve(Count);
-	Probability.Init(1.f, Count);
-	for (int32 Id = 0; Id < Count; ++Id)
-	{
-		Aliases.Add(Id);
-		Weights[Id] = Total == 0 ? 1.0 : Weights[Id] * Count / Total;
-		(Weights[Id] < 1 ? Under : Over).Add(Id);
-	}
-	while (!Under.IsEmpty() && !Over.IsEmpty())
-	{
-		const int32 Low = Under.Pop(EAllowShrinking::No);
-		const int32 High = Over.Pop(EAllowShrinking::No);
-		Aliases[Low] = High;
-		Probability[Low] = static_cast<float>(FMath::Clamp(Weights[Low], 0.0, 1.0));
-		Weights[High] -= 1 - Weights[Low];
-		(Weights[High] < 1 ? Under : Over).Add(High);
-	}
-	float TotalArea = static_cast<float>(Total);
-	Native << Probability << Aliases << TotalArea;
-	return Total;
-}
 
-static void BuildSamplers(FArchive& Native, const FGeometry& Geometry, bool bWeighted)
-{
-	TArray<double> SectionAreas, Triangles;
-	for (const FStaticMeshSection& Section : Geometry.Sections)
+	auto& Sections = Lod.AreaWeightedSectionSamplers;
+	Sections.SetNum(Lod.Sections.Num());
+	for (int32 Id = 0; Id < Sections.Num(); ++Id)
 	{
-		Triangles.Reset();
-		if (bWeighted)
+		FStaticMeshSectionAreaWeightedTriangleSampler& Triangles = Sections[Id];
+		Triangles.Init(&Lod, Id);
+		if (Triangles.GetNumEntries() != int32(Lod.Sections[Id].NumTriangles) ||
+		    !FMath::IsFinite(Triangles.GetTotalWeight()))
 		{
-			const uint32* Index = Geometry.Indices.GetData() + Section.FirstIndex;
-			for (uint32 Triangle = 0; Triangle < Section.NumTriangles; ++Triangle, Index += 3)
-			{
-				const FVector3d A(Geometry.Vertices[Index[0]].Position);
-				const FVector3d B(Geometry.Vertices[Index[1]].Position);
-				const FVector3d C(Geometry.Vertices[Index[2]].Position);
-				Triangles.Add(((B - A) ^ (C - A)).Size() * 0.5);
-			}
+			Native.SetError();
+			return;
 		}
-		const double Area = WriteDistribution(Native, Triangles);
-		if (bWeighted)
-		{
-			SectionAreas.Add(Area);
-		}
+		Triangles.Serialize(Native);
 	}
-	WriteDistribution(Native, SectionAreas);
+
+	// The section sampler holds a reference to its owner. A local sampler
+	// releases that reference before the CPU-only LOD leaves this worker.
+	FStaticMeshAreaWeightedSectionSampler Mesh;
+	Mesh.Init(&Lod);
+	if (Mesh.GetNumEntries() != Sections.Num() || !FMath::IsFinite(Mesh.GetTotalWeight()))
+	{
+		Native.SetError();
+		return;
+	}
+	Mesh.Serialize(Native);
 }
 
 // Keep the inline image and all of its LOD payloads within one budget.
@@ -266,8 +250,12 @@ struct FLodBuffers
 	void Write(FArchive& Ar, const FLod& Lod, const FGeometry& Geometry)
 	{
 		WriteStripFlags(Ar, Omitted());
-		BufferBytes = BuildVertices(Ar, Lod, Geometry);
-		IndexBytes = WriteIndices(Ar, Geometry.Indices, Stride);
+		TRefCountPtr<FStaticMeshLODResources> Buffers(new FStaticMeshLODResources(false));
+		Buffers->Sections.Append(Geometry.Sections);
+		BufferBytes = BuildVertices(Ar, Lod, Geometry, Buffers->VertexBuffers.PositionVertexBuffer);
+		Buffers->IndexBuffer.SetIndices(Geometry.Indices, Stride);
+		Buffers->IndexBuffer.Serialize(Ar, true);
+		IndexBytes = Buffers->IndexBuffer.GetIndexDataSize();
 		if (bMirrored)
 		{
 			ReversedBytes = WriteIndices(Ar, ReverseWinding(Geometry.Indices, Geometry), Stride);
@@ -290,7 +278,7 @@ struct FLodBuffers
 			TArray<uint8> Empty;
 			Empty.BulkSerialize(Ar);
 		}
-		BuildSamplers(Ar, Geometry, bWeighted);
+		BuildSamplers(Ar, *Buffers, bWeighted);
 		BufferBytes += IndexBytes + DepthBytes + ReversedBytes;
 	}
 };

@@ -133,7 +133,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("Texture"), 6, BuildTexture, TextureSettings},
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
-    {TEXT("StaticMesh"), 2, BuildStaticMesh, StaticMeshSettings},
+    {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 2, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 2, BuildAudio, AudioSettings},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
