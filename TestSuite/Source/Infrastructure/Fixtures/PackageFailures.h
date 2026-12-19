@@ -7,6 +7,7 @@
 
 #include "Packages.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "ModArchiveInspection.h"
 
 /// Provides package inputs and observations for loader tests.
 namespace Mod::Tests::Packages
@@ -116,7 +117,7 @@ inline bool Failure(FAutomationTestBase& T, const FString& Case)
 	using Err = ELoadError;
 	static const TMap<FString, Err> Codes = {
 	    {TEXT("InvalidArchive"), Err::InvalidArchive}, {TEXT("Incompatible"), Err::Incompatible},
-	    {TEXT("Untrusted"), Err::Untrusted},           {TEXT("IntegrityFailure"), Err::IntegrityFailure},
+	    {TEXT("NotSelected"), Err::NotSelected},       {TEXT("IntegrityFailure"), Err::IntegrityFailure},
 	    {TEXT("CacheFailure"), Err::CacheFailure},     {TEXT("InvalidContainer"), Err::InvalidContainer},
 	    {TEXT("LimitExceeded"), Err::LimitExceeded}};
 	const Err* Expected = Codes.Find(ExpectedCode);
@@ -125,9 +126,15 @@ inline bool Failure(FAutomationTestBase& T, const FString& Case)
 	{
 		return false;
 	}
-	if (ExpectedCode == TEXT("Untrusted") && Env(TEXT("UMF_TEST_DENY_DIGEST")) == TEXT("1"))
+	if (*Expected == Err::NotSelected)
 	{
-		C.Policy.TrustedPackageSha256.Reset();
+		// The host payload is unchanged. Only an exact archive pin distinguishes the two files.
+		const auto Original = InspectArchive(Env(TEXT("UMF_TEST_CONTROL")));
+		if (!T.TestTrue(TEXT("Inspect the original archive for the pin"), Original.IsSuccess()))
+		{
+			return false;
+		}
+		C.Policy.Selection.Archives.Add(Original.Package.ModId, Original.Package.ArchiveSha256);
 	}
 	const FString Leaf = Cache / CacheLeaf;
 	auto& Files = IFileManager::Get();
@@ -173,7 +180,6 @@ inline bool Failure(FAutomationTestBase& T, const FString& Case)
 	{
 		T.TestTrue(TEXT("Remove the private cache obstruction"), Files.Delete(*Cache));
 	}
-	C.Policy.TrustedPackageSha256.AddUnique(Env(TEXT("UMF_TEST_CONTROL_SHA")));
 	const auto Control = C.Loader.LoadPackage(Env(TEXT("UMF_TEST_CONTROL")), C.Policy);
 	return T.TestTrue(*FString::Printf(TEXT("The positive control still mounts after rejection: %s"), *Control.Detail),
 	                  Control.IsSuccess() && Control.Package.ModId == TEXT("moda") &&

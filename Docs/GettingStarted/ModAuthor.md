@@ -61,7 +61,7 @@ This callback fires after `ChangeScore` succeeds, and `GetScore()` reads directl
 ## 4. Package and install
 
 1. Click **打包Mod**. Because the project has no assets, the packager skips the target picker. On the first clean run, you should get `Saved/PackagedMods/ScoreEcho-1.0.0.mod`. Keep `[Mod] Guid` in `Config/DefaultGame.ini` unchanged across future releases of your Mod.
-2. If packaging fails, inspect `Saved/ModPackaging/<task>/Result.json` and `Editor.log`. If it asks you to cook, double-check that no template content or saved level slipped into `Content/` (asset packages require the publisher to approve their hash).
+2. If packaging fails, inspect `Saved/ModPackaging/<task>/Result.json` and `Editor.log`. If it asks you to cook, double-check that no template content or saved level slipped into `Content/`.
 3. Close the game and install the `.mod` according to the publisher's instructions. For the default Windows packaged layout, drop it directly into `Mods/` next to the real game executable; for the tutorial's PIE host, use `<game>/Binaries/Win64/Mods/`. Keep only one version there for now.
 4. Launch the matching game and load the scoreboard level—its Actor adds 10 points on start. Search the game log (or PIE Output Log) for `ScoreEcho score=10`. If nothing shows up, check `LogModLoader` first to make sure the package actually loaded before debugging the callback.
 

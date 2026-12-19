@@ -147,8 +147,7 @@ private:
 	FFailure& Failure;
 };
 
-bool PrepareBorrowedArchive(FArchive& Archive, const FLoadPolicy& Policy, Private::FPreparationBudget Budget,
-                            FPackageLoad& Load)
+bool PrepareBorrowedArchive(FArchive& Archive, Private::FPreparationBudget Budget, FPackageLoad& Load)
 {
 	if (!Archive.IsLoading() || Archive.IsSaving() || HasArchiveError(Archive))
 	{
@@ -169,7 +168,7 @@ bool PrepareBorrowedArchive(FArchive& Archive, const FLoadPolicy& Policy, Privat
 	auto Handle = MakeUnique<FBorrowedArchiveHandle>(Archive, Start, End, Failure);
 	// FArchive's default Seek does nothing. Test a real displacement before reading any bytes.
 	const bool bPrepared = Handle->Seek(1) && Handle->Seek(0) &&
-	                       PrepareArchive(Policy, Budget, Load.Result, Load.Prepared, nullptr, MoveTemp(Handle));
+	                       PrepareArchive(Budget, Load.Result, Load.Prepared, nullptr, MoveTemp(Handle));
 
 	// Restore on parser and I/O failures too. Never clear an error owned by the caller's archive.
 	Archive.Seek(Start);
@@ -350,8 +349,8 @@ FLoadResult FModLoaderModule::LoadPackageImpl(FString Path, FArchive* Archive, c
 	{
 		TGuardValue<bool> Loading(bLoading, true);
 		const Private::FPreparationBudget Budget{FPlatformTime::Seconds() + Policy.PreparationTimeoutSeconds};
-		const bool bPrepared = Archive ? PrepareBorrowedArchive(*Archive, Policy, Budget, Load)
-		                               : PrepareArchive(Policy, Budget, Load.Result, Load.Prepared);
+		const bool bPrepared = Archive ? PrepareBorrowedArchive(*Archive, Budget, Load)
+		                               : PrepareArchive(Budget, Load.Result, Load.Prepared);
 		if (bPrepared && Budget.IsExpired())
 		{
 			Fail(Load.Result, ELoadError::TimedOut, TEXT("Mod package preparation timed out."));
@@ -414,7 +413,7 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 		}
 		else
 		{
-			PrepareArchive(Policy, {Deadline}, Load.Result, Load.Prepared);
+			PrepareArchive({Deadline}, Load.Result, Load.Prepared);
 		}
 	}
 

@@ -99,6 +99,6 @@ int32 AScoreBoard::GetScore() const
 
 Close the game Editor, then drop a copy of the pure WASM `.mod` file directly into `ScoreGame/Binaries/Win64/Mods/` (creating the folder if it doesn't exist). Reopen the level and run PIE in **Standalone** net mode. Open the **Output Log**, filter for `LogModLoader` to verify it loaded, then filter for `ScoreEcho`—you should see `ScoreEcho score=10` logged for the Actor. Stop PIE once you've confirmed it.
 
-If the package mounts without logging anything, double-check that you launched the level containing the `ScoreBoard` Actor, that the World finished preparing, and that the SDK was generated from this exact build. If the packager popped up a target picker earlier, the author project has assets in it, which require [explicit approval and a matching content backend](../Security.md).
+If the package mounts without logging anything, double-check that you launched the level containing the `ScoreBoard` Actor, that the World finished preparing, and that the SDK was generated from this exact build. If the packager popped up a target picker earlier, the author project has assets in it, which require a [matching cook target and content backend](../Compatibility.md).
 
 From here, move on to [providers, saves, and multiplayer](../GameDeveloperGuide.md) or review the [release workflow](../Reference/Tools.md).

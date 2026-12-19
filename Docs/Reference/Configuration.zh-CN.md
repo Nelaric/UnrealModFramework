@@ -4,7 +4,7 @@
 
 # 配置与 Mod 元数据
 
-[文档首页](../README.zh-CN.md) · [游戏接入](../GameDeveloperGuide.zh-CN.md) · [文件与命令](Tools.zh-CN.md) · [信任规则](../Security.zh-CN.md)
+[文档首页](../README.zh-CN.md) · [游戏接入](../GameDeveloperGuide.zh-CN.md) · [文件与命令](Tools.zh-CN.md) · [来源与权限](../Security.zh-CN.md)
 
 ## 应该改哪个文件
 
@@ -55,6 +55,8 @@ bPrepareWorldAtStartup=True
 
 ## ModLoader
 
+默认情况下，各类 Mod 均无需归档审批。版本和摘要固定都是可选项，只约束指定的 Mod ID。旧配置的变化见[迁移说明](../Migration.zh-CN.md)。
+
 下列默认值适用于内置启动流程。绑定了启动包来源后，路径和策略由来源决定；手动调 `LoadPackage` 则按传入的 `FLoadPolicy` 走。表里的 `<id>` 是 32 位小写十六进制 Mod GUID，`<sha>` 是 64 位十六进制 SHA-256 摘要。
 
 | 键 | 类型与默认值 | 行为 |
@@ -67,8 +69,6 @@ bPrepareWorldAtStartup=True
 | `RequiredMods` | ID 数组，空 | 缺其中任何一项都会阻止准备，记得把它们加进选择范围。 |
 | `PinnedArchives` | 字符串数组，空 | `<id>=<sha>`，把指定 Mod 锁死到确切归档字节。 |
 | `PinnedVersions` | 字符串数组，空 | `<id>=<版本>`，按版本锁定。两种固定规则共用同一张表且版本后生效，每个 ID 只选其一。 |
-| `TrustedPackageSha256` | 字符串数组，空 | 每项一个通过审批的整包摘要，审查后填入打包结果的 `sha256`。 |
-| `bEnforcePackageAllowlist` | 可选 bool，自动 | 省略时只要名单非空就对所有包生效；设为 true 且名单为空会拒掉所有包；设为 false 时仍保留独立的 Cooked 内容检查。 |
 | `PreparationTimeoutSeconds` | float，120 | 归档和缓存准备的时间上限，1–3600 秒内的有限值。 |
 | `NetworkBaseCompatibilitySha256` | 摘要，未设置 | 获准的共同基础摘要。省略时联机退回用发行元数据里的 `baseRegistrySha256`；两边都拿不到有效摘要就无法建立基础玩法身份。 |
 | `GameplayReleases` | 字符串数组，空 | `<sha>=<发行 ID>=<兼容摘要>`，把归档映射到玩法发行版；未映射时两个字段默认都是 `<ModId>-<版本>`。 |
@@ -88,6 +88,6 @@ bPrepareWorldAtStartup=True
 
 ## Mod 元数据
 
-打包写出的是 `UMF.ModPackage` 版本 7：`guid` 跨版本保持不变，发新版时更新三段式 `version`，`name` 取作者工程名；`game`、`packageRoot` 和 `implementations` 由 SDK 推导。含 WASM 载荷时会多出 `wasmProgram`，含 Cooked 内容时会多出 `target`。注意 `sourceSha256` 是源输入摘要、`sha256` 才是归档摘要，审批时用的是后者。
+打包写出的是 `UMF.ModPackage` 版本 7：`guid` 跨版本保持不变，发新版时更新三段式 `version`，`name` 取作者工程名；`game`、`packageRoot` 和 `implementations` 由 SDK 推导。含 WASM 载荷时会多出 `wasmProgram`，含 Cooked 内容时会多出 `target`。需要固定确切归档时，使用打包结果里的 `sha256`。`sourceSha256` 标识源输入。
 
 关于 `Extensions.json` 版本 3（依赖、冲突 GUID、授权、契约、服务、内容槽与 Patch），见[作者指南的声明表](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#声明并绑定扩展)。[无界面打包请求](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#无界面打包)单独采用版本 0。

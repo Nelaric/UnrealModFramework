@@ -99,6 +99,6 @@ int32 AScoreBoard::GetScore() const
 
 先关掉游戏编辑器，把这份纯 WASM `.mod` 文件直接放进 `ScoreGame/Binaries/Win64/Mods/`（目录没有就新建一个）。重新打开关卡，用 **Standalone** 网络模式启动 PIE。在**输出日志**里先筛 `LogModLoader` 确认包已加载，再筛 `ScoreEcho`，就能看到这个 Actor 对应的日志里有 `ScoreEcho score=10`。验证完即可停止 PIE。
 
-如果包挂载成功却没看到日志，检查一下当前进的是不是放了 `ScoreBoard` 的关卡、World 有没有就绪，以及 SDK 是不是从这次构建生成的。要是之前打包时弹出了平台选择器，说明作者工程里带了资产，那就需要走[额外的审批流程并匹配内容后端](../Security.zh-CN.md)。
+如果包挂载成功却没看到日志，检查一下当前进的是不是放了 `ScoreBoard` 的关卡、World 有没有就绪，以及 SDK 是不是从这次构建生成的。要是之前打包时弹出了平台选择器，说明作者工程里带了资产，需要[匹配 Cook 目标和内容后端](../Compatibility.zh-CN.md)。
 
 下一步可以继续阅读[提供者、存档与多人游戏](../GameDeveloperGuide.zh-CN.md)，或者查看[发行流程](../Reference/Tools.zh-CN.md)。

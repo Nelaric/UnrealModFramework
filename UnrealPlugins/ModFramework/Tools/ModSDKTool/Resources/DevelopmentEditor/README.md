@@ -69,7 +69,7 @@ The generated `GameExport` module exposes reflected behavior parents under `Sour
 
 1. In **Content Browser → Blueprint Class → All Classes**, pick **ScoreBoard Mod Behavior** and save a concrete Blueprint under `Content/`.
 2. Open **My Blueprint → Functions → Override → Hook_PostChangeScore**, search for the inherited `GetScore` node on **Self**, pass its output to **Print String** on success (in a development build), and handle the **Failed** branch separately. Compile and save.
-3. Package for the game's target, have the publisher approve the archive hash before installing, and trigger the score change. If both the C++ and Blueprint examples are loaded, both fire independently.
+3. Package for the game's target, install the `.mod`, and trigger the score change. If both the C++ and Blueprint examples are loaded, both fire independently.
 
 Generated overrides wire up their ID and signature automatically and dispatch via `ExecuteHook_PostChangeScore()` (with no payload pins). Member APIs run against the active callback source during synchronous dispatch—always handle invocation failure before reading business results. Inside an `On` **wrapper**, call **Next Mod Hook** exactly once; plain observers don't call it.
 
@@ -210,7 +210,7 @@ Content-only Mods don't need a `Source/` folder. Packaged assets still need a co
 
 1. Click **打包Mod** on the toolbar. The Editor saves the project and builds WASM-only Mods right away; if assets are present, pick a target, check the preview filename and version, and click **打包 Mod** (the local target is preselected when available). Missing a target means installing its UE platform support and SDK (macOS is required for iOS/iPadOS).
 2. Grab the finished archive from `Saved/PackagedMods/`: WASM-only files are named `<project>-<version>.mod`, while asset builds are `<project>-<version>-<platform>-<architecture>.mod`. Versions start at `1.0.0`—adding another target to the latest release reuses that version, while rebuilding the same target or a portable WASM build bumps it. Use the toast notification to cancel or open the output folder; on failure, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
-3. Read `artifact` and `sha256` from `Result.json` and send the original archive and digest to the publisher for review. Pinning a version never approves cooked content, and even pure WASM builds may be allowlisted.
+3. Find the `.mod` at the `artifact` path in `Result.json`. Share the file via a channel the game supports. `sha256` identifies the exact archive. UMF requires no per-release approval, including for cooked content.
 4. Close the game and install through the game's importer or Mods directory (by default: `Mods/` next to the game binary on Windows/Linux, `<UserSettingsDir>/<game project>/Mods/` on packaged macOS, or the game's import flow on mobile). Restart the game process when testing a replacement build.
 5. Publish one archive per target (or one portable archive for WASM-only), listing the game and SDK versions, Mod GUID and version, dependencies, required permissions, target, and SHA-256. Keep equivalent platform builds on the same Mod version—because the toolbar infers the next version from existing filenames in `Saved/PackagedMods/`, track your release history separately.
 
@@ -221,7 +221,8 @@ Content-only Mods don't need a `Source/` folder. Packaged assets still need a co
 | Missing tool, parent, or API | Verify Editor BuildId, enabled plugins, `DevelopmentEditor`, and published `GameExport` types. Ask the game team for an updated SDK if an export is missing. |
 | Compilation fails | Check the first compiler error in `Saved/ModPackaging/<task>/Editor.log`, verifying SDK includes, direct parent class, generated header name, disallowed imports, and compiler version. |
 | Cook fails | Check the chosen target, UE platform SDK, saved assets, broken references, and write permissions; `Result.json` summarizes the job. |
-| `Untrusted` or `BackendUnavailable` | The game needs approved archive bytes and grants, or a matching Pak/IoStore setup. Send the publisher the exact digest, target, and error detail. |
+| `Untrusted` | The game has not granted a required capability. Check the error detail for the permission name. |
+| `BackendUnavailable` | Check that the game supports the selected Pak or IoStore backend on your target. |
 | Loaded without effect | Check `LogModLoader` and `LogModExtensionHost` in the game's logs, verify the active profile, required Mods, World readiness, source object, Hook stage, and authority, and make sure the gameplay action actually runs. |
 
 Always defer to the game's own support docs for install steps and log locations. The online [FAQ](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/FAQ.md) and [Troubleshooting guide](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Troubleshooting.md) track `main`, so switch to the Git tag matching your publisher's build.

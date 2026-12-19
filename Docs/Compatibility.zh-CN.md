@@ -51,7 +51,7 @@
 | Editor / PIE | 在未 Cook 的 Editor 里挂载 Cooked Mod，需要 Windows 环境、开启 **Allow Cooked Content in the Editor** 并匹配容器后端；此限制只针对 Cooked 内容。 |
 | Development / Shipping | 发行工具接受这两种配置下通过验证的 Game 链接回执。每个暂存游戏都要单独验收渲染、退出、平台规则和日志可用性。 |
 | 纯 WASM | 一份 wasm32 载荷，无 `target`、无需 Cook；要求兼容的游戏、API 和 WASM 后端，不会回退到客体原生库。 |
-| 资产 / 蓝图 | 每个归档对应一个 Cook 目标，需要批准确切归档并匹配 UE 内容；蓝图行为还要求游戏里有对应的宿主类。 |
+| 资产 / 蓝图 | 每个归档对应一个 Cook 目标，需要匹配 UE 内容后端。蓝图行为还要求游戏里有对应的宿主类。 |
 | 混合 | 两套条件同时生效；Cook 目标不符时，整包会在执行 WASM 之前直接被拒。 |
 | Pak / IoStore | 两种模式都需要 Pak 支持，IoStore 还必须开启实际 IoStore 后端（仅靠 Editor 松散文件不够）。Mod 容器不可加密。 |
 

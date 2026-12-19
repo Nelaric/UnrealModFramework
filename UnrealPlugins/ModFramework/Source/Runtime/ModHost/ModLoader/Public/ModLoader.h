@@ -53,7 +53,7 @@ enum class ELoadError : uint8
 	InvalidArchive,
 	/// The package does not match the host release or supported features.
 	Incompatible,
-	/// The host allowlist or required grants rejected the archive.
+	/// The game did not grant a capability required by this package.
 	Untrusted,
 	/// The package set exceeds a loader limit.
 	LimitExceeded,
@@ -104,20 +104,14 @@ struct FGameplayRelease
 	FString CompatibilityDigest;
 };
 
-/// Admission and trust settings supplied by the game.
+/** @brief Package selection, preparation limits and capabilities for a load.
+ * @details All supported package types are eligible by default. Games that
+ * restrict sources must select their inputs before loading.
+ */
 struct FLoadPolicy
 {
-	/** @brief Exact SHA-256 values approved by the host. Cooked UE assets
-	 * require explicit approval here or a matching host Selection.Archives pin
-	 * before container inspection and mounting.
-	 */
-	TArray<FString> TrustedPackageSha256;
 	/// Time budget in seconds for archive and cache preparation.
 	float PreparationTimeoutSeconds = 120.0f;
-	/** @brief Overrides the general allowlist default. UE container admission
-	 * still requires an approved digest or pin.
-	 */
-	TOptional<bool> bEnforcePackageAllowlist;
 	/// Selection for this load and its directory watcher.
 	FPackageSelection Selection;
 	/// Per-Mod grant limits. An empty map allows published capabilities.
@@ -284,7 +278,7 @@ struct FLoadResult
 	}
 };
 
-/** @brief Loads approved cooked content for a game or PIE session.
+/** @brief Loads selected Mod packages for a game or PIE session.
  * @details Loading performs synchronous I/O and engine mounts. Use a
  * Game Thread startup gate. Removing a watched source begins unload.
  * Active leases and engine references can delay the release of mounts.
@@ -310,7 +304,7 @@ public:
 
 	/** @brief Verifies and mounts one archive on the game thread.
 	 * @param Path Path to the .mod file on the physical filesystem.
-	 * @param Policy Trusted release policy for the current game.
+	 * @param Policy Package selection, limits and grants for this load.
 	 * @return Mounted content or a diagnostic for a rejected input.
 	 * @details The call emits a completion event, including on failure.
 	 */
@@ -371,7 +365,7 @@ public:
 
 	/** @brief Mounts eligible .mod files directly inside a directory.
 	 * @param Directory Directory on the physical filesystem.
-	 * @param Policy Trusted release policy for the current game.
+	 * @param Policy Package selection, limits and grants for this load.
 	 * @return A result per candidate, an empty list, or a scan-level error.
 	 * @details Call on the Game Thread. Conflicting revisions of a selected
 	 * Mod ID are rejected before that ID is mounted.

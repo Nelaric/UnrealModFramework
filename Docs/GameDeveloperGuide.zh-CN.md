@@ -140,7 +140,9 @@ UnrealEditor-Cmd "<game.uproject>" -run=ModExportOptions -unattended
 
 要在 Windows PIE 里测 **Cooked 内容**，先打开 **Allow Cooked Content in the Editor**，启动参数加上 `-UsePaks`（Pak 模式）或 `-UsePaks -UseIoStore`（IoStore 模式）；如果要加载无版本 Cooked 资产，在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 下加一行 `s.AllowUnversionedContentInEditor=1`。纯 WASM 包不涉及容器挂载。
 
-启用发行扩展后，`ModManagement` 负责维护安装列表和当前配置方案，把选中的路径与版本交给 `ModLoader`；`ModEnv` 再在 GameInstance 里锁定这份选择并拉起执行器。Mod ID 取作者工程 `[Mod] Guid` 的 32 位小写十六进制格式，可以用 `+PinnedVersions=<ModId>=<版本>` 固定某个版本。版本号只决定选哪个包，如果包里带了 UE 资产，依然需要批准对应平台文件的 SHA-256。
+启用发行扩展后，`ModManagement` 负责维护安装列表和当前配置方案，把选中的路径与版本交给 `ModLoader`；`ModEnv` 再在 GameInstance 里锁定这份选择并拉起执行器。Mod ID 取作者工程 `[Mod] Guid` 的 32 位小写十六进制格式，可以用 `+PinnedVersions=<ModId>=<版本>` 固定某个版本。需要精确到文件时，改用 `+PinnedArchives=<ModId>=<sha256>`。两种固定方式都是可选项。
+
+本地文件、手动导入和平台下载共用同一套加载逻辑。默认情况下，选中的社区 Mod 可以直接加载和更新，包括 Cooked 资产和蓝图。游戏若限制来源，应[在加载前自行处理](Security.zh-CN.md#游戏需要审批时)。
 
 `.mod` 归档里逐项记着实现类 ID、直接 SDK 父类、作用域、执行器、入口和回调，可以只含 WASM、只含 Cooked 蓝图行为，或者两者都有。宿主在准入时会校验 Cook 目标、归档完整性、玩法契约和授权，只要有任何一个必需实现准备失败，整包的运行计划都会被拒。
 
@@ -172,7 +174,7 @@ bool LoadSelectedMod(const FString& Path, const Mod::Loader::FLoadPolicy& Policy
 }
 ~~~
 
-启动阶段的诊断可以用 `GetStartupResults()` 查看。目录监听能感知磁盘上新放入的包，但活动会话会锁定当前包集合，覆盖替换已挂载的版本时通常需要重启进程。更多细节见[配置项](Reference/Configuration.zh-CN.md)、[审批规则](Security.zh-CN.md)和[加载排查](Troubleshooting.zh-CN.md)。
+启动阶段的诊断可以用 `GetStartupResults()` 查看。目录监听能感知磁盘上新放入的包，但活动会话会锁定当前包集合，覆盖替换已挂载的版本时通常需要重启进程。更多细节见[配置项](Reference/Configuration.zh-CN.md)、[来源与权限](Security.zh-CN.md)和[加载排查](Troubleshooting.zh-CN.md)。
 
 ## World
 
@@ -264,7 +266,7 @@ LoginMode=Auto
 - **Android** 使用原始 ARM64 `.so` 的链接回执，生成 `ModRuntimeRelease.json`。
 - **iOS / iPadOS** 使用执行真机链接的 Mac 产出的链接回执，生成 `modruntimerelease.json`。
 
-纯 WASM 包没有 Cook 目标；只要带了蓝图等资产，就需要按目标平台分别 Cook、打包，并逐个批准对应的归档摘要。详见[目标矩阵](Compatibility.zh-CN.md)。
+纯 WASM 包没有 Cook 目标。带有蓝图等资产的包需要按目标平台分别 Cook 和打包。详见[目标矩阵](Compatibility.zh-CN.md)。
 
 ## 验证完整发行
 

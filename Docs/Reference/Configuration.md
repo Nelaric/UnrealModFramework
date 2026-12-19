@@ -4,7 +4,7 @@ English | [简体中文](Configuration.zh-CN.md)
 
 # Configuration and Mod metadata
 
-[Documentation](../README.md) · [Game integration](../GameDeveloperGuide.md) · [Files and commands](Tools.md) · [Trust rules](../Security.md)
+[Documentation](../README.md) · [Game integration](../GameDeveloperGuide.md) · [Files and commands](Tools.md) · [Sources and grants](../Security.md)
 
 ## Which file?
 
@@ -55,6 +55,8 @@ Every key here is a string array. The [options reader](../../UnrealPlugins/ModFr
 
 ## ModLoader
 
+All supported Mod types load without archive approval by default. Version and digest pins are optional and apply only to the specified Mod ID. See [Migration](../Migration.md) for changes to the old settings.
+
 These defaults apply to the built-in startup scan. A bound package source provides its own paths and can customize policy, while explicit `LoadPackage` calls use whichever `FLoadPolicy` you pass in. In the table below, `<id>` is the Mod GUID as 32 lowercase hex digits and `<sha>` is a 64-digit SHA-256 hex digest.
 
 | Key | Type and default | Effect |
@@ -67,8 +69,6 @@ These defaults apply to the built-in startup scan. A bound package source provid
 | `RequiredMods` | ID array, empty | Missing entries block World preparation; make sure they are also selected. |
 | `PinnedArchives` | String array, empty | `<id>=<sha>` pins a Mod ID to exact archive bytes. |
 | `PinnedVersions` | String array, empty | `<id>=<version>` pins a Mod ID to a version. Both pin lists share one map and version pins are applied last, so only use one pin per ID. |
-| `TrustedPackageSha256` | String array, empty | One approved archive digest per entry, copied from the packaging result's `sha256` after review. |
-| `bEnforcePackageAllowlist` | Optional bool, automatic | If omitted, enforced whenever the allowlist is non-empty. `True` with an empty list rejects everything; `False` still enforces the separate cooked-content check. |
 | `PreparationTimeoutSeconds` | float, 120 | Finite archive and cache time budget, 1–3600 seconds. |
 | `NetworkBaseCompatibilitySha256` | Digest, unset | Approved common base digest. When omitted, multiplayer falls back to `baseRegistrySha256` from release metadata; if neither yields a valid digest, base gameplay identity is unavailable. |
 | `GameplayReleases` | String array, empty | `<sha>=<releaseId>=<compatibility digest>` maps an archive to a gameplay release. Unmapped archives default both fields to `<ModId>-<version>`. |
@@ -88,6 +88,6 @@ These keys belong to `ModExtensions_Distribution` (see the `Workshop` example in
 
 ## Mod metadata
 
-Packaging emits `UMF.ModPackage` schema 7: keep `guid` constant across releases, bump the three-part `version` for new builds, and use the author project name as `name`. The SDK fills in `game`, `packageRoot`, and `implementations`; WASM payloads add `wasmProgram`, and cooked content adds `target`. Note that `sourceSha256` hashes the source input whereas `sha256` hashes the archive itself—always use `sha256` for allowlist approval.
+Packaging emits `UMF.ModPackage` schema 7: keep `guid` constant across releases, bump the three-part `version` for new builds, and use the author project name as `name`. The SDK fills in `game`, `packageRoot`, and `implementations`; WASM payloads add `wasmProgram`, and cooked content adds `target`. Use `sha256` from the packaging result for an exact archive pin. `sourceSha256` identifies the source input.
 
 For `Extensions.json` schema 3 (dependencies, conflicting GUIDs, grants, contracts, services, content slots, and Patches), see the [author guide's declaration table](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#declare-and-bind-extensions). The [commandlet packaging request](../../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#headless-packaging) uses its own schema 0.

@@ -71,7 +71,7 @@ UMF 目前处于 Beta 阶段，以 UE 5.6.1 作为开发基线；更高版本的
 
 ## 安全性
 
-宿主通过 Wasmtime/Pulley 解释执行 WASM 并限制可导入的接口；蓝图执行和 Cooked 资产加载仍直接运行在 UE 中，不在这层沙箱内。请务必核实包的来源、只放行确认过的 Cooked 归档，并尽量收紧开放的操作。详见[信任与权限](Docs/Security.zh-CN.md)。
+UMF 默认允许加载兼容的社区 Mod，包括蓝图和 Cooked 资产。Wasmtime/Pulley 限制了 WASM 可导入的接口，UE 加载资产和执行蓝图的过程则在沙箱之外。请从可信来源安装 Mod。需要审批的游戏应在加载前自行实施。详见[信任与权限](Docs/Security.zh-CN.md)。
 
 ## 社区与许可
 

@@ -31,7 +31,6 @@ constexpr int32 MaxCompletionsPerTick = 128;
 FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 {
 	FLoadPolicy Policy;
-	Config.GetArray(ConfigSection, TEXT("TrustedPackageSha256"), Policy.TrustedPackageSha256, Mod::GameModIni());
 	TArray<FString> Settings;
 	if (Config.GetArray(ConfigSection, TEXT("EnabledMods"), Settings, Mod::GameModIni()) > 0 ||
 	    !Config.GetBoolOrDefault(ConfigSection, TEXT("bEnableAllMods"), true, Mod::GameModIni()))
@@ -72,11 +71,6 @@ FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 		{
 			Policy.GameplayReleases.Add(FString(), FGameplayRelease());
 		}
-	}
-	bool bEnforcePackageAllowlist = false;
-	if (Config.GetBool(ConfigSection, TEXT("bEnforcePackageAllowlist"), bEnforcePackageAllowlist, Mod::GameModIni()))
-	{
-		Policy.bEnforcePackageAllowlist = bEnforcePackageAllowlist;
 	}
 	Config.GetFloat(ConfigSection, TEXT("PreparationTimeoutSeconds"), Policy.PreparationTimeoutSeconds,
 	                Mod::GameModIni());

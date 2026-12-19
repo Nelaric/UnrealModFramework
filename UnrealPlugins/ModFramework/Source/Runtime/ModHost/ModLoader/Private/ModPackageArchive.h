@@ -89,7 +89,7 @@ struct FPreparationBudget
  */
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail);
 /** @brief Checks host policy bounds and archive identity syntax.
- * @param Policy Requested preparation timeout, selection and trust data.
+ * @param Policy Preparation timeout, package selection and gameplay releases.
  * @param Result Receives InvalidPolicy and the first diagnostic on failure.
  * @return True when preparation can use the policy.
  */
@@ -108,7 +108,6 @@ bool IsSafeRelativePath(FStringView Path);
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
 /** @brief Verifies the archive and stages the matching target.
- * @param Policy Validated host policy applied to this archive.
  * @param Budget Limits verification and optional extraction.
  * @param Result Supplies the physical path when needed and receives
  * metadata or error.
@@ -118,7 +117,6 @@ bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult
  * place of opening Result.Path.
  * @return True when the package was verified. Mounting is a separate step.
  */
-bool PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,
-                    FPreparedPackage& OutPackage, const TSet<FString>* MountedIds = nullptr,
-                    TUniquePtr<IFileHandle> SuppliedArchive = nullptr);
+bool PrepareArchive(FPreparationBudget Budget, FLoadResult& Result, FPreparedPackage& OutPackage,
+                    const TSet<FString>* MountedIds = nullptr, TUniquePtr<IFileHandle> SuppliedArchive = nullptr);
 } // namespace Mod::Loader::Private

@@ -13,14 +13,13 @@ FLoadResult InspectArchive(const FString& Path)
 {
 	FLoadResult Result;
 	Result.Path = FPaths::ConvertRelativePathToFull(Path);
-	Private::ReadArchive({TNumericLimits<double>::Max()}, Result, nullptr, nullptr, nullptr, nullptr);
+	Private::ReadArchive({TNumericLimits<double>::Max()}, Result, nullptr, nullptr, nullptr);
 	return Result;
 }
 
-bool Private::PrepareArchive(const FLoadPolicy& Policy, FPreparationBudget Budget, FLoadResult& Result,
-                             FPreparedPackage& OutPackage, const TSet<FString>* MountedIds,
-                             TUniquePtr<IFileHandle> SuppliedArchive)
+bool Private::PrepareArchive(FPreparationBudget Budget, FLoadResult& Result, FPreparedPackage& OutPackage,
+                             const TSet<FString>* MountedIds, TUniquePtr<IFileHandle> SuppliedArchive)
 {
-	return ReadArchive(Budget, Result, MoveTemp(SuppliedArchive), &Policy, &OutPackage, MountedIds);
+	return ReadArchive(Budget, Result, MoveTemp(SuppliedArchive), &OutPackage, MountedIds);
 }
 } // namespace Mod::Loader

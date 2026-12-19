@@ -71,7 +71,7 @@ Supported game targets include Windows and Linux x64, macOS x64 and ARM64, Andro
 
 ## Security
 
-The host interprets WASM through Wasmtime/Pulley with restricted imports. Blueprint execution and cooked asset loading still run in UE outside that sandbox, so verify where each package comes from, approve specific cooked archives, and keep exported operations limited. See [Trust and permissions](Docs/Security.md).
+UMF loads compatible community Mods by default, including Blueprints and cooked assets. Wasmtime/Pulley restricts WASM imports, but UE loads assets and runs Blueprints outside that sandbox. Install Mods from sources you trust. Games that require approval must enforce it before loading. See [Trust and permissions](Docs/Security.md).
 
 ## Community and license
 
