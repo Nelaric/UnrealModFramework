@@ -1,0 +1,210 @@
+﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModSurfaceProgram.h
+ * @brief Describes portable inputs to lit and unlit surfaces.
+ * @details The host supplies the complete shader program. The archive
+ * contains a symbolic template identity and bounded arithmetic on
+ * constants and global parameters or a symbolic texture binding.
+ */
+#pragma once
+
+#include "ModPortableContent.h"
+
+/// Platform-independent surface expressions shared by SDK and host.
+namespace ModContent::SurfaceIR
+{
+/// Protocol revision for a Material slot carrying surface expressions.
+inline constexpr uint32 Version = 3;
+
+/// Protocol revision for unlit colors and direct 2D texture samples.
+inline constexpr uint32 UnlitVersion = 4;
+
+/// Revision preserving the global names of direct material parameters.
+inline constexpr uint32 NamedVersion = 5;
+
+/// Revision binding numeric parameters to operands within the graph.
+inline constexpr uint32 ExpressionVersion = 6;
+
+/// Revision with an ordered table of global numeric inputs.
+inline constexpr uint32 MultiInputVersion = 7;
+
+/// Revision for a tinted 2D sample with independent additive opacity.
+inline constexpr uint32 AdditiveVersion = 8;
+
+/// Revision with channel selection and extended arithmetic.
+inline constexpr uint32 ExtendedVersion = 9;
+
+/// Maximum number of scalar and vector bindings in one surface.
+inline constexpr int32 MaxNumericInputs = 32;
+
+/// Exact UE 5.6 asset providing the two lit surface bindings.
+inline constexpr TCHAR TemplatePath[] = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+
+/// Installed shader owner for an unlit emissive color.
+inline constexpr TCHAR ColorTemplatePath[] =
+    TEXT("/Engine/ArtTools/RenderToTexture/Materials/Debug/M_Emissive_Color.M_Emissive_Color");
+
+/// Installed shader owner for an unlit, unmodified 2D texture sample.
+inline constexpr TCHAR TextureTemplatePath[] =
+    TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial");
+
+/// Two-sided additive unlit shader with a color and a 2D sample.
+inline constexpr TCHAR AdditiveTemplatePath[] =
+    TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial");
+
+/// Shader interface and interpretation of the surface outputs.
+enum class EKind : uint8
+{
+	/// Uniform base color and roughness.
+	Lit,
+	/// Uniform emissive color.
+	UnlitColor,
+	/// RGB from a single 2D texture with default sampling.
+	UnlitTexture,
+	/// Multiply the sampled RGB by the tint and use tint alpha for opacity.
+	AdditiveTexture
+};
+
+/// Maximum number of expressions, including implicit constants.
+inline constexpr int32 MaxNodes = 256;
+
+/// Maximum node visits and operations per expanded numeric output.
+inline constexpr int32 MaxExpressionSteps = 16 * MaxNodes;
+
+/// Supported operations on scalar and color values.
+enum class EOperation : uint8
+{
+	/// Broadcast one scalar to the requested channels.
+	Scalar,
+	/// Supply three linear color channels.
+	RGB,
+	/// Supply four linear color channels.
+	RGBA,
+	/// Add two inputs.
+	Add,
+	/// Subtract the second input from the first.
+	Subtract,
+	/// Multiply two inputs.
+	Multiply,
+	/// Divide by a nonzero input.
+	Divide,
+	/// Interpolate between two inputs with a third input as weight.
+	Lerp,
+	/// Select Default, ES3_1, SM5 or SM6.
+	Feature,
+	/// Select Default, Low, High, Medium or Epic.
+	Quality,
+	/// Select input components in RGBA order.
+	Channels,
+	/// Concatenate two values with at most four components in total.
+	Append,
+	/// Take the smaller value in each component.
+	Min,
+	/// Take the larger value in each component.
+	Max,
+	/// Take the absolute value of each component.
+	Abs,
+	/// Clamp each component to the unit interval.
+	Saturate,
+	/// Round each component toward negative infinity.
+	Floor,
+	/// Round each component toward positive infinity.
+	Ceil,
+	/// Subtract the floor from each component.
+	Frac,
+	/// Map each component to negative one, zero or one.
+	Sign,
+	/// Round each component toward zero.
+	Trunc,
+	/// Compute the scalar dot product of two equal-width values.
+	Dot
+};
+
+/// A single node in evaluation order. Edges only point backwards.
+struct FNode
+{
+	/// Determines the number and interpretation of the operands.
+	EOperation Op = EOperation::Scalar;
+	/// Constant value for a scalar, RGB or RGBA operation.
+	FLinearColor Literal = FLinearColor::Black;
+	/// Input indices. Missing switch overrides inherit input zero.
+	int32 Inputs[5] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	/// Channels mask in RGBA order, with R in bit zero. Zero otherwise.
+	uint8 Channels = 0;
+};
+
+/// An overridable literal. Its node determines the parameter type.
+struct FNumericInput
+{
+	/// Node holding the original scalar or four-channel default.
+	int32 Node = INDEX_NONE;
+	/// Global material parameter including its numeric suffix.
+	FString Name;
+};
+
+/// A base material with one fixed shader interface.
+struct FProgram
+{
+	/// Canonical v2 identity of the installed template material.
+	TArray<uint8> Template;
+	/// Expressions in dependency order for the uniform outputs.
+	TArray<FNode> Nodes;
+	/// Base or emissive color, or RGBA tint. Unset for an untinted sample.
+	int32 Color = INDEX_NONE;
+	/// Perceptual roughness node for a lit surface only.
+	int32 Roughness = INDEX_NONE;
+	/// Selects the permitted host template and output schema.
+	EKind Kind = EKind::Lit;
+	/// Lowercase logical object path at texture index zero, if present.
+	FString TexturePath;
+	/// Global vector input name including its number, empty for a literal.
+	FString ColorParameter;
+	/// Global scalar input name including its number, empty for a literal.
+	FString RoughnessParameter;
+	/// Global texture input name, empty for a non-parameter sample.
+	FString TextureParameter;
+	/// RGBA default node for an expression's RGB parameter, if present.
+	int32 VectorInput = INDEX_NONE;
+	/// Scalar default node for an expression parameter, if present.
+	int32 ScalarInput = INDEX_NONE;
+	/// Bindings in node order for v7 and v9. May be empty in v9.
+	TArray<FNumericInput> NumericInputs;
+};
+
+/// Results using the parameter defaults for one device and quality.
+struct FValues
+{
+	/// Base color, emissive color or additive RGBA tint before texture sampling.
+	FLinearColor Color = FLinearColor::Black;
+	/// Perceptual roughness before shader clamping.
+	float Roughness = 0.5f;
+};
+
+/** @brief Writes a bounded graph in canonical node order.
+ * @param Program Expression sequence compiled from the editor.
+ * @param Out Receives a complete Material resource on success.
+ * @param Error Receives a diagnostic on failure.
+ * @return True for a valid template and finite, typed expressions.
+ */
+MODCONTENTFORMAT_API bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error);
+
+/** @brief Reads a portable surface without loading any assets.
+ * @param Slot Untrusted Material resource.
+ * @param Out Receives the decoded program on success.
+ * @param Error Receives a diagnostic on failure.
+ * @validation Limits counts and rejects extra bytes, invalid references,
+ * mismatched bindings and unsupported or unused operations.
+ * @return True when all selectors and expressions are well formed.
+ */
+MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error);
+
+/** @brief Specializes a surface for a host shader permutation.
+ * @param Program Decoded expression sequence.
+ * @param FeatureLevel Active feature level name.
+ * @param QualityLevel UE quality index or four for the default branch.
+ * @param Out Receives the selected linear color and roughness.
+ * @param Error Receives a diagnostic on failure.
+ * @return False for untinted samples, invalid graphs or unknown targets.
+ */
+MODCONTENTFORMAT_API bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out,
+                                   FString& Error);
+} // namespace ModContent::SurfaceIR

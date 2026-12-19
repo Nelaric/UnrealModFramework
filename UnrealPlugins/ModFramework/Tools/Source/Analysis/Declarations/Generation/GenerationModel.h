@@ -35,6 +35,8 @@ struct GenerationModel
 	 * the public game API.
 	 */
 	nlohmann::json Authoring = nlohmann::json::object();
+	/// Editor catalogs or null for generation without host metadata.
+	nlohmann::json HostContentContract;
 	/// Collection of ap is tracked by the generation model.
 	std::vector<APIExport> APIs;
 	/// Lookup table for extensions maintained by the generation model.

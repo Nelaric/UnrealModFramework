@@ -91,6 +91,7 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 	Json Targets = Json::array();
 	Json GameBackends;
 	Json MobileBackends = Json::object();
+	bool bPortableContent = false;
 	fs::path Engine;
 	for (const fs::path& Record : FindTargetRecords(HostTargets))
 	{
@@ -154,6 +155,8 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		SDKInputs::AddInput(Request, Record);
 
 		const auto Descriptor = Directory / "Target.json";
+		const bool bContentTarget = Batch.contains("hostContentDigest");
+		bPortableContent |= bContentTarget;
 		const bool bProfileGame = !Profiles.is_null() && Name == JsonDocument::Text(Profiles, "game");
 		if (bProfileGame || Tools::GameTarget::IsMobile(Platform))
 		{
@@ -166,6 +169,11 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 				throw std::runtime_error("The SDK Game descriptor does not match its generation.");
 			}
 			SDKInputs::AddInput(Request, Descriptor);
+			// Legacy API-only generations may omit cook settings.
+			if (!bContentTarget && (!Rules.contains("game") || !Rules.at("game").contains("modBackends")))
+			{
+				continue;
+			}
 			const auto& Backends = Rules.at("game").at("modBackends");
 			if (bProfileGame)
 			{
@@ -197,6 +205,10 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 		{
 			Engine = Candidate;
 			Request.Document["game"] = Rules.value("game", Json::object());
+			if (!bContentTarget && !Request.Document.at("game").contains("projectName"))
+			{
+				Request.Document.at("game")["projectName"] = ProjectName;
+			}
 			Request.ContractFile =
 			    Path::ResolveGeneratedPath(Manifest.parent_path(), "Contract/" + ProjectName + ".sdkcontract.json");
 		}
@@ -215,21 +227,25 @@ void ReadTargetRecords(SDKRequest& Request, const Json& Profiles)
 	{
 		throw std::runtime_error("The development build requires matching Editor and Game generations.");
 	}
-	// Prefer the Game's packaging configuration, including its CustomConfig.
-	// Existing mobile generations can supply their own resolved target override.
-	auto& Backends = Request.Document.at("game")["modBackends"];
-	if (!GameBackends.is_null())
+	if (bPortableContent || !GameBackends.is_null() || !MobileBackends.empty() ||
+	    Request.Document.at("game").contains("modBackends"))
 	{
-		Backends = std::move(GameBackends);
-	}
-	Backends.update(MobileBackends);
-	for (const auto* Platform : {"Win64", "Mac", "Linux", "IOS", "Android"})
-	{
-		const auto Backend = Backends.value(Platform, "");
-		if (Backend != "IoStore" && Backend != "Pak")
+		// Prefer the Game's packaging configuration, including its CustomConfig.
+		// Existing mobile generations can supply their own resolved target override.
+		auto& Backends = Request.Document.at("game")["modBackends"];
+		if (!GameBackends.is_null())
 		{
-			throw std::runtime_error(std::string("Regenerate the SDK inputs for the ") + Platform +
-			                         " Game packaging backend.");
+			Backends = std::move(GameBackends);
+		}
+		Backends.update(MobileBackends);
+		for (const auto* Platform : {"Win64", "Mac", "Linux", "IOS", "Android"})
+		{
+			const auto Backend = Backends.value(Platform, "");
+			if (Backend != "IoStore" && Backend != "Pak")
+			{
+				throw std::runtime_error(std::string("Regenerate the SDK inputs for the ") + Platform +
+				                         " Game packaging backend.");
+			}
 		}
 	}
 

@@ -38,6 +38,12 @@ public:
 	                  ToolTip = "为纯内容 Mod 添加移动端 Cook 目标。修改后需重新构建宿主并生成 SDK。"))
 	TArray<FString> ModCookTargets;
 
+	/// Fix the portable content mode when generating the author SDK.
+	UPROPERTY(EditAnywhere, Category = "实验性",
+	          meta = (ModConfigSection = "ModSDK", DisplayName = "启用跨平台Mod",
+	                  ToolTip = "勾选后，SDK 会将源资产打入跨平台包。修改后需重新生成 SDK。"))
+	bool bEnableCrossPlatformMod = false;
+
 	/// Discover local packages when the loader starts.
 	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "启动时加载 Mod"))
 	bool bLoadAtStartup = true;

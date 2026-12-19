@@ -58,6 +58,17 @@ inline constexpr bool IsMobileTarget(std::string_view Platform, std::string_view
 	return IsMobile(Platform) && Arch == "arm64";
 }
 
+/** @brief Identify games with a native portable content writer.
+ * @param Platform Name of the target game platform.
+ * @param Arch Normalized CPU architecture for the game.
+ * @return True for the five supported runtime combinations.
+ */
+inline constexpr bool IsPortableTarget(std::string_view Platform, std::string_view Arch)
+{
+	return IsMobileTarget(Platform, Arch) ||
+	       (IsDesktopTarget(Platform, Arch) && (Platform != "Mac" || Arch == "arm64"));
+}
+
 /** @brief Match a build receipt to one supported game target.
  * @param Platform Requested Unreal platform.
  * @param Arch Normalized architecture requested by the game build.

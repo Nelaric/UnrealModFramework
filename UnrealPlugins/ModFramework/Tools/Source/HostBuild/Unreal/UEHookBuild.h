@@ -81,7 +81,9 @@ public:
 	 * receipt.
 	 * @param Target Target supplied for the current operation.
 	 * @param Module Module whose inputs or declarations are being processed.
-	 * @return JSON result for verify game runtime.
+	 * @return A snapshot of the verified receipt and current image digest.
+	 * @throws std::runtime_error If the module lacks an owning image or
+	 * the current build differs from its previously verified receipt.
 	 */
 	static nlohmann::json VerifyGameRuntime(const UEHookTarget& Target, const std::string& Module);
 };

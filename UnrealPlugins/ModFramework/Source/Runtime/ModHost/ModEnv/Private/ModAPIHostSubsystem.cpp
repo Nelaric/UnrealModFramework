@@ -68,7 +68,7 @@ void UModAPIHostSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		auto& Loader = Mod::Loader::IModLoaderModule::Get();
 		LoadCompletionHandle = Loader.OnLoadCompleted().AddUObject(this, &UModAPIHostSubsystem::OnModLoadCompleted);
-		if (Loader.HasCompletedStartup())
+		if (Loader.HasCompletedStartup() && !Loader.GetContentPreparationProgress().IsSessionPending())
 		{
 			StartDefaultExtensionSession();
 		}
@@ -434,6 +434,12 @@ bool UModAPIHostSubsystem::StartExtensionSession(const Mod::Loader::FPackageSele
 		}
 		OutError = ExtensionSession->StartupError.IsEmpty() ? TEXT("The GameInstance Mod session is still starting.")
 		                                                    : ExtensionSession->StartupError;
+		return false;
+	}
+	// Freezing the session here would omit the pending startup batch.
+	if (Mod::Loader::IModLoaderModule::Get().GetContentPreparationProgress().IsSessionPending())
+	{
+		OutError = TEXT("The selected Mod assets are still being prepared.");
 		return false;
 	}
 	const auto Session = MakeShared<FModExtensionSession>();

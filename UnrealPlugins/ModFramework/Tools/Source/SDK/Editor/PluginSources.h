@@ -22,6 +22,11 @@ public:
 	/// Records the development module name selected for the plugin sources.
 	static constexpr char DevelopmentModuleName[] = "DevelopmentEditor";
 
+	/// Shared format module compiled into the author SDK and the host game.
+	static constexpr char ContentFormatModuleName[] = "ModContentFormat";
+	/// Contract installed beside the editor plugin that owns the packager.
+	static constexpr char HostContentResource[] = "Resources/HostContentContract.json";
+
 	/** @brief Renders the UE plugin source for the selected SDK use case.
 	 * @param Request Inputs already selected for this operation.
 	 * @param Source Filesystem path supplied as source for the plugin sources.

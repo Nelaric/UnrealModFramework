@@ -51,8 +51,30 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/Packaging/ModPackageFormat.h
 )
 
+# The SDK compiles the same portable wire implementation as the host. Track
+# additions under both source trees without bundling any other host modules.
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+    set(track_editor_sources CONFIGURE_DEPENDS)
+endif()
+get_filename_component(format_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../Source/Runtime/ModContentFormat" ABSOLUTE)
+get_filename_component(compiler_dir
+    "${CMAKE_CURRENT_LIST_DIR}/../../../Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler"
+    ABSOLUTE)
+file(GLOB_RECURSE format_sources ${track_editor_sources} RELATIVE "${format_dir}"
+    "${format_dir}/Public/*.h" "${format_dir}/Public/*.inl"
+    "${format_dir}/Private/*.h" "${format_dir}/Private/*.inl" "${format_dir}/Private/*.cpp")
+file(GLOB_RECURSE compiler_sources ${track_editor_sources} RELATIVE "${compiler_dir}"
+    "${compiler_dir}/*.h" "${compiler_dir}/*.inl" "${compiler_dir}/*.cpp")
+list(TRANSFORM format_sources PREPEND "Source/ModContentFormat/")
+list(TRANSFORM compiler_sources PREPEND "Source/DevelopmentEditor/Private/Packaging/ModContentCompiler/")
+list(APPEND development_editor_files
+    Source/ModContentFormat/ModContentFormat.Build.cs
+    ${format_sources} ${compiler_sources})
+
 function(development_editor_source_path resource output)
-    if(resource STREQUAL "Resources/Icon128.png")
+    if(resource MATCHES "^Source/ModContentFormat/(.+)$")
+        set(resource "../../../../Source/Runtime/ModContentFormat/${CMAKE_MATCH_1}")
+    elseif(resource STREQUAL "Resources/Icon128.png")
         set(resource "../../../../Resources/Icon128.png")
     elseif(resource STREQUAL "Source/DevelopmentEditor/Private/ModToolbarMenu.h")
         set(resource "../../../../Source/Editor/ModFrameworkEditor/Private/ModToolbarMenu.h")

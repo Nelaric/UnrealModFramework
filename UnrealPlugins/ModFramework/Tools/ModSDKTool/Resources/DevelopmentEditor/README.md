@@ -31,10 +31,10 @@ Use `Source/` for C++, `Scripts/Lua/` for Lua, `Services/` for imported service 
 
 | What you supply | What the SDK does |
 | --- | --- |
-| Blueprint or other UE content | Cooks for a single target platform. |
+| Blueprint or other UE content | The game developer’s SDK either cooks for a single target or packages portable assets. |
 | SDK C++ | Compiles the C++ classes into one wasm32 module. |
 | Lua with a compatible SDK | Packages UTF-8 source files with their paths relative to `Scripts/Lua/`. |
-| Multiple types | Packages all implementations together. Only UE assets, including Blueprints, require a cook target. |
+| Multiple types | Packages all implementations together using the asset mode built into the SDK. |
 
 ## First Mod
 
@@ -227,11 +227,11 @@ Content-only Mods don't need a `Source/` folder. Packaged assets still need a co
 
 ## Install
 
-1. Choose **打包Mod** on the toolbar. The Editor saves the project. A program-only Mod packages immediately. If you have UE assets, choose a target, check the filename and version, and click **打包 Mod**. Install platform support and the platform SDK for any missing target. iOS and iPadOS require a Mac.
-2. Open `Saved/PackagedMods/`. Program-only packages use `<project>-<version>.mod`. Cooked packages use `<project>-<version>-<platform>-<architecture>.mod`. The first version is `1.0.0`. Adding a target to the latest release reuses that version. Rebuilding the same target or a program-only Mod bumps it. For failures, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
+1. Choose **打包Mod** on the toolbar. The Editor saves the project. For a fixed cook, select the target and confirm the filename and version. When the game developer enables **启用跨平台Mod** while generating the SDK, the same button packages assets without a platform prompt. The author cannot change the mode.
+2. Open `Saved/PackagedMods/`. Portable and program-only packages use `<project>-<version>.mod`. Fixed cooks use `<project>-<version>-<platform>-<architecture>.mod`. Versioning starts at `1.0.0`. For failures, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
 3. Find the `.mod` at the `artifact` path in `Result.json`. Share the file via a channel the game supports. `sha256` identifies the exact archive. UMF requires no per-release approval, including for cooked content.
 4. Close the game and install through the game's importer or Mods directory (by default: `Mods/` next to the game binary on Windows/Linux, `<UserSettingsDir>/<game project>/Mods/` on packaged macOS, or the game's import flow on mobile). Restart the game process when testing a replacement build.
-5. Publish one archive per target (or one archive for all compatible targets if the Mod has no UE assets), listing the game and SDK versions, Mod GUID and version, dependencies, required permissions, target, and SHA-256. Keep equivalent platform builds on the same Mod version—because the toolbar infers the next version from existing filenames in `Saved/PackagedMods/`, track your release history separately.
+5. Publish one portable archive for compatible games or a separate file per fixed target. Include the game and SDK versions, GUID, Mod version, dependencies, required permissions, supported targets and SHA-256. **Portable packages include the complete migrated source assets.** Only distribute assets that you may share in source form.
 
 ## Diagnostics
 
@@ -251,7 +251,7 @@ Always defer to the game's own support docs for install steps and log locations.
 
 CI and automation use the same author project and release SDK. In the v0 JSON request, set `packageProject` to `true`, set `pluginName` to the project name, choose an unused `outputFile` (paths are relative to the author project), optionally point `extensionsFile` at your manifest, and set an integer `timeoutMinutes` between 1 and 1440.
 
-Set `cookTarget` to `""` for a program-only Mod. Choose one of `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64`, or `Mac/arm64` when assets are present. Run one request per target, reusing `pluginName` and `modVersion` with a unique `outputFile` for each.
+Set `cookTarget` to `""` for programs or portable assets. A portable SDK ignores a recognized legacy target and cannot generate a fixed cook. For a fixed-target SDK with assets, choose `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64` or `Mac/arm64`. Reuse the Mod ID and version with a unique `outputFile` per target.
 
 ~~~json
 {
@@ -271,4 +271,4 @@ Set `cookTarget` to `""` for a program-only Mod. Choose one of `Win64/x64`, `Lin
 UnrealEditor-Cmd "<path-to-ScoreEcho.uproject>" -run=ModPackage -Request="<Request.json>" -unattended -NullRHI
 ~~~
 
-The sample above assumes saved assets; for the pure WASM `ScoreEcho` tutorial, set `"cookTarget": ""` and drop the platform suffix from `outputFile`. The commandlet writes `Result.json` next to the request—check `status` (`Packaged` or `Failed`), `error` on failure, and `artifact` + `sha256` on success. Set `extensionsFile` explicitly whenever you want `Extensions.json` included.
+The example uses a fixed-target SDK and saved assets. For a portable SDK or the pure WASM tutorial, set `"cookTarget": ""` and drop the platform suffix from `outputFile`. The commandlet writes `Result.json` next to the request. Check `status`, `error` on failure, and `artifact` and `sha256` on success. To include `Extensions.json`, set `extensionsFile`.

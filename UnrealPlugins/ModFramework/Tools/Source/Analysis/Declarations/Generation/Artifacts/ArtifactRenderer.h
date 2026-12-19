@@ -14,9 +14,13 @@ namespace Mod::HeaderTool
 class ArtifactRenderer
 {
 public:
-	/** @brief Renders the contract, host glue and native SDK artifacts in memory.
-	 * @param Model Model supplied for the current operation.
-	 * @return Generated batch result for render artifacts.
+	/** @brief Renders host and SDK artifacts for one target.
+	 * @param Model Supplies declarations and optional host catalogs.
+	 * @validation HostContentDigest checks supplied content metadata.
+	 * @sideeffects Consumes the host snapshot and hook sources.
+	 * @return Generated files and their public contract identities.
+	 * @throws std::runtime_error For invalid or oversized content.
+	 * @throws nlohmann::json::exception For malformed metadata.
 	 */
 	static GeneratedBatch RenderArtifacts(GenerationModel& Model);
 };

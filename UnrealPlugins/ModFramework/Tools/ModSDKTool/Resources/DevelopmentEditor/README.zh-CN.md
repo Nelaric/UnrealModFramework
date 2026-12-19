@@ -31,10 +31,10 @@ ScoreEcho/
 
 | 你提供的内容 | SDK 的处理方式 |
 | --- | --- |
-| 蓝图或其他 UE 内容 | 针对单个目标平台 Cook。 |
+| 蓝图或其他 UE 内容 | 游戏开发者生成 SDK 时确定打包方式，默认按单个平台 Cook，也可启用可移植资产。 |
 | SDK C++ | 把 C++ 类编译为一份 wasm32 程序。 |
 | Lua（需要配套 SDK） | 打包 UTF-8 源文件，保留相对于 `Scripts/Lua/` 的路径。 |
-| 多种内容混合 | 将所有实现放进同一个归档。只有包含蓝图等 UE 资产时才需要选 Cook 目标。 |
+| 多种内容混合 | 各执行器的程序和 UE 资产共用一个归档，资产打包方式由 SDK 决定。 |
 
 ## 第一个 Mod
 
@@ -227,11 +227,11 @@ end
 
 ## 安装与分发
 
-1. 点工具栏上的 **打包Mod**。编辑器先保存工程。纯程序包会立即打包，含资产时会弹出目标对话框。选好目标，核对文件名和版本号后再点 **打包 Mod**。列表里缺平台就补装对应 UE 平台支持与 SDK，iOS/iPadOS 必须在 Mac 上打包。
-2. 到 `Saved/PackagedMods/` 取成品。纯程序包叫 `<工程名>-<版本>.mod`，含资产的包叫 `<工程名>-<版本>-<平台>-<架构>.mod`。版本号从 `1.0.0` 起算。给当前最新版补打其他平台会沿用这个版本，重打同一平台或纯程序包会自动升版本。失败时查 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
+1. 点工具栏上的 **打包Mod**。编辑器会先保存工程。默认流程下，含资产时选择 Cook 目标并核对文件名和版本号。游戏开发者生成 SDK 时若已勾选 **启用跨平台Mod**，打包时会跳过平台选择。作者不能切换模式。
+2. 到 `Saved/PackagedMods/` 取成品。可移植包和纯程序包使用 `<工程名>-<版本>.mod`，固定目标包使用 `<工程名>-<版本>-<平台>-<架构>.mod`。版本号从 `1.0.0` 起算。失败时查 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
 3. 从 `Result.json` 的 `artifact` 路径找到 `.mod`，通过游戏支持的渠道分享。`sha256` 标识确切归档。即使包中含有 Cooked 内容，UMF 也不要求逐版审批。
 4. 关掉游戏，走游戏提供的导入器或放进 Mod 目录（Windows/Linux 默认在实际游戏可执行文件同级的 `Mods/`，macOS 打包游戏在 `<UserSettingsDir>/<游戏工程名>/Mods/`，移动端走游戏认可的导入流程）。测试替换版本时直接重启游戏进程。
-5. 每个目标平台各发一份归档（纯程序包在兼容目标间只需一份），附上游戏和 SDK 版本、Mod GUID 与版本、依赖、所需权限、目标平台和 SHA-256。同版本不同平台的包保持相同 Mod 版本号；由于工具栏是靠扫描 `Saved/PackagedMods/` 里已有文件名来推下一版本号的，建议单独留一份发行记录。
+5. 兼容平台可以共用一份可移植包。固定目标 Cook 需要每个目标各发一份。发布时附上游戏和 SDK 版本、Mod GUID 与版本、依赖、所需权限、支持的目标和 SHA-256。**可移植包包含迁移后的完整源资产**，请确认有权以源格式分发这些内容。
 
 ## 诊断
 
@@ -251,7 +251,7 @@ end
 
 自动化打包用同一套作者工程和发行 SDK。v0 请求里 `packageProject` 设为 `true`，`pluginName` 填工程名，相对路径以作者工程为基准，`outputFile` 指定一个尚未使用的输出路径，按需填 `extensionsFile`，`timeoutMinutes` 填 1 到 1440 之间的整数分钟。
 
-纯程序包将 `cookTarget` 填为 `""`。含资产时填 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64` 之一。每个目标单独提交一次请求，共用相同的 `pluginName` 和 `modVersion`，各自指定不同的 `outputFile`。
+纯程序包和可移植资产包将 `cookTarget` 填为 `""`。跨平台 SDK 会忽略旧请求里有效的目标名，作者不能借此切回固定目标。使用固定目标 SDK 打包资产时，填 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64`。各目标共用 Mod ID 和版本号，分别指定不同的 `outputFile`。
 
 ~~~json
 {
@@ -271,4 +271,4 @@ end
 UnrealEditor-Cmd "<path-to-ScoreEcho.uproject>" -run=ModPackage -Request="<Request.json>" -unattended -NullRHI
 ~~~
 
-上面示例假定工程里有已保存资产；跑纯 WASM 的 `ScoreEcho` 教程时，把 `cookTarget` 改成 `""` 并将 `outputFile` 里的平台后缀去掉。命令行工具会在请求文件旁边写出 `Result.json`：看 `status`（`Packaged` 或 `Failed`），失败看 `error`，成功取 `artifact` 和 `sha256`。需要附带 `Extensions.json` 时显式填好 `extensionsFile`。
+上述示例使用固定目标 SDK 和已保存的资产。使用跨平台 SDK 或打包纯 WASM 教程时，把 `cookTarget` 改成 `""` 并去掉 `outputFile` 的平台后缀。命令行工具会在请求文件旁边写出 `Result.json`。请查看 `status`，失败时查看 `error`，成功时读取 `artifact` 和 `sha256`。需要附带 `Extensions.json` 时显式填好 `extensionsFile`。

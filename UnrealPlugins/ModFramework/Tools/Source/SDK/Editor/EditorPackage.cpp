@@ -255,11 +255,15 @@ void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
 
 void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
 {
-	BuildPreparedDevelopmentPlugin(Editor, Work, PluginSources::PrepareDevelopmentSource(Package, nullptr), {});
+	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the standalone development editor plugin.");
+	const auto Plugin = PluginSources::PrepareDevelopmentSource(Package, nullptr);
+	BuildPlugin(Editor, Plugin, Work / "dh");
+	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+	CopyDevelopmentTools(Editor, Package);
 }
 
 void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work,
-                                                   const fs::path& Plugin, const fs::path& GamePlugin)
+                                                   const fs::path& Plugin, const fs::path& GamePlugin, bool bPortable)
 {
 	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the SDK development editor plugin.");
 	if (!GamePlugin.empty())
@@ -272,6 +276,10 @@ void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, co
 	}
 	BuildPlugin(Editor, Plugin, Work / "dh");
 	const auto Package = Plugin.parent_path();
+	if (bPortable)
+	{
+		VerifyEditorModule(Editor, Package, PluginSources::ContentFormatModuleName);
+	}
 	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
 	CopyDevelopmentTools(Editor, Package);
 }
@@ -303,6 +311,10 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 	}
 	if (bCurrent)
 	{
+		if (!Request.HostContentArtifact.is_null())
+		{
+			VerifyEditorModule(Editor, SDKPackage, PluginSources::ContentFormatModuleName);
+		}
 		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
 		if (!bAuthor)
 		{

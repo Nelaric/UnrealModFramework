@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
@@ -87,6 +88,7 @@ internal static class ModFrameworkExporter
 		string targetName = manifest.TargetName;
 		string targetVariant = Path.Combine(targetName, platform, configuration, architecture);
 		string variantDirectory = Path.Combine(mht, "HostTargets", targetVariant);
+		string sourceRoot = Path.Combine(tools, "Sources", targetVariant);
 		using JsonDocument rules = ReadJson(Path.Combine(variantDirectory, "Target.json"));
 		JsonElement targetRules = rules.RootElement.GetProperty("target");
 		bool stock =
@@ -114,6 +116,11 @@ internal static class ModFrameworkExporter
 		}
 		if (metadata == null)
 		{
+			if (contractRoot == null && !factory.Session.FailIfGeneratedCodeChanges)
+			{
+				// A previous content generation must not leak into a legacy host.
+				WriteContentBinding(factory, sourceRoot, null);
+			}
 			return;
 		}
 		if (factory.Session.FailIfGeneratedCodeChanges)
@@ -240,7 +247,7 @@ internal static class ModFrameworkExporter
 		);
 		if (contractRoot == null)
 		{
-			RegisterGeneratedDependencies(factory, generatedManifest, context);
+			RegisterGeneratedDependencies(factory, generatedManifest, context, sourceRoot);
 			if (stock)
 			{
 				string buildTool = NativeCompileActions.FindTool(projectRoot);
@@ -298,7 +305,8 @@ internal static class ModFrameworkExporter
 	private static void RegisterGeneratedDependencies(
 		IUhtExportFactory factory,
 		string manifestPath,
-		JsonElement context
+		JsonElement context,
+		string sourceRoot
 	)
 	{
 		string output = Path.GetDirectoryName(manifestPath)!;
@@ -323,6 +331,9 @@ internal static class ModFrameworkExporter
 		}
 		AddDependency(factory, manifestPath);
 		FileItem.ResetCachedInfo(manifestPath);
+		string? digest = OptionalText(batch, "hostContentDigest");
+		string contentHeader = Path.Combine(output, "Contract", "ModHostContent.h");
+		string? headerHash = null;
 		foreach (JsonElement file in batch.GetProperty("generatedFiles").EnumerateArray())
 		{
 			string path = Resolve(output, RequiredText(file, "path"));
@@ -336,9 +347,26 @@ internal static class ModFrameworkExporter
 			{
 				throw new UhtException("ModFramework MHT: generated file escapes the output directory.");
 			}
+			if (SamePath(path, contentHeader))
+			{
+				headerHash = RequiredText(file, "contentHash");
+			}
 			AddDependency(factory, path);
 			FileItem.ResetCachedInfo(path);
 		}
+		if (digest != null)
+		{
+			if (headerHash == null || !File.Exists(contentHeader))
+			{
+				throw new UhtException("ModFramework: missing generated host content header.");
+			}
+			string actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(contentHeader)));
+			if (!actual.Equals(headerHash, StringComparison.OrdinalIgnoreCase))
+			{
+				throw new UhtException("ModFramework: the host content header does not match its manifest.");
+			}
+		}
+		WriteContentBinding(factory, sourceRoot, digest);
 		var modules = factory.Session.Manifest!.Modules.ToDictionary(module => module.Name);
 		var wrappers = new Dictionary<string, Dictionary<string, string>>();
 		foreach (JsonElement unit in batch.GetProperty("compilationUnits").EnumerateArray())
@@ -422,6 +450,38 @@ internal static class ModFrameworkExporter
 			"ModFramework MHT: checked complete generation {Generation}",
 			RequiredText(batch, "generationId")
 		);
+	}
+
+	// UBT registers this ordinary source before UHT runs. Its separate
+	// .umfhost.cpp action can be deferred without invalidating the loader's
+	// metadata-independent objects or its generated reflection code.
+	private static void WriteContentBinding(IUhtExportFactory factory, string sourceRoot, string? digest)
+	{
+		string directory = Path.Combine(sourceRoot, "ModLoader", "ContentBinding");
+		if (!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+		{
+			throw new UhtException("ModFramework: missing registered ModLoader content binding directory.");
+		}
+		string path = Path.Combine(directory, "ModLoader.Content.umfhost.cpp");
+		string binding = "";
+		if (digest != null)
+		{
+			if (digest.Length != 64 || !digest.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+			{
+				throw new UhtException("ModFramework: malformed host content digest.");
+			}
+			// ExportMetadata registers this variant's generated root with UBT.
+			// A relative traversal can exceed MSVC's limit before normalization.
+			binding =
+				"#if !MOD_API_BOOTSTRAP\n#include <Contract/ModHostContent.h>\n"
+				+ $"#define UMF_EXPECTED_CONTENT_DIGEST TEXT(\"{digest}\")\n"
+				+ $"#define UMF_EXPECTED_CONTENT_WITNESS UMF_ContentContract_{digest}\n#endif\n";
+		}
+
+		// A legacy generation must also replace the previous variant's digest.
+		WriteFileIfChanged(path, Encoding.UTF8.GetBytes(binding + "#include \"ModHostContentBinding.inl\"\n"));
+		FileItem.ResetCachedInfo(path);
+		factory.AddExternalDependency(path);
 	}
 
 	internal static void WriteFileIfChanged(string path, byte[] contents)

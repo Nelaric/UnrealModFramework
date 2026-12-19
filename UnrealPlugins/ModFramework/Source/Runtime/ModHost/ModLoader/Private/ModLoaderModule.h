@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
 #include "ModDirectoryWatch.h"
@@ -28,7 +29,7 @@ public:
 	/// Installs process or PIE callbacks before loading Mods.
 	void StartupModule() override;
 
-	/// Stops new work and drains the directory watcher.
+	/// Drains pending content preparation and directory workers.
 	void ShutdownModule() override;
 
 	/** @brief Reports whether the loader supports dynamic reloading.
@@ -39,8 +40,10 @@ public:
 	/// @copydoc IModLoaderModule::LoadPackage(const FString&,const FLoadPolicy&)
 	FLoadResult LoadPackage(const FString& Path, const FLoadPolicy& Policy) override;
 
-	/** @copydoc IModLoaderModule::LoadPackage(TConstArrayView<uint8>,const
-	 * FLoadPolicy&)
+	/** @brief Loads one archive from a borrowed byte range.
+	 * @param Data Complete archive bytes valid and stable through return.
+	 * @param Policy Admission rules applied to the archive.
+	 * @return A terminal result with no physical path.
 	 */
 	FLoadResult LoadPackage(TConstArrayView<uint8> Data, const FLoadPolicy& Policy) override;
 
@@ -61,6 +64,9 @@ public:
 
 	/// @copydoc IModLoaderModule::HasCompletedStartup
 	bool HasCompletedStartup() const override;
+
+	/// @copydoc IModLoaderModule::GetContentPreparationProgress
+	FContentPreparationProgress GetContentPreparationProgress() const override;
 
 	/// @copydoc IModLoaderModule::PinPackageSession
 	TSharedRef<const FPackageSessionLease> PinPackageSession() override;
@@ -91,6 +97,8 @@ public:
 	bool RequestUnload(const FString& ModId, FString& Error) override;
 
 private:
+	/// Owns deferred content independently of the caller's archive.
+	struct FContentBatch;
 	/// Owns the results of a load until its Game Thread callback is delivered.
 	struct FDeferredCompletion
 	{
@@ -115,6 +123,8 @@ private:
 		Private::FMountedResources Resources;
 		/// Physical archive watched for removal. Empty for a borrowed source.
 		FString SourcePath;
+		/// Provisional mounts remain unavailable until batch publication.
+		bool bPendingCommit = true;
 		/// Set before notifying listeners, including during PIE shutdown.
 		bool bUnloadNotified = false;
 		/// Hides a departed source until release is possible.
@@ -125,12 +135,11 @@ private:
 		 */
 		bool IsAvailableForSessions() const
 		{
-			return !bUnloadNotified && !bSourceRemoved;
+			return !bPendingCommit && !bUnloadNotified && !bSourceRemoved;
 		}
 	};
 
-	/** @brief Guards one manual load and publishes its completion after leaving
-	 * the guard.
+	/** @brief Publishes a manual result after the load guard is released.
 	 * @param Path Absolute physical path, empty for borrowed input.
 	 * @param Archive Borrowed reader for this call, null for a physical file.
 	 * @param Policy Host selection, grants and compatibility requirements.
@@ -143,11 +152,11 @@ private:
 	 * @param Policy Host selection, grants and compatibility requirements.
 	 * @param ExplicitPaths Null scans Directory. A non-null list requests only
 	 * the supplied paths.
-	 * @param bStartup True when loading the startup package set.
-	 * @return Load outcomes in scan order.
+	 * @param Origin Identifies the owner of any deferred asset preparation.
+	 * @return Results in scan order, or empty for a deferred operation.
 	 */
 	TArray<FLoadResult> LoadBatch(const FString& Directory, const FLoadPolicy& Policy,
-	                              const TArray<FString>* ExplicitPaths, bool bStartup = false);
+	                              const TArray<FString>* ExplicitPaths, ELoadOrigin Origin);
 
 	/** @brief Starts legacy directory discovery only when no management source
 	 * supplies the startup set.
@@ -186,22 +195,66 @@ private:
 	 */
 	bool AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Result);
 
-	/** @brief Admits and mounts a batch in resolved dependency order.
-	 * @param Loads Archive preparations and their mutable load outcomes.
+	/** @brief Admits a complete batch and resolves one candidate per Mod ID.
+	 * @param Loads Archive preparations, moved out for deferred completion.
 	 * @param Policy Host selection, grants and compatibility requirements.
+	 * @param Origin Manual loads wait for the build before returning.
+	 * @param Directory Source directory for automatic loads.
+	 * @param Deadline Absolute end of the original preparation budget.
 	 * @pre Called under the Game Thread loader reentry guard.
-	 * @return The batch diagnostic, or an empty string on plan success.
+	 * @return Plan error, or empty on success or deferred completion.
 	 * @failure A failed mount rolls back only mounts created by this batch.
 	 */
-	FString CommitPackages(TArrayView<Private::FPackageLoad> Loads, const FLoadPolicy& Policy);
+	FString CommitPackages(TArray<Private::FPackageLoad>& Loads, const FLoadPolicy& Policy, ELoadOrigin Origin,
+	                       const FString& Directory, double Deadline);
+
+	/** @brief Runs the selected portable builds before the first mount.
+	 * @param Loads Admitted inputs owned by the batch while deferred.
+	 * @param Order Selected indices into Loads, in dependency order.
+	 * @param Origin Operation that owns the final result.
+	 * @param Directory Source reported at asynchronous completion.
+	 * @param Deadline Shared deadline including archive verification.
+	 * @pre Called under the game-thread load guard after plan resolution.
+	 * @return Plan error, or empty after commit or dispatch.
+	 * @failure No package is mounted when a portable build fails.
+	 */
+	FString PrepareAndMount(TArray<Private::FPackageLoad>& Loads, TArray<int32>&& Order, ELoadOrigin Origin,
+	                        const FString& Directory, double Deadline);
+
+	/** @brief Consumes finished work or retires an expired batch.
+	 * @param Batch Admitted content and its worker results.
+	 * @pre Run under the game-thread load guard.
+	 * @validation Rechecks source stamps, session state and the deadline.
+	 * @return A plan diagnostic on commit failure, otherwise empty.
+	 */
+	FString FinishPreparation(FContentBatch& Batch);
+
+	/// Polls active preparations and publishes their completion.
+	void TickContentPreparation();
+
+	/// Withdraws this session's pending batch without waiting for the worker.
+	void CancelContentPreparation();
+
+	/// Drains workers before engine services or the thread pool stop.
+	void ShutdownPreparation();
+
+	/** @brief Collects original-order results and any batch diagnostic.
+	 * @param Loads Completed records. Their results are consumed.
+	 * @param Directory Scan path for an optional plan diagnostic.
+	 * @param PlanError Error to append, or empty for per-file results only.
+	 * @return Owned results ready to publish.
+	 */
+	static TArray<FLoadResult> TakeLoadResults(TArrayView<Private::FPackageLoad> Loads, const FString& Directory,
+	                                           FString PlanError);
 
 	/** @brief Commits in plan order and classifies duplicate results.
-	 * @param MountOrder Archive preparations in resolved dependency order.
+	 * @param MountOrder New archive indices in dependency order.
 	 * @param Loads All archive preparations and their mutable outcomes.
+	 * @param Budget Shared deadline and cancellation for every new mount.
 	 * @return Plan diagnostic, or an empty string on success.
 	 */
-	FString MountInDependencyOrder(TConstArrayView<Private::FPackageLoad*> MountOrder,
-	                               TArrayView<Private::FPackageLoad> Loads);
+	FString MountInDependencyOrder(TConstArrayView<int32> MountOrder, TArrayView<Private::FPackageLoad> Loads,
+	                               Private::FPreparationBudget Budget);
 
 	/** @brief Unwinds this batch's new mounts in reverse dependency order.
 	 * @param NewMounts Mounts created by the batch, in commit order.
@@ -274,14 +327,24 @@ private:
 
 	/** @brief Rechecks the host session and mounts a prepared archive.
 	 * @param Prepared Archive preparation to commit.
+	 * @param Plan Validated container identities and registry data.
 	 * @param Result Admitted package and its mutable mount outcome.
+	 * @param Budget Deadline and cancellation to check before touching UE.
 	 */
-	void Commit(const Private::FPreparedPackage& Prepared, FLoadResult& Result);
+	void Commit(const Private::FPreparedPackage& Prepared, const Private::FMountPlan& Plan, FLoadResult& Result,
+	            Private::FPreparationBudget Budget);
 
 	/** @brief Scans the installed Mod directory and publishes the startup results.
 	 * @pre Called at game startup or when a PIE session begins.
 	 */
 	void LoadAtStartup();
+
+	/** @brief Publishes startup readiness and one completion after mounting.
+	 * @param Directory Startup source reported to listeners.
+	 * @param Results Terminal results for the current process or PIE session.
+	 * @pre Run outside the loader reentry guard on the game thread.
+	 */
+	void CompleteStartup(const FString& Directory, const TArray<FLoadResult>& Results);
 
 	/** @brief Logs archive results and batch diagnostics.
 	 * @param Results Load outcomes to report.
@@ -330,6 +393,12 @@ private:
 	FDelegateHandle WorldTearDownHandle;
 	/// Schedules watch processing and Game Thread notifications.
 	FTSTicker::FDelegateHandle CompletionTicker;
+	/// Drains the preparation workers before engine resource shutdown.
+	FDelegateHandle PreparationExitHandle;
+	/// Active automatic build with a fixed dependency plan.
+	TSharedPtr<FContentBatch, ESPMode::ThreadSafe> PendingContent;
+	/// Cancelled workers that must drain before engine shutdown.
+	TArray<TFuture<void>> RetiredWorkers;
 	/// Prepares stable archives off-thread while the process accepts loads.
 	Private::FModDirectoryWatch DirectoryWatch;
 	/// Avoid reloading an explicitly withdrawn Mod during legacy discovery.
@@ -352,6 +421,8 @@ private:
 	bool bLoading = false;
 	/// Defers nested or concurrent load completion notifications.
 	bool bBroadcasting = false;
+	/// Closes admission while the last World or PIE session tears down.
+	bool bSessionEnding = false;
 	/// Sticky after incomplete release or mount failure. Blocks new loads.
 	bool bNeedsRestart = false;
 };
