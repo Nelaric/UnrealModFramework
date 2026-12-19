@@ -46,12 +46,9 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		auto& Node = Nodes.FindOrAdd(Package.ModId);
 		if (Node.Candidate != INDEX_NONE)
 		{
-			const auto& First = *Candidates[Node.Candidate];
-			if (!First.IsSameRevision(Package))
+			if (!Candidates[Node.Candidate]->IsSameRevision(Package))
 			{
-				OutError = Package.ModId + (First.Version == Package.Version
-				                                ? TEXT(": multiple eligible archives. Select an exact archive digest.")
-				                                : TEXT(": multiple eligible revisions. Select an exact version."));
+				OutError = Package.ModId + TEXT(": multiple eligible revisions. Select an exact version.");
 				return false;
 			}
 			continue;

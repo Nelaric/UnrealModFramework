@@ -186,6 +186,8 @@ The matching game checks the contract, prepares resources for its renderer and b
 
 [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) identifies Mods by persistent GUID, and both read-only inventory inspection and full loading share the same parser. Inspection reads metadata and hashes the file without mounting containers, writing caches, or starting executors. Games can pick installed revisions via `ModManagement` or supply package data directly.
 
+When several compatible archives share a Mod GUID and version, the loader chooses the first one that matches the game's selection. An exact archive pin filters candidates by SHA-256 before that choice.
+
 ### ModEnv and executors
 
 At startup, `ModEnv` registers its admission callback and game bridges. Each GameInstance pins its chosen packages before spinning up environments for Mods with executable code. The host validates every implementation's SDK parent, scope, channel, signature, stage, and grants, and executors verify that actual entries line up with those admitted declarations. A missing executor or failed activation aborts the plan, unwinding activated scopes in reverse order while the packages stay pinned.

@@ -239,7 +239,7 @@ struct FMountedPackage
 	/// Preferred order from the selected game profile.
 	int32 LoadRank = MAX_int32;
 
-	/** @brief Returns the exact pin value within this Mod ID.
+	/** @brief Returns the published revision shared by platform archives.
 	 * @assumes Archive preparation has set the identity and revision.
 	 * @return The published version of this GUID.
 	 */
@@ -250,7 +250,7 @@ struct FMountedPackage
 
 	/** @brief Applies the enabled set, pin and observed archive identity.
 	 * @param Selection Host filters keyed by canonical Mod ID.
-	 * @return True if all supplied filters accept this revision.
+	 * @return True if all supplied filters accept this archive.
 	 */
 	bool MatchesSelection(const FPackageSelection& Selection) const
 	{
@@ -261,19 +261,30 @@ struct FMountedPackage
 		       (!Expected || (!ArchiveSha256.IsEmpty() && ArchiveSha256.Equals(*Expected, ESearchCase::IgnoreCase)));
 	}
 
-	/** @brief Compares two prepared packages for duplicate admission.
+	/** @brief Compares published revisions across platform archives.
 	 * @param Other Candidate or mounted package to compare.
-	 * @return True only for the same identity, version and verified bytes.
+	 * @return True for the same GUID, Mod ID and published version.
 	 */
 	bool IsSameRevision(const FMountedPackage& Other) const
 	{
-		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision() &&
-		       !ArchiveSha256.IsEmpty() && ArchiveSha256.Equals(Other.ArchiveSha256, ESearchCase::IgnoreCase);
+		return Guid == Other.Guid && ModId == Other.ModId && GetRevision() == Other.GetRevision();
+	}
+
+	/** @brief Checks whether both records identify the same archive.
+	 * @param Other Candidate or mounted package to compare.
+	 * @return True for the same revision and matching nonempty digests.
+	 */
+	bool IsSameArchive(const FMountedPackage& Other) const
+	{
+		return IsSameRevision(Other) && !ArchiveSha256.IsEmpty() &&
+		       ArchiveSha256.Equals(Other.ArchiveSha256, ESearchCase::IgnoreCase);
 	}
 };
 
 /** @brief Resolves a package set in dependency order.
- * @param Candidates Verified package records in arbitrary order.
+ * @details The first eligible archive represents each revision.
+ * Different eligible revisions of one Mod ID reject the plan.
+ * @param Candidates Verified package records in order of preference.
  * @param Selection Host filters, requirements and exact pins.
  * @param OutOrder Indices into Candidates in dependency order on success.
  * @param OutError Conflict or dependency details when resolution fails.

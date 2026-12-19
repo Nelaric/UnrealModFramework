@@ -64,7 +64,8 @@ bool PrepareChanges(const TArray<Loader::FMountedPackage>& Mounted, const FPlan&
 		const auto& Package = Mounted[Index];
 		const auto* Target = Plan.Find(Package.ModId);
 		const bool bManaged = Runtime().ManagedIds.Contains(Package.ModId);
-		const bool bReplacing = Target && !Package.IsSameRevision(Target->Package);
+		// A profile selects the inspected archive, even within one revision.
+		const bool bReplacing = Target && !Package.IsSameArchive(Target->Package);
 		if (!bReplacing && (Target || !bManaged) && !UsesWithdrawnProvider(Package, Withdrawn))
 		{
 			Retained.Add(Package.ModId);

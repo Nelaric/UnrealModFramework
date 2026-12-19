@@ -420,8 +420,8 @@ TArray<FLoadResult> FModLoaderModule::LoadBatch(const FString& Directory, const 
 		}
 	}
 
-	// Retain only the first eligible snapshot per Mod ID. The plan
-	// still compares the digest of every duplicate before mounting.
+	// Check pins before reserving a Mod ID. Only the first eligible
+	// archive needs a snapshot, even across builds of one revision.
 	TSet<FString> KnownIds;
 	for (const auto& Entry : Mounted)
 	{
@@ -573,7 +573,7 @@ FString FModLoaderModule::CommitPackages(TArray<FPackageLoad>& Loads, const FLoa
 		bPlanAccepted = ResolvePackageOrder(Packages, Policy.Selection, Order, PlanError);
 		if (bPlanAccepted)
 		{
-			// A pin may have excluded the resident revision, or the first
+			// A pin may have excluded the resident archive, or the first
 			// prepared candidate may have failed admission. A verification-only
 			// duplicate must never become a mountable package in its place.
 			for (const int32 Selected : Order)
@@ -705,8 +705,8 @@ FString FModLoaderModule::MountInDependencyOrder(TConstArrayView<int32> MountOrd
 		}
 	}
 
-	// The plan keeps one candidate per Mod ID. Report redundant archives
-	// as already mounted only if that archive is still resident.
+	// The plan applied all pins before grouping by revision. Return the
+	// resident archive and its actual digest for every redundant copy.
 	for (auto& Load : Loads)
 	{
 		FLoadResult& Result = Load.Result;
@@ -785,9 +785,12 @@ void FModLoaderModule::TickWatchedDirectory()
 			}
 			const FLoadResult& Result = Load.Result;
 			const auto* Existing = Mounted.Find(Result.Package.ModId);
+			// A digest pin can distinguish two builds of the same revision.
 			if (WatchExclusions.Contains(Result.Package.ModId) ||
 			    (Result.IsSuccess() && Existing && Existing->IsAvailableForSessions() &&
-			     Existing->Package.IsSameRevision(Result.Package)))
+			     Existing->Package.IsSameRevision(Result.Package) &&
+			     Existing->Package.MatchesSelection(WatchPolicy.Selection) &&
+			     Result.Package.MatchesSelection(WatchPolicy.Selection)))
 			{
 				continue;
 			}
