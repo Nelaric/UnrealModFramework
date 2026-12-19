@@ -51,8 +51,8 @@
 | `Untrusted` | 从 `FLoadResult::Detail` 读取缺少的权限名。把 Mod 声明的必需权限、提供服务所需的权限与 `FLoadPolicy::Grants` 中该 ID 的授权对照。见[权限说明](Security.zh-CN.md)。 |
 | `BackendUnavailable` | 确认开启了 Pak 支持；Windows Editor 里打开 **Allow Cooked Content in the Editor**，去掉 `-NoPak`，按需加 `-UsePaks`（Pak）或 `-UsePaks -UseIoStore`（IoStore），并确认 PIE 还在运行。只有松散文件后端挂不了 IoStore。 |
 | `Incompatible` | 核对游戏 ID、基础发行版、SDK 和签名，确认游戏包含所有必需的执行器。含 Cooked 内容时再核对 UE 补丁号、Cook 平台、架构和后端。 |
-| `InvalidPolicy` | 检查超时设置、选包和发行映射中的 ID、版本及摘要格式。 |
-| `NotSelected` | 核对该 Mod ID 是否在启用范围内，有无固定版本或归档。同一 ID 的版本固定可能覆盖摘要固定。 |
+| `InvalidPolicy` | 检查准备超时和运行时选包策略中的 GUID、版本及摘要格式。 |
+| `NotSelected` | 检查内置扫描的 `bEnableAllMods`，或核对当前配置方案和运行时选包策略。 |
 | `InputUnavailable`、`InvalidArchive`、`IntegrityFailure` | 检查文件可读性、下载是否完整、格式和摘要，从可信渠道重新下载原文件。 |
 | `LimitExceeded`、`TimedOut`、`CacheFailure` | 对照报出的上限、准备耗时、磁盘空间和缓存权限，必要时减小包体积或数量。 |
 | `Conflict`、`PlanRejected` | 解决包根冲突、修订冲突、缺依赖、版本范围不符、互斥声明或循环依赖，并把整组包一起提交。 |
@@ -68,6 +68,6 @@
 
 ## 多人游戏
 
-比对双方的基础注册表摘要（或获准的共同摘要）、契约和玩法发行物。`MakeLoginOption` 返回空通常说明缺发行身份。按顺序检查登录校验、待处理连接、地图、客户端 `ExpectedGameplayDigest`、就绪状态以及 Join 前确认，重试前记得重置旧握手状态。见[接入顺序](GameDeveloperGuide.zh-CN.md#存档与多人游戏)。
+比对双方的握手协议、游戏基础版本、基础注册表摘要、生成契约和 Mod GUID 顺序。`MakeLoginOption` 返回空时，检查发行元数据里是否有有效的 `baseRegistrySha256`。再依次检查登录校验、待处理连接、地图、客户端 `ExpectedGameplayDigest`、就绪状态以及 Join 前确认，重试前记得重置旧握手状态。见[接入顺序](GameDeveloperGuide.zh-CN.md#存档与多人游戏)。
 
 [提 Issue](https://github.com/Nelaric/UnrealModFramework/issues/new/choose) 时请附上第一条错误和上下文日志、复现步骤、框架修订、游戏和 SDK 版本、UE 构建、平台、构建配置、内容后端及 Mod ID，并删掉凭据与个人信息。

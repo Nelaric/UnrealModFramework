@@ -61,4 +61,4 @@
 1. **框架**：宿主工具、运行时、生成模板和 SDK 须保持在兼容修订上。各协议版本号独立演进，当前为 [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h)、WASM 协议 v1、扩展声明 v3、打包请求 v0。
 2. **游戏**：已安装工程、宿主元数据和 Mod 包的 `gameProjectId` 必须一致。请设置持久 `ProjectID`（无效时会回退为小写工程名，工程版本缺失或无效时可能回退为 SDK 版本）。已发布的发行元数据以发行注册表的版本目录为准。
 3. **SDK**：默认要求 `baseReleaseVersion` 和 `sdkVersion` 精确一致；发行方可以改用版本范围，但游戏 ID 和操作签名仍须匹配。Cooked 包还要额外核对平台、架构、Cook 平台、精确到补丁号的 UE 版本以及后端。见[加载器判定](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModArchiveRelease.cpp)。
-4. **Mod**：GUID 保持不变，有改动就升版本号。依赖区间采用左闭右开（含下界、不含上界）。同一 Mod 版本在不同平台打出的包 SHA-256 往往不同，联机等价判定和存档迁移仍需游戏显式配置策略。
+4. **Mod** 的 GUID 保持不变，有改动就升版本号。依赖区间采用左闭右开（含下界、不含上界）。联机和读档按 GUID 识别 Mod。联机双方还要有一致的游戏基础版本、基础注册表摘要、契约和玩法计划。存档数据格式变化时按数据块版本迁移。

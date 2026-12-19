@@ -24,8 +24,7 @@ bool FModExtensionSession::SupportsPackage(const FMountedPackage& Package)
 	// Grant lookup, lifecycle callbacks and persistent references share this canonical key.
 	return Package.Guid.IsValid() &&
 	       Package.ModId.Equals(Package.Guid.ToString(EGuidFormats::Digits).ToLower(), ESearchCase::CaseSensitive) &&
-	       !Package.Version.IsEmpty() && !Package.GameplayRelease.ReleaseId.IsEmpty() &&
-	       !Package.GameplayRelease.CompatibilityDigest.IsEmpty();
+	       !Package.Version.IsEmpty();
 }
 
 FModExtensionSession::~FModExtensionSession()
@@ -92,7 +91,7 @@ bool FModExtensionSession::Start(UGameInstance& Game, Mod::API::FRegistry& Regis
 		}
 		if (!SupportsPackage(*Lease))
 		{
-			Error = Lease->ModId + TEXT(": invalid Mod session identity or release.");
+			Error = Lease->ModId + TEXT(": invalid Mod GUID or version.");
 			return false;
 		}
 		auto& Restriction = GrantRestrictions.FindOrAdd(Lease->ModId);

@@ -499,9 +499,6 @@ bool FModLoaderModule::AdmitPackage(const FLoadPolicy& Policy, FLoadResult& Resu
 	{
 		Package.LoadRank = *Priority;
 	}
-	const FString ReleaseId = Package.ModId + TEXT("-") + Package.Version;
-	const auto* Release = Policy.GameplayReleases.Find(Package.ArchiveSha256);
-	Package.GameplayRelease = Release ? *Release : FGameplayRelease{ReleaseId, ReleaseId};
 	return true;
 }
 

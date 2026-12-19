@@ -269,11 +269,12 @@ bool MigrateBytes(const FModSavePolicy& Policy, const FString& Mod, const FStrin
 void UpdateMetadata(FModSaveRecord& Record, const Mod::Loader::FMountedPackage& Package)
 {
 	Record.ModId = Package.ModId;
-	Record.ReleaseId = Package.GameplayRelease.ReleaseId;
-	Record.CompatibilityDigest = Package.GameplayRelease.CompatibilityDigest;
 	Record.Guid = Package.Guid;
 	if (Record.Guid.IsValid())
 	{
+		// Older readers expect the original default values in both serialized release fields.
+		Record.ReleaseId = Package.ModId + TEXT("-") + Package.Version;
+		Record.CompatibilityDigest = Record.ReleaseId;
 		Record.Version = Package.Version;
 		Record.DisplayName = Package.DisplayName;
 		Record.ArchiveDigest.Reset();
@@ -415,14 +416,6 @@ bool FModExtensionSave::Admit(const UModExtensionSubsystem& Extensions, const FM
 		if (Record.Guid != Found->Package->Guid)
 		{
 			return Fail(Error, Record.ModId + TEXT(": conflicting legacy and GUID save identities."));
-		}
-		const auto& Release = Found->Package->GameplayRelease;
-		const auto Comparison = Record.Guid.IsValid() ? ESearchCase::CaseSensitive : ESearchCase::IgnoreCase;
-		if ((!Record.ReleaseId.Equals(Release.ReleaseId, Comparison) ||
-		     !Record.CompatibilityDigest.Equals(Release.CompatibilityDigest, Comparison)) &&
-		    (!Policy.AcceptOlderMod || !Policy.AcceptOlderMod(Record, Release.ReleaseId, Release.CompatibilityDigest)))
-		{
-			return Fail(Error, Record.ModId + TEXT(": no migration for the saved gameplay release."));
 		}
 	}
 	return true;

@@ -31,46 +31,9 @@ constexpr int32 MaxCompletionsPerTick = 128;
 FLoadPolicy ReadStartupPolicy(FConfigCacheIni& Config)
 {
 	FLoadPolicy Policy;
-	TArray<FString> Settings;
-	if (Config.GetArray(ConfigSection, TEXT("EnabledMods"), Settings, Mod::GameModIni()) > 0 ||
-	    !Config.GetBoolOrDefault(ConfigSection, TEXT("bEnableAllMods"), true, Mod::GameModIni()))
+	if (!Config.GetBoolOrDefault(ConfigSection, TEXT("bEnableAllMods"), true, Mod::GameModIni()))
 	{
-		auto& Enabled = Policy.Selection.Enabled.Emplace();
-		for (const FString& Id : Settings)
-		{
-			Enabled.Add(Private::CanonicalModId(Id));
-		}
-	}
-	Config.GetArray(ConfigSection, TEXT("RequiredMods"), Settings, Mod::GameModIni());
-	for (const FString& Id : Settings)
-	{
-		Policy.Selection.Required.Add(Private::CanonicalModId(Id));
-	}
-	Config.GetArray(ConfigSection, TEXT("PinnedArchives"), Settings, Mod::GameModIni());
-	TArray<FString> VersionPins;
-	Config.GetArray(ConfigSection, TEXT("PinnedVersions"), VersionPins, Mod::GameModIni());
-	Settings.Append(VersionPins);
-	for (const FString& Setting : Settings)
-	{
-		FString ModId, Digest;
-		if (Setting.Split(TEXT("="), &ModId, &Digest))
-		{
-			Policy.Selection.Archives.Add(Private::CanonicalModId(ModId), Digest.ToLower());
-		}
-	}
-	Config.GetArray(ConfigSection, TEXT("GameplayReleases"), Settings, Mod::GameModIni());
-	for (const FString& Setting : Settings)
-	{
-		TArray<FString> Fields;
-		Setting.ParseIntoArray(Fields, TEXT("="), false);
-		if (Fields.Num() == 3)
-		{
-			Policy.GameplayReleases.Add(Fields[0].ToLower(), {Fields[1], Fields[2].ToLower()});
-		}
-		else
-		{
-			Policy.GameplayReleases.Add(FString(), FGameplayRelease());
-		}
+		Policy.Selection.Enabled.Emplace();
 	}
 	Config.GetFloat(ConfigSection, TEXT("PreparationTimeoutSeconds"), Policy.PreparationTimeoutSeconds,
 	                Mod::GameModIni());
