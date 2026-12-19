@@ -160,7 +160,7 @@ If preparation fails, hold back gameplay. Recover from rejected packages, missin
 ```mermaid
 flowchart TD
   D[Discovery or explicit input] --> I[Parse and match game and target]
-  I --> H[Check hashes and archive approval]
+  I --> H[Verify payload hashes and compute archive SHA-256]
   H --> C[Check selection, grants and contracts]
   C --> A{Cooked content?}
   A -->|Yes| M[Check backend and mount]
@@ -170,7 +170,7 @@ flowchart TD
   S --> W[Prepare World]
 ```
 
-Any stage can reject the package—archive approval, per-Mod grants, and the WASM sandbox each address a different risk (see [Trust and permissions](Security.md)). When packaging content, UMF relocates `/Game/` paths into a temporary plugin named `Mod_<guid>`, and the loader validates the namespace, containers, and asset registry before exposing anything to gameplay. See [Asset identity](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#assets-and-identity).
+UMF accepts community archives by default. Games can filter inputs before loading. Per-Mod grants and the WASM sandbox govern execution separately (see [Trust and permissions](Security.md)). When packaging content, UMF relocates `/Game/` paths into a temporary plugin named `Mod_<guid>`, and the loader validates the namespace, containers, and asset registry before exposing anything to gameplay. See [Asset identity](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#assets-and-identity).
 
 The game controls which download and import channels are open to players and when each Mod is enabled. Once downloaded, the game hands `ModLoader` a file path, read-only byte span, or seekable `FArchive`—all three go through the exact same archive parser, integrity checks, compatibility rules, and load policy. Downloading stays strictly on the game side; Mods never get network or filesystem imports from it.
 

@@ -61,7 +61,7 @@ public:
 ## 4. 打包并安装
 
 1. 点击 **打包Mod**。因为工程里没有资产，打包器会跳过平台选择。在干净的输出目录下首次打包成功后，会生成 `Saved/PackagedMods/ScoreEcho-1.0.0.mod`。后续发布新版本时，请保留 `Config/DefaultGame.ini` 里的 `[Mod] Guid` 不变。
-2. 如果报错，看 `Saved/ModPackaging/<任务>/Result.json` 和 `Editor.log`。如果弹出 Cook 提示，检查一下是不是混进了模板内容或已保存的关卡（带资产的包需要游戏方批准其哈希摘要）。
+2. 如果报错，看 `Saved/ModPackaging/<任务>/Result.json` 和 `Editor.log`。如果弹出 Cook 提示，检查一下是不是混进了模板内容或已保存的关卡。
 3. 关掉游戏，按发行方的说明把包放进对应目录。Windows 打包游戏默认是放到实际游戏可执行文件旁的 `Mods/` 目录下；用教程里的 PIE 宿主则是放到 `<游戏>/Binaries/Win64/Mods/`。验证时先只留这一个版本。
 4. 启动配套游戏并进入计分板关卡，里面的 Actor 开局会加 10 分。在游戏日志或 PIE 输出日志里搜索 `ScoreEcho score=10`。如果没看到，先查 `LogModLoader` 确认包有没有正常加载，再去排查回调逻辑。
 

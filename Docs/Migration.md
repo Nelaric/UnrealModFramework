@@ -10,6 +10,10 @@ Only apply the items that match your older setup. Start from the docs at your in
 
 ## Game projects
 
+**Archive approval has moved to game code.** The loader ignores the former `[ModLoader]` keys `TrustedPackageSha256` and `bEnforcePackageAllowlist`. Even games that left both unset now accept selected cooked packages without a digest pin. If you rely on approval, [implement it for every load path](Security.md#when-a-game-requires-approval) before deploying this update.
+
+Remove those keys and any references to the two deleted `FLoadPolicy` members, then rebuild modules that use the structure. Existing `PinnedArchives` and `PinnedVersions` still select specific revisions. This change alone requires no Mod repackaging.
+
 | Earlier integration | Current action |
 | --- | --- |
 | `ModRuntime` plugin | Update descriptor references to `ModFramework`, move old copies out of UE's plugin search paths, and install one matching tool distribution. |
@@ -33,4 +37,4 @@ The [executor transition](https://github.com/Nelaric/UnrealModFramework/commit/d
 
 Reparent each extension directly to an approved SDK class, swap old source getters and static calls for behavior member nodes, recompile graphs, and recook assets. Keep `[Mod] Guid` untouched in the **author** project's `DefaultGame.ini`, switch name-based dependencies to GUIDs, and use author `/Game/` soft paths in content declarations. Rebuild every target platform with the updated SDK.
 
-Have the game team review the new archive hashes, update pins, and test gameplay triggers in a fresh process. Keep the prior release around until saves and multiplayer identities have a clean migration path. See [Security](Security.md) and [Game integration](GameDeveloperGuide.md).
+If you pinned a release, update the pin when switching builds. Test gameplay triggers in a fresh process. Keep the prior release around until saves and multiplayer identities have a clean migration path. See [Security](Security.md) and [Game integration](GameDeveloperGuide.md).

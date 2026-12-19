@@ -51,7 +51,7 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Editor / PIE | Mounting cooked Mods in an uncooked Editor requires Windows with **Allow Cooked Content in the Editor** turned on and a matching container backend. This restriction applies only to cooked content. |
 | Development / Shipping | Release publication accepts verified Game link receipts for both configs. Qualify each staged game separately, including renderer, shutdown, platform rules, and logging. |
 | Pure WASM | Ships one wasm32 payload with no `target` and no cooking. Needs a compatible game, API, and WASM backend; never falls back to guest native libraries. |
-| Assets / Blueprint | One cook target per archive, requiring approved bytes and matching UE content. Blueprint behaviors also require matching host classes in the game. |
+| Assets / Blueprint | Each archive targets one cook and must match the UE content backend. Blueprint behaviors also require matching host classes in the game. |
 | Mixed | Both rule sets apply—a wrong cook target rejects the whole archive before any WASM runs. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 

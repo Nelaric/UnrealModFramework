@@ -140,7 +140,9 @@ By default, the loader scans for top-level `.mod` files. If you bind `StartupPac
 
 To test **cooked** content in Windows PIE, turn on **Allow Cooked Content in the Editor**, and launch with `-UsePaks` (for Pak) or `-UsePaks -UseIoStore` (for IoStore). If you need to load unversioned cooked assets in the Editor, add `s.AllowUnversionedContentInEditor=1` under `[ConsoleVariables]` in `Config/DefaultEngine.ini`. Pure WASM packages skip container mounting altogether.
 
-When the distribution extension is enabled, `ModManagement` tracks installed Mods and the active profile, then passes the selected paths and versions to `ModLoader`. `ModEnv` locks in that selection and starts the executors for the GameInstance. A Mod ID is the 32 lowercase hex digits of the author project's `[Mod] Guid`. Pin a specific release with `+PinnedVersions=<ModId>=<version>`—note that packages with UE assets still require SHA-256 approval of the platform file.
+When the distribution extension is enabled, `ModManagement` tracks installed Mods and the active profile, then passes the selected paths and versions to `ModLoader`. `ModEnv` locks in that selection and starts the executors for the GameInstance. A Mod ID is the 32 lowercase hex digits of the author project's `[Mod] Guid`. Pin a specific release with `+PinnedVersions=<ModId>=<version>`. Use `+PinnedArchives=<ModId>=<sha256>` to select exact bytes instead. Both pins are optional.
+
+Local files, imports and platform downloads share the same loader. By default, selected community Mods can load and update without per-file approval, including cooked assets and Blueprints. Games with source restrictions must [apply them before loading](Security.md#when-a-game-requires-approval).
 
 Each `.mod` archive declares its implementations by class ID, direct SDK parent, scope, executor, entry point, and callbacks, covering WASM, cooked Blueprint behaviors, or both. At admission time, the host checks the cook target, archive integrity, gameplay contracts, and grants; if any required implementation fails to prepare, the entire package's plan is rejected.
 
@@ -264,7 +266,7 @@ Mobile builds target ARM64 devices only. Run the SDK release tool against the st
 - **Android** uses the link receipt from the original ARM64 `.so` and writes `ModRuntimeRelease.json`.
 - **iOS / iPadOS** uses the link receipt from the Mac that linked the device executable and writes `modruntimerelease.json`.
 
-Pure WASM packages have no cook target. Packages with assets (including Blueprints) must be cooked separately per target, and each archive's digest needs its own approval. See the [compatibility matrix](Compatibility.md).
+Pure WASM packages have no cook target. Cook and package assets, including Blueprints, separately for each target. See the [compatibility matrix](Compatibility.md).
 
 ## Check the end-to-end release
 

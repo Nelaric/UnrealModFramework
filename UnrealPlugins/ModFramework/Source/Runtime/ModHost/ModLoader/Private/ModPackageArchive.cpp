@@ -36,7 +36,7 @@ namespace Mod::Loader::Private
 namespace
 {
 using namespace Mod::PackageWire;
-constexpr int32 MaxTrustedDigests = 4096;
+constexpr int32 MaxGameplayReleases = 4096;
 
 /// Non-payload sections in file order with header-verified bounds.
 struct FArchiveSections
@@ -773,11 +773,6 @@ bool ReadProgramFiles(IFileHandle& Archive, TConstArrayView<FProgramFileDesc> Fi
 	}
 	return true;
 }
-
-bool ShouldEnforcePackageAllowlist(const FLoadPolicy& Policy)
-{
-	return Policy.bEnforcePackageAllowlist.Get(!Policy.TrustedPackageSha256.IsEmpty());
-}
 } // namespace
 
 bool Fail(FLoadResult& Result, ELoadError Error, FString Detail)
@@ -811,7 +806,7 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 			            TEXT("A package pin has an invalid Mod ID, version or digest."));
 		}
 	}
-	if (Policy.GameplayReleases.Num() > MaxTrustedDigests)
+	if (Policy.GameplayReleases.Num() > MaxGameplayReleases)
 	{
 		return Fail(Result, ELoadError::InvalidPolicy, TEXT("The gameplay release catalog is too large."));
 	}
@@ -822,13 +817,6 @@ bool ValidatePolicy(const FLoadPolicy& Policy, FLoadResult& Result)
 		{
 			return Fail(Result, ELoadError::InvalidPolicy, TEXT("The gameplay release catalog has an invalid entry."));
 		}
-	}
-	if (ShouldEnforcePackageAllowlist(Policy) &&
-	    (Policy.TrustedPackageSha256.Num() > MaxTrustedDigests ||
-	     !Algo::AllOf(Policy.TrustedPackageSha256, [](const FString& Value) { return IsDigest(Value); })))
-	{
-		return Fail(Result, ELoadError::InvalidPolicy,
-		            TEXT("TrustedPackageSha256 exceeds the digest limit or contains an invalid SHA-256."));
 	}
 	return true;
 }
@@ -844,13 +832,13 @@ bool FPreparationBudget::IsExpired() const
 }
 
 bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFileHandle> SuppliedArchive,
-                 const FLoadPolicy* Policy, FPreparedPackage* OutPackage, const TSet<FString>* MountedIds)
+                 FPreparedPackage* OutPackage, const TSet<FString>* MountedIds)
 {
 	TUniquePtr<IFileHandle> Archive = MoveTemp(SuppliedArchive);
 	if (!Archive)
 	{
 		IPlatformFile& Files = IPlatformFile::GetPlatformPhysical();
-		if ((!Policy || FPaths::GetExtension(Result.Path).Equals(TEXT("mod"), ESearchCase::IgnoreCase)) &&
+		if ((!OutPackage || FPaths::GetExtension(Result.Path).Equals(TEXT("mod"), ESearchCase::IgnoreCase)) &&
 		    !IsLink(Files, Result.Path))
 		{
 			Archive.Reset(Files.OpenRead(*Result.Path));
@@ -955,25 +943,9 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 		return Fail(Result, ELoadError::IntegrityFailure, TEXT("Could not compute the Mod archive digest."));
 	}
 	// Inventory inspection stops before admission, cache writes, mounting or executor startup.
-	if (!Policy)
+	if (!OutPackage)
 	{
 		return true;
-	}
-	check(OutPackage);
-	const bool bApproved = Policy->TrustedPackageSha256.ContainsByPredicate(
-	    [&ArchiveDigest](const FString& Trusted) { return Trusted.Equals(ArchiveDigest, ESearchCase::IgnoreCase); });
-	if (ShouldEnforcePackageAllowlist(*Policy) && !bApproved)
-	{
-		return Fail(Result, ELoadError::Untrusted, TEXT("The package digest was not approved by this host."));
-	}
-	// Cooked UE packages may execute on load, even when the manifest claims to contain data only.
-	// The loader cannot prove their imports safe from self-reported metadata. Require host-approved
-	// bytes before handing any container to UE. Program-only content uses the ordinary archive policy above.
-	const FString* Pin = Policy->Selection.Archives.Find(Result.Package.ModId);
-	if (bHasContent && !bApproved && (!Pin || !Pin->Equals(ArchiveDigest, ESearchCase::IgnoreCase)))
-	{
-		return Fail(Result, ELoadError::Untrusted,
-		            TEXT("Cooked UE content requires an approved package digest or an exact host archive pin."));
 	}
 	if (MountedIds && MountedIds->Contains(Result.Package.ModId))
 	{

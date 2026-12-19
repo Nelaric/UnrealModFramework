@@ -8,24 +8,21 @@ English | [简体中文](Security.zh-CN.md)
 
 Treat the author SDK, downloaded `.mod` archives, and runtime Mod permissions as three separate trust decisions. The author SDK plugin runs natively inside your Unreal Editor and bundles host tools, so only install it from the game's trusted channel—the sandbox around packaged WASM code does nothing to protect an Editor running an untrusted plugin.
 
-## Before the game accepts a package
+## Community Mods load by default
 
-1. **Verify where it came from.** Your game controls which download platforms, sessions, imports, or local folders it trusts—authenticate publishers through those channels. A GUID and version only identify a revision; they don't prove who published it.
-2. **Check integrity.** `InspectArchive` validates archive structure, payload hashes, and release compatibility without mounting anything. Compare the whole-file SHA-256 against an independently approved digest (a hash shipped alongside the same untrusted download only proves the bytes weren't corrupted in transit).
-3. **Enforce policy.** Pass the approved bytes and grants to `ModLoader`, then check both the load result and World readiness. Review every new revision and every target platform separately.
+The [loader](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModPackageArchive.cpp) accepts selected WASM, Blueprint, asset-only and mixed packages without per-archive approval. This applies to local files, imports and platform downloads, including updates. Players should install Mods and dependencies from sources they trust.
 
-## Archive approval
+UMF checks the archive layout, payload hashes, game compatibility, dependencies and required grants. Cooked content must also match the target and pass UE container checks, including Pak signatures when the game requires them. A GUID and version identify a release. An archive SHA-256 identifies the exact bytes. Neither identifies the publisher or guarantees safe behavior.
 
-`TrustedPackageSha256` lists approved whole-archive digests, while `PinnedArchives` ties a single Mod ID to an exact digest. The general allowlist check runs first, and the cooked-content check applies even when a package only declares data assets. See [ModPackageArchive.cpp](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Private/ModPackageArchive.cpp).
+## When a game requires approval
 
-| `bEnforcePackageAllowlist` | Pure WASM | Cooked assets, Blueprint, or mixed |
-| --- | --- | --- |
-| Unset, empty list | No digest approval required | Exact archive pin required |
-| Unset, populated list | Must be listed | Must be listed |
-| `True` | Must be listed | Must be listed, even when pinned |
-| `False` | No general digest requirement | Listed digest or exact archive pin |
+Enforce the game's rules **before loading**. Filtering a completion event is too late because UE may already have loaded content.
 
-All other selection and compatibility checks still apply, and version pins never approve cooked bytes. Remember that `Untrusted` can also mean a missing required permission—read `FLoadResult::Detail` before tweaking settings.
+1. Use `StartupPackageSource()` to supply selected paths at startup, or disable automatic discovery and control loading explicitly. Apply the same rules to imports, dependencies, updates, profile changes and manual loads. A startup source controls only startup.
+2. Use `InspectArchive` to read a file and compute its digest without mounting it. If you require exact bytes, compare `Package.ArchiveSha256` against a digest obtained independently through your game's trusted channel.
+3. Pass the selected inputs to `LoadPackage` or `LoadPackageSet`. Set `Selection.Enabled` to the selected IDs and pin exact bytes in `Selection.Archives` when needed. An unset enabled set admits all eligible IDs, and a pin only constrains its own ID. Check the load results and World readiness.
+
+See [Migration](Migration.md) if your game used the former archive settings.
 
 ## Who grants access?
 
@@ -38,6 +35,6 @@ All other selection and compatibility checks still apply, and version pins never
 
 **WASM** executes inside Wasmtime with Pulley, unshared linear memory, transfer size caps, and fuel/call limits. The host only exposes `umf.v1.invoke` and `umf.v1.next`, validating the caller, frame, and operation on every call, with no general WASI filesystem, process, or network APIs. Even so, audit your exported host operations for indirect access, heavy CPU work, and side effects—a WASM trap cannot roll back gameplay state that already committed.
 
-**Blueprints and assets** run or load directly inside Unreal Engine. Any engine library reachable from a Blueprint graph, object construction during asset loading, malformed content, or expensive asset work sits outside the WASM sandbox. Restrict allowed sources and asset classes, review exact archives, and qualify the cooked backend. Mixed packages carry both risk profiles.
+**Blueprints and assets** run or load directly inside Unreal Engine. Engine calls from a Blueprint graph, object construction during loading, malformed files and expensive asset processing all fall outside the WASM sandbox. This also applies to packages described as data-only and to the cooked part of a mixed package.
 
 In multiplayer, verify approved gameplay identities and require the client's ready-plan acknowledgment—keeping auth, authority, replication, and save validation firmly in game code. Strip credentials, private download URLs, and personal data from any shared logs.

@@ -269,7 +269,7 @@ FModDirectoryWatch::FScan FModDirectoryWatch::ScanDirectory(const FString& Path,
 		}
 		else
 		{
-			PrepareArchive(Policy, Budget, Item.Result, Item.Prepared, &MountedIds);
+			PrepareArchive(Budget, Item.Result, Item.Prepared, &MountedIds);
 		}
 
 		// INVARIANT: Discard the preparation if the source changed while

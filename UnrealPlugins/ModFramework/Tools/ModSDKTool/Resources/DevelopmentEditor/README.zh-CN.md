@@ -69,7 +69,7 @@ SDK 里的 `GameExport` 模块会在 `Source/GameExport/Public/` 下放出带反
 
 1. 在**内容浏览器 → 蓝图类 → 所有类**里选 **ScoreBoard Mod Behavior**，在 `Content/` 下保存一个具体蓝图类。
 2. 到**我的蓝图 → 函数 → 覆写 → Hook_PostChangeScore**，在 **Self** 上拖出继承来的 `GetScore` 节点：成功分支接 **Print String**（开发版游戏），**Failed** 分支单独处理，最后编译并保存。
-3. 针对游戏目标打包，安装前让发行方批准归档哈希，然后进游戏触发改分。如果同时装了 C++ 和蓝图两份示例，两边会作为独立监听者各自触发。
+3. 针对游戏目标打包，安装 `.mod`，然后进游戏触发改分。如果同时装了 C++ 和蓝图两份示例，两边会作为独立监听者各自触发。
 
 自动生成的覆写会自动登记 ID 和签名，由 `ExecuteHook_PostChangeScore()` 派发（不带载荷引脚）。同步回调期间，成员 API 直接作用在当前源对象上——先判调用有没有失败，再去读业务返回值。`On` **包装**回调里必须调用 **Next Mod Hook** 恰好一次，纯观察回调不用调。
 
@@ -210,7 +210,7 @@ public:
 
 1. 点工具栏的 **打包Mod**。编辑器先保存工程：纯 WASM 工程立刻开始打；含资产时弹出目标对话框，选好可用目标、核对预览文件名和版本号后再点 **打包 Mod**（本机目标可用时会默认选中）。列表里缺平台就补装对应 UE 平台支持与 SDK，iOS/iPadOS 必须在 Mac 上打。
 2. 到 `Saved/PackagedMods/` 取成品：纯 WASM 包叫 `<工程名>-<版本>.mod`，含资产的包叫 `<工程名>-<版本>-<平台>-<架构>.mod`。版本号从 `1.0.0` 起算——给当前最新版补打其他平台会沿用这个版本，重打同一平台或纯 WASM 包会自动升版本。弹窗通知可取消任务或打开输出目录；失败时查 `Saved/ModPackaging/<任务>/Editor.log` 和 `Result.json`。
-3. 从 `Result.json` 里读出 `artifact` 和 `sha256`，把原归档和摘要提交给发行方审核。固定版本号没法代替 Cooked 内容审批，纯 WASM 包有时也会受白名单约束。
+3. 从 `Result.json` 的 `artifact` 路径找到 `.mod`，通过游戏支持的渠道分享。`sha256` 标识确切归档。UMF 对含 Cooked 内容的包也无需逐版审批。
 4. 关掉游戏，走游戏提供的导入器或放进 Mod 目录（Windows/Linux 默认在实际游戏可执行文件同级的 `Mods/`，macOS 打包游戏在 `<UserSettingsDir>/<游戏工程名>/Mods/`，移动端走游戏认可的导入流程）。测试替换版本时直接重启游戏进程。
 5. 每个目标平台各发一份归档（纯 WASM 只需一份），附上游戏和 SDK 版本、Mod GUID 与版本、依赖、所需权限、目标平台和 SHA-256。同版本不同平台的包保持相同 Mod 版本号；由于工具栏是靠扫描 `Saved/PackagedMods/` 里已有文件名来推下一版本号的，建议单独留一份发行记录。
 
@@ -221,7 +221,8 @@ public:
 | 缺工具、父类或 API | 核对 Editor BuildId、已启用插件、`DevelopmentEditor` 和公开的 `GameExport` 类型；游戏确实没导出就找游戏方要新 SDK。 |
 | 编译失败 | 看 `Saved/ModPackaging/<任务>/Editor.log` 的第一条编译错误，排查 SDK 头文件包含、直接父类、生成头文件名、禁用导入和编译器版本。 |
 | Cook 失败 | 检查所选目标、UE 平台 SDK、已保存资产、缺失引用和输出目录写权限，`Result.json` 里有任务摘要。 |
-| `Untrusted` 或 `BackendUnavailable` | 游戏需要已批准的归档字节和权限，或者匹配的 Pak/IoStore 环境；把确切摘要、目标和报错细节发给发行方。 |
+| `Untrusted` | 游戏没有授予所需权限，具体权限名见错误详情。 |
+| `BackendUnavailable` | 检查游戏是否支持目标平台上选用的 Pak 或 IoStore 后端。 |
 | 加载了却没生效 | 在游戏日志里查 `LogModLoader` 和 `LogModExtensionHost`，核对启用方案、必需 Mod、World 就绪状态、源对象、Hook 阶段与权威端，并确认游戏真的跑到了对应逻辑。 |
 
 安装方式和日志位置以游戏方的支持文档为准。在线[常见问题](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/FAQ.zh-CN.md)和[故障排查](https://github.com/Nelaric/UnrealModFramework/blob/main/Docs/Troubleshooting.zh-CN.md)对应开发分支，查阅时请切到匹配发行方构建的 Git 标签。

@@ -72,15 +72,6 @@ public:
 	          meta = (DisplayName = "固定版本", ToolTip = "每项格式为 ModId=版本号。"))
 	TArray<FString> PinnedVersions;
 
-	/// Approved SHA-256 digests for legacy packages.
-	UPROPERTY(EditAnywhere, Category = ModLoader, meta = (DisplayName = "受信任的归档 SHA-256"))
-	TArray<FString> TrustedPackageSha256;
-
-	/// Automatic enforces the allowlist only when it has entries.
-	UPROPERTY(EditAnywhere, Category = ModLoader,
-	          meta = (DisplayName = "强制执行归档许可名单", ToolTip = "自动模式下，仅在许可名单非空时执行检查。"))
-	EModSettingOverride EnforcePackageAllowlist = EModSettingOverride::Automatic;
-
 	/// Archive and cache preparation budget in seconds.
 	UPROPERTY(EditAnywhere, Category = ModLoader,
 	          meta = (DisplayName = "加载准备超时（秒）", ClampMin = "1", ClampMax = "3600"))

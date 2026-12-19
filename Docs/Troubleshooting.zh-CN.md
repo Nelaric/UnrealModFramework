@@ -47,7 +47,7 @@
 
 | 结果 | 处理方式 |
 | --- | --- |
-| `Untrusted` | 核对整包 `sha256`、通用白名单、精确摘要固定和必需权限。固定版本号或关掉通用白名单都不能放行 Cooked 内容。见[审批矩阵](Security.zh-CN.md)。 |
+| `Untrusted` | 从 `FLoadResult::Detail` 读取缺少的权限名。把 Mod 声明的必需权限、提供服务所需的权限与 `FLoadPolicy::Grants` 中该 ID 的授权对照。见[权限说明](Security.zh-CN.md)。 |
 | `BackendUnavailable` | 确认开启了 Pak 支持；Windows Editor 里打开 **Allow Cooked Content in the Editor**，去掉 `-NoPak`，按需加 `-UsePaks`（Pak）或 `-UsePaks -UseIoStore`（IoStore），并确认 PIE 还在运行。只有松散文件后端挂不了 IoStore。 |
 | `Incompatible` | 比对工程 ID、基础发行版、SDK、签名和 WASM 协议；含 Cooked 内容时再核对 UE 补丁号、Cook 平台、架构和后端，用匹配 SDK 重打。 |
 | `InvalidPolicy`、`NotSelected` | 检查超时设置、摘要格式、选择范围、必需 ID 和固定项（同一 ID 上版本固定可能盖过摘要固定）。 |

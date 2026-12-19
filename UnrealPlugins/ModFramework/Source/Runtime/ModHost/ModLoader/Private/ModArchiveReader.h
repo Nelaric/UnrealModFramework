@@ -10,22 +10,19 @@
 namespace Mod::Loader::Private
 {
 /** @brief Parse, hash and check one game-compatible archive.
- * @pre Policy and OutPackage are both null for inspection or both valid for
- * admission.
  * @param Budget Host limits on archive processing and materialization.
  * @param Result Receives metadata or a diagnostic for the rejected archive.
  * @param SuppliedArchive Open input handle whose ownership passes to the
  * reader.
- * @param Policy Admission policy, or null during inspection.
- * @param OutPackage Destination for admitted data, or null during
- * inspection.
+ * @param OutPackage Receives staging paths when loading a .mod file.
+ * Pass null for read-only inspection of a file with any suffix.
  * @param MountedIds Optional package identities already mounted by the
  * host.
  * @return False with a diagnostic on invalid input. Inspection never
  * materializes a package.
  */
 bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFileHandle> SuppliedArchive,
-                 const FLoadPolicy* Policy, FPreparedPackage* OutPackage, const TSet<FString>* MountedIds);
+                 FPreparedPackage* OutPackage, const TSet<FString>* MountedIds);
 
 /** @brief Compare an asset package with this game's cook and release.
  * @param Target Single cook declaration from the package.

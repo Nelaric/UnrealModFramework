@@ -10,7 +10,7 @@ English | [简体中文](FAQ.zh-CN.md)
 
 ### Can I add Mods to any shipped UE game?
 
-No. The game itself has to integrate host bindings, expose extension points, and define a loading policy. Check with the game's developers to see which builds support Mods and where to download the SDK. As a player, you only need the game and approved `.mod` packages.
+No. The game itself has to integrate host bindings, expose extension points, and define a loading policy. Check with the game's developers to see which builds support Mods and where to download the SDK. As a player, you only need the game and compatible `.mod` packages.
 
 ### How does UMF relate to a UE plugin?
 
@@ -44,7 +44,7 @@ Not for basic generated overrides, which supply their callback contracts automat
 
 ### Can one package contain both C++ and Blueprints?
 
-Yes. Each concrete extension directly subclasses a published SDK parent, and multiple implementations can share the same parent. Keep in mind that adding even one Blueprint ties the whole archive to a specific target platform and subjects it to cooked-content approval.
+Yes. Each concrete extension directly subclasses a published SDK parent, and multiple implementations can share the same parent. Keep in mind that adding even one Blueprint ties the whole archive to a specific target platform.
 
 ### Can I replace a game asset by giving mine the same filename?
 
@@ -54,7 +54,7 @@ No. Author assets are relocated from `/Game/` to a GUID-based package root, so m
 
 ### Why was my Mod rejected when the version matched?
 
-Version is only one check—the game also validates identity, contract, dependencies, target platform, archive digest, and permissions. An `Untrusted` status usually points to an unapproved digest or a missing grant. See [Trust policy](Security.md) and [Loader diagnostics](Troubleshooting.md#loading).
+The loader also checks identity, contracts, dependencies, target platform, payload integrity and permissions. `Untrusted` means a required grant is missing. Read `FLoadResult::Detail` for the permission name. See [Permissions](Security.md) and [Loader diagnostics](Troubleshooting.md#loading).
 
 ### Does directory watching provide hot reload?
 

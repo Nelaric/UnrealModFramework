@@ -160,7 +160,7 @@ ModTool 在 `GameExport` 里保留了以 `UModBehavior` 为根的 SDK 行为继�
 ```mermaid
 flowchart TD
   D[发现或显式输入] --> I[解析并匹配游戏与目标]
-  I --> H[校验摘要及归档审批]
+  I --> H[校验载荷摘要并计算整包 SHA-256]
   H --> C[校验选择、授权和契约]
   C --> A{含 Cooked 内容?}
   A -->|是| M[校验后端并挂载]
@@ -170,7 +170,7 @@ flowchart TD
   S --> W[准备 World]
 ```
 
-上面每一步都可能拦下输入——归档审批、逐 Mod 授权和 WASM 边界各自防不同的风险（见[信任规则](Security.zh-CN.md)）。打包资产时，作者工程的 `/Game/` 路径会被迁到名为 `Mod_<guid>` 的临时插件里，加载器先校验命名空间、容器和资产注册表，通过后才交给玩法。见[资产身份](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#资产与身份)。
+UMF 默认开放社区归档，游戏可以在加载前自行筛选输入。逐 Mod 授权和 WASM 沙箱分别控制执行时的能力与隔离范围，详见[信任与权限](Security.zh-CN.md)。打包资产时，作者工程的 `/Game/` 路径会被迁到名为 `Mod_<guid>` 的临时插件里，加载器先校验命名空间、容器和资产注册表，通过后才交给玩法。见[资产身份](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#资产与身份)。
 
 玩家从哪下、怎么导入、什么时候启用 Mod，全由游戏决定。下载完成后，游戏把本地文件路径、只读字节切片或可定位输入流交给 `ModLoader`，三种输入走同一套解析、完整性校验、兼容性检查和加载策略。下载逻辑完全跑在游戏侧，Mod 导入表里拿不到任何网络或文件系统权限。
 

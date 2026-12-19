@@ -47,7 +47,7 @@ Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source
 
 | Result | Action |
 | --- | --- |
-| `Untrusted` | Check the archive `sha256`, general allowlist, exact digest pin, and required grants. Pinning a version or disabling the general list will not approve cooked content. See [Approval matrix](Security.md). |
+| `Untrusted` | Read `FLoadResult::Detail` for the missing capability. Compare required grants and service permissions with the entry for this Mod ID in `FLoadPolicy::Grants`. See [Permissions](Security.md). |
 | `BackendUnavailable` | Verify Pak support. In Windows Editor, turn on **Allow Cooked Content in the Editor**, avoid `-NoPak`, and pass `-UsePaks` (Pak) or `-UsePaks -UseIoStore` (IoStore). Make sure PIE is still running—a loose-file backend alone cannot mount IoStore. |
 | `Incompatible` | Compare project ID, base release, SDK, signatures, and WASM protocol; for cooked content, also check UE patch version, cook platform, architecture, and backend. Rebuild with the matching SDK. |
 | `InvalidPolicy`, `NotSelected` | Check timeout values, digest formatting, selection lists, required IDs, and pins (a version pin can supersede a digest pin on the same ID). |
