@@ -128,7 +128,20 @@ fs::path Path::ResolvePath(const fs::path& Base, std::string_view Text)
 	{
 		throw std::runtime_error("A required path is empty.");
 	}
-	return fs::weakly_canonical(FileSystemPath(fs::absolute(Base / PathFromUtf8(Text))));
+	const fs::path Native = FileSystemPath(fs::absolute(Base / PathFromUtf8(Text)));
+	std::error_code Error;
+	const fs::path Resolved = fs::weakly_canonical(Native, Error);
+	if (!Error)
+	{
+		return Resolved;
+	}
+	std::error_code ExistsError;
+	if (fs::exists(Native, ExistsError) || ExistsError)
+	{
+		throw fs::filesystem_error("weakly_canonical", Native, Error);
+	}
+	// Windows reports access denied for some absent optional outputs.
+	return Native.lexically_normal();
 }
 
 fs::path Path::ResolveGeneratedPath(const fs::path& Root, std::string_view Text)
