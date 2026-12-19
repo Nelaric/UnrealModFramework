@@ -10,6 +10,7 @@
 #include "AI/Navigation/NavCollisionBase.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSourceData.h"
 #include "Engine/StaticMeshSocket.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Serialization/MemoryWriter.h"
@@ -48,8 +49,26 @@ static bool GatherSections(FArchive& Ar, const FHeader& Header, const FLod& Lod,
 	return true;
 }
 
+// A commandlet can discard the extra index buffers when the authoring
+// RHI does not need them. Generated LODs inherit the build options of the
+// source geometry from which they were reduced.
+static bool WantsReversedIndices(const UStaticMesh& Mesh, int32 Index)
+{
+	const TArray<FStaticMeshSourceModel>& Models = Mesh.GetSourceModels();
+	while (Models.IsValidIndex(Index))
+	{
+		if (Index == 0 || Mesh.IsMeshDescriptionValid(Index))
+		{
+			return Models[Index].BuildSettings.bBuildReversedIndexBuffer;
+		}
+		const int32 Base = Models[Index].ReductionSettings.BaseLODModel;
+		Index = Base >= 0 && Base < Index ? Base : 0;
+	}
+	return false;
+}
+
 static bool GatherGeometry(FArchive& Ar, const FHeader& Header, const FStaticMeshLODResources& Source,
-                           const FPerPlatformFloat& ScreenSize)
+                           const FPerPlatformFloat& ScreenSize, bool bReversed)
 {
 	// Reductions and lightmap UV generation may create geometry absent from the imported MeshDescription.
 	// Decode the editor's resolved topology instead of shipping an editor vertex/index buffer or RHI data.
@@ -71,7 +90,7 @@ static bool GatherGeometry(FArchive& Ar, const FHeader& Header, const FStaticMes
 	Lod.SourceBounds = Source.SourceMeshBounds;
 	Lod.Layout = (Attributes.GetUseFullPrecisionUVs() ? FullUV : 0) |
 	             (Attributes.GetUseHighPrecisionTangentBasis() ? HighTangents : 0) | (ColorsCount ? Colors : 0) |
-	             (Source.bHasReversedIndices ? Reversed : 0) | (Source.bHasDepthOnlyIndices ? Depth : 0);
+	             (bReversed ? Reversed : 0) | (Source.bHasDepthOnlyIndices ? Depth : 0);
 	for (int32 Target = 0; Target < UE_ARRAY_COUNT(Platforms); ++Target)
 	{
 		Lod.ScreenSizes[Target] = ScreenSize.GetValueForPlatform(FName(Platforms[Target]));
@@ -117,6 +136,25 @@ static bool GatherGeometry(FArchive& Ar, const FHeader& Header, const FStaticMes
 	return !Ar.IsError();
 }
 
+// Keep the group and per-platform overrides independent of the
+// authoring machine's streaming manager and cooked platform settings.
+static bool GatherStreaming(const UStaticMesh& Mesh, const FHeader& Header, FStreaming& Streaming)
+{
+	if (Header.LodCount < 2 || Mesh.NeverStream || Mesh.bAllowCPUAccess || Mesh.bGlobalForceMipLevelsToBeResident ||
+	    Mesh.GetArchetype() != UStaticMesh::StaticClass()->GetDefaultObject())
+	{
+		return false;
+	}
+	Streaming.Group = Mesh.LODGroup.ToString().ToLower();
+	for (int32 Target = 0; Target < UE_ARRAY_COUNT(Platforms); ++Target)
+	{
+		const int32 Limit = Mesh.NumStreamedLODs.GetValueForPlatform(FName(Platforms[Target]));
+		Streaming.Limits[Target] =
+		    Limit < 0 ? GroupDefault : static_cast<uint8>(FMath::Min(Limit, Header.LodCount - 1));
+	}
+	return Streaming.IsRequested();
+}
+
 static bool GatherResource(UStaticMesh& Mesh, ModContent::FResourceSlot& Slot, FString& Error)
 {
 	UStaticMesh* Pending[] = {&Mesh};
@@ -151,9 +189,21 @@ static bool GatherResource(UStaticMesh& Mesh, ModContent::FResourceSlot& Slot, F
 		Error = TEXT("Invalid static mesh bounds, material table or LOD count.");
 		return false;
 	}
+	FStreaming Streaming;
+	if (GatherStreaming(Mesh, Header, Streaming))
+	{
+		Slot.Version = StreamableVersion;
+		if (!Streaming.Serialize(Ar, Header))
+		{
+			Error = TEXT("Invalid static mesh LOD group or streaming limits for ") + Mesh.GetPathName();
+			return false;
+		}
+	}
 	for (int32 Index = 0; Index < Header.LodCount; ++Index)
 	{
-		if (!GatherGeometry(Ar, Header, Data->LODResources[Index], Data->ScreenSize[Index]))
+		const FStaticMeshLODResources& Source = Data->LODResources[Index];
+		const bool bReversed = Source.bHasReversedIndices || WantsReversedIndices(Mesh, Index);
+		if (!GatherGeometry(Ar, Header, Source, Data->ScreenSize[Index], bReversed))
 		{
 			Error = FString::Printf(TEXT("Cannot resolve static mesh geometry for LOD %d."), Index);
 			return false;

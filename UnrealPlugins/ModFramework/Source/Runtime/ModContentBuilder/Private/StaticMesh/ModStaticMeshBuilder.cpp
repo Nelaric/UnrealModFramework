@@ -5,8 +5,13 @@
  */
 #include "ModStaticMeshBuilder.h"
 
+#include "Algo/Reverse.h"
+
+#include "ModExternalBulk.h"
+#include "ModStaticMeshAvailability.h"
 #include "ModStaticMeshFormat.h"
 #include "ModStaticMeshResources.h"
+#include "ModStaticMeshStreaming.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "StaticMeshResources.h"
@@ -121,12 +126,17 @@ static uint32 WriteIndices(FArchive& Ar, const TArray<uint32>& Indices, EIndexBu
 	return Buffer.GetIndexDataSize();
 }
 
-static TArray<uint32> ReverseWinding(const TArray<uint32>& Indices)
+static TArray<uint32> ReverseWinding(const TArray<uint32>& Indices, const FGeometry& Geometry)
 {
+	// Match the native mirrored draw order without moving a triangle
+	// into a different material section.
 	TArray<uint32> Result(Indices);
-	for (int32 First = 0; First < Result.Num(); First += 3)
+	if (!Result.IsEmpty())
 	{
-		Swap(Result[First], Result[First + 2]);
+		for (const FStaticMeshSection& Section : Geometry.Sections)
+		{
+			Algo::Reverse(MakeArrayView(Result).Slice(Section.FirstIndex, 3 * Section.NumTriangles));
+		}
 	}
 	return Result;
 }
@@ -203,66 +213,168 @@ static void BuildSamplers(FArchive& Native, const FGeometry& Geometry, bool bWei
 	WriteDistribution(Native, SectionAreas);
 }
 
-static void WriteLod(FArchive& Native, FLod& Lod, FGeometry& Geometry, const FHeader& Header,
-                     const FModPlatformProfile& Profile)
+// Keep the inline image and all of its LOD payloads within one budget.
+// A temporary payload must also leave room for its compact bulk header.
+class FMeshWriter final : public FMemoryWriter
 {
-	bool bHasGeometry = (Header.Flags & EMeshFlags::RayTracing) && Profile.bRayTracing;
-	const bool bMirrored = (Lod.Layout & Reversed) != 0;
-	const uint8 Omitted = (bHasGeometry ? 0 : 8) | (bMirrored ? 0 : 4);
-	WriteStripFlags(Native, Omitted);
+public:
+	FMeshWriter(TArray<uint8>& Storage, const TArray<uint8>& InBulk, int64 Reserved)
+	    : FMemoryWriter(Storage, true), Bulk(InBulk), Limit(MaxSectionSize - Reserved)
+	{
+		SetFilterEditorOnly(true);
+	}
+
+	void Serialize(void* Data, int64 Size) override
+	{
+		if (IsError() || Size < 0 || Size > Limit - Bulk.Num() - Tell())
+		{
+			SetError();
+			return;
+		}
+		FMemoryWriter::Serialize(Data, Size);
+	}
+
+private:
+	const TArray<uint8>& Bulk;
+	const int64 Limit;
+};
+
+/// Native buffer sizes exclude archive headers and sampling tables.
+struct FLodBuffers
+{
+	uint32 BufferBytes = 0;
+	uint32 IndexBytes = 0;
+	uint32 DepthBytes = 0;
+	uint32 ReversedBytes = 0;
+	bool bRayTracing;
+	bool bMirrored;
+	bool bWeighted;
+	EIndexBufferStride::Type Stride;
+
+	FLodBuffers(const FLod& Lod, const FHeader& Header, const FModPlatformProfile& Profile)
+	    : bRayTracing((Header.Flags & EMeshFlags::RayTracing) && Profile.bRayTracing),
+	      bMirrored((Lod.Layout & Reversed) != 0), bWeighted((Header.Flags & Sampling) != 0),
+	      Stride(Profile.Platform == TEXT("Android") ? EIndexBufferStride::Force32Bit : EIndexBufferStride::AutoDetect)
+	{
+	}
+
+	uint8 Omitted() const
+	{
+		return (bRayTracing ? 0 : 8) | (bMirrored ? 0 : 4);
+	}
+
+	void Write(FArchive& Ar, const FLod& Lod, const FGeometry& Geometry)
+	{
+		WriteStripFlags(Ar, Omitted());
+		BufferBytes = BuildVertices(Ar, Lod, Geometry);
+		IndexBytes = WriteIndices(Ar, Geometry.Indices, Stride);
+		if (bMirrored)
+		{
+			ReversedBytes = WriteIndices(Ar, ReverseWinding(Geometry.Indices, Geometry), Stride);
+		}
+		TArray<uint32> DepthIndices;
+		if (Lod.Layout & Depth)
+		{
+			DepthIndices = BuildDepthIndices(Geometry);
+		}
+		DepthBytes = WriteIndices(Ar, DepthIndices, Stride);
+		if (bMirrored)
+		{
+			ReversedBytes += WriteIndices(Ar, ReverseWinding(DepthIndices, Geometry), Stride);
+		}
+		if (bRayTracing)
+		{
+			// An empty offline record requests a BLAS build from this geometry.
+			FRayTracingGeometryOfflineDataHeader NoOfflineData;
+			Ar << NoOfflineData;
+			TArray<uint8> Empty;
+			Empty.BulkSerialize(Ar);
+		}
+		BuildSamplers(Ar, Geometry, bWeighted);
+		BufferBytes += IndexBytes + DepthBytes + ReversedBytes;
+	}
+};
+
+static bool WriteLod(FArchive& Native, FLod& Lod, FGeometry& Geometry, const FHeader& Header,
+                     const FModPlatformProfile& Profile, FResourceArtifact* External)
+{
+	FLodBuffers Buffers(Lod, Header, Profile);
+	WriteStripFlags(Native, Buffers.Omitted());
 	bool bRemoved = false;
-	bool bInline = true;
-	Native << Geometry.Sections << Lod.SourceBounds << Lod.MaxDeviation << bRemoved << bInline << bHasGeometry;
-	WriteStripFlags(Native, Omitted);
-	uint32 BufferBytes = BuildVertices(Native, Lod, Geometry);
-	// Avoid 16-bit device expansion issues on Android by selecting the wider format at specialization.
-	const auto Stride =
-	    Profile.Platform == TEXT("Android") ? EIndexBufferStride::Force32Bit : EIndexBufferStride::AutoDetect;
-	BufferBytes += WriteIndices(Native, Geometry.Indices, Stride);
-	uint32 ReversedBytes = bMirrored ? WriteIndices(Native, ReverseWinding(Geometry.Indices), Stride) : 0;
-	TArray<uint32> DepthIndices;
-	if (Lod.Layout & Depth)
+	bool bInline = External == nullptr;
+	bool bOwnsGeometry = false;
+	Native << Geometry.Sections << Lod.SourceBounds << Lod.MaxDeviation << bRemoved << bInline << bOwnsGeometry;
+	if (Native.IsError())
 	{
-		DepthIndices = BuildDepthIndices(Geometry);
+		return false;
 	}
-	uint32 DepthBytes = WriteIndices(Native, DepthIndices, Stride);
-	if (bMirrored)
+	if (External)
 	{
-		ReversedBytes += WriteIndices(Native, ReverseWinding(DepthIndices), Stride);
+		// The bulk size includes target-dependent strides and archive fields.
+		// Encode once and release the source before appending the payload.
+		TArray<uint8> Payload;
+		FMeshWriter Writer(Payload, External->Bulk, Native.Tell() + ExternalBulkHeaderSize);
+		Buffers.Write(Writer, Lod, Geometry);
+		Geometry = FGeometry{};
+		auto Append = [&](FArchive& Bulk)
+		{
+			Bulk.Serialize(Payload.GetData(), Payload.Num());
+			return !Bulk.IsError();
+		};
+		if (Writer.IsError() || !WriteExternalBulk(Native, *External, Payload.Num(), Append))
+		{
+			return false;
+		}
+		WriteAvailability(Native, Lod, Buffers.IndexBytes, Buffers.DepthBytes);
 	}
-	if (bHasGeometry)
+	else
 	{
-		// A default offline header with zero data requests a normal runtime BLAS build from the geometry.
-		FRayTracingGeometryOfflineDataHeader NoOfflineData;
-		Native << NoOfflineData;
-		TArray<uint8> Empty;
-		Empty.BulkSerialize(Native);
+		Buffers.Write(Native, Lod, Geometry);
 	}
-	BuildSamplers(Native, Geometry, (Header.Flags & Sampling) != 0);
-	BufferBytes += DepthBytes + ReversedBytes;
-	Native << BufferBytes << DepthBytes << ReversedBytes;
+	Native << Buffers.BufferBytes << Buffers.DepthBytes << Buffers.ReversedBytes;
+	return !Native.IsError();
 }
 
-static void WriteRayTracing(FArchive& Native, bool bUseProxy, int32 Count)
+// A proxy shares vertex and index buffers with the rendering LOD, but
+// owns its ray tracing geometry. Its stream contains just the empty BVH
+// byte count when the target renderer must build the acceleration data.
+static bool WriteRayTracing(FArchive& Native, FResourceArtifact& Image, bool bUseProxy, int32 Count)
 {
 	Native << bUseProxy;
-	if (bUseProxy)
+	if (!bUseProxy)
 	{
-		WriteStripFlags(Native);
-		bool bUseRenderingLods = true;
-		Native << bUseRenderingLods << Count;
-		for (int32 Id = 0; Id < Count; ++Id)
-		{
-			// Rendering LODs own the buffers and the runtime geometry. The proxy binds them by matching index.
-			bool bOwnBuffers = false;
-			bool bOwnGeometry = false;
-			bool bInlined = true;
-			Native << bOwnBuffers << bOwnGeometry << bInlined;
-		}
+		return !Native.IsError();
 	}
+
+	WriteStripFlags(Native);
+	bool bUseRenderingLods = true;
+	Native << bUseRenderingLods << Count;
+	for (int32 Id = 0; Id < Count; ++Id)
+	{
+		bool bOwnBuffers = false;
+		bool bOwnGeometry = true;
+		bool bInlined = false;
+		Native << bOwnBuffers << bOwnGeometry << bInlined;
+		uint32 Size = sizeof(uint32);
+		uint32 Offset = 0;
+		auto WriteEmptyGeometry = [](FArchive& Bulk)
+		{
+			uint32 Bytes = 0;
+			Bulk << Bytes;
+			return !Bulk.IsError();
+		};
+		if (!WriteExternalBulk(Native, Image, Size, WriteEmptyGeometry))
+		{
+			return false;
+		}
+		FRayTracingGeometryOfflineDataHeader Offline;
+		Native << Size << Offset << Offline;
+	}
+	return !Native.IsError();
 }
 
-static bool BuildRenderData(FArchive& Source, FArchive& Native, const FModPlatformProfile& Profile, FString& Error)
+static bool BuildRenderData(FArchive& Source, uint32 SlotVersion, FResourceArtifact& Image,
+                            const FModPlatformProfile& Profile, FString& Error)
 {
 	FHeader Header;
 	const FString Platform = Profile.Platform == TEXT("Win64") ? TEXT("Windows") : Profile.Platform;
@@ -273,6 +385,23 @@ static bool BuildRenderData(FArchive& Source, FArchive& Native, const FModPlatfo
 		Error = TEXT("Invalid static mesh header or unknown target platform.");
 		return false;
 	}
+	int32 Streamed = 0;
+	if (SlotVersion == StaticMeshIR::StreamableVersion)
+	{
+		StaticMeshIR::FStreaming Streaming;
+		if (!Streaming.Serialize(Source, Header))
+		{
+			Error = TEXT("Invalid static mesh LOD streaming description.");
+			return false;
+		}
+		Streamed = StreamedLodCount(Header, Streaming, Target, Profile);
+		if (Streamed < 0 || Streamed >= Header.LodCount)
+		{
+			Error = TEXT("A static mesh requires at least one resident LOD.");
+			return false;
+		}
+	}
+	FMeshWriter Native(Image.Bytes, Image.Bulk, 0);
 	if (Profile.bKeepMobileMinLOD)
 	{
 		Native << Header.MobileBias;
@@ -290,15 +419,24 @@ static bool BuildRenderData(FArchive& Source, FArchive& Native, const FModPlatfo
 			return false;
 		}
 		Sizes[Index] = Lod.ScreenSizes[Target];
-		WriteLod(Native, Lod, Geometry, Header, Profile);
+		if (!WriteLod(Native, Lod, Geometry, Header, Profile, Index < Streamed ? &Image : nullptr))
+		{
+			Error = FString::Printf(TEXT("Cannot write static mesh buffers at LOD %d."), Index);
+			return false;
+		}
 	}
-	uint8 InlineCount = static_cast<uint8>(Header.LodCount);
+	uint8 InlineCount = static_cast<uint8>(Header.LodCount - Streamed);
 	Native << InlineCount;
 	if (!BuildNanite(Source, Native, Profile, Error))
 	{
 		return false;
 	}
-	WriteRayTracing(Native, Profile.bRayTracing && (Header.Flags & EMeshFlags::RayTracing), Header.LodCount);
+	if (!WriteRayTracing(Native, Image, Profile.bRayTracing && (Header.Flags & EMeshFlags::RayTracing),
+	                     Header.LodCount))
+	{
+		Error = TEXT("Cannot write static mesh ray tracing proxy data.");
+		return false;
+	}
 	if (!BuildLighting(Source, Native, Header.LodCount, Profile, Error))
 	{
 		return false;
@@ -311,6 +449,11 @@ static bool BuildRenderData(FArchive& Source, FArchive& Native, const FModPlatfo
 		Native << bCooked << ScreenSize;
 	}
 	WriteStripFlags(Native);
+	if (Native.IsError() || Native.Tell() != Image.Bytes.Num())
+	{
+		Error = TEXT("Static mesh render data is incomplete or exceeds the resource budget.");
+		return false;
+	}
 	return true;
 }
 } // namespace StaticMeshBuilder
@@ -318,23 +461,22 @@ static bool BuildRenderData(FArchive& Source, FArchive& Native, const FModPlatfo
 bool BuildStaticMesh(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
                      FString& Error)
 {
-	if (Slot.Kind != TEXT("StaticMesh") || Slot.Version != StaticMeshIR::Version || !Slot.Dependencies.IsEmpty() ||
-	    Slot.Input.IsEmpty() || Slot.Input.Num() > StaticMeshIR::MaxBytes)
+	if (Slot.Kind != TEXT("StaticMesh") ||
+	    (Slot.Version != StaticMeshIR::Version && Slot.Version != StaticMeshIR::StreamableVersion) ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > StaticMeshIR::MaxBytes)
 	{
 		Error = TEXT("Invalid static mesh slot version, dependencies or length.");
 		return false;
 	}
 	FMemoryReaderView Source(MakeArrayView(Slot.Input), true);
 	FResourceArtifact Image;
-	FMemoryWriter Native(Image.Bytes, true);
-	Native.SetFilterEditorOnly(true);
-	if (!StaticMeshBuilder::BuildRenderData(Source, Native, Profile, Error))
+	if (!StaticMeshBuilder::BuildRenderData(Source, Slot.Version, Image, Profile, Error))
 	{
 		return false;
 	}
-	if (Source.IsError() || !Source.AtEnd() || Native.IsError() || Native.Tell() > MaxSectionSize)
+	if (Source.IsError() || !Source.AtEnd())
 	{
-		Error = TEXT("Static mesh render data is truncated, ambiguous or oversized.");
+		Error = TEXT("Static mesh input is truncated or has trailing bytes.");
 		return false;
 	}
 	Out = MoveTemp(Image);

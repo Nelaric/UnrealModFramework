@@ -6,6 +6,7 @@
 
 #include "Animation/ModAnimationValidation.h"
 #include "Audio/ModAudioFormat.h"
+#include "ModStaticMeshFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Serialization/MemoryReader.h"
 #include "Texture/ModMediaValidation.h"
@@ -337,6 +338,46 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 	return !Reader.IsError() && bVirtual == (Description.TileSize != 0) && (!bHighQuality || bHasHighQualitySetting);
 }
 
+bool AllowsStaticMeshStreaming(const FPortablePackage& Package, const FPortableExport& Object,
+                               TConstArrayView<FPropertySpan> Spans)
+{
+	// Omitted residency flags must inherit the native mesh defaults.
+	if (Object.Class >= 0 || Object.Template >= 0 || Object.Super || Object.ScriptStart)
+	{
+		return false;
+	}
+	const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
+	if (Defaults.Outer != Package.Imports[-Object.Class - 1].Outer || Defaults.ClassPackage != TEXT("/Script/Engine") ||
+	    Defaults.ClassName != TEXT("StaticMesh") || Defaults.ObjectName != TEXT("Default__StaticMesh"))
+	{
+		return false;
+	}
+	for (const FPropertySpan& Span : Spans)
+	{
+		if (Span.Number || Span.bSkipped)
+		{
+			continue;
+		}
+		// Both source settings are editor-only. The resource carries
+		// their sole runtime representation.
+		if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase) ||
+		    Span.Name.Equals(TEXT("NumStreamedLODs"), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		if (Span.Name.Equals(TEXT("NeverStream"), ESearchCase::IgnoreCase) ||
+		    Span.Name.Equals(TEXT("bAllowCPUAccess"), ESearchCase::IgnoreCase) ||
+		    Span.Name.Equals(TEXT("bGlobalForceMipLevelsToBeResident"), ESearchCase::IgnoreCase))
+		{
+			if (Span.Type != TEXT("BoolProperty") || Span.ArrayIndex || Span.bBoolValue)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 bool CheckNavigation(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans)
 {
 	// UE defaults to gathering convex geometry. A delta can instead
@@ -404,6 +445,12 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 		if (Slot.Kind == TEXT("Physics") && !CheckCollisionMode(Package, Slot, Spans))
 		{
 			Error = TEXT("The body collision rule disagrees with its geometry.");
+			return false;
+		}
+		if (Slot.Kind == TEXT("StaticMesh") && Slot.Version == StaticMeshIR::StreamableVersion &&
+		    !AllowsStaticMeshStreaming(Package, Object, Spans))
+		{
+			Error = TEXT("Static mesh properties require resident LODs.");
 			return false;
 		}
 		if (Slot.Kind == TEXT("Texture") && !CheckTextureProperties(Package, Object, Slot, Spans))

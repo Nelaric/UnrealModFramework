@@ -43,6 +43,10 @@ struct FModPlatformProfile
 	int32 MaxTextureDimension = 0;
 	/// Desktop mesh protocol includes the optional mobile minimum LOD.
 	bool bKeepMobileMinLOD = false;
+	/// The host manager can stream static mesh buffers from mounted packages.
+	bool bStaticMeshStreaming = false;
+	/// Lowercase LOD group to default streamed count. INDEX_NONE disables it.
+	TMap<FString, int32> StaticMeshStreamedLods;
 	/// Hardware ray tracing is enabled for this host.
 	bool bRayTracing = false;
 	/// Target supports native distance field volume data.

@@ -9,11 +9,15 @@
 #include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
+#include "Engine/StreamableRenderAsset.h"
 #include "Engine/Texture.h"
 #include "GPUSkinPublicDefs.h"
 #include "GPUSkinVertexFactory.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/Parse.h"
+#include "ModStaticMeshFormat.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PixelFormat.h"
 #include "RHI.h"
@@ -48,6 +52,37 @@ void CaptureMeshSettings(FModPlatformProfile& Profile)
 	Profile.UnlimitedInfluencesThreshold =
 	    ReadProfileSetting(TEXT("r.GPUSkin.UnlimitedBoneInfluencesThreshold"), EXTRA_BONE_INFLUENCES);
 	Profile.RecomputeTangents = ReadProfileSetting(TEXT("r.SkinCache.RecomputeTangents"), 2);
+}
+
+void CaptureStaticMeshStreaming(FModPlatformProfile& Profile, const FStreamingManagerCollection* Streaming)
+{
+	if (!Streaming || !ReadProfileSetting(TEXT("r.MeshStreaming"), 0) ||
+	    !Streaming->IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::StaticMesh) || !GConfig ||
+	    GEngineIni.IsEmpty())
+	{
+		return;
+	}
+
+	// Read the merged host settings. The editor that built the portable
+	// asset can have a different set of platforms and LOD groups.
+	const FConfigSection* Groups = GConfig->GetSection(TEXT("StaticMeshLODSettings"), false, GEngineIni);
+	if (!Groups)
+	{
+		return;
+	}
+
+	Profile.bStaticMeshStreaming = true;
+	for (const auto& Entry : *Groups)
+	{
+		const FString Settings = Entry.Value.GetValue();
+		bool bSupported = false;
+		int32 Count = 0;
+		FParse::Bool(*Settings, TEXT("bSupportLODStreaming="), bSupported);
+		FParse::Value(*Settings, TEXT("MaxNumStreamedLODs="), Count);
+		// A disabled named group must not inherit an enabled None group.
+		const int32 Limit = bSupported ? FMath::Clamp(Count, 0, StaticMeshIR::MaxLods - 1) : INDEX_NONE;
+		Profile.StaticMeshStreamedLods.Add(Entry.Key.ToString().ToLower(), Limit);
+	}
 }
 
 void CaptureRenderSettings(FModPlatformProfile& Profile)
@@ -92,6 +127,7 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 	// Capture the manager's decision after platform and command-line
 	// overrides. A worker must not create or query the streaming manager.
 	const FStreamingManagerCollection* Streaming = IStreamingManager::Get_Concurrent();
+	CaptureStaticMeshStreaming(Profile, Streaming);
 	Profile.bTextureStreaming = GRHISupportsTextureStreaming && Streaming && Streaming->IsTextureStreamingEnabled();
 	if (Profile.bTextureStreaming)
 	{

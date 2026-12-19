@@ -129,16 +129,19 @@ bool Materials(FReader& Reader, int32 Expected, bool bSkinned)
 
 bool CheckStaticMesh(FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 {
-	if (Slot.Kind != TEXT("StaticMesh") || Slot.Version != StaticMeshIR::Version ||
-	    Slot.Input.Num() > StaticMeshIR::MaxBytes)
+	const bool bStreamable = Slot.Version == StaticMeshIR::StreamableVersion;
+	if (Slot.Kind != TEXT("StaticMesh") || (Slot.Version != StaticMeshIR::Version && !bStreamable) ||
+	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > StaticMeshIR::MaxBytes)
 	{
 		return false;
 	}
 	FMemoryReader Source(Slot.Input, true);
 	StaticMeshIR::FHeader Header;
+	StaticMeshIR::FStreaming Streaming;
 	int32 Body, Navigation, Count;
-	if (!Header.Serialize(Source) || !StripFlags(Reader) || !Word(Reader, 1) || !Reader.Object(Body) ||
-	    !Reader.Object(Navigation) || !Reader.Skip(16) || !Reader.Read(Count) || Count < 0 || Count > MAX_uint16)
+	if (!Header.Serialize(Source) || (bStreamable && !Streaming.Serialize(Source, Header)) || !StripFlags(Reader) ||
+	    !Word(Reader, 1) || !Reader.Object(Body) || !Reader.Object(Navigation) || !Reader.Skip(16) ||
+	    !Reader.Read(Count) || Count < 0 || Count > MAX_uint16)
 	{
 		return false;
 	}

@@ -58,6 +58,19 @@ void StaticMeshSettings(const FModPlatformProfile& Profile, TArray<FString>& Fie
 	Fields.Add(LexToString(Profile.bNanite));
 	Fields.Add(LexToString(Profile.bLumen));
 	Fields.Add(LexToString(Profile.bDistanceFields));
+	Fields.Add(LexToString(Profile.bStaticMeshStreaming));
+	if (Profile.bStaticMeshStreaming)
+	{
+		// Normalize config order before hashing the effective group limits.
+		TArray<FString> Groups;
+		Profile.StaticMeshStreamedLods.GenerateKeyArray(Groups);
+		Groups.Sort();
+		for (const FString& Group : Groups)
+		{
+			Fields.Add(Group);
+			Fields.Add(LexToString(Profile.StaticMeshStreamedLods.FindChecked(Group)));
+		}
+	}
 }
 
 void SkeletalMeshSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
@@ -120,7 +133,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("Texture"), 6, BuildTexture, TextureSettings},
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
-    {TEXT("StaticMesh"), 1, BuildStaticMesh, StaticMeshSettings},
+    {TEXT("StaticMesh"), 2, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 2, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 2, BuildAudio, AudioSettings},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},

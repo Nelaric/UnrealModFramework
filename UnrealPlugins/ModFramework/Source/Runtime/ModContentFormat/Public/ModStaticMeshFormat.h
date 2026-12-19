@@ -9,6 +9,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/StringConv.h"
 
 /** @brief Versioned static mesh slot protocol. No field stores a native
  * buffer stride or process name index.
@@ -17,6 +18,10 @@ namespace ModContent::StaticMeshIR
 {
 /// Schema for the ordered mesh, LOD, section and auxiliary streams.
 inline constexpr uint32 Version = 1;
+/// Adds the group and per-platform LOD limits after the common header.
+inline constexpr uint32 StreamableVersion = 2;
+/// Select the maximum number of streamed LODs from the host's LOD group.
+inline constexpr uint8 GroupDefault = 255;
 /** @brief Hard limit in bytes for one mesh representation, including
  * auxiliary records.
  */
@@ -251,6 +256,93 @@ inline bool TransferBytes(FArchive& Ar, TArray<uint8>& Bytes, int32 Limit)
 	}
 	return !Ar.IsError();
 }
+
+/** @brief Optional streaming intent following the version two header.
+ * @details The full LOD pyramid follows this record. The game applies
+ * its own group settings when deciding which LODs to stream.
+ */
+struct FStreaming
+{
+	/// Lowercase LOD group key, including "none" for the default group.
+	FString Group;
+	/// Streamable LOD counts or GroupDefault, in Platforms order.
+	uint8 Limits[UE_ARRAY_COUNT(Platforms)]{};
+
+	/** @brief Reports whether a platform allows deferred LOD loading.
+	 * @return True if any platform allows streaming or inherits the group.
+	 */
+	bool IsRequested() const
+	{
+		for (uint8 Limit : Limits)
+		{
+			if (Limit)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @brief Transfers a bounded group name and the per-platform limits.
+	 * @param Ar Portable stream positioned immediately after the header.
+	 * @param Header Validated descriptor of the mesh.
+	 * @return False on invalid encoding, truncation or inconsistent limits.
+	 * @post On success at least the coarsest LOD stays resident.
+	 */
+	bool Serialize(FArchive& Ar, const FHeader& Header)
+	{
+		if (Header.LodCount < 2)
+		{
+			return false;
+		}
+		TArray<uint8> Bytes;
+		if (Ar.IsSaving())
+		{
+			if (Group.IsEmpty() || Group.Len() >= NAME_SIZE)
+			{
+				return false;
+			}
+			const FTCHARToUTF8 Encoded(*Group, Group.Len());
+			Bytes.Append(reinterpret_cast<const uint8*>(Encoded.Get()), Encoded.Length());
+		}
+		if (!TransferBytes(Ar, Bytes, 4 * NAME_SIZE) || Bytes.IsEmpty() || Bytes.Contains(0))
+		{
+			return false;
+		}
+
+		// Conversion can replace invalid code points. Reject lossy keys
+		// before they can select another group in the host configuration.
+		const FUTF8ToTCHAR Decoded(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
+		if (Ar.IsLoading())
+		{
+			const FTCHARToUTF8 Encoded(Decoded.Get(), Decoded.Length());
+			if (Encoded.Length() != Bytes.Num() || FMemory::Memcmp(Encoded.Get(), Bytes.GetData(), Bytes.Num()) != 0)
+			{
+				return false;
+			}
+			Group = FString(Decoded.Length(), Decoded.Get());
+		}
+		else if (Decoded.Length() != Group.Len() || FMemory::Memcmp(Decoded.Get(), *Group, Group.Len() * sizeof(TCHAR)))
+		{
+			return false;
+		}
+		if (Group.Len() >= NAME_SIZE || !Group.Equals(Group.ToLower(), ESearchCase::CaseSensitive) ||
+		    !FName::IsValidXName(*Group, INVALID_NAME_CHARACTERS TEXT("=")))
+		{
+			return false;
+		}
+
+		for (uint8& Limit : Limits)
+		{
+			Ar << Limit;
+			if (Ar.IsError() || (Limit != GroupDefault && Limit >= Header.LodCount))
+			{
+				return false;
+			}
+		}
+		return IsRequested();
+	}
+};
 
 /// One surface cache card expressed by its local basis and extents.
 struct FCard

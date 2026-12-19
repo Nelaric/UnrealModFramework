@@ -56,6 +56,12 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Mixed | All declared executors must be present. A mismatched cook target, incompatible portable contract or failed native build rejects the entire package before execution. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
 
+## Portable static meshes
+
+Revision 2 static mesh resources retain all LOD geometry, the asset's LOD group and its per-platform streaming limits. The game applies its existing UE mesh streaming setting and static mesh group rules to decide which detailed LODs to load on demand from Pak or IoStore. The coarsest LOD always stays resident. When streaming is disabled or the group does not support it, the game keeps every LOD resident.
+
+Revision 1 resources still load fully resident. Single-LOD assets and meshes that require CPU access or explicit residency continue to use revision 1. Mod authors do not need to select a container or target device.
+
 ## Portable skeletal meshes
 
 The game fits each LOD to the renderer's bone limit per draw. Sections within that limit keep their layout. For larger sections the game removes unused bones, then splits draws in triangle order when necessary. Vertices shared by multiple draws retain their skin weights, alternate weight profiles, attributes, cloth mappings, morph deltas and material overrides. Existing revision 1 mesh resources use this path automatically.
