@@ -29,6 +29,11 @@ from test_metadata_bundle import (  # noqa: E402
 )
 
 EXPORT_HEADERS = ROOT / "UnrealPlugins/ModFramework/Source/Runtime/ExportMetadata/Public"
+MOD_HOST = EXPORT_HEADERS.parents[1] / "ModHost"
+AUTHORING = {
+    "Blueprint": {"directory": str(MOD_HOST / "ModBP/Authoring"), "adapter": "Mod::Editor::FBlueprintAuthoring"},
+    "Wasm": {"directory": str(MOD_HOST / "ModWASM/Authoring"), "adapter": "Mod::Editor::FWasmAuthoring"},
+}
 
 
 def write_json(path, document):
@@ -176,7 +181,8 @@ def verify_in_process_hooks(root, args):
         "outputDirectory": str(output),
         "libclang": str(args.libclang),
         "metadataOptions": options,
-        "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModHost/ModLoader/Public"),
+        "lifecycleSource": str(MOD_HOST / "ModEnv/Public"),
+        "authoring": AUTHORING,
     }
     request = write_json(root / "Generation.json", document)
     generate = generate_command(args.modtool, request)
@@ -184,6 +190,7 @@ def verify_in_process_hooks(root, args):
     manifest = output / "Game.generated-artifacts.json"
     source_map = output / "Diagnostics/HookSources.json"
     before = manifest.read_bytes()
+    assert json.loads(before)["authoring"] == AUTHORING
     modified = manifest.stat().st_mtime_ns
     rewritten = source_map.read_bytes()
     assert [Path(entry["source"]).name for entry in json.loads(rewritten)["units"]] == ["Alpha.cpp", "Beta.cpp"]
@@ -973,7 +980,8 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
             "outputDirectory": str(generated),
             "libclang": str(args.libclang),
             "metadataOptions": options,
-            "lifecycleSource": str(EXPORT_HEADERS.parents[1] / "ModHost/ModLoader/Public"),
+            "lifecycleSource": str(MOD_HOST / "ModEnv/Public"),
+            "authoring": AUTHORING,
         },
     )
     generate = generate_command(args.modtool, request)
@@ -1001,6 +1009,10 @@ def verify(root, args, platform, arch, triple, apple_platform=None):
         run(generate)
         sdk = json.loads(contract_file.read_bytes())
         assert sdk["connectionDescriptor"] == "Contract/PublishedNative.clientabi.json", sdk
+        assert sdk["modLifecycle"]["module"] == "ModEnv", sdk
+        assert sdk["sdkCallVersion"] == sdk["catalog"]["version"] == 1, sdk
+        assert sdk["catalog"]["channels"] == sdk["extensions"], sdk
+        assert sdk["wasm"]["version"] == 1 and sdk["wasm"]["module"] == "umf.v1", sdk
         assert (generated / "Client/PublishedNativeModClient/PublishedNativeModClient.modclient.cpp").is_file()
         settings.unlink()
         run(generate)

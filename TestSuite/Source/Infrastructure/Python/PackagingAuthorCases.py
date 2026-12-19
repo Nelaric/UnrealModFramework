@@ -40,12 +40,73 @@ endforeach()
         run(["cmake", f"-Dresources={resources}", f"-Dsdk={sdk}", "-P", stage], cwd=root), "Stage packager sources"
     )
 
+    # The editor distribution cannot build a game. Use the same Wasm adapter and
+    # reflected ModEnv service declarations as the generated author SDK.
+    modules = sdk / "Source"
+    packaging = modules / "DevelopmentEditor/Private/Packaging"
+    mod_host = runtime / "Source/Runtime/ModHost"
+    shutil.copytree(mod_host / "ModWASM/Authoring", packaging / "Adapters/Wasm")
+    (packaging / "ModAuthoringRegistry.inl").write_text(
+        """#include "Adapters/Wasm/Adapter.h"
+namespace Mod::Editor
+{
+void FModAuthoring::Load()
+{
+    Register(TEXT("Wasm"), TEXT("Resources/Authoring/Wasm"), MakeUnique<FWasmAuthoring>());
+}
+}
+""",
+        encoding="utf-8",
+    )
+    env_module = modules / "ModEnv"
+    (env_module / "Public").mkdir(parents=True)
+    (env_module / "Private").mkdir()
+    shutil.copy2(mod_host / "ModEnv/Public/ModServiceLibrary.h", env_module / "Public")
+    (env_module / "ModEnv.Build.cs").write_text(
+        """using UnrealBuildTool;
+public class ModEnv : ModuleRules
+{
+    public ModEnv(ReadOnlyTargetRules target) : base(target)
+    {
+        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    generator = (runtime / "Tools/Source/SDK/Generation/SDKPluginGenerator.cpp").read_text(encoding="utf-8-sig")
+    service_source = next(
+        block.split(')UMF";', 1)[0]
+        for block in generator.split('R"UMF(')[1:]
+        if block.lstrip().startswith('#include "ModServiceLibrary.h"')
+    )
+    (env_module / "Private/ModServiceLibrary.cpp").write_text(
+        service_source + '\n#include "Modules/ModuleManager.h"\nIMPLEMENT_MODULE(FDefaultModuleImpl, ModEnv);\n',
+        encoding="utf-8",
+    )
+    rules = modules / "DevelopmentEditor/DevelopmentEditor.Build.cs"
+    rules.write_text(
+        rules.read_text(encoding="utf-8-sig").replace('"CoreUObject",', '"CoreUObject", "ModEnv",'),
+        encoding="utf-8",
+    )
+
     operation = "hook/ue.common.modtestactor/change-value"
     signature = digest(operation.encode("ascii"))
     prefix = "umf_create_"
     settings = json.dumps(
         {
             "sdkVersion": "1.0.0",
+            "sdkCallVersion": 1,
+            "catalog": {
+                "version": 1,
+                "types": [],
+                "operations": [],
+                "services": [],
+                "channels": [
+                    {"id": operation, "kind": "Hook", "signatureHash": signature, "inputType": "int32", "post": True}
+                ],
+            },
             "gameProject": {"projectName": "TestSuite"},
             "extensions": [{"id": operation, "signatureHash": signature}],
             "types": [],
@@ -87,7 +148,10 @@ template<class F> bool DescribeBlueprintClass(const UClass*, FString&, FString&,
                 "FileVersion": 3,
                 "Version": 1,
                 "EnabledByDefault": True,
-                "Modules": [{"Name": "DevelopmentEditor", "Type": "Editor", "LoadingPhase": "Default"}],
+                "Modules": [
+                    {"Name": "ModEnv", "Type": "Runtime", "LoadingPhase": "Default"},
+                    {"Name": "DevelopmentEditor", "Type": "Editor", "LoadingPhase": "Default"},
+                ],
             }
         )
     )
@@ -103,7 +167,7 @@ template<class F> bool DescribeBlueprintClass(const UClass*, FString&, FString&,
     includes.mkdir(parents=True)
     (includes / "ModTestActor.h").write_text('#pragma once\n#include "GameNativeSDK.h"\n', encoding="utf-8")
     (includes / "GameNativeSDK.h").write_text('#pragma once\n#include "ModExtensionABI.h"\n', encoding="utf-8")
-    shutil.copy2(runtime / "Source/Runtime/ModHost/ModLoader/Public/ModExtensionABI.h", includes)
+    shutil.copy2(mod_host / "ModEnv/Public/ModExtensionABI.h", includes)
     (includes / "ModWasmTypes.json").write_bytes(
         encode(
             {
@@ -278,35 +342,46 @@ def package(context, project, *, extensions=None, env=None):
 
 
 def read_wasm_package(archive):
-    """Verify the v7 shared program and its hashes independently of the package writer."""
+    """Independently verify the v1 program index, byte ranges and adapter metadata."""
     header = struct.Struct("<8sHHI5Q")
     with archive.open("rb") as stream:
         magic, version, flags, size, start, length, offset, index_size, total = header.unpack(stream.read(header.size))
         expect_equal(
-            (magic, version, flags, size, start), (b"UMFMOD\0\0", 7, 0, header.size, header.size), "Mod header"
+            (magic, version, flags, size, start), (b"UMFMOD\0\0", 1, 0, header.size, header.size), "Mod header"
         )
         expect_equal(total, archive.stat().st_size, "Archive byte count")
         expect_equal(offset + index_size, total, "Final archive index")
         require(0 < length <= 1024 * 1024 and 0 < index_size <= 64 * 1024 * 1024, "Invalid JSON section size")
-        require(8 <= offset - start - length <= 64 * 1024 * 1024, "Invalid WASM section size")
+        require(8 <= offset - start - length <= 64 * 1024 * 1024, "Invalid program section size")
         raw = stream.read(length)
-        program = stream.read(offset - start - length)
+        stream.seek(offset)
         index = json.loads(stream.read(index_size))
-    expect_equal(program[:8], b"\0asm\1\0\0\0", "Core WASM binary")
+        expect_equal(set(index), {"manifestSha256", "programs"}, "Only program files in a code-only Mod")
+        expect_equal(index["manifestSha256"], digest(raw), "Manifest SHA-256")
+        stream.seek(start + length)
+        programs = {}
+        for entry in index["programs"]:
+            expect_equal(set(entry), {"executorId", "path", "size", "sha256"}, "Program index fields")
+            expect_equal(entry["executorId"], "Wasm", "Program executor")
+            path, length = entry["path"], entry["size"]
+            require(path not in programs, f"Duplicate program file {path}")
+            require(type(length) is int and 0 < length <= offset - stream.tell(), f"Invalid program size for {path}")
+            payload = stream.read(length)
+            expect_equal(len(payload), length, f"Program byte count for {path}")
+            expect_equal(digest(payload), entry["sha256"], f"Program SHA-256 for {path}")
+            programs[path] = payload
+        expect_equal(stream.tell(), offset, "Every program byte belongs to exactly one declared file")
+    expect_equal(set(programs), {"Main.wasm", "Program.json"}, "Wasm module and adapter metadata only")
+    expect_equal(programs["Main.wasm"][:8], b"\0asm\1\0\0\0", "Core WASM binary")
     expect_equal(
-        index,
-        {
-            "manifestSha256": digest(raw),
-            "wasm": {"path": "Code/Main.wasm", "size": len(program), "sha256": digest(program)},
-        },
-        "Exactly one portable WASM payload with no native images or cooked content",
+        json.loads(programs["Program.json"]), {"target": "wasm32", "module": "umf.v1", "abiVersion": 1}, "WASM ABI"
     )
     manifest = json.loads(raw)
     require("target" not in manifest, "A code-only Mod must not declare a cook target")
-    expect_equal((manifest["format"], manifest["schemaVersion"]), ("UMF.ModPackage", 7), "Manifest identity")
-    expect_equal(manifest["wasmProgram"], {"target": "wasm32", "module": "umf.v1", "abiVersion": 1}, "WASM ABI")
+    require("wasmProgram" not in manifest, "Wasm metadata belongs in the executor's program files")
+    expect_equal((manifest["format"], manifest["schemaVersion"]), ("UMF.ModPackage", 1), "Manifest identity")
     (implementation,) = manifest["implementations"]
-    expect_equal(implementation["executorKind"], "Wasm", "C++ implementation backend")
+    expect_equal(implementation["executorId"], "Wasm", "C++ implementation backend")
     expect_equal(implementation["entry"], "umf_create_UAuthorProbeHook", "Generated WASM factory")
     return manifest
 

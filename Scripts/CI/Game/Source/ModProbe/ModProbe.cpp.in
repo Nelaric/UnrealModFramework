@@ -145,16 +145,33 @@ bool LoadMods(UGameInstance& Game, const FString& Directory, const TArray<FStrin
 			return false;
 		}
 		const auto Result = Cases.Load(Data, Policy);
+		const auto HasWasmFile = [&](const TCHAR* Path)
+		{
+			return Result.Package.ProgramFiles.ContainsByPredicate(
+			    [Path](const Mod::Loader::FModProgramFile& File)
+			    {
+				    return File.ExecutorId.Equals(TEXT("Wasm"), ESearchCase::CaseSensitive) &&
+				           File.Path.Equals(Path, ESearchCase::CaseSensitive) && !File.Bytes.IsEmpty();
+			    });
+		};
 		if (!Result.IsSuccess() || Result.Package.ArchiveSha256 != Plan[Index] ||
-		    Result.Package.PackageNames.IsEmpty() == bMixed || Result.Package.WasmCode.IsEmpty())
+		    Result.Package.PackageNames.IsEmpty() == bMixed || !HasWasmFile(TEXT("Main.wasm")) ||
+		    !HasWasmFile(TEXT("Program.json")))
 		{
 			UE_LOG(LogTemp, Error, TEXT("Failed to load %s: %s"), *Name, *Result.Detail);
 			return false;
 		}
-		if (bMixed && !Result.Package.Implementations.ContainsByPredicate(
-		                  [](const auto& Item) { return Item.ExecutorKind == TEXT("Blueprint"); }))
+		const auto HasImplementation = [&](const TCHAR* Executor)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Mixed Mod did not declare its Blueprint."));
+			return Result.Package.Implementations.ContainsByPredicate(
+			    [Executor](const Mod::Loader::FModImplementation& Item)
+			    {
+				    return Item.ExecutorId.Equals(Executor, ESearchCase::CaseSensitive) && !Item.Entry.IsEmpty();
+			    });
+		};
+		if (!HasImplementation(TEXT("Wasm")) || HasImplementation(TEXT("Blueprint")) != bMixed)
+		{
+			UE_LOG(LogTemp, Error, TEXT("Unexpected executor declarations in %s."), *Name);
 			return false;
 		}
 		Messages.Expected.Add(FString::Printf(TEXT("[%s] %s-%s"), *Result.Package.ModId, *Name, *Plan[0]));

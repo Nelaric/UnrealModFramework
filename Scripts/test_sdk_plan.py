@@ -26,6 +26,17 @@ def fixture(root):
     variant = Path(host) / "Development" / arch
     native = {"contractHash": "a" * 64, "projectionHash": "b" * 64, "nativeABIHash": "c" * 64}
     scope = {"status": "Complete"}
+    adapter = root / "EditorBindings"
+    adapter.mkdir()
+    header_source = (
+        Path(__file__).resolve().parents[1]
+        / "UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModBP/Authoring/Adapter.h"
+    )
+    shutil.copy2(header_source, adapter)
+    resources = adapter / "Resources"
+    resources.mkdir()
+    (resources / "bindings.json").write_text("{}", encoding="utf-8")
+    authoring = {"Blueprint": {"directory": str(adapter), "adapter": "Mod::Editor::FBlueprintAuthoring"}}
     source = intermediate / "Generated/ExampleEditor" / variant
     lifecycle = "Contract/ModLifecycle.json"
     connection = "Contract/ClientABI.json"
@@ -41,13 +52,14 @@ def fixture(root):
             "schemaVersion": 0,
             "unresolvedTypeCount": 0,
             "adapterABI": "ContextHandlesV0",
+            "sdkCallVersion": 1,
             "blueprintBehaviorVersion": 0,
             "connectionDescriptor": connection,
             "types": [],
             "apis": [],
             "modLifecycle": {
                 "resource": lifecycle,
-                "module": "ModLoader",
+                "module": "ModEnv",
                 "schemaVersion": 0,
                 "resourceHash": file_sha(source / lifecycle),
             },
@@ -64,6 +76,13 @@ def fixture(root):
             ],
         }
     )
+    contract["catalog"] = {
+        "version": 1,
+        "types": contract["types"],
+        "operations": [],
+        "channels": contract["extensions"],
+        "services": [],
+    }
     write_json(source / contract_path, contract)
     write_json(
         source / connection,
@@ -73,6 +92,7 @@ def fixture(root):
             "format": "UMF.ClientABI",
             "schemaVersion": 0,
             "adapterABI": "ContextHandlesV0",
+            "sdkCallVersion": 1,
             "abiVersion": 0,
             "clientOwnerModule": "ExampleModClient",
             "connections": [],
@@ -102,6 +122,7 @@ def fixture(root):
             "format": "UMF.GeneratedArtifacts",
             "schemaVersion": 0,
             "purpose": "Host",
+            "authoring": authoring,
             "unresolvedTypeCount": 0,
             "outputLayout": "Flat",
             "generationId": "e" * 64,
@@ -334,6 +355,21 @@ def main():
             and {target["target"] for target in first["targets"]} == {"Example", "ExampleEditor"},
             "SDK plan is inconsistent with the project's generated inputs",
         )
+        require(set(first["authoring"]) == {"Blueprint"}, "The SDK plan must use only the registered executors")
+        binding = first["authoring"]["Blueprint"]
+        require(
+            binding["executorVersion"] == binding["sdkCallVersion"] == 1
+            and binding["resources"].startswith("Resources/Authoring/")
+            and not Path(binding["resources"]).is_absolute(),
+            "Author tools must use the v1 contract and relocatable paths",
+        )
+        resource = root / "EditorBindings/Resources/bindings.json"
+        resource.write_text('{"changed":true}', encoding="utf-8")
+        require(
+            first["inputFingerprint"] != command(modtool, *plan)["inputFingerprint"],
+            "Changing an enabled authoring resource must invalidate the SDK fingerprint",
+        )
+        resource.write_text("{}", encoding="utf-8")
         output = root / "Intermediate/ModTools/ModSDKTool/ExampleSdk/1.0.0"
         require(
             Path(first["outputDirectory"]).resolve() == output.resolve(),

@@ -22,13 +22,25 @@ bool MountFixture(FAutomationTestBase& Test, const FString& ModId, const TSet<FN
 	Policy.Grants.Add(ModId, Grants);
 	const auto Loaded = Loader::IModLoaderModule::Get().LoadPackage(
 	    FPlatformMisc::GetEnvironmentVariable(TEXT("UMF_TEST_MOD_ARCHIVE")), Policy);
+	const auto HasWasmFile = [&](const TCHAR* Path)
+	{
+		return Loaded.Package.ProgramFiles.ContainsByPredicate(
+		    [Path](const Loader::FModProgramFile& File)
+		    {
+			    return File.ExecutorId.Equals(TEXT("Wasm"), ESearchCase::CaseSensitive) &&
+			           File.Path.Equals(Path, ESearchCase::CaseSensitive) && !File.Bytes.IsEmpty();
+		    });
+	};
 	return Test.TestTrue(*FString::Printf(TEXT("Mount %s (%s)"), *ModId, *Loaded.Detail), Loaded.IsSuccess()) &&
 	       Test.TestEqual(TEXT("Mounted fixture identity"), Loaded.Package.ModId, ModId) &&
-	       Test.TestTrue(TEXT("Mounted package contains the SDK WASM program"), !Loaded.Package.WasmCode.IsEmpty()) &&
+	       Test.TestTrue(TEXT("Mounted package contains the WASM module"), HasWasmFile(TEXT("Main.wasm"))) &&
+	       Test.TestTrue(TEXT("Mounted package contains the WASM descriptor"), HasWasmFile(TEXT("Program.json"))) &&
 	       Test.TestTrue(TEXT("Mounted package declares a WASM implementation"),
 	                     Loaded.Package.Implementations.ContainsByPredicate(
-	                         [](const Loader::FModImplementation& Implementation) {
-		                         return Implementation.ExecutorKind == TEXT("Wasm") && !Implementation.Entry.IsEmpty();
+	                         [](const Loader::FModImplementation& Implementation)
+	                         {
+		                         return Implementation.ExecutorId.Equals(TEXT("Wasm"), ESearchCase::CaseSensitive) &&
+		                                !Implementation.Entry.IsEmpty();
 	                         }));
 }
 

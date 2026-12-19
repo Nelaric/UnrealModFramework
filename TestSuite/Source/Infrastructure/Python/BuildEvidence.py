@@ -21,13 +21,20 @@ def verify_exporter(context, project):
     manifest = read_json(manifests[0])
     expect_equal(manifest["TargetName"], context.target, "UHT target")
     modules = {module["Name"]: module for module in manifest["Modules"]}
-    for name, headers in {
-        "ModLoader": {"ModInstance.h"},
-        "ModEnv": {"ModAPIHostSubsystem.h", "ModExtensionSubsystem.h"},
-    }.items():
-        require(name in modules, f"UHT is missing reflection module {name}")
-        public = {Path(header).name for header in modules[name]["PublicHeaders"]}
-        require(headers <= public, f"UHT is missing reflected headers in {name}: {sorted(headers - public)}")
+    require("ModEnv" in modules, "UHT is missing reflection module ModEnv")
+    expected = {
+        "ModAPIHostSubsystem.h",
+        "ModExtensionSubsystem.h",
+        "ModInstance.h",
+        "ModInstanceSubSystem.h",
+        "ModBehavior.h",
+        "ModExtensionLibrary.h",
+        "ModServiceLibrary.h",
+    }
+    public = {Path(header).name for header in modules["ModEnv"]["PublicHeaders"]}
+    require(expected <= public, f"UHT is missing reflected headers in ModEnv: {sorted(expected - public)}")
+    loader = {Path(header).name for header in modules.get("ModLoader", {}).get("PublicHeaders", [])}
+    require(not loader & expected, f"ModLoader still owns ModEnv reflection: {sorted(loader & expected)}")
     # ModAPI supplies the C++ registry. Its reflected host subsystem belongs to ModEnv.
     if context.target_type == "Editor":
         _, receipt = context.target_receipt(project)
