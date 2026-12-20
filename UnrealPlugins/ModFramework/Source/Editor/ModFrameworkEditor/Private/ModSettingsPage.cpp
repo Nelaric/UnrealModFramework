@@ -193,7 +193,10 @@ void VisitFields(const FString& Section, const UStruct& Type, void* Data, TFunct
 		{
 			continue;
 		}
-		FSetting Field{Section.IsEmpty() ? It->GetMetaData(TEXT("Category")) : Section, It->GetName(), **It,
+		// A localized display category can still use a stable SDK section.
+		const TCHAR* SectionKey =
+		    It->HasMetaData(TEXT("ModConfigSection")) ? TEXT("ModConfigSection") : TEXT("Category");
+		FSetting Field{Section.IsEmpty() ? It->GetMetaData(SectionKey) : Section, It->GetName(), **It,
 		               It->ContainerPtrToValuePtr<void>(Data)};
 		if (Field.IsOverride())
 		{

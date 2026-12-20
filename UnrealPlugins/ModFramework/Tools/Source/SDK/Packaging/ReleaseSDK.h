@@ -17,12 +17,15 @@ public:
 	/** @brief Publishes DLC cook inputs and installs the metadata beside a staged
 	 * Game.
 	 * @param Bundle Bundle supplied for the current operation.
-	 * @param Link Link supplied for the current operation.
+	 * @param Link Host link receipt with content and API witnesses.
 	 * @param Registry Registry supplied for the current operation.
 	 * @param StagedProject Staged project supplied for the current operation.
 	 * @param Support Support supplied for the current operation.
 	 * @param Output Destination for the path.
-	 * @return JSON result for publish.
+	 * @return Release metadata and the installed SDK and sidecar paths.
+	 * @throws std::runtime_error If the build, SDK and stage disagree on
+	 * the target, image, bindings or content identity. Verification runs
+	 * before the release metadata is installed.
 	 */
 	static nlohmann::json Publish(const std::filesystem::path& Bundle, const std::filesystem::path& Link,
 	                              const std::filesystem::path& Registry, const std::filesystem::path& StagedProject,

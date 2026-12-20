@@ -18,12 +18,14 @@ struct FProjectModStage
 	FGuid Guid;
 	/// Temporary plugin name derived from the canonical GUID.
 	FString PluginName;
-	/// Staged asset directory, empty for a portable WASM package.
+	/// Staged asset directory, empty for a program-only package.
 	FString ContentDirectory;
 	/** @brief Original package names mapped to saved package names under the
 	 * temporary mount.
 	 */
 	TMap<FName, FString> MigratedPackages;
+	/// Source sequences in dependency order for portable capture.
+	TArray<FName> AnimationSources;
 
 	/** @brief Rewrites an author object path using the actual migration result.
 	 * @pre StageProjectContent succeeded.
@@ -73,6 +75,7 @@ bool HasModProjectContent();
  * its plugin mount.
  * @param WorkDirectory Private task directory.
  * @param bHasPrograms True when an empty content set is allowed.
+ * @param bPortable Collect the complete source for all platforms.
  * @param OutStage Identity and migrated package names on success.
  * @param OutError Reason for failure.
  * @validation Checks for package inputs, a unique valid project GUID and
@@ -83,6 +86,6 @@ bool HasModProjectContent();
  * OutStage.
  * @return Whether the selected inputs are ready for packaging.
  */
-bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, FProjectModStage& OutStage,
+bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, bool bPortable, FProjectModStage& OutStage,
                          FString& OutError);
 } // namespace Mod::Editor

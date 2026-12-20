@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file UEBuildAdapter.cpp
+ * @brief Binds a host generation to its UBT target and native images.
+ */
 #include "UEBuildAdapter.h"
 
 #include "Contracts/ArtifactProtocol.h"
@@ -22,6 +25,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Mod::BuildTool
@@ -65,15 +69,31 @@ fs::path ChangedWatchedDirectory(const Json& Directories)
 	return {};
 }
 
+/** @brief Records linked API and content identities for one UBT target.
+ * @param Batch Complete host generation manifest.
+ * @param Target Parsed UBT receipt for this build.
+ * @param Project Canonical project descriptor path.
+ * @param Engine Root for engine-relative UBT products.
+ * @param Receipt Canonical location of the UBT receipt.
+ * @param ReceiptHash SHA-256 of the bytes parsed into Target.
+ * @param Output Location of this variant's link receipt.
+ * @return The published receipt or an unbound mobile build status.
+ * @throws std::runtime_error If a required image or symbol is missing
+ * or if its target, ownership or architecture does not match.
+ */
 Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& Project, const fs::path& Engine,
                         const fs::path& Receipt, const std::string& ReceiptHash, const fs::path& Output)
 {
 	const auto Platform = ContextDocument::Text(Batch, "platform");
 	const auto Architecture = ContextDocument::Text(Batch, "architecture");
 	const bool bMobile = Tools::GameTarget::IsMobile(Platform);
+	const bool bContent = Batch.contains("hostContentDigest");
+	const auto TargetType = Target.value("TargetType", "");
+	const bool bGame = TargetType == "Game" || TargetType == "Client";
 	if (Batch.at("status") != "Complete" || Batch.at("unresolvedTypeCount") != 0 ||
 	    Batch.at("target") != Target.at("TargetName") || Batch.at("platform") != Target.at("Platform") ||
-	    Batch.at("configuration") != Target.at("Configuration") ||
+	    Batch.at("configuration") != Target.at("Configuration") || (bMobile && !bGame) ||
+	    (bContent && !bGame && TargetType != "Editor" && TargetType != "Server") ||
 	    !Tools::GameTarget::MatchesReceipt(Platform, Architecture, ContextDocument::Text(Target, "Architecture")))
 	{
 		throw std::runtime_error("The UBT receipt does not match the completed generation.");
@@ -89,36 +109,45 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 		}
 		return UETargetReceipt::UEProductPath(Project.parent_path(), Value);
 	};
+	if (!Batch.at("compilationUnits").is_array())
+	{
+		throw std::runtime_error("Missing host compilation units.");
+	}
 	std::set<std::string> Owners;
 	for (const auto& Unit : Batch.at("compilationUnits"))
 	{
 		if (Unit.at("role") == "HostBinding")
 		{
-			Owners.insert(ContextDocument::Text(Unit, "ownerModule"));
+			const auto Owner = ContextDocument::Text(Unit, "ownerModule");
+			ContextDocument::RequireSymbol(Owner);
+			Owners.insert(Owner);
 		}
 	}
-	std::map<fs::path, std::string> Products;
+	std::map<fs::path, std::string, Path::Less> Products;
 	std::map<std::string, fs::path> Modules;
 	fs::path MobileImage;
-	Json MobileGame;
-	if (bMobile)
+	Json Game;
+	const auto Descriptor = Output.parent_path() / "Target.json";
+	// A standalone legacy watch may have no descriptor. Compare the
+	// declared type and link model whenever UBT supplied them.
+	bool bModular = TargetType == "Editor";
+	if (bMobile || (bContent && fs::is_regular_file(Path::FileSystemPath(Descriptor))))
 	{
-		const auto Rules = ContextDocument::ReadJson(Output.parent_path() / "Target.json");
+		const auto Rules = ContextDocument::ReadJson(Descriptor);
 		const auto& Variant = Rules.at("target");
-		if (Variant.at("linkType") != "Monolithic" ||
-		    (Variant.at("type") != "Game" && Variant.at("type") != "Client") ||
-		    Variant.at("type") != Target.at("TargetType") || Variant.at("name") != Batch.at("target") ||
-		    Variant.at("platform") != Platform || Variant.at("architecture") != Architecture ||
-		    Variant.at("configuration") != Batch.at("configuration"))
+		const auto LinkType = ContextDocument::Text(Variant, "linkType");
+		bModular = LinkType == "Modular";
+		if ((!bModular && LinkType != "Monolithic") || (bMobile && bModular) || Variant.at("type") != TargetType ||
+		    Variant.at("name") != Batch.at("target") || Variant.at("platform") != Platform ||
+		    Variant.at("architecture") != Architecture || Variant.at("configuration") != Batch.at("configuration"))
 		{
-			throw std::runtime_error(
-			    "Mobile link verification requires a matching monolithic Game or Client generation.");
+			throw std::runtime_error("The UBT target descriptor does not match the completed generation.");
 		}
-		MobileGame = Rules.at("game");
-		if (Owners.empty())
+		Game = Rules.at("game");
+		if (bMobile && Owners.empty() && !bContent)
 		{
-			// A Game without native exports can run without a verified release SDK.
-			// Never leave a previous link receipt eligible for this generation.
+			// Legacy mobile builds with neither API nor content bindings
+			// carry no evidence that could qualify them for publication.
 			Json Result = {{"status", "NoHostBindings"}, {"generationId", Generation}, {"binaries", Json::array()}};
 			File::WriteFileAtomically(Output, Result.dump(2) + '\n');
 			return Result;
@@ -142,18 +171,23 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 				{
 					throw std::runtime_error("Ambiguous or invalid mobile Game build product.");
 				}
-				MobileImage = File;
-				Products.emplace(File, Platform == "Android" ? "DynamicLibrary" : "Executable");
+				MobileImage = BinaryInspector::LaunchImage(File, Platform);
+				Products.emplace(MobileImage, Platform == "Android" ? "DynamicLibrary" : "Executable");
 			}
 			continue;
 		}
-		Products.emplace(File, Kind);
+		const auto ImageFile = Kind == "Executable" && !bModular ? BinaryInspector::LaunchImage(File, Platform) : File;
+		const auto [Existing, Inserted] = Products.emplace(ImageFile, Kind);
+		if (bContent && !Inserted && Existing->second != Kind)
+		{
+			throw std::runtime_error("Conflicting types for the same UBT build product.");
+		}
 		if (Kind == "RequiredResource" && File.extension() == ".modules")
 		{
 			const auto Map = ContextDocument::ReadJson(File);
 			for (const auto& [Name, Image] : Map.at("Modules").items())
 			{
-				if (Owners.contains(Name))
+				if (Owners.contains(Name) || (Name == "ModLoader" && bContent))
 				{
 					const auto Path = Path::ResolvePath(File.parent_path(), Image.get<std::string>());
 					if ((!BuildId.empty() && Map.at("BuildId") != BuildId) || !Modules.emplace(Name, Path).second)
@@ -164,60 +198,93 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 			}
 		}
 	}
+	// Several API owners and the loader can share one monolithic
+	// executable. Record the digest once for all its required symbols.
 	struct ImageEvidence
 	{
 		std::string Kind;
 		std::vector<std::string> Owners;
+		std::string ContentWitness;
 	};
-	std::map<fs::path, ImageEvidence> Images;
-	for (const auto& Owner : Owners)
+	std::map<fs::path, ImageEvidence, Path::Less> Images;
+	const auto Locate = [&](const std::string& Owner) -> ImageEvidence&
 	{
 		const bool Modular = Modules.contains(Owner);
-		const fs::path Image = bMobile   ? MobileImage
-		                       : Modular ? Modules.at(Owner)
-		                                 : ProductPath(ContextDocument::Text(Target, "Launch"));
+		if (bContent && Modular != bModular)
+		{
+			throw std::runtime_error("The UBT module ownership does not match the link model for " + Owner);
+		}
+		const fs::path Image =
+		    bMobile   ? MobileImage
+		    : Modular ? Modules.at(Owner)
+		              : BinaryInspector::LaunchImage(ProductPath(ContextDocument::Text(Target, "Launch")), Platform);
 		const std::string Kind = Modular || Platform == "Android" ? "DynamicLibrary" : "Executable";
-		if (!Products.contains(Image) || Products.at(Image) != Kind)
+		if (!Products.contains(Image) || Products.at(Image) != Kind ||
+		    (bContent && !Modular && !Path::IsInside(Image, Project.parent_path() / "Binaries" / Platform)))
 		{
 			throw std::runtime_error("The UBT products do not identify the owning image for " + Owner);
 		}
 		auto& Evidence = Images[Image];
 		Evidence.Kind = Kind;
-		Evidence.Owners.push_back(Owner);
+		return Evidence;
+	};
+	for (const auto& Owner : Owners)
+	{
+		Locate(Owner).Owners.push_back(Owner);
+	}
+	if (bContent)
+	{
+		const auto Digest = ContextDocument::Text(Batch, "hostContentDigest");
+		Hash::RequireDigest(Digest, "hostContentDigest");
+		Locate("ModLoader").ContentWitness = "UMF_ContentContract_" + Digest;
 	}
 	std::vector<decltype(Images)::const_iterator> ProductsToVerify;
 	for (auto Image = Images.cbegin(); Image != Images.cend(); ++Image)
 	{
 		ProductsToVerify.push_back(Image);
 	}
-	auto Checked =
-	    Tools::CollectTasks(ProductsToVerify.size(), Tools::TaskResource::CPU,
-	                        [&](std::size_t Index)
-	                        {
-		                        const auto& [Image, Evidence] = *ProductsToVerify[Index];
-		                        const auto Digest = Hash::HashFile(Image);
-		                        std::vector<Json> Records;
-		                        for (const auto& Owner : Evidence.Owners)
-		                        {
-			                        const std::string Witness = "UMF_HostBinding_" + Owner + "_" + Generation;
-			                        BinaryInspector::ValidateHostBinary(Image, ContextDocument::Text(Batch, "platform"),
-			                                                            ContextDocument::Text(Batch, "architecture"),
-			                                                            Evidence.Kind, Witness);
-			                        Records.push_back({{"ownerModule", Owner},
-			                                           {"path", Path::PathToUtf8(Image)},
+	auto Checked = Tools::CollectTasks(ProductsToVerify.size(), Tools::TaskResource::CPU,
+	                                   [&](std::size_t Index)
+	                                   {
+		                                   const auto& [Image, Evidence] = *ProductsToVerify[Index];
+		                                   const auto Digest = Hash::HashFile(Image);
+		                                   const auto Prove = [&](const std::string& Witness) -> Json
+		                                   {
+			                                   BinaryInspector::ValidateHostBinary(Image, Platform, Architecture,
+			                                                                       Evidence.Kind, Witness);
+			                                   return {{"path", Path::PathToUtf8(Image)},
 			                                           {"kind", Evidence.Kind},
 			                                           {"contentHash", Digest},
-			                                           {"linkWitness", Witness}});
-		                        }
-		                        return Records;
-	                        });
+			                                           {"linkWitness", Witness}};
+		                                   };
+		                                   std::vector<Json> Records;
+		                                   for (const auto& Owner : Evidence.Owners)
+		                                   {
+			                                   auto Binding = Prove("UMF_HostBinding_" + Owner + "_" + Generation);
+			                                   Binding["ownerModule"] = Owner;
+			                                   Records.push_back(std::move(Binding));
+		                                   }
+		                                   if (!Evidence.ContentWitness.empty())
+		                                   {
+			                                   Records.push_back(Prove(Evidence.ContentWitness));
+		                                   }
+		                                   return Records;
+	                                   });
 	std::map<std::string, Json> Sorted;
+	Json ContentBinary;
 	for (auto& Records : Checked)
 	{
 		for (auto& Record : Records)
 		{
-			const auto Owner = ContextDocument::Text(Record, "ownerModule");
-			Sorted.emplace(Owner, std::move(Record));
+			if (Record.contains("ownerModule"))
+			{
+				const auto Owner = ContextDocument::Text(Record, "ownerModule");
+				Sorted.emplace(Owner, std::move(Record));
+			}
+			else
+			{
+				ContentBinary = std::move(Record);
+			}
 		}
 	}
 	Json Binaries = Json::array();
@@ -235,9 +302,16 @@ Json FinalizeDirectHost(const Json& Batch, const Json& Target, const fs::path& P
 	{
 		Record[Field] = Batch.at(Field);
 	}
-	if (bMobile)
+	if (bContent)
 	{
-		Record["gameProject"] = MobileGame;
+		// This proof is independent of the API list. An asset-only game
+		// must prove its loader even when no HostBinding units exist.
+		Record["hostContentDigest"] = Batch.at("hostContentDigest");
+		Record["contentBinary"] = std::move(ContentBinary);
+	}
+	if (!Game.is_null())
+	{
+		Record["gameProject"] = Game;
 		Record["cookPlatform"] = Tools::GameTarget::CookPlatform(Platform);
 	}
 	File::WriteFileAtomically(Output, Record.dump(2) + '\n');

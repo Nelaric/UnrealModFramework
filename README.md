@@ -17,7 +17,7 @@ UnrealModFramework (UMF) is a collection of Unreal Engine plugins and build tool
 ## Who can use it?
 
 - **Game teams** add `ModFramework` to a UE C++ project. A single set of C++ and Blueprint declarations generates both host bindings and the author SDK, while the game keeps control over mod discovery, permissions, and when extensions take effect.
-- **Mod authors** use the game's SDK and a matching Unreal Editor. Combine cooked assets, Blueprint behaviors and C++20 compiled to WebAssembly (WASM). Games with [Lua support](UnrealPlugins/ModExtensions_Lua/README.md) also accept Lua scripts.
+- **Mod authors** use the game's SDK and a matching Unreal Editor. Combine UE assets, Blueprint behaviors and C++20 compiled to WebAssembly (WASM). Games with [Lua support](UnrealPlugins/ModExtensions_Lua/README.md) also accept Lua scripts.
 - **Players** can [install and update community Mods](Docs/GettingStarted/Player.md) in games that have integrated UMF. A compatible `.mod` file is enough for a local installation.
 
 ### What the framework connects
@@ -50,14 +50,14 @@ void Hook_PostChangeScore() override
 ## Quick start
 
 1. **Game** — [Install the plugin and expose the scoreboard](Docs/GettingStarted/GameDeveloper.md). Build the Editor target, then choose **Mod → 生成 Mod SDK** in the Level Editor.
-2. **Author** — [Create ScoreEcho](Docs/GettingStarted/ModAuthor.md) in a blank project, install the supplied SDK, and choose **打包Mod**. C++ Mods rely on the SDK's WASM headers and compiler; Blueprints need matching behavior types in both the SDK and the game, plus a target cook.
+2. **Author** — [Create ScoreEcho](Docs/GettingStarted/ModAuthor.md) in a blank project, install the supplied SDK, and choose **打包Mod**. C++ Mods rely on the SDK's WASM headers and compiler; Blueprints need matching behavior types in both the SDK and the game. The game developer chooses the asset packaging mode when generating the SDK.
 3. **In game** — Install the file from `Saved/PackagedMods/`, start a fresh game session, and trigger the score change. If something goes wrong, check [Troubleshooting](Docs/Troubleshooting.md).
 
 ## Requirements and status
 
 UMF is in beta, with UE 5.6.1 as the development baseline. Newer UE builds are planned targets that still need separate qualification. Match the SDK to both the game release and the exact Editor build. For a published version, grab the matching Git tag from [Releases](https://github.com/Nelaric/UnrealModFramework/releases); docs on a branch describe that checkout.
 
-Supported game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. Program-only packages work across targets with the required executors, while including UE assets ties the whole package to one target and backend. See [Compatibility and limitations](Docs/Compatibility.md) and [Migration](Docs/Migration.md).
+Supported game targets include Windows and Linux x64, macOS x64 and ARM64, Android ARM64, and iOS/iPadOS ARM64 devices. Program-only packages work across targets with the required executors. Assets use a fixed cook by default. The game developer can enable experimental portable content for Windows and Linux x64 and for macOS, iOS and Android ARM64. See [Compatibility and limitations](Docs/Compatibility.md) and [Migration](Docs/Migration.md).
 
 ## Documentation
 

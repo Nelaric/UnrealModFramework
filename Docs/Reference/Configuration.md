@@ -38,8 +38,9 @@ Whenever you change these keys, rebuild the host and regenerate the SDK together
 | `PluginName` | Identifier, inferred | Versioned bundles default to `GameModSDK_<projectId>` when the project has a valid GUID; otherwise the first Runtime module name or project name plus `ModSDK`. |
 | `SDKVersion` | Three numeric parts, `0.0.0` if omitted | Leaving it out selects development mode. When set, it is compiled into ModLoader; a blank string can fail validation. |
 | `NativeNamespace` | Identifier, inferred | Generated C++ namespace. Keep it aligned with the host artifacts. |
+| `bEnableCrossPlatformMod` | Boolean, off by default | The game developer selects **Project Settings → Plugins → Mod Framework → 实验性 → 启用跨平台Mod**. The generated SDK fixes the packaging mode. Author projects and build requests cannot override it. |
 
-The Editor accepts up to 80 ASCII letters, digits, or underscores, starting with a letter (`ModDevelopmentSDKEditor` is reserved as a plugin name). The [standalone reader](../../UnrealPlugins/ModFramework/Tools/Source/Common/Files/GameModConfig.cpp) accepts **only these three keys**. Although the settings UI also displays `ModCookTargets`, leave it unset—putting entries in `[ModSDK]` can block SDK generation, since cook targets are picked during Mod packaging.
+The Editor accepts up to 80 ASCII letters, digits and underscores, starting with a letter. The name `ModDevelopmentSDKEditor` is reserved. The [standalone reader](../../UnrealPlugins/ModFramework/Tools/Source/Common/Files/GameModConfig.cpp) accepts the keys in the table. Leave `ModCookTargets` unset. Portable packages include the migrated source assets, so check redistribution rights before enabling this option.
 
 ## ModExportMetadata
 

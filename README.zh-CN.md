@@ -17,7 +17,7 @@ UnrealModFramework（UMF）是一套面向 Unreal Engine 的插件与构建工�
 ## 适合谁用
 
 - **游戏团队**：在 UE C++ 工程中接入 `ModFramework`。同一份 C++ 和蓝图声明会同时生成宿主绑定与作者 SDK；从哪里发现 Mod、授予什么权限、何时参与玩法，都由游戏方自己控制。
-- **Mod 作者**使用游戏方提供的 SDK 和对应的编辑器即可开发。可以组合使用蓝图行为、Cooked 资产和编译到 WebAssembly（WASM）的 C++20 代码。游戏开启 [Lua 支持](UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)后，还可以编写 Lua 脚本。
+- **Mod 作者**使用游戏方提供的 SDK 和对应的编辑器即可开发。可以组合使用蓝图行为、UE 资产和编译到 WebAssembly（WASM）的 C++20 代码。游戏开启 [Lua 支持](UnrealPlugins/ModExtensions_Lua/README.zh-CN.md)后，还可以编写 Lua 脚本。
 - **玩家**可以在已接入 UMF 的游戏中[安装和更新社区 Mod](Docs/GettingStarted/Player.zh-CN.md)。本地安装只需兼容的 `.mod` 文件。
 
 ### 框架提供哪些能力
@@ -50,14 +50,14 @@ void Hook_PostChangeScore() override
 ## 快速开始
 
 1. **游戏侧**：按[接入教程](Docs/GettingStarted/GameDeveloper.zh-CN.md)装好插件、开放计分板并构建 Editor 目标，然后在关卡编辑器里点击 **Mod → 生成 Mod SDK**。
-2. **作者侧**：建一个空工程，按教程[制作 ScoreEcho](Docs/GettingStarted/ModAuthor.zh-CN.md)，装上游戏 SDK 后点击 **打包Mod**。写 C++ Mod 需要 SDK 自带的 WASM 头文件和编译器；做蓝图 Mod 则要求 SDK 与游戏两边的行为类型匹配，并且为目标平台做好 Cook。
+2. **作者侧**：建一个空工程，按教程[制作 ScoreEcho](Docs/GettingStarted/ModAuthor.zh-CN.md)，装上游戏 SDK 后点击 **打包Mod**。写 C++ Mod 需要 SDK 自带的 WASM 头文件和编译器；制作蓝图 Mod 要求 SDK 与游戏两边的行为类型匹配。资产打包方式由游戏开发者生成 SDK 时决定。
 3. **回到游戏**：安装 `Saved/PackagedMods/` 下生成的包，重启游戏并触发分数变化。遇到问题可查[故障排查](Docs/Troubleshooting.zh-CN.md)。
 
 ## 环境与项目状态
 
 UMF 目前处于 Beta 阶段，以 UE 5.6.1 作为开发基线；更高版本的引擎属于后续支持目标，需要单独验收。SDK 必须和游戏发行版及具体的 Editor 构建严格对应。如果使用已发布版本，请到 [Releases](https://github.com/Nelaric/UnrealModFramework/releases) 找到对应的 Git 标签查看文档；分支上的文档只反映当前分支的代码。
 
-支持的游戏目标平台包括 Windows、Linux x64，macOS x64 和 ARM64，以及 Android、iOS/iPadOS ARM64 真机。纯程序包可以在具备相应执行器的兼容目标间通用，一旦包含 UE 资产，整个包就会绑定到单一目标平台和内容后端。详见[兼容性与限制](Docs/Compatibility.zh-CN.md)和[迁移](Docs/Migration.zh-CN.md)。
+支持的游戏目标平台包括 Windows、Linux x64，macOS x64 和 ARM64，以及 Android、iOS/iPadOS ARM64 真机。纯程序包可以在具备相应执行器的兼容目标间通用。资产默认按目标平台 Cook。游戏开发者可以启用实验性的跨平台 Mod 功能，面向 Windows、Linux x64 和 macOS、iOS、Android ARM64。详见[兼容性与限制](Docs/Compatibility.zh-CN.md)和[迁移](Docs/Migration.zh-CN.md)。
 
 ## 文档导航
 

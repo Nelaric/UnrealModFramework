@@ -236,10 +236,9 @@ class UModPublishingLibrary final : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	/** @brief Reads a v6 package's identity and target metadata without mounting
-	 * any payload.
-	 * @validation Checks archive bounds, manifest and target records
-	 * independently of host compatibility.
+	/** @brief Reads a Mod's identity and supported platforms.
+	 * @validation Checks metadata, the manifest digest and exact payload
+	 * ranges, independently of the host. Payload bytes remain unread.
 	 * @failure Clears Listing and returns false with Error.
 	 * @param Error Diagnostic populated when the operation fails.
 	 * @param FilePath Local archive path.

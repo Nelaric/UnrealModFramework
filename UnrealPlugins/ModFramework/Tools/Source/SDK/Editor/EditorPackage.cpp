@@ -91,6 +91,8 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	const bool GenerateResources = fs::is_directory(Adapters) &&
 	                               std::ranges::any_of(fs::directory_iterator(Adapters), [](const auto& Entry)
 	                                                   { return fs::is_regular_file(Entry.path() / "GenerateSDK.h"); });
+	// This disposable host shares the installed editor executable with live
+	// projects, but none of their modules. Keep its build out of IDE reloads.
 	std::vector<std::string> Arguments{Path::PathToUtf8(UBT),
 	                                   "AuthoringSDKEditor",
 	                                   Editor.Platform,
@@ -99,6 +101,7 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	                                   "-Architecture=" + Editor.Architecture,
 	                                   "-NoEngineChanges",
 	                                   "-NoHotReload",
+	                                   "-NoHotReloadFromIDE",
 	                                   "-WaitMutex",
 	                                   "-NoUBTMakefiles",
 	                                   "-NoUBA",
@@ -255,11 +258,15 @@ void CopyDevelopmentTools(const EditorBuild& Editor, const fs::path& Package)
 
 void EditorPackage::BuildDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work, const fs::path& Package)
 {
-	BuildPreparedDevelopmentPlugin(Editor, Work, PluginSources::PrepareDevelopmentSource(Package, nullptr), {});
+	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the standalone development editor plugin.");
+	const auto Plugin = PluginSources::PrepareDevelopmentSource(Package, nullptr);
+	BuildPlugin(Editor, Plugin, Work / "dh");
+	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
+	CopyDevelopmentTools(Editor, Package);
 }
 
 void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, const fs::path& Work,
-                                                   const fs::path& Plugin, const fs::path& GamePlugin)
+                                                   const fs::path& Plugin, const fs::path& GamePlugin, bool bPortable)
 {
 	BuildProgress::ReportStage("BuildDevelopmentPlugin", "Building the SDK development editor plugin.");
 	if (!GamePlugin.empty())
@@ -272,6 +279,10 @@ void EditorPackage::BuildPreparedDevelopmentPlugin(const EditorBuild& Editor, co
 	}
 	BuildPlugin(Editor, Plugin, Work / "dh");
 	const auto Package = Plugin.parent_path();
+	if (bPortable)
+	{
+		VerifyEditorModule(Editor, Package, PluginSources::ContentFormatModuleName);
+	}
 	VerifyEditorModule(Editor, Package, PluginSources::DevelopmentModuleName);
 	CopyDevelopmentTools(Editor, Package);
 }
@@ -303,6 +314,10 @@ void EditorPackage::BuildPreparedSDKPlugin(const SDKRequest& Request, const Edit
 	}
 	if (bCurrent)
 	{
+		if (!Request.HostContentArtifact.is_null())
+		{
+			VerifyEditorModule(Editor, SDKPackage, PluginSources::ContentFormatModuleName);
+		}
 		VerifyEditorModule(Editor, SDKPackage, PluginSources::DevelopmentModuleName);
 		if (!bAuthor)
 		{

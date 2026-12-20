@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file GenerationManifest.cpp
+ * @brief Records generation inputs, output hashes and host identities.
+ */
 #include "GenerationManifest.h"
 
 #include "Contracts/ArtifactProtocol.h"
@@ -233,6 +236,10 @@ Json GenerationManifest::MakeManifest(const GenerationModel& Model, const Genera
 	                 {"watchedDirectories", WatchTask.Get()}};
 	Manifest["authoring"] = Model.Authoring;
 	Manifest["purpose"] = Model.bSDKContract ? "SdkContract" : "Host";
+	if (!Batch.HostContentDigest.empty())
+	{
+		Manifest["hostContentDigest"] = Batch.HostContentDigest;
+	}
 	return Manifest;
 }
 } // namespace Mod::HeaderTool

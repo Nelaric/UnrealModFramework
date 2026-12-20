@@ -1,6 +1,12 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageBuilder.cpp
+ * @brief Build a Mod from the saved author project and its SDK.
+ */
 #include "ModPackageBuilder.h"
 
+#if UMF_WITH_PORTABLE_CONTENT
+#include "ModContentCompiler/ModContentCompiler.h"
+#endif
 #include "ModPackageFormat.h"
 #include "ModPackageImplementations.h"
 
@@ -149,9 +155,17 @@ TSharedPtr<FJsonObject> ReadAuthorSettings()
 		return {};
 	}
 	TSharedPtr<FJsonObject> Settings;
-	FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings);
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Settings) || !Settings ||
+	    !Settings->HasTypedField<EJson::Object>(TEXT("gameProject")) ||
+	    !Settings->HasTypedField<EJson::String>(TEXT("sdkVersion")))
+	{
+		return {};
+	}
 	return Settings;
 }
+
+// Only the game developer can select this mode when building the SDK.
+constexpr bool bPortableSDK = UMF_WITH_PORTABLE_CONTENT != 0;
 
 TSharedRef<FJsonObject> MakeGameIdentity(const FJsonObject& Settings)
 {
@@ -207,13 +221,8 @@ bool MatchContractSignature(FJsonObject& Entry, const FString& Expected)
 	return true;
 }
 
-bool ValidateExtensionContracts(FJsonObject& Extensions)
+bool ValidateExtensionContracts(FJsonObject& Extensions, const FJsonObject& Contract)
 {
-	const TSharedPtr<FJsonObject> Contract = ReadAuthorSettings();
-	if (!Contract)
-	{
-		return false;
-	}
 	for (const TCHAR* Group : {TEXT("contracts"), TEXT("services"), TEXT("provides")})
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
@@ -223,7 +232,7 @@ bool ValidateExtensionContracts(FJsonObject& Extensions)
 		}
 		const bool bExtension = FCString::Strcmp(Group, TEXT("contracts")) == 0;
 		const TArray<TSharedPtr<FJsonValue>>* Definitions = nullptr;
-		if (!Contract->TryGetArrayField(bExtension ? TEXT("extensions") : TEXT("types"), Definitions))
+		if (!Contract.TryGetArrayField(bExtension ? TEXT("extensions") : TEXT("types"), Definitions))
 		{
 			return false;
 		}
@@ -395,6 +404,11 @@ bool ReadAuthorCatalog(Env::FGameCatalog& Out, FString& Error)
 	return Env::Contract::ReadCatalog(**Catalog, Out, Error);
 }
 
+bool FModPackageRequest::RequiresCookTarget()
+{
+	return !bPortableSDK && HasModProjectContent();
+}
+
 TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
 {
 	const auto Json = MakeShared<FJsonObject>();
@@ -420,8 +434,8 @@ bool FModPackageRequest::ForProject(const FModCookTarget* Target, FModPackageReq
 		OutRequest.ExtensionsFile = Extensions;
 	}
 	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PackagedMods"));
-	OutRequest.CookTarget = Target;
-	const FString Suffix = Target ? PackageSuffix(*Target) : FString();
+	OutRequest.CookTarget = bPortableSDK ? nullptr : Target;
+	const FString Suffix = OutRequest.CookTarget ? PackageSuffix(*OutRequest.CookTarget) : FString();
 	OutRequest.ModVersion = NextModVersion(Directory, OutRequest.ProjectName, Suffix);
 	if (OutRequest.ModVersion.IsEmpty())
 	{
@@ -441,20 +455,22 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	bool bPackageProject = false;
 	TUniquePtr<FArchive> Input(IFileManager::Get().CreateFileReader(*File));
 	if (!Input || Input->TotalSize() <= 0 || Input->TotalSize() > MaxManifestSize ||
-	    !ReadJson(*Input, Input->TotalSize(), Json) || Json->Values.Num() != 9 ||
+	    !ReadJson(*Input, Input->TotalSize(), Json) ||
+	    Json->Values.Num() != (bPortableSDK && !Json->HasField(TEXT("cookTarget")) ? 8 : 9) ||
 	    !Json->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.ModPackageBuildRequest") ||
 	    !Json->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 0 ||
 	    !Json->TryGetBoolField(TEXT("packageProject"), bPackageProject) ||
 	    !Json->TryGetStringField(TEXT("pluginName"), OutRequest.ProjectName) ||
 	    !Json->TryGetStringField(TEXT("modVersion"), OutRequest.ModVersion) ||
-	    !Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
-	    !Json->TryGetStringField(TEXT("cookTarget"), TargetName) ||
+	    ((!bPortableSDK || Json->HasField(TEXT("cookTarget"))) &&
+	     (!Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
+	      !Json->TryGetStringField(TEXT("cookTarget"), TargetName))) ||
 	    !Json->TryGetStringField(TEXT("extensionsFile"), OutRequest.ExtensionsFile) ||
 	    !Json->TryGetStringField(TEXT("outputFile"), OutRequest.OutputFile) ||
 	    !Json->TryGetNumberField(TEXT("timeoutMinutes"), Timeout) || !FMath::IsFinite(Timeout) || Timeout < 1 ||
 	    Timeout > 1440 || Timeout != static_cast<int32>(Timeout))
 	{
-		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求，cookTarget 必须是单个字符串。");
+		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求。若指定 cookTarget，其值须为单个字符串。");
 		return false;
 	}
 	if (!bPackageProject)
@@ -573,23 +589,39 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	TArray<TSharedPtr<FJsonValue>> Implementations;
 	FModAuthoring Adapters({SDK, WorkDirectory, Deadline, *Settings, Services, Sources, {}, {}, {}});
+	// A legacy automation request can name a target, but it cannot
+	// override the packaging mode compiled into this SDK.
+	const FModCookTarget* CookTarget = bPortableSDK ? nullptr : Request.CookTarget;
 	bool bHasPrograms = false;
 	if (!Adapters.Collect(bHasPrograms, Failure) ||
-	    !StageProjectContent(WorkDirectory, bHasPrograms, ProjectStage, Failure))
+	    !StageProjectContent(WorkDirectory, bHasPrograms, bPortableSDK, ProjectStage, Failure))
 	{
 		return Fail(Failure);
 	}
 	// The commandlet receives an independent snapshot after the Editor saved the project.
 	const bool bHasContent = !ProjectStage.MigratedPackages.IsEmpty();
-	if (bHasContent != (Request.CookTarget != nullptr))
+	if (!bPortableSDK && bHasContent != (CookTarget != nullptr))
 	{
 		return Fail(bHasContent ? TEXT("A Mod with assets requires one cookTarget.")
 		                        : TEXT("A program-only Mod requires an empty cookTarget."));
 	}
+	if (bHasContent && bPortableSDK &&
+	    (!Settings->HasTypedField<EJson::String>(TEXT("hostContentDigest")) ||
+	     !Settings->HasTypedField<EJson::String>(TEXT("hostContentSha256"))))
+	{
+		return Fail(TEXT("Cross-platform Mod loading requires an SDK with the host content contract."));
+	}
+#if UMF_WITH_PORTABLE_CONTENT
+	FPortableSourceMount Snapshot;
+	if (bHasContent && !Snapshot.Open(ProjectStage, Failure))
+	{
+		return Fail(Failure);
+	}
+#endif
 	TSharedPtr<FJsonObject> Extensions;
 	if (!ReadExtensionManifest(Request.ExtensionsFile, ProjectStage, Extensions) ||
 	    !Adapters.Bind(ProjectStage.MigratedPackages, Implementations, Extensions, Failure) ||
-	    (Extensions && !ValidateExtensionContracts(*Extensions)))
+	    (Extensions && !ValidateExtensionContracts(*Extensions, *Settings)))
 	{
 		return Fail(Failure.IsEmpty() ? TEXT("Invalid extension manifest, SDK contract, or asset path.") : Failure);
 	}
@@ -607,33 +639,51 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	Logical->SetArrayField(TEXT("implementations"), MoveTemp(Implementations));
 	FString Project;
 	TSharedPtr<FJsonObject> Cook;
-	if (Request.CookTarget)
+#if UMF_WITH_PORTABLE_CONTENT
+	ModContent::FPortablePayload Payload;
+#endif
+	if (CookTarget)
 	{
-		Cook = MakeCookTarget(*Settings, *Request.CookTarget);
+		Cook = MakeCookTarget(*Settings, *CookTarget);
 		if (!Cook)
 		{
-			return Fail(TEXT("No valid SDK content backend for ") + Request.CookTarget->Name());
+			return Fail(TEXT("No valid SDK content backend for ") + CookTarget->Name());
 		}
 		Logical->SetObjectField(TEXT("target"), Cook);
 		if (!PrepareModCookProject(WorkDirectory, ProjectStage.PluginName, SDK, Project))
 		{
 			return Fail(TEXT("Could not prepare the current Mod project for the cooker."));
 		}
-	}
-	TArray<FString> Assets;
-	if (bHasContent)
-	{
+		TArray<FString> Assets;
 		IFileManager::Get().FindFilesRecursive(Assets, *ProjectStage.ContentDirectory, TEXT("*"), true, false);
-	}
-	for (const FString& File : Assets)
-	{
-		FString Relative = File;
-		if (!FPaths::MakePathRelativeTo(Relative, *(ProjectStage.ContentDirectory + TEXT("/"))) ||
-		    !RecordPackageSource(File, TEXT("Content/") + Relative, Sources))
+		for (const FString& File : Assets)
 		{
-			return Fail(TEXT("Could not record the migrated asset ") + File);
+			FString Relative = File;
+			if (!FPaths::MakePathRelativeTo(Relative, *(ProjectStage.ContentDirectory + TEXT("/"))) ||
+			    !RecordPackageSource(File, TEXT("Content/") + Relative, Sources))
+			{
+				return Fail(TEXT("Could not record the migrated asset ") + File);
+			}
 		}
 	}
+#if UMF_WITH_PORTABLE_CONTENT
+	else if (bHasContent)
+	{
+		if (!CompilePortableContent(ProjectStage, SDK, *Settings, Deadline, Payload, Failure))
+		{
+			return Fail(Failure);
+		}
+		// Hash the complete, frozen source section. A second directory scan could observe a different revision.
+		if (!RecordPackageSource(Payload.Source, PackageWire::SourcePath, Sources))
+		{
+			return Fail(TEXT("Cannot record the migrated Mod content inventory."));
+		}
+		const auto Descriptor = MakeShared<FJsonObject>();
+		Descriptor->SetNumberField(TEXT("version"), ModContent::ContentVersion);
+		Descriptor->SetStringField(TEXT("contractSha256"), Payload.ContractDigest);
+		Logical->SetObjectField(TEXT("portableContent"), Descriptor);
+	}
+#endif
 	Logical->SetStringField(TEXT("format"), TEXT("UMF.ModPackage"));
 	Logical->SetNumberField(TEXT("schemaVersion"), PackageWire::WireVersion);
 	Logical->SetStringField(TEXT("guid"), ProjectStage.Guid.ToString(EGuidFormats::DigitsLower));
@@ -659,9 +709,9 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(Failure);
 	}
-	if (Request.CookTarget)
+	if (CookTarget)
 	{
-		const auto& Target = *Request.CookTarget;
+		const auto& Target = *CookTarget;
 		UE_LOG(LogModPackaging, Display, TEXT("Packaging %s for %s."), *Request.ProjectName, *Target.Name());
 		FString Stage;
 		const bool bIoStore = Cook->GetStringField(TEXT("backend")) == TEXT("IoStore");
@@ -674,6 +724,16 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		{
 			return Fail(Failure);
 		}
+	}
+#if UMF_WITH_PORTABLE_CONTENT
+	else if (bHasContent && !Writer.AddPortableContent(Payload, Failure))
+	{
+		return Fail(Failure);
+	}
+#endif
+	if (FPlatformTime::Seconds() >= Deadline)
+	{
+		return Fail(TEXT("Mod packaging timed out before publication."));
 	}
 	if (!Writer.Commit(OutResult, Failure))
 	{

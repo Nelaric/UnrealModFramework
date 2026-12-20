@@ -34,7 +34,7 @@ flowchart LR
 | Host Editor and tools | `BlueprintIntegration` provides the export UI, `ExportCodeGenerator` supplies saved metadata, and `ModFrameworkEditor` invokes `ModTool`. Its `header`, `source`, `build`, and `sdk` command groups resolve declarations, transform Hooks, verify host builds, and assemble SDKs. |
 | Game SDK | Host and author variants share the same contract identities. `GameExport` supplies UE projections, while a separate wasm32 projection provides guest headers and registration metadata. |
 | `DevelopmentEditor` | Drives packaging inside the author project. It ships inside the toolbar's combined plugin or as a separate `ModDevelopmentSDKEditor` plugin in a versioned release. |
-| Local packaging | Collects program files for each executor and cooks UE assets for a single target when present. The resulting `.mod` can combine WASM, Lua and Blueprints. |
+| Local packaging | Collects program files for each executor and packages UE assets according to the mode built into the SDK. The resulting `.mod` can combine WASM, Lua and Blueprints. |
 
 The distribution extension depends one-way on `ModFramework`. Without it, `ModLoader` falls back to its own startup scan and directory watcher. When the extension is present, it supplies selected paths and load policy through `StartupPackageSource()` without overwriting an existing game-bound source; even an empty return value replaces the local scan so discovery doesn't run twice.
 
@@ -164,9 +164,11 @@ flowchart TD
   D[Discovery or explicit input] --> I[Parse and match game and target]
   I --> H[Verify payload hashes and compute archive SHA-256]
   H --> C[Check selection, grants and contracts]
-  C --> A{Cooked content?}
-  A -->|Yes| M[Check backend and mount]
-  A -->|No| P[Admitted package]
+  C --> A{Content mode}
+  A -->|Fixed cook| M[Check backend and mount]
+  A -->|Portable| B[Build or restore native packages]
+  B --> M
+  A -->|No assets| P[Admitted package]
   M --> P
   P --> S[Pin session and prepare executors]
   S --> W[Prepare World]
@@ -176,11 +178,15 @@ UMF accepts community archives by default. Games can filter inputs before loadin
 
 The game controls which download and import channels are open to players and when each Mod is enabled. Once downloaded, the game hands `ModLoader` a file path, read-only byte span, or seekable `FArchive`—all three go through the exact same archive parser, integrity checks, compatibility rules, and load policy. Downloading stays strictly on the game side; Mods never get network or filesystem imports from it.
 
-A program-only archive omits `target`. Its index contains `manifestSha256` and a `programs` array. Each file belongs to an executor. For example, `Wasm` uses `Main.wasm` and `Program.json`, while `Lua` uses source paths relative to `Scripts/Lua/`. A package with Blueprints or other UE assets adds a single `target` (platform, architecture, cook platform, UE version and container backend) to the manifest and lists its containers in `entries`.
+A program-only archive omits `target`. Its index contains `manifestSha256` and a `programs` array. Each file belongs to an executor. For example, `Wasm` uses `Main.wasm` and `Program.json`, while `Lua` uses source paths relative to `Scripts/Lua/`. For a fixed cook, the manifest declares a single `target` and the index lists its containers in `entries`.
 
-Publish each target build as its own file sharing the same Mod ID and version, and let the game fetch the one matching the player's platform and architecture. The loader rejects a mismatched target before reading program files, and verifies digests and admission policy before mounting containers to the UE plugin root.
+Game developers can enable **启用跨平台Mod** under **Project Settings → Plugins → Mod Framework → 实验性** before generating the SDK. This setting defaults to off. A portable SDK binds the host content contract to the author compiler. The manifest declares `portableContent` with a version and contract digest. This field and `target` are mutually exclusive. After the executor files, `entries` describes the complete migrated source assets in `Content/SourceContent.bin` and the relocatable package graph in `Content/PortableContent.bin`.
+
+The matching game checks the contract, prepares resources for its renderer and builds native packages and a registry. Local derived data is cached separately for resources, packages and containers. Automatic startup waits for preparation before freezing the Mod session. A failed preparation blocks the entire package, including its programs. Authors cannot change modes through a build request.
 
 [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) identifies Mods by persistent GUID, and both read-only inventory inspection and full loading share the same parser. Inspection reads metadata and hashes the file without mounting containers, writing caches, or starting executors. Games can pick installed revisions via `ModManagement` or supply package data directly.
+
+When several compatible archives share a Mod GUID and version, the loader chooses the first one that matches the game's selection. An exact archive pin filters candidates by SHA-256 before that choice.
 
 ### ModEnv and executors
 

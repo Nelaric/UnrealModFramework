@@ -13,12 +13,10 @@ class FJsonValue;
 namespace Mod::Editor
 {
 struct FAuthorServices;
-/** @brief Appends migrated concrete SDK Blueprints to the prepared C++
- * declarations on the game thread.
+/** @brief Append migrated SDK Blueprints on the game thread.
  * @param Migrated Original asset packages mapped to the staged plugin
  * namespace.
- * @param Implementations Owned by the builder. Existing Wasm entries retain
- * their declaration order.
+ * @param Implementations Receives the asset-backed declarations.
  * @param Services Receives public methods and used dependencies.
  * @param OutError Identifies an invalid parent, missing SDK mapping or
  * unusable class.

@@ -52,9 +52,91 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 | Development / Shipping | Release publication accepts verified Game link receipts for both configs. Qualify each staged game separately, including renderer, shutdown, platform rules, and logging. |
 | Pure WASM | Ships one wasm32 payload with no `target` and no cooking. Needs a compatible game, API, and WASM backend; never falls back to guest native libraries. |
 | Lua | Requires the optional `ModExtensions_Lua` plugin in the game and an SDK generated with that executor. Lua and WASM can share a package without a cook target when there are no UE assets. |
-| Assets / Blueprint | Each archive targets one cook and must match the UE content backend. Blueprint behaviors also require matching host classes in the game. |
-| Mixed | Every declared executor must be available. If a package includes UE assets, a mismatched cook target rejects the whole package before any program runs. |
+| Assets / Blueprint | Default SDKs cook for one platform and backend. An experimental portable SDK targets Windows and Linux x64 and macOS, Android and iOS ARM64 with compatible UE 5.6.1 hosts. Mac x64 retains fixed cooking. Both modes require the game’s SDK parent classes. |
+| Mixed | All declared executors must be present. A mismatched cook target, incompatible portable contract or failed native build rejects the entire package before execution. |
 | Pak / IoStore | Both modes need Pak support, and IoStore also needs an active IoStore backend (loose files alone in the Editor won't do). Mod containers must be unencrypted. |
+
+## Portable static meshes
+
+Revision 2 static mesh resources retain all LOD geometry, the asset's LOD group and its per-platform streaming limits. The game applies its existing UE mesh streaming setting and static mesh group rules to decide which detailed LODs to load on demand from Pak or IoStore. The coarsest LOD always stays resident. When streaming is disabled or the group does not support it, the game keeps every LOD resident.
+
+Revision 1 resources still load fully resident. Single-LOD assets and meshes that require CPU access or explicit residency continue to use revision 1. Mod authors do not need to select a container or target device.
+
+## Portable widgets and level sequences
+
+When packaging portable content, the author SDK generates UE's precompiled playback data for UMG widget animations and level sequences on the migrated copies. Widget trees, tracks, animation bindings and subsequence references stay with their owning assets. The game plays them through UE's UMG and Sequencer systems and must include the required widget classes, track types and runtime modules.
+
+Existing portable packages that lack precompiled data need repackaging with the updated SDK. Fixed-target Blueprint declaration rules are unchanged.
+
+## Portable static vector fields
+
+Portable packages preserve the grid, bounds, intensity and CPU access setting of each static vector field (VectorFieldStatic). The game uses the original half-precision samples in grid order to create a 3D texture for particle systems. When the asset enables CPU access, UE also builds the CPU sampling array for the current platform.
+
+Before mounting, the game checks dimensions, data size, finite values, device support for 3D texture sampling and the memory budget. These checks also apply to cached packages. Loading needs no original `.fga` file. Mod authors need no platform or texture format settings.
+
+## Portable fonts
+
+Portable packages retain UE's font loading policy. Inline fonts load with the FontFace asset. For lazy and streamed faces, the game writes separate `.ufont` files into the Mod's Pak. IoStore games read the same files from their companion Pak. Lazy loading preserves Slate's preprocessed glyph data. Streaming reads the original font bytes directly. The game needs no access to the author's font directory.
+
+The package directory and font face object name determine each filename, including faces nested inside a composite font. Packaging reports a conflict if two faces resolve to the same path. The game rejects older portable packages missing external font data before mounting. Repackage those Mods with an updated SDK and load them in a game that supports the new resource. Existing complete inline faces remain compatible.
+
+## Portable animation sequences
+
+Revision 3 samples animation tracks at the existing target rates of each platform. Equivalent rates share a block. Constant translation, rotation and scale channels each need only one value. Ordinary curves retain their original keys and tangents. Additive sequences store their relative poses and curves at each rate. The game converts only the samples for its platform into native UE animation data.
+
+If a clip ends between target frames, the compiler rounds the interval count to the nearest integer, rounding ties up and keeping at least one interval. It derives the effective sampling rate from the original duration so the first and last poses are both sampled. A clip spanning seven intervals at 30 fps, for example, spans 5.6 intervals at 24 fps. Using six intervals at 180/7 fps keeps the duration at 7/30 seconds.
+
+Rates that already fit the clip stay unchanged. The original assets and author settings are preserved. Revision 2 shared grids remain readable. The compiler can still use that format when it better fits a clip's size or layout. Mod authors do not need to choose a platform.
+
+## Portable audio
+
+SoundWave assets without waveform edits still store PCM16 samples in version 1 resources. For edits such as fades or gain adjustments, the SDK stores the edited floating-point samples in version 2 resources. The game downsamples when the device requires it, normalizes peaks above full scale, then converts to PCM16 for encoding. Cue positions and region lengths scale independently, as they do in UE.
+
+Version 2 uses four bytes per sample and requires a game that supports this version. Existing packages remain readable at their original precision. Both versions use the game's audio settings automatically.
+
+## Portable skeletal meshes
+
+Revision 2 resources retain every LOD. When UE mesh streaming is enabled, the game uses the mesh's per-platform overrides, then the assigned LOD settings asset, then the game's renderer default. Detailed LODs can stream from Pak or IoStore. The coarsest LOD always stays resident. With streaming disabled, all LODs stay resident. Single-LOD meshes and meshes with explicit residency or per-poly collision keep the fully resident revision 1 format.
+
+The game fits each LOD to the renderer's bone limit per draw. Sections within that limit keep their layout. For larger sections the game removes unused bones, then splits draws in triangle order when necessary. Vertices shared by multiple draws retain their skin weights, alternate weight profiles, attributes, cloth mappings, morph deltas and material overrides. Existing revision 1 mesh resources use this path automatically.
+
+Each draw must fit the bones referenced by the base weights and all alternate profiles. If even one triangle exceeds the limit, the game rejects the package with a diagnostic. Splitting can increase draw calls and vertex counts. The game preserves the number of bone influences per vertex.
+
+## Portable textures
+
+Textures with multiple mip levels use version 5 resources. They retain the full mip chain, texture group and signed LOD bias. The game selects the highest resolution using the active device's group settings, size limits and global bias. For example, a group bias of 3 and an asset bias of −2 drop one mip from a 1024×512 texture, leaving 512×256 as the top level. Virtual textures use their group's separate virtual texture limits.
+
+Textures that inherit mip generation from a group honor the device's no-mip setting. An explicit asset setting takes precedence. Versions 1 through 4 keep their original mip selection behavior.
+
+The archive carries the original mip pixels and the texture's compression intent. The game chooses a format supported by the active renderer. A high-quality color texture authored with UE's BC7 setting uses BC7 on compatible targets. For other targets the game chooses a supported alternative such as ASTC or ETC2, or keeps the pixels uncompressed when the block layout is unsuitable. No platform selection is needed in the author project.
+
+High-quality color textures use texture resource revision 3 for resident mips or virtual tiles and revision 4 for streamable mips. Existing revisions 1 and 2 remain readable. Lossy encoders can produce slightly different colors from the native UE cook.
+
+## Portable material expressions
+
+When a game developer enables portable Mods, the host cooks the plugin's material templates for each target platform. Authors continue using UE material nodes and instances. The SDK tries the existing host imports and expression formats first. The new texture combinations use material resource revision 12 and require the corresponding cooked templates in the game. Fixed-target SDKs do not use this library.
+
+| Material | Supported inputs |
+| --- | --- |
+| Default lit | An sRGB color sample with an optional numeric tint drives base color. Roughness accepts a scalar expression. Opaque and masked surfaces can be single-sided or two-sided. |
+| Normal and ORM maps | Default lit surfaces accept a tangent-space normal, a packed ORM map sampled as Masks, or both. Connect R to ambient occlusion, G to roughness and B to metallic. G also accepts a numeric multiplier. |
+| Unlit | A color sample with an optional multiplied tint drives emissive color. Opaque, masked, translucent and additive blends are supported. Transparent surfaces can render before or after depth of field. |
+| Particles | Translucent and additive materials can multiply sample RGB by Particle Color RGB and use Particle Color A in opacity. The library includes Niagara sprite, ribbon and mesh particle usage. |
+| User interface | Single-sided translucent and masked UI materials can use color and alpha from a 2D sample. |
+
+These samples use UV0 with the asset sampler. The SDK follows default texture coordinates, ordinary reroutes and named reroutes. Masks take the color texture's alpha at the default clip threshold. Transparent surfaces can multiply opacity by sample alpha. The game resolves color, normal and ORM by role and preserves global instance parameter names even when the two texture arrays have different orders.
+
+Numeric expressions support vector math, component selection, interpolation, desaturation, constant bias and scale, step, smooth step and inverse interpolation. Power accepts fixed exponents from 0 through 8 in increments of 0.5. Feature and quality switches remain available for selection by the game. Remainder needs a fixed divisor. Division and remainder require a divisor of magnitude at least 0.0001. Instance values must keep square root inputs nonnegative. Custom HLSL, other UV transforms and unsupported rendering settings still require equivalent host shaders.
+
+Existing uniform colors and roughness, direct samples and simple additive tints retain their earlier encodings. Revision 10 vector and trigonometric operations and revision 11 independent tint and opacity graphs remain readable. The outer archive remains UMFMOD v1.
+
+## Portable Niagara
+
+The author SDK uses Niagara's save hooks for VM scripts, data interfaces, object references and rapid iteration parameters. Bindings use the variable name, type and native store location. Multiple references can resolve to one interface instance. Large world coordinate parameters can use UE's simulation-space bindings.
+
+A portable host with Niagara installed includes common renderer materials and selects up to 64 shared systems tagged with GPU emitters from mounted engine and Niagara content. This does not enable additional plugins. GPU scripts prefer existing same-name templates. For a renamed system or emitter, the SDK can match compilation identity, dependencies and bindings against an equivalent installed script. Niagara GPU resource revision 2 records the host and local paths separately.
+
+The game loads only matching cooked compute programs. Missing shaders, incompatible interfaces or insufficient device capabilities produce an error. GPU emitters retain their simulation target.
 
 ## Version relationships
 

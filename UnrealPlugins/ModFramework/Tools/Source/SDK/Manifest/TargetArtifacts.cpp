@@ -22,6 +22,7 @@ namespace
 {
 using Mod::BuildTool::Hash;
 using Mod::BuildTool::Path;
+constexpr char HostContentPath[] = "Contract/HostContentContract.json";
 
 void CheckBindings(const Json& Batch, const Json& Descriptor)
 {
@@ -123,6 +124,21 @@ PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json
 			// tree is generated once from the target-independent SDK contract.
 			Public.Files.emplace(Relative, Artifact);
 		}
+		else if (Role == "Contract" && Relative == HostContentPath)
+		{
+			// Targets may carry different local catalogs. Compare the portable
+			// identity, but ship the exact resource from the selected editor.
+			const auto ContentDigest = JsonDocument::Text(Batch, "hostContentDigest");
+			Hash::RequireDigest(ContentDigest, "hostContentDigest");
+			if (Path::SamePath(File.parent_path(), Request.ContractFile.parent_path()))
+			{
+				Request.HostContentArtifact = Artifact;
+				Request.HostContentArtifact["hostContentDigest"] = ContentDigest;
+			}
+			SDKInputs::AddInput(Request, File);
+			Public.Identity[Relative] = ContentDigest;
+			continue;
+		}
 		else if (Role == "Contract" && Relative == Request.Contract.value("connectionDescriptor", ""))
 		{
 			Public.Connection = Artifact;
@@ -156,6 +172,16 @@ PublicInputs ReadBatch(SDKRequest& Request, const fs::path& Manifest, const Json
 	if (!Units.empty())
 	{
 		throw std::runtime_error("Missing UBT compilation unit: " + Units.begin()->first);
+	}
+	if (Request.Contract.contains("hostContentDigest") != Batch.contains("hostContentDigest") ||
+	    (Batch.contains("hostContentDigest") &&
+	     Request.Contract.at("hostContentDigest") != Batch.at("hostContentDigest")))
+	{
+		throw std::runtime_error("SDK contract and build target disagree on the host content identity.");
+	}
+	if (Batch.contains("hostContentDigest") != Public.Identity.contains(HostContentPath))
+	{
+		throw std::runtime_error("The host content identity and contract resource must be exported together.");
 	}
 	if (!ContractDeclared || Public.Client.is_null() || Public.Connection.is_null() ||
 	    (Request.Contract.contains("modLifecycle") && Public.Lifecycle.is_null()))
@@ -329,6 +355,17 @@ void TargetArtifacts::ReadTargets(SDKRequest& Request)
 		Profile["generatedManifest"] = Path::PathToUtf8(Manifest);
 		Request.Targets.push_back(Profile);
 		SDKInputs::AddInput(Request, Manifest);
+	}
+	// A setting change must invalidate snapshots in both directions.
+	// A missing contract must never select fixed cooking by accident.
+	if (Request.Document.value("bEnableCrossPlatformMod", false) != Identity.contains(HostContentPath))
+	{
+		throw std::runtime_error("The host content snapshot does not match the game's cross-platform Mod setting. "
+		                         "Regenerate the game SDK from current host exports.");
+	}
+	if (Identity.contains(HostContentPath) && Request.HostContentArtifact.is_null())
+	{
+		throw std::runtime_error("Missing host content contract for the selected Editor generation.");
 	}
 }
 } // namespace Mod::SDKTool

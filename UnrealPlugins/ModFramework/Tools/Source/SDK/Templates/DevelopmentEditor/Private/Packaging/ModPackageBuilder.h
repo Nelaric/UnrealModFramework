@@ -25,7 +25,7 @@ struct FModPackageRequest
 	FString ProjectName;
 	/// Version recorded in the authored Mod package.
 	FString ModVersion;
-	/// Borrowed catalog entry for assets. Null for a WASM-only build.
+	/// Native target for fixed cooks. Portable assets omit it.
 	const PackageWire::FModCookTarget* CookTarget = nullptr;
 	/// Destination archive path selected for the package.
 	FString OutputFile;
@@ -34,8 +34,12 @@ struct FModPackageRequest
 	/// Timeout for packaging work, in minutes.
 	int32 TimeoutMinutes = 120;
 
+	/** @brief Decide whether to show the native target picker.
+	 * @return True for assets when cross-platform loading is disabled.
+	 */
+	static bool RequiresCookTarget();
 	/** @brief Resolves the package inputs for the open project.
-	 * @param Target Selected catalog entry or null for portable logic.
+	 * @param Target Native target or null for automatic packaging.
 	 * @param OutRequest The resolved build inputs.
 	 * @param OutError The failure explanation.
 	 * @return Whether the inputs are valid.
@@ -54,18 +58,18 @@ struct FModPackageRequest
 	TSharedRef<FJsonObject> ToJson() const;
 	/** @brief Checks the author project and release SDK.
 	 * @param OutError The failure explanation.
-	 * @return Whether cooking can begin.
+	 * @return Whether packaging can begin.
 	 */
 	bool Validate(FText& OutError) const;
 };
 
-/// Builds one package with an optional WASM program and at most one cook.
+/// Combines executor files with portable or native Mod content.
 class FModPackageBuilder
 {
 public:
 	/** @brief Builds a GUID-based archive from an interactive or automated
 	 * request.
-	 * @param Request Author project inputs in the single-target request.
+	 * @param Request Author project inputs and output location.
 	 * @param WorkDirectory Private task directory.
 	 * @param OutResult Receives the artifact metadata or an error.
 	 * @validation Rechecks project paths at build time and delegates identity

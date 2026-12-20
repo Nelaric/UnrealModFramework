@@ -13,6 +13,8 @@ add_library(ModToolSupport STATIC
     Source/Common/Hash/Hash.h
     Source/Common/Hash/Sha256.cpp
     Source/Common/Hash/Sha256.h
+    Source/Common/HostContentContract.cpp
+    Source/Common/HostContentContract.h
 )
 
 target_include_directories(ModToolSupport PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")

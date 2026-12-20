@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file ModPackageEditor.cpp
+ * @brief Start a project packaging job from the author toolbar.
+ */
 #include "ModPackageEditor.h"
 
 #include "Dialog/SCustomDialog.h"
@@ -15,7 +18,6 @@
 #include "ModToolbarMenu.h"
 #include "Packaging/ModPackageBuilder.h"
 #include "Packaging/ModProjectCook.h"
-#include "Packaging/ModProjectPackage.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "Templates/UnrealTemplate.h"
@@ -71,10 +73,13 @@ FText CookTargetLabel(const FModCookTarget& Target)
 	return Platform == TEXT("Android") ? LOCTEXT("AndroidDevice", "Android (ARM64)") : FText::FromString(Target.Name());
 }
 
-/// Captures the exact version and output path shown to the author. Cancellation creates no packaging job.
+/** @brief Select a target when the author uses fixed platform cooking.
+ * @param OutRequest Receives the version and output path for this job.
+ * @return False on cancellation or invalid inputs.
+ */
 bool ChoosePackageRequest(FModPackageRequest& OutRequest)
 {
-	if (!HasModProjectContent())
+	if (!FModPackageRequest::RequiresCookTarget())
 	{
 		FText Error;
 		if (!FModPackageRequest::ForProject(nullptr, OutRequest, Error))
@@ -228,7 +233,7 @@ void FModPackageEditor::StartPackaging()
 	{ return !Package->GetName().StartsWith(TEXT("/Game/"), ESearchCase::CaseSensitive); };
 	TArray<UPackage*> DirtyPackages;
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
-	const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
+	const bool bSaved = DirtyPackages.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(DirtyPackages, true);
 	DirtyPackages.Reset();
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
 	if (!bSaved || !DirtyPackages.IsEmpty())
@@ -246,8 +251,8 @@ void FModPackageEditor::StartPackaging()
 	OutputFile = Request.OutputFile;
 	const FString RequestFile = FPaths::Combine(WorkDirectory, TEXT("Request.json"));
 	FString Json;
-	FJsonSerializer::Serialize(Request.ToJson(), TJsonWriterFactory<>::Create(&Json));
-	if (!IFileManager::Get().MakeDirectory(*WorkDirectory, true) ||
+	if (!FJsonSerializer::Serialize(Request.ToJson(), TJsonWriterFactory<>::Create(&Json)) ||
+	    !IFileManager::Get().MakeDirectory(*WorkDirectory, true) ||
 	    !FFileHelper::SaveStringToFile(Json, *RequestFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
 	    !FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
@@ -275,7 +280,7 @@ void FModPackageEditor::StartPackaging()
 	Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
 	FNotificationInfo Info(Request.CookTarget ? FText::Format(LOCTEXT("Cooking", "正在为 {0} 打包 Mod…"),
 	                                                          CookTargetLabel(*Request.CookTarget))
-	                                          : LOCTEXT("WasmPackaging", "正在打包通用 WASM Mod…"));
+	                                          : LOCTEXT("Packaging", "正在打包 Mod…"));
 	Info.bFireAndForget = false;
 	Info.bUseThrobber = true;
 	Info.bUseSuccessFailIcons = true;

@@ -56,11 +56,14 @@ bool ResolvePackageOrder(TConstArrayView<const FMountedPackage*> Candidates, con
 		Node.Candidate = Index;
 	}
 	TArray<FString> Required = Selection.Required.Array();
-	for (const auto& Archive : Selection.Archives)
+	for (const auto* Pins : {&Selection.Archives, &Selection.ExpectedArchives})
 	{
-		if (!Selection.Enabled || Selection.Enabled->Contains(Archive.Key))
+		for (const auto& Archive : *Pins)
 		{
-			Required.AddUnique(Archive.Key);
+			if (!Selection.Enabled || Selection.Enabled->Contains(Archive.Key))
+			{
+				Required.AddUnique(Archive.Key);
+			}
 		}
 	}
 	Required.Sort();

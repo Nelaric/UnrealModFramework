@@ -56,6 +56,20 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 	BuildRequest.CancellationFile = CancellationFile;
 	const std::string Plugin = JsonDocument::Text(BuildRequest.Document, "pluginName");
 	const auto GamePlugin = fs::path("Host/Plugins") / Plugin;
+	const auto VerifyRuntime = [&](const fs::path& Descriptor)
+	{
+		auto Game = VerifyGame(Descriptor, BuildRequest.Contract);
+		const auto& Link = Game.at("link");
+		const auto& Content = BuildRequest.HostContentArtifact;
+		const bool bHasContent = !Content.is_null();
+		if (Link.contains("hostContentDigest") != bHasContent || Link.contains("contentBinary") != bHasContent ||
+		    (bHasContent && (Link.at("hostContentDigest") != Content.at("hostContentDigest") ||
+		                     Link.at("contentBinary").at("contentHash") != Game.at("imageSha256"))))
+		{
+			throw std::runtime_error("The linked SDK runtime does not match the host content contract.");
+		}
+		return Game;
+	};
 	const bool bCurrent = BuildRequest.Publication != SDKPublication::Versioned;
 	const auto LockFile = bCurrent
 	                          ? Tools::EditorSDKPaths::StateDirectory(BuildRequest.Project) / "Publish"
@@ -70,7 +84,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 		if (VerifyGame)
 		{
 			Progress.Advance("Verify the SDK Runtime in the Game target");
-			VerifyGame(BuildRequest.Output / GamePlugin / (Plugin + ".uplugin"), BuildRequest.Contract);
+			VerifyRuntime(BuildRequest.Output / GamePlugin / (Plugin + ".uplugin"));
 		}
 		if (BeforePublish)
 		{
@@ -120,7 +134,8 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 				    const auto Dependency =
 				        BuildRequest.LifecycleArtifact.is_null() ? fs::path{} : EditorSource / (Plugin + ".uplugin");
 				    EditorPackage::BuildPreparedDevelopmentPlugin(Editor, Work.Root, DevelopmentPlugin.Get(),
-				                                                  Dependency);
+				                                                  Dependency,
+				                                                  !BuildRequest.HostContentArtifact.is_null());
 				    return true;
 			    },
 			    {DevelopmentPlugin.Producer(), BuiltEditor.Producer()}, Tools::TaskResource::UnrealBuild);
@@ -140,7 +155,7 @@ Json SDKBuild::Build(const std::function<Json(const fs::path&, const Json&)>& Ve
 				    [&, GamePlugin]
 				    {
 					    Progress.Advance("Verify the SDK Runtime in the Game target");
-					    return VerifyGame(GamePlugin.Get(), BuildRequest.Contract);
+					    return VerifyRuntime(GamePlugin.Get());
 				    },
 				    {GamePlugin.Producer()}, Tools::TaskResource::UnrealBuild);
 			}

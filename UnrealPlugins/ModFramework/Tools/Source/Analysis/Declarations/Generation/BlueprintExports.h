@@ -10,10 +10,13 @@
 /// Translates the Editor's Blueprint inventory into declaration inputs.
 namespace Mod::HeaderTool::BlueprintExports
 {
-/** @brief Merges exported Blueprint functions and extensions from the
- * snapshot.
- * @param Model Model supplied for the current operation.
- * @param Snapshot Snapshot supplied for the current operation.
+/** @brief Merges Blueprint declarations and optional host catalogs.
+ * @param Model Receives declarations, inputs and the host snapshot.
+ * @param Snapshot Saved Editor export, or an empty path to skip it.
+ * @validation Checks the export version and declaration identities.
+ * HostContentDigest validates the catalogs after API generation.
+ * @throws std::runtime_error For invalid exports or unreadable inputs.
+ * @throws nlohmann::json::exception For malformed JSON fields.
  */
 void Merge(GenerationModel& Model, const fs::path& Snapshot);
 } // namespace Mod::HeaderTool::BlueprintExports

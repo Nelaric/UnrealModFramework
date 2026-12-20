@@ -1,4 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
+/** @file NativeABIGenerator.cpp
+ * @brief Emits host bindings and the guest SDK operation contract.
+ */
 #include "NativeABIGenerator.h"
 
 #include "../../../../../../Source/Runtime/ModHost/ModWASM/Public/ModWasmProtocol.h"
@@ -705,11 +708,13 @@ Json NativeABIGenerator::WriteNativeABI(const GenerationModel& Model, std::map<s
 		}
 		SDKAPIs.push_back(std::move(Entry));
 	}
-	const bool bExtensionsOnly = Model.APIs.empty() && !Model.Extensions.empty() && !Lifecycle.is_null();
+	// A host can expose content without any gameplay operations.
+	const bool bWithoutCalls = Model.APIs.empty() && !Lifecycle.is_null() &&
+	                           (!Model.Extensions.empty() || Model.HostContentContract.is_object());
 	Json SDK{{"format", Tools::ArtifactProtocol::SDKContract.Name},
 	         {"schemaVersion", Tools::ArtifactProtocol::SDKContract.Version},
 	         {"adapterABI", "ContextHandlesV0"},
-	         {"status", bExtensionsOnly || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
+	         {"status", bWithoutCalls || (Unsupported.empty() && ((bGetter && bMethod) || bTypedMethod))
 	                        ? "Complete"
 	                        : "Unsupported"},
 	         {"unresolvedTypeCount", 0},

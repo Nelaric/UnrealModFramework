@@ -34,7 +34,7 @@ flowchart LR
 | 宿主 Editor 与工具 | `BlueprintIntegration` 提供蓝图导出界面，`ExportCodeGenerator` 提供已保存元数据，`ModFrameworkEditor` 调起 ModTool。ModTool 的 `header`、`source`、`build`、`sdk` 四个命令组分别处理声明解析、Hook 源码变换、宿主构建校验和 SDK 生成。 |
 | 游戏 SDK | 宿主与作者两个变体共享同一套契约身份。`GameExport` 提供 UE 侧投影，单独的 wasm32 投影提供客体头文件和注册元数据。 |
 | `DevelopmentEditor` | 负责作者工程内的打包流程。工具栏导出的合并插件直接自带该模块，版本化发行包则以独立的 `ModDevelopmentSDKEditor` 插件交付。 |
-| 本地打包 | 按执行器收集程序文件，有 UE 资产时再针对一个目标 Cook。生成的 `.mod` 可以同时包含 WASM、Lua 和蓝图。 |
+| 本地打包 | 按执行器收集程序文件，按 SDK 固定的方式打包 UE 资产。生成的 `.mod` 可以同时包含 WASM、Lua 和蓝图。 |
 
 发行扩展单向依赖核心插件。没装扩展时，`ModLoader` 走自己的启动扫描和目录监听配置；装了扩展后，它通过 `StartupPackageSource()` 把选中的路径和加载策略交给 `ModLoader`，但不会覆盖游戏已经绑定的启动来源。即便它返回空列表，也会替代本地扫描，避免重复扫一遍目录。
 
@@ -164,9 +164,11 @@ flowchart TD
   D[发现或显式输入] --> I[解析并匹配游戏与目标]
   I --> H[校验载荷摘要并计算整包 SHA-256]
   H --> C[校验选择、授权和契约]
-  C --> A{含 Cooked 内容?}
-  A -->|是| M[校验后端并挂载]
-  A -->|否| P[已准入包]
+  C --> A{资产模式}
+  A -->|固定目标| M[校验后端并挂载]
+  A -->|跨平台| B[构建或复用本机原生包]
+  B --> M
+  A -->|无资产| P[已准入包]
   M --> P
   P --> S[固定会话并准备执行器]
   S --> W[准备 World]
@@ -176,11 +178,15 @@ UMF 默认开放社区归档，游戏可以在加载前自行筛选输入。逐 
 
 玩家从哪下、怎么导入、什么时候启用 Mod，全由游戏决定。下载完成后，游戏把本地文件路径、只读字节切片或可定位输入流交给 `ModLoader`，三种输入走同一套解析、完整性校验、兼容性检查和加载策略。下载逻辑完全跑在游戏侧，Mod 导入表里拿不到任何网络或文件系统权限。
 
-纯程序包省略 `target`，索引包含 `manifestSha256` 和 `programs` 数组。每个文件都归属于指定执行器。例如，`Wasm` 使用 `Main.wasm` 和 `Program.json`，`Lua` 使用相对于 `Scripts/Lua/` 的源码路径。包含蓝图等 UE 资产的包还要在清单里声明单个 `target`（平台、架构、Cook 平台、UE 版本和容器后端），并在索引的 `entries` 中列出容器文件。
+纯程序包省略 `target`，索引包含 `manifestSha256` 和 `programs` 数组。每个文件都归属于指定执行器。例如，`Wasm` 使用 `Main.wasm` 和 `Program.json`，`Lua` 使用相对于 `Scripts/Lua/` 的源码路径。固定目标 Cook 在清单里声明单个 `target`，并在索引的 `entries` 中列出容器文件。
 
-每个目标平台单独打一个包，沿用同一个 Mod ID 和版本号，由游戏按玩家的平台和架构去拉对应文件。加载器读完清单发现目标不匹配就直接拒掉整包，不会继续读取程序文件。通过兼容性检查后，再核对摘要和准入策略，最后把容器映射到 UE 插件内容根。
+游戏开发者生成 SDK 前可以在 **项目设置 → 插件 → Mod Framework → 实验性** 勾选 **启用跨平台Mod**，默认关闭。开启后，SDK 把宿主内容契约绑定到作者工具。含资产的归档在清单的 `portableContent` 中记录版本和契约摘要，该字段与 `target` 互斥。索引的 `entries` 依次描述程序文件之后的两段数据，`Content/SourceContent.bin` 保存迁移后的完整源资产，`Content/PortableContent.bin` 保存可重定位的包和资源数据。
+
+游戏核对契约后，按实际渲染环境生成资源、原生包和注册表。缓存按资源、包、容器分层保存在本机。启动时等待资产准备完成再固定 Mod 会话。准备失败会阻止整包启用，包括所有程序。作者无法通过打包请求切换这项能力。
 
 [UMFMOD v1](../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) 用持久 GUID 标识 Mod，只读清单检查和正式加载共用同一个解析器。只读检查只算摘要、读元数据，不挂载容器、不写缓存、也不起执行器。游戏可以通过 `ModManagement` 选已装版本，也可以自己喂包数据。
+
+同一 Mod 的多个兼容归档若具有相同的 GUID 和版本号，加载器只选第一个符合条件的归档。若游戏锁定了具体文件，加载器会先按 SHA-256 筛选。
 
 ### ModEnv 与执行器
 

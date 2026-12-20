@@ -5,6 +5,7 @@
 #include "Host/Files/Path.h"
 #include "SDK/Packaging/StageFiles.h"
 #include "SDK/Bundle/BundleInventory.h"
+#include "SDK/Bundle/SDKBundle.h"
 #include "SDK/Generation/NativeSDKWriter.h"
 #include "SDK/Manifest/JsonDocument.h"
 #include "SDK/Manifest/PortableNames.h"
@@ -43,17 +44,22 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
                                          const Json& GameVerification, const std::function<void()>& BeforePublish)
 {
 	const bool bGameBuilt = !GameVerification.is_null();
-	const bool bHostLinked = bGameBuilt && !GameVerification.at("link").at("binaries").empty();
+	const bool bHasContent = !Request.HostContentArtifact.is_null();
+	const bool bHostLinked = bGameBuilt && (bHasContent || !GameVerification.at("link").at("binaries").empty());
 	if (bGameBuilt && Request.Publication != SDKPublication::AuthorRelease)
 	{
 		Mod::BuildTool::File::WriteFileAtomically(Bundle / "Build" / "DevelopmentGame.json",
 		                                          GameVerification.dump(2) + '\n');
 	}
-	const Json Capabilities = {
-	    {"sharedRuntimeSourceIncluded", true},      {"authorEditorBuilt", true},
-	    {"typedBlueprintCallsBuilt", true},         {"blueprintBehaviorsBuilt", !Request.LifecycleArtifact.is_null()},
-	    {"authoring", SDKPlan::Authoring(Request)}, {"hostFinalLinkVerified", bHostLinked},
-	    {"gameSdkRuntimeBuilt", bGameBuilt},        {"runtimeBindingVerified", false}};
+	const Json Capabilities = {{"sharedRuntimeSourceIncluded", true},
+	                           {"authorEditorBuilt", true},
+	                           {"typedBlueprintCallsBuilt", true},
+	                           {"blueprintBehaviorsBuilt", !Request.LifecycleArtifact.is_null()},
+	                           {"hostContentContractIncluded", bHasContent},
+	                           {"authoring", SDKPlan::Authoring(Request)},
+	                           {"hostFinalLinkVerified", bHostLinked},
+	                           {"gameSdkRuntimeBuilt", bGameBuilt},
+	                           {"runtimeBindingVerified", false}};
 	const std::string Runtime = RuntimeModuleName;
 	const std::string Client = "Source/" + Runtime + "/Private/" +
 	                           fs::path(Request.ClientSource.at("relativePath").get<std::string>()).filename().string();
@@ -86,6 +92,11 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 	    {"authoring", SDKPlan::Authoring(Request)},
 	    {"capabilities", Capabilities},
 	    {"files", BundleInventory::Inventory(Bundle)}};
+	if (bHasContent)
+	{
+		Manifest["hostContentDigest"] = Request.HostContentArtifact.at("hostContentDigest");
+		Manifest["hostContentSha256"] = Request.HostContentArtifact.at("contentHash");
+	}
 	if (Request.Publication != SDKPublication::Versioned)
 	{
 		Manifest["publication"] = "Current";
@@ -95,6 +106,7 @@ Json BundleAssembly::WriteBundleManifest(const SDKRequest& Request, const fs::pa
 		Manifest["authorPackaging"] = true;
 		Manifest.at("editor").erase("modules");
 	}
+	SDKBundle::VerifyHostContent(Bundle, Manifest);
 	if (BeforePublish)
 	{
 		BeforePublish();

@@ -1,5 +1,5 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
-// The standalone tools run before UE starts. Only the three scalar SDK fields are needed here.
+// The standalone tools run before UE starts. Only project SDK fields are read here.
 #include "GameModConfig.h"
 
 #include "Host/Files/File.h"
@@ -32,14 +32,15 @@ bool SameName(std::string_view Left, std::string_view Right)
 
 std::string_view SDKField(std::string_view Name)
 {
-	for (const auto Field : {"pluginName", "sdkVersion", "nativeNamespace"})
+	for (const auto Field : {"pluginName", "sdkVersion", "nativeNamespace", "bEnableCrossPlatformMod"})
 	{
 		if (SameName(Name, Field))
 		{
 			return Field;
 		}
 	}
-	throw std::runtime_error("Config/DefaultGameMod.ini [ModSDK] accepts PluginName, SDKVersion and NativeNamespace.");
+	throw std::runtime_error("Config/DefaultGameMod.ini [ModSDK] accepts PluginName, SDKVersion, NativeNamespace and "
+	                         "bEnableCrossPlatformMod.");
 }
 } // namespace
 
@@ -93,7 +94,20 @@ nlohmann::json ReadSDK(const fs::path& File)
 		{
 			Value = Value.substr(1, Value.size() - 2);
 		}
-		Settings[std::string(SDKField(Key))] = std::string(Value);
+		const std::string Field(SDKField(Key));
+		if (Field == "bEnableCrossPlatformMod")
+		{
+			const bool bEnabled = SameName(Value, "true") || Value == "1";
+			if (!bEnabled && !SameName(Value, "false") && Value != "0")
+			{
+				throw std::runtime_error("ModSDK.bEnableCrossPlatformMod must be a boolean.");
+			}
+			Settings[Field] = bEnabled;
+		}
+		else
+		{
+			Settings[Field] = std::string(Value);
+		}
 	}
 	return Settings;
 }

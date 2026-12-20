@@ -8,8 +8,15 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "ModLoader.h"
 #include "Templates/Atomic.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+namespace ModContent
+{
+struct FPortablePayload;
+}
+
+/// Private ModLoader admission and platform preparation contracts.
 namespace Mod::Loader::Private
 {
 /// Container backend selected by the installed game release.
@@ -25,6 +32,10 @@ enum class EBackend : uint8
  * @return Text result for installed mod directory.
  */
 FString InstalledModDirectory();
+/** @brief Checks the live package store used by the engine's loader.
+ * @return True if an initialized IO dispatcher has a mounted package backend.
+ */
+bool HasMountedPackageStore();
 /** @brief Reads the host backend used by Mod loading and mounting.
  * @param OutBackend Destination for the backend.
  * @param Error Receives diagnostic information if the operation fails.
@@ -41,13 +52,53 @@ struct FNativeContainer
 	FString TocPath;
 };
 
-/// Carries staging paths consumed by mounting after admission.
+/// Class relationships derived from export indices before reading tags.
+struct FGeneratedClassBinding
+{
+	/// Direct superclass, in this Mod or in the installed host.
+	FString Parent;
+	/// Native class that serializes the generated class object.
+	FString Metaclass;
+};
+
+/// The required class and optional proof for an unregistered export.
+struct FHostObjectImport
+{
+	/// Fully qualified object class expected by the portable linker.
+	FString ClassPath;
+	/// A worker resolved this exact import from the installed header.
+	bool bVerifiedExport = false;
+};
+
+/// Host hard imports keyed by their path relative to one package.
+struct FHostPackageImports
+{
+	/// Top-level assets, generated classes, defaults and nested objects.
+	TMap<FString, FHostObjectImport> Objects;
+};
+
+/** @brief Carries admitted data and staging paths to the mount service.
+ * @details For a portable Mod the preparation worker receives owned L0
+ * and L1 snapshots and produces native containers before mounting.
+ */
 struct FPreparedPackage
 {
 	/// Validated Unreal plugin name used to install the mount point.
 	FString PluginName;
 	/// Backend of the release this archive target was validated against.
 	EBackend Backend = EBackend::Pak;
+	/// Owned input for deferred L2 generation. Empty for legacy archives.
+	TSharedPtr<ModContent::FPortablePayload, ESPMode::ThreadSafe> PortableContent;
+	/// True only after the portable worker validates the input and resolves L2.
+	bool bPortable = false;
+	/// Script object paths and their expected native class paths.
+	TMap<FString, FString> ScriptObjects;
+	/// Installed content referenced outside the portable Mod.
+	TSet<FString> HostPackages;
+	/// Typed hard imports only. Soft dependencies remain package names.
+	TMap<FString, FHostPackageImports> HostObjectImports;
+	/// Generated class paths and their graph-defined parent bindings.
+	TMap<FString, FGeneratedClassBinding> GeneratedClasses;
 	/// Cache root of the selected platform's staged content.
 	FString StageRoot;
 	/// Relative Unreal content prefix checked when inspecting containers.
@@ -74,6 +125,16 @@ struct FPreparationBudget
 	double Deadline;
 	/// Optional cancellation flag borrowed for the preparation operation.
 	const TAtomic<bool>* Cancellation = nullptr;
+	/** @brief Optional byte allowance shared across a serial load batch.
+	 * @details The caller owns the counter and grants exclusive access to
+	 * the reader. Only admitted, retained L0/L1 snapshots consume it.
+	 */
+	uint64* RemainingPortableBytes = nullptr;
+
+	/** @brief Derives the shared portable input allowance for a batch.
+	 * @return Byte limit accounting for available memory and section caps.
+	 */
+	static uint64 PortableByteLimit();
 
 	/** @brief Whether cancellation was requested or the deadline was reached.
 	 * @return True when the expired condition holds.
@@ -107,6 +168,14 @@ bool IsSafeRelativePath(FStringView Path);
  * failure.
  */
 bool FindArchives(FPreparationBudget Budget, TArray<FString>& Paths, FLoadResult& Result);
+/** @brief Rechecks a deferred physical source against its admitted bytes.
+ * @param Path Physical archive selected for mounting.
+ * @param Expected SHA-256 captured by the archive reader.
+ * @param Budget Shared worker cancellation flag and deadline.
+ * @return True when the complete file still matches the selected archive.
+ */
+bool VerifyDeferredSource(const FString& Path, const FString& Expected, FPreparationBudget Budget);
+
 /** @brief Verifies the archive and stages the matching target.
  * @param Budget Limits verification and optional extraction.
  * @param Result Supplies the physical path when needed and receives

@@ -5,7 +5,7 @@
 	"FriendlyName": "Mod Framework",
 	"Description": "Core framework for developing, building and running Unreal Engine mods.",
 	"Category": "Mod Framework",
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"IsBetaVersion": true,
 	"Installed": false,
 	"EnabledByDefault": false,
@@ -51,6 +51,26 @@
 			"Name": "ExportMetadata",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ModContentFormat",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "ModContentCache",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "ModContentBuilder",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "ModContentWriter",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
 		},
 		{
 			"Name": "ModLoader",

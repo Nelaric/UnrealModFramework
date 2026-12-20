@@ -14,7 +14,7 @@ namespace Mod::Loader::Private
  * @param Result Receives metadata or a diagnostic for the rejected archive.
  * @param SuppliedArchive Open input handle whose ownership passes to the
  * reader.
- * @param OutPackage Receives staging paths when loading a .mod file.
+ * @param OutPackage Receives staging paths or owned portable data.
  * Pass null for read-only inspection of a file with any suffix.
  * @param MountedIds Optional package identities already mounted by the
  * host.
@@ -35,4 +35,15 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
  */
 bool MatchCookTarget(const FJsonObject& Target, const PackageWire::FModCookTarget& Host, const FJsonObject& Release,
                      FPreparedPackage& Package, FLoadResult& Result);
+
+/** @brief Match a portable Mod to the compiled host contract.
+ * @param ContractDigest Canonical digest checked by ReadPrograms.
+ * @param Host Target selected for the current process.
+ * @param Release Validated release and optional published contract.
+ * @param Package Receives the installed backend on success.
+ * @param Result Receives a diagnostic on incompatibility.
+ * @return Whether the host supports this contract and target.
+ */
+bool MatchPortableContract(const FString& ContractDigest, const PackageWire::FModCookTarget& Host,
+                           const FJsonObject& Release, FPreparedPackage& Package, FLoadResult& Result);
 } // namespace Mod::Loader::Private
