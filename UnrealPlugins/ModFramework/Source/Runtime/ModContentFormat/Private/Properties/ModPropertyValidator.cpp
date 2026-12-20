@@ -655,7 +655,7 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 		}
 		if (Slot.Kind == TEXT("SkeletalMesh"))
 		{
-			if (Slot.Version == SkeletalMeshIR::StreamableVersion && !AllowsMeshStreaming(Package, Object, Spans, true))
+			if (SkeletalMeshIR::HasStreaming(Slot.Version) && !AllowsMeshStreaming(Package, Object, Spans, true))
 			{
 				Error = TEXT("Skeletal mesh properties require resident LODs.");
 				return false;

@@ -417,7 +417,8 @@ bool BuildSkin(FLevel& Level, const FLod& Lod, const FModPlatformProfile& Profil
 	Skin.SetUse16BitBoneIndex(Level.bWideIndices);
 	Skin.SetUse16BitBoneWeight((Lod.Layout & PreciseWeights) != 0);
 	Skin.SetMaxBoneInfluences(Level.MaxInfluences);
-	// A target which would silently truncate influences must reject this section instead.
+	// Projection runs before section splitting. Reject any mismatch
+	// with the actual runtime layout before handing weights to UE.
 	if (Skin.GetMaxBoneInfluences() < uint32(Level.MaxInfluences) ||
 	    (Skin.GetVariableBonesPerVertex() && !Profile.bUnlimitedBoneInfluences))
 	{
@@ -788,15 +789,15 @@ bool BuildRenderData(FSource& Source, FOutput& Ar, uint32 SlotVersion, const FMo
                      FString& Error)
 {
 	FHeader Header;
-	FStreaming Streaming;
-	const bool bStreamable = SlotVersion == StreamableVersion;
-	if (!Header.Serialize(Source) || (bStreamable && !Streaming.Serialize(Source, Header)) ||
+	FMeshPolicy Policy;
+	const bool bStreamable = HasStreaming(SlotVersion);
+	if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header, SlotVersion) ||
 	    !Source.Available(Header.BoneCount * sizeof(int32)))
 	{
 		Error = TEXT("Invalid skeletal mesh input header.");
 		return false;
 	}
-	const int32 Streamed = bStreamable ? StreamedLodCount(Header, Streaming, Profile) : 0;
+	const int32 Streamed = bStreamable ? StreamedLodCount(Header, Policy.Streaming, Profile) : 0;
 	if (Streamed < 0 || Streamed >= Header.LodCount)
 	{
 		Error = TEXT("Invalid skeletal mesh streamed LOD count.");
@@ -824,7 +825,7 @@ bool BuildRenderData(FSource& Source, FOutput& Ar, uint32 SlotVersion, const FMo
 		FLod Lod;
 		FLevel Level;
 		if (!Lod.Serialize(Source) || !ReadBones(Source, Level, Parents) ||
-		    !ReadGeometry(Source, Header, Lod, Profile, Level))
+		    !ReadGeometry(Source, Header, Lod, Profile, Level) || Level.MaxInfluences > Policy.Width[Index])
 		{
 			Error =
 			    FString::Printf(TEXT("Invalid skeletal mesh geometry or unsupported bone palette at LOD %d."), Index);
@@ -850,9 +851,8 @@ bool BuildRenderData(FSource& Source, FOutput& Ar, uint32 SlotVersion, const FMo
 bool BuildSkeletalMesh(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
                        FString& Error)
 {
-	if (!Slot.Kind.Equals(TEXT("SkeletalMesh"), ESearchCase::CaseSensitive) ||
-	    (Slot.Version != SkeletalMeshIR::Version && Slot.Version != SkeletalMeshIR::StreamableVersion) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
+	if (!Slot.Kind.Equals(TEXT("SkeletalMesh"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
+	    Slot.Input.IsEmpty() || Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
 	{
 		Error = TEXT("Unexpected skeletal mesh resource kind, size, version or dependency.");
 		return false;
