@@ -18,7 +18,6 @@ from layout import prepare_plugin, prepare_tool
 ROOT = Path(__file__).resolve().parents[2]
 PLUGINS = ROOT / "UnrealPlugins"
 CORE = PurePosixPath("ModFramework")
-EXTENSION = PurePosixPath("ModExtensions_Distribution")
 TOOLS = CORE / "Tools"
 VENDOR = CORE / "ThirdParty"
 OUTPUT = ROOT / "dist"
@@ -34,17 +33,21 @@ def release_prefix() -> str:
     return f"UnrealModFramework-v{version}"
 
 
+def tracked_paths(*patterns: str | PurePosixPath) -> list[PurePosixPath]:
+    """Resolve Git pathspecs relative to UnrealPlugins, excluding local build output."""
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *patterns], cwd=PLUGINS)
+    return [PurePosixPath(name) for name in tracked.decode("utf-8").split("\0") if name]
+
+
 def plugin_files() -> dict[PurePosixPath, Path]:
-    """Include tracked inputs only, even if the checkout already contains local builds."""
-    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", CORE, EXTENSION], cwd=PLUGINS)
+    """Include the core and every sibling extension with a tracked plugin descriptor."""
+    descriptors = tracked_paths(":(glob)ModExtensions_*/*.uplugin")
+    plugins = [CORE, *(descriptor.parent for descriptor in descriptors)]
     files = {}
-    for filename in tracked.decode("utf-8").split("\0"):
-        if not filename:
-            continue
-        path = PurePosixPath(filename)
+    for path in tracked_paths(*plugins):
         if path.name not in {".gitignore", ".gitattributes"}:
             files[path] = PLUGINS / path
-    for plugin in (CORE, EXTENSION):
+    for plugin in plugins:
         for name in ("LICENSE", "NOTICE.md"):
             files[plugin / name] = ROOT / name
     return files
