@@ -128,6 +128,12 @@ The archive carries the original mip pixels and the texture's compression intent
 
 Lossy encoders can produce slightly different colors from the native UE cook.
 
+### IES light profiles and linear color curve atlases
+
+Portable IES light profiles (TextureLightProfile) keep the angular samples, brightness and normalization multiplier. A profile with zero or negative brightness can still serve as a mask. Linear color curve atlases (CurveLinearColorAtlas) keep their square or rectangular dimensions and the order of the curve references, including duplicate references and empty rows. Atlas colors can include negative values and finite values above 1.
+
+Both assets use one resident linear floating-point image without lower mips. Each channel uses 16 bits by default or 32 bits for an explicit HDR F32 setting. The game checks pixels, properties, row counts, device size limits and sampling formats before mounting. It needs no original IES file or runtime curve rasterization. Material nodes remain subject to the portable material expression limits below.
+
 ### UDIM virtual textures
 
 For single-layer 2D virtual textures, the SDK preserves occupied UDIM cells and their individual resolutions. Blocks must have power-of-two dimensions and a common aspect ratio after processing. Smaller blocks enter the page table at their native mip. Missing cells have no pages at these levels. The game clamps tile borders to each block. The SDK combines the smaller mips into a shared image, filling gaps with zeroes.
