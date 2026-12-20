@@ -425,16 +425,18 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
+	static_assert(SurfaceIR::UVControlCount <= 8);
 	uint8 Expected = 0, Found = 0;
-	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	for (int32 I = 0; I < SurfaceIR::UVControlCount; ++I)
 	{
+		const int32 Role = I % SurfaceIR::TextureRoleCount;
 		if (Layout.Textures[Role].Index != INDEX_NONE && (Role || !bAtlas))
 		{
-			Expected |= 1u << Role;
+			Expected |= 1u << I;
 		}
-		if (Layout.Preshaders.UVVectors[Role] != INDEX_NONE)
+		if (Layout.Preshaders.UVVectors[I] != INDEX_NONE)
 		{
-			Found |= 1u << Role;
+			Found |= 1u << I;
 		}
 	}
 	if ((Layout.SamplerMask || Found) && Expected != Found)

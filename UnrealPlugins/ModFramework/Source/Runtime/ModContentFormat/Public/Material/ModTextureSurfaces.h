@@ -20,8 +20,13 @@ inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
 /// Ordinary texture template with independent UV0 scale and offset.
 inline constexpr uint8 TransformedSampler = 16;
-/// Generated vector parameters in color, normal and ORM binding order.
-inline constexpr const TCHAR* UVParameters[] = {TEXT("UMF_ColorUV"), TEXT("UMF_NormalUV"), TEXT("UMF_MasksUV")};
+/// Color, normal and ORM have independent coordinate inputs.
+inline constexpr int32 TextureRoleCount = 3;
+/// One scale/offset and one velocity/clock vector per sample.
+inline constexpr int32 UVControlCount = 2 * TextureRoleCount;
+/// The first group contains transforms, the second contains panners.
+inline constexpr const TCHAR* UVParameters[] = {TEXT("UMF_ColorUV"),  TEXT("UMF_NormalUV"),  TEXT("UMF_MasksUV"),
+                                                TEXT("UMF_ColorPan"), TEXT("UMF_NormalPan"), TEXT("UMF_MasksPan")};
 
 /// Which framebuffer or mask operation the host compiles.
 enum class ESurfaceBlend : uint8

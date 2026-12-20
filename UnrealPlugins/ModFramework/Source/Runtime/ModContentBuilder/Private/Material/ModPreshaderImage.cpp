@@ -190,7 +190,7 @@ struct FOperations
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
 	TArray<uint8> Atlas;
-	TArray<uint8> UV[SurfaceIR::TextureRoleCount];
+	TArray<uint8> UV[SurfaceIR::UVControlCount];
 	uint8 UVUsed = 0;
 	bool bColorUsed = false;
 	bool bRoughnessUsed = false;
@@ -208,7 +208,7 @@ struct FOperations
 			bAtlasUsed = true;
 			return &Atlas;
 		}
-		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+		for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
 		{
 			if (Index == Host.UVVectors[Role] && !UV[Role].IsEmpty())
 			{
@@ -339,13 +339,14 @@ void FPreshaderLayout::Capture(const FUniformExpressionSet& Expressions,
 		}
 		else
 		{
-			static_assert(UE_ARRAY_COUNT(SurfaceIR::UVParameters) == SurfaceIR::TextureRoleCount);
-			for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+			static_assert(UE_ARRAY_COUNT(SurfaceIR::UVParameters) == SurfaceIR::UVControlCount);
+			for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
 			{
 				if (Numeric[Index].ParameterInfo == FHashedMaterialParameterInfo(SurfaceIR::UVParameters[Role]))
 				{
 					const uint32 At = Numeric[Index].DefaultValueOffset;
-					const FLinearColor Identity(1.f, 1.f, 0.f, 0.f);
+					const float Scale = Role < SurfaceIR::TextureRoleCount ? 1.f : 0.f;
+					const FLinearColor Identity(Scale, Scale, 0.f, 0.f);
 					if (Target.UVVectors[Role] != INDEX_NONE ||
 					    Numeric[Index].ParameterType != EMaterialParameterType::Vector ||
 					    int64(At) + sizeof(Identity) > uint32(Layout.DefaultsSize) ||
@@ -487,7 +488,7 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 		Field.Type = bVector ? Ops.ColorType : EValueType::Float1;
 		Code.Append(*Replacement);
 	}
-	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
 	{
 		if (bool(Ops.UVUsed & (1u << Role)) != !Ops.UV[Role].IsEmpty())
 		{

@@ -27,9 +27,6 @@ inline bool IsSurface(const FResourceSlot& Slot)
 	       Slot.Input[0] == SurfaceTag;
 }
 
-/// A shader can read color, normal and ORM with separate selectors.
-inline constexpr int32 TextureRoleCount = 3;
-
 /// Bound the entire table before allocating texture symbols or entries.
 inline constexpr int32 MaxTextureBindings = TextureRoleCount * FTextureChoice::Count;
 
@@ -152,7 +149,9 @@ enum class EOperation : uint8
 	/// Default, mobile, deferred and forward rendering inputs.
 	ShadingPath,
 	/// Required No and Yes inputs for virtual texture support.
-	VirtualTexture
+	VirtualTexture,
+	/// UE's signed periodic hint for a live uniform panner offset.
+	Periodic
 };
 
 /// A single node in evaluation order. Edges only point backwards.
@@ -315,8 +314,11 @@ struct FProgram
 	FString TextureParameter;
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
-	/// Float4 expression roots for UV0 scale in XY and offset in ZW.
-	int32 UV[TextureRoleCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	/** @brief UV0 transform and panner roots in UVParameters order.
+	 * @details Transforms hold XY scale and ZW offset. Panners hold
+	 * XY speed, a real-time flag in Z and a fractional flag in W.
+	 */
+	int32 UV[UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal and ORM choices, in shader binding order.
