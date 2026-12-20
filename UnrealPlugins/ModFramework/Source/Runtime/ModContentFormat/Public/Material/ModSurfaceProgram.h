@@ -315,10 +315,27 @@ struct FProgram
 	FString TextureParameter;
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
+	/// Float4 expression roots for UV0 scale in XY and offset in ZW.
+	int32 UV[TextureRoleCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal and ORM choices, in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
+
+	/** @brief Tests for a role with an authored UV0 transform.
+	 * @return True when the shader must evaluate texture coordinates.
+	 */
+	bool HasTransforms() const
+	{
+		for (int32 Root : UV)
+		{
+			if (Root != INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/** @brief Identifies the default color sampler in the wire header.
 	 * @return True when the base sample carries atlas coordinates.
@@ -398,7 +415,8 @@ struct FProgram
 				Mask |= uint8(SelectTexture(Role, Pins).bVirtual) << Role;
 			}
 		}
-		return Mask;
+		// Virtual and atlas templates already include the UV parameters.
+		return !Mask && HasTransforms() ? TransformedSampler : Mask;
 	}
 };
 

@@ -63,6 +63,7 @@
 #include "Curves/CurveLinearColor.h"
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionPanner.h"
 #include "Materials/MaterialExpressionSign.h"
 #include "Materials/MaterialExpressionSine.h"
 #include "Materials/MaterialExpressionSquareRoot.h"
@@ -205,13 +206,14 @@ bool FullOutput(const FExpressionInput& Input)
 }
 
 // Exact engine templates sample one ordinary texture. A library recipe
-// can instead use independent virtual samplers, all with identity UV0.
-const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput& Pin, bool bIdentityUV = false,
+// can use independent virtual samplers and checked UV0 transforms.
+const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput& Pin, bool bLibrarySample = false,
                               EMaterialSamplerType Required = SAMPLERTYPE_Color,
                               const UMaterialExpressionTextureBase* Object = nullptr)
 {
 	const auto References = Material.GetReferencedTextures();
-	if (!IsValid(Pin.Expression) || !FullOutput(Pin) || References.IsEmpty() || (!bIdentityUV && References.Num() != 1))
+	if (!IsValid(Pin.Expression) || !FullOutput(Pin) || References.IsEmpty() ||
+	    (!bLibrarySample && References.Num() != 1))
 	{
 		return nullptr;
 	}
@@ -224,7 +226,7 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 	// When Tex is connected, UE obtains the texture and sampler type
 	// from that expression. The sampling options still come from Sample.
 	const UMaterialExpressionTextureBase* Source = Object ? Object : Sample;
-	if (!Sample || (Sample->Coordinates.Expression && !bIdentityUV) ||
+	if (!Sample || (Sample->Coordinates.Expression && !bLibrarySample) ||
 	    bool(Sample->TextureObject.Expression) != bool(Object) || Sample->MipValue.Expression ||
 	    Sample->CoordinatesDX.Expression || Sample->CoordinatesDY.Expression ||
 	    Sample->AutomaticViewMipBiasValue.Expression ||
@@ -237,7 +239,7 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 
 	const UTexture* Texture = Source->Texture.Get();
 	if (!IsValid(Texture) || Texture->GetClass() != UTexture2D::StaticClass() ||
-	    (!bIdentityUV && References[0].Get() != Texture) || bool(Texture->SRGB) != (Required == SAMPLERTYPE_Color) ||
+	    (!bLibrarySample && References[0].Get() != Texture) || bool(Texture->SRGB) != (Required == SAMPLERTYPE_Color) ||
 	    Texture->Availability != ETextureAvailability::GPU ||
 	    UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture, true) != Required ||
 	    UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture) != Source->SamplerType ||
@@ -253,7 +255,7 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 		// The generated recipes use UV0 with wrap addressing. UE always
 		// forces wrap for multi-block sources when compiling a virtual read.
 		const auto* Image = static_cast<const UTexture2D*>(Texture);
-		if (!bIdentityUV ||
+		if (!bLibrarySample ||
 		    (Image->Source.GetNumBlocks() == 1 && (Image->AddressX != TA_Wrap || Image->AddressY != TA_Wrap)))
 		{
 			return nullptr;
@@ -874,10 +876,16 @@ private:
 		FTextureChoice Samples;
 		bool bParticle = false;
 		int32 Uniform = INDEX_NONE;
+		int32 UV = INDEX_NONE;
 
 		bool Sampled() const
 		{
 			return Samples.Slots[0] != 0;
+		}
+
+		bool SameSample(const FFactors& Other) const
+		{
+			return Samples == Other.Samples && UV == Other.UV;
 		}
 
 		bool PureSample() const
@@ -938,25 +946,6 @@ private:
 			++Ordinal;
 		}
 		return INDEX_NONE;
-	}
-
-	bool DefaultUV(const UMaterialExpressionTextureSample& Sample)
-	{
-		if (!Sample.Coordinates.Expression)
-		{
-			return true;
-		}
-		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
-		const auto* Source = Forward(Sample.Coordinates, FunctionInput_Vector2);
-		const auto* UV = Source ? Exact<UMaterialExpressionTextureCoordinate>(Source->Expression) : nullptr;
-		if (!UV || Source->OutputIndex || UV->CoordinateIndex || UV->UTiling != 1.0f || UV->VTiling != 1.0f ||
-		    UV->UnMirrorU || UV->UnMirrorV ||
-		    (Source->Mask && (!Source->MaskR || !Source->MaskG || Source->MaskB || Source->MaskA)))
-		{
-			return false;
-		}
-		Consumed.Add(UV);
-		return true;
 	}
 
 	static const UMaterialExpression* TextureParameter(const UMaterialExpressionTextureBase* Source)
@@ -1037,6 +1026,269 @@ private:
 		}
 	};
 
+	// Represent coordinates as UV0 * Scale + Offset. A missing term
+	// means zero, so a uniform input has only an offset.
+	struct FCoordinates
+	{
+		int32 Scale = INDEX_NONE;
+		int32 Offset = INDEX_NONE;
+	};
+
+	int32 UVPair(int32 Input)
+	{
+		if (Input == INDEX_NONE)
+		{
+			Input = Scalar(0.f);
+		}
+		if (!Widths.IsValidIndex(Input))
+		{
+			return INDEX_NONE;
+		}
+		return Widths[Input] == 2 ? Input : Widths[Input] == 1 ? Binary(EOperation::Append, Input, Input) : INDEX_NONE;
+	}
+
+	int32 UVSum(EOperation Op, int32 Left, int32 Right)
+	{
+		if (Right == INDEX_NONE)
+		{
+			return Left;
+		}
+		if (Left == INDEX_NONE && Op == EOperation::Add)
+		{
+			return Right;
+		}
+		return Binary(Op, Left == INDEX_NONE ? Scalar(0.f) : Left, Right);
+	}
+
+	bool CombineUV(EOperation Op, FCoordinates Left, FCoordinates Right, FCoordinates& Out)
+	{
+		if (Op == EOperation::Add || Op == EOperation::Subtract)
+		{
+			Out.Scale = UVSum(Op, Left.Scale, Right.Scale);
+			Out.Offset = UVSum(Op, Left.Offset, Right.Offset);
+			return (Out.Scale != INDEX_NONE || (Left.Scale == INDEX_NONE && Right.Scale == INDEX_NONE)) &&
+			       (Out.Offset != INDEX_NONE || (Left.Offset == INDEX_NONE && Right.Offset == INDEX_NONE));
+		}
+		if (Op == EOperation::Multiply && Left.Scale == INDEX_NONE)
+		{
+			Swap(Left, Right);
+		}
+		// Reject products of two varying inputs and division by UV0.
+		if (Right.Scale != INDEX_NONE || Right.Offset == INDEX_NONE)
+		{
+			return false;
+		}
+		Out.Scale = Binary(Op, Left.Scale, Right.Offset);
+		Out.Offset = Binary(Op, Left.Offset, Right.Offset);
+		return (Left.Scale == INDEX_NONE || Out.Scale != INDEX_NONE) &&
+		       (Left.Offset == INDEX_NONE || Out.Offset != INDEX_NONE);
+	}
+
+	template <typename T> bool UVMath(const T& Expression, EOperation Op, int32 Level, FCoordinates& Out)
+	{
+		FCoordinates A, B;
+		return ReadUV(Expression.A, Expression.ConstA, Level + 1, A) &&
+		       ReadUV(Expression.B, Expression.ConstB, Level + 1, B) && CombineUV(Op, A, B, Out);
+	}
+
+	bool UVSwitch(const FSwitchInputs& Switch, int32 Level, FCoordinates& Out)
+	{
+		FCoordinates Branches[5];
+		bool bVarying = false;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+		{
+			const auto* Pin = Switch.Pins[I];
+			if (Pin && Pin->Expression)
+			{
+				if (!ReadUV(*Pin, 0.f, Level + 1, Branches[I]))
+				{
+					return false;
+				}
+				bVarying |= Branches[I].Scale != INDEX_NONE;
+			}
+		}
+		FNode Scale, Offset;
+		Scale.Op = Offset.Op = Switch.Op;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+		{
+			if (Switch.Pins[I] && Switch.Pins[I]->Expression)
+			{
+				Offset.Inputs[I] = UVPair(Branches[I].Offset);
+				if (bVarying)
+				{
+					Scale.Inputs[I] = UVPair(Branches[I].Scale);
+				}
+				if (Offset.Inputs[I] == INDEX_NONE || (bVarying && Scale.Inputs[I] == INDEX_NONE))
+				{
+					return false;
+				}
+			}
+		}
+		Out.Scale = bVarying ? Append(Scale) : INDEX_NONE;
+		Out.Offset = Append(Offset);
+		return Out.Offset != INDEX_NONE && (!bVarying || Out.Scale != INDEX_NONE);
+	}
+
+	bool PanUV(const UMaterialExpressionPanner& Pan, int32 Level, FCoordinates& Out)
+	{
+		if (!Pan.Time.Expression || (!Pan.Coordinate.Expression && Pan.ConstCoordinate))
+		{
+			return false;
+		}
+		const int32 Time = ExpressionIndex(Pan.Time, EPin::Operand);
+		int32 Speed;
+		if (Pan.Speed.Expression)
+		{
+			const int32 Input = ExpressionIndex(Pan.Speed, EPin::Operand);
+			Speed = Widths.IsValidIndex(Input) && Widths[Input] >= 2 ? Channels(Input, 3) : INDEX_NONE;
+		}
+		else
+		{
+			const int32 X = Scalar(Pan.SpeedX);
+			Speed = Binary(EOperation::Append, X, Scalar(Pan.SpeedY));
+		}
+		if (!Widths.IsValidIndex(Time) || Widths[Time] != 1 || Speed == INDEX_NONE)
+		{
+			return false;
+		}
+		int32 Delta = Binary(EOperation::Multiply, Time, Speed);
+		if (Pan.bFractionalPart)
+		{
+			Delta = Unary(EOperation::Frac, Delta);
+		}
+		FCoordinates Base;
+		if (Pan.Coordinate.Expression)
+		{
+			if (!ReadUV(Pan.Coordinate, 0.f, Level + 1, Base))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			Base.Scale = Scalar(1.f);
+			if (Base.Scale == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		return Delta != INDEX_NONE && CombineUV(EOperation::Add, Base, {INDEX_NONE, Delta}, Out);
+	}
+
+	bool ReadUV(const FExpressionInput& Input, float Default, int32 Level, FCoordinates& Out)
+	{
+		if (Level >= 64 || --FactorBudget < 0)
+		{
+			return false;
+		}
+		if (!Input.Expression)
+		{
+			Out.Offset = Scalar(Default);
+			return Out.Offset != INDEX_NONE;
+		}
+		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+		const auto* Pin = Resolve(Input);
+		if (!Pin || !Graph.Current->Members.Contains(Pin->Expression))
+		{
+			return false;
+		}
+		const UMaterialExpression* Expression = Pin->Expression;
+		if (const auto* UV = Exact<UMaterialExpressionTextureCoordinate>(Expression))
+		{
+			if (Pin->OutputIndex || UV->CoordinateIndex || UV->UnMirrorU || UV->UnMirrorV ||
+			    (Pin->Mask && (!Pin->MaskR || !Pin->MaskG || Pin->MaskB || Pin->MaskA)))
+			{
+				return false;
+			}
+			Consumed.Add(UV);
+			const int32 U = Scalar(UV->UTiling);
+			Out.Scale = UV->UTiling == UV->VTiling ? U : Binary(EOperation::Append, U, Scalar(UV->VTiling));
+			return Out.Scale != INDEX_NONE;
+		}
+		if (FullOutput(*Pin))
+		{
+			Consumed.Add(Expression);
+			if (const auto* Formal = Exact<UMaterialExpressionFunctionInput>(Expression);
+			    Formal && Formal->InputType == FunctionInput_Vector2)
+			{
+				const auto* Argument = Graph.Bind(*Formal);
+				if (!Argument)
+				{
+					return false;
+				}
+				if (Argument->Expression)
+				{
+					return ReadUV(*Argument, 0.f, Level + 1, Out);
+				}
+				Out.Offset = DefaultInput(*Formal);
+				return Out.Offset != INDEX_NONE;
+			}
+			if (const auto* Add = Exact<UMaterialExpressionAdd>(Expression))
+			{
+				return UVMath(*Add, EOperation::Add, Level, Out);
+			}
+			if (const auto* Sub = Exact<UMaterialExpressionSubtract>(Expression))
+			{
+				return UVMath(*Sub, EOperation::Subtract, Level, Out);
+			}
+			if (const auto* Mul = Exact<UMaterialExpressionMultiply>(Expression))
+			{
+				return UVMath(*Mul, EOperation::Multiply, Level, Out);
+			}
+			if (const auto* Div = Exact<UMaterialExpressionDivide>(Expression))
+			{
+				return UVMath(*Div, EOperation::Divide, Level, Out);
+			}
+			if (const auto* Pan = Exact<UMaterialExpressionPanner>(Expression))
+			{
+				return PanUV(*Pan, Level, Out);
+			}
+			FSwitchInputs Switch;
+			if (Switch.Read(Expression))
+			{
+				return UVSwitch(Switch, Level, Out);
+			}
+		}
+		Out.Offset = ExpressionIndex(*Pin, EPin::Operand);
+		return Widths.IsValidIndex(Out.Offset) && (Widths[Out.Offset] == 1 || Widths[Out.Offset] == 2);
+	}
+
+	bool SampleUV(const UMaterialExpressionTextureSample& Sample, int32& Root)
+	{
+		if (!Sample.Coordinates.Expression)
+		{
+			return true;
+		}
+		if (const int32* Existing = Graph.Current->UVRoots.Find(&Sample))
+		{
+			Root = *Existing;
+			return true;
+		}
+		// Keep direct unit coordinates on the original sample path.
+		{
+			TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+			const auto* Pin = Forward(Sample.Coordinates, FunctionInput_Vector2);
+			const auto* UV = Pin ? Exact<UMaterialExpressionTextureCoordinate>(Pin->Expression) : nullptr;
+			if (UV && !Pin->OutputIndex && !UV->CoordinateIndex && UV->UTiling == 1.f && UV->VTiling == 1.f &&
+			    !UV->UnMirrorU && !UV->UnMirrorV &&
+			    (!Pin->Mask || (Pin->MaskR && Pin->MaskG && !Pin->MaskB && !Pin->MaskA)))
+			{
+				Consumed.Add(UV);
+				return true;
+			}
+		}
+		FCoordinates Terms;
+		if (!ReadUV(Sample.Coordinates, 0.f, 0, Terms))
+		{
+			return false;
+		}
+		const int32 Scale = UVPair(Terms.Scale);
+		const int32 Offset = UVPair(Terms.Offset);
+		Root = Binary(EOperation::Append, Scale, Offset);
+		Graph.Current->UVRoots.Add(&Sample, Root);
+		return Root != INDEX_NONE;
+	}
+
 	// Intern reads by both their texture and their instance parameter.
 	// Different names must remain independently overridable even when
 	// their defaults point to the same physical asset.
@@ -1075,10 +1327,11 @@ private:
 	}
 
 	// Canonicalize each role so repeated choices share a single binding.
-	bool StoreRole(FProgram& Program, int32 Role, const FTextureChoice& Selection)
+	bool StoreRole(FProgram& Program, int32 Role, const FFactors& Selection)
 	{
 		FTextureRoute& Route = Program.Routes[Role];
-		Route.Choice = Selection;
+		Route.Choice = Selection.Samples;
+		Program.UV[Role] = Selection.UV;
 		uint16 Sources[FTextureChoice::Count];
 		const int32 Count = Route.Choice.Localize(Samples.Num(), Sources);
 		if (!Count)
@@ -1286,7 +1539,7 @@ private:
 				return false;
 			}
 		}
-		if (!DefaultUV(*Sample))
+		if (!SampleUV(*Sample, Out.UV))
 		{
 			return false;
 		}
@@ -1313,7 +1566,7 @@ private:
 		{
 			FFactors Normal;
 			if (Data.Normal.UseConstant || !FactorsFor(Material, Data.Normal, 1.0f, EChannel::Normal, Normal, 0) ||
-			    !Normal.PureSample() || !StoreRole(Out, 1, Normal.Samples))
+			    !Normal.PureSample() || !StoreRole(Out, 1, Normal))
 			{
 				return false;
 			}
@@ -1338,8 +1591,8 @@ private:
 		    !FactorsFor(Material, Data.AmbientOcclusion, 1.0f, EChannel::Occlusion, AO, 0) ||
 		    !FactorsFor(Material, Data.Roughness, 1.0f, EChannel::Roughness, Rough, 0) ||
 		    !FactorsFor(Material, Data.Metallic, 1.0f, EChannel::Metallic, Metal, 0) || !AO.PureSample() ||
-		    !Metal.PureSample() || Rough.bParticle || AO.Samples != Metal.Samples || AO.Samples != Rough.Samples ||
-		    !StoreRole(Out, 2, AO.Samples))
+		    !Metal.PureSample() || Rough.bParticle || !AO.SameSample(Metal) || !AO.SameSample(Rough) ||
+		    !StoreRole(Out, 2, AO))
 		{
 			return false;
 		}
@@ -1353,6 +1606,7 @@ private:
 		FFactors Branches[UE_ARRAY_COUNT(Switch.Pins)];
 		const FTextureChoice* Choices[5]{};
 		bool bHasUniform = false;
+		bool bHasUV = false;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			const auto* Pin = Switch.Pins[I];
@@ -1368,10 +1622,47 @@ private:
 			}
 			Choices[I] = &Value.Samples;
 			bHasUniform |= Value.Uniform != INDEX_NONE;
+			bHasUV |= Value.UV != INDEX_NONE;
 		}
 
 		Out = Branches[0];
 		Out.Samples.Combine(Switch.Axis(), Choices);
+		if (bHasUV)
+		{
+			FNode Transform;
+			Transform.Op = Switch.Op;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+			{
+				if (Choices[I])
+				{
+					if (Branches[I].UV == INDEX_NONE && IdentityUV == INDEX_NONE)
+					{
+						IdentityUV = Literal(EOperation::RGBA, FLinearColor(1.f, 1.f, 0.f, 0.f));
+						if (IdentityUV == INDEX_NONE)
+						{
+							return false;
+						}
+					}
+					Transform.Inputs[I] = Branches[I].UV == INDEX_NONE ? IdentityUV : Branches[I].UV;
+				}
+			}
+			// Color and alpha, or the three ORM channels, can use separate
+			// switch nodes. Share their root when the UV choices agree.
+			Out.UV = Nodes.IndexOfByPredicate(
+			    [&Transform](const FNode& Existing)
+			    {
+				    return Existing.Op == Transform.Op &&
+				           !FMemory::Memcmp(Existing.Inputs, Transform.Inputs, sizeof(Transform.Inputs));
+			    });
+			if (Out.UV == INDEX_NONE)
+			{
+				Out.UV = Append(Transform);
+			}
+			if (Out.UV == INDEX_NONE)
+			{
+				return false;
+			}
+		}
 		if (!bHasUniform)
 		{
 			// A pure sample stays a pure sample, including a masked alpha.
@@ -1496,6 +1787,7 @@ private:
 			}
 			Consumed.Add(Product);
 			Out.Samples = Left.Sampled() ? Left.Samples : Right.Samples;
+			Out.UV = Left.Sampled() ? Left.UV : Right.UV;
 			Out.bParticle = Left.bParticle || Right.bParticle;
 			if (Left.Uniform == INDEX_NONE || Right.Uniform == INDEX_NONE)
 			{
@@ -1547,7 +1839,7 @@ private:
 			if (Requested.bHasTexture)
 			{
 				if (Mask.UseConstant || !FactorsFor(Material, Mask, 1.0f, EChannel::Alpha, Alpha, 0) ||
-				    Alpha.Samples != RGB.Samples || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
+				    !Alpha.SameSample(RGB) || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
 				{
 					return false;
 				}
@@ -1584,7 +1876,7 @@ private:
 			    Opacity.UseConstant ? Opacity.Constant : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
 			if ((Opacity.Expression && Opacity.UseConstant) ||
 			    !FactorsFor(Material, Opacity, Default, EChannel::Alpha, Alpha, 0) ||
-			    (Alpha.Sampled() && Alpha.Samples != RGB.Samples))
+			    (Alpha.Sampled() && !Alpha.SameSample(RGB)))
 			{
 				return false;
 			}
@@ -1596,8 +1888,8 @@ private:
 		{
 			Out.Opacity = Scalar(1.0f);
 		}
-		if ((RGB.Sampled() && !StoreRole(Out, 0, RGB.Samples)) || Out.Color == INDEX_NONE ||
-		    Out.Opacity == INDEX_NONE || !SupportsUsage(Material, Requested) ||
+		if ((RGB.Sampled() && !StoreRole(Out, 0, RGB)) || Out.Color == INDEX_NONE || Out.Opacity == INDEX_NONE ||
+		    !SupportsUsage(Material, Requested) ||
 		    !HasAdditiveBindings(Material.GetCachedExpressionData(), TextureParameters,
 		                         Requested.bParticle || Requested.bParticleOpacity, true))
 		{
@@ -2415,6 +2707,7 @@ private:
 	bool bIndirect = false;
 	TArray<FTextureAlternative> Samples;
 	int32 ZeroTime = INDEX_NONE;
+	int32 IdentityUV = INDEX_NONE;
 	uint8 SamplerMask = 0;
 	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;

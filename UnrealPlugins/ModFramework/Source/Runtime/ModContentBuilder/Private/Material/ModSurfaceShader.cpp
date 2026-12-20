@@ -420,9 +420,30 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	// The same additive template can serve a direct tint and a
 	// preshader that computes tint and opacity independently.
 	Layout.Preshaders.Capture(Expressions, Parameters, Image, Layout);
-	if (bool(Layout.SamplerMask & SurfaceIR::AtlasSampler) != (Layout.Preshaders.AtlasVector != INDEX_NONE))
+	const bool bAtlas = (Layout.SamplerMask & SurfaceIR::AtlasSampler) != 0;
+	if (bAtlas != (Layout.Preshaders.AtlasVector != INDEX_NONE))
 	{
 		return;
+	}
+	uint8 Expected = 0, Found = 0;
+	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	{
+		if (Layout.Textures[Role].Index != INDEX_NONE && (Role || !bAtlas))
+		{
+			Expected |= 1u << Role;
+		}
+		if (Layout.Preshaders.UVVectors[Role] != INDEX_NONE)
+		{
+			Found |= 1u << Role;
+		}
+	}
+	if ((Layout.SamplerMask || Found) && Expected != Found)
+	{
+		return;
+	}
+	if (!Layout.SamplerMask && Found)
+	{
+		Layout.SamplerMask = SurfaceIR::TransformedSampler;
 	}
 	Variant.Surface = Layout;
 }
@@ -949,7 +970,7 @@ bool SpecializeSurface(TConstArrayView<const FProgram*> Templates, const Surface
 {
 	const bool bTextureOnly = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
 	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind);
-	const bool bExpression = !Surface.NumericInputs.IsEmpty();
+	const bool bExpression = !Surface.NumericInputs.IsEmpty() || Surface.HasTransforms();
 	static_assert(EMaterialQualityLevel::Num == 4);
 	constexpr int32 Universal = EMaterialQualityLevel::Num;
 	if (Templates.Num() != Universal + 1 || !Templates[Universal] || Templates[Universal]->Stream.Num() < 4 ||

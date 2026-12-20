@@ -27,6 +27,8 @@ struct FInvocation
 	TSet<const UMaterialExpression*> Members;
 	/// Local numeric results, shared by the outputs of this call only.
 	TMap<const UMaterialExpression*, int32> Indices;
+	/// UV0 transforms shared by the output pins of a texture sample.
+	TMap<const UMaterialExpression*, int32> UVRoots;
 	/// Global sample IDs for atlas reads evaluated in this invocation.
 	TMap<const UMaterialExpression*, uint16> AtlasSamples;
 	/// Formal input to caller pin, including unconnected optional pins.

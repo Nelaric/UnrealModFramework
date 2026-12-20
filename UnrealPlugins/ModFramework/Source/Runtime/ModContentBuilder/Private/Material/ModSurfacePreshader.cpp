@@ -78,6 +78,18 @@ public:
 		return true;
 	}
 
+	bool CompileTransform(int32 Root, TArray<uint8>& Out)
+	{
+		Stack.Reset();
+		int32 Remaining = MaxSteps;
+		if (!EmitRoot(Root, Remaining) || Stack.Last().Width != 4)
+		{
+			return false;
+		}
+		Out = MoveTemp(Code);
+		return true;
+	}
+
 	// Preserve UE's time coordinate and evaluate the row uniform on
 	// each instance update. The installed vector consumes four lanes.
 	bool CompileAtlas(const SurfaceIR::FAtlasInput& Input, TArray<uint8>& Out)
@@ -412,12 +424,13 @@ private:
 
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
-                              TArray<uint8>& AtlasCode, FString& Error)
+                              TArray<uint8>& AtlasCode, TArray<uint8> (&UVCode)[SurfaceIR::TextureRoleCount],
+                              FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
 	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind) && Surface.Opacity != INDEX_NONE;
 	const int32 Count = Surface.NumericInputs.Num();
-	if ((!bLit && !bAdditive && Surface.Kind != SurfaceIR::EKind::UnlitColor) || Count < 1 ||
+	if ((!bLit && !bAdditive && Surface.Kind != SurfaceIR::EKind::UnlitColor) || (!Count && !Surface.HasTransforms()) ||
 	    Count > SurfaceIR::MaxNumericInputs || FirstInputIndex < 0 || FirstInputIndex > int32(MAX_uint16) - (Count - 1))
 	{
 		Error = TEXT("Invalid numeric surface preshader bindings.");
@@ -443,6 +456,22 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 	{
 		Error = TEXT("Surface preshader exceeds its expression budget or has invalid operands.");
 		return false;
+	}
+	TArray<uint8> UV[SurfaceIR::TextureRoleCount];
+	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	{
+		// The selected atlas computes its own coordinates. The same
+		// color role may use a transformed ordinary image at another quality.
+		if ((Role || !Coordinates.IsSet()) && Surface.UV[Role] != INDEX_NONE &&
+		    !Compiler.CompileTransform(Surface.UV[Role], UV[Role]))
+		{
+			Error = TEXT("Invalid texture coordinate transform.");
+			return false;
+		}
+	}
+	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	{
+		UVCode[Role] = MoveTemp(UV[Role]);
 	}
 	ColorCode = MoveTemp(Color);
 	RoughnessCode = MoveTemp(Roughness);

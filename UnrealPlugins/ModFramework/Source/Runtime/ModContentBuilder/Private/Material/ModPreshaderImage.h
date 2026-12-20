@@ -50,6 +50,8 @@ struct FPreshaderLayout
 	int32 Scalar = INDEX_NONE;
 	/// Coordinate vector of a generated curve atlas sample.
 	int32 AtlasVector = INDEX_NONE;
+	/// Host vector indices for scale and offset in texture role order.
+	int32 UVVectors[SurfaceIR::TextureRoleCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
 
 	/** @brief Captures only fields described by the target layout registry.
 	 * @param Expressions Uniforms of the verified host shader.

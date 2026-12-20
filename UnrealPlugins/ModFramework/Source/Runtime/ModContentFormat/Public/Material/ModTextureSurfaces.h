@@ -18,6 +18,11 @@ inline constexpr uint8 AtlasSampler = 8;
 /// Host vector supplying the atlas time and normalized row position.
 inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
+/// Ordinary texture template with independent UV0 scale and offset.
+inline constexpr uint8 TransformedSampler = 16;
+/// Generated vector parameters in color, normal and ORM binding order.
+inline constexpr const TCHAR* UVParameters[] = {TEXT("UMF_ColorUV"), TEXT("UMF_NormalUV"), TEXT("UMF_MasksUV")};
+
 /// Which framebuffer or mask operation the host compiles.
 enum class ESurfaceBlend : uint8
 {
@@ -73,6 +78,10 @@ struct FTextureSurface
 	 */
 	constexpr bool SupportsSamplerMask(uint8 Roles) const
 	{
+		if (Roles == TransformedSampler)
+		{
+			return bHasTexture;
+		}
 		return !(Roles & ~(TextureRoles() | AtlasSampler)) &&
 		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
 	}
