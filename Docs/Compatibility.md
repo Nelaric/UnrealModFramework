@@ -142,7 +142,7 @@ When a game developer enables portable Mods, the host cooks the plugin's materia
 
 On a portable host that cooks virtual textures, UE generates shader variants for the plugin's textured materials during the normal cook. Color, tangent-space normal and packed ORM maps can independently use ordinary or virtual samplers. Each virtual input has a separate page table so maps can use different tile sizes and borders. The extra shaders can increase cook time and game package size.
 
-These virtual samples use UV0. Single-block textures need wrap addressing on both axes. UE applies wrap automatically to UDIMs. All branches selecting the same sample role must use the same sampler type. A device without virtual texturing selects the ordinary shader and the matching ordinary texture data. If a required cooked shader is missing or has incompatible bindings, the game rejects the Mod before mounting.
+These virtual samples use UV0. Single-block textures need wrap addressing on both axes. UE applies wrap automatically to UDIMs. A device without virtual texturing selects the ordinary shader and the matching ordinary texture data. If a required cooked shader is missing or has incompatible bindings, the game rejects the Mod before mounting.
 
 | Material | Supported inputs |
 | --- | --- |
@@ -156,7 +156,9 @@ These samples use UV0 with the asset sampler. The SDK follows default texture co
 
 Material functions can call other functions, expose several outputs and use preview defaults. The SDK tracks the inputs of each call separately. A connected texture object supplies the texture and sampler type. The SDK removes overridden defaults from the runtime binding table while keeping any texture still used by another call.
 
-Feature Level Switch, Quality Switch and Shading Path Switch keep their choices until the game builds the material. Forward rendering takes precedence. Otherwise ES3.1 uses the mobile input and SM5 and SM6 use the deferred input. An unconnected option uses the default. These switches can be nested in material functions or connected to the texture object input of a sample.
+Feature Level Switch, Quality Switch and Shading Path Switch keep their choices until the game builds the material. Forward rendering takes precedence. Otherwise ES3.1 uses the mobile input and SM5 and SM6 use the deferred input. An unconnected option uses the default.
+
+Virtual Texture Feature Switch requires both inputs. UE selects Yes when the target enables virtual texturing and No otherwise. All four switches can select numeric expressions, samples or texture objects, including inside material functions. For example, a Quality Switch can select an ordinary color texture at low quality and a virtual texture at high quality. The game selects the corresponding cooked shader for each quality level.
 
 Color, normal and ORM can each select a different texture or global texture parameter per branch. Two parameters can share a default texture and still accept separate instance overrides. Each branch must use the same sampler roles and particle channels. If alpha comes from a texture, it must follow the color selection. All three ORM channels must select the same packed texture. Numeric tint, opacity and the roughness multiplier can vary independently.
 

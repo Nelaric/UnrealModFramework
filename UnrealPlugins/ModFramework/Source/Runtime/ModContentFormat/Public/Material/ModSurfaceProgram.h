@@ -9,6 +9,7 @@
 
 #include "ModPortableContent.h"
 #include "Material/ModSurfaceChoices.h"
+#include "Material/ModTextureSurfaces.h"
 
 /// Platform-independent surface expressions shared by SDK and host.
 namespace ModContent::SurfaceIR
@@ -146,7 +147,9 @@ enum class EOperation : uint8
 	/// Componentwise square root of a nonnegative input.
 	Sqrt,
 	/// Default, mobile, deferred and forward rendering inputs.
-	ShadingPath
+	ShadingPath,
+	/// Required No and Yes inputs for virtual texture support.
+	VirtualTexture
 };
 
 /// A single node in evaluation order. Edges only point backwards.
@@ -169,6 +172,8 @@ struct FTarget
 	FStringView FeatureLevel;
 	/// The host shader platform's forward rendering setting.
 	bool bForwardShading;
+	/// UE virtual texture support for the active shader platform.
+	bool bVirtualTexturing;
 
 	/** @brief Resolves a target for a single compiled shader variant.
 	 * @param QualityLevel Validated engine quality or universal map.
@@ -180,20 +185,21 @@ struct FTarget
 		                      : FeatureLevel == TEXT("SM5") ? 2
 		                      : FeatureLevel == TEXT("SM6") ? 3
 		                                                    : 0;
-		return FPermutation::ForDevice(Feature, QualityLevel, bForwardShading);
+		return FPermutation::ForDevice(Feature, QualityLevel, bForwardShading, bVirtualTexturing);
 	}
 };
 
 /** @brief Resolves a switch in a graph validated by the decoder.
- * @param Node A feature, shading path or quality switch.
+ * @param Node A renderer or quality switch.
  * @param Permutation Pins for this shader variant.
  * @return The chosen operand, including fallback to the default.
  */
 inline int32 SelectInput(const FNode& Node, const FPermutation& Permutation)
 {
-	const int32 Pin = Node.Op == EOperation::Feature   ? Permutation.Feature
-	                  : Node.Op == EOperation::Quality ? Permutation.Quality
-	                                                   : Permutation.Path;
+	const int32 Pin = Node.Op == EOperation::Feature       ? Permutation.Feature
+	                  : Node.Op == EOperation::Quality     ? Permutation.Quality
+	                  : Node.Op == EOperation::ShadingPath ? Permutation.Path
+	                                                       : int32(Permutation.bVirtualTexturing);
 	return FPermutation::Select(Node.Inputs, Pin);
 }
 
@@ -217,13 +223,20 @@ struct FTextureInput
 	int32 Index = INDEX_NONE;
 };
 
+/// The sampler type follows the binding chosen for each variant.
+struct FTextureAlternative : FTextureInput
+{
+	/// Whether this texture was authored with virtual streaming.
+	bool bVirtual = false;
+};
+
 /// Additional bindings of a single sample role in first-use order.
 struct FTextureRoute
 {
 	/// Maps target pins to the base binding or a one-based alternative.
 	FTextureChoice Choice;
 	/// Each additional binding retains its own default and parameter.
-	TArray<FTextureInput> Extras;
+	TArray<FTextureAlternative> Extras;
 };
 
 /// An immutable view into an already decoded material program.
@@ -235,6 +248,8 @@ struct FTextureView
 	const FString& Parameter;
 	/// Position in the source cache, shared by equal default textures.
 	int32 Index;
+	/// Whether this source requires a virtual sampler on capable devices.
+	bool bVirtual;
 };
 
 /// A base material with one fixed shader interface.
@@ -294,12 +309,18 @@ struct FProgram
 	 */
 	FTextureView Texture(int32 Role, int32 Option) const
 	{
-		if (!Option && !Role)
+		if (Option)
 		{
-			return {TexturePath, TextureParameter, TextureIndex};
+			const auto& Input = Routes[Role].Extras[Option - 1];
+			return {Input.Path, Input.Parameter, Input.Index, Input.bVirtual};
 		}
-		const FTextureInput& Input = Option ? Routes[Role].Extras[Option - 1] : (Role == 1 ? Normal : ORM);
-		return {Input.Path, Input.Parameter, Input.Index};
+		const bool bVirtual = Template.Num() == SurfaceSelectorSize && (Template[1] & (1u << Role));
+		if (!Role)
+		{
+			return {TexturePath, TextureParameter, TextureIndex, bVirtual};
+		}
+		const FTextureInput& Input = Role == 1 ? Normal : ORM;
+		return {Input.Path, Input.Parameter, Input.Index, bVirtual};
 	}
 
 	/** @brief Resolves one sample in a validated program.
@@ -310,6 +331,23 @@ struct FProgram
 	FTextureView SelectTexture(int32 Role, const FPermutation& Permutation) const
 	{
 		return Texture(Role, Routes[Role].Choice.At(Permutation));
+	}
+
+	/** @brief Resolves the shader owner for the selected sample bindings.
+	 * @param Pins Device and quality pins used for texture selection.
+	 * @return Mask of virtual samplers, zero on standard-only devices.
+	 */
+	uint8 VirtualRoles(const FPermutation& Pins) const
+	{
+		uint8 Mask = 0;
+		if (Pins.bVirtualTexturing)
+		{
+			for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+			{
+				Mask |= uint8(SelectTexture(Role, Pins).bVirtual) << Role;
+			}
+		}
+		return Mask;
 	}
 };
 

@@ -123,15 +123,15 @@ public:
 
 	bool Use(const SurfaceIR::FProgram& Surface)
 	{
-		const uint8 Roles = Surface.Template.Num() == SurfaceIR::SurfaceSelectorSize ? Surface.Template[1] : 0;
 		constexpr EType Virtual[] = {EType::VirtualColor, EType::VirtualNormal, EType::VirtualMasks};
 		static_assert(UE_ARRAY_COUNT(Virtual) == SurfaceIR::TextureRoleCount);
 		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
 		{
-			const EType Type = Roles & (1u << Role) ? Virtual[Role] : EType::Standard;
 			for (int32 Option = 0; Option <= Surface.Routes[Role].Extras.Num(); ++Option)
 			{
-				const FString& Path = Surface.Texture(Role, Option).Path;
+				const auto Binding = Surface.Texture(Role, Option);
+				const EType Type = Binding.bVirtual ? Virtual[Role] : EType::Standard;
+				const FString& Path = Binding.Path;
 				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false))
 				{
 					return false;

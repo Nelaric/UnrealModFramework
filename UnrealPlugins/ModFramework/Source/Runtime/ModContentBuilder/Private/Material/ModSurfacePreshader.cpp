@@ -292,6 +292,7 @@ private:
 			return Literal(Node);
 		case EOperation::Feature:
 		case EOperation::Quality:
+		case EOperation::VirtualTexture:
 		case EOperation::ShadingPath:
 		{
 			Pending.Add({SurfaceIR::SelectInput(Node, Permutation)});

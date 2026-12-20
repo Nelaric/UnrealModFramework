@@ -10,18 +10,16 @@
 /// Platform specialization for approved material template imports.
 namespace ModContent
 {
-/** @brief Resolves one shader request without loading an object.
+/** @brief Visits each distinct shader owner selected by the device.
  * @param Slot Exact template import or portable surface program.
- * @param bVirtualTexturing Whether the device builds virtual pages.
- * @param Owner Receives the canonical template object name.
- * @param Key Receives the shared template digest. Parameter names
- * remain part of the per-resource identity.
+ * @param Profile Renderer state captured before the lookup.
+ * @param Visit Receives the canonical owner path and binding digest.
  * @param Error Receives the first malformed input.
  * @validation The template must match the surface binding type.
- * @return True when the request is ready for registry lookup.
+ * @return True if every selected owner was accepted.
  */
-bool GetMaterialRequest(const FResourceSlot& Slot, bool bVirtualTexturing, FString& Owner, FString& Key,
-                        FString& Error);
+bool VisitMaterialRequests(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
+                           TFunctionRef<bool(const FString&, const FString&)> Visit, FString& Error);
 
 /** @brief Validates the runtime materials selected by the host registry.
  * @param Profile Active target and destination for resident resources.

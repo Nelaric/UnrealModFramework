@@ -71,21 +71,40 @@ bool CollectShaderRequests(const FPortableContent& Content, const FModPlatformPr
 {
 	FShaderRequests Result;
 	int32 Count = 0;
+	// Count each host binding only once, even across quality levels and
+	// distinct graphs. The resource key still includes the full graph.
+	auto AddRequest = [&](TMap<FString, FString>& Bindings, const FString& Name, const FString& Key)
+	{
+		const FString* Previous = Bindings.Find(Name);
+		if (Key.IsEmpty() || (Previous && *Previous != Key))
+		{
+			Error = TEXT("Conflicting host shader bindings for ") + Name;
+			return false;
+		}
+		if (!Previous)
+		{
+			if (++Count > Remaining)
+			{
+				Error = TEXT("The batch exceeds the host shader request budget.");
+				return false;
+			}
+			Bindings.Add(Name, Key);
+		}
+		return true;
+	};
 	for (const auto& Package : Content.Packages)
 	{
 		for (const auto& Slot : Package.Resources)
 		{
-			TMap<FString, FString>* Bindings = nullptr;
-			FString Name;
-			FString Key;
 			if (Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive))
 			{
-				if (!GetMaterialRequest(Slot, Profile.bVirtualTexturing, Name, Key, Error))
+				auto AddMaterial = [&](const FString& Name, const FString& Key)
+				{ return AddRequest(Result.Materials, Name, Key); };
+				if (!VisitMaterialRequests(Slot, Profile, AddMaterial, Error))
 				{
 					Error = Package.PackageName + TEXT(": ") + Error;
 					return false;
 				}
-				Bindings = &Result.Materials;
 			}
 			else if (Slot.Kind.Equals(TEXT("NiagaraGPU"), ESearchCase::CaseSensitive))
 			{
@@ -95,31 +114,11 @@ bool CollectShaderRequests(const FPortableContent& Content, const FModPlatformPr
 					Error = TEXT("Invalid host Niagara selector in ") + Package.PackageName;
 					return false;
 				}
-				Bindings = &Result.Systems.FindOrAdd(Import.Host.Owner);
-				Name = MoveTemp(Import.Host.Script);
-				Key = Digest(Import.Selector);
-			}
-			else
-			{
-				continue;
-			}
-			// The same host program may serve many distinct surface graphs.
-			// Only its binding participates in deduplication here. Resource
-			// keys include each complete expression stream independently.
-			const FString* Previous = Bindings->Find(Name);
-			if (Key.IsEmpty() || (Previous && *Previous != Key))
-			{
-				Error = TEXT("Conflicting host shader bindings for ") + Name;
-				return false;
-			}
-			if (!Previous)
-			{
-				if (++Count > Remaining)
+				if (!AddRequest(Result.Systems.FindOrAdd(Import.Host.Owner), Import.Host.Script,
+				                Digest(Import.Selector)))
 				{
-					Error = TEXT("The batch exceeds the host shader request budget.");
 					return false;
 				}
-				Bindings->Add(MoveTemp(Name), Key);
 			}
 		}
 	}

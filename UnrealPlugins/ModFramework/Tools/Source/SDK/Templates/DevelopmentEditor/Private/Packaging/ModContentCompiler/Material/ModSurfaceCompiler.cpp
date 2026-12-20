@@ -56,6 +56,7 @@
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
 #include "Materials/MaterialExpressionShadingPathSwitch.h"
+#include "Materials/MaterialExpressionVirtualTextureFeatureSwitch.h"
 #include "Materials/MaterialExpressionRound.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -674,7 +675,7 @@ public:
 			return References.IsEmpty();
 		}
 
-		static_assert(MaxTextureBindings < 256 && MaxTextureBindings <= FSurfaceLayout::Limit);
+		static_assert(MaxTextureBindings <= MAX_uint16 && MaxTextureBindings <= FSurfaceLayout::Limit);
 		for (const auto& Route : Program.Routes)
 		{
 			// Reserve one of the role's slots for the default binding.
@@ -972,9 +973,10 @@ private:
 
 		ESwitchAxis Axis() const
 		{
-			return Op == EOperation::Feature   ? ESwitchAxis::Feature
-			       : Op == EOperation::Quality ? ESwitchAxis::Quality
-			                                   : ESwitchAxis::Path;
+			return Op == EOperation::Feature       ? ESwitchAxis::Feature
+			       : Op == EOperation::Quality     ? ESwitchAxis::Quality
+			       : Op == EOperation::ShadingPath ? ESwitchAxis::Path
+			                                       : ESwitchAxis::VirtualTexture;
 		}
 
 		bool Read(const UMaterialExpression* Expression)
@@ -1003,6 +1005,16 @@ private:
 				Pins[1] = &Path->Inputs[ERHIShadingPath::Mobile];
 				Pins[2] = &Path->Inputs[ERHIShadingPath::Deferred];
 				Pins[3] = &Path->Inputs[ERHIShadingPath::Forward];
+			}
+			// Installed Engine builds do not export this class's StaticClass.
+			else if (Expression && Expression->GetClass()->GetPathName() ==
+			                           TEXT("/Script/Engine.MaterialExpressionVirtualTextureFeatureSwitch"))
+			{
+				const auto* Switch = static_cast<const UMaterialExpressionVirtualTextureFeatureSwitch*>(Expression);
+				Op = EOperation::VirtualTexture;
+				Pins[0] = &Switch->No;
+				Pins[1] = &Switch->Yes;
+				return Switch->No.Expression && Switch->Yes.Expression;
 			}
 			else if (const auto* Quality = Exact<UMaterialExpressionQualitySwitch>(Expression))
 			{
@@ -1054,7 +1066,7 @@ private:
 			Item.Parameter = MoveTemp(Name);
 			Item.Path = Source.Texture->GetPathName().ToLower();
 		}
-		Out.Fill(uint8(Id + 1));
+		Out.Fill(uint16(Id + 1));
 		return true;
 	}
 
@@ -1063,7 +1075,7 @@ private:
 	{
 		FTextureRoute& Route = Program.Routes[Role];
 		Route.Choice = Selection;
-		uint8 Sources[FTextureChoice::Count];
+		uint16 Sources[FTextureChoice::Count];
 		const int32 Count = Route.Choice.Localize(Samples.Num(), Sources);
 		if (!Count)
 		{
@@ -1073,15 +1085,10 @@ private:
 		VirtualRoles |= uint8(bVirtual) << Role;
 		for (int32 I = 0; I < Count; ++I)
 		{
-			// Each parameter location belongs to a single sampler table.
-			if (VirtualSamples[Sources[I] - 1] != bVirtual)
-			{
-				return false;
-			}
 			const FTextureInput& Input = Samples[Sources[I] - 1];
 			if (I)
 			{
-				Route.Extras.Add(Input);
+				Route.Extras.Add(FTextureAlternative{Input, bool(VirtualSamples[Sources[I] - 1])});
 			}
 			else if (Role == 0)
 			{
@@ -1671,6 +1678,7 @@ private:
 		case EOperation::Append:
 			return First + Read(Node.Inputs[1]);
 		case EOperation::Quality:
+		case EOperation::VirtualTexture:
 		case EOperation::ShadingPath:
 		case EOperation::Feature:
 			for (const int32 Branch : Node.Inputs)
