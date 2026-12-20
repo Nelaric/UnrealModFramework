@@ -24,6 +24,7 @@ constexpr int32 MaxMultiInputBytes = MaxProgramBytes + 4 + MaxNumericInputs * (8
 // A v11 graph replaces the roughness index with opacity and adds
 // length-prefixed symbols for the optional texture name and its path.
 constexpr int32 MaxAdditiveGraphBytes = MaxMultiInputBytes + 2 * (4 + MaxPathBytes);
+constexpr int32 MaxTextureSwitchBytes = 1024 * 1024;
 constexpr int32 MaxLibraryBytes = MaxAdditiveGraphBytes + 12 + 4 * (4 + MaxPathBytes);
 
 // Header, template, four symbol lengths, three nonempty symbols at most and RGBA.
@@ -39,6 +40,10 @@ bool HasInputs(const FProgram& Program)
 // Graph validation rejects oversized programs and unknown opcodes.
 uint32 RequiredGraphVersion(const FProgram& Program)
 {
+	if (Program.HasTextureSwitch())
+	{
+		return TextureSwitchVersion;
+	}
 	if (Program.Nodes.Num() <= MaxNodes &&
 	    Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op == EOperation::ShadingPath; }))
 	{
@@ -315,8 +320,116 @@ const FTextureSurface* LibrarySurface(const FProgram& Program)
 	return Program.Template.Num() == 1 ? TextureSurface(Program.Template[0]) : nullptr;
 }
 
+// All alternatives live in a single UE cache. Two parameters may use
+// the same default texture, but a name must identify one global binding
+// and a physical texture cannot change sampler role.
+bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe)
+{
+	if (Program.Kind != EKind::AdditiveTexture || !Recipe.bHasTexture || Program.NumericInputs.Num() > MaxNumericInputs)
+	{
+		return false;
+	}
+	const bool Enabled[] = {true, Recipe.bNormal, Recipe.bORM};
+	const TCHAR* Fallback[] = {TEXT("LinearColor"), TEXT("UMF_Normal"), TEXT("UMF_Masks")};
+	TMap<FString, int32> Textures;
+	TSet<int32> Ordinals;
+	TSet<FString> Names;
+	Names.Add(TEXT("Color"));
+	for (const auto& Input : Program.NumericInputs)
+	{
+		Names.Add(Input.Name);
+	}
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	{
+		const FTextureRoute& Route = Program.Routes[Role];
+		if (!Enabled[Role])
+		{
+			const auto Base = Program.Texture(Role, 0);
+			if (!Route.Extras.IsEmpty() || Base.Index != INDEX_NONE || !Base.Path.IsEmpty() ||
+			    !Base.Parameter.IsEmpty())
+			{
+				return false;
+			}
+			continue;
+		}
+
+		bool bLiteral = false;
+		TSet<FString> Literals;
+		for (int32 I = 0; I <= Route.Extras.Num(); ++I)
+		{
+			const auto Binding = Program.Texture(Role, I);
+			if (Binding.Index < 0 || Binding.Index >= MaxTextureBindings || !ValidTexturePath(Binding.Path) ||
+			    !ValidParameter(Binding.Parameter))
+			{
+				return false;
+			}
+			const int32 Key = Role * MaxTextureBindings + Binding.Index;
+			if (const auto* Existing = Textures.Find(Binding.Path))
+			{
+				if (*Existing != Key)
+				{
+					return false;
+				}
+			}
+			else
+			{
+				if (Ordinals.Contains(Binding.Index))
+				{
+					return false;
+				}
+				Textures.Add(Binding.Path, Key);
+				Ordinals.Add(Binding.Index);
+			}
+			if (Binding.Parameter.IsEmpty())
+			{
+				if (Literals.Contains(Binding.Path))
+				{
+					return false;
+				}
+				Literals.Add(Binding.Path);
+				bLiteral = true;
+			}
+			else
+			{
+				if (Names.Contains(Binding.Parameter))
+				{
+					return false;
+				}
+				Names.Add(Binding.Parameter);
+			}
+		}
+		if (bLiteral)
+		{
+			if (Names.Contains(Fallback[Role]))
+			{
+				return false;
+			}
+			Names.Add(Fallback[Role]);
+		}
+	}
+	for (int32 I = 0; I < Ordinals.Num(); ++I)
+	{
+		if (!Ordinals.Contains(I))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
+	for (const auto& Route : Program.Routes)
+	{
+		if (!Route.Choice.Canonical(Route.Extras.Num()))
+		{
+			return false;
+		}
+	}
+	if (Program.HasTextureSwitch())
+	{
+		return Recipe && ValidTextureSwitches(Program, *Recipe);
+	}
 	const bool bNormal = Recipe && Recipe->bNormal;
 	const bool bORM = Recipe && Recipe->bORM;
 	const int32 Count = 1 + int32(bNormal) + int32(bORM);
@@ -386,6 +499,67 @@ bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
 		return ReadSymbol(Reader, Map.Path, true) && ReadSymbol(Reader, Map.Parameter);
 	};
 	return (!Recipe->bNormal || Read(Program.Normal)) && (!Recipe->bORM || Read(Program.ORM)) && !Reader.IsError();
+}
+
+// The base binding remains in its original position. A constant role
+// needs only a zero count, even if the other two roles switch textures.
+bool WriteTextureRoutes(FMemoryWriter& Writer, const FProgram& Program)
+{
+	for (const auto& Route : Program.Routes)
+	{
+		uint8 Count = uint8(Route.Extras.Num());
+		Writer << Count;
+		if (!Count)
+		{
+			continue;
+		}
+		FTextureChoice Choice = Route.Choice;
+		Writer.Serialize(Choice.Slots, sizeof(Choice.Slots));
+		for (const auto& Binding : Route.Extras)
+		{
+			int32 Index = Binding.Index;
+			Writer << Index;
+			if (!WriteSymbol(Writer, Binding.Path) || !WriteSymbol(Writer, Binding.Parameter) ||
+			    Writer.Tell() > MaxTextureSwitchBytes)
+			{
+				return false;
+			}
+		}
+	}
+	return !Writer.IsError();
+}
+
+bool ReadTextureRoutes(FMemoryReader& Reader, FProgram& Program)
+{
+	for (auto& Route : Program.Routes)
+	{
+		uint8 Count = 0;
+		Reader << Count;
+		if (Reader.IsError() || Count >= FTextureChoice::Count)
+		{
+			return false;
+		}
+		if (!Count)
+		{
+			continue;
+		}
+		Reader.Serialize(Route.Choice.Slots, sizeof(Route.Choice.Slots));
+		if (Reader.IsError() || !Route.Choice.Canonical(Count) || Count * 12 > Reader.TotalSize() - Reader.Tell())
+		{
+			return false;
+		}
+		Route.Extras.Reserve(Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			auto& Binding = Route.Extras.AddDefaulted_GetRef();
+			Reader << Binding.Index;
+			if (!ReadSymbol(Reader, Binding.Path, true) || !ReadSymbol(Reader, Binding.Parameter))
+			{
+				return false;
+			}
+		}
+	}
+	return !Reader.IsError() && Program.HasTextureSwitch();
 }
 
 // The only variable part of this UE 5.6 selector is the host revision.
@@ -1069,7 +1243,7 @@ bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 			{
 				return false;
 			}
-			if (Revision == ShadingPathVersion && Feature != 0)
+			if ((Revision == ShadingPathVersion || Revision == TextureSwitchVersion) && Feature != 0)
 			{
 				const int32 Level = Quality == 0 ? 4 : Quality - 1;
 				if (!Run(Program, FPermutation::ForDevice(Feature, Level, false), Values, Error) ||
@@ -1124,7 +1298,8 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		// follow the texture path in the same table used by v7 and v9+.
 		if ((IsTintGraph(Slot.Version) && !WriteSymbol(Writer, Program.TextureParameter)) ||
 		    !WriteSymbol(Writer, Program.TexturePath) ||
-		    (IsLibraryVersion(Slot.Version) && !WriteMaps(Writer, Program)))
+		    (IsLibraryVersion(Slot.Version) && !WriteMaps(Writer, Program)) ||
+		    (Slot.Version == TextureSwitchVersion && !WriteTextureRoutes(Writer, Program)))
 		{
 			Error = TEXT("Cannot encode the material texture binding.");
 			return false;
@@ -1169,7 +1344,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 			}
 		}
 	}
-	if (Writer.IsError())
+	if (Writer.IsError() || Writer.Tell() > MaxTextureSwitchBytes)
 	{
 		Error = TEXT("Failed to encode a portable surface.");
 		return false;
@@ -1186,13 +1361,14 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	const bool bExpression = Slot.Version == ExpressionVersion;
 	const bool bAdditive = IsTintedVersion(Slot.Version);
 	const bool bNamed = Slot.Version == NamedVersion || bExpression || Slot.Version == AdditiveVersion;
-	const int32 Limit = IsLibraryVersion(Slot.Version) ? MaxLibraryBytes
-	                    : bAdditiveGraph               ? MaxAdditiveGraphBytes
-	                    : bAdditive                    ? MaxAdditiveBytes
-	                    : bMulti                       ? MaxMultiInputBytes
-	                    : bExpression                  ? MaxExpressionBytes
-	                    : bNamed                       ? MaxNamedBytes
-	                                                   : MaxProgramBytes;
+	const int32 Limit = Slot.Version == TextureSwitchVersion ? MaxTextureSwitchBytes
+	                    : IsLibraryVersion(Slot.Version)     ? MaxLibraryBytes
+	                    : bAdditiveGraph                     ? MaxAdditiveGraphBytes
+	                    : bAdditive                          ? MaxAdditiveBytes
+	                    : bMulti                             ? MaxMultiInputBytes
+	                    : bExpression                        ? MaxExpressionBytes
+	                    : bNamed                             ? MaxNamedBytes
+	                                                         : MaxProgramBytes;
 	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
 	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed && !bMulti) ||
 	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
@@ -1250,7 +1426,8 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	{
 		if ((bAdditiveGraph && !ReadSymbol(Reader, Program.TextureParameter)) ||
 		    !ReadSymbol(Reader, Program.TexturePath, true) ||
-		    (IsLibraryVersion(Slot.Version) && !ReadMaps(Reader, Program)))
+		    (IsLibraryVersion(Slot.Version) && !ReadMaps(Reader, Program)) ||
+		    (Slot.Version == TextureSwitchVersion && !ReadTextureRoutes(Reader, Program)))
 		{
 			Error = TEXT("Invalid portable surface texture binding.");
 			return false;
@@ -1346,9 +1523,9 @@ bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel
 
 bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out, FString& Error)
 {
-	if (RequiredGraphVersion(Program) == ShadingPathVersion)
+	if (Program.HasTextureSwitch() || RequiredGraphVersion(Program) == ShadingPathVersion)
 	{
-		Error = TEXT("A shading path switch requires the target renderer settings.");
+		Error = TEXT("Surface switches require the target renderer settings.");
 		return false;
 	}
 	return Evaluate(Program, FTarget{FeatureLevel, false}, QualityLevel, Out, Error);

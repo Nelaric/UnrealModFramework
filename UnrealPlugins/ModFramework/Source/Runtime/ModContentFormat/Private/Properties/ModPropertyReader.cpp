@@ -213,9 +213,38 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 {
 	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 	const bool bTexture = bAdditive || Surface.Kind == SurfaceIR::EKind::UnlitTexture;
-	const bool bPBR = Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE;
-	const int32 DefaultCount = int32(!Surface.TextureParameter.IsEmpty()) + int32(!Surface.Normal.Parameter.IsEmpty()) +
-	                           int32(!Surface.ORM.Parameter.IsEmpty());
+	const bool bTable =
+	    Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE || Surface.HasTextureSwitch();
+	int32 DefaultCount = 0;
+	TArray<const FString*, TInlineAllocator<3>> Paths;
+	if (bTable)
+	{
+		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+		{
+			for (int32 I = 0; I <= Surface.Routes[Role].Extras.Num(); ++I)
+			{
+				const auto Binding = Surface.Texture(Role, I);
+				if (Binding.Index == INDEX_NONE)
+				{
+					continue;
+				}
+				if (Binding.Index < 0 || Binding.Index >= SurfaceIR::MaxTextureBindings)
+				{
+					return false;
+				}
+				if (Binding.Index >= Paths.Num())
+				{
+					Paths.SetNumZeroed(Binding.Index + 1);
+				}
+				if (Paths[Binding.Index] && *Paths[Binding.Index] != Binding.Path)
+				{
+					return false;
+				}
+				Paths[Binding.Index] = &Binding.Path;
+				DefaultCount += int32(!Binding.Parameter.IsEmpty());
+			}
+		}
+	}
 	bool bBound = false;
 	bool bHasDefault = false;
 	for (const FPropertySpan& Field : Fields)
@@ -251,24 +280,21 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 			}
 			continue;
 		}
-		if (bPBR)
+		if (bTable)
 		{
 			const auto Symbols = Field.Relocations;
 			if (bIndex)
 			{
-				const int32 Expected =
-				    1 + int32(Surface.Normal.Index != INDEX_NONE) + int32(Surface.ORM.Index != INDEX_NONE);
+				const int32 Expected = Paths.Num();
 				if (bBound || Count != Expected || Symbols.Num() != Count || Field.Size != 4 + Count * 4)
 				{
 					return false;
 				}
 				for (int32 I = 0; I < Count; ++I)
 				{
-					const FString& Path = I == Surface.TextureIndex   ? Surface.TexturePath
-					                      : I == Surface.Normal.Index ? Surface.Normal.Path
-					                                                  : Surface.ORM.Path;
-					if (Symbols[I].Kind != ERelocation::Object || Symbols[I].Offset != Field.Offset + 4 + I * 4 ||
-					    !TextureObject(Package, Symbols[I].Index, Path))
+					if (!Paths[I] || Symbols[I].Kind != ERelocation::Object ||
+					    Symbols[I].Offset != Field.Offset + 4 + I * 4 ||
+					    !TextureObject(Package, Symbols[I].Index, *Paths[I]))
 					{
 						return false;
 					}
@@ -335,7 +361,7 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 			}
 		}
 	}
-	if (bPBR)
+	if (bTable)
 	{
 		return bBound && bHasDefault == (DefaultCount != 0);
 	}
@@ -654,17 +680,17 @@ private:
 				Scalars.Add({FStringView(Surface.RoughnessParameter), &Surface.Nodes[Node].Literal.R});
 			}
 		}
-		// Additive graphs can override the texture alongside any set
-		// of numeric inputs. The sampler is still one global binding.
-		if (!Surface.TextureParameter.IsEmpty())
+		// The engine orders the parameter set independently of the hard
+		// references. Even an inactive override owns a default in this set.
+		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
 		{
-			Lists[3].Add({FStringView(Surface.TextureParameter), &Surface.TexturePath});
-		}
-		for (const auto* Map : {&Surface.Normal, &Surface.ORM})
-		{
-			if (!Map->Parameter.IsEmpty())
+			for (int32 I = 0; I <= Surface.Routes[Role].Extras.Num(); ++I)
 			{
-				Lists[3].Add({FStringView(Map->Parameter), &Map->Path});
+				const auto Binding = Surface.Texture(Role, I);
+				if (!Binding.Parameter.IsEmpty())
+				{
+					Lists[3].Add({FStringView(Binding.Parameter), &Binding.Path});
+				}
 			}
 		}
 
@@ -696,7 +722,8 @@ private:
 		for (const FPropertySpan& Field : Expressions)
 		{
 			const auto Is = [&Field](FStringView Name) { return Field.Name.Equals(Name, ESearchCase::IgnoreCase); };
-			if (Is(TEXT("TextureValues")) && (Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE))
+			if (Is(TEXT("TextureValues")) &&
+			    (Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE || Surface.HasTextureSwitch()))
 			{
 				const int32 Count = Lists[3].Num();
 				if (Field.Size != 4 + 20 * Count || Field.Relocations.Num() != Count * 2 ||
