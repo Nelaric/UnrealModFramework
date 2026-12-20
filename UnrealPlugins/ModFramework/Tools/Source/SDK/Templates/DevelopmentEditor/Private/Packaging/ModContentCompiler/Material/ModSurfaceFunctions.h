@@ -25,10 +25,12 @@ struct FUVRoots
 	int32 Motion = INDEX_NONE;
 	/// XY post-pan scale, Z period in seconds and W loop enable flag.
 	int32 Settings = INDEX_NONE;
+	/// Coordinate channel and the per-axis Un Mirror switches.
+	int32 Source = INDEX_NONE;
 
 	/** @brief Checks whether two channels use identical UV expressions.
 	 * @param Other Another channel of the same sample.
-	 * @return True for identical transform, motion and loop settings.
+	 * @return True when all coordinate inputs agree.
 	 */
 	bool operator==(const FUVRoots& Other) const = default;
 };

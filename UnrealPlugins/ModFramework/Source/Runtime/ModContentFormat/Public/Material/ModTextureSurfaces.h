@@ -19,26 +19,31 @@ inline constexpr uint8 AtlasSampler = 8;
 /// Host vector supplying the atlas time and normalized row position.
 inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
-/// Ordinary texture template with independent UV0 scale and offset.
+/// Ordinary texture template with independent coordinate controls.
 inline constexpr uint8 TransformedSampler = 16;
 /// Color, normal and ORM have independent coordinate inputs.
 inline constexpr int32 TextureRoleCount = 3;
 /// First vector of post-pan scale and period controls.
 inline constexpr int32 PanSettingsStart = 2 * TextureRoleCount;
-/// One transform, motion and period vector per sample role.
-inline constexpr int32 UVControlCount = 3 * TextureRoleCount;
+/// First vector of coordinate channel bits and Un Mirror flags.
+inline constexpr int32 UVSourceStart = 3 * TextureRoleCount;
+/// GPU skinning supplies at most four coordinate pairs.
+inline constexpr int32 MaxUVChannels = 4;
+/// Transform, motion, period and source vectors for each sample role.
+inline constexpr int32 UVControlCount = 4 * TextureRoleCount;
 /// Each group is ordered by color, normal and packed masks.
-inline constexpr const TCHAR* UVParameters[] = {TEXT("UMF_ColorUV"),   TEXT("UMF_NormalUV"),   TEXT("UMF_MasksUV"),
-                                                TEXT("UMF_ColorPan"),  TEXT("UMF_NormalPan"),  TEXT("UMF_MasksPan"),
-                                                TEXT("UMF_ColorLoop"), TEXT("UMF_NormalLoop"), TEXT("UMF_MasksLoop")};
+inline constexpr const TCHAR* UVParameters[] = {
+    TEXT("UMF_ColorUV"),   TEXT("UMF_NormalUV"),      TEXT("UMF_MasksUV"),        TEXT("UMF_ColorPan"),
+    TEXT("UMF_NormalPan"), TEXT("UMF_MasksPan"),      TEXT("UMF_ColorLoop"),      TEXT("UMF_NormalLoop"),
+    TEXT("UMF_MasksLoop"), TEXT("UMF_ColorSourceUV"), TEXT("UMF_NormalSourceUV"), TEXT("UMF_MasksSourceUV")};
 
 /** @brief Shares UV defaults across the SDK, cook and shader reader.
  * @param Index Entry in UVParameters.
- * @return Identity transform, zero motion or unit gain with looping disabled.
+ * @return Default UV0, identity transform, zero motion or inactive loop.
  */
 inline FLinearColor DefaultUVControl(int32 Index)
 {
-	if (Index >= PanSettingsStart)
+	if (Index >= PanSettingsStart && Index < UVSourceStart)
 	{
 		// A shader can evaluate the divisor even if the loop is disabled.
 		return FLinearColor(1.f, 1.f, 1.f, 0.f);
@@ -78,7 +83,7 @@ struct FTextureSurface
 	bool bSampleAlpha;
 	/// Use the user interface material domain.
 	bool bUI;
-	/// Sample a tangent-space normal map on UV0.
+	/// Sample a tangent-space normal map.
 	bool bNormal = false;
 	/// Read occlusion, roughness and metallic from RGB.
 	bool bORM = false;
@@ -93,6 +98,14 @@ struct FTextureSurface
 	constexpr uint8 TextureRoles() const
 	{
 		return uint8(bHasTexture) | (uint8(bNormal) << 1) | (uint8(bORM) << 2);
+	}
+
+	/** @brief Counts UV sets available across the recipe's shaders.
+	 * @return Two for Slate font support, four for surface shaders.
+	 */
+	constexpr int32 UVChannelCount() const
+	{
+		return bUI ? 2 : MaxUVChannels;
 	}
 
 	/** @brief Checks sample roles and the color lookup mode.

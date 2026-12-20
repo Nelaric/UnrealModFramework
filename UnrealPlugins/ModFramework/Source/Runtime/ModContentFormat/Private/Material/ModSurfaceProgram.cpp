@@ -397,6 +397,11 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	}
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
+		const int32 Source = Program.UV[UVSourceStart + Role];
+		if (Source != INDEX_NONE && (Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Source)))
+		{
+			return false;
+		}
 		const int32 Motion = Program.UV[TextureRoleCount + Role];
 		const int32 Settings = Program.UV[PanSettingsStart + Role];
 		if (Settings != INDEX_NONE && (Motion == INDEX_NONE || !Program.Nodes.IsValidIndex(Settings)))
@@ -1313,10 +1318,10 @@ bool ValidAtlases(const FProgram& Program)
 	return true;
 }
 
-// Only the XY values of a motion or period vector may depend on an
-// instance. Check all branches of ZW, even when a switch hides one from
-// the default evaluator. ValidGraph already proved the operand indices.
-bool ValidPanControls(const FProgram& Program, int32 First)
+// Only the XY values of motion and loop controls can depend on an
+// instance. Check every switch input, including hidden coordinates.
+// ValidGraph already proved the operand indices.
+bool ValidUVControls(const FProgram& Program, int32 First, const FTextureSurface* Recipe)
 {
 	bool bUsed = false;
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
@@ -1327,6 +1332,7 @@ bool ValidPanControls(const FProgram& Program, int32 First)
 	{
 		return true;
 	}
+	const bool bSource = First == UVSourceStart;
 	const auto ValidPair = [First](float Z, float W)
 	{
 		if (W != 0.f && W != 1.f)
@@ -1365,9 +1371,16 @@ bool ValidPanControls(const FProgram& Program, int32 First)
 		}
 		else if (Node.Op == EOperation::RGBA && ValidPair(Node.Literal.B, Node.Literal.A))
 		{
-			Shapes[Index] = EShape::Vector;
+			// The channel is encoded as two exact selection bits. UI
+			// shaders only expose UV0 and UV1 across every Slate draw type.
+			const auto& Value = Node.Literal;
+			if (!bSource ||
+			    (Recipe && ValidPair(Value.R, Value.G) && Value.R + 2.f * Value.G < float(Recipe->UVChannelCount())))
+			{
+				Shapes[Index] = EShape::Vector;
+			}
 		}
-		else if (Node.Op == EOperation::Append)
+		else if (Node.Op == EOperation::Append && !bSource)
 		{
 			if (Shapes[B] == EShape::Pair)
 			{
@@ -1438,9 +1451,10 @@ bool Validate(const FProgram& Program, FString& Error)
 		Error = TEXT("Invalid surface output or expression dependency.");
 		return false;
 	}
-	if (!ValidPanControls(Program, TextureRoleCount) || !ValidPanControls(Program, PanSettingsStart))
+	if (!ValidUVControls(Program, TextureRoleCount, Recipe) || !ValidUVControls(Program, PanSettingsStart, Recipe) ||
+	    !ValidUVControls(Program, UVSourceStart, Recipe))
 	{
-		Error = TEXT("Invalid panner clock flags or loop period.");
+		Error = TEXT("Invalid UV channel, mirror flags, panner clock or period.");
 		return false;
 	}
 	FValues Values;

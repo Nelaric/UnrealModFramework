@@ -50,8 +50,9 @@ struct FPreshaderLayout
 	int32 Scalar = INDEX_NONE;
 	/// Coordinate vector of a generated curve atlas sample.
 	int32 AtlasVector = INDEX_NONE;
-	/// Host indices for transforms, panners and loop settings.
-	int32 UVVectors[SurfaceIR::UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
+	/// Host indices for transforms, motion, loops and UV sources.
+	int32 UVVectors[SurfaceIR::UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
+	                                              INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
 	                                              INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
 
 	/** @brief Captures only fields described by the target layout registry.

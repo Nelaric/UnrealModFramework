@@ -73,16 +73,17 @@ UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 	return Texture;
 }
 
-FGuid SurfaceIdentity(const UMaterial& Base, uint8 SamplerMask)
+FGuid SurfaceIdentity(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
 	// Invalidate both the generated package and the shader map when a
 	// sample's compile-time parameters change, even with an unchanged base.
 	FString Key = Base.GetPathName();
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
-		Key += FString::Printf(TEXT("|UV0*%s.RG+%s.BA|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
-		                       UVParameters[Role], UVParameters[Role], UVParameters[TextureRoleCount + Role],
-		                       UVParameters[PanSettingsStart + Role]);
+		Key += FString::Printf(
+		    TEXT("|UV(%d,%s,UnMirror)*%s.RG+%s.BA|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
+		    Recipe.UVChannelCount(), UVParameters[UVSourceStart + Role], UVParameters[Role], UVParameters[Role],
+		    UVParameters[TextureRoleCount + Role], UVParameters[PanSettingsStart + Role]);
 	}
 	if (SamplerMask & AtlasSampler)
 	{
@@ -119,13 +120,67 @@ UMaterialExpressionVectorParameter* CoordinateVector(UMaterial& Material, const 
 	return Parameter;
 }
 
-// Only the coefficients vary between Mods. Leave interpolation,
-// derivatives, virtual page lookup and texture addressing to UE.
-UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
+// All samplers can share the same vertex inputs. Pack each original
+// pair alongside its native Un Mirror result so UE supplies both the
+// tangent handedness and the matching texture coordinate derivatives.
+struct FUVSources
+{
+	UMaterialExpression* Channels[MaxUVChannels]{};
+
+	void Build(UMaterial& Material, int32 Count)
+	{
+		for (int32 Channel = 0; Channel < Count; ++Channel)
+		{
+			const FString Name = FString::Printf(TEXT("UMF_SourceUV%d"), Channel);
+			auto* Raw = AddNode<UMaterialExpressionTextureCoordinate>(Material, Name);
+			auto* Fixed = AddNode<UMaterialExpressionTextureCoordinate>(Material, Name + TEXT("_UnMirror"));
+			Raw->CoordinateIndex = Fixed->CoordinateIndex = Channel;
+			Fixed->UnMirrorU = Fixed->UnMirrorV = true;
+			auto* Pair = AddNode<UMaterialExpressionAppendVector>(Material, Name + TEXT("_Pair"));
+			Pair->A.Connect(0, Raw);
+			Pair->B.Connect(0, Fixed);
+			Channels[Channel] = Pair;
+		}
+	}
+};
+
+UMaterialExpression* SelectUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
+{
+	const int32 Index = UVSourceStart + Role;
+	const FString Prefix(UVParameters[Index]);
+	auto* Flags = CoordinateVector(Material, UVParameters[Index], DefaultUVControl(Index));
+	auto Select = [&](const TCHAR* Suffix, int32 Bit, UMaterialExpression* Off, UMaterialExpression* On)
+	{
+		auto* Node = AddNode<UMaterialExpressionIf>(Material, Prefix + Suffix);
+		Node->A.Connect(Bit, Flags);
+		Node->ConstB = 0.5f;
+		Node->ALessThanB.Connect(0, Off);
+		Node->AGreaterThanB.Connect(0, On);
+		return Node;
+	};
+	auto* Choice = Select(TEXT("_01"), 1, Sources.Channels[0], Sources.Channels[1]);
+	if (Sources.Channels[2])
+	{
+		auto* Upper = Select(TEXT("_23"), 1, Sources.Channels[2], Sources.Channels[3]);
+		Choice = Select(TEXT("_Channel"), 2, Choice, Upper);
+	}
+	auto* U = Select(TEXT("_U"), 3, Choice, Choice);
+	U->ALessThanB.SetMask(1, 1, 0, 0, 0);
+	U->AGreaterThanB.SetMask(1, 0, 0, 1, 0);
+	auto* V = Select(TEXT("_V"), 4, Choice, Choice);
+	V->ALessThanB.SetMask(1, 0, 1, 0, 0);
+	V->AGreaterThanB.SetMask(1, 0, 0, 0, 1);
+	auto* Result = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Result"));
+	Result->A.Connect(0, U);
+	Result->B.Connect(0, V);
+	return Result;
+}
+
+UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
 {
 	const TCHAR* Name = UVParameters[Role];
 	const FString Prefix(Name);
-	auto* UV = AddNode<UMaterialExpressionTextureCoordinate>(Material, Prefix + TEXT("_UV0"));
+	auto* UV = SelectUV(Material, Role, Sources);
 	auto* Values = CoordinateVector(Material, Name, DefaultUVControl(Role));
 	auto* Scale = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Scale"));
 	auto* Offset = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Offset"));
@@ -198,7 +253,17 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
 
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
-	static_assert(UE_ARRAY_COUNT(UVParameters) == 3 * UE_ARRAY_COUNT(Samples));
+	static_assert(UE_ARRAY_COUNT(UVParameters) == 4 * UE_ARRAY_COUNT(Samples));
+	FUVSources Sources;
+	if (!(SamplerMask & AtlasSampler) || (Recipe.TextureRoles() & ~1u))
+	{
+		Sources.Build(Material, Recipe.UVChannelCount());
+		// Avoid rounding the clock to half precision before fmod on mobile.
+		if (Material.FloatPrecisionMode != MFPM_Full)
+		{
+			Material.FloatPrecisionMode = MFPM_Full_MaterialExpressionOnly;
+		}
+	}
 	UMaterialExpression* Coordinates[UE_ARRAY_COUNT(Samples)]{};
 	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
 	{
@@ -208,12 +273,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		else if (Recipe.TextureRoles() & (1u << Role))
 		{
-			// Avoid rounding the clock to half precision before fmod on mobile.
-			if (Material.FloatPrecisionMode != MFPM_Full)
-			{
-				Material.FloatPrecisionMode = MFPM_Full_MaterialExpressionOnly;
-			}
-			Coordinates[Role] = TransformUV(Material, Role);
+			Coordinates[Role] = TransformUV(Material, Role, Sources);
 		}
 	}
 	uint8 Bound = 0;
@@ -261,7 +321,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		return false;
 	}
-	Material.StateId = SurfaceIdentity(Base, SamplerMask);
+	Material.StateId = SurfaceIdentity(Base, Recipe, SamplerMask);
 	Material.UpdateCachedExpressionData();
 	const auto& References = Material.GetReferencedTextures();
 	int32 VirtualCount = 0;
@@ -341,7 +401,7 @@ public:
 				auto& Entry = Packages.AddDefaulted_GetRef();
 				Entry.RelativePath = SurfaceVariantName(Mask);
 				Entry.SetCreateAsMap(false);
-				const auto Id = VirtualSurfaceCook::SurfaceIdentity(Material, Mask);
+				const auto Id = VirtualSurfaceCook::SurfaceIdentity(Material, *Recipe, Mask);
 				Entry.GenerationHash = FBlake3::HashBuffer(&Id, sizeof(Id));
 			}
 		}
