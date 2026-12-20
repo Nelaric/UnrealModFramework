@@ -9,6 +9,7 @@
 #include "Audio.h"
 #include "Containers/StringConv.h"
 #include "Serialization/MemoryWriter.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundSourceBus.h"
 #include "Sound/SoundWave.h"
 #include "UObject/FrameworkObjectVersion.h"
@@ -122,6 +123,51 @@ bool ApplyWaveEdits(const USoundWave& Wave, uint32 Rate, TArray<uint8>& Samples,
 	return true;
 }
 
+// SoundClass settings are editor-only. Preserve the policy at its
+// point of definition and leave platform choice to the host game.
+bool CaptureFirstChunk(const USoundWave& Wave, FWaveHeader& Header)
+{
+	using ELoad = ESoundWaveLoadingBehavior;
+	ELoad Mode = Wave.LoadingBehavior;
+	const FPerPlatformFloat* Length = &Wave.SizeOfFirstAudioChunkInSeconds;
+	if (Mode == ELoad::Inherited)
+	{
+		TSet<const USoundClass*> Visited;
+		for (const USoundClass* Class = Wave.SoundClassObject.Get(); Class; Class = Class->ParentClass.Get())
+		{
+			if (!IsValid(Class) || Visited.Contains(Class))
+			{
+				return false;
+			}
+			Visited.Add(Class);
+			Mode = Class->Properties.LoadingBehavior;
+			if (Mode != ELoad::Inherited)
+			{
+				Length = &Class->Properties.SizeOfFirstAudioChunkInSeconds;
+				break;
+			}
+		}
+	}
+	if (Mode == ELoad::Inherited)
+	{
+		Header.FirstChunk = EFirstChunk::Host;
+	}
+	else if (Mode == ELoad::RetainOnLoad || Mode == ELoad::PrimeOnLoad)
+	{
+		Header.FirstChunk = EFirstChunk::Preload;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(AudioPlatforms); ++I)
+		{
+			const float Value = Length->GetValueForPlatform(FName(AudioPlatforms[I]));
+			if (!FMath::IsFinite(Value))
+			{
+				return false;
+			}
+			Header.FirstSeconds[I] = FMath::Max(0.f, Value);
+		}
+	}
+	return true;
+}
+
 bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArrayView<uint8> Data,
                      ModContent::FResourceSlot& Slot)
 {
@@ -131,19 +177,31 @@ bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArrayView<uin
 	Header.RateLevel = static_cast<uint8>(Wave.SampleRateQuality);
 	Header.CueCount = Markers.Num();
 	Header.ForceInline = Wave.LoadingBehavior == ESoundWaveLoadingBehavior::ForceInline;
-	// Third-party codecs are not required by the player. Store original samples and keep
-	// the requested block coding only for waves that explicitly opt into ADPCM.
-	Header.Coding = Wave.GetSoundAssetCompressionTypeEnum() == ESoundAssetCompressionType::ADPCM &&
-	                        Wave.GetCompressionQuality() < 100
-	                    ? ECoding::Adpcm
-	                    : ECoding::Pcm;
+	const auto Compression = Wave.GetSoundAssetCompressionTypeEnum();
+	if (Compression == ESoundAssetCompressionType::Opus || Compression == ESoundAssetCompressionType::ProjectDefined)
+	{
+		Header.Coding = Compression == ESoundAssetCompressionType::Opus ? ECoding::Opus : ECoding::Project;
+		Header.Quality = static_cast<uint8>(FMath::Clamp(Wave.GetCompressionQuality(), 1, 100));
+		Slot.Version = IsEdited(Slot.Version) ? EditedCodecVersion : CodecVersion;
+		if (!CaptureFirstChunk(Wave, Header))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		// Retain the earlier layouts for PCM and explicit ADPCM assets.
+		Header.Coding = Compression == ESoundAssetCompressionType::ADPCM && Wave.GetCompressionQuality() < 100
+		                    ? ECoding::Adpcm
+		                    : ECoding::Pcm;
+	}
 	if (Header.SampleBytes(Slot.Version) != Data.Num())
 	{
 		return false;
 	}
 
 	FMemoryWriter Writer(Slot.Input, true);
-	Header.Serialize(Writer);
+	Header.Serialize(Writer, Slot.Version);
 	for (const FSoundWaveCuePoint& Marker : Markers)
 	{
 		if (Marker.Label.Len() > MaxLabelBytes || Marker.Label.Len() != FCString::Strlen(*Marker.Label))

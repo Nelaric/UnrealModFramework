@@ -22,6 +22,7 @@ public class ModContentBuilder : ModuleRules
 				"Chaos",
 				"AudioPlatformConfiguration",
 				"AudioExtensions",
+				"libOpus",
 				"ModContentCache",
 			}
 		);

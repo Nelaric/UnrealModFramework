@@ -17,6 +17,23 @@ namespace ModContent::Sound
 inline constexpr uint32 Version = 1;
 /// Edited float32 samples awaiting target-rate conversion and normalization.
 inline constexpr uint32 EditedVersion = 2;
+/// PCM16 with codec choice, quality and first chunk settings.
+inline constexpr uint32 CodecVersion = 3;
+/// Edited float samples with the same target codec settings.
+inline constexpr uint32 EditedCodecVersion = 4;
+
+/** @brief Identifies resources awaiting float-to-PCM conversion.
+ * @param Revision Audio slot revision.
+ * @return True for edited float samples.
+ */
+inline constexpr bool IsEdited(uint32 Revision)
+{
+	return Revision == EditedVersion || Revision == EditedCodecVersion;
+}
+
+/// Wire order of first chunk lengths from the authoring SDK.
+inline constexpr const TCHAR* AudioPlatforms[] = {TEXT("Windows"), TEXT("Linux"), TEXT("Mac"), TEXT("IOS"),
+                                                  TEXT("Android")};
 
 /// Scale used by UE's audio cook in both PCM16 conversions.
 inline constexpr float PcmScale = 32767.0f;
@@ -39,7 +56,22 @@ enum class ECoding : uint8
 	/// Encode complete PCM16 frames.
 	Pcm,
 	/// Encode fixed-size Microsoft ADPCM blocks.
-	Adpcm
+	Adpcm,
+	/// Encode Opus when the target has the decoder.
+	Opus,
+	/// Resolve the game's default compression type at build time.
+	Project
+};
+
+/// Policy for the first packet-bearing chunk, after the codec header.
+enum class EFirstChunk : uint8
+{
+	/// Leave audio data in the normal streaming path.
+	Demand,
+	/// The wave or a sound class requests preload or retention.
+	Preload,
+	/// Defer unresolved loading behavior to the game.
+	Host
 };
 
 /// Mixer source with no encoded samples, cue points or stream chunks.
@@ -92,16 +124,39 @@ struct FWaveHeader
 	uint8 ForceInline = 0;
 	/// Number of markers preceding sample data.
 	int32 CueCount = 0;
+	/// Authored compression quality before the platform modifier.
+	uint8 Quality = 0;
+	/// Loading behavior for the first Opus chunk.
+	EFirstChunk FirstChunk = EFirstChunk::Demand;
+	/// Platform-specific preload duration, zero for the host default.
+	float FirstSeconds[UE_ARRAY_COUNT(AudioPlatforms)]{};
 
 	/** @brief Transfers the fields without structure padding or platform-sized
 	 * types.
 	 * @param Ar Bounded little-endian input or output stream.
+	 * @param Revision Audio resource revision.
 	 * @post On success, callers can use IsValid to validate all sizes before
 	 * allocating.
 	 */
-	void Serialize(FArchive& Ar)
+	void Serialize(FArchive& Ar, uint32 Revision)
 	{
 		Ar << SourceId << SampleRate << Frames << Channels << RateLevel << Coding << ForceInline << CueCount;
+		if (Revision == CodecVersion || Revision == EditedCodecVersion)
+		{
+			Ar << Quality << FirstChunk;
+			if (FirstChunk == EFirstChunk::Preload)
+			{
+				for (float& Seconds : FirstSeconds)
+				{
+					Ar << Seconds;
+					if (!FMath::IsFinite(Seconds) || Seconds < 0)
+					{
+						Ar.SetError();
+						return;
+					}
+				}
+			}
+		}
 	}
 
 	/** @brief Checks supported layouts and ensures that all sample byte counts
@@ -113,7 +168,8 @@ struct FWaveHeader
 	{
 		return SampleRate >= 1000 && SampleRate <= 384000 && RateLevel < RateLevels && Channels > 0 && Channels <= 8 &&
 		       Frames > 0 && Frames <= MaxSampleBytes / (2 * Channels) && CueCount >= 0 && CueCount <= MaxCues &&
-		       ForceInline <= 1 && (Coding == ECoding::Pcm || Coding == ECoding::Adpcm);
+		       ForceInline <= 1 && Coding <= ECoding::Project && FirstChunk <= EFirstChunk::Host &&
+		       (!ForceInline || FirstChunk == EFirstChunk::Demand);
 	}
 
 	/** @brief Computes the byte count for a validated sample layout.
@@ -122,11 +178,14 @@ struct FWaveHeader
 	 */
 	int32 SampleBytes(uint32 StreamVersion) const
 	{
-		if (!IsValid() || (StreamVersion != Version && StreamVersion != EditedVersion))
+		const bool bCodec = StreamVersion == CodecVersion || StreamVersion == EditedCodecVersion;
+		if (!IsValid() || (!bCodec && StreamVersion != Version && StreamVersion != EditedVersion) ||
+		    bCodec != (Coding == ECoding::Opus || Coding == ECoding::Project) ||
+		    (bCodec && (Quality == 0 || Quality > 100)))
 		{
 			return 0;
 		}
-		return Frames * Channels * (StreamVersion == Version ? 2 : 4);
+		return Frames * Channels * (IsEdited(StreamVersion) ? 4 : 2);
 	}
 };
 
@@ -229,8 +288,19 @@ inline bool ValidateAudioLayout(const FResourceSlot& Slot, const FWaveProperties
 {
 	FWaveHeader Header;
 	FMemoryReader Reader(Slot.Input, true);
-	Header.Serialize(Reader);
+	Header.Serialize(Reader, Slot.Version);
 	const int32 Bytes = Header.SampleBytes(Slot.Version);
+	if (Slot.Version == CodecVersion || Slot.Version == EditedCodecVersion)
+	{
+		const bool bPreload = Values.LoadingBehavior == TEXT("ESoundWaveLoadingBehavior::PrimeOnLoad") ||
+		                      Values.LoadingBehavior == TEXT("ESoundWaveLoadingBehavior::RetainOnLoad");
+		if (Values.LoadingBehavior != TEXT("ESoundWaveLoadingBehavior::Inherited") &&
+		    Header.FirstChunk != (bPreload ? EFirstChunk::Preload : EFirstChunk::Demand))
+		{
+			Error = TEXT("Audio preload settings disagree with the SoundWave loading behavior.");
+			return false;
+		}
+	}
 	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 	    Reader.IsError() || !Bytes || Bytes > Reader.TotalSize() - Reader.Tell() ||
 	    !Values.MatchesLoadingMode(Header.ForceInline) || Values.RateIndex() != Header.RateLevel ||
