@@ -26,6 +26,10 @@ struct FSurfaceNamePatch
 		Scalar,
 		/// Direct or tinted 2D sample.
 		Sample,
+		/// Tangent-space normal texture.
+		Normal,
+		/// Packed occlusion, roughness and metallic texture.
+		Masks,
 		/// Number of recognized shader inputs.
 		RoleCount
 	};
@@ -94,9 +98,17 @@ struct FSurfaceLayout
 	/// Byte offset of roughness inside the frozen object.
 	int32 RoughnessOffset = INDEX_NONE;
 	/// Location of the read-only sampled texture index in the image.
-	int32 TextureIndexOffset = INDEX_NONE;
-	/// Location of the corresponding native sampler source.
-	int32 SamplerOffset = INDEX_NONE;
+	struct FTextureLocation
+	{
+		/// Original index in the shader owner's texture array.
+		int32 Index = INDEX_NONE;
+		/// Checked byte position of the index in the frozen image.
+		int32 Field = INDEX_NONE;
+		/// Position of the immutable sampler source.
+		int32 Sampler = INDEX_NONE;
+	};
+	/// Color, tangent normal and packed mask locations, in that order.
+	FTextureLocation Textures[3];
 	/// Optional uniform program locations for indirect parameters.
 	FPreshaderLayout Preshaders;
 	/// Shader input fields and the groups that populate their names.

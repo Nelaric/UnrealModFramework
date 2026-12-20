@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "IO/IoHash.h"
 #include "Misc/Guid.h"
+#include "ModPortableContent.h"
 
 class UObject;
 
@@ -38,6 +39,32 @@ struct FProgram
  * before resolving the selected host system.
  */
 MODCONTENTFORMAT_API bool Decode(TConstArrayView<uint8> Input, FProgram& Out);
+
+/// The Mod export can be renamed independently of the shader owner.
+struct FImport
+{
+	/// Selector for an installed, cooked system.
+	FProgram Host;
+	/// Matching script in the migrated package for a renamed import.
+	FProgram Local;
+	/// Canonical host bytes borrowed from the original slot.
+	TConstArrayView<uint8> Selector;
+};
+
+/** @brief Links equivalent scripts, retaining legacy selectors when possible.
+ * @param Local Canonical program captured from the migrated export.
+ * @param Host Canonical program from a matching installed system.
+ * @param Out Receives the complete GPU resource slot.
+ * @return True when compiler, graph and parameter layouts are identical.
+ */
+MODCONTENTFORMAT_API bool Link(TConstArrayView<uint8> Local, TConstArrayView<uint8> Host, FResourceSlot& Out);
+
+/** @brief Resolves the host identity separately from local export paths.
+ * @param Slot Complete GPU resource, including the source identity for v2.
+ * @param Out Receives the checked selector and both program descriptions.
+ * @return False on mismatched identities, invalid paths or trailing bytes.
+ */
+MODCONTENTFORMAT_API bool ReadImport(const FResourceSlot& Slot, FImport& Out);
 
 /** @brief Encodes the GPU program of a loaded Niagara system.
  * @param System Persistent top-level asset owning ScriptObject.

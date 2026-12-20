@@ -395,8 +395,9 @@ bool MatchId(const FPortablePackage& Package, const FPortableExport& Object, con
 	       !FMemory::Memcmp(Value + 4, Program.BaseHash.GetData(), 20);
 }
 
-bool MatchOwner(const FPortablePackage& Package, const FPortableExport& Object, const NiagaraIR::FProgram& Program)
+bool MatchOwner(const FPortablePackage& Package, const FPortableExport& Object, const NiagaraIR::FImport& Import)
 {
+	const auto& Program = Import.Local.Owner.IsEmpty() ? Import.Host : Import.Local;
 	const FPortableExport* Current = &Object;
 	FString Relative;
 	while (Current->Outer > 0)
@@ -410,8 +411,8 @@ bool MatchOwner(const FPortablePackage& Package, const FPortableExport& Object, 
 	}
 	if (Current->Outer || Current->Class >= 0 || !Current->bIsAsset ||
 	    !Relative.Equals(Program.Script, ESearchCase::IgnoreCase) ||
-	    !Program.Owner.EndsWith(TEXT(".") + Current->ObjectName) || Program.Owner.StartsWith(TEXT("/Mod_")) ||
-	    Program.Owner.StartsWith(TEXT("/Game/")) || Program.Owner.StartsWith(TEXT("/Temp/")))
+	    !Program.Owner.EndsWith(TEXT(".") + Current->ObjectName) ||
+	    (!Import.Local.Owner.IsEmpty() && Import.Local.Owner != Package.PackageName + TEXT(".") + Current->ObjectName))
 	{
 		return false;
 	}
@@ -477,10 +478,9 @@ bool Validate(const FPortablePackage& Package, const FPortableExport& Object, FR
 	}
 	const auto* Id = Field(Fields, TEXT("CachedScriptVMId"));
 	const FResourceSlot& Slot = Package.Resources[Resource];
-	NiagaraIR::FProgram Program;
-	return Id && Slot.Kind.Equals(TEXT("NiagaraGPU"), ESearchCase::CaseSensitive) && Slot.Version == 1 &&
-	       Slot.Dependencies.IsEmpty() && NiagaraIR::Decode(Slot.Input, Program) &&
-	       MatchOwner(Package, Object, Program) && MatchId(Package, Object, *Id, Program);
+	NiagaraIR::FImport Import;
+	return Id && NiagaraIR::ReadImport(Slot, Import) && MatchOwner(Package, Object, Import) &&
+	       MatchId(Package, Object, *Id, Import.Host);
 }
 } // namespace NiagaraSlots
 
@@ -556,10 +556,10 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		}
 		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion ||
 		    Material.Version == SurfaceIR::NamedVersion || Material.Version == SurfaceIR::ExpressionVersion ||
-		    Material.Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsAdditiveVersion(Material.Version) ||
+		    Material.Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsTintedVersion(Material.Version) ||
 		    SurfaceIR::IsExtendedVersion(Material.Version))
 		{
-			if (SurfaceIR::IsAdditiveVersion(Material.Version))
+			if (SurfaceIR::IsTintedVersion(Material.Version))
 			{
 				// Omitted tagged fields must inherit the engine material defaults.
 				if (Object.Template >= 0 || Object.Super)

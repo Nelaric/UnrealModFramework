@@ -8,6 +8,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Material/ModSurfaceProgram.h"
+#include "Material/ModTextureSurfaces.h"
 #include "ModPerPlatformProperty.h"
 #include "ModRigValidation.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
@@ -205,13 +206,16 @@ bool ParameterSymbol(const FPortablePackage& Package, const FRelocation& Symbol,
 	return !Symbol.Number;
 }
 
-// The uniform texture index addresses ReferencedTextures[0]. A parameter
-// expression also carries the same asset in the soft default value array.
+// The ordinary shader uses index zero. PBR maps use the order of
+// ReferencedTextures. Their parameter set has its own independent order.
 bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Bytes,
                      TConstArrayView<FPropertySpan> Fields, const SurfaceIR::FProgram& Surface)
 {
 	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 	const bool bTexture = bAdditive || Surface.Kind == SurfaceIR::EKind::UnlitTexture;
+	const bool bPBR = Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE;
+	const int32 DefaultCount = int32(!Surface.TextureParameter.IsEmpty()) + int32(!Surface.Normal.Parameter.IsEmpty()) +
+	                           int32(!Surface.ORM.Parameter.IsEmpty());
 	bool bBound = false;
 	bool bHasDefault = false;
 	for (const FPropertySpan& Field : Fields)
@@ -244,6 +248,43 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 			if (Field.Size != 4 || !Field.Relocations.IsEmpty())
 			{
 				return false;
+			}
+			continue;
+		}
+		if (bPBR)
+		{
+			const auto Symbols = Field.Relocations;
+			if (bIndex)
+			{
+				const int32 Expected =
+				    1 + int32(Surface.Normal.Index != INDEX_NONE) + int32(Surface.ORM.Index != INDEX_NONE);
+				if (bBound || Count != Expected || Symbols.Num() != Count || Field.Size != 4 + Count * 4)
+				{
+					return false;
+				}
+				for (int32 I = 0; I < Count; ++I)
+				{
+					const FString& Path = I == Surface.TextureIndex   ? Surface.TexturePath
+					                      : I == Surface.Normal.Index ? Surface.Normal.Path
+					                                                  : Surface.ORM.Path;
+					if (Symbols[I].Kind != ERelocation::Object || Symbols[I].Offset != Field.Offset + 4 + I * 4 ||
+					    !TextureObject(Package, Symbols[I].Index, Path))
+					{
+						return false;
+					}
+				}
+				bBound = true;
+			}
+			else
+			{
+				// NamedBindings resolves the parallel soft references after
+				// reading the actual parameter set order.
+				if (!bDefault || bHasDefault || Count != DefaultCount || Field.Size != 4 + Count * 20 ||
+				    Symbols.Num() != Count * 2)
+				{
+					return false;
+				}
+				bHasDefault = true;
 			}
 			continue;
 		}
@@ -293,6 +334,10 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 				return false;
 			}
 		}
+	}
+	if (bPBR)
+	{
+		return bBound && bHasDefault == (DefaultCount != 0);
 	}
 	// A literal additive sample has no parameter default entry.
 	return bBound == bTexture && (bAdditive ? bHasDefault == !Surface.TextureParameter.IsEmpty()
@@ -612,7 +657,14 @@ private:
 		// of numeric inputs. The sampler is still one global binding.
 		if (!Surface.TextureParameter.IsEmpty())
 		{
-			Lists[3].Add({FStringView(Surface.TextureParameter), nullptr});
+			Lists[3].Add({FStringView(Surface.TextureParameter), &Surface.TexturePath});
+		}
+		for (const auto* Map : {&Surface.Normal, &Surface.ORM})
+		{
+			if (!Map->Parameter.IsEmpty())
+			{
+				Lists[3].Add({FStringView(Map->Parameter), &Map->Path});
+			}
 		}
 
 		// Tags need not place the sets ahead of the value arrays. Resolve
@@ -643,7 +695,32 @@ private:
 		for (const FPropertySpan& Field : Expressions)
 		{
 			const auto Is = [&Field](FStringView Name) { return Field.Name.Equals(Name, ESearchCase::IgnoreCase); };
-			if (Is(TEXT("VectorValues")))
+			if (Is(TEXT("TextureValues")) && (Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE))
+			{
+				const int32 Count = Lists[3].Num();
+				if (Field.Size != 4 + 20 * Count || Field.Relocations.Num() != Count * 2 ||
+				    FPlatformMemory::ReadUnaligned<int32>(Bytes.GetData() + Field.Offset) != Count)
+				{
+					return false;
+				}
+				for (int32 I = 0; I < Count; ++I)
+				{
+					const int32 At = Field.Offset + 4 + 20 * I;
+					const auto& Owner = Field.Relocations[2 * I];
+					const auto& Object = Field.Relocations[2 * I + 1];
+					FString PackageName, AssetName;
+					if (Owner.Kind != ERelocation::Name || Owner.Offset != At || Object.Kind != ERelocation::Name ||
+					    Object.Offset != At + 8 || !ParameterSymbol(Package, Owner, PackageName) ||
+					    !ParameterSymbol(Package, Object, AssetName) ||
+					    FPlatformMemory::ReadUnaligned<int32>(Bytes.GetData() + At + 16) != 0 ||
+					    (PackageName + TEXT(".") + AssetName).ToLower() !=
+					        *static_cast<const FString*>(Lists[3][I].DefaultValue))
+					{
+						return false;
+					}
+				}
+			}
+			else if (Is(TEXT("VectorValues")))
 			{
 				if ((bCheckIndices && Field.ElementStruct != TEXT("LinearColor")) ||
 				    !NumericValues(Bytes, Field, TEXT("StructProperty"), Vectors, sizeof(FLinearColor), false))
@@ -711,9 +788,8 @@ private:
 		       Value.Equals(Package.Names[Name.Index], ESearchCase::IgnoreCase);
 	}
 
-	// ShadingModels is a separate cached bit mask. Only MSM_Unlit may
-	// be present, even if the editable ShadingModel agrees with the slot.
-	bool UnlitMask(const FPropertySpan& Span) const
+	// The cached shading mask and the editable model must agree.
+	bool ShadingMask(const FPropertySpan& Span, uint16 Expected) const
 	{
 		if (Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("StructProperty") ||
 		    Span.Parameter != TEXT("MaterialShadingModelField"))
@@ -733,27 +809,40 @@ private:
 		return Field.Name.Equals(TEXT("ShadingModelField"), ESearchCase::IgnoreCase) && !Field.Number &&
 		       !Field.ArrayIndex && !Field.bSkipped && Field.Type == TEXT("UInt16Property") && Field.Size == 2 &&
 		       Field.Relocations.IsEmpty() &&
-		       FPlatformMemory::ReadUnaligned<uint16>(Bytes.GetData() + Field.Offset) == 1;
+		       FPlatformMemory::ReadUnaligned<uint16>(Bytes.GetData() + Field.Offset) == Expected;
 	}
 
-	bool AdditiveProperties(TConstArrayView<FPropertySpan> Spans) const
+	bool TexturedProperties(TConstArrayView<FPropertySpan> Spans, const SurfaceIR::FTextureSurface* Recipe) const
 	{
-		// Native material defaults are opaque, single sided, default lit
-		// and after DOF. Only the surface domain may be inherited.
-		bool bBlend = false, bTwoSided = false, bUnlit = false, bMask = false, bBeforeDOF = false;
+		using EBlend = SurfaceIR::ESurfaceBlend;
+		// A v8/v11 shader is the original two-sided additive template.
+		const auto Blend = Recipe ? Recipe->Blend : EBlend::Additive;
+		const bool bLit = Recipe && Recipe->bLit;
+		const bool bUI = Recipe && Recipe->bUI;
+		const bool bFront = !Recipe || Recipe->bBeforeDOF;
+		const bool bBoth = !Recipe || Recipe->bTwoSided;
+		const bool bTransparent = Blend == EBlend::Additive || Blend == EBlend::Translucent;
+		const TCHAR* BlendName = Blend == EBlend::Opaque        ? TEXT("BLEND_Opaque")
+		                         : Blend == EBlend::Masked      ? TEXT("BLEND_Masked")
+		                         : Blend == EBlend::Translucent ? TEXT("BLEND_Translucent")
+		                                                        : TEXT("BLEND_Additive");
+		// Omitted delta tags come from the native Material CDO.
+		bool bDomain = !bUI, bBlend = Blend == EBlend::Opaque, bTwoSided = !bBoth;
+		bool bModel = bLit, bMask = bLit, bPass = !bFront;
 		for (const FPropertySpan& Span : Spans)
 		{
 			const auto Is = [&Span](FStringView Name) { return Span.Name.Equals(Name, ESearchCase::IgnoreCase); };
 			if (Is(TEXT("MaterialDomain")))
 			{
-				if (!MaterialEnum(Span, TEXT("EMaterialDomain"), TEXT("MD_Surface")))
+				if (!MaterialEnum(Span, TEXT("EMaterialDomain"), bUI ? TEXT("MD_UI") : TEXT("MD_Surface")))
 				{
 					return false;
 				}
+				bDomain = true;
 			}
 			else if (Is(TEXT("BlendMode")))
 			{
-				if (!MaterialEnum(Span, TEXT("EBlendMode"), TEXT("BLEND_Additive")))
+				if (!MaterialEnum(Span, TEXT("EBlendMode"), BlendName))
 				{
 					return false;
 				}
@@ -762,7 +851,7 @@ private:
 			else if (Is(TEXT("TwoSided")))
 			{
 				if (Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("BoolProperty") ||
-				    !Span.bBoolValue)
+				    Span.bBoolValue != bBoth)
 				{
 					return false;
 				}
@@ -770,15 +859,16 @@ private:
 			}
 			else if (Is(TEXT("ShadingModel")))
 			{
-				if (!MaterialEnum(Span, TEXT("EMaterialShadingModel"), TEXT("MSM_Unlit")))
+				if (!MaterialEnum(Span, TEXT("EMaterialShadingModel"),
+				                  bLit ? TEXT("MSM_DefaultLit") : TEXT("MSM_Unlit")))
 				{
 					return false;
 				}
-				bUnlit = true;
+				bModel = true;
 			}
 			else if (Is(TEXT("ShadingModels")))
 			{
-				if (!UnlitMask(Span))
+				if (!ShadingMask(Span, bLit ? 2 : 1))
 				{
 					return false;
 				}
@@ -786,15 +876,18 @@ private:
 			}
 			else if (Is(TEXT("TranslucencyPass")))
 			{
-				if (!MaterialEnum(Span, TEXT("EMaterialTranslucencyPass"), TEXT("MTP_BeforeDOF")))
+				if (!bUI && bTransparent &&
+				    !MaterialEnum(Span, TEXT("EMaterialTranslucencyPass"),
+				                  bFront ? TEXT("MTP_BeforeDOF") : TEXT("MTP_AfterDOF")))
 				{
 					return false;
 				}
-				bBeforeDOF = true;
+				bPass = true;
 			}
 			else if (Is(TEXT("TranslucencyLightingMode")))
 			{
-				if (!MaterialEnum(Span, TEXT("ETranslucencyLightingMode"), TEXT("TLM_VolumetricNonDirectional")))
+				if (bTransparent && !bUI &&
+				    !MaterialEnum(Span, TEXT("ETranslucencyLightingMode"), TEXT("TLM_VolumetricNonDirectional")))
 				{
 					return false;
 				}
@@ -811,7 +904,7 @@ private:
 				}
 			}
 		}
-		return bBlend && bTwoSided && bUnlit && bMask && bBeforeDOF;
+		return bDomain && bBlend && bTwoSided && bModel && bMask && bPass;
 	}
 
 	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
@@ -821,7 +914,7 @@ private:
 		                       : nullptr;
 		const bool bCheckNames =
 		    Last && (Last->Version == SurfaceIR::NamedVersion || Last->Version == SurfaceIR::ExpressionVersion ||
-		             Last->Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsAdditiveVersion(Last->Version) ||
+		             Last->Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsTintedVersion(Last->Version) ||
 		             SurfaceIR::IsExtendedVersion(Last->Version));
 		const bool bCheckCache = !bInstance && Last && (Last->Version == SurfaceIR::UnlitVersion || bCheckNames);
 		TArray<FPropertySpan> ExpressionFields;
@@ -863,17 +956,19 @@ private:
 		const FResourceSlot& Slot = Package.Resources[Program->Index];
 		// Extended literal graphs still require an empty parameter cache.
 		const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion ||
-		                    SurfaceIR::IsExtendedVersion(Slot.Version) ||
-		                    Slot.Version == SurfaceIR::AdditiveGraphVersion;
+		                    SurfaceIR::IsExtendedVersion(Slot.Version) || SurfaceIR::IsTintGraph(Slot.Version);
 		if (!bMulti && Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion &&
-		    Slot.Version != SurfaceIR::ExpressionVersion && !SurfaceIR::IsAdditiveVersion(Slot.Version))
+		    Slot.Version != SurfaceIR::ExpressionVersion && !SurfaceIR::IsTintedVersion(Slot.Version))
 		{
 			return true;
 		}
 		SurfaceIR::FProgram Surface;
 		FString Error;
 		return bCheckCache && Last == &Slot && SurfaceIR::Decode(Slot, Surface, Error) &&
-		       (!SurfaceIR::IsAdditiveVersion(Slot.Version) || AdditiveProperties(Spans)) &&
+		       (!SurfaceIR::IsTintedVersion(Slot.Version) ||
+		        TexturedProperties(Spans, Slot.Version == SurfaceIR::TextureSurfaceVersion
+		                                      ? SurfaceIR::TextureSurface(Surface.Template[0])
+		                                      : nullptr)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
 		       (!bCheckNames || NamedBindings(ExpressionFields, Surface, bMulti));
 	}

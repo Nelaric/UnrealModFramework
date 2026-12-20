@@ -202,14 +202,15 @@ void NiagaraSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields
 bool BuildNiagaraProgram(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
                          FString& Error)
 {
-	if (Slot.Version != 1 || !Slot.Dependencies.IsEmpty() || !Profile.NiagaraMaps ||
-	    Profile.NiagaraMaps->Identity.IsEmpty())
+	NiagaraIR::FImport Import;
+	if (!NiagaraIR::ReadImport(Slot, Import) || !Profile.NiagaraMaps || Profile.NiagaraMaps->Identity.IsEmpty())
 	{
 		Error = TEXT("Missing compatible Niagara compute shader catalog.");
 		return false;
 	}
-	const auto* Entry = Profile.NiagaraMaps->Programs.Find(Digest(Slot.Input));
-	if (!Entry || Entry->Bindings != Slot.Input || Entry->Stream.Bytes.IsEmpty())
+	const auto* Entry = Profile.NiagaraMaps->Programs.Find(Digest(Import.Selector));
+	if (!Entry || Entry->Bindings.Num() != Import.Selector.Num() || Entry->Stream.Bytes.IsEmpty() ||
+	    FMemory::Memcmp(Entry->Bindings.GetData(), Import.Selector.GetData(), Import.Selector.Num()))
 	{
 		Error = TEXT("No native Niagara shader matches the requested program and bindings.");
 		return false;

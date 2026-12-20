@@ -5,7 +5,7 @@
 	"FriendlyName": "Mod Framework",
 	"Description": "Core framework for developing, building and running Unreal Engine mods.",
 	"Category": "Mod Framework",
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"IsBetaVersion": true,
 	"Installed": false,
 	"EnabledByDefault": false,

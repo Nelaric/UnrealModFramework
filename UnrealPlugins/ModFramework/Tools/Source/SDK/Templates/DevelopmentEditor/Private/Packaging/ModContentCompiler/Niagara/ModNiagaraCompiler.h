@@ -4,7 +4,10 @@
  */
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class UObject;
 class UPackage;
@@ -29,7 +32,21 @@ namespace Mod::Editor
  */
 bool PrepareNiagaraPackage(UPackage& Package, FObjectSaveContextData& Context, FString& Error);
 
+/// Per-package inventory shared by the emitter scripts of a system.
+struct FNiagaraTemplates
+{
+	/// Candidate list has been initialized, even if the registry was empty.
+	bool bDiscovered = false;
+	/// Installed GPU templates included in portable cooks.
+	TArray<FAssetData> Shared;
+	/// Runtime candidates already subject to their own cook rules.
+	TArray<FAssetData> Other;
+	/// Finish VM compilation at most once per live template object.
+	TSet<TWeakObjectPtr<UObject>> Prepared;
+};
+
 /** @brief Looks up the exact host program required by a GPU script.
+ * @param Templates Transient lookup state owned by this package.
  * @param Object Export just serialized by the portable archive.
  * @param Slot Receives the program selector for an active GPU script.
  * @param bRequiresProgram True if the GPU stream needs a resource slot.
@@ -38,5 +55,6 @@ bool PrepareNiagaraPackage(UPackage& Package, FObjectSaveContextData& Context, F
  * @return True for an exact match or an export with no GPU stream.
  * @sideeffects May load and finish compilation of installed templates.
  */
-bool CompileNiagaraProgram(UObject& Object, ModContent::FResourceSlot& Slot, bool& bRequiresProgram, FString& Error);
+bool CompileNiagaraProgram(FNiagaraTemplates& Templates, UObject& Object, ModContent::FResourceSlot& Slot,
+                           bool& bRequiresProgram, FString& Error);
 } // namespace Mod::Editor

@@ -9,9 +9,11 @@
 #include "GameDelegates.h"
 #include "HostContentExporter.h"
 #include "Material/ModSurfaceProgram.h"
+#include "Material/ModTextureSurfaces.h"
 #include "Misc/PackageName.h"
 #include "ModBlueprintExportReader.h"
 #include "Modules/ModuleManager.h"
+#include "Niagara/ModNiagaraTemplates.h"
 
 namespace Mod::ExportCodeGenerator
 {
@@ -31,9 +33,17 @@ public:
 	}
 
 private:
-	void AddHostPackagesToCook(TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages, TArray<FName>&)
+	void AddHostPackagesToCook(TConstArrayView<const ITargetPlatform*>, TArray<FName>& Packages,
+	                           TArray<FName>& NeverCook)
 	{
-		if (HostContent::IsEnabled())
+		const bool bPortable = HostContent::IsEnabled();
+		for (const auto& Surface : ModContent::SurfaceIR::TextureSurfaces)
+		{
+			const FString Package = FPackageName::ObjectPathToPackageName(FString(Surface.Path));
+			(bPortable ? Packages : NeverCook).AddUnique(FName(*Package));
+		}
+		(bPortable ? Packages : NeverCook).AddUnique(FName(TEXT("/ModFramework/Portable/T_UMF_ORM")));
+		if (bPortable)
 		{
 			// A host may use none of these shader owners in its own maps.
 			// Cook them as normal assets for the selected target platforms.
@@ -50,6 +60,31 @@ private:
 			}
 		}
 		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		if (bPortable && FPackageName::MountPointExists(TEXT("/Niagara/")))
+		{
+			TArray<FAssetData> Shared, Other;
+			ModContent::NiagaraIR::DiscoverSystems(Registry, Shared, Other);
+			for (const FAssetData& System : Shared)
+			{
+				if (!NeverCook.Contains(System.PackageName))
+				{
+					Packages.AddUnique(System.PackageName);
+				}
+			}
+			// Renderers can refer to these by soft path only.
+			for (const TCHAR* Material : {TEXT("/Niagara/DefaultAssets/DefaultSpriteMaterial"),
+			                              TEXT("/Niagara/DefaultAssets/DefaultTextureSpriteMaterial"),
+			                              TEXT("/Niagara/DefaultAssets/DefaultRIbbonMaterial"),
+			                              TEXT("/Niagara/DefaultAssets/DefaultDecalMaterial"),
+			                              TEXT("/Niagara/DefaultAssets/M_DepthFade_SpriteSimple")})
+			{
+				const FName Name(Material);
+				if (!NeverCook.Contains(Name) && FPackageName::DoesPackageExist(FString(Material)))
+				{
+					Packages.AddUnique(Name);
+				}
+			}
+		}
 		for (const FAssetData& Asset : FindExportCandidates(Registry, GetExportContentRoots(), false))
 		{
 			BlueprintIntegration::FExportIdentity Identity;

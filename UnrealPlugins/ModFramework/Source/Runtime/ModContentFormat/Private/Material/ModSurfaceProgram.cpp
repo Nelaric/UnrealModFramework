@@ -3,6 +3,8 @@
  * @brief Checks and evaluates portable uniform surface expressions.
  */
 #include "Material/ModSurfaceProgram.h"
+#include "Material/ModTextureSurfaces.h"
+#include "Containers/Set.h"
 
 #include "Containers/StringConv.h"
 #include "Misc/PackageName.h"
@@ -22,6 +24,7 @@ constexpr int32 MaxMultiInputBytes = MaxProgramBytes + 4 + MaxNumericInputs * (8
 // A v11 graph replaces the roughness index with opacity and adds
 // length-prefixed symbols for the optional texture name and its path.
 constexpr int32 MaxAdditiveGraphBytes = MaxMultiInputBytes + 2 * (4 + MaxPathBytes);
+constexpr int32 MaxLibraryBytes = MaxAdditiveGraphBytes + 12 + 4 * (4 + MaxPathBytes);
 
 // Header, template, four symbol lengths, three nonempty symbols at most and RGBA.
 constexpr int32 MaxAdditiveBytes = 6 + MaxTemplateBytes + 4 * sizeof(int32) + 3 * MaxPathBytes + 4 * sizeof(float);
@@ -31,14 +34,14 @@ bool HasInputs(const FProgram& Program)
 	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE || !Program.NumericInputs.IsEmpty();
 }
 
-// Separate tint and opacity roots always require the v11 layout.
+// The plugin library uses the same two uniform roots as v11.
 // Other graphs use the earliest revision covering their operations.
 // Graph validation rejects oversized programs and unknown opcodes.
 uint32 RequiredGraphVersion(const FProgram& Program)
 {
 	if (Program.Kind == EKind::AdditiveTexture && Program.Opacity != INDEX_NONE)
 	{
-		return AdditiveGraphVersion;
+		return Program.Template.Num() == 1 ? TextureSurfaceVersion : AdditiveGraphVersion;
 	}
 	uint32 Required = 0;
 	if (Program.Nodes.Num() <= MaxNodes)
@@ -293,6 +296,86 @@ bool WriteSymbol(FMemoryWriter& Writer, const FString& Value)
 		Writer.Serialize(const_cast<void*>(static_cast<const void*>(Encoded.Get())), Length);
 	}
 	return !Writer.IsError();
+}
+
+// Indices belong to the source material. A host cook can enumerate
+// textures in a different order, even for the same three sample roles.
+const FTextureSurface* LibrarySurface(const FProgram& Program)
+{
+	return Program.Template.Num() == 1 ? TextureSurface(Program.Template[0]) : nullptr;
+}
+
+bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
+{
+	const bool bNormal = Recipe && Recipe->bNormal;
+	const bool bORM = Recipe && Recipe->bORM;
+	const int32 Count = 1 + int32(bNormal) + int32(bORM);
+	if (Program.TextureIndex < 0 || Program.TextureIndex >= Count)
+	{
+		return false;
+	}
+	TSet<FString> Paths;
+	TSet<FString> Names;
+	Paths.Add(Program.TexturePath);
+	Names.Add(Program.TextureParameter.IsEmpty() ? FString(TEXT("LinearColor")) : Program.TextureParameter);
+	uint32 Used = 1u << Program.TextureIndex;
+	const auto Check = [&](const FTextureInput& Map, bool bExpected, const TCHAR* Original)
+	{
+		if (!bExpected)
+		{
+			return Map.Index == INDEX_NONE && Map.Path.IsEmpty() && Map.Parameter.IsEmpty();
+		}
+		const FString Name = Map.Parameter.IsEmpty() ? FString(Original) : Map.Parameter;
+		if (Map.Index < 0 || Map.Index >= Count || (Used & (1u << Map.Index)) || !ValidTexturePath(Map.Path) ||
+		    !ValidParameter(Name) || Paths.Contains(Map.Path) || Names.Contains(Name) || Name == TEXT("Color"))
+		{
+			return false;
+		}
+		Paths.Add(Map.Path);
+		Names.Add(Name);
+		Used |= 1u << Map.Index;
+		return true;
+	};
+	if (!Check(Program.Normal, bNormal, TEXT("UMF_Normal")) || !Check(Program.ORM, bORM, TEXT("UMF_Masks")))
+	{
+		return false;
+	}
+	return Count == 1 || !Program.NumericInputs.ContainsByPredicate([&](const FNumericInput& Input)
+	                                                                { return Names.Contains(Input.Name); });
+}
+
+bool WriteMaps(FMemoryWriter& Writer, const FProgram& Program)
+{
+	const FTextureSurface* Recipe = LibrarySurface(Program);
+	if (!Recipe)
+	{
+		return false;
+	}
+	int32 Color = Program.TextureIndex;
+	Writer << Color;
+	const auto Write = [&](const FTextureInput& Map)
+	{
+		int32 Index = Map.Index;
+		Writer << Index;
+		return WriteSymbol(Writer, Map.Path) && WriteSymbol(Writer, Map.Parameter);
+	};
+	return (!Recipe->bNormal || Write(Program.Normal)) && (!Recipe->bORM || Write(Program.ORM));
+}
+
+bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
+{
+	const FTextureSurface* Recipe = LibrarySurface(Program);
+	if (!Recipe)
+	{
+		return false;
+	}
+	Reader << Program.TextureIndex;
+	const auto Read = [&](FTextureInput& Map)
+	{
+		Reader << Map.Index;
+		return ReadSymbol(Reader, Map.Path, true) && ReadSymbol(Reader, Map.Parameter);
+	};
+	return (!Recipe->bNormal || Read(Program.Normal)) && (!Recipe->bORM || Read(Program.ORM)) && !Reader.IsError();
 }
 
 // The only variable part of this UE 5.6 selector is the host revision.
@@ -933,7 +1016,9 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 
 bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 {
-	if (!ValidTemplate(Program.Template, Program.Kind) || !ValidBindings(Program, bAllowSmallTable))
+	const bool bLibrary = RequiredGraphVersion(Program) == TextureSurfaceVersion;
+	if (!(bLibrary ? TextureSurface(Program.Template[0]) != nullptr : ValidTemplate(Program.Template, Program.Kind)) ||
+	    !ValidMaps(Program, bLibrary ? LibrarySurface(Program) : nullptr) || !ValidBindings(Program, bAllowSmallTable))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -1010,10 +1095,11 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
-		// A v11 sample has one optional name. Its numeric parameters
+		// A tinted sample has one optional name. Its numeric parameters
 		// follow the texture path in the same table used by v7 and v9+.
-		if ((Slot.Version == AdditiveGraphVersion && !WriteSymbol(Writer, Program.TextureParameter)) ||
-		    !WriteSymbol(Writer, Program.TexturePath))
+		if ((IsTintGraph(Slot.Version) && !WriteSymbol(Writer, Program.TextureParameter)) ||
+		    !WriteSymbol(Writer, Program.TexturePath) ||
+		    (Slot.Version == TextureSurfaceVersion && !WriteMaps(Writer, Program)))
 		{
 			Error = TEXT("Cannot encode the material texture binding.");
 			return false;
@@ -1047,7 +1133,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	if (Program.Kind != EKind::UnlitTexture && Slot.Version != AdditiveVersion)
 	{
 		int32 Color = Program.Color, Count = Program.Nodes.Num();
-		int32 Secondary = Slot.Version == AdditiveGraphVersion ? Program.Opacity : Program.Roughness;
+		int32 Secondary = IsTintGraph(Slot.Version) ? Program.Opacity : Program.Roughness;
 		Writer << Color << Secondary << Count;
 		for (FNode Node : Program.Nodes)
 		{
@@ -1069,18 +1155,19 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
-	const bool bAdditiveGraph = Slot.Version == AdditiveGraphVersion;
+	const bool bAdditiveGraph = IsTintGraph(Slot.Version);
 	const bool bAllowSmallTable = IsExtendedVersion(Slot.Version) || bAdditiveGraph;
 	const bool bMulti = Slot.Version == MultiInputVersion || bAllowSmallTable;
 	const bool bExpression = Slot.Version == ExpressionVersion;
-	const bool bAdditive = IsAdditiveVersion(Slot.Version);
+	const bool bAdditive = IsTintedVersion(Slot.Version);
 	const bool bNamed = Slot.Version == NamedVersion || bExpression || Slot.Version == AdditiveVersion;
-	const int32 Limit = bAdditiveGraph ? MaxAdditiveGraphBytes
-	                    : bAdditive    ? MaxAdditiveBytes
-	                    : bMulti       ? MaxMultiInputBytes
-	                    : bExpression  ? MaxExpressionBytes
-	                    : bNamed       ? MaxNamedBytes
-	                                   : MaxProgramBytes;
+	const int32 Limit = Slot.Version == TextureSurfaceVersion ? MaxLibraryBytes
+	                    : bAdditiveGraph                      ? MaxAdditiveGraphBytes
+	                    : bAdditive                           ? MaxAdditiveBytes
+	                    : bMulti                              ? MaxMultiInputBytes
+	                    : bExpression                         ? MaxExpressionBytes
+	                    : bNamed                              ? MaxNamedBytes
+	                                                          : MaxProgramBytes;
 	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
 	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed && !bMulti) ||
 	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
@@ -1124,7 +1211,8 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	if (Program.Kind == EKind::UnlitTexture || bAdditive)
 	{
 		if ((bAdditiveGraph && !ReadSymbol(Reader, Program.TextureParameter)) ||
-		    !ReadSymbol(Reader, Program.TexturePath, true))
+		    !ReadSymbol(Reader, Program.TexturePath, true) ||
+		    (Slot.Version == TextureSurfaceVersion && !ReadMaps(Reader, Program)))
 		{
 			Error = TEXT("Invalid portable surface texture binding.");
 			return false;

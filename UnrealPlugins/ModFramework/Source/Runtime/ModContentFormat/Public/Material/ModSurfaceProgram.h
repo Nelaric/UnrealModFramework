@@ -39,13 +39,25 @@ inline constexpr uint32 MathVersion = 10;
 /// Revision for a texture with separate tint and opacity graphs.
 inline constexpr uint32 AdditiveGraphVersion = 11;
 
-/** @brief Identifies the two-sided additive texture protocols.
+/// Revision for a plugin shader selected by its texture recipe.
+inline constexpr uint32 TextureSurfaceVersion = 12;
+
+/** @brief Identifies paired RGB and scalar expression streams.
+ * @param SlotVersion Material resource revision from the archive.
+ * @return True for tinted samples with separate numeric roots.
+ */
+inline constexpr bool IsTintGraph(uint32 SlotVersion)
+{
+	return SlotVersion == AdditiveGraphVersion || SlotVersion == TextureSurfaceVersion;
+}
+
+/** @brief Identifies layouts with a sample and one RGBA uniform.
  * @param SlotVersion Material resource revision from the archive.
  * @return True for a direct RGBA tint or a pair of numeric outputs.
  */
-inline constexpr bool IsAdditiveVersion(uint32 SlotVersion)
+inline constexpr bool IsTintedVersion(uint32 SlotVersion)
 {
-	return SlotVersion == AdditiveVersion || SlotVersion == AdditiveGraphVersion;
+	return SlotVersion == AdditiveVersion || IsTintGraph(SlotVersion);
 }
 
 /** @brief Identifies graphs using the extended numeric input table.
@@ -55,6 +67,15 @@ inline constexpr bool IsAdditiveVersion(uint32 SlotVersion)
 inline constexpr bool IsExtendedVersion(uint32 SlotVersion)
 {
 	return SlotVersion == ExtendedVersion || SlotVersion == MathVersion;
+}
+
+/** @brief Identifies the legacy additive material formats.
+ * @param SlotVersion Material resource revision from the archive.
+ * @return True when the blend mode is always additive.
+ */
+inline constexpr bool IsAdditiveVersion(uint32 SlotVersion)
+{
+	return SlotVersion == AdditiveVersion || SlotVersion == AdditiveGraphVersion;
 }
 
 /// Maximum number of scalar and vector bindings in one surface.
@@ -84,7 +105,7 @@ enum class EKind : uint8
 	UnlitColor,
 	/// RGB from a single 2D texture with default sampling.
 	UnlitTexture,
-	/// Multiply sampled RGB by the tint and output its resolved opacity.
+	/// Modulate a sample with RGB and use A for the second shader input.
 	AdditiveTexture
 };
 
@@ -183,10 +204,21 @@ struct FNumericInput
 	FString Name;
 };
 
+/// A second or third map with a role fixed by the shader recipe.
+struct FTextureInput
+{
+	/// Lowercase logical object path.
+	FString Path;
+	/// Optional global instance binding.
+	FString Parameter;
+	/// Position in the owning material's referenced texture array.
+	int32 Index = INDEX_NONE;
+};
+
 /// A base material with one fixed shader interface.
 struct FProgram
 {
-	/// Canonical v2 identity of the installed template material.
+	/// Canonical v2 identity or a v12 one-byte plugin shader selector.
 	TArray<uint8> Template;
 	/// Expressions in dependency order for the uniform outputs.
 	TArray<FNode> Nodes;
@@ -194,12 +226,18 @@ struct FProgram
 	int32 Color = INDEX_NONE;
 	/// Perceptual roughness node for a lit surface only.
 	int32 Roughness = INDEX_NONE;
-	/// Scalar opacity root for v11. A v8 tint supplies its own alpha.
+	/// Second uniform root for opacity or roughness, packed into alpha.
 	int32 Opacity = INDEX_NONE;
 	/// Selects the permitted host template and output schema.
 	EKind Kind = EKind::Lit;
-	/// Lowercase logical object path at texture index zero, if present.
+	/// Lowercase logical object path for the color sample.
 	FString TexturePath;
+	/// Color sample ordinal. All older formats use zero.
+	int32 TextureIndex = 0;
+	/// Optional tangent-space normal map.
+	FTextureInput Normal;
+	/// Optional occlusion, roughness and metallic map.
+	FTextureInput ORM;
 	/// Global vector input name including its number, empty for a literal.
 	FString ColorParameter;
 	/// Global scalar input name including its number, empty for a literal.

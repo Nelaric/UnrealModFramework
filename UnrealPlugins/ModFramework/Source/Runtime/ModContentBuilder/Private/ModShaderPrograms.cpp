@@ -87,15 +87,15 @@ bool CollectShaderRequests(const FPortableContent& Content, int32& Remaining, FS
 			}
 			else if (Slot.Kind.Equals(TEXT("NiagaraGPU"), ESearchCase::CaseSensitive))
 			{
-				NiagaraIR::FProgram Program;
-				if (Slot.Version != 1 || !Slot.Dependencies.IsEmpty() || !NiagaraIR::Decode(Slot.Input, Program))
+				NiagaraIR::FImport Import;
+				if (!NiagaraIR::ReadImport(Slot, Import))
 				{
 					Error = TEXT("Invalid host Niagara selector in ") + Package.PackageName;
 					return false;
 				}
-				Bindings = &Result.Systems.FindOrAdd(Program.Owner);
-				Name = MoveTemp(Program.Script);
-				Key = Digest(Slot.Input);
+				Bindings = &Result.Systems.FindOrAdd(Import.Host.Owner);
+				Name = MoveTemp(Import.Host.Script);
+				Key = Digest(Import.Selector);
 			}
 			else
 			{

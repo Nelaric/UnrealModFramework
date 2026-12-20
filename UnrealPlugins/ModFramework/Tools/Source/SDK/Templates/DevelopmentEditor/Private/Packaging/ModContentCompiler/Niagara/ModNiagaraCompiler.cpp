@@ -4,9 +4,9 @@
  */
 #include "ModNiagaraCompiler.h"
 
-#include "Material/ModMaterialRoots.h"
 #include "ModPortableContent.h"
 #include "Niagara/ModNiagaraProgram.h"
+#include "Niagara/ModNiagaraTemplates.h"
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
@@ -168,7 +168,34 @@ bool ValidateInputs(const FFields& Script, FString& Error)
 	return true;
 }
 
-bool IndexStore(const FFields& Store, TMultiMap<FName, int32>& Out)
+// Registered type indices are compared only inside this editor process.
+// Niagara serializes the type definitions through its own native operators.
+using FVariable = TPair<FName, int32>;
+struct FOffsets
+{
+	TMap<FVariable, int32> Typed;
+	TSet<TPair<FName, int32>> Locations;
+
+	const int32* Find(const FVariable& Variable) const
+	{
+		return Typed.Find(Variable);
+	}
+
+	// Niagara can bind an LWC source position to its simulation-space
+	// representation. The engine produced both offsets in PreSave. Require
+	// an exact type on at least one side and the named location on both.
+	bool HasLocation(FName Name, int32 Offset) const
+	{
+		return Locations.Contains(TPair<FName, int32>(Name, Offset));
+	}
+};
+
+FVariable VariableKey(const FFields& Variable)
+{
+	return {Variable.Name(TEXT("Name")), Variable.Child(TEXT("TypeDefHandle")).Integer(TEXT("RegisteredTypeIndex"))};
+}
+
+bool IndexStore(const FFields& Store, FOffsets& Out)
 {
 	const FValues Variables(Store, TEXT("SortedParameterOffsets"));
 	const int32 DataSize = FValues(Store, TEXT("ParameterData")).Num();
@@ -178,19 +205,18 @@ bool IndexStore(const FFields& Store, TMultiMap<FName, int32>& Out)
 	{
 		return false;
 	}
-	// Values use byte offsets. Object and interface variables instead
-	// use indices into separate arrays, and can share a numeric offset.
 	const int32 Limit = FMath::Max3(DataSize, Interfaces, Objects);
 	for (int32 Index = 0; Index < Variables.Num(); ++Index)
 	{
 		const FFields Variable = Variables.At(Index);
-		const FName Key = Variable.Name(TEXT("Name"));
+		const FVariable Key = VariableKey(Variable);
 		const int32 Offset = Variable.Integer(TEXT("Offset"));
-		if (Key.IsNone() || Offset < 0 || Offset >= Limit)
+		if (Key.Key.IsNone() || Key.Value < 0 || Offset < 0 || Offset >= Limit || Out.Typed.Contains(Key))
 		{
 			return false;
 		}
-		Out.Add(Key, Offset);
+		Out.Typed.Add(Key, Offset);
+		Out.Locations.Add(TPair<FName, int32>(Key.Key, Offset));
 	}
 	return true;
 }
@@ -200,116 +226,148 @@ bool ValidateExecutionStore(const FFields& Script, FString& Error)
 	const FFields Store = Script.Child(TEXT("ScriptExecutionParamStore"));
 	const FValues Interfaces(Store, TEXT("DataInterfaces"));
 	const FValues Resolved(Script, TEXT("ResolvedDataInterfaces"));
-	if (Interfaces.Num() < 0 || Interfaces.Num() != Resolved.Num())
-	{
-		Error = FString::Printf(TEXT("Niagara execution store has %d data interfaces for %d resolved VM slots."),
-		                        Interfaces.Num(), Resolved.Num());
-		return false;
-	}
-	for (int32 Index = 0; Index < Interfaces.Num(); ++Index)
-	{
-		const UObject* Instance = Interfaces.Reference(Index);
-		if (!Instance || Instance != Resolved.At(Index).Reference(TEXT("ResolvedDataInterface")))
-		{
-			Error = FString::Printf(TEXT("Niagara execution data interface differs at VM slot %d."), Index);
-			return false;
-		}
-	}
-
+	const FValues Objects(Store, TEXT("UObjects"));
+	const FValues Writes(Script, TEXT("ResolvedUObjectInfos"));
 	const FValues Bindings(Script, TEXT("ScriptExecutionBoundParameters"));
 	const int32 Size = Store.Integer(TEXT("ParameterSize"));
-	TMultiMap<FName, int32> Source, Destination;
-	if (Size < 0 || Size > FValues(Store, TEXT("ParameterData")).Num() || Bindings.Num() < 0 ||
-	    !IndexStore(Script.Child(TEXT("RapidIterationParameters")), Source) || !IndexStore(Store, Destination))
+	FOffsets Source, Destination;
+	if (Size < 0 || Size > FValues(Store, TEXT("ParameterData")).Num() || Bindings.Num() < 0 || Resolved.Num() < 0 ||
+	    Writes.Num() < 0 || !IndexStore(Script.Child(TEXT("RapidIterationParameters")), Source) ||
+	    !IndexStore(Store, Destination))
 	{
 		Error = TEXT("Invalid Niagara execution parameter layout.");
 		return false;
 	}
-	// Several parameter writes may resolve to the same object. Look up
-	// each destination by variable name rather than by compilation index.
-	const FValues Objects(Store, TEXT("UObjects"));
-	const FValues Writes(Script, TEXT("ResolvedUObjectInfos"));
-	if (Writes.Num() < 0)
+
+	// Function and module assets can accompany a system, but have no
+	// execution target of their own. Their calls live in the owner VM.
+	const FString Usage = Script.EnumName(TEXT("Usage"));
+	if ((Usage == TEXT("Module") || Usage == TEXT("Function") || Usage == TEXT("DynamicInput")) &&
+	    Destination.Typed.IsEmpty() && !Size && !Bindings.Num() && !Interfaces.Num() && !Objects.Num())
 	{
-		Error = TEXT("Missing Niagara object binding schema.");
+		return true;
+	}
+
+	// UE adds the store variable and writes at the returned offset. The
+	// compile order need not be store order. Multiple VM reads can resolve
+	// to the same parameter, but must then agree on its instance.
+	TSet<int32> BoundInterfaces;
+	for (int32 Index = 0; Index < Resolved.Num(); ++Index)
+	{
+		const FFields Binding = Resolved.At(Index);
+		const auto Key = VariableKey(Binding.Child(TEXT("ParameterStoreVariable")));
+		const int32* Slot = Destination.Find(Key);
+		const UObject* Instance = Binding.Reference(TEXT("ResolvedDataInterface"));
+		if (!Slot || *Slot >= Interfaces.Num() || !IsValid(Instance) || Interfaces.Reference(*Slot) != Instance)
+		{
+			Error =
+			    FString::Printf(TEXT("Invalid Niagara data interface %s at VM slot %d."), *Key.Key.ToString(), Index);
+			return false;
+		}
+		BoundInterfaces.Add(*Slot);
+	}
+	if (BoundInterfaces.Num() != Interfaces.Num())
+	{
+		Error = TEXT("The Niagara execution store contains an unbound data interface.");
 		return false;
 	}
+
 	for (int32 Index = 0; Index < Writes.Num(); ++Index)
 	{
 		const FFields Write = Writes.At(Index);
-		const FName Key = Write.Child(TEXT("ResolvedVariable")).Name(TEXT("Name"));
+		const auto Key = VariableKey(Write.Child(TEXT("ResolvedVariable")));
 		const UObject* Object = Write.Reference(TEXT("Object"));
 		const int32* Slot = Destination.Find(Key);
 		if (!Slot || *Slot >= Objects.Num() || Objects.Reference(*Slot) != Object ||
 		    (Object && (!IsValid(Object) || Object->HasAnyFlags(RF_Transient) || IsEditorOnlyObject(Object))))
 		{
-			Error = FString::Printf(TEXT("Invalid Niagara object binding at write %d."), Index);
+			Error = FString::Printf(TEXT("Invalid Niagara object binding %s at write %d."), *Key.Key.ToString(), Index);
 			return false;
 		}
 	}
 	for (int32 Index = 0; Index < Bindings.Num(); ++Index)
 	{
 		const FFields Binding = Bindings.At(Index);
-		const FName Key = Binding.Child(TEXT("Parameter")).Name(TEXT("Name"));
-		if (!Source.FindPair(Key, Binding.Integer(TEXT("SrcOffset"))) ||
-		    !Destination.FindPair(Key, Binding.Integer(TEXT("DestOffset"))))
+		const auto Key = VariableKey(Binding.Child(TEXT("Parameter")));
+		const int32* Src = Source.Find(Key);
+		const int32* Dst = Destination.Find(Key);
+		const int32 SourceOffset = Binding.Integer(TEXT("SrcOffset"));
+		const int32 DestinationOffset = Binding.Integer(TEXT("DestOffset"));
+		if ((!Src && !Dst) || (Src ? *Src != SourceOffset : !Source.HasLocation(Key.Key, SourceOffset)) ||
+		    (Dst ? *Dst != DestinationOffset : !Destination.HasLocation(Key.Key, DestinationOffset)))
 		{
-			Error = FString::Printf(TEXT("Invalid Niagara rapid iteration binding at index %d."), Index);
+			Error = FString::Printf(TEXT("Invalid Niagara rapid iteration binding %s at index %d."),
+			                        *Key.Key.ToString(), Index);
 			return false;
 		}
 	}
 	return true;
 }
 
-TArray<FAssetData> Candidates(const UObject& System)
+TArray<const FAssetData*> Candidates(FNiagaraTemplates& Templates, const UObject& System)
 {
-	const TArray<FString> Roots = ModContent::MaterialIR::TemplateRoots();
-	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	Registry.ScanPathsSynchronous(Roots, false);
-	FARFilter Filter;
-	Filter.ClassPaths.Add(System.GetClass()->GetClassPathName());
-	for (const FString& Root : Roots)
+	if (!Templates.bDiscovered)
 	{
-		Filter.PackagePaths.Add(FName(*Root));
+		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		ModContent::NiagaraIR::DiscoverSystems(Registry, Templates.Shared, Templates.Other);
+		Templates.bDiscovered = true;
 	}
-	Filter.bRecursivePaths = true;
-	Filter.bIncludeOnlyOnDiskAssets = true;
-	Filter.WithoutPackageFlags = PKG_EditorOnly | PKG_UncookedOnly | PKG_Developer | PKG_NotExternallyReferenceable |
-	                             PKG_TransientFlags | PKG_PlayInEditor;
-	TArray<FAssetData> Assets;
-	Registry.GetAssets(Filter, Assets);
-	Assets.RemoveAll(
-	    [&](const FAssetData& Asset)
-	    {
-		    return Asset.AssetName != System.GetFName() || !Asset.IsTopLevelAsset() || Asset.IsRedirector() ||
-		           !ModContent::MaterialIR::IsTemplatePackage(Asset.PackageName.ToString(), Roots);
-	    });
-	Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.PackageName.LexicalLess(B.PackageName); });
-	return Assets;
+	TArray<const FAssetData*> Result;
+	// Preserve direct imports first. New aliases can then use any of
+	// the shared systems or unrelated installed assets already resident.
+	for (const auto& Asset : Templates.Shared)
+	{
+		if (Asset.AssetName == System.GetFName())
+		{
+			Result.Add(&Asset);
+		}
+	}
+	int32 Direct = 0;
+	for (const auto& Asset : Templates.Other)
+	{
+		if (Asset.AssetName == System.GetFName() && Direct < 32)
+		{
+			Result.Add(&Asset);
+			++Direct;
+		}
+	}
+	for (const auto& Asset : Templates.Shared)
+	{
+		if (Asset.AssetName != System.GetFName())
+		{
+			Result.Add(&Asset);
+		}
+	}
+	int32 Resident = 0;
+	for (const auto& Asset : Templates.Other)
+	{
+		if (Resident >= 32)
+		{
+			break;
+		}
+		if (Asset.AssetName != System.GetFName() && Asset.IsAssetLoaded())
+		{
+			Result.Add(&Asset);
+			++Resident;
+		}
+	}
+	return Result;
 }
 
-UObject* FindScript(UObject& Candidate, const FString& RelativePath)
+void FinishSystem(FNiagaraTemplates& Templates, UObject& Candidate)
 {
-	// OnAssetLoaded may leave compilation pending. Only finish the
-	// system's VM pass. Never initiate target shader compilation.
+	const TWeakObjectPtr<UObject> Key(&Candidate);
+	if (Templates.Prepared.Contains(Key))
+	{
+		return;
+	}
+	// Finish the VM pass without starting a target shader compilation.
 	FObjectSaveContextData Context;
 	Context.Object = &Candidate;
 	Context.OriginalPackageFlags = Candidate.GetPackage()->GetPackageFlags();
 	Context.ObjectSaveContextPhase = EObjectSaveContextPhase::PreSave;
 	Candidate.PreSave(FObjectPreSaveContext(Context));
-
-	TArray<FString> Parts;
-	RelativePath.ParseIntoArray(Parts, TEXT("."), false);
-	UObject* Found = &Candidate;
-	for (const FString& Part : Parts)
-	{
-		Found = StaticFindObjectFast(UObject::StaticClass(), Found, FName(*Part));
-		if (!IsValid(Found))
-		{
-			return nullptr;
-		}
-	}
-	return Found;
+	Templates.Prepared.Add(Key);
 }
 
 bool SameCompilation(UObject& Source, UObject& Candidate)
@@ -327,7 +385,8 @@ bool SameCompilation(UObject& Source, UObject& Candidate)
 	                           PPF_None);
 }
 
-bool MatchProgram(UObject& Object, UObject& System, ModContent::FResourceSlot& Slot, FString& Error)
+bool MatchProgram(FNiagaraTemplates& Templates, UObject& Object, UObject& System, ModContent::FResourceSlot& Slot,
+                  FString& Error)
 {
 	using namespace ModContent::NiagaraIR;
 	TArray<uint8> SourceBytes;
@@ -338,33 +397,44 @@ bool MatchProgram(UObject& Object, UObject& System, ModContent::FResourceSlot& S
 		return false;
 	}
 
-	const auto Assets = Candidates(System);
-	if (Assets.Num() > 32)
+	const auto Assets = Candidates(Templates, System);
+	for (const FAssetData* Asset : Assets)
 	{
-		Error = TEXT("Too many same-name host Niagara systems for ") + System.GetPathName();
-		return false;
-	}
-	for (const FAssetData& Asset : Assets)
-	{
-		UObject* Candidate = Asset.GetAsset();
+		UObject* Candidate = Asset->GetAsset();
 		if (!IsValid(Candidate) || Candidate->GetClass() != System.GetClass() ||
-		    Candidate->GetPathName() != Asset.GetObjectPathString() || Candidate->GetPackage()->IsDirty() ||
+		    Candidate->GetPathName() != Asset->GetObjectPathString() || Candidate->GetPackage()->IsDirty() ||
 		    Candidate->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_Transient))
 		{
 			continue;
 		}
-		UObject* Script = FindScript(*Candidate, Source.Script);
-		ModContent::FResourceSlot Result;
-		FProgram Template;
-		if (Script && SameCompilation(Object, *Script) && Capture(*Candidate, *Script, Result.Input) &&
-		    Decode(Result.Input, Template) && Template.Script == Source.Script &&
-		    Template.BaseHash == Source.BaseHash && Template.CompilerVersion == Source.CompilerVersion &&
-		    Template.Bindings == Source.Bindings)
+		FinishSystem(Templates, *Candidate);
+		TArray<UObject*> Scripts;
+		GetObjectsWithOuter(Candidate, Scripts, true, RF_Transient | RF_ClassDefaultObject,
+		                    EInternalObjectFlags::Garbage);
+		Scripts.RemoveAll(
+		    [&](const UObject* Script)
+		    {
+			    return !IsValid(Script) || Script->GetClass() != Object.GetClass() ||
+			           Script->GetPackage() != Candidate->GetPackage() || IsEditorOnlyObject(Script);
+		    });
+		Scripts.Sort(
+		    [&](const UObject& A, const UObject& B)
+		    {
+			    const FString Left = A.GetPathName(Candidate);
+			    const FString Right = B.GetPathName(Candidate);
+			    const bool bLeft = Left.Equals(Source.Script, ESearchCase::IgnoreCase);
+			    const bool bRight = Right.Equals(Source.Script, ESearchCase::IgnoreCase);
+			    return bLeft != bRight ? bLeft : Left.Compare(Right, ESearchCase::CaseSensitive) < 0;
+		    });
+		for (UObject* Script : Scripts)
 		{
-			Result.Kind = TEXT("NiagaraGPU");
-			Result.Version = 1;
-			Slot = MoveTemp(Result);
-			return true;
+			// Relative emitter names can change after a duplicate. Keep all
+			// shader-affecting IDs, dependency order and VM bindings exact.
+			TArray<uint8> Host;
+			if (SameCompilation(Object, *Script) && Capture(*Candidate, *Script, Host) && Link(SourceBytes, Host, Slot))
+			{
+				return true;
+			}
 		}
 	}
 
@@ -445,7 +515,8 @@ bool PrepareNiagaraPackage(UPackage& Package, FObjectSaveContextData& Context, F
 	return true;
 }
 
-bool CompileNiagaraProgram(UObject& Object, ModContent::FResourceSlot& Slot, bool& bRequiresProgram, FString& Error)
+bool CompileNiagaraProgram(FNiagaraTemplates& Templates, UObject& Object, ModContent::FResourceSlot& Slot,
+                           bool& bRequiresProgram, FString& Error)
 {
 	using namespace NiagaraCompilation;
 	bRequiresProgram = false;
@@ -470,7 +541,7 @@ bool CompileNiagaraProgram(UObject& Object, ModContent::FResourceSlot& Slot, boo
 		Error = TEXT("Niagara GPU script requires an owning system: ") + Object.GetPathName();
 		return false;
 	}
-	if (!MatchProgram(Object, *System, Slot, Error))
+	if (!MatchProgram(Templates, Object, *System, Slot, Error))
 	{
 		return false;
 	}

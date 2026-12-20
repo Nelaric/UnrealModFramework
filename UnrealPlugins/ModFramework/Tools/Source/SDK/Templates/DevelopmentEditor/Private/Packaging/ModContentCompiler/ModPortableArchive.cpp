@@ -331,6 +331,7 @@ public:
 	}
 
 	UPackage& Root;
+	FNiagaraTemplates NiagaraTemplates;
 	FPortablePackage Package;
 	TArray<UObject*> Queue;
 	TMap<FGuid, int32> Versions;
@@ -825,7 +826,8 @@ bool CaptureExport(FPackageSymbols& Symbols, int32 Index, FArchiveSavePackageDat
 			Object.Serialize(Archive);
 			FResourceSlot Shader;
 			bool bRequiresProgram = false;
-			if (Archive.IsError() || !CompileNiagaraProgram(Object, Shader, bRequiresProgram, Symbols.Error))
+			if (Archive.IsError() ||
+			    !CompileNiagaraProgram(Symbols.NiagaraTemplates, Object, Shader, bRequiresProgram, Symbols.Error))
 			{
 				if (Symbols.Error.IsEmpty())
 				{

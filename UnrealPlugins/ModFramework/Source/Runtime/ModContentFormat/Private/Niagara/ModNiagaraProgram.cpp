@@ -246,6 +246,81 @@ bool Decode(TConstArrayView<uint8> Input, FProgram& Out)
 	return true;
 }
 
+namespace
+{
+bool Equivalent(const FProgram& A, const FProgram& B)
+{
+	return A.CompilerVersion == B.CompilerVersion && A.BaseHash == B.BaseHash && A.Bindings == B.Bindings;
+}
+
+bool SameNames(const FProgram& Local, const FProgram& Host)
+{
+	FString Package, Asset;
+	return Local.Script == Host.Script && Local.Owner.Split(TEXT("."), &Package, &Asset) &&
+	       Host.Owner.EndsWith(TEXT(".") + Asset);
+}
+} // namespace
+
+bool Link(TConstArrayView<uint8> Local, TConstArrayView<uint8> Host, FResourceSlot& Out)
+{
+	FProgram Source, Template;
+	if (!Decode(Local, Source) || !Decode(Host, Template) || !Equivalent(Source, Template))
+	{
+		return false;
+	}
+	FResourceSlot Slot;
+	Slot.Kind = TEXT("NiagaraGPU");
+	Slot.Version = SameNames(Source, Template) ? 1 : 2;
+	if (Slot.Version == 2)
+	{
+		int32 Size = Host.Num();
+		FMemoryWriter Writer(Slot.Input, true);
+		Writer << Size;
+	}
+	Slot.Input.Append(Host.GetData(), Host.Num());
+	if (Slot.Version == 2)
+	{
+		Slot.Input.Append(Local.GetData(), Local.Num());
+	}
+	Out = MoveTemp(Slot);
+	return true;
+}
+
+bool ReadImport(const FResourceSlot& Slot, FImport& Out)
+{
+	if (!Slot.Kind.Equals(TEXT("NiagaraGPU"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
+	    (Slot.Version != 1 && Slot.Version != 2))
+	{
+		return false;
+	}
+	FImport Result;
+	Result.Selector = MakeArrayView(Slot.Input);
+	if (Slot.Version == 2)
+	{
+		FMemoryReader Reader(Slot.Input, true);
+		int32 Count = 0;
+		Reader << Count;
+		if (Reader.IsError() || Count <= 0 || Count > MaxInputSize || Count >= Reader.TotalSize() - Reader.Tell())
+		{
+			return false;
+		}
+		const auto Data = MakeArrayView(Slot.Input).RightChop(int32(Reader.Tell()));
+		Result.Selector = Data.Left(Count);
+		if (!Decode(Data.RightChop(Count), Result.Local) || !Result.Local.Owner.StartsWith(TEXT("/mod_")))
+		{
+			return false;
+		}
+	}
+	if (!Decode(Result.Selector, Result.Host) || Result.Host.Owner.StartsWith(TEXT("/mod_")) ||
+	    Result.Host.Owner.StartsWith(TEXT("/game/")) || Result.Host.Owner.StartsWith(TEXT("/temp/")) ||
+	    (Slot.Version == 2 && (!Equivalent(Result.Host, Result.Local) || SameNames(Result.Local, Result.Host))))
+	{
+		return false;
+	}
+	Out = MoveTemp(Result);
+	return true;
+}
+
 bool Capture(UObject& System, UObject& ScriptObject, TArray<uint8>& Out)
 {
 	constexpr EObjectFlags Invalid =

@@ -114,11 +114,29 @@ High-quality color textures use texture resource revision 3 for resident mips or
 
 ## Portable material expressions
 
-The experimental SDK supports a subset of surface graphs backed by shaders cooked into the game. For single-sided opaque surfaces, numeric graphs can drive Base Color and Roughness on Default Lit materials or Emissive Color on Unlit materials. Material instances keep their scalar and vector parameter overrides. An opaque Unlit material may also sample a color texture directly at UV0.
+When a game developer enables portable Mods, the host cooks the plugin's material templates for each target platform. Authors continue using UE material nodes and instances. The SDK tries the existing host imports and expression formats first. The new texture combinations use material resource revision 12 and require the corresponding cooked templates in the game. Fixed-target SDKs do not use this library.
 
-For two-sided Unlit materials using Additive blending before depth of field, connect a single UV0 color sample to Emissive Color, optionally multiplied by a numeric tint. Opacity can use a separate scalar expression. For example, one material instance can change the texture, tint and brightness while another changes only opacity. The new expression graphs require material resource version 11. Simple tints that fit the earlier version 8 continue to use it.
+| Material | Supported inputs |
+| --- | --- |
+| Default lit | An sRGB color sample with an optional numeric tint drives base color. Roughness accepts a scalar expression. Opaque and masked surfaces can be single-sided or two-sided. |
+| Normal and ORM maps | Default lit surfaces accept a tangent-space normal, a packed ORM map sampled as Masks, or both. Connect R to ambient occlusion, G to roughness and B to metallic. G also accepts a numeric multiplier. |
+| Unlit | A color sample with an optional multiplied tint drives emissive color. Opaque, masked, translucent and additive blends are supported. Transparent surfaces can render before or after depth of field. |
+| Particles | Translucent and additive materials can multiply sample RGB by Particle Color RGB and use Particle Color A in opacity. The library includes Niagara sprite, ribbon and mesh particle usage. |
+| User interface | Single-sided translucent and masked UI materials can use color and alpha from a 2D sample. |
 
-The [surface compiler](../UnrealPlugins/ModFramework/Tools/Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler/Material/ModSurfaceCompiler.cpp) supports length, distance, normalization, three-component cross products, rounding, scalar sine, cosine and arctangent, remainder and square root. Remainder requires a fixed divisor with magnitude at least 0.0001. A square root must stay in the nonnegative domain after parameter overrides. For example, `SquareRoot(Abs(x))` meets this condition even when `x` can be negative. Opaque surfaces using these operations require a game that reads material resource version 10. The archive remains UMFMOD v1.
+These samples use UV0 with the asset sampler. The SDK follows default texture coordinates, ordinary reroutes and named reroutes. Masks take the color texture's alpha at the default clip threshold. Transparent surfaces can multiply opacity by sample alpha. The game resolves color, normal and ORM by role and preserves global instance parameter names even when the two texture arrays have different orders.
+
+Numeric expressions support vector math, component selection, interpolation, desaturation, constant bias and scale, step, smooth step and inverse interpolation. Power accepts fixed exponents from 0 through 8 in increments of 0.5. Feature and quality switches remain available for selection by the game. Remainder needs a fixed divisor. Division and remainder require a divisor of magnitude at least 0.0001. Instance values must keep square root inputs nonnegative. Custom HLSL, other UV transforms and unsupported rendering settings still require equivalent host shaders.
+
+Existing uniform colors and roughness, direct samples and simple additive tints retain their earlier encodings. Revision 10 vector and trigonometric operations and revision 11 independent tint and opacity graphs remain readable. The outer archive remains UMFMOD v1.
+
+## Portable Niagara
+
+The author SDK uses Niagara's save hooks for VM scripts, data interfaces, object references and rapid iteration parameters. Bindings use the variable name, type and native store location. Multiple references can resolve to one interface instance. Large world coordinate parameters can use UE's simulation-space bindings.
+
+A portable host with Niagara installed includes common renderer materials and selects up to 64 shared systems tagged with GPU emitters from mounted engine and Niagara content. This does not enable additional plugins. GPU scripts prefer existing same-name templates. For a renamed system or emitter, the SDK can match compilation identity, dependencies and bindings against an equivalent installed script. Niagara GPU resource revision 2 records the host and local paths separately.
+
+The game loads only matching cooked compute programs. Missing shaders, incompatible interfaces or insufficient device capabilities produce an error. GPU emitters retain their simulation target.
 
 ## Version relationships
 

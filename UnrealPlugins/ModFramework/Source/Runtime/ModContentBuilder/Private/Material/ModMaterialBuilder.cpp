@@ -10,6 +10,7 @@
 #include "HAL/PlatformMemory.h"
 #include "Material/ModMaterialProgram.h"
 #include "Material/ModSurfaceProgram.h"
+#include "Material/ModTextureSurfaces.h"
 #include "ModDerivedData.h"
 #include "RHI.h"
 #include "RHIStrings.h"
@@ -41,6 +42,14 @@ struct FSurfaceOwner
 
 const FSurfaceOwner* SurfaceOwner(const FString& Path)
 {
+	if (SurfaceIR::TextureSurfaceId(Path))
+	{
+		// All library shaders consume the same LinearColor texture and
+		// Color uniform. The recipe selects the shader, not its bindings.
+		static constexpr FSurfaceOwner Library{nullptr, SurfaceIR::EKind::AdditiveTexture,
+		                                       SurfaceIR::TextureSurfaceVersion};
+		return &Library;
+	}
 	static constexpr FSurfaceOwner Owners[] = {
 	    {SurfaceIR::TemplatePath, SurfaceIR::EKind::Lit, SurfaceIR::Version},
 	    {SurfaceIR::ColorTemplatePath, SurfaceIR::EKind::UnlitColor, SurfaceIR::UnlitVersion},
@@ -71,7 +80,7 @@ struct FSelection
 		const bool bNumericOnly = Slot.Version == SurfaceIR::ExpressionVersion ||
 		                          Slot.Version == SurfaceIR::MultiInputVersion ||
 		                          SurfaceIR::IsExtendedVersion(Slot.Version);
-		const bool bAdditive = SurfaceIR::IsAdditiveVersion(Slot.Version);
+		const bool bAdditive = SurfaceIR::IsTintedVersion(Slot.Version);
 		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumericOnly || bAdditive;
 		bSurface = bNamed || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
@@ -86,6 +95,20 @@ struct FSelection
 			return false;
 		}
 		const TArray<uint8>& Binding = bSurface ? Surface.Template : Slot.Input;
+		if (Slot.Version == SurfaceIR::TextureSurfaceVersion)
+		{
+			// Decode has already checked the recipe and graph. No asset
+			// path supplied by the Mod can select a different shader owner.
+			const auto* Recipe = Binding.Num() == 1 ? SurfaceIR::TextureSurface(Binding[0]) : nullptr;
+			if (!Recipe)
+			{
+				Error = TEXT("Unknown textured material shader.");
+				return false;
+			}
+			Owner = FString(Recipe->Path).ToLower();
+			Key = Digest(Binding);
+			return !Key.IsEmpty();
+		}
 		FMemoryReader Reader(Binding, true);
 		Reader.ArMaxSerializeSize = NAME_SIZE;
 		uint8 StaticInstance = 0;
@@ -283,8 +306,33 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			Error = TEXT("No complete native shader map for the selected renderer on ") + Path.ToString();
 			return false;
 		}
-		const FString Key = Digest(Program.Bindings);
 		const auto* Expected = Requests.Find(Path.ToString().ToLower());
+		const uint8 Id = SurfaceIR::TextureSurfaceId(Path.ToString());
+		if (Id && Expected && Digest(MakeArrayView(&Id, 1)) == *Expected)
+		{
+			const auto& Recipe = *SurfaceIR::TextureSurface(Id);
+			const auto* Base = Cast<UMaterial>(Material);
+			using EBlend = SurfaceIR::ESurfaceBlend;
+			const EBlendMode Blend = Recipe.Blend == EBlend::Opaque        ? BLEND_Opaque
+			                         : Recipe.Blend == EBlend::Masked      ? BLEND_Masked
+			                         : Recipe.Blend == EBlend::Translucent ? BLEND_Translucent
+			                                                               : BLEND_Additive;
+			if (!Base || !Program.bBaseMaterial || Base->GetBlendMode() != Blend ||
+			    Base->MaterialDomain != (Recipe.bUI ? MD_UI : MD_Surface) || Base->IsTwoSided() != Recipe.bTwoSided ||
+			    Base->GetShadingModels().GetShadingModelField() != (1u << (Recipe.bLit ? MSM_DefaultLit : MSM_Unlit)) ||
+			    Base->GetReferencedTextures().Num() != 1 + int32(Recipe.bNormal) + int32(Recipe.bORM) ||
+			    (!Recipe.bUI && (Blend == BLEND_Translucent || Blend == BLEND_Additive) &&
+			     Base->TranslucencyPass != (Recipe.bBeforeDOF ? MTP_BeforeDOF : MTP_AfterDOF)))
+			{
+				Error = TEXT("Incompatible installed texture shader on ") + Path.ToString();
+				return false;
+			}
+			// CatalogIdentity includes the actual shader stream, map and
+			// code hashes. The portable key is stable across host cooks.
+			Program.Bindings.Reset();
+			Program.Bindings.Add(Id);
+		}
+		const FString Key = Digest(Program.Bindings);
 		if (!Expected || Key != *Expected || Catalog->Programs.Contains(Key))
 		{
 			Error = TEXT("Host shader revision, parameter bindings or texture indices differ on ") + Path.ToString();

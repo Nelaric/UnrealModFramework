@@ -99,29 +99,42 @@ bool SamplesTexture(SurfaceIR::EKind Kind)
 
 bool ValidBindings(const FSurfaceLayout& Layout)
 {
-	if (SamplesTexture(Layout.Kind))
-	{
-		if (Layout.TextureIndexOffset < 0 || Layout.TextureIndexOffset > Layout.ImageSize - int32(sizeof(int32)) ||
-		    Layout.SamplerOffset < Layout.TextureIndexOffset + int32(sizeof(int32)) ||
-		    Layout.SamplerOffset >= Layout.ImageSize)
-		{
-			return false;
-		}
-		if (Layout.Kind == SurfaceIR::EKind::UnlitTexture)
-		{
-			return Layout.ColorOffset == INDEX_NONE && Layout.RoughnessOffset == INDEX_NONE;
-		}
-		// Redirecting the tint's private defaults must leave the native sample intact.
-		const auto Disjoint = [&Layout](int32 Field, int32 Width)
-		{ return int64(Field) + Width <= Layout.TextureIndexOffset || Field > Layout.SamplerOffset; };
-		if (!Disjoint(Layout.DefaultsHeader, ArrayHeader) || !Disjoint(Layout.ColorIndex, sizeof(uint32)))
-		{
-			return false;
-		}
-	}
-	else if (Layout.TextureIndexOffset != INDEX_NONE || Layout.SamplerOffset != INDEX_NONE)
+	if (SamplesTexture(Layout.Kind) != (Layout.Textures[0].Index != INDEX_NONE))
 	{
 		return false;
+	}
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Layout.Textures); ++I)
+	{
+		const auto& Texture = Layout.Textures[I];
+		if (Texture.Index == INDEX_NONE)
+		{
+			continue;
+		}
+		if ((I && Layout.Kind != SurfaceIR::EKind::AdditiveTexture) || Texture.Field < 0 ||
+		    Texture.Field > Layout.ImageSize - int32(sizeof(int32)) ||
+		    Texture.Sampler < Texture.Field + int32(sizeof(int32)) || Texture.Sampler >= Layout.ImageSize)
+		{
+			return false;
+		}
+		const auto Disjoint = [&](int32 Offset, int32 Width)
+		{ return Offset < 0 || int64(Offset) + Width <= Texture.Field || Offset > Texture.Sampler; };
+		if (!Disjoint(Layout.DefaultsHeader, ArrayHeader) || !Disjoint(Layout.ColorIndex, sizeof(uint32)) ||
+		    !Disjoint(Layout.DefaultsStart, Layout.DefaultsSize))
+		{
+			return false;
+		}
+		for (int32 J = 0; J < I; ++J)
+		{
+			const auto& Previous = Layout.Textures[J];
+			if (Previous.Index != INDEX_NONE && !Disjoint(Previous.Field, Previous.Sampler - Previous.Field + 1))
+			{
+				return false;
+			}
+		}
+	}
+	if (Layout.Kind == SurfaceIR::EKind::UnlitTexture)
+	{
+		return Layout.ColorOffset == INDEX_NONE && Layout.RoughnessOffset == INDEX_NONE;
 	}
 	if (Layout.ColorOffset < 0 || Layout.ColorOffset > Layout.ImageSize - ColorBytes)
 	{
@@ -153,30 +166,46 @@ void CaptureName(const FScriptName& Name, FSurfaceNamePatch::ERole Role, const u
 	Layout.Names[Role].Field = int32(Field - Base);
 }
 
-// UE supplies the texture from the owning material's cached references
-// at index zero. Both sampled interfaces preserve the host sampler.
+// All sample fields are identified in the trusted host image. A Mod
+// can change the array ordinal for a role, never its native offset.
 bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image, FSurfaceLayout& Layout)
 {
 	constexpr auto Type = EMaterialTextureParameterType::Standard2D;
-	const FMaterialTextureParameterInfo& Binding = Expressions.GetTextureParameter(Type, 0);
-	if (Binding.TextureIndex != 0 || Binding.SamplerSource != SSM_FromTextureAsset ||
-	    Binding.ParameterInfo != FHashedMaterialParameterInfo(FSurfaceNamePatch::SampleName(Layout.Kind)))
+	const int32 Count = Expressions.GetNumTextures(Type);
+	const TCHAR* Names[] = {FSurfaceNamePatch::SampleName(Layout.Kind), TEXT("UMF_Normal"), TEXT("UMF_Masks")};
+	uint32 Occupied = 0;
+	for (int32 I = 0; I < Count; ++I)
 	{
-		return false;
+		const FMaterialTextureParameterInfo& Binding = Expressions.GetTextureParameter(Type, I);
+		if (uint32(Binding.TextureIndex) >= uint32(Count) || Binding.SamplerSource != SSM_FromTextureAsset ||
+		    (Occupied & (1u << Binding.TextureIndex)))
+		{
+			return false;
+		}
+		Occupied |= 1u << Binding.TextureIndex;
+		int32 Role = 0;
+		while (Role < UE_ARRAY_COUNT(Names) && Binding.ParameterInfo != FHashedMaterialParameterInfo(Names[Role]))
+		{
+			++Role;
+		}
+		if (Role >= UE_ARRAY_COUNT(Names) || Layout.Textures[Role].Index != INDEX_NONE)
+		{
+			return false;
+		}
+		static_assert(sizeof(Binding.SamplerSource) == 1 && sizeof(Binding.TextureIndex) == 4);
+		const UPTRINT Base = reinterpret_cast<UPTRINT>(Image);
+		const UPTRINT Index = reinterpret_cast<UPTRINT>(&Binding.TextureIndex);
+		const UPTRINT Sampler = reinterpret_cast<UPTRINT>(&Binding.SamplerSource);
+		if (Index < Base || Index - Base >= UPTRINT(Layout.ImageSize) || Sampler < Base ||
+		    Sampler - Base >= UPTRINT(Layout.ImageSize))
+		{
+			return false;
+		}
+		const auto Name = static_cast<FSurfaceNamePatch::ERole>(FSurfaceNamePatch::Sample + Role);
+		CaptureName(Binding.ParameterInfo.Name, Name, Image, Layout);
+		Layout.Textures[Role] = {int32(Binding.TextureIndex), int32(Index - Base), int32(Sampler - Base)};
 	}
-	static_assert(sizeof(Binding.SamplerSource) == 1);
-	const UPTRINT Base = reinterpret_cast<UPTRINT>(Image);
-	const UPTRINT Index = reinterpret_cast<UPTRINT>(&Binding.TextureIndex);
-	const UPTRINT Sampler = reinterpret_cast<UPTRINT>(&Binding.SamplerSource);
-	if (Index < Base || Index - Base >= UPTRINT(Layout.ImageSize) || Sampler < Base ||
-	    Sampler - Base >= UPTRINT(Layout.ImageSize))
-	{
-		return false;
-	}
-	CaptureName(Binding.ParameterInfo.Name, FSurfaceNamePatch::Sample, Image, Layout);
-	Layout.TextureIndexOffset = int32(Index - Base);
-	Layout.SamplerOffset = int32(Sampler - Base);
-	return true;
+	return Layout.Textures[0].Index != INDEX_NONE;
 }
 
 FSHAHash SurfaceIdentity(const FSurfaceLayout& Layout, const FResourceSlot& Slot, int32 Quality,
@@ -209,9 +238,15 @@ bool FSurfaceLayout::Overlaps(int32 Offset, int32 Size) const
 {
 	const auto Touches = [Offset, Size](int32 Field, int32 Width)
 	{ return Field >= 0 && Offset < Field + Width && Offset + Size > Field; };
+	for (const auto& Texture : Textures)
+	{
+		if (Touches(Texture.Field, sizeof(int32)) || Touches(Texture.Sampler, 1))
+		{
+			return true;
+		}
+	}
 	return Touches(DefaultsHeader, ArrayHeader) || Touches(ColorIndex, sizeof(uint32)) ||
-	       Touches(RoughnessIndex, sizeof(uint32)) || Touches(DefaultsStart, DefaultsSize) ||
-	       Touches(TextureIndexOffset, sizeof(int32)) || Touches(SamplerOffset, 1);
+	       Touches(RoughnessIndex, sizeof(uint32)) || Touches(DefaultsStart, DefaultsSize);
 }
 
 bool FSurfaceLayout::Matches(TConstArrayView<uint8> Bytes) const
@@ -227,10 +262,14 @@ bool FSurfaceLayout::Matches(TConstArrayView<uint8> Bytes) const
 	{
 		return false;
 	}
-	if (SamplesTexture(Kind) && (FPlatformMemory::ReadUnaligned<int32>(Image + TextureIndexOffset) != 0 ||
-	                             Image[SamplerOffset] != uint8(SSM_FromTextureAsset)))
+	for (const auto& Texture : Textures)
 	{
-		return false;
+		if (Texture.Index != INDEX_NONE &&
+		    (FPlatformMemory::ReadUnaligned<int32>(Image + Texture.Field) != Texture.Index ||
+		     Image[Texture.Sampler] != uint8(SSM_FromTextureAsset)))
+		{
+			return false;
+		}
 	}
 	if (Kind == SurfaceIR::EKind::UnlitTexture)
 	{
@@ -263,7 +302,8 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		const auto Type = static_cast<EMaterialTextureParameterType>(Index);
 		const bool bSample = SamplesTexture(Kind) && Type == EMaterialTextureParameterType::Standard2D;
-		if (Expressions.GetNumTextures(Type) != (bSample ? 1 : 0))
+		const int32 Count = Expressions.GetNumTextures(Type);
+		if (bSample ? (Count < 1 || Count > (Kind == SurfaceIR::EKind::AdditiveTexture ? 3 : 1)) : Count != 0)
 		{
 			return;
 		}
@@ -359,6 +399,7 @@ namespace
 struct FSurfaceNames
 {
 	FShaderNameToken Tokens[FSurfaceNamePatch::RoleCount];
+	int32 TextureIndices[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
 	TArray<FShaderNameToken> Numeric;
 	TArray<FNameEntryId, TInlineAllocator<FSurfaceNamePatch::RoleCount>> Added;
 
@@ -388,7 +429,7 @@ struct FSurfaceNames
 		{
 			return false;
 		}
-		const bool bAdditiveGraph = SlotVersion == SurfaceIR::AdditiveGraphVersion;
+		const bool bAdditiveGraph = SurfaceIR::IsTintGraph(SlotVersion);
 		if (SlotVersion == SurfaceIR::MultiInputVersion || SurfaceIR::IsExtendedVersion(SlotVersion) || bAdditiveGraph)
 		{
 			if (Surface.NumericInputs.Num() > SurfaceIR::MaxNumericInputs || !Surface.ColorParameter.IsEmpty() ||
@@ -411,9 +452,17 @@ struct FSurfaceNames
 				return true;
 			}
 		}
+		if (SamplesTexture(Surface.Kind))
+		{
+			TextureIndices[0] = Surface.TextureIndex;
+			TextureIndices[1] = Surface.Normal.Index;
+			TextureIndices[2] = Surface.ORM.Index;
+		}
 		const FString* const Requested[] = {&Surface.ColorParameter, &Surface.RoughnessParameter,
-		                                    &Surface.TextureParameter};
-		const TCHAR* const Original[] = {TEXT("Color"), TEXT("Roughness"), FSurfaceNamePatch::SampleName(Surface.Kind)};
+		                                    &Surface.TextureParameter, &Surface.Normal.Parameter,
+		                                    &Surface.ORM.Parameter};
+		const TCHAR* const Original[] = {TEXT("Color"), TEXT("Roughness"), FSurfaceNamePatch::SampleName(Surface.Kind),
+		                                 TEXT("UMF_Normal"), TEXT("UMF_Masks")};
 		const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 		if (bAdditive)
 		{
@@ -481,7 +530,6 @@ struct FSurfaceEdits
 	{
 		const auto& Table = Layout.Preshaders;
 		const auto& Tint = Layout.Names[FSurfaceNamePatch::Vector];
-		const int32 Sample = Layout.Names[FSurfaceNamePatch::Sample].Field;
 		constexpr int32 Stride = sizeof(FMaterialNumericParameterInfo);
 		if (!Table.InputNames.IsValidIndex(Table.Vector) || Table.Scalar != INDEX_NONE || Table.NumericStart < 0 ||
 		    Table.NumericHeader < 0 || Table.NameField < 0 || Table.NameField > Stride - int32(sizeof(FScriptName)) ||
@@ -499,8 +547,17 @@ struct FSurfaceEdits
 			       (Offset >= Table.NumericHeader + ArrayHeader || Offset + Size <= Table.NumericHeader) &&
 			       !Table.Overlaps(Offset, Size);
 		};
-		return Independent(Sample, sizeof(FScriptName)) &&
-		       Independent(Layout.TextureIndexOffset, Layout.SamplerOffset - Layout.TextureIndexOffset + 1);
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Layout.Textures); ++I)
+		{
+			const auto& Texture = Layout.Textures[I];
+			if (Texture.Index != INDEX_NONE &&
+			    (!Independent(Layout.Names[FSurfaceNamePatch::Sample + I].Field, sizeof(FScriptName)) ||
+			     !Independent(Texture.Field, Texture.Sampler - Texture.Field + 1)))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool Prepare(const FSurfaceLayout& Layout, const FSurfaceNames& Names, const FProgram& Host)
@@ -512,6 +569,15 @@ struct FSurfaceEdits
 			// Both global names must resolve to the captured fields, even
 			// when the material retains one or both of the original names.
 			return false;
+		}
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Layout.Textures); ++I)
+		{
+			if ((Names.TextureIndices[I] == INDEX_NONE) != (Layout.Textures[I].Index == INDEX_NONE) ||
+			    (I && Layout.Textures[I].Index != INDEX_NONE &&
+			     Layout.Names[FSurfaceNamePatch::Sample + I].Group == INDEX_NONE))
+			{
+				return false;
+			}
 		}
 		if (Names.Added.IsEmpty())
 		{
@@ -716,6 +782,15 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 		return false;
 	}
 	uint8* Stream = Bytes.GetData() + At;
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Layout.Textures); ++I)
+	{
+		const auto& Texture = Layout.Textures[I];
+		if (Texture.Index != INDEX_NONE && Texture.Index != Names.TextureIndices[I])
+		{
+			FMemory::Memcpy(Stream + (Layout.ImageOffset - Layout.Start) + Texture.Field, &Names.TextureIndices[I],
+			                sizeof(int32));
+		}
+	}
 	if (Added)
 	{
 		uint8* Image = Stream + (Layout.ImageOffset - Layout.Start);
@@ -753,7 +828,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	const bool bTextureOnly = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
 	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 	const bool bExtended = SurfaceIR::IsExtendedVersion(Slot.Version);
-	const bool bAdditiveGraph = Slot.Version == SurfaceIR::AdditiveGraphVersion;
+	const bool bAdditiveGraph = SurfaceIR::IsTintGraph(Slot.Version);
 	const bool bOptionalInputs = bExtended || bAdditiveGraph;
 	const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion;
 	// Literal graphs, including separate tint and opacity outputs, can
@@ -769,7 +844,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 	    (bExtended && Surface.Kind != SurfaceIR::EKind::Lit && Surface.Kind != SurfaceIR::EKind::UnlitColor) ||
 	    (!bOptionalInputs && bMulti != !Surface.NumericInputs.IsEmpty()) || !Slot.Dependencies.IsEmpty() ||
 	    Slot.Input.IsEmpty() || SamplesTexture(Surface.Kind) != !Surface.TexturePath.IsEmpty() ||
-	    (bTextureOnly && !Surface.Nodes.IsEmpty()) || bAdditive != SurfaceIR::IsAdditiveVersion(Slot.Version) ||
+	    (bTextureOnly && !Surface.Nodes.IsEmpty()) || bAdditive != SurfaceIR::IsTintedVersion(Slot.Version) ||
 	    bAdditiveGraph != (Surface.Opacity != INDEX_NONE) ||
 	    (bAdditive && (Surface.Roughness != INDEX_NONE || !Surface.RoughnessParameter.IsEmpty() ||
 	                   Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE)) ||
