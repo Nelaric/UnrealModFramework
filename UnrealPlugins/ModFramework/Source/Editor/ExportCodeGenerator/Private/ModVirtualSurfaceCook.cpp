@@ -84,9 +84,12 @@ FGuid SurfaceIdentity(const UMaterial& Base, const FTextureSurface& Recipe, uint
 		{
 			Key += FString::Printf(TEXT("|UV%d(Raw,UnMirror)*%s"), Channel, UVParameters[UVWeightIndex(Channel, Role)]);
 		}
-		Key += FString::Printf(TEXT("|Sum*%s.RG+%s.BA|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
-		                       UVParameters[Role], UVParameters[Role], UVParameters[TextureRoleCount + Role],
-		                       UVParameters[PanSettingsStart + Role]);
+		Key += FString::Printf(TEXT("|Sum*%s.RG+%s.BA"), UVParameters[Role], UVParameters[Role]);
+		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
+		{
+			Key += FString::Printf(TEXT("|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
+			                       UVParameters[PanMotionIndex(Pan, Role)], UVParameters[PanSettingsIndex(Pan, Role)]);
+		}
 	}
 	if (SamplerMask & AtlasSampler)
 	{
@@ -129,9 +132,18 @@ UMaterialExpressionVectorParameter* CoordinateVector(UMaterial& Material, const 
 struct FUVSources
 {
 	UMaterialExpression* Channels[MaxUVChannels]{};
+	UMaterialExpressionTime* Game = nullptr;
+	UMaterialExpressionTime* Real = nullptr;
+	UMaterialExpressionConstant2Vector* Zero = nullptr;
 
 	void Build(UMaterial& Material, int32 Count)
 	{
+		// Share UE's current and previous frame clocks across all samples.
+		Game = AddNode<UMaterialExpressionTime>(Material, TEXT("UMF_GameTime"));
+		Real = AddNode<UMaterialExpressionTime>(Material, TEXT("UMF_RealTime"));
+		Real->bIgnorePause = true;
+		Zero = AddNode<UMaterialExpressionConstant2Vector>(Material, TEXT("UMF_ZeroUV"));
+		Zero->R = Zero->G = 0.f;
 		for (int32 Channel = 0; Channel < Count; ++Channel)
 		{
 			const FString Name = FString::Printf(TEXT("UMF_SourceUV%d"), Channel);
@@ -186,6 +198,55 @@ UMaterialExpression* BlendUV(UMaterial& Material, int32 Role, const FUVSources& 
 	return UV;
 }
 
+UMaterialExpression* PanOffset(UMaterial& Material, int32 Role, int32 Slot, const FUVSources& Sources)
+{
+	const int32 MotionIndex = PanMotionIndex(Slot, Role);
+	const int32 LoopIndex = PanSettingsIndex(Slot, Role);
+	const FString Prefix(UVParameters[MotionIndex]);
+	auto* Motion = CoordinateVector(Material, UVParameters[MotionIndex], DefaultUVControl(MotionIndex));
+	auto* Clock = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Clock"));
+	Clock->A.Connect(3, Motion);
+	Clock->ConstB = 0.5f;
+	Clock->ALessThanB.Connect(0, Sources.Game);
+	Clock->AGreaterThanB.Connect(0, Sources.Real);
+
+	// Time applies its period before the speed multiplication. Keep a
+	// nonzero divisor even when a shader evaluates the unused branch.
+	auto* Settings = CoordinateVector(Material, UVParameters[LoopIndex], DefaultUVControl(LoopIndex));
+	auto* Wrapped = AddNode<UMaterialExpressionFmod>(Material, Prefix + TEXT("_Remainder"));
+	Wrapped->A.Connect(0, Clock);
+	Wrapped->B.Connect(3, Settings);
+	auto* Phase = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Loop"));
+	Phase->A.Connect(4, Settings);
+	Phase->ConstB = 0.5f;
+	Phase->ALessThanB.Connect(0, Clock);
+	Phase->AGreaterThanB.Connect(0, Wrapped);
+
+	// Isolate the displacement so scaling a fractional pan cannot move
+	// the wrap point or apply the scale twice to the base coordinates.
+	auto Pan = [&](const TCHAR* Suffix, bool bFractional)
+	{
+		auto* Node = AddNode<UMaterialExpressionPanner>(Material, Prefix + Suffix);
+		Node->Time.Connect(0, Phase);
+		Node->Speed.Connect(0, Motion);
+		Node->Coordinate.Connect(0, Sources.Zero);
+		Node->bFractionalPart = bFractional;
+		return Node;
+	};
+	auto* Result = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Motion"));
+	Result->A.Connect(4, Motion);
+	Result->ConstB = 0.5f;
+	Result->ALessThanB.Connect(0, Pan(TEXT("_Pan"), false));
+	Result->AGreaterThanB.Connect(0, Pan(TEXT("_PanFrac"), true));
+	auto* Gain = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Gain"));
+	Gain->A.Connect(1, Settings);
+	Gain->B.Connect(2, Settings);
+	auto* Delta = AddNode<UMaterialExpressionMultiply>(Material, Prefix + TEXT("_Delta"));
+	Delta->A.Connect(0, Result);
+	Delta->B.Connect(0, Gain);
+	return Delta;
+}
+
 UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
 {
 	const TCHAR* Name = UVParameters[Role];
@@ -205,60 +266,16 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSourc
 	Sum->A.Connect(0, Product);
 	Sum->B.Connect(0, Offset);
 
-	// Keep the clocks in the shader. UE supplies both current and previous
-	// frame times and freezes only the game clock while paused.
-	auto* Motion =
-	    CoordinateVector(Material, UVParameters[TextureRoleCount + Role], DefaultUVControl(TextureRoleCount + Role));
-	auto* Game = AddNode<UMaterialExpressionTime>(Material, Prefix + TEXT("_GameTime"));
-	auto* Real = AddNode<UMaterialExpressionTime>(Material, Prefix + TEXT("_RealTime"));
-	Real->bIgnorePause = true;
-	auto* Clock = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Clock"));
-	Clock->A.Connect(3, Motion);
-	Clock->ConstB = 0.5f;
-	Clock->ALessThanB.Connect(0, Game);
-	Clock->AGreaterThanB.Connect(0, Real);
-
-	// Time applies its period before the speed multiplication. Keep a
-	// nonzero divisor even when a shader evaluates the unused branch.
-	auto* Settings =
-	    CoordinateVector(Material, UVParameters[PanSettingsStart + Role], DefaultUVControl(PanSettingsStart + Role));
-	auto* Wrapped = AddNode<UMaterialExpressionFmod>(Material, Prefix + TEXT("_Remainder"));
-	Wrapped->A.Connect(0, Clock);
-	Wrapped->B.Connect(3, Settings);
-	auto* Phase = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Loop"));
-	Phase->A.Connect(4, Settings);
-	Phase->ConstB = 0.5f;
-	Phase->ALessThanB.Connect(0, Clock);
-	Phase->AGreaterThanB.Connect(0, Wrapped);
-
-	// Isolate the displacement so scaling a fractional pan cannot move
-	// the wrap point or apply the scale twice to the base coordinates.
-	auto* Zero = AddNode<UMaterialExpressionConstant2Vector>(Material, Prefix + TEXT("_Zero"));
-	Zero->R = Zero->G = 0.f;
-	auto Pan = [&](const TCHAR* Suffix, bool bFractional)
+	// Preserve the order of nested panners. Each wraps its own
+	// displacement before applying the scale of any enclosing expression.
+	for (int32 Slot = 0; Slot < MaxUVPans; ++Slot)
 	{
-		auto* Node = AddNode<UMaterialExpressionPanner>(Material, Prefix + Suffix);
-		Node->Time.Connect(0, Phase);
-		Node->Speed.Connect(0, Motion);
-		Node->Coordinate.Connect(0, Zero);
-		Node->bFractionalPart = bFractional;
-		return Node;
-	};
-	auto* Result = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Motion"));
-	Result->A.Connect(4, Motion);
-	Result->ConstB = 0.5f;
-	Result->ALessThanB.Connect(0, Pan(TEXT("_Pan"), false));
-	Result->AGreaterThanB.Connect(0, Pan(TEXT("_PanFrac"), true));
-	auto* Gain = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Gain"));
-	Gain->A.Connect(1, Settings);
-	Gain->B.Connect(2, Settings);
-	auto* Delta = AddNode<UMaterialExpressionMultiply>(Material, Prefix + TEXT("_Delta"));
-	Delta->A.Connect(0, Result);
-	Delta->B.Connect(0, Gain);
-	auto* Final = AddNode<UMaterialExpressionAdd>(Material, Prefix + TEXT("_Final"));
-	Final->A.Connect(0, Sum);
-	Final->B.Connect(0, Delta);
-	return Final;
+		auto* Step = AddNode<UMaterialExpressionAdd>(Material, Prefix + FString::Printf(TEXT("_Pan%d"), Slot));
+		Step->A.Connect(0, Sum);
+		Step->B.Connect(0, PanOffset(Material, Role, Slot, Sources));
+		Sum = Step;
+	}
+	return Sum;
 }
 
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)

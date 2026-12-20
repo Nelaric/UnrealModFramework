@@ -1036,10 +1036,15 @@ private:
 		static constexpr int32 TermCount = 2 * MaxUVChannels;
 		TStaticArray<int32, TermCount> Weights{InPlace, INDEX_NONE};
 		int32 Offset = INDEX_NONE;
-		int32 Speed = INDEX_NONE;
-		int32 Controls = INDEX_NONE;
-		int32 Gain = INDEX_NONE;
-		int32 Period = INDEX_NONE;
+		struct FPan
+		{
+			int32 Speed = INDEX_NONE;
+			int32 Controls = INDEX_NONE;
+			int32 Gain = INDEX_NONE;
+			int32 Period = INDEX_NONE;
+		};
+		TStaticArray<FPan, MaxUVPans> Pans{};
+		int32 PanCount = 0;
 
 		bool HasWeights(int32 First = 0) const
 		{
@@ -1127,19 +1132,23 @@ private:
 	{
 		if (Op == EOperation::Add || Op == EOperation::Subtract)
 		{
-			// One independent clock term is representable per sample.
-			// Negating a wrapped speed would move the wrap discontinuity.
-			if (Left.Speed != INDEX_NONE && Right.Speed != INDEX_NONE)
+			if (Left.PanCount + Right.PanCount > MaxUVPans)
 			{
 				return false;
 			}
-			Out = Left.Speed != INDEX_NONE ? Left : Right;
-			if (Op == EOperation::Subtract && Right.Speed != INDEX_NONE)
+			Out = Left;
+			for (int32 I = 0; I < Right.PanCount; ++I)
 			{
-				Out.Gain = Right.Gain == INDEX_NONE ? Scalar(-1.f) : Binary(Op, Scalar(0.f), Right.Gain);
-				if (Out.Gain == INDEX_NONE)
+				auto& Pan = Out.Pans[Out.PanCount++];
+				Pan = Right.Pans[I];
+				// Negate the result of each wrapped pan, never its speed.
+				if (Op == EOperation::Subtract)
 				{
-					return false;
+					Pan.Gain = Pan.Gain == INDEX_NONE ? Scalar(-1.f) : Binary(Op, Scalar(0.f), Pan.Gain);
+					if (Pan.Gain == INDEX_NONE)
+					{
+						return false;
+					}
 				}
 			}
 			for (int32 I = 0; I < FCoordinates::TermCount; ++I)
@@ -1153,12 +1162,12 @@ private:
 			Out.Offset = UVSum(Op, Left.Offset, Right.Offset);
 			return Out.Offset != INDEX_NONE || (Left.Offset == INDEX_NONE && Right.Offset == INDEX_NONE);
 		}
-		if (Op == EOperation::Multiply && !Left.HasWeights() && Left.Speed == INDEX_NONE)
+		if (Op == EOperation::Multiply && !Left.HasWeights() && !Left.PanCount)
 		{
 			Swap(Left, Right);
 		}
 		// Reject products of two varying inputs and division by varying coordinates.
-		if (Right.HasWeights() || Right.Speed != INDEX_NONE || Right.Offset == INDEX_NONE)
+		if (Right.HasWeights() || Right.PanCount || Right.Offset == INDEX_NONE)
 		{
 			return false;
 		}
@@ -1175,14 +1184,18 @@ private:
 			}
 		}
 		Out.Offset = Binary(Op, Left.Offset, Right.Offset);
-		if (Left.Speed != INDEX_NONE)
+		for (int32 I = 0; I < Out.PanCount; ++I)
 		{
-			Out.Gain = Op == EOperation::Multiply && Left.Gain == INDEX_NONE
-			               ? Right.Offset
-			               : Binary(Op, Left.Gain == INDEX_NONE ? Scalar(1.f) : Left.Gain, Right.Offset);
+			auto& Gain = Out.Pans[I].Gain;
+			Gain = Op == EOperation::Multiply && Gain == INDEX_NONE
+			           ? Right.Offset
+			           : Binary(Op, Gain == INDEX_NONE ? Scalar(1.f) : Gain, Right.Offset);
+			if (Gain == INDEX_NONE)
+			{
+				return false;
+			}
 		}
-		return (Left.Speed == INDEX_NONE || Out.Gain != INDEX_NONE) &&
-		       (Left.Offset == INDEX_NONE || Out.Offset != INDEX_NONE);
+		return Left.Offset == INDEX_NONE || Out.Offset != INDEX_NONE;
 	}
 
 	template <typename T> bool UVMath(const T& Expression, EOperation Op, int32 Level, FCoordinates& Out)
@@ -1196,8 +1209,8 @@ private:
 	{
 		FCoordinates A, B, Alpha;
 		if (!ReadUV(Blend.A, Blend.ConstA, Level + 1, A) || !ReadUV(Blend.B, Blend.ConstB, Level + 1, B) ||
-		    !ReadUV(Blend.Alpha, Blend.ConstAlpha, Level + 1, Alpha) || Alpha.HasWeights() ||
-		    Alpha.Speed != INDEX_NONE || Alpha.Offset == INDEX_NONE)
+		    !ReadUV(Blend.Alpha, Blend.ConstAlpha, Level + 1, Alpha) || Alpha.HasWeights() || Alpha.PanCount ||
+		    Alpha.Offset == INDEX_NONE)
 		{
 			return false;
 		}
@@ -1233,10 +1246,6 @@ private:
 	bool UVSwitch(const FSwitchInputs& Switch, int32 Level, FCoordinates& Out)
 	{
 		FCoordinates Branches[5];
-		bool bUsed[FCoordinates::TermCount]{};
-		bool bMotion = false;
-		bool bGain = false;
-		bool bPeriod = false;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			const auto* Pin = Switch.Pins[I];
@@ -1246,87 +1255,79 @@ private:
 				{
 					return false;
 				}
-				for (int32 J = 0; J < FCoordinates::TermCount; ++J)
-				{
-					bUsed[J] |= Branches[I].Weights[J] != INDEX_NONE;
-				}
-				bMotion |= Branches[I].Speed != INDEX_NONE;
-				bGain |= Branches[I].Gain != INDEX_NONE;
-				bPeriod |= Branches[I].Period != INDEX_NONE;
+				Out.PanCount = FMath::Max(Out.PanCount, Branches[I].PanCount);
 			}
 		}
-		// Missing terms contribute zero to the selected channel. Absent
-		// switch pins retain UE's inheritance from the default branch.
-		for (int32 J = 0; J < FCoordinates::TermCount; ++J)
+
+		// Missing terms are zero, except gain and the inactive period
+		// divisor. A missing switch pin inherits the default instead.
+		enum class EDefault : uint8
 		{
-			if (!bUsed[J])
+			Zero,
+			Unit,
+			InactivePeriod
+		};
+		auto Select = [&](int32& Root, auto Read, EDefault Default)
+		{
+			bool bUsed = false;
+			for (const auto& Branch : Branches)
 			{
-				continue;
+				bUsed |= Read(Branch) != INDEX_NONE;
 			}
-			FNode Weight;
-			Weight.Op = Switch.Op;
+			if (!bUsed)
+			{
+				return true;
+			}
+			FNode Node;
+			Node.Op = Switch.Op;
+			int32 Fallback = INDEX_NONE;
 			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 			{
-				if (Switch.Pins[I] && Switch.Pins[I]->Expression)
+				if (!Switch.Pins[I] || !Switch.Pins[I]->Expression)
 				{
-					Weight.Inputs[I] = UVPair(Branches[I].Weights[J]);
-					if (Weight.Inputs[I] == INDEX_NONE)
-					{
-						return false;
-					}
+					continue;
 				}
-			}
-			Out.Weights[J] = SharedUVSwitch(Weight);
-			if (Out.Weights[J] == INDEX_NONE)
-			{
-				return false;
-			}
-		}
-		FNode Offset, Speed, Controls, Gain, Period;
-		Offset.Op = Speed.Op = Controls.Op = Gain.Op = Period.Op = Switch.Op;
-		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
-		{
-			if (Switch.Pins[I] && Switch.Pins[I]->Expression)
-			{
-				Offset.Inputs[I] = UVPair(Branches[I].Offset);
-				if (bMotion)
+				const int32 Value = Read(Branches[I]);
+				if (Value == INDEX_NONE && Fallback == INDEX_NONE)
 				{
-					Speed.Inputs[I] = UVPair(Branches[I].Speed);
-					Controls.Inputs[I] = UVPair(Branches[I].Controls);
-					if (bGain)
-					{
-						Gain.Inputs[I] = UVPair(Branches[I].Gain, 1.f);
-					}
-					if (bPeriod)
-					{
-						Period.Inputs[I] = PeriodPair(Branches[I].Period);
-					}
-					if (Speed.Inputs[I] == INDEX_NONE || Controls.Inputs[I] == INDEX_NONE ||
-					    (bGain && Gain.Inputs[I] == INDEX_NONE) || (bPeriod && Period.Inputs[I] == INDEX_NONE))
-					{
-						return false;
-					}
+					Fallback = Default == EDefault::InactivePeriod
+					               ? PeriodPair(INDEX_NONE)
+					               : UVPair(INDEX_NONE, Default == EDefault::Unit ? 1.f : 0.f);
 				}
-				if (Offset.Inputs[I] == INDEX_NONE)
+				Node.Inputs[I] = Value == INDEX_NONE ? Fallback : UVPair(Value);
+				if (Node.Inputs[I] == INDEX_NONE)
 				{
 					return false;
 				}
 			}
-		}
-		if (bMotion)
+			Root = SharedUVSwitch(Node);
+			return Root != INDEX_NONE;
+		};
+
+		for (int32 I = 0; I < FCoordinates::TermCount; ++I)
 		{
-			Out.Speed = Append(Speed);
-			Out.Controls = Append(Controls);
-			Out.Gain = bGain ? Append(Gain) : INDEX_NONE;
-			Out.Period = bPeriod ? Append(Period) : INDEX_NONE;
-			if (Out.Speed == INDEX_NONE || Out.Controls == INDEX_NONE || (bGain && Out.Gain == INDEX_NONE) ||
-			    (bPeriod && Out.Period == INDEX_NONE))
+			if (!Select(Out.Weights[I], [I](const FCoordinates& Value) { return Value.Weights[I]; }, EDefault::Zero))
 			{
 				return false;
 			}
 		}
-		Out.Offset = Append(Offset);
-		return Out.Offset != INDEX_NONE;
+		for (int32 I = 0; I < Out.PanCount; ++I)
+		{
+			auto& Pan = Out.Pans[I];
+			if (!Select(
+			        Pan.Speed, [I](const FCoordinates& Value) { return Value.Pans[I].Speed; }, EDefault::Zero) ||
+			    !Select(
+			        Pan.Controls, [I](const FCoordinates& Value) { return Value.Pans[I].Controls; }, EDefault::Zero) ||
+			    !Select(
+			        Pan.Gain, [I](const FCoordinates& Value) { return Value.Pans[I].Gain; }, EDefault::Unit) ||
+			    !Select(
+			        Pan.Period, [I](const FCoordinates& Value) { return Value.Pans[I].Period; },
+			        EDefault::InactivePeriod))
+			{
+				return false;
+			}
+		}
+		return Select(Out.Offset, [](const FCoordinates& Value) { return Value.Offset; }, EDefault::Zero);
 	}
 
 	bool PanUV(const UMaterialExpressionPanner& Pan, int32 Level, FCoordinates& Out)
@@ -1381,24 +1382,25 @@ private:
 		}
 		if (bFrameTime)
 		{
-			if (Base.Speed != INDEX_NONE)
+			if (Base.PanCount >= MaxUVPans)
 			{
 				return false;
 			}
 			Out = Base;
-			Out.Speed = Speed;
+			auto& Motion = Out.Pans[Out.PanCount++];
+			Motion.Speed = Speed;
 			if (Clock && Clock->bOverride_Period)
 			{
 				const int32 Seconds = Scalar(FMath::Abs(Clock->Period));
-				Out.Period = Binary(EOperation::Append, Seconds, Scalar(1.f));
-				if (Out.Period == INDEX_NONE)
+				Motion.Period = Binary(EOperation::Append, Seconds, Scalar(1.f));
+				if (Motion.Period == INDEX_NONE)
 				{
 					return false;
 				}
 			}
 			const int32 ClockType = Scalar(Clock && Clock->bIgnorePause ? 1.f : 0.f);
-			Out.Controls = Binary(EOperation::Append, ClockType, Scalar(Pan.bFractionalPart ? 1.f : 0.f));
-			return Out.Controls != INDEX_NONE;
+			Motion.Controls = Binary(EOperation::Append, ClockType, Scalar(Pan.bFractionalPart ? 1.f : 0.f));
+			return Motion.Controls != INDEX_NONE;
 		}
 		if (!Widths.IsValidIndex(Time) || Widths[Time] != 1)
 		{
@@ -1548,21 +1550,22 @@ private:
 		const int32 Scale = bWeighted ? UVPair(INDEX_NONE, 1.f) : UVPair(Terms.Weights[0]);
 		const int32 Offset = UVPair(Terms.Offset);
 		Root.Transform = Binary(EOperation::Append, Scale, Offset);
-		if (Terms.Speed != INDEX_NONE)
+		for (int32 I = 0; I < Terms.PanCount; ++I)
 		{
-			Root.Motion = Binary(EOperation::Append, Terms.Speed, Terms.Controls);
-			if (Root.Motion == INDEX_NONE)
+			const auto& Pan = Terms.Pans[I];
+			Root.Motion[I] = Binary(EOperation::Append, Pan.Speed, Pan.Controls);
+			if (Root.Motion[I] == INDEX_NONE)
 			{
 				return false;
 			}
-		}
-		if (Terms.Gain != INDEX_NONE || Terms.Period != INDEX_NONE)
-		{
-			const int32 Gain = UVPair(Terms.Gain, 1.f);
-			Root.Settings = Binary(EOperation::Append, Gain, PeriodPair(Terms.Period));
-			if (Root.Settings == INDEX_NONE)
+			if (Pan.Gain != INDEX_NONE || Pan.Period != INDEX_NONE)
 			{
-				return false;
+				const int32 Gain = UVPair(Pan.Gain, 1.f);
+				Root.Settings[I] = Binary(EOperation::Append, Gain, PeriodPair(Pan.Period));
+				if (Root.Settings[I] == INDEX_NONE)
+				{
+					return false;
+				}
 			}
 		}
 		Graph.Current->UVRoots.Add(&Sample, Root);
@@ -1612,8 +1615,11 @@ private:
 		FTextureRoute& Route = Program.Routes[Role];
 		Route.Choice = Selection.Samples;
 		Program.UV[Role] = Selection.UV.Transform;
-		Program.UV[TextureRoleCount + Role] = Selection.UV.Motion;
-		Program.UV[PanSettingsStart + Role] = Selection.UV.Settings;
+		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
+		{
+			Program.UV[PanMotionIndex(Pan, Role)] = Selection.UV.Motion[Pan];
+			Program.UV[PanSettingsIndex(Pan, Role)] = Selection.UV.Settings[Pan];
+		}
 		for (int32 Channel = 0; Channel < MaxUVChannels; ++Channel)
 		{
 			Program.UV[UVWeightIndex(Channel, Role)] = Selection.UV.Weights[Channel];
@@ -1948,11 +1954,17 @@ private:
 			Root = SharedUVSwitch(Selection);
 			return Root != INDEX_NONE;
 		};
-		if (!Select(0, [](FUVRoots& UV) -> int32& { return UV.Transform; }) ||
-		    !Select(TextureRoleCount, [](FUVRoots& UV) -> int32& { return UV.Motion; }) ||
-		    !Select(PanSettingsStart, [](FUVRoots& UV) -> int32& { return UV.Settings; }))
+		if (!Select(0, [](FUVRoots& UV) -> int32& { return UV.Transform; }))
 		{
 			return false;
+		}
+		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
+		{
+			if (!Select(PanMotionIndex(Pan, 0), [Pan](FUVRoots& UV) -> int32& { return UV.Motion[Pan]; }) ||
+			    !Select(PanSettingsIndex(Pan, 0), [Pan](FUVRoots& UV) -> int32& { return UV.Settings[Pan]; }))
+			{
+				return false;
+			}
 		}
 		for (int32 Set = 0; Set < MaxUVChannels; ++Set)
 		{

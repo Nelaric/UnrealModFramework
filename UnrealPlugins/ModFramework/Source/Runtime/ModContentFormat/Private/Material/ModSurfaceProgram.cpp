@@ -406,15 +406,18 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 				return false;
 			}
 		}
-		const int32 Motion = Program.UV[TextureRoleCount + Role];
-		const int32 Settings = Program.UV[PanSettingsStart + Role];
-		if (Settings != INDEX_NONE && (Motion == INDEX_NONE || !Program.Nodes.IsValidIndex(Settings)))
+		// Pans must form a dense prefix rooted at a valid transform.
+		bool bPrevious = Program.UV[Role] != INDEX_NONE;
+		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
 		{
-			return false;
-		}
-		if (Motion != INDEX_NONE && (Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Motion)))
-		{
-			return false;
+			const int32 Motion = Program.UV[PanMotionIndex(Pan, Role)];
+			const int32 Settings = Program.UV[PanSettingsIndex(Pan, Role)];
+			if ((Motion != INDEX_NONE && (!bPrevious || !Program.Nodes.IsValidIndex(Motion))) ||
+			    (Settings != INDEX_NONE && (Motion == INDEX_NONE || !Program.Nodes.IsValidIndex(Settings))))
+			{
+				return false;
+			}
+			bPrevious = Motion != INDEX_NONE;
 		}
 		if (Program.UV[Role] != INDEX_NONE &&
 		    (!Recipe || !(Recipe->TextureRoles() & (1u << Role)) || !Program.Nodes.IsValidIndex(Program.UV[Role]) ||
@@ -1325,18 +1328,23 @@ bool ValidAtlases(const FProgram& Program)
 // Only the XY values of motion and loop controls can depend on an
 // instance. Check every switch input, including hidden flags.
 // ValidGraph already proved the operand indices.
-bool ValidPanControls(const FProgram& Program, int32 First)
+bool ValidPanControls(const FProgram& Program, bool bSettings)
 {
+	const auto RootAt = [&](int32 Pan, int32 Role)
+	{ return Program.UV[bSettings ? PanSettingsIndex(Pan, Role) : PanMotionIndex(Pan, Role)]; };
 	bool bUsed = false;
-	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
 	{
-		bUsed |= Program.UV[First + Role] != INDEX_NONE;
+		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+		{
+			bUsed |= RootAt(Pan, Role) != INDEX_NONE;
+		}
 	}
 	if (!bUsed)
 	{
 		return true;
 	}
-	const auto ValidPair = [First](float Z, float W)
+	const auto ValidPair = [bSettings](float Z, float W)
 	{
 		if (W != 0.f && W != 1.f)
 		{
@@ -1344,7 +1352,7 @@ bool ValidPanControls(const FProgram& Program, int32 First)
 		}
 		// A shader may evaluate both branches of a select. Pass a unit
 		// divisor when looping is off and reject subnormal periods.
-		if (First == PanSettingsStart)
+		if (bSettings)
 		{
 			return W == 0.f ? Z == 1.f : FMath::IsFinite(Z) && Z >= FLT_MIN;
 		}
@@ -1407,12 +1415,15 @@ bool ValidPanControls(const FProgram& Program, int32 First)
 			}
 		}
 	}
-	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
 	{
-		const int32 Root = Program.UV[First + Role];
-		if (Root != INDEX_NONE && Shapes[Root] != EShape::Vector)
+		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 		{
-			return false;
+			const int32 Root = RootAt(Pan, Role);
+			if (Root != INDEX_NONE && Shapes[Root] != EShape::Vector)
+			{
+				return false;
+			}
 		}
 	}
 	return true;
@@ -1447,7 +1458,7 @@ bool Validate(const FProgram& Program, FString& Error)
 		Error = TEXT("Invalid surface output or expression dependency.");
 		return false;
 	}
-	if (!ValidPanControls(Program, TextureRoleCount) || !ValidPanControls(Program, PanSettingsStart))
+	if (!ValidPanControls(Program, false) || !ValidPanControls(Program, true))
 	{
 		Error = TEXT("Invalid panner clock flags or loop period.");
 		return false;
