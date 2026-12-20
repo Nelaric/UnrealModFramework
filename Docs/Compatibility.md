@@ -62,6 +62,12 @@ Revision 2 static mesh resources retain all LOD geometry, the asset's LOD group 
 
 Revision 1 resources still load fully resident. Single-LOD assets and meshes that require CPU access or explicit residency continue to use revision 1. Mod authors do not need to select a container or target device.
 
+## Portable widgets and level sequences
+
+When packaging portable content, the author SDK generates UE's precompiled playback data for UMG widget animations and level sequences on the migrated copies. Widget trees, tracks, animation bindings and subsequence references stay with their owning assets. The game plays them through UE's UMG and Sequencer systems and must include the required widget classes, track types and runtime modules.
+
+Existing portable packages that lack precompiled data need repackaging with the updated SDK. Fixed-target Blueprint declaration rules are unchanged.
+
 ## Portable animation sequences
 
 Revision 3 samples animation tracks at the existing target rates of each platform. Equivalent rates share a block. Constant translation, rotation and scale channels each need only one value. Ordinary curves retain their original keys and tangents. Additive sequences store their relative poses and curves at each rate. The game converts only the samples for its platform into native UE animation data.

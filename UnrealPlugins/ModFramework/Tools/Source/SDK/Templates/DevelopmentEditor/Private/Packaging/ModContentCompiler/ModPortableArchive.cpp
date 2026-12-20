@@ -27,6 +27,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Class.h"
 #include "UObject/LazyObjectPtr.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
@@ -147,6 +148,64 @@ private:
 
 	TMap<const UObject*, EObjectRealm> Realms;
 };
+
+// UE creates sequence evaluation data in PreSave, including for animations
+// nested under a generated widget class. Save only migrated game instances.
+bool PrepareMovieSceneSequences(UPackage& Package, const FObjectSaveContextData& Context, FString& Error)
+{
+	const UClass* SequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/MovieScene.MovieSceneSequence"));
+	if (!SequenceClass)
+	{
+		return true;
+	}
+
+	// PreSave can create subobjects and optimize tracks. Leave the object hash
+	// traversal before dispatching it, and rebuild the export set afterwards.
+	TArray<UObject*> Sequences;
+	ForEachObjectWithPackage(
+	    &Package,
+	    [&](UObject* Object)
+	    {
+		    if (Object->IsA(SequenceClass) && Object->GetPackage() == &Package)
+		    {
+			    Sequences.Add(Object);
+		    }
+		    return true;
+	    },
+	    true, RF_Transient | RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage);
+	if (Sequences.IsEmpty())
+	{
+		return true;
+	}
+
+	const auto* Compiled = FindFProperty<FObjectPropertyBase>(SequenceClass, TEXT("CompiledData"));
+	if (!Compiled || !Context.TargetPlatform || !Context.TargetPlatform->RequiresCookedData())
+	{
+		Error = TEXT("Cannot prepare MovieScene data with the installed game schema for ") + Package.GetName();
+		return false;
+	}
+	FGameRealm Realm;
+	Sequences.Sort([](const UObject& A, const UObject& B)
+	               { return A.GetPathName().Compare(B.GetPathName(), ESearchCase::CaseSensitive) < 0; });
+	for (UObject* Sequence : Sequences)
+	{
+		if (Realm.Classify(Sequence) != EObjectRealm::Game)
+		{
+			continue;
+		}
+		FObjectSaveContextData Save(Context);
+		Save.Object = Sequence;
+		Save.ObjectSaveContextPhase = EObjectSaveContextPhase::PreSave;
+		Sequence->PreSave(FObjectPreSaveContext(Save));
+		const UObject* Data = Compiled->GetObjectPropertyValue_InContainer(Sequence);
+		if (!IsValid(Data) || Data->GetOuter() != Sequence || Realm.Classify(Data) != EObjectRealm::Game)
+		{
+			Error = TEXT("Missing compiled MovieScene data for ") + Sequence->GetPathName();
+			return false;
+		}
+	}
+	return true;
+}
 
 /// Keeps an append-only export work queue. Forward and cyclic references share the same symbol.
 class FPackageSymbols
@@ -868,7 +927,8 @@ bool CompilePackage(UPackage& Package, ModContent::FPortablePackage& Out, FStrin
 	SaveContext.bProceduralSave = true;
 	// Pre-save may change object flags, dependencies or the set of
 	// subobjects. Build the inclusion cache only after these callbacks.
-	if (!PrepareNiagaraPackage(Package, SaveContext, Error) || !PrepareRigVMDefaults(Package, SaveContext, Error))
+	if (!PrepareNiagaraPackage(Package, SaveContext, Error) || !PrepareRigVMDefaults(Package, SaveContext, Error) ||
+	    !PrepareMovieSceneSequences(Package, SaveContext, Error))
 	{
 		return false;
 	}
