@@ -377,8 +377,9 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 		return false;
 	}
 	const bool bLit = Layout.Kind == SurfaceIR::EKind::Lit;
-	if (Ops.Color.IsEmpty() || bLit == Ops.Roughness.IsEmpty() || Surface.SamplesAtlas() == Ops.Atlas.IsEmpty() ||
-	    Surface.SamplesAtlas() != (Host.AtlasVector != INDEX_NONE))
+	const bool bAtlas = Surface.SelectTexture(0, Target.Permutation(Quality)).Atlas.IsSet();
+	if (Ops.Color.IsEmpty() || bLit == Ops.Roughness.IsEmpty() || bAtlas == Ops.Atlas.IsEmpty() ||
+	    bAtlas != (Host.AtlasVector != INDEX_NONE))
 	{
 		Error = TEXT("Missing compiled material expression output.");
 		return false;
@@ -456,7 +457,7 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 		Field.Type = bVector ? Ops.ColorType : EValueType::Float1;
 		Code.Append(*Replacement);
 	}
-	if (!Ops.bColorUsed || Ops.bRoughnessUsed != bLit || Ops.bAtlasUsed != Surface.SamplesAtlas())
+	if (!Ops.bColorUsed || Ops.bRoughnessUsed != bLit || Ops.bAtlasUsed != bAtlas)
 	{
 		Error = TEXT("The installed shader does not evaluate the required surface parameters.");
 		return false;

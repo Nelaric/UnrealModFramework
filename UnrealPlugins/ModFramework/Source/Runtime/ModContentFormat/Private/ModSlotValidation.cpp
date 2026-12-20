@@ -135,7 +135,7 @@ public:
 				const auto Binding = Surface.Texture(Role, Option);
 				const EType Type = Binding.bVirtual ? Virtual[Role] : EType::Standard;
 				const FString& Path = Binding.Path;
-				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false, Role == 0 ? Surface.AtlasHeight : 0))
+				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false, Binding.Atlas.Height))
 				{
 					return false;
 				}

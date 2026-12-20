@@ -1054,8 +1054,9 @@ private:
 		{
 			return false;
 		}
-		int32 Id = Samples.IndexOfByPredicate([&](const FTextureInput& Item)
-		                                      { return Item.Index == Index && Item.Parameter == Name; });
+		int32 Id = Samples.IndexOfByPredicate(
+		    [&](const FTextureAlternative& Item)
+		    { return Item.Index == Index && Item.Parameter == Name && !Item.Atlas.IsSet(); });
 		if (Id == INDEX_NONE)
 		{
 			if (Samples.Num() >= MaxTextureBindings)
@@ -1063,8 +1064,8 @@ private:
 				return false;
 			}
 			Id = Samples.AddDefaulted();
-			VirtualSamples.Add(Source.Texture->VirtualTextureStreaming != 0);
 			auto& Item = Samples[Id];
+			Item.bVirtual = Source.Texture->VirtualTextureStreaming != 0;
 			Item.Index = Index;
 			Item.Parameter = MoveTemp(Name);
 			Item.Path = Source.Texture->GetPathName().ToLower();
@@ -1084,17 +1085,22 @@ private:
 		{
 			return false;
 		}
-		const bool bVirtual = VirtualSamples[Sources[0] - 1];
+		const bool bVirtual = Samples[Sources[0] - 1].bVirtual;
 		SamplerMask |= uint8(bVirtual) << Role;
 		for (int32 I = 0; I < Count; ++I)
 		{
-			const FTextureInput& Input = Samples[Sources[I] - 1];
+			const FTextureAlternative& Input = Samples[Sources[I] - 1];
 			if (I)
 			{
-				Route.Extras.Add(FTextureAlternative{Input, bool(VirtualSamples[Sources[I] - 1])});
+				Route.Extras.Add(Input);
 			}
 			else if (Role == 0)
 			{
+				Program.Atlas = Input.Atlas;
+				if (Input.Atlas.IsSet())
+				{
+					SamplerMask |= AtlasSampler;
+				}
 				Program.TexturePath = Input.Path;
 				Program.TextureIndex = Input.Index;
 				Program.TextureParameter = Input.Parameter;
@@ -1154,8 +1160,38 @@ private:
 		return RegisterSample(Material, *Object, Out);
 	}
 
-	// The atlas expression is a global scalar parameter and a texture
-	// reference at the same time. RGB and alpha must use the same call.
+	// A row override is global to the material. A function called with
+	// different time expressions still reads that same scalar parameter.
+	int32 RegisterRow(const UMaterialExpressionCurveAtlasRowParameter& Node, int32 Row)
+	{
+		if (const auto* Existing = ParameterIndices.Find(&Node))
+		{
+			return *Existing;
+		}
+		const auto* Previous = Parameters.FindByPredicate(
+		    [&Node](const UMaterialExpression* Other) { return Other->GetParameterName() == Node.GetParameterName(); });
+		if (Previous)
+		{
+			const auto* Other = Exact<UMaterialExpressionCurveAtlasRowParameter>(*Previous);
+			if (!Other || Other->Curve != Node.Curve || Other->Atlas != Node.Atlas)
+			{
+				return INDEX_NONE;
+			}
+			const int32 Shared = ParameterIndices.FindChecked(Other);
+			ParameterIndices.Add(&Node, Shared);
+			return Shared;
+		}
+		if (Parameters.Num() >= MaxNumericInputs)
+		{
+			return INDEX_NONE;
+		}
+		const int32 Input = Scalar(float(Row));
+		Parameters.Add(&Node);
+		ParameterIndices.Add(&Node, Input);
+		return Input;
+	}
+
+	// RGB and alpha from the same call must select the same coordinates.
 	bool ReadAtlas(const UMaterial& Material, const UMaterialExpressionCurveAtlasRowParameter& Node,
 	               const FExpressionInput& Pin, EChannel Channel, FFactors& Out)
 	{
@@ -1167,13 +1203,9 @@ private:
 		{
 			return false;
 		}
-		if (AtlasNode)
+		if (const auto* Existing = Graph.Current->AtlasSamples.Find(&Node))
 		{
-			if (AtlasNode != &Node || AtlasCall != Graph.Current)
-			{
-				return false;
-			}
-			Out.Samples.Fill(AtlasSample);
+			Out.Samples.Fill(*Existing);
 			return true;
 		}
 		UCurveLinearColorAtlas* Atlas = Node.Atlas.Get();
@@ -1184,8 +1216,7 @@ private:
 		    Atlas->GetOutermost()->HasAnyPackageFlags(PKG_EditorOnly | PKG_UncookedOnly | PKG_ContainsMap) ||
 		    Atlas->VirtualTextureStreaming || Atlas->Availability != ETextureAvailability::GPU ||
 		    Node.bUseCustomPrimitiveData || !IsValid(Node.Curve.Get()) ||
-		    !Atlas->GetCurveIndex(Node.Curve.Get(), Row) || Row < 0 || uint32(Row) >= Atlas->TextureHeight ||
-		    Samples.Num() >= MaxTextureBindings || Parameters.Num() >= MaxNumericInputs)
+		    !Atlas->GetCurveIndex(Node.Curve.Get(), Row) || Row < 0 || uint32(Row) >= Atlas->TextureHeight)
 		{
 			return false;
 		}
@@ -1194,21 +1225,41 @@ private:
 		{
 			return false;
 		}
-		// UE resolves the initial row from the curve reference even if a
-		// previously cached scalar default points to another row.
-		AtlasNode = &Node;
-		AtlasCall = Graph.Current;
-		AtlasRow = Scalar(float(Row));
-		Parameters.Add(&Node);
-		ParameterIndices.Add(&Node, AtlasRow);
-		AtlasTime = Node.InputTime.Expression ? ExpressionIndex(Node.InputTime, EPin::Operand) : Scalar(0.f);
-		if (AtlasRow == INDEX_NONE || !Widths.IsValidIndex(AtlasTime) || Widths[AtlasTime] != 1)
+		FAtlasInput Coordinates;
+		Coordinates.Height = int32(Atlas->TextureHeight);
+		Coordinates.Row = RegisterRow(Node, Row);
+		if (Coordinates.Row == INDEX_NONE)
 		{
 			return false;
 		}
-		AtlasSample = uint16(Samples.Add(FTextureInput{Atlas->GetPathName().ToLower(), {}, Index}) + 1);
-		VirtualSamples.Add(false);
-		Out.Samples.Fill(AtlasSample);
+		if (Node.InputTime.Expression)
+		{
+			Coordinates.Time = ExpressionIndex(Node.InputTime, EPin::Operand);
+		}
+		else
+		{
+			if (ZeroTime == INDEX_NONE)
+			{
+				ZeroTime = Scalar(0.f);
+			}
+			Coordinates.Time = ZeroTime;
+		}
+		if (!Widths.IsValidIndex(Coordinates.Time) || Widths[Coordinates.Time] != 1)
+		{
+			return false;
+		}
+		int32 Id = Samples.IndexOfByPredicate([&](const FTextureAlternative& Item)
+		                                      { return Item.Index == Index && Item.Atlas == Coordinates; });
+		if (Id == INDEX_NONE)
+		{
+			if (Samples.Num() >= MaxTextureBindings)
+			{
+				return false;
+			}
+			Id = Samples.Add(FTextureAlternative{{Atlas->GetPathName().ToLower(), {}, Index}, false, Coordinates});
+		}
+		Graph.Current->AtlasSamples.Add(&Node, uint16(Id + 1));
+		Out.Samples.Fill(uint16(Id + 1));
 		return true;
 	}
 
@@ -1551,17 +1602,6 @@ private:
 		                         Requested.bParticle || Requested.bParticleOpacity, true))
 		{
 			return false;
-		}
-		if (AtlasNode)
-		{
-			if (!Requested.bHasTexture || RGB.Samples.Slots[0] != AtlasSample || !Out.Routes[0].Extras.IsEmpty())
-			{
-				return false;
-			}
-			Out.AtlasRow = AtlasRow;
-			Out.AtlasTime = AtlasTime;
-			Out.AtlasHeight = int32(AtlasNode->Atlas->TextureHeight);
-			SamplerMask |= AtlasSampler;
 		}
 		for (int32 I = 0; I < UE_ARRAY_COUNT(TextureSurfaces); ++I)
 		{
@@ -2373,13 +2413,8 @@ private:
 
 	TArray<const UMaterialExpression*, TInlineAllocator<4>> Parameters;
 	bool bIndirect = false;
-	TArray<FTextureInput> Samples;
-	TBitArray<> VirtualSamples;
-	const UMaterialExpressionCurveAtlasRowParameter* AtlasNode = nullptr;
-	const FInvocation* AtlasCall = nullptr;
-	uint16 AtlasSample = 0;
-	int32 AtlasRow = INDEX_NONE;
-	int32 AtlasTime = INDEX_NONE;
+	TArray<FTextureAlternative> Samples;
+	int32 ZeroTime = INDEX_NONE;
 	uint8 SamplerMask = 0;
 	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;

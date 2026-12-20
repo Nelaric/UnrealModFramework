@@ -4,6 +4,7 @@
  */
 #include "Material/ModSurfaceProgram.h"
 #include "Material/ModTextureSurfaces.h"
+#include "Texture/ModVirtualBlockLayout.h"
 #include "Containers/Set.h"
 
 #include "Containers/StringConv.h"
@@ -99,7 +100,7 @@ bool ValidNumericInputs(const FProgram& Program)
 	{
 		if (Input.Node <= Previous || !Program.Nodes.IsValidIndex(Input.Node) || Input.Name.IsEmpty() ||
 		    !ValidParameter(Input.Name) ||
-		    (Program.SamplesAtlas() && Input.Name.Equals(AtlasCoordinates, ESearchCase::IgnoreCase)) ||
+		    (Program.HasAtlas() && Input.Name.Equals(AtlasCoordinates, ESearchCase::IgnoreCase)) ||
 		    (bAdditive && Input.Name.Equals(Sample, ESearchCase::IgnoreCase)))
 		{
 			return false;
@@ -266,7 +267,15 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 	}
 	const bool Enabled[] = {true, Recipe.bNormal, Recipe.bORM};
 	const TCHAR* Fallback[] = {TEXT("LinearColor"), TEXT("UMF_Normal"), TEXT("UMF_Masks")};
-	TMap<FString, int32> Textures;
+	struct FIdentity
+	{
+		int32 Role;
+		int32 Index;
+		int32 Height;
+		bool bVirtual;
+		bool operator==(const FIdentity& Other) const = default;
+	};
+	TMap<FString, FIdentity> Textures;
 	TSet<int32> Ordinals;
 	TSet<FString> Names;
 	Names.Add(TEXT("Color"));
@@ -298,7 +307,7 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 			{
 				return false;
 			}
-			const int32 Key = (Role * MaxTextureBindings + Binding.Index) * 2 + int32(Binding.bVirtual);
+			const FIdentity Key{Role, Binding.Index, Binding.Atlas.Height, Binding.bVirtual};
 			if (const auto* Existing = Textures.Find(Binding.Path))
 			{
 				if (*Existing != Key)
@@ -317,11 +326,26 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 			}
 			if (Binding.Parameter.IsEmpty())
 			{
-				if (Literals.Contains(Binding.Path))
+				if (Binding.Atlas.IsSet())
 				{
-					return false;
+					// Different rows or time inputs can share one texture cache entry.
+					for (int32 J = 0; J < I; ++J)
+					{
+						const auto Previous = Program.Texture(Role, J);
+						if (Previous.Index == Binding.Index && Previous.Atlas == Binding.Atlas)
+						{
+							return false;
+						}
+					}
 				}
-				Literals.Add(Binding.Path);
+				else
+				{
+					if (Literals.Contains(Binding.Path))
+					{
+						return false;
+					}
+					Literals.Add(Binding.Path);
+				}
 				bLiteral = true;
 			}
 			else
@@ -436,6 +460,18 @@ bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
 	return (!Recipe->bNormal || Read(Program.Normal)) && (!Recipe->bORM || Read(Program.ORM)) && !Reader.IsError();
 }
 
+enum class ESampleMode : uint8
+{
+	Standard,
+	Virtual,
+	Atlas
+};
+
+void TransferAtlas(FArchive& Ar, FAtlasInput& Input)
+{
+	Ar << Input.Time << Input.Row << Input.Height;
+}
+
 // The base binding remains in its original position. A constant role
 // needs only a zero count, even if the other two roles switch textures.
 bool WriteTextureRoutes(FMemoryWriter& Writer, const FProgram& Program)
@@ -457,8 +493,15 @@ bool WriteTextureRoutes(FMemoryWriter& Writer, const FProgram& Program)
 		for (const auto& Binding : Route.Extras)
 		{
 			int32 Index = Binding.Index;
-			uint8 Virtual = uint8(Binding.bVirtual);
-			Writer << Index << Virtual;
+			ESampleMode Mode = Binding.Atlas.IsSet() ? ESampleMode::Atlas
+			                   : Binding.bVirtual    ? ESampleMode::Virtual
+			                                         : ESampleMode::Standard;
+			Writer << Index << Mode;
+			if (Mode == ESampleMode::Atlas)
+			{
+				auto Atlas = Binding.Atlas;
+				TransferAtlas(Writer, Atlas);
+			}
 			if (!WriteSymbol(Writer, Binding.Path) || !WriteSymbol(Writer, Binding.Parameter) ||
 			    Writer.Tell() > MaxSurfaceBytes)
 			{
@@ -497,10 +540,19 @@ bool ReadTextureRoutes(FMemoryReader& Reader, FProgram& Program)
 		for (int32 I = 0; I < Count; ++I)
 		{
 			auto& Binding = Route.Extras.AddDefaulted_GetRef();
-			uint8 Virtual = 0;
-			Reader << Binding.Index << Virtual;
-			Binding.bVirtual = Virtual != 0;
-			if (Virtual > 1 || !ReadSymbol(Reader, Binding.Path, true) || !ReadSymbol(Reader, Binding.Parameter))
+			ESampleMode Mode = ESampleMode::Standard;
+			Reader << Binding.Index << Mode;
+			Binding.bVirtual = Mode == ESampleMode::Virtual;
+			if (Mode == ESampleMode::Atlas)
+			{
+				TransferAtlas(Reader, Binding.Atlas);
+				if (!Binding.Atlas.IsSet())
+				{
+					return false;
+				}
+			}
+			if (Mode > ESampleMode::Atlas || !ReadSymbol(Reader, Binding.Path, true) ||
+			    !ReadSymbol(Reader, Binding.Parameter))
 			{
 				return false;
 			}
@@ -690,10 +742,14 @@ bool ValidGraph(const FProgram& Program)
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
-	if (Program.SamplesAtlas())
+	for (int32 I = 0; I <= Program.Routes[0].Extras.Num(); ++I)
 	{
-		Used[Program.AtlasTime] = true;
-		Used[Program.AtlasRow] = true;
+		const auto Atlas = Program.Texture(0, I).Atlas;
+		if (Atlas.IsSet())
+		{
+			Used[Atlas.Time] = true;
+			Used[Atlas.Row] = true;
+		}
 	}
 	if (bLit || bAdditive)
 	{
@@ -1105,9 +1161,16 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
-	if (Program.SamplesAtlas())
+	// Every atlas input must remain well-typed, including branches
+	// hidden by the current feature level or rendering path.
+	for (int32 I = 0; I <= Program.Routes[0].Extras.Num(); ++I)
 	{
-		const auto& Time = Values[Program.AtlasTime];
+		const auto Atlas = Program.Texture(0, I).Atlas;
+		if (!Atlas.IsSet())
+		{
+			continue;
+		}
+		const auto& Time = Values[Atlas.Time];
 		if (Time.Width != 1 || Time.Steps > MaxExpressionSteps - AtlasSteps)
 		{
 			Error = TEXT("Curve atlas time must be a bounded scalar expression.");
@@ -1157,24 +1220,40 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 	return true;
 }
 
-bool ValidAtlas(const FProgram& Program)
+bool ValidAtlases(const FProgram& Program)
 {
-	if (!Program.SamplesAtlas())
-	{
-		return Program.AtlasTime == INDEX_NONE && Program.AtlasRow == INDEX_NONE && !Program.AtlasHeight;
-	}
-	if (Program.Kind != EKind::AdditiveTexture || !Program.TextureParameter.IsEmpty() ||
-	    !Program.Routes[0].Extras.IsEmpty() || Program.AtlasHeight <= 0 || Program.AtlasHeight > 16384 ||
-	    !Program.Nodes.IsValidIndex(Program.AtlasTime) || !Program.Nodes.IsValidIndex(Program.AtlasRow))
+	if (Program.BaseUsesAtlas() != Program.Atlas.IsSet())
 	{
 		return false;
 	}
-	const FNode& Row = Program.Nodes[Program.AtlasRow];
-	const float Index = Row.Literal.R;
-	return Row.Op == EOperation::Scalar && Index >= 0 && Index < Program.AtlasHeight &&
-	       Index == FMath::FloorToFloat(Index) &&
-	       Program.NumericInputs.ContainsByPredicate([&Program](const FNumericInput& Input)
-	                                                 { return Input.Node == Program.AtlasRow; });
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	{
+		for (int32 I = 0; I <= Program.Routes[Role].Extras.Num(); ++I)
+		{
+			const auto Binding = Program.Texture(Role, I);
+			const auto& Atlas = Binding.Atlas;
+			if (Atlas == FAtlasInput{})
+			{
+				continue;
+			}
+			if (Role || Binding.bVirtual || !Binding.Parameter.IsEmpty() || Program.Kind != EKind::AdditiveTexture ||
+			    !Atlas.IsSet() || Atlas.Height > Texture::MaxEdge || !Program.Nodes.IsValidIndex(Atlas.Time) ||
+			    !Program.Nodes.IsValidIndex(Atlas.Row))
+			{
+				return false;
+			}
+			const FNode& Row = Program.Nodes[Atlas.Row];
+			const float Index = Row.Literal.R;
+			if (Row.Op != EOperation::Scalar || !(Index >= 0 && Index < Atlas.Height) ||
+			    Index != FMath::FloorToFloat(Index) ||
+			    !Program.NumericInputs.ContainsByPredicate([&Atlas](const FNumericInput& Input)
+			                                               { return Input.Node == Atlas.Row; }))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 bool Validate(const FProgram& Program, FString& Error)
@@ -1185,7 +1264,7 @@ bool Validate(const FProgram& Program, FString& Error)
 	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
-	if (!bTemplate || !ValidAtlas(Program) || !ValidMaps(Program, Recipe) || !ValidBindings(Program))
+	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidAtlases(Program) || !ValidBindings(Program))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -1270,10 +1349,10 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		}
 	}
 
-	if (Program.SamplesAtlas())
+	if (Program.BaseUsesAtlas())
 	{
-		int32 Time = Program.AtlasTime, Row = Program.AtlasRow, Height = Program.AtlasHeight;
-		Writer << Time << Row << Height;
+		auto Atlas = Program.Atlas;
+		TransferAtlas(Writer, Atlas);
 	}
 	int32 InputCount = Program.NumericInputs.Num();
 	Writer << InputCount;
@@ -1342,9 +1421,9 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 			return false;
 		}
 	}
-	if (Program.SamplesAtlas())
+	if (Program.BaseUsesAtlas())
 	{
-		Reader << Program.AtlasTime << Program.AtlasRow << Program.AtlasHeight;
+		TransferAtlas(Reader, Program.Atlas);
 	}
 	int32 InputCount = 0;
 	Reader << InputCount;
