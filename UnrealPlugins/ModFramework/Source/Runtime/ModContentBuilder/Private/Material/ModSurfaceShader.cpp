@@ -208,7 +208,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 	return Layout.Textures[0].Index != INDEX_NONE;
 }
 
-FSHAHash SurfaceIdentity(const FSurfaceLayout& Layout, const FResourceSlot& Slot, int32 Quality,
+FSHAHash SurfaceIdentity(const FSurfaceLayout& Layout, const FResourceSlot& Slot, int32 Quality, int32 Path,
                          const SurfaceIR::FValues* Values)
 {
 	// The resource code hash still selects the original native library.
@@ -222,6 +222,10 @@ FSHAHash SurfaceIdentity(const FSurfaceLayout& Layout, const FResourceSlot& Slot
 	Hash.Update(int32(Layout.Feature));
 	Hash.Update(int32(Layout.Quality));
 	Hash.Update(Quality);
+	if (Slot.Version == SurfaceIR::ShadingPathVersion)
+	{
+		Hash.Update(Path);
+	}
 	if (Values)
 	{
 		Hash.Update(reinterpret_cast<const uint8*>(&Values->Color), ColorBytes);
@@ -823,7 +827,7 @@ bool WriteMap(FMemoryWriter& Writer, TArray<uint8>& Bytes, TConstArrayView<uint8
 } // namespace
 
 bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgram& Surface, const FResourceSlot& Slot,
-                       FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error)
+                       const SurfaceIR::FTarget& Target, int32 QualityLevel, TArray<uint8>& Out, FString& Error)
 {
 	const bool bTextureOnly = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
 	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind);
@@ -884,7 +888,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 		}
 		FString NativeFeature;
 		GetFeatureLevelName(Layout.Feature, NativeFeature);
-		if (!FeatureLevel.Equals(NativeFeature))
+		if (!Target.FeatureLevel.Equals(NativeFeature))
 		{
 			Error = TEXT("The surface shader feature level is unavailable.");
 			return false;
@@ -919,8 +923,8 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 		if (const FSurfaceLayout* Layout = Maps[Level])
 		{
 			FPreshaderImage& Preshaders = Edits[Level].Preshaders;
-			if (bExpression && !Preshaders.Prepare(Surface, FeatureLevel, Level, *Layout,
-			                                       Source.GetData() + Layout->ImageOffset, Error))
+			if (bExpression &&
+			    !Preshaders.Prepare(Surface, Target, Level, *Layout, Source.GetData() + Layout->ImageOffset, Error))
 			{
 				return false;
 			}
@@ -959,7 +963,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 		SurfaceIR::FValues Values;
 		if (!bTextureOnly)
 		{
-			if (!SurfaceIR::Evaluate(Surface, FeatureLevel, Quality, Values, Error))
+			if (!SurfaceIR::Evaluate(Surface, Target, Quality, Values, Error))
 			{
 				return false;
 			}
@@ -982,7 +986,8 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
 				return false;
 			}
 		}
-		const FSHAHash Id = SurfaceIdentity(Layout, Slot, Quality, bTextureOnly ? nullptr : &Values);
+		const FSHAHash Id =
+		    SurfaceIdentity(Layout, Slot, Quality, Target.Permutation(Quality).Path, bTextureOnly ? nullptr : &Values);
 		if (Id == FSHAHash() || Id == Layout.Identity)
 		{
 			Error = TEXT("The specialized material map has no distinct cooked identity.");

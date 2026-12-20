@@ -39,6 +39,11 @@ bool HasInputs(const FProgram& Program)
 // Graph validation rejects oversized programs and unknown opcodes.
 uint32 RequiredGraphVersion(const FProgram& Program)
 {
+	if (Program.Nodes.Num() <= MaxNodes &&
+	    Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op == EOperation::ShadingPath; }))
+	{
+		return ShadingPathVersion;
+	}
 	if (Program.Kind == EKind::SolidColor)
 	{
 		return SolidSurfaceVersion;
@@ -486,6 +491,7 @@ int32 Arity(EOperation Op)
 	case EOperation::Lerp:
 		return 3;
 	case EOperation::Feature:
+	case EOperation::ShadingPath:
 		return 4;
 	case EOperation::Quality:
 		return 5;
@@ -569,7 +575,8 @@ bool ValidGraph(const FProgram& Program)
 	for (int32 Index = Nodes.Num() - 1; Index >= 0; --Index)
 	{
 		const FNode& Node = Nodes[Index];
-		const bool bSwitch = Node.Op == EOperation::Feature || Node.Op == EOperation::Quality;
+		const bool bSwitch =
+		    Node.Op == EOperation::Feature || Node.Op == EOperation::Quality || Node.Op == EOperation::ShadingPath;
 		const int32 Count = Arity(Node.Op);
 		if (Count < 0 || !Used[Index] || (Node.Op == EOperation::Channels) != (Node.Channels != 0))
 		{
@@ -923,7 +930,7 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 
 // The preceding graph pass proved all operand indices. Work is linear
 // even when many branches share the same expression.
-bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FString& Error)
+bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out, FString& Error)
 {
 	TArray<FSample, TInlineAllocator<16>> Values;
 	Values.Reserve(Program.Nodes.Num());
@@ -933,10 +940,9 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 		FSample Result;
 		const auto& Inputs = Node.Inputs;
 		const int32 Count = Arity(Node.Op);
-		if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality)
+		if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality || Node.Op == EOperation::ShadingPath)
 		{
-			const int32 Choice = Inputs[Node.Op == EOperation::Feature ? Feature : Quality];
-			Result = Values[Choice == INDEX_NONE ? Inputs[0] : Choice];
+			Result = Values[SelectInput(Node, Permutation)];
 			++Result.Steps;
 		}
 		else if (!Count)
@@ -1021,11 +1027,13 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 
 bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 {
-	const bool bLibrary = IsLibraryVersion(RequiredGraphVersion(Program));
+	const uint32 Revision = RequiredGraphVersion(Program);
+	const bool bLibrary = IsLibraryVersion(Revision);
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	if ((bLibrary ? !Recipe || Recipe->bHasTexture != (Program.Kind == EKind::AdditiveTexture)
-	              : !ValidTemplate(Program.Template, Program.Kind)) ||
-	    !ValidMaps(Program, Recipe) || !ValidBindings(Program, bAllowSmallTable))
+	const bool bTemplate = bLibrary ? Recipe && UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
+	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
+	                                : ValidTemplate(Program.Template, Program.Kind);
+	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidBindings(Program, bAllowSmallTable))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -1049,16 +1057,26 @@ bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 	if (Program.Kind == EKind::AdditiveTexture && Program.Opacity == INDEX_NONE)
 	{
 		// The single tint has no quality or feature-level branches.
-		return Run(Program, 0, 0, Values, Error);
+		return Run(Program, {}, Values, Error);
 	}
-	// Inactive branches must also be valid on the receiving device.
+	// Validate defaults on their own and both rendering modes at each
+	// feature level. A user's current quality cannot hide a bad branch.
 	for (int32 Feature = 0; Feature <= 3; ++Feature)
 	{
 		for (int32 Quality = 0; Quality <= 4; ++Quality)
 		{
-			if (!Run(Program, Feature, Quality, Values, Error))
+			if (!Run(Program, {Feature, Quality, 0}, Values, Error))
 			{
 				return false;
+			}
+			if (Revision == ShadingPathVersion && Feature != 0)
+			{
+				const int32 Level = Quality == 0 ? 4 : Quality - 1;
+				if (!Run(Program, FPermutation::ForDevice(Feature, Level, false), Values, Error) ||
+				    !Run(Program, FPermutation::ForDevice(Feature, Level, true), Values, Error))
+				{
+					return false;
+				}
 			}
 		}
 	}
@@ -1106,7 +1124,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		// follow the texture path in the same table used by v7 and v9+.
 		if ((IsTintGraph(Slot.Version) && !WriteSymbol(Writer, Program.TextureParameter)) ||
 		    !WriteSymbol(Writer, Program.TexturePath) ||
-		    (Slot.Version == TextureSurfaceVersion && !WriteMaps(Writer, Program)))
+		    (IsLibraryVersion(Slot.Version) && !WriteMaps(Writer, Program)))
 		{
 			Error = TEXT("Cannot encode the material texture binding.");
 			return false;
@@ -1168,13 +1186,13 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	const bool bExpression = Slot.Version == ExpressionVersion;
 	const bool bAdditive = IsTintedVersion(Slot.Version);
 	const bool bNamed = Slot.Version == NamedVersion || bExpression || Slot.Version == AdditiveVersion;
-	const int32 Limit = Slot.Version == TextureSurfaceVersion ? MaxLibraryBytes
-	                    : bAdditiveGraph                      ? MaxAdditiveGraphBytes
-	                    : bAdditive                           ? MaxAdditiveBytes
-	                    : bMulti                              ? MaxMultiInputBytes
-	                    : bExpression                         ? MaxExpressionBytes
-	                    : bNamed                              ? MaxNamedBytes
-	                                                          : MaxProgramBytes;
+	const int32 Limit = IsLibraryVersion(Slot.Version) ? MaxLibraryBytes
+	                    : bAdditiveGraph               ? MaxAdditiveGraphBytes
+	                    : bAdditive                    ? MaxAdditiveBytes
+	                    : bMulti                       ? MaxMultiInputBytes
+	                    : bExpression                  ? MaxExpressionBytes
+	                    : bNamed                       ? MaxNamedBytes
+	                                                   : MaxProgramBytes;
 	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
 	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed && !bMulti) ||
 	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
@@ -1192,10 +1210,22 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		uint8 Kind = 0;
 		Reader << Kind;
 		Program.Kind = static_cast<EKind>(Kind);
-		if (bAdditive
-		        ? Program.Kind != (Slot.Version == SolidSurfaceVersion ? EKind::SolidColor : EKind::AdditiveTexture)
-		        : (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
-		           !((bNamed || bMulti) && Program.Kind == EKind::Lit)))
+		bool bSupported;
+		if (Slot.Version == ShadingPathVersion)
+		{
+			bSupported = UsesTint(Program.Kind);
+		}
+		else if (bAdditive)
+		{
+			bSupported =
+			    Program.Kind == (Slot.Version == SolidSurfaceVersion ? EKind::SolidColor : EKind::AdditiveTexture);
+		}
+		else
+		{
+			bSupported = Program.Kind == EKind::UnlitColor || Program.Kind == EKind::UnlitTexture ||
+			             ((bNamed || bMulti) && Program.Kind == EKind::Lit);
+		}
+		if (!bSupported)
 		{
 			Error = TEXT("Unknown surface kind for this protocol revision.");
 			return false;
@@ -1220,7 +1250,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	{
 		if ((bAdditiveGraph && !ReadSymbol(Reader, Program.TextureParameter)) ||
 		    !ReadSymbol(Reader, Program.TexturePath, true) ||
-		    (Slot.Version == TextureSurfaceVersion && !ReadMaps(Reader, Program)))
+		    (IsLibraryVersion(Slot.Version) && !ReadMaps(Reader, Program)))
 		{
 			Error = TEXT("Invalid portable surface texture binding.");
 			return false;
@@ -1303,18 +1333,24 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	return true;
 }
 
-bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out, FString& Error)
+bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel, FValues& Out, FString& Error)
 {
-	const int32 Feature = FeatureLevel == TEXT("ES3_1") ? 1
-	                      : FeatureLevel == TEXT("SM5") ? 2
-	                      : FeatureLevel == TEXT("SM6") ? 3
-	                                                    : 0;
-	if (!Feature || QualityLevel < 0 || QualityLevel > 4 ||
-	    !ValidBindings(Program, RequiredGraphVersion(Program) != 0) || !ValidGraph(Program))
+	const auto Permutation = Target.Permutation(QualityLevel);
+	if (!Permutation.Feature || !ValidBindings(Program, RequiredGraphVersion(Program) != 0) || !ValidGraph(Program))
 	{
 		Error = TEXT("The requested surface permutation cannot be evaluated.");
 		return false;
 	}
-	return Run(Program, Feature, (QualityLevel + 1) % 5, Out, Error);
+	return Run(Program, Permutation, Out, Error);
+}
+
+bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out, FString& Error)
+{
+	if (RequiredGraphVersion(Program) == ShadingPathVersion)
+	{
+		Error = TEXT("A shading path switch requires the target renderer settings.");
+		return false;
+	}
+	return Evaluate(Program, FTarget{FeatureLevel, false}, QualityLevel, Out, Error);
 }
 } // namespace ModContent::SurfaceIR

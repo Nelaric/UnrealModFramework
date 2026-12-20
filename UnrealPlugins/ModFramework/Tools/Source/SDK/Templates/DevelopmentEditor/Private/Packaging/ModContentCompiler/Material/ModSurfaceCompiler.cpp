@@ -3,6 +3,7 @@
  * @brief Compiles lit and emissive inputs without choosing a target RHI.
  */
 #include "ModSurfaceCompiler.h"
+#include "ModMaterialTemplate.h"
 #include "ModSurfaceFunctions.h"
 
 #include "Material/ModMaterialProgram.h"
@@ -54,6 +55,7 @@
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
+#include "Materials/MaterialExpressionShadingPathSwitch.h"
 #include "Materials/MaterialExpressionRound.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -216,17 +218,21 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 	{
 		Sample = Exact<UMaterialExpressionTextureSample>(Pin.Expression);
 	}
+	// When Tex is connected, UE obtains the texture and sampler type
+	// from that expression. The sampling options still come from Sample.
+	const UMaterialExpressionTextureBase* Source = Object ? Object : Sample;
 	if (!Sample || (Sample->Coordinates.Expression && !bIdentityUV) ||
 	    bool(Sample->TextureObject.Expression) != bool(Object) || Sample->MipValue.Expression ||
 	    Sample->CoordinatesDX.Expression || Sample->CoordinatesDY.Expression ||
-	    Sample->AutomaticViewMipBiasValue.Expression || Sample->ConstCoordinate != 0 ||
-	    Sample->SamplerType != Required || Sample->SamplerSource != SSM_FromTextureAsset ||
-	    Sample->MipValueMode != TMVM_None || Sample->GatherMode != TGM_None || !Sample->AutomaticViewMipBias)
+	    Sample->AutomaticViewMipBiasValue.Expression ||
+	    (!Sample->Coordinates.Expression && Sample->ConstCoordinate != 0) || Source->SamplerType != Required ||
+	    Sample->SamplerSource != SSM_FromTextureAsset || Sample->MipValueMode != TMVM_None ||
+	    Sample->GatherMode != TGM_None || !Sample->AutomaticViewMipBias)
 	{
 		return nullptr;
 	}
 
-	const UTexture* Texture = Object ? Object->Texture.Get() : Sample->Texture.Get();
+	const UTexture* Texture = Source->Texture.Get();
 	if (!IsValid(Texture) || Texture->GetClass() != UTexture2D::StaticClass() ||
 	    (!bIdentityUV && References[0].Get() != Texture) || bool(Texture->SRGB) != (Required == SAMPLERTYPE_Color) ||
 	    Texture->VirtualTextureStreaming || Texture->Availability != ETextureAvailability::GPU ||
@@ -562,17 +568,8 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 		return false;
 	}
 	const auto& Inputs = *Material.GetEditorOnlyData();
-	// A TextureSample fed by a texture object may also contribute a
-	// single null reference for its disconnected default texture.
-	const auto References = Material.GetReferencedTextures();
-	const int32 Bound = References.Num() - int32(References.Contains(nullptr));
-	Requested.bHasTexture = Bound > 0;
 	Requested.bNormal = Requested.bLit && Inputs.Normal.Expression;
 	Requested.bORM = Requested.bLit && Inputs.Metallic.Expression && Inputs.AmbientOcclusion.Expression;
-	if (Bound != int32(Requested.bHasTexture) + int32(Requested.bNormal) + int32(Requested.bORM))
-	{
-		return false;
-	}
 	const UMaterial& Defaults = *GetDefault<UMaterial>();
 	bool bTransparent = false;
 	switch (Material.BlendMode)
@@ -652,6 +649,47 @@ public:
 		}
 		Out.Nodes = MoveTemp(Nodes);
 		return CaptureNumericInputs(Material.GetCachedExpressionData(), Out);
+	}
+
+	// UE inventories every referenced texture, including defaults hidden
+	// by function arguments. Preserve the order of live textures and emit
+	// the exact same indices in the shader program and object cache.
+	bool BindTextures(const UMaterial& Material, FProgram& Program, FCompiledMaterial& Compiled) const
+	{
+		const auto References = Material.GetReferencedTextures();
+		if (Program.Kind == EKind::SolidColor)
+		{
+			return References.IsEmpty();
+		}
+
+		FSurfaceLayout Layout;
+		if (References.Num() > MaxNodes ||
+		    !Layout.Resolve(References.Num(), Program.TextureIndex, Program.Normal.Index, Program.ORM.Index))
+		{
+			return false;
+		}
+		if (References.Num() == Layout.Count)
+		{
+			return true;
+		}
+		int32 Next = 0;
+		for (int32 I = 0; I < References.Num(); ++I)
+		{
+			if (Next < Layout.Count && Layout.Source[Next] == I)
+			{
+				++Next;
+			}
+			else if (!Overridden.Contains(References[I].Get()))
+			{
+				return false;
+			}
+		}
+
+		Program.TextureIndex = Layout.Color;
+		Program.Normal.Index = Layout.Normal;
+		Program.ORM.Index = Layout.Masks;
+		Compiled.Layout = Layout;
+		return true;
 	}
 
 private:
@@ -797,7 +835,21 @@ private:
 			{
 				return nullptr;
 			}
+			const FExpressionInput* Preview = &Param->Preview;
+			FInvocation* Definition = Graph.Current;
 			Pin = Graph.Bind(*Param);
+			if (Pin && Pin != Preview && Expected == FunctionInput_Texture2D && Preview->Expression)
+			{
+				// The preview is a node in the function, while the actual
+				// texture pin now belongs to its caller.
+				TGuardValue<FInvocation*> Scope(Graph.Current, Definition);
+				const auto* Default = Trace(*Preview);
+				const auto* Fallback = Default ? Exact<UMaterialExpressionTextureObject>(Default->Expression) : nullptr;
+				if (Fallback && FullOutput(*Default))
+				{
+					Overridden.Add(Fallback->Texture.Get());
+				}
+			}
 			if (!Pin || !Pin->Expression)
 			{
 				return nullptr;
@@ -815,7 +867,7 @@ private:
 			{
 				return Ordinal;
 			}
-			Ordinal += int32(Entry.Get() != nullptr);
+			++Ordinal;
 		}
 		return INDEX_NONE;
 	}
@@ -875,12 +927,12 @@ private:
 			{
 				Object = Exact<UMaterialExpressionTextureObjectParameter>(Source->Expression);
 			}
-			if (!Object || Object->SamplerType != Type)
+			if (!Object)
 			{
 				return nullptr;
 			}
 			Consumed.Add(Object);
-			bExternalSampler = true;
+			Overridden.Add(Sample->Texture.Get());
 		}
 		FExpressionInput RGB;
 		RGB.Expression = Pin.Expression;
@@ -985,8 +1037,122 @@ private:
 		return Factors.Sample != nullptr;
 	}
 
-	// Only multiply may move across the sample boundary. Addition, lerp
-	// and all other arithmetic stay inside the numeric expression tree.
+	// The portable program uses a fixed order for feature levels and
+	// UE's native order for quality levels. Missing overrides inherit pin 0.
+	struct FSwitchInputs
+	{
+		EOperation Op = EOperation::Feature;
+		const FExpressionInput* Pins[5] = {};
+
+		bool Read(const UMaterialExpression* Expression)
+		{
+			if (const auto* Feature = Exact<UMaterialExpressionFeatureLevelSwitch>(Expression))
+			{
+				for (int32 I = 0; I < ERHIFeatureLevel::Num; ++I)
+				{
+					if (I != ERHIFeatureLevel::ES3_1 && I != ERHIFeatureLevel::SM5 && I != ERHIFeatureLevel::SM6 &&
+					    Feature->Inputs[I].Expression)
+					{
+						return false;
+					}
+				}
+				Op = EOperation::Feature;
+				Pins[0] = &Feature->Default;
+				Pins[1] = &Feature->Inputs[ERHIFeatureLevel::ES3_1];
+				Pins[2] = &Feature->Inputs[ERHIFeatureLevel::SM5];
+				Pins[3] = &Feature->Inputs[ERHIFeatureLevel::SM6];
+			}
+			else if (const auto* Path = Exact<UMaterialExpressionShadingPathSwitch>(Expression))
+			{
+				static_assert(ERHIShadingPath::Num == 3);
+				Op = EOperation::ShadingPath;
+				Pins[0] = &Path->Default;
+				Pins[1] = &Path->Inputs[ERHIShadingPath::Mobile];
+				Pins[2] = &Path->Inputs[ERHIShadingPath::Deferred];
+				Pins[3] = &Path->Inputs[ERHIShadingPath::Forward];
+			}
+			else if (const auto* Quality = Exact<UMaterialExpressionQualitySwitch>(Expression))
+			{
+				static_assert(EMaterialQualityLevel::Num == 4);
+				Op = EOperation::Quality;
+				Pins[0] = &Quality->Default;
+				for (int32 I = 0; I < EMaterialQualityLevel::Num; ++I)
+				{
+					Pins[I + 1] = &Quality->Inputs[I];
+				}
+			}
+			else
+			{
+				return false;
+			}
+			return Pins[0]->Expression != nullptr;
+		}
+	};
+
+	// Each sample has already passed the UV0 and sampler checks. Two
+	// unparameterized reads can share their source, but different parameter
+	// bindings must stay distinct even if their defaults are the same.
+	static bool SameSample(const UMaterialExpressionTextureBase* A, const UMaterialExpressionTextureBase* B)
+	{
+		return A == B || (A && B && A->Texture == B->Texture && !TextureParameter(A) && !TextureParameter(B));
+	}
+
+	bool SwitchFactors(const UMaterial& Material, const FSwitchInputs& Switch, bool bAlpha, FFactors& Out, int32 Level)
+	{
+		FFactors Branches[UE_ARRAY_COUNT(Switch.Pins)];
+		bool bHasUniform = false;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+		{
+			const auto* Pin = Switch.Pins[I];
+			if (!Pin || !Pin->Expression)
+			{
+				continue;
+			}
+			auto& Value = Branches[I];
+			if (!FactorsFor(Material, *Pin, 1.f, bAlpha, Value, Level + 1) ||
+			    !SameSample(Value.Sample, Branches[0].Sample) || Value.bParticle != Branches[0].bParticle)
+			{
+				return false;
+			}
+			bHasUniform |= Value.Uniform != INDEX_NONE;
+		}
+
+		Out = Branches[0];
+		if (!bHasUniform)
+		{
+			// A pure sample stays a pure sample, including a masked alpha.
+			return true;
+		}
+		FNode Node;
+		Node.Op = Switch.Op;
+		int32 Identity = INDEX_NONE;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+		{
+			if (Switch.Pins[I] && Switch.Pins[I]->Expression)
+			{
+				int32 Value = Branches[I].Uniform;
+				if (Value == INDEX_NONE)
+				{
+					// A bare sample has unit tint, not the default arm's tint.
+					if (Identity == INDEX_NONE)
+					{
+						Identity = Scalar(1.f);
+						if (Identity == INDEX_NONE)
+						{
+							return false;
+						}
+					}
+					Value = Identity;
+				}
+				Node.Inputs[I] = Value;
+			}
+		}
+		Out.Uniform = Append(Node);
+		return Out.Uniform != INDEX_NONE;
+	}
+
+	// A switch may move across the sample boundary only when all
+	// branches use the same texture and particle channels.
 	bool FactorsFor(const UMaterial& Material, const FExpressionInput& Input, float Default, bool bAlpha, FFactors& Out,
 	                int32 Level)
 	{
@@ -1048,6 +1214,14 @@ private:
 			Out.bParticle = true;
 			return true;
 		}
+		FSwitchInputs Switch;
+		if ((!Material.GetReferencedTextures().IsEmpty() ||
+		     !Material.GetCachedExpressionData().ReferencedExternalCodeExpressionClasses.IsEmpty()) &&
+		    Switch.Read(Expression))
+		{
+			Consumed.Add(Expression);
+			return FullOutput(*Pin) && SwitchFactors(Material, Switch, bAlpha, Out, Level);
+		}
 		if (const auto* Product = Exact<UMaterialExpressionMultiply>(Expression))
 		{
 			FFactors Left, Right;
@@ -1100,10 +1274,7 @@ private:
 				return false;
 			}
 		}
-		if (Requested.bHasTexture != (RGB.Sample != nullptr))
-		{
-			return false;
-		}
+		Requested.bHasTexture = RGB.Sample != nullptr;
 		Out.Kind = Requested.bHasTexture ? EKind::AdditiveTexture : EKind::SolidColor;
 		Requested.bParticle = RGB.bParticle;
 		Out.Color = RGB.Uniform == INDEX_NONE ? Scalar(1.0f) : RGB.Uniform;
@@ -1113,7 +1284,7 @@ private:
 			if (Requested.bHasTexture)
 			{
 				if (Mask.UseConstant || !FactorsFor(Material, Mask, 1.0f, true, Alpha, 0) ||
-				    Alpha.Sample != RGB.Sample || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
+				    !SameSample(Alpha.Sample, RGB.Sample) || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
 				{
 					return false;
 				}
@@ -1149,7 +1320,8 @@ private:
 			const float Default =
 			    Opacity.UseConstant ? Opacity.Constant : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
 			if ((Opacity.Expression && Opacity.UseConstant) ||
-			    !FactorsFor(Material, Opacity, Default, true, Alpha, 0) || (Alpha.Sample && Alpha.Sample != RGB.Sample))
+			    !FactorsFor(Material, Opacity, Default, true, Alpha, 0) ||
+			    (Alpha.Sample && !SameSample(Alpha.Sample, RGB.Sample)))
 			{
 				return false;
 			}
@@ -1160,10 +1332,6 @@ private:
 		else if (Out.Opacity == INDEX_NONE)
 		{
 			Out.Opacity = Scalar(1.0f);
-		}
-		if (!bExternalSampler && Material.GetReferencedTextures().Contains(nullptr))
-		{
-			return false;
 		}
 		const auto* Parameter = TextureParameter(RGB.Sample);
 		const auto& Cache = Material.GetCachedExpressionData();
@@ -1378,6 +1546,7 @@ private:
 		case EOperation::Append:
 			return First + Read(Node.Inputs[1]);
 		case EOperation::Quality:
+		case EOperation::ShadingPath:
 		case EOperation::Feature:
 			for (const int32 Branch : Node.Inputs)
 			{
@@ -1691,53 +1860,23 @@ private:
 		           : Append(Node);
 	}
 
-	bool Branch(const FExpressionInput& Pin, int32& Out)
-	{
-		if (!Pin.Expression)
-		{
-			Out = INDEX_NONE;
-			return true;
-		}
-		Out = ExpressionIndex(Pin, EPin::Operand);
-		return Out != INDEX_NONE;
-	}
-
-	int32 FeatureSwitch(const UMaterialExpressionFeatureLevelSwitch& Expression)
+	int32 NumericSwitch(const FSwitchInputs& Switch)
 	{
 		FNode Node;
-		Node.Op = EOperation::Feature;
-		Node.Inputs[0] = ExpressionIndex(Expression.Default, EPin::Operand);
-		for (int32 I = 0; I < ERHIFeatureLevel::Num; ++I)
+		Node.Op = Switch.Op;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
-			if (I != ERHIFeatureLevel::ES3_1 && I != ERHIFeatureLevel::SM5 && I != ERHIFeatureLevel::SM6 &&
-			    Expression.Inputs[I].Expression)
+			const auto* Pin = Switch.Pins[I];
+			if (Pin && Pin->Expression)
 			{
-				return INDEX_NONE;
+				Node.Inputs[I] = ExpressionIndex(*Pin, EPin::Operand);
+				if (Node.Inputs[I] == INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
 			}
-		}
-		if (Node.Inputs[0] == INDEX_NONE || !Branch(Expression.Inputs[ERHIFeatureLevel::ES3_1], Node.Inputs[1]) ||
-		    !Branch(Expression.Inputs[ERHIFeatureLevel::SM5], Node.Inputs[2]) ||
-		    !Branch(Expression.Inputs[ERHIFeatureLevel::SM6], Node.Inputs[3]))
-		{
-			return INDEX_NONE;
 		}
 		return Append(Node);
-	}
-
-	int32 QualitySwitch(const UMaterialExpressionQualitySwitch& Expression)
-	{
-		static_assert(EMaterialQualityLevel::Num == 4);
-		FNode Node;
-		Node.Op = EOperation::Quality;
-		Node.Inputs[0] = ExpressionIndex(Expression.Default, EPin::Operand);
-		for (int32 I = 0; I < EMaterialQualityLevel::Num; ++I)
-		{
-			if (!Branch(Expression.Inputs[I], Node.Inputs[I + 1]))
-			{
-				return INDEX_NONE;
-			}
-		}
-		return Node.Inputs[0] == INDEX_NONE ? INDEX_NONE : Append(Node);
 	}
 
 	int32 Emit(const UMaterialExpression* Expression)
@@ -1893,13 +2032,10 @@ private:
 		{
 			return Interpolate(*Value);
 		}
-		if (const auto* Value = Exact<UMaterialExpressionFeatureLevelSwitch>(Expression))
+		FSwitchInputs Switch;
+		if (Switch.Read(Expression))
 		{
-			return FeatureSwitch(*Value);
-		}
-		if (const auto* Value = Exact<UMaterialExpressionQualitySwitch>(Expression))
-		{
-			return QualitySwitch(*Value);
+			return NumericSwitch(Switch);
 		}
 		// Several expression classes do not export StaticClass in UE 5.6.
 		const FString ClassPath = Expression->GetClass()->GetPathName();
@@ -2028,7 +2164,7 @@ private:
 
 	TArray<const UMaterialExpression*, TInlineAllocator<4>> Parameters;
 	bool bIndirect = false;
-	bool bExternalSampler = false;
+	TSet<const UObject*> Overridden;
 	int32 Depth = 0;
 	int32 FactorBudget = MaxExpressionSteps;
 	TSet<const UMaterialExpression*> Consumed;
@@ -2122,21 +2258,22 @@ static bool CompileOriginalSurface(UMaterial& Material, ModContent::FResourceSlo
 	}
 	return ModContent::SurfaceIR::Encode(Program, Slot, Error);
 }
-bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FString& Error)
+bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& Error)
 {
 	// Keep the smaller established formats for all previously supported
 	// graphs. Resolve additional surface recipes only when needed.
 	FString Original;
 	const bool bFunctions = !Material.GetCachedExpressionData().FunctionInfos.IsEmpty();
-	if (!bFunctions && CompileOriginalSurface(Material, Slot, Original))
+	if (!bFunctions && CompileOriginalSurface(Material, Compiled.Slot, Original))
 	{
 		return true;
 	}
 	ModContent::SurfaceIR::FProgram Program;
 	Program.Kind = ModContent::SurfaceIR::EKind::AdditiveTexture;
-	if (SurfaceCompilation::FCompiler().Compile(Material, Program, true))
+	SurfaceCompilation::FCompiler Compiler;
+	if (Compiler.Compile(Material, Program, true) && Compiler.BindTextures(Material, Program, Compiled))
 	{
-		return ModContent::SurfaceIR::Encode(Program, Slot, Error);
+		return ModContent::SurfaceIR::Encode(Program, Compiled.Slot, Error);
 	}
 	Error = bFunctions ? TEXT("Cannot expand this material function into a supported surface. Check the function "
 	                          "inputs, outputs and shader operations.")

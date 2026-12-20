@@ -13,7 +13,7 @@ namespace ModContent::MaterialMaps
  * @details Additive surfaces combine tint and opacity in one program.
  * Both roots and the final append share one expansion budget.
  * @param Surface Validated portable expression graph and parameter leaves.
- * @param FeatureLevel Target shader feature level.
+ * @param Target Host feature level and rendering path settings.
  * @param QualityLevel UE material quality index, or four for Default.
  * @param VectorParameterIndex Captured host index for the color parameter.
  * @param ScalarParameterIndex Captured host index for the scalar parameter.
@@ -25,7 +25,7 @@ namespace ModContent::MaterialMaps
  * @validation The native parameter indices come from the host. Only
  * bounded numeric instructions are generated from the portable nodes.
  */
-bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView FeatureLevel, int32 QualityLevel,
+bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 VectorParameterIndex, int32 ScalarParameterIndex, int32 FirstInputIndex,
                               TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error);
 } // namespace ModContent::MaterialMaps

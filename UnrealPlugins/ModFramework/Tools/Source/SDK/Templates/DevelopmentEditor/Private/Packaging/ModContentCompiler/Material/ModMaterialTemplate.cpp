@@ -313,9 +313,10 @@ bool MatchProgram(UMaterialInterface& Candidate, const TArray<uint8>& Graph, con
 }
 } // namespace MaterialGraph
 
-bool ResolveMaterialTemplate(UMaterialInterface& Material, ModContent::FResourceSlot& Slot, FString& Error)
+bool ResolveMaterialTemplate(UMaterialInterface& Material, FCompiledMaterial& Compiled, FString& Error)
 {
 	using namespace MaterialGraph;
+	Compiled.Layout = {};
 	TArray<uint8> Graph;
 	if (!EncodeGraph(Material, Graph))
 	{
@@ -335,7 +336,7 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, ModContent::FResource
 	const auto Resident = ResidentTemplates(Material, Roots);
 	for (UMaterialInterface* Candidate : Resident)
 	{
-		if (MatchProgram(*Candidate, Graph, Bindings, Slot, bMatchedGraph))
+		if (MatchProgram(*Candidate, Graph, Bindings, Compiled.Slot, bMatchedGraph))
 		{
 			return true;
 		}
@@ -356,7 +357,8 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, ModContent::FResource
 		}
 		auto* Candidate = Cast<UMaterialInterface>(Asset.GetAsset());
 		if (Candidate && Candidate->GetPathName() == Asset.GetObjectPathString() &&
-		    Eligible(Material, *Candidate, Roots) && MatchProgram(*Candidate, Graph, Bindings, Slot, bMatchedGraph))
+		    Eligible(Material, *Candidate, Roots) &&
+		    MatchProgram(*Candidate, Graph, Bindings, Compiled.Slot, bMatchedGraph))
 		{
 			return true;
 		}
@@ -364,7 +366,7 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, ModContent::FResource
 	if (!bMatchedGraph && Material.GetClass() == UMaterial::StaticClass())
 	{
 		FString Reason;
-		if (CompileSurface(static_cast<UMaterial&>(Material), Slot, Reason))
+		if (CompileSurface(static_cast<UMaterial&>(Material), Compiled, Reason))
 		{
 			return true;
 		}

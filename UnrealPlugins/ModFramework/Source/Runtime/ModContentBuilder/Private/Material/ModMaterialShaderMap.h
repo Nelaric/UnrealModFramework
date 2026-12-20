@@ -187,7 +187,7 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
  * @param TemplateProgram Selected and authenticated host shader variants.
  * @param Surface Decoded portable expressions and template bindings.
  * @param Slot Original portable input used to derive an independent ID.
- * @param FeatureLevel Active target feature level.
+ * @param Target Host feature level and rendering path settings.
  * @param QualityLevel Active target quality for universal variants.
  * @param Out Receives only the complete specialized stream.
  * @param Error Receives a diagnostic on failure.
@@ -195,7 +195,7 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
  * @return True if each requested permutation could be specialized.
  */
 bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgram& Surface, const FResourceSlot& Slot,
-                       FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error);
+                       const SurfaceIR::FTarget& Target, int32 QualityLevel, TArray<uint8>& Out, FString& Error);
 
 /** @brief Computes the native resource hash, including shader order.
  * @param Resource Resident library or inline shader resources.

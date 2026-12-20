@@ -14,6 +14,7 @@
 #include "ModDerivedData.h"
 #include "RHI.h"
 #include "RHIStrings.h"
+#include "RenderUtils.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/Package.h"
 #include "UnrealEngine.h"
@@ -27,6 +28,7 @@ struct FMaterialMapCatalog
 	FString Identity;
 	FName Platform;
 	int32 QualityLevel = INDEX_NONE;
+	bool bForwardShading = false;
 };
 
 namespace MaterialMaps
@@ -231,7 +233,8 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 	Keys.Sort();
 	// The active runtime quality can affect which native maps the
 	// host retains. Bind that choice before cache lookup.
-	TArray<FString> Fields{TEXT("UMF.MaterialMaps.8"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel)};
+	TArray<FString> Fields{TEXT("UMF.MaterialMaps.9"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel),
+	                       LexToString(Catalog.bForwardShading)};
 	for (const FString& Key : Keys)
 	{
 		const FProgram& Program = Catalog.Programs.FindChecked(Key);
@@ -286,6 +289,8 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 	}
 	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>();
 	Catalog->Platform = FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform);
+	// Use the same platform query as ShadingPathSwitch while still on the game thread.
+	Catalog->bForwardShading = IsForwardShadingEnabled(GMaxRHIShaderPlatform);
 	// Sample the same cached setting as UMaterial::GetMaterialResource,
 	// after streaming and before transferring the maps to the worker.
 	Catalog->QualityLevel = static_cast<int32>(GetCachedScalabilityCVars().MaterialQualityLevel);
@@ -424,8 +429,9 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 			Error = TEXT("No active material quality is available for the portable surface.");
 			return false;
 		}
-		if (!MaterialMaps::SpecializeSurface(*Program, Selection.Surface, Slot, Profile.FeatureLevel,
-		                                     Catalog.QualityLevel, Result.Bytes, Error))
+		const SurfaceIR::FTarget Target{Profile.FeatureLevel, Catalog.bForwardShading};
+		if (!MaterialMaps::SpecializeSurface(*Program, Selection.Surface, Slot, Target, Catalog.QualityLevel,
+		                                     Result.Bytes, Error))
 		{
 			return false;
 		}
