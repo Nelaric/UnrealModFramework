@@ -4,16 +4,18 @@
  */
 #pragma once
 
-#include "ModPortableContent.h"
+#include "CoreMinimal.h"
 
 class UMaterial;
 
 /// SDK material serialization.
 namespace Mod::Editor
 {
+struct FCompiledMaterial;
+
 /** @brief Compiles a lit or emissive surface against its installed shader.
  * @param Material Authored base material with editor expressions.
- * @param Slot Receives the symbolic template and expressions.
+ * @param Compiled Receives the template, expressions and bindings.
  * @param Error Receives a diagnostic on failure.
  * @pre Called on the editor game thread.
  * @details Numeric outputs share expression nodes. Channel selections
@@ -23,5 +25,5 @@ namespace Mod::Editor
  * quality branch.
  * @return True if the template can represent the complete material.
  */
-bool CompileSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FString& Error);
+bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& Error);
 } // namespace Mod::Editor

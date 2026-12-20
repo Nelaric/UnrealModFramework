@@ -118,10 +118,10 @@ public:
 	}
 };
 
-// Texture objects can leave a null default sample in the UE cache. Only
-// the non-null textures take up physical binding slots in SurfaceIR. Emit
-// the same UE 5.6 fields as UMaterialInterface on a private copy here.
-bool SerializeBoundTextures(UMaterialInterface& Material, FArchive& Properties, FString& Error)
+// Emit UE 5.6's material cache with the exact live texture table selected
+// by the compiler. All parameter defaults keep their own original order.
+bool SerializeBoundTextures(UMaterialInterface& Material, FArchive& Properties, const FSurfaceLayout& Layout,
+                            FString& Error)
 {
 	auto* CacheType = FindObject<UScriptStruct>(nullptr, TEXT("/Script/Engine.MaterialCachedExpressionData"));
 	if (!CacheType || CacheType->GetStructureSize() != sizeof(FMaterialCachedExpressionData))
@@ -131,10 +131,11 @@ bool SerializeBoundTextures(UMaterialInterface& Material, FArchive& Properties, 
 	}
 
 	FMaterialCachedExpressionData Bound = Material.GetCachedExpressionData();
-	if (Bound.ReferencedTextures.Remove(nullptr) != 1 || Bound.ReferencedTextures.IsEmpty())
+	const auto References = Material.GetReferencedTextures();
+	Bound.ReferencedTextures.Reset(Layout.Count);
+	for (int32 I = 0; I < Layout.Count; ++I)
 	{
-		Error = TEXT("Unexpected texture object bindings on ") + Material.GetPathName();
-		return false;
+		Bound.ReferencedTextures.Add(References[Layout.Source[I]]);
 	}
 	Material.bIncludedInBaseGame = Properties.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No;
 	Material.UObject::Serialize(Properties);
@@ -149,8 +150,8 @@ bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceCon
                               TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource, FString& Error)
 {
 	const bool bNeedsProgram = !Instance || Instance->bHasStaticPermutationResource;
-	ModContent::FResourceSlot Slot;
-	if (bNeedsProgram && !ResolveMaterialTemplate(Material, Slot, Error))
+	FCompiledMaterial Compiled;
+	if (bNeedsProgram && !ResolveMaterialTemplate(Material, Compiled, Error))
 	{
 		return false;
 	}
@@ -167,10 +168,10 @@ bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceCon
 	// stream. Its version context is also needed by the instance cache.
 	Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
-	const bool bSurface = !Instance && ModContent::SurfaceIR::IsLibraryVersion(Slot.Version);
-	if (bSurface && Material.GetReferencedTextures().Contains(nullptr))
+	const bool bSurface = !Instance && ModContent::SurfaceIR::IsLibraryVersion(Compiled.Slot.Version);
+	if (bSurface && Compiled.Layout.Count > 0)
 	{
-		if (!SerializeBoundTextures(Material, Properties, Error))
+		if (!SerializeBoundTextures(Material, Properties, Compiled.Layout, Error))
 		{
 			return false;
 		}
@@ -194,7 +195,7 @@ bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceCon
 	}
 	// Parameter-only instances inherit the parent program and end at
 	// the cache. Even an empty local shader array would shift the stream.
-	return !bNeedsProgram || AddResource(MoveTemp(Slot));
+	return !bNeedsProgram || AddResource(MoveTemp(Compiled.Slot));
 }
 } // namespace MaterialCompilation
 

@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ModPortableContent.h"
+#include "Material/ModSurfacePermutation.h"
 
 /// Platform-independent surface expressions shared by SDK and host.
 namespace ModContent::SurfaceIR
@@ -45,13 +46,17 @@ inline constexpr uint32 TextureSurfaceVersion = 12;
 /// Revision for RGB and a scalar with no texture or sampler dependency.
 inline constexpr uint32 SolidSurfaceVersion = 13;
 
+/// Library surfaces with a runtime choice of rendering path.
+inline constexpr uint32 ShadingPathVersion = 14;
+
 /** @brief Distinguishes the built-in library from legacy engine imports.
  * @param SlotVersion Material resource revision.
  * @return True when the slot has a one-byte library selector.
  */
 inline constexpr bool IsLibraryVersion(uint32 SlotVersion)
 {
-	return SlotVersion == TextureSurfaceVersion || SlotVersion == SolidSurfaceVersion;
+	return SlotVersion == TextureSurfaceVersion || SlotVersion == SolidSurfaceVersion ||
+	       SlotVersion == ShadingPathVersion;
 }
 
 /** @brief Identifies paired RGB and scalar expression streams.
@@ -202,7 +207,9 @@ enum class EOperation : uint8
 	/// Signed remainder with a fixed scalar or equal-width divisor.
 	Fmod,
 	/// Componentwise square root of a nonnegative input.
-	Sqrt
+	Sqrt,
+	/// Default, mobile, deferred and forward rendering inputs.
+	ShadingPath
 };
 
 /// A single node in evaluation order. Edges only point backwards.
@@ -217,6 +224,41 @@ struct FNode
 	/// Channels mask in RGBA order, with R in bit zero. Zero otherwise.
 	uint8 Channels = 0;
 };
+
+/// Immutable renderer settings captured before worker-side specialization.
+struct FTarget
+{
+	/// Name of the active feature level.
+	FStringView FeatureLevel;
+	/// The host shader platform's forward rendering setting.
+	bool bForwardShading;
+
+	/** @brief Resolves a target for a single compiled shader variant.
+	 * @param QualityLevel Validated engine quality or universal map.
+	 * @return Device pins. Feature zero indicates an unsupported RHI.
+	 */
+	FPermutation Permutation(int32 QualityLevel) const
+	{
+		const int32 Feature = FeatureLevel == TEXT("ES3_1") ? 1
+		                      : FeatureLevel == TEXT("SM5") ? 2
+		                      : FeatureLevel == TEXT("SM6") ? 3
+		                                                    : 0;
+		return FPermutation::ForDevice(Feature, QualityLevel, bForwardShading);
+	}
+};
+
+/** @brief Resolves a switch in a graph validated by the decoder.
+ * @param Node A feature, shading path or quality switch.
+ * @param Permutation Pins for this shader variant.
+ * @return The chosen operand, including fallback to the default.
+ */
+inline int32 SelectInput(const FNode& Node, const FPermutation& Permutation)
+{
+	const int32 Pin = Node.Op == EOperation::Feature   ? Permutation.Feature
+	                  : Node.Op == EOperation::Quality ? Permutation.Quality
+	                                                   : Permutation.Path;
+	return FPermutation::Select(Node.Inputs, Pin);
+}
 
 /// An overridable literal. Its node determines the parameter type.
 struct FNumericInput
@@ -302,7 +344,18 @@ MODCONTENTFORMAT_API bool Encode(const FProgram& Program, FResourceSlot& Out, FS
  */
 MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error);
 
-/** @brief Specializes a surface for a host shader permutation.
+/** @brief Evaluates the graph using the target renderer's switch pins.
+ * @param Program Validated portable graph.
+ * @param Target Renderer settings supplied by the installed game.
+ * @param QualityLevel UE quality index or four for the default.
+ * @param Out Receives the specialized uniform values.
+ * @param Error Receives a diagnostic on failure.
+ * @return True for a valid graph and device selection.
+ */
+MODCONTENTFORMAT_API bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel, FValues& Out,
+                                   FString& Error);
+
+/** @brief Evaluates older graphs without rendering path switches.
  * @param Program Decoded expression sequence.
  * @param FeatureLevel Active feature level name.
  * @param QualityLevel UE quality index or four for the default branch.
