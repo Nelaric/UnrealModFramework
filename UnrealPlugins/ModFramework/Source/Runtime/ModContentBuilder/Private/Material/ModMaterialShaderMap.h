@@ -115,6 +115,8 @@ struct FSurfaceLayout
 	FPreshaderLayout Preshaders;
 	/// Shader input fields and the groups that populate their names.
 	FSurfaceNamePatch Names[FSurfaceNamePatch::RoleCount];
+	/// Dependency, patch and shader platform name indices after the frozen image.
+	TArray<int32> NameOffsets;
 	/// Position of the group count relative to the end of the image.
 	int32 ScriptCountOffset = INDEX_NONE;
 	/// End of script name patches relative to the end of the image.
@@ -186,7 +188,7 @@ struct FProgram
 void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, SurfaceIR::EKind Kind);
 
 /** @brief Specializes uniform defaults in a copy of a native stream.
- * @param TemplateProgram Selected and authenticated host shader variants.
+ * @param Templates Host shaders by quality, with the universal owner last.
  * @param Surface Decoded portable expressions and template bindings.
  * @param Slot Original portable input used to derive an independent ID.
  * @param Target Host feature level and rendering path settings.
@@ -196,8 +198,9 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
  * @pre All native offsets were captured from the trusted host.
  * @return True if each requested permutation could be specialized.
  */
-bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgram& Surface, const FResourceSlot& Slot,
-                       const SurfaceIR::FTarget& Target, int32 QualityLevel, TArray<uint8>& Out, FString& Error);
+bool SpecializeSurface(TConstArrayView<const FProgram*> Templates, const SurfaceIR::FProgram& Surface,
+                       const FResourceSlot& Slot, const SurfaceIR::FTarget& Target, int32 QualityLevel,
+                       TArray<uint8>& Out, FString& Error);
 
 /** @brief Computes the native resource hash, including shader order.
  * @param Resource Resident library or inline shader resources.

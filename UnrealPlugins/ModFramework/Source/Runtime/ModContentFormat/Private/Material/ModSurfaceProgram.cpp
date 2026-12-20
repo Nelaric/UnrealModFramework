@@ -27,7 +27,9 @@ bool HasInputs(const FProgram& Program)
 bool NeedsRenderer(const FProgram& Program)
 {
 	return Program.HasTextureSwitch() ||
-	       Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op == EOperation::ShadingPath; });
+	       Program.Nodes.ContainsByPredicate(
+	           [](const FNode& Node)
+	           { return Node.Op == EOperation::ShadingPath || Node.Op == EOperation::VirtualTexture; });
 }
 
 // Parameter names are assertions about the source material. The
@@ -294,7 +296,7 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 			{
 				return false;
 			}
-			const int32 Key = Role * MaxTextureBindings + Binding.Index;
+			const int32 Key = (Role * MaxTextureBindings + Binding.Index) * 2 + int32(Binding.bVirtual);
 			if (const auto* Existing = Textures.Find(Binding.Path))
 			{
 				if (*Existing != Key)
@@ -444,12 +446,17 @@ bool WriteTextureRoutes(FMemoryWriter& Writer, const FProgram& Program)
 		{
 			continue;
 		}
-		FTextureChoice Choice = Route.Choice;
-		Writer.Serialize(Choice.Slots, sizeof(Choice.Slots));
+		static_assert(FTextureChoice::Count <= 256);
+		for (const auto Slot : Route.Choice.Slots)
+		{
+			uint8 Option = uint8(Slot);
+			Writer << Option;
+		}
 		for (const auto& Binding : Route.Extras)
 		{
 			int32 Index = Binding.Index;
-			Writer << Index;
+			uint8 Virtual = uint8(Binding.bVirtual);
+			Writer << Index << Virtual;
 			if (!WriteSymbol(Writer, Binding.Path) || !WriteSymbol(Writer, Binding.Parameter) ||
 			    Writer.Tell() > MaxSurfaceBytes)
 			{
@@ -474,8 +481,13 @@ bool ReadTextureRoutes(FMemoryReader& Reader, FProgram& Program)
 		{
 			continue;
 		}
-		Reader.Serialize(Route.Choice.Slots, sizeof(Route.Choice.Slots));
-		if (Reader.IsError() || !Route.Choice.Canonical(Count) || Count * 12 > Reader.TotalSize() - Reader.Tell())
+		for (auto& Slot : Route.Choice.Slots)
+		{
+			uint8 Option = 0;
+			Reader << Option;
+			Slot = Option;
+		}
+		if (Reader.IsError() || !Route.Choice.Canonical(Count) || Count * 13 > Reader.TotalSize() - Reader.Tell())
 		{
 			return false;
 		}
@@ -483,8 +495,10 @@ bool ReadTextureRoutes(FMemoryReader& Reader, FProgram& Program)
 		for (int32 I = 0; I < Count; ++I)
 		{
 			auto& Binding = Route.Extras.AddDefaulted_GetRef();
-			Reader << Binding.Index;
-			if (!ReadSymbol(Reader, Binding.Path, true) || !ReadSymbol(Reader, Binding.Parameter))
+			uint8 Virtual = 0;
+			Reader << Binding.Index << Virtual;
+			Binding.bVirtual = Virtual != 0;
+			if (Virtual > 1 || !ReadSymbol(Reader, Binding.Path, true) || !ReadSymbol(Reader, Binding.Parameter))
 			{
 				return false;
 			}
@@ -592,6 +606,7 @@ int32 Arity(EOperation Op)
 	case EOperation::Divide:
 	case EOperation::Cross:
 	case EOperation::Fmod:
+	case EOperation::VirtualTexture:
 		return 2;
 	case EOperation::Lerp:
 		return 3;
@@ -680,7 +695,8 @@ bool ValidGraph(const FProgram& Program)
 	for (int32 Index = Nodes.Num() - 1; Index >= 0; --Index)
 	{
 		const FNode& Node = Nodes[Index];
-		const bool bSwitch =
+		// VirtualTexture requires both inputs, unlike switches with a default.
+		const bool bOptionalPins =
 		    Node.Op == EOperation::Feature || Node.Op == EOperation::Quality || Node.Op == EOperation::ShadingPath;
 		const int32 Count = Arity(Node.Op);
 		if (Count < 0 || !Used[Index] || (Node.Op == EOperation::Channels) != (Node.Channels != 0))
@@ -702,7 +718,7 @@ bool ValidGraph(const FProgram& Program)
 		for (int32 I = 0; I < Count; ++I)
 		{
 			const int32 Input = Node.Inputs[I];
-			if (I && bSwitch && Input == INDEX_NONE)
+			if (I && bOptionalPins && Input == INDEX_NONE)
 			{
 				continue;
 			}
@@ -1040,7 +1056,8 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		FSample Result;
 		const auto& Inputs = Node.Inputs;
 		const int32 Count = Arity(Node.Op);
-		if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality || Node.Op == EOperation::ShadingPath)
+		if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality || Node.Op == EOperation::ShadingPath ||
+		    Node.Op == EOperation::VirtualTexture)
 		{
 			Result = Values[SelectInput(Node, Permutation)];
 			++Result.Steps;
@@ -1165,17 +1182,21 @@ bool Validate(const FProgram& Program, FString& Error)
 	{
 		for (int32 Quality = 0; Quality <= 4; ++Quality)
 		{
-			if (!Run(Program, {Feature, Quality, 0}, Values, Error))
+			for (int32 Virtual = 0; Virtual <= int32(bRenderer); ++Virtual)
 			{
-				return false;
-			}
-			if (bRenderer && Feature != 0)
-			{
-				const int32 Level = Quality == 0 ? 4 : Quality - 1;
-				if (!Run(Program, FPermutation::ForDevice(Feature, Level, false), Values, Error) ||
-				    !Run(Program, FPermutation::ForDevice(Feature, Level, true), Values, Error))
+				const bool bVirtual = Virtual != 0;
+				if (!Run(Program, {Feature, Quality, 0, bVirtual}, Values, Error))
 				{
 					return false;
+				}
+				if (bRenderer && Feature != 0)
+				{
+					const int32 Level = Quality == 0 ? 4 : Quality - 1;
+					if (!Run(Program, FPermutation::ForDevice(Feature, Level, false, bVirtual), Values, Error) ||
+					    !Run(Program, FPermutation::ForDevice(Feature, Level, true, bVirtual), Values, Error))
+					{
+						return false;
+					}
 				}
 			}
 		}

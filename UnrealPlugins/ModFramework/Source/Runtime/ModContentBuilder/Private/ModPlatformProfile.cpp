@@ -213,6 +213,7 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 	Profile.ShaderPlatform = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString();
 	Profile.ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString();
 	GetFeatureLevelName(GMaxRHIFeatureLevel, Profile.FeatureLevel);
+	Profile.bForwardShading = IsForwardShadingEnabled(ShaderPlatform);
 	Profile.bVirtualTexturing = UseVirtualTexturing(ShaderPlatform);
 
 	// NullRHI supplies a real serialization format and texture extent but

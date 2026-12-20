@@ -65,16 +65,24 @@ const FSurfaceOwner* SurfaceOwner(const FString& Path)
 	return nullptr;
 }
 
-// Only the host selector identifies the installed asset. Texture and
-// parameter bindings belong to the individual surface.
-struct FSelection
+struct FRequestedMap
 {
-	SurfaceIR::FProgram Surface;
 	FString Owner;
 	FString Key;
+	uint8 VirtualRoles = 0;
+};
+
+// The host chooses the shader owner. One material can use different
+// sampler tables for its universal and quality-specific maps.
+struct FSelection
+{
+	static constexpr int32 LevelCount = EMaterialQualityLevel::Num + 1;
+	SurfaceIR::FProgram Surface;
+	TArray<FRequestedMap, TInlineAllocator<LevelCount>> Requests;
+	int32 RequestIndices[LevelCount]{};
 	bool bSurface = false;
 
-	bool Read(const FResourceSlot& Slot, bool bVirtualTexturing, FString& Error)
+	bool Read(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FString& Error)
 	{
 		bSurface = SurfaceIR::IsSurface(Slot);
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
@@ -98,16 +106,30 @@ struct FSelection
 				Error = TEXT("Unknown portable material shader.");
 				return false;
 			}
-			// The same device capability selects the texture resource and
-			// its shader. Only the decoded worker copy is specialized.
-			if (!bVirtualTexturing)
+			const SurfaceIR::FTarget Target{Profile.FeatureLevel, Profile.bForwardShading, Profile.bVirtualTexturing};
+			for (int32 Level = 0; Level < LevelCount; ++Level)
 			{
-				Surface.Template[1] = 0;
+				const uint8 Mask = Surface.VirtualRoles(Target.Permutation(Level));
+				int32& Index = RequestIndices[Level];
+				Index = Requests.IndexOfByPredicate([Mask](const FRequestedMap& Item)
+				                                    { return Item.VirtualRoles == Mask; });
+				if (Index == INDEX_NONE)
+				{
+					const uint8 Selector[] = {Binding[0], Mask};
+					Index = Requests.Add(FRequestedMap{SurfaceIR::SurfaceOwnerPath(*Recipe, Mask).ToLower(),
+					                                   Digest(MakeArrayView(Selector)), Mask});
+					if (Requests[Index].Key.IsEmpty())
+					{
+						Error = TEXT("Cannot hash the selected host shader.");
+						return false;
+					}
+				}
 			}
-			Owner = SurfaceIR::SurfaceOwnerPath(*Recipe, Binding[1]).ToLower();
-			Key = Digest(Binding);
-			return !Key.IsEmpty();
+			return true;
 		}
+		auto& Request = Requests.AddDefaulted_GetRef();
+		FString& Owner = Request.Owner;
+		FString& Key = Request.Key;
 		FMemoryReader Reader(Binding, true);
 		Reader.ArMaxSerializeSize = NAME_SIZE;
 		uint8 StaticInstance = 0;
@@ -254,15 +276,21 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 }
 } // namespace MaterialMaps
 
-bool GetMaterialRequest(const FResourceSlot& Slot, bool bVirtualTexturing, FString& Owner, FString& Key, FString& Error)
+bool VisitMaterialRequests(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
+                           TFunctionRef<bool(const FString&, const FString&)> Visit, FString& Error)
 {
 	MaterialMaps::FSelection Selection;
-	if (!Selection.Read(Slot, bVirtualTexturing, Error))
+	if (!Selection.Read(Slot, Profile, Error))
 	{
 		return false;
 	}
-	Owner = MoveTemp(Selection.Owner);
-	Key = MoveTemp(Selection.Key);
+	for (const auto& Request : Selection.Requests)
+	{
+		if (!Visit(Request.Owner, Request.Key))
+		{
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -277,15 +305,16 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 	}
 	FString ActiveFeature;
 	GetFeatureLevelName(GMaxRHIFeatureLevel, ActiveFeature);
-	if (ActiveFeature != Profile.FeatureLevel)
+	if (ActiveFeature != Profile.FeatureLevel ||
+	    Profile.bForwardShading != IsForwardShadingEnabled(GMaxRHIShaderPlatform) ||
+	    Profile.bVirtualTexturing != UseVirtualTexturing(GMaxRHIShaderPlatform))
 	{
-		Error = TEXT("The material feature level changed during host shader preparation.");
+		Error = TEXT("The material renderer settings changed during host shader preparation.");
 		return false;
 	}
 	auto Catalog = MakeShared<FMaterialMapCatalog, ESPMode::ThreadSafe>();
 	Catalog->Platform = FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform);
-	// Use the same platform query as ShadingPathSwitch while still on the game thread.
-	Catalog->bForwardShading = IsForwardShadingEnabled(GMaxRHIShaderPlatform);
+	Catalog->bForwardShading = Profile.bForwardShading;
 	// Sample the same cached setting as UMaterial::GetMaterialResource,
 	// after streaming and before transferring the maps to the worker.
 	Catalog->QualityLevel = static_cast<int32>(GetCachedScalabilityCVars().MaterialQualityLevel);
@@ -399,6 +428,7 @@ void MaterialSettings(const FModPlatformProfile& Profile, TArray<FString>& Field
 	Fields.Add(Profile.FeatureLevel);
 	Fields.Add(LexToString(Profile.bSharedShaderCode));
 	Fields.Add(LexToString(Profile.bNanite));
+	Fields.Add(LexToString(Profile.bForwardShading));
 	Fields.Add(LexToString(Profile.bVirtualTexturing));
 	Fields.Add(Profile.MaterialMaps ? Profile.MaterialMaps->Identity : FString());
 }
@@ -407,7 +437,7 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
                    FString& Error)
 {
 	MaterialMaps::FSelection Selection;
-	if (!Selection.Read(Slot, Profile.bVirtualTexturing, Error))
+	if (!Selection.Read(Slot, Profile, Error))
 	{
 		return false;
 	}
@@ -418,17 +448,28 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 	}
 	const FMaterialMapCatalog& Catalog = *Profile.MaterialMaps;
 	const bool bSurface = Selection.bSurface;
-	const auto* Program = Catalog.Programs.Find(Selection.Key);
 	const TArray<uint8>& Binding = bSurface ? Selection.Surface.Template : Slot.Input;
-	if (!Program || Program->Bindings != Binding || (bSurface && !Program->bBaseMaterial))
+	const bool bLibrary = bSurface && Binding.Num() == SurfaceIR::SurfaceSelectorSize;
+	const MaterialMaps::FProgram* Programs[MaterialMaps::FSelection::LevelCount]{};
+	for (int32 Level = 0; Level < MaterialMaps::FSelection::LevelCount; ++Level)
 	{
-		Error = TEXT("No resident host material has the requested graph revision, bindings and target permutations.");
-		return false;
-	}
-	if (Catalog.Identity.IsEmpty() || Program->Stream.IsEmpty())
-	{
-		Error = TEXT("The selected host shader stream has not been authenticated.");
-		return false;
+		const auto& Request = Selection.Requests[Selection.RequestIndices[Level]];
+		const auto* Program = Catalog.Programs.Find(Request.Key);
+		if (!Program || (bSurface && !Program->bBaseMaterial) ||
+		    (bLibrary ? Program->Bindings.Num() != SurfaceIR::SurfaceSelectorSize ||
+		                    Program->Bindings[0] != Binding[0] || Program->Bindings[1] != Request.VirtualRoles
+		              : Program->Bindings != Binding))
+		{
+			Error =
+			    TEXT("No resident host material has the requested graph revision, bindings and target permutations.");
+			return false;
+		}
+		if (Catalog.Identity.IsEmpty() || Program->Stream.IsEmpty())
+		{
+			Error = TEXT("The selected host shader stream has not been authenticated.");
+			return false;
+		}
+		Programs[Level] = Program;
 	}
 	FResourceArtifact Result;
 	if (bSurface)
@@ -438,8 +479,8 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 			Error = TEXT("No active material quality is available for the portable surface.");
 			return false;
 		}
-		const SurfaceIR::FTarget Target{Profile.FeatureLevel, Catalog.bForwardShading};
-		if (!MaterialMaps::SpecializeSurface(*Program, Selection.Surface, Slot, Target, Catalog.QualityLevel,
+		const SurfaceIR::FTarget Target{Profile.FeatureLevel, Profile.bForwardShading, Profile.bVirtualTexturing};
+		if (!MaterialMaps::SpecializeSurface(Programs, Selection.Surface, Slot, Target, Catalog.QualityLevel,
 		                                     Result.Bytes, Error))
 		{
 			return false;
@@ -447,7 +488,7 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 	}
 	else
 	{
-		Result.Bytes = Program->Stream;
+		Result.Bytes = Programs[0]->Stream;
 	}
 	Out = MoveTemp(Result);
 	return true;

@@ -327,6 +327,10 @@ bool ReadPatches(FCursor& Reader, uint32 Groups, uint32 FrozenSize, const FMater
 		{
 			return false;
 		}
+		if (Surface.ImageSize && Kind != EImagePatch::VTable)
+		{
+			Surface.NameOffsets.Add(Group - (Surface.ImageOffset + Surface.ImageSize));
+		}
 		uint32 Count;
 		if (!Reader.Read(Count) || Count == 0 || Count > uint32(Reader.Remaining() / 4))
 		{
@@ -391,6 +395,7 @@ bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, const FMaterialBl
 	}
 	if (Surface.ImageSize)
 	{
+		Surface.NameOffsets.Reset();
 		Surface.QualityOffset = QualityOffset;
 		Surface.IdentityOffset = IdentityOffset;
 		Surface.ImageOffset = Reader.At - int32(Size);
@@ -406,6 +411,10 @@ bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, const FMaterialBl
 	}
 	for (int32 Index = 0; Index < Dependencies; ++Index)
 	{
+		if (Surface.ImageSize)
+		{
+			Surface.NameOffsets.Add(Reader.At - (Surface.ImageOffset + Surface.ImageSize));
+		}
 		if (!Reader.Name(Block.NameCount) || !Reader.Skip(24))
 		{
 			return false;
@@ -435,6 +444,8 @@ bool ReadImage(FCursor& Reader, const FMaterialShaderMap& Map, const FMaterialBl
 		Surface.ScriptCountOffset = ScriptCountPosition - (Surface.ImageOffset + Surface.ImageSize);
 		Surface.ScriptEndOffset = ScriptEnd - (Surface.ImageOffset + Surface.ImageSize);
 		Surface.ScriptCount = int32(ScriptNames);
+		// MatchCode verifies the platform name immediately after bShared.
+		Surface.NameOffsets.Add(Reader.At + int32(sizeof(int32)) - (Surface.ImageOffset + Surface.ImageSize));
 	}
 	return true;
 }

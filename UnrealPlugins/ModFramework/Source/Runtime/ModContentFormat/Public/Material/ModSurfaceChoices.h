@@ -16,21 +16,23 @@ enum class ESwitchAxis : std::uint8_t
 	/// Quality level including the universal map.
 	Quality,
 	/// Mobile, deferred or forward shading, or the default.
-	Path
+	Path,
+	/// UE's No and Yes pins for virtual texture support.
+	VirtualTexture
 };
 
-/// One selection per combination of feature, quality and rendering path.
+/// One selection per combination of device and quality pins.
 struct FTextureChoice
 {
 	/// Include defaults so missing pins never depend on the authoring RHI.
-	static constexpr std::int32_t Count = 4 * 5 * 4;
-	/// Entries are indices in a single role's table. Zero selects its base.
-	std::uint8_t Slots[Count]{};
+	static constexpr std::int32_t Count = 2 * 4 * 5 * 4;
+	/// Author IDs span all roles. Local indices fit in one byte on disk.
+	std::uint16_t Slots[Count]{};
 
 	/** @brief Fills a leaf with a single binding.
 	 * @param Value Index identifying the texture.
 	 */
-	constexpr void Fill(std::uint8_t Value)
+	constexpr void Fill(std::uint16_t Value)
 	{
 		for (auto& Slot : Slots)
 		{
@@ -42,9 +44,9 @@ struct FTextureChoice
 	 * @param Pins Validated pins of the host shader permutation.
 	 * @return The binding for this texture role.
 	 */
-	constexpr std::uint8_t At(const FPermutation& Pins) const
+	constexpr std::uint16_t At(const FPermutation& Pins) const
 	{
-		return Slots[(Pins.Feature * 5 + Pins.Quality) * 4 + Pins.Path];
+		return Slots[((Pins.bVirtualTexturing * 4 + Pins.Feature) * 5 + Pins.Quality) * 4 + Pins.Path];
 	}
 
 	/** @brief Combines nested switches at the same target coordinates.
@@ -56,9 +58,10 @@ struct FTextureChoice
 	{
 		for (std::int32_t I = 0; I < Count; ++I)
 		{
-			const std::int32_t Pin = Axis == ESwitchAxis::Feature   ? I / 20
+			const std::int32_t Pin = Axis == ESwitchAxis::Feature   ? (I / 20) % 4
 			                         : Axis == ESwitchAxis::Quality ? (I / 4) % 5
-			                                                        : I % 4;
+			                         : Axis == ESwitchAxis::Path    ? I % 4
+			                                                        : I / (Count / 2);
 			const FTextureChoice* Input = Inputs[Pin] ? Inputs[Pin] : Inputs[0];
 			Slots[I] = Input->Slots[I];
 		}
@@ -70,9 +73,8 @@ struct FTextureChoice
 	 * @return Binding count, or zero on invalid input.
 	 * @details Slots are replaced with their zero-based local indices.
 	 */
-	constexpr std::int32_t Localize(std::int32_t Available, std::uint8_t (&Sources)[Count])
+	constexpr std::int32_t Localize(std::int32_t Available, std::uint16_t (&Sources)[Count])
 	{
-		std::uint8_t Used[256]{};
 		std::int32_t Size = 0;
 		for (auto& Slot : Slots)
 		{
@@ -80,13 +82,16 @@ struct FTextureChoice
 			{
 				return 0;
 			}
-			auto& Ordinal = Used[Slot];
-			if (!Ordinal)
+			std::uint16_t Ordinal = 0;
+			while (Ordinal < Size && Sources[Ordinal] != Slot)
+			{
+				++Ordinal;
+			}
+			if (Ordinal == Size)
 			{
 				Sources[Size++] = Slot;
-				Ordinal = static_cast<std::uint8_t>(Size);
 			}
-			Slot = Ordinal - 1;
+			Slot = Ordinal;
 		}
 		return Size;
 	}

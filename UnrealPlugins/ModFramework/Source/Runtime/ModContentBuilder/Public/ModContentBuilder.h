@@ -126,6 +126,8 @@ struct FModPlatformProfile
 	bool bSharedShaderCode = false;
 	/// Whether normal decoding in the host shader uses DXT5 channel packing.
 	bool bDxt5Normals = false;
+	/// The active shader platform uses forward shading.
+	bool bForwardShading = false;
 	/// The current target supports virtual texture page streaming.
 	bool bVirtualTexturing = false;
 	/// Whether the host streams high resolution texture mips.
