@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "Material/ModSurfaceProgram.h"
 #include "MaterialShared.h"
 
@@ -51,9 +52,7 @@ struct FPreshaderLayout
 	/// Coordinate vector of a generated curve atlas sample.
 	int32 AtlasVector = INDEX_NONE;
 	/// Host indices for transforms, motion, loops and UV sources.
-	int32 UVVectors[SurfaceIR::UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
-	                                              INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
-	                                              INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	TStaticArray<int32, SurfaceIR::UVControlCount> UVVectors{InPlace, INDEX_NONE};
 
 	/** @brief Captures only fields described by the target layout registry.
 	 * @param Expressions Uniforms of the verified host shader.

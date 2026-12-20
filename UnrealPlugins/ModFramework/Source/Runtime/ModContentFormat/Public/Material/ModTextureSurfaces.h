@@ -25,17 +25,31 @@ inline constexpr uint8 TransformedSampler = 16;
 inline constexpr int32 TextureRoleCount = 3;
 /// First vector of post-pan scale and period controls.
 inline constexpr int32 PanSettingsStart = 2 * TextureRoleCount;
-/// First vector of coordinate channel bits and Un Mirror flags.
+/// First group of raw XY and unmirrored ZW weights by UV channel.
 inline constexpr int32 UVSourceStart = 3 * TextureRoleCount;
 /// GPU skinning supplies at most four coordinate pairs.
 inline constexpr int32 MaxUVChannels = 4;
-/// Transform, motion, period and source vectors for each sample role.
-inline constexpr int32 UVControlCount = 4 * TextureRoleCount;
+/// Slate font draws support at most two coordinate pairs.
+inline constexpr int32 UIUVChannels = 2;
+/// Transform, motion, period and channel weights for every sample.
+inline constexpr int32 UVControlCount = UVSourceStart + MaxUVChannels * TextureRoleCount;
 /// Each group is ordered by color, normal and packed masks.
 inline constexpr const TCHAR* UVParameters[] = {
-    TEXT("UMF_ColorUV"),   TEXT("UMF_NormalUV"),      TEXT("UMF_MasksUV"),        TEXT("UMF_ColorPan"),
-    TEXT("UMF_NormalPan"), TEXT("UMF_MasksPan"),      TEXT("UMF_ColorLoop"),      TEXT("UMF_NormalLoop"),
-    TEXT("UMF_MasksLoop"), TEXT("UMF_ColorSourceUV"), TEXT("UMF_NormalSourceUV"), TEXT("UMF_MasksSourceUV")};
+    TEXT("UMF_ColorUV"),   TEXT("UMF_NormalUV"),  TEXT("UMF_MasksUV"),    TEXT("UMF_ColorPan"),  TEXT("UMF_NormalPan"),
+    TEXT("UMF_MasksPan"),  TEXT("UMF_ColorLoop"), TEXT("UMF_NormalLoop"), TEXT("UMF_MasksLoop"), TEXT("UMF_ColorUV0"),
+    TEXT("UMF_NormalUV0"), TEXT("UMF_MasksUV0"),  TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"), TEXT("UMF_MasksUV1"),
+    TEXT("UMF_ColorUV2"),  TEXT("UMF_NormalUV2"), TEXT("UMF_MasksUV2"),   TEXT("UMF_ColorUV3"),  TEXT("UMF_NormalUV3"),
+    TEXT("UMF_MasksUV3")};
+
+/** @brief Finds the weight vector for a particular sample.
+ * @param Channel Zero-based UV set.
+ * @param Role Color, normal or packed masks.
+ * @return Index in UVParameters.
+ */
+inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
+{
+	return UVSourceStart + Channel * TextureRoleCount + Role;
+}
 
 /** @brief Shares UV defaults across the SDK, cook and shader reader.
  * @param Index Entry in UVParameters.
@@ -48,7 +62,8 @@ inline FLinearColor DefaultUVControl(int32 Index)
 		// A shader can evaluate the divisor even if the loop is disabled.
 		return FLinearColor(1.f, 1.f, 1.f, 0.f);
 	}
-	return Index < TextureRoleCount ? FLinearColor(1.f, 1.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 0.f);
+	const bool bUnit = Index < TextureRoleCount || (Index >= UVSourceStart && Index < UVWeightIndex(1, 0));
+	return bUnit ? FLinearColor(1.f, 1.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 0.f);
 }
 
 /// Which framebuffer or mask operation the host compiles.
@@ -105,7 +120,7 @@ struct FTextureSurface
 	 */
 	constexpr int32 UVChannelCount() const
 	{
-		return bUI ? 2 : MaxUVChannels;
+		return bUI ? UIUVChannels : MaxUVChannels;
 	}
 
 	/** @brief Checks sample roles and the color lookup mode.

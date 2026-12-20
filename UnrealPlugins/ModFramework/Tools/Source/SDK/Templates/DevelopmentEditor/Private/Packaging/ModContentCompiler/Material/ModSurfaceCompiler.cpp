@@ -1029,17 +1029,29 @@ private:
 		}
 	};
 
-	// UV(Source) * Scale + Offset + Gain * Pan(Speed, Controls, Period).
-	// A missing Gain is one. A uniform input has only an offset.
+	// Each UV set contributes two pairs of coefficients, one for
+	// native coordinates and one for the result of Un Mirror.
 	struct FCoordinates
 	{
-		int32 Scale = INDEX_NONE;
+		static constexpr int32 TermCount = 2 * MaxUVChannels;
+		TStaticArray<int32, TermCount> Weights{InPlace, INDEX_NONE};
 		int32 Offset = INDEX_NONE;
 		int32 Speed = INDEX_NONE;
 		int32 Controls = INDEX_NONE;
 		int32 Gain = INDEX_NONE;
 		int32 Period = INDEX_NONE;
-		int32 Source = INDEX_NONE;
+
+		bool HasWeights(int32 First = 0) const
+		{
+			for (int32 I = First; I < TermCount; ++I)
+			{
+				if (Weights[I] != INDEX_NONE)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
 	};
 
 	bool BaseUV(int32 Channel, bool bUnMirrorU, bool bUnMirrorV, float U, float V, FCoordinates& Out)
@@ -1048,37 +1060,31 @@ private:
 		{
 			return false;
 		}
-		// Match the single scalar and identity cases used by TextureCoordinate.
-		if (FMath::Abs(U - V) > UE_SMALL_NUMBER)
+		// Apply UE's single-scalar and identity cases before separating axes.
+		if (FMath::Abs(U - V) <= UE_SMALL_NUMBER)
 		{
-			const int32 X = Scalar(U);
-			Out.Scale = Binary(EOperation::Append, X, Scalar(V));
+			U = V = FMath::Abs(U - 1.f) > UE_SMALL_NUMBER ? U : 1.f;
 		}
-		else
+		auto Weight = [&](float X, float Y)
 		{
-			Out.Scale = Scalar(FMath::Abs(U - 1.f) > UE_SMALL_NUMBER ? U : 1.f);
-		}
-		if (Out.Scale == INDEX_NONE)
+			const int32 A = Scalar(X);
+			return X == Y ? A : Binary(EOperation::Append, A, Scalar(Y));
+		};
+		for (int32 Mirror = 0; Mirror < 2; ++Mirror)
 		{
-			return false;
+			const bool bU = bUnMirrorU == bool(Mirror);
+			const bool bV = bUnMirrorV == bool(Mirror);
+			if (bU || bV)
+			{
+				int32& Term = Out.Weights[2 * Channel + Mirror];
+				Term = Weight(bU ? U : 0.f, bV ? V : 0.f);
+				if (Term == INDEX_NONE)
+				{
+					return false;
+				}
+			}
 		}
-		if (!Channel && !bUnMirrorU && !bUnMirrorV)
-		{
-			return true;
-		}
-		// Reuse the same root for independent reads of the same coordinate.
-		// This lets affine sums combine matching sources without merging UV sets.
-		const int32 Key = Channel | (int32(bUnMirrorU) << 2) | (int32(bUnMirrorV) << 3);
-		if (const int32* Existing = UVSources.Find(Key))
-		{
-			Out.Source = *Existing;
-		}
-		else
-		{
-			const FLinearColor Flags(float(Channel & 1), float(Channel >> 1), float(bUnMirrorU), float(bUnMirrorV));
-			Out.Source = UVSources.Add(Key, Literal(EOperation::RGBA, Flags));
-		}
-		return Out.Source != INDEX_NONE;
+		return true;
 	}
 
 	int32 PeriodPair(int32 Input)
@@ -1127,12 +1133,7 @@ private:
 			{
 				return false;
 			}
-			if (Left.Scale != INDEX_NONE && Right.Scale != INDEX_NONE && Left.Source != Right.Source)
-			{
-				return false;
-			}
 			Out = Left.Speed != INDEX_NONE ? Left : Right;
-			Out.Source = Left.Scale != INDEX_NONE ? Left.Source : Right.Source;
 			if (Op == EOperation::Subtract && Right.Speed != INDEX_NONE)
 			{
 				Out.Gain = Right.Gain == INDEX_NONE ? Scalar(-1.f) : Binary(Op, Scalar(0.f), Right.Gain);
@@ -1141,22 +1142,38 @@ private:
 					return false;
 				}
 			}
-			Out.Scale = UVSum(Op, Left.Scale, Right.Scale);
+			for (int32 I = 0; I < FCoordinates::TermCount; ++I)
+			{
+				Out.Weights[I] = UVSum(Op, Left.Weights[I], Right.Weights[I]);
+				if (Out.Weights[I] == INDEX_NONE && (Left.Weights[I] != INDEX_NONE || Right.Weights[I] != INDEX_NONE))
+				{
+					return false;
+				}
+			}
 			Out.Offset = UVSum(Op, Left.Offset, Right.Offset);
-			return (Out.Scale != INDEX_NONE || (Left.Scale == INDEX_NONE && Right.Scale == INDEX_NONE)) &&
-			       (Out.Offset != INDEX_NONE || (Left.Offset == INDEX_NONE && Right.Offset == INDEX_NONE));
+			return Out.Offset != INDEX_NONE || (Left.Offset == INDEX_NONE && Right.Offset == INDEX_NONE);
 		}
-		if (Op == EOperation::Multiply && Left.Scale == INDEX_NONE && Left.Speed == INDEX_NONE)
+		if (Op == EOperation::Multiply && !Left.HasWeights() && Left.Speed == INDEX_NONE)
 		{
 			Swap(Left, Right);
 		}
 		// Reject products of two varying inputs and division by varying coordinates.
-		if (Right.Scale != INDEX_NONE || Right.Speed != INDEX_NONE || Right.Offset == INDEX_NONE)
+		if (Right.HasWeights() || Right.Speed != INDEX_NONE || Right.Offset == INDEX_NONE)
 		{
 			return false;
 		}
 		Out = Left;
-		Out.Scale = Binary(Op, Left.Scale, Right.Offset);
+		for (int32& Weight : Out.Weights)
+		{
+			if (Weight != INDEX_NONE)
+			{
+				Weight = Binary(Op, Weight, Right.Offset);
+				if (Weight == INDEX_NONE)
+				{
+					return false;
+				}
+			}
+		}
 		Out.Offset = Binary(Op, Left.Offset, Right.Offset);
 		if (Left.Speed != INDEX_NONE)
 		{
@@ -1165,7 +1182,6 @@ private:
 			               : Binary(Op, Left.Gain == INDEX_NONE ? Scalar(1.f) : Left.Gain, Right.Offset);
 		}
 		return (Left.Speed == INDEX_NONE || Out.Gain != INDEX_NONE) &&
-		       (Left.Scale == INDEX_NONE || Out.Scale != INDEX_NONE) &&
 		       (Left.Offset == INDEX_NONE || Out.Offset != INDEX_NONE);
 	}
 
@@ -1174,6 +1190,23 @@ private:
 		FCoordinates A, B;
 		return ReadUV(Expression.A, Expression.ConstA, Level + 1, A) &&
 		       ReadUV(Expression.B, Expression.ConstB, Level + 1, B) && CombineUV(Op, A, B, Out);
+	}
+
+	bool BlendUV(const UMaterialExpressionLinearInterpolate& Blend, int32 Level, FCoordinates& Out)
+	{
+		FCoordinates A, B, Alpha;
+		if (!ReadUV(Blend.A, Blend.ConstA, Level + 1, A) || !ReadUV(Blend.B, Blend.ConstB, Level + 1, B) ||
+		    !ReadUV(Blend.Alpha, Blend.ConstAlpha, Level + 1, Alpha) || Alpha.HasWeights() ||
+		    Alpha.Speed != INDEX_NONE || Alpha.Offset == INDEX_NONE)
+		{
+			return false;
+		}
+		// A uniform alpha can weight both coordinates independently.
+		// Avoid clamping so authored extrapolation also survives.
+		FCoordinates Inverse, Left, Right;
+		Inverse.Offset = Binary(EOperation::Subtract, Scalar(1.f), Alpha.Offset);
+		return Inverse.Offset != INDEX_NONE && CombineUV(EOperation::Multiply, A, Inverse, Left) &&
+		       CombineUV(EOperation::Multiply, B, Alpha, Right) && CombineUV(EOperation::Add, Left, Right, Out);
 	}
 
 	// A shared coordinate branch can feed both sides of an affine sum
@@ -1200,8 +1233,7 @@ private:
 	bool UVSwitch(const FSwitchInputs& Switch, int32 Level, FCoordinates& Out)
 	{
 		FCoordinates Branches[5];
-		bool bVarying = false;
-		bool bSource = false;
+		bool bUsed[FCoordinates::TermCount]{};
 		bool bMotion = false;
 		bool bGain = false;
 		bool bPeriod = false;
@@ -1214,36 +1246,49 @@ private:
 				{
 					return false;
 				}
-				bVarying |= Branches[I].Scale != INDEX_NONE;
-				bSource |= Branches[I].Source != INDEX_NONE;
+				for (int32 J = 0; J < FCoordinates::TermCount; ++J)
+				{
+					bUsed[J] |= Branches[I].Weights[J] != INDEX_NONE;
+				}
 				bMotion |= Branches[I].Speed != INDEX_NONE;
 				bGain |= Branches[I].Gain != INDEX_NONE;
 				bPeriod |= Branches[I].Period != INDEX_NONE;
 			}
 		}
-		FNode Scale, Offset, Speed, Controls, Gain, Period, Source;
-		Source.Op = Scale.Op = Offset.Op = Speed.Op = Controls.Op = Gain.Op = Period.Op = Switch.Op;
+		// Missing terms contribute zero to the selected channel. Absent
+		// switch pins retain UE's inheritance from the default branch.
+		for (int32 J = 0; J < FCoordinates::TermCount; ++J)
+		{
+			if (!bUsed[J])
+			{
+				continue;
+			}
+			FNode Weight;
+			Weight.Op = Switch.Op;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+			{
+				if (Switch.Pins[I] && Switch.Pins[I]->Expression)
+				{
+					Weight.Inputs[I] = UVPair(Branches[I].Weights[J]);
+					if (Weight.Inputs[I] == INDEX_NONE)
+					{
+						return false;
+					}
+				}
+			}
+			Out.Weights[J] = SharedUVSwitch(Weight);
+			if (Out.Weights[J] == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		FNode Offset, Speed, Controls, Gain, Period;
+		Offset.Op = Speed.Op = Controls.Op = Gain.Op = Period.Op = Switch.Op;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			if (Switch.Pins[I] && Switch.Pins[I]->Expression)
 			{
 				Offset.Inputs[I] = UVPair(Branches[I].Offset);
-				if (bVarying)
-				{
-					Scale.Inputs[I] = UVPair(Branches[I].Scale);
-				}
-				if (bSource)
-				{
-					if (Branches[I].Source == INDEX_NONE && DefaultUVSource == INDEX_NONE)
-					{
-						DefaultUVSource = Literal(EOperation::RGBA, DefaultUVControl(UVSourceStart));
-					}
-					Source.Inputs[I] = Branches[I].Source == INDEX_NONE ? DefaultUVSource : Branches[I].Source;
-					if (Source.Inputs[I] == INDEX_NONE)
-					{
-						return false;
-					}
-				}
 				if (bMotion)
 				{
 					Speed.Inputs[I] = UVPair(Branches[I].Speed);
@@ -1262,7 +1307,7 @@ private:
 						return false;
 					}
 				}
-				if (Offset.Inputs[I] == INDEX_NONE || (bVarying && Scale.Inputs[I] == INDEX_NONE))
+				if (Offset.Inputs[I] == INDEX_NONE)
 				{
 					return false;
 				}
@@ -1280,11 +1325,8 @@ private:
 				return false;
 			}
 		}
-		Out.Source = bSource ? SharedUVSwitch(Source) : INDEX_NONE;
-		Out.Scale = bVarying ? Append(Scale) : INDEX_NONE;
 		Out.Offset = Append(Offset);
-		return Out.Offset != INDEX_NONE && (!bVarying || Out.Scale != INDEX_NONE) &&
-		       (!bSource || Out.Source != INDEX_NONE);
+		return Out.Offset != INDEX_NONE;
 	}
 
 	bool PanUV(const UMaterialExpressionPanner& Pan, int32 Level, FCoordinates& Out)
@@ -1430,6 +1472,10 @@ private:
 			{
 				return UVMath(*Div, EOperation::Divide, Level, Out);
 			}
+			if (const auto* Blend = Exact<UMaterialExpressionLinearInterpolate>(Expression))
+			{
+				return BlendUV(*Blend, Level, Out);
+			}
 			if (const auto* Pan = Exact<UMaterialExpressionPanner>(Expression))
 			{
 				return PanUV(*Pan, Level, Out);
@@ -1477,8 +1523,29 @@ private:
 		{
 			return false;
 		}
-		Root.Source = Terms.Source;
-		const int32 Scale = UVPair(Terms.Scale);
+		// Plain UV0 needs only the existing scale and offset. When
+		// other terms participate, explicitly clear the host's unit
+		// UV0 weight even if the authored sum excludes that channel.
+		const bool bWeighted = Terms.HasWeights(1);
+		if (bWeighted)
+		{
+			for (int32 Channel = 0; Channel < MaxUVChannels; ++Channel)
+			{
+				const int32 Raw = Terms.Weights[2 * Channel];
+				const int32 Fixed = Terms.Weights[2 * Channel + 1];
+				if (Channel && Raw == INDEX_NONE && Fixed == INDEX_NONE)
+				{
+					continue;
+				}
+				const int32 XY = UVPair(Raw);
+				Root.Weights[Channel] = Binary(EOperation::Append, XY, UVPair(Fixed));
+				if (Root.Weights[Channel] == INDEX_NONE)
+				{
+					return false;
+				}
+			}
+		}
+		const int32 Scale = bWeighted ? UVPair(INDEX_NONE, 1.f) : UVPair(Terms.Weights[0]);
 		const int32 Offset = UVPair(Terms.Offset);
 		Root.Transform = Binary(EOperation::Append, Scale, Offset);
 		if (Terms.Speed != INDEX_NONE)
@@ -1547,7 +1614,10 @@ private:
 		Program.UV[Role] = Selection.UV.Transform;
 		Program.UV[TextureRoleCount + Role] = Selection.UV.Motion;
 		Program.UV[PanSettingsStart + Role] = Selection.UV.Settings;
-		Program.UV[UVSourceStart + Role] = Selection.UV.Source;
+		for (int32 Channel = 0; Channel < MaxUVChannels; ++Channel)
+		{
+			Program.UV[UVWeightIndex(Channel, Role)] = Selection.UV.Weights[Channel];
+		}
 		uint16 Sources[FTextureChoice::Count];
 		const int32 Count = Route.Choice.Localize(Samples.Num(), Sources);
 		if (!Count)
@@ -1822,10 +1892,6 @@ private:
 		FFactors Branches[UE_ARRAY_COUNT(Switch.Pins)];
 		const FTextureChoice* Choices[5]{};
 		bool bHasUniform = false;
-		bool bHasUV = false;
-		bool bHasMotion = false;
-		bool bHasSettings = false;
-		bool bHasSource = false;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			const auto* Pin = Switch.Pins[I];
@@ -1841,47 +1907,59 @@ private:
 			}
 			Choices[I] = &Value.Samples;
 			bHasUniform |= Value.Uniform != INDEX_NONE;
-			bHasUV |= Value.UV.Transform != INDEX_NONE;
-			bHasMotion |= Value.UV.Motion != INDEX_NONE;
-			bHasSettings |= Value.UV.Settings != INDEX_NONE;
-			bHasSource |= Value.UV.Source != INDEX_NONE;
 		}
 
 		Out = Branches[0];
 		Out.Samples.Combine(Switch.Axis(), Choices);
-		// Use an identity transform and zero velocity on unconnected
-		// coordinate inputs. Unconnected switch pins inherit the default.
-		auto Select = [&](int32 FUVRoots::*Field, int32& Fallback, const FLinearColor& DefaultValue)
+		// Fill missing controls with the same values used by the cook.
+		// In particular an unconnected sample uses raw UV0 with unit weight.
+		auto Select = [&](int32 Index, auto Field)
 		{
-			FNode Transform;
-			Transform.Op = Switch.Op;
+			bool bAny = false;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+			{
+				bAny |= Choices[I] && Field(Branches[I].UV) != INDEX_NONE;
+			}
+			if (!bAny)
+			{
+				return true;
+			}
+			FNode Selection;
+			Selection.Op = Switch.Op;
+			int32& Fallback = Field(UVDefaults);
 			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 			{
 				if (!Choices[I])
 				{
 					continue;
 				}
-				const int32 Input = Branches[I].UV.*Field;
+				const int32 Input = Field(Branches[I].UV);
 				if (Input == INDEX_NONE && Fallback == INDEX_NONE)
 				{
-					Fallback = Literal(EOperation::RGBA, DefaultValue);
+					Fallback = Literal(EOperation::RGBA, DefaultUVControl(Index));
 					if (Fallback == INDEX_NONE)
 					{
 						return false;
 					}
 				}
-				Transform.Inputs[I] = Input == INDEX_NONE ? Fallback : Input;
+				Selection.Inputs[I] = Input == INDEX_NONE ? Fallback : Input;
 			}
-			int32& Root = Out.UV.*Field;
-			Root = SharedUVSwitch(Transform);
+			int32& Root = Field(Out.UV);
+			Root = SharedUVSwitch(Selection);
 			return Root != INDEX_NONE;
 		};
-		if ((bHasUV && !Select(&FUVRoots::Transform, IdentityUV, DefaultUVControl(0))) ||
-		    (bHasMotion && !Select(&FUVRoots::Motion, StillUV, DefaultUVControl(TextureRoleCount))) ||
-		    (bHasSettings && !Select(&FUVRoots::Settings, DefaultPanSettings, DefaultUVControl(PanSettingsStart))) ||
-		    (bHasSource && !Select(&FUVRoots::Source, DefaultUVSource, DefaultUVControl(UVSourceStart))))
+		if (!Select(0, [](FUVRoots& UV) -> int32& { return UV.Transform; }) ||
+		    !Select(TextureRoleCount, [](FUVRoots& UV) -> int32& { return UV.Motion; }) ||
+		    !Select(PanSettingsStart, [](FUVRoots& UV) -> int32& { return UV.Settings; }))
 		{
 			return false;
+		}
+		for (int32 Set = 0; Set < MaxUVChannels; ++Set)
+		{
+			if (!Select(UVWeightIndex(Set, 0), [Set](FUVRoots& UV) -> int32& { return UV.Weights[Set]; }))
+			{
+				return false;
+			}
 		}
 		if (!bHasUniform)
 		{
@@ -2927,11 +3005,7 @@ private:
 	bool bIndirect = false;
 	TArray<FTextureAlternative> Samples;
 	int32 ZeroTime = INDEX_NONE;
-	int32 IdentityUV = INDEX_NONE;
-	int32 StillUV = INDEX_NONE;
-	int32 DefaultPanSettings = INDEX_NONE;
-	int32 DefaultUVSource = INDEX_NONE;
-	TMap<int32, int32> UVSources;
+	FUVRoots UVDefaults;
 	uint8 SamplerMask = 0;
 	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;
