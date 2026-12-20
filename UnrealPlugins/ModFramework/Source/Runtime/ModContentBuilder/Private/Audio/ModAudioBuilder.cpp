@@ -7,6 +7,7 @@
 
 #include "ModAudioEncoding.h"
 #include "ModExternalBulk.h"
+#include "ModOpusStream.h"
 
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
@@ -21,6 +22,8 @@
 #include "Serialization/BulkData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Sound/AudioSettings.h"
+#include "Sound/SoundWave.h"
 #include "UObject/Class.h"
 
 namespace ModContent
@@ -73,7 +76,7 @@ bool ReadMarker(FArchive& Reader, int32 Frames, FSoundWaveCuePoint& Marker)
 bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 {
 	FMemoryReader Reader(Slot.Input, true);
-	Source.Wave.Serialize(Reader);
+	Source.Wave.Serialize(Reader, Slot.Version);
 	const int32 SampleBytes = Source.Wave.SampleBytes(Slot.Version);
 	if (Reader.IsError() || !SampleBytes)
 	{
@@ -99,7 +102,7 @@ bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 		return false;
 	}
 	Reader.SetLimitSize(Slot.Input.Num());
-	if (Slot.Version == Sound::EditedVersion)
+	if (IsEdited(Slot.Version))
 	{
 		Source.Signal.SetNumUninitialized(Samples);
 		Reader.Serialize(Source.Signal.GetData(), SampleBytes);
@@ -243,11 +246,11 @@ void WriteInlineMetadata(FArchive& Writer, int32 Bytes, bool bSingleUse)
 	Writer << Flags << Bytes << Bytes << Offset;
 }
 
-bool WriteAudioChunk(FArchive& Writer, TArrayView<uint8> Data, FResourceArtifact* External)
+bool WriteAudioChunk(FArchive& Writer, TArrayView<uint8> Data, FResourceArtifact* External, uint32 StartFrame)
 {
-	// FStreamedAudioChunk uses bit zero for cooked bytes and bit two
-	// for inline data. Neither native wave decoder uses a seek table.
-	uint32 ChunkFlags = External ? 1u : 5u;
+	// UE serializes a frame position after both byte counts only for
+	// chunks carrying a seek table. Chunk zero contains just the header.
+	uint32 ChunkFlags = (External ? 1u : 5u) | (StartFrame != MAX_uint32 ? 2u : 0u);
 	int32 Bytes = Data.Num();
 	Writer << ChunkFlags;
 	if (External)
@@ -267,9 +270,13 @@ bool WriteAudioChunk(FArchive& Writer, TArrayView<uint8> Data, FResourceArtifact
 		WriteInlineMetadata(Writer, Bytes, false);
 		Writer.Serialize(Data.GetData(), Bytes);
 	}
-	// DataSize and AudioDataSize coincide. Even the last ADPCM block
-	// is encoded in full, with the exact frame count in the RIFF header.
+	// No trailing chunk padding. The codec header preserves the
+	// exact audible duration, independent of the last block's length.
 	Writer << Bytes << Bytes;
+	if (StartFrame != MAX_uint32)
+	{
+		Writer << StartFrame;
+	}
 	return !Writer.IsError();
 }
 
@@ -281,9 +288,24 @@ bool SerializeSoundWave(FAudioSource& Source, const FModPlatformProfile& Profile
 	{
 		Source.Wave.ForceInline = 1;
 	}
+	ResolveCoding(Source.Wave, Profile);
+	const bool bOpus = Source.Wave.Coding == ECoding::Opus;
 	FEncodedWave Encoded;
-	const TArrayView<uint8> Payload = EncodeWave(Source.Wave, Source.Samples, Encoded);
-	if (Source.Wave.Coding == ECoding::Adpcm)
+	TArray<FOpusChunk> Ranges;
+	TArrayView<uint8> Payload;
+	if (bOpus)
+	{
+		if (!EncodeOpus(Source.Wave, Source.Samples, Profile, Encoded, Ranges))
+		{
+			return false;
+		}
+		Payload = Encoded.Blocks;
+	}
+	else
+	{
+		Payload = EncodeWave(Source.Wave, Source.Samples, Encoded);
+	}
+	if (Source.Wave.Coding != ECoding::Pcm)
 	{
 		Source.Samples.Empty();
 	}
@@ -307,7 +329,7 @@ bool SerializeSoundWave(FAudioSource& Source, const FModPlatformProfile& Profile
 		return false;
 	}
 
-	FString Format = Source.Wave.Coding == ECoding::Adpcm ? TEXT("ADPCM") : TEXT("PCM");
+	FString Format = bOpus ? TEXT("OPUS") : Source.Wave.Coding == ECoding::Adpcm ? TEXT("ADPCM") : TEXT("PCM");
 	if (Source.Wave.ForceInline)
 	{
 		// FFormatContainer's key includes the exact suffix used by GetCompressedData.
@@ -326,6 +348,26 @@ bool SerializeSoundWave(FAudioSource& Source, const FModPlatformProfile& Profile
 		Writer.Serialize(Encoded.Header.GetData(), Encoded.Header.Num());
 		Writer.Serialize(Payload.GetData(), Payload.Num());
 		Writer << Source.Wave.SourceId;
+	}
+	else if (bOpus)
+	{
+		int32 Chunks = 1 + Ranges.Num();
+		FName FormatName(*Format);
+		Writer << Source.Wave.SourceId << Chunks << FormatName;
+		if (!WriteAudioChunk(Writer, Encoded.Header, nullptr, MAX_uint32))
+		{
+			return false;
+		}
+		TArray<uint8> Bytes;
+		for (const FOpusChunk& Range : Ranges)
+		{
+			if (!AssembleOpusChunk(Encoded, Range, Bytes) || Bytes.Num() > Profile.AudioChunkSize ||
+			    Writer.Tell() + Artifact.Bulk.Num() + 36 + Bytes.Num() > MaxSectionSize ||
+			    !WriteAudioChunk(Writer, Bytes, Range.bInline ? nullptr : &Artifact, Range.StartFrame))
+			{
+				return false;
+			}
+		}
 	}
 	else
 	{
@@ -348,14 +390,14 @@ bool SerializeSoundWave(FAudioSource& Source, const FModPlatformProfile& Profile
 		Artifact.Bytes.Reserve(static_cast<int32>(InlineBytes));
 		Artifact.Bulk.Reserve(Payload.Num());
 		Artifact.BulkOffsets.Reserve(Chunks - 1);
-		if (!WriteAudioChunk(Writer, Encoded.Header, nullptr))
+		if (!WriteAudioChunk(Writer, Encoded.Header, nullptr, MAX_uint32))
 		{
 			return false;
 		}
 		for (int32 Offset = 0; Offset < Payload.Num(); Offset += ChunkSize)
 		{
 			const int32 Bytes = FMath::Min(Payload.Num() - Offset, ChunkSize);
-			if (!WriteAudioChunk(Writer, Payload.Slice(Offset, Bytes), &Artifact))
+			if (!WriteAudioChunk(Writer, Payload.Slice(Offset, Bytes), &Artifact, MAX_uint32))
 			{
 				return false;
 			}
@@ -372,6 +414,7 @@ bool SerializeSoundWave(FAudioSource& Source, const FModPlatformProfile& Profile
 void CaptureAudioProfile(FModPlatformProfile& Profile)
 {
 	Profile.AudioChunkSize = 0;
+	Profile.bOpusAudio = false;
 	Profile.AudioFormatSuffix.Reset();
 	Profile.AudioSampleRates.Reset();
 	// A bus uses the same native reader as a wave but needs no decoder.
@@ -394,11 +437,26 @@ void CaptureAudioProfile(FModPlatformProfile& Profile)
 	if (FApp::CanEverRenderAudio())
 	{
 		const IAudioInfoFactoryRegistry& Registry = IAudioInfoFactoryRegistry::Get();
+		Profile.bOpusAudio = Registry.Find(TEXT("OPUS")) != nullptr;
 		if (!Registry.Find(TEXT("PCM")) || !Registry.Find(TEXT("ADPCM")))
 		{
 			return;
 		}
 	}
+	const auto Default = GetDefault<UAudioSettings>()->DefaultAudioCompressionType;
+	Profile.ProjectAudioFormat = Default == EDefaultAudioCompressionType::Opus    ? TEXT("OPUS")
+	                             : Default == EDefaultAudioCompressionType::ADPCM ? TEXT("ADPCM")
+	                                                                              : TEXT("PCM");
+	Profile.AudioQualityModifier = FMath::IsFinite(Settings->CompressionQualityModifier)
+	                                   ? FMath::Clamp(Settings->CompressionQualityModifier, 0.f, 100.f)
+	                                   : 1.f;
+	Profile.bInlineFirstAudioChunk = Settings->bInlineFirstAudioChunk;
+	Profile.FirstAudioChunkSeconds = FMath::IsFinite(Settings->LengthOfFirstAudioChunkInSecs)
+	                                     ? FMath::Max(0.f, Settings->LengthOfFirstAudioChunkInSecs)
+	                                     : 0.f;
+	const auto Loading = USoundWave::GetDefaultLoadingBehavior();
+	Profile.bPreloadAudioByDefault =
+	    Loading == ESoundWaveLoadingBehavior::PrimeOnLoad || Loading == ESoundWaveLoadingBehavior::RetainOnLoad;
 	FSoundWaveCuePoint::StaticStruct();
 	FPlatformAudioCookOverrides::GetHashSuffix(Settings, Profile.AudioFormatSuffix);
 	for (int32 Index = 0; Index < RateLevels; ++Index)
@@ -411,8 +469,17 @@ void CaptureAudioProfile(FModPlatformProfile& Profile)
 		}
 		Profile.AudioSampleRates.Add(Rate > 0 ? static_cast<int32>(Rate) : 0);
 	}
+	// The engine sizes its stream cache from these same platform settings.
+	// Keep the conversion bounded even for malformed project overrides.
 	const int32 LimitKB = Settings->StreamCachingSettings.MaxChunkSizeOverrideKB;
-	Profile.AudioChunkSize = LimitKB > 0 ? FMath::Min(LimitKB, 256) * 1024 : 256 * 1024;
+	if (LimitKB > MaxSampleBytes / 1024)
+	{
+		Profile.AudioChunkSize = MaxSampleBytes;
+		return;
+	}
+	const uint32 Budget = FPlatformCompressionUtilities::GetMaxChunkSizeForCookOverrides(Settings);
+	const uint32 Limit = LimitKB > 0 ? uint32(LimitKB) * 1024u : uint32(MaxSampleBytes);
+	Profile.AudioChunkSize = static_cast<int32>(FMath::Min(Budget, Limit));
 }
 
 bool BuildSourceBus(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
@@ -448,7 +515,7 @@ bool BuildSourceBus(const FResourceSlot& Slot, const FModPlatformProfile& Profil
 
 bool BuildAudio(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out, FString& Error)
 {
-	if (Profile.AudioChunkSize <= 0 || Profile.AudioChunkSize > 256 * 1024 ||
+	if (Profile.AudioChunkSize <= 0 || Profile.AudioChunkSize > MaxSampleBytes ||
 	    Profile.AudioSampleRates.Num() != RateLevels || Profile.AudioFormatSuffix.IsEmpty() ||
 	    Profile.AudioFormatSuffix.Len() + 5 >= NAME_SIZE)
 	{

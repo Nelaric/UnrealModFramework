@@ -102,6 +102,18 @@ struct FModPlatformProfile
 	TArray<int32> AudioSampleRates;
 	/// Maximum target streaming chunk size in bytes.
 	int32 AudioChunkSize = 0;
+	/// Host preference for assets using project-defined compression.
+	FString ProjectAudioFormat;
+	/// Target multiplier applied to authored codec quality.
+	float AudioQualityModifier = 1.f;
+	/// Fallback duration when no preload length was authored.
+	float FirstAudioChunkSeconds = 0.f;
+	/// The active audio device has registered a UE Opus decoder.
+	bool bOpusAudio = false;
+	/// The host permits embedding the first packet-bearing chunk.
+	bool bInlineFirstAudioChunk = false;
+	/// Unresolved loading policies default to priming or retention.
+	bool bPreloadAudioByDefault = false;
 	/// Whether the native SoundWave reader expects streaming data.
 	bool bAudioStreaming = false;
 	/// UE data-driven shader platform name used for native library filenames.

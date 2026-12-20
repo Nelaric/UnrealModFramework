@@ -9,15 +9,19 @@
 /// Helpers for the native SoundWave resource builder.
 namespace ModContent::Sound
 {
-/// RIFF components ready for memory playback or streaming.
+/// Codec header and encoded samples ready for the native reader.
 struct FEncodedWave
 {
-	/// RIFF metadata and length of the complete encoded payload.
+	/// Native RIFF or UE Opus metadata.
 	TArray<uint8> Header;
-	/// Encoded ADPCM blocks. PCM uses the original interleaved samples.
+	/// ADPCM blocks or framed Opus packets. PCM uses the original input.
 	TArray<uint8> Blocks;
 	/// Smallest independent unit that must not cross a chunk boundary, in bytes.
 	int32 Alignment = 0;
+	/// Opus packet starts plus one final end offset.
+	TArray<int32> PacketOffsets;
+	/// Decoded frames per channel in one Opus packet.
+	int32 PacketFrames = 0;
 };
 
 /** @brief Encodes the post-resample samples using the selected native

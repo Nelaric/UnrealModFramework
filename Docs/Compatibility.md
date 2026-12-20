@@ -90,9 +90,13 @@ Rates that already fit the clip stay unchanged. The original assets and author s
 
 ## Portable audio
 
-SoundWave assets without waveform edits still store PCM16 samples in version 1 resources. For edits such as fades or gain adjustments, the SDK stores the edited floating-point samples in version 2 resources. The game downsamples when the device requires it, normalizes peaks above full scale, then converts to PCM16 for encoding. Cue positions and region lengths scale independently, as they do in UE.
+Portable Mods store samples and the game builds playback data for the current device. Unedited SoundWave assets use PCM16. For edits such as fades or gain adjustments, the SDK stores the edited floating-point samples. The game downsamples when the device requires it, normalizes peaks above full scale, then converts to PCM16 for encoding. Cue positions and region lengths scale independently, as they do in UE.
 
-Version 2 uses four bytes per sample and requires a game that supports this version. Existing packages remain readable at their original precision. Both versions use the game's audio settings automatically.
+SoundWave assets set to Opus or Project Defined retain their compression quality. Opus uses the library bundled with the engine when the game has registered its Opus decoder. Project Defined uses the game's default to select Opus, ADPCM or PCM. The game applies its platform quality modifier. Other project defaults and unavailable Opus decoders fall back to PCM, which can use more local storage.
+
+Opus supports one to eight channels. The game preserves the playback rate, active frame count and encoder delay. Force Inline loads the entire wave with its asset. Streaming chunks contain complete packets and a native seek table. When the host permits inlining the first audio chunk, waves set to prime or retain on load can use a per-platform duration from the wave or its sound class. The game supplies the default duration and caps the chunk size.
+
+Existing revision 1 PCM16 and revision 2 edited floating-point samples remain readable. Waves requiring target codec settings use revisions 3 and 4 respectively. Authors do not need to install a codec or select a device.
 
 ## Portable skeletal meshes
 

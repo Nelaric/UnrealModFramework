@@ -8,6 +8,7 @@
 #include "Animation/ModAnimationBuilder.h"
 #include "Audio/ModAudioBuilder.h"
 #include "Audio/ModAudioFormat.h"
+#include "Audio/ModOpusStream.h"
 #include "Font/ModFontFaceFormat.h"
 #include "Material/ModMaterialBuilder.h"
 #include "Niagara/ModNiagaraBuilder.h"
@@ -180,7 +181,7 @@ constexpr FResourceBuilder Builders[] = {
     {VectorField::Kind, VectorField::Version, BuildVectorField, nullptr},
     {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 4, BuildSkeletalMesh, SkeletalMeshSettings},
-    {TEXT("Audio"), 3, BuildAudio, AudioSettings},
+    {TEXT("Audio"), 4, BuildAudio, AudioSettings, Sound::AppendCodecKey},
     {FontFace::Kind, FontFace::Version, BuildFontFace, nullptr},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
     {TEXT("Animation"), 3, BuildAnimation, nullptr},
