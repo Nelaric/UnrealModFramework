@@ -70,6 +70,12 @@ If a clip ends between target frames, the compiler rounds the interval count to 
 
 Rates that already fit the clip stay unchanged. The original assets and author settings are preserved. Revision 2 shared grids remain readable. The compiler can still use that format when it better fits a clip's size or layout. Mod authors do not need to choose a platform.
 
+## Portable audio
+
+SoundWave assets without waveform edits still store PCM16 samples in version 1 resources. For edits such as fades or gain adjustments, the SDK stores the edited floating-point samples in version 2 resources. The game downsamples when the device requires it, normalizes peaks above full scale, then converts to PCM16 for encoding. Cue positions and region lengths scale independently, as they do in UE.
+
+Version 2 uses four bytes per sample and requires a game that supports this version. Existing packages remain readable at their original precision. Both versions use the game's audio settings automatically.
+
 ## Portable skeletal meshes
 
 Revision 2 resources retain every LOD. When UE mesh streaming is enabled, the game uses the mesh's per-platform overrides, then the assigned LOD settings asset, then the game's renderer default. Detailed LODs can stream from Pak or IoStore. The coarsest LOD always stays resident. With streaming disabled, all LODs stay resident. Single-LOD meshes and meshes with explicit residency or per-poly collision keep the fully resident revision 1 format.

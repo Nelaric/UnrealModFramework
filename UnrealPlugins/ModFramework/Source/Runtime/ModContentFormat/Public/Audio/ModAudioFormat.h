@@ -2,9 +2,8 @@
 /** @file ModAudioFormat.h
  * @brief Defines SoundWave source samples, marker records and bounds shared
  * by the SDK and game.
- * @details All scalar fields and interleaved signed PCM16 samples are little-
- * endian. The source
- * contains neither codec headers nor audio derived on the author's machine.
+ * @details Interleaved samples are little-endian PCM16 or edited float32.
+ * The source has no platform codec headers or target-rate samples.
  */
 #pragma once
 
@@ -14,8 +13,13 @@
 /// SoundWave metadata for the versioned audio resource slot.
 namespace ModContent::Sound
 {
-/// Stream version accepted by the SoundWave resource builder.
+/// Unmodified PCM16 and existing waves quantized by earlier SDKs.
 inline constexpr uint32 Version = 1;
+/// Edited float32 samples awaiting target-rate conversion and normalization.
+inline constexpr uint32 EditedVersion = 2;
+
+/// Scale used by UE's audio cook in both PCM16 conversions.
+inline constexpr float PcmScale = 32767.0f;
 /// Resource identifier for an unsampled mixer bus.
 inline constexpr TCHAR SourceBusKind[] = TEXT("SoundSourceBus");
 /// Source bus stream version, independent of sampled wave encodings.
@@ -69,7 +73,7 @@ struct FSourceBusHeader
 	}
 };
 
-/// Header followed by cues and Frames times Channels signed samples.
+/// Header followed by cues and Frames times Channels interleaved samples.
 struct FWaveHeader
 {
 	/// Stable identity assigned to the imported wave.
@@ -110,6 +114,19 @@ struct FWaveHeader
 		return SampleRate >= 1000 && SampleRate <= 384000 && RateLevel < RateLevels && Channels > 0 && Channels <= 8 &&
 		       Frames > 0 && Frames <= MaxSampleBytes / (2 * Channels) && CueCount >= 0 && CueCount <= MaxCues &&
 		       ForceInline <= 1 && (Coding == ECoding::Pcm || Coding == ECoding::Adpcm);
+	}
+
+	/** @brief Computes the byte count for a validated sample layout.
+	 * @param StreamVersion SoundWave slot version.
+	 * @return Number of sample bytes, or zero for invalid input.
+	 */
+	int32 SampleBytes(uint32 StreamVersion) const
+	{
+		if (!IsValid() || (StreamVersion != Version && StreamVersion != EditedVersion))
+		{
+			return 0;
+		}
+		return Frames * Channels * (StreamVersion == Version ? 2 : 4);
 	}
 };
 
@@ -213,8 +230,9 @@ inline bool ValidateAudioLayout(const FResourceSlot& Slot, const FWaveProperties
 	FWaveHeader Header;
 	FMemoryReader Reader(Slot.Input, true);
 	Header.Serialize(Reader);
-	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || Slot.Version != Version ||
-	    !Slot.Dependencies.IsEmpty() || Reader.IsError() || !Header.IsValid() ||
+	const int32 Bytes = Header.SampleBytes(Slot.Version);
+	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
+	    Reader.IsError() || !Bytes || Bytes > Reader.TotalSize() - Reader.Tell() ||
 	    !Values.MatchesLoadingMode(Header.ForceInline) || Values.RateIndex() != Header.RateLevel ||
 	    Values.NumChannels != Header.Channels || Values.SampleRate != static_cast<int32>(Header.SampleRate))
 	{

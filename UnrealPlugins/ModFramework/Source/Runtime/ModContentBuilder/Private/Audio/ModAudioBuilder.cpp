@@ -29,12 +29,13 @@ namespace
 {
 using namespace Sound;
 
-/// Target playback metadata and signed, interleaved PCM16 samples.
+/// Playback metadata and interleaved PCM16 or floating-point samples.
 struct FAudioSource
 {
 	FWaveHeader Wave;
 	TArray<FSoundWaveCuePoint> Markers;
 	TArray<int16> Samples;
+	Audio::VectorOps::FAlignedFloatBuffer Signal;
 };
 
 bool ReadMarker(FArchive& Reader, int32 Frames, FSoundWaveCuePoint& Marker)
@@ -73,12 +74,12 @@ bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 {
 	FMemoryReader Reader(Slot.Input, true);
 	Source.Wave.Serialize(Reader);
-	if (Reader.IsError() || !Source.Wave.IsValid())
+	const int32 SampleBytes = Source.Wave.SampleBytes(Slot.Version);
+	if (Reader.IsError() || !SampleBytes)
 	{
 		return false;
 	}
 	const int32 Samples = Source.Wave.Frames * Source.Wave.Channels;
-	const int32 SampleBytes = Samples * 2;
 	// Keep the marker reader out of the sample span even if its last label is malformed.
 	const int64 MarkerEnd = Reader.TotalSize() - SampleBytes;
 	if (MarkerEnd < Reader.Tell())
@@ -98,6 +99,23 @@ bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 		return false;
 	}
 	Reader.SetLimitSize(Slot.Input.Num());
+	if (Slot.Version == Sound::EditedVersion)
+	{
+		Source.Signal.SetNumUninitialized(Samples);
+		Reader.Serialize(Source.Signal.GetData(), SampleBytes);
+		if (Reader.IsError())
+		{
+			return false;
+		}
+		for (float Value : Source.Signal)
+		{
+			if (!FMath::IsFinite(Value))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 	Source.Samples.SetNumUninitialized(Samples);
 	Reader.Serialize(Source.Samples.GetData(), SampleBytes);
 	return !Reader.IsError();
@@ -106,19 +124,19 @@ bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 bool ResampleAudio(FAudioSource& Source, int32 Rate)
 {
 	FWaveHeader& Wave = Source.Wave;
-	if (Rate <= 0 || Rate >= static_cast<int32>(Wave.SampleRate))
-	{
-		return true;
-	}
 	if (Rate < 1000 || Wave.SampleRate > static_cast<uint32>(Rate) * 256)
 	{
 		return false;
 	}
-	Audio::VectorOps::FAlignedFloatBuffer Input;
-	Input.SetNumUninitialized(Source.Samples.Num());
-	for (int32 Index = 0; Index < Input.Num(); ++Index)
+	auto& Input = Source.Signal;
+	if (Input.IsEmpty())
 	{
-		Input[Index] = static_cast<float>(Source.Samples[Index]) / 32768.0f;
+		Input.SetNumUninitialized(Source.Samples.Num());
+		for (int32 Index = 0; Index < Input.Num(); ++Index)
+		{
+			Input[Index] = static_cast<float>(Source.Samples[Index]) / PcmScale;
+		}
+		Source.Samples.Empty();
 	}
 	Audio::FResamplingParameters Params{Audio::EResamplingMethod::BestSinc, Wave.Channels,
 	                                    static_cast<float>(Wave.SampleRate), static_cast<float>(Rate), Input};
@@ -136,32 +154,54 @@ bool ResampleAudio(FAudioSource& Source, int32 Rate)
 	{
 		return false;
 	}
-	Source.Samples.SetNumUninitialized(Result.OutputFramesGenerated * Wave.Channels);
-	float Peak = 1.0f;
-	for (int32 Index = 0; Index < Source.Samples.Num(); ++Index)
-	{
-		if (!FMath::IsFinite(Buffer[Index]))
-		{
-			return false;
-		}
-		Peak = FMath::Max(Peak, FMath::Abs(Buffer[Index]));
-	}
-	const float Gain = 32768.0f / Peak;
-	for (int32 Index = 0; Index < Source.Samples.Num(); ++Index)
-	{
-		Source.Samples[Index] =
-		    static_cast<int16>(FMath::Clamp(FMath::RoundToInt(Buffer[Index] * Gain), -32768, 32767));
-	}
+	Buffer.SetNum(Result.OutputFramesGenerated * Wave.Channels, EAllowShrinking::No);
+	Input = MoveTemp(Buffer);
+
+	// UE scales cue position and duration independently, using a float
+	// ratio. Computing the difference of two scaled endpoints can add a frame.
+	const float Ratio = static_cast<float>(Rate) / Wave.SampleRate;
 	for (FSoundWaveCuePoint& Marker : Source.Markers)
 	{
-		// Round both endpoints from the source domain to keep adjacent regions gap-free.
-		const int64 End = (Marker.FramePosition + Marker.FrameLength) * Rate / Wave.SampleRate;
-		Marker.FramePosition =
-		    FMath::Min<int64>(Marker.FramePosition * Rate / Wave.SampleRate, Result.OutputFramesGenerated);
-		Marker.FrameLength = FMath::Min<int64>(End, Result.OutputFramesGenerated) - Marker.FramePosition;
+		Marker.FramePosition = FMath::Min<int64>(FMath::FloorToInt64(static_cast<float>(Marker.FramePosition) * Ratio),
+		                                         Result.OutputFramesGenerated);
+		Marker.FrameLength = FMath::Min<int64>(FMath::FloorToInt64(static_cast<float>(Marker.FrameLength) * Ratio),
+		                                       Result.OutputFramesGenerated - Marker.FramePosition);
 	}
 	Wave.Frames = Result.OutputFramesGenerated;
 	Wave.SampleRate = Rate;
+	return true;
+}
+
+bool PrepareSamples(FAudioSource& Source, int32 Rate)
+{
+	if (Rate > 0 && Rate < static_cast<int32>(Source.Wave.SampleRate) && !ResampleAudio(Source, Rate))
+	{
+		return false;
+	}
+	if (Source.Signal.IsEmpty())
+	{
+		// No waveform effects or rate change. Preserve PCM16 verbatim.
+		return true;
+	}
+
+	float Peak = 1.0f;
+	for (float Value : Source.Signal)
+	{
+		if (!FMath::IsFinite(Value))
+		{
+			return false;
+		}
+		Peak = FMath::Max(Peak, FMath::Abs(Value));
+	}
+	// As in the native cook, normalize across all channels only after
+	// resampling. Convert the result by truncating toward zero.
+	const float Gain = 1.0f / Peak;
+	Source.Samples.SetNumUninitialized(Source.Signal.Num());
+	for (int32 Index = 0; Index < Source.Signal.Num(); ++Index)
+	{
+		Source.Samples[Index] = static_cast<int16>((Source.Signal[Index] * Gain) * PcmScale);
+	}
+	Source.Signal.Empty();
 	return true;
 }
 
@@ -416,15 +456,15 @@ bool BuildAudio(const FResourceSlot& Slot, const FModPlatformProfile& Profile, F
 		return false;
 	}
 	FAudioSource Source;
-	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || Slot.Version != Sound::Version ||
-	    !Slot.Dependencies.IsEmpty() || !ReadAudioSource(Slot, Source))
+	if (!Slot.Kind.Equals(TEXT("Audio"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
+	    !ReadAudioSource(Slot, Source))
 	{
 		Error = TEXT("Invalid portable SoundWave samples or cue metadata.");
 		return false;
 	}
-	if (!ResampleAudio(Source, Profile.AudioSampleRates[Source.Wave.RateLevel]))
+	if (!PrepareSamples(Source, Profile.AudioSampleRates[Source.Wave.RateLevel]))
 	{
-		Error = TEXT("Failed to resample the SoundWave to the host's sample rate.");
+		Error = TEXT("Failed to prepare SoundWave samples at the host playback rate.");
 		return false;
 	}
 	FResourceArtifact Artifact;

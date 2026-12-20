@@ -75,7 +75,7 @@ bool ValidWaveSource(const USoundWave& Wave)
 	return Count == Wave.NumChannels;
 }
 
-bool ApplyWaveEdits(const USoundWave& Wave, uint32 Rate, TArray<uint8>& Samples)
+bool ApplyWaveEdits(const USoundWave& Wave, uint32 Rate, TArray<uint8>& Samples, Audio::FAlignedFloatBuffer& Buffer)
 {
 	const TArray<Audio::FTransformationPtr> Edits = Wave.CreateTransformations();
 	if (Edits.IsEmpty())
@@ -83,14 +83,14 @@ bool ApplyWaveEdits(const USoundWave& Wave, uint32 Rate, TArray<uint8>& Samples)
 		return true;
 	}
 
-	Audio::FAlignedFloatBuffer Buffer;
 	Buffer.SetNumUninitialized(Samples.Num() / 2);
 	for (int32 Index = 0; Index < Buffer.Num(); ++Index)
 	{
 		int16 Sample;
 		FMemory::Memcpy(&Sample, Samples.GetData() + 2 * Index, sizeof(Sample));
-		Buffer[Index] = static_cast<float>(Sample) / 32768.0f;
+		Buffer[Index] = static_cast<float>(Sample) / PcmScale;
 	}
+	Samples.Empty();
 	Audio::FWaveformTransformationWaveInfo Edit;
 	Edit.Audio = &Buffer;
 	Edit.SampleRate = static_cast<float>(Rate);
@@ -110,31 +110,24 @@ bool ApplyWaveEdits(const USoundWave& Wave, uint32 Rate, TArray<uint8>& Samples)
 			return false;
 		}
 	}
-	float Peak = 1.0f;
+	// Keep the edited signal intact. A target may need to resample it
+	// before measuring the peak and performing the only PCM conversion.
 	for (float Value : Buffer)
 	{
 		if (!FMath::IsFinite(Value))
 		{
 			return false;
 		}
-		Peak = FMath::Max(Peak, FMath::Abs(Value));
-	}
-	const float Gain = 32768.0f / Peak;
-	Samples.SetNumUninitialized(Buffer.Num() * 2);
-	for (int32 Index = 0; Index < Buffer.Num(); ++Index)
-	{
-		const int16 Sample = static_cast<int16>(FMath::Clamp(FMath::RoundToInt(Buffer[Index] * Gain), -32768, 32767));
-		FMemory::Memcpy(Samples.GetData() + 2 * Index, &Sample, sizeof(Sample));
 	}
 	return true;
 }
 
-bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArray<uint8>& Samples, TArray<uint8>& Out)
+bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArrayView<uint8> Data,
+                     ModContent::FResourceSlot& Slot)
 {
 	const TArray<FSoundWaveCuePoint> Markers =
 	    Wave.GetCuePointsScaledForSampleRate(static_cast<float>(Header.SampleRate));
 	Header.SourceId = Wave.CompressedDataGuid;
-	Header.Frames = Samples.Num() / (Header.Channels * 2);
 	Header.RateLevel = static_cast<uint8>(Wave.SampleRateQuality);
 	Header.CueCount = Markers.Num();
 	Header.ForceInline = Wave.LoadingBehavior == ESoundWaveLoadingBehavior::ForceInline;
@@ -144,12 +137,12 @@ bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArray<uint8>&
 	                        Wave.GetCompressionQuality() < 100
 	                    ? ECoding::Adpcm
 	                    : ECoding::Pcm;
-	if (!Header.IsValid())
+	if (Header.SampleBytes(Slot.Version) != Data.Num())
 	{
 		return false;
 	}
 
-	FMemoryWriter Writer(Out, true);
+	FMemoryWriter Writer(Slot.Input, true);
 	Header.Serialize(Writer);
 	for (const FSoundWaveCuePoint& Marker : Markers)
 	{
@@ -167,7 +160,7 @@ bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArray<uint8>&
 		Cue.Serialize(Writer);
 		Writer.Serialize(const_cast<ANSICHAR*>(Label.Get()), Label.Length());
 	}
-	Writer.Serialize(Samples.GetData(), Samples.Num());
+	Writer.Serialize(Data.GetData(), Data.Num());
 	return !Writer.IsError();
 }
 
@@ -181,12 +174,13 @@ bool CaptureSamples(USoundWave* Wave, ModContent::FResourceSlot& Slot, FString& 
 
 	FWaveHeader Header;
 	TArray<uint8> Samples;
+	Audio::FAlignedFloatBuffer Edited;
 	const FIntProperty* Rate = FindFProperty<FIntProperty>(USoundWave::StaticClass(), TEXT("SampleRate"));
 	if (!Wave->GetImportedSoundWaveData(Samples, Header.SampleRate, Header.Channels) ||
 	    Header.Channels != Wave->NumChannels || !Rate ||
 	    Rate->GetPropertyValue_InContainer(Wave) != static_cast<int32>(Header.SampleRate) || Samples.IsEmpty() ||
 	    Samples.Num() > MaxSampleBytes || Samples.Num() % (Header.Channels * 2) != 0 ||
-	    !ApplyWaveEdits(*Wave, Header.SampleRate, Samples))
+	    !ApplyWaveEdits(*Wave, Header.SampleRate, Samples, Edited))
 	{
 		Error = TEXT(
 		    "The SoundWave channel layout, source rate or edit chain is inconsistent with its playback properties.");
@@ -194,8 +188,20 @@ bool CaptureSamples(USoundWave* Wave, ModContent::FResourceSlot& Slot, FString& 
 	}
 
 	Slot.Kind = TEXT("Audio");
-	Slot.Version = ModContent::Sound::Version;
-	if (!WriteWaveSource(*Wave, Header, Samples, Slot.Input))
+	TArrayView<uint8> Data = MakeArrayView(Samples);
+	if (Edited.IsEmpty())
+	{
+		Slot.Version = ModContent::Sound::Version;
+		Header.Frames = Samples.Num() / (Header.Channels * 2);
+	}
+	else
+	{
+		Slot.Version = ModContent::Sound::EditedVersion;
+		Header.Frames = Edited.Num() / Header.Channels;
+		Data =
+		    MakeArrayView(reinterpret_cast<uint8*>(Edited.GetData()), Edited.Num() * static_cast<int32>(sizeof(float)));
+	}
+	if (!WriteWaveSource(*Wave, Header, Data, Slot))
 	{
 		Error = TEXT("The SoundWave input or its cue regions exceed the audio protocol bounds.");
 		return false;
