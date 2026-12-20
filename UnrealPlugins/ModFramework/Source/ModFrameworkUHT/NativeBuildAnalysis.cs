@@ -79,6 +79,12 @@ internal static class NativeBuildAnalysis
 					arguments.Add(option + value);
 				}
 			}
+			// Preserve the outer build's explicit IDE isolation when UHT
+			// starts the metadata editor in the installed UBT process.
+			if (invocation.HasOption("-NoHotReloadFromIDE"))
+			{
+				arguments.Add("-NoHotReloadFromIDE");
+			}
 			arguments.AddRange(new[] { "-2022", "-NoUBA", "-NoUBALocal", "-NoDumpSyms" }.Where(invocation.HasOption));
 			using var inputs = new InstalledBuildInputs(
 				project,

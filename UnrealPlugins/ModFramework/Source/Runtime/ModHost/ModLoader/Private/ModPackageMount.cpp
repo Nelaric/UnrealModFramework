@@ -716,6 +716,11 @@ bool VerifyMountedPackages(EBackend Backend, const FMountPlan& Plan, FLoadResult
 }
 } // namespace
 
+bool HasMountedPackageStore()
+{
+	return FIoDispatcher::IsInitialized() && FPackageStore::Get().HasAnyBackendsMounted();
+}
+
 #if WITH_EDITOR && PLATFORM_WINDOWS
 void ConfigureEditorContentBackend()
 {
@@ -770,7 +775,7 @@ static bool CheckBackend(EBackend Backend, const FPakPlatformFile* Platform, FLo
 		            bCookedHost ? TEXT("Mod loading requires a cooked host with Pak support.")
 		                        : TEXT("Launch with -UsePaks for Pak or -UsePaks -UseIoStore for IoStore."));
 	}
-	bool bUsesIoStore = FIoDispatcher::IsInitialized() && FPackageStore::Get().HasAnyBackendsMounted();
+	bool bUsesIoStore = HasMountedPackageStore();
 #if WITH_EDITOR && PLATFORM_WINDOWS && !UE_FORCE_USE_IOSTORE
 	if (!bCookedHost && bUsesIoStore)
 	{

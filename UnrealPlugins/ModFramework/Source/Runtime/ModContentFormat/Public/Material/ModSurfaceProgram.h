@@ -42,16 +42,28 @@ inline constexpr uint32 AdditiveGraphVersion = 11;
 /// Revision for a plugin shader selected by its texture recipe.
 inline constexpr uint32 TextureSurfaceVersion = 12;
 
+/// Revision for RGB and a scalar with no texture or sampler dependency.
+inline constexpr uint32 SolidSurfaceVersion = 13;
+
+/** @brief Distinguishes the built-in library from legacy engine imports.
+ * @param SlotVersion Material resource revision.
+ * @return True when the slot has a one-byte library selector.
+ */
+inline constexpr bool IsLibraryVersion(uint32 SlotVersion)
+{
+	return SlotVersion == TextureSurfaceVersion || SlotVersion == SolidSurfaceVersion;
+}
+
 /** @brief Identifies paired RGB and scalar expression streams.
  * @param SlotVersion Material resource revision from the archive.
  * @return True for tinted samples with separate numeric roots.
  */
 inline constexpr bool IsTintGraph(uint32 SlotVersion)
 {
-	return SlotVersion == AdditiveGraphVersion || SlotVersion == TextureSurfaceVersion;
+	return SlotVersion == AdditiveGraphVersion || IsLibraryVersion(SlotVersion);
 }
 
-/** @brief Identifies layouts with a sample and one RGBA uniform.
+/** @brief Identifies layouts with one RGBA uniform.
  * @param SlotVersion Material resource revision from the archive.
  * @return True for a direct RGBA tint or a pair of numeric outputs.
  */
@@ -106,8 +118,19 @@ enum class EKind : uint8
 	/// RGB from a single 2D texture with default sampling.
 	UnlitTexture,
 	/// Modulate a sample with RGB and use A for the second shader input.
-	AdditiveTexture
+	AdditiveTexture,
+	/// Use RGB and a scalar with an optional particle color or alpha.
+	SolidColor
 };
+
+/** @brief Identifies shader layouts using the complete RGBA input.
+ * @param Kind Native uniform interface.
+ * @return True when A carries the independent secondary output.
+ */
+inline constexpr bool UsesTint(EKind Kind)
+{
+	return Kind == EKind::AdditiveTexture || Kind == EKind::SolidColor;
+}
 
 /// Maximum number of expressions, including implicit constants.
 inline constexpr int32 MaxNodes = 256;
@@ -218,7 +241,7 @@ struct FTextureInput
 /// A base material with one fixed shader interface.
 struct FProgram
 {
-	/// Canonical v2 identity or a v12 one-byte plugin shader selector.
+	/// Canonical v2 identity or a one-byte plugin shader selector.
 	TArray<uint8> Template;
 	/// Expressions in dependency order for the uniform outputs.
 	TArray<FNode> Nodes;

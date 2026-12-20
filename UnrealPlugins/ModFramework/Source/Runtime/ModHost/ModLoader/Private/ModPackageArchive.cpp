@@ -372,7 +372,7 @@ FString InstalledProjectVersion()
 	return TEXT(UMF_AUTHOR_SDK_VERSION);
 }
 
-TSharedRef<FJsonObject> MakeIndependentHostRelease(const FModCookTarget* Target)
+TSharedRef<FJsonObject> MakeIndependentHostRelease(const FModCookTarget* Target, bool bPortable)
 {
 	const auto Release = MakeShared<FJsonObject>();
 	Release->SetStringField(TEXT("format"), TEXT("UMF.GameRelease"));
@@ -385,7 +385,13 @@ TSharedRef<FJsonObject> MakeIndependentHostRelease(const FModCookTarget* Target)
 		return Release;
 	}
 	bool bIoStore = true;
-	if (GConfig)
+	if (bPortable && FPlatformProperties::RequiresCookedData())
+	{
+		// UAT can override the project setting. A portable archive without a
+		// release sidecar must target the store mounted by this executable.
+		bIoStore = HasMountedPackageStore();
+	}
+	else if (GConfig)
 	{
 		GConfig->GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bUseIoStore"), bIoStore, GGameIni);
 	}
@@ -460,7 +466,7 @@ FString StorageDirectory(bool bCache)
 }
 
 // A null target requests only the game identity and compatibility policy shared by all platforms.
-bool ReadHostRelease(const FModCookTarget* Target, TSharedPtr<FJsonObject>& Out)
+bool ReadHostRelease(const FModCookTarget* Target, bool bPortable, TSharedPtr<FJsonObject>& Out)
 {
 #if PLATFORM_IOS || PLATFORM_ANDROID
 	// Read game data through UE so the release can be staged as an application resource.
@@ -486,7 +492,7 @@ bool ReadHostRelease(const FModCookTarget* Target, TSharedPtr<FJsonObject>& Out)
 	TArray<uint8> Bytes;
 	if (!Files.FileExists(*File))
 	{
-		Out = MakeIndependentHostRelease(Target);
+		Out = MakeIndependentHostRelease(Target, bPortable);
 	}
 	else if (!ReadFileBytes(Files, File, 64 * 1024, Bytes) || !ReadObject(Bytes, Out))
 	{
@@ -1002,7 +1008,7 @@ bool ReadArchive(FPreparationBudget Budget, FLoadResult& Result, TUniquePtr<IFil
 	// A standalone program has no UE target, cook or container backend.
 	const FModCookTarget* HostSpec = Programs.bContent ? FindHostTarget() : nullptr;
 	TSharedPtr<FJsonObject> HostRelease;
-	if ((Programs.bContent && !HostSpec) || !ReadHostRelease(HostSpec, HostRelease))
+	if ((Programs.bContent && !HostSpec) || !ReadHostRelease(HostSpec, Programs.IsPortable(), HostRelease))
 	{
 		return Fail(Result, ELoadError::Incompatible, TEXT("Missing or incompatible host game release."));
 	}
@@ -1113,7 +1119,7 @@ bool Mod::Loader::Private::ReadHostBackend(EBackend& OutBackend, FString& Error)
 {
 	TSharedPtr<FJsonObject> Release;
 	const auto* Target = PackageWire::FindHostTarget();
-	if (!Target || !ReadHostRelease(Target, Release))
+	if (!Target || !ReadHostRelease(Target, false, Release))
 	{
 		Error = TEXT("Could not resolve the installed game release for this platform and architecture.");
 		return false;
@@ -1126,7 +1132,7 @@ bool Mod::Loader::IModLoaderModule::ReadGameplayRelease(FGameplayRelease& OutRel
 {
 	using namespace Private;
 	TSharedPtr<FJsonObject> Release;
-	if (!ReadHostRelease(nullptr, Release) || !HasText(*Release, TEXT("gameProjectId"), InstalledProjectId()))
+	if (!ReadHostRelease(nullptr, false, Release) || !HasText(*Release, TEXT("gameProjectId"), InstalledProjectId()))
 	{
 		return false;
 	}

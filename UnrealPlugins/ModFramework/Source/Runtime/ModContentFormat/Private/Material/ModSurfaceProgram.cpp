@@ -39,6 +39,10 @@ bool HasInputs(const FProgram& Program)
 // Graph validation rejects oversized programs and unknown opcodes.
 uint32 RequiredGraphVersion(const FProgram& Program)
 {
+	if (Program.Kind == EKind::SolidColor)
+	{
+		return SolidSurfaceVersion;
+	}
 	if (Program.Kind == EKind::AdditiveTexture && Program.Opacity != INDEX_NONE)
 	{
 		return Program.Template.Num() == 1 ? TextureSurfaceVersion : AdditiveGraphVersion;
@@ -127,8 +131,8 @@ bool ValidNumericInputs(const FProgram& Program, bool bAllowSmallTable)
 			return false;
 		}
 	}
-	else if ((Program.Kind != EKind::Lit && Program.Kind != EKind::UnlitColor) || !Program.TexturePath.IsEmpty() ||
-	         !Program.TextureParameter.IsEmpty())
+	else if ((Program.Kind != EKind::Lit && Program.Kind != EKind::UnlitColor && Program.Kind != EKind::SolidColor) ||
+	         !Program.TexturePath.IsEmpty() || !Program.TextureParameter.IsEmpty())
 	{
 		return false;
 	}
@@ -176,7 +180,8 @@ bool ValidNumericInputs(const FProgram& Program, bool bAllowSmallTable)
 
 bool ValidBindings(const FProgram& Program, bool bAllowSmallTable)
 {
-	if (Program.Opacity != INDEX_NONE && Program.Kind != EKind::AdditiveTexture)
+	if ((Program.Opacity != INDEX_NONE && !UsesTint(Program.Kind)) ||
+	    (Program.Kind == EKind::SolidColor && Program.Opacity == INDEX_NONE))
 	{
 		return false;
 	}
@@ -525,8 +530,8 @@ bool TransferNode(FArchive& Ar, FNode& Node)
 bool ValidGraph(const FProgram& Program)
 {
 	const auto& Nodes = Program.Nodes;
-	const bool bAdditive = Program.Kind == EKind::AdditiveTexture;
-	if (bAdditive && !ValidTexturePath(Program.TexturePath))
+	const bool bAdditive = UsesTint(Program.Kind);
+	if (Program.Kind == EKind::AdditiveTexture && !ValidTexturePath(Program.TexturePath))
 	{
 		return false;
 	}
@@ -1016,9 +1021,11 @@ bool Run(const FProgram& Program, int32 Feature, int32 Quality, FValues& Out, FS
 
 bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 {
-	const bool bLibrary = RequiredGraphVersion(Program) == TextureSurfaceVersion;
-	if (!(bLibrary ? TextureSurface(Program.Template[0]) != nullptr : ValidTemplate(Program.Template, Program.Kind)) ||
-	    !ValidMaps(Program, bLibrary ? LibrarySurface(Program) : nullptr) || !ValidBindings(Program, bAllowSmallTable))
+	const bool bLibrary = IsLibraryVersion(RequiredGraphVersion(Program));
+	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
+	if ((bLibrary ? !Recipe || Recipe->bHasTexture != (Program.Kind == EKind::AdditiveTexture)
+	              : !ValidTemplate(Program.Template, Program.Kind)) ||
+	    !ValidMaps(Program, Recipe) || !ValidBindings(Program, bAllowSmallTable))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -1185,9 +1192,10 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		uint8 Kind = 0;
 		Reader << Kind;
 		Program.Kind = static_cast<EKind>(Kind);
-		if (bAdditive ? Program.Kind != EKind::AdditiveTexture
-		              : (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
-		                 !((bNamed || bMulti) && Program.Kind == EKind::Lit)))
+		if (bAdditive
+		        ? Program.Kind != (Slot.Version == SolidSurfaceVersion ? EKind::SolidColor : EKind::AdditiveTexture)
+		        : (Program.Kind != EKind::UnlitColor && Program.Kind != EKind::UnlitTexture &&
+		           !((bNamed || bMulti) && Program.Kind == EKind::Lit)))
 		{
 			Error = TEXT("Unknown surface kind for this protocol revision.");
 			return false;
@@ -1208,7 +1216,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		Error = TEXT("Invalid or redundant named surface bindings.");
 		return false;
 	}
-	if (Program.Kind == EKind::UnlitTexture || bAdditive)
+	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
 		if ((bAdditiveGraph && !ReadSymbol(Reader, Program.TextureParameter)) ||
 		    !ReadSymbol(Reader, Program.TexturePath, true) ||

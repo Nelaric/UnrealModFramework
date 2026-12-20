@@ -23,7 +23,7 @@ enum class ESurfaceBlend : uint8
 	Additive
 };
 
-/// One native shader interface with a sample and an RGBA uniform.
+/// A cooked shader with RGBA controls and optional texture samples.
 struct FTextureSurface
 {
 	/// Installed, immutable shader owner.
@@ -46,6 +46,10 @@ struct FTextureSurface
 	bool bNormal = false;
 	/// Read occlusion, roughness and metallic from RGB.
 	bool bORM = false;
+	/// The recipe reads at least the color texture.
+	bool bHasTexture = true;
+	/// Some emitters animate only alpha or only color.
+	bool bParticleOpacity = bParticle;
 };
 
 // IDs are one-based and persistent. Only append new shader owners.
@@ -159,6 +163,88 @@ inline constexpr FTextureSurface TextureSurfaces[] = {
      true, false, false, true, false, false, true},
     {TEXT("/ModFramework/Portable/M_UMF_LitMaskAlphaTwoNORM.M_UMF_LitMaskAlphaTwoNORM"), ESurfaceBlend::Masked, true,
      true, false, false, true, false, true, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidLit.M_UMF_SolidLit"), ESurfaceBlend::Opaque, true, false, false, false,
+     false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidUnlit.M_UMF_SolidUnlit"), ESurfaceBlend::Opaque, false, false, false,
+     false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidUnlitMask.M_UMF_SolidUnlitMask"), ESurfaceBlend::Masked, false, false,
+     false, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentPre.M_UMF_SolidTranslucentPre"), ESurfaceBlend::Translucent,
+     false, false, true, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentFadePre.M_UMF_SolidTranslucentFadePre"),
+     ESurfaceBlend::Translucent, false, false, true, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBPre.M_UMF_SolidTranslucentRGBPre"),
+     ESurfaceBlend::Translucent, false, false, true, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBFadePre.M_UMF_SolidTranslucentRGBFadePre"),
+     ESurfaceBlend::Translucent, false, false, true, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucent.M_UMF_SolidTranslucent"), ESurfaceBlend::Translucent, false,
+     false, false, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentFade.M_UMF_SolidTranslucentFade"), ESurfaceBlend::Translucent,
+     false, false, false, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGB.M_UMF_SolidTranslucentRGB"), ESurfaceBlend::Translucent,
+     false, false, false, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBFade.M_UMF_SolidTranslucentRGBFade"),
+     ESurfaceBlend::Translucent, false, false, false, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditivePre.M_UMF_SolidAdditivePre"), ESurfaceBlend::Additive, false,
+     false, true, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveFadePre.M_UMF_SolidAdditiveFadePre"), ESurfaceBlend::Additive,
+     false, false, true, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBPre.M_UMF_SolidAdditiveRGBPre"), ESurfaceBlend::Additive, false,
+     false, true, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBFadePre.M_UMF_SolidAdditiveRGBFadePre"),
+     ESurfaceBlend::Additive, false, false, true, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditive.M_UMF_SolidAdditive"), ESurfaceBlend::Additive, false, false,
+     false, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveFade.M_UMF_SolidAdditiveFade"), ESurfaceBlend::Additive, false,
+     false, false, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGB.M_UMF_SolidAdditiveRGB"), ESurfaceBlend::Additive, false,
+     false, false, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBFade.M_UMF_SolidAdditiveRGBFade"), ESurfaceBlend::Additive,
+     false, false, false, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidLitTwo.M_UMF_SolidLitTwo"), ESurfaceBlend::Opaque, true, true, false,
+     false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidUnlitTwo.M_UMF_SolidUnlitTwo"), ESurfaceBlend::Opaque, false, true, false,
+     false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidUnlitMaskTwo.M_UMF_SolidUnlitMaskTwo"), ESurfaceBlend::Masked, false, true,
+     false, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentPreTwo.M_UMF_SolidTranslucentPreTwo"),
+     ESurfaceBlend::Translucent, false, true, true, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentFadePreTwo.M_UMF_SolidTranslucentFadePreTwo"),
+     ESurfaceBlend::Translucent, false, true, true, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBPreTwo.M_UMF_SolidTranslucentRGBPreTwo"),
+     ESurfaceBlend::Translucent, false, true, true, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBFadePreTwo.M_UMF_SolidTranslucentRGBFadePreTwo"),
+     ESurfaceBlend::Translucent, false, true, true, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentTwo.M_UMF_SolidTranslucentTwo"), ESurfaceBlend::Translucent,
+     false, true, false, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentFadeTwo.M_UMF_SolidTranslucentFadeTwo"),
+     ESurfaceBlend::Translucent, false, true, false, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBTwo.M_UMF_SolidTranslucentRGBTwo"),
+     ESurfaceBlend::Translucent, false, true, false, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentRGBFadeTwo.M_UMF_SolidTranslucentRGBFadeTwo"),
+     ESurfaceBlend::Translucent, false, true, false, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditivePreTwo.M_UMF_SolidAdditivePreTwo"), ESurfaceBlend::Additive, false,
+     true, true, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveFadePreTwo.M_UMF_SolidAdditiveFadePreTwo"),
+     ESurfaceBlend::Additive, false, true, true, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBPreTwo.M_UMF_SolidAdditiveRGBPreTwo"), ESurfaceBlend::Additive,
+     false, true, true, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBFadePreTwo.M_UMF_SolidAdditiveRGBFadePreTwo"),
+     ESurfaceBlend::Additive, false, true, true, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveTwo.M_UMF_SolidAdditiveTwo"), ESurfaceBlend::Additive, false, true,
+     false, false, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveFadeTwo.M_UMF_SolidAdditiveFadeTwo"), ESurfaceBlend::Additive,
+     false, true, false, false, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBTwo.M_UMF_SolidAdditiveRGBTwo"), ESurfaceBlend::Additive, false,
+     true, false, true, false, false, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidAdditiveRGBFadeTwo.M_UMF_SolidAdditiveRGBFadeTwo"),
+     ESurfaceBlend::Additive, false, true, false, true, false, false, false, false, false, true},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidUnlitUI.M_UMF_SolidUnlitUI"), ESurfaceBlend::Opaque, false, false, false,
+     false, false, true, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidTranslucentUI.M_UMF_SolidTranslucentUI"), ESurfaceBlend::Translucent,
+     false, false, false, false, false, true, false, false, false, false},
+    {TEXT("/ModFramework/Portable/M_UMF_SolidUnlitMaskUI.M_UMF_SolidUnlitMaskUI"), ESurfaceBlend::Masked, false, false,
+     false, false, false, true, false, false, false, false},
 };
 static_assert(UE_ARRAY_COUNT(TextureSurfaces) <= MAX_uint8);
 

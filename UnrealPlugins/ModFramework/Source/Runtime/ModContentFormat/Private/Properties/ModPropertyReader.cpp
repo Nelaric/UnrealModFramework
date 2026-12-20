@@ -618,6 +618,7 @@ private:
 		const bool bExpression = bMulti || Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE;
 		const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 		const bool bCheckIndices = bExpression || bAdditive;
+		const auto* Recipe = Surface.Template.Num() == 1 ? SurfaceIR::TextureSurface(Surface.Template[0]) : nullptr;
 		if (bMulti)
 		{
 			// Decode already established unique bindings and typed leaves.
@@ -754,6 +755,38 @@ private:
 				                         : Is(TEXT("FontPageValues"))   ? TEXT("IntProperty")
 				                                                        : TEXT("BoolProperty");
 				if (!NumericValues(Bytes, Field, Type, {}, 0, false))
+				{
+					return false;
+				}
+			}
+			else if (Recipe && (Recipe->bParticle || Recipe->bParticleOpacity) &&
+			         Is(TEXT("ReferencedExternalCodeExpressionClasses")))
+			{
+				// ParticleColor is an engine class, never a Mod-provided
+				// external expression. Some cooks omit this reference.
+				if (Field.bSkipped || Field.Number || Field.ArrayIndex || Field.Type != TEXT("ArrayProperty") ||
+				    Field.Size < 4 || Field.Size > 8)
+				{
+					return false;
+				}
+				const int32 Count = FPlatformMemory::ReadUnaligned<int32>(Bytes.GetData() + Field.Offset);
+				if (!Count && Field.Size == 4 && Field.Relocations.IsEmpty())
+				{
+					continue;
+				}
+				if (Count != 1 || Field.Size != 8 || Field.Relocations.Num() != 1)
+				{
+					return false;
+				}
+				const auto& Fixup = Field.Relocations[0];
+				if (Fixup.Kind != ERelocation::Object || Fixup.Offset != Field.Offset + 4 || Fixup.Index >= 0)
+				{
+					return false;
+				}
+				const auto& Import = Package.Imports[-Fixup.Index - 1];
+				if (Import.Outer >= 0 || Import.ClassPackage != TEXT("/Script/CoreUObject") ||
+				    Import.ClassName != TEXT("Class") || Import.ObjectName != TEXT("MaterialExpressionParticleColor") ||
+				    Package.Imports[-Import.Outer - 1].ObjectName != TEXT("/Script/Engine"))
 				{
 					return false;
 				}
@@ -966,7 +999,7 @@ private:
 		FString Error;
 		return bCheckCache && Last == &Slot && SurfaceIR::Decode(Slot, Surface, Error) &&
 		       (!SurfaceIR::IsTintedVersion(Slot.Version) ||
-		        TexturedProperties(Spans, Slot.Version == SurfaceIR::TextureSurfaceVersion
+		        TexturedProperties(Spans, SurfaceIR::IsLibraryVersion(Slot.Version)
 		                                      ? SurfaceIR::TextureSurface(Surface.Template[0])
 		                                      : nullptr)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&

@@ -58,6 +58,21 @@ inline void DiscoverSystems(IAssetRegistry& Registry, TArray<FAssetData>& Shared
 		if (bStock && Shared.Num() < MaxSharedSystems && Asset.GetTagValue(TEXT("HasGPUEmitter"), GPU) &&
 		    GPU.Equals(TEXT("True"), ESearchCase::IgnoreCase))
 		{
+			// A stock effect can still depend on an editor gizmo. Don't
+			// add such imports to the cook or offer the effect as a shader owner.
+			using namespace UE::AssetRegistry;
+			TArray<FName> Dependencies;
+			Registry.GetDependencies(Asset.PackageName, Dependencies, EDependencyCategory::Package,
+			                         EDependencyQuery::Hard | EDependencyQuery::Game);
+			if (Dependencies.ContainsByPredicate(
+			        [&Roots](FName Dependency)
+			        {
+				        const FString Path = Dependency.ToString();
+				        return !Path.StartsWith(TEXT("/Script/")) && !MaterialIR::IsTemplatePackage(Path, Roots);
+			        }))
+			{
+				continue;
+			}
 			Shared.Add(Asset);
 		}
 		else

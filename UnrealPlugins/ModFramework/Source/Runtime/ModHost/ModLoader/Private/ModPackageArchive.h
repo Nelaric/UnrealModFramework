@@ -32,6 +32,10 @@ enum class EBackend : uint8
  * @return Text result for installed mod directory.
  */
 FString InstalledModDirectory();
+/** @brief Checks the live package store used by the engine's loader.
+ * @return True if an initialized IO dispatcher has a mounted package backend.
+ */
+bool HasMountedPackageStore();
 /** @brief Reads the host backend used by Mod loading and mounting.
  * @param OutBackend Destination for the backend.
  * @param Error Receives diagnostic information if the operation fails.

@@ -140,7 +140,7 @@ bool ValidBindings(const FSurfaceLayout& Layout)
 	{
 		return false;
 	}
-	if (Layout.Kind == SurfaceIR::EKind::UnlitColor || Layout.Kind == SurfaceIR::EKind::AdditiveTexture)
+	if (Layout.Kind == SurfaceIR::EKind::UnlitColor || SurfaceIR::UsesTint(Layout.Kind))
 	{
 		return Layout.RoughnessOffset == INDEX_NONE;
 	}
@@ -492,7 +492,8 @@ struct FSurfaceNames
 				return false;
 			}
 		}
-		return (bAdditive || SlotVersion == SurfaceIR::ExpressionVersion || bNamed == !Added.IsEmpty()) &&
+		return (SurfaceIR::UsesTint(Surface.Kind) || SlotVersion == SurfaceIR::ExpressionVersion ||
+		        bNamed == !Added.IsEmpty()) &&
 		       Host.NameCount + Added.Num() <= MaxShaderNames;
 	}
 
@@ -562,12 +563,11 @@ struct FSurfaceEdits
 
 	bool Prepare(const FSurfaceLayout& Layout, const FSurfaceNames& Names, const FProgram& Host)
 	{
-		if (Layout.Kind == SurfaceIR::EKind::AdditiveTexture &&
+		if (SurfaceIR::UsesTint(Layout.Kind) &&
 		    (!Layout.bCanRename || Layout.Names[FSurfaceNamePatch::Vector].Group == INDEX_NONE ||
-		     Layout.Names[FSurfaceNamePatch::Sample].Group == INDEX_NONE))
+		     (SamplesTexture(Layout.Kind) && Layout.Names[FSurfaceNamePatch::Sample].Group == INDEX_NONE)))
 		{
-			// Both global names must resolve to the captured fields, even
-			// when the material retains one or both of the original names.
+			// Every active global input must resolve to the captured field.
 			return false;
 		}
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Layout.Textures); ++I)
@@ -599,7 +599,7 @@ struct FSurfaceEdits
 			const auto& Original = Layout.Preshaders.InputNames;
 			if (Original.Num() != Layout.Preshaders.Parameters ||
 			    Preshaders.Numeric.Num() != Original.Num() + Names.Numeric.Num() ||
-			    (Layout.Kind == SurfaceIR::EKind::AdditiveTexture && !ValidAdditiveTable(Layout)))
+			    (SurfaceIR::UsesTint(Layout.Kind) && !ValidAdditiveTable(Layout)))
 			{
 				return false;
 			}
@@ -826,7 +826,7 @@ bool SpecializeSurface(const FProgram& TemplateProgram, const SurfaceIR::FProgra
                        FStringView FeatureLevel, int32 QualityLevel, TArray<uint8>& Out, FString& Error)
 {
 	const bool bTextureOnly = Surface.Kind == SurfaceIR::EKind::UnlitTexture;
-	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
+	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind);
 	const bool bExtended = SurfaceIR::IsExtendedVersion(Slot.Version);
 	const bool bAdditiveGraph = SurfaceIR::IsTintGraph(Slot.Version);
 	const bool bOptionalInputs = bExtended || bAdditiveGraph;

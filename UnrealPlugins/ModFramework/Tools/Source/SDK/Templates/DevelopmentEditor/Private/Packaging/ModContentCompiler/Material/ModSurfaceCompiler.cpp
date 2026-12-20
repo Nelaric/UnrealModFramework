@@ -516,9 +516,10 @@ bool SupportsUsage(const UMaterial& Material, const FTextureSurface& Recipe)
 		{
 			continue;
 		}
-		if (!Recipe.bUI && !Recipe.bParticle &&
+		if (!Recipe.bUI && !Recipe.bParticle && !Recipe.bParticleOpacity &&
 		    (Usage == MATUSAGE_SkeletalMesh || Usage == MATUSAGE_MorphTargets || Usage == MATUSAGE_SplineMesh ||
-		     Usage == MATUSAGE_InstancedStaticMeshes || (!bTransparent && Usage == MATUSAGE_StaticLighting)))
+		     Usage == MATUSAGE_InstancedStaticMeshes ||
+		     ((!bTransparent || Recipe.bHasTexture) && Usage == MATUSAGE_StaticLighting)))
 		{
 			continue;
 		}
@@ -547,14 +548,16 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 	    Material.DitheredLODTransition || Material.DitherOpacityMask || Material.bHasPixelAnimation ||
 	    Material.bDisableDepthTest || Material.bCastDynamicShadowAsMasked || Material.bEnableDisplacementFade ||
 	    Material.NumCustomizedUVs || Material.bWriteOnlyAlpha || Material.bUsesDistortion ||
-	    !Material.GetReferencedTextureCollections().IsEmpty() || Material.GetReferencedTextures().IsEmpty())
+	    !Material.GetReferencedTextureCollections().IsEmpty())
 	{
 		return false;
 	}
 	const auto& Inputs = *Material.GetEditorOnlyData();
+	Requested.bHasTexture = !Material.GetReferencedTextures().IsEmpty();
 	Requested.bNormal = Requested.bLit && Inputs.Normal.Expression;
 	Requested.bORM = Requested.bLit && Inputs.Metallic.Expression && Inputs.AmbientOcclusion.Expression;
-	if (Material.GetReferencedTextures().Num() != 1 + int32(Requested.bNormal) + int32(Requested.bORM))
+	if (Material.GetReferencedTextures().Num() !=
+	    int32(Requested.bHasTexture) + int32(Requested.bNormal) + int32(Requested.bORM))
 	{
 		return false;
 	}
@@ -904,19 +907,59 @@ private:
 		const auto& Data = *Material.GetEditorOnlyData();
 		const auto& Color = Requested.bLit ? Data.BaseColor : Data.EmissiveColor;
 		FFactors RGB, Alpha;
-		if (Color.UseConstant || !FactorsFor(Material, Color, 1.0f, false, RGB, 0) || !RGB.Sample)
+		if (Color.Expression)
 		{
-			return false;
-		}
-		Requested.bParticle = RGB.bParticle;
-		if (Requested.Blend == ESurfaceBlend::Masked)
-		{
-			if (Data.OpacityMask.UseConstant || !FactorsFor(Material, Data.OpacityMask, 1.0f, true, Alpha, 0) ||
-			    Alpha.Sample != RGB.Sample || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
+			if (Color.UseConstant || !FactorsFor(Material, Color, 1.0f, false, RGB, 0))
 			{
 				return false;
 			}
-			Requested.bSampleAlpha = true;
+		}
+		else
+		{
+			const FVector4f Default =
+			    FMaterialAttributeDefinitionMap::GetDefaultValue(Requested.bLit ? MP_BaseColor : MP_EmissiveColor);
+			RGB.Uniform = Literal(EOperation::RGB,
+			                      Color.UseConstant ? Color.Constant : FLinearColor(Default.X, Default.Y, Default.Z));
+			if (RGB.Uniform == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		if (Requested.bHasTexture != (RGB.Sample != nullptr))
+		{
+			return false;
+		}
+		Out.Kind = Requested.bHasTexture ? EKind::AdditiveTexture : EKind::SolidColor;
+		Requested.bParticle = RGB.bParticle;
+		Out.Color = RGB.Uniform == INDEX_NONE ? Scalar(1.0f) : RGB.Uniform;
+		if (Requested.Blend == ESurfaceBlend::Masked)
+		{
+			const auto& Mask = Data.OpacityMask;
+			if (Requested.bHasTexture)
+			{
+				if (Mask.UseConstant || !FactorsFor(Material, Mask, 1.0f, true, Alpha, 0) ||
+				    Alpha.Sample != RGB.Sample || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
+				{
+					return false;
+				}
+				Requested.bSampleAlpha = true;
+			}
+			else
+			{
+				// A lit shader already uses A for roughness. A solid
+				// unlit shader can instead drive its coverage from A.
+				if (Requested.bLit || (Mask.UseConstant && Mask.Expression))
+				{
+					return false;
+				}
+				Out.Opacity = Operand(Mask, Mask.UseConstant
+				                                ? Mask.Constant
+				                                : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_OpacityMask).X);
+				if (Out.Opacity == INDEX_NONE)
+				{
+					return false;
+				}
+			}
 		}
 		if (Requested.bLit)
 		{
@@ -931,38 +974,40 @@ private:
 			const float Default =
 			    Opacity.UseConstant ? Opacity.Constant : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
 			if ((Opacity.Expression && Opacity.UseConstant) ||
-			    !FactorsFor(Material, Opacity, Default, true, Alpha, 0) ||
-			    (Alpha.Sample && Alpha.Sample != RGB.Sample) || Alpha.bParticle != RGB.bParticle)
+			    !FactorsFor(Material, Opacity, Default, true, Alpha, 0) || (Alpha.Sample && Alpha.Sample != RGB.Sample))
 			{
 				return false;
 			}
 			Requested.bSampleAlpha = Alpha.Sample != nullptr;
+			Requested.bParticleOpacity = Alpha.bParticle;
 			Out.Opacity = Alpha.Uniform == INDEX_NONE ? Scalar(1.0f) : Alpha.Uniform;
 		}
-		else
+		else if (Out.Opacity == INDEX_NONE)
 		{
 			Out.Opacity = Scalar(1.0f);
 		}
-		Out.Color = RGB.Uniform == INDEX_NONE ? Scalar(1.0f) : RGB.Uniform;
 		const auto* Parameter = Exact<UMaterialExpressionTextureSampleParameter2D>(RGB.Sample);
 		const auto& Cache = Material.GetCachedExpressionData();
+		const int32 Textures =
+		    int32(Parameter != nullptr) + int32(!Out.Normal.Parameter.IsEmpty()) + int32(!Out.ORM.Parameter.IsEmpty());
 		if (Out.Color == INDEX_NONE || Out.Opacity == INDEX_NONE || !SupportsUsage(Material, Requested) ||
-		    !HasAdditiveBindings(Cache,
-		                         int32(Parameter != nullptr) + int32(!Out.Normal.Parameter.IsEmpty()) +
-		                             int32(!Out.ORM.Parameter.IsEmpty()),
-		                         Requested.bParticle) ||
+		    !HasAdditiveBindings(Cache, Textures, Requested.bParticle || Requested.bParticleOpacity) ||
 		    (Parameter && !CaptureParameter(Cache, EMaterialParameterType::Texture, *Parameter, Out.TextureParameter)))
 		{
 			return false;
 		}
-		Out.TextureIndex = TextureOrdinal(Material, RGB.Sample->Texture.Get());
-		Out.TexturePath = RGB.Sample->Texture->GetPathName().ToLower();
+		if (RGB.Sample)
+		{
+			Out.TextureIndex = TextureOrdinal(Material, RGB.Sample->Texture.Get());
+			Out.TexturePath = RGB.Sample->Texture->GetPathName().ToLower();
+		}
 		for (int32 I = 0; I < UE_ARRAY_COUNT(TextureSurfaces); ++I)
 		{
 			const auto& Item = TextureSurfaces[I];
 			if (Item.Blend == Requested.Blend && Item.bLit == Requested.bLit && Item.bTwoSided == Requested.bTwoSided &&
 			    Item.bBeforeDOF == Requested.bBeforeDOF && Item.bParticle == Requested.bParticle &&
-			    Item.bSampleAlpha == Requested.bSampleAlpha && Item.bUI == Requested.bUI &&
+			    Item.bParticleOpacity == Requested.bParticleOpacity && Item.bSampleAlpha == Requested.bSampleAlpha &&
+			    Item.bUI == Requested.bUI && Item.bHasTexture == Requested.bHasTexture &&
 			    Item.bNormal == Requested.bNormal && Item.bORM == Requested.bORM)
 			{
 				Out.Template.Add(uint8(I + 1));
@@ -1082,8 +1127,8 @@ private:
 
 		const bool bExtended =
 		    Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op > EOperation::Quality; });
-		const bool bMulti =
-		    bAdditive || bExtended || Vectors > 1 || Scalars > 1 || (Scalars && Program.Kind == EKind::UnlitColor);
+		const bool bMulti = UsesTint(Program.Kind) || bExtended || Vectors > 1 || Scalars > 1 ||
+		                    (Scalars && Program.Kind == EKind::UnlitColor);
 		TSet<FName> Seen;
 		if (bAdditive)
 		{

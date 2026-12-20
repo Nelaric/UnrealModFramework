@@ -66,7 +66,7 @@ public:
 		{
 			Stack.Last().Width = WriteSwizzle(RgbMask, Stack.Last().Width == 1);
 		}
-		if (bColor && Surface.Kind == SurfaceIR::EKind::AdditiveTexture)
+		if (bColor && SurfaceIR::UsesTint(Surface.Kind))
 		{
 			// The template reads RGB and alpha from one vector. Keep RGB on
 			// the stack and reserve one step to append the opacity result.
@@ -404,7 +404,7 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView Fe
                               TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
-	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture && Surface.Opacity != INDEX_NONE;
+	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind) && Surface.Opacity != INDEX_NONE;
 	const bool bVector = Surface.VectorInput != INDEX_NONE;
 	const bool bScalar = Surface.ScalarInput != INDEX_NONE;
 	const int32 Count = Surface.NumericInputs.Num();

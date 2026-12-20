@@ -42,13 +42,12 @@ struct FSurfaceOwner
 
 const FSurfaceOwner* SurfaceOwner(const FString& Path)
 {
-	if (SurfaceIR::TextureSurfaceId(Path))
+	if (const auto* Recipe = SurfaceIR::TextureSurface(SurfaceIR::TextureSurfaceId(Path)))
 	{
-		// All library shaders consume the same LinearColor texture and
-		// Color uniform. The recipe selects the shader, not its bindings.
-		static constexpr FSurfaceOwner Library{nullptr, SurfaceIR::EKind::AdditiveTexture,
-		                                       SurfaceIR::TextureSurfaceVersion};
-		return &Library;
+		static constexpr FSurfaceOwner Textured{nullptr, SurfaceIR::EKind::AdditiveTexture,
+		                                        SurfaceIR::TextureSurfaceVersion};
+		static constexpr FSurfaceOwner Solid{nullptr, SurfaceIR::EKind::SolidColor, SurfaceIR::SolidSurfaceVersion};
+		return Recipe->bHasTexture ? &Textured : &Solid;
 	}
 	static constexpr FSurfaceOwner Owners[] = {
 	    {SurfaceIR::TemplatePath, SurfaceIR::EKind::Lit, SurfaceIR::Version},
@@ -95,14 +94,14 @@ struct FSelection
 			return false;
 		}
 		const TArray<uint8>& Binding = bSurface ? Surface.Template : Slot.Input;
-		if (Slot.Version == SurfaceIR::TextureSurfaceVersion)
+		if (SurfaceIR::IsLibraryVersion(Slot.Version))
 		{
 			// Decode has already checked the recipe and graph. No asset
 			// path supplied by the Mod can select a different shader owner.
 			const auto* Recipe = Binding.Num() == 1 ? SurfaceIR::TextureSurface(Binding[0]) : nullptr;
 			if (!Recipe)
 			{
-				Error = TEXT("Unknown textured material shader.");
+				Error = TEXT("Unknown portable material shader.");
 				return false;
 			}
 			Owner = FString(Recipe->Path).ToLower();
@@ -320,7 +319,8 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			if (!Base || !Program.bBaseMaterial || Base->GetBlendMode() != Blend ||
 			    Base->MaterialDomain != (Recipe.bUI ? MD_UI : MD_Surface) || Base->IsTwoSided() != Recipe.bTwoSided ||
 			    Base->GetShadingModels().GetShadingModelField() != (1u << (Recipe.bLit ? MSM_DefaultLit : MSM_Unlit)) ||
-			    Base->GetReferencedTextures().Num() != 1 + int32(Recipe.bNormal) + int32(Recipe.bORM) ||
+			    Base->GetReferencedTextures().Num() !=
+			        int32(Recipe.bHasTexture) + int32(Recipe.bNormal) + int32(Recipe.bORM) ||
 			    (!Recipe.bUI && (Blend == BLEND_Translucent || Blend == BLEND_Additive) &&
 			     Base->TranslucencyPass != (Recipe.bBeforeDOF ? MTP_BeforeDOF : MTP_AfterDOF)))
 			{
