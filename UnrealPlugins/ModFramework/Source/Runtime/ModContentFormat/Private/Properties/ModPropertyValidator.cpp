@@ -6,6 +6,7 @@
 
 #include "Animation/ModAnimationValidation.h"
 #include "Audio/ModAudioFormat.h"
+#include "Font/ModFontFaceFormat.h"
 #include "ModStaticMeshFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Serialization/MemoryReader.h"
@@ -242,7 +243,7 @@ bool CheckCollisionMode(const FPortablePackage& Package, const FResourceSlot& Sl
 
 // A byte backed by a texture group and a scoped enum both serialize
 // their enumerator as one FName in a tagged property stream.
-FStringView TextureEnum(const FPortablePackage& Package, const FPropertySpan& Span, FStringView Type, FStringView Enum)
+FStringView EnumValue(const FPortablePackage& Package, const FPropertySpan& Span, FStringView Type, FStringView Enum)
 {
 	if (Span.Type != Type || Span.Parameter != Enum || Span.ArrayIndex || Span.Size != 8 ||
 	    Span.Relocations.Num() != 1 || Span.Relocations[0].Kind != ERelocation::Name || Span.Relocations[0].Number)
@@ -250,6 +251,33 @@ FStringView TextureEnum(const FPortablePackage& Package, const FPropertySpan& Sp
 		return {};
 	}
 	return Package.Names[Span.Relocations[0].Index];
+}
+
+bool CheckFontPolicy(const FPortablePackage& Package, const FPortableExport& Object,
+                     TConstArrayView<FPropertySpan> Spans)
+{
+	// ValidateSlots has checked the inline data or the final resource marker.
+	FStringView Expected = TEXT("EFontLoadingPolicy::Inline");
+	if (!Object.Relocations.IsEmpty())
+	{
+		const FRelocation& Last = Object.Relocations.Last();
+		if (Last.Kind == ERelocation::Resource && Last.Offset >= Object.ScriptEnd)
+		{
+			const auto Policy = static_cast<FontFace::EPolicy>(Package.Resources[Last.Index].Input[0]);
+			Expected = Policy == FontFace::EPolicy::Stream ? TEXT("EFontLoadingPolicy::Stream")
+			                                               : TEXT("EFontLoadingPolicy::LazyLoad");
+		}
+	}
+	// A delta stream can omit the native default, LazyLoad.
+	FStringView Mode = TEXT("EFontLoadingPolicy::LazyLoad");
+	for (const FPropertySpan& Span : Spans)
+	{
+		if (!Span.Number && !Span.bSkipped && Span.Name.Equals(TEXT("LoadingPolicy"), ESearchCase::IgnoreCase))
+		{
+			Mode = EnumValue(Package, Span, TEXT("EnumProperty"), TEXT("EFontLoadingPolicy"));
+		}
+	}
+	return Mode == Expected;
 }
 
 bool AllowsMipStreaming(const FPortablePackage& Package, const FPropertySpan& Span)
@@ -260,14 +288,14 @@ bool AllowsMipStreaming(const FPortablePackage& Package, const FPropertySpan& Sp
 	}
 	if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase))
 	{
-		const FStringView Group = TextureEnum(Package, Span, TEXT("ByteProperty"), TEXT("TextureGroup"));
+		const FStringView Group = EnumValue(Package, Span, TEXT("ByteProperty"), TEXT("TextureGroup"));
 		return Group.StartsWith(TEXT("TEXTUREGROUP_")) &&
 		       !Group.Equals(TEXT("TEXTUREGROUP_UI"), ESearchCase::IgnoreCase) &&
 		       !Group.Equals(TEXT("TEXTUREGROUP_MAX"), ESearchCase::IgnoreCase);
 	}
 	if (Span.Name.Equals(TEXT("MipLoadOptions"), ESearchCase::IgnoreCase))
 	{
-		const FStringView Mode = TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
+		const FStringView Mode = EnumValue(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
 		return Mode == TEXT("ETextureMipLoadOptions::Default") || Mode == TEXT("ETextureMipLoadOptions::AllMips");
 	}
 	return true;
@@ -316,7 +344,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 		{
 			if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase))
 			{
-				Group = TextureEnum(Package, Span, TEXT("ByteProperty"), TEXT("TextureGroup"));
+				Group = EnumValue(Package, Span, TEXT("ByteProperty"), TEXT("TextureGroup"));
 			}
 			else if (Span.Name.Equals(TEXT("LODBias"), ESearchCase::IgnoreCase))
 			{
@@ -329,8 +357,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 			}
 			else if (Span.Name.Equals(TEXT("MipLoadOptions"), ESearchCase::IgnoreCase))
 			{
-				const FStringView Mode =
-				    TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
+				const FStringView Mode = EnumValue(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
 				bInheritLoad = Mode == TEXT("ETextureMipLoadOptions::Default");
 				if (!bInheritLoad && Mode != TEXT("ETextureMipLoadOptions::OnlyFirstMip") &&
 				    Mode != TEXT("ETextureMipLoadOptions::AllMips"))
@@ -350,7 +377,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 		else if (bHighQuality && Span.Name.Equals(TEXT("CompressionSettings"), ESearchCase::IgnoreCase))
 		{
 			const FStringView Setting =
-			    TextureEnum(Package, Span, TEXT("ByteProperty"), TEXT("TextureCompressionSettings"));
+			    EnumValue(Package, Span, TEXT("ByteProperty"), TEXT("TextureCompressionSettings"));
 			if (Setting != TEXT("TC_BC7") && Setting != TEXT("TextureCompressionSettings::TC_BC7"))
 			{
 				return false;
@@ -359,7 +386,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 		}
 		else if ((bStreamable || bHighQuality) && Span.Name.Equals(TEXT("Availability"), ESearchCase::IgnoreCase))
 		{
-			if (TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureAvailability")) !=
+			if (EnumValue(Package, Span, TEXT("EnumProperty"), TEXT("ETextureAvailability")) !=
 			    TEXT("ETextureAvailability::GPU"))
 			{
 				return false;
@@ -475,6 +502,13 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 	if (Object.Class < 0 && !(Object.ObjectFlags & RF_ClassDefaultObject))
 	{
 		const auto& Class = Package.Imports[-Object.Class - 1];
+		if (Class.ObjectName == FontFace::Kind && !(Object.ObjectFlags & RF_ArchetypeObject) &&
+		    Package.Imports[-Class.Outer - 1].ObjectName == TEXT("/Script/Engine") &&
+		    !CheckFontPolicy(Package, Object, Spans))
+		{
+			Error = TEXT("The font loading policy disagrees with its data.");
+			return false;
+		}
 		if (Class.ObjectName == TEXT("AudioBus") &&
 		    Package.Imports[-Class.Outer - 1].ObjectName == TEXT("/Script/Engine") && !CheckAudioBus(Package, Spans))
 		{

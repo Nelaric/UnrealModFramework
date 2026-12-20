@@ -8,6 +8,7 @@
 #include "Animation/ModAnimationBuilder.h"
 #include "Audio/ModAudioBuilder.h"
 #include "Audio/ModAudioFormat.h"
+#include "Font/ModFontFaceFormat.h"
 #include "Material/ModMaterialBuilder.h"
 #include "Niagara/ModNiagaraBuilder.h"
 #include "PerPlatform/ModPerPlatformBuilder.h"
@@ -109,6 +110,23 @@ void AudioSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
 	}
 }
 
+bool BuildFontFace(const FResourceSlot& Slot, const FModPlatformProfile&, FResourceArtifact& Out, FString& Error)
+{
+	TConstArrayView<uint8> File;
+	if (!FontFace::ReadFile(Slot, File))
+	{
+		Error = TEXT("Invalid font face payload.");
+		return false;
+	}
+	// The font data belongs in the mounted .ufont. The package reader
+	// consumes just the cooked and inline flags after the UObject data.
+	FMemoryWriter Writer(Out.Bytes, true);
+	bool bCooked = true;
+	bool bInline = false;
+	Writer << bCooked << bInline;
+	return !Writer.IsError();
+}
+
 /// A revision identifies one native encoder and its cache dependencies.
 struct FResourceBuilder
 {
@@ -139,6 +157,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 3, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 3, BuildAudio, AudioSettings},
+    {FontFace::Kind, FontFace::Version, BuildFontFace, nullptr},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
     {TEXT("Animation"), 3, BuildAnimation, nullptr},
     {TEXT("Physics"), 2, BuildPhysics, PhysicsSettings},
@@ -451,9 +470,10 @@ bool BuildResources(const FResourcePlan& Plan, const FPortablePackage& Package, 
 		const FString& Key = Plan.Keys[Index];
 		FResourceArtifact& Resource = Resources[Index];
 		int64 MetadataBytes = 0;
-		// Selecting an already encoded scalar is cheaper than a file lookup
-		// and avoids one persistent file per small per-platform property.
-		const bool bCache = Plan.Encoders[Index]->Build != BuildPerPlatform;
+		// Selecting a scalar or emitting the two font flags costs less than
+		// opening a persistent cache record. Their inputs still key the package.
+		const bool bCache =
+		    Plan.Encoders[Index]->Build != BuildPerPlatform && Plan.Encoders[Index]->Build != BuildFontFace;
 		const bool bHit = bCache && ReadCachedResource(Key, Resource) && ValidResource(Resource, MetadataBytes);
 		if (!bHit)
 		{

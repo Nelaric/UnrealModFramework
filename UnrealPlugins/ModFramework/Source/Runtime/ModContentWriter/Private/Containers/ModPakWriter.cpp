@@ -59,7 +59,7 @@ bool IsPakContentPath(const FString& Path, const FString& Plugin, TSet<FString>&
 	}
 	return Extension == TEXT("uexp") || Extension == TEXT("ubulk") || Extension == TEXT("uptnl") ||
 	       Extension == TEXT("ushaderbytecode") || Extension == TEXT("ushadercode") || Extension == TEXT("metalmap") ||
-	       Extension == TEXT("metallib");
+	       Extension == TEXT("metallib") || Extension == TEXT("ufont");
 }
 
 bool PlanPakFiles(const FString& PluginRoot, TConstArrayView<FPakInput> Files, TArray<FPlannedPakFile>& Plan,

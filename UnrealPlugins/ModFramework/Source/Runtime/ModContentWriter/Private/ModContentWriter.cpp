@@ -8,6 +8,7 @@
 
 #include "Containers/ModIoStoreWriter.h"
 #include "Containers/ModPakWriter.h"
+#include "Font/ModFontFaceFormat.h"
 #include "HAL/PlatformMemory.h"
 #include "ModPortableContent.h"
 #include "ModPortableDependencies.h"
@@ -284,6 +285,30 @@ bool PlanFiles(FPortableContent& Content, const FModPlatformProfile& Profile, co
 	}
 	int64 Remaining = InputBudget(Profile.bIoStore) - Registry.Num();
 	Inputs.AddPakFile(TEXT("AssetRegistry.bin"), MoveTemp(Registry));
+
+	// File-backed fonts are read through the platform file even for
+	// IoStore. Collect them before package cache hits release the slots.
+	if (!FontFace::VisitFiles(
+	        Content,
+	        [&](FString Path, TConstArrayView<uint8> File)
+	        {
+		        if (!ContinueBuild(IsCancelled, Error))
+		        {
+			        return false;
+		        }
+		        Remaining -= File.Num();
+		        if (Remaining < 0)
+		        {
+			        Error = TEXT("External fonts exceed the available package memory budget.");
+			        return false;
+		        }
+		        Inputs.AddPakFile(MoveTemp(Path), TArray<uint8>(File));
+		        return true;
+	        },
+	        Error))
+	{
+		return false;
+	}
 
 	const int32 RootLength = Content.PluginName.Len() + 2; // /Mod_<guid>/
 	for (int32 Index = 0; Index < Content.Packages.Num(); ++Index)

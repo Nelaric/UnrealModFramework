@@ -8,6 +8,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Audio/ModAudioFormat.h"
+#include "Font/ModFontFaceFormat.h"
 #include "Material/ModSurfaceProgram.h"
 #include "ModPerPlatformProperty.h"
 #include "ModStaticMeshFormat.h"
@@ -597,6 +598,24 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		       Bus.Version == Sound::SourceBusVersion && Bus.Dependencies.IsEmpty() && Reader.Resource(Resource) &&
 		       Reader.Peek() == INDEX_NONE;
 	}
+	if (Name == FontFace::Kind && !bTemplate)
+	{
+		if (Object.ScriptStart != 0)
+		{
+			return false;
+		}
+		if (Resource != INDEX_NONE)
+		{
+			return Package.Resources[Resource].Kind.Equals(FontFace::Kind, ESearchCase::CaseSensitive) &&
+			       Reader.Resource(Resource) && Reader.Peek() == INDEX_NONE;
+		}
+		// Older SDKs wrote the two flags even for external faces but
+		// supplied no file. Only a complete inline face can omit the slot.
+		uint32 Cooked = 0, Inline = 0;
+		return Reader.Read(Cooked) && Cooked == 1 && Reader.Read(Inline) && Inline == 1 &&
+		       Reader.NextFixup() == Object.Relocations.Num() &&
+		       FontFace::ValidateData(MakeArrayView(Object.Data).RightChop(Reader.Tell()));
+	}
 	if (Resource == INDEX_NONE)
 	{
 		return Name != TEXT("StaticMesh") && Name != TEXT("AnimSequence") && Name != TEXT("SoundWave") &&
@@ -685,12 +704,18 @@ bool ValidateSlots(const FPortableContent& Content, FString& Error)
 		{
 			if (!SlotValidation::ValidateOwner(Package, Object))
 			{
+				if (Object.Class < 0 && Package.Imports[-Object.Class - 1].ObjectName == FontFace::Kind)
+				{
+					Error = TEXT("Missing or invalid font data in ") + Package.PackageName + TEXT(".") +
+					        Object.ObjectName + TEXT(". Repackage the mod with an updated SDK.");
+					return false;
+				}
 				Error = TEXT("Invalid portable resource owner, marker or native layout in ") + Package.PackageName +
 				        TEXT(".") + Object.ObjectName;
 				return false;
 			}
 		}
 	}
-	return true;
+	return FontFace::VisitFiles(Content, [](FString, TConstArrayView<uint8>) { return true; }, Error);
 }
 } // namespace ModContent

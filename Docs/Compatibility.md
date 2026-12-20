@@ -68,6 +68,12 @@ When packaging portable content, the author SDK generates UE's precompiled playb
 
 Existing portable packages that lack precompiled data need repackaging with the updated SDK. Fixed-target Blueprint declaration rules are unchanged.
 
+## Portable fonts
+
+Portable packages retain UE's font loading policy. Inline fonts load with the FontFace asset. For lazy and streamed faces, the game writes separate `.ufont` files into the Mod's Pak. IoStore games read the same files from their companion Pak. Lazy loading preserves Slate's preprocessed glyph data. Streaming reads the original font bytes directly. The game needs no access to the author's font directory.
+
+The package directory and font face object name determine each filename, including faces nested inside a composite font. Packaging reports a conflict if two faces resolve to the same path. The game rejects older portable packages missing external font data before mounting. Repackage those Mods with an updated SDK and load them in a game that supports the new resource. Existing complete inline faces remain compatible.
+
 ## Portable animation sequences
 
 Revision 3 samples animation tracks at the existing target rates of each platform. Equivalent rates share a block. Constant translation, rotation and scale channels each need only one value. Ordinary curves retain their original keys and tangents. Additive sequences store their relative poses and curves at each rate. The game converts only the samples for its platform into native UE animation data.
