@@ -84,6 +84,8 @@ struct FModPlatformProfile
 	bool bStreamSkeletalMeshLodsByDefault = false;
 	/// Maximum size of a skin section bone map.
 	int32 MaxSkinBones = 0;
+	/// Project bone limit for LODs that inherit the renderer default.
+	int32 DefaultBoneInfluenceLimit = 0;
 	/// Whether the GPU skin vertex factory supports variable influence counts.
 	bool bUnlimitedBoneInfluences = false;
 	/// Influence count above which the variable skin layout is used.

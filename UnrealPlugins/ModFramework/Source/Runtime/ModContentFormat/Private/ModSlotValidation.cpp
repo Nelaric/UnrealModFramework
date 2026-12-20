@@ -210,16 +210,16 @@ bool Skeleton(FReader& Reader, int32 TotalBones, const FPortablePackage& Package
 
 bool CheckSkinnedMesh(const FPortablePackage& Package, FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 {
-	const bool bStreamable = Slot.Version == SkeletalMeshIR::StreamableVersion;
-	if (Slot.Kind != TEXT("SkeletalMesh") || (Slot.Version != SkeletalMeshIR::Version && !bStreamable) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
+	const bool bStreamable = SkeletalMeshIR::HasStreaming(Slot.Version);
+	if (Slot.Kind != TEXT("SkeletalMesh") || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
+	    Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
 	{
 		return false;
 	}
 	FMemoryReader Source(Slot.Input, true);
 	SkeletalMeshIR::FHeader Header;
-	SkeletalMeshIR::FStreaming Streaming;
-	if (!Header.Serialize(Source) || (bStreamable && !Streaming.Serialize(Source, Header)) || !StripFlags(Reader) ||
+	SkeletalMeshIR::FMeshPolicy Policy;
+	if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header, Slot.Version) || !StripFlags(Reader) ||
 	    !Reader.Skip(56) || !Materials(Reader, Header.MaterialCount, true) ||
 	    !Skeleton(Reader, Header.BoneCount, Package) || !Word(Reader, 1) || !Reader.Resource(Resource) ||
 	    !Word(Reader, 0))

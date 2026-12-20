@@ -161,13 +161,14 @@ private:
 
 	bool CollectVertex(int32 Vertex, int32& Bytes)
 	{
-		if (!CollectRow(Lod.Weights.Row(Vertex), Bytes))
+		FReducedWeights Scratch;
+		if (!CollectRow(Lod.Weights.Row(Vertex, Lod.Influences, Scratch), Bytes))
 		{
 			return false;
 		}
 		for (const FProfile& Profile : Lod.Profiles)
 		{
-			if (!CollectRow(Profile.Weights.Row(Vertex), Bytes))
+			if (!CollectRow(Profile.Weights.Row(Vertex, Lod.Influences, Scratch), Bytes))
 			{
 				return false;
 			}

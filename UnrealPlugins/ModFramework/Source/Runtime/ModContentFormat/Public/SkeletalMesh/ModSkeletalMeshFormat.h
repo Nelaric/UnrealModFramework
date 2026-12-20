@@ -32,6 +32,22 @@ MODCONTENTFORMAT_API bool RemapMaterials(const FPortablePackage& Package, FPorta
 inline constexpr uint32 Version = 1;
 /// Geometry with per-platform limits between the header and bone parents.
 inline constexpr uint32 StreamableVersion = 2;
+/// Resident geometry with per-LOD bone influence settings.
+inline constexpr uint32 InfluenceVersion = 3;
+/// Streamable geometry with per-LOD bone influence settings.
+inline constexpr uint32 StreamableInfluenceVersion = 4;
+/// Maximum number of nonzero bone weights per vertex.
+inline constexpr int32 MaxVertexInfluences = 12;
+
+/** @brief Checks for the optional streaming descriptor.
+ * @param Revision Skeletal mesh slot revision.
+ * @return True if the streaming limits follow the header.
+ */
+inline constexpr bool HasStreaming(uint32 Revision)
+{
+	return Revision == StreamableVersion || Revision == StreamableInfluenceVersion;
+}
+
 /// Inherit the host game's skeletal mesh LOD streaming policy.
 inline constexpr uint8 HostDefault = 255;
 /// Input and output limits for a single mesh, in bytes.
@@ -106,7 +122,7 @@ struct FHeader
 	}
 };
 
-/// Optional LOD streaming policy for version two.
+/// Optional per-platform LOD streaming policy.
 struct FStreaming
 {
 	/// Each platform stores zero, a streamed LOD count or HostDefault.
@@ -148,6 +164,52 @@ struct FStreaming
 			}
 		}
 		return IsRequested();
+	}
+};
+
+/// Per-platform streaming and per-LOD skin weight limits.
+struct FMeshPolicy
+{
+	/// Only present when the resource supports LOD streaming.
+	FStreaming Streaming;
+	/// Zero inherits the host project limit. Positive values override it.
+	uint8 Influences[MaxLods]{};
+	/// Conservative bound on section widths for each LOD.
+	uint8 Width[MaxLods]{};
+
+	/** @brief Transfers the policy between the mesh header and parents.
+	 * @param Ar Input or output archive.
+	 * @param Header Validated mesh descriptor.
+	 * @param Revision Skeletal mesh slot revision.
+	 * @return False if the revision or any limit is invalid.
+	 * @details Legacy slots already contain the authored weight counts.
+	 * Apply only device limits to these slots.
+	 */
+	bool Serialize(FArchive& Ar, const FHeader& Header, uint32 Revision)
+	{
+		if (Header.LodCount < 1 || Header.LodCount > MaxLods ||
+		    (Revision != Version && Revision != StreamableVersion && Revision != InfluenceVersion &&
+		     Revision != StreamableInfluenceVersion) ||
+		    (HasStreaming(Revision) && !Streaming.Serialize(Ar, Header)))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Header.LodCount; ++Index)
+		{
+			if (Revision == Version || Revision == StreamableVersion)
+			{
+				Influences[Index] = MaxVertexInfluences;
+				Width[Index] = MaxVertexInfluences;
+				continue;
+			}
+			Ar << Influences[Index] << Width[Index];
+			if (Ar.IsError() || Influences[Index] > MaxVertexInfluences || !Width[Index] ||
+			    Width[Index] > MaxVertexInfluences)
+			{
+				return false;
+			}
+		}
+		return !Ar.IsError();
 	}
 };
 
@@ -212,7 +274,7 @@ struct FSection
 		const bool bBound = ClothIndex >= 0 && ClothIndex < Mesh.ClothCount && ClothGuid.IsValid() && ClothLod >= 0 &&
 		                    ClothLod < MaxLods;
 		return !Ar.IsError() && Material < Mesh.MaterialCount && Vertices > 0 && Vertices <= MaxVertices &&
-		       Triangles <= MaxIndices / 3 && Influences > 0 && Influences <= 12 && Mask <= 3 &&
+		       Triangles <= MaxIndices / 3 && Influences > 0 && Influences <= MaxVertexInfluences && Mask <= 3 &&
 		       (Flags & ~(Recompute | Shadows | RayTracing | Disabled)) == 0 && (bUnbound || bBound);
 	}
 };

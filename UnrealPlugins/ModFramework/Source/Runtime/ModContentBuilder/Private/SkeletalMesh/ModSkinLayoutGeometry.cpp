@@ -203,9 +203,9 @@ private:
 			return !Writer.IsError();
 		}
 
-		// V1 admits up to twelve packed influences. Change the ordinal
-		// bytes only, preserving both precision and accumulation order.
-		uint8 Packed[1 + 4 * 12];
+		// This row already fits the target. Remap only its bone indices
+		// to preserve both weight precision and accumulation order.
+		uint8 Packed[1 + 4 * FInfluencePolicy::Maximum];
 		if (Row.Num() > int32(sizeof(Packed)))
 		{
 			return false;
@@ -240,7 +240,8 @@ private:
 			{
 				Copy(Lod.Vertices[Source]);
 			}
-			if (!WriteWeights(Part, Weights.Row(Source)))
+			FReducedWeights Scratch;
+			if (!WriteWeights(Part, Weights.Row(Source, Lod.Influences, Scratch)))
 			{
 				return false;
 			}
