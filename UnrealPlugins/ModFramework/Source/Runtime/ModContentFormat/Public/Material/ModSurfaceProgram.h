@@ -240,7 +240,7 @@ struct FTextureView
 /// A base material with one fixed shader interface.
 struct FProgram
 {
-	/// Canonical host identity or a one-byte plugin shader selector.
+	/// Canonical host identity or a recipe ID and virtual sampler mask.
 	TArray<uint8> Template;
 	/// Expressions in dependency order for the uniform outputs.
 	TArray<FNode> Nodes;

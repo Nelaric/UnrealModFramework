@@ -38,14 +38,15 @@ struct FShaderRequests
 
 /** @brief Collects the template names in one validated graph on a worker.
  * @param Content Decoded portable packages.
+ * @param Profile Renderer capabilities captured on the game thread.
  * @param Remaining Maximum further template requests in the batch.
  * @param Requests Receives canonical names and their binding digests.
  * @param Error Receives the first malformed or conflicting request.
  * @return False when a template import exceeds its limits or conflicts.
  * @post Success decrements Remaining by the distinct template count.
  */
-MODCONTENTBUILDER_API bool CollectShaderRequests(const FPortableContent& Content, int32& Remaining,
-                                                 FShaderRequests& Requests, FString& Error);
+MODCONTENTBUILDER_API bool CollectShaderRequests(const FPortableContent& Content, const FModPlatformProfile& Profile,
+                                                 int32& Remaining, FShaderRequests& Requests, FString& Error);
 
 /** @brief Resolves approved requests through the host asset registry.
  * @param Requests Template names and the required binding digests.

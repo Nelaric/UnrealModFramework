@@ -7,6 +7,7 @@
 #include "Material/ModMaterialBuilder.h"
 #include "Niagara/ModNiagaraBuilder.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DynamicRHI.h"
@@ -65,7 +66,8 @@ bool ResolveOwner(const IAssetRegistry& Registry, const TArray<FString>& Roots, 
 }
 } // namespace ShaderPrograms
 
-bool CollectShaderRequests(const FPortableContent& Content, int32& Remaining, FShaderRequests& Requests, FString& Error)
+bool CollectShaderRequests(const FPortableContent& Content, const FModPlatformProfile& Profile, int32& Remaining,
+                           FShaderRequests& Requests, FString& Error)
 {
 	FShaderRequests Result;
 	int32 Count = 0;
@@ -78,7 +80,7 @@ bool CollectShaderRequests(const FPortableContent& Content, int32& Remaining, FS
 			FString Key;
 			if (Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive))
 			{
-				if (!GetMaterialRequest(Slot, Name, Key, Error))
+				if (!GetMaterialRequest(Slot, Profile.bVirtualTexturing, Name, Key, Error))
 				{
 					Error = Package.PackageName + TEXT(": ") + Error;
 					return false;

@@ -10,6 +10,8 @@
 #include "Audio/ModAudioFormat.h"
 #include "Font/ModFontFaceFormat.h"
 #include "Material/ModSurfaceProgram.h"
+#include "Material/ModTextureSurfaces.h"
+#include "ModContentValidation.h"
 #include "ModPerPlatformProperty.h"
 #include "ModStaticMeshFormat.h"
 #include "Niagara/ModNiagaraProgram.h"
@@ -51,8 +53,110 @@ bool ReadGuid(FReader& Reader, const FPortableExport& Object)
 	return !HasGuid || (Reader.Skip(16) && !FMemory::MemIsZero(Object.Data.GetData() + Reader.Tell() - 16, 16));
 }
 
-bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::EShape Shape, int32 Resource,
-                  bool bTemplate)
+// A material and its texture can live in either package order. Keep only
+// the binding class, never a second copy of the image or expression data.
+class FSampleBindings
+{
+	enum class EType : uint8
+	{
+		Standard,
+		VirtualColor,
+		VirtualNormal,
+		VirtualMasks,
+		Unsupported
+	};
+
+	struct FEntry
+	{
+		EType Type;
+		bool bDefined;
+	};
+
+	TMap<FString, FEntry> Local;
+
+	bool Record(const FString& Path, EType Type, bool bDefinition)
+	{
+		if (FEntry* Found = Local.Find(Path))
+		{
+			if (Type != Found->Type || (bDefinition && Found->bDefined))
+			{
+				return false;
+			}
+			Found->bDefined |= bDefinition;
+			return true;
+		}
+		if (Local.Num() >= Limits::MaxResources)
+		{
+			return false;
+		}
+		Local.Add(Path, FEntry{Type, bDefinition});
+		return true;
+	}
+
+public:
+	bool Define(const FPortablePackage& Package, const FPortableExport& Object, const Texture::FDescription& Desc)
+	{
+		if (Object.Outer || Desc.Shape != Texture::EShape::Plane)
+		{
+			return true;
+		}
+		EType Type = Desc.Usage == Texture::EUsage::CPU ? EType::Unsupported : EType::Standard;
+		if (Desc.TileSize)
+		{
+			// UE forces wrap for UDIMs. A single image must match the
+			// compiled sampler's addressing on both axes.
+			if (Desc.Blocks.Cells.IsEmpty() && (Desc.AddressX || Desc.AddressY))
+			{
+				Type = EType::Unsupported;
+			}
+			else if (Desc.Usage == Texture::EUsage::Normal)
+			{
+				Type = EType::VirtualNormal;
+			}
+			else
+			{
+				Type = Desc.Gamma == uint8(EGammaSpace::Linear) ? EType::VirtualMasks : EType::VirtualColor;
+			}
+		}
+		return Record((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(), Type, true);
+	}
+
+	bool Use(const SurfaceIR::FProgram& Surface)
+	{
+		const uint8 Roles = Surface.Template.Num() == SurfaceIR::SurfaceSelectorSize ? Surface.Template[1] : 0;
+		constexpr EType Virtual[] = {EType::VirtualColor, EType::VirtualNormal, EType::VirtualMasks};
+		static_assert(UE_ARRAY_COUNT(Virtual) == SurfaceIR::TextureRoleCount);
+		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+		{
+			const EType Type = Roles & (1u << Role) ? Virtual[Role] : EType::Standard;
+			for (int32 Option = 0; Option <= Surface.Routes[Role].Extras.Num(); ++Option)
+			{
+				const FString& Path = Surface.Texture(Role, Option).Path;
+				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	bool Complete(FString& Error) const
+	{
+		for (const auto& Item : Local)
+		{
+			if (!Item.Value.bDefined)
+			{
+				Error = TEXT("Missing local surface texture ") + Item.Key;
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
+bool CheckTexture(const FPortablePackage& Package, const FPortableExport& Object, FReader& Reader,
+                  Texture::EShape Shape, int32 Resource, bool bTemplate, FSampleBindings& Samples)
 {
 	if (!StripFlags(Reader) || !StripFlags(Reader) || !Word(Reader, 1) ||
 	    (Shape == Texture::EShape::Plane && !Word(Reader, 1)))
@@ -100,7 +204,7 @@ bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::ESh
 		           Remaining -= int64(Width) * Height * Planes * Strides[Description.Format];
 		           return Remaining >= 0;
 	           }) &&
-	       Remaining == 0;
+	       Remaining == 0 && Samples.Define(Package, Object, Description);
 }
 
 bool Materials(FReader& Reader, int32 Expected, bool bSkinned)
@@ -479,7 +583,8 @@ bool Validate(const FPortablePackage& Package, const FPortableExport& Object, FR
 }
 } // namespace NiagaraSlots
 
-bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Object, int32 Resource)
+bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Object, int32 Resource,
+                    FSampleBindings& Samples)
 {
 	if (Object.ObjectFlags & RF_ClassDefaultObject)
 	{
@@ -526,7 +631,7 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 	}
 	if (TextureShape(Name, Shape))
 	{
-		return Object.ScriptStart == 0 && CheckTexture(Package, Reader, Shape, Resource, bTemplate) &&
+		return Object.ScriptStart == 0 && CheckTexture(Package, Object, Reader, Shape, Resource, bTemplate, Samples) &&
 		       Reader.Peek() == INDEX_NONE;
 	}
 	if (Name == TEXT("BodySetup") || Name == TEXT("SkeletalBodySetup"))
@@ -554,7 +659,7 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 			SurfaceIR::FProgram Surface;
 			FString Error;
 			if (Name != TEXT("Material") || bTemplate || Object.ScriptStart ||
-			    !SurfaceIR::Decode(Material, Surface, Error))
+			    !SurfaceIR::Decode(Material, Surface, Error) || !Samples.Use(Surface))
 			{
 				return false;
 			}
@@ -647,7 +752,7 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 	return false;
 }
 
-bool ValidateOwner(const FPortablePackage& Package, const FPortableExport& Object)
+bool ValidateOwner(const FPortablePackage& Package, const FPortableExport& Object, FSampleBindings& Samples)
 {
 	int32 Native = INDEX_NONE;
 	bool bHasTaggedTail = false;
@@ -683,7 +788,7 @@ bool ValidateOwner(const FPortablePackage& Package, const FPortableExport& Objec
 			Native = Fixup.Index;
 		}
 	}
-	return ValidateNative(Package, Object, Native);
+	return ValidateNative(Package, Object, Native, Samples);
 }
 } // namespace ModContent::SlotValidation
 
@@ -694,6 +799,7 @@ bool ValidateSlots(const FPortableContent& Content, FString& Error)
 	// A small description can request a large resident surface. Apply
 	// the limit across all packages even before a device is selected.
 	uint64 Remaining = MaxSectionSize;
+	SlotValidation::FSampleBindings Samples;
 	for (const FPortablePackage& Package : Content.Packages)
 	{
 		if (!Texture::ValidateRenderTargets(
@@ -703,7 +809,7 @@ bool ValidateSlots(const FPortableContent& Content, FString& Error)
 		}
 		for (const FPortableExport& Object : Package.Exports)
 		{
-			if (!SlotValidation::ValidateOwner(Package, Object))
+			if (!SlotValidation::ValidateOwner(Package, Object, Samples))
 			{
 				if (Object.Class < 0 && Package.Imports[-Object.Class - 1].ObjectName == FontFace::Kind)
 				{
@@ -717,6 +823,7 @@ bool ValidateSlots(const FPortableContent& Content, FString& Error)
 			}
 		}
 	}
-	return FontFace::VisitFiles(Content, [](FString, TConstArrayView<uint8>) { return true; }, Error);
+	return Samples.Complete(Error) &&
+	       FontFace::VisitFiles(Content, [](FString, TConstArrayView<uint8>) { return true; }, Error);
 }
 } // namespace ModContent

@@ -12,6 +12,7 @@ namespace ModContent
 {
 /** @brief Resolves one shader request without loading an object.
  * @param Slot Exact template import or portable surface program.
+ * @param bVirtualTexturing Whether the device builds virtual pages.
  * @param Owner Receives the canonical template object name.
  * @param Key Receives the shared template digest. Parameter names
  * remain part of the per-resource identity.
@@ -19,7 +20,8 @@ namespace ModContent
  * @validation The template must match the surface binding type.
  * @return True when the request is ready for registry lookup.
  */
-bool GetMaterialRequest(const FResourceSlot& Slot, FString& Owner, FString& Key, FString& Error);
+bool GetMaterialRequest(const FResourceSlot& Slot, bool bVirtualTexturing, FString& Owner, FString& Key,
+                        FString& Error);
 
 /** @brief Validates the runtime materials selected by the host registry.
  * @param Profile Active target and destination for resident resources.

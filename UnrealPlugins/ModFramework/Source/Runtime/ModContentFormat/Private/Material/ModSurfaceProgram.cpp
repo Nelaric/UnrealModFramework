@@ -248,7 +248,7 @@ bool WriteSymbol(FMemoryWriter& Writer, const FString& Value)
 // textures in a different order, even for the same three sample roles.
 const FTextureSurface* LibrarySurface(const FProgram& Program)
 {
-	return Program.Template.Num() == 1 ? TextureSurface(Program.Template[0]) : nullptr;
+	return Program.Template.Num() == SurfaceSelectorSize ? TextureSurface(Program.Template[0]) : nullptr;
 }
 
 // All alternatives live in a single UE cache. Two parameters may use
@@ -1126,9 +1126,10 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 
 bool Validate(const FProgram& Program, FString& Error)
 {
-	const bool bLibrary = Program.Template.Num() == 1;
+	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	const bool bTemplate = bLibrary ? Recipe && UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
+	const bool bTemplate = bLibrary ? Recipe && Recipe->SupportsVirtualRoles(Program.Template[1]) &&
+	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
 	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidBindings(Program))
@@ -1205,7 +1206,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
 		if (!WriteSymbol(Writer, Program.TexturePath) ||
-		    (Size == 1 && (!WriteMaps(Writer, Program) || !WriteTextureRoutes(Writer, Program))))
+		    (Size == SurfaceSelectorSize && (!WriteMaps(Writer, Program) || !WriteTextureRoutes(Writer, Program))))
 		{
 			Error = TEXT("Cannot encode the material texture binding.");
 			return false;
@@ -1273,7 +1274,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
 		if (!ReadSymbol(Reader, Program.TexturePath, true) ||
-		    (Size == 1 && (!ReadMaps(Reader, Program) || !ReadTextureRoutes(Reader, Program))))
+		    (Size == SurfaceSelectorSize && (!ReadMaps(Reader, Program) || !ReadTextureRoutes(Reader, Program))))
 		{
 			Error = TEXT("Invalid portable surface texture binding.");
 			return false;
