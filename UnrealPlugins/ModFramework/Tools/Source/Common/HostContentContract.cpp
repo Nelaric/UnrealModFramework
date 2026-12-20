@@ -67,6 +67,10 @@ void ValidateVersions(const Json& Engine, const Json& Registered)
 			throw std::runtime_error(std::string("Invalid engine content version ") + Field);
 		}
 	}
+	if (Engine.at("portableContentVersion") != 1)
+	{
+		throw std::runtime_error("Unsupported portable content version.");
+	}
 	const auto& Required = Engine.at("customVersions");
 	if (!Required.is_object() || Required.empty() || Engine.at("engineVersion").get_ref<const std::string&>().empty())
 	{

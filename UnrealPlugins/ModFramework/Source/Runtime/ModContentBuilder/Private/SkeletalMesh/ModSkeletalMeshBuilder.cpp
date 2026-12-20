@@ -785,19 +785,17 @@ bool WriteLod(FSource& Source, FOutput& Ar, const FHeader& Mesh, const FLod& Lod
 	return !Ar.IsError();
 }
 
-bool BuildRenderData(FSource& Source, FOutput& Ar, uint32 SlotVersion, const FModPlatformProfile& Profile,
-                     FString& Error)
+bool BuildRenderData(FSource& Source, FOutput& Ar, const FModPlatformProfile& Profile, FString& Error)
 {
 	FHeader Header;
 	FMeshPolicy Policy;
-	const bool bStreamable = HasStreaming(SlotVersion);
-	if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header, SlotVersion) ||
+	if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header) ||
 	    !Source.Available(Header.BoneCount * sizeof(int32)))
 	{
 		Error = TEXT("Invalid skeletal mesh input header.");
 		return false;
 	}
-	const int32 Streamed = bStreamable ? StreamedLodCount(Header, Policy.Streaming, Profile) : 0;
+	const int32 Streamed = StreamedLodCount(Header, Policy.Streaming, Profile);
 	if (Streamed < 0 || Streamed >= Header.LodCount)
 	{
 		Error = TEXT("Invalid skeletal mesh streamed LOD count.");
@@ -854,13 +852,13 @@ bool BuildSkeletalMesh(const FResourceSlot& Slot, const FModPlatformProfile& Pro
 	if (!Slot.Kind.Equals(TEXT("SkeletalMesh"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
 	    Slot.Input.IsEmpty() || Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
 	{
-		Error = TEXT("Unexpected skeletal mesh resource kind, size, version or dependency.");
+		Error = TEXT("Unexpected skeletal mesh resource kind, size or dependency.");
 		return false;
 	}
 	SkinBuilder::FSource Source(MakeArrayView(Slot.Input));
 	FResourceArtifact Result;
 	SkinBuilder::FOutput Native(Result);
-	if (!SkinBuilder::BuildRenderData(Source, Native, Slot.Version, Profile, Error))
+	if (!SkinBuilder::BuildRenderData(Source, Native, Profile, Error))
 	{
 		if (Error.IsEmpty())
 		{

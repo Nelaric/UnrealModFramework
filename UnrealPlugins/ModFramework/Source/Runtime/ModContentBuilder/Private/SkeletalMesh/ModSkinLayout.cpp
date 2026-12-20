@@ -152,9 +152,8 @@ bool FitSlot(FPortablePackage& Package, int32 Owner, FResourceSlot& Slot, FLayou
 	FMemoryReaderView Reader(MakeArrayView(Slot.Input), true);
 	SkeletalMeshIR::FHeader Header;
 	SkeletalMeshIR::FMeshPolicy Policy;
-	if (Slot.Input.Num() > SkeletalMeshIR::MaxBytes || !Header.Serialize(Reader) ||
-	    !Policy.Serialize(Reader, Header, Slot.Version) || Pass.Target.MaxSkinBones <= 0 ||
-	    Header.BoneCount * 4 > Reader.TotalSize() - Reader.Tell())
+	if (Slot.Input.Num() > SkeletalMeshIR::MaxBytes || !Header.Serialize(Reader) || !Policy.Serialize(Reader, Header) ||
+	    Pass.Target.MaxSkinBones <= 0 || Header.BoneCount * 4 > Reader.TotalSize() - Reader.Tell())
 	{
 		Error = TEXT("Invalid skeletal mesh descriptor or device bone limit.");
 		return false;

@@ -11,8 +11,6 @@ namespace ModContent::FontFace
 {
 /// External font data bound to one native FontFace export.
 inline constexpr TCHAR Kind[] = TEXT("FontFace");
-/// One loading policy byte followed by the file payload.
-inline constexpr uint32 Version = 1;
 
 /// Inline faces use the ordinary UObject serializer and have no slot.
 enum class EPolicy : uint8

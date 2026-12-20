@@ -61,13 +61,12 @@ bool IsPixelLayoutValid(const FDescription& Desc)
 
 bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 {
-	if (!IsSupportedVersion(Slot.Version) || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
-	    Slot.Input.Num() > MaxSectionSize)
+	if (!Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > MaxSectionSize)
 	{
 		return false;
 	}
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
-	Desc.Serialize(Reader, Slot.Version);
+	Desc.Serialize(Reader);
 	if (Reader.IsError() || !IsPixelLayoutValid(Desc))
 	{
 		return false;
@@ -249,9 +248,9 @@ void WritePixels(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, con
 bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, int32& First, bool& bSingleLevel,
                       FString& Error)
 {
-	if (Desc.Group.IsEmpty())
+	if (Desc.Levels == 1)
 	{
-		First = Desc.LodBias;
+		First = 0;
 		return true;
 	}
 	const FTextureGroupSettings* Group = Profile.TextureGroups.Find(Desc.Group);
@@ -494,7 +493,7 @@ bool AppendTextureMipKey(const FResourceSlot& Slot, const FModPlatformProfile& P
 {
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
 	Texture::FDescription Desc;
-	Desc.Serialize(Reader, Slot.Version);
+	Desc.Serialize(Reader);
 	if (Reader.IsError() || !Texture::IsPixelLayoutValid(Desc))
 	{
 		Error = TEXT("Invalid texture mip settings.");

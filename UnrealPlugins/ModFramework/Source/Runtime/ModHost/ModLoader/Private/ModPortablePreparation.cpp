@@ -21,12 +21,6 @@ namespace PortablePreparation
 {
 using namespace ModContent;
 
-// Change this whenever emitted bytes or the interpretation of a native package changes.
-constexpr TCHAR WriterRevision[] = TEXT("UMF.UE5.6.Native.1");
-// The container index has a separate lifetime from the serialized
-// packages. Rebuild old IoStore tables without rebuilding their inputs.
-constexpr TCHAR LegacyRevision[] = TEXT("UMF.UE5.6.Legacy.2");
-constexpr TCHAR IoStoreRevision[] = TEXT("UMF.UE5.6.IoStore.2");
 constexpr int32 MaxHostReferences = 262144;
 constexpr int64 MaxPathCharacters = 16 * 1024 * 1024;
 
@@ -196,11 +190,12 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
                  FPreparedPackage& Package, FArtifactKey& Key, TArray<FString>& Packages, FString& Error)
 {
 	const FString Root = TEXT("/") + Graph.PluginName + TEXT("/");
-	// Check protocol compatibility even if every package comes from a previous process.
+	// Check UE custom versions on cache hits as well as new builds.
 	const auto Registered = FCurrentCustomVersions::GetAll();
+	const FString VersionText = LexToString(ContentVersion);
 	const FString Layout =
-	    CacheKey({WriterRevision, Graph.ContractDigest, FEngineVersion::Current().ToString(), Profile.Platform,
-	              Profile.Architecture, Profile.bIoStore ? TEXT("Zen") : LegacyRevision});
+	    CacheKey({TEXT("UMF.NativePackage"), VersionText, Graph.ContractDigest, FEngineVersion::Current().ToString(),
+	              Profile.Platform, Profile.Architecture, Profile.bIoStore ? TEXT("Zen") : TEXT("Legacy")});
 	if (Layout.IsEmpty())
 	{
 		Error = TEXT("Cannot compute the native serialization identity.");
@@ -210,7 +205,7 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 	Key.TargetKey = CacheKey({Layout, Profile.RHI, Profile.ShaderFormat, Profile.ShaderPlatform, Profile.FeatureLevel,
 	                          LexToString(Profile.bSharedShaderCode)});
 	Key.bIoStore = Profile.bIoStore;
-	Key.BuilderVersion = Profile.bIoStore ? IoStoreRevision : LegacyRevision;
+	Key.BuilderVersion = VersionText;
 	Packages.Reserve(Graph.Packages.Num());
 	int64 PathBudget = MaxPathCharacters;
 	int32 ObjectCount = 0;

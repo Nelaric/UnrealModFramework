@@ -102,14 +102,10 @@ bool PlanChunks(const FWaveHeader& Wave, const FModPlatformProfile& Profile, con
 bool AppendCodecKey(const FResourceSlot& Slot, const FModPlatformProfile& Profile, TArray<FString>& Fields,
                     FString& Error)
 {
-	if (Slot.Version == Version || Slot.Version == EditedVersion)
-	{
-		return true;
-	}
 	FWaveHeader Wave;
 	FMemoryReader Reader(Slot.Input, true);
-	Wave.Serialize(Reader, Slot.Version);
-	if (Reader.IsError() || !Wave.SampleBytes(Slot.Version))
+	Wave.Serialize(Reader);
+	if (Reader.IsError() || !Wave.SampleBytes())
 	{
 		Error = TEXT("Invalid portable audio codec settings.");
 		return false;

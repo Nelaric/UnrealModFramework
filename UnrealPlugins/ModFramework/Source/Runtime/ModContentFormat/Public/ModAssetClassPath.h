@@ -1,8 +1,8 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAssetClassPath.h
  * @brief Resolves native class names stored in saved asset catalogs.
- * @details The host exporter and author editor use the same rules when
- * an asset predates a native class move in the installed engine.
+ * @details The host resolves native class moves in the asset registry.
+ * The SDK requires an exact match against the exported class.
  */
 #pragma once
 
@@ -54,7 +54,7 @@ inline bool IsNativePath(const FString& Path)
  * @pre Run on the game thread with a validated native path.
  * @return True for a published class or a public native runtime class.
  * @details A script object entry alone could identify a CDO or struct.
- * Only already registered types can supplement an older snapshot.
+ * A resident type must be a public, native runtime class.
  */
 inline bool IsKnownClass(const FString& Path, const FCoreRedirectObjectName& Name, const FJsonObject& Contract)
 {
@@ -85,7 +85,7 @@ inline bool IsKnownClass(const FString& Path, const FCoreRedirectObjectName& Nam
 /** @brief Resolves an asset's saved native class to its runtime name.
  * @param SavedPath Class path from the on-disk asset registry.
  * @param Contract Host snapshot with its script catalog already populated.
- * @pre Called on the game thread during export or SDK compilation.
+ * @pre Called on the game thread during host export.
  * @validation Follows only exact class renames to known runtime types.
  * @return The full canonical name, or an empty string if unresolved.
  * @failure Ambiguous, removed or cyclic names cannot authorize an import.

@@ -16,11 +16,6 @@ namespace ModContent::PerPlatform
 {
 /// Identifier used in the resource registry.
 inline constexpr TCHAR Kind[] = TEXT("PerPlatform");
-/** @brief Revision of the fixed-width scalar matrix. Changing its platform
- * order requires a new revision.
- */
-inline constexpr uint32 Version = 1;
-
 /// Primitive value following UE's four-byte cooked flag.
 enum class EType : uint8
 {
@@ -58,8 +53,7 @@ inline constexpr FTarget Targets[] = {{TEXT("Win64"), TEXT("Windows")},
 inline int32 NativeSize(const FResourceSlot& Slot)
 {
 	static_assert(PLATFORM_LITTLE_ENDIAN);
-	if (!Slot.Kind.Equals(Kind, ESearchCase::CaseSensitive) || Slot.Version != Version ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty())
+	if (!Slot.Kind.Equals(Kind, ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty())
 	{
 		return 0;
 	}

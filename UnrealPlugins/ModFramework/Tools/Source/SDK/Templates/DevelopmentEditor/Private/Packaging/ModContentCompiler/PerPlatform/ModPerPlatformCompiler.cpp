@@ -58,7 +58,7 @@ template <typename T> void EncodeAlternatives(const void* Address, Scalar::EType
 		return;
 	}
 	Slot.Kind = Scalar::Kind;
-	Slot.Version = Scalar::Version;
+
 	FMemoryWriter Writer(Slot.Input, true);
 	uint8 Tag = static_cast<uint8>(Type);
 	Writer << Tag;

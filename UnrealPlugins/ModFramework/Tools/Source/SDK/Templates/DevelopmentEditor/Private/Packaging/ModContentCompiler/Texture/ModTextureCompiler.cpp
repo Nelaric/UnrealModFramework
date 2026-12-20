@@ -257,7 +257,7 @@ bool StoreCpuImage(const FImage& Image, FDescription& Desc, TArray<uint8>& Input
 	Desc.Gamma = static_cast<uint8>(Image.GammaSpace);
 	Desc.Usage = EUsage::CPU;
 	FMemoryWriter Ar(Input, true);
-	Desc.Serialize(Ar, ResidentVersion);
+	Desc.Serialize(Ar);
 	if (Desc.Shape != EShape::Plane || !Desc.HasValidDimensions() ||
 	    Image.RawData.Num() > ModContent::MaxSectionSize - Ar.Tell())
 	{
@@ -299,11 +299,6 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 		                   Asset.MipGenSettings != TMGS_NoMipmaps &&
 		                   Asset.MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
 		                   Asset.GetArchetype() == Asset.GetClass()->GetDefaultObject();
-		Slot.Version = Desc.bStreamable && Desc.Layout().IsLayered() ? LayeredStreamableVersion : ProfileVersion;
-	}
-	else
-	{
-		Slot.Version = Desc.bHighQuality ? HighQualityVersion : ResidentVersion;
 	}
 	if (!Desc.HasValidDimensions())
 	{
@@ -311,7 +306,7 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 	}
 	TArray<uint8>& Input = Slot.Input;
 	FMemoryWriter Ar(Input, true);
-	Desc.Serialize(Ar, Slot.Version);
+	Desc.Serialize(Ar);
 	if (Ar.IsError())
 	{
 		return false;
@@ -344,7 +339,6 @@ bool PreparePlanes(UTexture& Asset, FDescription& Desc, ModContent::FResourceSlo
 	}
 	if (bCpu)
 	{
-		Slot.Version = ResidentVersion;
 		return StoreCpuImage(Sources[0], Desc, Slot.Input);
 	}
 	TArray<FImage> Composite;

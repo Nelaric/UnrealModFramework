@@ -270,9 +270,9 @@ bool WriteFormat(const FString& Format, TArray<uint8>& Bulk, FResourceArtifact& 
 bool BuildPhysics(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out, FString& Error)
 {
 	const FString Format = ANSI_TO_TCHAR(FPlatformProperties::GetPhysicsFormat());
-	if (!Slot.Kind.Equals(TEXT("Physics"), ESearchCase::CaseSensitive) || Slot.Version != 1 ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > Collision::MaxGeometryBytes ||
-	    Profile.Architecture.IsEmpty() || Format != TEXT("Chaos"))
+	if (!Slot.Kind.Equals(TEXT("Physics"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
+	    Slot.Input.IsEmpty() || Slot.Input.Num() > Collision::MaxGeometryBytes || Profile.Architecture.IsEmpty() ||
+	    Format != TEXT("Chaos"))
 	{
 		Error = TEXT("Incompatible collision format or resource envelope.");
 		return false;

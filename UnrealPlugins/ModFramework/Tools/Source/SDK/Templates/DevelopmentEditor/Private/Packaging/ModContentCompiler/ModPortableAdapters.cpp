@@ -55,7 +55,7 @@ bool CompileVectorField(UVectorFieldStatic& Field, FArchive& Properties,
 	// lane, even when the field does not keep a CPU sampling array.
 	ModContent::FResourceSlot Slot;
 	Slot.Kind = Kind;
-	Slot.Version = Version;
+
 	{
 		TBulkDataScopedReadLock<uint8> Samples(Field.SourceData);
 		if (!Samples.GetData() || Samples.Num() != Bytes)
@@ -87,7 +87,7 @@ bool CompileFontFace(UFontFace& Face, FArchive& Properties, TFunctionRef<bool(Mo
 	using namespace ModContent::FontFace;
 	ModContent::FResourceSlot Slot;
 	Slot.Kind = Kind;
-	Slot.Version = Version;
+
 	const auto& Source = Face.FontFaceData->GetData();
 	if (Source.IsEmpty() || Source.Num() >= ModContent::MaxSectionSize)
 	{

@@ -251,7 +251,7 @@ Always defer to the game's own support docs for install steps and log locations.
 
 CI and automation use the same author project and release SDK. In the v0 JSON request, set `packageProject` to `true`, set `pluginName` to the project name, choose an unused `outputFile` (paths are relative to the author project), optionally point `extensionsFile` at your manifest, and set an integer `timeoutMinutes` between 1 and 1440.
 
-Set `cookTarget` to `""` for programs or portable assets. A portable SDK ignores a recognized legacy target and cannot generate a fixed cook. For a fixed-target SDK with assets, choose `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64` or `Mac/arm64`. Reuse the Mod ID and version with a unique `outputFile` per target.
+Set `cookTarget` to `""` for programs or portable assets. A portable SDK rejects requests with a nonempty target. For a fixed-target SDK with assets, choose `Win64/x64`, `Linux/x64`, `Android/arm64`, `IOS/arm64`, `Mac/x64` or `Mac/arm64`. Reuse the Mod ID and version with a unique `outputFile` per target.
 
 ~~~json
 {

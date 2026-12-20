@@ -303,7 +303,7 @@ bool MatchProgram(UMaterialInterface& Candidate, const TArray<uint8>& Graph, con
 	}
 	FResourceSlot Result;
 	Result.Kind = TEXT("Material");
-	Result.Version = MaterialIR::ProgramVersion;
+
 	if (!MaterialIR::EncodeProgram(Candidate, Result.Input))
 	{
 		return false;

@@ -93,14 +93,12 @@ struct FRelocation
 };
 
 /** @brief A platform-dependent span of serialized data, built from a
- * versioned semantic description.
+ * semantic description.
  */
 struct FResourceSlot
 {
 	/// Stable builder identifier.
 	FString Kind;
-	/// Builder input protocol.
-	uint32 Version = 1;
 	/// Canonical resource input bytes.
 	TArray<uint8> Input;
 	/// Indices of other resource slots needed before building this one.

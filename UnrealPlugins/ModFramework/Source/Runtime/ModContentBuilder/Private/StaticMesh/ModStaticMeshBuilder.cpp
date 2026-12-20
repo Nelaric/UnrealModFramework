@@ -361,8 +361,8 @@ static bool WriteRayTracing(FArchive& Native, FResourceArtifact& Image, bool bUs
 	return !Native.IsError();
 }
 
-static bool BuildRenderData(FArchive& Source, uint32 SlotVersion, FResourceArtifact& Image,
-                            const FModPlatformProfile& Profile, FString& Error)
+static bool BuildRenderData(FArchive& Source, FResourceArtifact& Image, const FModPlatformProfile& Profile,
+                            FString& Error)
 {
 	FHeader Header;
 	const FString Platform = Profile.Platform == TEXT("Win64") ? TEXT("Windows") : Profile.Platform;
@@ -373,21 +373,17 @@ static bool BuildRenderData(FArchive& Source, uint32 SlotVersion, FResourceArtif
 		Error = TEXT("Invalid static mesh header or unknown target platform.");
 		return false;
 	}
-	int32 Streamed = 0;
-	if (SlotVersion == StaticMeshIR::StreamableVersion)
+	StaticMeshIR::FStreaming Streaming;
+	if (!Streaming.Serialize(Source, Header))
 	{
-		StaticMeshIR::FStreaming Streaming;
-		if (!Streaming.Serialize(Source, Header))
-		{
-			Error = TEXT("Invalid static mesh LOD streaming description.");
-			return false;
-		}
-		Streamed = StreamedLodCount(Header, Streaming, Target, Profile);
-		if (Streamed < 0 || Streamed >= Header.LodCount)
-		{
-			Error = TEXT("A static mesh requires at least one resident LOD.");
-			return false;
-		}
+		Error = TEXT("Invalid static mesh LOD streaming description.");
+		return false;
+	}
+	const int32 Streamed = StreamedLodCount(Header, Streaming, Target, Profile);
+	if (Streamed < 0 || Streamed >= Header.LodCount)
+	{
+		Error = TEXT("A static mesh requires at least one resident LOD.");
+		return false;
 	}
 	FMeshWriter Native(Image.Bytes, Image.Bulk, 0);
 	if (Profile.bKeepMobileMinLOD)
@@ -449,16 +445,15 @@ static bool BuildRenderData(FArchive& Source, uint32 SlotVersion, FResourceArtif
 bool BuildStaticMesh(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out,
                      FString& Error)
 {
-	if (Slot.Kind != TEXT("StaticMesh") ||
-	    (Slot.Version != StaticMeshIR::Version && Slot.Version != StaticMeshIR::StreamableVersion) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > StaticMeshIR::MaxBytes)
+	if (Slot.Kind != TEXT("StaticMesh") || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
+	    Slot.Input.Num() > StaticMeshIR::MaxBytes)
 	{
 		Error = TEXT("Invalid static mesh slot version, dependencies or length.");
 		return false;
 	}
 	FMemoryReaderView Source(MakeArrayView(Slot.Input), true);
 	FResourceArtifact Image;
-	if (!StaticMeshBuilder::BuildRenderData(Source, Slot.Version, Image, Profile, Error))
+	if (!StaticMeshBuilder::BuildRenderData(Source, Image, Profile, Error))
 	{
 		return false;
 	}

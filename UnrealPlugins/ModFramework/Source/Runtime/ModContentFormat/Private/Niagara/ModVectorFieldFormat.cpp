@@ -27,7 +27,7 @@ int32 FGrid::DataSize() const
 
 bool Read(const FResourceSlot& Slot, FGrid& Grid, TConstArrayView<uint8>& Samples)
 {
-	if (Slot.Version != Version || !Slot.Kind.Equals(Kind, ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty())
+	if (!Slot.Kind.Equals(Kind, ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty())
 	{
 		return false;
 	}

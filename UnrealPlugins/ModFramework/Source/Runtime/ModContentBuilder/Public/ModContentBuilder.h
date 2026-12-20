@@ -92,6 +92,10 @@ struct FModPlatformProfile
 	int32 UnlimitedInfluencesThreshold = 0;
 	/// Skin cache tangent recomputation policy.
 	int32 RecomputeTangents = 0;
+	/// Device profile requests reduction of eligible bone tracks.
+	bool bStripAnimationFrames = false;
+	/// Also allow reduction for clips with an odd number of intervals.
+	bool bStripOddAnimationFrames = false;
 	/// Collision trace policy when a body delegates to the game.
 	uint8 DefaultShapeComplexity = 1;
 	/// Whether physics queries consume face UV coordinates.

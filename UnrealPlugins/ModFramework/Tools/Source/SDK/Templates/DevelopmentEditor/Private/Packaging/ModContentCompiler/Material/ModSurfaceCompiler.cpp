@@ -1045,8 +1045,7 @@ private:
 		return true;
 	}
 
-	// Canonicalize each role separately. A single source retains the
-	// previous encoding, regardless of how many switches selected it.
+	// Canonicalize each role so repeated choices share a single binding.
 	bool StoreRole(FProgram& Program, int32 Role, const FTextureChoice& Selection)
 	{
 		FTextureRoute& Route = Program.Routes[Role];
@@ -1585,9 +1584,7 @@ private:
 			return false;
 		}
 
-		const bool bExtended =
-		    Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op > EOperation::Quality; });
-		const bool bMulti = UsesTint(Program.Kind) || bExtended || Vectors > 1 || Scalars > 1 ||
+		const bool bMulti = UsesTint(Program.Kind) || bIndirect || Vectors > 1 || Scalars > 1 ||
 		                    (Scalars && Program.Kind == EKind::UnlitColor);
 		TSet<FName> Seen;
 		if (bAdditive)
@@ -1625,13 +1622,7 @@ private:
 			}
 			else
 			{
-				FString& LegacyName = bVector ? Program.ColorParameter : Program.RoughnessParameter;
-				LegacyName = MoveTemp(Name);
-				if (bIndirect)
-				{
-					int32& Input = bVector ? Program.VectorInput : Program.ScalarInput;
-					Input = Node;
-				}
+				(bVector ? Program.ColorParameter : Program.RoughnessParameter) = MoveTemp(Name);
 			}
 		}
 		return VectorCount == Vectors;
@@ -2291,7 +2282,7 @@ private:
 };
 } // namespace SurfaceCompilation
 
-static bool CompileOriginalSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FString& Error)
+static bool CompileEngineSurface(UMaterial& Material, ModContent::FResourceSlot& Slot, FString& Error)
 {
 	using namespace SurfaceCompilation;
 	const bool bUnlit = Material.GetShadingModels().GetShadingModelField() == (1u << MSM_Unlit);
@@ -2309,8 +2300,7 @@ static bool CompileOriginalSurface(UMaterial& Material, ModContent::FResourceSlo
 		Path = AdditiveTemplatePath;
 		if (!CaptureAdditive(Material, Program))
 		{
-			// Prefer the compact legacy form. A failed match may already
-			// have captured a parameter name before rejecting the graph.
+			// Discard any partial direct bindings before compiling the graph.
 			Program = FProgram{};
 			Program.Kind = EKind::AdditiveTexture;
 			if (!FCompiler().Compile(Material, Program))
@@ -2375,11 +2365,11 @@ static bool CompileOriginalSurface(UMaterial& Material, ModContent::FResourceSlo
 }
 bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& Error)
 {
-	// Keep the smaller established formats for all previously supported
-	// graphs. Resolve additional surface recipes only when needed.
-	FString Original;
+	// Use an installed engine shader when its interface matches. Other
+	// surfaces require a shader from the plugin's cooked library.
+	FString EngineError;
 	const bool bFunctions = !Material.GetCachedExpressionData().FunctionInfos.IsEmpty();
-	if (!bFunctions && CompileOriginalSurface(Material, Compiled.Slot, Original))
+	if (!bFunctions && CompileEngineSurface(Material, Compiled.Slot, EngineError))
 	{
 		return true;
 	}
@@ -2392,7 +2382,7 @@ bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& E
 	}
 	Error = bFunctions ? TEXT("Cannot expand this material function into a supported surface. Check the function "
 	                          "inputs, outputs and shader operations.")
-	                   : Original + TEXT(" No matching texture, mask, particle or UI shader recipe.");
+	                   : EngineError + TEXT(" No matching texture, mask, particle or UI shader recipe.");
 	return false;
 }
 } // namespace Mod::Editor

@@ -388,7 +388,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 {
 	FMemoryReader Reader(Slot.Input, true);
 	Texture::FDescription Description;
-	Description.Serialize(Reader, Slot.Version);
+	Description.Serialize(Reader);
 	if (Reader.IsError())
 	{
 		return false;
@@ -426,7 +426,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 		{
 			continue;
 		}
-		if (Texture::HasProfile(Slot.Version))
+		if (Description.Levels > 1)
 		{
 			if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase))
 			{
@@ -483,9 +483,8 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 			return false;
 		}
 	}
-	if (Texture::HasProfile(Slot.Version) &&
-	    (Group != FStringView(Description.Group) || Description.LodBias != AssetBias ||
-	     Description.bInheritLoad != bInheritLoad))
+	if (Description.Levels > 1 && (Group != FStringView(Description.Group) || Description.LodBias != AssetBias ||
+	                               Description.bInheritLoad != bInheritLoad))
 	{
 		return false;
 	}
@@ -627,11 +626,17 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 			Error = TEXT("The body collision rule disagrees with its geometry.");
 			return false;
 		}
-		if (Slot.Kind == TEXT("StaticMesh") && Slot.Version == StaticMeshIR::StreamableVersion &&
-		    !AllowsMeshStreaming(Package, Object, Spans, false))
+		if (Slot.Kind == TEXT("StaticMesh"))
 		{
-			Error = TEXT("Static mesh properties require resident LODs.");
-			return false;
+			FMemoryReader Source(Slot.Input, true);
+			StaticMeshIR::FHeader Header;
+			StaticMeshIR::FStreaming Streaming;
+			if (!Header.Serialize(Source) || !Streaming.Serialize(Source, Header) ||
+			    (Streaming.IsRequested() && !AllowsMeshStreaming(Package, Object, Spans, false)))
+			{
+				Error = TEXT("Static mesh properties disagree with LOD streaming settings.");
+				return false;
+			}
 		}
 		if (Slot.Kind == TEXT("Texture") && !CheckTextureProperties(Package, Object, Slot, Spans))
 		{
@@ -659,7 +664,11 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 		}
 		if (Slot.Kind == TEXT("SkeletalMesh"))
 		{
-			if (SkeletalMeshIR::HasStreaming(Slot.Version) && !AllowsMeshStreaming(Package, Object, Spans, true))
+			FMemoryReader Source(Slot.Input, true);
+			SkeletalMeshIR::FHeader Header;
+			SkeletalMeshIR::FMeshPolicy Policy;
+			if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header) ||
+			    (Policy.Streaming.IsRequested() && !AllowsMeshStreaming(Package, Object, Spans, true)))
 			{
 				Error = TEXT("Skeletal mesh properties require resident LODs.");
 				return false;

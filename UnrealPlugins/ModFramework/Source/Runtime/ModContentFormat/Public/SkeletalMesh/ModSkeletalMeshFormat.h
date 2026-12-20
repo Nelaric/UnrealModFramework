@@ -28,25 +28,8 @@ namespace ModContent::SkeletalMeshIR
 MODCONTENTFORMAT_API bool RemapMaterials(const FPortablePackage& Package, FPortableExport& Object,
                                          TConstArrayView<TArray<int32>> Sections);
 
-/// Resident geometry without a streaming descriptor.
-inline constexpr uint32 Version = 1;
-/// Geometry with per-platform limits between the header and bone parents.
-inline constexpr uint32 StreamableVersion = 2;
-/// Resident geometry with per-LOD bone influence settings.
-inline constexpr uint32 InfluenceVersion = 3;
-/// Streamable geometry with per-LOD bone influence settings.
-inline constexpr uint32 StreamableInfluenceVersion = 4;
 /// Maximum number of nonzero bone weights per vertex.
 inline constexpr int32 MaxVertexInfluences = 12;
-
-/** @brief Checks for the optional streaming descriptor.
- * @param Revision Skeletal mesh slot revision.
- * @return True if the streaming limits follow the header.
- */
-inline constexpr bool HasStreaming(uint32 Revision)
-{
-	return Revision == StreamableVersion || Revision == StreamableInfluenceVersion;
-}
 
 /// Inherit the host game's skeletal mesh LOD streaming policy.
 inline constexpr uint8 HostDefault = 255;
@@ -122,7 +105,7 @@ struct FHeader
 	}
 };
 
-/// Optional per-platform LOD streaming policy.
+/// Per-platform LOD streaming policy. Zero means fully resident.
 struct FStreaming
 {
 	/// Each platform stores zero, a streamed LOD count or HostDefault.
@@ -151,7 +134,7 @@ struct FStreaming
 	 */
 	bool Serialize(FArchive& Ar, const FHeader& Header)
 	{
-		if (Header.LodCount < 2 || Header.LodCount > MaxLods)
+		if (Header.LodCount < 1 || Header.LodCount > MaxLods)
 		{
 			return false;
 		}
@@ -163,14 +146,14 @@ struct FStreaming
 				return false;
 			}
 		}
-		return IsRequested();
+		return Header.LodCount > 1 || !IsRequested();
 	}
 };
 
 /// Per-platform streaming and per-LOD skin weight limits.
 struct FMeshPolicy
 {
-	/// Only present when the resource supports LOD streaming.
+	/// Number of streamable LODs on each platform.
 	FStreaming Streaming;
 	/// Zero inherits the host project limit. Positive values override it.
 	uint8 Influences[MaxLods]{};
@@ -180,28 +163,16 @@ struct FMeshPolicy
 	/** @brief Transfers the policy between the mesh header and parents.
 	 * @param Ar Input or output archive.
 	 * @param Header Validated mesh descriptor.
-	 * @param Revision Skeletal mesh slot revision.
-	 * @return False if the revision or any limit is invalid.
-	 * @details Legacy slots already contain the authored weight counts.
-	 * Apply only device limits to these slots.
+	 * @return False if any limit is invalid.
 	 */
-	bool Serialize(FArchive& Ar, const FHeader& Header, uint32 Revision)
+	bool Serialize(FArchive& Ar, const FHeader& Header)
 	{
-		if (Header.LodCount < 1 || Header.LodCount > MaxLods ||
-		    (Revision != Version && Revision != StreamableVersion && Revision != InfluenceVersion &&
-		     Revision != StreamableInfluenceVersion) ||
-		    (HasStreaming(Revision) && !Streaming.Serialize(Ar, Header)))
+		if (!Streaming.Serialize(Ar, Header))
 		{
 			return false;
 		}
 		for (int32 Index = 0; Index < Header.LodCount; ++Index)
 		{
-			if (Revision == Version || Revision == StreamableVersion)
-			{
-				Influences[Index] = MaxVertexInfluences;
-				Width[Index] = MaxVertexInfluences;
-				continue;
-			}
 			Ar << Influences[Index] << Width[Index];
 			if (Ar.IsError() || Influences[Index] > MaxVertexInfluences || !Width[Index] ||
 			    Width[Index] > MaxVertexInfluences)
