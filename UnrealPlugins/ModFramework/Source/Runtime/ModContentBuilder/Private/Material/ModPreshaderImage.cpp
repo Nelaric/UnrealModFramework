@@ -191,7 +191,7 @@ struct FOperations
 	TArray<uint8> Roughness;
 	TArray<uint8> Atlas;
 	TArray<uint8> UV[SurfaceIR::UVControlCount];
-	uint8 UVUsed = 0;
+	uint16 UVUsed = 0;
 	bool bColorUsed = false;
 	bool bRoughnessUsed = false;
 	bool bAtlasUsed = false;
@@ -345,8 +345,7 @@ void FPreshaderLayout::Capture(const FUniformExpressionSet& Expressions,
 				if (Numeric[Index].ParameterInfo == FHashedMaterialParameterInfo(SurfaceIR::UVParameters[Role]))
 				{
 					const uint32 At = Numeric[Index].DefaultValueOffset;
-					const float Scale = Role < SurfaceIR::TextureRoleCount ? 1.f : 0.f;
-					const FLinearColor Identity(Scale, Scale, 0.f, 0.f);
+					const FLinearColor Identity = SurfaceIR::DefaultUVControl(Role);
 					if (Target.UVVectors[Role] != INDEX_NONE ||
 					    Numeric[Index].ParameterType != EMaterialParameterType::Vector ||
 					    int64(At) + sizeof(Identity) > uint32(Layout.DefaultsSize) ||

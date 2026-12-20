@@ -23,10 +23,12 @@ struct FUVRoots
 	int32 Transform = INDEX_NONE;
 	/// XY velocity and clock flags, absent for fixed coordinates.
 	int32 Motion = INDEX_NONE;
+	/// XY post-pan scale, Z period in seconds and W loop enable flag.
+	int32 Settings = INDEX_NONE;
 
 	/** @brief Checks whether two channels use identical UV expressions.
 	 * @param Other Another channel of the same sample.
-	 * @return True for matching transform and motion roots.
+	 * @return True for identical transform, motion and loop settings.
 	 */
 	bool operator==(const FUVRoots& Other) const = default;
 };
