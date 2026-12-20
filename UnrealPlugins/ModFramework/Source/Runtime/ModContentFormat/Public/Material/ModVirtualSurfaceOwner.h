@@ -16,6 +16,10 @@ namespace ModContent::SurfaceIR
  */
 inline FString SurfaceVariantName(uint8 SamplerMask)
 {
+	if (SamplerMask == TransformedSampler)
+	{
+		return TEXT("M_UMF_UV0");
+	}
 	return SamplerMask & AtlasSampler ? FString::Printf(TEXT("M_UMF_Atlas%d"), int32(SamplerMask & ~AtlasSampler))
 	                                  : FString::Printf(TEXT("M_UMF_VT%d"), int32(SamplerMask));
 }
@@ -55,7 +59,11 @@ inline uint8 FindSurfaceOwner(const FString& Path, uint8& SamplerMask)
 		return 0;
 	}
 	uint8 Mask = uint8(Last - '0');
-	if (Path.EndsWith(FString(TEXT(".")) + SurfaceVariantName(Mask | AtlasSampler), ESearchCase::IgnoreCase))
+	if (Path.EndsWith(FString(TEXT(".")) + SurfaceVariantName(TransformedSampler), ESearchCase::IgnoreCase))
+	{
+		Mask = TransformedSampler;
+	}
+	else if (Path.EndsWith(FString(TEXT(".")) + SurfaceVariantName(Mask | AtlasSampler), ESearchCase::IgnoreCase))
 	{
 		Mask |= AtlasSampler;
 	}

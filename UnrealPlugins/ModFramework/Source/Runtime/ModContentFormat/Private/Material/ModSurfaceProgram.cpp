@@ -105,6 +105,14 @@ bool ValidNumericInputs(const FProgram& Program)
 		{
 			return false;
 		}
+		// Generated coordinate parameters never alias an instance override.
+		for (const TCHAR* Name : UVParameters)
+		{
+			if (bAdditive && Input.Name.Equals(Name, ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
 		// Match UE parameter identity without interning untrusted text.
 		for (const FNumericInput& Other : Program.NumericInputs)
 		{
@@ -381,6 +389,17 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	for (const auto& Route : Program.Routes)
 	{
 		if (!Route.Choice.Canonical(Route.Extras.Num()))
+		{
+			return false;
+		}
+	}
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	{
+		if (Program.UV[Role] != INDEX_NONE &&
+		    (!Recipe || !(Recipe->TextureRoles() & (1u << Role)) || !Program.Nodes.IsValidIndex(Program.UV[Role]) ||
+		     (!Role && Program.BaseUsesAtlas() &&
+		      !Program.Routes[0].Extras.ContainsByPredicate([](const FTextureAlternative& Input)
+		                                                    { return !Input.Atlas.IsSet(); }))))
 		{
 			return false;
 		}
@@ -742,6 +761,13 @@ bool ValidGraph(const FProgram& Program)
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
+	for (const int32 Root : Program.UV)
+	{
+		if (Root != INDEX_NONE)
+		{
+			Used[Root] = true;
+		}
+	}
 	for (int32 I = 0; I <= Program.Routes[0].Extras.Num(); ++I)
 	{
 		const auto Atlas = Program.Texture(0, I).Atlas;
@@ -1161,6 +1187,14 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
+	for (const int32 Root : Program.UV)
+	{
+		if (Root != INDEX_NONE && (Values[Root].Width != 4 || Values[Root].Steps > MaxExpressionSteps))
+		{
+			Error = TEXT("Invalid UV scale and offset expression.");
+			return false;
+		}
+	}
 	// Every atlas input must remain well-typed, including branches
 	// hidden by the current feature level or rendering path.
 	for (int32 I = 0; I <= Program.Routes[0].Extras.Num(); ++I)
@@ -1260,8 +1294,9 @@ bool Validate(const FProgram& Program, FString& Error)
 {
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	const bool bTemplate = bLibrary ? Recipe && Recipe->SupportsSamplerMask(Program.Template[1]) &&
-	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
+	const bool bTemplate = bLibrary ? Recipe && Program.Template[1] != TransformedSampler &&
+	                                      Recipe->SupportsSamplerMask(Program.Template[1]) && UsesTint(Program.Kind) &&
+	                                      Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
 	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidAtlases(Program) || !ValidBindings(Program))
@@ -1354,6 +1389,13 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		auto Atlas = Program.Atlas;
 		TransferAtlas(Writer, Atlas);
 	}
+	if (Size == SurfaceSelectorSize && Program.Kind == EKind::AdditiveTexture)
+	{
+		for (int32 Root : Program.UV)
+		{
+			Writer << Root;
+		}
+	}
 	int32 InputCount = Program.NumericInputs.Num();
 	Writer << InputCount;
 	for (const FNumericInput& Input : Program.NumericInputs)
@@ -1424,6 +1466,13 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	if (Program.BaseUsesAtlas())
 	{
 		TransferAtlas(Reader, Program.Atlas);
+	}
+	if (Size == SurfaceSelectorSize && Program.Kind == EKind::AdditiveTexture)
+	{
+		for (int32& Root : Program.UV)
+		{
+			Reader << Root;
+		}
 	}
 	int32 InputCount = 0;
 	Reader << InputCount;

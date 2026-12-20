@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModVirtualSurfaceCook.cpp
- * @brief Cooks curve atlas and virtual sampler variants for portable games.
+ * @brief Cooks UV, curve atlas and virtual samplers for portable games.
  */
 #include "CookPackageSplitter.h"
 
@@ -12,6 +12,10 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Material/ModVirtualSurfaceOwner.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Misc/CoreMisc.h"
@@ -69,6 +73,10 @@ FGuid SurfaceIdentity(const UMaterial& Base, uint8 SamplerMask)
 	// Invalidate both the generated package and the shader map when a
 	// sample's compile-time parameters change, even with an unchanged base.
 	FString Key = Base.GetPathName();
+	for (const TCHAR* Name : UVParameters)
+	{
+		Key += FString::Printf(TEXT("|UV0*%s.RG+%s.BA"), Name, Name);
+	}
 	if (SamplerMask & AtlasSampler)
 	{
 		Key += FString::Printf(TEXT("|%s/%d/%d/RG"), AtlasCoordinates, int32(AtlasDefault.Sampler),
@@ -86,18 +94,60 @@ FGuid SurfaceIdentity(const UMaterial& Base, uint8 SamplerMask)
 	return FGuid::Combine(Base.StateId, FGuid::NewDeterministicGuid(Key, SamplerMask));
 }
 
+template <typename T> T* AddNode(UMaterial& Material, const FString& Name)
+{
+	auto* Node = NewObject<T>(&Material, FName(*Name));
+	Node->Material = &Material;
+	Node->MaterialExpressionGuid = FGuid::NewDeterministicGuid(Node->GetPathName());
+	Material.GetExpressionCollection().AddExpression(Node);
+	return Node;
+}
+
+UMaterialExpressionVectorParameter* CoordinateVector(UMaterial& Material, const TCHAR* Name, FLinearColor Default)
+{
+	auto* Parameter = AddNode<UMaterialExpressionVectorParameter>(Material, Name);
+	Parameter->ParameterName = Name;
+	Parameter->DefaultValue = Default;
+	Parameter->ExpressionGUID = FGuid::NewDeterministicGuid(Parameter->GetPathName(), 1);
+	return Parameter;
+}
+
+// Only the coefficients vary between Mods. Leave interpolation,
+// derivatives, virtual page lookup and texture addressing to UE.
+UMaterialExpression* TransformUV(UMaterial& Material, const TCHAR* Name)
+{
+	const FString Prefix(Name);
+	auto* UV = AddNode<UMaterialExpressionTextureCoordinate>(Material, Prefix + TEXT("_UV0"));
+	auto* Values = CoordinateVector(Material, Name, FLinearColor(1.f, 1.f, 0.f, 0.f));
+	auto* Scale = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Scale"));
+	auto* Offset = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Offset"));
+	Scale->A.Connect(1, Values);
+	Scale->B.Connect(2, Values);
+	Offset->A.Connect(3, Values);
+	Offset->B.Connect(4, Values);
+	auto* Product = AddNode<UMaterialExpressionMultiply>(Material, Prefix + TEXT("_Product"));
+	Product->A.Connect(0, UV);
+	Product->B.Connect(0, Scale);
+	auto* Sum = AddNode<UMaterialExpressionAdd>(Material, Prefix + TEXT("_Sum"));
+	Sum->A.Connect(0, Product);
+	Sum->B.Connect(0, Offset);
+	return Sum;
+}
+
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
-	UMaterialExpressionVectorParameter* Coordinates = nullptr;
-	if (SamplerMask & AtlasSampler)
+	static_assert(UE_ARRAY_COUNT(UVParameters) == UE_ARRAY_COUNT(Samples));
+	UMaterialExpression* Coordinates[UE_ARRAY_COUNT(Samples)]{};
+	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
 	{
-		Coordinates = NewObject<UMaterialExpressionVectorParameter>(&Material, TEXT("AtlasCoordinates"));
-		Coordinates->Material = &Material;
-		Coordinates->ParameterName = AtlasCoordinates;
-		Coordinates->DefaultValue = FLinearColor(0, 0.5f, 0, 0);
-		Coordinates->MaterialExpressionGuid = FGuid::NewDeterministicGuid(Coordinates->GetPathName());
-		Coordinates->ExpressionGUID = FGuid::NewDeterministicGuid(Coordinates->GetPathName(), 1);
-		Material.GetExpressionCollection().AddExpression(Coordinates);
+		if (Role == 0 && (SamplerMask & AtlasSampler))
+		{
+			Coordinates[Role] = CoordinateVector(Material, AtlasCoordinates, FLinearColor(0, 0.5f, 0, 0));
+		}
+		else if (Recipe.TextureRoles() & (1u << Role))
+		{
+			Coordinates[Role] = TransformUV(Material, UVParameters[Role]);
+		}
 	}
 	uint8 Bound = 0;
 	for (UMaterialExpression* Expression : Material.GetExpressions())
@@ -113,17 +163,17 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		const int32 Role = MakeArrayView(Samples).IndexOfByPredicate([Node](const FSample& Sample)
 		                                                             { return Node->ParameterName == Sample.Name; });
-		if (Role == INDEX_NONE || (Bound & (1u << Role)))
+		if (Role == INDEX_NONE || !Coordinates[Role] || (Bound & (1u << Role)))
 		{
 			return false;
 		}
 		Bound |= 1u << Role;
-		const bool bAtlas = Role == 0 && Coordinates;
+		Node->Coordinates.Connect(0, Coordinates[Role]);
+		const bool bAtlas = Role == 0 && (SamplerMask & AtlasSampler);
 		if (bAtlas)
 		{
 			// Match CurveAtlasRowParameter's linear clamped sample. The
 			// preshader supplies time and the normalized center of the row.
-			Node->Coordinates.Connect(0, Coordinates);
 			Node->Coordinates.Mask = Node->Coordinates.MaskR = Node->Coordinates.MaskG = 1;
 			Node->Coordinates.MaskB = Node->Coordinates.MaskA = 0;
 			Node->SamplerSource = SSM_Clamp_WorldGroupSettings;
@@ -158,7 +208,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		VirtualCount += Texture->VirtualTextureStreaming ? 1 : 0;
 	}
 	return References.Num() == FMath::CountBits(uint64(Bound)) &&
-	       VirtualCount == FMath::CountBits(uint64(SamplerMask & ~AtlasSampler));
+	       VirtualCount == FMath::CountBits(uint64(SamplerMask & Recipe.TextureRoles()));
 }
 } // namespace VirtualSurfaceCook
 
@@ -214,9 +264,10 @@ public:
 					break;
 				}
 			}
-			for (uint8 Mask = 1; Mask <= (Recipe->TextureRoles() | AtlasSampler); ++Mask)
+			for (uint8 Mask = 1; Mask <= TransformedSampler; ++Mask)
 			{
-				if (!Recipe->SupportsSamplerMask(Mask) || (!bVirtual && Mask != AtlasSampler))
+				if (!Recipe->SupportsSamplerMask(Mask) ||
+				    (!bVirtual && Mask != AtlasSampler && Mask != TransformedSampler))
 				{
 					continue;
 				}
