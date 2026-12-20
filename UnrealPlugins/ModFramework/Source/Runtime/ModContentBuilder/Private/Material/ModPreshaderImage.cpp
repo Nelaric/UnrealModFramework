@@ -191,7 +191,7 @@ struct FOperations
 	TArray<uint8> Roughness;
 	TArray<uint8> Atlas;
 	TArray<uint8> UV[SurfaceIR::UVControlCount];
-	uint16 UVUsed = 0;
+	uint32 UVUsed = 0;
 	bool bColorUsed = false;
 	bool bRoughnessUsed = false;
 	bool bAtlasUsed = false;

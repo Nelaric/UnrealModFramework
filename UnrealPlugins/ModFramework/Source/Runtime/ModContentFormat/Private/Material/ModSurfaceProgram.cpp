@@ -397,10 +397,14 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	}
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
-		const int32 Source = Program.UV[UVSourceStart + Role];
-		if (Source != INDEX_NONE && (Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Source)))
+		for (int32 Channel = 0; Channel < MaxUVChannels; ++Channel)
 		{
-			return false;
+			const int32 Weight = Program.UV[UVWeightIndex(Channel, Role)];
+			if (Weight != INDEX_NONE && (!Recipe || Channel >= Recipe->UVChannelCount() ||
+			                             Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Weight)))
+			{
+				return false;
+			}
 		}
 		const int32 Motion = Program.UV[TextureRoleCount + Role];
 		const int32 Settings = Program.UV[PanSettingsStart + Role];
@@ -1219,7 +1223,7 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		const auto& Value = Values[Root];
 		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps)
 		{
-			Error = TEXT("Invalid UV scale, offset or panner controls.");
+			Error = TEXT("Invalid UV weight, transform or panner controls.");
 			return false;
 		}
 	}
@@ -1319,9 +1323,9 @@ bool ValidAtlases(const FProgram& Program)
 }
 
 // Only the XY values of motion and loop controls can depend on an
-// instance. Check every switch input, including hidden coordinates.
+// instance. Check every switch input, including hidden flags.
 // ValidGraph already proved the operand indices.
-bool ValidUVControls(const FProgram& Program, int32 First, const FTextureSurface* Recipe)
+bool ValidPanControls(const FProgram& Program, int32 First)
 {
 	bool bUsed = false;
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
@@ -1332,7 +1336,6 @@ bool ValidUVControls(const FProgram& Program, int32 First, const FTextureSurface
 	{
 		return true;
 	}
-	const bool bSource = First == UVSourceStart;
 	const auto ValidPair = [First](float Z, float W)
 	{
 		if (W != 0.f && W != 1.f)
@@ -1371,16 +1374,9 @@ bool ValidUVControls(const FProgram& Program, int32 First, const FTextureSurface
 		}
 		else if (Node.Op == EOperation::RGBA && ValidPair(Node.Literal.B, Node.Literal.A))
 		{
-			// The channel is encoded as two exact selection bits. UI
-			// shaders only expose UV0 and UV1 across every Slate draw type.
-			const auto& Value = Node.Literal;
-			if (!bSource ||
-			    (Recipe && ValidPair(Value.R, Value.G) && Value.R + 2.f * Value.G < float(Recipe->UVChannelCount())))
-			{
-				Shapes[Index] = EShape::Vector;
-			}
+			Shapes[Index] = EShape::Vector;
 		}
-		else if (Node.Op == EOperation::Append && !bSource)
+		else if (Node.Op == EOperation::Append)
 		{
 			if (Shapes[B] == EShape::Pair)
 			{
@@ -1451,10 +1447,9 @@ bool Validate(const FProgram& Program, FString& Error)
 		Error = TEXT("Invalid surface output or expression dependency.");
 		return false;
 	}
-	if (!ValidUVControls(Program, TextureRoleCount, Recipe) || !ValidUVControls(Program, PanSettingsStart, Recipe) ||
-	    !ValidUVControls(Program, UVSourceStart, Recipe))
+	if (!ValidPanControls(Program, TextureRoleCount) || !ValidPanControls(Program, PanSettingsStart))
 	{
-		Error = TEXT("Invalid UV channel, mirror flags, panner clock or period.");
+		Error = TEXT("Invalid panner clock flags or loop period.");
 		return false;
 	}
 	FValues Values;

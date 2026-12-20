@@ -4,7 +4,9 @@
  */
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "CoreMinimal.h"
+#include "Material/ModTextureSurfaces.h"
 #include "MaterialExpressionIO.h"
 
 class UMaterial;
@@ -25,8 +27,8 @@ struct FUVRoots
 	int32 Motion = INDEX_NONE;
 	/// XY post-pan scale, Z period in seconds and W loop enable flag.
 	int32 Settings = INDEX_NONE;
-	/// Coordinate channel and the per-axis Un Mirror switches.
-	int32 Source = INDEX_NONE;
+	/// XY raw and ZW unmirrored weights for each coordinate set.
+	TStaticArray<int32, ModContent::SurfaceIR::MaxUVChannels> Weights{InPlace, INDEX_NONE};
 
 	/** @brief Checks whether two channels use identical UV expressions.
 	 * @param Other Another channel of the same sample.

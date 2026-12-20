@@ -8,6 +8,7 @@
 
 #include "HAL/PlatformMemory.h"
 #include "Material/ModSurfaceProgram.h"
+#include "MaterialDomain.h"
 #include "ModPortableContent.h"
 #include "RHIStrings.h"
 #include "Serialization/MemoryImage.h"
@@ -425,12 +426,14 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
-	static_assert(SurfaceIR::UVControlCount <= 16);
-	uint16 Expected = 0, Found = 0;
+	static_assert(SurfaceIR::UVControlCount <= 32);
+	const int32 Channels = Resource.GetMaterialDomain() == MD_UI ? SurfaceIR::UIUVChannels : SurfaceIR::MaxUVChannels;
+	const int32 ControlCount = SurfaceIR::UVWeightIndex(Channels, 0);
+	uint32 Expected = 0, Found = 0;
 	for (int32 I = 0; I < SurfaceIR::UVControlCount; ++I)
 	{
 		const int32 Role = I % SurfaceIR::TextureRoleCount;
-		if (Layout.Textures[Role].Index != INDEX_NONE && (Role || !bAtlas))
+		if (I < ControlCount && Layout.Textures[Role].Index != INDEX_NONE && (Role || !bAtlas))
 		{
 			Expected |= 1u << I;
 		}

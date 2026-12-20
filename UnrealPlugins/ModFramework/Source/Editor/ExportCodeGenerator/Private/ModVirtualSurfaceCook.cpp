@@ -80,10 +80,13 @@ FGuid SurfaceIdentity(const UMaterial& Base, const FTextureSurface& Recipe, uint
 	FString Key = Base.GetPathName();
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
-		Key += FString::Printf(
-		    TEXT("|UV(%d,%s,UnMirror)*%s.RG+%s.BA|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
-		    Recipe.UVChannelCount(), UVParameters[UVSourceStart + Role], UVParameters[Role], UVParameters[Role],
-		    UVParameters[TextureRoleCount + Role], UVParameters[PanSettingsStart + Role]);
+		for (int32 Channel = 0; Channel < Recipe.UVChannelCount(); ++Channel)
+		{
+			Key += FString::Printf(TEXT("|UV%d(Raw,UnMirror)*%s"), Channel, UVParameters[UVWeightIndex(Channel, Role)]);
+		}
+		Key += FString::Printf(TEXT("|Sum*%s.RG+%s.BA|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
+		                       UVParameters[Role], UVParameters[Role], UVParameters[TextureRoleCount + Role],
+		                       UVParameters[PanSettingsStart + Role]);
 	}
 	if (SamplerMask & AtlasSampler)
 	{
@@ -144,43 +147,50 @@ struct FUVSources
 	}
 };
 
-UMaterialExpression* SelectUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
+// Sum all channel contributions before the single texture fetch.
+// Keep XY and ZW separate until every raw and mirrored pair is weighted.
+UMaterialExpression* BlendUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
 {
-	const int32 Index = UVSourceStart + Role;
-	const FString Prefix(UVParameters[Index]);
-	auto* Flags = CoordinateVector(Material, UVParameters[Index], DefaultUVControl(Index));
-	auto Select = [&](const TCHAR* Suffix, int32 Bit, UMaterialExpression* Off, UMaterialExpression* On)
+	UMaterialExpression* Total = nullptr;
+	for (int32 Channel = 0; Channel < MaxUVChannels && Sources.Channels[Channel]; ++Channel)
 	{
-		auto* Node = AddNode<UMaterialExpressionIf>(Material, Prefix + Suffix);
-		Node->A.Connect(Bit, Flags);
-		Node->ConstB = 0.5f;
-		Node->ALessThanB.Connect(0, Off);
-		Node->AGreaterThanB.Connect(0, On);
-		return Node;
-	};
-	auto* Choice = Select(TEXT("_01"), 1, Sources.Channels[0], Sources.Channels[1]);
-	if (Sources.Channels[2])
-	{
-		auto* Upper = Select(TEXT("_23"), 1, Sources.Channels[2], Sources.Channels[3]);
-		Choice = Select(TEXT("_Channel"), 2, Choice, Upper);
+		const int32 Index = UVWeightIndex(Channel, Role);
+		const FString Prefix(UVParameters[Index]);
+		auto* Weights = CoordinateVector(Material, UVParameters[Index], DefaultUVControl(Index));
+		// A vector parameter's first pin supplies RGB. Append the
+		// alpha pin explicitly for the unmirrored V coefficient.
+		auto* RGBA = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_RGBA"));
+		RGBA->A.Connect(0, Weights);
+		RGBA->B.Connect(4, Weights);
+		auto* Term = AddNode<UMaterialExpressionMultiply>(Material, Prefix + TEXT("_Weighted"));
+		Term->A.Connect(0, Sources.Channels[Channel]);
+		Term->B.Connect(0, RGBA);
+		if (Total)
+		{
+			auto* Sum = AddNode<UMaterialExpressionAdd>(Material, Prefix + TEXT("_Accumulated"));
+			Sum->A.Connect(0, Total);
+			Sum->B.Connect(0, Term);
+			Total = Sum;
+		}
+		else
+		{
+			Total = Term;
+		}
 	}
-	auto* U = Select(TEXT("_U"), 3, Choice, Choice);
-	U->ALessThanB.SetMask(1, 1, 0, 0, 0);
-	U->AGreaterThanB.SetMask(1, 0, 0, 1, 0);
-	auto* V = Select(TEXT("_V"), 4, Choice, Choice);
-	V->ALessThanB.SetMask(1, 0, 1, 0, 0);
-	V->AGreaterThanB.SetMask(1, 0, 0, 0, 1);
-	auto* Result = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Result"));
-	Result->A.Connect(0, U);
-	Result->B.Connect(0, V);
-	return Result;
+
+	auto* UV = AddNode<UMaterialExpressionAdd>(Material, FString(UVParameters[Role]) + TEXT("_Combined"));
+	UV->A.Connect(0, Total);
+	UV->A.SetMask(1, 1, 1, 0, 0);
+	UV->B.Connect(0, Total);
+	UV->B.SetMask(1, 0, 0, 1, 1);
+	return UV;
 }
 
 UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
 {
 	const TCHAR* Name = UVParameters[Role];
 	const FString Prefix(Name);
-	auto* UV = SelectUV(Material, Role, Sources);
+	auto* UV = BlendUV(Material, Role, Sources);
 	auto* Values = CoordinateVector(Material, Name, DefaultUVControl(Role));
 	auto* Scale = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Scale"));
 	auto* Offset = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Offset"));
@@ -253,7 +263,8 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSourc
 
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
-	static_assert(UE_ARRAY_COUNT(UVParameters) == 4 * UE_ARRAY_COUNT(Samples));
+	static_assert(UE_ARRAY_COUNT(UVParameters) == UVControlCount);
+	static_assert(UE_ARRAY_COUNT(Samples) == TextureRoleCount);
 	FUVSources Sources;
 	if (!(SamplerMask & AtlasSampler) || (Recipe.TextureRoles() & ~1u))
 	{

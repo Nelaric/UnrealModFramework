@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "Containers/StaticArray.h"
 #include "ModPortableContent.h"
 #include "Material/ModSurfaceChoices.h"
 #include "Material/ModTextureSurfaces.h"
@@ -318,11 +319,10 @@ struct FProgram
 	 * @details Transforms hold XY scale and ZW offset. Panners hold
 	 * XY speed, a real-time flag in Z and a fractional flag in W.
 	 * Loop controls hold XY scale after panning, the period in
-	 * seconds in Z and an enable flag in W. Source controls hold
-	 * the low and high channel bits, then Un Mirror U and V.
+	 * seconds in Z and an enable flag in W. Each UV set contributes
+	 * XY weights for the raw pair and ZW for the unmirrored pair.
 	 */
-	int32 UV[UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
-	                            INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	TStaticArray<int32, UVControlCount> UV{InPlace, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal and ORM choices, in shader binding order.
