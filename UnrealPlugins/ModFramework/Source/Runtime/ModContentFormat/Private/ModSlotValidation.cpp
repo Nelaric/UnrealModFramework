@@ -236,6 +236,56 @@ bool Materials(FReader& Reader, int32 Expected, bool bSkinned)
 	return true;
 }
 
+// UStaticMesh consumes the wind block between render data and the
+// material table. Only fixed-width literals are legal in this span.
+bool CheckWind(FReader& Reader)
+{
+	uint32 Present;
+	if (!Reader.Read(Present) || Present > 1)
+	{
+		return false;
+	}
+	if (!Present)
+	{
+		return true;
+	}
+	uint32 Bits;
+	for (int32 I = 0; I < StaticMeshIR::WindParameterCount; ++I)
+	{
+		if (!Reader.Read(Bits) || !FMath::IsFinite(FPlatformMath::AsFloat(Bits)))
+		{
+			return false;
+		}
+	}
+	for (int32 I = 0; I < StaticMeshIR::WindOptionCount; ++I)
+	{
+		if (!Reader.Read(Bits) || Bits > 1)
+		{
+			return false;
+		}
+	}
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		uint64 Component;
+		if (!Reader.Read(Component))
+		{
+			return false;
+		}
+		const double Value = FPlatformMath::AsFloat(Component);
+		// SpeedTree narrows the archive's FVector back to floats on load.
+		if (!FMath::IsFinite(Value) || FMath::Abs(Value) > MAX_flt || double(float(Value)) != Value)
+		{
+			return false;
+		}
+	}
+	if (!Reader.Read(Bits))
+	{
+		return false;
+	}
+	const float Length = FPlatformMath::AsFloat(Bits);
+	return FMath::IsFinite(Length) && Length >= 0.f;
+}
+
 bool CheckStaticMesh(FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 {
 	if (Slot.Kind != TEXT("StaticMesh") || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
@@ -261,7 +311,7 @@ bool CheckStaticMesh(FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 			return false;
 		}
 	}
-	return Reader.Resource(Resource) && Word(Reader, 0) && Materials(Reader, Header.MaterialCount, false);
+	return Reader.Resource(Resource) && CheckWind(Reader) && Materials(Reader, Header.MaterialCount, false);
 }
 
 bool Skeleton(FReader& Reader, int32 TotalBones, const FPortablePackage& Package)

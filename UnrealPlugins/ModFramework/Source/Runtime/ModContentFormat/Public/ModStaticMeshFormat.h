@@ -26,6 +26,10 @@ inline constexpr int32 MaxBytes = 256 * 1024 * 1024;
 inline constexpr int32 MaxLods = 8;
 /// Maximum distinct UV channels per vertex.
 inline constexpr int32 MaxUvs = 8;
+/// Scalar parameters of the UE 5.6 SpeedTree wind profile.
+inline constexpr int32 WindParameterCount = 333;
+/// Archive booleans after the wind curves, in UE option order.
+inline constexpr int32 WindOptionCount = 28;
 /// Number of section or material descriptors accepted for one LOD.
 inline constexpr int32 MaxSections = 65535;
 /// Per-LOD cap for temporary vertex arrays in the worker.

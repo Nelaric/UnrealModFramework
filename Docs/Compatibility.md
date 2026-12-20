@@ -66,6 +66,8 @@ Static mesh resources retain all LOD geometry, the asset's LOD group and its per
 
 Single-LOD meshes and meshes requiring CPU access or explicit residency always stay resident. Mod authors do not need to select a container or target device.
 
+The SDK preserves SpeedTree wind on static meshes, including the branch and leaf curves, gust settings, wind options, branch anchor and maximum branch length. UE evaluates the wind in the game. Visible movement still requires a wind source and a material with the corresponding SpeedTree vertex shader in the host. The mesh data alone cannot add wind animation to an ordinary material.
+
 ## Portable widgets and level sequences
 
 When packaging portable content, the author SDK generates UE's precompiled playback data for UMG widget animations and level sequences on the migrated copies. Widget trees, tracks, animation bindings and subsequence references stay with their owning assets. The game plays them through UE's UMG and Sequencer systems and must include the required widget classes, track types and runtime modules.
