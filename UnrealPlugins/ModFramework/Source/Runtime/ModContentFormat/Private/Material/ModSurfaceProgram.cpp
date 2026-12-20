@@ -12,6 +12,8 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
+#include <cfloat>
+
 namespace ModContent::SurfaceIR
 {
 namespace
@@ -396,6 +398,11 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
 		const int32 Motion = Program.UV[TextureRoleCount + Role];
+		const int32 Settings = Program.UV[PanSettingsStart + Role];
+		if (Settings != INDEX_NONE && (Motion == INDEX_NONE || !Program.Nodes.IsValidIndex(Settings)))
+		{
+			return false;
+		}
 		if (Motion != INDEX_NONE && (Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Motion)))
 		{
 			return false;
@@ -1205,9 +1212,7 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 			continue;
 		}
 		const auto& Value = Values[Root];
-		const auto IsFlag = [](float X) { return X == 0.f || X == 1.f; };
-		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps ||
-		    (I >= TextureRoleCount && (!IsFlag(Value.Value.B) || !IsFlag(Value.Value.A))))
+		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps)
 		{
 			Error = TEXT("Invalid UV scale, offset or panner controls.");
 			return false;
@@ -1308,6 +1313,102 @@ bool ValidAtlases(const FProgram& Program)
 	return true;
 }
 
+// Only the XY values of a motion or period vector may depend on an
+// instance. Check all branches of ZW, even when a switch hides one from
+// the default evaluator. ValidGraph already proved the operand indices.
+bool ValidPanControls(const FProgram& Program, int32 First)
+{
+	bool bUsed = false;
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	{
+		bUsed |= Program.UV[First + Role] != INDEX_NONE;
+	}
+	if (!bUsed)
+	{
+		return true;
+	}
+	const auto ValidPair = [First](float Z, float W)
+	{
+		if (W != 0.f && W != 1.f)
+		{
+			return false;
+		}
+		// A shader may evaluate both branches of a select. Pass a unit
+		// divisor when looping is off and reject subnormal periods.
+		if (First == PanSettingsStart)
+		{
+			return W == 0.f ? Z == 1.f : FMath::IsFinite(Z) && Z >= FLT_MIN;
+		}
+		return Z == 0.f || Z == 1.f;
+	};
+	enum class EShape : uint8
+	{
+		Other,
+		Literal,
+		Pair,
+		Vector
+	};
+	EShape Shapes[MaxNodes]{};
+	int32 Parameter = 0;
+	for (int32 Index = 0; Index < Program.Nodes.Num(); ++Index)
+	{
+		if (Program.NumericInputs.IsValidIndex(Parameter) && Program.NumericInputs[Parameter].Node == Index)
+		{
+			++Parameter;
+			continue;
+		}
+		const auto& Node = Program.Nodes[Index];
+		const int32 A = Node.Inputs[0], B = Node.Inputs[1];
+		if (Node.Op == EOperation::Scalar)
+		{
+			Shapes[Index] = EShape::Literal;
+		}
+		else if (Node.Op == EOperation::RGBA && ValidPair(Node.Literal.B, Node.Literal.A))
+		{
+			Shapes[Index] = EShape::Vector;
+		}
+		else if (Node.Op == EOperation::Append)
+		{
+			if (Shapes[B] == EShape::Pair)
+			{
+				Shapes[Index] = EShape::Vector;
+			}
+			else if (Shapes[A] == EShape::Literal && Shapes[B] == EShape::Literal &&
+			         ValidPair(Program.Nodes[A].Literal.R, Program.Nodes[B].Literal.R))
+			{
+				Shapes[Index] = EShape::Pair;
+			}
+		}
+		else if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality ||
+		         Node.Op == EOperation::ShadingPath || Node.Op == EOperation::VirtualTexture)
+		{
+			if (Shapes[A] != EShape::Vector && Shapes[A] != EShape::Pair)
+			{
+				continue;
+			}
+			Shapes[Index] = Shapes[A];
+			for (int32 I = 1; I < Arity(Node.Op); ++I)
+			{
+				const int32 Input = Node.Inputs[I];
+				if (Input != INDEX_NONE && Shapes[Input] != Shapes[A])
+				{
+					Shapes[Index] = EShape::Other;
+					break;
+				}
+			}
+		}
+	}
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	{
+		const int32 Root = Program.UV[First + Role];
+		if (Root != INDEX_NONE && Shapes[Root] != EShape::Vector)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool Validate(const FProgram& Program, FString& Error)
 {
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
@@ -1335,6 +1436,11 @@ bool Validate(const FProgram& Program, FString& Error)
 	if (!ValidGraph(Program))
 	{
 		Error = TEXT("Invalid surface output or expression dependency.");
+		return false;
+	}
+	if (!ValidPanControls(Program, TextureRoleCount) || !ValidPanControls(Program, PanSettingsStart))
+	{
+		Error = TEXT("Invalid panner clock flags or loop period.");
 		return false;
 	}
 	FValues Values;

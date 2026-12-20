@@ -6,6 +6,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
+#include "Math/Color.h"
 
 /// Stable host shader permutations shared across SDK and game.
 namespace ModContent::SurfaceIR
@@ -22,11 +23,28 @@ inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 inline constexpr uint8 TransformedSampler = 16;
 /// Color, normal and ORM have independent coordinate inputs.
 inline constexpr int32 TextureRoleCount = 3;
-/// One scale/offset and one velocity/clock vector per sample.
-inline constexpr int32 UVControlCount = 2 * TextureRoleCount;
-/// The first group contains transforms, the second contains panners.
-inline constexpr const TCHAR* UVParameters[] = {TEXT("UMF_ColorUV"),  TEXT("UMF_NormalUV"),  TEXT("UMF_MasksUV"),
-                                                TEXT("UMF_ColorPan"), TEXT("UMF_NormalPan"), TEXT("UMF_MasksPan")};
+/// First vector of post-pan scale and period controls.
+inline constexpr int32 PanSettingsStart = 2 * TextureRoleCount;
+/// One transform, motion and period vector per sample role.
+inline constexpr int32 UVControlCount = 3 * TextureRoleCount;
+/// Each group is ordered by color, normal and packed masks.
+inline constexpr const TCHAR* UVParameters[] = {TEXT("UMF_ColorUV"),   TEXT("UMF_NormalUV"),   TEXT("UMF_MasksUV"),
+                                                TEXT("UMF_ColorPan"),  TEXT("UMF_NormalPan"),  TEXT("UMF_MasksPan"),
+                                                TEXT("UMF_ColorLoop"), TEXT("UMF_NormalLoop"), TEXT("UMF_MasksLoop")};
+
+/** @brief Shares UV defaults across the SDK, cook and shader reader.
+ * @param Index Entry in UVParameters.
+ * @return Identity transform, zero motion or unit gain with looping disabled.
+ */
+inline FLinearColor DefaultUVControl(int32 Index)
+{
+	if (Index >= PanSettingsStart)
+	{
+		// A shader can evaluate the divisor even if the loop is disabled.
+		return FLinearColor(1.f, 1.f, 1.f, 0.f);
+	}
+	return Index < TextureRoleCount ? FLinearColor(1.f, 1.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 0.f);
+}
 
 /// Which framebuffer or mask operation the host compiles.
 enum class ESurfaceBlend : uint8

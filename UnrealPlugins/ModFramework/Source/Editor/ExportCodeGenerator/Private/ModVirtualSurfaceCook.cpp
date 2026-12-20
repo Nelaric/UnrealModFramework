@@ -14,8 +14,10 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
-#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionFmod.h"
 #include "Materials/MaterialExpressionIf.h"
+#include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionPanner.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -78,8 +80,9 @@ FGuid SurfaceIdentity(const UMaterial& Base, uint8 SamplerMask)
 	FString Key = Base.GetPathName();
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
-		Key += FString::Printf(TEXT("|UV0*%s.RG+%s.BA|Pan(%s.RG,GameTime/RealTime,Frac)"), UVParameters[Role],
-		                       UVParameters[Role], UVParameters[TextureRoleCount + Role]);
+		Key += FString::Printf(TEXT("|UV0*%s.RG+%s.BA|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
+		                       UVParameters[Role], UVParameters[Role], UVParameters[TextureRoleCount + Role],
+		                       UVParameters[PanSettingsStart + Role]);
 	}
 	if (SamplerMask & AtlasSampler)
 	{
@@ -123,7 +126,7 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
 	const TCHAR* Name = UVParameters[Role];
 	const FString Prefix(Name);
 	auto* UV = AddNode<UMaterialExpressionTextureCoordinate>(Material, Prefix + TEXT("_UV0"));
-	auto* Values = CoordinateVector(Material, Name, FLinearColor(1.f, 1.f, 0.f, 0.f));
+	auto* Values = CoordinateVector(Material, Name, DefaultUVControl(Role));
 	auto* Scale = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Scale"));
 	auto* Offset = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Offset"));
 	Scale->A.Connect(1, Values);
@@ -139,7 +142,8 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
 
 	// Keep the clocks in the shader. UE supplies both current and previous
 	// frame times and freezes only the game clock while paused.
-	auto* Motion = CoordinateVector(Material, UVParameters[TextureRoleCount + Role], FLinearColor(0, 0, 0, 0));
+	auto* Motion =
+	    CoordinateVector(Material, UVParameters[TextureRoleCount + Role], DefaultUVControl(TextureRoleCount + Role));
 	auto* Game = AddNode<UMaterialExpressionTime>(Material, Prefix + TEXT("_GameTime"));
 	auto* Real = AddNode<UMaterialExpressionTime>(Material, Prefix + TEXT("_RealTime"));
 	Real->bIgnorePause = true;
@@ -149,12 +153,29 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
 	Clock->ALessThanB.Connect(0, Game);
 	Clock->AGreaterThanB.Connect(0, Real);
 
+	// Time applies its period before the speed multiplication. Keep a
+	// nonzero divisor even when a shader evaluates the unused branch.
+	auto* Settings =
+	    CoordinateVector(Material, UVParameters[PanSettingsStart + Role], DefaultUVControl(PanSettingsStart + Role));
+	auto* Wrapped = AddNode<UMaterialExpressionFmod>(Material, Prefix + TEXT("_Remainder"));
+	Wrapped->A.Connect(0, Clock);
+	Wrapped->B.Connect(3, Settings);
+	auto* Phase = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Loop"));
+	Phase->A.Connect(4, Settings);
+	Phase->ConstB = 0.5f;
+	Phase->ALessThanB.Connect(0, Clock);
+	Phase->AGreaterThanB.Connect(0, Wrapped);
+
+	// Isolate the displacement so scaling a fractional pan cannot move
+	// the wrap point or apply the scale twice to the base coordinates.
+	auto* Zero = AddNode<UMaterialExpressionConstant2Vector>(Material, Prefix + TEXT("_Zero"));
+	Zero->R = Zero->G = 0.f;
 	auto Pan = [&](const TCHAR* Suffix, bool bFractional)
 	{
 		auto* Node = AddNode<UMaterialExpressionPanner>(Material, Prefix + Suffix);
-		Node->Time.Connect(0, Clock);
+		Node->Time.Connect(0, Phase);
 		Node->Speed.Connect(0, Motion);
-		Node->Coordinate.Connect(0, Sum);
+		Node->Coordinate.Connect(0, Zero);
 		Node->bFractionalPart = bFractional;
 		return Node;
 	};
@@ -163,12 +184,21 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
 	Result->ConstB = 0.5f;
 	Result->ALessThanB.Connect(0, Pan(TEXT("_Pan"), false));
 	Result->AGreaterThanB.Connect(0, Pan(TEXT("_PanFrac"), true));
-	return Result;
+	auto* Gain = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Gain"));
+	Gain->A.Connect(1, Settings);
+	Gain->B.Connect(2, Settings);
+	auto* Delta = AddNode<UMaterialExpressionMultiply>(Material, Prefix + TEXT("_Delta"));
+	Delta->A.Connect(0, Result);
+	Delta->B.Connect(0, Gain);
+	auto* Final = AddNode<UMaterialExpressionAdd>(Material, Prefix + TEXT("_Final"));
+	Final->A.Connect(0, Sum);
+	Final->B.Connect(0, Delta);
+	return Final;
 }
 
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
-	static_assert(UE_ARRAY_COUNT(UVParameters) == 2 * UE_ARRAY_COUNT(Samples));
+	static_assert(UE_ARRAY_COUNT(UVParameters) == 3 * UE_ARRAY_COUNT(Samples));
 	UMaterialExpression* Coordinates[UE_ARRAY_COUNT(Samples)]{};
 	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
 	{
@@ -178,6 +208,11 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		else if (Recipe.TextureRoles() & (1u << Role))
 		{
+			// Avoid rounding the clock to half precision before fmod on mobile.
+			if (Material.FloatPrecisionMode != MFPM_Full)
+			{
+				Material.FloatPrecisionMode = MFPM_Full_MaterialExpressionOnly;
+			}
 			Coordinates[Role] = TransformUV(Material, Role);
 		}
 	}

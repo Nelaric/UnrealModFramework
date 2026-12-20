@@ -425,8 +425,8 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
-	static_assert(SurfaceIR::UVControlCount <= 8);
-	uint8 Expected = 0, Found = 0;
+	static_assert(SurfaceIR::UVControlCount <= 16);
+	uint16 Expected = 0, Found = 0;
 	for (int32 I = 0; I < SurfaceIR::UVControlCount; ++I)
 	{
 		const int32 Role = I % SurfaceIR::TextureRoleCount;

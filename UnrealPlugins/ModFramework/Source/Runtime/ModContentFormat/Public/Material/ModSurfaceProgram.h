@@ -317,8 +317,11 @@ struct FProgram
 	/** @brief UV0 transform and panner roots in UVParameters order.
 	 * @details Transforms hold XY scale and ZW offset. Panners hold
 	 * XY speed, a real-time flag in Z and a fractional flag in W.
+	 * The final group holds XY scale after panning, the period in
+	 * seconds in Z and an enable flag in W.
 	 */
-	int32 UV[UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	int32 UV[UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
+	                            INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal and ORM choices, in shader binding order.
