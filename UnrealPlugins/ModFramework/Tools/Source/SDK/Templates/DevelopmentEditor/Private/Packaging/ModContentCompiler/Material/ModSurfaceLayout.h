@@ -9,56 +9,51 @@
 /// Resource bindings selected while compiling portable surfaces.
 namespace Mod::Editor
 {
-/// Bidirectional indices between an authored cache and a shader recipe.
+/// Indices of actual sampler inputs in the authored texture cache.
 struct FSurfaceLayout
 {
+	/// Maximum number of referenced texture objects before compaction.
+	static constexpr std::int32_t Limit = 256;
 	/// Positions in the authored cache, in runtime texture order.
-	std::int32_t Source[3] = {-1, -1, -1};
+	std::int32_t Source[Limit]{};
 	/// Number of entries used in Source.
 	std::int32_t Count = 0;
-	/// Position of the color map in the runtime table.
-	std::int32_t Color = -1;
-	/// Position of the optional normal map in the runtime table.
-	std::int32_t Normal = -1;
-	/// Position of the optional ORM map in the runtime table.
-	std::int32_t Masks = -1;
 
-	/** @brief Maps each live texture to one unique slot in cache order.
+	/** @brief Assigns dense runtime ordinals in original cache order.
 	 * @param Total Number of references in the authored cache.
-	 * @param RGB Color texture index.
-	 * @param N Normal texture index or -1.
-	 * @param ORM Packed mask index or -1.
-	 * @return False for missing, out-of-range or aliased bindings.
+	 * @param Bindings Active source indices, replaced by runtime ordinals.
+	 * @param Size Number of entries in Bindings.
+	 * @pre Bindings contains Size writable elements.
+	 * @details Different parameters may use the same default texture.
+	 * @return False for missing or out-of-range references.
 	 */
-	bool Resolve(std::int32_t Total, std::int32_t RGB, std::int32_t N, std::int32_t ORM)
+	bool Resolve(std::int32_t Total, std::int32_t* Bindings, std::int32_t Size)
 	{
-		if (RGB < 0 || N < -1 || ORM < -1 || RGB >= Total || N >= Total || ORM >= Total || RGB == N || RGB == ORM ||
-		    (N >= 0 && N == ORM))
+		if (Total <= 0 || Total > Limit || Size <= 0 || Size > Limit || !Bindings)
 		{
 			return false;
 		}
-		// The rank of an input is the number of live references before it.
-		// A default might be hidden at one call but still be live at another.
-		const auto Rank = [&](std::int32_t Index)
+		std::int32_t Ordinals[Limit]{};
+		for (std::int32_t I = 0; I < Size; ++I)
 		{
-			if (Index < 0)
+			if (Bindings[I] < 0 || Bindings[I] >= Total)
 			{
-				return -1;
+				return false;
 			}
-			return int(RGB < Index) + int(N >= 0 && N < Index) + int(ORM >= 0 && ORM < Index);
-		};
-		Count = 1 + int(N >= 0) + int(ORM >= 0);
-		Color = Rank(RGB);
-		Normal = Rank(N);
-		Masks = Rank(ORM);
-		Source[Color] = RGB;
-		if (Normal >= 0)
-		{
-			Source[Normal] = N;
+			Ordinals[Bindings[I]] = 1;
 		}
-		if (Masks >= 0)
+		Count = 0;
+		for (std::int32_t I = 0; I < Total; ++I)
 		{
-			Source[Masks] = ORM;
+			if (Ordinals[I])
+			{
+				Source[Count] = I;
+				Ordinals[I] = Count++;
+			}
+		}
+		for (std::int32_t I = 0; I < Size; ++I)
+		{
+			Bindings[I] = Ordinals[Bindings[I]];
 		}
 		return true;
 	}

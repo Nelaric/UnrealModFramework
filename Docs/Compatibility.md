@@ -114,7 +114,7 @@ High-quality color textures use texture resource revision 3 for resident mips or
 
 ## Portable material expressions
 
-When a game developer enables portable Mods, the host cooks the plugin's material templates for each target platform. Authors continue using UE material nodes and instances. The SDK tries the existing host imports and expression formats first. The game needs the cooked template matching each surface. Textured templates use material resource revision 12 and solid colors use revision 13. Surfaces with a Shading Path Switch use revision 14 and require a host that supports it. Fixed-target SDKs do not use this library.
+When a game developer enables portable Mods, the host cooks the plugin's material templates for each target platform. Authors continue using UE material nodes and instances. The SDK tries the existing host imports and expression formats first. The game needs the cooked template matching each surface. The host needs to support the material resource revision used by the SDK. Textured templates start at revision 12 and solid colors at revision 13. Numeric shading path switches use revision 14. A switch that changes a texture or its parameter name uses revision 15. Fixed-target SDKs do not use this library.
 
 | Material | Supported inputs |
 | --- | --- |
@@ -128,7 +128,9 @@ These samples use UV0 with the asset sampler. The SDK follows default texture co
 
 Material functions can call other functions, expose several outputs and use preview defaults. The SDK tracks the inputs of each call separately. A connected texture object supplies the texture and sampler type. The SDK removes overridden defaults from the runtime binding table while keeping any texture still used by another call.
 
-Feature Level Switch, Quality Switch and Shading Path Switch keep their choices until the game builds the material. Forward rendering takes precedence. Otherwise ES3.1 uses the mobile input and SM5 and SM6 use the deferred input. An unconnected option uses the default. Branches can vary numeric tint and opacity when they share the same texture binding and particle channels. Selecting different texture parameters still requires a matching host shader.
+Feature Level Switch, Quality Switch and Shading Path Switch keep their choices until the game builds the material. Forward rendering takes precedence. Otherwise ES3.1 uses the mobile input and SM5 and SM6 use the deferred input. An unconnected option uses the default. These switches can be nested in material functions or connected to the texture object input of a sample.
+
+Color, normal and ORM can each select a different texture or global texture parameter per branch. Two parameters can share a default texture and still accept separate instance overrides. Each branch must use the same sampler roles and particle channels. If alpha comes from a texture, it must follow the color selection. All three ORM channels must select the same packed texture. Numeric tint, opacity and the roughness multiplier can vary independently.
 
 Numeric expressions support vector math, component selection, interpolation, desaturation, constant bias and scale, step, smooth step and inverse interpolation. Power accepts fixed exponents from 0 through 8 in increments of 0.5. Remainder needs a fixed divisor. Division and remainder require a divisor of magnitude at least 0.0001. Instance values must keep square root inputs nonnegative. The SDK recognizes the engine function's scalar smoothstep call. General custom HLSL, other UV transforms and unsupported rendering settings still require equivalent host shaders.
 
