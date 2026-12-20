@@ -73,40 +73,94 @@ UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 	return Texture;
 }
 
-FGuid SurfaceIdentity(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
+const FLinearColor AtlasUV(0.f, 0.5f, 0.f, 0.f);
+
+// UE builds both the generated package's asset registry edges and its
+// incremental cook hash from the dependencies reported by the splitter.
+// Retain only texture packages that survive the sampler substitutions.
+struct FSurfaceInputs
 {
-	// Invalidate both the generated package and the shader map when a
-	// sample's compile-time parameters change, even with an unchanged base.
-	FString Key = Base.GetPathName();
-	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	UTexture* Retained[TextureRoleCount]{};
+	const FSample* Generated[TextureRoleCount]{};
+	uint32 Controls = 0;
+	bool bAtlas = false;
+	FGuid StateId;
+
+	bool Read(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 	{
-		for (int32 Channel = 0; Channel < Recipe.UVChannelCount(); ++Channel)
+		bAtlas = (SamplerMask & AtlasSampler) != 0;
+		Controls = UVControlMask(Recipe.TextureRoles(), Recipe.UVChannelCount(), bAtlas);
+		FString Key = Base.GetPathName();
+		Key += TEXT("|Sum(Raw,UnMirror)*Scale+Offset|Pan(GameTime/RealTime,Frac,Loop,Gain,FullPrecision)");
+		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 		{
-			Key += FString::Printf(TEXT("|UV%d(Raw,UnMirror)*%s"), Channel, UVParameters[UVWeightIndex(Channel, Role)]);
+			if (!(Recipe.TextureRoles() & (1u << Role)))
+			{
+				continue;
+			}
+			const bool bUseAtlas = Role == 0 && bAtlas;
+			if (bUseAtlas || (SamplerMask & (1u << Role)))
+			{
+				const auto& Sample = bUseAtlas ? AtlasDefault : Samples[Role];
+				Generated[Role] = &Sample;
+				Key += FString::Printf(TEXT("|%s/%d/%d/%d/%d/%d/%s"), Sample.Name, Sample.Width, Sample.Height,
+				                       int32(Sample.Compression), int32(Sample.Sampler),
+				                       int32(bUseAtlas ? SSM_Clamp_WorldGroupSettings : SSM_FromTextureAsset),
+				                       *Sample.Default.ToHex());
+				continue;
+			}
+
+			UTexture*& Texture = Retained[Role];
+			if (!Base.GetTextureParameterValue(FHashedMaterialParameterInfo(Samples[Role].Name), Texture) ||
+			    !IsValid(Texture) || !Texture->IsAsset() || Texture->GetOutermost() == Base.GetOutermost() ||
+			    Texture->VirtualTextureStreaming)
+			{
+				UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Cannot resolve texture %s retained by %s."),
+				       Samples[Role].Name, *Base.GetPathName());
+				return false;
+			}
+			Key += FString::Printf(TEXT("|%s=%s"), Samples[Role].Name, *Texture->GetPathName());
 		}
-		Key += FString::Printf(TEXT("|Sum*%s.RG+%s.BA"), UVParameters[Role], UVParameters[Role]);
-		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
+
+		// A changed parameter default also changes the serialized material,
+		// even when neither the base asset nor a parameter name changed.
+		ForEachControl(
+		    [&Key](const TCHAR* Name, const FLinearColor& Value) {
+			    Key += FString::Printf(TEXT("|%s=%s"), Name,
+			                           *BytesToHex(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+		    });
+		StateId = FGuid::Combine(Base.StateId, FGuid::NewDeterministicGuid(Key, SamplerMask));
+		return true;
+	}
+
+	template <typename T> void ForEachControl(T Visit) const
+	{
+		if (bAtlas)
 		{
-			Key += FString::Printf(TEXT("|Pan(%s,GameTime/RealTime,Frac,%s,Loop,Gain,FullPrecision)"),
-			                       UVParameters[PanMotionIndex(Pan, Role)], UVParameters[PanSettingsIndex(Pan, Role)]);
+			Visit(AtlasCoordinates, AtlasUV);
+		}
+		for (int32 I = 0; I < UVControlCount; ++I)
+		{
+			if (Controls & (1u << I))
+			{
+				Visit(UVParameters[I], DefaultUVControl(I));
+			}
 		}
 	}
-	if (SamplerMask & AtlasSampler)
+
+	void AddDependencies(TArray<FAssetDependency>& Out) const
 	{
-		Key += FString::Printf(TEXT("|%s/%d/%d/RG"), AtlasCoordinates, int32(AtlasDefault.Sampler),
-		                       int32(SSM_Clamp_WorldGroupSettings));
-	}
-	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
-	{
-		if (SamplerMask & (1u << Role))
+		using EProperty = UE::AssetRegistry::EDependencyProperty;
+		for (const UTexture* Texture : Retained)
 		{
-			const auto& Sample = Samples[Role];
-			Key += FString::Printf(TEXT("|%s/%d/%d/%d/%d/%s"), Sample.Name, Sample.Width, Sample.Height,
-			                       int32(Sample.Compression), int32(Sample.Sampler), *Sample.Default.ToHex());
+			if (Texture)
+			{
+				Out.AddUnique(FAssetDependency::PackageDependency(
+				    Texture->GetOutermost()->GetFName(), EProperty::Hard | EProperty::Game | EProperty::Build));
+			}
 		}
 	}
-	return FGuid::Combine(Base.StateId, FGuid::NewDeterministicGuid(Key, SamplerMask));
-}
+};
 
 template <typename T> T* AddNode(UMaterial& Material, const FString& Name)
 {
@@ -278,12 +332,65 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSourc
 	return Sum;
 }
 
+bool ValidateBindings(const UMaterial& Material, const FSurfaceInputs& Inputs, uint8 Bound, uint8 SamplerMask,
+                      UTexture* const (&ExpectedTextures)[TextureRoleCount])
+{
+	bool bControlsValid = true;
+	Inputs.ForEachControl(
+	    [&](const TCHAR* Name, const FLinearColor& Expected)
+	    {
+		    FLinearColor Value;
+		    if (!Material.GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Value) || Value != Expected)
+		    {
+			    UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Missing or invalid coordinate parameter %s on %s."), Name,
+			           *Material.GetPathName());
+			    bControlsValid = false;
+		    }
+	    });
+	if (!bControlsValid)
+	{
+		return false;
+	}
+	// A matching texture count alone cannot detect a stale parameter
+	// or an unchanged binding in the wrong role after duplication.
+	const auto References = Material.GetReferencedTextures();
+	if (References.Num() != FMath::CountBits(uint64(Bound)))
+	{
+		return false;
+	}
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
+	{
+		if (!(Bound & (1u << Role)))
+		{
+			continue;
+		}
+		const TCHAR* Name = Samples[Role].Name;
+		UTexture* Actual = nullptr;
+		if (!Material.GetTextureParameterValue(FHashedMaterialParameterInfo(Name), Actual) || !IsValid(Actual) ||
+		    Actual != ExpectedTextures[Role] || !Actual->IsA<UTexture2D>() ||
+		    Actual->IsIn(&Material) != (Inputs.Generated[Role] != nullptr) ||
+		    bool(Actual->VirtualTextureStreaming) != bool(SamplerMask & (1u << Role)) ||
+		    !References.ContainsByPredicate([Actual](const TObjectPtr<UObject>& Ref) { return Ref.Get() == Actual; }))
+		{
+			UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Invalid cached texture binding %s on %s."), Name,
+			       *Material.GetPathName());
+			return false;
+		}
+	}
+	return true;
+}
+
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
 	static_assert(UE_ARRAY_COUNT(UVParameters) == UVControlCount);
 	static_assert(UE_ARRAY_COUNT(Samples) == TextureRoleCount);
 	FUVSources Sources;
-	if (!(SamplerMask & AtlasSampler) || (Recipe.TextureRoles() & ~1u))
+	FSurfaceInputs Inputs;
+	if (!Inputs.Read(Base, Recipe, SamplerMask))
+	{
+		return false;
+	}
+	if (Inputs.Controls)
 	{
 		Sources.Build(Material, Recipe.UVChannelCount());
 		// Avoid rounding the clock to half precision before fmod on mobile.
@@ -295,9 +402,9 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	UMaterialExpression* Coordinates[UE_ARRAY_COUNT(Samples)]{};
 	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
 	{
-		if (Role == 0 && (SamplerMask & AtlasSampler))
+		if (Role == 0 && Inputs.bAtlas)
 		{
-			Coordinates[Role] = CoordinateVector(Material, AtlasCoordinates, FLinearColor(0, 0.5f, 0, 0));
+			Coordinates[Role] = CoordinateVector(Material, AtlasCoordinates, AtlasUV);
 		}
 		else if (Recipe.TextureRoles() & (1u << Role))
 		{
@@ -305,6 +412,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 	}
 	uint8 Bound = 0;
+	UTexture* ExpectedTextures[TextureRoleCount]{};
 	for (UMaterialExpression* Expression : Material.GetExpressions())
 	{
 		auto* Node = Cast<UMaterialExpressionTextureSampleParameter2D>(Expression);
@@ -324,7 +432,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		Bound |= 1u << Role;
 		Node->Coordinates.Connect(0, Coordinates[Role]);
-		const bool bAtlas = Role == 0 && (SamplerMask & AtlasSampler);
+		const bool bAtlas = Role == 0 && Inputs.bAtlas;
 		if (bAtlas)
 		{
 			// Match CurveAtlasRowParameter's linear clamped sample. The
@@ -334,36 +442,28 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 			Node->SamplerSource = SSM_Clamp_WorldGroupSettings;
 			Node->AutomaticViewMipBias = false;
 		}
-		if (bAtlas || (SamplerMask & (1u << Role)))
+		if (const FSample* Sample = Inputs.Generated[Role])
 		{
-			const auto& Sample = bAtlas ? AtlasDefault : Samples[Role];
-			Node->Texture = CreateDefault(Material, Sample);
-			Node->SamplerType = Sample.Sampler;
-			if (UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Node->Texture) != Sample.Sampler)
+			Node->Texture = CreateDefault(Material, *Sample);
+			Node->SamplerType = Sample->Sampler;
+			if (UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Node->Texture) != Sample->Sampler)
 			{
 				return false;
 			}
 		}
+		else if (Node->Texture.Get() != Inputs.Retained[Role])
+		{
+			return false;
+		}
+		ExpectedTextures[Role] = Node->Texture.Get();
 	}
 	if (Bound != Recipe.TextureRoles())
 	{
 		return false;
 	}
-	Material.StateId = SurfaceIdentity(Base, Recipe, SamplerMask);
+	Material.StateId = Inputs.StateId;
 	Material.UpdateCachedExpressionData();
-	const auto& References = Material.GetReferencedTextures();
-	int32 VirtualCount = 0;
-	for (const auto& Reference : References)
-	{
-		const auto* Texture = Cast<UTexture2D>(Reference.Get());
-		if (!Texture || (Texture->VirtualTextureStreaming && !Texture->IsIn(&Material)))
-		{
-			return false;
-		}
-		VirtualCount += Texture->VirtualTextureStreaming ? 1 : 0;
-	}
-	return References.Num() == FMath::CountBits(uint64(Bound)) &&
-	       VirtualCount == FMath::CountBits(uint64(SamplerMask & Recipe.TextureRoles()));
+	return ValidateBindings(Material, Inputs, Bound, SamplerMask, ExpectedTextures);
 }
 } // namespace VirtualSurfaceCook
 
@@ -426,11 +526,16 @@ public:
 				{
 					continue;
 				}
+				VirtualSurfaceCook::FSurfaceInputs Inputs;
+				if (!Inputs.Read(Material, *Recipe, Mask))
+				{
+					return {};
+				}
 				auto& Entry = Packages.AddDefaulted_GetRef();
 				Entry.RelativePath = SurfaceVariantName(Mask);
 				Entry.SetCreateAsMap(false);
-				const auto Id = VirtualSurfaceCook::SurfaceIdentity(Material, *Recipe, Mask);
-				Entry.GenerationHash = FBlake3::HashBuffer(&Id, sizeof(Id));
+				Inputs.AddDependencies(Entry.PackageDependencies);
+				Entry.GenerationHash = FBlake3::HashBuffer(&Inputs.StateId, sizeof(Inputs.StateId));
 			}
 		}
 		return Packages;

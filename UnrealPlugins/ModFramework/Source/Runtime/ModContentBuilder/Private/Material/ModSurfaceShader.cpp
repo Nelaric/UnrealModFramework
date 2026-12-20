@@ -426,17 +426,19 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
-	static_assert(SurfaceIR::UVControlCount <= 32);
+	uint8 Roles = 0;
+	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	{
+		if (Layout.Textures[Role].Index != INDEX_NONE)
+		{
+			Roles |= 1u << Role;
+		}
+	}
 	const int32 Channels = Resource.GetMaterialDomain() == MD_UI ? SurfaceIR::UIUVChannels : SurfaceIR::MaxUVChannels;
-	const int32 ControlCount = SurfaceIR::UVWeightIndex(Channels, 0);
-	uint32 Expected = 0, Found = 0;
+	const uint32 Expected = SurfaceIR::UVControlMask(Roles, Channels, bAtlas);
+	uint32 Found = 0;
 	for (int32 I = 0; I < SurfaceIR::UVControlCount; ++I)
 	{
-		const int32 Role = I % SurfaceIR::TextureRoleCount;
-		if (I < ControlCount && Layout.Textures[Role].Index != INDEX_NONE && (Role || !bAtlas))
-		{
-			Expected |= 1u << I;
-		}
 		if (Layout.Preshaders.UVVectors[I] != INDEX_NONE)
 		{
 			Found |= 1u << I;
