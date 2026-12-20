@@ -6,7 +6,7 @@ English | [简体中文](Compatibility.zh-CN.md)
 
 [Documentation](README.md) · [Migration](Migration.md) · [Game release](Reference/Tools.md) · [Troubleshooting](Troubleshooting.md)
 
-The [plugin descriptor](../UnrealPlugins/ModFramework/ModFramework.uplugin) marks this checkout as **1.0.0-beta.2**. If you are using a released build, switch to its [Git tag](https://github.com/Nelaric/UnrealModFramework/tags) in GitHub's branch selector and read that tag's README, docs, and SDK—both `main` and the online API site may reflect newer changes. Note that a version number in the descriptor alone does not mean a public release has been published.
+The [plugin descriptor](../UnrealPlugins/ModFramework/ModFramework.uplugin) marks this checkout as **1.0.0-beta.3.0**. If you are using a released build, switch to its [Git tag](https://github.com/Nelaric/UnrealModFramework/tags) in GitHub's branch selector and read that tag's README, docs, and SDK—both `main` and the online API site may reflect newer changes. Note that a version number in the descriptor alone does not mean a public release has been published.
 
 ## How to read the matrix
 

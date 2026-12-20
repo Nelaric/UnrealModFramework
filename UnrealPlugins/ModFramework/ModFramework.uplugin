@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 12,
-	"VersionName": "1.0.0-beta.2",
+	"Version": 13,
+	"VersionName": "1.0.0-beta.3.0",
 	"FriendlyName": "Mod Framework",
 	"Description": "Core framework for developing, building and running Unreal Engine mods.",
 	"Category": "Mod Framework",

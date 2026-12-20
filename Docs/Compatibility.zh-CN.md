@@ -6,7 +6,7 @@
 
 [文档首页](README.zh-CN.md) · [迁移](Migration.zh-CN.md) · [游戏发行](Reference/Tools.zh-CN.md) · [故障排查](Troubleshooting.zh-CN.md)
 
-[插件描述文件](../UnrealPlugins/ModFramework/ModFramework.uplugin)把当前代码标为 **1.0.0-beta.2**。如果用的是已发布版本，请在 GitHub 分支选择器里切到对应发行版的 [Git 标签](https://github.com/Nelaric/UnrealModFramework/tags)，查阅该标签下的 README、文档和 SDK——在线 API 站点和 `main` 分支可能包含更新的改动。另外，描述文件里的版本号本身不代表已经公开发布。
+[插件描述文件](../UnrealPlugins/ModFramework/ModFramework.uplugin)把当前代码标为 **1.0.0-beta.3.0**。如果用的是已发布版本，请在 GitHub 分支选择器里切到对应发行版的 [Git 标签](https://github.com/Nelaric/UnrealModFramework/tags)，查阅该标签下的 README、文档和 SDK——在线 API 站点和 `main` 分支可能包含更新的改动。另外，描述文件里的版本号本身不代表已经公开发布。
 
 ## 如何理解矩阵
 
