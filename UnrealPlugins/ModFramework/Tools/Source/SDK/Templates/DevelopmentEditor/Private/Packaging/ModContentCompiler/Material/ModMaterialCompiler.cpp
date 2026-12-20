@@ -6,10 +6,14 @@
 
 #include "ModMaterialTemplate.h"
 
+#include "Material/ModSurfaceProgram.h"
 #include "MaterialCachedData.h"
+#include "Serialization/ArchiveProxy.h"
+#include "UObject/UnrealType.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/ArchiveCookContext.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
@@ -94,6 +98,53 @@ bool SerializeInstanceCache(UMaterialInstanceConstant& Instance, FArchive& Prope
 	return !Properties.IsError();
 }
 
+// Only expanded surfaces no longer need compilation dependencies. Forward
+// every runtime binding to the package archive without editing the source cache.
+class FInlinedMaterialArchive final : public FArchiveProxy
+{
+public:
+	using FArchiveProxy::FArchiveProxy;
+
+	bool ShouldSkipProperty(const FProperty* Property) const override
+	{
+		if (Property &&
+		    (Property->GetFName() == TEXT("FunctionInfos") || Property->GetFName() == TEXT("FunctionInfosStateCRC")) &&
+		    Property->GetOwnerStruct() &&
+		    Property->GetOwnerStruct()->GetFName() == TEXT("MaterialCachedExpressionData"))
+		{
+			return true;
+		}
+		return FArchiveProxy::ShouldSkipProperty(Property);
+	}
+};
+
+// Texture objects can leave a null default sample in the UE cache. Only
+// the non-null textures take up physical binding slots in SurfaceIR. Emit
+// the same UE 5.6 fields as UMaterialInterface on a private copy here.
+bool SerializeBoundTextures(UMaterialInterface& Material, FArchive& Properties, FString& Error)
+{
+	auto* CacheType = FindObject<UScriptStruct>(nullptr, TEXT("/Script/Engine.MaterialCachedExpressionData"));
+	if (!CacheType || CacheType->GetStructureSize() != sizeof(FMaterialCachedExpressionData))
+	{
+		Error = TEXT("Missing material expression cache schema for ") + Material.GetPathName();
+		return false;
+	}
+
+	FMaterialCachedExpressionData Bound = Material.GetCachedExpressionData();
+	if (Bound.ReferencedTextures.Remove(nullptr) != 1 || Bound.ReferencedTextures.IsEmpty())
+	{
+		Error = TEXT("Unexpected texture object bindings on ") + Material.GetPathName();
+		return false;
+	}
+	Material.bIncludedInBaseGame = Properties.GetCookContext()->GetCookingDLC() == UE::Cook::ECookingDLC::No;
+	Material.UObject::Serialize(Properties);
+	bool bHasCache = true;
+	Properties << bHasCache;
+	FInlinedMaterialArchive Inlined(Properties);
+	CacheType->SerializeTaggedProperties(Inlined, reinterpret_cast<uint8*>(&Bound), CacheType, nullptr);
+	return !Inlined.IsError();
+}
+
 bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceConstant* Instance, FArchive& Properties,
                               TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource, FString& Error)
 {
@@ -116,7 +167,27 @@ bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceCon
 	// stream. Its version context is also needed by the instance cache.
 	Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
-	Material.UMaterialInterface::Serialize(Properties);
+	const bool bSurface = !Instance && ModContent::SurfaceIR::IsLibraryVersion(Slot.Version);
+	if (bSurface && Material.GetReferencedTextures().Contains(nullptr))
+	{
+		if (!SerializeBoundTextures(Material, Properties, Error))
+		{
+			return false;
+		}
+	}
+	else if (bSurface && !Material.GetCachedExpressionData().FunctionInfos.IsEmpty())
+	{
+		FInlinedMaterialArchive Inlined(Properties);
+		Material.UMaterialInterface::Serialize(Inlined);
+		if (Inlined.IsError())
+		{
+			return false;
+		}
+	}
+	else
+	{
+		Material.UMaterialInterface::Serialize(Properties);
+	}
 	if (Properties.IsError() || (Instance && !SerializeInstanceCache(*Instance, Properties, Error)))
 	{
 		return false;
