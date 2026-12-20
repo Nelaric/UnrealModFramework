@@ -128,6 +128,14 @@ The archive carries the original mip pixels and the texture's compression intent
 
 Lossy encoders can produce slightly different colors from the native UE cook.
 
+### UDIM virtual textures
+
+For single-layer 2D virtual textures, the SDK preserves occupied UDIM cells and their individual resolutions. Blocks must have power-of-two dimensions and a common aspect ratio after processing. Smaller blocks enter the page table at their native mip. Missing cells have no pages at these levels. The game clamps tile borders to each block. The SDK combines the smaller mips into a shared image, filling gaps with zeroes.
+
+The game selects the mip range using the size of the logical canvas and its device profile. On a target without virtual texturing, UE uses the first source block as an ordinary 2D texture. The SDK preserves its original resolution even when a virtual page needs a larger image. The material still needs a cooked shader with the appropriate sampler.
+
+A texture can contain up to 4,096 blocks and 4,096 virtual tiles per axis. The padded image used to filter shared mips must fit within 16,384 texels on each axis. The decompressed source, portable resource and native texture each have a 1 GiB limit. Invalid layouts fail packaging or loading before the texture is mounted.
+
 ## Portable material expressions
 
 When a game developer enables portable Mods, the host cooks the plugin's material templates for each target platform. Authors continue using UE material nodes and instances. The SDK can reuse an imported host shader or describe a surface with a graph. The game needs the cooked template that matches the surface. Direct bindings, numeric expressions and texture switches share one layout. Fixed-target SDKs do not use this library.

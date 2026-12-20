@@ -28,7 +28,7 @@ struct FMipView
 	TConstArrayView<uint8> Bytes;
 };
 
-/// Largest-to-smallest input levels, bounded by the protocol.
+/// Mip views in block order followed by the shared tail, if present.
 using FMips = TArray<FMipView, TInlineAllocator<MaxLevels>>;
 
 /** @brief Computes the complete block storage size for the input plane
