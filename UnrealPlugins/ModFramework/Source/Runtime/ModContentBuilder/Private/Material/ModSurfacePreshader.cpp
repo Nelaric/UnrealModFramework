@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModSurfacePreshader.cpp
  * @brief Lowers numeric surface expressions to UE 5.6 preshader opcodes.
- * @details Feature and quality switches are resolved on the target.
+ * @details Switches use the same target selection as the default values.
  * Parameter reads remain live for subsequent material instance overrides.
  */
 #include "ModSurfacePreshader.h"
@@ -47,9 +47,9 @@ struct FOperand
 class FCompiler
 {
 public:
-	FCompiler(const SurfaceIR::FProgram& InSurface, int32 InFeature, int32 InQuality, int32 InVector, int32 InScalar,
-	          int32 InFirstInput)
-	    : Surface(InSurface), Feature(InFeature), Quality(InQuality), VectorIndex(InVector), ScalarIndex(InScalar),
+	FCompiler(const SurfaceIR::FProgram& InSurface, SurfaceIR::FPermutation InPermutation, int32 InVector,
+	          int32 InScalar, int32 InFirstInput)
+	    : Surface(InSurface), Permutation(InPermutation), VectorIndex(InVector), ScalarIndex(InScalar),
 	      FirstInput(InFirstInput)
 	{
 	}
@@ -303,9 +303,9 @@ private:
 			return Literal(Node);
 		case EOperation::Feature:
 		case EOperation::Quality:
+		case EOperation::ShadingPath:
 		{
-			const int32 Pin = Inputs[Node.Op == EOperation::Feature ? Feature : Quality];
-			Pending.Add({Pin == INDEX_NONE ? Inputs[0] : Pin});
+			Pending.Add({SurfaceIR::SelectInput(Node, Permutation)});
 			return true;
 		}
 		case EOperation::Add:
@@ -388,8 +388,7 @@ private:
 	}
 
 	const SurfaceIR::FProgram& Surface;
-	const int32 Feature;
-	const int32 Quality;
+	const SurfaceIR::FPermutation Permutation;
 	const int32 VectorIndex;
 	const int32 ScalarIndex;
 	const int32 FirstInput;
@@ -399,7 +398,7 @@ private:
 };
 } // namespace SurfacePreshader
 
-bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView FeatureLevel, int32 QualityLevel,
+bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 VectorParameterIndex, int32 ScalarParameterIndex, int32 FirstInputIndex,
                               TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error)
 {
@@ -423,12 +422,11 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, FStringView Fe
 	// The IR validates graph order, divisors, square root domains
 	// and finite defaults. Keep parameter reads live in the program.
 	SurfaceIR::FValues Defaults;
-	if (!SurfaceIR::Evaluate(Surface, FeatureLevel, QualityLevel, Defaults, Error))
+	if (!SurfaceIR::Evaluate(Surface, Target, QualityLevel, Defaults, Error))
 	{
 		return false;
 	}
-	const int32 Feature = FeatureLevel == TEXT("ES3_1") ? 1 : FeatureLevel == TEXT("SM5") ? 2 : 3;
-	SurfacePreshader::FCompiler Compiler(Surface, Feature, (QualityLevel + 1) % 5, VectorParameterIndex,
+	SurfacePreshader::FCompiler Compiler(Surface, Target.Permutation(QualityLevel), VectorParameterIndex,
 	                                     ScalarParameterIndex, FirstInputIndex);
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;

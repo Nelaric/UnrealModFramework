@@ -332,7 +332,7 @@ bool FPreshaderLayout::Overlaps(int32 Offset, int32 Size) const
 	return false;
 }
 
-bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, FStringView FeatureLevel, int32 Quality,
+bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 Quality,
                               const FSurfaceLayout& Layout, const uint8* Image, FString& Error)
 {
 	using namespace PreshaderImage;
@@ -356,7 +356,7 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, FStringView Fe
 
 	const bool bAdditive = SurfaceIR::UsesTint(Layout.Kind);
 	FOperations Ops{Host, bAdditive ? EValueType::Float4 : EValueType::Float3, {}, {}};
-	if (!CompileSurfacePreshaders(Surface, FeatureLevel, Quality, Host.Vector, Host.Scalar, Host.Parameters, Ops.Color,
+	if (!CompileSurfacePreshaders(Surface, Target, Quality, Host.Vector, Host.Scalar, Host.Parameters, Ops.Color,
 	                              Ops.Roughness, Error))
 	{
 		return false;

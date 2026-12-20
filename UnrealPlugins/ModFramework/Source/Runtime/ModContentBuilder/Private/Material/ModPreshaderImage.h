@@ -83,14 +83,14 @@ struct FPreshaderImage
 
 	/** @brief Compiles the graph for the host's actual output locations.
 	 * @param Surface Validated portable expression graph.
-	 * @param FeatureLevel Feature branch selected by the active RHI.
+	 * @param Target Device settings selected by the active RHI.
 	 * @param Quality Quality branch selected by the material resource.
 	 * @param Layout Target-specific array and parameter offsets.
 	 * @param Image Original frozen object from the authenticated stream.
 	 * @param Error Receives a diagnostic on failure.
 	 * @return True if every required output can be produced.
 	 */
-	bool Prepare(const SurfaceIR::FProgram& Surface, FStringView FeatureLevel, int32 Quality,
+	bool Prepare(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 Quality,
 	             const FSurfaceLayout& Layout, const uint8* Image, FString& Error);
 
 	/** @brief Counts the additional bytes occupied by this permutation.
