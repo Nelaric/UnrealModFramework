@@ -73,6 +73,28 @@ inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
 	return UVSourceStart + Channel * TextureRoleCount + Role;
 }
 
+/** @brief Identifies the controls the generated shader must expose.
+ * @param Roles Active texture roles in binding order.
+ * @param Channels Coordinate sets supported by this material domain.
+ * @param bAtlas Whether the color lookup uses its own atlas coordinates.
+ * @return One bit per entry of UVParameters.
+ */
+inline constexpr uint32 UVControlMask(uint8 Roles, int32 Channels, bool bAtlas)
+{
+	static_assert(UVControlCount <= 32);
+	uint32 Mask = 0;
+	const int32 Limit = UVWeightIndex(Channels, 0);
+	for (int32 I = 0; I < UVControlCount && I < Limit; ++I)
+	{
+		const int32 Role = I % TextureRoleCount;
+		if ((Roles & (1u << Role)) && (Role != 0 || !bAtlas))
+		{
+			Mask |= 1u << I;
+		}
+	}
+	return Mask;
+}
+
 /** @brief Shares UV defaults across the SDK, cook and shader reader.
  * @param Index Entry in UVParameters.
  * @return Default UV0, identity transform, zero motion or inactive loop.
