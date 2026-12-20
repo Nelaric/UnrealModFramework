@@ -10,7 +10,7 @@
 #include "HAL/PlatformMemory.h"
 #include "Material/ModMaterialProgram.h"
 #include "Material/ModSurfaceProgram.h"
-#include "Material/ModTextureSurfaces.h"
+#include "Material/ModVirtualSurfaceOwner.h"
 #include "MaterialDomain.h"
 #include "ModDerivedData.h"
 #include "RHI.h"
@@ -44,7 +44,8 @@ struct FSurfaceOwner
 
 const FSurfaceOwner* SurfaceOwner(const FString& Path)
 {
-	if (const auto* Recipe = SurfaceIR::TextureSurface(SurfaceIR::TextureSurfaceId(Path)))
+	uint8 Roles = 0;
+	if (const auto* Recipe = SurfaceIR::TextureSurface(SurfaceIR::FindSurfaceOwner(Path, Roles)))
 	{
 		static constexpr FSurfaceOwner Textured{nullptr, SurfaceIR::EKind::AdditiveTexture};
 		static constexpr FSurfaceOwner Solid{nullptr, SurfaceIR::EKind::SolidColor};
@@ -73,7 +74,7 @@ struct FSelection
 	FString Key;
 	bool bSurface = false;
 
-	bool Read(const FResourceSlot& Slot, FString& Error)
+	bool Read(const FResourceSlot& Slot, bool bVirtualTexturing, FString& Error)
 	{
 		bSurface = SurfaceIR::IsSurface(Slot);
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
@@ -87,7 +88,7 @@ struct FSelection
 			return false;
 		}
 		const TArray<uint8>& Binding = bSurface ? Surface.Template : Slot.Input;
-		if (bSurface && Binding.Num() == 1)
+		if (bSurface && Binding.Num() == SurfaceIR::SurfaceSelectorSize)
 		{
 			// Decode has already checked the recipe and graph. No asset
 			// path supplied by the Mod can select a different shader owner.
@@ -97,7 +98,13 @@ struct FSelection
 				Error = TEXT("Unknown portable material shader.");
 				return false;
 			}
-			Owner = FString(Recipe->Path).ToLower();
+			// The same device capability selects the texture resource and
+			// its shader. Only the decoded worker copy is specialized.
+			if (!bVirtualTexturing)
+			{
+				Surface.Template[1] = 0;
+			}
+			Owner = SurfaceIR::SurfaceOwnerPath(*Recipe, Binding[1]).ToLower();
 			Key = Digest(Binding);
 			return !Key.IsEmpty();
 		}
@@ -247,10 +254,10 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 }
 } // namespace MaterialMaps
 
-bool GetMaterialRequest(const FResourceSlot& Slot, FString& Owner, FString& Key, FString& Error)
+bool GetMaterialRequest(const FResourceSlot& Slot, bool bVirtualTexturing, FString& Owner, FString& Key, FString& Error)
 {
 	MaterialMaps::FSelection Selection;
-	if (!Selection.Read(Slot, Error))
+	if (!Selection.Read(Slot, bVirtualTexturing, Error))
 	{
 		return false;
 	}
@@ -299,8 +306,11 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			return false;
 		}
 		const auto* Expected = Requests.Find(Path.ToString().ToLower());
-		const uint8 Id = SurfaceIR::TextureSurfaceId(Path.ToString());
-		if (Id && Expected && Digest(MakeArrayView(&Id, 1)) == *Expected)
+		uint8 VirtualRoles = 0;
+		const uint8 Id = SurfaceIR::FindSurfaceOwner(Path.ToString(), VirtualRoles);
+		const uint8 Selector[] = {Id, VirtualRoles};
+		static_assert(UE_ARRAY_COUNT(Selector) == SurfaceIR::SurfaceSelectorSize);
+		if (Id && Expected && Digest(MakeArrayView(Selector)) == *Expected)
 		{
 			const auto& Recipe = *SurfaceIR::TextureSurface(Id);
 			const auto* Base = Cast<UMaterial>(Material);
@@ -322,8 +332,18 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			}
 			// CatalogIdentity includes the actual shader stream, map and
 			// code hashes. The portable key is stable across host cooks.
+			for (const auto& Variant : Program.Variants)
+			{
+				const auto& Layout = Variant.Surface;
+				if (!Layout.ImageSize || Layout.VirtualRoles != VirtualRoles)
+				{
+					Error = TEXT("Cooked texture sampler layout does not match the requested surface on ") +
+					        Path.ToString();
+					return false;
+				}
+			}
 			Program.Bindings.Reset();
-			Program.Bindings.Add(Id);
+			Program.Bindings.Append(Selector, UE_ARRAY_COUNT(Selector));
 		}
 		const FString Key = Digest(Program.Bindings);
 		if (!Expected || Key != *Expected || Catalog->Programs.Contains(Key))
@@ -379,6 +399,7 @@ void MaterialSettings(const FModPlatformProfile& Profile, TArray<FString>& Field
 	Fields.Add(Profile.FeatureLevel);
 	Fields.Add(LexToString(Profile.bSharedShaderCode));
 	Fields.Add(LexToString(Profile.bNanite));
+	Fields.Add(LexToString(Profile.bVirtualTexturing));
 	Fields.Add(Profile.MaterialMaps ? Profile.MaterialMaps->Identity : FString());
 }
 
@@ -386,7 +407,7 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
                    FString& Error)
 {
 	MaterialMaps::FSelection Selection;
-	if (!Selection.Read(Slot, Error))
+	if (!Selection.Read(Slot, Profile.bVirtualTexturing, Error))
 	{
 		return false;
 	}

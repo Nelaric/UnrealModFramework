@@ -132,13 +132,17 @@ Lossy encoders can produce slightly different colors from the native UE cook.
 
 For single-layer 2D virtual textures, the SDK preserves occupied UDIM cells and their individual resolutions. Blocks must have power-of-two dimensions and a common aspect ratio after processing. Smaller blocks enter the page table at their native mip. Missing cells have no pages at these levels. The game clamps tile borders to each block. The SDK combines the smaller mips into a shared image, filling gaps with zeroes.
 
-The game selects the mip range using the size of the logical canvas and its device profile. On a target without virtual texturing, UE uses the first source block as an ordinary 2D texture. The SDK preserves its original resolution even when a virtual page needs a larger image. The material still needs a cooked shader with the appropriate sampler.
+The game selects the mip range using the size of the logical canvas and its device profile. On a target without virtual texturing, UE uses the first source block as an ordinary 2D texture. The SDK preserves its original resolution even when a virtual page needs a larger image. The material uses the corresponding ordinary or virtual sampler on that device.
 
 A texture can contain up to 4,096 blocks and 4,096 virtual tiles per axis. The padded image used to filter shared mips must fit within 16,384 texels on each axis. The decompressed source, portable resource and native texture each have a 1 GiB limit. Invalid layouts fail packaging or loading before the texture is mounted.
 
 ## Portable material expressions
 
 When a game developer enables portable Mods, the host cooks the plugin's material templates for each target platform. Authors continue using UE material nodes and instances. The SDK can reuse an imported host shader or describe a surface with a graph. The game needs the cooked template that matches the surface. Direct bindings, numeric expressions and texture switches share one layout. Fixed-target SDKs do not use this library.
+
+On a portable host that cooks virtual textures, UE generates shader variants for the plugin's textured materials during the normal cook. Color, tangent-space normal and packed ORM maps can independently use ordinary or virtual samplers. Each virtual input has a separate page table so maps can use different tile sizes and borders. The extra shaders can increase cook time and game package size.
+
+These virtual samples use UV0. Single-block textures need wrap addressing on both axes. UE applies wrap automatically to UDIMs. All branches selecting the same sample role must use the same sampler type. A device without virtual texturing selects the ordinary shader and the matching ordinary texture data. If a required cooked shader is missing or has incompatible bindings, the game rejects the Mod before mounting.
 
 | Material | Supported inputs |
 | --- | --- |

@@ -200,9 +200,8 @@ bool FullOutput(const FExpressionInput& Input)
 	       Input.MaskA == (bRGBA ? 1 : 0);
 }
 
-// The installed texture shader samples referenced texture zero. Keep
-// that object in the normal material cache so package relocation handles
-// it exactly like any other hard reference.
+// Exact engine templates sample one ordinary texture. A library recipe
+// can instead use independent virtual samplers, all with identity UV0.
 const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput& Pin, bool bIdentityUV = false,
                               EMaterialSamplerType Required = SAMPLERTYPE_Color,
                               const UMaterialExpressionTextureBase* Object = nullptr)
@@ -225,7 +224,7 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 	    bool(Sample->TextureObject.Expression) != bool(Object) || Sample->MipValue.Expression ||
 	    Sample->CoordinatesDX.Expression || Sample->CoordinatesDY.Expression ||
 	    Sample->AutomaticViewMipBiasValue.Expression ||
-	    (!Sample->Coordinates.Expression && Sample->ConstCoordinate != 0) || Source->SamplerType != Required ||
+	    (!Sample->Coordinates.Expression && Sample->ConstCoordinate != 0) ||
 	    Sample->SamplerSource != SSM_FromTextureAsset || Sample->MipValueMode != TMVM_None ||
 	    Sample->GatherMode != TGM_None || !Sample->AutomaticViewMipBias)
 	{
@@ -235,13 +234,26 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 	const UTexture* Texture = Source->Texture.Get();
 	if (!IsValid(Texture) || Texture->GetClass() != UTexture2D::StaticClass() ||
 	    (!bIdentityUV && References[0].Get() != Texture) || bool(Texture->SRGB) != (Required == SAMPLERTYPE_Color) ||
-	    Texture->VirtualTextureStreaming || Texture->Availability != ETextureAvailability::GPU ||
-	    UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture) != Required || !Texture->IsAsset() ||
-	    !Texture->HasAnyFlags(RF_Public) ||
+	    Texture->Availability != ETextureAvailability::GPU ||
+	    UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture, true) != Required ||
+	    UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Texture) != Source->SamplerType ||
+	    !Texture->IsAsset() || !Texture->HasAnyFlags(RF_Public) ||
 	    Texture->HasAnyFlags(RF_Transient | RF_ClassDefaultObject | RF_NeedLoad | RF_NeedPostLoad) ||
 	    Texture->GetOutermost()->HasAnyPackageFlags(PKG_EditorOnly | PKG_UncookedOnly | PKG_ContainsMap))
 	{
 		return nullptr;
+	}
+	static_assert(uint8(TA_Wrap) == 0);
+	if (Texture->VirtualTextureStreaming)
+	{
+		// The generated recipes use UV0 with wrap addressing. UE always
+		// forces wrap for multi-block sources when compiling a virtual read.
+		const auto* Image = static_cast<const UTexture2D*>(Texture);
+		if (!bIdentityUV ||
+		    (Image->Source.GetNumBlocks() == 1 && (Image->AddressX != TA_Wrap || Image->AddressY != TA_Wrap)))
+		{
+			return nullptr;
+		}
 	}
 	return Texture;
 }
@@ -1036,6 +1048,7 @@ private:
 				return false;
 			}
 			Id = Samples.AddDefaulted();
+			VirtualSamples.Add(Source.Texture->VirtualTextureStreaming != 0);
 			auto& Item = Samples[Id];
 			Item.Index = Index;
 			Item.Parameter = MoveTemp(Name);
@@ -1056,8 +1069,15 @@ private:
 		{
 			return false;
 		}
+		const bool bVirtual = VirtualSamples[Sources[0] - 1];
+		VirtualRoles |= uint8(bVirtual) << Role;
 		for (int32 I = 0; I < Count; ++I)
 		{
+			// Each parameter location belongs to a single sampler table.
+			if (VirtualSamples[Sources[I] - 1] != bVirtual)
+			{
+				return false;
+			}
 			const FTextureInput& Input = Samples[Sources[I] - 1];
 			if (I)
 			{
@@ -1470,6 +1490,7 @@ private:
 			    Item.bNormal == Requested.bNormal && Item.bORM == Requested.bORM)
 			{
 				Out.Template.Add(uint8(I + 1));
+				Out.Template.Add(VirtualRoles);
 				return true;
 			}
 		}
@@ -2269,6 +2290,8 @@ private:
 	TArray<const UMaterialExpression*, TInlineAllocator<4>> Parameters;
 	bool bIndirect = false;
 	TArray<FTextureInput> Samples;
+	TBitArray<> VirtualSamples;
+	uint8 VirtualRoles = 0;
 	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;
 	int32 Depth = 0;

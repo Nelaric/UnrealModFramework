@@ -118,7 +118,7 @@ struct FContentWork
 					return;
 				}
 				FString Error;
-				if (!ModContent::CollectShaderRequests(*Content, RemainingTemplates, ShaderRequests, Error))
+				if (!ModContent::CollectShaderRequests(*Content, Profile, RemainingTemplates, ShaderRequests, Error))
 				{
 					ShaderRequests = {};
 					Fail(Result, ELoadError::InvalidArchive, MoveTemp(Error));

@@ -643,7 +643,9 @@ private:
 		FParameterList& Vectors = Lists[1];
 		const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 		const bool bCheckIndices = bMulti || bAdditive;
-		const auto* Recipe = Surface.Template.Num() == 1 ? SurfaceIR::TextureSurface(Surface.Template[0]) : nullptr;
+		const auto* Recipe = Surface.Template.Num() == SurfaceIR::SurfaceSelectorSize
+		                         ? SurfaceIR::TextureSurface(Surface.Template[0])
+		                         : nullptr;
 		if (bMulti)
 		{
 			// Decode already established unique bindings and typed leaves.
@@ -1017,7 +1019,9 @@ private:
 		{
 			return false;
 		}
-		const auto* Recipe = Surface.Template.Num() == 1 ? SurfaceIR::TextureSurface(Surface.Template[0]) : nullptr;
+		const auto* Recipe = Surface.Template.Num() == SurfaceIR::SurfaceSelectorSize
+		                         ? SurfaceIR::TextureSurface(Surface.Template[0])
+		                         : nullptr;
 		return (!SurfaceIR::UsesTint(Surface.Kind) || TexturedProperties(Spans, Recipe)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
 		       NamedBindings(ExpressionFields, Surface,

@@ -170,13 +170,31 @@ void CaptureName(const FScriptName& Name, FSurfaceNamePatch::ERole Role, const u
 // can change the array ordinal for a role, never its native offset.
 bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image, FSurfaceLayout& Layout)
 {
-	constexpr auto Type = EMaterialTextureParameterType::Standard2D;
-	const int32 Count = Expressions.GetNumTextures(Type);
+	using EType = EMaterialTextureParameterType;
+	const int32 Standard = Expressions.GetNumTextures(EType::Standard2D);
+	const int32 Virtual = Expressions.GetNumTextures(EType::Virtual);
+	const int32 Count = Standard + Virtual;
+	if (Count < 1 || Count > (Layout.Kind == SurfaceIR::EKind::AdditiveTexture ? 3 : 1) ||
+	    Expressions.GetVTStacks().Num() != Virtual)
+	{
+		return false;
+	}
+	for (const auto& Stack : Expressions.GetVTStacks())
+	{
+		// No two Mod inputs may be forced to agree on tile or border size.
+		if (Stack.IsPreallocatedStack() || Stack.GetNumLayers() != 1)
+		{
+			return false;
+		}
+	}
 	const TCHAR* Names[] = {FSurfaceNamePatch::SampleName(Layout.Kind), TEXT("UMF_Normal"), TEXT("UMF_Masks")};
 	uint32 Occupied = 0;
 	for (int32 I = 0; I < Count; ++I)
 	{
-		const FMaterialTextureParameterInfo& Binding = Expressions.GetTextureParameter(Type, I);
+		const bool bVirtual = I >= Standard;
+		const auto Type = bVirtual ? EType::Virtual : EType::Standard2D;
+		const FMaterialTextureParameterInfo& Binding =
+		    Expressions.GetTextureParameter(Type, bVirtual ? I - Standard : I);
 		if (uint32(Binding.TextureIndex) >= uint32(Count) || Binding.SamplerSource != SSM_FromTextureAsset ||
 		    (Occupied & (1u << Binding.TextureIndex)))
 		{
@@ -203,6 +221,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 		}
 		const auto Name = static_cast<FSurfaceNamePatch::ERole>(FSurfaceNamePatch::Sample + Role);
 		CaptureName(Binding.ParameterInfo.Name, Name, Image, Layout);
+		Layout.VirtualRoles |= uint8(bVirtual) << Role;
 		Layout.Textures[Role] = {int32(Binding.TextureIndex), int32(Index - Base), int32(Sampler - Base)};
 	}
 	return Layout.Textures[0].Index != INDEX_NONE;
@@ -301,9 +320,9 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	for (uint32 Index = 0; Index < NumMaterialTextureParameterTypes; ++Index)
 	{
 		const auto Type = static_cast<EMaterialTextureParameterType>(Index);
-		const bool bSample = SamplesTexture(Kind) && Type == EMaterialTextureParameterType::Standard2D;
-		const int32 Count = Expressions.GetNumTextures(Type);
-		if (bSample ? (Count < 1 || Count > (Kind == SurfaceIR::EKind::AdditiveTexture ? 3 : 1)) : Count != 0)
+		const bool bSample = SamplesTexture(Kind) && (Type == EMaterialTextureParameterType::Standard2D ||
+		                                              Type == EMaterialTextureParameterType::Virtual);
+		if (!bSample && Expressions.GetNumTextures(Type) != 0)
 		{
 			return;
 		}

@@ -10,6 +10,9 @@
 /// Stable host shader permutations shared across SDK and game.
 namespace ModContent::SurfaceIR
 {
+/// A library selector contains a recipe ID and a virtual sampler mask.
+inline constexpr int32 SurfaceSelectorSize = 2;
+
 /// Which framebuffer or mask operation the host compiles.
 enum class ESurfaceBlend : uint8
 {
@@ -50,9 +53,25 @@ struct FTextureSurface
 	bool bHasTexture = true;
 	/// Some emitters animate only alpha or only color.
 	bool bParticleOpacity = bParticle;
+
+	/** @brief Returns the occupied color, normal and mask slots.
+	 * @return One bit per sampled role in shader binding order.
+	 */
+	constexpr uint8 TextureRoles() const
+	{
+		return uint8(bHasTexture) | (uint8(bNormal) << 1) | (uint8(bORM) << 2);
+	}
+
+	/** @brief Checks which roles can use virtual texture pages.
+	 * @param Roles Requested virtual samplers in binding order.
+	 * @return True if all requested slots belong to this recipe.
+	 */
+	constexpr bool SupportsVirtualRoles(uint8 Roles) const
+	{
+		return (Roles & ~TextureRoles()) == 0;
+	}
 };
 
-// IDs are one-based and persistent. Only append new shader owners.
 /// Texture recipes distributed as uncooked materials in the plugin.
 inline constexpr FTextureSurface TextureSurfaces[] = {
     {TEXT("/ModFramework/Portable/M_UMF_Lit.M_UMF_Lit"), ESurfaceBlend::Opaque, true, false, false, false, false,
