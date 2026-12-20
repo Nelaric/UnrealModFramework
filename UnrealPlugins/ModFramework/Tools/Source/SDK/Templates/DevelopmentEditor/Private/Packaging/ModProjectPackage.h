@@ -24,6 +24,8 @@ struct FProjectModStage
 	 * temporary mount.
 	 */
 	TMap<FName, FString> MigratedPackages;
+	/// Source sequences in dependency order for portable capture.
+	TArray<FName> AnimationSources;
 
 	/** @brief Rewrites an author object path using the actual migration result.
 	 * @pre StageProjectContent succeeded.

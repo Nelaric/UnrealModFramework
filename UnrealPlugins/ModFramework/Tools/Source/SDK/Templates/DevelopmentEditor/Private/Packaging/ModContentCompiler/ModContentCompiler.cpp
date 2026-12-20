@@ -17,7 +17,6 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopeExit.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/ObjectVersion.h"
@@ -26,6 +25,28 @@
 
 namespace Mod::Editor
 {
+FPortableSourceMount::~FPortableSourceMount()
+{
+	if (!Root.IsEmpty())
+	{
+		FPackageName::UnRegisterMountPoint(Root, Directory);
+	}
+}
+
+bool FPortableSourceMount::Open(const FProjectModStage& Stage, FString& Error)
+{
+	const FString Prefix = TEXT("/") + Stage.PluginName + TEXT("/");
+	if (!Root.IsEmpty() || FPackageName::MountPointExists(Prefix))
+	{
+		Error = TEXT("The author package namespace is already mounted: ") + Prefix;
+		return false;
+	}
+	Root = Prefix;
+	Directory = FPaths::ConvertRelativePathToFull(Stage.ContentDirectory) + TEXT("/");
+	FPackageName::RegisterMountPoint(Root, Directory);
+	return Animations.Open(Stage, Error);
+}
+
 namespace ContentCompilation
 {
 using namespace ModContent;
@@ -291,18 +312,6 @@ struct FHostImports
 bool CompilePackages(const FProjectModStage& Stage, TConstArrayView<FSourceFile> Files, const FHostImports& Host,
                      double Deadline, FPortableContent& Content, FString& Error)
 {
-	const FString Directory = FPaths::ConvertRelativePathToFull(Stage.ContentDirectory) + TEXT("/");
-	if (FPackageName::MountPointExists(Host.Root))
-	{
-		Error = TEXT("The author package namespace is already mounted: ") + Host.Root;
-		return false;
-	}
-	// Migration releases the temporary mount. Re-open the saved copy so references are resolved under its final GUID.
-	FPackageName::RegisterMountPoint(Host.Root, Directory);
-	ON_SCOPE_EXIT
-	{
-		FPackageName::UnRegisterMountPoint(Host.Root, Directory);
-	};
 	FWorldSources Worlds;
 	if (!Worlds.Build(Files, Error))
 	{

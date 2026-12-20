@@ -4,6 +4,11 @@
  */
 #include "ModProjectPackage.h"
 
+#if UMF_WITH_PORTABLE_CONTENT
+#include "Algo/TopologicalSort.h"
+#include "ModContentCompiler/Animation/ModAnimationLoad.h"
+#endif
+
 #include "Algo/AllOf.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -78,13 +83,13 @@ bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError)
 
 namespace
 {
-bool CollectProjectPackages(bool bPortable, TArray<FName>& OutPackages)
+bool CollectProjectPackages(FProjectModStage* Portable, TArray<FName>& OutPackages)
 {
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	Registry.ScanPathsSynchronous({TEXT("/Game")});
 	Registry.WaitForCompletion();
 	TArray<FAssetData> Assets;
-	if (bPortable)
+	if (Portable)
 	{
 		// Include assets hidden by the platform running the author editor.
 		FARFilter Filter;
@@ -101,6 +106,7 @@ bool CollectProjectPackages(bool bPortable, TArray<FName>& OutPackages)
 		Registry.GetAssetsByPath(TEXT("/Game"), Assets, true, true);
 	}
 	TSet<FName> Packages;
+	TSet<FName> Sequences;
 	for (const FAssetData& Asset : Assets)
 	{
 		const FString Name = Asset.PackageName.ToString();
@@ -108,8 +114,30 @@ bool CollectProjectPackages(bool bPortable, TArray<FName>& OutPackages)
 		    !Name.StartsWith(TEXT("/Game/__ExternalObjects__/")))
 		{
 			Packages.Add(Asset.PackageName);
+			if (Portable && Asset.AssetClassPath == FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("AnimSequence")))
+			{
+				Sequences.Add(Asset.PackageName);
+			}
 		}
 	}
+#if UMF_WITH_PORTABLE_CONTENT
+	if (Portable && !Sequences.IsEmpty())
+	{
+		// Loading a clip may eagerly load its reference pose. Give each
+		// sequence its own valid preview clock before loading its users.
+		Portable->AnimationSources = Sequences.Array();
+		Portable->AnimationSources.Sort(FNameLexicalLess());
+		auto Dependencies = [&](FName Name)
+		{
+			TArray<FName> Result;
+			Registry.GetDependencies(Name, Result, UE::AssetRegistry::EDependencyCategory::Package,
+			                         UE::AssetRegistry::EDependencyQuery::Hard);
+			Result.RemoveAll([&](FName Item) { return !Sequences.Contains(Item); });
+			return Result;
+		};
+		Algo::TopologicalSort(Portable->AnimationSources, Dependencies, Algo::ETopologicalSort::AllowCycles);
+	}
+#endif
 	OutPackages = Packages.Array();
 	OutPackages.Sort(FNameLexicalLess());
 	return true;
@@ -180,14 +208,24 @@ bool MigrateProjectContent(const TArray<FName>& Names, const FString& Destinatio
 	const FString Root = TEXT("/") + Stage.PluginName + TEXT("/");
 	IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	FString FailedPackage;
+#if UMF_WITH_PORTABLE_CONTENT
+	FAnimationSourceLoad Animations;
+	FString AnimationError;
+#endif
 	const FDelegateHandle Handle = Tools.GetOnPackageMigration().AddLambda(
-	    [&Stage, &Root, &FailedPackage, bPortable](UE::AssetTools::FPackageMigrationContext& Context)
+	    [&, bPortable](UE::AssetTools::FPackageMigrationContext& Context)
 	    {
 		    using EStep = UE::AssetTools::FPackageMigrationContext::EPackageMigrationStep;
 		    if (bPortable && !Context.GetDestinationMountPoint().GetRootPath().Equals(Root, ESearchCase::CaseSensitive))
 		    {
 			    return;
 		    }
+#if UMF_WITH_PORTABLE_CONTENT
+		    if (bPortable)
+		    {
+			    Animations.OnMigration(Context, Stage, AnimationError);
+		    }
+#endif
 		    if (bPortable && Context.GetCurrentStep() == EStep::InstancedPackagesLoaded)
 		    {
 			    for (const auto& Package : Context.GetMigrationPackagesData())
@@ -226,6 +264,13 @@ bool MigrateProjectContent(const TArray<FName>& Names, const FString& Destinatio
 	    });
 	Tools.MigratePackages(Names, Destination, FMigrationOptions());
 	Tools.GetOnPackageMigration().Remove(Handle);
+#if UMF_WITH_PORTABLE_CONTENT
+	if (!AnimationError.IsEmpty())
+	{
+		OutError = MoveTemp(AnimationError);
+		return false;
+	}
+#endif
 	if (!FailedPackage.IsEmpty())
 	{
 		OutError = TEXT("Failed to stage a complete source package for ") + FailedPackage;
@@ -308,14 +353,14 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 bool HasModProjectContent()
 {
 	TArray<FName> Packages;
-	return CollectProjectPackages(false, Packages) && !Packages.IsEmpty();
+	return CollectProjectPackages(nullptr, Packages) && !Packages.IsEmpty();
 }
 
 bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, bool bPortable, FProjectModStage& OutStage,
                          FString& OutError)
 {
 	TArray<FName> Packages;
-	if (!CollectProjectPackages(bPortable, Packages))
+	if (!CollectProjectPackages(bPortable ? &OutStage : nullptr, Packages))
 	{
 		OutError = TEXT("Cannot enumerate the author project's saved assets.");
 		return false;

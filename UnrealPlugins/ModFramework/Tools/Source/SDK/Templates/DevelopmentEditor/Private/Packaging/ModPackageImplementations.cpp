@@ -85,7 +85,15 @@ bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Im
 	for (const FAssetData& Asset : Assets)
 	{
 		// Inspect compiled author assets only. Never invoke an override or create an implementation here.
+#if UMF_WITH_PORTABLE_CONTENT
+		// Loading the original Blueprint would pull its unprepared /Game
+		// animation dependencies back into the editor. Bind the exact copy
+		// whose generated class the portable compiler will capture.
+		const FString ObjectPath = Migrated.FindChecked(Asset.PackageName) + TEXT(".") + Asset.AssetName.ToString();
+		const UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *ObjectPath, nullptr, LOAD_NoRedirects);
+#else
 		const UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset());
+#endif
 		UClass* Class = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
 		if (!Class || !Class->GetSuperClass() || Blueprint->Status == BS_Error)
 		{

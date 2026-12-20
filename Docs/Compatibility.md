@@ -66,7 +66,9 @@ Revision 1 resources still load fully resident. Single-LOD assets and meshes tha
 
 Revision 3 samples animation tracks at the existing target rates of each platform. Equivalent rates share a block. Constant translation, rotation and scale channels each need only one value. Ordinary curves retain their original keys and tangents. Additive sequences store their relative poses and curves at each rate. The game converts only the samples for its platform into native UE animation data.
 
-The last sample must fall on a whole frame at every target rate. For example, a one-second clip can use 24, 30 and 60 fps together. If a rate cannot represent the endpoint, packaging identifies the platform and frame rate. Revision 2 shared grids remain readable. The compiler can still use that format when it better fits a clip's size or layout. Mod authors do not need to choose a platform.
+If a clip ends between target frames, the compiler rounds the interval count to the nearest integer, rounding ties up and keeping at least one interval. It derives the effective sampling rate from the original duration so the first and last poses are both sampled. A clip spanning seven intervals at 30 fps, for example, spans 5.6 intervals at 24 fps. Using six intervals at 180/7 fps keeps the duration at 7/30 seconds.
+
+Rates that already fit the clip stay unchanged. The original assets and author settings are preserved. Revision 2 shared grids remain readable. The compiler can still use that format when it better fits a clip's size or layout. Mod authors do not need to choose a platform.
 
 ## Portable skeletal meshes
 

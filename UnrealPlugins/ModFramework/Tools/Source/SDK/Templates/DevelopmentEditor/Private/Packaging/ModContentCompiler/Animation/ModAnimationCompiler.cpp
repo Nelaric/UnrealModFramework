@@ -16,6 +16,7 @@
 #include "Containers/StringConv.h"
 #include "EngineUtils.h"
 #include "Misc/ScopeExit.h"
+#include "ModAnimationTiming.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/PerPlatformProperties.h"
 #include "UObject/UnrealType.h"
@@ -78,40 +79,6 @@ public:
 	}
 };
 
-// Check every requested endpoint before passing a rate to the engine sampler.
-// A fractional last frame would make UE drop part of the clip during resampling.
-bool CaptureTiming(const IAnimationDataModel& Model, const FPerPlatformFrameRate& Rates, Wire::FSequenceHeader& Header,
-                   FString& Error)
-{
-	Header.Grid = Model.GetFrameRate();
-	const int32 Frames = Model.GetNumberOfFrames();
-	if (Header.Grid.Numerator <= 0 || Header.Grid.Denominator <= 0 || Frames < 1 || Frames >= Wire::MaxSamples ||
-	    Model.GetNumberOfKeys() != Frames + 1 || Rates.Default.Numerator <= 0 || Rates.Default.Denominator <= 0)
-	{
-		return false;
-	}
-	Header.Keys = Frames + 1;
-	for (int32 I = 0; I < Wire::TargetCount; ++I)
-	{
-		const auto& Target = ModContent::PerPlatform::Targets[I];
-		Header.Rates[I] = Rates.GetValueForPlatform(FName(Target.IniName));
-	}
-	for (int32 I = 0; I < Wire::TargetCount; ++I)
-	{
-		const FFrameRate& Rate = Header.Rates[I];
-		if (!Header.KeysForTarget(I))
-		{
-			Error =
-			    FString::Printf(TEXT("Animation must end on a whole frame and fit the key limit for %s at %d/%d fps ")
-			                        TEXT("(%d source frames at %d/%d fps): "),
-			                    ModContent::PerPlatform::Targets[I].Platform, Rate.Numerator, Rate.Denominator, Frames,
-			                    Header.Grid.Numerator, Header.Grid.Denominator);
-			return false;
-		}
-	}
-	return true;
-}
-
 // A shared grid can still fit an older sequence whose separate dense rate
 // streams would exceed the archive budget. Compute it only on that path.
 bool BuildSharedGrid(Wire::FSequenceHeader& Header)
@@ -144,26 +111,37 @@ bool BuildSharedGrid(Wire::FSequenceHeader& Header)
 	return Header.ValidGrid();
 }
 
-// UE converts the source frame by multiplying it by a cross product in int64.
+// UE converts a frame by multiplying it by a cross product in int64.
+// Guard that operation before asking UE to resolve either endpoint.
+bool MapsEndpoint(int32 FromFrames, const FFrameRate& From, int32 ToFrames, const FFrameRate& To)
+{
+	if (From == To)
+	{
+		return FromFrames == ToFrames;
+	}
+	if (static_cast<int64>(To.Numerator) * From.Denominator > MAX_int64 / FromFrames)
+	{
+		return false;
+	}
+	const FFrameTime End = FFrameRate::TransformTime(FFrameTime(FromFrames), From, To);
+	return End.GetFrame().Value == ToFrames && FMath::IsNearlyZero(End.GetSubFrame());
+}
+
 // Use a reduced sampling fraction without changing the tagged platform rates.
 bool PrepareSampling(const IAnimationDataModel& Model, const Wire::FSequenceHeader& Header, int64 AdditiveCurves,
                      int32 Keys, FFrameRate& Rate)
 {
-	if (Keys < 2 || Keys > Wire::MaxSamples || static_cast<int64>(Header.Bones) * Keys * 40 > Wire::MaxBytes ||
-	    AdditiveCurves * Keys * 32 > Wire::MaxBytes)
-	{
-		return false;
-	}
 	const FFrameRate Source = Model.GetFrameRate();
 	const int32 Frames = Model.GetNumberOfFrames();
-	const int32 Divisor = std::gcd(Rate.Numerator, Rate.Denominator);
-	Rate = FFrameRate(Rate.Numerator / Divisor, Rate.Denominator / Divisor);
-	if (static_cast<int64>(Rate.Numerator) * Source.Denominator > MAX_int64 / Frames)
+	if (Frames < 1 || Frames >= Wire::MaxSamples || Keys < 2 || Keys > Wire::MaxSamples || Source.Numerator <= 0 ||
+	    Source.Denominator <= 0 || Rate.Numerator <= 0 || Rate.Denominator <= 0 ||
+	    static_cast<int64>(Header.Bones) * Keys * 40 > Wire::MaxBytes || AdditiveCurves * Keys * 32 > Wire::MaxBytes)
 	{
 		return false;
 	}
-	const FFrameTime End = FFrameRate::TransformTime(FFrameTime(Frames), Source, Rate);
-	return End.GetFrame().Value == Keys - 1 && FMath::IsNearlyZero(End.GetSubFrame());
+	const int32 Divisor = std::gcd(Rate.Numerator, Rate.Denominator);
+	Rate = FFrameRate(Rate.Numerator / Divisor, Rate.Denominator / Divisor);
+	return MapsEndpoint(Frames, Source, Keys - 1, Rate) && MapsEndpoint(Keys - 1, Rate, Frames, Source);
 }
 
 bool CaptureAdditive(const UAnimSequence& Sequence, const IAnimationDataModel& Model, Wire::FSequenceHeader& Header,
@@ -202,16 +180,23 @@ bool CaptureAdditive(const UAnimSequence& Sequence, const IAnimationDataModel& M
 }
 
 bool PrepareHeader(UAnimSequence& Sequence, const IAnimationDataModel& Model, const FPerPlatformFrameRate& Rates,
-                   Wire::FSequenceHeader& Header, int64& AdditiveCurves, FString& Error)
+                   Wire::FSequenceHeader& Header, int64& AdditiveCurves)
 {
 	const FReferenceSkeleton& Skeleton = Sequence.GetSkeleton()->GetReferenceSkeleton();
 	Header.Bones = Skeleton.GetNum();
 	Header.SkeletonGuid = Sequence.GetSkeleton()->GetGuid();
 	if (Header.Bones < 1 || Header.Bones > Wire::MaxChannels || !Header.SkeletonGuid.IsValid() ||
 	    Model.GetNumBoneTracks() > Header.Bones || Model.GetNumberOfFloatCurves() > Wire::MaxChannels ||
-	    !CaptureTiming(Model, Rates, Header, Error) || !CaptureAdditive(Sequence, Model, Header, AdditiveCurves))
+	    !CaptureAdditive(Sequence, Model, Header, AdditiveCurves))
 	{
 		return false;
+	}
+	// Read the same effective values that the property serializer will emit.
+	Header.Grid = Model.GetFrameRate();
+	Header.Keys = Model.GetNumberOfKeys();
+	for (int32 I = 0; I < Wire::TargetCount; ++I)
+	{
+		Header.Rates[I] = Rates.GetValueForPlatform(FName(ModContent::PerPlatform::Targets[I].IniName));
 	}
 	// The engine raw sampler intentionally skips missing bones. Reject that lossy case before sampling.
 	TArray<FName> Names;
@@ -422,7 +407,8 @@ EAnimationCapture WriteTracks(FArchive& Writer, TArray<FBoneAnimationTrack>& Tra
 }
 
 EAnimationCapture WriteAnimation(UAnimSequence& Sequence, const IAnimationDataModel& Model,
-                                 Wire::FSequenceHeader Header, int64 AdditiveCurves, ModContent::FResourceSlot& Slot)
+                                 Wire::FSequenceHeader Header, int64 AdditiveCurves, ModContent::FResourceSlot& Slot,
+                                 FString& Error)
 {
 	const bool bCompact = Slot.Version == Wire::RateVersion;
 	FMemoryWriter Writer(Slot.Input, true);
@@ -438,7 +424,11 @@ EAnimationCapture WriteAnimation(UAnimSequence& Sequence, const IAnimationDataMo
 		const int32 Keys = bCompact ? Header.KeysForTarget(I) : Header.Keys;
 		if (!PrepareSampling(Model, Header, AdditiveCurves, Keys, Rate))
 		{
-			return EAnimationCapture::RetrySharedGrid;
+			const TCHAR* Target = bCompact ? ModContent::PerPlatform::Targets[I].Platform : TEXT("the shared grid");
+			Error = FString::Printf(TEXT("Animation exceeds the sampling budget or UE time conversion range for %s ")
+			                            TEXT("at %d/%d fps (%d keys): %s"),
+			                        Target, Rate.Numerator, Rate.Denominator, Keys, *Sequence.GetPathName());
+			return EAnimationCapture::Invalid;
 		}
 
 		// Release all raw pose data before allocating the next rate.
@@ -532,8 +522,43 @@ FAnimationCodecScope::FAnimationCodecScope(UObject& Object)
 	Asset.VariableFrameStrippingSettings = nullptr;
 }
 
+bool FAnimationCodecScope::PrepareTiming(FString& Error)
+{
+	if (!Sequence || ActiveRates)
+	{
+		return true;
+	}
+	const IAnimationDataModel* Model = Sequence->GetDataModelInterface().GetInterface();
+	FPerPlatformFrameRate* Rates = SequenceField<FPerPlatformFrameRate>(*Sequence, TEXT("PlatformTargetFrameRate"));
+	if (!Model || !Rates || Model->GetNumberOfKeys() != static_cast<int64>(Model->GetNumberOfFrames()) + 1)
+	{
+		Error =
+		    TEXT("Missing or invalid animation data model or platform frame rate property: ") + Sequence->GetPathName();
+		return false;
+	}
+	FPerPlatformFrameRate Resolved;
+	if (!ResolveAnimationRates(Model->GetFrameRate(), Model->GetNumberOfFrames(), *Rates, Resolved, Error))
+	{
+		Error += Sequence->GetPathName();
+		return false;
+	}
+	if (Rates->Default != Resolved.Default || !Rates->PerPlatform.OrderIndependentCompareEqual(Resolved.PerPlatform))
+	{
+		// FinalizeProperties gathers the original field addresses after serialization.
+		// The owning export scope must keep the same values until that pass finishes.
+		OriginalRates = MakeUnique<FPerPlatformFrameRate>(MoveTemp(*Rates));
+		ActiveRates = Rates;
+		*Rates = MoveTemp(Resolved);
+	}
+	return true;
+}
+
 FAnimationCodecScope::~FAnimationCodecScope()
 {
+	if (ActiveRates)
+	{
+		*ActiveRates = MoveTemp(*OriginalRates);
+	}
 	if (Sequence)
 	{
 		Sequence->BoneCompressionSettings = Bones;
@@ -552,31 +577,30 @@ bool CompileAnimation(UObject& Object, FArchive& Properties,
 	    SequenceField<FPerPlatformFrameRate>(Sequence, TEXT("PlatformTargetFrameRate"));
 	Wire::FSequenceHeader Header;
 	int64 AdditiveCurves = 0;
-	FString Reason;
 	if (!Sequence.GetSkeleton() || !Model || !Raw || !Rates || !HasPortableCodecs(Sequence) ||
-	    !PrepareHeader(Sequence, *Model, *Rates, Header, AdditiveCurves, Reason))
+	    !PrepareHeader(Sequence, *Model, *Rates, Header, AdditiveCurves))
 	{
-		if (Reason.IsEmpty())
-		{
-			Reason = TEXT("Animation requires a valid skeleton, additive base and target frame rates: ");
-		}
-		Error = Reason + Object.GetPathName();
+		Error =
+		    TEXT("Animation requires a valid skeleton, additive base and target frame rates: ") + Object.GetPathName();
 		return false;
 	}
 
 	ModContent::FResourceSlot Slot;
 	Slot.Kind = TEXT("Animation");
 	Slot.Version = Wire::RateVersion;
-	EAnimationCapture Result = WriteAnimation(Sequence, *Model, Header, AdditiveCurves, Slot);
+	EAnimationCapture Result = WriteAnimation(Sequence, *Model, Header, AdditiveCurves, Slot, Error);
 	if (Result == EAnimationCapture::RetrySharedGrid && BuildSharedGrid(Header))
 	{
 		Slot.Input.Reset();
 		Slot.Version = Wire::Version;
-		Result = WriteAnimation(Sequence, *Model, Header, AdditiveCurves, Slot);
+		Result = WriteAnimation(Sequence, *Model, Header, AdditiveCurves, Slot, Error);
 	}
 	if (Result != EAnimationCapture::Complete)
 	{
-		Error = TEXT("Invalid or oversized animation tracks or curves in ") + Object.GetPathName();
+		if (Error.IsEmpty())
+		{
+			Error = TEXT("Invalid or oversized animation tracks or curves in ") + Object.GetPathName();
+		}
 		return false;
 	}
 

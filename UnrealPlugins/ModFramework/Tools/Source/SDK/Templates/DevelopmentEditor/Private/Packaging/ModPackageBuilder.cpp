@@ -611,6 +611,13 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		return Fail(TEXT("Cross-platform Mod loading requires an SDK with the host content contract."));
 	}
+#if UMF_WITH_PORTABLE_CONTENT
+	FPortableSourceMount Snapshot;
+	if (bHasContent && !Snapshot.Open(ProjectStage, Failure))
+	{
+		return Fail(Failure);
+	}
+#endif
 	TSharedPtr<FJsonObject> Extensions;
 	if (!ReadExtensionManifest(Request.ExtensionsFile, ProjectStage, Extensions) ||
 	    !Adapters.Bind(ProjectStage.MigratedPackages, Implementations, Extensions, Failure) ||

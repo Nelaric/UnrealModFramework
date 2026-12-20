@@ -725,6 +725,10 @@ bool CaptureExport(FPackageSymbols& Symbols, int32 Index, FArchiveSavePackageDat
 {
 	UObject& Object = *Symbols.Queue[Index - 1];
 	FAnimationCodecScope AnimationCodecs(Object);
+	if (!AnimationCodecs.PrepareTiming(Symbols.Error))
+	{
+		return false;
+	}
 	FPortableExport Export;
 	Export.ObjectName = Object.GetName();
 	Export.ObjectFlags = Object.GetMaskedFlags(RF_Load);
