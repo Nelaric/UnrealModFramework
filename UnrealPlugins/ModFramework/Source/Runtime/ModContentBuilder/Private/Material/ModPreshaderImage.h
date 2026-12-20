@@ -48,6 +48,8 @@ struct FPreshaderLayout
 	int32 Vector = INDEX_NONE;
 	/// Host parameter index of the lit roughness input.
 	int32 Scalar = INDEX_NONE;
+	/// Coordinate vector of a generated curve atlas sample.
+	int32 AtlasVector = INDEX_NONE;
 
 	/** @brief Captures only fields described by the target layout registry.
 	 * @param Expressions Uniforms of the verified host shader.

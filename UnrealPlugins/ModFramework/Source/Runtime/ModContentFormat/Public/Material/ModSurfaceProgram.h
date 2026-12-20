@@ -81,6 +81,9 @@ inline constexpr int32 MaxNodes = 256;
 /// Step limit per output. Tint and opacity share one RGBA budget.
 inline constexpr int32 MaxExpressionSteps = 16 * MaxNodes;
 
+/// Reserved operations for the normalized row and float4 packing.
+inline constexpr int32 AtlasSteps = 10;
+
 /// Supported operations on scalar and color values.
 enum class EOperation : uint8
 {
@@ -255,7 +258,7 @@ struct FTextureView
 /// A base material with one fixed shader interface.
 struct FProgram
 {
-	/// Canonical host identity or a recipe ID and virtual sampler mask.
+	/// Canonical host identity or a recipe ID and sampler mask.
 	TArray<uint8> Template;
 	/// Expressions in dependency order for the uniform outputs.
 	TArray<FNode> Nodes;
@@ -283,6 +286,21 @@ struct FProgram
 	FString TextureParameter;
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
+	/// Uniform scalar driving the curve atlas horizontal coordinate.
+	int32 AtlasTime = INDEX_NONE;
+	/// Global scalar parameter selecting the curve by zero-based row.
+	int32 AtlasRow = INDEX_NONE;
+	/// Height of the authored lookup image, including empty rows.
+	int32 AtlasHeight = 0;
+
+	/** @brief Tests the color binding for a curve atlas lookup.
+	 * @return True when the color sample uses time and row coordinates.
+	 */
+	bool SamplesAtlas() const
+	{
+		return Template.Num() == SurfaceSelectorSize && (Template[1] & AtlasSampler);
+	}
+
 	/// Color, normal and ORM choices, in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
@@ -335,11 +353,11 @@ struct FProgram
 
 	/** @brief Resolves the shader owner for the selected sample bindings.
 	 * @param Pins Device and quality pins used for texture selection.
-	 * @return Mask of virtual samplers, zero on standard-only devices.
+	 * @return Sampler mask for the selected image types and renderer.
 	 */
-	uint8 VirtualRoles(const FPermutation& Pins) const
+	uint8 SamplerMask(const FPermutation& Pins) const
 	{
-		uint8 Mask = 0;
+		uint8 Mask = SamplesAtlas() ? AtlasSampler : 0;
 		if (Pins.bVirtualTexturing)
 		{
 			for (int32 Role = 0; Role < TextureRoleCount; ++Role)

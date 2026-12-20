@@ -78,6 +78,31 @@ public:
 		return true;
 	}
 
+	// Preserve UE's time coordinate and evaluate the row uniform on
+	// each instance update. The installed vector consumes four lanes.
+	bool CompileAtlas(TArray<uint8>& Out)
+	{
+		Stack.Reset();
+		int32 Remaining = MaxSteps - SurfaceIR::AtlasSteps;
+		int32 RowSteps = 1;
+		const auto Constant = [this](float Value)
+		{
+			FNode Node;
+			Node.Literal.R = Value;
+			return Literal(Node);
+		};
+		if (!EmitRoot(Surface.AtlasTime, Remaining) || Stack.Last().Width != 1 ||
+		    !EmitRoot(Surface.AtlasRow, RowSteps) || Stack.Last().Width != 1 || !Constant(0.5f) ||
+		    !Binary(EOpcode::Add) || !Constant(float(Surface.AtlasHeight)) || !Binary(EOpcode::Div) ||
+		    !Binary(EOpcode::AppendVector) || !Constant(0.f) || !Binary(EOpcode::AppendVector) || !Constant(0.f) ||
+		    !Binary(EOpcode::AppendVector))
+		{
+			return false;
+		}
+		Out = MoveTemp(Code);
+		return true;
+	}
+
 private:
 	bool EmitRoot(int32 Root, int32& Remaining)
 	{
@@ -388,7 +413,7 @@ private:
 
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
-                              FString& Error)
+                              TArray<uint8>& AtlasCode, FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
 	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind) && Surface.Opacity != INDEX_NONE;
@@ -410,14 +435,17 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 	SurfacePreshader::FCompiler Compiler(Surface, Target.Permutation(QualityLevel), FirstInputIndex);
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
+	TArray<uint8> Atlas;
 	if (!Compiler.Compile(Surface.Color, true, Color) ||
-	    (bLit && !Compiler.Compile(Surface.Roughness, false, Roughness)))
+	    (bLit && !Compiler.Compile(Surface.Roughness, false, Roughness)) ||
+	    (Surface.SamplesAtlas() && !Compiler.CompileAtlas(Atlas)))
 	{
 		Error = TEXT("Surface preshader exceeds its expression budget or has invalid operands.");
 		return false;
 	}
 	ColorCode = MoveTemp(Color);
 	RoughnessCode = MoveTemp(Roughness);
+	AtlasCode = MoveTemp(Atlas);
 	return true;
 }
 } // namespace ModContent::MaterialMaps

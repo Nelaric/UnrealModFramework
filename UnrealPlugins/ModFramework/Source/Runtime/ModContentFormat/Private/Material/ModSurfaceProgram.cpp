@@ -98,7 +98,9 @@ bool ValidNumericInputs(const FProgram& Program)
 	for (const FNumericInput& Input : Program.NumericInputs)
 	{
 		if (Input.Node <= Previous || !Program.Nodes.IsValidIndex(Input.Node) || Input.Name.IsEmpty() ||
-		    !ValidParameter(Input.Name) || (bAdditive && Input.Name.Equals(Sample, ESearchCase::IgnoreCase)))
+		    !ValidParameter(Input.Name) ||
+		    (Program.SamplesAtlas() && Input.Name.Equals(AtlasCoordinates, ESearchCase::IgnoreCase)) ||
+		    (bAdditive && Input.Name.Equals(Sample, ESearchCase::IgnoreCase)))
 		{
 			return false;
 		}
@@ -688,6 +690,11 @@ bool ValidGraph(const FProgram& Program)
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
+	if (Program.SamplesAtlas())
+	{
+		Used[Program.AtlasTime] = true;
+		Used[Program.AtlasRow] = true;
+	}
 	if (bLit || bAdditive)
 	{
 		Used[bLit ? Program.Roughness : Program.Opacity] = true;
@@ -1098,6 +1105,15 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
+	if (Program.SamplesAtlas())
+	{
+		const auto& Time = Values[Program.AtlasTime];
+		if (Time.Width != 1 || Time.Steps > MaxExpressionSteps - AtlasSteps)
+		{
+			Error = TEXT("Curve atlas time must be a bounded scalar expression.");
+			return false;
+		}
+	}
 	const FSample& Color = Values[Program.Color];
 	if (Color.Width == 2)
 	{
@@ -1141,15 +1157,35 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 	return true;
 }
 
+bool ValidAtlas(const FProgram& Program)
+{
+	if (!Program.SamplesAtlas())
+	{
+		return Program.AtlasTime == INDEX_NONE && Program.AtlasRow == INDEX_NONE && !Program.AtlasHeight;
+	}
+	if (Program.Kind != EKind::AdditiveTexture || !Program.TextureParameter.IsEmpty() ||
+	    !Program.Routes[0].Extras.IsEmpty() || Program.AtlasHeight <= 0 || Program.AtlasHeight > 16384 ||
+	    !Program.Nodes.IsValidIndex(Program.AtlasTime) || !Program.Nodes.IsValidIndex(Program.AtlasRow))
+	{
+		return false;
+	}
+	const FNode& Row = Program.Nodes[Program.AtlasRow];
+	const float Index = Row.Literal.R;
+	return Row.Op == EOperation::Scalar && Index >= 0 && Index < Program.AtlasHeight &&
+	       Index == FMath::FloorToFloat(Index) &&
+	       Program.NumericInputs.ContainsByPredicate([&Program](const FNumericInput& Input)
+	                                                 { return Input.Node == Program.AtlasRow; });
+}
+
 bool Validate(const FProgram& Program, FString& Error)
 {
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	const bool bTemplate = bLibrary ? Recipe && Recipe->SupportsVirtualRoles(Program.Template[1]) &&
+	const bool bTemplate = bLibrary ? Recipe && Recipe->SupportsSamplerMask(Program.Template[1]) &&
 	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
-	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidBindings(Program))
+	if (!bTemplate || !ValidAtlas(Program) || !ValidMaps(Program, Recipe) || !ValidBindings(Program))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -1234,6 +1270,11 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		}
 	}
 
+	if (Program.SamplesAtlas())
+	{
+		int32 Time = Program.AtlasTime, Row = Program.AtlasRow, Height = Program.AtlasHeight;
+		Writer << Time << Row << Height;
+	}
 	int32 InputCount = Program.NumericInputs.Num();
 	Writer << InputCount;
 	for (const FNumericInput& Input : Program.NumericInputs)
@@ -1300,6 +1341,10 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 			Error = TEXT("Invalid portable surface texture binding.");
 			return false;
 		}
+	}
+	if (Program.SamplesAtlas())
+	{
+		Reader << Program.AtlasTime << Program.AtlasRow << Program.AtlasHeight;
 	}
 	int32 InputCount = 0;
 	Reader << InputCount;

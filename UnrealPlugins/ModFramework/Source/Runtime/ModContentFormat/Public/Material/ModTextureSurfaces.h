@@ -10,8 +10,13 @@
 /// Stable host shader permutations shared across SDK and game.
 namespace ModContent::SurfaceIR
 {
-/// A library selector contains a recipe ID and a virtual sampler mask.
+/// A library selector contains a recipe ID and a sampler mask.
 inline constexpr int32 SurfaceSelectorSize = 2;
+
+/// Bit above the three virtual roles for a curve atlas color lookup.
+inline constexpr uint8 AtlasSampler = 8;
+/// Host vector supplying the atlas time and normalized row position.
+inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
 /// Which framebuffer or mask operation the host compiles.
 enum class ESurfaceBlend : uint8
@@ -62,13 +67,14 @@ struct FTextureSurface
 		return uint8(bHasTexture) | (uint8(bNormal) << 1) | (uint8(bORM) << 2);
 	}
 
-	/** @brief Checks which roles can use virtual texture pages.
-	 * @param Roles Requested virtual samplers in binding order.
+	/** @brief Checks sample roles and the color lookup mode.
+	 * @param Roles Selected virtual roles and optional atlas flag.
 	 * @return True if all requested slots belong to this recipe.
 	 */
-	constexpr bool SupportsVirtualRoles(uint8 Roles) const
+	constexpr bool SupportsSamplerMask(uint8 Roles) const
 	{
-		return (Roles & ~TextureRoles()) == 0;
+		return !(Roles & ~(TextureRoles() | AtlasSampler)) &&
+		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
 	}
 };
 

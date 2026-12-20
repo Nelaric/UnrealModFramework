@@ -11,6 +11,7 @@
 #include "Material/ModTextureSurfaces.h"
 #include "ModPerPlatformProperty.h"
 #include "ModRigValidation.h"
+#include "Texture/ModTextureFormat.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
 #include "UObject/ObjectMacros.h"
 
@@ -140,13 +141,13 @@ uint8 PlatformType(FStringView Name)
 
 // The graph pass resolves cross-package imports to public exports and
 // checks their class. External imports still require the host contract.
-bool TextureObject(const FPortablePackage& Package, int32 Ref, const FString& Path)
+bool TextureObject(const FPortablePackage& Package, int32 Ref, const FString& Path, bool bAtlas)
 {
+	const TCHAR* ClassName = bAtlas ? Texture::CurveAtlasClass : TEXT("Texture2D");
 	if (Ref < 0)
 	{
 		const FPortableImport& Texture = Package.Imports[-Ref - 1];
-		if (Texture.Outer >= 0 || Texture.ClassPackage != TEXT("/Script/Engine") ||
-		    Texture.ClassName != TEXT("Texture2D"))
+		if (Texture.Outer >= 0 || Texture.ClassPackage != TEXT("/Script/Engine") || Texture.ClassName != ClassName)
 		{
 			return false;
 		}
@@ -164,8 +165,7 @@ bool TextureObject(const FPortablePackage& Package, int32 Ref, const FString& Pa
 		return false;
 	}
 	const FPortableImport& Type = Package.Imports[-Texture.Class - 1];
-	return Type.ObjectName == TEXT("Texture2D") &&
-	       Package.Imports[-Type.Outer - 1].ObjectName == TEXT("/Script/Engine") &&
+	return Type.ObjectName == ClassName && Package.Imports[-Type.Outer - 1].ObjectName == TEXT("/Script/Engine") &&
 	       (Package.PackageName + TEXT(".") + Texture.ObjectName).ToLower().Equals(Path, ESearchCase::CaseSensitive);
 }
 
@@ -294,7 +294,8 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 				{
 					if (!Paths[I] || Symbols[I].Kind != ERelocation::Object ||
 					    Symbols[I].Offset != Field.Offset + 4 + I * 4 ||
-					    !TextureObject(Package, Symbols[I].Index, *Paths[I]))
+					    !TextureObject(Package, Symbols[I].Index, *Paths[I],
+					                   I == Surface.TextureIndex && Surface.SamplesAtlas()))
 					{
 						return false;
 					}
@@ -323,7 +324,7 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 		{
 			if (bBound || Field.Parameter != TEXT("ObjectProperty") || Field.Size != 8 || Symbols.Num() != 1 ||
 			    Symbols[0].Kind != ERelocation::Object || Symbols[0].Offset != Field.Offset + 4 ||
-			    !TextureObject(Package, Symbols[0].Index, Surface.TexturePath))
+			    !TextureObject(Package, Symbols[0].Index, Surface.TexturePath, Surface.SamplesAtlas()))
 			{
 				return false;
 			}

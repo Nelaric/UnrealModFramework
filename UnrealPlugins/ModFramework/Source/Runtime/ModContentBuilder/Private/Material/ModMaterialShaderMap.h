@@ -107,8 +107,8 @@ struct FSurfaceLayout
 		/// Position of the immutable sampler source.
 		int32 Sampler = INDEX_NONE;
 	};
-	/// Bit per role whose index belongs to the virtual parameter table.
-	uint8 VirtualRoles = 0;
+	/// Virtual texture roles and optional curve atlas sampler.
+	uint8 SamplerMask = 0;
 	/// Color, tangent normal and packed mask locations, in that order.
 	FTextureLocation Textures[3];
 	/// Optional uniform program locations for indirect parameters.
