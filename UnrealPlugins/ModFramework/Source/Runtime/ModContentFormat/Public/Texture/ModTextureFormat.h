@@ -262,6 +262,16 @@ struct FDescription
 	}
 };
 
+/// Engine class for photometric light profiles.
+inline constexpr TCHAR LightProfileClass[] = TEXT("TextureLightProfile");
+/// Engine class for the row-indexed color curve texture.
+inline constexpr TCHAR CurveAtlasClass[] = TEXT("CurveLinearColorAtlas");
+
+/// UE 5.6 ImageCore RGBA16F ordinal for linear lookup textures.
+inline constexpr uint8 RGBA16FFormat = 4;
+/// UE 5.6 ImageCore RGBA32F ordinal for full precision lookups.
+inline constexpr uint8 RGBA32FFormat = 5;
+
 /// UE 5.6 ImageCore BGRA8 ordinal used by the portable wire format.
 inline constexpr uint8 BGRA8Format = 1;
 

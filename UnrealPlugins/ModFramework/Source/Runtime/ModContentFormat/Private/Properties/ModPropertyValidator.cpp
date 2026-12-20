@@ -80,6 +80,21 @@ bool CheckAudioBus(const FPortablePackage& Package, TConstArrayView<FPropertySpa
 	return true;
 }
 
+bool IsEngineObject(const FPortablePackage& Package, int32 Ref, const TCHAR* ClassName)
+{
+	if (Ref < 0)
+	{
+		const FPortableImport& Import = Package.Imports[-Ref - 1];
+		return Import.ClassPackage == TEXT("/Script/Engine") && Import.ClassName == ClassName;
+	}
+	if (!Ref || Package.Exports[Ref - 1].Class >= 0)
+	{
+		return false;
+	}
+	const FPortableImport& Type = Package.Imports[-Package.Exports[Ref - 1].Class - 1];
+	return Type.ObjectName == ClassName && Package.Imports[-Type.Outer - 1].ObjectName == TEXT("/Script/Engine");
+}
+
 bool CheckBusReference(const FPortablePackage& Package, const FPropertySpan& Span)
 {
 	if (Span.Type != TEXT("ObjectProperty") || Span.Size != 4 || Span.ArrayIndex)
@@ -94,18 +109,7 @@ bool CheckBusReference(const FPortablePackage& Package, const FPropertySpan& Spa
 	{
 		return false;
 	}
-	const int32 Ref = Span.Relocations[0].Index;
-	if (Ref < 0)
-	{
-		const FPortableImport& Bus = Package.Imports[-Ref - 1];
-		return Bus.ClassPackage == TEXT("/Script/Engine") && Bus.ClassName == TEXT("AudioBus");
-	}
-	if (!Ref || Package.Exports[Ref - 1].Class >= 0)
-	{
-		return false;
-	}
-	const FPortableImport& Type = Package.Imports[-Package.Exports[Ref - 1].Class - 1];
-	return Type.ObjectName == TEXT("AudioBus") && Package.Imports[-Type.Outer - 1].ObjectName == TEXT("/Script/Engine");
+	return IsEngineObject(Package, Span.Relocations[0].Index, TEXT("AudioBus"));
 }
 
 bool CheckSourceBus(const FPortablePackage& Package, const FPortableExport& Object,
@@ -383,37 +387,143 @@ bool AllowsMipStreaming(const FPortablePackage& Package, const FPropertySpan& Sp
 	return true;
 }
 
+// InspectProperties has already checked the object array, including
+// null slots. A repeated reference occupies a separate row in the atlas.
+bool CheckGradientRows(const FPortablePackage& Package, const FPortableExport& Object, const FPropertySpan& Span,
+                       int32 Height)
+{
+	if (Span.Type != TEXT("ArrayProperty") || Span.Parameter != TEXT("ObjectProperty") || Span.ArrayIndex ||
+	    Span.Size < 4)
+	{
+		return false;
+	}
+	const int32 Count = FPlatformMemory::ReadUnaligned<int32>(Object.Data.GetData() + Span.Offset);
+	if (Count < 0 || Count > Height || Span.Size != 4 + Count * 4)
+	{
+		return false;
+	}
+	for (const auto& Entry : Span.Relocations)
+	{
+		if (Entry.Kind != ERelocation::Object || !IsEngineObject(Package, Entry.Index, TEXT("CurveLinearColor")))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool CheckLookup(const FPortablePackage& Package, const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans,
+                 const Texture::FDescription& Desc, TConstArrayView<uint8> Pixels, bool bAtlas)
+{
+	const bool bHalf = Desc.Format == Texture::RGBA16FFormat;
+	const int32 Component = bHalf ? 2 : 4;
+	if (Desc.Shape != Texture::EShape::Plane || Desc.TileSize || Desc.Levels != 1 ||
+	    Desc.Usage != Texture::EUsage::Raw || Desc.Gamma != uint8(EGammaSpace::Linear) ||
+	    (!bHalf && Desc.Format != Texture::RGBA32FFormat) ||
+	    int64(Desc.Width) * Desc.Height * 4 * Component != Pixels.Num())
+	{
+		return false;
+	}
+	// Native class defaults apply when a property is absent from a delta save.
+	uint32 Width = 256, Height = 256;
+	bool bSquare = true;
+	bool bSRGB = !bAtlas;
+	for (const FPropertySpan& Span : Spans)
+	{
+		if (Span.Number || Span.bSkipped)
+		{
+			continue;
+		}
+		const auto Is = [&Span](FStringView Name) { return Span.Name.Equals(Name, ESearchCase::IgnoreCase); };
+		const uint8* Data = Object.Data.GetData() + Span.Offset;
+		if (Is(TEXT("SRGB")) || (bAtlas && Is(TEXT("bSquareResolution"))))
+		{
+			if (Span.Type != TEXT("BoolProperty") || Span.ArrayIndex || Span.Size || !Span.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			(Is(TEXT("SRGB")) ? bSRGB : bSquare) = Span.bBoolValue;
+		}
+		else if (bAtlas && (Is(TEXT("TextureSize")) || Is(TEXT("TextureHeight"))))
+		{
+			if (Span.Type != TEXT("UInt32Property") || Span.ArrayIndex || Span.Size != 4 || !Span.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			(Is(TEXT("TextureSize")) ? Width : Height) = FPlatformMemory::ReadUnaligned<uint32>(Data);
+		}
+		else if (bAtlas && Is(TEXT("GradientCurves")) && !CheckGradientRows(Package, Object, Span, Desc.Height))
+		{
+			return false;
+		}
+		else if (!bAtlas && (Is(TEXT("Brightness")) || Is(TEXT("TextureMultiplier"))))
+		{
+			if (Span.Type != TEXT("FloatProperty") || Span.ArrayIndex || Span.Size != 4 || !Span.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			// Nonpositive brightness is valid for a mask-only IES profile.
+			const float Value = FPlatformMemory::ReadUnaligned<float>(Data);
+			if (!FMath::IsFinite(Value) || (Is(TEXT("TextureMultiplier")) && Value < 0))
+			{
+				return false;
+			}
+		}
+	}
+	if (bSRGB ||
+	    (bAtlas && (Width != uint32(Desc.Width) || Height != uint32(Desc.Height) || (bSquare && Width != Height))))
+	{
+		return false;
+	}
+	// Negative curve samples are valid. Reject infinities and NaNs in
+	// all four channels without expanding the pixel buffer.
+	for (int32 Index = 0; Index < Pixels.Num(); Index += Component)
+	{
+		const uint8* Data = Pixels.GetData() + Index;
+		if (bHalf ? (FPlatformMemory::ReadUnaligned<uint16>(Data) & 0x7c00) == 0x7c00
+		          : !FMath::IsFinite(FPlatformMemory::ReadUnaligned<float>(Data)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExport& Object, const FResourceSlot& Slot,
                             TConstArrayView<FPropertySpan> Spans)
 {
 	FMemoryReader Reader(Slot.Input, true);
 	Texture::FDescription Description;
 	Description.Serialize(Reader);
-	if (Reader.IsError())
+	if (Reader.IsError() || Object.Class >= 0)
 	{
 		return false;
 	}
+	const auto& Class = Package.Imports[-Object.Class - 1];
+	const bool bAtlas = Class.ObjectName == Texture::CurveAtlasClass;
+	const bool bLookup = bAtlas || Class.ObjectName == Texture::LightProfileClass;
 	const bool bStreamable = Description.bStreamable;
 	const bool bHighQuality = Description.bHighQuality;
-	if (bStreamable)
+	if (bStreamable || bLookup)
 	{
-		// Delta properties can omit NeverStream and LODGroup. Their
-		// defaults are known only for the native texture archetype.
-		if (Object.Template >= 0 || Object.Class >= 0)
+		// Delta properties can omit fields set by the native archetype.
+		// ValidateSlots already matched the texture class to its shape.
+		if (Object.Template >= 0)
 		{
 			return false;
 		}
-		const TCHAR* Type = Description.Shape == Texture::EShape::Array    ? TEXT("Texture2DArray")
-		                    : Description.Shape == Texture::EShape::Volume ? TEXT("VolumeTexture")
-		                                                                   : TEXT("Texture2D");
 		const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
-		const FPortableImport& Class = Package.Imports[-Object.Class - 1];
-		if (Defaults.Outer != Class.Outer || Class.ObjectName != Type ||
-		    Defaults.ClassPackage != TEXT("/Script/Engine") || Defaults.ClassName != Type ||
-		    Defaults.ObjectName != FString(TEXT("Default__")) + Type)
+		if (Defaults.Outer != Class.Outer || Defaults.ClassPackage != TEXT("/Script/Engine") ||
+		    Defaults.ClassName != Class.ObjectName ||
+		    Defaults.ObjectName != FString(TEXT("Default__")) + Class.ObjectName)
 		{
 			return false;
 		}
+	}
+	if (bLookup && !CheckLookup(Package, Object, Spans, Description,
+	                            MakeArrayView(Slot.Input).RightChop(int32(Reader.Tell())), bAtlas))
+	{
+		return false;
 	}
 	bool bVirtual = false;
 	bool bHasHighQualitySetting = false;
@@ -470,7 +580,8 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 			}
 			bHasHighQualitySetting = true;
 		}
-		else if ((bStreamable || bHighQuality) && Span.Name.Equals(TEXT("Availability"), ESearchCase::IgnoreCase))
+		else if ((bLookup || bStreamable || bHighQuality) &&
+		         Span.Name.Equals(TEXT("Availability"), ESearchCase::IgnoreCase))
 		{
 			if (EnumValue(Package, Span, TEXT("EnumProperty"), TEXT("ETextureAvailability")) !=
 			    TEXT("ETextureAvailability::GPU"))
@@ -640,7 +751,7 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 		}
 		if (Slot.Kind == TEXT("Texture") && !CheckTextureProperties(Package, Object, Slot, Spans))
 		{
-			Error = TEXT("Texture compression or streaming properties disagree with the mip layout.");
+			Error = TEXT("Invalid texture samples or properties for the selected image layout.");
 			return false;
 		}
 		if (Slot.Kind == Sound::SourceBusKind && !CheckSourceBus(Package, Object, Spans, Slot))

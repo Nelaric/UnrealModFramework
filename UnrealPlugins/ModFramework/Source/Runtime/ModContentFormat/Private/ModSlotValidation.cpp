@@ -392,7 +392,7 @@ bool Navigation(const FPortablePackage& Package, FReader& Reader, int32 Resource
 
 bool TextureShape(const FString& Name, Texture::EShape& Out)
 {
-	if (Name == TEXT("Texture2D"))
+	if (Name == TEXT("Texture2D") || Name == Texture::LightProfileClass || Name == Texture::CurveAtlasClass)
 	{
 		Out = Texture::EShape::Plane;
 	}

@@ -6,11 +6,13 @@
  */
 #include "ModTextureCompiler.h"
 
+#include "Curves/CurveLinearColorAtlas.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture2DArray.h"
 #include "Engine/TextureCube.h"
 #include "Engine/TextureCubeArray.h"
 #include "Engine/TextureLODSettings.h"
+#include "Engine/TextureLightProfile.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/TextureRenderTargetCube.h"
@@ -19,6 +21,7 @@
 #include "EngineUtils.h"
 #include "ImageCore.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/MemoryWriter.h"
 #include "Texture/ModTextureFormat.h"
@@ -33,12 +36,21 @@ namespace TextureCompiler
 using namespace ModContent::Texture;
 
 static_assert(ERawImageFormat::BGRA8 == BGRA8Format);
+static_assert(ERawImageFormat::RGBA16F == RGBA16FFormat && ERawImageFormat::RGBA32F == RGBA32FFormat);
+
+// Both classes inherit the complete UTexture2D payload. Their extra
+// fields, including the ordered curve references, are tagged properties.
+bool IsLookup(const UTexture& Asset)
+{
+	const UClass* Class = Asset.GetClass();
+	return Class == UTextureLightProfile::StaticClass() || Class == UCurveLinearColorAtlas::StaticClass();
+}
 
 bool ReadShape(UTexture& Asset, EShape& Shape)
 {
 	// Derived classes can append custom fields, so restrict this adapter to the native layouts it emits.
 	const UClass* Class = Asset.GetClass();
-	if (Class == UTexture2D::StaticClass())
+	if (Class == UTexture2D::StaticClass() || IsLookup(Asset))
 	{
 		Shape = EShape::Plane;
 		return !static_cast<UTexture2D&>(Asset).GetAllMipProvider();
@@ -137,6 +149,12 @@ bool ReadBlock(FTextureSource& Source, const FTextureSource::FMipData& Pixels, i
 // All selected intermediates are tightly packed pixels, including for authored BC and HDR assets.
 ERawImageFormat::Type RawLayout(const UTexture& Asset)
 {
+	// An IES import can carry TC_Default even though its photometric
+	// samples are HDR. Preserve the floating-point range of both tables.
+	if (IsLookup(Asset))
+	{
+		return Asset.CompressionSettings == TC_HDR_F32 ? ERawImageFormat::RGBA32F : ERawImageFormat::RGBA16F;
+	}
 	switch (Asset.CompressionSettings)
 	{
 	case TC_HDR:
@@ -166,6 +184,10 @@ ERawImageFormat::Type RawLayout(const UTexture& Asset)
 
 EUsage UsageFor(const UTexture& Asset, const TArray<FCompressedImage2D>& Images)
 {
+	if (IsLookup(Asset))
+	{
+		return EUsage::Raw;
+	}
 	if (Asset.IsNormalMap())
 	{
 		return EUsage::Normal;
@@ -264,6 +286,13 @@ void SetMipOptions(const UTexture& Asset, EShape Shape, FTextureBuildSettings& S
 	{
 		Settings.TextureAddressModeX = Texture2D->AddressX;
 		Settings.TextureAddressModeY = Texture2D->AddressY;
+	}
+
+	if (IsLookup(Asset))
+	{
+		// A coarser level would mix adjacent curves or angular samples.
+		Settings.MipGenSettings = TMGS_NoMipmaps;
+		return;
 	}
 
 	// A from-group texture retains a full pyramid for the player's device profile. Explicit per-asset
@@ -710,6 +739,28 @@ bool CompileTexture(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mod
 		return false;
 	}
 
+	// Some installed light profiles inherit sRGB from UTexture2D. A
+	// floating-point lookup has no sRGB view. Keep the tagged property
+	// and pixel encoding in sync on the migrated copy during this save.
+	const bool bLookup = TextureCompiler::IsLookup(*Asset) && !Asset->IsTemplate();
+	const bool bOriginalSRGB = Asset->SRGB;
+	ON_SCOPE_EXIT
+	{
+		if (bLookup)
+		{
+			Asset->SRGB = bOriginalSRGB;
+		}
+	};
+	if (bLookup)
+	{
+		if (Asset->VirtualTextureStreaming || Asset->Availability != ETextureAvailability::GPU ||
+		    Asset->Source.GetNumBlocks() != 1 || Asset->Source.GetNumSlices() != 1)
+		{
+			Error = TEXT("A light profile or curve atlas requires a single GPU lookup image: ") + Asset->GetPathName();
+			return false;
+		}
+		Asset->SRGB = false;
+	}
 	if (Desc.Shape == EShape::Cube)
 	{
 		Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
