@@ -7,10 +7,12 @@
 #include "DynamicRHI.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/PlatformMemory.h"
+#include "Niagara/ModVectorFieldFormat.h"
 #include "PixelFormat.h"
 #include "RHI.h"
 #include "Texture/ModRenderTargetFormat.h"
 #include "UObject/UnrealType.h"
+#include "VectorField/VectorFieldStatic.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -73,6 +75,7 @@ struct FRenderTargetLimits
 	int32 PlaneHeight = 0;
 	int32 CubeEdge = 0;
 	int32 VolumeEdge = 0;
+	int32 SampledVolumeEdge = 0;
 	int32 ArrayLayers = 0;
 	int32 MipCount = 0;
 	uint64 ByteLimit = 0;
@@ -90,6 +93,7 @@ void CaptureRenderTargetLimits(FModPlatformProfile& Profile)
 	// The cube resource also creates one drawable two-dimensional face.
 	Limits->CubeEdge = FMath::Min(Profile.MaxTextureDimension, int32(GetMaxCubeTextureDimension()));
 	Limits->VolumeEdge = GSupportsVolumeTextureRendering ? int32(GMaxVolumeTextureDimensions) : 0;
+	Limits->SampledVolumeEdge = GSupportsTexture3D ? int32(GMaxVolumeTextureDimensions) : 0;
 	Limits->ArrayLayers = int32(GetMaxTextureArrayLayers());
 	Limits->MipCount = GMaxTextureMipCount;
 	Limits->ByteLimit = FMath::Min<uint64>(MaxSectionSize, FPlatformMemory::GetStats().AvailablePhysical / 4);
@@ -167,12 +171,42 @@ bool Supports(const Texture::FRenderTarget& Target, const FRenderTargetLimits& L
 }
 } // namespace RenderTargets
 
-bool CheckRenderTargets(const FPortablePackage& Package, const FModPlatformProfile& Profile, uint64& Used,
+bool CheckSurfaceBudget(const FPortablePackage& Package, const FModPlatformProfile& Profile, uint64& Used,
                         FString& Error)
 {
 	uint64 Remaining = MaxSectionSize;
 	const uint64 Limit = Profile.RenderTargets ? Profile.RenderTargets->ByteLimit : 0;
 	uint64 DeviceBytes = Limit - FMath::Min(Used, Limit);
+	// Vector fields are sample-only volumes. Mobile devices may support
+	// these even when rendering directly into a volume is unavailable.
+	for (const FResourceSlot& Slot : Package.Resources)
+	{
+		if (Slot.Kind != VectorField::Kind)
+		{
+			continue;
+		}
+		VectorField::FGrid Grid;
+		TConstArrayView<uint8> Samples;
+		const FRenderTargetLimits* Caps = Profile.RenderTargets.Get();
+		using EFlags = EPixelFormatCapabilities;
+		if (!VectorField::Read(Slot, Grid, Samples) || !Caps || Grid.Size.GetMax() > Caps->SampledVolumeEdge ||
+		    Caps->Strides[PF_FloatRGBA] != VectorField::CellBytes ||
+		    !EnumHasAllFlags(Caps->Flags[PF_FloatRGBA], EFlags::Texture3D | EFlags::TextureSample))
+		{
+			Error = TEXT("Static vector field volume is unsupported on ") + Profile.RHI;
+			return false;
+		}
+		const uint64 Cells = Samples.Num() / VectorField::CellBytes;
+		const uint64 Bytes =
+		    Samples.Num() + (Grid.CPUAccess ? Cells * 3 * sizeof(UVectorFieldStatic::InternalFloatType) : 0);
+		if (Bytes > DeviceBytes)
+		{
+			Error = TEXT("Vector field volumes exceed the device allocation budget.");
+			return false;
+		}
+		DeviceBytes -= Bytes;
+	}
+
 	const bool bValid = Texture::ValidateRenderTargets(
 	    Package, Remaining,
 	    [&](const Texture::FRenderTarget& Target, FString& Failure)

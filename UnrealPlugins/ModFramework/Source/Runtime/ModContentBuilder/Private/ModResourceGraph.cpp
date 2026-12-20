@@ -11,6 +11,7 @@
 #include "Font/ModFontFaceFormat.h"
 #include "Material/ModMaterialBuilder.h"
 #include "Niagara/ModNiagaraBuilder.h"
+#include "Niagara/ModVectorFieldFormat.h"
 #include "PerPlatform/ModPerPlatformBuilder.h"
 #include "Physics/ModPhysicsBuilder.h"
 #include "SkeletalMesh/ModSkeletalMeshBuilder.h"
@@ -24,6 +25,7 @@
 #include "Misc/EngineVersion.h"
 #include "ModDerivedData.h"
 #include "ModExternalBulk.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -110,6 +112,26 @@ void AudioSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
 	}
 }
 
+bool BuildVectorField(const FResourceSlot& Slot, const FModPlatformProfile&, FResourceArtifact& Out, FString& Error)
+{
+	VectorField::FGrid Grid;
+	TConstArrayView<uint8> Samples;
+	if (!VectorField::Read(Slot, Grid, Samples))
+	{
+		Error = TEXT("Invalid static vector field payload.");
+		return false;
+	}
+	// UVectorFieldStatic consumes one inline byte bulk during PostLoad.
+	// UE builds its own CPU layout before releasing the volume to the RHI.
+	FMemoryWriter Writer(Out.Bytes, true);
+	uint32 Flags = BULKDATA_ForceInlinePayload | BULKDATA_SingleUse;
+	int32 Bytes = Samples.Num();
+	int64 Offset = 0;
+	Writer << Flags << Bytes << Bytes << Offset;
+	Out.Bytes.Append(Samples.GetData(), Bytes);
+	return !Writer.IsError();
+}
+
 bool BuildFontFace(const FResourceSlot& Slot, const FModPlatformProfile&, FResourceArtifact& Out, FString& Error)
 {
 	TConstArrayView<uint8> File;
@@ -154,6 +176,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("Texture"), 7, BuildTexture, TextureSettings, AppendTextureMipKey},
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
+    {VectorField::Kind, VectorField::Version, BuildVectorField, nullptr},
     {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
     {TEXT("SkeletalMesh"), 3, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 3, BuildAudio, AudioSettings},
@@ -679,9 +702,9 @@ FString ComputePackageResourceKey(const FPortablePackage& Package, const FModPla
                                   uint64& SurfaceBytes, FString& Error)
 {
 	ResourceGraph::FResourcePlan Plan;
-	// Render targets have no pixel slot. Validate their descriptions before
-	// looking up any cached native package or complete artifact.
-	if (!CheckRenderTargets(Package, Profile, SurfaceBytes, Error) ||
+	// Check surface limits before a cache hit can bypass the device checks.
+	// A vector field needs a sampled volume, not a drawable render target.
+	if (!CheckSurfaceBudget(Package, Profile, SurfaceBytes, Error) ||
 	    !Plan.Prepare(Package.Resources, Profile, [] { return false; }, Error))
 	{
 		return {};
@@ -705,7 +728,7 @@ bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Pr
 		return ResourceGraph::Cancel(Error);
 	}
 	uint64 SurfaceBytes = 0;
-	if (!CheckRenderTargets(Package, Profile, SurfaceBytes, Error))
+	if (!CheckSurfaceBudget(Package, Profile, SurfaceBytes, Error))
 	{
 		return false;
 	}

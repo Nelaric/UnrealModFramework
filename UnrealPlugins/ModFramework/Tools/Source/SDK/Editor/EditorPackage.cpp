@@ -91,6 +91,8 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	const bool GenerateResources = fs::is_directory(Adapters) &&
 	                               std::ranges::any_of(fs::directory_iterator(Adapters), [](const auto& Entry)
 	                                                   { return fs::is_regular_file(Entry.path() / "GenerateSDK.h"); });
+	// This disposable host shares the installed editor executable with live
+	// projects, but none of their modules. Keep its build out of IDE reloads.
 	std::vector<std::string> Arguments{Path::PathToUtf8(UBT),
 	                                   "AuthoringSDKEditor",
 	                                   Editor.Platform,
@@ -99,6 +101,7 @@ void EditorPackage::BuildPlugin(const EditorBuild& Editor, const fs::path& Plugi
 	                                   "-Architecture=" + Editor.Architecture,
 	                                   "-NoEngineChanges",
 	                                   "-NoHotReload",
+	                                   "-NoHotReloadFromIDE",
 	                                   "-WaitMutex",
 	                                   "-NoUBTMakefiles",
 	                                   "-NoUBA",

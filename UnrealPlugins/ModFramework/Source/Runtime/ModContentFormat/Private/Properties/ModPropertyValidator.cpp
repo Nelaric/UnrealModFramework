@@ -8,6 +8,7 @@
 #include "Audio/ModAudioFormat.h"
 #include "Font/ModFontFaceFormat.h"
 #include "ModStaticMeshFormat.h"
+#include "Niagara/ModVectorFieldFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Serialization/MemoryReader.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
@@ -251,6 +252,87 @@ FStringView EnumValue(const FPortablePackage& Package, const FPropertySpan& Span
 		return {};
 	}
 	return Package.Names[Span.Relocations[0].Index];
+}
+
+bool CheckVectorField(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans, const FResourceSlot& Slot)
+{
+	VectorField::FGrid Grid;
+	TConstArrayView<uint8> Samples;
+	if (!VectorField::Read(Slot, Grid, Samples))
+	{
+		return false;
+	}
+
+	FIntVector Size = FIntVector::ZeroValue;
+	bool bCPU = false;
+	bool bBounds = false;
+	for (const FPropertySpan& Span : Spans)
+	{
+		if (Span.Number || Span.bSkipped)
+		{
+			continue;
+		}
+		const uint8* Data = Object.Data.GetData() + Span.Offset;
+		const FStringView Key = Span.Name;
+		if (Key.Equals(TEXT("SizeX"), ESearchCase::IgnoreCase) || Key.Equals(TEXT("SizeY"), ESearchCase::IgnoreCase) ||
+		    Key.Equals(TEXT("SizeZ"), ESearchCase::IgnoreCase))
+		{
+			if (Span.Type != TEXT("IntProperty") || Span.ArrayIndex || Span.Size != 4 || !Span.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			const int32 Axis = FChar::ToUpper(Key[4]) - TEXT('X');
+			Size[Axis] = FPlatformMemory::ReadUnaligned<int32>(Data);
+		}
+		else if (Key.Equals(TEXT("bAllowCPUAccess"), ESearchCase::IgnoreCase))
+		{
+			if (Span.Type != TEXT("BoolProperty") || Span.ArrayIndex || Span.Size || !Span.Relocations.IsEmpty())
+			{
+				return false;
+			}
+			bCPU = Span.bBoolValue;
+		}
+		else if (Key.Equals(TEXT("Intensity"), ESearchCase::IgnoreCase))
+		{
+			if (Span.Type != TEXT("FloatProperty") || Span.ArrayIndex || Span.Size != 4 ||
+			    !Span.Relocations.IsEmpty() || !FMath::IsFinite(FPlatformMemory::ReadUnaligned<float>(Data)))
+			{
+				return false;
+			}
+		}
+		else if (Key.Equals(TEXT("Bounds"), ESearchCase::IgnoreCase))
+		{
+			// Native FBox stores two double-precision vectors and a validity byte.
+			if (Span.Type != TEXT("StructProperty") || Span.Parameter != TEXT("Box") || Span.ArrayIndex ||
+			    Span.Size != 49 || !Span.Relocations.IsEmpty() || Data[48] != 1)
+			{
+				return false;
+			}
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Min = FPlatformMemory::ReadUnaligned<double>(Data + Axis * 8);
+				const double Max = FPlatformMemory::ReadUnaligned<double>(Data + (Axis + 3) * 8);
+				if (!FMath::IsFinite(Min) || !FMath::IsFinite(Max) || Min > Max || !FMath::IsFinite(Max - Min))
+				{
+					return false;
+				}
+			}
+			bBounds = true;
+		}
+	}
+	if (!bBounds || Size != Grid.Size || bCPU != (Grid.CPUAccess != 0))
+	{
+		return false;
+	}
+	// Reject non-finite half floats without converting or expanding the grid.
+	for (int32 Index = 0; Index < Samples.Num(); Index += 2)
+	{
+		if ((FPlatformMemory::ReadUnaligned<uint16>(Samples.GetData() + Index) & 0x7c00) == 0x7c00)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 bool CheckFontPolicy(const FPortablePackage& Package, const FPortableExport& Object,
@@ -531,6 +613,11 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 			continue;
 		}
 		const FResourceSlot& Slot = Package.Resources[Fixup.Index];
+		if (Slot.Kind == VectorField::Kind && !CheckVectorField(Object, Spans, Slot))
+		{
+			Error = TEXT("Invalid vector field dimensions, bounds, CPU policy or volume samples.");
+			return false;
+		}
 		if (Slot.Kind == TEXT("Physics") && !CheckCollisionMode(Package, Slot, Spans))
 		{
 			Error = TEXT("The body collision rule disagrees with its geometry.");

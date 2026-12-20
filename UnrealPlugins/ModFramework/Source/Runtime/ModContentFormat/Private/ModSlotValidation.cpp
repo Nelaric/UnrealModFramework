@@ -13,6 +13,7 @@
 #include "ModPerPlatformProperty.h"
 #include "ModStaticMeshFormat.h"
 #include "Niagara/ModNiagaraProgram.h"
+#include "Niagara/ModVectorFieldFormat.h"
 #include "Physics/ModPhysicsFormat.h"
 #include "Program/ModProgramData.h"
 #include "Properties/ModPropertyValidator.h"
@@ -597,6 +598,12 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		return Bus.Kind.Equals(Sound::SourceBusKind, ESearchCase::CaseSensitive) &&
 		       Bus.Version == Sound::SourceBusVersion && Bus.Dependencies.IsEmpty() && Reader.Resource(Resource) &&
 		       Reader.Peek() == INDEX_NONE;
+	}
+	if (Name == VectorField::Kind)
+	{
+		return !bTemplate && !Object.ScriptStart && Resource != INDEX_NONE &&
+		       Package.Resources[Resource].Kind.Equals(VectorField::Kind, ESearchCase::CaseSensitive) &&
+		       Reader.Resource(Resource) && Reader.Peek() == INDEX_NONE;
 	}
 	if (Name == FontFace::Kind && !bTemplate)
 	{

@@ -68,6 +68,12 @@ When packaging portable content, the author SDK generates UE's precompiled playb
 
 Existing portable packages that lack precompiled data need repackaging with the updated SDK. Fixed-target Blueprint declaration rules are unchanged.
 
+## Portable static vector fields
+
+Portable packages preserve the grid, bounds, intensity and CPU access setting of each static vector field (VectorFieldStatic). The game uses the original half-precision samples in grid order to create a 3D texture for particle systems. When the asset enables CPU access, UE also builds the CPU sampling array for the current platform.
+
+Before mounting, the game checks dimensions, data size, finite values, device support for 3D texture sampling and the memory budget. These checks also apply to cached packages. Loading needs no original `.fga` file. Mod authors need no platform or texture format settings.
+
 ## Portable fonts
 
 Portable packages retain UE's font loading policy. Inline fonts load with the FontFace asset. For lazy and streamed faces, the game writes separate `.ufont` files into the Mod's Pak. IoStore games read the same files from their companion Pak. Lazy loading preserves Slate's preprocessed glyph data. Streaming reads the original font bytes directly. The game needs no access to the author's font directory.

@@ -15,13 +15,13 @@ namespace ModContent
  */
 void CaptureRenderTargetLimits(FModPlatformProfile& Profile);
 
-/** @brief Checks native color targets against the captured device.
+/** @brief Checks render targets and vector volumes against the device.
  * @param Package Portable package with validated imports and tags.
  * @param Profile Immutable capabilities from the game thread.
  * @param Used Bytes already reserved by other packages in this Mod.
  * @param Error Receives the first unsupported target or layout.
  * @return True if the package requires no incompatible surfaces.
  */
-bool CheckRenderTargets(const FPortablePackage& Package, const FModPlatformProfile& Profile, uint64& Used,
+bool CheckSurfaceBudget(const FPortablePackage& Package, const FModPlatformProfile& Profile, uint64& Used,
                         FString& Error);
 } // namespace ModContent

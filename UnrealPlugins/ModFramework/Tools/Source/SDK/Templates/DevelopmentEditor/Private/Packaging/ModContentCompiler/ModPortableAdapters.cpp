@@ -8,6 +8,7 @@
 #include "Audio/ModAudioCompiler.h"
 #include "Font/ModFontFaceFormat.h"
 #include "Material/ModMaterialCompiler.h"
+#include "Niagara/ModVectorFieldFormat.h"
 #include "Physics/ModPhysicsCompiler.h"
 #include "SkeletalMesh/ModSkeletalMeshCompiler.h"
 #include "StaticMesh/ModStaticMeshCompiler.h"
@@ -23,16 +24,54 @@
 #include "Materials/MaterialInterface.h"
 #include "NavCollision.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "Serialization/BulkDataScopedLock.h"
 #include "Serialization/MemoryWriter.h"
 #include "Sound/SoundSourceBus.h"
 #include "Sound/SoundWave.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "VectorField/VectorFieldStatic.h"
 
 namespace Mod::Editor
 {
 namespace
 {
+bool CompileVectorField(UVectorFieldStatic& Field, FArchive& Properties,
+                        TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource, FString& Error)
+{
+	using namespace ModContent::VectorField;
+	FGrid Grid;
+	Grid.Size = FIntVector(Field.SizeX, Field.SizeY, Field.SizeZ);
+	Grid.CPUAccess = Field.bAllowCPUAccess ? 1u : 0u;
+	const int32 Bytes = Grid.DataSize();
+	if (Field.IsTemplate() || !Bytes || Field.SourceData.GetBulkDataSize() != Bytes || Field.SourceData.IsLocked())
+	{
+		Error = TEXT("Missing or invalid vector field grid for ") + Field.GetPathName();
+		return false;
+	}
+
+	// PostLoad may have discarded the bulk copy after uploading the volume.
+	// A read lock reloads the original half floats, including the fourth
+	// lane, even when the field does not keep a CPU sampling array.
+	ModContent::FResourceSlot Slot;
+	Slot.Kind = Kind;
+	Slot.Version = Version;
+	{
+		TBulkDataScopedReadLock<uint8> Samples(Field.SourceData);
+		if (!Samples.GetData() || Samples.Num() != Bytes)
+		{
+			Error = TEXT("Cannot read the vector field volume for ") + Field.GetPathName();
+			return false;
+		}
+		FMemoryWriter Writer(Slot.Input, true);
+		Grid.Serialize(Writer);
+		Slot.Input.Append(Samples.GetData(), Bytes);
+	}
+
+	Field.UObject::Serialize(Properties);
+	return !Properties.IsError() && AddResource(MoveTemp(Slot));
+}
+
 bool CompileFontFace(UFontFace& Face, FArchive& Properties, TFunctionRef<bool(ModContent::FResourceSlot&&)> AddResource,
                      FString& Error)
 {
@@ -90,6 +129,10 @@ bool TrySerializePortableResource(UObject& Object, FArchive& Properties,
 {
 	bHandled = true;
 	const UClass* Type = Object.GetClass();
+	if (Type == UVectorFieldStatic::StaticClass())
+	{
+		return CompileVectorField(*CastChecked<UVectorFieldStatic>(&Object), Properties, AddResource, Error);
+	}
 	if (Type == UFontFace::StaticClass())
 	{
 		return CompileFontFace(*CastChecked<UFontFace>(&Object), Properties, AddResource, Error);
