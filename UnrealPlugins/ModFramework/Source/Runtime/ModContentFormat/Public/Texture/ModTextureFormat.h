@@ -2,7 +2,7 @@
 /** @file ModTextureFormat.h
  * @brief Describes the raw mip stream shared by the portable texture
  * compiler and native texture builder.
- * @details The slot contains the fixed-width description followed by tightly
+ * @details The slot contains a bounded description followed by tightly
  * packed mip planes, largest first.
  * No RHI, platform tiling, bulk addresses or compression formats are
  * embedded in this stream.
@@ -26,14 +26,17 @@ inline constexpr uint32 HighQualityVersion = 3;
 /// High-quality color request for a streamable 2D pyramid.
 inline constexpr uint32 HighQualityStreamableVersion = 4;
 
-/** @brief Checks the version before decoding the fixed-width layout.
+/// Mip pyramid with signed asset bias and device group selection.
+inline constexpr uint32 ProfileVersion = 5;
+
+/** @brief Checks the version before decoding the mip layout.
  * @param SlotVersion Texture resource revision from the archive.
  * @return True for revisions using the shared raw mip protocol.
  */
 inline constexpr bool IsSupportedVersion(uint32 SlotVersion)
 {
 	return SlotVersion == ResidentVersion || SlotVersion == StreamableVersion || SlotVersion == HighQualityVersion ||
-	       SlotVersion == HighQualityStreamableVersion;
+	       SlotVersion == HighQualityStreamableVersion || SlotVersion == ProfileVersion;
 }
 
 /** @brief Identifies ordinary mip chains eligible for streaming.
@@ -110,7 +113,7 @@ struct FDescription
 	int32 Slices = 1;
 	/// Count of tightly packed mip layers.
 	int32 Levels = 0;
-	/// Number of highest resolution mips excluded by the asset.
+	/// Signed asset bias in version 5, otherwise the number of mips to strip.
 	int32 LodBias = 0;
 	/// Geometry of the mip planes.
 	EShape Shape = EShape::Plane;
@@ -129,16 +132,84 @@ struct FDescription
 	/// Vertical texture addressing mode, relevant to virtual borders only.
 	uint8 AddressY = 0;
 
-	/** @brief Transfers fixed-width fields in canonical order, excluding
-	 * structure padding.
+	/// Device profile group name. Empty for versions 1 through 4.
+	FString Group;
+	/// The asset permits streaming when supported by its target.
+	bool bStreamable = false;
+	/// Use a high precision color codec when available.
+	bool bHighQuality = false;
+	/// Respect the device group's choice to disable mip generation.
+	bool bInheritMips = false;
+	/// Inherit the group's load policy instead of an explicit asset override.
+	bool bInheritLoad = false;
+
+	/** @brief Transfers the native-independent mip header.
 	 * @param Ar Little-endian archive supplied by the compiler or builder.
-	 * @validation The reader checks all fields and payload sizes before using
-	 * pixel values.
+	 * @param SlotVersion Texture revision from the resource slot.
+	 * @validation Rejects unknown flags and invalid group identifiers.
 	 */
-	void Serialize(FArchive& Ar)
+	void Serialize(FArchive& Ar, uint32 SlotVersion)
 	{
 		Ar << Width << Height << Slices << Levels << LodBias << Shape << Usage << Format << Gamma;
 		Ar << TileSize << Border << AddressX << AddressY;
+		if (SlotVersion != ProfileVersion)
+		{
+			bStreamable = IsStreamableVersion(SlotVersion);
+			bHighQuality = IsHighQualityVersion(SlotVersion);
+			if (!IsSupportedVersion(SlotVersion) || LodBias < 0 || LodBias >= Levels)
+			{
+				Ar.SetError();
+			}
+			return;
+		}
+
+		// Texture groups are engine enum identifiers, never display names.
+		// Bound the name before reading any bytes or interning a symbol.
+		ANSICHAR Name[64]{};
+		if (Ar.IsSaving() && Group.Len() > static_cast<int32>(UE_ARRAY_COUNT(Name)))
+		{
+			Ar.SetError();
+			return;
+		}
+		uint8 Length = static_cast<uint8>(Group.Len());
+		uint8 Options =
+		    (bStreamable ? 1 : 0) | (bHighQuality ? 2 : 0) | (bInheritMips ? 4 : 0) | (bInheritLoad ? 8 : 0);
+		Ar << Options << Length;
+		if (Ar.IsError() || Options > 15 || !Length || Length > UE_ARRAY_COUNT(Name) || Levels < 2 ||
+		    Usage == EUsage::CPU)
+		{
+			Ar.SetError();
+			return;
+		}
+		if (Ar.IsSaving())
+		{
+			for (uint8 Index = 0; Index < Length; ++Index)
+			{
+				Name[Index] = static_cast<ANSICHAR>(Group[Index]);
+			}
+		}
+		Ar.Serialize(Name, Length);
+		for (uint8 Index = 0; Index < Length; ++Index)
+		{
+			const ANSICHAR C = Name[Index];
+			if (!((C >= 'A' && C <= 'Z') || (C >= 'a' && C <= 'z') || (C >= '0' && C <= '9') || C == '_'))
+			{
+				Ar.SetError();
+				return;
+			}
+		}
+		if (Ar.IsLoading())
+		{
+			Group = FString(Length, Name);
+			bStreamable = (Options & 1) != 0;
+			bHighQuality = (Options & 2) != 0;
+			bInheritMips = (Options & 4) != 0;
+			bInheritLoad = (Options & 8) != 0;
+		}
+		if (!Group.StartsWith(TEXT("TEXTUREGROUP_"), ESearchCase::CaseSensitive) || Group == TEXT("TEXTUREGROUP_MAX"))
+		{
+			Ar.SetError();
+		}
 	}
 
 	/** @brief Checks shape and dimension constraints before multiplying the
@@ -149,7 +220,7 @@ struct FDescription
 	bool HasValidDimensions() const
 	{
 		if (Width < 1 || Width > MaxEdge || Height < 1 || Height > MaxEdge || Slices < 1 || Slices > MaxSlices ||
-		    Levels < 1 || Levels > MaxLevels || LodBias < 0 || LodBias >= Levels)
+		    Levels < 1 || Levels > MaxLevels || (Group.IsEmpty() && (LodBias < 0 || LodBias >= Levels)))
 		{
 			return false;
 		}
@@ -217,12 +288,13 @@ inline bool IsHighQualityColor(const FDescription& Desc)
 /** @brief Checks whether the pyramid can have a streamed mip prefix.
  * @param Desc Portable texture metadata before target mip limits.
  * @return True for an ordinary power-of-two GPU plane with at least
- * two mip levels remaining after the authored LOD bias.
+ * two candidate mip levels before the host applies its bias.
  */
 inline bool IsStreamable(const FDescription& Desc)
 {
 	return Desc.HasValidDimensions() && Desc.Shape == EShape::Plane && Desc.Usage < EUsage::CPU && !Desc.TileSize &&
-	       Desc.Levels - Desc.LodBias >= 2 && FMath::IsPowerOfTwo(static_cast<uint32>(Desc.Width)) &&
+	       (Desc.Group.IsEmpty() ? Desc.Levels - Desc.LodBias : Desc.Levels) >= 2 &&
+	       FMath::IsPowerOfTwo(static_cast<uint32>(Desc.Width)) &&
 	       FMath::IsPowerOfTwo(static_cast<uint32>(Desc.Height));
 }
 } // namespace ModContent::Texture

@@ -257,7 +257,7 @@ bool StoreCpuImage(const FImage& Image, FDescription& Desc, TArray<uint8>& Input
 	Desc.Gamma = static_cast<uint8>(Image.GammaSpace);
 	Desc.Usage = EUsage::CPU;
 	FMemoryWriter Ar(Input, true);
-	Desc.Serialize(Ar);
+	Desc.Serialize(Ar, ResidentVersion);
 	if (Desc.Shape != EShape::Plane || !Desc.HasValidDimensions() ||
 	    Image.RawData.Num() > ModContent::MaxSectionSize - Ar.Tell())
 	{
@@ -268,7 +268,7 @@ bool StoreCpuImage(const FImage& Image, FDescription& Desc, TArray<uint8>& Input
 }
 
 bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips, FDescription& Desc,
-                   TArray<uint8>& Input)
+                   ModContent::FResourceSlot& Slot)
 {
 	if (Mips.IsEmpty())
 	{
@@ -278,17 +278,44 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 	Desc.Height = Mips[0].SizeY;
 	Desc.Slices = Mips[0].NumSlicesWithDepth;
 	Desc.Levels = Mips.Num();
-	Desc.LodBias = FMath::Clamp(Asset.LODBias, 0, Desc.Levels - 1);
 	Desc.Usage = UsageFor(Asset, Mips);
 	Desc.Format = static_cast<uint8>(RawLayout(Asset));
 	Desc.Gamma = static_cast<uint8>(Asset.SRGB ? EGammaSpace::sRGB : EGammaSpace::Linear);
+	Desc.bHighQuality = Asset.CompressionSettings == TC_BC7 && IsHighQualityColor(Desc);
+	if (Desc.Levels > 1)
+	{
+		const TArray<FString> Groups = UTextureLODSettings::GetTextureGroupNames();
+		if (!Groups.IsValidIndex(Asset.LODGroup))
+		{
+			return false;
+		}
+		// A negative asset bias can compensate for a positive bias on
+		// the player's device. Preserve both the sign and the full chain.
+		Desc.Group = Groups[Asset.LODGroup];
+		Desc.LodBias = Asset.LODBias;
+		Desc.bInheritMips = Asset.MipGenSettings == TMGS_FromTextureGroup;
+		Desc.bInheritLoad = Asset.MipLoadOptions == ETextureMipLoadOptions::Default;
+		Desc.bStreamable = IsStreamable(Desc) && !Asset.NeverStream && Asset.LODGroup != TEXTUREGROUP_UI &&
+		                   Asset.MipGenSettings != TMGS_NoMipmaps &&
+		                   Asset.MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
+		                   Asset.GetArchetype() == UTexture2D::StaticClass()->GetDefaultObject();
+		Slot.Version = ProfileVersion;
+	}
+	else
+	{
+		Slot.Version = Desc.bHighQuality ? HighQualityVersion : ResidentVersion;
+	}
 	if (!Desc.HasValidDimensions())
 	{
 		return false;
 	}
-
+	TArray<uint8>& Input = Slot.Input;
 	FMemoryWriter Ar(Input, true);
-	Desc.Serialize(Ar);
+	Desc.Serialize(Ar, Slot.Version);
+	if (Ar.IsError())
+	{
+		return false;
+	}
 	const int64 BytesPerPixel = ERawImageFormat::GetBytesPerPixel(RawLayout(Asset));
 	for (int32 Level = 0; Level < Mips.Num(); ++Level)
 	{
@@ -307,7 +334,7 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 	return !Ar.IsError();
 }
 
-bool PreparePlanes(UTexture& Asset, FDescription& Desc, TArray<uint8>& Input)
+bool PreparePlanes(UTexture& Asset, FDescription& Desc, ModContent::FResourceSlot& Slot)
 {
 	const bool bCpu = Asset.Availability == ETextureAvailability::CPU;
 	TArray<FImage> Sources;
@@ -317,7 +344,8 @@ bool PreparePlanes(UTexture& Asset, FDescription& Desc, TArray<uint8>& Input)
 	}
 	if (bCpu)
 	{
-		return StoreCpuImage(Sources[0], Desc, Input);
+		Slot.Version = ResidentVersion;
+		return StoreCpuImage(Sources[0], Desc, Slot.Input);
 	}
 	TArray<FImage> Composite;
 	if (UTexture* Normal = Asset.GetCompositeTexture(); Normal && Asset.CompositeTextureMode != CTM_Disabled)
@@ -353,7 +381,7 @@ bool PreparePlanes(UTexture& Asset, FDescription& Desc, TArray<uint8>& Input)
 	TArray<FCompressedImage2D> Mips;
 	return Compressor &&
 	       Compressor->BuildTexture(Sources, Composite, Settings, Asset.GetPathName(), Mips, Tail, Extra, nullptr) &&
-	       Tail == 0 && Extra == 0 && StoreMipChain(Asset, Mips, Desc, Input);
+	       Tail == 0 && Extra == 0 && StoreMipChain(Asset, Mips, Desc, Slot);
 }
 } // namespace TextureCompiler
 
@@ -435,24 +463,10 @@ bool CompileTexture(UObject& Object, FArchive& Properties, TFunctionRef<bool(Mod
 		Desc.AddressX = Texture2D->AddressX;
 		Desc.AddressY = Texture2D->AddressY;
 	}
-	if (!TextureCompiler::PreparePlanes(*Asset, Desc, Slot.Input))
+	if (!TextureCompiler::PreparePlanes(*Asset, Desc, Slot))
 	{
 		Error = TEXT("Unsupported or invalid texture source and mip settings for ") + Asset->GetPathName();
 		return false;
-	}
-	// Compression quality and mip streaming are independent requests.
-	// The target chooses its own codec and resident mip count.
-	const bool bStreamable = IsStreamable(Desc) && !Asset->NeverStream && Asset->LODGroup != TEXTUREGROUP_UI &&
-	                         Asset->MipGenSettings != TMGS_NoMipmaps &&
-	                         Asset->MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
-	                         Asset->GetArchetype() == UTexture2D::StaticClass()->GetDefaultObject();
-	if (Asset->CompressionSettings == TC_BC7 && IsHighQualityColor(Desc))
-	{
-		Slot.Version = bStreamable ? HighQualityStreamableVersion : HighQualityVersion;
-	}
-	else
-	{
-		Slot.Version = bStreamable ? StreamableVersion : ResidentVersion;
 	}
 	if (!AddResource(MoveTemp(Slot)))
 	{

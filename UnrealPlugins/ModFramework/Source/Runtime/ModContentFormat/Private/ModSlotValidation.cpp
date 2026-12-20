@@ -66,7 +66,6 @@ bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::ESh
 		return false;
 	}
 	const FResourceSlot& Slot = Package.Resources[Resource];
-	const bool bStreamable = Texture::IsStreamableVersion(Slot.Version);
 	if (Slot.Kind != TEXT("Texture") || !Texture::IsSupportedVersion(Slot.Version) ||
 	    (Slot.Version != Texture::ResidentVersion && !Slot.Dependencies.IsEmpty()) || !Reader.Resource(Resource))
 	{
@@ -84,10 +83,10 @@ bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::ESh
 	constexpr int32 Strides[] = {1, 4, 4, 8, 8, 16, 2, 2, 4};
 	FMemoryReader Source(Slot.Input, true);
 	Texture::FDescription Description;
-	Description.Serialize(Source);
+	Description.Serialize(Source, Slot.Version);
 	if (Source.IsError() || Description.Shape != Shape ||
-	    !(bStreamable ? Texture::IsStreamable(Description) : Description.HasValidDimensions()) ||
-	    (Texture::IsHighQualityVersion(Slot.Version) && !Texture::IsHighQualityColor(Description)) ||
+	    !(Description.bStreamable ? Texture::IsStreamable(Description) : Description.HasValidDimensions()) ||
+	    (Description.bHighQuality && !Texture::IsHighQualityColor(Description)) ||
 	    Description.Format >= UE_ARRAY_COUNT(Strides) ||
 	    Description.Gamma >= static_cast<uint8>(EGammaSpace::Invalid) || Description.Usage > Texture::EUsage::CPU)
 	{

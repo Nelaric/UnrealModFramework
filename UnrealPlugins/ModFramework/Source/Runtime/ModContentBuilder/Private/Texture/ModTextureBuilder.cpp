@@ -9,6 +9,7 @@
 #include "ModTextureBuilder.h"
 
 #include "ImageCore.h"
+#include "ImageCoreUtils.h"
 #include "ModExternalBulk.h"
 #include "ModTextureBlocks.h"
 #include "ModTexturePixels.h"
@@ -64,10 +65,9 @@ bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 		return false;
 	}
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
-	Desc.Serialize(Reader);
-	if (Reader.IsError() || !IsPixelLayoutValid(Desc) ||
-	    (IsHighQualityVersion(Slot.Version) && !IsHighQualityColor(Desc)) ||
-	    (IsStreamableVersion(Slot.Version) && !IsStreamable(Desc)))
+	Desc.Serialize(Reader, Slot.Version);
+	if (Reader.IsError() || !IsPixelLayoutValid(Desc) || (Desc.bHighQuality && !IsHighQualityColor(Desc)) ||
+	    (Desc.bStreamable && !IsStreamable(Desc)))
 	{
 		return false;
 	}
@@ -225,6 +225,45 @@ void WritePixels(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, con
 	}
 }
 
+// Cooked platforms skip group bias in UTextureLODSettings because
+// the cooker normally strips those mips before the native reader runs.
+bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, int32& First, FString& Error)
+{
+	if (Desc.Group.IsEmpty())
+	{
+		First = Desc.LodBias;
+		return true;
+	}
+	const FTextureGroupSettings* Group = Profile.TextureGroups.Find(Desc.Group);
+	if (!Group)
+	{
+		Error = TEXT("Unknown texture group in this device profile: ") + Desc.Group;
+		return false;
+	}
+	const bool bVirtual = Desc.TileSize != 0 && Profile.bVirtualTexturing;
+	if (!bVirtual && Desc.bInheritMips && Group->bNoMips)
+	{
+		Desc.Levels = 1;
+		First = 0;
+		Desc.bStreamable = false;
+		return true;
+	}
+	if (Desc.bInheritLoad && Group->bOnlyFirst)
+	{
+		Desc.bStreamable = false;
+	}
+
+	// The group restricts the top mip, not the bottom of the chain.
+	// Cinematic levels remain in the package for UE to manage at runtime.
+	const int32 MaxLod = FImageCoreUtils::GetMipCountFromDimensions(Desc.Width, Desc.Height, 0, false) - 1;
+	const int64 Bias = (bVirtual ? Group->VirtualBias : Group->Bias) + Desc.LodBias;
+	const int32 Min = bVirtual ? 0 : Group->MinLod;
+	const int32 Max = bVirtual ? Group->MaxVirtualLod : Group->MaxLod;
+	const int64 Wanted = FMath::Clamp<int64>(MaxLod - Bias, Min, Max);
+	First = FMath::Clamp(MaxLod - static_cast<int32>(Wanted), 0, Desc.Levels - 1);
+	return true;
+}
+
 int32 FirstResidentMip(const FMips& Mips, int32 First, EPixelFormat Format, int32 MinResidentMips)
 {
 	// Work in source mip indices. A bias or device limit can strip the
@@ -306,9 +345,11 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 	Writer << Reserved << Reserved;
 	const bool bCpu = Desc.Usage == EUsage::CPU;
 	const bool bCube = Desc.Shape == EShape::Cube || Desc.Shape == EShape::CubeArray;
-	int32 Width = bCpu ? 4 : Mips[First].Width;
-	int32 Height = bCpu ? 4 : Mips[First].Height;
-	uint32 Packed = Mips[First].Planes | (bCube ? 1u << 31 : 0u) | (bCpu ? 1u << 29 : 0u);
+	// Native headers describe the full pyramid. SerializeCooked resolves
+	// the loaded extent from the first retained mip or virtual tile set.
+	int32 Width = bCpu ? 4 : Desc.Width;
+	int32 Height = bCpu ? 4 : Desc.Height;
+	uint32 Packed = Desc.Slices | (bCube ? 1u << 31 : 0u) | (bCpu ? 1u << 29 : 0u);
 	Writer << Width << Height << Packed << Name;
 	if (bCpu)
 	{
@@ -354,6 +395,34 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 }
 } // namespace Texture
 
+bool AppendTextureMipKey(const FResourceSlot& Slot, const FModPlatformProfile& Profile, TArray<FString>& Fields,
+                         FString& Error)
+{
+	if (Slot.Version != Texture::ProfileVersion)
+	{
+		return true;
+	}
+	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
+	Texture::FDescription Desc;
+	Desc.Serialize(Reader, Slot.Version);
+	if (Reader.IsError() || !Desc.HasValidDimensions())
+	{
+		Error = TEXT("Invalid texture mip settings.");
+		return false;
+	}
+	int32 First;
+	if (!Texture::SelectDeviceMips(Profile, Desc, First, Error))
+	{
+		return false;
+	}
+	// All source fields are already hashed. A profile switch should only
+	// invalidate pyramids whose selected mip range or residency changed.
+	Fields.Add(LexToString(First));
+	Fields.Add(LexToString(Desc.Levels));
+	Fields.Add(LexToString(Desc.bStreamable && Profile.bTextureStreaming));
+	return true;
+}
+
 bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile, FResourceArtifact& Out, FString& Error)
 {
 	using namespace Texture;
@@ -366,7 +435,6 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 	}
 
 	const int32 Limit = Profile.MaxTextureDimension > 0 ? Profile.MaxTextureDimension : MaxEdge;
-	int32 First = Desc.LodBias;
 	// UTexture2D uses VT only when both the authored request and platform VTData are present.
 	// A target without virtual texturing builds the same source pyramid as conventional resident mips.
 	if (!Profile.bVirtualTexturing)
@@ -376,6 +444,12 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 		Desc.AddressX = 0;
 		Desc.AddressY = 0;
 	}
+	int32 First = 0;
+	if (!SelectDeviceMips(Profile, Desc, First, Error))
+	{
+		return false;
+	}
+	Mips.SetNum(Desc.Levels, EAllowShrinking::No);
 	if (Desc.TileSize != 0)
 	{
 		if (Desc.TileSize + Desc.Border * 2 > Limit)
@@ -396,14 +470,14 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 		Error = TEXT("No mip fits the running device's texture limit.");
 		return false;
 	}
-	const EPixelFormat Format = SelectFormat(Desc, Mips[First], Profile, IsHighQualityVersion(Slot.Version));
+	const EPixelFormat Format = SelectFormat(Desc, Mips[First], Profile, Desc.bHighQuality);
 	if (!Supports(Profile, Format))
 	{
 		Error = FString::Printf(TEXT("Required texture format %s is unavailable."), GetPixelFormatString(Format));
 		return false;
 	}
 
-	const int32 FirstInline = IsStreamableVersion(Slot.Version) && Profile.bTextureStreaming
+	const int32 FirstInline = Desc.bStreamable && Profile.bTextureStreaming
 	                              ? FirstResidentMip(Mips, First, Format, Profile.MinResidentTextureMips)
 	                              : First;
 

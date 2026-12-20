@@ -8,10 +8,13 @@
 #include "ContentStreaming.h"
 #include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
 #include "DynamicRHI.h"
 #include "Engine/RendererSettings.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureLODSettings.h"
 #include "GPUSkinPublicDefs.h"
 #include "GPUSkinVertexFactory.h"
 #include "HAL/IConsoleManager.h"
@@ -131,6 +134,32 @@ void CaptureStaticMeshStreaming(FModPlatformProfile& Profile, const FStreamingMa
 	}
 }
 
+void CaptureTextureGroups(FModPlatformProfile& Profile)
+{
+	const UDeviceProfile* Device = UDeviceProfileManager::Get().GetActiveProfile();
+	const UTextureLODSettings* Settings = Device ? Device->GetTextureLODSettings() : nullptr;
+	if (!Settings)
+	{
+		return;
+	}
+	const int64 Global = ReadProfileSetting(TEXT("r.GlobalTextureLODBias"), 0);
+	const int64 UI = ReadProfileSetting(TEXT("r.UITextureLODBias"), 0);
+	const TArray<FString> Names = UTextureLODSettings::GetTextureGroupNames();
+	for (int32 Index = 0; Index < Names.Num() && Settings->TextureLODGroups.IsValidIndex(Index); ++Index)
+	{
+		const FTextureLODGroup& Group = Settings->TextureLODGroups[Index];
+		FTextureGroupSettings& Entry = Profile.TextureGroups.Add(Names[Index]);
+		const int64 Extra = Global + (Index == TEXTUREGROUP_UI ? UI : 0);
+		Entry.Bias = Extra + Group.LODBias;
+		Entry.VirtualBias = Extra + Group.LODBias_VT;
+		Entry.MinLod = FMath::CeilLogTwo(FMath::Max(1, Group.MinLODSize));
+		Entry.MaxLod = FMath::CeilLogTwo(FMath::Max(1, Group.MaxLODSize));
+		Entry.MaxVirtualLod = Group.MaxLODSize_VT > 0 ? static_cast<int32>(FMath::CeilLogTwo(Group.MaxLODSize_VT)) : 31;
+		Entry.bNoMips = Group.MipGenSettings == TMGS_NoMipmaps;
+		Entry.bOnlyFirst = Group.MipLoadOptions == ETextureMipLoadOptions::OnlyFirstMip;
+	}
+}
+
 void CaptureRenderSettings(FModPlatformProfile& Profile)
 {
 	if (IsRunningDedicatedServer())
@@ -143,6 +172,7 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 		return;
 	}
 
+	CaptureTextureGroups(Profile);
 	Profile.RHI = GDynamicRHI->GetName();
 	Profile.MaxTextureDimension = static_cast<int32>(GetMax2DTextureDimension());
 	Profile.PixelFormats.Reserve(PF_MAX);

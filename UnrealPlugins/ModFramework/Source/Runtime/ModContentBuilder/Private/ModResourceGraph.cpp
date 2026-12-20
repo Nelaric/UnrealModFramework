@@ -116,6 +116,7 @@ struct FResourceBuilder
 	uint32 Revision;
 	bool (*Build)(const FResourceSlot&, const FModPlatformProfile&, FResourceArtifact&, FString&);
 	void (*AddSettings)(const FModPlatformProfile&, TArray<FString>&);
+	bool (*AddSlotSettings)(const FResourceSlot&, const FModPlatformProfile&, TArray<FString>&, FString&) = nullptr;
 
 	FString TargetKey(const FModPlatformProfile& Profile) const
 	{
@@ -132,7 +133,7 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), 6, BuildTexture, TextureSettings},
+    {TEXT("Texture"), 7, BuildTexture, TextureSettings, AppendTextureMipKey},
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
@@ -221,6 +222,10 @@ struct FResourcePlan
 					break;
 				}
 				TArray<FString> Fields{Targets[I], LexToString(Slot.Version), InputHash};
+				if (Builders[I].AddSlotSettings && !Builders[I].AddSlotSettings(Slot, Profile, Fields, Error))
+				{
+					return false;
+				}
 				Fields.Reserve(Fields.Num() + Slot.Dependencies.Num());
 				for (int32 Dependency : Slot.Dependencies)
 				{

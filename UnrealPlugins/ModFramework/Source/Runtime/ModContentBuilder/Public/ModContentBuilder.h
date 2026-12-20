@@ -14,6 +14,25 @@ struct FMaterialMapCatalog;
 struct FNiagaraMapCatalog;
 struct FRenderTargetLimits;
 
+/// Resolved device settings for one UE texture group.
+struct FTextureGroupSettings
+{
+	/// Asset-independent bias for ordinary mips.
+	int64 Bias = 0;
+	/// Asset-independent bias for virtual mips.
+	int64 VirtualBias = 0;
+	/// Minimum allowed top mip extent as a power of two.
+	int32 MinLod = 0;
+	/// Maximum allowed top mip extent as a power of two.
+	int32 MaxLod = 0;
+	/// Maximum virtual texture size as a power of two.
+	int32 MaxVirtualLod = 0;
+	/// Inherited mip generation disables physical mip chains.
+	bool bNoMips = false;
+	/// The group loads only the highest resolution mip.
+	bool bOnlyFirst = false;
+};
+
 /// Target facts captured from the host before worker dispatch.
 struct FModPlatformProfile
 {
@@ -39,6 +58,8 @@ struct FModPlatformProfile
 	TSharedPtr<const FRenderTargetLimits, ESPMode::ThreadSafe> RenderTargets;
 	/// Texture formats accepted by this running RHI.
 	TArray<FString> PixelFormats;
+	/// Active device group policies keyed by engine enum identifier.
+	TMap<FString, FTextureGroupSettings> TextureGroups;
 	/// Device texture extent limit.
 	int32 MaxTextureDimension = 0;
 	/// Desktop mesh protocol includes the optional mobile minimum LOD.

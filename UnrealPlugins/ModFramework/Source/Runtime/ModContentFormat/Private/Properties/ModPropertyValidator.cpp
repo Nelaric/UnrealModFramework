@@ -276,8 +276,15 @@ bool AllowsMipStreaming(const FPortablePackage& Package, const FPropertySpan& Sp
 bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExport& Object, const FResourceSlot& Slot,
                             TConstArrayView<FPropertySpan> Spans)
 {
-	const bool bStreamable = Texture::IsStreamableVersion(Slot.Version);
-	const bool bHighQuality = Texture::IsHighQualityVersion(Slot.Version);
+	FMemoryReader Reader(Slot.Input, true);
+	Texture::FDescription Description;
+	Description.Serialize(Reader, Slot.Version);
+	if (Reader.IsError())
+	{
+		return false;
+	}
+	const bool bStreamable = Description.bStreamable;
+	const bool bHighQuality = Description.bHighQuality;
 	if (bStreamable)
 	{
 		// Delta properties can omit NeverStream and LODGroup. Their
@@ -296,11 +303,41 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 	}
 	bool bVirtual = false;
 	bool bHasHighQualitySetting = false;
+	FStringView Group = TEXT("TEXTUREGROUP_World");
+	int32 AssetBias = 0;
+	bool bInheritLoad = true;
 	for (const FPropertySpan& Span : Spans)
 	{
 		if (Span.Number || Span.bSkipped)
 		{
 			continue;
+		}
+		if (Slot.Version == Texture::ProfileVersion)
+		{
+			if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase))
+			{
+				Group = TextureEnum(Package, Span, TEXT("ByteProperty"), TEXT("TextureGroup"));
+			}
+			else if (Span.Name.Equals(TEXT("LODBias"), ESearchCase::IgnoreCase))
+			{
+				if (Span.Type != TEXT("IntProperty") || Span.ArrayIndex || Span.Size != 4 ||
+				    !Span.Relocations.IsEmpty())
+				{
+					return false;
+				}
+				AssetBias = FPlatformMemory::ReadUnaligned<int32>(Object.Data.GetData() + Span.Offset);
+			}
+			else if (Span.Name.Equals(TEXT("MipLoadOptions"), ESearchCase::IgnoreCase))
+			{
+				const FStringView Mode =
+				    TextureEnum(Package, Span, TEXT("EnumProperty"), TEXT("ETextureMipLoadOptions"));
+				bInheritLoad = Mode == TEXT("ETextureMipLoadOptions::Default");
+				if (!bInheritLoad && Mode != TEXT("ETextureMipLoadOptions::OnlyFirstMip") &&
+				    Mode != TEXT("ETextureMipLoadOptions::AllMips"))
+				{
+					return false;
+				}
+			}
 		}
 		if (Span.Name.Equals(TEXT("VirtualTextureStreaming"), ESearchCase::IgnoreCase))
 		{
@@ -333,10 +370,13 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 			return false;
 		}
 	}
-	FMemoryReader Reader(Slot.Input, true);
-	Texture::FDescription Description;
-	Description.Serialize(Reader);
-	return !Reader.IsError() && bVirtual == (Description.TileSize != 0) && (!bHighQuality || bHasHighQualitySetting);
+	if (Slot.Version == Texture::ProfileVersion &&
+	    (Group != FStringView(Description.Group) || Description.LodBias != AssetBias ||
+	     Description.bInheritLoad != bInheritLoad))
+	{
+		return false;
+	}
+	return bVirtual == (Description.TileSize != 0) && (!bHighQuality || bHasHighQualitySetting);
 }
 
 bool AllowsMeshStreaming(const FPortablePackage& Package, const FPortableExport& Object,
