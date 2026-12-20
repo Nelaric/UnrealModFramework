@@ -64,6 +64,7 @@
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionPanner.h"
+#include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionSign.h"
 #include "Materials/MaterialExpressionSine.h"
 #include "Materials/MaterialExpressionSquareRoot.h"
@@ -876,7 +877,7 @@ private:
 		FTextureChoice Samples;
 		bool bParticle = false;
 		int32 Uniform = INDEX_NONE;
-		int32 UV = INDEX_NONE;
+		FUVRoots UV;
 
 		bool Sampled() const
 		{
@@ -1032,6 +1033,9 @@ private:
 	{
 		int32 Scale = INDEX_NONE;
 		int32 Offset = INDEX_NONE;
+		int32 Speed = INDEX_NONE;
+		int32 Controls = INDEX_NONE;
+		bool bFractional = false;
 	};
 
 	int32 UVPair(int32 Input)
@@ -1064,23 +1068,43 @@ private:
 	{
 		if (Op == EOperation::Add || Op == EOperation::Subtract)
 		{
+			// One independent clock term is representable per sample.
+			// Negating a wrapped speed would move the wrap discontinuity.
+			if (Left.Speed != INDEX_NONE && Right.Speed != INDEX_NONE)
+			{
+				return false;
+			}
+			if (Op == EOperation::Subtract && Right.bFractional)
+			{
+				return false;
+			}
+			Out.Speed = UVSum(Op, Left.Speed, Right.Speed);
+			Out.Controls = Left.Speed != INDEX_NONE ? Left.Controls : Right.Controls;
+			Out.bFractional = Left.bFractional || Right.bFractional;
+			if (Out.Controls != INDEX_NONE && Out.Speed == INDEX_NONE)
+			{
+				return false;
+			}
 			Out.Scale = UVSum(Op, Left.Scale, Right.Scale);
 			Out.Offset = UVSum(Op, Left.Offset, Right.Offset);
 			return (Out.Scale != INDEX_NONE || (Left.Scale == INDEX_NONE && Right.Scale == INDEX_NONE)) &&
 			       (Out.Offset != INDEX_NONE || (Left.Offset == INDEX_NONE && Right.Offset == INDEX_NONE));
 		}
-		if (Op == EOperation::Multiply && Left.Scale == INDEX_NONE)
+		if (Op == EOperation::Multiply && Left.Scale == INDEX_NONE && Left.Speed == INDEX_NONE)
 		{
 			Swap(Left, Right);
 		}
 		// Reject products of two varying inputs and division by UV0.
-		if (Right.Scale != INDEX_NONE || Right.Offset == INDEX_NONE)
+		if (Right.Scale != INDEX_NONE || Right.Speed != INDEX_NONE || Right.Offset == INDEX_NONE || Left.bFractional)
 		{
 			return false;
 		}
 		Out.Scale = Binary(Op, Left.Scale, Right.Offset);
 		Out.Offset = Binary(Op, Left.Offset, Right.Offset);
-		return (Left.Scale == INDEX_NONE || Out.Scale != INDEX_NONE) &&
+		Out.Speed = Binary(Op, Left.Speed, Right.Offset);
+		Out.Controls = Left.Controls;
+		return (Left.Speed == INDEX_NONE || Out.Speed != INDEX_NONE) &&
+		       (Left.Scale == INDEX_NONE || Out.Scale != INDEX_NONE) &&
 		       (Left.Offset == INDEX_NONE || Out.Offset != INDEX_NONE);
 	}
 
@@ -1095,6 +1119,7 @@ private:
 	{
 		FCoordinates Branches[5];
 		bool bVarying = false;
+		bool bMotion = false;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			const auto* Pin = Switch.Pins[I];
@@ -1105,10 +1130,12 @@ private:
 					return false;
 				}
 				bVarying |= Branches[I].Scale != INDEX_NONE;
+				bMotion |= Branches[I].Speed != INDEX_NONE;
+				Out.bFractional |= Branches[I].bFractional;
 			}
 		}
-		FNode Scale, Offset;
-		Scale.Op = Offset.Op = Switch.Op;
+		FNode Scale, Offset, Speed, Controls;
+		Scale.Op = Offset.Op = Speed.Op = Controls.Op = Switch.Op;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			if (Switch.Pins[I] && Switch.Pins[I]->Expression)
@@ -1118,10 +1145,28 @@ private:
 				{
 					Scale.Inputs[I] = UVPair(Branches[I].Scale);
 				}
+				if (bMotion)
+				{
+					Speed.Inputs[I] = UVPair(Branches[I].Speed);
+					Controls.Inputs[I] = UVPair(Branches[I].Controls);
+					if (Speed.Inputs[I] == INDEX_NONE || Controls.Inputs[I] == INDEX_NONE)
+					{
+						return false;
+					}
+				}
 				if (Offset.Inputs[I] == INDEX_NONE || (bVarying && Scale.Inputs[I] == INDEX_NONE))
 				{
 					return false;
 				}
+			}
+		}
+		if (bMotion)
+		{
+			Out.Speed = Append(Speed);
+			Out.Controls = Append(Controls);
+			if (Out.Speed == INDEX_NONE || Out.Controls == INDEX_NONE)
+			{
+				return false;
 			}
 		}
 		Out.Scale = bVarying ? Append(Scale) : INDEX_NONE;
@@ -1131,11 +1176,30 @@ private:
 
 	bool PanUV(const UMaterialExpressionPanner& Pan, int32 Level, FCoordinates& Out)
 	{
-		if (!Pan.Time.Expression || (!Pan.Coordinate.Expression && Pan.ConstCoordinate))
+		if (!Pan.Coordinate.Expression && Pan.ConstCoordinate)
 		{
 			return false;
 		}
-		const int32 Time = ExpressionIndex(Pan.Time, EPin::Operand);
+		const UMaterialExpressionTime* Clock = nullptr;
+		if (Pan.Time.Expression)
+		{
+			TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+			const auto* Source = Forward(Pan.Time, FunctionInput_Scalar);
+			if (Source && FullOutput(*Source))
+			{
+				Clock = Exact<UMaterialExpressionTime>(Source->Expression);
+			}
+			if (Clock)
+			{
+				if (Clock->bOverride_Period && Clock->Period != 0.f)
+				{
+					return false;
+				}
+				Consumed.Add(Clock);
+			}
+		}
+		const bool bFrameTime = !Pan.Time.Expression || (Clock && !Clock->bOverride_Period);
+		const int32 Time = bFrameTime ? INDEX_NONE : Clock ? Scalar(0.f) : ExpressionIndex(Pan.Time, EPin::Operand);
 		int32 Speed;
 		if (Pan.Speed.Expression)
 		{
@@ -1147,14 +1211,9 @@ private:
 			const int32 X = Scalar(Pan.SpeedX);
 			Speed = Binary(EOperation::Append, X, Scalar(Pan.SpeedY));
 		}
-		if (!Widths.IsValidIndex(Time) || Widths[Time] != 1 || Speed == INDEX_NONE)
+		if (Speed == INDEX_NONE)
 		{
 			return false;
-		}
-		int32 Delta = Binary(EOperation::Multiply, Time, Speed);
-		if (Pan.bFractionalPart)
-		{
-			Delta = Unary(EOperation::Frac, Delta);
 		}
 		FCoordinates Base;
 		if (Pan.Coordinate.Expression)
@@ -1172,7 +1231,28 @@ private:
 				return false;
 			}
 		}
-		return Delta != INDEX_NONE && CombineUV(EOperation::Add, Base, {INDEX_NONE, Delta}, Out);
+		if (bFrameTime)
+		{
+			if (Base.Speed != INDEX_NONE)
+			{
+				return false;
+			}
+			Out = Base;
+			Out.Speed = Speed;
+			Out.bFractional = Pan.bFractionalPart;
+			const int32 ClockType = Scalar(Clock && Clock->bIgnorePause ? 1.f : 0.f);
+			Out.Controls = Binary(EOperation::Append, ClockType, Scalar(Pan.bFractionalPart ? 1.f : 0.f));
+			return Out.Controls != INDEX_NONE;
+		}
+		if (!Widths.IsValidIndex(Time) || Widths[Time] != 1)
+		{
+			return false;
+		}
+		const int32 Delta = Unary(Pan.bFractionalPart ? EOperation::Frac : EOperation::Periodic,
+		                          Binary(EOperation::Multiply, Time, Speed));
+		FCoordinates Uniform;
+		Uniform.Offset = Delta;
+		return Delta != INDEX_NONE && CombineUV(EOperation::Add, Base, Uniform, Out);
 	}
 
 	bool ReadUV(const FExpressionInput& Input, float Default, int32 Level, FCoordinates& Out)
@@ -1253,13 +1333,13 @@ private:
 		return Widths.IsValidIndex(Out.Offset) && (Widths[Out.Offset] == 1 || Widths[Out.Offset] == 2);
 	}
 
-	bool SampleUV(const UMaterialExpressionTextureSample& Sample, int32& Root)
+	bool SampleUV(const UMaterialExpressionTextureSample& Sample, FUVRoots& Root)
 	{
 		if (!Sample.Coordinates.Expression)
 		{
 			return true;
 		}
-		if (const int32* Existing = Graph.Current->UVRoots.Find(&Sample))
+		if (const auto* Existing = Graph.Current->UVRoots.Find(&Sample))
 		{
 			Root = *Existing;
 			return true;
@@ -1284,9 +1364,17 @@ private:
 		}
 		const int32 Scale = UVPair(Terms.Scale);
 		const int32 Offset = UVPair(Terms.Offset);
-		Root = Binary(EOperation::Append, Scale, Offset);
+		Root.Transform = Binary(EOperation::Append, Scale, Offset);
+		if (Terms.Speed != INDEX_NONE)
+		{
+			Root.Motion = Binary(EOperation::Append, Terms.Speed, Terms.Controls);
+			if (Root.Motion == INDEX_NONE)
+			{
+				return false;
+			}
+		}
 		Graph.Current->UVRoots.Add(&Sample, Root);
-		return Root != INDEX_NONE;
+		return Root.Transform != INDEX_NONE;
 	}
 
 	// Intern reads by both their texture and their instance parameter.
@@ -1331,7 +1419,8 @@ private:
 	{
 		FTextureRoute& Route = Program.Routes[Role];
 		Route.Choice = Selection.Samples;
-		Program.UV[Role] = Selection.UV;
+		Program.UV[Role] = Selection.UV.Transform;
+		Program.UV[TextureRoleCount + Role] = Selection.UV.Motion;
 		uint16 Sources[FTextureChoice::Count];
 		const int32 Count = Route.Choice.Localize(Samples.Num(), Sources);
 		if (!Count)
@@ -1607,6 +1696,7 @@ private:
 		const FTextureChoice* Choices[5]{};
 		bool bHasUniform = false;
 		bool bHasUV = false;
+		bool bHasMotion = false;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			const auto* Pin = Switch.Pins[I];
@@ -1622,46 +1712,53 @@ private:
 			}
 			Choices[I] = &Value.Samples;
 			bHasUniform |= Value.Uniform != INDEX_NONE;
-			bHasUV |= Value.UV != INDEX_NONE;
+			bHasUV |= Value.UV.Transform != INDEX_NONE;
+			bHasMotion |= Value.UV.Motion != INDEX_NONE;
 		}
 
 		Out = Branches[0];
 		Out.Samples.Combine(Switch.Axis(), Choices);
-		if (bHasUV)
+		// Use an identity transform and zero velocity on unconnected
+		// coordinate inputs. Unconnected switch pins inherit the default.
+		auto Select = [&](int32 FUVRoots::*Field, int32& Fallback, float Scale)
 		{
 			FNode Transform;
 			Transform.Op = Switch.Op;
 			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 			{
-				if (Choices[I])
+				if (!Choices[I])
 				{
-					if (Branches[I].UV == INDEX_NONE && IdentityUV == INDEX_NONE)
-					{
-						IdentityUV = Literal(EOperation::RGBA, FLinearColor(1.f, 1.f, 0.f, 0.f));
-						if (IdentityUV == INDEX_NONE)
-						{
-							return false;
-						}
-					}
-					Transform.Inputs[I] = Branches[I].UV == INDEX_NONE ? IdentityUV : Branches[I].UV;
+					continue;
 				}
+				const int32 Input = Branches[I].UV.*Field;
+				if (Input == INDEX_NONE && Fallback == INDEX_NONE)
+				{
+					Fallback = Literal(EOperation::RGBA, FLinearColor(Scale, Scale, 0.f, 0.f));
+					if (Fallback == INDEX_NONE)
+					{
+						return false;
+					}
+				}
+				Transform.Inputs[I] = Input == INDEX_NONE ? Fallback : Input;
 			}
-			// Color and alpha, or the three ORM channels, can use separate
-			// switch nodes. Share their root when the UV choices agree.
-			Out.UV = Nodes.IndexOfByPredicate(
+			// Share equivalent switches across color and alpha or packed ORM.
+			int32& Root = Out.UV.*Field;
+			Root = Nodes.IndexOfByPredicate(
 			    [&Transform](const FNode& Existing)
 			    {
 				    return Existing.Op == Transform.Op &&
 				           !FMemory::Memcmp(Existing.Inputs, Transform.Inputs, sizeof(Transform.Inputs));
 			    });
-			if (Out.UV == INDEX_NONE)
+			if (Root == INDEX_NONE)
 			{
-				Out.UV = Append(Transform);
+				Root = Append(Transform);
 			}
-			if (Out.UV == INDEX_NONE)
-			{
-				return false;
-			}
+			return Root != INDEX_NONE;
+		};
+		if ((bHasUV && !Select(&FUVRoots::Transform, IdentityUV, 1.f)) ||
+		    (bHasMotion && !Select(&FUVRoots::Motion, StillUV, 0.f)))
+		{
+			return false;
 		}
 		if (!bHasUniform)
 		{
@@ -2708,6 +2805,7 @@ private:
 	TArray<FTextureAlternative> Samples;
 	int32 ZeroTime = INDEX_NONE;
 	int32 IdentityUV = INDEX_NONE;
+	int32 StillUV = INDEX_NONE;
 	uint8 SamplerMask = 0;
 	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;

@@ -395,6 +395,11 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	}
 	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
+		const int32 Motion = Program.UV[TextureRoleCount + Role];
+		if (Motion != INDEX_NONE && (Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Motion)))
+		{
+			return false;
+		}
 		if (Program.UV[Role] != INDEX_NONE &&
 		    (!Recipe || !(Recipe->TextureRoles() & (1u << Role)) || !Program.Nodes.IsValidIndex(Program.UV[Role]) ||
 		     (!Role && Program.BaseUsesAtlas() &&
@@ -659,6 +664,7 @@ int32 Arity(EOperation Op)
 	case EOperation::Floor:
 	case EOperation::Ceil:
 	case EOperation::Frac:
+	case EOperation::Periodic:
 	case EOperation::Sign:
 	case EOperation::Trunc:
 	case EOperation::Length:
@@ -984,6 +990,10 @@ bool Unary(const FNode& Node, const FSample& Input, bool bVectorLeaf, FSample& O
 		case EOperation::Ceil:
 			Result = FMath::CeilToFloat(X);
 			break;
+		case EOperation::Periodic:
+			// UE inlines constants and applies PeriodicHint in a live preshader.
+			Result = Input.bDynamic ? X - FMath::TruncToFloat(X) : X;
+			break;
 		case EOperation::Frac:
 			Result = X - FMath::FloorToFloat(X);
 			break;
@@ -1187,11 +1197,19 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
-	for (const int32 Root : Program.UV)
+	for (int32 I = 0; I < UVControlCount; ++I)
 	{
-		if (Root != INDEX_NONE && (Values[Root].Width != 4 || Values[Root].Steps > MaxExpressionSteps))
+		const int32 Root = Program.UV[I];
+		if (Root == INDEX_NONE)
 		{
-			Error = TEXT("Invalid UV scale and offset expression.");
+			continue;
+		}
+		const auto& Value = Values[Root];
+		const auto IsFlag = [](float X) { return X == 0.f || X == 1.f; };
+		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps ||
+		    (I >= TextureRoleCount && (!IsFlag(Value.Value.B) || !IsFlag(Value.Value.A))))
+		{
+			Error = TEXT("Invalid UV scale, offset or panner controls.");
 			return false;
 		}
 	}

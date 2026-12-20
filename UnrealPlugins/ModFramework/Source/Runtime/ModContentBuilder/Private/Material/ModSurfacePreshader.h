@@ -27,6 +27,6 @@ namespace ModContent::MaterialMaps
  */
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
-                              TArray<uint8>& AtlasCode, TArray<uint8> (&UVCode)[SurfaceIR::TextureRoleCount],
+                              TArray<uint8>& AtlasCode, TArray<uint8> (&UVCode)[SurfaceIR::UVControlCount],
                               FString& Error);
 } // namespace ModContent::MaterialMaps

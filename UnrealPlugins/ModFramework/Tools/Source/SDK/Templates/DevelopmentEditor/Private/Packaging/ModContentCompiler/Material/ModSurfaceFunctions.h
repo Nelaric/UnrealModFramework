@@ -16,6 +16,21 @@ class UMaterialFunctionInterface;
 /// Author-side lowering of material graphs to portable surface expressions.
 namespace Mod::Editor::SurfaceCompilation
 {
+/// Uniform roots shared by all channels of one sample in a call.
+struct FUVRoots
+{
+	/// XY scale and ZW offset applied before panning.
+	int32 Transform = INDEX_NONE;
+	/// XY velocity and clock flags, absent for fixed coordinates.
+	int32 Motion = INDEX_NONE;
+
+	/** @brief Checks whether two channels use identical UV expressions.
+	 * @param Other Another channel of the same sample.
+	 * @return True for matching transform and motion roots.
+	 */
+	bool operator==(const FUVRoots& Other) const = default;
+};
+
 /// A single call with its own input bindings and cached numeric results.
 struct FInvocation
 {
@@ -28,7 +43,7 @@ struct FInvocation
 	/// Local numeric results, shared by the outputs of this call only.
 	TMap<const UMaterialExpression*, int32> Indices;
 	/// UV0 transforms shared by the output pins of a texture sample.
-	TMap<const UMaterialExpression*, int32> UVRoots;
+	TMap<const UMaterialExpression*, FUVRoots> UVRoots;
 	/// Global sample IDs for atlas reads evaluated in this invocation.
 	TMap<const UMaterialExpression*, uint16> AtlasSamples;
 	/// Formal input to caller pin, including unconnected optional pins.

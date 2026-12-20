@@ -15,6 +15,9 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionIf.h"
+#include "Materials/MaterialExpressionPanner.h"
+#include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -73,9 +76,10 @@ FGuid SurfaceIdentity(const UMaterial& Base, uint8 SamplerMask)
 	// Invalidate both the generated package and the shader map when a
 	// sample's compile-time parameters change, even with an unchanged base.
 	FString Key = Base.GetPathName();
-	for (const TCHAR* Name : UVParameters)
+	for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 	{
-		Key += FString::Printf(TEXT("|UV0*%s.RG+%s.BA"), Name, Name);
+		Key += FString::Printf(TEXT("|UV0*%s.RG+%s.BA|Pan(%s.RG,GameTime/RealTime,Frac)"), UVParameters[Role],
+		                       UVParameters[Role], UVParameters[TextureRoleCount + Role]);
 	}
 	if (SamplerMask & AtlasSampler)
 	{
@@ -114,8 +118,9 @@ UMaterialExpressionVectorParameter* CoordinateVector(UMaterial& Material, const 
 
 // Only the coefficients vary between Mods. Leave interpolation,
 // derivatives, virtual page lookup and texture addressing to UE.
-UMaterialExpression* TransformUV(UMaterial& Material, const TCHAR* Name)
+UMaterialExpression* TransformUV(UMaterial& Material, int32 Role)
 {
+	const TCHAR* Name = UVParameters[Role];
 	const FString Prefix(Name);
 	auto* UV = AddNode<UMaterialExpressionTextureCoordinate>(Material, Prefix + TEXT("_UV0"));
 	auto* Values = CoordinateVector(Material, Name, FLinearColor(1.f, 1.f, 0.f, 0.f));
@@ -131,12 +136,39 @@ UMaterialExpression* TransformUV(UMaterial& Material, const TCHAR* Name)
 	auto* Sum = AddNode<UMaterialExpressionAdd>(Material, Prefix + TEXT("_Sum"));
 	Sum->A.Connect(0, Product);
 	Sum->B.Connect(0, Offset);
-	return Sum;
+
+	// Keep the clocks in the shader. UE supplies both current and previous
+	// frame times and freezes only the game clock while paused.
+	auto* Motion = CoordinateVector(Material, UVParameters[TextureRoleCount + Role], FLinearColor(0, 0, 0, 0));
+	auto* Game = AddNode<UMaterialExpressionTime>(Material, Prefix + TEXT("_GameTime"));
+	auto* Real = AddNode<UMaterialExpressionTime>(Material, Prefix + TEXT("_RealTime"));
+	Real->bIgnorePause = true;
+	auto* Clock = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Clock"));
+	Clock->A.Connect(3, Motion);
+	Clock->ConstB = 0.5f;
+	Clock->ALessThanB.Connect(0, Game);
+	Clock->AGreaterThanB.Connect(0, Real);
+
+	auto Pan = [&](const TCHAR* Suffix, bool bFractional)
+	{
+		auto* Node = AddNode<UMaterialExpressionPanner>(Material, Prefix + Suffix);
+		Node->Time.Connect(0, Clock);
+		Node->Speed.Connect(0, Motion);
+		Node->Coordinate.Connect(0, Sum);
+		Node->bFractionalPart = bFractional;
+		return Node;
+	};
+	auto* Result = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Motion"));
+	Result->A.Connect(4, Motion);
+	Result->ConstB = 0.5f;
+	Result->ALessThanB.Connect(0, Pan(TEXT("_Pan"), false));
+	Result->AGreaterThanB.Connect(0, Pan(TEXT("_PanFrac"), true));
+	return Result;
 }
 
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
-	static_assert(UE_ARRAY_COUNT(UVParameters) == UE_ARRAY_COUNT(Samples));
+	static_assert(UE_ARRAY_COUNT(UVParameters) == 2 * UE_ARRAY_COUNT(Samples));
 	UMaterialExpression* Coordinates[UE_ARRAY_COUNT(Samples)]{};
 	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
 	{
@@ -146,7 +178,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		else if (Recipe.TextureRoles() & (1u << Role))
 		{
-			Coordinates[Role] = TransformUV(Material, UVParameters[Role]);
+			Coordinates[Role] = TransformUV(Material, Role);
 		}
 	}
 	uint8 Bound = 0;

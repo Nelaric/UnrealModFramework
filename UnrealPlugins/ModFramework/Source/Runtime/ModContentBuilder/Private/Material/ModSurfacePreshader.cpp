@@ -179,6 +179,12 @@ private:
 			Input.Width = WriteSwizzle(Mask);
 			return true;
 		}
+		case EOpcode::Fractional:
+			if (!Input.bDynamic)
+			{
+				return true;
+			}
+			break;
 		case EOpcode::Length:
 			// UE lowers scalar length and distance directly to Abs,
 			// avoiding precision loss from squaring before taking a root.
@@ -374,6 +380,8 @@ private:
 			return QueueUnary(Index, EOpcode::Floor);
 		case EOperation::Ceil:
 			return QueueUnary(Index, EOpcode::Ceil);
+		case EOperation::Periodic:
+			return QueueUnary(Index, EOpcode::Fractional);
 		case EOperation::Frac:
 			return QueueUnary(Index, EOpcode::Frac);
 		case EOperation::Sign:
@@ -424,7 +432,7 @@ private:
 
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
-                              TArray<uint8>& AtlasCode, TArray<uint8> (&UVCode)[SurfaceIR::TextureRoleCount],
+                              TArray<uint8>& AtlasCode, TArray<uint8> (&UVCode)[SurfaceIR::UVControlCount],
                               FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
@@ -457,19 +465,19 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 		Error = TEXT("Surface preshader exceeds its expression budget or has invalid operands.");
 		return false;
 	}
-	TArray<uint8> UV[SurfaceIR::TextureRoleCount];
-	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	TArray<uint8> UV[SurfaceIR::UVControlCount];
+	for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
 	{
 		// The selected atlas computes its own coordinates. The same
 		// color role may use a transformed ordinary image at another quality.
-		if ((Role || !Coordinates.IsSet()) && Surface.UV[Role] != INDEX_NONE &&
+		if ((Role % SurfaceIR::TextureRoleCount || !Coordinates.IsSet()) && Surface.UV[Role] != INDEX_NONE &&
 		    !Compiler.CompileTransform(Surface.UV[Role], UV[Role]))
 		{
 			Error = TEXT("Invalid texture coordinate transform.");
 			return false;
 		}
 	}
-	for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
+	for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
 	{
 		UVCode[Role] = MoveTemp(UV[Role]);
 	}
