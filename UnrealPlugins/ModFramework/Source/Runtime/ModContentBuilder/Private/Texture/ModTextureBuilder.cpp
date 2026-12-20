@@ -11,6 +11,7 @@
 #include "ImageCore.h"
 #include "ImageCoreUtils.h"
 #include "ModExternalBulk.h"
+#include "ModRenderTargetBuilder.h"
 #include "ModTextureBlocks.h"
 #include "ModTexturePixels.h"
 #include "ModVirtualTexture.h"
@@ -28,7 +29,8 @@ static_assert(ERawImageFormat::BGRA8 == BGRA8Format);
 
 bool IsPixelLayoutValid(const FDescription& Desc)
 {
-	if (!Desc.HasValidDimensions() || Desc.Format >= ERawImageFormat::MAX ||
+	if (!Desc.HasValidDimensions() || (Desc.bHighQuality && !IsHighQualityColor(Desc)) ||
+	    (Desc.bStreamable && !IsStreamable(Desc)) || Desc.Format >= ERawImageFormat::MAX ||
 	    Desc.Gamma >= static_cast<uint8>(EGammaSpace::Invalid))
 	{
 		return false;
@@ -66,8 +68,7 @@ bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 	}
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
 	Desc.Serialize(Reader, Slot.Version);
-	if (Reader.IsError() || !IsPixelLayoutValid(Desc) || (Desc.bHighQuality && !IsHighQualityColor(Desc)) ||
-	    (Desc.bStreamable && !IsStreamable(Desc)))
+	if (Reader.IsError() || !IsPixelLayoutValid(Desc))
 	{
 		return false;
 	}
@@ -90,25 +91,43 @@ bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 	return Cursor == Slot.Input.Num();
 }
 
-bool Supports(const FModPlatformProfile& Profile, EPixelFormat Format)
+bool Supports(const FModPlatformProfile& Profile, const FDescription& Desc, int32 First, EPixelFormat Format)
 {
-	return Profile.PixelFormats.Contains(GPixelFormats[Format].Name);
+	if (!Profile.PixelFormats.Contains(GPixelFormats[Format].Name))
+	{
+		return false;
+	}
+	if (!Desc.Layout().IsLayered())
+	{
+		return true;
+	}
+
+	using EFlags = EPixelFormatCapabilities;
+	EFlags Required = EFlags::TextureSample;
+	Required |= Desc.Shape == EShape::Volume ? EFlags::Texture3D : EFlags::Texture2D;
+	if (Desc.Levels - First > 1)
+	{
+		Required |= EFlags::TextureMipmaps;
+	}
+	return Profile.RenderTargets && EnumHasAllFlags(Profile.RenderTargets->Flags[Format], Required);
 }
 
-EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const FModPlatformProfile& Profile,
-                          bool bHighQuality)
+EPixelFormat SelectFormat(const FDescription& Desc, int32 First, const FModPlatformProfile& Profile)
 {
+	const bool bHighQuality = Desc.bHighQuality;
+	const int32 Width = FMath::Max(1, Desc.Width >> First);
+	const int32 Height = FMath::Max(1, Desc.Height >> First);
 	if (Desc.Usage != EUsage::CPU)
 	{
 		switch (Desc.Format)
 		{
 		case ERawImageFormat::G8:
 			if (Desc.Usage == EUsage::Scalar && Desc.Shape != EShape::Volume &&
-			    (Desc.TileSize || ((Top.Width | Top.Height) & 3) == 0) && Supports(Profile, PF_BC4))
+			    (Desc.TileSize || ((Width | Height) & 3) == 0) && Supports(Profile, Desc, First, PF_BC4))
 			{
 				return PF_BC4;
 			}
-			if (Supports(Profile, PF_G8))
+			if (Supports(Profile, Desc, First, PF_G8))
 			{
 				return PF_G8;
 			}
@@ -129,20 +148,20 @@ EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const F
 	}
 
 	// For VT only physical tile alignment matters. Ordinary resources also need an aligned top mip.
-	if ((Desc.TileSize || ((Top.Width | Top.Height) & 3) == 0) && Desc.Shape != EShape::Volume)
+	if ((Desc.TileSize || ((Width | Height) & 3) == 0) && Desc.Shape != EShape::Volume)
 	{
 		if (Desc.Usage == EUsage::Normal)
 		{
-			if (Profile.bDxt5Normals && Supports(Profile, PF_DXT5))
+			if (Profile.bDxt5Normals && Supports(Profile, Desc, First, PF_DXT5))
 			{
 				return PF_DXT5;
 			}
 			const bool bMobile = Profile.Platform == TEXT("IOS") || Profile.Platform == TEXT("Android");
-			if (!bMobile && !Profile.bDxt5Normals && Supports(Profile, PF_BC5))
+			if (!bMobile && !Profile.bDxt5Normals && Supports(Profile, Desc, First, PF_BC5))
 			{
 				return PF_BC5;
 			}
-			if (Supports(Profile, PF_ASTC_4x4))
+			if (Supports(Profile, Desc, First, PF_ASTC_4x4))
 			{
 				return PF_ASTC_4x4;
 			}
@@ -151,7 +170,7 @@ EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const F
 		{
 			// Prefer high precision blocks where the running RHI supports
 			// them. All other devices consume the same original pixels.
-			if (bHighQuality && Supports(Profile, PF_BC7))
+			if (bHighQuality && Supports(Profile, Desc, First, PF_BC7))
 			{
 				return PF_BC7;
 			}
@@ -159,14 +178,14 @@ EPixelFormat SelectFormat(const FDescription& Desc, const FMipView& Top, const F
 			const EPixelFormat Etc = Desc.Usage == EUsage::RGBA ? PF_ETC2_RGBA : PF_ETC2_RGB;
 			for (EPixelFormat Candidate : {bHighQuality ? PF_ASTC_4x4 : Dxt, bHighQuality ? Dxt : PF_ASTC_4x4, Etc})
 			{
-				if (Supports(Profile, Candidate))
+				if (Supports(Profile, Desc, First, Candidate))
 				{
 					return Candidate;
 				}
 			}
 		}
 	}
-	return Supports(Profile, PF_B8G8R8A8) ? PF_B8G8R8A8 : PF_R8G8B8A8;
+	return Supports(Profile, Desc, First, PF_B8G8R8A8) ? PF_B8G8R8A8 : PF_R8G8B8A8;
 }
 
 int64 EncodedSize(EPixelFormat Format, const FMipView& Mip)
@@ -227,7 +246,8 @@ void WritePixels(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, con
 
 // Cooked platforms skip group bias in UTextureLODSettings because
 // the cooker normally strips those mips before the native reader runs.
-bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, int32& First, FString& Error)
+bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, int32& First, bool& bSingleLevel,
+                      FString& Error)
 {
 	if (Desc.Group.IsEmpty())
 	{
@@ -243,7 +263,9 @@ bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, in
 	const bool bVirtual = Desc.TileSize != 0 && Profile.bVirtualTexturing;
 	if (!bVirtual && Desc.bInheritMips && Group->bNoMips)
 	{
-		Desc.Levels = 1;
+		// Pick the largest fitting image before discarding the rest.
+		// A volume may fit in X and Y but still be too deep.
+		bSingleLevel = true;
 		First = 0;
 		Desc.bStreamable = false;
 		return true;
@@ -264,25 +286,97 @@ bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, in
 	return true;
 }
 
-int32 FirstResidentMip(const FMips& Mips, int32 First, EPixelFormat Format, int32 MinResidentMips)
+/// The native writer and the cache key must agree on every selected mip.
+struct FResolvedMips
 {
-	// Work in source mip indices. A bias or device limit can strip the
-	// whole streaming prefix, but cannot reduce the required inline tail.
-	const int32 LastStart = Mips.Num() - FMath::Max(1, MinResidentMips);
-	const FPixelFormatInfo& Info = GPixelFormats[Format];
-	int32 Level = First;
-	while (Level < LastStart)
+	int32 First = 0;
+	int32 FirstInline = 0;
+	EPixelFormat Format = PF_Unknown;
+};
+
+bool ResolveMips(const FModPlatformProfile& Profile, FDescription& Desc, FResolvedMips& Out, FString& Error)
+{
+	// A target without virtual texturing builds the original pyramid
+	// as conventional resident mips.
+	if (!Profile.bVirtualTexturing)
 	{
-		// Each possible top mip must be a whole number of device blocks.
-		// The selected format already meets this condition at First.
-		const FMipView& Next = Mips[Level + 1];
-		if (Next.Width % Info.BlockSizeX || Next.Height % Info.BlockSizeY)
-		{
-			break;
-		}
-		++Level;
+		Desc.TileSize = 0;
+		Desc.Border = 0;
+		Desc.AddressX = 0;
+		Desc.AddressY = 0;
 	}
-	return Level;
+	bool bSingleLevel = false;
+	if (!SelectDeviceMips(Profile, Desc, Out.First, bSingleLevel, Error))
+	{
+		return false;
+	}
+
+	const FMipLayout Layout = Desc.Layout();
+	int32 Limit = Profile.MaxTextureDimension > 0 ? Profile.MaxTextureDimension : MaxEdge;
+	int32 Layers = MaxSlices;
+	int32 MipLimit = MaxLevels;
+	bool bStream = Profile.bTextureStreaming && Desc.bStreamable;
+	if (Layout.IsLayered())
+	{
+		const FRenderTargetLimits* Caps = Profile.RenderTargets.Get();
+		if (!Caps)
+		{
+			Error = TEXT("No device limits for layered texture resources.");
+			return false;
+		}
+		MipLimit = Caps->MipCount;
+		if (Desc.Shape == EShape::Volume)
+		{
+			// The volume only needs sampling support, not a 3D render target.
+			Limit = Caps->SampledVolumeEdge;
+			bStream &= Profile.bVolumeTextureStreaming;
+		}
+		else
+		{
+			Layers = Caps->ArrayLayers;
+			if (Desc.Slices > Layers)
+			{
+				Error = FString::Printf(TEXT("A texture array needs %d layers. The device supports %d."), Desc.Slices,
+				                        Layers);
+				return false;
+			}
+			bStream &= Profile.bTextureArrayStreaming;
+		}
+	}
+	if (Desc.TileSize)
+	{
+		if (Desc.TileSize + Desc.Border * 2 > Limit)
+		{
+			Error = TEXT("This target cannot sample the required virtual texture tiles.");
+			return false;
+		}
+	}
+	else if (Desc.Usage != EUsage::CPU)
+	{
+		Out.First = Layout.FirstFitting(Out.First, Desc.Levels, Limit, Layers, MipLimit, bSingleLevel);
+		if (Out.First >= Desc.Levels)
+		{
+			Error = TEXT("No mip fits the running device's texture limits.");
+			return false;
+		}
+		if (bSingleLevel)
+		{
+			Desc.Levels = Out.First + 1;
+		}
+	}
+
+	Out.Format = SelectFormat(Desc, Out.First, Profile);
+	if (!Supports(Profile, Desc, Out.First, Out.Format))
+	{
+		Error = FString::Printf(TEXT("Required texture format %s is unavailable for this texture shape."),
+		                        GetPixelFormatString(Out.Format));
+		return false;
+	}
+	const FPixelFormatInfo& Info = GPixelFormats[Out.Format];
+	Out.FirstInline = bStream ? Layout.FirstResident(Out.First, Desc.Levels, Profile.MinResidentTextureMips,
+	                                                 Info.BlockSizeX, Info.BlockSizeY)
+	                          : Out.First;
+	return true;
 }
 
 bool WriteMip(FArchive& Writer, const FMipView& Mip, EPixelFormat Format, const FDescription& Desc, bool bDxt5Normals,
@@ -398,28 +492,25 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 bool AppendTextureMipKey(const FResourceSlot& Slot, const FModPlatformProfile& Profile, TArray<FString>& Fields,
                          FString& Error)
 {
-	if (Slot.Version != Texture::ProfileVersion)
-	{
-		return true;
-	}
 	FMemoryReaderView Reader(MakeMemoryView(Slot.Input));
 	Texture::FDescription Desc;
 	Desc.Serialize(Reader, Slot.Version);
-	if (Reader.IsError() || !Desc.HasValidDimensions())
+	if (Reader.IsError() || !Texture::IsPixelLayoutValid(Desc))
 	{
 		Error = TEXT("Invalid texture mip settings.");
 		return false;
 	}
-	int32 First;
-	if (!Texture::SelectDeviceMips(Profile, Desc, First, Error))
+	Texture::FResolvedMips Resolved;
+	if (!Texture::ResolveMips(Profile, Desc, Resolved, Error))
 	{
 		return false;
 	}
-	// All source fields are already hashed. A profile switch should only
-	// invalidate pyramids whose selected mip range or residency changed.
-	Fields.Add(LexToString(First));
+	// Include the selected result, so switches for unrelated texture
+	// types cannot invalidate an otherwise identical resource.
+	Fields.Add(LexToString(Resolved.First));
 	Fields.Add(LexToString(Desc.Levels));
-	Fields.Add(LexToString(Desc.bStreamable && Profile.bTextureStreaming));
+	Fields.Add(LexToString(Resolved.FirstInline));
+	Fields.Add(GetPixelFormatString(Resolved.Format));
 	return true;
 }
 
@@ -434,52 +525,15 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 		return false;
 	}
 
-	const int32 Limit = Profile.MaxTextureDimension > 0 ? Profile.MaxTextureDimension : MaxEdge;
-	// UTexture2D uses VT only when both the authored request and platform VTData are present.
-	// A target without virtual texturing builds the same source pyramid as conventional resident mips.
-	if (!Profile.bVirtualTexturing)
-	{
-		Desc.TileSize = 0;
-		Desc.Border = 0;
-		Desc.AddressX = 0;
-		Desc.AddressY = 0;
-	}
-	int32 First = 0;
-	if (!SelectDeviceMips(Profile, Desc, First, Error))
+	FResolvedMips Resolved;
+	if (!ResolveMips(Profile, Desc, Resolved, Error))
 	{
 		return false;
 	}
 	Mips.SetNum(Desc.Levels, EAllowShrinking::No);
-	if (Desc.TileSize != 0)
-	{
-		if (Desc.TileSize + Desc.Border * 2 > Limit)
-		{
-			Error = TEXT("This target cannot sample the required virtual texture tiles.");
-			return false;
-		}
-	}
-	else if (Desc.Usage != EUsage::CPU)
-	{
-		while (First < Mips.Num() && FMath::Max(Mips[First].Width, Mips[First].Height) > Limit)
-		{
-			++First;
-		}
-	}
-	if (!Mips.IsValidIndex(First))
-	{
-		Error = TEXT("No mip fits the running device's texture limit.");
-		return false;
-	}
-	const EPixelFormat Format = SelectFormat(Desc, Mips[First], Profile, Desc.bHighQuality);
-	if (!Supports(Profile, Format))
-	{
-		Error = FString::Printf(TEXT("Required texture format %s is unavailable."), GetPixelFormatString(Format));
-		return false;
-	}
-
-	const int32 FirstInline = Desc.bStreamable && Profile.bTextureStreaming
-	                              ? FirstResidentMip(Mips, First, Format, Profile.MinResidentTextureMips)
-	                              : First;
+	const int32 First = Resolved.First;
+	const int32 FirstInline = Resolved.FirstInline;
+	const EPixelFormat Format = Resolved.Format;
 
 	// Reserve a conservative bound for fixed metadata, per-level headers and the CPU placeholder
 	// before converting any expanded block tail to a 32-bit memory archive.

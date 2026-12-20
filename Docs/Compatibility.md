@@ -108,13 +108,17 @@ When UE mesh streaming is enabled, the game uses the mesh's per-platform overrid
 
 ## Portable textures
 
-Textures with multiple mip levels use version 5 resources. They retain the full mip chain, texture group and signed LOD bias. The game selects the highest resolution using the active device's group settings, size limits and global bias. For example, a group bias of 3 and an asset bias of −2 drop one mip from a 1024×512 texture, leaving 512×256 as the top level. Virtual textures use their group's separate virtual texture limits.
+Starting with revision 5, textures with multiple mip levels retain the full mip chain, texture group and signed LOD bias. The game selects the highest resolution using the active device's group settings, size limits and global bias. For example, a group bias of 3 and an asset bias of −2 drop one mip from a 1024×512 texture, leaving 512×256 as the top level. Virtual textures use their group's separate virtual texture limits.
 
-Textures that inherit mip generation from a group honor the device's no-mip setting. An explicit asset setting takes precedence. Versions 1 through 4 keep their original mip selection behavior.
+When a texture inherits a group that disables mip generation, the game keeps just the highest resolution the device can use. An explicit asset setting takes precedence. Revisions 1 through 4 keep their original bias values.
+
+Streamable 2D arrays and volume textures use revision 6. The game uses the device's streaming switches, texture group and minimum resident mip count to select high-resolution levels for on-demand loading. A request transfers one complete mip. Disabling streaming for a texture type keeps all selected levels resident. Textures in the UI group and assets marked Never Stream also stay resident.
+
+Every array mip retains every layer. Reducing resolution cannot reduce the layer count, so the game reports an error if an array exceeds the device limit. Volume width, height and depth halve at each level down to one. The game chooses the highest resolution that fits in all three dimensions. Streaming requires power-of-two width and height for both types and power-of-two depth for volumes. The array layer count can be any supported value.
 
 The archive carries the original mip pixels and the texture's compression intent. The game chooses a format supported by the active renderer. A high-quality color texture authored with UE's BC7 setting uses BC7 on compatible targets. For other targets the game chooses a supported alternative such as ASTC or ETC2, or keeps the pixels uncompressed when the block layout is unsuitable. No platform selection is needed in the author project.
 
-High-quality color textures use texture resource revision 3 for resident mips or virtual tiles and revision 4 for streamable mips. Existing revisions 1 and 2 remain readable. Lossy encoders can produce slightly different colors from the native UE cook.
+Revisions 1 and 2 and high-quality color textures from revisions 3 and 4 remain readable. Lossy encoders can produce slightly different colors from the native UE cook.
 
 ## Portable material expressions
 

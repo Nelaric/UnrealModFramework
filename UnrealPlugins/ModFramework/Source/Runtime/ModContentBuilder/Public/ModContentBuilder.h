@@ -114,6 +114,10 @@ struct FModPlatformProfile
 	bool bVirtualTexturing = false;
 	/// Whether the host streams high resolution texture mips.
 	bool bTextureStreaming = false;
+	/// The renderer allows streaming of complete 2D array levels.
+	bool bTextureArrayStreaming = false;
+	/// The renderer allows streaming of volume texture levels.
+	bool bVolumeTextureStreaming = false;
 	/// Minimum number of texture mips kept resident by the host.
 	int32 MinResidentTextureMips = 0;
 };

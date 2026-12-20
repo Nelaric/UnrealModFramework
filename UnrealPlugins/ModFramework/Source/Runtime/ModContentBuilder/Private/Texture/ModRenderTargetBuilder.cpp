@@ -68,22 +68,6 @@ bool HasColorView(const FPixelFormatInfo& Info)
 }
 } // namespace RenderTargets
 #endif
-/// No RHI or UObject references cross the worker boundary.
-struct FRenderTargetLimits
-{
-	int32 PlaneWidth = 0;
-	int32 PlaneHeight = 0;
-	int32 CubeEdge = 0;
-	int32 VolumeEdge = 0;
-	int32 SampledVolumeEdge = 0;
-	int32 ArrayLayers = 0;
-	int32 MipCount = 0;
-	uint64 ByteLimit = 0;
-	TArray<FString> Groups;
-	EPixelFormatCapabilities Flags[PF_MAX]{};
-	uint32 Strides[PF_MAX]{};
-};
-
 void CaptureRenderTargetLimits(FModPlatformProfile& Profile)
 {
 	check(IsInGameThread());
@@ -108,10 +92,15 @@ void CaptureRenderTargetLimits(FModPlatformProfile& Profile)
 	}
 	for (const FPixelFormatInfo& Info : GPixelFormats)
 	{
-		if (Info.Supported && Info.UnrealFormat != PF_Unknown && Info.BlockSizeX == 1 && Info.BlockSizeY == 1 &&
-		    Info.BlockSizeZ == 1 && Info.BlockBytes > 0)
+		if (!Info.Supported || Info.UnrealFormat == PF_Unknown || Info.BlockSizeZ != 1 || !Info.BlockBytes)
 		{
-			Limits->Flags[Info.UnrealFormat] = Info.Capabilities;
+			continue;
+		}
+		// Array samples can be block compressed. Render targets and
+		// vector fields still require a known uncompressed texel stride.
+		Limits->Flags[Info.UnrealFormat] = Info.Capabilities;
+		if (Info.BlockSizeX == 1 && Info.BlockSizeY == 1)
+		{
 #if PLATFORM_WINDOWS
 			if (!EnumHasAnyFlags(Info.Capabilities, EPixelFormatCapabilities::RenderTarget) &&
 			    RenderTargets::HasColorView(Info))
@@ -167,7 +156,7 @@ bool Supports(const Texture::FRenderTarget& Target, const FRenderTargetLimits& L
 	{
 		Required |= EFlags::TextureMipmaps;
 	}
-	return EnumHasAllFlags(Limits.Flags[Target.Format], Required);
+	return Limits.Strides[Target.Format] != 0 && EnumHasAllFlags(Limits.Flags[Target.Format], Required);
 }
 } // namespace RenderTargets
 
