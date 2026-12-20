@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 3,
-	"VersionName": "1.0.0-beta.3.0",
+	"Version": 4,
+	"VersionName": "1.0.0-beta.3",
 	"FriendlyName": "Mod Extensions - Lua",
 	"Description": "Standard Lua source Mods, sandboxed gameplay bindings and author SDK tools.",
 	"Category": "Mod Framework",
