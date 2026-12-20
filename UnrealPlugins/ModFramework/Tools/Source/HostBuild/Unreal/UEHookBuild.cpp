@@ -332,6 +332,8 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	{
 		Export.emplace_back("-MHTBootstrap");
 		Export.emplace_back("-NoUBA");
+		// A bootstrap UHT run skips MHT; never let it replace the outer makefile.
+		Export.emplace_back("-NoUBTMakefiles");
 		UBT.Run(Export, "bootstrap build");
 		return;
 	}
