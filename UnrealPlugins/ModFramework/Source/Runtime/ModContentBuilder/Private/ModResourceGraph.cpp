@@ -85,6 +85,7 @@ void SkeletalMeshSettings(const FModPlatformProfile& Profile, TArray<FString>& F
 	Fields.Add(LexToString(Profile.bNanite));
 	Fields.Add(LexToString(Profile.bRayTracing));
 	Fields.Add(LexToString(Profile.MaxSkinBones));
+	Fields.Add(LexToString(Profile.DefaultBoneInfluenceLimit));
 	Fields.Add(LexToString(Profile.bUnlimitedBoneInfluences));
 	Fields.Add(LexToString(Profile.UnlimitedInfluencesThreshold));
 	Fields.Add(LexToString(Profile.RecomputeTangents));
@@ -178,7 +179,7 @@ constexpr FResourceBuilder Builders[] = {
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {VectorField::Kind, VectorField::Version, BuildVectorField, nullptr},
     {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
-    {TEXT("SkeletalMesh"), 3, BuildSkeletalMesh, SkeletalMeshSettings},
+    {TEXT("SkeletalMesh"), 4, BuildSkeletalMesh, SkeletalMeshSettings},
     {TEXT("Audio"), 3, BuildAudio, AudioSettings},
     {FontFace::Kind, FontFace::Version, BuildFontFace, nullptr},
     {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
@@ -741,7 +742,7 @@ bool MaterializePackage(FPortablePackage& Package, const FModPlatformProfile& Pr
 	TArray<FResourceArtifact> Resources;
 	// Package keys describe the original graph and the target. Specialize
 	// only this materialization copy, before hashing native resource inputs.
-	return SkinLayout::FitBonePalettes(Package, Profile, IsCancelled, Error) &&
+	return SkinLayout::FitSkinLayout(Package, Profile, IsCancelled, Error) &&
 	       Plan.Prepare(Package.Resources, Profile, IsCancelled, Error) &&
 	       ResourceGraph::BuildResources(Plan, Package, Profile, IsCancelled, Resources, Error) &&
 	       ResourceGraph::ReplaceMarkers(Package, Resources, Bulk, IsCancelled, Error);

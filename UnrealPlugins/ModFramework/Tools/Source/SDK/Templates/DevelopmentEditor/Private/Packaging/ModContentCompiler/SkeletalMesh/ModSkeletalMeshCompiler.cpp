@@ -141,13 +141,19 @@ void WriteSkeletalProperties(USkeletalMesh& Mesh, FArchive& Ar)
 	Ar << Mesh.GetRefSkeleton() << bCooked;
 }
 
-template <typename T> bool WriteWeights(FSkinSourceWriter& Stream, const T& Vertex, int32 PaletteSize)
+template <typename T> uint8 InfluenceCount(const T& Vertex)
 {
 	uint8 Count = 0;
 	for (uint16 Weight : Vertex.InfluenceWeights)
 	{
 		Count += Weight != 0;
 	}
+	return Count;
+}
+
+template <typename T> bool WriteWeights(FSkinSourceWriter& Stream, const T& Vertex, int32 PaletteSize)
+{
+	const uint8 Count = InfluenceCount(Vertex);
 	Stream.Value(Count);
 	for (int32 Index = 0; Index < MAX_TOTAL_INFLUENCES; ++Index)
 	{
@@ -165,13 +171,30 @@ template <typename T> bool WriteWeights(FSkinSourceWriter& Stream, const T& Vert
 	return Count != 0 && !Stream.IsError();
 }
 
-bool WriteSection(FSkinSourceWriter& Stream, const FSkelMeshSection& Source, const SkinIR::FHeader& Header)
+bool WriteSection(FSkinSourceWriter& Stream, const FSkelMeshSection& Source, const FSkeletalMeshLODModel& Model,
+                  const SkinIR::FHeader& Header)
 {
 	SkinIR::FSection Record;
 	Record.Material = Source.MaterialIndex;
 	Record.Vertices = Source.NumVertices;
 	Record.Triangles = Source.NumTriangles;
 	Record.Influences = Source.MaxBoneInfluences;
+	// An override may bind more bones per vertex than the base mesh.
+	// Every profile shares the section's upper bound and buffer layout.
+	for (const auto& Profile : Model.SkinWeightProfiles)
+	{
+		const auto& Rows = Profile.Value.SkinWeights;
+		if (Source.NumVertices < 0 || Source.BaseVertexIndex > uint32(Rows.Num()) ||
+		    uint32(Source.NumVertices) > uint32(Rows.Num()) - Source.BaseVertexIndex)
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Source.NumVertices; ++Index)
+		{
+			Record.Influences =
+			    FMath::Max(Record.Influences, int32(InfluenceCount(Rows[Source.BaseVertexIndex + Index])));
+		}
+	}
 	Record.Flags = (Source.bRecomputeTangent ? SkinIR::Recompute : 0) | (Source.bCastShadow ? SkinIR::Shadows : 0) |
 	               (Source.bVisibleInRayTracing ? SkinIR::RayTracing : 0) | (Source.bDisabled ? SkinIR::Disabled : 0);
 	Record.Mask = static_cast<uint8>(Source.RecomputeTangentsVertexMaskChannel);
@@ -225,7 +248,7 @@ bool WriteGeometry(FSkinSourceWriter& Stream, const FSkeletalMeshLODModel& Model
 	for (const FSkelMeshSection& Section : Model.Sections)
 	{
 		if (Section.BaseVertexIndex != FirstVertex || Section.BaseIndex != FirstIndex ||
-		    !WriteSection(Stream, Section, Mesh))
+		    !WriteSection(Stream, Section, Model, Mesh))
 		{
 			return false;
 		}
@@ -405,12 +428,44 @@ bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourc
 		Error = TEXT("Skeletal mesh has invalid source LODs, skeleton or material slots.");
 		return false;
 	}
-	SkinIR::FStreaming Streaming;
-	const bool bStreamable = GatherSkinStreaming(Mesh, Header, Streaming);
-	SlotVersion = bStreamable ? SkinIR::StreamableVersion : SkinIR::Version;
-	if (bStreamable && !Streaming.Serialize(Stream, Header))
+	SkinIR::FMeshPolicy Policy;
+	const bool bStreamable = GatherSkinStreaming(Mesh, Header, Policy.Streaming);
+	bool bNeedsPolicy = false;
+	for (int32 Index = 0; Index < Header.LodCount; ++Index)
 	{
-		Error = TEXT("Invalid skeletal mesh LOD streaming limits.");
+		const FSkeletalMeshLODInfo* Info = Mesh.GetLODInfo(Index);
+		if (!Info)
+		{
+			Error = TEXT("Missing skeletal mesh LOD build settings.");
+			return false;
+		}
+		const int32 Limit = FMath::Clamp(Info->BuildSettings.BoneInfluenceLimit, 0, SkinIR::MaxVertexInfluences);
+		Policy.Influences[Index] = static_cast<uint8>(Limit);
+		// Rigid and already limited LODs need no new metadata unless
+		// another profile may increase their effective row width.
+		const FSkeletalMeshLODModel& Lod = Model.LODModels[Index];
+		int32 Width = 0;
+		for (const FSkelMeshSection& Section : Lod.Sections)
+		{
+			Width = FMath::Max(Width, Section.MaxBoneInfluences);
+		}
+		// The exact profile width is checked while writing each section.
+		// Use a conservative bound here to skip an extra profile scan.
+		if (!Lod.SkinWeightProfiles.IsEmpty())
+		{
+			Width = SkinIR::MaxVertexInfluences;
+		}
+		Policy.Width[Index] = static_cast<uint8>(Width);
+		bNeedsPolicy |= Width > (Limit ? Limit : 1);
+	}
+	SlotVersion = bStreamable ? SkinIR::StreamableVersion : SkinIR::Version;
+	if (bNeedsPolicy)
+	{
+		SlotVersion = bStreamable ? SkinIR::StreamableInfluenceVersion : SkinIR::InfluenceVersion;
+	}
+	if (!Policy.Serialize(Stream, Header, SlotVersion))
+	{
+		Error = TEXT("Invalid skeletal mesh streaming or bone influence limits.");
 		return false;
 	}
 	for (const FMeshBoneInfo& Bone : Mesh.GetRefSkeleton().GetRefBoneInfo())

@@ -29,6 +29,7 @@
 #include "RHIStrings.h"
 #include "RenderUtils.h"
 #include "ShaderCodeLibrary.h"
+#include "String/LexFromString.h"
 #include "Texture/ModRenderTargetBuilder.h"
 
 namespace ModContent
@@ -39,6 +40,59 @@ int32 ReadProfileSetting(const TCHAR* Name, int32 EngineDefault)
 {
 	const IConsoleVariable* Setting = IConsoleManager::Get().FindConsoleVariable(Name);
 	return Setting ? Setting->GetInt() : EngineDefault;
+}
+
+#if !WITH_EDITOR
+// Cooked FPerPlatform values drop their override maps. Recover the
+// exact platform first, then its group, from the merged engine config.
+FString RendererOverride(const TCHAR* Setting)
+{
+	FString Config;
+	if (!GConfig || GEngineIni.IsEmpty() ||
+	    !GConfig->GetString(TEXT("/Script/Engine.RendererSettings"), Setting, Config, GEngineIni))
+	{
+		return {};
+	}
+	const FString Platform(FPlatformProperties::IniPlatformName());
+	const TCHAR* Group = PLATFORM_DESKTOP ? TEXT("Desktop") : TEXT("Mobile");
+	FString Fallback;
+	TArray<FString> Entries;
+	Config.ParseIntoArray(Entries, TEXT("("), true);
+	for (const FString& Entry : Entries)
+	{
+		FString Pair;
+		FString Key;
+		FString Value;
+		if (!Entry.Split(TEXT(")"), &Pair, nullptr) || !Pair.Split(TEXT(","), &Key, &Value))
+		{
+			continue;
+		}
+		Key = Key.TrimStartAndEnd().TrimQuotes();
+		if (Key.Equals(Platform, ESearchCase::IgnoreCase))
+		{
+			return Value.TrimStartAndEnd();
+		}
+		if (Key.Equals(Group, ESearchCase::IgnoreCase))
+		{
+			Fallback = Value.TrimStartAndEnd();
+		}
+	}
+	return Fallback;
+}
+#endif
+
+int32 DefaultSkinInfluenceLimit()
+{
+	int32 Limit = FGPUBaseSkinVertexFactory::GetBoneInfluenceLimitForAsset(0);
+#if !WITH_EDITOR
+	const FString Override = RendererOverride(TEXT("DefaultBoneInfluenceLimit"));
+	int32 Value = 0;
+	if (!Override.IsEmpty() && LexTryParseString(Value, *Override))
+	{
+		Limit = Value;
+	}
+#endif
+	return Limit > 0 ? FMath::Min(Limit, int32(MAX_TOTAL_INFLUENCES)) : MAX_TOTAL_INFLUENCES;
 }
 
 void CaptureMeshSettings(FModPlatformProfile& Profile)
@@ -53,6 +107,7 @@ void CaptureMeshSettings(FModPlatformProfile& Profile)
 	// The native maximum already accounts for the project's per-platform
 	// limit, 8/16-bit bone indices and the compatibility override.
 	Profile.MaxSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
+	Profile.DefaultBoneInfluenceLimit = DefaultSkinInfluenceLimit();
 	Profile.bUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences();
 	Profile.UnlimitedInfluencesThreshold =
 	    ReadProfileSetting(TEXT("r.GPUSkin.UnlimitedBoneInfluencesThreshold"), EXTRA_BONE_INFLUENCES);
@@ -62,45 +117,11 @@ void CaptureMeshSettings(FModPlatformProfile& Profile)
 bool StreamSkeletalMeshLodsByDefault()
 {
 	const FPerPlatformBool& Setting = GetDefault<URendererSettings>()->bStreamSkeletalMeshLODs;
-	const FString Platform(FPlatformProperties::IniPlatformName());
 #if WITH_EDITOR
-	return Setting.GetValueForPlatform(FName(*Platform));
+	return Setting.GetValueForPlatform(FName(FPlatformProperties::IniPlatformName()));
 #else
-	// FPerPlatformBool drops its override map in a cooked game. Recover
-	// the host's exact platform and group from the merged engine config.
-	bool bDefault = Setting.GetValue();
-	FString Config;
-	if (!GConfig || GEngineIni.IsEmpty() ||
-	    !GConfig->GetString(TEXT("/Script/Engine.RendererSettings"), TEXT("bStreamSkeletalMeshLODs"), Config,
-	                        GEngineIni))
-	{
-		return bDefault;
-	}
-
-	const TCHAR* Group = PLATFORM_DESKTOP ? TEXT("Desktop") : TEXT("Mobile");
-	TArray<FString> Entries;
-	Config.ParseIntoArray(Entries, TEXT("("), true);
-	for (const FString& Entry : Entries)
-	{
-		// UE writes map entries as ("Platform", True).
-		FString Pair;
-		FString Key;
-		FString Value;
-		if (!Entry.Split(TEXT(")"), &Pair, nullptr) || !Pair.Split(TEXT(","), &Key, &Value))
-		{
-			continue;
-		}
-		Key = Key.TrimStartAndEnd().TrimQuotes();
-		if (Key.Equals(Platform, ESearchCase::IgnoreCase))
-		{
-			return Value.TrimStartAndEnd().ToBool();
-		}
-		if (Key.Equals(Group, ESearchCase::IgnoreCase))
-		{
-			bDefault = Value.TrimStartAndEnd().ToBool();
-		}
-	}
-	return bDefault;
+	const FString Override = RendererOverride(TEXT("bStreamSkeletalMeshLODs"));
+	return Override.IsEmpty() ? Setting.GetValue() : Override.ToBool();
 #endif
 }
 

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ModContentBuilder.h"
+#include "ModSkinInfluences.h"
 #include "SkeletalMesh/ModSkeletalMeshFormat.h"
 
 /// Geometry and deformation records share the same vertex remapping.
@@ -13,16 +14,27 @@ namespace ModContent::SkinLayout
 /// Non-owning slice of a validated little-endian input record.
 using FBytes = TConstArrayView<uint8>;
 
+static_assert(FInfluencePolicy::Maximum == SkeletalMeshIR::MaxVertexInfluences);
+
 /// Vertex rows contain a count byte and packed pairs of uint16 values.
 struct FWeightTable
 {
 	FBytes Bytes;
 	TArray<int32> Offsets;
 
-	FBytes Row(int32 Vertex) const
+	// Planning and emission must see identical rows. Fitting uses
+	// caller storage only when an input actually exceeds the limit.
+	FBytes Row(int32 Vertex, const FInfluencePolicy& Policy, FReducedWeights& Scratch) const
 	{
 		const int32 Offset = Offsets[Vertex];
-		return Bytes.Slice(Offset, 1 + 4 * Bytes[Offset]);
+		const int32 Count = Bytes[Offset];
+		const int32 Keep = Policy.Retained(Count);
+		if (Keep == Count)
+		{
+			return Bytes.Slice(Offset, 1 + 4 * Count);
+		}
+		Scratch.Reduce(Bytes.GetData() + Offset, Keep);
+		return FBytes(Scratch.Bytes, 1 + 4 * Keep);
 	}
 };
 
@@ -67,6 +79,7 @@ struct FAttribute
 struct FSourceLod
 {
 	SkeletalMeshIR::FLod Record;
+	FInfluencePolicy Influences;
 	FBytes BoneLists;
 	TArray<uint32> Indices;
 	TArray<int32> ImportMap;
@@ -160,7 +173,7 @@ bool WriteMorphs(FArchive& Writer, const FSourceLod& Lod, const FRemap& Remap, T
 bool RemapMorphExports(FPortablePackage& Package, int32 Owner, TConstArrayView<FRemap> Lods,
                        TFunctionRef<bool()> IsCancelled, FString& Error);
 
-/** @brief Fits skeletal mesh sections to the active renderer.
+/** @brief Fits vertex weights and bone palettes to the active renderer.
  * @param[in,out] Package Validated package copy for native materialization.
  * @param Profile Device capabilities used by the native builders.
  * @param IsCancelled Signals cancellation or timeout.
@@ -168,6 +181,6 @@ bool RemapMorphExports(FPortablePackage& Package, int32 Owner, TConstArrayView<F
  * @return True when all skeletal slots fit the target bone limit.
  * @post Discard the package copy on failure.
  */
-bool FitBonePalettes(FPortablePackage& Package, const FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled,
-                     FString& Error);
+bool FitSkinLayout(FPortablePackage& Package, const FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled,
+                   FString& Error);
 } // namespace ModContent::SkinLayout

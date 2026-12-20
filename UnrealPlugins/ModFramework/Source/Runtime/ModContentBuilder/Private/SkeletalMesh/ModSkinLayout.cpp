@@ -7,11 +7,15 @@
  */
 #include "ModSkinLayout.h"
 
+#include "GPUSkinPublicDefs.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
 namespace ModContent::SkinLayout
 {
+static_assert(FInfluencePolicy::Minimum == MAX_INFLUENCES_PER_STREAM &&
+              FInfluencePolicy::Fixed == EXTRA_BONE_INFLUENCES && FInfluencePolicy::Maximum == MAX_TOTAL_INFLUENCES);
+
 namespace
 {
 /// Rewritten records are subject to the same bounds as the imported mesh.
@@ -36,18 +40,45 @@ public:
 /// Only copy the unmodified ranges once, even when only the last LOD changes.
 struct FLayoutPass
 {
-	const int32 Limit;
+	const FModPlatformProfile& Target;
 	TFunctionRef<bool()> IsCancelled;
 	TArray<FRemap> Lods;
 	TArray<uint8> Output;
 	int32 Copied = 0;
 	bool bSplit = false;
 
-	FLayoutPass(int32 InLimit, TFunctionRef<bool()> InCancelled) : Limit(InLimit), IsCancelled(InCancelled)
+	FLayoutPass(const FModPlatformProfile& InTarget, TFunctionRef<bool()> InCancelled)
+	    : Target(InTarget), IsCancelled(InCancelled)
 	{
 	}
 
-	bool Rewrite(FBytes Input, const SkeletalMeshIR::FHeader& Mesh, FMemoryReaderView& Reader, FString& Error)
+	FInfluencePolicy Limits(uint8 AssetLimit, bool bHasProfiles) const
+	{
+		return FInfluencePolicy::ForLod(AssetLimit, Target.DefaultBoneInfluenceLimit, Target.bUnlimitedBoneInfluences,
+		                                Target.UnlimitedInfluencesThreshold, bHasProfiles);
+	}
+
+	// The native builder verifies every section against the declared
+	// bound. Avoid indexing vertex and cloth streams when even a fixed
+	// stride can hold all weights and no palette can require splitting.
+	bool Fits(const SkeletalMeshIR::FHeader& Mesh, const SkeletalMeshIR::FMeshPolicy& Policy) const
+	{
+		if (Mesh.BoneCount > Target.MaxSkinBones)
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Mesh.LodCount; ++Index)
+		{
+			if (Limits(Policy.Influences[Index], true).NeedsFit(Policy.Width[Index]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool Rewrite(FBytes Input, const SkeletalMeshIR::FHeader& Mesh, const SkeletalMeshIR::FMeshPolicy& Policy,
+	             FMemoryReaderView& Reader, FString& Error)
 	{
 		FLayoutWriter Writer(Output);
 		Lods.SetNum(Mesh.LodCount);
@@ -63,15 +94,34 @@ struct FLayoutPass
 			FRemap& Remap = Lods[Index];
 			Remap.OriginalVertices = Lod.Record.Vertices;
 			Remap.OriginalSections = Lod.Record.Sections;
-			if (!Lod.Sections.ContainsByPredicate([this](const FSourceSection& Section)
-			                                      { return Section.Bones.Num() > Limit; }))
+			// Only project validated rows. Select the fixed stride for a
+			// profile before counting bones for the triangle palette.
+			Lod.Influences = Limits(Policy.Influences[Index], !Lod.Profiles.IsEmpty());
+			if (!Lod.Influences.Limit)
+			{
+				Error = FString::Printf(TEXT("Skin weight profiles at LOD %d require a fixed vertex stride."), Index);
+				return false;
+			}
+			bool bRewrite = false;
+			for (FSourceSection& Section : Lod.Sections)
+			{
+				int32& Width = Section.Record.Influences;
+				if (Width > Policy.Width[Index])
+				{
+					Error = FString::Printf(TEXT("Skeletal section exceeds its influence bound at LOD %d."), Index);
+					return false;
+				}
+				bRewrite |= Section.Bones.Num() > Target.MaxSkinBones || Lod.Influences.NeedsFit(Width);
+				Width = Lod.Influences.Retained(Width);
+			}
+			if (!bRewrite)
 			{
 				continue;
 			}
 			// The first copy retains the header, streaming limits and parents.
 			Writer.Serialize(const_cast<uint8*>(Input.GetData()) + Copied, Start - Copied);
 			FLayout Layout;
-			if (!PlanLod(Lod, Limit, Layout, IsCancelled, Error) ||
+			if (!PlanLod(Lod, Target.MaxSkinBones, Layout, IsCancelled, Error) ||
 			    !WriteGeometry(Writer, Mesh, Lod, Layout, IsCancelled) ||
 			    !WriteMorphs(Writer, Lod, Layout.Remap, IsCancelled) || Writer.IsError())
 			{
@@ -101,21 +151,21 @@ bool FitSlot(FPortablePackage& Package, int32 Owner, FResourceSlot& Slot, FLayou
 {
 	FMemoryReaderView Reader(MakeArrayView(Slot.Input), true);
 	SkeletalMeshIR::FHeader Header;
-	SkeletalMeshIR::FStreaming Streaming;
-	const bool bStreamable = Slot.Version == SkeletalMeshIR::StreamableVersion;
-	if ((Slot.Version != SkeletalMeshIR::Version && !bStreamable) || Slot.Input.Num() > SkeletalMeshIR::MaxBytes ||
-	    !Header.Serialize(Reader) || (bStreamable && !Streaming.Serialize(Reader, Header)) || Pass.Limit <= 0 ||
+	SkeletalMeshIR::FMeshPolicy Policy;
+	if (Slot.Input.Num() > SkeletalMeshIR::MaxBytes || !Header.Serialize(Reader) ||
+	    !Policy.Serialize(Reader, Header, Slot.Version) || Pass.Target.MaxSkinBones <= 0 ||
 	    Header.BoneCount * 4 > Reader.TotalSize() - Reader.Tell())
 	{
 		Error = TEXT("Invalid skeletal mesh descriptor or device bone limit.");
 		return false;
 	}
-	if (Header.BoneCount <= Pass.Limit)
+	if (Pass.Fits(Header, Policy))
 	{
 		return true;
 	}
+	// Even a small skeleton may exceed the per-vertex influence limit.
 	Reader.Seek(Reader.Tell() + Header.BoneCount * 4);
-	if (!Pass.Rewrite(Slot.Input, Header, Reader, Error))
+	if (!Pass.Rewrite(Slot.Input, Header, Policy, Reader, Error))
 	{
 		return false;
 	}
@@ -144,8 +194,8 @@ bool FitSlot(FPortablePackage& Package, int32 Owner, FResourceSlot& Slot, FLayou
 }
 } // namespace
 
-bool FitBonePalettes(FPortablePackage& Package, const FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled,
-                     FString& Error)
+bool FitSkinLayout(FPortablePackage& Package, const FModPlatformProfile& Profile, TFunctionRef<bool()> IsCancelled,
+                   FString& Error)
 {
 	if (!Package.Resources.ContainsByPredicate([](const FResourceSlot& Slot)
 	                                           { return Slot.Kind == TEXT("SkeletalMesh"); }))
@@ -172,7 +222,7 @@ bool FitBonePalettes(FPortablePackage& Package, const FModPlatformProfile& Profi
 			{
 				continue;
 			}
-			FLayoutPass Pass(Profile.MaxSkinBones, IsCancelled);
+			FLayoutPass Pass(Profile, IsCancelled);
 			if (!FitSlot(Package, Index + 1, Slot, Pass, Error))
 			{
 				Error =

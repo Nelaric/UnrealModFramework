@@ -96,11 +96,15 @@ Version 2 uses four bytes per sample and requires a game that supports this vers
 
 ## Portable skeletal meshes
 
-Revision 2 resources retain every LOD. When UE mesh streaming is enabled, the game uses the mesh's per-platform overrides, then the assigned LOD settings asset, then the game's renderer default. Detailed LODs can stream from Pak or IoStore. The coarsest LOD always stays resident. With streaming disabled, all LODs stay resident. Single-LOD meshes and meshes with explicit residency or per-poly collision keep the fully resident revision 1 format.
+The game checks two limits separately. Each LOD uses its explicit bone influence limit per vertex or inherits the game's default for the current platform. The game can only use weights present in the asset. It cannot restore influences removed at import.
 
-The game fits each LOD to the renderer's bone limit per draw. Sections within that limit keep their layout. For larger sections the game removes unused bones, then splits draws in triangle order when necessary. Vertices shared by multiple draws retain their skin weights, alternate weight profiles, attributes, cloth mappings, morph deltas and material overrides. Existing revision 1 mesh resources use this path automatically.
+A vertex can retain up to 12 influences on supported devices. Fixed buffers hold at most eight. UE 5.6.1 applies alternate skin weight profiles at a fixed stride, so an LOD with profiles uses the available eight- or four-influence layout. If the renderer supports only variable rows, the game rejects that LOD with a diagnostic.
 
-Each draw must fit the bones referenced by the base weights and all alternate profiles. If even one triangle exceeds the limit, the game rejects the package with a diagnostic. Splitting can increase draw calls and vertex counts. The game preserves the number of bone influences per vertex.
+Only vertices above the effective limit lose influences. The game keeps the strongest weights, breaks ties in source order and normalizes the result. This can change how joints deform. The same rules apply to base weights and alternate profiles. The game then fits each section to the bone limit per draw. It removes unused bones from oversized sections and splits draws in triangle order when needed. Shared vertices retain the fitted weights, attributes, cloth mappings, morph deltas and material overrides. Splitting can increase draw calls and vertex counts. A single triangle must still fit the draw limit across all profiles.
+
+Meshes that need per-LOD influence settings use revision 3 for resident resources or revision 4 for streamable resources. Revision 1 and 2 resources remain readable. They retain their existing influence counts subject to device and buffer limits.
+
+When UE mesh streaming is enabled, the game uses the mesh's per-platform overrides, then the assigned LOD settings asset, then the game's renderer default. Detailed LODs can stream from Pak or IoStore. The coarsest LOD always stays resident. With streaming disabled, all LODs stay resident. Single-LOD meshes and meshes with explicit residency or per-poly collision also stay fully resident.
 
 ## Portable textures
 
