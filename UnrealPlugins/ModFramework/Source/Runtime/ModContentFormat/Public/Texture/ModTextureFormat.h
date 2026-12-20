@@ -3,7 +3,7 @@
  * @brief Describes the raw mip stream shared by the portable texture
  * compiler and native texture builder.
  * @details The slot contains a bounded description followed by tightly
- * packed mip planes, largest first.
+ * packed planes in block order, largest mip first in each block.
  * No RHI, platform tiling, bulk addresses or compression formats are
  * embedded in this stream.
  */
@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "ModTextureMipLayout.h"
+#include "ModVirtualBlockLayout.h"
 
 /// Platform-independent texture inputs for the Texture resource slot.
 namespace ModContent::Texture
@@ -32,10 +33,6 @@ enum class EUsage : uint8
 	CPU
 };
 
-/** @brief Largest portable texture edge in texels. The runtime also applies
- * its device limit.
- */
-inline constexpr int32 MaxEdge = 16384;
 /** @brief Largest layer count or volume depth, bounded before computing plane
  * lengths.
  */
@@ -43,14 +40,14 @@ inline constexpr int32 MaxSlices = 2048;
 /// Maximum number of resolution levels from MaxEdge down to one texel.
 inline constexpr int32 MaxLevels = 15;
 
-/** @brief Fixed-width metadata. Raw format and gamma use UE ImageCore's
+/** @brief Texture metadata. Raw format and gamma use UE ImageCore's
  * versioned, platform-neutral values.
  */
 struct FDescription
 {
-	/// Width in pixels at level zero.
+	/// Width of the largest block in pixels at level zero.
 	int32 Width = 0;
-	/// Height in pixels at level zero.
+	/// Height of the largest block in pixels at level zero.
 	int32 Height = 0;
 	/// Face count, array length or initial depth.
 	int32 Slices = 1;
@@ -85,6 +82,10 @@ struct FDescription
 	bool bInheritMips = false;
 	/// Inherit the group's load policy instead of an explicit asset override.
 	bool bInheritLoad = false;
+	/// A non-VT device should use only the top mip of the source.
+	bool bNoMips = false;
+	/// Per-cell mip ranges for a multi-block virtual texture.
+	FVirtualBlockLayout Blocks;
 
 	/** @brief Transfers the native-independent mip header.
 	 * @param Ar Little-endian archive supplied by the compiler or builder.
@@ -103,10 +104,11 @@ struct FDescription
 			return;
 		}
 		uint8 Length = static_cast<uint8>(Group.Len());
-		uint8 Options =
-		    (bStreamable ? 1 : 0) | (bHighQuality ? 2 : 0) | (bInheritMips ? 4 : 0) | (bInheritLoad ? 8 : 0);
+		uint8 Options = (bStreamable ? 1 : 0) | (bHighQuality ? 2 : 0) | (bInheritMips ? 4 : 0) |
+		                (bInheritLoad ? 8 : 0) | (bNoMips ? 16 : 0);
 		Ar << Options << Length;
-		if (Ar.IsError() || Options > 15 || Length > UE_ARRAY_COUNT(Name) ||
+		if (Ar.IsError() || Options > 31 || ((Options & 16) && (!TileSize || (Options & 4))) ||
+		    Length > UE_ARRAY_COUNT(Name) ||
 		    (Levels == 1 ? (Length || LodBias || (Options & ~2u)) : (!Length || Usage == EUsage::CPU)))
 		{
 			Ar.SetError();
@@ -136,8 +138,10 @@ struct FDescription
 			bHighQuality = (Options & 2) != 0;
 			bInheritMips = (Options & 4) != 0;
 			bInheritLoad = (Options & 8) != 0;
+			bNoMips = (Options & 16) != 0;
 		}
-		if ((bStreamable && !Layout().CanStream()) ||
+		if ((TileSize ? !Blocks.Serialize(Ar, Width, Height, TileSize) : !Blocks.Cells.IsEmpty()) ||
+		    (bStreamable && !Layout().CanStream()) ||
 		    (Length && (!Group.StartsWith(TEXT("TEXTUREGROUP_"), ESearchCase::CaseSensitive) ||
 		                Group == TEXT("TEXTUREGROUP_MAX"))))
 		{
@@ -171,7 +175,7 @@ struct FDescription
 				return false;
 			}
 		}
-		else if (Border != 0 || AddressX != 0 || AddressY != 0)
+		else if (Border != 0 || AddressX != 0 || AddressY != 0 || !Blocks.Cells.IsEmpty())
 		{
 			return false;
 		}
@@ -190,6 +194,53 @@ struct FDescription
 		default:
 			return false;
 		}
+	}
+
+	/** @brief Visits every stored mip plane range in wire order.
+	 * @tparam TVisitor Callable accepting width, height and plane count.
+	 * @param Visit Return false to stop on an invalid size or data span.
+	 * @pre The header and its block layout have passed validation.
+	 * @return True if all ranges were consumed.
+	 */
+	template <typename TVisitor> bool VisitMips(TVisitor&& Visit) const
+	{
+		if (Blocks.Cells.IsEmpty())
+		{
+			for (int32 Level = 0; Level < Levels; ++Level)
+			{
+				if (!Visit(FMath::Max(1, Width >> Level), FMath::Max(1, Height >> Level), PlaneCount(Level)))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		for (int32 Level = 0; Level < Blocks.PrimaryLevels; ++Level)
+		{
+			if (!Visit(FMath::Max(1, Blocks.PrimaryWidth >> Level), FMath::Max(1, Blocks.PrimaryHeight >> Level), 1))
+			{
+				return false;
+			}
+		}
+		for (int32 Index = 0; Index < Blocks.Cells.Num(); ++Index)
+		{
+			const int32 End = (Index || Blocks.PrimaryLevels) ? Blocks.Join + 1 : Levels;
+			for (int32 Level = Blocks.Cells[Index].Bias; Level < End; ++Level)
+			{
+				if (!Visit(FMath::Max(1, Width >> Level), FMath::Max(1, Height >> Level), 1))
+				{
+					return false;
+				}
+			}
+		}
+		for (int32 Level = 1; Level < Blocks.Levels - Blocks.Join; ++Level)
+		{
+			if (!Visit(FMath::Max(1, Blocks.TailWidth >> Level), FMath::Max(1, Blocks.TailHeight >> Level), 1))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** @brief Describes how this texture changes across levels.

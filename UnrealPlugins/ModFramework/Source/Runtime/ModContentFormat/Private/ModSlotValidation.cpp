@@ -93,14 +93,14 @@ bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::ESh
 	{
 		return false;
 	}
-	int64 Bytes = 0;
-	for (int32 I = 0; I < Description.Levels; ++I)
-	{
-		const int64 Width = FMath::Max(1, Description.Width >> I);
-		const int32 Height = FMath::Max(1, Description.Height >> I);
-		Bytes += Width * Height * Description.PlaneCount(I) * Strides[Description.Format];
-	}
-	return Bytes == Source.TotalSize() - Source.Tell();
+	int64 Remaining = Source.TotalSize() - Source.Tell();
+	return Description.VisitMips(
+	           [&](int32 Width, int32 Height, int32 Planes)
+	           {
+		           Remaining -= int64(Width) * Height * Planes * Strides[Description.Format];
+		           return Remaining >= 0;
+	           }) &&
+	       Remaining == 0;
 }
 
 bool Materials(FReader& Reader, int32 Expected, bool bSkinned)

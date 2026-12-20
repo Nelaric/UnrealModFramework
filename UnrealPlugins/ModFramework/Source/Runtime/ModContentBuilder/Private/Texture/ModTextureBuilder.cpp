@@ -73,21 +73,20 @@ bool ReadPlanes(const FResourceSlot& Slot, FDescription& Desc, FMips& Mips)
 	}
 	int32 Cursor = static_cast<int32>(Reader.Tell());
 	const int64 Stride = ERawImageFormat::GetBytesPerPixel(static_cast<ERawImageFormat::Type>(Desc.Format));
-	for (int32 Level = 0; Level < Desc.Levels; ++Level)
-	{
-		const int32 Width = FMath::Max(1, Desc.Width >> Level);
-		const int32 Height = FMath::Max(1, Desc.Height >> Level);
-		const int32 Planes = Desc.PlaneCount(Level);
-		const int64 Size = Stride * Width * Height * Planes;
-		if (Size <= 0 || Size > Slot.Input.Num() - Cursor)
-		{
-			return false;
-		}
-		Mips.Add(
-		    {Width, Height, Planes, TConstArrayView<uint8>(Slot.Input.GetData() + Cursor, static_cast<int32>(Size))});
-		Cursor += static_cast<int32>(Size);
-	}
-	return Cursor == Slot.Input.Num();
+	return Desc.VisitMips(
+	           [&](int32 Width, int32 Height, int32 Planes)
+	           {
+		           const int64 Size = Stride * Width * Height * Planes;
+		           if (Size <= 0 || Size > Slot.Input.Num() - Cursor)
+		           {
+			           return false;
+		           }
+		           Mips.Add({Width, Height, Planes,
+		                     TConstArrayView<uint8>(Slot.Input.GetData() + Cursor, static_cast<int32>(Size))});
+		           Cursor += static_cast<int32>(Size);
+		           return true;
+	           }) &&
+	       Cursor == Slot.Input.Num();
 }
 
 bool Supports(const FModPlatformProfile& Profile, const FDescription& Desc, int32 First, EPixelFormat Format)
@@ -260,7 +259,7 @@ bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, in
 		return false;
 	}
 	const bool bVirtual = Desc.TileSize != 0 && Profile.bVirtualTexturing;
-	if (!bVirtual && Desc.bInheritMips && Group->bNoMips)
+	if (!bVirtual && (Desc.bNoMips || (Desc.bInheritMips && Group->bNoMips)))
 	{
 		// Pick the largest fitting image before discarding the rest.
 		// A volume may fit in X and Y but still be too deep.
@@ -274,14 +273,28 @@ bool SelectDeviceMips(const FModPlatformProfile& Profile, FDescription& Desc, in
 		Desc.bStreamable = false;
 	}
 
-	// The group restricts the top mip, not the bottom of the chain.
-	// Cinematic levels remain in the package for UE to manage at runtime.
-	const int32 MaxLod = FImageCoreUtils::GetMipCountFromDimensions(Desc.Width, Desc.Height, 0, false) - 1;
+	// UE computes the bias against the logical canvas, even if most
+	// cells are empty. The asset limit applies before the group limits.
+	int32 Width = Desc.Width * Desc.Blocks.Columns;
+	int32 Height = Desc.Height * Desc.Blocks.Rows;
+	if (Desc.Blocks.MaxSize > 0)
+	{
+		Width = FMath::Min(Width, Desc.Blocks.MaxSize);
+		Height = FMath::Min(Height, Desc.Blocks.MaxSize);
+	}
+	const int32 MaxLod = FImageCoreUtils::GetMipCountFromDimensions(Width, Height, 0, false) - 1;
 	const int64 Bias = (bVirtual ? Group->VirtualBias : Group->Bias) + Desc.LodBias;
 	const int32 Min = bVirtual ? 0 : Group->MinLod;
 	const int32 Max = bVirtual ? Group->MaxVirtualLod : Group->MaxLod;
 	const int64 Wanted = FMath::Clamp<int64>(MaxLod - Bias, Min, Max);
-	First = FMath::Clamp(MaxLod - static_cast<int32>(Wanted), 0, Desc.Levels - 1);
+	const int32 Count = Desc.Blocks.Cells.IsEmpty() ? Desc.Levels : Desc.Blocks.Levels;
+	First = FMath::Clamp(MaxLod - static_cast<int32>(Wanted), 0, Count - 1);
+	if (bVirtual && Desc.Blocks.Cells.IsEmpty())
+	{
+		// A rectangular single block stops supplying pages once its
+		// shorter edge ends. Retain at least that last populated level.
+		First = FMath::Min(First, int32(FMath::CeilLogTwo(uint32(FMath::Min(Width, Height)))));
+	}
 	return true;
 }
 
@@ -295,10 +308,18 @@ struct FResolvedMips
 
 bool ResolveMips(const FModPlatformProfile& Profile, FDescription& Desc, FResolvedMips& Out, FString& Error)
 {
-	// A target without virtual texturing builds the original pyramid
-	// as conventional resident mips.
+	// UE cooks only the first source block on targets without VT.
 	if (!Profile.bVirtualTexturing)
 	{
+		if (!Desc.Blocks.Cells.IsEmpty())
+		{
+			const int32 Bias = Desc.Blocks.Cells[0].Bias;
+			const bool bSeparate = Desc.Blocks.PrimaryLevels > 0;
+			Desc.Width = bSeparate ? Desc.Blocks.PrimaryWidth : Desc.Width >> Bias;
+			Desc.Height = bSeparate ? Desc.Blocks.PrimaryHeight : Desc.Height >> Bias;
+			Desc.Levels = bSeparate ? Desc.Blocks.PrimaryLevels : Desc.Levels - Bias;
+			Desc.Blocks = {};
+		}
 		Desc.TileSize = 0;
 		Desc.Border = 0;
 		Desc.AddressX = 0;
@@ -421,7 +442,7 @@ void WriteCpuCopy(FArchive& Writer, const FDescription& Desc, const FMipView& So
 }
 
 bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescription& Desc, const FMips& Mips,
-                  int32 First, int32 FirstInline, bool bDxt5Normals)
+                  int32 First, int32 FirstInline, const FVirtualTexturePlan& Plan, bool bDxt5Normals)
 {
 	FMemoryWriter Writer(Output.Bytes, true);
 	FString Name(GetPixelFormatString(Format));
@@ -440,8 +461,8 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 	const bool bCube = Desc.Shape == EShape::Cube || Desc.Shape == EShape::CubeArray;
 	// Native headers describe the full pyramid. SerializeCooked resolves
 	// the loaded extent from the first retained mip or virtual tile set.
-	int32 Width = bCpu ? 4 : Desc.Width;
-	int32 Height = bCpu ? 4 : Desc.Height;
+	int32 Width = bCpu ? 4 : Desc.Width * Desc.Blocks.Columns;
+	int32 Height = bCpu ? 4 : Desc.Height * Desc.Blocks.Rows;
 	uint32 Packed = Desc.Slices | (bCube ? 1u << 31 : 0u) | (bCpu ? 1u << 29 : 0u);
 	Writer << Width << Height << Packed << Name;
 	if (bCpu)
@@ -475,8 +496,7 @@ bool WriteTexture(FResourceArtifact& Output, EPixelFormat Format, const FDescrip
 		}
 	}
 	Writer << bVirtual;
-	if (bVirtual &&
-	    !WriteVirtualTexture(Writer, Output, Desc, MakeArrayView(Mips).RightChop(First), Format, bDxt5Normals))
+	if (bVirtual && !WriteVirtualTexture(Writer, Output, Desc, Mips, Plan, Format, bDxt5Normals))
 	{
 		return false;
 	}
@@ -529,7 +549,10 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 	{
 		return false;
 	}
-	Mips.SetNum(Desc.Levels, EAllowShrinking::No);
+	if (Desc.Blocks.Cells.IsEmpty())
+	{
+		Mips.SetNum(Desc.Levels, EAllowShrinking::No);
+	}
 	const int32 First = Resolved.First;
 	const int32 FirstInline = Resolved.FirstInline;
 	const EPixelFormat Format = Resolved.Format;
@@ -539,12 +562,17 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 	int64 InlineBytes = 4096;
 	int64 BulkBytes = 0;
 	int32 BulkCount = FirstInline - First;
+	FVirtualTexturePlan Plan;
 	if (Desc.TileSize)
 	{
-		const FVirtualTextureSize Size = VirtualTextureBound(Desc, MakeArrayView(Mips).RightChop(First), Format);
-		InlineBytes += Size.Metadata;
-		BulkBytes = Size.Bulk;
-		BulkCount = Size.Chunks;
+		if (!PlanVirtualTexture(Desc, Mips, First, Format, Plan))
+		{
+			Error = TEXT("Invalid or oversized virtual page layout.");
+			return false;
+		}
+		InlineBytes += Plan.Metadata;
+		BulkBytes = Plan.Bulk;
+		BulkCount = Plan.ChunkSizes.Num();
 	}
 	else
 	{
@@ -570,7 +598,7 @@ bool BuildTexture(const FResourceSlot& Slot, const FModPlatformProfile& Profile,
 	Output.Bytes.Reserve(static_cast<int32>(InlineBytes));
 	Output.Bulk.Reserve(static_cast<int32>(BulkBytes));
 	Output.BulkOffsets.Reserve(BulkCount);
-	if (!WriteTexture(Output, Format, Desc, Mips, First, FirstInline, Profile.bDxt5Normals) ||
+	if (!WriteTexture(Output, Format, Desc, Mips, First, FirstInline, Plan, Profile.bDxt5Normals) ||
 	    Output.Bytes.Num() > InlineBytes || Output.Bulk.Num() != BulkBytes || Output.BulkOffsets.Num() != BulkCount)
 	{
 		Error = TEXT("Texture data could not be encoded for the active platform.");

@@ -66,33 +66,66 @@ bool ReadShape(UTexture& Asset, EShape& Shape)
 	return true;
 }
 
-bool CollectMips(FTextureSource& Source, bool bAllLevels, TArray<FImage>& Mips)
+bool CheckSource(FTextureSource& Source)
 {
-	if (!Source.IsValid() || Source.GetNumLayers() != 1 || Source.GetNumBlocks() != 1 || Source.GetSizeX() > MaxEdge ||
-	    Source.GetSizeY() > MaxEdge || Source.GetNumSlices() > MaxSlices || Source.GetNumMips() > MaxLevels ||
-	    Source.GetFormat() <= TSF_Invalid || Source.GetFormat() >= TSF_MAX)
+	if (!Source.IsValid() || Source.GetNumLayers() != 1 || Source.GetNumBlocks() < 1 ||
+	    Source.GetNumBlocks() > MaxVirtualBlocks || Source.GetFormat() <= TSF_Invalid || Source.GetFormat() >= TSF_MAX)
 	{
 		return false;
 	}
-	const int32 Levels = bAllLevels ? Source.GetNumMips() : 1;
-	// Acquire the decompressed source once, even when all authored levels must be preserved.
-	const FTextureSource::FMipData Pixels = Source.GetMipData(nullptr);
+	// GetMipData acquires the whole decompressed source in one operation.
+	// Check all dimensions and the aggregate footprint before that allocation.
+	int64 Remaining = ModContent::MaxSectionSize;
+	TSet<FIntPoint> Cells;
+	for (int32 Index = 0; Index < Source.GetNumBlocks(); ++Index)
+	{
+		FTextureSourceBlock Block;
+		Source.GetBlock(Index, Block);
+		const FIntPoint Position(Block.BlockX, Block.BlockY);
+		if (Block.SizeX <= 0 || Block.SizeX > MaxEdge || Block.SizeY <= 0 || Block.SizeY > MaxEdge ||
+		    Block.NumSlices <= 0 || Block.NumSlices > MaxSlices || Block.NumMips <= 0 || Block.NumMips > MaxLevels ||
+		    (Source.GetNumBlocks() > 1 &&
+		     (Block.BlockX < 0 || Block.BlockY < 0 || Block.BlockX >= MaxVirtualTiles ||
+		      Block.BlockY >= MaxVirtualTiles || Block.NumSlices != 1 || Cells.Contains(Position))))
+		{
+			return false;
+		}
+		Cells.Add(Position);
+		for (int32 Level = 0; Level < Block.NumMips; ++Level)
+		{
+			const int64 Size = Source.CalcMipSize(Index, 0, Level);
+			if (Size <= 0 || Size > Remaining)
+			{
+				return false;
+			}
+			Remaining -= Size;
+		}
+	}
+	return true;
+}
+
+bool ReadBlock(FTextureSource& Source, const FTextureSource::FMipData& Pixels, int32 Index, bool bAllLevels,
+               TArray<FImage>& Mips)
+{
+	FTextureSourceBlock Block;
+	Source.GetBlock(Index, Block);
 	if (!Pixels.IsValid())
 	{
 		return false;
 	}
+	const int32 Levels = bAllLevels ? Block.NumMips : 1;
 	int64 Remaining = ModContent::MaxSectionSize;
 	for (int32 Level = 0; Level < Levels; ++Level)
 	{
 		FImageInfo Info;
-		if (!Source.GetMipImageInfo(Info, 0, 0, Level) || !Info.IsImageInfoValid() ||
+		if (!Source.GetMipImageInfo(Info, Index, 0, Level) || !Info.IsImageInfoValid() ||
 		    Info.GetImageSizeBytes() > Remaining)
 		{
 			return false;
 		}
 		FImage& Image = Mips.Emplace_GetRef();
 		static_cast<FImageInfo&>(Image) = Info;
-		if (!Pixels.GetMipData(Image.RawData, 0, 0, Level) || Image.RawData.Num() != Info.GetImageSizeBytes())
+		if (!Pixels.GetMipData(Image.RawData, Index, 0, Level) || Image.RawData.Num() != Info.GetImageSizeBytes())
 		{
 			return false;
 		}
@@ -274,10 +307,13 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 	{
 		return false;
 	}
-	Desc.Width = Mips[0].SizeX;
-	Desc.Height = Mips[0].SizeY;
-	Desc.Slices = Mips[0].NumSlicesWithDepth;
-	Desc.Levels = Mips.Num();
+	if (Desc.Blocks.Cells.IsEmpty())
+	{
+		Desc.Width = Mips[0].SizeX;
+		Desc.Height = Mips[0].SizeY;
+		Desc.Slices = Mips[0].NumSlicesWithDepth;
+		Desc.Levels = Mips.Num();
+	}
 	Desc.Usage = UsageFor(Asset, Mips);
 	Desc.Format = static_cast<uint8>(RawLayout(Asset));
 	Desc.Gamma = static_cast<uint8>(Asset.SRGB ? EGammaSpace::sRGB : EGammaSpace::Linear);
@@ -294,6 +330,7 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 		Desc.Group = Groups[Asset.LODGroup];
 		Desc.LodBias = Asset.LODBias;
 		Desc.bInheritMips = Asset.MipGenSettings == TMGS_FromTextureGroup;
+		Desc.bNoMips = Desc.TileSize && Asset.MipGenSettings == TMGS_NoMipmaps;
 		Desc.bInheritLoad = Asset.MipLoadOptions == ETextureMipLoadOptions::Default;
 		Desc.bStreamable = IsStreamable(Desc) && !Asset.NeverStream && Asset.LODGroup != TEXTUREGROUP_UI &&
 		                   Asset.MipGenSettings != TMGS_NoMipmaps &&
@@ -312,51 +349,34 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 		return false;
 	}
 	const int64 BytesPerPixel = ERawImageFormat::GetBytesPerPixel(RawLayout(Asset));
-	for (int32 Level = 0; Level < Mips.Num(); ++Level)
-	{
-		const FCompressedImage2D& Mip = Mips[Level];
-		const int32 Width = FMath::Max(1, Desc.Width >> Level);
-		const int32 Height = FMath::Max(1, Desc.Height >> Level);
-		const int32 Planes = Desc.PlaneCount(Level);
-		if (Mip.SizeX != Width || Mip.SizeY != Height || Mip.NumSlicesWithDepth != Planes ||
-		    Mip.RawData.Num() != BytesPerPixel * Width * Height * Planes ||
-		    Mip.RawData.Num() > ModContent::MaxSectionSize - Input.Num())
-		{
-			return false;
-		}
-		Input.Append(Mip.RawData.GetData(), static_cast<int32>(Mip.RawData.Num()));
-	}
-	return !Ar.IsError();
+	int32 Index = 0;
+	return Desc.VisitMips(
+	           [&](int32 Width, int32 Height, int32 Planes)
+	           {
+		           if (!Mips.IsValidIndex(Index))
+		           {
+			           return false;
+		           }
+		           const auto& Mip = Mips[Index++];
+		           if (Mip.SizeX != Width || Mip.SizeY != Height || Mip.NumSlicesWithDepth != Planes ||
+		               Mip.RawData.Num() != BytesPerPixel * Width * Height * Planes ||
+		               Mip.RawData.Num() > ModContent::MaxSectionSize - Input.Num())
+		           {
+			           return false;
+		           }
+		           Input.Append(Mip.RawData.GetData(), static_cast<int32>(Mip.RawData.Num()));
+		           return true;
+	           }) &&
+	       Index == Mips.Num();
 }
 
-bool PreparePlanes(UTexture& Asset, FDescription& Desc, ModContent::FResourceSlot& Slot)
+// Run UE's public image preprocessor without selecting a hardware codec.
+// The results are raw pixel planes, never the editor's derived GPU data.
+bool BuildPlanes(ITextureCompressorModule& Compressor, const UTexture& Asset, const FTextureBuildSettings& Settings,
+                 TArray<FImage>& Sources, TArray<FImage>& Composite, TArray<FCompressedImage2D>& Mips)
 {
-	const bool bCpu = Asset.Availability == ETextureAvailability::CPU;
-	TArray<FImage> Sources;
-	if (!CollectMips(Asset.Source, !bCpu && Asset.MipGenSettings == TMGS_LeaveExistingMips, Sources))
-	{
-		return false;
-	}
-	if (bCpu)
-	{
-		return StoreCpuImage(Sources[0], Desc, Slot.Input);
-	}
-	TArray<FImage> Composite;
-	if (UTexture* Normal = Asset.GetCompositeTexture(); Normal && Asset.CompositeTextureMode != CTM_Disabled)
-	{
-		if (!CollectMips(Normal->Source, false, Composite))
-		{
-			return false;
-		}
-	}
-
-	FTextureBuildSettings Settings;
-	SetColorOptions(Asset, Settings);
-	SetMipOptions(Asset, Desc.Shape, Settings);
-	Settings.TextureFormatName = FName(ERawImageFormat::GetName(RawLayout(Asset)));
-	Settings.BaseTextureFormatName = Settings.TextureFormatName;
 	int32 Width, Height, Depth, Levels;
-	if (Settings.ResizeDuringBuildX > MaxEdge || Settings.ResizeDuringBuildY > MaxEdge ||
+	if (Sources.IsEmpty() || Settings.ResizeDuringBuildX > MaxEdge || Settings.ResizeDuringBuildY > MaxEdge ||
 	    !Settings.GetOutputMipInfo(Sources[0].SizeX, Sources[0].SizeY, Sources[0].NumSlices, Sources.Num(), Width,
 	                               Height, Depth, Levels) ||
 	    Width <= 0 || Height <= 0 || Depth <= 0 || Width > MaxEdge || Height > MaxEdge || Depth > MaxSlices ||
@@ -366,16 +386,289 @@ bool PreparePlanes(UTexture& Asset, FDescription& Desc, ModContent::FResourceSlo
 	{
 		return false;
 	}
+	uint32 Tail = 0, Extra = 0;
+	return Compressor.BuildTexture(Sources, Composite, Settings, Asset.GetPathName(), Mips, Tail, Extra, nullptr) &&
+	       Tail == 0 && Extra == 0 && !Mips.IsEmpty();
+}
 
-	// BuildTexture performs color management and generates uncompressed mip samples. Never ask
-	// for a GPU codec or a derived key and never inspect the editor's cached platform data.
+// Build a common image only after each cell has reached the resolution
+// where the shorter dimension is a single page. Empty cells and padding
+// are zero, as in the installed VT builder.
+bool AppendSharedMips(ITextureCompressorModule& Compressor, const UTexture& Asset, FTextureBuildSettings Settings,
+                      const FDescription& Desc, TArray<FCompressedImage2D>& Mips)
+{
+	const auto& Layout = Desc.Blocks;
+	const auto Raw = RawLayout(Asset);
+	const int32 Stride = ERawImageFormat::GetBytesPerPixel(Raw);
+	const int32 Width = Desc.Width >> Layout.Join;
+	const int32 Height = Desc.Height >> Layout.Join;
+	const int64 Bytes = int64(Layout.TailWidth) * Layout.TailHeight * Stride;
+	if (Bytes > ModContent::MaxSectionSize || Layout.TailView != Mips.Num())
+	{
+		return false;
+	}
+
+	TArray<FImage> Inputs;
+	FImage& Atlas = Inputs.Emplace_GetRef(Layout.TailWidth, Layout.TailHeight, Raw,
+	                                      Asset.SRGB ? EGammaSpace::sRGB : EGammaSpace::Linear);
+	if (Atlas.RawData.Num() != Bytes)
+	{
+		return false;
+	}
+	FMemory::Memzero(Atlas.RawData.GetData(), Bytes);
+	for (const auto& Cell : Layout.Cells)
+	{
+		const auto& Source = Mips[Cell.FirstView + Layout.Join - Cell.Bias];
+		if (Source.SizeX != Width || Source.SizeY != Height || Source.RawData.Num() != int64(Width) * Height * Stride)
+		{
+			return false;
+		}
+		for (int32 Row = 0; Row < Height; ++Row)
+		{
+			const int64 Y = Layout.Row(Cell) * Height + Row;
+			const int64 Offset = (Y * Layout.TailWidth + Cell.X * Width) * Stride;
+			FMemory::Memcpy(Atlas.RawData.GetData() + Offset, Source.RawData.GetData() + Row * Width * Stride,
+			                Width * Stride);
+		}
+	}
+
+	Settings.MaxTextureResolution = FTextureBuildSettings::MaxTextureResolutionDefault;
+	Settings.PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+	Settings.ResizeDuringBuildX = 0;
+	Settings.ResizeDuringBuildY = 0;
+	Settings.CompositeTextureMode = CTM_Disabled;
+	if (Settings.MipGenSettings == TMGS_LeaveExistingMips)
+	{
+		Settings.MipGenSettings = TMGS_SimpleAverage;
+	}
+	TArray<FImage> Empty;
+	TArray<FCompressedImage2D> Tail;
+	const int32 Count = Layout.Levels - Layout.Join;
+	if (!BuildPlanes(Compressor, Asset, Settings, Inputs, Empty, Tail) || Tail.Num() < Count)
+	{
+		return false;
+	}
+	// Level zero was already stored as independent block mips.
+	for (int32 Level = 1; Level < Count; ++Level)
+	{
+		Mips.Add(MoveTemp(Tail[Level]));
+	}
+	return true;
+}
+
+// UE expands very small cells before the image filter so that each has
+// at least one physical tile. Preserve the aspect ratio and source gamma.
+bool ScaleBlock(TArray<FImage>& Images, int32 Scale)
+{
+	if (Scale == 1)
+	{
+		return true;
+	}
+	for (auto& Image : Images)
+	{
+		if (Image.SizeX > MaxEdge / Scale || Image.SizeY > MaxEdge / Scale ||
+		    Image.GetImageSizeBytes() > ModContent::MaxSectionSize / Scale / Scale)
+		{
+			return false;
+		}
+		const auto Gamma = Image.GammaSpace == EGammaSpace::Pow22 ? EGammaSpace::sRGB : Image.GammaSpace;
+		FImage Scaled;
+		FImageCore::ResizeImageAllocDest(Image, Scaled, Image.SizeX * Scale, Image.SizeY * Scale, Image.Format, Gamma);
+		Image = MoveTemp(Scaled);
+	}
+	return true;
+}
+
+bool BuildBlocks(ITextureCompressorModule& Compressor, UTexture& Asset, UTexture* Normal,
+                 const FTextureBuildSettings& Settings, FDescription& Desc, TArray<FCompressedImage2D>& Mips)
+{
+	FTextureSource& Source = Asset.Source;
+	const FTextureSource::FMipData Pixels = Source.GetMipData(nullptr);
+	TOptional<FTextureSource::FMipData> Normals;
+	TMap<FIntPoint, int32> Indices;
+	if (Normal)
+	{
+		if (Normal->Source.GetNumBlocks() != Source.GetNumBlocks())
+		{
+			return false;
+		}
+		Normals.Emplace(Normal->Source.GetMipData(nullptr));
+		for (int32 I = 0; I < Normal->Source.GetNumBlocks(); ++I)
+		{
+			FTextureSourceBlock Block;
+			Normal->Source.GetBlock(I, Block);
+			Indices.Add(FIntPoint(Block.BlockX, Block.BlockY), I);
+		}
+	}
+
+	auto& Layout = Desc.Blocks;
+	Layout.MaxSize = FMath::Max(0, Asset.MaxTextureSize);
+	int64 Remaining = ModContent::MaxSectionSize;
+	for (int32 Index = 0; Index < Source.GetNumBlocks(); ++Index)
+	{
+		FTextureSourceBlock Block;
+		Source.GetBlock(Index, Block);
+		const int32* Matched = Normal ? Indices.Find(FIntPoint(Block.BlockX, Block.BlockY)) : nullptr;
+		const auto ReadInputs = [&](bool bAllLevels, TArray<FImage>& SourceMips, TArray<FImage>& CompositeMips)
+		{
+			return ReadBlock(Source, Pixels, Index, bAllLevels, SourceMips) &&
+			       (!Normal ||
+			        (Matched && ReadBlock(Normal->Source, Normals.GetValue(), *Matched, false, CompositeMips)));
+		};
+		TArray<FImage> Inputs, Composite;
+		if (!ReadInputs(Settings.MipGenSettings == TMGS_LeaveExistingMips, Inputs, Composite))
+		{
+			return false;
+		}
+		// Padding or resizing may already have made a small source tile-sized.
+		int32 AdjustedWidth, AdjustedHeight, Slices, NumMips;
+		if (!Settings.GetOutputMipInfo(Block.SizeX, Block.SizeY, 1, Inputs.Num(), AdjustedWidth, AdjustedHeight, Slices,
+		                               NumMips) ||
+		    AdjustedWidth <= 0 || AdjustedHeight <= 0 || AdjustedWidth > MaxEdge || AdjustedHeight > MaxEdge ||
+		    Slices != 1 || NumMips < 1)
+		{
+			return false;
+		}
+		int32 Scale = 1;
+		while (FMath::Min(AdjustedWidth, AdjustedHeight) * Scale < Desc.TileSize)
+		{
+			Scale *= 2;
+		}
+		// A physical texture can be smaller than a page. Preserve its
+		// independently filtered chain only when VT has to enlarge it.
+		if (!Index && (Scale > 1 || (Layout.MaxSize && Layout.MaxSize < Desc.TileSize)))
+		{
+			FTextureBuildSettings PrimarySettings = Settings;
+			PrimarySettings.MaxTextureResolution =
+			    Layout.MaxSize ? uint32(Layout.MaxSize) : FTextureBuildSettings::MaxTextureResolutionDefault;
+			SetMipOptions(Asset, Desc.Shape, PrimarySettings);
+			TArray<FImage> Primary, PrimaryComposite;
+			if (!ReadInputs(PrimarySettings.MipGenSettings == TMGS_LeaveExistingMips, Primary, PrimaryComposite) ||
+			    !BuildPlanes(Compressor, Asset, PrimarySettings, Primary, PrimaryComposite, Mips) ||
+			    Mips.Num() > MaxLevels || Mips[0].SizeX > MaxEdge || Mips[0].SizeY > MaxEdge)
+			{
+				return false;
+			}
+			Layout.PrimaryWidth = uint16(Mips[0].SizeX);
+			Layout.PrimaryHeight = uint16(Mips[0].SizeY);
+			Layout.PrimaryLevels = uint8(Mips.Num());
+			for (const auto& Mip : Mips)
+			{
+				Remaining -= Mip.RawData.Num();
+			}
+			if (Remaining < 0)
+			{
+				return false;
+			}
+		}
+		TArray<FCompressedImage2D> Chain;
+		if (!ScaleBlock(Inputs, Scale) || !ScaleBlock(Composite, Scale) ||
+		    !BuildPlanes(Compressor, Asset, Settings, Inputs, Composite, Chain))
+		{
+			return false;
+		}
+		const int32 Width = Chain[0].SizeX, Height = Chain[0].SizeY;
+		if (Width < Desc.TileSize || Height < Desc.TileSize || !FMath::IsPowerOfTwo(uint32(Width)) ||
+		    !FMath::IsPowerOfTwo(uint32(Height)) || (int64(Desc.Width) * Height != int64(Desc.Height) * Width))
+		{
+			return false;
+		}
+		Desc.Width = FMath::Max(Desc.Width, Width);
+		Desc.Height = FMath::Max(Desc.Height, Height);
+		const int32 Count = Index == 0 && !Layout.PrimaryLevels
+		                        ? 1 + int32(FMath::FloorLog2(uint32(FMath::Max(Width, Height))))
+		                        : 1 + int32(FMath::FloorLog2(uint32(FMath::Min(Width, Height) / Desc.TileSize)));
+		if (Chain.Num() < Count)
+		{
+			return false;
+		}
+		Layout.Cells.Add({uint16(Block.BlockX), uint16(Block.BlockY), 0, Mips.Num()});
+		for (int32 Level = 0; Level < Count; ++Level)
+		{
+			Remaining -= Chain[Level].RawData.Num();
+			if (Remaining < 0)
+			{
+				return false;
+			}
+			Mips.Add(MoveTemp(Chain[Level]));
+		}
+	}
+	Desc.Levels = 1 + int32(FMath::FloorLog2(uint32(FMath::Max(Desc.Width, Desc.Height))));
+	for (auto& Cell : Layout.Cells)
+	{
+		Cell.Bias = uint8(FMath::FloorLog2(uint32(Desc.Width / Mips[Cell.FirstView].SizeX)));
+	}
+	if (!Layout.Resolve(Desc.Width, Desc.Height, Desc.TileSize))
+	{
+		return false;
+	}
+	const int64 Stride = ERawImageFormat::GetBytesPerPixel(RawLayout(Asset));
+	Remaining = ModContent::MaxSectionSize;
+	if (!Desc.VisitMips(
+	        [&](int32 Width, int32 Height, int32 Planes)
+	        {
+		        Remaining -= Stride * Width * Height * Planes;
+		        return Remaining >= 0;
+	        }))
+	{
+		return false;
+	}
+	return AppendSharedMips(Compressor, Asset, Settings, Desc, Mips);
+}
+
+bool PreparePlanes(UTexture& Asset, FDescription& Desc, ModContent::FResourceSlot& Slot)
+{
+	if (!CheckSource(Asset.Source))
+	{
+		return false;
+	}
+	if (Asset.Availability == ETextureAvailability::CPU)
+	{
+		TArray<FImage> Sources;
+		return ReadBlock(Asset.Source, Asset.Source.GetMipData(nullptr), 0, false, Sources) &&
+		       StoreCpuImage(Sources[0], Desc, Slot.Input);
+	}
+
+	UTexture* Normal = Asset.CompositeTextureMode != CTM_Disabled ? Asset.GetCompositeTexture() : nullptr;
 	auto* Compressor = FModuleManager::LoadModulePtr<ITextureCompressorModule>(TEXT("TextureCompressor"));
-	uint32 Tail = 0;
-	uint32 Extra = 0;
+	if (!Compressor || (Normal && !CheckSource(Normal->Source)))
+	{
+		return false;
+	}
+	FTextureBuildSettings Settings;
+	SetColorOptions(Asset, Settings);
+	SetMipOptions(Asset, Desc.Shape, Settings);
+	Settings.TextureFormatName = FName(ERawImageFormat::GetName(RawLayout(Asset)));
+	Settings.BaseTextureFormatName = Settings.TextureFormatName;
+	if (Desc.TileSize)
+	{
+		Settings.MaxTextureResolution = FMath::Max(Settings.MaxTextureResolution, uint32(Desc.TileSize));
+		// Virtual pages need a complete chain on every source block.
+		for (int32 Index = 0; Index < Asset.Source.GetNumBlocks(); ++Index)
+		{
+			FTextureSourceBlock Block;
+			Asset.Source.GetBlock(Index, Block);
+			if (Settings.MipGenSettings == TMGS_NoMipmaps ||
+			    (Settings.MipGenSettings == TMGS_LeaveExistingMips &&
+			     (Block.NumMips != 1 + int32(FMath::FloorLog2(uint32(FMath::Max(Block.SizeX, Block.SizeY)))) ||
+			      FMath::Min(Block.SizeX, Block.SizeY) < Desc.TileSize)))
+			{
+				Settings.MipGenSettings = TMGS_SimpleAverage;
+			}
+		}
+	}
 	TArray<FCompressedImage2D> Mips;
-	return Compressor &&
-	       Compressor->BuildTexture(Sources, Composite, Settings, Asset.GetPathName(), Mips, Tail, Extra, nullptr) &&
-	       Tail == 0 && Extra == 0 && StoreMipChain(Asset, Mips, Desc, Slot);
+	if (Desc.TileSize && Asset.Source.GetNumBlocks() > 1)
+	{
+		return BuildBlocks(*Compressor, Asset, Normal, Settings, Desc, Mips) && StoreMipChain(Asset, Mips, Desc, Slot);
+	}
+
+	TArray<FImage> Sources, Composite;
+	return ReadBlock(Asset.Source, Asset.Source.GetMipData(nullptr), 0,
+	                 Settings.MipGenSettings == TMGS_LeaveExistingMips, Sources) &&
+	       (!Normal || ReadBlock(Normal->Source, Normal->Source.GetMipData(nullptr), 0, false, Composite)) &&
+	       BuildPlanes(*Compressor, Asset, Settings, Sources, Composite, Mips) &&
+	       StoreMipChain(Asset, Mips, Desc, Slot);
 }
 } // namespace TextureCompiler
 
