@@ -662,9 +662,41 @@ public:
 			return References.IsEmpty();
 		}
 
+		static_assert(MaxTextureBindings < 256 && MaxTextureBindings <= FSurfaceLayout::Limit);
+		for (const auto& Route : Program.Routes)
+		{
+			// Reserve one of the role's slots for the default binding.
+			if (Route.Extras.Num() >= FTextureChoice::Count)
+			{
+				return false;
+			}
+		}
+		int32 Ordinals[MaxTextureBindings];
+		int32 Num = 0;
+		// Visit the same fields before and after compaction. Their order is
+		// independent from the order of UE's global parameter set.
+		auto Visit = [&](auto&& Process)
+		{
+			Process(Program.TextureIndex);
+			if (Program.Normal.Index != INDEX_NONE)
+			{
+				Process(Program.Normal.Index);
+			}
+			if (Program.ORM.Index != INDEX_NONE)
+			{
+				Process(Program.ORM.Index);
+			}
+			for (auto& Route : Program.Routes)
+			{
+				for (auto& Binding : Route.Extras)
+				{
+					Process(Binding.Index);
+				}
+			}
+		};
+		Visit([&](int32 Index) { Ordinals[Num++] = Index; });
 		FSurfaceLayout Layout;
-		if (References.Num() > MaxNodes ||
-		    !Layout.Resolve(References.Num(), Program.TextureIndex, Program.Normal.Index, Program.ORM.Index))
+		if (!Layout.Resolve(References.Num(), Ordinals, Num))
 		{
 			return false;
 		}
@@ -684,10 +716,8 @@ public:
 				return false;
 			}
 		}
-
-		Program.TextureIndex = Layout.Color;
-		Program.Normal.Index = Layout.Normal;
-		Program.ORM.Index = Layout.Masks;
+		int32 Position = 0;
+		Visit([&](int32& Index) { Index = Ordinals[Position++]; });
 		Compiled.Layout = Layout;
 		return true;
 	}
@@ -811,11 +841,33 @@ private:
 		                       : DefaultInput(Input);
 	}
 
+	enum class EChannel
+	{
+		Color,
+		Alpha,
+		Normal,
+		Occlusion,
+		Roughness,
+		Metallic
+	};
+
 	struct FFactors
 	{
-		const UMaterialExpressionTextureBase* Sample = nullptr;
+		// During compilation these indices refer to the shared sample
+		// inventory. Zero means no texture in any branch.
+		FTextureChoice Samples;
 		bool bParticle = false;
 		int32 Uniform = INDEX_NONE;
+
+		bool Sampled() const
+		{
+			return Samples.Slots[0] != 0;
+		}
+
+		bool PureSample() const
+		{
+			return Sampled() && !bParticle && Uniform == INDEX_NONE;
+		}
 	};
 
 	// Follow identity inputs only. A UV, texture or named channel must
@@ -899,150 +951,19 @@ private:
 		           : nullptr;
 	}
 
-	const UMaterialExpressionTextureBase* SamplerSource(const UMaterial& Material, const FExpressionInput& Pin,
-	                                                    EMaterialSamplerType Type)
-	{
-		const UMaterialExpressionTextureSample* Sample =
-		    Exact<UMaterialExpressionTextureSampleParameter2D>(Pin.Expression);
-		if (!Sample)
-		{
-			Sample = Exact<UMaterialExpressionTextureSample>(Pin.Expression);
-		}
-		if (!Sample || !DefaultUV(*Sample))
-		{
-			return nullptr;
-		}
-
-		const UMaterialExpressionTextureBase* Object = nullptr;
-		if (Sample->TextureObject.Expression)
-		{
-			TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
-			const auto* Source = Forward(Sample->TextureObject, FunctionInput_Texture2D);
-			if (!Source || !FullOutput(*Source) || !Exact<UMaterialExpressionTextureSample>(Sample))
-			{
-				return nullptr;
-			}
-			Object = Exact<UMaterialExpressionTextureObject>(Source->Expression);
-			if (!Object)
-			{
-				Object = Exact<UMaterialExpressionTextureObjectParameter>(Source->Expression);
-			}
-			if (!Object)
-			{
-				return nullptr;
-			}
-			Consumed.Add(Object);
-			Overridden.Add(Sample->Texture.Get());
-		}
-		FExpressionInput RGB;
-		RGB.Expression = Pin.Expression;
-		if (!SampleTexture(Material, RGB, true, Type, Object))
-		{
-			return nullptr;
-		}
-		Consumed.Add(Sample);
-		return Object ? Object : Sample;
-	}
-
-	bool MapInput(const UMaterial& Material, const UMaterialExpressionTextureBase& Source, FTextureInput& Input)
-	{
-		const auto* Parameter = TextureParameter(&Source);
-		if (Parameter && !CaptureParameter(Material.GetCachedExpressionData(), EMaterialParameterType::Texture,
-		                                   *Parameter, Input.Parameter))
-		{
-			return false;
-		}
-		Input.Path = Source.Texture->GetPathName().ToLower();
-		Input.Index = TextureOrdinal(Material, Source.Texture.Get());
-		return Input.Index != INDEX_NONE;
-	}
-
-	const UMaterialExpressionTextureBase* MapChannel(const UMaterial& Material, const FExpressionInput& Input,
-	                                                 int32 Channel)
-	{
-		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
-		const auto* Pin = Forward(Input, FunctionInput_Scalar);
-		if (!Pin || Pin->OutputIndex != Channel || Pin->Mask != 1 || Pin->MaskR != (Channel == 1) ||
-		    Pin->MaskG != (Channel == 2) || Pin->MaskB != (Channel == 3) || Pin->MaskA)
-		{
-			return nullptr;
-		}
-		return SamplerSource(Material, *Pin, SAMPLERTYPE_Masks);
-	}
-
-	bool LitMaps(const UMaterial& Material, const FTextureSurface& Recipe, FProgram& Out)
-	{
-		const auto& Data = *Material.GetEditorOnlyData();
-		if (Recipe.bNormal)
-		{
-			TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
-			const auto* Pin = Forward(Data.Normal, FunctionInput_Vector3);
-			const auto* Source = Pin && FullOutput(*Pin) ? SamplerSource(Material, *Pin, SAMPLERTYPE_Normal) : nullptr;
-			if (!Source || Data.Normal.UseConstant || !MapInput(Material, *Source, Out.Normal))
-			{
-				return false;
-			}
-		}
-		if (Data.Roughness.Expression && Data.Roughness.UseConstant)
-		{
-			return false;
-		}
-		if (!Recipe.bORM)
-		{
-			Out.Opacity =
-			    Operand(Data.Roughness, Data.Roughness.UseConstant
-			                                ? Data.Roughness.Constant
-			                                : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X);
-			return Out.Opacity != INDEX_NONE;
-		}
-		const auto* AO = MapChannel(Material, Data.AmbientOcclusion, 1);
-		if (!AO || MapChannel(Material, Data.Metallic, 3) != AO || Data.Metallic.UseConstant ||
-		    Data.AmbientOcclusion.UseConstant || !MapInput(Material, *AO, Out.ORM))
-		{
-			return false;
-		}
-		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
-		const auto* Rough = Forward(Data.Roughness, FunctionInput_Scalar);
-		if (!Rough)
-		{
-			return false;
-		}
-		if (const auto* Product = Exact<UMaterialExpressionMultiply>(Rough->Expression))
-		{
-			if (!FullOutput(*Rough))
-			{
-				return false;
-			}
-			Consumed.Add(Product);
-			const bool bFirst = MapChannel(Material, Product->A, 2) == AO;
-			if (!bFirst && MapChannel(Material, Product->B, 2) != AO)
-			{
-				return false;
-			}
-			Out.Opacity = bFirst ? Operand(Product->B, Product->ConstB) : Operand(Product->A, Product->ConstA);
-			return Out.Opacity != INDEX_NONE;
-		}
-		Out.Opacity = Scalar(1.0f);
-		return MapChannel(Material, *Rough, 2) == AO && Out.Opacity != INDEX_NONE;
-	}
-
-	bool ReadSample(const UMaterial& Material, const FExpressionInput& Pin, bool bAlpha, FFactors& Factors)
-	{
-		if (bAlpha ? (Pin.OutputIndex != 4 || Pin.Mask != 1 || Pin.MaskA != 1 || Pin.MaskR || Pin.MaskG || Pin.MaskB)
-		           : !FullOutput(Pin))
-		{
-			return false;
-		}
-		Factors.Sample = SamplerSource(Material, Pin, SAMPLERTYPE_Color);
-		return Factors.Sample != nullptr;
-	}
-
 	// The portable program uses a fixed order for feature levels and
 	// UE's native order for quality levels. Missing overrides inherit pin 0.
 	struct FSwitchInputs
 	{
 		EOperation Op = EOperation::Feature;
 		const FExpressionInput* Pins[5] = {};
+
+		ESwitchAxis Axis() const
+		{
+			return Op == EOperation::Feature   ? ESwitchAxis::Feature
+			       : Op == EOperation::Quality ? ESwitchAxis::Quality
+			                                   : ESwitchAxis::Path;
+		}
 
 		bool Read(const UMaterialExpression* Expression)
 		{
@@ -1089,17 +1010,210 @@ private:
 		}
 	};
 
-	// Each sample has already passed the UV0 and sampler checks. Two
-	// unparameterized reads can share their source, but different parameter
-	// bindings must stay distinct even if their defaults are the same.
-	static bool SameSample(const UMaterialExpressionTextureBase* A, const UMaterialExpressionTextureBase* B)
+	// Intern reads by both their texture and their instance parameter.
+	// Different names must remain independently overridable even when
+	// their defaults point to the same physical asset.
+	bool RegisterSample(const UMaterial& Material, const UMaterialExpressionTextureBase& Source, FTextureChoice& Out)
 	{
-		return A == B || (A && B && A->Texture == B->Texture && !TextureParameter(A) && !TextureParameter(B));
+		const int32 Index = TextureOrdinal(Material, Source.Texture.Get());
+		if (Index == INDEX_NONE)
+		{
+			return false;
+		}
+		const auto* Parameter = TextureParameter(&Source);
+		FString Name;
+		if (Parameter &&
+		    !CaptureParameter(Material.GetCachedExpressionData(), EMaterialParameterType::Texture, *Parameter, Name))
+		{
+			return false;
+		}
+		int32 Id = Samples.IndexOfByPredicate([&](const FTextureInput& Item)
+		                                      { return Item.Index == Index && Item.Parameter == Name; });
+		if (Id == INDEX_NONE)
+		{
+			if (Samples.Num() >= MaxTextureBindings)
+			{
+				return false;
+			}
+			Id = Samples.AddDefaulted();
+			auto& Item = Samples[Id];
+			Item.Index = Index;
+			Item.Parameter = MoveTemp(Name);
+			Item.Path = Source.Texture->GetPathName().ToLower();
+		}
+		Out.Fill(uint8(Id + 1));
+		return true;
 	}
 
-	bool SwitchFactors(const UMaterial& Material, const FSwitchInputs& Switch, bool bAlpha, FFactors& Out, int32 Level)
+	// Canonicalize each role separately. A single source retains the
+	// previous encoding, regardless of how many switches selected it.
+	bool StoreRole(FProgram& Program, int32 Role, const FTextureChoice& Selection)
+	{
+		FTextureRoute& Route = Program.Routes[Role];
+		Route.Choice = Selection;
+		uint8 Sources[FTextureChoice::Count];
+		const int32 Count = Route.Choice.Localize(Samples.Num(), Sources);
+		if (!Count)
+		{
+			return false;
+		}
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const FTextureInput& Input = Samples[Sources[I] - 1];
+			if (I)
+			{
+				Route.Extras.Add(Input);
+			}
+			else if (Role == 0)
+			{
+				Program.TexturePath = Input.Path;
+				Program.TextureIndex = Input.Index;
+				Program.TextureParameter = Input.Parameter;
+			}
+			else
+			{
+				(Role == 1 ? Program.Normal : Program.ORM) = Input;
+			}
+			TextureParameters += int32(!Input.Parameter.IsEmpty());
+		}
+		return true;
+	}
+
+	bool TextureObject(const UMaterial& Material, const FExpressionInput& SamplePin, const FExpressionInput& Input,
+	                   EMaterialSamplerType Type, FTextureChoice& Out, int32 Level)
+	{
+		if (Level >= 64 || --FactorBudget < 0)
+		{
+			return false;
+		}
+		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+		const auto* Source = Forward(Input, FunctionInput_Texture2D);
+		if (!Source || !FullOutput(*Source))
+		{
+			return false;
+		}
+		FSwitchInputs Switch;
+		if (Switch.Read(Source->Expression))
+		{
+			Consumed.Add(Source->Expression);
+			FTextureChoice Branches[5];
+			const FTextureChoice* Choices[5]{};
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+			{
+				if (Switch.Pins[I] && Switch.Pins[I]->Expression)
+				{
+					if (!TextureObject(Material, SamplePin, *Switch.Pins[I], Type, Branches[I], Level + 1))
+					{
+						return false;
+					}
+					Choices[I] = &Branches[I];
+				}
+			}
+			Out.Combine(Switch.Axis(), Choices);
+			return true;
+		}
+		const UMaterialExpressionTextureBase* Object = Exact<UMaterialExpressionTextureObject>(Source->Expression);
+		if (!Object)
+		{
+			Object = Exact<UMaterialExpressionTextureObjectParameter>(Source->Expression);
+		}
+		if (!Object || !SampleTexture(Material, SamplePin, true, Type, Object))
+		{
+			return false;
+		}
+		Consumed.Add(Object);
+		return RegisterSample(Material, *Object, Out);
+	}
+
+	bool ReadSample(const UMaterial& Material, const FExpressionInput& Pin, EChannel Channel, FFactors& Out,
+	                int32 Level)
+	{
+		const auto* Sample = static_cast<const UMaterialExpressionTextureSample*>(Pin.Expression);
+		if (Channel == EChannel::Color || Channel == EChannel::Normal)
+		{
+			if (!FullOutput(Pin))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			const int32 Component = Channel == EChannel::Occlusion   ? 1
+			                        : Channel == EChannel::Roughness ? 2
+			                        : Channel == EChannel::Metallic  ? 3
+			                                                         : 4;
+			if (Pin.OutputIndex != Component || Pin.Mask != 1 || Pin.MaskR != (Component == 1) ||
+			    Pin.MaskG != (Component == 2) || Pin.MaskB != (Component == 3) || Pin.MaskA != (Component == 4))
+			{
+				return false;
+			}
+		}
+		if (!DefaultUV(*Sample))
+		{
+			return false;
+		}
+		const EMaterialSamplerType Type = Channel == EChannel::Normal ? SAMPLERTYPE_Normal
+		                                  : (Channel == EChannel::Color || Channel == EChannel::Alpha)
+		                                      ? SAMPLERTYPE_Color
+		                                      : SAMPLERTYPE_Masks;
+		Consumed.Add(Sample);
+		FExpressionInput RGB;
+		RGB.Expression = Pin.Expression;
+		if (Sample->TextureObject.Expression)
+		{
+			Overridden.Add(Sample->Texture.Get());
+			return Exact<UMaterialExpressionTextureSample>(Sample) &&
+			       TextureObject(Material, RGB, Sample->TextureObject, Type, Out.Samples, Level + 1);
+		}
+		return SampleTexture(Material, RGB, true, Type) && RegisterSample(Material, *Sample, Out.Samples);
+	}
+
+	bool LitMaps(const UMaterial& Material, const FTextureSurface& Recipe, FProgram& Out)
+	{
+		const auto& Data = *Material.GetEditorOnlyData();
+		if (Recipe.bNormal)
+		{
+			FFactors Normal;
+			if (Data.Normal.UseConstant || !FactorsFor(Material, Data.Normal, 1.0f, EChannel::Normal, Normal, 0) ||
+			    !Normal.PureSample() || !StoreRole(Out, 1, Normal.Samples))
+			{
+				return false;
+			}
+		}
+		if (Data.Roughness.Expression && Data.Roughness.UseConstant)
+		{
+			return false;
+		}
+		if (!Recipe.bORM)
+		{
+			Out.Opacity =
+			    Operand(Data.Roughness, Data.Roughness.UseConstant
+			                                ? Data.Roughness.Constant
+			                                : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Roughness).X);
+			return Out.Opacity != INDEX_NONE;
+		}
+
+		// All three inputs must agree on the packed texture for every
+		// permutation. Only the green channel admits a numeric multiplier.
+		FFactors AO, Rough, Metal;
+		if (Data.Metallic.UseConstant || Data.AmbientOcclusion.UseConstant ||
+		    !FactorsFor(Material, Data.AmbientOcclusion, 1.0f, EChannel::Occlusion, AO, 0) ||
+		    !FactorsFor(Material, Data.Roughness, 1.0f, EChannel::Roughness, Rough, 0) ||
+		    !FactorsFor(Material, Data.Metallic, 1.0f, EChannel::Metallic, Metal, 0) || !AO.PureSample() ||
+		    !Metal.PureSample() || Rough.bParticle || AO.Samples != Metal.Samples || AO.Samples != Rough.Samples ||
+		    !StoreRole(Out, 2, AO.Samples))
+		{
+			return false;
+		}
+		Out.Opacity = Rough.Uniform == INDEX_NONE ? Scalar(1.0f) : Rough.Uniform;
+		return Out.Opacity != INDEX_NONE;
+	}
+
+	bool SwitchFactors(const UMaterial& Material, const FSwitchInputs& Switch, EChannel Channel, FFactors& Out,
+	                   int32 Level)
 	{
 		FFactors Branches[UE_ARRAY_COUNT(Switch.Pins)];
+		const FTextureChoice* Choices[5]{};
 		bool bHasUniform = false;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
@@ -1109,15 +1223,17 @@ private:
 				continue;
 			}
 			auto& Value = Branches[I];
-			if (!FactorsFor(Material, *Pin, 1.f, bAlpha, Value, Level + 1) ||
-			    !SameSample(Value.Sample, Branches[0].Sample) || Value.bParticle != Branches[0].bParticle)
+			if (!FactorsFor(Material, *Pin, 1.f, Channel, Value, Level + 1) ||
+			    Value.Sampled() != Branches[0].Sampled() || Value.bParticle != Branches[0].bParticle)
 			{
 				return false;
 			}
+			Choices[I] = &Value.Samples;
 			bHasUniform |= Value.Uniform != INDEX_NONE;
 		}
 
 		Out = Branches[0];
+		Out.Samples.Combine(Switch.Axis(), Choices);
 		if (!bHasUniform)
 		{
 			// A pure sample stays a pure sample, including a masked alpha.
@@ -1152,9 +1268,9 @@ private:
 	}
 
 	// A switch may move across the sample boundary only when all
-	// branches use the same texture and particle channels.
-	bool FactorsFor(const UMaterial& Material, const FExpressionInput& Input, float Default, bool bAlpha, FFactors& Out,
-	                int32 Level)
+	// branches use the same sampler role and particle channels.
+	bool FactorsFor(const UMaterial& Material, const FExpressionInput& Input, float Default, EChannel Channel,
+	                FFactors& Out, int32 Level)
 	{
 		if (Level >= 64 || --FactorBudget < 0)
 		{
@@ -1184,14 +1300,15 @@ private:
 				Out.Uniform = DefaultInput(*Formal);
 				return Out.Uniform != INDEX_NONE;
 			}
-			if (!FactorsFor(Material, *Argument, 1.0f, bAlpha, Out, Level + 1))
+			if (!FactorsFor(Material, *Argument, 1.0f, Channel, Out, Level + 1))
 			{
 				return false;
 			}
-			if (Out.Sample || Out.bParticle)
+			if (Out.Sampled() || Out.bParticle)
 			{
 				// A numeric conversion must never reassign sampled channels.
-				return Formal->InputType == (bAlpha ? FunctionInput_Scalar : FunctionInput_Vector3);
+				const bool bVector = Channel == EChannel::Color || Channel == EChannel::Normal;
+				return Formal->InputType == (bVector ? FunctionInput_Vector3 : FunctionInput_Scalar);
 			}
 			Out.Uniform = ConvertInput(Out.Uniform, Formal->InputType);
 			return Out.Uniform != INDEX_NONE;
@@ -1199,11 +1316,15 @@ private:
 		if (Exact<UMaterialExpressionTextureSampleParameter2D>(Expression) ||
 		    Exact<UMaterialExpressionTextureSample>(Expression))
 		{
-			return ReadSample(Material, *Pin, bAlpha, Out);
+			return ReadSample(Material, *Pin, Channel, Out, Level);
 		}
 		if (ParticleColor(*Expression))
 		{
-			if (bAlpha
+			if (Channel != EChannel::Color && Channel != EChannel::Alpha)
+			{
+				return false;
+			}
+			if (Channel == EChannel::Alpha
 			        ? (Pin->OutputIndex != 4 || Pin->Mask != 1 || Pin->MaskR || Pin->MaskG || Pin->MaskB || !Pin->MaskA)
 			        : (Pin->OutputIndex != 0 ||
 			           (Pin->Mask && (!Pin->MaskR || !Pin->MaskG || !Pin->MaskB || Pin->MaskA))))
@@ -1220,19 +1341,19 @@ private:
 		    Switch.Read(Expression))
 		{
 			Consumed.Add(Expression);
-			return FullOutput(*Pin) && SwitchFactors(Material, Switch, bAlpha, Out, Level);
+			return FullOutput(*Pin) && SwitchFactors(Material, Switch, Channel, Out, Level);
 		}
 		if (const auto* Product = Exact<UMaterialExpressionMultiply>(Expression))
 		{
 			FFactors Left, Right;
-			if (!FullOutput(*Pin) || !FactorsFor(Material, Product->A, Product->ConstA, bAlpha, Left, Level + 1) ||
-			    !FactorsFor(Material, Product->B, Product->ConstB, bAlpha, Right, Level + 1) ||
-			    (Left.Sample && Right.Sample) || (Left.bParticle && Right.bParticle))
+			if (!FullOutput(*Pin) || !FactorsFor(Material, Product->A, Product->ConstA, Channel, Left, Level + 1) ||
+			    !FactorsFor(Material, Product->B, Product->ConstB, Channel, Right, Level + 1) ||
+			    (Left.Sampled() && Right.Sampled()) || (Left.bParticle && Right.bParticle))
 			{
 				return false;
 			}
 			Consumed.Add(Product);
-			Out.Sample = Left.Sample ? Left.Sample : Right.Sample;
+			Out.Samples = Left.Sampled() ? Left.Samples : Right.Samples;
 			Out.bParticle = Left.bParticle || Right.bParticle;
 			if (Left.Uniform == INDEX_NONE || Right.Uniform == INDEX_NONE)
 			{
@@ -1258,7 +1379,7 @@ private:
 		FFactors RGB, Alpha;
 		if (Color.Expression)
 		{
-			if (Color.UseConstant || !FactorsFor(Material, Color, 1.0f, false, RGB, 0))
+			if (Color.UseConstant || !FactorsFor(Material, Color, 1.0f, EChannel::Color, RGB, 0))
 			{
 				return false;
 			}
@@ -1274,7 +1395,7 @@ private:
 				return false;
 			}
 		}
-		Requested.bHasTexture = RGB.Sample != nullptr;
+		Requested.bHasTexture = RGB.Sampled();
 		Out.Kind = Requested.bHasTexture ? EKind::AdditiveTexture : EKind::SolidColor;
 		Requested.bParticle = RGB.bParticle;
 		Out.Color = RGB.Uniform == INDEX_NONE ? Scalar(1.0f) : RGB.Uniform;
@@ -1283,8 +1404,8 @@ private:
 			const auto& Mask = Data.OpacityMask;
 			if (Requested.bHasTexture)
 			{
-				if (Mask.UseConstant || !FactorsFor(Material, Mask, 1.0f, true, Alpha, 0) ||
-				    !SameSample(Alpha.Sample, RGB.Sample) || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
+				if (Mask.UseConstant || !FactorsFor(Material, Mask, 1.0f, EChannel::Alpha, Alpha, 0) ||
+				    Alpha.Samples != RGB.Samples || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
 				{
 					return false;
 				}
@@ -1320,12 +1441,12 @@ private:
 			const float Default =
 			    Opacity.UseConstant ? Opacity.Constant : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
 			if ((Opacity.Expression && Opacity.UseConstant) ||
-			    !FactorsFor(Material, Opacity, Default, true, Alpha, 0) ||
-			    (Alpha.Sample && !SameSample(Alpha.Sample, RGB.Sample)))
+			    !FactorsFor(Material, Opacity, Default, EChannel::Alpha, Alpha, 0) ||
+			    (Alpha.Sampled() && Alpha.Samples != RGB.Samples))
 			{
 				return false;
 			}
-			Requested.bSampleAlpha = Alpha.Sample != nullptr;
+			Requested.bSampleAlpha = Alpha.Sampled();
 			Requested.bParticleOpacity = Alpha.bParticle;
 			Out.Opacity = Alpha.Uniform == INDEX_NONE ? Scalar(1.0f) : Alpha.Uniform;
 		}
@@ -1333,20 +1454,12 @@ private:
 		{
 			Out.Opacity = Scalar(1.0f);
 		}
-		const auto* Parameter = TextureParameter(RGB.Sample);
-		const auto& Cache = Material.GetCachedExpressionData();
-		const int32 Textures =
-		    int32(Parameter != nullptr) + int32(!Out.Normal.Parameter.IsEmpty()) + int32(!Out.ORM.Parameter.IsEmpty());
-		if (Out.Color == INDEX_NONE || Out.Opacity == INDEX_NONE || !SupportsUsage(Material, Requested) ||
-		    !HasAdditiveBindings(Cache, Textures, Requested.bParticle || Requested.bParticleOpacity, true) ||
-		    (Parameter && !CaptureParameter(Cache, EMaterialParameterType::Texture, *Parameter, Out.TextureParameter)))
+		if ((RGB.Sampled() && !StoreRole(Out, 0, RGB.Samples)) || Out.Color == INDEX_NONE ||
+		    Out.Opacity == INDEX_NONE || !SupportsUsage(Material, Requested) ||
+		    !HasAdditiveBindings(Material.GetCachedExpressionData(), TextureParameters,
+		                         Requested.bParticle || Requested.bParticleOpacity, true))
 		{
 			return false;
-		}
-		if (RGB.Sample)
-		{
-			Out.TextureIndex = TextureOrdinal(Material, RGB.Sample->Texture.Get());
-			Out.TexturePath = RGB.Sample->Texture->GetPathName().ToLower();
 		}
 		for (int32 I = 0; I < UE_ARRAY_COUNT(TextureSurfaces); ++I)
 		{
@@ -2164,6 +2277,8 @@ private:
 
 	TArray<const UMaterialExpression*, TInlineAllocator<4>> Parameters;
 	bool bIndirect = false;
+	TArray<FTextureInput> Samples;
+	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;
 	int32 Depth = 0;
 	int32 FactorBudget = MaxExpressionSteps;

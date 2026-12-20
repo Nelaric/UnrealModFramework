@@ -8,7 +8,7 @@
 #pragma once
 
 #include "ModPortableContent.h"
-#include "Material/ModSurfacePermutation.h"
+#include "Material/ModSurfaceChoices.h"
 
 /// Platform-independent surface expressions shared by SDK and host.
 namespace ModContent::SurfaceIR
@@ -49,6 +49,15 @@ inline constexpr uint32 SolidSurfaceVersion = 13;
 /// Library surfaces with a runtime choice of rendering path.
 inline constexpr uint32 ShadingPathVersion = 14;
 
+/// Surface with device-dependent texture references or instance bindings.
+inline constexpr uint32 TextureSwitchVersion = 15;
+
+/// A shader can read color, normal and ORM with separate selectors.
+inline constexpr int32 TextureRoleCount = 3;
+
+/// Bound the entire table before allocating texture symbols or entries.
+inline constexpr int32 MaxTextureBindings = TextureRoleCount * FTextureChoice::Count;
+
 /** @brief Distinguishes the built-in library from legacy engine imports.
  * @param SlotVersion Material resource revision.
  * @return True when the slot has a one-byte library selector.
@@ -56,7 +65,7 @@ inline constexpr uint32 ShadingPathVersion = 14;
 inline constexpr bool IsLibraryVersion(uint32 SlotVersion)
 {
 	return SlotVersion == TextureSurfaceVersion || SlotVersion == SolidSurfaceVersion ||
-	       SlotVersion == ShadingPathVersion;
+	       SlotVersion == ShadingPathVersion || SlotVersion == TextureSwitchVersion;
 }
 
 /** @brief Identifies paired RGB and scalar expression streams.
@@ -269,7 +278,7 @@ struct FNumericInput
 	FString Name;
 };
 
-/// A second or third map with a role fixed by the shader recipe.
+/// A texture binding with a role fixed by the shader recipe.
 struct FTextureInput
 {
 	/// Lowercase logical object path.
@@ -278,6 +287,26 @@ struct FTextureInput
 	FString Parameter;
 	/// Position in the owning material's referenced texture array.
 	int32 Index = INDEX_NONE;
+};
+
+/// Additional bindings of a single sample role in first-use order.
+struct FTextureRoute
+{
+	/// Maps target pins to the base binding or a one-based alternative.
+	FTextureChoice Choice;
+	/// Each additional binding retains its own default and parameter.
+	TArray<FTextureInput> Extras;
+};
+
+/// An immutable view into an already decoded material program.
+struct FTextureView
+{
+	/// Lowercase package and object path.
+	const FString& Path;
+	/// Empty for a literal texture.
+	const FString& Parameter;
+	/// Position in the source cache, shared by equal default textures.
+	int32 Index;
 };
 
 /// A base material with one fixed shader interface.
@@ -313,8 +342,51 @@ struct FProgram
 	int32 VectorInput = INDEX_NONE;
 	/// Scalar default node for an expression parameter, if present.
 	int32 ScalarInput = INDEX_NONE;
-	/// Bindings in node order. Versions 9 through 11 allow an empty table.
+	/// Bindings in node order. Revisions 9 and later allow an empty table.
 	TArray<FNumericInput> NumericInputs;
+	/// Color, normal and ORM choices, in shader binding order.
+	FTextureRoute Routes[TextureRoleCount];
+
+	/** @brief Tests whether any sampler uses multiple bindings.
+	 * @return True when the texture switch extension is needed.
+	 */
+	bool HasTextureSwitch() const
+	{
+		for (const auto& Route : Routes)
+		{
+			if (!Route.Extras.IsEmpty())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @brief Returns a binding without copying parameter or path strings.
+	 * @param Role Color, normal or ORM slot.
+	 * @param Option Zero for the default or a one-based alternative.
+	 * @pre The role and option must be within the decoded tables.
+	 * @return View valid while the program remains unchanged.
+	 */
+	FTextureView Texture(int32 Role, int32 Option) const
+	{
+		if (!Option && !Role)
+		{
+			return {TexturePath, TextureParameter, TextureIndex};
+		}
+		const FTextureInput& Input = Option ? Routes[Role].Extras[Option - 1] : (Role == 1 ? Normal : ORM);
+		return {Input.Path, Input.Parameter, Input.Index};
+	}
+
+	/** @brief Resolves one sample in a validated program.
+	 * @param Role Color, normal or ORM slot.
+	 * @param Permutation Active target pins for this map.
+	 * @return Binding of the texture actually sampled.
+	 */
+	FTextureView SelectTexture(int32 Role, const FPermutation& Permutation) const
+	{
+		return Texture(Role, Routes[Role].Choice.At(Permutation));
+	}
 };
 
 /// Results using the parameter defaults for one device and quality.
