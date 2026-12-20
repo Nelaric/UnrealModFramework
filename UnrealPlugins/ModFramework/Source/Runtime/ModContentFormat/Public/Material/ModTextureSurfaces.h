@@ -23,10 +23,10 @@ inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 inline constexpr uint8 TransformedSampler = 16;
 /// Color, normal and ORM have independent coordinate inputs.
 inline constexpr int32 TextureRoleCount = 3;
-/// First vector of post-pan scale and period controls.
-inline constexpr int32 PanSettingsStart = 2 * TextureRoleCount;
+/// Independent clock-driven offsets for one texture read.
+inline constexpr int32 MaxUVPans = 2;
 /// First group of raw XY and unmirrored ZW weights by UV channel.
-inline constexpr int32 UVSourceStart = 3 * TextureRoleCount;
+inline constexpr int32 UVSourceStart = (1 + 2 * MaxUVPans) * TextureRoleCount;
 /// GPU skinning supplies at most four coordinate pairs.
 inline constexpr int32 MaxUVChannels = 4;
 /// Slate font draws support at most two coordinate pairs.
@@ -35,11 +35,33 @@ inline constexpr int32 UIUVChannels = 2;
 inline constexpr int32 UVControlCount = UVSourceStart + MaxUVChannels * TextureRoleCount;
 /// Each group is ordered by color, normal and packed masks.
 inline constexpr const TCHAR* UVParameters[] = {
-    TEXT("UMF_ColorUV"),   TEXT("UMF_NormalUV"),  TEXT("UMF_MasksUV"),    TEXT("UMF_ColorPan"),  TEXT("UMF_NormalPan"),
-    TEXT("UMF_MasksPan"),  TEXT("UMF_ColorLoop"), TEXT("UMF_NormalLoop"), TEXT("UMF_MasksLoop"), TEXT("UMF_ColorUV0"),
-    TEXT("UMF_NormalUV0"), TEXT("UMF_MasksUV0"),  TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"), TEXT("UMF_MasksUV1"),
-    TEXT("UMF_ColorUV2"),  TEXT("UMF_NormalUV2"), TEXT("UMF_MasksUV2"),   TEXT("UMF_ColorUV3"),  TEXT("UMF_NormalUV3"),
-    TEXT("UMF_MasksUV3")};
+    TEXT("UMF_ColorUV"),    TEXT("UMF_NormalUV"),    TEXT("UMF_MasksUV"),    TEXT("UMF_ColorPan"),
+    TEXT("UMF_NormalPan"),  TEXT("UMF_MasksPan"),    TEXT("UMF_ColorLoop"),  TEXT("UMF_NormalLoop"),
+    TEXT("UMF_MasksLoop"),  TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"), TEXT("UMF_MasksPan2"),
+    TEXT("UMF_ColorLoop2"), TEXT("UMF_NormalLoop2"), TEXT("UMF_MasksLoop2"), TEXT("UMF_ColorUV0"),
+    TEXT("UMF_NormalUV0"),  TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),
+    TEXT("UMF_MasksUV1"),   TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),  TEXT("UMF_MasksUV2"),
+    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3")};
+
+/** @brief Finds a velocity and clock flag vector.
+ * @param Pan Zero-based panner in the coordinate expression.
+ * @param Role Color, normal or packed masks.
+ * @return Index in UVParameters.
+ */
+inline constexpr int32 PanMotionIndex(int32 Pan, int32 Role)
+{
+	return (1 + 2 * Pan) * TextureRoleCount + Role;
+}
+
+/** @brief Finds the scale and period of a panner.
+ * @param Pan Zero-based panner in the coordinate expression.
+ * @param Role Color, normal or packed masks.
+ * @return Index in UVParameters.
+ */
+inline constexpr int32 PanSettingsIndex(int32 Pan, int32 Role)
+{
+	return PanMotionIndex(Pan, Role) + TextureRoleCount;
+}
 
 /** @brief Finds the weight vector for a particular sample.
  * @param Channel Zero-based UV set.
@@ -57,7 +79,7 @@ inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
  */
 inline FLinearColor DefaultUVControl(int32 Index)
 {
-	if (Index >= PanSettingsStart && Index < UVSourceStart)
+	if (Index >= TextureRoleCount && Index < UVSourceStart && (Index / TextureRoleCount) % 2 == 0)
 	{
 		// A shader can evaluate the divisor even if the loop is disabled.
 		return FLinearColor(1.f, 1.f, 1.f, 0.f);

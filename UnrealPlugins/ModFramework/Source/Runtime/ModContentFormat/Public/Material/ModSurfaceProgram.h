@@ -316,9 +316,9 @@ struct FProgram
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
 	/** @brief Texture coordinate roots in UVParameters order.
-	 * @details Transforms hold XY scale and ZW offset. Panners hold
+	 * @details Transforms hold XY scale and ZW offset. Each pan has
 	 * XY speed, a real-time flag in Z and a fractional flag in W.
-	 * Loop controls hold XY scale after panning, the period in
+	 * Its loop controls hold XY scale after panning, the period in
 	 * seconds in Z and an enable flag in W. Each UV set contributes
 	 * XY weights for the raw pair and ZW for the unmirrored pair.
 	 */

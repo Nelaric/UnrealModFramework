@@ -24,9 +24,9 @@ struct FUVRoots
 	/// XY scale and ZW offset applied before panning.
 	int32 Transform = INDEX_NONE;
 	/// XY velocity and clock flags, absent for fixed coordinates.
-	int32 Motion = INDEX_NONE;
+	TStaticArray<int32, ModContent::SurfaceIR::MaxUVPans> Motion{InPlace, INDEX_NONE};
 	/// XY post-pan scale, Z period in seconds and W loop enable flag.
-	int32 Settings = INDEX_NONE;
+	TStaticArray<int32, ModContent::SurfaceIR::MaxUVPans> Settings{InPlace, INDEX_NONE};
 	/// XY raw and ZW unmirrored weights for each coordinate set.
 	TStaticArray<int32, ModContent::SurfaceIR::MaxUVChannels> Weights{InPlace, INDEX_NONE};
 
