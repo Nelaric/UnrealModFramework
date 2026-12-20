@@ -298,8 +298,8 @@ bool StoreMipChain(const UTexture& Asset, const TArray<FCompressedImage2D>& Mips
 		Desc.bStreamable = IsStreamable(Desc) && !Asset.NeverStream && Asset.LODGroup != TEXTUREGROUP_UI &&
 		                   Asset.MipGenSettings != TMGS_NoMipmaps &&
 		                   Asset.MipLoadOptions != ETextureMipLoadOptions::OnlyFirstMip &&
-		                   Asset.GetArchetype() == UTexture2D::StaticClass()->GetDefaultObject();
-		Slot.Version = ProfileVersion;
+		                   Asset.GetArchetype() == Asset.GetClass()->GetDefaultObject();
+		Slot.Version = Desc.bStreamable && Desc.Layout().IsLayered() ? LayeredStreamableVersion : ProfileVersion;
 	}
 	else
 	{

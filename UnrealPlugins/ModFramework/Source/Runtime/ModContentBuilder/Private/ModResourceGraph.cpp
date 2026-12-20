@@ -174,7 +174,7 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), 7, BuildTexture, TextureSettings, AppendTextureMipKey},
+    {TEXT("Texture"), 8, BuildTexture, TextureSettings, AppendTextureMipKey},
     {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
     {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
     {VectorField::Kind, VectorField::Version, BuildVectorField, nullptr},

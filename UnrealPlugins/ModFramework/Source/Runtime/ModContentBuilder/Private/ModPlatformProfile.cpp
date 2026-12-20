@@ -238,6 +238,10 @@ void CaptureRenderSettings(FModPlatformProfile& Profile)
 	if (Profile.bTextureStreaming)
 	{
 		Profile.MinResidentTextureMips = UTexture::GetStaticMinTextureResidentMipCount();
+		// The installed engine exposes these switches as console variables.
+		// The corresponding global bools are not exported by the editor.
+		Profile.bTextureArrayStreaming = ReadProfileSetting(TEXT("r.SupportsTexture2DArrayStreaming"), 1) != 0;
+		Profile.bVolumeTextureStreaming = ReadProfileSetting(TEXT("r.SupportsVolumeTextureStreaming"), 1) != 0;
 	}
 	CaptureRenderTargetLimits(Profile);
 	Profile.bRayTracing = IsRayTracingEnabled(ShaderPlatform);

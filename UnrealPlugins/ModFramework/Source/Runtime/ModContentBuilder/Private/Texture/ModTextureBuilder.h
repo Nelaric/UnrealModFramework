@@ -9,12 +9,12 @@
 /// Worker-side implementations of the portable resource protocols.
 namespace ModContent
 {
-/** @brief Adds only the selected group's effective mip policy to a cache key.
+/** @brief Adds the resolved pixel format and mip range to a cache key.
  * @param Slot Texture slot supplying the signed bias and texture group.
  * @param Profile Current host's device settings.
- * @param Fields Receives the first mip, level count and streaming decision.
- * @param Error Receives a diagnostic for an unknown or invalid group.
- * @return True for a valid policy or a legacy texture without a group.
+ * @param Fields Receives the mip range, resident tail and device format.
+ * @param Error Receives the first unsupported device or resource setting.
+ * @return True if the target can represent this texture.
  */
 bool AppendTextureMipKey(const FResourceSlot& Slot, const FModPlatformProfile& Profile, TArray<FString>& Fields,
                          FString& Error);
