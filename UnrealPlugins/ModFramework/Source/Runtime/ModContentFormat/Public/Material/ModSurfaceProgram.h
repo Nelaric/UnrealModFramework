@@ -314,20 +314,21 @@ struct FProgram
 	FString TextureParameter;
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
-	/** @brief UV0 transform and panner roots in UVParameters order.
+	/** @brief Texture coordinate roots in UVParameters order.
 	 * @details Transforms hold XY scale and ZW offset. Panners hold
 	 * XY speed, a real-time flag in Z and a fractional flag in W.
-	 * The final group holds XY scale after panning, the period in
-	 * seconds in Z and an enable flag in W.
+	 * Loop controls hold XY scale after panning, the period in
+	 * seconds in Z and an enable flag in W. Source controls hold
+	 * the low and high channel bits, then Un Mirror U and V.
 	 */
-	int32 UV[UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
-	                            INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	int32 UV[UVControlCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE,
+	                            INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal and ORM choices, in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
-	/** @brief Tests for a role with an authored UV0 transform.
+	/** @brief Tests for a role with authored coordinates.
 	 * @return True when the shader must evaluate texture coordinates.
 	 */
 	bool HasTransforms() const
