@@ -217,6 +217,7 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 	    Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE || Surface.HasTextureSwitch();
 	int32 DefaultCount = 0;
 	TArray<const FString*, TInlineAllocator<3>> Paths;
+	TSet<int32> AtlasIndices;
 	if (bTable)
 	{
 		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
@@ -241,6 +242,10 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 					return false;
 				}
 				Paths[Binding.Index] = &Binding.Path;
+				if (Binding.Atlas.IsSet())
+				{
+					AtlasIndices.Add(Binding.Index);
+				}
 				DefaultCount += int32(!Binding.Parameter.IsEmpty());
 			}
 		}
@@ -294,8 +299,7 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 				{
 					if (!Paths[I] || Symbols[I].Kind != ERelocation::Object ||
 					    Symbols[I].Offset != Field.Offset + 4 + I * 4 ||
-					    !TextureObject(Package, Symbols[I].Index, *Paths[I],
-					                   I == Surface.TextureIndex && Surface.SamplesAtlas()))
+					    !TextureObject(Package, Symbols[I].Index, *Paths[I], AtlasIndices.Contains(I)))
 					{
 						return false;
 					}
@@ -324,7 +328,7 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 		{
 			if (bBound || Field.Parameter != TEXT("ObjectProperty") || Field.Size != 8 || Symbols.Num() != 1 ||
 			    Symbols[0].Kind != ERelocation::Object || Symbols[0].Offset != Field.Offset + 4 ||
-			    !TextureObject(Package, Symbols[0].Index, Surface.TexturePath, Surface.SamplesAtlas()))
+			    !TextureObject(Package, Symbols[0].Index, Surface.TexturePath, Surface.Atlas.IsSet()))
 			{
 				return false;
 			}

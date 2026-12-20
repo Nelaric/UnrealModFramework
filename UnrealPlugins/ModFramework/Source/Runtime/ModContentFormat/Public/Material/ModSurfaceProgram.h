@@ -226,11 +226,38 @@ struct FTextureInput
 	int32 Index = INDEX_NONE;
 };
 
+/// Uniform coordinates of one curve atlas read. A plain sample has none.
+struct FAtlasInput
+{
+	/// Scalar expression driving the horizontal coordinate.
+	int32 Time = INDEX_NONE;
+	/// Global scalar parameter selecting the zero-based row.
+	int32 Row = INDEX_NONE;
+	/// Height of the lookup image, including empty rows.
+	int32 Height = 0;
+
+	/** @brief Checks whether this sample needs the atlas shader.
+	 * @return True for a binding with a lookup image.
+	 */
+	bool IsSet() const
+	{
+		return Height > 0;
+	}
+
+	/** @brief Compares the coordinate expressions and image height.
+	 * @param Other Another binding of the same texture.
+	 * @return True when both reads have the same coordinates.
+	 */
+	bool operator==(const FAtlasInput& Other) const = default;
+};
+
 /// The sampler type follows the binding chosen for each variant.
 struct FTextureAlternative : FTextureInput
 {
 	/// Whether this texture was authored with virtual streaming.
 	bool bVirtual = false;
+	/// Coordinates for an alternative color atlas.
+	FAtlasInput Atlas;
 };
 
 /// Additional bindings of a single sample role in first-use order.
@@ -253,6 +280,8 @@ struct FTextureView
 	int32 Index;
 	/// Whether this source requires a virtual sampler on capable devices.
 	bool bVirtual;
+	/// Coordinates of the selected image, empty for ordinary samples.
+	FAtlasInput Atlas;
 };
 
 /// A base material with one fixed shader interface.
@@ -286,23 +315,27 @@ struct FProgram
 	FString TextureParameter;
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
-	/// Uniform scalar driving the curve atlas horizontal coordinate.
-	int32 AtlasTime = INDEX_NONE;
-	/// Global scalar parameter selecting the curve by zero-based row.
-	int32 AtlasRow = INDEX_NONE;
-	/// Height of the authored lookup image, including empty rows.
-	int32 AtlasHeight = 0;
+	/// Coordinates for the default color sample.
+	FAtlasInput Atlas;
+	/// Color, normal and ORM choices, in shader binding order.
+	FTextureRoute Routes[TextureRoleCount];
 
-	/** @brief Tests the color binding for a curve atlas lookup.
-	 * @return True when the color sample uses time and row coordinates.
+	/** @brief Identifies the default color sampler in the wire header.
+	 * @return True when the base sample carries atlas coordinates.
 	 */
-	bool SamplesAtlas() const
+	bool BaseUsesAtlas() const
 	{
 		return Template.Num() == SurfaceSelectorSize && (Template[1] & AtlasSampler);
 	}
 
-	/// Color, normal and ORM choices, in shader binding order.
-	FTextureRoute Routes[TextureRoleCount];
+	/** @brief Tests all color options for curve atlas reads.
+	 * @return True even when only an override uses an atlas.
+	 */
+	bool HasAtlas() const
+	{
+		return Atlas.IsSet() || Routes[0].Extras.ContainsByPredicate([](const FTextureAlternative& Input)
+		                                                             { return Input.Atlas.IsSet(); });
+	}
 
 	/** @brief Tests whether any sampler uses multiple bindings.
 	 * @return True when the texture switch extension is needed.
@@ -330,15 +363,15 @@ struct FProgram
 		if (Option)
 		{
 			const auto& Input = Routes[Role].Extras[Option - 1];
-			return {Input.Path, Input.Parameter, Input.Index, Input.bVirtual};
+			return {Input.Path, Input.Parameter, Input.Index, Input.bVirtual, Input.Atlas};
 		}
 		const bool bVirtual = Template.Num() == SurfaceSelectorSize && (Template[1] & (1u << Role));
 		if (!Role)
 		{
-			return {TexturePath, TextureParameter, TextureIndex, bVirtual};
+			return {TexturePath, TextureParameter, TextureIndex, bVirtual, Atlas};
 		}
 		const FTextureInput& Input = Role == 1 ? Normal : ORM;
-		return {Input.Path, Input.Parameter, Input.Index, bVirtual};
+		return {Input.Path, Input.Parameter, Input.Index, bVirtual, {}};
 	}
 
 	/** @brief Resolves one sample in a validated program.
@@ -357,7 +390,7 @@ struct FProgram
 	 */
 	uint8 SamplerMask(const FPermutation& Pins) const
 	{
-		uint8 Mask = SamplesAtlas() ? AtlasSampler : 0;
+		uint8 Mask = SelectTexture(0, Pins).Atlas.IsSet() ? AtlasSampler : 0;
 		if (Pins.bVirtualTexturing)
 		{
 			for (int32 Role = 0; Role < TextureRoleCount; ++Role)

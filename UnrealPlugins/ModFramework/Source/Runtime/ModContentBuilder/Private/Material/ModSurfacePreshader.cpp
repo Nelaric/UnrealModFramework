@@ -80,7 +80,7 @@ public:
 
 	// Preserve UE's time coordinate and evaluate the row uniform on
 	// each instance update. The installed vector consumes four lanes.
-	bool CompileAtlas(TArray<uint8>& Out)
+	bool CompileAtlas(const SurfaceIR::FAtlasInput& Input, TArray<uint8>& Out)
 	{
 		Stack.Reset();
 		int32 Remaining = MaxSteps - SurfaceIR::AtlasSteps;
@@ -91,11 +91,10 @@ public:
 			Node.Literal.R = Value;
 			return Literal(Node);
 		};
-		if (!EmitRoot(Surface.AtlasTime, Remaining) || Stack.Last().Width != 1 ||
-		    !EmitRoot(Surface.AtlasRow, RowSteps) || Stack.Last().Width != 1 || !Constant(0.5f) ||
-		    !Binary(EOpcode::Add) || !Constant(float(Surface.AtlasHeight)) || !Binary(EOpcode::Div) ||
-		    !Binary(EOpcode::AppendVector) || !Constant(0.f) || !Binary(EOpcode::AppendVector) || !Constant(0.f) ||
-		    !Binary(EOpcode::AppendVector))
+		if (!EmitRoot(Input.Time, Remaining) || Stack.Last().Width != 1 || !EmitRoot(Input.Row, RowSteps) ||
+		    Stack.Last().Width != 1 || !Constant(0.5f) || !Binary(EOpcode::Add) || !Constant(float(Input.Height)) ||
+		    !Binary(EOpcode::Div) || !Binary(EOpcode::AppendVector) || !Constant(0.f) ||
+		    !Binary(EOpcode::AppendVector) || !Constant(0.f) || !Binary(EOpcode::AppendVector))
 		{
 			return false;
 		}
@@ -432,13 +431,15 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 	{
 		return false;
 	}
-	SurfacePreshader::FCompiler Compiler(Surface, Target.Permutation(QualityLevel), FirstInputIndex);
+	const auto Pins = Target.Permutation(QualityLevel);
+	const auto Coordinates = Surface.SelectTexture(0, Pins).Atlas;
+	SurfacePreshader::FCompiler Compiler(Surface, Pins, FirstInputIndex);
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
 	TArray<uint8> Atlas;
 	if (!Compiler.Compile(Surface.Color, true, Color) ||
 	    (bLit && !Compiler.Compile(Surface.Roughness, false, Roughness)) ||
-	    (Surface.SamplesAtlas() && !Compiler.CompileAtlas(Atlas)))
+	    (Coordinates.IsSet() && !Compiler.CompileAtlas(Coordinates, Atlas)))
 	{
 		Error = TEXT("Surface preshader exceeds its expression budget or has invalid operands.");
 		return false;
