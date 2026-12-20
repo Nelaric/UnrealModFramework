@@ -403,10 +403,14 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 		{
 			return false;
 		}
+		const TCHAR* Type = Description.Shape == Texture::EShape::Array    ? TEXT("Texture2DArray")
+		                    : Description.Shape == Texture::EShape::Volume ? TEXT("VolumeTexture")
+		                                                                   : TEXT("Texture2D");
 		const FPortableImport& Defaults = Package.Imports[-Object.Template - 1];
-		if (Defaults.Outer != Package.Imports[-Object.Class - 1].Outer ||
-		    Defaults.ClassPackage != TEXT("/Script/Engine") || Defaults.ClassName != TEXT("Texture2D") ||
-		    Defaults.ObjectName != TEXT("Default__Texture2D"))
+		const FPortableImport& Class = Package.Imports[-Object.Class - 1];
+		if (Defaults.Outer != Class.Outer || Class.ObjectName != Type ||
+		    Defaults.ClassPackage != TEXT("/Script/Engine") || Defaults.ClassName != Type ||
+		    Defaults.ObjectName != FString(TEXT("Default__")) + Type)
 		{
 			return false;
 		}
@@ -422,7 +426,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 		{
 			continue;
 		}
-		if (Slot.Version == Texture::ProfileVersion)
+		if (Texture::HasProfile(Slot.Version))
 		{
 			if (Span.Name.Equals(TEXT("LODGroup"), ESearchCase::IgnoreCase))
 			{
@@ -479,7 +483,7 @@ bool CheckTextureProperties(const FPortablePackage& Package, const FPortableExpo
 			return false;
 		}
 	}
-	if (Slot.Version == Texture::ProfileVersion &&
+	if (Texture::HasProfile(Slot.Version) &&
 	    (Group != FStringView(Description.Group) || Description.LodBias != AssetBias ||
 	     Description.bInheritLoad != bInheritLoad))
 	{
