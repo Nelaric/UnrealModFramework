@@ -245,15 +245,18 @@ struct FHostImports
 			return true;
 		}
 
-		// Older SDKs kept the on-disk class name. Only that side of the
-		// comparison may move. The live class and asset paths stay exact.
+		// The host exporter resolves UE redirects before publishing the catalog.
 		const FString Actual = Import.ClassPackage + TEXT(".") + Import.ClassName;
-		if (Record.Value.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+		if (!Record.Value.Equals(Actual, ESearchCase::CaseSensitive))
 		{
-			const FString Expected = ModContent::AssetClasses::ResolveNativeClass(Record.Value, HostContract);
-			return !Expected.IsEmpty() && Expected.Equals(Actual, ESearchCase::CaseSensitive);
+			return false;
 		}
-		return Record.Value.Equals(Actual, ESearchCase::CaseSensitive) && ContainsPath(GeneratedClasses, Actual);
+		if (Actual.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+		{
+			return ModContent::AssetClasses::IsNativePath(Actual) &&
+			       ModContent::AssetClasses::IsKnownClass(Actual, FCoreRedirectObjectName(Actual), HostContract);
+		}
+		return ContainsPath(GeneratedClasses, Actual);
 	}
 
 	bool CheckPackage(const FPortablePackage& Package, FString& Error) const

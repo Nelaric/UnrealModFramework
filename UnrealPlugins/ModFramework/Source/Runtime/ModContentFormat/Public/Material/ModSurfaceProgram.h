@@ -13,96 +13,24 @@
 /// Platform-independent surface expressions shared by SDK and host.
 namespace ModContent::SurfaceIR
 {
-/// Protocol revision for a Material slot carrying surface expressions.
-inline constexpr uint32 Version = 3;
+/// Surface graphs use a distinct tag from base and instance selectors.
+inline constexpr uint8 SurfaceTag = 'S';
 
-/// Protocol revision for unlit colors and direct 2D texture samples.
-inline constexpr uint32 UnlitVersion = 4;
-
-/// Revision preserving the global names of direct material parameters.
-inline constexpr uint32 NamedVersion = 5;
-
-/// Revision binding numeric parameters to operands within the graph.
-inline constexpr uint32 ExpressionVersion = 6;
-
-/// Revision with an ordered table of global numeric inputs.
-inline constexpr uint32 MultiInputVersion = 7;
-
-/// Revision for a tinted 2D sample with independent additive opacity.
-inline constexpr uint32 AdditiveVersion = 8;
-
-/// Revision with channel selection and extended arithmetic.
-inline constexpr uint32 ExtendedVersion = 9;
-
-/// Revision with vector geometry and scalar trigonometry.
-inline constexpr uint32 MathVersion = 10;
-
-/// Revision for a texture with separate tint and opacity graphs.
-inline constexpr uint32 AdditiveGraphVersion = 11;
-
-/// Revision for a plugin shader selected by its texture recipe.
-inline constexpr uint32 TextureSurfaceVersion = 12;
-
-/// Revision for RGB and a scalar with no texture or sampler dependency.
-inline constexpr uint32 SolidSurfaceVersion = 13;
-
-/// Library surfaces with a runtime choice of rendering path.
-inline constexpr uint32 ShadingPathVersion = 14;
-
-/// Surface with device-dependent texture references or instance bindings.
-inline constexpr uint32 TextureSwitchVersion = 15;
+/** @brief Distinguishes expression graphs from exact host imports.
+ * @param Slot Material resource to inspect before decoding.
+ * @return True when the body is a surface graph.
+ */
+inline bool IsSurface(const FResourceSlot& Slot)
+{
+	return Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) && !Slot.Input.IsEmpty() &&
+	       Slot.Input[0] == SurfaceTag;
+}
 
 /// A shader can read color, normal and ORM with separate selectors.
 inline constexpr int32 TextureRoleCount = 3;
 
 /// Bound the entire table before allocating texture symbols or entries.
 inline constexpr int32 MaxTextureBindings = TextureRoleCount * FTextureChoice::Count;
-
-/** @brief Distinguishes the built-in library from legacy engine imports.
- * @param SlotVersion Material resource revision.
- * @return True when the slot has a one-byte library selector.
- */
-inline constexpr bool IsLibraryVersion(uint32 SlotVersion)
-{
-	return SlotVersion == TextureSurfaceVersion || SlotVersion == SolidSurfaceVersion ||
-	       SlotVersion == ShadingPathVersion || SlotVersion == TextureSwitchVersion;
-}
-
-/** @brief Identifies paired RGB and scalar expression streams.
- * @param SlotVersion Material resource revision from the archive.
- * @return True for tinted samples with separate numeric roots.
- */
-inline constexpr bool IsTintGraph(uint32 SlotVersion)
-{
-	return SlotVersion == AdditiveGraphVersion || IsLibraryVersion(SlotVersion);
-}
-
-/** @brief Identifies layouts with one RGBA uniform.
- * @param SlotVersion Material resource revision from the archive.
- * @return True for a direct RGBA tint or a pair of numeric outputs.
- */
-inline constexpr bool IsTintedVersion(uint32 SlotVersion)
-{
-	return SlotVersion == AdditiveVersion || IsTintGraph(SlotVersion);
-}
-
-/** @brief Identifies graphs using the extended numeric input table.
- * @param SlotVersion Material resource revision from the archive.
- * @return True for the supported extended graph revisions.
- */
-inline constexpr bool IsExtendedVersion(uint32 SlotVersion)
-{
-	return SlotVersion == ExtendedVersion || SlotVersion == MathVersion;
-}
-
-/** @brief Identifies the legacy additive material formats.
- * @param SlotVersion Material resource revision from the archive.
- * @return True when the blend mode is always additive.
- */
-inline constexpr bool IsAdditiveVersion(uint32 SlotVersion)
-{
-	return SlotVersion == AdditiveVersion || SlotVersion == AdditiveGraphVersion;
-}
 
 /// Maximum number of scalar and vector bindings in one surface.
 inline constexpr int32 MaxNumericInputs = 32;
@@ -312,7 +240,7 @@ struct FTextureView
 /// A base material with one fixed shader interface.
 struct FProgram
 {
-	/// Canonical v2 identity or a one-byte plugin shader selector.
+	/// Canonical host identity or a one-byte plugin shader selector.
 	TArray<uint8> Template;
 	/// Expressions in dependency order for the uniform outputs.
 	TArray<FNode> Nodes;
@@ -326,7 +254,7 @@ struct FProgram
 	EKind Kind = EKind::Lit;
 	/// Lowercase logical object path for the color sample.
 	FString TexturePath;
-	/// Color sample ordinal. All older formats use zero.
+	/// Color sample ordinal in the expression cache.
 	int32 TextureIndex = 0;
 	/// Optional tangent-space normal map.
 	FTextureInput Normal;
@@ -338,11 +266,7 @@ struct FProgram
 	FString RoughnessParameter;
 	/// Global texture input name, empty for a non-parameter sample.
 	FString TextureParameter;
-	/// RGBA default node for an expression's RGB parameter, if present.
-	int32 VectorInput = INDEX_NONE;
-	/// Scalar default node for an expression parameter, if present.
-	int32 ScalarInput = INDEX_NONE;
-	/// Bindings in node order. Revisions 9 and later allow an empty table.
+	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
 	/// Color, normal and ORM choices, in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
@@ -425,16 +349,5 @@ MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FStri
  * @return True for a valid graph and device selection.
  */
 MODCONTENTFORMAT_API bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel, FValues& Out,
-                                   FString& Error);
-
-/** @brief Evaluates older graphs without rendering path switches.
- * @param Program Decoded expression sequence.
- * @param FeatureLevel Active feature level name.
- * @param QualityLevel UE quality index or four for the default branch.
- * @param Out Receives color, additive opacity in alpha, and roughness.
- * @param Error Receives a diagnostic on failure.
- * @return False for untinted samples, invalid graphs or unknown targets.
- */
-MODCONTENTFORMAT_API bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out,
                                    FString& Error);
 } // namespace ModContent::SurfaceIR

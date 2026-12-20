@@ -32,7 +32,7 @@ struct FProgram
 };
 
 /** @brief Decodes a bounded program selector without interning names.
- * @param Input Complete revision-one resource input.
+ * @param Input Canonical script identity.
  * @param Out Receives the checked fields only on success.
  * @return True for a canonical selector with valid identities.
  * @warning The caller must check the installed mount and asset registry
@@ -45,13 +45,13 @@ struct FImport
 {
 	/// Selector for an installed, cooked system.
 	FProgram Host;
-	/// Matching script in the migrated package for a renamed import.
+	/// Matching script in the migrated package.
 	FProgram Local;
 	/// Canonical host bytes borrowed from the original slot.
 	TConstArrayView<uint8> Selector;
 };
 
-/** @brief Links equivalent scripts, retaining legacy selectors when possible.
+/** @brief Links equivalent scripts with their local and host identities.
  * @param Local Canonical program captured from the migrated export.
  * @param Host Canonical program from a matching installed system.
  * @param Out Receives the complete GPU resource slot.
@@ -60,7 +60,7 @@ struct FImport
 MODCONTENTFORMAT_API bool Link(TConstArrayView<uint8> Local, TConstArrayView<uint8> Host, FResourceSlot& Out);
 
 /** @brief Resolves the host identity separately from local export paths.
- * @param Slot Complete GPU resource, including the source identity for v2.
+ * @param Slot Complete GPU resource with both script identities.
  * @param Out Receives the checked selector and both program descriptions.
  * @return False on mismatched identities, invalid paths or trailing bytes.
  */

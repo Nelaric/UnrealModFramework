@@ -354,12 +354,12 @@ bool WriteMorphs(FSkinSourceWriter& Stream, USkeletalMesh& Mesh, int32 LodIndex)
 
 // Keep the author's platform overrides independent of the active editor
 // platform, renderer settings and streaming manager.
-bool GatherSkinStreaming(const USkeletalMesh& Mesh, const SkinIR::FHeader& Header, SkinIR::FStreaming& Streaming)
+void GatherSkinStreaming(const USkeletalMesh& Mesh, const SkinIR::FHeader& Header, SkinIR::FStreaming& Streaming)
 {
 	if (Header.LodCount < 2 || Mesh.NeverStream || Mesh.bGlobalForceMipLevelsToBeResident ||
 	    Mesh.GetEnablePerPolyCollision() || Mesh.GetArchetype() != USkeletalMesh::StaticClass()->GetDefaultObject())
 	{
-		return false;
+		return;
 	}
 	const FPerPlatformBool* Support = nullptr;
 	const FPerPlatformInt* Maximum = nullptr;
@@ -376,7 +376,7 @@ bool GatherSkinStreaming(const USkeletalMesh& Mesh, const SkinIR::FHeader& Heade
 		const FBoolProperty* Override = FindFProperty<FBoolProperty>(Type, TEXT("bOverrideLODStreamingSettings"));
 		if (!Override)
 		{
-			return false;
+			return;
 		}
 		if (Override->GetPropertyValue_InContainer(Settings))
 		{
@@ -385,7 +385,7 @@ bool GatherSkinStreaming(const USkeletalMesh& Mesh, const SkinIR::FHeader& Heade
 			if (!Enabled || Enabled->Struct != FPerPlatformBool::StaticStruct() || !Count ||
 			    Count->Struct != FPerPlatformInt::StaticStruct())
 			{
-				return false;
+				return;
 			}
 			Support = Enabled->ContainerPtrToValuePtr<FPerPlatformBool>(Settings);
 			Maximum = Count->ContainerPtrToValuePtr<FPerPlatformInt>(Settings);
@@ -404,11 +404,9 @@ bool GatherSkinStreaming(const USkeletalMesh& Mesh, const SkinIR::FHeader& Heade
 			    static_cast<uint8>(FMath::Clamp(Maximum->GetValueForPlatform(Target), 0, Header.LodCount - 1));
 		}
 	}
-	return Streaming.IsRequested();
 }
 
-bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourceWriter& Stream, uint32& SlotVersion,
-                FString& Error)
+bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourceWriter& Stream, FString& Error)
 {
 	SkinIR::FHeader Header;
 	Header.LodCount = Model.LODModels.Num();
@@ -429,8 +427,7 @@ bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourc
 		return false;
 	}
 	SkinIR::FMeshPolicy Policy;
-	const bool bStreamable = GatherSkinStreaming(Mesh, Header, Policy.Streaming);
-	bool bNeedsPolicy = false;
+	GatherSkinStreaming(Mesh, Header, Policy.Streaming);
 	for (int32 Index = 0; Index < Header.LodCount; ++Index)
 	{
 		const FSkeletalMeshLODInfo* Info = Mesh.GetLODInfo(Index);
@@ -441,8 +438,6 @@ bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourc
 		}
 		const int32 Limit = FMath::Clamp(Info->BuildSettings.BoneInfluenceLimit, 0, SkinIR::MaxVertexInfluences);
 		Policy.Influences[Index] = static_cast<uint8>(Limit);
-		// Rigid and already limited LODs need no new metadata unless
-		// another profile may increase their effective row width.
 		const FSkeletalMeshLODModel& Lod = Model.LODModels[Index];
 		int32 Width = 0;
 		for (const FSkelMeshSection& Section : Lod.Sections)
@@ -456,14 +451,8 @@ bool WriteModel(USkeletalMesh& Mesh, const FSkeletalMeshModel& Model, FSkinSourc
 			Width = SkinIR::MaxVertexInfluences;
 		}
 		Policy.Width[Index] = static_cast<uint8>(Width);
-		bNeedsPolicy |= Width > (Limit ? Limit : 1);
 	}
-	SlotVersion = bStreamable ? SkinIR::StreamableVersion : SkinIR::Version;
-	if (bNeedsPolicy)
-	{
-		SlotVersion = bStreamable ? SkinIR::StreamableInfluenceVersion : SkinIR::InfluenceVersion;
-	}
-	if (!Policy.Serialize(Stream, Header, SlotVersion))
+	if (!Policy.Serialize(Stream, Header))
 	{
 		Error = TEXT("Invalid skeletal mesh streaming or bone influence limits.");
 		return false;
@@ -538,7 +527,7 @@ bool CompileSkeletalMesh(UObject& Object, FArchive& Properties,
 		ModContent::FResourceSlot Slot;
 		Slot.Kind = TEXT("SkeletalMesh");
 		FSkinSourceWriter Stream(Slot.Input);
-		if (!WriteModel(*Mesh, *Model, Stream, Slot.Version, Error))
+		if (!WriteModel(*Mesh, *Model, Stream, Error))
 		{
 			return false;
 		}

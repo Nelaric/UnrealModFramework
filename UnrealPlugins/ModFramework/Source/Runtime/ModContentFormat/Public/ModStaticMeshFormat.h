@@ -16,17 +16,13 @@
  */
 namespace ModContent::StaticMeshIR
 {
-/// Schema for the ordered mesh, LOD, section and auxiliary streams.
-inline constexpr uint32 Version = 1;
-/// Adds the group and per-platform LOD limits after the common header.
-inline constexpr uint32 StreamableVersion = 2;
 /// Select the maximum number of streamed LODs from the host's LOD group.
 inline constexpr uint8 GroupDefault = 255;
 /** @brief Hard limit in bytes for one mesh representation, including
  * auxiliary records.
  */
 inline constexpr int32 MaxBytes = 256 * 1024 * 1024;
-/// Maximum LOD count understood by this revision of the static mesh loader.
+/// Maximum number of static mesh LODs.
 inline constexpr int32 MaxLods = 8;
 /// Maximum distinct UV channels per vertex.
 inline constexpr int32 MaxUvs = 8;
@@ -257,7 +253,7 @@ inline bool TransferBytes(FArchive& Ar, TArray<uint8>& Bytes, int32 Limit)
 	return !Ar.IsError();
 }
 
-/** @brief Optional streaming intent following the version two header.
+/** @brief LOD group and streaming intent following the mesh header.
  * @details The full LOD pyramid follows this record. The game applies
  * its own group settings when deciding which LODs to stream.
  */
@@ -291,7 +287,7 @@ struct FStreaming
 	 */
 	bool Serialize(FArchive& Ar, const FHeader& Header)
 	{
-		if (Header.LodCount < 2)
+		if (Header.LodCount < 1 || Header.LodCount > MaxLods)
 		{
 			return false;
 		}
@@ -340,7 +336,7 @@ struct FStreaming
 				return false;
 			}
 		}
-		return IsRequested();
+		return Header.LodCount > 1 || !IsRequested();
 	}
 };
 

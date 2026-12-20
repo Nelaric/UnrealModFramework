@@ -370,7 +370,10 @@ bool TransferExport(TContentStream<bWriting>& Stream, TWireValue<bWriting, FPort
 template <bool bWriting>
 bool TransferResource(TContentStream<bWriting>& Stream, TWireValue<bWriting, FResourceSlot>& Slot)
 {
-	return Stream.Text(Slot.Kind) && Stream.Word(Slot.Version) && Stream.Blob(Slot.Input) &&
+	// Resource kinds share the content protocol. Reject an unknown
+	// version before reading any body or dependency list.
+	uint32 Version = ContentVersion;
+	return Stream.Text(Slot.Kind) && Stream.Word(Version) && Version == ContentVersion && Stream.Blob(Slot.Input) &&
 	       Stream.Table(Slot.Dependencies, Limits::MaxDependencies, 4, TransferIndex<bWriting>);
 }
 

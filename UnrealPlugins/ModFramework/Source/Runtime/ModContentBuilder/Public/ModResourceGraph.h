@@ -9,7 +9,7 @@
 /// Worker-side planning and specialization of portable resource slots.
 namespace ModContent
 {
-/** @brief Hashes all resource inputs and builder revisions in slot order.
+/** @brief Hashes resource inputs and target settings in slot order.
  * @param Package Validated, unmodified portable package.
  * @param Profile Immutable snapshot of the target game.
  * @param SurfaceBytes Accumulated render target bytes for the Mod.

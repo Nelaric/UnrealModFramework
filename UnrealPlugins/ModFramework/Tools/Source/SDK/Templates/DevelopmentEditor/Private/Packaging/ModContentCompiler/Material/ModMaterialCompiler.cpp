@@ -168,7 +168,7 @@ bool SerializeRuntimeMaterial(UMaterialInterface& Material, UMaterialInstanceCon
 	// stream. Its version context is also needed by the instance cache.
 	Properties.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Properties.UsingCustomVersion(FReleaseObjectVersion::GUID);
-	const bool bSurface = !Instance && ModContent::SurfaceIR::IsLibraryVersion(Compiled.Slot.Version);
+	const bool bSurface = !Instance && ModContent::SurfaceIR::IsSurface(Compiled.Slot);
 	if (bSurface && Compiled.Layout.Count > 0)
 	{
 		if (!SerializeBoundTextures(Material, Properties, Compiled.Layout, Error))

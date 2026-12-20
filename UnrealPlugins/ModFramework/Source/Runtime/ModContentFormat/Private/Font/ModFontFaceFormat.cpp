@@ -180,8 +180,8 @@ bool ValidateData(TConstArrayView<uint8> File)
 
 bool ReadFile(const FResourceSlot& Slot, TConstArrayView<uint8>& OutFile)
 {
-	if (Slot.Version != Version || !Slot.Kind.Equals(Kind, ESearchCase::CaseSensitive) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 2 || Slot.Input.Num() > MaxSectionSize)
+	if (!Slot.Kind.Equals(Kind, ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 2 ||
+	    Slot.Input.Num() > MaxSectionSize)
 	{
 		return false;
 	}

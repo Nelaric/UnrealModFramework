@@ -9,18 +9,14 @@
 
 #include "CoreMinimal.h"
 #include "Misc/FrameRate.h"
+#include "ModAnimationKeySchedule.h"
 #include "ModPerPlatformProperty.h"
 
 #include <numeric>
 
-/// Versioned semantic animation stream shared with the author editor.
+/// Semantic animation stream shared with the author editor.
 namespace ModContent::AnimWire
 {
-/// Revision including the sampling grid and five target frame rates.
-inline constexpr uint32 Version = 2;
-/// Revision with a compact track block per distinct target sampling rate.
-inline constexpr uint32 RateVersion = 3;
-
 /// Each set bit selects a full key array in place of a constant sample.
 enum EChannelMask : uint8
 {
@@ -30,7 +26,7 @@ enum EChannelMask : uint8
 	DenseRotation = 2,
 	/// Scale XYZ triples.
 	DenseScale = 4,
-	/// Only these channel flags are part of the revision three protocol.
+	/// Only these channel flags are part of a compact track.
 	DenseChannels = DenseTranslation | DenseRotation | DenseScale
 };
 
@@ -72,9 +68,9 @@ enum ESequenceFlags : uint8
 
 /** @brief Sample timing, skeleton and playback metadata preceding tracks and
  * curves.
- * @details Revision two stores all keys on a common grid. Revision three
- * retains the source timing and stores the exact samples at each distinct
- * rate. Both representations preserve the duration on every target.
+ * @details The source timing determines the duration. Each distinct
+ * target rate stores an independent block of exact samples. The host
+ * can strip bone frames without changing the duration or curve times.
  */
 struct FSequenceHeader
 {
@@ -86,7 +82,7 @@ struct FSequenceHeader
 	int32 Tracks = 0;
 	/// Number of independently timed curves.
 	int32 Curves = 0;
-	/// Common sampling grid in revision two, source rate in revision three.
+	/// Source sampling rate before applying target overrides.
 	FFrameRate Grid;
 	/// Frame rates selected by UE platform and group overrides, in wire order.
 	FFrameRate Rates[TargetCount];
@@ -102,43 +98,22 @@ struct FSequenceHeader
 	uint8 RootLock = 0;
 	/// Authored base frame for a frame-relative additive clip.
 	int32 BaseFrame = 0;
+	/// Eligibility clock before applying the target overrides.
+	int32 DefaultKeys = 0;
+	/// Zero selects standard stripping. One disables it on this target.
+	int32 FrameDivisors[TargetCount]{};
 
-	/** @brief Finds the exact spacing between selected samples on the common
-	 * grid.
-	 * @param Target Frame rate for a game platform.
-	 * @return Positive source-key stride, or zero for an unrepresentable
-	 * interval.
+	/** @brief Finds the retained bone samples for a device.
+	 * @param Target Platform table index.
+	 * @param Enabled Host frame stripping preference.
+	 * @param AllowOdd Host preference for odd numbers of intervals.
+	 * @return Input and output key counts, or zeros for an invalid rate.
 	 */
-	int32 Stride(const FFrameRate& Target) const
+	FKeySchedule Schedule(int32 Target, bool Enabled, bool AllowOdd) const
 	{
-		if (Keys < 2 || Grid.Numerator <= 0 || Grid.Denominator <= 0 || Target.Numerator <= 0 ||
-		    Target.Denominator <= 0)
-		{
-			return 0;
-		}
-		const int64 Top = static_cast<int64>(Grid.Numerator) * Target.Denominator;
-		const int64 Bottom = static_cast<int64>(Grid.Denominator) * Target.Numerator;
-		const int64 Step = Top / Bottom;
-		return Top % Bottom == 0 && Step > 0 && Step < Keys && (Keys - 1) % Step == 0 ? static_cast<int32>(Step) : 0;
-	}
-
-	/** @brief Validates the common grid against all target sample rates.
-	 * @return True when both endpoints lie on each target's frame boundaries.
-	 */
-	bool ValidGrid() const
-	{
-		if (Keys < 2 || Keys > MaxSamples || Grid.Numerator <= 0 || Grid.Denominator <= 0)
-		{
-			return false;
-		}
-		for (const FFrameRate& Rate : Rates)
-		{
-			if (Stride(Rate) == 0)
-			{
-				return false;
-			}
-		}
-		return true;
+		const int32 Count = KeysForTarget(Target);
+		return Count ? FKeySchedule::Select(Count, DefaultKeys, FrameDivisors[Target], Enabled, AllowOdd)
+		             : FKeySchedule{};
 	}
 
 	/** @brief Finds the first target using the same rational sample rate.
@@ -209,28 +184,12 @@ struct FSequenceHeader
 		return true;
 	}
 
-	/** @brief Computes dense revision two track bytes without curves.
-	 * @pre Keys and Tracks have passed their individual bounds.
-	 * @return Bytes for a bone index and ten binary32 components per sample in
-	 * each track.
-	 */
-	int64 TrackBytes() const
-	{
-		return static_cast<int64>(Tracks) * (4 + 40 * Keys);
-	}
-
-	/** @brief Transfers and validates the versioned sampling description.
+	/** @brief Transfers and validates the sampling description.
 	 * @param Archive Persistent reader or writer owned by the caller.
-	 * @param Revision Version from the enclosing animation slot.
-	 * @return False for truncation, invalid modes or an excessive resource
-	 * budget.
+	 * @return False for truncation, invalid modes or excessive data.
 	 */
-	bool Serialize(FArchive& Archive, uint32 Revision)
+	bool Serialize(FArchive& Archive)
 	{
-		if (Revision != Version && Revision != RateVersion)
-		{
-			return false;
-		}
 		Archive << Keys << Bones << Tracks << Curves << Grid;
 		for (FFrameRate& Rate : Rates)
 		{
@@ -247,12 +206,21 @@ struct FSequenceHeader
 		{
 			return false;
 		}
-		if (Revision == RateVersion)
+		Archive << DefaultKeys;
+		if (Archive.IsError() || (DefaultKeys && (DefaultKeys <= 10 || DefaultKeys > MaxSamples)))
 		{
-			return ValidRates();
+			return false;
 		}
-		return ValidGrid() && TrackBytes() <= MaxBytes &&
-		       (!Additive || static_cast<int64>(Curves) * Keys * 32 <= MaxBytes);
+		for (int32 Target = 0; Target < TargetCount; ++Target)
+		{
+			int32& Divisor = FrameDivisors[Target];
+			Archive << Divisor;
+			if (Archive.IsError() || Divisor < 0 || (Divisor && (!DefaultKeys || Divisor >= KeysForTarget(Target))))
+			{
+				return false;
+			}
+		}
+		return ValidRates();
 	}
 };
 

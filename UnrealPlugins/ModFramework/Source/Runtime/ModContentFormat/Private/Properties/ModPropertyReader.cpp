@@ -641,9 +641,8 @@ private:
 		FParameterList Lists[NumRuntime];
 		FParameterList& Scalars = Lists[0];
 		FParameterList& Vectors = Lists[1];
-		const bool bExpression = bMulti || Surface.VectorInput != INDEX_NONE || Surface.ScalarInput != INDEX_NONE;
 		const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
-		const bool bCheckIndices = bExpression || bAdditive;
+		const bool bCheckIndices = bMulti || bAdditive;
 		const auto* Recipe = Surface.Template.Num() == 1 ? SurfaceIR::TextureSurface(Surface.Template[0]) : nullptr;
 		if (bMulti)
 		{
@@ -667,16 +666,14 @@ private:
 		}
 		else
 		{
-			// Bind either a direct output (including the v8 tint) or
-			// its original parameter leaf.
 			if (!Surface.ColorParameter.IsEmpty())
 			{
-				const int32 Node = bExpression ? Surface.VectorInput : Surface.Color;
+				const int32 Node = Surface.Color;
 				Vectors.Add({FStringView(Surface.ColorParameter), &Surface.Nodes[Node].Literal});
 			}
 			if (!Surface.RoughnessParameter.IsEmpty())
 			{
-				const int32 Node = bExpression ? Surface.ScalarInput : Surface.Roughness;
+				const int32 Node = Surface.Roughness;
 				Scalars.Add({FStringView(Surface.RoughnessParameter), &Surface.Nodes[Node].Literal.R});
 			}
 		}
@@ -875,7 +872,7 @@ private:
 	bool TexturedProperties(TConstArrayView<FPropertySpan> Spans, const SurfaceIR::FTextureSurface* Recipe) const
 	{
 		using EBlend = SurfaceIR::ESurfaceBlend;
-		// A v8/v11 shader is the original two-sided additive template.
+		// The engine template uses a two-sided additive shader.
 		const auto Blend = Recipe ? Recipe->Blend : EBlend::Additive;
 		const bool bLit = Recipe && Recipe->bLit;
 		const bool bUI = Recipe && Recipe->bUI;
@@ -972,11 +969,7 @@ private:
 		const auto* Last = !Fixups.IsEmpty() && Fixups.Last().Kind == ERelocation::Resource
 		                       ? &Package.Resources[Fixups.Last().Index]
 		                       : nullptr;
-		const bool bCheckNames =
-		    Last && (Last->Version == SurfaceIR::NamedVersion || Last->Version == SurfaceIR::ExpressionVersion ||
-		             Last->Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsTintedVersion(Last->Version) ||
-		             SurfaceIR::IsExtendedVersion(Last->Version));
-		const bool bCheckCache = !bInstance && Last && (Last->Version == SurfaceIR::UnlitVersion || bCheckNames);
+		const bool bCheckCache = !bInstance && Last && SurfaceIR::IsSurface(*Last);
 		TArray<FPropertySpan> ExpressionFields;
 		uint32 Expressions;
 		if (!Read(Expressions) || Expressions > 1 || (!bInstance && !Expressions) ||
@@ -1014,23 +1007,21 @@ private:
 			return false;
 		}
 		const FResourceSlot& Slot = Package.Resources[Program->Index];
-		// Extended literal graphs still require an empty parameter cache.
-		const bool bMulti = Slot.Version == SurfaceIR::MultiInputVersion ||
-		                    SurfaceIR::IsExtendedVersion(Slot.Version) || SurfaceIR::IsTintGraph(Slot.Version);
-		if (!bMulti && Slot.Version != SurfaceIR::UnlitVersion && Slot.Version != SurfaceIR::NamedVersion &&
-		    Slot.Version != SurfaceIR::ExpressionVersion && !SurfaceIR::IsTintedVersion(Slot.Version))
+		if (!SurfaceIR::IsSurface(Slot))
 		{
 			return true;
 		}
 		SurfaceIR::FProgram Surface;
 		FString Error;
-		return bCheckCache && Last == &Slot && SurfaceIR::Decode(Slot, Surface, Error) &&
-		       (!SurfaceIR::IsTintedVersion(Slot.Version) ||
-		        TexturedProperties(Spans, SurfaceIR::IsLibraryVersion(Slot.Version)
-		                                      ? SurfaceIR::TextureSurface(Surface.Template[0])
-		                                      : nullptr)) &&
+		if (!bCheckCache || Last != &Slot || !SurfaceIR::Decode(Slot, Surface, Error))
+		{
+			return false;
+		}
+		const auto* Recipe = Surface.Template.Num() == 1 ? SurfaceIR::TextureSurface(Surface.Template[0]) : nullptr;
+		return (!SurfaceIR::UsesTint(Surface.Kind) || TexturedProperties(Spans, Recipe)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
-		       (!bCheckNames || NamedBindings(ExpressionFields, Surface, bMulti));
+		       NamedBindings(ExpressionFields, Surface,
+		                     !Surface.NumericInputs.IsEmpty() || Surface.Opacity != INDEX_NONE);
 	}
 
 	bool Skip(int32 Count)

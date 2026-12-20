@@ -455,22 +455,20 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	bool bPackageProject = false;
 	TUniquePtr<FArchive> Input(IFileManager::Get().CreateFileReader(*File));
 	if (!Input || Input->TotalSize() <= 0 || Input->TotalSize() > MaxManifestSize ||
-	    !ReadJson(*Input, Input->TotalSize(), Json) ||
-	    Json->Values.Num() != (bPortableSDK && !Json->HasField(TEXT("cookTarget")) ? 8 : 9) ||
+	    !ReadJson(*Input, Input->TotalSize(), Json) || Json->Values.Num() != 9 ||
 	    !Json->TryGetStringField(TEXT("format"), Format) || Format != TEXT("UMF.ModPackageBuildRequest") ||
 	    !Json->TryGetNumberField(TEXT("schemaVersion"), Schema) || Schema != 0 ||
 	    !Json->TryGetBoolField(TEXT("packageProject"), bPackageProject) ||
 	    !Json->TryGetStringField(TEXT("pluginName"), OutRequest.ProjectName) ||
 	    !Json->TryGetStringField(TEXT("modVersion"), OutRequest.ModVersion) ||
-	    ((!bPortableSDK || Json->HasField(TEXT("cookTarget"))) &&
-	     (!Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
-	      !Json->TryGetStringField(TEXT("cookTarget"), TargetName))) ||
+	    !Json->HasTypedField<EJson::String>(TEXT("cookTarget")) ||
+	    !Json->TryGetStringField(TEXT("cookTarget"), TargetName) ||
 	    !Json->TryGetStringField(TEXT("extensionsFile"), OutRequest.ExtensionsFile) ||
 	    !Json->TryGetStringField(TEXT("outputFile"), OutRequest.OutputFile) ||
 	    !Json->TryGetNumberField(TEXT("timeoutMinutes"), Timeout) || !FMath::IsFinite(Timeout) || Timeout < 1 ||
 	    Timeout > 1440 || Timeout != static_cast<int32>(Timeout))
 	{
-		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求。若指定 cookTarget，其值须为单个字符串。");
+		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求，cookTarget 须为单个字符串。");
 		return false;
 	}
 	if (!bPackageProject)
@@ -507,6 +505,11 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 
 bool FModPackageRequest::Validate(FText& OutError) const
 {
+	if (bPortableSDK && CookTarget)
+	{
+		OutError = LOCTEXT("UnexpectedCookTarget", "跨平台 SDK 的打包请求中，cookTarget 须为空字符串。");
+		return false;
+	}
 	if (!Matches(ProjectName, TEXT("[A-Za-z][A-Za-z0-9_]{0,63}")))
 	{
 		OutError = LOCTEXT("BadName", "Mod 工程名须以英文字母开头，且最多包含 64 个英文字母、数字或下划线。");
@@ -589,9 +592,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	}
 	TArray<TSharedPtr<FJsonValue>> Implementations;
 	FModAuthoring Adapters({SDK, WorkDirectory, Deadline, *Settings, Services, Sources, {}, {}, {}});
-	// A legacy automation request can name a target, but it cannot
-	// override the packaging mode compiled into this SDK.
-	const FModCookTarget* CookTarget = bPortableSDK ? nullptr : Request.CookTarget;
+	const FModCookTarget* CookTarget = Request.CookTarget;
 	bool bHasPrograms = false;
 	if (!Adapters.Collect(bHasPrograms, Failure) ||
 	    !StageProjectContent(WorkDirectory, bHasPrograms, bPortableSDK, ProjectStage, Failure))

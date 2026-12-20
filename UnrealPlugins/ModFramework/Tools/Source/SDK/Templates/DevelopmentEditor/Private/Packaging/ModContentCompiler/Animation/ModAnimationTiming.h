@@ -9,6 +9,14 @@
 /// Animation sampling during portable export.
 namespace Mod::Editor
 {
+/** @brief Computes the default key count used for frame stripping.
+ * @param Source Validated data model frame rate.
+ * @param Frames Number of source intervals.
+ * @param Rate Default sequence rate before platform overrides.
+ * @return Number of keys including both endpoints or zero if out of range.
+ */
+int32 DefaultAnimationKeys(const FFrameRate& Source, int32 Frames, const FFrameRate& Rate);
+
 /** @brief Aligns each target's final sample with the source endpoint.
  * @param Source Frame rate of the animation data model.
  * @param Frames Number of source intervals, excluding the initial key.

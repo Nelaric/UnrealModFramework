@@ -13,23 +13,14 @@
 /// SoundWave metadata for the versioned audio resource slot.
 namespace ModContent::Sound
 {
-/// Unmodified PCM16 and existing waves quantized by earlier SDKs.
-inline constexpr uint32 Version = 1;
-/// Edited float32 samples awaiting target-rate conversion and normalization.
-inline constexpr uint32 EditedVersion = 2;
-/// PCM16 with codec choice, quality and first chunk settings.
-inline constexpr uint32 CodecVersion = 3;
-/// Edited float samples with the same target codec settings.
-inline constexpr uint32 EditedCodecVersion = 4;
-
-/** @brief Identifies resources awaiting float-to-PCM conversion.
- * @param Revision Audio slot revision.
- * @return True for edited float samples.
- */
-inline constexpr bool IsEdited(uint32 Revision)
+/// Representation of interleaved samples in the resource.
+enum class ESampleStorage : uint8
 {
-	return Revision == EditedVersion || Revision == EditedCodecVersion;
-}
+	/// Imported PCM16, with no waveform edit.
+	Pcm16,
+	/// Edited signal before host resampling and normalization.
+	Float32
+};
 
 /// Wire order of first chunk lengths from the authoring SDK.
 inline constexpr const TCHAR* AudioPlatforms[] = {TEXT("Windows"), TEXT("Linux"), TEXT("Mac"), TEXT("IOS"),
@@ -39,8 +30,6 @@ inline constexpr const TCHAR* AudioPlatforms[] = {TEXT("Windows"), TEXT("Linux")
 inline constexpr float PcmScale = 32767.0f;
 /// Resource identifier for an unsampled mixer bus.
 inline constexpr TCHAR SourceBusKind[] = TEXT("SoundSourceBus");
-/// Source bus stream version, independent of sampled wave encodings.
-inline constexpr uint32 SourceBusVersion = 1;
 /// PCM byte limit before expansion into float buffers.
 inline constexpr int32 MaxSampleBytes = 128 * 1024 * 1024;
 /// Maximum total number of cue points and loop regions in one wave.
@@ -94,8 +83,7 @@ struct FSourceBusHeader
 	 */
 	bool Read(const FResourceSlot& Slot)
 	{
-		if (!Slot.Kind.Equals(SourceBusKind, ESearchCase::CaseSensitive) || Slot.Version != SourceBusVersion ||
-		    !Slot.Dependencies.IsEmpty())
+		if (!Slot.Kind.Equals(SourceBusKind, ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty())
 		{
 			return false;
 		}
@@ -124,6 +112,8 @@ struct FWaveHeader
 	uint8 ForceInline = 0;
 	/// Number of markers preceding sample data.
 	int32 CueCount = 0;
+	/// Precision of the source samples.
+	ESampleStorage Storage = ESampleStorage::Pcm16;
 	/// Authored compression quality before the platform modifier.
 	uint8 Quality = 0;
 	/// Loading behavior for the first Opus chunk.
@@ -134,26 +124,22 @@ struct FWaveHeader
 	/** @brief Transfers the fields without structure padding or platform-sized
 	 * types.
 	 * @param Ar Bounded little-endian input or output stream.
-	 * @param Revision Audio resource revision.
 	 * @post On success, callers can use IsValid to validate all sizes before
 	 * allocating.
 	 */
-	void Serialize(FArchive& Ar, uint32 Revision)
+	void Serialize(FArchive& Ar)
 	{
 		Ar << SourceId << SampleRate << Frames << Channels << RateLevel << Coding << ForceInline << CueCount;
-		if (Revision == CodecVersion || Revision == EditedCodecVersion)
+		Ar << Storage << Quality << FirstChunk;
+		if (FirstChunk == EFirstChunk::Preload)
 		{
-			Ar << Quality << FirstChunk;
-			if (FirstChunk == EFirstChunk::Preload)
+			for (float& Seconds : FirstSeconds)
 			{
-				for (float& Seconds : FirstSeconds)
+				Ar << Seconds;
+				if (!FMath::IsFinite(Seconds) || Seconds < 0)
 				{
-					Ar << Seconds;
-					if (!FMath::IsFinite(Seconds) || Seconds < 0)
-					{
-						Ar.SetError();
-						return;
-					}
+					Ar.SetError();
+					return;
 				}
 			}
 		}
@@ -168,24 +154,17 @@ struct FWaveHeader
 	{
 		return SampleRate >= 1000 && SampleRate <= 384000 && RateLevel < RateLevels && Channels > 0 && Channels <= 8 &&
 		       Frames > 0 && Frames <= MaxSampleBytes / (2 * Channels) && CueCount >= 0 && CueCount <= MaxCues &&
-		       ForceInline <= 1 && Coding <= ECoding::Project && FirstChunk <= EFirstChunk::Host &&
+		       Storage <= ESampleStorage::Float32 && Quality > 0 && Quality <= 100 && ForceInline <= 1 &&
+		       Coding <= ECoding::Project && FirstChunk <= EFirstChunk::Host &&
 		       (!ForceInline || FirstChunk == EFirstChunk::Demand);
 	}
 
 	/** @brief Computes the byte count for a validated sample layout.
-	 * @param StreamVersion SoundWave slot version.
 	 * @return Number of sample bytes, or zero for invalid input.
 	 */
-	int32 SampleBytes(uint32 StreamVersion) const
+	int32 SampleBytes() const
 	{
-		const bool bCodec = StreamVersion == CodecVersion || StreamVersion == EditedCodecVersion;
-		if (!IsValid() || (!bCodec && StreamVersion != Version && StreamVersion != EditedVersion) ||
-		    bCodec != (Coding == ECoding::Opus || Coding == ECoding::Project) ||
-		    (bCodec && (Quality == 0 || Quality > 100)))
-		{
-			return 0;
-		}
-		return Frames * Channels * (IsEdited(StreamVersion) ? 4 : 2);
+		return IsValid() ? Frames * Channels * (Storage == ESampleStorage::Float32 ? 4 : 2) : 0;
 	}
 };
 
@@ -288,9 +267,8 @@ inline bool ValidateAudioLayout(const FResourceSlot& Slot, const FWaveProperties
 {
 	FWaveHeader Header;
 	FMemoryReader Reader(Slot.Input, true);
-	Header.Serialize(Reader, Slot.Version);
-	const int32 Bytes = Header.SampleBytes(Slot.Version);
-	if (Slot.Version == CodecVersion || Slot.Version == EditedCodecVersion)
+	Header.Serialize(Reader);
+	const int32 Bytes = Header.SampleBytes();
 	{
 		const bool bPreload = Values.LoadingBehavior == TEXT("ESoundWaveLoadingBehavior::PrimeOnLoad") ||
 		                      Values.LoadingBehavior == TEXT("ESoundWaveLoadingBehavior::RetainOnLoad");

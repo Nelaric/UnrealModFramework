@@ -68,8 +68,7 @@ bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::ESh
 		return false;
 	}
 	const FResourceSlot& Slot = Package.Resources[Resource];
-	if (Slot.Kind != TEXT("Texture") || !Texture::IsSupportedVersion(Slot.Version) ||
-	    (Slot.Version != Texture::ResidentVersion && !Slot.Dependencies.IsEmpty()) || !Reader.Resource(Resource))
+	if (Slot.Kind != TEXT("Texture") || !Slot.Dependencies.IsEmpty() || !Reader.Resource(Resource))
 	{
 		return false;
 	}
@@ -85,7 +84,7 @@ bool CheckTexture(const FPortablePackage& Package, FReader& Reader, Texture::ESh
 	constexpr int32 Strides[] = {1, 4, 4, 8, 8, 16, 2, 2, 4};
 	FMemoryReader Source(Slot.Input, true);
 	Texture::FDescription Description;
-	Description.Serialize(Source, Slot.Version);
+	Description.Serialize(Source);
 	if (Source.IsError() || Description.Shape != Shape ||
 	    !(Description.bStreamable ? Texture::IsStreamable(Description) : Description.HasValidDimensions()) ||
 	    (Description.bHighQuality && !Texture::IsHighQualityColor(Description)) ||
@@ -130,9 +129,8 @@ bool Materials(FReader& Reader, int32 Expected, bool bSkinned)
 
 bool CheckStaticMesh(FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 {
-	const bool bStreamable = Slot.Version == StaticMeshIR::StreamableVersion;
-	if (Slot.Kind != TEXT("StaticMesh") || (Slot.Version != StaticMeshIR::Version && !bStreamable) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() || Slot.Input.Num() > StaticMeshIR::MaxBytes)
+	if (Slot.Kind != TEXT("StaticMesh") || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
+	    Slot.Input.Num() > StaticMeshIR::MaxBytes)
 	{
 		return false;
 	}
@@ -140,9 +138,9 @@ bool CheckStaticMesh(FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 	StaticMeshIR::FHeader Header;
 	StaticMeshIR::FStreaming Streaming;
 	int32 Body, Navigation, Count;
-	if (!Header.Serialize(Source) || (bStreamable && !Streaming.Serialize(Source, Header)) || !StripFlags(Reader) ||
-	    !Word(Reader, 1) || !Reader.Object(Body) || !Reader.Object(Navigation) || !Reader.Skip(16) ||
-	    !Reader.Read(Count) || Count < 0 || Count > MAX_uint16)
+	if (!Header.Serialize(Source) || !Streaming.Serialize(Source, Header) || !StripFlags(Reader) || !Word(Reader, 1) ||
+	    !Reader.Object(Body) || !Reader.Object(Navigation) || !Reader.Skip(16) || !Reader.Read(Count) || Count < 0 ||
+	    Count > MAX_uint16)
 	{
 		return false;
 	}
@@ -210,7 +208,6 @@ bool Skeleton(FReader& Reader, int32 TotalBones, const FPortablePackage& Package
 
 bool CheckSkinnedMesh(const FPortablePackage& Package, FReader& Reader, int32 Resource, const FResourceSlot& Slot)
 {
-	const bool bStreamable = SkeletalMeshIR::HasStreaming(Slot.Version);
 	if (Slot.Kind != TEXT("SkeletalMesh") || !Slot.Dependencies.IsEmpty() || Slot.Input.IsEmpty() ||
 	    Slot.Input.Num() > SkeletalMeshIR::MaxBytes)
 	{
@@ -219,16 +216,15 @@ bool CheckSkinnedMesh(const FPortablePackage& Package, FReader& Reader, int32 Re
 	FMemoryReader Source(Slot.Input, true);
 	SkeletalMeshIR::FHeader Header;
 	SkeletalMeshIR::FMeshPolicy Policy;
-	if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header, Slot.Version) || !StripFlags(Reader) ||
-	    !Reader.Skip(56) || !Materials(Reader, Header.MaterialCount, true) ||
-	    !Skeleton(Reader, Header.BoneCount, Package) || !Word(Reader, 1) || !Reader.Resource(Resource) ||
-	    !Word(Reader, 0))
+	if (!Header.Serialize(Source) || !Policy.Serialize(Source, Header) || !StripFlags(Reader) || !Reader.Skip(56) ||
+	    !Materials(Reader, Header.MaterialCount, true) || !Skeleton(Reader, Header.BoneCount, Package) ||
+	    !Word(Reader, 1) || !Reader.Resource(Resource) || !Word(Reader, 0))
 	{
 		return false;
 	}
 	// Per-poly collision requires resident geometry.
 	int32 Collision;
-	return Reader.Peek() == INDEX_NONE || (!bStreamable && Reader.Object(Collision));
+	return Reader.Peek() == INDEX_NONE || (!Policy.Streaming.IsRequested() && Reader.Object(Collision));
 }
 
 bool CollisionMarker(const FPortablePackage& Package, FReader& Reader, int32 Resource, Collision::EShape Shape)
@@ -238,9 +234,8 @@ bool CollisionMarker(const FPortablePackage& Package, FReader& Reader, int32 Res
 		return false;
 	}
 	const FResourceSlot& Slot = Package.Resources[Resource];
-	return Slot.Kind == TEXT("Physics") && Slot.Version == 1 && Slot.Input.Num() > 1 &&
-	       Slot.Input.Num() <= Collision::MaxGeometryBytes && Slot.Input[0] == static_cast<uint8>(Shape) &&
-	       Reader.Resource(Resource);
+	return Slot.Kind == TEXT("Physics") && Slot.Input.Num() > 1 && Slot.Input.Num() <= Collision::MaxGeometryBytes &&
+	       Slot.Input[0] == static_cast<uint8>(Shape) && Reader.Resource(Resource);
 }
 
 bool BodySetup(const FPortablePackage& Package, FReader& Reader, int32 Resource)
@@ -397,7 +392,7 @@ bool MatchId(const FPortablePackage& Package, const FPortableExport& Object, con
 
 bool MatchOwner(const FPortablePackage& Package, const FPortableExport& Object, const NiagaraIR::FImport& Import)
 {
-	const auto& Program = Import.Local.Owner.IsEmpty() ? Import.Host : Import.Local;
+	const auto& Program = Import.Local;
 	const FPortableExport* Current = &Object;
 	FString Relative;
 	while (Current->Outer > 0)
@@ -412,7 +407,7 @@ bool MatchOwner(const FPortablePackage& Package, const FPortableExport& Object, 
 	if (Current->Outer || Current->Class >= 0 || !Current->bIsAsset ||
 	    !Relative.Equals(Program.Script, ESearchCase::IgnoreCase) ||
 	    !Program.Owner.EndsWith(TEXT(".") + Current->ObjectName) ||
-	    (!Import.Local.Owner.IsEmpty() && Import.Local.Owner != Package.PackageName + TEXT(".") + Current->ObjectName))
+	    Program.Owner != Package.PackageName + TEXT(".") + Current->ObjectName)
 	{
 		return false;
 	}
@@ -554,12 +549,16 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		{
 			return false;
 		}
-		if (Material.Version == SurfaceIR::Version || Material.Version == SurfaceIR::UnlitVersion ||
-		    Material.Version == SurfaceIR::NamedVersion || Material.Version == SurfaceIR::ExpressionVersion ||
-		    Material.Version == SurfaceIR::MultiInputVersion || SurfaceIR::IsTintedVersion(Material.Version) ||
-		    SurfaceIR::IsExtendedVersion(Material.Version))
+		if (SurfaceIR::IsSurface(Material))
 		{
-			if (SurfaceIR::IsTintedVersion(Material.Version))
+			SurfaceIR::FProgram Surface;
+			FString Error;
+			if (Name != TEXT("Material") || bTemplate || Object.ScriptStart ||
+			    !SurfaceIR::Decode(Material, Surface, Error))
+			{
+				return false;
+			}
+			if (SurfaceIR::UsesTint(Surface.Kind))
 			{
 				// Omitted tagged fields must inherit the engine material defaults.
 				if (Object.Template >= 0 || Object.Super)
@@ -573,12 +572,9 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 					return false;
 				}
 			}
-			SurfaceIR::FProgram Surface;
-			FString Error;
-			return Name == TEXT("Material") && !bTemplate && !Object.ScriptStart &&
-			       SurfaceIR::Decode(Material, Surface, Error);
+			return true;
 		}
-		return Material.Version == 2 && Material.Input[0] == (Name == TEXT("Material") ? 0 : 1);
+		return Material.Dependencies.IsEmpty() && Material.Input[0] == (Name == TEXT("Material") ? 0 : 1);
 	}
 	if (Name == TEXT("SoundCue"))
 	{
@@ -595,9 +591,8 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 			return false;
 		}
 		const FResourceSlot& Bus = Package.Resources[Resource];
-		return Bus.Kind.Equals(Sound::SourceBusKind, ESearchCase::CaseSensitive) &&
-		       Bus.Version == Sound::SourceBusVersion && Bus.Dependencies.IsEmpty() && Reader.Resource(Resource) &&
-		       Reader.Peek() == INDEX_NONE;
+		return Bus.Kind.Equals(Sound::SourceBusKind, ESearchCase::CaseSensitive) && Bus.Dependencies.IsEmpty() &&
+		       Reader.Resource(Resource) && Reader.Peek() == INDEX_NONE;
 	}
 	if (Name == VectorField::Kind)
 	{
@@ -616,8 +611,7 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 			return Package.Resources[Resource].Kind.Equals(FontFace::Kind, ESearchCase::CaseSensitive) &&
 			       Reader.Resource(Resource) && Reader.Peek() == INDEX_NONE;
 		}
-		// Older SDKs wrote the two flags even for external faces but
-		// supplied no file. Only a complete inline face can omit the slot.
+		// Only a complete inline face can omit the external data slot.
 		uint32 Cooked = 0, Inline = 0;
 		return Reader.Read(Cooked) && Cooked == 1 && Reader.Read(Inline) && Inline == 1 &&
 		       Reader.NextFixup() == Object.Relocations.Num() &&

@@ -73,6 +73,19 @@ const TCHAR* AlignRate(const FFrameRate& Source, int32 Frames, const FFrameRate&
 }
 } // namespace
 
+int32 DefaultAnimationKeys(const FFrameRate& Source, int32 Frames, const FFrameRate& Rate)
+{
+	if (Frames < 1 || Source.Numerator <= 0 || Source.Denominator <= 0 || Rate.Numerator <= 0 || Rate.Denominator <= 0)
+	{
+		return 0;
+	}
+	const uint64 Top = static_cast<uint64>(Source.Denominator) * Rate.Numerator;
+	const uint64 Bottom = static_cast<uint64>(Source.Numerator) * Rate.Denominator;
+	int32 Count;
+	bool bExact;
+	return CountIntervals(Frames, Top, Bottom, Count, bExact) ? Count + 1 : 0;
+}
+
 bool ResolveAnimationRates(const FFrameRate& Source, int32 Frames, const FPerPlatformFrameRate& Authored,
                            FPerPlatformFrameRate& Resolved, FString& Error)
 {

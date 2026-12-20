@@ -92,6 +92,12 @@ void SkeletalMeshSettings(const FModPlatformProfile& Profile, TArray<FString>& F
 	Fields.Add(LexToString(Profile.RecomputeTangents));
 }
 
+void AnimationSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
+{
+	Fields.Add(LexToString(Profile.bStripAnimationFrames));
+	Fields.Add(LexToString(Profile.bStripAnimationFrames && Profile.bStripOddAnimationFrames));
+}
+
 void PhysicsSettings(const FModPlatformProfile& Profile, TArray<FString>& Fields)
 {
 	Fields.Add(LexToString(Profile.DefaultShapeComplexity));
@@ -151,20 +157,19 @@ bool BuildFontFace(const FResourceSlot& Slot, const FModPlatformProfile&, FResou
 	return !Writer.IsError();
 }
 
-/// A revision identifies one native encoder and its cache dependencies.
+/// One native encoder and its cache dependencies per resource kind.
 struct FResourceBuilder
 {
 	const TCHAR* Kind;
-	uint32 Revision;
 	bool (*Build)(const FResourceSlot&, const FModPlatformProfile&, FResourceArtifact&, FString&);
 	void (*AddSettings)(const FModPlatformProfile&, TArray<FString>&);
 	bool (*AddSlotSettings)(const FResourceSlot&, const FModPlatformProfile&, TArray<FString>&, FString&) = nullptr;
 
 	FString TargetKey(const FModPlatformProfile& Profile) const
 	{
-		TArray<FString> Fields{TEXT("UMF.Resource.1"), Kind,
-		                       LexToString(Revision),  FEngineVersion::Current().ToString(),
-		                       Profile.ContractDigest, Profile.Platform,
+		TArray<FString> Fields{TEXT("UMF.NativeResource"),  Kind,
+		                       LexToString(ContentVersion), FEngineVersion::Current().ToString(),
+		                       Profile.ContractDigest,      Profile.Platform,
 		                       Profile.Architecture};
 		if (AddSettings)
 		{
@@ -175,18 +180,18 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), 8, BuildTexture, TextureSettings, AppendTextureMipKey},
-    {TEXT("Material"), 14, BuildMaterial, MaterialSettings},
-    {TEXT("NiagaraGPU"), 1, BuildNiagaraProgram, NiagaraSettings},
-    {VectorField::Kind, VectorField::Version, BuildVectorField, nullptr},
-    {TEXT("StaticMesh"), 3, BuildStaticMesh, StaticMeshSettings},
-    {TEXT("SkeletalMesh"), 4, BuildSkeletalMesh, SkeletalMeshSettings},
-    {TEXT("Audio"), 4, BuildAudio, AudioSettings, Sound::AppendCodecKey},
-    {FontFace::Kind, FontFace::Version, BuildFontFace, nullptr},
-    {Sound::SourceBusKind, Sound::SourceBusVersion, BuildSourceBus, SourceBusSettings},
-    {TEXT("Animation"), 3, BuildAnimation, nullptr},
-    {TEXT("Physics"), 2, BuildPhysics, PhysicsSettings},
-    {TEXT("PerPlatform"), 1, BuildPerPlatform, nullptr},
+    {TEXT("Texture"), BuildTexture, TextureSettings, AppendTextureMipKey},
+    {TEXT("Material"), BuildMaterial, MaterialSettings},
+    {TEXT("NiagaraGPU"), BuildNiagaraProgram, NiagaraSettings},
+    {VectorField::Kind, BuildVectorField, nullptr},
+    {TEXT("StaticMesh"), BuildStaticMesh, StaticMeshSettings},
+    {TEXT("SkeletalMesh"), BuildSkeletalMesh, SkeletalMeshSettings},
+    {TEXT("Audio"), BuildAudio, AudioSettings, Sound::AppendCodecKey},
+    {FontFace::Kind, BuildFontFace, nullptr},
+    {Sound::SourceBusKind, BuildSourceBus, SourceBusSettings},
+    {TEXT("Animation"), BuildAnimation, AnimationSettings},
+    {TEXT("Physics"), BuildPhysics, PhysicsSettings},
+    {TEXT("PerPlatform"), BuildPerPlatform, nullptr},
 };
 
 /// Plan indices refer to the validated input slots, even after sorting.
@@ -265,7 +270,7 @@ struct FResourcePlan
 				{
 					break;
 				}
-				TArray<FString> Fields{Targets[I], LexToString(Slot.Version), InputHash};
+				TArray<FString> Fields{Targets[I], InputHash};
 				if (Builders[I].AddSlotSettings && !Builders[I].AddSlotSettings(Slot, Profile, Fields, Error))
 				{
 					return false;
@@ -290,51 +295,36 @@ struct FResourcePlan
 	}
 };
 
-// Existing resident records end in the inline byte count. The high bit
-// marks an additional bulk prefix, a fixup count after the two original
-// counts, and a bulk byte count immediately before the final word. Both
-// payloads and the local fixups are authenticated as one cache record.
-constexpr uint32 HasBulk = 1u << 31;
+// Both resident and streamed records use three counts before the
+// metadata and a fixed pair of lengths at the end of the record.
+constexpr int32 ResourceCountsSize = 3 * sizeof(int32);
+constexpr int32 ResourceTrailerSize = 2 * sizeof(int32);
 
 bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 {
 	TArray<uint8> Record;
-	if (!ReadDerivedData(ECacheLayer::Resource, Key, Record) || Record.Num() < 12)
+	if (!ReadDerivedData(ECacheLayer::Resource, Key, Record) || Record.Num() < ResourceCountsSize + ResourceTrailerSize)
 	{
 		return false;
 	}
 	FMemoryReader Reader(Record, true);
 	Reader.ArMaxSerializeSize = NAME_SIZE;
-	int32 Trailer = Record.Num() - 4;
+	const int32 Trailer = Record.Num() - ResourceTrailerSize;
 	Reader.Seek(Trailer);
-	uint32 SizeWord = 0;
-	Reader << SizeWord;
-	const int32 Size = static_cast<int32>(SizeWord & ~HasBulk);
-	int32 BulkSize = 0;
-	if (SizeWord & HasBulk)
-	{
-		Trailer -= 4;
-		Reader.Seek(Trailer);
-		Reader << BulkSize;
-		if (BulkSize <= 0 || BulkSize > Trailer - 12)
-		{
-			return false;
-		}
-	}
-	if (Size <= 0 || Size > Trailer - BulkSize - (BulkSize ? 12 : 8) || Trailer - BulkSize - Size > MaxResourceMetadata)
+	int32 BulkSize = 0, Size = 0;
+	Reader << BulkSize << Size;
+	if (Reader.IsError() || BulkSize < 0 || BulkSize > Trailer - ResourceCountsSize || Size <= 0 ||
+	    Size > Trailer - BulkSize - ResourceCountsSize || Trailer - BulkSize - Size > MaxResourceMetadata)
 	{
 		return false;
 	}
 	Reader.Seek(BulkSize + Size);
 	int32 Names = 0, Fixups = 0, BulkFixups = 0;
-	Reader << Names << Fixups;
-	if (BulkSize)
+	Reader << Names << Fixups << BulkFixups;
+	if (Reader.IsError() || BulkFixups < 0 || (BulkFixups == 0) != (BulkSize == 0) || BulkFixups > BulkSize ||
+	    BulkFixups > MaxResourceFixups)
 	{
-		Reader << BulkFixups;
-		if (BulkFixups <= 0 || BulkFixups > BulkSize || BulkFixups > MaxResourceFixups)
-		{
-			return false;
-		}
+		return false;
 	}
 	// Every name reference occupies eight native bytes. Every nonempty
 	// external span needs a separate header in the same stream. Reject
@@ -391,7 +381,7 @@ bool ReadCachedResource(const FString& Key, FResourceArtifact& Out)
 
 void StoreResource(const FString& Key, FResourceArtifact& Resource, int64 MetadataBytes)
 {
-	const int32 Size = Resource.Bytes.Num();
+	int32 Size = Resource.Bytes.Num();
 	int32 BulkSize = Resource.Bulk.Num();
 	int32 Names = Resource.Names.Num();
 	int32 Fixups = Resource.Relocations.Num();
@@ -409,11 +399,7 @@ void StoreResource(const FString& Key, FResourceArtifact& Resource, int64 Metada
 	{
 		Writer.Serialize(Resource.Bytes.GetData(), Size);
 	}
-	Writer << Names << Fixups;
-	if (BulkSize)
-	{
-		Writer << BulkFixups;
-	}
+	Writer << Names << Fixups << BulkFixups;
 	for (FString& Name : Resource.Names)
 	{
 		Writer << Name;
@@ -422,16 +408,11 @@ void StoreResource(const FString& Key, FResourceArtifact& Resource, int64 Metada
 	{
 		Writer << Fixup.Offset << Fixup.Index << Fixup.Number;
 	}
-	if (BulkSize)
+	for (int32& Position : Resource.BulkOffsets)
 	{
-		for (int32& Position : Resource.BulkOffsets)
-		{
-			Writer << Position;
-		}
-		Writer << BulkSize;
+		Writer << Position;
 	}
-	uint32 SizeWord = static_cast<uint32>(Size) | (BulkSize ? HasBulk : 0u);
-	Writer << SizeWord;
+	Writer << BulkSize << Size;
 	if (!Writer.IsError())
 	{
 		// Unwritable derived data must not make the freshly built resource unusable.
@@ -450,11 +431,8 @@ bool ValidResource(const FResourceArtifact& Resource, int64& MetadataBytes)
 	{
 		return false;
 	}
-	MetadataBytes = 12 + int64(Resource.Relocations.Num()) * sizeof(FRelocation);
-	if (!Resource.Bulk.IsEmpty())
-	{
-		MetadataBytes += 8 + int64(Resource.BulkOffsets.Num()) * sizeof(int32);
-	}
+	MetadataBytes = ResourceCountsSize + ResourceTrailerSize + int64(Resource.Relocations.Num()) * sizeof(FRelocation) +
+	                int64(Resource.BulkOffsets.Num()) * sizeof(int32);
 	for (const FString& Name : Resource.Names)
 	{
 		int32 NullIndex;

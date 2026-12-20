@@ -356,8 +356,7 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 
 	const bool bAdditive = SurfaceIR::UsesTint(Layout.Kind);
 	FOperations Ops{Host, bAdditive ? EValueType::Float4 : EValueType::Float3, {}, {}};
-	if (!CompileSurfacePreshaders(Surface, Target, Quality, Host.Vector, Host.Scalar, Host.Parameters, Ops.Color,
-	                              Ops.Roughness, Error))
+	if (!CompileSurfacePreshaders(Surface, Target, Quality, Host.Parameters, Ops.Color, Ops.Roughness, Error))
 	{
 		return false;
 	}

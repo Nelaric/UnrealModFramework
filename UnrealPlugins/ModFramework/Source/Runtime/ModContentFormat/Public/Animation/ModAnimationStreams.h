@@ -9,7 +9,7 @@
 /// Animation streams shared by admission and target compression.
 namespace ModContent::AnimWire
 {
-/// Absolute byte ranges within one revision 3 animation resource.
+/// Absolute byte ranges within one animation resource.
 struct FRateStream
 {
 	/// Beginning of the ordered bone tracks.
@@ -26,7 +26,7 @@ struct FRateStream
  * @param Reader Resource archive positioned after the curve codec path.
  * @param Header Validated sequence metadata from this resource.
  * @param Out Target ranges in wire order. Unchanged on failure.
- * @pre The header was read with RateVersion.
+ * @pre The header carries independently sampled rate streams.
  * @validation Checks block lengths, sample values, bone maps, curve names
  * and keys for every rate, including rates unused by the running game.
  * @return True if the streams consume the remainder of the resource.

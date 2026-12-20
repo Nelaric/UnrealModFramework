@@ -47,10 +47,8 @@ struct FOperand
 class FCompiler
 {
 public:
-	FCompiler(const SurfaceIR::FProgram& InSurface, SurfaceIR::FPermutation InPermutation, int32 InVector,
-	          int32 InScalar, int32 InFirstInput)
-	    : Surface(InSurface), Permutation(InPermutation), VectorIndex(InVector), ScalarIndex(InScalar),
-	      FirstInput(InFirstInput)
+	FCompiler(const SurfaceIR::FProgram& InSurface, SurfaceIR::FPermutation InPermutation, int32 InFirstInput)
+	    : Surface(InSurface), Permutation(InPermutation), FirstInput(InFirstInput)
 	{
 	}
 
@@ -284,15 +282,6 @@ private:
 				       ReadParameter(FirstInput + Position, Node.Op == EOperation::RGBA ? VectorWidth : 1);
 			}
 		}
-		if (Index == Surface.VectorInput)
-		{
-			return Node.Op == EOperation::RGBA && ReadParameter(VectorIndex, VectorWidth);
-		}
-		if (Index == Surface.ScalarInput)
-		{
-			return Node.Op == EOperation::Scalar && ReadParameter(ScalarIndex, 1);
-		}
-
 		const auto& Inputs = Node.Inputs;
 		EOpcode Op;
 		switch (Node.Op)
@@ -389,8 +378,6 @@ private:
 
 	const SurfaceIR::FProgram& Surface;
 	const SurfaceIR::FPermutation Permutation;
-	const int32 VectorIndex;
-	const int32 ScalarIndex;
 	const int32 FirstInput;
 	TArray<FStep, TInlineAllocator<32>> Pending;
 	TArray<FOperand, TInlineAllocator<16>> Stack;
@@ -399,21 +386,14 @@ private:
 } // namespace SurfacePreshader
 
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
-                              int32 VectorParameterIndex, int32 ScalarParameterIndex, int32 FirstInputIndex,
-                              TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error)
+                              int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
+                              FString& Error)
 {
 	const bool bLit = Surface.Kind == SurfaceIR::EKind::Lit;
 	const bool bAdditive = SurfaceIR::UsesTint(Surface.Kind) && Surface.Opacity != INDEX_NONE;
-	const bool bVector = Surface.VectorInput != INDEX_NONE;
-	const bool bScalar = Surface.ScalarInput != INDEX_NONE;
 	const int32 Count = Surface.NumericInputs.Num();
-	if ((!bLit && !bAdditive && Surface.Kind != SurfaceIR::EKind::UnlitColor) || (!Count && !bScalar && !bVector) ||
-	    (Count && (bVector || bScalar || Count > SurfaceIR::MaxNumericInputs || FirstInputIndex < 0 ||
-	               FirstInputIndex > int32(MAX_uint16) - (Count - 1))) ||
-	    (bScalar && (!bLit || !Surface.Nodes.IsValidIndex(Surface.ScalarInput))) ||
-	    (bVector && !Surface.Nodes.IsValidIndex(Surface.VectorInput)) ||
-	    (bScalar && bVector &&
-	     (VectorParameterIndex == ScalarParameterIndex || Surface.VectorInput == Surface.ScalarInput)))
+	if ((!bLit && !bAdditive && Surface.Kind != SurfaceIR::EKind::UnlitColor) || Count < 1 ||
+	    Count > SurfaceIR::MaxNumericInputs || FirstInputIndex < 0 || FirstInputIndex > int32(MAX_uint16) - (Count - 1))
 	{
 		Error = TEXT("Invalid numeric surface preshader bindings.");
 		return false;
@@ -426,8 +406,7 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 	{
 		return false;
 	}
-	SurfacePreshader::FCompiler Compiler(Surface, Target.Permutation(QualityLevel), VectorParameterIndex,
-	                                     ScalarParameterIndex, FirstInputIndex);
+	SurfacePreshader::FCompiler Compiler(Surface, Target.Permutation(QualityLevel), FirstInputIndex);
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
 	if (!Compiler.Compile(Surface.Color, true, Color) ||

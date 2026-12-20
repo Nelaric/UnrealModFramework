@@ -17,62 +17,17 @@ namespace
 {
 constexpr int32 MaxTemplateBytes = 1024;
 constexpr int32 MaxPathBytes = 4 * NAME_SIZE;
-constexpr int32 MaxProgramBytes = MaxTemplateBytes + 18 + MaxNodes * 21;
-constexpr int32 MaxNamedBytes = MaxProgramBytes + 3 * (4 + MaxPathBytes);
-constexpr int32 MaxExpressionBytes = MaxNamedBytes + 2 * sizeof(int32);
-constexpr int32 MaxMultiInputBytes = MaxProgramBytes + 4 + MaxNumericInputs * (8 + MaxPathBytes);
-// A v11 graph replaces the roughness index with opacity and adds
-// length-prefixed symbols for the optional texture name and its path.
-constexpr int32 MaxAdditiveGraphBytes = MaxMultiInputBytes + 2 * (4 + MaxPathBytes);
-constexpr int32 MaxTextureSwitchBytes = 1024 * 1024;
-constexpr int32 MaxLibraryBytes = MaxAdditiveGraphBytes + 12 + 4 * (4 + MaxPathBytes);
-
-// Header, template, four symbol lengths, three nonempty symbols at most and RGBA.
-constexpr int32 MaxAdditiveBytes = 6 + MaxTemplateBytes + 4 * sizeof(int32) + 3 * MaxPathBytes + 4 * sizeof(float);
+constexpr int32 MaxSurfaceBytes = 1024 * 1024;
 
 bool HasInputs(const FProgram& Program)
 {
-	return Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE || !Program.NumericInputs.IsEmpty();
+	return !Program.NumericInputs.IsEmpty();
 }
 
-// The plugin library uses the same two uniform roots as v11.
-// Other graphs use the earliest revision covering their operations.
-// Graph validation rejects oversized programs and unknown opcodes.
-uint32 RequiredGraphVersion(const FProgram& Program)
+bool NeedsRenderer(const FProgram& Program)
 {
-	if (Program.HasTextureSwitch())
-	{
-		return TextureSwitchVersion;
-	}
-	if (Program.Nodes.Num() <= MaxNodes &&
-	    Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op == EOperation::ShadingPath; }))
-	{
-		return ShadingPathVersion;
-	}
-	if (Program.Kind == EKind::SolidColor)
-	{
-		return SolidSurfaceVersion;
-	}
-	if (Program.Kind == EKind::AdditiveTexture && Program.Opacity != INDEX_NONE)
-	{
-		return Program.Template.Num() == 1 ? TextureSurfaceVersion : AdditiveGraphVersion;
-	}
-	uint32 Required = 0;
-	if (Program.Nodes.Num() <= MaxNodes)
-	{
-		for (const FNode& Node : Program.Nodes)
-		{
-			if (Node.Op > EOperation::Dot)
-			{
-				return MathVersion;
-			}
-			if (Node.Op > EOperation::Quality)
-			{
-				Required = ExtendedVersion;
-			}
-		}
-	}
-	return Required;
+	return Program.HasTextureSwitch() ||
+	       Program.Nodes.ContainsByPredicate([](const FNode& Node) { return Node.Op == EOperation::ShadingPath; });
 }
 
 // Parameter names are assertions about the source material. The
@@ -113,20 +68,10 @@ bool ValidParameter(const FString& Name)
 	return true;
 }
 
-bool HasCustomNames(const FProgram& Program)
-{
-	return (!Program.ColorParameter.IsEmpty() &&
-	        !Program.ColorParameter.Equals(TEXT("Color"), ESearchCase::IgnoreCase)) ||
-	       (!Program.RoughnessParameter.IsEmpty() &&
-	        !Program.RoughnessParameter.Equals(TEXT("Roughness"), ESearchCase::IgnoreCase)) ||
-	       (!Program.TextureParameter.IsEmpty() &&
-	        !Program.TextureParameter.Equals(TEXT("Texture"), ESearchCase::IgnoreCase));
-}
-
-bool ValidNumericInputs(const FProgram& Program, bool bAllowSmallTable)
+bool ValidNumericInputs(const FProgram& Program)
 {
 	if (Program.NumericInputs.Num() > MaxNumericInputs || !Program.ColorParameter.IsEmpty() ||
-	    !Program.RoughnessParameter.IsEmpty() || Program.VectorInput != INDEX_NONE || Program.ScalarInput != INDEX_NONE)
+	    !Program.RoughnessParameter.IsEmpty())
 	{
 		return false;
 	}
@@ -148,8 +93,6 @@ bool ValidNumericInputs(const FProgram& Program, bool bAllowSmallTable)
 	}
 	const TCHAR* Sample = Program.TextureParameter.IsEmpty() ? TEXT("LinearColor") : *Program.TextureParameter;
 	int32 Previous = INDEX_NONE;
-	int32 Vectors = 0;
-	int32 Scalars = 0;
 	for (const FNumericInput& Input : Program.NumericInputs)
 	{
 		if (Input.Node <= Previous || !Program.Nodes.IsValidIndex(Input.Node) || Input.Name.IsEmpty() ||
@@ -171,33 +114,24 @@ bool ValidNumericInputs(const FProgram& Program, bool bAllowSmallTable)
 		}
 		Previous = Input.Node;
 		const FNode& Node = Program.Nodes[Input.Node];
-		if (Node.Op == EOperation::Scalar)
-		{
-			++Scalars;
-		}
-		else if (Node.Op == EOperation::RGBA && FMath::IsFinite(Node.Literal.A))
-		{
-			++Vectors;
-		}
-		else
+		if (Node.Op != EOperation::Scalar && (Node.Op != EOperation::RGBA || !FMath::IsFinite(Node.Literal.A)))
 		{
 			return false;
 		}
 	}
-	// The v7 table is reserved for inputs that v6 cannot express.
-	return bAllowSmallTable || Scalars > 1 || Vectors > 1 || (Program.Kind == EKind::UnlitColor && Scalars > 0);
+	return true;
 }
 
-bool ValidBindings(const FProgram& Program, bool bAllowSmallTable)
+bool ValidBindings(const FProgram& Program)
 {
 	if ((Program.Opacity != INDEX_NONE && !UsesTint(Program.Kind)) ||
 	    (Program.Kind == EKind::SolidColor && Program.Opacity == INDEX_NONE))
 	{
 		return false;
 	}
-	if (bAllowSmallTable || !Program.NumericInputs.IsEmpty())
+	if (Program.Opacity != INDEX_NONE || HasInputs(Program))
 	{
-		return ValidNumericInputs(Program, bAllowSmallTable);
+		return ValidNumericInputs(Program);
 	}
 	if (!ValidParameter(Program.ColorParameter) || !ValidParameter(Program.RoughnessParameter) ||
 	    !ValidParameter(Program.TextureParameter))
@@ -217,15 +151,12 @@ bool ValidBindings(const FProgram& Program, bool bAllowSmallTable)
 	{
 		return !HasInputs(Program) && Program.ColorParameter.IsEmpty() && Program.RoughnessParameter.IsEmpty();
 	}
-	const bool bInputs = HasInputs(Program);
-	if (!Program.TextureParameter.IsEmpty() ||
-	    (bInputs && (Program.ColorParameter.IsEmpty() != (Program.VectorInput == INDEX_NONE) ||
-	                 Program.RoughnessParameter.IsEmpty() != (Program.ScalarInput == INDEX_NONE))))
+	if (!Program.TextureParameter.IsEmpty())
 	{
 		return false;
 	}
-	const int32 Vector = bInputs ? Program.VectorInput : Program.Color;
-	const int32 Scalar = bInputs ? Program.ScalarInput : Program.Roughness;
+	const int32 Vector = Program.Color;
+	const int32 Scalar = Program.Roughness;
 	if (!Program.ColorParameter.IsEmpty() &&
 	    (!Program.Nodes.IsValidIndex(Vector) || Program.Nodes[Vector].Op != EOperation::RGBA ||
 	     !FMath::IsFinite(Program.Nodes[Vector].Literal.A)))
@@ -520,7 +451,7 @@ bool WriteTextureRoutes(FMemoryWriter& Writer, const FProgram& Program)
 			int32 Index = Binding.Index;
 			Writer << Index;
 			if (!WriteSymbol(Writer, Binding.Path) || !WriteSymbol(Writer, Binding.Parameter) ||
-			    Writer.Tell() > MaxTextureSwitchBytes)
+			    Writer.Tell() > MaxSurfaceBytes)
 			{
 				return false;
 			}
@@ -559,7 +490,7 @@ bool ReadTextureRoutes(FMemoryReader& Reader, FProgram& Program)
 			}
 		}
 	}
-	return !Reader.IsError() && Program.HasTextureSwitch();
+	return !Reader.IsError();
 }
 
 // The only variable part of this UE 5.6 selector is the host revision.
@@ -595,7 +526,7 @@ bool ValidTemplate(const TArray<uint8>& Bytes, EKind Model)
 		return false;
 	}
 
-	// UE 5.6 v2 bindings use the surface domain. Only the additive
+	// UE 5.6 host bindings use the surface domain. Only the additive
 	// template selects BLEND_Additive and renders both sides.
 	uint8 Domain = 0, Blend = bAdditive ? 3 : 0, TwoSided = bAdditive ? 1 : 0;
 	uint16 Shading = bLit ? 2 : 1;
@@ -717,7 +648,7 @@ bool ValidGraph(const FProgram& Program)
 	}
 	if (bAdditive && Program.Opacity == INDEX_NONE)
 	{
-		// The v8 stream contains exactly one literal and no graph edges.
+		// A direct tint contains one literal and no graph edges.
 		if (Program.Color != 0 || Program.Roughness != INDEX_NONE || Nodes.Num() != 1 ||
 		    Nodes[0].Op != EOperation::RGBA || Nodes[0].Channels)
 		{
@@ -756,7 +687,7 @@ bool ValidGraph(const FProgram& Program)
 		{
 			return false;
 		}
-		// Keep v11 author-side validation lossless. An extra edge
+		// Keep author-side validation lossless. An extra edge
 		// beyond the opcode's arity would disappear during encoding.
 		if (bAdditive)
 		{
@@ -791,11 +722,9 @@ bool ValidGraph(const FProgram& Program)
 		{
 			Dynamic[Input.Node] = true;
 		}
-		bool bIndirect = Program.Color == Program.ScalarInput;
 		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
 		{
 			const FNode& Node = Nodes[Index];
-			Dynamic[Index] |= Index == Program.VectorInput || Index == Program.ScalarInput;
 			for (int32 I = 0; I < Arity(Node.Op); ++I)
 			{
 				const int32 Input = Node.Inputs[I];
@@ -807,12 +736,9 @@ bool ValidGraph(const FProgram& Program)
 						return false;
 					}
 					Dynamic[Index] = true;
-					bIndirect = true;
 				}
 			}
 		}
-		// Direct global outputs already have canonical v3-v5 encodings.
-		return bIndirect || !Program.NumericInputs.IsEmpty();
 	}
 	return true;
 }
@@ -1130,9 +1056,8 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 			{
 				++NextInput;
 			}
-			const bool bVector = Values.Num() == Program.VectorInput || bBound;
-			Result.bDynamic = bVector || Values.Num() == Program.ScalarInput;
-			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB || bVector ? 3 : 4;
+			Result.bDynamic = bBound;
+			Result.Width = Node.Op == EOperation::Scalar ? 1 : Node.Op == EOperation::RGB || bBound ? 3 : 4;
 		}
 		else if (Count == 1)
 		{
@@ -1179,7 +1104,7 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 	}
 	if ((ColorSteps > MaxExpressionSteps ||
 	     (Program.Kind == EKind::Lit && Values[Program.Roughness].Steps > MaxExpressionSteps)) &&
-	    (HasInputs(Program) || RequiredGraphVersion(Program) != 0))
+	    (HasInputs(Program) || UsesTint(Program.Kind)))
 	{
 		Error = TEXT("Surface expressions exceed the supported number of preshader steps.");
 		return false;
@@ -1199,15 +1124,14 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 	return true;
 }
 
-bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
+bool Validate(const FProgram& Program, FString& Error)
 {
-	const uint32 Revision = RequiredGraphVersion(Program);
-	const bool bLibrary = IsLibraryVersion(Revision);
+	const bool bLibrary = Program.Template.Num() == 1;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
 	const bool bTemplate = bLibrary ? Recipe && UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
-	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidBindings(Program, bAllowSmallTable))
+	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidBindings(Program))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
 		return false;
@@ -1233,6 +1157,7 @@ bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 		// The single tint has no quality or feature-level branches.
 		return Run(Program, {}, Values, Error);
 	}
+	const bool bRenderer = NeedsRenderer(Program);
 	// Validate defaults on their own and both rendering modes at each
 	// feature level. A user's current quality cannot hide a bad branch.
 	for (int32 Feature = 0; Feature <= 3; ++Feature)
@@ -1243,7 +1168,7 @@ bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 			{
 				return false;
 			}
-			if ((Revision == ShadingPathVersion || Revision == TextureSwitchVersion) && Feature != 0)
+			if (bRenderer && Feature != 0)
 			{
 				const int32 Level = Quality == 0 ? 4 : Quality - 1;
 				if (!Run(Program, FPermutation::ForDevice(Feature, Level, false), Values, Error) ||
@@ -1260,91 +1185,56 @@ bool Validate(const FProgram& Program, bool bAllowSmallTable, FString& Error)
 
 bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 {
-	const uint32 GraphVersion = RequiredGraphVersion(Program);
-	if (!Validate(Program, GraphVersion != 0, Error))
+	if (!Validate(Program, Error))
 	{
 		return false;
 	}
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
-	Slot.Version = GraphVersion                             ? GraphVersion
-	               : Program.Kind == EKind::AdditiveTexture ? AdditiveVersion
-	               : !Program.NumericInputs.IsEmpty()       ? MultiInputVersion
-	               : HasInputs(Program)                     ? ExpressionVersion
-	               : HasCustomNames(Program)                ? NamedVersion
-	               : Program.Kind == EKind::Lit             ? Version
-	                                                        : UnlitVersion;
 	FMemoryWriter Writer(Slot.Input, true);
-	uint8 Base = 0;
+	uint8 Tag = SurfaceTag, Kind = static_cast<uint8>(Program.Kind);
 	int32 Size = Program.Template.Num();
-	Writer << Base;
-	if (Slot.Version != Version)
-	{
-		uint8 Kind = static_cast<uint8>(Program.Kind);
-		Writer << Kind;
-	}
-	Writer << Size;
+	Writer << Tag << Kind << Size;
 	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
-	if ((Slot.Version == NamedVersion || Slot.Version == ExpressionVersion || Slot.Version == AdditiveVersion) &&
-	    (!WriteSymbol(Writer, Program.ColorParameter) || !WriteSymbol(Writer, Program.RoughnessParameter) ||
-	     !WriteSymbol(Writer, Program.TextureParameter)))
+	if (!WriteSymbol(Writer, Program.ColorParameter) || !WriteSymbol(Writer, Program.RoughnessParameter) ||
+	    !WriteSymbol(Writer, Program.TextureParameter))
 	{
 		Error = TEXT("Cannot encode material parameter names.");
 		return false;
 	}
 	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
-		// A tinted sample has one optional name. Its numeric parameters
-		// follow the texture path in the same table used by v7 and v9+.
-		if ((IsTintGraph(Slot.Version) && !WriteSymbol(Writer, Program.TextureParameter)) ||
-		    !WriteSymbol(Writer, Program.TexturePath) ||
-		    (IsLibraryVersion(Slot.Version) && !WriteMaps(Writer, Program)) ||
-		    (Slot.Version == TextureSwitchVersion && !WriteTextureRoutes(Writer, Program)))
+		if (!WriteSymbol(Writer, Program.TexturePath) ||
+		    (Size == 1 && (!WriteMaps(Writer, Program) || !WriteTextureRoutes(Writer, Program))))
 		{
 			Error = TEXT("Cannot encode the material texture binding.");
 			return false;
 		}
-		if (Slot.Version == AdditiveVersion)
+	}
+
+	int32 InputCount = Program.NumericInputs.Num();
+	Writer << InputCount;
+	for (const FNumericInput& Input : Program.NumericInputs)
+	{
+		int32 Node = Input.Node;
+		Writer << Node;
+		if (!WriteSymbol(Writer, Input.Name))
 		{
-			FLinearColor Tint = Program.Nodes[0].Literal;
-			Writer << Tint.R << Tint.G << Tint.B << Tint.A;
+			Error = TEXT("Cannot encode a numeric surface input.");
+			return false;
 		}
 	}
-	if (Slot.Version == MultiInputVersion || GraphVersion != 0)
+	int32 Color = Program.Color, Roughness = Program.Roughness, Opacity = Program.Opacity, Count = Program.Nodes.Num();
+	Writer << Color << Roughness << Opacity << Count;
+	for (FNode Node : Program.Nodes)
 	{
-		int32 InputCount = Program.NumericInputs.Num();
-		Writer << InputCount;
-		for (const FNumericInput& Input : Program.NumericInputs)
+		if (!TransferNode(Writer, Node))
 		{
-			int32 Node = Input.Node;
-			Writer << Node;
-			if (!WriteSymbol(Writer, Input.Name))
-			{
-				Error = TEXT("Cannot encode a numeric surface input.");
-				return false;
-			}
+			Error = TEXT("Failed to encode a portable surface operation.");
+			return false;
 		}
 	}
-	else if (Slot.Version == ExpressionVersion)
-	{
-		int32 Vector = Program.VectorInput, Scalar = Program.ScalarInput;
-		Writer << Vector << Scalar;
-	}
-	if (Program.Kind != EKind::UnlitTexture && Slot.Version != AdditiveVersion)
-	{
-		int32 Color = Program.Color, Count = Program.Nodes.Num();
-		int32 Secondary = IsTintGraph(Slot.Version) ? Program.Opacity : Program.Roughness;
-		Writer << Color << Secondary << Count;
-		for (FNode Node : Program.Nodes)
-		{
-			if (!TransferNode(Writer, Node))
-			{
-				Error = TEXT("Failed to encode a portable surface operation.");
-				return false;
-			}
-		}
-	}
-	if (Writer.IsError() || Writer.Tell() > MaxTextureSwitchBytes)
+	if (Writer.IsError() || Writer.Tell() > MaxSurfaceBytes)
 	{
 		Error = TEXT("Failed to encode a portable surface.");
 		return false;
@@ -1355,141 +1245,73 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 
 bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 {
-	const bool bAdditiveGraph = IsTintGraph(Slot.Version);
-	const bool bAllowSmallTable = IsExtendedVersion(Slot.Version) || bAdditiveGraph;
-	const bool bMulti = Slot.Version == MultiInputVersion || bAllowSmallTable;
-	const bool bExpression = Slot.Version == ExpressionVersion;
-	const bool bAdditive = IsTintedVersion(Slot.Version);
-	const bool bNamed = Slot.Version == NamedVersion || bExpression || Slot.Version == AdditiveVersion;
-	const int32 Limit = Slot.Version == TextureSwitchVersion ? MaxTextureSwitchBytes
-	                    : IsLibraryVersion(Slot.Version)     ? MaxLibraryBytes
-	                    : bAdditiveGraph                     ? MaxAdditiveGraphBytes
-	                    : bAdditive                          ? MaxAdditiveBytes
-	                    : bMulti                             ? MaxMultiInputBytes
-	                    : bExpression                        ? MaxExpressionBytes
-	                    : bNamed                             ? MaxNamedBytes
-	                                                         : MaxProgramBytes;
-	if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) ||
-	    (Slot.Version != Version && Slot.Version != UnlitVersion && !bNamed && !bMulti) ||
-	    !Slot.Dependencies.IsEmpty() || Slot.Input.Num() < 17 || Slot.Input.Num() > Limit)
+	if (!IsSurface(Slot) || !Slot.Dependencies.IsEmpty() || Slot.Input.Num() > MaxSurfaceBytes)
 	{
 		Error = TEXT("Invalid portable surface envelope.");
 		return false;
 	}
 	FMemoryReader Reader(Slot.Input, true);
-	uint8 Base = 0;
-	int32 Size = 0, Count = 0;
-	FProgram Program;
-	Reader << Base;
-	if (Slot.Version != Version)
+	uint8 Tag = 0, Kind = 0;
+	int32 Size = 0;
+	Reader << Tag << Kind << Size;
+	if (Reader.IsError() || Tag != SurfaceTag || Kind > static_cast<uint8>(EKind::SolidColor) || Size <= 0 ||
+	    Size > MaxTemplateBytes || Size > Reader.TotalSize() - Reader.Tell())
 	{
-		uint8 Kind = 0;
-		Reader << Kind;
-		Program.Kind = static_cast<EKind>(Kind);
-		bool bSupported;
-		if (Slot.Version == ShadingPathVersion)
-		{
-			bSupported = UsesTint(Program.Kind);
-		}
-		else if (bAdditive)
-		{
-			bSupported =
-			    Program.Kind == (Slot.Version == SolidSurfaceVersion ? EKind::SolidColor : EKind::AdditiveTexture);
-		}
-		else
-		{
-			bSupported = Program.Kind == EKind::UnlitColor || Program.Kind == EKind::UnlitTexture ||
-			             ((bNamed || bMulti) && Program.Kind == EKind::Lit);
-		}
-		if (!bSupported)
-		{
-			Error = TEXT("Unknown surface kind for this protocol revision.");
-			return false;
-		}
-	}
-	Reader << Size;
-	if (Reader.IsError() || Base || Size <= 0 || Size > MaxTemplateBytes || Size > Reader.TotalSize() - Reader.Tell())
-	{
-		Error = TEXT("Invalid portable surface template length.");
+		Error = TEXT("Invalid portable surface kind or template length.");
 		return false;
 	}
+	FProgram Program;
+	Program.Kind = static_cast<EKind>(Kind);
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
-	if (bNamed &&
-	    (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
-	     !ReadSymbol(Reader, Program.TextureParameter) || (Slot.Version == NamedVersion && !HasCustomNames(Program))))
+	if (!ReadSymbol(Reader, Program.ColorParameter) || !ReadSymbol(Reader, Program.RoughnessParameter) ||
+	    !ReadSymbol(Reader, Program.TextureParameter))
 	{
-		Error = TEXT("Invalid or redundant named surface bindings.");
+		Error = TEXT("Invalid named surface bindings.");
 		return false;
 	}
 	if (Program.Kind == EKind::UnlitTexture || Program.Kind == EKind::AdditiveTexture)
 	{
-		if ((bAdditiveGraph && !ReadSymbol(Reader, Program.TextureParameter)) ||
-		    !ReadSymbol(Reader, Program.TexturePath, true) ||
-		    (IsLibraryVersion(Slot.Version) && !ReadMaps(Reader, Program)) ||
-		    (Slot.Version == TextureSwitchVersion && !ReadTextureRoutes(Reader, Program)))
+		if (!ReadSymbol(Reader, Program.TexturePath, true) ||
+		    (Size == 1 && (!ReadMaps(Reader, Program) || !ReadTextureRoutes(Reader, Program))))
 		{
 			Error = TEXT("Invalid portable surface texture binding.");
 			return false;
 		}
-		if (Slot.Version == AdditiveVersion)
-		{
-			Program.Color = 0;
-			FNode& Node = Program.Nodes.AddDefaulted_GetRef();
-			Node.Op = EOperation::RGBA;
-			FLinearColor& Tint = Node.Literal;
-			Reader << Tint.R << Tint.G << Tint.B << Tint.A;
-		}
 	}
-	if (bMulti)
+	int32 InputCount = 0;
+	Reader << InputCount;
+	if (Reader.IsError() || InputCount < 0 || InputCount > MaxNumericInputs ||
+	    InputCount * 9 + 16 > Reader.TotalSize() - Reader.Tell())
 	{
-		int32 InputCount = 0;
-		Reader << InputCount;
-		if (Reader.IsError() || Program.Kind == EKind::UnlitTexture || InputCount < (bAllowSmallTable ? 0 : 1) ||
-		    InputCount > MaxNumericInputs || InputCount * 9 + 12 > Reader.TotalSize() - Reader.Tell())
-		{
-			Error = TEXT("Invalid numeric surface input count.");
-			return false;
-		}
-		Program.NumericInputs.Reserve(InputCount);
-		for (int32 I = 0; I < InputCount; ++I)
-		{
-			FNumericInput& Input = Program.NumericInputs.AddDefaulted_GetRef();
-			Reader << Input.Node;
-			if (Reader.IsError() || !ReadSymbol(Reader, Input.Name) || Input.Name.IsEmpty())
-			{
-				Error = TEXT("Invalid numeric surface input name.");
-				return false;
-			}
-		}
+		Error = TEXT("Invalid numeric surface input count.");
+		return false;
 	}
-	else if (bExpression)
+	Program.NumericInputs.Reserve(InputCount);
+	for (int32 I = 0; I < InputCount; ++I)
 	{
-		Reader << Program.VectorInput << Program.ScalarInput;
-		if (Reader.IsError() || !HasInputs(Program) || Program.Kind == EKind::UnlitTexture)
+		FNumericInput& Input = Program.NumericInputs.AddDefaulted_GetRef();
+		Reader << Input.Node;
+		if (Reader.IsError() || !ReadSymbol(Reader, Input.Name) || Input.Name.IsEmpty())
 		{
-			Error = TEXT("Missing or invalid numeric surface inputs.");
+			Error = TEXT("Invalid numeric surface input name.");
 			return false;
 		}
 	}
-	if (Program.Kind != EKind::UnlitTexture && Slot.Version != AdditiveVersion)
+	int32 Count = 0;
+	Reader << Program.Color << Program.Roughness << Program.Opacity << Count;
+	if (Reader.IsError() || Count < 0 || Count > MaxNodes || Count * 5 > Reader.TotalSize() - Reader.Tell())
 	{
-		int32& Secondary = bAdditiveGraph ? Program.Opacity : Program.Roughness;
-		Reader << Program.Color << Secondary << Count;
-		// Even the smallest node has an opcode and one 32-bit operand.
-		if (Reader.IsError() || Count <= 0 || Count > MaxNodes || Count * 5 > Reader.TotalSize() - Reader.Tell())
+		Error = TEXT("Invalid portable surface expression count.");
+		return false;
+	}
+	Program.Nodes.Reserve(Count);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		if (!TransferNode(Reader, Program.Nodes.AddDefaulted_GetRef()))
 		{
-			Error = TEXT("Invalid portable surface expression count.");
+			Error = TEXT("Unknown or truncated surface expression.");
 			return false;
-		}
-		Program.Nodes.Reserve(Count);
-		for (int32 I = 0; I < Count; ++I)
-		{
-			if (!TransferNode(Reader, Program.Nodes.AddDefaulted_GetRef()))
-			{
-				Error = TEXT("Unknown or truncated surface expression.");
-				return false;
-			}
 		}
 	}
 	if (Reader.IsError() || Reader.Tell() != Reader.TotalSize())
@@ -1497,12 +1319,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		Error = TEXT("Truncated or trailing data in surface expression stream.");
 		return false;
 	}
-	if ((bAllowSmallTable ? Slot.Version : 0) != RequiredGraphVersion(Program))
-	{
-		Error = TEXT("Surface operations do not match the protocol revision.");
-		return false;
-	}
-	if (!Validate(Program, bAllowSmallTable, Error))
+	if (!Validate(Program, Error))
 	{
 		return false;
 	}
@@ -1513,21 +1330,11 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel, FValues& Out, FString& Error)
 {
 	const auto Permutation = Target.Permutation(QualityLevel);
-	if (!Permutation.Feature || !ValidBindings(Program, RequiredGraphVersion(Program) != 0) || !ValidGraph(Program))
+	if (!Permutation.Feature || !ValidBindings(Program) || !ValidGraph(Program))
 	{
 		Error = TEXT("The requested surface permutation cannot be evaluated.");
 		return false;
 	}
 	return Run(Program, Permutation, Out, Error);
-}
-
-bool Evaluate(const FProgram& Program, FStringView FeatureLevel, int32 QualityLevel, FValues& Out, FString& Error)
-{
-	if (Program.HasTextureSwitch() || RequiredGraphVersion(Program) == ShadingPathVersion)
-	{
-		Error = TEXT("Surface switches require the target renderer settings.");
-		return false;
-	}
-	return Evaluate(Program, FTarget{FeatureLevel, false}, QualityLevel, Out, Error);
 }
 } // namespace ModContent::SurfaceIR

@@ -11,6 +11,7 @@
 #include "Material/ModMaterialProgram.h"
 #include "Material/ModSurfaceProgram.h"
 #include "Material/ModTextureSurfaces.h"
+#include "MaterialDomain.h"
 #include "ModDerivedData.h"
 #include "RHI.h"
 #include "RHIStrings.h"
@@ -39,23 +40,20 @@ struct FSurfaceOwner
 {
 	const TCHAR* Path;
 	SurfaceIR::EKind Kind;
-	uint32 Version;
 };
 
 const FSurfaceOwner* SurfaceOwner(const FString& Path)
 {
 	if (const auto* Recipe = SurfaceIR::TextureSurface(SurfaceIR::TextureSurfaceId(Path)))
 	{
-		static constexpr FSurfaceOwner Textured{nullptr, SurfaceIR::EKind::AdditiveTexture,
-		                                        SurfaceIR::TextureSurfaceVersion};
-		static constexpr FSurfaceOwner Solid{nullptr, SurfaceIR::EKind::SolidColor, SurfaceIR::SolidSurfaceVersion};
+		static constexpr FSurfaceOwner Textured{nullptr, SurfaceIR::EKind::AdditiveTexture};
+		static constexpr FSurfaceOwner Solid{nullptr, SurfaceIR::EKind::SolidColor};
 		return Recipe->bHasTexture ? &Textured : &Solid;
 	}
-	static constexpr FSurfaceOwner Owners[] = {
-	    {SurfaceIR::TemplatePath, SurfaceIR::EKind::Lit, SurfaceIR::Version},
-	    {SurfaceIR::ColorTemplatePath, SurfaceIR::EKind::UnlitColor, SurfaceIR::UnlitVersion},
-	    {SurfaceIR::TextureTemplatePath, SurfaceIR::EKind::UnlitTexture, SurfaceIR::UnlitVersion},
-	    {SurfaceIR::AdditiveTemplatePath, SurfaceIR::EKind::AdditiveTexture, SurfaceIR::AdditiveVersion}};
+	static constexpr FSurfaceOwner Owners[] = {{SurfaceIR::TemplatePath, SurfaceIR::EKind::Lit},
+	                                           {SurfaceIR::ColorTemplatePath, SurfaceIR::EKind::UnlitColor},
+	                                           {SurfaceIR::TextureTemplatePath, SurfaceIR::EKind::UnlitTexture},
+	                                           {SurfaceIR::AdditiveTemplatePath, SurfaceIR::EKind::AdditiveTexture}};
 	for (const FSurfaceOwner& Owner : Owners)
 	{
 		if (Path.Equals(Owner.Path, ESearchCase::IgnoreCase))
@@ -66,9 +64,8 @@ const FSurfaceOwner* SurfaceOwner(const FString& Path)
 	return nullptr;
 }
 
-// Only the exact v2 template selector identifies the installed asset.
-// Surface textures and authored parameter names belong to individual
-// resources, even when several versions share the same host shader.
+// Only the host selector identifies the installed asset. Texture and
+// parameter bindings belong to the individual surface.
 struct FSelection
 {
 	SurfaceIR::FProgram Surface;
@@ -78,15 +75,9 @@ struct FSelection
 
 	bool Read(const FResourceSlot& Slot, FString& Error)
 	{
-		const bool bNumericOnly = Slot.Version == SurfaceIR::ExpressionVersion ||
-		                          Slot.Version == SurfaceIR::MultiInputVersion ||
-		                          SurfaceIR::IsExtendedVersion(Slot.Version);
-		const bool bAdditive = SurfaceIR::IsTintedVersion(Slot.Version);
-		const bool bNamed = Slot.Version == SurfaceIR::NamedVersion || bNumericOnly || bAdditive;
-		bSurface = bNamed || Slot.Version == SurfaceIR::Version || Slot.Version == SurfaceIR::UnlitVersion;
+		bSurface = SurfaceIR::IsSurface(Slot);
 		if (!Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) || !Slot.Dependencies.IsEmpty() ||
-		    (!bSurface && Slot.Version != MaterialIR::ProgramVersion) || Slot.Input.IsEmpty() ||
-		    Slot.Input.Num() > MaterialIR::MaxProgramSize)
+		    Slot.Input.IsEmpty() || Slot.Input.Num() > MaterialIR::MaxProgramSize)
 		{
 			Error = TEXT("Invalid material program reference.");
 			return false;
@@ -96,11 +87,11 @@ struct FSelection
 			return false;
 		}
 		const TArray<uint8>& Binding = bSurface ? Surface.Template : Slot.Input;
-		if (SurfaceIR::IsLibraryVersion(Slot.Version))
+		if (bSurface && Binding.Num() == 1)
 		{
 			// Decode has already checked the recipe and graph. No asset
 			// path supplied by the Mod can select a different shader owner.
-			const auto* Recipe = Binding.Num() == 1 ? SurfaceIR::TextureSurface(Binding[0]) : nullptr;
+			const auto* Recipe = SurfaceIR::TextureSurface(Binding[0]);
 			if (!Recipe)
 			{
 				Error = TEXT("Unknown portable material shader.");
@@ -127,10 +118,7 @@ struct FSelection
 			Reader << Base;
 			const FSurfaceOwner* Expected = SurfaceOwner(Owner);
 			if (Reader.IsError() || StaticInstance || !Expected || Expected->Kind != Surface.Kind ||
-			    (bNumericOnly && Expected->Kind != SurfaceIR::EKind::Lit &&
-			     Expected->Kind != SurfaceIR::EKind::UnlitColor) ||
-			    (bAdditive != (Expected->Kind == SurfaceIR::EKind::AdditiveTexture)) ||
-			    (!bNamed && Expected->Version != Slot.Version) || !Base.Equals(Owner, ESearchCase::CaseSensitive))
+			    !Base.Equals(Owner, ESearchCase::CaseSensitive))
 			{
 				Error = TEXT("A portable surface must select the installed base material.");
 				return false;
@@ -233,7 +221,7 @@ FString CatalogIdentity(const FMaterialMapCatalog& Catalog)
 	Keys.Sort();
 	// The active runtime quality can affect which native maps the
 	// host retains. Bind that choice before cache lookup.
-	TArray<FString> Fields{TEXT("UMF.MaterialMaps.9"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel),
+	TArray<FString> Fields{TEXT("UMF.MaterialMaps.1"), Catalog.Platform.ToString(), LexToString(Catalog.QualityLevel),
 	                       LexToString(Catalog.bForwardShading)};
 	for (const FString& Key : Keys)
 	{

@@ -138,21 +138,20 @@ static bool GatherGeometry(FArchive& Ar, const FHeader& Header, const FStaticMes
 
 // Keep the group and per-platform overrides independent of the
 // authoring machine's streaming manager and cooked platform settings.
-static bool GatherStreaming(const UStaticMesh& Mesh, const FHeader& Header, FStreaming& Streaming)
+static void GatherStreaming(const UStaticMesh& Mesh, const FHeader& Header, FStreaming& Streaming)
 {
+	Streaming.Group = Mesh.LODGroup.ToString().ToLower();
 	if (Header.LodCount < 2 || Mesh.NeverStream || Mesh.bAllowCPUAccess || Mesh.bGlobalForceMipLevelsToBeResident ||
 	    Mesh.GetArchetype() != UStaticMesh::StaticClass()->GetDefaultObject())
 	{
-		return false;
+		return;
 	}
-	Streaming.Group = Mesh.LODGroup.ToString().ToLower();
 	for (int32 Target = 0; Target < UE_ARRAY_COUNT(Platforms); ++Target)
 	{
 		const int32 Limit = Mesh.NumStreamedLODs.GetValueForPlatform(FName(Platforms[Target]));
 		Streaming.Limits[Target] =
 		    Limit < 0 ? GroupDefault : static_cast<uint8>(FMath::Min(Limit, Header.LodCount - 1));
 	}
-	return Streaming.IsRequested();
 }
 
 static bool GatherResource(UStaticMesh& Mesh, ModContent::FResourceSlot& Slot, FString& Error)
@@ -168,7 +167,6 @@ static bool GatherResource(UStaticMesh& Mesh, ModContent::FResourceSlot& Slot, F
 	}
 
 	Slot.Kind = TEXT("StaticMesh");
-	Slot.Version = Version;
 	FMemoryWriter Ar(Slot.Input, true);
 	FHeader Header;
 	Header.Bounds = Data->Bounds;
@@ -190,14 +188,11 @@ static bool GatherResource(UStaticMesh& Mesh, ModContent::FResourceSlot& Slot, F
 		return false;
 	}
 	FStreaming Streaming;
-	if (GatherStreaming(Mesh, Header, Streaming))
+	GatherStreaming(Mesh, Header, Streaming);
+	if (!Streaming.Serialize(Ar, Header))
 	{
-		Slot.Version = StreamableVersion;
-		if (!Streaming.Serialize(Ar, Header))
-		{
-			Error = TEXT("Invalid static mesh LOD group or streaming limits for ") + Mesh.GetPathName();
-			return false;
-		}
+		Error = TEXT("Invalid static mesh LOD group or streaming limits for ") + Mesh.GetPathName();
+		return false;
 	}
 	for (int32 Index = 0; Index < Header.LodCount; ++Index)
 	{

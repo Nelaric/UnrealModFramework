@@ -251,7 +251,7 @@ end
 
 自动化打包用同一套作者工程和发行 SDK。v0 请求里 `packageProject` 设为 `true`，`pluginName` 填工程名，相对路径以作者工程为基准，`outputFile` 指定一个尚未使用的输出路径，按需填 `extensionsFile`，`timeoutMinutes` 填 1 到 1440 之间的整数分钟。
 
-纯程序包和可移植资产包将 `cookTarget` 填为 `""`。跨平台 SDK 会忽略旧请求里有效的目标名，作者不能借此切回固定目标。使用固定目标 SDK 打包资产时，填 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64`。各目标共用 Mod ID 和版本号，分别指定不同的 `outputFile`。
+纯程序包和可移植资产包将 `cookTarget` 填为 `""`。跨平台 SDK 会拒绝目标名非空的请求。使用固定目标 SDK 打包资产时，填 `Win64/x64`、`Linux/x64`、`Android/arm64`、`IOS/arm64`、`Mac/x64` 或 `Mac/arm64`。各目标共用 Mod ID 和版本号，分别指定不同的 `outputFile`。
 
 ~~~json
 {

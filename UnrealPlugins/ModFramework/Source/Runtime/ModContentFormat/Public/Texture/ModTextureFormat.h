@@ -15,62 +15,6 @@
 /// Platform-independent texture inputs for the Texture resource slot.
 namespace ModContent::Texture
 {
-/// Original complete pyramid with resident mip or virtual tile storage.
-inline constexpr uint32 ResidentVersion = 1;
-
-/// Ordinary 2D mips that the target may stream.
-inline constexpr uint32 StreamableVersion = 2;
-
-/// High-quality color request for resident mips or virtual tiles.
-inline constexpr uint32 HighQualityVersion = 3;
-
-/// High-quality color request for a streamable 2D pyramid.
-inline constexpr uint32 HighQualityStreamableVersion = 4;
-
-/// Mip pyramid with signed asset bias and device group selection.
-inline constexpr uint32 ProfileVersion = 5;
-
-/// Device-selected mip streaming for 2D arrays and volume textures.
-inline constexpr uint32 LayeredStreamableVersion = 6;
-
-/** @brief Identifies resource headers with device group settings.
- * @param SlotVersion Texture resource revision.
- * @return True when the group name and mip options are present.
- */
-inline constexpr bool HasProfile(uint32 SlotVersion)
-{
-	return SlotVersion == ProfileVersion || SlotVersion == LayeredStreamableVersion;
-}
-
-/** @brief Checks the version before decoding the mip layout.
- * @param SlotVersion Texture resource revision from the archive.
- * @return True for revisions using the shared raw mip protocol.
- */
-inline constexpr bool IsSupportedVersion(uint32 SlotVersion)
-{
-	return SlotVersion == ResidentVersion || SlotVersion == StreamableVersion || SlotVersion == HighQualityVersion ||
-	       SlotVersion == HighQualityStreamableVersion || HasProfile(SlotVersion);
-}
-
-/** @brief Identifies ordinary mip chains eligible for streaming.
- * @param SlotVersion Texture resource revision from the archive.
- * @return True when streaming was allowed by the author asset.
- */
-inline constexpr bool IsStreamableVersion(uint32 SlotVersion)
-{
-	return SlotVersion == StreamableVersion || SlotVersion == HighQualityStreamableVersion ||
-	       SlotVersion == LayeredStreamableVersion;
-}
-
-/** @brief Identifies high-quality color compression requests.
- * @param SlotVersion Texture resource revision from the archive.
- * @return True when the target should prefer a higher precision codec.
- */
-inline constexpr bool IsHighQualityVersion(uint32 SlotVersion)
-{
-	return SlotVersion == HighQualityVersion || SlotVersion == HighQualityStreamableVersion;
-}
-
 /// Channel semantics used to select an available GPU encoding.
 enum class EUsage : uint8
 {
@@ -112,7 +56,7 @@ struct FDescription
 	int32 Slices = 1;
 	/// Count of tightly packed mip layers.
 	int32 Levels = 0;
-	/// Signed bias with a device group, otherwise the number of mips to strip.
+	/// Signed bias combined with the device group on multi-level textures.
 	int32 LodBias = 0;
 	/// Geometry of the mip planes.
 	EShape Shape = EShape::Plane;
@@ -131,7 +75,7 @@ struct FDescription
 	/// Vertical texture addressing mode, relevant to virtual borders only.
 	uint8 AddressY = 0;
 
-	/// Device profile group name. Empty for versions 1 through 4.
+	/// Device profile group name, empty for a single image.
 	FString Group;
 	/// The asset permits streaming when supported by its target.
 	bool bStreamable = false;
@@ -144,25 +88,12 @@ struct FDescription
 
 	/** @brief Transfers the native-independent mip header.
 	 * @param Ar Little-endian archive supplied by the compiler or builder.
-	 * @param SlotVersion Texture revision from the resource slot.
 	 * @validation Rejects unknown flags and invalid group identifiers.
 	 */
-	void Serialize(FArchive& Ar, uint32 SlotVersion)
+	void Serialize(FArchive& Ar)
 	{
 		Ar << Width << Height << Slices << Levels << LodBias << Shape << Usage << Format << Gamma;
 		Ar << TileSize << Border << AddressX << AddressY;
-		if (!HasProfile(SlotVersion))
-		{
-			bStreamable = IsStreamableVersion(SlotVersion);
-			bHighQuality = IsHighQualityVersion(SlotVersion);
-			if (!IsSupportedVersion(SlotVersion) || LodBias < 0 || LodBias >= Levels ||
-			    (bStreamable && Shape != EShape::Plane))
-			{
-				Ar.SetError();
-			}
-			return;
-		}
-
 		// Texture groups are engine enum identifiers, never display names.
 		// Bound the name before reading any bytes or interning a symbol.
 		ANSICHAR Name[64]{};
@@ -175,8 +106,8 @@ struct FDescription
 		uint8 Options =
 		    (bStreamable ? 1 : 0) | (bHighQuality ? 2 : 0) | (bInheritMips ? 4 : 0) | (bInheritLoad ? 8 : 0);
 		Ar << Options << Length;
-		if (Ar.IsError() || Options > 15 || !Length || Length > UE_ARRAY_COUNT(Name) || Levels < 2 ||
-		    Usage == EUsage::CPU)
+		if (Ar.IsError() || Options > 15 || Length > UE_ARRAY_COUNT(Name) ||
+		    (Levels == 1 ? (Length || LodBias || (Options & ~2u)) : (!Length || Usage == EUsage::CPU)))
 		{
 			Ar.SetError();
 			return;
@@ -206,10 +137,9 @@ struct FDescription
 			bInheritMips = (Options & 4) != 0;
 			bInheritLoad = (Options & 8) != 0;
 		}
-		// Keep legacy streaming revisions restricted to ordinary 2D images.
-		const bool bLayered = SlotVersion == LayeredStreamableVersion;
-		if ((bLayered ? !bStreamable || !Layout().IsLayered() : bStreamable && Shape != EShape::Plane) ||
-		    !Group.StartsWith(TEXT("TEXTUREGROUP_"), ESearchCase::CaseSensitive) || Group == TEXT("TEXTUREGROUP_MAX"))
+		if ((bStreamable && !Layout().CanStream()) ||
+		    (Length && (!Group.StartsWith(TEXT("TEXTUREGROUP_"), ESearchCase::CaseSensitive) ||
+		                Group == TEXT("TEXTUREGROUP_MAX"))))
 		{
 			Ar.SetError();
 		}
@@ -223,7 +153,7 @@ struct FDescription
 	bool HasValidDimensions() const
 	{
 		if (Width < 1 || Width > MaxEdge || Height < 1 || Height > MaxEdge || Slices < 1 || Slices > MaxSlices ||
-		    Levels < 1 || Levels > MaxLevels || (Group.IsEmpty() && (LodBias < 0 || LodBias >= Levels)))
+		    Levels < 1 || Levels > MaxLevels || (Levels == 1 && LodBias != 0))
 		{
 			return false;
 		}
@@ -303,7 +233,7 @@ inline bool IsHighQualityColor(const FDescription& Desc)
  */
 inline bool IsStreamable(const FDescription& Desc)
 {
-	return Desc.HasValidDimensions() && Desc.Usage < EUsage::CPU && !Desc.TileSize &&
-	       (Desc.Group.IsEmpty() ? Desc.Levels - Desc.LodBias : Desc.Levels) >= 2 && Desc.Layout().CanStream();
+	return Desc.HasValidDimensions() && Desc.Usage < EUsage::CPU && !Desc.TileSize && Desc.Levels >= 2 &&
+	       Desc.Layout().CanStream();
 }
 } // namespace ModContent::Texture

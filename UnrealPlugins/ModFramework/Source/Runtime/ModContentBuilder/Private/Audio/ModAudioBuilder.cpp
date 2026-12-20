@@ -76,8 +76,8 @@ bool ReadMarker(FArchive& Reader, int32 Frames, FSoundWaveCuePoint& Marker)
 bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 {
 	FMemoryReader Reader(Slot.Input, true);
-	Source.Wave.Serialize(Reader, Slot.Version);
-	const int32 SampleBytes = Source.Wave.SampleBytes(Slot.Version);
+	Source.Wave.Serialize(Reader);
+	const int32 SampleBytes = Source.Wave.SampleBytes();
 	if (Reader.IsError() || !SampleBytes)
 	{
 		return false;
@@ -102,7 +102,7 @@ bool ReadAudioSource(const FResourceSlot& Slot, FAudioSource& Source)
 		return false;
 	}
 	Reader.SetLimitSize(Slot.Input.Num());
-	if (IsEdited(Slot.Version))
+	if (Source.Wave.Storage == ESampleStorage::Float32)
 	{
 		Source.Signal.SetNumUninitialized(Samples);
 		Reader.Serialize(Source.Signal.GetData(), SampleBytes);

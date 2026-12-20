@@ -511,7 +511,7 @@ bool ValidateResources(const FPortablePackage& Package, TBitArray<>& Used, FStri
 	for (int32 I = 0; I < Slots.Num(); ++I)
 	{
 		const FResourceSlot& Slot = Slots[I];
-		if (!ValidObjectName(Slot.Kind) || Slot.Kind.Len() > 128 || Slot.Version == 0 || Slot.Input.IsEmpty() ||
+		if (!ValidObjectName(Slot.Kind) || Slot.Kind.Len() > 128 || Slot.Input.IsEmpty() ||
 		    Slot.Dependencies.Num() > Limits::MaxDependencies || Slot.Dependencies.Num() > EdgesLeft)
 		{
 			return Reject(Error, TEXT("Invalid slot descriptor or resource dependency budget exceeded."));

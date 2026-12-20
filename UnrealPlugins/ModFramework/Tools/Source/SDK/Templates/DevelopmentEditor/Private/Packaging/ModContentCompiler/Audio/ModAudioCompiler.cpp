@@ -35,7 +35,7 @@ bool WriteSourceBus(const USoundSourceBus& Bus, ModContent::FResourceSlot& Slot)
 	// The mixer provides the frames. Only the native identity goes
 	// into the platform-independent bus description.
 	Slot.Kind = SourceBusKind;
-	Slot.Version = SourceBusVersion;
+
 	FSourceBusHeader Header;
 	Header.SourceId = Bus.CompressedDataGuid;
 	FMemoryWriter Writer(Slot.Input, true);
@@ -178,30 +178,19 @@ bool WriteWaveSource(const USoundWave& Wave, FWaveHeader& Header, TArrayView<uin
 	Header.CueCount = Markers.Num();
 	Header.ForceInline = Wave.LoadingBehavior == ESoundWaveLoadingBehavior::ForceInline;
 	const auto Compression = Wave.GetSoundAssetCompressionTypeEnum();
-	if (Compression == ESoundAssetCompressionType::Opus || Compression == ESoundAssetCompressionType::ProjectDefined)
-	{
-		Header.Coding = Compression == ESoundAssetCompressionType::Opus ? ECoding::Opus : ECoding::Project;
-		Header.Quality = static_cast<uint8>(FMath::Clamp(Wave.GetCompressionQuality(), 1, 100));
-		Slot.Version = IsEdited(Slot.Version) ? EditedCodecVersion : CodecVersion;
-		if (!CaptureFirstChunk(Wave, Header))
-		{
-			return false;
-		}
-	}
-	else
-	{
-		// Retain the earlier layouts for PCM and explicit ADPCM assets.
-		Header.Coding = Compression == ESoundAssetCompressionType::ADPCM && Wave.GetCompressionQuality() < 100
-		                    ? ECoding::Adpcm
-		                    : ECoding::Pcm;
-	}
-	if (Header.SampleBytes(Slot.Version) != Data.Num())
+	Header.Coding = Compression == ESoundAssetCompressionType::Opus             ? ECoding::Opus
+	                : Compression == ESoundAssetCompressionType::ProjectDefined ? ECoding::Project
+	                : Compression == ESoundAssetCompressionType::ADPCM && Wave.GetCompressionQuality() < 100
+	                    ? ECoding::Adpcm
+	                    : ECoding::Pcm;
+	Header.Quality = static_cast<uint8>(FMath::Clamp(Wave.GetCompressionQuality(), 1, 100));
+	if (!CaptureFirstChunk(Wave, Header) || Header.SampleBytes() != Data.Num())
 	{
 		return false;
 	}
 
 	FMemoryWriter Writer(Slot.Input, true);
-	Header.Serialize(Writer, Slot.Version);
+	Header.Serialize(Writer);
 	for (const FSoundWaveCuePoint& Marker : Markers)
 	{
 		if (Marker.Label.Len() > MaxLabelBytes || Marker.Label.Len() != FCString::Strlen(*Marker.Label))
@@ -249,12 +238,12 @@ bool CaptureSamples(USoundWave* Wave, ModContent::FResourceSlot& Slot, FString& 
 	TArrayView<uint8> Data = MakeArrayView(Samples);
 	if (Edited.IsEmpty())
 	{
-		Slot.Version = ModContent::Sound::Version;
+		Header.Storage = ESampleStorage::Pcm16;
 		Header.Frames = Samples.Num() / (Header.Channels * 2);
 	}
 	else
 	{
-		Slot.Version = ModContent::Sound::EditedVersion;
+		Header.Storage = ESampleStorage::Float32;
 		Header.Frames = Edited.Num() / Header.Channels;
 		Data =
 		    MakeArrayView(reinterpret_cast<uint8*>(Edited.GetData()), Edited.Num() * static_cast<int32>(sizeof(float)));

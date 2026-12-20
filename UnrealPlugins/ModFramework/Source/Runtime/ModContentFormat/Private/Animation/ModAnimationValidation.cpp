@@ -255,7 +255,7 @@ bool CheckAdditive(const FPortablePackage& Package, const FPortableExport& Expor
 }
 
 bool CheckTracks(const FPortablePackage& Package, const FPortableExport& Export, const FSequenceHeader& Header,
-                 FArchive& Reader, uint32 Revision)
+                 FArchive& Reader)
 {
 	FString Path = Export.ObjectName;
 	const FPortableExport* Parent = &Export;
@@ -284,28 +284,8 @@ bool CheckTracks(const FPortablePackage& Package, const FPortableExport& Export,
 	{
 		return false;
 	}
-	if (Revision == RateVersion)
-	{
-		FRateStream Streams[TargetCount];
-		return ReadRateStreams(Reader, Header, Streams);
-	}
-	if (Header.TrackBytes() > Reader.TotalSize() - Reader.Tell())
-	{
-		return false;
-	}
-	int32 Previous = INDEX_NONE;
-	for (int32 I = 0; I < Header.Tracks; ++I)
-	{
-		int32 Bone = INDEX_NONE;
-		Reader << Bone;
-		if (Bone <= Previous || Bone >= Header.Bones || (I == 0 && (Bone == 0) != ((Header.Flags & RootTrack) != 0)))
-		{
-			return false;
-		}
-		Previous = Bone;
-		Reader.Seek(Reader.Tell() + 40LL * Header.Keys);
-	}
-	return !Reader.IsError();
+	FRateStream Streams[TargetCount];
+	return ReadRateStreams(Reader, Header, Streams);
 }
 
 bool ValidTail(const FPortableExport& Export, const FSequenceHeader& Header)
@@ -343,9 +323,9 @@ bool ValidateAnimationLayout(const FPortablePackage& Package, const FPortableExp
 {
 	FMemoryReader Reader(Slot.Input, true);
 	FSequenceHeader Header;
-	if (!Slot.Dependencies.IsEmpty() || Slot.Input.Num() > MaxBytes || !Header.Serialize(Reader, Slot.Version) ||
+	if (!Slot.Dependencies.IsEmpty() || Slot.Input.Num() > MaxBytes || !Header.Serialize(Reader) ||
 	    !ValidTail(Export, Header) || !CheckPlayback(Package, Export, Spans, Header) ||
-	    !CheckAdditive(Package, Export, Spans, Header) || !CheckTracks(Package, Export, Header, Reader, Slot.Version) ||
+	    !CheckAdditive(Package, Export, Spans, Header) || !CheckTracks(Package, Export, Header, Reader) ||
 	    !CheckCodec(Package, Export, Spans, true, Error) || !CheckCodec(Package, Export, Spans, false, Error))
 	{
 		if (Error.IsEmpty())

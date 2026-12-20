@@ -260,6 +260,9 @@ FModPlatformProfile CapturePlatformProfile()
 	const UPhysicsSettings* Physics = UPhysicsSettings::Get();
 	Profile.DefaultShapeComplexity = static_cast<uint8>(Physics->DefaultShapeComplexity.GetValue());
 	Profile.bSupportUVFromHitResults = Physics->bSupportUVFromHitResults;
+	// Read the effective UE values after the game has applied its device profile.
+	Profile.bStripAnimationFrames = ReadProfileSetting(TEXT("a.StripFramesOnCompression"), 0) == 1;
+	Profile.bStripOddAnimationFrames = ReadProfileSetting(TEXT("a.StripOddFramesWhenFrameStripping"), 0) == 1;
 	CaptureMeshSettings(Profile);
 	CaptureRenderSettings(Profile);
 	CaptureAudioProfile(Profile);

@@ -15,8 +15,6 @@ namespace ModContent::MaterialMaps
  * @param Surface Validated portable expression graph and parameter leaves.
  * @param Target Host feature level and rendering path settings.
  * @param QualityLevel UE material quality index, or four for Default.
- * @param VectorParameterIndex Captured host index for the color parameter.
- * @param ScalarParameterIndex Captured host index for the scalar parameter.
  * @param FirstInputIndex Start of the appended numeric parameter table.
  * @param ColorCode Receives code for RGB, or RGBA on additive surfaces.
  * @param RoughnessCode Receives a scalar program or no bytes for unlit.
@@ -26,6 +24,6 @@ namespace ModContent::MaterialMaps
  * bounded numeric instructions are generated from the portable nodes.
  */
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
-                              int32 VectorParameterIndex, int32 ScalarParameterIndex, int32 FirstInputIndex,
-                              TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode, FString& Error);
+                              int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
+                              FString& Error);
 } // namespace ModContent::MaterialMaps

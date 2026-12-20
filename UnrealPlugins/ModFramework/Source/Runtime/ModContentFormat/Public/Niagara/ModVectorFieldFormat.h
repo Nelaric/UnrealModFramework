@@ -11,8 +11,6 @@ namespace ModContent::VectorField
 {
 /// Engine class and resource marker for static vector fields.
 inline constexpr TCHAR Kind[] = TEXT("VectorFieldStatic");
-/// The first revision carries dimensions, CPU policy and the full grid.
-inline constexpr uint32 Version = 1;
 /// The three vector components and the fourth texture lane.
 inline constexpr int32 CellBytes = 8;
 

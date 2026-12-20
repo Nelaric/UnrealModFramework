@@ -23,9 +23,6 @@ namespace ModContent::MaterialIR
 /// Maximum bytes describing one shader program and its bindings.
 inline constexpr int32 MaxProgramSize = 1024 * 1024;
 
-/// Slot revision for exact template imports.
-inline constexpr uint32 ProgramVersion = 2;
-
 /** @brief Selects loaded engine and plugin assets eligible for sharing.
  * @param Material Candidate on the game thread.
  * @return Whether this object owns a persistent material program in a
