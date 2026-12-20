@@ -1,7 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModVirtualSurfaceCook.cpp
- * @brief Generates virtual sampler variants from the plugin's surface
- * materials during a portable game cook.
+ * @brief Cooks curve atlas and virtual sampler variants for portable games.
  */
 #include "CookPackageSplitter.h"
 
@@ -14,6 +13,7 @@
 #include "Material/ModVirtualSurfaceOwner.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Misc/CoreMisc.h"
 #include "UObject/Package.h"
 
@@ -42,6 +42,8 @@ const FSample Samples[] = {
     {TEXT("UMF_Normal"), 256, 128, TC_Normalmap, SAMPLERTYPE_VirtualNormal, FColor(128, 128, 255)},
     {TEXT("UMF_Masks"), 128, 256, TC_Masks, SAMPLERTYPE_VirtualMasks, FColor(255, 255, 0)}};
 
+const FSample AtlasDefault{TEXT("LinearColor"), 4, 4, TC_Default, SAMPLERTYPE_LinearColor, FColor::White};
+
 UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 {
 	const FString Name = FString(TEXT("T_")) + Sample.Name;
@@ -51,9 +53,10 @@ UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 	Texture->PreEditChange(nullptr);
 	Texture->CompressionSettings = Sample.Compression;
 	Texture->SRGB = Sample.Sampler == SAMPLERTYPE_VirtualColor;
-	Texture->VirtualTextureStreaming = true;
-	Texture->AddressX = Texture->AddressY = TA_Wrap;
-	Texture->MipGenSettings = TMGS_SimpleAverage;
+	const bool bVirtual = Sample.Sampler != SAMPLERTYPE_LinearColor;
+	Texture->VirtualTextureStreaming = bVirtual;
+	Texture->AddressX = Texture->AddressY = bVirtual ? TA_Wrap : TA_Clamp;
+	Texture->MipGenSettings = bVirtual ? TMGS_SimpleAverage : TMGS_NoMipmaps;
 	Texture->Source.Init(Sample.Width, Sample.Height, 1, 1, TSF_BGRA8,
 	                     reinterpret_cast<const uint8*>(Pixels.GetData()));
 	Texture->PostEditChange();
@@ -61,25 +64,41 @@ UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 	return Texture;
 }
 
-FGuid SurfaceIdentity(const UMaterial& Base, uint8 VirtualRoles)
+FGuid SurfaceIdentity(const UMaterial& Base, uint8 SamplerMask)
 {
 	// Invalidate both the generated package and the shader map when a
 	// sample's compile-time parameters change, even with an unchanged base.
 	FString Key = Base.GetPathName();
+	if (SamplerMask & AtlasSampler)
+	{
+		Key += FString::Printf(TEXT("|%s/%d/%d/RG"), AtlasCoordinates, int32(AtlasDefault.Sampler),
+		                       int32(SSM_Clamp_WorldGroupSettings));
+	}
 	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Samples); ++Role)
 	{
-		if (VirtualRoles & (1u << Role))
+		if (SamplerMask & (1u << Role))
 		{
 			const auto& Sample = Samples[Role];
 			Key += FString::Printf(TEXT("|%s/%d/%d/%d/%d/%s"), Sample.Name, Sample.Width, Sample.Height,
 			                       int32(Sample.Compression), int32(Sample.Sampler), *Sample.Default.ToHex());
 		}
 	}
-	return FGuid::Combine(Base.StateId, FGuid::NewDeterministicGuid(Key, VirtualRoles));
+	return FGuid::Combine(Base.StateId, FGuid::NewDeterministicGuid(Key, SamplerMask));
 }
 
-bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 VirtualRoles)
+bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
+	UMaterialExpressionVectorParameter* Coordinates = nullptr;
+	if (SamplerMask & AtlasSampler)
+	{
+		Coordinates = NewObject<UMaterialExpressionVectorParameter>(&Material, TEXT("AtlasCoordinates"));
+		Coordinates->Material = &Material;
+		Coordinates->ParameterName = AtlasCoordinates;
+		Coordinates->DefaultValue = FLinearColor(0, 0.5f, 0, 0);
+		Coordinates->MaterialExpressionGuid = FGuid::NewDeterministicGuid(Coordinates->GetPathName());
+		Coordinates->ExpressionGUID = FGuid::NewDeterministicGuid(Coordinates->GetPathName(), 1);
+		Material.GetExpressionCollection().AddExpression(Coordinates);
+	}
 	uint8 Bound = 0;
 	for (UMaterialExpression* Expression : Material.GetExpressions())
 	{
@@ -99,9 +118,20 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 			return false;
 		}
 		Bound |= 1u << Role;
-		if (VirtualRoles & (1u << Role))
+		const bool bAtlas = Role == 0 && Coordinates;
+		if (bAtlas)
 		{
-			const auto& Sample = Samples[Role];
+			// Match CurveAtlasRowParameter's linear clamped sample. The
+			// preshader supplies time and the normalized center of the row.
+			Node->Coordinates.Connect(0, Coordinates);
+			Node->Coordinates.Mask = Node->Coordinates.MaskR = Node->Coordinates.MaskG = 1;
+			Node->Coordinates.MaskB = Node->Coordinates.MaskA = 0;
+			Node->SamplerSource = SSM_Clamp_WorldGroupSettings;
+			Node->AutomaticViewMipBias = false;
+		}
+		if (bAtlas || (SamplerMask & (1u << Role)))
+		{
+			const auto& Sample = bAtlas ? AtlasDefault : Samples[Role];
 			Node->Texture = CreateDefault(Material, Sample);
 			Node->SamplerType = Sample.Sampler;
 			if (UMaterialExpressionTextureBase::GetSamplerTypeForTexture(Node->Texture) != Sample.Sampler)
@@ -114,7 +144,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		return false;
 	}
-	Material.StateId = SurfaceIdentity(Base, VirtualRoles);
+	Material.StateId = SurfaceIdentity(Base, SamplerMask);
 	Material.UpdateCachedExpressionData();
 	const auto& References = Material.GetReferencedTextures();
 	int32 VirtualCount = 0;
@@ -128,7 +158,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		VirtualCount += Texture->VirtualTextureStreaming ? 1 : 0;
 	}
 	return References.Num() == FMath::CountBits(uint64(Bound)) &&
-	       VirtualCount == FMath::CountBits(uint64(VirtualRoles));
+	       VirtualCount == FMath::CountBits(uint64(SamplerMask & ~AtlasSampler));
 }
 } // namespace VirtualSurfaceCook
 
@@ -156,12 +186,9 @@ public:
 		{
 			return false;
 		}
-		// Match the texture cooker's host and target checks. PostEditChange
-		// would otherwise remove VT from a generated default texture.
 		for (const ITargetPlatform* Target : GetTargetPlatformManagerRef().GetActiveTargetPlatforms())
 		{
-			if (Target && !Target->HasEditorOnlyData() && !Target->IsServerOnly() &&
-			    UTexture::IsVirtualTexturingEnabled(Target))
+			if (Target && !Target->HasEditorOnlyData() && !Target->IsServerOnly())
 			{
 				return true;
 			}
@@ -177,14 +204,24 @@ public:
 		TArray<FGeneratedPackage> Packages;
 		if (Recipe)
 		{
-			for (uint8 Mask = 1; Mask <= Recipe->TextureRoles(); ++Mask)
+			bool bVirtual = false;
+			for (const ITargetPlatform* Target : GetTargetPlatformManagerRef().GetActiveTargetPlatforms())
 			{
-				if (!Recipe->SupportsVirtualRoles(Mask))
+				if (Target && !Target->HasEditorOnlyData() && !Target->IsServerOnly() &&
+				    UTexture::IsVirtualTexturingEnabled(Target))
+				{
+					bVirtual = true;
+					break;
+				}
+			}
+			for (uint8 Mask = 1; Mask <= (Recipe->TextureRoles() | AtlasSampler); ++Mask)
+			{
+				if (!Recipe->SupportsSamplerMask(Mask) || (!bVirtual && Mask != AtlasSampler))
 				{
 					continue;
 				}
 				auto& Entry = Packages.AddDefaulted_GetRef();
-				Entry.RelativePath = VirtualSurfaceName(Mask);
+				Entry.RelativePath = SurfaceVariantName(Mask);
 				Entry.SetCreateAsMap(false);
 				const auto Id = VirtualSurfaceCook::SurfaceIdentity(Material, Mask);
 				Entry.GenerationHash = FBlake3::HashBuffer(&Id, sizeof(Id));
@@ -203,10 +240,12 @@ public:
 			return false;
 		}
 		const FString& Leaf = Target->RelativePath;
-		const uint8 Mask = uint8(Leaf[Leaf.Len() - 1] - '0');
+		uint8 Mask = 0;
+		const FString Path = Target->Package->GetName() + TEXT(".") + Leaf;
+		const uint8 Id = FindSurfaceOwner(Path, Mask);
 		const auto* Recipe = TextureSurface(TextureSurfaceId(Base->GetPathName()));
-		if (!Mask || !Recipe || !Recipe->SupportsVirtualRoles(Mask) || Leaf != VirtualSurfaceName(Mask) ||
-		    Target->Package->GetName() + TEXT(".") + Leaf != SurfaceOwnerPath(*Recipe, Mask))
+		if (!Id || !Mask || !Recipe || TextureSurface(Id) != Recipe || Leaf != SurfaceVariantName(Mask) ||
+		    Path != SurfaceOwnerPath(*Recipe, Mask))
 		{
 			return false;
 		}
@@ -214,7 +253,7 @@ public:
 		if (!Material || !Material->IsAsset() || Material->GetOuter() != Target->Package ||
 		    !VirtualSurfaceCook::PrepareSurface(*Material, *Base, *Recipe, Mask))
 		{
-			UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Cannot prepare virtual sampler bindings for %s."),
+			UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Cannot prepare surface sampler bindings for %s."),
 			       *Target->Package->GetName());
 			return false;
 		}

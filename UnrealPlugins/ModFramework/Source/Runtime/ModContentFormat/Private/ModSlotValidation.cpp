@@ -70,15 +70,16 @@ class FSampleBindings
 	{
 		EType Type;
 		bool bDefined;
+		int32 AtlasHeight;
 	};
 
 	TMap<FString, FEntry> Local;
 
-	bool Record(const FString& Path, EType Type, bool bDefinition)
+	bool Record(const FString& Path, EType Type, bool bDefinition, int32 AtlasHeight)
 	{
 		if (FEntry* Found = Local.Find(Path))
 		{
-			if (Type != Found->Type || (bDefinition && Found->bDefined))
+			if (Type != Found->Type || AtlasHeight != Found->AtlasHeight || (bDefinition && Found->bDefined))
 			{
 				return false;
 			}
@@ -89,12 +90,13 @@ class FSampleBindings
 		{
 			return false;
 		}
-		Local.Add(Path, FEntry{Type, bDefinition});
+		Local.Add(Path, FEntry{Type, bDefinition, AtlasHeight});
 		return true;
 	}
 
 public:
-	bool Define(const FPortablePackage& Package, const FPortableExport& Object, const Texture::FDescription& Desc)
+	bool Define(const FPortablePackage& Package, const FPortableExport& Object, const Texture::FDescription& Desc,
+	            bool bAtlas)
 	{
 		if (Object.Outer || Desc.Shape != Texture::EShape::Plane)
 		{
@@ -118,7 +120,8 @@ public:
 				Type = Desc.Gamma == uint8(EGammaSpace::Linear) ? EType::VirtualMasks : EType::VirtualColor;
 			}
 		}
-		return Record((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(), Type, true);
+		return Record((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(), Type, true,
+		              bAtlas ? Desc.Height : 0);
 	}
 
 	bool Use(const SurfaceIR::FProgram& Surface)
@@ -132,7 +135,7 @@ public:
 				const auto Binding = Surface.Texture(Role, Option);
 				const EType Type = Binding.bVirtual ? Virtual[Role] : EType::Standard;
 				const FString& Path = Binding.Path;
-				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false))
+				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false, Role == 0 ? Surface.AtlasHeight : 0))
 				{
 					return false;
 				}
@@ -204,7 +207,9 @@ bool CheckTexture(const FPortablePackage& Package, const FPortableExport& Object
 		           Remaining -= int64(Width) * Height * Planes * Strides[Description.Format];
 		           return Remaining >= 0;
 	           }) &&
-	       Remaining == 0 && Samples.Define(Package, Object, Description);
+	       Remaining == 0 &&
+	       Samples.Define(Package, Object, Description,
+	                      Package.Imports[-Object.Class - 1].ObjectName == Texture::CurveAtlasClass);
 }
 
 bool Materials(FReader& Reader, int32 Expected, bool bSkinned)

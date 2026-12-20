@@ -189,8 +189,10 @@ struct FOperations
 	EValueType ColorType;
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
+	TArray<uint8> Atlas;
 	bool bColorUsed = false;
 	bool bRoughnessUsed = false;
+	bool bAtlasUsed = false;
 
 	const TArray<uint8>* Binding(int32 Index)
 	{
@@ -198,6 +200,11 @@ struct FOperations
 		{
 			bColorUsed = true;
 			return &Color;
+		}
+		if (Index == Host.AtlasVector)
+		{
+			bAtlasUsed = true;
+			return &Atlas;
 		}
 		if (Index == Host.Scalar)
 		{
@@ -312,6 +319,14 @@ void FPreshaderLayout::Capture(const FUniformExpressionSet& Expressions,
 		{
 			Target.Scalar = Index;
 		}
+		else if (Numeric[Index].ParameterInfo == FHashedMaterialParameterInfo(SurfaceIR::AtlasCoordinates))
+		{
+			if (Target.AtlasVector != INDEX_NONE || Numeric[Index].ParameterType != EMaterialParameterType::Vector)
+			{
+				return;
+			}
+			Target.AtlasVector = Index;
+		}
 	}
 	if (Target.Registers && Target.Registers <= 4096 && Target.Vector >= 0 &&
 	    (Layout.Kind != SurfaceIR::EKind::Lit || Target.Scalar >= 0))
@@ -355,13 +370,15 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 	}
 
 	const bool bAdditive = SurfaceIR::UsesTint(Layout.Kind);
-	FOperations Ops{Host, bAdditive ? EValueType::Float4 : EValueType::Float3, {}, {}};
-	if (!CompileSurfacePreshaders(Surface, Target, Quality, Host.Parameters, Ops.Color, Ops.Roughness, Error))
+	FOperations Ops{Host, bAdditive ? EValueType::Float4 : EValueType::Float3, {}, {}, {}};
+	if (!CompileSurfacePreshaders(Surface, Target, Quality, Host.Parameters, Ops.Color, Ops.Roughness, Ops.Atlas,
+	                              Error))
 	{
 		return false;
 	}
 	const bool bLit = Layout.Kind == SurfaceIR::EKind::Lit;
-	if (Ops.Color.IsEmpty() || bLit == Ops.Roughness.IsEmpty())
+	if (Ops.Color.IsEmpty() || bLit == Ops.Roughness.IsEmpty() || Surface.SamplesAtlas() == Ops.Atlas.IsEmpty() ||
+	    Surface.SamplesAtlas() != (Host.AtlasVector != INDEX_NONE))
 	{
 		Error = TEXT("Missing compiled material expression output.");
 		return false;
@@ -423,8 +440,8 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 		{
 			continue;
 		}
-		const bool bColor = Evaluation.ParameterIndex == Host.Vector;
-		if (!Claim(Evaluation.BufferOffset, bColor ? 4 : 1) || Replacement->Num() > MaxCodeSize - Code.Num())
+		const bool bVector = Evaluation.ParameterIndex == Host.Vector || Evaluation.ParameterIndex == Host.AtlasVector;
+		if (!Claim(Evaluation.BufferOffset, bVector ? 4 : 1) || Replacement->Num() > MaxCodeSize - Code.Num())
 		{
 			Error = TEXT("The direct material parameter does not fit the installed buffer.");
 			return false;
@@ -436,10 +453,10 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 		Header.OpcodeSize = Replacement->Num();
 		auto& Field = Fields.AddZeroed_GetRef();
 		Field.BufferOffset = Evaluation.BufferOffset;
-		Field.Type = bColor ? Ops.ColorType : EValueType::Float1;
+		Field.Type = bVector ? Ops.ColorType : EValueType::Float1;
 		Code.Append(*Replacement);
 	}
-	if (!Ops.bColorUsed || Ops.bRoughnessUsed != bLit)
+	if (!Ops.bColorUsed || Ops.bRoughnessUsed != bLit || Ops.bAtlasUsed != Surface.SamplesAtlas())
 	{
 		Error = TEXT("The installed shader does not evaluate the required surface parameters.");
 		return false;

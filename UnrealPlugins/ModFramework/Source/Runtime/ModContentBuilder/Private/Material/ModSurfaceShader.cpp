@@ -195,8 +195,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 		const auto Type = bVirtual ? EType::Virtual : EType::Standard2D;
 		const FMaterialTextureParameterInfo& Binding =
 		    Expressions.GetTextureParameter(Type, bVirtual ? I - Standard : I);
-		if (uint32(Binding.TextureIndex) >= uint32(Count) || Binding.SamplerSource != SSM_FromTextureAsset ||
-		    (Occupied & (1u << Binding.TextureIndex)))
+		if (uint32(Binding.TextureIndex) >= uint32(Count) || (Occupied & (1u << Binding.TextureIndex)))
 		{
 			return false;
 		}
@@ -207,6 +206,15 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 			++Role;
 		}
 		if (Role >= UE_ARRAY_COUNT(Names) || Layout.Textures[Role].Index != INDEX_NONE)
+		{
+			return false;
+		}
+		if (Binding.SamplerSource == SSM_Clamp_WorldGroupSettings && !bVirtual && !Role &&
+		    Layout.Kind == SurfaceIR::EKind::AdditiveTexture)
+		{
+			Layout.SamplerMask |= SurfaceIR::AtlasSampler;
+		}
+		else if (Binding.SamplerSource != SSM_FromTextureAsset)
 		{
 			return false;
 		}
@@ -221,7 +229,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 		}
 		const auto Name = static_cast<FSurfaceNamePatch::ERole>(FSurfaceNamePatch::Sample + Role);
 		CaptureName(Binding.ParameterInfo.Name, Name, Image, Layout);
-		Layout.VirtualRoles |= uint8(bVirtual) << Role;
+		Layout.SamplerMask |= uint8(bVirtual) << Role;
 		Layout.Textures[Role] = {int32(Binding.TextureIndex), int32(Index - Base), int32(Sampler - Base)};
 	}
 	return Layout.Textures[0].Index != INDEX_NONE;
@@ -282,11 +290,14 @@ bool FSurfaceLayout::Matches(TConstArrayView<uint8> Bytes) const
 	{
 		return false;
 	}
-	for (const auto& Texture : Textures)
+	for (int32 Role = 0; Role < UE_ARRAY_COUNT(Textures); ++Role)
 	{
+		const auto& Texture = Textures[Role];
+		const auto Sampler =
+		    !Role && (SamplerMask & SurfaceIR::AtlasSampler) ? SSM_Clamp_WorldGroupSettings : SSM_FromTextureAsset;
 		if (Texture.Index != INDEX_NONE &&
 		    (FPlatformMemory::ReadUnaligned<int32>(Image + Texture.Field) != Texture.Index ||
-		     Image[Texture.Sampler] != uint8(SSM_FromTextureAsset)))
+		     Image[Texture.Sampler] != uint8(Sampler)))
 		{
 			return false;
 		}
@@ -409,6 +420,10 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	// The same additive template can serve a direct tint and a
 	// preshader that computes tint and opacity independently.
 	Layout.Preshaders.Capture(Expressions, Parameters, Image, Layout);
+	if (bool(Layout.SamplerMask & SurfaceIR::AtlasSampler) != (Layout.Preshaders.AtlasVector != INDEX_NONE))
+	{
+		return;
+	}
 	Variant.Surface = Layout;
 }
 
@@ -1039,7 +1054,7 @@ bool SpecializeSurface(TConstArrayView<const FProgram*> Templates, const Surface
 		if (Maps[Level])
 		{
 			Bases[Level] = Pool.Include(*Templates[Level]);
-			if (Bases[Level] == INDEX_NONE || Maps[Level]->VirtualRoles != Surface.VirtualRoles(Pins))
+			if (Bases[Level] == INDEX_NONE || Maps[Level]->SamplerMask != Surface.SamplerMask(Pins))
 			{
 				Error = TEXT("Invalid name or sampler table for the selected material quality.");
 				return false;

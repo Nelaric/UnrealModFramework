@@ -69,7 +69,7 @@ struct FRequestedMap
 {
 	FString Owner;
 	FString Key;
-	uint8 VirtualRoles = 0;
+	uint8 SamplerMask = 0;
 };
 
 // The host chooses the shader owner. One material can use different
@@ -109,10 +109,10 @@ struct FSelection
 			const SurfaceIR::FTarget Target{Profile.FeatureLevel, Profile.bForwardShading, Profile.bVirtualTexturing};
 			for (int32 Level = 0; Level < LevelCount; ++Level)
 			{
-				const uint8 Mask = Surface.VirtualRoles(Target.Permutation(Level));
+				const uint8 Mask = Surface.SamplerMask(Target.Permutation(Level));
 				int32& Index = RequestIndices[Level];
-				Index = Requests.IndexOfByPredicate([Mask](const FRequestedMap& Item)
-				                                    { return Item.VirtualRoles == Mask; });
+				Index =
+				    Requests.IndexOfByPredicate([Mask](const FRequestedMap& Item) { return Item.SamplerMask == Mask; });
 				if (Index == INDEX_NONE)
 				{
 					const uint8 Selector[] = {Binding[0], Mask};
@@ -335,9 +335,9 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			return false;
 		}
 		const auto* Expected = Requests.Find(Path.ToString().ToLower());
-		uint8 VirtualRoles = 0;
-		const uint8 Id = SurfaceIR::FindSurfaceOwner(Path.ToString(), VirtualRoles);
-		const uint8 Selector[] = {Id, VirtualRoles};
+		uint8 SamplerMask = 0;
+		const uint8 Id = SurfaceIR::FindSurfaceOwner(Path.ToString(), SamplerMask);
+		const uint8 Selector[] = {Id, SamplerMask};
 		static_assert(UE_ARRAY_COUNT(Selector) == SurfaceIR::SurfaceSelectorSize);
 		if (Id && Expected && Digest(MakeArrayView(Selector)) == *Expected)
 		{
@@ -364,7 +364,7 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			for (const auto& Variant : Program.Variants)
 			{
 				const auto& Layout = Variant.Surface;
-				if (!Layout.ImageSize || Layout.VirtualRoles != VirtualRoles)
+				if (!Layout.ImageSize || Layout.SamplerMask != SamplerMask)
 				{
 					Error = TEXT("Cooked texture sampler layout does not match the requested surface on ") +
 					        Path.ToString();
@@ -457,7 +457,7 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		const auto* Program = Catalog.Programs.Find(Request.Key);
 		if (!Program || (bSurface && !Program->bBaseMaterial) ||
 		    (bLibrary ? Program->Bindings.Num() != SurfaceIR::SurfaceSelectorSize ||
-		                    Program->Bindings[0] != Binding[0] || Program->Bindings[1] != Request.VirtualRoles
+		                    Program->Bindings[0] != Binding[0] || Program->Bindings[1] != Request.SamplerMask
 		              : Program->Bindings != Binding))
 		{
 			Error =

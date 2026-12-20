@@ -132,7 +132,7 @@ Lossy encoders can produce slightly different colors from the native UE cook.
 
 Portable IES light profiles (TextureLightProfile) keep the angular samples, brightness and normalization multiplier. A profile with zero or negative brightness can still serve as a mask. Linear color curve atlases (CurveLinearColorAtlas) keep their square or rectangular dimensions and the order of the curve references, including duplicate references and empty rows. Atlas colors can include negative values and finite values above 1.
 
-Both assets use one resident linear floating-point image without lower mips. Each channel uses 16 bits by default or 32 bits for an explicit HDR F32 setting. The game checks pixels, properties, row counts, device size limits and sampling formats before mounting. It needs no original IES file or runtime curve rasterization. Material nodes remain subject to the portable material expression limits below.
+Both assets use one resident linear floating-point image without lower mips. Each channel uses 16 bits by default or 32 bits for an explicit HDR F32 setting. The game checks pixels, properties, row counts, device size limits and sampling formats before mounting. It needs no original IES file or runtime curve rasterization. See the material expression section below for sampling support.
 
 ### UDIM virtual textures
 
@@ -165,6 +165,10 @@ Material functions can call other functions, expose several outputs and use prev
 Feature Level Switch, Quality Switch and Shading Path Switch keep their choices until the game builds the material. Forward rendering takes precedence. Otherwise ES3.1 uses the mobile input and SM5 and SM6 use the deferred input. An unconnected option uses the default.
 
 Virtual Texture Feature Switch requires both inputs. UE selects Yes when the target enables virtual texturing and No otherwise. All four switches can select numeric expressions, samples or texture objects, including inside material functions. For example, a Quality Switch can select an ordinary color texture at low quality and a virtual texture at high quality. The game selects the corresponding cooked shader for each quality level.
+
+Curve Atlas Row Parameter can supply color from one linear color curve atlas. The SDK finds the initial row from the curve reference. Material instances can override the row parameter. The time input accepts a supported scalar expression and defaults to zero when disconnected. The game uses the atlas height to sample the center of the selected row in linear color with clamp addressing. Tint and opacity can vary independently. Sampled alpha must come from the same node.
+
+Portable hosts automatically cook atlas shaders even when virtual texturing is disabled. This increases cook time and package size. An atlas can be combined with normal and ORM maps. The supported graph uses one atlas sample per material and a global scalar row parameter. Custom primitive data, per-pixel time inputs and switching between different atlases still require an equivalent host implementation.
 
 Color, normal and ORM can each select a different texture or global texture parameter per branch. Two parameters can share a default texture and still accept separate instance overrides. Each branch must use the same sampler roles and particle channels. If alpha comes from a texture, it must follow the color selection. All three ORM channels must select the same packed texture. Numeric tint, opacity and the roughness multiplier can vary independently.
 
