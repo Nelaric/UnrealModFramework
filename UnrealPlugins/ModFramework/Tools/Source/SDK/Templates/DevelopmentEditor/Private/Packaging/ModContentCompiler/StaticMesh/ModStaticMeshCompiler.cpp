@@ -14,6 +14,7 @@
 #include "Engine/StaticMeshSocket.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Serialization/MemoryWriter.h"
+#include "SpeedTreeWind.h"
 #include "StaticMeshCompiler.h"
 #include "StaticMeshResources.h"
 #include "UObject/EditorObjectVersion.h"
@@ -160,9 +161,9 @@ static bool GatherResource(UStaticMesh& Mesh, ModContent::FResourceSlot& Slot, F
 	FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
 	FinishMeshLighting(Mesh);
 	FStaticMeshRenderData* Data = Mesh.GetRenderData();
-	if (!Data || Mesh.SpeedTreeWind.IsValid() || (Data->RayTracingProxy && !Data->RayTracingProxy->bUsingRenderingLODs))
+	if (!Data || (Data->RayTracingProxy && !Data->RayTracingProxy->bUsingRenderingLODs))
 	{
-		Error = TEXT("A static mesh needs resolved LODs, no SpeedTree wind and a shared geometry ray tracing proxy.");
+		Error = TEXT("A static mesh needs resolved LODs and a shared geometry ray tracing proxy.");
 		return false;
 	}
 
@@ -228,11 +229,127 @@ static void ExportReferences(UStaticMesh& Mesh, FArchive& Ar)
 	Ar << Strip << ClassStrip << bCooked << Body << Navigation << Lighting << Mesh.Sockets;
 }
 
+// The installed Engine exports the wind accessors, but not its archive
+// operator. Emit only the authored fields, never the live simulation,
+// shader table or compiler-dependent padding of the parameter structs.
+static bool ExportWind(const FSpeedTreeWind& Wind, FArchive& Ar)
+{
+	static_assert(FSpeedTreeWind::NUM_WIND_OPTIONS == WindOptionCount);
+	static_assert(FSpeedTreeWind::NUM_WIND_POINTS_IN_CURVE == 10 && FSpeedTreeWind::NUM_OSC_COMPONENTS == 10 &&
+	              FSpeedTreeWind::NUM_BRANCH_LEVELS == 2 && FSpeedTreeWind::NUM_LEAF_GROUPS == 2);
+	const auto& Params = Wind.GetParams();
+	// Collect named fields first so an invalid curve never produces a
+	// shortened block that shifts the material table.
+	float Values[WindParameterCount];
+	int32 Count = 0;
+	auto Write = [&](float Value)
+	{
+		if (Count < WindParameterCount)
+		{
+			Values[Count] = Value;
+		}
+		++Count;
+	};
+	auto Curve = [&](const auto& Points)
+	{
+		for (float Value : Points)
+		{
+			Write(Value);
+		}
+	};
+	Write(Params.m_fStrengthResponse);
+	Write(Params.m_fDirectionResponse);
+	Write(Params.m_fAnchorOffset);
+	Write(Params.m_fAnchorDistanceScale);
+	for (const auto& Frequency : Params.m_afFrequencies)
+	{
+		Curve(Frequency);
+	}
+	Write(Params.m_fGlobalHeight);
+	Write(Params.m_fGlobalHeightExponent);
+	Curve(Params.m_afGlobalDistance);
+	Curve(Params.m_afGlobalDirectionAdherence);
+	for (const auto& Branch : Params.m_asBranch)
+	{
+		Curve(Branch.m_afDistance);
+		Curve(Branch.m_afDirectionAdherence);
+		Curve(Branch.m_afWhip);
+		Write(Branch.m_fTurbulence);
+		Write(Branch.m_fTwitch);
+		Write(Branch.m_fTwitchFreqScale);
+	}
+	for (const auto& Leaf : Params.m_asLeaf)
+	{
+		Curve(Leaf.m_afRippleDistance);
+		Curve(Leaf.m_afTumbleFlip);
+		Curve(Leaf.m_afTumbleTwist);
+		Curve(Leaf.m_afTumbleDirectionAdherence);
+		Curve(Leaf.m_afTwitchThrow);
+		Write(Leaf.m_fTwitchSharpness);
+		Write(Leaf.m_fRollMaxScale);
+		Write(Leaf.m_fRollMinScale);
+		Write(Leaf.m_fRollSpeed);
+		Write(Leaf.m_fRollSeparation);
+		Write(Leaf.m_fLeewardScalar);
+	}
+	Curve(Params.m_afFrondRippleDistance);
+	Write(Params.m_fFrondRippleTile);
+	Write(Params.m_fFrondRippleLightingScalar);
+	Write(Params.m_fRollingNoiseSize);
+	Write(Params.m_fRollingNoiseTwist);
+	Write(Params.m_fRollingNoiseTurbulence);
+	Write(Params.m_fRollingNoisePeriod);
+	Write(Params.m_fRollingNoiseSpeed);
+	Write(Params.m_fRollingBranchFieldMin);
+	Write(Params.m_fRollingBranchLightingAdjust);
+	Write(Params.m_fRollingBranchVerticalOffset);
+	Write(Params.m_fRollingLeafRippleMin);
+	Write(Params.m_fRollingLeafTumbleMin);
+	Write(Params.m_fGustFrequency);
+	Write(Params.m_fGustStrengthMin);
+	Write(Params.m_fGustStrengthMax);
+	Write(Params.m_fGustDurationMin);
+	Write(Params.m_fGustDurationMax);
+	Write(Params.m_fGustRiseScalar);
+	Write(Params.m_fGustFallScalar);
+
+	const float* Anchor = Wind.GetBranchAnchor();
+	float Length = Wind.GetMaxBranchLength();
+	if (Count != WindParameterCount || !Anchor || !FMath::IsFinite(Length) || Length < 0.f ||
+	    !FMath::IsFinite(Anchor[0]) || !FMath::IsFinite(Anchor[1]) || !FMath::IsFinite(Anchor[2]))
+	{
+		return false;
+	}
+	for (float Value : Values)
+	{
+		if (!FMath::IsFinite(Value))
+		{
+			return false;
+		}
+	}
+	for (float Value : Values)
+	{
+		Ar << Value;
+	}
+	for (int32 I = 0; I < WindOptionCount; ++I)
+	{
+		bool bEnabled = Wind.IsOptionEnabled(static_cast<FSpeedTreeWind::EOptions>(I));
+		Ar << bEnabled;
+	}
+	// UE stores the three float coordinates as a double-precision FVector.
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		double Coordinate = Anchor[Axis];
+		Ar << Coordinate;
+	}
+	Ar << Length;
+	return !Ar.IsError();
+}
+
 static void ExportMaterials(UStaticMesh& Mesh, FArchive& Ar)
 {
-	bool bHasWind = false;
 	int32 MaterialCount = Mesh.GetStaticMaterials().Num();
-	Ar << bHasWind << MaterialCount;
+	Ar << MaterialCount;
 	for (FStaticMaterial& Material : Mesh.GetStaticMaterials())
 	{
 		// FStaticMaterial's stream operator is private to the Engine binary on installed editor builds.
@@ -261,6 +378,13 @@ bool CompileStaticMesh(UObject& Object, FArchive& Properties,
 	if (Properties.IsError() || !AddResource(MoveTemp(Slot)))
 	{
 		Error = TEXT("Cannot attach the static mesh resource to the portable export.");
+		return false;
+	}
+	bool bHasWind = Mesh->SpeedTreeWind.IsValid();
+	Properties << bHasWind;
+	if (bHasWind && !StaticMeshCompiler::ExportWind(*Mesh->SpeedTreeWind, Properties))
+	{
+		Error = TEXT("Invalid SpeedTree wind data on static mesh ") + Mesh->GetPathName();
 		return false;
 	}
 	StaticMeshCompiler::ExportMaterials(*Mesh, Properties);
