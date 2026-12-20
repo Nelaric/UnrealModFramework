@@ -66,7 +66,11 @@ Static mesh resources retain all LOD geometry, the asset's LOD group and its per
 
 Single-LOD meshes and meshes requiring CPU access or explicit residency always stay resident. Mod authors do not need to select a container or target device.
 
-The SDK preserves SpeedTree wind on static meshes, including the branch and leaf curves, gust settings, wind options, branch anchor and maximum branch length. UE evaluates the wind in the game. Visible movement still requires a wind source and a material with the corresponding SpeedTree vertex shader in the host. The mesh data alone cannot add wind animation to an ordinary material.
+The SDK preserves SpeedTree wind on static meshes, including the branch and leaf curves, gust settings, wind options, branch anchor and maximum branch length. UE evaluates the wind in the game. Visible motion needs a wind source, a mesh with SpeedTree vertex data and a compatible material. Ordinary materials keep their original vertex behavior.
+
+For opaque or masked textured surfaces, connect SpeedTree to World Position Offset. The portable host automatically cooks dedicated vertex shaders for static and instanced static meshes. Geometry Type, Wind Type and LOD Type accept their node settings or scalar constants. Device and quality switches can select these inputs individually or choose between whole SpeedTree nodes. Accurate Wind Velocities uses the previous frame's wind for velocity calculations.
+
+The billboard threshold must stay at 0.9 for billboard geometry. Extra Bend WS, instance overrides of SpeedTree modes, skeletal mesh usage and arbitrary world position offset graphs are unsupported. The current material library adds 40 generated SpeedTree variants without virtual texturing or 120 with it, increasing host cook time and package size. Regenerate the SDK, cook the host and repackage portable textured materials together.
 
 ## Portable widgets and level sequences
 

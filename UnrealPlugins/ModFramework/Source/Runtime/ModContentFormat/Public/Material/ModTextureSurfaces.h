@@ -21,6 +21,10 @@ inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
 /// Ordinary texture template with independent coordinate controls.
 inline constexpr uint8 TransformedSampler = 16;
+/// Generated shader with native SpeedTree world position offset.
+inline constexpr uint8 TreeSampler = 32;
+/// The highest generated mask includes a tree and all sampler bits.
+inline constexpr uint8 LastSamplerMask = TreeSampler | AtlasSampler | 7;
 /// Color, normal and ORM have independent coordinate inputs.
 inline constexpr int32 TextureRoleCount = 3;
 /// Independent clock-driven offsets for one texture read.
@@ -31,22 +35,26 @@ inline constexpr int32 UVSourceStart = (1 + 2 * MaxUVPans) * TextureRoleCount;
 inline constexpr int32 MaxUVChannels = 4;
 /// Slate font draws support at most two coordinate pairs.
 inline constexpr int32 UIUVChannels = 2;
-/// Transform, motion, period and channel weights for every sample.
-inline constexpr int32 UVControlCount = UVSourceStart + MaxUVChannels * TextureRoleCount;
-/// Each group is ordered by color, normal and packed masks.
-inline constexpr const TCHAR* UVParameters[] = {
+/// Geometry, wind quality, LOD mode and previous-frame wind selection.
+inline constexpr int32 TreeControl = UVSourceStart + MaxUVChannels * TextureRoleCount;
+/// Texture coordinate controls followed by the vertex offset selector.
+inline constexpr int32 TransformCount = TreeControl + 1;
+/// Threshold baked into the native SpeedTree billboard expression.
+inline constexpr float TreeBillboardThreshold = 0.9f;
+/// Each UV group is ordered by color, normal and packed masks.
+inline constexpr const TCHAR* TransformParameters[] = {
     TEXT("UMF_ColorUV"),    TEXT("UMF_NormalUV"),    TEXT("UMF_MasksUV"),    TEXT("UMF_ColorPan"),
     TEXT("UMF_NormalPan"),  TEXT("UMF_MasksPan"),    TEXT("UMF_ColorLoop"),  TEXT("UMF_NormalLoop"),
     TEXT("UMF_MasksLoop"),  TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"), TEXT("UMF_MasksPan2"),
     TEXT("UMF_ColorLoop2"), TEXT("UMF_NormalLoop2"), TEXT("UMF_MasksLoop2"), TEXT("UMF_ColorUV0"),
     TEXT("UMF_NormalUV0"),  TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),
     TEXT("UMF_MasksUV1"),   TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),  TEXT("UMF_MasksUV2"),
-    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3")};
+    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),   TEXT("UMF_SpeedTree")};
 
 /** @brief Finds a velocity and clock flag vector.
  * @param Pan Zero-based panner in the coordinate expression.
  * @param Role Color, normal or packed masks.
- * @return Index in UVParameters.
+ * @return Index in TransformParameters.
  */
 inline constexpr int32 PanMotionIndex(int32 Pan, int32 Role)
 {
@@ -56,17 +64,27 @@ inline constexpr int32 PanMotionIndex(int32 Pan, int32 Role)
 /** @brief Finds the scale and period of a panner.
  * @param Pan Zero-based panner in the coordinate expression.
  * @param Role Color, normal or packed masks.
- * @return Index in UVParameters.
+ * @return Index in TransformParameters.
  */
 inline constexpr int32 PanSettingsIndex(int32 Pan, int32 Role)
 {
 	return PanMotionIndex(Pan, Role) + TextureRoleCount;
 }
 
+/** @brief Checks the installed SpeedTree node's discrete inputs.
+ * @param Value Geometry, wind, LOD and accurate velocity values.
+ * @return True when every lane is a valid UE 5.6 selection.
+ */
+inline bool ValidTreeControl(const FLinearColor& Value)
+{
+	const auto Choice = [](float X, float Max) { return X >= 0.f && X <= Max && X == FMath::FloorToFloat(X); };
+	return Choice(Value.R, 4.f) && Choice(Value.G, 6.f) && Choice(Value.B, 1.f) && Choice(Value.A, 1.f);
+}
+
 /** @brief Finds the weight vector for a particular sample.
  * @param Channel Zero-based UV set.
  * @param Role Color, normal or packed masks.
- * @return Index in UVParameters.
+ * @return Index in TransformParameters.
  */
 inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
 {
@@ -76,15 +94,16 @@ inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
 /** @brief Identifies the controls the generated shader must expose.
  * @param Roles Active texture roles in binding order.
  * @param Channels Coordinate sets supported by this material domain.
- * @param bAtlas Whether the color lookup uses its own atlas coordinates.
- * @return One bit per entry of UVParameters.
+ * @param Samplers Active atlas and vertex offset flags.
+ * @return One bit per entry of TransformParameters.
  */
-inline constexpr uint32 UVControlMask(uint8 Roles, int32 Channels, bool bAtlas)
+inline constexpr uint32 TransformMask(uint8 Roles, int32 Channels, uint8 Samplers)
 {
-	static_assert(UVControlCount <= 32);
-	uint32 Mask = 0;
+	static_assert(TransformCount <= 32);
+	uint32 Mask = (Samplers & TreeSampler) ? (1u << TreeControl) : 0;
+	const bool bAtlas = (Samplers & AtlasSampler) != 0;
 	const int32 Limit = UVWeightIndex(Channels, 0);
-	for (int32 I = 0; I < UVControlCount && I < Limit; ++I)
+	for (int32 I = 0; I < TreeControl && I < Limit; ++I)
 	{
 		const int32 Role = I % TextureRoleCount;
 		if ((Roles & (1u << Role)) && (Role != 0 || !bAtlas))
@@ -95,11 +114,11 @@ inline constexpr uint32 UVControlMask(uint8 Roles, int32 Channels, bool bAtlas)
 	return Mask;
 }
 
-/** @brief Shares UV defaults across the SDK, cook and shader reader.
- * @param Index Entry in UVParameters.
+/** @brief Shares transform defaults across the SDK, cook and shader reader.
+ * @param Index Entry in TransformParameters.
  * @return Default UV0, identity transform, zero motion or inactive loop.
  */
-inline FLinearColor DefaultUVControl(int32 Index)
+inline FLinearColor DefaultTransform(int32 Index)
 {
 	if (Index >= TextureRoleCount && Index < UVSourceStart && (Index / TextureRoleCount) % 2 == 0)
 	{
@@ -167,8 +186,17 @@ struct FTextureSurface
 		return bUI ? UIUVChannels : MaxUVChannels;
 	}
 
+	/** @brief Tests whether the host can cook a SpeedTree variant.
+	 * @return True for opaque and masked textured mesh recipes.
+	 */
+	constexpr bool SupportsSpeedTree() const
+	{
+		return bHasTexture && !bUI && !bParticle && !bParticleOpacity &&
+		       (Blend == ESurfaceBlend::Opaque || Blend == ESurfaceBlend::Masked);
+	}
+
 	/** @brief Checks sample roles and the color lookup mode.
-	 * @param Roles Selected virtual roles and optional atlas flag.
+	 * @param Roles Selected virtual roles, atlas and vertex offset flags.
 	 * @return True if all requested slots belong to this recipe.
 	 */
 	constexpr bool SupportsSamplerMask(uint8 Roles) const
@@ -177,7 +205,8 @@ struct FTextureSurface
 		{
 			return bHasTexture;
 		}
-		return !(Roles & ~(TextureRoles() | AtlasSampler)) &&
+		return (!(Roles & TreeSampler) || SupportsSpeedTree()) &&
+		       !(Roles & ~(TextureRoles() | AtlasSampler | TreeSampler)) &&
 		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
 	}
 };
