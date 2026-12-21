@@ -317,12 +317,12 @@ bool MatchProgram(UMaterialInterface& Candidate, const TArray<uint8>& Graph, con
 // override flags are clear. Only the flags select a static permutation.
 bool HasOtherOverrides(const FMaterialInstanceBasePropertyOverrides& Props)
 {
-	return Props.bOverride_ShadingModel || Props.bOverride_DitheredLODTransition ||
-	       Props.bOverride_CastDynamicShadowAsMasked || Props.bOverride_bIsThinSurface ||
-	       Props.bOverride_OutputTranslucentVelocity || Props.bOverride_bHasPixelAnimation ||
-	       Props.bOverride_bEnableTessellation || Props.bOverride_DisplacementScaling ||
-	       Props.bOverride_bEnableDisplacementFade || Props.bOverride_DisplacementFadeRange ||
-	       Props.bOverride_MaxWorldPositionOffsetDisplacement || Props.bOverride_CompatibleWithLumenCardSharing;
+	return Props.bOverride_DitheredLODTransition || Props.bOverride_CastDynamicShadowAsMasked ||
+	       Props.bOverride_bIsThinSurface || Props.bOverride_OutputTranslucentVelocity ||
+	       Props.bOverride_bHasPixelAnimation || Props.bOverride_bEnableTessellation ||
+	       Props.bOverride_DisplacementScaling || Props.bOverride_bEnableDisplacementFade ||
+	       Props.bOverride_DisplacementFadeRange || Props.bOverride_MaxWorldPositionOffsetDisplacement ||
+	       Props.bOverride_CompatibleWithLumenCardSharing;
 }
 
 bool ReadSurfaceBlend(EBlendMode Mode, SurfaceIR::ESurfaceBlend& Out)
@@ -352,36 +352,44 @@ bool ReadSurfaceBlend(EBlendMode Mode, SurfaceIR::ESurfaceBlend& Out)
 // texture indices. Scalar, vector and texture overrides stay on their owners.
 bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMaterial& Compiled, FString& Error)
 {
-	bool bHasSidedness = false;
+	bool bSurfaceOnly = false;
 	UMaterialInterface* Current = &Instance;
 	while (auto* Layer = Cast<UMaterialInstanceConstant>(Current))
 	{
 		const auto& Props = Layer->BasePropertyOverrides;
 		if (!Layer->Parent || Layer->HasStaticParameters() || HasOtherOverrides(Props) ||
 		    (Layer->bHasStaticPermutationResource && !Props.bOverride_OpacityMaskClipValue &&
-		     !Props.bOverride_TwoSided && !Props.bOverride_BlendMode) ||
+		     !Props.bOverride_TwoSided && !Props.bOverride_BlendMode && !Props.bOverride_ShadingModel) ||
 		    &Layer->GetCachedExpressionData() != &Layer->Parent->GetCachedExpressionData())
 		{
-			Error =
-			    TEXT("Only Blend Mode, Two Sided and Opacity Mask Clip Value can select a surface permutation on ") +
-			    Layer->GetPathName();
+			Error = TEXT("Unsupported static parameters, base overrides or local expression cache on ") +
+			        Layer->GetPathName();
 			return false;
 		}
 		// A cached value belonging to a different edit would select a shader
 		// that disagrees with the reflected overrides when the game loads it.
+		if (Props.bOverride_ShadingModel && Props.ShadingModel != MSM_DefaultLit && Props.ShadingModel != MSM_Unlit)
+		{
+			Error =
+			    TEXT("Only Default Lit and Unlit are supported for shading model overrides on ") + Layer->GetPathName();
+			return false;
+		}
+		const uint32 Models = Props.bOverride_ShadingModel ? 1u << uint32(Props.ShadingModel)
+		                                                   : Layer->Parent->GetShadingModels().GetShadingModelField();
 		const EBlendMode Blend =
 		    Props.bOverride_BlendMode ? EBlendMode(Props.BlendMode) : Layer->Parent->GetBlendMode();
 		const bool bBoth = Props.bOverride_TwoSided ? bool(Props.TwoSided) : Layer->Parent->IsTwoSided();
 		const float Clip = Props.bOverride_OpacityMaskClipValue ? Props.OpacityMaskClipValue
 		                                                        : Layer->Parent->GetOpacityMaskClipValue();
-		if (Layer->GetBlendMode() != Blend || Layer->IsTwoSided() != bBoth ||
-		    Layer->GetOpacityMaskClipValue() != Clip ||
+		if (Layer->IsShadingModelFromMaterialExpression() ||
+		    Layer->GetShadingModels().GetShadingModelField() != Models || Layer->GetBlendMode() != Blend ||
+		    Layer->IsTwoSided() != bBoth || Layer->GetOpacityMaskClipValue() != Clip ||
 		    (Props.bOverride_OpacityMaskClipValue && !SurfaceIR::ValidMaskClip(Clip)))
 		{
 			Error = TEXT("Invalid or stale surface overrides on ") + Layer->GetPathName();
 			return false;
 		}
-		bHasSidedness |= Props.bOverride_TwoSided;
+		bSurfaceOnly |= Props.bOverride_TwoSided || Props.bOverride_ShadingModel;
 		Current = Layer->Parent;
 	}
 
@@ -393,14 +401,16 @@ bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMateri
 		return false;
 	}
 	SurfaceIR::ESurfaceBlend Blend;
-	if (!ReadSurfaceBlend(Instance.GetBlendMode(), Blend) || (bHasSidedness && Base->MaterialDomain != MD_Surface))
+	const uint32 Models = Instance.GetShadingModels().GetShadingModelField();
+	if (!ReadSurfaceBlend(Instance.GetBlendMode(), Blend) || (bSurfaceOnly && Base->MaterialDomain != MD_Surface) ||
+	    (Models != (1u << MSM_DefaultLit) && Models != (1u << MSM_Unlit)))
 	{
-		Error = TEXT("Unsupported blend mode or Two Sided override outside the surface domain.");
+		Error = TEXT("Unsupported blend mode, shading model or surface-only override.");
 		return false;
 	}
 	FCompiledMaterial Parent;
 	return CompileSurface(*Base, Parent, Error) &&
-	       SurfaceIR::BuildSurfaceInstance(Parent.Slot, Blend, Instance.IsTwoSided(),
+	       SurfaceIR::BuildSurfaceInstance(Parent.Slot, Blend, Models == (1u << MSM_DefaultLit), Instance.IsTwoSided(),
 	                                       Instance.GetOpacityMaskClipValue(), Compiled.Slot, Error);
 }
 } // namespace MaterialGraph
@@ -468,7 +478,8 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, FCompiledMaterial& Co
 	auto* Instance = Cast<UMaterialInstanceConstant>(&Material);
 	if (!bMatchedGraph && Instance &&
 	    (Instance->BasePropertyOverrides.bOverride_OpacityMaskClipValue ||
-	     Instance->BasePropertyOverrides.bOverride_TwoSided || Instance->BasePropertyOverrides.bOverride_BlendMode))
+	     Instance->BasePropertyOverrides.bOverride_TwoSided || Instance->BasePropertyOverrides.bOverride_BlendMode ||
+	     Instance->BasePropertyOverrides.bOverride_ShadingModel))
 	{
 		FString Reason;
 		if (CompileSurfaceInstance(*Instance, Compiled, Reason))

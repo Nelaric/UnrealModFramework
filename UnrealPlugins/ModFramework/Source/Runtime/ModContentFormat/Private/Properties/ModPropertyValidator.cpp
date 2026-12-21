@@ -812,7 +812,7 @@ class FSurfaceParents
 			Depth = Ancestor.Depth + 1;
 			const FSurfaceBinding& Base = Root->Binding;
 			const auto* Recipe = SurfaceIR::TextureSurface(Base.Recipe);
-			if (!Recipe || !Base.Slot ||
+			if (!Recipe || !Base.Slot || (Binding.bOverrideShading && !Base.bHasLightingInputs) ||
 			    (Binding.bOverrideClip && SurfaceIR::UsesOpacity(Recipe->Blend) && !Base.bHasBlendInputs) ||
 			    (Binding.bOverrideTwoSided && Recipe->bUI))
 			{
@@ -822,6 +822,10 @@ class FSurfaceParents
 			// Disabled fields can still contain the editor's previous values.
 			// Resolve each control independently, starting at the base.
 			const FSurfaceBinding& Inherited = Ancestor.Binding;
+			if (!Binding.bOverrideShading)
+			{
+				Binding.bLit = Inherited.bLit;
+			}
 			if (!Binding.bOverrideBlend)
 			{
 				Binding.Blend = Inherited.Blend;
@@ -838,16 +842,16 @@ class FSurfaceParents
 			{
 				// UE uses a near comparison for the threshold when deciding
 				// whether an instance needs a static permutation.
-				return Binding.Blend == Inherited.Blend && Binding.bTwoSided == Inherited.bTwoSided &&
-				       FMath::IsNearlyEqual(Binding.Clip, Inherited.Clip);
+				return Binding.bLit == Inherited.bLit && Binding.Blend == Inherited.Blend &&
+				       Binding.bTwoSided == Inherited.bTwoSided && FMath::IsNearlyEqual(Binding.Clip, Inherited.Clip);
 			}
 
 			// A new mask may add a default white input. A child never drops
 			// graph data, so the cost remains bounded by its received size.
 			FResourceSlot Expected;
 			return Base.Slot->Input.Num() <= Binding.Slot->Input.Num() &&
-			       SurfaceIR::BuildSurfaceInstance(*Base.Slot, Binding.Blend, Binding.bTwoSided, Binding.Clip, Expected,
-			                                       Error) &&
+			       SurfaceIR::BuildSurfaceInstance(*Base.Slot, Binding.Blend, Binding.bLit, Binding.bTwoSided,
+			                                       Binding.Clip, Expected, Error) &&
 			       Expected.Input == Binding.Slot->Input;
 		}
 	};

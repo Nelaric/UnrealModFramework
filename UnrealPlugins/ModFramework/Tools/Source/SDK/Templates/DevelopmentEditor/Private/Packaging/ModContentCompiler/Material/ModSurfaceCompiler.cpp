@@ -90,10 +90,10 @@ using namespace ModContent::SurfaceIR;
 // This is the complete set of other material inputs in UE 5.6.
 // A hidden connection or a constant override still affects compilation.
 bool OnlySurfaceInputs(const UMaterialEditorOnlyData& Data, bool bUnlit, bool bAdditive, bool bMasked = false,
-                       bool bNormal = false, bool bORM = false, bool bTree = false)
+                       bool bNormal = false, bool bORM = false, bool bTree = false, bool bLighting = false)
 {
 	const auto Empty = [](const auto& Pin) { return !Pin.Expression && !Pin.UseConstant; };
-	if (bUnlit ? (!Empty(Data.BaseColor) || !Empty(Data.Roughness)) : !Empty(Data.EmissiveColor))
+	if (!bLighting && (bUnlit ? (!Empty(Data.BaseColor) || !Empty(Data.Roughness)) : !Empty(Data.EmissiveColor)))
 	{
 		return false;
 	}
@@ -663,10 +663,11 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 		return false;
 	}
 	return CompatibleSettings(Material, Defaults, true) &&
-	       OnlySurfaceInputs(Inputs, !Requested.bLit, bTransparent || !Requested.bLit,
+	       OnlySurfaceInputs(Inputs, !Requested.bLit, true,
 	                         Requested.Blend == ESurfaceBlend::Masked || (bTransparent && !Requested.bLit),
 	                         Requested.bNormal, Requested.bORM,
-	                         Inputs.WorldPositionOffset.Expression && !Inputs.WorldPositionOffset.UseConstant);
+	                         Inputs.WorldPositionOffset.Expression && !Inputs.WorldPositionOffset.UseConstant,
+	                         !Requested.bUI);
 }
 
 bool ParticleColor(const UMaterialExpression& Expression)
@@ -2750,30 +2751,12 @@ private:
 			return false;
 		}
 		const auto& Data = *Material.GetEditorOnlyData();
-		const auto& Color = Requested.bLit ? Data.BaseColor : Data.EmissiveColor;
-		FFactors RGB, Alpha;
-		if (Color.Expression)
+		FFactors RGB, Alpha, Transparent;
+		uint16 Lighting = 0;
+		if (!CompileColors(Material, Requested, Out, RGB, Transparent, Lighting))
 		{
-			if (Color.UseConstant || !FactorsFor(Material, Color, 1.0f, EChannel::Color, RGB, 0))
-			{
-				return false;
-			}
+			return false;
 		}
-		else
-		{
-			const FVector4f Default =
-			    FMaterialAttributeDefinitionMap::GetDefaultValue(Requested.bLit ? MP_BaseColor : MP_EmissiveColor);
-			RGB.Uniform = Literal(EOperation::RGB,
-			                      Color.UseConstant ? Color.Constant : FLinearColor(Default.X, Default.Y, Default.Z));
-			if (RGB.Uniform == INDEX_NONE)
-			{
-				return false;
-			}
-		}
-		Requested.bHasTexture = RGB.Sampled();
-		Out.Kind = Requested.bHasTexture ? EKind::AdditiveTexture : EKind::SolidColor;
-		Requested.bParticle = RGB.bParticle;
-		Out.Color = RGB.Uniform == INDEX_NONE ? Scalar(1.0f) : RGB.Uniform;
 		const bool bTransparent = UsesOpacity(Requested.Blend);
 		const bool bHasMask =
 		    Requested.Blend == ESurfaceBlend::Masked ||
@@ -2803,7 +2786,7 @@ private:
 			{
 				// A lit shader already uses A for roughness. A solid
 				// unlit shader can instead drive its coverage from A.
-				if (Requested.bLit || (Mask.UseConstant && Mask.Expression))
+				if ((Requested.bLit && !Lighting) || (Mask.UseConstant && Mask.Expression))
 				{
 					return false;
 				}
@@ -2816,18 +2799,28 @@ private:
 				}
 			}
 		}
-		FFactors ORM;
-		if (Requested.bLit)
+		uint16 BlendOptions = 0;
+		if ((!Requested.bLit || Lighting) &&
+		    !CompileUnlitOpacity(Material, Transparent, bHasMask, Requested, Out, BlendOptions))
 		{
+			return false;
+		}
+		FFactors ORM;
+		if (Requested.bLit || Lighting)
+		{
+			const int32 UnlitAlpha = Out.Opacity;
 			if (!LitMaps(Material, Requested, Out, ORM))
 			{
 				return false;
 			}
-		}
-		uint16 BlendOptions = 0;
-		if (!Requested.bLit && !CompileUnlitOpacity(Material, RGB, bHasMask, Requested, Out, BlendOptions))
-		{
-			return false;
+			if (Lighting)
+			{
+				Out.AlternateLightingAlpha = UnlitAlpha;
+				if (!Requested.bLit)
+				{
+					Swap(Out.Opacity, Out.AlternateLightingAlpha);
+				}
+			}
 		}
 		if (bHasMask && Requested.bHasTexture && !BindMask(Alpha, RGB, ORM, Out))
 		{
@@ -2857,41 +2850,112 @@ private:
 		// UE can also treat a masked material with a white mask as opaque.
 		const bool bOpaque = Material.GetBlendMode() == BLEND_Opaque;
 		const bool bInactive = bHasMask && (bTransparent || bOpaque);
-		const uint8 Id = bOpaque
-		                     ? SurfacePermutation(Requested, ESurfaceBlend::Opaque, Requested.bTwoSided, BlendOptions)
-		                     : FindTextureSurface(Requested);
+		const uint8 Id =
+		    bOpaque ? SurfacePermutation(Requested, ESurfaceBlend::Opaque, Requested.bTwoSided, BlendOptions | Lighting)
+		            : FindTextureSurface(Requested);
 		if (!Id)
 		{
 			return false;
 		}
 		uint8 Selector[SurfaceSelectorSize];
-		const uint16 Flags = SamplerMask | BlendOptions | (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0) |
-		                     (bInactive ? InactiveMask : 0);
+		const uint16 Flags = SamplerMask | BlendOptions | Lighting |
+		                     (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0) | (bInactive ? InactiveMask : 0);
 		WriteSurfaceSelector(Id, Flags, Selector);
 		Out.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
 		return true;
 	}
 
-	// Preserve the two UE inputs independently. Only the active root
-	// supplies tint A to the installed shader.
-	bool CompileUnlitOpacity(const UMaterial& Material, const FFactors& RGB, bool bHasMask, FTextureSurface& Requested,
-	                         FProgram& Out, uint16& BlendOptions)
+	bool ReadColor(const UMaterial& Material, bool bBaseColor, FFactors& Result)
 	{
-		const bool bTransparent = UsesOpacity(Requested.Blend);
-		const auto& Opacity = Material.GetEditorOnlyData()->Opacity;
+		const auto& Data = *Material.GetEditorOnlyData();
+		const auto& Pin = bBaseColor ? Data.BaseColor : Data.EmissiveColor;
+		if (Pin.Expression)
+		{
+			return !Pin.UseConstant && FactorsFor(Material, Pin, 1.f, EChannel::Color, Result, 0);
+		}
+		const FVector4f Default =
+		    FMaterialAttributeDefinitionMap::GetDefaultValue(bBaseColor ? MP_BaseColor : MP_EmissiveColor);
+		Result.Uniform =
+		    Literal(EOperation::RGB, Pin.UseConstant ? Pin.Constant : FLinearColor(Default.X, Default.Y, Default.Z));
+		return Result.Uniform != INDEX_NONE;
+	}
+
+	// Both color pins may multiply the same sample by different expressions.
+	// Retain one sampler and never substitute a different UV or texture.
+	bool CompileColors(const UMaterial& Material, FTextureSurface& Recipe, FProgram& Out, FFactors& RGB,
+	                   FFactors& Transparent, uint16& Lighting)
+	{
+		const auto& Data = *Material.GetEditorOnlyData();
+		FFactors Current, Other;
+		if (!ReadColor(Material, Recipe.bLit, Current))
+		{
+			return false;
+		}
+		const auto& Opacity = Data.Opacity;
 		const bool bHasOpacity = Opacity.Expression || Opacity.UseConstant;
-		FFactors Transparent;
 		if (bHasOpacity)
 		{
 			const float Default =
 			    Opacity.UseConstant ? Opacity.Constant : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Opacity).X;
 			if ((Opacity.Expression && Opacity.UseConstant) ||
-			    !FactorsFor(Material, Opacity, Default, EChannel::Alpha, Transparent, 0) ||
-			    (Transparent.Sampled() && !Transparent.SameSample(RGB)))
+			    !FactorsFor(Material, Opacity, Default, EChannel::Alpha, Transparent, 0))
 			{
 				return false;
 			}
 		}
+		const bool bOtherPin = Recipe.bLit ? Data.EmissiveColor.Expression || Data.EmissiveColor.UseConstant
+		                                   : Data.BaseColor.Expression || Data.BaseColor.UseConstant ||
+		                                         Data.Roughness.Expression || Data.Roughness.UseConstant;
+		FTextureSurface Mesh = Recipe;
+		Mesh.Blend = ESurfaceBlend::Opaque;
+		const bool bLighting = !Recipe.bUI && !Current.bParticle && !Transparent.bParticle &&
+		                       (!(Recipe.bNormal || Recipe.bORM) || bOtherPin) && SupportsUsage(Material, Mesh);
+		if (bLighting)
+		{
+			if (!ReadColor(Material, !Recipe.bLit, Other) || Other.bParticle ||
+			    (Current.Sampled() && Other.Sampled() && !Other.SameSample(Current)))
+			{
+				return false;
+			}
+			Lighting = LightingInputs;
+			if (Current.Sampled())
+			{
+				Lighting |= Recipe.bLit ? BaseColorSample : EmissiveSample;
+			}
+			if (Other.Sampled())
+			{
+				Lighting |= Recipe.bLit ? EmissiveSample : BaseColorSample;
+			}
+			Out.AlternateColor = Other.Uniform == INDEX_NONE ? Scalar(1.f) : Other.Uniform;
+			if (Out.AlternateColor == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		else if (bOtherPin || (Recipe.bLit && bHasOpacity))
+		{
+			return false;
+		}
+		RGB = Current.Sampled() ? Current : Other;
+		if (Transparent.Sampled() && !Transparent.SameSample(RGB))
+		{
+			return false;
+		}
+		Recipe.bHasTexture = RGB.Sampled();
+		Recipe.bParticle = Current.bParticle;
+		Out.Kind = Recipe.bHasTexture ? EKind::AdditiveTexture : EKind::SolidColor;
+		Out.Color = Current.Uniform == INDEX_NONE ? Scalar(1.f) : Current.Uniform;
+		return Out.Color != INDEX_NONE;
+	}
+
+	// Preserve the two UE inputs independently. Only the active root
+	// supplies tint A to the installed shader.
+	bool CompileUnlitOpacity(const UMaterial& Material, const FFactors& Transparent, bool bHasMask,
+	                         FTextureSurface& Requested, FProgram& Out, uint16& BlendOptions)
+	{
+		const bool bTransparent = UsesOpacity(Requested.Blend);
+		const auto& Opacity = Material.GetEditorOnlyData()->Opacity;
+		const bool bHasOpacity = Opacity.Expression || Opacity.UseConstant;
 		if (bTransparent)
 		{
 			Requested.bSampleAlpha = Transparent.Sampled();
@@ -2899,7 +2963,9 @@ private:
 		}
 		if (!Transparent.bParticle)
 		{
-			BlendOptions = BlendInputFlags(Material, Requested, Transparent.Sampled());
+			FTextureSurface Unlit = Requested;
+			Unlit.bLit = false;
+			BlendOptions = BlendInputFlags(Material, Unlit, Transparent.Sampled());
 		}
 		if (!BlendOptions && (bTransparent ? bHasMask : bHasOpacity))
 		{

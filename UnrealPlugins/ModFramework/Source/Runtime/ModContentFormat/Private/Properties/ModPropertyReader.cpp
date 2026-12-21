@@ -1046,6 +1046,10 @@ private:
 				{
 					SurfaceBinding.bTwoSided = Field.bBoolValue;
 				}
+				else if (Field.Name.Equals(TEXT("bOverride_ShadingModel"), ESearchCase::IgnoreCase))
+				{
+					SurfaceBinding.bOverrideShading = Field.bBoolValue;
+				}
 				else if (Field.Name.Equals(TEXT("bOverride_BlendMode"), ESearchCase::IgnoreCase))
 				{
 					SurfaceBinding.bOverrideBlend = Field.bBoolValue;
@@ -1059,6 +1063,14 @@ private:
 					SurfaceBinding.bOverrideClip = Field.bBoolValue;
 				}
 				else if (Field.bBoolValue)
+				{
+					return false;
+				}
+			}
+			else if (Field.Name.Equals(TEXT("ShadingModel"), ESearchCase::IgnoreCase))
+			{
+				SurfaceBinding.bLit = MaterialEnum(Field, TEXT("EMaterialShadingModel"), TEXT("MSM_DefaultLit"));
+				if (!SurfaceBinding.bLit && !MaterialEnum(Field, TEXT("EMaterialShadingModel"), TEXT("MSM_Unlit")))
 				{
 					return false;
 				}
@@ -1197,14 +1209,18 @@ private:
 				SurfaceBinding.Parent = SurfaceParent(Spans);
 				const bool bCanMask = !SurfaceIR::UsesOpacity(Recipe->Blend) || Surface.HasBlendInputs();
 				return !Expressions && SurfaceBinding.Parent &&
-				       (SurfaceBinding.bOverrideBlend || SurfaceBinding.bOverrideClip ||
-				        SurfaceBinding.bOverrideTwoSided) &&
+				       (SurfaceBinding.bOverrideShading || SurfaceBinding.bOverrideBlend ||
+				        SurfaceBinding.bOverrideClip || SurfaceBinding.bOverrideTwoSided) &&
+				       (!SurfaceBinding.bOverrideShading ||
+				        (Surface.HasLightingInputs() && SurfaceBinding.bLit == Recipe->bLit)) &&
 				       (!SurfaceBinding.bOverrideBlend || SurfaceBinding.Blend == Recipe->Blend) &&
 				       (!SurfaceBinding.bOverrideClip || (bCanMask && SurfaceBinding.Clip == Surface.ClipValue)) &&
 				       (!SurfaceBinding.bOverrideTwoSided ||
 				        (!Recipe->bUI && SurfaceBinding.bTwoSided == Recipe->bTwoSided));
 			}
 			SurfaceBinding.Recipe = Surface.Template[0];
+			SurfaceBinding.bHasLightingInputs = Surface.HasLightingInputs();
+			SurfaceBinding.bLit = Recipe->bLit;
 			SurfaceBinding.bHasBlendInputs = Surface.HasBlendInputs();
 			SurfaceBinding.Blend = Recipe->Blend;
 			SurfaceBinding.Clip = Surface.ClipValue;

@@ -78,6 +78,40 @@ public:
 		return true;
 	}
 
+	bool CompileLighting(int32 Role, TArray<uint8>& Out)
+	{
+		Stack.Reset();
+		FNode Constant;
+		if (Role == SurfaceIR::LitEmission)
+		{
+			int32 Remaining = MaxSteps - 2;
+			if (!EmitRoot(Surface.AlternateColor, Remaining) || Stack.Last().Width == 2)
+			{
+				return false;
+			}
+			if (Stack.Last().Width != 3)
+			{
+				Stack.Last().Width = WriteSwizzle(RgbMask, Stack.Last().Width == 1);
+			}
+			Constant.Literal.R = (Surface.DeclaredFlags() & SurfaceIR::EmissiveSample) ? 1.f : 0.f;
+			if (!Literal(Constant) || !Binary(EOpcode::AppendVector))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			Constant.Op = EOperation::RGBA;
+			Constant.Literal = FLinearColor(0.f, 0.f, 0.f, 0.f);
+			if (!Literal(Constant))
+			{
+				return false;
+			}
+		}
+		Out = MoveTemp(Code);
+		return true;
+	}
+
 	bool CompileTransform(int32 Root, bool bTree, TArray<uint8>& Out)
 	{
 		Stack.Reset();
@@ -514,6 +548,14 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 			Error = TEXT("Invalid texture coordinate, vertex offset or opacity mask.");
 			return false;
 		}
+	}
+	if ((Surface.UsesLitEmission() &&
+	     !Compiler.CompileLighting(SurfaceIR::LitEmission, Transforms[SurfaceIR::LitEmission])) ||
+	    (Surface.UsesUniformTint() &&
+	     !Compiler.CompileLighting(SurfaceIR::TintSample, Transforms[SurfaceIR::TintSample])))
+	{
+		Error = TEXT("Cannot specialize the base color and emissive inputs.");
+		return false;
 	}
 	if (!Surface.HasInactiveMask() && Surface.ClipValue != SurfaceIR::DefaultMaskClip &&
 	    !Compiler.CompileMaskClip(Surface.ClipValue, Transforms[SurfaceIR::MaskClip]))

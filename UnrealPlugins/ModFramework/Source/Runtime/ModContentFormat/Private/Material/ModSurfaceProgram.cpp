@@ -110,7 +110,7 @@ bool ValidNumericInputs(const FProgram& Program)
 		// Generated coordinate parameters never alias an instance override.
 		for (const TCHAR* Name : TransformParameters)
 		{
-			if (bAdditive && Input.Name.Equals(Name, ESearchCase::IgnoreCase))
+			if (UsesTint(Program.Kind) && Input.Name.Equals(Name, ESearchCase::IgnoreCase))
 			{
 				return false;
 			}
@@ -270,10 +270,18 @@ const FTextureSurface* LibrarySurface(const FProgram& Program)
 	}
 	// Validate all stored mask controls using the corresponding masked
 	// recipe, even when the active shader reads the separate opacity pin.
-	return Recipe && Recipe->Blend != ESurfaceBlend::Masked
-	           ? TextureSurface(
-	                 SurfacePermutation(*Recipe, ESurfaceBlend::Masked, Recipe->bTwoSided, Program.DeclaredFlags()))
-	           : nullptr;
+	if (!Recipe || Recipe->Blend == ESurfaceBlend::Masked)
+	{
+		return nullptr;
+	}
+	FTextureSurface Mask = *Recipe;
+	// The solid lit shader uses its fourth lane for roughness. Only
+	// an unlit descendant can consume the stored solid mask.
+	if (Program.HasLightingInputs() && !Mask.bHasTexture)
+	{
+		Mask.bLit = false;
+	}
+	return TextureSurface(SurfacePermutation(Mask, ESurfaceBlend::Masked, Mask.bTwoSided, Program.DeclaredFlags()));
 }
 
 // All alternatives live in a single UE cache. Two parameters may use
@@ -405,39 +413,61 @@ bool FullCoverage(const FProgram& Program, int32 Alpha)
 	                                                  { return Input.Node == Alpha; });
 }
 
-bool ValidBlendInputs(const FProgram& Program)
+bool ValidSurfaceInputs(const FProgram& Program)
 {
 	const uint16 Flags = Program.DeclaredFlags();
-	if (!Program.HasBlendInputs())
+	const uint16 Samples = Flags & (BaseColorSample | EmissiveSample);
+	const bool bLighting = Program.HasLightingInputs();
+	const bool bBlend = Program.HasBlendInputs();
+	if ((!bLighting &&
+	     (Samples || Program.AlternateColor != INDEX_NONE || Program.AlternateLightingAlpha != INDEX_NONE)) ||
+	    (!bBlend && (Program.AlternateAlpha != INDEX_NONE || (Flags & (OpacitySample | OpacityBeforeDOF)))))
 	{
-		return Program.AlternateAlpha == INDEX_NONE && !(Flags & (OpacitySample | OpacityBeforeDOF));
+		return false;
+	}
+	if (!bLighting && !bBlend)
+	{
+		return true;
 	}
 	const auto* Active = TextureSurface(Program.Template[0]);
-	if (!Active || !UsesTint(Program.Kind) || !Program.Nodes.IsValidIndex(Program.Opacity) ||
-	    !Program.Nodes.IsValidIndex(Program.AlternateAlpha) || Program.Transforms[TreeControl] != INDEX_NONE)
+	if (!Active || !UsesTint(Program.Kind) || !Program.Nodes.IsValidIndex(Program.Opacity) || Active->bParticle ||
+	    Active->bParticleOpacity)
 	{
 		return false;
 	}
-	// Only solid masks read tint A for coverage. All other unlit
-	// nontransparent recipes require one, independent of any fade input.
-	const int32 Coverage = UsesOpacity(Active->Blend) ? Program.AlternateAlpha : Program.Opacity;
+	if (bLighting &&
+	    (Active->bUI || Active->bHasTexture != bool(Samples) || !Program.Nodes.IsValidIndex(Program.AlternateColor) ||
+	     !Program.Nodes.IsValidIndex(Program.AlternateLightingAlpha) || (UsesOpacity(Active->Blend) && !bBlend)))
+	{
+		return false;
+	}
+	if (bBlend)
+	{
+		// Both unlit layouts must exist. In particular a textured UI
+		// material needs a color alpha sample and has no opaque shader.
+		FTextureSurface Unlit = *Active;
+		Unlit.bLit = false;
+		if (!Program.Nodes.IsValidIndex(Program.AlternateAlpha) || Program.Transforms[TreeControl] != INDEX_NONE ||
+		    !SurfacePermutation(Unlit, ESurfaceBlend::Translucent, Active->bTwoSided, Flags) ||
+		    !SurfacePermutation(Unlit, ESurfaceBlend::Masked, Active->bTwoSided, Flags) ||
+		    SurfacePermutation(*Active, Active->Blend, Active->bTwoSided, Flags) != Program.Template[0])
+		{
+			return false;
+		}
+	}
+	// Only solid masks read tint A for coverage. Other nontransparent
+	// unlit shaders require one, independently of fade or roughness.
 	const bool bSolidMask =
 	    !Active->bHasTexture && (Active->Blend == ESurfaceBlend::Masked || Program.HasInactiveMask());
-	if (!bSolidMask && !FullCoverage(Program, Coverage))
-	{
-		return false;
-	}
-
-	// The two shader layouts must both exist. In particular a textured
-	// UI material needs a color alpha sample, and has no opaque shader.
-	return SurfacePermutation(*Active, ESurfaceBlend::Translucent, Active->bTwoSided, Flags) &&
-	       SurfacePermutation(*Active, ESurfaceBlend::Masked, Active->bTwoSided, Flags) &&
-	       SurfacePermutation(*Active, Active->Blend, Active->bTwoSided, Flags) == Program.Template[0];
+	const int32 Coverage = Active->bLit                 ? Program.AlternateLightingAlpha
+	                       : UsesOpacity(Active->Blend) ? Program.AlternateAlpha
+	                                                    : Program.Opacity;
+	return bSolidMask || FullCoverage(Program, Coverage);
 }
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
-	if (!ValidBlendInputs(Program) || !ValidMaskClip(Program.ClipValue) ||
+	if (!ValidSurfaceInputs(Program) || !ValidMaskClip(Program.ClipValue) ||
 	    (Program.ClipValue != DefaultMaskClip && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)) ||
 	    (Program.bStaticInstance &&
 	     (!Recipe || (Recipe->bUI && UsesOpacity(Recipe->Blend) && !Program.HasBlendInputs()))))
@@ -888,6 +918,11 @@ bool ValidGraph(const FProgram& Program)
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
+	if (Program.HasLightingInputs())
+	{
+		Used[Program.AlternateColor] = true;
+		Used[Program.AlternateLightingAlpha] = true;
+	}
 	if (Program.HasBlendInputs())
 	{
 		Used[Program.AlternateAlpha] = true;
@@ -1280,6 +1315,11 @@ bool ValidControlWidths(const FProgram& Program, TConstArrayView<FSample> Values
 		Used[Program.Opacity] = Used[Program.AlternateAlpha] = true;
 		Last = FMath::Max(Program.Opacity, Program.AlternateAlpha);
 	}
+	if (Program.HasLightingInputs())
+	{
+		Used[Program.Opacity] = Used[Program.AlternateLightingAlpha] = true;
+		Last = FMath::Max(Last, FMath::Max(Program.Opacity, Program.AlternateLightingAlpha));
+	}
 	for (int32 Role : {TreeBend, MaskWeights, MaskTarget, MaskSettings})
 	{
 		const int32 Root = Program.Transforms[Role];
@@ -1421,13 +1461,27 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 			Error = TEXT("Surface alpha inputs must have scalar values.");
 			return false;
 		}
-		// One preshader expands both roots and appends alpha. Shared
-		// dependencies are evaluated once per visit in the native code.
-		// Bound both choices, including an input hidden on this device.
-		ColorSteps += (Program.HasBlendInputs() ? FMath::Max(Opacity.Steps, Values[Program.AlternateAlpha].Steps)
-		                                        : Opacity.Steps) +
-		              1;
+		// Charge each legal pairing separately. Lit base color uses
+		// roughness, while only emission can be paired with a fade.
+		ColorSteps += Opacity.Steps + 1;
 		Alpha = Opacity.Value.R;
+		if (Program.HasLightingInputs())
+		{
+			const FSample& Other = Values[Program.AlternateColor];
+			const FSample& OtherAlpha = Values[Program.AlternateLightingAlpha];
+			const FSample& Emission = Program.UsesBaseColor() ? Other : Color;
+			if (Other.Width == 2 || OtherAlpha.Width != 1 || Emission.Steps > MaxExpressionSteps - 2)
+			{
+				Error = TEXT("Invalid alternate color or lighting alpha expression.");
+				return false;
+			}
+			ColorSteps = FMath::Max(ColorSteps, Other.Steps + OtherAlpha.Steps + 1);
+		}
+		if (Program.HasBlendInputs())
+		{
+			const int32 Emission = Program.UsesBaseColor() ? Program.AlternateColor : Program.Color;
+			ColorSteps = FMath::Max(ColorSteps, Values[Emission].Steps + Values[Program.AlternateAlpha].Steps + 1);
+		}
 	}
 	if ((ColorSteps > MaxExpressionSteps ||
 	     (Program.Kind == EKind::Lit && Values[Program.Roughness].Steps > MaxExpressionSteps)) &&
@@ -1699,7 +1753,7 @@ bool Validate(const FProgram& Program, FString& Error)
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
 	const bool bTemplate = bLibrary ? Recipe && !(Program.DeclaredFlags() & (TransformedSampler | TreeSampler)) &&
-	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags() & ~BlendFlags) &&
+	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags() & ~GraphFlags) &&
 	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
@@ -1805,6 +1859,12 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		float Clip = Program.ClipValue;
 		Writer << Clip;
 	}
+	if (Program.HasLightingInputs())
+	{
+		int32 ColorRoot = Program.AlternateColor;
+		int32 AlphaRoot = Program.AlternateLightingAlpha;
+		Writer << ColorRoot << AlphaRoot;
+	}
 	if (Program.HasBlendInputs())
 	{
 		int32 Alternate = Program.AlternateAlpha;
@@ -1898,6 +1958,10 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 			return false;
 		}
 	}
+	if (Program.HasLightingInputs())
+	{
+		Reader << Program.AlternateColor << Program.AlternateLightingAlpha;
+	}
 	if (Program.HasBlendInputs())
 	{
 		Reader << Program.AlternateAlpha;
@@ -1950,7 +2014,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	return true;
 }
 
-bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool bTwoSided, float ClipValue,
+bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool bLit, bool bTwoSided, float ClipValue,
                           FResourceSlot& Out, FString& Error)
 {
 	FProgram Program;
@@ -1965,17 +2029,33 @@ bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool b
 		return false;
 	}
 	const auto& Active = *TextureSurface(Program.Template[0]);
-	const uint8 Id = SurfacePermutation(Active, Blend, bTwoSided, Program.DeclaredFlags());
+	if (bLit != Active.bLit && !Program.HasLightingInputs())
+	{
+		Error = TEXT("The surface has no alternate shading model inputs.");
+		return false;
+	}
+	FTextureSurface Requested = Active;
+	Requested.bLit = bLit;
+	const uint8 Id = SurfacePermutation(Requested, Blend, bTwoSided, Program.DeclaredFlags());
 	if (!Id)
 	{
-		Error = TEXT("No matching blend and Two Sided permutation for these material inputs.");
+		Error = TEXT("No matching shading model, blend mode and culling state for these material inputs.");
 		return false;
 	}
 
-	if (UsesOpacity(Active.Blend) != UsesOpacity(Blend))
+	// Restore the unlit coverage lane before changing shading models.
+	// A translucent child then selects its own fade expression.
+	if (UsesOpacity(Active.Blend))
 	{
-		// The native tint reads its fourth component from the active root.
-		// The alternate input stays live for descendants and validation.
+		Swap(Program.Opacity, Program.AlternateAlpha);
+	}
+	if (bLit != Active.bLit)
+	{
+		Swap(Program.Color, Program.AlternateColor);
+		Swap(Program.Opacity, Program.AlternateLightingAlpha);
+	}
+	if (UsesOpacity(Blend))
+	{
 		Swap(Program.Opacity, Program.AlternateAlpha);
 	}
 	uint16 Flags = Program.DeclaredFlags() & ~InactiveMask;
@@ -1999,7 +2079,9 @@ bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool b
 		else
 		{
 			// An unlit solid uses the tint's fourth component directly.
-			const int32 Alpha = UsesOpacity(Blend) ? Program.AlternateAlpha : Program.Opacity;
+			const int32 Alpha = bLit && Program.HasLightingInputs() ? Program.AlternateLightingAlpha
+			                    : UsesOpacity(Blend)                ? Program.AlternateAlpha
+			                                                        : Program.Opacity;
 			if (!FullCoverage(Program, Alpha))
 			{
 				Error = TEXT("A solid opaque surface without a mask must have constant full coverage.");

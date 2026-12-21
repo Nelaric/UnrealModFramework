@@ -135,8 +135,13 @@ struct FSurfaceInputs
 	{
 		bAtlas = (SamplerMask & AtlasSampler) != 0;
 		Controls = TransformMask(Recipe.ActiveRoles(SamplerMask), Recipe.UVChannelCount(), SamplerMask,
-		                         Recipe.Blend == ESurfaceBlend::Masked);
+		                         Recipe.Blend == ESurfaceBlend::Masked) |
+		           Recipe.LightingMask();
 		FString Key = Base.GetPathName();
+		if (Controls & LightingControls)
+		{
+			Key += TEXT("|TintSample=Select(Uniform,Original)|LitEmission=RGB*Select(1,Color)");
+		}
 		if (Controls & (1ull << MaskClip))
 		{
 			Key += TEXT("|OpacityMaskClipValue=0|");
@@ -599,6 +604,65 @@ bool ApplyClipValue(UMaterial& Material, bool bCoverage)
 	return true;
 }
 
+// A shared color sample may feed either pin or both. Keep the original
+// tint expression intact for the sampled branch, including atlas UVs.
+bool ApplyLighting(UMaterial& Material, const FTextureSurface& Recipe,
+                   UMaterialExpressionTextureSampleParameter2D* Sample)
+{
+	auto& Data = *Material.GetEditorOnlyData();
+	if (Recipe.LightingMask() & (1ull << TintSample))
+	{
+		UMaterialExpressionVectorParameter* Tint = nullptr;
+		for (UMaterialExpression* Expression : Material.GetExpressions())
+		{
+			auto* Param = Cast<UMaterialExpressionVectorParameter>(Expression);
+			if (Param && Param->ParameterName == TEXT("Color"))
+			{
+				if (Tint)
+				{
+					return false;
+				}
+				Tint = Param;
+			}
+		}
+		auto& Pin = Recipe.bLit ? Data.BaseColor : Data.EmissiveColor;
+		if (!Tint || !Pin.Expression || Pin.UseConstant || !Sample)
+		{
+			return false;
+		}
+		auto* Choice = CoordinateVector(Material, TransformParameters[TintSample], DefaultTransform(TintSample));
+		auto* Select = AddNode<UMaterialExpressionIf>(Material, TEXT("UMF_TintSource"));
+		Select->A.Connect(1, Choice);
+		Select->ConstB = 0.5f;
+		Select->AGreaterThanB = Pin;
+		Select->ALessThanB.Connect(0, Tint);
+		Pin.Connect(0, Select);
+	}
+	if (Recipe.bLit)
+	{
+		if (Data.EmissiveColor.Expression || Data.EmissiveColor.UseConstant)
+		{
+			return false;
+		}
+		auto* Emission = CoordinateVector(Material, TransformParameters[LitEmission], DefaultTransform(LitEmission));
+		UMaterialExpression* Output = Emission;
+		if (Sample)
+		{
+			auto* Product = AddNode<UMaterialExpressionMultiply>(Material, TEXT("UMF_LitEmissionProduct"));
+			Product->A.Connect(0, Sample);
+			Product->B.Connect(0, Emission);
+			auto* Select = AddNode<UMaterialExpressionIf>(Material, TEXT("UMF_LitEmissionSource"));
+			Select->A.Connect(4, Emission);
+			Select->ConstB = 0.5f;
+			Select->AGreaterThanB.Connect(0, Product);
+			Select->ALessThanB.Connect(0, Emission);
+			Output = Select;
+		}
+		Data.EmissiveColor.Connect(0, Output);
+	}
+	return true;
+}
+
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint16 SamplerMask)
 {
 	static_assert(UE_ARRAY_COUNT(TransformParameters) == TransformCount);
@@ -613,7 +677,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		ApplySpeedTree(Material);
 	}
-	if (Inputs.Controls & ~(TreeControls | MaskControls | (1ull << MaskClip)))
+	if (Inputs.Controls & ~(TreeControls | MaskControls | LightingControls | (1ull << MaskClip)))
 	{
 		Sources.Build(Material, Recipe.UVChannelCount());
 		// Avoid rounding the clock to half precision before fmod on mobile.
@@ -692,6 +756,10 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		ExpectedTextures[Role] = Node->Texture.Get();
 	}
 	if (Bound != Recipe.ActiveRoles(SamplerMask))
+	{
+		return false;
+	}
+	if ((Inputs.Controls & LightingControls) && !ApplyLighting(Material, Recipe, Bindings[0]))
 	{
 		return false;
 	}

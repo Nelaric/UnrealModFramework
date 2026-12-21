@@ -190,6 +190,12 @@ Unlit surface instances can switch between Opaque, Masked, Translucent and Addit
 
 Solid UI materials support Opaque, Masked and Translucent. Textured UI materials can switch between Masked and Translucent when opacity uses the color sample's alpha. Lit materials and SpeedTree retain the Opaque and Masked pair. Particle inputs remain limited to Translucent and Additive.
 
+Surface instances can override Shading Model between Default Lit and Unlit when both layouts are available. Default Lit evaluates Base Color, Roughness and Emissive Color together. Unlit shows Emissive Color. Switching back restores the original base color and roughness. For example, a sign can have a painted base and a glowing logo. Both surfaces show the logo, while only the lit version shows the painted base.
+
+Base Color and Emissive Color accept separate numeric expressions. Either can use the color texture with its own tint. If both sample it, the texture, parameter and UVs must agree on every target and quality level. Separate color and emission textures are unsupported. Lit shaders with normal or ORM maps can use emission but cannot switch to Unlit. Solid Default Lit supports opaque blending only. UI, particle inputs and shading models driven by expressions cannot override Shading Model.
+
+The host cook adds two generated solid lit variants for emission, one for each culling mode. Textured variants share their existing sampler. A disconnected emission input defaults to black.
+
 The base material and the entire parent chain must belong to the same Mod. Two Sided is unavailable for UI. These permutations do not support additional base property, static switch or material layer overrides.
 
 Masked surface materials preserve UE's Alpha to Coverage setting. On mobile and forward renderers with multisample anti-aliasing (MSAA), partially covered pixels can retain only some samples. For example, this can soften the edges of leaves. The mobile base pass uses UE's four alpha levels. Desktop forward rendering uses the eight coverage steps shared by its color, depth and velocity passes. At a threshold of 1, a mask of exactly 1 has zero multisample coverage. Without MSAA the ordinary clip test keeps equality. Desktop deferred rendering uses ordinary clipping. Alpha to Coverage is unavailable on UI materials.
