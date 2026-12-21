@@ -352,6 +352,15 @@ bool PlanFiles(FPortableContent& Content, const FModPlatformProfile& Profile, co
 }
 } // namespace Assembly
 
+FContentWriterIdentity GetContentWriterIdentity(bool bIoStore)
+{
+	if (bIoStore)
+	{
+		return {TEXT(UMF_ZEN_PACKAGE_WRITER), TEXT(UMF_IOSTORE_WRITER)};
+	}
+	return {TEXT(UMF_LEGACY_PACKAGE_WRITER), TEXT(UMF_PAK_WRITER)};
+}
+
 bool WriteContent(FPortableContent& Content, const FModPlatformProfile& Profile, const FString& ProjectName,
                   TConstArrayView<FString> PackageKeys, FArchive& Pak, FArchive* Toc, FArchive* Data,
                   TFunctionRef<bool()> IsCancelled, FString& Error)

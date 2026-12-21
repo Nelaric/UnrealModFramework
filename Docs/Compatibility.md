@@ -60,6 +60,8 @@ Architectures outside this table—including Windows/Linux ARM64 game targets an
 
 The SDK and the game use format **1** for portable content and every resource in it. The reader rejects any other version. During development the layout can change while the version stays at 1. Regenerate the SDK from the updated game and repackage portable Mods when the layout changes. The game rebuilds its local cache automatically.
 
+The game build records source digests for each resource encoder, native package writer and container writer. The game checks those digests when loading a portable Mod. A change confined to the material encoder rebuilds affected materials, their packages and the final container while retaining unrelated resources such as animations. A change confined to the container writer reuses valid native packages. Players can keep their existing cache.
+
 ## Portable static meshes
 
 Static mesh resources retain all LOD geometry, the asset's LOD group and its per-platform streaming limits. The game applies its existing UE mesh streaming setting and static mesh group rules to decide which detailed LODs to load on demand from Pak or IoStore. The coarsest LOD always stays resident. When streaming is disabled or the group does not support it, the game keeps every LOD resident.

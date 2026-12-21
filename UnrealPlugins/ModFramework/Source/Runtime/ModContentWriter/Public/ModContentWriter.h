@@ -13,6 +13,21 @@ namespace ModContent
 struct FPortableContent;
 struct FModPlatformProfile;
 
+/// Build identities of the native writers used by a single host backend.
+struct FContentWriterIdentity
+{
+	/// Inputs to package linking and serialization.
+	const TCHAR* Package;
+	/// Inputs to registry and final container generation.
+	const TCHAR* Container;
+};
+
+/** @brief Selects the compiled writer identities for local cache lookups.
+ * @param bIoStore Whether to select the Zen and IoStore writers.
+ * @return Source digests embedded at build time for the active backend.
+ */
+MODCONTENTWRITER_API FContentWriterIdentity GetContentWriterIdentity(bool bIoStore);
+
 /** @brief Assembles the registry and all native packages into one Mod.
  * @param Content Admitted graph consumed by this operation.
  * @param Profile Immutable target snapshot for the current host.
