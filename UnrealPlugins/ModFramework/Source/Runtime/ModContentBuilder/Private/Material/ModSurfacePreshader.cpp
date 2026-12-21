@@ -108,6 +108,23 @@ public:
 		return true;
 	}
 
+	// UE 5.6 writes the clip property as a five-decimal shader
+	// literal. Keep the original float in the package for validation.
+	bool CompileMaskClip(float Value, TArray<uint8>& Out)
+	{
+		Stack.Reset();
+		FNode Clip;
+		Clip.Op = EOperation::RGBA;
+		Clip.Literal = SurfaceIR::DefaultTransform(SurfaceIR::MaskClip);
+		Clip.Literal.R = FCString::Atof(*FString::Printf(TEXT("%.5f"), Value));
+		if (!Literal(Clip))
+		{
+			return false;
+		}
+		Out = MoveTemp(Code);
+		return true;
+	}
+
 	// Preserve UE's time coordinate and evaluate the row uniform on
 	// each instance update. The installed vector consumes four lanes.
 	bool CompileAtlas(const SurfaceIR::FAtlasInput& Input, TArray<uint8>& Out)
@@ -484,7 +501,7 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 		return false;
 	}
 	TArray<uint8> Transforms[SurfaceIR::TransformCount];
-	for (int32 Role = 0; Role < SurfaceIR::TransformCount; ++Role)
+	for (int32 Role = 0; Role < SurfaceIR::TransformRootCount; ++Role)
 	{
 		// The selected atlas computes its own coordinates. The same
 		// color role may use a transformed ordinary image at another quality.
@@ -496,6 +513,12 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 			Error = TEXT("Invalid texture coordinate, vertex offset or opacity mask.");
 			return false;
 		}
+	}
+	if (Surface.ClipValue != SurfaceIR::DefaultMaskClip &&
+	    !Compiler.CompileMaskClip(Surface.ClipValue, Transforms[SurfaceIR::MaskClip]))
+	{
+		Error = TEXT("Invalid opacity mask clip value.");
+		return false;
 	}
 	for (int32 Role = 0; Role < SurfaceIR::TransformCount; ++Role)
 	{

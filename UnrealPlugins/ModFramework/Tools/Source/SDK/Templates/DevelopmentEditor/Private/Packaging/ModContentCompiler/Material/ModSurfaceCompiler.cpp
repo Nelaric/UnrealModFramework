@@ -607,10 +607,6 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 		Requested.Blend = ESurfaceBlend::Opaque;
 		break;
 	case BLEND_Masked:
-		if (Material.OpacityMaskClipValue != Defaults.OpacityMaskClipValue)
-		{
-			return false;
-		}
 		Requested.Blend = ESurfaceBlend::Masked;
 		break;
 	case BLEND_Translucent:
@@ -2744,6 +2740,7 @@ private:
 		Out.Color = RGB.Uniform == INDEX_NONE ? Scalar(1.0f) : RGB.Uniform;
 		if (Requested.Blend == ESurfaceBlend::Masked)
 		{
+			Out.ClipValue = Material.OpacityMaskClipValue;
 			const auto& Mask = Data.OpacityMask;
 			if (Requested.bHasTexture)
 			{
@@ -3741,6 +3738,19 @@ static bool CompileEngineSurface(UMaterial& Material, ModContent::FResourceSlot&
 }
 bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& Error)
 {
+	if (Material.BlendMode == BLEND_Masked)
+	{
+		if (!ModContent::SurfaceIR::ValidMaskClip(Material.OpacityMaskClipValue))
+		{
+			Error = TEXT("Opacity Mask Clip Value must be a finite number from 0 to 1.");
+			return false;
+		}
+		if (Material.bUseAlphaToCoverage)
+		{
+			Error = TEXT("Portable masked materials do not support Alpha to Coverage.");
+			return false;
+		}
+	}
 	// Use an installed engine shader when its interface matches. Other
 	// surfaces require a shader from the plugin's cooked library.
 	FString EngineError;

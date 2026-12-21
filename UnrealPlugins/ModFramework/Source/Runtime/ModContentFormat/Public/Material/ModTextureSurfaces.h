@@ -59,8 +59,14 @@ inline constexpr int32 MaskSettings = MaskTarget + 1;
 inline constexpr int32 PackedMask = MaskSettings + 1;
 /// Controls used by generated shaders for textured opacity masks.
 inline constexpr uint64 MaskControls = (1ull << MaskWeights) | (1ull << MaskTarget) | (1ull << MaskSettings);
-/// Number of UV, vertex offset and opacity mask controls.
-inline constexpr int32 TransformCount = PackedMask + 1;
+/// Number of controls backed by portable graph expressions.
+inline constexpr int32 TransformRootCount = PackedMask + 1;
+/// Host vector for the material's fixed opacity mask clip value.
+inline constexpr int32 MaskClip = TransformRootCount;
+/// Number of controls in the generated shader.
+inline constexpr int32 TransformCount = MaskClip + 1;
+/// Default material property in the UE 5.6 installed build.
+inline constexpr float DefaultMaskClip = 0.3333f;
 /// Two vector constants, two range operations and a truncation.
 inline constexpr int32 TreeModeSteps = 5;
 /// Default threshold on an unmodified UE SpeedTree expression.
@@ -77,7 +83,16 @@ inline constexpr const TCHAR* TransformParameters[] = {
     TEXT("UMF_ColorUV2"),   TEXT("UMF_NormalUV2"),    TEXT("UMF_MasksUV2"),   TEXT("UMF_CoverageUV2"),
     TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),    TEXT("UMF_MasksUV3"),   TEXT("UMF_CoverageUV3"),
     TEXT("UMF_SpeedTree"),  TEXT("UMF_TreeBend"),     TEXT("UMF_TreeFacing"), TEXT("UMF_MaskWeights"),
-    TEXT("UMF_MaskTarget"), TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask")};
+    TEXT("UMF_MaskTarget"), TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask"), TEXT("UMF_MaskClip")};
+
+/** @brief Checks the UE opacity mask clip interval.
+ * @param Value Material property before shader literal formatting.
+ * @return True for finite values from zero through one.
+ */
+inline bool ValidMaskClip(float Value)
+{
+	return FMath::IsFinite(Value) && Value >= 0.f && Value <= 1.f;
+}
 
 /** @brief Checks a billboard threshold without changing it.
  * @param Value Authored threshold or a target switch alternative.
@@ -149,6 +164,10 @@ inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint8 Sampler
 {
 	static_assert(TransformCount <= 64);
 	uint64 Mask = (Samplers & TreeSampler) ? TreeControls : 0;
+	if (bMasked)
+	{
+		Mask |= 1ull << MaskClip;
+	}
 	if (bMasked && (Roles & 1))
 	{
 		Mask |= MaskControls;
@@ -176,6 +195,10 @@ inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint8 Sampler
  */
 inline FLinearColor DefaultTransform(int32 Index)
 {
+	if (Index == MaskClip)
+	{
+		return FLinearColor(DefaultMaskClip, 0.f, 0.f, 0.f);
+	}
 	if (Index == MaskSettings)
 	{
 		return FLinearColor(0.f, 0.f, 1.f, 0.f);
@@ -280,7 +303,7 @@ struct FTextureSurface
 	{
 		if (Roles == TransformedSampler)
 		{
-			return bHasTexture;
+			return bHasTexture || Blend == ESurfaceBlend::Masked;
 		}
 		return (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
 		       (!(Roles & TreeSampler) || SupportsSpeedTree()) &&

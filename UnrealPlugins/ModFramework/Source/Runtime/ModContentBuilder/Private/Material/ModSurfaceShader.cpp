@@ -464,6 +464,11 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 			Found |= 1ull << I;
 		}
 	}
+	if ((Found & (1ull << SurfaceIR::MaskClip)) &&
+	    (Resource.GetOpacityMaskClipValue() != 0.f || Resource.IsUsingAlphaToCoverage()))
+	{
+		return;
+	}
 	if ((Layout.SamplerMask || Found) && Expected != Found)
 	{
 		return;
