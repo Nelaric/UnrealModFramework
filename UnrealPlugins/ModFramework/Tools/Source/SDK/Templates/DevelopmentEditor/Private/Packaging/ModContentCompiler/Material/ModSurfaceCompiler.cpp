@@ -172,7 +172,8 @@ bool CompatibleSettings(const UMaterial& Source, const UMaterial& Template, bool
 	       Source.FloatPrecisionMode == Template.FloatPrecisionMode && Source.ShadingRate == Template.ShadingRate &&
 	       Source.bAllowVariableRateShading == Template.bAllowVariableRateShading &&
 	       Source.bUseLightmapDirectionality == Template.bUseLightmapDirectionality &&
-	       Source.bUseAlphaToCoverage == Template.bUseAlphaToCoverage &&
+	       ((bLibrary && Source.BlendMode == BLEND_Masked && Source.MaterialDomain == MD_Surface) ||
+	        Source.bUseAlphaToCoverage == Template.bUseAlphaToCoverage) &&
 	       Source.bForwardRenderUsePreintegratedGFForSimpleIBL ==
 	           Template.bForwardRenderUsePreintegratedGFForSimpleIBL &&
 	       Source.bUseHQForwardReflections == Template.bUseHQForwardReflections &&
@@ -2836,8 +2837,10 @@ private:
 			    Item.bUI == Requested.bUI && Item.bHasTexture == Requested.bHasTexture &&
 			    Item.bNormal == Requested.bNormal && Item.bORM == Requested.bORM)
 			{
-				Out.Template.Add(uint8(I + 1));
-				Out.Template.Add(SamplerMask);
+				uint8 Selector[SurfaceSelectorSize];
+				const uint16 Flags = SamplerMask | (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0);
+				WriteSurfaceSelector(uint8(I + 1), Flags, Selector);
+				Out.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
 				return true;
 			}
 		}
@@ -3745,9 +3748,9 @@ bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& E
 			Error = TEXT("Opacity Mask Clip Value must be a finite number from 0 to 1.");
 			return false;
 		}
-		if (Material.bUseAlphaToCoverage)
+		if (Material.bUseAlphaToCoverage && Material.MaterialDomain != MD_Surface)
 		{
-			Error = TEXT("Portable masked materials do not support Alpha to Coverage.");
+			Error = TEXT("Alpha to Coverage requires a masked surface material.");
 			return false;
 		}
 	}

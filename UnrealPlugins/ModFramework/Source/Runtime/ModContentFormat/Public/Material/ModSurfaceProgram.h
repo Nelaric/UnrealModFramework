@@ -354,12 +354,20 @@ struct FProgram
 		return false;
 	}
 
+	/** @brief Reads the library template flags, including render state.
+	 * @return Zero for an engine template.
+	 */
+	uint16 DeclaredFlags() const
+	{
+		return Template.Num() == SurfaceSelectorSize ? SurfaceFlags(Template.GetData()) : 0;
+	}
+
 	/** @brief Tests for a dedicated texture supplying opacity.
 	 * @return True if this program declares a separate mask binding.
 	 */
 	bool HasCoverageTexture() const
 	{
-		return Template.Num() == SurfaceSelectorSize && (Template[1] & CoverageSampler);
+		return (DeclaredFlags() & CoverageSampler) != 0;
 	}
 
 	/** @brief Identifies the default color sampler in the wire header.
@@ -367,7 +375,7 @@ struct FProgram
 	 */
 	bool BaseUsesAtlas() const
 	{
-		return Template.Num() == SurfaceSelectorSize && (Template[1] & AtlasSampler);
+		return (DeclaredFlags() & AtlasSampler) != 0;
 	}
 
 	/** @brief Tests all color options for curve atlas reads.
@@ -407,7 +415,7 @@ struct FProgram
 			const auto& Input = Routes[Role].Extras[Option - 1];
 			return {Input.Path, Input.Parameter, Input.Index, Input.bVirtual, Input.Atlas};
 		}
-		const bool bVirtual = Template.Num() == SurfaceSelectorSize && (Template[1] & (1u << Role));
+		const bool bVirtual = (DeclaredFlags() & (1u << Role)) != 0;
 		if (!Role)
 		{
 			return {TexturePath, TextureParameter, TextureIndex, bVirtual, Atlas};
@@ -430,9 +438,15 @@ struct FProgram
 	 * @param Pins Device and quality pins used for texture selection.
 	 * @return Sampler mask for the selected image types and renderer.
 	 */
-	uint8 SamplerMask(const FPermutation& Pins) const
+	uint16 SamplerMask(const FPermutation& Pins) const
 	{
-		uint8 Mask = SelectTexture(0, Pins).Atlas.IsSet() ? AtlasSampler : 0;
+		uint16 Mask = SelectTexture(0, Pins).Atlas.IsSet() ? AtlasSampler : 0;
+		// UE uses the blend state on mobile and pixel coverage on
+		// forward shaders. Deferred desktop passes use ordinary clipping.
+		if (Pins.Path == 1 || Pins.Path == 3)
+		{
+			Mask |= DeclaredFlags() & AlphaToCoverage;
+		}
 		if (HasCoverageTexture())
 		{
 			Mask |= CoverageSampler;

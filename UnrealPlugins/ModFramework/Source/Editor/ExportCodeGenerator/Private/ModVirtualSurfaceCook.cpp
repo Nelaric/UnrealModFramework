@@ -5,6 +5,7 @@
 #include "CookPackageSplitter.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Texture2D.h"
 #include "Hash/Blake3.h"
 #include "HostContentExporter.h"
@@ -29,6 +30,8 @@
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Misc/CoreMisc.h"
+#include "RHIStrings.h"
+#include "RenderUtils.h"
 #include "UObject/Package.h"
 
 namespace Mod::ExportCodeGenerator
@@ -95,6 +98,28 @@ constexpr TCHAR BillboardTest[] = TEXT("if (TreeGeometry != 4.0f || TreeThreshol
 // Preserve this rounding on mobile, including exact equality at the clip.
 constexpr TCHAR MaskDifference[] = TEXT("return (float)((half)RawMask) - (float)((half)MaskThreshold);");
 
+// UE resolves desktop MSAA through eight coverage steps with strict
+// upper bounds. The mobile base pass uses four alpha levels. Pick a
+// representative inside each band before the mask is stored as half.
+// At a cutoff of one, avoid 0/0 and give equality zero MSAA coverage.
+constexpr TCHAR MaskCoverage[] = TEXT(R"(half RawValue = (half)RawMask;
+half Cutoff = (half)MaskThreshold;
+float Delta = (float)RawValue - (float)Cutoff;
+if (ResolvedView.NumSceneColorMSAASamples <= 1 || Delta < 0.0f) return Delta;
+#if defined(IS_MOBILE_BASE_PASS) && IS_MOBILE_BASE_PASS
+if (Cutoff >= 1.0f) return Delta > 0.0f ? 1.0f : -0.25f;
+half MobileDelta = RawValue - Cutoff;
+float Ratio = MobileDelta / (1.0 - Cutoff);
+return min(3.0f, floor((Ratio + 0.25f) * 4.0f) - 1.0f) * 0.25f;
+#elif FORWARD_SHADING && SUPPORTS_PIXEL_COVERAGE
+if (Cutoff >= 1.0f) return Delta > 0.0f ? 1.0f : 0.0f;
+float Ratio = Delta / (1.0f - (float)Cutoff);
+if (Ratio <= 0.010f) return 0.0f;
+return (ceil(min(Ratio, 1.0f) * 8.0f) - 0.5f) * 0.125f;
+#else
+return Delta;
+#endif)");
+
 // UE builds both the generated package's asset registry edges and its
 // incremental cook hash from the dependencies reported by the splitter.
 // Retain only texture packages that survive the sampler substitutions.
@@ -106,7 +131,7 @@ struct FSurfaceInputs
 	bool bAtlas = false;
 	FGuid StateId;
 
-	bool Read(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
+	bool Read(const UMaterial& Base, const FTextureSurface& Recipe, uint16 SamplerMask)
 	{
 		bAtlas = (SamplerMask & AtlasSampler) != 0;
 		Controls = TransformMask(Recipe.ActiveRoles(SamplerMask), Recipe.UVChannelCount(), SamplerMask,
@@ -115,7 +140,7 @@ struct FSurfaceInputs
 		if (Controls & (1ull << MaskClip))
 		{
 			Key += TEXT("|OpacityMaskClipValue=0|");
-			Key += MaskDifference;
+			Key += (SamplerMask & AlphaToCoverage) ? MaskCoverage : MaskDifference;
 		}
 		if (Controls & MaskControls)
 		{
@@ -372,7 +397,7 @@ UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSourc
 	return Sum;
 }
 
-bool ValidateBindings(const UMaterial& Material, const FSurfaceInputs& Inputs, uint8 Bound, uint8 SamplerMask,
+bool ValidateBindings(const UMaterial& Material, const FSurfaceInputs& Inputs, uint8 Bound, uint16 SamplerMask,
                       UTexture* const (&ExpectedTextures)[TextureRoleCount])
 {
 	bool bControlsValid = true;
@@ -550,16 +575,17 @@ void ApplyOpacityMask(UMaterial& Material, UMaterialExpressionTextureSampleParam
 // Both solid and textured templates already expose the author's raw
 // mask here. The generated shader clips the signed result at zero.
 // Alpha-to-coverage requires a different normalization and render state.
-bool ApplyClipValue(UMaterial& Material)
+bool ApplyClipValue(UMaterial& Material, bool bCoverage)
 {
 	auto& Mask = Material.GetEditorOnlyData()->OpacityMask;
-	if (Material.BlendMode != BLEND_Masked || Material.bUseAlphaToCoverage || Mask.UseConstant || !Mask.Expression)
+	if (Material.BlendMode != BLEND_Masked || (bCoverage && Material.MaterialDomain != MD_Surface) ||
+	    Mask.UseConstant || !Mask.Expression)
 	{
 		return false;
 	}
 	auto* Threshold = CoordinateVector(Material, TransformParameters[MaskClip], DefaultTransform(MaskClip));
 	auto* Difference = AddNode<UMaterialExpressionCustom>(Material, TEXT("UMF_MaskDifference"));
-	Difference->Code = MaskDifference;
+	Difference->Code = bCoverage ? MaskCoverage : MaskDifference;
 	Difference->OutputType = CMOT_Float1;
 	Difference->Inputs.SetNum(2);
 	Difference->Inputs[0].InputName = TEXT("RawMask");
@@ -567,12 +593,13 @@ bool ApplyClipValue(UMaterial& Material)
 	Difference->Inputs[1].InputName = TEXT("MaskThreshold");
 	Difference->Inputs[1].Input.Connect(1, Threshold);
 	Difference->RebuildOutputs();
+	Material.bUseAlphaToCoverage = bCoverage;
 	Material.OpacityMaskClipValue = 0.f;
 	Mask.Connect(0, Difference);
 	return true;
 }
 
-bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
+bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint16 SamplerMask)
 {
 	static_assert(UE_ARRAY_COUNT(TransformParameters) == TransformCount);
 	static_assert(UE_ARRAY_COUNT(Samples) == TextureRoleCount);
@@ -677,13 +704,31 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		ApplyOpacityMask(Material, *Source, (Inputs.Controls & (1ull << PackedMask)) ? Bindings[2] : nullptr);
 	}
-	if ((Inputs.Controls & (1ull << MaskClip)) && !ApplyClipValue(Material))
+	if ((Inputs.Controls & (1ull << MaskClip)) && !ApplyClipValue(Material, (SamplerMask & AlphaToCoverage) != 0))
 	{
 		return false;
 	}
 	Material.StateId = Inputs.StateId;
 	Material.UpdateCachedExpressionData();
 	return ValidateBindings(Material, Inputs, Bound, SamplerMask, ExpectedTextures);
+}
+// Match the renderer paths used by FProgram::SamplerMask. Query each
+// target separately so one target's virtual texture support does not
+// enable virtual coverage variants on a different target.
+bool UsesCoverage(const ITargetPlatform& Target)
+{
+	TArray<FName> Formats;
+	Target.GetAllTargetedShaderFormats(Formats);
+	for (FName Format : Formats)
+	{
+		const EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(Format);
+		if (Platform != SP_NumPlatforms && FDataDrivenShaderPlatformInfo::IsValid(Platform) &&
+		    (GetMaxSupportedFeatureLevel(Platform) == ERHIFeatureLevel::ES3_1 || IsForwardShadingEnabled(Platform)))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 } // namespace VirtualSurfaceCook
 
@@ -730,18 +775,26 @@ public:
 		if (Recipe)
 		{
 			bool bVirtual = false;
+			bool bCoverage = false;
+			bool bVirtualCoverage = false;
 			for (const ITargetPlatform* Target : GetTargetPlatformManagerRef().GetActiveTargetPlatforms())
 			{
-				if (Target && !Target->HasEditorOnlyData() && !Target->IsServerOnly() &&
-				    UTexture::IsVirtualTexturingEnabled(Target))
+				if (!Target || Target->HasEditorOnlyData() || Target->IsServerOnly())
 				{
-					bVirtual = true;
-					break;
+					continue;
 				}
+				const bool bTargetVirtual = UTexture::IsVirtualTexturingEnabled(Target);
+				const bool bTargetCoverage =
+				    Recipe->SupportsSamplerMask(AlphaToCoverage) && VirtualSurfaceCook::UsesCoverage(*Target);
+				bVirtual |= bTargetVirtual;
+				bCoverage |= bTargetCoverage;
+				bVirtualCoverage |= bTargetVirtual && bTargetCoverage;
 			}
-			for (uint8 Mask = 1; Mask <= LastSamplerMask; ++Mask)
+			for (uint16 Mask = 1; Mask <= LastSamplerMask; ++Mask)
 			{
-				if (!Recipe->SupportsSamplerMask(Mask) || (!bVirtual && (Mask & VirtualRoles)))
+				const bool bHasCoverage = (Mask & AlphaToCoverage) != 0;
+				if (!Recipe->SupportsSamplerMask(Mask) || (bHasCoverage && !bCoverage) ||
+				    ((Mask & VirtualRoles) && !(bHasCoverage ? bVirtualCoverage : bVirtual)))
 				{
 					continue;
 				}
@@ -770,7 +823,7 @@ public:
 			return false;
 		}
 		const FString& Leaf = Target->RelativePath;
-		uint8 Mask = 0;
+		uint16 Mask = 0;
 		const FString Path = Target->Package->GetName() + TEXT(".") + Leaf;
 		const uint8 Id = FindSurfaceOwner(Path, Mask);
 		const auto* Recipe = TextureSurface(TextureSurfaceId(Base->GetPathName()));

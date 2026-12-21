@@ -76,7 +76,7 @@ Billboard Threshold accepts values from 0 to 1 and defaults to 0.9. A value of 1
 
 Extra Bend WS accepts a uniform world-space vector, including a vector parameter on a material instance. A scalar applies to all three axes. A connected zero vector retains UE's extra bending path. A disconnected input disables it, even when another quality branch uses bending. This adds vertex work without creating more shader variants.
 
-Skeletal mesh usage, per-vertex bending inputs and arbitrary world position offset graphs remain unsupported. The current material library adds 60 generated SpeedTree variants without virtual texturing or 240 with it, increasing host cook time and package size. Regenerate the SDK, cook the host and repackage portable textured materials together.
+Skeletal mesh usage, per-vertex bending inputs and arbitrary world position offset graphs remain unsupported. Before Alpha to Coverage variants, the library adds 60 SpeedTree variants without virtual texturing or 240 with it. This increases host cook time and package size. Regenerate the SDK, cook the host and repackage portable textured materials together.
 
 ## Portable widgets and level sequences
 
@@ -176,11 +176,15 @@ For textured lit, unlit and UI materials, Opacity Mask can use a uniform scalar 
 
 For example, use the alpha of an ORM sample for leaf coverage while its RGB channels drive lighting. The SDK reuses a color or ORM sample when the texture, parameter and UVs match in every branch. An independent mask can have its own texture parameter, UVs, scrolling and quality settings. A branch can switch between a regular mask and a virtual one. The game selects a regular sampler on devices without virtual texturing.
 
-An independent mask adds one texture read. Across the material library, it adds 42 generated variants without virtual texturing or 246 with it, increasing cook time and package size. These counts include the corresponding SpeedTree variants. Products of sampled channels, combining different textures in one mask and switching between source roles remain unsupported.
+An independent mask adds one texture read. Excluding Alpha to Coverage, it adds 42 generated variants without virtual texturing or 246 with it, increasing cook time and package size. These counts include the corresponding SpeedTree variants. Products of sampled channels, combining different textures in one mask and switching between source roles remain unsupported.
 
 Masked surfaces and UI materials preserve the base material's Opacity Mask Clip Value from 0 through 1. The default is 0.3333. At a threshold of 0.5, a mask of 0.49 discards the pixel and 0.5 keeps it. The SDK stores the original value. The host matches UE 5.6's five-decimal shader literal and the target's comparison precision. Rounding in nested expressions can affect pixels very close to the threshold.
 
-Each textured variant handles all thresholds. The host also cooks three variants for solid unlit masks. A material instance can still adjust the mask expression. Static threshold overrides and Alpha to Coverage require a separate shader and remain unsupported on this path. Regenerate the SDK, cook the host and repackage masked materials together.
+Each textured variant handles all thresholds. The host also cooks three variants for solid unlit masks. A material instance can still adjust the mask expression. Static clip threshold overrides on individual instances remain unsupported.
+
+Masked surface materials preserve UE's Alpha to Coverage setting. On mobile and forward renderers with multisample anti-aliasing (MSAA), partially covered pixels can retain only some samples. For example, this can soften the edges of leaves. The mobile base pass uses UE's four alpha levels. Desktop forward rendering uses the eight coverage steps shared by its color, depth and velocity passes. At a threshold of 1, a mask of exactly 1 has zero multisample coverage. Without MSAA the ordinary clip test keeps equality. Desktop deferred rendering uses ordinary clipping. Alpha to Coverage is unavailable on UI materials.
+
+The host selects the variants automatically. A mobile or forward target adds 82 coverage variants without virtual texturing or 362 with it, increasing cook time and package size. These counts include SpeedTree and independent mask combinations. A desktop deferred-only cook adds no coverage variants. Regenerate the SDK, cook the host and repackage portable materials together.
 
 Color, normal, ORM and independent opacity maps can each select a UV channel. Surface and particle shaders support UV0 through UV3. UI shaders support UV0 and UV1, the pair available to Slate font shaders. The mesh or renderer supplies the coordinates. An unconnected Texture Sample or Panner uses its Const Coordinate. With a Texture Coordinate node, Un Mirror U and Un Mirror V use UE's tangent handedness before tiling. Quality and renderer switches can change the channel and mirror flags together.
 
