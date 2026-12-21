@@ -389,6 +389,11 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
+	if (!ValidMaskClip(Program.ClipValue) ||
+	    (Program.ClipValue != DefaultMaskClip && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)))
+	{
+		return false;
+	}
 	const int32 Packed = Program.Transforms[PackedMask];
 	if (Packed != INDEX_NONE)
 	{
@@ -1309,7 +1314,7 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		Error = TEXT("SpeedTree bend or opacity mask switch inputs have different widths.");
 		return false;
 	}
-	for (int32 I = 0; I < TransformCount; ++I)
+	for (int32 I = 0; I < TransformRootCount; ++I)
 	{
 		const int32 Root = Program.Transforms[I];
 		if (Root == INDEX_NONE)
@@ -1732,6 +1737,11 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 			Writer << Root;
 		}
 	}
+	if (const auto* Recipe = LibrarySurface(Program); Recipe && Recipe->Blend == ESurfaceBlend::Masked)
+	{
+		float Clip = Program.ClipValue;
+		Writer << Clip;
+	}
 	int32 InputCount = Program.NumericInputs.Num();
 	Writer << InputCount;
 	for (const FNumericInput& Input : Program.NumericInputs)
@@ -1808,6 +1818,15 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		for (int32& Root : Program.Transforms)
 		{
 			Reader << Root;
+		}
+	}
+	if (const auto* Recipe = LibrarySurface(Program); Recipe && Recipe->Blend == ESurfaceBlend::Masked)
+	{
+		Reader << Program.ClipValue;
+		if (Reader.IsError() || !ValidMaskClip(Program.ClipValue))
+		{
+			Error = TEXT("Invalid opacity mask clip value.");
+			return false;
 		}
 	}
 	int32 InputCount = 0;

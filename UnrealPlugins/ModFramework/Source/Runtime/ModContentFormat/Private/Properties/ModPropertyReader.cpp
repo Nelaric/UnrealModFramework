@@ -876,7 +876,8 @@ private:
 		       FPlatformMemory::ReadUnaligned<uint16>(Bytes.GetData() + Field.Offset) == Expected;
 	}
 
-	bool TexturedProperties(TConstArrayView<FPropertySpan> Spans, const SurfaceIR::FTextureSurface* Recipe) const
+	bool TexturedProperties(TConstArrayView<FPropertySpan> Spans, const SurfaceIR::FTextureSurface* Recipe,
+	                        float ClipValue) const
 	{
 		using EBlend = SurfaceIR::ESurfaceBlend;
 		// The engine template uses a two-sided additive shader.
@@ -893,6 +894,7 @@ private:
 		// Omitted delta tags come from the native Material CDO.
 		bool bDomain = !bUI, bBlend = Blend == EBlend::Opaque, bTwoSided = !bBoth;
 		bool bModel = bLit, bMask = bLit, bPass = !bFront;
+		bool bClip = false;
 		for (const FPropertySpan& Span : Spans)
 		{
 			const auto Is = [&Span](FStringView Name) { return Span.Name.Equals(Name, ESearchCase::IgnoreCase); };
@@ -911,6 +913,16 @@ private:
 					return false;
 				}
 				bBlend = true;
+			}
+			else if (Blend == EBlend::Masked && Is(TEXT("OpacityMaskClipValue")))
+			{
+				if (bClip || Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("FloatProperty") ||
+				    Span.Size != sizeof(float) || !Span.Relocations.IsEmpty() ||
+				    FPlatformMemory::ReadUnaligned<float>(Bytes.GetData() + Span.Offset) != ClipValue)
+				{
+					return false;
+				}
+				bClip = true;
 			}
 			else if (Is(TEXT("TwoSided")))
 			{
@@ -956,10 +968,11 @@ private:
 					return false;
 				}
 			}
-			else if (Is(TEXT("bDisableDepthTest")) || Is(TEXT("bWriteOnlyAlpha")) || Is(TEXT("bUsesDistortion")) ||
-			         Is(TEXT("Wireframe")) || Is(TEXT("bIsSky")) || Is(TEXT("DitherOpacityMask")) ||
-			         Is(TEXT("DitheredLODTransition")) || Is(TEXT("bCastDynamicShadowAsMasked")) ||
-			         Is(TEXT("bEnableTessellation")) || Is(TEXT("bUseMaterialAttributes")))
+			else if ((Blend == EBlend::Masked && Is(TEXT("bUseAlphaToCoverage"))) || Is(TEXT("bDisableDepthTest")) ||
+			         Is(TEXT("bWriteOnlyAlpha")) || Is(TEXT("bUsesDistortion")) || Is(TEXT("Wireframe")) ||
+			         Is(TEXT("bIsSky")) || Is(TEXT("DitherOpacityMask")) || Is(TEXT("DitheredLODTransition")) ||
+			         Is(TEXT("bCastDynamicShadowAsMasked")) || Is(TEXT("bEnableTessellation")) ||
+			         Is(TEXT("bUseMaterialAttributes")))
 			{
 				if (Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("BoolProperty") ||
 				    Span.bBoolValue)
@@ -968,7 +981,8 @@ private:
 				}
 			}
 		}
-		return bDomain && bBlend && bTwoSided && bModel && bMask && bPass;
+		return bDomain && bBlend && bTwoSided && bModel && bMask && bPass &&
+		       (bClip || ClipValue == SurfaceIR::DefaultMaskClip);
 	}
 
 	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
@@ -1027,7 +1041,7 @@ private:
 		const auto* Recipe = Surface.Template.Num() == SurfaceIR::SurfaceSelectorSize
 		                         ? SurfaceIR::TextureSurface(Surface.Template[0])
 		                         : nullptr;
-		return (!SurfaceIR::UsesTint(Surface.Kind) || TexturedProperties(Spans, Recipe)) &&
+		return (!SurfaceIR::UsesTint(Surface.Kind) || TexturedProperties(Spans, Recipe, Surface.ClipValue)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
 		       NamedBindings(ExpressionFields, Surface,
 		                     !Surface.NumericInputs.IsEmpty() || Surface.Opacity != INDEX_NONE);

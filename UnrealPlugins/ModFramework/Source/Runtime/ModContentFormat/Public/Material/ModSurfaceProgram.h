@@ -327,17 +327,23 @@ struct FProgram
 	 * per-branch billboard threshold. Masked color samples can use
 	 * two RGBA projections, interpolation and a final gain and bias.
 	 */
-	TStaticArray<int32, TransformCount> Transforms{InPlace, INDEX_NONE};
+	TStaticArray<int32, TransformRootCount> Transforms{InPlace, INDEX_NONE};
+	/// Unrounded material property, independent of instance parameters.
+	float ClipValue = DefaultMaskClip;
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal, ORM and coverage choices in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
-	/** @brief Tests for authored coordinates or vertex offsets.
-	 * @return True when the shader must evaluate texture coordinates.
+	/** @brief Tests for controls supplied by generated materials.
+	 * @return True for authored UVs, vertex offsets or mask controls.
 	 */
 	bool HasTransforms() const
 	{
+		if (ClipValue != DefaultMaskClip)
+		{
+			return true;
+		}
 		for (int32 Root : Transforms)
 		{
 			if (Root != INDEX_NONE)

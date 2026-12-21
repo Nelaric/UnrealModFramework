@@ -91,6 +91,10 @@ constexpr TCHAR BillboardTest[] = TEXT("if (TreeGeometry != 4.0f || TreeThreshol
         TEXT("float3 TreeNormal = normalize(float3(Parameters.TangentToWorld[2].xy, 0.0f));\n")
             TEXT("return dot(TreeView, TreeNormal) > -1.0f + TreeThreshold * 0.25f ? 1.0f : 0.0f;");
 
+// Native GetMaterialMask reads both inputs as half before subtracting.
+// Preserve this rounding on mobile, including exact equality at the clip.
+constexpr TCHAR MaskDifference[] = TEXT("return (float)((half)RawMask) - (float)((half)MaskThreshold);");
+
 // UE builds both the generated package's asset registry edges and its
 // incremental cook hash from the dependencies reported by the splitter.
 // Retain only texture packages that survive the sampler substitutions.
@@ -108,6 +112,11 @@ struct FSurfaceInputs
 		Controls = TransformMask(Recipe.ActiveRoles(SamplerMask), Recipe.UVChannelCount(), SamplerMask,
 		                         Recipe.Blend == ESurfaceBlend::Masked);
 		FString Key = Base.GetPathName();
+		if (Controls & (1ull << MaskClip))
+		{
+			Key += TEXT("|OpacityMaskClipValue=0|");
+			Key += MaskDifference;
+		}
 		if (Controls & MaskControls)
 		{
 			Key += TEXT("|OpacityMask=Lerp(Dot(Color,Weights),Dot(Color,Target)+Offset,Alpha)*Gain+Bias");
@@ -538,6 +547,31 @@ void ApplyOpacityMask(UMaterial& Material, UMaterialExpressionTextureSampleParam
 	Output.Connect(0, Mask);
 }
 
+// Both solid and textured templates already expose the author's raw
+// mask here. The generated shader clips the signed result at zero.
+// Alpha-to-coverage requires a different normalization and render state.
+bool ApplyClipValue(UMaterial& Material)
+{
+	auto& Mask = Material.GetEditorOnlyData()->OpacityMask;
+	if (Material.BlendMode != BLEND_Masked || Material.bUseAlphaToCoverage || Mask.UseConstant || !Mask.Expression)
+	{
+		return false;
+	}
+	auto* Threshold = CoordinateVector(Material, TransformParameters[MaskClip], DefaultTransform(MaskClip));
+	auto* Difference = AddNode<UMaterialExpressionCustom>(Material, TEXT("UMF_MaskDifference"));
+	Difference->Code = MaskDifference;
+	Difference->OutputType = CMOT_Float1;
+	Difference->Inputs.SetNum(2);
+	Difference->Inputs[0].InputName = TEXT("RawMask");
+	Difference->Inputs[0].Input = Mask;
+	Difference->Inputs[1].InputName = TEXT("MaskThreshold");
+	Difference->Inputs[1].Input.Connect(1, Threshold);
+	Difference->RebuildOutputs();
+	Material.OpacityMaskClipValue = 0.f;
+	Mask.Connect(0, Difference);
+	return true;
+}
+
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
 	static_assert(UE_ARRAY_COUNT(TransformParameters) == TransformCount);
@@ -552,7 +586,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		ApplySpeedTree(Material);
 	}
-	if (Inputs.Controls & ~(TreeControls | MaskControls))
+	if (Inputs.Controls & ~(TreeControls | MaskControls | (1ull << MaskClip)))
 	{
 		Sources.Build(Material, Recipe.UVChannelCount());
 		// Avoid rounding the clock to half precision before fmod on mobile.
@@ -643,6 +677,10 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		ApplyOpacityMask(Material, *Source, (Inputs.Controls & (1ull << PackedMask)) ? Bindings[2] : nullptr);
 	}
+	if ((Inputs.Controls & (1ull << MaskClip)) && !ApplyClipValue(Material))
+	{
+		return false;
+	}
 	Material.StateId = Inputs.StateId;
 	Material.UpdateCachedExpressionData();
 	return ValidateBindings(Material, Inputs, Bound, SamplerMask, ExpectedTextures);
@@ -669,7 +707,7 @@ public:
 			return false;
 		}
 		const auto* Recipe = TextureSurface(TextureSurfaceId(Object->GetPathName()));
-		if (!Recipe || !Recipe->bHasTexture || !HostContent::IsEnabled())
+		if (!Recipe || !Recipe->SupportsSamplerMask(TransformedSampler) || !HostContent::IsEnabled())
 		{
 			return false;
 		}
