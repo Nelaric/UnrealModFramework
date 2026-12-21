@@ -39,15 +39,23 @@ struct FPropertySpan
 	int32 SizeOffset = 0;
 };
 
-/// One material in a potential chain of clip overrides.
-struct FMaskBinding
+/// One material in a potential chain of static surface overrides.
+struct FSurfaceBinding
 {
 	/// Parent package index, zero for the base material.
 	int32 Parent = 0;
 	/// Authenticated resource marker, null when the instance inherits its shader.
 	const FResourceSlot* Slot = nullptr;
-	/// Unrounded threshold on the material owning the program.
-	float Clip = 0;
+	/// Library selector supplied by the base material.
+	uint8 Recipe = 0;
+	/// Whether this instance supplies the threshold.
+	bool bOverrideClip = false;
+	/// Whether this instance supplies the culling mode.
+	bool bOverrideTwoSided = false;
+	/// Default from FMaterialInstanceBasePropertyOverrides in UE 5.6.
+	float Clip = 0.333333f;
+	/// False when the instance omits the TwoSided value tag.
+	bool bTwoSided = false;
 };
 
 /** @brief Inspects the tagged region of a single export.
@@ -55,14 +63,14 @@ struct FMaskBinding
  * @param Object Export to inspect without resolving live objects.
  * @param Out Top-level value spans borrowing the input on success.
  * @param Error Diagnostic on failure.
- * @param Mask Receives the candidate mask binding, when requested.
+ * @param Binding Receives the candidate surface binding, when requested.
  * @pre Graph validation has checked all indices and relocation bounds.
  * @validation Checks tag framing, type trees, extents, fixups and the
  * supported value encodings. Native payloads need their class adapters.
  * @return True on success. Discard the output on failure.
  */
 bool InspectProperties(const FPortablePackage& Package, const FPortableExport& Object, TArray<FPropertySpan>& Out,
-                       FString& Error, FMaskBinding* Mask = nullptr);
+                       FString& Error, FSurfaceBinding* Binding = nullptr);
 
 /** @brief Checks every tagged stream and its resource layout constraints.
  * @param Content Graph whose symbol and relocation checks have succeeded.

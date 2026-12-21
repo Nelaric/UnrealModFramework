@@ -180,7 +180,11 @@ An independent mask adds one texture read. Excluding Alpha to Coverage, it adds 
 
 Masked surfaces and UI materials preserve the base material's Opacity Mask Clip Value from 0 through 1. The default is 0.3333. At a threshold of 0.5, a mask of 0.49 discards the pixel and 0.5 keeps it. The SDK stores the original value. The host matches UE 5.6's five-decimal shader literal and the target's comparison precision. Rounding in nested expressions can affect pixels very close to the threshold.
 
-Each textured variant handles all thresholds. The host also cooks three variants for solid unlit masks. A constant material instance can override Opacity Mask Clip Value while retaining scalar, vector and texture parameters. For example, two instances of one leaf material can cut out at 0.25 and 0.6. A child inherits the nearest threshold unless it sets its own. The base material and the entire parent chain must belong to the same Mod. This path accepts no other base property overrides, static switches or material layer overrides.
+Each textured variant handles all thresholds. The host also cooks three variants for solid unlit masks. Constant material instances can override Opacity Mask Clip Value on masked materials, including UI masks.
+
+For surface materials in the portable library, an instance can turn Two Sided on or off. This works with opaque, masked, translucent and additive surfaces. A child inherits the nearest override of each property independently. For example, a leaf instance can enable Two Sided and its child can change only the threshold to 0.6. The child keeps both visible faces, the original texture bindings and its scalar and vector parameters.
+
+The base material and the entire parent chain must belong to the same Mod. Two Sided is unavailable for UI. These permutations do not support additional base property, static switch or material layer overrides.
 
 Masked surface materials preserve UE's Alpha to Coverage setting. On mobile and forward renderers with multisample anti-aliasing (MSAA), partially covered pixels can retain only some samples. For example, this can soften the edges of leaves. The mobile base pass uses UE's four alpha levels. Desktop forward rendering uses the eight coverage steps shared by its color, depth and velocity passes. At a threshold of 1, a mask of exactly 1 has zero multisample coverage. Without MSAA the ordinary clip test keeps equality. Desktop deferred rendering uses ordinary clipping. Alpha to Coverage is unavailable on UI materials.
 

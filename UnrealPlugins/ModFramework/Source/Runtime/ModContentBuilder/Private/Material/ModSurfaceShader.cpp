@@ -1168,7 +1168,7 @@ bool SpecializeSurface(TConstArrayView<const FProgram*> Templates, const Surface
 	Writer << Count;
 	Pool.Write(Writer);
 	Writer << Locations << BodySize;
-	const int32 TailSize = Surface.bMaskInstance ? 0 : 4;
+	const int32 TailSize = Surface.bStaticInstance ? 0 : 4;
 	if (Writer.IsError() || Writer.Tell() > MaxSectionSize - BodySize - TailSize)
 	{
 		Error = TEXT("Surface resource table exceeds the native package budget.");
