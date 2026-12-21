@@ -468,7 +468,7 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 			bPrevious = Motion != INDEX_NONE;
 		}
 		if (Program.Transforms[Role] != INDEX_NONE &&
-		    (!Recipe || !(Recipe->ActiveRoles(Program.Template[1]) & (1u << Role)) ||
+		    (!Recipe || !(Recipe->ActiveRoles(Program.DeclaredFlags()) & (1u << Role)) ||
 		     !Program.Nodes.IsValidIndex(Program.Transforms[Role]) ||
 		     (!Role && Program.BaseUsesAtlas() &&
 		      !Program.Routes[0].Extras.ContainsByPredicate([](const FTextureAlternative& Input)
@@ -1636,9 +1636,9 @@ bool Validate(const FProgram& Program, FString& Error)
 {
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	const bool bTemplate = bLibrary ? Recipe && !(Program.Template[1] & (TransformedSampler | TreeSampler)) &&
-	                                      Recipe->SupportsSamplerMask(Program.Template[1]) && UsesTint(Program.Kind) &&
-	                                      Program.Opacity != INDEX_NONE &&
+	const bool bTemplate = bLibrary ? Recipe && !(Program.DeclaredFlags() & (TransformedSampler | TreeSampler)) &&
+	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags()) &&
+	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
 	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidAtlases(Program) || !ValidBindings(Program))

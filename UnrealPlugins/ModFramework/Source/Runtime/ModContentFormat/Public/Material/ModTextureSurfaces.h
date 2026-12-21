@@ -11,8 +11,29 @@
 /// Stable host shader permutations shared across SDK and game.
 namespace ModContent::SurfaceIR
 {
-/// A library selector contains a recipe ID and a sampler mask.
-inline constexpr int32 SurfaceSelectorSize = 2;
+/// Recipe ID followed by the low and high bytes of the shader flags.
+inline constexpr int32 SurfaceSelectorSize = 3;
+
+/** @brief Encodes the same selector for the SDK and host catalog.
+ * @param Recipe One-based material library index.
+ * @param Flags Sampler and render state flags.
+ * @param Out Receives the platform-independent selector bytes.
+ */
+inline constexpr void WriteSurfaceSelector(uint8 Recipe, uint16 Flags, uint8 (&Out)[SurfaceSelectorSize])
+{
+	Out[0] = Recipe;
+	Out[1] = uint8(Flags);
+	Out[2] = uint8(Flags >> 8);
+}
+
+/** @brief Reads sampler and render state flags in wire order.
+ * @param Selector Validated buffer of SurfaceSelectorSize bytes.
+ * @return The combined flags before checking the selected recipe.
+ */
+inline constexpr uint16 SurfaceFlags(const uint8* Selector)
+{
+	return uint16(Selector[1]) | (uint16(Selector[2]) << 8);
+}
 
 /// Bit above the four virtual roles for a curve atlas color lookup.
 inline constexpr uint8 AtlasSampler = 16;
@@ -25,6 +46,8 @@ inline constexpr uint8 TransformedSampler = 64;
 inline constexpr uint8 TreeSampler = 32;
 /// An independent linear opacity texture supplies the mask.
 inline constexpr uint8 CoverageSampler = 128;
+/// Native alpha-to-coverage state for a masked surface shader.
+inline constexpr uint16 AlphaToCoverage = 256;
 /// Color, normal, packed ORM and opacity have independent coordinates.
 inline constexpr int32 TextureRoleCount = 4;
 /// Binding index for the separate opacity texture.
@@ -32,7 +55,7 @@ inline constexpr int32 CoverageRole = 3;
 /// Low bits select the virtual texture roles in binding order.
 inline constexpr uint8 VirtualRoles = (1u << TextureRoleCount) - 1;
 /// Highest mask considered by the package generator.
-inline constexpr uint8 LastSamplerMask = CoverageSampler | TreeSampler | AtlasSampler | VirtualRoles;
+inline constexpr uint16 LastSamplerMask = AlphaToCoverage | CoverageSampler | TreeSampler | AtlasSampler | VirtualRoles;
 /// Independent clock-driven offsets for one texture read.
 inline constexpr int32 MaxUVPans = 2;
 /// First group of raw XY and unmirrored ZW weights by UV channel.
@@ -160,7 +183,7 @@ inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
  * @param bMasked Whether the material uses opacity masking.
  * @return One bit per entry of TransformParameters.
  */
-inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint8 Samplers, bool bMasked)
+inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint16 Samplers, bool bMasked)
 {
 	static_assert(TransformCount <= 64);
 	uint64 Mask = (Samplers & TreeSampler) ? TreeControls : 0;
@@ -273,7 +296,7 @@ struct FTextureSurface
 	 * @param Samplers Selected sampler and shader flags.
 	 * @return Roles backed by physical texture bindings.
 	 */
-	constexpr uint8 ActiveRoles(uint8 Samplers) const
+	constexpr uint8 ActiveRoles(uint16 Samplers) const
 	{
 		return TextureRoles() | (uint8(bool(Samplers & CoverageSampler)) << CoverageRole);
 	}
@@ -296,18 +319,19 @@ struct FTextureSurface
 	}
 
 	/** @brief Checks sample roles and the color lookup mode.
-	 * @param Roles Selected virtual roles, atlas, mask and vertex flags.
+	 * @param Roles Selected sampler, vertex and render state flags.
 	 * @return True if all requested slots belong to this recipe.
 	 */
-	constexpr bool SupportsSamplerMask(uint8 Roles) const
+	constexpr bool SupportsSamplerMask(uint16 Roles) const
 	{
 		if (Roles == TransformedSampler)
 		{
 			return bHasTexture || Blend == ESurfaceBlend::Masked;
 		}
-		return (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
+		return (!(Roles & AlphaToCoverage) || (!bUI && Blend == ESurfaceBlend::Masked)) &&
+		       (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
 		       (!(Roles & TreeSampler) || SupportsSpeedTree()) &&
-		       !(Roles & ~(ActiveRoles(Roles) | AtlasSampler | TreeSampler | CoverageSampler)) &&
+		       !(Roles & ~(ActiveRoles(Roles) | AtlasSampler | TreeSampler | CoverageSampler | AlphaToCoverage)) &&
 		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
 	}
 };

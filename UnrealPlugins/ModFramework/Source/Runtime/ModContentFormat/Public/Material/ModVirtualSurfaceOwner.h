@@ -14,7 +14,7 @@ namespace ModContent::SurfaceIR
  * @param SamplerMask Nonzero validated sampler mask.
  * @return A package leaf name, also used for the material export.
  */
-inline FString SurfaceVariantName(uint8 SamplerMask)
+inline FString SurfaceVariantName(uint16 SamplerMask)
 {
 	return FString::Printf(TEXT("M_UMF_Surface%d"), int32(SamplerMask));
 }
@@ -24,7 +24,7 @@ inline FString SurfaceVariantName(uint8 SamplerMask)
  * @param SamplerMask Validated selection of sampler types.
  * @return Object path of the original or generated material.
  */
-inline FString SurfaceOwnerPath(const FTextureSurface& Recipe, uint8 SamplerMask)
+inline FString SurfaceOwnerPath(const FTextureSurface& Recipe, uint16 SamplerMask)
 {
 	if (!SamplerMask)
 	{
@@ -41,7 +41,7 @@ inline FString SurfaceOwnerPath(const FTextureSurface& Recipe, uint8 SamplerMask
  * @param SamplerMask Receives the sampler mask, zero for a base asset.
  * @return One-based recipe identifier, or zero for an unrelated asset.
  */
-inline uint8 FindSurfaceOwner(const FString& Path, uint8& SamplerMask)
+inline uint8 FindSurfaceOwner(const FString& Path, uint16& SamplerMask)
 {
 	SamplerMask = 0;
 	if (!FPackageName::IsUnderGeneratedPackageSubPath(Path))
@@ -65,7 +65,7 @@ inline uint8 FindSurfaceOwner(const FString& Path, uint8& SamplerMask)
 	{
 		return 0;
 	}
-	const uint8 Mask = uint8(Value);
+	const uint16 Mask = uint16(Value);
 	const FString Leaf = SurfaceVariantName(Mask);
 	const FString Suffix =
 	    FString(TEXT("/")) + FPackageName::GetGeneratedPackageSubPath() + TEXT("/") + Leaf + TEXT(".") + Leaf;

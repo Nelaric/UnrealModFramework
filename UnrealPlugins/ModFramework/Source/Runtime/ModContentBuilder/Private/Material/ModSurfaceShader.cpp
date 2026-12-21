@@ -450,7 +450,17 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 		}
 		Layout.SamplerMask |= SurfaceIR::TreeSampler;
 	}
-	if ((Layout.SamplerMask & SurfaceIR::CoverageSampler) && Resource.GetBlendMode() != BLEND_Masked)
+	if (Resource.IsUsingAlphaToCoverage())
+	{
+		if (Resource.GetMaterialDomain() != MD_Surface ||
+		    Layout.Preshaders.TransformVectors[SurfaceIR::MaskClip] == INDEX_NONE)
+		{
+			return;
+		}
+		Layout.SamplerMask |= SurfaceIR::AlphaToCoverage;
+	}
+	if ((Layout.SamplerMask & (SurfaceIR::CoverageSampler | SurfaceIR::AlphaToCoverage)) &&
+	    Resource.GetBlendMode() != BLEND_Masked)
 	{
 		return;
 	}
@@ -464,8 +474,7 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 			Found |= 1ull << I;
 		}
 	}
-	if ((Found & (1ull << SurfaceIR::MaskClip)) &&
-	    (Resource.GetOpacityMaskClipValue() != 0.f || Resource.IsUsingAlphaToCoverage()))
+	if ((Found & (1ull << SurfaceIR::MaskClip)) && Resource.GetOpacityMaskClipValue() != 0.f)
 	{
 		return;
 	}

@@ -109,8 +109,8 @@ struct FSurfaceLayout
 		/// Position of the immutable sampler source.
 		int32 Sampler = INDEX_NONE;
 	};
-	/// Virtual texture roles and optional curve atlas sampler.
-	uint8 SamplerMask = 0;
+	/// Sampler, vertex and alpha-to-coverage state in this shader.
+	uint16 SamplerMask = 0;
 	/// Color, tangent normal and packed mask locations, in that order.
 	FTextureLocation Textures[SurfaceIR::TextureRoleCount];
 	/// Optional uniform program locations for indirect parameters.

@@ -44,7 +44,7 @@ struct FSurfaceOwner
 
 const FSurfaceOwner* SurfaceOwner(const FString& Path)
 {
-	uint8 Roles = 0;
+	uint16 Roles = 0;
 	if (const auto* Recipe = SurfaceIR::TextureSurface(SurfaceIR::FindSurfaceOwner(Path, Roles)))
 	{
 		static constexpr FSurfaceOwner Textured{nullptr, SurfaceIR::EKind::AdditiveTexture};
@@ -69,7 +69,7 @@ struct FRequestedMap
 {
 	FString Owner;
 	FString Key;
-	uint8 SamplerMask = 0;
+	uint16 SamplerMask = 0;
 };
 
 // The host chooses the shader owner. One material can use different
@@ -109,13 +109,14 @@ struct FSelection
 			const SurfaceIR::FTarget Target{Profile.FeatureLevel, Profile.bForwardShading, Profile.bVirtualTexturing};
 			for (int32 Level = 0; Level < LevelCount; ++Level)
 			{
-				const uint8 Mask = Surface.SamplerMask(Target.Permutation(Level));
+				const uint16 Mask = Surface.SamplerMask(Target.Permutation(Level));
 				int32& Index = RequestIndices[Level];
 				Index =
 				    Requests.IndexOfByPredicate([Mask](const FRequestedMap& Item) { return Item.SamplerMask == Mask; });
 				if (Index == INDEX_NONE)
 				{
-					const uint8 Selector[] = {Binding[0], Mask};
+					uint8 Selector[SurfaceIR::SurfaceSelectorSize];
+					SurfaceIR::WriteSurfaceSelector(Binding[0], Mask, Selector);
 					Index = Requests.Add(FRequestedMap{SurfaceIR::SurfaceOwnerPath(*Recipe, Mask).ToLower(),
 					                                   Digest(MakeArrayView(Selector)), Mask});
 					if (Requests[Index].Key.IsEmpty())
@@ -335,10 +336,10 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			return false;
 		}
 		const auto* Expected = Requests.Find(Path.ToString().ToLower());
-		uint8 SamplerMask = 0;
+		uint16 SamplerMask = 0;
 		const uint8 Id = SurfaceIR::FindSurfaceOwner(Path.ToString(), SamplerMask);
-		const uint8 Selector[] = {Id, SamplerMask};
-		static_assert(UE_ARRAY_COUNT(Selector) == SurfaceIR::SurfaceSelectorSize);
+		uint8 Selector[SurfaceIR::SurfaceSelectorSize];
+		SurfaceIR::WriteSurfaceSelector(Id, SamplerMask, Selector);
 		if (Id && Expected && Digest(MakeArrayView(Selector)) == *Expected)
 		{
 			const auto& Recipe = *SurfaceIR::TextureSurface(Id);
@@ -349,6 +350,7 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			                         : Recipe.Blend == EBlend::Translucent ? BLEND_Translucent
 			                                                               : BLEND_Additive;
 			if (!Base || !Program.bBaseMaterial || Base->GetBlendMode() != Blend ||
+			    bool(Base->bUseAlphaToCoverage) != bool(SamplerMask & SurfaceIR::AlphaToCoverage) ||
 			    Base->MaterialDomain != (Recipe.bUI ? MD_UI : MD_Surface) || Base->IsTwoSided() != Recipe.bTwoSided ||
 			    Base->GetShadingModels().GetShadingModelField() != (1u << (Recipe.bLit ? MSM_DefaultLit : MSM_Unlit)) ||
 			    Base->GetReferencedTextures().Num() !=
@@ -456,9 +458,10 @@ bool BuildMaterial(const FResourceSlot& Slot, const FModPlatformProfile& Profile
 		const auto& Request = Selection.Requests[Selection.RequestIndices[Level]];
 		const auto* Program = Catalog.Programs.Find(Request.Key);
 		if (!Program || (bSurface && !Program->bBaseMaterial) ||
-		    (bLibrary ? Program->Bindings.Num() != SurfaceIR::SurfaceSelectorSize ||
-		                    Program->Bindings[0] != Binding[0] || Program->Bindings[1] != Request.SamplerMask
-		              : Program->Bindings != Binding))
+		    (bLibrary
+		         ? Program->Bindings.Num() != SurfaceIR::SurfaceSelectorSize || Program->Bindings[0] != Binding[0] ||
+		               SurfaceIR::SurfaceFlags(Program->Bindings.GetData()) != Request.SamplerMask
+		         : Program->Bindings != Binding))
 		{
 			Error =
 			    TEXT("No resident host material has the requested graph revision, bindings and target permutations.");
