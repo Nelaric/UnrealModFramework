@@ -78,13 +78,31 @@ public:
 		return true;
 	}
 
-	bool CompileTransform(int32 Root, TArray<uint8>& Out)
+	bool CompileTransform(int32 Root, bool bTree, TArray<uint8>& Out)
 	{
 		Stack.Reset();
 		int32 Remaining = MaxSteps;
 		if (!EmitRoot(Root, Remaining) || Stack.Last().Width != 4)
 		{
 			return false;
+		}
+		if (bTree && Stack.Last().bDynamic)
+		{
+			// The vertex shader takes integer modes. Keep instance changes
+			// inside the supported enums before the float-to-int conversion.
+			FNode Limit;
+			Limit.Op = EOperation::RGBA;
+			Limit.Literal = FLinearColor(0.f, 0.f, 0.f, 0.f);
+			if (Remaining < SurfaceIR::TreeModeSteps || !Literal(Limit) || !Binary(EOpcode::Max))
+			{
+				return false;
+			}
+			Limit.Literal = FLinearColor(4.f, 6.f, 1.f, 1.f);
+			if (!Literal(Limit) || !Binary(EOpcode::Min))
+			{
+				return false;
+			}
+			Code.Add(uint8(EOpcode::Trunc));
 		}
 		Out = MoveTemp(Code);
 		return true;
@@ -471,9 +489,9 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 		// The selected atlas computes its own coordinates. The same
 		// color role may use a transformed ordinary image at another quality.
 		const bool bAtlasColor =
-		    Role != SurfaceIR::TreeControl && !(Role % SurfaceIR::TextureRoleCount) && Coordinates.IsSet();
+		    Role < SurfaceIR::TreeControl && !(Role % SurfaceIR::TextureRoleCount) && Coordinates.IsSet();
 		if (!bAtlasColor && Surface.Transforms[Role] != INDEX_NONE &&
-		    !Compiler.CompileTransform(Surface.Transforms[Role], Transforms[Role]))
+		    !Compiler.CompileTransform(Surface.Transforms[Role], Role == SurfaceIR::TreeControl, Transforms[Role]))
 		{
 			Error = TEXT("Invalid texture coordinate or vertex transform.");
 			return false;

@@ -389,6 +389,11 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
 	const int32 Tree = Program.Transforms[TreeControl];
+	const int32 Bend = Program.Transforms[TreeBend];
+	if (Bend != INDEX_NONE && (Tree == INDEX_NONE || !Program.Nodes.IsValidIndex(Bend)))
+	{
+		return false;
+	}
 	if (Tree != INDEX_NONE && (!Recipe || !Recipe->SupportsSpeedTree() || !Program.Nodes.IsValidIndex(Tree)))
 	{
 		return false;
@@ -1168,6 +1173,43 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 	return true;
 }
 
+// An outer quality switch can hide one input of an inner switch on
+// every device. Check the width of each alternative in the bend graph,
+// including those that no particular permutation can expose at the root.
+bool ValidBendWidths(const FProgram& Program, TConstArrayView<FSample> Values)
+{
+	const int32 Root = Program.Transforms[TreeBend];
+	if (Root == INDEX_NONE)
+	{
+		return true;
+	}
+	bool Used[MaxNodes]{};
+	Used[Root] = true;
+	for (int32 Index = Root; Index >= 0; --Index)
+	{
+		if (!Used[Index])
+		{
+			continue;
+		}
+		const FNode& Node = Program.Nodes[Index];
+		const bool bSwitch = Node.Op == EOperation::Feature || Node.Op == EOperation::Quality ||
+		                     Node.Op == EOperation::ShadingPath || Node.Op == EOperation::VirtualTexture;
+		for (int32 I = 0; I < Arity(Node.Op); ++I)
+		{
+			const int32 Input = Node.Inputs[I];
+			if (Input != INDEX_NONE)
+			{
+				if (bSwitch && Values[Input].Width != Values[Index].Width)
+				{
+					return false;
+				}
+				Used[Input] = true;
+			}
+		}
+	}
+	return true;
+}
+
 // The preceding graph pass proved all operand indices. Work is linear
 // even when many branches share the same expression.
 bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out, FString& Error)
@@ -1222,6 +1264,11 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
+	if (!ValidBendWidths(Program, Values))
+	{
+		Error = TEXT("SpeedTree bend switch inputs have different widths.");
+		return false;
+	}
 	for (int32 I = 0; I < TransformCount; ++I)
 	{
 		const int32 Root = Program.Transforms[I];
@@ -1230,7 +1277,9 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 			continue;
 		}
 		const auto& Value = Values[Root];
-		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps)
+		const int32 Extra = I == TreeControl && Value.bDynamic ? TreeModeSteps : 0;
+		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps - Extra ||
+		    (I == TreeControl && !ValidTreeControl(Value.Value)))
 		{
 			Error = TEXT("Invalid texture coordinate or vertex transform controls.");
 			return false;
@@ -1435,46 +1484,99 @@ bool ValidPanControls(const FProgram& Program, bool bSettings)
 	return true;
 }
 
-// Vertex factory choices must be finite discrete values, even when
-// a device switch hides a branch. Only the SDK's literal controls and
-// target switches are legal here. ValidGraph checked the input indices.
+// Check all branches, including those hidden on the authoring device.
+// Only scalar parameters can override a mode. Previous-frame selection
+// and the distinction between absent and zero bend are compile-time data.
 bool ValidTree(const FProgram& Program)
 {
 	const int32 Tree = Program.Transforms[TreeControl];
+	const int32 Bend = Program.Transforms[TreeBend];
 	if (Tree == INDEX_NONE)
 	{
-		return true;
+		return Bend == INDEX_NONE;
 	}
-	bool Valid[MaxNodes]{};
-	int32 Parameter = 0;
-	for (int32 I = 0; I <= Tree; ++I)
+	enum EShape : uint16
 	{
-		if (Program.NumericInputs.IsValidIndex(Parameter) && Program.NumericInputs[Parameter].Node == I)
-		{
-			++Parameter;
-			continue;
-		}
+		Geometry = 1,
+		Wind = 2,
+		Lod = 4,
+		Velocity = 8,
+		Connected = 16,
+		GeometryWind = 32,
+		LodVelocity = 64,
+		Modes = 128,
+		Bending = 256
+	};
+	uint16 Shapes[MaxNodes]{};
+	int32 Parameter = 0;
+	for (int32 I = 0; I <= FMath::Max(Tree, Bend); ++I)
+	{
+		const bool bBound = Program.NumericInputs.IsValidIndex(Parameter) && Program.NumericInputs[Parameter].Node == I;
+		Parameter += int32(bBound);
 		const FNode& Node = Program.Nodes[I];
-		if (Node.Op == EOperation::RGBA)
+		uint16& Flags = Shapes[I];
+		if (Node.Op == EOperation::Scalar)
 		{
-			Valid[I] = ValidTreeControl(Node.Literal);
+			const float Value = Node.Literal.R;
+			Flags |= ValidTreeChoice(Value, 4.f) ? Geometry : 0;
+			Flags |= ValidTreeChoice(Value, 6.f) ? Wind : 0;
+			Flags |= ValidTreeChoice(Value, 1.f) ? Lod : 0;
+			if (!bBound && (Flags & Lod))
+			{
+				Flags |= Velocity;
+				Flags |= Value == 1.f ? Connected : 0;
+			}
+		}
+		else if (!bBound && Node.Op == EOperation::RGBA)
+		{
+			Flags |= ValidTreeControl(Node.Literal) ? Modes : 0;
+			Flags |= Node.Literal == DefaultTransform(TreeBend) ? Bending : 0;
+		}
+		else if (Node.Op == EOperation::Append)
+		{
+			const uint16 A = Shapes[Node.Inputs[0]];
+			const uint16 B = Shapes[Node.Inputs[1]];
+			Flags |= (A & Geometry) && (B & Wind) ? GeometryWind : 0;
+			Flags |= (A & Lod) && (B & Velocity) ? LodVelocity : 0;
+			Flags |= (A & GeometryWind) && (B & LodVelocity) ? Modes : 0;
+			// Run also validates the RGB width and the expression budget.
+			Flags |= (B & Connected) ? Bending : 0;
 		}
 		else if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality ||
 		         Node.Op == EOperation::ShadingPath || Node.Op == EOperation::VirtualTexture)
 		{
-			Valid[I] = true;
-			for (int32 J = 0; J < Arity(Node.Op); ++J)
+			Flags = Shapes[Node.Inputs[0]];
+			for (int32 J = 1; J < Arity(Node.Op); ++J)
 			{
 				const int32 Input = Node.Inputs[J];
-				if (Input != INDEX_NONE && !Valid[Input])
+				if (Input != INDEX_NONE)
 				{
-					Valid[I] = false;
-					break;
+					Flags &= Shapes[Input];
 				}
 			}
 		}
 	}
-	return Valid[Tree];
+	return (Shapes[Tree] & Modes) && (Bend == INDEX_NONE || (Shapes[Bend] & Bending));
+}
+
+bool ValidateExpressions(const FProgram& Program, FString& Error)
+{
+	if (!ValidGraph(Program))
+	{
+		Error = TEXT("Invalid surface output or expression dependency.");
+		return false;
+	}
+	if (!ValidTree(Program))
+	{
+		Error = TEXT("Invalid SpeedTree mode, velocity or extra bend inputs.");
+		return false;
+	}
+	if (!ValidPanControls(Program, false) || !ValidPanControls(Program, true))
+	{
+		Error = TEXT("Invalid panner clock flags or loop period.");
+		return false;
+	}
+	return true;
 }
 
 bool Validate(const FProgram& Program, FString& Error)
@@ -1501,19 +1603,8 @@ bool Validate(const FProgram& Program, FString& Error)
 		}
 		return true;
 	}
-	if (!ValidGraph(Program))
+	if (!ValidateExpressions(Program, Error))
 	{
-		Error = TEXT("Invalid surface output or expression dependency.");
-		return false;
-	}
-	if (!ValidTree(Program))
-	{
-		Error = TEXT("Invalid SpeedTree geometry, wind, LOD or velocity setting.");
-		return false;
-	}
-	if (!ValidPanControls(Program, false) || !ValidPanControls(Program, true))
-	{
-		Error = TEXT("Invalid panner clock flags or loop period.");
 		return false;
 	}
 	FValues Values;
@@ -1722,11 +1813,12 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel, FValues& Out, FString& Error)
 {
 	const auto Permutation = Target.Permutation(QualityLevel);
-	if (!Permutation.Feature || !ValidBindings(Program) || !ValidGraph(Program))
+	if (!Permutation.Feature || !ValidMaps(Program, LibrarySurface(Program)) || !ValidAtlases(Program) ||
+	    !ValidBindings(Program))
 	{
 		Error = TEXT("The requested surface permutation cannot be evaluated.");
 		return false;
 	}
-	return Run(Program, Permutation, Out, Error);
+	return ValidateExpressions(Program, Error) && Run(Program, Permutation, Out, Error);
 }
 } // namespace ModContent::SurfaceIR

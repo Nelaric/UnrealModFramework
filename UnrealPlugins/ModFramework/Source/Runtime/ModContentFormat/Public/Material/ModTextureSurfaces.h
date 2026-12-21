@@ -37,8 +37,14 @@ inline constexpr int32 MaxUVChannels = 4;
 inline constexpr int32 UIUVChannels = 2;
 /// Geometry, wind quality, LOD mode and previous-frame wind selection.
 inline constexpr int32 TreeControl = UVSourceStart + MaxUVChannels * TextureRoleCount;
-/// Texture coordinate controls followed by the vertex offset selector.
-inline constexpr int32 TransformCount = TreeControl + 1;
+/// World-space bend vector with a separate connected-input flag.
+inline constexpr int32 TreeBend = TreeControl + 1;
+/// All SpeedTree parameters supplied by the generated host shader.
+inline constexpr uint32 TreeControls = (1u << TreeControl) | (1u << TreeBend);
+/// Texture coordinate controls followed by the vertex offset controls.
+inline constexpr int32 TransformCount = TreeBend + 1;
+/// Two vector constants, two range operations and a truncation.
+inline constexpr int32 TreeModeSteps = 5;
 /// Threshold baked into the native SpeedTree billboard expression.
 inline constexpr float TreeBillboardThreshold = 0.9f;
 /// Each UV group is ordered by color, normal and packed masks.
@@ -49,7 +55,8 @@ inline constexpr const TCHAR* TransformParameters[] = {
     TEXT("UMF_ColorLoop2"), TEXT("UMF_NormalLoop2"), TEXT("UMF_MasksLoop2"), TEXT("UMF_ColorUV0"),
     TEXT("UMF_NormalUV0"),  TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),
     TEXT("UMF_MasksUV1"),   TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),  TEXT("UMF_MasksUV2"),
-    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),   TEXT("UMF_SpeedTree")};
+    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),   TEXT("UMF_SpeedTree"),
+    TEXT("UMF_TreeBend")};
 
 /** @brief Finds a velocity and clock flag vector.
  * @param Pan Zero-based panner in the coordinate expression.
@@ -71,14 +78,24 @@ inline constexpr int32 PanSettingsIndex(int32 Pan, int32 Role)
 	return PanMotionIndex(Pan, Role) + TextureRoleCount;
 }
 
+/** @brief Tests one default SpeedTree selector.
+ * @param Value Numeric value from the authored node or parameter.
+ * @param Maximum Last valid UE enum entry.
+ * @return True for a finite integral option in range.
+ */
+inline bool ValidTreeChoice(float Value, float Maximum)
+{
+	return Value >= 0.f && Value <= Maximum && Value == FMath::FloorToFloat(Value);
+}
+
 /** @brief Checks the installed SpeedTree node's discrete inputs.
  * @param Value Geometry, wind, LOD and accurate velocity values.
  * @return True when every lane is a valid UE 5.6 selection.
  */
 inline bool ValidTreeControl(const FLinearColor& Value)
 {
-	const auto Choice = [](float X, float Max) { return X >= 0.f && X <= Max && X == FMath::FloorToFloat(X); };
-	return Choice(Value.R, 4.f) && Choice(Value.G, 6.f) && Choice(Value.B, 1.f) && Choice(Value.A, 1.f);
+	return ValidTreeChoice(Value.R, 4.f) && ValidTreeChoice(Value.G, 6.f) && ValidTreeChoice(Value.B, 1.f) &&
+	       ValidTreeChoice(Value.A, 1.f);
 }
 
 /** @brief Finds the weight vector for a particular sample.
@@ -100,7 +117,7 @@ inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
 inline constexpr uint32 TransformMask(uint8 Roles, int32 Channels, uint8 Samplers)
 {
 	static_assert(TransformCount <= 32);
-	uint32 Mask = (Samplers & TreeSampler) ? (1u << TreeControl) : 0;
+	uint32 Mask = (Samplers & TreeSampler) ? TreeControls : 0;
 	const bool bAtlas = (Samplers & AtlasSampler) != 0;
 	const int32 Limit = UVWeightIndex(Channels, 0);
 	for (int32 I = 0; I < TreeControl && I < Limit; ++I)
