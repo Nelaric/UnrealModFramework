@@ -11,32 +11,35 @@
 /// Stable host shader permutations shared across SDK and game.
 namespace ModContent::SurfaceIR
 {
-/// Recipe ID followed by the low and high bytes of the shader flags.
-inline constexpr int32 SurfaceSelectorSize = 3;
+/// Recipe ID followed by three bytes of little-endian flags.
+inline constexpr int32 SurfaceSelectorSize = 4;
 
 /** @brief Encodes the same selector for the SDK and host catalog.
  * @param Recipe One-based material library index.
  * @param Flags Sampler and render state flags.
  * @param Out Receives the platform-independent selector bytes.
  */
-inline constexpr void WriteSurfaceSelector(uint8 Recipe, uint16 Flags, uint8 (&Out)[SurfaceSelectorSize])
+inline constexpr void WriteSurfaceSelector(uint8 Recipe, uint32 Flags, uint8 (&Out)[SurfaceSelectorSize])
 {
 	Out[0] = Recipe;
 	Out[1] = uint8(Flags);
 	Out[2] = uint8(Flags >> 8);
+	Out[3] = uint8(Flags >> 16);
 }
 
 /** @brief Reads sampler and render state flags in wire order.
  * @param Selector Validated buffer of SurfaceSelectorSize bytes.
  * @return The combined flags before checking the selected recipe.
  */
-inline constexpr uint16 SurfaceFlags(const uint8* Selector)
+inline constexpr uint32 SurfaceFlags(const uint8* Selector)
 {
-	return uint16(Selector[1]) | (uint16(Selector[2]) << 8);
+	return uint32(Selector[1]) | (uint32(Selector[2]) << 8) | (uint32(Selector[3]) << 16);
 }
 
-/// Bit above the four virtual roles for a curve atlas color lookup.
-inline constexpr uint8 AtlasSampler = 16;
+/// The first color lookup uses a curve atlas.
+inline constexpr uint16 AtlasSampler = 512;
+/// A second color sample provides the emissive input.
+inline constexpr uint16 EmissionSampler = 1024;
 /// Host vector supplying the atlas time and normalized row position.
 inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
@@ -49,30 +52,35 @@ inline constexpr uint8 CoverageSampler = 128;
 /// Native alpha-to-coverage state for a masked surface shader.
 inline constexpr uint16 AlphaToCoverage = 256;
 /// An opaque program retains mask inputs for its masked descendants.
-inline constexpr uint16 InactiveMask = 512;
+inline constexpr uint32 InactiveMask = 65536;
 /// Both opacity inputs are available for unlit instance overrides.
-inline constexpr uint16 BlendInputs = 1024;
+inline constexpr uint32 BlendInputs = 131072;
+/// Transparent opacity reads the separate emissive sample alpha.
+inline constexpr uint32 OpacityEmission = 262144;
 /// The transparent shader multiplies opacity by the color texture alpha.
 inline constexpr uint16 OpacitySample = 2048;
 /// Draw the transparent version before depth of field.
 inline constexpr uint16 OpacityBeforeDOF = 4096;
 /// The base and emissive expressions have independent roots.
 inline constexpr uint16 LightingInputs = 8192;
-/// Base color uses the shared color texture.
+/// Base color uses a texture sample.
 inline constexpr uint16 BaseColorSample = 16384;
-/// Emissive uses the shared color texture.
+/// Emissive uses a texture sample.
 inline constexpr uint16 EmissiveSample = 32768;
 /// Graph metadata excluded from cooked sampler selectors.
-inline constexpr uint16 GraphFlags =
-    InactiveMask | BlendInputs | OpacitySample | OpacityBeforeDOF | LightingInputs | BaseColorSample | EmissiveSample;
-/// Color, normal, packed ORM and opacity have independent coordinates.
-inline constexpr int32 TextureRoleCount = 4;
+inline constexpr uint32 GraphFlags = InactiveMask | BlendInputs | OpacityEmission | OpacitySample | OpacityBeforeDOF |
+                                     LightingInputs | BaseColorSample | EmissiveSample;
+/// Color, normal, ORM, coverage and emission have independent coordinates.
+inline constexpr int32 TextureRoleCount = 5;
 /// Binding index for the separate opacity texture.
 inline constexpr int32 CoverageRole = 3;
+/// Binding index for an independent emissive color sample.
+inline constexpr int32 EmissionRole = 4;
 /// Low bits select the virtual texture roles in binding order.
 inline constexpr uint8 VirtualRoles = (1u << TextureRoleCount) - 1;
 /// Highest mask considered by the package generator.
-inline constexpr uint16 LastSamplerMask = AlphaToCoverage | CoverageSampler | TreeSampler | AtlasSampler | VirtualRoles;
+inline constexpr uint16 LastSamplerMask =
+    EmissionSampler | AlphaToCoverage | CoverageSampler | TreeSampler | AtlasSampler | VirtualRoles;
 /// Independent clock-driven offsets for one texture read.
 inline constexpr int32 MaxUVPans = 2;
 /// First group of raw XY and unmirrored ZW weights by UV channel.
@@ -95,7 +103,7 @@ inline constexpr int32 MaskWeights = TreeFacing + 1;
 inline constexpr int32 MaskTarget = MaskWeights + 1;
 /// Interpolation alpha, target offset, output gain and output offset.
 inline constexpr int32 MaskSettings = MaskTarget + 1;
-/// Selects the ORM sample as the source instead of the color sample.
+/// Selects ORM in R or emission in G as the mask source.
 inline constexpr int32 PackedMask = MaskSettings + 1;
 /// Controls used by generated shaders for textured opacity masks.
 inline constexpr uint64 MaskControls = (1ull << MaskWeights) | (1ull << MaskTarget) | (1ull << MaskSettings);
@@ -105,7 +113,7 @@ inline constexpr int32 TransformRootCount = PackedMask + 1;
 inline constexpr int32 MaskClip = TransformRootCount;
 /// Lit emission RGB and a flag for multiplying by the color sample.
 inline constexpr int32 LitEmission = MaskClip + 1;
-/// Selects the original sample or the uniform tint for the active color.
+/// Selects the primary sample or the alternate tint for the active shader.
 inline constexpr int32 TintSample = LitEmission + 1;
 /// Input vectors supplied by the lighting part of a generated shader.
 inline constexpr uint64 LightingControls = (1ull << LitEmission) | (1ull << TintSample);
@@ -119,18 +127,20 @@ inline constexpr int32 TreeModeSteps = 5;
 inline constexpr float TreeBillboardThreshold = 0.9f;
 /// Each UV group follows texture binding order.
 inline constexpr const TCHAR* TransformParameters[] = {
-    TEXT("UMF_ColorUV"),     TEXT("UMF_NormalUV"),     TEXT("UMF_MasksUV"),    TEXT("UMF_CoverageUV"),
-    TEXT("UMF_ColorPan"),    TEXT("UMF_NormalPan"),    TEXT("UMF_MasksPan"),   TEXT("UMF_CoveragePan"),
-    TEXT("UMF_ColorLoop"),   TEXT("UMF_NormalLoop"),   TEXT("UMF_MasksLoop"),  TEXT("UMF_CoverageLoop"),
-    TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"),   TEXT("UMF_MasksPan2"),  TEXT("UMF_CoveragePan2"),
-    TEXT("UMF_ColorLoop2"),  TEXT("UMF_NormalLoop2"),  TEXT("UMF_MasksLoop2"), TEXT("UMF_CoverageLoop2"),
-    TEXT("UMF_ColorUV0"),    TEXT("UMF_NormalUV0"),    TEXT("UMF_MasksUV0"),   TEXT("UMF_CoverageUV0"),
-    TEXT("UMF_ColorUV1"),    TEXT("UMF_NormalUV1"),    TEXT("UMF_MasksUV1"),   TEXT("UMF_CoverageUV1"),
-    TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),    TEXT("UMF_MasksUV2"),   TEXT("UMF_CoverageUV2"),
-    TEXT("UMF_ColorUV3"),    TEXT("UMF_NormalUV3"),    TEXT("UMF_MasksUV3"),   TEXT("UMF_CoverageUV3"),
-    TEXT("UMF_SpeedTree"),   TEXT("UMF_TreeBend"),     TEXT("UMF_TreeFacing"), TEXT("UMF_MaskWeights"),
-    TEXT("UMF_MaskTarget"),  TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask"), TEXT("UMF_MaskClip"),
-    TEXT("UMF_LitEmission"), TEXT("UMF_TintSample")};
+    TEXT("UMF_ColorUV"),       TEXT("UMF_NormalUV"),     TEXT("UMF_MasksUV"),      TEXT("UMF_CoverageUV"),
+    TEXT("UMF_EmissionUV"),    TEXT("UMF_ColorPan"),     TEXT("UMF_NormalPan"),    TEXT("UMF_MasksPan"),
+    TEXT("UMF_CoveragePan"),   TEXT("UMF_EmissionPan"),  TEXT("UMF_ColorLoop"),    TEXT("UMF_NormalLoop"),
+    TEXT("UMF_MasksLoop"),     TEXT("UMF_CoverageLoop"), TEXT("UMF_EmissionLoop"), TEXT("UMF_ColorPan2"),
+    TEXT("UMF_NormalPan2"),    TEXT("UMF_MasksPan2"),    TEXT("UMF_CoveragePan2"), TEXT("UMF_EmissionPan2"),
+    TEXT("UMF_ColorLoop2"),    TEXT("UMF_NormalLoop2"),  TEXT("UMF_MasksLoop2"),   TEXT("UMF_CoverageLoop2"),
+    TEXT("UMF_EmissionLoop2"), TEXT("UMF_ColorUV0"),     TEXT("UMF_NormalUV0"),    TEXT("UMF_MasksUV0"),
+    TEXT("UMF_CoverageUV0"),   TEXT("UMF_EmissionUV0"),  TEXT("UMF_ColorUV1"),     TEXT("UMF_NormalUV1"),
+    TEXT("UMF_MasksUV1"),      TEXT("UMF_CoverageUV1"),  TEXT("UMF_EmissionUV1"),  TEXT("UMF_ColorUV2"),
+    TEXT("UMF_NormalUV2"),     TEXT("UMF_MasksUV2"),     TEXT("UMF_CoverageUV2"),  TEXT("UMF_EmissionUV2"),
+    TEXT("UMF_ColorUV3"),      TEXT("UMF_NormalUV3"),    TEXT("UMF_MasksUV3"),     TEXT("UMF_CoverageUV3"),
+    TEXT("UMF_EmissionUV3"),   TEXT("UMF_SpeedTree"),    TEXT("UMF_TreeBend"),     TEXT("UMF_TreeFacing"),
+    TEXT("UMF_MaskWeights"),   TEXT("UMF_MaskTarget"),   TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask"),
+    TEXT("UMF_MaskClip"),      TEXT("UMF_LitEmission"),  TEXT("UMF_TintSample")};
 
 /** @brief Checks the UE opacity mask clip interval.
  * @param Value Material property before shader literal formatting.
@@ -152,7 +162,7 @@ inline bool ValidTreeThreshold(float Value)
 
 /** @brief Finds a velocity and clock flag vector.
  * @param Pan Zero-based panner in the coordinate expression.
- * @param Role Color, normal or packed masks.
+ * @param Role Texture role in shader binding order.
  * @return Index in TransformParameters.
  */
 inline constexpr int32 PanMotionIndex(int32 Pan, int32 Role)
@@ -162,7 +172,7 @@ inline constexpr int32 PanMotionIndex(int32 Pan, int32 Role)
 
 /** @brief Finds the scale and period of a panner.
  * @param Pan Zero-based panner in the coordinate expression.
- * @param Role Color, normal or packed masks.
+ * @param Role Texture role in shader binding order.
  * @return Index in TransformParameters.
  */
 inline constexpr int32 PanSettingsIndex(int32 Pan, int32 Role)
@@ -192,7 +202,7 @@ inline bool ValidTreeControl(const FLinearColor& Value)
 
 /** @brief Finds the weight vector for a particular sample.
  * @param Channel Zero-based UV set.
- * @param Role Color, normal or packed masks.
+ * @param Role Texture role in shader binding order.
  * @return Index in TransformParameters.
  */
 inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
@@ -218,7 +228,7 @@ inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint16 Sample
 	if (bMasked && (Roles & 1))
 	{
 		Mask |= MaskControls;
-		if ((Roles & 4) && !(Samplers & CoverageSampler))
+		if ((Roles & (4 | (1u << EmissionRole))) && !(Samplers & CoverageSampler))
 		{
 			Mask |= 1ull << PackedMask;
 		}
@@ -333,9 +343,10 @@ struct FTextureSurface
 	 * @param Samplers Selected sampler and shader flags.
 	 * @return Roles backed by physical texture bindings.
 	 */
-	constexpr uint8 ActiveRoles(uint16 Samplers) const
+	constexpr uint8 ActiveRoles(uint32 Samplers) const
 	{
-		return TextureRoles() | (uint8(bool(Samplers & CoverageSampler)) << CoverageRole);
+		return TextureRoles() | (uint8(bool(Samplers & CoverageSampler)) << CoverageRole) |
+		       (uint8(bool(Samplers & EmissionSampler)) << EmissionRole);
 	}
 
 	/** @brief Counts UV sets available across the recipe's shaders.
@@ -368,17 +379,31 @@ struct FTextureSurface
 	 * @param Roles Selected sampler, vertex and render state flags.
 	 * @return True if all requested slots belong to this recipe.
 	 */
+	constexpr bool SupportsBindings(uint16 Roles) const
+	{
+		return (!(Roles & AlphaToCoverage) || (!bUI && Blend == ESurfaceBlend::Masked)) &&
+		       (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
+		       (!(Roles & TreeSampler) || SupportsSpeedTree()) &&
+		       (!(Roles & EmissionSampler) || (bHasTexture && !bUI && !bParticle && !bParticleOpacity)) &&
+		       !(Roles & ~(ActiveRoles(Roles) | AtlasSampler | TreeSampler | CoverageSampler | AlphaToCoverage |
+		                   EmissionSampler)) &&
+		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
+	}
+
+	/** @brief Checks a physical shader after unused samples are removed.
+	 * @param Roles Device sampler and shader flags.
+	 * @return True if the host should cook this permutation.
+	 */
 	constexpr bool SupportsSamplerMask(uint16 Roles) const
 	{
 		if (Roles == TransformedSampler)
 		{
 			return bHasTexture || bLit || Blend == ESurfaceBlend::Masked;
 		}
-		return (!(Roles & AlphaToCoverage) || (!bUI && Blend == ESurfaceBlend::Masked)) &&
-		       (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
-		       (!(Roles & TreeSampler) || SupportsSpeedTree()) &&
-		       !(Roles & ~(ActiveRoles(Roles) | AtlasSampler | TreeSampler | CoverageSampler | AlphaToCoverage)) &&
-		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
+		// Unlit shaders need two colors only when the base sample
+		// also supplies opacity or mask coverage.
+		return SupportsBindings(Roles) &&
+		       (!(Roles & EmissionSampler) || bLit || (bSampleAlpha && !(Roles & CoverageSampler)));
 	}
 };
 
@@ -614,7 +639,7 @@ inline uint8 FindTextureSurface(const FTextureSurface& Requested)
  * @param Flags Blend inputs stored with the validated graph.
  * @return One-based recipe ID or zero when the inputs are incompatible.
  */
-inline uint8 SurfacePermutation(const FTextureSurface& Source, ESurfaceBlend Blend, bool bTwoSided, uint16 Flags)
+inline uint8 SurfacePermutation(const FTextureSurface& Source, ESurfaceBlend Blend, bool bTwoSided, uint32 Flags)
 {
 	const bool bBoth = (Flags & BlendInputs) != 0;
 	if (!bBoth && UsesOpacity(Source.Blend) != UsesOpacity(Blend))

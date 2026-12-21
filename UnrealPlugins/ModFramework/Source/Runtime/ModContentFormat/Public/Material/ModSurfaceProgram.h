@@ -317,6 +317,8 @@ struct FProgram
 	FTextureInput ORM;
 	/// Optional linear texture used only for opacity masking.
 	FTextureInput Coverage;
+	/// Separate color texture sampled by the emissive expression.
+	FTextureInput Emission;
 	/// Global vector input name including its number, empty for a literal.
 	FString ColorParameter;
 	/// Global scalar input name including its number, empty for a literal.
@@ -342,7 +344,7 @@ struct FProgram
 	float ClipValue = DefaultMaskClip;
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
-	/// Color, normal, ORM and coverage choices in shader binding order.
+	/// Color, normal, ORM, coverage and emission choices in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
 	/** @brief Tests for separate base color and emission inputs.
@@ -376,13 +378,33 @@ struct FProgram
 		return Root.Op != EOperation::RGB || Root.Literal.R != 0.f || Root.Literal.G != 0.f || Root.Literal.B != 0.f;
 	}
 
-	/** @brief Detects a color sample needed only by another input.
-	 * @return True if the active tint must bypass the shared texture.
+	/** @brief Tests whether emission can occupy the shader's only color slot.
+	 * @return True when the active unlit shader never reads the base map.
 	 */
-	bool UsesUniformTint() const
+	bool UsesEmissionOnly() const
+	{
+		const auto* Recipe = HasEmissionTexture() ? TextureSurface(Template[0]) : nullptr;
+		if (!Recipe || Recipe->bLit)
+		{
+			return false;
+		}
+		if (Recipe->Blend == ESurfaceBlend::Masked)
+		{
+			// An unlit shader has no ORM. An explicit channel selection
+			// here always refers to the independent emission sample.
+			return HasCoverageTexture() || Transforms[PackedMask] != INDEX_NONE;
+		}
+		return !Recipe->bSampleAlpha || (DeclaredFlags() & OpacityEmission) != 0;
+	}
+
+	/** @brief Detects an active color that bypasses the primary sample.
+	 * @return True for a uniform tint or separately sampled unlit emission.
+	 */
+	bool BypassesPrimaryColor() const
 	{
 		return HasLightingInputs() && Kind == EKind::AdditiveTexture &&
-		       !(DeclaredFlags() & (UsesBaseColor() ? BaseColorSample : EmissiveSample));
+		       (!(DeclaredFlags() & (UsesBaseColor() ? BaseColorSample : EmissiveSample)) ||
+		        (HasEmissionTexture() && !UsesBaseColor() && !UsesEmissionOnly()));
 	}
 
 	/** @brief Tests whether the program retains both alpha roots.
@@ -412,6 +434,17 @@ struct FProgram
 		{
 			return INDEX_NONE;
 		}
+		if (UsesEmissionOnly())
+		{
+			if (Index == PackedMask || (Index < TreeControl && Index % TextureRoleCount == EmissionRole))
+			{
+				return INDEX_NONE;
+			}
+			if (Index < TreeControl && Index % TextureRoleCount == 0)
+			{
+				return Transforms[Index + EmissionRole];
+			}
+		}
 		return Transforms[Index];
 	}
 
@@ -420,7 +453,7 @@ struct FProgram
 	 */
 	bool HasTransforms() const
 	{
-		if (UsesLitEmission() || UsesUniformTint() || (!HasInactiveMask() && ClipValue != DefaultMaskClip))
+		if (UsesLitEmission() || BypassesPrimaryColor() || (!HasInactiveMask() && ClipValue != DefaultMaskClip))
 		{
 			return true;
 		}
@@ -437,7 +470,7 @@ struct FProgram
 	/** @brief Reads the library template flags, including render state.
 	 * @return Zero for an engine template.
 	 */
-	uint16 DeclaredFlags() const
+	uint32 DeclaredFlags() const
 	{
 		return Template.Num() == SurfaceSelectorSize ? SurfaceFlags(Template.GetData()) : 0;
 	}
@@ -448,6 +481,14 @@ struct FProgram
 	bool HasCoverageTexture() const
 	{
 		return (DeclaredFlags() & CoverageSampler) != 0;
+	}
+
+	/** @brief Tests for two independent color samples.
+	 * @return True when emission has its own texture and coordinates.
+	 */
+	bool HasEmissionTexture() const
+	{
+		return (DeclaredFlags() & EmissionSampler) != 0;
 	}
 
 	/** @brief Identifies the default color sampler in the wire header.
@@ -483,7 +524,7 @@ struct FProgram
 	}
 
 	/** @brief Returns a binding without copying parameter or path strings.
-	 * @param Role Color, normal, ORM or coverage slot.
+	 * @param Role Color, normal, ORM, coverage or emission slot.
 	 * @param Option Zero for the default or a one-based alternative.
 	 * @pre The role and option must be within the decoded tables.
 	 * @return View valid while the program remains unchanged.
@@ -500,23 +541,28 @@ struct FProgram
 		{
 			return {TexturePath, TextureParameter, TextureIndex, bVirtual, Atlas};
 		}
-		const FTextureInput& Input = Role == 1 ? Normal : Role == CoverageRole ? Coverage : ORM;
+		const FTextureInput& Input = Role == 1              ? Normal
+		                             : Role == CoverageRole ? Coverage
+		                             : Role == EmissionRole ? Emission
+		                                                    : ORM;
 		return {Input.Path, Input.Parameter, Input.Index, bVirtual, {}};
 	}
 
 	/** @brief Resolves one sample in a validated program.
-	 * @param Role Color, normal, ORM or coverage slot.
+	 * @param Role Color, normal, ORM, coverage or emission slot.
 	 * @param Permutation Active target pins for this map.
 	 * @return Binding of the texture actually sampled.
 	 */
 	FTextureView SelectTexture(int32 Role, const FPermutation& Permutation) const
 	{
-		if (Role == CoverageRole && HasInactiveMask())
+		const bool bEmissionOnly = UsesEmissionOnly();
+		if ((Role == CoverageRole && HasInactiveMask()) || (Role == EmissionRole && bEmissionOnly))
 		{
 			static const FString Empty;
 			return {Empty, Empty, INDEX_NONE, false, {}};
 		}
-		return Texture(Role, Routes[Role].Choice.At(Permutation));
+		const int32 Source = !Role && bEmissionOnly ? EmissionRole : Role;
+		return Texture(Source, Routes[Source].Choice.At(Permutation));
 	}
 
 	/** @brief Resolves the shader owner for the selected sample bindings.
@@ -535,6 +581,10 @@ struct FProgram
 		if (!HasInactiveMask() && HasCoverageTexture())
 		{
 			Mask |= CoverageSampler;
+		}
+		if (HasEmissionTexture() && !UsesEmissionOnly())
+		{
+			Mask |= EmissionSampler;
 		}
 		if (Pins.bVirtualTexturing)
 		{

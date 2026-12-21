@@ -32,6 +32,8 @@ struct FSurfaceNamePatch
 		Masks,
 		/// Independent linear opacity mask texture.
 		Coverage,
+		/// Independent emissive color texture.
+		Emission,
 		/// Number of recognized shader inputs.
 		RoleCount
 	};

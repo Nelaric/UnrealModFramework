@@ -125,8 +125,9 @@ bool ReadName(FCursor& Reader, FStringView Platform, bool& bPlatform)
 // Avoid interning strings from the export during discovery.
 void FindInputNames(TConstArrayView<uint8> Bytes, FMaterialBlock& Block, SurfaceIR::EKind Kind)
 {
-	const FStringView Expected[] = {TEXT("Color"),      TEXT("Roughness"), FSurfaceNamePatch::SampleName(Kind),
-	                                TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage")};
+	const FStringView Expected[] = {TEXT("Color"),       TEXT("Roughness"), FSurfaceNamePatch::SampleName(Kind),
+	                                TEXT("UMF_Normal"),  TEXT("UMF_Masks"), TEXT("UMF_Coverage"),
+	                                TEXT("UMF_Emission")};
 	static_assert(UE_ARRAY_COUNT(Expected) == FSurfaceNamePatch::RoleCount);
 	FCursor Reader{Bytes, Block.NameStart + int32(sizeof(int32))};
 	for (int32 Index = 0; Index < Block.NameCount; ++Index)
