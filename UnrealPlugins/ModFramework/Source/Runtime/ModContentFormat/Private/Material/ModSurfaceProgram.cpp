@@ -260,7 +260,7 @@ bool WriteSymbol(FMemoryWriter& Writer, const FString& Value)
 }
 
 // Indices belong to the source material. A host cook can enumerate
-// textures in a different order, even for the same three sample roles.
+// textures in a different order, even for the same sample roles.
 const FTextureSurface* LibrarySurface(const FProgram& Program)
 {
 	const auto* Recipe = Program.Template.Num() == SurfaceSelectorSize ? TextureSurface(Program.Template[0]) : nullptr;
@@ -286,15 +286,17 @@ const FTextureSurface* LibrarySurface(const FProgram& Program)
 
 // All alternatives live in a single UE cache. Two parameters may use
 // the same default texture, but a name must identify one global binding
-// and a physical texture cannot change sampler role.
-bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe)
+// and a physical texture cannot change sampler type.
+bool ValidTextureTable(const FProgram& Program, const FTextureSurface& Recipe)
 {
 	if (Program.Kind != EKind::AdditiveTexture || !Recipe.bHasTexture || Program.NumericInputs.Num() > MaxNumericInputs)
 	{
 		return false;
 	}
-	const bool Enabled[] = {true, Recipe.bNormal, Recipe.bORM, Program.HasCoverageTexture()};
-	const TCHAR* Fallback[] = {TEXT("LinearColor"), TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage")};
+	const bool Enabled[] = {true, Recipe.bNormal, Recipe.bORM, Program.HasCoverageTexture(),
+	                        Program.HasEmissionTexture()};
+	const TCHAR* Fallback[] = {TEXT("LinearColor"), TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage"),
+	                           TEXT("UMF_Emission")};
 	static_assert(UE_ARRAY_COUNT(Enabled) == TextureRoleCount && UE_ARRAY_COUNT(Fallback) == TextureRoleCount);
 	struct FIdentity
 	{
@@ -307,6 +309,7 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 	TMap<FString, FIdentity> Textures;
 	TSet<int32> Ordinals;
 	TSet<FString> Names;
+	bool bPrimaryLiteral = false;
 	Names.Add(TEXT("Color"));
 	for (const auto& Input : Program.NumericInputs)
 	{
@@ -336,7 +339,9 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 			{
 				return false;
 			}
-			const FIdentity Key{Role, Binding.Index, Binding.Atlas.Height, Binding.bVirtual};
+			// Two color parameters may share a default image while their
+			// UVs and overrides remain independent.
+			const FIdentity Key{Role == EmissionRole ? 0 : Role, Binding.Index, Binding.Atlas.Height, Binding.bVirtual};
 			if (const auto* Existing = Textures.Find(Binding.Path))
 			{
 				if (*Existing != Key)
@@ -388,7 +393,14 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 		}
 		if (bLiteral)
 		{
-			if (Names.Contains(Fallback[Role]))
+			// An unlit child may bind a literal emissive map in the
+			// primary slot. Its fallback name must stay unambiguous.
+			if (Role == 0)
+			{
+				bPrimaryLiteral = true;
+			}
+			if (Names.Contains(Fallback[Role]) || (Role == EmissionRole && !Recipe.bNormal && !Recipe.bORM &&
+			                                       !bPrimaryLiteral && Names.Contains(Fallback[0])))
 			{
 				return false;
 			}
@@ -415,11 +427,13 @@ bool FullCoverage(const FProgram& Program, int32 Alpha)
 
 bool ValidSurfaceInputs(const FProgram& Program)
 {
-	const uint16 Flags = Program.DeclaredFlags();
-	const uint16 Samples = Flags & (BaseColorSample | EmissiveSample);
+	const uint32 Flags = Program.DeclaredFlags();
+	const uint32 Samples = Flags & (BaseColorSample | EmissiveSample);
 	const bool bLighting = Program.HasLightingInputs();
 	const bool bBlend = Program.HasBlendInputs();
-	if ((!bLighting &&
+	if ((Program.HasEmissionTexture() && Samples != (BaseColorSample | EmissiveSample)) ||
+	    ((Flags & OpacityEmission) && (!Program.HasEmissionTexture() || !(Flags & OpacitySample))) ||
+	    (!bLighting &&
 	     (Samples || Program.AlternateColor != INDEX_NONE || Program.AlternateLightingAlpha != INDEX_NONE)) ||
 	    (!bBlend && (Program.AlternateAlpha != INDEX_NONE || (Flags & (OpacitySample | OpacityBeforeDOF)))))
 	{
@@ -479,12 +493,17 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	{
 		// The sampler source is fixed at authoring time. It must not
 		// become an instance parameter or select a missing texture.
-		if (!Recipe || Recipe->Blend != ESurfaceBlend::Masked || !Recipe->bORM || !Recipe->bSampleAlpha ||
+		if (!Recipe || Recipe->Blend != ESurfaceBlend::Masked || !Recipe->bSampleAlpha ||
 		    Program.HasCoverageTexture() || !Program.Nodes.IsValidIndex(Packed) ||
 		    Program.Nodes[Packed].Op != EOperation::RGBA ||
-		    Program.Nodes[Packed].Literal != FLinearColor(1.f, 0.f, 0.f, 0.f) ||
 		    Program.NumericInputs.ContainsByPredicate([Packed](const FNumericInput& Input)
 		                                              { return Input.Node == Packed; }))
+		{
+			return false;
+		}
+		const FLinearColor& Source = Program.Nodes[Packed].Literal;
+		if (!(Recipe->bORM && Source == FLinearColor(1.f, 0.f, 0.f, 0.f)) &&
+		    !(Program.HasEmissionTexture() && Source == FLinearColor(0.f, 1.f, 0.f, 0.f)))
 		{
 			return false;
 		}
@@ -557,46 +576,15 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 			return false;
 		}
 	}
-	if (Program.HasTextureSwitch())
+	if (Recipe && Recipe->bHasTexture)
 	{
-		return Recipe && ValidTextureSwitches(Program, *Recipe);
+		return ValidTextureTable(Program, *Recipe);
 	}
-	const bool bNormal = Recipe && Recipe->bNormal;
-	const bool bORM = Recipe && Recipe->bORM;
-	const int32 Count = 1 + int32(bNormal) + int32(bORM) + int32(Program.HasCoverageTexture());
-	if (Program.TextureIndex < 0 || Program.TextureIndex >= Count)
-	{
-		return false;
-	}
-	TSet<FString> Paths;
-	TSet<FString> Names;
-	Paths.Add(Program.TexturePath);
-	Names.Add(Program.TextureParameter.IsEmpty() ? FString(TEXT("LinearColor")) : Program.TextureParameter);
-	uint32 Used = 1u << Program.TextureIndex;
-	const auto Check = [&](const FTextureInput& Map, bool bExpected, const TCHAR* Original)
-	{
-		if (!bExpected)
-		{
-			return Map.Index == INDEX_NONE && Map.Path.IsEmpty() && Map.Parameter.IsEmpty();
-		}
-		const FString Name = Map.Parameter.IsEmpty() ? FString(Original) : Map.Parameter;
-		if (Map.Index < 0 || Map.Index >= Count || (Used & (1u << Map.Index)) || !ValidTexturePath(Map.Path) ||
-		    !ValidParameter(Name) || Paths.Contains(Map.Path) || Names.Contains(Name) || Name == TEXT("Color"))
-		{
-			return false;
-		}
-		Paths.Add(Map.Path);
-		Names.Add(Name);
-		Used |= 1u << Map.Index;
-		return true;
-	};
-	if (!Check(Program.Normal, bNormal, TEXT("UMF_Normal")) || !Check(Program.ORM, bORM, TEXT("UMF_Masks")) ||
-	    !Check(Program.Coverage, Program.HasCoverageTexture(), TEXT("UMF_Coverage")))
-	{
-		return false;
-	}
-	return Count == 1 || !Program.NumericInputs.ContainsByPredicate([&](const FNumericInput& Input)
-	                                                                { return Names.Contains(Input.Name); });
+	// Direct engine templates and solid colors have no auxiliary cache.
+	const auto Empty = [](const FTextureInput& Map)
+	{ return Map.Index == INDEX_NONE && Map.Path.IsEmpty() && Map.Parameter.IsEmpty(); };
+	return !Program.HasTextureSwitch() && Program.TextureIndex == 0 && Empty(Program.Normal) && Empty(Program.ORM) &&
+	       Empty(Program.Coverage) && Empty(Program.Emission);
 }
 
 bool WriteMaps(FMemoryWriter& Writer, const FProgram& Program)
@@ -615,7 +603,8 @@ bool WriteMaps(FMemoryWriter& Writer, const FProgram& Program)
 		return WriteSymbol(Writer, Map.Path) && WriteSymbol(Writer, Map.Parameter);
 	};
 	return (!Recipe->bNormal || Write(Program.Normal)) && (!Recipe->bORM || Write(Program.ORM)) &&
-	       (!Program.HasCoverageTexture() || Write(Program.Coverage));
+	       (!Program.HasCoverageTexture() || Write(Program.Coverage)) &&
+	       (!Program.HasEmissionTexture() || Write(Program.Emission));
 }
 
 bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
@@ -632,7 +621,8 @@ bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
 		return ReadSymbol(Reader, Map.Path, true) && ReadSymbol(Reader, Map.Parameter);
 	};
 	return (!Recipe->bNormal || Read(Program.Normal)) && (!Recipe->bORM || Read(Program.ORM)) &&
-	       (!Program.HasCoverageTexture() || Read(Program.Coverage)) && !Reader.IsError();
+	       (!Program.HasCoverageTexture() || Read(Program.Coverage)) &&
+	       (!Program.HasEmissionTexture() || Read(Program.Emission)) && !Reader.IsError();
 }
 
 enum class ESampleMode : uint8
@@ -1752,11 +1742,12 @@ bool Validate(const FProgram& Program, FString& Error)
 {
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	const bool bTemplate = bLibrary ? Recipe && !(Program.DeclaredFlags() & (TransformedSampler | TreeSampler)) &&
-	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags() & ~GraphFlags) &&
-	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
-	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
-	                                : ValidTemplate(Program.Template, Program.Kind);
+	const uint32 Samplers = Program.DeclaredFlags() & ~GraphFlags;
+	const bool bTemplate =
+	    bLibrary ? Recipe && Samplers <= LastSamplerMask && !(Samplers & (TransformedSampler | TreeSampler)) &&
+	                   Recipe->SupportsBindings(uint16(Samplers)) && UsesTint(Program.Kind) &&
+	                   Program.Opacity != INDEX_NONE && Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
+	             : ValidTemplate(Program.Template, Program.Kind);
 	if (!bTemplate || !ValidMaps(Program, Recipe) || !ValidAtlases(Program) || !ValidBindings(Program))
 	{
 		Error = TEXT("Invalid surface template or parameter bindings.");
@@ -2058,7 +2049,7 @@ bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool b
 	{
 		Swap(Program.Opacity, Program.AlternateAlpha);
 	}
-	uint16 Flags = Program.DeclaredFlags() & ~InactiveMask;
+	uint32 Flags = Program.DeclaredFlags() & ~InactiveMask;
 	const bool bKeepMask =
 	    Blend != ESurfaceBlend::Masked && (Recipe->Blend == ESurfaceBlend::Masked || ClipValue != DefaultMaskClip);
 	if (bKeepMask)

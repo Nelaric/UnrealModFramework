@@ -189,7 +189,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 		}
 	}
 	const TCHAR* Names[] = {FSurfaceNamePatch::SampleName(Layout.Kind), TEXT("UMF_Normal"), TEXT("UMF_Masks"),
-	                        TEXT("UMF_Coverage")};
+	                        TEXT("UMF_Coverage"), TEXT("UMF_Emission")};
 	static_assert(UE_ARRAY_COUNT(Names) == SurfaceIR::TextureRoleCount);
 	uint32 Occupied = 0;
 	for (int32 I = 0; I < Count; ++I)
@@ -235,6 +235,10 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 		if (Role == SurfaceIR::CoverageRole)
 		{
 			Layout.SamplerMask |= SurfaceIR::CoverageSampler;
+		}
+		else if (Role == SurfaceIR::EmissionRole)
+		{
+			Layout.SamplerMask |= SurfaceIR::EmissionSampler;
 		}
 		Layout.SamplerMask |= uint8(bVirtual) << Role;
 		Layout.Textures[Role] = {int32(Binding.TextureIndex), int32(Index - Base), int32(Sampler - Base)};
@@ -593,9 +597,9 @@ struct FSurfaceNames
 				return false;
 			}
 		}
-		const FString* Requested[] = {&Surface.ColorParameter,   &Surface.RoughnessParameter,
-		                              &Surface.TextureParameter, &Surface.Normal.Parameter,
-		                              &Surface.ORM.Parameter,    &Surface.Coverage.Parameter};
+		const FString* Requested[] = {
+		    &Surface.ColorParameter, &Surface.RoughnessParameter, &Surface.TextureParameter,  &Surface.Normal.Parameter,
+		    &Surface.ORM.Parameter,  &Surface.Coverage.Parameter, &Surface.Emission.Parameter};
 		static_assert(UE_ARRAY_COUNT(Requested) == FSurfaceNamePatch::RoleCount);
 		if (SamplesTexture(Surface.Kind))
 		{
@@ -607,8 +611,9 @@ struct FSurfaceNames
 			}
 		}
 		const TCHAR* const Original[] = {
-		    TEXT("Color"),      TEXT("Roughness"), FSurfaceNamePatch::SampleName(Surface.Kind),
-		    TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage")};
+		    TEXT("Color"),       TEXT("Roughness"), FSurfaceNamePatch::SampleName(Surface.Kind),
+		    TEXT("UMF_Normal"),  TEXT("UMF_Masks"), TEXT("UMF_Coverage"),
+		    TEXT("UMF_Emission")};
 		const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 		if (bAdditive)
 		{

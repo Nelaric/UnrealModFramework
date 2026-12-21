@@ -137,9 +137,10 @@ public:
 
 	bool Use(const SurfaceIR::FProgram& Surface)
 	{
-		constexpr EType Standard[] = {EType::Standard, EType::Standard, EType::StandardMasks, EType::StandardMasks};
+		constexpr EType Standard[] = {EType::Standard, EType::Standard, EType::StandardMasks, EType::StandardMasks,
+		                              EType::Standard};
 		constexpr EType Virtual[] = {EType::VirtualColor, EType::VirtualNormal, EType::VirtualMasks,
-		                             EType::VirtualMasks};
+		                             EType::VirtualMasks, EType::VirtualColor};
 		static_assert(UE_ARRAY_COUNT(Virtual) == SurfaceIR::TextureRoleCount &&
 		              UE_ARRAY_COUNT(Standard) == SurfaceIR::TextureRoleCount);
 		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)

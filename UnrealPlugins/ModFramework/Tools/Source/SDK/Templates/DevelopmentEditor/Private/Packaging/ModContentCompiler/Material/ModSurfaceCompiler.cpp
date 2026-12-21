@@ -589,7 +589,7 @@ bool SupportsTranslucency(const UMaterial& Material)
 
 // The base material may be exported before any of its instances. Keep
 // both inputs only when both sets of vertex factories can draw it.
-uint16 BlendInputFlags(const UMaterial& Material, const FTextureSurface& Recipe, bool bSampleAlpha)
+uint32 BlendInputFlags(const UMaterial& Material, const FTextureSurface& Recipe, bool bSampleAlpha)
 {
 	if (Recipe.bLit || Recipe.bParticle || Recipe.bParticleOpacity ||
 	    Material.GetEditorOnlyData()->WorldPositionOffset.Expression || !SupportsTranslucency(Material))
@@ -597,7 +597,7 @@ uint16 BlendInputFlags(const UMaterial& Material, const FTextureSurface& Recipe,
 		return 0;
 	}
 	const bool bBefore = !Recipe.bUI && Material.TranslucencyPass == MTP_BeforeDOF;
-	const uint16 Flags = BlendInputs | (bBefore ? OpacityBeforeDOF : 0) | (bSampleAlpha ? OpacitySample : 0);
+	const uint32 Flags = BlendInputs | (bBefore ? OpacityBeforeDOF : 0) | (bSampleAlpha ? OpacitySample : 0);
 	for (const auto Mode : {ESurfaceBlend::Masked, ESurfaceBlend::Translucent})
 	{
 		const auto* Target = TextureSurface(SurfacePermutation(Recipe, Mode, Recipe.bTwoSided, Flags));
@@ -752,6 +752,10 @@ public:
 			if (Program.Coverage.Index != INDEX_NONE)
 			{
 				Process(Program.Coverage.Index);
+			}
+			if (Program.Emission.Index != INDEX_NONE)
+			{
+				Process(Program.Emission.Index);
 			}
 			for (auto& Route : Program.Routes)
 			{
@@ -1694,6 +1698,11 @@ private:
 		for (int32 I = 0; I < Count; ++I)
 		{
 			const FTextureAlternative& Input = Samples[Sources[I] - 1];
+			if (Role && Input.Atlas.IsSet())
+			{
+				// Only the primary sample has the atlas row binding.
+				return false;
+			}
 			if (I)
 			{
 				Route.Extras.Add(Input);
@@ -1711,7 +1720,10 @@ private:
 			}
 			else
 			{
-				(Role == 1 ? Program.Normal : Role == CoverageRole ? Program.Coverage : Program.ORM) = Input;
+				(Role == 1              ? Program.Normal
+				 : Role == CoverageRole ? Program.Coverage
+				 : Role == EmissionRole ? Program.Emission
+				                        : Program.ORM) = Input;
 			}
 			TextureParameters += int32(!Input.Parameter.IsEmpty());
 		}
@@ -2286,15 +2298,18 @@ private:
 
 	// Reuse only a matching sample across all permutations. A separate
 	// linear mask owns its sampler, UV expressions and parameter table.
-	bool BindMask(const FFactors& Mask, const FFactors& RGB, const FFactors& ORM, FProgram& Out)
+	bool BindMask(const FFactors& Mask, const FFactors& RGB, const FFactors& ORM, const FFactors& Emission,
+	              FProgram& Out)
 	{
 		if (!Mask.Sampled() || Mask.SameSample(RGB))
 		{
 			return true;
 		}
-		if (ORM.Sampled() && Mask.SameSample(ORM))
+		const bool bORM = ORM.Sampled() && Mask.SameSample(ORM);
+		if (bORM || (Emission.Sampled() && Mask.SameSample(Emission)))
 		{
-			Out.Transforms[PackedMask] = Literal(EOperation::RGBA, FLinearColor(1.f, 0.f, 0.f, 0.f));
+			const FLinearColor Source = bORM ? FLinearColor(1.f, 0.f, 0.f, 0.f) : FLinearColor(0.f, 1.f, 0.f, 0.f);
+			Out.Transforms[PackedMask] = Literal(EOperation::RGBA, Source);
 			return Out.Transforms[PackedMask] != INDEX_NONE;
 		}
 		for (uint16 Binding : Mask.Samples.Slots)
@@ -2751,9 +2766,9 @@ private:
 			return false;
 		}
 		const auto& Data = *Material.GetEditorOnlyData();
-		FFactors RGB, Alpha, Transparent;
-		uint16 Lighting = 0;
-		if (!CompileColors(Material, Requested, Out, RGB, Transparent, Lighting))
+		FFactors RGB, Emission, Alpha, Transparent;
+		uint32 Lighting = 0;
+		if (!CompileColors(Material, Requested, Out, RGB, Emission, Transparent, Lighting))
 		{
 			return false;
 		}
@@ -2799,7 +2814,7 @@ private:
 				}
 			}
 		}
-		uint16 BlendOptions = 0;
+		uint32 BlendOptions = 0;
 		if ((!Requested.bLit || Lighting) &&
 		    !CompileUnlitOpacity(Material, Transparent, bHasMask, Requested, Out, BlendOptions))
 		{
@@ -2822,7 +2837,7 @@ private:
 				}
 			}
 		}
-		if (bHasMask && Requested.bHasTexture && !BindMask(Alpha, RGB, ORM, Out))
+		if (bHasMask && Requested.bHasTexture && !BindMask(Alpha, RGB, ORM, Emission, Out))
 		{
 			return false;
 		}
@@ -2858,7 +2873,7 @@ private:
 			return false;
 		}
 		uint8 Selector[SurfaceSelectorSize];
-		const uint16 Flags = SamplerMask | BlendOptions | Lighting |
+		const uint32 Flags = SamplerMask | BlendOptions | Lighting |
 		                     (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0) | (bInactive ? InactiveMask : 0);
 		WriteSurfaceSelector(Id, Flags, Selector);
 		Out.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
@@ -2880,10 +2895,10 @@ private:
 		return Result.Uniform != INDEX_NONE;
 	}
 
-	// Both color pins may multiply the same sample by different expressions.
-	// Retain one sampler and never substitute a different UV or texture.
+	// Keep sample roles stable across instance shading changes. A common
+	// sample needs only the primary binding regardless of its two tints.
 	bool CompileColors(const UMaterial& Material, FTextureSurface& Recipe, FProgram& Out, FFactors& RGB,
-	                   FFactors& Transparent, uint16& Lighting)
+	                   FFactors& Emission, FFactors& Transparent, uint32& Lighting)
 	{
 		const auto& Data = *Material.GetEditorOnlyData();
 		FFactors Current, Other;
@@ -2912,8 +2927,7 @@ private:
 		                       (!(Recipe.bNormal || Recipe.bORM) || bOtherPin) && SupportsUsage(Material, Mesh);
 		if (bLighting)
 		{
-			if (!ReadColor(Material, !Recipe.bLit, Other) || Other.bParticle ||
-			    (Current.Sampled() && Other.Sampled() && !Other.SameSample(Current)))
+			if (!ReadColor(Material, !Recipe.bLit, Other) || Other.bParticle)
 			{
 				return false;
 			}
@@ -2936,10 +2950,27 @@ private:
 		{
 			return false;
 		}
-		RGB = Current.Sampled() ? Current : Other;
+		if (Current.Sampled() && Other.Sampled() && !Other.SameSample(Current))
+		{
+			RGB = Recipe.bLit ? Current : Other;
+			Emission = Recipe.bLit ? Other : Current;
+			if (!StoreRole(Out, EmissionRole, Emission))
+			{
+				return false;
+			}
+			SamplerMask |= EmissionSampler;
+		}
+		else
+		{
+			RGB = Current.Sampled() ? Current : Other;
+		}
 		if (Transparent.Sampled() && !Transparent.SameSample(RGB))
 		{
-			return false;
+			if (!Emission.Sampled() || !Transparent.SameSample(Emission))
+			{
+				return false;
+			}
+			Lighting |= OpacityEmission;
 		}
 		Recipe.bHasTexture = RGB.Sampled();
 		Recipe.bParticle = Current.bParticle;
@@ -2951,7 +2982,7 @@ private:
 	// Preserve the two UE inputs independently. Only the active root
 	// supplies tint A to the installed shader.
 	bool CompileUnlitOpacity(const UMaterial& Material, const FFactors& Transparent, bool bHasMask,
-	                         FTextureSurface& Requested, FProgram& Out, uint16& BlendOptions)
+	                         FTextureSurface& Requested, FProgram& Out, uint32& BlendOptions)
 	{
 		const bool bTransparent = UsesOpacity(Requested.Blend);
 		const auto& Opacity = Material.GetEditorOnlyData()->Opacity;
@@ -3795,7 +3826,7 @@ private:
 	TSet<uint16> MaskSamples;
 	int32 ZeroTime = INDEX_NONE;
 	FUVRoots UVDefaults;
-	uint8 SamplerMask = 0;
+	uint16 SamplerMask = 0;
 	int32 TextureParameters = 0;
 	TSet<const UObject*> Overridden;
 	int32 Depth = 0;

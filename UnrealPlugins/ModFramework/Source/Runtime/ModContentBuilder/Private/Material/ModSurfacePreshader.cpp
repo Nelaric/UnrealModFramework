@@ -551,7 +551,7 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 	}
 	if ((Surface.UsesLitEmission() &&
 	     !Compiler.CompileLighting(SurfaceIR::LitEmission, Transforms[SurfaceIR::LitEmission])) ||
-	    (Surface.UsesUniformTint() &&
+	    (Surface.BypassesPrimaryColor() &&
 	     !Compiler.CompileLighting(SurfaceIR::TintSample, Transforms[SurfaceIR::TintSample])))
 	{
 		Error = TEXT("Cannot specialize the base color and emissive inputs.");

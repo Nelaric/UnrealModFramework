@@ -52,7 +52,7 @@ inline uint8 FindSurfaceOwner(const FString& Path, uint16& SamplerMask)
 	// Rebuild the entire suffix below to reject aliases and extra digits.
 	int32 Value = 0;
 	int32 Place = 1;
-	for (int32 I = Path.Len() - 1; I >= 0 && Place <= 100; --I)
+	for (int32 I = Path.Len() - 1; I >= 0 && Place <= LastSamplerMask; --I)
 	{
 		if (Path[I] < '0' || Path[I] > '9')
 		{
