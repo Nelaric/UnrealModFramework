@@ -388,6 +388,20 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
+	// Without interpolation settings the host always uses the first input.
+	if (Program.Transforms[MaskTarget] != INDEX_NONE && Program.Transforms[MaskSettings] == INDEX_NONE)
+	{
+		return false;
+	}
+	for (int32 Index : {MaskWeights, MaskTarget, MaskSettings})
+	{
+		const int32 Root = Program.Transforms[Index];
+		if (Root != INDEX_NONE && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked || !Recipe->bHasTexture ||
+		                           !Recipe->bSampleAlpha || !Program.Nodes.IsValidIndex(Root)))
+		{
+			return false;
+		}
+	}
 	const int32 Tree = Program.Transforms[TreeControl];
 	for (int32 Index : {TreeBend, TreeFacing})
 	{
@@ -1177,18 +1191,22 @@ bool Arithmetic(EOperation Op, const FSample& A, const FSample& B, const FSample
 }
 
 // An outer quality switch can hide one input of an inner switch on
-// every device. Check the width of each alternative in the bend graph,
+// every device. Check each alternative in the bend and mask graphs,
 // including those that no particular permutation can expose at the root.
-bool ValidBendWidths(const FProgram& Program, TConstArrayView<FSample> Values)
+bool ValidControlWidths(const FProgram& Program, TConstArrayView<FSample> Values)
 {
-	const int32 Root = Program.Transforms[TreeBend];
-	if (Root == INDEX_NONE)
-	{
-		return true;
-	}
 	bool Used[MaxNodes]{};
-	Used[Root] = true;
-	for (int32 Index = Root; Index >= 0; --Index)
+	int32 Last = INDEX_NONE;
+	for (int32 Role : {TreeBend, MaskWeights, MaskTarget, MaskSettings})
+	{
+		const int32 Root = Program.Transforms[Role];
+		if (Root != INDEX_NONE)
+		{
+			Used[Root] = true;
+			Last = FMath::Max(Last, Root);
+		}
+	}
+	for (int32 Index = Last; Index >= 0; --Index)
 	{
 		if (!Used[Index])
 		{
@@ -1267,9 +1285,9 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
-	if (!ValidBendWidths(Program, Values))
+	if (!ValidControlWidths(Program, Values))
 	{
-		Error = TEXT("SpeedTree bend switch inputs have different widths.");
+		Error = TEXT("SpeedTree bend or opacity mask switch inputs have different widths.");
 		return false;
 	}
 	for (int32 I = 0; I < TransformCount; ++I)
@@ -1284,7 +1302,7 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps - Extra ||
 		    (I == TreeControl && !ValidTreeControl(Value.Value)))
 		{
-			Error = TEXT("Invalid texture coordinate or vertex transform controls.");
+			Error = TEXT("Invalid texture coordinate, vertex offset or opacity mask controls.");
 			return false;
 		}
 	}

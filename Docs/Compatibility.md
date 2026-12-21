@@ -170,7 +170,11 @@ Virtual samples use the same coordinate controls as ordinary texture samples. Si
 | Particles | Translucent and additive materials can multiply sample RGB by Particle Color RGB and use Particle Color A in opacity. The library includes Niagara sprite, ribbon and mesh particle usage. |
 | User interface | Single-sided translucent and masked UI materials can use color and alpha from a 2D sample. |
 
-These samples use the asset sampler and default to UV0. The SDK follows Texture Coordinate nodes, ordinary reroutes and named reroutes. Masks take the color texture's alpha at the default clip threshold. Transparent surfaces can multiply opacity by sample alpha. The game resolves color, normal and ORM by role and preserves global instance parameter names even when the two texture arrays have different orders.
+These samples use the asset sampler and default to UV0. The SDK follows Texture Coordinate nodes, ordinary reroutes and named reroutes. Transparent surfaces can multiply opacity by sample alpha. The game resolves color, normal and ORM by role and preserves global instance parameter names even when the two texture arrays have different orders.
+
+For textured lit, unlit and UI materials, Opacity Mask can use any channel of the untinted color sample or a uniform scalar. Select a channel directly or with Component Mask. You can add or subtract channels, invert a mask with OneMinus, multiply by a uniform scalar, divide by a nonzero constant or use Lerp with a uniform scalar alpha. For example, connecting `(1 - Color.A) * Strength` lets an instance change coverage independently of tint and roughness. Device and quality switches can also select the mask.
+
+The mask shares the color sample and UVs. A separate texture, a product of two sampled channels and a custom clip threshold are unsupported. UE applies its default clip threshold and sample coverage rules. The generated host shader performs extra arithmetic without adding a texture fetch or material variant. Rounding in nested expressions can affect pixels very close to a coverage boundary.
 
 Color, normal and ORM can each select a UV channel. Surface and particle shaders support UV0 through UV3. UI shaders support UV0 and UV1, the pair available to Slate font shaders. The mesh or renderer supplies the coordinates. An unconnected Texture Sample or Panner uses its Const Coordinate. With a Texture Coordinate node, Un Mirror U and Un Mirror V use UE's tangent handedness before tiling. Quality and renderer switches can change the channel and mirror flags together.
 
