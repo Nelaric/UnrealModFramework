@@ -366,7 +366,16 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			for (const auto& Variant : Program.Variants)
 			{
 				const auto& Layout = Variant.Surface;
-				if (!Layout.ImageSize || Layout.SamplerMask != SamplerMask)
+				uint64 Lighting = 0;
+				for (const int32 Role : {SurfaceIR::LitEmission, SurfaceIR::TintSample})
+				{
+					if (Layout.Preshaders.TransformVectors[Role] != INDEX_NONE)
+					{
+						Lighting |= 1ull << Role;
+					}
+				}
+				if (!Layout.ImageSize || Layout.SamplerMask != SamplerMask ||
+				    Lighting != (SamplerMask ? Recipe.LightingMask() : 0))
 				{
 					Error = TEXT("Cooked texture sampler layout does not match the requested surface on ") +
 					        Path.ToString();

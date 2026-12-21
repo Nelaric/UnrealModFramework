@@ -56,8 +56,15 @@ inline constexpr uint16 BlendInputs = 1024;
 inline constexpr uint16 OpacitySample = 2048;
 /// Draw the transparent version before depth of field.
 inline constexpr uint16 OpacityBeforeDOF = 4096;
-/// Graph metadata that must never enter a cooked sampler selector.
-inline constexpr uint16 BlendFlags = InactiveMask | BlendInputs | OpacitySample | OpacityBeforeDOF;
+/// The base and emissive expressions have independent roots.
+inline constexpr uint16 LightingInputs = 8192;
+/// Base color uses the shared color texture.
+inline constexpr uint16 BaseColorSample = 16384;
+/// Emissive uses the shared color texture.
+inline constexpr uint16 EmissiveSample = 32768;
+/// Graph metadata excluded from cooked sampler selectors.
+inline constexpr uint16 GraphFlags =
+    InactiveMask | BlendInputs | OpacitySample | OpacityBeforeDOF | LightingInputs | BaseColorSample | EmissiveSample;
 /// Color, normal, packed ORM and opacity have independent coordinates.
 inline constexpr int32 TextureRoleCount = 4;
 /// Binding index for the separate opacity texture.
@@ -96,8 +103,14 @@ inline constexpr uint64 MaskControls = (1ull << MaskWeights) | (1ull << MaskTarg
 inline constexpr int32 TransformRootCount = PackedMask + 1;
 /// Host vector for the material's fixed opacity mask clip value.
 inline constexpr int32 MaskClip = TransformRootCount;
+/// Lit emission RGB and a flag for multiplying by the color sample.
+inline constexpr int32 LitEmission = MaskClip + 1;
+/// Selects the original sample or the uniform tint for the active color.
+inline constexpr int32 TintSample = LitEmission + 1;
+/// Input vectors supplied by the lighting part of a generated shader.
+inline constexpr uint64 LightingControls = (1ull << LitEmission) | (1ull << TintSample);
 /// Number of controls in the generated shader.
-inline constexpr int32 TransformCount = MaskClip + 1;
+inline constexpr int32 TransformCount = TintSample + 1;
 /// Default material property in the UE 5.6 installed build.
 inline constexpr float DefaultMaskClip = 0.3333f;
 /// Two vector constants, two range operations and a truncation.
@@ -106,17 +119,18 @@ inline constexpr int32 TreeModeSteps = 5;
 inline constexpr float TreeBillboardThreshold = 0.9f;
 /// Each UV group follows texture binding order.
 inline constexpr const TCHAR* TransformParameters[] = {
-    TEXT("UMF_ColorUV"),    TEXT("UMF_NormalUV"),     TEXT("UMF_MasksUV"),    TEXT("UMF_CoverageUV"),
-    TEXT("UMF_ColorPan"),   TEXT("UMF_NormalPan"),    TEXT("UMF_MasksPan"),   TEXT("UMF_CoveragePan"),
-    TEXT("UMF_ColorLoop"),  TEXT("UMF_NormalLoop"),   TEXT("UMF_MasksLoop"),  TEXT("UMF_CoverageLoop"),
-    TEXT("UMF_ColorPan2"),  TEXT("UMF_NormalPan2"),   TEXT("UMF_MasksPan2"),  TEXT("UMF_CoveragePan2"),
-    TEXT("UMF_ColorLoop2"), TEXT("UMF_NormalLoop2"),  TEXT("UMF_MasksLoop2"), TEXT("UMF_CoverageLoop2"),
-    TEXT("UMF_ColorUV0"),   TEXT("UMF_NormalUV0"),    TEXT("UMF_MasksUV0"),   TEXT("UMF_CoverageUV0"),
-    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),    TEXT("UMF_MasksUV1"),   TEXT("UMF_CoverageUV1"),
-    TEXT("UMF_ColorUV2"),   TEXT("UMF_NormalUV2"),    TEXT("UMF_MasksUV2"),   TEXT("UMF_CoverageUV2"),
-    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),    TEXT("UMF_MasksUV3"),   TEXT("UMF_CoverageUV3"),
-    TEXT("UMF_SpeedTree"),  TEXT("UMF_TreeBend"),     TEXT("UMF_TreeFacing"), TEXT("UMF_MaskWeights"),
-    TEXT("UMF_MaskTarget"), TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask"), TEXT("UMF_MaskClip")};
+    TEXT("UMF_ColorUV"),     TEXT("UMF_NormalUV"),     TEXT("UMF_MasksUV"),    TEXT("UMF_CoverageUV"),
+    TEXT("UMF_ColorPan"),    TEXT("UMF_NormalPan"),    TEXT("UMF_MasksPan"),   TEXT("UMF_CoveragePan"),
+    TEXT("UMF_ColorLoop"),   TEXT("UMF_NormalLoop"),   TEXT("UMF_MasksLoop"),  TEXT("UMF_CoverageLoop"),
+    TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"),   TEXT("UMF_MasksPan2"),  TEXT("UMF_CoveragePan2"),
+    TEXT("UMF_ColorLoop2"),  TEXT("UMF_NormalLoop2"),  TEXT("UMF_MasksLoop2"), TEXT("UMF_CoverageLoop2"),
+    TEXT("UMF_ColorUV0"),    TEXT("UMF_NormalUV0"),    TEXT("UMF_MasksUV0"),   TEXT("UMF_CoverageUV0"),
+    TEXT("UMF_ColorUV1"),    TEXT("UMF_NormalUV1"),    TEXT("UMF_MasksUV1"),   TEXT("UMF_CoverageUV1"),
+    TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),    TEXT("UMF_MasksUV2"),   TEXT("UMF_CoverageUV2"),
+    TEXT("UMF_ColorUV3"),    TEXT("UMF_NormalUV3"),    TEXT("UMF_MasksUV3"),   TEXT("UMF_CoverageUV3"),
+    TEXT("UMF_SpeedTree"),   TEXT("UMF_TreeBend"),     TEXT("UMF_TreeFacing"), TEXT("UMF_MaskWeights"),
+    TEXT("UMF_MaskTarget"),  TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask"), TEXT("UMF_MaskClip"),
+    TEXT("UMF_LitEmission"), TEXT("UMF_TintSample")};
 
 /** @brief Checks the UE opacity mask clip interval.
  * @param Value Material property before shader literal formatting.
@@ -228,6 +242,10 @@ inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint16 Sample
  */
 inline FLinearColor DefaultTransform(int32 Index)
 {
+	if (Index == TintSample)
+	{
+		return FLinearColor(1.f, 0.f, 0.f, 0.f);
+	}
 	if (Index == MaskClip)
 	{
 		return FLinearColor(DefaultMaskClip, 0.f, 0.f, 0.f);
@@ -337,6 +355,15 @@ struct FTextureSurface
 		       (Blend == ESurfaceBlend::Opaque || Blend == ESurfaceBlend::Masked);
 	}
 
+	/** @brief Selects the lighting controls on a generated material.
+	 * @return Vector bindings supported by this shader layout.
+	 */
+	constexpr uint64 LightingMask() const
+	{
+		const bool bTint = bHasTexture && !bUI && !bParticle && !bParticleOpacity;
+		return (bLit ? 1ull << LitEmission : 0) | (bTint ? 1ull << TintSample : 0);
+	}
+
 	/** @brief Checks sample roles and the color lookup mode.
 	 * @param Roles Selected sampler, vertex and render state flags.
 	 * @return True if all requested slots belong to this recipe.
@@ -345,7 +372,7 @@ struct FTextureSurface
 	{
 		if (Roles == TransformedSampler)
 		{
-			return bHasTexture || Blend == ESurfaceBlend::Masked;
+			return bHasTexture || bLit || Blend == ESurfaceBlend::Masked;
 		}
 		return (!(Roles & AlphaToCoverage) || (!bUI && Blend == ESurfaceBlend::Masked)) &&
 		       (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
@@ -594,7 +621,8 @@ inline uint8 SurfacePermutation(const FTextureSurface& Source, ESurfaceBlend Ble
 	{
 		return 0;
 	}
-	if (bBoth && (Source.bLit || Source.bParticle || Source.bParticleOpacity || Source.bNormal || Source.bORM))
+	if (bBoth && ((Source.bLit && !(Flags & LightingInputs)) || Source.bParticle || Source.bParticleOpacity ||
+	              Source.bNormal || Source.bORM))
 	{
 		return 0;
 	}

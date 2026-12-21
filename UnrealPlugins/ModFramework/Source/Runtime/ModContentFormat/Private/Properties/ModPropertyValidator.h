@@ -51,6 +51,12 @@ struct FSurfaceBinding
 	uint8 Recipe = 0;
 	/// Whether the base supplies a separate opacity input for transparency.
 	bool bHasBlendInputs = false;
+	/// Whether the base supplies independent lit and unlit inputs.
+	bool bHasLightingInputs = false;
+	/// Whether this instance selects a shading model.
+	bool bOverrideShading = false;
+	/// The native override struct defaults to Default Lit.
+	bool bLit = true;
 	/// Whether this instance changes the blend mode.
 	bool bOverrideBlend = false;
 	/// Omitted blend values use the native override struct default.

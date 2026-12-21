@@ -301,6 +301,10 @@ struct FProgram
 	int32 Opacity = INDEX_NONE;
 	/// Alpha root for the other blend family, sharing the same node table.
 	int32 AlternateAlpha = INDEX_NONE;
+	/// Emission for a lit shader or base color for an unlit shader.
+	int32 AlternateColor = INDEX_NONE;
+	/// Unlit coverage for a lit shader or roughness for an unlit shader.
+	int32 AlternateLightingAlpha = INDEX_NONE;
 	/// Selects the permitted host template and output schema.
 	EKind Kind = EKind::Lit;
 	/// Lowercase logical object path for the color sample.
@@ -341,6 +345,46 @@ struct FProgram
 	/// Color, normal, ORM and coverage choices in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
+	/** @brief Tests for separate base color and emission inputs.
+	 * @return True when both shading expressions are present.
+	 */
+	bool HasLightingInputs() const
+	{
+		return (DeclaredFlags() & LightingInputs) != 0;
+	}
+
+	/** @brief Identifies the active tint when both colors are available.
+	 * @return True when the tint drives lit base color.
+	 */
+	bool UsesBaseColor() const
+	{
+		const auto* Recipe = HasLightingInputs() ? TextureSurface(Template[0]) : nullptr;
+		return Recipe && Recipe->bLit;
+	}
+
+	/** @brief Determines whether the host must evaluate lit emission.
+	 * @return False for UE's default black RGB literal. Vector parameters
+	 * remain live even when their default value is black.
+	 */
+	bool UsesLitEmission() const
+	{
+		if (!UsesBaseColor() || !Nodes.IsValidIndex(AlternateColor))
+		{
+			return false;
+		}
+		const FNode& Root = Nodes[AlternateColor];
+		return Root.Op != EOperation::RGB || Root.Literal.R != 0.f || Root.Literal.G != 0.f || Root.Literal.B != 0.f;
+	}
+
+	/** @brief Detects a color sample needed only by another input.
+	 * @return True if the active tint must bypass the shared texture.
+	 */
+	bool UsesUniformTint() const
+	{
+		return HasLightingInputs() && Kind == EKind::AdditiveTexture &&
+		       !(DeclaredFlags() & (UsesBaseColor() ? BaseColorSample : EmissiveSample));
+	}
+
 	/** @brief Tests whether the program retains both alpha roots.
 	 * @return True when either blend family can be selected.
 	 */
@@ -376,7 +420,7 @@ struct FProgram
 	 */
 	bool HasTransforms() const
 	{
-		if (!HasInactiveMask() && ClipValue != DefaultMaskClip)
+		if (UsesLitEmission() || UsesUniformTint() || (!HasInactiveMask() && ClipValue != DefaultMaskClip))
 		{
 			return true;
 		}
@@ -538,14 +582,15 @@ MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FStri
 /** @brief Specializes a surface for a constant material instance.
  * @param Slot Base material program using the installed surface library.
  * @param Blend Effective blend mode after resolving the parent chain.
+ * @param bLit Whether to use the default lit shading model.
  * @param bTwoSided Effective culling mode.
  * @param ClipValue Unrounded threshold, also kept for an inactive mask.
  * @param Out Receives a canonical program with the resolved alpha root.
  * @param Error Diagnostic on failure.
  * @return True when the library has a matching permutation.
  */
-MODCONTENTFORMAT_API bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool bTwoSided,
-                                               float ClipValue, FResourceSlot& Out, FString& Error);
+MODCONTENTFORMAT_API bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool bLit,
+                                               bool bTwoSided, float ClipValue, FResourceSlot& Out, FString& Error);
 
 /** @brief Evaluates the graph using the target renderer's switch pins.
  * @param Program Validated portable graph.

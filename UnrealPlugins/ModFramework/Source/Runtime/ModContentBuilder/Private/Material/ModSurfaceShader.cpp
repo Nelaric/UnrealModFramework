@@ -478,7 +478,8 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 	{
 		return;
 	}
-	if ((Layout.SamplerMask || Found) && Expected != Found)
+	// The catalog checks lighting controls against the exact installed recipe.
+	if ((Layout.SamplerMask || Found) && Expected != (Found & ~SurfaceIR::LightingControls))
 	{
 		return;
 	}
