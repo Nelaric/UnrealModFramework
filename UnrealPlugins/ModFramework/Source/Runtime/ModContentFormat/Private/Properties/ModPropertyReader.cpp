@@ -213,10 +213,10 @@ bool TextureBindings(const FPortablePackage& Package, TConstArrayView<uint8> Byt
 {
 	const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 	const bool bTexture = bAdditive || Surface.Kind == SurfaceIR::EKind::UnlitTexture;
-	const bool bTable =
-	    Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE || Surface.HasTextureSwitch();
+	const bool bTable = Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE ||
+	                    Surface.HasCoverageTexture() || Surface.HasTextureSwitch();
 	int32 DefaultCount = 0;
-	TArray<const FString*, TInlineAllocator<3>> Paths;
+	TArray<const FString*, TInlineAllocator<SurfaceIR::TextureRoleCount>> Paths;
 	TSet<int32> AtlasIndices;
 	if (bTable)
 	{
@@ -726,8 +726,8 @@ private:
 		for (const FPropertySpan& Field : Expressions)
 		{
 			const auto Is = [&Field](FStringView Name) { return Field.Name.Equals(Name, ESearchCase::IgnoreCase); };
-			if (Is(TEXT("TextureValues")) &&
-			    (Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE || Surface.HasTextureSwitch()))
+			if (Is(TEXT("TextureValues")) && (Surface.Normal.Index != INDEX_NONE || Surface.ORM.Index != INDEX_NONE ||
+			                                  Surface.HasCoverageTexture() || Surface.HasTextureSwitch()))
 			{
 				const int32 Count = Lists[3].Num();
 				if (Field.Size != 4 + 20 * Count || Field.Relocations.Num() != Count * 2 ||

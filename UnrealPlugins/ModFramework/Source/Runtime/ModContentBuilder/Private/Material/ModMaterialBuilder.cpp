@@ -352,7 +352,7 @@ bool CaptureMaterialMaps(FModPlatformProfile& Profile, const TMap<FString, FStri
 			    Base->MaterialDomain != (Recipe.bUI ? MD_UI : MD_Surface) || Base->IsTwoSided() != Recipe.bTwoSided ||
 			    Base->GetShadingModels().GetShadingModelField() != (1u << (Recipe.bLit ? MSM_DefaultLit : MSM_Unlit)) ||
 			    Base->GetReferencedTextures().Num() !=
-			        int32(Recipe.bHasTexture) + int32(Recipe.bNormal) + int32(Recipe.bORM) ||
+			        int32(FPlatformMath::CountBits(uint32(Recipe.ActiveRoles(SamplerMask)))) ||
 			    (!Recipe.bUI && (Blend == BLEND_Translucent || Blend == BLEND_Additive) &&
 			     Base->TranslucencyPass != (Recipe.bBeforeDOF ? MTP_BeforeDOF : MTP_AfterDOF)))
 			{

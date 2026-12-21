@@ -307,6 +307,8 @@ struct FProgram
 	FTextureInput Normal;
 	/// Optional occlusion, roughness and metallic map.
 	FTextureInput ORM;
+	/// Optional linear texture used only for opacity masking.
+	FTextureInput Coverage;
 	/// Global vector input name including its number, empty for a literal.
 	FString ColorParameter;
 	/// Global scalar input name including its number, empty for a literal.
@@ -328,7 +330,7 @@ struct FProgram
 	TStaticArray<int32, TransformCount> Transforms{InPlace, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
-	/// Color, normal and ORM choices, in shader binding order.
+	/// Color, normal, ORM and coverage choices in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
 	/** @brief Tests for authored coordinates or vertex offsets.
@@ -344,6 +346,14 @@ struct FProgram
 			}
 		}
 		return false;
+	}
+
+	/** @brief Tests for a dedicated texture supplying opacity.
+	 * @return True if this program declares a separate mask binding.
+	 */
+	bool HasCoverageTexture() const
+	{
+		return Template.Num() == SurfaceSelectorSize && (Template[1] & CoverageSampler);
 	}
 
 	/** @brief Identifies the default color sampler in the wire header.
@@ -379,7 +389,7 @@ struct FProgram
 	}
 
 	/** @brief Returns a binding without copying parameter or path strings.
-	 * @param Role Color, normal or ORM slot.
+	 * @param Role Color, normal, ORM or coverage slot.
 	 * @param Option Zero for the default or a one-based alternative.
 	 * @pre The role and option must be within the decoded tables.
 	 * @return View valid while the program remains unchanged.
@@ -396,12 +406,12 @@ struct FProgram
 		{
 			return {TexturePath, TextureParameter, TextureIndex, bVirtual, Atlas};
 		}
-		const FTextureInput& Input = Role == 1 ? Normal : ORM;
+		const FTextureInput& Input = Role == 1 ? Normal : Role == CoverageRole ? Coverage : ORM;
 		return {Input.Path, Input.Parameter, Input.Index, bVirtual, {}};
 	}
 
 	/** @brief Resolves one sample in a validated program.
-	 * @param Role Color, normal or ORM slot.
+	 * @param Role Color, normal, ORM or coverage slot.
 	 * @param Permutation Active target pins for this map.
 	 * @return Binding of the texture actually sampled.
 	 */
@@ -417,6 +427,10 @@ struct FProgram
 	uint8 SamplerMask(const FPermutation& Pins) const
 	{
 		uint8 Mask = SelectTexture(0, Pins).Atlas.IsSet() ? AtlasSampler : 0;
+		if (HasCoverageTexture())
+		{
+			Mask |= CoverageSampler;
+		}
 		if (Pins.bVirtualTexturing)
 		{
 			for (int32 Role = 0; Role < TextureRoleCount; ++Role)

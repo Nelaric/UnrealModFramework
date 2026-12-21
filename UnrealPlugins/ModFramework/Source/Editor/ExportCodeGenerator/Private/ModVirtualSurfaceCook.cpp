@@ -54,8 +54,10 @@ struct FSample
 const FSample Samples[] = {
     {TEXT("LinearColor"), 128, 128, TC_Default, SAMPLERTYPE_VirtualColor, FColor::White},
     {TEXT("UMF_Normal"), 256, 128, TC_Normalmap, SAMPLERTYPE_VirtualNormal, FColor(128, 128, 255)},
-    {TEXT("UMF_Masks"), 128, 256, TC_Masks, SAMPLERTYPE_VirtualMasks, FColor(255, 255, 0)}};
+    {TEXT("UMF_Masks"), 128, 256, TC_Masks, SAMPLERTYPE_VirtualMasks, FColor(255, 255, 0)},
+    {TEXT("UMF_Coverage"), 512, 128, TC_Masks, SAMPLERTYPE_VirtualMasks, FColor::White}};
 
+const FSample CoverageDefault{TEXT("UMF_Coverage"), 4, 4, TC_Masks, SAMPLERTYPE_Masks, FColor::White};
 const FSample AtlasDefault{TEXT("LinearColor"), 4, 4, TC_Default, SAMPLERTYPE_LinearColor, FColor::White};
 
 UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
@@ -67,9 +69,10 @@ UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 	Texture->PreEditChange(nullptr);
 	Texture->CompressionSettings = Sample.Compression;
 	Texture->SRGB = Sample.Sampler == SAMPLERTYPE_VirtualColor;
-	const bool bVirtual = Sample.Sampler != SAMPLERTYPE_LinearColor;
+	const bool bAtlas = Sample.Sampler == SAMPLERTYPE_LinearColor;
+	const bool bVirtual = !bAtlas && Sample.Sampler != SAMPLERTYPE_Masks;
 	Texture->VirtualTextureStreaming = bVirtual;
-	Texture->AddressX = Texture->AddressY = bVirtual ? TA_Wrap : TA_Clamp;
+	Texture->AddressX = Texture->AddressY = bAtlas ? TA_Clamp : TA_Wrap;
 	Texture->MipGenSettings = bVirtual ? TMGS_SimpleAverage : TMGS_NoMipmaps;
 	Texture->Source.Init(Sample.Width, Sample.Height, 1, 1, TSF_BGRA8,
 	                     reinterpret_cast<const uint8*>(Pixels.GetData()));
@@ -102,12 +105,16 @@ struct FSurfaceInputs
 	bool Read(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 	{
 		bAtlas = (SamplerMask & AtlasSampler) != 0;
-		Controls = TransformMask(Recipe.TextureRoles(), Recipe.UVChannelCount(), SamplerMask,
+		Controls = TransformMask(Recipe.ActiveRoles(SamplerMask), Recipe.UVChannelCount(), SamplerMask,
 		                         Recipe.Blend == ESurfaceBlend::Masked);
 		FString Key = Base.GetPathName();
 		if (Controls & MaskControls)
 		{
 			Key += TEXT("|OpacityMask=Lerp(Dot(Color,Weights),Dot(Color,Target)+Offset,Alpha)*Gain+Bias");
+		}
+		if (Controls & (1ull << PackedMask))
+		{
+			Key += TEXT("|MaskSource=Select(Color,ORM)");
 		}
 		if (SamplerMask & TreeSampler)
 		{
@@ -117,14 +124,15 @@ struct FSurfaceInputs
 		Key += TEXT("|Sum(Raw,UnMirror)*Scale+Offset|Pan(GameTime/RealTime,Frac,Loop,Gain,FullPrecision)");
 		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 		{
-			if (!(Recipe.TextureRoles() & (1u << Role)))
+			if (!(Recipe.ActiveRoles(SamplerMask) & (1u << Role)))
 			{
 				continue;
 			}
 			const bool bUseAtlas = Role == 0 && bAtlas;
-			if (bUseAtlas || (SamplerMask & (1u << Role)))
+			const bool bVirtual = (SamplerMask & (1u << Role)) != 0;
+			if (bUseAtlas || bVirtual || Role == CoverageRole)
 			{
-				const auto& Sample = bUseAtlas ? AtlasDefault : Samples[Role];
+				const auto& Sample = bUseAtlas ? AtlasDefault : bVirtual ? Samples[Role] : CoverageDefault;
 				Generated[Role] = &Sample;
 				Key += FString::Printf(TEXT("|%s/%d/%d/%d/%d/%d/%s"), Sample.Name, Sample.Width, Sample.Height,
 				                       int32(Sample.Compression), int32(Sample.Sampler),
@@ -481,8 +489,22 @@ void ApplySpeedTree(UMaterial& Material)
 
 // Use the original sample before tinting. UE owns the clip threshold,
 // sample coverage and depth pass for the resulting raw mask.
-void ApplyOpacityMask(UMaterial& Material, UMaterialExpressionTextureSampleParameter2D& Color)
+void ApplyOpacityMask(UMaterial& Material, UMaterialExpressionTextureSampleParameter2D& Source,
+                      UMaterialExpressionTextureSampleParameter2D* Packed)
 {
+	UMaterialExpression* Input = &Source;
+	int32 OutputIndex = 5;
+	if (Packed)
+	{
+		auto* Choice = CoordinateVector(Material, TransformParameters[PackedMask], DefaultTransform(PackedMask));
+		auto* Select = AddNode<UMaterialExpressionIf>(Material, TEXT("UMF_MaskSource"));
+		Select->A.Connect(1, Choice);
+		Select->ConstB = 0.5f;
+		Select->ALessThanB.Connect(5, &Source);
+		Select->AGreaterThanB.Connect(5, Packed);
+		Input = Select;
+		OutputIndex = 0;
+	}
 	auto Project = [&](int32 Index)
 	{
 		const TCHAR* Name = TransformParameters[Index];
@@ -491,7 +513,7 @@ void ApplyOpacityMask(UMaterial& Material, UMaterialExpressionTextureSampleParam
 		RGBA->A.Connect(0, Weights);
 		RGBA->B.Connect(4, Weights);
 		auto* Weighted = AddNode<UMaterialExpressionDotProduct>(Material, FString(Name) + TEXT("_Dot"));
-		Weighted->A.Connect(5, &Color);
+		Weighted->A.Connect(OutputIndex, Input);
 		Weighted->B.Connect(0, RGBA);
 		return Weighted;
 	};
@@ -546,12 +568,21 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		{
 			Coordinates[Role] = CoordinateVector(Material, AtlasCoordinates, AtlasUV);
 		}
-		else if (Recipe.TextureRoles() & (1u << Role))
+		else if (Recipe.ActiveRoles(SamplerMask) & (1u << Role))
 		{
 			Coordinates[Role] = TransformUV(Material, Role, Sources);
 		}
 	}
-	UMaterialExpressionTextureSampleParameter2D* Color = nullptr;
+	// Only generated copies own the optional fourth sampler. Install
+	// it before enumerating expressions so the same checks cover it.
+	if (SamplerMask & CoverageSampler)
+	{
+		const TCHAR* Name = Samples[CoverageRole].Name;
+		auto* Node = AddNode<UMaterialExpressionTextureSampleParameter2D>(Material, Name);
+		Node->ParameterName = Name;
+		Node->ExpressionGUID = FGuid::NewDeterministicGuid(Node->GetPathName(), 1);
+	}
+	UMaterialExpressionTextureSampleParameter2D* Bindings[TextureRoleCount]{};
 	uint8 Bound = 0;
 	UTexture* ExpectedTextures[TextureRoleCount]{};
 	for (UMaterialExpression* Expression : Material.GetExpressions())
@@ -572,10 +603,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 			return false;
 		}
 		Bound |= 1u << Role;
-		if (Role == 0)
-		{
-			Color = Node;
-		}
+		Bindings[Role] = Node;
 		Node->Coordinates.Connect(0, Coordinates[Role]);
 		const bool bAtlas = Role == 0 && Inputs.bAtlas;
 		if (bAtlas)
@@ -602,17 +630,18 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 		}
 		ExpectedTextures[Role] = Node->Texture.Get();
 	}
-	if (Bound != Recipe.TextureRoles())
+	if (Bound != Recipe.ActiveRoles(SamplerMask))
 	{
 		return false;
 	}
 	if (Inputs.Controls & MaskControls)
 	{
-		if (!Color || !Recipe.bSampleAlpha || Material.BlendMode != BLEND_Masked)
+		auto* Source = Bindings[(SamplerMask & CoverageSampler) ? CoverageRole : 0];
+		if (!Source || !Recipe.bSampleAlpha || Material.BlendMode != BLEND_Masked)
 		{
 			return false;
 		}
-		ApplyOpacityMask(Material, *Color);
+		ApplyOpacityMask(Material, *Source, (Inputs.Controls & (1ull << PackedMask)) ? Bindings[2] : nullptr);
 	}
 	Material.StateId = Inputs.StateId;
 	Material.UpdateCachedExpressionData();
@@ -674,7 +703,7 @@ public:
 			}
 			for (uint8 Mask = 1; Mask <= LastSamplerMask; ++Mask)
 			{
-				if (!Recipe->SupportsSamplerMask(Mask) || (!bVirtual && (Mask & Recipe->TextureRoles())))
+				if (!Recipe->SupportsSamplerMask(Mask) || (!bVirtual && (Mask & VirtualRoles)))
 				{
 					continue;
 				}

@@ -16,18 +16,7 @@ namespace ModContent::SurfaceIR
  */
 inline FString SurfaceVariantName(uint8 SamplerMask)
 {
-	if (SamplerMask & TreeSampler)
-	{
-		const int32 Slots = int32(SamplerMask & 7);
-		return (SamplerMask & AtlasSampler) ? FString::Printf(TEXT("M_UMF_TreeAtlas%d"), Slots)
-		                                    : FString::Printf(TEXT("M_UMF_Tree%d"), Slots);
-	}
-	if (SamplerMask == TransformedSampler)
-	{
-		return TEXT("M_UMF_UV0");
-	}
-	return SamplerMask & AtlasSampler ? FString::Printf(TEXT("M_UMF_Atlas%d"), int32(SamplerMask & ~AtlasSampler))
-	                                  : FString::Printf(TEXT("M_UMF_VT%d"), int32(SamplerMask));
+	return FString::Printf(TEXT("M_UMF_Surface%d"), int32(SamplerMask));
 }
 
 /** @brief Resolves the cooked shader owner for a device.
@@ -59,34 +48,24 @@ inline uint8 FindSurfaceOwner(const FString& Path, uint8& SamplerMask)
 	{
 		return TextureSurfaceId(Path);
 	}
-	const TCHAR Last = Path[Path.Len() - 1];
-	if (Last < '0' || Last > '7')
+	// The decimal suffix includes all virtual roles and source flags.
+	// Rebuild the entire suffix below to reject aliases and extra digits.
+	int32 Value = 0;
+	int32 Place = 1;
+	for (int32 I = Path.Len() - 1; I >= 0 && Place <= 100; --I)
+	{
+		if (Path[I] < '0' || Path[I] > '9')
+		{
+			break;
+		}
+		Value += (Path[I] - '0') * Place;
+		Place *= 10;
+	}
+	if (Value <= 0 || Value > LastSamplerMask)
 	{
 		return 0;
 	}
-	uint8 Mask = uint8(Last - '0');
-	const auto Matches = [&](uint8 Candidate)
-	{ return Path.EndsWith(FString(TEXT(".")) + SurfaceVariantName(Candidate), ESearchCase::IgnoreCase); };
-	if (Matches(Mask | TreeSampler | AtlasSampler))
-	{
-		Mask |= TreeSampler | AtlasSampler;
-	}
-	else if (Matches(Mask | TreeSampler))
-	{
-		Mask |= TreeSampler;
-	}
-	else if (Matches(TransformedSampler))
-	{
-		Mask = TransformedSampler;
-	}
-	else if (Matches(Mask | AtlasSampler))
-	{
-		Mask |= AtlasSampler;
-	}
-	if (!Mask)
-	{
-		return 0;
-	}
+	const uint8 Mask = uint8(Value);
 	const FString Leaf = SurfaceVariantName(Mask);
 	const FString Suffix =
 	    FString(TEXT("/")) + FPackageName::GetGeneratedPackageSubPath() + TEXT("/") + Leaf + TEXT(".") + Leaf;

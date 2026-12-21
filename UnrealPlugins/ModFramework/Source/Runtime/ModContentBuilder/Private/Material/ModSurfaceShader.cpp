@@ -175,7 +175,7 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 	const int32 Standard = Expressions.GetNumTextures(EType::Standard2D);
 	const int32 Virtual = Expressions.GetNumTextures(EType::Virtual);
 	const int32 Count = Standard + Virtual;
-	if (Count < 1 || Count > (Layout.Kind == SurfaceIR::EKind::AdditiveTexture ? 3 : 1) ||
+	if (Count < 1 || Count > (Layout.Kind == SurfaceIR::EKind::AdditiveTexture ? SurfaceIR::TextureRoleCount : 1) ||
 	    Expressions.GetVTStacks().Num() != Virtual)
 	{
 		return false;
@@ -188,7 +188,9 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 			return false;
 		}
 	}
-	const TCHAR* Names[] = {FSurfaceNamePatch::SampleName(Layout.Kind), TEXT("UMF_Normal"), TEXT("UMF_Masks")};
+	const TCHAR* Names[] = {FSurfaceNamePatch::SampleName(Layout.Kind), TEXT("UMF_Normal"), TEXT("UMF_Masks"),
+	                        TEXT("UMF_Coverage")};
+	static_assert(UE_ARRAY_COUNT(Names) == SurfaceIR::TextureRoleCount);
 	uint32 Occupied = 0;
 	for (int32 I = 0; I < Count; ++I)
 	{
@@ -230,6 +232,10 @@ bool CaptureTexture(const FUniformExpressionSet& Expressions, const uint8* Image
 		}
 		const auto Name = static_cast<FSurfaceNamePatch::ERole>(FSurfaceNamePatch::Sample + Role);
 		CaptureName(Binding.ParameterInfo.Name, Name, Image, Layout);
+		if (Role == SurfaceIR::CoverageRole)
+		{
+			Layout.SamplerMask |= SurfaceIR::CoverageSampler;
+		}
 		Layout.SamplerMask |= uint8(bVirtual) << Role;
 		Layout.Textures[Role] = {int32(Binding.TextureIndex), int32(Index - Base), int32(Sampler - Base)};
 	}
@@ -444,6 +450,10 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 		}
 		Layout.SamplerMask |= SurfaceIR::TreeSampler;
 	}
+	if ((Layout.SamplerMask & SurfaceIR::CoverageSampler) && Resource.GetBlendMode() != BLEND_Masked)
+	{
+		return;
+	}
 	const uint64 Expected =
 	    SurfaceIR::TransformMask(Roles, Channels, Layout.SamplerMask, Resource.GetBlendMode() == BLEND_Masked);
 	uint64 Found = 0;
@@ -544,7 +554,7 @@ struct FSurfaceNamePool
 struct FSurfaceNames
 {
 	FShaderNameToken Tokens[FSurfaceNamePatch::RoleCount];
-	int32 TextureIndices[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	TStaticArray<int32, SurfaceIR::TextureRoleCount> TextureIndices{InPlace, INDEX_NONE};
 	TArray<FShaderNameToken> Numeric;
 
 	bool HasEdits() const
@@ -568,8 +578,10 @@ struct FSurfaceNames
 				return false;
 			}
 		}
-		const FString* Requested[] = {&Surface.ColorParameter, &Surface.RoughnessParameter, &Surface.TextureParameter,
-		                              &Surface.Normal.Parameter, &Surface.ORM.Parameter};
+		const FString* Requested[] = {&Surface.ColorParameter,   &Surface.RoughnessParameter,
+		                              &Surface.TextureParameter, &Surface.Normal.Parameter,
+		                              &Surface.ORM.Parameter,    &Surface.Coverage.Parameter};
+		static_assert(UE_ARRAY_COUNT(Requested) == FSurfaceNamePatch::RoleCount);
 		if (SamplesTexture(Surface.Kind))
 		{
 			for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
@@ -579,8 +591,9 @@ struct FSurfaceNames
 				TextureIndices[Role] = Binding.Index;
 			}
 		}
-		const TCHAR* const Original[] = {TEXT("Color"), TEXT("Roughness"), FSurfaceNamePatch::SampleName(Surface.Kind),
-		                                 TEXT("UMF_Normal"), TEXT("UMF_Masks")};
+		const TCHAR* const Original[] = {
+		    TEXT("Color"),      TEXT("Roughness"), FSurfaceNamePatch::SampleName(Surface.Kind),
+		    TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage")};
 		const bool bAdditive = Surface.Kind == SurfaceIR::EKind::AdditiveTexture;
 		if (bAdditive)
 		{

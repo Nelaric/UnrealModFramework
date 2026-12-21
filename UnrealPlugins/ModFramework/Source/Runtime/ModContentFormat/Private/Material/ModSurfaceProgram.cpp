@@ -275,8 +275,9 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 	{
 		return false;
 	}
-	const bool Enabled[] = {true, Recipe.bNormal, Recipe.bORM};
-	const TCHAR* Fallback[] = {TEXT("LinearColor"), TEXT("UMF_Normal"), TEXT("UMF_Masks")};
+	const bool Enabled[] = {true, Recipe.bNormal, Recipe.bORM, Program.HasCoverageTexture()};
+	const TCHAR* Fallback[] = {TEXT("LinearColor"), TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage")};
+	static_assert(UE_ARRAY_COUNT(Enabled) == TextureRoleCount && UE_ARRAY_COUNT(Fallback) == TextureRoleCount);
 	struct FIdentity
 	{
 		int32 Role;
@@ -388,6 +389,21 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
+	const int32 Packed = Program.Transforms[PackedMask];
+	if (Packed != INDEX_NONE)
+	{
+		// The sampler source is fixed at authoring time. It must not
+		// become an instance parameter or select a missing texture.
+		if (!Recipe || Recipe->Blend != ESurfaceBlend::Masked || !Recipe->bORM || !Recipe->bSampleAlpha ||
+		    Program.HasCoverageTexture() || !Program.Nodes.IsValidIndex(Packed) ||
+		    Program.Nodes[Packed].Op != EOperation::RGBA ||
+		    Program.Nodes[Packed].Literal != FLinearColor(1.f, 0.f, 0.f, 0.f) ||
+		    Program.NumericInputs.ContainsByPredicate([Packed](const FNumericInput& Input)
+		                                              { return Input.Node == Packed; }))
+		{
+			return false;
+		}
+	}
 	// Without interpolation settings the host always uses the first input.
 	if (Program.Transforms[MaskTarget] != INDEX_NONE && Program.Transforms[MaskSettings] == INDEX_NONE)
 	{
@@ -447,7 +463,7 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 			bPrevious = Motion != INDEX_NONE;
 		}
 		if (Program.Transforms[Role] != INDEX_NONE &&
-		    (!Recipe || !(Recipe->TextureRoles() & (1u << Role)) ||
+		    (!Recipe || !(Recipe->ActiveRoles(Program.Template[1]) & (1u << Role)) ||
 		     !Program.Nodes.IsValidIndex(Program.Transforms[Role]) ||
 		     (!Role && Program.BaseUsesAtlas() &&
 		      !Program.Routes[0].Extras.ContainsByPredicate([](const FTextureAlternative& Input)
@@ -462,7 +478,7 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	}
 	const bool bNormal = Recipe && Recipe->bNormal;
 	const bool bORM = Recipe && Recipe->bORM;
-	const int32 Count = 1 + int32(bNormal) + int32(bORM);
+	const int32 Count = 1 + int32(bNormal) + int32(bORM) + int32(Program.HasCoverageTexture());
 	if (Program.TextureIndex < 0 || Program.TextureIndex >= Count)
 	{
 		return false;
@@ -489,7 +505,8 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 		Used |= 1u << Map.Index;
 		return true;
 	};
-	if (!Check(Program.Normal, bNormal, TEXT("UMF_Normal")) || !Check(Program.ORM, bORM, TEXT("UMF_Masks")))
+	if (!Check(Program.Normal, bNormal, TEXT("UMF_Normal")) || !Check(Program.ORM, bORM, TEXT("UMF_Masks")) ||
+	    !Check(Program.Coverage, Program.HasCoverageTexture(), TEXT("UMF_Coverage")))
 	{
 		return false;
 	}
@@ -512,7 +529,8 @@ bool WriteMaps(FMemoryWriter& Writer, const FProgram& Program)
 		Writer << Index;
 		return WriteSymbol(Writer, Map.Path) && WriteSymbol(Writer, Map.Parameter);
 	};
-	return (!Recipe->bNormal || Write(Program.Normal)) && (!Recipe->bORM || Write(Program.ORM));
+	return (!Recipe->bNormal || Write(Program.Normal)) && (!Recipe->bORM || Write(Program.ORM)) &&
+	       (!Program.HasCoverageTexture() || Write(Program.Coverage));
 }
 
 bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
@@ -528,7 +546,8 @@ bool ReadMaps(FMemoryReader& Reader, FProgram& Program)
 		Reader << Map.Index;
 		return ReadSymbol(Reader, Map.Path, true) && ReadSymbol(Reader, Map.Parameter);
 	};
-	return (!Recipe->bNormal || Read(Program.Normal)) && (!Recipe->bORM || Read(Program.ORM)) && !Reader.IsError();
+	return (!Recipe->bNormal || Read(Program.Normal)) && (!Recipe->bORM || Read(Program.ORM)) &&
+	       (!Program.HasCoverageTexture() || Read(Program.Coverage)) && !Reader.IsError();
 }
 
 enum class ESampleMode : uint8

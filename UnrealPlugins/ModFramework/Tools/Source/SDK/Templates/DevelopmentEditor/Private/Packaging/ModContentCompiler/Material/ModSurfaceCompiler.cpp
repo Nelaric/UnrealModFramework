@@ -242,6 +242,13 @@ const UTexture* SampleTexture(const UMaterial& Material, const FExpressionInput&
 	}
 
 	const UTexture* Texture = Source->Texture.Get();
+	// An opacity channel can use either the existing color read or
+	// a linear Masks read. Resolve the actual texture object first,
+	// including overrides supplied by a material function.
+	if (Required == SAMPLERTYPE_MAX && IsValid(Texture))
+	{
+		Required = Texture->SRGB ? SAMPLERTYPE_Color : SAMPLERTYPE_Masks;
+	}
 	if (!IsValid(Texture) || Texture->GetClass() != UTexture2D::StaticClass() ||
 	    (!bLibrarySample && References[0].Get() != Texture) || bool(Texture->SRGB) != (Required == SAMPLERTYPE_Color) ||
 	    Texture->Availability != ETextureAvailability::GPU ||
@@ -708,6 +715,10 @@ public:
 			if (Program.ORM.Index != INDEX_NONE)
 			{
 				Process(Program.ORM.Index);
+			}
+			if (Program.Coverage.Index != INDEX_NONE)
+			{
+				Process(Program.Coverage.Index);
 			}
 			for (auto& Route : Program.Routes)
 			{
@@ -1615,7 +1626,12 @@ private:
 			Item.Parameter = MoveTemp(Name);
 			Item.Path = Source.Texture->GetPathName().ToLower();
 		}
-		Out.Fill(uint16(Id + 1));
+		const uint16 Binding = uint16(Id + 1);
+		if (Source.SamplerType == SAMPLERTYPE_Masks || Source.SamplerType == SAMPLERTYPE_VirtualMasks)
+		{
+			MaskSamples.Add(Binding);
+		}
+		Out.Fill(Binding);
 		return true;
 	}
 
@@ -1662,7 +1678,7 @@ private:
 			}
 			else
 			{
-				(Role == 1 ? Program.Normal : Program.ORM) = Input;
+				(Role == 1 ? Program.Normal : Role == CoverageRole ? Program.Coverage : Program.ORM) = Input;
 			}
 			TextureParameters += int32(!Input.Parameter.IsEmpty());
 		}
@@ -1822,7 +1838,7 @@ private:
 	                int32 Level)
 	{
 		const auto* Sample = static_cast<const UMaterialExpressionTextureSample*>(Pin.Expression);
-		if (Channel == EChannel::Color || Channel == EChannel::Normal)
+		if (Channel == EChannel::Color || Channel == EChannel::Normal || Channel == EChannel::Mask)
 		{
 			if (!FullOutput(Pin))
 			{
@@ -1845,7 +1861,8 @@ private:
 		{
 			return false;
 		}
-		const EMaterialSamplerType Type = Channel == EChannel::Normal ? SAMPLERTYPE_Normal
+		const EMaterialSamplerType Type = Channel == EChannel::Mask     ? SAMPLERTYPE_MAX
+		                                  : Channel == EChannel::Normal ? SAMPLERTYPE_Normal
 		                                  : (Channel == EChannel::Color || Channel == EChannel::Alpha)
 		                                      ? SAMPLERTYPE_Color
 		                                      : SAMPLERTYPE_Masks;
@@ -1861,7 +1878,7 @@ private:
 		return SampleTexture(Material, RGB, true, Type) && RegisterSample(Material, *Sample, Out.Samples);
 	}
 
-	bool LitMaps(const UMaterial& Material, const FTextureSurface& Recipe, FProgram& Out)
+	bool LitMaps(const UMaterial& Material, const FTextureSurface& Recipe, FProgram& Out, FFactors& AO)
 	{
 		const auto& Data = *Material.GetEditorOnlyData();
 		if (Recipe.bNormal)
@@ -1888,7 +1905,7 @@ private:
 
 		// All three inputs must agree on the packed texture for every
 		// permutation. Only the green channel admits a numeric multiplier.
-		FFactors AO, Rough, Metal;
+		FFactors Rough, Metal;
 		if (Data.Metallic.UseConstant || Data.AmbientOcclusion.UseConstant ||
 		    !FactorsFor(Material, Data.AmbientOcclusion, 1.0f, EChannel::Occlusion, AO, 0) ||
 		    !FactorsFor(Material, Data.Roughness, 1.0f, EChannel::Roughness, Rough, 0) ||
@@ -2234,6 +2251,30 @@ private:
 		return true;
 	}
 
+	// Reuse only a matching sample across all permutations. A separate
+	// linear mask owns its sampler, UV expressions and parameter table.
+	bool BindMask(const FFactors& Mask, const FFactors& RGB, const FFactors& ORM, FProgram& Out)
+	{
+		if (!Mask.Sampled() || Mask.SameSample(RGB))
+		{
+			return true;
+		}
+		if (ORM.Sampled() && Mask.SameSample(ORM))
+		{
+			Out.Transforms[PackedMask] = Literal(EOperation::RGBA, FLinearColor(1.f, 0.f, 0.f, 0.f));
+			return Out.Transforms[PackedMask] != INDEX_NONE;
+		}
+		for (uint16 Binding : Mask.Samples.Slots)
+		{
+			if (!MaskSamples.Contains(Binding))
+			{
+				return false;
+			}
+		}
+		SamplerMask |= CoverageSampler;
+		return StoreRole(Out, CoverageRole, Mask);
+	}
+
 	bool StoreMask(const FFactors& Value, FProgram& Out)
 	{
 		Out.Transforms[MaskWeights] = Value.Sampled() ? Value.Weights : CoverageWeights(Value);
@@ -2278,7 +2319,7 @@ private:
 		{
 			return ReadAtlas(Material, *Atlas, RGB, EChannel::Color, Out);
 		}
-		return ReadSample(Material, RGB, EChannel::Color, Out, Level);
+		return ReadSample(Material, RGB, EChannel::Mask, Out, Level);
 	}
 
 	bool ReadMask(const UMaterial& Material, const FExpressionInput& Pin, FFactors& Out, int32 Level)
@@ -2710,8 +2751,7 @@ private:
 				                          ? Mask.Constant
 				                          : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_OpacityMask).X;
 				if ((Mask.UseConstant && Mask.Expression) ||
-				    !FactorsFor(Material, Mask, Default, EChannel::Mask, Alpha, 0) ||
-				    (Alpha.Sampled() && !Alpha.SameSample(RGB)))
+				    !FactorsFor(Material, Mask, Default, EChannel::Mask, Alpha, 0))
 				{
 					return false;
 				}
@@ -2738,9 +2778,10 @@ private:
 				}
 			}
 		}
+		FFactors ORM;
 		if (Requested.bLit)
 		{
-			if (!LitMaps(Material, Requested, Out))
+			if (!LitMaps(Material, Requested, Out, ORM))
 			{
 				return false;
 			}
@@ -2763,6 +2804,10 @@ private:
 		else if (Out.Opacity == INDEX_NONE)
 		{
 			Out.Opacity = Scalar(1.0f);
+		}
+		if (Requested.Blend == ESurfaceBlend::Masked && Requested.bHasTexture && !BindMask(Alpha, RGB, ORM, Out))
+		{
+			return false;
 		}
 		if (Data.WorldPositionOffset.Expression)
 		{
@@ -3596,6 +3641,7 @@ private:
 	TArray<const UMaterialExpression*, TInlineAllocator<4>> Parameters;
 	bool bIndirect = false;
 	TArray<FTextureAlternative> Samples;
+	TSet<uint16> MaskSamples;
 	int32 ZeroTime = INDEX_NONE;
 	FUVRoots UVDefaults;
 	uint8 SamplerMask = 0;

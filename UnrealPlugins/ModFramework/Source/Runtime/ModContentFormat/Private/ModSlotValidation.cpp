@@ -60,6 +60,7 @@ class FSampleBindings
 	enum class EType : uint8
 	{
 		Standard,
+		StandardMasks,
 		VirtualColor,
 		VirtualNormal,
 		VirtualMasks,
@@ -102,8 +103,16 @@ public:
 		{
 			return true;
 		}
-		EType Type = Desc.Usage == Texture::EUsage::CPU ? EType::Unsupported : EType::Standard;
-		if (Desc.TileSize)
+		// Both ORM and independent opacity maps use linear mask data.
+		// The SDK writes BGRA8 even when block compression is disabled.
+		const bool bMasks = !bAtlas && Desc.Format == Texture::BGRA8Format &&
+		                    Desc.Gamma == uint8(EGammaSpace::Linear) &&
+		                    (Desc.Usage == Texture::EUsage::RGB || Desc.Usage == Texture::EUsage::RGBA ||
+		                     Desc.Usage == Texture::EUsage::Raw);
+		EType Type = Desc.Usage == Texture::EUsage::CPU ? EType::Unsupported
+		             : bMasks                           ? EType::StandardMasks
+		                                                : EType::Standard;
+		if (Desc.TileSize && Type != EType::Unsupported)
 		{
 			// UE forces wrap for UDIMs. A single image must match the
 			// compiled sampler's addressing on both axes.
@@ -117,7 +126,9 @@ public:
 			}
 			else
 			{
-				Type = Desc.Gamma == uint8(EGammaSpace::Linear) ? EType::VirtualMasks : EType::VirtualColor;
+				Type = bMasks                                     ? EType::VirtualMasks
+				       : Desc.Gamma == uint8(EGammaSpace::Linear) ? EType::Unsupported
+				                                                  : EType::VirtualColor;
 			}
 		}
 		return Record((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(), Type, true,
@@ -126,14 +137,17 @@ public:
 
 	bool Use(const SurfaceIR::FProgram& Surface)
 	{
-		constexpr EType Virtual[] = {EType::VirtualColor, EType::VirtualNormal, EType::VirtualMasks};
-		static_assert(UE_ARRAY_COUNT(Virtual) == SurfaceIR::TextureRoleCount);
+		constexpr EType Standard[] = {EType::Standard, EType::Standard, EType::StandardMasks, EType::StandardMasks};
+		constexpr EType Virtual[] = {EType::VirtualColor, EType::VirtualNormal, EType::VirtualMasks,
+		                             EType::VirtualMasks};
+		static_assert(UE_ARRAY_COUNT(Virtual) == SurfaceIR::TextureRoleCount &&
+		              UE_ARRAY_COUNT(Standard) == SurfaceIR::TextureRoleCount);
 		for (int32 Role = 0; Role < SurfaceIR::TextureRoleCount; ++Role)
 		{
 			for (int32 Option = 0; Option <= Surface.Routes[Role].Extras.Num(); ++Option)
 			{
 				const auto Binding = Surface.Texture(Role, Option);
-				const EType Type = Binding.bVirtual ? Virtual[Role] : EType::Standard;
+				const EType Type = Binding.bVirtual ? Virtual[Role] : Standard[Role];
 				const FString& Path = Binding.Path;
 				if (Path.StartsWith(TEXT("/mod_")) && !Record(Path, Type, false, Binding.Atlas.Height))
 				{

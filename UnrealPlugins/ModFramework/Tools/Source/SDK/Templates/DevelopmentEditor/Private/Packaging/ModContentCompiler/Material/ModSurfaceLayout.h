@@ -13,7 +13,7 @@ namespace Mod::Editor
 struct FSurfaceLayout
 {
 	/// Maximum number of referenced texture objects before compaction.
-	static constexpr std::int32_t Limit = 512;
+	static constexpr std::int32_t Limit = 640;
 	/// Positions in the authored cache, in runtime texture order.
 	std::int32_t Source[Limit]{};
 	/// Number of entries used in Source.
