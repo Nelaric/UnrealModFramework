@@ -108,7 +108,7 @@ bool ValidNumericInputs(const FProgram& Program)
 			return false;
 		}
 		// Generated coordinate parameters never alias an instance override.
-		for (const TCHAR* Name : UVParameters)
+		for (const TCHAR* Name : TransformParameters)
 		{
 			if (bAdditive && Input.Name.Equals(Name, ESearchCase::IgnoreCase))
 			{
@@ -388,6 +388,11 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
+	const int32 Tree = Program.Transforms[TreeControl];
+	if (Tree != INDEX_NONE && (!Recipe || !Recipe->SupportsSpeedTree() || !Program.Nodes.IsValidIndex(Tree)))
+	{
+		return false;
+	}
 	for (const auto& Route : Program.Routes)
 	{
 		if (!Route.Choice.Canonical(Route.Extras.Num()))
@@ -399,19 +404,19 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 	{
 		for (int32 Channel = 0; Channel < MaxUVChannels; ++Channel)
 		{
-			const int32 Weight = Program.UV[UVWeightIndex(Channel, Role)];
+			const int32 Weight = Program.Transforms[UVWeightIndex(Channel, Role)];
 			if (Weight != INDEX_NONE && (!Recipe || Channel >= Recipe->UVChannelCount() ||
-			                             Program.UV[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Weight)))
+			                             Program.Transforms[Role] == INDEX_NONE || !Program.Nodes.IsValidIndex(Weight)))
 			{
 				return false;
 			}
 		}
 		// Pans must form a dense prefix rooted at a valid transform.
-		bool bPrevious = Program.UV[Role] != INDEX_NONE;
+		bool bPrevious = Program.Transforms[Role] != INDEX_NONE;
 		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
 		{
-			const int32 Motion = Program.UV[PanMotionIndex(Pan, Role)];
-			const int32 Settings = Program.UV[PanSettingsIndex(Pan, Role)];
+			const int32 Motion = Program.Transforms[PanMotionIndex(Pan, Role)];
+			const int32 Settings = Program.Transforms[PanSettingsIndex(Pan, Role)];
 			if ((Motion != INDEX_NONE && (!bPrevious || !Program.Nodes.IsValidIndex(Motion))) ||
 			    (Settings != INDEX_NONE && (Motion == INDEX_NONE || !Program.Nodes.IsValidIndex(Settings))))
 			{
@@ -419,8 +424,9 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 			}
 			bPrevious = Motion != INDEX_NONE;
 		}
-		if (Program.UV[Role] != INDEX_NONE &&
-		    (!Recipe || !(Recipe->TextureRoles() & (1u << Role)) || !Program.Nodes.IsValidIndex(Program.UV[Role]) ||
+		if (Program.Transforms[Role] != INDEX_NONE &&
+		    (!Recipe || !(Recipe->TextureRoles() & (1u << Role)) ||
+		     !Program.Nodes.IsValidIndex(Program.Transforms[Role]) ||
 		     (!Role && Program.BaseUsesAtlas() &&
 		      !Program.Routes[0].Extras.ContainsByPredicate([](const FTextureAlternative& Input)
 		                                                    { return !Input.Atlas.IsSet(); }))))
@@ -786,7 +792,7 @@ bool ValidGraph(const FProgram& Program)
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
-	for (const int32 Root : Program.UV)
+	for (const int32 Root : Program.Transforms)
 	{
 		if (Root != INDEX_NONE)
 		{
@@ -1216,9 +1222,9 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		}
 		Values.Add(Result);
 	}
-	for (int32 I = 0; I < UVControlCount; ++I)
+	for (int32 I = 0; I < TransformCount; ++I)
 	{
-		const int32 Root = Program.UV[I];
+		const int32 Root = Program.Transforms[I];
 		if (Root == INDEX_NONE)
 		{
 			continue;
@@ -1226,7 +1232,7 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 		const auto& Value = Values[Root];
 		if (Value.Width != 4 || Value.Steps > MaxExpressionSteps)
 		{
-			Error = TEXT("Invalid UV weight, transform or panner controls.");
+			Error = TEXT("Invalid texture coordinate or vertex transform controls.");
 			return false;
 		}
 	}
@@ -1331,7 +1337,7 @@ bool ValidAtlases(const FProgram& Program)
 bool ValidPanControls(const FProgram& Program, bool bSettings)
 {
 	const auto RootAt = [&](int32 Pan, int32 Role)
-	{ return Program.UV[bSettings ? PanSettingsIndex(Pan, Role) : PanMotionIndex(Pan, Role)]; };
+	{ return Program.Transforms[bSettings ? PanSettingsIndex(Pan, Role) : PanMotionIndex(Pan, Role)]; };
 	bool bUsed = false;
 	for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
 	{
@@ -1429,11 +1435,53 @@ bool ValidPanControls(const FProgram& Program, bool bSettings)
 	return true;
 }
 
+// Vertex factory choices must be finite discrete values, even when
+// a device switch hides a branch. Only the SDK's literal controls and
+// target switches are legal here. ValidGraph checked the input indices.
+bool ValidTree(const FProgram& Program)
+{
+	const int32 Tree = Program.Transforms[TreeControl];
+	if (Tree == INDEX_NONE)
+	{
+		return true;
+	}
+	bool Valid[MaxNodes]{};
+	int32 Parameter = 0;
+	for (int32 I = 0; I <= Tree; ++I)
+	{
+		if (Program.NumericInputs.IsValidIndex(Parameter) && Program.NumericInputs[Parameter].Node == I)
+		{
+			++Parameter;
+			continue;
+		}
+		const FNode& Node = Program.Nodes[I];
+		if (Node.Op == EOperation::RGBA)
+		{
+			Valid[I] = ValidTreeControl(Node.Literal);
+		}
+		else if (Node.Op == EOperation::Feature || Node.Op == EOperation::Quality ||
+		         Node.Op == EOperation::ShadingPath || Node.Op == EOperation::VirtualTexture)
+		{
+			Valid[I] = true;
+			for (int32 J = 0; J < Arity(Node.Op); ++J)
+			{
+				const int32 Input = Node.Inputs[J];
+				if (Input != INDEX_NONE && !Valid[Input])
+				{
+					Valid[I] = false;
+					break;
+				}
+			}
+		}
+	}
+	return Valid[Tree];
+}
+
 bool Validate(const FProgram& Program, FString& Error)
 {
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
-	const bool bTemplate = bLibrary ? Recipe && Program.Template[1] != TransformedSampler &&
+	const bool bTemplate = bLibrary ? Recipe && !(Program.Template[1] & (TransformedSampler | TreeSampler)) &&
 	                                      Recipe->SupportsSamplerMask(Program.Template[1]) && UsesTint(Program.Kind) &&
 	                                      Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
@@ -1456,6 +1504,11 @@ bool Validate(const FProgram& Program, FString& Error)
 	if (!ValidGraph(Program))
 	{
 		Error = TEXT("Invalid surface output or expression dependency.");
+		return false;
+	}
+	if (!ValidTree(Program))
+	{
+		Error = TEXT("Invalid SpeedTree geometry, wind, LOD or velocity setting.");
 		return false;
 	}
 	if (!ValidPanControls(Program, false) || !ValidPanControls(Program, true))
@@ -1535,7 +1588,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	}
 	if (Size == SurfaceSelectorSize && Program.Kind == EKind::AdditiveTexture)
 	{
-		for (int32 Root : Program.UV)
+		for (int32 Root : Program.Transforms)
 		{
 			Writer << Root;
 		}
@@ -1613,7 +1666,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	}
 	if (Size == SurfaceSelectorSize && Program.Kind == EKind::AdditiveTexture)
 	{
-		for (int32& Root : Program.UV)
+		for (int32& Root : Program.Transforms)
 		{
 			Reader << Root;
 		}

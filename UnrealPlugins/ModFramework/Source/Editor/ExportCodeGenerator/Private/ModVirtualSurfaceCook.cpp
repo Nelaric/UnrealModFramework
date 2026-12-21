@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModVirtualSurfaceCook.cpp
- * @brief Cooks UV, curve atlas and virtual samplers for portable games.
+ * @brief Cooks portable texture sampling and SpeedTree vertex offsets.
  */
 #include "CookPackageSplitter.h"
 
@@ -19,6 +19,8 @@
 #include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionPanner.h"
+#include "Materials/MaterialExpressionPreviousFrameSwitch.h"
+#include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
@@ -89,8 +91,12 @@ struct FSurfaceInputs
 	bool Read(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 	{
 		bAtlas = (SamplerMask & AtlasSampler) != 0;
-		Controls = UVControlMask(Recipe.TextureRoles(), Recipe.UVChannelCount(), bAtlas);
+		Controls = TransformMask(Recipe.TextureRoles(), Recipe.UVChannelCount(), SamplerMask);
 		FString Key = Base.GetPathName();
+		if (SamplerMask & TreeSampler)
+		{
+			Key += FString::Printf(TEXT("|SpeedTree(Geometry,Wind,LOD,Previous,%g)"), TreeBillboardThreshold);
+		}
 		Key += TEXT("|Sum(Raw,UnMirror)*Scale+Offset|Pan(GameTime/RealTime,Frac,Loop,Gain,FullPrecision)");
 		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
 		{
@@ -139,11 +145,11 @@ struct FSurfaceInputs
 		{
 			Visit(AtlasCoordinates, AtlasUV);
 		}
-		for (int32 I = 0; I < UVControlCount; ++I)
+		for (int32 I = 0; I < TransformCount; ++I)
 		{
 			if (Controls & (1u << I))
 			{
-				Visit(UVParameters[I], DefaultUVControl(I));
+				Visit(TransformParameters[I], DefaultTransform(I));
 			}
 		}
 	}
@@ -221,8 +227,8 @@ UMaterialExpression* BlendUV(UMaterial& Material, int32 Role, const FUVSources& 
 	for (int32 Channel = 0; Channel < MaxUVChannels && Sources.Channels[Channel]; ++Channel)
 	{
 		const int32 Index = UVWeightIndex(Channel, Role);
-		const FString Prefix(UVParameters[Index]);
-		auto* Weights = CoordinateVector(Material, UVParameters[Index], DefaultUVControl(Index));
+		const FString Prefix(TransformParameters[Index]);
+		auto* Weights = CoordinateVector(Material, TransformParameters[Index], DefaultTransform(Index));
 		// A vector parameter's first pin supplies RGB. Append the
 		// alpha pin explicitly for the unmirrored V coefficient.
 		auto* RGBA = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_RGBA"));
@@ -244,7 +250,7 @@ UMaterialExpression* BlendUV(UMaterial& Material, int32 Role, const FUVSources& 
 		}
 	}
 
-	auto* UV = AddNode<UMaterialExpressionAdd>(Material, FString(UVParameters[Role]) + TEXT("_Combined"));
+	auto* UV = AddNode<UMaterialExpressionAdd>(Material, FString(TransformParameters[Role]) + TEXT("_Combined"));
 	UV->A.Connect(0, Total);
 	UV->A.SetMask(1, 1, 1, 0, 0);
 	UV->B.Connect(0, Total);
@@ -256,8 +262,8 @@ UMaterialExpression* PanOffset(UMaterial& Material, int32 Role, int32 Slot, cons
 {
 	const int32 MotionIndex = PanMotionIndex(Slot, Role);
 	const int32 LoopIndex = PanSettingsIndex(Slot, Role);
-	const FString Prefix(UVParameters[MotionIndex]);
-	auto* Motion = CoordinateVector(Material, UVParameters[MotionIndex], DefaultUVControl(MotionIndex));
+	const FString Prefix(TransformParameters[MotionIndex]);
+	auto* Motion = CoordinateVector(Material, TransformParameters[MotionIndex], DefaultTransform(MotionIndex));
 	auto* Clock = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Clock"));
 	Clock->A.Connect(3, Motion);
 	Clock->ConstB = 0.5f;
@@ -266,7 +272,7 @@ UMaterialExpression* PanOffset(UMaterial& Material, int32 Role, int32 Slot, cons
 
 	// Time applies its period before the speed multiplication. Keep a
 	// nonzero divisor even when a shader evaluates the unused branch.
-	auto* Settings = CoordinateVector(Material, UVParameters[LoopIndex], DefaultUVControl(LoopIndex));
+	auto* Settings = CoordinateVector(Material, TransformParameters[LoopIndex], DefaultTransform(LoopIndex));
 	auto* Wrapped = AddNode<UMaterialExpressionFmod>(Material, Prefix + TEXT("_Remainder"));
 	Wrapped->A.Connect(0, Clock);
 	Wrapped->B.Connect(3, Settings);
@@ -303,10 +309,10 @@ UMaterialExpression* PanOffset(UMaterial& Material, int32 Role, int32 Slot, cons
 
 UMaterialExpression* TransformUV(UMaterial& Material, int32 Role, const FUVSources& Sources)
 {
-	const TCHAR* Name = UVParameters[Role];
+	const TCHAR* Name = TransformParameters[Role];
 	const FString Prefix(Name);
 	auto* UV = BlendUV(Material, Role, Sources);
-	auto* Values = CoordinateVector(Material, Name, DefaultUVControl(Role));
+	auto* Values = CoordinateVector(Material, Name, DefaultTransform(Role));
 	auto* Scale = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Scale"));
 	auto* Offset = AddNode<UMaterialExpressionAppendVector>(Material, Prefix + TEXT("_Offset"));
 	Scale->A.Connect(1, Values);
@@ -342,7 +348,7 @@ bool ValidateBindings(const UMaterial& Material, const FSurfaceInputs& Inputs, u
 		    FLinearColor Value;
 		    if (!Material.GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Value) || Value != Expected)
 		    {
-			    UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Missing or invalid coordinate parameter %s on %s."), Name,
+			    UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Missing or invalid transform parameter %s on %s."), Name,
 			           *Material.GetPathName());
 			    bControlsValid = false;
 		    }
@@ -380,9 +386,43 @@ bool ValidateBindings(const UMaterial& Material, const FSurfaceInputs& Inputs, u
 	return true;
 }
 
+// SpeedTree reads its own vertex UVs and is incompatible with the GPU
+// skinning vertex factory. Change only the generated static mesh copy.
+void ApplySpeedTree(UMaterial& Material)
+{
+	Material.bUsedWithSkeletalMesh = false;
+	Material.bUsedWithMorphTargets = false;
+	Material.bUsedWithClothing = false;
+	Material.bUsedWithInstancedStaticMeshes = true;
+	Material.bAutomaticallySetUsageInEditor = false;
+	auto* Values = CoordinateVector(Material, TransformParameters[TreeControl], DefaultTransform(TreeControl));
+	auto Tree = [&](const TCHAR* Name, bool bAccurate)
+	{
+		auto* Node = AddNode<UMaterialExpressionSpeedTree>(Material, Name);
+		Node->GeometryInput.Connect(1, Values);
+		Node->WindInput.Connect(2, Values);
+		Node->LODInput.Connect(3, Values);
+		Node->BillboardThreshold = TreeBillboardThreshold;
+		Node->bAccurateWindVelocities = bAccurate;
+		return Node;
+	};
+	auto* Current = Tree(TEXT("UMF_CurrentWind"), false);
+	auto* Previous = AddNode<UMaterialExpressionIf>(Material, TEXT("UMF_PreviousWind"));
+	Previous->A.Connect(4, Values);
+	Previous->ConstB = 0.5f;
+	Previous->ALessThanB.Connect(0, Current);
+	Previous->AGreaterThanB.Connect(0, Tree(TEXT("UMF_AccurateWind"), true));
+	auto* Offset = AddNode<UMaterialExpressionPreviousFrameSwitch>(Material, TEXT("UMF_WindOffset"));
+	Offset->CurrentFrame.Connect(0, Current);
+	Offset->PreviousFrame.Connect(0, Previous);
+	auto& Output = Material.GetEditorOnlyData()->WorldPositionOffset;
+	Output.UseConstant = false;
+	Output.Connect(0, Offset);
+}
+
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
-	static_assert(UE_ARRAY_COUNT(UVParameters) == UVControlCount);
+	static_assert(UE_ARRAY_COUNT(TransformParameters) == TransformCount);
 	static_assert(UE_ARRAY_COUNT(Samples) == TextureRoleCount);
 	FUVSources Sources;
 	FSurfaceInputs Inputs;
@@ -390,7 +430,11 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		return false;
 	}
-	if (Inputs.Controls)
+	if (SamplerMask & TreeSampler)
+	{
+		ApplySpeedTree(Material);
+	}
+	if (Inputs.Controls & ~(1u << TreeControl))
 	{
 		Sources.Build(Material, Recipe.UVChannelCount());
 		// Avoid rounding the clock to half precision before fmod on mobile.
@@ -519,10 +563,9 @@ public:
 					break;
 				}
 			}
-			for (uint8 Mask = 1; Mask <= TransformedSampler; ++Mask)
+			for (uint8 Mask = 1; Mask <= LastSamplerMask; ++Mask)
 			{
-				if (!Recipe->SupportsSamplerMask(Mask) ||
-				    (!bVirtual && Mask != AtlasSampler && Mask != TransformedSampler))
+				if (!Recipe->SupportsSamplerMask(Mask) || (!bVirtual && (Mask & Recipe->TextureRoles())))
 				{
 					continue;
 				}
@@ -564,8 +607,8 @@ public:
 		if (!Material || !Material->IsAsset() || Material->GetOuter() != Target->Package ||
 		    !VirtualSurfaceCook::PrepareSurface(*Material, *Base, *Recipe, Mask))
 		{
-			UE_LOG(LogModVirtualSurfaceCook, Error, TEXT("Cannot prepare surface sampler bindings for %s."),
-			       *Target->Package->GetName());
+			UE_LOG(LogModVirtualSurfaceCook, Error,
+			       TEXT("Cannot prepare surface sampler and transform bindings for %s."), *Target->Package->GetName());
 			return false;
 		}
 		return true;

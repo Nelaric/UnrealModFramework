@@ -435,11 +435,20 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 		}
 	}
 	const int32 Channels = Resource.GetMaterialDomain() == MD_UI ? SurfaceIR::UIUVChannels : SurfaceIR::MaxUVChannels;
-	const uint32 Expected = SurfaceIR::UVControlMask(Roles, Channels, bAtlas);
-	uint32 Found = 0;
-	for (int32 I = 0; I < SurfaceIR::UVControlCount; ++I)
+	if (Layout.Preshaders.TransformVectors[SurfaceIR::TreeControl] != INDEX_NONE)
 	{
-		if (Layout.Preshaders.UVVectors[I] != INDEX_NONE)
+		if (Resource.GetMaterialDomain() != MD_Surface || !Map->UsesWorldPositionOffset() ||
+		    Resource.IsUsedWithSkeletalMesh())
+		{
+			return;
+		}
+		Layout.SamplerMask |= SurfaceIR::TreeSampler;
+	}
+	const uint32 Expected = SurfaceIR::TransformMask(Roles, Channels, Layout.SamplerMask);
+	uint32 Found = 0;
+	for (int32 I = 0; I < SurfaceIR::TransformCount; ++I)
+	{
+		if (Layout.Preshaders.TransformVectors[I] != INDEX_NONE)
 		{
 			Found |= 1u << I;
 		}

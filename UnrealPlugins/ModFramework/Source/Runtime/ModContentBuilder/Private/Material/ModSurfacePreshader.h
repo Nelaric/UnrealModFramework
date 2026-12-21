@@ -19,7 +19,7 @@ namespace ModContent::MaterialMaps
  * @param ColorCode Receives code for RGB, or RGBA on additive surfaces.
  * @param RoughnessCode Receives a scalar program or no bytes for unlit.
  * @param AtlasCode Receives the optional float4 coordinate program.
- * @param UVCode Receives the optional UV0 programs by texture role.
+ * @param TransformCode Receives the UV and vertex offset programs.
  * @param Error Describes the first unsupported binding or expression.
  * @return True on success. Outputs remain unchanged on failure.
  * @validation The native parameter indices come from the host. Only
@@ -27,6 +27,6 @@ namespace ModContent::MaterialMaps
  */
 bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceIR::FTarget& Target, int32 QualityLevel,
                               int32 FirstInputIndex, TArray<uint8>& ColorCode, TArray<uint8>& RoughnessCode,
-                              TArray<uint8>& AtlasCode, TArray<uint8> (&UVCode)[SurfaceIR::UVControlCount],
+                              TArray<uint8>& AtlasCode, TArray<uint8> (&TransformCode)[SurfaceIR::TransformCount],
                               FString& Error);
 } // namespace ModContent::MaterialMaps

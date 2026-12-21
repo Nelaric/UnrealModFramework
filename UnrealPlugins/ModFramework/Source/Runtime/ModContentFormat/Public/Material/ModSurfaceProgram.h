@@ -315,25 +315,26 @@ struct FProgram
 	FString TextureParameter;
 	/// Dynamic scalar and vector inputs in graph emission order.
 	TArray<FNumericInput> NumericInputs;
-	/** @brief Texture coordinate roots in UVParameters order.
+	/** @brief Surface transform roots in TransformParameters order.
 	 * @details Transforms hold XY scale and ZW offset. Each pan has
 	 * XY speed, a real-time flag in Z and a fractional flag in W.
 	 * Its loop controls hold XY scale after panning, the period in
 	 * seconds in Z and an enable flag in W. Each UV set contributes
 	 * XY weights for the raw pair and ZW for the unmirrored pair.
+	 * The last vector selects native SpeedTree vertex behavior.
 	 */
-	TStaticArray<int32, UVControlCount> UV{InPlace, INDEX_NONE};
+	TStaticArray<int32, TransformCount> Transforms{InPlace, INDEX_NONE};
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
 	/// Color, normal and ORM choices, in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
-	/** @brief Tests for a role with authored coordinates.
+	/** @brief Tests for authored coordinates or vertex offsets.
 	 * @return True when the shader must evaluate texture coordinates.
 	 */
 	bool HasTransforms() const
 	{
-		for (int32 Root : UV)
+		for (int32 Root : Transforms)
 		{
 			if (Root != INDEX_NONE)
 			{
@@ -420,6 +421,10 @@ struct FProgram
 			{
 				Mask |= uint8(SelectTexture(Role, Pins).bVirtual) << Role;
 			}
+		}
+		if (Transforms[TreeControl] != INDEX_NONE)
+		{
+			return Mask | TreeSampler;
 		}
 		// Virtual and atlas templates already include the UV parameters.
 		return !Mask && HasTransforms() ? TransformedSampler : Mask;

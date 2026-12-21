@@ -190,8 +190,8 @@ struct FOperations
 	TArray<uint8> Color;
 	TArray<uint8> Roughness;
 	TArray<uint8> Atlas;
-	TArray<uint8> UV[SurfaceIR::UVControlCount];
-	uint32 UVUsed = 0;
+	TArray<uint8> Transforms[SurfaceIR::TransformCount];
+	uint32 TransformUsed = 0;
 	bool bColorUsed = false;
 	bool bRoughnessUsed = false;
 	bool bAtlasUsed = false;
@@ -208,12 +208,12 @@ struct FOperations
 			bAtlasUsed = true;
 			return &Atlas;
 		}
-		for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
+		for (int32 Role = 0; Role < SurfaceIR::TransformCount; ++Role)
 		{
-			if (Index == Host.UVVectors[Role] && !UV[Role].IsEmpty())
+			if (Index == Host.TransformVectors[Role] && !Transforms[Role].IsEmpty())
 			{
-				UVUsed |= 1u << Role;
-				return &UV[Role];
+				TransformUsed |= 1u << Role;
+				return &Transforms[Role];
 			}
 		}
 		if (Index == Host.Scalar)
@@ -339,21 +339,21 @@ void FPreshaderLayout::Capture(const FUniformExpressionSet& Expressions,
 		}
 		else
 		{
-			static_assert(UE_ARRAY_COUNT(SurfaceIR::UVParameters) == SurfaceIR::UVControlCount);
-			for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
+			static_assert(UE_ARRAY_COUNT(SurfaceIR::TransformParameters) == SurfaceIR::TransformCount);
+			for (int32 Role = 0; Role < SurfaceIR::TransformCount; ++Role)
 			{
-				if (Numeric[Index].ParameterInfo == FHashedMaterialParameterInfo(SurfaceIR::UVParameters[Role]))
+				if (Numeric[Index].ParameterInfo == FHashedMaterialParameterInfo(SurfaceIR::TransformParameters[Role]))
 				{
 					const uint32 At = Numeric[Index].DefaultValueOffset;
-					const FLinearColor Identity = SurfaceIR::DefaultUVControl(Role);
-					if (Target.UVVectors[Role] != INDEX_NONE ||
+					const FLinearColor Identity = SurfaceIR::DefaultTransform(Role);
+					if (Target.TransformVectors[Role] != INDEX_NONE ||
 					    Numeric[Index].ParameterType != EMaterialParameterType::Vector ||
 					    int64(At) + sizeof(Identity) > uint32(Layout.DefaultsSize) ||
 					    FMemory::Memcmp(Image + Layout.DefaultsStart + At, &Identity, sizeof(Identity)))
 					{
 						return;
 					}
-					Target.UVVectors[Role] = Index;
+					Target.TransformVectors[Role] = Index;
 				}
 			}
 		}
@@ -402,7 +402,7 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 	const bool bAdditive = SurfaceIR::UsesTint(Layout.Kind);
 	FOperations Ops{Host, bAdditive ? EValueType::Float4 : EValueType::Float3, {}, {}, {}, {}};
 	if (!CompileSurfacePreshaders(Surface, Target, Quality, Host.Parameters, Ops.Color, Ops.Roughness, Ops.Atlas,
-	                              Ops.UV, Error))
+	                              Ops.Transforms, Error))
 	{
 		return false;
 	}
@@ -487,11 +487,11 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 		Field.Type = bVector ? Ops.ColorType : EValueType::Float1;
 		Code.Append(*Replacement);
 	}
-	for (int32 Role = 0; Role < SurfaceIR::UVControlCount; ++Role)
+	for (int32 Role = 0; Role < SurfaceIR::TransformCount; ++Role)
 	{
-		if (bool(Ops.UVUsed & (1u << Role)) != !Ops.UV[Role].IsEmpty())
+		if (bool(Ops.TransformUsed & (1u << Role)) != !Ops.Transforms[Role].IsEmpty())
 		{
-			Error = TEXT("The installed shader has no matching texture coordinate input.");
+			Error = TEXT("The installed shader has no matching texture coordinate or vertex transform input.");
 			return false;
 		}
 	}

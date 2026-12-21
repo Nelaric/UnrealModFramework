@@ -64,6 +64,7 @@
 #include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionPanner.h"
+#include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionSign.h"
 #include "Materials/MaterialExpressionSine.h"
@@ -89,7 +90,7 @@ using namespace ModContent::SurfaceIR;
 // This is the complete set of other material inputs in UE 5.6.
 // A hidden connection or a constant override still affects compilation.
 bool OnlySurfaceInputs(const UMaterialEditorOnlyData& Data, bool bUnlit, bool bAdditive, bool bMasked = false,
-                       bool bNormal = false, bool bORM = false)
+                       bool bNormal = false, bool bORM = false, bool bTree = false)
 {
 	const auto Empty = [](const auto& Pin) { return !Pin.Expression && !Pin.UseConstant; };
 	if (bUnlit ? (!Empty(Data.BaseColor) || !Empty(Data.Roughness)) : !Empty(Data.EmissiveColor))
@@ -106,7 +107,7 @@ bool OnlySurfaceInputs(const UMaterialEditorOnlyData& Data, bool bUnlit, bool bA
 	return !Data.MaterialAttributes.Expression && (bORM || Empty(Data.Metallic)) && Empty(Data.Specular) &&
 	       Empty(Data.Anisotropy) && (bNormal || Empty(Data.Normal)) && Empty(Data.Tangent) &&
 	       (bAdditive || Empty(Data.Opacity)) && (bMasked || Empty(Data.OpacityMask)) &&
-	       Empty(Data.WorldPositionOffset) && Empty(Data.Displacement) && Empty(Data.SubsurfaceColor) &&
+	       (bTree || Empty(Data.WorldPositionOffset)) && Empty(Data.Displacement) && Empty(Data.SubsurfaceColor) &&
 	       Empty(Data.ClearCoat) && Empty(Data.ClearCoatRoughness) && (bORM || Empty(Data.AmbientOcclusion)) &&
 	       Empty(Data.Refraction) && Empty(Data.PixelDepthOffset) && Empty(Data.ShadingModelFromMaterialExpression) &&
 	       Empty(Data.SurfaceThickness) && Empty(Data.FrontMaterial);
@@ -625,7 +626,8 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 	}
 	return CompatibleSettings(Material, Defaults, true) &&
 	       OnlySurfaceInputs(*Material.GetEditorOnlyData(), !Requested.bLit, bTransparent,
-	                         Requested.Blend == ESurfaceBlend::Masked, Requested.bNormal, Requested.bORM);
+	                         Requested.Blend == ESurfaceBlend::Masked, Requested.bNormal, Requested.bORM,
+	                         Inputs.WorldPositionOffset.Expression && !Inputs.WorldPositionOffset.UseConstant);
 }
 
 bool ParticleColor(const UMaterialExpression& Expression)
@@ -1614,15 +1616,15 @@ private:
 	{
 		FTextureRoute& Route = Program.Routes[Role];
 		Route.Choice = Selection.Samples;
-		Program.UV[Role] = Selection.UV.Transform;
+		Program.Transforms[Role] = Selection.UV.Transform;
 		for (int32 Pan = 0; Pan < MaxUVPans; ++Pan)
 		{
-			Program.UV[PanMotionIndex(Pan, Role)] = Selection.UV.Motion[Pan];
-			Program.UV[PanSettingsIndex(Pan, Role)] = Selection.UV.Settings[Pan];
+			Program.Transforms[PanMotionIndex(Pan, Role)] = Selection.UV.Motion[Pan];
+			Program.Transforms[PanSettingsIndex(Pan, Role)] = Selection.UV.Settings[Pan];
 		}
 		for (int32 Channel = 0; Channel < MaxUVChannels; ++Channel)
 		{
-			Program.UV[UVWeightIndex(Channel, Role)] = Selection.UV.Weights[Channel];
+			Program.Transforms[UVWeightIndex(Channel, Role)] = Selection.UV.Weights[Channel];
 		}
 		uint16 Sources[FTextureChoice::Count];
 		const int32 Count = Route.Choice.Localize(Samples.Num(), Sources);
@@ -1942,7 +1944,7 @@ private:
 				const int32 Input = Field(Branches[I].UV);
 				if (Input == INDEX_NONE && Fallback == INDEX_NONE)
 				{
-					Fallback = Literal(EOperation::RGBA, DefaultUVControl(Index));
+					Fallback = Literal(EOperation::RGBA, DefaultTransform(Index));
 					if (Fallback == INDEX_NONE)
 					{
 						return false;
@@ -2111,6 +2113,104 @@ private:
 		return Out.Uniform != INDEX_NONE;
 	}
 
+	template <typename T> int32 TreeSwitch(const FSwitchInputs& Switch, T Read)
+	{
+		FNode Selection;
+		Selection.Op = Switch.Op;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+		{
+			const auto* Branch = Switch.Pins[I];
+			if (Branch && Branch->Expression)
+			{
+				Selection.Inputs[I] = Read(*Branch);
+				if (Selection.Inputs[I] == INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
+			}
+		}
+		return SharedUVSwitch(Selection);
+	}
+
+	// Expand switches on individual scalar pins into complete controls.
+	// Keep discrete vertex choices independent of instance parameters.
+	int32 TreeInput(const UMaterialExpressionSpeedTree& Node, FInvocation* Owner, FLinearColor Values, int32 Component,
+	                const FExpressionInput* Branch, int32 Level)
+	{
+		if (Level >= 64 || --FactorBudget < 0)
+		{
+			return INDEX_NONE;
+		}
+		if (Component == 3)
+		{
+			if (!ValidTreeControl(Values) ||
+			    (Values.R == float(STG_Billboard) && Node.BillboardThreshold != TreeBillboardThreshold))
+			{
+				return INDEX_NONE;
+			}
+			return Literal(EOperation::RGBA, Values);
+		}
+
+		// A branch may be inside a function. Resolve the next input in
+		// the original node's scope, even when the previous one was not.
+		TGuardValue<FInvocation*> Scope(Graph.Current, Branch ? Graph.Current : Owner);
+		const FExpressionInput* Pins[] = {&Node.GeometryInput, &Node.WindInput, &Node.LODInput};
+		const auto* Pin = Branch ? Branch : Pins[Component];
+		if (Pin->Expression)
+		{
+			Pin = Forward(*Pin, FunctionInput_Scalar);
+			if (!Pin || !FullOutput(*Pin))
+			{
+				return INDEX_NONE;
+			}
+			Consumed.Add(Pin->Expression);
+			FSwitchInputs Switch;
+			if (Switch.Read(Pin->Expression))
+			{
+				return TreeSwitch(Switch, [&](const FExpressionInput& Choice)
+				                  { return TreeInput(Node, Owner, Values, Component, &Choice, Level + 1); });
+			}
+			const auto* Constant = Exact<UMaterialExpressionConstant>(Pin->Expression);
+			if (!Constant)
+			{
+				return INDEX_NONE;
+			}
+			Values.Component(Component) = Constant->R;
+		}
+		return TreeInput(Node, Owner, Values, Component + 1, nullptr, Level + 1);
+	}
+
+	int32 TreeOffset(const FExpressionInput& Input, int32 Level)
+	{
+		if (Level >= 64 || --FactorBudget < 0)
+		{
+			return INDEX_NONE;
+		}
+		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+		const auto* Pin = Forward(Input, FunctionInput_Vector3);
+		if (!Pin || !FullOutput(*Pin))
+		{
+			return INDEX_NONE;
+		}
+		Consumed.Add(Pin->Expression);
+		FSwitchInputs Switch;
+		if (Switch.Read(Pin->Expression))
+		{
+			return TreeSwitch(Switch, [&](const FExpressionInput& Branch) { return TreeOffset(Branch, Level + 1); });
+		}
+
+		const auto* Node = Exact<UMaterialExpressionSpeedTree>(Pin->Expression);
+		if (!Node || Node->ExtraBendWS.Expression)
+		{
+			return INDEX_NONE;
+		}
+		static_assert(STG_Branch == 0 && STG_Billboard == 4 && STW_None == 0 && STW_BestPlus == 6 && STLOD_Pop == 0 &&
+		              STLOD_Smooth == 1);
+		FLinearColor Control(float(Node->GeometryType.GetValue()), float(Node->WindType.GetValue()),
+		                     float(Node->LODType.GetValue()), Node->bAccurateWindVelocities ? 1.f : 0.f);
+		return TreeInput(*Node, Graph.Current, Control, 0, nullptr, Level);
+	}
+
 	bool CompileTextureSurface(const UMaterial& Material, FProgram& Out)
 	{
 		FTextureSurface Requested{};
@@ -2197,6 +2297,19 @@ private:
 		else if (Out.Opacity == INDEX_NONE)
 		{
 			Out.Opacity = Scalar(1.0f);
+		}
+		if (Data.WorldPositionOffset.Expression)
+		{
+			if (!Requested.SupportsSpeedTree() || Material.GetUsageByFlag(MATUSAGE_SkeletalMesh) ||
+			    Material.GetUsageByFlag(MATUSAGE_MorphTargets))
+			{
+				return false;
+			}
+			Out.Transforms[TreeControl] = TreeOffset(Data.WorldPositionOffset, 0);
+			if (Out.Transforms[TreeControl] == INDEX_NONE)
+			{
+				return false;
+			}
 		}
 		if ((RGB.Sampled() && !StoreRole(Out, 0, RGB)) || Out.Color == INDEX_NONE || Out.Opacity == INDEX_NONE ||
 		    !SupportsUsage(Material, Requested) ||
@@ -3129,6 +3242,13 @@ bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& E
 	if (Compiler.Compile(Material, Program, true) && Compiler.BindTextures(Material, Program, Compiled))
 	{
 		return ModContent::SurfaceIR::Encode(Program, Compiled.Slot, Error);
+	}
+	if (Material.IsEditorOnlyDataValid() && Material.GetEditorOnlyData()->WorldPositionOffset.Expression)
+	{
+		Error = TEXT("Portable vertex offsets require a SpeedTree node on an opaque or masked textured static mesh. "
+		             "Use constants or target switches for geometry, wind and LOD, no extra bend and the default "
+		             "billboard threshold.");
+		return false;
 	}
 	Error = bFunctions ? TEXT("Cannot expand this material function into a supported surface. Check the function "
 	                          "inputs, outputs and shader operations.")
