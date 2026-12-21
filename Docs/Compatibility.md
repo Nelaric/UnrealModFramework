@@ -70,7 +70,9 @@ The SDK preserves SpeedTree wind on static meshes, including the branch and leaf
 
 For opaque or masked textured surfaces, connect SpeedTree to World Position Offset. The portable host automatically cooks dedicated vertex shaders for static and instanced static meshes. Geometry Type, Wind Type and LOD Type accept their node settings, scalar constants or scalar parameters. Device and quality switches can select these inputs individually or choose between whole SpeedTree nodes. Accurate Wind Velocities uses the previous frame's wind for velocity calculations.
 
-Mode defaults must be integer values. Geometry ranges from 0 to 4, wind from 0 to 6 and LOD from 0 to 1. Instance overrides are clamped to those ranges and truncated to integers. For billboard geometry or a geometry parameter that can select billboards, keep Billboard Threshold at 0.9.
+Mode defaults must be integer values. Geometry ranges from 0 to 4, wind from 0 to 6 and LOD from 0 to 1. Instance overrides are clamped to those ranges and truncated to integers.
+
+Billboard Threshold accepts values from 0 to 1 and defaults to 0.9. A value of 1 disables facing-based culling. Each SpeedTree branch keeps its own threshold, even if an instance switches to billboard geometry at runtime. For both current and previous frame offsets, the host compares the horizontal components of the current view direction and vertex normal. This adds vertex work without creating a shader variant for each threshold. Mods supply only the threshold value.
 
 Extra Bend WS accepts a uniform world-space vector, including a vector parameter on a material instance. A scalar applies to all three axes. A connected zero vector retains UE's extra bending path. A disconnected input disables it, even when another quality branch uses bending. This adds vertex work without creating more shader variants.
 

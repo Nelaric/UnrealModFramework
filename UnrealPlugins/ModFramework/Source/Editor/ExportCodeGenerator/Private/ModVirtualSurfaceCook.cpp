@@ -15,6 +15,7 @@
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionFmod.h"
 #include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionMultiply.h"
@@ -77,6 +78,14 @@ UTexture2D* CreateDefault(UMaterial& Material, const FSample& Sample)
 
 const FLinearColor AtlasUV(0.f, 0.5f, 0.f, 0.f);
 
+// The native node bakes its threshold into HLSL. This fixed host code
+// only tests visibility, using the current view in both frame passes
+// just like UE. No Mod-supplied text enters the compiler.
+constexpr TCHAR BillboardTest[] = TEXT("if (TreeGeometry != 4.0f || TreeThreshold >= 1.0f) return 0.0f;\n")
+    TEXT("float3 TreeView = normalize(float3(ResolvedView.ViewForward.xy, 0.0f));\n")
+        TEXT("float3 TreeNormal = normalize(float3(Parameters.TangentToWorld[2].xy, 0.0f));\n")
+            TEXT("return dot(TreeView, TreeNormal) > -1.0f + TreeThreshold * 0.25f ? 1.0f : 0.0f;");
+
 // UE builds both the generated package's asset registry edges and its
 // incremental cook hash from the dependencies reported by the splitter.
 // Retain only texture packages that survive the sampler substitutions.
@@ -95,8 +104,8 @@ struct FSurfaceInputs
 		FString Key = Base.GetPathName();
 		if (SamplerMask & TreeSampler)
 		{
-			Key +=
-			    FString::Printf(TEXT("|SpeedTree(Geometry,Wind,LOD,Previous,ExtraBendWS,%g)"), TreeBillboardThreshold);
+			Key += TEXT("|SpeedTree(Geometry,Wind,LOD,Previous,ExtraBendWS,Threshold0/1)|");
+			Key += BillboardTest;
 		}
 		Key += TEXT("|Sum(Raw,UnMirror)*Scale+Offset|Pan(GameTime/RealTime,Frac,Loop,Gain,FullPrecision)");
 		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
@@ -408,7 +417,8 @@ void ApplySpeedTree(UMaterial& Material)
 		{
 			Node->ExtraBendWS.Connect(0, Bend);
 		}
-		Node->BillboardThreshold = TreeBillboardThreshold;
+		// The shared facing test below owns billboard rejection.
+		Node->BillboardThreshold = 1.f;
 		Node->bAccurateWindVelocities = bAccurate;
 		return Node;
 	};
@@ -432,9 +442,34 @@ void ApplySpeedTree(UMaterial& Material)
 	auto* Offset = AddNode<UMaterialExpressionPreviousFrameSwitch>(Material, TEXT("UMF_WindOffset"));
 	Offset->CurrentFrame.Connect(0, Current);
 	Offset->PreviousFrame.Connect(0, Previous);
+	static_assert(STG_Billboard == 4);
+	auto* Facing = CoordinateVector(Material, TransformParameters[TreeFacing], DefaultTransform(TreeFacing));
+	auto* Test = AddNode<UMaterialExpressionCustom>(Material, TEXT("UMF_BillboardTest"));
+	Test->Code = BillboardTest;
+	Test->OutputType = CMOT_Float1;
+	Test->Inputs.SetNum(2);
+	Test->Inputs[0].InputName = TEXT("TreeGeometry");
+	Test->Inputs[0].Input.Connect(1, Values);
+	Test->Inputs[1].InputName = TEXT("TreeThreshold");
+	Test->Inputs[1].Input.Connect(1, Facing);
+	Test->RebuildOutputs();
+
+	// A rejected triangle also fails the native zero-threshold test.
+	// Let UE collapse it in mesh space without bending the collapsed
+	// position, preserving per-instance transforms and vertex factories.
+	auto* Hidden = AddNode<UMaterialExpressionSpeedTree>(Material, TEXT("UMF_HiddenBillboard"));
+	Hidden->GeometryType = STG_Billboard;
+	Hidden->WindType = STW_None;
+	Hidden->LODType = STLOD_Pop;
+	Hidden->BillboardThreshold = 0.f;
+	auto* Visible = AddNode<UMaterialExpressionIf>(Material, TEXT("UMF_BillboardOffset"));
+	Visible->A.Connect(0, Test);
+	Visible->ConstB = 0.5f;
+	Visible->ALessThanB.Connect(0, Offset);
+	Visible->AGreaterThanB.Connect(0, Hidden);
 	auto& Output = Material.GetEditorOnlyData()->WorldPositionOffset;
 	Output.UseConstant = false;
-	Output.Connect(0, Offset);
+	Output.Connect(0, Visible);
 }
 
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)

@@ -39,13 +39,15 @@ inline constexpr int32 UIUVChannels = 2;
 inline constexpr int32 TreeControl = UVSourceStart + MaxUVChannels * TextureRoleCount;
 /// World-space bend vector with a separate connected-input flag.
 inline constexpr int32 TreeBend = TreeControl + 1;
+/// Red holds the authored billboard threshold. GBA are reserved.
+inline constexpr int32 TreeFacing = TreeBend + 1;
 /// All SpeedTree parameters supplied by the generated host shader.
-inline constexpr uint32 TreeControls = (1u << TreeControl) | (1u << TreeBend);
+inline constexpr uint32 TreeControls = (1u << TreeControl) | (1u << TreeBend) | (1u << TreeFacing);
 /// Texture coordinate controls followed by the vertex offset controls.
-inline constexpr int32 TransformCount = TreeBend + 1;
+inline constexpr int32 TransformCount = TreeFacing + 1;
 /// Two vector constants, two range operations and a truncation.
 inline constexpr int32 TreeModeSteps = 5;
-/// Threshold baked into the native SpeedTree billboard expression.
+/// Default threshold on an unmodified UE SpeedTree expression.
 inline constexpr float TreeBillboardThreshold = 0.9f;
 /// Each UV group is ordered by color, normal and packed masks.
 inline constexpr const TCHAR* TransformParameters[] = {
@@ -56,7 +58,16 @@ inline constexpr const TCHAR* TransformParameters[] = {
     TEXT("UMF_NormalUV0"),  TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),
     TEXT("UMF_MasksUV1"),   TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),  TEXT("UMF_MasksUV2"),
     TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),   TEXT("UMF_SpeedTree"),
-    TEXT("UMF_TreeBend")};
+    TEXT("UMF_TreeBend"),   TEXT("UMF_TreeFacing")};
+
+/** @brief Checks a billboard threshold without changing it.
+ * @param Value Authored threshold or a target switch alternative.
+ * @return True for finite values in the closed unit interval.
+ */
+inline bool ValidTreeThreshold(float Value)
+{
+	return Value >= 0.f && Value <= 1.f;
+}
 
 /** @brief Finds a velocity and clock flag vector.
  * @param Pan Zero-based panner in the coordinate expression.
@@ -137,6 +148,10 @@ inline constexpr uint32 TransformMask(uint8 Roles, int32 Channels, uint8 Sampler
  */
 inline FLinearColor DefaultTransform(int32 Index)
 {
+	if (Index == TreeFacing)
+	{
+		return FLinearColor(TreeBillboardThreshold, 0.f, 0.f, 0.f);
+	}
 	if (Index >= TextureRoleCount && Index < UVSourceStart && (Index / TextureRoleCount) % 2 == 0)
 	{
 		// A shader can evaluate the divisor even if the loop is disabled.

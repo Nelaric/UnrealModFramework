@@ -2134,7 +2134,7 @@ private:
 
 	// Resolve switches per pin so unrelated device choices do not
 	// multiply the number of complete SpeedTree configurations.
-	int32 TreeInput(const FExpressionInput& Input, float Default, float Maximum, int32 Level, bool bAllowParameter)
+	int32 TreeInput(const FExpressionInput& Input, float Default, float Maximum, int32 Level)
 	{
 		if (Level >= 64 || --FactorBudget < 0)
 		{
@@ -2155,14 +2155,14 @@ private:
 		if (Switch.Read(Pin->Expression))
 		{
 			return TreeSwitch(Switch, [&](const FExpressionInput& Choice)
-			                  { return TreeInput(Choice, Default, Maximum, Level + 1, bAllowParameter); });
+			                  { return TreeInput(Choice, Default, Maximum, Level + 1); });
 		}
 		if (const auto* Value = Exact<UMaterialExpressionConstant>(Pin->Expression))
 		{
 			return ValidTreeChoice(Value->R, Maximum) ? Scalar(Value->R) : INDEX_NONE;
 		}
 		const auto* Parameter = Exact<UMaterialExpressionScalarParameter>(Pin->Expression);
-		if (!Parameter || !bAllowParameter || !ValidTreeChoice(Parameter->DefaultValue, Maximum))
+		if (!Parameter || !ValidTreeChoice(Parameter->DefaultValue, Maximum))
 		{
 			return INDEX_NONE;
 		}
@@ -2192,7 +2192,40 @@ private:
 		return Binary(EOperation::Append, RGB, Scalar(1.f));
 	}
 
-	int32 TreeOffset(const FExpressionInput& Input, int32 Level, int32& Bend)
+	// Use the host default on a connected branch that omits this
+	// control. A disconnected pin inherits the switch's first branch.
+	bool SelectTreeControl(const FNode& Modes, FNode& Values, int32 Index, int32& Root)
+	{
+		bool bUsed = false;
+		for (int32 Value : Values.Inputs)
+		{
+			bUsed |= Value != INDEX_NONE;
+		}
+		if (!bUsed)
+		{
+			return true;
+		}
+		int32 Fallback = INDEX_NONE;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Modes.Inputs); ++I)
+		{
+			if (Modes.Inputs[I] != INDEX_NONE && Values.Inputs[I] == INDEX_NONE)
+			{
+				if (Fallback == INDEX_NONE)
+				{
+					Fallback = Literal(EOperation::RGBA, DefaultTransform(Index));
+					if (Fallback == INDEX_NONE)
+					{
+						return false;
+					}
+				}
+				Values.Inputs[I] = Fallback;
+			}
+		}
+		Root = SharedUVSwitch(Values);
+		return Root != INDEX_NONE;
+	}
+
+	int32 TreeOffset(const FExpressionInput& Input, int32 Level, int32& Bend, int32& Facing)
 	{
 		if (Level >= 64 || --FactorBudget < 0)
 		{
@@ -2208,45 +2241,24 @@ private:
 		FSwitchInputs Switch;
 		if (Switch.Read(Pin->Expression))
 		{
-			FNode Modes, Bends;
-			Modes.Op = Bends.Op = Switch.Op;
-			bool bHasBend = false;
+			FNode Modes, Bends, Thresholds;
+			Modes.Op = Bends.Op = Thresholds.Op = Switch.Op;
 			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 			{
 				const auto* Branch = Switch.Pins[I];
 				if (Branch && Branch->Expression)
 				{
-					Modes.Inputs[I] = TreeOffset(*Branch, Level + 1, Bends.Inputs[I]);
+					Modes.Inputs[I] = TreeOffset(*Branch, Level + 1, Bends.Inputs[I], Thresholds.Inputs[I]);
 					if (Modes.Inputs[I] == INDEX_NONE)
 					{
 						return INDEX_NONE;
 					}
-					bHasBend |= Bends.Inputs[I] != INDEX_NONE;
 				}
 			}
-			if (bHasBend)
+			if (!SelectTreeControl(Modes, Bends, TreeBend, Bend) ||
+			    !SelectTreeControl(Modes, Thresholds, TreeFacing, Facing))
 			{
-				int32 Disabled = INDEX_NONE;
-				for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
-				{
-					if (Modes.Inputs[I] != INDEX_NONE && Bends.Inputs[I] == INDEX_NONE)
-					{
-						if (Disabled == INDEX_NONE)
-						{
-							Disabled = Literal(EOperation::RGBA, DefaultTransform(TreeBend));
-							if (Disabled == INDEX_NONE)
-							{
-								return INDEX_NONE;
-							}
-						}
-						Bends.Inputs[I] = Disabled;
-					}
-				}
-				Bend = SharedUVSwitch(Bends);
-				if (Bend == INDEX_NONE)
-				{
-					return INDEX_NONE;
-				}
+				return INDEX_NONE;
 			}
 			return SharedUVSwitch(Modes);
 		}
@@ -2267,21 +2279,32 @@ private:
 			}
 		}
 
-		const bool bDefaultThreshold = Node->BillboardThreshold == TreeBillboardThreshold;
+		// Preserve the threshold even for non-billboard defaults. A
+		// geometry parameter may select billboard mode after loading.
+		if (!ValidTreeThreshold(Node->BillboardThreshold))
+		{
+			return INDEX_NONE;
+		}
+		if (Node->BillboardThreshold != TreeBillboardThreshold)
+		{
+			// Match the precision of UE 5.6's %g literal in the native
+			// SpeedTree shader, including values that round up to one.
+			const float Threshold = FCString::Atof(*FString::Printf(TEXT("%g"), Node->BillboardThreshold));
+			Facing = Literal(EOperation::RGBA, FLinearColor(Threshold, 0.f, 0.f, 0.f));
+			if (Facing == INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+		}
 		const FLinearColor Values(float(Node->GeometryType.GetValue()), float(Node->WindType.GetValue()),
 		                          float(Node->LODType.GetValue()), Node->bAccurateWindVelocities ? 1.f : 0.f);
 		if (!Node->GeometryInput.Expression && !Node->WindInput.Expression && !Node->LODInput.Expression)
 		{
-			return ValidTreeControl(Values) && (Values.R != float(STG_Billboard) || bDefaultThreshold)
-			           ? Literal(EOperation::RGBA, Values)
-			           : INDEX_NONE;
+			return ValidTreeControl(Values) ? Literal(EOperation::RGBA, Values) : INDEX_NONE;
 		}
-		// A geometry override can switch to billboard at runtime. That
-		// mode needs the threshold baked into the generated host shader.
-		const int32 Geometry =
-		    TreeInput(Node->GeometryInput, Values.R, bDefaultThreshold ? 4.f : 3.f, Level, bDefaultThreshold);
-		const int32 Wind = TreeInput(Node->WindInput, Values.G, 6.f, Level, true);
-		const int32 Lod = TreeInput(Node->LODInput, Values.B, 1.f, Level, true);
+		const int32 Geometry = TreeInput(Node->GeometryInput, Values.R, 4.f, Level);
+		const int32 Wind = TreeInput(Node->WindInput, Values.G, 6.f, Level);
+		const int32 Lod = TreeInput(Node->LODInput, Values.B, 1.f, Level);
 		const int32 First = Binary(EOperation::Append, Geometry, Wind);
 		const int32 Last = Binary(EOperation::Append, Lod, Scalar(Values.A));
 		return Binary(EOperation::Append, First, Last);
@@ -2381,7 +2404,8 @@ private:
 			{
 				return false;
 			}
-			Out.Transforms[TreeControl] = TreeOffset(Data.WorldPositionOffset, 0, Out.Transforms[TreeBend]);
+			Out.Transforms[TreeControl] =
+			    TreeOffset(Data.WorldPositionOffset, 0, Out.Transforms[TreeBend], Out.Transforms[TreeFacing]);
 			if (Out.Transforms[TreeControl] == INDEX_NONE)
 			{
 				return false;
@@ -3322,7 +3346,7 @@ bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& E
 	if (Material.IsEditorOnlyDataValid() && Material.GetEditorOnlyData()->WorldPositionOffset.Expression)
 	{
 		Error = TEXT("Portable vertex offsets require a SpeedTree node on an opaque or masked textured static mesh. "
-		             "Use constants, scalar parameters or target switches for modes, the default billboard threshold "
+		             "Use constants, scalar parameters or target switches for modes, a billboard threshold from 0 to 1 "
 		             "and a uniform Extra Bend WS input.");
 		return false;
 	}
