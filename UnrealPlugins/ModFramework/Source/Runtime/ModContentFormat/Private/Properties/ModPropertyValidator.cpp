@@ -7,6 +7,7 @@
 #include "Animation/ModAnimationValidation.h"
 #include "Audio/ModAudioFormat.h"
 #include "Font/ModFontFaceFormat.h"
+#include "Material/ModSurfaceProgram.h"
 #include "ModStaticMeshFormat.h"
 #include "Niagara/ModVectorFieldFormat.h"
 #include "Physics/ModPhysicsFormat.h"
@@ -793,24 +794,155 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 	}
 	return true;
 }
+
+// Resolve after reading every package. A child may be serialized before
+// the parent that owns its expression cache or share ancestors with siblings.
+class FMaskParents
+{
+	struct FLink
+	{
+		FString Parent;
+		const FResourceSlot* Slot;
+		float Clip;
+		const FLink* Root = nullptr;
+		int32 Depth = 0;
+	};
+
+	TMap<FString, FLink> Links;
+
+	// Object import classes and package ownership were checked by the load graph.
+	static FString ParentPath(const FPortablePackage& Package, int32 Ref)
+	{
+		if (Ref > 0)
+		{
+			const auto& Parent = Package.Exports[Ref - 1];
+			if (!Parent.Outer)
+			{
+				return (Package.PackageName + TEXT(".") + Parent.ObjectName).ToLower();
+			}
+		}
+		else if (Ref < 0)
+		{
+			const auto& Parent = Package.Imports[-Ref - 1];
+			if (Parent.Outer < 0)
+			{
+				const auto& Owner = Package.Imports[-Parent.Outer - 1];
+				if (!Owner.Outer)
+				{
+					return (Owner.ObjectName + TEXT(".") + Parent.ObjectName).ToLower();
+				}
+			}
+		}
+		return {};
+	}
+
+public:
+	bool Record(const FPortablePackage& Package, const FPortableExport& Object, const FMaskBinding& Mask)
+	{
+		if (!Mask.Parent && !Mask.Slot)
+		{
+			return true;
+		}
+		const bool bOverride = Mask.Parent && Mask.Slot;
+		if (Object.Outer || Object.Super || Object.Template >= 0 || (Object.ObjectFlags & RF_ArchetypeObject))
+		{
+			return !bOverride;
+		}
+		FString Parent;
+		if (Mask.Parent)
+		{
+			const auto& Defaults = Package.Imports[-Object.Template - 1];
+			Parent = ParentPath(Package, Mask.Parent);
+			if (Parent.IsEmpty() || Defaults.Outer != Package.Imports[-Object.Class - 1].Outer ||
+			    Defaults.ClassPackage != TEXT("/Script/Engine") ||
+			    Defaults.ClassName != TEXT("MaterialInstanceConstant") ||
+			    Defaults.ObjectName != TEXT("Default__MaterialInstanceConstant"))
+			{
+				return !bOverride;
+			}
+		}
+		Links.Add((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(),
+		          FLink{MoveTemp(Parent), Mask.Slot, Mask.Clip});
+		return true;
+	}
+
+	bool Complete(FString& Error)
+	{
+		TArray<FLink*> Chain;
+		for (auto& Pair : Links)
+		{
+			FLink& Child = Pair.Value;
+			if (!Child.Slot || Child.Parent.IsEmpty())
+			{
+				continue;
+			}
+			Chain.Reset();
+			FLink* Link = &Child;
+			// Count the cached suffix too. The same limit bounds cycles and
+			// matches WritePermutation in the author SDK.
+			while (Link && !Link->Root && !Link->Parent.IsEmpty())
+			{
+				if (Chain.Num() == MaxMaterialInstances)
+				{
+					Error = TEXT("Cyclic or excessive masked material inheritance on ") + Pair.Key;
+					return false;
+				}
+				Chain.Add(Link);
+				Link = Links.Find(Link->Parent);
+			}
+			if (!Link || Link->Depth + Chain.Num() > MaxMaterialInstances)
+			{
+				Error = TEXT("Missing, unsupported or excessive masked material inheritance on ") + Pair.Key;
+				return false;
+			}
+			const FLink* Base = Link->Root ? Link->Root : Link;
+			int32 Depth = Link->Depth + Chain.Num();
+			for (FLink* Item : Chain)
+			{
+				Item->Root = Base;
+				Item->Depth = Depth--;
+			}
+
+			// Only the owner tag and the float may change. Check the size
+			// first to bound work by the total bytes of received instances.
+			FResourceSlot Expected;
+			if (!Base->Slot || Base->Slot->Input.Num() != Child.Slot->Input.Num() ||
+			    !SurfaceIR::BuildMaskInstance(*Base->Slot, Child.Clip, Expected, Error) ||
+			    Expected.Input != Child.Slot->Input)
+			{
+				Error = TEXT("The mask instance changes its base surface graph or bindings on ") + Pair.Key;
+				return false;
+			}
+		}
+		return true;
+	}
+};
 } // namespace PropertyValidation
 
 bool ValidateProperties(const FPortableContent& Content, FString& Error)
 {
 	TArray<FPropertySpan> Spans;
 	Texture::FMediaValidation Media(Content.PluginName);
+	PropertyValidation::FMaskParents Masks;
 	for (const FPortablePackage& Package : Content.Packages)
 	{
 		for (const FPortableExport& Object : Package.Exports)
 		{
-			if (!InspectProperties(Package, Object, Spans, Error) || !Media.Check(Package, Object, Spans, Error) ||
+			FMaskBinding Mask;
+			if (!InspectProperties(Package, Object, Spans, Error, &Mask) ||
+			    !Media.Check(Package, Object, Spans, Error) ||
 			    !PropertyValidation::CheckBindings(Package, Object, Spans, Error))
 			{
 				Error = Package.PackageName + TEXT(".") + Object.ObjectName + TEXT(": ") + Error;
 				return false;
 			}
+			if (!Masks.Record(Package, Object, Mask))
+			{
+				Error = Package.PackageName + TEXT(".") + Object.ObjectName + TEXT(" has an invalid mask parent.");
+				return false;
+			}
 		}
 	}
-	return true;
+	return Masks.Complete(Error);
 }
 } // namespace ModContent

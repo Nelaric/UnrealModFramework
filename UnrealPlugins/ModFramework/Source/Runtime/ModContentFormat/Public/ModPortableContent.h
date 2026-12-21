@@ -17,6 +17,8 @@ namespace ModContent
 inline constexpr int32 MaxSectionSize = 1024 * 1024 * 1024;
 /// Maximum number of migrated source files including detached payloads.
 inline constexpr int32 MaxSourceFiles = 65536;
+/// Maximum constant instances between a shader owner and its base material.
+inline constexpr int32 MaxMaterialInstances = 128;
 /// Wire revision shared by the source and portable sections.
 inline constexpr uint32 ContentVersion = 1;
 

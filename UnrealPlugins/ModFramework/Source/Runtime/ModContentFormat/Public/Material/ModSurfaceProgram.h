@@ -17,6 +17,8 @@ namespace ModContent::SurfaceIR
 {
 /// Surface graphs use a distinct tag from base and instance selectors.
 inline constexpr uint8 SurfaceTag = 'S';
+/// Instance streams end after the inline maps, even for identical graphs.
+inline constexpr uint8 MaskInstanceTag = 'I';
 
 /** @brief Distinguishes expression graphs from exact host imports.
  * @param Slot Material resource to inspect before decoding.
@@ -25,7 +27,7 @@ inline constexpr uint8 SurfaceTag = 'S';
 inline bool IsSurface(const FResourceSlot& Slot)
 {
 	return Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) && !Slot.Input.IsEmpty() &&
-	       Slot.Input[0] == SurfaceTag;
+	       (Slot.Input[0] == SurfaceTag || Slot.Input[0] == MaskInstanceTag);
 }
 
 /// Bound the entire table before allocating texture symbols or entries.
@@ -284,7 +286,7 @@ struct FTextureView
 	FAtlasInput Atlas;
 };
 
-/// A base material with one fixed shader interface.
+/// A surface shader interface shared by a material and its instances.
 struct FProgram
 {
 	/// Canonical host identity or a recipe ID and sampler mask.
@@ -328,7 +330,9 @@ struct FProgram
 	 * two RGBA projections, interpolation and a final gain and bias.
 	 */
 	TStaticArray<int32, TransformRootCount> Transforms{InPlace, INDEX_NONE};
-	/// Unrounded material property, independent of instance parameters.
+	/// Selects UE's constant instance stream layout for a static clip override.
+	bool bMaskInstance = false;
+	/// Unrounded material property, independent of uniform parameters.
 	float ClipValue = DefaultMaskClip;
 	/// Coordinates for the default color sample.
 	FAtlasInput Atlas;
@@ -493,6 +497,16 @@ MODCONTENTFORMAT_API bool Encode(const FProgram& Program, FResourceSlot& Out, FS
  * @return True when all selectors and expressions are well formed.
  */
 MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error);
+
+/** @brief Specializes a masked surface for a constant instance.
+ * @param Slot Surface owned by the masked base material.
+ * @param ClipValue Original, unrounded Opacity Mask Clip Value.
+ * @param Out Receives a canonical program with the same bindings and graph.
+ * @param Error Diagnostic on failure.
+ * @return True for a supported mask and a finite threshold from zero to one.
+ */
+MODCONTENTFORMAT_API bool BuildMaskInstance(const FResourceSlot& Slot, float ClipValue, FResourceSlot& Out,
+                                            FString& Error);
 
 /** @brief Evaluates the graph using the target renderer's switch pins.
  * @param Program Validated portable graph.

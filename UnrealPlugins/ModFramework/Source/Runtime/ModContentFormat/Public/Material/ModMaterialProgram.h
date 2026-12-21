@@ -134,7 +134,7 @@ inline bool WritePermutation(const UMaterialInterface& Owner, FArchive& Archive)
 	const UMaterialInterface* Current = &Owner;
 	for (int32 Depth = 0; const auto* Instance = Cast<UMaterialInstanceConstant>(Current); ++Depth)
 	{
-		if (Depth >= 128 || !IsValid(Instance->Parent))
+		if (Depth >= MaxMaterialInstances || !IsValid(Instance->Parent))
 		{
 			return false;
 		}

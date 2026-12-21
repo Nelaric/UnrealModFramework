@@ -727,10 +727,16 @@ bool ValidateNative(const FPortablePackage& Package, const FPortableExport& Obje
 		{
 			SurfaceIR::FProgram Surface;
 			FString Error;
-			if (Name != TEXT("Material") || bTemplate || Object.ScriptStart ||
-			    !SurfaceIR::Decode(Material, Surface, Error) || !Samples.Use(Surface))
+			if (bTemplate || Object.ScriptStart || !SurfaceIR::Decode(Material, Surface, Error) ||
+			    Surface.bMaskInstance != (Name == TEXT("MaterialInstanceConstant")) || !Samples.Use(Surface))
 			{
 				return false;
+			}
+			if (Surface.bMaskInstance)
+			{
+				// Property validation checks the instance defaults and resolves
+				// the parent that supplies the expression cache.
+				return !Object.Outer;
 			}
 			if (SurfaceIR::UsesTint(Surface.Kind))
 			{

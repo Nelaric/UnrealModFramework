@@ -389,8 +389,8 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
-	if (!ValidMaskClip(Program.ClipValue) ||
-	    (Program.ClipValue != DefaultMaskClip && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)))
+	if (!ValidMaskClip(Program.ClipValue) || ((Program.bMaskInstance || Program.ClipValue != DefaultMaskClip) &&
+	                                          (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)))
 	{
 		return false;
 	}
@@ -1705,7 +1705,8 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
 	FMemoryWriter Writer(Slot.Input, true);
-	uint8 Tag = SurfaceTag, Kind = static_cast<uint8>(Program.Kind);
+	uint8 Tag = Program.bMaskInstance ? MaskInstanceTag : SurfaceTag;
+	uint8 Kind = static_cast<uint8>(Program.Kind);
 	int32 Size = Program.Template.Num();
 	Writer << Tag << Kind << Size;
 	Writer.Serialize(const_cast<uint8*>(Program.Template.GetData()), Size);
@@ -1784,13 +1785,14 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	uint8 Tag = 0, Kind = 0;
 	int32 Size = 0;
 	Reader << Tag << Kind << Size;
-	if (Reader.IsError() || Tag != SurfaceTag || Kind > static_cast<uint8>(EKind::SolidColor) || Size <= 0 ||
-	    Size > MaxTemplateBytes || Size > Reader.TotalSize() - Reader.Tell())
+	if (Reader.IsError() || Kind > static_cast<uint8>(EKind::SolidColor) || Size <= 0 || Size > MaxTemplateBytes ||
+	    Size > Reader.TotalSize() - Reader.Tell())
 	{
 		Error = TEXT("Invalid portable surface kind or template length.");
 		return false;
 	}
 	FProgram Program;
+	Program.bMaskInstance = Tag == MaskInstanceTag;
 	Program.Kind = static_cast<EKind>(Kind);
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
@@ -1875,6 +1877,24 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	}
 	Out = MoveTemp(Program);
 	return true;
+}
+
+bool BuildMaskInstance(const FResourceSlot& Slot, float ClipValue, FResourceSlot& Out, FString& Error)
+{
+	FProgram Program;
+	if (!Decode(Slot, Program, Error))
+	{
+		return false;
+	}
+	const auto* Recipe = LibrarySurface(Program);
+	if (Program.bMaskInstance || !Recipe || Recipe->Blend != ESurfaceBlend::Masked || !ValidMaskClip(ClipValue))
+	{
+		Error = TEXT("A clip override requires a masked surface and a finite threshold from 0 to 1.");
+		return false;
+	}
+	Program.bMaskInstance = true;
+	Program.ClipValue = ClipValue;
+	return Encode(Program, Out, Error);
 }
 
 bool Evaluate(const FProgram& Program, const FTarget& Target, int32 QualityLevel, FValues& Out, FString& Error)

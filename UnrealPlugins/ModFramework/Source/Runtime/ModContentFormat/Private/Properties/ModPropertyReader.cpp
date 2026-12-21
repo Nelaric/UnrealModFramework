@@ -527,6 +527,8 @@ public:
 		return Pos == Limit;
 	}
 
+	FMaskBinding MaskBinding;
+
 	bool NativeTags(const FPortableExport& Object, TConstArrayView<FPropertySpan> Spans)
 	{
 		if (Object.Class >= 0 || (Object.ObjectFlags & RF_ClassDefaultObject))
@@ -995,6 +997,83 @@ private:
 		       (bClip || Surface.ClipValue == SurfaceIR::DefaultMaskClip) && (!bCoverage || bCoverageTag);
 	}
 
+	bool MaskOverrides(const FPropertySpan& Span, bool& Enabled, float& Clip) const
+	{
+		if (Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("StructProperty") ||
+		    Span.Parameter != TEXT("MaterialInstanceBasePropertyOverrides"))
+		{
+			return false;
+		}
+		FTagReader Nested(*this);
+		Nested.Pos = Span.Offset;
+		Nested.Limit = Span.Offset + Span.Size;
+		Nested.Next = Algo::LowerBoundBy(Fixups, Span.Offset, &FRelocation::Offset);
+		TArray<FPropertySpan> Overrides;
+		if (!Nested.Fields(&Overrides, 1) || Nested.Pos != Nested.Limit)
+		{
+			return false;
+		}
+		for (const FPropertySpan& Field : Overrides)
+		{
+			if (Field.Name.StartsWith(TEXT("bOverride_"), ESearchCase::IgnoreCase))
+			{
+				if (Field.Number || Field.ArrayIndex || Field.bSkipped || Field.Type != TEXT("BoolProperty"))
+				{
+					return false;
+				}
+				if (Field.Name.Equals(TEXT("bOverride_OpacityMaskClipValue"), ESearchCase::IgnoreCase))
+				{
+					Enabled = Field.bBoolValue;
+				}
+				else if (Field.bBoolValue)
+				{
+					return false;
+				}
+			}
+			else if (Field.Name.Equals(TEXT("OpacityMaskClipValue"), ESearchCase::IgnoreCase))
+			{
+				if (Field.Number || Field.ArrayIndex || Field.bSkipped || Field.Type != TEXT("FloatProperty") ||
+				    Field.Size != sizeof(float) || !Field.Relocations.IsEmpty())
+				{
+					return false;
+				}
+				Clip = FPlatformMemory::ReadUnaligned<float>(Bytes.GetData() + Field.Offset);
+			}
+		}
+		return !Enabled || SurfaceIR::ValidMaskClip(Clip);
+	}
+
+	// An instance without its own shader may be an intermediate parent.
+	// Other static permutations and local layer caches cannot supply the
+	// base surface's ordered bindings.
+	int32 MaskParent(TConstArrayView<FPropertySpan> Spans, const SurfaceIR::FProgram* Surface) const
+	{
+		int32 Parent = 0;
+		bool Enabled = false;
+		// UE's instance override struct and UMaterial have different defaults.
+		float Clip = 0.333333f;
+		for (const FPropertySpan& Span : Spans)
+		{
+			if (Span.Name.Equals(TEXT("Parent"), ESearchCase::IgnoreCase))
+			{
+				if (Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("ObjectProperty") ||
+				    Span.Size != 4 || Span.Relocations.Num() != 1 || Span.Relocations[0].Kind != ERelocation::Object ||
+				    Span.Relocations[0].Offset != Span.Offset)
+				{
+					return 0;
+				}
+				Parent = Span.Relocations[0].Index;
+			}
+			else if (Span.Name.Equals(TEXT("StaticParametersRuntime"), ESearchCase::IgnoreCase) ||
+			         (Span.Name.Equals(TEXT("BasePropertyOverrides"), ESearchCase::IgnoreCase) &&
+			          !MaskOverrides(Span, Enabled, Clip)))
+			{
+				return 0;
+			}
+		}
+		return !Surface || (Enabled && Clip == Surface->ClipValue) ? Parent : 0;
+	}
+
 	bool Material(bool bInstance, TConstArrayView<FPropertySpan> Spans)
 	{
 		const auto* Last = !Fixups.IsEmpty() && Fixups.Last().Kind == ERelocation::Resource
@@ -1018,7 +1097,8 @@ private:
 			}
 			for (const FPropertySpan& Span : Spans)
 			{
-				if (!Span.Number && !Span.bSkipped && Span.Name == TEXT("bHasStaticPermutationResource"))
+				if (!Span.Number && !Span.bSkipped &&
+				    Span.Name.Equals(TEXT("bHasStaticPermutationResource"), ESearchCase::IgnoreCase))
 				{
 					if (Span.ArrayIndex || Span.Type != TEXT("BoolProperty"))
 					{
@@ -1030,6 +1110,10 @@ private:
 		}
 		if (!bNeedsProgram)
 		{
+			if (!Expressions)
+			{
+				MaskBinding.Parent = MaskParent(Spans, nullptr);
+			}
 			return Pos == Limit;
 		}
 		const auto* Program = Symbol(ERelocation::Resource, 1);
@@ -1044,14 +1128,24 @@ private:
 		}
 		SurfaceIR::FProgram Surface;
 		FString Error;
-		if (!bCheckCache || Last != &Slot || !SurfaceIR::Decode(Slot, Surface, Error))
+		if (Last != &Slot || !SurfaceIR::Decode(Slot, Surface, Error) || Surface.bMaskInstance != bInstance)
 		{
 			return false;
 		}
 		const auto* Recipe = Surface.Template.Num() == SurfaceIR::SurfaceSelectorSize
 		                         ? SurfaceIR::TextureSurface(Surface.Template[0])
 		                         : nullptr;
-		return (!SurfaceIR::UsesTint(Surface.Kind) || TexturedProperties(Spans, Recipe, Surface)) &&
+		if (Recipe && Recipe->Blend == SurfaceIR::ESurfaceBlend::Masked)
+		{
+			MaskBinding.Slot = &Slot;
+			MaskBinding.Clip = Surface.ClipValue;
+			if (bInstance)
+			{
+				MaskBinding.Parent = MaskParent(Spans, &Surface);
+				return !Expressions && MaskBinding.Parent;
+			}
+		}
+		return bCheckCache && (!SurfaceIR::UsesTint(Surface.Kind) || TexturedProperties(Spans, Recipe, Surface)) &&
 		       TextureBindings(Package, Bytes, ExpressionFields, Surface) &&
 		       NamedBindings(ExpressionFields, Surface,
 		                     !Surface.NumericInputs.IsEmpty() || Surface.Opacity != INDEX_NONE);
@@ -1771,9 +1865,13 @@ bool RemapMaterials(const FPortablePackage& Package, FPortableExport& Object, TC
 } // namespace SkeletalMeshIR
 
 bool InspectProperties(const FPortablePackage& Package, const FPortableExport& Object, TArray<FPropertySpan>& Out,
-                       FString& Error)
+                       FString& Error, FMaskBinding* Mask)
 {
 	Out.Reset();
+	if (Mask)
+	{
+		*Mask = {};
+	}
 	PropertyValidation::FTagReader Reader(Package, Object);
 	const auto Kind = RigValidation::Identify(Package, Object);
 	if (Kind != RigValidation::ERecord::None)
@@ -1785,6 +1883,10 @@ bool InspectProperties(const FPortablePackage& Package, const FPortableExport& O
 	{
 		Error = FString::Printf(TEXT("Malformed tagged property, size or fixup at export byte %d."), Reader.Tell());
 		return false;
+	}
+	if (Mask)
+	{
+		*Mask = Reader.MaskBinding;
 	}
 	return true;
 }

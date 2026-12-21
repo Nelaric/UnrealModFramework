@@ -39,18 +39,30 @@ struct FPropertySpan
 	int32 SizeOffset = 0;
 };
 
+/// One material in a potential chain of clip overrides.
+struct FMaskBinding
+{
+	/// Parent package index, zero for the base material.
+	int32 Parent = 0;
+	/// Authenticated resource marker, null when the instance inherits its shader.
+	const FResourceSlot* Slot = nullptr;
+	/// Unrounded threshold on the material owning the program.
+	float Clip = 0;
+};
+
 /** @brief Inspects the tagged region of a single export.
  * @param Package Owner of the export's symbols.
  * @param Object Export to inspect without resolving live objects.
  * @param Out Top-level value spans borrowing the input on success.
  * @param Error Diagnostic on failure.
+ * @param Mask Receives the candidate mask binding, when requested.
  * @pre Graph validation has checked all indices and relocation bounds.
  * @validation Checks tag framing, type trees, extents, fixups and the
  * supported value encodings. Native payloads need their class adapters.
  * @return True on success. Discard the output on failure.
  */
 bool InspectProperties(const FPortablePackage& Package, const FPortableExport& Object, TArray<FPropertySpan>& Out,
-                       FString& Error);
+                       FString& Error, FMaskBinding* Mask = nullptr);
 
 /** @brief Checks every tagged stream and its resource layout constraints.
  * @param Content Graph whose symbol and relocation checks have succeeded.

@@ -8,6 +8,8 @@
 
 #include "Material/ModMaterialProgram.h"
 #include "Material/ModMaterialRoots.h"
+#include "Material/ModSurfaceProgram.h"
+#include "Materials/MaterialInstanceConstant.h"
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
@@ -311,6 +313,52 @@ bool MatchProgram(UMaterialInterface& Candidate, const TArray<uint8>& Graph, con
 	Slot = MoveTemp(Result);
 	return true;
 }
+// UE stores the effective values of unrelated properties even when their
+// override flags are clear. Only the flags select a static permutation.
+bool HasOtherOverrides(const FMaterialInstanceBasePropertyOverrides& Props)
+{
+	return Props.bOverride_BlendMode || Props.bOverride_ShadingModel || Props.bOverride_DitheredLODTransition ||
+	       Props.bOverride_CastDynamicShadowAsMasked || Props.bOverride_TwoSided || Props.bOverride_bIsThinSurface ||
+	       Props.bOverride_OutputTranslucentVelocity || Props.bOverride_bHasPixelAnimation ||
+	       Props.bOverride_bEnableTessellation || Props.bOverride_DisplacementScaling ||
+	       Props.bOverride_bEnableDisplacementFade || Props.bOverride_DisplacementFadeRange ||
+	       Props.bOverride_MaxWorldPositionOffsetDisplacement || Props.bOverride_CompatibleWithLumenCardSharing;
+}
+
+// ValidateMaterialParent has already checked the persistent chain for cycles.
+// Every instance uses the root's expression cache, including the same compact
+// texture indices. Scalar, vector and texture overrides stay on their owners.
+bool CompileMaskInstance(UMaterialInstanceConstant& Instance, FCompiledMaterial& Compiled, FString& Error)
+{
+	UMaterialInterface* Current = &Instance;
+	while (auto* Layer = Cast<UMaterialInstanceConstant>(Current))
+	{
+		const auto& Props = Layer->BasePropertyOverrides;
+		if (!Layer->Parent || Layer->HasStaticParameters() || HasOtherOverrides(Props) ||
+		    (Layer->bHasStaticPermutationResource && !Props.bOverride_OpacityMaskClipValue) ||
+		    (Props.bOverride_OpacityMaskClipValue &&
+		     (!SurfaceIR::ValidMaskClip(Props.OpacityMaskClipValue) ||
+		      Layer->GetOpacityMaskClipValue() != Props.OpacityMaskClipValue)) ||
+		    &Layer->GetCachedExpressionData() != &Layer->Parent->GetCachedExpressionData())
+		{
+			Error = TEXT("Only Opacity Mask Clip Value can change the masked permutation on ") + Layer->GetPathName();
+			return false;
+		}
+		Current = Layer->Parent;
+	}
+
+	auto* Base = Cast<UMaterial>(Current);
+	if (!Base || Base->BlendMode != BLEND_Masked || Base->GetClass() != UMaterial::StaticClass() ||
+	    !Base->GetOutermost()->GetName().StartsWith(TEXT("/Mod_"), ESearchCase::CaseSensitive))
+	{
+		Error = TEXT("The clip override requires a masked base material in this Mod.");
+		return false;
+	}
+	FCompiledMaterial Parent;
+	return CompileSurface(*Base, Parent, Error) &&
+	       SurfaceIR::BuildMaskInstance(Parent.Slot, Instance.BasePropertyOverrides.OpacityMaskClipValue, Compiled.Slot,
+	                                    Error);
+}
 } // namespace MaterialGraph
 
 bool ResolveMaterialTemplate(UMaterialInterface& Material, FCompiledMaterial& Compiled, FString& Error)
@@ -367,6 +415,17 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, FCompiledMaterial& Co
 	{
 		FString Reason;
 		if (CompileSurface(static_cast<UMaterial&>(Material), Compiled, Reason))
+		{
+			return true;
+		}
+		Error = Material.GetPathName() + TEXT(": ") + Reason;
+		return false;
+	}
+	auto* Instance = Cast<UMaterialInstanceConstant>(&Material);
+	if (!bMatchedGraph && Instance && Instance->BasePropertyOverrides.bOverride_OpacityMaskClipValue)
+	{
+		FString Reason;
+		if (CompileMaskInstance(*Instance, Compiled, Reason))
 		{
 			return true;
 		}
