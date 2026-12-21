@@ -184,6 +184,10 @@ Each textured variant handles all thresholds. The host also cooks three variants
 
 For surface materials in the portable library, an instance can turn Two Sided on or off. This works with opaque, masked, translucent and additive surfaces. A child inherits the nearest override of each property independently. For example, a leaf instance can enable Two Sided and its child can change only the threshold to 0.6. The child keeps both visible faces, the original texture bindings and its scalar and vector parameters.
 
+An instance can also override Blend Mode when the library has a matching shader with the same inputs. Opaque and Masked can switch in both directions on textured surfaces, solid unlit surfaces and solid UI materials. The opaque shader skips mask sampling and clipping. Its descendants can restore the original mask, including a separate texture, channel selection, UVs and clip threshold. An unconnected mask defaults to full coverage.
+
+Translucent and Additive surface instances can switch between these two modes while keeping their opacity source, particle inputs and depth of field pass. Switching between this pair and Opaque or Masked is unsupported.
+
 The base material and the entire parent chain must belong to the same Mod. Two Sided is unavailable for UI. These permutations do not support additional base property, static switch or material layer overrides.
 
 Masked surface materials preserve UE's Alpha to Coverage setting. On mobile and forward renderers with multisample anti-aliasing (MSAA), partially covered pixels can retain only some samples. For example, this can soften the edges of leaves. The mobile base pass uses UE's four alpha levels. Desktop forward rendering uses the eight coverage steps shared by its color, depth and velocity passes. At a threshold of 1, a mask of exactly 1 has zero multisample coverage. Without MSAA the ordinary clip test keeps equality. Desktop deferred rendering uses ordinary clipping. Alpha to Coverage is unavailable on UI materials.

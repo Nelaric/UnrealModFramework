@@ -339,18 +339,40 @@ struct FProgram
 	/// Color, normal, ORM and coverage choices in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
+	/** @brief Tests whether an opaque shader hides the stored mask.
+	 * @return True when the graph contains inactive mask inputs.
+	 */
+	bool HasInactiveMask() const
+	{
+		return (DeclaredFlags() & InactiveMask) != 0;
+	}
+
+	/** @brief Resolves a control for the selected blend mode.
+	 * @param Index A transform root in shader binding order.
+	 * @return Node index or INDEX_NONE for a missing or inactive input.
+	 */
+	int32 ActiveTransform(int32 Index) const
+	{
+		if (HasInactiveMask() &&
+		    (Index >= MaskWeights || (Index < TreeControl && Index % TextureRoleCount == CoverageRole)))
+		{
+			return INDEX_NONE;
+		}
+		return Transforms[Index];
+	}
+
 	/** @brief Tests for controls supplied by generated materials.
 	 * @return True for authored UVs, vertex offsets or mask controls.
 	 */
 	bool HasTransforms() const
 	{
-		if (ClipValue != DefaultMaskClip)
+		if (!HasInactiveMask() && ClipValue != DefaultMaskClip)
 		{
 			return true;
 		}
-		for (int32 Root : Transforms)
+		for (int32 Index = 0; Index < TransformRootCount; ++Index)
 		{
-			if (Root != INDEX_NONE)
+			if (ActiveTransform(Index) != INDEX_NONE)
 			{
 				return true;
 			}
@@ -435,6 +457,11 @@ struct FProgram
 	 */
 	FTextureView SelectTexture(int32 Role, const FPermutation& Permutation) const
 	{
+		if (Role == CoverageRole && HasInactiveMask())
+		{
+			static const FString Empty;
+			return {Empty, Empty, INDEX_NONE, false, {}};
+		}
 		return Texture(Role, Routes[Role].Choice.At(Permutation));
 	}
 
@@ -447,11 +474,11 @@ struct FProgram
 		uint16 Mask = SelectTexture(0, Pins).Atlas.IsSet() ? AtlasSampler : 0;
 		// UE uses the blend state on mobile and pixel coverage on
 		// forward shaders. Deferred desktop passes use ordinary clipping.
-		if (Pins.Path == 1 || Pins.Path == 3)
+		if (!HasInactiveMask() && (Pins.Path == 1 || Pins.Path == 3))
 		{
 			Mask |= DeclaredFlags() & AlphaToCoverage;
 		}
-		if (HasCoverageTexture())
+		if (!HasInactiveMask() && HasCoverageTexture())
 		{
 			Mask |= CoverageSampler;
 		}
@@ -500,14 +527,15 @@ MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FStri
 
 /** @brief Specializes a surface for a constant material instance.
  * @param Slot Base material program using the installed surface library.
- * @param bTwoSided Effective render state after resolving the parent chain.
- * @param ClipValue Effective unrounded threshold, default for non-masks.
+ * @param Blend Effective blend mode after resolving the parent chain.
+ * @param bTwoSided Effective culling mode.
+ * @param ClipValue Unrounded threshold, also kept for an inactive mask.
  * @param Out Receives a canonical program with the same bindings and graph.
  * @param Error Diagnostic on failure.
  * @return True when the library has a matching permutation.
  */
-MODCONTENTFORMAT_API bool BuildSurfaceInstance(const FResourceSlot& Slot, bool bTwoSided, float ClipValue,
-                                               FResourceSlot& Out, FString& Error);
+MODCONTENTFORMAT_API bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool bTwoSided,
+                                               float ClipValue, FResourceSlot& Out, FString& Error);
 
 /** @brief Evaluates the graph using the target renderer's switch pins.
  * @param Program Validated portable graph.

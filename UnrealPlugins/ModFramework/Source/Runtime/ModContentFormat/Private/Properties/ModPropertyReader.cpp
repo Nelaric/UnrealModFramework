@@ -897,6 +897,8 @@ private:
 		bool bDomain = !bUI, bBlend = Blend == EBlend::Opaque, bTwoSided = !bBoth;
 		bool bModel = bLit, bMask = bLit, bPass = !bFront;
 		bool bClip = false;
+		bool bAssumeOpaque = false;
+		bool bAuthoredMask = false;
 		const bool bCoverage = (Surface.DeclaredFlags() & SurfaceIR::AlphaToCoverage) != 0;
 		bool bCoverageTag = false;
 		for (const FPropertySpan& Span : Spans)
@@ -912,13 +914,22 @@ private:
 			}
 			else if (Is(TEXT("BlendMode")))
 			{
-				if (!MaterialEnum(Span, TEXT("EBlendMode"), BlendName))
+				bAuthoredMask = MaterialEnum(Span, TEXT("EBlendMode"), TEXT("BLEND_Masked"));
+				if (!MaterialEnum(Span, TEXT("EBlendMode"), BlendName) && !(bAuthoredMask && Surface.HasInactiveMask()))
 				{
 					return false;
 				}
 				bBlend = true;
 			}
-			else if (Blend == EBlend::Masked && Is(TEXT("OpacityMaskClipValue")))
+			else if (Is(TEXT("bCanMaskedBeAssumedOpaque")))
+			{
+				if (Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("BoolProperty"))
+				{
+					return false;
+				}
+				bAssumeOpaque = Span.bBoolValue;
+			}
+			else if ((Blend == EBlend::Masked || Surface.HasInactiveMask()) && Is(TEXT("OpacityMaskClipValue")))
 			{
 				if (bClip || Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("FloatProperty") ||
 				    Span.Size != sizeof(float) || !Span.Relocations.IsEmpty() ||
@@ -994,6 +1005,7 @@ private:
 			}
 		}
 		return bDomain && bBlend && bTwoSided && bModel && bMask && bPass &&
+		       (!bAuthoredMask || bAssumeOpaque == Surface.HasInactiveMask()) &&
 		       (bClip || Surface.ClipValue == SurfaceIR::DefaultMaskClip) && (!bCoverage || bCoverageTag);
 	}
 
@@ -1026,6 +1038,10 @@ private:
 				{
 					SurfaceBinding.bTwoSided = Field.bBoolValue;
 				}
+				else if (Field.Name.Equals(TEXT("bOverride_BlendMode"), ESearchCase::IgnoreCase))
+				{
+					SurfaceBinding.bOverrideBlend = Field.bBoolValue;
+				}
 				else if (Field.Name.Equals(TEXT("bOverride_TwoSided"), ESearchCase::IgnoreCase))
 				{
 					SurfaceBinding.bOverrideTwoSided = Field.bBoolValue;
@@ -1035,6 +1051,30 @@ private:
 					SurfaceBinding.bOverrideClip = Field.bBoolValue;
 				}
 				else if (Field.bBoolValue)
+				{
+					return false;
+				}
+			}
+			else if (Field.Name.Equals(TEXT("BlendMode"), ESearchCase::IgnoreCase))
+			{
+				using EBlend = SurfaceIR::ESurfaceBlend;
+				if (MaterialEnum(Field, TEXT("EBlendMode"), TEXT("BLEND_Opaque")))
+				{
+					SurfaceBinding.Blend = EBlend::Opaque;
+				}
+				else if (MaterialEnum(Field, TEXT("EBlendMode"), TEXT("BLEND_Masked")))
+				{
+					SurfaceBinding.Blend = EBlend::Masked;
+				}
+				else if (MaterialEnum(Field, TEXT("EBlendMode"), TEXT("BLEND_Translucent")))
+				{
+					SurfaceBinding.Blend = EBlend::Translucent;
+				}
+				else if (MaterialEnum(Field, TEXT("EBlendMode"), TEXT("BLEND_Additive")))
+				{
+					SurfaceBinding.Blend = EBlend::Additive;
+				}
+				else
 				{
 					return false;
 				}
@@ -1147,14 +1187,18 @@ private:
 			if (bInstance)
 			{
 				SurfaceBinding.Parent = SurfaceParent(Spans);
+				const bool bCanMask = Recipe->Blend == SurfaceIR::ESurfaceBlend::Masked ||
+				                      Recipe->Blend == SurfaceIR::ESurfaceBlend::Opaque;
 				return !Expressions && SurfaceBinding.Parent &&
-				       (SurfaceBinding.bOverrideClip || SurfaceBinding.bOverrideTwoSided) &&
-				       (!SurfaceBinding.bOverrideClip || (Recipe->Blend == SurfaceIR::ESurfaceBlend::Masked &&
-				                                          SurfaceBinding.Clip == Surface.ClipValue)) &&
+				       (SurfaceBinding.bOverrideBlend || SurfaceBinding.bOverrideClip ||
+				        SurfaceBinding.bOverrideTwoSided) &&
+				       (!SurfaceBinding.bOverrideBlend || SurfaceBinding.Blend == Recipe->Blend) &&
+				       (!SurfaceBinding.bOverrideClip || (bCanMask && SurfaceBinding.Clip == Surface.ClipValue)) &&
 				       (!SurfaceBinding.bOverrideTwoSided ||
 				        (!Recipe->bUI && SurfaceBinding.bTwoSided == Recipe->bTwoSided));
 			}
 			SurfaceBinding.Recipe = Surface.Template[0];
+			SurfaceBinding.Blend = Recipe->Blend;
 			SurfaceBinding.Clip = Surface.ClipValue;
 			SurfaceBinding.bTwoSided = Recipe->bTwoSided;
 		}
