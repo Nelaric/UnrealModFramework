@@ -48,6 +48,8 @@ inline constexpr uint8 TreeSampler = 32;
 inline constexpr uint8 CoverageSampler = 128;
 /// Native alpha-to-coverage state for a masked surface shader.
 inline constexpr uint16 AlphaToCoverage = 256;
+/// An opaque program retains mask inputs for its masked descendants.
+inline constexpr uint16 InactiveMask = 512;
 /// Color, normal, packed ORM and opacity have independent coordinates.
 inline constexpr int32 TextureRoleCount = 4;
 /// Binding index for the separate opacity texture.
@@ -559,6 +561,32 @@ inline uint8 FindTextureSurface(const FTextureSurface& Requested)
 		}
 	}
 	return 0;
+}
+
+/** @brief Selects a compatible blend and culling permutation.
+ * @param Source Recipe supplying the material inputs.
+ * @param Blend Effective blend mode after resolving instance overrides.
+ * @param bTwoSided Effective culling mode.
+ * @return One-based recipe ID or zero when the inputs are incompatible.
+ */
+inline uint8 SurfacePermutation(const FTextureSurface& Source, ESurfaceBlend Blend, bool bTwoSided)
+{
+	const auto UsesOpacity = [](ESurfaceBlend Mode)
+	{ return Mode == ESurfaceBlend::Translucent || Mode == ESurfaceBlend::Additive; };
+	if (UsesOpacity(Source.Blend) != UsesOpacity(Blend))
+	{
+		return 0;
+	}
+	FTextureSurface Requested = Source;
+	Requested.bTwoSided = bTwoSided;
+	Requested.Blend = Blend;
+	// Transparent shaders retain their own opacity wiring. Masked
+	// textures always have a source, even when it is a constant.
+	if (!UsesOpacity(Blend))
+	{
+		Requested.bSampleAlpha = Source.bHasTexture && Blend == ESurfaceBlend::Masked;
+	}
+	return FindTextureSurface(Requested);
 }
 
 /** @brief Identifies a cooked shader owner by its full object path.

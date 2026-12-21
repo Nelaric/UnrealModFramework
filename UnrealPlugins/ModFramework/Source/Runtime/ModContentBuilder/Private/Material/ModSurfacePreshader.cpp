@@ -507,14 +507,15 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 		// color role may use a transformed ordinary image at another quality.
 		const bool bAtlasColor =
 		    Role < SurfaceIR::TreeControl && !(Role % SurfaceIR::TextureRoleCount) && Coordinates.IsSet();
-		if (!bAtlasColor && Surface.Transforms[Role] != INDEX_NONE &&
-		    !Compiler.CompileTransform(Surface.Transforms[Role], Role == SurfaceIR::TreeControl, Transforms[Role]))
+		const int32 Root = Surface.ActiveTransform(Role);
+		if (!bAtlasColor && Root != INDEX_NONE &&
+		    !Compiler.CompileTransform(Root, Role == SurfaceIR::TreeControl, Transforms[Role]))
 		{
 			Error = TEXT("Invalid texture coordinate, vertex offset or opacity mask.");
 			return false;
 		}
 	}
-	if (Surface.ClipValue != SurfaceIR::DefaultMaskClip &&
+	if (!Surface.HasInactiveMask() && Surface.ClipValue != SurfaceIR::DefaultMaskClip &&
 	    !Compiler.CompileMaskClip(Surface.ClipValue, Transforms[SurfaceIR::MaskClip]))
 	{
 		Error = TEXT("Invalid opacity mask clip value.");

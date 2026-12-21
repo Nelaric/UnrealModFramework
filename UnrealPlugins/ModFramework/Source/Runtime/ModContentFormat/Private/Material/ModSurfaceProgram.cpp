@@ -263,7 +263,16 @@ bool WriteSymbol(FMemoryWriter& Writer, const FString& Value)
 // textures in a different order, even for the same three sample roles.
 const FTextureSurface* LibrarySurface(const FProgram& Program)
 {
-	return Program.Template.Num() == SurfaceSelectorSize ? TextureSurface(Program.Template[0]) : nullptr;
+	const auto* Recipe = Program.Template.Num() == SurfaceSelectorSize ? TextureSurface(Program.Template[0]) : nullptr;
+	if (!Program.HasInactiveMask())
+	{
+		return Recipe;
+	}
+	// Validate the full graph against the masked recipe even when the
+	// active shader is opaque. Both use the base material's texture table.
+	return Recipe && Recipe->Blend == ESurfaceBlend::Opaque
+	           ? TextureSurface(SurfacePermutation(*Recipe, ESurfaceBlend::Masked, Recipe->bTwoSided))
+	           : nullptr;
 }
 
 // All alternatives live in a single UE cache. Two parameters may use
@@ -391,7 +400,7 @@ bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
 	if (!ValidMaskClip(Program.ClipValue) ||
 	    (Program.ClipValue != DefaultMaskClip && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)) ||
-	    (Program.bStaticInstance && (!Recipe || (Recipe->bUI && Recipe->Blend != ESurfaceBlend::Masked))))
+	    (Program.bStaticInstance && (!Recipe || (Recipe->bUI && Recipe->Blend == ESurfaceBlend::Translucent))))
 	{
 		return false;
 	}
@@ -1638,7 +1647,7 @@ bool Validate(const FProgram& Program, FString& Error)
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
 	const bool bTemplate = bLibrary ? Recipe && !(Program.DeclaredFlags() & (TransformedSampler | TreeSampler)) &&
-	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags()) &&
+	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags() & ~InactiveMask) &&
 	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
@@ -1880,8 +1889,8 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	return true;
 }
 
-bool BuildSurfaceInstance(const FResourceSlot& Slot, bool bTwoSided, float ClipValue, FResourceSlot& Out,
-                          FString& Error)
+bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool bTwoSided, float ClipValue,
+                          FResourceSlot& Out, FString& Error)
 {
 	FProgram Program;
 	if (!Decode(Slot, Program, Error))
@@ -1889,22 +1898,54 @@ bool BuildSurfaceInstance(const FResourceSlot& Slot, bool bTwoSided, float ClipV
 		return false;
 	}
 	const auto* Recipe = LibrarySurface(Program);
-	if (Program.bStaticInstance || !Recipe || !ValidMaskClip(ClipValue) ||
-	    (Recipe->Blend != ESurfaceBlend::Masked && ClipValue != DefaultMaskClip))
+	if (Program.bStaticInstance || !Recipe || !ValidMaskClip(ClipValue))
 	{
 		Error = TEXT("Static overrides require a supported library surface and a valid mask threshold.");
 		return false;
 	}
-	FTextureSurface Requested = *Recipe;
-	Requested.bTwoSided = bTwoSided;
-	const uint8 Id = FindTextureSurface(Requested);
+	const uint8 Id = SurfacePermutation(*Recipe, Blend, bTwoSided);
 	if (!Id)
 	{
-		Error = TEXT("The surface library has no matching Two Sided permutation.");
+		Error = TEXT("No matching blend and Two Sided permutation for these material inputs.");
 		return false;
 	}
-	// The rest of the selector holds sample and coverage flags.
-	Program.Template[0] = Id;
+
+	uint16 Flags = Program.DeclaredFlags() & ~InactiveMask;
+	const bool bKeepMask =
+	    Blend == ESurfaceBlend::Opaque && (Recipe->Blend == ESurfaceBlend::Masked || ClipValue != DefaultMaskClip);
+	if (bKeepMask)
+	{
+		Flags |= InactiveMask;
+	}
+	if ((Blend == ESurfaceBlend::Masked || bKeepMask) && Recipe->Blend == ESurfaceBlend::Opaque)
+	{
+		// A plain opaque source has no authored mask. UE defaults to one.
+		if (Recipe->bHasTexture)
+		{
+			// Zero gain and unit bias keep coverage independent of texture alpha.
+			FNode Constant;
+			Constant.Op = EOperation::RGBA;
+			Constant.Literal = FLinearColor(0.f, 0.f, 0.f, 1.f);
+			Program.Transforms[MaskSettings] = Program.Nodes.Add(Constant);
+		}
+		else
+		{
+			// An unlit solid uses the tint's fourth component directly.
+			const int32 Alpha = Program.Opacity;
+			if (!Program.Nodes.IsValidIndex(Alpha) || Program.Nodes[Alpha].Op != EOperation::Scalar ||
+			    Program.Nodes[Alpha].Literal.R != 1.f ||
+			    Program.NumericInputs.ContainsByPredicate([Alpha](const FNumericInput& Input)
+			                                              { return Input.Node == Alpha; }))
+			{
+				Error = TEXT("A solid opaque surface without a mask must have constant full coverage.");
+				return false;
+			}
+		}
+	}
+	uint8 Selector[SurfaceSelectorSize];
+	WriteSurfaceSelector(Id, Flags, Selector);
+	Program.Template.Reset();
+	Program.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
 	Program.bStaticInstance = true;
 	Program.ClipValue = ClipValue;
 	return Encode(Program, Out, Error);

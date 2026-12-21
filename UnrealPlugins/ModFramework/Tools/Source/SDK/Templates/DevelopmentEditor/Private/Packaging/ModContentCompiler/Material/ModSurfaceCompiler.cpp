@@ -172,7 +172,8 @@ bool CompatibleSettings(const UMaterial& Source, const UMaterial& Template, bool
 	       Source.FloatPrecisionMode == Template.FloatPrecisionMode && Source.ShadingRate == Template.ShadingRate &&
 	       Source.bAllowVariableRateShading == Template.bAllowVariableRateShading &&
 	       Source.bUseLightmapDirectionality == Template.bUseLightmapDirectionality &&
-	       ((bLibrary && Source.BlendMode == BLEND_Masked && Source.MaterialDomain == MD_Surface) ||
+	       ((bLibrary && (Source.BlendMode == BLEND_Masked || Source.BlendMode == BLEND_Opaque) &&
+	         Source.MaterialDomain == MD_Surface) ||
 	        Source.bUseAlphaToCoverage == Template.bUseAlphaToCoverage) &&
 	       Source.bForwardRenderUsePreintegratedGFForSimpleIBL ==
 	           Template.bForwardRenderUsePreintegratedGFForSimpleIBL &&
@@ -586,14 +587,15 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 	Requested.bLit = Material.GetShadingModels().GetShadingModelField() == (1u << MSM_DefaultLit);
 	if ((!Requested.bUI && Material.MaterialDomain != MD_Surface) ||
 	    (!Requested.bLit && Material.GetShadingModels().GetShadingModelField() != (1u << MSM_Unlit)) ||
-	    Material.GetBlendMode() != Material.BlendMode || !Material.IsEditorOnlyDataValid() ||
-	    Material.IsShadingModelFromMaterialExpression() || Material.bUseMaterialAttributes ||
-	    Material.bEnableExecWire || Material.bUsedAsSpecialEngineMaterial || Material.bIsSky || Material.Wireframe ||
-	    Material.bFullyRough || Material.bEnableTessellation || Material.bIsThinSurface ||
-	    Material.DitheredLODTransition || Material.DitherOpacityMask || Material.bHasPixelAnimation ||
-	    Material.bDisableDepthTest || Material.bCastDynamicShadowAsMasked || Material.bEnableDisplacementFade ||
-	    Material.NumCustomizedUVs || Material.bWriteOnlyAlpha || Material.bUsesDistortion ||
-	    !Material.GetReferencedTextureCollections().IsEmpty())
+	    (Material.GetBlendMode() != Material.BlendMode &&
+	     !(Material.BlendMode == BLEND_Masked && Material.GetBlendMode() == BLEND_Opaque)) ||
+	    !Material.IsEditorOnlyDataValid() || Material.IsShadingModelFromMaterialExpression() ||
+	    Material.bUseMaterialAttributes || Material.bEnableExecWire || Material.bUsedAsSpecialEngineMaterial ||
+	    Material.bIsSky || Material.Wireframe || Material.bFullyRough || Material.bEnableTessellation ||
+	    Material.bIsThinSurface || Material.DitheredLODTransition || Material.DitherOpacityMask ||
+	    Material.bHasPixelAnimation || Material.bDisableDepthTest || Material.bCastDynamicShadowAsMasked ||
+	    Material.bEnableDisplacementFade || Material.NumCustomizedUVs || Material.bWriteOnlyAlpha ||
+	    Material.bUsesDistortion || !Material.GetReferencedTextureCollections().IsEmpty())
 	{
 		return false;
 	}
@@ -605,7 +607,12 @@ bool TextureSettings(const UMaterial& Material, FTextureSurface& Requested)
 	switch (Material.BlendMode)
 	{
 	case BLEND_Opaque:
-		Requested.Blend = ESurfaceBlend::Opaque;
+		// A descendant may turn masking back on. Keep the complete input
+		// and its texture ordinals even when the base bypasses the mask.
+		Requested.Blend = Inputs.OpacityMask.Expression || Inputs.OpacityMask.UseConstant ||
+		                          Material.OpacityMaskClipValue != DefaultMaskClip || Material.bUseAlphaToCoverage
+		                      ? ESurfaceBlend::Masked
+		                      : ESurfaceBlend::Opaque;
 		break;
 	case BLEND_Masked:
 		Requested.Blend = ESurfaceBlend::Masked;
@@ -2828,13 +2835,17 @@ private:
 		{
 			return false;
 		}
-		const uint8 Id = FindTextureSurface(Requested);
+		// UE can also treat a masked material with a white mask as opaque.
+		const bool bInactive = Requested.Blend == ESurfaceBlend::Masked && Material.GetBlendMode() == BLEND_Opaque;
+		const uint8 Id = bInactive ? SurfacePermutation(Requested, ESurfaceBlend::Opaque, Requested.bTwoSided)
+		                           : FindTextureSurface(Requested);
 		if (!Id)
 		{
 			return false;
 		}
 		uint8 Selector[SurfaceSelectorSize];
-		const uint16 Flags = SamplerMask | (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0);
+		const uint16 Flags =
+		    SamplerMask | (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0) | (bInactive ? InactiveMask : 0);
 		WriteSurfaceSelector(Id, Flags, Selector);
 		Out.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
 		return true;
@@ -3734,7 +3745,7 @@ static bool CompileEngineSurface(UMaterial& Material, ModContent::FResourceSlot&
 }
 bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& Error)
 {
-	if (Material.BlendMode == BLEND_Masked)
+	if (Material.BlendMode == BLEND_Masked || Material.BlendMode == BLEND_Opaque)
 	{
 		if (!ModContent::SurfaceIR::ValidMaskClip(Material.OpacityMaskClipValue))
 		{

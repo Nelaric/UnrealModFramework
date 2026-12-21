@@ -812,7 +812,9 @@ class FSurfaceParents
 			Depth = Ancestor.Depth + 1;
 			const FSurfaceBinding& Base = Root->Binding;
 			const auto* Recipe = SurfaceIR::TextureSurface(Base.Recipe);
-			if (!Recipe || !Base.Slot || (Binding.bOverrideClip && Recipe->Blend != SurfaceIR::ESurfaceBlend::Masked) ||
+			if (!Recipe || !Base.Slot ||
+			    (Binding.bOverrideClip && Recipe->Blend != SurfaceIR::ESurfaceBlend::Masked &&
+			     Recipe->Blend != SurfaceIR::ESurfaceBlend::Opaque) ||
 			    (Binding.bOverrideTwoSided && Recipe->bUI))
 			{
 				return false;
@@ -821,6 +823,10 @@ class FSurfaceParents
 			// Disabled fields can still contain the editor's previous values.
 			// Resolve each control independently, starting at the base.
 			const FSurfaceBinding& Inherited = Ancestor.Binding;
+			if (!Binding.bOverrideBlend)
+			{
+				Binding.Blend = Inherited.Blend;
+			}
 			if (!Binding.bOverrideClip)
 			{
 				Binding.Clip = Inherited.Clip;
@@ -833,14 +839,16 @@ class FSurfaceParents
 			{
 				// UE uses a near comparison for the threshold when deciding
 				// whether an instance needs a static permutation.
-				return Binding.bTwoSided == Inherited.bTwoSided && FMath::IsNearlyEqual(Binding.Clip, Inherited.Clip);
+				return Binding.Blend == Inherited.Blend && Binding.bTwoSided == Inherited.bTwoSided &&
+				       FMath::IsNearlyEqual(Binding.Clip, Inherited.Clip);
 			}
 
-			// Only the owner tag, recipe selector and threshold may change.
-			// Size equality bounds work by the total received program bytes.
+			// A new mask may add a default white input. A child never drops
+			// graph data, so the cost remains bounded by its received size.
 			FResourceSlot Expected;
-			return Base.Slot->Input.Num() == Binding.Slot->Input.Num() &&
-			       SurfaceIR::BuildSurfaceInstance(*Base.Slot, Binding.bTwoSided, Binding.Clip, Expected, Error) &&
+			return Base.Slot->Input.Num() <= Binding.Slot->Input.Num() &&
+			       SurfaceIR::BuildSurfaceInstance(*Base.Slot, Binding.Blend, Binding.bTwoSided, Binding.Clip, Expected,
+			                                       Error) &&
 			       Expected.Input == Binding.Slot->Input;
 		}
 	};

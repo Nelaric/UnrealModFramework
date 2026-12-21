@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "Material/ModTextureSurfaces.h"
 #include "ModPortableContent.h"
 
 /// Structural checks used by the portable encoder and decoder.
@@ -48,6 +49,10 @@ struct FSurfaceBinding
 	const FResourceSlot* Slot = nullptr;
 	/// Library selector supplied by the base material.
 	uint8 Recipe = 0;
+	/// Whether this instance changes the blend mode.
+	bool bOverrideBlend = false;
+	/// Omitted blend values use the native override struct default.
+	SurfaceIR::ESurfaceBlend Blend = SurfaceIR::ESurfaceBlend::Opaque;
 	/// Whether this instance supplies the threshold.
 	bool bOverrideClip = false;
 	/// Whether this instance supplies the culling mode.

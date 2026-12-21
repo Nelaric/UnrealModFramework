@@ -317,12 +317,34 @@ bool MatchProgram(UMaterialInterface& Candidate, const TArray<uint8>& Graph, con
 // override flags are clear. Only the flags select a static permutation.
 bool HasOtherOverrides(const FMaterialInstanceBasePropertyOverrides& Props)
 {
-	return Props.bOverride_BlendMode || Props.bOverride_ShadingModel || Props.bOverride_DitheredLODTransition ||
+	return Props.bOverride_ShadingModel || Props.bOverride_DitheredLODTransition ||
 	       Props.bOverride_CastDynamicShadowAsMasked || Props.bOverride_bIsThinSurface ||
 	       Props.bOverride_OutputTranslucentVelocity || Props.bOverride_bHasPixelAnimation ||
 	       Props.bOverride_bEnableTessellation || Props.bOverride_DisplacementScaling ||
 	       Props.bOverride_bEnableDisplacementFade || Props.bOverride_DisplacementFadeRange ||
 	       Props.bOverride_MaxWorldPositionOffsetDisplacement || Props.bOverride_CompatibleWithLumenCardSharing;
+}
+
+bool ReadSurfaceBlend(EBlendMode Mode, SurfaceIR::ESurfaceBlend& Out)
+{
+	using EBlend = SurfaceIR::ESurfaceBlend;
+	switch (Mode)
+	{
+	case BLEND_Opaque:
+		Out = EBlend::Opaque;
+		return true;
+	case BLEND_Masked:
+		Out = EBlend::Masked;
+		return true;
+	case BLEND_Translucent:
+		Out = EBlend::Translucent;
+		return true;
+	case BLEND_Additive:
+		Out = EBlend::Additive;
+		return true;
+	default:
+		return false;
+	}
 }
 
 // ValidateMaterialParent has already checked the persistent chain for cycles.
@@ -338,19 +360,23 @@ bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMateri
 		const auto& Props = Layer->BasePropertyOverrides;
 		if (!Layer->Parent || Layer->HasStaticParameters() || HasOtherOverrides(Props) ||
 		    (Layer->bHasStaticPermutationResource && !Props.bOverride_OpacityMaskClipValue &&
-		     !Props.bOverride_TwoSided) ||
+		     !Props.bOverride_TwoSided && !Props.bOverride_BlendMode) ||
 		    &Layer->GetCachedExpressionData() != &Layer->Parent->GetCachedExpressionData())
 		{
-			Error = TEXT("Only Two Sided and Opacity Mask Clip Value can select a surface permutation on ") +
-			        Layer->GetPathName();
+			Error =
+			    TEXT("Only Blend Mode, Two Sided and Opacity Mask Clip Value can select a surface permutation on ") +
+			    Layer->GetPathName();
 			return false;
 		}
 		// A cached value belonging to a different edit would select a shader
 		// that disagrees with the reflected overrides when the game loads it.
+		const EBlendMode Blend =
+		    Props.bOverride_BlendMode ? EBlendMode(Props.BlendMode) : Layer->Parent->GetBlendMode();
 		const bool bBoth = Props.bOverride_TwoSided ? bool(Props.TwoSided) : Layer->Parent->IsTwoSided();
 		const float Clip = Props.bOverride_OpacityMaskClipValue ? Props.OpacityMaskClipValue
 		                                                        : Layer->Parent->GetOpacityMaskClipValue();
-		if (Layer->IsTwoSided() != bBoth || Layer->GetOpacityMaskClipValue() != Clip ||
+		if (Layer->GetBlendMode() != Blend || Layer->IsTwoSided() != bBoth ||
+		    Layer->GetOpacityMaskClipValue() != Clip ||
 		    (Props.bOverride_OpacityMaskClipValue && !SurfaceIR::ValidMaskClip(Clip)))
 		{
 			Error = TEXT("Invalid or stale surface overrides on ") + Layer->GetPathName();
@@ -368,16 +394,22 @@ bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMateri
 		Error = TEXT("Surface overrides require a base material in this Mod.");
 		return false;
 	}
-	if ((bHasClip && Base->BlendMode != BLEND_Masked) || (bHasSidedness && Base->MaterialDomain != MD_Surface))
+	SurfaceIR::ESurfaceBlend Blend;
+	if (!ReadSurfaceBlend(Instance.GetBlendMode(), Blend) || (bHasSidedness && Base->MaterialDomain != MD_Surface))
 	{
-		Error = TEXT("Two Sided requires a surface material. Opacity Mask Clip Value requires masked blending.");
+		Error = TEXT("Unsupported blend mode or Two Sided override outside the surface domain.");
 		return false;
 	}
-	const float Clip =
-	    Base->BlendMode == BLEND_Masked ? Instance.GetOpacityMaskClipValue() : SurfaceIR::DefaultMaskClip;
+	const bool bCanMask = Blend == SurfaceIR::ESurfaceBlend::Opaque || Blend == SurfaceIR::ESurfaceBlend::Masked;
+	if (bHasClip && !bCanMask)
+	{
+		Error = TEXT("Opacity Mask Clip Value requires opaque or masked blending.");
+		return false;
+	}
+	const float Clip = bCanMask ? Instance.GetOpacityMaskClipValue() : SurfaceIR::DefaultMaskClip;
 	FCompiledMaterial Parent;
 	return CompileSurface(*Base, Parent, Error) &&
-	       SurfaceIR::BuildSurfaceInstance(Parent.Slot, Instance.IsTwoSided(), Clip, Compiled.Slot, Error);
+	       SurfaceIR::BuildSurfaceInstance(Parent.Slot, Blend, Instance.IsTwoSided(), Clip, Compiled.Slot, Error);
 }
 } // namespace MaterialGraph
 
@@ -444,7 +476,7 @@ bool ResolveMaterialTemplate(UMaterialInterface& Material, FCompiledMaterial& Co
 	auto* Instance = Cast<UMaterialInstanceConstant>(&Material);
 	if (!bMatchedGraph && Instance &&
 	    (Instance->BasePropertyOverrides.bOverride_OpacityMaskClipValue ||
-	     Instance->BasePropertyOverrides.bOverride_TwoSided))
+	     Instance->BasePropertyOverrides.bOverride_TwoSided || Instance->BasePropertyOverrides.bOverride_BlendMode))
 	{
 		FString Reason;
 		if (CompileSurfaceInstance(*Instance, Compiled, Reason))
