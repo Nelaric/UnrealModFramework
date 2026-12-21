@@ -18,7 +18,7 @@ namespace ModContent::SurfaceIR
 /// Surface graphs use a distinct tag from base and instance selectors.
 inline constexpr uint8 SurfaceTag = 'S';
 /// Instance streams end after the inline maps, even for identical graphs.
-inline constexpr uint8 MaskInstanceTag = 'I';
+inline constexpr uint8 SurfaceInstanceTag = 'I';
 
 /** @brief Distinguishes expression graphs from exact host imports.
  * @param Slot Material resource to inspect before decoding.
@@ -27,7 +27,7 @@ inline constexpr uint8 MaskInstanceTag = 'I';
 inline bool IsSurface(const FResourceSlot& Slot)
 {
 	return Slot.Kind.Equals(TEXT("Material"), ESearchCase::CaseSensitive) && !Slot.Input.IsEmpty() &&
-	       (Slot.Input[0] == SurfaceTag || Slot.Input[0] == MaskInstanceTag);
+	       (Slot.Input[0] == SurfaceTag || Slot.Input[0] == SurfaceInstanceTag);
 }
 
 /// Bound the entire table before allocating texture symbols or entries.
@@ -330,8 +330,8 @@ struct FProgram
 	 * two RGBA projections, interpolation and a final gain and bias.
 	 */
 	TStaticArray<int32, TransformRootCount> Transforms{InPlace, INDEX_NONE};
-	/// Selects UE's constant instance stream layout for a static clip override.
-	bool bMaskInstance = false;
+	/// Selects UE's constant instance stream for static surface overrides.
+	bool bStaticInstance = false;
 	/// Unrounded material property, independent of uniform parameters.
 	float ClipValue = DefaultMaskClip;
 	/// Coordinates for the default color sample.
@@ -498,15 +498,16 @@ MODCONTENTFORMAT_API bool Encode(const FProgram& Program, FResourceSlot& Out, FS
  */
 MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error);
 
-/** @brief Specializes a masked surface for a constant instance.
- * @param Slot Surface owned by the masked base material.
- * @param ClipValue Original, unrounded Opacity Mask Clip Value.
+/** @brief Specializes a surface for a constant material instance.
+ * @param Slot Base material program using the installed surface library.
+ * @param bTwoSided Effective render state after resolving the parent chain.
+ * @param ClipValue Effective unrounded threshold, default for non-masks.
  * @param Out Receives a canonical program with the same bindings and graph.
  * @param Error Diagnostic on failure.
- * @return True for a supported mask and a finite threshold from zero to one.
+ * @return True when the library has a matching permutation.
  */
-MODCONTENTFORMAT_API bool BuildMaskInstance(const FResourceSlot& Slot, float ClipValue, FResourceSlot& Out,
-                                            FString& Error);
+MODCONTENTFORMAT_API bool BuildSurfaceInstance(const FResourceSlot& Slot, bool bTwoSided, float ClipValue,
+                                               FResourceSlot& Out, FString& Error);
 
 /** @brief Evaluates the graph using the target renderer's switch pins.
  * @param Program Validated portable graph.

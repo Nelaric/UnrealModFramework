@@ -540,6 +540,27 @@ inline const FTextureSurface* TextureSurface(uint8 Id)
 	return Id && Id <= UE_ARRAY_COUNT(TextureSurfaces) ? &TextureSurfaces[Id - 1] : nullptr;
 }
 
+/** @brief Selects a shader by its complete surface settings.
+ * @param Requested Required render state, input roles and particle use.
+ * @return One-based selector or zero if no cooked recipe matches.
+ */
+inline uint8 FindTextureSurface(const FTextureSurface& Requested)
+{
+	for (int32 I = 0; I < UE_ARRAY_COUNT(TextureSurfaces); ++I)
+	{
+		const auto& Item = TextureSurfaces[I];
+		if (Item.Blend == Requested.Blend && Item.bLit == Requested.bLit && Item.bTwoSided == Requested.bTwoSided &&
+		    Item.bBeforeDOF == Requested.bBeforeDOF && Item.bParticle == Requested.bParticle &&
+		    Item.bParticleOpacity == Requested.bParticleOpacity && Item.bSampleAlpha == Requested.bSampleAlpha &&
+		    Item.bUI == Requested.bUI && Item.bHasTexture == Requested.bHasTexture &&
+		    Item.bNormal == Requested.bNormal && Item.bORM == Requested.bORM)
+		{
+			return uint8(I + 1);
+		}
+	}
+	return 0;
+}
+
 /** @brief Identifies a cooked shader owner by its full object path.
  * @param Path Absolute object path in the installed plugin.
  * @return One-based selector or zero for a different material.

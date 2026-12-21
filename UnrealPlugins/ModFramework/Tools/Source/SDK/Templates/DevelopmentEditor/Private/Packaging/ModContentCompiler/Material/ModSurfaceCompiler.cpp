@@ -2828,23 +2828,16 @@ private:
 		{
 			return false;
 		}
-		for (int32 I = 0; I < UE_ARRAY_COUNT(TextureSurfaces); ++I)
+		const uint8 Id = FindTextureSurface(Requested);
+		if (!Id)
 		{
-			const auto& Item = TextureSurfaces[I];
-			if (Item.Blend == Requested.Blend && Item.bLit == Requested.bLit && Item.bTwoSided == Requested.bTwoSided &&
-			    Item.bBeforeDOF == Requested.bBeforeDOF && Item.bParticle == Requested.bParticle &&
-			    Item.bParticleOpacity == Requested.bParticleOpacity && Item.bSampleAlpha == Requested.bSampleAlpha &&
-			    Item.bUI == Requested.bUI && Item.bHasTexture == Requested.bHasTexture &&
-			    Item.bNormal == Requested.bNormal && Item.bORM == Requested.bORM)
-			{
-				uint8 Selector[SurfaceSelectorSize];
-				const uint16 Flags = SamplerMask | (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0);
-				WriteSurfaceSelector(uint8(I + 1), Flags, Selector);
-				Out.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
-				return true;
-			}
+			return false;
 		}
-		return false;
+		uint8 Selector[SurfaceSelectorSize];
+		const uint16 Flags = SamplerMask | (Material.bUseAlphaToCoverage ? AlphaToCoverage : 0);
+		WriteSurfaceSelector(Id, Flags, Selector);
+		Out.Template.Append(Selector, UE_ARRAY_COUNT(Selector));
+		return true;
 	}
 
 	/** @brief Split one RGB sample from the uniform tint and opacity.
@@ -3754,20 +3747,28 @@ bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& E
 			return false;
 		}
 	}
-	// Use an installed engine shader when its interface matches. Other
-	// surfaces require a shader from the plugin's cooked library.
+	// Select a paired recipe whenever possible. The base may be exported
+	// before its instances, so it must make the same choice independently.
+	ModContent::SurfaceIR::FProgram Program;
+	Program.Kind = ModContent::SurfaceIR::EKind::AdditiveTexture;
+	SurfaceCompilation::FCompiler Compiler;
+	FString RecipeError;
+	if (Compiler.Compile(Material, Program, true) && Compiler.BindTextures(Material, Program, Compiled) &&
+	    ModContent::SurfaceIR::Encode(Program, Compiled.Slot, RecipeError))
+	{
+		return true;
+	}
+	Compiled.Layout = {};
 	FString EngineError;
 	const bool bFunctions = !Material.GetCachedExpressionData().FunctionInfos.IsEmpty();
 	if (!bFunctions && CompileEngineSurface(Material, Compiled.Slot, EngineError))
 	{
 		return true;
 	}
-	ModContent::SurfaceIR::FProgram Program;
-	Program.Kind = ModContent::SurfaceIR::EKind::AdditiveTexture;
-	SurfaceCompilation::FCompiler Compiler;
-	if (Compiler.Compile(Material, Program, true) && Compiler.BindTextures(Material, Program, Compiled))
+	if (!RecipeError.IsEmpty())
 	{
-		return ModContent::SurfaceIR::Encode(Program, Compiled.Slot, Error);
+		Error = MoveTemp(RecipeError);
+		return false;
 	}
 	if (Material.IsEditorOnlyDataValid() && Material.GetEditorOnlyData()->WorldPositionOffset.Expression)
 	{

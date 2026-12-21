@@ -797,15 +797,52 @@ bool CheckBindings(const FPortablePackage& Package, const FPortableExport& Objec
 
 // Resolve after reading every package. A child may be serialized before
 // the parent that owns its expression cache or share ancestors with siblings.
-class FMaskParents
+class FSurfaceParents
 {
 	struct FLink
 	{
 		FString Parent;
-		const FResourceSlot* Slot;
-		float Clip;
+		FSurfaceBinding Binding;
 		const FLink* Root = nullptr;
 		int32 Depth = 0;
+
+		bool Resolve(const FLink& Ancestor, FString& Error)
+		{
+			Root = Ancestor.Root ? Ancestor.Root : &Ancestor;
+			Depth = Ancestor.Depth + 1;
+			const FSurfaceBinding& Base = Root->Binding;
+			const auto* Recipe = SurfaceIR::TextureSurface(Base.Recipe);
+			if (!Recipe || !Base.Slot || (Binding.bOverrideClip && Recipe->Blend != SurfaceIR::ESurfaceBlend::Masked) ||
+			    (Binding.bOverrideTwoSided && Recipe->bUI))
+			{
+				return false;
+			}
+
+			// Disabled fields can still contain the editor's previous values.
+			// Resolve each control independently, starting at the base.
+			const FSurfaceBinding& Inherited = Ancestor.Binding;
+			if (!Binding.bOverrideClip)
+			{
+				Binding.Clip = Inherited.Clip;
+			}
+			if (!Binding.bOverrideTwoSided)
+			{
+				Binding.bTwoSided = Inherited.bTwoSided;
+			}
+			if (!Binding.Slot)
+			{
+				// UE uses a near comparison for the threshold when deciding
+				// whether an instance needs a static permutation.
+				return Binding.bTwoSided == Inherited.bTwoSided && FMath::IsNearlyEqual(Binding.Clip, Inherited.Clip);
+			}
+
+			// Only the owner tag, recipe selector and threshold may change.
+			// Size equality bounds work by the total received program bytes.
+			FResourceSlot Expected;
+			return Base.Slot->Input.Num() == Binding.Slot->Input.Num() &&
+			       SurfaceIR::BuildSurfaceInstance(*Base.Slot, Binding.bTwoSided, Binding.Clip, Expected, Error) &&
+			       Expected.Input == Binding.Slot->Input;
+		}
 	};
 
 	TMap<FString, FLink> Links;
@@ -837,22 +874,22 @@ class FMaskParents
 	}
 
 public:
-	bool Record(const FPortablePackage& Package, const FPortableExport& Object, const FMaskBinding& Mask)
+	bool Record(const FPortablePackage& Package, const FPortableExport& Object, const FSurfaceBinding& Binding)
 	{
-		if (!Mask.Parent && !Mask.Slot)
+		if (!Binding.Parent && !Binding.Slot)
 		{
 			return true;
 		}
-		const bool bOverride = Mask.Parent && Mask.Slot;
+		const bool bOverride = Binding.Parent && Binding.Slot;
 		if (Object.Outer || Object.Super || Object.Template >= 0 || (Object.ObjectFlags & RF_ArchetypeObject))
 		{
 			return !bOverride;
 		}
 		FString Parent;
-		if (Mask.Parent)
+		if (Binding.Parent)
 		{
 			const auto& Defaults = Package.Imports[-Object.Template - 1];
-			Parent = ParentPath(Package, Mask.Parent);
+			Parent = ParentPath(Package, Binding.Parent);
 			if (Parent.IsEmpty() || Defaults.Outer != Package.Imports[-Object.Class - 1].Outer ||
 			    Defaults.ClassPackage != TEXT("/Script/Engine") ||
 			    Defaults.ClassName != TEXT("MaterialInstanceConstant") ||
@@ -861,8 +898,7 @@ public:
 				return !bOverride;
 			}
 		}
-		Links.Add((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(),
-		          FLink{MoveTemp(Parent), Mask.Slot, Mask.Clip});
+		Links.Add((Package.PackageName + TEXT(".") + Object.ObjectName).ToLower(), FLink{MoveTemp(Parent), Binding});
 		return true;
 	}
 
@@ -872,7 +908,7 @@ public:
 		for (auto& Pair : Links)
 		{
 			FLink& Child = Pair.Value;
-			if (!Child.Slot || Child.Parent.IsEmpty())
+			if (!Child.Binding.Slot || Child.Parent.IsEmpty() || Child.Root)
 			{
 				continue;
 			}
@@ -884,7 +920,7 @@ public:
 			{
 				if (Chain.Num() == MaxMaterialInstances)
 				{
-					Error = TEXT("Cyclic or excessive masked material inheritance on ") + Pair.Key;
+					Error = TEXT("Cyclic or excessive surface material inheritance on ") + Pair.Key;
 					return false;
 				}
 				Chain.Add(Link);
@@ -892,26 +928,18 @@ public:
 			}
 			if (!Link || Link->Depth + Chain.Num() > MaxMaterialInstances)
 			{
-				Error = TEXT("Missing, unsupported or excessive masked material inheritance on ") + Pair.Key;
+				Error = TEXT("Missing, unsupported or excessive surface material inheritance on ") + Pair.Key;
 				return false;
 			}
-			const FLink* Base = Link->Root ? Link->Root : Link;
-			int32 Depth = Link->Depth + Chain.Num();
-			for (FLink* Item : Chain)
+			for (int32 Index = Chain.Num() - 1; Index >= 0; --Index)
 			{
-				Item->Root = Base;
-				Item->Depth = Depth--;
-			}
-
-			// Only the owner tag and the float may change. Check the size
-			// first to bound work by the total bytes of received instances.
-			FResourceSlot Expected;
-			if (!Base->Slot || Base->Slot->Input.Num() != Child.Slot->Input.Num() ||
-			    !SurfaceIR::BuildMaskInstance(*Base->Slot, Child.Clip, Expected, Error) ||
-			    Expected.Input != Child.Slot->Input)
-			{
-				Error = TEXT("The mask instance changes its base surface graph or bindings on ") + Pair.Key;
-				return false;
+				FLink* Item = Chain[Index];
+				if (!Item->Resolve(*Link, Error))
+				{
+					Error = TEXT("Invalid surface overrides, graph or bindings in the parent chain of ") + Pair.Key;
+					return false;
+				}
+				Link = Item;
 			}
 		}
 		return true;
@@ -923,26 +951,26 @@ bool ValidateProperties(const FPortableContent& Content, FString& Error)
 {
 	TArray<FPropertySpan> Spans;
 	Texture::FMediaValidation Media(Content.PluginName);
-	PropertyValidation::FMaskParents Masks;
+	PropertyValidation::FSurfaceParents Surfaces;
 	for (const FPortablePackage& Package : Content.Packages)
 	{
 		for (const FPortableExport& Object : Package.Exports)
 		{
-			FMaskBinding Mask;
-			if (!InspectProperties(Package, Object, Spans, Error, &Mask) ||
+			FSurfaceBinding Binding;
+			if (!InspectProperties(Package, Object, Spans, Error, &Binding) ||
 			    !Media.Check(Package, Object, Spans, Error) ||
 			    !PropertyValidation::CheckBindings(Package, Object, Spans, Error))
 			{
 				Error = Package.PackageName + TEXT(".") + Object.ObjectName + TEXT(": ") + Error;
 				return false;
 			}
-			if (!Masks.Record(Package, Object, Mask))
+			if (!Surfaces.Record(Package, Object, Binding))
 			{
-				Error = Package.PackageName + TEXT(".") + Object.ObjectName + TEXT(" has an invalid mask parent.");
+				Error = Package.PackageName + TEXT(".") + Object.ObjectName + TEXT(" has an invalid surface parent.");
 				return false;
 			}
 		}
 	}
-	return Masks.Complete(Error);
+	return Surfaces.Complete(Error);
 }
 } // namespace ModContent

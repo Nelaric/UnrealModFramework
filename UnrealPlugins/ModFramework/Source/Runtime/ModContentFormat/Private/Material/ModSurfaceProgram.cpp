@@ -389,8 +389,9 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
-	if (!ValidMaskClip(Program.ClipValue) || ((Program.bMaskInstance || Program.ClipValue != DefaultMaskClip) &&
-	                                          (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)))
+	if (!ValidMaskClip(Program.ClipValue) ||
+	    (Program.ClipValue != DefaultMaskClip && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)) ||
+	    (Program.bStaticInstance && (!Recipe || (Recipe->bUI && Recipe->Blend != ESurfaceBlend::Masked))))
 	{
 		return false;
 	}
@@ -1705,7 +1706,7 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 	FResourceSlot Slot;
 	Slot.Kind = TEXT("Material");
 	FMemoryWriter Writer(Slot.Input, true);
-	uint8 Tag = Program.bMaskInstance ? MaskInstanceTag : SurfaceTag;
+	uint8 Tag = Program.bStaticInstance ? SurfaceInstanceTag : SurfaceTag;
 	uint8 Kind = static_cast<uint8>(Program.Kind);
 	int32 Size = Program.Template.Num();
 	Writer << Tag << Kind << Size;
@@ -1792,7 +1793,7 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 		return false;
 	}
 	FProgram Program;
-	Program.bMaskInstance = Tag == MaskInstanceTag;
+	Program.bStaticInstance = Tag == SurfaceInstanceTag;
 	Program.Kind = static_cast<EKind>(Kind);
 	Program.Template.SetNumUninitialized(Size);
 	Reader.Serialize(Program.Template.GetData(), Size);
@@ -1879,7 +1880,8 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 	return true;
 }
 
-bool BuildMaskInstance(const FResourceSlot& Slot, float ClipValue, FResourceSlot& Out, FString& Error)
+bool BuildSurfaceInstance(const FResourceSlot& Slot, bool bTwoSided, float ClipValue, FResourceSlot& Out,
+                          FString& Error)
 {
 	FProgram Program;
 	if (!Decode(Slot, Program, Error))
@@ -1887,12 +1889,23 @@ bool BuildMaskInstance(const FResourceSlot& Slot, float ClipValue, FResourceSlot
 		return false;
 	}
 	const auto* Recipe = LibrarySurface(Program);
-	if (Program.bMaskInstance || !Recipe || Recipe->Blend != ESurfaceBlend::Masked || !ValidMaskClip(ClipValue))
+	if (Program.bStaticInstance || !Recipe || !ValidMaskClip(ClipValue) ||
+	    (Recipe->Blend != ESurfaceBlend::Masked && ClipValue != DefaultMaskClip))
 	{
-		Error = TEXT("A clip override requires a masked surface and a finite threshold from 0 to 1.");
+		Error = TEXT("Static overrides require a supported library surface and a valid mask threshold.");
 		return false;
 	}
-	Program.bMaskInstance = true;
+	FTextureSurface Requested = *Recipe;
+	Requested.bTwoSided = bTwoSided;
+	const uint8 Id = FindTextureSurface(Requested);
+	if (!Id)
+	{
+		Error = TEXT("The surface library has no matching Two Sided permutation.");
+		return false;
+	}
+	// The rest of the selector holds sample and coverage flags.
+	Program.Template[0] = Id;
+	Program.bStaticInstance = true;
 	Program.ClipValue = ClipValue;
 	return Encode(Program, Out, Error);
 }
