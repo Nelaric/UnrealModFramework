@@ -193,17 +193,20 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 	// Check UE custom versions on cache hits as well as new builds.
 	const auto Registered = FCurrentCustomVersions::GetAll();
 	const FString VersionText = LexToString(ContentVersion);
-	const FString Layout =
-	    CacheKey({TEXT("UMF.NativePackage"), VersionText, Graph.ContractDigest, FEngineVersion::Current().ToString(),
-	              Profile.Platform, Profile.Architecture, Profile.bIoStore ? TEXT("Zen") : TEXT("Legacy")});
+	// The portable version stays fixed. A native writer change must miss
+	// the old cache even for the same archive and installed engine.
+	const auto Writers = GetContentWriterIdentity(Profile.bIoStore);
+	const FString Layout = CacheKey({TEXT("UMF.NativePackage"), VersionText, Writers.Package, Graph.ContractDigest,
+	                                 FEngineVersion::Current().ToString(), Profile.Platform, Profile.Architecture,
+	                                 Profile.bIoStore ? TEXT("Zen") : TEXT("Legacy")});
 	if (Layout.IsEmpty())
 	{
 		Error = TEXT("Cannot compute the native serialization identity.");
 		return false;
 	}
 	Key.ContractDigest = Graph.ContractDigest;
-	Key.TargetKey = CacheKey({Layout, Profile.RHI, Profile.ShaderFormat, Profile.ShaderPlatform, Profile.FeatureLevel,
-	                          LexToString(Profile.bSharedShaderCode)});
+	Key.TargetKey = CacheKey({Layout, Writers.Container, Profile.RHI, Profile.ShaderFormat, Profile.ShaderPlatform,
+	                          Profile.FeatureLevel, LexToString(Profile.bSharedShaderCode)});
 	Key.bIoStore = Profile.bIoStore;
 	Key.BuilderVersion = VersionText;
 	Packages.Reserve(Graph.Packages.Num());

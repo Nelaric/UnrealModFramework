@@ -161,15 +161,20 @@ bool BuildFontFace(const FResourceSlot& Slot, const FModPlatformProfile&, FResou
 struct FResourceBuilder
 {
 	const TCHAR* Kind;
+	const TCHAR* EncoderIdentity;
 	bool (*Build)(const FResourceSlot&, const FModPlatformProfile&, FResourceArtifact&, FString&);
 	void (*AddSettings)(const FModPlatformProfile&, TArray<FString>&);
 	bool (*AddSlotSettings)(const FResourceSlot&, const FModPlatformProfile&, TArray<FString>&, FString&) = nullptr;
 
 	FString TargetKey(const FModPlatformProfile& Profile) const
 	{
-		TArray<FString> Fields{TEXT("UMF.NativeResource"),  Kind,
-		                       LexToString(ContentVersion), FEngineVersion::Current().ToString(),
-		                       Profile.ContractDigest,      Profile.Platform,
+		TArray<FString> Fields{TEXT("UMF.NativeResource"),
+		                       Kind,
+		                       EncoderIdentity,
+		                       LexToString(ContentVersion),
+		                       FEngineVersion::Current().ToString(),
+		                       Profile.ContractDigest,
+		                       Profile.Platform,
 		                       Profile.Architecture};
 		if (AddSettings)
 		{
@@ -180,18 +185,18 @@ struct FResourceBuilder
 };
 
 constexpr FResourceBuilder Builders[] = {
-    {TEXT("Texture"), BuildTexture, TextureSettings, AppendTextureMipKey},
-    {TEXT("Material"), BuildMaterial, MaterialSettings},
-    {TEXT("NiagaraGPU"), BuildNiagaraProgram, NiagaraSettings},
-    {VectorField::Kind, BuildVectorField, nullptr},
-    {TEXT("StaticMesh"), BuildStaticMesh, StaticMeshSettings},
-    {TEXT("SkeletalMesh"), BuildSkeletalMesh, SkeletalMeshSettings},
-    {TEXT("Audio"), BuildAudio, AudioSettings, Sound::AppendCodecKey},
-    {FontFace::Kind, BuildFontFace, nullptr},
-    {Sound::SourceBusKind, BuildSourceBus, SourceBusSettings},
-    {TEXT("Animation"), BuildAnimation, AnimationSettings},
-    {TEXT("Physics"), BuildPhysics, PhysicsSettings},
-    {TEXT("PerPlatform"), BuildPerPlatform, nullptr},
+    {TEXT("Texture"), TEXT(UMF_TEXTURE_ENCODER), BuildTexture, TextureSettings, AppendTextureMipKey},
+    {TEXT("Material"), TEXT(UMF_MATERIAL_ENCODER), BuildMaterial, MaterialSettings},
+    {TEXT("NiagaraGPU"), TEXT(UMF_NIAGARA_ENCODER), BuildNiagaraProgram, NiagaraSettings},
+    {VectorField::Kind, TEXT(UMF_VECTOR_FIELD_ENCODER), BuildVectorField, nullptr},
+    {TEXT("StaticMesh"), TEXT(UMF_STATIC_MESH_ENCODER), BuildStaticMesh, StaticMeshSettings},
+    {TEXT("SkeletalMesh"), TEXT(UMF_SKELETAL_MESH_ENCODER), BuildSkeletalMesh, SkeletalMeshSettings},
+    {TEXT("Audio"), TEXT(UMF_AUDIO_ENCODER), BuildAudio, AudioSettings, Sound::AppendCodecKey},
+    {FontFace::Kind, TEXT(UMF_FONT_ENCODER), BuildFontFace, nullptr},
+    {Sound::SourceBusKind, TEXT(UMF_AUDIO_ENCODER), BuildSourceBus, SourceBusSettings},
+    {TEXT("Animation"), TEXT(UMF_ANIMATION_ENCODER), BuildAnimation, AnimationSettings},
+    {TEXT("Physics"), TEXT(UMF_PHYSICS_ENCODER), BuildPhysics, PhysicsSettings},
+    {TEXT("PerPlatform"), TEXT(UMF_PER_PLATFORM_ENCODER), BuildPerPlatform, nullptr},
 };
 
 /// Plan indices refer to the validated input slots, even after sorting.
