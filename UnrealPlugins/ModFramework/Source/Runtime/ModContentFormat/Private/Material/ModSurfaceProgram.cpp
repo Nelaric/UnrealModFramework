@@ -389,10 +389,13 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
 	const int32 Tree = Program.Transforms[TreeControl];
-	const int32 Bend = Program.Transforms[TreeBend];
-	if (Bend != INDEX_NONE && (Tree == INDEX_NONE || !Program.Nodes.IsValidIndex(Bend)))
+	for (int32 Index : {TreeBend, TreeFacing})
 	{
-		return false;
+		const int32 Root = Program.Transforms[Index];
+		if (Root != INDEX_NONE && (Tree == INDEX_NONE || !Program.Nodes.IsValidIndex(Root)))
+		{
+			return false;
+		}
 	}
 	if (Tree != INDEX_NONE && (!Recipe || !Recipe->SupportsSpeedTree() || !Program.Nodes.IsValidIndex(Tree)))
 	{
@@ -1491,9 +1494,10 @@ bool ValidTree(const FProgram& Program)
 {
 	const int32 Tree = Program.Transforms[TreeControl];
 	const int32 Bend = Program.Transforms[TreeBend];
+	const int32 Facing = Program.Transforms[TreeFacing];
 	if (Tree == INDEX_NONE)
 	{
-		return Bend == INDEX_NONE;
+		return Bend == INDEX_NONE && Facing == INDEX_NONE;
 	}
 	enum EShape : uint16
 	{
@@ -1505,11 +1509,12 @@ bool ValidTree(const FProgram& Program)
 		GeometryWind = 32,
 		LodVelocity = 64,
 		Modes = 128,
-		Bending = 256
+		Bending = 256,
+		Threshold = 512
 	};
 	uint16 Shapes[MaxNodes]{};
 	int32 Parameter = 0;
-	for (int32 I = 0; I <= FMath::Max(Tree, Bend); ++I)
+	for (int32 I = 0; I <= FMath::Max(FMath::Max(Tree, Bend), Facing); ++I)
 	{
 		const bool bBound = Program.NumericInputs.IsValidIndex(Parameter) && Program.NumericInputs[Parameter].Node == I;
 		Parameter += int32(bBound);
@@ -1531,6 +1536,11 @@ bool ValidTree(const FProgram& Program)
 		{
 			Flags |= ValidTreeControl(Node.Literal) ? Modes : 0;
 			Flags |= Node.Literal == DefaultTransform(TreeBend) ? Bending : 0;
+			if (ValidTreeThreshold(Node.Literal.R) && Node.Literal.G == 0.f && Node.Literal.B == 0.f &&
+			    Node.Literal.A == 0.f)
+			{
+				Flags |= Threshold;
+			}
 		}
 		else if (Node.Op == EOperation::Append)
 		{
@@ -1556,7 +1566,8 @@ bool ValidTree(const FProgram& Program)
 			}
 		}
 	}
-	return (Shapes[Tree] & Modes) && (Bend == INDEX_NONE || (Shapes[Bend] & Bending));
+	return (Shapes[Tree] & Modes) && (Bend == INDEX_NONE || (Shapes[Bend] & Bending)) &&
+	       (Facing == INDEX_NONE || (Shapes[Facing] & Threshold));
 }
 
 bool ValidateExpressions(const FProgram& Program, FString& Error)
@@ -1568,7 +1579,7 @@ bool ValidateExpressions(const FProgram& Program, FString& Error)
 	}
 	if (!ValidTree(Program))
 	{
-		Error = TEXT("Invalid SpeedTree mode, velocity or extra bend inputs.");
+		Error = TEXT("Invalid SpeedTree mode, velocity, extra bend or billboard threshold.");
 		return false;
 	}
 	if (!ValidPanControls(Program, false) || !ValidPanControls(Program, true))
