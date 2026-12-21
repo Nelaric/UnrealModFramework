@@ -81,7 +81,7 @@ struct FMaterialBlock
 	int32 NameEnd = 0;
 	int32 NameCount = 0;
 	int32 PlatformIndex = INDEX_NONE;
-	int32 Inputs[FSurfaceNamePatch::RoleCount] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+	TStaticArray<int32, FSurfaceNamePatch::RoleCount> Inputs{InPlace, INDEX_NONE};
 	int32 BodyStart = 0;
 	int32 BodySize = 0;
 	TArray<FMaterialResourceLocOnDisk> Locations;
@@ -125,8 +125,8 @@ bool ReadName(FCursor& Reader, FStringView Platform, bool& bPlatform)
 // Avoid interning strings from the export during discovery.
 void FindInputNames(TConstArrayView<uint8> Bytes, FMaterialBlock& Block, SurfaceIR::EKind Kind)
 {
-	const FStringView Expected[] = {TEXT("Color"), TEXT("Roughness"), FSurfaceNamePatch::SampleName(Kind),
-	                                TEXT("UMF_Normal"), TEXT("UMF_Masks")};
+	const FStringView Expected[] = {TEXT("Color"),      TEXT("Roughness"), FSurfaceNamePatch::SampleName(Kind),
+	                                TEXT("UMF_Normal"), TEXT("UMF_Masks"), TEXT("UMF_Coverage")};
 	static_assert(UE_ARRAY_COUNT(Expected) == FSurfaceNamePatch::RoleCount);
 	FCursor Reader{Bytes, Block.NameStart + int32(sizeof(int32))};
 	for (int32 Index = 0; Index < Block.NameCount; ++Index)

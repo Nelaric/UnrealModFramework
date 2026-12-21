@@ -14,19 +14,25 @@ namespace ModContent::SurfaceIR
 /// A library selector contains a recipe ID and a sampler mask.
 inline constexpr int32 SurfaceSelectorSize = 2;
 
-/// Bit above the three virtual roles for a curve atlas color lookup.
-inline constexpr uint8 AtlasSampler = 8;
+/// Bit above the four virtual roles for a curve atlas color lookup.
+inline constexpr uint8 AtlasSampler = 16;
 /// Host vector supplying the atlas time and normalized row position.
 inline constexpr TCHAR AtlasCoordinates[] = TEXT("UMF_AtlasUV");
 
 /// Ordinary texture template with independent coordinate controls.
-inline constexpr uint8 TransformedSampler = 16;
+inline constexpr uint8 TransformedSampler = 64;
 /// Generated shader with native SpeedTree world position offset.
 inline constexpr uint8 TreeSampler = 32;
-/// The highest generated mask includes a tree and all sampler bits.
-inline constexpr uint8 LastSamplerMask = TreeSampler | AtlasSampler | 7;
-/// Color, normal and ORM have independent coordinate inputs.
-inline constexpr int32 TextureRoleCount = 3;
+/// An independent linear opacity texture supplies the mask.
+inline constexpr uint8 CoverageSampler = 128;
+/// Color, normal, packed ORM and opacity have independent coordinates.
+inline constexpr int32 TextureRoleCount = 4;
+/// Binding index for the separate opacity texture.
+inline constexpr int32 CoverageRole = 3;
+/// Low bits select the virtual texture roles in binding order.
+inline constexpr uint8 VirtualRoles = (1u << TextureRoleCount) - 1;
+/// Highest mask considered by the package generator.
+inline constexpr uint8 LastSamplerMask = CoverageSampler | TreeSampler | AtlasSampler | VirtualRoles;
 /// Independent clock-driven offsets for one texture read.
 inline constexpr int32 MaxUVPans = 2;
 /// First group of raw XY and unmirrored ZW weights by UV channel.
@@ -42,32 +48,36 @@ inline constexpr int32 TreeBend = TreeControl + 1;
 /// Red holds the authored billboard threshold. GBA are reserved.
 inline constexpr int32 TreeFacing = TreeBend + 1;
 /// All SpeedTree parameters supplied by the generated host shader.
-inline constexpr uint32 TreeControls = (1u << TreeControl) | (1u << TreeBend) | (1u << TreeFacing);
-/// RGBA coefficients for the unmodified color sample in a masked material.
+inline constexpr uint64 TreeControls = (1ull << TreeControl) | (1ull << TreeBend) | (1ull << TreeFacing);
+/// RGBA coefficients for the unmodified opacity mask source.
 inline constexpr int32 MaskWeights = TreeFacing + 1;
 /// Coefficients of the second input to the mask interpolation.
 inline constexpr int32 MaskTarget = MaskWeights + 1;
 /// Interpolation alpha, target offset, output gain and output offset.
 inline constexpr int32 MaskSettings = MaskTarget + 1;
+/// Selects the ORM sample as the source instead of the color sample.
+inline constexpr int32 PackedMask = MaskSettings + 1;
 /// Controls used by generated shaders for textured opacity masks.
 inline constexpr uint64 MaskControls = (1ull << MaskWeights) | (1ull << MaskTarget) | (1ull << MaskSettings);
 /// Number of UV, vertex offset and opacity mask controls.
-inline constexpr int32 TransformCount = MaskSettings + 1;
+inline constexpr int32 TransformCount = PackedMask + 1;
 /// Two vector constants, two range operations and a truncation.
 inline constexpr int32 TreeModeSteps = 5;
 /// Default threshold on an unmodified UE SpeedTree expression.
 inline constexpr float TreeBillboardThreshold = 0.9f;
-/// Each UV group is ordered by color, normal and packed masks.
+/// Each UV group follows texture binding order.
 inline constexpr const TCHAR* TransformParameters[] = {
-    TEXT("UMF_ColorUV"),     TEXT("UMF_NormalUV"),    TEXT("UMF_MasksUV"),     TEXT("UMF_ColorPan"),
-    TEXT("UMF_NormalPan"),   TEXT("UMF_MasksPan"),    TEXT("UMF_ColorLoop"),   TEXT("UMF_NormalLoop"),
-    TEXT("UMF_MasksLoop"),   TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"),  TEXT("UMF_MasksPan2"),
-    TEXT("UMF_ColorLoop2"),  TEXT("UMF_NormalLoop2"), TEXT("UMF_MasksLoop2"),  TEXT("UMF_ColorUV0"),
-    TEXT("UMF_NormalUV0"),   TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),    TEXT("UMF_NormalUV1"),
-    TEXT("UMF_MasksUV1"),    TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),   TEXT("UMF_MasksUV2"),
-    TEXT("UMF_ColorUV3"),    TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),    TEXT("UMF_SpeedTree"),
-    TEXT("UMF_TreeBend"),    TEXT("UMF_TreeFacing"),  TEXT("UMF_MaskWeights"), TEXT("UMF_MaskTarget"),
-    TEXT("UMF_MaskSettings")};
+    TEXT("UMF_ColorUV"),    TEXT("UMF_NormalUV"),     TEXT("UMF_MasksUV"),    TEXT("UMF_CoverageUV"),
+    TEXT("UMF_ColorPan"),   TEXT("UMF_NormalPan"),    TEXT("UMF_MasksPan"),   TEXT("UMF_CoveragePan"),
+    TEXT("UMF_ColorLoop"),  TEXT("UMF_NormalLoop"),   TEXT("UMF_MasksLoop"),  TEXT("UMF_CoverageLoop"),
+    TEXT("UMF_ColorPan2"),  TEXT("UMF_NormalPan2"),   TEXT("UMF_MasksPan2"),  TEXT("UMF_CoveragePan2"),
+    TEXT("UMF_ColorLoop2"), TEXT("UMF_NormalLoop2"),  TEXT("UMF_MasksLoop2"), TEXT("UMF_CoverageLoop2"),
+    TEXT("UMF_ColorUV0"),   TEXT("UMF_NormalUV0"),    TEXT("UMF_MasksUV0"),   TEXT("UMF_CoverageUV0"),
+    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),    TEXT("UMF_MasksUV1"),   TEXT("UMF_CoverageUV1"),
+    TEXT("UMF_ColorUV2"),   TEXT("UMF_NormalUV2"),    TEXT("UMF_MasksUV2"),   TEXT("UMF_CoverageUV2"),
+    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),    TEXT("UMF_MasksUV3"),   TEXT("UMF_CoverageUV3"),
+    TEXT("UMF_SpeedTree"),  TEXT("UMF_TreeBend"),     TEXT("UMF_TreeFacing"), TEXT("UMF_MaskWeights"),
+    TEXT("UMF_MaskTarget"), TEXT("UMF_MaskSettings"), TEXT("UMF_PackedMask")};
 
 /** @brief Checks a billboard threshold without changing it.
  * @param Value Authored threshold or a target switch alternative.
@@ -142,6 +152,10 @@ inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint8 Sampler
 	if (bMasked && (Roles & 1))
 	{
 		Mask |= MaskControls;
+		if ((Roles & 4) && !(Samplers & CoverageSampler))
+		{
+			Mask |= 1ull << PackedMask;
+		}
 	}
 	const bool bAtlas = (Samplers & AtlasSampler) != 0;
 	const int32 Limit = UVWeightIndex(Channels, 0);
@@ -232,6 +246,15 @@ struct FTextureSurface
 		return uint8(bHasTexture) | (uint8(bNormal) << 1) | (uint8(bORM) << 2);
 	}
 
+	/** @brief Includes an optional texture generated by the host.
+	 * @param Samplers Selected sampler and shader flags.
+	 * @return Roles backed by physical texture bindings.
+	 */
+	constexpr uint8 ActiveRoles(uint8 Samplers) const
+	{
+		return TextureRoles() | (uint8(bool(Samplers & CoverageSampler)) << CoverageRole);
+	}
+
 	/** @brief Counts UV sets available across the recipe's shaders.
 	 * @return Two for Slate font support, four for surface shaders.
 	 */
@@ -250,7 +273,7 @@ struct FTextureSurface
 	}
 
 	/** @brief Checks sample roles and the color lookup mode.
-	 * @param Roles Selected virtual roles, atlas and vertex offset flags.
+	 * @param Roles Selected virtual roles, atlas, mask and vertex flags.
 	 * @return True if all requested slots belong to this recipe.
 	 */
 	constexpr bool SupportsSamplerMask(uint8 Roles) const
@@ -259,8 +282,9 @@ struct FTextureSurface
 		{
 			return bHasTexture;
 		}
-		return (!(Roles & TreeSampler) || SupportsSpeedTree()) &&
-		       !(Roles & ~(TextureRoles() | AtlasSampler | TreeSampler)) &&
+		return (!(Roles & CoverageSampler) || (bHasTexture && bSampleAlpha && Blend == ESurfaceBlend::Masked)) &&
+		       (!(Roles & TreeSampler) || SupportsSpeedTree()) &&
+		       !(Roles & ~(ActiveRoles(Roles) | AtlasSampler | TreeSampler | CoverageSampler)) &&
 		       (!(Roles & AtlasSampler) || (bHasTexture && !(Roles & 1)));
 	}
 };

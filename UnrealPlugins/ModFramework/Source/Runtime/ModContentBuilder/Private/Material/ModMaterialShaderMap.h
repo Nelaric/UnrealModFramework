@@ -30,6 +30,8 @@ struct FSurfaceNamePatch
 		Normal,
 		/// Packed occlusion, roughness and metallic texture.
 		Masks,
+		/// Independent linear opacity mask texture.
+		Coverage,
 		/// Number of recognized shader inputs.
 		RoleCount
 	};
@@ -110,7 +112,7 @@ struct FSurfaceLayout
 	/// Virtual texture roles and optional curve atlas sampler.
 	uint8 SamplerMask = 0;
 	/// Color, tangent normal and packed mask locations, in that order.
-	FTextureLocation Textures[3];
+	FTextureLocation Textures[SurfaceIR::TextureRoleCount];
 	/// Optional uniform program locations for indirect parameters.
 	FPreshaderLayout Preshaders;
 	/// Shader input fields and the groups that populate their names.
