@@ -444,13 +444,14 @@ void CaptureSurfaceLayout(FMaterialResource& Resource, FVariant& Variant, Surfac
 		}
 		Layout.SamplerMask |= SurfaceIR::TreeSampler;
 	}
-	const uint32 Expected = SurfaceIR::TransformMask(Roles, Channels, Layout.SamplerMask);
-	uint32 Found = 0;
+	const uint64 Expected =
+	    SurfaceIR::TransformMask(Roles, Channels, Layout.SamplerMask, Resource.GetBlendMode() == BLEND_Masked);
+	uint64 Found = 0;
 	for (int32 I = 0; I < SurfaceIR::TransformCount; ++I)
 	{
 		if (Layout.Preshaders.TransformVectors[I] != INDEX_NONE)
 		{
-			Found |= 1u << I;
+			Found |= 1ull << I;
 		}
 	}
 	if ((Layout.SamplerMask || Found) && Expected != Found)

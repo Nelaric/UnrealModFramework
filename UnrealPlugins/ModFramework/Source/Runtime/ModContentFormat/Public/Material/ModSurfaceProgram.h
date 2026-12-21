@@ -321,8 +321,9 @@ struct FProgram
 	 * Its loop controls hold XY scale after panning, the period in
 	 * seconds in Z and an enable flag in W. Each UV set contributes
 	 * XY weights for the raw pair and ZW for the unmirrored pair.
-	 * The final vectors hold SpeedTree modes, world-space bending
-	 * and the per-branch billboard threshold.
+	 * SpeedTree controls hold modes, world-space bending and the
+	 * per-branch billboard threshold. Masked color samples can use
+	 * two RGBA projections, interpolation and a final gain and bias.
 	 */
 	TStaticArray<int32, TransformCount> Transforms{InPlace, INDEX_NONE};
 	/// Coordinates for the default color sample.

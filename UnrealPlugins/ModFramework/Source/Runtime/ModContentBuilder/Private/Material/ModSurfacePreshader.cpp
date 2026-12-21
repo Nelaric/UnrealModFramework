@@ -493,7 +493,7 @@ bool CompileSurfacePreshaders(const SurfaceIR::FProgram& Surface, const SurfaceI
 		if (!bAtlasColor && Surface.Transforms[Role] != INDEX_NONE &&
 		    !Compiler.CompileTransform(Surface.Transforms[Role], Role == SurfaceIR::TreeControl, Transforms[Role]))
 		{
-			Error = TEXT("Invalid texture coordinate or vertex transform.");
+			Error = TEXT("Invalid texture coordinate, vertex offset or opacity mask.");
 			return false;
 		}
 	}

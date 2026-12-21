@@ -868,6 +868,7 @@ private:
 	{
 		Color,
 		Alpha,
+		Mask,
 		Normal,
 		Occlusion,
 		Roughness,
@@ -881,6 +882,13 @@ private:
 		FTextureChoice Samples;
 		bool bParticle = false;
 		int32 Uniform = INDEX_NONE;
+		// For a mask, Uniform holds the additive offset and the default
+		// weights select the original alpha of the untinted sample.
+		int32 Weights = INDEX_NONE;
+		int32 Second = INDEX_NONE;
+		int32 Mix = INDEX_NONE;
+		int32 TargetOffset = INDEX_NONE;
+		int32 Gain = INDEX_NONE;
 		FUVRoots UV;
 
 		bool Sampled() const
@@ -1900,6 +1908,7 @@ private:
 		FFactors Branches[UE_ARRAY_COUNT(Switch.Pins)];
 		const FTextureChoice* Choices[5]{};
 		bool bHasUniform = false;
+		const FFactors* Sample = nullptr;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
 		{
 			const auto* Pin = Switch.Pins[I];
@@ -1909,14 +1918,38 @@ private:
 			}
 			auto& Value = Branches[I];
 			if (!FactorsFor(Material, *Pin, 1.f, Channel, Value, Level + 1) ||
-			    Value.Sampled() != Branches[0].Sampled() || Value.bParticle != Branches[0].bParticle)
+			    (Channel != EChannel::Mask && Value.Sampled() != Branches[0].Sampled()) ||
+			    Value.bParticle != Branches[0].bParticle)
 			{
 				return false;
 			}
 			Choices[I] = &Value.Samples;
 			bHasUniform |= Value.Uniform != INDEX_NONE;
+			if (Value.Sampled() && !Sample)
+			{
+				Sample = &Value;
+			}
 		}
 
+		if (Channel == EChannel::Mask && Sample)
+		{
+			// A constant branch contributes no texels. Keep the sample
+			// identity for the RGB match and switch its coefficients off.
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+			{
+				auto& Branch = Branches[I];
+				if (Choices[I] && !Branch.Sampled())
+				{
+					Branch.Weights = CoverageWeights(Branch);
+					if (Branch.Weights == INDEX_NONE)
+					{
+						return false;
+					}
+					Branch.Samples = Sample->Samples;
+					Branch.UV = Sample->UV;
+				}
+			}
+		}
 		Out = Branches[0];
 		Out.Samples.Combine(Switch.Axis(), Choices);
 		// Fill missing controls with the same values used by the cook.
@@ -1975,6 +2008,49 @@ private:
 				return false;
 			}
 		}
+		if (Channel == EChannel::Mask)
+		{
+			// Each connected branch gets its own neutral values. Only
+			// disconnected inputs inherit values from the default branch.
+			auto SelectMask = [&](int32 FFactors::*Field, int32 Index, float Default)
+			{
+				FNode Node;
+				Node.Op = Switch.Op;
+				bool bUsed = false;
+				for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+				{
+					Node.Inputs[I] = Branches[I].*Field;
+					bUsed |= Node.Inputs[I] != INDEX_NONE;
+				}
+				if (!bUsed)
+				{
+					return true;
+				}
+				int32 Fallback = INDEX_NONE;
+				for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+				{
+					if (Choices[I] && Node.Inputs[I] == INDEX_NONE)
+					{
+						if (Fallback == INDEX_NONE)
+						{
+							Fallback = Index == INDEX_NONE ? Scalar(Default)
+							                               : Literal(EOperation::RGBA, DefaultTransform(Index));
+							if (Fallback == INDEX_NONE)
+							{
+								return false;
+							}
+						}
+						Node.Inputs[I] = Fallback;
+					}
+				}
+				Out.*Field = SharedUVSwitch(Node);
+				return Out.*Field != INDEX_NONE;
+			};
+			return SelectMask(&FFactors::Weights, MaskWeights, 0.f) && SelectMask(&FFactors::Second, MaskTarget, 0.f) &&
+			       SelectMask(&FFactors::Mix, INDEX_NONE, 0.f) &&
+			       SelectMask(&FFactors::TargetOffset, INDEX_NONE, 0.f) &&
+			       SelectMask(&FFactors::Gain, INDEX_NONE, 1.f) && SelectMask(&FFactors::Uniform, INDEX_NONE, 0.f);
+		}
 		if (!bHasUniform)
 		{
 			// A pure sample stays a pure sample, including a masked alpha.
@@ -1990,7 +2066,7 @@ private:
 				int32 Value = Branches[I].Uniform;
 				if (Value == INDEX_NONE)
 				{
-					// A bare sample has unit tint, not the default arm's tint.
+					// A bare sample has unit tint.
 					if (Identity == INDEX_NONE)
 					{
 						Identity = Scalar(1.f);
@@ -2006,6 +2082,282 @@ private:
 		}
 		Out.Uniform = Append(Node);
 		return Out.Uniform != INDEX_NONE;
+	}
+
+	int32 CoverageWeights(const FFactors& Value)
+	{
+		if (Value.Weights != INDEX_NONE)
+		{
+			return Value.Weights;
+		}
+		return Literal(EOperation::RGBA,
+		               Value.Sampled() ? DefaultTransform(MaskWeights) : FLinearColor(0.f, 0.f, 0.f, 0.f));
+	}
+
+	int32 MaskLerp(int32 A, int32 B, int32 Alpha)
+	{
+		FNode Blend;
+		Blend.Op = EOperation::Lerp;
+		Blend.Inputs[0] = A;
+		Blend.Inputs[1] = B;
+		Blend.Inputs[2] = Alpha;
+		return A != INDEX_NONE && B != INDEX_NONE && Alpha != INDEX_NONE ? Append(Blend) : INDEX_NONE;
+	}
+
+	// Fold an inner affine expression only when the next operation
+	// needs both projections. Keep the final interpolation, gain and
+	// offset in the pixel shader to preserve the clip boundary.
+	bool FoldMask(FFactors& Value)
+	{
+		if (!Value.Sampled())
+		{
+			return true;
+		}
+		int32 Weights = CoverageWeights(Value);
+		int32 Offset = INDEX_NONE;
+		if (Value.Mix != INDEX_NONE)
+		{
+			Weights = MaskLerp(Weights, Value.Second, Value.Mix);
+			if (Value.TargetOffset != INDEX_NONE)
+			{
+				Offset = Binary(EOperation::Multiply, Value.TargetOffset, Value.Mix);
+				if (Offset == INDEX_NONE)
+				{
+					return false;
+				}
+			}
+		}
+		if (Value.Gain != INDEX_NONE)
+		{
+			Weights = Binary(EOperation::Multiply, Weights, Value.Gain);
+			if (Offset != INDEX_NONE)
+			{
+				Offset = Binary(EOperation::Multiply, Offset, Value.Gain);
+				if (Offset == INDEX_NONE)
+				{
+					return false;
+				}
+			}
+		}
+		if (Offset != INDEX_NONE)
+		{
+			Value.Uniform = Value.Uniform == INDEX_NONE ? Offset : Binary(EOperation::Add, Offset, Value.Uniform);
+			if (Value.Uniform == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		Value.Weights = Weights;
+		Value.Gain = Value.Second = Value.Mix = Value.TargetOffset = INDEX_NONE;
+		return Weights != INDEX_NONE;
+	}
+
+	bool CombineMask(EOperation Op, FFactors& A, FFactors& B, FFactors& Out, int32 Alpha = INDEX_NONE)
+	{
+		if (Op == EOperation::Multiply || Op == EOperation::Divide)
+		{
+			if (B.Sampled() && (Op == EOperation::Divide || A.Sampled()))
+			{
+				return false;
+			}
+			Out = B.Sampled() ? B : A;
+			const int32 Factor = B.Sampled() ? A.Uniform : B.Uniform;
+			if (Out.Sampled())
+			{
+				Out.Gain = Out.Gain == INDEX_NONE && Op == EOperation::Multiply
+				               ? Factor
+				               : Binary(Op, Out.Gain == INDEX_NONE ? Scalar(1.f) : Out.Gain, Factor);
+				if (Out.Gain == INDEX_NONE)
+				{
+					return false;
+				}
+			}
+			if (Out.Uniform != INDEX_NONE)
+			{
+				Out.Uniform = Binary(Op, Out.Uniform, Factor);
+				return Out.Uniform != INDEX_NONE;
+			}
+			return true;
+		}
+
+		const bool bBoth = A.Sampled() && B.Sampled();
+		if ((bBoth && !A.SameSample(B)) || ((bBoth || Op == EOperation::Lerp) && (!FoldMask(A) || !FoldMask(B))))
+		{
+			return false;
+		}
+		Out = A.Sampled() ? A : B;
+		if (Op == EOperation::Lerp)
+		{
+			if (!Out.Sampled())
+			{
+				Out.Uniform = MaskLerp(A.Uniform, B.Uniform, Alpha);
+				return Out.Uniform != INDEX_NONE;
+			}
+			Out.Weights = CoverageWeights(A);
+			Out.Second = CoverageWeights(B);
+			Out.Mix = Alpha;
+			Out.Uniform = A.Uniform;
+			Out.TargetOffset = B.Uniform;
+			if (A.Uniform != INDEX_NONE)
+			{
+				Out.TargetOffset =
+				    Binary(EOperation::Subtract, B.Uniform == INDEX_NONE ? Scalar(0.f) : B.Uniform, A.Uniform);
+				if (Out.TargetOffset == INDEX_NONE)
+				{
+					return false;
+				}
+			}
+			return Out.Weights != INDEX_NONE && Out.Second != INDEX_NONE && Out.Mix != INDEX_NONE;
+		}
+		if (bBoth)
+		{
+			Out.Weights = Binary(Op, A.Weights, B.Weights);
+			if (Out.Weights == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		else if (B.Sampled() && Op == EOperation::Subtract)
+		{
+			Out.Gain = Out.Gain == INDEX_NONE ? Scalar(-1.f) : Binary(EOperation::Subtract, Scalar(0.f), Out.Gain);
+			if (Out.Gain == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		if (A.Uniform != INDEX_NONE || B.Uniform != INDEX_NONE)
+		{
+			const int32 Left = A.Uniform != INDEX_NONE ? A.Uniform : Scalar(0.f);
+			Out.Uniform = Binary(Op, Left, B.Uniform != INDEX_NONE ? B.Uniform : Scalar(0.f));
+			return Out.Uniform != INDEX_NONE;
+		}
+		return true;
+	}
+
+	bool StoreMask(const FFactors& Value, FProgram& Out)
+	{
+		Out.Transforms[MaskWeights] = Value.Sampled() ? Value.Weights : CoverageWeights(Value);
+		Out.Transforms[MaskTarget] = Value.Second;
+		if (!Value.Sampled() && Out.Transforms[MaskWeights] == INDEX_NONE)
+		{
+			return false;
+		}
+		if (Value.Mix == INDEX_NONE && Value.Gain == INDEX_NONE && Value.Uniform == INDEX_NONE)
+		{
+			return true;
+		}
+		auto Control = [&](int32 Input, float Default) { return Input != INDEX_NONE ? Input : Scalar(Default); };
+		const int32 Mix = Control(Value.Mix, 0.f);
+		const int32 First = Binary(EOperation::Append, Mix, Control(Value.TargetOffset, 0.f));
+		const int32 Gain = Control(Value.Gain, 1.f);
+		const int32 Second = Binary(EOperation::Append, Gain, Control(Value.Uniform, 0.f));
+		Out.Transforms[MaskSettings] = Binary(EOperation::Append, First, Second);
+		return Out.Transforms[MaskSettings] != INDEX_NONE;
+	}
+
+	bool MaskSample(const UMaterial& Material, UMaterialExpression* Expression, int32 Component, FFactors& Out,
+	                int32 Level)
+	{
+		if (Component < 1 || Component > 4)
+		{
+			return false;
+		}
+		if (Component != 4)
+		{
+			FLinearColor Weights(0.f, 0.f, 0.f, 0.f);
+			Weights.Component(Component - 1) = 1.f;
+			Out.Weights = Literal(EOperation::RGBA, Weights);
+			if (Out.Weights == INDEX_NONE)
+			{
+				return false;
+			}
+		}
+		FExpressionInput RGB;
+		RGB.Expression = Expression;
+		if (const auto* Atlas = Exact<UMaterialExpressionCurveAtlasRowParameter>(Expression))
+		{
+			return ReadAtlas(Material, *Atlas, RGB, EChannel::Color, Out);
+		}
+		return ReadSample(Material, RGB, EChannel::Color, Out, Level);
+	}
+
+	bool ReadMask(const UMaterial& Material, const FExpressionInput& Pin, FFactors& Out, int32 Level)
+	{
+		const auto IsSample = [](const UMaterialExpression* Expression)
+		{
+			return Exact<UMaterialExpressionTextureSampleParameter2D>(Expression) ||
+			       Exact<UMaterialExpressionTextureSample>(Expression) ||
+			       Exact<UMaterialExpressionCurveAtlasRowParameter>(Expression);
+		};
+		const auto* Expression = Pin.Expression;
+		if (IsSample(Expression))
+		{
+			const int32 N = Pin.OutputIndex;
+			return N >= 1 && N <= 4 && Pin.Mask == 1 && Pin.MaskR == (N == 1) && Pin.MaskG == (N == 2) &&
+			       Pin.MaskB == (N == 3) && Pin.MaskA == (N == 4) &&
+			       MaskSample(Material, Pin.Expression, N, Out, Level);
+		}
+		if (FullOutput(Pin))
+		{
+			if (const auto* Mask = Exact<UMaterialExpressionComponentMask>(Expression))
+			{
+				TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+				const auto* Source = Resolve(Mask->Input);
+				if (Source && IsSample(Source->Expression))
+				{
+					const bool bRGBA = Source->OutputIndex == 5 && Source->Mask == 1 && Source->MaskR == 1 &&
+					                   Source->MaskG == 1 && Source->MaskB == 1 && Source->MaskA == 1 &&
+					                   !Exact<UMaterialExpressionCurveAtlasRowParameter>(Source->Expression);
+					const bool bRGB = Source->OutputIndex == 0 && !Mask->A && Source->MaskR == Source->Mask &&
+					                  Source->MaskG == Source->Mask && Source->MaskB == Source->Mask && !Source->MaskA;
+					const uint8 Bits = ChannelBits(Mask->R, Mask->G, Mask->B, Mask->A);
+					Consumed.Add(Expression);
+					return (bRGB || bRGBA) && FPlatformMath::CountBits(uint32(Bits)) == 1 &&
+					       MaskSample(Material, Source->Expression, FPlatformMath::CountTrailingZeros(uint32(Bits)) + 1,
+					                  Out, Level);
+				}
+			}
+			auto Read = [&](const FExpressionInput& Input, float Default, FFactors& Value)
+			{ return FactorsFor(Material, Input, Default, EChannel::Mask, Value, Level + 1); };
+			auto Pair = [&](const auto& Node, EOperation Op, int32 Alpha = INDEX_NONE)
+			{
+				Consumed.Add(Expression);
+				FFactors Left, Right;
+				return Read(Node.A, Node.ConstA, Left) && Read(Node.B, Node.ConstB, Right) &&
+				       CombineMask(Op, Left, Right, Out, Alpha);
+			};
+			if (const auto* Add = Exact<UMaterialExpressionAdd>(Expression))
+			{
+				return Pair(*Add, EOperation::Add);
+			}
+			if (const auto* Sub = Exact<UMaterialExpressionSubtract>(Expression))
+			{
+				return Pair(*Sub, EOperation::Subtract);
+			}
+			if (const auto* Mul = Exact<UMaterialExpressionMultiply>(Expression))
+			{
+				return Pair(*Mul, EOperation::Multiply);
+			}
+			if (const auto* Div = Exact<UMaterialExpressionDivide>(Expression))
+			{
+				return Pair(*Div, EOperation::Divide);
+			}
+			if (const auto* Inverse = Exact<UMaterialExpressionOneMinus>(Expression))
+			{
+				Consumed.Add(Expression);
+				FFactors One, Value;
+				One.Uniform = Scalar(1.f);
+				return One.Uniform != INDEX_NONE && Inverse->Input.Expression && Read(Inverse->Input, 0.f, Value) &&
+				       CombineMask(EOperation::Subtract, One, Value, Out);
+			}
+			if (const auto* Blend = Exact<UMaterialExpressionLinearInterpolate>(Expression))
+			{
+				const int32 Alpha = Operand(Blend->Alpha, Blend->ConstAlpha);
+				return Widths.IsValidIndex(Alpha) && Widths[Alpha] == 1 && Pair(*Blend, EOperation::Lerp, Alpha);
+			}
+		}
+		Out.Uniform = ExpressionIndex(Pin, EPin::Operand);
+		return Widths.IsValidIndex(Out.Uniform) && Widths[Out.Uniform] == 1;
 	}
 
 	// A switch may move across the sample boundary only when all
@@ -2032,7 +2384,10 @@ private:
 		if (const auto* Formal = Exact<UMaterialExpressionFunctionInput>(Expression))
 		{
 			const auto* Argument = Graph.Bind(*Formal);
-			if (!FullOutput(*Pin) || !Argument || Formal->InputType > FunctionInput_Vector4)
+			// A vector-valued preview must not turn into four independent
+			// gains when it multiplies a scalar mask channel.
+			if (!FullOutput(*Pin) || !Argument || Formal->InputType > FunctionInput_Vector4 ||
+			    (Channel == EChannel::Mask && Formal->InputType != FunctionInput_Scalar))
 			{
 				return false;
 			}
@@ -2053,6 +2408,18 @@ private:
 			}
 			Out.Uniform = ConvertInput(Out.Uniform, Formal->InputType);
 			return Out.Uniform != INDEX_NONE;
+		}
+		FSwitchInputs Switch;
+		if ((Channel == EChannel::Mask || !Material.GetReferencedTextures().IsEmpty() ||
+		     !Material.GetCachedExpressionData().ReferencedExternalCodeExpressionClasses.IsEmpty()) &&
+		    Switch.Read(Expression))
+		{
+			Consumed.Add(Expression);
+			return FullOutput(*Pin) && SwitchFactors(Material, Switch, Channel, Out, Level);
+		}
+		if (Channel == EChannel::Mask)
+		{
+			return ReadMask(Material, *Pin, Out, Level);
 		}
 		if (Exact<UMaterialExpressionTextureSampleParameter2D>(Expression) ||
 		    Exact<UMaterialExpressionTextureSample>(Expression))
@@ -2079,14 +2446,6 @@ private:
 			Consumed.Add(Expression);
 			Out.bParticle = true;
 			return true;
-		}
-		FSwitchInputs Switch;
-		if ((!Material.GetReferencedTextures().IsEmpty() ||
-		     !Material.GetCachedExpressionData().ReferencedExternalCodeExpressionClasses.IsEmpty()) &&
-		    Switch.Read(Expression))
-		{
-			Consumed.Add(Expression);
-			return FullOutput(*Pin) && SwitchFactors(Material, Switch, Channel, Out, Level);
 		}
 		if (const auto* Product = Exact<UMaterialExpressionMultiply>(Expression))
 		{
@@ -2347,12 +2706,20 @@ private:
 			const auto& Mask = Data.OpacityMask;
 			if (Requested.bHasTexture)
 			{
-				if (Mask.UseConstant || !FactorsFor(Material, Mask, 1.0f, EChannel::Alpha, Alpha, 0) ||
-				    !Alpha.SameSample(RGB) || Alpha.bParticle || Alpha.Uniform != INDEX_NONE)
+				const float Default = Mask.UseConstant
+				                          ? Mask.Constant
+				                          : FMaterialAttributeDefinitionMap::GetDefaultValue(MP_OpacityMask).X;
+				if ((Mask.UseConstant && Mask.Expression) ||
+				    !FactorsFor(Material, Mask, Default, EChannel::Mask, Alpha, 0) ||
+				    (Alpha.Sampled() && !Alpha.SameSample(RGB)))
 				{
 					return false;
 				}
 				Requested.bSampleAlpha = true;
+				if (!StoreMask(Alpha, Out))
+				{
+					return false;
+				}
 			}
 			else
 			{

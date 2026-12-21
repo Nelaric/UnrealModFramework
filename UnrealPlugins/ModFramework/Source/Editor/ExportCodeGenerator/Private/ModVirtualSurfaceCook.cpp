@@ -16,8 +16,10 @@
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionFmod.h"
 #include "Materials/MaterialExpressionIf.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionPanner.h"
 #include "Materials/MaterialExpressionPreviousFrameSwitch.h"
@@ -93,15 +95,20 @@ struct FSurfaceInputs
 {
 	UTexture* Retained[TextureRoleCount]{};
 	const FSample* Generated[TextureRoleCount]{};
-	uint32 Controls = 0;
+	uint64 Controls = 0;
 	bool bAtlas = false;
 	FGuid StateId;
 
 	bool Read(const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 	{
 		bAtlas = (SamplerMask & AtlasSampler) != 0;
-		Controls = TransformMask(Recipe.TextureRoles(), Recipe.UVChannelCount(), SamplerMask);
+		Controls = TransformMask(Recipe.TextureRoles(), Recipe.UVChannelCount(), SamplerMask,
+		                         Recipe.Blend == ESurfaceBlend::Masked);
 		FString Key = Base.GetPathName();
+		if (Controls & MaskControls)
+		{
+			Key += TEXT("|OpacityMask=Lerp(Dot(Color,Weights),Dot(Color,Target)+Offset,Alpha)*Gain+Bias");
+		}
 		if (SamplerMask & TreeSampler)
 		{
 			Key += TEXT("|SpeedTree(Geometry,Wind,LOD,Previous,ExtraBendWS,Threshold0/1)|");
@@ -157,7 +164,7 @@ struct FSurfaceInputs
 		}
 		for (int32 I = 0; I < TransformCount; ++I)
 		{
-			if (Controls & (1u << I))
+			if (Controls & (1ull << I))
 			{
 				Visit(TransformParameters[I], DefaultTransform(I));
 			}
@@ -472,6 +479,43 @@ void ApplySpeedTree(UMaterial& Material)
 	Output.Connect(0, Visible);
 }
 
+// Use the original sample before tinting. UE owns the clip threshold,
+// sample coverage and depth pass for the resulting raw mask.
+void ApplyOpacityMask(UMaterial& Material, UMaterialExpressionTextureSampleParameter2D& Color)
+{
+	auto Project = [&](int32 Index)
+	{
+		const TCHAR* Name = TransformParameters[Index];
+		auto* Weights = CoordinateVector(Material, Name, DefaultTransform(Index));
+		auto* RGBA = AddNode<UMaterialExpressionAppendVector>(Material, FString(Name) + TEXT("_RGBA"));
+		RGBA->A.Connect(0, Weights);
+		RGBA->B.Connect(4, Weights);
+		auto* Weighted = AddNode<UMaterialExpressionDotProduct>(Material, FString(Name) + TEXT("_Dot"));
+		Weighted->A.Connect(5, &Color);
+		Weighted->B.Connect(0, RGBA);
+		return Weighted;
+	};
+	// Keep the interpolation and final gain after the dot products.
+	// Reassociating these can flip pixels at a coverage boundary.
+	auto* Settings = CoordinateVector(Material, TransformParameters[MaskSettings], DefaultTransform(MaskSettings));
+	auto* Target = AddNode<UMaterialExpressionAdd>(Material, TEXT("UMF_MaskSecond"));
+	Target->A.Connect(0, Project(MaskTarget));
+	Target->B.Connect(2, Settings);
+	auto* Blend = AddNode<UMaterialExpressionLinearInterpolate>(Material, TEXT("UMF_MaskBlend"));
+	Blend->A.Connect(0, Project(MaskWeights));
+	Blend->B.Connect(0, Target);
+	Blend->Alpha.Connect(1, Settings);
+	auto* Scale = AddNode<UMaterialExpressionMultiply>(Material, TEXT("UMF_MaskScale"));
+	Scale->A.Connect(0, Blend);
+	Scale->B.Connect(3, Settings);
+	auto* Mask = AddNode<UMaterialExpressionAdd>(Material, TEXT("UMF_OpacityMask"));
+	Mask->A.Connect(0, Scale);
+	Mask->B.Connect(4, Settings);
+	auto& Output = Material.GetEditorOnlyData()->OpacityMask;
+	Output.UseConstant = false;
+	Output.Connect(0, Mask);
+}
+
 bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSurface& Recipe, uint8 SamplerMask)
 {
 	static_assert(UE_ARRAY_COUNT(TransformParameters) == TransformCount);
@@ -486,7 +530,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		ApplySpeedTree(Material);
 	}
-	if (Inputs.Controls & ~TreeControls)
+	if (Inputs.Controls & ~(TreeControls | MaskControls))
 	{
 		Sources.Build(Material, Recipe.UVChannelCount());
 		// Avoid rounding the clock to half precision before fmod on mobile.
@@ -507,6 +551,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 			Coordinates[Role] = TransformUV(Material, Role, Sources);
 		}
 	}
+	UMaterialExpressionTextureSampleParameter2D* Color = nullptr;
 	uint8 Bound = 0;
 	UTexture* ExpectedTextures[TextureRoleCount]{};
 	for (UMaterialExpression* Expression : Material.GetExpressions())
@@ -527,6 +572,10 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 			return false;
 		}
 		Bound |= 1u << Role;
+		if (Role == 0)
+		{
+			Color = Node;
+		}
 		Node->Coordinates.Connect(0, Coordinates[Role]);
 		const bool bAtlas = Role == 0 && Inputs.bAtlas;
 		if (bAtlas)
@@ -556,6 +605,14 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	if (Bound != Recipe.TextureRoles())
 	{
 		return false;
+	}
+	if (Inputs.Controls & MaskControls)
+	{
+		if (!Color || !Recipe.bSampleAlpha || Material.BlendMode != BLEND_Masked)
+		{
+			return false;
+		}
+		ApplyOpacityMask(Material, *Color);
 	}
 	Material.StateId = Inputs.StateId;
 	Material.UpdateCachedExpressionData();

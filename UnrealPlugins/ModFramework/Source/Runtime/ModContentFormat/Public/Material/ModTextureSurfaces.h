@@ -43,22 +43,31 @@ inline constexpr int32 TreeBend = TreeControl + 1;
 inline constexpr int32 TreeFacing = TreeBend + 1;
 /// All SpeedTree parameters supplied by the generated host shader.
 inline constexpr uint32 TreeControls = (1u << TreeControl) | (1u << TreeBend) | (1u << TreeFacing);
-/// Texture coordinate controls followed by the vertex offset controls.
-inline constexpr int32 TransformCount = TreeFacing + 1;
+/// RGBA coefficients for the unmodified color sample in a masked material.
+inline constexpr int32 MaskWeights = TreeFacing + 1;
+/// Coefficients of the second input to the mask interpolation.
+inline constexpr int32 MaskTarget = MaskWeights + 1;
+/// Interpolation alpha, target offset, output gain and output offset.
+inline constexpr int32 MaskSettings = MaskTarget + 1;
+/// Controls used by generated shaders for textured opacity masks.
+inline constexpr uint64 MaskControls = (1ull << MaskWeights) | (1ull << MaskTarget) | (1ull << MaskSettings);
+/// Number of UV, vertex offset and opacity mask controls.
+inline constexpr int32 TransformCount = MaskSettings + 1;
 /// Two vector constants, two range operations and a truncation.
 inline constexpr int32 TreeModeSteps = 5;
 /// Default threshold on an unmodified UE SpeedTree expression.
 inline constexpr float TreeBillboardThreshold = 0.9f;
 /// Each UV group is ordered by color, normal and packed masks.
 inline constexpr const TCHAR* TransformParameters[] = {
-    TEXT("UMF_ColorUV"),    TEXT("UMF_NormalUV"),    TEXT("UMF_MasksUV"),    TEXT("UMF_ColorPan"),
-    TEXT("UMF_NormalPan"),  TEXT("UMF_MasksPan"),    TEXT("UMF_ColorLoop"),  TEXT("UMF_NormalLoop"),
-    TEXT("UMF_MasksLoop"),  TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"), TEXT("UMF_MasksPan2"),
-    TEXT("UMF_ColorLoop2"), TEXT("UMF_NormalLoop2"), TEXT("UMF_MasksLoop2"), TEXT("UMF_ColorUV0"),
-    TEXT("UMF_NormalUV0"),  TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),   TEXT("UMF_NormalUV1"),
-    TEXT("UMF_MasksUV1"),   TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),  TEXT("UMF_MasksUV2"),
-    TEXT("UMF_ColorUV3"),   TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),   TEXT("UMF_SpeedTree"),
-    TEXT("UMF_TreeBend"),   TEXT("UMF_TreeFacing")};
+    TEXT("UMF_ColorUV"),     TEXT("UMF_NormalUV"),    TEXT("UMF_MasksUV"),     TEXT("UMF_ColorPan"),
+    TEXT("UMF_NormalPan"),   TEXT("UMF_MasksPan"),    TEXT("UMF_ColorLoop"),   TEXT("UMF_NormalLoop"),
+    TEXT("UMF_MasksLoop"),   TEXT("UMF_ColorPan2"),   TEXT("UMF_NormalPan2"),  TEXT("UMF_MasksPan2"),
+    TEXT("UMF_ColorLoop2"),  TEXT("UMF_NormalLoop2"), TEXT("UMF_MasksLoop2"),  TEXT("UMF_ColorUV0"),
+    TEXT("UMF_NormalUV0"),   TEXT("UMF_MasksUV0"),    TEXT("UMF_ColorUV1"),    TEXT("UMF_NormalUV1"),
+    TEXT("UMF_MasksUV1"),    TEXT("UMF_ColorUV2"),    TEXT("UMF_NormalUV2"),   TEXT("UMF_MasksUV2"),
+    TEXT("UMF_ColorUV3"),    TEXT("UMF_NormalUV3"),   TEXT("UMF_MasksUV3"),    TEXT("UMF_SpeedTree"),
+    TEXT("UMF_TreeBend"),    TEXT("UMF_TreeFacing"),  TEXT("UMF_MaskWeights"), TEXT("UMF_MaskTarget"),
+    TEXT("UMF_MaskSettings")};
 
 /** @brief Checks a billboard threshold without changing it.
  * @param Value Authored threshold or a target switch alternative.
@@ -123,12 +132,17 @@ inline constexpr int32 UVWeightIndex(int32 Channel, int32 Role)
  * @param Roles Active texture roles in binding order.
  * @param Channels Coordinate sets supported by this material domain.
  * @param Samplers Active atlas and vertex offset flags.
+ * @param bMasked Whether the material uses opacity masking.
  * @return One bit per entry of TransformParameters.
  */
-inline constexpr uint32 TransformMask(uint8 Roles, int32 Channels, uint8 Samplers)
+inline constexpr uint64 TransformMask(uint8 Roles, int32 Channels, uint8 Samplers, bool bMasked)
 {
-	static_assert(TransformCount <= 32);
-	uint32 Mask = (Samplers & TreeSampler) ? TreeControls : 0;
+	static_assert(TransformCount <= 64);
+	uint64 Mask = (Samplers & TreeSampler) ? TreeControls : 0;
+	if (bMasked && (Roles & 1))
+	{
+		Mask |= MaskControls;
+	}
 	const bool bAtlas = (Samplers & AtlasSampler) != 0;
 	const int32 Limit = UVWeightIndex(Channels, 0);
 	for (int32 I = 0; I < TreeControl && I < Limit; ++I)
@@ -136,7 +150,7 @@ inline constexpr uint32 TransformMask(uint8 Roles, int32 Channels, uint8 Sampler
 		const int32 Role = I % TextureRoleCount;
 		if ((Roles & (1u << Role)) && (Role != 0 || !bAtlas))
 		{
-			Mask |= 1u << I;
+			Mask |= 1ull << I;
 		}
 	}
 	return Mask;
@@ -144,10 +158,18 @@ inline constexpr uint32 TransformMask(uint8 Roles, int32 Channels, uint8 Sampler
 
 /** @brief Shares transform defaults across the SDK, cook and shader reader.
  * @param Index Entry in TransformParameters.
- * @return Default UV0, identity transform, zero motion or inactive loop.
+ * @return Neutral UV, SpeedTree or opacity mask controls.
  */
 inline FLinearColor DefaultTransform(int32 Index)
 {
+	if (Index == MaskSettings)
+	{
+		return FLinearColor(0.f, 0.f, 1.f, 0.f);
+	}
+	if (Index == MaskWeights)
+	{
+		return FLinearColor(0.f, 0.f, 0.f, 1.f);
+	}
 	if (Index == TreeFacing)
 	{
 		return FLinearColor(TreeBillboardThreshold, 0.f, 0.f, 0.f);

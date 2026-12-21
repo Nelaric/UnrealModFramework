@@ -191,7 +191,7 @@ struct FOperations
 	TArray<uint8> Roughness;
 	TArray<uint8> Atlas;
 	TArray<uint8> Transforms[SurfaceIR::TransformCount];
-	uint32 TransformUsed = 0;
+	uint64 TransformUsed = 0;
 	bool bColorUsed = false;
 	bool bRoughnessUsed = false;
 	bool bAtlasUsed = false;
@@ -212,7 +212,7 @@ struct FOperations
 		{
 			if (Index == Host.TransformVectors[Role] && !Transforms[Role].IsEmpty())
 			{
-				TransformUsed |= 1u << Role;
+				TransformUsed |= 1ull << Role;
 				return &Transforms[Role];
 			}
 		}
@@ -489,9 +489,9 @@ bool FPreshaderImage::Prepare(const SurfaceIR::FProgram& Surface, const SurfaceI
 	}
 	for (int32 Role = 0; Role < SurfaceIR::TransformCount; ++Role)
 	{
-		if (bool(Ops.TransformUsed & (1u << Role)) != !Ops.Transforms[Role].IsEmpty())
+		if (bool(Ops.TransformUsed & (1ull << Role)) != !Ops.Transforms[Role].IsEmpty())
 		{
-			Error = TEXT("The installed shader has no matching texture coordinate or vertex transform input.");
+			Error = TEXT("The installed shader has no matching UV, vertex offset or opacity mask input.");
 			return false;
 		}
 	}
