@@ -1168,7 +1168,8 @@ bool SpecializeSurface(TConstArrayView<const FProgram*> Templates, const Surface
 	Writer << Count;
 	Pool.Write(Writer);
 	Writer << Locations << BodySize;
-	if (Writer.IsError() || Writer.Tell() > MaxSectionSize - BodySize - 4)
+	const int32 TailSize = Surface.bMaskInstance ? 0 : 4;
+	if (Writer.IsError() || Writer.Tell() > MaxSectionSize - BodySize - TailSize)
 	{
 		Error = TEXT("Surface resource table exceeds the native package budget.");
 		return false;
@@ -1204,8 +1205,12 @@ bool SpecializeSurface(TConstArrayView<const FProgram*> Templates, const Surface
 			return false;
 		}
 	}
-	// Preserve the target cook's final Nanite usage flag.
-	Writer.Serialize(const_cast<uint8*>(Source.GetData()) + Source.Num() - 4, 4);
+	// Only UMaterial serializes bForceNaniteUsage after the inline maps.
+	// UMaterialInstanceConstant ends at the last map.
+	if (TailSize)
+	{
+		Writer.Serialize(const_cast<uint8*>(Source.GetData()) + Source.Num() - TailSize, TailSize);
+	}
 	if (Writer.IsError())
 	{
 		Error = TEXT("Unable to finalize the native surface flags.");
