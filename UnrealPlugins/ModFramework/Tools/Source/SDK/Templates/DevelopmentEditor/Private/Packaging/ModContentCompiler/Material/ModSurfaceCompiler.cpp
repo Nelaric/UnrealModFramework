@@ -2132,55 +2132,67 @@ private:
 		return SharedUVSwitch(Selection);
 	}
 
-	// Expand switches on individual scalar pins into complete controls.
-	// Keep discrete vertex choices independent of instance parameters.
-	int32 TreeInput(const UMaterialExpressionSpeedTree& Node, FInvocation* Owner, FLinearColor Values, int32 Component,
-	                const FExpressionInput* Branch, int32 Level)
+	// Resolve switches per pin so unrelated device choices do not
+	// multiply the number of complete SpeedTree configurations.
+	int32 TreeInput(const FExpressionInput& Input, float Default, float Maximum, int32 Level, bool bAllowParameter)
 	{
 		if (Level >= 64 || --FactorBudget < 0)
 		{
 			return INDEX_NONE;
 		}
-		if (Component == 3)
+		if (!Input.Expression)
 		{
-			if (!ValidTreeControl(Values) ||
-			    (Values.R == float(STG_Billboard) && Node.BillboardThreshold != TreeBillboardThreshold))
-			{
-				return INDEX_NONE;
-			}
-			return Literal(EOperation::RGBA, Values);
+			return ValidTreeChoice(Default, Maximum) ? Scalar(Default) : INDEX_NONE;
 		}
-
-		// A branch may be inside a function. Resolve the next input in
-		// the original node's scope, even when the previous one was not.
-		TGuardValue<FInvocation*> Scope(Graph.Current, Branch ? Graph.Current : Owner);
-		const FExpressionInput* Pins[] = {&Node.GeometryInput, &Node.WindInput, &Node.LODInput};
-		const auto* Pin = Branch ? Branch : Pins[Component];
-		if (Pin->Expression)
+		TGuardValue<FInvocation*> Scope(Graph.Current, Graph.Current);
+		const auto* Pin = Forward(Input, FunctionInput_Scalar);
+		if (!Pin || !FullOutput(*Pin))
 		{
-			Pin = Forward(*Pin, FunctionInput_Scalar);
-			if (!Pin || !FullOutput(*Pin))
-			{
-				return INDEX_NONE;
-			}
-			Consumed.Add(Pin->Expression);
-			FSwitchInputs Switch;
-			if (Switch.Read(Pin->Expression))
-			{
-				return TreeSwitch(Switch, [&](const FExpressionInput& Choice)
-				                  { return TreeInput(Node, Owner, Values, Component, &Choice, Level + 1); });
-			}
-			const auto* Constant = Exact<UMaterialExpressionConstant>(Pin->Expression);
-			if (!Constant)
-			{
-				return INDEX_NONE;
-			}
-			Values.Component(Component) = Constant->R;
+			return INDEX_NONE;
 		}
-		return TreeInput(Node, Owner, Values, Component + 1, nullptr, Level + 1);
+		Consumed.Add(Pin->Expression);
+		FSwitchInputs Switch;
+		if (Switch.Read(Pin->Expression))
+		{
+			return TreeSwitch(Switch, [&](const FExpressionInput& Choice)
+			                  { return TreeInput(Choice, Default, Maximum, Level + 1, bAllowParameter); });
+		}
+		if (const auto* Value = Exact<UMaterialExpressionConstant>(Pin->Expression))
+		{
+			return ValidTreeChoice(Value->R, Maximum) ? Scalar(Value->R) : INDEX_NONE;
+		}
+		const auto* Parameter = Exact<UMaterialExpressionScalarParameter>(Pin->Expression);
+		if (!Parameter || !bAllowParameter || !ValidTreeChoice(Parameter->DefaultValue, Maximum))
+		{
+			return INDEX_NONE;
+		}
+		return ExpressionIndex(*Pin, EPin::Operand);
 	}
 
-	int32 TreeOffset(const FExpressionInput& Input, int32 Level)
+	int32 TreeBending(const FExpressionInput& Input)
+	{
+		int32 RGB = ExpressionIndex(Input, EPin::Operand);
+		if (!Widths.IsValidIndex(RGB))
+		{
+			return INDEX_NONE;
+		}
+		if (Widths[RGB] == 1)
+		{
+			const int32 Pair = Binary(EOperation::Append, RGB, RGB);
+			RGB = Binary(EOperation::Append, Pair, RGB);
+		}
+		else if (Widths[RGB] == 4)
+		{
+			RGB = Channels(RGB, 7);
+		}
+		else if (Widths[RGB] != 3)
+		{
+			return INDEX_NONE;
+		}
+		return Binary(EOperation::Append, RGB, Scalar(1.f));
+	}
+
+	int32 TreeOffset(const FExpressionInput& Input, int32 Level, int32& Bend)
 	{
 		if (Level >= 64 || --FactorBudget < 0)
 		{
@@ -2196,19 +2208,83 @@ private:
 		FSwitchInputs Switch;
 		if (Switch.Read(Pin->Expression))
 		{
-			return TreeSwitch(Switch, [&](const FExpressionInput& Branch) { return TreeOffset(Branch, Level + 1); });
+			FNode Modes, Bends;
+			Modes.Op = Bends.Op = Switch.Op;
+			bool bHasBend = false;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+			{
+				const auto* Branch = Switch.Pins[I];
+				if (Branch && Branch->Expression)
+				{
+					Modes.Inputs[I] = TreeOffset(*Branch, Level + 1, Bends.Inputs[I]);
+					if (Modes.Inputs[I] == INDEX_NONE)
+					{
+						return INDEX_NONE;
+					}
+					bHasBend |= Bends.Inputs[I] != INDEX_NONE;
+				}
+			}
+			if (bHasBend)
+			{
+				int32 Disabled = INDEX_NONE;
+				for (int32 I = 0; I < UE_ARRAY_COUNT(Switch.Pins); ++I)
+				{
+					if (Modes.Inputs[I] != INDEX_NONE && Bends.Inputs[I] == INDEX_NONE)
+					{
+						if (Disabled == INDEX_NONE)
+						{
+							Disabled = Literal(EOperation::RGBA, DefaultTransform(TreeBend));
+							if (Disabled == INDEX_NONE)
+							{
+								return INDEX_NONE;
+							}
+						}
+						Bends.Inputs[I] = Disabled;
+					}
+				}
+				Bend = SharedUVSwitch(Bends);
+				if (Bend == INDEX_NONE)
+				{
+					return INDEX_NONE;
+				}
+			}
+			return SharedUVSwitch(Modes);
 		}
 
 		const auto* Node = Exact<UMaterialExpressionSpeedTree>(Pin->Expression);
-		if (!Node || Node->ExtraBendWS.Expression)
+		if (!Node)
 		{
 			return INDEX_NONE;
 		}
 		static_assert(STG_Branch == 0 && STG_Billboard == 4 && STW_None == 0 && STW_BestPlus == 6 && STLOD_Pop == 0 &&
 		              STLOD_Smooth == 1);
-		FLinearColor Control(float(Node->GeometryType.GetValue()), float(Node->WindType.GetValue()),
-		                     float(Node->LODType.GetValue()), Node->bAccurateWindVelocities ? 1.f : 0.f);
-		return TreeInput(*Node, Graph.Current, Control, 0, nullptr, Level);
+		if (Node->ExtraBendWS.Expression)
+		{
+			Bend = TreeBending(Node->ExtraBendWS);
+			if (Bend == INDEX_NONE)
+			{
+				return INDEX_NONE;
+			}
+		}
+
+		const bool bDefaultThreshold = Node->BillboardThreshold == TreeBillboardThreshold;
+		const FLinearColor Values(float(Node->GeometryType.GetValue()), float(Node->WindType.GetValue()),
+		                          float(Node->LODType.GetValue()), Node->bAccurateWindVelocities ? 1.f : 0.f);
+		if (!Node->GeometryInput.Expression && !Node->WindInput.Expression && !Node->LODInput.Expression)
+		{
+			return ValidTreeControl(Values) && (Values.R != float(STG_Billboard) || bDefaultThreshold)
+			           ? Literal(EOperation::RGBA, Values)
+			           : INDEX_NONE;
+		}
+		// A geometry override can switch to billboard at runtime. That
+		// mode needs the threshold baked into the generated host shader.
+		const int32 Geometry =
+		    TreeInput(Node->GeometryInput, Values.R, bDefaultThreshold ? 4.f : 3.f, Level, bDefaultThreshold);
+		const int32 Wind = TreeInput(Node->WindInput, Values.G, 6.f, Level, true);
+		const int32 Lod = TreeInput(Node->LODInput, Values.B, 1.f, Level, true);
+		const int32 First = Binary(EOperation::Append, Geometry, Wind);
+		const int32 Last = Binary(EOperation::Append, Lod, Scalar(Values.A));
+		return Binary(EOperation::Append, First, Last);
 	}
 
 	bool CompileTextureSurface(const UMaterial& Material, FProgram& Out)
@@ -2305,7 +2381,7 @@ private:
 			{
 				return false;
 			}
-			Out.Transforms[TreeControl] = TreeOffset(Data.WorldPositionOffset, 0);
+			Out.Transforms[TreeControl] = TreeOffset(Data.WorldPositionOffset, 0, Out.Transforms[TreeBend]);
 			if (Out.Transforms[TreeControl] == INDEX_NONE)
 			{
 				return false;
@@ -3246,8 +3322,8 @@ bool CompileSurface(UMaterial& Material, FCompiledMaterial& Compiled, FString& E
 	if (Material.IsEditorOnlyDataValid() && Material.GetEditorOnlyData()->WorldPositionOffset.Expression)
 	{
 		Error = TEXT("Portable vertex offsets require a SpeedTree node on an opaque or masked textured static mesh. "
-		             "Use constants or target switches for geometry, wind and LOD, no extra bend and the default "
-		             "billboard threshold.");
+		             "Use constants, scalar parameters or target switches for modes, the default billboard threshold "
+		             "and a uniform Extra Bend WS input.");
 		return false;
 	}
 	Error = bFunctions ? TEXT("Cannot expand this material function into a supported surface. Check the function "

@@ -68,9 +68,13 @@ Single-LOD meshes and meshes requiring CPU access or explicit residency always s
 
 The SDK preserves SpeedTree wind on static meshes, including the branch and leaf curves, gust settings, wind options, branch anchor and maximum branch length. UE evaluates the wind in the game. Visible motion needs a wind source, a mesh with SpeedTree vertex data and a compatible material. Ordinary materials keep their original vertex behavior.
 
-For opaque or masked textured surfaces, connect SpeedTree to World Position Offset. The portable host automatically cooks dedicated vertex shaders for static and instanced static meshes. Geometry Type, Wind Type and LOD Type accept their node settings or scalar constants. Device and quality switches can select these inputs individually or choose between whole SpeedTree nodes. Accurate Wind Velocities uses the previous frame's wind for velocity calculations.
+For opaque or masked textured surfaces, connect SpeedTree to World Position Offset. The portable host automatically cooks dedicated vertex shaders for static and instanced static meshes. Geometry Type, Wind Type and LOD Type accept their node settings, scalar constants or scalar parameters. Device and quality switches can select these inputs individually or choose between whole SpeedTree nodes. Accurate Wind Velocities uses the previous frame's wind for velocity calculations.
 
-The billboard threshold must stay at 0.9 for billboard geometry. Extra Bend WS, instance overrides of SpeedTree modes, skeletal mesh usage and arbitrary world position offset graphs are unsupported. The current material library adds 40 generated SpeedTree variants without virtual texturing or 120 with it, increasing host cook time and package size. Regenerate the SDK, cook the host and repackage portable textured materials together.
+Mode defaults must be integer values. Geometry ranges from 0 to 4, wind from 0 to 6 and LOD from 0 to 1. Instance overrides are clamped to those ranges and truncated to integers. For billboard geometry or a geometry parameter that can select billboards, keep Billboard Threshold at 0.9.
+
+Extra Bend WS accepts a uniform world-space vector, including a vector parameter on a material instance. A scalar applies to all three axes. A connected zero vector retains UE's extra bending path. A disconnected input disables it, even when another quality branch uses bending. This adds vertex work without creating more shader variants.
+
+Skeletal mesh usage, per-vertex bending inputs and arbitrary world position offset graphs remain unsupported. The current material library adds 40 generated SpeedTree variants without virtual texturing or 120 with it, increasing host cook time and package size. Regenerate the SDK, cook the host and repackage portable textured materials together.
 
 ## Portable widgets and level sequences
 

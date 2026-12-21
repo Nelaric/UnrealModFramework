@@ -95,7 +95,8 @@ struct FSurfaceInputs
 		FString Key = Base.GetPathName();
 		if (SamplerMask & TreeSampler)
 		{
-			Key += FString::Printf(TEXT("|SpeedTree(Geometry,Wind,LOD,Previous,%g)"), TreeBillboardThreshold);
+			Key +=
+			    FString::Printf(TEXT("|SpeedTree(Geometry,Wind,LOD,Previous,ExtraBendWS,%g)"), TreeBillboardThreshold);
 		}
 		Key += TEXT("|Sum(Raw,UnMirror)*Scale+Offset|Pan(GameTime/RealTime,Frac,Loop,Gain,FullPrecision)");
 		for (int32 Role = 0; Role < TextureRoleCount; ++Role)
@@ -396,22 +397,38 @@ void ApplySpeedTree(UMaterial& Material)
 	Material.bUsedWithInstancedStaticMeshes = true;
 	Material.bAutomaticallySetUsageInEditor = false;
 	auto* Values = CoordinateVector(Material, TransformParameters[TreeControl], DefaultTransform(TreeControl));
-	auto Tree = [&](const TCHAR* Name, bool bAccurate)
+	auto* Bend = CoordinateVector(Material, TransformParameters[TreeBend], DefaultTransform(TreeBend));
+	auto Tree = [&](const FString& Name, bool bAccurate, bool bBend)
 	{
 		auto* Node = AddNode<UMaterialExpressionSpeedTree>(Material, Name);
 		Node->GeometryInput.Connect(1, Values);
 		Node->WindInput.Connect(2, Values);
 		Node->LODInput.Connect(3, Values);
+		if (bBend)
+		{
+			Node->ExtraBendWS.Connect(0, Bend);
+		}
 		Node->BillboardThreshold = TreeBillboardThreshold;
 		Node->bAccurateWindVelocities = bAccurate;
 		return Node;
 	};
-	auto* Current = Tree(TEXT("UMF_CurrentWind"), false);
+	// UE normalizes the displaced vertex when Extra Bend is connected,
+	// even at zero strength. Keep the native disconnected path as well.
+	auto Wind = [&](const FString& Prefix, bool bAccurate)
+	{
+		auto* Select = AddNode<UMaterialExpressionIf>(Material, Prefix + TEXT("_Bending"));
+		Select->A.Connect(4, Bend);
+		Select->ConstB = 0.5f;
+		Select->ALessThanB.Connect(0, Tree(Prefix, bAccurate, false));
+		Select->AGreaterThanB.Connect(0, Tree(Prefix + TEXT("_Extra"), bAccurate, true));
+		return Select;
+	};
+	auto* Current = Wind(TEXT("UMF_CurrentWind"), false);
 	auto* Previous = AddNode<UMaterialExpressionIf>(Material, TEXT("UMF_PreviousWind"));
 	Previous->A.Connect(4, Values);
 	Previous->ConstB = 0.5f;
 	Previous->ALessThanB.Connect(0, Current);
-	Previous->AGreaterThanB.Connect(0, Tree(TEXT("UMF_AccurateWind"), true));
+	Previous->AGreaterThanB.Connect(0, Wind(TEXT("UMF_AccurateWind"), true));
 	auto* Offset = AddNode<UMaterialExpressionPreviousFrameSwitch>(Material, TEXT("UMF_WindOffset"));
 	Offset->CurrentFrame.Connect(0, Current);
 	Offset->PreviousFrame.Connect(0, Previous);
@@ -434,7 +451,7 @@ bool PrepareSurface(UMaterial& Material, const UMaterial& Base, const FTextureSu
 	{
 		ApplySpeedTree(Material);
 	}
-	if (Inputs.Controls & ~(1u << TreeControl))
+	if (Inputs.Controls & ~TreeControls)
 	{
 		Sources.Build(Material, Recipe.UVChannelCount());
 		// Avoid rounding the clock to half precision before fmod on mobile.
