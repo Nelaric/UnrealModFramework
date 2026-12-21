@@ -186,7 +186,9 @@ For surface materials in the portable library, an instance can turn Two Sided on
 
 An instance can also override Blend Mode when the library has a matching shader with the same inputs. Opaque and Masked can switch in both directions on textured surfaces, solid unlit surfaces and solid UI materials. The opaque shader skips mask sampling and clipping. Its descendants can restore the original mask, including a separate texture, channel selection, UVs and clip threshold. An unconnected mask defaults to full coverage.
 
-Translucent and Additive surface instances can switch between these two modes while keeping their opacity source, particle inputs and depth of field pass. Switching between this pair and Opaque or Masked is unsupported.
+Unlit surface instances can switch between Opaque, Masked, Translucent and Additive when both shader layouts support the material's mesh usage. Opacity and Opacity Mask keep separate inputs. For example, a leaf can use a mask texture for its cutout and a scalar parameter to fade a translucent instance. Opacity defaults to one and can multiply the color sample's alpha by a scalar expression. The transparent version keeps the original depth of field pass.
+
+Solid UI materials support Opaque, Masked and Translucent. Textured UI materials can switch between Masked and Translucent when opacity uses the color sample's alpha. Lit materials and SpeedTree retain the Opaque and Masked pair. Particle inputs remain limited to Translucent and Additive.
 
 The base material and the entire parent chain must belong to the same Mod. Two Sided is unavailable for UI. These permutations do not support additional base property, static switch or material layer overrides.
 

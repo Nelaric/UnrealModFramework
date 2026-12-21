@@ -352,7 +352,6 @@ bool ReadSurfaceBlend(EBlendMode Mode, SurfaceIR::ESurfaceBlend& Out)
 // texture indices. Scalar, vector and texture overrides stay on their owners.
 bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMaterial& Compiled, FString& Error)
 {
-	bool bHasClip = false;
 	bool bHasSidedness = false;
 	UMaterialInterface* Current = &Instance;
 	while (auto* Layer = Cast<UMaterialInstanceConstant>(Current))
@@ -382,7 +381,6 @@ bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMateri
 			Error = TEXT("Invalid or stale surface overrides on ") + Layer->GetPathName();
 			return false;
 		}
-		bHasClip |= Props.bOverride_OpacityMaskClipValue;
 		bHasSidedness |= Props.bOverride_TwoSided;
 		Current = Layer->Parent;
 	}
@@ -400,16 +398,10 @@ bool CompileSurfaceInstance(UMaterialInstanceConstant& Instance, FCompiledMateri
 		Error = TEXT("Unsupported blend mode or Two Sided override outside the surface domain.");
 		return false;
 	}
-	const bool bCanMask = Blend == SurfaceIR::ESurfaceBlend::Opaque || Blend == SurfaceIR::ESurfaceBlend::Masked;
-	if (bHasClip && !bCanMask)
-	{
-		Error = TEXT("Opacity Mask Clip Value requires opaque or masked blending.");
-		return false;
-	}
-	const float Clip = bCanMask ? Instance.GetOpacityMaskClipValue() : SurfaceIR::DefaultMaskClip;
 	FCompiledMaterial Parent;
 	return CompileSurface(*Base, Parent, Error) &&
-	       SurfaceIR::BuildSurfaceInstance(Parent.Slot, Blend, Instance.IsTwoSided(), Clip, Compiled.Slot, Error);
+	       SurfaceIR::BuildSurfaceInstance(Parent.Slot, Blend, Instance.IsTwoSided(),
+	                                       Instance.GetOpacityMaskClipValue(), Compiled.Slot, Error);
 }
 } // namespace MaterialGraph
 

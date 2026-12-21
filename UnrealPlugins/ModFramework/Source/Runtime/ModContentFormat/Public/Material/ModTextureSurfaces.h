@@ -50,6 +50,14 @@ inline constexpr uint8 CoverageSampler = 128;
 inline constexpr uint16 AlphaToCoverage = 256;
 /// An opaque program retains mask inputs for its masked descendants.
 inline constexpr uint16 InactiveMask = 512;
+/// Both opacity inputs are available for unlit instance overrides.
+inline constexpr uint16 BlendInputs = 1024;
+/// The transparent shader multiplies opacity by the color texture alpha.
+inline constexpr uint16 OpacitySample = 2048;
+/// Draw the transparent version before depth of field.
+inline constexpr uint16 OpacityBeforeDOF = 4096;
+/// Graph metadata that must never enter a cooked sampler selector.
+inline constexpr uint16 BlendFlags = InactiveMask | BlendInputs | OpacitySample | OpacityBeforeDOF;
 /// Color, normal, packed ORM and opacity have independent coordinates.
 inline constexpr int32 TextureRoleCount = 4;
 /// Binding index for the separate opacity texture.
@@ -257,6 +265,15 @@ enum class ESurfaceBlend : uint8
 	/// Add light to the destination.
 	Additive
 };
+
+/** @brief Identifies shaders that read the material opacity pin.
+ * @param Blend Active framebuffer operation.
+ * @return True for translucent and additive blending.
+ */
+inline constexpr bool UsesOpacity(ESurfaceBlend Blend)
+{
+	return Blend == ESurfaceBlend::Translucent || Blend == ESurfaceBlend::Additive;
+}
 
 /// A cooked shader with RGBA controls and optional texture samples.
 struct FTextureSurface
@@ -567,24 +584,33 @@ inline uint8 FindTextureSurface(const FTextureSurface& Requested)
  * @param Source Recipe supplying the material inputs.
  * @param Blend Effective blend mode after resolving instance overrides.
  * @param bTwoSided Effective culling mode.
+ * @param Flags Blend inputs stored with the validated graph.
  * @return One-based recipe ID or zero when the inputs are incompatible.
  */
-inline uint8 SurfacePermutation(const FTextureSurface& Source, ESurfaceBlend Blend, bool bTwoSided)
+inline uint8 SurfacePermutation(const FTextureSurface& Source, ESurfaceBlend Blend, bool bTwoSided, uint16 Flags)
 {
-	const auto UsesOpacity = [](ESurfaceBlend Mode)
-	{ return Mode == ESurfaceBlend::Translucent || Mode == ESurfaceBlend::Additive; };
-	if (UsesOpacity(Source.Blend) != UsesOpacity(Blend))
+	const bool bBoth = (Flags & BlendInputs) != 0;
+	if (!bBoth && UsesOpacity(Source.Blend) != UsesOpacity(Blend))
 	{
 		return 0;
 	}
+	if (bBoth && (Source.bLit || Source.bParticle || Source.bParticleOpacity || Source.bNormal || Source.bORM))
+	{
+		return 0;
+	}
+
 	FTextureSurface Requested = Source;
 	Requested.bTwoSided = bTwoSided;
 	Requested.Blend = Blend;
-	// Transparent shaders retain their own opacity wiring. Masked
-	// textures always have a source, even when it is a constant.
 	if (!UsesOpacity(Blend))
 	{
+		Requested.bBeforeDOF = false;
 		Requested.bSampleAlpha = Source.bHasTexture && Blend == ESurfaceBlend::Masked;
+	}
+	else if (bBoth)
+	{
+		Requested.bBeforeDOF = (Flags & OpacityBeforeDOF) != 0;
+		Requested.bSampleAlpha = (Flags & OpacitySample) != 0;
 	}
 	return FindTextureSurface(Requested);
 }

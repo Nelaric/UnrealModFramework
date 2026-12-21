@@ -886,9 +886,9 @@ private:
 		const auto Blend = Recipe ? Recipe->Blend : EBlend::Additive;
 		const bool bLit = Recipe && Recipe->bLit;
 		const bool bUI = Recipe && Recipe->bUI;
-		const bool bFront = !Recipe || Recipe->bBeforeDOF;
+		const bool bFront = !Recipe || Recipe->bBeforeDOF || (Surface.DeclaredFlags() & SurfaceIR::OpacityBeforeDOF);
 		const bool bBoth = !Recipe || Recipe->bTwoSided;
-		const bool bTransparent = Blend == EBlend::Additive || Blend == EBlend::Translucent;
+		const bool bTransparent = SurfaceIR::UsesOpacity(Blend) || Surface.HasBlendInputs();
 		const TCHAR* BlendName = Blend == EBlend::Opaque        ? TEXT("BLEND_Opaque")
 		                         : Blend == EBlend::Masked      ? TEXT("BLEND_Masked")
 		                         : Blend == EBlend::Translucent ? TEXT("BLEND_Translucent")
@@ -915,7 +915,8 @@ private:
 			else if (Is(TEXT("BlendMode")))
 			{
 				bAuthoredMask = MaterialEnum(Span, TEXT("EBlendMode"), TEXT("BLEND_Masked"));
-				if (!MaterialEnum(Span, TEXT("EBlendMode"), BlendName) && !(bAuthoredMask && Surface.HasInactiveMask()))
+				if (!MaterialEnum(Span, TEXT("EBlendMode"), BlendName) &&
+				    !(bAuthoredMask && Blend == EBlend::Opaque && Surface.HasInactiveMask()))
 				{
 					return false;
 				}
@@ -929,7 +930,8 @@ private:
 				}
 				bAssumeOpaque = Span.bBoolValue;
 			}
-			else if ((Blend == EBlend::Masked || Surface.HasInactiveMask()) && Is(TEXT("OpacityMaskClipValue")))
+			else if ((Blend == EBlend::Masked || Surface.HasInactiveMask() || Surface.HasBlendInputs()) &&
+			         Is(TEXT("OpacityMaskClipValue")))
 			{
 				if (bClip || Span.Number || Span.ArrayIndex || Span.bSkipped || Span.Type != TEXT("FloatProperty") ||
 				    Span.Size != sizeof(float) || !Span.Relocations.IsEmpty() ||
@@ -992,7 +994,13 @@ private:
 				}
 				bCoverageTag = true;
 			}
-			else if (Is(TEXT("bDisableDepthTest")) || Is(TEXT("bWriteOnlyAlpha")) || Is(TEXT("bUsesDistortion")) ||
+			// Both recipes must be usable with the base's vertex factories.
+			else if ((Surface.HasBlendInputs() &&
+			          (Is(TEXT("bUsedWithNiagaraSprites")) || Is(TEXT("bUsedWithNiagaraRibbons")) ||
+			           Is(TEXT("bUsedWithNiagaraMeshParticles")) || Is(TEXT("bUsedWithParticleSprites")) ||
+			           Is(TEXT("bUsedWithMeshParticles")) ||
+			           (Recipe && !Recipe->bHasTexture && Is(TEXT("bUsedWithStaticLighting"))))) ||
+			         Is(TEXT("bDisableDepthTest")) || Is(TEXT("bWriteOnlyAlpha")) || Is(TEXT("bUsesDistortion")) ||
 			         Is(TEXT("Wireframe")) || Is(TEXT("bIsSky")) || Is(TEXT("DitherOpacityMask")) ||
 			         Is(TEXT("DitheredLODTransition")) || Is(TEXT("bCastDynamicShadowAsMasked")) ||
 			         Is(TEXT("bEnableTessellation")) || Is(TEXT("bUseMaterialAttributes")))
@@ -1187,8 +1195,7 @@ private:
 			if (bInstance)
 			{
 				SurfaceBinding.Parent = SurfaceParent(Spans);
-				const bool bCanMask = Recipe->Blend == SurfaceIR::ESurfaceBlend::Masked ||
-				                      Recipe->Blend == SurfaceIR::ESurfaceBlend::Opaque;
+				const bool bCanMask = !SurfaceIR::UsesOpacity(Recipe->Blend) || Surface.HasBlendInputs();
 				return !Expressions && SurfaceBinding.Parent &&
 				       (SurfaceBinding.bOverrideBlend || SurfaceBinding.bOverrideClip ||
 				        SurfaceBinding.bOverrideTwoSided) &&
@@ -1198,6 +1205,7 @@ private:
 				        (!Recipe->bUI && SurfaceBinding.bTwoSided == Recipe->bTwoSided));
 			}
 			SurfaceBinding.Recipe = Surface.Template[0];
+			SurfaceBinding.bHasBlendInputs = Surface.HasBlendInputs();
 			SurfaceBinding.Blend = Recipe->Blend;
 			SurfaceBinding.Clip = Surface.ClipValue;
 			SurfaceBinding.bTwoSided = Recipe->bTwoSided;

@@ -299,6 +299,8 @@ struct FProgram
 	int32 Roughness = INDEX_NONE;
 	/// Second uniform root for opacity or roughness, packed into alpha.
 	int32 Opacity = INDEX_NONE;
+	/// Alpha root for the other blend family, sharing the same node table.
+	int32 AlternateAlpha = INDEX_NONE;
 	/// Selects the permitted host template and output schema.
 	EKind Kind = EKind::Lit;
 	/// Lowercase logical object path for the color sample.
@@ -339,7 +341,15 @@ struct FProgram
 	/// Color, normal, ORM and coverage choices in shader binding order.
 	FTextureRoute Routes[TextureRoleCount];
 
-	/** @brief Tests whether an opaque shader hides the stored mask.
+	/** @brief Tests whether the program retains both alpha roots.
+	 * @return True when either blend family can be selected.
+	 */
+	bool HasBlendInputs() const
+	{
+		return (DeclaredFlags() & BlendInputs) != 0;
+	}
+
+	/** @brief Tests whether the active shader hides the stored mask.
 	 * @return True when the graph contains inactive mask inputs.
 	 */
 	bool HasInactiveMask() const
@@ -530,7 +540,7 @@ MODCONTENTFORMAT_API bool Decode(const FResourceSlot& Slot, FProgram& Out, FStri
  * @param Blend Effective blend mode after resolving the parent chain.
  * @param bTwoSided Effective culling mode.
  * @param ClipValue Unrounded threshold, also kept for an inactive mask.
- * @param Out Receives a canonical program with the same bindings and graph.
+ * @param Out Receives a canonical program with the resolved alpha root.
  * @param Error Diagnostic on failure.
  * @return True when the library has a matching permutation.
  */
