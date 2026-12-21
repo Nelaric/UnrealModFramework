@@ -49,6 +49,8 @@ struct FSurfaceBinding
 	const FResourceSlot* Slot = nullptr;
 	/// Library selector supplied by the base material.
 	uint8 Recipe = 0;
+	/// Whether the base supplies a separate opacity input for transparency.
+	bool bHasBlendInputs = false;
 	/// Whether this instance changes the blend mode.
 	bool bOverrideBlend = false;
 	/// Omitted blend values use the native override struct default.

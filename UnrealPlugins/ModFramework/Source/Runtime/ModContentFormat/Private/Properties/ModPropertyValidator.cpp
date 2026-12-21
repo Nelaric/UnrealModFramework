@@ -813,8 +813,7 @@ class FSurfaceParents
 			const FSurfaceBinding& Base = Root->Binding;
 			const auto* Recipe = SurfaceIR::TextureSurface(Base.Recipe);
 			if (!Recipe || !Base.Slot ||
-			    (Binding.bOverrideClip && Recipe->Blend != SurfaceIR::ESurfaceBlend::Masked &&
-			     Recipe->Blend != SurfaceIR::ESurfaceBlend::Opaque) ||
+			    (Binding.bOverrideClip && SurfaceIR::UsesOpacity(Recipe->Blend) && !Base.bHasBlendInputs) ||
 			    (Binding.bOverrideTwoSided && Recipe->bUI))
 			{
 				return false;

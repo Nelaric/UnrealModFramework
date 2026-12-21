@@ -268,10 +268,11 @@ const FTextureSurface* LibrarySurface(const FProgram& Program)
 	{
 		return Recipe;
 	}
-	// Validate the full graph against the masked recipe even when the
-	// active shader is opaque. Both use the base material's texture table.
-	return Recipe && Recipe->Blend == ESurfaceBlend::Opaque
-	           ? TextureSurface(SurfacePermutation(*Recipe, ESurfaceBlend::Masked, Recipe->bTwoSided))
+	// Validate all stored mask controls using the corresponding masked
+	// recipe, even when the active shader reads the separate opacity pin.
+	return Recipe && Recipe->Blend != ESurfaceBlend::Masked
+	           ? TextureSurface(
+	                 SurfacePermutation(*Recipe, ESurfaceBlend::Masked, Recipe->bTwoSided, Program.DeclaredFlags()))
 	           : nullptr;
 }
 
@@ -396,11 +397,50 @@ bool ValidTextureSwitches(const FProgram& Program, const FTextureSurface& Recipe
 	return true;
 }
 
+bool FullCoverage(const FProgram& Program, int32 Alpha)
+{
+	return Program.Nodes.IsValidIndex(Alpha) && Program.Nodes[Alpha].Op == EOperation::Scalar &&
+	       Program.Nodes[Alpha].Literal.R == 1.f &&
+	       !Program.NumericInputs.ContainsByPredicate([Alpha](const FNumericInput& Input)
+	                                                  { return Input.Node == Alpha; });
+}
+
+bool ValidBlendInputs(const FProgram& Program)
+{
+	const uint16 Flags = Program.DeclaredFlags();
+	if (!Program.HasBlendInputs())
+	{
+		return Program.AlternateAlpha == INDEX_NONE && !(Flags & (OpacitySample | OpacityBeforeDOF));
+	}
+	const auto* Active = TextureSurface(Program.Template[0]);
+	if (!Active || !UsesTint(Program.Kind) || !Program.Nodes.IsValidIndex(Program.Opacity) ||
+	    !Program.Nodes.IsValidIndex(Program.AlternateAlpha) || Program.Transforms[TreeControl] != INDEX_NONE)
+	{
+		return false;
+	}
+	// Only solid masks read tint A for coverage. All other unlit
+	// nontransparent recipes require one, independent of any fade input.
+	const int32 Coverage = UsesOpacity(Active->Blend) ? Program.AlternateAlpha : Program.Opacity;
+	const bool bSolidMask =
+	    !Active->bHasTexture && (Active->Blend == ESurfaceBlend::Masked || Program.HasInactiveMask());
+	if (!bSolidMask && !FullCoverage(Program, Coverage))
+	{
+		return false;
+	}
+
+	// The two shader layouts must both exist. In particular a textured
+	// UI material needs a color alpha sample, and has no opaque shader.
+	return SurfacePermutation(*Active, ESurfaceBlend::Translucent, Active->bTwoSided, Flags) &&
+	       SurfacePermutation(*Active, ESurfaceBlend::Masked, Active->bTwoSided, Flags) &&
+	       SurfacePermutation(*Active, Active->Blend, Active->bTwoSided, Flags) == Program.Template[0];
+}
+
 bool ValidMaps(const FProgram& Program, const FTextureSurface* Recipe)
 {
-	if (!ValidMaskClip(Program.ClipValue) ||
+	if (!ValidBlendInputs(Program) || !ValidMaskClip(Program.ClipValue) ||
 	    (Program.ClipValue != DefaultMaskClip && (!Recipe || Recipe->Blend != ESurfaceBlend::Masked)) ||
-	    (Program.bStaticInstance && (!Recipe || (Recipe->bUI && Recipe->Blend == ESurfaceBlend::Translucent))))
+	    (Program.bStaticInstance &&
+	     (!Recipe || (Recipe->bUI && UsesOpacity(Recipe->Blend) && !Program.HasBlendInputs()))))
 	{
 		return false;
 	}
@@ -848,6 +888,10 @@ bool ValidGraph(const FProgram& Program)
 	}
 	TBitArray<> Used(false, Nodes.Num());
 	Used[Program.Color] = true;
+	if (Program.HasBlendInputs())
+	{
+		Used[Program.AlternateAlpha] = true;
+	}
 	for (const int32 Root : Program.Transforms)
 	{
 		if (Root != INDEX_NONE)
@@ -1231,6 +1275,11 @@ bool ValidControlWidths(const FProgram& Program, TConstArrayView<FSample> Values
 {
 	bool Used[MaxNodes]{};
 	int32 Last = INDEX_NONE;
+	if (Program.HasBlendInputs())
+	{
+		Used[Program.Opacity] = Used[Program.AlternateAlpha] = true;
+		Last = FMath::Max(Program.Opacity, Program.AlternateAlpha);
+	}
 	for (int32 Role : {TreeBend, MaskWeights, MaskTarget, MaskSettings})
 	{
 		const int32 Root = Program.Transforms[Role];
@@ -1367,14 +1416,17 @@ bool Run(const FProgram& Program, const FPermutation& Permutation, FValues& Out,
 	if (Program.Opacity != INDEX_NONE)
 	{
 		const FSample& Opacity = Values[Program.Opacity];
-		if (Opacity.Width != 1)
+		if (Opacity.Width != 1 || (Program.HasBlendInputs() && Values[Program.AlternateAlpha].Width != 1))
 		{
-			Error = TEXT("Additive opacity must have a scalar value.");
+			Error = TEXT("Surface alpha inputs must have scalar values.");
 			return false;
 		}
 		// One preshader expands both roots and appends alpha. Shared
 		// dependencies are evaluated once per visit in the native code.
-		ColorSteps += Opacity.Steps + 1;
+		// Bound both choices, including an input hidden on this device.
+		ColorSteps += (Program.HasBlendInputs() ? FMath::Max(Opacity.Steps, Values[Program.AlternateAlpha].Steps)
+		                                        : Opacity.Steps) +
+		              1;
 		Alpha = Opacity.Value.R;
 	}
 	if ((ColorSteps > MaxExpressionSteps ||
@@ -1647,7 +1699,7 @@ bool Validate(const FProgram& Program, FString& Error)
 	const bool bLibrary = Program.Template.Num() == SurfaceSelectorSize;
 	const auto* Recipe = bLibrary ? LibrarySurface(Program) : nullptr;
 	const bool bTemplate = bLibrary ? Recipe && !(Program.DeclaredFlags() & (TransformedSampler | TreeSampler)) &&
-	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags() & ~InactiveMask) &&
+	                                      Recipe->SupportsSamplerMask(Program.DeclaredFlags() & ~BlendFlags) &&
 	                                      UsesTint(Program.Kind) && Program.Opacity != INDEX_NONE &&
 	                                      Recipe->bHasTexture == (Program.Kind == EKind::AdditiveTexture)
 	                                : ValidTemplate(Program.Template, Program.Kind);
@@ -1753,6 +1805,11 @@ bool Encode(const FProgram& Program, FResourceSlot& Out, FString& Error)
 		float Clip = Program.ClipValue;
 		Writer << Clip;
 	}
+	if (Program.HasBlendInputs())
+	{
+		int32 Alternate = Program.AlternateAlpha;
+		Writer << Alternate;
+	}
 	int32 InputCount = Program.NumericInputs.Num();
 	Writer << InputCount;
 	for (const FNumericInput& Input : Program.NumericInputs)
@@ -1841,6 +1898,10 @@ bool Decode(const FResourceSlot& Slot, FProgram& Out, FString& Error)
 			return false;
 		}
 	}
+	if (Program.HasBlendInputs())
+	{
+		Reader << Program.AlternateAlpha;
+	}
 	int32 InputCount = 0;
 	Reader << InputCount;
 	if (Reader.IsError() || InputCount < 0 || InputCount > MaxNumericInputs ||
@@ -1903,23 +1964,30 @@ bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool b
 		Error = TEXT("Static overrides require a supported library surface and a valid mask threshold.");
 		return false;
 	}
-	const uint8 Id = SurfacePermutation(*Recipe, Blend, bTwoSided);
+	const auto& Active = *TextureSurface(Program.Template[0]);
+	const uint8 Id = SurfacePermutation(Active, Blend, bTwoSided, Program.DeclaredFlags());
 	if (!Id)
 	{
 		Error = TEXT("No matching blend and Two Sided permutation for these material inputs.");
 		return false;
 	}
 
+	if (UsesOpacity(Active.Blend) != UsesOpacity(Blend))
+	{
+		// The native tint reads its fourth component from the active root.
+		// The alternate input stays live for descendants and validation.
+		Swap(Program.Opacity, Program.AlternateAlpha);
+	}
 	uint16 Flags = Program.DeclaredFlags() & ~InactiveMask;
 	const bool bKeepMask =
-	    Blend == ESurfaceBlend::Opaque && (Recipe->Blend == ESurfaceBlend::Masked || ClipValue != DefaultMaskClip);
+	    Blend != ESurfaceBlend::Masked && (Recipe->Blend == ESurfaceBlend::Masked || ClipValue != DefaultMaskClip);
 	if (bKeepMask)
 	{
 		Flags |= InactiveMask;
 	}
-	if ((Blend == ESurfaceBlend::Masked || bKeepMask) && Recipe->Blend == ESurfaceBlend::Opaque)
+	if ((Blend == ESurfaceBlend::Masked || bKeepMask) && Recipe->Blend != ESurfaceBlend::Masked)
 	{
-		// A plain opaque source has no authored mask. UE defaults to one.
+		// The source has no authored mask. UE defaults to one.
 		if (Recipe->bHasTexture)
 		{
 			// Zero gain and unit bias keep coverage independent of texture alpha.
@@ -1931,11 +1999,8 @@ bool BuildSurfaceInstance(const FResourceSlot& Slot, ESurfaceBlend Blend, bool b
 		else
 		{
 			// An unlit solid uses the tint's fourth component directly.
-			const int32 Alpha = Program.Opacity;
-			if (!Program.Nodes.IsValidIndex(Alpha) || Program.Nodes[Alpha].Op != EOperation::Scalar ||
-			    Program.Nodes[Alpha].Literal.R != 1.f ||
-			    Program.NumericInputs.ContainsByPredicate([Alpha](const FNumericInput& Input)
-			                                              { return Input.Node == Alpha; }))
+			const int32 Alpha = UsesOpacity(Blend) ? Program.AlternateAlpha : Program.Opacity;
+			if (!FullCoverage(Program, Alpha))
 			{
 				Error = TEXT("A solid opaque surface without a mask must have constant full coverage.");
 				return false;
