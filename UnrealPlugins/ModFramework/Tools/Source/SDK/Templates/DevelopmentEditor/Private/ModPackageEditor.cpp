@@ -79,7 +79,14 @@ FText CookTargetLabel(const FModCookTarget& Target)
  */
 bool ChoosePackageRequest(FModPackageRequest& OutRequest)
 {
-	if (!FModPackageRequest::RequiresCookTarget())
+	bool bRequired;
+	FText InputError;
+	if (!FModPackageRequest::GetCookTargetRequirement(bRequired, InputError))
+	{
+		ReportFailure(InputError);
+		return false;
+	}
+	if (!bRequired)
 	{
 		FText Error;
 		if (!FModPackageRequest::ForProject(nullptr, OutRequest, Error))
