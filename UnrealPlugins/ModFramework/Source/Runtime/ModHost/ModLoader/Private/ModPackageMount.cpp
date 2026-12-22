@@ -6,12 +6,8 @@
 #include "ModPackageFormat.h"
 #include "ModHostObjectImports.h"
 
-#include "Algo/AllOf.h"
-#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
-#include "Blueprint/BlueprintSupport.h"
-#include "Engine/BlueprintGeneratedClass.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProperties.h"
@@ -553,137 +549,16 @@ bool HasIoStoreHostImport(FName Name)
 #endif
 }
 
-// A graph export can establish a class as an asset, never as a Mod receiver.
-// An SDK behavior requires a manifest entry and an actual compiled parent.
-// The executor separately checks the loaded class and all callback signatures.
-bool IsPortableClass(const FPreparedPackage& Content, const FAssetData& Asset, const FString& Generated,
-                     const FString& Root, bool bImplementation)
+bool ReadCookedRegistry(const FString& Path, FLoadResult& Result, FAssetRegistryState& State)
 {
-	const FGeneratedClassBinding* Binding = Content.GeneratedClasses.Find(Generated);
-	if (!Binding || !Generated.StartsWith(Root, ESearchCase::CaseSensitive))
+	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path));
+	FAssetRegistryLoadOptions Options;
+	Options.bLoadDependencies = false;
+	Options.bLoadPackageData = false;
+	if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxRegistrySize || !State.Load(*File, Options) ||
+	    File->IsError() || State.GetNumAssets() > MaxNativeFiles)
 	{
-		return false;
-	}
-	FString Parent, Native;
-	if (!Asset.GetTagValue(FBlueprintTags::ParentClassPath, Parent))
-	{
-		return false;
-	}
-	Parent = FPackageName::ExportTextPathToObjectPath(Parent);
-	// A tag may describe a parent, but cannot substitute another imported
-	// class for the graph's actual superclass.
-	if (!Parent.Equals(Binding->Parent, ESearchCase::CaseSensitive))
-	{
-		return false;
-	}
-	Native = Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, Native)
-	             ? FPackageName::ExportTextPathToObjectPath(Native)
-	             : Parent;
-	const UClass* NativeClass = Cast<UClass>(ResolveScriptObject(Native));
-	if (!IsNativeDeclaration(NativeClass))
-	{
-		return false;
-	}
-	if (bImplementation || Parent.StartsWith(TEXT("/Script/")))
-	{
-		return Parent.Equals(Native, ESearchCase::CaseSensitive) && Content.ScriptObjects.Contains(Parent);
-	}
-	const auto& Validator = IModLoaderModule::Get().ValidateGeneratedClass();
-	if (Validator.IsBound() && !Validator.Execute(nullptr, NativeClass))
-	{
-		return false;
-	}
-	// Ordinary classes can inherit another class in this graph or an
-	// installed host class. A foreign Mod namespace is never a host asset.
-	return Content.GeneratedClasses.Contains(Parent) ||
-	       Content.HostPackages.Contains(FPackageName::ObjectPathToPackageName(Parent));
-}
-
-bool PrepareRegistry(const FPreparedPackage& Content, const FMountPlan& Plan, FLoadResult& Result,
-                     FAssetRegistryState& State)
-{
-	if (!Content.bPortable)
-	{
-		TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Plan.RegistryPath));
-		FAssetRegistryLoadOptions Options;
-		Options.bLoadDependencies = false;
-		Options.bLoadPackageData = false;
-		if (!File || File->TotalSize() <= 0 || File->TotalSize() > MaxRegistrySize || !State.Load(*File, Options) ||
-		    File->IsError() || State.GetNumAssets() > MaxNativeFiles)
-		{
-			return Fail(Result, ELoadError::MountFailed, TEXT("The cooked asset registry is invalid or oversized."));
-		}
-	}
-	TSet<FString> Implementations, AllowedClasses;
-	for (const auto& Implementation : Result.Package.Implementations)
-	{
-		if (Implementation.Entry.StartsWith(TEXT("/")))
-		{
-			Implementations.Add(Implementation.Entry);
-		}
-	}
-	const TSet<FString> ClassEntries = Implementations;
-	AllowedClasses = Implementations;
-	for (const auto& Patch : Result.Package.Extensions.Patches)
-	{
-		if (!Patch.ActorClass.IsNull())
-		{
-			AllowedClasses.Add(Patch.ActorClass.ToString());
-		}
-		if (!Patch.ComponentClass.IsNull())
-		{
-			AllowedClasses.Add(Patch.ComponentClass.ToString());
-		}
-	}
-	bool bInvalid = false;
-	State.EnumerateAllAssets(
-	    [&](const FAssetData& Asset)
-	    {
-		    if (!Plan.Packages.Contains(Asset.PackageName))
-		    {
-			    bInvalid = true;
-			    return;
-		    }
-		    const FString Package = Asset.PackageName.ToString();
-		    const FString ClassName = Asset.AssetClassPath.GetAssetName().ToString();
-		    FString Generated;
-		    if (Asset.GetTagValue(FBlueprintTags::GeneratedClassPath, Generated))
-		    {
-			    Generated = FPackageName::ExportTextPathToObjectPath(Generated);
-		    }
-		    else if (ClassName.EndsWith(TEXT("BlueprintGeneratedClass")) || ClassName == TEXT("Blueprint") ||
-		             (Content.bPortable &&
-		              Content.GeneratedClasses.Contains(Package + TEXT(".") + Asset.AssetName.ToString())))
-		    {
-			    FString Name = Asset.AssetName.ToString();
-			    if (!Name.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
-			    {
-				    Name += TEXT("_C");
-			    }
-			    Generated = Package + TEXT(".") + Name;
-		    }
-		    else
-		    {
-			    return;
-		    }
-		    // Fixed targets require a declaration or patch. Portable graphs
-		    // also describe ordinary generated asset classes.
-		    const bool bAllowed = Content.bPortable
-		                              ? IsPortableClass(Content, Asset, Generated, Result.Package.PackageRoot,
-		                                                ClassEntries.Contains(Generated))
-		                              : AllowedClasses.Contains(Generated);
-		    if (!bAllowed ||
-		        !Package.Equals(FPackageName::ObjectPathToPackageName(Generated), ESearchCase::CaseSensitive))
-		    {
-			    bInvalid = true;
-			    return;
-		    }
-		    Implementations.Remove(Generated);
-	    });
-	if (bInvalid || !Implementations.IsEmpty())
-	{
-		return Fail(Result, ELoadError::InvalidContainer,
-		            TEXT("Foreign asset, undeclared generated class or missing Blueprint implementation."));
+		return Fail(Result, ELoadError::MountFailed, TEXT("The cooked asset registry is invalid or oversized."));
 	}
 	return true;
 }
@@ -815,60 +690,6 @@ bool ValidatePortableImports(const FPreparedPackage& Package, FLoadResult& Resul
 			return Fail(Result, ELoadError::Incompatible, TEXT("Mismatched host symbol type: ") + Symbol.Key);
 		}
 	}
-	TMultiMap<FString, const FModImplementation*> Entries;
-	for (const auto& Implementation : Result.Package.Implementations)
-	{
-		if (Implementation.Entry.StartsWith(TEXT("/")))
-		{
-			Entries.Add(Implementation.Entry, &Implementation);
-		}
-	}
-	const auto& Validator = IModLoaderModule::Get().ValidateGeneratedClass();
-	for (const auto& Generated : Package.GeneratedClasses)
-	{
-		if (Budget.IsExpired())
-		{
-			return Fail(Result, ELoadError::TimedOut, TEXT("The generated class lookup timed out."));
-		}
-		const UClass* Type = Cast<UClass>(ResolveScriptObject(Generated.Value.Metaclass));
-		if (!IsNativeDeclaration(Type) || !Type->IsChildOf(UBlueprintGeneratedClass::StaticClass()))
-		{
-			return Fail(Result, ELoadError::Incompatible, TEXT("Invalid Blueprint metaclass: ") + Generated.Key);
-		}
-		// Check graph exports even when they have no registry asset.
-		// A manifest entry must extend the published SDK parent directly.
-		const FString& ParentPath = Generated.Value.Parent;
-		if (!ParentPath.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
-		{
-			if (Entries.Contains(Generated.Key) || Entries.Contains(ParentPath) ||
-			    (!Package.GeneratedClasses.Contains(ParentPath) &&
-			     !Package.HostPackages.Contains(FPackageName::ObjectPathToPackageName(ParentPath))))
-			{
-				return Fail(Result, ELoadError::Incompatible, TEXT("Invalid generated class parent: ") + Generated.Key);
-			}
-			continue;
-		}
-		const UClass* Parent = Cast<UClass>(ResolveScriptObject(ParentPath));
-		if (!IsNativeDeclaration(Parent) || !Package.ScriptObjects.Contains(ParentPath))
-		{
-			return Fail(Result, ELoadError::Incompatible, TEXT("Invalid generated class parent: ") + Generated.Key);
-		}
-		auto Entry = Entries.CreateConstKeyIterator(Generated.Key);
-		if (!Entry && Validator.IsBound() && !Validator.Execute(nullptr, Parent))
-		{
-			return Fail(Result, ELoadError::Incompatible, TEXT("Undeclared SDK implementation: ") + Generated.Key);
-		}
-		for (; Entry; ++Entry)
-		{
-			if (!Entry.Value()->Entry.Equals(Generated.Key, ESearchCase::CaseSensitive) || !Validator.IsBound() ||
-			    !Validator.Execute(Entry.Value(), Parent))
-			{
-				return Fail(Result, ELoadError::Incompatible,
-				            TEXT("Invalid SDK implementation parent: ") + Generated.Key);
-			}
-		}
-	}
-
 	for (const FString& Path : Package.HostPackages)
 	{
 		if (Budget.IsExpired())
@@ -944,53 +765,6 @@ static bool ValidateContent(const FPreparedPackage& Package, const FMountPlan& P
 			            FString::Printf(TEXT("A package with the mod's name is already loaded: %s"), *Name.ToString()));
 		}
 	}
-	if (Package.bPortable)
-	{
-		// Every graph-defined class must remain inside the admitted namespace
-		// even when its export does not produce a standalone registry asset.
-		for (const auto& Binding : Package.GeneratedClasses)
-		{
-			const FString& Generated = Binding.Key;
-			const FString Owner = FPackageName::ObjectPathToPackageName(Generated);
-			if (!Generated.StartsWith(Result.Package.PackageRoot, ESearchCase::CaseSensitive) ||
-			    !Generated.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive) || Owner.Len() >= NAME_SIZE ||
-			    !Plan.Packages.Contains(FName(*Owner)))
-			{
-				return Fail(Result, ELoadError::InvalidContainer,
-				            TEXT("A generated class is outside the prepared Mod packages: ") + Generated);
-			}
-		}
-	}
-	auto CheckAsset = [&](const FSoftObjectPath& Asset)
-	{
-		return Asset.IsNull() || Plan.Packages.Contains(FName(*Asset.GetLongPackageName())) ||
-		       Fail(Result, ELoadError::InvalidContainer,
-		            FString::Printf(TEXT("A declared extension asset was not cooked: %s"), *Asset.ToString()));
-	};
-	for (const auto& Content : Result.Package.Extensions.Content)
-	{
-		if (!CheckAsset(Content.Asset))
-		{
-			return false;
-		}
-	}
-	for (const auto& Patch : Result.Package.Extensions.Patches)
-	{
-		if (!CheckAsset(Patch.ActorClass) || !CheckAsset(Patch.ComponentClass) || !CheckAsset(Patch.DataAsset))
-		{
-			return false;
-		}
-	}
-	for (const FModImplementation& Implementation : Result.Package.Implementations)
-	{
-		if (Implementation.Entry.StartsWith(TEXT("/")) &&
-		    ((Package.bPortable && !Package.GeneratedClasses.Contains(Implementation.Entry)) ||
-		     !Plan.Packages.Contains(FName(*FPackageName::ObjectPathToPackageName(Implementation.Entry)))))
-		{
-			return Fail(Result, ELoadError::InvalidContainer,
-			            TEXT("A declared Blueprint package was not cooked: ") + Implementation.Entry);
-		}
-	}
 	return true;
 }
 
@@ -1036,13 +810,9 @@ static bool InspectPrepared(const FPreparedPackage& Package, FLoadResult& Result
 	{
 		return false;
 	}
-	if (Package.bPortable)
+	if (Package.bPortable && !Plan.Registry)
 	{
-		if (!Plan.Registry)
-		{
-			return Fail(Result, ELoadError::InvalidContainer, TEXT("The portable registry is missing."));
-		}
-		return PrepareRegistry(Package, Plan, Result, *Plan.Registry);
+		return Fail(Result, ELoadError::InvalidContainer, TEXT("The portable registry is missing."));
 	}
 	return true;
 }
@@ -1167,7 +937,7 @@ bool MountPrepared(const FPreparedPackage& Package, const FMountPlan& Plan, FLoa
 	if (!Package.bPortable)
 	{
 		State = MakeShared<FAssetRegistryState>();
-		if (!PrepareRegistry(Package, Plan, Result, *State))
+		if (!ReadCookedRegistry(Plan.RegistryPath, Result, *State))
 		{
 			return false;
 		}

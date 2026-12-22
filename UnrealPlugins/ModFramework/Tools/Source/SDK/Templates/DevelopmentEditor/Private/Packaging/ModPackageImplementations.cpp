@@ -7,6 +7,7 @@
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Blueprint.h"
 #if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
@@ -57,6 +58,42 @@ bool MergeChannel(FJsonEntries& Contracts, const FString& Id, const FString& Sig
 	return Contracts.Num() <= 256;
 }
 } // namespace
+
+bool FindModBlueprintRoots(IAssetRegistry& Registry, TSet<FName>& Roots)
+{
+#if defined(UMF_WITH_GAME_EXPORT) && UMF_WITH_GAME_EXPORT
+	FARFilter Filter;
+	Filter.PackagePaths.Add(TEXT("/Game"));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
+	Filter.bIncludeOnlyOnDiskAssets = true;
+	TArray<FAssetData> Assets;
+	if (!Registry.GetAssets(Filter, Assets, /*bSkipARFilteredAssets=*/UMF_WITH_PORTABLE_CONTENT == 0))
+	{
+		return false;
+	}
+	// Loading an author Blueprint here would also load its original animation dependencies
+	// before the portable compiler can prepare their migrated copies.
+	for (const FAssetData& Asset : Assets)
+	{
+		FString Parent;
+		uint32 Flags = 0;
+		Asset.GetTagValue(FBlueprintTags::ClassFlags, Flags);
+		if ((Flags & (CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Native)) != 0 ||
+		    !Asset.GetTagValue(FBlueprintTags::ParentClassPath, Parent))
+		{
+			continue;
+		}
+		Parent = FPackageName::ExportTextPathToObjectPath(Parent);
+		if (Parent.StartsWith(TEXT("/Script/")) && ::Mod::SDK::IsBlueprintParent(FindObject<UClass>(nullptr, *Parent)))
+		{
+			Roots.Add(Asset.PackageName);
+		}
+	}
+#endif
+	return true;
+}
 
 bool CollectModBlueprints(const TMap<FName, FString>& Migrated, FJsonEntries& Implementations,
                           FAuthorServices& Services, FString& OutError)

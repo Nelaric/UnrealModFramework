@@ -19,7 +19,6 @@
 #include "UObject/NameTypes.h"
 
 class FArchive;
-class UClass;
 
 /** @brief Runtime package selection, mounting and lifecycle notifications on
  * the Game Thread.
@@ -506,20 +505,6 @@ public:
 		return ExtensionValidator;
 	}
 
-	/** @brief Checks a portable class against the host's SDK parents.
-	 * @details An ordinary asset has no implementation. The native parent
-	 * is the compiled class resolved from the portable graph or registry.
-	 */
-	DECLARE_DELEGATE_RetVal_TwoParams(bool, FValidateGeneratedClass, const FModImplementation*, const UClass*);
-
-	/** @brief Gets the host's generated class validator.
-	 * @return The module-owned delegate, invoked before native mounting.
-	 */
-	FValidateGeneratedClass& ValidateGeneratedClass()
-	{
-		return GeneratedClassValidator;
-	}
-
 protected:
 	/** @brief Notifies listeners of the outcome of a package mount attempt.
 	 * @param Origin Origin supplied for the current operation.
@@ -548,7 +533,5 @@ private:
 	FOnBeforeUnload BeforeUnload;
 	/// Records the extension validator selected for the mod loader module.
 	FValidateExtensions ExtensionValidator;
-	/// Maps portable classes to the host SDK on the game thread.
-	FValidateGeneratedClass GeneratedClassValidator;
 };
 } // namespace Mod::Loader

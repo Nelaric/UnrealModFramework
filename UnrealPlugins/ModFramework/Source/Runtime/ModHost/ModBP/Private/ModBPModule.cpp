@@ -11,19 +11,10 @@ namespace Mod::BP
 {
 bool ValidateProgram(const Env::FProgramView& Program, FString& Error)
 {
-	if (!Program.Files.IsEmpty() || Program.Assets.PackageRoot.IsEmpty() || Program.Classes.IsEmpty())
+	if (!Program.Files.IsEmpty() || Program.Classes.IsEmpty())
 	{
 		Error = TEXT("Blueprint requires cooked classes and no standalone program files.");
 		return false;
-	}
-	for (const auto& Class : Program.Classes)
-	{
-		if (!Class.Entry.StartsWith(Program.Assets.PackageRoot, ESearchCase::CaseSensitive) ||
-		    !Env::FindParent(Class.ParentTypeId, Class.Scope))
-		{
-			Error = Class.ClassId + TEXT(": unrecognized Blueprint entry or SDK parent.");
-			return false;
-		}
 	}
 	return true;
 }
@@ -44,14 +35,6 @@ public:
 		{
 			OutError = TEXT("Missing or invalid mounted package context during Blueprint preparation.");
 			return false;
-		}
-		// Reject the entire set against the mounted registry before loading any generated class.
-		for (const auto& Description : Program.Classes)
-		{
-			if (!AdmitEntry(Program.Assets, Description, OutError))
-			{
-				return false;
-			}
 		}
 		TMap<FString, FPreparedClass> Prepared;
 		for (const auto& Description : Program.Classes)

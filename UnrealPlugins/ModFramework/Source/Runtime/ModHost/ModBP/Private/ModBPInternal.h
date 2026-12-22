@@ -34,17 +34,9 @@ struct FPreparedClass
 	TArray<FOverride> Overrides;
 };
 
-/** @brief Reject foreign paths, unknown parents and incompatible registry
- * data before loading any class.
- * @param Package Mounted package that must own the generated class.
- * @param Description Proposed Blueprint implementation and its parent.
- * @param OutError Receives a diagnostic if the operation fails.
- * @return True if the entry is eligible for class preparation.
- */
-bool AdmitEntry(const Env::FProgramAssets& Package, const Env::FClassDesc& Description, FString& OutError);
-/** @brief Load an admitted class without creating an instance. Only writes
+/** @brief Load a declared class without creating an instance. Only writes
  * Out on success.
- * @param Description Admitted class and its declared overrides.
+ * @param Description Blueprint entry and its declared overrides.
  * @param Out Receives the class and validated callback bindings.
  * @param OutError Receives a diagnostic if the operation fails.
  * @return True if the class loaded and its overrides match the SDK.

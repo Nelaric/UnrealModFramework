@@ -5,7 +5,6 @@
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "Misc/PackageName.h"
 #include "ModSdkBindings.h"
 #include "ModServiceDirectory.h"
 #include "ModExecutorLease.h"
@@ -198,13 +197,6 @@ TArray<Env::FProgramFileView> BorrowFiles(const Loader::FMountedPackage& Package
 	return Files;
 }
 
-bool IsPackageClass(const Loader::FMountedPackage& Package, const FString& Path)
-{
-	FString Asset, Name;
-	return !Package.PackageRoot.IsEmpty() && Path.StartsWith(Package.PackageRoot, ESearchCase::CaseSensitive) &&
-	       Path.Split(TEXT("."), &Asset, &Name) && FPackageName::IsValidTextForLongPackageName(Asset) &&
-	       Name == FPackageName::GetShortName(Asset) + TEXT("_C") && Package.PackageNames.Contains(FName(*Asset));
-}
 } // namespace
 
 bool AdmitExecutors(const Loader::FMountedPackage& Package, FString& Error)
@@ -237,10 +229,9 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 	for (const auto& Implementation : Lease->Implementations)
 	{
 		auto& Class = Classes.Add_GetRef(DescribeImplementation(Implementation));
-		if (!IsPublishedParent(Class, Registry, Definitions) ||
-		    (Class.Entry.StartsWith(TEXT("/")) && !IsPackageClass(*Lease, Class.Entry)))
+		if (!IsPublishedParent(Class, Registry, Definitions))
 		{
-			Error = Class.ClassId + TEXT(": invalid SDK parent, scope or asset entry ") + Class.ParentTypeId;
+			Error = Class.ClassId + TEXT(": invalid SDK parent or scope ") + Class.ParentTypeId;
 			return false;
 		}
 		if (!ValidateCallbacks(Class, Implementation, *Lease, Registry, Definitions, Grants, Error))

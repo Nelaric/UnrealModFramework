@@ -9,11 +9,11 @@
 #include "ModContentCompiler/Animation/ModAnimationLoad.h"
 #endif
 
-#include "Algo/AllOf.h"
-#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "EditorFramework/AssetImportData.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -30,6 +30,7 @@
 #include "PluginDescriptor.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/SoftObjectPath.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModProjectPackaging, Log, All);
 
@@ -83,40 +84,72 @@ bool ResolveProjectGuid(FGuid& OutGuid, FString& OutError)
 
 namespace
 {
-bool CollectProjectPackages(FProjectModStage* Portable, TArray<FName>& OutPackages)
+// External actors and objects travel with a selected world. Their own runtime references
+// must enter the walk even when the map does not serialize an explicit package edge.
+void AppendWorldPackages(IAssetRegistry& Registry, FName World, TArray<FName>& Dependencies)
 {
-	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	Registry.ScanPathsSynchronous({TEXT("/Game")});
-	Registry.WaitForCompletion();
-	TArray<FAssetData> Assets;
-	if (Portable)
+	for (const FString& Path : ULevel::GetExternalObjectsPaths(World.ToString()))
 	{
-		// Include assets hidden by the platform running the author editor.
-		FARFilter Filter;
-		Filter.PackagePaths.Add(TEXT("/Game"));
-		Filter.bRecursivePaths = true;
-		Filter.bIncludeOnlyOnDiskAssets = true;
-		if (!Registry.GetAssets(Filter, Assets, /*bSkipARFilteredAssets=*/false))
+		if (!Path.StartsWith(TEXT("/Game/")))
 		{
-			return false;
+			continue;
+		}
+		Registry.ScanPathsSynchronous({Path}, /*bForceRescan=*/true, /*bIgnoreDenyListScanFilters=*/true);
+		TArray<FAssetData> External;
+		Registry.GetAssetsByPath(FName(*Path), External, true, true);
+		for (const FAssetData& Asset : External)
+		{
+			const FName Outer = Asset.GetOptionalOuterPathName();
+			if (!Outer.IsNone() && FSoftObjectPath(Outer.ToString()).GetLongPackageFName() == World)
+			{
+				Dependencies.Add(Asset.PackageName);
+			}
 		}
 	}
-	else
-	{
-		Registry.GetAssetsByPath(TEXT("/Game"), Assets, true, true);
-	}
-	TSet<FName> Packages;
+}
+
+bool CollectProjectPackages(TSet<FName> Packages, FProjectModStage* Portable, TArray<FName>& OutPackages,
+                            FString& OutError)
+{
+	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+	TArray<FName> Pending = Packages.Array();
+#if UMF_WITH_PORTABLE_CONTENT
 	TSet<FName> Sequences;
-	for (const FAssetData& Asset : Assets)
+#endif
+	while (!Pending.IsEmpty())
 	{
-		const FString Name = Asset.PackageName.ToString();
-		if (!Asset.IsRedirector() && !Name.StartsWith(TEXT("/Game/__ExternalActors__/")) &&
-		    !Name.StartsWith(TEXT("/Game/__ExternalObjects__/")))
+		const FName Name = Pending.Pop(EAllowShrinking::No);
+		TArray<FName> Dependencies;
+		// Game selects both hard and soft runtime edges, excluding editor-only references.
+		if (!Registry.GetAssetPackageDataCopy(Name).IsSet() ||
+		    !Registry.GetDependencies(Name, Dependencies, UE::AssetRegistry::EDependencyCategory::Package,
+		                              UE::AssetRegistry::EDependencyQuery::Game))
 		{
-			Packages.Add(Asset.PackageName);
+			OutError = TEXT("Cannot read reachable project package: ") + Name.ToString();
+			return false;
+		}
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByPackageName(Name, Assets, /*bIncludeOnlyOnDiskAssets=*/true,
+		                                /*bSkipARFilteredAssets=*/false);
+		for (const FAssetData& Asset : Assets)
+		{
+			if (Asset.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
+			{
+				AppendWorldPackages(Registry, Name, Dependencies);
+			}
+#if UMF_WITH_PORTABLE_CONTENT
 			if (Portable && Asset.AssetClassPath == FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("AnimSequence")))
 			{
-				Sequences.Add(Asset.PackageName);
+				Sequences.Add(Name);
+			}
+#endif
+		}
+		for (FName Dependency : Dependencies)
+		{
+			if (!Packages.Contains(Dependency) && Dependency.ToString().StartsWith(TEXT("/Game/")))
+			{
+				Packages.Add(Dependency);
+				Pending.Add(Dependency);
 			}
 		}
 	}
@@ -140,38 +173,6 @@ bool CollectProjectPackages(FProjectModStage* Portable, TArray<FName>& OutPackag
 #endif
 	OutPackages = Packages.Array();
 	OutPackages.Sort(FNameLexicalLess());
-	return true;
-}
-
-bool CheckSourceCoverage(const FProjectModStage& Stage, FString& OutError)
-{
-	// Compare against physical packages as well as registry roots. External actors and objects move with
-	// their owner, and an unreadable package may have no registry record at all.
-	IAssetRegistry& Registry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	TArray<FString> Files;
-	FPackageName::FindPackagesInDirectory(Files, FPaths::ProjectContentDir());
-	for (const FString& File : Files)
-	{
-		FString Original;
-		if (!FPackageName::TryConvertFilenameToLongPackageName(File, Original) || Original.Len() >= NAME_SIZE)
-		{
-			OutError = TEXT("Invalid source package path: ") + File;
-			return false;
-		}
-		const FName Name(*Original);
-		if (Stage.MigratedPackages.Contains(Name))
-		{
-			continue;
-		}
-		// Redirectors left by a rename may have no surviving references and are not migration roots.
-		TArray<FAssetData> Assets;
-		if (!Registry.GetAssetsByPackageName(Name, Assets, true, /*bSkipARFilteredAssets=*/false) || Assets.IsEmpty() ||
-		    !Algo::AllOf(Assets, [](const FAssetData& Asset) { return Asset.IsRedirector(); }))
-		{
-			OutError = TEXT("Missing migrated source package for ") + File;
-			return false;
-		}
-	}
 	return true;
 }
 
@@ -262,7 +263,11 @@ bool MigrateProjectContent(const TArray<FName>& Names, const FString& Destinatio
 			    Stage.MigratedPackages.Add(FName(*Package.GetOriginalPackageName()), Package.GetInstancedPackageName());
 		    }
 	    });
-	Tools.MigratePackages(Names, Destination, FMigrationOptions());
+	// The dependency walk above already selected the runtime closure. AssetTools would
+	// otherwise expand it again with editor-only and project plugin dependencies.
+	FMigrationOptions Options;
+	Options.bIgnoreDependencies = true;
+	Tools.MigratePackages(Names, Destination, Options);
 	Tools.GetOnPackageMigration().Remove(Handle);
 #if UMF_WITH_PORTABLE_CONTENT
 	if (!AnimationError.IsEmpty())
@@ -296,10 +301,8 @@ bool ParseModGuid(const FString& Text, FGuid& OutGuid)
 	       OutGuid.IsValid();
 }
 
-bool FProjectModStage::RemapObjectPath(FString& Path) const
+bool FProjectModStage::ResolveSourcePath(FString& Path) const
 {
-	// The temporary mount is released when migration completes. Validate the author path
-	// against /Game and take the destination from the saved package map.
 	const FString Root = TEXT("/") + PluginName + TEXT("/");
 	const FString Source =
 	    Path.StartsWith(Root, ESearchCase::CaseSensitive) ? TEXT("/Game/") + Path.RightChop(Root.Len()) : Path;
@@ -308,13 +311,19 @@ bool FProjectModStage::RemapObjectPath(FString& Path) const
 	{
 		return false;
 	}
-	const FString Package = FPackageName::ObjectPathToPackageName(Source);
+	Path = Source;
+	return true;
+}
+
+bool FProjectModStage::RemapObjectPath(FString& Path) const
+{
+	const FString Package = FPackageName::ObjectPathToPackageName(Path);
 	const FString* Migrated = MigratedPackages.Find(FName(*Package));
-	if (!Migrated || Migrated->Len() + Source.Len() - Package.Len() > 512)
+	if (!Migrated || Migrated->Len() + Path.Len() - Package.Len() > 512)
 	{
 		return false;
 	}
-	Path = *Migrated + Source.Mid(Package.Len());
+	Path = *Migrated + Path.Mid(Package.Len());
 	return true;
 }
 
@@ -350,34 +359,21 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
 	return !bTimedOut && ExitCode.Load() == 0;
 }
 
-bool HasModProjectContent()
+bool StageProjectContent(const FString& WorkDirectory, TSet<FName> Roots, bool bHasPrograms, bool bPortable,
+                         FProjectModStage& OutStage, FString& OutError)
 {
+	if (Roots.IsEmpty())
+	{
+		if (!bHasPrograms)
+		{
+			OutError = TEXT("No Mod programs, Blueprint implementations or extension assets to package.");
+		}
+		return bHasPrograms;
+	}
 	TArray<FName> Packages;
-	return CollectProjectPackages(nullptr, Packages) && !Packages.IsEmpty();
-}
-
-bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, bool bPortable, FProjectModStage& OutStage,
-                         FString& OutError)
-{
-	TArray<FName> Packages;
-	if (!CollectProjectPackages(bPortable ? &OutStage : nullptr, Packages))
-	{
-		OutError = TEXT("Cannot enumerate the author project's saved assets.");
-		return false;
-	}
-	if (Packages.IsEmpty() && !bHasPrograms)
-	{
-		OutError = TEXT("The author project contains no assets, maps or SDK implementations to package.");
-		return false;
-	}
-	if (!OutStage.Guid.IsValid() && !ResolveProjectGuid(OutStage.Guid, OutError))
+	if (!CollectProjectPackages(MoveTemp(Roots), bPortable ? &OutStage : nullptr, Packages, OutError))
 	{
 		return false;
-	}
-	OutStage.PluginName = TEXT("Mod_") + OutStage.Guid.ToString(EGuidFormats::DigitsLower);
-	if (Packages.IsEmpty())
-	{
-		return !bPortable || CheckSourceCoverage(OutStage, OutError);
 	}
 
 	const FString Directory = WorkDirectory / TEXT("Plugins") / OutStage.PluginName;
@@ -397,7 +393,6 @@ bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, bool b
 		OutError = Error.ToString();
 		return false;
 	}
-	return MigrateProjectContent(Packages, Content, bPortable, OutStage, OutError) &&
-	       (!bPortable || CheckSourceCoverage(OutStage, OutError));
+	return MigrateProjectContent(Packages, Content, bPortable, OutStage, OutError);
 }
 } // namespace Mod::Editor

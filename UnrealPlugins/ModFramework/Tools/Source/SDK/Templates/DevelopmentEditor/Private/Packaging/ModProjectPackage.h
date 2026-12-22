@@ -27,11 +27,16 @@ struct FProjectModStage
 	/// Source sequences in dependency order for portable capture.
 	TArray<FName> AnimationSources;
 
+	/** @brief Resolve an extension asset to its source path before migration.
+	 * @param Path Project or local Mod path, rewritten under /Game on success.
+	 * @pre PluginName contains the GUID-based name of this Mod.
+	 * @return True for a top-level object in the author project.
+	 */
+	bool ResolveSourcePath(FString& Path) const;
 	/** @brief Rewrites an author object path using the actual migration result.
 	 * @pre StageProjectContent succeeded.
-	 * @param Path Source object path, replaced by the packaged path on success.
-	 * @validation Requires a saved project asset, a valid top-level path and
-	 * the wire length limit.
+	 * @param Path Resolved source path, replaced by the packaged path on success.
+	 * @validation Requires a migrated package and enforces the wire length limit.
 	 * @return False without changing Path when the object cannot be mapped.
 	 */
 	bool RemapObjectPath(FString& Path) const;
@@ -65,27 +70,19 @@ bool ParseModGuid(const FString& Text, FGuid& OutGuid);
  */
 bool RunPackagingProcess(const FString& Executable, const FString& Arguments, double Deadline,
                          const FString& WorkingDirectory = {});
-/** @brief Determine whether packaging requires an asset cook.
- * @return Whether the project contains saved assets that would be migrated
- * for cooking.
- */
-bool HasModProjectContent();
-
-/** @brief Resolves the persistent Mod identity and stages saved assets under
- * its plugin mount.
+/** @brief Stage the project packages reachable from Mod entry points.
  * @param WorkDirectory Private task directory.
+ * @param Roots Saved Blueprint implementations and extension asset packages.
  * @param bHasPrograms True when an empty content set is allowed.
- * @param bPortable Collect the complete source for all platforms.
- * @param OutStage Identity and migrated package names on success.
+ * @param bPortable Prepare reachable source assets for all platforms.
+ * @param OutStage Project identity and resulting package mappings.
  * @param OutError Reason for failure.
- * @validation Checks for package inputs, a unique valid project GUID and
- * successful asset migration.
- * @sideeffects Persists a missing GUID once. It survives failed cooks and
- * retries.
+ * @pre The caller resolved the Mod identity and scanned the saved project.
+ * @validation Requires every reachable package to migrate successfully.
  * @failure The caller owns any partial files in WorkDirectory. Discard
  * OutStage.
  * @return Whether the selected inputs are ready for packaging.
  */
-bool StageProjectContent(const FString& WorkDirectory, bool bHasPrograms, bool bPortable, FProjectModStage& OutStage,
-                         FString& OutError);
+bool StageProjectContent(const FString& WorkDirectory, TSet<FName> Roots, bool bHasPrograms, bool bPortable,
+                         FProjectModStage& OutStage, FString& OutError);
 } // namespace Mod::Editor

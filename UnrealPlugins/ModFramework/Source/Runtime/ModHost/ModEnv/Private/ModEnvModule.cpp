@@ -8,7 +8,6 @@
 #include "ModExtensionSubsystem.h"
 #include "ModInstance.h"
 #include "ModLoader.h"
-#include "ModSdkBindings.h"
 #include "Modules/ModuleManager.h"
 
 namespace Mod::Env
@@ -45,24 +44,6 @@ public:
 	virtual void StartupModule() override
 	{
 		auto& LoaderModule = Mod::Loader::IModLoaderModule::Get();
-		// Validate the declared SDK parent before mounting the package.
-		// The loader can also encounter ordinary game Blueprint classes.
-		LoaderModule.ValidateGeneratedClass().BindLambda(
-		    [](const Mod::Loader::FModImplementation* Implementation, const UClass* NativeParent)
-		    {
-			    if (!IsValid(NativeParent) || !NativeParent->HasAnyClassFlags(CLASS_Native))
-			    {
-				    return false;
-			    }
-			    if (!Implementation)
-			    {
-				    return !NativeParent->IsChildOf(UModInstance::StaticClass()) &&
-				           !NativeParent->IsChildOf(UModBehavior::StaticClass());
-			    }
-			    const auto Scope = Implementation->Scope == TEXT("World") ? EScope::World : EScope::GameInstance;
-			    return Implementation->Entry.StartsWith(TEXT("/")) &&
-			           NativeParent == FindParent(Implementation->ParentTypeId, Scope);
-		    });
 		LoaderModule.ValidateExtensions().BindLambda(
 		    [](const Mod::Loader::FMountedPackage& Package, FString& OutError)
 		    {
@@ -210,7 +191,6 @@ public:
 	{
 		if (auto* Loader = FModuleManager::GetModulePtr<Mod::Loader::IModLoaderModule>(TEXT("ModLoader")))
 		{
-			Loader->ValidateGeneratedClass().Unbind();
 			Loader->ValidateExtensions().Unbind();
 		}
 		UModInstance::SetServiceBridge(nullptr);

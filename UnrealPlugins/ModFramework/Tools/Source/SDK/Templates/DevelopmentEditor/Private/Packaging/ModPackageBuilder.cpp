@@ -11,6 +11,7 @@
 #include "ModPackageImplementations.h"
 
 #include "Algo/AnyOf.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -28,6 +29,7 @@
 #include "ModProjectCook.h"
 #include "ModProjectPackage.h"
 #include "ModSdkPackageData.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/Tuple.h"
 
@@ -41,12 +43,20 @@ namespace
 {
 using PackageWire::MaxManifestSize;
 
+constexpr TCHAR InvalidExtensionInput[] = TEXT("Invalid extension manifest, SDK contract, or asset path.");
+
 FString FullPath(const FString& Path)
 {
 	FString Result = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
 	FPaths::NormalizeFilename(Result);
 	FPaths::CollapseRelativeDirectories(Result);
 	return Result;
+}
+
+FString ProjectExtensionsFile()
+{
+	const FString Path = FullPath(TEXT("Extensions.json"));
+	return FPaths::FileExists(Path) ? Path : FString();
 }
 
 bool IsCommandArgument(const FString& Value)
@@ -287,8 +297,17 @@ bool NormalizeModReference(FJsonObject& Entry, const FGuid& Self, bool bService,
 	return true;
 }
 
-bool RemapExtensionAsset(FJsonObject& Entry, const FProjectModStage& Stage, bool bPatch)
+/// Retain the selected JSON field until AssetTools assigns the destination package name.
+struct FExtensionAsset
 {
+	TSharedPtr<FJsonObject> Entry;
+	const TCHAR* Key;
+	FString Path;
+};
+
+bool CollectExtensionAsset(const TSharedPtr<FJsonObject>& Object, bool bPatch, TArray<FExtensionAsset>& Assets)
+{
+	const FJsonObject& Entry = *Object;
 	const TCHAR* Key = TEXT("asset");
 	bool bClassPath = false;
 	if (bPatch)
@@ -315,16 +334,16 @@ bool RemapExtensionAsset(FJsonObject& Entry, const FProjectModStage& Stage, bool
 		}
 	}
 	FString Path;
-	if (!Entry.TryGetStringField(Key, Path) || !Stage.RemapObjectPath(Path) ||
-	    (bClassPath && !Path.EndsWith(TEXT("_C"))))
+	if (!Entry.TryGetStringField(Key, Path) || (bClassPath && !Path.EndsWith(TEXT("_C"))))
 	{
 		return false;
 	}
-	Entry.SetStringField(Key, Path);
+	Assets.Add({Object, Key, MoveTemp(Path)});
 	return true;
 }
 
-bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stage, TSharedPtr<FJsonObject>& Extensions)
+bool ReadExtensionManifest(const FString& Filename, const FGuid& Self, TSharedPtr<FJsonObject>& Extensions,
+                           TArray<FExtensionAsset>& Assets)
 {
 	if (Filename.IsEmpty())
 	{
@@ -367,13 +386,13 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 			{
 				return false;
 			}
-			if ((bReference || bService) && !NormalizeModReference(**Entry, Stage.Guid, bService, References))
+			if ((bReference || bService) && !NormalizeModReference(**Entry, Self, bService, References))
 			{
 				UE_LOG(LogModPackaging, Error,
 				       TEXT("Expected a distinct Mod GUID for a dependency, conflict or service provider."));
 				return false;
 			}
-			if ((bContent || bPatch) && !RemapExtensionAsset(**Entry, Stage, bPatch))
+			if ((bContent || bPatch) && !CollectExtensionAsset(*Entry, bPatch, Assets))
 			{
 				return false;
 			}
@@ -389,7 +408,24 @@ bool ReadExtensionManifest(const FString& Filename, const FProjectModStage& Stag
 	return true;
 }
 
-// Implementations belong to the shared manifest. Extensions keeps its existing independently versioned schema.
+bool ReadModInputs(const FString& Filename, const FGuid& Self, TSharedPtr<FJsonObject>& Extensions,
+                   TArray<FExtensionAsset>& Assets, TSet<FName>& Roots, FString& Error)
+{
+	if (!ReadExtensionManifest(Filename, Self, Extensions, Assets))
+	{
+		Error = InvalidExtensionInput;
+		return false;
+	}
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	Registry.ScanPathsSynchronous({TEXT("/Game")});
+	Registry.WaitForCompletion();
+	if (!FindModBlueprintRoots(Registry, Roots))
+	{
+		Error = TEXT("Cannot enumerate saved Mod Blueprints.");
+		return false;
+	}
+	return true;
+}
 } // namespace
 
 bool ReadAuthorCatalog(Env::FGameCatalog& Out, FString& Error)
@@ -404,9 +440,26 @@ bool ReadAuthorCatalog(Env::FGameCatalog& Out, FString& Error)
 	return Env::Contract::ReadCatalog(**Catalog, Out, Error);
 }
 
-bool FModPackageRequest::RequiresCookTarget()
+bool FModPackageRequest::GetCookTargetRequirement(bool& bRequired, FText& OutError)
 {
-	return !bPortableSDK && HasModProjectContent();
+	bRequired = false;
+	if (bPortableSDK)
+	{
+		return true;
+	}
+	// The picker only needs to know whether any root exists. Leave GUID creation and
+	// the dependency walk to the commandlet so cancelling the picker has no side effects.
+	TSharedPtr<FJsonObject> Extensions;
+	TArray<FExtensionAsset> Assets;
+	TSet<FName> Roots;
+	FString Error;
+	if (!ReadModInputs(ProjectExtensionsFile(), FGuid(), Extensions, Assets, Roots, Error))
+	{
+		OutError = FText::FromString(Error);
+		return false;
+	}
+	bRequired = !Roots.IsEmpty() || !Assets.IsEmpty();
+	return true;
 }
 
 TSharedRef<FJsonObject> FModPackageRequest::ToJson() const
@@ -428,11 +481,7 @@ bool FModPackageRequest::ForProject(const FModCookTarget* Target, FModPackageReq
 {
 	OutRequest = FModPackageRequest{};
 	OutRequest.ProjectName = FPaths::GetBaseFilename(FPaths::GetProjectFilePath());
-	const FString Extensions = FullPath(TEXT("Extensions.json"));
-	if (FPaths::FileExists(Extensions))
-	{
-		OutRequest.ExtensionsFile = Extensions;
-	}
+	OutRequest.ExtensionsFile = ProjectExtensionsFile();
 	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PackagedMods"));
 	OutRequest.CookTarget = bPortableSDK ? nullptr : Target;
 	const FString Suffix = OutRequest.CookTarget ? PackageSuffix(*OutRequest.CookTarget) : FString();
@@ -594,8 +643,24 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	FModAuthoring Adapters({SDK, WorkDirectory, Deadline, *Settings, Services, Sources, {}, {}, {}});
 	const FModCookTarget* CookTarget = Request.CookTarget;
 	bool bHasPrograms = false;
+	TSharedPtr<FJsonObject> Extensions;
+	TArray<FExtensionAsset> Assets;
+	TSet<FName> Roots;
 	if (!Adapters.Collect(bHasPrograms, Failure) ||
-	    !StageProjectContent(WorkDirectory, bHasPrograms, bPortableSDK, ProjectStage, Failure))
+	    !ReadModInputs(Request.ExtensionsFile, ProjectStage.Guid, Extensions, Assets, Roots, Failure))
+	{
+		return Fail(Failure);
+	}
+	ProjectStage.PluginName = TEXT("Mod_") + Services.ModId;
+	for (FExtensionAsset& Asset : Assets)
+	{
+		if (!ProjectStage.ResolveSourcePath(Asset.Path))
+		{
+			return Fail(InvalidExtensionInput);
+		}
+		Roots.Add(FName(*FPackageName::ObjectPathToPackageName(Asset.Path)));
+	}
+	if (!StageProjectContent(WorkDirectory, MoveTemp(Roots), bHasPrograms, bPortableSDK, ProjectStage, Failure))
 	{
 		return Fail(Failure);
 	}
@@ -619,12 +684,18 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		return Fail(Failure);
 	}
 #endif
-	TSharedPtr<FJsonObject> Extensions;
-	if (!ReadExtensionManifest(Request.ExtensionsFile, ProjectStage, Extensions) ||
-	    !Adapters.Bind(ProjectStage.MigratedPackages, Implementations, Extensions, Failure) ||
+	for (FExtensionAsset& Asset : Assets)
+	{
+		if (!ProjectStage.RemapObjectPath(Asset.Path))
+		{
+			return Fail(InvalidExtensionInput);
+		}
+		Asset.Entry->SetStringField(Asset.Key, Asset.Path);
+	}
+	if (!Adapters.Bind(ProjectStage.MigratedPackages, Implementations, Extensions, Failure) ||
 	    (Extensions && !ValidateExtensionContracts(*Extensions, *Settings)))
 	{
-		return Fail(Failure.IsEmpty() ? TEXT("Invalid extension manifest, SDK contract, or asset path.") : Failure);
+		return Fail(Failure.IsEmpty() ? InvalidExtensionInput : Failure);
 	}
 	// Publish declarations before resolving imports. Mutually dependent authors can exchange contracts
 	// before either side has produced a complete executable.
@@ -655,9 +726,9 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		{
 			return Fail(TEXT("Could not prepare the current Mod project for the cooker."));
 		}
-		TArray<FString> Assets;
-		IFileManager::Get().FindFilesRecursive(Assets, *ProjectStage.ContentDirectory, TEXT("*"), true, false);
-		for (const FString& File : Assets)
+		TArray<FString> StagedFiles;
+		IFileManager::Get().FindFilesRecursive(StagedFiles, *ProjectStage.ContentDirectory, TEXT("*"), true, false);
+		for (const FString& File : StagedFiles)
 		{
 			FString Relative = File;
 			if (!FPaths::MakePathRelativeTo(Relative, *(ProjectStage.ContentDirectory + TEXT("/"))) ||

@@ -84,8 +84,8 @@ bool PublishRegistries(TConstArrayView<FMountedResources*> Registrations, FStrin
  * @param Result Supplies the package root and receives names or an error.
  * @param Resources Receives mount leases and the staged registry.
  * @param Budget Original preparation deadline and optional cancellation.
- * @validation Checks the engine backend for container archives and
- * verifies the content belongs to the declared Mod package root.
+ * @validation Checks container visibility and loads the cooked registry.
+ * Asset consumers resolve their own entries when needed.
  * @details PublishRegistries completes successful batches. A failure
  * attempts to roll back mounts. RestartRequired means
  * the process may still contain registrations from this attempt.
