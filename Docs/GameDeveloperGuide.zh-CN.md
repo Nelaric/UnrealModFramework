@@ -44,9 +44,11 @@ ExportMetadata.ConfigureExportModule(this, Target, ConditionalAddModuleDirectory
 
 ## 配置游戏的 Mod 设置
 
-在游戏编辑器的关卡工具栏点 **Mod Logo**：点 **Mod 相关设置**可以打开 **项目设置 → 插件 → Mod Framework**，点 **问题反馈**会跳转到 [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues)。
+在关卡编辑器工具栏的 **Mod Logo** 菜单中，选择 **Mod 相关设置**打开 **项目设置 → Mod Framework → 1. SDK 生成**，选择 **问题反馈**前往 [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues)。
 
-两个设置页的修改都会写进 `Config/DefaultGameMod.ini`。装了发行扩展的话，到 **项目设置 → 插件 → Mod Distribution** 的 **启用的分发平台** 里加上实例名，就能展开 **平台实例设置**做具体配置；把实例名从列表里删掉时，它原来的配置节会保留在文件里。
+**Mod Framework** 栏目按功能分为 **1. SDK 生成**、**2. API 与事件导出**和 **3. 启动与加载**。**实验性**始终排在最后。所有页面的修改都会写入 `Config/DefaultGameMod.ini`。
+
+启用发行扩展后会增加五个页面。在 **4. 分发平台** 的 **启用的分发平台** 中添加实例名，再展开 **平台实例设置**填写参数。移除实例名时保留原有配置节。平台下载开关位于 **5. 获取与安装**。其余三个页面为 **6. 更新与版本**、**7. 配置方案与整合包**和 **8. 联机同步**。
 
 `Config/DefaultGameMod.ini` 负责 `[ModSDK]`、`[ModExportMetadata]` 和 `[ModLoader]`，`ProjectID`、`ProjectVersion` 以及 UE 常规打包配置仍放在 `Config/DefaultGame.ini`。发布 SDK 前先确定好稳定的游戏版本号。下面是可以给 SDK 自定义命名的配置示例：
 
@@ -272,7 +274,7 @@ LoginMode=Auto
 - **Android** 使用原始 ARM64 `.so` 的链接回执，生成 `ModRuntimeRelease.json`。
 - **iOS / iPadOS** 使用执行真机链接的 Mac 产出的链接回执，生成 `modruntimerelease.json`。
 
-生成 SDK 前，游戏开发者可以在 **项目设置 → 插件 → Mod Framework → 实验性** 勾选 **启用跨平台Mod**。默认关闭，作者照常为各目标 Cook 资产。启用后，SDK 自动生成可移植包并包含迁移后的完整源资产。修改后请重新生成 SDK 并构建匹配的游戏。两种方式下，纯程序包都无需 Cook。详见[目标矩阵](Compatibility.zh-CN.md)。
+生成 SDK 前，游戏开发者可以在 **项目设置 → Mod Framework → 实验性** 勾选 **启用跨平台 Mod**。默认关闭，作者照常为各目标 Cook 资产。启用后，SDK 自动生成可移植包并包含迁移后的完整源资产。修改后请重新生成 SDK 并构建匹配的游戏。两种方式下，纯程序包都无需 Cook。详见[目标矩阵](Compatibility.zh-CN.md)。
 
 ## 验证完整发行
 

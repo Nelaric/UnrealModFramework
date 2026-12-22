@@ -51,29 +51,32 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/Packaging/ModPackageFormat.h
 )
 
-# The SDK compiles the same portable wire implementation as the host. Track
-# additions under both source trees without bundling any other host modules.
+# Only the format subtree and the module entry point belong in the author SDK.
+# The host's builders, cache and native package writers stay in the game.
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     set(track_editor_sources CONFIGURE_DEPENDS)
 endif()
-get_filename_component(format_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../Source/Runtime/ModContentFormat" ABSOLUTE)
+get_filename_component(content_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../Source/Runtime/ModContent" ABSOLUTE)
 get_filename_component(compiler_dir
     "${CMAKE_CURRENT_LIST_DIR}/../../../Source/SDK/Templates/DevelopmentEditor/Private/Packaging/ModContentCompiler"
     ABSOLUTE)
-file(GLOB_RECURSE format_sources ${track_editor_sources} RELATIVE "${format_dir}"
-    "${format_dir}/Public/*.h" "${format_dir}/Public/*.inl"
-    "${format_dir}/Private/*.h" "${format_dir}/Private/*.inl" "${format_dir}/Private/*.cpp")
+file(GLOB_RECURSE format_sources ${track_editor_sources} RELATIVE "${content_dir}"
+    "${content_dir}/Public/Format/*.h" "${content_dir}/Public/Format/*.inl"
+    "${content_dir}/Private/Format/*.h" "${content_dir}/Private/Format/*.inl" "${content_dir}/Private/Format/*.cpp")
 file(GLOB_RECURSE compiler_sources ${track_editor_sources} RELATIVE "${compiler_dir}"
     "${compiler_dir}/*.h" "${compiler_dir}/*.inl" "${compiler_dir}/*.cpp")
-list(TRANSFORM format_sources PREPEND "Source/ModContentFormat/")
+list(TRANSFORM format_sources PREPEND "Source/ModContent/")
 list(TRANSFORM compiler_sources PREPEND "Source/DevelopmentEditor/Private/Packaging/ModContentCompiler/")
 list(APPEND development_editor_files
-    Source/ModContentFormat/ModContentFormat.Build.cs
+    Source/ModContent/ModContent.Build.cs
+    Source/ModContent/Private/ModContentModule.cpp
     ${format_sources} ${compiler_sources})
 
 function(development_editor_source_path resource output)
-    if(resource MATCHES "^Source/ModContentFormat/(.+)$")
-        set(resource "../../../../Source/Runtime/ModContentFormat/${CMAKE_MATCH_1}")
+    if(resource STREQUAL "Source/ModContent/ModContent.Build.cs")
+        set(resource "ModContent.Build.cs")
+    elseif(resource MATCHES "^Source/ModContent/(.+)$")
+        set(resource "../../../../Source/Runtime/ModContent/${CMAKE_MATCH_1}")
     elseif(resource STREQUAL "Resources/Icon128.png")
         set(resource "../../../../Resources/Icon128.png")
     elseif(resource STREQUAL "Source/DevelopmentEditor/Private/ModToolbarMenu.h")

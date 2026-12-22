@@ -22,8 +22,8 @@ public:
 	/// Records the development module name selected for the plugin sources.
 	static constexpr char DevelopmentModuleName[] = "DevelopmentEditor";
 
-	/// Shared format module compiled into the author SDK and the host game.
-	static constexpr char ContentFormatModuleName[] = "ModContentFormat";
+	/// The author SDK uses the format subset of the host content module.
+	static constexpr char ContentModuleName[] = "ModContent";
 	/// Contract installed beside the editor plugin that owns the packager.
 	static constexpr char HostContentResource[] = "Resources/HostContentContract.json";
 

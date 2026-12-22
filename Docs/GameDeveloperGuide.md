@@ -44,9 +44,11 @@ This adds a public dependency on `ExportMetadata`, links `ModAPI` and `ModEnv` a
 
 ## Configure Mods for the game
 
-Click the **Mod logo** on the Level Editor toolbar to open **Mod 相关设置** (**Project Settings → Plugins → Mod Framework**) or jump to [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues) via **问题反馈**.
+Click the **Mod logo** on the Level Editor toolbar to open **Mod 相关设置** (**Project Settings → Mod Framework → 1. SDK 生成**) or jump to [GitHub Issues](https://github.com/Nelaric/UnrealModFramework/issues) via **问题反馈**.
 
-Both settings pages write to `Config/DefaultGameMod.ini`. If the distribution extension is enabled, open **Project Settings → Plugins → Mod Distribution**, add an instance name under **启用的分发平台**, and expand **平台实例设置** to configure it. Removing a name from the enabled list leaves its config section untouched.
+The **Mod Framework** category groups SDK generation, API and event exports, and startup and loading. **实验性** is always last. All pages write to `Config/DefaultGameMod.ini`.
+
+The distribution extension adds five pages. Under **4. 分发平台**, add an instance to **启用的分发平台** and expand **平台实例设置** to configure it. Removing a name leaves its config section intact. Enable platform downloads under **5. 获取与安装**. The remaining pages cover updates and versions, profiles and Mod packs, and multiplayer synchronization.
 
 `Config/DefaultGameMod.ini` holds `[ModSDK]`, `[ModExportMetadata]`, and `[ModLoader]`, while `ProjectID`, `ProjectVersion`, and standard UE packaging settings stay in `Config/DefaultGame.ini`. Lock in a stable game version before shipping any SDK. Here is an example naming a custom SDK:
 
@@ -272,7 +274,7 @@ Mobile builds target ARM64 devices only. Run the SDK release tool against the st
 - **Android** uses the link receipt from the original ARM64 `.so` and writes `ModRuntimeRelease.json`.
 - **iOS / iPadOS** uses the link receipt from the Mac that linked the device executable and writes `modruntimerelease.json`.
 
-Before generating the SDK, the game developer can turn on **Project Settings → Plugins → Mod Framework → 实验性 → 启用跨平台Mod**. By default, authors cook assets for each target. Enabling the option builds an SDK that packages portable assets automatically, including their complete migrated sources. Regenerate the SDK and rebuild the matching game after a change. Program-only packages work the same way in both modes. See the [compatibility matrix](Compatibility.md).
+Before generating the SDK, the game developer can turn on **Project Settings → Mod Framework → 实验性 → 启用跨平台 Mod**. By default, authors cook assets for each target. Enabling the option builds an SDK that packages portable assets automatically, including their complete migrated sources. Regenerate the SDK and rebuild the matching game after a change. Program-only packages work the same way in both modes. See the [compatibility matrix](Compatibility.md).
 
 ## Check the end-to-end release
 
