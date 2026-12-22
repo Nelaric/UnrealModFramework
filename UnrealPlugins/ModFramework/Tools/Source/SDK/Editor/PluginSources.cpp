@@ -45,7 +45,7 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 		const std::string_view Contents{reinterpret_cast<const char*>(Resource.Bytes), Resource.Size};
 		// Only a game with a verified content contract can ship the
 		// portable compiler. The author project never supplies this flag.
-		if (!bPortable && (Relative.starts_with("Source/ModContentFormat/") ||
+		if (!bPortable && (Relative.starts_with("Source/ModContent/") ||
 		                   Relative.starts_with("Source/DevelopmentEditor/Private/Packaging/ModContentCompiler/")))
 		{
 			continue;
@@ -63,7 +63,7 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 			                                 : "PrivateDefinitions.Add(\"UMF_WITH_PORTABLE_CONTENT=0\");\r\n\t\t";
 			if (bPortable)
 			{
-				Bindings += "PrivateDependencyModuleNames.AddRange(new[] { \"ModContentFormat\", \"AudioExtensions\", "
+				Bindings += "PrivateDependencyModuleNames.AddRange(new[] { \"ModContent\", \"AudioExtensions\", "
 				            "\"AudioPlatformConfiguration\", \"ImageCore\", \"NavigationSystem\", \"PhysicsCore\", "
 				            "\"RenderCore\", \"RHI\", \"TextureCompressor\" });\r\n\t\t";
 			}
@@ -176,7 +176,7 @@ void AddDevelopmentModules(Json& Descriptor, bool bPortable)
 	if (bPortable)
 	{
 		Modules.push_back(
-		    {{"Name", PluginSources::ContentFormatModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
+		    {{"Name", PluginSources::ContentModuleName}, {"Type", "Runtime"}, {"LoadingPhase", "Default"}});
 	}
 	Modules.push_back(
 	    {{"Name", PluginSources::DevelopmentModuleName}, {"Type", "Editor"}, {"LoadingPhase", "Default"}});
