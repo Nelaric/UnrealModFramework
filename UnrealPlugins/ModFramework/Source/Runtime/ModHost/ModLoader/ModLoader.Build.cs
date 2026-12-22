@@ -74,7 +74,7 @@ public class ModLoader : ModuleRules
 			sdkVersion = configured;
 		}
 		PrivateDefinitions.Add("UMF_AUTHOR_SDK_VERSION=\"" + sdkVersion + "\"");
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "ModContentFormat" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "ModContent" });
 		PrivateDependencyModuleNames.AddRange(
 			new[]
 			{
@@ -83,9 +83,6 @@ public class ModLoader : ModuleRules
 				"PakFile",
 				"RenderCore",
 				"RHI",
-				"ModContentWriter",
-				"ModContentBuilder",
-				"ModContentCache",
 				// Supplies the variant macro and the target-local generated include root.
 				// ModEnv already publishes the build descriptor via ConfigureRuntime.
 				"ExportMetadata",

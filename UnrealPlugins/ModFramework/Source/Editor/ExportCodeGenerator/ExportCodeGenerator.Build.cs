@@ -11,6 +11,6 @@ public class ExportCodeGenerator : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "Projects" });
 		PrivateDependencyModuleNames.AddRange(new[] { "AssetRegistry", "BlueprintIntegration", "ModAPI", "UnrealEd" });
 		PrivateDependencyModuleNames.Add("TargetPlatform");
-		PrivateDependencyModuleNames.AddRange(new[] { "ModContentFormat", "ModLoader", "RenderCore", "RHI" });
+		PrivateDependencyModuleNames.AddRange(new[] { "ModContent", "ModLoader", "RenderCore", "RHI" });
 	}
 }
