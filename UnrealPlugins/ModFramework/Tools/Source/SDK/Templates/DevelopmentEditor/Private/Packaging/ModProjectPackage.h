@@ -28,7 +28,7 @@ struct FProjectModStage
 	TArray<FName> AnimationSources;
 
 	/** @brief Resolve an extension asset to its source path before migration.
-	 * @param Path Project or local Mod path, replaced with the /Game path on success.
+	 * @param Path Project or local Mod path, rewritten under /Game on success.
 	 * @pre PluginName contains the GUID-based name of this Mod.
 	 * @return True for a top-level object in the author project.
 	 */
@@ -75,9 +75,9 @@ bool RunPackagingProcess(const FString& Executable, const FString& Arguments, do
  * @param Roots Saved Blueprint implementations and extension asset packages.
  * @param bHasPrograms True when an empty content set is allowed.
  * @param bPortable Prepare reachable source assets for all platforms.
- * @param OutStage Initialized project identity, populated with migrated packages on success.
+ * @param OutStage Project identity and resulting package mappings.
  * @param OutError Reason for failure.
- * @pre The caller resolved the Mod GUID and plugin name and scanned the saved project.
+ * @pre The caller resolved the Mod identity and scanned the saved project.
  * @validation Requires every reachable package to migrate successfully.
  * @failure The caller owns any partial files in WorkDirectory. Discard
  * OutStage.
