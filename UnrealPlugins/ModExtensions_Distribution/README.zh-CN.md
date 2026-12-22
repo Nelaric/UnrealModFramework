@@ -10,7 +10,7 @@
 
 1. 从同一份发行包或开发导出目录中取出两个插件，分别放到 `<游戏>/Plugins/ModFramework/` 和 `<游戏>/Plugins/ModExtensions_Distribution/`。
 2. 在游戏工程中启用这两个插件，重新构建 Editor 和游戏目标。直接使用 C++ 接口时，在调用方的 `.Build.cs` 中按需添加模块依赖。安装和配置方案用 `ModManagement`，平台请求和账号会话用 `ModDistribution`。
-3. 打开 **项目设置 → 插件 → Mod Distribution**。设置保存在 `Config/DefaultGameMod.ini`，也可以直接编辑该文件。
+3. 打开 **项目设置 → Mod Framework**。在 **4. 分发平台** 中配置平台实例，在 **5. 获取与安装** 中控制平台下载。设置保存在 `Config/DefaultGameMod.ini`，也可以直接编辑该文件。
 
 默认允许手动放置本地 Mod，文件导入跟随这项设置。平台下载默认关闭。只需在游戏中导入和管理本地文件时，可以跳过平台配置。
 
@@ -73,6 +73,6 @@ BaseUrl=https://mods.example.com/releases/
 - **发布 Mod** 时，在 `FModPublishDraft` 中列出 GUID 和版本相同的 `.mod` 文件，以及要发布到的实例。保存草稿只写入本地文件。确认后调用 `UModPublishingLibrary::PublishMod` 提交，部分失败时可用 `RetryFailed` 只重试失败项。
 - **分发作者 SDK** 时，使用 `UModSdkDistributionLibrary::DistributeGameSDK` 将 SDK 发布到受信任的本地或挂载目录。作者工程可以从该目录安装或更新 SDK，并用 `Config/ModSDK.lock.json` 锁定版本。
 
-这两个接口由编辑器模块 `ModPublishing` 提供。项目设置页由 `ModDistributionEditor` 注册。
+这两个接口由编辑器模块 `ModPublishing` 提供。`ModDistributionEditor` 在 **Mod Framework** 栏目下注册五个发行扩展设置页。
 
 [插件总览](../README.zh-CN.md) · [Steam 创意工坊配置示例](../../Docs/GameDeveloperGuide.zh-CN.md#可选的发行扩展) · [完整配置参考](../../Docs/Reference/Configuration.zh-CN.md#发行扩展)

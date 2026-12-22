@@ -20,8 +20,8 @@
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Interfaces/IPluginManager.h"
+#include "ISettingsContainer.h"
 #include "ISettingsModule.h"
-#include "ISettingsSection.h"
 #include "MetadataOptionsExporter.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -37,7 +37,6 @@
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -203,10 +202,7 @@ public:
 	{
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
-		if (auto* Settings = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
-		{
-			Settings->UnregisterSettings(TEXT("Project"), TEXT("Plugins"), TEXT("ModFramework"));
-		}
+		ProjectPages.Reset();
 		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(ReloadHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 		FTSTicker::GetCoreTicker().RemoveTicker(AuthorTickHandle);
@@ -221,18 +217,21 @@ public:
 private:
 	void RegisterProjectSettings()
 	{
-		SettingsObject.Reset(NewObject<UModProjectSettings>());
-		UModSettingsPage* ProjectSettings = SettingsObject.Get();
-		ProjectSettings->LoadSettings();
 		auto& Settings = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
-		if (const auto Section = Settings.RegisterSettings(
-		        TEXT("Project"), TEXT("Plugins"), TEXT("ModFramework"), LOCTEXT("Framework", "Mod Framework"),
-		        LOCTEXT("ModSettingsTip", "配置 Mod SDK、加载和导出选项。修改保存到 Config/DefaultGameMod.ini。"),
-		        ProjectSettings))
-		{
-			Section->OnSelect().BindUObject(ProjectSettings, &UModSettingsPage::LoadSettings);
-			Section->OnSave().BindUObject(ProjectSettings, &UModSettingsPage::SaveSettings);
-		}
+		Settings.GetContainer(TEXT("Project"))
+		    ->DescribeCategory(TEXT("ModFramework"), LOCTEXT("Framework", "Mod Framework"),
+		                       LOCTEXT("FrameworkDescription",
+		                               "配置 Mod 开发、加载和扩展功能。设置保存在 Config/DefaultGameMod.ini。"));
+
+		// UE sorts sections by localized title. Number the regular pages and leave the experimental page last.
+		ProjectPages.Add(*NewObject<UModSDKProjectSettings>(), LOCTEXT("SDK", "1. SDK 生成"),
+		                 LOCTEXT("SDKDescription", "配置提供给 Mod 作者的 SDK 标识和目标平台。"));
+		ProjectPages.Add(*NewObject<UModExportProjectSettings>(), LOCTEXT("Exports", "2. API 与事件导出"),
+		                 LOCTEXT("ExportsDescription", "设置可用于 API 和事件声明的作用域、线程、权限与发布规则。"));
+		ProjectPages.Add(*NewObject<UModLoaderProjectSettings>(), LOCTEXT("Loading", "3. 启动与加载"),
+		                 LOCTEXT("LoadingDescription", "配置游戏启动时如何发现、启用和加载 Mod。"));
+		ProjectPages.Add(*NewObject<UModExperimentalProjectSettings>(), LOCTEXT("Experimental", "实验性"),
+		                 LOCTEXT("ExperimentalDescription", "实验性功能可能发生变化，兼容性和稳定性尚未得到保证。"));
 	}
 
 	void RegisterMenus()
@@ -254,13 +253,14 @@ private:
 		                     FUIAction(FExecuteAction::CreateRaw(this, &FModFrameworkEditorModule::StartBuild),
 		                               FCanExecuteAction::CreateRaw(this, &FModFrameworkEditorModule::CanStartBuild)));
 		Section.AddMenuEntry(TEXT("ModProjectSettings"), LOCTEXT("Settings", "Mod 相关设置"),
-		                     LOCTEXT("SettingsTip", "打开项目设置中的插件 → Mod Framework。"),
+		                     LOCTEXT("SettingsTip", "打开项目设置中的 Mod Framework → SDK 生成。"),
 		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Settings")),
 		                     FExecuteAction::CreateLambda(
 		                         []
 		                         {
 			                         FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"))
-			                             .ShowViewer(TEXT("Project"), TEXT("Plugins"), TEXT("ModFramework"));
+			                             .ShowViewer(TEXT("Project"), TEXT("ModFramework"),
+			                                         UModSDKProjectSettings::StaticClass()->GetFName());
 		                         }));
 		Section.AddMenuEntry(TEXT("ModFeedback"), LOCTEXT("Feedback", "问题反馈"),
 		                     LOCTEXT("FeedbackTip", "在浏览器中打开 UnrealModFramework 的 GitHub Issues 页面。"),
@@ -679,7 +679,7 @@ private:
 		}
 	}
 
-	TStrongObjectPtr<UModProjectSettings> SettingsObject;
+	Mod::Editor::FProjectSettingsPages ProjectPages;
 	FProcHandle Process;
 	TUniquePtr<FMonitoredProcess> AuthorProcess;
 	FTSTicker::FDelegateHandle AuthorTickHandle;

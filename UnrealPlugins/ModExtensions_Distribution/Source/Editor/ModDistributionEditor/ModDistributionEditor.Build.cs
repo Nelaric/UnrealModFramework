@@ -8,7 +8,17 @@ public class ModDistributionEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(
-			new[] { "Core", "CoreUObject", "Engine", "ModDistribution", "ModFrameworkEditor", "Settings" }
+			new[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"ModDistribution",
+				"ModFrameworkEditor",
+				"PropertyEditor",
+				"Slate",
+				"SlateCore",
+			}
 		);
 	}
 }

@@ -227,7 +227,7 @@ Content-only Mods don't need a `Source/` folder. Packaged assets still need a co
 
 ## Install
 
-1. Choose **打包Mod** on the toolbar. The Editor saves the project. For a fixed cook, select the target and confirm the filename and version. When the game developer enables **启用跨平台Mod** while generating the SDK, the same button packages assets without a platform prompt. The author cannot change the mode.
+1. Choose **打包Mod** on the toolbar. The Editor saves the project. For a fixed cook, select the target and confirm the filename and version. When the game developer enables **启用跨平台 Mod** while generating the SDK, the same button packages assets without a platform prompt. The author cannot change the mode.
 2. Open `Saved/PackagedMods/`. Portable and program-only packages use `<project>-<version>.mod`. Fixed cooks use `<project>-<version>-<platform>-<architecture>.mod`. Versioning starts at `1.0.0`. For failures, check `Saved/ModPackaging/<task>/Editor.log` and `Result.json`.
 3. Find the `.mod` at the `artifact` path in `Result.json`. Share the file via a channel the game supports. `sha256` identifies the exact archive. UMF requires no per-release approval, including for cooked content.
 4. Close the game and install through the game's importer or Mods directory (by default: `Mods/` next to the game binary on Windows/Linux, `<UserSettingsDir>/<game project>/Mods/` on packaged macOS, or the game's import flow on mobile). Restart the game process when testing a replacement build.
