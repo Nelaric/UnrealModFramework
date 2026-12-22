@@ -181,6 +181,7 @@ struct FSetting
 
 void VisitFields(const FString& Section, const UStruct& Type, void* Data, TFunctionRef<void(const FSetting&)> Visit)
 {
+	const FString& DefaultSection = Section.IsEmpty() ? Type.GetMetaData(TEXT("ModConfigSection")) : Section;
 	for (TFieldIterator<FProperty> It(&Type); It; ++It)
 	{
 		if (!It->HasAnyPropertyFlags(CPF_Edit) || It->HasAnyPropertyFlags(CPF_EditConst))
@@ -193,10 +194,8 @@ void VisitFields(const FString& Section, const UStruct& Type, void* Data, TFunct
 		{
 			continue;
 		}
-		// A localized display category can still use a stable SDK section.
-		const TCHAR* SectionKey =
-		    It->HasMetaData(TEXT("ModConfigSection")) ? TEXT("ModConfigSection") : TEXT("Category");
-		FSetting Field{Section.IsEmpty() ? It->GetMetaData(SectionKey) : Section, It->GetName(), **It,
+		const FString* Override = It->FindMetaData(TEXT("ModConfigSection"));
+		FSetting Field{Override ? *Override : DefaultSection, It->GetName(), **It,
 		               It->ContainerPtrToValuePtr<void>(Data)};
 		if (Field.IsOverride())
 		{

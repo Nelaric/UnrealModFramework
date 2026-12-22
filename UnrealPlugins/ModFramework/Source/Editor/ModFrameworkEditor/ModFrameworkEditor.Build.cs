@@ -20,6 +20,7 @@ public class ModFrameworkEditor : ModuleRules
 				"ModLoader",
 				"OutputLog",
 				"Projects",
+				"PropertyEditor",
 				"Settings",
 				"Slate",
 				"SlateCore",

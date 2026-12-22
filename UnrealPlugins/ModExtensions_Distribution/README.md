@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md)
 
 1. Copy both plugins from the same release or development export into `<game>/Plugins/ModFramework/` and `<game>/Plugins/ModExtensions_Distribution/`.
 2. Enable both plugins in the game project and rebuild the Editor and game targets. For C++ access, add the modules you use to the calling module's `.Build.cs`. Use `ModManagement` for installations and profiles and `ModDistribution` for provider requests and account sessions.
-3. Open **Project Settings → Plugins → Mod Distribution**. The page saves changes to `Config/DefaultGameMod.ini`. You can also edit this file directly.
+3. Open **Project Settings → Mod Framework**. Configure providers under **4. 分发平台** and enable downloads under **5. 获取与安装**. These pages save changes to `Config/DefaultGameMod.ini`. You can also edit this file directly.
 
 Manual placement of local Mods is enabled by default. File imports follow the same setting unless overridden. Platform downloads are off by default. You can skip provider setup if the game only needs local imports and installation management.
 
@@ -73,6 +73,6 @@ Connect the game's search and download controls to the GameInstance's `UModAcqui
 - **Mod releases** — List the `.mod` files for one GUID and version and the destination instances in an `FModPublishDraft`. Saving a draft only writes a local file. Call `UModPublishingLibrary::PublishMod` to submit it. If some uploads fail, use `RetryFailed` to retry just those files.
 - **Author SDKs** — Use `UModSdkDistributionLibrary::DistributeGameSDK` to publish an SDK to a trusted local or mounted directory. Author projects can install or update the SDK from that directory and pin versions in `Config/ModSDK.lock.json`.
 
-The `ModPublishing` Editor module provides both APIs. `ModDistributionEditor` registers the project settings page.
+The `ModPublishing` Editor module provides both APIs. `ModDistributionEditor` registers the five distribution pages under **Mod Framework**.
 
 [Plugin overview](../README.md) · [Steam Workshop configuration](../../Docs/GameDeveloperGuide.md#optional-distribution-extension) · [Configuration reference](../../Docs/Reference/Configuration.md#distribution-extension)

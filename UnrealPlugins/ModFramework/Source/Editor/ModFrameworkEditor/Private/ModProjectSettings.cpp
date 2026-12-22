@@ -4,7 +4,17 @@
  */
 #include "ModProjectSettings.h"
 
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "IDetailCustomization.h"
+#include "IDetailPropertyRow.h"
+#include "ISettingsModule.h"
+#include "ISettingsSection.h"
 #include "ModExportMetadataOptions.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
+#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "ModProjectSettings"
 
@@ -59,7 +69,7 @@ bool IsSDKVersion(const FString& Version)
 
 } // namespace
 
-FText UModProjectSettings::ValidateSettings() const
+FText UModSDKProjectSettings::ValidateSettings() const
 {
 	if (!IsSDKName(PluginName) || !IsSDKName(NativeNamespace) ||
 	    PluginName.Equals(TEXT("ModDevelopmentSDKEditor"), ESearchCase::IgnoreCase))
@@ -74,7 +84,7 @@ FText UModProjectSettings::ValidateSettings() const
 	return FText::GetEmpty();
 }
 
-void UModProjectSettings::OnSettingsLoaded()
+void UModExportProjectSettings::OnSettingsLoaded()
 {
 	using namespace Mod::ExportMetadata;
 	// The export reader distinguishes absent options from deliberately cleared lists.
@@ -83,6 +93,123 @@ void UModProjectSettings::OnSettingsLoaded()
 	APIPermissions = FOptions::Load(EOptionKind::APIPermission);
 	EventSourceScopes = FOptions::Load(EOptionKind::EventSourceScope);
 	EventPublishRules = FOptions::Load(EOptionKind::EventPublishRule);
+}
+
+namespace Mod::Editor
+{
+namespace
+{
+// Extensions own their objects. The layout only borrows them while they are registered.
+TArray<TWeakObjectPtr<UModSettingsPage>> RegisteredExperiments;
+
+/// Adds optional groups alongside the framework's native experimental properties.
+class FExperimentalDetails final : public IDetailCustomization
+{
+public:
+	void CustomizeDetails(IDetailLayoutBuilder& Builder) override
+	{
+		for (const auto& Experiment : RegisteredExperiments)
+		{
+			if (UModSettingsPage* Group = Experiment.Get())
+			{
+				AddGroup(Builder, Group);
+			}
+		}
+	}
+
+private:
+	static void AddGroup(IDetailLayoutBuilder& Builder, UModSettingsPage* Group)
+	{
+		// External objects have no section of their own to receive the settings editor's save event.
+		const auto Save = FSimpleDelegate::CreateWeakLambda(Group, [Group] { Group->SaveSettings(); });
+		for (TFieldIterator<FProperty> Field(Group->GetClass()); Field; ++Field)
+		{
+			if (!Field->HasAnyPropertyFlags(CPF_Edit))
+			{
+				continue;
+			}
+			auto& Category = Builder.EditCategory(FName(*Field->GetMetaData(TEXT("Category"))));
+			if (auto* Row = Category.AddExternalObjectProperty({Group}, Field->GetFName()))
+			{
+				if (const auto Handle = Row->GetPropertyHandle())
+				{
+					Handle->SetOnPropertyValueChanged(Save);
+					Handle->SetOnChildPropertyValueChanged(Save);
+				}
+			}
+		}
+	}
+};
+} // namespace
+
+void FProjectSettingsPages::Add(UModSettingsPage& Page, const FText& Title, const FText& Description)
+{
+	Pages.Emplace(&Page);
+	Page.LoadSettings();
+	auto& Settings = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
+	if (const auto Section = Settings.RegisterSettings(TEXT("Project"), TEXT("ModFramework"),
+	                                                   Page.GetClass()->GetFName(), Title, Description, &Page))
+	{
+		Section->OnSelect().BindUObject(&Page, &UModSettingsPage::LoadSettings);
+		Section->OnSave().BindUObject(&Page, &UModSettingsPage::SaveSettings);
+	}
+}
+
+void FProjectSettingsPages::AddExperimental(UModSettingsPage& Group)
+{
+	ExperimentalGroups.Emplace(&Group);
+	Group.LoadSettings();
+	auto& Editor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	if (RegisteredExperiments.IsEmpty())
+	{
+		Editor.RegisterCustomClassLayout(
+		    UModExperimentalProjectSettings::StaticClass()->GetFName(),
+		    FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FExperimentalDetails>(); }));
+	}
+	RegisteredExperiments.Add(&Group);
+	Editor.NotifyCustomizationModuleChanged();
+}
+
+void FProjectSettingsPages::Reset()
+{
+	if (auto* Settings = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
+	{
+		for (const auto& Page : Pages)
+		{
+			Settings->UnregisterSettings(TEXT("Project"), TEXT("ModFramework"), Page->GetClass()->GetFName());
+		}
+	}
+	Pages.Reset();
+
+	if (ExperimentalGroups.IsEmpty())
+	{
+		return;
+	}
+	for (const auto& Group : ExperimentalGroups)
+	{
+		RegisteredExperiments.Remove(Group.Get());
+	}
+	if (auto* Editor = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+	{
+		if (RegisteredExperiments.IsEmpty())
+		{
+			Editor->UnregisterCustomClassLayout(UModExperimentalProjectSettings::StaticClass()->GetFName());
+		}
+		Editor->NotifyCustomizationModuleChanged();
+	}
+	ExperimentalGroups.Reset();
+}
+} // namespace Mod::Editor
+
+void UModExperimentalProjectSettings::OnSettingsLoaded()
+{
+	for (const auto& Experiment : Mod::Editor::RegisteredExperiments)
+	{
+		if (UModSettingsPage* Group = Experiment.Get())
+		{
+			Group->LoadSettings();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
