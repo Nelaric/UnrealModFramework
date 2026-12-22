@@ -20,7 +20,9 @@ struct FModConvenienceValue
 	TArray<uint8> Bytes;
 };
 
-/// The payload is a complete UE save, including the original save class and custom versions.
+/** @brief The payload is a complete UE save, including the original save
+ * class and custom versions.
+ */
 UCLASS()
 class UModConvenienceSave final : public USaveGame
 {

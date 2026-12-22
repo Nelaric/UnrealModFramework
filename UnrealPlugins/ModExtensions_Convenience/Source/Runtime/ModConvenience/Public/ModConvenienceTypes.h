@@ -10,15 +10,22 @@
 
 namespace Mod::Convenience
 {
-/// Deduces the asset class for both raw and reflected strong UE pointers.
+/** @brief Deduces the asset class for both raw and reflected strong UE
+ * pointers.
+ * @tparam T Type being identified or unwrapped.
+ */
 template <class T> struct TAsset;
-/// Raw UObject pointer specialization.
+/** @brief Raw UObject pointer specialization.
+ * @tparam T Type being identified or unwrapped.
+ */
 template <class T> struct TAsset<T*>
 {
 	/// Native class of the referenced asset.
 	using Type = T;
 };
-/// Reflected UObject pointer specialization.
+/** @brief Reflected UObject pointer specialization.
+ * @tparam T Type being identified or unwrapped.
+ */
 template <class T> struct TAsset<TObjectPtr<T>>
 {
 	/// Native class of the referenced asset.
@@ -27,7 +34,11 @@ template <class T> struct TAsset<TObjectPtr<T>>
 /// Removes the pointer wrapper from an asset declaration.
 template <class T> using TAssetClass = typename TAsset<T>::Type;
 
-/// Identifies a native type consistently across callers in the same build without C++ RTTI.
+/** @brief Identifies a native type consistently across callers in the same
+ * build without C++ RTTI.
+ * @tparam T Type being identified or unwrapped.
+ * @return Stable text for the lifetime of this build.
+ */
 template <class T> const TCHAR* TypeName()
 {
 #if defined(_MSC_VER)
@@ -38,7 +49,10 @@ template <class T> const TCHAR* TypeName()
 	return *Name;
 }
 
-/// Identifies native types even when they do not have a UClass.
+/** @brief Identifies native types even when they do not have a UClass.
+ * @tparam T Type being identified or unwrapped.
+ * @return Shared lookup key for this native type.
+ */
 template <class T> FName TypeKey()
 {
 	static const FName Key(TypeName<T>());
@@ -49,20 +63,39 @@ template <class T> FName TypeKey()
 using FMemberAction = TFunction<void(UObject&)>;
 
 /** @brief Subscribe an existing field to the selected World content.
- * @details Member is an identity only, never dereferenced. Rebinding a member
- * restores its original state first. Install returns a per-owner undo action.
+ * @details Member is an identity only, never dereferenced. Rebinding a
+ * member restores its original state first. Install returns a per-owner
+ * undo action.
+ * @param Member Address identifying a field on the owner.
+ * @param Owner Object whose lifetime bounds the registration.
+ * @param Id Logical identifier within the current World.
+ * @param Install Applies a selection and returns its undo operation.
+ * @return True when the field is subscribed.
  */
 MODCONVENIENCE_API bool BindMember(UObject* Owner, const void* Member, FName Id,
                                    TFunction<FMemberAction(UObject&)> Install);
 
-/// Drops one member subscription and restores the original value if still bound.
+/** @brief Drops one member subscription and restores the original value if
+ * still bound.
+ * @param Member Address identifying a field on the owner.
+ * @param Owner Object whose lifetime bounds the registration.
+ * @return True when the subscription existed.
+ */
 MODCONVENIENCE_API bool UnbindMember(UObject* Owner, const void* Member);
 } // namespace Mod::Convenience
 
 namespace Mod
 {
-/// Stops a persistent resource or data binding. The owner must still be live.
-template <class Owner, class Declaring, class Value> bool UnbindContent(Owner* Object, Value Declaring::* Field)
+/** @brief Stops a persistent resource or data binding. The owner must still
+ * be live.
+ * @tparam Owner UObject class owning the field or callback.
+ * @tparam Declaring Class declaring the member.
+ * @tparam Value Type of the bound field.
+ * @param Object Live owner of the member.
+ * @param Field Pointer to the member on the owning object.
+ * @return True if this field had a binding.
+ */
+template <class Owner, class Declaring, class Value> bool UnbindContent(Owner* Object, Value Declaring::*Field)
 {
 	return IsInGameThread() && IsValid(Object) && Field && Convenience::UnbindMember(Object, &(Object->*Field));
 }

@@ -112,9 +112,17 @@ struct FWorldState
 	UObject* Load(FName Package, bool bClass);
 };
 
-/// Creates a state lazily, even when the core World is not yet ready.
+/** @brief Creates a state lazily, even when the core World is not yet
+ * ready.
+ * @param Context Live object identifying the calling World.
+ * @return The World state, or empty during shutdown.
+ */
 TSharedPtr<FWorldState> StateFor(const UObject* Context);
-/// Host-side conveniences never hand native pointers to Mod receivers.
+/** @brief Host-side conveniences never hand native pointers to Mod
+ * receivers.
+ * @param Context Live object identifying the calling World.
+ * @return True for a live game-owned object.
+ */
 bool IsHost(const UObject* Context);
 FString SaveNamespace(const UObject* Context);
 void StartNetworking();
