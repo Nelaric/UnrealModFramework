@@ -43,6 +43,8 @@ namespace
 {
 using PackageWire::MaxManifestSize;
 
+constexpr TCHAR InvalidExtensionInput[] = TEXT("Invalid extension manifest, SDK contract, or asset path.");
+
 FString FullPath(const FString& Path)
 {
 	FString Result = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
@@ -411,7 +413,7 @@ bool ReadModInputs(const FString& Filename, const FGuid& Self, TSharedPtr<FJsonO
 {
 	if (!ReadExtensionManifest(Filename, Self, Extensions, Assets))
 	{
-		Error = TEXT("Invalid extension manifest: ") + Filename;
+		Error = InvalidExtensionInput;
 		return false;
 	}
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -654,7 +656,7 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		if (!ProjectStage.ResolveSourcePath(Asset.Path))
 		{
-			return Fail(TEXT("Invalid extension asset path: ") + Asset.Path);
+			return Fail(InvalidExtensionInput);
 		}
 		Roots.Add(FName(*FPackageName::ObjectPathToPackageName(Asset.Path)));
 	}
@@ -686,14 +688,14 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	{
 		if (!ProjectStage.RemapObjectPath(Asset.Path))
 		{
-			return Fail(TEXT("Could not remap extension asset: ") + Asset.Path);
+			return Fail(InvalidExtensionInput);
 		}
 		Asset.Entry->SetStringField(Asset.Key, Asset.Path);
 	}
 	if (!Adapters.Bind(ProjectStage.MigratedPackages, Implementations, Extensions, Failure) ||
 	    (Extensions && !ValidateExtensionContracts(*Extensions, *Settings)))
 	{
-		return Fail(Failure.IsEmpty() ? TEXT("Invalid extension manifest, SDK contract, or asset path.") : Failure);
+		return Fail(Failure.IsEmpty() ? InvalidExtensionInput : Failure);
 	}
 	// Publish declarations before resolving imports. Mutually dependent authors can exchange contracts
 	// before either side has produced a complete executable.
