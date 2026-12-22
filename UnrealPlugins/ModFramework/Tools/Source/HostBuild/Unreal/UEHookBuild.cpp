@@ -43,6 +43,32 @@ namespace
 {
 constexpr std::string_view UBTEntry = "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
 
+/// Removes generated unity objects left by an in-place bootstrap build.
+/// The bootstrap UHT pass shares every intermediate path with the normal
+/// build, so a later aggregation must not link objects from two generations.
+void InvalidateGeneratedObjects(const UEHookTarget& Target)
+{
+	const fs::path Root =
+	    Target.Project.parent_path() / "Intermediate" / "Build" / Target.Platform / Target.Architecture;
+	std::error_code Error;
+	if (!fs::is_directory(Root, Error))
+	{
+		return;
+	}
+	for (auto It = fs::recursive_directory_iterator(Root, fs::directory_options::skip_permission_denied, Error);
+	     !Error && It != fs::recursive_directory_iterator(); It.increment(Error))
+	{
+		const std::string Name = Path::PathToUtf8(It->path().filename());
+		if (!It->is_regular_file() || !Name.starts_with("Module.") || Name.find(".gen.") == std::string::npos ||
+		    It->path().extension() != ".obj")
+		{
+			continue;
+		}
+		std::error_code RemoveError;
+		fs::remove(It->path(), RemoveError);
+	}
+}
+
 struct HookSnapshot
 {
 	std::string MapHash;
@@ -335,6 +361,7 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 		// A bootstrap UHT run skips MHT; never let it replace the outer makefile.
 		Export.emplace_back("-NoUBTMakefiles");
 		UBT.Run(Export, "bootstrap build");
+		InvalidateGeneratedObjects(Target);
 		return;
 	}
 
