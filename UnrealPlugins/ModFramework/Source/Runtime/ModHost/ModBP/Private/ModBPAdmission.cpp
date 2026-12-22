@@ -4,12 +4,8 @@
 #include "ModServiceLibrary.h"
 #include "ModReflectedService.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "Blueprint/BlueprintSupport.h"
 #include "Engine/BlueprintGeneratedClass.h"
-#include "Misc/PackageName.h"
 #include "ModBehavior.h"
-#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
@@ -20,72 +16,6 @@ namespace
 bool Equal(const FString& Left, const FString& Right)
 {
 	return Left.Equals(Right, ESearchCase::CaseSensitive);
-}
-
-bool RegistryMatches(IAssetRegistry& Registry, FName Package, const FString& Entry, const UClass& Parent)
-{
-	TArray<FAssetData> Assets;
-	Registry.GetAssetsByPackageName(Package, Assets, true);
-	for (const FAssetData& Asset : Assets)
-	{
-		if (Asset.IsRedirector())
-		{
-			return false;
-		}
-		FString Generated;
-		if (Asset.GetTagValue(FBlueprintTags::GeneratedClassPath, Generated))
-		{
-			Generated = FPackageName::ExportTextPathToObjectPath(Generated);
-		}
-		else if (Asset.AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName())
-		{
-			// Cooked registries can name the generated class directly.
-			Generated = Asset.GetSoftObjectPath().ToString();
-		}
-		if (!Equal(Generated, Entry))
-		{
-			continue;
-		}
-		FString Direct, Native;
-		uint32 Flags = 0;
-		Asset.GetTagValue(FBlueprintTags::ClassFlags, Flags);
-		return (Flags & (CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Native)) == 0 &&
-		       Asset.GetTagValue(FBlueprintTags::ParentClassPath, Direct) &&
-		       Equal(FPackageName::ExportTextPathToObjectPath(Direct), Parent.GetPathName()) &&
-		       (!Asset.GetTagValue(FBlueprintTags::NativeParentClassPath, Native) ||
-		        Equal(FPackageName::ExportTextPathToObjectPath(Native), Parent.GetPathName()));
-	}
-	return false;
-}
-
-// Registry dependencies are an early rejection filter. Some cooked registries
-// omit dependency edges, so an empty list cannot prove isolation.
-bool CheckDependencies(IAssetRegistry& Registry, const Env::FProgramAssets& Package, FName Root, FString& Error)
-{
-	TSet<FName> Seen;
-	TArray<FName> Pending{Root};
-	Seen.Add(Root);
-	while (!Pending.IsEmpty())
-	{
-		TArray<FName> Dependencies;
-		Registry.GetDependencies(Pending.Pop(), Dependencies);
-		for (const FName Name : Dependencies)
-		{
-			if (Name == TEXT("/Script/CoreUObject") || Name == TEXT("/Script/Engine") ||
-			    Name == TEXT("/Script/ModEnv") || Name == TEXT("/Script/GameExport") || Seen.Contains(Name))
-			{
-				continue;
-			}
-			if (!Package.PackageNames.Contains(Name))
-			{
-				Error = TEXT("Unapproved Blueprint package dependency: ") + Name.ToString();
-				return false;
-			}
-			Seen.Add(Name);
-			Pending.Add(Name);
-		}
-	}
-	return true;
 }
 
 bool AllowFunction(const UFunction& Function, const UClass& Implementation)
@@ -181,29 +111,6 @@ bool MatchesOverrides(TConstArrayView<FOverride> Overrides, TConstArrayView<Env:
 	return true;
 }
 
-bool AdmitEntry(const Env::FProgramAssets& Package, const Env::FClassDesc& Description, FString& OutError)
-{
-	const UClass* Parent = Env::FindParent(Description.ParentTypeId, Description.Scope);
-	const FString& Entry = Description.Entry;
-	FString Asset, ClassName;
-	if (!Parent || Package.PackageRoot.IsEmpty() ||
-	    !Entry.StartsWith(Package.PackageRoot, ESearchCase::CaseSensitive) ||
-	    !Entry.Split(TEXT("."), &Asset, &ClassName) || !FPackageName::IsValidLongPackageName(Asset) ||
-	    !Equal(ClassName, FPackageName::GetShortName(Asset) + TEXT("_C")) ||
-	    !Package.PackageNames.Contains(FName(*Asset)))
-	{
-		OutError = TEXT("Unknown SDK parent or noncanonical Blueprint entry: ") + Entry;
-		return false;
-	}
-	auto* Module = FModuleManager::LoadModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	if (!Module || !RegistryMatches(Module->Get(), FName(*Asset), Entry, *Parent))
-	{
-		OutError = TEXT("Missing or incompatible Blueprint registry record: ") + Entry;
-		return false;
-	}
-	return CheckDependencies(Module->Get(), Package, FName(*Asset), OutError);
-}
-
 bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FString& OutError)
 {
 	const auto* Parent = Env::FindParent(Description.ParentTypeId, Description.Scope);
@@ -212,10 +119,13 @@ bool PrepareClass(const Env::FClassDesc& Description, FPreparedClass& Out, FStri
 		OutError = TEXT("Blueprint SDK parent is unavailable: ") + Description.ParentTypeId;
 		return false;
 	}
-	// Only admitted paths reach the loader. Never instantiate an asset to
-	// discover whether it belongs to the published SDK.
 	TStrongObjectPtr<UClass> Class(LoadClass<UObject>(nullptr, *Description.Entry, nullptr, LOAD_NoRedirects));
-	if (!IsValid(Class.Get()) || !Equal(Class->GetPathName(), Description.Entry) || Class->GetSuperClass() != Parent ||
+	if (!IsValid(Class.Get()))
+	{
+		OutError = TEXT("Could not load Blueprint implementation: ") + Description.Entry;
+		return false;
+	}
+	if (!Equal(Class->GetPathName(), Description.Entry) || Class->GetSuperClass() != Parent ||
 	    !Cast<UBlueprintGeneratedClass>(Class.Get()))
 	{
 		OutError = TEXT("Blueprint does not directly extend its declared SDK parent: ") + Description.Entry;

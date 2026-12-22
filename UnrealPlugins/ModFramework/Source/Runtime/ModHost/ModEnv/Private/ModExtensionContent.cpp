@@ -41,11 +41,6 @@ FName SlotGrant(FName Slot)
 	return FName(TEXT("Content.") + Slot.ToString());
 }
 
-bool IsCookedAsset(const FMountedPackage& Package, const FSoftObjectPath& Path)
-{
-	return Package.PackageNames.Contains(Path.GetLongPackageFName());
-}
-
 const FCandidate* Choose(TArray<FCandidate>& Candidates, const FString* Override)
 {
 	Candidates.Sort(
@@ -166,8 +161,7 @@ bool FModExtensionWorld::ResolveContent(FString& Error)
 			    Slot && (Entry.Action == EContentAction::Provide ? Slot->bAllowProvide && !bHasDefault
 			             : bDisabled                             ? Slot->bAllowDisable
 			                         : Slot->bAllowReplace && (bHasDefault || bHasDependencySource));
-			if (!bActionAllowed || !HasGrant(Package.ModId, SlotGrant(Entry.Slot)) ||
-			    (!bDisabled && !IsCookedAsset(Package, Entry.Asset)))
+			if (!bActionAllowed || !HasGrant(Package.ModId, SlotGrant(Entry.Slot)))
 			{
 				Error = Package.ModId + TEXT(": invalid or unauthorized content candidate ") + DescribeKey(Key);
 				return false;
@@ -410,7 +404,7 @@ bool FModExtensionWorld::PreparePatches(FString& Error)
 			const FContentKey DataKey(Patch.Anchor, Patch.DataId);
 			const FSoftObjectPath Path = PatchAssetPath(Patch);
 			if ((!Patch.ConflictKey.IsNone() && Conflicts.Contains(Key)) ||
-			    (!Patch.DataId.IsNone() && DataKeys.Contains(DataKey)) || !IsCookedAsset(Package, Path))
+			    (!Patch.DataId.IsNone() && DataKeys.Contains(DataKey)))
 			{
 				Error = Package.ModId + TEXT(": conflicting or invalid Patch ") + Patch.Id.ToString();
 				return false;

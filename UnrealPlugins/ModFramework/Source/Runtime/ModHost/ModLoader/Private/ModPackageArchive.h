@@ -52,15 +52,6 @@ struct FNativeContainer
 	FString TocPath;
 };
 
-/// Class relationships derived from export indices before reading tags.
-struct FGeneratedClassBinding
-{
-	/// Direct superclass, in this Mod or in the installed host.
-	FString Parent;
-	/// Native class that serializes the generated class object.
-	FString Metaclass;
-};
-
 /// The required class and optional proof for an unregistered export.
 struct FHostObjectImport
 {
@@ -97,8 +88,6 @@ struct FPreparedPackage
 	TSet<FString> HostPackages;
 	/// Typed hard imports only. Soft dependencies remain package names.
 	TMap<FString, FHostPackageImports> HostObjectImports;
-	/// Generated class paths and their graph-defined parent bindings.
-	TMap<FString, FGeneratedClassBinding> GeneratedClasses;
 	/// Cache root of the selected platform's staged content.
 	FString StageRoot;
 	/// Relative Unreal content prefix checked when inspecting containers.

@@ -8,6 +8,6 @@ public class ModBP : ModuleRules
 	{
 		ModEnv.RegisterAuthoring(this, "Blueprint", "Authoring", "Mod::Editor::FBlueprintAuthoring");
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "AssetRegistry", "ModEnv" });
+		PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModEnv" });
 	}
 }
