@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // ModEnv coordinates the game contract, executor lifetime and per-scope receivers for a pinned Mod.
 #include "ModEnvironmentHost.h"
+#include "ModEnvironmentAssets.h"
 #include "ModSdkCallFrame.h"
 
 #include "Engine/GameInstance.h"
@@ -211,7 +212,8 @@ bool AdmitExecutors(const Loader::FMountedPackage& Package, FString& Error)
 		}
 	}
 	const auto Files = BorrowFiles(Package);
-	const Env::FProgramView Program{Package.ModId, Classes, Files, {Package.PackageRoot, {}}};
+	const Env::FProgramView Program{
+	    Package.ModId, Classes, Files, {Package.PackageRoot, {}, Package.AssetReferences.Entries}};
 	return Env::Private::ValidatePrograms(Program, Error);
 }
 
@@ -224,6 +226,11 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
                        const TOptional<TSet<FName>>& Grants, FString& Error)
 {
 	Package = Lease;
+	SharedAssets = MakeShared<FModAssetAccess>();
+	if (!SharedAssets->Activate(Lease->AssetReferences, {}, Error))
+	{
+		return false;
+	}
 	TArray<FDefinition> Definitions;
 	FGeneratedRegistration::DescribeAll(Definitions);
 	for (const auto& Implementation : Lease->Implementations)
@@ -245,8 +252,8 @@ bool FModProgram::Open(TSharedRef<const Loader::FMountedPackage> Lease, API::FRe
 	}
 	const auto Files = BorrowFiles(*Lease);
 	const auto Notice = DescribeLoad(*Lease);
-	return Environment.Open({Lease->ModId, Classes, Files, {Lease->PackageRoot, Lease->PackageNames}, &Notice}, *this,
-	                        Error);
+	const Env::FProgramAssets Assets{Lease->PackageRoot, Lease->PackageNames, Lease->AssetReferences.Entries};
+	return Environment.Open({Lease->ModId, Classes, Files, Assets, &Notice}, *this, Error);
 }
 
 bool FModProgram::IsSubscriptionActive(const Env::FEventSubscription& Subscription) const
@@ -321,6 +328,7 @@ bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TA
 	}
 	for (auto& Info : Activated)
 	{
+		auto Assets = MakeShared<FModAssetAccess>();
 		UObject* Owner = nullptr;
 		if (Info.Class.Entry.StartsWith(TEXT("/")))
 		{
@@ -338,20 +346,13 @@ bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TA
 			// A VM only sees an opaque instance ID. UE registration tables still require an owner.
 			Owner = NewObject<UModEnvironmentOwner>(&Outer);
 		}
-		if (auto* Instance = Cast<UModInstance>(Owner))
+		TStrongObjectPtr<UObject> IdentityOwner(Owner);
+		if (!Owner || !Assets->Activate(Package->AssetReferences, Info.Class.ClassId, Error))
 		{
-			if (Scope == Env::EScope::World)
+			if (!Owner)
 			{
-				UModInstance::SetExtensionWorld(*Instance, *CastChecked<UWorld>(&Outer), Package->ModId);
+				Error = Info.Class.ClassId + TEXT(": missing or ambiguous activated receiver.");
 			}
-			else
-			{
-				Instance->SetExtensionGameInstance(Package->ModId);
-			}
-		}
-		if (!Owner)
-		{
-			Error = Info.Class.ClassId + TEXT(": missing or ambiguous activated receiver.");
 			for (auto& Entry : Out)
 			{
 				if (auto* Identity = Cast<UModInstance>(Entry.Owner.Get()))
@@ -364,8 +365,20 @@ bool FModProgram::Activate(Env::EScope Scope, uint64 ScopeId, UObject& Outer, TA
 			Environment.Deactivate(Scope, ScopeId);
 			return false;
 		}
+		if (auto* Instance = Cast<UModInstance>(Owner))
+		{
+			if (Scope == Env::EScope::World)
+			{
+				UModInstance::SetExtensionWorld(*Instance, *CastChecked<UWorld>(&Outer), Package->ModId);
+			}
+			else
+			{
+				Instance->SetExtensionGameInstance(Package->ModId);
+			}
+		}
 		auto& Entry = Out.AddDefaulted_GetRef();
-		Entry.Owner.Reset(Owner);
+		Entry.Owner = MoveTemp(IdentityOwner);
+		Entry.Assets = MoveTemp(Assets);
 		Entry.Info = MoveTemp(Info);
 	}
 	return true;
@@ -396,6 +409,27 @@ bool FModProgram::NotifyStarted(FString& Error)
 
 void FModProgram::StopWorld(uint64 ScopeId)
 {
+	for (const auto& Receiver : Persistent)
+	{
+		// A persistent receiver survives this World. Drop its VM closures too,
+		// without invoking a user completion after the World has closed.
+		for (uint64 Ticket : Receiver.Assets->CancelWorld(ScopeId))
+		{
+			const uint64 Result[] = {Ticket, MAX_uint64};
+			const Env::FCall Call{TEXT("AssetCancelled"),
+			                      TEXT("umf.asset.v1"),
+			                      TEXT("Asset"),
+			                      {reinterpret_cast<const uint8*>(Result), sizeof(Result)}};
+			FModCallFrame Frame{Receiver, nullptr, {}, Call, {}};
+			Frame.bAssetDelivery = true;
+			Env::FReply Reply;
+			FString Error;
+			if (!Dispatch(Frame, Reply, Error))
+			{
+				UE_LOG(LogModExtensionHost, Warning, TEXT("Asset cancellation failed: %s"), *Error);
+			}
+		}
+	}
 	Environment.Deactivate(Env::EScope::World, ScopeId);
 }
 
@@ -427,6 +461,7 @@ void FModProgram::Close()
 	}
 	Persistent.Reset();
 	Environment.Close();
+	SharedAssets.Reset();
 	Classes.Reset();
 	Package.Reset();
 }

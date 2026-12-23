@@ -1099,6 +1099,7 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FAuthorSer
 		OutSources.IncludeDirectories.AddUnique(OutSources.Generated);
 		OutSources.IncludeDirectories.AddUnique(OutSources.SDKHeaders);
 		GenerateReflection(Selected, OutSources, Services);
+		OutSources.AssetSources = MoveTemp(Selected);
 		return true;
 	}
 	catch (const std::exception& Error)
@@ -1106,6 +1107,105 @@ bool PrepareModNativeSources(const FString& SDK, const FString& Work, FAuthorSer
 		OutSources = {};
 		OutInventory.SetNum(InitialInventory);
 		OutError = UTF8_TO_TCHAR(Error.what());
+		return false;
+	}
+}
+
+bool CollectNativeAssetReferences(const FString& SDK, const FModNativeSources& Native, FAssetReferences& Out,
+                                  FString& Error)
+{
+	try
+	{
+		TArray<FString> Files = Native.AssetSources;
+		if (Native.Root.IsEmpty())
+		{
+			const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+			Files = FindModuleSources(Root / TEXT("Source"), SDK / TEXT("Native/Include/SDK/Public"));
+			IFileManager::Get().FindFilesRecursive(Files, *(Root / TEXT("Native")), TEXT("*"), true, false);
+		}
+		for (const FString& File : Files)
+		{
+			if (!IsSource(File))
+			{
+				continue;
+			}
+			const auto Lexed = Tokenize(ReadSource(File));
+			const auto& Tokens = Lexed.Tokens;
+			const FString Empty;
+			auto At = [&](int32 I) -> const FString& { return Tokens.IsValidIndex(I) ? Tokens[I].Value : Empty; };
+			FString Owner;
+			int32 Depth = 0;
+			for (int32 I = 0; I < Tokens.Num(); ++I)
+			{
+				const FString& Name = At(I);
+				if (!Depth && Name == TEXT("class"))
+				{
+					const FString Id = TEXT("cpp:") + At(I + 1 + Native.ModuleAPIMacros.Contains(At(I + 1)));
+					if (Native.Implementations.ContainsByPredicate(
+					        [&](const auto& Item) { return Item->AsObject()->GetStringField(TEXT("classId")) == Id; }))
+					{
+						Owner = Id;
+					}
+				}
+				Depth += (Name == TEXT("{")) - (Name == TEXT("}"));
+				if (!Depth && (Name == TEXT("}") || Name == TEXT(";")))
+				{
+					Owner.Reset();
+				}
+				const int32 TypeIndex = I + 2 + (At(I + 2) == TEXT("class"));
+				if ((Name != TEXT("TModObjectRef") && Name != TEXT("TModSoftObjectRef") &&
+				     Name != TEXT("TModClassRef") && Name != TEXT("TModSoftClassRef")) ||
+				    At(I + 1) != TEXT("<") || !IsIdentifier(At(TypeIndex)) || At(TypeIndex + 1) != TEXT(">"))
+				{
+					continue;
+				}
+				int32 J = TypeIndex + 2;
+				const bool bField = IsIdentifier(At(J));
+				J += bField;
+				const bool bAssign = At(J) == TEXT("=");
+				J += bAssign;
+				const bool bBrace = At(J) == TEXT("{");
+				const bool bParen = At(J) == TEXT("(");
+				if (!bAssign && !bBrace && !bParen)
+				{
+					continue;
+				}
+				J += bBrace || bParen;
+				const bool bText = At(J) == TEXT("TEXT") && At(J + 1) == TEXT("(");
+				J += bText ? 2 : 0;
+				if (At(J) == TEXT("}") || At(J) == TEXT(")") || (bField && bParen && !At(J).StartsWith(TEXT("\""))))
+				{
+					continue;
+				}
+				const auto& Literal = At(J++);
+				FAssetReference Ref;
+				Ref.Type = At(TypeIndex);
+				if (Ref.Type.Len() > 1 && (Ref.Type[0] == 'U' || Ref.Type[0] == 'A') && FChar::IsUpper(Ref.Type[1]))
+				{
+					Ref.Type.RightChopInline(1);
+				}
+				Ref.bClass = Name.EndsWith(TEXT("ClassRef"));
+				Ref.bSoft = Name.StartsWith(TEXT("TModSoft"));
+				if (bField && Depth == 1 && At(I - 1) != TEXT("static") && At(I - 2) != TEXT("static"))
+				{
+					Ref.Owner = Owner;
+				}
+				Ref.Source = Literal.Len() > 2 ? Literal.Mid(1, Literal.Len() - 2) : FString();
+				Require(
+				    Literal.StartsWith(TEXT("\"")) && Literal.EndsWith(TEXT("\"")) &&
+				        (!bText || At(J++) == TEXT(")")) &&
+				        At(J) == (bBrace   ? TEXT("}")
+				                  : bParen ? TEXT(")")
+				                           : TEXT(";")) &&
+				        Out.Add(MoveTemp(Ref)),
+				    FString::Printf(TEXT("%s:%d: expected a literal /Game asset reference."), *File, Tokens[I].Line));
+			}
+		}
+		return true;
+	}
+	catch (const std::exception& Exception)
+	{
+		Error = UTF8_TO_TCHAR(Exception.what());
 		return false;
 	}
 }

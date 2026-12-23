@@ -259,9 +259,28 @@ void FRuntime::Open()
 	lua_pushcclosure(L, [](lua_State* State) { return Get(State).Lookup(); }, 1);
 	lua_setglobal(L, "Implicit");
 	lua_newtable(L);
-	for (const auto* Name : {"Log", "Next", "Cancel", "FindObject", "FindPlayerProvider", "LoadClass", "CreateObject",
-	                         "RetainReference", "ReleaseReference", "ValidateReference", "Subscribe", "Unsubscribe",
-	                         "Service", "Provide", "Withdraw", "CancelRequest", "Source"})
+	for (const auto* Name : {"Log",
+	                         "Next",
+	                         "Cancel",
+	                         "FindObject",
+	                         "FindPlayerProvider",
+	                         "LoadClass",
+	                         "CreateObject",
+	                         "RetainReference",
+	                         "ReleaseReference",
+	                         "ValidateReference",
+	                         "Subscribe",
+	                         "Unsubscribe",
+	                         "Service",
+	                         "Provide",
+	                         "Withdraw",
+	                         "CancelRequest",
+	                         "Source",
+	                         "ObjectRef",
+	                         "ClassRef",
+	                         "SoftObjectRef",
+	                         "SoftClassRef",
+	                         "CancelAssetRequest"})
 	{
 		lua_pushstring(L, Name);
 		lua_pushcclosure(L, [](lua_State* State) { return Get(State).Library(); }, 1);

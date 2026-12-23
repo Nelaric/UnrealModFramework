@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ModReflection.h"
+#include "ModAsset.h"
 
 /** @brief Receives Game Thread lifecycle calls for an admitted Mod.
  * @details State is owned by the GameInstance. Each World-ready callback

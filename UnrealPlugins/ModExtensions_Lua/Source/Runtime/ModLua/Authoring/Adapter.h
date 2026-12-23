@@ -37,6 +37,7 @@ public:
 	 */
 	bool Collect(FModAuthoringJob& Job, FString& Error) override
 	{
+		bFrozen = true;
 		auto& IO = IFileManager::Get();
 		const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Scripts/Lua"));
 		TArray<FString> Found;
@@ -89,6 +90,45 @@ public:
 		return true;
 	}
 
+	/// @copydoc IModAuthoring::AssetExpression
+	FString AssetExpression(const FAssetReference& Ref, const TCHAR* Prefix) const override
+	{
+		return FString::Printf(TEXT("Mod.%s%sRef(\"%s\", \"%s\")"), Ref.bSoft ? TEXT("Soft") : TEXT(""),
+		                       Ref.bClass ? TEXT("Class") : TEXT("Object"), *Ref.Type, *Ref.Source);
+	}
+
+	/// @copydoc IModAuthoring::CollectAssetReferences
+	bool CollectAssetReferences(const FString& SDK, FAssetReferences& Out, FString& Error) override
+	{
+		if (bFrozen)
+		{
+			for (const auto& Entry : References.Entries)
+				if (!Out.Add(Entry))
+				{
+					Error = TEXT("Too many script asset references.");
+					return false;
+				}
+			return true;
+		}
+		TArray<FString> Files;
+		const FString Root = FPaths::ProjectDir() / TEXT("Scripts/Lua");
+		IFileManager::Get().FindFilesRecursive(Files, *Root, TEXT("*.lua"), true, false);
+		for (const FString& File : Files)
+		{
+			FString Source;
+			TArray<Lua::FToken> Tokens;
+			int32 Line = 1;
+			if (IFileManager::Get().FileSize(*File) > PackageWire::MaxProgramBytes ||
+			    !FFileHelper::LoadFileToString(Source, *File) || !Lua::Lex(Source, Tokens, Line) ||
+			    !ReadReferences(Tokens, Out, Error))
+			{
+				Error = File + TEXT(": ") + (Error.IsEmpty() ? TEXT("Cannot read Lua source.") : Error);
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** @brief Return the exact source bytes already recorded in the source
 	 * inventory.
 	 * @param Job Current packaging job.
@@ -107,8 +147,47 @@ private:
 	Env::FGameCatalog Game;
 	/// Files frozen during Collect.
 	TArray<FProgramOutput> Sources;
+	/// A commandlet must use exactly the source bytes that it will package.
+	bool bFrozen = false;
+	/// References collected alongside the implementation declarations.
+	FAssetReferences References;
 	/// Additional dynamic event dependencies.
 	TArray<TSharedPtr<FJsonValue>> Requirements;
+
+	/** @brief Collect unshadowed Mod constructors with two literal arguments.
+	 * @param Tokens Lexed Lua file.
+	 * @param Out Shared declaration set.
+	 * @param Error Receives a line diagnostic.
+	 * @return True when all referenced paths are static author assets.
+	 */
+	static bool ReadReferences(const TArray<Lua::FToken>& Tokens, FAssetReferences& Out, FString& Error)
+	{
+		Lua::FLocalNames Locals;
+		for (int32 I = 0; I + 5 < Tokens.Num(); ++I)
+		{
+			const bool bMod = Tokens[I].Is(TEXT("Mod")) && Tokens[I + 1].Is(TEXT(".")) && Tokens[I + 3].Is(TEXT("(")) &&
+			                  !Locals.Contains(Tokens[I].Text) &&
+			                  (!I || (!Tokens[I - 1].Is(TEXT(".")) && !Tokens[I - 1].Is(TEXT(":"))));
+			Locals.Visit(Tokens, I);
+			const auto& Name = Tokens[I + 2];
+			if (!bMod || !(Name.Is(TEXT("ObjectRef")) || Name.Is(TEXT("ClassRef")) || Name.Is(TEXT("SoftObjectRef")) ||
+			               Name.Is(TEXT("SoftClassRef"))))
+				continue;
+			if (I + 7 >= Tokens.Num() || !Tokens[I + 4].Literal || !Tokens[I + 5].Is(TEXT(",")) ||
+			    !Tokens[I + 6].Literal || !Tokens[I + 7].Is(TEXT(")")) ||
+			    !Out.Add({Tokens[I + 6].Text,
+			              {},
+			              Tokens[I + 4].Text,
+			              {},
+			              Name.Text.EndsWith(TEXT("ClassRef")),
+			              Name.Text.StartsWith(TEXT("Soft"))}))
+			{
+				Error = FString::Printf(TEXT("line %d: expected a literal asset type and /Game path."), Tokens[I].Line);
+				return false;
+			}
+		}
+		return true;
+	}
 
 	/** @brief Bind literal Lua SDK declarations for one source, preserving source
 	 * order.
@@ -127,6 +206,8 @@ private:
 			Error = FString::Printf(TEXT("line %d: unterminated Lua literal or token limit exceeded"), Line);
 			return false;
 		}
+		if (!ReadReferences(Tokens, References, Error))
+			return false;
 		TMap<FString, Lua::FDeclaration> Classes;
 		Lua::FLocalNames Locals;
 		for (int32 I = 0; I < Tokens.Num() - 5; ++I)

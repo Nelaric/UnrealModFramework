@@ -14,6 +14,23 @@ void FModAuthoring::Register(const TCHAR* Id, const TCHAR* Resources, TUniquePtr
 	Providers.Add(FProvider{MoveTemp(Job), MoveTemp(Tool)});
 }
 
+bool FModAuthoring::Preview(const FString& SDK, TFunctionRef<bool(const FString&, IModAuthoring&)> Visit)
+{
+	const FString Work;
+	FJsonObject Settings;
+	FAuthorServices Services;
+	TArray<TSharedPtr<FJsonValue>> Inventory;
+	FModAuthoring Adapters({SDK, Work, 0, Settings, Services, Inventory, {}, {}, {}});
+	for (const auto& Provider : Adapters.Providers)
+	{
+		if (!Visit(Provider.Job.ExecutorId, *Provider.Tool))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FModAuthoring::GenerateSDK(FString& Error)
 {
 	Env::FGameCatalog Game;
@@ -43,6 +60,18 @@ bool FModAuthoring::Collect(bool& bHasPrograms, FString& Error)
 			return false;
 		}
 		bHasPrograms |= !Provider.Job.Classes.IsEmpty();
+	}
+	return true;
+}
+
+bool FModAuthoring::CollectAssetReferences(FAssetReferences& Out, FString& Error)
+{
+	for (auto& Provider : Providers)
+	{
+		if (!Provider.Tool->CollectAssetReferences(Base.SDK, Out, Error))
+		{
+			return false;
+		}
 	}
 	return true;
 }

@@ -4,8 +4,11 @@
  */
 #include "ModPackageEditor.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "ContentBrowserMenuContexts.h"
 #include "Dialog/SCustomDialog.h"
 #include "Dom/JsonObject.h"
+#include "Engine/Blueprint.h"
 #include "FileHelpers.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -16,8 +19,10 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "ModToolbarMenu.h"
+#include "Packaging/ModAuthoring.h"
 #include "Packaging/ModPackageBuilder.h"
 #include "Packaging/ModProjectCook.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "Templates/UnrealTemplate.h"
@@ -38,6 +43,57 @@ namespace Mod::Editor
 {
 namespace
 {
+void AddAssetReferenceActions(UToolMenu* Menu, const FString& SDK)
+{
+	const auto* Context = Menu->FindContext<UContentBrowserAssetContextMenuContext>();
+	if (!Context || Context->SelectedAssets.Num() != 1)
+	{
+		return;
+	}
+	const FAssetData& Asset = Context->SelectedAssets[0];
+	FAssetReference Ref;
+	Ref.Source = FAssetReference::SourcePath(Asset.GetObjectPathString(), false);
+	const UClass* Type = Asset.GetClass();
+	if (Ref.Source.IsEmpty() || !Type || Asset.IsRedirector())
+	{
+		return;
+	}
+	Ref.bClass = Type->IsChildOf(UBlueprint::StaticClass());
+	if (Ref.bClass)
+	{
+		Type = UBlueprint::GetBlueprintParentClassFromAssetTags(Asset);
+		if (!Type)
+		{
+			return;
+		}
+	}
+	Ref.Type = Type->GetName();
+	FModAuthoring::Preview(
+	    SDK,
+	    [&](const FString& Executor, IModAuthoring& Tool)
+	    {
+		    const FText Language = FText::FromString(Executor == TEXT("Wasm") ? TEXT("C++") : Executor);
+		    for (bool bSoft : {false, true})
+		    {
+			    Ref.bSoft = bSoft;
+			    const FString Code = Tool.AssetExpression(Ref, Type->GetPrefixCPP());
+			    if (Code.IsEmpty())
+			    {
+				    continue;
+			    }
+			    const FName Id(*(TEXT("ModAsset.") + Executor + (bSoft ? TEXT(".Soft") : TEXT(".Hard"))));
+			    const FText Title = FText::Format(bSoft ? LOCTEXT("CopySoftAsset", "复制 {0} 软引用")
+			                                            : LOCTEXT("CopyHardAsset", "复制 {0} 硬引用"),
+			                                      Language);
+			    Menu->FindOrAddSection(TEXT("ModAssetReferences"))
+			        .AddMenuEntry(Id, Title, FText::FromString(Code), FSlateIcon(),
+			                      FUIAction(FExecuteAction::CreateLambda(
+			                          [Code] { FPlatformApplicationMisc::ClipboardCopy(*Code); })));
+		    }
+		    return true;
+	    });
+}
+
 void ReportFailure(const FText& Message)
 {
 	UE_LOG(LogModPackageEditor, Error, TEXT("%s"), *Message.ToString());
@@ -220,6 +276,11 @@ void FModPackageEditor::RegisterMenus()
 		return;
 	}
 
+	UToolMenus::Get()
+	    ->ExtendMenu(TEXT("ContentBrowser.AssetContextMenu"))
+	    ->AddDynamicSection(TEXT("ModScriptAssets"),
+	                        FNewToolMenuDelegate::CreateLambda([SDK = Plugin->GetBaseDir()](UToolMenu* Menu)
+	                                                           { AddAssetReferenceActions(Menu, SDK); }));
 	const FText Label = LOCTEXT("PackageMod", "打包Mod");
 	FToolMenuSection& Section = RegisterModToolbarMenu(TEXT("ModPackaging"), Plugin->GetBaseDir(), Label, Label);
 	Section.AddMenuEntry(

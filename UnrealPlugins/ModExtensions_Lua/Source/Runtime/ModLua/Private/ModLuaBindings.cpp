@@ -103,6 +103,10 @@ int FRuntime::Method()
 int FRuntime::Library()
 {
 	const FString Name = String(L, lua_upvalueindex(1));
+	if (Name.EndsWith(TEXT("Ref")))
+		return AssetReference(Name);
+	if (Name == TEXT("CancelAssetRequest"))
+		return CancelAsset();
 	// The author adapter publishes literal service declarations. The host validates implementations independently.
 	if (Name == TEXT("Provide"))
 	{

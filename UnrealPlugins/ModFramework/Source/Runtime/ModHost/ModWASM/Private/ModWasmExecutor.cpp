@@ -720,6 +720,13 @@ bool FRuntime::Import(bool bNext, const wasmtime_val_t* Arguments, int32& Writte
 		Request.Stage = Frame.Call.Stage;
 		Frame.bContinued = true;
 	}
+	else if (Slot == Protocol::AssetCall)
+	{
+		Request.Stage = TEXT("SDK");
+		Request.OperationId = TEXT("Asset");
+		Request.SignatureId = TEXT("umf.asset.v1");
+		ResultType = TEXT('o');
+	}
 	else if (Slot < Protocol::ServiceCount)
 	{
 		Request.Stage = TEXT("SDK");
@@ -944,6 +951,11 @@ bool FRuntime::Dispatch(uint64 InstanceId, const Env::FCall& Call, Env::IModCall
 		Payload = ServiceBytes;
 		Width = uint32(Payload.Num());
 		Index = Protocol::ServiceDispatch;
+	}
+	else if (Call.Stage == TEXT("Asset"))
+	{
+		Width = 2 * sizeof(uint64);
+		Index = Protocol::AssetDispatch;
 	}
 	else if (Event)
 	{

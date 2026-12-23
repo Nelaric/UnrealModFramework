@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Forward synchronous calls only within the active, game-owned receiver frame.
 #include "ModEnvironmentObjects.h"
+#include "ModEnvironmentAssets.h"
 #include "ModAPINative.h"
 #include "ModServiceDirectory.h"
 
@@ -15,6 +16,37 @@ FModCallFrame::~FModCallFrame()
 	{
 		API::FNativeAccess::Close(Context);
 	}
+}
+
+uint64 FModCallFrame::BorrowAsset(UObject& Asset, FName Type)
+{
+	if (!Context || !State || !State->HasCurrentAPIRegistry() || !State->APIRegistry || !Receiver.Owner.IsValid())
+	{
+		return 0;
+	}
+	const auto* Caller = State->Callers.Find(FObjectKey(Receiver.Owner.Get()));
+	FString Signature;
+	const auto* Class = State->APIRegistry->FindWorldType(Type, Signature);
+	if (!Caller || !Class || !Asset.IsA(Class))
+	{
+		return 0;
+	}
+	auto Binding = State->APIRegistry->BindPayload(*Caller, Asset, Type, *Signature);
+	if (!Binding.IsSuccess())
+	{
+		return 0;
+	}
+	if (!BorrowLifetime)
+	{
+		BorrowLifetime = MakeShared<uint8>(0);
+	}
+	auto Borrow = Binding.GetValue().Borrow(BorrowLifetime.ToSharedRef());
+	if (!Borrow.IsSuccess())
+	{
+		return 0;
+	}
+	const auto Result = API::FNativeAccess::Publish(Context, MoveTemp(Borrow.GetValue()));
+	return Result.IsSuccess() ? Result.GetValue() : 0;
 }
 
 bool FModProgram::Invoke(uint64 InstanceId, const Env::FCall& Call, Env::FReply& Reply, FString& Error)
@@ -49,6 +81,11 @@ bool FModProgram::Invoke(uint64 InstanceId, const Env::FCall& Call, Env::FReply&
 			UE_LOG(LogModExtensionHost, Log, TEXT("[%s] %.*s"), *Package->ModId, Message.Length(), Message.Get());
 		}
 		return true;
+	}
+	if (Call.Stage == TEXT("SDK") && Call.OperationId == TEXT("Asset") && Call.SignatureId == TEXT("umf.asset.v1"))
+	{
+		auto Assets = Active->Receiver.Assets;
+		return Assets && Assets->Invoke(*this, *Active, Package->AssetReferences, Call.Input, Reply, Error);
 	}
 	auto* State = Active->State;
 	auto* Owner = Active->Receiver.Owner.Get();
