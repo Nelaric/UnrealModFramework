@@ -11,6 +11,7 @@
 #include "ModPackageImplementations.h"
 
 #include "Algo/AnyOf.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "UObject/SoftObjectPath.h"

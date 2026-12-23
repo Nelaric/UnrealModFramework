@@ -4,6 +4,7 @@
  */
 #include "ModPackageEditor.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Dialog/SCustomDialog.h"
 #include "Dom/JsonObject.h"
