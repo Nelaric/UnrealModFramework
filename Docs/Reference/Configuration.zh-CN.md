@@ -10,7 +10,7 @@
 
 | 归属与文件 | 内容 |
 | --- | --- |
-| 游戏端 `Config/DefaultGameMod.ini` | `[ModSDK]`、`[ModExportMetadata]`、`[ModLoader]` 以及发行设置；可在**项目设置 → 插件 → Mod Framework** 或 **Mod Distribution** 里改。 |
+| 游戏端 `Config/DefaultGameMod.ini` | `[ModSDK]`、`[ModExportMetadata]`、`[ModLoader]` 以及发行设置。可在**项目设置 → Mod Framework** 中按功能编辑。 |
 | 游戏端 `Config/DefaultGame.ini` | `[/Script/EngineSettings.GeneralProjectSettings]` 里的 `ProjectID` 和 `ProjectVersion`，以及 `[/Script/UnrealEd.ProjectPackagingSettings]` 里的 `bUseIoStore`。 |
 | 游戏端 `Config/DefaultEngine.ini` | 在 Windows Editor 里加载无版本 Cooked 资产时，在 `[ConsoleVariables]` 下加 `s.AllowUnversionedContentInEditor=1`。 |
 | 作者端 `Config/DefaultGame.ini` | `[Mod] Guid`，持久的非零 GUID（缺少时首次打包会自动生成，保持唯一即可）。 |
@@ -38,7 +38,7 @@ bPrepareWorldAtStartup=True
 | `PluginName` | 标识符，自动推导 | 版本化包在项目 GUID 有效时优先用 `GameModSDK_<projectId>`，否则取首个 Runtime 模块名或工程名拼上 `ModSDK`。 |
 | `SDKVersion` | 三段数字，省略为 `0.0.0` | 省略代表开发模式。设置后会编进游戏的 ModLoader，留空字符串可能导致校验失败。 |
 | `NativeNamespace` | 标识符，自动推导 | 生成的 C++ 命名空间，须和宿主产物保持一致。 |
-| `bEnableCrossPlatformMod` | 布尔值，默认关闭 | 游戏开发者在 **项目设置 → 插件 → Mod Framework → 实验性 → 启用跨平台Mod** 选择。生成 SDK 时固定资产打包方式，作者工程和打包请求都不能覆盖。 |
+| `bEnableCrossPlatformMod` | 布尔值，默认关闭 | 游戏开发者在 **项目设置 → Mod Framework → 实验性 → 启用跨平台 Mod** 选择。生成 SDK 时固定资产打包方式，作者工程和打包请求都不能覆盖。 |
 
 编辑器允许以字母开头、最多 80 个字符的 ASCII 字母、数字和下划线，`ModDevelopmentSDKEditor` 是保留插件名。[独立读取器](../../UnrealPlugins/ModFramework/Tools/Source/Common/Files/GameModConfig.cpp)接受上表中的键。请将 `ModCookTargets` 留空。启用跨平台功能的 SDK 会把迁移后的完整源资产写入包中，请先确认分发许可。
 

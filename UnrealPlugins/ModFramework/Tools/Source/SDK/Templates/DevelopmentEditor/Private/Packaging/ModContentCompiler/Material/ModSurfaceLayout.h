@@ -12,8 +12,8 @@ namespace Mod::Editor
 /// Indices of actual sampler inputs in the authored texture cache.
 struct FSurfaceLayout
 {
-	/// Maximum number of referenced texture objects before compaction.
-	static constexpr std::int32_t Limit = 640;
+	/// Five sample roles, each covering all 160 device and quality choices.
+	static constexpr std::int32_t Limit = 5 * 160;
 	/// Positions in the authored cache, in runtime texture order.
 	std::int32_t Source[Limit]{};
 	/// Number of entries used in Source.

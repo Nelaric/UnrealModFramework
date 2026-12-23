@@ -10,7 +10,7 @@ English | [简体中文](Configuration.zh-CN.md)
 
 | Owner and file | Entries |
 | --- | --- |
-| Game — `Config/DefaultGameMod.ini` | `[ModSDK]`, `[ModExportMetadata]`, `[ModLoader]`, and distribution settings. Editable via **Project Settings → Plugins → Mod Framework** or **Mod Distribution**. |
+| Game — `Config/DefaultGameMod.ini` | `[ModSDK]`, `[ModExportMetadata]`, `[ModLoader]`, and distribution settings. Editable via **Project Settings → Mod Framework**. |
 | Game — `Config/DefaultGame.ini` | `ProjectID` and `ProjectVersion` under `[/Script/EngineSettings.GeneralProjectSettings]`, plus `bUseIoStore` under `[/Script/UnrealEd.ProjectPackagingSettings]`. |
 | Game — `Config/DefaultEngine.ini` | Set `s.AllowUnversionedContentInEditor=1` under `[ConsoleVariables]` to load unversioned cooked assets in Windows Editor. |
 | Author — `Config/DefaultGame.ini` | `[Mod] Guid`, a persistent nonzero GUID generated on first package if missing. Keep exactly one. |
@@ -38,7 +38,7 @@ Whenever you change these keys, rebuild the host and regenerate the SDK together
 | `PluginName` | Identifier, inferred | Versioned bundles default to `GameModSDK_<projectId>` when the project has a valid GUID; otherwise the first Runtime module name or project name plus `ModSDK`. |
 | `SDKVersion` | Three numeric parts, `0.0.0` if omitted | Leaving it out selects development mode. When set, it is compiled into ModLoader; a blank string can fail validation. |
 | `NativeNamespace` | Identifier, inferred | Generated C++ namespace. Keep it aligned with the host artifacts. |
-| `bEnableCrossPlatformMod` | Boolean, off by default | The game developer selects **Project Settings → Plugins → Mod Framework → 实验性 → 启用跨平台Mod**. The generated SDK fixes the packaging mode. Author projects and build requests cannot override it. |
+| `bEnableCrossPlatformMod` | Boolean, off by default | The game developer selects **Project Settings → Mod Framework → 实验性 → 启用跨平台 Mod**. The generated SDK fixes the packaging mode. Author projects and build requests cannot override it. |
 
 The Editor accepts up to 80 ASCII letters, digits and underscores, starting with a letter. The name `ModDevelopmentSDKEditor` is reserved. The [standalone reader](../../UnrealPlugins/ModFramework/Tools/Source/Common/Files/GameModConfig.cpp) accepts the keys in the table. Leave `ModCookTargets` unset. Portable packages include the migrated source assets, so check redistribution rights before enabling this option.
 

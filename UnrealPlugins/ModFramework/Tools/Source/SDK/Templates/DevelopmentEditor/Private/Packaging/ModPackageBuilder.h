@@ -35,9 +35,11 @@ struct FModPackageRequest
 	int32 TimeoutMinutes = 120;
 
 	/** @brief Decide whether to show the native target picker.
-	 * @return True for assets when cross-platform loading is disabled.
+	 * @param bRequired True for a fixed SDK with at least one Mod asset root.
+	 * @param OutError Receives the input discovery error on failure.
+	 * @return Whether the target requirement was determined.
 	 */
-	static bool RequiresCookTarget();
+	static bool GetCookTargetRequirement(bool& bRequired, FText& OutError);
 	/** @brief Resolves the package inputs for the open project.
 	 * @param Target Native target or null for automatic packaging.
 	 * @param OutRequest The resolved build inputs.
@@ -72,8 +74,8 @@ public:
 	 * @param Request Author project inputs and output location.
 	 * @param WorkDirectory Private task directory.
 	 * @param OutResult Receives the artifact metadata or an error.
-	 * @validation Rechecks project paths at build time and delegates identity
-	 * resolution to StageProjectContent.
+	 * @validation Resolves the project identity and discovers saved Mod
+	 * entry points before staging their dependencies.
 	 * @sideeffects A first build may persist a GUID in the author project's
 	 * DefaultGame.ini.
 	 * @failure The workspace and established identity remain available for

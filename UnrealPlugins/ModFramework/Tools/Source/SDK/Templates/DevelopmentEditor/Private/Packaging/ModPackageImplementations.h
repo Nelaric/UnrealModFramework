@@ -9,10 +9,18 @@
 
 class FJsonObject;
 class FJsonValue;
+class IAssetRegistry;
 
 namespace Mod::Editor
 {
 struct FAuthorServices;
+/** @brief Find concrete Blueprint implementations from saved asset tags.
+ * @param Registry Asset registry after scanning the saved project.
+ * @param Roots Receives project package names for published SDK parents.
+ * @return False when the registry cannot enumerate the saved Blueprints.
+ */
+bool FindModBlueprintRoots(IAssetRegistry& Registry, TSet<FName>& Roots);
+
 /** @brief Append migrated SDK Blueprints on the game thread.
  * @param Migrated Original asset packages mapped to the staged plugin
  * namespace.

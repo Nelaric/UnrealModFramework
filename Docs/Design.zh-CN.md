@@ -180,7 +180,7 @@ UMF 默认开放社区归档，游戏可以在加载前自行筛选输入。逐 
 
 纯程序包省略 `target`，索引包含 `manifestSha256` 和 `programs` 数组。每个文件都归属于指定执行器。例如，`Wasm` 使用 `Main.wasm` 和 `Program.json`，`Lua` 使用相对于 `Scripts/Lua/` 的源码路径。固定目标 Cook 在清单里声明单个 `target`，并在索引的 `entries` 中列出容器文件。
 
-游戏开发者生成 SDK 前可以在 **项目设置 → 插件 → Mod Framework → 实验性** 勾选 **启用跨平台Mod**，默认关闭。开启后，SDK 把宿主内容契约绑定到作者工具。含资产的归档在清单的 `portableContent` 中记录版本和契约摘要，该字段与 `target` 互斥。索引的 `entries` 依次描述程序文件之后的两段数据，`Content/SourceContent.bin` 保存迁移后的完整源资产，`Content/PortableContent.bin` 保存可重定位的包和资源数据。
+游戏开发者生成 SDK 前可以在 **项目设置 → Mod Framework → 实验性** 勾选 **启用跨平台 Mod**，默认关闭。开启后，SDK 把宿主内容契约绑定到作者工具。含资产的归档在清单的 `portableContent` 中记录版本和契约摘要，该字段与 `target` 互斥。索引的 `entries` 依次描述程序文件之后的两段数据，`Content/SourceContent.bin` 保存迁移后的完整源资产，`Content/PortableContent.bin` 保存可重定位的包和资源数据。
 
 游戏核对契约后，按实际渲染环境生成资源、原生包和注册表。缓存按资源、包、容器分层保存在本机。启动时等待资产准备完成再固定 Mod 会话。准备失败会阻止整包启用，包括所有程序。作者无法通过打包请求切换这项能力。
 

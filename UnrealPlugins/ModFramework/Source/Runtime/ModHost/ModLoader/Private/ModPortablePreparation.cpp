@@ -24,30 +24,6 @@ using namespace ModContent;
 constexpr int32 MaxHostReferences = 262144;
 constexpr int64 MaxPathCharacters = 16 * 1024 * 1024;
 
-// Class and superclass references identify top-level objects, including
-// imported parents whose defining package is not a native script package.
-FString ClassPath(const FPortablePackage& Package, int32 Ref)
-{
-	if (Ref > 0)
-	{
-		const FPortableExport& Type = Package.Exports[Ref - 1];
-		return Type.Outer ? FString() : Package.PackageName + TEXT(".") + Type.ObjectName;
-	}
-	if (Ref < 0)
-	{
-		const FPortableImport& Type = Package.Imports[-Ref - 1];
-		if (Type.Outer < 0)
-		{
-			const FPortableImport& Owner = Package.Imports[-Type.Outer - 1];
-			if (!Owner.Outer)
-			{
-				return Owner.ObjectName + TEXT(".") + Type.ObjectName;
-			}
-		}
-	}
-	return {};
-}
-
 /** @brief Object availability depends on the running host and is always
  * checked again on a cache hit.
  */
@@ -156,29 +132,7 @@ bool CollectHostImports(const FPortablePackage& Package, const FString& Root, FP
 			}
 		}
 	}
-	for (const auto& Export : Package.Exports)
-	{
-		if (Export.Class >= 0 || Export.Outer || !Export.ObjectName.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive) ||
-		    (Export.ObjectFlags & RF_ClassDefaultObject))
-		{
-			continue;
-		}
-		const FPortableImport& Type = Package.Imports[-Export.Class - 1];
-		if (!Type.ObjectName.EndsWith(TEXT("GeneratedClass"), ESearchCase::CaseSensitive))
-		{
-			continue;
-		}
-		FGeneratedClassBinding Binding{ClassPath(Package, Export.Super), ClassPath(Package, Export.Class)};
-		PathBudget -=
-		    Package.PackageName.Len() + Export.ObjectName.Len() + 1 + Binding.Parent.Len() + Binding.Metaclass.Len();
-		if (PathBudget < 0 || Binding.Parent.IsEmpty() || Binding.Metaclass.IsEmpty())
-		{
-			Error = TEXT("Invalid or oversized generated class binding for ") + Export.ObjectName;
-			return false;
-		}
-		Out.GeneratedClasses.Add(Package.PackageName + TEXT(".") + Export.ObjectName, MoveTemp(Binding));
-	}
-	if (Out.GeneratedClasses.Num() + Out.ScriptObjects.Num() + Out.HostPackages.Num() + ObjectCount > MaxHostReferences)
+	if (Out.ScriptObjects.Num() + Out.HostPackages.Num() + ObjectCount > MaxHostReferences)
 	{
 		Error = TEXT("The portable host dependency closure exceeds the loader limit.");
 		return false;
@@ -193,17 +147,20 @@ bool PrepareKeys(const FPortableContent& Graph, const FModPlatformProfile& Profi
 	// Check UE custom versions on cache hits as well as new builds.
 	const auto Registered = FCurrentCustomVersions::GetAll();
 	const FString VersionText = LexToString(ContentVersion);
-	const FString Layout =
-	    CacheKey({TEXT("UMF.NativePackage"), VersionText, Graph.ContractDigest, FEngineVersion::Current().ToString(),
-	              Profile.Platform, Profile.Architecture, Profile.bIoStore ? TEXT("Zen") : TEXT("Legacy")});
+	// The portable version stays fixed. A native writer change must miss
+	// the old cache even for the same archive and installed engine.
+	const auto Writers = GetContentWriterIdentity(Profile.bIoStore);
+	const FString Layout = CacheKey({TEXT("UMF.NativePackage"), VersionText, Writers.Package, Graph.ContractDigest,
+	                                 FEngineVersion::Current().ToString(), Profile.Platform, Profile.Architecture,
+	                                 Profile.bIoStore ? TEXT("Zen") : TEXT("Legacy")});
 	if (Layout.IsEmpty())
 	{
 		Error = TEXT("Cannot compute the native serialization identity.");
 		return false;
 	}
 	Key.ContractDigest = Graph.ContractDigest;
-	Key.TargetKey = CacheKey({Layout, Profile.RHI, Profile.ShaderFormat, Profile.ShaderPlatform, Profile.FeatureLevel,
-	                          LexToString(Profile.bSharedShaderCode)});
+	Key.TargetKey = CacheKey({Layout, Writers.Container, Profile.RHI, Profile.ShaderFormat, Profile.ShaderPlatform,
+	                          Profile.FeatureLevel, LexToString(Profile.bSharedShaderCode)});
 	Key.bIoStore = Profile.bIoStore;
 	Key.BuilderVersion = VersionText;
 	Packages.Reserve(Graph.Packages.Num());
