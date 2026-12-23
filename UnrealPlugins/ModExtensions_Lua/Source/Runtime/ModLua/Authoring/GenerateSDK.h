@@ -70,6 +70,27 @@ function Mod.RetainReference(object) end
 function Mod.ReleaseReference(object) end
 ---@return boolean
 function Mod.ValidateReference(object) end
+---@class ModAsset
+---@field GetPath fun(self:ModAsset):string
+---@field GetType fun(self:ModAsset):string
+---@field IsNull fun(self:ModAsset):boolean
+---@field IsValid fun(self:ModAsset):boolean
+---@field IsLoaded fun(self:ModAsset):boolean
+---@field Get fun(self:ModAsset):ModAsset?
+---@field IsChildOf fun(self:ModAsset,base:string):boolean
+---@field LoadSynchronous fun(self:ModAsset):ModAsset?
+---@field LoadAsync fun(self:ModAsset,callback:fun(asset:ModAsset?,err:string?)):integer?
+---@field Release fun(self:ModAsset):boolean
+---@return ModAsset
+function Mod.ObjectRef(type, path) end
+---@return ModAsset
+function Mod.SoftObjectRef(type, path) end
+---@return ModAsset
+function Mod.ClassRef(type, path) end
+---@return ModAsset
+function Mod.SoftClassRef(type, path) end
+---@return boolean
+function Mod.CancelAssetRequest(ticket) end
 ---@class ModInstance
 ModInstance = {}
 )lua");

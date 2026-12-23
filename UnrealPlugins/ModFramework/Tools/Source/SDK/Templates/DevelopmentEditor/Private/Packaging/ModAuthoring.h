@@ -86,6 +86,26 @@ public:
 	{
 		return true;
 	}
+	/** @brief Discover script asset literals before migration.
+	 * @param SDK Installed author SDK directory.
+	 * @param Out Shared object and class reference collector.
+	 * @param Error Receives the source location on failure.
+	 * @details Use saved sources for the picker and frozen inputs after Collect.
+	 * @return True if the adapter has no references or collected them all.
+	 */
+	virtual bool CollectAssetReferences(const FString& SDK, FAssetReferences& Out, FString& Error)
+	{
+		return true;
+	}
+	/** @brief Format a declaration for the Content Browser.
+	 * @param Ref Selected object with its reflected type and load policy.
+	 * @param Prefix UE prefix of the native class.
+	 * @return Copyable expression or an empty string for unsupported adapters.
+	 */
+	virtual FString AssetExpression(const FAssetReference& Ref, const TCHAR* Prefix) const
+	{
+		return {};
+	}
 	/** @brief Optionally discover asset-backed implementations after migration.
 	 * @param Error Receives a diagnostic on failure.
 	 * @param Job Shared SDK inputs and declarations for this executor.
@@ -122,6 +142,12 @@ public:
 	{
 		Load();
 	}
+	/** @brief Visit enabled adapters without starting a packaging job.
+	 * @param SDK Installed author plugin root.
+	 * @param Visit Synchronous visitor with executor name and adapter.
+	 * @return False if a visitor stopped discovery.
+	 */
+	static bool Preview(const FString& SDK, TFunctionRef<bool(const FString&, IModAuthoring&)> Visit);
 	/** @brief Discover programs before deciding whether an asset-free package
 	 * is permitted.
 	 * @param Error Receives a diagnostic on failure.
@@ -129,6 +155,12 @@ public:
 	 * @return True if all enabled adapters accepted the inputs.
 	 */
 	bool Collect(bool& bHasPrograms, FString& Error);
+	/** @brief Gather references from each enabled language adapter.
+	 * @param Out Receives declarations before package migration.
+	 * @param Error Receives a declaration diagnostic.
+	 * @return False if an adapter rejected a declaration.
+	 */
+	bool CollectAssetReferences(FAssetReferences& Out, FString& Error);
 	/** @brief Run SDK generators in the build workspace without scanning Mod
 	 * sources.
 	 * @param Error Receives an adapter or catalog diagnostic.

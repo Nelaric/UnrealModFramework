@@ -10,6 +10,7 @@
 
 #include "CoreMinimal.h"
 #include "ModContract.h"
+#include "ModAssetReference.h"
 #include "Containers/ArrayView.h"
 #include "Misc/Crc.h"
 #include "Templates/Function.h"
@@ -173,6 +174,8 @@ struct FProgramAssets
 	FString PackageRoot;
 	/// All cooked package names from this pinned package.
 	TConstArrayView<FName> PackageNames;
+	/// Borrowed declaration table, available independently of asset residency.
+	TConstArrayView<FAssetReference> References{};
 };
 
 /// Program supplied by the host, with arrays borrowed until return.
@@ -365,6 +368,16 @@ public:
 	 * @return True only while the corresponding service frame is active.
 	 */
 	virtual bool IsServiceDelivery(uint64 InstanceId, const FCall& Call) const
+	{
+		return false;
+	}
+
+	/** @brief Confirm a completion from the host's asset loader.
+	 * @param InstanceId Receiver that requested the load.
+	 * @param Call Borrowed completion delivered in the active frame.
+	 * @return False for requests from other sources.
+	 */
+	virtual bool IsAssetDelivery(uint64 InstanceId, const FCall& Call) const
 	{
 		return false;
 	}

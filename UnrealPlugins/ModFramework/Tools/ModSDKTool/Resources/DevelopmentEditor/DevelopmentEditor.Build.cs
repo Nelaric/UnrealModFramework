@@ -16,6 +16,8 @@ public class DevelopmentEditor : ModuleRules
 				"AssetRegistry",
 				"AssetTools",
 				"BlueprintGraph",
+				"ContentBrowser",
+				"ApplicationCore",
 				"DirectoryWatcher",
 				"Kismet",
 				"KismetCompiler",

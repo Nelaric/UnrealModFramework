@@ -28,6 +28,7 @@ bool AdmitExecutors(const Loader::FMountedPackage& Package, FString& Error);
 
 class FServiceDirectory;
 class FModObjectAccess;
+class FModAssetAccess;
 class FModProgram;
 
 /** @brief Exact SDK callback stage. Lifecycle and unknown values do not
@@ -58,6 +59,8 @@ struct FModReceiver
 	 * access in each World.
 	 */
 	TSharedPtr<FModObjectAccess> Access;
+	/// Asset handles and requests owned by this activation.
+	TSharedPtr<FModAssetAccess> Assets;
 	/// Only bindings actually accepted by the game channel, in registration order.
 	TArray<Env::FCallbackDesc> Automatic;
 };
@@ -91,6 +94,14 @@ struct FModCallFrame
 	TSharedPtr<const uint8> BorrowLifetime;
 	/// Set only by the service directory after checking the exact endpoints.
 	bool bServiceDelivery = false;
+	/// Set only on completion of a host-issued asset ticket.
+	bool bAssetDelivery = false;
+	/** @brief Project a script asset as a read-only World payload.
+	 * @param Asset Receiver-owned object supplied to a typed operation.
+	 * @param Type Published object type of the destination.
+	 * @return A borrow that expires with this frame, or zero on mismatch.
+	 */
+	uint64 BorrowAsset(UObject& Asset, FName Type);
 	/** @brief Release any transient native context after all returned tokens
 	 * have been projected.
 	 */
@@ -100,7 +111,7 @@ struct FModCallFrame
 /** @brief One GameInstance/Mod pair. Owns the host, program metadata and
  * environment through the last World.
  */
-class FModProgram final : public Env::IModHost
+class FModProgram final : public Env::IModHost, public TSharedFromThis<FModProgram>
 {
 public:
 	/// Closes partially started programs too. No dispatch may outlive the session.
@@ -191,6 +202,13 @@ public:
 		       Active->bServiceDelivery;
 	}
 
+	/// @copydoc Env::IModHost::IsAssetDelivery
+	bool IsAssetDelivery(uint64 InstanceId, const Env::FCall& Call) const override
+	{
+		return Active && &Active->Call == &Call && Active->Receiver.Info.InstanceId == InstanceId &&
+		       Active->bAssetDelivery;
+	}
+
 	/** @brief Fire load notifications only after the session has registered all
 	 * persistent services.
 	 * @param Error Receives a diagnostic on failure.
@@ -207,6 +225,8 @@ public:
 private:
 	/// Pinned read-only storage, retained even across a failed activation.
 	TSharedPtr<const Loader::FMountedPackage> Package;
+	/// File-level asset references shared across Worlds of this GameInstance.
+	TSharedPtr<FModAssetAccess> SharedAssets;
 	/// Host-approved descriptions, in declaration order.
 	TArray<Env::FClassDesc> Classes;
 	/// GameInstance scope, zero until activation succeeds.

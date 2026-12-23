@@ -145,6 +145,12 @@ public:
 	/// Maps a receiver-owned token to its authorized call context.
 	using FContextResolver = TFunctionRef<uint64(uint64)>;
 
+	/** @brief Reserve a distinct token for a host-owned asset view.
+	 * @return An opaque identity, or zero outside the game thread or on
+	 * exhaustion. This does not grant a callable game object binding.
+	 */
+	static uint64 AllocateAssetToken();
+
 	/** @brief Synchronously decode a published operation on a host-owned
 	 * binding. ContextFor maps only this receiver's input tokens. On failure no
 	 * result bytes survive.
@@ -155,10 +161,12 @@ public:
 	 * @param Input Borrowed bytes containing the projected parameters.
 	 * @param ContextFor Maps input tokens to the receiver's authorized scopes.
 	 * @param Out Receives the encoded result only on success.
+	 * @param AssetFor Optional receiver-local resolver for asset arguments.
 	 * @return The operation status, including any projection error.
 	 */
 	static EError InvokeProjected(uint64 Context, uint64 Object, const FString& Id, const FString& Signature,
-	                              TConstArrayView<uint8> Input, FContextResolver ContextFor, TArray<uint8>& Out);
+	                              TConstArrayView<uint8> Input, FContextResolver ContextFor, TArray<uint8>& Out,
+	                              TFunction<UObject*(uint64)> AssetFor = {});
 	/** @brief Resolve a non-borrowed alias for an authorized strong lease.
 	 * Caller checks retain policy.
 	 * @param Context Authorized scope that issued the alias.

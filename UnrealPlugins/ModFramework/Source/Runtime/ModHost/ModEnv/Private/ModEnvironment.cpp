@@ -243,7 +243,15 @@ public:
 			return false;
 		}
 		const FCallbackKey Requested{Call.OperationId, Call.SignatureId, Call.Stage};
-		if (Call.Service)
+		if (Call.Stage == TEXT("Asset"))
+		{
+			if (Subscription || Call.Event || Call.Service || !Host.IsAssetDelivery(InstanceId, Call))
+			{
+				OutError = TEXT("Unexpected asset completion.");
+				return false;
+			}
+		}
+		else if (Call.Service)
 		{
 			if (Subscription || Call.Event || !Call.Stage.Equals(TEXT("Service"), ESearchCase::CaseSensitive) ||
 			    !Host.IsServiceDelivery(InstanceId, Call))

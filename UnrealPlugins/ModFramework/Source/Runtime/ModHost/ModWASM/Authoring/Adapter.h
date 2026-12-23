@@ -39,6 +39,19 @@ public:
 		return true;
 	}
 
+	/// @copydoc IModAuthoring::CollectAssetReferences
+	bool CollectAssetReferences(const FString& SDK, FAssetReferences& Out, FString& Error) override
+	{
+		return CollectNativeAssetReferences(SDK, Native, Out, Error);
+	}
+
+	/// @copydoc IModAuthoring::AssetExpression
+	FString AssetExpression(const FAssetReference& Ref, const TCHAR* Prefix) const override
+	{
+		return FString::Printf(TEXT("TMod%s%sRef<class %s%s>{\"%s\"}"), Ref.bSoft ? TEXT("Soft") : TEXT(""),
+		                       Ref.bClass ? TEXT("Class") : TEXT("Object"), Prefix, *Ref.Type, *Ref.Source);
+	}
+
 	/** @brief Build the shared guest module and its runtime descriptor.
 	 * @param Error Receives a diagnostic on failure.
 	 * @param Files Receives the emitted logical files and their bytes.

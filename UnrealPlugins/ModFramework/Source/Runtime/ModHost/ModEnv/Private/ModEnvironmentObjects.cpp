@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Resolve SDK handles inside one receiver and World. Guests cannot supply host contexts or class paths.
 #include "ModEnvironmentObjects.h"
+#include "ModEnvironmentAssets.h"
 #include "ModSdkBindings.h"
 
 #include "Components/ActorComponent.h"
@@ -346,8 +347,10 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 		}
 		const uint64 Context = Token ? ContextFor(Token) : Frame.Context;
 		const uint64 Target = Token ? Token : Frame.Target;
+		const auto AssetFor = [&Frame](uint64 Id) -> UObject*
+		{ return Frame.Receiver.Assets ? Frame.Receiver.Assets->Find(Id) : nullptr; };
 		const auto Status = FNativeAccess::InvokeProjected(Context, Target, Operation, Call.SignatureId, Bytes,
-		                                                   ContextFor, Reply.Output);
+		                                                   ContextFor, Reply.Output, AssetFor);
 		if (Status != EError::None)
 		{
 			return Fail(Status);
@@ -436,7 +439,7 @@ bool FModObjectAccess::Invoke(FModCallFrame& Frame, const Env::FCall& Call, Env:
 		const uint64 Context = ContextFor(Token);
 		if (Operation == TEXT("ValidateReference"))
 		{
-			Reply.Output.Add(Context ? 1 : 0);
+			Reply.Output.Add(Context || (Frame.Receiver.Assets && Frame.Receiver.Assets->Find(Token)) ? 1 : 0);
 			return true;
 		}
 		const auto Status = Reference(Operation, Context, Token);

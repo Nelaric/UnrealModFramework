@@ -36,7 +36,9 @@ struct FServiceObject
 	FServiceObject(uint64 Value) : Token(Value)
 	{
 	}
-	template <class T> FServiceObject(const TGameObject<T>& Value) : Token(Value.GetHandle().Object)
+	template <class T>
+	    requires requires(const T& Value) { Value.GetHandle(); }
+	FServiceObject(const T& Value) : Token(Value.GetHandle().Object)
 	{
 		if (Value.GetHandle().Context != CurrentWorld().Session)
 		{

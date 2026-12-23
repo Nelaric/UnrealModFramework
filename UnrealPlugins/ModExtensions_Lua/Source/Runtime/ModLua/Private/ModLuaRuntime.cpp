@@ -241,6 +241,8 @@ void FRuntime::Release(FReceiver& Receiver)
 		luaL_unref(L, LUA_REGISTRYINDEX, Pair.Value.Ref);
 	for (auto& Pair : Receiver.Pending)
 		luaL_unref(L, LUA_REGISTRYINDEX, Pair.Value);
+	for (auto& Pair : Receiver.AssetCallbacks)
+		luaL_unref(L, LUA_REGISTRYINDEX, Pair.Value);
 	luaL_unref(L, LUA_REGISTRYINDEX, Receiver.Self);
 	Receiver = FReceiver{};
 }
@@ -259,13 +261,16 @@ bool FRuntime::Dispatch(FReceiver& Receiver, const Env::FCall& Call, Env::IModCa
 {
 	Reply = {};
 	Env::FReply Result;
-	FFrame Current{Receiver, Context, Call, ++Serial, !Call.Service && Call.Stage != TEXT("Lifecycle")};
+	FFrame Current{Receiver, Context, Call, ++Serial,
+	               !Call.Service && Call.Stage != TEXT("Lifecycle") && Call.Stage != TEXT("Asset")};
 	const TGuardValue Guard(Active, &Current);
 	if (!Run(
 	        [&]
 	        {
 		        if (Call.Service)
 			        DeliverService(Result);
+		        else if (Call.Stage == TEXT("Asset"))
+			        DeliverAsset();
 		        else if (Call.Stage == TEXT("Lifecycle"))
 		        {
 			        lua_rawgeti(L, LUA_REGISTRYINDEX, Callback());

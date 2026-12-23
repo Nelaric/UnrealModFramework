@@ -74,6 +74,8 @@ uint64 FRuntime::Token(int Index)
 {
 	if (lua_isnil(L, Index))
 		return 0;
+	if (luaL_testudata(L, Index, "UMF.Asset"))
+		return AssetRequest(Index, TEXT("Get"));
 	auto* Proxy = static_cast<FObjectProxy*>(luaL_checkudata(L, Index, "UMF.Object"));
 	if (Proxy->Receiver != Frame().Receiver.Id || (Proxy->FrameId && Proxy->FrameId != Frame().Serial))
 		luaL_error(L, "object belongs to another receiver");
