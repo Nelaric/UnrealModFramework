@@ -14,21 +14,8 @@ namespace fs = std::filesystem;
 fs::path OutputPaths::CanonicalFileSystemPath(const fs::path& File)
 {
 	using Mod::BuildTool::Path;
-	const fs::path Native = Path::FileSystemPath(File);
-	std::error_code Error;
-	const fs::path Canonical = fs::weakly_canonical(Native, Error);
-	if (Error)
-	{
-		std::error_code ExistsError;
-		if (fs::exists(Native, ExistsError) || ExistsError)
-		{
-			throw fs::filesystem_error("weakly_canonical", Native, Error);
-		}
-		// Windows reports access denied for some absent generated outputs.
-		return Native.lexically_normal();
-	}
 	// MSVC strips the extended prefix from canonical paths.
-	return Path::FileSystemPath(Canonical);
+	return Path::FileSystemPath(Path::WeaklyCanonical(File));
 }
 
 bool OutputPaths::SamePart(const fs::path& Left, const fs::path& Right)

@@ -122,26 +122,43 @@ fs::path Path::FileSystemPath(const fs::path& Path)
 	return Path;
 }
 
-fs::path Path::ResolvePath(const fs::path& Base, std::string_view Text)
+fs::path Path::WeaklyCanonical(const fs::path& File)
 {
-	if (Text.empty())
-	{
-		throw std::runtime_error("A required path is empty.");
-	}
-	const fs::path Native = FileSystemPath(fs::absolute(Base / PathFromUtf8(Text)));
+#ifdef _WIN32
+	const fs::path Native = FileSystemPath(File);
 	std::error_code Error;
 	const fs::path Resolved = fs::weakly_canonical(Native, Error);
 	if (!Error)
 	{
 		return Resolved;
 	}
-	std::error_code ExistsError;
-	if (fs::exists(Native, ExistsError) || ExistsError)
+	// MSVC can report access denied for an absent extended-length path. Resolve the
+	// existing prefix so junctions and the canonical drive spelling are preserved.
+	if (Error == std::errc::permission_denied)
 	{
-		throw fs::filesystem_error("weakly_canonical", Native, Error);
+		auto Parent = Native;
+		while (Parent.has_relative_path() && !fs::exists(fs::symlink_status(Parent)))
+		{
+			Parent = Parent.parent_path();
+		}
+		if (Parent != Native)
+		{
+			return (fs::canonical(Parent) / Native.lexically_relative(Parent)).lexically_normal();
+		}
 	}
-	// Windows reports access denied for some absent optional outputs.
-	return Native.lexically_normal();
+	throw fs::filesystem_error("weakly_canonical", Native, Error);
+#else
+	return fs::weakly_canonical(File);
+#endif
+}
+
+fs::path Path::ResolvePath(const fs::path& Base, std::string_view Text)
+{
+	if (Text.empty())
+	{
+		throw std::runtime_error("A required path is empty.");
+	}
+	return WeaklyCanonical(fs::absolute(Base / PathFromUtf8(Text)));
 }
 
 fs::path Path::ResolveGeneratedPath(const fs::path& Root, std::string_view Text)

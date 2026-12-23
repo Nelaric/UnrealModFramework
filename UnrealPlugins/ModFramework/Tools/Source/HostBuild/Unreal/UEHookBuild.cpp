@@ -43,29 +43,37 @@ namespace
 {
 constexpr std::string_view UBTEntry = "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
 
-/// Removes generated unity objects left by an in-place bootstrap build.
-/// The bootstrap UHT pass shares every intermediate path with the normal
-/// build, so a later aggregation must not link objects from two generations.
-void InvalidateGeneratedObjects(const UEHookTarget& Target)
+/// Prevents the next build from linking generated unity objects from two UHT passes.
+void InvalidateGeneratedObjects(const fs::path& Project, const UEHookTarget& Target)
 {
-	const fs::path Root =
-	    Target.Project.parent_path() / "Intermediate" / "Build" / Target.Platform / Target.Architecture;
-	std::error_code Error;
-	if (!fs::is_directory(Root, Error))
+	if (Target.Platform != "Win64")
 	{
 		return;
 	}
-	for (auto It = fs::recursive_directory_iterator(Root, fs::directory_options::skip_permission_denied, Error);
-	     !Error && It != fs::recursive_directory_iterator(); It.increment(Error))
+	// Shared Editors compile under UnrealEditor, unique builds under the target name.
+	const auto Receipt = ContextDocument::ReadJson(UEInvocation::Receipt(Project, Target));
+	const auto Launch = Path::PathToUtf8(Path::PathFromUtf8(Receipt.value("Launch", "")).stem());
+	const auto App = Launch == "UnrealEditor" || Launch.starts_with("UnrealEditor-") ? "UnrealEditor" : Target.Target;
+	const auto Root = Project.parent_path() / "Intermediate" / "Build" / Target.Platform / Target.Architecture / App /
+	                  Target.Configuration;
+	const auto Native = Path::FileSystemPath(Root);
+	if (!fs::is_directory(Native) || !Path::SamePath(fs::canonical(Native), Root))
 	{
-		const std::string Name = Path::PathToUtf8(It->path().filename());
-		if (!It->is_regular_file() || !Name.starts_with("Module.") || Name.find(".gen.") == std::string::npos ||
-		    It->path().extension() != ".obj")
+		return;
+	}
+	for (auto It = fs::recursive_directory_iterator(Native); It != fs::recursive_directory_iterator(); ++It)
+	{
+		if (It->is_directory() && Path::IsDirectoryLink(It->path()))
 		{
+			It.disable_recursion_pending();
 			continue;
 		}
-		std::error_code RemoveError;
-		fs::remove(It->path(), RemoveError);
+		const auto Name = Path::PathToUtf8(It->path().filename());
+		if (Name.starts_with("Module.") && Name.find(".gen.") != std::string::npos && Name.ends_with(".cpp.obj") &&
+		    fs::is_regular_file(It->symlink_status()))
+		{
+			fs::remove(It->path());
+		}
 	}
 }
 
@@ -361,7 +369,7 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 		// A bootstrap UHT run skips MHT; never let it replace the outer makefile.
 		Export.emplace_back("-NoUBTMakefiles");
 		UBT.Run(Export, "bootstrap build");
-		InvalidateGeneratedObjects(Target);
+		InvalidateGeneratedObjects(UBT.Project, Target);
 		return;
 	}
 
