@@ -14,6 +14,9 @@ namespace Mod.UHT;
 /// <summary>Owns a child process and forwards its diagnostics to UHT.</summary>
 internal static class MHTProcess
 {
+	/// <summary>Child-process lines retained for failure messages.</summary>
+	private const int DiagnosticTailLines = 12;
+
 	/// <summary>Runs a native analysis command and waits for process exit and output.</summary>
 	/// <param name="logger">UHT destination for tool diagnostics and timing.</param>
 	/// <param name="executable">Native tool to start.</param>
@@ -51,11 +54,12 @@ internal static class MHTProcess
 			flags: standardOutput == null ? ManagedProcessFlags.MergeOutputPipes : ManagedProcessFlags.None
 		);
 		using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(timeoutSeconds));
+		Queue<string> diagnostics = new();
 		try
 		{
 			Task.WhenAll(
 					process.WaitForExitAsync(deadline.Token),
-					ForwardOutput(process.StdErrText, logger, deadline.Token),
+					ForwardOutput(process.StdErrText, logger, deadline.Token, diagnostics),
 					standardOutput == null ? Task.CompletedTask : process.CopyToAsync(standardOutput, deadline.Token)
 				)
 				.WaitAsync(deadline.Token)
@@ -68,19 +72,32 @@ internal static class MHTProcess
 		}
 		if (process.ExitCode != 0 && process.ExitCode != allowedExitCode)
 		{
-			throw new UhtException(
-				$"{description} failed with exit code {process.ExitCode}. See the process diagnostics above."
-			);
+			string details =
+				diagnostics.Count == 0 ? " See the process diagnostics above." : "\n" + string.Join("\n", diagnostics);
+			throw new UhtException($"{description} failed with exit code {process.ExitCode}.{details}");
 		}
 		logger.LogInformation("UMF timing {Stage} {Seconds:F3} s", description, elapsed.Elapsed.TotalSeconds);
 		return process.ExitCode;
 	}
 
-	private static async Task ForwardOutput(StreamReader diagnostics, ILogger logger, CancellationToken cancellation)
+	private static async Task ForwardOutput(
+		StreamReader stream,
+		ILogger logger,
+		CancellationToken cancellation,
+		Queue<string> diagnostics
+	)
 	{
-		while (await diagnostics.ReadLineAsync(cancellation) is string line)
+		while (await stream.ReadLineAsync(cancellation) is string line)
 		{
 			logger.LogInformation("{MHTDiagnostic}", line);
+			if (!string.IsNullOrWhiteSpace(line))
+			{
+				diagnostics.Enqueue(line.Trim());
+				if (diagnostics.Count > DiagnosticTailLines)
+				{
+					diagnostics.Dequeue();
+				}
+			}
 		}
 	}
 }

@@ -14,9 +14,8 @@ namespace fs = std::filesystem;
 fs::path OutputPaths::CanonicalFileSystemPath(const fs::path& File)
 {
 	using Mod::BuildTool::Path;
-	const fs::path Canonical = fs::weakly_canonical(Path::FileSystemPath(File));
 	// MSVC strips the extended prefix from canonical paths.
-	return Path::FileSystemPath(Canonical);
+	return Path::FileSystemPath(Path::WeaklyCanonical(File));
 }
 
 bool OutputPaths::SamePart(const fs::path& Left, const fs::path& Right)

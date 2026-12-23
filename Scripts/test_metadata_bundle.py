@@ -113,6 +113,48 @@ def make_bundle(project, bundle, platform, config):
     )
 
 
+def check_missing_plugin_config(modtool, engine, project, platform, snapshot):
+    """A plugin's first config file must invalidate an existing local bundle."""
+    snapshot.mkdir()
+    config = engine / "Plugins/Runtime/Fixture/Config"
+    config.parent.mkdir(parents=True)
+    editor = variant("TestEditor", "x64", platform)
+    request = {
+        "format": "UMF.NativeBuildMetadata",
+        "schemaVersion": 0,
+        "project": str(project / "Test.uproject"),
+        "engine": str(engine),
+        "editor": editor,
+        "target": editor,
+        "types": {"TestEditor": "Editor"},
+        "snapshot": str(snapshot),
+    }
+
+    def process(phase):
+        path = snapshot / "request.json"
+        path.write_bytes(encoded(request | {"phase": phase}))
+        result = subprocess.run(
+            [modtool, "build", "process-native-metadata", "--request", path], capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    request["before"] = process("capture")
+    (snapshot / "MetadataOptions.json").write_bytes(
+        encoded({"SchemaVersion": 0, "ConfigRoots": [str(config)], "FunctionRedirects": [], "Options": {}})
+    )
+    (snapshot / "BlueprintExports.json").write_bytes(
+        encoded({"format": "UMF.BlueprintExports", "schemaVersion": 0, "inputs": [], "types": []})
+    )
+    assert process("import")["ready"]
+    assert process("reuse")["ready"]
+    config.mkdir()
+    (config / "DefaultFixture.ini").write_text(
+        '[CoreRedirects]\n+FunctionRedirects=(OldName="x",NewName="y")\n', encoding="utf-8"
+    )
+    assert not process("reuse")["ready"], "New plugin configuration did not invalidate metadata"
+
+
 def exercise(modtool, root, platform):
     engine = root / "SDK/Engine"
     ubt = engine / "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll"
@@ -139,6 +181,7 @@ def exercise(modtool, root, platform):
     )
     consumer = root / "GameProject"
     shutil.copytree(producer, consumer)
+    check_missing_plugin_config(modtool, engine, producer, platform, root / "Snapshot")
     consumer_platform = "Android" if platform == "Linux" else "IOS"
     args = [
         "--engine",

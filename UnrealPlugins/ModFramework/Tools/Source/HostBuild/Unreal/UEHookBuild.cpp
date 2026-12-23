@@ -43,6 +43,40 @@ namespace
 {
 constexpr std::string_view UBTEntry = "Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll";
 
+/// Prevents the next build from linking generated unity objects from two UHT passes.
+void InvalidateGeneratedObjects(const fs::path& Project, const UEHookTarget& Target)
+{
+	if (Target.Platform != "Win64")
+	{
+		return;
+	}
+	// Shared Editors compile under UnrealEditor, unique builds under the target name.
+	const auto Receipt = ContextDocument::ReadJson(UEInvocation::Receipt(Project, Target));
+	const auto Launch = Path::PathToUtf8(Path::PathFromUtf8(Receipt.value("Launch", "")).stem());
+	const auto App = Launch == "UnrealEditor" || Launch.starts_with("UnrealEditor-") ? "UnrealEditor" : Target.Target;
+	const auto Root = Project.parent_path() / "Intermediate" / "Build" / Target.Platform / Target.Architecture / App /
+	                  Target.Configuration;
+	const auto Native = Path::FileSystemPath(Root);
+	if (!fs::is_directory(Native) || !Path::SamePath(fs::canonical(Native), Root))
+	{
+		return;
+	}
+	for (auto It = fs::recursive_directory_iterator(Native); It != fs::recursive_directory_iterator(); ++It)
+	{
+		if (It->is_directory() && Path::IsDirectoryLink(It->path()))
+		{
+			It.disable_recursion_pending();
+			continue;
+		}
+		const auto Name = Path::PathToUtf8(It->path().filename());
+		if (Name.starts_with("Module.") && Name.find(".gen.") != std::string::npos && Name.ends_with(".cpp.obj") &&
+		    fs::is_regular_file(It->symlink_status()))
+		{
+			fs::remove(It->path());
+		}
+	}
+}
+
 struct HookSnapshot
 {
 	std::string MapHash;
@@ -332,7 +366,10 @@ void UEHookBuild::Run(const UEHookTarget& Target)
 	{
 		Export.emplace_back("-MHTBootstrap");
 		Export.emplace_back("-NoUBA");
+		// A bootstrap UHT run skips MHT; never let it replace the outer makefile.
+		Export.emplace_back("-NoUBTMakefiles");
 		UBT.Run(Export, "bootstrap build");
+		InvalidateGeneratedObjects(UBT.Project, Target);
 		return;
 	}
 
