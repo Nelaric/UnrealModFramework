@@ -51,7 +51,7 @@ Use the game team's public key and asset type. For `Slots` the first key segment
 }
 ~~~
 
-Package with the matching SDK. The packager starts from saved Mod implementation Blueprints and assets named in core `content` or `patches` declarations, then follows runtime references. **The directory and `requiredGrants` alone do not include an asset in the package.** The runtime plugin searches the admitted package for the matching path and grant. If the grant is absent, it skips that candidate. If a declared grant is denied, admission can fail.
+Package with the matching SDK. The packager follows runtime references from saved Mod implementation Blueprints, typed asset references collected from scripts and assets named in core `content` or `patches` declarations. If your script already supplies a typed reference to the mesh, you can skip the extra Blueprint variable. **The directory and `requiredGrants` alone do not include an asset in the package.** The runtime plugin searches the admitted package for the matching path and grant. If the grant is absent, it skips that candidate. If a declared grant is denied, admission can fail.
 
 
 Leave dynamic entries out of the core `content` and `patches` arrays. Core admission still validates those arrays at startup. The plugin indexes selected packages in ascending LoadRank order. Binding changes are live within a World. Changing the mounted package set follows existing session rules.
