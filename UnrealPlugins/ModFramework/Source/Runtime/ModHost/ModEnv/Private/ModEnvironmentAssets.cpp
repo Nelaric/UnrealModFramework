@@ -1,6 +1,6 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModEnvironmentAssets.cpp
- * @brief Resolve declaration paths only in the requesting Mod's pinned package.
+ * @brief Resolve script asset declarations in the requesting Mod.
  */
 #include "ModEnvironmentAssets.h"
 

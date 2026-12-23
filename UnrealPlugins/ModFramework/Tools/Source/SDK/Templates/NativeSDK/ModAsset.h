@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAsset.h
  * @brief Typed asset declarations and receiver-local views for the WASM SDK.
  */
@@ -26,7 +26,9 @@ namespace Mod::Native
 {
 /// Owned by the activation, never shared between guest receivers.
 using FAssetContinuations = std::map<uint64, std::function<void(uint64)>>;
-/// Return the pending completions for the current instance.
+/** @brief Access pending asset completions.
+ * @return The current instance's callback table.
+ */
 FAssetContinuations& AssetContinuations();
 
 /** @brief Map a guest type tag to the reflected spelling used by the adapter.
@@ -123,7 +125,9 @@ public:
 	{
 		return Handle;
 	}
-	/// Check the current receiver and actual UE object.
+	/** @brief Check the receiver and actual UE object.
+	 * @return True while this view is usable in the active callback.
+	 */
 	bool IsValid() const
 	{
 		return AssetStatus("Valid", Handle);
@@ -180,6 +184,7 @@ public:
 	/// Null reference.
 	TAssetReference() = default;
 	/** @brief Declare a dependency using a literal copied from the editor.
+	 * @tparam N Source byte count including the terminator.
 	 * @param Source The author asset path.
 	 */
 	template <size_t N> explicit TAssetReference(const char (&Source)[N]) : Path(Source, N - 1)
@@ -195,17 +200,23 @@ public:
 	{
 		return AssetType<T>();
 	}
-	/// Whether the declaration is empty.
+	/** @brief Inspect the declaration without contacting the host.
+	 * @return True for an empty asset path.
+	 */
 	bool IsNull() const
 	{
 		return Path.empty();
 	}
-	/// Inspect residency without loading or pinning.
+	/** @brief Inspect residency without loading or pinning.
+	 * @return True for a resident object of the expected type.
+	 */
 	bool IsLoaded() const
 	{
 		return Query("Get") != 0;
 	}
-	/// Whether a live target currently matches the declared type.
+	/** @brief Check the current target.
+	 * @return True for a live target matching the declared type.
+	 */
 	bool IsValid() const
 	{
 		return IsLoaded();
@@ -284,7 +295,10 @@ public:
 	FAssetArgument(const T& Value) : Handle(Value.GetHandle()), bAsset(true)
 	{
 	}
-	/// Resolve an approved alias or use the supplied receiver's asset.
+	/** @brief Resolve an approved alias or use the receiver's asset.
+	 * @param Type Published type of the object argument.
+	 * @return A token scoped to this receiver, or zero for an expired view.
+	 */
 	uint64 Token(FStringView Type) const
 	{
 		if (bAsset)

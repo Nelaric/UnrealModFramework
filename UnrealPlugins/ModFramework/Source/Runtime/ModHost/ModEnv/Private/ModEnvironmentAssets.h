@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModEnvironmentAssets.h
  * @brief Host asset lifetimes and pending loads for one Mod activation.
  */

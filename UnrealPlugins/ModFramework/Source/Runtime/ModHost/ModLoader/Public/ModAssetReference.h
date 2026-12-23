@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModAssetReference.h
  * @brief Asset declarations shared by language adapters and the game host.
  */

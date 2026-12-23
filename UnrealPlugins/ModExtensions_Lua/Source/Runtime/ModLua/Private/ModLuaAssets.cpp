@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nelaric Contributors
+﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModLuaAssets.cpp
  * @brief Typed declarations are inert at file scope. Only callbacks resolve
  * a view
