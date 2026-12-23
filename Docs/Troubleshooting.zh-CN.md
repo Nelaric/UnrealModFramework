@@ -61,12 +61,16 @@
 
 ## 玩法
 
+**动态内容槽仍显示原模型。** 以 [`Body/Hero`](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定) 为例，确认入包资产相对 Mod 包根的路径为 `UMF/Slots/Body/Hero.Hero`，且 `requiredGrants` 中有 `Content.Body`。如果 `GetCandidates()` 为空，检查已入包的蓝图或资产是否在运行时引用了模型。若已有候选，检查同名核心槽决议、最低 `LoadRank` 并列和资产类型。World 就绪前的一次性查询会返回原模型。持续绑定能稍后更新成员，游戏仍需将成员值应用到可见组件。
+
 - **资产不可用**：核对 `packageRoot` 与 GUID，查 `ResolveContent` 的状态、候选项、动作权限、回退项和资产类，同时确认游戏侧确实消费了胜出条目。
 - **已挂载但没生效**：检查会话选包和 `Prepare`。状态是 `NotReady` 就去读 World 失败详情，并确认游戏包含所需执行器和对应的 `GameExport` 宿主类。
 - **Hook 或 Event 没触发**：确保是在 World 就绪之后才触发标记方法或接通节点。核对源类型、权威端、阶段、覆写名和签名；排队 Event 的源对象要活到投递 Tick；包装者续调恰好一次，绝不重放已提交的操作。
 - **调用失败**：`BindingExpired` 或 `ObjectUnavailable` 说明需要重拿绑定；`ReadOnly`、`ScopeMismatch`、`PermissionDenied` 查接收者和授权策略；`QueueFull` 说明队列满了没入队，需要降频。
 
 ## 多人游戏
+
+使用[便捷联机接口](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#联机)时，先区分登录阶段的身份拒绝和 `PostLogin` 后的断开。后者应比对双方实际加载的地图、动态资产路径、所需权限和配置方案里的加载顺序。以下步骤适用于核心握手流程。
 
 比对双方的握手协议、游戏基础版本、基础注册表摘要、生成契约和 Mod GUID 顺序。`MakeLoginOption` 返回空时，检查发行元数据里是否有有效的 `baseRegistrySha256`。再依次检查登录校验、待处理连接、地图、客户端 `ExpectedGameplayDigest`、就绪状态以及 Join 前确认，重试前记得重置旧握手状态。见[接入顺序](GameDeveloperGuide.zh-CN.md#存档与多人游戏)。
 

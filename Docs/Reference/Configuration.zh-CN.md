@@ -81,6 +81,8 @@ bPrepareWorldAtStartup=True
 
 ## Mod 元数据
 
+使用 [ModExtensions_Convenience](../../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定) 时，在 `Extensions.json` 中将 `schemaVersion` 设为 `3`，并在 `requiredGrants` 中声明目录对应的权限。权限声明只负责请求授权，打包器另外沿资产引用收集依赖。
+
 [UMFMOD 文件头和 `UMF.ModPackage` 清单](../../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h)均使用版本 **1**。跨版本保留 `guid`，发布改动时递增三段式 `version`，`name` 取作者工程名。
 
 | 位置 | 内容 |

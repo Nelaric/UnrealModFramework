@@ -8,7 +8,7 @@
 
 游戏方掌握操作定义、业务规则和发行节奏；UMF 根据游戏公开的能力生成 SDK，并让通过准入的 Mod 实现作用在真实游戏对象上。建议先在单机 World 里打通一个操作，等有实际需求后再接入 Cooked 内容、多人联机或分发平台。
 
-[安装](#安装-modframework) · [导出](#开放能力并接入玩法) · [SDK](#一键生成作者-sdk) · [加载](#安装与准入-mod-包) · [World](#world) · [存档与联机](#存档与多人游戏) · [分发](#可选的发行扩展) · [发行](#发行)
+[安装](#安装-modframework) · [导出](#开放能力并接入玩法) · [SDK](#一键生成作者-sdk) · [加载](#安装与准入-mod-包) · [World](#world) · [运行时绑定](#运行时绑定) · [存档与联机](#存档与多人游戏) · [分发](#可选的发行扩展) · [发行](#发行)
 
 ## 安装 ModFramework
 
@@ -189,7 +189,7 @@ bool LoadSelectedMod(const FString& Path, const Mod::Loader::FLoadPolicy& Policy
 ### 接入 Mod 启动与 World 就绪流程
 
 1. 启动扫描选中的包通过准入、API 宿主就绪后，框架会自动拉起默认的 GameInstance Mod 会话。如果游戏要自行控制包集合或授权，先把 `bPrepareWorldAtStartup=False` 关掉，在准备第一个 World 前调用 `UModAPIHostSubsystem::StartExtensionSession` 传入自己的选择。持久化 Mod 实例每个会话只会收到一次加载完成回调。
-2. 在 Game Thread 提前注册好当前 World 的提供者、启动内容槽和必需的 Patch 锚点。单机默认路径下，World 子系统的 `OnWorldBeginPlay` 会在 GameMode 启动 Actor 之前自动调用 `UModExtensionSubsystem::Prepare`。如果你要自定义 World 策略，就在第一个受 Mod 影响的玩法逻辑之前手动调 `Prepare`。对于要求 Mod 计划就绪才能开局的游戏，在 `Super::StartPlay` 之前检查 `IsReady`，并通过 `SetFailureHandler` 或 `GetFailure` 上报失败。C++ Actor 里那些需要绑定自身的初始化 Hook，放到 `Super::BeginPlay()` 返回后再调。
+2. 使用核心 World 计划时，在 Game Thread 上提前注册当前 World 的提供者、启动内容槽和必需的 Patch 锚点。可选插件的[运行时绑定](#运行时绑定)也能在 World 就绪后建立。单机默认路径下，World 子系统的 `OnWorldBeginPlay` 会在 GameMode 启动 Actor 之前自动调用 `UModExtensionSubsystem::Prepare`。如果你要自定义 World 策略，就在第一个受 Mod 影响的玩法逻辑之前手动调 `Prepare`。对于要求 Mod 计划就绪才能开局的游戏，在 `Super::StartPlay` 之前检查 `IsReady`，并通过 `SetFailureHandler` 或 `GetFailure` 上报失败。C++ Actor 里那些需要绑定自身的初始化 Hook，放到 `Super::BeginPlay()` 返回后再调。
 3. 联机登录时核对游戏基础发行版、生成契约和按加载顺序排列的 Mod GUID，等客户端确认玩法计划就绪后再放行 Join。读档时先检查游戏基础发行版和必需 Mod 的 GUID，并在应用 World 效果前完成数据和引用迁移。
 4. 关闭时调用 `Stop` 停掉新回调并等在途回调排空，同时清掉游戏侧持有的引用。GameInstance 上的 Mod 状态会跨地图保留，切图后要在新 World 里重新拿绑定。等所有 World 都排空后再调 `EndExtensionSession`，运行时会先释放 Mod 实例，再释放包租约。
 
@@ -203,7 +203,36 @@ bool LoadSelectedMod(const FString& Path, const Mod::Loader::FLoadPolicy& Policy
 
 `FLoadPolicy::Grants` 留空时默认放行所有公开能力；一旦往里面加了条目，没列出来的 Mod ID 在加载时会被限制为空权限集，会话级覆盖则按 Mod 单独配置。接入第三方 Mod 前务必先读一遍[授权优先级](Security.zh-CN.md)。
 
+### 运行时绑定
+
+如果角色会在游戏中途生成或重生，可以使用可选插件 [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md)。插件运行在游戏侧，作者沿用游戏提供的 SDK 和现有打包流程。
+
+1. 从匹配版本的仓库里把 `UnrealPlugins/ModExtensions_Convenience/` 复制到 `<游戏>/Plugins/`，与 `ModFramework/` 并排放置。在游戏工程中启用 `ModExtensions_Convenience`。
+2. 只在 `.cpp` 中使用时，在游戏模块的 `.Build.cs` 中加入 `PrivateDependencyModuleNames.Add("ModConvenience");`。如果公开头文件暴露了插件类型，则使用公开依赖。
+3. 在实现文件中包含 `ModConvenience.h`，在游戏线程用属于当前 World 的存活对象调用接口。
+
+假设 `DefaultMesh` 保存原版骨骼网格。World 就绪后，角色选择外观时可以直接写一行。
+
+~~~cpp
+GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));
+~~~
+
+这次查询只返回调用时的结果。如果 World 尚未就绪，返回值为 `DefaultMesh`。要让稍后选中的模型自动写回，请将 `TObjectPtr<USkeletalMesh> BodyMesh` 成员初始化为原版网格，再给每个角色实例绑定一次。
+
+~~~cpp
+Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));
+~~~
+
+绑定会更新成员值。游戏刷新外观时仍需把 `BodyMesh` 应用到组件上，并负责骨架兼容性和动画设置。要停止跟随选择，调用 `Mod::UnbindContent(this, &ThisClass::BodyMesh)`。
+
+向作者公布 `Body/Hero`、网格类型和骨架要求。作者需要将工程中的 `Content/UMF/Slots/Body/Hero.uasset` 打进包，并声明 `Content.Body` 权限。[作者示例](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定)说明如何让打包器收集到该模型。这个动态条目无需再写进核心的 `content` 数组。若同名核心槽已有决议，优先使用核心结果。
+
+对于运行中创建的车辆，调用 `Mod::AttachAnchor(VehicleBody, TEXT("Roof"))` 即可给车身组件开放挂载点。锚点清理、数据容器、服务与对象访问的用法见[插件指南](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#场景和数据)。
+
+
 ### 内容、Patch 与服务
+
+如果游戏需要逐项规定允许的操作、自定义候选资源校验，或要求某个 Patch 在开局前生效，可以使用以下核心接口。
 
 1. **内容**：在 `Prepare` 前配好 `Mod::Extension::FContentSlot`（指定资产类、原版默认条目和允许的操作），用 `DefineContentSlot` 注册。像 SDK 指南里的 `Badges` 示例那样，接受 `UTexture2D` 并开启 `bAllowProvide`；就绪后在 UI 选图的地方调用 `ResolveContent(TEXT("Badges"), TEXT("HighScore"))`，先判断 `Status` 是 `Available`、`Disabled` 还是 `Missing` 再去用 `Path`，显示期间记得持有 UE 引用。想看决策过程可以查 `Candidates` 和 `bUsedFallback`。
 2. **Patch**：用 `RegisterAnchor` 注册锚点，声明所属关卡、变换、权限和允许的效果，把生成 Actor、挂载组件、注册数据都关在许可范围内。读取已注册的数据用 `ResolvePatchData`，关卡卸载时记得移除锚点。Actor 和组件类效果要求在权威端执行。
@@ -231,6 +260,8 @@ bool DefineBadgeSlot(UModExtensionSubsystem& Extensions)
 只打包你有权分发的资产。游戏自有内容通过稳定 ID、内容槽或获准别名对外开放，基础资产本身随游戏 Cook 即可——SDK 生成传的是公开契约，不会把游戏资产全量拷出去；Mod 资产来自作者工程，运行时挂在 `/Mod_<guid>/` 下。
 
 ## 存档与多人游戏
+
+启用 `ModConvenience` 后，可以用[存档接口](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#存档)把 UE 游戏存档与绑定字段一起保存。插件写入的槽位用插件读取。标准联机流程可以用 [`Mod::EnableNetworkHandshake(this)`](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#联机) 在登录时检查身份，**在 PostLogin 后**比对 World 计划。如果要求在 Join 前完成全部确认，请采用下文的待处理连接流程。
 
 游戏存档快照通过 `Mod::Extension::FModExtensionSave` 衔接。在就绪的 World 上调 `Capture`，用 `WriteNewFile` 写新文件同时保留旧槽位；读档时用 `ReadFile` 载入，调 `GetMissingMods` 找出缺的依赖，在准备下一个 World 前把包选好。接着用 `FWorldPolicy::ValidatePreparation` 校验存档准入，在 `StageSavedState` 里先把副本迁移好，再让 World 效果生效。`FModSavePolicy` 用来管理数据块版本、逐步迁移、引用校验和旧发行版例外——保留可选块，缺必需数据时直接拒绝加载。注意，WASM 自己的字段归档并不会替游戏写存档。
 

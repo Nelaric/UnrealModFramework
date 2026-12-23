@@ -23,7 +23,7 @@ UnrealModFramework (UMF) is a collection of Unreal Engine plugins and build tool
 ### What the framework connects
 
 - Call typed game APIs, hook into operations synchronously, or subscribe to events.
-- Register assets in content slots, apply World Patches at approved anchors, and share services within a World.
+- Register assets in content slots, apply World Patches at approved anchors, and share services within a World. The optional [ModExtensions_Convenience](UnrealPlugins/ModExtensions_Convenience/README.md) plugin lets game C++ bind an asset or add an anchor when its owner appears, even after World startup.
 - Package mods locally, pick active versions, and verify archives. Add the sibling `ModExtensions_Distribution` plugin if you also want accounts, downloads, imports, profiles, and publishing.
 
 ## One operation, two projects

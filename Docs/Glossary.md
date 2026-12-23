@@ -34,6 +34,7 @@ English | [简体中文](Glossary.zh-CN.md)
 | Event | A game-published notification delivered either immediately or on a World tick. |
 | Provider / binding | A provider is a live object implementing an API; a binding is a scoped handle granting access to its published view. |
 | Content slot / World Patch | A content slot is a game-defined list of swappable logical assets; a World Patch applies an effect at an authorized World anchor. |
+| [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.md) | An optional game plugin. Its `ModConvenience` module can resolve an asset once or bind a field to an active World, including after startup. |
 
 ## Packages
 

@@ -23,7 +23,7 @@ UnrealModFramework（UMF）是一套面向 Unreal Engine 的插件与构建工�
 ### 框架提供哪些能力
 
 - 调用带类型的游戏 API，通过同步 Hook 介入游戏操作，或订阅 Event。
-- 往内容槽里登记资产，在允许的锚点应用 World Patch，并在同一个 World 内共享服务。
+- 往内容槽里登记资产，在允许的锚点应用 World Patch，并在同一个 World 内共享服务。启用可选插件 [ModExtensions_Convenience](UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md) 后，游戏 C++ 可以在对象创建时绑定资源或添加锚点，World 就绪后也能接入。
 - 支持本地打包、选择版本和校验归档。如果需要账号、下载、导入、配置方案和发布功能，可以按需装上同级插件 `ModExtensions_Distribution`。
 
 ## 同一项操作，两个工程

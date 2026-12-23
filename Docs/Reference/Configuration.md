@@ -81,6 +81,8 @@ These keys belong to `ModExtensions_Distribution` (see the `Workshop` example in
 
 ## Mod metadata
 
+For [ModExtensions_Convenience](../../UnrealPlugins/ModExtensions_Convenience/README.md#author-asset-convention), set `schemaVersion` to `3` in `Extensions.json` and list the grants for directory-based contributions in `requiredGrants`. A grant requests permission. The packager follows asset references separately.
+
 The [UMFMOD header and `UMF.ModPackage` manifest](../../UnrealPlugins/ModFramework/Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h) both use version **1**. Keep `guid` stable across releases. Bump the three-part `version` when publishing changes. The author project name supplies `name`.
 
 | Location | What it describes |

@@ -1,28 +1,34 @@
 ﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
+English | [简体中文](README.zh-CN.md)
+
 # ModExtensions_Convenience
 
-[简体中文](README.zh-CN.md)
+Use `ModExtensions_Convenience` to select an asset or bind an object as soon as the game creates it. The plugin is optional and runs entirely in the game. It adds no source scan or author SDK APIs.
 
-Enable the plugin in the game, depend on `ModConvenience` and include `ModConvenience.h` in the game module. The examples assume game-defined classes and fields. These runtime C++ helpers use the existing package and authorization contracts. They do not change the generated author SDK.
+[Game setup](../../Docs/GameDeveloperGuide.md#runtime-bindings) · [Author assets](#author-asset-convention) · [Patches](#patches-and-data) · [Services](#services-and-objects) · [Saves](#saves) · [Networking](#networking)
+
+Enable `ModExtensions_Convenience` alongside `ModFramework`. For calls in a game `.cpp`, add `PrivateDependencyModuleNames.Add("ModConvenience");` to the module's `.Build.cs` and include `ModConvenience.h`. The examples use game-defined fields and classes.
 
 Call on the game thread with a live World context. Register a binding before or after the World becomes ready. A one-shot lookup sees the current selection. A member binding waits for readiness, applies the selection and reverses its own changes on removal or World shutdown. PIE Worlds are independent.
 
 ## Content slots
 
-~~~cpp
-Mesh = Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh);
-Mesh = Mod::ContentSlot(this, DefaultMesh);
-GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));
-Mod::BindContentSlot(this, &ThisClass::Mesh, TEXT("Body/Hero"));
-Mod::UnbindContent(this, &ThisClass::Mesh);
-~~~
+Choose one of these calls for each use. `DefaultMesh` holds the original asset. Initialize `BodyMesh` to that asset before binding it.
+
+| Goal | Game C++ |
+| --- | --- |
+| Query once with a public key | `BodyMesh = Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh);` |
+| Derive the key from the default asset's package | `BodyMesh = Mod::ContentSlot(this, DefaultMesh);` |
+| Apply the current choice to a character | `GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));` |
+| Follow the choice on this instance, even before readiness | `Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));` |
+| Stop following it | `Mod::UnbindContent(this, &ThisClass::BodyMesh);` |
 
 Bindings support raw pointers and `TObjectPtr<T>`. Assigning a field does not invoke a component setter. Resolution keeps the original asset while pending, missing, incompatible or tied at the best profile rank. Existing core decisions, including disable, take precedence. For repeated queries use `Mod::TContentSlot<USkeletalMesh> Body(this, TEXT("Body/Hero"), DefaultMesh);` with `Get()`, `GetDefault()`, `GetCandidates()`, `GetModId()` and `IsOverridden()`.
 
 ## Author asset convention
 
-Include the cooked asset in the package under the path shown. Use the file stem for its object name. Each row is independent.
+Use the game team's public key and asset type. For `Slots` the first key segment supplies the grant, so both `Body/Hero` and `Body/Merchant` use `Content.Body`. For `Spawn`, `Attach` and `Data`, prefix the anchor or collection name with `Patch.` and replace slashes with dots. In `Data` the final filename is the entry ID. Keep the asset name identical to the file stem.
 
 | Game call | Author asset | Required grant |
 |---|---|---|
@@ -32,7 +38,11 @@ Include the cooked asset in the package under the path shown. Use the file stem 
 | `AttachAnchor(Point, TEXT("Weapon"))` | Scene component Blueprint at `Content/UMF/Attach/Weapon.uasset` | `Patch.Weapon` |
 | `ExtendData(this, TEXT("Recipes"), Recipes)` | Data asset at `Content/UMF/Data/Recipes/Soup.uasset` | `Patch.Recipes` |
 
-A body replacement uses this `Extensions.json`. The session verifies the grant against host policy. The plugin ignores paths without the corresponding required grant.
+### Package a replacement mesh
+
+1. In the author project with the game's SDK installed, save the skeletal mesh as `/Game/UMF/Slots/Body/Hero.Hero`. Use the rig the game supports.
+2. Give the packager a runtime reference to that mesh. For example, in a concrete Mod Blueprint that directly inherits a published SDK parent, add a **Skeletal Mesh Object Reference** variable, set its class default to `Hero`, then compile and save the Blueprint. An existing runtime reference from another packaged asset works too.
+3. In the author project's root `Extensions.json`, add the following grant. Keep any other declarations the Mod needs. The session checks this requirement against the game's grants.
 
 ~~~json
 {
@@ -40,6 +50,9 @@ A body replacement uses this `Extensions.json`. The session verifies the grant a
   "requiredGrants": [{ "id": "Content.Body" }]
 }
 ~~~
+
+Package with the matching SDK. The packager follows runtime references from saved Mod implementation Blueprints, typed asset references collected from scripts and assets named in core `content` or `patches` declarations. If your script already supplies a typed reference to the mesh, you can skip the extra Blueprint variable. **The directory and `requiredGrants` alone do not include an asset in the package.** The runtime plugin searches the admitted package for the matching path and grant. If the grant is absent, it skips that candidate. If a declared grant is denied, admission can fail.
+
 
 Leave dynamic entries out of the core `content` and `patches` arrays. Core admission still validates those arrays at startup. The plugin indexes selected packages in ascending LoadRank order. Binding changes are live within a World. Changing the mounted package set follows existing session rules.
 

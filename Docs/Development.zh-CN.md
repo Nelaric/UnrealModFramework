@@ -14,6 +14,7 @@
 | --- | --- |
 | [ModFramework](../UnrealPlugins/ModFramework/) | `Source/Runtime/` 包含 `ExportMetadata`、`Core/HAL`、`ModAPI` 和 `ModHost/`（按归档准入、环境和执行器拆分）；`Source/Editor/` 负责导出与 UI，`Source/ModFrameworkUHT/` 接入 UHT。 |
 | [ModTool](../UnrealPlugins/ModFramework/Tools/Source/README.zh-CN.md) | 声明分析、宿主构建、SDK 生成与打包模板。[命令和产物](Reference/Tools.zh-CN.md) |
+| [运行时便捷扩展](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md) | 可选模块 `ModConvenience` 使用现有的运行时接口，负责动态绑定、资产发现、存档接入和联机检查。 |
 | [发行扩展](../UnrealPlugins/ModExtensions_Distribution/) | 可选的平台适配、安装管理、配置方案、设置页和发布能力，与核心插件解耦。 |
 | [TestSuite](../TestSuite/) · [Scripts](../Scripts/) | UE 集成测试宿主与用例、仓库检查脚本及发行工具。 |
 | [Docs](README.zh-CN.md) · [贡献指南](../CONTRIBUTING.zh-CN.md) | 各角色文档、[设计契约](Design.zh-CN.md)以及分支与审阅流程。 |
