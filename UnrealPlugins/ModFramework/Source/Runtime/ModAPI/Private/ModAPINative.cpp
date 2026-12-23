@@ -107,9 +107,14 @@ UObject* FNativeAccess::RetainableObject(uint64 Context, uint64 Object)
 	return Result.GetValue().State->Object.Get();
 }
 
+uint64 FNativeAccess::AllocateAssetToken()
+{
+	return IsInGameThread() ? AllocateNativeToken() : 0;
+}
+
 EError FNativeAccess::InvokeProjected(uint64 Context, uint64 Object, const FString& Id, const FString& Signature,
                                       TConstArrayView<uint8> Input, TFunctionRef<uint64(uint64)> ContextFor,
-                                      TArray<uint8>& Out)
+                                      TArray<uint8>& Out, TFunction<UObject*(uint64)> AssetFor)
 {
 	Out.Reset();
 	const auto* Access = IsInGameThread() ? FindNativeContext(Context) : nullptr;
@@ -154,6 +159,11 @@ EError FNativeAccess::InvokeProjected(uint64 Context, uint64 Object, const FStri
 	auto ReadArgument = [&](uint64 Token, UClass* Class, bool bWritable) -> UObject*
 	{
 		const uint64 InputContext = ContextFor(Token);
+		if (!InputContext && AssetFor)
+		{
+			UObject* Asset = AssetFor(Token);
+			return IsValid(Asset) && Class && Asset->IsA(Class) ? Asset : nullptr;
+		}
 		auto Argument = ResolveAnyObject(InputContext, Token);
 		if (!Argument.IsSuccess())
 		{

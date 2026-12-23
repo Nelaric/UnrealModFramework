@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
 #include "ModAPINative.h"
+#include "ModEnvironmentAssets.h"
 #include "ModEnvironmentObjects.h"
 #include "ModExtensionWorld.h"
 #include "ModGameInstanceSession.h"
@@ -63,6 +64,11 @@ bool FServiceDirectory::Borrow(FModCallFrame& Source, FModCallFrame& Destination
 	{
 		return false;
 	}
+	if (auto* Asset = Source.Receiver.Assets ? Source.Receiver.Assets->Find(Token) : nullptr)
+	{
+		Token = Destination.BorrowAsset(*Asset, FName(*Type, FNAME_Find));
+		return Token != 0;
+	}
 	if (!Destination.BorrowLifetime)
 	{
 		Destination.BorrowLifetime = MakeShared<uint8>(0);
@@ -120,8 +126,9 @@ bool FServiceDirectory::InvokeObject(const Loader::FServiceDependency& Need, FMo
 		return false;
 	}
 	auto ContextFor = [&](uint64 Input) { return Frame.Receiver.Access->FindContext(Frame, Input); };
+	auto AssetFor = [&](uint64 Id) { return Frame.Receiver.Assets ? Frame.Receiver.Assets->Find(Id) : nullptr; };
 	if (API::FNativeAccess::InvokeProjected(Frame.Context, Token.GetValue(), Method->Id, Call.SignatureId, Call.Input,
-	                                        ContextFor, Reply.Output) != API::EError::None)
+	                                        ContextFor, Reply.Output, AssetFor) != API::EError::None)
 	{
 		return false;
 	}

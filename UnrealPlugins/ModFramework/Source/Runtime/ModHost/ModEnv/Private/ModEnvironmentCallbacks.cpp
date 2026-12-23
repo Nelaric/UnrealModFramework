@@ -1,6 +1,7 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 // Bind one approved receiver to the existing typed channel. Only projected values cross ModEnv.
 #include "ModEnvironmentObjects.h"
+#include "ModEnvironmentAssets.h"
 
 #include "Engine/World.h"
 #include "Misc/ScopeExit.h"
@@ -206,7 +207,7 @@ struct FEnvironmentCallback
 		return true;
 	}
 
-	template <class T> bool Unpack(const uint8* In, uint64 ObjectContext, T& Out) const
+	template <class T> bool Unpack(const uint8* In, FModCallFrame& Frame, T& Out) const
 	{
 		if constexpr (!std::is_same_v<T, FPayload>)
 		{
@@ -226,7 +227,11 @@ struct FEnvironmentCallback
 				Out = FPayload::FromObject(nullptr);
 				return true;
 			}
-			auto Binding = FNativeAccess::ResolveObject(ObjectContext, Token, Type.TypeId, *Type.Signature);
+			if (auto* Asset = Frame.Receiver.Assets ? Frame.Receiver.Assets->Find(Token) : nullptr)
+			{
+				Token = Frame.BorrowAsset(*Asset, Type.TypeId);
+			}
+			auto Binding = FNativeAccess::ResolveObject(Frame.Context, Token, Type.TypeId, *Type.Signature);
 			if (!Binding.IsSuccess())
 			{
 				return false;
@@ -369,7 +374,7 @@ struct FEnvironmentCallback
 			Frame.Continue = [&](TConstArrayView<uint8> Bytes, TArray<uint8>& Output, FString& Error)
 			{
 				T Argument{};
-				if (Bytes.Num() != static_cast<int32>(Size) || !Unpack(Bytes.GetData(), Frame.Context, Argument))
+				if (Bytes.Num() != static_cast<int32>(Size) || !Unpack(Bytes.GetData(), Frame, Argument))
 				{
 					Error = TEXT("Invalid projected Next input.");
 					return false;
@@ -414,7 +419,7 @@ struct FEnvironmentCallback
 			return EError::InvalidArgument;
 		}
 		T Output{};
-		if (!Unpack(Reply.Output.GetData(), Frame.Context, Output))
+		if (!Unpack(Reply.Output.GetData(), Frame, Output))
 		{
 			return EError::InvalidArgument;
 		}

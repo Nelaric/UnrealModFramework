@@ -12,6 +12,8 @@
 
 #include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/BlueprintSupport.h"
+#include "UObject/SoftObjectPath.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -408,6 +410,50 @@ bool ReadExtensionManifest(const FString& Filename, const FGuid& Self, TSharedPt
 	return true;
 }
 
+bool WriteAssetReferences(const FAssetReferences& References, const FProjectModStage& Stage, FJsonObject& Manifest,
+                          FString& Error)
+{
+	if (References.Entries.IsEmpty())
+	{
+		return true;
+	}
+	TArray<TSharedPtr<FJsonValue>> Entries;
+	auto& Registry = IAssetRegistry::GetChecked();
+	for (const auto& Ref : References.Entries)
+	{
+		FString Target = Ref.Source;
+		if (Ref.bClass)
+		{
+			const FAssetData Asset = Registry.GetAssetByObjectPath(FSoftObjectPath(Ref.Source), true, false);
+			FString Generated;
+			if (!Asset.GetTagValue(FBlueprintTags::GeneratedClassPath, Generated))
+			{
+				Error = TEXT("Expected a Blueprint class reference: ") + Ref.Source;
+				return false;
+			}
+			Target = FPackageName::ExportTextPathToObjectPath(Generated);
+		}
+		if (!Stage.RemapObjectPath(Target))
+		{
+			Error = TEXT("Missing migrated script asset: ") + Ref.Source;
+			return false;
+		}
+		const auto Item = MakeShared<FJsonObject>();
+		Item->SetStringField(TEXT("source"), Ref.Source);
+		Item->SetStringField(TEXT("path"), Target);
+		Item->SetStringField(TEXT("owner"), Ref.Owner);
+		Item->SetStringField(TEXT("type"), Ref.Type);
+		Item->SetBoolField(TEXT("class"), Ref.bClass);
+		Item->SetBoolField(TEXT("soft"), Ref.bSoft);
+		Entries.Add(MakeShared<FJsonValueObject>(Item));
+	}
+	const auto Table = MakeShared<FJsonObject>();
+	Table->SetNumberField(TEXT("version"), 1);
+	Table->SetArrayField(TEXT("entries"), MoveTemp(Entries));
+	Manifest.SetObjectField(TEXT("assetReferences"), Table);
+	return true;
+}
+
 bool ReadModInputs(const FString& Filename, const FGuid& Self, TSharedPtr<FJsonObject>& Extensions,
                    TArray<FExtensionAsset>& Assets, TSet<FName>& Roots, FString& Error)
 {
@@ -459,6 +505,18 @@ bool FModPackageRequest::GetCookTargetRequirement(bool& bRequired, FText& OutErr
 		return false;
 	}
 	bRequired = !Roots.IsEmpty() || !Assets.IsEmpty();
+	if (!bRequired)
+	{
+		const FString SDK = SDKPluginDirectory();
+		FAssetReferences References;
+		if (!FModAuthoring::Preview(SDK, [&](const FString&, IModAuthoring& Tool)
+		                            { return Tool.CollectAssetReferences(SDK, References, Error); }))
+		{
+			OutError = FText::FromString(Error);
+			return false;
+		}
+		bRequired = !References.Entries.IsEmpty();
+	}
 	return true;
 }
 
@@ -643,15 +701,17 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 	FModAuthoring Adapters({SDK, WorkDirectory, Deadline, *Settings, Services, Sources, {}, {}, {}});
 	const FModCookTarget* CookTarget = Request.CookTarget;
 	bool bHasPrograms = false;
+	FAssetReferences References;
 	TSharedPtr<FJsonObject> Extensions;
 	TArray<FExtensionAsset> Assets;
 	TSet<FName> Roots;
-	if (!Adapters.Collect(bHasPrograms, Failure) ||
+	if (!Adapters.Collect(bHasPrograms, Failure) || !Adapters.CollectAssetReferences(References, Failure) ||
 	    !ReadModInputs(Request.ExtensionsFile, ProjectStage.Guid, Extensions, Assets, Roots, Failure))
 	{
 		return Fail(Failure);
 	}
 	ProjectStage.PluginName = TEXT("Mod_") + Services.ModId;
+	References.AppendRoots(Roots);
 	for (FExtensionAsset& Asset : Assets)
 	{
 		if (!ProjectStage.ResolveSourcePath(Asset.Path))
@@ -706,6 +766,10 @@ bool FModPackageBuilder::Build(const FModPackageRequest& Request, const FString&
 		return Fail(Failure);
 	}
 	const auto Logical = MakeShared<FJsonObject>();
+	if (!WriteAssetReferences(References, ProjectStage, *Logical, Failure))
+	{
+		return Fail(Failure);
+	}
 	Logical->SetStringField(TEXT("name"), Request.ProjectName);
 	Logical->SetStringField(TEXT("version"), Request.ModVersion);
 	Logical->SetArrayField(TEXT("implementations"), MoveTemp(Implementations));

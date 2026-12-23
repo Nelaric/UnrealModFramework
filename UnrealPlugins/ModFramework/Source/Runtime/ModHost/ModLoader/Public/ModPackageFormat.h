@@ -14,6 +14,7 @@
 #include "Misc/Paths.h"
 #include "Dom/JsonObject.h"
 #include "Misc/PackageName.h"
+#include "ModAssetReference.h"
 
 /** @brief Wire constraints independent of the host loader and both execution
  * backends.
@@ -450,6 +451,8 @@ struct FProgramLayout
 	bool bContent = false;
 	/// Host content contract bound to both portable sections.
 	FString ContractDigest;
+	/// Optional v1 asset bindings shared by all script executors.
+	FAssetReferences AssetReferences;
 
 	/** @brief Distinguish portable content from a fixed cook.
 	 * @return True for a validated portable content declaration.
@@ -516,6 +519,47 @@ inline bool ReadContentDeclaration(const FJsonObject& Manifest, FProgramLayout& 
 	       IsPayloadDigest(Layout.ContractDigest);
 }
 
+/** @brief Read optional script bindings without loading or enumerating
+ * assets.
+ * @param Manifest Package manifest from the writer or archive.
+ * @param Root Private content root of this Mod.
+ * @param Layout Receives normalized references for the selected content.
+ * @return True for valid bindings or an archive without script assets.
+ */
+inline bool ReadAssetReferences(const FJsonObject& Manifest, const FString& Root, FProgramLayout& Layout)
+{
+	if (!Manifest.HasField(TEXT("assetReferences")))
+	{
+		return true;
+	}
+	const TSharedPtr<FJsonObject>* Table = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+	double Version = 0;
+	if (!Layout.bContent || !Manifest.TryGetObjectField(TEXT("assetReferences"), Table) || !*Table ||
+	    !(*Table)->TryGetNumberField(TEXT("version"), Version) || Version != 1 ||
+	    !(*Table)->TryGetArrayField(TEXT("entries"), Items) || Items->IsEmpty() || Items->Num() > 4096)
+	{
+		return false;
+	}
+	for (const auto& Value : *Items)
+	{
+		const TSharedPtr<FJsonObject>* Entry = nullptr;
+		FAssetReference Ref;
+		if (!Value || !Value->TryGetObject(Entry) || !*Entry || !ReadToken(**Entry, TEXT("source"), Ref.Source) ||
+		    !ReadToken(**Entry, TEXT("type"), Ref.Type) || !ReadToken(**Entry, TEXT("path"), Ref.Path) ||
+		    !(*Entry)->TryGetStringField(TEXT("owner"), Ref.Owner) ||
+		    !(*Entry)->TryGetBoolField(TEXT("class"), Ref.bClass) ||
+		    !(*Entry)->TryGetBoolField(TEXT("soft"), Ref.bSoft) ||
+		    !Ref.Path.StartsWith(Root, ESearchCase::CaseSensitive) || Ref.Path.Contains(TEXT(":")) ||
+		    !FPackageName::IsValidObjectPath(TEXT("/Game/") + Ref.Path.Mid(Root.Len())) ||
+		    !Layout.AssetReferences.Add(MoveTemp(Ref)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 /** @brief Check the class schema shared by readers, publishers and writers.
  * @param Manifest Package manifest, independent of installed executors.
  * @param Layout Receives the required file owners and content flag on
@@ -529,7 +573,8 @@ inline bool ReadPrograms(const FJsonObject& Manifest, FProgramLayout& Layout)
 	const TArray<TSharedPtr<FJsonValue>>* Classes = nullptr;
 	FString Root;
 	if (!ReadToken(Manifest, TEXT("packageRoot"), Root) || !ReadContentDeclaration(Manifest, Layout) ||
-	    !Manifest.TryGetArrayField(TEXT("implementations"), Classes) || Classes->Num() > MaxImplementations ||
+	    !ReadAssetReferences(Manifest, Root, Layout) || !Manifest.TryGetArrayField(TEXT("implementations"), Classes) ||
+	    Classes->Num() > MaxImplementations ||
 	    (!Classes->IsEmpty() && !Manifest.HasTypedField<EJson::Object>(TEXT("extensions"))))
 	{
 		return false;

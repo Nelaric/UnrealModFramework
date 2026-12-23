@@ -54,6 +54,10 @@ inline constexpr char FactoryPrefix[] = "umf_create_";
  * delegate IDs.
  */
 inline constexpr unsigned ServiceDispatch = 0x40000000u;
+/// Dedicated asset slot outside the contiguous legacy service and API slots.
+inline constexpr unsigned AssetCall = 0x40000001u;
+/// Async completion payload contains a ticket followed by a result token.
+inline constexpr unsigned AssetDispatch = 0x40000001u;
 /// Explicit SDK lifecycle root and callback identity for zero-argument events.
 inline constexpr char InstanceType[] = "/Script/ModEnv.ModInstance";
 inline constexpr char LifecycleSignature[] = "umf.lifecycle.v1";

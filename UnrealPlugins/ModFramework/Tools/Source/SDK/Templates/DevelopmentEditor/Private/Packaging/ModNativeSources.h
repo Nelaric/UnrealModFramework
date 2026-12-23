@@ -6,6 +6,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModAssetReference.h"
 
 class FJsonObject;
 class FJsonValue;
@@ -27,6 +28,8 @@ struct FModNativeSources
 	FString Generated;
 	/// Collection of units tracked by the mod native sources.
 	TArray<FString> Units;
+	/// Selected frozen files, including headers that declare asset fields.
+	TArray<FString> AssetSources;
 	/// Collection of include directories tracked by the mod native sources.
 	TArray<FString> IncludeDirectories;
 	/// Collection of module API macros tracked by the mod native sources.
@@ -42,6 +45,16 @@ struct FModNativeSources
 	/// Flag consulted when handling reflected in the mod native sources.
 	bool bReflected = false;
 };
+
+/** @brief Read typed asset literals from the selected C++ files.
+ * @param SDK Installed SDK directory for source selection.
+ * @param Native Frozen build inputs or an empty snapshot for the picker.
+ * @param Out Shared asset declarations.
+ * @param Error Receives the file and line on malformed input.
+ * @return Whether all declarations were accepted.
+ */
+bool CollectNativeAssetReferences(const FString& SDK, const FModNativeSources& Native, FAssetReferences& Out,
+                                  FString& Error);
 
 /** @brief Freezes SDK sources and emits a single WASM registration unit.
  * @failure Clears prepared output and rolls back this call's inventory

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ModArchive.h"
+#include "ModAsset.h"
 #include "ModInstance.h"
 #include "ModService.h"
 
@@ -145,10 +146,21 @@ struct FWorld
 	TStrongObjectPtr<UObject> Root;
 	std::map<uint32, FDelegate> Delegates;
 	FServiceContinuations ServiceRequests;
+	FAssetContinuations AssetRequests;
 	uint64 NextId = 0;
 	uint32 DelegateId = 0;
 	bool bClosing = false;
 };
+
+inline FAssetContinuations& AssetContinuations()
+{
+	auto* World = FWorld::Find(CurrentWorld().Session);
+	if (!World || World->bClosing)
+	{
+		Fail();
+	}
+	return World->AssetRequests;
+}
 
 inline FServiceContinuations& Service::Continuations()
 {
@@ -516,6 +528,21 @@ struct FProgram
 			return -1;
 		}
 		auto Receiver = World->Root;
+		if (Index == Wire::AssetDispatch)
+		{
+			FCallFrame Frame(*Receiver, World->Binding, {Data, Length}, 0);
+			std::span<const uint8> Payload(Data, Length);
+			const auto Ticket = Take<uint64>(Payload);
+			const auto Result = Take<uint64>(Payload);
+			auto Callback = World->AssetRequests.extract(Ticket);
+			if (Callback.empty() || !Payload.empty())
+			{
+				return -1;
+			}
+			Callback.mapped()(Result);
+			Data[0] = Wire::Continue;
+			return 1;
+		}
 		if (Index == Wire::ServiceDispatch)
 		{
 			FCallFrame Frame(*Receiver, World->Binding, {Data, Length}, 0);

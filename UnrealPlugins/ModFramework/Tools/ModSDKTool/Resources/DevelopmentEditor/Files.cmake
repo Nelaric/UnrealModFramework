@@ -22,6 +22,7 @@ set(development_editor_files
     NativeSDK/ModInstance.h
     NativeSDK/ModNativeSDK.h
     NativeSDK/ModService.h
+    NativeSDK/ModAsset.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.cpp
     Source/DevelopmentEditor/Private/Packaging/ModPackageBuilder.h
     Source/DevelopmentEditor/Private/Packaging/ModPackageImplementations.cpp
@@ -49,6 +50,7 @@ set(development_editor_files
     Source/DevelopmentEditor/Private/Packaging/ModPackageTargets.inl
     Source/DevelopmentEditor/Private/Packaging/ModContentTargets.inl
     Source/DevelopmentEditor/Private/Packaging/ModPackageFormat.h
+    Source/DevelopmentEditor/Private/Packaging/ModAssetReference.h
 )
 
 # Only the format subtree and the module entry point belong in the author SDK.
@@ -91,6 +93,8 @@ function(development_editor_source_path resource output)
         set(resource "../../../../Source/Runtime/ModHost/ModEnv/Public/ModContract.h")
     elseif(resource MATCHES "/(ModServiceContract[.](h|cpp))$")
         set(resource "../../../../Source/Runtime/ModHost/ModEnv/Private/${CMAKE_MATCH_1}")
+    elseif(resource MATCHES "/ModAssetReference[.]h$")
+        set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModAssetReference.h")
     elseif(resource MATCHES "/ModPackageFormat[.]h$")
         set(resource "../../../../Source/Runtime/ModHost/ModLoader/Public/ModPackageFormat.h")
     elseif(resource STREQUAL "Source/DevelopmentEditor/DevelopmentEditor.Build.cs")

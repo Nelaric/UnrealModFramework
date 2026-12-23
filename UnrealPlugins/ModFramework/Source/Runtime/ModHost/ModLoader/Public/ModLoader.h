@@ -13,6 +13,7 @@
 #include "Delegates/Delegate.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
+#include "ModAssetReference.h"
 #include "ModPackageExtensions.h"
 #include "Templates/SharedPointer.h"
 #include "Modules/ModuleInterface.h"
@@ -212,6 +213,8 @@ struct FMountedPackage
 	FString ArchiveSha256;
 	/// Sorted cooked package names in this namespace.
 	TArray<FName> PackageNames;
+	/// Script asset identities and their remapped target paths.
+	FAssetReferences AssetReferences;
 	/** @brief Immutable while mounted. PinMountedPackage keeps borrowed
 	 * implementation views alive.
 	 */

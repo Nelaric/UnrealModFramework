@@ -79,6 +79,8 @@ struct FReceiver
 	TMap<uint32, FDelegateRef> Events;
 	/// Pending response callbacks by host-issued ticket.
 	TMap<uint64, int> Pending;
+	/// Registry entries for the callback and its original asset declaration.
+	TMap<uint64, int> AssetCallbacks;
 	/// Increasing subscription serial. Zero is reserved.
 	uint32 LastDelegate = 0;
 };
@@ -267,6 +269,34 @@ private:
 	 * @return Results for a public Mod helper.
 	 */
 	int Library();
+	/** @brief Create a typed asset descriptor without invoking the host.
+	 * @param Kind Name of the Lua constructor.
+	 * @return One immutable descriptor on the stack.
+	 */
+	int AssetReference(const FString& Kind);
+	/** @brief Handle one descriptor or asset view method.
+	 * @return Number of results on the Lua stack.
+	 */
+	int AssetMethod();
+	/** @brief Marshal a reference in an active receiver frame.
+	 * @param Index Descriptor or loaded view.
+	 * @param Operation Versioned asset operation name.
+	 * @param Ticket Existing lease or cancellation ticket.
+	 * @return Host token, boolean or request ID.
+	 */
+	uint64 AssetRequest(int Index, const FString& Operation, uint64 Ticket = 0);
+	/** @brief Push a view of an engine asset, or nil for a missing target.
+	 * @param Index Descriptor with type and path.
+	 * @param Id Receiver-local asset token.
+	 * @param bRetained True for an explicit load.
+	 */
+	void AssetView(int Index, uint64 Id, bool bRetained);
+	/// Consume a previously submitted asynchronous request exactly once.
+	void DeliverAsset();
+	/** @brief Cancel a pending asset request for the current receiver.
+	 * @return One boolean result.
+	 */
+	int CancelAsset();
 	/** @brief Manage a receiver-local event subscription.
 	 * @param Remove True to unsubscribe an existing delegate.
 	 * @return Subscription handle or removal acknowledgement.

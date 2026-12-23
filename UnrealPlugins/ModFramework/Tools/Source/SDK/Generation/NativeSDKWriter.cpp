@@ -95,6 +95,8 @@ std::string WireHeader()
 	    << "inline constexpr char InstanceType[] = " << CppLiteral::Literal(Wire::InstanceType) << ";\n"
 	    << "inline constexpr uint32_t Version = " << Wire::Version << "u;\n"
 	    << "inline constexpr uint32_t ServiceDispatch = " << Wire::ServiceDispatch << "u;\n"
+	    << "inline constexpr uint32_t AssetCall = " << Wire::AssetCall << "u;\n"
+	    << "inline constexpr uint32_t AssetDispatch = " << Wire::AssetDispatch << "u;\n"
 	    << "inline constexpr uint32_t MaxDepth = " << Wire::MaxDepth << "u;\n"
 	    << "inline constexpr uint32_t MaxBytes = " << Wire::MaxBytes << "u;\n";
 	for (unsigned I = 0; I < Wire::ServiceCount; ++I)
@@ -297,10 +299,9 @@ void WriteMethod(std::ostream& Class, std::ostream& Bodies, const std::string& O
 			}
 			else if (Kind == "ObjectInput")
 			{
-				// A non-projected engine type can only be selected by an authorized alias.
-				Parameters += "FStringView " + Arg;
-				Encode += "\tMod::Native::Put(Input, Mod::Native::Resolve(Mod::Native::Wire::FindObject, " + Arg +
-				          ", " + CppLiteral::Literal(JsonDocument::Text(Param, "class")) + ").Object);\n";
+				Parameters += "Mod::Native::FAssetArgument " + Arg;
+				Encode += "\tMod::Native::Put(Input, " + Arg + ".Token(" +
+				          CppLiteral::Literal(JsonDocument::Text(Param, "class")) + "));\n";
 			}
 			else if (Kind == "Scalar")
 			{
@@ -371,8 +372,9 @@ void WriteNativeSDK(const SDKRequest& Request, const fs::path& Directory)
 	const fs::path Include = Directory / "Include" / "SDK" / "Public";
 	std::map<std::string, std::string> Classes;
 	std::map<std::string, FBehavior> Behaviors;
-	std::set<std::string> Filenames{"uobject.h",    "modinstance.h",  "gamenativesdk.h",   "modreflection.h",
-	                                "modarchive.h", "modnativesdk.h", "modextensionabi.h", "modwasmabi.h"};
+	std::set<std::string> Filenames{"uobject.h",         "modinstance.h", "gamenativesdk.h",
+	                                "modreflection.h",   "modarchive.h",  "modnativesdk.h",
+	                                "modextensionabi.h", "modwasmabi.h",  "modasset.h"};
 	for (const auto& Type : Contract.at("types"))
 	{
 		const auto Name = JsonDocument::Text(Type, "nativeClass");
@@ -698,8 +700,9 @@ void WriteNativeAuthoringFiles(const SDKRequest& Request, const fs::path& Bundle
 	{
 		WriteNativeSDK(Request, Bundle / "Native");
 		const auto Include = Bundle / "Native/Include/SDK/Public";
-		for (const auto* File : {"GameNativeSDK.h", "ModWasmABI.h", "ModWasmTypes.json", "ModNativeSDK.h",
-		                         "ModArchive.h", "ModService.h", "ModInstance.h", "ModReflection.h", "UObject.h"})
+		for (const auto* File :
+		     {"GameNativeSDK.h", "ModWasmABI.h", "ModWasmTypes.json", "ModNativeSDK.h", "ModArchive.h", "ModService.h",
+		      "ModAsset.h", "ModInstance.h", "ModReflection.h", "UObject.h"})
 		{
 			const auto Output = Path::FileSystemPath(Include / File);
 			if (!fs::is_regular_file(Output) || !fs::file_size(Output))

@@ -524,10 +524,12 @@ bool ReadManifest(const FJsonObject& Manifest, FLoadResult& Result, FString& Plu
 	    !ReadToken(Manifest, TEXT("sourceSha256"), SourceDigest) || !IsDigest(SourceDigest) ||
 	    !ReadPrograms(Manifest, Programs) ||
 	    (Programs.IsPortable() && !SourceDigest.Equals(SourceDigest.ToLower(), ESearchCase::CaseSensitive)) ||
-	    Manifest.Values.Num() != 9 + int32(Package.Extensions.bDeclared) + int32(Programs.bContent))
+	    Manifest.Values.Num() != 9 + int32(Package.Extensions.bDeclared) + int32(Programs.bContent) +
+	                                 int32(Manifest.HasField(TEXT("assetReferences"))))
 	{
 		return Fail(Result, ELoadError::InvalidArchive, TEXT("Invalid Mod identity, implementations or callbacks."));
 	}
+	Package.AssetReferences = MoveTemp(Programs.AssetReferences);
 	Plugin = TEXT("Mod_") + Package.ModId;
 	if (Package.Extensions.bDeclared && !ReadExtensions(Manifest, Result))
 	{
