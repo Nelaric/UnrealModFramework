@@ -752,6 +752,7 @@ void WriteBundle(const UEHookTarget& Producer, const Roots& Files, const fs::pat
 	Json ConfigRoots = Json::array();
 	for (const auto& Item : Options.at("ConfigRoots"))
 	{
+		// Keep absent plugin roots so the first config file invalidates the bundle.
 		ConfigRoots.push_back(Files.Encode(Path::PathFromUtf8(Item.get<std::string>())));
 	}
 	auto SourceAfter = SourceInputs(Files);
@@ -816,7 +817,7 @@ void MetadataBundle::Prepare(const UEHookTarget& Producer, EPhase Phase)
 	}
 	const Roots Files{fs::canonical(Path::FileSystemPath(Producer.Project)),
 	                  UEInvocation::EngineDirectory(Producer.Engine)};
-	const auto Output = fs::weakly_canonical(Path::FileSystemPath(Producer.Metadata));
+	const auto Output = Path::WeaklyCanonical(Producer.Metadata);
 	fs::create_directories(Path::FileSystemPath(Output.parent_path()));
 	const BuildLock Lock(Output);
 	std::string CachedTargetType;

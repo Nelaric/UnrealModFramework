@@ -67,6 +67,13 @@ public:
 	 * @return Path to the file system path.
 	 */
 	static fs::path FileSystemPath(const fs::path& Path);
+	/** @brief Resolves existing path components while preserving a missing suffix.
+	 * @param File Native input or output path, which may not exist yet.
+	 * @return The normalized path with links in its existing prefix resolved.
+	 * @throws std::filesystem::filesystem_error On a resolution error for
+	 * an existing component.
+	 */
+	static fs::path WeaklyCanonical(const fs::path& File);
 	/** @brief Resolves a path relative to an explicit input directory.
 	 * @param Base Base used to resolve paths or positions for this operation.
 	 * @param Text Text supplied for the current operation.
